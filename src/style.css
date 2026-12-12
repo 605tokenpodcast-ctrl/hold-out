@@ -106,3 +106,15 @@ button.danger { background: #8a2e24; }
 .feed .t { color: var(--dim); font-size: 0.75rem; margin-right: 4px; }
 .limit { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); background: rgba(80, 60, 20, 0.92); color: #ffe7b0; border-radius: 8px; padding: 8px 14px; max-width: 60vw; text-align: center; }
 .screen.end .title-card { max-width: 720px; }
+.feels { font-size: 0.75rem; color: var(--dim); max-width: 260px; }
+.camp { font-size: 0.85rem; color: #ffb070; margin-top: 2px; }
+.camp:empty, .feels:empty { display: none; }
+.minimap { position: absolute; right: 12px; bottom: 40px; width: 192px; height: 192px; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 6px; background: #10151a; opacity: 0.92; }
+.prompt { background: rgba(12, 14, 16, 0.94); border: 1px solid rgba(255, 255, 255, 0.25); font-size: 1rem; padding: 7px 14px; display: flex; gap: 18px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5); }
+.prompt .more { color: #c9c3b4; }
+.sleep-facts { padding-left: 18px; margin: 4px 0 10px; }
+.warnc { color: var(--warn); }
+button.link { background: none; border: none; color: var(--dim); text-decoration: underline; padding: 2px; }
+.kit-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.kit-sum { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+#kit-picked { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

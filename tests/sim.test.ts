@@ -70,3 +70,58 @@ describe('survivor', () => {
     expect(g.count('log')).toBeGreaterThanOrEqual(4);
   });
 });
+
+describe('saves and limits', () => {
+  it('upgrades a version 1 save instead of dropping it', async () => {
+    const { migrateSave, SAVE_VERSION } = await import('../src/sim/game');
+    const s = newGame('old', 0, ['matches', 'line']) as unknown as Record<string, unknown>;
+    s.version = 1; delete s.gear; delete s.comfortUses;
+    const m = migrateSave(s)!;
+    expect(m.version).toBe(SAVE_VERSION);
+    expect(m.gear.matches).toBe(30);
+    expect(m.gear.hooks).toBe(10);
+  });
+  it('gives nothing for an action the pace limit cuts short', () => {
+    const g = new Game(newGame('pace', 2, ['axe']));
+    const tree = g.world.objects.find((o) => o.type === 'spruce')!;
+    g.s.x = tree.x + 0.5; g.s.y = tree.y + 1.3;
+    g.maxMinute = g.s.minute + 10;
+    const fell = g.actionsHere().find((a) => a.id === 'fell')!;
+    expect(fell.disabled).toMatch(/pace limit/);
+    fell.run();
+    expect(g.count('log')).toBe(0);
+  });
+  it('shelter counts when you stand beside it', () => {
+    const g = new Game(newGame('shelter', 1, ['tarp']));
+    g.s.structures.push({ id: 1, type: 'leanto', x: g.tx + 2, y: g.ty, progress: 45, built: true, fuel: 0, lastCheck: 0 });
+    g.s.x = g.tx + 0.9;
+    expect(g.shelterHere()).not.toBeNull();
+  });
+});
+
+describe('map fairness', () => {
+  it('all 12 drop points have comparable water, wood and food nearby', () => {
+    for (const seed of [11, 22, 33, 44, 55]) {
+      const w = generateWorld(seed);
+      const scores = w.drops.map((d) => {
+        let water = 0, trees = 0, food = 0, fuel = 0;
+        for (const o of w.objects) {
+          const dist = Math.hypot(o.x - d.x, o.y - d.y);
+          if (dist > 12) continue;
+          if (o.type === 'spruce' || o.type === 'birch') trees++;
+          if (o.type === 'deadfall') fuel++;
+          if (o.type === 'bush' || o.type === 'cattail' || o.type === 'mushroom') food++;
+        }
+        for (let y = d.y - 6; y <= d.y + 6; y++) for (let x = d.x - 6; x <= d.x + 6; x++) {
+          const t = w.tiles[idx(Math.max(0, Math.min(MAP_W - 1, x)), Math.max(0, Math.min(MAP_H - 1, y)))];
+          if (t === Tile.Water || t === Tile.Deep) water++;
+        }
+        return { water, trees, food, fuel };
+      });
+      for (const k of ['water', 'trees', 'fuel'] as const) {
+        const vals = scores.map((s) => s[k]);
+        expect(Math.min(...vals), `seed ${seed} ${k}: ${vals.join(',')}`).toBeGreaterThanOrEqual(k === 'water' ? 8 : k === 'trees' ? 35 : 8);
+      }
+    }
+  });
+});

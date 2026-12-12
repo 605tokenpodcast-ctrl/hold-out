@@ -165,7 +165,10 @@ export function makeTextures(scene: Phaser.Scene) {
     px(c, '#5b4330', 3, 8, 1, 16); px(c, '#5b4330', 12, 8, 1, 16); px(c, '#6b4a30', 1, 2, 14, 7); px(c, '#8a6440', 1, 2, 14, 1); px(c, '#4a3322', 2, 9, 12, 1);
   });
   make(scene, 'snare', 16, 16, (c) => {
-    px(c, '#5b4330', 7, 4, 1, 10); c.strokeStyle = '#c0c0c0'; c.beginPath(); c.arc(8, 12, 3, 0, Math.PI * 2); c.stroke();
+    // A stake with bright orange flagging tape, so snares are easy to find.
+    px(c, '#3a2a1e', 4, 2, 2, 13); px(c, '#ff7a1a', 6, 2, 6, 2); px(c, '#ffb070', 6, 2, 6, 1); px(c, '#ff7a1a', 10, 4, 2, 2);
+    c.strokeStyle = '#e8e8e8'; c.lineWidth = 1; c.beginPath(); c.arc(10.5, 12, 2.5, 0, Math.PI * 2); c.stroke();
+    px(c, '#e8e8e8', 6, 12, 2, 1);
   });
   make(scene, 'gillnet', 16, 16, (c) => {
     for (let x = 1; x < 16; x += 3) px(c, '#d8d0b8', x, 7, 1, 1);

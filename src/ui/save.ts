@@ -1,4 +1,4 @@
-import { GameState, SAVE_VERSION } from '../sim/game';
+import { GameState, migrateSave } from '../sim/game';
 
 const PRACTICE = 'holdout.save.v1';
 const keyFor = (challenge?: string) => (challenge ? `holdout.save.v1.${challenge}` : PRACTICE);
@@ -7,8 +7,7 @@ export function loadSave(challenge?: string): GameState | null {
   try {
     const raw = localStorage.getItem(keyFor(challenge));
     if (!raw) return null;
-    const s = JSON.parse(raw) as GameState;
-    return s.version === SAVE_VERSION ? s : null;
+    return migrateSave(JSON.parse(raw));
   } catch {
     return null;
   }

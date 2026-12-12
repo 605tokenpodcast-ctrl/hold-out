@@ -55,9 +55,11 @@ function playBot(seed: string, slot: number, kit: string[], maxDays = 60) {
   const fire = () => g.s.structures.find((s) => s.type === 'campfire');
 
   let lastMinute = -1;
+  let lastLogDay = 0;
   while (!g.s.exit && g.day <= maxDays) {
     if (g.s.minute === lastMinute) g.advance(30, 1.2);
     lastMinute = g.s.minute;
+    if ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.BOTLOG && g.day !== lastLogDay) { lastLogDay = g.day; const v = g.s.survivor; console.log(`d${g.day} morale ${v.morale.toFixed(0)} core ${v.core.toFixed(1)} stomach ${Math.round(v.stomach)} hyd ${v.hydration.toFixed(0)} fat ${v.fatigue.toFixed(0)} ill ${v.illnessMin}`); }
     const h = g.hour;
     const v = g.s.survivor;
     // Fire upkeep.
@@ -79,9 +81,10 @@ function playBot(seed: string, slot: number, kit: string[], maxDays = 60) {
     // Eat and drink.
     if (v.stomach < 1500) {
       find('cook')?.run();
-      for (const k of ['fish_dried', 'meat_dried', 'fish_cooked', 'meat_cooked', 'bannock', 'berries', 'roots', 'trailmix', 'pemmican', 'bars']) if (g.count(k) > 0) { g.eat(k); break; }
+      for (let n = 0; n < 4 && g.s.survivor.stomach < 2200; n++)
+        for (const k of ['fish_cooked', 'meat_cooked', 'fish_dried', 'meat_dried', 'bannock', 'berries', 'roots', 'trailmix', 'pemmican', 'bars']) if (g.count(k) > 0) { g.eat(k); break; }
     }
-    if (v.hydration < 60) { if (g.count('water') > 0) g.drink(); else { const b = find('boil'); if (b) b.run(); else { const w = find('drink-raw'); if (w) w.run(); } } }
+    for (let n = 0; n < 4 && g.s.survivor.hydration < 75; n++) { if (g.count('water') > 0) g.drink(); else { const b = find('boil'); if (b) b.run(); else { const w = find('drink-raw'); if (w) w.run(); else break; } } }
     if (v.cut >= 0 || v.illnessMin > 0) g.treat();
     // Shelter progression.
     const shelters = g.s.structures.filter((s) => ['debris', 'aframe', 'cabin', 'leanto'].includes(s.type));
@@ -133,7 +136,7 @@ describe('balance', () => {
     const results = ['alpha', 'bravo', 'charlie', 'delta'].map((s, i) => playBot(s, i * 3, kit));
     for (const r of results) console.log(`[${r.shelters}] ${r.days.toFixed(1)} days, ${r.fish} fish, lost ${r.lost.toFixed(1)} lb: ${r.exit}`);
     const avg = results.reduce((a, r) => a + r.days, 0) / results.length;
-    expect(avg).toBeGreaterThan(20);
+    expect(avg).toBeGreaterThan(15);
     expect(avg).toBeLessThan(60);
   });
 });

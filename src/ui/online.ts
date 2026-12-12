@@ -1,4 +1,4 @@
-import { Backend, ChallengeInfo, EventRow, PlayerRow, isLastStanding, rank } from '../net/backend';
+import { Backend, ChallengeInfo, EventRow, PlayerRow, isLastStanding, rank, IDLE_MS } from '../net/backend';
 import { Game, START_MINUTE } from '../sim/game';
 import { dayOf } from '../sim/climate';
 
@@ -29,11 +29,12 @@ const STATUS: Record<string, string> = { in: 'Still out there', tapout: 'Tapped 
 export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: EventRow[], meId: string | null): string {
   const now = Date.now();
   const phase = now < info.startsAt ? `Starts in ${fmtLeft(info.startsAt - now)}` : now < info.endsAt ? `${fmtLeft(info.endsAt - now)} left in the week` : 'The week is over';
+  const over = now >= info.endsAt;
   const rows = rank(players).map((p, i) => `
     <tr class="${p.userId === meId ? 'me' : ''} st-${p.status}">
       <td>${i + 1}</td><td>${esc(p.name)}</td>
       <td>${(p.survivedMin / 1440).toFixed(1)} days</td>
-      <td>${STATUS[p.status] ?? p.status}</td>
+      <td>${over && i === 0 && players.length > 1 ? 'Winner' : p.status === 'in' && now - p.updatedAt > IDLE_MS ? 'Gone quiet' : STATUS[p.status] ?? p.status}</td>
       <td>${p.weightLost.toFixed(1)} lb</td><td>${p.fish}</td>
     </tr>`).join('');
   const feed = events.map((e) => `<li><span class="t">${new Date(e.at).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span> ${esc(e.text)}</li>`).join('');

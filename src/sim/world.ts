@@ -119,7 +119,7 @@ export function generateWorld(seed: number): World {
       }
     }
   }
-  const drops = chooseDrops(tiles, seed);
+  const drops = chooseDrops(tiles, seed, objects);
   // Clear objects off the drop tiles.
   const dropSet = new Set(drops.map((d) => idx(d.x, d.y)));
   return { seed, tiles, objects: objects.filter((o) => !dropSet.has(idx(o.x, o.y))), drops };
@@ -159,14 +159,21 @@ function carveCreek(tiles: Uint8Array, elev: Float32Array, rng: Rng) {
 }
 
 /** 12 drop points along the shore, spread as far apart as possible. */
-function chooseDrops(tiles: Uint8Array, seed: number): { x: number; y: number }[] {
-  const candidates: { x: number; y: number }[] = [];
+function chooseDrops(tiles: Uint8Array, seed: number, objects: WorldObject[]): { x: number; y: number }[] {
+  let candidates: { x: number; y: number }[] = [];
   for (let y = 5; y < MAP_H - 5; y++)
     for (let x = 5; x < MAP_W - 5; x++) {
       const t = tiles[idx(x, y)];
       if ((t === Tile.Sand || t === Tile.Forest || t === Tile.Meadow) && nearType(tiles, x, y, Tile.Water, 2) && nearType(tiles, x, y, Tile.Forest, 4))
         candidates.push({ x, y });
     }
+  // Fairness: only drop people where there is plenty of timber and firewood nearby.
+  const near = (c: { x: number; y: number }, types: string[], r: number) =>
+    objects.reduce((n, o) => n + (types.includes(o.type) && Math.abs(o.x - c.x) <= r && Math.abs(o.y - c.y) <= r && Math.hypot(o.x - c.x, o.y - c.y) <= r ? 1 : 0), 0);
+  for (const minTrees of [55, 45, 35, 0]) {
+    const good = candidates.filter((c) => near(c, ['spruce', 'birch'], 12) >= minTrees && near(c, ['deadfall'], 12) >= 8);
+    if (good.length >= 40) { candidates = good; break; }
+  }
   const rng = new Rng(hash2(seed, 4242));
   const drops = [candidates[rng.int(0, candidates.length - 1)]];
   while (drops.length < PLAYER_SLOTS && drops.length < candidates.length) {

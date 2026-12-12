@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
-import { Game, GameState, LogEntry, Action, newGame, STOMACH_MAX } from '../sim/game';
-import { KIT, KIT_SIZE, ISSUED, RESOURCES, KitCategory } from '../sim/data';
-import { dayOf, hourOf, phaseOf, iceState } from '../sim/climate';
+import { Game, GameState, LogEntry, Action, newGame, STOMACH_MAX, migrateSave } from '../sim/game';
+import { KIT, KIT_SIZE, ISSUED, RESOURCES, KitCategory, SHELTER_TYPES, recipe, StructureType } from '../sim/data';
+import { dayOf, hourOf, phaseOf, iceState, snowCover } from '../sim/climate';
+import { MAP_W, MAP_H } from '../sim/world';
 import { WorldScene } from '../game/WorldScene';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
 import { getBackend } from '../net';
@@ -29,9 +30,26 @@ function fmtMinutes(m: number): string {
   const h = m / 60;
   return `${h % 1 === 0 ? h : h.toFixed(1)} h`;
 }
+function plural(n: number, w: string): string { return `${n} ${w}${n === 1 ? '' : 's'}`; }
+function recipeName(t: StructureType): string { return recipe(t).name.toLowerCase(); }
+const RECOMMENDED = ['axe', 'knife', 'pot', 'line', 'net', 'snare', 'tarp', 'paracord', 'bag', 'pemmican'];
+const OVERLAPS = [
+  { ids: ['axe', 'saw', 'hatchet'], note: 'You only need one tree-felling tool (axe, saw or hatchet).' },
+  { ids: ['paracord', 'rope'], note: 'Paracord and rope do the same job.' },
+  { ids: ['knife', 'multitool'], note: 'The multi-tool already counts as a knife.' },
+  { ids: ['ferro2', 'matches'], note: 'You already get a ferro rod. One extra fire starter is plenty.' },
+  { ids: ['bag', 'blanket'], note: 'A bag and a blanket stack, but that is a lot of slots for sleep.' },
+];
+function gearLine(g: Game): string {
+  const parts: string[] = [];
+  if (g.has('matches')) parts.push(`${g.s.gear.matches} matches`);
+  if (g.has('line')) parts.push(`${g.s.gear.hooks} hooks`);
+  if (g.has('snare')) parts.push(`snare wire for ${g.s.gear.snarewire} more snares`);
+  return parts.length ? `<p class="small">Supplies: ${parts.join(' · ')}</p>` : '';
+}
 const WEATHER_ICON: Record<string, string> = { clear: '☀', overcast: '☁', rain: '🌧', wind: '💨', snow: '❄', blizzard: '🌨' };
 
-type Panel = null | 'actions' | 'build' | 'pack' | 'journal' | 'radio' | 'help' | 'board';
+type Panel = null | 'actions' | 'build' | 'pack' | 'journal' | 'radio' | 'help' | 'board' | 'sleep';
 
 export class Ui {
   root: HTMLElement;
@@ -44,6 +62,7 @@ export class Ui {
   session: ChallengeSession | null = null;
   private limitMsg: string | null = null;
   private lobbyUnsub: (() => void) | null = null;
+  private lastAction: { id: string; label: string } | null = null;
   private stopLobby() { this.lobbyUnsub?.(); this.lobbyUnsub = null; }
 
   constructor(root: HTMLElement) {
@@ -69,13 +88,13 @@ export class Ui {
           <p class="tag">Alone in the northern forest. Winter is coming. How long can you last?</p>
           ${save && !save.exit ? `<button class="big" id="continue">Continue: day ${dayOf(save.minute)}</button>` : ''}
           <button class="big" id="new">New practice run</button>
-          <details class="join">
-            <summary>Play a friend's challenge code</summary>
-            <p>Everyone who uses the same code gets the same forest and the same weather. Pick different drop points.</p>
+          <button class="link" id="showjoin">Play a challenge code offline</button>
+          <div class="join" id="joinbox" hidden>
+            <p>Everyone who uses the same code gets the same forest and the same weather, but there's no shared leaderboard. Pick different drop points.</p>
             <label>Challenge code <input id="code" maxlength="24" placeholder="e.g. lynx-lake"></label>
             <label>Drop point <select id="slot">${Array.from({ length: 12 }, (_, i) => `<option value="${i}">${i + 1}</option>`).join('')}</select></label>
             <button id="join">Start this challenge</button>
-          </details>
+          </div>
           ${online ? `<div class="online">
             <h3>Play with friends</h3>
             <p class="small">A challenge runs for one real week. Everyone plays whenever they like, alone in their own spot. Whoever holds out longest wins.</p>
@@ -88,6 +107,7 @@ export class Ui {
     this.root.appendChild(t);
     $('#continue', t)?.addEventListener('click', () => this.start(save!));
     $('#create', t)?.addEventListener('click', () => this.showCreate());
+    $('#showjoin', t).addEventListener('click', () => { const j = $('#joinbox', t); j.hidden = !j.hidden; });
     // Starting over needs a second click when a run is in progress (no browser dialogs).
     const guard = (b: HTMLButtonElement, go: () => void) => b.addEventListener('click', () => {
       if (save && !save.exit && b.dataset.sure !== '1') {
@@ -114,12 +134,13 @@ export class Ui {
         <div class="kit-card">
           <h2>Pack your 10 items</h2>
           <p>You always get: ${ISSUED.join(', ')}. Choose ${KIT_SIZE} more. Choose carefully: this is all you will have.</p>
+          <div class="kit-tools"><button id="kback">Back</button><button id="kpreset">Use a recommended kit</button><button id="kclear">Clear</button></div>
           <div class="kit-grid">
             ${cats.map((c) => `<div class="kit-cat"><h3>${c}</h3>${KIT.filter((k) => k.category === c).map((k) => `
               <label class="kit-item" title="${esc(k.desc)}"><input type="checkbox" value="${k.id}"><span class="nm">${esc(k.name)}</span><span class="ds">${esc(k.desc)}</span></label>`).join('')}</div>`).join('')}
           </div>
           <div class="kit-foot">
-            <span id="kit-count">0 / ${KIT_SIZE}</span>
+            <div class="kit-sum"><span id="kit-count">0 / ${KIT_SIZE}</span> <span id="kit-picked" class="small"></span><div id="kit-warn" class="warnc small"></div></div>
             <span class="small">${online ? `<b>${esc(online.info.name)}</b>` : `Challenge code <b>${esc(code)}</b>`}, drop point ${slot + 1}</span>
             <button class="big" id="go" disabled>Fly in</button>
           </div>
@@ -129,10 +150,17 @@ export class Ui {
     const boxes = [...t.querySelectorAll<HTMLInputElement>('input[type=checkbox]')];
     const sync = () => {
       $('#kit-count', t).textContent = `${chosen.size} / ${KIT_SIZE}`;
+      $('#kit-picked', t).textContent = [...chosen].map((id) => KIT.find((k) => k.id === id)!.name).join(', ');
+      const warns = OVERLAPS.filter((o) => o.ids.filter((id) => chosen.has(id)).length > 1).map((o) => o.note);
+      $('#kit-warn', t).textContent = warns.join(' ');
+      for (const b of boxes) b.checked = chosen.has(b.value);
       ($('#go', t) as HTMLButtonElement).disabled = chosen.size !== KIT_SIZE;
       for (const b of boxes) b.disabled = !b.checked && chosen.size >= KIT_SIZE;
     };
     for (const b of boxes) b.addEventListener('change', () => { if (b.checked) chosen.add(b.value); else chosen.delete(b.value); sync(); });
+    $('#kback', t).addEventListener('click', () => (online ? this.showLobby(online.info.code) : this.showTitle()));
+    $('#kpreset', t).addEventListener('click', () => { chosen.clear(); for (const id of RECOMMENDED) chosen.add(id); sync(); });
+    $('#kclear', t).addEventListener('click', () => { chosen.clear(); sync(); });
     $('#go', t).addEventListener('click', () => {
       if (online) {
         const st = newGame(online.info.seedText, slot, [...chosen], online.me.name);
@@ -242,7 +270,7 @@ export class Ui {
     $('#play', t)?.addEventListener('click', async () => {
       const m = me!;
       let save = loadSave(code);
-      if (!save) save = await b.mySave(code).catch(() => null);
+      if (!save) save = migrateSave(await b.mySave(code).catch(() => null));
       if (save) this.start(save, { info: ci, me: m });
       else this.showKit(ci.seedText, m.slot, { info: ci, me: m });
     });
@@ -258,6 +286,7 @@ export class Ui {
     this.session?.close();
     this.session = null;
     this.game = new Game(state);
+    this.game.onTemptation = () => window.setTimeout(() => { if (this.game && !this.game.s.exit) this.openPanel('radio', true); }, 400);
     if (online) {
       this.session = new ChallengeSession(getBackend()!, online.info, online.me, this.game);
       this.session.onChange = () => { if (this.panel === 'board') this.openPanel('board'); };
@@ -268,13 +297,16 @@ export class Ui {
         <div class="top-left">
           <div class="when"><b id="day"></b> <span id="time"></span></div>
           <div class="wx"><span id="wx"></span> <span id="temp"></span></div>
+          <div class="feels" id="feels"></div>
+          <div class="camp" id="camp"></div>
           <div class="phase" id="phase"></div>
         </div>
         <div class="vitals" id="vitals"></div>
+        <canvas class="minimap" id="minimap" width="${MAP_W}" height="${MAP_H}" title="Map (M to hide)"></canvas>
         <div class="log" id="log"></div>
         <div class="prompt" id="prompt"></div>
         <div class="limit hidden" id="limit"></div>
-        <div class="keys">E act · B build · I pack · J journal · Z sleep · R radio · H help${online ? ' · L leaderboard' : ''}</div>
+        <div class="keys">E act · Q repeat · B build · I pack · J journal · Z sleep · M map · R radio · H help${online ? ' · L leaderboard' : ''}</div>
         <div class="progress hidden" id="progress"><div class="pl" id="pl"></div><div class="bar"><div id="pbar"></div></div></div>
         <div class="panel hidden" id="panel"></div>
       </div>`);
@@ -331,8 +363,18 @@ export class Ui {
     $('#time').textContent = clock(s.minute);
     $('#wx').textContent = `${WEATHER_ICON[c.weather]} ${c.weather}`;
     const feels = g.feelsLike();
-    $('#temp').textContent = `${Math.round(g.air)} °F · feels ${Math.round(feels.temp)} °F`;
+    $('#temp').textContent = `${Math.round(g.air)} °F · feels ${feels.temp >= 75 ? 'warm' : Math.round(feels.temp) + ' °F'}`;
     $('#temp').title = feels.parts.join(', ');
+    $('#feels').textContent = `Feels: air ${Math.round(g.air)}${feels.parts.length ? ', ' + feels.parts.join(', ') : ''}`;
+    const camp = g.s.structures.filter((x) => x.built && (x.type === 'campfire' || SHELTER_TYPES.includes(x.type)));
+    if (camp.length) {
+      const c0 = camp.reduce((a, b) => (Math.hypot(a.x + 0.5 - s.x, a.y + 0.5 - s.y) < Math.hypot(b.x + 0.5 - s.x, b.y + 0.5 - s.y) ? a : b));
+      const d = Math.hypot(c0.x + 0.5 - s.x, c0.y + 0.5 - s.y);
+      const ang = Math.atan2(c0.y + 0.5 - s.y, c0.x + 0.5 - s.x);
+      const dirs = ['east', 'southeast', 'south', 'southwest', 'west', 'northwest', 'north', 'northeast'];
+      const dir = dirs[(Math.round(ang / (Math.PI / 4)) + 8) % 8];
+      $('#camp').textContent = d < 2.5 ? 'At camp' : `Camp: ${Math.round(d * 10)} m ${dir}`;
+    } else $('#camp').textContent = '';
     const ice = iceState(g.day);
     $('#phase').textContent = `${phaseOf(g.day)}${ice === 'thin' ? ' · thin ice!' : ice === 'solid' ? ' · lake frozen' : ''}`;
     const lost = v.startWeight - v.weight;
@@ -353,13 +395,55 @@ export class Ui {
     $('#vitals').innerHTML = bars.map(([n, f, txt, bad]) => `
       <div class="vital ${bad ? 'bad' : ''}"><div class="vn">${n}<span>${txt}</span></div><div class="vb"><div style="width:${Math.max(0, Math.min(1, f)) * 100}%"></div></div></div>`).join('')
       + (status.length ? `<div class="status">${status.join(' · ')}</div>` : '');
+    this.drawMinimap();
     // Prompt.
     if (!this.scene?.isBusy() && !s.exit) {
       const acts = g.actionsHere().filter((a) => a.id !== 'sleep');
       const first = acts.find((a) => !a.disabled);
-      $('#prompt').innerHTML = first ? `<b>E</b> ${esc(first.label)}${acts.length > 1 ? ` <span class="more">+${acts.length - 1} more</span>` : ''}` : '';
+      const rep = this.repeatable();
+      const night = g.hour >= 20 || g.hour < 5;
+      const parts: string[] = [];
+      if (first) parts.push(`<span><b>E</b> ${esc(first.label)}${acts.length > 1 ? ` <span class="more">+${acts.length - 1} more</span>` : ''}</span>`);
+      if (rep) parts.push(`<span><b>Q</b> again: ${esc(rep.label)}</span>`);
+      if (night) parts.push(`<span><b>Z</b> sleep</span>`);
+      $('#prompt').innerHTML = parts.join('');
     }
-    if (this.panel === 'pack') this.renderPack();
+  }
+
+  private miniLook = '';
+  private miniBase: ImageData | null = null;
+  private drawMinimap() {
+    const cv = document.getElementById('minimap') as HTMLCanvasElement | null;
+    const g = this.game;
+    if (!cv || !g || cv.classList.contains('hidden')) return;
+    const ctx = cv.getContext('2d')!;
+    const ice = iceState(g.day), snow = snowCover(g.day) > 0.5;
+    const look = `${g.s.seed}-${ice}-${snow}`;
+    if (look !== this.miniLook || !this.miniBase) {
+      this.miniLook = look;
+      const img = ctx.createImageData(MAP_W, MAP_H);
+      const col: Record<number, [number, number, number]> = {
+        0: [30, 58, 82], 1: [52, 92, 118], 2: [170, 150, 112], 3: [138, 128, 72], 4: [52, 78, 46], 5: [120, 118, 112], 6: [92, 88, 56], 7: [70, 120, 140],
+      };
+      for (let i = 0; i < MAP_W * MAP_H; i++) {
+        const t = g.world.tiles[i];
+        let c = col[t];
+        if ((t === 0 || t === 1) && ice !== 'open') c = ice === 'thin' ? [140, 170, 190] : [196, 214, 226];
+        else if (snow && t >= 2 && t !== 7) c = t === 4 ? [150, 168, 160] : [220, 226, 232];
+        img.data.set([c[0], c[1], c[2], 255], i * 4);
+      }
+      this.miniBase = img;
+    }
+    ctx.putImageData(this.miniBase, 0, 0);
+    for (const st of g.s.structures) {
+      ctx.fillStyle = st.type === 'campfire' ? (st.fuel > 0 ? '#ffb02e' : '#8a5a2a') : SHELTER_TYPES.includes(st.type) ? '#ff5a3a' : '#ffd27a';
+      const r = st.type === 'campfire' || SHELTER_TYPES.includes(st.type) ? 3 : 2;
+      ctx.fillRect(st.x - (r >> 1), st.y - (r >> 1), r, r);
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(Math.floor(g.s.x) - 1, Math.floor(g.s.y) - 1, 3, 3);
+    ctx.fillStyle = '#e0302a';
+    ctx.fillRect(Math.floor(g.s.x), Math.floor(g.s.y), 1, 1);
   }
 
   showProgress(label: string, minutes: number, realMs: number) {
@@ -386,21 +470,39 @@ export class Ui {
     const k = e.key.toLowerCase();
     if (k === 'escape') return this.closePanel();
     if (this.game.s.exit || this.scene?.isBusy()) return;
-    if (this.panel === 'actions' || this.panel === 'build') {
+    if (this.panel === 'sleep') {
       const n = Number(k);
       if (n >= 1 && n <= 9) { const a = this.menuActions[n - 1]; if (a && !a.disabled) this.run(a); return; }
     }
+    if (this.panel === 'actions' || this.panel === 'build') {
+      const n = Number(k);
+      if (n >= 1 && n <= 9) { const a = this.menuActions[n - 1]; if (a && !a.disabled) this.run(a, this.panel); return; }
+    }
+    if (k === 'm') { document.getElementById('minimap')?.classList.toggle('hidden'); return; }
     const map: Record<string, Panel> = { e: 'actions', b: 'build', i: 'pack', tab: 'pack', j: 'journal', r: 'radio', h: 'help', ...(this.session ? { l: 'board' as Panel } : {}) };
-    if (k === 'z') { this.run(this.game.sleepAction()); return; }
+    if (k === 'q' && !this.panel) { const a = this.repeatable(); if (a) this.run(a); return; }
+    if (k === 'z') { if (this.panel === 'sleep') this.closePanel(); else this.openPanel('sleep'); return; }
     if (map[k] !== undefined) {
       e.preventDefault();
       if (this.panel === map[k]) this.closePanel(); else this.openPanel(map[k]);
     }
   }
 
-  private run(a: Action) {
+  private run(a: Action, reopen: Panel = null) {
     this.closePanel();
-    this.scene?.runAction(a);
+    if (a.id !== 'sleep') this.lastAction = { id: a.id, label: a.label };
+    this.scene?.runAction(a, () => {
+      if (reopen && this.game && !this.game.s.exit && this.panel === null) this.openPanel(reopen);
+    });
+  }
+
+  /** The last chore, if it can be done again right here. */
+  private repeatable(): Action | null {
+    const g = this.game;
+    if (!g || !this.lastAction) return null;
+    const acts = [...g.actionsHere(), ...g.buildOptions(), ...g.craftOptions()];
+    return acts.find((a) => a.label === this.lastAction!.label && !a.disabled)
+      ?? acts.find((a) => a.id === this.lastAction!.id && !a.disabled && !a.id.startsWith('build-')) ?? null;
   }
 
   closePanel() {
@@ -408,7 +510,7 @@ export class Ui {
     $('#panel')?.classList.add('hidden');
   }
 
-  openPanel(p: Panel) {
+  openPanel(p: Panel, tempted = false) {
     const g = this.game!;
     this.panel = p;
     const panel = $('#panel');
@@ -423,8 +525,33 @@ export class Ui {
         <button class="mi" data-i="${i}" ${a.disabled ? 'disabled' : ''}>
           <span class="k">${i < 9 ? i + 1 : ''}</span><span class="l">${esc(a.label)}</span>
           <span class="m">${a.disabled ? esc(a.disabled) : fmtMinutes(a.minutes)}</span>
-        </button>`).join('')}</div>${p === 'build' ? this.recipeHelp() : ''}<p class="small">Esc to close</p>`;
-      panel.querySelectorAll<HTMLButtonElement>('.mi').forEach((b) => b.addEventListener('click', () => this.run(list[Number(b.dataset.i)])));
+        </button>`).join('')}</div>${p === 'build' ? this.recipeHelp() : ''}<p class="small">The menu stays open after each job. Press Q later to repeat the last one. Esc to close.</p>`;
+      panel.querySelectorAll<HTMLButtonElement>('.mi').forEach((b) => b.addEventListener('click', () => this.run(list[Number(b.dataset.i)], p)));
+    } else if (p === 'sleep') {
+      const shelter = g.shelterHere();
+      const fire = g.fireNear(3.2);
+      const night = g.hour >= 17 || g.hour < 6;
+      const opts = [
+        ...(night ? [g.sleepAction()] : []),
+        g.sleepAction(60), g.sleepAction(180),
+        ...(!night ? [g.sleepAction(g.minutesToMorning())] : []),
+      ];
+      if (!night) opts[opts.length - 1].label = 'Sleep until 7 AM tomorrow';
+      this.menuActions = opts;
+      const longest = Math.max(...opts.map((o) => o.minutes));
+      const need = g.burnEstimate(longest);
+      const stomach = Math.round(g.s.survivor.stomach);
+      const warm = Math.round(g.feelsLike(true).temp);
+      panel.innerHTML = `<h3>Sleep</h3>
+        <ul class="sleep-facts">
+          <li>${shelter ? `In your <b>${esc(recipeName(shelter.type))}</b>` : '<span class="warnc">No shelter nearby.</span> Stand right next to one to sleep in it.'}</li>
+          <li>${fire ? `Fire has about ${Math.round(fire.fuel / 60 * 10) / 10} h of fuel left` : '<span class="warnc">No fire burning.</span>'}</li>
+          <li>Sleeping, it will feel ${warm >= 75 ? 'warm' : `like about ${warm} °F`}${warm < 45 ? ' <span class="warnc">(cold: you may wake up shivering)</span>' : ''}</li>
+          <li>${need > stomach ? `<span class="warnc">You'll burn about ${need.toLocaleString()} calories but only have ${stomach.toLocaleString()} in your stomach. Eat first or you'll lose weight overnight.</span>` : `Energy is fine for the night (${stomach.toLocaleString()} cal).`}</li>
+        </ul>
+        <div class="menu">${opts.map((a, i) => `<button class="mi" data-i="${i}"><span class="k">${i + 1}</span><span class="l">${esc(a.label)}</span><span class="m">${fmtMinutes(a.minutes)}</span></button>`).join('')}</div>
+        <p class="small">Esc to stay awake</p>`;
+      panel.querySelectorAll<HTMLButtonElement>('.mi').forEach((b) => b.addEventListener('click', () => this.run(opts[Number(b.dataset.i)])));
     } else if (p === 'pack') {
       this.renderPack();
     } else if (p === 'board' && this.session) {
@@ -436,14 +563,17 @@ export class Ui {
       const s = g.s;
       const days = [...s.journal].reverse();
       panel.innerHTML = `<h3>Journal</h3>
-        <p>Day ${g.day}. Survived ${(g.survivedMinutes() / 1440).toFixed(1)} days so far. Caught ${s.stats.fishCaught} fish${s.stats.biggestFishLb ? ` (biggest: ${s.stats.biggestFishLb} lb ${s.stats.biggestFishName})` : ''}, felled ${s.stats.treesFelled} trees, ate ${s.stats.kcalEaten.toLocaleString()} calories.</p>
+        <p>Day ${g.day}. Survived ${(g.survivedMinutes() / 1440).toFixed(1)} days so far. Caught ${s.stats.fishCaught} fish${s.stats.biggestFishLb ? ` (biggest: ${s.stats.biggestFishLb} lb ${s.stats.biggestFishName})` : ''}, felled ${plural(s.stats.treesFelled, 'tree')}, ate ${s.stats.kcalEaten.toLocaleString()} calories.</p>
         <div class="journal">${days.length ? days.map((d) => `<p><b>Day ${d.day}.</b> ${esc(d.text)}</p>`).join('') : '<p>Nothing written yet. Entries appear at the end of each day.</p>'}</div>
         <p class="small">Challenge code <b>${esc(s.seedText)}</b> · drop point ${s.slot + 1}</p>`;
     } else if (p === 'radio') {
-      panel.innerHTML = `<h3>Satellite radio</h3><p>Pressing the button ends your run. A boat comes to take you home, and your result is the time you lasted.</p>
-        <button class="danger" id="tap">Tap out and go home</button> <button id="stay">Stay out here</button>`;
+      panel.innerHTML = tempted
+        ? `<h3>The radio is right there</h3><p>It's been a hard stretch. Cold, hungry, alone. You think about a hot shower and your own bed. One press and a boat comes for you.</p>
+           <button class="danger" id="tap">Press it and go home</button> <button id="stay">Put it away. Not today.</button>`
+        : `<h3>Satellite radio</h3><p>Pressing the button ends your run. A boat comes to take you home, and your result is the time you lasted. The medics also check in every 4 days and will pull you if they're worried.</p>
+           <button class="danger" id="tap">Tap out and go home</button> <button id="stay">Stay out here</button>`;
       $('#tap', panel).addEventListener('click', () => { g.tapOut(); this.closePanel(); });
-      $('#stay', panel).addEventListener('click', () => this.closePanel());
+      $('#stay', panel).addEventListener('click', () => { if (tempted) g.resist(); this.closePanel(); });
     } else if (p === 'help') {
       panel.innerHTML = `<h3>How to hold out</h3>
         <ul>
@@ -451,7 +581,8 @@ export class Ui {
           <li><b>E</b> to act on what's around you: chop trees, gather deadfall, fish, pick berries, tend the fire.</li>
           <li><b>B</b> to build a fire, shelter, rack, cache, snares, or to craft gear.</li>
           <li><b>I</b> for your pack: eat, drink and treat injuries. <b>Z</b> to sleep. <b>J</b> for your journal.</li>
-          <li><b>R</b> to radio out. A medic pulls you if your body heat, weight or water fall too far, and a rescue team comes if something nearly kills you.</li>
+          <li><b>R</b> to radio out. Medics check in every 4 days and pull you if your body heat, weight, water, health or morale fall too far, and a rescue team comes if something nearly kills you.</li>
+          <li><b>Q</b> repeats your last job, <b>M</b> shows the map. Morale matters: low morale slows work and ruins sleep, and days at rock bottom get you pulled.</li>
         </ul>
         <p>First day: gather deadfall and birch bark, light a campfire by the water, then start a shelter before dark. Every day is colder than the last. Around day 22 the lake starts to freeze.</p>
         <button id="ok">Let's go</button>`;
@@ -484,6 +615,7 @@ export class Ui {
         </div>
         <div><h4>Materials</h4>${mats.length ? mats.map(([k, d]) => `<div class="row"><span>${d.name}</span><span>${g.count(k)}</span></div>`).join('') : '<p class="small">Nothing yet.</p>'}
           <h4>Kit</h4><p class="small">${g.s.kit.map((k) => KIT.find((x) => x.id === k)?.name).join(', ')}</p>
+          ${gearLine(g)}
         </div>
       </div><p class="small">Time is paused while your pack is open. Esc to close.</p>`;
     panel.querySelectorAll<HTMLButtonElement>('[data-eat]').forEach((b) => b.addEventListener('click', () => { g.eat(b.dataset.eat!); this.save(); this.renderPack(); }));
@@ -512,7 +644,7 @@ export class Ui {
             <li>Weight lost: ${(s.survivor.startWeight - s.survivor.weight).toFixed(1)} lb</li>
             <li>Fish caught: ${s.stats.fishCaught}${s.stats.biggestFishLb ? ` (biggest ${s.stats.biggestFishLb} lb ${s.stats.biggestFishName})` : ''}</li>
             <li>Calories gathered: ${s.stats.kcalGathered.toLocaleString()} · eaten: ${s.stats.kcalEaten.toLocaleString()}</li>
-            <li>Trees felled: ${s.stats.treesFelled} · game caught: ${s.stats.gameCaught}</li>
+            <li>Trees felled: ${s.stats.treesFelled} · animals caught: ${s.stats.gameCaught}</li>
           </ul>
           ${ss ? `<div id="end-board">${boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId)}</div>`
             : `<p class="small">Challenge code <b>${esc(s.seedText)}</b>, drop point ${s.slot + 1}. Share it so friends can try the same forest.</p>`}

@@ -10,9 +10,9 @@ export interface KitItem {
 }
 
 export const KIT: KitItem[] = [
-  { id: 'axe', name: 'Axe', category: 'Tools', desc: 'Fells trees fast (60 min) and cuts ice holes. Needed for a log cabin.' },
-  { id: 'saw', name: 'Bow saw', category: 'Tools', desc: 'Fells trees in 75 min. Quiet and tidy cuts. Works for a log cabin.' },
-  { id: 'hatchet', name: 'Hatchet', category: 'Tools', desc: 'Fells trees in 100 min. Light and handy.' },
+  { id: 'axe', name: 'Axe', category: 'Tools', desc: 'Fells trees fast (60 min) and cuts ice holes. Needed for a log cabin. Pick one felling tool: axe, saw or hatchet.' },
+  { id: 'saw', name: 'Bow saw', category: 'Tools', desc: 'Fells trees in 75 min. Works for a log cabin, but can\'t cut ice holes.' },
+  { id: 'hatchet', name: 'Hatchet', category: 'Tools', desc: 'Fells trees in 100 min and cuts ice holes. Can\'t build a cabin.' },
   { id: 'knife', name: 'Knife', category: 'Tools', desc: 'Faster cleaning of fish and game, and lets you carve a spear.' },
   { id: 'multitool', name: 'Multi-tool', category: 'Tools', desc: 'Counts as a knife, but slower.' },
   { id: 'shovel', name: 'Folding shovel', category: 'Tools', desc: 'Digs fire pits and banks snow around a shelter (+5 °F inside).' },
@@ -30,9 +30,9 @@ export const KIT: KitItem[] = [
   { id: 'slingshot', name: 'Slingshot', category: 'Food getting', desc: 'Hunt grouse and squirrels.' },
 
   { id: 'tarp', name: 'Tarp', category: 'Shelter', desc: 'Instant lean-to shelter, and a waterproof roof for any build.' },
-  { id: 'paracord', name: 'Paracord', category: 'Shelter', desc: 'Lashing for builds, racks and caches.' },
+  { id: 'paracord', name: 'Paracord', category: 'Shelter', desc: 'Gives 3 cordage a day for racks and caches. Rope does the same job.' },
   { id: 'groundsheet', name: 'Ground sheet', category: 'Shelter', desc: 'Keeps you dry when sleeping (+4 °F).' },
-  { id: 'rope', name: '550 ft rope', category: 'Shelter', desc: 'Lashing for builds, and hangs a bear-proof cache.' },
+  { id: 'rope', name: '550 ft rope', category: 'Shelter', desc: 'Gives 3 cordage a day for racks and caches. Same job as paracord.' },
 
   { id: 'bag', name: 'Sleeping bag', category: 'Sleep', desc: 'Huge warmth while sleeping (+25 °F).' },
   { id: 'pad', name: 'Sleeping pad', category: 'Sleep', desc: 'Insulates you from the ground (+8 °F).' },
@@ -71,6 +71,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
   stone: { name: 'Stones' },
   cordage: { name: 'Bark cordage' },
   water: { name: 'Clean water (L)' },
+  lakewater: { name: 'Unboiled lake water (L)' },
   spear: { name: 'Fishing spear' },
   snowshoes: { name: 'Snowshoes' },
   firstaid: { name: 'First-aid uses' },

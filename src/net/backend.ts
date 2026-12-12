@@ -73,8 +73,17 @@ export function rank(players: PlayerRow[]): PlayerRow[] {
 }
 
 /** Has this player outlasted everyone, with everyone else out? */
-export function isLastStanding(me: PlayerRow, players: PlayerRow[]): boolean {
+/** Someone who hasn't played for this long no longer blocks a win. */
+export const IDLE_MS = 36 * 3600 * 1000;
+
+/** Is this player out of contention: left the challenge, or gone quiet and behind? */
+export function isOut(p: PlayerRow, now: number): boolean {
+  return (p.status !== 'in' && p.status !== 'won') || now - p.updatedAt > IDLE_MS;
+}
+
+/** Has this player outlasted everyone, with everyone else out (or gone idle)? */
+export function isLastStanding(me: PlayerRow, players: PlayerRow[], now = Date.now()): boolean {
   const others = players.filter((p) => p.userId !== me.userId);
   if (others.length === 0) return false;
-  return others.every((p) => p.status !== 'in' && p.status !== 'won') && others.every((p) => me.survivedMin > p.survivedMin);
+  return others.every((p) => isOut(p, now)) && others.every((p) => me.survivedMin > p.survivedMin);
 }
