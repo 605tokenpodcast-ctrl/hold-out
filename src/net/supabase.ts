@@ -16,6 +16,7 @@ export class SupabaseBackend implements Backend {
   readonly kind = 'supabase' as const;
   private sb: SupabaseClient;
   private uid: Promise<string> | null = null;
+  private channelSeq = 0;
 
   constructor(url: string, key: string) {
     this.sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } });
@@ -105,7 +106,7 @@ export class SupabaseBackend implements Backend {
   }
 
   subscribe(code: string, onChange: () => void): () => void {
-    const ch = this.sb.channel(`challenge-${code}`)
+    const ch = this.sb.channel(`challenge-${code}-${++this.channelSeq}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'players', filter: `challenge_code=eq.${code}` }, onChange)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'events', filter: `challenge_code=eq.${code}` }, onChange)
       .subscribe();

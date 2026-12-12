@@ -43,6 +43,8 @@ export class Ui {
   private menuActions: Action[] = [];
   session: ChallengeSession | null = null;
   private limitMsg: string | null = null;
+  private lobbyUnsub: (() => void) | null = null;
+  private stopLobby() { this.lobbyUnsub?.(); this.lobbyUnsub = null; }
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -53,6 +55,7 @@ export class Ui {
   // ---------- Title and kit ----------
 
   showTitle() {
+    this.stopLobby();
     const code = new URLSearchParams(location.search).get('c');
     if (code && getBackend()) { this.showLobby(code); return; }
     const save = loadSave();
@@ -102,6 +105,7 @@ export class Ui {
   }
 
   showKit(code: string, slot: number, online?: { info: ChallengeInfo; me: PlayerRow }) {
+    this.stopLobby();
     this.root.innerHTML = '';
     const chosen = new Set<string>();
     const cats = [...new Set(KIT.map((k) => k.category))] as KitCategory[];
@@ -182,6 +186,7 @@ export class Ui {
   }
 
   async showLobby(code: string) {
+    this.stopLobby();
     const b = getBackend()!;
     this.root.innerHTML = '<div class="screen title"><div class="title-card"><p>Loading the challenge...</p></div></div>';
     let info: ChallengeInfo | null, players: PlayerRow[], uid: string;
@@ -242,12 +247,13 @@ export class Ui {
       else this.showKit(ci.seedText, m.slot, { info: ci, me: m });
     });
     // Keep the lobby fresh.
-    const unsub = b.subscribe(code, () => { if (this.root.contains(t) && !this.root.querySelector('input:focus')) { unsub(); this.showLobby(code); } });
+    this.lobbyUnsub = b.subscribe(code, () => { if (this.root.contains(t) && !this.root.querySelector('input:focus')) this.showLobby(code); });
   }
 
   // ---------- In game ----------
 
   start(state: GameState, online?: { info: ChallengeInfo; me: PlayerRow }) {
+    this.stopLobby();
     this.root.innerHTML = '';
     this.session?.close();
     this.session = null;
