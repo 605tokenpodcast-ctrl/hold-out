@@ -49,7 +49,11 @@ function gearLine(g: Game): string {
 }
 const WEATHER_ICON: Record<string, string> = { clear: '☀', overcast: '☁', rain: '🌧', wind: '💨', snow: '❄', blizzard: '🌨' };
 
-type Panel = null | 'actions' | 'build' | 'pack' | 'journal' | 'radio' | 'help' | 'board' | 'sleep';
+type Panel = null | 'actions' | 'build' | 'pack' | 'journal' | 'radio' | 'help' | 'board' | 'sleep' | 'more';
+
+/** True on phones and tablets (or once the player touches the screen). */
+export function isTouch(): boolean { return document.body.classList.contains('touch'); }
+function kbd(text: string): string { return `<span class="kbd-hint">${text}</span>`; }
 
 export class Ui {
   root: HTMLElement;
@@ -69,6 +73,11 @@ export class Ui {
     this.root = root;
     window.addEventListener('keydown', (e) => this.onKey(e));
     window.addEventListener('beforeunload', () => this.save());
+    // Phones rarely fire beforeunload, so save whenever the tab is hidden too.
+    window.addEventListener('pagehide', () => this.save());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
+    if (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window) document.body.classList.add('touch');
+    window.addEventListener('touchstart', () => document.body.classList.add('touch'), { once: true, passive: true });
   }
 
   // ---------- Title and kit ----------
@@ -306,11 +315,30 @@ export class Ui {
         <div class="log" id="log"></div>
         <div class="prompt" id="prompt"></div>
         <div class="limit hidden" id="limit"></div>
-        <div class="keys">E act · Q repeat · B build · I pack · J journal · Z sleep · M map · R radio · H help${online ? ' · L leaderboard' : ''}</div>
+        <div class="keys">E act · Q repeat · B build · I pack · J journal · Z sleep · M map · R radio · H help${online ? ' · L leaderboard' : ''} · or drag on the map to walk</div>
+        <div class="joy hidden" id="joy"><div class="joy-knob" id="joyk"></div></div>
+        <div class="actbar" id="actbar">
+          <button data-k="e" class="ab main"><i>✋</i><span>Act</span></button>
+          <button data-k="q" class="ab" id="ab-q"><i>↻</i><span>Again</span></button>
+          <button data-k="b" class="ab"><i>🔨</i><span>Build</span></button>
+          <button data-k="i" class="ab"><i>🎒</i><span>Pack</span></button>
+          <button data-k="z" class="ab"><i>🌙</i><span>Sleep</span></button>
+          <button data-k="m" class="ab"><i>🗺</i><span>Map</span></button>
+          <button data-k="more" class="ab"><i>☰</i><span>More</span></button>
+        </div>
         <div class="progress hidden" id="progress"><div class="pl" id="pl"></div><div class="bar"><div id="pbar"></div></div></div>
         <div class="panel hidden" id="panel"></div>
       </div>`);
     this.root.appendChild(hud);
+    hud.querySelectorAll<HTMLButtonElement>('.ab').forEach((b) => b.addEventListener('click', () => { this.press(b.dataset.k!); b.blur(); }));
+    $('.top-left', hud).addEventListener('click', () => $('.top-left', hud).classList.toggle('open'));
+    $('#prompt', hud).addEventListener('click', (e) => {
+      const k = (e.target as HTMLElement).closest<HTMLElement>('[data-k]')?.dataset.k;
+      if (k) this.press(k);
+    });
+    // Phones start with the map folded away to leave room to see.
+    if (window.innerWidth < 700) $('#minimap', hud).classList.add('hidden');
+    this.setupJoystick();
     for (const e of state.log.slice(-6)) this.addLog(e);
     this.phaser?.destroy(true);
     this.scene = null;
@@ -403,13 +431,17 @@ export class Ui {
       const rep = this.repeatable();
       const night = g.hour >= 20 || g.hour < 5;
       const parts: string[] = [];
-      if (first) parts.push(`<span><b>E</b> ${esc(first.label)}${acts.length > 1 ? ` <span class="more">+${acts.length - 1} more</span>` : ''}</span>`);
-      if (rep) parts.push(`<span><b>Q</b> again: ${esc(rep.label)}</span>`);
-      if (night) parts.push(`<span><b>Z</b> sleep</span>`);
-      $('#prompt').innerHTML = parts.join('');
+      if (first) parts.push(`<span data-k="e"><b>E</b> ${esc(first.label)}${acts.length > 1 ? ` <span class="more">+${acts.length - 1} more</span>` : ''}</span>`);
+      if (rep) parts.push(`<span data-k="q"><b>Q</b> again: ${esc(rep.label)}</span>`);
+      if (night) parts.push(`<span data-k="z"><b>Z</b> sleep</span>`);
+      const q = document.getElementById('ab-q') as HTMLButtonElement | null;
+      if (q) { q.disabled = !rep; q.title = rep ? `Again: ${rep.label}` : 'Nothing to repeat here'; }
+      const html = parts.join('');
+      if (html !== this.promptHtml) { this.promptHtml = html; $('#prompt').innerHTML = html; }
     }
   }
 
+  private promptHtml = '';
   private miniLook = '';
   private miniBase: ImageData | null = null;
   private drawMinimap() {
@@ -468,8 +500,16 @@ export class Ui {
     if (!this.game || !document.getElementById('panel')) return;
     if ((e.target as HTMLElement).tagName === 'INPUT') return;
     const k = e.key.toLowerCase();
+    if (k === 'tab') e.preventDefault();
+    this.press(k);
+  }
+
+  /** One entry point for keys and on-screen buttons. */
+  press(k: string) {
+    if (!this.game || !document.getElementById('panel')) return;
     if (k === 'escape') return this.closePanel();
     if (this.game.s.exit || this.scene?.isBusy()) return;
+    if (k === 'more') { if (this.panel === 'more') this.closePanel(); else this.openPanel('more'); return; }
     if (this.panel === 'sleep') {
       const n = Number(k);
       if (n >= 1 && n <= 9) { const a = this.menuActions[n - 1]; if (a && !a.disabled) this.run(a); return; }
@@ -478,12 +518,11 @@ export class Ui {
       const n = Number(k);
       if (n >= 1 && n <= 9) { const a = this.menuActions[n - 1]; if (a && !a.disabled) this.run(a, this.panel); return; }
     }
-    if (k === 'm') { document.getElementById('minimap')?.classList.toggle('hidden'); return; }
+    if (k === 'm') { document.getElementById('minimap')?.classList.toggle('hidden'); if (this.panel === 'more') this.closePanel(); return; }
     const map: Record<string, Panel> = { e: 'actions', b: 'build', i: 'pack', tab: 'pack', j: 'journal', r: 'radio', h: 'help', ...(this.session ? { l: 'board' as Panel } : {}) };
     if (k === 'q' && !this.panel) { const a = this.repeatable(); if (a) this.run(a); return; }
     if (k === 'z') { if (this.panel === 'sleep') this.closePanel(); else this.openPanel('sleep'); return; }
     if (map[k] !== undefined) {
-      e.preventDefault();
       if (this.panel === map[k]) this.closePanel(); else this.openPanel(map[k]);
     }
   }
@@ -525,7 +564,7 @@ export class Ui {
         <button class="mi" data-i="${i}" ${a.disabled ? 'disabled' : ''}>
           <span class="k">${i < 9 ? i + 1 : ''}</span><span class="l">${esc(a.label)}</span>
           <span class="m">${a.disabled ? esc(a.disabled) : fmtMinutes(a.minutes)}</span>
-        </button>`).join('')}</div>${p === 'build' ? this.recipeHelp() : ''}<p class="small">The menu stays open after each job. Press Q later to repeat the last one. Esc to close.</p>`;
+        </button>`).join('')}</div>${p === 'build' ? this.recipeHelp() : ''}<p class="small">The menu stays open after each job. Use Again${kbd(' (Q)')} later to repeat the last one.</p>`;
       panel.querySelectorAll<HTMLButtonElement>('.mi').forEach((b) => b.addEventListener('click', () => this.run(list[Number(b.dataset.i)], p)));
     } else if (p === 'sleep') {
       const shelter = g.shelterHere();
@@ -550,7 +589,7 @@ export class Ui {
           <li>${need > stomach ? `<span class="warnc">You'll burn about ${need.toLocaleString()} calories but only have ${stomach.toLocaleString()} in your stomach. Eat first or you'll lose weight overnight.</span>` : `Energy is fine for the night (${stomach.toLocaleString()} cal).`}</li>
         </ul>
         <div class="menu">${opts.map((a, i) => `<button class="mi" data-i="${i}"><span class="k">${i + 1}</span><span class="l">${esc(a.label)}</span><span class="m">${fmtMinutes(a.minutes)}</span></button>`).join('')}</div>
-        <p class="small">Esc to stay awake</p>`;
+        <p class="small">Close this to stay awake.</p>`;
       panel.querySelectorAll<HTMLButtonElement>('.mi').forEach((b) => b.addEventListener('click', () => this.run(opts[Number(b.dataset.i)])));
     } else if (p === 'pack') {
       this.renderPack();
@@ -558,7 +597,7 @@ export class Ui {
       const ss = this.session;
       const players = ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x));
       panel.innerHTML = `<h3>Leaderboard</h3>${boardHtml(ss.info, players, ss.events, ss.me.userId)}
-        <p class="small">Invite link: <code>${esc(shareLink(ss.info.code))}</code> · Esc to close</p>`;
+        <p class="small">Invite link: <code>${esc(shareLink(ss.info.code))}</code></p>`;
     } else if (p === 'journal') {
       const s = g.s;
       const days = [...s.journal].reverse();
@@ -574,20 +613,70 @@ export class Ui {
            <button class="danger" id="tap">Tap out and go home</button> <button id="stay">Stay out here</button>`;
       $('#tap', panel).addEventListener('click', () => { g.tapOut(); this.closePanel(); });
       $('#stay', panel).addEventListener('click', () => { if (tempted) g.resist(); this.closePanel(); });
+    } else if (p === 'more') {
+      const items: [string, string][] = [['j', '📓 Journal'], ['r', '📻 Radio'], ['h', '❔ How to play'], ...(this.session ? [['l', '🏆 Leaderboard'] as [string, string]] : [])];
+      panel.innerHTML = `<h3>More</h3><div class="menu">${items.map(([k, l]) => `<button class="mi more-i" data-k="${k}"><span class="k">${kbd(k.toUpperCase())}</span><span class="l">${l}</span><span></span></button>`).join('')}</div>`;
+      panel.querySelectorAll<HTMLButtonElement>('[data-k]').forEach((b) => b.addEventListener('click', () => this.openPanel(b.dataset.k === 'j' ? 'journal' : b.dataset.k === 'r' ? 'radio' : b.dataset.k === 'h' ? 'help' : 'board')));
     } else if (p === 'help') {
+      const t = isTouch();
       panel.innerHTML = `<h3>How to hold out</h3>
         <ul>
-          <li><b>WASD</b> to walk. Time passes as you move, and actions take game time.</li>
-          <li><b>E</b> to act on what's around you: chop trees, gather deadfall, fish, pick berries, tend the fire.</li>
-          <li><b>B</b> to build a fire, shelter, rack, cache, snares, or to craft gear.</li>
-          <li><b>I</b> for your pack: eat, drink and treat injuries. <b>Z</b> to sleep. <b>J</b> for your journal.</li>
-          <li><b>R</b> to radio out. Medics check in every 4 days and pull you if your body heat, weight, water, health or morale fall too far, and a rescue team comes if something nearly kills you.</li>
-          <li><b>Q</b> repeats your last job, <b>M</b> shows the map. Morale matters: low morale slows work and ruins sleep, and days at rock bottom get you pulled.</li>
+          ${t ? '<li><b>Drag</b> anywhere on the map to walk (like a joystick). Time passes as you move, and actions take game time.</li>'
+              : '<li><b>WASD</b> or arrow keys to walk (or click and drag on the map). Time passes as you move, and actions take game time.</li>'}
+          <li><b>${t ? 'Act' : 'E'}</b> to work with what's around you: chop trees, gather deadfall, fish, pick berries, tend the fire.</li>
+          <li><b>${t ? 'Build' : 'B'}</b> to build a fire, shelter, rack, cache, snares, or to craft gear.</li>
+          <li><b>${t ? 'Pack' : 'I'}</b> to eat, drink and treat injuries. <b>${t ? 'Sleep' : 'Z'}</b> to sleep. The journal, radio and leaderboard are under <b>${t ? 'More' : 'J, R and L'}</b>.</li>
+          <li><b>Radio</b> ends your run. Medics check in every 4 days and pull you if your body heat, weight, water, health or morale fall too far, and a rescue team comes if something nearly kills you.</li>
+          <li><b>${t ? 'Again' : 'Q'}</b> repeats your last job, <b>${t ? 'Map' : 'M'}</b> shows the map. Morale matters: low morale slows work and ruins sleep, and days at rock bottom get you pulled.</li>
         </ul>
         <p>First day: gather deadfall and birch bark, light a campfire by the water, then start a shelter before dark. Every day is colder than the last. Around day 22 the lake starts to freeze.</p>
         <button id="ok">Let's go</button>`;
       $('#ok', panel).addEventListener('click', () => this.closePanel());
     }
+    this.addCloser(panel);
+  }
+
+  /** Every panel gets a close button, since phones have no Esc key. */
+  private addCloser(panel: HTMLElement) {
+    if (panel.querySelector(':scope > .px')) return;
+    const x = el(`<button class="px" aria-label="Close">✕</button>`);
+    x.addEventListener('click', () => this.closePanel());
+    panel.prepend(x);
+  }
+
+  /** Drag anywhere on the game view to walk, like a floating joystick. */
+  private setupJoystick() {
+    const host = $('#game-host');
+    const joy = $('#joy'), knob = $('#joyk');
+    const R = 46;
+    let id: number | null = null, ox = 0, oy = 0;
+    const set = (x: number, y: number) => {
+      let dx = x - ox, dy = y - oy;
+      const d = Math.hypot(dx, dy);
+      if (d > R) { dx = (dx / d) * R; dy = (dy / d) * R; }
+      knob.style.transform = `translate(${dx}px, ${dy}px)`;
+      if (this.scene) this.scene.stick = d < 8 ? { x: 0, y: 0 } : { x: dx / R, y: dy / R };
+    };
+    const end = (e: PointerEvent) => {
+      if (e.pointerId !== id) return;
+      id = null;
+      joy.classList.add('hidden');
+      if (this.scene) this.scene.stick = { x: 0, y: 0 };
+    };
+    host.addEventListener('pointerdown', (e) => {
+      if (id !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (this.panel && this.panel !== 'actions') return;
+      if (this.panel === 'actions') this.closePanel();
+      id = e.pointerId; ox = e.clientX; oy = e.clientY;
+      host.setPointerCapture?.(e.pointerId);
+      joy.style.left = `${ox}px`; joy.style.top = `${oy}px`;
+      joy.classList.remove('hidden');
+      set(ox, oy);
+      e.preventDefault();
+    });
+    host.addEventListener('pointermove', (e) => { if (e.pointerId === id) set(e.clientX, e.clientY); });
+    host.addEventListener('pointerup', end);
+    host.addEventListener('pointercancel', end);
   }
 
   private materials(): string {
@@ -617,10 +706,11 @@ export class Ui {
           <h4>Kit</h4><p class="small">${g.s.kit.map((k) => KIT.find((x) => x.id === k)?.name).join(', ')}</p>
           ${gearLine(g)}
         </div>
-      </div><p class="small">Time is paused while your pack is open. Esc to close.</p>`;
+      </div><p class="small">Time is paused while your pack is open.</p>`;
     panel.querySelectorAll<HTMLButtonElement>('[data-eat]').forEach((b) => b.addEventListener('click', () => { g.eat(b.dataset.eat!); this.save(); this.renderPack(); }));
     $('#drink', panel)?.addEventListener('click', () => { g.drink(); this.save(); this.renderPack(); });
     $('#treat', panel)?.addEventListener('click', () => { g.treat(); this.save(); this.renderPack(); });
+    this.addCloser(panel);
   }
 
   showEnd() {

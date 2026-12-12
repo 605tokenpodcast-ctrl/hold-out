@@ -27,6 +27,8 @@ export class WorldScene extends Phaser.Scene {
   private atmoImg!: Phaser.GameObjects.Image;
   private drops: Drop[] = [];
   private saveAcc = 0;
+  /** Touch joystick direction, each axis -1..1. */
+  stick = { x: 0, y: 0 };
 
   constructor() {
     super('World');
@@ -56,14 +58,15 @@ export class WorldScene extends Phaser.Scene {
     this.player = this.add.image(g.s.x * TS, g.s.y * TS, 'player').setOrigin(0.5, 1);
     const cam = this.cameras.main;
     cam.setBounds(0, 0, MAP_W * TS, MAP_H * TS);
-    cam.setZoom(3);
+    this.fitZoom();
+    this.scale.on(Phaser.Scale.Events.RESIZE, this.fitZoom, this);
     cam.startFollow(this.player, true, 0.15, 0.15);
     cam.setRoundPixels(true);
     cam.setBackgroundColor('#1b2430');
 
     this.makeAtmosphere();
     this.scale.on(Phaser.Scale.Events.RESIZE, this.makeAtmosphere, this);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.scale.off(Phaser.Scale.Events.RESIZE, this.makeAtmosphere, this));
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.scale.off(Phaser.Scale.Events.RESIZE, this.makeAtmosphere, this); this.scale.off(Phaser.Scale.Events.RESIZE, this.fitZoom, this); });
 
     const kb = this.input.keyboard!;
     this.keys = kb.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT,SHIFT') as Record<string, Phaser.Input.Keyboard.Key>;
@@ -141,6 +144,12 @@ export class WorldScene extends Phaser.Scene {
       const img = this.add.image((h % MAP_W) * TS + TS / 2, Math.floor(h / MAP_W) * TS + TS / 2, 'icehole').setDepth(-5);
       this.structGroup.add(img);
     }
+  }
+
+  /** Phones see more of the forest at a smaller zoom. */
+  private fitZoom() {
+    const small = Math.min(this.scale.width, this.scale.height) < 560;
+    this.cameras.main.setZoom(small ? 2 : 3);
   }
 
   private makeAtmosphere() {
@@ -228,15 +237,20 @@ export class WorldScene extends Phaser.Scene {
     if (k.D.isDown || k.RIGHT.isDown) mx += 1;
     if (k.W.isDown || k.UP.isDown) my -= 1;
     if (k.S.isDown || k.DOWN.isDown) my += 1;
+    let throttle = 1;
+    if (mx === 0 && my === 0 && (this.stick.x || this.stick.y)) {
+      mx = this.stick.x; my = this.stick.y;
+      throttle = Math.min(1, Math.max(0.35, Math.hypot(mx, my)));
+    }
     const moving = mx !== 0 || my !== 0;
     if (moving) {
       const len = Math.hypot(mx, my);
-      const sp = g.walkSpeed() * dt;
+      const sp = g.walkSpeed() * dt * throttle;
       const nx = g.s.x + (mx / len) * sp, ny = g.s.y + (my / len) * sp;
       if (g.canWalk(Math.floor(nx), Math.floor(g.s.y))) g.s.x = Math.min(MAP_W - 0.5, Math.max(0.5, nx));
       if (g.canWalk(Math.floor(g.s.x), Math.floor(ny))) g.s.y = Math.min(MAP_H - 0.5, Math.max(0.5, ny));
-      if (mx) this.player.setFlipX(mx < 0);
-      this.player.setTexture(my < 0 ? 'player_back' : 'player');
+      if (Math.abs(mx) > 0.2) this.player.setFlipX(mx < 0);
+      this.player.setTexture(my < -0.3 ? 'player_back' : 'player');
       const tile = idx(g.tx, g.ty);
       if (tile !== this.lastTile) { this.lastTile = tile; g.enterTile(g.tx, g.ty); }
     }
