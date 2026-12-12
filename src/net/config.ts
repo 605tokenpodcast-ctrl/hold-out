@@ -1,5 +1,5 @@
-// Public Supabase settings. Both values are safe to publish: the database's
+// Public Supabase settings. Both values are meant to be public: the database's
 // row-level security rules decide what each player may read and write.
-// They can also be set with VITE_SUPABASE_URL / VITE_SUPABASE_KEY at build time.
-export const SUPABASE_URL: string = import.meta.env.VITE_SUPABASE_URL ?? '';
-export const SUPABASE_KEY: string = import.meta.env.VITE_SUPABASE_KEY ?? '';
+// VITE_SUPABASE_URL / VITE_SUPABASE_KEY at build time override them.
+export const SUPABASE_URL: string = import.meta.env.VITE_SUPABASE_URL || 'https://krdimnwjbmzdbpomanmc.supabase.co';
+export const SUPABASE_KEY: string = import.meta.env.VITE_SUPABASE_KEY || 'sb_publishable_2j5l4oJcqJAg9vEnVc9YzA_-FC1mGB-';
