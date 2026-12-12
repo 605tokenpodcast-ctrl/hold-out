@@ -10,7 +10,7 @@ export const START_MINUTE = 8 * 60; // Day 1, 8:00 AM
 export const STOMACH_MAX = 3500;
 const KCAL_PER_LB = 3500;
 
-export type ExitKind = 'tapout' | 'medical' | 'evac';
+export type ExitKind = 'tapout' | 'medical' | 'evac' | 'won';
 export interface Exit { kind: ExitKind; reason: string; minute: number }
 
 export interface Survivor {
@@ -77,6 +77,8 @@ export interface GameState {
   lastDay: number;
   dayFlags: { day: number; used: string[]; kcalEaten: number; events: string[] };
   realMsPlayed: number;
+  /** Online challenge code, if this run is part of one. */
+  challenge?: string;
 }
 
 export interface Action {
@@ -151,6 +153,10 @@ export class Game {
   onDay: ((day: number) => void) | null = null;
   onStructures: (() => void) | null = null;
   onObjects: ((id: number) => void) | null = null;
+  /** Notable moments worth telling the other players about. */
+  onPublic: ((text: string) => void) | null = null;
+  /** Time can't pass beyond this minute (challenge pace limit or week end). */
+  maxMinute: number | null = null;
 
   constructor(state: GameState) {
     this.s = state;
@@ -294,6 +300,10 @@ export class Game {
     return (this.s.exit ? this.s.exit.minute : this.s.minute) - START_MINUTE;
   }
 
+  atLimit(): boolean {
+    return this.maxMinute !== null && this.s.minute >= this.maxMinute;
+  }
+
   // ---------- Log ----------
 
   log(text: string, tone?: LogEntry['tone']) {
@@ -318,7 +328,7 @@ export class Game {
   advance(minutes: number, activity: Activity, sleeping = false): number {
     let done = 0;
     for (let i = 0; i < minutes; i++) {
-      if (this.s.exit) break;
+      if (this.s.exit || this.atLimit()) break;
       this.step(activity, sleeping);
       done++;
       if (sleeping && this.wakeCheck()) break;
@@ -440,6 +450,7 @@ export class Game {
       this.s.survivor.morale = Math.max(0, this.s.survivor.morale - 15);
       this.log('A bear raided your camp in the night and got most of your fresh food. A food cache would keep it safe.', 'bad');
       this.event('a bear raided camp');
+      this.onPublic?.(`had their camp raided by a bear on day ${day}`);
     } else if (day >= 28 && this.rng.chance(0.12)) {
       this.s.survivor.morale = Math.max(0, this.s.survivor.morale - 4);
       this.log('Wolves howl close by in the dark.', 'warn');
@@ -576,7 +587,7 @@ export class Game {
     return {
       id, label, minutes, activity, disabled,
       run: () => {
-        if (disabled) return;
+        if (disabled || this.atLimit()) return;
         this.advance(minutes, activity);
         if (this.s.exit) return;
         effect();
@@ -723,6 +734,7 @@ export class Game {
     this.morale(big ? 12 : 6);
     this.log(`${fromNet ? 'In the net: a' : 'Caught a'} ${lb} lb ${f.name}! (${kcal.toLocaleString()} cal)`, 'good');
     this.event(`caught a ${lb} lb ${f.name}`);
+    if (lb >= 8) this.onPublic?.(`landed a ${lb} lb ${f.name} on day ${this.day}`);
   }
 
   private pickWeighted(ws: number[]): number {
@@ -743,6 +755,7 @@ export class Game {
       this.morale(30);
       this.log(`You took down a ${moose ? 'moose' : 'deer'}! ${kcal.toLocaleString()} calories of meat. Protect it from the bear.`, 'good');
       this.event(`shot a ${moose ? 'moose' : 'deer'}`);
+      this.onPublic?.(`took down a ${moose ? 'moose' : 'deer'} on day ${this.day}`);
       return;
     }
     if (this.rng.chance(bow ? 0.28 : 0.2)) {
@@ -862,6 +875,7 @@ export class Game {
     st.lastCheck = this.s.minute;
     this.morale(SHELTER_TYPES.includes(st.type) ? 10 : 3);
     this.log(`${r.name} finished.`, 'good');
+    if (st.type === 'cabin') this.onPublic?.(`finished a log cabin on day ${this.day}`);
     this.event(`built a ${r.name.toLowerCase()}`);
     this.onStructures?.();
   }

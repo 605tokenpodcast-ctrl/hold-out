@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@supabase/supabase-js": "2.119.2",
     "phaser": "4.2.1"
   },
   "devDependencies": {

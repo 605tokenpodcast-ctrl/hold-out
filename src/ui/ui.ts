@@ -3,7 +3,10 @@ import { Game, GameState, LogEntry, Action, newGame, STOMACH_MAX } from '../sim/
 import { KIT, KIT_SIZE, ISSUED, RESOURCES, KitCategory } from '../sim/data';
 import { dayOf, hourOf, phaseOf, iceState } from '../sim/climate';
 import { WorldScene } from '../game/WorldScene';
-import { loadSave, writeSave, clearSave } from './save';
+import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
+import { getBackend } from '../net';
+import { ChallengeInfo, PlayerRow, MAX_PLAYERS } from '../net/backend';
+import { ChallengeSession, boardHtml, fmtLeft, fmtWhen, shareLink } from './online';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
 function el(html: string): HTMLElement {
@@ -28,7 +31,7 @@ function fmtMinutes(m: number): string {
 }
 const WEATHER_ICON: Record<string, string> = { clear: '☀', overcast: '☁', rain: '🌧', wind: '💨', snow: '❄', blizzard: '🌨' };
 
-type Panel = null | 'actions' | 'build' | 'pack' | 'journal' | 'radio' | 'help';
+type Panel = null | 'actions' | 'build' | 'pack' | 'journal' | 'radio' | 'help' | 'board';
 
 export class Ui {
   root: HTMLElement;
@@ -38,6 +41,8 @@ export class Ui {
   panel: Panel = null;
   private hudTimer = 0;
   private menuActions: Action[] = [];
+  session: ChallengeSession | null = null;
+  private limitMsg: string | null = null;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -48,7 +53,11 @@ export class Ui {
   // ---------- Title and kit ----------
 
   showTitle() {
+    const code = new URLSearchParams(location.search).get('c');
+    if (code && getBackend()) { this.showLobby(code); return; }
     const save = loadSave();
+    const online = getBackend();
+    const mine = online ? myChallenges() : [];
     this.root.innerHTML = '';
     const t = el(`
       <div class="screen title">
@@ -64,11 +73,18 @@ export class Ui {
             <label>Drop point <select id="slot">${Array.from({ length: 12 }, (_, i) => `<option value="${i}">${i + 1}</option>`).join('')}</select></label>
             <button id="join">Start this challenge</button>
           </details>
-          <p class="small">Multiplayer challenges with a shared leaderboard are coming next.</p>
+          ${online ? `<div class="online">
+            <h3>Play with friends</h3>
+            <p class="small">A challenge runs for one real week. Everyone plays whenever they like, alone in their own spot. Whoever holds out longest wins.</p>
+            <button class="big" id="create">Create a challenge</button>
+            ${mine.length ? `<div class="mine"><p class="small">Your challenges</p>${mine.map((c) => `<a class="chip" href="${esc(shareLink(c.code))}">${esc(c.name)}</a>`).join('')}</div>` : ''}
+            <p class="small">Got a link from a friend? Just open it.</p>
+          </div>` : '<p class="small">Online challenges aren\'t switched on for this copy of the game.</p>'}
         </div>
       </div>`);
     this.root.appendChild(t);
     $('#continue', t)?.addEventListener('click', () => this.start(save!));
+    $('#create', t)?.addEventListener('click', () => this.showCreate());
     // Starting over needs a second click when a run is in progress (no browser dialogs).
     const guard = (b: HTMLButtonElement, go: () => void) => b.addEventListener('click', () => {
       if (save && !save.exit && b.dataset.sure !== '1') {
@@ -85,7 +101,7 @@ export class Ui {
     });
   }
 
-  showKit(code: string, slot: number) {
+  showKit(code: string, slot: number, online?: { info: ChallengeInfo; me: PlayerRow }) {
     this.root.innerHTML = '';
     const chosen = new Set<string>();
     const cats = [...new Set(KIT.map((k) => k.category))] as KitCategory[];
@@ -100,7 +116,7 @@ export class Ui {
           </div>
           <div class="kit-foot">
             <span id="kit-count">0 / ${KIT_SIZE}</span>
-            <span class="small">Challenge code <b>${esc(code)}</b>, drop point ${slot + 1}</span>
+            <span class="small">${online ? `<b>${esc(online.info.name)}</b>` : `Challenge code <b>${esc(code)}</b>`}, drop point ${slot + 1}</span>
             <button class="big" id="go" disabled>Fly in</button>
           </div>
         </div>
@@ -114,16 +130,132 @@ export class Ui {
     };
     for (const b of boxes) b.addEventListener('change', () => { if (b.checked) chosen.add(b.value); else chosen.delete(b.value); sync(); });
     $('#go', t).addEventListener('click', () => {
-      clearSave();
-      this.start(newGame(code, slot, [...chosen]));
+      if (online) {
+        const st = newGame(online.info.seedText, slot, [...chosen], online.me.name);
+        st.challenge = online.info.code;
+        this.start(st, online);
+      } else {
+        clearSave();
+        this.start(newGame(code, slot, [...chosen]));
+      }
     });
+  }
+
+  // ---------- Online challenges ----------
+
+  showCreate() {
+    const b = getBackend()!;
+    this.root.innerHTML = '';
+    const now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    const t = el(`
+      <div class="screen title">
+        <div class="title-card form">
+          <h2>Create a challenge</h2>
+          <label>Name <input id="cname" maxlength="40" value="The Hold Out Challenge"></label>
+          <label>Starts <input id="cstart" type="datetime-local" value="${now.toISOString().slice(0, 16)}"></label>
+          <label>Length <select id="cdays"><option value="7" selected>1 week</option><option value="3">3 days</option><option value="14">2 weeks</option></select></label>
+          <label>Pace limit <select id="cpace">
+            <option value="6" selected>6 game days per real day</option><option value="4">4 game days per real day</option>
+            <option value="10">10 game days per real day</option><option value="0">No limit</option></select></label>
+          <p class="small">The pace limit stops anyone racing ahead on day one. Up to ${MAX_PLAYERS} players can join.</p>
+          <p class="err" id="cerr"></p>
+          <div class="row2"><button id="back">Back</button><button class="big" id="cgo">Create</button></div>
+        </div>
+      </div>`);
+    this.root.appendChild(t);
+    $('#back', t).addEventListener('click', () => this.showTitle());
+    $('#cgo', t).addEventListener('click', async () => {
+      const btn = $('#cgo', t) as HTMLButtonElement;
+      btn.disabled = true;
+      try {
+        const name = ($('#cname', t) as HTMLInputElement).value.trim() || 'The Hold Out Challenge';
+        const start = new Date(($('#cstart', t) as HTMLInputElement).value).getTime() || Date.now();
+        const info = await b.createChallenge(name, Math.max(start, Date.now() - 60000), Number(($('#cdays', t) as HTMLSelectElement).value), Number(($('#cpace', t) as HTMLSelectElement).value));
+        history.replaceState(null, '', shareLink(info.code));
+        this.showLobby(info.code);
+      } catch (e) {
+        $('#cerr', t).textContent = (e as Error).message;
+        btn.disabled = false;
+      }
+    });
+  }
+
+  async showLobby(code: string) {
+    const b = getBackend()!;
+    this.root.innerHTML = '<div class="screen title"><div class="title-card"><p>Loading the challenge...</p></div></div>';
+    let info: ChallengeInfo | null, players: PlayerRow[], uid: string;
+    try {
+      [info, uid] = await Promise.all([b.getChallenge(code), b.userId()]);
+      players = info ? await b.players(code) : [];
+    } catch (e) {
+      this.root.innerHTML = `<div class="screen title"><div class="title-card"><h2>Can't reach the server</h2><p>${esc((e as Error).message)}</p><button id="retry">Try again</button></div></div>`;
+      $('#retry').addEventListener('click', () => this.showLobby(code));
+      return;
+    }
+    if (!info) {
+      this.root.innerHTML = `<div class="screen title"><div class="title-card"><h2>Challenge not found</h2><p>Check the link and try again.</p><button id="home">Title screen</button></div></div>`;
+      $('#home').addEventListener('click', () => { history.replaceState(null, '', location.pathname + (location.search.includes('local') ? '?local=1' : '')); this.showTitle(); });
+      return;
+    }
+    const ci = info;
+    const events = await b.events(code, 12).catch(() => []);
+    const me = players.find((p) => p.userId === uid) ?? null;
+    if (me) rememberChallenge(code, ci.name);
+    const now = Date.now();
+    const started = now >= ci.startsAt, over = now >= ci.endsAt;
+    const link = shareLink(code);
+    this.root.innerHTML = '';
+    const t = el(`
+      <div class="screen title">
+        <div class="title-card wide">
+          <h1 class="small-title">HOLD OUT</h1>
+          ${boardHtml(ci, players, events, uid)}
+          <p class="small">${started ? 'Started' : 'Starts'} ${fmtWhen(ci.startsAt)} · ends ${fmtWhen(ci.endsAt)}</p>
+          <div class="invite"><span class="small">Invite friends:</span> <input readonly id="link" value="${esc(link)}"> <button id="copy">Copy link</button></div>
+          ${over ? '<p>This challenge is over. Final standings are above.</p>'
+            : me ? (started ? `<button class="big" id="play">${me.status === 'in' ? (loadSave(code) ? 'Continue your run' : 'Fly in') : 'See your result'}</button>`
+                            : `<p>You're in as <b>${esc(me.name)}</b> at drop point ${me.slot + 1}. Come back when it starts in ${fmtLeft(ci.startsAt - now)}.</p>`)
+            : players.length >= MAX_PLAYERS ? '<p>This challenge is full.</p>'
+            : `<div class="join-row"><input id="pname" maxlength="20" placeholder="Your name"><button class="big" id="join">Join the challenge</button></div>`}
+          <p class="err" id="lerr"></p>
+          <button id="home">Title screen</button>
+        </div>
+      </div>`);
+    this.root.appendChild(t);
+    $('#copy', t).addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(link); $('#copy', t).textContent = 'Copied'; }
+      catch { ($('#link', t) as HTMLInputElement).select(); }
+    });
+    $('#home', t).addEventListener('click', () => { history.replaceState(null, '', location.pathname + (location.search.includes('local') ? '?local=1' : '')); this.showTitle(); });
+    $('#join', t)?.addEventListener('click', async () => {
+      const name = ($('#pname', t) as HTMLInputElement).value.trim();
+      if (!name) { $('#lerr', t).textContent = 'Type the name the others will see.'; return; }
+      try { await b.join(code, name); rememberChallenge(code, ci.name); this.showLobby(code); }
+      catch (e) { $('#lerr', t).textContent = (e as Error).message; }
+    });
+    $('#play', t)?.addEventListener('click', async () => {
+      const m = me!;
+      let save = loadSave(code);
+      if (!save) save = await b.mySave(code).catch(() => null);
+      if (save) this.start(save, { info: ci, me: m });
+      else this.showKit(ci.seedText, m.slot, { info: ci, me: m });
+    });
+    // Keep the lobby fresh.
+    const unsub = b.subscribe(code, () => { if (this.root.contains(t) && !this.root.querySelector('input:focus')) { unsub(); this.showLobby(code); } });
   }
 
   // ---------- In game ----------
 
-  start(state: GameState) {
+  start(state: GameState, online?: { info: ChallengeInfo; me: PlayerRow }) {
     this.root.innerHTML = '';
+    this.session?.close();
+    this.session = null;
     this.game = new Game(state);
+    if (online) {
+      this.session = new ChallengeSession(getBackend()!, online.info, online.me, this.game);
+      this.session.onChange = () => { if (this.panel === 'board') this.openPanel('board'); };
+    }
     const hud = el(`
       <div class="hud">
         <div id="game-host"></div>
@@ -135,7 +267,8 @@ export class Ui {
         <div class="vitals" id="vitals"></div>
         <div class="log" id="log"></div>
         <div class="prompt" id="prompt"></div>
-        <div class="keys">E act · B build · I pack · J journal · Z sleep · R radio · H help</div>
+        <div class="limit hidden" id="limit"></div>
+        <div class="keys">E act · B build · I pack · J journal · Z sleep · R radio · H help${online ? ' · L leaderboard' : ''}</div>
         <div class="progress hidden" id="progress"><div class="pl" id="pl"></div><div class="bar"><div id="pbar"></div></div></div>
         <div class="panel hidden" id="panel"></div>
       </div>`);
@@ -181,6 +314,13 @@ export class Ui {
     if (!g || !document.getElementById('vitals')) return;
     const s = g.s, v = s.survivor;
     const c = g.climate;
+    if (this.session) {
+      this.limitMsg = this.session.applyLimits();
+      const lim = $('#limit');
+      lim.textContent = this.limitMsg ?? '';
+      lim.classList.toggle('hidden', !this.limitMsg || !!s.exit);
+      if (!s.exit) void this.session.report();
+    }
     $('#day').textContent = `Day ${g.day}`;
     $('#time').textContent = clock(s.minute);
     $('#wx').textContent = `${WEATHER_ICON[c.weather]} ${c.weather}`;
@@ -244,7 +384,7 @@ export class Ui {
       const n = Number(k);
       if (n >= 1 && n <= 9) { const a = this.menuActions[n - 1]; if (a && !a.disabled) this.run(a); return; }
     }
-    const map: Record<string, Panel> = { e: 'actions', b: 'build', i: 'pack', tab: 'pack', j: 'journal', r: 'radio', h: 'help' };
+    const map: Record<string, Panel> = { e: 'actions', b: 'build', i: 'pack', tab: 'pack', j: 'journal', r: 'radio', h: 'help', ...(this.session ? { l: 'board' as Panel } : {}) };
     if (k === 'z') { this.run(this.game.sleepAction()); return; }
     if (map[k] !== undefined) {
       e.preventDefault();
@@ -281,6 +421,11 @@ export class Ui {
       panel.querySelectorAll<HTMLButtonElement>('.mi').forEach((b) => b.addEventListener('click', () => this.run(list[Number(b.dataset.i)])));
     } else if (p === 'pack') {
       this.renderPack();
+    } else if (p === 'board' && this.session) {
+      const ss = this.session;
+      const players = ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x));
+      panel.innerHTML = `<h3>Leaderboard</h3>${boardHtml(ss.info, players, ss.events, ss.me.userId)}
+        <p class="small">Invite link: <code>${esc(shareLink(ss.info.code))}</code> · Esc to close</p>`;
     } else if (p === 'journal') {
       const s = g.s;
       const days = [...s.journal].reverse();
@@ -347,7 +492,9 @@ export class Ui {
     this.closePanel();
     document.querySelector('.end')?.remove();
     const days = g.survivedMinutes() / 1440;
-    const title = s.exit.kind === 'tapout' ? 'You tapped out' : s.exit.kind === 'medical' ? 'Medical pull' : 'Emergency evacuation';
+    this.session?.onExit();
+    const title = s.exit.kind === 'won' ? 'You held out!' : s.exit.kind === 'tapout' ? 'You tapped out' : s.exit.kind === 'medical' ? 'Medical pull' : 'Emergency evacuation';
+    const ss = this.session;
     const end = el(`
       <div class="screen end">
         <div class="title-card">
@@ -361,13 +508,19 @@ export class Ui {
             <li>Calories gathered: ${s.stats.kcalGathered.toLocaleString()} · eaten: ${s.stats.kcalEaten.toLocaleString()}</li>
             <li>Trees felled: ${s.stats.treesFelled} · game caught: ${s.stats.gameCaught}</li>
           </ul>
-          <p class="small">Challenge code <b>${esc(s.seedText)}</b>, drop point ${s.slot + 1}. Share it so friends can try the same forest.</p>
-          <button class="big" id="again">Back to the title screen</button>
+          ${ss ? `<div id="end-board">${boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId)}</div>`
+            : `<p class="small">Challenge code <b>${esc(s.seedText)}</b>, drop point ${s.slot + 1}. Share it so friends can try the same forest.</p>`}
+          <button class="big" id="again">${ss ? 'Back to the challenge' : 'Back to the title screen'}</button>
         </div>
       </div>`);
     this.root.appendChild(end);
+    if (ss) ss.onChange = () => { const b = document.getElementById('end-board'); if (b) b.innerHTML = boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId); };
     $('#again', end).addEventListener('click', () => {
       window.clearInterval(this.hudTimer);
+      const code = ss?.info.code;
+      ss?.close();
+      this.session = null;
+      if (code) { this.phaser?.destroy(true); this.phaser = null; this.game = null; this.showLobby(code); return; }
       this.phaser?.destroy(true);
       this.phaser = null;
       this.game = null;

@@ -1,0 +1,116 @@
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import type { GameState } from '../sim/game';
+import { Backend, ChallengeInfo, EventRow, PlayerRow, Report, freeSlot, makeCode, MAX_PLAYERS } from './backend';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const toChallenge = (r: any): ChallengeInfo => ({
+  code: r.code, name: r.name, seedText: r.seed_text, startsAt: Date.parse(r.starts_at), endsAt: Date.parse(r.ends_at), paceLimit: r.pace_limit, hostId: r.host_id,
+});
+const toPlayer = (r: any): PlayerRow => ({
+  userId: r.user_id, name: r.display_name, slot: r.slot, status: r.status, exitReason: r.exit_reason,
+  survivedMin: r.survived_min, weightLost: Number(r.weight_lost), fish: r.fish, updatedAt: Date.parse(r.updated_at),
+});
+const PLAYER_COLS = 'user_id,display_name,slot,status,exit_reason,survived_min,weight_lost,fish,updated_at';
+
+export class SupabaseBackend implements Backend {
+  readonly kind = 'supabase' as const;
+  private sb: SupabaseClient;
+  private uid: Promise<string> | null = null;
+
+  constructor(url: string, key: string) {
+    this.sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } });
+  }
+
+  userId(): Promise<string> {
+    if (!this.uid) {
+      this.uid = (async () => {
+        const { data } = await this.sb.auth.getSession();
+        if (data.session) return data.session.user.id;
+        const { data: d, error } = await this.sb.auth.signInAnonymously();
+        if (error || !d.user) throw new Error(`Couldn't sign in: ${error?.message ?? 'unknown error'}. Is anonymous sign-in turned on in Supabase?`);
+        return d.user.id;
+      })();
+      this.uid.catch(() => { this.uid = null; });
+    }
+    return this.uid;
+  }
+
+  async createChallenge(name: string, startsAt: number, days: number, paceLimit: number): Promise<ChallengeInfo> {
+    await this.userId();
+    for (let i = 0; i < 5; i++) {
+      const code = makeCode();
+      const { data, error } = await this.sb.from('challenges').insert({
+        code, name, seed_text: code, starts_at: new Date(startsAt).toISOString(), ends_at: new Date(startsAt + days * 86400000).toISOString(), pace_limit: paceLimit,
+      }).select().single();
+      if (!error) return toChallenge(data);
+      if (error.code !== '23505') throw new Error(error.message);
+    }
+    throw new Error('Could not make a unique challenge code. Try again.');
+  }
+
+  async getChallenge(code: string): Promise<ChallengeInfo | null> {
+    await this.userId();
+    const { data, error } = await this.sb.from('challenges').select().eq('code', code).maybeSingle();
+    if (error) throw new Error(error.message);
+    return data ? toChallenge(data) : null;
+  }
+
+  async join(code: string, name: string): Promise<PlayerRow> {
+    const uid = await this.userId();
+    for (let i = 0; i < 6; i++) {
+      const players = await this.players(code);
+      const mine = players.find((p) => p.userId === uid);
+      if (mine) return mine;
+      if (players.length >= MAX_PLAYERS) throw new Error('This challenge is full (12 players).');
+      const slot = freeSlot(players);
+      const { data, error } = await this.sb.from('players').insert({ challenge_code: code, display_name: name, slot }).select(PLAYER_COLS).single();
+      if (!error) {
+        await this.postEvent(code, name, `${name} joined the challenge.`);
+        return toPlayer(data);
+      }
+      if (error.code !== '23505') throw new Error(error.message);
+    }
+    throw new Error('Could not get a drop point. Try again.');
+  }
+
+  async mySave(code: string): Promise<GameState | null> {
+    const uid = await this.userId();
+    const { data } = await this.sb.from('players').select('save').eq('challenge_code', code).eq('user_id', uid).maybeSingle();
+    return (data?.save as GameState) ?? null;
+  }
+
+  async players(code: string): Promise<PlayerRow[]> {
+    const { data, error } = await this.sb.from('players').select(PLAYER_COLS).eq('challenge_code', code);
+    if (error) throw new Error(error.message);
+    return (data ?? []).map(toPlayer);
+  }
+
+  async events(code: string, limit = 30): Promise<EventRow[]> {
+    const { data, error } = await this.sb.from('events').select('id,display_name,text,created_at').eq('challenge_code', code).order('id', { ascending: false }).limit(limit);
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((r: any) => ({ id: r.id, name: r.display_name, text: r.text, at: Date.parse(r.created_at) }));
+  }
+
+  async report(code: string, r: Report): Promise<void> {
+    const uid = await this.userId();
+    const { error } = await this.sb.from('players').update({
+      status: r.status, exit_reason: r.exitReason, survived_min: Math.round(r.survivedMin), weight_lost: Math.round(r.weightLost * 10) / 10,
+      fish: r.fish, save: r.save, updated_at: new Date().toISOString(),
+    }).eq('challenge_code', code).eq('user_id', uid);
+    if (error) throw new Error(error.message);
+  }
+
+  async postEvent(code: string, name: string, text: string): Promise<void> {
+    await this.sb.from('events').insert({ challenge_code: code, display_name: name, text });
+  }
+
+  subscribe(code: string, onChange: () => void): () => void {
+    const ch = this.sb.channel(`challenge-${code}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'players', filter: `challenge_code=eq.${code}` }, onChange)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'events', filter: `challenge_code=eq.${code}` }, onChange)
+      .subscribe();
+    // Realtime can be blocked by networks, so also poll gently.
+    const t = window.setInterval(onChange, 30000);
+    return () => { window.clearInterval(t); void this.sb.removeChannel(ch); };
+  }
+}

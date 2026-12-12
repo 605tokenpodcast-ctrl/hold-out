@@ -1,0 +1,91 @@
+import type { GameState } from '../sim/game';
+import { Backend, ChallengeInfo, EventRow, PlayerRow, Report, freeSlot, makeCode, MAX_PLAYERS } from './backend';
+
+/**
+ * A stand-in backend that keeps everything in this browser's localStorage.
+ * Used for development and testing (add ?local=1 to the address).
+ */
+interface Db {
+  uid: string;
+  challenges: Record<string, ChallengeInfo>;
+  players: Record<string, (PlayerRow & { save?: GameState })[]>;
+  events: Record<string, EventRow[]>;
+  nextEvent: number;
+}
+const KEY = 'holdout.localdb';
+
+export class LocalBackend implements Backend {
+  readonly kind = 'local' as const;
+  private listeners = new Set<() => void>();
+
+  private load(): Db {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) return JSON.parse(raw) as Db;
+    } catch { /* ignore */ }
+    return { uid: crypto.randomUUID(), challenges: {}, players: {}, events: {}, nextEvent: 1 };
+  }
+  private store(db: Db) {
+    try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* ignore */ }
+    for (const l of this.listeners) l();
+  }
+
+  async userId() { const db = this.load(); this.store(db); return db.uid; }
+
+  async createChallenge(name: string, startsAt: number, days: number, paceLimit: number) {
+    const db = this.load();
+    const code = makeCode();
+    const c: ChallengeInfo = { code, name, seedText: code, startsAt, endsAt: startsAt + days * 86400000, paceLimit, hostId: db.uid };
+    db.challenges[code] = c;
+    this.store(db);
+    return c;
+  }
+  async getChallenge(code: string) { return this.load().challenges[code] ?? null; }
+
+  async join(code: string, name: string) {
+    const db = this.load();
+    const list = (db.players[code] ??= []);
+    const mine = list.find((p) => p.userId === db.uid);
+    if (mine) return mine;
+    if (list.length >= MAX_PLAYERS) throw new Error('This challenge is full (12 players).');
+    const row: PlayerRow = { userId: db.uid, name, slot: freeSlot(list), status: 'in', exitReason: null, survivedMin: 0, weightLost: 0, fish: 0, updatedAt: Date.now() };
+    list.push(row);
+    (db.events[code] ??= []).push({ id: db.nextEvent++, name, text: `${name} joined the challenge.`, at: Date.now() });
+    this.store(db);
+    return row;
+  }
+  async mySave(code: string) {
+    const db = this.load();
+    return db.players[code]?.find((p) => p.userId === db.uid)?.save ?? null;
+  }
+  async players(code: string) {
+    return (this.load().players[code] ?? []).map(({ save: _s, ...p }) => p);
+  }
+  async events(code: string, limit = 30) {
+    return [...(this.load().events[code] ?? [])].reverse().slice(0, limit);
+  }
+  async report(code: string, r: Report) {
+    const db = this.load();
+    const me = db.players[code]?.find((p) => p.userId === db.uid);
+    if (!me) return;
+    Object.assign(me, { status: r.status, exitReason: r.exitReason, survivedMin: r.survivedMin, weightLost: r.weightLost, fish: r.fish, save: r.save, updatedAt: Date.now() });
+    this.store(db);
+  }
+  async postEvent(code: string, name: string, text: string) {
+    const db = this.load();
+    (db.events[code] ??= []).push({ id: db.nextEvent++, name, text, at: Date.now() });
+    this.store(db);
+  }
+  subscribe(_code: string, onChange: () => void) {
+    this.listeners.add(onChange);
+    return () => { this.listeners.delete(onChange); };
+  }
+
+  /** Test helper: add a pretend rival. */
+  addRival(code: string, name: string, survivedMin: number, status: PlayerRow['status'] = 'in') {
+    const db = this.load();
+    const list = (db.players[code] ??= []);
+    list.push({ userId: crypto.randomUUID(), name, slot: freeSlot(list), status, exitReason: status === 'in' ? null : 'Tapped out', survivedMin, weightLost: survivedMin / 1440 * 0.9, fish: 3, updatedAt: Date.now() });
+    this.store(db);
+  }
+}
