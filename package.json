@@ -5,11 +5,12 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:artifact": "tsc && vite build --mode artifact",
     "preview": "vite preview",
     "test": "vitest run"
   },
   "dependencies": {
-    "phaser": "^4.3.0"
+    "phaser": "4.2.1"
   },
   "devDependencies": {
     "typescript": "^7.0.2",

@@ -69,13 +69,18 @@ export class Ui {
       </div>`);
     this.root.appendChild(t);
     $('#continue', t)?.addEventListener('click', () => this.start(save!));
-    $('#new', t).addEventListener('click', () => {
-      if (save && !save.exit && !confirm('Start over? Your current run will be lost.')) return;
-      this.showKit(randomCode(), Math.floor(Math.random() * 12));
+    // Starting over needs a second click when a run is in progress (no browser dialogs).
+    const guard = (b: HTMLButtonElement, go: () => void) => b.addEventListener('click', () => {
+      if (save && !save.exit && b.dataset.sure !== '1') {
+        b.dataset.sure = '1';
+        b.textContent = 'Click again: this ends your current run';
+        return;
+      }
+      go();
     });
-    $('#join', t).addEventListener('click', () => {
+    guard($('#new', t) as HTMLButtonElement, () => this.showKit(randomCode(), Math.floor(Math.random() * 12)));
+    guard($('#join', t) as HTMLButtonElement, () => {
       const code = ($('#code', t) as HTMLInputElement).value.trim().toLowerCase() || randomCode();
-      if (save && !save.exit && !confirm('Start over? Your current run will be lost.')) return;
       this.showKit(code, Number(($('#slot', t) as HTMLSelectElement).value));
     });
   }
