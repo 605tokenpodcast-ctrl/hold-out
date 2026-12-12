@@ -1,0 +1,218 @@
+/**
+ * Save-game state: types, new games, save migration and shared constants.
+ * The rules that change this state live in game.ts (the Game class).
+ */
+import { hash2 } from './rng';
+import { World, generateWorld } from './world';
+import { RATION_KCAL, StructureType } from './data';
+
+export const SAVE_VERSION = 3;
+export const START_MINUTE = 8 * 60; // Day 1, 8:00 AM
+export const STOMACH_MAX = 3500;
+export const KCAL_PER_LB = 3500;
+
+/** 'tapout' only appears in old saves: tapping out was removed. */
+export type ExitKind = 'tapout' | 'medical' | 'evac' | 'won';
+export interface Exit { kind: ExitKind; reason: string; minute: number }
+
+export interface Survivor {
+  core: number; // °F
+  stomach: number; // kcal waiting to be used
+  weight: number; // lb
+  startWeight: number;
+  hydration: number; // 0..100
+  morale: number; // 0..100
+  fatigue: number; // 0..100
+  wetness: number; // 0..100
+  cut: number; // minutes since an untreated cut, -1 = none
+  sprainMin: number; // minutes of sprain left
+  illnessMin: number; // minutes of gut illness left
+  hypoMin: number;
+  dehydMin: number;
+  warned: Record<string, boolean>;
+}
+
+export interface Structure {
+  id: number;
+  type: StructureType;
+  x: number;
+  y: number;
+  progress: number; // minutes of work done
+  built: boolean;
+  fuel: number; // campfire minutes of fuel left
+  lastCheck: number; // snares and nets
+}
+
+export interface LogEntry { minute: number; text: string; tone?: 'good' | 'bad' | 'warn' | 'radio' }
+
+export interface Stats {
+  kcalEaten: number;
+  kcalGathered: number;
+  fishCaught: number;
+  biggestFishLb: number;
+  biggestFishName: string;
+  treesFelled: number;
+  gameCaught: number;
+}
+
+export interface GameState {
+  version: number;
+  seed: number;
+  seedText: string;
+  slot: number;
+  name: string;
+  minute: number;
+  x: number;
+  y: number;
+  kit: string[];
+  inv: Record<string, number>;
+  objAmount: Record<number, number>;
+  structures: Structure[];
+  nextStructId: number;
+  iceHoles: number[];
+  log: LogEntry[];
+  journal: { day: number; text: string }[];
+  stats: Stats;
+  survivor: Survivor;
+  exit: Exit | null;
+  rng: number;
+  lastDay: number;
+  dayFlags: { day: number; used: string[]; kcalEaten: number; events: string[] };
+  realMsPlayed: number;
+  /** Online challenge code, if this run is part of one. */
+  challenge?: string;
+  /** How often each comfort has been used (they wear thin). */
+  comfortUses: Record<string, number>;
+  /** Consumable gear: matches, hooks, snare wire. */
+  gear: Record<string, number>;
+  /** Minutes spent at rock-bottom morale. */
+  despairMin: number;
+  /** Minutes of healing frostbite still needs (0 = none). */
+  frostbite: number;
+  lastCheckinDay: number;
+  /** Minutes of lifted spirits after a big win; isolation bites less meanwhile. */
+  resolveMin: number;
+  /** Map fog: one character per 4x4-tile chunk, '1' once seen. */
+  explored?: string;
+  /** Days in a row of snow or blizzard (cabin fever). */
+  stormDays?: number;
+  /** Minutes until a burn has healed. */
+  burnMin?: number;
+}
+
+/** Fills in fields added after a save was made (no version bump needed). */
+export function fillDefaults(s: GameState) {
+  const g = s.gear;
+  g.edge ??= 100; // axe/saw/hatchet sharpness, %
+  g.tarp ??= s.kit.includes('tarp') ? 100 : 0; // tarp condition, %
+  s.explored ??= '';
+  s.stormDays ??= 0;
+  s.burnMin ??= 0;
+}
+export const FOG_CHUNK = 4;
+
+/** Brings older saves up to date instead of throwing them away. */
+export function migrateSave(raw: unknown): GameState | null {
+  const s = raw as Partial<GameState> & { version?: number };
+  if (!s || typeof s !== 'object' || typeof s.version !== 'number' || !s.kit || !s.survivor) return null;
+  if (s.version > SAVE_VERSION) return null;
+  if (s.version < 2) {
+    s.comfortUses = {};
+    s.gear = startingGear(s.kit);
+    s.despairMin = 0;
+    s.frostbite = 0;
+    s.lastCheckinDay = 1;
+    s.version = 2;
+  }
+  if (s.version < 3) {
+    s.frostbite = (s.frostbite as unknown) === true ? 3 * 1440 : 0;
+    s.resolveMin = 0;
+    const g = s.gear ?? (s.gear = startingGear(s.kit));
+    const fresh = startingGear(s.kit);
+    g.cord ??= fresh.cord;
+    g.nets ??= s.structures?.some((st) => st.type === 'gillnet') || !s.kit.includes('net') ? fresh.nets : 0;
+    s.version = 3;
+  }
+  return s as GameState;
+}
+
+function startingGear(kit: string[]): Record<string, number> {
+  return {
+    matches: kit.includes('matches') ? 30 : 0, hooks: kit.includes('line') ? 10 : 0, snarewire: kit.includes('snare') ? 8 : 0,
+    // Cordage you can still cut from paracord or rope.
+    cord: (kit.includes('paracord') ? 24 : 0) + (kit.includes('rope') ? 30 : 0),
+    nets: kit.includes('net') ? 1 : 0,
+    edge: 100,
+    tarp: kit.includes('tarp') ? 100 : 0,
+  };
+}
+
+export interface Action {
+  id: string;
+  label: string;
+  minutes: number;
+  activity: number;
+  disabled?: string;
+  run: () => void;
+}
+
+export type Activity = number; // 1 rest, 1.5 walk, 2 light work, 3 hard work
+
+export function newGame(seedText: string, slot: number, kit: string[], name = 'You'): GameState {
+  const seed = hashSeed(seedText);
+  const world = generateWorld(seed);
+  const drop = world.drops[slot % world.drops.length];
+  const inv: Record<string, number> = { firstaid: 3, stick: 2, bark: 1 };
+  for (const k of kit) if (RATION_KCAL[k]) inv[k] = RATION_KCAL[k];
+  const weight = 180;
+  return {
+    version: SAVE_VERSION,
+    seed,
+    seedText,
+    slot,
+    name,
+    minute: START_MINUTE,
+    x: drop.x + 0.5,
+    y: drop.y + 0.5,
+    kit: [...kit],
+    inv,
+    objAmount: {},
+    structures: [],
+    nextStructId: 1,
+    iceHoles: [],
+    log: [],
+    journal: [],
+    stats: { kcalEaten: 0, kcalGathered: 0, fishCaught: 0, biggestFishLb: 0, biggestFishName: '', treesFelled: 0, gameCaught: 0 },
+    survivor: {
+      core: 98.6, stomach: 1800, weight, startWeight: weight, hydration: 85, morale: 80, fatigue: 10, wetness: 0,
+      cut: -1, sprainMin: 0, illnessMin: 0, hypoMin: 0, dehydMin: 0, warned: {},
+    },
+    exit: null,
+    rng: hash2(seed, slot + 1),
+    lastDay: 1,
+    dayFlags: { day: 1, used: [], kcalEaten: 0, events: [] },
+    realMsPlayed: 0,
+    comfortUses: {},
+    gear: startingGear(kit),
+    despairMin: 0,
+    frostbite: 0,
+    lastCheckinDay: 1,
+    resolveMin: 0,
+    explored: '',
+    stormDays: 0,
+    burnMin: 0,
+  };
+}
+
+export function hashSeed(text: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+
+const worldCache = new Map<number, World>();
+export function worldFor(seed: number): World {
+  let w = worldCache.get(seed);
+  if (!w) { w = generateWorld(seed); worldCache.set(seed, w); }
+  return w;
+}

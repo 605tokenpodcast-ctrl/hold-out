@@ -80,3 +80,56 @@ describe('issue #4: sim edge cases', () => {
     expect(n()).toBe(1);
   });
 });
+
+describe('issue #5: survival texture', () => {
+  it('reveals the map only around where you have been', () => {
+    const g = new Game(newGame('fog', 0, []));
+    expect(g.isExplored(g.tx, g.ty)).toBe(true);
+    const far = { x: (g.tx + 48) % 96, y: (g.ty + 48) % 96 };
+    expect(g.isExplored(far.x, far.y)).toBe(false);
+    g.s.x = far.x + 0.5; g.s.y = far.y + 0.5; g.enterTile(far.x, far.y);
+    expect(g.isExplored(far.x, far.y)).toBe(true);
+  });
+
+  it('blades dull with use and can be sharpened on a stone', () => {
+    const g = new Game(newGame('edge', 0, ['axe']));
+    g.s.gear.edge = 30;
+    const sharpen = () => g.craftOptions().find((a) => a.id === 'sharpen')!;
+    expect(sharpen().disabled).toMatch(/stone/);
+    g.s.inv.stone = 1;
+    sharpen().run();
+    expect(g.s.gear.edge).toBe(100);
+  });
+
+  it('a burn slows work and first aid helps', () => {
+    const g = new Game(newGame('burn', 0, ['axe']));
+    const base = g.craftOptions().find((a) => a.id === 'cordage')!.minutes;
+    g.s.burnMin = 2 * 1440;
+    expect(g.craftOptions().find((a) => a.id === 'cordage')!.minutes).toBeGreaterThan(base);
+    expect(g.canTreat()).toBe(true);
+    g.treat();
+    expect(g.s.burnMin).toBeLessThan(1440);
+  });
+
+  it('a shredded tarp ends the lean-to', () => {
+    const g = new Game(newGame('tarp', 0, ['tarp']));
+    g.s.gear.tarp = 0; g.s.inv.stick = 20;
+    expect(g.buildBlocker(RECIPES.find((r) => r.type === 'leanto')!)).toMatch(/shredded/);
+  });
+
+  it('marks loneliness milestones in the journal', () => {
+    const g = new Game(newGame('lonely', 0, ['bag']));
+    for (let i = 0; i < 7 * 24 && !g.s.exit; i++) { g.s.survivor.stomach = 2000; g.s.survivor.hydration = 90; g.s.survivor.core = 98.6; g.advance(60, 1); }
+    expect(g.s.journal.some((j) => j.text.startsWith('One week alone'))).toBe(true);
+  });
+
+  it('old saves without the new fields still load', () => {
+    const g = new Game(newGame('old', 0, ['axe', 'tarp']));
+    const raw = JSON.parse(JSON.stringify(g.s));
+    delete raw.explored; delete raw.stormDays; delete raw.burnMin; delete raw.gear.edge; delete raw.gear.tarp;
+    const g2 = new Game(raw);
+    expect(g2.s.gear.edge).toBe(100);
+    expect(g2.s.gear.tarp).toBe(100);
+    expect(g2.actionsHere().length).toBeGreaterThanOrEqual(0);
+  });
+});

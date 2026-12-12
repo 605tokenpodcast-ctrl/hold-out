@@ -167,12 +167,21 @@ function chooseDrops(tiles: Uint8Array, seed: number, objects: WorldObject[]): {
       if ((t === Tile.Sand || t === Tile.Forest || t === Tile.Meadow) && nearType(tiles, x, y, Tile.Water, 2) && nearType(tiles, x, y, Tile.Forest, 4))
         candidates.push({ x, y });
     }
-  // Fairness: only drop people where there is plenty of timber and firewood nearby.
+  // Fairness: only drop people where there is plenty of timber, firewood and wild food nearby.
   const near = (c: { x: number; y: number }, types: string[], r: number) =>
     objects.reduce((n, o) => n + (types.includes(o.type) && Math.abs(o.x - c.x) <= r && Math.abs(o.y - c.y) <= r && Math.hypot(o.x - c.x, o.y - c.y) <= r ? 1 : 0), 0);
-  for (const minTrees of [55, 45, 35, 0]) {
-    const good = candidates.filter((c) => near(c, ['spruce', 'birch'], 12) >= minTrees && near(c, ['deadfall'], 12) >= 8);
-    if (good.length >= 40) { candidates = good; break; }
+  const FOOD = ['bush', 'cattail', 'mushroom'];
+  let picked = false;
+  for (const minFood of [14, 12, 10]) {
+    for (const minTrees of [55, 45, 35]) {
+      const good = candidates.filter((c) => near(c, ['spruce', 'birch'], 12) >= minTrees && near(c, ['deadfall'], 12) >= 8 && near(c, FOOD, 12) >= minFood);
+      if (good.length >= 40) { candidates = good; picked = true; break; }
+    }
+    if (picked) break;
+  }
+  if (!picked) {
+    const good = candidates.filter((c) => near(c, ['deadfall'], 12) >= 8);
+    if (good.length >= 40) candidates = good;
   }
   const rng = new Rng(hash2(seed, 4242));
   const drops = [candidates[rng.int(0, candidates.length - 1)]];

@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { Game, GameState, LogEntry, Action, newGame, STOMACH_MAX, migrateSave } from '../sim/game';
+import { Game, GameState, LogEntry, Action, newGame, STOMACH_MAX, migrateSave, FOG_CHUNK } from '../sim/game';
 import { KIT, KIT_SIZE, ISSUED, RESOURCES, KitCategory, SHELTER_TYPES, recipe, StructureType } from '../sim/data';
 import { dayOf, hourOf, phaseOf, iceState, snowCover } from '../sim/climate';
 import { MAP_W, MAP_H } from '../sim/world';
@@ -45,6 +45,9 @@ function gearLine(g: Game): string {
   if (g.has('matches')) parts.push(`${g.s.gear.matches} matches`);
   if (g.has('line')) parts.push(`${g.s.gear.hooks} hooks`);
   if (g.has('snare')) parts.push(`snare wire for ${g.s.gear.snarewire} more snares`);
+  if (g.has('paracord') || g.has('rope')) parts.push(`${g.s.gear.cord} cordage left on the ${g.has('paracord') ? 'paracord' : 'rope'}`);
+  if (g.has('axe') || g.has('saw') || g.has('hatchet')) parts.push(`blade ${g.s.gear.edge}% sharp`);
+  if (g.has('tarp')) parts.push(`tarp ${g.s.gear.tarp}%`);
   return parts.length ? `<p class="small">Supplies: ${parts.join(' · ')}</p>` : '';
 }
 const WEATHER_ICON: Record<string, string> = { clear: '☀', overcast: '☁', rain: '🌧', wind: '💨', snow: '❄', blizzard: '🌨' };
@@ -442,6 +445,8 @@ export class Ui {
     if (v.illnessMin > 0) status.push('Sick');
     if (v.cut >= 0) status.push(v.cut > 1440 ? 'Infected cut' : 'Cut');
     if (v.sprainMin > 0) status.push('Sprained ankle');
+    if ((s.burnMin ?? 0) > 0) status.push('Burned hand');
+    if (s.frostbite > 0) status.push('Frostbite');
     if (v.core < 95) status.push('Hypothermic');
     $('#vitals').innerHTML = bars.map(([n, f, txt, bad]) => `
       <div class="vital ${bad ? 'bad' : ''}"><div class="vn">${n}<span>${txt}</span></div><div class="vb"><div style="width:${Math.max(0, Math.min(1, f)) * 100}%"></div></div></div>`).join('')
@@ -490,6 +495,9 @@ export class Ui {
       this.miniBase = img;
     }
     ctx.putImageData(this.miniBase, 0, 0);
+    // Fog over places you haven't been.
+    ctx.fillStyle = '#10151a';
+    for (let cy = 0; cy < MAP_H; cy += FOG_CHUNK) for (let cx = 0; cx < MAP_W; cx += FOG_CHUNK) if (!g.isExplored(cx, cy)) ctx.fillRect(cx, cy, FOG_CHUNK, FOG_CHUNK);
     for (const st of g.s.structures) {
       ctx.fillStyle = st.type === 'campfire' ? (st.fuel > 0 ? '#ffb02e' : '#8a5a2a') : SHELTER_TYPES.includes(st.type) ? '#ff5a3a' : '#ffd27a';
       const r = st.type === 'campfire' || SHELTER_TYPES.includes(st.type) ? 3 : 2;

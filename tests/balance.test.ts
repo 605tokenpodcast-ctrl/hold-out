@@ -137,6 +137,8 @@ describe('balance', () => {
     for (const r of results) console.log(`[${r.shelters}] ${r.days.toFixed(1)} days, ${r.fish} fish, lost ${r.lost.toFixed(1)} lb: ${r.exit}`);
     const avg = results.reduce((a, r) => a + r.days, 0) / results.length;
     expect(avg).toBeGreaterThan(20);
+    // Runs shouldn't all end the same way.
+    expect(new Set(results.map((r) => r.exit.split(':')[0])).size).toBeGreaterThan(1);
     expect(avg).toBeLessThan(60);
   });
 });

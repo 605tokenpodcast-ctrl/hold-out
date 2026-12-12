@@ -118,9 +118,10 @@ describe('map fairness', () => {
         }
         return { water, trees, food, fuel };
       });
-      for (const k of ['water', 'trees', 'fuel'] as const) {
+      const min: Record<string, number> = { water: 8, trees: 35, fuel: 8, food: 10 };
+      for (const k of ['water', 'trees', 'fuel', 'food'] as const) {
         const vals = scores.map((s) => s[k]);
-        expect(Math.min(...vals), `seed ${seed} ${k}: ${vals.join(',')}`).toBeGreaterThanOrEqual(k === 'water' ? 8 : k === 'trees' ? 35 : 8);
+        expect(Math.min(...vals), `seed ${seed} ${k}: ${vals.join(',')}`).toBeGreaterThanOrEqual(min[k]);
       }
     }
   });

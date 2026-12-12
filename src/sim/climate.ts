@@ -58,7 +58,20 @@ export interface DayClimate {
 }
 
 /** The climate of a day depends only on the challenge seed, so every player gets the same storms. */
+const climateCache = new Map<string, DayClimate>();
+/** The weather for a day. Called every game minute, so it's cached (it never changes for a seed and day). */
 export function dayClimate(seed: number, day: number): DayClimate {
+  const key = seed + ':' + day;
+  let c = climateCache.get(key);
+  if (!c) {
+    if (climateCache.size > 5000) climateCache.clear();
+    c = computeClimate(seed, day);
+    climateCache.set(key, c);
+  }
+  return c;
+}
+
+function computeClimate(seed: number, day: number): DayClimate {
   const rng = new Rng(hash2(seed ^ 0x5eed, day));
   const phase = phaseOf(day);
   const weather = rng.weighted(WEATHER_WEIGHTS[phase]);
