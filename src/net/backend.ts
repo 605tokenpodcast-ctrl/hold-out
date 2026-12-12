@@ -72,18 +72,28 @@ export function rank(players: PlayerRow[]): PlayerRow[] {
     (b.status === 'won' ? 1 : 0) - (a.status === 'won' ? 1 : 0) || b.survivedMin - a.survivedMin || a.weightLost - b.weightLost);
 }
 
-/** Has this player outlasted everyone, with everyone else out? */
-/** Someone who hasn't played for this long no longer blocks a win. */
-export const IDLE_MS = 36 * 3600 * 1000;
+/** Someone who hasn't played for this long shows as "gone quiet" (display only). */
+export const IDLE_MS = 3 * 24 * 3600 * 1000;
 
-/** Is this player out of contention: left the challenge, or gone quiet and behind? */
-export function isOut(p: PlayerRow, now: number): boolean {
-  return (p.status !== 'in' && p.status !== 'won') || now - p.updatedAt > IDLE_MS;
+/** Has this player left the challenge for good? */
+export function isGone(p: PlayerRow): boolean {
+  return p.status !== 'in' && p.status !== 'won';
 }
 
-/** Has this player outlasted everyone, with everyone else out (or gone idle)? */
-export function isLastStanding(me: PlayerRow, players: PlayerRow[], now = Date.now()): boolean {
+/** Gone, or quiet for days since the challenge started. Used for the board, never to award a win. */
+export function isOut(p: PlayerRow, now: number, startsAt = 0): boolean {
+  return isGone(p) || now - Math.max(p.updatedAt, startsAt) > IDLE_MS;
+}
+
+/**
+ * Has this player won? Mid-week only when everyone else has actually left
+ * (medical pull or evacuation) and you've outlasted them. Once the week is
+ * over, whoever survived longest wins, so quiet players can't block or hand out a win.
+ */
+export function isLastStanding(me: PlayerRow, players: PlayerRow[], now = Date.now(), startsAt = 0, endsAt = Infinity): boolean {
   const others = players.filter((p) => p.userId !== me.userId);
-  if (others.length === 0) return false;
-  return others.every((p) => isOut(p, now)) && others.every((p) => me.survivedMin > p.survivedMin);
+  if (others.length === 0 || now < startsAt) return false;
+  if (!others.every((p) => me.survivedMin > p.survivedMin)) return false;
+  if (now >= endsAt) return true;
+  return others.every(isGone);
 }

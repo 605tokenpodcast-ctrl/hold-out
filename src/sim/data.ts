@@ -21,18 +21,18 @@ export const KIT: KitItem[] = [
   { id: 'pot', name: 'Cooking pot', category: 'Fire and cooking', desc: 'Boil water safely and make stews (+10% calories from food).' },
   { id: 'pan', name: 'Frying pan', category: 'Fire and cooking', desc: 'Cooks fish and meat quickly. Cooking boosts morale.' },
   { id: 'ferro2', name: 'Spare ferro rod', category: 'Fire and cooking', desc: 'Fires light first time, even when damp.' },
-  { id: 'matches', name: 'Waterproof matches', category: 'Fire and cooking', desc: 'Fast fire starts (5 min instead of 15).' },
+  { id: 'matches', name: 'Waterproof matches', category: 'Fire and cooking', desc: 'A box of 30. Fast fire starts (5 min instead of 15) until they run out.' },
 
-  { id: 'line', name: 'Fishing line and hooks', category: 'Food getting', desc: 'Fish from shore or through an ice hole.' },
+  { id: 'line', name: 'Fishing line and hooks', category: 'Food getting', desc: 'Comes with 10 hooks; snags will take some. Fish from shore or through an ice hole.' },
   { id: 'net', name: 'Gill net', category: 'Food getting', desc: 'Set it in open water and check it daily. Stops working once the lake freezes.' },
   { id: 'bow', name: 'Bow and arrows', category: 'Food getting', desc: 'Hunt grouse, and with luck a deer or moose.' },
-  { id: 'snare', name: 'Snare wire', category: 'Food getting', desc: 'Set up to 6 snares for rabbits and squirrels.' },
+  { id: 'snare', name: 'Snare wire', category: 'Food getting', desc: 'Wire for 8 snares (up to 6 set at once) for rabbits and squirrels.' },
   { id: 'slingshot', name: 'Slingshot', category: 'Food getting', desc: 'Hunt grouse and squirrels.' },
 
   { id: 'tarp', name: 'Tarp', category: 'Shelter', desc: 'Instant lean-to shelter, and a waterproof roof for any build.' },
-  { id: 'paracord', name: 'Paracord', category: 'Shelter', desc: 'Gives 3 cordage a day for racks and caches. Rope does the same job.' },
+  { id: 'paracord', name: 'Paracord', category: 'Shelter', desc: '24 cordage in all, cut 3 a day, for racks, caches and net repairs. Rope does the same job.' },
   { id: 'groundsheet', name: 'Ground sheet', category: 'Shelter', desc: 'Keeps you dry when sleeping (+4 °F).' },
-  { id: 'rope', name: '550 ft rope', category: 'Shelter', desc: 'Gives 3 cordage a day for racks and caches. Same job as paracord.' },
+  { id: 'rope', name: '550 ft rope', category: 'Shelter', desc: '30 cordage in all, cut 3 a day, for racks, caches and net repairs. Same job as paracord.' },
 
   { id: 'bag', name: 'Sleeping bag', category: 'Sleep', desc: 'Huge warmth while sleeping (+25 °F).' },
   { id: 'pad', name: 'Sleeping pad', category: 'Sleep', desc: 'Insulates you from the ground (+8 °F).' },

@@ -74,7 +74,7 @@ function playBot(seed: string, slot: number, kit: string[], maxDays = 60) {
     if (f.fuel <= 0) { if (g.count('stick') < 2) harvest(['deadfall'], 'deadfall'); if (g.count('bark') < 1) harvest(['birch'], 'bark'); find('relight')?.run(); }
     // Night: stoke and sleep.
     if (h >= 20 || h < 6) {
-      while (f.fuel < 600 && g.count('log') > 0) find('fuel-log')?.run();
+      while (f.fuel < 600 && g.count('log') > 0 && !g.s.exit) find('fuel-log')?.run();
       g.sleepAction().run();
       continue;
     }
@@ -136,7 +136,7 @@ describe('balance', () => {
     const results = ['alpha', 'bravo', 'charlie', 'delta'].map((s, i) => playBot(s, i * 3, kit));
     for (const r of results) console.log(`[${r.shelters}] ${r.days.toFixed(1)} days, ${r.fish} fish, lost ${r.lost.toFixed(1)} lb: ${r.exit}`);
     const avg = results.reduce((a, r) => a + r.days, 0) / results.length;
-    expect(avg).toBeGreaterThan(15);
+    expect(avg).toBeGreaterThan(20);
     expect(avg).toBeLessThan(60);
   });
 });

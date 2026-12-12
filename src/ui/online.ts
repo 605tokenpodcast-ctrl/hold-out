@@ -1,4 +1,4 @@
-import { Backend, ChallengeInfo, EventRow, PlayerRow, isLastStanding, rank, IDLE_MS } from '../net/backend';
+import { Backend, ChallengeInfo, EventRow, PlayerRow, isLastStanding, isOut, rank } from '../net/backend';
 import { Game, START_MINUTE } from '../sim/game';
 import { dayOf } from '../sim/climate';
 
@@ -34,7 +34,7 @@ export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: Eve
     <tr class="${p.userId === meId ? 'me' : ''} st-${p.status}">
       <td>${i + 1}</td><td>${esc(p.name)}</td>
       <td>${(p.survivedMin / 1440).toFixed(1)} days</td>
-      <td>${over && i === 0 && players.length > 1 ? 'Winner' : p.status === 'in' && now - p.updatedAt > IDLE_MS ? 'Gone quiet' : STATUS[p.status] ?? p.status}</td>
+      <td>${over && i === 0 && players.length > 1 ? 'Winner' : p.status === 'in' && isOut(p, now, info.startsAt) ? 'Gone quiet' : STATUS[p.status] ?? p.status}</td>
       <td>${p.weightLost.toFixed(1)} lb</td><td>${p.fish}</td>
     </tr>`).join('');
   const feed = events.map((e) => `<li><span class="t">${new Date(e.at).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span> ${esc(e.text)}</li>`).join('');
@@ -138,8 +138,9 @@ export class ChallengeSession {
     if (g.s.exit) return;
     if (Date.now() < this.info.startsAt) return;
     const me = this.myRow();
-    if (isLastStanding(me, this.players.map((p) => (p.userId === me.userId ? me : p)))) {
-      g.leave('won', 'Everyone else is out, and you outlasted them all. You win the challenge!');
+    const now = Date.now();
+    if (isLastStanding(me, this.players.map((p) => (p.userId === me.userId ? me : p)), now, this.info.startsAt, this.info.endsAt)) {
+      g.leave('won', now >= this.info.endsAt ? 'The week is over and nobody lasted longer than you. You win the challenge!' : 'Everyone else is out, and you outlasted them all. You win the challenge!');
     }
   }
 

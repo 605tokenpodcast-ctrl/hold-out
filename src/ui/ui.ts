@@ -49,7 +49,7 @@ function gearLine(g: Game): string {
 }
 const WEATHER_ICON: Record<string, string> = { clear: '☀', overcast: '☁', rain: '🌧', wind: '💨', snow: '❄', blizzard: '🌨' };
 
-type Panel = null | 'actions' | 'build' | 'pack' | 'journal' | 'radio' | 'help' | 'board' | 'sleep' | 'more';
+type Panel = null | 'actions' | 'build' | 'pack' | 'journal' | 'help' | 'board' | 'sleep' | 'more';
 
 /** True on phones and tablets (or once the player touches the screen). */
 export function isTouch(): boolean { return document.body.classList.contains('touch'); }
@@ -67,6 +67,7 @@ export class Ui {
   private limitMsg: string | null = null;
   private lobbyUnsub: (() => void) | null = null;
   private lastAction: { id: string; label: string } | null = null;
+  private stopStick: () => void = () => {};
   private stopLobby() { this.lobbyUnsub?.(); this.lobbyUnsub = null; }
 
   constructor(root: HTMLElement) {
@@ -76,8 +77,17 @@ export class Ui {
     // Phones rarely fire beforeunload, so save whenever the tab is hidden too.
     window.addEventListener('pagehide', () => this.save());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
-    if (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window) document.body.classList.add('touch');
-    window.addEventListener('touchstart', () => document.body.classList.add('touch'), { once: true, passive: true });
+    // Touch mode follows what the player is actually using, so touchscreen laptops aren't stuck in it.
+    const touch = (on: boolean) => document.body.classList.toggle('touch', on);
+    touch(!!window.matchMedia?.('(hover: none) and (pointer: coarse)').matches);
+    window.addEventListener('pointerdown', (e) => touch(e.pointerType === 'touch' || e.pointerType === 'pen'), { passive: true, capture: true });
+    window.addEventListener('keydown', () => touch(false), { capture: true });
+    // Never leave the player walking after switching apps.
+    const stop = () => { if (this.scene) this.scene.stick = { x: 0, y: 0 }; document.getElementById('joy')?.classList.add('hidden'); };
+    window.addEventListener('blur', stop);
+    window.addEventListener('pagehide', stop);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+    this.stopStick = stop;
   }
 
   // ---------- Title and kit ----------
@@ -295,7 +305,7 @@ export class Ui {
     this.session?.close();
     this.session = null;
     this.game = new Game(state);
-    this.game.onTemptation = () => window.setTimeout(() => { if (this.game && !this.game.s.exit) this.openPanel('radio', true); }, 400);
+    this.lastAction = null;
     if (online) {
       this.session = new ChallengeSession(getBackend()!, online.info, online.me, this.game);
       this.session.onChange = () => { if (this.panel === 'board') this.openPanel('board'); };
@@ -315,7 +325,7 @@ export class Ui {
         <div class="log" id="log"></div>
         <div class="prompt" id="prompt"></div>
         <div class="limit hidden" id="limit"></div>
-        <div class="keys">E act · Q repeat · B build · I pack · J journal · Z sleep · M map · R radio · H help${online ? ' · L leaderboard' : ''} · or drag on the map to walk</div>
+        <div class="keys">E act · Q repeat · B build · I pack · J journal · Z sleep · M map · H help${online ? ' · L leaderboard' : ''} · or drag on the map to walk</div>
         <div class="joy hidden" id="joy"><div class="joy-knob" id="joyk"></div></div>
         <div class="actbar" id="actbar">
           <button data-k="e" class="ab main"><i>✋</i><span>Act</span></button>
@@ -519,7 +529,7 @@ export class Ui {
       if (n >= 1 && n <= 9) { const a = this.menuActions[n - 1]; if (a && !a.disabled) this.run(a, this.panel); return; }
     }
     if (k === 'm') { document.getElementById('minimap')?.classList.toggle('hidden'); if (this.panel === 'more') this.closePanel(); return; }
-    const map: Record<string, Panel> = { e: 'actions', b: 'build', i: 'pack', tab: 'pack', j: 'journal', r: 'radio', h: 'help', ...(this.session ? { l: 'board' as Panel } : {}) };
+    const map: Record<string, Panel> = { e: 'actions', b: 'build', i: 'pack', tab: 'pack', j: 'journal', h: 'help', ...(this.session ? { l: 'board' as Panel } : {}) };
     if (k === 'q' && !this.panel) { const a = this.repeatable(); if (a) this.run(a); return; }
     if (k === 'z') { if (this.panel === 'sleep') this.closePanel(); else this.openPanel('sleep'); return; }
     if (map[k] !== undefined) {
@@ -539,9 +549,11 @@ export class Ui {
   private repeatable(): Action | null {
     const g = this.game;
     if (!g || !this.lastAction) return null;
-    const acts = [...g.actionsHere(), ...g.buildOptions(), ...g.craftOptions()];
+    // Never repeat building: Q shouldn't drop a new snare or shelter on whatever tile you're standing on.
+    if (this.lastAction.id.startsWith('build-')) return null;
+    const acts = [...g.actionsHere(), ...g.craftOptions()];
     return acts.find((a) => a.label === this.lastAction!.label && !a.disabled)
-      ?? acts.find((a) => a.id === this.lastAction!.id && !a.disabled && !a.id.startsWith('build-')) ?? null;
+      ?? acts.find((a) => a.id === this.lastAction!.id && !a.disabled) ?? null;
   }
 
   closePanel() {
@@ -549,8 +561,9 @@ export class Ui {
     $('#panel')?.classList.add('hidden');
   }
 
-  openPanel(p: Panel, tempted = false) {
+  openPanel(p: Panel) {
     const g = this.game!;
+    this.stopStick();
     this.panel = p;
     const panel = $('#panel');
     panel.classList.remove('hidden');
@@ -570,12 +583,8 @@ export class Ui {
       const shelter = g.shelterHere();
       const fire = g.fireNear(3.2);
       const night = g.hour >= 17 || g.hour < 6;
-      const opts = [
-        ...(night ? [g.sleepAction()] : []),
-        g.sleepAction(60), g.sleepAction(180),
-        ...(!night ? [g.sleepAction(g.minutesToMorning())] : []),
-      ];
-      if (!night) opts[opts.length - 1].label = 'Sleep until 7 AM tomorrow';
+      // Daytime is for naps only: a full sleep would be a free skip to tomorrow.
+      const opts = [...(night ? [g.sleepAction()] : []), g.sleepAction(60), g.sleepAction(180)];
       this.menuActions = opts;
       const longest = Math.max(...opts.map((o) => o.minutes));
       const need = g.burnEstimate(longest);
@@ -605,18 +614,10 @@ export class Ui {
         <p>Day ${g.day}. Survived ${(g.survivedMinutes() / 1440).toFixed(1)} days so far. Caught ${s.stats.fishCaught} fish${s.stats.biggestFishLb ? ` (biggest: ${s.stats.biggestFishLb} lb ${s.stats.biggestFishName})` : ''}, felled ${plural(s.stats.treesFelled, 'tree')}, ate ${s.stats.kcalEaten.toLocaleString()} calories.</p>
         <div class="journal">${days.length ? days.map((d) => `<p><b>Day ${d.day}.</b> ${esc(d.text)}</p>`).join('') : '<p>Nothing written yet. Entries appear at the end of each day.</p>'}</div>
         <p class="small">Challenge code <b>${esc(s.seedText)}</b> · drop point ${s.slot + 1}</p>`;
-    } else if (p === 'radio') {
-      panel.innerHTML = tempted
-        ? `<h3>The radio is right there</h3><p>It's been a hard stretch. Cold, hungry, alone. You think about a hot shower and your own bed. One press and a boat comes for you.</p>
-           <button class="danger" id="tap">Press it and go home</button> <button id="stay">Put it away. Not today.</button>`
-        : `<h3>Satellite radio</h3><p>Pressing the button ends your run. A boat comes to take you home, and your result is the time you lasted. The medics also check in every 4 days and will pull you if they're worried.</p>
-           <button class="danger" id="tap">Tap out and go home</button> <button id="stay">Stay out here</button>`;
-      $('#tap', panel).addEventListener('click', () => { g.tapOut(); this.closePanel(); });
-      $('#stay', panel).addEventListener('click', () => { if (tempted) g.resist(); this.closePanel(); });
     } else if (p === 'more') {
-      const items: [string, string][] = [['j', '📓 Journal'], ['r', '📻 Radio'], ['h', '❔ How to play'], ...(this.session ? [['l', '🏆 Leaderboard'] as [string, string]] : [])];
+      const items: [string, string][] = [['j', '📓 Journal'], ['h', '❔ How to play'], ...(this.session ? [['l', '🏆 Leaderboard'] as [string, string]] : [])];
       panel.innerHTML = `<h3>More</h3><div class="menu">${items.map(([k, l]) => `<button class="mi more-i" data-k="${k}"><span class="k">${kbd(k.toUpperCase())}</span><span class="l">${l}</span><span></span></button>`).join('')}</div>`;
-      panel.querySelectorAll<HTMLButtonElement>('[data-k]').forEach((b) => b.addEventListener('click', () => this.openPanel(b.dataset.k === 'j' ? 'journal' : b.dataset.k === 'r' ? 'radio' : b.dataset.k === 'h' ? 'help' : 'board')));
+      panel.querySelectorAll<HTMLButtonElement>('[data-k]').forEach((b) => b.addEventListener('click', () => this.openPanel(b.dataset.k === 'j' ? 'journal' : b.dataset.k === 'h' ? 'help' : 'board')));
     } else if (p === 'help') {
       const t = isTouch();
       panel.innerHTML = `<h3>How to hold out</h3>
@@ -625,8 +626,8 @@ export class Ui {
               : '<li><b>WASD</b> or arrow keys to walk (or click and drag on the map). Time passes as you move, and actions take game time.</li>'}
           <li><b>${t ? 'Act' : 'E'}</b> to work with what's around you: chop trees, gather deadfall, fish, pick berries, tend the fire.</li>
           <li><b>${t ? 'Build' : 'B'}</b> to build a fire, shelter, rack, cache, snares, or to craft gear.</li>
-          <li><b>${t ? 'Pack' : 'I'}</b> to eat, drink and treat injuries. <b>${t ? 'Sleep' : 'Z'}</b> to sleep. The journal, radio and leaderboard are under <b>${t ? 'More' : 'J, R and L'}</b>.</li>
-          <li><b>Radio</b> ends your run. Medics check in every 4 days and pull you if your body heat, weight, water, health or morale fall too far, and a rescue team comes if something nearly kills you.</li>
+          <li><b>${t ? 'Pack' : 'I'}</b> to eat, drink and treat injuries. <b>${t ? 'Sleep' : 'Z'}</b> to sleep. The journal and leaderboard are under <b>${t ? 'More' : 'J and L'}</b>.</li>
+          <li>There's no quitting. Medics check in every 4 days and pull you if your body heat, weight, water, health or morale fall too far, and a rescue team comes if something nearly kills you.</li>
           <li><b>${t ? 'Again' : 'Q'}</b> repeats your last job, <b>${t ? 'Map' : 'M'}</b> shows the map. Morale matters: low morale slows work and ruins sleep, and days at rock bottom get you pulled.</li>
         </ul>
         <p>First day: gather deadfall and birch bark, light a campfire by the water, then start a shelter before dark. Every day is colder than the last. Around day 22 the lake starts to freeze.</p>
@@ -677,6 +678,7 @@ export class Ui {
     host.addEventListener('pointermove', (e) => { if (e.pointerId === id) set(e.clientX, e.clientY); });
     host.addEventListener('pointerup', end);
     host.addEventListener('pointercancel', end);
+    host.addEventListener('lostpointercapture', end);
   }
 
   private materials(): string {
@@ -700,7 +702,7 @@ export class Ui {
         <div><h4>Food</h4>${foods.length ? foods.map(([k, d]) => `<div class="row"><span>${d.name}</span><span>${Math.floor(inv[k]).toLocaleString()} cal</span><button data-eat="${k}">Eat</button></div>`).join('') : '<p class="small">No food.</p>'}
           <h4>Water and care</h4>
           <div class="row"><span>Clean water</span><span>${g.count('water')} L</span><button id="drink" ${g.count('water') < 1 ? 'disabled' : ''}>Drink</button></div>
-          <div class="row"><span>First-aid kit</span><span>${g.count('firstaid')} uses</span><button id="treat" ${g.count('firstaid') < 1 || (v.cut < 0 && v.illnessMin <= 0) ? 'disabled' : ''}>Treat</button></div>
+          <div class="row"><span>First-aid kit</span><span>${g.count('firstaid')} uses</span><button id="treat" ${g.canTreat() ? '' : 'disabled'}>Treat</button></div>
         </div>
         <div><h4>Materials</h4>${mats.length ? mats.map(([k, d]) => `<div class="row"><span>${d.name}</span><span>${g.count(k)}</span></div>`).join('') : '<p class="small">Nothing yet.</p>'}
           <h4>Kit</h4><p class="small">${g.s.kit.map((k) => KIT.find((x) => x.id === k)?.name).join(', ')}</p>

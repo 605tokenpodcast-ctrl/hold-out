@@ -5,11 +5,12 @@ import {
 import { World, WorldObject, Tile, generateWorld, idx, inBounds, isWater, MAP_W, MAP_H } from './world';
 import { FISH, FISH_KCAL_PER_LB, RATION_KCAL, RECIPES, RESOURCES, Recipe, SHELTER_TYPES, StructureType, recipe } from './data';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const START_MINUTE = 8 * 60; // Day 1, 8:00 AM
 export const STOMACH_MAX = 3500;
 const KCAL_PER_LB = 3500;
 
+/** 'tapout' only appears in old saves: tapping out was removed. */
 export type ExitKind = 'tapout' | 'medical' | 'evac' | 'won';
 export interface Exit { kind: ExitKind; reason: string; minute: number }
 
@@ -85,8 +86,11 @@ export interface GameState {
   gear: Record<string, number>;
   /** Minutes spent at rock-bottom morale. */
   despairMin: number;
-  frostbite: boolean;
+  /** Minutes of healing frostbite still needs (0 = none). */
+  frostbite: number;
   lastCheckinDay: number;
+  /** Minutes of lifted spirits after a big win; isolation bites less meanwhile. */
+  resolveMin: number;
 }
 
 /** Brings older saves up to date instead of throwing them away. */
@@ -98,15 +102,29 @@ export function migrateSave(raw: unknown): GameState | null {
     s.comfortUses = {};
     s.gear = startingGear(s.kit);
     s.despairMin = 0;
-    s.frostbite = false;
+    s.frostbite = 0;
     s.lastCheckinDay = 1;
     s.version = 2;
+  }
+  if (s.version < 3) {
+    s.frostbite = (s.frostbite as unknown) === true ? 3 * 1440 : 0;
+    s.resolveMin = 0;
+    const g = s.gear ?? (s.gear = startingGear(s.kit));
+    const fresh = startingGear(s.kit);
+    g.cord ??= fresh.cord;
+    g.nets ??= s.structures?.some((st) => st.type === 'gillnet') || !s.kit.includes('net') ? fresh.nets : 0;
+    s.version = 3;
   }
   return s as GameState;
 }
 
 function startingGear(kit: string[]): Record<string, number> {
-  return { matches: kit.includes('matches') ? 30 : 0, hooks: kit.includes('line') ? 10 : 0, snarewire: kit.includes('snare') ? 8 : 0 };
+  return {
+    matches: kit.includes('matches') ? 30 : 0, hooks: kit.includes('line') ? 10 : 0, snarewire: kit.includes('snare') ? 8 : 0,
+    // Cordage you can still cut from paracord or rope.
+    cord: (kit.includes('paracord') ? 24 : 0) + (kit.includes('rope') ? 30 : 0),
+    nets: kit.includes('net') ? 1 : 0,
+  };
 }
 
 export interface Action {
@@ -157,8 +175,9 @@ export function newGame(seedText: string, slot: number, kit: string[], name = 'Y
     comfortUses: {},
     gear: startingGear(kit),
     despairMin: 0,
-    frostbite: false,
+    frostbite: 0,
     lastCheckinDay: 1,
+    resolveMin: 0,
   };
 }
 
@@ -186,8 +205,6 @@ export class Game {
   onDay: ((day: number) => void) | null = null;
   onStructures: (() => void) | null = null;
   onObjects: ((id: number) => void) | null = null;
-  /** Rough moment: the UI may offer the radio. */
-  onTemptation: (() => void) | null = null;
   /** Notable moments worth telling the other players about. */
   onPublic: ((text: string) => void) | null = null;
   /** Time can't pass beyond this minute (challenge pace limit or week end). */
@@ -382,8 +399,11 @@ export class Game {
   }
 
   private wakeReason: string | null = null;
+  private stormWake = false;
+  private sleepingNow = false;
   private wakeCheck(): boolean {
     const v = this.s.survivor;
+    if (this.stormWake) { this.stormWake = false; this.wakeReason = 'The wind tears your shelter apart around you. You are out in the open.'; return true; }
     if (v.core < 94.5) { this.wakeReason = 'You wake up shivering. Too cold to sleep.'; return true; }
     if (v.hydration < 3) { this.wakeReason = 'You wake up parched.'; return true; }
     if (v.morale < 25 && this.rng.chance(0.0015)) { this.wakeReason = 'You lie awake thinking about home.'; return true; }
@@ -453,26 +473,32 @@ export class Game {
     } else v.fatigue = Math.min(100, v.fatigue + 0.06 * (1 + (activity - 1) * 0.25));
 
     // Morale.
-    // Isolation wears on you more every day.
-    let dm = -0.0025 * (1 + day / 20);
-    if (v.stomach <= 0) dm -= 0.003;
+    // Isolation wears on you more as the weeks go by, up to a point. A recent win takes the edge off.
+    let dm = -0.0016 * (1 + Math.min(day, 30) / 40);
+    if (s.resolveMin > 0) { s.resolveMin--; dm *= 0.4; }
+    if (v.stomach <= 0) dm -= 0.0015;
     if (v.core < 97) dm -= 0.01;
     if (v.hydration < 25) dm -= 0.005;
     if (v.illnessMin > 0) dm -= 0.006;
     if (v.cut > 1440) dm -= 0.006;
     if (!sleeping && darkness(day, this.hour) > 0.8 && !fire) dm -= 0.004;
     if (c.weather === 'blizzard' && !shelter) dm -= 0.004;
-    if (fire && !sleeping) dm += 0.003;
-    if (this.s.frostbite) dm -= 0.004;
+    if (fire && !sleeping) dm += (this.hour >= 18 && this.hour < 23 && shelter) ? 0.007 : 0.003; // a calm evening by the fire
+    if (s.frostbite > 0) {
+      dm -= 0.0015;
+      // Frostbite heals with warmth; slowly otherwise.
+      s.frostbite = Math.max(0, s.frostbite - (v.core >= 97 && (fire || shelter) ? 1 : 0.25));
+      if (s.frostbite === 0) this.log('The feeling has come back to your toes. The frostbite has healed.', 'good');
+    }
     v.morale = clamp(v.morale + dm, 0, 100);
     if (v.morale <= 0.5) this.s.despairMin++;
     else if (v.morale > 15) this.s.despairMin = Math.max(0, this.s.despairMin - 2);
-    if (v.morale < 20 && !v.warned.low) { v.warned.low = true; this.log('Everything feels heavy. You keep looking at the radio.', 'warn'); this.onTemptation?.(); }
+    if (v.morale < 20 && !v.warned.low) { v.warned.low = true; this.log('Everything feels heavy. Home has never felt so far away. If this doesn\'t lift, the medics will notice.', 'warn'); }
     if (v.morale > 35) v.warned.low = false;
     // Frostbite: out in deep cold, unsheltered and chilled.
     if (!this.s.frostbite && v.core < 95 && this.air < 5 && !shelter && !fire && this.rng.chance(0.002)) {
-      this.s.frostbite = true;
-      this.log('Your toes have gone white and numb. Frostbite. The medics will want to see that.', 'bad');
+      this.s.frostbite = 3 * 1440;
+      this.log('Your toes have gone white and numb. Frostbite. Keep them warm by the fire and treat them with the first-aid kit.', 'bad');
       this.event('got frostbite');
     }
 
@@ -566,7 +592,7 @@ export class Game {
   }
 
   private storm(p: number) {
-    for (const st of this.s.structures) {
+    for (const st of [...this.s.structures]) {
       if (!st.built) continue;
       if ((st.type === 'leanto' || st.type === 'debris') && this.rng.chance(p)) {
         st.built = false;
@@ -574,11 +600,15 @@ export class Game {
         this.log(`The storm tore up your ${recipe(st.type).name.toLowerCase()}. It needs repairs.`, 'bad');
         this.morale(-8);
         this.event(`a storm wrecked the ${recipe(st.type).name.toLowerCase()}`);
+        if (this.sleepingNow) this.stormWake = true;
+        this.setback();
       } else if (st.type === 'gillnet' && this.rng.chance(p * 0.6)) {
         this.s.structures = this.s.structures.filter((x) => x !== st);
-        this.log('The wind and waves ripped your gill net away.', 'bad');
+        this.s.gear.nets = 0;
+        this.log('The wind and waves ripped your gill net away. You could knot a rough new one from cordage.', 'bad');
         this.morale(-6);
-        break;
+        this.event('lost the gill net to a storm');
+        this.setback();
       }
     }
     this.onStructures?.();
@@ -592,7 +622,7 @@ export class Game {
     if (lost > 0.17) flags.push(`you've lost ${(lost * 100).toFixed(0)}% of your weight`);
     if (v.illnessMin > 0) flags.push("you're sick");
     if (v.cut > 1440) flags.push('that wound is infected');
-    if (this.s.frostbite) flags.push('the frostbite');
+    if (this.s.frostbite > 0) flags.push('the frostbite');
     if (v.morale < 15) flags.push("you don't sound like yourself");
     if (v.core < 95) flags.push("you're too cold");
     if (flags.length >= 3 || (flags.length >= 2 && v.warned.checkin)) {
@@ -626,25 +656,16 @@ export class Game {
       if (v.dehydMin >= 240) return this.leave('medical', 'Medical pull: severe dehydration.');
     } else v.dehydMin = 0;
     if (v.cut >= 4 * 1440) return this.leave('medical', 'Medical pull: an infected wound spread.');
-    if (this.s.despairMin === 6 * 60) this.log('Medic on the radio: "We\'re hearing you\'re in a really dark place. If it doesn\'t lift, we\'re coming in."', 'radio');
+    if (this.s.despairMin >= 6 * 60 && !v.warned.despair) v.warned.despair = true, this.log('Medic on the radio: "We\'re hearing you\'re in a really dark place. If it doesn\'t lift, we\'re coming in."', 'radio');
+    if (this.s.despairMin === 0) v.warned.despair = false;
     if (this.s.despairMin >= 18 * 60) return this.leave('medical', 'Medical pull: after days at rock bottom, the psych team decided it was time to bring you home.');
   }
 
   leave(kind: ExitKind, reason: string) {
     if (this.s.exit) return;
     this.s.exit = { kind, reason, minute: this.s.minute };
-    this.log(reason, kind === 'tapout' ? 'radio' : 'bad');
+    this.log(reason, 'bad');
     this.onExit?.(this.s.exit);
-  }
-
-  /** Choosing to stay when it's hard gives a little resolve. */
-  resist() {
-    this.morale(6);
-    this.log('You put the radio back in its pouch. Not today.', 'good');
-  }
-
-  tapOut() {
-    this.leave('tapout', 'You pressed the button on the radio and asked to go home.');
   }
 
   /** Called by the renderer when the player walks onto a new tile. */
@@ -696,6 +717,13 @@ export class Game {
     const n = this.s.comfortUses[key] ?? 0;
     this.s.comfortUses[key] = n + 1;
     this.morale(Math.max(1, base * Math.pow(0.88, n)));
+  }
+  /** A win that keeps you going for a while. */
+  private lift(minutes: number) { this.s.resolveMin = Math.max(this.s.resolveMin, minutes); }
+  /** A hard knock while already low digs the hole deeper. */
+  private setback() {
+    const v = this.s.survivor;
+    if (v.morale < 40) { this.morale(-3); this.log('It\'s one thing after another out here.', 'warn'); }
   }
   private morale(d: number) {
     const v = this.s.survivor;
@@ -814,13 +842,15 @@ export class Game {
     const creek = this.creekNear();
     const creekOpen = creek && iceState(day) !== 'solid';
     if ((water && !frozen) || hole || creekOpen) {
-      out.push(this.act('drink-raw', 'Drink straight from the lake', 5, 1, () => {
+      const src = hole ? 'the ice hole' : (water && !frozen) ? 'the lake' : 'the creek';
+      out.push(this.act('drink-raw', `Drink straight from ${src}`, 5, 1, () => {
         this.s.survivor.hydration = Math.min(100, this.s.survivor.hydration + 35);
         if (this.rng.chance(0.22)) this.sick('Untreated water. Your gut is cramping. Boil it next time.', 2 * 1440);
         else this.log('Cold, clean-tasting water. Probably fine.');
       }));
-      if (this.has('pot') && !hole) out.push(this.act('fill', 'Fill your pot with lake water (2 L)', 3, 1, () => {
-        this.gain('lakewater', 2); this.log('+2 L of lake water. Boil it at your fire before drinking.');
+      if (this.has('pot')) out.push(this.act('fill', `Fill your pot from ${src} (up to 2 L)`, 3, 1, () => {
+        const n = Math.min(2, 4 - this.count('lakewater'));
+        this.gain('lakewater', n); this.log(`+${n} L of untreated water. Boil it at your fire before drinking.`);
       }, this.count('lakewater') >= 4 ? 'You can only carry 4 L of unboiled water' : undefined));
       const creekOnly = !((water && !frozen) || hole);
       const gear = this.has('line') && this.s.gear.hooks > 0 ? 'line' : this.count('spear') > 0 ? 'spear' : null;
@@ -874,6 +904,7 @@ export class Game {
     if (lb > this.s.stats.biggestFishLb) { this.s.stats.biggestFishLb = lb; this.s.stats.biggestFishName = f.name; }
     const big = lb >= 8;
     this.morale(big ? 12 : 6);
+    if (lb >= 5) this.lift(big ? 1440 : 720);
     this.log(`${fromNet ? 'In the net: a' : 'Caught a'} ${lb} lb ${f.name}! (${kcal.toLocaleString()} cal)`, 'good');
     this.event(`caught a ${lb} lb ${f.name}`);
     if (lb >= 8) this.onPublic?.(`landed a ${lb} lb ${f.name} on day ${this.day}`);
@@ -895,6 +926,7 @@ export class Game {
       this.gain('meat_raw', kcal);
       this.s.stats.gameCaught++;
       this.morale(30);
+      this.lift(3 * 1440);
       this.log(`You took down a ${moose ? 'moose' : 'deer'}! ${kcal.toLocaleString()} calories of meat. Protect it from the bear.`, 'good');
       this.event(`shot a ${moose ? 'moose' : 'deer'}`);
       this.onPublic?.(`took down a ${moose ? 'moose' : 'deer'} on day ${this.day}`);
@@ -928,6 +960,7 @@ export class Game {
     }
     if (st.type === 'campfire') {
       if (this.count('log') > 0) out.push(this.act('fuel-log', 'Add a log to the fire (+2 h)', 2, 1, () => { this.spend({ log: 1 }); st.fuel = Math.min(900, st.fuel + 120); this.onStructures?.(); }));
+      if (this.count('log') >= 3) out.push(this.act('bank', 'Bank the fire with 3 logs for the night (+8 h)', 5, 1, () => { this.spend({ log: 3 }); st.fuel = Math.min(900, st.fuel + 480); this.log('You bank the fire with three big logs. It will smoulder for hours.'); this.onStructures?.(); }));
       if (this.count('stick') > 0) out.push(this.act('fuel-stick', 'Add sticks to the fire (+35 min)', 1, 1, () => { this.spend({ stick: 1 }); st.fuel = Math.min(900, st.fuel + 35); this.onStructures?.(); }));
       if (st.fuel <= 0) {
         const can = this.count('stick') >= 2 && this.count('bark') >= 1;
@@ -1030,6 +1063,7 @@ export class Game {
     if (st.type === 'campfire') st.fuel = 60;
     st.lastCheck = this.s.minute;
     this.morale(SHELTER_TYPES.includes(st.type) ? 10 : 3);
+    if (SHELTER_TYPES.includes(st.type)) this.lift(st.type === 'cabin' ? 4 * 1440 : st.type === 'aframe' ? 2 * 1440 : 1440);
     this.log(`${r.name} finished.`, 'good');
     if (st.type === 'cabin') this.onPublic?.(`finished a log cabin on day ${this.day}`);
     this.event(`built a ${r.name.toLowerCase()}`);
@@ -1044,7 +1078,7 @@ export class Game {
 
   sleepAction(minutes?: number): Action {
     const shelter = this.shelterHere();
-    const mins = minutes ?? (this.hour >= 17 || this.hour < 6 ? this.minutesToMorning() : 180);
+    const mins = Math.max(1, minutes ?? (this.hour >= 17 || this.hour < 6 ? this.minutesToMorning() : 180));
     const night = minutes === undefined && (this.hour >= 17 || this.hour < 6);
     return {
       id: 'sleep',
@@ -1054,7 +1088,9 @@ export class Game {
       run: () => {
         if (this.atLimit()) return;
         this.wakeReason = null;
+        this.sleepingNow = true;
         const done = this.advance(mins, 1, true);
+        this.sleepingNow = false;
         if (this.s.exit) return;
         if (this.wakeReason) this.log(`${this.wakeReason} You slept ${(done / 60).toFixed(1)} hours.`, 'warn');
         else this.log(`You slept ${(done / 60).toFixed(1)} hours.`);
@@ -1083,8 +1119,10 @@ export class Game {
         disabled: why ?? (this.dur(first) > this.timeLeft() ? 'Not enough time left today (pace limit)' : undefined),
         run: () => {
           if (this.buildBlocker(r) || this.dur(first) > this.timeLeft()) return;
-          this.spend(r.cost);
+          this.spend(this.costOf(r));
           if (r.type === 'snare') this.s.gear.snarewire--;
+          if (r.type === 'gillnet' && this.s.gear.nets > 0) this.s.gear.nets--;
+          if (r.type === 'campfire' && this.s.gear.matches > 0) { this.s.gear.matches--; if (this.s.gear.matches === 0) this.log('That was your last match. Back to the ferro rod.', 'warn'); }
           const st: Structure = { id: this.s.nextStructId++, type: r.type, x: this.tx, y: this.ty, progress: 0, built: false, fuel: 0, lastCheck: this.s.minute };
           if (r.type === 'gillnet') { const w = this.waterNear()!; st.x = w.x; st.y = w.y; }
           this.s.structures.push(st);
@@ -1103,7 +1141,7 @@ export class Game {
 
   buildBlocker(r: Recipe): string | null {
     if (r.needsAny && !r.needsAny.some((k) => this.has(k))) return `Needs: ${r.needsAny.join(' or ')}`;
-    if (!this.canAfford(r.cost)) return 'Not enough materials';
+    if (!this.canAfford(this.costOf(r))) return r.type === 'gillnet' && this.s.gear.nets <= 0 ? 'Your net is gone. Knotting a new one takes 6 cordage' : 'Not enough materials';
     if (r.nearWater && (!this.waterNear() || this.lakeFrozen())) return 'Stand next to open water';
     if (!r.nearWater && !this.canWalk(this.tx, this.ty)) return 'Can\'t build on the ice';
     if (r.type === 'campfire' && this.structuresNear(1).some((s) => s.type === 'campfire')) return 'There is a fire here already';
@@ -1112,16 +1150,25 @@ export class Game {
     if (r.type === 'gillnet' && this.s.structures.some((s) => s.type === 'gillnet')) return 'Your net is already set';
     if (SHELTER_TYPES.includes(r.type) && this.structuresNear(1).some((s) => SHELTER_TYPES.includes(s.type))) return 'Too close to another shelter';
     const ws = this.s.structures.find((s) => s.x === this.tx && s.y === this.ty && r.type !== 'campfire');
-    if (ws && r.type !== 'gillnet') return 'Something is built on this spot';
+    if (ws && r.type !== 'gillnet') return `Your ${recipe(ws.type).name.toLowerCase()} is on this spot. Step to an open one`;
     return null;
+  }
+
+  /** What a recipe costs right now (a lost gill net must be knotted from cordage). */
+  costOf(r: Recipe): Record<string, number> {
+    if (r.type === 'gillnet' && this.s.gear.nets <= 0) return { ...r.cost, cordage: 6 };
+    return r.cost;
   }
 
   craftOptions(): Action[] {
     const knife = this.has('knife') || this.has('multitool');
     return [
       this.act('cordage', 'Twist bark cordage (3 bark)', 30, 1.2, () => { this.spend({ bark: 3 }); this.gain('cordage', 1); this.log('+1 cordage.'); }, this.count('bark') < 3 ? 'Needs 3 birch bark' : undefined),
-      this.act('paracord', 'Cut cordage from your paracord or rope', 5, 1, () => { this.gain('cordage', 3); this.s.dayFlags.used.push('cut-cord'); this.log('+3 cordage.'); },
-        !(this.has('paracord') || this.has('rope')) ? 'Needs paracord or rope' : this.s.dayFlags.used.includes('cut-cord') ? 'Once a day, to make it last' : undefined),
+      this.act('paracord', `Cut cordage from your ${this.has('paracord') ? 'paracord' : 'rope'} (${this.s.gear.cord} left)`, 5, 1, () => {
+        const n = Math.min(3, this.s.gear.cord);
+        this.s.gear.cord -= n; this.gain('cordage', n); this.s.dayFlags.used.push('cut-cord');
+        this.log(this.s.gear.cord ? `+${n} cordage.` : `+${n} cordage. That's the last of it.`);
+      }, !(this.has('paracord') || this.has('rope')) ? 'Needs paracord or rope' : this.s.gear.cord <= 0 ? 'All used up. Twist bark cordage instead' : this.s.dayFlags.used.includes('cut-cord') ? 'Once a day, to make it last' : undefined),
       this.act('spear', 'Carve a fishing spear', this.has('knife') ? 40 : 60, 1.5, () => { this.spend({ stick: 1 }); this.gain('spear', 1); this.log('Carved a three-pronged fishing spear.'); },
         !knife ? 'Needs a knife or multi-tool' : this.count('stick') < 1 ? 'Needs 1 stick' : this.count('spear') > 0 ? 'You already have one' : undefined),
       this.act('snowshoes', 'Make snowshoes (6 sticks, 2 cordage)', 180, 1.5, () => { this.spend({ stick: 6, cordage: 2 }); this.gain('snowshoes', 1); this.log('Made a pair of snowshoes. Deep snow is easier now.', 'good'); },
@@ -1140,13 +1187,17 @@ export class Game {
     if (res === 'flour') { this.log('Flour has to be baked into bannock at a fire.'); return; }
     if (this.s.exit || this.atLimit()) return;
     const k = Math.min(have, 800, room);
-    this.advance(10, 1);
+    const done = this.advance(10, 1);
     if (this.s.exit) return;
+    if (done < 10) { this.log('You ran out of time before finishing.', 'warn'); return; }
     this.s.inv[res] -= k;
     v.stomach += k;
     this.s.stats.kcalEaten += k;
     this.s.dayFlags.kcalEaten += k;
-    this.morale(def.food?.raw ? 0 : 2);
+    const hot = ['fish_cooked', 'meat_cooked', 'bannock'].includes(res) && k >= 400;
+    const variety = !this.s.dayFlags.used.includes('ate:' + res);
+    if (variety) this.s.dayFlags.used.push('ate:' + res);
+    this.morale(def.food?.raw ? 0 : (hot ? 3 : 2) + (variety && this.s.dayFlags.used.filter((u) => u.startsWith('ate:')).length >= 2 ? 1 : 0));
     const risk = def.food?.risky ?? 0;
     if (risk && this.rng.chance(risk * (k / 800))) this.sick(res === 'mushrooms' ? 'That mushroom was a mistake. Your gut is churning.' : 'Raw food. Your gut is churning.');
     else this.log(`Ate ${k} calories of ${def.name.toLowerCase()}.`);
@@ -1164,12 +1215,22 @@ export class Game {
 
   treat(): void {
     const v = this.s.survivor;
-    if (this.s.exit || this.atLimit() || this.count('firstaid') < 1 || (v.cut < 0 && v.illnessMin <= 0)) return;
-    this.advance(15, 1);
-    if (this.s.exit) return;
+    if (this.s.exit || this.atLimit() || !this.canTreat()) return;
+    const done = this.advance(15, 1);
+    if (this.s.exit || done < 15) return;
     this.s.inv.firstaid -= 1;
     if (v.cut >= 0) { v.cut = -1; this.log('Cleaned and dressed the wound.', 'good'); }
+    else if (this.s.frostbite > 0 && v.illnessMin <= 0) {
+      this.s.frostbite = Math.max(0, this.s.frostbite - 1440);
+      this.log(this.s.frostbite ? 'You rewarm and dress your frostbitten toes. They will need warmth to finish healing.' : 'You dress your toes. The frostbite is healing well.', 'good');
+    }
     else { v.illnessMin = Math.floor(v.illnessMin / 3); this.log('Took medicine from the first-aid kit. You feel a bit better.', 'good'); }
+  }
+
+  /** Is there anything the first-aid kit can help with? */
+  canTreat(): boolean {
+    const v = this.s.survivor;
+    return this.count('firstaid') >= 1 && (v.cut >= 0 || v.illnessMin > 0 || this.s.frostbite > 0);
   }
 
   /** Real time ticking while the player walks or stands around. */

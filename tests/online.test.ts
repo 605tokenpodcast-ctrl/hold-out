@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { PlayerRow, freeSlot, isLastStanding, rank } from '../src/net/backend';
+import { PlayerRow, freeSlot, isLastStanding, isOut, rank } from '../src/net/backend';
 
 const p = (userId: string, survivedMin: number, status: PlayerRow['status'] = 'in', slot = 0): PlayerRow =>
   ({ userId, name: userId, slot, status, exitReason: null, survivedMin, weightLost: 0, fish: 0, updatedAt: 0 });
@@ -21,13 +21,33 @@ describe('challenge rules', () => {
   });
 });
 
-describe('idle players', () => {
-  it('someone who joined and never played stops blocking a win after 36 hours', () => {
-    const now = 10 * 86400000;
-    const me = { ...p('me', 5000), updatedAt: now };
-    const idle = { ...p('idle', 0), updatedAt: now - 40 * 3600000 };
-    const active = { ...p('active', 100), updatedAt: now - 3600000 };
-    expect(isLastStanding(me, [me, idle], now)).toBe(true);
-    expect(isLastStanding(me, [me, idle, active], now)).toBe(false);
+describe('issue #2: idle players never hand out an early win', () => {
+  const H = 3600000, D = 24 * H;
+  const start = 100 * D, end = start + 7 * D;
+  it('someone who joined the lobby long before the start is not out when it starts', () => {
+    const now = start + H;
+    const me = { ...p('me', 300), updatedAt: now };
+    const early = { ...p('early', 0), updatedAt: start - 40 * H };
+    expect(isLastStanding(me, [me, early], now, start, end)).toBe(false);
+  });
+  it('a late starter is not out', () => {
+    const now = start + 2 * D;
+    const me = { ...p('me', 9000), updatedAt: now };
+    const late = { ...p('late', 0), updatedAt: start - H };
+    expect(isLastStanding(me, [me, late], now, start, end)).toBe(false);
+  });
+  it('a genuinely idle player late in the week does not give a mid-week win', () => {
+    const now = start + 6 * D;
+    const me = { ...p('me', 30000), updatedAt: now };
+    const idle = { ...p('idle', 2000), updatedAt: start + D };
+    expect(isLastStanding(me, [me, idle], now, start, end)).toBe(false);
+    expect(isOut(idle, now, start)).toBe(true); // shown as gone quiet
+  });
+  it('when the week ends, the leader wins', () => {
+    const now = end + H;
+    const me = { ...p('me', 30000), updatedAt: end - H };
+    const other = { ...p('other', 2000), updatedAt: start + D };
+    expect(isLastStanding(me, [me, other], now, start, end)).toBe(true);
+    expect(isLastStanding(other, [me, other], now, start, end)).toBe(false);
   });
 });

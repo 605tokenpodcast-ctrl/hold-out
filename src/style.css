@@ -68,7 +68,7 @@ button.danger { background: #8a2e24; }
 .progress { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 16px; min-width: 300px; text-align: center; }
 .progress .bar { height: 8px; background: #2a3036; border-radius: 4px; margin-top: 8px; overflow: hidden; }
 #pbar { height: 100%; width: 0; background: var(--warn); }
-.panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(620px, 92vw); max-height: 80vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; z-index: 20; }
+.panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(620px, 92vw); max-height: 80vh; max-height: 80dvh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; z-index: 20; }
 .panel h3 { margin: 0 0 8px; }
 .panel h4 { margin: 10px 0 4px; color: var(--warn); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; }
 .menu { display: flex; flex-direction: column; gap: 4px; }
@@ -168,7 +168,7 @@ body.touch .prompt span[data-k] { padding: 4px 2px; }
   .ab { min-width: 0; flex: 1; padding: 5px 2px; }
   .ab span { font-size: 0.66rem; }
   .keys { display: none; }
-  .panel { left: 0; right: 0; top: auto; bottom: 0; transform: none; width: 100%; max-height: 78vh; border-radius: 14px 14px 0 0; padding: 12px 14px calc(14px + env(safe-area-inset-bottom)); }
+  .panel { left: 0; right: 0; top: auto; bottom: 0; transform: none; width: 100%; max-height: 78vh; max-height: 78dvh; border-radius: 14px 14px 0 0; padding: 12px 14px calc(14px + env(safe-area-inset-bottom)); }
   .pack-cols { grid-template-columns: 1fr; gap: 4px; }
   .progress { min-width: 0; width: calc(100vw - 40px); }
   .limit { max-width: 92vw; top: auto; bottom: calc(170px + env(safe-area-inset-bottom)); font-size: 0.85rem; }
