@@ -1,5 +1,5 @@
 import type { GameState } from '../sim/game';
-import { Backend, ChallengeInfo, EventRow, PlayerRow, Report, freeSlot, makeCode, MAX_PLAYERS } from './backend';
+import { Backend, ChallengeInfo, EventRow, PlayerRow, Report, freeSlot, isLastStanding, makeCode, MAX_PLAYERS } from './backend';
 
 /**
  * A stand-in backend that keeps everything in this browser's localStorage.
@@ -68,8 +68,25 @@ export class LocalBackend implements Backend {
     const db = this.load();
     const me = db.players[code]?.find((p) => p.userId === db.uid);
     if (!me) return;
-    Object.assign(me, { status: r.status, exitReason: r.exitReason, survivedMin: r.survivedMin, weightLost: r.weightLost, fish: r.fish, save: r.save, updatedAt: Date.now() });
+    if (me.status !== 'in') return; // exits are final
+    const status = r.status === 'won' ? 'in' : r.status;
+    Object.assign(me, { status, exitReason: status === 'in' ? null : r.exitReason, survivedMin: Math.max(me.survivedMin, r.survivedMin), weightLost: r.weightLost, fish: r.fish, updatedAt: Date.now() });
     this.store(db);
+  }
+  async saveGame(code: string, save: GameState) {
+    const db = this.load();
+    const me = db.players[code]?.find((p) => p.userId === db.uid);
+    if (me) { me.save = save; try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* ignore */ } } // saves don't notify listeners
+  }
+  async claimWin(code: string) {
+    const db = this.load();
+    const list = db.players[code] ?? [];
+    const me = list.find((p) => p.userId === db.uid);
+    const c = db.challenges[code];
+    if (!me || !c || me.status !== 'in' || !isLastStanding(me, list, Date.now(), c.startsAt, c.endsAt)) return false;
+    me.status = 'won'; me.updatedAt = Date.now();
+    this.store(db);
+    return true;
   }
   async postEvent(code: string, name: string, text: string) {
     const db = this.load();

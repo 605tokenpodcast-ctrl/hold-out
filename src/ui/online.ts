@@ -53,6 +53,10 @@ export class ChallengeSession {
   events: EventRow[] = [];
   private unsub: (() => void) | null = null;
   private lastReport = 0;
+  private lastSent = '';
+  private lastSaveDay = 0;
+  private refreshTimer = 0;
+  private claiming = false;
   private lastMilestone = 0;
   onChange: (() => void) | null = null;
   playerName: string;
@@ -61,7 +65,12 @@ export class ChallengeSession {
     this.playerName = me.name;
     this.lastMilestone = Math.floor(dayOf(game.s.minute) / 5) * 5;
     game.onPublic = (text) => void this.post(`${this.playerName} ${text}.`);
-    this.unsub = backend.subscribe(info.code, () => void this.refresh());
+    this.lastSaveDay = dayOf(game.s.minute);
+    // Bursts of changes (several players reporting at once) become one refetch.
+    this.unsub = backend.subscribe(info.code, () => {
+      window.clearTimeout(this.refreshTimer);
+      this.refreshTimer = window.setTimeout(() => void this.refresh(), 1200);
+    });
     void this.refresh();
   }
 
@@ -107,12 +116,15 @@ export class ChallengeSession {
     };
   }
 
-  /** Send progress. Called often; throttled unless forced. */
+  /** Send progress when it changed (at most every 20 s), plus a heartbeat. Forced on exits and when the page hides. */
   async report(force = false) {
     const now = Date.now();
     if (!force && now - this.lastReport < 20000) return;
-    this.lastReport = now;
     const r = this.myRow();
+    const sig = [r.status, Math.round(r.survivedMin), r.weightLost.toFixed(1), r.fish].join('|');
+    if (!force && sig === this.lastSent && now - this.lastReport < 10 * 60000) return;
+    this.lastReport = now;
+    this.lastSent = sig;
     // Milestones every 5 days.
     const d = dayOf(this.game.s.minute);
     if (!this.game.s.exit && d >= this.lastMilestone + 5) {
@@ -120,8 +132,13 @@ export class ChallengeSession {
       void this.post(`${this.playerName} made it to day ${this.lastMilestone}.`);
     }
     try {
-      await this.backend.report(this.info.code, { status: r.status, exitReason: r.exitReason, survivedMin: r.survivedMin, weightLost: r.weightLost, fish: r.fish, save: this.game.s });
-    } catch { /* will retry */ }
+      await this.backend.report(this.info.code, { status: r.status, exitReason: r.exitReason, survivedMin: r.survivedMin, weightLost: r.weightLost, fish: r.fish });
+    } catch { this.lastSent = ''; /* will retry */ }
+    // The full save only goes up on a new day, at the end, or when the page is hidden.
+    if (force || d !== this.lastSaveDay || this.game.s.exit) {
+      this.lastSaveDay = d;
+      try { await this.backend.saveGame(this.info.code, this.game.s); } catch { /* will retry */ }
+    }
   }
 
   onExit() {
@@ -135,14 +152,23 @@ export class ChallengeSession {
 
   private checkWin() {
     const g = this.game;
-    if (g.s.exit) return;
+    if (g.s.exit || this.claiming) return;
     if (Date.now() < this.info.startsAt) return;
     const me = this.myRow();
     const now = Date.now();
     if (isLastStanding(me, this.players.map((p) => (p.userId === me.userId ? me : p)), now, this.info.startsAt, this.info.endsAt)) {
-      g.leave('won', now >= this.info.endsAt ? 'The week is over and nobody lasted longer than you. You win the challenge!' : 'Everyone else is out, and you outlasted them all. You win the challenge!');
+      // Make sure the server has our latest time, then let it decide.
+      this.claiming = true;
+      void (async () => {
+        try {
+          await this.report(true);
+          if (await this.backend.claimWin(this.info.code) && !g.s.exit)
+            g.leave('won', now >= this.info.endsAt ? 'The week is over and nobody lasted longer than you. You win the challenge!' : 'Everyone else is out, and you outlasted them all. You win the challenge!');
+        } catch { /* try again on the next refresh */ }
+        this.claiming = false;
+      })();
     }
   }
 
-  close() { this.unsub?.(); this.unsub = null; }
+  close() { this.unsub?.(); this.unsub = null; window.clearTimeout(this.refreshTimer); }
 }

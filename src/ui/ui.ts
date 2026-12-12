@@ -75,8 +75,9 @@ export class Ui {
     window.addEventListener('keydown', (e) => this.onKey(e));
     window.addEventListener('beforeunload', () => this.save());
     // Phones rarely fire beforeunload, so save whenever the tab is hidden too.
-    window.addEventListener('pagehide', () => this.save());
-    document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
+    const flush = () => { this.save(); void this.session?.report(true); };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
     // Touch mode follows what the player is actually using, so touchscreen laptops aren't stuck in it.
     const touch = (on: boolean) => document.body.classList.toggle('touch', on);
     touch(!!window.matchMedia?.('(hover: none) and (pointer: coarse)').matches);
@@ -262,7 +263,7 @@ export class Ui {
       <div class="screen title">
         <div class="title-card wide">
           <h1 class="small-title">HOLD OUT</h1>
-          ${boardHtml(ci, players, events, uid)}
+          <div id="lboard">${boardHtml(ci, players, events, uid)}</div>
           <p class="small">${started ? 'Started' : 'Starts'} ${fmtWhen(ci.startsAt)} · ends ${fmtWhen(ci.endsAt)}</p>
           <div class="invite"><span class="small">Invite friends:</span> <input readonly id="link" value="${esc(link)}"> <button id="copy">Copy link</button></div>
           ${over ? '<p>This challenge is over. Final standings are above.</p>'
@@ -293,8 +294,20 @@ export class Ui {
       if (save) this.start(save, { info: ci, me: m });
       else this.showKit(ci.seedText, m.slot, { info: ci, me: m });
     });
-    // Keep the lobby fresh.
-    this.lobbyUnsub = b.subscribe(code, () => { if (this.root.contains(t) && !this.root.querySelector('input:focus')) this.showLobby(code); });
+    // Keep the board fresh in place: one subscription, debounced refetches.
+    let timer = 0;
+    const sub = b.subscribe(code, () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(async () => {
+        if (!this.root.contains(t)) return;
+        try {
+          const [ps, evs] = await Promise.all([b.players(code), b.events(code, 12)]);
+          const board = t.querySelector('#lboard');
+          if (board) board.innerHTML = boardHtml(ci, ps, evs, uid);
+        } catch { /* try again next time */ }
+      }, 1200);
+    });
+    this.lobbyUnsub = () => { window.clearTimeout(timer); sub(); };
   }
 
   // ---------- In game ----------

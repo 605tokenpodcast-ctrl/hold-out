@@ -76,8 +76,11 @@ export class SupabaseBackend implements Backend {
 
   async mySave(code: string): Promise<GameState | null> {
     const uid = await this.userId();
-    const { data } = await this.sb.from('players').select('save').eq('challenge_code', code).eq('user_id', uid).maybeSingle();
-    return (data?.save as GameState) ?? null;
+    const { data } = await this.sb.from('player_saves').select('save').eq('challenge_code', code).eq('user_id', uid).maybeSingle();
+    if (data?.save) return data.save as GameState;
+    // Older setups kept the save on the player row.
+    const { data: old } = await this.sb.from('players').select('save').eq('challenge_code', code).eq('user_id', uid).maybeSingle();
+    return (old?.save as GameState) ?? null;
   }
 
   async players(code: string): Promise<PlayerRow[]> {
@@ -92,13 +95,47 @@ export class SupabaseBackend implements Backend {
     return (data ?? []).map((r: any) => ({ id: r.id, name: r.display_name, text: r.text, at: Date.parse(r.created_at) }));
   }
 
+  /** True until we learn the database has the checked functions (migration 002). */
+  private legacy: boolean | null = null;
+  private isMissing(e: { code?: string; message?: string } | null): boolean {
+    return !!e && (e.code === 'PGRST202' || e.code === 'PGRST205' || e.code === '42883' || e.code === '42P01' || /could not find|does not exist/i.test(e.message ?? ''));
+  }
+
   async report(code: string, r: Report): Promise<void> {
     const uid = await this.userId();
+    const status = r.status === 'won' ? 'in' : r.status; // wins only come from claimWin
+    if (this.legacy !== true) {
+      const { error } = await this.sb.rpc('report_progress', {
+        p_code: code, p_status: status, p_exit_reason: r.exitReason, p_survived_min: Math.round(r.survivedMin),
+        p_weight_lost: Math.round(r.weightLost * 10) / 10, p_fish: r.fish,
+      });
+      if (!error) { this.legacy = false; return; }
+      if (!this.isMissing(error)) throw new Error(error.message);
+      this.legacy = true;
+    }
     const { error } = await this.sb.from('players').update({
-      status: r.status, exit_reason: r.exitReason, survived_min: Math.round(r.survivedMin), weight_lost: Math.round(r.weightLost * 10) / 10,
-      fish: r.fish, save: r.save, updated_at: new Date().toISOString(),
+      status, exit_reason: r.exitReason, survived_min: Math.round(r.survivedMin), weight_lost: Math.round(r.weightLost * 10) / 10,
+      fish: r.fish, updated_at: new Date().toISOString(),
     }).eq('challenge_code', code).eq('user_id', uid);
     if (error) throw new Error(error.message);
+  }
+
+  async saveGame(code: string, save: GameState): Promise<void> {
+    const uid = await this.userId();
+    const { error } = await this.sb.from('player_saves').upsert({ challenge_code: code, user_id: uid, save, updated_at: new Date().toISOString() });
+    if (!error) return;
+    if (!this.isMissing(error)) throw new Error(error.message);
+    const { error: e2 } = await this.sb.from('players').update({ save }).eq('challenge_code', code).eq('user_id', uid);
+    if (e2) throw new Error(e2.message);
+  }
+
+  async claimWin(code: string): Promise<boolean> {
+    const { data, error } = await this.sb.rpc('claim_win', { p_code: code });
+    if (!error) return data === true;
+    if (!this.isMissing(error)) throw new Error(error.message);
+    const uid = await this.userId();
+    const { error: e2 } = await this.sb.from('players').update({ status: 'won', updated_at: new Date().toISOString() }).eq('challenge_code', code).eq('user_id', uid);
+    return !e2;
   }
 
   async postEvent(code: string, name: string, text: string): Promise<void> {

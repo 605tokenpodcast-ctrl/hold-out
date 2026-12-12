@@ -1,6 +1,6 @@
 -- Hold Out: multiplayer challenge tables.
 -- Paste this whole file into Supabase: SQL Editor > New query > Run.
--- Safe to run more than once.
+-- Safe to run more than once. Then run every file in supabase/migrations/ in order.
 
 create table if not exists public.challenges (
   code text primary key,

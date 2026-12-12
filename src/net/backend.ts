@@ -26,13 +26,13 @@ export interface PlayerRow {
 
 export interface EventRow { id: number; name: string; text: string; at: number }
 
+/** Progress for the leaderboard. The server checks it (pace caps, final exits). */
 export interface Report {
   status: PlayerStatus;
   exitReason: string | null;
   survivedMin: number;
   weightLost: number;
   fish: number;
-  save: GameState;
 }
 
 export interface Backend {
@@ -45,6 +45,10 @@ export interface Backend {
   players(code: string): Promise<PlayerRow[]>;
   events(code: string, limit?: number): Promise<EventRow[]>;
   report(code: string, r: Report): Promise<void>;
+  /** Store the full game state so the run can continue on another browser. Not broadcast. */
+  saveGame(code: string, save: GameState): Promise<void>;
+  /** Ask the server to confirm a win. True if it agreed. */
+  claimWin(code: string): Promise<boolean>;
   postEvent(code: string, name: string, text: string): Promise<void>;
   /** Calls back when players or events change. Returns an unsubscribe function. */
   subscribe(code: string, onChange: () => void): () => void;
