@@ -1,0 +1,118 @@
+import { Rng, hash2, clamp, lerp } from './rng';
+
+export type Weather = 'clear' | 'overcast' | 'rain' | 'wind' | 'snow' | 'blizzard';
+export type Phase = 'Late fall' | 'First freeze' | 'Freeze-up' | 'Deep winter';
+
+export const MIN_PER_DAY = 1440;
+
+/** Day number (1-based) for an absolute game minute. */
+export function dayOf(minute: number): number {
+  return Math.floor(minute / MIN_PER_DAY) + 1;
+}
+export function hourOf(minute: number): number {
+  return (minute % MIN_PER_DAY) / 60;
+}
+
+export function phaseOf(day: number): Phase {
+  if (day <= 10) return 'Late fall';
+  if (day <= 20) return 'First freeze';
+  if (day <= 30) return 'Freeze-up';
+  return 'Deep winter';
+}
+
+// Piecewise daily high temperature (°F) keyed by day.
+const HIGHS: [number, number][] = [
+  [1, 50], [10, 38], [20, 30], [30, 12], [40, -6], [60, -14],
+];
+
+export function baseHigh(day: number): number {
+  for (let i = 0; i < HIGHS.length - 1; i++) {
+    const [d0, t0] = HIGHS[i], [d1, t1] = HIGHS[i + 1];
+    if (day <= d1) return lerp(t0, t1, clamp((day - d0) / (d1 - d0), 0, 1));
+  }
+  return HIGHS[HIGHS.length - 1][1];
+}
+
+export function daylightHours(day: number): number {
+  return lerp(11, 6, clamp((day - 1) / 34, 0, 1));
+}
+
+export function sunTimes(day: number): { rise: number; set: number } {
+  const d = daylightHours(day);
+  return { rise: 12.5 - d / 2, set: 12.5 + d / 2 };
+}
+
+const WEATHER_WEIGHTS: Record<Phase, Record<Weather, number>> = {
+  'Late fall': { clear: 30, overcast: 30, rain: 25, wind: 15, snow: 0, blizzard: 0 },
+  'First freeze': { clear: 25, overcast: 30, rain: 10, wind: 15, snow: 20, blizzard: 0 },
+  'Freeze-up': { clear: 25, overcast: 25, rain: 0, wind: 15, snow: 27, blizzard: 8 },
+  'Deep winter': { clear: 25, overcast: 20, rain: 0, wind: 15, snow: 25, blizzard: 15 },
+};
+
+export interface DayClimate {
+  day: number;
+  phase: Phase;
+  weather: Weather;
+  high: number;
+  low: number;
+}
+
+/** The climate of a day depends only on the challenge seed, so every player gets the same storms. */
+export function dayClimate(seed: number, day: number): DayClimate {
+  const rng = new Rng(hash2(seed ^ 0x5eed, day));
+  const phase = phaseOf(day);
+  const weather = rng.weighted(WEATHER_WEIGHTS[phase]);
+  let high = baseHigh(day) + rng.range(-6, 6);
+  if (weather === 'clear') high += 3;
+  if (weather === 'blizzard') high -= 8;
+  if (weather === 'snow') high -= 3;
+  const nightDrop = weather === 'clear' ? 20 : weather === 'overcast' || weather === 'snow' ? 11 : 15;
+  return { day, phase, weather, high: Math.round(high), low: Math.round(high - nightDrop) };
+}
+
+/** Air temperature at a minute: low near dawn, high at 3 PM. */
+export function airTemp(seed: number, minute: number): number {
+  const day = dayOf(minute);
+  const h = hourOf(minute);
+  const c = dayClimate(seed, day);
+  // Cosine from 5 AM (low) to 3 PM (high).
+  let t: number;
+  if (h >= 5 && h <= 15) t = (1 - Math.cos(((h - 5) / 10) * Math.PI)) / 2;
+  else {
+    const hh = h < 5 ? h + 24 : h;
+    t = (1 + Math.cos(((hh - 15) / 14) * Math.PI)) / 2;
+  }
+  return c.low + (c.high - c.low) * t;
+}
+
+export function windChill(weather: Weather): number {
+  switch (weather) {
+    case 'wind': return -10;
+    case 'blizzard': return -18;
+    case 'snow': return -3;
+    case 'rain': return -4;
+    default: return 0;
+  }
+}
+
+/** 0 = full daylight, 1 = darkest night. */
+export function darkness(day: number, hour: number): number {
+  const { rise, set } = sunTimes(day);
+  const twilight = 0.75;
+  if (hour >= rise + twilight && hour <= set - twilight) return 0;
+  if (hour <= rise - twilight || hour >= set + twilight) return 1;
+  if (hour < 12) return clamp((rise + twilight - hour) / (2 * twilight), 0, 1);
+  return clamp((hour - (set - twilight)) / (2 * twilight), 0, 1);
+}
+
+export type IceState = 'open' | 'thin' | 'solid';
+export function iceState(day: number): IceState {
+  if (day < 22) return 'open';
+  if (day < 27) return 'thin';
+  return 'solid';
+}
+
+/** Snow cover 0..1, drives map colour and walking speed. */
+export function snowCover(day: number): number {
+  return clamp((day - 11) / 16, 0, 1);
+}
