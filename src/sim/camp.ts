@@ -1,7 +1,7 @@
 /** Building and crafting: structures, storms, recipes and their actions. */
 import type { Game, Roll } from './game';
 import * as B from './balance';
-import { Tile } from './world';
+import { Tile, exposureOf, dampOf, type WorldObject } from './world';
 import { RECIPES, RESOURCES, SHELTER_TYPES, recipe } from './data';
 import type { Structure, Action } from './state';
 import type { Recipe } from './data';
@@ -11,18 +11,16 @@ export function storm(g: Game, p: number) {
     if (!st.built) continue;
     const weak = st.type === 'leanto' || st.type === 'debris';
     const neglected = (st.type === 'aframe' || st.type === 'cabin') && (st.wear ?? 0) >= B.WEAR_STORM_RISK;
-    if ((weak || neglected) && g.rng.chance(p * (neglected ? 0.6 : 1) * (st.lashed ? 0.4 : 1))) {
-      st.built = false;
-      st.lashed = false;
-      st.progress = Math.floor(recipe(st.type).minutes * (neglected ? 0.75 : 0.5));
-      st.wear = 0;
-      if (st.type === 'leanto' || st.tarped) g.s.gear.tarp = Math.max(0, g.s.gear.tarp - B.TARP_PER_STORM);
-      st.tarped = false;
-      g.log(st.type === 'leanto' && g.s.gear.tarp <= 0 ? 'The storm shredded your tarp. The lean-to is finished.' : `The storm tore up your ${recipe(st.type).name.toLowerCase()}. It needs repairs.`, 'bad');
-      g.morale(-8);
-      g.event(`a storm wrecked the ${recipe(st.type).name.toLowerCase()}`);
-      if (g.sleepingNow) g.stormWake = true;
-      g.setback();
+    const shelter = SHELTER_TYPES.includes(st.type);
+    const site = shelter ? siteProfile(g, st.x, st.y) : null;
+    // #42: an open site catches more of the storm, and a dead snag beside a shelter can come down on it.
+    const exposed = 1 + B.SITE_STORM * (site?.exposure ?? 0);
+    if ((weak || neglected) && g.rng.chance(p * (neglected ? 0.6 : 1) * (st.lashed ? 0.4 : 1) * exposed)) {
+      wreck(g, st, neglected, `The storm tore up your ${recipe(st.type).name.toLowerCase()}. It needs repairs.`);
+    } else if (site?.snag && g.rng.chance(B.SNAG_FALL)) {
+      g.deplete(site.snag);
+      wreck(g, st, false, `The wind brought the dead snag down across your ${recipe(st.type).name.toLowerCase()}. It needs repairs, and there's firewood where the snag stood.`);
+      g.gain('log', 2);
     } else if (st.type === 'gillnet' && !g.lakeFrozen() && g.rng.chance(p * 0.6)) { // under the ice, no waves reach it (#37)
       g.s.structures = g.s.structures.filter((x) => x !== st);
       g.s.gear.nets = 0;
@@ -33,6 +31,38 @@ export function storm(g: Game, p: number) {
     }
   }
   g.onStructures?.();
+}
+
+/** A shelter knocked down: half its work kept (three quarters for a neglected big one), a morale hit, never an injury. */
+function wreck(g: Game, st: Structure, neglected: boolean, text: string) {
+  st.built = false;
+  st.lashed = false;
+  st.progress = Math.floor(recipe(st.type).minutes * (neglected ? 0.75 : 0.5));
+  st.wear = 0;
+  if (st.type === 'leanto' || st.tarped) g.s.gear.tarp = Math.max(0, g.s.gear.tarp - B.TARP_PER_STORM);
+  st.tarped = false;
+  g.log(st.type === 'leanto' && g.s.gear.tarp <= 0 ? 'The storm shredded your tarp. The lean-to is finished.' : text, 'bad');
+  g.morale(-8);
+  g.event(`a storm wrecked the ${recipe(st.type).name.toLowerCase()}`);
+  if (g.sleepingNow) g.stormWake = true;
+  g.setback();
+}
+
+/** What a camp spot is like (#42): wind exposure 0..1, damp ground 0..1, and a dead snag close enough to fall on it. Pure: no dice. */
+export interface Site { exposure: number; damp: number; snag: WorldObject | null }
+export function siteProfile(g: Game, x = g.tx, y = g.ty): Site {
+  const at = (a: number, b: number) => g.tileAt(a, b);
+  let snag: WorldObject | null = null;
+  for (let dy = -2; dy <= 2 && !snag; dy++) for (let dx = -2; dx <= 2 && !snag; dx++) {
+    for (const o of g.objIndex.get(g.idx(x + dx, y + dy)) ?? []) if (o.type === 'snag' && g.inBounds(x + dx, y + dy) && g.amountOf(o) > 0) { snag = o; break; }
+  }
+  return { exposure: exposureOf(at, x, y), damp: dampOf(at, x, y), snag };
+}
+/** The site read shown before you build (#42). */
+export function siteRead(site: Site): string {
+  const wind = site.exposure < 0.3 ? 'sheltered' : site.exposure < 0.65 ? 'some wind' : 'open to the wind';
+  const ground = site.damp >= 1 ? 'wet ground' : site.damp > 0 ? 'damp ground' : 'dry';
+  return `${wind}, ${ground}${site.snag ? ', dead snag overhead ⚠' : ''}`;
 }
 
 export function structureActions(g: Game, st: Structure): Action[] {
@@ -116,9 +146,11 @@ export function buildOptions(g: Game): Action[] {
     // Say when a new fire would sit in your shelter (owner, Dec 13). Builds replay by id, so the label is free to change.
     const cover = r.type === 'campfire' ? g.coverAt(g.tx, g.ty) : null;
     const inside = cover && (cover.type === 'aframe' || cover.type === 'cabin');
+    // #42: a shelter's label reads the site before you commit.
+    const site = SHELTER_TYPES.includes(r.type) ? ` here: ${siteRead(siteProfile(g))}` : '';
     return {
       id: 'build-' + r.type,
-      label: cover ? `${r.name} ${inside ? 'inside' : 'by'} your ${SHELTER_SHORT[cover.type]}${cover.type === 'cabin' ? ' (burns longer, warms it)' : inside ? ' (burns longer and warms it; mind the sparks)' : ' (out of the wind and rain; mind the sparks)'}` : r.name,
+      label: cover ? `${r.name} ${inside ? 'inside' : 'by'} your ${SHELTER_SHORT[cover.type]}${cover.type === 'cabin' ? ' (burns longer, warms it)' : inside ? ' (burns longer and warms it; mind the sparks)' : ' (out of the wind and rain; mind the sparks)'}` : r.name + site,
       minutes: g.dur(first),
       activity: 3,
       disabled: why ?? (g.dur(first) > g.timeLeft() ? 'Not enough time left in the challenge' : undefined),

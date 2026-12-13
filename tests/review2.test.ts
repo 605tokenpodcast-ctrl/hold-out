@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { Game } from '../src/sim/game';
 import { newGame, START_MINUTE, fillDefaults } from '../src/sim/state';
-import { MAP_W, Tile } from '../src/sim/world';
+import { Tile } from '../src/sim/world';
+import { siteProfile } from '../src/sim/camp';
+import { SITE_DAMP_DRY, SHEET_SITE } from '../src/sim/balance';
 import * as B from '../src/sim/balance';
 import { KIT } from '../src/sim/data';
 
@@ -9,7 +11,7 @@ import { KIT } from '../src/sim/data';
 function at(day: number, kit: string[], onIce = true, seed = 'r2') {
   const g = new Game(newGame(seed, 0, kit));
   g.s.minute = START_MINUTE + (day - 1) * 1440 + 2 * 60;
-  outer: for (let y = 1; y < 200; y++) for (let x = 1; x < MAP_W - 1; x++) {
+  outer: for (let y = 1; y < 200; y++) for (let x = 1; x < g.world.w - 1; x++) {
     const water = g.tileAt(x, y) === Tile.Water;
     if (onIce ? water && g.tileAt(x - 1, y) > 1 : !water && g.tileAt(x, y) > 1 && g.tileAt(x, y) !== Tile.Creek && g.tileAt(x + 1, y) === Tile.Water) {
       g.s.x = x + 0.5; g.s.y = y + 0.5; break outer;
@@ -126,7 +128,10 @@ describe('review #3: kit that earns its slot', () => {
       g.advance(120, 1);
       return 60 - g.s.survivor.wetness;
     };
-    expect(dry(['groundsheet']) / dry(['axe'])).toBeCloseTo(2, 1);
+    // On damp ground (#42: this spot is on the shore) the sheet also halves the damp penalty, so it helps even more.
+    const damp = siteProfile(at(10, ['axe'], false)).damp;
+    expect(damp).toBeGreaterThan(0);
+    expect(dry(['groundsheet']) / dry(['axe'])).toBeCloseTo(2 * (1 - SITE_DAMP_DRY * damp * SHEET_SITE) / (1 - SITE_DAMP_DRY * damp), 1);
   });
 
   it('a tarp moves onto the A-frame roof: the lean-to comes down, heat holds twice as long, snow wears it half as fast', () => {

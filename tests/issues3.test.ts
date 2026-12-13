@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Game, newGame, migrateSave, START_MINUTE } from '../src/sim/game';
-import { Tile, idx } from '../src/sim/world';
+import { Tile } from '../src/sim/world';
 import { Rng } from '../src/sim/rng';
 import type { Structure } from '../src/sim/state';
 
@@ -10,7 +10,7 @@ const D = 1440;
 
 /** Put the player on a tile of the given type (first match). */
 function standOn(g: Game, want: (t: Tile, x: number, y: number) => boolean) {
-  for (let y = 2; y < 94; y++) for (let x = 2; x < 94; x++) if (want(g.tileAt(x, y), x, y)) { g.s.x = x + 0.5; g.s.y = y + 0.5; return { x, y }; }
+  for (let y = 2; y < g.world.h - 2; y++) for (let x = 2; x < g.world.w - 2; x++) if (want(g.tileAt(x, y), x, y)) { g.s.x = x + 0.5; g.s.y = y + 0.5; return { x, y }; }
   throw new Error('no such tile');
 }
 const struct = (g: Game, type: Structure['type'], x: number, y: number, extra: Partial<Structure> = {}): Structure => {
@@ -115,10 +115,11 @@ describe('issue #11: thin ice, nets, hunting, big game, late game, odds', () => 
     (g as Any).hunt();
     const c = g.s.carcass!;
     expect(c).toBeTruthy();
-    expect(g.count('meat_raw')).toBe(8000);
+    const meat = () => g.count('meat_raw') + g.count('fat'); // #40: the fat and marrow are their own stack
+    expect(meat()).toBe(8000);
     const left = c.kcal;
     g.actionsHere().find((a) => a.id === 'haul')!.run();
-    expect(g.count('meat_raw')).toBe(16000);
+    expect(meat()).toBe(16000);
     expect(g.s.carcass?.kcal ?? 0).toBe(left - 8000);
   });
   it('smoking a big kill takes several batches', () => {
@@ -306,4 +307,3 @@ describe('issue #14: shared wildlife luck', () => {
     expect(g2.s.exit).toBeNull();
   });
 });
-void idx;

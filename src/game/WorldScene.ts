@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { Game, Action } from '../sim/game';
-import { MAP_W, MAP_H, WorldObject, idx } from '../sim/world';
+import type { WorldObject } from '../sim/world';
 import { walkFrame, GAME_MIN_PER_SEC } from '../sim/move';
 import { darkness, iceState, snowCover, dayOf, hourOf } from '../sim/climate';
 import { makeTextures, paintMap, TS } from './textures';
@@ -62,7 +62,7 @@ export class WorldScene extends Phaser.Scene {
 
     this.player = this.add.image(g.s.x * TS, g.s.y * TS, 'player').setOrigin(0.5, 1);
     const cam = this.cameras.main;
-    cam.setBounds(0, 0, MAP_W * TS, MAP_H * TS);
+    cam.setBounds(0, 0, g.world.w * TS, g.world.h * TS);
     this.fitZoom();
     this.scale.on(Phaser.Scale.Events.RESIZE, this.fitZoom, this);
     cam.startFollow(this.player, true, 0.15, 0.15);
@@ -110,6 +110,7 @@ export class WorldScene extends Phaser.Scene {
     switch (o.type) {
       case 'spruce': return left <= 0 ? 'stump' : snowy ? 'spruce_snow' : 'spruce';
       case 'birch': return left <= 0 ? 'stump' : day > 16 ? 'birch_bare' : day > 5 ? 'birch_autumn' : 'birch';
+      case 'snag': return left <= 0 ? 'stump' : 'snag';
       case 'bush': return day > 15 || left <= 0 ? 'bush_bare' : 'bush';
       case 'cattail': return day > 21 || left <= 0 ? 'cattail_dead' : 'cattail';
       default: return o.type;
@@ -121,7 +122,28 @@ export class WorldScene extends Phaser.Scene {
     const left = this.game2.amountOf(o);
     img.setTexture(this.objTexture(o));
     const hideWhenEmpty = o.type === 'deadfall' || o.type === 'mushroom' || o.type === 'rocks';
-    img.setVisible(!(hideWhenEmpty && left <= 0) && !(o.type === 'mushroom' && this.game2.day > 14));
+    img.setVisible(!(hideWhenEmpty && left <= 0) && !(o.type === 'mushroom' && this.game2.day > 14) && this.inView(o));
+  }
+  /**
+   * The big map has thousands of trees (#41): only the ones around the camera are drawn. The view
+   * is re-checked whenever the player crosses into another block of the map, or the zoom changes.
+   */
+  private view = { x0: 0, y0: 0, x1: 0, y1: 0, key: '' };
+  private inView(o: WorldObject): boolean {
+    const v = this.view;
+    return o.x >= v.x0 && o.x <= v.x1 && o.y >= v.y0 && o.y <= v.y1;
+  }
+  private updateView(force = false) {
+    const cam = this.cameras.main;
+    const g = this.game2;
+    const halfW = Math.ceil(cam.width / cam.zoom / TS / 2) + 10, halfH = Math.ceil(cam.height / cam.zoom / TS / 2) + 10;
+    const block = 8;
+    const bx = Math.floor(g.s.x / block), by = Math.floor(g.s.y / block);
+    const key = `${bx},${by},${halfW},${halfH}`;
+    if (!force && key === this.view.key) return;
+    const cx = (bx + 0.5) * block, cy = (by + 0.5) * block;
+    this.view = { x0: cx - halfW - block, x1: cx + halfW + block, y0: cy - halfH - block, y1: cy + halfH + block, key };
+    for (const o of g.world.objects) this.refreshObject(o);
   }
   private refreshAllObjects() {
     for (const o of this.game2.world.objects) this.refreshObject(o);
@@ -164,7 +186,8 @@ export class WorldScene extends Phaser.Scene {
     }
     for (const h of g.s.iceHoles) {
       // A hole that has frozen over shows as a pale scar in the ice until you chip it open.
-      const img = this.add.image((h % MAP_W) * TS + TS / 2, Math.floor(h / MAP_W) * TS + TS / 2, 'icehole').setDepth(-5).setAlpha(g.holeOpen(h) ? 1 : 0.35);
+      const t = g.tileXY(h);
+      const img = this.add.image(t.x * TS + TS / 2, t.y * TS + TS / 2, 'icehole').setDepth(-5).setAlpha(g.holeOpen(h) ? 1 : 0.35);
       this.structGroup.add(img);
     }
   }
@@ -173,6 +196,7 @@ export class WorldScene extends Phaser.Scene {
   private fitZoom() {
     const small = Math.min(this.scale.width, this.scale.height) < 560;
     this.cameras.main.setZoom(small ? 2 : 3);
+    if (this.objImages.size) this.updateView(true);
   }
 
   private makeAtmosphere() {
@@ -273,6 +297,7 @@ export class WorldScene extends Phaser.Scene {
     }
     this.player.setPosition(Math.round(g.s.x * TS), Math.round(g.s.y * TS + 6));
     this.player.setDepth(g.s.y * TS + 6);
+    this.updateView();
     this.drawShelterRing();
 
     // Time passes.

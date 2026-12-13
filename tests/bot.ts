@@ -3,6 +3,7 @@ import type { Structure } from '../src/sim/state';
 import { WorldObject } from '../src/sim/world';
 import { iceState } from '../src/sim/climate';
 import { remedyWait } from '../src/sim/medical';
+import { siteProfile } from '../src/sim/camp';
 
 /** A simple, sensible bot player used to sanity-check balance. */
 /**
@@ -91,7 +92,7 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
   };
   const unreachable = new Set<WorldObject>();
   const harvest = (types: string[], id: string) => {
-    const o = nearest(types);
+    const o = nearest(types) ?? nearest(types, 45); // thin woods (#41): walk further for it
     if (!o) return false;
     if (!goTo(o.x + 0.5, o.y + 1.2)) { unreachable.add(o); return false; }
     const a = find(id);
@@ -106,10 +107,17 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
     goHome();
     if (!here) {
       const shelter = ['leanto', 'debris', 'aframe', 'cabin'].includes(type);
-      for (const [dx, dy] of shelter ? [...RING1, ...RING2.slice(0, 4)] : [...RING2, ...RING1]) {
+      // #42: a sheltered, dry spot with no dead snag over it, if there's one close to the fire.
+      const score = ([dx, dy]: number[]) => { const p = siteProfile(g, Math.floor(home.x + dx), Math.floor(home.y + dy)); return p.exposure + p.damp + (p.snag ? 2 : 0); };
+      const ring = shelter ? [...RING1].sort((a, b) => score(a) - score(b)).concat(RING2.slice(0, 4)) : [...RING2, ...RING1];
+      for (const [dx, dy] of ring) {
         const x = Math.floor(home.x + dx), y = Math.floor(home.y + dy);
-        if (g.tileAt(x, y) > 1 && g.tileAt(x, y) !== 7 && !g.s.structures.some((st) => st.x === x && st.y === y) && goTo(x + 0.5, y + 0.5)) break;
+        if (g.tileAt(x, y) <= 1 || g.tileAt(x, y) === 7 || g.s.structures.some((st) => st.x === x && st.y === y) || !goTo(x + 0.5, y + 0.5)) continue;
+        // The spot has to suit this build too (not too close to another shelter, and so on).
+        const a = g.buildOptions().find((b) => b.id === 'build-' + type);
+        if (a && !a.disabled) { a.run(); return true; }
       }
+      return false;
     }
     const a = g.buildOptions().find((b) => b.id === 'build-' + type);
     if (a && !a.disabled) { a.run(); return true; }
@@ -194,6 +202,8 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
     // The sparks didn't take: try again.
     if (!f.built) { work(f); continue; }
     if (f.fuel <= 0) { if (g.count('stick') < 2) harvest(['deadfall'], 'deadfall'); if (g.count('bark') < 1) harvest(['birch'], 'bark'); find('relight')?.run(); }
+    // Parched (the night is long in deep winter): drink before anything, even sleep.
+    for (let n = 0; n < 3 && g.s.survivor.hydration < 30 && !g.s.exit; n++) { if (g.count('water') > 0) g.drink(); else { const b = find('boil') ?? find('drink-raw'); if (b) b.run(); else break; } }
     // Chilled: warm up by the fire before anything else (a player watches the body-heat bar).
     if (v.core < (g.day >= 30 ? 96.8 : 95.5) && f.fuel > 0) {
       if (f.fuel < 120) find('fuel-log')?.run();
@@ -260,6 +270,11 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
       if (g.count('bough') < 25) { harvest(['spruce'], 'boughs'); continue; }
       if (g.count('moss') < 15) { gatherMoss(); continue; }
       build('aframe'); continue;
+    }
+    // #42: a dead snag over a shelter comes down first.
+    if (g.has('axe') || g.has('saw')) {
+      const sn = g.s.structures.filter((st) => st.built && ['leanto', 'debris', 'aframe', 'cabin'].includes(st.type)).map((st) => siteProfile(g, st.x, st.y).snag).find((o) => o);
+      if (sn && goTo(sn.x + 0.5, sn.y + 1.2)) { find('snag')?.run(); goHome(); continue; }
     }
     // Move the tarp up onto the A-frame roof.
     const af = built('aframe');

@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { Tile, MAP_W, MAP_H, idx, World } from '../sim/world';
+import { Tile, World } from '../sim/world';
 import { hash2 } from '../sim/rng';
 
 export const TS = 16; // tile size in pixels
@@ -28,13 +28,17 @@ function mix(a: [number, number, number], b: [number, number, number], t: number
 
 /** Paints the whole ground map into one canvas texture. */
 export function paintMap(scene: Phaser.Scene, world: World, key: string, snow: number, ice: 'open' | 'thin' | 'solid', autumn: number) {
-  const w = MAP_W * TS, h = MAP_H * TS;
+  const MW = world.w, MH = world.h;
+  const at = (x: number, y: number) => y * MW + x;
+  const w = MW * TS, h = MH * TS;
   let tex = scene.textures.get(key) as Phaser.Textures.CanvasTexture;
+  // A run on the other map size (#41) needs a canvas of its own size.
+  if (scene.textures.exists(key) && (tex.width !== w || tex.height !== h)) scene.textures.remove(key);
   if (!scene.textures.exists(key)) tex = scene.textures.createCanvas(key, w, h)!;
   const ctx = tex.getContext();
-  for (let ty = 0; ty < MAP_H; ty++) {
-    for (let tx = 0; tx < MAP_W; tx++) {
-      const t = world.tiles[idx(tx, ty)] as Tile;
+  for (let ty = 0; ty < MH; ty++) {
+    for (let tx = 0; tx < MW; tx++) {
+      const t = world.tiles[at(tx, ty)] as Tile;
       let c = BASE[t];
       const water = t === Tile.Deep || t === Tile.Water;
       if (t === Tile.Meadow || t === Tile.Forest || t === Tile.Bog) c = mix(c, [150, 110, 60], autumn * 0.35);
@@ -58,11 +62,11 @@ export function paintMap(scene: Phaser.Scene, world: World, key: string, snow: n
   }
   // Soft shoreline: darken land edges next to water.
   ctx.fillStyle = 'rgba(30,40,30,0.18)';
-  for (let ty = 0; ty < MAP_H; ty++)
-    for (let tx = 0; tx < MAP_W; tx++) {
-      const t = world.tiles[idx(tx, ty)];
+  for (let ty = 0; ty < MH; ty++)
+    for (let tx = 0; tx < MW; tx++) {
+      const t = world.tiles[at(tx, ty)];
       if (t === Tile.Deep || t === Tile.Water) continue;
-      if (ty + 1 < MAP_H && (world.tiles[idx(tx, ty + 1)] === Tile.Water || world.tiles[idx(tx, ty + 1)] === Tile.Deep)) ctx.fillRect(tx * TS, ty * TS + TS - 2, TS, 2);
+      if (ty + 1 < MH && (world.tiles[at(tx, ty + 1)] === Tile.Water || world.tiles[at(tx, ty + 1)] === Tile.Deep)) ctx.fillRect(tx * TS, ty * TS + TS - 2, TS, 2);
     }
   tex.refresh();
 }
@@ -105,6 +109,12 @@ export function makeTextures(scene: Phaser.Scene) {
   make(scene, 'birch', 16, 24, (c) => birch(c, false, false));
   make(scene, 'birch_autumn', 16, 24, (c) => birch(c, false, true));
   make(scene, 'birch_bare', 16, 24, (c) => birch(c, true, false));
+  // A dead standing tree (#42): grey, barkless, broken top, a few bare stubs.
+  make(scene, 'snag', 16, 24, (c) => {
+    px(c, '#8d867c', 7, 4, 2, 20); px(c, '#a59e93', 7, 4, 1, 20); px(c, '#6e675e', 9, 8, 1, 14);
+    px(c, '#8d867c', 4, 9, 3, 1); px(c, '#8d867c', 3, 8, 1, 1); px(c, '#8d867c', 9, 12, 3, 1); px(c, '#8d867c', 12, 11, 1, 1);
+    px(c, '#8d867c', 5, 15, 2, 1); px(c, '#6e675e', 8, 2, 1, 2); px(c, '#4a443d', 6, 22, 4, 2);
+  });
   make(scene, 'stump', 16, 16, (c) => { px(c, '#5a4030', 5, 10, 6, 5); px(c, '#b89a70', 5, 10, 6, 2); px(c, '#8a6a48', 7, 10, 2, 1); });
   make(scene, 'deadfall', 16, 16, (c) => {
     px(c, '#5b4330', 1, 10, 13, 3); px(c, '#7a5a40', 2, 10, 11, 1); px(c, '#4a3526', 3, 7, 2, 4); px(c, '#4a3526', 10, 12, 4, 2);

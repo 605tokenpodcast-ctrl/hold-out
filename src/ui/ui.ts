@@ -4,7 +4,6 @@ import type { Structure } from '../sim/state';
 import { KIT, KIT_SIZE, ISSUED, RESOURCES, KitCategory, SHELTER_TYPES, recipe, StructureType } from '../sim/data';
 import { SHELTER_SHORT } from '../sim/camp';
 import { dayOf, hourOf, phaseOf, iceState, snowCover, darkness } from '../sim/climate';
-import { MAP_W, MAP_H } from '../sim/world';
 import { stampVersion } from '../sim/replay';
 import { WEIGHT_PULL, WEIGHT_FLAG, VITC_WARN, LEAN_WARN } from '../sim/balance';
 import { WorldScene } from '../game/WorldScene';
@@ -414,7 +413,7 @@ export class Ui {
           <div class="phase" id="phase"></div>
         </div>
         <div class="vitals" id="vitals"></div>
-        <canvas class="minimap" id="minimap" width="${MAP_W}" height="${MAP_H}" title="Map: tap for the key (M to hide)"></canvas>
+        <canvas class="minimap" id="minimap" width="${this.game.world.w}" height="${this.game.world.h}" title="Map: tap for the key (M to hide)"></canvas>
         <div class="minikey hidden" id="minikey">${MAP_KEY.map(([sym, col, txt]) => `<div><span style="color:${col}">${sym}</span> ${txt}</div>`).join('')}</div>
         <div class="log" id="log"></div>
         <div class="prompt" id="prompt"></div>
@@ -597,11 +596,11 @@ export class Ui {
     const look = `${g.s.seed}-${ice}-${snow}`;
     if (look !== this.miniLook || !this.miniBase) {
       this.miniLook = look;
-      const img = ctx.createImageData(MAP_W, MAP_H);
+      const img = ctx.createImageData(g.world.w, g.world.h);
       const col: Record<number, [number, number, number]> = {
         0: [30, 58, 82], 1: [52, 92, 118], 2: [170, 150, 112], 3: [138, 128, 72], 4: [52, 78, 46], 5: [120, 118, 112], 6: [92, 88, 56], 7: [70, 120, 140],
       };
-      for (let i = 0; i < MAP_W * MAP_H; i++) {
+      for (let i = 0; i < g.world.w * g.world.h; i++) {
         const t = g.world.tiles[i];
         let c = col[t];
         if ((t === 0 || t === 1) && ice !== 'open') c = ice === 'thin' ? [140, 170, 190] : [196, 214, 226];
@@ -613,7 +612,7 @@ export class Ui {
     ctx.putImageData(this.miniBase, 0, 0);
     // Fog over places you haven't been.
     ctx.fillStyle = '#10151a';
-    for (let cy = 0; cy < MAP_H; cy += FOG_CHUNK) for (let cx = 0; cx < MAP_W; cx += FOG_CHUNK) if (!g.isExplored(cx, cy)) ctx.fillRect(cx, cy, FOG_CHUNK, FOG_CHUNK);
+    for (let cy = 0; cy < g.world.h; cy += FOG_CHUNK) for (let cx = 0; cx < g.world.w; cx += FOG_CHUNK) if (!g.isExplored(cx, cy)) ctx.fillRect(cx, cy, FOG_CHUNK, FOG_CHUNK);
     // Each kind of marker has its own shape as well as its colour, so it reads without colour vision.
     for (const st of g.s.structures) {
       ctx.fillStyle = markerColor(st, g.s.minute);

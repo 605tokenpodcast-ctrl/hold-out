@@ -13,7 +13,7 @@ const atDay = (day: number, kit = KIT) => {
 /** A land tile with lake ice beside it, and a second lake tile beyond that. */
 const lakeTile = (t: Tile) => t === Tile.Water || t === Tile.Deep;
 const deepRun = (g: Game) => {
-  for (let y = 2; y < 94; y++) for (let x = 2; x < 93; x++) {
+  for (let y = 2; y < g.world.h - 2; y++) for (let x = 2; x < g.world.w - 3; x++) {
     if (!g.canWalk(x, y) || lakeTile(g.tileAt(x, y)) || g.tileAt(x, y) === Tile.Creek) continue;
     if (lakeTile(g.tileAt(x + 1, y)) && lakeTile(g.tileAt(x + 2, y))) return { land: [x, y], a: [x + 1, y], b: [x + 2, y] };
   }

@@ -3,7 +3,7 @@
  * The rules that change this state live in game.ts (the Game class).
  */
 import { hash2 } from './rng';
-import { World, generateWorld } from './world';
+import { World, generateWorld, WORLD_GEN } from './world';
 import { RATION_KCAL, StructureType } from './data';
 import { FILM } from './balance';
 import type { Sighting, Photo } from './camera';
@@ -142,6 +142,8 @@ export interface GameState {
   noiseUntil?: number;
   /** When you last played the harmonica: the bear keeps away for a while after. */
   musicAt?: number;
+  /** Which world generator this run's map comes from (#41). Saves from before it are 1 (96×96). */
+  worldGen?: number;
   /** Days in a row eating plenty but too little fat (#40). */
   leanDays?: number;
   /** On the lake ice since you last stood on land (#43): the first thin-ice step of an outing only creaks. */
@@ -196,6 +198,7 @@ export function fillDefaults(s: GameState) {
   s.tracks ??= null;
   s.noiseUntil ??= 0;
   s.survivor.vitC ??= 100;
+  s.worldGen ??= 1; // runs from before #41 stay on the 96×96 world
   s.leanDays ??= 0;
   if (!s.iceUsed) { s.iceUsed = {}; for (const h of s.iceHoles) s.iceUsed[h] = s.minute; }
 }
@@ -255,7 +258,7 @@ export type Activity = number; // 1 rest, 1.5 walk, 2 light work, 3 hard work
 
 export function newGame(seedText: string, slot: number, kit: string[], name = 'You'): GameState {
   const seed = hashSeed(seedText);
-  const world = generateWorld(seed);
+  const world = worldFor(seed, WORLD_GEN);
   const drop = world.drops[slot % world.drops.length];
   const inv: Record<string, number> = { firstaid: 3, stick: 2, bark: 1 };
   for (const k of kit) if (RATION_KCAL[k]) inv[k] = RATION_KCAL[k];
@@ -299,6 +302,7 @@ export function newGame(seedText: string, slot: number, kit: string[], name = 'Y
     stormDays: 0,
     burnMin: 0,
     inputs: [['v', SIM_VERSION]],
+    worldGen: WORLD_GEN,
   };
 }
 
@@ -308,9 +312,11 @@ export function hashSeed(text: string): number {
   return h >>> 0;
 }
 
-const worldCache = new Map<number, World>();
-export function worldFor(seed: number): World {
-  let w = worldCache.get(seed);
-  if (!w) { w = generateWorld(seed); worldCache.set(seed, w); }
+/** Worlds by seed and generation (#41): a run keeps the world it started on. */
+const worldCache = new Map<string, World>();
+export function worldFor(seed: number, gen: number): World {
+  const key = `${seed}:${gen}`;
+  let w = worldCache.get(key);
+  if (!w) { w = generateWorld(seed, gen); worldCache.set(key, w); }
   return w;
 }

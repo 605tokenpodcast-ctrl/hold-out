@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Game } from '../src/sim/game';
 import { newGame, START_MINUTE, type Structure } from '../src/sim/state';
-import { MAP_W, Tile } from '../src/sim/world';
+import { Tile } from '../src/sim/world';
 import { netFrozen } from '../src/sim/wildlife';
 import * as B from '../src/sim/balance';
 import { KIT } from '../src/sim/data';
@@ -11,7 +11,7 @@ const at = (g: Game, day: number, hour = 12) => { g.s.minute = START_MINUTE + (d
 function netGame(day: number) {
   const g = new Game(newGame('i37', 0, ['axe', 'net', 'pot', 'knife', 'line', 'tarp', 'bag', 'paracord', 'snare', 'pemmican']));
   at(g, day);
-  outer: for (let y = 1; y < 95; y++) for (let x = 1; x < MAP_W - 1; x++) if (g.tileAt(x, y) === Tile.Deep) { g.s.x = x + 0.5; g.s.y = y + 0.5; break outer; }
+  outer: for (let y = 1; y < g.world.h - 1; y++) for (let x = 1; x < g.world.w - 1; x++) if (g.tileAt(x, y) === Tile.Deep) { g.s.x = x + 0.5; g.s.y = y + 0.5; break outer; }
   const st: Structure = { id: g.s.nextStructId++, type: 'gillnet', x: g.tx, y: g.ty, progress: 1, built: true, fuel: 0, lastCheck: g.s.minute - 1440 };
   g.s.structures.push(st);
   return { g, st };
@@ -32,7 +32,7 @@ describe('#37 nets under the ice', () => {
     const iceFree = (() => { const o = netGame(20); return o.g.netOdds(o.st); })();
     const hole = g.actionsHere().find((a) => a.id === 'icehole' && !a.disabled)!;
     hole.run();
-    const h = st.y * MAP_W + st.x;
+    const h = g.idx(st.x, st.y);
     expect(g.s.iceHoles).toContain(h);
     expect(netFrozen(g, st)).toBe(false);
     expect(g.netOdds(st)).toBeCloseTo(iceFree * B.NET_UNDER_ICE);
@@ -48,7 +48,7 @@ describe('#37 nets under the ice', () => {
 
   it('standing over the net with another hole in reach, you can still chop the one it needs', () => {
     const { g, st } = netGame(30);
-    const other = st.y * MAP_W + st.x + 1;
+    const other = g.idx(st.x + 1, st.y);
     g.s.iceHoles.push(other);
     (g.s.iceUsed ??= {})[other] = g.s.minute;
     const a = g.actionsHere().find((x) => x.id === 'icehole')!;
@@ -98,7 +98,7 @@ describe('#37 late big game', () => {
       g.shared = () => () => (n++ === 1 ? 0.1 : 0); // first roll: hit; second: a moose
       g.hunt('bow');
       expect(g.s.carcass!.kind).toBe('moose');
-      expect(g.count('meat_raw') + g.s.carcass!.kcal).toBe(g.dressed(moose));
+      expect(g.count('meat_raw') + g.count('fat') + g.s.carcass!.kcal).toBe(g.dressed(moose));
     }
   });
 

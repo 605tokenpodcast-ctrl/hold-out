@@ -218,3 +218,13 @@ export const LEAN_RECOVER = 2;                  // a good day takes this many le
 export const LEAN_WARN = 6;
 /** [lean days, share absorbed, thirst ×, extra morale drain a minute]; never below 0.8 absorbed. */
 export const LEAN_STAGES = [[14, 0.8, 1.2, 0.003], [10, 0.9, 1, 0]] as const;
+
+// ---- Build sites (#42): where you build matters, and the site read says so before you commit ----
+export const SITE_WIND = 0.5;                   // share of the day's wind chill that reaches into a shelter on a fully open site
+export const SITE_STORM = 0.5;                  // storm wreck odds × (1 + this × exposure)
+export const SITE_DAMP_DRY = 0.8;               // damp ground slows drying out in a shelter by up to this share
+export const SITE_DAMP_RAIN = 0.1;              // wetness a minute while you sleep on wet ground in the rain
+export const SHEET_SITE = 0.5;                  // a ground sheet halves the damp-ground penalty
+export const SNAG_FALL = 0.25;                  // on a wind or blizzard day, a snag within 2 tiles comes down on a shelter
+export const SNAG_FELL_MIN = 40;
+export const SNAG_LOGS = 4;

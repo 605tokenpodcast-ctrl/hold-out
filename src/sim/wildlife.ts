@@ -4,7 +4,7 @@ import * as B from './balance';
 import { oddsWord } from './balance';
 import { hash2 } from './rng';
 import { iceState, darkness, sunTimes } from './climate';
-import { Tile, idx } from './world';
+import { Tile } from './world';
 import { FISH, FISH_KCAL_PER_LB, RESOURCES } from './data';
 import type { Structure, Action } from './state';
 
@@ -178,7 +178,7 @@ export function netIced(g: Game): boolean {
 }
 export function netFrozen(g: Game, st: Structure): boolean {
   if (!netIced(g)) return false;
-  const h = idx(st.x, st.y);
+  const h = g.idx(st.x, st.y);
   return !(g.s.iceHoles.includes(h) && g.holeOpen(h));
 }
 
@@ -189,7 +189,7 @@ export function netActions(g: Game, st: Structure): Action[] {
   out.push(g.act('check', `Check the gill net (${oddsWord(g.netOdds(st) * 2)}, ${deep ? 'deep water' : 'shallows'}${netIced(g) ? ', under the ice' : ''}${(st.foul ?? 0) >= 2 ? ', fouled' : ''})`, 30, 1.5, () => {
     st.lastCheck = g.s.minute;
     if (g.netFrozen(st)) { g.log('The net is frozen into the ice. Chop a hole right above it to work it from under the ice.', 'warn'); return; }
-    if (netIced(g)) (g.s.iceUsed ??= {})[idx(st.x, st.y)] = g.s.minute; // working the net keeps its hole open
+    if (netIced(g)) (g.s.iceUsed ??= {})[g.idx(st.x, st.y)] = g.s.minute; // working the net keeps its hole open
     const p = g.netOdds(st);
     const roll = g.shared('net', ANYWHERE);
     let n = 0;
@@ -211,7 +211,7 @@ export function netActions(g: Game, st: Structure): Action[] {
 
 /** Bait and set a tip-up: decide now, from the shared luck, whether and when a fish will take it. */
 export function setTipup(g: Game, st: Structure) {
-  (g.s.iceUsed ??= {})[idx(st.x, st.y)] = g.s.minute; // working a tip-up keeps its hole open
+  (g.s.iceUsed ??= {})[g.idx(st.x, st.y)] = g.s.minute; // working a tip-up keeps its hole open
   const roll = g.shared('tipup', ANYWHERE);
   const bait = ['fish_raw', 'meat_raw'].find((k) => g.count(k) >= 50);
   if (bait) g.s.inv[bait] -= 50;
@@ -233,7 +233,7 @@ export function tipupActions(g: Game, st: Structure): Action[] {
   const since = g.s.minute - st.lastCheck;
   out.push(g.act('tipup', flag ? 'The flag is up! Pull in the tip-up line' : `Check the tip-up (flag down, set ${Math.floor(since / 60)} h ago)`, 10, 1.5, () => {
     const roll = g.shared('tipup-pull', ANYWHERE);
-    (g.s.iceUsed ??= {})[idx(st.x, st.y)] = g.s.minute;
+    (g.s.iceUsed ??= {})[g.idx(st.x, st.y)] = g.s.minute;
     if (g.tipupFlag(st)) {
       const waited = g.s.minute - st.biteAt!;
       if (roll() < (waited > B.TIPUP_HOLD ? 0.5 : 0.12)) {
@@ -248,7 +248,7 @@ export function tipupActions(g: Game, st: Structure): Action[] {
     g.onStructures?.();
   }, !flag && since < 60 ? 'Just set. Give it time' : undefined));
   out.push(g.act('tipup-pull', 'Take the tip-up down (keep the hook)', 5, 1, () => {
-    (g.s.iceUsed ??= {})[idx(st.x, st.y)] = g.s.minute;
+    (g.s.iceUsed ??= {})[g.idx(st.x, st.y)] = g.s.minute;
     g.s.gear.hooks++;
     g.gain('stick', 2);
     g.s.structures = g.s.structures.filter((x) => x !== st);

@@ -2,7 +2,7 @@ import { Rng, clamp, hash2, hashString } from './rng';
 import {
   airTemp, dayClimate, dayOf, hourOf, iceState, phaseOf, sunTimes, windChill, snowCover, darkness,
 } from './climate';
-import { World, WorldObject, Tile, idx, inBounds, isWater, MAP_W, MAP_H } from './world';
+import { World, WorldObject, Tile, isWater } from './world';
 import { RESOURCES, SHELTER_TYPES, recipe } from './data';
 
 import {
@@ -31,6 +31,7 @@ export class Game {
   s: GameState;
   world: World;
   rng: Rng;
+  /** World objects by tile index. */
   objIndex = new Map<number, WorldObject[]>();
   /** Listeners for UI (log entries and state changes). */
   onLog: ((e: LogEntry) => void) | null = null;
@@ -50,11 +51,11 @@ export class Game {
   constructor(state: GameState) {
     this.s = state;
     fillDefaults(state);
+    this.world = worldFor(state.seed, state.worldGen ?? 1);
     this.explore();
-    this.world = worldFor(state.seed);
     this.rng = new Rng(state.rng);
     for (const o of this.world.objects) {
-      const k = idx(o.x, o.y);
+      const k = this.idx(o.x, o.y);
       const list = this.objIndex.get(k);
       if (list) list.push(o); else this.objIndex.set(k, [o]);
     }
@@ -68,10 +69,15 @@ export class Game {
   get climate() { return dayClimate(this.s.seed, this.day); }
   get air(): number { return airTemp(this.s.seed, this.s.minute); }
   has(kitId: string): boolean { return this.s.kit.includes(kitId); }
+  /** Tile index on this run's map (its width depends on the world generation, #41). */
+  idx(x: number, y: number): number { return y * this.world.w + x; }
+  inBounds(x: number, y: number): boolean { return x >= 0 && y >= 0 && x < this.world.w && y < this.world.h; }
+  /** The tile an index stands for. */
+  tileXY(h: number): { x: number; y: number } { return { x: h % this.world.w, y: Math.floor(h / this.world.w) }; }
   count(res: string): number { return Math.floor(this.s.inv[res] ?? 0); }
   tileAt(x: number, y: number): Tile {
-    if (!inBounds(x, y)) return Tile.Rock;
-    return this.world.tiles[idx(x, y)] as Tile;
+    if (!this.inBounds(x, y)) return Tile.Rock;
+    return this.world.tiles[this.idx(x, y)] as Tile;
   }
   get tx(): number { return Math.floor(this.s.x); }
   get ty(): number { return Math.floor(this.s.y); }
@@ -84,8 +90,8 @@ export class Game {
     const r = Math.ceil(radius);
     for (let dy = -r; dy <= r; dy++)
       for (let dx = -r; dx <= r; dx++) {
-        const list = this.objIndex.get(idx(this.tx + dx, this.ty + dy));
-        if (!list || !inBounds(this.tx + dx, this.ty + dy)) continue;
+        const list = this.objIndex.get(this.idx(this.tx + dx, this.ty + dy));
+        if (!list || !this.inBounds(this.tx + dx, this.ty + dy)) continue;
         for (const o of list) {
           if (this.amountOf(o) <= 0) continue;
           if (Math.hypot(o.x + 0.5 - this.s.x, o.y + 0.5 - this.s.y) <= radius) out.push(o);
@@ -105,7 +111,7 @@ export class Game {
     for (let dy = -1; dy <= 1; dy++)
       for (let dx = -1; dx <= 1; dx++) {
         const x = this.tx + dx, y = this.ty + dy;
-        if (!inBounds(x, y) || !isWater(this.tileAt(x, y))) continue;
+        if (!this.inBounds(x, y) || !isWater(this.tileAt(x, y))) continue;
         if (!best || this.tileAt(x, y) === Tile.Deep) best = { x, y };
       }
     return best;
@@ -114,7 +120,7 @@ export class Game {
     for (let dy = -1; dy <= 1; dy++)
       for (let dx = -1; dx <= 1; dx++) {
         const x = this.tx + dx, y = this.ty + dy;
-        if (inBounds(x, y) && isWater(this.tileAt(x, y))) return { x, y };
+        if (this.inBounds(x, y) && isWater(this.tileAt(x, y))) return { x, y };
       }
     return null;
   }
@@ -123,7 +129,7 @@ export class Game {
     for (let dy = -1; dy <= 1; dy++)
       for (let dx = -1; dx <= 1; dx++) {
         const x = this.tx + dx, y = this.ty + dy;
-        if (inBounds(x, y) && isWater(this.tileAt(x, y)) && this.tileAt(x, y) !== Tile.Creek) return { x, y };
+        if (this.inBounds(x, y) && isWater(this.tileAt(x, y)) && this.tileAt(x, y) !== Tile.Creek) return { x, y };
       }
     return null;
   }
@@ -139,7 +145,7 @@ export class Game {
     let best: { x: number; y: number } | null = null, bd = 1.6;
     for (const h of this.s.iceHoles) {
       if (!this.holeOpen(h)) continue;
-      const x = h % MAP_W, y = Math.floor(h / MAP_W);
+      const { x, y } = this.tileXY(h);
       const d = Math.hypot(x + 0.5 - this.s.x, y + 0.5 - this.s.y);
       if (d <= bd && !this.s.structures.some((s) => s.type === 'tipup' && s.x === x && s.y === y)) { bd = d; best = { x, y }; }
     }
@@ -148,7 +154,7 @@ export class Game {
 
   /** Ice holes within reach, open or not. */
   private holesInReach(): number[] {
-    return this.s.iceHoles.filter((h) => Math.hypot((h % MAP_W) + 0.5 - this.s.x, Math.floor(h / MAP_W) + 0.5 - this.s.y) <= 1.6);
+    return this.s.iceHoles.filter((h) => { const t = this.tileXY(h); return Math.hypot(t.x + 0.5 - this.s.x, t.y + 0.5 - this.s.y) <= 1.6; });
   }
   /**
    * Is this hole open water? Once the lake is frozen solid, a hole nobody fishes, drinks from or
@@ -156,7 +162,7 @@ export class Game {
    */
   holeOpen(h: number, at = this.s.minute): boolean {
     if (iceState(dayOf(at)) !== 'solid') return true;
-    if (this.s.structures.some((s) => s.type === 'tipup' && idx(s.x, s.y) === h)) return true;
+    if (this.s.structures.some((s) => s.type === 'tipup' && this.idx(s.x, s.y) === h)) return true;
     const used = this.s.iceUsed?.[h];
     return used === undefined || at - used < B.ICE_SKIN_MIN;
   }
@@ -183,7 +189,7 @@ export class Game {
   }
 
   canWalk(x: number, y: number): boolean {
-    if (!inBounds(x, y)) return false;
+    if (!this.inBounds(x, y)) return false;
     const t = this.tileAt(x, y);
     if (t === Tile.Deep || t === Tile.Water) return this.lakeFrozen();
     return true;
@@ -234,6 +240,9 @@ export class Game {
       const w = this.shelterWarmth(shelter);
       t += w;
       parts.push(`${recipe(shelter.type).name} +${w}`);
+      // #42: on an open site some of the wind gets in. A cabin's chinked walls keep it out.
+      const draft = shelter.type === 'cabin' ? 0 : Math.round(windChill(c.weather) * B.SITE_WIND * CAMP.siteProfile(this, shelter.x, shelter.y).exposure);
+      if (draft) { t += draft; parts.push(`exposed site ${draft}`); }
       if (this.has('shovel') && snowCover(this.day) > 0.4) { t += 5; parts.push('snow banking +5'); }
       // Awake in your shelter, the wool blanket goes round your shoulders.
       if (!sleeping && this.has('blanket')) { t += B.BLANKET_AWAKE; parts.push(`blanket +${B.BLANKET_AWAKE}`); }
@@ -294,7 +303,7 @@ export class Game {
   }
   /** Fog chunk index for a tile. */
   chunkOf(x: number, y: number): number {
-    return Math.floor(y / FOG_CHUNK) * Math.ceil(MAP_W / FOG_CHUNK) + Math.floor(x / FOG_CHUNK);
+    return Math.floor(y / FOG_CHUNK) * Math.ceil(this.world.w / FOG_CHUNK) + Math.floor(x / FOG_CHUNK);
   }
   /**
    * Shared luck (issue #14): every player on this seed gets the same rolls for the Nth attempt
@@ -409,8 +418,10 @@ export class Game {
     if (!shelter && (c.weather === 'rain')) v.wetness = Math.min(100, v.wetness + 0.25 * damp);
     else if (!shelter && (c.weather === 'snow' || c.weather === 'blizzard')) v.wetness = Math.min(100, v.wetness + 0.08 * damp);
     else if (fire) v.wetness = Math.max(0, v.wetness - 0.6);
-    else if (shelter) v.wetness = Math.max(0, v.wetness - 0.12 * (sheet ? B.SHEET_DRY : 1));
+    else if (shelter) v.wetness = Math.max(0, v.wetness - 0.12 * (sheet ? B.SHEET_DRY : 1) * (1 - B.SITE_DAMP_DRY * this.groundDamp(shelter)));
     else v.wetness = Math.max(0, v.wetness - 0.04);
+    // #42: asleep on wet ground in the rain, it soaks up through your bedding.
+    if (shelter && sleeping && c.weather === 'rain') v.wetness = Math.min(100, v.wetness + B.SITE_DAMP_RAIN * this.groundDamp(shelter));
 
     // Body heat.
     // A sleeping body makes less heat; hard work makes more (#36).
@@ -800,7 +811,7 @@ export class Game {
   }
   /** Mark the map around you as seen (about 10 tiles). */
   explore() {
-    const n = Math.ceil(MAP_W / FOG_CHUNK), m = Math.ceil(MAP_H / FOG_CHUNK);
+    const n = Math.ceil(this.world.w / FOG_CHUNK), m = Math.ceil(this.world.h / FOG_CHUNK);
     let e = this.s.explored ?? '';
     if (e.length !== n * m) e = '0'.repeat(n * m);
     const cx = Math.floor(this.s.x / FOG_CHUNK), cy = Math.floor(this.s.y / FOG_CHUNK);
@@ -813,7 +824,7 @@ export class Game {
     this.s.explored = arr.join('');
   }
   isExplored(tx: number, ty: number): boolean {
-    const n = Math.ceil(MAP_W / FOG_CHUNK);
+    const n = Math.ceil(this.world.w / FOG_CHUNK);
     return (this.s.explored ?? '')[Math.floor(ty / FOG_CHUNK) * n + Math.floor(tx / FOG_CHUNK)] === '1';
   }
 
@@ -896,6 +907,17 @@ export class Game {
       if (seen.has(o.type)) continue;
       seen.add(o.type);
       switch (o.type) {
+        case 'snag': {
+          // #42: fell the dead snag before it falls on you. Dry, seasoned wood.
+          const tool = this.has('axe') ? 'axe' : this.has('saw') ? 'saw' : null;
+          out.push(this.act('snag', 'Fell the dead snag (dry firewood, and it can\'t fall on your camp)', B.SNAG_FELL_MIN, tool === 'axe' ? 3 : 2, () => {
+            this.deplete(o);
+            this.gain('log', B.SNAG_LOGS); this.gain('stick', 2);
+            this.s.stats.treesFelled++;
+            this.log(`You drop the dead snag where you want it: +${B.SNAG_LOGS} dry logs, +2 sticks.`, 'good');
+          }, tool ? undefined : 'Needs an axe or saw'));
+          break;
+        }
         case 'spruce':
         case 'birch': {
           const nm = o.type === 'spruce' ? 'spruce' : 'birch';
@@ -1063,7 +1085,7 @@ export class Game {
           this.event('went through the shore ice');
           return;
         }
-        this.openHole(idx(lake.x, lake.y));
+        this.openHole(this.idx(lake.x, lake.y));
         this.log('You chop a hole through the thin ice within arm\'s reach of the bank. Dark water.', 'good');
       }, tool ? undefined : 'Needs an axe or hatchet'));
     }
@@ -1077,13 +1099,13 @@ export class Game {
     } else if (this.onIce() && !hole) {
       const tool = this.has('axe') ? 60 : this.has('hatchet') ? 100 : 0;
       out.push(this.act('icehole', 'Chop an ice hole', tool || 60, 3, () => {
-        this.openHole(idx(this.tx, this.ty));
+        this.openHole(this.idx(this.tx, this.ty));
         this.log('You chopped through the ice to dark water.', 'good');
       }, tool ? undefined : 'Needs an axe or hatchet'));
     }
     // #37: standing over your net with another hole in reach, you can still chop the one the net needs.
-    const here = idx(this.tx, this.ty);
-    if (this.onIce() && (hole || skinned !== null) && !this.s.iceHoles.includes(here) && this.s.structures.some((st) => st.type === 'gillnet' && idx(st.x, st.y) === here)) {
+    const here = this.idx(this.tx, this.ty);
+    if (this.onIce() && (hole || skinned !== null) && !this.s.iceHoles.includes(here) && this.s.structures.some((st) => st.type === 'gillnet' && this.idx(st.x, st.y) === here)) {
       const tool = this.has('axe') ? 60 : this.has('hatchet') ? 100 : 0;
       out.push(this.act('icehole', 'Chop an ice hole above your net', tool || 60, 3, () => {
         this.openHole(here);
@@ -1242,6 +1264,12 @@ export class Game {
     return [1, 1, 0];
   }
 
+  /** How damp a shelter's ground is (#42), halved by a ground sheet. A cabin has a floor of poles. */
+  groundDamp(shelter: Structure): number {
+    if (shelter.type === 'cabin') return 0;
+    return CAMP.siteProfile(this, shelter.x, shelter.y).damp * (this.has('groundsheet') ? B.SHEET_SITE : 1);
+  }
+
   /** Starvation adaptation (#32): the share of normal burn after the weight you've lost. */
   adapted(): number {
     const v = this.s.survivor;
@@ -1298,4 +1326,4 @@ const CHORES = new Set(['fell', 'deadfall', 'boughs', 'bark', 'moss', 'stones', 
 
 function capitalize(s: string): string { return s.charAt(0).toUpperCase() + s.slice(1); }
 
-export { MAP_W, MAP_H, phaseOf, sunTimes, iceState, snowCover, darkness };
+export { phaseOf, sunTimes, iceState, snowCover, darkness };

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Game, newGame, START_MINUTE } from '../src/sim/game';
-import { generateWorld, Tile, idx, MAP_W, MAP_H } from '../src/sim/world';
+import { generateWorld, Tile, idxIn } from '../src/sim/world';
 import { dayClimate } from '../src/sim/climate';
 
 describe('world', () => {
@@ -16,14 +16,14 @@ describe('world', () => {
     for (const d of w.drops) {
       let water = false;
       for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
-        const t = w.tiles[idx(d.x + dx, d.y + dy)];
+        const t = w.tiles[idxIn(w.w, d.x + dx, d.y + dy)];
         if (t === Tile.Water) water = true;
       }
       expect(water).toBe(true);
     }
     const counts = new Map<number, number>();
     for (const t of w.tiles) counts.set(t, (counts.get(t) ?? 0) + 1);
-    expect((counts.get(Tile.Forest) ?? 0) / (MAP_W * MAP_H)).toBeGreaterThan(0.2);
+    expect((counts.get(Tile.Forest) ?? 0) / (w.w * w.h)).toBeGreaterThan(0.2);
   });
 });
 
@@ -113,7 +113,7 @@ describe('map fairness', () => {
           if (o.type === 'bush' || o.type === 'cattail' || o.type === 'mushroom') food++;
         }
         for (let y = d.y - 6; y <= d.y + 6; y++) for (let x = d.x - 6; x <= d.x + 6; x++) {
-          const t = w.tiles[idx(Math.max(0, Math.min(MAP_W - 1, x)), Math.max(0, Math.min(MAP_H - 1, y)))];
+          const t = w.tiles[idxIn(w.w, Math.max(0, Math.min(w.w - 1, x)), Math.max(0, Math.min(w.h - 1, y)))];
           if (t === Tile.Water || t === Tile.Deep) water++;
         }
         return { water, trees, food, fuel };
