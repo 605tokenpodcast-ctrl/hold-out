@@ -7,7 +7,8 @@
     "build": "tsc && vite build",
     "build:artifact": "tsc && vite build --mode artifact",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check": "tsc --noEmit && vitest run && vite build"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.2",

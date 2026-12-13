@@ -1,5 +1,6 @@
 [build]
-  command = "npm run build"
+  # Type-check and run every test before building: a failing check stops the deploy, so the live site keeps the last good version.
+  command = "npm run check"
   publish = "dist"
 
 [build.environment]
