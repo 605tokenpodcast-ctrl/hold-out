@@ -244,7 +244,8 @@ export class Game {
     const fire = this.fireNear(3.2);
     if (fire) {
       const d = Math.hypot(fire.x + 0.5 - this.s.x, fire.y + 0.5 - this.s.y);
-      const bonus = d <= 1.6 ? 35 : 16;
+      const near = d <= 1.6 ? 35 : 16;
+      const bonus = sleeping ? Math.min(B.SLEEP_FIRE, near) : near; // #38: nobody tends it while you sleep
       t += bonus;
       parts.push(`fire +${bonus}`);
     } else if (shelter && (shelter.warmUntil ?? 0) > this.s.minute) {
@@ -412,7 +413,8 @@ export class Game {
     else v.wetness = Math.max(0, v.wetness - 0.04);
 
     // Body heat.
-    const comfort = sleeping ? 64 : 58; // a sleeping body makes less heat
+    // A sleeping body makes less heat; hard work makes more (#36).
+    const comfort = sleeping ? 64 : Math.max(B.WORK_COMFORT_FLOOR, 58 - B.WORK_HEAT * Math.max(0, activity - 1));
     if (feels >= comfort) v.core += (98.6 - v.core) * 0.012;
     else {
       const loss = (comfort - feels) * 0.0005;
@@ -423,10 +425,11 @@ export class Game {
     v.core = clamp(v.core, 70, 99.2);
 
     // Calories.
-    let burn = 2.3 * activity;
+    // #32: a starving body slows down to save itself.
+    let burn = B.BURN_PER_ACTIVITY * activity * this.adapted();
     if (feels < 58) burn *= 1 + Math.min(0.8, (58 - feels) * 0.01);
     if (v.core < 97.5) burn += 0.5;
-    if (sleeping) burn *= 0.85;
+    if (sleeping) burn *= B.SLEEP_BURN;
     let absorbed = Math.min(v.stomach, v.illnessMin > 0 ? burn * 0.6 : burn);
     v.stomach -= absorbed;
     const deficit = burn - absorbed;
@@ -454,7 +457,7 @@ export class Game {
     let dm = -B.ISOLATION_PER_MIN * B.isolation(day);
     if (s.resolveMin > 0) { s.resolveMin--; dm *= B.RESOLVE_DAMPING; }
     if (v.stomach <= 0) dm -= B.HUNGER_MORALE;
-    if (v.core < 97) dm -= 0.01;
+    if (v.core < 95) dm -= B.COLD_MORALE; else if (v.core < 97) dm -= B.CHILL_MORALE; // #35: a mild chill wears less than real cold
     if (v.hydration < 25) dm -= 0.005;
     if (v.illnessMin > 0) dm -= 0.006;
     if (v.cut > 1440) dm -= 0.006;
@@ -473,7 +476,7 @@ export class Game {
     if (v.morale < B.LOW_MORALE_WARN && !v.warned.low) { v.warned.low = true; this.log('Everything feels heavy. Home has never felt so far away. If this doesn\'t lift, the medics will notice.', 'warn'); }
     if (v.morale > 35) v.warned.low = false;
     // Frostbite: out in deep cold, unsheltered and chilled.
-    if (!this.s.frostbite && v.core < 95 && this.air < 5 && !shelter && !fire && this.rng.chance(0.002)) {
+    if (!this.s.frostbite && v.core < 95 && this.air < 5 && !shelter && !fire && this.rng.chance(B.FROSTBITE_CHANCE)) {
       this.s.frostbite = B.FROSTBITE_HEAL_MIN;
       this.log('Your toes have gone white and numb. Frostbite. Keep them warm by the fire and treat them with the first-aid kit.', 'bad');
       this.event('got frostbite');
@@ -644,7 +647,7 @@ export class Game {
     }
     // Phase changes.
     if (day === 11) this.log('Snow on the ground this morning. The berries are finished soon.', 'warn');
-    if (day === 19) this.log('Skim ice along the shore this morning. The lake will freeze over in a few days. Pull your net and stock up on fish.', 'warn');
+    if (day === 19) this.log('Skim ice along the shore this morning. The lake will freeze over in a few days. Stock up on fish: under the ice you\'ll need a hole chopped right above your net to keep working it.', 'warn');
     if (day === 22) this.log('Ice is forming on the lake. It is thin and dangerous for a few days. A net set in deep water may keep fishing for a day or two, and with an axe you could chop a hole from the shore.', 'warn');
     if (day === 27) this.log('The lake ice is thick enough to walk on now. Cut a hole to ice fish.', 'good');
     if (day === 31) this.log('Deep winter has arrived.', 'warn');
@@ -1052,6 +1055,15 @@ export class Game {
         this.log('You chopped through the ice to dark water.', 'good');
       }, tool ? undefined : 'Needs an axe or hatchet'));
     }
+    // #37: standing over your net with another hole in reach, you can still chop the one the net needs.
+    const here = idx(this.tx, this.ty);
+    if (this.onIce() && (hole || skinned !== null) && !this.s.iceHoles.includes(here) && this.s.structures.some((st) => st.type === 'gillnet' && idx(st.x, st.y) === here)) {
+      const tool = this.has('axe') ? 60 : this.has('hatchet') ? 100 : 0;
+      out.push(this.act('icehole', 'Chop an ice hole above your net', tool || 60, 3, () => {
+        this.openHole(here);
+        this.log('You chopped through the ice right above your net. You can work it from here.', 'good');
+      }, tool ? undefined : 'Needs an axe or hatchet'));
+    }
 
     // Something worth a photo.
     out.push(...CAMERA.cameraActions(this));
@@ -1185,9 +1197,15 @@ export class Game {
   }
 
   /** Rough calories you will burn over the next n minutes at rest. */
+  /** Starvation adaptation (#32): the share of normal burn after the weight you've lost. */
+  adapted(): number {
+    const v = this.s.survivor;
+    return 1 - Math.min(B.ADAPT_MAX, B.ADAPT_RATE * Math.max(0, (v.startWeight - v.weight) / v.startWeight));
+  }
+
   burnEstimate(minutes: number, sleeping = true): number {
     const feels = this.feelsLike(sleeping).temp;
-    let burn = 2.3 * (sleeping ? 0.85 : 1.1);
+    let burn = B.BURN_PER_ACTIVITY * this.adapted() * (sleeping ? B.SLEEP_BURN : 1.1);
     if (feels < 58) burn *= 1 + Math.min(0.8, (58 - feels) * 0.01);
     return Math.round(burn * minutes);
   }

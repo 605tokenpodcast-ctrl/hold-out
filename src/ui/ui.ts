@@ -6,6 +6,7 @@ import { SHELTER_SHORT } from '../sim/camp';
 import { dayOf, hourOf, phaseOf, iceState, snowCover, darkness } from '../sim/climate';
 import { MAP_W, MAP_H } from '../sim/world';
 import { stampVersion } from '../sim/replay';
+import { WEIGHT_PULL, WEIGHT_FLAG } from '../sim/balance';
 import { WorldScene } from '../game/WorldScene';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
 import { getBackend } from '../net';
@@ -538,7 +539,7 @@ export class Ui {
     const bars: [string, number, string, boolean][] = [
       ['Body heat', (v.core - 86) / (98.6 - 86), `${v.core.toFixed(1)} °F`, v.core < 95],
       ['Energy', v.stomach / STOMACH_MAX, `${Math.round(v.stomach).toLocaleString()} cal`, v.stomach <= 0],
-      ['Weight', 1 - lost / (v.startWeight * 0.25), `${v.weight.toFixed(1)} lb (−${lost.toFixed(1)})`, lost / v.startWeight > 0.18],
+      ['Weight', 1 - lost / (v.startWeight * WEIGHT_PULL), `${v.weight.toFixed(1)} lb (−${lost.toFixed(1)})`, lost / v.startWeight > WEIGHT_FLAG],
       ['Water', v.hydration / 100, `${Math.round(v.hydration)}%`, v.hydration < 20],
       ['Morale', v.morale / 100, `${Math.round(v.morale)}%`, v.morale < 20],
       ['Rest', 1 - v.fatigue / 100, `${Math.round(100 - v.fatigue)}%`, v.fatigue > 85],

@@ -68,7 +68,8 @@ export function huntOdds(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow'
   const noisy = g.s.minute < (g.s.noiseUntil ?? 0);
   const quiet = noisy ? 0.5 : 1;
   const bow = weapon === 'bow';
-  const big = bow && day < 36 ? (tracks ? B.BIG_GAME_TRACKS : B.BIG_GAME_NO_TRACKS) * time * weather * quiet : 0;
+  const late = day >= B.LATE_GAME_DAY ? B.LATE_GAME : 1; // #37: deep winter thins the herds out, it doesn't empty the woods
+  const big = bow ? (tracks ? B.BIG_GAME_TRACKS : B.BIG_GAME_NO_TRACKS) * time * weather * quiet * late : 0;
   const winterBirds = day >= 26 ? 0.05 : 0;
   const small = ((bow ? B.SMALL_GAME_BOW : B.SMALL_GAME_SLING) + winterBirds) * Math.sqrt(time * weather * quiet);
   return { big, small, tracks, light: dark ? 'too dark' : golden ? 'good light' : '', noisy };
@@ -80,7 +81,8 @@ export function hunt(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : '
   const roll = g.shared('hunt', ANYWHERE);
   if (roll() < odds.big) {
     const moose = roll() < 0.25;
-    const kcal = g.dressed(moose ? 90000 : 32000);
+    // In deep winter nothing spoils, so the whole moose is yours to save (#37).
+    const kcal = g.dressed(moose ? (day >= B.LATE_GAME_DAY ? B.MOOSE_KCAL_LATE : B.MOOSE_KCAL) : B.DEER_KCAL);
     const kind = moose ? 'moose' : 'deer';
     const now = Math.min(B.CARRY_KCAL, kcal);
     g.gain('meat_raw', now);
@@ -165,22 +167,29 @@ export function snareActions(g: Game, st: Structure): Action[] {
   /** Net odds per fish roll: deep water fishes better; fouling cuts it until mended (issue #11). */
 export function netOdds(g: Game, st: Structure): number {
   const deep = g.tileAt(st.x, st.y) === Tile.Deep;
-  const thin = iceState(g.day) === 'thin' ? 0.5 : 1;
-  return (deep ? B.NET_RATE_DEEP : B.NET_RATE_SHALLOW) * Math.max(B.NET_FOUL_FLOOR, 1 - B.NET_FOUL_PER_CHECK * (st.foul ?? 0)) * thin;
+  const iced = iceState(g.day) !== 'open' ? B.NET_UNDER_ICE : 1;
+  return (deep ? B.NET_RATE_DEEP : B.NET_RATE_SHALLOW) * Math.max(B.NET_FOUL_FLOOR, 1 - B.NET_FOUL_PER_CHECK * (st.foul ?? 0)) * iced;
 }
 
-export function netFrozen(g: Game): boolean {
+/** Is the net locked in the ice? Once the lake has frozen over, only an open hole right above it lets you work it (#37). */
+export function netIced(g: Game): boolean {
   const ice = iceState(g.day);
   return ice === 'solid' || (ice === 'thin' && g.day > B.NET_THIN_ICE_LAST_DAY);
+}
+export function netFrozen(g: Game, st: Structure): boolean {
+  if (!netIced(g)) return false;
+  const h = idx(st.x, st.y);
+  return !(g.s.iceHoles.includes(h) && g.holeOpen(h));
 }
 
 export function netActions(g: Game, st: Structure): Action[] {
   const out: Action[] = [];
   const wait = 720 - (g.s.minute - st.lastCheck);
   const deep = g.tileAt(st.x, st.y) === Tile.Deep;
-  out.push(g.act('check', `Check the gill net (${oddsWord(g.netOdds(st) * 2)}, ${deep ? 'deep water' : 'shallows'}${(st.foul ?? 0) >= 2 ? ', fouled' : ''})`, 30, 1.5, () => {
+  out.push(g.act('check', `Check the gill net (${oddsWord(g.netOdds(st) * 2)}, ${deep ? 'deep water' : 'shallows'}${netIced(g) ? ', under the ice' : ''}${(st.foul ?? 0) >= 2 ? ', fouled' : ''})`, 30, 1.5, () => {
     st.lastCheck = g.s.minute;
-    if (g.netFrozen()) { g.log('The net is frozen into the ice. It is done for the year.', 'warn'); return; }
+    if (g.netFrozen(st)) { g.log('The net is frozen into the ice. Chop a hole right above it to work it from under the ice.', 'warn'); return; }
+    if (netIced(g)) (g.s.iceUsed ??= {})[idx(st.x, st.y)] = g.s.minute; // working the net keeps its hole open
     const p = g.netOdds(st);
     const roll = g.shared('net', ANYWHERE);
     let n = 0;
@@ -192,7 +201,7 @@ export function netActions(g: Game, st: Structure): Action[] {
     if (g.rng.chance(0.15)) g.wet(20);
     g.onStructures?.();
   }, wait > 0 ? `Check again in ${Math.ceil(wait / 60)} h` : undefined));
-  if ((st.foul ?? 0) >= 2 && !g.netFrozen()) {
+  if ((st.foul ?? 0) >= 2 && !g.netFrozen(st)) {
     out.push(g.act('mend', 'Pull, clean and mend the net (1 cordage)', 40, 2, () => {
       g.spend({ cordage: 1 }); st.foul = 0; g.wet(10); g.log('The net is clean and the holes are knotted shut.', 'good');
     }, g.count('cordage') < 1 ? 'Needs 1 cordage' : undefined));
@@ -264,8 +273,8 @@ export function lookForTracks(g: Game, x: number, y: number) {
 
   /** Are there fresh big-game tracks in this chunk today (same for everyone on the seed)? */
 export function tracksIn(g: Game, chunk: number, day = g.day): boolean {
-  if (day >= 36) return false;
-  return hash2(hash2(g.s.seed, 0x7a11c), chunk * 64 + Math.floor(day / 2)) / 4294967296 < B.TRACK_DENSITY;
+  const density = B.TRACK_DENSITY * (day >= B.LATE_GAME_DAY ? B.LATE_GAME : 1);
+  return hash2(hash2(g.s.seed, 0x7a11c), chunk * 64 + Math.floor(day / 2)) / 4294967296 < density;
 }
 
 export function nightEvents(g: Game) {

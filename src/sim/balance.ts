@@ -28,9 +28,34 @@ export const CHECKIN_MAX_DAYS = 5;
 export const DESPAIR_WARN_MIN = 6 * 60;       // time at rock bottom before the medic warns
 export const DESPAIR_PULL_MIN = 18 * 60;      // ...and before the psych pull
 export const FROSTBITE_HEAL_MIN = 3 * 1440;
+/** Per minute out in deep cold, chilled, with no shelter or fire (#34: was 0.002, about 11% an hour). */
+export const FROSTBITE_CHANCE = 0.0005;
+
+// ---- Metabolism and weight (#32) ----
+/** Calories a minute per unit of activity: about 2,900 a day at rest awake, before cold. */
+export const BURN_PER_ACTIVITY = 2.0;
+/** Asleep the body burns this share. */
+export const SLEEP_BURN = 0.7;
+/** Starvation adaptation: burn drops by ADAPT_RATE × the share of weight lost, at most ADAPT_MAX. */
+export const ADAPT_RATE = 0.6;
+export const ADAPT_MAX = 0.15;
+/** Share of body weight lost: a check-in flag, the medic's warning, and the pull. */
+export const WEIGHT_FLAG = 0.22;
+export const WEIGHT_WARN = 0.25;
+export const WEIGHT_PULL = 0.30;
+
+// ---- Body heat (#35, #36, #38) ----
+/** Morale a minute: real cold (core under 95 °F) and a mild chill (under 97 °F). */
+export const COLD_MORALE = 0.01;
+export const CHILL_MORALE = 0.003;
+/** Awake, hard work makes heat: the comfort line drops this much per unit of activity above 1, down to the floor. */
+export const WORK_HEAT = 12;
+export const WORK_COMFORT_FLOOR = 30;
+/** Asleep you aren't tending the fire: it warms you at most this much. */
+export const SLEEP_FIRE = 12;
 
 // Water and food
-export const RAW_WATER_ILLNESS = 0.22;
+export const RAW_WATER_ILLNESS = 0.05; // per raw drink (#33: 0.22 made the pot mandatory)
 export const HOOK_SNAG = 0.12;
 // Tip-ups (gameplay #5): set lines through the ice that fish while you do other things.
 export const TIPUP_MAX = 3;
@@ -53,7 +78,7 @@ export const AURORA_CHANCE = 0.12;    // per clear night
 export const AURORA_MORALE = 3;       // just seeing them
 export const PHOTO_NEW_MORALE = 6;    // first photo of a kind
 export const PHOTO_MORALE = 2;        // a repeat (once a day)
-export const FISH_RATE_BY_PHASE = [0.42, 0.32, 0.2, 0.1]; // late fall, first freeze, freeze-up, deep winter
+export const FISH_RATE_BY_PHASE = [0.42, 0.32, 0.2, 0.18]; // late fall, first freeze, freeze-up, deep winter (#37: was 0.1)
 
 // Gear wear
 // Felling tools (owner, Dec 13: every kit pick needs a real pro and a real con).
@@ -87,6 +112,7 @@ export const NET_RATE_SHALLOW = 0.14;
 export const NET_FOUL_PER_CHECK = 0.12;       // catch lost per check until mended
 export const NET_FOUL_FLOOR = 0.35;
 export const NET_THIN_ICE_LAST_DAY = 23;      // a net keeps fishing for the first days of thin ice
+export const NET_UNDER_ICE = 0.5;               // a net worked through an ice hole fishes half as well (#37)
 export const ICE_SKIN_MIN = 1440;             // once the lake is frozen solid, a hole left alone this long skins over (review #4)
 export const ICE_RECHIP_MIN = 10;             // chipping it open again with an axe or hatchet (x2.5 with a pole)
 export const SHORE_HOLE_FALL = 0.15;          // chance the shelf ice gives way while chopping from shore
@@ -97,6 +123,12 @@ export const ICE_TEST_SOLID_DAYS = 2;
 export const BIG_GAME_TRACKS = 0.13;          // per hunt, with fresh tracks (was 0.1, review #2)
 export const BIG_GAME_NO_TRACKS = 0.012;
 export const TRACK_DENSITY = 0.2;             // share of fog chunks holding fresh tracks on a given day (was 0.14, review #2)
+/** Deep winter (#37): from this day big game is scarcer (odds and tracks × LATE_GAME), but a moose keeps whole in the cold. */
+export const LATE_GAME_DAY = 36;
+export const LATE_GAME = 0.5;
+export const DEER_KCAL = 32000;
+export const MOOSE_KCAL = 90000;
+export const MOOSE_KCAL_LATE = 180000;
 export const SMALL_GAME_BOW = 0.34;           // grouse/ptarmigan per hunt with a bow, before light and weather (was 0.28, review #2)
 export const SMALL_GAME_SLING = 0.2;           // per 1 h slingshot hunt near camp: small game only, but quick to fit in
 export const SLING_MIN = 60;

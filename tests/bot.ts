@@ -63,7 +63,7 @@ export function walker(g: Game) {
   };
 }
 
-export function playBot(seed: string, slot: number, kit: string[], maxDays = 60, strategy: Strategy = 'fisher', startDelay = 0) {
+export function playBot(seed: string, slot: number, kit: string[], maxDays = 90, strategy: Strategy = 'fisher', startDelay = 0) {
   const g = new Game(newGame(seed, slot, kit));
   const drop = { x: g.s.x, y: g.s.y };
   const home = { x: g.s.x, y: g.s.y };
@@ -168,6 +168,7 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
   const fire = () => g.s.structures.find((s) => s.type === 'campfire');
 
   const noRoom = new Set<string>();
+  let netTried = -1, tipTried = -1;
   const moraleByDay: number[][] = [];
   let lastMinute = -1;
   let lastLogDay = 0;
@@ -193,6 +194,12 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
     // The sparks didn't take: try again.
     if (!f.built) { work(f); continue; }
     if (f.fuel <= 0) { if (g.count('stick') < 2) harvest(['deadfall'], 'deadfall'); if (g.count('bark') < 1) harvest(['birch'], 'bark'); find('relight')?.run(); }
+    // Chilled: warm up by the fire before anything else (a player watches the body-heat bar).
+    if (v.core < (g.day >= 30 ? 96.8 : 95.5) && f.fuel > 0) {
+      if (f.fuel < 120) find('fuel-log')?.run();
+      g.realTick(30, false);
+      continue;
+    }
     // Night: stoke and sleep.
     if (h >= 20 || h < 6) {
       for (let n = 0; n < 8 && f.fuel < 600 && g.count('log') > 0 && !g.s.exit; n++) { const a = find('fuel-log'); if (!a) break; a.run(); }
@@ -234,7 +241,7 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
     }
     if (!shelters.some((s) => s.type === 'leanto') && g.has('tarp') && !g.s.structures.some((s) => s.tarped)) { if (g.count('stick') < 6) harvest(['deadfall'], 'deadfall'); build('leanto'); continue; }
     // Set the gill net from the shore at home.
-    if (g.has('net') && g.s.gear.nets > 0 && !g.s.structures.some((st) => st.type === 'gillnet') && !g.netFrozen() && !g.lakeFrozen()) {
+    if (g.has('net') && g.s.gear.nets > 0 && !g.s.structures.some((st) => st.type === 'gillnet') && !g.lakeFrozen()) {
       if (build('gillnet', true)) continue;
     }
     if (!shelters.some((s) => s.type === 'aframe' || s.type === 'cabin')) {
@@ -287,21 +294,30 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
     }
     // Hunter: dawn and dusk in the woods, where fresh tracks were seen. With none seen lately,
     // scout a few nearby patches of woods first (you notice tracks when you walk into them).
-    if (strategy === 'hunter' && ((h >= 6 && h < 9) || (h >= 16 && h < 19))) {
+    if (strategy === 'hunter' && v.core >= 97.5 && ((h >= 6 && h < 9) || (h >= 16 && h < 18))) {
       let spot: [number, number] | null = null;
       const fresh = () => (g.s.tracks && g.s.tracks.day >= g.day - 1 ? g.s.tracks.chunk : null);
-      if (g.day < 36) {
+      {
         const patches = huntPatches();
         if (fresh() === null) for (const p of patches.slice(0, 6)) { if (!goTo(p[0] + 0.5, p[1] + 0.5) || g.s.exit) continue; if (fresh() !== null) break; }
         const c = fresh();
         if (c !== null) spot = patches.find((p) => g.chunkOf(p[0], p[1]) === c) ?? [g.tx, g.ty];
       }
       spot ??= nearestTile((t) => t === 4, 6);
-      if (spot) { goTo(spot[0] + 0.5, spot[1] + 0.5); const a = find('hunt'); if (a) a.run(); goHome(); if (a) continue; }
+      // Scouting takes time: only start the hunt if it's still the right hour and you're still warm.
+      const still = () => g.s.survivor.core >= 96.5 && (g.hour < 9.5 || (g.hour >= 16 && g.hour < 18.5));
+      if (spot && still()) { goTo(spot[0] + 0.5, spot[1] + 0.5); const a = still() ? find('hunt') : undefined; if (a) a.run(); goHome(); if (a) continue; }
     }
     // Check the gill net once a day, and mend it when it fouls.
     const net = built('gillnet');
-    if (net && !g.netFrozen() && h >= 7 && h < 17 && g.s.minute - net.lastCheck >= 720) {
+    // Under solid ice (#37): chop a hole right above the net, then work it through that.
+    if (net && g.netFrozen(net) && iceState(g.day) === 'solid' && (g.has('axe') || g.has('hatchet')) && h >= 8 && h < 16 && netTried !== g.day) {
+      netTried = g.day;
+      if (goTo(net.x + 0.5, net.y + 0.5)) (find('icehole') ?? find('rechip'))?.run();
+      goHome();
+      if (!g.netFrozen(net)) continue;
+    }
+    if (net && !g.netFrozen(net) && h >= 7 && h < 17 && g.s.minute - net.lastCheck >= 720) {
       goHome();
       const c = find('check');
       if (c) {
@@ -319,6 +335,31 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
       else if (g.count('moss') < 30) { if (gatherMoss()) continue; }
       else if (g.count('stone') < 12) { if (harvest(['rocks'], 'stones')) continue; }
       else { if (build('cabin')) continue; noRoom.add('cabin'); }
+    }
+    // Deep winter (#37): keep up to three tip-ups on their own holes beside camp, and check them between other jobs.
+    if (iceState(g.day) === 'solid' && (g.has('axe') || g.has('hatchet')) && g.has('line') && v.core >= 96.5) {
+      const tips = g.s.structures.filter((st) => st.type === 'tipup');
+      const due = tips.find((st) => g.tipupFlag(st) || g.s.minute - st.lastCheck > 300);
+      if (due && goTo(due.x + 0.5, due.y + 0.5)) {
+        const a = g.structureActions(due).find((x) => x.id === 'tipup' && !x.disabled);
+        a?.run(); goHome();
+        if (a) continue;
+      }
+      if (tips.length < 3 && g.s.gear.hooks > 0 && g.count('stick') >= 2 && tipTried !== g.day && h >= 8 && h < 16) {
+        tipTried = g.day;
+        let placed = false;
+        for (const [dx, dy] of [...RING1, ...RING2]) {
+          const x = Math.floor(home.x + dx), y = Math.floor(home.y + dy);
+          if (g.tileAt(x, y) > 1 || !g.canWalk(x, y) || tips.some((t) => t.x === x && t.y === y)) continue;
+          if (!goTo(x + 0.5, y + 0.5)) continue;
+          const tb = () => g.buildOptions().find((b) => b.id === 'build-tipup' && !b.disabled);
+          if (!tb()) find('icehole')?.run();
+          const b = tb();
+          if (b) { b.run(); placed = true; break; }
+        }
+        goHome();
+        if (placed) continue;
+      }
     }
     // Food: fish.
     const water = g.waterNear();
@@ -348,8 +389,8 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
         const tp = find('tipup');
         if (tp && (tp.label.includes('flag is up') || g.s.structures.some((st) => st.type === 'tipup' && g.s.minute - st.lastCheck > 300))) { tp.run(); continue; }
       }
-      find('fish')?.run();
-      continue;
+      // Two hours out on the ice is cold work: only start warm.
+      if (!g.lakeFrozen() || v.core >= 97) { find('fish')?.run(); continue; }
     }
     void water;
     g.realTick(60, false);

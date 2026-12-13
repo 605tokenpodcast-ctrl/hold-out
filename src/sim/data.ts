@@ -30,7 +30,7 @@ const ITEMS: KitEntry[] = [
   { id: 'matches', name: 'Waterproof matches', category: 'Fire and cooking', pro: 'A box of 30. Fast fire starts (5 min instead of 15) that almost never fail in rain, snow or wind.', con: 'Once they\'re gone, they\'re gone.' },
 
   { id: 'line', name: 'Fishing line and hooks', category: 'Food getting', pro: 'Comes with 10 hooks. Fish from shore or through an ice hole, and set tip-ups in winter.', con: 'Snags will take some hooks, and you have to sit there fishing.' },
-  { id: 'net', name: 'Gill net', category: 'Food getting', pro: 'Set it in open water and it fishes while you do other things. Check it daily.', con: 'Stops working once the lake freezes, and a storm can rip it away.' },
+  { id: 'net', name: 'Gill net', category: 'Food getting', pro: 'Set it in open water and it fishes while you do other things. Check it daily.', con: 'A storm can rip it away. Under the ice it fishes half as well, and only through a hole you chop right above it.' },
   { id: 'bow', name: 'Bow and arrows', category: 'Food getting', pro: 'The only way to take a deer or moose: follow fresh tracks at dawn or dusk. Grouse and ptarmigan too.', con: 'Long, tiring 3 h stalks, and big game is rare.' },
   { id: 'snare', name: 'Snare wire', category: 'Food getting', pro: 'Wire for 8 snares (up to 6 set at once) for rabbits, squirrels and, in winter, snowshoe hares. Set them in cover, bait them, and they catch while you do other things.', con: 'A round of checks every day, and a wolf or something big can wreck a snare, wire and all.' },
   { id: 'slingshot', name: 'Slingshot', category: 'Food getting', pro: 'Quick 1 h hunts for grouse and squirrels, easy to fit between chores.', con: 'Small game only, and a poorer shot than the bow.' },

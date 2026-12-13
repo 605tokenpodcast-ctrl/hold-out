@@ -10,7 +10,6 @@ describe('balance', () => {
     expect(avg).toBeGreaterThan(20);
     // Despair alone shouldn't be what ends every run (issue #3): the body's state matters too.
     expect(results.some((r) => !r.exit.includes('rock bottom'))).toBe(true);
-    expect(avg).toBeGreaterThan(25); expect(avg).toBeLessThan(45); // issue #8 target band
-    expect(avg).toBeLessThan(60);
+    expect(avg).toBeGreaterThan(30); expect(avg).toBeLessThan(55); // the owner's target band (Dec 13, after #32-#38)
   });
 });

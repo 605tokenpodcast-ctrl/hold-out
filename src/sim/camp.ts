@@ -23,7 +23,7 @@ export function storm(g: Game, p: number) {
       g.event(`a storm wrecked the ${recipe(st.type).name.toLowerCase()}`);
       if (g.sleepingNow) g.stormWake = true;
       g.setback();
-    } else if (st.type === 'gillnet' && g.rng.chance(p * 0.6)) {
+    } else if (st.type === 'gillnet' && !g.lakeFrozen() && g.rng.chance(p * 0.6)) { // under the ice, no waves reach it (#37)
       g.s.structures = g.s.structures.filter((x) => x !== st);
       g.s.gear.nets = 0;
       g.log('The wind and waves ripped your gill net away. You could knot a rough new one from cordage.', 'bad');
