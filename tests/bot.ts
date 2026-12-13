@@ -71,16 +71,17 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
   const nearest = (types: string[], max = 25): WorldObject | undefined => {
     let best: WorldObject | undefined, bd = max;
     for (const o of g.world.objects) {
-      if (!types.includes(o.type) || g.amountOf(o) <= 0) continue;
+      if (!types.includes(o.type) || g.amountOf(o) <= 0 || unreachable.has(o)) continue;
       const d = Math.hypot(o.x + 0.5 - home.x, o.y + 0.5 - home.y);
       if (d < bd) { bd = d; best = o; }
     }
     return best;
   };
+  const unreachable = new Set<WorldObject>();
   const harvest = (types: string[], id: string) => {
     const o = nearest(types);
     if (!o) return false;
-    goTo(o.x + 0.5, o.y + 1.2);
+    if (!goTo(o.x + 0.5, o.y + 1.2)) { unreachable.add(o); return false; }
     const a = find(id);
     if (a) a.run();
     goHome();
@@ -125,8 +126,8 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
     if (ph) ph.run();
     // Fire upkeep.
     if (!fire()) {
-      while (g.count('stick') < 5 && !g.s.exit) harvest(['deadfall'], 'deadfall');
-      while (g.count('bark') < 1 && !g.s.exit) harvest(['birch'], 'bark');
+      while (g.count('stick') < 5 && !g.s.exit) if (!harvest(['deadfall'], 'deadfall') && !nearest(['deadfall'])) break;
+      while (g.count('bark') < 1 && !g.s.exit) if (!harvest(['birch'], 'bark') && !nearest(['birch'])) break;
       build('campfire');
       continue;
     }

@@ -1,12 +1,13 @@
 import Phaser from 'phaser';
 import { Game, Action } from '../sim/game';
 import { MAP_W, MAP_H, WorldObject, idx } from '../sim/world';
+import { walkFrame, GAME_MIN_PER_SEC } from '../sim/move';
 import { darkness, iceState, snowCover, dayOf, hourOf } from '../sim/climate';
 import { makeTextures, paintMap, TS } from './textures';
 import type { Ui } from '../ui/ui';
 
 /** Game minutes that pass per real second while walking around. */
-export const GAME_MIN_PER_SEC = 1.4;
+export { GAME_MIN_PER_SEC };
 
 interface Drop { x: number; y: number; vy: number; vx: number }
 
@@ -261,17 +262,9 @@ export class WorldScene extends Phaser.Scene {
     const frozen = g.atLimit() && !g.s.exit;
     const moving = !frozen && (mx !== 0 || my !== 0);
     if (moving) {
-      const len = Math.hypot(mx, my);
-      const sp = g.walkSpeed() * dt * throttle;
-      // Positions snap to 1/256 of a tile so the replay log stays short and exact.
-      const q = (v: number) => Math.round(v * 256) / 256;
-      const nx = q(g.s.x + (mx / len) * sp), ny = q(g.s.y + (my / len) * sp);
-      if (g.canWalk(Math.floor(nx), Math.floor(g.s.y))) g.s.x = Math.min(MAP_W - 0.5, Math.max(0.5, nx));
-      if (g.canWalk(Math.floor(g.s.x), Math.floor(ny))) g.s.y = Math.min(MAP_H - 0.5, Math.max(0.5, ny));
+      this.lastTile = walkFrame(g, mx, my, throttle, dt, this.lastTile);
       if (Math.abs(mx) > 0.2) this.player.setFlipX(mx < 0);
       this.player.setTexture(my < -0.3 ? 'player_back' : 'player');
-      const tile = idx(g.tx, g.ty);
-      if (tile !== this.lastTile) { this.lastTile = tile; g.enterTile(g.tx, g.ty); }
     }
     this.player.setPosition(Math.round(g.s.x * TS), Math.round(g.s.y * TS + 6));
     this.player.setDepth(g.s.y * TS + 6);

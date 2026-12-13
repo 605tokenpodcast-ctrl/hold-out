@@ -76,25 +76,28 @@ export function usedRemedy(g: Game, id: string) {
 export function remedyOptions(g: Game): Action[] {
   const v = g.s.survivor;
   const out: Action[] = [];
-  // An infected wound (a day or more old) only slows down with field care: it takes days of it, or the first-aid kit.
+  // Field care on a wound (washing or pitch) is once per 12 hours between them. An infected wound (a day
+  // or more old) only slows down with it: it takes days of care, or the first-aid kit.
   if (v.cut >= 0) {
     out.push(g.act('wash', `Wash the wound with boiled water (1 L)${v.cut >= 1440 ? ' to slow the infection' : ''}`, 15, 1, () => {
       g.spend({ water: 1 });
-      usedRemedy(g, 'wash');
-      if (v.cut < 720) { v.cut = -1; g.log('Washed out clean. It should heal on its own now.', 'good'); }
-      else if (v.cut < 1440) { v.cut = Math.max(0, v.cut - 720); g.log('You flush the wound. It looks a little less angry.', 'good'); }
+      usedRemedy(g, 'wound');
+      // Field care isn't a sure thing (issue #16): sometimes dirt stays in the cut and it can still go bad.
+      if (v.cut < 1440 && g.rng.chance(B.FIELD_CARE_FAIL)) g.log('You flush it as best you can, but it still looks dirty. Try again later, or use the first-aid kit.', 'warn');
+      else if (v.cut < 1440) { v.cut = -1; g.log('Washed out clean. It should heal on its own now.', 'good'); }
       else { v.cut = Math.max(0, v.cut - B.WASH_INFECTED); g.log('You flush the infected wound. It will take days of this.', 'good'); }
-    }, g.count('water') < 1 ? 'Needs 1 L of clean water' : remedyWait(g, 'wash')));
+    }, g.count('water') < 1 ? 'Needs 1 L of clean water' : remedyWait(g, 'wound')));
   }
   if (v.cut >= 0 || (g.s.burnMin ?? 0) > 0) {
     out.push(g.act('pitch-dress', 'Dress it with spruce pitch', 20, 1, () => {
       g.spend({ pitch: 1 });
-      usedRemedy(g, 'pitch');
+      usedRemedy(g, v.cut >= 0 ? 'wound' : 'pitch');
       if (v.cut >= 0) {
-        if (v.cut < 1440) { v.cut = -1; g.log('The pitch seals the cut. Old woods medicine.', 'good'); }
+        if (v.cut < 1440 && g.rng.chance(B.FIELD_CARE_FAIL)) g.log('The pitch won\'t take on the wet, dirty cut. It may still go bad.', 'warn');
+        else if (v.cut < 1440) { v.cut = -1; g.log('The pitch seals the cut. Old woods medicine.', 'good'); }
         else { v.cut = Math.max(0, v.cut - B.PITCH_INFECTED); g.log('The pitch draws at the infection. Keep at it twice a day.', 'good'); }
       } else { g.s.burnMin = Math.floor((g.s.burnMin ?? 0) / 2); g.log('The pitch soothes the burn.', 'good'); }
-    }, g.count('pitch') < 1 ? 'Needs spruce pitch (collect it from a spruce)' : remedyWait(g, 'pitch')));
+    }, g.count('pitch') < 1 ? 'Needs spruce pitch (collect it from a spruce)' : remedyWait(g, v.cut >= 0 ? 'wound' : 'pitch')));
   }
   return out;
 }

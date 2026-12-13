@@ -52,7 +52,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
   if (rawFish + rawMeat > 0) {
     const perK = (g.has('pan') ? 8 : 15) * slow;
     const kcal = Math.min(rawFish + rawMeat, coals ? Math.floor((heat / perK) * 1000) : Infinity);
-    const mins = Math.max(10, Math.round((kcal / 1000) * perK));
+    const mins = Math.min(heat, Math.max(10, Math.round((kcal / 1000) * perK)));
     const part = kcal < rawFish + rawMeat ? ` (${kcal.toLocaleString()} of ${(rawFish + rawMeat).toLocaleString()} cal)` : ` (${kcal.toLocaleString()} cal)`;
     out.push(g.act('cook', `Cook fish and meat${on}${part}`, mins, 1.2, () => {
       // Read what is left now: food can spoil or be stolen while it cooks. Fish first, then meat, up to the batch.
@@ -65,7 +65,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
       g.gain('meat_cooked', Math.round(meatNow * bonus));
       g.comfort('cook', g.has('pan') ? 4 : 2);
       g.log(`Cooked ${(fishNow + meatNow).toLocaleString()} calories of food${bonus > 1 ? ' into a stew' : ''}.`, 'good');
-    }, kcal < 100 ? 'Not enough heat left in the coals' : undefined));
+    }, coals && (heat < 10 || kcal <= 0) ? 'Not enough heat left in the coals' : undefined));
   }
   if (g.count('flour') > 0) {
     out.push(g.act('bannock', `Bake bannock${on} (500 cal of flour)`, Math.round(25 * slow), 1.2, () => {

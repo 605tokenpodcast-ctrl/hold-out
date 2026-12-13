@@ -27,8 +27,8 @@ export function setupOf(s: GameState): RunSetup {
  * deterministic, so an honest run lands on exactly the same state. A save that was edited
  * by hand, or a client that skipped the rules, ends up somewhere else (or fails to replay).
  */
-/** Fastest walking, in tiles per game minute (3.2 tiles/s at 1.4 game min/s), with room for frame batching. */
-const TILES_PER_MIN = 3;
+/** Fastest tile changes per game minute: 3.2 tiles/s at 1.4 game min/s, and a diagonal crosses an x and a y edge separately (3.2·√2/1.4 ≈ 3.23), plus margin. */
+const TILES_PER_MIN = 3.5;
 const STEP_SLACK = 4, STEP_BANK = 8;
 
 /** Is this a kit the game would let you pick: exactly KIT_SIZE different items from the list? */

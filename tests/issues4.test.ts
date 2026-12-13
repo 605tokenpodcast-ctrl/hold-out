@@ -118,21 +118,40 @@ describe('issue #16: field remedies, coals and salt', () => {
     expect(g.s.survivor.cut).toBeGreaterThan(1440); // still infected
     expect(opt(g, 'wash')!.disabled).toMatch(/12 hours/);
   });
-  it('steady care twice a day clears an infection in about 2-3 days', () => {
+  it('steady field care clears a fresh infection in a few days, one treatment per 12 hours', () => {
     const g = fresh();
-    g.s.survivor.cut = 5000;
+    g.s.survivor.cut = 2000;
     let days = 0;
-    for (let half = 0; half < 12 && g.s.survivor.cut >= 0; half++) {
+    for (let half = 0; half < 16 && g.s.survivor.cut >= 0; half++) {
       g.s.inv.water = 6; g.s.inv.pitch = 4;
-      for (const id of ['pitch-dress', 'wash', 'pitch-dress', 'wash']) { const a = opt(g, id); if (a && !a.disabled) a.run(); }
+      for (const id of ['pitch-dress', 'wash']) { const a = opt(g, id); if (a && !a.disabled) a.run(); }
       if (g.s.survivor.cut < 0) break;
       const v = g.s.survivor; v.core = 98.6; v.hydration = 90; v.stomach = 2000; v.morale = 80;
-      // Half a day passes; the wound keeps getting worse in the meantime.
       v.cut += 720; g.s.minute += 720; days += 0.5;
     }
     expect(g.s.survivor.cut).toBe(-1);
-    expect(days).toBeGreaterThanOrEqual(1.5);
-    expect(days).toBeLessThanOrEqual(3.5);
+    expect(days).toBeLessThanOrEqual(6);
+  });
+  it('washing and pitch share one 12 hour wait for a wound; pitch on a burn has its own', () => {
+    const g = fresh();
+    g.s.survivor.cut = 2000;
+    opt(g, 'wash')!.run();
+    expect(opt(g, 'pitch-dress')!.disabled).toMatch(/12 hours/);
+    g.s.survivor.cut = -1; g.s.burnMin = 1000;
+    expect(opt(g, 'pitch-dress')!.disabled).toBeUndefined();
+  });
+  it('field care on a fresh cut is a coin flip; the first-aid kit always works', () => {
+    let clean = 0, dirty = 0;
+    const g = fresh();
+    for (let i = 0; i < 40; i++) {
+      g.s.inv.water = 2; g.s.survivor.cut = 30; g.s.remedyAt = {};
+      opt(g, 'wash')!.run();
+      if (g.s.survivor.cut === -1) clean++; else dirty++;
+    }
+    expect(clean).toBeGreaterThan(8);
+    expect(dirty).toBeGreaterThan(8);
+    g.s.inv.firstaid = 1; g.s.survivor.cut = 30; g.treat();
+    expect(g.s.survivor.cut).toBe(-1);
   });
   it('tea for a sick stomach works once every 12 hours', () => {
     const g = fresh();
@@ -156,6 +175,21 @@ describe('issue #16: field remedies, coals and salt', () => {
     expect(g.s.inv.meat_raw).toBeGreaterThan(20000); // most of it is still raw
     g.s.structures[0].coals = 5; g.s.inv.flour = 500;
     expect(g.actionsHere().find((a) => a.id === 'bannock')!.disabled).toMatch(/coals/);
+  });
+  it('a small batch cooks on a live fire, and coals never cook longer than they last', () => {
+    const g = fresh();
+    g.s.structures.push({ id: 1, type: 'campfire', x: g.tx, y: g.ty, progress: 15, built: true, fuel: 300, lastCheck: g.s.minute });
+    g.s.inv.fish_raw = 60;
+    const cook = g.actionsHere().find((a) => a.id === 'cook')!;
+    expect(cook.disabled).toBeUndefined();
+    cook.run();
+    expect(g.count('fish_raw')).toBe(0);
+    for (const coals of [5, 9, 10, 12, 40]) {
+      g.s.structures[0].fuel = 0; g.s.structures[0].coals = coals; g.s.inv.fish_raw = 2000;
+      const c = g.actionsHere().find((a) => a.id === 'cook')!;
+      if (coals < 10) expect(c.disabled).toMatch(/coals/);
+      else { expect(c.disabled).toBeUndefined(); expect(c.minutes).toBeLessThanOrEqual(coals); }
+    }
   });
   it('salt stops slowing spoilage once it runs out', () => {
     const run = (salt: number) => {
@@ -276,5 +310,35 @@ describe('issue #18: practice can\'t rehearse an online challenge', () => {
     expect(shownCode({ challenge: 'pike-cove-300', seedText: 'pike-cove-300~abc123' })).toBe('pike-cove-300');
     expect(shownCode({ seedText: practiceSeed('otter-pond-77') })).toBe('otter-pond-77');
     expect(shownCode({ seedText: 'old-practice-12' })).toBe('old-practice-12');
+  });
+});
+
+import { walkFrame, GAME_MIN_PER_SEC } from '../src/sim/move';
+
+describe('issue #17 (reopened): long diagonal walks replay', () => {
+  /** Holds a direction for some real seconds at 60 fps, the way the game screen runs. */
+  const hold = (g: Game, mx: number, my: number, secs: number) => {
+    let last = -1, acc = 0;
+    const dt = 1 / 60;
+    for (let f = 0; f < secs * 60 && !g.s.exit; f++) {
+      last = walkFrame(g, mx, my, 1, dt, last);
+      acc += dt * GAME_MIN_PER_SEC;
+      if (acc >= 1) { const n = Math.floor(acc); acc -= n; g.realTick(n, true); }
+    }
+  };
+  it('a 40 s full-speed diagonal walk replays ok from every drop point tried', () => {
+    let tried = 0;
+    const failed: string[] = [];
+    for (const seed of ['bravo', 'echo', 'fox'])
+      for (let slot = 3; slot < 6; slot++)
+        for (const [mx, my] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+          const g = new Game(newGame(seed, slot, STRATEGY_KITS.fisher));
+          hold(g, mx, my, 40);
+          tried++;
+          const r = replay(setupOf(g.s), g.s.inputs!);
+          if (r.failedAt !== null) failed.push(`${seed}/${slot} (${mx},${my}): ${r.why}`);
+        }
+    expect(tried).toBe(36);
+    expect(failed).toEqual([]);
   });
 });

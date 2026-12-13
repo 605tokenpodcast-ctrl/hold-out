@@ -42,6 +42,7 @@ export const TIPUP_LOSE_HOOK = 0.4;   // a fish that gets away takes the hook th
 export const REMEDY_COOLDOWN = 720;   // each remedy once per 12 game hours
 export const WASH_INFECTED = 480;     // an infected wound only slows down: minutes taken off
 export const PITCH_INFECTED = 960;
+export const FIELD_CARE_FAIL = 0.5;   // chance a wash or pitch dressing doesn't clean a fresh cut (the first-aid kit always does)
 export const TEA_ILLNESS = 0.6;       // tea multiplies the illness left
 
 // Camera (gameplay #6).
