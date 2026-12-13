@@ -14,8 +14,10 @@ button.danger { background: #8a2e24; }
 .small { font-size: 0.85rem; color: var(--dim); }
 .hidden { display: none !important; }
 
-.screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; overflow: auto;
+.screen { position: fixed; inset: 0; display: flex; padding: 20px; overflow: auto;
   background: radial-gradient(ellipse at 50% 120%, #3a2a1e 0%, #141a20 55%, #0c1014 100%); }
+/* Auto margins centre a short card but let a tall one (the kit list on a laptop) scroll from its top. */
+.screen > * { margin: auto; }
 .screen.end { background: rgba(8, 10, 12, 0.94); z-index: 50; }
 .title-card { max-width: 520px; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; }
 .title h1 { font-size: 4.2rem; letter-spacing: 0.3em; margin: 0; font-weight: 800; color: #f1e6cf; text-shadow: 0 4px 0 #3a2a1e; }
@@ -75,9 +77,9 @@ button.danger { background: #8a2e24; }
 .panel h3 { margin: 0 0 8px; }
 .panel h4 { margin: 10px 0 4px; color: var(--warn); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; }
 .menu { display: flex; flex-direction: column; gap: 4px; }
-.mi { display: grid; grid-template-columns: 24px 1fr auto; text-align: left; gap: 8px; align-items: center; }
+.mi { display: grid; grid-template-columns: 24px minmax(45%, 1fr) auto; text-align: left; gap: 8px; align-items: center; }
 .mi .k { color: var(--warn); font-weight: 700; }
-.mi .m { color: var(--dim); font-size: 0.82rem; }
+.mi .m { color: var(--dim); font-size: 0.82rem; text-align: right; } /* a long "Needs ..." wraps instead of squeezing the name */
 .pack-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; padding: 2px 0; }
 .row button { padding: 2px 10px; }
@@ -150,7 +152,7 @@ button, .kit-item, .chip { touch-action: manipulation; }
 .more-i { padding: 10px 12px; }
 
 body.touch .kbd-hint, body.touch .mi .k, body.touch .prompt b, body.touch .keys { display: none; }
-body.touch .mi { grid-template-columns: 1fr auto; min-height: 46px; }
+body.touch .mi { grid-template-columns: minmax(55%, 1fr) auto; min-height: 46px; }
 body.touch .row button { min-height: 38px; padding: 4px 14px; }
 body.touch .prompt { bottom: calc(80px + env(safe-area-inset-bottom)); }
 body.touch .actbar { bottom: calc(8px + env(safe-area-inset-bottom)); }
@@ -186,7 +188,8 @@ body.touch .prompt span[data-k] { padding: 4px 2px; }
   .kit-foot .big { width: 100%; }
   .kit-foot .kit-sum { flex-basis: 100%; }
   .kit-foot .kit-sum > span { display: inline; }
-  .screen { padding: 12px; align-items: flex-start; }
+  .screen { padding: 12px; }
+  .screen > * { margin: 0 auto; }
   .board { overflow-x: auto; }
   .board table { font-size: 0.8rem; }
   .form label { flex-wrap: wrap; }

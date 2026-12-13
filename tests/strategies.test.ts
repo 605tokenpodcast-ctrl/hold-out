@@ -10,7 +10,7 @@ describe('strategies', () => {
   const seeds = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'fox', 'golf', 'hotel'];
   const strategies = Object.keys(STRATEGY_KITS) as Strategy[];
   const rows = strategies.map((st) => {
-    const runs = seeds.map((s, i) => playBot(s, (i * 5) % 12, STRATEGY_KITS[st], 60, st));
+    const runs = seeds.map((s, i) => playBot(s, (i * 5) % 12, STRATEGY_KITS[st], 90, st));
     const avg = (f: (r: (typeof runs)[number]) => number) => runs.reduce((a, r) => a + f(r), 0) / runs.length;
     const exits = runs.map((r) => r.exit.replace(/^(Medical pull: |Emergency evacuation: )/, '').split('.')[0].slice(0, 50));
     return { st, days: avg((r) => r.days), min: Math.min(...runs.map((r) => r.days)), max: Math.max(...runs.map((r) => r.days)), lost: avg((r) => r.lost), morale: avg((r) => r.morale14to21), fish: avg((r) => r.food.fish), game: avg((r) => r.food.game), exits };
@@ -27,6 +27,12 @@ describe('strategies', () => {
 
   it('every strategy lasts at least a couple of weeks on average', () => {
     for (const r of rows) expect(r.days, r.st).toBeGreaterThan(14);
+  });
+
+  // The owner's target band (Dec 13): across every way of playing, bots average 30 to 55 days.
+  it('the bots average 30 to 55 days overall', () => {
+    const all = rows.reduce((a, r) => a + r.days, 0) / rows.length;
+    expect(all).toBeGreaterThan(30); expect(all).toBeLessThan(55);
   });
 
   it('no strategy is far ahead of the others', () => {

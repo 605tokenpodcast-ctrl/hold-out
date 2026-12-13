@@ -17,6 +17,7 @@ const GOLDEN: Record<number, string> = {
   4: 'bc03d689', // shelter life: wait out the storm, crafting quicker indoors and slower in bad weather
   5: '1abae54f', // every kit pick has a pro and a con: saw and hatchet trades, multi-tool, rope, pan, slingshot, rations, bedding, comforts
   6: '636518da', // #29: cabin fever on storm waits, sparks and smoke in bough shelters, Wait greyed out when too cold or thirsty
+  7: '4620006f', // #30-#43: 160-tile map with build sites, metabolism and weight pulls, winter food, vitamin C and fat
 };
 
 function fnv(text: string): string {
