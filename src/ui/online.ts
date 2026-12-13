@@ -176,12 +176,13 @@ export class ChallengeSession {
   }
 
   /** Send progress when it changed (at most every 20 s), plus a heartbeat. Forced on exits and when the page hides. */
-  async report(force = false) {
+  /** Returns false if the progress report didn't reach the server (or was skipped). */
+  async report(force = false): Promise<boolean> {
     const now = Date.now();
-    if (!force && now - this.lastReport < 20000) return;
+    if (!force && now - this.lastReport < 20000) return false;
     const r = this.myRow();
     const sig = [r.status, Math.round(r.survivedMin), r.weightLost.toFixed(1), r.fish].join('|');
-    if (!force && sig === this.lastSent && now - this.lastReport < 10 * 60000) return;
+    if (!force && sig === this.lastSent && now - this.lastReport < 10 * 60000) return false;
     this.lastReport = now;
     this.lastSent = sig;
     // A note for anyone watching each time a day ends (gameplay #8).
@@ -204,14 +205,17 @@ export class ChallengeSession {
     const snap = saving ? this.snapshot() : null;
     let logged = false;
     if (snap) { try { await this.sendInputs(snap); logged = true; } catch { /* will retry */ } }
+    let reported = false;
     try {
       await this.backend.report(this.info.code, { status: r.status, exitReason: r.exitReason, survivedMin: r.survivedMin, weightLost: r.weightLost, fish: r.fish });
+      reported = true;
     } catch { this.lastSent = ''; /* will retry */ }
     if (snap) {
       this.lastSaveDay = d;
       if (!logged) { this.lastSaveDay = -1; if (snap.chunk) snap.state.inputsSent = -1; } // the server copy has no usable log
       try { await this.backend.saveGame(this.info.code, snap.state); } catch { this.lastSaveDay = -1; /* will retry */ }
     }
+    return reported;
   }
 
   /**
@@ -256,14 +260,18 @@ export class ChallengeSession {
     this.claiming = true;
     void (async () => {
       try {
-        if (!g.s.exit) await this.report(true);
+        // A claim against stale numbers would settle nothing (issue #15): wait for a report that got through.
+        if (!g.s.exit && !(await this.report(true)) && Date.now() < this.info.endsAt) { this.claiming = false; return; }
         const mine = await this.backend.claimWin(this.info.code);
-        this.settled = true;
         if (mine && !g.s.exit) g.leave('won', w.length > 1
           ? 'Nobody lasted longer than you. You share the win!'
           : 'Nobody lasted longer than you. You win the challenge!');
         else if (!mine && !g.s.exit && Date.now() >= this.info.endsAt) g.leave('evac', DEADLINE_REASON);
-        void this.refresh();
+        // Only stop asking once the server has actually settled it; otherwise the next refresh tries again.
+        const rows = await this.backend.players(this.info.code).catch(() => null);
+        if (rows) this.players = rows;
+        if (mine || rows?.some((p) => p.status === 'won')) this.settled = true;
+        this.onChange?.();
       } catch { /* try again on the next refresh */ }
       this.claiming = false;
     })();

@@ -1,0 +1,49 @@
+-- Hold Out: deadline clean-up and replay-log limits (GitHub issues #15 and #17).
+-- Run once after 20261213000005: SQL Editor > New query > paste > Run. Safe to run more than once.
+
+-- 1. At the deadline everyone still out there is evacuated, even when no winner can be decided
+--    (a one-player challenge, or nobody played). Otherwise the same rules as 004.
+create or replace function public.claim_win(p_code text) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare
+  c public.challenges;
+  top public.players;
+  n_players int;
+  n_tops int;
+  n_in int;
+  top_in boolean;
+  reason constant text := 'The challenge week ended. Everyone still out there was evacuated at the deadline.';
+begin
+  select * into c from challenges where code = p_code for update;      -- one settle at a time
+  if not found then return false; end if;
+  if not exists (select 1 from players where challenge_code = p_code and user_id = auth.uid()) then return false; end if;
+  if exists (select 1 from players where challenge_code = p_code and status = 'won') then
+    if now() >= c.ends_at then                                          -- tidy up anyone left after a settle
+      update players set status = 'evac', exit_reason = reason, updated_at = now() where challenge_code = p_code and status = 'in';
+    end if;
+    return exists (select 1 from players where challenge_code = p_code and user_id = auth.uid() and status = 'won');
+  end if;
+  if now() < c.starts_at then return false; end if;
+  select count(*) into n_players from players where challenge_code = p_code;
+  select * into top from players where challenge_code = p_code order by survived_min desc, weight_lost asc limit 1;
+  if n_players < 2 or top.survived_min <= 0 then                       -- no winner possible
+    if now() >= c.ends_at then
+      update players set status = 'evac', exit_reason = reason, updated_at = now() where challenge_code = p_code and status = 'in';
+    end if;
+    return false;
+  end if;
+  select count(*) into n_tops from players where challenge_code = p_code and survived_min = top.survived_min and weight_lost = top.weight_lost;
+  if now() < c.ends_at then
+    select count(*), coalesce(bool_or(user_id = top.user_id), false) into n_in, top_in from players where challenge_code = p_code and status = 'in';
+    if not (n_in = 0 or (n_in = 1 and n_tops = 1 and top_in)) then return false; end if;
+  else
+    update players set status = 'evac', exit_reason = reason, updated_at = now()
+      where challenge_code = p_code and status = 'in'
+        and not (survived_min = top.survived_min and weight_lost = top.weight_lost);
+  end if;
+  update players set status = 'won', updated_at = now()
+    where challenge_code = p_code and survived_min = top.survived_min and weight_lost = top.weight_lost;
+  return exists (select 1 from players where challenge_code = p_code and user_id = auth.uid() and status = 'won');
+end $$;
+revoke all on function public.claim_win(text) from public, anon;
+grant execute on function public.claim_win(text) to authenticated;

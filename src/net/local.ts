@@ -108,8 +108,13 @@ export class LocalBackend implements Backend {
     if (!me || !c) return false;
     const now = Date.now();
     const w = decideWinners(list, now, c.startsAt, c.endsAt);
-    if (!w.length) return false;
     let changed = false;
+    if (!w.length) {
+      // No winner can be decided (one player, or nobody played): the week still ends for everyone (issue #15).
+      if (now >= c.endsAt) for (const p of list) if (p.status === 'in') { p.status = 'evac'; p.exitReason = DEADLINE_REASON; p.updatedAt = now; changed = true; }
+      if (changed) this.store(db);
+      return false;
+    }
     // The week is over: anyone still out there is evacuated at the deadline.
     if (now >= c.endsAt) for (const p of list) if (p.status === 'in' && !w.includes(p)) { p.status = 'evac'; p.exitReason = DEADLINE_REASON; p.updatedAt = now; changed = true; }
     for (const p of w) if (p.status !== 'won') { p.status = 'won'; p.updatedAt = now; changed = true; }
