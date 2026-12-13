@@ -35,6 +35,9 @@ button.danger { background: #8a2e24; }
 .kit-item:hover { background: rgba(255, 255, 255, 0.04); }
 .kit-item .nm { font-weight: 600; }
 .kit-item .ds { grid-column: 2; font-size: 0.78rem; color: var(--dim); }
+.kit-item .ds .pro, .kit-item .ds .con { display: block; padding-left: 1.1em; text-indent: -1.1em; }
+.kit-item .ds .pro::before { content: '+ '; color: #8fc27a; font-weight: 700; }
+.kit-item .ds .con::before { content: '\2212  '; color: #d9733a; font-weight: 700; }
 .kit-item:has(input:checked) { background: rgba(217, 115, 58, 0.18); }
 .kit-foot { position: sticky; bottom: 0; display: flex; gap: 16px; align-items: center; justify-content: space-between; background: var(--panel); padding: 10px 14px; border-radius: 8px; border: 1px solid var(--line); }
 #kit-count { font-size: 1.3rem; font-weight: 700; }
@@ -181,6 +184,8 @@ body.touch .prompt span[data-k] { padding: 4px 2px; }
   .kit-grid { grid-template-columns: 1fr; }
   .kit-foot { flex-wrap: wrap; gap: 8px; padding: 8px 10px; }
   .kit-foot .big { width: 100%; }
+  .kit-foot .kit-sum { flex-basis: 100%; }
+  .kit-foot .kit-sum > span { display: inline; }
   .screen { padding: 12px; align-items: flex-start; }
   .board { overflow-x: auto; }
   .board table { font-size: 0.8rem; }

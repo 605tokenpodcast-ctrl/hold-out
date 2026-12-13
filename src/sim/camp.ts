@@ -77,7 +77,7 @@ export function structureActions(g: Game, st: Structure): Action[] {
     }
     if (g.has('journal') && !g.s.dayFlags.used.includes('journal') && g.hour >= 16) {
       out.push(g.act('write', 'Write in your journal', 30, 1, () => {
-        g.s.dayFlags.used.push('journal'); g.comfort('journal', 7); g.log('You write about the day and about home. It helps.', 'good');
+        g.s.dayFlags.used.push('journal'); g.comfort('journal', 7, B.JOURNAL_FADE); g.log('You write about the day and about home. It helps.', 'good');
       }));
     }
   }
@@ -194,25 +194,40 @@ export function costOf(g: Game, r: Recipe): Record<string, number> {
 }
 
 export function craftOptions(g: Game): Action[] {
-  const knife = g.has('knife') || g.has('multitool');
+  // Anything with a small, sharp edge can carve: the knife quickest, then the multi-tool or the hatchet.
+  const knife = g.has('knife') || g.has('multitool') || g.has('hatchet');
+  const rope = !g.has('paracord') && g.has('rope'); // paracord cuts quick and any time; heavy rope is unlaid slowly
   // Chores go quicker sitting in your shelter, slower out in the rain and snow (owner, Dec 13).
   const pace = g.craftPace(), m = (n: number) => Math.round(n * pace);
   return [
     g.act('cordage', 'Twist bark cordage (3 bark)', m(30), 1.2, () => { g.spend({ bark: 3 }); g.gain('cordage', 1); g.log('+1 cordage.'); }, g.count('bark') < 3 ? 'Needs 3 birch bark' : undefined),
-    g.act('paracord', `Cut cordage from your ${g.has('paracord') ? 'paracord' : 'rope'} (${g.s.gear.cord} left)`, 5, 1, () => {
+    g.act('paracord', rope ? `Unlay 3 cordage from your rope (${g.s.gear.cord} left)` : `Cut cordage from your paracord (${g.s.gear.cord} left)`, rope ? m(B.ROPE_CUT_MIN) : 5, 1, () => {
       const n = Math.min(3, g.s.gear.cord);
       g.s.gear.cord -= n; g.gain('cordage', n); g.s.dayFlags.used.push('cut-cord');
       g.log(g.s.gear.cord ? `+${n} cordage.` : `+${n} cordage. That's the last of it.`);
-    }, !(g.has('paracord') || g.has('rope')) ? 'Needs paracord or rope' : g.s.gear.cord <= 0 ? 'All used up. Twist bark cordage instead' : g.s.dayFlags.used.includes('cut-cord') ? 'Once a day, to make it last' : undefined),
+    }, !(g.has('paracord') || g.has('rope')) ? 'Needs paracord or rope' : g.s.gear.cord <= 0 ? 'All used up. Twist bark cordage instead'
+      : rope && g.s.dayFlags.used.includes('cut-cord') ? 'Unlaying rope is slow work: once a day' : undefined),
     g.act('sharpen', `Sharpen your blade (${g.s.gear.edge}% sharp)`, m(g.has('stone') ? 15 : 30), 1.2, () => { g.s.gear.edge = 100; g.log('Your edge is keen again.', 'good'); },
       !(g.has('axe') || g.has('saw') || g.has('hatchet')) ? 'No blade to sharpen' : g.s.gear.edge >= 95 ? 'Already sharp' : !g.has('stone') && g.count('stone') < 1 ? 'Needs a stone (gather some from rocks)' : undefined),
     g.act('spear', 'Carve a fishing spear', m(g.has('knife') ? 40 : 60), 1.5, () => { g.spend({ stick: 1 }); g.gain('spear', 1); g.log('Carved a three-pronged fishing spear.'); },
-      !knife ? 'Needs a knife or multi-tool' : g.count('stick') < 1 ? 'Needs 1 stick' : g.count('spear') > 0 ? 'You already have one' : undefined),
+      !knife ? 'Needs a knife, multi-tool or hatchet' : g.count('stick') < 1 ? 'Needs 1 stick' : g.count('spear') > 0 ? 'You already have one' : undefined),
     g.act('snowshoes', 'Make snowshoes (6 sticks, 2 cordage)', m(180), 1.5, () => { g.spend({ stick: 6, cordage: 2 }); g.gain('snowshoes', 1); g.log('Made a pair of snowshoes. Deep snow is easier now.', 'good'); },
       g.count('snowshoes') > 0 ? 'You already have a pair' : !g.canAfford({ stick: 6, cordage: 2 }) ? 'Needs 6 sticks and 2 cordage' : undefined),
     ...g.remedyOptions(),
     ...g.saltOption(),
+    ...patchOption(g),
   ];
+}
+
+  /** The multi-tool's awl and pliers patch a storm-torn tarp with a little cordage. */
+function patchOption(g: Game): Action[] {
+  if (!g.has('multitool') || !g.has('tarp') || g.s.gear.tarp >= 100) return [];
+  const pace = g.craftPace();
+  return [g.act('patch', `Patch your tarp with the multi-tool (${g.s.gear.tarp}% whole, 1 cordage)`, Math.round(40 * pace), 1.2, () => {
+    g.spend({ cordage: 1 });
+    g.s.gear.tarp = Math.min(100, g.s.gear.tarp + B.TARP_PATCH);
+    g.log(`You stitch the torn tarp with the awl and some cordage. It's ${g.s.gear.tarp}% whole again.`, 'good');
+  }, g.s.gear.tarp <= 0 ? 'Shredded past patching' : g.count('cordage') < 1 ? 'Needs 1 cordage' : undefined)];
 }
 
   /** Salt-curing keeps fish and meat through any weather and away from the bear's nose (issue #12). */

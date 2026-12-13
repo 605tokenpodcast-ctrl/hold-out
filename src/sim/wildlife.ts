@@ -54,7 +54,7 @@ export function landFish(g: Game, roll: Roll, fromNet = false) {
 }
 
   /** Hunting odds right here, right now (issue #11): tracks, light, weather and noise. */
-export function huntOdds(g: Game): { big: number; small: number; tracks: boolean; light: string; noisy: boolean } {
+export function huntOdds(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : 'sling'): { big: number; small: number; tracks: boolean; light: string; noisy: boolean } {
   const day = g.day;
   const chunk = g.chunkOf(g.tx, g.ty);
   const tracks = g.tracksIn(chunk) || g.tracksIn(chunk, day - 1);
@@ -67,16 +67,16 @@ export function huntOdds(g: Game): { big: number; small: number; tracks: boolean
   const weather = w === 'snow' ? 1.2 : w === 'wind' ? 0.6 : w === 'rain' ? 0.8 : w === 'blizzard' ? 0 : 1;
   const noisy = g.s.minute < (g.s.noiseUntil ?? 0);
   const quiet = noisy ? 0.5 : 1;
-  const bow = g.has('bow');
+  const bow = weapon === 'bow';
   const big = bow && day < 36 ? (tracks ? B.BIG_GAME_TRACKS : B.BIG_GAME_NO_TRACKS) * time * weather * quiet : 0;
   const winterBirds = day >= 26 ? 0.05 : 0;
   const small = ((bow ? B.SMALL_GAME_BOW : B.SMALL_GAME_SLING) + winterBirds) * Math.sqrt(time * weather * quiet);
   return { big, small, tracks, light: dark ? 'too dark' : golden ? 'good light' : '', noisy };
 }
 
-export function hunt(g: Game) {
+export function hunt(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : 'sling') {
   const day = g.day;
-  const odds = g.huntOdds();
+  const odds = g.huntOdds(weapon);
   const roll = g.shared('hunt', ANYWHERE);
   if (roll() < odds.big) {
     const moose = roll() < 0.25;
@@ -103,6 +103,9 @@ export function hunt(g: Game) {
     g.morale(5);
     g.log(`Got a ${bird} (${k} cal).`, 'good');
     g.event(`got a ${bird}`);
+  } else if (weapon === 'sling') {
+    g.morale(-1);
+    g.log('An hour with the slingshot and nothing to show for it.');
   } else {
     g.morale(-2);
     g.log('Three hours stalking the woods and nothing to show for it.');
@@ -270,9 +273,10 @@ export function nightEvents(g: Game) {
   const perishable = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + (g.s.inv[k] ?? 0), 0);
   // A cache only guards the food if it's near where you spend the night.
   const cache = g.s.structures.find((st) => st.type === 'cache' && st.built && Math.hypot(st.x + 0.5 - g.s.x, st.y + 0.5 - g.s.y) <= B.CACHE_REACH);
-  const dried = ['fish_dried', 'meat_dried', 'trailmix', 'pemmican', 'bars', 'bannock'].reduce((a, k) => a + (g.s.inv[k] ?? 0), 0);
+  // Energy bars are sealed in foil: the mice can't get at them.
+  const dried = ['fish_dried', 'meat_dried', 'trailmix', 'pemmican', 'bannock'].reduce((a, k) => a + (g.s.inv[k] ?? 0), 0);
   if (!cache && dried > 300 && g.rng.chance(0.08)) {
-    for (const k of ['fish_dried', 'meat_dried', 'trailmix', 'pemmican', 'bars', 'bannock']) g.s.inv[k] = Math.floor((g.s.inv[k] ?? 0) * 0.85);
+    for (const k of ['fish_dried', 'meat_dried', 'trailmix', 'pemmican', 'bannock']) g.s.inv[k] = Math.floor((g.s.inv[k] ?? 0) * 0.85);
     g.morale(-4);
     g.log('Mice got into your food in the night. A raised cache would stop them.', 'bad');
   }
@@ -288,7 +292,9 @@ export function nightEvents(g: Game) {
   // The bear follows its nose: the more fresh meat and fish around camp, the likelier a visit.
   const nearKill = cc && Math.hypot(cc.x - g.s.x, cc.y - g.s.y) < 10 ? cc.kcal * 0.5 : 0;
   const smell = perishable + nearKill;
-  if (day < 26 && smell > 700 && !cache && g.rng.chance(Math.min(0.35, 0.04 + smell / 15000))) {
+  // The harmonica by the fire this evening keeps it off.
+  const music = g.s.musicAt !== undefined && g.s.minute - g.s.musicAt < B.MUSIC_BEAR_MIN;
+  if (day < 26 && smell > 700 && !cache && !music && g.rng.chance(Math.min(0.35, 0.04 + smell / 15000))) {
     const fire = g.s.structures.some((st) => st.type === 'campfire' && st.fuel > 0 && Math.hypot(st.x - g.s.x, st.y - g.s.y) < 4);
     if (!fire && g.rng.chance(0.12)) {
       g.leave('evac', 'A bear came into camp after your food and charged. You hit the SOS button.');

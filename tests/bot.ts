@@ -116,9 +116,9 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
     return false;
   };
   const craft = (id: string) => { const a = g.craftOptions().find((x) => x.id === id && !x.disabled); if (a) a.run(); return !!a; };
-  /** Cordage from the paracord (once a day), then twisted from birch bark. */
+  /** Cordage from the paracord (any time) or rope (once a day), then twisted from birch bark. */
   const cordage = (n: number) => {
-    craft('paracord');
+    for (let k = 0; k < 10 && g.count('cordage') < n && craft('paracord'); k++);
     for (let k = 0; k < 20 && g.count('cordage') < n && !g.s.exit; k++) {
       if (g.count('bark') < 3) { if (!harvest(['birch'], 'bark')) return false; continue; }
       if (!craft('cordage')) return false;
@@ -322,7 +322,9 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
     }
     // Food: fish.
     const water = g.waterNear();
-    if (find('fish') || (g.lakeFrozen() && !g.iceHoleNear())) {
+    // Without an axe or hatchet there's no getting through the ice: stay off it.
+    const iceTool = g.has('axe') || g.has('hatchet');
+    if (find('fish') || (g.lakeFrozen() && !g.iceHoleNear() && iceTool)) {
       if (g.lakeFrozen() && !g.iceHoleNear() && find('shorehole')) {
         // Thin ice: chop a hole from the bank (dry off by the fire if the shelf gives way).
         find('shorehole')!.run();

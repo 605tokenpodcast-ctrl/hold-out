@@ -98,6 +98,16 @@ export function fireActions(g: Game, st: Structure): Action[] {
       }, g.count('water') < 1 || g.count('bough') < 2 ? 'Needs 1 L of clean water and 2 spruce boughs' : MEDICAL.remedyWait(g, 'tea') ?? coalsShort(Math.round(30 * slow))));
     }
   }
+  // No pot: the frying pan boils a litre at a time, but can't carry water, so only by open water or on snow.
+  else if (g.has('pan')) {
+    const byLake = (g.waterNear() !== null && !g.lakeFrozen()) || (g.creekNear() && iceState(g.day) !== 'solid') || g.iceHoleNear();
+    const snow = snowCover(g.day) > 0.2;
+    const src = byLake ? 'lake' : snow ? 'snow' : null;
+    const mins = Math.round(B.PAN_BOIL[src === 'snow' ? 1 : 0] * slow);
+    out.push(g.act('boil', (src === 'snow' ? 'Melt and boil snow in your pan (1 L)' : 'Boil lake water in your pan (1 L)') + on, mins, 1.2, () => {
+      g.gain('water', 1); g.log('+1 L of clean water.');
+    }, !src ? 'The pan can\'t carry water: boil it at a fire by the water' : g.count('water') >= 6 ? 'You can only carry 6 L' : coalsShort(mins)));
+  }
   if (!live) return out;
   const rack = g.s.structures.find((o) => o.type === 'rack' && o.built && Math.hypot(o.x - st.x, o.y - st.y) <= 3);
   const smokeable = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + g.count(k), 0);
@@ -118,12 +128,14 @@ export function fireActions(g: Game, st: Structure): Action[] {
       g.log(`Smoked ${(fish + meat).toLocaleString()} calories. It will keep through the winter.${left ? ` ${left.toLocaleString()} still to do.` : ''}`, 'good');
     }));
   }
-  for (const c of ['harmonica', 'cards']) {
-    if (g.has(c) && !g.s.dayFlags.used.includes(c)) {
-      out.push(g.act(c, c === 'harmonica' ? 'Play the harmonica by the fire' : 'Play solitaire by the fire', 30, 1, () => {
-        g.s.dayFlags.used.push(c); g.comfort(c, 8); g.log(c === 'harmonica' ? 'You play every song you know twice.' : 'You win a game of solitaire. Small victories.', 'good');
-      }));
-    }
+  // The harmonica needs a fire to play by. Its noise keeps the bear off tonight, and spooks the game nearby.
+  if (g.has('harmonica') && !g.s.dayFlags.used.includes('harmonica')) {
+    out.push(g.act('harmonica', 'Play the harmonica by the fire', 30, 1, () => {
+      g.s.dayFlags.used.push('harmonica'); g.comfort('harmonica', 8);
+      g.s.musicAt = g.s.minute;
+      g.s.noiseUntil = Math.max(g.s.noiseUntil ?? 0, g.s.minute + B.MUSIC_NOISE);
+      g.log('You play every song you know twice. Nothing big will come near camp tonight, but the game nearby has gone quiet.', 'good');
+    }));
   }
   return out;
 }

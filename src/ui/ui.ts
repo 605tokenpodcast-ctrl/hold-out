@@ -39,10 +39,11 @@ function fmtMinutes(m: number): string {
 function plural(n: number, w: string): string { return `${n} ${w}${n === 1 ? '' : 's'}`; }
 function recipeName(t: StructureType): string { return recipe(t).name.toLowerCase(); }
 const RECOMMENDED = ['axe', 'knife', 'pot', 'line', 'net', 'snare', 'tarp', 'paracord', 'bag', 'pemmican'];
+/** Picks that overlap: a note on what each one still adds, so a second slot is a choice, not a mistake. */
 const OVERLAPS = [
-  { ids: ['axe', 'saw', 'hatchet'], note: 'You only need one tree-felling tool (axe, saw or hatchet).' },
-  { ids: ['paracord', 'rope'], note: 'Paracord and rope do the same job.' },
-  { ids: ['knife', 'multitool'], note: 'The multi-tool already counts as a knife.' },
+  { ids: ['axe', 'saw'], note: 'With a saw and an axe, you fell trees with the saw and keep the axe for ice holes.' },
+  { ids: ['saw', 'hatchet'], note: 'With a saw and a hatchet, you fell trees with the saw and use the hatchet for ice and deadfall.' },
+  { ids: ['axe', 'hatchet'], note: 'The axe fells your trees; the hatchet adds carving and deadfall.' },
   { ids: ['ferro2', 'matches'], note: 'You already get a ferro rod. One extra fire starter is plenty.' },
   { ids: ['bag', 'blanket'], note: 'A bag and a blanket stack, but that is a lot of slots for sleep.' },
 ];
@@ -215,7 +216,7 @@ export class Ui {
           <div class="kit-tools"><button id="kback">Back</button><button id="kpreset">Use a recommended kit</button><button id="kclear">Clear</button></div>
           <div class="kit-grid">
             ${cats.map((c) => `<div class="kit-cat"><h3>${c}</h3>${KIT.filter((k) => k.category === c).map((k) => `
-              <label class="kit-item" title="${esc(k.desc)}"><input type="checkbox" value="${k.id}"><span class="nm">${esc(k.name)}</span><span class="ds">${esc(k.desc)}</span></label>`).join('')}</div>`).join('')}
+              <label class="kit-item" title="${esc(k.desc)}"><input type="checkbox" value="${k.id}"><span class="nm">${esc(k.name)}</span><span class="ds"><span class="pro">${esc(k.pro)}</span><span class="con">${esc(k.con)}</span></span></label>`).join('')}</div>`).join('')}
           </div>
           <div class="kit-foot">
             <div class="kit-sum"><span id="kit-count">0 / ${KIT_SIZE}</span> <span id="kit-picked" class="small"></span><div id="kit-warn" class="warnc small"></div></div>

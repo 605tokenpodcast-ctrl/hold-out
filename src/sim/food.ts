@@ -35,6 +35,9 @@ export function eat(g: Game, res: string): void {
   if (variety) used.push('ate:' + res);
   const kinds = used.filter((u) => u.startsWith('ate:')).length;
   g.morale(def.food?.raw ? 0 : (hot ? 3 : 0) + (variety && kinds >= 2 && kinds <= 3 ? 1 : 0));
+  // Kit rations each have their own perk: chocolate in the trail mix, quick sugar in the bars.
+  if (res === 'trailmix') g.morale(k * B.TRAILMIX_MORALE);
+  if (res === 'bars' && v.core < 98) v.core = Math.min(98.6, v.core + k * B.BAR_WARMTH);
   const risk = def.food?.risky ?? 0;
   if (risk && g.rng.chance(risk * (k / 800))) g.sick(res === 'mushrooms' ? 'That mushroom was a mistake. Your gut is churning.' : 'Raw food. Your gut is churning.');
   else g.log(`Ate ${k} calories of ${def.name.toLowerCase()}.`);

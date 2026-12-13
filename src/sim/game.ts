@@ -235,6 +235,8 @@ export class Game {
       t += w;
       parts.push(`${recipe(shelter.type).name} +${w}`);
       if (this.has('shovel') && snowCover(this.day) > 0.4) { t += 5; parts.push('snow banking +5'); }
+      // Awake in your shelter, the wool blanket goes round your shoulders.
+      if (!sleeping && this.has('blanket')) { t += B.BLANKET_AWAKE; parts.push(`blanket +${B.BLANKET_AWAKE}`); }
     } else {
       const wc = windChill(c.weather);
       if (wc) { t += wc; parts.push(`wind ${wc}`); }
@@ -256,7 +258,8 @@ export class Game {
     if (wetPenalty > 0) { t -= wetPenalty; parts.push(`wet -${wetPenalty}`); }
     if (sleeping) {
       let s = 0;
-      if (this.has('bag')) s += 18;
+      // A sleeping bag loses its loft when you crawl in wet; wool keeps its warmth damp.
+      if (this.has('bag')) s += 18 - Math.round(this.s.survivor.wetness * B.BAG_WET_LOSS);
       if (this.has('blanket')) s += 10;
       if (this.has('pad')) s += 8;
       else if (!shelter) { s -= 6; } // cold ground
@@ -516,6 +519,11 @@ export class Game {
     return st.tarped && st.type === 'aframe' ? [base[0] * B.TARP_HOLD, base[1]] : base;
   }
 
+  /** The tool you fell trees with: the saw when you have one (more logs, safer), then the axe, then the hatchet. */
+  fellTool(): B.FellTool | null {
+    return this.has('saw') ? 'saw' : this.has('axe') ? 'axe' : this.has('hatchet') ? 'hatchet' : null;
+  }
+
   /** Calories you get out of a catch: a real knife wastes less (review #3). */
   dressed(kcal: number): number {
     return Math.round(kcal * (this.has('knife') ? B.KNIFE_YIELD : 1));
@@ -712,10 +720,10 @@ export class Game {
     this.onObjects?.(o.id);
   }
   /** Comforts lift morale less each time you lean on them. */
-  comfort(key: string, base: number) {
+  comfort(key: string, base: number, fade = 0.88) {
     const n = this.s.comfortUses[key] ?? 0;
     this.s.comfortUses[key] = n + 1;
-    this.morale(Math.max(1, base * Math.pow(0.88, n)));
+    this.morale(Math.max(1, base * Math.pow(fade, n)));
   }
   /** Mark the map around you as seen (about 10 tiles). */
   explore() {
@@ -804,9 +812,10 @@ export class Game {
   actionsHere(): Action[] {
     const out: Action[] = [];
     const day = this.day;
-    const fellTool = this.has('axe') ? 'axe' : this.has('saw') ? 'saw' : this.has('hatchet') ? 'hatchet' : null;
+    const fellTool = this.fellTool();
+    const tool = fellTool ?? 'axe';
     const dull = 1 + (100 - this.s.gear.edge) / 200; // a dull edge takes up to 50% longer
-    const fellBase = (fellTool === 'axe' ? 60 : fellTool === 'saw' ? 75 : 100) * (this.has('stone') ? 0.8 : 1) * dull;
+    const fellBase = B.FELL_MIN[tool] * (this.has('stone') ? 0.8 : 1) * dull;
     const seen = new Set<string>();
 
     for (const o of this.objectsNear()) {
@@ -816,16 +825,18 @@ export class Game {
         case 'spruce':
         case 'birch': {
           const nm = o.type === 'spruce' ? 'spruce' : 'birch';
-          out.push(this.act('fell', `Fell ${nm} tree`, fellBase, 3, () => {
+          const logs = B.FELL_LOGS[tool];
+          out.push(this.act('fell', `Fell ${nm} tree`, fellBase, B.FELL_WORK[tool], () => {
             this.deplete(o);
-            this.gain('log', 4); this.gain('stick', 3);
+            this.gain('log', logs); this.gain('stick', 3);
             if (o.type === 'birch') this.gain('bark', 2); else this.gain('bough', 6);
             this.s.stats.treesFelled++;
-            this.s.gear.edge = Math.max(0, this.s.gear.edge - B.EDGE_PER_TREE);
-            if (this.s.gear.edge <= 40 && this.s.gear.edge + B.EDGE_PER_TREE > 40) this.log('Your blade is getting dull. Sharpen it on a stone.', 'warn');
-            this.maybeCut(this.s.gear.edge < 40 ? 0.04 : 0.02);
-            this.s.noiseUntil = this.s.minute + 180;
-            this.log(`Felled a ${nm}: +4 logs, +3 sticks${o.type === 'birch' ? ', +2 bark' : ', +6 boughs'}.`);
+            const wear = B.FELL_DULL[tool];
+            this.s.gear.edge = Math.max(0, this.s.gear.edge - wear);
+            if (this.s.gear.edge <= 40 && this.s.gear.edge + wear > 40) this.log(`Your ${tool === 'saw' ? 'saw blade' : tool} is getting dull. Sharpen it on a stone.`, 'warn');
+            this.maybeCut(B.FELL_CUT[tool] * (this.s.gear.edge < 40 ? 2 : 1));
+            this.s.noiseUntil = Math.max(this.s.noiseUntil ?? 0, this.s.minute + B.FELL_NOISE[tool]);
+            this.log(`Felled a ${nm}${tool === 'saw' ? ' and sawed it into clean rounds' : ''}: +${logs} logs, +3 sticks${o.type === 'birch' ? ', +2 bark' : ', +6 boughs'}.`);
           }, fellTool ? undefined : 'Needs an axe, saw or hatchet'));
           if (o.type === 'spruce') {
             out.push(this.act('boughs', 'Cut spruce boughs', 20, 2, () => { this.gain('bough', 4); this.log('+4 spruce boughs.'); }));
@@ -835,12 +846,15 @@ export class Game {
           break;
         }
         case 'deadfall':
-          out.push(this.act('deadfall', 'Gather deadfall', 20, 2, () => {
+          out.push(this.act('deadfall', this.has('hatchet') ? 'Limb and buck deadfall with the hatchet' : 'Gather deadfall', 20, 2, () => {
             this.deplete(o);
-            this.gain('stick', 4);
-            const log = this.rng.chance(0.35);
+            // A hatchet limbs and bucks the fallen trunk: always a log, and more sticks.
+            const hatchet = this.has('hatchet');
+            const sticks = hatchet ? 6 : 4;
+            this.gain('stick', sticks);
+            const log = hatchet || this.rng.chance(0.35);
             if (log) this.gain('log', 1);
-            this.log(`+4 sticks${log ? ', +1 log' : ''}.`);
+            this.log(`+${sticks} sticks${log ? ', +1 log' : ''}.`);
           }));
           break;
         case 'bush':
@@ -880,11 +894,19 @@ export class Game {
       const deep = snowCover(day) > 0.6;
       out.push(this.act('moss', 'Gather moss', deep ? 40 : 20, 2, () => { this.gain('moss', 4); this.log('+4 moss for chinking and bedding.'); }));
     }
-    if ((t === Tile.Forest || t === Tile.Meadow || t === Tile.Bog) && (this.has('bow') || this.has('slingshot'))) {
-      const h = this.huntOdds();
-      const notes = [h.tracks ? 'fresh tracks' : '', h.light, h.noisy ? 'you\'ve been noisy' : ''].filter(Boolean).join(', ');
-      out.push(this.act('hunt', `Hunt with the ${this.has('bow') ? 'bow' : 'slingshot'} (${notes ? notes + ', ' : ''}${Game.odds(h.small)})`, 180, 2, () => this.hunt(),
-        this.climate.weather === 'blizzard' ? 'Nothing moves in a blizzard' : undefined));
+    if (t === Tile.Forest || t === Tile.Meadow || t === Tile.Bog) {
+      const blizzard = this.climate.weather === 'blizzard' ? 'Nothing moves in a blizzard' : undefined;
+      if (this.has('bow')) {
+        const h = this.huntOdds('bow');
+        const notes = [h.tracks ? 'fresh tracks' : '', h.light, h.noisy ? 'you\'ve been noisy' : ''].filter(Boolean).join(', ');
+        out.push(this.act('hunt', `Hunt with the bow (${notes ? notes + ', ' : ''}${Game.odds(h.small)})`, 180, 2, () => this.hunt('bow'), blizzard));
+      }
+      // The slingshot: a quick hour after grouse and squirrels, easy to fit between chores.
+      if (this.has('slingshot')) {
+        const h = this.huntOdds('sling');
+        const notes = [h.light, h.noisy ? 'you\'ve been noisy' : ''].filter(Boolean).join(', ');
+        out.push(this.act('sling', `Hunt small game with the slingshot (${notes ? notes + ', ' : ''}${Game.odds(h.small)})`, B.SLING_MIN, 1.5, () => this.hunt('sling'), blizzard));
+      }
     }
     // A kill too big to carry in one go.
     const cc = this.s.carcass;
@@ -970,6 +992,13 @@ export class Game {
     for (const st of this.structuresNear()) out.push(...this.structureActions(st));
     const shelter = this.shelterHere();
     if (shelter && this.stormy()) out.push(this.waitAction());
+    // Cards need no fire: a game of solitaire anywhere you have shelter or a fire, storm days included.
+    const fire = this.fireNear(3.2);
+    if (this.has('cards') && !this.s.dayFlags.used.includes('cards') && (shelter || fire)) {
+      out.push(this.act('cards', `Play solitaire ${shelter ? 'in your shelter' : 'by the fire'}`, 30, 1, () => {
+        this.s.dayFlags.used.push('cards'); this.comfort('cards', 8); this.log('You win a game of solitaire. Small victories.', 'good');
+      }));
+    }
 
     return out;
   }

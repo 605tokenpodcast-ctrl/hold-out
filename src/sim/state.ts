@@ -138,6 +138,8 @@ export interface GameState {
   tracks?: { chunk: number; day: number } | null;
   /** Game is spooked by your noise until this minute (felling trees, chopping). */
   noiseUntil?: number;
+  /** When you last played the harmonica: the bear keeps away for a while after. */
+  musicAt?: number;
   /**
    * Replay log: every input from outside the sim, in order, so the server can re-run the game
    * and check the result. Only runs started with logging have one (older saves can't be checked).
@@ -222,7 +224,7 @@ function startingGear(kit: string[]): Record<string, number> {
   return {
     matches: kit.includes('matches') ? 30 : 0, hooks: kit.includes('line') ? 10 : 0, snarewire: kit.includes('snare') ? 8 : 0,
     // Cordage you can still cut from paracord or rope.
-    cord: (kit.includes('paracord') ? 24 : 0) + (kit.includes('rope') ? 30 : 0),
+    cord: (kit.includes('paracord') ? 24 : 0) + (kit.includes('rope') ? 40 : 0),
     nets: kit.includes('net') ? 1 : 0,
     edge: 100,
     tarp: kit.includes('tarp') ? 100 : 0,

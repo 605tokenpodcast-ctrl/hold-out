@@ -15,6 +15,7 @@ const GOLDEN: Record<number, string> = {
   2: 'f8d44eb1',
   3: 'c4717ba3', // review suggestions: kit effects, freezing ice holes, hunting odds, shared catch luck
   4: 'bc03d689', // shelter life: wait out the storm, crafting quicker indoors and slower in bad weather
+  5: '1abae54f', // every kit pick has a pro and a con: saw and hatchet trades, multi-tool, rope, pan, slingshot, rations, bedding, comforts
 };
 
 function fnv(text: string): string {

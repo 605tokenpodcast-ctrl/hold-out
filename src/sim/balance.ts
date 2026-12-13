@@ -56,7 +56,16 @@ export const PHOTO_MORALE = 2;        // a repeat (once a day)
 export const FISH_RATE_BY_PHASE = [0.42, 0.32, 0.2, 0.1]; // late fall, first freeze, freeze-up, deep winter
 
 // Gear wear
-export const EDGE_PER_TREE = 8;               // % sharpness lost per tree felled
+// Felling tools (owner, Dec 13: every kit pick needs a real pro and a real con).
+// The axe is fastest per tree but hard, risky and loud; the saw cuts clean rounds (more logs per tree),
+// steadily, safely and quietly but can't touch ice; the hatchet is slow on trees but light, handy and safer.
+export type FellTool = 'axe' | 'saw' | 'hatchet';
+export const FELL_MIN: Record<FellTool, number> = { axe: 60, saw: 80, hatchet: 80 };
+export const FELL_WORK: Record<FellTool, number> = { axe: 3, saw: 2, hatchet: 2.5 }; // activity while felling
+export const FELL_LOGS: Record<FellTool, number> = { axe: 4, saw: 5, hatchet: 4 };
+export const FELL_DULL: Record<FellTool, number> = { axe: 8, saw: 4, hatchet: 8 };  // % sharpness lost per tree
+export const FELL_CUT: Record<FellTool, number> = { axe: 0.03, saw: 0.005, hatchet: 0.02 }; // cut chance per tree, doubled when dull
+export const FELL_NOISE: Record<FellTool, number> = { axe: 180, saw: 60, hatchet: 120 }; // minutes the game stays spooked
 export const CACHE_REACH = 12;                // a food cache guards your food only within this many tiles of where you sleep
 export const TARP_PER_STORM = 35;             // % tarp lost when a storm wrecks the lean-to
 
@@ -85,7 +94,8 @@ export const BIG_GAME_TRACKS = 0.13;          // per hunt, with fresh tracks (wa
 export const BIG_GAME_NO_TRACKS = 0.012;
 export const TRACK_DENSITY = 0.2;             // share of fog chunks holding fresh tracks on a given day (was 0.14, review #2)
 export const SMALL_GAME_BOW = 0.34;           // grouse/ptarmigan per hunt with a bow, before light and weather (was 0.28, review #2)
-export const SMALL_GAME_SLING = 0.2;
+export const SMALL_GAME_SLING = 0.2;           // per 1 h slingshot hunt near camp: small game only, but quick to fit in
+export const SLING_MIN = 60;
 export const CARRY_KCAL = 8000;               // meat you can pack out per trip
 export const SMOKE_BATCH = 6000;              // calories per 4 h smoking batch
 export const SALT_BATCH = 3000;
@@ -120,3 +130,15 @@ export const WEAR_STORM_RISK = 60;            // neglected shelters past this ca
 export function oddsWord(p: number): string {
   return p >= 0.35 ? 'good' : p >= 0.2 ? 'fair' : p >= 0.1 ? 'slow' : 'poor';
 }
+
+// Kit tradeoffs (owner, Dec 13).
+export const TARP_PATCH = 35;                 // % tarp a multi-tool patch restores (one storm's worth)
+export const ROPE_CUT_MIN = 15;               // unlaying 3 cordage from heavy rope (paracord: 5 min, any time)
+export const PAN_BOIL: [number, number] = [15, 25]; // minutes to boil 1 L in the pan: lake water, snow
+export const BAG_WET_LOSS = 0.1;              // sleeping bag loses this many °F per point of wetness (soaked: +8 instead of +18)
+export const BLANKET_AWAKE = 3;               // wool blanket wrapped round you in your shelter, awake
+export const TRAILMIX_MORALE = 1 / 400;       // morale per calorie of trail mix (4,000 cal: +10 in all)
+export const BAR_WARMTH = 0.6 / 500;          // °F of core warmth per calorie of energy bar eaten while chilled
+export const MUSIC_BEAR_MIN = 720;            // the harmonica keeps the bear off for this long
+export const MUSIC_NOISE = 120;               // and spooks game nearby this long
+export const JOURNAL_FADE = 0.96;             // journal's lift wears thin this slowly (other comforts: 0.88 a use)
