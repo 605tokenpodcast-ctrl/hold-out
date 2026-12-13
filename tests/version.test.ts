@@ -18,6 +18,7 @@ const GOLDEN: Record<number, string> = {
   5: '1abae54f', // every kit pick has a pro and a con: saw and hatchet trades, multi-tool, rope, pan, slingshot, rations, bedding, comforts
   6: '636518da', // #29: cabin fever on storm waits, sparks and smoke in bough shelters, Wait greyed out when too cold or thirsty
   7: '4620006f', // #30-#43: 160-tile map with build sites, metabolism and weight pulls, winter food, vitamin C and fat
+  8: '573e9d0f', // #44 one free thin-ice step a day, #45 hunts roll on the odds shown, #46 bone hooks
 };
 
 function fnv(text: string): string {

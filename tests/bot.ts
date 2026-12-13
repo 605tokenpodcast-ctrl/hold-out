@@ -247,6 +247,8 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
         g.craftOptions().find((a) => a.id === 'pitch-dress' && !a.disabled)?.run();
       }
     }
+    // #46: once the steel hooks run low, carve bone ones from the catch (keep a few spare).
+    if (g.has('line') && g.s.gear.hooks + (g.s.gear.bonehooks ?? 0) < 3 && g.count('bone') >= 1 && craft('bonehook')) continue;
     // Shelter progression.
     const shelters = g.s.structures.filter((s) => ['debris', 'aframe', 'cabin', 'leanto'].includes(s.type));
     const unfinished = g.s.structures.find((s) => !s.built && s.type !== 'campfire');
@@ -370,7 +372,7 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
         a?.run(); goHome();
         if (a) continue;
       }
-      if (tips.length < 3 && g.s.gear.hooks > 0 && g.count('stick') >= 2 && tipTried !== g.day && h >= 8 && h < 16) {
+      if (tips.length < 3 && g.s.gear.hooks + (g.s.gear.bonehooks ?? 0) > 0 && g.count('stick') >= 2 && tipTried !== g.day && h >= 8 && h < 16) {
         tipTried = g.day;
         let placed = false;
         for (const [dx, dy] of [...RING1, ...RING2]) {

@@ -147,7 +147,7 @@ export function buildOptions(g: Game): Action[] {
     const cover = r.type === 'campfire' ? g.coverAt(g.tx, g.ty) : null;
     const inside = cover && (cover.type === 'aframe' || cover.type === 'cabin');
     // #42: a shelter's label reads the site before you commit.
-    const site = SHELTER_TYPES.includes(r.type) ? ` here: ${siteRead(siteProfile(g))}` : '';
+    const site = SHELTER_TYPES.includes(r.type) ? ` here: ${siteRead(siteProfile(g))}` : r.type === 'tipup' && g.s.gear.hooks <= 0 && (g.s.gear.bonehooks ?? 0) > 0 ? ' (bone hook)' : '';
     return {
       id: 'build-' + r.type,
       label: cover ? `${r.name} ${inside ? 'inside' : 'by'} your ${SHELTER_SHORT[cover.type]}${cover.type === 'cabin' ? ' (burns longer, warms it)' : inside ? ' (burns longer and warms it; mind the sparks)' : ' (out of the wind and rain; mind the sparks)'}` : r.name + site,
@@ -168,7 +168,10 @@ function build(g: Game, r: Recipe, first: number, quick: boolean) {
         if (r.type === 'gillnet' && g.s.gear.nets > 0) g.s.gear.nets--;
         const st: Structure = { id: g.s.nextStructId++, type: r.type, x: g.tx, y: g.ty, progress: 0, built: false, fuel: 0, lastCheck: g.s.minute };
         if (r.type === 'gillnet') { const w = g.netSpot()!; st.x = w.x; st.y = w.y; }
-        if (r.type === 'tipup') { const h = g.freeIceHole()!; st.x = h.x; st.y = h.y; g.s.gear.hooks--; }
+        if (r.type === 'tipup') {
+          const h = g.freeIceHole()!; st.x = h.x; st.y = h.y;
+          if (g.s.gear.hooks > 0) g.s.gear.hooks--; else { g.s.gear.bonehooks--; st.bone = true; } // steel first (#46)
+        }
         g.s.structures.push(st);
         g.onStructures?.();
         const want = g.dur(first);
@@ -195,7 +198,7 @@ export function buildBlocker(g: Game, r: Recipe): string | null {
   if (r.nearWater && (!g.waterNear() || g.lakeFrozen())) return 'Stand next to open water';
   if (r.type === 'tipup') {
     if (!g.lakeFrozen() || !g.iceHoleNear()) return 'Stand at an ice hole';
-    if (g.s.gear.hooks <= 0) return 'No hooks left';
+    if (g.s.gear.hooks <= 0 && !((g.s.gear.bonehooks ?? 0) > 0)) return 'No hooks left. Carve a bone hook';
     if (g.s.structures.filter((s) => s.type === 'tipup').length >= B.TIPUP_MAX) return `All ${B.TIPUP_MAX} tip-ups are set`;
     if (!g.freeIceHole()) return 'There is a tip-up on this hole already';
     return null;
@@ -225,6 +228,18 @@ export function costOf(g: Game, r: Recipe): Record<string, number> {
   return r.cost;
 }
 
+/** #46: carve a bone hook once the steel ones run low. Only for the fishing-line kit: the hook still needs line. */
+function boneHookOption(g: Game, m: (n: number) => number): Action[] {
+  if (!g.has('line')) return [];
+  const blade = g.has('knife') ? 'knife' : g.has('multitool') ? 'multi-tool' : g.has('hatchet') ? 'hatchet' : null;
+  const have = g.s.gear.bonehooks ?? 0;
+  return [g.act('bonehook', `Carve a bone hook (1 bone; ${have} carved, weaker than steel)`, m(blade === 'knife' ? B.BONE_HOOK_MIN : B.BONE_HOOK_MIN_SLOW), 1.2, () => {
+    g.spend({ bone: 1 });
+    g.s.gear.bonehooks = have + 1;
+    g.log(`You carve a bone into a barbed hook with the ${blade}. It won't hold like steel, but it'll catch fish. (${have + 1} bone hook${have ? 's' : ''})`, 'good');
+  }, !blade ? 'Needs a knife, multi-tool or hatchet' : g.count('bone') < 1 ? 'Needs a bone: keep them from fish and game' : undefined)];
+}
+
 export function craftOptions(g: Game): Action[] {
   // Anything with a small, sharp edge can carve: the knife quickest, then the multi-tool or the hatchet.
   const knife = g.has('knife') || g.has('multitool') || g.has('hatchet');
@@ -243,6 +258,7 @@ export function craftOptions(g: Game): Action[] {
       !(g.has('axe') || g.has('saw') || g.has('hatchet')) ? 'No blade to sharpen' : g.s.gear.edge >= 95 ? 'Already sharp' : !g.has('stone') && g.count('stone') < 1 ? 'Needs a stone (gather some from rocks)' : undefined),
     g.act('spear', 'Carve a fishing spear', m(g.has('knife') ? 40 : 60), 1.5, () => { g.spend({ stick: 1 }); g.gain('spear', 1); g.log('Carved a three-pronged fishing spear.'); },
       !knife ? 'Needs a knife, multi-tool or hatchet' : g.count('stick') < 1 ? 'Needs 1 stick' : g.count('spear') > 0 ? 'You already have one' : undefined),
+    ...boneHookOption(g, m),
     g.act('snowshoes', 'Make snowshoes (6 sticks, 2 cordage)', m(180), 1.5, () => { g.spend({ stick: 6, cordage: 2 }); g.gain('snowshoes', 1); g.log('Made a pair of snowshoes. Deep snow is easier now.', 'good'); },
       g.count('snowshoes') > 0 ? 'You already have a pair' : !g.canAfford({ stick: 6, cordage: 2 }) ? 'Needs 6 sticks and 2 cordage' : undefined),
     ...g.remedyOptions(),

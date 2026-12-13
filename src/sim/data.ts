@@ -19,8 +19,8 @@ const ITEMS: KitEntry[] = [
   { id: 'axe', name: 'Axe', category: 'Tools', pro: 'Fells a tree in 60 min, chops ice holes and builds a log cabin.', con: 'Hard, risky work: the blade most likely to cut you, it dulls fastest, and the chopping spooks game for 3 hours.' },
   { id: 'saw', name: 'Bow saw', category: 'Tools', pro: 'Cuts clean rounds: 5 logs a tree instead of 4. Steady, quiet work that burns fewer calories, rarely cuts you and stays sharp twice as long. Builds a log cabin.', con: 'Slower per tree (80 min), and it can\'t cut ice holes.' },
   { id: 'hatchet', name: 'Hatchet', category: 'Tools', pro: 'Chops ice holes, carves like a knife (a fishing spear), and limbs deadfall: always a log and extra sticks. Lighter, safer work than the axe.', con: 'Slower on a standing tree (80 min), and too small for a log cabin.' },
-  { id: 'knife', name: 'Knife', category: 'Tools', pro: 'Fillets fish and dresses game cleanly: 15% more calories from every catch. Carves a fishing spear in 40 min, your way to keep fishing once the hooks are gone.', con: 'Just a blade: nothing to mend gear or pick a wound clean with.' },
-  { id: 'multitool', name: 'Multi-tool', category: 'Tools', pro: 'Tweezers and scissors: washing or pitch on a fresh cut always cleans it. The awl patches a storm-torn tarp. Carves a fishing spear too.', con: 'No extra calories from your catch, and carving is slower (60 min).' },
+  { id: 'knife', name: 'Knife', category: 'Tools', pro: 'Fillets fish and dresses game cleanly: 15% more calories from every catch. Carves a fishing spear in 40 min, or a bone hook in 45, so you keep fishing once the steel hooks are gone.', con: 'Just a blade: nothing to mend gear or pick a wound clean with.' },
+  { id: 'multitool', name: 'Multi-tool', category: 'Tools', pro: 'Tweezers and scissors: washing or pitch on a fresh cut always cleans it. The awl patches a storm-torn tarp. Carves a fishing spear and bone hooks too.', con: 'No extra calories from your catch, and carving is slower (60 min).' },
   { id: 'shovel', name: 'Folding shovel', category: 'Tools', pro: 'Digs a fire pit, so your fires burn 25% longer. Banks snow around your shelter once the snow is deep (+5 °F inside).', con: 'No use until you have a fire going, and the banking waits for deep snow.' },
   { id: 'stone', name: 'Sharpening stone', category: 'Tools', pro: 'Felling trees is 20% faster, and sharpening is quicker with no stone to find.', con: 'Only worth it if you fell a lot of trees; you can sharpen on a rock you find, just slower.' },
 
@@ -29,7 +29,7 @@ const ITEMS: KitEntry[] = [
   { id: 'ferro2', name: 'Spare ferro rod', category: 'Fire and cooking', pro: 'Sparks catch far more often in wet or windy weather.', con: 'No help in fair weather: you already get one ferro rod.' },
   { id: 'matches', name: 'Waterproof matches', category: 'Fire and cooking', pro: 'A box of 30. Fast fire starts (5 min instead of 15) that almost never fail in rain, snow or wind.', con: 'Once they\'re gone, they\'re gone.' },
 
-  { id: 'line', name: 'Fishing line and hooks', category: 'Food getting', pro: 'Comes with 10 hooks. Fish from shore or through an ice hole, and set tip-ups in winter.', con: 'Snags will take some hooks, and you have to sit there fishing.' },
+  { id: 'line', name: 'Fishing line and hooks', category: 'Food getting', pro: 'Comes with 10 hooks. Fish from shore or through an ice hole, and set tip-ups in winter. When the steel runs out, carve bone hooks from your catch.', con: 'Snags will take some hooks, and bone ones catch less and break more. You have to sit there fishing.' },
   { id: 'net', name: 'Gill net', category: 'Food getting', pro: 'Set it in open water and it fishes while you do other things. Check it daily.', con: 'A storm can rip it away. Under the ice it fishes half as well, and only through a hole you chop right above it.' },
   { id: 'bow', name: 'Bow and arrows', category: 'Food getting', pro: 'The only way to take a deer or moose: follow fresh tracks at dawn or dusk. Grouse and ptarmigan too.', con: 'Long, tiring 3 h stalks, and big game is rare.' },
   { id: 'snare', name: 'Snare wire', category: 'Food getting', pro: 'Wire for 8 snares (up to 6 set at once) for rabbits, squirrels and, in winter, snowshoe hares. Set them in cover, bait them, and they catch while you do other things.', con: 'A round of checks every day, and a wolf or something big can wreck a snare, wire and all.' },
@@ -81,6 +81,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
   water: { name: 'Clean water (L)' },
   lakewater: { name: 'Unboiled lake water (L)' },
   spear: { name: 'Fishing spear' },
+  bone: { name: 'Bones' },
   snowshoes: { name: 'Snowshoes' },
   firstaid: { name: 'First-aid uses' },
   pitch: { name: 'Spruce pitch' },

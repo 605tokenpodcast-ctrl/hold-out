@@ -3,7 +3,7 @@ import { Game } from '../src/sim/game';
 import { newGame } from '../src/sim/state';
 import { Tile } from '../src/sim/world';
 
-/** #43: the first thin-ice step of every outing is a free warning, and you can test the ice from the bank. */
+/** #43: the first thin-ice step is a free warning (once a day since #44), and you can test the ice from the bank. */
 const KIT = ['axe', 'knife', 'pot', 'line', 'net', 'snare', 'tarp', 'paracord', 'bag', 'pemmican'];
 const atDay = (day: number, kit = KIT) => {
   const g = new Game(newGame('i43', 0, kit));
@@ -40,7 +40,8 @@ describe('#43 thin ice', () => {
     expect(g.s.exit?.kind).toBe('evac');
   });
 
-  it('every new outing warns again with a free step', () => {
+  // #44: the free step is once per in-game day, so stepping off and back on doesn't buy another one.
+  it('a second outing the same day rolls from its first step (#44)', () => {
     const g = atDay(24);
     const r = deepRun(g);
     stand(g, r.land);
@@ -49,8 +50,8 @@ describe('#43 thin ice', () => {
     step(g, r.land);
     g.rng.chance = () => true;
     step(g, r.a);
-    expect(g.s.exit).toBeNull();
-    expect(creaks(g)).toBe(2);
+    expect(g.s.exit?.kind).toBe('evac');
+    expect(creaks(g)).toBe(1);
   });
 
   it('testing the ice from the bank is deterministic and right on days 21, 23 and 27', () => {

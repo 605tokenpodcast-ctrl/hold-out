@@ -63,6 +63,17 @@ export const TIPUP_BITE = 2.2;        // x the season's rod rate, per setting
 export const TIPUP_WINDOW = 600;      // a bite comes within this many minutes of setting
 export const TIPUP_HOLD = 240;        // flag up longer than this and the fish often works free
 export const TIPUP_LOSE_HOOK = 0.4;   // a fish that gets away takes the hook this often
+export const TIPUP_ESCAPE = 0.12;     // a fish on a flag checked in time still works free this often
+// Bone hooks (#46): carved from fish and game bones once the steel runs out. Weaker, and they break.
+export const BONE_HOOK_MULT = 0.7;    // x the catch odds of a steel hook, rod and tip-up
+export const BONE_HOOK_SNAG = 0.3;    // chance per rod session that it snaps (steel: HOOK_SNAG)
+export const BONE_TIPUP_ESCAPE = 0.2; // a fish on a bone-hook flag checked in time works free this often
+export const BONE_TIPUP_LOSE = 0.6;   // and takes the bone hook this often
+export const BONE_MAX = 12;           // bones worth carrying
+export const BONES_FISH = 1;          // per fish landed
+export const BONES_BIG_GAME = 4;      // per deer or moose
+export const BONE_HOOK_MIN = 45;      // carving with a knife (multi-tool or hatchet: BONE_HOOK_MIN_SLOW)
+export const BONE_HOOK_MIN_SLOW = 60;
 // Field medicine limits (issue #16).
 export const REMEDY_COOLDOWN = 720;   // each remedy (wash, pitch, tea) once per 12 game hours
 export const WASH_INFECTED = 600;     // minutes taken off an infected wound; it grows 720 per 12 h, so washing alone only slows it

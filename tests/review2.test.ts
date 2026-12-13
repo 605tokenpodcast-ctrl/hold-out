@@ -168,7 +168,7 @@ describe('review #1: no drop spot sits on luckier water', () => {
       const out: number[] = [];
       for (let n = 0; n < 4; n++) {
         const before = g.count('fish_raw');
-        g.fish(1, false);
+        g.fish(1, null);
         out.push(g.count('fish_raw') - before);
       }
       return out.join(',');

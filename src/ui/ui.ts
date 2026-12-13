@@ -50,7 +50,7 @@ const OVERLAPS = [
 function gearLine(g: Game): string {
   const parts: string[] = [];
   if (g.has('matches')) parts.push(`${g.s.gear.matches} matches`);
-  if (g.has('line')) parts.push(`${g.s.gear.hooks} hooks`);
+  if (g.has('line')) parts.push(`${g.s.gear.hooks} hooks${g.s.gear.bonehooks ? `, ${g.s.gear.bonehooks} bone hooks` : ''}`);
   if (g.has('snare')) parts.push(`snare wire for ${g.s.gear.snarewire} more snares`);
   if (g.has('paracord') || g.has('rope')) parts.push(`${g.s.gear.cord} cordage left on the ${g.has('paracord') ? 'paracord' : 'rope'}`);
   if (g.has('axe') || g.has('saw') || g.has('hatchet')) parts.push(`blade ${g.s.gear.edge}% sharp`);

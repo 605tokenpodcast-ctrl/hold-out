@@ -21,11 +21,20 @@ export function fishRate(g: Game): number {
   return B.FISH_RATE_BY_PHASE[day <= 10 ? 0 : day <= 21 ? 1 : day <= 30 ? 2 : 3];
 }
 
-export function fish(g: Game, gearMult: number, hooks = false) {
+/** Bones from a catch, for carving hooks (#46). */
+export function keepBones(g: Game, n: number) {
+  g.s.inv.bone = Math.min(B.BONE_MAX, g.count('bone') + n);
+}
+
+/** `hook`: which hook is on the line, if any (a spear has none). Steel goes first, then bone (#46). */
+export function fish(g: Game, gearMult: number, hook: 'steel' | 'bone' | null = null) {
   const roll = g.shared('fish', ANYWHERE);
-  if (hooks && roll() < B.HOOK_SNAG) {
+  if (hook === 'steel' && roll() < B.HOOK_SNAG) {
     g.s.gear.hooks = Math.max(0, g.s.gear.hooks - 1);
     g.log(g.s.gear.hooks ? `A snag took one of your hooks. ${g.s.gear.hooks} left.` : 'A snag took your last hook.', 'warn');
+  } else if (hook === 'bone' && roll() < B.BONE_HOOK_SNAG) {
+    g.s.gear.bonehooks = Math.max(0, (g.s.gear.bonehooks ?? 0) - 1);
+    g.log(g.s.gear.bonehooks ? `Your bone hook snapped. ${g.s.gear.bonehooks} left.` : 'Your last bone hook snapped.', 'warn');
   }
   const p = g.fishRate() * gearMult;
   let caught = 0;
@@ -40,6 +49,7 @@ export function landFish(g: Game, roll: Roll, fromNet = false) {
   const lb = Math.round((f.minLb + span * roll()) * 10) / 10;
   const kcal = g.dressed(lb * FISH_KCAL_PER_LB);
   g.gain('fish_raw', kcal);
+  keepBones(g, B.BONES_FISH);
   g.s.stats.fishCaught++;
   if (lb > g.s.stats.biggestFishLb) { g.s.stats.biggestFishLb = lb; g.s.stats.biggestFishName = f.name; }
   const big = lb >= 8;
@@ -54,7 +64,8 @@ export function landFish(g: Game, roll: Roll, fromNet = false) {
 }
 
   /** Hunting odds right here, right now (issue #11): tracks, light, weather and noise. */
-export function huntOdds(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : 'sling'): { big: number; small: number; tracks: boolean; light: string; noisy: boolean } {
+export type HuntOdds = { big: number; small: number; tracks: boolean; light: string; noisy: boolean };
+export function huntOdds(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : 'sling'): HuntOdds {
   const day = g.day;
   const chunk = g.chunkOf(g.tx, g.ty);
   const tracks = g.tracksIn(chunk) || g.tracksIn(chunk, day - 1);
@@ -75,9 +86,10 @@ export function huntOdds(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow'
   return { big, small, tracks, light: dark ? 'too dark' : golden ? 'good light' : '', noisy };
 }
 
-export function hunt(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : 'sling') {
+/** `shown`: the odds the action's label showed when you set out (#45). Without it, the odds right now. */
+export function hunt(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : 'sling', shown?: HuntOdds) {
   const day = g.day;
-  const odds = g.huntOdds(weapon);
+  const odds = shown ?? g.huntOdds(weapon);
   const roll = g.shared('hunt', ANYWHERE);
   if (roll() < odds.big) {
     const moose = roll() < 0.25;
@@ -86,6 +98,7 @@ export function hunt(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : '
     const kind = moose ? 'moose' : 'deer';
     const now = Math.min(B.CARRY_KCAL, kcal);
     g.gainGame(kind, now);
+    keepBones(g, B.BONES_BIG_GAME);
     g.s.carcass = { x: g.tx, y: g.ty, kcal: kcal - now, kind };
     g.s.stats.gameCaught++;
     g.morale(30);
@@ -216,7 +229,7 @@ export function setTipup(g: Game, st: Structure) {
   const bait = ['fish_raw', 'meat_raw'].find((k) => g.count(k) >= 50);
   if (bait) g.s.inv[bait] -= 50;
   st.baited = !!bait;
-  const p = Math.min(0.85, g.fishRate() * B.TIPUP_BITE * (bait ? 1.3 : 1));
+  const p = Math.min(0.85, g.fishRate() * B.TIPUP_BITE * (bait ? 1.3 : 1) * (st.bone ? B.BONE_HOOK_MULT : 1));
   st.biteAt = roll() < p ? g.s.minute + 30 + Math.floor(roll() * (B.TIPUP_WINDOW - 30)) : null;
   st.lastCheck = g.s.minute;
   st.result = undefined;
@@ -236,10 +249,10 @@ export function tipupActions(g: Game, st: Structure): Action[] {
     (g.s.iceUsed ??= {})[g.idx(st.x, st.y)] = g.s.minute;
     if (g.tipupFlag(st)) {
       const waited = g.s.minute - st.biteAt!;
-      if (roll() < (waited > B.TIPUP_HOLD ? 0.5 : 0.12)) {
-        const hook = roll() < B.TIPUP_LOSE_HOOK;
+      if (roll() < (waited > B.TIPUP_HOLD ? 0.5 : st.bone ? B.BONE_TIPUP_ESCAPE : B.TIPUP_ESCAPE)) {
+        const hook = roll() < (st.bone ? B.BONE_TIPUP_LOSE : B.TIPUP_LOSE_HOOK);
         g.morale(-2);
-        g.log(`The line is slack. Whatever took it is gone${hook ? ', and so is the hook' : ''}.`, 'warn');
+        g.log(`The line is slack. Whatever took it is gone${hook ? `, and so is the ${st.bone ? 'bone ' : ''}hook` : ''}.`, 'warn');
         if (hook) { g.s.structures = g.s.structures.filter((x) => x !== st); g.onStructures?.(); return; }
       } else g.landFish(roll);
     } else g.log(st.baited ? 'Nothing yet. The bait is still on.' : 'Nothing yet.');
@@ -249,7 +262,7 @@ export function tipupActions(g: Game, st: Structure): Action[] {
   }, !flag && since < 60 ? 'Just set. Give it time' : undefined));
   out.push(g.act('tipup-pull', 'Take the tip-up down (keep the hook)', 5, 1, () => {
     (g.s.iceUsed ??= {})[g.idx(st.x, st.y)] = g.s.minute;
-    g.s.gear.hooks++;
+    if (st.bone) g.s.gear.bonehooks = (g.s.gear.bonehooks ?? 0) + 1; else g.s.gear.hooks++;
     g.gain('stick', 2);
     g.s.structures = g.s.structures.filter((x) => x !== st);
     g.onStructures?.();

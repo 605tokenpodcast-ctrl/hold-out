@@ -60,6 +60,8 @@ export interface Structure {
   foul?: number;
   /** Snare: baited for the next check. */
   baited?: boolean;
+  /** Tip-up: set with a bone hook (#46). */
+  bone?: boolean;
   /** Tip-ups: the minute a fish takes the bait (the flag goes up), or null if none will this time. */
   biteAt?: number | null;
   /** Snares and nets: what the last check found. */
@@ -146,8 +148,10 @@ export interface GameState {
   worldGen?: number;
   /** Days in a row eating plenty but too little fat (#40). */
   leanDays?: number;
-  /** On the lake ice since you last stood on land (#43): the first thin-ice step of an outing only creaks. */
+  /** On the lake ice since you last stood on land: only picks the "groans again" note. */
   iceOuting?: boolean;
+  /** The day the free thin-ice warning step was used (#44: one per in-game day, not one per outing). */
+  iceFreeDay?: number;
   /**
    * Replay log: every input from outside the sim, in order, so the server can re-run the game
    * and check the result. Only runs started with logging have one (older saves can't be checked).
@@ -182,6 +186,7 @@ export function fillDefaults(s: GameState) {
   g.edge ??= 100; // axe/saw/hatchet sharpness, %
   g.tarp ??= s.kit.includes('tarp') ? 100 : 0; // tarp condition, %
   g.tarpMax ??= 100; // the most a patch can bring it back to (#30)
+  g.bonehooks ??= 0; // carved bone hooks (#46)
   s.explored ??= '';
   s.film ??= FILM;
   s.remedyAt ??= {};
@@ -241,6 +246,7 @@ function startingGear(kit: string[]): Record<string, number> {
     edge: 100,
     tarp: kit.includes('tarp') ? 100 : 0,
     tarpMax: 100,
+    bonehooks: 0,
     salt: kit.includes('salt') ? SALT_CURES : 0,
   };
 }
