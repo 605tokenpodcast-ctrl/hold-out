@@ -487,7 +487,7 @@ export class Game {
     // Spoilage. Raw meat goes off fastest in the warm.
     const c = this.climate;
     if (c.high > 32) {
-      const rate = this.has('salt') ? 0.1 : 0.2;
+      const rate = this.s.gear.salt > 0 ? 0.1 : 0.2; // salt only helps while there's some left (issue #16)
       for (const [k, def] of Object.entries(RESOURCES)) {
         if (def.food?.spoils && (s.inv[k] ?? 0) > 0) s.inv[k] = Math.floor(s.inv[k] * (1 - rate * (k === 'meat_raw' ? 1.5 : 1)));
       }

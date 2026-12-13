@@ -102,3 +102,70 @@ describe('issue #15: deadline and win settling', () => {
     expect((await b.players(c.code)).map((p) => p.status)).toEqual(['evac']);
   });
 });
+
+describe('issue #16: field remedies, coals and salt', () => {
+  const D = 1440;
+  const fresh = () => {
+    const g = new Game(newGame('rem', 2, ['axe', 'pot', 'knife']));
+    g.s.inv.firstaid = 0; g.s.inv.water = 6; g.s.inv.pitch = 4; g.s.inv.bough = 10;
+    return g;
+  };
+  const opt = (g: Game, id: string) => g.craftOptions().find((a) => a.id === id);
+  it('an infected wound can\'t be cured in one sitting by stacking remedies', () => {
+    const g = fresh();
+    g.s.survivor.cut = 5000;
+    for (let i = 0; i < 8; i++) { const a = opt(g, 'wash'); if (a && !a.disabled) a.run(); const p = opt(g, 'pitch-dress'); if (p && !p.disabled) p.run(); }
+    expect(g.s.survivor.cut).toBeGreaterThan(1440); // still infected
+    expect(opt(g, 'wash')!.disabled).toMatch(/12 hours/);
+  });
+  it('steady care twice a day clears an infection in about 2-3 days', () => {
+    const g = fresh();
+    g.s.survivor.cut = 5000;
+    let days = 0;
+    for (let half = 0; half < 12 && g.s.survivor.cut >= 0; half++) {
+      g.s.inv.water = 6; g.s.inv.pitch = 4;
+      for (const id of ['pitch-dress', 'wash', 'pitch-dress', 'wash']) { const a = opt(g, id); if (a && !a.disabled) a.run(); }
+      if (g.s.survivor.cut < 0) break;
+      const v = g.s.survivor; v.core = 98.6; v.hydration = 90; v.stomach = 2000; v.morale = 80;
+      // Half a day passes; the wound keeps getting worse in the meantime.
+      v.cut += 720; g.s.minute += 720; days += 0.5;
+    }
+    expect(g.s.survivor.cut).toBe(-1);
+    expect(days).toBeGreaterThanOrEqual(1.5);
+    expect(days).toBeLessThanOrEqual(3.5);
+  });
+  it('tea for a sick stomach works once every 12 hours', () => {
+    const g = fresh();
+    g.s.survivor.illnessMin = 3 * D;
+    g.s.structures.push({ id: 1, type: 'campfire', x: g.tx, y: g.ty, progress: 15, built: true, fuel: 300, lastCheck: g.s.minute });
+    const tea = () => g.actionsHere().find((a) => a.id === 'tea')!;
+    tea().run();
+    const after = g.s.survivor.illnessMin;
+    expect(tea().disabled).toMatch(/12 hours/);
+    g.s.minute += 720;
+    expect(tea().disabled).toBeUndefined();
+    expect(after).toBeLessThan(3 * D);
+  });
+  it('cooking on coals is capped by the coals left', () => {
+    const g = fresh();
+    g.s.structures.push({ id: 1, type: 'campfire', x: g.tx, y: g.ty, progress: 15, built: true, fuel: 0, coals: 60, lastCheck: g.s.minute });
+    g.s.inv.meat_raw = 32000;
+    const cook = g.actionsHere().find((a) => a.id === 'cook')!;
+    expect(cook.minutes).toBeLessThanOrEqual(60);
+    cook.run();
+    expect(g.s.inv.meat_raw).toBeGreaterThan(20000); // most of it is still raw
+    g.s.structures[0].coals = 5; g.s.inv.flour = 500;
+    expect(g.actionsHere().find((a) => a.id === 'bannock')!.disabled).toMatch(/coals/);
+  });
+  it('salt stops slowing spoilage once it runs out', () => {
+    const run = (salt: number) => {
+      const g = new Game(newGame('salt', 1, ['axe', 'salt']));
+      g.s.gear.salt = salt; g.s.inv.fish_raw = 10000;
+      // A warm early day: advance to the next morning.
+      g.s.survivor.stomach = 2000;
+      g.realTick(D, false);
+      return g.s.inv.fish_raw ?? 0;
+    };
+    expect(run(0)).toBeLessThan(run(3));
+  });
+});

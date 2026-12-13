@@ -38,6 +38,12 @@ export const TIPUP_BITE = 2.2;        // x the season's rod rate, per setting
 export const TIPUP_WINDOW = 600;      // a bite comes within this many minutes of setting
 export const TIPUP_HOLD = 240;        // flag up longer than this and the fish often works free
 export const TIPUP_LOSE_HOOK = 0.4;   // a fish that gets away takes the hook this often
+// Field medicine limits (issue #16).
+export const REMEDY_COOLDOWN = 720;   // each remedy once per 12 game hours
+export const WASH_INFECTED = 480;     // an infected wound only slows down: minutes taken off
+export const PITCH_INFECTED = 960;
+export const TEA_ILLNESS = 0.6;       // tea multiplies the illness left
+
 // Camera (gameplay #6).
 export const FILM = 36;               // shots on the issued camera
 export const SIGHT_CHANCE = 0.05;     // per waking daylight hour

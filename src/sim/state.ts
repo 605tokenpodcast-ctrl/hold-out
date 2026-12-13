@@ -138,6 +138,8 @@ export interface GameState {
    * and check the result. Only runs started with logging have one (older saves can't be checked).
    */
   inputs?: Input[];
+  /** When each field remedy was last used (issue #16: once per 12 h each). */
+  remedyAt?: Record<string, number>;
   /** Camera (gameplay #6): shots left, what's in view, and the album. */
   film?: number;
   sighting?: Sighting | null;
@@ -165,6 +167,7 @@ export function fillDefaults(s: GameState) {
   g.tarp ??= s.kit.includes('tarp') ? 100 : 0; // tarp condition, %
   s.explored ??= '';
   s.film ??= FILM;
+  s.remedyAt ??= {};
   s.sighting ??= null;
   s.photos ??= [];
   s.stormDays ??= 0;

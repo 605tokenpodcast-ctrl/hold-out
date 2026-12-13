@@ -1,6 +1,7 @@
 /** Fire: lighting, cooking, boiling, smoking and evenings by the fire. */
 import type { Game, Roll } from './game';
 import * as B from './balance';
+import * as MEDICAL from './medical';
 import { iceState, snowCover } from './climate';
 import type { Structure, Action } from './state';
 
@@ -44,26 +45,33 @@ export function fireActions(g: Game, st: Structure): Action[] {
   if (!live && !coals) return out;
   const slow = coals ? B.COAL_COOK : 1;
   const on = coals ? ' on the coals' : '';
+  // Coals only last so long (issue #16): nothing on them may take longer than the heat left.
+  const heat = coals ? (st.coals ?? 0) : Infinity;
+  const coalsShort = (mins: number) => (mins > heat ? 'Not enough heat left in the coals' : undefined);
   const rawFish = g.count('fish_raw'), rawMeat = g.count('meat_raw');
   if (rawFish + rawMeat > 0) {
-    const kcal = rawFish + rawMeat;
-    const mins = Math.max(10, Math.round((kcal / 1000) * (g.has('pan') ? 8 : 15) * slow));
-    out.push(g.act('cook', `Cook fish and meat${on} (${kcal.toLocaleString()} cal)`, mins, 1.2, () => {
-      // Read what is left now: food can spoil or be stolen while it cooks.
-      const fishNow = g.count('fish_raw'), meatNow = g.count('meat_raw');
+    const perK = (g.has('pan') ? 8 : 15) * slow;
+    const kcal = Math.min(rawFish + rawMeat, coals ? Math.floor((heat / perK) * 1000) : Infinity);
+    const mins = Math.max(10, Math.round((kcal / 1000) * perK));
+    const part = kcal < rawFish + rawMeat ? ` (${kcal.toLocaleString()} of ${(rawFish + rawMeat).toLocaleString()} cal)` : ` (${kcal.toLocaleString()} cal)`;
+    out.push(g.act('cook', `Cook fish and meat${on}${part}`, mins, 1.2, () => {
+      // Read what is left now: food can spoil or be stolen while it cooks. Fish first, then meat, up to the batch.
       const bonus = g.has('pot') ? 1.1 : 1;
-      g.s.inv.fish_raw = 0; g.s.inv.meat_raw = 0;
+      let room = kcal;
+      const fishNow = Math.min(room, g.count('fish_raw')); room -= fishNow;
+      const meatNow = Math.min(room, g.count('meat_raw'));
+      g.s.inv.fish_raw = g.count('fish_raw') - fishNow; g.s.inv.meat_raw = g.count('meat_raw') - meatNow;
       g.gain('fish_cooked', Math.round(fishNow * bonus));
       g.gain('meat_cooked', Math.round(meatNow * bonus));
       g.comfort('cook', g.has('pan') ? 4 : 2);
       g.log(`Cooked ${(fishNow + meatNow).toLocaleString()} calories of food${bonus > 1 ? ' into a stew' : ''}.`, 'good');
-    }));
+    }, kcal < 100 ? 'Not enough heat left in the coals' : undefined));
   }
   if (g.count('flour') > 0) {
     out.push(g.act('bannock', `Bake bannock${on} (500 cal of flour)`, Math.round(25 * slow), 1.2, () => {
       const k = Math.min(500, g.count('flour'));
       g.s.inv.flour -= k; g.gain('bannock', k); g.morale(3); g.log(`Baked bannock (${k} cal). Smells like home.`, 'good');
-    }));
+    }, coalsShort(Math.round(25 * slow))));
   }
   if (g.has('pot')) {
     const carried = g.count('lakewater') >= 1;
@@ -75,17 +83,18 @@ export function fireActions(g: Game, st: Structure): Action[] {
       const n = src === 'carried' ? Math.min(2, g.count('lakewater')) : 2;
       if (src === 'carried') g.s.inv.lakewater -= n;
       g.gain('water', n); g.log(`+${n} L of clean water.`);
-    }, (carried || byLake || snow) ? (g.count('water') >= 6 ? 'You can only carry 6 L' : undefined) : 'Fill your pot at the lake first'));
+    }, (carried || byLake || snow) ? (g.count('water') >= 6 ? 'You can only carry 6 L' : coalsShort(Math.round((src === 'snow' ? 40 : 25) * slow))) : 'Fill your pot at the lake first'));
     // Field medicine: spruce-needle tea settles the gut (issue #12).
     if (g.s.survivor.illnessMin > 0) {
       out.push(g.act('tea', 'Brew spruce-needle tea for your stomach (1 L water, 2 boughs)', Math.round(30 * slow), 1, () => {
         g.spend({ water: 1, bough: 2 });
+        MEDICAL.usedRemedy(g, 'tea');
         const v = g.s.survivor;
-        v.illnessMin = Math.floor(v.illnessMin * 0.6);
+        v.illnessMin = Math.floor(v.illnessMin * B.TEA_ILLNESS);
         v.hydration = Math.min(100, v.hydration + 20);
         g.morale(2);
         g.log('Bitter, piney and hot. Your stomach eases a little.', 'good');
-      }, g.count('water') < 1 || g.count('bough') < 2 ? 'Needs 1 L of clean water and 2 spruce boughs' : undefined));
+      }, g.count('water') < 1 || g.count('bough') < 2 ? 'Needs 1 L of clean water and 2 spruce boughs' : MEDICAL.remedyWait(g, 'tea') ?? coalsShort(Math.round(30 * slow))));
     }
   }
   if (!live) return out;
