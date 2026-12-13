@@ -137,6 +137,18 @@ export function makeTextures(scene: Phaser.Scene) {
     for (const [x, y] of [[3, 12], [6, 13], [9, 13], [12, 12], [4, 10], [11, 10]]) px(c, '#7a7670', x, y, 2, 2);
     px(c, '#2a2420', 5, 10, 6, 3); px(c, '#4a4440', 6, 10, 2, 1);
   });
+  make(scene, 'campfire_coals', 16, 16, (c) => {
+    for (const [x, y] of [[3, 12], [6, 13], [9, 13], [12, 12], [4, 10], [11, 10]]) px(c, '#7a7670', x, y, 2, 2);
+    px(c, '#2a2420', 5, 10, 6, 3);
+    for (const [x, y, col] of [[5, 11, '#c2401a'], [7, 10, '#e8641e'], [8, 11, '#f08a2a'], [10, 11, '#c2401a'], [6, 12, '#8a2a12'], [9, 12, '#e8641e']] as [number, number, string][]) px(c, col, x, y, 1, 1);
+  });
+  // A deer or moose waiting to be butchered and packed out.
+  make(scene, 'carcass', 20, 12, (c) => {
+    px(c, '#6b4a30', 3, 5, 12, 5); px(c, '#7d5838', 4, 4, 10, 2); px(c, '#5a3c26', 14, 4, 4, 3);   // body and head
+    px(c, '#4a3220', 5, 10, 1, 2); px(c, '#4a3220', 8, 10, 1, 2); px(c, '#4a3220', 11, 10, 1, 2);  // legs
+    px(c, '#e8dcc8', 17, 2, 1, 2); px(c, '#e8dcc8', 16, 1, 1, 1);                                   // antler tip
+    px(c, '#8a1e1e', 7, 7, 3, 1);                                                                     // the wound
+  });
   make(scene, 'leanto', 24, 20, (c) => {
     px(c, '#5b4330', 2, 6, 1, 13); px(c, '#5b4330', 21, 6, 1, 13); px(c, '#5b4330', 2, 6, 20, 1);
     c.fillStyle = '#3f6f8f'; c.beginPath(); c.moveTo(2, 7); c.lineTo(22, 7); c.lineTo(22, 19); c.lineTo(2, 19); c.closePath();

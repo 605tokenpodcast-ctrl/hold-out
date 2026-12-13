@@ -195,3 +195,9 @@ body.touch .prompt span[data-k] { padding: 4px 2px; }
 .vbadge { font-size: 0.85em; margin-left: 4px; cursor: help; }
 .vbadge.ok { color: #7fcf8a; }
 .vbadge.bad { color: #f0b74a; }
+
+.minimap { cursor: pointer; }
+.minikey { position: absolute; right: 12px; bottom: 240px; max-width: 260px; background: rgba(16, 21, 26, 0.94); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 12px; line-height: 1.55; z-index: 5; }
+.minikey span { display: inline-block; width: 14px; text-align: center; font-weight: bold; }
+body.touch .minikey { bottom: calc(330px + env(safe-area-inset-bottom)); }
+@media (max-width: 700px) { .minikey { right: 6px; bottom: calc(240px + env(safe-area-inset-bottom)); } }

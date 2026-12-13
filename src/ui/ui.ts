@@ -55,8 +55,35 @@ function gearLine(g: Game): string {
 /** Minimap colours (issue #13): each kind of thing has its own, and traps show whether they're ready. */
 export const MARKERS: Record<string, string> = {
   fire: '#ffb02e', fireOut: '#8a5a2a', coals: '#d8662a', shelter: '#ff5a3a', rack: '#d9a066', cache: '#b48cff',
-  snareReady: '#c8ff5a', snareWaiting: '#6f8f3a', snareLost: '#7a7a7a', netReady: '#5ae0ff', netWaiting: '#2f7f99',
+  snareReady: '#c8ff5a', snareWaiting: '#6f8f3a', snareLost: '#7a7a7a', netReady: '#5ae0ff', netWaiting: '#2f7f99', kill: '#ff2d55',
 };
+type Shape = 'plus' | 'tent' | 'dot' | 'bar' | 'pole' | 'ring' | 'cross';
+const SHAPES: Record<Shape, [number, number][]> = {
+  plus: [[0, -1], [-1, 0], [0, 0], [1, 0], [0, 1]],
+  tent: [[0, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [1, 1]],
+  dot: [[0, 0], [1, 0], [0, 1], [1, 1]],
+  bar: [[-1, 0], [0, 0], [1, 0]],
+  pole: [[0, -1], [0, 0], [0, 1]],
+  ring: [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]],
+  cross: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]],
+};
+function shapeOf(st: Structure): Shape {
+  if (st.type === 'campfire') return 'plus';
+  if (SHELTER_TYPES.includes(st.type)) return 'tent';
+  if (st.type === 'snare') return 'dot';
+  if (st.type === 'gillnet') return 'bar';
+  return st.type === 'rack' ? 'pole' : 'ring';
+}
+function drawShape(ctx: CanvasRenderingContext2D, shape: Shape, x: number, y: number) {
+  for (const [dx, dy] of SHAPES[shape]) ctx.fillRect(x + dx, y + dy, 1, 1);
+}
+/** The map key, shown when you tap the minimap. */
+const MAP_KEY: [string, string, string][] = [
+  ['✚', MARKERS.fire, 'Fire (dark orange: coals, brown: out)'], ['▲', MARKERS.shelter, 'Shelter'],
+  ['■', MARKERS.snareReady, 'Snare (bright: ready to check, grey: wrecked)'], ['━', MARKERS.netReady, 'Net (bright: ready to check)'],
+  ['┃', MARKERS.rack, 'Smoking rack'], ['□', MARKERS.cache, 'Food cache'], ['✖', MARKERS.kill, 'A kill to haul out'], ['●', '#ffffff', 'You'],
+];
+
 function markerColor(st: Structure, minute: number): string {
   if (st.type === 'campfire') return st.fuel > 0 ? MARKERS.fire : (st.coals ?? 0) > 0 ? MARKERS.coals : MARKERS.fireOut;
   if (SHELTER_TYPES.includes(st.type)) return MARKERS.shelter;
@@ -367,7 +394,8 @@ export class Ui {
           <div class="phase" id="phase"></div>
         </div>
         <div class="vitals" id="vitals"></div>
-        <canvas class="minimap" id="minimap" width="${MAP_W}" height="${MAP_H}" title="Map (M to hide). Orange: fire. Red: shelter. Green: snares, bright when ready to check, grey if wrecked. Blue: net, bright when ready. Purple: cache. Tan: smoking rack. Pink cross: a kill to haul out."></canvas>
+        <canvas class="minimap" id="minimap" width="${MAP_W}" height="${MAP_H}" title="Map: tap for the key (M to hide)"></canvas>
+        <div class="minikey hidden" id="minikey">${MAP_KEY.map(([sym, col, txt]) => `<div><span style="color:${col}">${sym}</span> ${txt}</div>`).join('')}</div>
         <div class="log" id="log"></div>
         <div class="prompt" id="prompt"></div>
         <div class="limit hidden" id="limit"></div>
@@ -394,6 +422,8 @@ export class Ui {
     });
     // Phones start with the map folded away to leave room to see.
     if (window.innerWidth < 700) $('#minimap', hud).classList.add('hidden');
+    $('#minimap', hud).addEventListener('click', () => $('#minikey', hud).classList.toggle('hidden'));
+    $('#minikey', hud).addEventListener('click', () => $('#minikey', hud).classList.add('hidden'));
     this.setupJoystick();
     for (const e of state.log.slice(-6)) this.addLog(e);
     this.phaser?.destroy(true);
@@ -545,14 +575,14 @@ export class Ui {
     // Fog over places you haven't been.
     ctx.fillStyle = '#10151a';
     for (let cy = 0; cy < MAP_H; cy += FOG_CHUNK) for (let cx = 0; cx < MAP_W; cx += FOG_CHUNK) if (!g.isExplored(cx, cy)) ctx.fillRect(cx, cy, FOG_CHUNK, FOG_CHUNK);
+    // Each kind of marker has its own shape as well as its colour, so it reads without colour vision.
     for (const st of g.s.structures) {
       ctx.fillStyle = markerColor(st, g.s.minute);
-      const r = st.type === 'campfire' || SHELTER_TYPES.includes(st.type) ? 3 : 2;
-      ctx.fillRect(st.x - (r >> 1), st.y - (r >> 1), r, r);
+      drawShape(ctx, shapeOf(st), st.x, st.y);
     }
     // A kill still lying in the woods.
     const cc = g.s.carcass;
-    if (cc) { ctx.fillStyle = '#ff2d55'; ctx.fillRect(cc.x - 1, cc.y, 3, 1); ctx.fillRect(cc.x, cc.y - 1, 1, 3); }
+    if (cc) { ctx.fillStyle = MARKERS.kill; drawShape(ctx, 'cross', cc.x, cc.y); }
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(Math.floor(g.s.x) - 1, Math.floor(g.s.y) - 1, 3, 3);
     ctx.fillStyle = '#e0302a';
@@ -599,7 +629,7 @@ export class Ui {
       const n = Number(k);
       if (n >= 1 && n <= 9) { const a = this.menuActions[n - 1]; if (a && !a.disabled) this.run(a, this.panel); return; }
     }
-    if (k === 'm') { document.getElementById('minimap')?.classList.toggle('hidden'); if (this.panel === 'more') this.closePanel(); return; }
+    if (k === 'm') { document.getElementById('minimap')?.classList.toggle('hidden'); document.getElementById('minikey')?.classList.add('hidden'); if (this.panel === 'more') this.closePanel(); return; }
     const map: Record<string, Panel> = { e: 'actions', b: 'build', i: 'pack', tab: 'pack', j: 'journal', h: 'help', ...(this.session ? { l: 'board' as Panel } : {}) };
     if (k === 'q' && !this.panel) { const a = this.repeatable(); if (a) this.run(a); return; }
     if (k === 'z') { if (this.panel === 'sleep') this.closePanel(); else this.openPanel('sleep'); return; }

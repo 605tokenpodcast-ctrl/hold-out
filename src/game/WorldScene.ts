@@ -76,7 +76,7 @@ export class WorldScene extends Phaser.Scene {
       if (o) this.refreshObject(o);
     };
     g.onStructures = () => this.drawStructures();
-    g.onDay = () => { this.repaintGround(false); this.refreshAllObjects(); };
+    g.onDay = () => { this.repaintGround(false); this.refreshAllObjects(); this.drawStructures(); };
     g.onLog = (e) => this.ui.addLog(e);
     g.onExit = () => { this.ui.save(); window.setTimeout(() => this.ui.showEnd(), 1200); };
   }
@@ -122,6 +122,12 @@ export class WorldScene extends Phaser.Scene {
     for (const o of this.game2.world.objects) this.refreshObject(o);
   }
 
+  /** What the camp looks like: flames, coals or cold ash per fire, and whether a kill is lying out. */
+  campLook(): string {
+    const s = this.game2.s;
+    return s.structures.map((st) => (st.fuel > 0 ? 'f' : (st.coals ?? 0) > 0 ? 'c' : '-')).join('') + (s.carcass ? `k${s.carcass.x},${s.carcass.y}` : '');
+  }
+
   drawStructures() {
     this.structGroup.clear(true, true);
     this.glows = [];
@@ -129,7 +135,7 @@ export class WorldScene extends Phaser.Scene {
     for (const st of g.s.structures) {
       let key: string = st.type;
       if (!st.built) key = 'frame';
-      else if (st.type === 'campfire') key = st.fuel > 0 ? 'campfire' : 'campfire_out';
+      else if (st.type === 'campfire') key = st.fuel > 0 ? 'campfire' : (st.coals ?? 0) > 0 ? 'campfire_coals' : 'campfire_out';
       const img = this.add.image(st.x * TS + TS / 2, st.y * TS + TS, key).setOrigin(0.5, 1);
       img.setDepth(st.y * TS + TS - (st.type === 'gillnet' ? 20 : 0));
       if (st.type === 'gillnet') img.setY(st.y * TS + TS - 2);
@@ -138,7 +144,17 @@ export class WorldScene extends Phaser.Scene {
         const glow = this.add.image(st.x * TS + TS / 2, st.y * TS + TS / 2, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(st.y * TS + TS + 1).setScale(1.4);
         this.structGroup.add(glow);
         this.glows.push(glow);
+      } else if (st.type === 'campfire' && (st.coals ?? 0) > 0) {
+        // Coals: a faint glow, still good for cooking.
+        const glow = this.add.image(st.x * TS + TS / 2, st.y * TS + TS / 2 + 3, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(st.y * TS + TS + 1).setScale(0.6).setAlpha(0.55);
+        this.structGroup.add(glow);
       }
+    }
+    // A kill too big to carry in one trip.
+    const cc = g.s.carcass;
+    if (cc) {
+      const img = this.add.image(cc.x * TS + TS / 2, cc.y * TS + TS, 'carcass').setOrigin(0.5, 1).setDepth(cc.y * TS + TS - 1);
+      this.structGroup.add(img);
     }
     for (const h of g.s.iceHoles) {
       const img = this.add.image((h % MAP_W) * TS + TS / 2, Math.floor(h / MAP_W) * TS + TS / 2, 'icehole').setDepth(-5);
@@ -263,9 +279,9 @@ export class WorldScene extends Phaser.Scene {
     if (this.minuteAcc >= 1) {
       const n = Math.floor(this.minuteAcc);
       this.minuteAcc -= n;
-      const wasFuel = g.s.structures.map((s) => s.fuel > 0).join();
+      const was = this.campLook();
       g.realTick(n, moving);
-      if (g.s.structures.map((s) => s.fuel > 0).join() !== wasFuel) this.drawStructures();
+      if (this.campLook() !== was) this.drawStructures();
     }
     this.saveAcc += dt;
     if (this.saveAcc > 10) { this.saveAcc = 0; this.ui.save(); }
@@ -281,9 +297,9 @@ export class WorldScene extends Phaser.Scene {
     this.ui.showProgress(a.label, a.minutes, real);
     if (a.id === 'sleep') this.cameras.main.fadeOut(900, 0, 0, 0);
     window.setTimeout(() => {
-      const wasFuel = this.game2.s.structures.map((s) => s.fuel).join();
+      const was = this.campLook();
       a.run();
-      if (this.game2.s.structures.map((s) => s.fuel).join() !== wasFuel) this.drawStructures();
+      if (this.campLook() !== was) this.drawStructures();
       if (a.id === 'sleep') this.cameras.main.fadeIn(900, 0, 0, 0);
       this.busy = false;
       this.ui.hideProgress();
