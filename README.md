@@ -55,11 +55,11 @@ On a computer:
 
 ## Online challenges
 
-A challenge lasts one real week, and nothing counts after the deadline. Everyone plays whenever they like, alone at their own drop point (up to 12), and there's an optional pace limit on game days per real day.
+A challenge lasts one real week, and nothing counts after the deadline. Everyone plays whenever and as much as they like, alone at their own drop point (up to 12). There's no pace limit: you can play a whole run on the first day.
 
 - Backend: [Supabase](https://supabase.com) with anonymous sign-ins. The project URL and publishable key are in `src/net/config.ts` (both are public by design).
 - Setting up a new Supabase project: run `supabase/schema.sql` in the SQL editor, then every file in `supabase/migrations/` in order, and turn on anonymous sign-ins (Authentication > Sign In / Providers).
-- The server enforces the rules. Players can't edit their rows directly. Progress goes through `report_progress`, which only lets time go up, caps it by the pace and week limits, and makes exits final. Wins go through `claim_win`. Event names come from your player row. Saves live in `player_saves`, which isn't broadcast in realtime.
+- The server enforces the rules. Players can't edit their rows directly. Progress goes through `report_progress`, which only lets time go up, ignores anything after the deadline, and makes exits final. Wins go through `claim_win`. Event names come from your player row. Saves live in `player_saves`, which isn't broadcast in realtime.
 
 ## Saves
 

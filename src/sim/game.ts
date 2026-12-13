@@ -39,7 +39,7 @@ export class Game {
   onObjects: ((id: number) => void) | null = null;
   /** Notable moments worth telling the other players about. */
   onPublic: ((text: string) => void) | null = null;
-  /** Time can't pass beyond this minute (challenge pace limit or week end). */
+  /** Time can't pass beyond this minute (before a challenge starts, or after its deadline). */
   maxMinute: number | null = null;
 
   constructor(state: GameState) {
@@ -637,14 +637,14 @@ export class Game {
   }
 
   /** Wraps an action so time passes before its effect. */
-  /** Minutes of game time still allowed right now (pace limit), or Infinity. */
+  /** Minutes of game time still allowed right now, or Infinity. */
   timeLeft(): number {
     return this.maxMinute === null ? Infinity : Math.max(0, this.maxMinute - this.s.minute);
   }
 
   act(id: string, label: string, base: number, activity: number, effect: () => void, disabled?: string): Action {
     const minutes = this.dur(base);
-    if (!disabled && minutes > this.timeLeft()) disabled = 'Not enough time left today (pace limit)';
+    if (!disabled && minutes > this.timeLeft()) disabled = 'Not enough time left in the challenge';
     return {
       id, label, minutes, activity, disabled,
       run: () => {

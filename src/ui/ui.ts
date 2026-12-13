@@ -225,11 +225,8 @@ export class Ui {
           <label>Name <input id="cname" maxlength="40" value="The Hold Out Challenge"></label>
           <label>Starts <input id="cstart" type="datetime-local" value="${now.toISOString().slice(0, 16)}"></label>
           <label>Length <select id="cdays"><option value="7" selected>1 week</option><option value="3">3 days</option><option value="14">2 weeks</option></select></label>
-          <label>Pace limit <select id="cpace">
-            <option value="6" selected>6 game days per real day</option><option value="4">4 game days per real day</option>
-            <option value="10">10 game days per real day</option><option value="0">No limit</option></select></label>
-          <label class="check"><input id="cblind" type="checkbox" checked> Blind standings: players can't see how the others are doing until their run ends (like the show)</label>
-          <p class="small">The challenge lasts one real week. When it ends, anyone still out there is evacuated, and whoever survived the most days wins (a tie goes to less weight lost). The pace limit stops anyone racing ahead on day one. Up to ${MAX_PLAYERS} players can join.</p>
+          <label class="check"><input id="cblind" type="checkbox" checked> Blind standings: players can't see how the others are doing until their run ends</label>
+          <p class="small">The challenge lasts one real week. When it ends, anyone still out there is evacuated, and whoever survived the most days wins (a tie goes to less weight lost). Play as much or as little as you like each day. Up to ${MAX_PLAYERS} players can join.</p>
           <p class="err" id="cerr"></p>
           <div class="row2"><button id="back">Back</button><button class="big" id="cgo">Create</button></div>
         </div>
@@ -242,7 +239,7 @@ export class Ui {
       try {
         const name = ($('#cname', t) as HTMLInputElement).value.trim() || 'The Hold Out Challenge';
         const start = new Date(($('#cstart', t) as HTMLInputElement).value).getTime() || Date.now();
-        const info = await b.createChallenge(name, Math.max(start, Date.now() - 60000), Number(($('#cdays', t) as HTMLSelectElement).value), Number(($('#cpace', t) as HTMLSelectElement).value), ($('#cblind', t) as HTMLInputElement).checked);
+        const info = await b.createChallenge(name, Math.max(start, Date.now() - 60000), Number(($('#cdays', t) as HTMLSelectElement).value), ($('#cblind', t) as HTMLInputElement).checked);
         history.replaceState(null, '', shareLink(info.code));
         this.showLobby(info.code);
       } catch (e) {

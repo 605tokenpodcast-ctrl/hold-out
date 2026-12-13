@@ -87,7 +87,7 @@ describe('saves and limits', () => {
     g.s.x = tree.x + 0.5; g.s.y = tree.y + 1.3;
     g.maxMinute = g.s.minute + 10;
     const fell = g.actionsHere().find((a) => a.id === 'fell')!;
-    expect(fell.disabled).toMatch(/pace limit/);
+    expect(fell.disabled).toMatch(/time left/);
     fell.run();
     expect(g.count('log')).toBe(0);
   });

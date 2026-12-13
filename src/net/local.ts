@@ -32,10 +32,10 @@ export class LocalBackend implements Backend {
 
   async userId() { const db = this.load(); this.store(db); return db.uid; }
 
-  async createChallenge(name: string, startsAt: number, days: number, paceLimit: number, blind: boolean) {
+  async createChallenge(name: string, startsAt: number, days: number, blind: boolean) {
     const db = this.load();
     const code = makeCode();
-    const c: ChallengeInfo = { code, name, seedText: code, startsAt, endsAt: startsAt + days * 86400000, paceLimit, hostId: db.uid, blind };
+    const c: ChallengeInfo = { code, name, seedText: code, startsAt, endsAt: startsAt + days * 86400000, hostId: db.uid, blind };
     db.challenges[code] = c;
     this.store(db);
     return c;

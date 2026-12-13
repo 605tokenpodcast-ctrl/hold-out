@@ -4,7 +4,7 @@ import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, freeSlo
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const toChallenge = (r: any): ChallengeInfo => ({
-  code: r.code, name: r.name, seedText: r.seed_text, startsAt: Date.parse(r.starts_at), endsAt: Date.parse(r.ends_at), paceLimit: r.pace_limit, hostId: r.host_id, blind: r.blind === true,
+  code: r.code, name: r.name, seedText: r.seed_text, startsAt: Date.parse(r.starts_at), endsAt: Date.parse(r.ends_at), hostId: r.host_id, blind: r.blind === true,
 });
 const toPlayer = (r: any): PlayerRow => ({
   userId: r.user_id, name: r.display_name, slot: r.slot, status: r.status, exitReason: r.exit_reason,
@@ -36,11 +36,11 @@ export class SupabaseBackend implements Backend {
     return this.uid;
   }
 
-  async createChallenge(name: string, startsAt: number, days: number, paceLimit: number, blind: boolean): Promise<ChallengeInfo> {
+  async createChallenge(name: string, startsAt: number, days: number, blind: boolean): Promise<ChallengeInfo> {
     await this.userId();
     for (let i = 0; i < 5; i++) {
       const code = makeCode();
-      const row = { code, name, seed_text: code, starts_at: new Date(startsAt).toISOString(), ends_at: new Date(startsAt + days * 86400000).toISOString(), pace_limit: paceLimit, blind };
+      const row = { code, name, seed_text: code, starts_at: new Date(startsAt).toISOString(), ends_at: new Date(startsAt + days * 86400000).toISOString(), pace_limit: 0, blind };
       const { data, error } = await this.sb.from('challenges').insert(row).select().single();
       if (!error) return toChallenge(data);
       if (error.code !== '23505') throw new Error(error.message);
@@ -91,7 +91,7 @@ export class SupabaseBackend implements Backend {
     return (data ?? []).map((r: any) => ({ id: r.id, name: r.display_name, text: r.text, at: Date.parse(r.created_at), kind: (r.kind ?? 'info') as EventKind }));
   }
 
-  /** Progress goes through a checked server function (migration 002+): it caps time by pace and deadline. */
+  /** Progress goes through a checked server function (migration 002+): it checks the start, the deadline and that exits are final. */
   async report(code: string, r: Report): Promise<void> {
     const status = r.status === 'won' ? 'in' : r.status; // wins only come from claimWin
     const { error } = await this.sb.rpc('report_progress', {

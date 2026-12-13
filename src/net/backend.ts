@@ -6,7 +6,6 @@ export interface ChallengeInfo {
   seedText: string;
   startsAt: number; // ms
   endsAt: number; // ms
-  paceLimit: number; // in-game days per real day, 0 = no limit
   hostId: string;
   /** Hide rivals' progress from players who are still out there (like the show). */
   blind: boolean;
@@ -30,7 +29,7 @@ export type EventKind = 'info' | 'join' | 'exit' | 'brag' | 'milestone';
 /** name comes from the poster's player row on the server; text never includes it. */
 export interface EventRow { id: number; name: string; text: string; at: number; kind: EventKind }
 
-/** Progress for the leaderboard. The server checks it (pace caps, final exits). */
+/** Progress for the leaderboard. The server checks it (start, deadline, final exits). */
 export interface Report {
   status: PlayerStatus;
   exitReason: string | null;
@@ -42,7 +41,7 @@ export interface Report {
 export interface Backend {
   readonly kind: 'supabase' | 'local';
   userId(): Promise<string>;
-  createChallenge(name: string, startsAt: number, days: number, paceLimit: number, blind: boolean): Promise<ChallengeInfo>;
+  createChallenge(name: string, startsAt: number, days: number, blind: boolean): Promise<ChallengeInfo>;
   getChallenge(code: string): Promise<ChallengeInfo | null>;
   join(code: string, name: string): Promise<PlayerRow>;
   mySave(code: string): Promise<GameState | null>;

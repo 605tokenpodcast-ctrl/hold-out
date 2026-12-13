@@ -102,7 +102,7 @@ export function buildOptions(g: Game): Action[] {
       label: r.name,
       minutes: g.dur(first),
       activity: 3,
-      disabled: why ?? (g.dur(first) > g.timeLeft() ? 'Not enough time left today (pace limit)' : undefined),
+      disabled: why ?? (g.dur(first) > g.timeLeft() ? 'Not enough time left in the challenge' : undefined),
       run: () => {
         if (g.buildBlocker(r) || g.dur(first) > g.timeLeft()) return;
         g.spend(g.costOf(r));

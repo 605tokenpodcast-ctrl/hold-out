@@ -55,7 +55,7 @@ describe('winner rule (owner, Dec 12) and issue #7', () => {
     expect(ids(decideWinners([w, b], end, start, end))).toEqual(['w']);
   });
   it('the board only says Winner for an awarded win, and shows server names in the feed', () => {
-    const info = { code: 'x', name: 'X', seedText: 'x', startsAt: start, endsAt: end, paceLimit: 6, hostId: 'h', blind: false };
+    const info = { code: 'x', name: 'X', seedText: 'x', startsAt: start, endsAt: end, hostId: 'h', blind: false };
     const html = boardHtml(info, [row('a', 30, 'evac'), row('b', 10, 'in', 5, Date.now())], [
       { id: 1, name: 'Bob', text: 'Alice was medically pulled after 3.0 days.', at: 0, kind: 'info' },
     ], 'b');
@@ -63,7 +63,7 @@ describe('winner rule (owner, Dec 12) and issue #7', () => {
     expect(html).toContain('<b>Bob</b> Alice was medically pulled');
   });
   it('blind boards show only the count to players still out there', () => {
-    const info = { code: 'x', name: 'X', seedText: 'x', startsAt: 0, endsAt: Date.now() + D, paceLimit: 6, hostId: 'h', blind: true };
+    const info = { code: 'x', name: 'X', seedText: 'x', startsAt: 0, endsAt: Date.now() + D, hostId: 'h', blind: true };
     const players = [{ ...row('me', 3, 'in'), name: 'Me' }, { ...row('r', 9, 'medical'), name: 'Rival' }];
     const evs = [{ id: 1, name: 'Rival', text: 'was medically pulled after 9.0 days.', at: 0, kind: 'exit' as const }, { id: 2, name: 'Rival', text: 'landed a 12 lb pike.', at: 0, kind: 'brag' as const }];
     const mine = boardHtml(info, players, evs, 'me');
