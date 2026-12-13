@@ -18,9 +18,8 @@ const GRACE = 2 * 86_400_000;
  * opened before then can honestly hold a run on that version: a later run claiming it is judged 'bad',
  * so a faked or stripped marker can't hide a run from the replay check.
  * When you bump SIM_VERSION, add the old version here with the time the update goes live.
- * Version 1 stays open while an old copy of the game from before versions existed can still reach the live server (#22).
  */
 export const SERVED_UNTIL: Record<number, number> = {
-  1: Infinity,
+  1: Date.parse('2026-12-13T15:38:00Z') + GRACE, // the last copy without markers (the old Netlify link) was turned off (#22)
   2: Date.parse('2026-12-13T10:05:00Z') + GRACE, // v3 went live on Cloudflare Pages (2078bdb)
 };

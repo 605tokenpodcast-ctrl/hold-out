@@ -70,8 +70,10 @@ describe('rules versions across an update (#21)', () => {
     // A marker for retired rules tacked on later is no excuse either.
     const tacked: Input[] = [...log, ['v', N - 1]];
     expect(judge({ ...setupOf(r.s), opened: cut + 3_600_000 }, tacked, claim).verdict).toBe('bad');
-    // No marker at all (version 1): an excuse only while version 1 is still served somewhere.
-    expect(judge({ ...setupOf(r.s), opened: Date.now() }, rest, claim).verdict).toBe(SERVED_UNTIL[1] === Infinity ? 'old' : 'bad');
+    // No marker at all (version 1): an excuse only in a challenge that opened while version 1 was still served.
+    expect(Number.isFinite(SERVED_UNTIL[1])).toBe(true);
+    expect(judge({ ...setupOf(r.s), opened: SERVED_UNTIL[1] - 3_600_000 }, rest, claim).verdict).toBe('old');
+    expect(judge({ ...setupOf(r.s), opened: SERVED_UNTIL[1] + 3_600_000 }, rest, claim).verdict).toBe('bad');
     expect(judge({ ...setupOf(r.s), opened: 2e12 }, rest, claim, { version: N, servedUntil: { 1: 1e12 } }).verdict).toBe('bad');
     expect(judge({ ...setupOf(r.s), opened: 0.5e12 }, rest, claim, { version: N, servedUntil: { 1: 1e12 } }).verdict).toBe('old');
     // A newer version than this game: this game is the one out of date.
