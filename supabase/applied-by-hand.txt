@@ -1,0 +1,6 @@
+# Migrations already run by hand in the Supabase SQL editor (one version per line).
+# The Database workflow marks these applied instead of running them again.
+20261211000001
+20261212000002
+20261212000003
+20261213000004

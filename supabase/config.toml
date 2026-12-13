@@ -1,0 +1,2 @@
+# Supabase CLI settings. Only the migrations are used; the live project is linked in CI.
+project_id = "hold-out"

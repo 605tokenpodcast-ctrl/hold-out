@@ -58,7 +58,10 @@ On a computer:
 A challenge lasts one real week, and nothing counts after the deadline. Everyone plays whenever and as much as they like, alone at their own drop point (up to 12). There's no pace limit: you can play a whole run on the first day.
 
 - Backend: [Supabase](https://supabase.com) with anonymous sign-ins. The project URL and publishable key are in `src/net/config.ts` (both are public by design).
-- Setting up a new Supabase project: run `supabase/schema.sql` in the SQL editor, then every file in `supabase/migrations/` in order, and turn on anonymous sign-ins (Authentication > Sign In / Providers).
+- Database changes are Supabase CLI migrations in `supabase/migrations/` (timestamped, applied in order). Every file is safe to run more than once.
+- Deploying them: the **Database** GitHub workflow runs `supabase db push` on every push to `main` that touches `supabase/`. It needs two repository secrets, `SUPABASE_ACCESS_TOKEN` (a personal access token from supabase.com/dashboard/account/tokens) and `SUPABASE_DB_PASSWORD`, and skips itself until they exist. Migrations that were run by hand in the SQL editor are listed in `supabase/applied-by-hand.txt`, so the workflow marks them applied instead of running them again.
+- Setting up a new Supabase project: run the migrations in order (with the CLI, or by pasting each file into the SQL editor), and turn on anonymous sign-ins (Authentication > Sign In / Providers).
+- Run replays: every run logs its inputs (`src/sim/replay.ts`), uploaded in chunks through `record_inputs`. Once a player is out, anyone in the challenge can read the log; boards replay it in a web worker and show ✓ when it lands on the reported result or ⚠ when it doesn't.
 - The server enforces the rules. Players can't edit their rows directly. Progress goes through `report_progress`, which only lets time go up, ignores anything after the deadline, and makes exits final. Wins go through `claim_win`. Event names come from your player row. Saves live in `player_saves`, which isn't broadcast in realtime.
 
 ## Saves
