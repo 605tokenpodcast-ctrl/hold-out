@@ -212,6 +212,14 @@ export class Game {
     }
     return best;
   }
+  /** A fire burning in or under this shelter. */
+  fireInside(shelter: Structure): Structure | null {
+    return this.s.structures.find((st) => st.type === 'campfire' && st.built && st.fuel > 0 && this.coverFor(st)?.id === shelter.id) ?? null;
+  }
+  /** Rain, snow, wind or a blizzard today. */
+  stormy(): boolean { return B.STORMY.includes(this.climate.weather); }
+  /** How long chores take here: quicker in your shelter, slower out in bad weather. */
+  craftPace(): number { return this.shelterHere() ? B.INDOOR_CRAFT : this.stormy() ? B.STORM_CRAFT : 1; }
   fireNear(radius: number): Structure | null {
     return this.structuresNear(radius).find((st) => st.type === 'campfire' && st.built && st.fuel > 0) ?? null;
   }
@@ -514,10 +522,12 @@ export class Game {
   }
 
   /** The best shelter over a fire, if any. */
-  coverFor(st: Structure): Structure | null {
+  coverFor(st: Structure): Structure | null { return this.coverAt(st.x, st.y); }
+  /** The shelter a fire on this tile would sit in or under, if any. */
+  coverAt(x: number, y: number): Structure | null {
     let best: Structure | null = null;
     for (const o of this.s.structures) {
-      if (!o.built || !SHELTER_TYPES.includes(o.type) || Math.hypot(o.x - st.x, o.y - st.y) > 1.5) continue;
+      if (!o.built || !SHELTER_TYPES.includes(o.type) || Math.hypot(o.x - x, o.y - y) > 1.5) continue;
       if (!best || (recipe(o.type).warmth ?? 0) > (recipe(best.type).warmth ?? 0)) best = o;
     }
     return best;
@@ -958,8 +968,41 @@ export class Game {
 
     // Structures.
     for (const st of this.structuresNear()) out.push(...this.structureActions(st));
+    const shelter = this.shelterHere();
+    if (shelter && this.stormy()) out.push(this.waitAction());
 
     return out;
+  }
+
+  /**
+   * Sit tight in your shelter while the weather is bad (owner, Dec 13). Time passes awake; you
+   * stop early if you get cold or thirsty, or if the shelter stops sheltering you.
+   */
+  waitAction(): Action {
+    const w = this.climate.weather;
+    const label = `Wait out the ${w === 'wind' ? 'wind' : w} in your shelter (${B.WAIT_MIN / 60} h)`;
+    const left = this.timeLeft();
+    return {
+      id: 'wait', label, minutes: B.WAIT_MIN, activity: 1,
+      disabled: !this.shelterHere() ? 'Step into your shelter first' : left < 1 ? 'Not enough time left in the challenge' : undefined,
+      run: () => {
+        if (!this.shelterHere() || this.atLimit()) return;
+        this.outside(['a', 'wait', label, this.s.x, this.s.y], () => {
+          const v = this.s.survivor;
+          let done = 0, why = '';
+          for (; done < B.WAIT_MIN; done++) {
+            if (this.s.exit || this.atLimit()) break;
+            if (v.core < 95.5) { why = 'You are getting too cold to sit still.'; break; }
+            if (v.hydration < 15) { why = 'You need a drink.'; break; }
+            if (!this.shelterHere()) { why = 'Your shelter is gone.'; break; }
+            this.step(1, false);
+          }
+          this.s.rng = this.rng.state;
+          if (this.s.exit) return;
+          this.log(why ? `${why} You waited ${(done / 60).toFixed(1)} hours.` : `You sat out ${(done / 60).toFixed(0)} hours of ${w === 'wind' ? 'wind' : w} under cover.`, why ? 'warn' : undefined);
+        });
+      },
+    };
   }
 
   wet(n: number) { this.s.survivor.wetness = Math.min(100, this.s.survivor.wetness + n); }

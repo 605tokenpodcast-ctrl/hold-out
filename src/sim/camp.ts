@@ -104,15 +104,21 @@ export function finishBuild(g: Game, st: Structure) {
 }
 
   /** Build options at the player's spot. */
+/** Short shelter names for labels and the HUD. */
+export const SHELTER_SHORT: Record<string, string> = { leanto: 'lean-to', debris: 'debris hut', aframe: 'A-frame', cabin: 'cabin' };
+
 export function buildOptions(g: Game): Action[] {
   return RECIPES.map((r) => {
     const why = g.buildBlocker(r);
     // A match lights a new campfire in 5 minutes instead of 15 with the ferro rod.
     const quick = r.type === 'campfire' && g.s.gear.matches > 0;
     const first = quick ? 5 : r.session ? Math.min(r.session, r.minutes) : r.minutes;
+    // Say when a new fire would sit in your shelter (owner, Dec 13). Builds replay by id, so the label is free to change.
+    const cover = r.type === 'campfire' ? g.coverAt(g.tx, g.ty) : null;
+    const inside = cover && (cover.type === 'aframe' || cover.type === 'cabin');
     return {
       id: 'build-' + r.type,
-      label: r.name,
+      label: cover ? `${r.name} ${inside ? 'inside' : 'by'} your ${SHELTER_SHORT[cover.type]}${inside ? ' (burns longer, warms it)' : ' (out of the wind and rain)'}` : r.name,
       minutes: g.dur(first),
       activity: 3,
       disabled: why ?? (g.dur(first) > g.timeLeft() ? 'Not enough time left in the challenge' : undefined),
@@ -189,18 +195,20 @@ export function costOf(g: Game, r: Recipe): Record<string, number> {
 
 export function craftOptions(g: Game): Action[] {
   const knife = g.has('knife') || g.has('multitool');
+  // Chores go quicker sitting in your shelter, slower out in the rain and snow (owner, Dec 13).
+  const pace = g.craftPace(), m = (n: number) => Math.round(n * pace);
   return [
-    g.act('cordage', 'Twist bark cordage (3 bark)', 30, 1.2, () => { g.spend({ bark: 3 }); g.gain('cordage', 1); g.log('+1 cordage.'); }, g.count('bark') < 3 ? 'Needs 3 birch bark' : undefined),
+    g.act('cordage', 'Twist bark cordage (3 bark)', m(30), 1.2, () => { g.spend({ bark: 3 }); g.gain('cordage', 1); g.log('+1 cordage.'); }, g.count('bark') < 3 ? 'Needs 3 birch bark' : undefined),
     g.act('paracord', `Cut cordage from your ${g.has('paracord') ? 'paracord' : 'rope'} (${g.s.gear.cord} left)`, 5, 1, () => {
       const n = Math.min(3, g.s.gear.cord);
       g.s.gear.cord -= n; g.gain('cordage', n); g.s.dayFlags.used.push('cut-cord');
       g.log(g.s.gear.cord ? `+${n} cordage.` : `+${n} cordage. That's the last of it.`);
     }, !(g.has('paracord') || g.has('rope')) ? 'Needs paracord or rope' : g.s.gear.cord <= 0 ? 'All used up. Twist bark cordage instead' : g.s.dayFlags.used.includes('cut-cord') ? 'Once a day, to make it last' : undefined),
-    g.act('sharpen', `Sharpen your blade (${g.s.gear.edge}% sharp)`, g.has('stone') ? 15 : 30, 1.2, () => { g.s.gear.edge = 100; g.log('Your edge is keen again.', 'good'); },
+    g.act('sharpen', `Sharpen your blade (${g.s.gear.edge}% sharp)`, m(g.has('stone') ? 15 : 30), 1.2, () => { g.s.gear.edge = 100; g.log('Your edge is keen again.', 'good'); },
       !(g.has('axe') || g.has('saw') || g.has('hatchet')) ? 'No blade to sharpen' : g.s.gear.edge >= 95 ? 'Already sharp' : !g.has('stone') && g.count('stone') < 1 ? 'Needs a stone (gather some from rocks)' : undefined),
-    g.act('spear', 'Carve a fishing spear', g.has('knife') ? 40 : 60, 1.5, () => { g.spend({ stick: 1 }); g.gain('spear', 1); g.log('Carved a three-pronged fishing spear.'); },
+    g.act('spear', 'Carve a fishing spear', m(g.has('knife') ? 40 : 60), 1.5, () => { g.spend({ stick: 1 }); g.gain('spear', 1); g.log('Carved a three-pronged fishing spear.'); },
       !knife ? 'Needs a knife or multi-tool' : g.count('stick') < 1 ? 'Needs 1 stick' : g.count('spear') > 0 ? 'You already have one' : undefined),
-    g.act('snowshoes', 'Make snowshoes (6 sticks, 2 cordage)', 180, 1.5, () => { g.spend({ stick: 6, cordage: 2 }); g.gain('snowshoes', 1); g.log('Made a pair of snowshoes. Deep snow is easier now.', 'good'); },
+    g.act('snowshoes', 'Make snowshoes (6 sticks, 2 cordage)', m(180), 1.5, () => { g.spend({ stick: 6, cordage: 2 }); g.gain('snowshoes', 1); g.log('Made a pair of snowshoes. Deep snow is easier now.', 'good'); },
       g.count('snowshoes') > 0 ? 'You already have a pair' : !g.canAfford({ stick: 6, cordage: 2 }) ? 'Needs 6 sticks and 2 cordage' : undefined),
     ...g.remedyOptions(),
     ...g.saltOption(),

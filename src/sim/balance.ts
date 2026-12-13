@@ -98,6 +98,11 @@ export const COAL_MIN = 90;                   // coals stay hot this long after 
 export const COAL_COOK = 1.5;                 // cooking on coals takes this much longer
 export const SHELTER_FUEL = { aframe: 0.75, cabin: 0.6 } as Record<string, number>;
 export const SHELTER_HOLD = { aframe: [150, 8], cabin: [300, 12] } as Record<string, [number, number]>; // [minutes, °F] after the fire dies
+// Shelter life (owner, Dec 13): sitting out bad weather, and chores out of the wind.
+export const WAIT_MIN = 120;                  // "Wait out the storm" in your shelter, minutes
+export const INDOOR_CRAFT = 0.8;              // crafting in your shelter takes 20% less time
+export const STORM_CRAFT = 1.25;              // crafting out in rain, snow, wind or a blizzard takes 25% longer
+export const STORMY = ['rain', 'wind', 'snow', 'blizzard'];
 // Kit that earns its slot (review #3).
 export const KNIFE_YIELD = 1.15;              // a real knife fillets fish and dresses game with less waste
 export const PIT_BURN = 0.8;                  // a shovel-dug fire pit: fuel lasts 25% longer

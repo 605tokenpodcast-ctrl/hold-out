@@ -8,7 +8,7 @@
  * Runs saved before versions existed have no marker and count as version 1. A run carried across an
  * update gets a second marker where it went on under the new rules (stampVersion in replay.ts).
  */
-export const SIM_VERSION = 3;
+export const SIM_VERSION = 4;
 
 /** Allowance for a tab left open across an update. */
 const GRACE = 2 * 86_400_000;
@@ -22,4 +22,5 @@ const GRACE = 2 * 86_400_000;
 export const SERVED_UNTIL: Record<number, number> = {
   1: Date.parse('2026-12-13T15:38:00Z') + GRACE, // the last copy without markers (the old Netlify link) was turned off (#22)
   2: Date.parse('2026-12-13T10:05:00Z') + GRACE, // v3 went live on Cloudflare Pages (2078bdb)
+  3: Date.parse('2026-12-13T18:30:00Z') + GRACE, // v4 (shelter life: wait out the storm, indoor chores) goes live
 };

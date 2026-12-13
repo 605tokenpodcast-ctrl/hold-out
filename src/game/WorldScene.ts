@@ -18,6 +18,9 @@ export class WorldScene extends Phaser.Scene {
   private objImages = new Map<number, Phaser.GameObjects.Image>();
   private structGroup!: Phaser.GameObjects.Group;
   private glows: Phaser.GameObjects.Image[] = [];
+  /** The ring round the shelter nearby: how close you have to be to be in it (owner, Dec 13). */
+  private ring!: Phaser.GameObjects.Graphics;
+  private ringKey = '';
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private minuteAcc = 0;
   private busy = false;
@@ -55,6 +58,7 @@ export class WorldScene extends Phaser.Scene {
     }
     this.structGroup = this.add.group();
     this.drawStructures();
+    this.ring = this.add.graphics().setDepth(-4);
 
     this.player = this.add.image(g.s.x * TS, g.s.y * TS, 'player').setOrigin(0.5, 1);
     const cam = this.cameras.main;
@@ -269,6 +273,7 @@ export class WorldScene extends Phaser.Scene {
     }
     this.player.setPosition(Math.round(g.s.x * TS), Math.round(g.s.y * TS + 6));
     this.player.setDepth(g.s.y * TS + 6);
+    this.drawShelterRing();
 
     // Time passes.
     this.minuteAcc += dt * GAME_MIN_PER_SEC;
@@ -282,6 +287,33 @@ export class WorldScene extends Phaser.Scene {
     }
     this.saveAcc += dt;
     if (this.saveAcc > 10) { this.saveAcc = 0; this.ui.save(); }
+  }
+
+  /** A ring round your shelter when you're near it: warm and filled when you're in it, faint when not. */
+  drawShelterRing() {
+    const g = this.game2, s = g.s;
+    const inside = g.shelterHere();
+    let st = inside;
+    if (!st) {
+      let bd = 6;
+      for (const o of s.structures) {
+        if (!o.built || !['leanto', 'debris', 'aframe', 'cabin'].includes(o.type)) continue;
+        const d = Math.hypot(o.x + 0.5 - s.x, o.y + 0.5 - s.y);
+        if (d < bd) { bd = d; st = o; }
+      }
+    }
+    const key = st ? `${st.id}|${inside ? 1 : 0}` : '';
+    if (key === this.ringKey) return;
+    this.ringKey = key;
+    this.ring.clear();
+    if (!st) return;
+    const cx = (st.x + 0.5) * TS, cy = (st.y + 0.5) * TS, r = 2.3 * TS;
+    if (inside) {
+      this.ring.fillStyle(0xffc070, 0.12).fillCircle(cx, cy, r);
+      this.ring.lineStyle(2, 0xffc070, 0.85).strokeCircle(cx, cy, r);
+    } else {
+      this.ring.lineStyle(2, 0xffffff, 0.35).strokeCircle(cx, cy, r);
+    }
   }
 
   isBusy() { return this.busy; }

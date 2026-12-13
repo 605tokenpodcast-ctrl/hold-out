@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { Game, GameState, LogEntry, Action, newGame, STOMACH_MAX, START_MINUTE, migrateSave, FOG_CHUNK } from '../sim/game';
 import type { Structure } from '../sim/state';
 import { KIT, KIT_SIZE, ISSUED, RESOURCES, KitCategory, SHELTER_TYPES, recipe, StructureType } from '../sim/data';
+import { SHELTER_SHORT } from '../sim/camp';
 import { dayOf, hourOf, phaseOf, iceState, snowCover, darkness } from '../sim/climate';
 import { MAP_W, MAP_H } from '../sim/world';
 import { stampVersion } from '../sim/replay';
@@ -406,6 +407,7 @@ export class Ui {
           <div class="wx"><span id="wx"></span> <span id="temp"></span></div>
           <div class="feels" id="feels"></div>
           <div class="camp" id="camp"></div>
+          <div class="shelter" id="shelter"></div>
           <div class="phase" id="phase"></div>
         </div>
         <div class="vitals" id="vitals"></div>
@@ -518,6 +520,15 @@ export class Ui {
       const dir = dirs[(Math.round(ang / (Math.PI / 4)) + 8) % 8];
       $('#camp').textContent = d < 2.5 ? 'At camp' : `Camp: ${Math.round(d * 10)} m ${dir}`;
     } else $('#camp').textContent = '';
+    // In your shelter or not, at a glance (owner, Dec 13): a filled badge inside, an outline just outside.
+    const inside = g.shelterHere();
+    const nearShelter = inside ?? s.structures.find((x) => x.built && SHELTER_TYPES.includes(x.type) && Math.hypot(x.x + 0.5 - s.x, x.y + 0.5 - s.y) < 5) ?? null;
+    const sb = $('#shelter');
+    sb.className = 'shelter' + (inside ? ' in' : nearShelter ? ' out' : '');
+    const nb = (t: string) => SHELTER_SHORT[t].replace('-', '\u2011'); // a non-breaking hyphen keeps "A-frame" on one line
+    sb.textContent = inside ? `⛺ In your ${nb(inside.type)} · +${g.shelterWarmth(inside)}°${g.fireInside(inside) ? ' · 🔥 fire inside' : ''}`
+      : nearShelter ? `⛺ Outside your ${nb(nearShelter.type)}` : '';
+    if (nearShelter) $('#camp').textContent = '';
     const ice = iceState(g.day);
     const freezeIn = 22 - g.day;
     $('#phase').textContent = `${phaseOf(g.day)}${ice === 'thin' ? ' · thin ice!' : ice === 'solid' ? ' · lake frozen' : freezeIn <= 3 ? ` · lake freezes in ~${freezeIn} day${freezeIn === 1 ? '' : 's'}` : ''}`;
@@ -693,7 +704,9 @@ export class Ui {
       const list = p === 'actions' ? g.actionsHere() : [...g.buildOptions(), ...g.craftOptions()];
       this.menuActions = list;
       const title = p === 'actions' ? 'What do you do?' : 'Build and craft here';
-      const extra = p === 'build' ? `<p class="small">You have: ${this.materials()}</p>` : '';
+      const pace = g.craftPace();
+      const where = pace < 1 ? '<p class="small good">In your shelter: crafting goes 20% quicker.</p>' : pace > 1 ? '<p class="small warnc">Wet, cold hands: crafting is slower out here. It\'s quicker in your shelter.</p>' : '';
+      const extra = p === 'build' ? `<p class="small">You have: ${this.materials()}</p>${where}` : '';
       panel.innerHTML = `<h3>${title}</h3>${extra}<div class="menu">${list.map((a, i) => `
         <button class="mi" data-i="${i}" ${a.disabled ? 'disabled' : ''}>
           <span class="k">${i < 9 ? i + 1 : ''}</span><span class="l">${esc(a.label)}</span>
