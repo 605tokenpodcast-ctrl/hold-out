@@ -7,8 +7,9 @@ import { MAP_W, MAP_H } from '../sim/world';
 import { WorldScene } from '../game/WorldScene';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
 import { getBackend } from '../net';
-import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinners } from '../net/backend';
+import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinners, rank } from '../net/backend';
 import { albumHtml, paintAlbum } from './photos';
+import { drawEndCard, shareCard, type CardExtras } from './endcard';
 import { ChallengeSession, VERIFIED_EVENT, boardHtml, fmtLeft, fmtWhen, shareLink } from './online';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
@@ -857,6 +858,7 @@ export class Ui {
             <li>Trees felled: ${s.stats.treesFelled} · animals caught: ${s.stats.gameCaught}</li>
           </ul>
           ${s.photos?.length ? `<h3>Your photos</h3>${albumHtml(s.photos, 8)}` : ''}
+          <div class="card-row"><canvas id="endcard" class="endcard"></canvas><div><button class="big" id="share">Share your card</button><p class="small" id="sharemsg">An image of your run to send to friends.</p></div></div>
           ${ss ? `<div id="end-board">${boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId, ss.backend, ss.days)}</div>`
             : `<p class="small">Challenge code <b>${esc(s.seedText)}</b>, drop point ${s.slot + 1}. Share it so friends can try the same forest.</p>`}
           <button class="big" id="again">${ss ? 'Back to the challenge' : 'Back to the title screen'}</button>
@@ -864,6 +866,19 @@ export class Ui {
       </div>`);
     this.root.appendChild(end);
     paintAlbum(end, s.photos ?? [], s.seed);
+    const card = $('#endcard', end) as HTMLCanvasElement;
+    const extras = (): CardExtras => {
+      if (!ss) return {};
+      const all = rank(ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)));
+      const place = all.findIndex((x) => x.userId === ss.me.userId) + 1;
+      return { challenge: ss.info.name, place: place || undefined, of: all.length, won: s.exit?.kind === 'won' || all[place - 1]?.status === 'won' };
+    };
+    drawEndCard(card, g, extras());
+    $('#share', end).addEventListener('click', async () => {
+      drawEndCard(card, g, extras());
+      const r = await shareCard(card, `hold-out-${s.name.replace(/\W+/g, '-').toLowerCase()}-${(g.survivedMinutes() / 1440).toFixed(1)}-days`);
+      $('#sharemsg', end).textContent = r === 'downloaded' ? 'Saved the image to your downloads.' : r === 'shared' ? 'Shared.' : 'An image of your run to send to friends.';
+    });
     if (ss) ss.onChange = () => { const b = document.getElementById('end-board'); if (b) b.innerHTML = boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId, ss.backend, ss.days); };
     $('#again', end).addEventListener('click', () => {
       window.clearInterval(this.hudTimer);
