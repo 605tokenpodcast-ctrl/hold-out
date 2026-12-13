@@ -125,7 +125,7 @@ export class WorldScene extends Phaser.Scene {
   /** What the camp looks like: flames, coals or cold ash per fire, and whether a kill is lying out. */
   campLook(): string {
     const s = this.game2.s;
-    return s.structures.map((st) => (st.fuel > 0 ? 'f' : (st.coals ?? 0) > 0 ? 'c' : '-')).join('') + (s.carcass ? `k${s.carcass.x},${s.carcass.y}` : '');
+    return s.structures.map((st) => (st.fuel > 0 ? 'f' : (st.coals ?? 0) > 0 ? 'c' : st.type === 'tipup' && this.game2.tipupFlag(st) ? 't' : '-')).join('') + (s.carcass ? `k${s.carcass.x},${s.carcass.y}` : '');
   }
 
   drawStructures() {
@@ -136,6 +136,7 @@ export class WorldScene extends Phaser.Scene {
       let key: string = st.type;
       if (!st.built) key = 'frame';
       else if (st.type === 'campfire') key = st.fuel > 0 ? 'campfire' : (st.coals ?? 0) > 0 ? 'campfire_coals' : 'campfire_out';
+      else if (st.type === 'tipup') key = g.tipupFlag(st) ? 'tipup_flag' : 'tipup';
       const img = this.add.image(st.x * TS + TS / 2, st.y * TS + TS, key).setOrigin(0.5, 1);
       img.setDepth(st.y * TS + TS - (st.type === 'gillnet' ? 20 : 0));
       if (st.type === 'gillnet') img.setY(st.y * TS + TS - 2);

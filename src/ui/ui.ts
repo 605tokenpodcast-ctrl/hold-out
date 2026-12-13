@@ -55,9 +55,9 @@ function gearLine(g: Game): string {
 /** Minimap colours (issue #13): each kind of thing has its own, and traps show whether they're ready. */
 export const MARKERS: Record<string, string> = {
   fire: '#ffb02e', fireOut: '#8a5a2a', coals: '#d8662a', shelter: '#ff5a3a', rack: '#d9a066', cache: '#b48cff',
-  snareReady: '#c8ff5a', snareWaiting: '#6f8f3a', snareLost: '#7a7a7a', netReady: '#5ae0ff', netWaiting: '#2f7f99', kill: '#ff2d55',
+  snareReady: '#c8ff5a', snareWaiting: '#6f8f3a', snareLost: '#7a7a7a', netReady: '#5ae0ff', netWaiting: '#2f7f99', kill: '#ff2d55', tipupUp: '#ffe14a', tipupDown: '#9a8a4a',
 };
-type Shape = 'plus' | 'tent' | 'dot' | 'bar' | 'pole' | 'ring' | 'cross';
+type Shape = 'plus' | 'tent' | 'dot' | 'bar' | 'pole' | 'ring' | 'cross' | 'flag';
 const SHAPES: Record<Shape, [number, number][]> = {
   plus: [[0, -1], [-1, 0], [0, 0], [1, 0], [0, 1]],
   tent: [[0, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [1, 1]],
@@ -66,12 +66,14 @@ const SHAPES: Record<Shape, [number, number][]> = {
   pole: [[0, -1], [0, 0], [0, 1]],
   ring: [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]],
   cross: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]],
+  flag: [[0, -1], [1, -1], [0, 0], [0, 1]],
 };
 function shapeOf(st: Structure): Shape {
   if (st.type === 'campfire') return 'plus';
   if (SHELTER_TYPES.includes(st.type)) return 'tent';
   if (st.type === 'snare') return 'dot';
   if (st.type === 'gillnet') return 'bar';
+  if (st.type === 'tipup') return 'flag';
   return st.type === 'rack' ? 'pole' : 'ring';
 }
 function drawShape(ctx: CanvasRenderingContext2D, shape: Shape, x: number, y: number) {
@@ -81,7 +83,7 @@ function drawShape(ctx: CanvasRenderingContext2D, shape: Shape, x: number, y: nu
 const MAP_KEY: [string, string, string][] = [
   ['✚', MARKERS.fire, 'Fire (dark orange: coals, brown: out)'], ['▲', MARKERS.shelter, 'Shelter'],
   ['■', MARKERS.snareReady, 'Snare (bright: ready to check, grey: wrecked)'], ['━', MARKERS.netReady, 'Net (bright: ready to check)'],
-  ['┃', MARKERS.rack, 'Smoking rack'], ['□', MARKERS.cache, 'Food cache'], ['✖', MARKERS.kill, 'A kill to haul out'], ['●', '#ffffff', 'You'],
+  ['⚑', MARKERS.tipupUp, 'Tip-up (bright: flag up, a fish is on)'], ['┃', MARKERS.rack, 'Smoking rack'], ['□', MARKERS.cache, 'Food cache'], ['✖', MARKERS.kill, 'A kill to haul out'], ['●', '#ffffff', 'You'],
 ];
 
 function markerColor(st: Structure, minute: number): string {
@@ -90,6 +92,7 @@ function markerColor(st: Structure, minute: number): string {
   const ready = minute - st.lastCheck >= 720;
   if (st.type === 'snare') return st.result === 'lost' ? MARKERS.snareLost : ready ? MARKERS.snareReady : MARKERS.snareWaiting;
   if (st.type === 'gillnet') return ready ? MARKERS.netReady : MARKERS.netWaiting;
+  if (st.type === 'tipup') return st.biteAt != null && minute >= st.biteAt ? MARKERS.tipupUp : MARKERS.tipupDown;
   return st.type === 'rack' ? MARKERS.rack : MARKERS.cache;
 }
 const WEATHER_ICON: Record<string, string> = { clear: '☀', overcast: '☁', rain: '🌧', wind: '💨', snow: '❄', blizzard: '🌨' };

@@ -52,6 +52,7 @@ export function structureActions(g: Game, st: Structure): Action[] {
   if (st.type === 'campfire') out.push(...g.fireActions(st));
   if (st.type === 'snare') out.push(...g.snareActions(st));
   if (st.type === 'gillnet') out.push(...g.netActions(st));
+  if (st.type === 'tipup') out.push(...g.tipupActions(st));
   if (SHELTER_TYPES.includes(st.type)) {
     if ((st.type === 'aframe' || st.type === 'cabin') && (st.wear ?? 0) >= 25) {
       out.push(g.act('upkeep', `Clear the snow and re-chink with moss (${Math.round(st.wear ?? 0)}% worn, 3 moss)`, 40, 2.5, () => {
@@ -82,6 +83,7 @@ export function finishBuild(g: Game, st: Structure) {
   st.built = true;
   if (st.type === 'campfire') st.fuel = 60;
   st.lastCheck = g.s.minute;
+  if (st.type === 'tipup') g.setTipup(st);
   g.morale(SHELTER_TYPES.includes(st.type) ? 10 : 3);
   if (SHELTER_TYPES.includes(st.type)) g.lift(st.type === 'cabin' ? 4 * 1440 : st.type === 'aframe' ? 2 * 1440 : 1440);
   g.log(`${r.name} finished.`, 'good');
@@ -117,6 +119,7 @@ function build(g: Game, r: Recipe, first: number, quick: boolean) {
         if (r.type === 'gillnet' && g.s.gear.nets > 0) g.s.gear.nets--;
         const st: Structure = { id: g.s.nextStructId++, type: r.type, x: g.tx, y: g.ty, progress: 0, built: false, fuel: 0, lastCheck: g.s.minute };
         if (r.type === 'gillnet') { const w = g.netSpot()!; st.x = w.x; st.y = w.y; }
+        if (r.type === 'tipup') { const h = g.freeIceHole()!; st.x = h.x; st.y = h.y; g.s.gear.hooks--; }
         g.s.structures.push(st);
         g.onStructures?.();
         const want = g.dur(first);
@@ -133,6 +136,13 @@ export function buildBlocker(g: Game, r: Recipe): string | null {
   if (r.type === 'leanto' && g.s.gear.tarp <= 0) return 'Your tarp is shredded';
   if (!g.canAfford(g.costOf(r))) return r.type === 'gillnet' && g.s.gear.nets <= 0 ? 'Your net is gone. Knotting a new one takes 6 cordage' : 'Not enough materials';
   if (r.nearWater && (!g.waterNear() || g.lakeFrozen())) return 'Stand next to open water';
+  if (r.type === 'tipup') {
+    if (!g.lakeFrozen() || !g.iceHoleNear()) return 'Stand at an ice hole';
+    if (g.s.gear.hooks <= 0) return 'No hooks left';
+    if (g.s.structures.filter((s) => s.type === 'tipup').length >= B.TIPUP_MAX) return `All ${B.TIPUP_MAX} tip-ups are set`;
+    if (!g.freeIceHole()) return 'There is a tip-up on this hole already';
+    return null;
+  }
   if (!r.nearWater && !g.canWalk(g.tx, g.ty)) return 'Can\'t build on the ice';
   if (r.type === 'campfire' && g.structuresNear(1).some((s) => s.type === 'campfire')) return 'There is a fire here already';
   if (r.type === 'snare' && g.s.structures.filter((s) => s.type === 'snare' && s.result !== 'lost').length >= 6) return 'All 6 snares are set';

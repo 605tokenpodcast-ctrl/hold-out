@@ -182,6 +182,13 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
         if (!g.iceHoleNear()) { g.realTick(60, false); }
         continue;
       }
+      // Winter: keep a tip-up on the hole and check it between rod sessions.
+      if (g.lakeFrozen() && g.iceHoleNear()) {
+        const tb = g.buildOptions().find((b) => b.id === 'build-tipup' && !b.disabled);
+        if (tb && g.count('stick') >= 2) { tb.run(); continue; }
+        const tp = find('tipup');
+        if (tp && (tp.label.includes('flag is up') || g.s.structures.some((st) => st.type === 'tipup' && g.s.minute - st.lastCheck > 300))) { tp.run(); continue; }
+      }
       find('fish')?.run();
       continue;
     }

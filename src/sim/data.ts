@@ -97,7 +97,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
 export const RATION_KCAL: Record<string, number> = { trailmix: 4000, pemmican: 4500, flour: 3300, bars: 2500 };
 
 export type StructureType =
-  | 'campfire' | 'debris' | 'leanto' | 'aframe' | 'cabin' | 'rack' | 'cache' | 'snare' | 'gillnet';
+  | 'campfire' | 'debris' | 'leanto' | 'aframe' | 'cabin' | 'rack' | 'cache' | 'snare' | 'gillnet' | 'tipup';
 
 export interface Recipe {
   type: StructureType;
@@ -124,6 +124,7 @@ export const RECIPES: Recipe[] = [
   { type: 'rack', name: 'Smoking rack', desc: 'Smoke fish and meat beside a fire so it never spoils.', minutes: 60, cost: { stick: 10, cordage: 2 } },
   { type: 'cache', name: 'Raised food cache', desc: 'Keeps your food safe from the bear.', minutes: 240, cost: { log: 8, cordage: 3 } },
   { type: 'snare', name: 'Snare', desc: 'Catches rabbits and squirrels. Check it daily.', minutes: 20, cost: {}, needsAny: ['snare'] },
+  { type: 'tipup', name: 'Tip-up', desc: 'A baited hook down an ice hole on a spring flag. The flag pops up when a fish takes it, so you can do other things. Up to 3.', minutes: 15, cost: { stick: 2 }, needsAny: ['line'] },
   { type: 'gillnet', name: 'Gill net', desc: 'Catches fish while you do other things. Check it daily.', minutes: 60, cost: {}, needsAny: ['net'], nearWater: true },
 ];
 

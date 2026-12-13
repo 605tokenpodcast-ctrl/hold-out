@@ -53,6 +53,8 @@ export interface Structure {
   foul?: number;
   /** Snare: baited for the next check. */
   baited?: boolean;
+  /** Tip-ups: the minute a fish takes the bait (the flag goes up), or null if none will this time. */
+  biteAt?: number | null;
   /** Snares and nets: what the last check found. */
   result?: 'empty' | 'caught' | 'lost';
 }

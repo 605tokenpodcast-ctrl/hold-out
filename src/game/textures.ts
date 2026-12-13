@@ -142,6 +142,15 @@ export function makeTextures(scene: Phaser.Scene) {
     px(c, '#2a2420', 5, 10, 6, 3);
     for (const [x, y, col] of [[5, 11, '#c2401a'], [7, 10, '#e8641e'], [8, 11, '#f08a2a'], [10, 11, '#c2401a'], [6, 12, '#8a2a12'], [9, 12, '#e8641e']] as [number, number, string][]) px(c, col, x, y, 1, 1);
   });
+  // Tip-ups: a stick across the hole with a spring flag, down or up.
+  make(scene, 'tipup', 16, 16, (c) => {
+    px(c, '#5b4330', 2, 11, 12, 1); px(c, '#5b4330', 7, 7, 1, 5); px(c, '#d0d6da', 7, 12, 1, 3);
+    px(c, '#e0302a', 8, 9, 3, 2);
+  });
+  make(scene, 'tipup_flag', 16, 16, (c) => {
+    px(c, '#5b4330', 2, 11, 12, 1); px(c, '#5b4330', 7, 2, 1, 10); px(c, '#d0d6da', 7, 12, 1, 3);
+    px(c, '#ff3b2a', 8, 2, 5, 3); px(c, '#ffd23a', 8, 2, 5, 1);
+  });
   // A deer or moose waiting to be butchered and packed out.
   make(scene, 'carcass', 20, 12, (c) => {
     px(c, '#6b4a30', 3, 5, 12, 5); px(c, '#7d5838', 4, 4, 10, 2); px(c, '#5a3c26', 14, 4, 4, 3);   // body and head

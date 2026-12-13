@@ -32,6 +32,12 @@ export const FROSTBITE_HEAL_MIN = 3 * 1440;
 // Water and food
 export const RAW_WATER_ILLNESS = 0.22;
 export const HOOK_SNAG = 0.12;
+// Tip-ups (gameplay #5): set lines through the ice that fish while you do other things.
+export const TIPUP_MAX = 3;
+export const TIPUP_BITE = 2.2;        // x the season's rod rate, per setting
+export const TIPUP_WINDOW = 600;      // a bite comes within this many minutes of setting
+export const TIPUP_HOLD = 240;        // flag up longer than this and the fish often works free
+export const TIPUP_LOSE_HOOK = 0.4;   // a fish that gets away takes the hook this often
 export const FISH_RATE_BY_PHASE = [0.42, 0.32, 0.2, 0.1]; // late fall, first freeze, freeze-up, deep winter
 
 // Gear wear

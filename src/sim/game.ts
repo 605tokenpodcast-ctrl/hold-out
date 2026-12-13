@@ -122,6 +122,17 @@ export class Game {
       for (let dx = -1; dx <= 1; dx++) if (this.tileAt(this.tx + dx, this.ty + dy) === Tile.Creek) return true;
     return false;
   }
+  /** The nearest ice hole within reach that has no tip-up on it. */
+  freeIceHole(): { x: number; y: number } | null {
+    let best: { x: number; y: number } | null = null, bd = 1.6;
+    for (const h of this.s.iceHoles) {
+      const x = h % MAP_W, y = Math.floor(h / MAP_W);
+      const d = Math.hypot(x + 0.5 - this.s.x, y + 0.5 - this.s.y);
+      if (d <= bd && !this.s.structures.some((s) => s.type === 'tipup' && s.x === x && s.y === y)) { bd = d; best = { x, y }; }
+    }
+    return best;
+  }
+
   iceHoleNear(): boolean {
     return this.s.iceHoles.some((h) => Math.hypot((h % MAP_W) + 0.5 - this.s.x, Math.floor(h / MAP_W) + 0.5 - this.s.y) <= 1.6);
   }
@@ -894,6 +905,12 @@ export class Game {
   netFrozen(...a: Rest<typeof WILDLIFE.netFrozen>): boolean { return WILDLIFE.netFrozen(this, ...a); }
 
   netActions(...a: Rest<typeof WILDLIFE.netActions>): Action[] { return WILDLIFE.netActions(this, ...a); }
+
+  tipupActions(...a: Rest<typeof WILDLIFE.tipupActions>): Action[] { return WILDLIFE.tipupActions(this, ...a); }
+
+  setTipup(...a: Rest<typeof WILDLIFE.setTipup>) { return WILDLIFE.setTipup(this, ...a); }
+
+  tipupFlag(...a: Rest<typeof WILDLIFE.tipupFlag>): boolean { return WILDLIFE.tipupFlag(this, ...a); }
 
   finishBuild(...a: Rest<typeof CAMP.finishBuild>) { return CAMP.finishBuild(this, ...a); }
 

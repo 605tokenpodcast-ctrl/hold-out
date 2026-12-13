@@ -190,6 +190,52 @@ export function netActions(g: Game, st: Structure): Action[] {
   return out;
 }
 
+/** Bait and set a tip-up: decide now, from the shared luck, whether and when a fish will take it. */
+export function setTipup(g: Game, st: Structure) {
+  const roll = g.shared('tipup', idx(st.x, st.y));
+  const bait = ['fish_raw', 'meat_raw'].find((k) => g.count(k) >= 50);
+  if (bait) g.s.inv[bait] -= 50;
+  st.baited = !!bait;
+  const p = Math.min(0.85, g.fishRate() * B.TIPUP_BITE * (bait ? 1.3 : 1));
+  st.biteAt = roll() < p ? g.s.minute + 30 + Math.floor(roll() * (B.TIPUP_WINDOW - 30)) : null;
+  st.lastCheck = g.s.minute;
+  st.result = undefined;
+}
+
+/** Is the flag up? */
+export function tipupFlag(g: Game, st: Structure): boolean {
+  return st.biteAt != null && g.s.minute >= st.biteAt;
+}
+
+export function tipupActions(g: Game, st: Structure): Action[] {
+  const out: Action[] = [];
+  const flag = g.tipupFlag(st);
+  const since = g.s.minute - st.lastCheck;
+  out.push(g.act('tipup', flag ? 'The flag is up! Pull in the tip-up line' : `Check the tip-up (flag down, set ${Math.floor(since / 60)} h ago)`, 10, 1.5, () => {
+    const roll = g.shared('tipup-pull', idx(st.x, st.y));
+    if (g.tipupFlag(st)) {
+      const waited = g.s.minute - st.biteAt!;
+      if (roll() < (waited > B.TIPUP_HOLD ? 0.5 : 0.12)) {
+        const hook = roll() < B.TIPUP_LOSE_HOOK;
+        g.morale(-2);
+        g.log(`The line is slack. Whatever took it is gone${hook ? ', and so is the hook' : ''}.`, 'warn');
+        if (hook) { g.s.structures = g.s.structures.filter((x) => x !== st); g.onStructures?.(); return; }
+      } else g.landFish(roll);
+    } else g.log(st.baited ? 'Nothing yet. The bait is still on.' : 'Nothing yet.');
+    g.setTipup(st);
+    g.log(st.baited ? 'You re-bait the hook and reset the flag.' : 'You reset the flag. Raw fish or meat on the hook would help.');
+    g.onStructures?.();
+  }, !flag && since < 60 ? 'Just set. Give it time' : undefined));
+  out.push(g.act('tipup-pull', 'Take the tip-up down (keep the hook)', 5, 1, () => {
+    g.s.gear.hooks++;
+    g.gain('stick', 2);
+    g.s.structures = g.s.structures.filter((x) => x !== st);
+    g.onStructures?.();
+    g.log('You wind in the line and pocket the hook.');
+  }));
+  return out;
+}
+
   /** Notice fresh big-game tracks when you walk into a chunk that has them. */
 export function lookForTracks(g: Game, x: number, y: number) {
   const t = g.tileAt(x, y);
