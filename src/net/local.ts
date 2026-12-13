@@ -1,5 +1,5 @@
 import type { GameState } from '../sim/game';
-import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, decideWinner, freeSlot, makeCode, MAX_PLAYERS } from './backend';
+import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, decideWinners, DEADLINE_REASON, freeSlot, makeCode, MAX_PLAYERS } from './backend';
 
 /**
  * A stand-in backend that keeps everything in this browser's localStorage.
@@ -67,8 +67,10 @@ export class LocalBackend implements Backend {
   async report(code: string, r: Report) {
     const db = this.load();
     const me = db.players[code]?.find((p) => p.userId === db.uid);
-    if (!me) return;
+    const c = db.challenges[code];
+    if (!me || !c) return;
     if (me.status !== 'in') return; // exits are final
+    if (Date.now() >= c.endsAt) return; // the week is over: nothing counts after the deadline
     const status = r.status === 'won' ? 'in' : r.status;
     Object.assign(me, { status, exitReason: status === 'in' ? null : r.exitReason, survivedMin: Math.max(me.survivedMin, r.survivedMin), weightLost: r.weightLost, fish: r.fish, updatedAt: Date.now() });
     this.store(db);
@@ -84,10 +86,15 @@ export class LocalBackend implements Backend {
     const me = list.find((p) => p.userId === db.uid);
     const c = db.challenges[code];
     if (!me || !c) return false;
-    const w = decideWinner(list, Date.now(), c.startsAt, c.endsAt);
-    if (!w) return false;
-    if (w.status !== 'won') { w.status = 'won'; w.updatedAt = Date.now(); this.store(db); }
-    return w.userId === me.userId;
+    const now = Date.now();
+    const w = decideWinners(list, now, c.startsAt, c.endsAt);
+    if (!w.length) return false;
+    let changed = false;
+    // The week is over: anyone still out there is evacuated at the deadline.
+    if (now >= c.endsAt) for (const p of list) if (p.status === 'in' && !w.includes(p)) { p.status = 'evac'; p.exitReason = DEADLINE_REASON; p.updatedAt = now; changed = true; }
+    for (const p of w) if (p.status !== 'won') { p.status = 'won'; p.updatedAt = now; changed = true; }
+    if (changed) this.store(db);
+    return w.some((p) => p.userId === me.userId);
   }
   async postEvent(code: string, kind: EventKind, text: string) {
     const db = this.load();

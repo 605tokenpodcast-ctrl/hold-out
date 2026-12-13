@@ -1,4 +1,4 @@
-import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, decideWinner, isOut, rank } from '../net/backend';
+import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, DEADLINE_REASON, decideWinners, isOut, rank } from '../net/backend';
 import { Game, START_MINUTE } from '../sim/game';
 import { dayOf } from '../sim/climate';
 
@@ -43,9 +43,10 @@ function eventLine(e: EventRow, hidden: boolean): string | null {
  */
 export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: EventRow[], meId: string | null): string {
   const now = Date.now();
-  const winner = decideWinner(players, now, info.startsAt, info.endsAt);
+  const winners = decideWinners(players, now, info.startsAt, info.endsAt);
+  const winner = winners.length > 0;
   const phase = now < info.startsAt ? `Starts in ${fmtLeft(info.startsAt - now)}`
-    : now < info.endsAt ? `Entries close in ${fmtLeft(info.endsAt - now)}` : winner ? 'Finished' : 'Entries closed. Runs carry on until everyone is out';
+    : now < info.endsAt ? (winner ? 'Finished' : `Ends in ${fmtLeft(info.endsAt - now)}`) : 'Finished';
   const me = players.find((p) => p.userId === meId);
   const hidden = info.blind && !!me && me.status === 'in' && now >= info.startsAt && !winner;
   const head = `<div class="board-head"><b>${esc(info.name)}</b> <span class="small">${phase}${info.paceLimit ? ` · up to ${info.paceLimit} game days per real day` : ''}${info.blind ? ' · blind standings' : ''}</span></div>`;
@@ -68,7 +69,7 @@ export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: Eve
   return `
     <div class="board">${head}
       <table><thead><tr><th>#</th><th>Player</th><th>Survived</th><th>Status</th><th>Weight lost</th><th>Fish</th></tr></thead><tbody>${rows || '<tr><td colspan="6">Nobody has joined yet.</td></tr>'}</tbody></table>
-      ${winner && winner.status !== 'won' ? `<p class="small">${esc(winner.name)} has the win. It's confirmed the next time anyone opens the challenge.</p>` : ''}
+      ${winner && winners.some((w) => w.status !== 'won') ? `<p class="small">${winners.map((w) => esc(w.name)).join(' and ')} ${winners.length > 1 ? 'share' : 'has'} the win. It's confirmed the next time anyone opens the challenge.</p>` : ''}
       ${feedHtml}
     </div>`;
 }
@@ -82,6 +83,7 @@ export class ChallengeSession {
   private lastSent = '';
   private lastSaveDay = 0;
   private refreshTimer = 0;
+  private settled = false;
   private claiming = false;
   private lastMilestone = 0;
   onChange: (() => void) | null = null;
@@ -117,8 +119,19 @@ export class ChallengeSession {
     const g = this.game;
     const now = Date.now();
     if (now < this.info.startsAt) { g.maxMinute = g.s.minute; return `The challenge starts in ${fmtLeft(this.info.startsAt - now)}.`; }
-    // The week is only the window to start: a run that began before entries closed carries on.
-    if (now >= this.info.endsAt && this.game.survivedMinutes() <= 0) { g.maxMinute = g.s.minute; return 'Entries for this challenge have closed.'; }
+    // The challenge lasts one real week: at the deadline, anyone still out there is evacuated.
+    if (now >= this.info.endsAt) {
+      g.maxMinute = g.s.minute;
+      if (g.survivedMinutes() <= 0) return 'This challenge has ended.';
+      if (!g.s.exit && this.players.length > 0) {
+        // Winners are settled by checkWin (and the server); everyone else is flown out.
+        const me = this.myRow();
+        const w = decideWinners(this.players.map((p) => (p.userId === me.userId ? me : p)), now, this.info.startsAt, this.info.endsAt);
+        if (!w.some((p) => p.userId === me.userId)) g.leave('evac', DEADLINE_REASON);
+        else this.checkWin();
+      }
+      return 'The challenge week is over.';
+    }
     if (this.info.paceLimit > 0) {
       const realDays = Math.max(1, Math.ceil((now - this.info.startsAt) / 86400000));
       g.maxMinute = START_MINUTE + realDays * this.info.paceLimit * 1440;
@@ -177,25 +190,30 @@ export class ChallengeSession {
     void this.report(true);
   }
 
-  private checkWin() {
+  checkWin() {
     const g = this.game;
-    if (g.s.exit || this.claiming) return;
-    if (Date.now() < this.info.startsAt) return;
-    const me = this.myRow();
+    if (this.claiming || this.settled) return;
     const now = Date.now();
-    const w = decideWinner(this.players.map((p) => (p.userId === me.userId ? me : p)), now, this.info.startsAt, this.info.endsAt);
-    if (w && w.userId === me.userId) {
-      // Make sure the server has our latest time, then let it decide.
-      this.claiming = true;
-      void (async () => {
-        try {
-          await this.report(true);
-          if (await this.backend.claimWin(this.info.code) && !g.s.exit)
-            g.leave('won', 'Everyone else is out, and nobody lasted longer than you. You win the challenge!');
-        } catch { /* try again on the next refresh */ }
-        this.claiming = false;
-      })();
-    }
+    if (now < this.info.startsAt) return;
+    const me = this.myRow();
+    const w = decideWinners(this.players.map((p) => (p.userId === me.userId ? me : p)), now, this.info.startsAt, this.info.endsAt);
+    if (!w.length) return;
+    if (w.every((p) => p.status === 'won') && !w.some((p) => p.userId === me.userId)) { this.settled = true; return; }
+    // Make sure the server has our latest time, then let it settle (for whoever the winner is).
+    this.claiming = true;
+    void (async () => {
+      try {
+        if (!g.s.exit) await this.report(true);
+        const mine = await this.backend.claimWin(this.info.code);
+        this.settled = true;
+        if (mine && !g.s.exit) g.leave('won', w.length > 1
+          ? 'Nobody lasted longer than you. You share the win!'
+          : 'Nobody lasted longer than you. You win the challenge!');
+        else if (!mine && !g.s.exit && Date.now() >= this.info.endsAt) g.leave('evac', DEADLINE_REASON);
+        void this.refresh();
+      } catch { /* try again on the next refresh */ }
+      this.claiming = false;
+    })();
   }
 
   close() { this.unsub?.(); this.unsub = null; window.clearTimeout(this.refreshTimer); }

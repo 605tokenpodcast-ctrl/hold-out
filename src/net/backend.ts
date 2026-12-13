@@ -80,10 +80,11 @@ export function rank(players: PlayerRow[]): PlayerRow[] {
     (b.status === 'won' ? 1 : 0) - (a.status === 'won' ? 1 : 0) || b.survivedMin - a.survivedMin || a.weightLost - b.weightLost);
 }
 
+/** Why runs still going at the end of the week were stopped. */
+export const DEADLINE_REASON = 'The challenge week ended. Everyone still out there was evacuated at the deadline.';
+
 /** Someone who hasn't played for this long shows as "gone quiet". */
 export const IDLE_MS = 3 * 24 * 3600 * 1000;
-/** After entries close, a player quiet for this long counts as finished. */
-export const ABANDON_MS = 7 * 24 * 3600 * 1000;
 
 /** Has this player left (pulled, evacuated, won)? */
 export function isGone(p: PlayerRow): boolean {
@@ -95,32 +96,30 @@ export function isOut(p: PlayerRow, now: number, startsAt = 0): boolean {
   return isGone(p) || now - Math.max(p.updatedAt, startsAt) > IDLE_MS;
 }
 
-/** Finished for the purpose of deciding the winner. The week is only the window to join and start. */
-export function isDone(p: PlayerRow, now: number, endsAt: number): boolean {
-  return isGone(p) || (now >= endsAt && (p.survivedMin === 0 || now - p.updatedAt > ABANDON_MS));
-}
-
-/** Ahead on the board: more time survived, then less weight lost. */
-function ahead(a: PlayerRow, b: PlayerRow): boolean {
-  return a.survivedMin > b.survivedMin || (a.survivedMin === b.survivedMin && a.weightLost < b.weightLost);
-}
-
 /**
- * The winner rule (owner, Dec 12), same as claim_win on the server:
- * whoever survives the most days wins, even if later pulled; ties go to less weight lost,
- * and an exact tie has no winner. It's decided once everyone except the leader is finished.
+ * The winner rule (owner, Dec 12), same as claim_win on the server.
+ * Whoever survives the most days wins, even if later pulled; ties go to less weight lost,
+ * and an exact tie on both makes co-winners. The challenge lasts one real week: at the deadline
+ * anyone still out there is evacuated and the winner is settled. Before then it's settled early
+ * once everyone is out, or only the outright leader is left.
+ * Returns the winners, or [] while it's still open.
  */
-export function decideWinner(players: PlayerRow[], now: number, startsAt: number, endsAt: number): PlayerRow | null {
-  const won = players.find((p) => p.status === 'won');
-  if (won) return won;
-  if (players.length < 2 || now < startsAt) return null;
+export function decideWinners(players: PlayerRow[], now: number, startsAt: number, endsAt: number): PlayerRow[] {
+  const won = players.filter((p) => p.status === 'won');
+  if (won.length) return won;
+  if (players.length < 2 || now < startsAt) return [];
   const sorted = [...players].sort((a, b) => b.survivedMin - a.survivedMin || a.weightLost - b.weightLost);
-  const [top, second] = sorted;
-  if (!ahead(top, second)) return null;
-  return sorted.slice(1).every((p) => isDone(p, now, endsAt)) ? top : null;
+  const top = sorted[0];
+  if (top.survivedMin <= 0) return [];
+  const tops = sorted.filter((p) => p.survivedMin === top.survivedMin && p.weightLost === top.weightLost);
+  if (now >= endsAt) return tops;
+  const still = players.filter((p) => p.status === 'in');
+  if (still.length === 0) return tops;
+  if (still.length === 1 && tops.length === 1 && still[0].userId === top.userId) return tops;
+  return [];
 }
 
-/** Has this player won? */
+/** Has this player won (or co-won)? */
 export function isLastStanding(me: PlayerRow, players: PlayerRow[], now = Date.now(), startsAt = 0, endsAt = Infinity): boolean {
-  return decideWinner(players, now, startsAt, endsAt)?.userId === me.userId;
+  return decideWinners(players, now, startsAt, endsAt).some((p) => p.userId === me.userId);
 }

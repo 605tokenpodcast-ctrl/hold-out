@@ -6,7 +6,7 @@ import { MAP_W, MAP_H } from '../sim/world';
 import { WorldScene } from '../game/WorldScene';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
 import { getBackend } from '../net';
-import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinner } from '../net/backend';
+import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinners } from '../net/backend';
 import { ChallengeSession, boardHtml, fmtLeft, fmtWhen, shareLink } from './online';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
@@ -214,7 +214,7 @@ export class Ui {
             <option value="6" selected>6 game days per real day</option><option value="4">4 game days per real day</option>
             <option value="10">10 game days per real day</option><option value="0">No limit</option></select></label>
           <label class="check"><input id="cblind" type="checkbox" checked> Blind standings: players can't see how the others are doing until their run ends (like the show)</label>
-          <p class="small">The week is the window to join and start. Runs carry on after it, and whoever survives the most days wins (a tie goes to less weight lost). The pace limit stops anyone racing ahead on day one. Up to ${MAX_PLAYERS} players can join.</p>
+          <p class="small">The challenge lasts one real week. When it ends, anyone still out there is evacuated, and whoever survived the most days wins (a tie goes to less weight lost). The pace limit stops anyone racing ahead on day one. Up to ${MAX_PLAYERS} players can join.</p>
           <p class="err" id="cerr"></p>
           <div class="row2"><button id="back">Back</button><button class="big" id="cgo">Create</button></div>
         </div>
@@ -262,8 +262,9 @@ export class Ui {
     const now = Date.now();
     const started = now >= ci.startsAt, closed = now >= ci.endsAt;
     // Anyone in the challenge can confirm a winner the rules have already decided.
-    const decided = decideWinner(players, now, ci.startsAt, ci.endsAt);
-    if (me && decided && decided.status !== 'won') {
+    const winners = decideWinners(players, now, ci.startsAt, ci.endsAt);
+    const settled = winners.length > 0 && winners.every((p) => p.status === 'won');
+    if (me && winners.length && (!settled || (closed && players.some((p) => p.status === 'in')))) {
       void b.claimWin(code).then(() => { if (this.root.contains(t)) void this.showLobby(code); }).catch(() => {});
     }
     const myRun = me ? (loadSave(code) ?? null) : null;
@@ -277,9 +278,9 @@ export class Ui {
           <div id="lboard">${boardHtml(ci, players, events, uid)}</div>
           <p class="small">${started ? 'Started' : 'Starts'} ${fmtWhen(ci.startsAt)} · ends ${fmtWhen(ci.endsAt)}</p>
           <div class="invite"><span class="small">Invite friends:</span> <input readonly id="link" value="${esc(link)}"> <button id="copy">Copy link</button></div>
-          ${decided && decided.status === 'won' && !(me && me.status === 'in') ? '<p>This challenge is finished. Final standings are above.</p>'
-            : me && !canPlay ? '<p>Entries closed before you started your run.</p>'
-            : !me && closed ? '<p>Entries for this challenge have closed.</p>'
+          ${settled && !(me && me.status === 'in') ? '<p>This challenge is finished. Final standings are above.</p>'
+            : me && !canPlay ? '<p>The challenge ended before you started your run.</p>'
+            : !me && closed ? '<p>This challenge has ended.</p>'
             : me ? (started ? `<button class="big" id="play">${me.status === 'in' ? (loadSave(code) ? 'Continue your run' : 'Fly in') : 'See your result'}</button>`
                             : `<p>You're in as <b>${esc(me.name)}</b> at drop point ${me.slot + 1}. Come back when it starts in ${fmtLeft(ci.startsAt - now)}.</p>`)
             : players.length >= MAX_PLAYERS ? '<p>This challenge is full.</p>'

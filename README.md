@@ -41,11 +41,11 @@ On a computer:
 - **Medical check-ins** every 3-5 days (unpredictable), plus surprise check-ins when you cross 20% weight loss or hit rock bottom. Too many red flags means a pull: big weight loss, sickness, an infected wound, frostbite, very low morale, or being too cold.
 - **Psych pull** after about 18 hours at rock-bottom morale.
 - **Evacuation** for things that would kill you (falling through ice, a bear charge, severe hypothermia).
-- **Winning**: everyone else has been pulled or evacuated and you've lasted longer, or the week ends with you in the lead.
+- **Winning**: whoever survives the most days wins (a tie goes to less weight lost, and an exact tie means co-winners). It's settled early once everyone else is out, or at the end of the week, when anyone still out there is evacuated.
 
 ## Online challenges
 
-A challenge lasts one real week. Everyone plays whenever they like, alone at their own drop point (up to 12), and there's an optional pace limit on game days per real day.
+A challenge lasts one real week, and nothing counts after the deadline. Everyone plays whenever they like, alone at their own drop point (up to 12), and there's an optional pace limit on game days per real day.
 
 - Backend: [Supabase](https://supabase.com) with anonymous sign-ins. The project URL and publishable key are in `src/net/config.ts` (both are public by design).
 - Setting up a new Supabase project: run `supabase/schema.sql` in the SQL editor, then every file in `supabase/migrations/` in order, and turn on anonymous sign-ins (Authentication > Sign In / Providers).
