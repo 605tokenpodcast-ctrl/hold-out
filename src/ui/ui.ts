@@ -9,6 +9,7 @@ import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from 
 import { getBackend } from '../net';
 import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinners, rank } from '../net/backend';
 import { albumHtml, paintAlbum } from './photos';
+import { sound } from './sound';
 import { drawEndCard, shareCard, type CardExtras } from './endcard';
 import { ChallengeSession, VERIFIED_EVENT, boardHtml, fmtLeft, fmtWhen, shareLink } from './online';
 
@@ -404,7 +405,7 @@ export class Ui {
         <div class="log" id="log"></div>
         <div class="prompt" id="prompt"></div>
         <div class="limit hidden" id="limit"></div>
-        <div class="keys">E act · Q repeat · B build · I pack · J journal · Z sleep · M map · H help${online ? ' · L leaderboard' : ''} · or drag on the map to walk</div>
+        <div class="keys">E act · Q repeat · B build · I pack · J journal · Z sleep · M map · N sound · H help${online ? ' · L leaderboard' : ''} · or drag on the map to walk</div>
         <div class="joy hidden" id="joy"><div class="joy-knob" id="joyk"></div></div>
         <div class="actbar" id="actbar">
           <button data-k="e" class="ab main"><i>✋</i><span>Act</span></button>
@@ -438,6 +439,7 @@ export class Ui {
       parent: 'game-host',
       pixelArt: true,
       roundPixels: true,
+      audio: { noAudio: true }, // sound is our own WebAudio (src/ui/sound.ts)
       backgroundColor: '#1b2430',
       scale: { mode: Phaser.Scale.RESIZE, width: window.innerWidth, height: window.innerHeight },
       scene: [],
@@ -463,6 +465,7 @@ export class Ui {
   }
 
   addLog(e: LogEntry) {
+    if (this.game) sound.onLog(e.text, this.game);
     const log = document.getElementById('log');
     if (!log) return;
     const row = el(`<div class="entry ${e.tone ?? ''}"><span class="t">D${dayOf(e.minute)} ${clock(e.minute)}</span> ${esc(e.text)}</div>`);
@@ -533,6 +536,7 @@ export class Ui {
       + (status.length ? `<div class="status">${status.join(' · ')}</div>` : '');
     // Only touch the DOM when something changed (this runs four times a second, mostly on phones).
     if (vitals !== this.lastVitals) { this.lastVitals = vitals; $('#vitals').innerHTML = vitals; }
+    sound.update(g, !s.exit);
     this.drawMinimap();
     // Prompt.
     if (!this.scene?.isBusy() && !s.exit) {
@@ -634,6 +638,7 @@ export class Ui {
       const n = Number(k);
       if (n >= 1 && n <= 9) { const a = this.menuActions[n - 1]; if (a && !a.disabled) this.run(a, this.panel); return; }
     }
+    if (k === 'n') { const on = sound.toggle(); this.addLog({ minute: this.game.s.minute, text: `Sound ${on ? 'on' : 'off'}.` }); if (this.panel === 'more') this.openPanel('more'); return; }
     if (k === 'm') { document.getElementById('minimap')?.classList.toggle('hidden'); document.getElementById('minikey')?.classList.add('hidden'); if (this.panel === 'more') this.closePanel(); return; }
     const map: Record<string, Panel> = { e: 'actions', b: 'build', i: 'pack', tab: 'pack', j: 'journal', h: 'help', ...(this.session ? { l: 'board' as Panel } : {}) };
     if (k === 'q' && !this.panel) { const a = this.repeatable(); if (a) this.run(a); return; }
@@ -724,9 +729,9 @@ export class Ui {
         <p class="small">Challenge code <b>${esc(s.seedText)}</b> · drop point ${s.slot + 1}</p>`;
       paintAlbum(panel, s.photos ?? [], s.seed);
     } else if (p === 'more') {
-      const items: [string, string][] = [['j', '📓 Journal'], ['h', '❔ How to play'], ...(this.session ? [['l', '🏆 Leaderboard'] as [string, string]] : [])];
+      const items: [string, string][] = [['j', '📓 Journal'], ['h', '❔ How to play'], ...(this.session ? [['l', '🏆 Leaderboard'] as [string, string]] : []), ['n', sound.enabled ? '🔊 Sound: on' : '🔇 Sound: off']];
       panel.innerHTML = `<h3>More</h3><div class="menu">${items.map(([k, l]) => `<button class="mi more-i" data-k="${k}"><span class="k">${kbd(k.toUpperCase())}</span><span class="l">${l}</span><span></span></button>`).join('')}</div>`;
-      panel.querySelectorAll<HTMLButtonElement>('[data-k]').forEach((b) => b.addEventListener('click', () => this.openPanel(b.dataset.k === 'j' ? 'journal' : b.dataset.k === 'h' ? 'help' : 'board')));
+      panel.querySelectorAll<HTMLButtonElement>('[data-k]').forEach((b) => b.addEventListener('click', () => (b.dataset.k === 'n' ? this.press('n') : this.openPanel(b.dataset.k === 'j' ? 'journal' : b.dataset.k === 'h' ? 'help' : 'board'))));
     } else if (p === 'help') {
       const t = isTouch();
       panel.innerHTML = `<h3>How to hold out</h3>
@@ -737,7 +742,10 @@ export class Ui {
           <li><b>${t ? 'Build' : 'B'}</b> to build a fire, shelter, rack, cache, snares, or to craft gear.</li>
           <li><b>${t ? 'Pack' : 'I'}</b> to eat, drink and treat injuries. <b>${t ? 'Sleep' : 'Z'}</b> to sleep. The journal and leaderboard are under <b>${t ? 'More' : 'J and L'}</b>.</li>
           <li>There's no quitting. Medics check in every few days, without warning, and pull you if your body heat, weight, water, health or morale fall too far, and a rescue team comes if something nearly kills you.</li>
-          <li><b>${t ? 'Again' : 'Q'}</b> repeats your last job, <b>${t ? 'Map' : 'M'}</b> shows the map. Morale matters: low morale slows work and ruins sleep, and days at rock bottom get you pulled.</li>
+          <li><b>${t ? 'Again' : 'Q'}</b> repeats your last job, <b>${t ? 'Map' : 'M'}</b> shows the map (tap it for the key). Morale matters: low morale slows work and ruins sleep, and days at rock bottom get you pulled.</li>
+          <li>You carry a camera with 36 shots. When wildlife or the northern lights show up, a photo appears in your actions for a little while. New sights lift your spirits.</li>
+          <li>Once the lake freezes, chop a hole and set tip-ups: baited lines with a flag that pops up when a fish bites. Pull them soon or the fish may get away.</li>
+          <li>Sound is on by default: ${t ? '<b>More</b> turns it off' : '<b>N</b> turns it on or off'}.</li>
         </ul>
         <p>First day: gather deadfall and birch bark, light a campfire by the water, then start a shelter before dark. Every day is colder than the last. Around day 22 the lake starts to freeze.</p>
         <button id="ok">Let's go</button>`;
@@ -880,7 +888,9 @@ export class Ui {
       $('#sharemsg', end).textContent = r === 'downloaded' ? 'Saved the image to your downloads.' : r === 'shared' ? 'Shared.' : 'An image of your run to send to friends.';
     });
     if (ss) ss.onChange = () => { const b = document.getElementById('end-board'); if (b) b.innerHTML = boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId, ss.backend, ss.days); };
+    sound.update(g, false);
     $('#again', end).addEventListener('click', () => {
+      sound.silence();
       window.clearInterval(this.hudTimer);
       const code = ss?.info.code;
       ss?.close();

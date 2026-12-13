@@ -51,6 +51,8 @@ On a computer:
 - **Shelter**: a fire inside an A-frame or cabin burns slower, and the walls hold heat after it dies. Snow load wears them down: clear and re-chink with moss, or a storm can damage them. Cordage lashes a shelter down against storms.
 - **Food**: snares need cover and work better baited and spread out; in winter they catch snowshoe hares. Nets fish best in deep water and foul with use (mend with cordage). Days 22-26 the ice is thin: with an axe you can chop a hole from the shore, at a risk. Hunting needs fresh tracks, dawn or dusk light, and quiet. A deer or moose has to be hauled out in trips and smoked in batches before scavengers get it. Salt cures food so it keeps and doesn't draw the bear.
 - **Field medicine**: spruce pitch or a boiled-water wash for cuts and burns, spruce tea for a sick stomach, once the first-aid kit runs out.
+- **Tip-ups**: once the lake freezes, set up to 3 baited lines on ice holes. The flag pops up when a fish bites; pull it before the fish works free (and takes the hook).
+- **Camera**: 36 shots. Wildlife and the northern lights show up now and then; a photo of something new lifts morale, and photos appear in the journal, the end screen and the share card.
 - **Fair luck online**: fish, hunt, snare and net results come from the challenge seed, the day, the place and the attempt number, so everyone gets the same chances at the same spot.
 
 ## Online challenges
@@ -61,6 +63,9 @@ A challenge lasts one real week, and nothing counts after the deadline. Everyone
 - Database changes are Supabase CLI migrations in `supabase/migrations/` (timestamped, applied in order). Every file is safe to run more than once.
 - Deploying them: the **Database** GitHub workflow runs `supabase db push` on every push to `main` that touches `supabase/`. It needs two repository secrets, `SUPABASE_ACCESS_TOKEN` (a personal access token from supabase.com/dashboard/account/tokens) and `SUPABASE_DB_PASSWORD`, and skips itself until they exist. Migrations that were run by hand in the SQL editor are listed in `supabase/applied-by-hand.txt`, so the workflow marks them applied instead of running them again.
 - Setting up a new Supabase project: run the migrations in order (with the CLI, or by pasting each file into the SQL editor), and turn on anonymous sign-ins (Authentication > Sign In / Providers).
+- Watching: each game posts a short note when a day ends. Anyone who can see the standings sees the latest notes from everyone still out there (by drop point in blind challenges until there's a winner).
+- End card: the end screen draws a shareable portrait image of the run (phones get the share sheet; elsewhere it downloads).
+- Sound: procedural WebAudio in `src/ui/sound.ts` (wind, fire, loons, wolves); no audio files.
 - Run replays: every run logs its inputs (`src/sim/replay.ts`), uploaded in chunks through `record_inputs`. Once a player is out, anyone in the challenge can read the log; boards replay it in a web worker and show ✓ when it lands on the reported result or ⚠ when it doesn't.
 - The server enforces the rules. Players can't edit their rows directly. Progress goes through `report_progress`, which only lets time go up, ignores anything after the deadline, and makes exits final. Wins go through `claim_win`. Event names come from your player row. Saves live in `player_saves`, which isn't broadcast in realtime.
 

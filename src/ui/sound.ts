@@ -1,0 +1,158 @@
+import type { Game } from '../sim/game';
+import { darkness, iceState } from '../sim/climate';
+
+/**
+ * Procedural sound (gameplay #10): wind, fire crackle, loons and wolves, all made with WebAudio,
+ * so there are no files to download. Randomness here is cosmetic and never touches the sim.
+ */
+const KEY = 'holdout.sound';
+
+export class Sound {
+  private ctx: AudioContext | null = null;
+  private master!: GainNode;
+  private windGain!: GainNode;
+  private windFilter!: BiquadFilterNode;
+  private noise!: AudioBuffer;
+  private fireLevel = 0;
+  private crackleTimer = 0;
+  private nextCall = 0;
+  enabled: boolean;
+
+  constructor() {
+    this.enabled = (() => { try { return localStorage.getItem(KEY) !== 'off'; } catch { return true; } })();
+    // Browsers only allow audio after the player touches or types something.
+    const wake = () => { if (this.enabled) this.init(); };
+    window.addEventListener('pointerdown', wake, { capture: true });
+    window.addEventListener('keydown', wake, { capture: true });
+    document.addEventListener('visibilitychange', () => { if (!this.ctx) return; if (document.hidden) void this.ctx.suspend(); else if (this.enabled) void this.ctx.resume(); });
+  }
+
+  toggle(): boolean {
+    this.enabled = !this.enabled;
+    try { localStorage.setItem(KEY, this.enabled ? 'on' : 'off'); } catch { /* ignore */ }
+    if (this.enabled) { this.init(); void this.ctx?.resume(); } else void this.ctx?.suspend();
+    return this.enabled;
+  }
+
+  private init() {
+    if (this.ctx) { void this.ctx.resume(); return; }
+    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return;
+    const ctx = (this.ctx = new AC());
+    this.master = ctx.createGain(); this.master.gain.value = 0.7; this.master.connect(ctx.destination);
+    // Two seconds of brown-ish noise, looped: the bed for wind and crackle.
+    const n = ctx.sampleRate * 2;
+    this.noise = ctx.createBuffer(1, n, ctx.sampleRate);
+    const d = this.noise.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < n; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5; }
+    const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
+    this.windFilter = ctx.createBiquadFilter(); this.windFilter.type = 'lowpass'; this.windFilter.frequency.value = 400; this.windFilter.Q.value = 0.7;
+    this.windGain = ctx.createGain(); this.windGain.gain.value = 0;
+    src.connect(this.windFilter).connect(this.windGain).connect(this.master);
+    src.start();
+    // Gusts: slowly wobble the filter.
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 0.13;
+    const depth = ctx.createGain(); depth.gain.value = 180;
+    lfo.connect(depth).connect(this.windFilter.frequency); lfo.start();
+  }
+
+  /** Follow the game: wind with the weather, crackle near a lit fire, now and then a call across the lake. */
+  update(g: Game, playing: boolean) {
+    const ctx = this.ctx;
+    if (!ctx || !this.enabled) return;
+    const t = ctx.currentTime;
+    const w = g.climate.weather;
+    const wind = !playing ? 0.03 : w === 'blizzard' ? 0.5 : w === 'wind' ? 0.32 : w === 'snow' ? 0.14 : w === 'rain' ? 0.12 : 0.06;
+    const shelter = g.shelterHere() ? 0.45 : 1;
+    this.windGain.gain.setTargetAtTime(wind * shelter, t, 1.5);
+    this.windFilter.frequency.setTargetAtTime(w === 'blizzard' ? 900 : w === 'wind' ? 650 : 380, t, 2);
+    const fire = playing ? g.fireNear(3.2) : null;
+    this.fireLevel = fire && fire.fuel > 0 ? 1 : 0;
+    if (this.fireLevel && !this.crackleTimer) this.crackle();
+    // Wildlife calls.
+    const now = performance.now();
+    if (playing && now > this.nextCall) {
+      this.nextCall = now + 25000 + Math.random() * 50000;
+      const dark = darkness(g.day, g.hour);
+      if (dark > 0.3 && g.day <= 20 && g.waterNear() && Math.random() < 0.5) this.loon();
+      else if (dark > 0.6 && g.day >= 15 && Math.random() < 0.25) this.wolves(0.5);
+    }
+  }
+
+  /** Fade everything out (back at the title screen). */
+  silence() {
+    if (!this.ctx) return;
+    this.windGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.5);
+    this.fireLevel = 0;
+  }
+
+  /** React to things that happen in the game log. */
+  onLog(text: string, g: Game) {
+    if (!this.ctx || !this.enabled) return;
+    if (/wolves|wolf/i.test(text)) this.wolves(1);
+    else if (/loon/i.test(text)) this.loon();
+    else if (/^(Caught a|In the net)/.test(text)) this.splash(iceState(g.day) === 'solid');
+  }
+
+  private crackle() {
+    const ctx = this.ctx!;
+    if (!this.fireLevel || !this.enabled) { this.crackleTimer = 0; return; }
+    const t = ctx.currentTime;
+    const pops = 1 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < pops; i++) {
+      const src = ctx.createBufferSource(); src.buffer = this.noise;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1500 + Math.random() * 3500; f.Q.value = 4;
+      const gn = ctx.createGain();
+      const at = t + i * (0.02 + Math.random() * 0.06);
+      gn.gain.setValueAtTime(0, at); gn.gain.linearRampToValueAtTime(0.25 + Math.random() * 0.35, at + 0.003); gn.gain.exponentialRampToValueAtTime(0.001, at + 0.04 + Math.random() * 0.05);
+      src.connect(f).connect(gn).connect(this.master);
+      src.start(at, Math.random() * 1.5, 0.12);
+    }
+    this.crackleTimer = window.setTimeout(() => this.crackle(), 80 + Math.random() * 420);
+  }
+
+  /** The long tremolo wail of a loon. */
+  private loon() {
+    const ctx = this.ctx!, t = ctx.currentTime + 0.1;
+    const o = ctx.createOscillator(); o.type = 'sine';
+    const vib = ctx.createOscillator(); vib.frequency.value = 7;
+    const vd = ctx.createGain(); vd.gain.setValueAtTime(0, t); vd.gain.linearRampToValueAtTime(18, t + 1.6);
+    vib.connect(vd).connect(o.frequency);
+    o.frequency.setValueAtTime(620, t); o.frequency.linearRampToValueAtTime(940, t + 0.6); o.frequency.setValueAtTime(940, t + 1.4); o.frequency.linearRampToValueAtTime(780, t + 2.4);
+    const gn = ctx.createGain();
+    gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.09, t + 0.3); gn.gain.setValueAtTime(0.09, t + 1.9); gn.gain.linearRampToValueAtTime(0, t + 2.5);
+    const echo = ctx.createDelay(); echo.delayTime.value = 0.42;
+    const eg = ctx.createGain(); eg.gain.value = 0.35;
+    o.connect(gn); gn.connect(this.master); gn.connect(echo).connect(eg).connect(this.master);
+    o.start(t); vib.start(t); o.stop(t + 2.6); vib.stop(t + 2.6);
+  }
+
+  /** A few wolves howling, a little out of step. */
+  private wolves(level: number) {
+    const ctx = this.ctx!;
+    const n = 2 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) {
+      const t = ctx.currentTime + 0.1 + i * (0.5 + Math.random() * 0.9);
+      const base = 330 + Math.random() * 120;
+      const o = ctx.createOscillator(); o.type = 'sawtooth';
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900;
+      o.frequency.setValueAtTime(base * 0.8, t); o.frequency.linearRampToValueAtTime(base * 1.35, t + 0.9); o.frequency.setValueAtTime(base * 1.35, t + 2.2); o.frequency.linearRampToValueAtTime(base * 0.9, t + 3.2);
+      const gn = ctx.createGain();
+      gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.035 * level, t + 0.6); gn.gain.setValueAtTime(0.035 * level, t + 2.4); gn.gain.linearRampToValueAtTime(0, t + 3.3);
+      o.connect(f).connect(gn).connect(this.master);
+      o.start(t); o.stop(t + 3.4);
+    }
+  }
+
+  private splash(ice: boolean) {
+    const ctx = this.ctx!, t = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = this.noise;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.setValueAtTime(ice ? 1800 : 900, t); f.frequency.exponentialRampToValueAtTime(300, t + 0.4);
+    const gn = ctx.createGain(); gn.gain.setValueAtTime(0.5, t); gn.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+    src.connect(f).connect(gn).connect(this.master);
+    src.start(t, Math.random(), 0.5);
+  }
+}
+
+export const sound = new Sound();
