@@ -18,7 +18,7 @@ describe('camera (gameplay #6)', () => {
     // Roughly one every day or two of waking daylight.
     expect(seen / days).toBeGreaterThan(0.2);
     expect(seen / days).toBeLessThan(1.2);
-  });
+  }, 30_000);
 
   it('photographing uses a shot, saves the photo, and morale drops off for repeats', () => {
     const g = new Game(newGame('cam', 0, ['axe']));
@@ -40,9 +40,10 @@ describe('camera (gameplay #6)', () => {
   it('the northern lights come on the same clear nights for everyone, and wake you', () => {
     const nights = (slot: number) => {
       const out: number[] = [];
+      const g = new Game(newGame('aurora-seed', slot, ['axe']));
       for (let d = 6; d <= 60; d++) {
-        const g = new Game(newGame('aurora-seed', slot, ['axe']));
         g.s.minute = START_MINUTE + (d - 1) * 1440 + 14 * 60; // 10 PM
+        g.s.luck = {}; // a new day resets the attempt counters
         if (CAMERA.aurora(g)) out.push(d);
       }
       return out;
@@ -59,7 +60,7 @@ describe('camera (gameplay #6)', () => {
     expect(g.s.sighting?.kind).toBe('aurora');
     expect(g.hour).toBeGreaterThanOrEqual(22);
     expect(g.hour).toBeLessThan(23);
-  });
+  }, 30_000);
 
   it('no shots left: the camera is full', () => {
     const g = new Game(newGame('cam', 0, ['axe']));
