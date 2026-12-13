@@ -1,4 +1,4 @@
-import { Backend, ChallengeInfo, EventRow, PlayerRow, isLastStanding, isOut, rank } from '../net/backend';
+import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, decideWinner, isOut, rank } from '../net/backend';
 import { Game, START_MINUTE } from '../sim/game';
 import { dayOf } from '../sim/climate';
 
@@ -26,24 +26,50 @@ export function shareLink(code: string): string {
 
 const STATUS: Record<string, string> = { in: 'Still out there', tapout: 'Tapped out', medical: 'Medical pull', evac: 'Evacuated', won: 'Winner' };
 
+/** An event line: the name always comes from the server, never from the posted text. */
+function eventLine(e: EventRow, hidden: boolean): string | null {
+  // Old rows had the name baked into the text: strip it so nobody's words can pose as someone else's.
+  const text = e.text.startsWith(e.name + ' ') ? e.text.slice(e.name.length + 1) : e.text;
+  const when = `<span class="t">${new Date(e.at).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>`;
+  if (!hidden) return `<li>${when} <b>${esc(e.name)}</b> ${esc(text)}</li>`;
+  if (e.kind === 'join') return `<li>${when} <b>${esc(e.name)}</b> ${esc(text)}</li>`;
+  if (e.kind === 'exit') return `<li>${when} Someone has left the challenge.</li>`;
+  return null;
+}
+
+/**
+ * The leaderboard. In a blind challenge, players still out there only see how many are left
+ * (like the show) until a winner is decided; everyone else sees the full standings.
+ */
 export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: EventRow[], meId: string | null): string {
   const now = Date.now();
-  const phase = now < info.startsAt ? `Starts in ${fmtLeft(info.startsAt - now)}` : now < info.endsAt ? `${fmtLeft(info.endsAt - now)} left in the week` : 'The week is over';
-  const over = now >= info.endsAt;
+  const winner = decideWinner(players, now, info.startsAt, info.endsAt);
+  const phase = now < info.startsAt ? `Starts in ${fmtLeft(info.startsAt - now)}`
+    : now < info.endsAt ? `Entries close in ${fmtLeft(info.endsAt - now)}` : winner ? 'Finished' : 'Entries closed. Runs carry on until everyone is out';
+  const me = players.find((p) => p.userId === meId);
+  const hidden = info.blind && !!me && me.status === 'in' && now >= info.startsAt && !winner;
+  const head = `<div class="board-head"><b>${esc(info.name)}</b> <span class="small">${phase}${info.paceLimit ? ` · up to ${info.paceLimit} game days per real day` : ''}${info.blind ? ' · blind standings' : ''}</span></div>`;
+  const feed = events.map((e) => eventLine(e, hidden)).filter(Boolean).join('');
+  const feedHtml = `<h4>What's happening</h4><ul class="feed">${feed || '<li class="small">Nothing yet.</li>'}</ul>`;
+  if (hidden) {
+    const left = players.filter((p) => p.status === 'in').length;
+    return `<div class="board">${head}
+      <p class="blind-count"><b>${left} of ${players.length}</b> still out there.</p>
+      <p class="small">Like the real thing, you won't know how the others are doing until your run ends or someone wins.</p>
+      ${feedHtml}</div>`;
+  }
   const rows = rank(players).map((p, i) => `
     <tr class="${p.userId === meId ? 'me' : ''} st-${p.status}">
       <td>${i + 1}</td><td>${esc(p.name)}</td>
       <td>${(p.survivedMin / 1440).toFixed(1)} days</td>
-      <td>${over && i === 0 && players.length > 1 ? 'Winner' : p.status === 'in' && isOut(p, now, info.startsAt) ? 'Gone quiet' : STATUS[p.status] ?? p.status}</td>
+      <td>${p.status === 'won' ? 'Winner' : p.status === 'in' && isOut(p, now, info.startsAt) ? 'Gone quiet' : STATUS[p.status] ?? p.status}</td>
       <td>${p.weightLost.toFixed(1)} lb</td><td>${p.fish}</td>
     </tr>`).join('');
-  const feed = events.map((e) => `<li><span class="t">${new Date(e.at).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span> ${esc(e.text)}</li>`).join('');
   return `
-    <div class="board">
-      <div class="board-head"><b>${esc(info.name)}</b> <span class="small">${phase}${info.paceLimit ? ` · up to ${info.paceLimit} game days per real day` : ''}</span></div>
+    <div class="board">${head}
       <table><thead><tr><th>#</th><th>Player</th><th>Survived</th><th>Status</th><th>Weight lost</th><th>Fish</th></tr></thead><tbody>${rows || '<tr><td colspan="6">Nobody has joined yet.</td></tr>'}</tbody></table>
-      <h4>What's happening</h4>
-      <ul class="feed">${feed || '<li class="small">Nothing yet.</li>'}</ul>
+      ${winner && winner.status !== 'won' ? `<p class="small">${esc(winner.name)} has the win. It's confirmed the next time anyone opens the challenge.</p>` : ''}
+      ${feedHtml}
     </div>`;
 }
 
@@ -64,7 +90,7 @@ export class ChallengeSession {
   constructor(public backend: Backend, public info: ChallengeInfo, public me: PlayerRow, public game: Game) {
     this.playerName = me.name;
     this.lastMilestone = Math.floor(dayOf(game.s.minute) / 5) * 5;
-    game.onPublic = (text) => void this.post(`${this.playerName} ${text}.`);
+    game.onPublic = (text) => void this.post('brag', `${text}.`);
     this.lastSaveDay = dayOf(game.s.minute);
     // Bursts of changes (several players reporting at once) become one refetch.
     this.unsub = backend.subscribe(info.code, () => {
@@ -82,8 +108,8 @@ export class ChallengeSession {
     } catch { /* offline: try again later */ }
   }
 
-  post(text: string) {
-    return this.backend.postEvent(this.info.code, this.playerName, text).catch(() => {});
+  post(kind: EventKind, text: string) {
+    return this.backend.postEvent(this.info.code, kind, text).catch(() => {});
   }
 
   /** Real-time limits on how far the game clock may run. */
@@ -91,7 +117,8 @@ export class ChallengeSession {
     const g = this.game;
     const now = Date.now();
     if (now < this.info.startsAt) { g.maxMinute = g.s.minute; return `The challenge starts in ${fmtLeft(this.info.startsAt - now)}.`; }
-    if (now >= this.info.endsAt) { g.maxMinute = g.s.minute; return 'The week is over. Time has stopped.'; }
+    // The week is only the window to start: a run that began before entries closed carries on.
+    if (now >= this.info.endsAt && this.game.survivedMinutes() <= 0) { g.maxMinute = g.s.minute; return 'Entries for this challenge have closed.'; }
     if (this.info.paceLimit > 0) {
       const realDays = Math.max(1, Math.ceil((now - this.info.startsAt) / 86400000));
       g.maxMinute = START_MINUTE + realDays * this.info.paceLimit * 1440;
@@ -129,7 +156,7 @@ export class ChallengeSession {
     const d = dayOf(this.game.s.minute);
     if (!this.game.s.exit && d >= this.lastMilestone + 5) {
       this.lastMilestone = Math.floor(d / 5) * 5;
-      void this.post(`${this.playerName} made it to day ${this.lastMilestone}.`);
+      void this.post('milestone', `made it to day ${this.lastMilestone}.`);
     }
     try {
       await this.backend.report(this.info.code, { status: r.status, exitReason: r.exitReason, survivedMin: r.survivedMin, weightLost: r.weightLost, fish: r.fish });
@@ -145,8 +172,8 @@ export class ChallengeSession {
     const s = this.game.s;
     if (!s.exit) return;
     const d = (this.game.survivedMinutes() / 1440).toFixed(1);
-    const what = s.exit.kind === 'tapout' ? 'tapped out' : s.exit.kind === 'medical' ? 'was medically pulled' : s.exit.kind === 'evac' ? 'was evacuated' : 'outlasted everyone and won the challenge';
-    void this.post(`${this.playerName} ${what} after ${d} days.${s.exit.kind === 'medical' || s.exit.kind === 'evac' ? ` ${s.exit.reason.replace(/^Medical pull: /, 'Reason: ')}` : ''}`);
+    const what = s.exit.kind === 'tapout' ? 'tapped out' : s.exit.kind === 'medical' ? 'was medically pulled' : s.exit.kind === 'evac' ? 'was evacuated' : 'won the challenge';
+    void this.post(s.exit.kind === 'won' ? 'info' : 'exit', `${what} after ${d} days.${s.exit.kind === 'medical' || s.exit.kind === 'evac' ? ` ${s.exit.reason.replace(/^Medical pull: /, 'Reason: ')}` : ''}`);
     void this.report(true);
   }
 
@@ -156,14 +183,15 @@ export class ChallengeSession {
     if (Date.now() < this.info.startsAt) return;
     const me = this.myRow();
     const now = Date.now();
-    if (isLastStanding(me, this.players.map((p) => (p.userId === me.userId ? me : p)), now, this.info.startsAt, this.info.endsAt)) {
+    const w = decideWinner(this.players.map((p) => (p.userId === me.userId ? me : p)), now, this.info.startsAt, this.info.endsAt);
+    if (w && w.userId === me.userId) {
       // Make sure the server has our latest time, then let it decide.
       this.claiming = true;
       void (async () => {
         try {
           await this.report(true);
           if (await this.backend.claimWin(this.info.code) && !g.s.exit)
-            g.leave('won', now >= this.info.endsAt ? 'The week is over and nobody lasted longer than you. You win the challenge!' : 'Everyone else is out, and you outlasted them all. You win the challenge!');
+            g.leave('won', 'Everyone else is out, and nobody lasted longer than you. You win the challenge!');
         } catch { /* try again on the next refresh */ }
         this.claiming = false;
       })();

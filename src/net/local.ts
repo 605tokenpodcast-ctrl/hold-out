@@ -1,5 +1,5 @@
 import type { GameState } from '../sim/game';
-import { Backend, ChallengeInfo, EventRow, PlayerRow, Report, freeSlot, isLastStanding, makeCode, MAX_PLAYERS } from './backend';
+import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, decideWinner, freeSlot, makeCode, MAX_PLAYERS } from './backend';
 
 /**
  * A stand-in backend that keeps everything in this browser's localStorage.
@@ -32,10 +32,10 @@ export class LocalBackend implements Backend {
 
   async userId() { const db = this.load(); this.store(db); return db.uid; }
 
-  async createChallenge(name: string, startsAt: number, days: number, paceLimit: number) {
+  async createChallenge(name: string, startsAt: number, days: number, paceLimit: number, blind: boolean) {
     const db = this.load();
     const code = makeCode();
-    const c: ChallengeInfo = { code, name, seedText: code, startsAt, endsAt: startsAt + days * 86400000, paceLimit, hostId: db.uid };
+    const c: ChallengeInfo = { code, name, seedText: code, startsAt, endsAt: startsAt + days * 86400000, paceLimit, hostId: db.uid, blind };
     db.challenges[code] = c;
     this.store(db);
     return c;
@@ -50,7 +50,7 @@ export class LocalBackend implements Backend {
     if (list.length >= MAX_PLAYERS) throw new Error('This challenge is full (12 players).');
     const row: PlayerRow = { userId: db.uid, name, slot: freeSlot(list), status: 'in', exitReason: null, survivedMin: 0, weightLost: 0, fish: 0, updatedAt: Date.now() };
     list.push(row);
-    (db.events[code] ??= []).push({ id: db.nextEvent++, name, text: `${name} joined the challenge.`, at: Date.now() });
+    (db.events[code] ??= []).push({ id: db.nextEvent++, name, text: 'joined the challenge.', at: Date.now(), kind: 'join' });
     this.store(db);
     return row;
   }
@@ -83,14 +83,16 @@ export class LocalBackend implements Backend {
     const list = db.players[code] ?? [];
     const me = list.find((p) => p.userId === db.uid);
     const c = db.challenges[code];
-    if (!me || !c || me.status !== 'in' || !isLastStanding(me, list, Date.now(), c.startsAt, c.endsAt)) return false;
-    me.status = 'won'; me.updatedAt = Date.now();
-    this.store(db);
-    return true;
+    if (!me || !c) return false;
+    const w = decideWinner(list, Date.now(), c.startsAt, c.endsAt);
+    if (!w) return false;
+    if (w.status !== 'won') { w.status = 'won'; w.updatedAt = Date.now(); this.store(db); }
+    return w.userId === me.userId;
   }
-  async postEvent(code: string, name: string, text: string) {
+  async postEvent(code: string, kind: EventKind, text: string) {
     const db = this.load();
-    (db.events[code] ??= []).push({ id: db.nextEvent++, name, text, at: Date.now() });
+    const name = db.players[code]?.find((p) => p.userId === db.uid)?.name ?? '?';
+    (db.events[code] ??= []).push({ id: db.nextEvent++, name, text: text.slice(0, 280), at: Date.now(), kind });
     this.store(db);
   }
   subscribe(_code: string, onChange: () => void) {

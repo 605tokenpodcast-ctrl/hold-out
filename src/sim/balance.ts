@@ -17,7 +17,8 @@ export const CABIN_FEVER_MORALE = -2;         // per extra day of snow or blizza
 export const LOW_MORALE_WARN = 20;
 
 // Medical
-export const CHECKIN_EVERY_DAYS = 4;
+export const CHECKIN_MIN_DAYS = 3;             // scheduled check-ins come 3-5 days apart
+export const CHECKIN_MAX_DAYS = 5;
 export const DESPAIR_WARN_MIN = 6 * 60;       // time at rock bottom before the medic warns
 export const DESPAIR_PULL_MIN = 18 * 60;      // ...and before the psych pull
 export const FROSTBITE_HEAL_MIN = 3 * 1440;

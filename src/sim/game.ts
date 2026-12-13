@@ -421,7 +421,7 @@ export class Game {
     const w = c.weather;
     this.log(`Day ${day}. ${capitalize(w)}, high ${c.high} °F, low ${c.low} °F.`);
     if (w === 'blizzard' || w === 'wind') this.storm(w === 'blizzard' ? 0.35 : 0.15);
-    if (day >= s.lastCheckinDay + B.CHECKIN_EVERY_DAYS) { s.lastCheckinDay = day; this.medicalCheckin(); }
+    if (day >= (s.nextCheckinDay ?? s.lastCheckinDay + 4)) this.medicalCheckin();
     if (w === 'clear') v.morale = Math.min(100, v.morale + 3);
     this.onDay?.(day);
   }
@@ -451,8 +451,11 @@ export class Game {
   }
 
   /** Every few days the medics radio in. Enough red flags and they come for you. */
-  private medicalCheckin() {
+  private medicalCheckin(unscheduled = false) {
     const v = this.s.survivor;
+    this.s.lastCheckinDay = this.day;
+    this.s.nextCheckinDay = this.day + this.rng.int(B.CHECKIN_MIN_DAYS, B.CHECKIN_MAX_DAYS);
+    if (unscheduled) this.log('The radio crackles. The medics want an unscheduled check-in.', 'radio');
     const flags: string[] = [];
     const lost = (v.startWeight - v.weight) / v.startWeight;
     if (lost > 0.17) flags.push(`you've lost ${(lost * 100).toFixed(0)}% of your weight`);
@@ -484,7 +487,7 @@ export class Game {
       if (v.hypoMin >= 300) return this.leave('medical', 'Medical pull: moderate hypothermia lasted too long.');
     } else { v.hypoMin = Math.max(0, v.hypoMin - 2); if (v.core > 96) v.warned.hypo = false; }
     const lostPct = (v.startWeight - v.weight) / v.startWeight;
-    if (lostPct >= 0.2 && !v.warned.weight) { v.warned.weight = true; this.log('Medic on the radio: "You have lost 20% of your body weight. At 25% we pull you."', 'radio'); }
+    if (lostPct >= 0.2 && !v.warned.weight) { v.warned.weight = true; this.log('Medic on the radio: "You have lost 20% of your body weight. At 25% we pull you."', 'radio'); this.medicalCheckin(true); if (this.s.exit) return; }
     if (lostPct >= 0.25) return this.leave('medical', `Medical pull: you lost ${(lostPct * 100).toFixed(0)}% of your body weight.`);
     if (v.hydration <= 0) {
       v.dehydMin++;
@@ -492,7 +495,7 @@ export class Game {
       if (v.dehydMin >= 240) return this.leave('medical', 'Medical pull: severe dehydration.');
     } else v.dehydMin = 0;
     if (v.cut >= 4 * 1440) return this.leave('medical', 'Medical pull: an infected wound spread.');
-    if (this.s.despairMin >= B.DESPAIR_WARN_MIN && !v.warned.despair) v.warned.despair = true, this.log('Medic on the radio: "We\'re hearing you\'re in a really dark place. If it doesn\'t lift, we\'re coming in."', 'radio');
+    if (this.s.despairMin >= B.DESPAIR_WARN_MIN && !v.warned.despair) { v.warned.despair = true; this.log('Medic on the radio: "We\'re hearing you\'re in a really dark place. If it doesn\'t lift, we\'re coming in."', 'radio'); this.medicalCheckin(true); if (this.s.exit) return; }
     if (this.s.despairMin === 0) v.warned.despair = false;
     if (this.s.despairMin >= B.DESPAIR_PULL_MIN) return this.leave('medical', 'Medical pull: after days at rock bottom, the psych team decided it was time to bring you home.');
   }
@@ -978,7 +981,9 @@ export class Game {
   buildOptions(): Action[] {
     return RECIPES.map((r) => {
       const why = this.buildBlocker(r);
-      const first = r.session ? Math.min(r.session, r.minutes) : r.minutes;
+      // A match lights a new campfire in 5 minutes instead of 15 with the ferro rod.
+      const quick = r.type === 'campfire' && this.s.gear.matches > 0;
+      const first = quick ? 5 : r.session ? Math.min(r.session, r.minutes) : r.minutes;
       return {
         id: 'build-' + r.type,
         label: r.name,
@@ -998,7 +1003,7 @@ export class Game {
           const want = this.dur(first);
           const done = this.advance(want, 3);
           if (this.s.exit) return;
-          st.progress += Math.round(first * (done / want));
+          st.progress += quick ? (done >= want ? r.minutes : 0) : Math.round(first * (done / want));
           if (st.progress >= r.minutes) this.finishBuild(st);
           else this.log(`Started a ${r.name.toLowerCase()}. ${Math.round((st.progress / r.minutes) * 100)}% done. Keep working on it.`);
           this.onStructures?.();

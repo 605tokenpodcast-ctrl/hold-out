@@ -38,7 +38,7 @@ On a computer:
 
 ## How a run ends
 
-- **Medical check-ins** every 4 days. Too many red flags means a pull: big weight loss, sickness, an infected wound, frostbite, very low morale, or being too cold.
+- **Medical check-ins** every 3-5 days (unpredictable), plus surprise check-ins when you cross 20% weight loss or hit rock bottom. Too many red flags means a pull: big weight loss, sickness, an infected wound, frostbite, very low morale, or being too cold.
 - **Psych pull** after about 18 hours at rock-bottom morale.
 - **Evacuation** for things that would kill you (falling through ice, a bear charge, severe hypothermia).
 - **Winning**: everyone else has been pulled or evacuated and you've lasted longer, or the week ends with you in the lead.

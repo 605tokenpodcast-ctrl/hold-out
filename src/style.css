@@ -186,3 +186,6 @@ body.touch .prompt span[data-k] { padding: 4px 2px; }
   .vitals .status { grid-column: 1 / -1; }
   .log .entry:nth-last-child(n+3) { display: none; }
 }
+.form label.check { justify-content: flex-start; gap: 8px; font-size: 0.9rem; }
+.blind-count { font-size: 1.3rem; margin: 6px 0; }
+.feed b { color: var(--ink); }

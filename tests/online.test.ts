@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { PlayerRow, freeSlot, isLastStanding, isOut, rank } from '../src/net/backend';
+import { PlayerRow, decideWinner, freeSlot, isLastStanding, rank } from '../src/net/backend';
+import { boardHtml } from '../src/ui/online';
 
 const p = (userId: string, survivedMin: number, status: PlayerRow['status'] = 'in', slot = 0): PlayerRow =>
   ({ userId, name: userId, slot, status, exitReason: null, survivedMin, weightLost: 0, fish: 0, updatedAt: 0 });
@@ -21,33 +22,52 @@ describe('challenge rules', () => {
   });
 });
 
-describe('issue #2: idle players never hand out an early win', () => {
+describe('winner rule (owner, Dec 12) and issue #7', () => {
   const H = 3600000, D = 24 * H;
   const start = 100 * D, end = start + 7 * D;
-  it('someone who joined the lobby long before the start is not out when it starts', () => {
-    const now = start + H;
-    const me = { ...p('me', 300), updatedAt: now };
-    const early = { ...p('early', 0), updatedAt: start - 40 * H };
-    expect(isLastStanding(me, [me, early], now, start, end)).toBe(false);
+  const row = (id: string, days: number, status: PlayerRow['status'] = 'in', lost = 5, updatedAt = start + D) =>
+    ({ ...p(id, days * 1440, status), weightLost: lost, updatedAt });
+  it('the most days wins, even after a pull, once everyone else is out', () => {
+    const a = row('a', 30, 'evac'), b = row('b', 20, 'medical');
+    expect(decideWinner([a, b], start + 2 * D, start, end)?.userId).toBe('a');
   });
-  it('a late starter is not out', () => {
-    const now = start + 2 * D;
-    const me = { ...p('me', 9000), updatedAt: now };
-    const late = { ...p('late', 0), updatedAt: start - H };
-    expect(isLastStanding(me, [me, late], now, start, end)).toBe(false);
+  it('nobody wins while someone behind could still pass the leader', () => {
+    const a = row('a', 30, 'evac'), b = row('b', 10, 'in', 5, start + 2 * D);
+    expect(decideWinner([a, b], start + 2 * D, start, end)).toBeNull();
+    expect(decideWinner([a, b], end + D, start, end)).toBeNull(); // entries closed, but b is still playing
   });
-  it('a genuinely idle player late in the week does not give a mid-week win', () => {
-    const now = start + 6 * D;
-    const me = { ...p('me', 30000), updatedAt: now };
-    const idle = { ...p('idle', 2000), updatedAt: start + D };
-    expect(isLastStanding(me, [me, idle], now, start, end)).toBe(false);
-    expect(isOut(idle, now, start)).toBe(true); // shown as gone quiet
+  it('the week is only the entry window: never-started and long-quiet players are finished after it', () => {
+    const a = row('a', 25, 'in', 5, end + 2 * D), never = row('n', 0, 'in', 0, start), quiet = row('q', 12, 'in', 3, start + D);
+    expect(decideWinner([a, never, quiet], end + D, start, end)).toBeNull();
+    expect(decideWinner([a, never, quiet], start + D + 8 * D + 1, start, end)?.userId).toBe('a');
   });
-  it('when the week ends, the leader wins', () => {
-    const now = end + H;
-    const me = { ...p('me', 30000), updatedAt: end - H };
-    const other = { ...p('other', 2000), updatedAt: start + D };
-    expect(isLastStanding(me, [me, other], now, start, end)).toBe(true);
-    expect(isLastStanding(other, [me, other], now, start, end)).toBe(false);
+  it('a tie goes to less weight lost; an exact tie has no winner', () => {
+    expect(decideWinner([row('a', 20, 'medical', 9), row('b', 20, 'evac', 7)], end, start, end)?.userId).toBe('b');
+    expect(decideWinner([row('a', 20, 'medical', 7), row('b', 20, 'evac', 7)], end, start, end)).toBeNull();
+  });
+  it('once someone has won, nobody else can', () => {
+    const w = row('w', 10, 'won'), b = row('b', 40, 'in');
+    expect(decideWinner([w, b], end, start, end)?.userId).toBe('w');
+  });
+  it('the board only says Winner for an awarded win, and shows server names in the feed', () => {
+    const info = { code: 'x', name: 'X', seedText: 'x', startsAt: start, endsAt: end, paceLimit: 6, hostId: 'h', blind: false };
+    const html = boardHtml(info, [row('a', 30, 'evac'), row('b', 10, 'in', 5, Date.now())], [
+      { id: 1, name: 'Bob', text: 'Alice was medically pulled after 3.0 days.', at: 0, kind: 'info' },
+    ], 'b');
+    expect(html).not.toContain('Winner');
+    expect(html).toContain('<b>Bob</b> Alice was medically pulled');
+  });
+  it('blind boards show only the count to players still out there', () => {
+    const info = { code: 'x', name: 'X', seedText: 'x', startsAt: 0, endsAt: Date.now() + D, paceLimit: 6, hostId: 'h', blind: true };
+    const players = [{ ...row('me', 3, 'in'), name: 'Me' }, { ...row('r', 9, 'medical'), name: 'Rival' }];
+    const evs = [{ id: 1, name: 'Rival', text: 'was medically pulled after 9.0 days.', at: 0, kind: 'exit' as const }, { id: 2, name: 'Rival', text: 'landed a 12 lb pike.', at: 0, kind: 'brag' as const }];
+    const mine = boardHtml(info, players, evs, 'me');
+    expect(mine).toContain('1 of 2');
+    expect(mine).not.toContain('Rival');
+    expect(mine).toContain('Someone has left the challenge');
+    expect(mine).not.toContain('pike');
+    const theirs = boardHtml(info, players, evs, 'r'); // their run is over: full board
+    expect(theirs).toContain('Rival');
+    expect(boardHtml({ ...info, blind: false }, players, evs, 'me')).toContain('Rival');
   });
 });

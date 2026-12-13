@@ -8,6 +8,8 @@ export interface ChallengeInfo {
   endsAt: number; // ms
   paceLimit: number; // in-game days per real day, 0 = no limit
   hostId: string;
+  /** Hide rivals' progress from players who are still out there (like the show). */
+  blind: boolean;
 }
 
 export type PlayerStatus = 'in' | 'tapout' | 'medical' | 'evac' | 'won';
@@ -24,7 +26,9 @@ export interface PlayerRow {
   updatedAt: number;
 }
 
-export interface EventRow { id: number; name: string; text: string; at: number }
+export type EventKind = 'info' | 'join' | 'exit' | 'brag' | 'milestone';
+/** name comes from the poster's player row on the server; text never includes it. */
+export interface EventRow { id: number; name: string; text: string; at: number; kind: EventKind }
 
 /** Progress for the leaderboard. The server checks it (pace caps, final exits). */
 export interface Report {
@@ -38,7 +42,7 @@ export interface Report {
 export interface Backend {
   readonly kind: 'supabase' | 'local';
   userId(): Promise<string>;
-  createChallenge(name: string, startsAt: number, days: number, paceLimit: number): Promise<ChallengeInfo>;
+  createChallenge(name: string, startsAt: number, days: number, paceLimit: number, blind: boolean): Promise<ChallengeInfo>;
   getChallenge(code: string): Promise<ChallengeInfo | null>;
   join(code: string, name: string): Promise<PlayerRow>;
   mySave(code: string): Promise<GameState | null>;
@@ -49,7 +53,7 @@ export interface Backend {
   saveGame(code: string, save: GameState): Promise<void>;
   /** Ask the server to confirm a win. True if it agreed. */
   claimWin(code: string): Promise<boolean>;
-  postEvent(code: string, name: string, text: string): Promise<void>;
+  postEvent(code: string, kind: EventKind, text: string): Promise<void>;
   /** Calls back when players or events change. Returns an unsubscribe function. */
   subscribe(code: string, onChange: () => void): () => void;
 }
@@ -76,28 +80,47 @@ export function rank(players: PlayerRow[]): PlayerRow[] {
     (b.status === 'won' ? 1 : 0) - (a.status === 'won' ? 1 : 0) || b.survivedMin - a.survivedMin || a.weightLost - b.weightLost);
 }
 
-/** Someone who hasn't played for this long shows as "gone quiet" (display only). */
+/** Someone who hasn't played for this long shows as "gone quiet". */
 export const IDLE_MS = 3 * 24 * 3600 * 1000;
+/** After entries close, a player quiet for this long counts as finished. */
+export const ABANDON_MS = 7 * 24 * 3600 * 1000;
 
-/** Has this player left the challenge for good? */
+/** Has this player left (pulled, evacuated, won)? */
 export function isGone(p: PlayerRow): boolean {
-  return p.status !== 'in' && p.status !== 'won';
+  return p.status !== 'in';
 }
 
-/** Gone, or quiet for days since the challenge started. Used for the board, never to award a win. */
+/** Quiet for days (display only). */
 export function isOut(p: PlayerRow, now: number, startsAt = 0): boolean {
   return isGone(p) || now - Math.max(p.updatedAt, startsAt) > IDLE_MS;
 }
 
+/** Finished for the purpose of deciding the winner. The week is only the window to join and start. */
+export function isDone(p: PlayerRow, now: number, endsAt: number): boolean {
+  return isGone(p) || (now >= endsAt && (p.survivedMin === 0 || now - p.updatedAt > ABANDON_MS));
+}
+
+/** Ahead on the board: more time survived, then less weight lost. */
+function ahead(a: PlayerRow, b: PlayerRow): boolean {
+  return a.survivedMin > b.survivedMin || (a.survivedMin === b.survivedMin && a.weightLost < b.weightLost);
+}
+
 /**
- * Has this player won? Mid-week only when everyone else has actually left
- * (medical pull or evacuation) and you've outlasted them. Once the week is
- * over, whoever survived longest wins, so quiet players can't block or hand out a win.
+ * The winner rule (owner, Dec 12), same as claim_win on the server:
+ * whoever survives the most days wins, even if later pulled; ties go to less weight lost,
+ * and an exact tie has no winner. It's decided once everyone except the leader is finished.
  */
+export function decideWinner(players: PlayerRow[], now: number, startsAt: number, endsAt: number): PlayerRow | null {
+  const won = players.find((p) => p.status === 'won');
+  if (won) return won;
+  if (players.length < 2 || now < startsAt) return null;
+  const sorted = [...players].sort((a, b) => b.survivedMin - a.survivedMin || a.weightLost - b.weightLost);
+  const [top, second] = sorted;
+  if (!ahead(top, second)) return null;
+  return sorted.slice(1).every((p) => isDone(p, now, endsAt)) ? top : null;
+}
+
+/** Has this player won? */
 export function isLastStanding(me: PlayerRow, players: PlayerRow[], now = Date.now(), startsAt = 0, endsAt = Infinity): boolean {
-  const others = players.filter((p) => p.userId !== me.userId);
-  if (others.length === 0 || now < startsAt) return false;
-  if (!others.every((p) => me.survivedMin > p.survivedMin)) return false;
-  if (now >= endsAt) return true;
-  return others.every(isGone);
+  return decideWinner(players, now, startsAt, endsAt)?.userId === me.userId;
 }

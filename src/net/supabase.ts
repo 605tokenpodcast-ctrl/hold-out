@@ -1,10 +1,10 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import type { GameState } from '../sim/game';
-import { Backend, ChallengeInfo, EventRow, PlayerRow, Report, freeSlot, makeCode, MAX_PLAYERS } from './backend';
+import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, freeSlot, makeCode, MAX_PLAYERS } from './backend';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const toChallenge = (r: any): ChallengeInfo => ({
-  code: r.code, name: r.name, seedText: r.seed_text, startsAt: Date.parse(r.starts_at), endsAt: Date.parse(r.ends_at), paceLimit: r.pace_limit, hostId: r.host_id,
+  code: r.code, name: r.name, seedText: r.seed_text, startsAt: Date.parse(r.starts_at), endsAt: Date.parse(r.ends_at), paceLimit: r.pace_limit, hostId: r.host_id, blind: r.blind === true,
 });
 const toPlayer = (r: any): PlayerRow => ({
   userId: r.user_id, name: r.display_name, slot: r.slot, status: r.status, exitReason: r.exit_reason,
@@ -36,13 +36,13 @@ export class SupabaseBackend implements Backend {
     return this.uid;
   }
 
-  async createChallenge(name: string, startsAt: number, days: number, paceLimit: number): Promise<ChallengeInfo> {
+  async createChallenge(name: string, startsAt: number, days: number, paceLimit: number, blind: boolean): Promise<ChallengeInfo> {
     await this.userId();
     for (let i = 0; i < 5; i++) {
       const code = makeCode();
-      const { data, error } = await this.sb.from('challenges').insert({
-        code, name, seed_text: code, starts_at: new Date(startsAt).toISOString(), ends_at: new Date(startsAt + days * 86400000).toISOString(), pace_limit: paceLimit,
-      }).select().single();
+      const row = { code, name, seed_text: code, starts_at: new Date(startsAt).toISOString(), ends_at: new Date(startsAt + days * 86400000).toISOString(), pace_limit: paceLimit, blind };
+      let { data, error } = await this.sb.from('challenges').insert(row).select().single();
+      if (error && /blind/.test(error.message)) { const { blind: _b, ...old } = row; ({ data, error } = await this.sb.from('challenges').insert(old).select().single()); } // before migration 003
       if (!error) return toChallenge(data);
       if (error.code !== '23505') throw new Error(error.message);
     }
@@ -66,7 +66,7 @@ export class SupabaseBackend implements Backend {
       const slot = freeSlot(players);
       const { data, error } = await this.sb.from('players').insert({ challenge_code: code, display_name: name, slot }).select(PLAYER_COLS).single();
       if (!error) {
-        await this.postEvent(code, name, `${name} joined the challenge.`);
+        await this.postEvent(code, 'join', 'joined the challenge.');
         return toPlayer(data);
       }
       if (error.code !== '23505') throw new Error(error.message);
@@ -90,9 +90,9 @@ export class SupabaseBackend implements Backend {
   }
 
   async events(code: string, limit = 30): Promise<EventRow[]> {
-    const { data, error } = await this.sb.from('events').select('id,display_name,text,created_at').eq('challenge_code', code).order('id', { ascending: false }).limit(limit);
+    const { data, error } = await this.sb.from('events').select('*').eq('challenge_code', code).order('id', { ascending: false }).limit(limit);
     if (error) throw new Error(error.message);
-    return (data ?? []).map((r: any) => ({ id: r.id, name: r.display_name, text: r.text, at: Date.parse(r.created_at) }));
+    return (data ?? []).map((r: any) => ({ id: r.id, name: r.display_name, text: r.text, at: Date.parse(r.created_at), kind: (r.kind ?? 'info') as EventKind }));
   }
 
   /** True until we learn the database has the checked functions (migration 002). */
@@ -138,8 +138,10 @@ export class SupabaseBackend implements Backend {
     return !e2;
   }
 
-  async postEvent(code: string, name: string, text: string): Promise<void> {
-    await this.sb.from('events').insert({ challenge_code: code, display_name: name, text });
+  async postEvent(code: string, kind: EventKind, text: string): Promise<void> {
+    // The server fills in display_name from our player row.
+    const { error } = await this.sb.from('events').insert({ challenge_code: code, display_name: '-', text, kind });
+    if (error && /kind/.test(error.message)) await this.sb.from('events').insert({ challenge_code: code, display_name: '-', text }); // before migration 003
   }
 
   subscribe(code: string, onChange: () => void): () => void {

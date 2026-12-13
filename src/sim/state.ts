@@ -90,6 +90,8 @@ export interface GameState {
   /** Minutes of healing frostbite still needs (0 = none). */
   frostbite: number;
   lastCheckinDay: number;
+  /** Day of the next scheduled medic check-in (3-5 days apart, not predictable). */
+  nextCheckinDay?: number;
   /** Minutes of lifted spirits after a big win; isolation bites less meanwhile. */
   resolveMin: number;
   /** Map fog: one character per 4x4-tile chunk, '1' once seen. */
@@ -108,6 +110,7 @@ export function fillDefaults(s: GameState) {
   s.explored ??= '';
   s.stormDays ??= 0;
   s.burnMin ??= 0;
+  s.nextCheckinDay ??= s.lastCheckinDay + 4;
 }
 export const FOG_CHUNK = 4;
 
@@ -130,7 +133,8 @@ export function migrateSave(raw: unknown): GameState | null {
     const g = s.gear ?? (s.gear = startingGear(s.kit));
     const fresh = startingGear(s.kit);
     g.cord ??= fresh.cord;
-    g.nets ??= s.structures?.some((st) => st.type === 'gillnet') || !s.kit.includes('net') ? fresh.nets : 0;
+    // A net already in the water uses up the one you brought.
+    g.nets ??= s.structures?.some((st) => st.type === 'gillnet') ? 0 : fresh.nets;
     s.version = 3;
   }
   return s as GameState;
@@ -197,6 +201,7 @@ export function newGame(seedText: string, slot: number, kit: string[], name = 'Y
     despairMin: 0,
     frostbite: 0,
     lastCheckinDay: 1,
+    nextCheckinDay: 5,
     resolveMin: 0,
     explored: '',
     stormDays: 0,

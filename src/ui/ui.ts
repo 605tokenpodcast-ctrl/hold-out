@@ -1,12 +1,12 @@
 import Phaser from 'phaser';
-import { Game, GameState, LogEntry, Action, newGame, STOMACH_MAX, migrateSave, FOG_CHUNK } from '../sim/game';
+import { Game, GameState, LogEntry, Action, newGame, STOMACH_MAX, START_MINUTE, migrateSave, FOG_CHUNK } from '../sim/game';
 import { KIT, KIT_SIZE, ISSUED, RESOURCES, KitCategory, SHELTER_TYPES, recipe, StructureType } from '../sim/data';
 import { dayOf, hourOf, phaseOf, iceState, snowCover } from '../sim/climate';
 import { MAP_W, MAP_H } from '../sim/world';
 import { WorldScene } from '../game/WorldScene';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
 import { getBackend } from '../net';
-import { ChallengeInfo, PlayerRow, MAX_PLAYERS } from '../net/backend';
+import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinner } from '../net/backend';
 import { ChallengeSession, boardHtml, fmtLeft, fmtWhen, shareLink } from './online';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
@@ -213,7 +213,8 @@ export class Ui {
           <label>Pace limit <select id="cpace">
             <option value="6" selected>6 game days per real day</option><option value="4">4 game days per real day</option>
             <option value="10">10 game days per real day</option><option value="0">No limit</option></select></label>
-          <p class="small">The pace limit stops anyone racing ahead on day one. Up to ${MAX_PLAYERS} players can join.</p>
+          <label class="check"><input id="cblind" type="checkbox" checked> Blind standings: players can't see how the others are doing until their run ends (like the show)</label>
+          <p class="small">The week is the window to join and start. Runs carry on after it, and whoever survives the most days wins (a tie goes to less weight lost). The pace limit stops anyone racing ahead on day one. Up to ${MAX_PLAYERS} players can join.</p>
           <p class="err" id="cerr"></p>
           <div class="row2"><button id="back">Back</button><button class="big" id="cgo">Create</button></div>
         </div>
@@ -226,7 +227,7 @@ export class Ui {
       try {
         const name = ($('#cname', t) as HTMLInputElement).value.trim() || 'The Hold Out Challenge';
         const start = new Date(($('#cstart', t) as HTMLInputElement).value).getTime() || Date.now();
-        const info = await b.createChallenge(name, Math.max(start, Date.now() - 60000), Number(($('#cdays', t) as HTMLSelectElement).value), Number(($('#cpace', t) as HTMLSelectElement).value));
+        const info = await b.createChallenge(name, Math.max(start, Date.now() - 60000), Number(($('#cdays', t) as HTMLSelectElement).value), Number(($('#cpace', t) as HTMLSelectElement).value), ($('#cblind', t) as HTMLInputElement).checked);
         history.replaceState(null, '', shareLink(info.code));
         this.showLobby(info.code);
       } catch (e) {
@@ -259,7 +260,14 @@ export class Ui {
     const me = players.find((p) => p.userId === uid) ?? null;
     if (me) rememberChallenge(code, ci.name);
     const now = Date.now();
-    const started = now >= ci.startsAt, over = now >= ci.endsAt;
+    const started = now >= ci.startsAt, closed = now >= ci.endsAt;
+    // Anyone in the challenge can confirm a winner the rules have already decided.
+    const decided = decideWinner(players, now, ci.startsAt, ci.endsAt);
+    if (me && decided && decided.status !== 'won') {
+      void b.claimWin(code).then(() => { if (this.root.contains(t)) void this.showLobby(code); }).catch(() => {});
+    }
+    const myRun = me ? (loadSave(code) ?? null) : null;
+    const canPlay = !!me && (me.status !== 'in' || !closed || me.survivedMin > 0 || (myRun !== null && myRun.minute > START_MINUTE));
     const link = shareLink(code);
     this.root.innerHTML = '';
     const t = el(`
@@ -269,7 +277,9 @@ export class Ui {
           <div id="lboard">${boardHtml(ci, players, events, uid)}</div>
           <p class="small">${started ? 'Started' : 'Starts'} ${fmtWhen(ci.startsAt)} · ends ${fmtWhen(ci.endsAt)}</p>
           <div class="invite"><span class="small">Invite friends:</span> <input readonly id="link" value="${esc(link)}"> <button id="copy">Copy link</button></div>
-          ${over ? '<p>This challenge is over. Final standings are above.</p>'
+          ${decided && decided.status === 'won' && !(me && me.status === 'in') ? '<p>This challenge is finished. Final standings are above.</p>'
+            : me && !canPlay ? '<p>Entries closed before you started your run.</p>'
+            : !me && closed ? '<p>Entries for this challenge have closed.</p>'
             : me ? (started ? `<button class="big" id="play">${me.status === 'in' ? (loadSave(code) ? 'Continue your run' : 'Fly in') : 'See your result'}</button>`
                             : `<p>You're in as <b>${esc(me.name)}</b> at drop point ${me.slot + 1}. Come back when it starts in ${fmtLeft(ci.startsAt - now)}.</p>`)
             : players.length >= MAX_PLAYERS ? '<p>This challenge is full.</p>'
@@ -648,7 +658,7 @@ export class Ui {
           <li><b>${t ? 'Act' : 'E'}</b> to work with what's around you: chop trees, gather deadfall, fish, pick berries, tend the fire.</li>
           <li><b>${t ? 'Build' : 'B'}</b> to build a fire, shelter, rack, cache, snares, or to craft gear.</li>
           <li><b>${t ? 'Pack' : 'I'}</b> to eat, drink and treat injuries. <b>${t ? 'Sleep' : 'Z'}</b> to sleep. The journal and leaderboard are under <b>${t ? 'More' : 'J and L'}</b>.</li>
-          <li>There's no quitting. Medics check in every 4 days and pull you if your body heat, weight, water, health or morale fall too far, and a rescue team comes if something nearly kills you.</li>
+          <li>There's no quitting. Medics check in every few days, without warning, and pull you if your body heat, weight, water, health or morale fall too far, and a rescue team comes if something nearly kills you.</li>
           <li><b>${t ? 'Again' : 'Q'}</b> repeats your last job, <b>${t ? 'Map' : 'M'}</b> shows the map. Morale matters: low morale slows work and ruins sleep, and days at rock bottom get you pulled.</li>
         </ul>
         <p>First day: gather deadfall and birch bark, light a campfire by the water, then start a shelter before dark. Every day is colder than the last. Around day 22 the lake starts to freeze.</p>
