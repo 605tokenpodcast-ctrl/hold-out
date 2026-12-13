@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest';
-import { appendFileSync } from 'node:fs';
 import { playBot, STRATEGY_KITS, type Strategy } from './bot';
 
 /**
@@ -16,11 +15,13 @@ describe('strategies', () => {
     return { st, days: avg((r) => r.days), min: Math.min(...runs.map((r) => r.days)), max: Math.max(...runs.map((r) => r.days)), lost: avg((r) => r.lost), morale: avg((r) => r.morale14to21), fish: avg((r) => r.food.fish), game: avg((r) => r.food.game), exits };
   });
 
-  it('prints a balance report', () => {
+  it('prints a balance report', async () => {
     const md = ['### Balance report (bot, 4 seeds each)', '', '| Strategy | Avg days | Range | Lost lb | Morale d14-21 | Fish | Game | How runs ended |', '|---|---|---|---|---|---|---|---|',
       ...rows.map((r) => `| ${r.st} | ${r.days.toFixed(1)} | ${r.min.toFixed(0)}-${r.max.toFixed(0)} | ${r.lost.toFixed(1)} | ${Number.isNaN(r.morale) ? '-' : r.morale.toFixed(0)} | ${r.fish.toFixed(0)} | ${r.game.toFixed(1)} | ${[...new Set(r.exits)].join('; ')} |`), ''].join('\n');
     console.log(md);
-    if (process.env.BALANCE_REPORT) appendFileSync(process.env.BALANCE_REPORT, md + '\n');
+    // Node-only bits, typed loosely so the browser tsconfig doesn't need Node types.
+    const out = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.BALANCE_REPORT;
+    if (out) { const fs = await import(['node', 'fs'].join(':')); fs.appendFileSync(out, md + '\n'); }
   });
 
   it('every strategy lasts at least a couple of weeks on average', () => {
