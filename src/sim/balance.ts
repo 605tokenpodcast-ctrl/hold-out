@@ -142,3 +142,14 @@ export const BAR_WARMTH = 0.6 / 500;          // °F of core warmth per calorie 
 export const MUSIC_BEAR_MIN = 720;            // the harmonica keeps the bear off for this long
 export const MUSIC_NOISE = 120;               // and spooks game nearby this long
 export const JOURNAL_FADE = 0.96;             // journal's lift wears thin this slowly (other comforts: 0.88 a use)
+
+// Shelter life fidelity (#29).
+export const WAIT_COLD = 95.5;                // core °F: too cold to sit still
+export const WAIT_THIRST = 15;                // hydration: too thirsty to sit still
+export const WAIT_CONFINED = [-1, -1.5, -2, -3]; // morale for each storm wait the same day: cabin fever builds
+export const WAIT_STORM_RUN = 1.5;            // and bites harder from the second snowbound day running
+export const SHELTER_FIRE_RISK: Record<string, number> = { leanto: 0.001, debris: 0.004, aframe: 0.0015 }; // per hour a fire burns in or by it (a cabin's chimney takes the sparks)
+export const FIRE_WATCHED = 0.25;             // awake beside the fire, you catch most sparks
+export const SHELTER_FIRE_MORALE = -10;
+export const SMOKE_CHANCE: Record<string, number> = { debris: 0.04, aframe: 0.03 }; // per hour inside a closed shelter with the fire going
+export const SMOKE_MORALE = -2;               // at most once a day

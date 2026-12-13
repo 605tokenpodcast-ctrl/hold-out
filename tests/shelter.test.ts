@@ -66,7 +66,7 @@ describe('shelter life', () => {
     const fireLabel = () => g.buildOptions().find((o) => o.id === 'build-campfire')!.label;
     expect(fireLabel()).toBe('Campfire');
     const a = shelter(g, 'aframe', 1, 0);
-    expect(fireLabel()).toBe('Campfire inside your A-frame (burns longer, warms it)');
+    expect(fireLabel()).toBe('Campfire inside your A-frame (burns longer and warms it; mind the sparks)');
     const f: Structure = { id: g.s.nextStructId++, type: 'campfire', x: g.tx, y: g.ty, progress: 15, built: true, fuel: 300, lastCheck: g.s.minute };
     g.s.structures.push(f);
     expect(g.fireInside(a)?.id).toBe(f.id);
@@ -74,7 +74,7 @@ describe('shelter life', () => {
     expect(g.fireInside(a)).toBeNull();
     const h = new Game(newGame('shelter', 0, STRATEGY_KITS.fisher));
     shelter(h, 'leanto', 0, 1);
-    expect(h.buildOptions().find((o) => o.id === 'build-campfire')!.label).toBe('Campfire by your lean-to (out of the wind and rain)');
+    expect(h.buildOptions().find((o) => o.id === 'build-campfire')!.label).toBe('Campfire by your lean-to (out of the wind and rain; mind the sparks)');
   });
 
   it('a run that waits out a storm replays and checks out', () => {

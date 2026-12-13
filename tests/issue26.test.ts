@@ -20,7 +20,7 @@ describe('two devices, one run (#26)', () => {
     const { pickSave } = await import('../src/net/backend');
     localStorage.clear();
     const b = new LocalBackend();
-    const c = await b.createChallenge('Week', Date.now() - D, 7, false);
+    const c = await b.createChallenge('Week', Date.now() - D, false);
     const me = await b.join(c.code, 'Ann');
     const play = (s: GameState) => { const g = new Game(s); return { g, ss: new ChallengeSession(b, c, me, g) }; };
     // Device A plays the first part and uploads it; its own copy stays on A.

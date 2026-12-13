@@ -265,7 +265,6 @@ export class Ui {
           <h2>Create a challenge</h2>
           <label>Name <input id="cname" maxlength="40" value="The Hold Out Challenge"></label>
           <label>Starts <input id="cstart" type="datetime-local" value="${now.toISOString().slice(0, 16)}"></label>
-          <label>Length <select id="cdays"><option value="7" selected>1 week</option><option value="3">3 days</option><option value="14">2 weeks</option></select></label>
           <label class="check"><input id="cblind" type="checkbox" checked> Blind standings: players can't see how the others are doing until their run ends</label>
           <p class="small">The challenge lasts one real week. When it ends, anyone still out there is evacuated, and whoever survived the most days wins (a tie goes to less weight lost). Play as much or as little as you like each day. Up to ${MAX_PLAYERS} players can join.</p>
           <p class="err" id="cerr"></p>
@@ -280,7 +279,7 @@ export class Ui {
       try {
         const name = ($('#cname', t) as HTMLInputElement).value.trim() || 'The Hold Out Challenge';
         const start = new Date(($('#cstart', t) as HTMLInputElement).value).getTime() || Date.now();
-        const info = await b.createChallenge(name, Math.max(start, Date.now() - 60000), Number(($('#cdays', t) as HTMLSelectElement).value), ($('#cblind', t) as HTMLInputElement).checked);
+        const info = await b.createChallenge(name, Math.max(start, Date.now() - 60000), ($('#cblind', t) as HTMLInputElement).checked);
         history.replaceState(null, '', shareLink(info.code));
         this.showLobby(info.code);
       } catch (e) {
@@ -362,7 +361,9 @@ export class Ui {
       // The run may have gone on from another device since this one saved it (#26): ask the server.
       const run = await b.myRun(code).catch(() => null);
       if (!run && !local) { $('#lerr', t).textContent = 'Could not reach the server. Check your connection and try again.'; return; }
-      const save = run ? pickSave(local, migrateSave(run.save), run.log) : local;
+      let save: GameState | null;
+      try { save = run ? pickSave(local, migrateSave(run.save), run.log) : local; }
+      catch (e) { $('#lerr', t).textContent = (e as Error).message; return; } // can't catch up here (#27)
       if (save && save !== local) writeSave(save);
       if (save) this.start(save, { info: ci, me: m });
       else this.showKit(ci.seedText, m.slot, { info: ci, me: m });

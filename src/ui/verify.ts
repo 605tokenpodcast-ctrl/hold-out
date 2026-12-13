@@ -1,5 +1,5 @@
 import type { Backend, ChallengeInfo, PlayerRow } from '../net/backend';
-import { judge, liveRules, type Claim, type RunSetup, type Verdict } from '../sim/replay';
+import { judge, liveRules, versionsIn, type Claim, type RunSetup, type Verdict } from '../sim/replay';
 import type { Input } from '../sim/state';
 
 /**
@@ -16,17 +16,34 @@ const waiting = new Map<string, (v: Verdict) => void>();
 function keyOf(code: string, p: PlayerRow) { return `${code}|${p.userId}|${p.status}|${p.survivedMin}|${p.weightLost}`; }
 
 let live: Promise<number | null> | null = null;
-/** The rules version the site serves right now (written by the build, see vite.config.ts), or null offline (#23). */
-function liveVersion(): Promise<number | null> {
-  live ??= fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' })
+let askedAt = 0;
+/** How often a tab may ask the site again for its rules version. */
+export const LIVE_RECHECK_MS = 60_000;
+function ask(): Promise<number | null> {
+  askedAt = Date.now();
+  live = fetch(`./version.json?t=${askedAt}`, { cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : null))
     .then((j: { sim?: unknown } | null) => (Number.isInteger(j?.sim) ? (j!.sim as number) : null))
     .catch(() => null);
   return live;
 }
+/**
+ * The rules version the site serves right now (written by the build, see vite.config.ts), or null
+ * offline (#23). A tab remembers the answer, but a log on newer rules than that means the site may
+ * have updated since the tab loaded, so it asks again (at most once a minute) before judging.
+ */
+export async function liveVersion(need = 0): Promise<number | null> {
+  for (;;) {
+    const p = live ?? ask();
+    const v = await p;
+    if (p !== live) continue; // asked again meanwhile: use the newer answer
+    if (v !== null && need > v && Date.now() - askedAt >= LIVE_RECHECK_MS) { ask(); continue; }
+    return v;
+  }
+}
 
 async function run(id: string, setup: RunSetup, inputs: Input[], claim: Claim): Promise<Verdict> {
-  const latest = await liveVersion();
+  const latest = await liveVersion(Math.max(0, ...versionsIn(inputs)));
   if (worker === undefined) {
     try {
       worker = new Worker(new URL('./replay.worker.ts', import.meta.url), { type: 'module' });

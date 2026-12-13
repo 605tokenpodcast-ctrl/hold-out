@@ -1,7 +1,7 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import type { GameState } from '../sim/game';
 import type { Input } from '../sim/state';
-import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, RunLog, freeSlot, joinChunks, makeCode, challengeSeed, MAX_PLAYERS, serverSave } from './backend';
+import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, RunLog, freeSlot, joinChunks, makeCode, challengeSeed, MAX_PLAYERS, serverSave, CHALLENGE_DAYS } from './backend';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const toChallenge = (r: any): ChallengeInfo => ({
@@ -38,11 +38,11 @@ export class SupabaseBackend implements Backend {
     return this.uid;
   }
 
-  async createChallenge(name: string, startsAt: number, days: number, blind: boolean): Promise<ChallengeInfo> {
+  async createChallenge(name: string, startsAt: number, blind: boolean): Promise<ChallengeInfo> {
     await this.userId();
     for (let i = 0; i < 5; i++) {
       const code = makeCode();
-      const row = { code, name, seed_text: challengeSeed(code), starts_at: new Date(startsAt).toISOString(), ends_at: new Date(startsAt + days * 86400000).toISOString(), pace_limit: 0, blind };
+      const row = { code, name, seed_text: challengeSeed(code), starts_at: new Date(startsAt).toISOString(), ends_at: new Date(startsAt + CHALLENGE_DAYS * 86400000).toISOString(), pace_limit: 0, blind };
       const { data, error } = await this.sb.from('challenges').insert(row).select().single();
       if (!error) return toChallenge(data);
       if (error.code !== '23505') throw new Error(error.message);
@@ -79,7 +79,7 @@ export class SupabaseBackend implements Backend {
     const uid = await this.userId();
     const [{ data, error }, log] = await Promise.all([
       this.sb.from('player_saves').select('save').eq('challenge_code', code).eq('user_id', uid).maybeSingle(),
-      this.runLog(code, uid).catch(() => null),
+      this.runLog(code, uid), // a failed fetch must not pass for "no log" (#27): that would drop the log
     ]);
     if (error) throw new Error(error.message);
     return { save: (data?.save as GameState) ?? null, log };

@@ -98,7 +98,7 @@ describe('issue #15: deadline and win settling', () => {
     for (const players of [['Ann'], ['Ann', 'Bob']]) {
       const b = new LocalBackend();
       localStorage.clear();
-      const c = await b.createChallenge('Week', Date.now() - 2 * D, 7, false);
+      const c = await b.createChallenge('Week', Date.now() - 2 * D, false);
       let me: PlayerRow | null = null;
       for (const name of players) { const r = await b.join(c.code, name); me ??= r; }
       const info = { ...c };
@@ -130,7 +130,7 @@ describe('issue #15: deadline and win settling', () => {
   it('LocalBackend: at the deadline nobody stays out there, even with no possible winner', async () => {
     const { LocalBackend } = await import('../src/net/local');
     const b = new LocalBackend();
-    const c = await b.createChallenge('Solo', Date.now() - 9 * D, 7, false);
+    const c = await b.createChallenge('Solo', Date.now() - 9 * D, false);
     await b.join(c.code, 'Ann');
     expect((await b.players(c.code))[0].status).toBe('in');
     expect(await b.claimWin(c.code)).toBe(false);
@@ -318,7 +318,7 @@ describe('issue #18: practice can\'t rehearse an online challenge', () => {
   };
 
   it('new challenges get a seed that isn\'t the code', async () => {
-    const info = await new LocalBackend().createChallenge('Week one', Date.now(), 7, false);
+    const info = await new LocalBackend().createChallenge('Week one', Date.now(), false);
     expect(info.seedText).not.toBe(info.code);
     expect(info.seedText.startsWith(info.code + '~')).toBe(true);
     expect(challengeSeed(info.code)).not.toBe(challengeSeed(info.code));
@@ -391,7 +391,7 @@ describe('issue #19: only players who are out can read day notes', () => {
   it('LocalBackend: your own notes while you are in, everyone\'s once you are out, none for outsiders', async () => {
     localStorage.clear();
     const b = new LocalBackend();
-    const c = await b.createChallenge('Week', Date.now() - D, 7, false);
+    const c = await b.createChallenge('Week', Date.now() - D, false);
     asUser('ann'); await b.join(c.code, 'Ann'); await b.postEvent(c.code, 'day', 'ann day 1');
     asUser('bob'); await b.join(c.code, 'Bob'); await b.postEvent(c.code, 'day', 'bob day 1');
     const texts = async () => (await b.dayNotes(c.code)).map((e) => e.text).sort();

@@ -137,6 +137,7 @@ export class ChallengeSession {
   }
 
   post(kind: EventKind, text: string) {
+    if (this.refused) return Promise.resolve(); // an out-of-date copy has nothing to tell anyone (#27)
     return this.backend.postEvent(this.info.code, kind, text).catch(() => {});
   }
 
@@ -258,7 +259,7 @@ export class ChallengeSession {
 
   onExit() {
     const s = this.game.s;
-    if (!s.exit) return;
+    if (!s.exit || this.refused) return;
     const d = (this.game.survivedMinutes() / 1440).toFixed(1);
     const what = s.exit.kind === 'tapout' ? 'tapped out' : s.exit.kind === 'medical' ? 'was medically pulled' : s.exit.kind === 'evac' ? 'was evacuated' : 'won the challenge';
     void this.post(s.exit.kind === 'won' ? 'info' : 'exit', `${what} after ${d} days.${s.exit.kind === 'medical' || s.exit.kind === 'evac' ? ` ${s.exit.reason.replace(/^Medical pull: /, 'Reason: ')}` : ''}`);
@@ -267,7 +268,7 @@ export class ChallengeSession {
 
   checkWin() {
     const g = this.game;
-    if (this.claiming || this.settled) return;
+    if (this.claiming || this.settled || this.refused) return; // a copy that is out of date settles nothing (#27)
     const now = Date.now();
     if (now < this.info.startsAt) return;
     const me = this.myRow();

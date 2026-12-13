@@ -355,11 +355,13 @@ export class Game {
 
   wakeReason: string | null = null;
   stormWake = false;
+  fireWake = false;
   auroraWake = false;
   sleepingNow = false;
   wakeCheck(): boolean {
     const v = this.s.survivor;
     if (this.stormWake) { this.stormWake = false; this.wakeReason = 'The wind tears your shelter apart around you. You are out in the open.'; return true; }
+    if (this.fireWake) { this.fireWake = false; this.wakeReason = 'You wake to smoke and crackling: your shelter is on fire.'; return true; }
     if (this.auroraWake) { this.auroraWake = false; this.wakeReason = 'A strange green light through the trees wakes you.'; return true; }
     if (v.core < 94.5) { this.wakeReason = 'You wake up shivering. Too cold to sleep.'; return true; }
     if (v.hydration < 3) { this.wakeReason = 'You wake up parched.'; return true; }
@@ -390,6 +392,7 @@ export class Game {
         mult *= B.SHELTER_FUEL[cover.type] ?? 1;
         const hold = this.heatHold(cover);
         if (hold) cover.warmUntil = s.minute + hold[0];
+        if (s.minute % 60 === 0) this.sparks(st, cover);
       }
       if (this.has('shovel')) mult *= B.PIT_BURN; // the fire sits in a dug pit
       st.fuel = Math.max(0, st.fuel - mult);
@@ -509,6 +512,39 @@ export class Game {
         this.log('An ice hole you left alone has frozen over. Chip it open again before you fish there.', 'warn');
         this.onStructures?.();
       }
+    }
+  }
+
+  /**
+   * Once an hour for a fire in or by a shelter (#29): smoke in a closed shelter, and now and then a
+   * spark that catches the boughs, likelier while nobody is awake beside it. A cabin's chimney is safe.
+   */
+  sparks(fire: Structure, cover: Structure) {
+    const s = this.s;
+    const name = recipe(cover.type).name.toLowerCase();
+    const inside = this.shelterHere() === cover;
+    const risk = B.SHELTER_FIRE_RISK[cover.type] ?? 0;
+    const watched = !this.sleepingNow && Math.hypot(fire.x + 0.5 - s.x, fire.y + 0.5 - s.y) <= 3.2;
+    if (risk && this.rng.chance(risk * (watched ? B.FIRE_WATCHED : 1))) {
+      cover.built = false;
+      cover.lashed = false;
+      cover.progress = Math.floor(recipe(cover.type).minutes * 0.5);
+      cover.wear = 0;
+      if (cover.type === 'leanto' || cover.tarped) s.gear.tarp = Math.max(0, s.gear.tarp - B.TARP_PER_STORM);
+      cover.tarped = false;
+      this.morale(B.SHELTER_FIRE_MORALE);
+      if (this.sleepingNow && inside) { this.fireWake = true; this.maybeBurn(0.3); }
+      this.log(`Sparks from the fire caught your ${name}. ${watched || inside ? 'You beat the flames out' : 'By the time you get to it the flames are out'}, but half of it is burnt and needs rebuilding. A log cabin's chimney would carry the sparks away.`, 'bad');
+      this.event(`a stray spark burned the ${name}`);
+      this.setback();
+      this.onStructures?.();
+      return;
+    }
+    const smoke = B.SMOKE_CHANCE[cover.type] ?? 0;
+    if (smoke && inside && !s.dayFlags.used.includes('smoke') && this.rng.chance(smoke)) {
+      s.dayFlags.used.push('smoke');
+      this.morale(B.SMOKE_MORALE);
+      this.log(`Smoke fills the ${name} and stings your eyes.`, 'warn');
     }
   }
 
@@ -1013,7 +1049,9 @@ export class Game {
     const left = this.timeLeft();
     return {
       id: 'wait', label, minutes: B.WAIT_MIN, activity: 1,
-      disabled: !this.shelterHere() ? 'Step into your shelter first' : left < 1 ? 'Not enough time left in the challenge' : undefined,
+      disabled: !this.shelterHere() ? 'Step into your shelter first' : left < 1 ? 'Not enough time left in the challenge'
+        : this.s.survivor.core < B.WAIT_COLD ? 'Too cold to sit still: warm up first'
+        : this.s.survivor.hydration < B.WAIT_THIRST ? 'Drink something first' : undefined,
       run: () => {
         if (!this.shelterHere() || this.atLimit()) return;
         this.outside(['a', 'wait', label, this.s.x, this.s.y], () => {
@@ -1021,14 +1059,22 @@ export class Game {
           let done = 0, why = '';
           for (; done < B.WAIT_MIN; done++) {
             if (this.s.exit || this.atLimit()) break;
-            if (v.core < 95.5) { why = 'You are getting too cold to sit still.'; break; }
-            if (v.hydration < 15) { why = 'You need a drink.'; break; }
+            if (v.core < B.WAIT_COLD) { why = 'You are getting too cold to sit still.'; break; }
+            if (v.hydration < B.WAIT_THIRST) { why = 'You need a drink.'; break; }
             if (!this.shelterHere()) { why = 'Your shelter is gone.'; break; }
             this.step(1, false);
           }
           this.s.rng = this.rng.state;
           if (this.s.exit) return;
-          this.log(why ? `${why} You waited ${(done / 60).toFixed(1)} hours.` : `You sat out ${(done / 60).toFixed(0)} hours of ${w === 'wind' ? 'wind' : w} under cover.`, why ? 'warn' : undefined);
+          // Cooped up: each wait the same day weighs more, and more again when the storm runs on for days (#29).
+          let fever = '';
+          if (done >= 30) {
+            const reps = (this.s.dayFlags.reps ??= {});
+            const n = reps.wait = (reps.wait ?? 0) + 1;
+            this.morale(B.WAIT_CONFINED[Math.min(n, B.WAIT_CONFINED.length) - 1] * ((this.s.stormDays ?? 0) >= 2 ? B.WAIT_STORM_RUN : 1));
+            fever = n === 1 ? ' Being shut in wears on you.' : ' The walls are closing in.';
+          }
+          this.log(why ? `${why} You waited ${(done / 60).toFixed(1)} hours.${fever}` : `You sat out ${(done / 60).toFixed(0)} hours of ${w === 'wind' ? 'wind' : w} under cover.${fever}`, why ? 'warn' : undefined);
         });
       },
     };

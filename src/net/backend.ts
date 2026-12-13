@@ -2,6 +2,9 @@ import type { GameState } from '../sim/game';
 import type { Input } from '../sim/state';
 import { rebuildRun, setupOf } from '../sim/replay';
 
+/** Every challenge lasts one real week (owner rule; #28). */
+export const CHALLENGE_DAYS = 7;
+
 export interface ChallengeInfo {
   code: string;
   name: string;
@@ -67,21 +70,28 @@ export function serverSave(s: GameState): GameState {
   return rest as GameState;
 }
 
+/** This device can't go on with the run: it went on elsewhere and can't be caught up here (#27). */
+export class StaleRunError extends Error {
+  constructor() { super('This run went on from another device, and this device can\'t catch up with it. Continue it on the device you last played it on.'); }
+}
+
 /**
  * Which copy of an online run to go on with on this device (#26). The device's own save while it is
- * in step with the log on the server (it may well be further on); if the run went on from another
- * device since, the server's copy, rebuilt from the log itself when the save lags behind it. Going on
- * from a copy behind the server's log would only be refused as a rewind.
+ * in step with the log on the server (it may well be further on). If the run went on from another
+ * device since, the run the server's log plays out to (#27: even a save with as many entries as the
+ * log can lag it, since the last standing-still entry grows). A run carried across a rules update
+ * can't be replayed, so then the server's save, but only while it is level with the log. Anything
+ * else would only be refused as a rewind: StaleRunError.
  */
 export function pickSave(local: GameState | null, server: GameState | null, log: RunLog | null): GameState | null {
   const stored = log?.inputs ?? [];
   if (!stored.length) return local ?? (server && withInputs(server, log));
   if (local?.inputs && rewindAt(stored, 0, local.inputs) === null) return local;
-  if (server && server.inputsSent === stored.length) return withInputs(server, log);
   const base = server ?? local;
   const rebuilt = base && rebuildRun({ ...setupOf(base), kit: [...log!.kit] }, stored);
   if (rebuilt) { rebuilt.realMsPlayed = Math.max(server?.realMsPlayed ?? 0, local?.realMsPlayed ?? 0); return rebuilt; }
-  return server ? withInputs(server, log) : local;
+  if (server && server.inputsSent === stored.length) return withInputs(server, log);
+  throw new StaleRunError();
 }
 
 /** Puts the input log back on a save loaded from the server, or drops it if it doesn't line up. */
@@ -107,7 +117,8 @@ export interface Report {
 export interface Backend {
   readonly kind: 'supabase' | 'local';
   userId(): Promise<string>;
-  createChallenge(name: string, startsAt: number, days: number, blind: boolean): Promise<ChallengeInfo>;
+  /** Always one real week long (owner rule, #28; the server enforces it too). */
+  createChallenge(name: string, startsAt: number, blind: boolean): Promise<ChallengeInfo>;
   getChallenge(code: string): Promise<ChallengeInfo | null>;
   join(code: string, name: string): Promise<PlayerRow>;
   /** This player's save on the server (without its log) and the log the server has, as stored. */

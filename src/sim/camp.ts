@@ -118,7 +118,7 @@ export function buildOptions(g: Game): Action[] {
     const inside = cover && (cover.type === 'aframe' || cover.type === 'cabin');
     return {
       id: 'build-' + r.type,
-      label: cover ? `${r.name} ${inside ? 'inside' : 'by'} your ${SHELTER_SHORT[cover.type]}${inside ? ' (burns longer, warms it)' : ' (out of the wind and rain)'}` : r.name,
+      label: cover ? `${r.name} ${inside ? 'inside' : 'by'} your ${SHELTER_SHORT[cover.type]}${cover.type === 'cabin' ? ' (burns longer, warms it)' : inside ? ' (burns longer and warms it; mind the sparks)' : ' (out of the wind and rain; mind the sparks)'}` : r.name,
       minutes: g.dur(first),
       activity: 3,
       disabled: why ?? (g.dur(first) > g.timeLeft() ? 'Not enough time left in the challenge' : undefined),

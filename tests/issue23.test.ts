@@ -35,3 +35,37 @@ describe('forged rules markers (#23)', () => {
     expect(judge(setup, [['v', 99], ...rest], inflated).verdict).toBe('old');
   }, 60_000);
 });
+
+/** #23, reopened: a tab that loaded before an update must not call honest runs on the new rules "bad". */
+describe('a tab asks the site again when a log is on newer rules (#23)', () => {
+  it('first sees N, the site moves to N+1: a run on N+1 is "old"; [v, 99] is still "bad"', async () => {
+    const { vi } = await import('vitest');
+    vi.resetModules();
+    const N = SIM_VERSION;
+    let served = N, clock = 1_000_000, fetches = 0;
+    vi.stubGlobal('fetch', async () => { fetches++; return { ok: true, json: async () => ({ sim: served }) }; });
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      const { liveVersion, LIVE_RECHECK_MS } = await import('../src/ui/verify');
+      expect(await liveVersion(N)).toBe(N);
+      served = N + 1; // the site updates while the tab stays open
+      clock += 10_000;
+      expect(await liveVersion(N + 1)).toBe(N); // asked under a minute ago: no new request yet
+      expect(fetches).toBe(1);
+      clock += LIVE_RECHECK_MS;
+      const [a, b] = await Promise.all([liveVersion(N + 1), liveVersion(N + 1)]); // two checks at once: one request
+      expect([a, b, fetches]).toEqual([N + 1, N + 1, 2]);
+      const stale = { version: N, servedUntil: SERVED_UNTIL, latest: a };
+      const run: Input[] = [['v', N + 1], ['t', 30, 0, 0, 0]];
+      const claim = { status: 'in', survivedMin: 99999, weightLost: 0 };
+      expect(judge({ seedText: 's', slot: 0, kit: [], name: 'x' }, run, claim, stale).verdict).toBe('old');
+      clock += LIVE_RECHECK_MS;
+      const v = await liveVersion(99);
+      expect(fetches).toBe(3);
+      expect(judge({ seedText: 's', slot: 0, kit: [], name: 'x' }, [['v', 99]], claim, { version: N, servedUntil: SERVED_UNTIL, latest: v }).verdict).toBe('bad');
+    } finally {
+      now.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+});
