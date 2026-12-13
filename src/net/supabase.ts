@@ -11,6 +11,7 @@ const toPlayer = (r: any): PlayerRow => ({
   userId: r.user_id, name: r.display_name, slot: r.slot, status: r.status, exitReason: r.exit_reason,
   survivedMin: r.survived_min, weightLost: Number(r.weight_lost), fish: r.fish, updatedAt: Date.parse(r.updated_at),
 });
+const toEvent = (r: any): EventRow => ({ id: r.id, name: r.display_name, text: r.text, at: Date.parse(r.created_at), kind: (r.kind ?? 'info') as EventKind, userId: r.user_id });
 const PLAYER_COLS = 'user_id,display_name,slot,status,exit_reason,survived_min,weight_lost,fish,updated_at';
 
 export class SupabaseBackend implements Backend {
@@ -89,9 +90,15 @@ export class SupabaseBackend implements Backend {
   }
 
   async events(code: string, limit = 30): Promise<EventRow[]> {
-    const { data, error } = await this.sb.from('events').select('*').eq('challenge_code', code).order('id', { ascending: false }).limit(limit);
+    const { data, error } = await this.sb.from('events').select('*').eq('challenge_code', code).neq('kind', 'day').order('id', { ascending: false }).limit(limit);
     if (error) throw new Error(error.message);
-    return (data ?? []).map((r: any) => ({ id: r.id, name: r.display_name, text: r.text, at: Date.parse(r.created_at), kind: (r.kind ?? 'info') as EventKind }));
+    return (data ?? []).map(toEvent);
+  }
+
+  async dayNotes(code: string, limit = 150): Promise<EventRow[]> {
+    const { data, error } = await this.sb.from('events').select('*').eq('challenge_code', code).eq('kind', 'day').order('id', { ascending: false }).limit(limit);
+    if (error) throw new Error(error.message);
+    return (data ?? []).map(toEvent);
   }
 
   /** Progress goes through a checked server function (migration 002+): it checks the start, the deadline and that exits are final. */

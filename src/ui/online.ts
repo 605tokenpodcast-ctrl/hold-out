@@ -39,14 +39,30 @@ function eventLine(e: EventRow, hidden: boolean): string | null {
   return null;
 }
 
+/** Fired when a replay check finishes, so boards on screen can redraw. */
+export const VERIFIED_EVENT = 'holdout:verified';
+
+/**
+ * Day notes from everyone still out there, for people watching (gameplay #8). In a blind
+ * challenge they're by drop point, not name, until there's a winner.
+ */
+function watchHtml(players: PlayerRow[], days: EventRow[], anonymous: boolean): string {
+  const still = rank(players).filter((p) => p.status === 'in');
+  if (!still.length || !days.length) return '';
+  const rows = still.map((p) => {
+    const mine = days.filter((e) => (e.userId ? e.userId === p.userId : e.name === p.name)).slice(0, 4);
+    if (!mine.length) return '';
+    const who = anonymous ? `Drop point ${p.slot + 1}` : esc(p.name);
+    return `<details class="watch"><summary><b>${who}</b> ${esc(mine[0].text)}</summary>${mine.slice(1).map((e) => `<p class="small">${esc(e.text)}</p>`).join('')}</details>`;
+  }).join('');
+  return rows ? `<h4>Still out there</h4>${rows}` : '';
+}
+
 /**
  * The leaderboard. In a blind challenge, players still out there only see how many are left
  * (like the show) until a winner is decided; everyone else sees the full standings.
  */
-/** Fired when a replay check finishes, so boards on screen can redraw. */
-export const VERIFIED_EVENT = 'holdout:verified';
-
-export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: EventRow[], meId: string | null, backend?: Backend): string {
+export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: EventRow[], meId: string | null, backend?: Backend, days: EventRow[] = []): string {
   const now = Date.now();
   const winners = decideWinners(players, now, info.startsAt, info.endsAt);
   const winner = winners.length > 0;
@@ -76,6 +92,7 @@ export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: Eve
       <table><thead><tr><th>#</th><th>Player</th><th>Survived</th><th>Status</th><th>Weight lost</th><th>Fish</th></tr></thead><tbody>${rows || '<tr><td colspan="6">Nobody has joined yet.</td></tr>'}</tbody></table>
       ${winner && winners.some((w) => w.status !== 'won') ? `<p class="small">${winners.map((w) => esc(w.name)).join(' and ')} ${winners.length > 1 ? 'share' : 'has'} the win. It's confirmed the next time anyone opens the challenge.</p>` : ''}
       ${players.some((p) => p.status !== 'in') && backend ? '<p class="small">✓ means your browser replayed that finished run from its moves and it matches the board. ⚠ means it didn\'t.</p>' : ''}
+      ${watchHtml(players, days, info.blind && !winner)}
       ${feedHtml}
     </div>`;
 }
@@ -84,6 +101,8 @@ export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: Eve
 export class ChallengeSession {
   players: PlayerRow[] = [];
   events: EventRow[] = [];
+  days: EventRow[] = [];
+  private postedDay = 0;
   private unsub: (() => void) | null = null;
   private lastReport = 0;
   private lastSent = '';
@@ -100,6 +119,7 @@ export class ChallengeSession {
     this.lastMilestone = Math.floor(dayOf(game.s.minute) / 5) * 5;
     game.onPublic = (text) => void this.post('brag', `${text}.`);
     this.lastSaveDay = dayOf(game.s.minute);
+    this.postedDay = game.s.journal.at(-1)?.day ?? 0;
     // Bursts of changes (several players reporting at once) become one refetch.
     this.unsub = backend.subscribe(info.code, () => {
       window.clearTimeout(this.refreshTimer);
@@ -110,7 +130,7 @@ export class ChallengeSession {
 
   async refresh() {
     try {
-      [this.players, this.events] = await Promise.all([this.backend.players(this.info.code), this.backend.events(this.info.code)]);
+      [this.players, this.events, this.days] = await Promise.all([this.backend.players(this.info.code), this.backend.events(this.info.code), this.backend.dayNotes(this.info.code).catch(() => [])]);
       this.checkWin();
       this.onChange?.();
     } catch { /* offline: try again later */ }
@@ -164,6 +184,12 @@ export class ChallengeSession {
     if (!force && sig === this.lastSent && now - this.lastReport < 10 * 60000) return;
     this.lastReport = now;
     this.lastSent = sig;
+    // A note for anyone watching each time a day ends (gameplay #8).
+    const j = this.game.s.journal.at(-1);
+    if (j && j.day > this.postedDay && !this.game.s.exit && now >= this.info.startsAt) {
+      this.postedDay = j.day;
+      void this.post('day', `Day ${j.day}: ${j.text}`);
+    }
     // Milestones every 5 days.
     const d = dayOf(this.game.s.minute);
     if (!this.game.s.exit && d >= this.lastMilestone + 5) {

@@ -304,7 +304,7 @@ export class Ui {
       return;
     }
     const ci = info;
-    const events = await b.events(code, 12).catch(() => []);
+    const [events, days] = await Promise.all([b.events(code, 12).catch(() => []), b.dayNotes(code).catch(() => [])]);
     const me = players.find((p) => p.userId === uid) ?? null;
     if (me) rememberChallenge(code, ci.name);
     const now = Date.now();
@@ -323,7 +323,7 @@ export class Ui {
       <div class="screen title">
         <div class="title-card wide">
           <h1 class="small-title">HOLD OUT</h1>
-          <div id="lboard">${boardHtml(ci, players, events, uid, b)}</div>
+          <div id="lboard">${boardHtml(ci, players, events, uid, b, days)}</div>
           <p class="small">${started ? 'Started' : 'Starts'} ${fmtWhen(ci.startsAt)} · ends ${fmtWhen(ci.endsAt)}</p>
           <div class="invite"><span class="small">Invite friends:</span> <input readonly id="link" value="${esc(link)}"> <button id="copy">Copy link</button></div>
           ${settled && !(me && me.status === 'in') ? '<p>This challenge is finished. Final standings are above.</p>'
@@ -363,9 +363,9 @@ export class Ui {
       timer = window.setTimeout(async () => {
         if (!this.root.contains(t)) return;
         try {
-          const [ps, evs] = await Promise.all([b.players(code), b.events(code, 12)]);
+          const [ps, evs, ds] = await Promise.all([b.players(code), b.events(code, 12), b.dayNotes(code).catch(() => [])]);
           const board = t.querySelector('#lboard');
-          if (board) board.innerHTML = boardHtml(ci, ps, evs, uid, b);
+          if (board) board.innerHTML = boardHtml(ci, ps, evs, uid, b, ds);
         } catch { /* try again next time */ }
       }, 1200);
     };
@@ -710,7 +710,7 @@ export class Ui {
     } else if (p === 'board' && this.session) {
       const ss = this.session;
       const players = ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x));
-      panel.innerHTML = `<h3>Leaderboard</h3>${boardHtml(ss.info, players, ss.events, ss.me.userId, ss.backend)}
+      panel.innerHTML = `<h3>Leaderboard</h3>${boardHtml(ss.info, players, ss.events, ss.me.userId, ss.backend, ss.days)}
         <p class="small">Invite link: <code>${esc(shareLink(ss.info.code))}</code></p>`;
     } else if (p === 'journal') {
       const s = g.s;
@@ -857,14 +857,14 @@ export class Ui {
             <li>Trees felled: ${s.stats.treesFelled} · animals caught: ${s.stats.gameCaught}</li>
           </ul>
           ${s.photos?.length ? `<h3>Your photos</h3>${albumHtml(s.photos, 8)}` : ''}
-          ${ss ? `<div id="end-board">${boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId, ss.backend)}</div>`
+          ${ss ? `<div id="end-board">${boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId, ss.backend, ss.days)}</div>`
             : `<p class="small">Challenge code <b>${esc(s.seedText)}</b>, drop point ${s.slot + 1}. Share it so friends can try the same forest.</p>`}
           <button class="big" id="again">${ss ? 'Back to the challenge' : 'Back to the title screen'}</button>
         </div>
       </div>`);
     this.root.appendChild(end);
     paintAlbum(end, s.photos ?? [], s.seed);
-    if (ss) ss.onChange = () => { const b = document.getElementById('end-board'); if (b) b.innerHTML = boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId, ss.backend); };
+    if (ss) ss.onChange = () => { const b = document.getElementById('end-board'); if (b) b.innerHTML = boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId, ss.backend, ss.days); };
     $('#again', end).addEventListener('click', () => {
       window.clearInterval(this.hudTimer);
       const code = ss?.info.code;

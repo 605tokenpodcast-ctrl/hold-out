@@ -57,7 +57,7 @@ export function withInputs(save: GameState, log: RunLog | null): GameState {
   return save;
 }
 /** name comes from the poster's player row on the server; text never includes it. */
-export interface EventRow { id: number; name: string; text: string; at: number; kind: EventKind }
+export interface EventRow { id: number; name: string; text: string; at: number; kind: EventKind; userId?: string }
 
 /** Progress for the leaderboard. The server checks it (start, deadline, final exits). */
 export interface Report {
@@ -76,7 +76,10 @@ export interface Backend {
   join(code: string, name: string): Promise<PlayerRow>;
   mySave(code: string): Promise<GameState | null>;
   players(code: string): Promise<PlayerRow[]>;
+  /** The feed, newest first, without day notes. */
   events(code: string, limit?: number): Promise<EventRow[]>;
+  /** Day notes ('day' events) for people watching, newest first. */
+  dayNotes(code: string, limit?: number): Promise<EventRow[]>;
   report(code: string, r: Report): Promise<void>;
   /** Store the full game state so the run can continue on another browser. Not broadcast. */
   saveGame(code: string, save: GameState): Promise<void>;

@@ -65,7 +65,10 @@ export class LocalBackend implements Backend {
     return (this.load().players[code] ?? []).map(({ save: _s, kit: _k, inputs: _i, ...p }) => p);
   }
   async events(code: string, limit = 30) {
-    return [...(this.load().events[code] ?? [])].reverse().slice(0, limit);
+    return [...(this.load().events[code] ?? [])].filter((e) => e.kind !== 'day').reverse().slice(0, limit);
+  }
+  async dayNotes(code: string, limit = 150) {
+    return [...(this.load().events[code] ?? [])].filter((e) => e.kind === 'day').reverse().slice(0, limit);
   }
   async report(code: string, r: Report) {
     const db = this.load();
@@ -116,7 +119,7 @@ export class LocalBackend implements Backend {
   async postEvent(code: string, kind: EventKind, text: string) {
     const db = this.load();
     const name = db.players[code]?.find((p) => p.userId === db.uid)?.name ?? '?';
-    (db.events[code] ??= []).push({ id: db.nextEvent++, name, text: text.slice(0, 280), at: Date.now(), kind });
+    (db.events[code] ??= []).push({ id: db.nextEvent++, name, text: text.slice(0, 280), at: Date.now(), kind, userId: db.uid });
     this.store(db);
   }
   subscribe(_code: string, onChange: () => void) {
