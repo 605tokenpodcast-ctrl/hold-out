@@ -1124,7 +1124,7 @@ export class Game {
     const out: Action[] = [];
     const live = st.fuel > 0;
     const coals = !live && (st.coals ?? 0) > 0;
-    if (this.count('log') > 0) out.push(this.act('fuel-log', 'Add a log to the fire (+2 h)', 2, 1, () => { this.spend({ log: 1 }); this.maybeBurn(0.01); st.fuel = Math.min(900, st.fuel + 120); st.coals = 0; this.onStructures?.(); }, live || coals ? undefined : 'Get the fire going first'));
+    if ((live || coals) && this.count('log') > 0) out.push(this.act('fuel-log', `Add a log to the ${live ? 'fire' : 'coals'} (+2 h)`, 2, 1, () => { this.spend({ log: 1 }); this.maybeBurn(0.01); st.fuel = Math.min(900, st.fuel + 120); st.coals = 0; this.onStructures?.(); }));
     if (live && this.count('log') >= 3) out.push(this.act('bank', 'Bank the fire with 3 logs for the night (+8 h)', 5, 1, () => { this.spend({ log: 3 }); st.fuel = Math.min(900, st.fuel + 480); this.log('You bank the fire with three big logs. It will smoulder for hours.'); this.onStructures?.(); }));
     if (live && this.count('stick') > 0) out.push(this.act('fuel-stick', 'Add sticks to the fire (+35 min)', 1, 1, () => { this.spend({ stick: 1 }); st.fuel = Math.min(900, st.fuel + 35); this.onStructures?.(); }));
     if (coals) {

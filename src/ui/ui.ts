@@ -405,6 +405,7 @@ export class Ui {
     });
     this.phaser.scene.add('World', WorldScene, true, { game: this.game, ui: this });
     window.clearInterval(this.hudTimer);
+    this.lastVitals = ''; // the HUD was just rebuilt
     this.hudTimer = window.setInterval(() => this.refresh(), 250);
     this.refresh();
     if (state.minute === 8 * 60 && state.log.length <= 2) this.openPanel('help');
@@ -475,9 +476,14 @@ export class Ui {
     if ((s.burnMin ?? 0) > 0) status.push('Burned hand');
     if (s.frostbite > 0) status.push('Frostbite');
     if (v.core < 95) status.push('Hypothermic');
-    $('#vitals').innerHTML = bars.map(([n, f, txt, bad]) => `
+    const slow = g.hungerSlow();
+    if (slow > 1.01) status.push(`Weak (work ×${slow.toFixed(2)})`);
+    if (g.inDark()) status.push('Dark: work is slower');
+    const vitals = bars.map(([n, f, txt, bad]) => `
       <div class="vital ${bad ? 'bad' : ''}"><div class="vn">${n}<span>${txt}</span></div><div class="vb"><div style="width:${Math.max(0, Math.min(1, f)) * 100}%"></div></div></div>`).join('')
       + (status.length ? `<div class="status">${status.join(' · ')}</div>` : '');
+    // Only touch the DOM when something changed (this runs four times a second, mostly on phones).
+    if (vitals !== this.lastVitals) { this.lastVitals = vitals; $('#vitals').innerHTML = vitals; }
     this.drawMinimap();
     // Prompt.
     if (!this.scene?.isBusy() && !s.exit) {
@@ -741,6 +747,7 @@ export class Ui {
     return `<details class="recipes"><summary>Recipes</summary>${RECIPE_HELP}</details>`;
   }
 
+  private lastVitals = '';
   /** Raw food the player tapped while a fire is close: ask before eating it raw. */
   private rawConfirm: string | null = null;
 

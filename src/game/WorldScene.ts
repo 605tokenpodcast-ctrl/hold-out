@@ -191,8 +191,6 @@ export class WorldScene extends Phaser.Scene {
     if (dark > 0) {
       const cam = this.cameras.main;
       ctx.save();
-      const night = document.createElement('canvas');
-      void night;
       ctx.fillStyle = `rgba(8,12,30,${0.82 * dark})`;
       ctx.fillRect(0, 0, w, h);
       ctx.globalCompositeOperation = 'destination-out';
