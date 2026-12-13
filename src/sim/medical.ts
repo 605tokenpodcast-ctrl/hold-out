@@ -23,12 +23,17 @@ export function medicalCheckin(g: Game, unscheduled = false) {
     g.leave('medical', `Medical check-in: ${flags.join(', ')}. The medics decided to pull you.`);
     return;
   }
+  // Advice only: vitamin C (#39) and a lean diet (#40) are never reasons to pull you.
+  const advice: string[] = [];
+  if ((v.vitC ?? 100) < B.VITC_WARN) advice.push('brew some spruce-needle tea for those gums');
+  if ((g.s.leanDays ?? 0) >= B.LEAN_WARN) advice.push('get some fat in you: fish, marrow, the fat off a kill');
+  const tip = advice.length ? ` And ${advice.join(', and ')}.` : '';
   if (flags.length) {
     v.warned.checkin = true;
-    g.log(`Medic check-in: "We're worried: ${flags.join(', ')}. Get that sorted before the next check-in or we pull you."`, 'radio');
+    g.log(`Medic check-in: "We're worried: ${flags.join(', ')}. Get that sorted before the next check-in or we pull you.${tip}"`, 'radio');
   } else {
     v.warned.checkin = false;
-    g.log('Medic check-in: "Vitals look okay. Keep it up out there."', 'radio');
+    g.log(`Medic check-in: "Vitals look okay. Keep it up out there.${tip}"`, 'radio');
   }
 }
 

@@ -6,7 +6,7 @@ import { SHELTER_SHORT } from '../sim/camp';
 import { dayOf, hourOf, phaseOf, iceState, snowCover, darkness } from '../sim/climate';
 import { MAP_W, MAP_H } from '../sim/world';
 import { stampVersion } from '../sim/replay';
-import { WEIGHT_PULL, WEIGHT_FLAG } from '../sim/balance';
+import { WEIGHT_PULL, WEIGHT_FLAG, VITC_WARN, LEAN_WARN } from '../sim/balance';
 import { WorldScene } from '../game/WorldScene';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
 import { getBackend } from '../net';
@@ -544,6 +544,9 @@ export class Ui {
       ['Morale', v.morale / 100, `${Math.round(v.morale)}%`, v.morale < 20],
       ['Rest', 1 - v.fatigue / 100, `${Math.round(100 - v.fatigue)}%`, v.fatigue > 85],
     ];
+    // #39: vitamin C only shows once it's worth watching.
+    const vc = v.vitC ?? 100;
+    if (vc < 60) bars.push(['Vitamin C', vc / 100, `${Math.round(vc)}%`, vc < VITC_WARN]);
     const status: string[] = [];
     if (v.wetness > 30) status.push('Wet');
     if (v.illnessMin > 0) status.push('Sick');
@@ -552,6 +555,9 @@ export class Ui {
     if ((s.burnMin ?? 0) > 0) status.push('Burned hand');
     if (s.frostbite > 0) status.push('Frostbite');
     if (v.core < 95) status.push('Hypothermic');
+    // #40: a run of lean days shows before it bites.
+    const lean = s.leanDays ?? 0;
+    if (lean >= 4) status.push(lean >= LEAN_WARN ? 'Diet too lean: eat fat' : 'Diet getting lean');
     const slow = g.hungerSlow();
     if (slow > 1.01) status.push(`Weak (work ×${slow.toFixed(2)})`);
     if (g.inDark()) status.push('Dark: work is slower');

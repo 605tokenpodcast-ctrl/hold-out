@@ -191,3 +191,30 @@ export const FIRE_WATCHED = 0.25;             // awake beside the fire, you catc
 export const SHELTER_FIRE_MORALE = -10;
 export const SMOKE_CHANCE: Record<string, number> = { debris: 0.04, aframe: 0.03 }; // per hour inside a closed shelter with the fire going
 export const SMOKE_MORALE = -2;               // at most once a day
+
+// ---- Vitamin C (#39): gradual, preventable, never ends a run ----
+export const VITC_DRAIN = 1.6;                  // per game day
+export const VITC_BERRIES = 1 / 40;             // per calorie of berries eaten
+export const VITC_ROOTS = 1 / 200;              // per calorie of cattail roots
+export const VITC_TEA = 20;                     // a cup of spruce-needle tea
+export const VITC_CHEW = 8;                     // chewing spruce tips
+export const VITC_WARN = 40;                    // a one-time warning and a word from the medic
+/** [below, extra work time, extra morale drain a minute] */
+export const VITC_STAGES = [[10, 0.2, 0.004], [25, 0.1, 0.002]] as const;
+
+// ---- Fat (#40): a lean diet makes you starve while you eat; never ends a run ----
+/** Share of a food's calories that is fat (or starch, which spares protein the same way). */
+export const FAT_SHARE: Record<string, number> = {
+  fish_raw: 0.13, fish_cooked: 0.13, fish_dried: 0.13,
+  meat_raw: 0.03, meat_cooked: 0.03, meat_dried: 0.03, salted: 0.08,
+  fat: 1, pemmican: 0.6, trailmix: 0.8, bars: 0.8, bannock: 0.9,
+  berries: 0.9, roots: 0.9, mushrooms: 0.3,
+};
+/** Fat and marrow from a big-game kill: this share of its calories goes to the fat stack. */
+export const GAME_FAT: Record<string, number> = { deer: 0.08, moose: 0.06 };
+export const LEAN_SHARE = 0.1;                  // a day under this share of fat (having eaten 1,000+) is a lean day
+export const LEAN_MIN_KCAL = 1000;
+export const LEAN_RECOVER = 2;                  // a good day takes this many lean days off
+export const LEAN_WARN = 6;
+/** [lean days, share absorbed, thirst ×, extra morale drain a minute]; never below 0.8 absorbed. */
+export const LEAN_STAGES = [[14, 0.8, 1.2, 0.003], [10, 0.9, 1, 0]] as const;

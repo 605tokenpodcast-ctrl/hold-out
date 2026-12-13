@@ -27,6 +27,10 @@ export function eat(g: Game, res: string): void {
   v.stomach += k;
   g.s.stats.kcalEaten += k;
   g.s.dayFlags.kcalEaten += k;
+  // #40: how much of the day's food was fat. #39: berries and roots carry vitamin C.
+  g.s.dayFlags.fatKcal = (g.s.dayFlags.fatKcal ?? 0) + k * (B.FAT_SHARE[res] ?? 0);
+  const c = res === 'berries' ? B.VITC_BERRIES : res === 'roots' ? B.VITC_ROOTS : 0;
+  if (c) g.vitamin(k * c);
   // A hot meal lifts you once a day; a second kind of food that day adds a little variety.
   const used = g.s.dayFlags.used;
   const hot = ['fish_cooked', 'meat_cooked', 'bannock'].includes(res) && k >= 400 && !used.includes('hot-meal');

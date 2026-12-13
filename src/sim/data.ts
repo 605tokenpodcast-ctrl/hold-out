@@ -91,6 +91,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
   meat_raw: { name: 'Raw meat', food: { raw: true, spoils: true, risky: 0.25 } },
   meat_cooked: { name: 'Cooked meat', food: { spoils: true } },
   meat_dried: { name: 'Jerky', food: {} },
+  fat: { name: 'Fat and marrow', food: {} },
   salted: { name: 'Salt-cured fish and meat', food: {} },
   berries: { name: 'Berries', food: { spoils: true } },
   mushrooms: { name: 'Mushrooms', food: { spoils: true, risky: 0.12 } },

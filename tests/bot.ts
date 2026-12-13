@@ -214,9 +214,19 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
     if (v.stomach < (strategy === 'comfort' ? 2000 : 1500)) {
       find('cook')?.run();
       for (let n = 0; n < 4 && g.s.survivor.stomach < 2200; n++)
-        for (const k of ['fish_cooked', 'meat_cooked', 'fish_dried', 'meat_dried', 'bannock', 'berries', 'roots', 'trailmix', 'pemmican', 'bars']) if (g.count(k) > 0) { g.eat(k); break; }
+        for (const k of ['fish_cooked', 'meat_cooked', 'fish_dried', 'meat_dried', 'fat', 'bannock', 'berries', 'roots', 'trailmix', 'pemmican', 'bars']) if (g.count(k) > 0) { g.eat(k); break; }
     }
     for (let n = 0; n < 4 && g.s.survivor.hydration < 75; n++) { if (g.count('water') > 0) g.drink(); else { const b = find('boil'); if (b) b.run(); else { const w = find('drink-raw'); if (w) w.run(); else break; } } }
+    // Vitamin C (#39): spruce-needle tea (or chewed tips without a pot) once the berries are gone.
+    const vitTea = g.has('pot') ? 'tea-c' : 'chew';
+    if ((v.vitC ?? 100) < 80 && h >= 7 && h < 18 && !remedyWait(g, vitTea)) {
+      if (vitTea === 'chew') harvest(['spruce'], 'chew');
+      else {
+        if (g.count('bough') < 2) harvest(['spruce'], 'boughs');
+        if (g.count('water') < 1) find('boil')?.run();
+        find('tea-c')?.run();
+      }
+    }
     if (v.cut >= 0 || v.illnessMin > 0) g.treat();
     // Out of first aid: field medicine.
     if (v.cut >= 0 && g.count('firstaid') < 1) {

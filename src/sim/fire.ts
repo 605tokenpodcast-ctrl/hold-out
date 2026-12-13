@@ -85,6 +85,15 @@ export function fireActions(g: Game, st: Structure): Action[] {
       if (src === 'carried') g.s.inv.lakewater -= n;
       g.gain('water', n); g.log(`+${n} L of clean water.`);
     }, (carried || byLake || snow) ? (g.count('water') >= 6 ? 'You can only carry 6 L' : coalsShort(Math.round((src === 'snow' ? 40 : 25) * slow))) : 'Fill your pot at the lake first'));
+    // #39: spruce-needle tea keeps scurvy away all winter. Its own id, so the sick-stomach tea below replays unchanged.
+    out.push(g.act('tea-c', `Brew spruce-needle tea (1 L water, 2 boughs; vitamin C ${Math.round(g.s.survivor.vitC ?? 100)}%)`, Math.round(30 * slow), 1, () => {
+      g.spend({ water: 1, bough: 2 });
+      MEDICAL.usedRemedy(g, 'tea-c');
+      g.vitamin(B.VITC_TEA);
+      g.s.survivor.hydration = Math.min(100, g.s.survivor.hydration + 20);
+      g.morale(1);
+      g.log('Hot, bitter and piney: spruce-needle tea. It\'s full of vitamin C.', 'good');
+    }, g.count('water') < 1 || g.count('bough') < 2 ? 'Needs 1 L of clean water and 2 spruce boughs' : MEDICAL.remedyWait(g, 'tea-c') ?? coalsShort(Math.round(30 * slow))));
     // Field medicine: spruce-needle tea settles the gut (issue #12).
     if (g.s.survivor.illnessMin > 0) {
       out.push(g.act('tea', 'Brew spruce-needle tea for your stomach (1 L water, 2 boughs)', Math.round(30 * slow), 1, () => {

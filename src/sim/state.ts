@@ -32,6 +32,8 @@ export interface Survivor {
   illnessMin: number; // minutes of gut illness left
   hypoMin: number;
   dehydMin: number;
+  /** Vitamin C stores, 0-100 (#39). Older saves get 100. */
+  vitC?: number;
   warned: Record<string, boolean>;
 }
 
@@ -103,7 +105,7 @@ export interface GameState {
   exit: Exit | null;
   rng: number;
   lastDay: number;
-  dayFlags: { day: number; used: string[]; kcalEaten: number; events: string[]; reps?: Record<string, number> };
+  dayFlags: { day: number; used: string[]; kcalEaten: number; events: string[]; reps?: Record<string, number>; fatKcal?: number };
   realMsPlayed: number;
   /** Online challenge code, if this run is part of one. */
   challenge?: string;
@@ -140,6 +142,8 @@ export interface GameState {
   noiseUntil?: number;
   /** When you last played the harmonica: the bear keeps away for a while after. */
   musicAt?: number;
+  /** Days in a row eating plenty but too little fat (#40). */
+  leanDays?: number;
   /** On the lake ice since you last stood on land (#43): the first thin-ice step of an outing only creaks. */
   iceOuting?: boolean;
   /**
@@ -191,6 +195,8 @@ export function fillDefaults(s: GameState) {
   s.carcass ??= null;
   s.tracks ??= null;
   s.noiseUntil ??= 0;
+  s.survivor.vitC ??= 100;
+  s.leanDays ??= 0;
   if (!s.iceUsed) { s.iceUsed = {}; for (const h of s.iceHoles) s.iceUsed[h] = s.minute; }
 }
 /** Salt-cure batches in the bag of salt. */
@@ -274,7 +280,7 @@ export function newGame(seedText: string, slot: number, kit: string[], name = 'Y
     stats: { kcalEaten: 0, kcalGathered: 0, fishCaught: 0, biggestFishLb: 0, biggestFishName: '', treesFelled: 0, gameCaught: 0 },
     survivor: {
       core: 98.6, stomach: 1800, weight, startWeight: weight, hydration: 85, morale: 80, fatigue: 10, wetness: 0,
-      cut: -1, sprainMin: 0, illnessMin: 0, hypoMin: 0, dehydMin: 0, warned: {},
+      cut: -1, sprainMin: 0, illnessMin: 0, hypoMin: 0, dehydMin: 0, vitC: 100, warned: {},
     },
     exit: null,
     rng: hash2(seed, slot + 1),
@@ -288,6 +294,7 @@ export function newGame(seedText: string, slot: number, kit: string[], name = 'Y
     lastCheckinDay: 1,
     nextCheckinDay: 5,
     resolveMin: 0,
+    leanDays: 0,
     explored: '',
     stormDays: 0,
     burnMin: 0,

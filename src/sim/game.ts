@@ -430,7 +430,8 @@ export class Game {
     if (feels < 58) burn *= 1 + Math.min(0.8, (58 - feels) * 0.01);
     if (v.core < 97.5) burn += 0.5;
     if (sleeping) burn *= B.SLEEP_BURN;
-    let absorbed = Math.min(v.stomach, v.illnessMin > 0 ? burn * 0.6 : burn);
+    const [absorb, leanThirst, leanMorale] = this.leanness();
+    let absorbed = Math.min(v.stomach, (v.illnessMin > 0 ? burn * 0.6 : burn) * absorb);
     v.stomach -= absorbed;
     const deficit = burn - absorbed;
     if (deficit > 0) v.weight -= deficit / KCAL_PER_LB;
@@ -442,6 +443,7 @@ export class Game {
     // Water.
     let thirst = 0.06 * (1 + (activity - 1) * 0.35);
     if (v.illnessMin > 0) thirst *= 2;
+    thirst *= leanThirst;
     if (sleeping) thirst *= 0.6;
     v.hydration = clamp(v.hydration - thirst, 0, 100);
 
@@ -459,6 +461,7 @@ export class Game {
     if (v.stomach <= 0) dm -= B.HUNGER_MORALE;
     if (v.core < 95) dm -= B.COLD_MORALE; else if (v.core < 97) dm -= B.CHILL_MORALE; // #35: a mild chill wears less than real cold
     if (v.hydration < 25) dm -= 0.005;
+    dm -= leanMorale + this.scurvy()[1]; // #39, #40
     if (v.illnessMin > 0) dm -= 0.006;
     if (v.cut > 1440) dm -= 0.006;
     if (!sleeping && darkness(day, this.hour) > 0.8 && !fire) dm -= 0.004;
@@ -619,6 +622,16 @@ export class Game {
       text: `Ate ${Math.round(s.dayFlags.kcalEaten).toLocaleString()} calories.${ev} Weight ${v.weight.toFixed(1)} lb (down ${lost.toFixed(1)}). Morale ${Math.round(v.morale)}.`,
     });
     s.yesterdayKcal = s.dayFlags.kcalEaten;
+    // #40: a day of plenty with too little fat is a lean day; a fatty day undoes two.
+    if (s.dayFlags.kcalEaten >= B.LEAN_MIN_KCAL) {
+      const lean = (s.dayFlags.fatKcal ?? 0) / s.dayFlags.kcalEaten < B.LEAN_SHARE;
+      s.leanDays = lean ? (s.leanDays ?? 0) + 1 : Math.max(0, (s.leanDays ?? 0) - B.LEAN_RECOVER);
+    }
+    if ((s.leanDays ?? 0) >= B.LEAN_WARN && !v.warned.lean) { v.warned.lean = true; this.log('You are eating plenty and still feel hollow. You need fat: fish, marrow, or the fat from a kill.', 'warn'); }
+    if ((s.leanDays ?? 0) < 3) v.warned.lean = false;
+    // #39: no fresh food all winter drains your vitamin C.
+    v.vitC = Math.max(0, (v.vitC ?? 100) - B.VITC_DRAIN);
+    if (v.vitC < B.VITC_WARN && !v.warned.vitc) { v.warned.vitc = true; this.log('Your gums are sore and old scrapes ache. Spruce-needle tea would help.', 'warn'); }
     s.dayFlags = { day, used: [], kcalEaten: 0, events: [], reps: {} };
     s.luck = {};
     // Spoilage. Raw meat goes off fastest in the warm.
@@ -753,6 +766,7 @@ export class Game {
     if (this.s.survivor.core < 95) m *= 1.25;
     if (this.s.survivor.morale < 30) m *= 1 + (30 - this.s.survivor.morale) / 60;
     if ((this.s.burnMin ?? 0) > 0) m *= 1.15;
+    m *= 1 + this.scurvy()[0]; // #39
     m *= this.hungerSlow();
     if (this.inDark()) m *= B.DARK_WORK;
     return Math.round(m);
@@ -761,6 +775,12 @@ export class Game {
   gain(res: string, n: number) {
     this.s.inv[res] = (this.s.inv[res] ?? 0) + n;
     if (RESOURCES[res]?.food) this.s.stats.kcalGathered += n;
+  }
+  /** Meat from a big-game kill: the fat and marrow go to their own stack (#40). Same calories in all. */
+  gainGame(kind: string, kcal: number) {
+    const fat = Math.round(kcal * (B.GAME_FAT[kind] ?? 0));
+    this.gain('meat_raw', kcal - fat);
+    if (fat) this.gain('fat', fat);
   }
   spend(cost: Record<string, number>) {
     for (const [k, n] of Object.entries(cost)) this.s.inv[k] = (this.s.inv[k] ?? 0) - n;
@@ -899,6 +919,12 @@ export class Game {
           else out.push(this.act('fell', `Fell ${nm} tree`, fellBase('axe'), B.FELL_WORK.axe, () => {}, 'Needs an axe, saw or hatchet'));
           if (o.type === 'spruce') {
             out.push(this.act('boughs', 'Cut spruce boughs', 20, 2, () => { this.gain('bough', 4); this.log('+4 spruce boughs.'); }));
+            // #39: no pot needed. Chewing the tips is slow vitamin C, but it's something.
+            out.push(this.act('chew', 'Chew fresh spruce tips (vitamin C)', 5, 1, () => {
+              MEDICAL.usedRemedy(this, 'chew');
+              this.vitamin(B.VITC_CHEW);
+              this.log('Sour, resinous and green. Your gums feel a little better.', 'good');
+            }, MEDICAL.remedyWait(this, 'chew')));
             out.push(this.act('pitch', 'Collect spruce pitch', 25, 1.5, () => { this.gain('pitch', 1); this.log('+1 lump of spruce pitch. Sticky, and good on a wound.'); }, this.count('pitch') >= 4 ? 'You have plenty of pitch' : undefined));
           }
           else out.push(this.act('bark', 'Peel birch bark', 15, 2, () => { this.gain('bark', 2); this.log('+2 birch bark. Good tinder.'); }));
@@ -975,7 +1001,7 @@ export class Game {
         if (!c2) return;
         const k = Math.min(B.CARRY_KCAL, c2.kcal);
         c2.kcal -= k;
-        this.gain('meat_raw', k);
+        this.gainGame(c2.kind, k);
         this.log(c2.kcal > 0 ? `Packed ${k.toLocaleString()} calories of meat. About ${c2.kcal.toLocaleString()} are still out here.` : `Packed the last ${k.toLocaleString()} calories of the ${c2.kind}.`, 'good');
         if (c2.kcal <= 0) this.s.carcass = null;
         this.onStructures?.();
@@ -1197,6 +1223,25 @@ export class Game {
   }
 
   /** Rough calories you will burn over the next n minutes at rest. */
+  /** Vitamin C in (#39), capped at 100; a stage you climb out of can warn you again later. */
+  vitamin(n: number) {
+    const v = this.s.survivor;
+    v.vitC = Math.min(100, (v.vitC ?? 100) + n);
+    if (v.vitC >= 50) v.warned.vitc = false;
+  }
+  /** #39: [extra work time, extra morale drain a minute] from low vitamin C. */
+  scurvy(): readonly [number, number] {
+    const c = this.s.survivor.vitC ?? 100;
+    for (const [below, work, morale] of B.VITC_STAGES) if (c < below) return [work, morale];
+    return [0, 0];
+  }
+  /** #40: [share absorbed, thirst ×, extra morale drain a minute] from too many lean days. */
+  leanness(): readonly [number, number, number] {
+    const n = this.s.leanDays ?? 0;
+    for (const [days, absorb, thirst, morale] of B.LEAN_STAGES) if (n >= days) return [Math.max(0.8, absorb), thirst, morale];
+    return [1, 1, 0];
+  }
+
   /** Starvation adaptation (#32): the share of normal burn after the weight you've lost. */
   adapted(): number {
     const v = this.s.survivor;

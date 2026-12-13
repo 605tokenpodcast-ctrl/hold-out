@@ -85,7 +85,7 @@ export function hunt(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : '
     const kcal = g.dressed(moose ? (day >= B.LATE_GAME_DAY ? B.MOOSE_KCAL_LATE : B.MOOSE_KCAL) : B.DEER_KCAL);
     const kind = moose ? 'moose' : 'deer';
     const now = Math.min(B.CARRY_KCAL, kcal);
-    g.gain('meat_raw', now);
+    g.gainGame(kind, now);
     g.s.carcass = { x: g.tx, y: g.ty, kcal: kcal - now, kind };
     g.s.stats.gameCaught++;
     g.morale(30);
@@ -279,7 +279,7 @@ export function tracksIn(g: Game, chunk: number, day = g.day): boolean {
 
 export function nightEvents(g: Game) {
   const day = g.day;
-  const perishable = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + (g.s.inv[k] ?? 0), 0);
+  const perishable = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked', 'fat'].reduce((a, k) => a + (g.s.inv[k] ?? 0), 0);
   // A cache only guards the food if it's near where you spend the night.
   const cache = g.s.structures.find((st) => st.type === 'cache' && st.built && Math.hypot(st.x + 0.5 - g.s.x, st.y + 0.5 - g.s.y) <= B.CACHE_REACH);
   // Energy bars are sealed in foil: the mice can't get at them.
@@ -309,7 +309,7 @@ export function nightEvents(g: Game) {
       g.leave('evac', 'A bear came into camp after your food and charged. You hit the SOS button.');
       return;
     }
-    for (const k of ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked']) g.s.inv[k] = Math.floor((g.s.inv[k] ?? 0) * 0.35);
+    for (const k of ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked', 'fat']) g.s.inv[k] = Math.floor((g.s.inv[k] ?? 0) * 0.35);
     g.s.survivor.morale = Math.max(0, g.s.survivor.morale - 15);
     g.log('A bear raided your camp in the night and got most of your fresh food. A food cache or salt-curing would keep it safe.', 'bad');
     g.event('a bear raided camp');
