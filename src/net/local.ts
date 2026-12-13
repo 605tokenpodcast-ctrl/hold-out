@@ -68,7 +68,11 @@ export class LocalBackend implements Backend {
     return [...(this.load().events[code] ?? [])].filter((e) => e.kind !== 'day').reverse().slice(0, limit);
   }
   async dayNotes(code: string, limit = 150) {
-    return [...(this.load().events[code] ?? [])].filter((e) => e.kind === 'day').reverse().slice(0, limit);
+    // Same rule as the server (issue #19): your own notes, and everyone's once your run has ended.
+    const db = this.load();
+    const me = db.players[code]?.find((p) => p.userId === db.uid);
+    const all = !!me && me.status !== 'in';
+    return [...(db.events[code] ?? [])].filter((e) => e.kind === 'day' && (all || e.userId === db.uid)).reverse().slice(0, limit);
   }
   async report(code: string, r: Report) {
     const db = this.load();

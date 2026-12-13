@@ -43,8 +43,8 @@ function eventLine(e: EventRow, hidden: boolean): string | null {
 export const VERIFIED_EVENT = 'holdout:verified';
 
 /**
- * Day notes from everyone still out there, for people watching (gameplay #8). In a blind
- * challenge they're by drop point, not name, until there's a winner.
+ * Day notes from everyone still out there, for people watching (gameplay #8). Only players whose
+ * own run has ended get them (issue #19). In a blind challenge they're by drop point, not name, until there's a winner.
  */
 function watchHtml(players: PlayerRow[], days: EventRow[], anonymous: boolean): string {
   const still = rank(players).filter((p) => p.status === 'in');
@@ -92,7 +92,7 @@ export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: Eve
       <table><thead><tr><th>#</th><th>Player</th><th>Survived</th><th>Status</th><th>Weight lost</th><th>Fish</th></tr></thead><tbody>${rows || '<tr><td colspan="6">Nobody has joined yet.</td></tr>'}</tbody></table>
       ${winner && winners.some((w) => w.status !== 'won') ? `<p class="small">${winners.map((w) => esc(w.name)).join(' and ')} ${winners.length > 1 ? 'share' : 'has'} the win. It's confirmed the next time anyone opens the challenge.</p>` : ''}
       ${players.some((p) => p.status !== 'in') && backend ? '<p class="small">✓ means your browser replayed that finished run from its moves and it matches the board. ⚠ means it didn\'t.</p>' : ''}
-      ${watchHtml(players, days, info.blind && !winner)}
+      ${me && me.status !== 'in' ? watchHtml(players, days, info.blind && !winner) : ''}
       ${feedHtml}
     </div>`;
 }
@@ -130,7 +130,7 @@ export class ChallengeSession {
 
   async refresh() {
     try {
-      [this.players, this.events, this.days] = await Promise.all([this.backend.players(this.info.code), this.backend.events(this.info.code), this.backend.dayNotes(this.info.code).catch(() => [])]);
+      [this.players, this.events, this.days] = await Promise.all([this.backend.players(this.info.code), this.backend.events(this.info.code), this.game.s.exit ? this.backend.dayNotes(this.info.code).catch(() => []) : Promise.resolve([])]);
       this.checkWin();
       this.onChange?.();
     } catch { /* offline: try again later */ }

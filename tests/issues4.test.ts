@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import type { Backend, ChallengeInfo, PlayerRow, Report } from '../src/net/backend';
+import type { Backend, ChallengeInfo, EventRow, PlayerRow, Report } from '../src/net/backend';
 import { Game } from '../src/sim/game';
 import { newGame } from '../src/sim/state';
 
@@ -375,5 +375,40 @@ describe('issue #17 (reopened): long diagonal walks replay', () => {
         }
     expect(tried).toBe(36);
     expect(failed).toEqual([]);
+  });
+});
+
+import { boardHtml } from '../src/ui/online';
+
+describe('issue #19: only players who are out can read day notes', () => {
+  const D = 86400000;
+  const asUser = (uid: string) => { const db = JSON.parse(localStorage.getItem('holdout.localdb')!); db.uid = uid; localStorage.setItem('holdout.localdb', JSON.stringify(db)); };
+  const setStatus = (code: string, uid: string, status: PlayerRow['status']) => { const db = JSON.parse(localStorage.getItem('holdout.localdb')!); db.players[code].find((p: PlayerRow) => p.userId === uid).status = status; localStorage.setItem('holdout.localdb', JSON.stringify(db)); };
+
+  it('LocalBackend: your own notes while you are in, everyone\'s once you are out, none for outsiders', async () => {
+    localStorage.clear();
+    const b = new LocalBackend();
+    const c = await b.createChallenge('Week', Date.now() - D, 7, false);
+    asUser('ann'); await b.join(c.code, 'Ann'); await b.postEvent(c.code, 'day', 'ann day 1');
+    asUser('bob'); await b.join(c.code, 'Bob'); await b.postEvent(c.code, 'day', 'bob day 1');
+    const texts = async () => (await b.dayNotes(c.code)).map((e) => e.text).sort();
+    expect(await texts()).toEqual(['bob day 1']);              // Bob is still in
+    setStatus(c.code, 'bob', 'medical');
+    expect(await texts()).toEqual(['ann day 1', 'bob day 1']); // Bob is out: he can watch
+    asUser('cat');
+    expect(await texts()).toEqual([]);                         // not in this challenge
+  });
+
+  it('the board shows "Still out there" notes only to members whose run has ended', () => {
+    for (const blind of [false, true]) {
+      const info = { code: 'c', name: 'C', seedText: 'c', startsAt: Date.now() - D, endsAt: Date.now() + D, hostId: 'h', blind } as ChallengeInfo;
+      const row = (userId: string, status: PlayerRow['status'], slot: number): PlayerRow => ({ userId, name: userId, slot, status, exitReason: null, survivedMin: 3000, weightLost: 0, fish: 0, updatedAt: Date.now() });
+      const players = [row('ann', 'in', 0), row('bob', 'in', 1), row('cat', 'evac', 2)];
+      const days: EventRow[] = [{ id: 1, name: 'ann', text: 'ann saw a moose', at: Date.now(), kind: 'day', userId: 'ann' }];
+      expect(boardHtml(info, players, [], 'bob', undefined, days)).not.toContain('ann saw a moose');
+      expect(boardHtml(info, players, [], null, undefined, days)).not.toContain('ann saw a moose');
+      expect(boardHtml(info, players, [], 'cat', undefined, days)).toContain('ann saw a moose');
+      expect(boardHtml(info, players, [], 'cat', undefined, days)).toContain(blind ? 'Drop point 1' : '<b>ann</b>');
+    }
   });
 });
