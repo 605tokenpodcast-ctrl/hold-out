@@ -410,7 +410,10 @@ export class Ui {
     this.phaser.scene.add('World', WorldScene, true, { game: this.game, ui: this });
     window.clearInterval(this.hudTimer);
     this.lastVitals = ''; // the HUD was just rebuilt
-    this.hudTimer = window.setInterval(() => this.refresh(), 250);
+    // The HUD redraws when the game changes (at most once a frame). A slow timer covers the
+    // real-time parts: the challenge clock, reports, and the countdown before the start.
+    this.game.onChange = () => this.queueRefresh();
+    this.hudTimer = window.setInterval(() => this.refresh(), 2000);
     this.refresh();
     if (state.minute === 8 * 60 && state.log.length <= 2) this.openPanel('help');
     if (state.exit) this.showEnd();
@@ -430,6 +433,13 @@ export class Ui {
     const row = el(`<div class="entry ${e.tone ?? ''}"><span class="t">D${dayOf(e.minute)} ${clock(e.minute)}</span> ${esc(e.text)}</div>`);
     log.appendChild(row);
     while (log.children.length > 7) log.firstElementChild!.remove();
+  }
+
+  private refreshQueued = false;
+  queueRefresh() {
+    if (this.refreshQueued) return;
+    this.refreshQueued = true;
+    requestAnimationFrame(() => { this.refreshQueued = false; this.refresh(); });
   }
 
   refresh() {

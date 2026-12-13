@@ -39,6 +39,8 @@ export class Game {
   onObjects: ((id: number) => void) | null = null;
   /** Notable moments worth telling the other players about. */
   onPublic: ((text: string) => void) | null = null;
+  /** Called after every input from outside the sim, once its effects are done (the UI redraws then). */
+  onChange: (() => void) | null = null;
   /** Time can't pass beyond this minute (before a challenge starts, or after its deadline). */
   maxMinute: number | null = null;
 
@@ -544,7 +546,7 @@ export class Game {
     try { return fn(); } finally {
       this.depth--;
       // Keep the saved dice in step with the live ones, so a reload rolls what a replay rolls.
-      if (this.depth === 0) this.s.rng = this.rng.state;
+      if (this.depth === 0) { this.s.rng = this.rng.state; this.onChange?.(); }
     }
   }
 
@@ -558,7 +560,7 @@ export class Game {
 
   /** Called by the renderer when the player walks onto a new tile. */
   enterTile(x: number, y: number) {
-    if (this.atLimit() || this.s.exit) { this.explore(); return; } // looking around the map is free
+    if (this.atLimit() || this.s.exit) { this.explore(); this.onChange?.(); return; } // looking around the map is free
     this.outside(['e', x, y, this.s.x, this.s.y], () => this.enterTileNow(x, y));
   }
   private enterTileNow(x: number, y: number) {
