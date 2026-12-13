@@ -7,7 +7,7 @@
 export const ISOLATION_PER_MIN = 0.0022;      // base loss from being alone
 /** Isolation bites harder through the second and third weeks, then you settle into a rhythm (issue #10). */
 export function isolation(day: number): number {
-  const peak = 14, high = 2.0, settled = 0.5, settleDays = 10;
+  const peak = 14, high = 2.0, settled = 0.4, settleDays = 8;
   if (day <= peak) return 1 + (high - 1) * (day / peak);
   return Math.max(settled, high - (high - settled) * ((day - peak) / settleDays));
 }
