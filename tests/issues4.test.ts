@@ -233,3 +233,48 @@ describe('issue #17: replays check the kit and how you got around', () => {
     expect(judge(setupOf(r.game.s), r.game.s.inputs!, claimOf(r.game)).verdict).toBe('ok');
   });
 });
+
+import { challengeSeed, practiceSeed, shownCode } from '../src/net/backend';
+import { LocalBackend } from '../src/net/local';
+
+describe('issue #18: practice can\'t rehearse an online challenge', () => {
+  const kit = STRATEGY_KITS.fisher;
+  const claimOf = (g: Game) => ({ status: g.s.exit?.kind ?? 'in', survivedMin: g.survivedMinutes(), weightLost: Math.round((g.s.survivor.startWeight - g.s.survivor.weight) * 10) / 10 });
+  const sameForest = (a: string, b: string, slot: number) => {
+    const x = new Game(newGame(a, slot, kit)), y = new Game(newGame(b, slot, kit));
+    return JSON.stringify(x.world.objects) === JSON.stringify(y.world.objects) && x.s.rng === y.s.rng;
+  };
+
+  it('new challenges get a seed that isn\'t the code', async () => {
+    const info = await new LocalBackend().createChallenge('Week one', Date.now(), 7, false);
+    expect(info.seedText).not.toBe(info.code);
+    expect(info.seedText.startsWith(info.code + '~')).toBe(true);
+    expect(challengeSeed(info.code)).not.toBe(challengeSeed(info.code));
+    expect(sameForest(practiceSeed(info.code), info.seedText, 4)).toBe(false);
+  });
+
+  it('a practice run with the code and drop point doesn\'t match the online run, old or new style', () => {
+    const code = 'lynx-lake-123';
+    for (const seedText of [code, challengeSeed(code)]) {
+      expect(sameForest(practiceSeed(code), seedText, 4)).toBe(false);
+      // The issue's repro: a practice log passed off as the online log no longer checks out.
+      const r = playBot(practiceSeed(code), 4, kit, 8);
+      r.game.leave('evac', 'test');
+      expect(judge({ seedText, slot: 4, kit, name: 'Rival', challenge: code }, r.game.s.inputs!, claimOf(r.game)).verdict).toBe('bad');
+    }
+  });
+
+  it('old-style challenges (seed = code) still play and replay exactly as before', () => {
+    const code = 'loon-bay-456';
+    const r = playBot(code, 2, kit, 8);
+    r.game.s.challenge = code;
+    r.game.leave('evac', 'test');
+    expect(judge({ seedText: code, slot: 2, kit, name: 'Sam', challenge: code }, r.game.s.inputs!, claimOf(r.game)).verdict).toBe('ok');
+  });
+
+  it('screens show the challenge code online and the typed code in practice, never the online seed', () => {
+    expect(shownCode({ challenge: 'pike-cove-300', seedText: 'pike-cove-300~abc123' })).toBe('pike-cove-300');
+    expect(shownCode({ seedText: practiceSeed('otter-pond-77') })).toBe('otter-pond-77');
+    expect(shownCode({ seedText: 'old-practice-12' })).toBe('old-practice-12');
+  });
+});

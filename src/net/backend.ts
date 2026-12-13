@@ -101,6 +101,24 @@ export function makeCode(): string {
   return `${A[r(A.length)]}-${B[r(B.length)]}-${r(900) + 100}`;
 }
 
+/**
+ * The forest seed for a new challenge: the code plus a random tail, so typing the code into
+ * practice gives a different forest and dice (issue #18). Older challenges used the bare code.
+ */
+export function challengeSeed(code: string): string {
+  const b = new Uint8Array(8);
+  globalThis.crypto.getRandomValues(b);
+  return code + '~' + [...b].map((x) => (x % 36).toString(36)).join('');
+}
+
+/** Practice forests never line up with an online challenge's, whatever code you type (issue #18). */
+export const PRACTICE_PREFIX = 'practice~';
+export function practiceSeed(code: string): string { return PRACTICE_PREFIX + code; }
+/** The code to show for a run: the challenge code online, the typed code in practice. Never an online seed. */
+export function shownCode(s: { challenge?: string; seedText: string }): string {
+  return s.challenge ?? (s.seedText.startsWith(PRACTICE_PREFIX) ? s.seedText.slice(PRACTICE_PREFIX.length) : s.seedText);
+}
+
 export const MAX_PLAYERS = 12;
 
 /** Lowest free drop point. */

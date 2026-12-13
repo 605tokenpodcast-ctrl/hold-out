@@ -1,6 +1,7 @@
 import type { Game } from '../sim/game';
 import { drawPhoto, PHOTO_W, PHOTO_H } from './photos';
 import { dayOf } from '../sim/climate';
+import { shownCode } from '../net/backend';
 
 /** What the card says besides the run itself (online challenges). */
 export interface CardExtras { challenge?: string; place?: number; of?: number; won?: boolean }
@@ -47,7 +48,7 @@ export function drawEndCard(cv: HTMLCanvasElement, g: Game, x: CardExtras = {}) 
   c.font = font(52, 800);
   c.fillText('H O L D   O U T', W / 2, 110);
   c.font = font(34, 500); c.fillStyle = '#c8d2dc';
-  c.fillText(x.challenge ? x.challenge : `Forest ${s.seedText}`, W / 2, 162);
+  c.fillText(x.challenge ? x.challenge : `Forest ${shownCode(s)}`, W / 2, 162);
 
   c.fillStyle = '#ffd27a'; c.font = font(190, 800);
   c.fillText(days.toFixed(1), W / 2, 400);

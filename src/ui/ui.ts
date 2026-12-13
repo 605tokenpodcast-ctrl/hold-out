@@ -7,7 +7,7 @@ import { MAP_W, MAP_H } from '../sim/world';
 import { WorldScene } from '../game/WorldScene';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
 import { getBackend } from '../net';
-import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinners, rank } from '../net/backend';
+import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinners, rank, practiceSeed, shownCode } from '../net/backend';
 import { albumHtml, paintAlbum } from './photos';
 import { sound } from './sound';
 import { drawEndCard, shareCard, type CardExtras } from './endcard';
@@ -217,7 +217,7 @@ export class Ui {
           </div>
           <div class="kit-foot">
             <div class="kit-sum"><span id="kit-count">0 / ${KIT_SIZE}</span> <span id="kit-picked" class="small"></span><div id="kit-warn" class="warnc small"></div></div>
-            <span class="small">${online ? `<b>${esc(online.info.name)}</b>` : `Challenge code <b>${esc(code)}</b>`}, drop point ${slot + 1}</span>
+            <span class="small">${online ? `<b>${esc(online.info.name)}</b>` : `Practice code <b>${esc(code)}</b>`}, drop point ${slot + 1}</span>
             <button class="big" id="go" disabled>Fly in</button>
           </div>
         </div>
@@ -244,7 +244,7 @@ export class Ui {
         this.start(st, online);
       } else {
         clearSave();
-        this.start(newGame(code, slot, [...chosen]));
+        this.start(newGame(practiceSeed(code), slot, [...chosen]));
       }
     });
   }
@@ -726,7 +726,7 @@ export class Ui {
         <div class="journal">${days.length ? days.map((d) => `<p><b>Day ${d.day}.</b> ${esc(d.text)}</p>`).join('') : '<p>Nothing written yet. Entries appear at the end of each day.</p>'}</div>
         <h4>Photos (${s.photos?.length ?? 0}, ${s.film ?? 0} shots left)</h4>
         ${albumHtml(s.photos ?? [], 24) || '<p class="small">Keep your eyes open. When something worth a photo shows up, it appears in your actions for a little while.</p>'}
-        <p class="small">Challenge code <b>${esc(s.seedText)}</b> · drop point ${s.slot + 1}</p>`;
+        <p class="small">${s.challenge ? 'Challenge' : 'Practice'} code <b>${esc(shownCode(s))}</b> · drop point ${s.slot + 1}</p>`;
       paintAlbum(panel, s.photos ?? [], s.seed);
     } else if (p === 'more') {
       const items: [string, string][] = [['j', '📓 Journal'], ['h', '❔ How to play'], ...(this.session ? [['l', '🏆 Leaderboard'] as [string, string]] : []), ['n', sound.enabled ? '🔊 Sound: on' : '🔇 Sound: off']];
@@ -868,7 +868,7 @@ export class Ui {
           ${s.photos?.length ? `<h3>Your photos</h3>${albumHtml(s.photos, 8)}` : ''}
           <div class="card-row"><canvas id="endcard" class="endcard"></canvas><div><button class="big" id="share">Share your card</button><p class="small" id="sharemsg">An image of your run to send to friends.</p></div></div>
           ${ss ? `<div id="end-board">${boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId, ss.backend, ss.days)}</div>`
-            : `<p class="small">Challenge code <b>${esc(s.seedText)}</b>, drop point ${s.slot + 1}. Share it so friends can try the same forest.</p>`}
+            : `<p class="small">Practice code <b>${esc(shownCode(s))}</b>, drop point ${s.slot + 1}. Share it so friends can try the same forest.</p>`}
           <button class="big" id="again">${ss ? 'Back to the challenge' : 'Back to the title screen'}</button>
         </div>
       </div>`);

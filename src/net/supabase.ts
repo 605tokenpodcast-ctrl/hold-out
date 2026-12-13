@@ -1,7 +1,7 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import type { GameState } from '../sim/game';
 import type { Input } from '../sim/state';
-import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, RunLog, freeSlot, joinChunks, makeCode, MAX_PLAYERS, serverSave, withInputs } from './backend';
+import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, RunLog, freeSlot, joinChunks, makeCode, challengeSeed, MAX_PLAYERS, serverSave, withInputs } from './backend';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const toChallenge = (r: any): ChallengeInfo => ({
@@ -42,7 +42,7 @@ export class SupabaseBackend implements Backend {
     await this.userId();
     for (let i = 0; i < 5; i++) {
       const code = makeCode();
-      const row = { code, name, seed_text: code, starts_at: new Date(startsAt).toISOString(), ends_at: new Date(startsAt + days * 86400000).toISOString(), pace_limit: 0, blind };
+      const row = { code, name, seed_text: challengeSeed(code), starts_at: new Date(startsAt).toISOString(), ends_at: new Date(startsAt + days * 86400000).toISOString(), pace_limit: 0, blind };
       const { data, error } = await this.sb.from('challenges').insert(row).select().single();
       if (!error) return toChallenge(data);
       if (error.code !== '23505') throw new Error(error.message);
