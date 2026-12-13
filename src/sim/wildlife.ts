@@ -1,0 +1,266 @@
+/** Wildlife and fishing: rod, net, snares, hunting, tracks, and what comes out at night. Rolls use shared luck (issue #14). */
+import type { Game, Roll } from './game';
+import * as B from './balance';
+import { oddsWord } from './balance';
+import { hash2 } from './rng';
+import { iceState, darkness, sunTimes } from './climate';
+import { Tile, idx } from './world';
+import { FISH, FISH_KCAL_PER_LB, RESOURCES } from './data';
+import type { Structure, Action } from './state';
+
+  /** Base chance of a fish per rod session for the season. */
+export function fishRate(g: Game): number {
+  const day = g.day;
+  return B.FISH_RATE_BY_PHASE[day <= 10 ? 0 : day <= 21 ? 1 : day <= 30 ? 2 : 3];
+}
+
+export function fish(g: Game, gearMult: number, hooks = false) {
+  const roll = g.shared('fish', g.chunkOf(g.tx, g.ty));
+  if (hooks && roll() < B.HOOK_SNAG) {
+    g.s.gear.hooks = Math.max(0, g.s.gear.hooks - 1);
+    g.log(g.s.gear.hooks ? `A snag took one of your hooks. ${g.s.gear.hooks} left.` : 'A snag took your last hook.', 'warn');
+  }
+  const p = g.fishRate() * gearMult;
+  let caught = 0;
+  for (let i = 0; i < 2; i++) if (roll() < p * (i === 0 ? 1 : 0.3)) { g.landFish(roll); caught++; }
+  if (!caught) { g.morale(-1); g.log('Two hours of fishing and nothing.'); }
+}
+
+  /** Nets catch mostly smaller fish. */
+export function landFish(g: Game, roll: Roll, fromNet = false) {
+  const f = FISH[pickWeighted(FISH.map((x) => (fromNet && x.name === 'pike' ? x.weight / 2 : x.weight)), roll)];
+  const span = (f.maxLb - f.minLb) * (fromNet ? 0.6 : 1);
+  const lb = Math.round((f.minLb + span * roll()) * 10) / 10;
+  const kcal = Math.round(lb * FISH_KCAL_PER_LB);
+  g.gain('fish_raw', kcal);
+  g.s.stats.fishCaught++;
+  if (lb > g.s.stats.biggestFishLb) { g.s.stats.biggestFishLb = lb; g.s.stats.biggestFishName = f.name; }
+  const big = lb >= 8;
+  // The first fish of the day is a thrill; after that it's food.
+  const first = !g.s.dayFlags.used.includes('fish-joy');
+  if (first) g.s.dayFlags.used.push('fish-joy');
+  g.morale(big ? B.BIG_FISH_MORALE : first ? B.FISH_MORALE : 1);
+  if (lb >= 5) g.lift(big ? 1440 : 720);
+  g.log(`${fromNet ? 'In the net: a' : 'Caught a'} ${lb} lb ${f.name}! (${kcal.toLocaleString()} cal)`, 'good');
+  g.event(`caught a ${lb} lb ${f.name}`);
+  if (lb >= 8) g.onPublic?.(`landed a ${lb} lb ${f.name} on day ${g.day}`);
+}
+
+  /** Hunting odds right here, right now (issue #11): tracks, light, weather and noise. */
+export function huntOdds(g: Game): { big: number; small: number; tracks: boolean; light: string; noisy: boolean } {
+  const day = g.day;
+  const chunk = g.chunkOf(g.tx, g.ty);
+  const tracks = g.tracksIn(chunk) || g.tracksIn(chunk, day - 1);
+  const { rise, set } = sunTimes(day);
+  const h = g.hour;
+  const golden = Math.abs(h - rise) < 1.5 || Math.abs(h - set) < 1.5;
+  const dark = darkness(day, h) > 0.8;
+  const time = dark ? 0.3 : golden ? 1.5 : 0.8;
+  const w = g.climate.weather;
+  const weather = w === 'snow' ? 1.2 : w === 'wind' ? 0.6 : w === 'rain' ? 0.8 : w === 'blizzard' ? 0 : 1;
+  const noisy = g.s.minute < (g.s.noiseUntil ?? 0);
+  const quiet = noisy ? 0.5 : 1;
+  const bow = g.has('bow');
+  const big = bow && day < 36 ? (tracks ? B.BIG_GAME_TRACKS : B.BIG_GAME_NO_TRACKS) * time * weather * quiet : 0;
+  const winterBirds = day >= 26 ? 0.05 : 0;
+  const small = ((bow ? 0.28 : 0.2) + winterBirds) * Math.sqrt(time * weather * quiet);
+  return { big, small, tracks, light: dark ? 'too dark' : golden ? 'good light' : '', noisy };
+}
+
+export function hunt(g: Game) {
+  const day = g.day;
+  const odds = g.huntOdds();
+  const roll = g.shared('hunt', g.chunkOf(g.tx, g.ty));
+  if (roll() < odds.big) {
+    const moose = roll() < 0.25;
+    const kcal = moose ? 90000 : 32000;
+    const kind = moose ? 'moose' : 'deer';
+    const now = Math.min(B.CARRY_KCAL, kcal);
+    g.gain('meat_raw', now);
+    g.s.carcass = { x: g.tx, y: g.ty, kcal: kcal - now, kind };
+    g.s.stats.gameCaught++;
+    g.morale(30);
+    g.lift(3 * 1440);
+    g.log(`You took down a ${kind}! You pack out ${now.toLocaleString()} calories of meat. About ${(kcal - now).toLocaleString()} more are still on the carcass: come back for it before the scavengers do, and smoke or salt it fast.`, 'good');
+    g.event(`shot a ${kind}`);
+    g.onPublic?.(`took down a ${kind} on day ${g.day}`);
+    g.onStructures?.();
+    return;
+  }
+  if (roll() < odds.small) {
+    const winter = day >= 26;
+    const k = Math.round(winter ? 450 + 200 * roll() : 350 + 200 * roll());
+    const bird = winter ? 'ptarmigan' : 'grouse';
+    g.gain('meat_raw', k);
+    g.s.stats.gameCaught++;
+    g.morale(5);
+    g.log(`Got a ${bird} (${k} cal).`, 'good');
+    g.event(`got a ${bird}`);
+  } else {
+    g.morale(-2);
+    g.log('Three hours stalking the woods and nothing to show for it.');
+  }
+}
+
+  /** Snare odds: cover, crowding, bait and season (issue #12). */
+export function snareOdds(g: Game, st: Structure): number {
+  const t = g.tileAt(st.x, st.y);
+  const cover = t === Tile.Forest || t === Tile.Bog ? 1 : 0.75;
+  const crowd = g.s.structures.filter((o) => o !== st && o.type === 'snare' && o.result !== 'lost' && Math.hypot(o.x - st.x, o.y - st.y) <= 3).length;
+  const winter = g.day >= 26 ? 1.15 : 1; // hare tracks in the snow show you the runs
+  return Math.min(0.75, B.SNARE_RATE * cover * winter * (st.baited ? B.SNARE_BAIT : 1) / (1 + B.SNARE_CROWD * crowd));
+}
+
+export function snareActions(g: Game, st: Structure): Action[] {
+  const out: Action[] = [];
+  if (st.result === 'lost') {
+    out.push(g.act('clear', 'Clear away the wrecked snare', 5, 1, () => {
+      g.s.structures = g.s.structures.filter((x) => x !== st); g.onStructures?.(); g.log('Nothing left worth saving.');
+    }));
+    return out;
+  }
+  const wait = 720 - (g.s.minute - st.lastCheck);
+  const last = st.result === 'caught' ? 'last time: a catch' : st.result === 'empty' ? 'last time: empty' : 'not checked yet';
+  out.push(g.act('check', `Check the snare (${oddsWord(g.snareOdds(st))}${st.baited ? ', baited' : ''}; ${last})`, 10, 1.5, () => {
+    const p = g.snareOdds(st);
+    const roll = g.shared('snare', idx(st.x, st.y));
+    st.lastCheck = g.s.minute;
+    st.baited = false;
+    if (roll() < 0.1) {
+      st.result = 'lost';
+      g.onStructures?.();
+      g.log(g.day >= 28 && roll() < 0.5 ? 'Wolves tore the snare apart.' : 'The snare is gone, wire and all. Something big pulled it loose.', 'bad');
+      return;
+    }
+    if (roll() < p) {
+      const winter = g.day >= 26;
+      const big = roll() < 0.7;
+      const name = big ? (winter ? 'snowshoe hare' : 'rabbit') : 'squirrel';
+      const k = big ? (winter ? 1100 : 900) : 300;
+      g.gain('meat_raw', k); g.s.stats.gameCaught++; g.morale(6);
+      st.result = 'caught';
+      g.log(`The snare caught a ${name}! (${k} cal)`, 'good'); g.event(`snared a ${name}`);
+    } else { st.result = 'empty'; g.log('The snare is empty.'); }
+    g.onStructures?.();
+  }, wait > 0 ? `Check again in ${Math.ceil(wait / 60)} h` : undefined));
+  if (!st.baited) {
+    const bait = ['berries', 'roots', 'fish_raw', 'meat_raw'].find((k) => g.count(k) >= 100);
+    out.push(g.act('bait', `Bait the snare${bait ? ` (100 cal of ${RESOURCES[bait].name.toLowerCase()})` : ''}`, 5, 1, () => {
+      g.s.inv[bait!] -= 100; st.baited = true; g.log('Baited. That should draw something in.');
+    }, bait ? undefined : 'Needs 100 cal of berries, roots or raw scraps'));
+  }
+  return out;
+}
+
+  /** Net odds per fish roll: deep water fishes better; fouling cuts it until mended (issue #11). */
+export function netOdds(g: Game, st: Structure): number {
+  const deep = g.tileAt(st.x, st.y) === Tile.Deep;
+  const thin = iceState(g.day) === 'thin' ? 0.5 : 1;
+  return (deep ? B.NET_RATE_DEEP : B.NET_RATE_SHALLOW) * Math.max(B.NET_FOUL_FLOOR, 1 - B.NET_FOUL_PER_CHECK * (st.foul ?? 0)) * thin;
+}
+
+export function netFrozen(g: Game): boolean {
+  const ice = iceState(g.day);
+  return ice === 'solid' || (ice === 'thin' && g.day > B.NET_THIN_ICE_LAST_DAY);
+}
+
+export function netActions(g: Game, st: Structure): Action[] {
+  const out: Action[] = [];
+  const wait = 720 - (g.s.minute - st.lastCheck);
+  const deep = g.tileAt(st.x, st.y) === Tile.Deep;
+  out.push(g.act('check', `Check the gill net (${oddsWord(g.netOdds(st) * 2)}, ${deep ? 'deep water' : 'shallows'}${(st.foul ?? 0) >= 2 ? ', fouled' : ''})`, 30, 1.5, () => {
+    st.lastCheck = g.s.minute;
+    if (g.netFrozen()) { g.log('The net is frozen into the ice. It is done for the year.', 'warn'); return; }
+    const p = g.netOdds(st);
+    const roll = g.shared('net', idx(st.x, st.y));
+    let n = 0;
+    for (let i = 0; i < 3; i++) if (roll() < p) { g.landFish(roll, true); n++; }
+    st.result = n ? 'caught' : 'empty';
+    st.foul = (st.foul ?? 0) + 1;
+    if (!n) g.log('The net is empty.');
+    if (st.foul === 3) g.log('The net is fouled with weed and slime. Mend and clean it to fish well again.', 'warn');
+    if (g.rng.chance(0.15)) g.wet(20);
+    g.onStructures?.();
+  }, wait > 0 ? `Check again in ${Math.ceil(wait / 60)} h` : undefined));
+  if ((st.foul ?? 0) >= 2 && !g.netFrozen()) {
+    out.push(g.act('mend', 'Pull, clean and mend the net (1 cordage)', 40, 2, () => {
+      g.spend({ cordage: 1 }); st.foul = 0; g.wet(10); g.log('The net is clean and the holes are knotted shut.', 'good');
+    }, g.count('cordage') < 1 ? 'Needs 1 cordage' : undefined));
+  }
+  return out;
+}
+
+  /** Notice fresh big-game tracks when you walk into a chunk that has them. */
+export function lookForTracks(g: Game, x: number, y: number) {
+  const t = g.tileAt(x, y);
+  if (t !== Tile.Forest && t !== Tile.Meadow && t !== Tile.Bog) return;
+  const chunk = g.chunkOf(x, y);
+  const seen = g.s.tracks;
+  if (seen && seen.chunk === chunk && seen.day === g.day) return;
+  if (!g.tracksIn(chunk)) return;
+  g.s.tracks = { chunk, day: g.day };
+  const kind = hash2(g.s.seed, chunk) % 4 === 0 ? 'moose' : 'deer';
+  g.log(`Fresh ${kind} tracks cross the ground here.${g.has('bow') ? ' A good place to hunt at dawn or dusk, if you keep quiet.' : ''}`, 'good');
+}
+
+  /** Are there fresh big-game tracks in g chunk today (same for everyone on the seed)? */
+export function tracksIn(g: Game, chunk: number, day = g.day): boolean {
+  if (day >= 36) return false;
+  return hash2(hash2(g.s.seed, 0x7a11c), chunk * 64 + Math.floor(day / 2)) / 4294967296 < B.TRACK_DENSITY;
+}
+
+export function nightEvents(g: Game) {
+  const day = g.day;
+  const perishable = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + (g.s.inv[k] ?? 0), 0);
+  const cache = g.s.structures.find((st) => st.type === 'cache' && st.built);
+  const dried = ['fish_dried', 'meat_dried', 'trailmix', 'pemmican', 'bars', 'bannock'].reduce((a, k) => a + (g.s.inv[k] ?? 0), 0);
+  if (!cache && dried > 300 && g.rng.chance(0.08)) {
+    for (const k of ['fish_dried', 'meat_dried', 'trailmix', 'pemmican', 'bars', 'bannock']) g.s.inv[k] = Math.floor((g.s.inv[k] ?? 0) * 0.85);
+    g.morale(-4);
+    g.log('Mice got into your food in the night. A raised cache would stop them.', 'bad');
+  }
+  // Scavengers work on a kill left in the woods.
+  const cc = g.s.carcass;
+  if (cc) {
+    const take = day >= 28 ? 0.4 : 0.25;
+    cc.kcal = Math.floor(cc.kcal * (1 - take));
+    if (cc.kcal < 500) { g.s.carcass = null; g.log(`Scavengers finished off what was left of the ${cc.kind}.`, 'warn'); }
+    else g.log(`${day >= 28 ? 'Wolves' : 'Scavengers'} worked on the ${cc.kind} in the night. About ${cc.kcal.toLocaleString()} calories are left out there.`, 'warn');
+    g.onStructures?.();
+  }
+  // The bear follows its nose: the more fresh meat and fish around camp, the likelier a visit.
+  const nearKill = cc && Math.hypot(cc.x - g.s.x, cc.y - g.s.y) < 10 ? cc.kcal * 0.5 : 0;
+  const smell = perishable + nearKill;
+  if (day < 26 && smell > 700 && !cache && g.rng.chance(Math.min(0.35, 0.04 + smell / 15000))) {
+    const fire = g.s.structures.some((st) => st.type === 'campfire' && st.fuel > 0 && Math.hypot(st.x - g.s.x, st.y - g.s.y) < 4);
+    if (!fire && g.rng.chance(0.12)) {
+      g.leave('evac', 'A bear came into camp after your food and charged. You hit the SOS button.');
+      return;
+    }
+    for (const k of ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked']) g.s.inv[k] = Math.floor((g.s.inv[k] ?? 0) * 0.35);
+    g.s.survivor.morale = Math.max(0, g.s.survivor.morale - 15);
+    g.log('A bear raided your camp in the night and got most of your fresh food. A food cache or salt-curing would keep it safe.', 'bad');
+    g.event('a bear raided camp');
+    g.onPublic?.(`had their camp raided by a bear on day ${day}`);
+  } else if (day >= 28 && g.rng.chance(0.12)) {
+    // Hungry wolves test your traps and stores.
+    const snares = g.s.structures.filter((st) => st.type === 'snare' && st.result !== 'lost');
+    if (snares.length && g.rng.chance(0.4)) {
+      const sn = snares[Math.floor(g.rng.next() * snares.length)];
+      sn.result = 'lost';
+      g.log('Wolves tore up one of your snares in the night.', 'bad');
+      g.onStructures?.();
+    } else if (cache && dried > 0 && g.rng.chance(0.3)) {
+      for (const k of ['fish_dried', 'meat_dried']) g.s.inv[k] = Math.floor((g.s.inv[k] ?? 0) * 0.85);
+      g.log('Wolves clawed at your cache and pulled down some of the smoked food.', 'bad');
+    } else g.log('Wolves howl close by in the dark.', 'warn');
+    g.s.survivor.morale = Math.max(0, g.s.survivor.morale - 4);
+  }
+}
+
+function pickWeighted(ws: number[], roll: Roll): number {
+  const total = ws.reduce((a, b) => a + b, 0);
+  let r = roll() * total;
+  for (let i = 0; i < ws.length; i++) { r -= ws[i]; if (r <= 0) return i; }
+  return ws.length - 1;
+}

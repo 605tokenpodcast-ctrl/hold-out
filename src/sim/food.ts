@@ -1,0 +1,54 @@
+/** Eating and drinking. */
+import type { Game, Roll } from './game';
+import * as B from './balance';
+import { RESOURCES } from './data';
+import { STOMACH_MAX } from './state';
+
+export function eat(g: Game, res: string): void {
+  const v = g.s.survivor;
+  const have = g.count(res);
+  const room = STOMACH_MAX - v.stomach;
+  if (have <= 0 || room < 50) { if (room < 50) g.log('You are too full to eat more.'); return; }
+  const def = RESOURCES[res];
+  if (res === 'flour') { g.log('Flour has to be baked into bannock at a fire.'); return; }
+  if (g.s.exit || g.atLimit()) return;
+  const k = Math.min(have, 800, room);
+  const done = g.advance(10, 1);
+  if (g.s.exit) return;
+  if (done < 10) { g.log('You ran out of time before finishing.', 'warn'); return; }
+  g.s.inv[res] -= k;
+  v.stomach += k;
+  g.s.stats.kcalEaten += k;
+  g.s.dayFlags.kcalEaten += k;
+  // A hot meal lifts you once a day; a second kind of food that day adds a little variety.
+  const used = g.s.dayFlags.used;
+  const hot = ['fish_cooked', 'meat_cooked', 'bannock'].includes(res) && k >= 400 && !used.includes('hot-meal');
+  if (hot) used.push('hot-meal');
+  const variety = !used.includes('ate:' + res);
+  if (variety) used.push('ate:' + res);
+  const kinds = used.filter((u) => u.startsWith('ate:')).length;
+  g.morale(def.food?.raw ? 0 : (hot ? 3 : 0) + (variety && kinds >= 2 && kinds <= 3 ? 1 : 0));
+  const risk = def.food?.risky ?? 0;
+  if (risk && g.rng.chance(risk * (k / 800))) g.sick(res === 'mushrooms' ? 'That mushroom was a mistake. Your gut is churning.' : 'Raw food. Your gut is churning.');
+  else g.log(`Ate ${k} calories of ${def.name.toLowerCase()}.`);
+  g.s.rng = g.rng.state;
+}
+
+export function drink(g: Game): void {
+  if (g.s.exit || g.atLimit() || g.count('water') < 1) return;
+  g.advance(2, 1);
+  if (g.s.exit) return;
+  g.s.inv.water -= 1;
+  g.s.survivor.hydration = Math.min(100, g.s.survivor.hydration + 35);
+  g.log('Drank 1 L of clean water.');
+}
+
+  /** Before eating raw fish or meat: is there a better option close by? (issue #13) */
+export function rawEatWarning(g: Game, res: string): string | null {
+  if (res !== 'fish_raw' && res !== 'meat_raw') return null;
+  const fire = g.s.structures.find((st) => st.type === 'campfire' && st.built && Math.hypot(st.x + 0.5 - g.s.x, st.y + 0.5 - g.s.y) <= 3.2);
+  const risk = Math.round((RESOURCES[res].food?.risky ?? 0) * 100);
+  if (fire && (fire.fuel > 0 || (fire.coals ?? 0) > 0)) return `Your fire is ${fire.fuel > 0 ? 'going' : 'still glowing'}. Cook it first: raw food has up to a ${risk}% chance of making you sick.`;
+  if (fire) return `Your fire is out. Relight it and cook g first: raw food has up to a ${risk}% chance of making you sick.`;
+  return null;
+}

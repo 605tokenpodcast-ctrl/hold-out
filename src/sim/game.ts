@@ -3,16 +3,24 @@ import {
   airTemp, dayClimate, dayOf, hourOf, iceState, phaseOf, sunTimes, windChill, snowCover, darkness,
 } from './climate';
 import { World, WorldObject, Tile, idx, inBounds, isWater, MAP_W, MAP_H } from './world';
-import { FISH, FISH_KCAL_PER_LB, RECIPES, RESOURCES, Recipe, SHELTER_TYPES, recipe } from './data';
+import { RESOURCES, SHELTER_TYPES, recipe } from './data';
 
 import {
   SAVE_VERSION, START_MINUTE, STOMACH_MAX, KCAL_PER_LB, FOG_CHUNK, fillDefaults, migrateSave, newGame, hashSeed, worldFor,
 } from './state';
 import type { ExitKind, Exit, Survivor, Structure, LogEntry, Stats, GameState, Action, Activity } from './state';
 
-/** A stream of random numbers in [0,1). */
-type Roll = () => number;
 import * as B from './balance';
+import * as FIRE from './fire';
+import * as WILDLIFE from './wildlife';
+import * as MEDICAL from './medical';
+import * as CAMP from './camp';
+import * as FOOD from './food';
+
+/** A stream of random numbers in [0,1). */
+export type Roll = () => number;
+/** A rule module's parameters after the Game. */
+type Rest<F> = F extends (g: Game, ...a: infer R) => unknown ? R : never;
 
 export { SAVE_VERSION, START_MINUTE, STOMACH_MAX, FOG_CHUNK, migrateSave, newGame, hashSeed, worldFor };
 export type { ExitKind, Exit, Survivor, Structure, LogEntry, Stats, GameState, Action, Activity };
@@ -22,7 +30,7 @@ export class Game {
   s: GameState;
   world: World;
   rng: Rng;
-  private objIndex = new Map<number, WorldObject[]>();
+  objIndex = new Map<number, WorldObject[]>();
   /** Listeners for UI (log entries and state changes). */
   onLog: ((e: LogEntry) => void) | null = null;
   onExit: ((e: Exit) => void) | null = null;
@@ -226,7 +234,7 @@ export class Game {
    * Shared luck (issue #14): every player on this seed gets the same rolls for the Nth attempt
    * of the same kind, on the same day, at the same place. Your slot and other actions don't matter.
    */
-  private shared(tag: string, loc: number): Roll {
+  shared(tag: string, loc: number): Roll {
     const L = (this.s.luck ??= {});
     const key = `${tag}:${loc}`;
     const n = L[key] ?? 0;
@@ -235,15 +243,9 @@ export class Game {
     let i = 0;
     return () => hash2(base, i++) / 4294967296;
   }
-  /** Are there fresh big-game tracks in this chunk today (same for everyone on the seed)? */
-  tracksIn(chunk: number, day = this.day): boolean {
-    if (day >= 36) return false;
-    return hash2(hash2(this.s.seed, 0x7a11c), chunk * 64 + Math.floor(day / 2)) / 4294967296 < B.TRACK_DENSITY;
-  }
+  tracksIn(...a: Rest<typeof WILDLIFE.tracksIn>): boolean { return WILDLIFE.tracksIn(this, ...a); }
   /** Rough odds in words. */
-  static odds(p: number): string {
-    return p >= 0.35 ? 'good' : p >= 0.2 ? 'fair' : p >= 0.1 ? 'slow' : 'poor';
-  }
+  static odds(p: number): string { return B.oddsWord(p); }
 
   survivedMinutes(): number {
     return (this.s.exit ? this.s.exit.minute : this.s.minute) - START_MINUTE;
@@ -261,11 +263,11 @@ export class Game {
     if (this.s.log.length > 200) this.s.log.splice(0, this.s.log.length - 200);
     this.onLog?.(e);
   }
-  private event(text: string) {
+  event(text: string) {
     this.s.dayFlags.events.push(text);
   }
 
-  private intro() {
+  intro() {
     const c = this.climate;
     this.log(`The floatplane drops you on the shore and banks away. Day 1. ${Math.round(this.air)} °F and ${c.weather}.`);
     this.log('Find water, gather wood and get a fire going before dark.', 'radio');
@@ -286,10 +288,10 @@ export class Game {
     return done;
   }
 
-  private wakeReason: string | null = null;
-  private stormWake = false;
-  private sleepingNow = false;
-  private wakeCheck(): boolean {
+  wakeReason: string | null = null;
+  stormWake = false;
+  sleepingNow = false;
+  wakeCheck(): boolean {
     const v = this.s.survivor;
     if (this.stormWake) { this.stormWake = false; this.wakeReason = 'The wind tears your shelter apart around you. You are out in the open.'; return true; }
     if (v.core < 94.5) { this.wakeReason = 'You wake up shivering. Too cold to sleep.'; return true; }
@@ -298,7 +300,7 @@ export class Game {
     return false;
   }
 
-  private step(activity: Activity, sleeping: boolean) {
+  step(activity: Activity, sleeping: boolean) {
     const s = this.s;
     const v = s.survivor;
     s.minute++;
@@ -423,7 +425,7 @@ export class Game {
   }
 
   /** The best shelter over a fire, if any. */
-  private coverFor(st: Structure): Structure | null {
+  coverFor(st: Structure): Structure | null {
     let best: Structure | null = null;
     for (const o of this.s.structures) {
       if (!o.built || !SHELTER_TYPES.includes(o.type) || Math.hypot(o.x - st.x, o.y - st.y) > 1.5) continue;
@@ -432,57 +434,10 @@ export class Game {
     return best;
   }
 
-  private nightEvents() {
-    const day = this.day;
-    const perishable = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + (this.s.inv[k] ?? 0), 0);
-    const cache = this.s.structures.find((st) => st.type === 'cache' && st.built);
-    const dried = ['fish_dried', 'meat_dried', 'trailmix', 'pemmican', 'bars', 'bannock'].reduce((a, k) => a + (this.s.inv[k] ?? 0), 0);
-    if (!cache && dried > 300 && this.rng.chance(0.08)) {
-      for (const k of ['fish_dried', 'meat_dried', 'trailmix', 'pemmican', 'bars', 'bannock']) this.s.inv[k] = Math.floor((this.s.inv[k] ?? 0) * 0.85);
-      this.morale(-4);
-      this.log('Mice got into your food in the night. A raised cache would stop them.', 'bad');
-    }
-    // Scavengers work on a kill left in the woods.
-    const cc = this.s.carcass;
-    if (cc) {
-      const take = day >= 28 ? 0.4 : 0.25;
-      cc.kcal = Math.floor(cc.kcal * (1 - take));
-      if (cc.kcal < 500) { this.s.carcass = null; this.log(`Scavengers finished off what was left of the ${cc.kind}.`, 'warn'); }
-      else this.log(`${day >= 28 ? 'Wolves' : 'Scavengers'} worked on the ${cc.kind} in the night. About ${cc.kcal.toLocaleString()} calories are left out there.`, 'warn');
-      this.onStructures?.();
-    }
-    // The bear follows its nose: the more fresh meat and fish around camp, the likelier a visit.
-    const nearKill = cc && Math.hypot(cc.x - this.s.x, cc.y - this.s.y) < 10 ? cc.kcal * 0.5 : 0;
-    const smell = perishable + nearKill;
-    if (day < 26 && smell > 700 && !cache && this.rng.chance(Math.min(0.35, 0.04 + smell / 15000))) {
-      const fire = this.s.structures.some((st) => st.type === 'campfire' && st.fuel > 0 && Math.hypot(st.x - this.s.x, st.y - this.s.y) < 4);
-      if (!fire && this.rng.chance(0.12)) {
-        this.leave('evac', 'A bear came into camp after your food and charged. You hit the SOS button.');
-        return;
-      }
-      for (const k of ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked']) this.s.inv[k] = Math.floor((this.s.inv[k] ?? 0) * 0.35);
-      this.s.survivor.morale = Math.max(0, this.s.survivor.morale - 15);
-      this.log('A bear raided your camp in the night and got most of your fresh food. A food cache or salt-curing would keep it safe.', 'bad');
-      this.event('a bear raided camp');
-      this.onPublic?.(`had their camp raided by a bear on day ${day}`);
-    } else if (day >= 28 && this.rng.chance(0.12)) {
-      // Hungry wolves test your traps and stores.
-      const snares = this.s.structures.filter((st) => st.type === 'snare' && st.result !== 'lost');
-      if (snares.length && this.rng.chance(0.4)) {
-        const sn = snares[Math.floor(this.rng.next() * snares.length)];
-        sn.result = 'lost';
-        this.log('Wolves tore up one of your snares in the night.', 'bad');
-        this.onStructures?.();
-      } else if (cache && dried > 0 && this.rng.chance(0.3)) {
-        for (const k of ['fish_dried', 'meat_dried']) this.s.inv[k] = Math.floor((this.s.inv[k] ?? 0) * 0.85);
-        this.log('Wolves clawed at your cache and pulled down some of the smoked food.', 'bad');
-      } else this.log('Wolves howl close by in the dark.', 'warn');
-      this.s.survivor.morale = Math.max(0, this.s.survivor.morale - 4);
-    }
-  }
+  nightEvents(...a: Rest<typeof WILDLIFE.nightEvents>) { return WILDLIFE.nightEvents(this, ...a); }
 
   /** Long evenings alone get to you, unless you have something to do with your hands (issue #10). */
-  private eveningEvents() {
+  eveningEvents() {
     if (this.day < B.LONELY_NIGHT_FROM || this.s.exit) return;
     const used = this.s.dayFlags.used;
     if (['harmonica', 'cards', 'journal'].some((c) => used.includes(c))) return;
@@ -497,7 +452,7 @@ export class Game {
     this.log(lines[Math.floor(this.rng.next() * lines.length)], 'warn');
   }
 
-  private newDay(day: number) {
+  newDay(day: number) {
     const s = this.s;
     const prev = s.lastDay;
     s.lastDay = day;
@@ -561,91 +516,13 @@ export class Game {
     this.onDay?.(day);
   }
 
-  private storm(p: number) {
-    for (const st of [...this.s.structures]) {
-      if (!st.built) continue;
-      const weak = st.type === 'leanto' || st.type === 'debris';
-      const neglected = (st.type === 'aframe' || st.type === 'cabin') && (st.wear ?? 0) >= B.WEAR_STORM_RISK;
-      if ((weak || neglected) && this.rng.chance(p * (neglected ? 0.6 : 1) * (st.lashed ? 0.4 : 1))) {
-        st.built = false;
-        st.lashed = false;
-        st.progress = Math.floor(recipe(st.type).minutes * (neglected ? 0.75 : 0.5));
-        st.wear = 0;
-        if (st.type === 'leanto') this.s.gear.tarp = Math.max(0, this.s.gear.tarp - B.TARP_PER_STORM);
-        this.log(st.type === 'leanto' && this.s.gear.tarp <= 0 ? 'The storm shredded your tarp. The lean-to is finished.' : `The storm tore up your ${recipe(st.type).name.toLowerCase()}. It needs repairs.`, 'bad');
-        this.morale(-8);
-        this.event(`a storm wrecked the ${recipe(st.type).name.toLowerCase()}`);
-        if (this.sleepingNow) this.stormWake = true;
-        this.setback();
-      } else if (st.type === 'gillnet' && this.rng.chance(p * 0.6)) {
-        this.s.structures = this.s.structures.filter((x) => x !== st);
-        this.s.gear.nets = 0;
-        this.log('The wind and waves ripped your gill net away. You could knot a rough new one from cordage.', 'bad');
-        this.morale(-6);
-        this.event('lost the gill net to a storm');
-        this.setback();
-      }
-    }
-    this.onStructures?.();
-  }
+  storm(...a: Rest<typeof CAMP.storm>) { return CAMP.storm(this, ...a); }
 
-  /** Every few days the medics radio in. Enough red flags and they come for you. */
-  private medicalCheckin(unscheduled = false) {
-    const v = this.s.survivor;
-    // An extra check-in doesn't move the regular schedule.
-    if (!unscheduled) {
-      this.s.lastCheckinDay = this.day;
-      this.s.nextCheckinDay = this.day + this.rng.int(B.CHECKIN_MIN_DAYS, B.CHECKIN_MAX_DAYS);
-    } else this.log('The radio crackles. The medics are calling for the extra check-in.', 'radio');
-    const flags: string[] = [];
-    const lost = (v.startWeight - v.weight) / v.startWeight;
-    if (lost > 0.17) flags.push(`you've lost ${(lost * 100).toFixed(0)}% of your weight`);
-    if (v.illnessMin > 0) flags.push("you're sick");
-    if (v.cut > 1440) flags.push('that wound is infected');
-    if (this.s.frostbite > 0) flags.push('the frostbite');
-    if (v.morale < 15) flags.push("you don't sound like yourself");
-    if (v.core < 95) flags.push("you're too cold");
-    if (flags.length >= 3 || (flags.length >= 2 && v.warned.checkin)) {
-      this.leave('medical', `Medical check-in: ${flags.join(', ')}. The medics decided to pull you.`);
-      return;
-    }
-    if (flags.length) {
-      v.warned.checkin = true;
-      this.log(`Medic check-in: "We're worried: ${flags.join(', ')}. Get that sorted before the next check-in or we pull you."`, 'radio');
-    } else {
-      v.warned.checkin = false;
-      this.log('Medic check-in: "Vitals look okay. Keep it up out there."', 'radio');
-    }
-  }
+  medicalCheckin(...a: Rest<typeof MEDICAL.medicalCheckin>) { return MEDICAL.medicalCheckin(this, ...a); }
 
-  private checkExits() {
-    const v = this.s.survivor;
-    if (this.s.exit) return;
-    if (v.core < 86) return this.leave('evac', 'Severe hypothermia. You lost the ability to help yourself and the rescue team came in.');
-    if (v.core < 92) {
-      v.hypoMin++;
-      if (v.hypoMin === 180 && !v.warned.hypo) { v.warned.hypo = true; this.log('Medic on the radio: "Your core temperature is dangerously low. Get warm now or we are coming to get you."', 'radio'); }
-      if (v.hypoMin >= 300) return this.leave('medical', 'Medical pull: moderate hypothermia lasted too long.');
-    } else { v.hypoMin = Math.max(0, v.hypoMin - 2); if (v.core > 96) v.warned.hypo = false; }
-    const lostPct = (v.startWeight - v.weight) / v.startWeight;
-    if (lostPct >= 0.2 && !v.warned.weight) { v.warned.weight = true; this.log('Medic on the radio: "You have lost 20% of your body weight. At 25% we pull you. We\'ll call tomorrow for an extra check-in."', 'radio'); this.callCheckin(); }
-    if (lostPct >= 0.25) return this.leave('medical', `Medical pull: you lost ${(lostPct * 100).toFixed(0)}% of your body weight.`);
-    if (v.hydration <= 0) {
-      v.dehydMin++;
-      if (v.dehydMin === 60) this.log('Medic on the radio: "You are severely dehydrated. Drink now."', 'radio');
-      if (v.dehydMin >= 240) return this.leave('medical', 'Medical pull: severe dehydration.');
-    } else v.dehydMin = 0;
-    if (v.cut >= 4 * 1440) return this.leave('medical', 'Medical pull: an infected wound spread.');
-    if (this.s.despairMin >= B.DESPAIR_WARN_MIN && !v.warned.despair) { v.warned.despair = true; this.log('Medic on the radio: "We\'re hearing you\'re in a really dark place. We\'ll call tomorrow to check on you. If it doesn\'t lift, we\'re coming in."', 'radio'); this.callCheckin(); }
-    if (this.s.despairMin === 0) v.warned.despair = false;
-    if (this.s.despairMin >= B.DESPAIR_PULL_MIN) return this.leave('medical', 'Medical pull: after days at rock bottom, the psych team decided it was time to bring you home.');
-  }
+  checkExits(...a: Rest<typeof MEDICAL.checkExits>) { return MEDICAL.checkExits(this, ...a); }
 
-  /** A warning books an extra check-in for tomorrow, never in the same minute (issue #10). */
-  private callCheckin() {
-    const s = this.s;
-    if (!s.pendingCheckinDay && (s.nextCheckinDay ?? 0) > this.day + 1) s.pendingCheckinDay = this.day + 1;
-  }
+  callCheckin(...a: Rest<typeof MEDICAL.callCheckin>) { return MEDICAL.callCheckin(this, ...a); }
 
   leave(kind: ExitKind, reason: string) {
     if (this.s.exit) return;
@@ -676,22 +553,11 @@ export class Game {
     this.s.rng = this.rng.state;
   }
 
-  /** Notice fresh big-game tracks when you walk into a chunk that has them. */
-  private lookForTracks(x: number, y: number) {
-    const t = this.tileAt(x, y);
-    if (t !== Tile.Forest && t !== Tile.Meadow && t !== Tile.Bog) return;
-    const chunk = this.chunkOf(x, y);
-    const seen = this.s.tracks;
-    if (seen && seen.chunk === chunk && seen.day === this.day) return;
-    if (!this.tracksIn(chunk)) return;
-    this.s.tracks = { chunk, day: this.day };
-    const kind = hash2(this.s.seed, chunk) % 4 === 0 ? 'moose' : 'deer';
-    this.log(`Fresh ${kind} tracks cross the ground here.${this.has('bow') ? ' A good place to hunt at dawn or dusk, if you keep quiet.' : ''}`, 'good');
-  }
+  lookForTracks(...a: Rest<typeof WILDLIFE.lookForTracks>) { return WILDLIFE.lookForTracks(this, ...a); }
 
   // ---------- Actions ----------
 
-  private dur(base: number): number {
+  dur(base: number): number {
     let m = base;
     if (this.s.survivor.fatigue > 85) m *= 1.5;
     if (this.s.survivor.core < 95) m *= 1.25;
@@ -702,22 +568,22 @@ export class Game {
     return Math.round(m);
   }
 
-  private gain(res: string, n: number) {
+  gain(res: string, n: number) {
     this.s.inv[res] = (this.s.inv[res] ?? 0) + n;
     if (RESOURCES[res]?.food) this.s.stats.kcalGathered += n;
   }
-  private spend(cost: Record<string, number>) {
+  spend(cost: Record<string, number>) {
     for (const [k, n] of Object.entries(cost)) this.s.inv[k] = (this.s.inv[k] ?? 0) - n;
   }
   canAfford(cost: Record<string, number>): boolean {
     return Object.entries(cost).every(([k, n]) => (this.s.inv[k] ?? 0) >= n);
   }
-  private deplete(o: WorldObject, n = 1) {
+  deplete(o: WorldObject, n = 1) {
     this.s.objAmount[o.id] = Math.max(0, this.amountOf(o) - n);
     this.onObjects?.(o.id);
   }
   /** Comforts lift morale less each time you lean on them. */
-  private comfort(key: string, base: number) {
+  comfort(key: string, base: number) {
     const n = this.s.comfortUses[key] ?? 0;
     this.s.comfortUses[key] = n + 1;
     this.morale(Math.max(1, base * Math.pow(0.88, n)));
@@ -742,28 +608,28 @@ export class Game {
   }
 
   /** A win that keeps you going for a while. */
-  private lift(minutes: number) { this.s.resolveMin = Math.max(this.s.resolveMin, minutes); }
+  lift(minutes: number) { this.s.resolveMin = Math.max(this.s.resolveMin, minutes); }
   /** A hard knock while already low digs the hole deeper. */
-  private setback() {
+  setback() {
     const v = this.s.survivor;
     if (v.morale < 40) { this.morale(-3); this.log('It\'s one thing after another out here.', 'warn'); }
   }
-  private morale(d: number) {
+  morale(d: number) {
     const v = this.s.survivor;
     v.morale = clamp(v.morale + d, 0, 100);
   }
   /** Injuries are likelier in the dark and when you're weak. */
-  private injuryOdds(p: number): number {
+  injuryOdds(p: number): number {
     return p * (this.inDark() ? B.DARK_INJURY : 1) * (this.lostPct() >= 0.15 ? B.THIN_INJURY : 1);
   }
-  private maybeBurn(p: number) {
+  maybeBurn(p: number) {
     if ((this.s.burnMin ?? 0) <= 0 && this.rng.chance(this.injuryOdds(p))) {
       this.s.burnMin = 2 * 1440;
       this.log('A log rolled and you burned your hand. Work will be slower until it heals. First aid helps.', 'bad');
       this.event('burned a hand');
     }
   }
-  private maybeCut(p: number) {
+  maybeCut(p: number) {
     if (this.s.survivor.cut < 0 && this.rng.chance(this.injuryOdds(p))) {
       this.s.survivor.cut = 0;
       this.log('You slipped and cut your hand. Clean and dress it with the first-aid kit.', 'bad');
@@ -776,7 +642,7 @@ export class Game {
     return this.maxMinute === null ? Infinity : Math.max(0, this.maxMinute - this.s.minute);
   }
 
-  private act(id: string, label: string, base: number, activity: number, effect: () => void, disabled?: string): Action {
+  act(id: string, label: string, base: number, activity: number, effect: () => void, disabled?: string): Action {
     const minutes = this.dur(base);
     if (!disabled && minutes > this.timeLeft()) disabled = 'Not enough time left today (pace limit)';
     return {
@@ -794,7 +660,7 @@ export class Game {
   }
 
   /** Doing the same chore over and over wears on you (issue #10). */
-  private boredom(id: string) {
+  boredom(id: string) {
     if (!CHORES.has(id)) return;
     const reps = (this.s.dayFlags.reps ??= {});
     const n = (reps[id] = (reps[id] ?? 0) + 1);
@@ -962,8 +828,8 @@ export class Game {
     return out;
   }
 
-  private wet(n: number) { this.s.survivor.wetness = Math.min(100, this.s.survivor.wetness + n); }
-  private sick(text: string, minutes = 1440) {
+  wet(n: number) { this.s.survivor.wetness = Math.min(100, this.s.survivor.wetness + n); }
+  sick(text: string, minutes = 1440) {
     this.s.survivor.illnessMin = Math.max(this.s.survivor.illnessMin, minutes);
     this.s.survivor.hydration = Math.max(0, this.s.survivor.hydration - 15);
     this.morale(-8);
@@ -971,356 +837,32 @@ export class Game {
     this.event('got sick');
   }
 
-  /** Base chance of a fish per rod session for the season. */
-  private fishRate(): number {
-    const day = this.day;
-    return B.FISH_RATE_BY_PHASE[day <= 10 ? 0 : day <= 21 ? 1 : day <= 30 ? 2 : 3];
-  }
+  fishRate(...a: Rest<typeof WILDLIFE.fishRate>): number { return WILDLIFE.fishRate(this, ...a); }
 
-  private fish(gearMult: number, hooks = false) {
-    const roll = this.shared('fish', this.chunkOf(this.tx, this.ty));
-    if (hooks && roll() < B.HOOK_SNAG) {
-      this.s.gear.hooks = Math.max(0, this.s.gear.hooks - 1);
-      this.log(this.s.gear.hooks ? `A snag took one of your hooks. ${this.s.gear.hooks} left.` : 'A snag took your last hook.', 'warn');
-    }
-    const p = this.fishRate() * gearMult;
-    let caught = 0;
-    for (let i = 0; i < 2; i++) if (roll() < p * (i === 0 ? 1 : 0.3)) { this.landFish(roll); caught++; }
-    if (!caught) { this.morale(-1); this.log('Two hours of fishing and nothing.'); }
-  }
+  fish(...a: Rest<typeof WILDLIFE.fish>) { return WILDLIFE.fish(this, ...a); }
 
-  /** Nets catch mostly smaller fish. */
-  private landFish(roll: Roll, fromNet = false) {
-    const f = FISH[pickWeighted(FISH.map((x) => (fromNet && x.name === 'pike' ? x.weight / 2 : x.weight)), roll)];
-    const span = (f.maxLb - f.minLb) * (fromNet ? 0.6 : 1);
-    const lb = Math.round((f.minLb + span * roll()) * 10) / 10;
-    const kcal = Math.round(lb * FISH_KCAL_PER_LB);
-    this.gain('fish_raw', kcal);
-    this.s.stats.fishCaught++;
-    if (lb > this.s.stats.biggestFishLb) { this.s.stats.biggestFishLb = lb; this.s.stats.biggestFishName = f.name; }
-    const big = lb >= 8;
-    // The first fish of the day is a thrill; after that it's food.
-    const first = !this.s.dayFlags.used.includes('fish-joy');
-    if (first) this.s.dayFlags.used.push('fish-joy');
-    this.morale(big ? B.BIG_FISH_MORALE : first ? B.FISH_MORALE : 1);
-    if (lb >= 5) this.lift(big ? 1440 : 720);
-    this.log(`${fromNet ? 'In the net: a' : 'Caught a'} ${lb} lb ${f.name}! (${kcal.toLocaleString()} cal)`, 'good');
-    this.event(`caught a ${lb} lb ${f.name}`);
-    if (lb >= 8) this.onPublic?.(`landed a ${lb} lb ${f.name} on day ${this.day}`);
-  }
+  landFish(...a: Rest<typeof WILDLIFE.landFish>) { return WILDLIFE.landFish(this, ...a); }
 
-  /** Hunting odds right here, right now (issue #11): tracks, light, weather and noise. */
-  huntOdds(): { big: number; small: number; tracks: boolean; light: string; noisy: boolean } {
-    const day = this.day;
-    const chunk = this.chunkOf(this.tx, this.ty);
-    const tracks = this.tracksIn(chunk) || this.tracksIn(chunk, day - 1);
-    const { rise, set } = sunTimes(day);
-    const h = this.hour;
-    const golden = Math.abs(h - rise) < 1.5 || Math.abs(h - set) < 1.5;
-    const dark = darkness(day, h) > 0.8;
-    const time = dark ? 0.3 : golden ? 1.5 : 0.8;
-    const w = this.climate.weather;
-    const weather = w === 'snow' ? 1.2 : w === 'wind' ? 0.6 : w === 'rain' ? 0.8 : w === 'blizzard' ? 0 : 1;
-    const noisy = this.s.minute < (this.s.noiseUntil ?? 0);
-    const quiet = noisy ? 0.5 : 1;
-    const bow = this.has('bow');
-    const big = bow && day < 36 ? (tracks ? B.BIG_GAME_TRACKS : B.BIG_GAME_NO_TRACKS) * time * weather * quiet : 0;
-    const winterBirds = day >= 26 ? 0.05 : 0;
-    const small = ((bow ? 0.28 : 0.2) + winterBirds) * Math.sqrt(time * weather * quiet);
-    return { big, small, tracks, light: dark ? 'too dark' : golden ? 'good light' : '', noisy };
-  }
+  huntOdds(...a: Rest<typeof WILDLIFE.huntOdds>): { big: number; small: number; tracks: boolean; light: string; noisy: boolean } { return WILDLIFE.huntOdds(this, ...a); }
 
-  private hunt() {
-    const day = this.day;
-    const odds = this.huntOdds();
-    const roll = this.shared('hunt', this.chunkOf(this.tx, this.ty));
-    if (roll() < odds.big) {
-      const moose = roll() < 0.25;
-      const kcal = moose ? 90000 : 32000;
-      const kind = moose ? 'moose' : 'deer';
-      const now = Math.min(B.CARRY_KCAL, kcal);
-      this.gain('meat_raw', now);
-      this.s.carcass = { x: this.tx, y: this.ty, kcal: kcal - now, kind };
-      this.s.stats.gameCaught++;
-      this.morale(30);
-      this.lift(3 * 1440);
-      this.log(`You took down a ${kind}! You pack out ${now.toLocaleString()} calories of meat. About ${(kcal - now).toLocaleString()} more are still on the carcass: come back for it before the scavengers do, and smoke or salt it fast.`, 'good');
-      this.event(`shot a ${kind}`);
-      this.onPublic?.(`took down a ${kind} on day ${this.day}`);
-      this.onStructures?.();
-      return;
-    }
-    if (roll() < odds.small) {
-      const winter = day >= 26;
-      const k = Math.round(winter ? 450 + 200 * roll() : 350 + 200 * roll());
-      const bird = winter ? 'ptarmigan' : 'grouse';
-      this.gain('meat_raw', k);
-      this.s.stats.gameCaught++;
-      this.morale(5);
-      this.log(`Got a ${bird} (${k} cal).`, 'good');
-      this.event(`got a ${bird}`);
-    } else {
-      this.morale(-2);
-      this.log('Three hours stalking the woods and nothing to show for it.');
-    }
-  }
+  hunt(...a: Rest<typeof WILDLIFE.hunt>) { return WILDLIFE.hunt(this, ...a); }
 
-  private structureActions(st: Structure): Action[] {
-    const out: Action[] = [];
-    const r = recipe(st.type);
-    if (!st.built) {
-      const left = r.minutes - st.progress;
-      const session = Math.min(left, r.session ?? left);
-      const shredded = st.type === 'leanto' && this.s.gear.tarp <= 0;
-      const lighting = st.type === 'campfire' && left <= 5;
-      out.push(this.act('work', lighting ? 'Try lighting the fire again' : `Keep building the ${r.name.toLowerCase()} (${Math.round((st.progress / r.minutes) * 100)}% done)`, session, 3, () => {
-        st.progress += session;
-        if (st.progress >= r.minutes) this.finishBuild(st);
-        else this.log(`${r.name}: ${Math.round((st.progress / r.minutes) * 100)}% done.`);
-      }, shredded ? 'Your tarp is shredded' : undefined));
-      return out;
-    }
-    if (st.type === 'campfire') out.push(...this.fireActions(st));
-    if (st.type === 'snare') out.push(...this.snareActions(st));
-    if (st.type === 'gillnet') out.push(...this.netActions(st));
-    if (SHELTER_TYPES.includes(st.type)) {
-      if ((st.type === 'aframe' || st.type === 'cabin') && (st.wear ?? 0) >= 25) {
-        out.push(this.act('upkeep', `Clear the snow and re-chink with moss (${Math.round(st.wear ?? 0)}% worn, 3 moss)`, 40, 2.5, () => {
-          this.spend({ moss: 3 }); st.wear = 0; this.log(`Your ${r.name.toLowerCase()} is snug again.`, 'good');
-        }, this.count('moss') < 3 ? 'Needs 3 moss' : undefined));
-      }
-      if (!st.lashed && st.type !== 'cabin') {
-        out.push(this.act('lash', `Lash the ${r.name.toLowerCase()} down against storms (2 cordage)`, 30, 2, () => {
-          this.spend({ cordage: 2 }); st.lashed = true; this.log('Lashed down tight. It should ride out the next storm better.', 'good');
-        }, this.count('cordage') < 2 ? 'Needs 2 cordage' : undefined));
-      }
-      if (this.has('journal') && !this.s.dayFlags.used.includes('journal') && this.hour >= 16) {
-        out.push(this.act('write', 'Write in your journal', 30, 1, () => {
-          this.s.dayFlags.used.push('journal'); this.comfort('journal', 7); this.log('You write about the day and about home. It helps.', 'good');
-        }));
-      }
-    }
-    return out;
-  }
+  structureActions(...a: Rest<typeof CAMP.structureActions>): Action[] { return CAMP.structureActions(this, ...a); }
 
-  /** Light a fire: matches almost never fail; the ferro rod struggles in wet and wind (issue #12). */
-  private strike(): boolean {
-    const w = this.climate.weather;
-    const covered = !!this.shelterHere();
-    if (this.s.gear.matches > 0) {
-      this.s.gear.matches--;
-      if (this.s.gear.matches === 0) this.log('That was your last match. Back to the ferro rod.', 'warn');
-      if (w === 'blizzard' && !covered && this.rng.chance(0.1)) { this.log('The wind snuffs the match out.', 'warn'); return false; }
-      return true;
-    }
-    const weather = !covered && (w === 'rain' || w === 'snow' || w === 'blizzard' || w === 'wind') ? 0.3 : 0;
-    const wet = this.s.survivor.wetness > 40 ? 0.3 : 0;
-    const fail = (weather + wet) * (this.has('ferro2') ? 0.3 : 1);
-    if (this.rng.chance(fail)) { this.log(wet ? 'Your hands are too wet and cold. The sparks won\'t take.' : 'The sparks won\'t take in this weather.', 'warn'); return false; }
-    return true;
-  }
+  strike(...a: Rest<typeof FIRE.strike>): boolean { return FIRE.strike(this, ...a); }
 
-  private fireActions(st: Structure): Action[] {
-    const out: Action[] = [];
-    const live = st.fuel > 0;
-    const coals = !live && (st.coals ?? 0) > 0;
-    if ((live || coals) && this.count('log') > 0) out.push(this.act('fuel-log', `Add a log to the ${live ? 'fire' : 'coals'} (+2 h)`, 2, 1, () => { this.spend({ log: 1 }); this.maybeBurn(0.01); st.fuel = Math.min(900, st.fuel + 120); st.coals = 0; this.onStructures?.(); }));
-    if (live && this.count('log') >= 3) out.push(this.act('bank', 'Bank the fire with 3 logs for the night (+8 h)', 5, 1, () => { this.spend({ log: 3 }); st.fuel = Math.min(900, st.fuel + 480); this.log('You bank the fire with three big logs. It will smoulder for hours.'); this.onStructures?.(); }));
-    if (live && this.count('stick') > 0) out.push(this.act('fuel-stick', 'Add sticks to the fire (+35 min)', 1, 1, () => { this.spend({ stick: 1 }); st.fuel = Math.min(900, st.fuel + 35); this.onStructures?.(); }));
-    if (coals) {
-      out.push(this.act('relight', 'Blow the coals back to life (1 stick)', 2, 1, () => {
-        this.spend({ stick: 1 }); st.fuel = 45; st.coals = 0; this.onStructures?.(); this.log('The coals glow and the sticks catch.', 'good');
-      }, this.count('stick') < 1 ? 'Needs 1 stick' : undefined));
-    } else if (!live) {
-      const can = this.count('stick') >= 2 && this.count('bark') >= 1;
-      const mins = this.s.gear.matches > 0 ? 5 : 15;
-      out.push(this.act('relight', `Relight the fire (${this.s.gear.matches > 0 ? 'match' : 'ferro rod'})`, mins, 1.5, () => {
-        this.spend({ stick: 2, bark: 1 });
-        if (!this.strike()) return;
-        st.fuel = 60; this.onStructures?.(); this.log('The fire catches.', 'good');
-      }, can ? undefined : 'Needs 2 sticks and 1 birch bark'));
-    }
-    if (!live && !coals) return out;
-    const slow = coals ? B.COAL_COOK : 1;
-    const on = coals ? ' on the coals' : '';
-    const rawFish = this.count('fish_raw'), rawMeat = this.count('meat_raw');
-    if (rawFish + rawMeat > 0) {
-      const kcal = rawFish + rawMeat;
-      const mins = Math.max(10, Math.round((kcal / 1000) * (this.has('pan') ? 8 : 15) * slow));
-      out.push(this.act('cook', `Cook fish and meat${on} (${kcal.toLocaleString()} cal)`, mins, 1.2, () => {
-        // Read what is left now: food can spoil or be stolen while it cooks.
-        const fishNow = this.count('fish_raw'), meatNow = this.count('meat_raw');
-        const bonus = this.has('pot') ? 1.1 : 1;
-        this.s.inv.fish_raw = 0; this.s.inv.meat_raw = 0;
-        this.gain('fish_cooked', Math.round(fishNow * bonus));
-        this.gain('meat_cooked', Math.round(meatNow * bonus));
-        this.comfort('cook', this.has('pan') ? 4 : 2);
-        this.log(`Cooked ${(fishNow + meatNow).toLocaleString()} calories of food${bonus > 1 ? ' into a stew' : ''}.`, 'good');
-      }));
-    }
-    if (this.count('flour') > 0) {
-      out.push(this.act('bannock', `Bake bannock${on} (500 cal of flour)`, Math.round(25 * slow), 1.2, () => {
-        const k = Math.min(500, this.count('flour'));
-        this.s.inv.flour -= k; this.gain('bannock', k); this.morale(3); this.log(`Baked bannock (${k} cal). Smells like home.`, 'good');
-      }));
-    }
-    if (this.has('pot')) {
-      const carried = this.count('lakewater') >= 1;
-      const byLake = (this.waterNear() !== null && !this.lakeFrozen()) || (this.creekNear() && iceState(this.day) !== 'solid') || this.iceHoleNear();
-      const snow = snowCover(this.day) > 0.2;
-      const src = carried ? 'carried' : byLake ? 'lake' : 'snow';
-      const label = src === 'carried' ? 'Boil the lake water you carried' : src === 'lake' ? 'Boil lake water (2 L)' : 'Melt and boil snow (2 L)';
-      out.push(this.act('boil', label + on, Math.round((src === 'snow' ? 40 : 25) * slow), 1.2, () => {
-        const n = src === 'carried' ? Math.min(2, this.count('lakewater')) : 2;
-        if (src === 'carried') this.s.inv.lakewater -= n;
-        this.gain('water', n); this.log(`+${n} L of clean water.`);
-      }, (carried || byLake || snow) ? (this.count('water') >= 6 ? 'You can only carry 6 L' : undefined) : 'Fill your pot at the lake first'));
-      // Field medicine: spruce-needle tea settles the gut (issue #12).
-      if (this.s.survivor.illnessMin > 0) {
-        out.push(this.act('tea', 'Brew spruce-needle tea for your stomach (1 L water, 2 boughs)', Math.round(30 * slow), 1, () => {
-          this.spend({ water: 1, bough: 2 });
-          const v = this.s.survivor;
-          v.illnessMin = Math.floor(v.illnessMin * 0.6);
-          v.hydration = Math.min(100, v.hydration + 20);
-          this.morale(2);
-          this.log('Bitter, piney and hot. Your stomach eases a little.', 'good');
-        }, this.count('water') < 1 || this.count('bough') < 2 ? 'Needs 1 L of clean water and 2 spruce boughs' : undefined));
-      }
-    }
-    if (!live) return out;
-    const rack = this.s.structures.find((o) => o.type === 'rack' && o.built && Math.hypot(o.x - st.x, o.y - st.y) <= 3);
-    const smokeable = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + this.count(k), 0);
-    if (rack && smokeable > 0) {
-      const batch = Math.min(smokeable, B.SMOKE_BATCH);
-      out.push(this.act('smoke', `Smoke a batch on the rack (${batch.toLocaleString()} of ${smokeable.toLocaleString()} cal)`, 240, 1.2, () => {
-        // The rack holds one batch: fish first, then meat, cooked before raw.
-        let room = B.SMOKE_BATCH, fish = 0, meat = 0;
-        for (const k of ['fish_cooked', 'fish_raw', 'meat_cooked', 'meat_raw']) {
-          const n = Math.min(room, this.count(k));
-          this.s.inv[k] = (this.s.inv[k] ?? 0) - n;
-          room -= n;
-          if (k.startsWith('fish')) fish += n; else meat += n;
-        }
-        this.s.inv.fish_dried = (this.s.inv.fish_dried ?? 0) + Math.round(fish * 0.9);
-        this.s.inv.meat_dried = (this.s.inv.meat_dried ?? 0) + Math.round(meat * 0.9);
-        const left = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + this.count(k), 0);
-        this.log(`Smoked ${(fish + meat).toLocaleString()} calories. It will keep through the winter.${left ? ` ${left.toLocaleString()} still to do.` : ''}`, 'good');
-      }));
-    }
-    for (const c of ['harmonica', 'cards']) {
-      if (this.has(c) && !this.s.dayFlags.used.includes(c)) {
-        out.push(this.act(c, c === 'harmonica' ? 'Play the harmonica by the fire' : 'Play solitaire by the fire', 30, 1, () => {
-          this.s.dayFlags.used.push(c); this.comfort(c, 8); this.log(c === 'harmonica' ? 'You play every song you know twice.' : 'You win a game of solitaire. Small victories.', 'good');
-        }));
-      }
-    }
-    return out;
-  }
+  fireActions(...a: Rest<typeof FIRE.fireActions>): Action[] { return FIRE.fireActions(this, ...a); }
 
-  /** Snare odds: cover, crowding, bait and season (issue #12). */
-  snareOdds(st: Structure): number {
-    const t = this.tileAt(st.x, st.y);
-    const cover = t === Tile.Forest || t === Tile.Bog ? 1 : 0.75;
-    const crowd = this.s.structures.filter((o) => o !== st && o.type === 'snare' && o.result !== 'lost' && Math.hypot(o.x - st.x, o.y - st.y) <= 3).length;
-    const winter = this.day >= 26 ? 1.15 : 1; // hare tracks in the snow show you the runs
-    return Math.min(0.75, B.SNARE_RATE * cover * winter * (st.baited ? B.SNARE_BAIT : 1) / (1 + B.SNARE_CROWD * crowd));
-  }
+  snareOdds(...a: Rest<typeof WILDLIFE.snareOdds>): number { return WILDLIFE.snareOdds(this, ...a); }
 
-  private snareActions(st: Structure): Action[] {
-    const out: Action[] = [];
-    if (st.result === 'lost') {
-      out.push(this.act('clear', 'Clear away the wrecked snare', 5, 1, () => {
-        this.s.structures = this.s.structures.filter((x) => x !== st); this.onStructures?.(); this.log('Nothing left worth saving.');
-      }));
-      return out;
-    }
-    const wait = 720 - (this.s.minute - st.lastCheck);
-    const last = st.result === 'caught' ? 'last time: a catch' : st.result === 'empty' ? 'last time: empty' : 'not checked yet';
-    out.push(this.act('check', `Check the snare (${Game.odds(this.snareOdds(st))}${st.baited ? ', baited' : ''}; ${last})`, 10, 1.5, () => {
-      const p = this.snareOdds(st);
-      const roll = this.shared('snare', idx(st.x, st.y));
-      st.lastCheck = this.s.minute;
-      st.baited = false;
-      if (roll() < 0.1) {
-        st.result = 'lost';
-        this.onStructures?.();
-        this.log(this.day >= 28 && roll() < 0.5 ? 'Wolves tore the snare apart.' : 'The snare is gone, wire and all. Something big pulled it loose.', 'bad');
-        return;
-      }
-      if (roll() < p) {
-        const winter = this.day >= 26;
-        const big = roll() < 0.7;
-        const name = big ? (winter ? 'snowshoe hare' : 'rabbit') : 'squirrel';
-        const k = big ? (winter ? 1100 : 900) : 300;
-        this.gain('meat_raw', k); this.s.stats.gameCaught++; this.morale(6);
-        st.result = 'caught';
-        this.log(`The snare caught a ${name}! (${k} cal)`, 'good'); this.event(`snared a ${name}`);
-      } else { st.result = 'empty'; this.log('The snare is empty.'); }
-      this.onStructures?.();
-    }, wait > 0 ? `Check again in ${Math.ceil(wait / 60)} h` : undefined));
-    if (!st.baited) {
-      const bait = ['berries', 'roots', 'fish_raw', 'meat_raw'].find((k) => this.count(k) >= 100);
-      out.push(this.act('bait', `Bait the snare${bait ? ` (100 cal of ${RESOURCES[bait].name.toLowerCase()})` : ''}`, 5, 1, () => {
-        this.s.inv[bait!] -= 100; st.baited = true; this.log('Baited. That should draw something in.');
-      }, bait ? undefined : 'Needs 100 cal of berries, roots or raw scraps'));
-    }
-    return out;
-  }
+  snareActions(...a: Rest<typeof WILDLIFE.snareActions>): Action[] { return WILDLIFE.snareActions(this, ...a); }
 
-  /** Net odds per fish roll: deep water fishes better; fouling cuts it until mended (issue #11). */
-  netOdds(st: Structure): number {
-    const deep = this.tileAt(st.x, st.y) === Tile.Deep;
-    const thin = iceState(this.day) === 'thin' ? 0.5 : 1;
-    return (deep ? B.NET_RATE_DEEP : B.NET_RATE_SHALLOW) * Math.max(B.NET_FOUL_FLOOR, 1 - B.NET_FOUL_PER_CHECK * (st.foul ?? 0)) * thin;
-  }
-  netFrozen(): boolean {
-    const ice = iceState(this.day);
-    return ice === 'solid' || (ice === 'thin' && this.day > B.NET_THIN_ICE_LAST_DAY);
-  }
+  netOdds(...a: Rest<typeof WILDLIFE.netOdds>): number { return WILDLIFE.netOdds(this, ...a); }
+  netFrozen(...a: Rest<typeof WILDLIFE.netFrozen>): boolean { return WILDLIFE.netFrozen(this, ...a); }
 
-  private netActions(st: Structure): Action[] {
-    const out: Action[] = [];
-    const wait = 720 - (this.s.minute - st.lastCheck);
-    const deep = this.tileAt(st.x, st.y) === Tile.Deep;
-    out.push(this.act('check', `Check the gill net (${Game.odds(this.netOdds(st) * 2)}, ${deep ? 'deep water' : 'shallows'}${(st.foul ?? 0) >= 2 ? ', fouled' : ''})`, 30, 1.5, () => {
-      st.lastCheck = this.s.minute;
-      if (this.netFrozen()) { this.log('The net is frozen into the ice. It is done for the year.', 'warn'); return; }
-      const p = this.netOdds(st);
-      const roll = this.shared('net', idx(st.x, st.y));
-      let n = 0;
-      for (let i = 0; i < 3; i++) if (roll() < p) { this.landFish(roll, true); n++; }
-      st.result = n ? 'caught' : 'empty';
-      st.foul = (st.foul ?? 0) + 1;
-      if (!n) this.log('The net is empty.');
-      if (st.foul === 3) this.log('The net is fouled with weed and slime. Mend and clean it to fish well again.', 'warn');
-      if (this.rng.chance(0.15)) this.wet(20);
-      this.onStructures?.();
-    }, wait > 0 ? `Check again in ${Math.ceil(wait / 60)} h` : undefined));
-    if ((st.foul ?? 0) >= 2 && !this.netFrozen()) {
-      out.push(this.act('mend', 'Pull, clean and mend the net (1 cordage)', 40, 2, () => {
-        this.spend({ cordage: 1 }); st.foul = 0; this.wet(10); this.log('The net is clean and the holes are knotted shut.', 'good');
-      }, this.count('cordage') < 1 ? 'Needs 1 cordage' : undefined));
-    }
-    return out;
-  }
+  netActions(...a: Rest<typeof WILDLIFE.netActions>): Action[] { return WILDLIFE.netActions(this, ...a); }
 
-  private finishBuild(st: Structure) {
-    const r = recipe(st.type);
-    if (st.type === 'campfire' && !this.strike()) {
-      st.progress = r.minutes - 5; // the fire lay is ready; try again
-      this.onStructures?.();
-      return;
-    }
-    st.built = true;
-    if (st.type === 'campfire') st.fuel = 60;
-    st.lastCheck = this.s.minute;
-    this.morale(SHELTER_TYPES.includes(st.type) ? 10 : 3);
-    if (SHELTER_TYPES.includes(st.type)) this.lift(st.type === 'cabin' ? 4 * 1440 : st.type === 'aframe' ? 2 * 1440 : 1440);
-    this.log(`${r.name} finished.`, 'good');
-    if (st.type === 'cabin') this.onPublic?.(`finished a log cabin on day ${this.day}`);
-    this.event(`built a ${r.name.toLowerCase()}`);
-    this.onStructures?.();
-  }
+  finishBuild(...a: Rest<typeof CAMP.finishBuild>) { return CAMP.finishBuild(this, ...a); }
 
   /** Minutes until 7 AM. */
   minutesToMorning(): number {
@@ -1358,213 +900,36 @@ export class Game {
     return Math.round(burn * minutes);
   }
 
-  /** Build options at the player's spot. */
-  buildOptions(): Action[] {
-    return RECIPES.map((r) => {
-      const why = this.buildBlocker(r);
-      // A match lights a new campfire in 5 minutes instead of 15 with the ferro rod.
-      const quick = r.type === 'campfire' && this.s.gear.matches > 0;
-      const first = quick ? 5 : r.session ? Math.min(r.session, r.minutes) : r.minutes;
-      return {
-        id: 'build-' + r.type,
-        label: r.name,
-        minutes: this.dur(first),
-        activity: 3,
-        disabled: why ?? (this.dur(first) > this.timeLeft() ? 'Not enough time left today (pace limit)' : undefined),
-        run: () => {
-          if (this.buildBlocker(r) || this.dur(first) > this.timeLeft()) return;
-          this.spend(this.costOf(r));
-          if (r.type === 'snare') this.s.gear.snarewire--;
-          if (r.type === 'gillnet' && this.s.gear.nets > 0) this.s.gear.nets--;
-          const st: Structure = { id: this.s.nextStructId++, type: r.type, x: this.tx, y: this.ty, progress: 0, built: false, fuel: 0, lastCheck: this.s.minute };
-          if (r.type === 'gillnet') { const w = this.netSpot()!; st.x = w.x; st.y = w.y; }
-          this.s.structures.push(st);
-          this.onStructures?.();
-          const want = this.dur(first);
-          const done = this.advance(want, 3);
-          if (this.s.exit) return;
-          st.progress += quick ? (done >= want ? r.minutes : 0) : Math.round(first * (done / want));
-          if (st.progress >= r.minutes) this.finishBuild(st);
-          else this.log(`Started a ${r.name.toLowerCase()}. ${Math.round((st.progress / r.minutes) * 100)}% done. Keep working on it.`);
-          this.onStructures?.();
-        },
-      };
-    });
-  }
+  buildOptions(...a: Rest<typeof CAMP.buildOptions>): Action[] { return CAMP.buildOptions(this, ...a); }
 
-  buildBlocker(r: Recipe): string | null {
-    if (r.needsAny && !r.needsAny.some((k) => this.has(k))) return `Needs: ${r.needsAny.join(' or ')}`;
-    if (r.type === 'leanto' && this.s.gear.tarp <= 0) return 'Your tarp is shredded';
-    if (!this.canAfford(this.costOf(r))) return r.type === 'gillnet' && this.s.gear.nets <= 0 ? 'Your net is gone. Knotting a new one takes 6 cordage' : 'Not enough materials';
-    if (r.nearWater && (!this.waterNear() || this.lakeFrozen())) return 'Stand next to open water';
-    if (!r.nearWater && !this.canWalk(this.tx, this.ty)) return 'Can\'t build on the ice';
-    if (r.type === 'campfire' && this.structuresNear(1).some((s) => s.type === 'campfire')) return 'There is a fire here already';
-    if (r.type === 'snare' && this.s.structures.filter((s) => s.type === 'snare' && s.result !== 'lost').length >= 6) return 'All 6 snares are set';
-    if (r.type === 'snare' && !this.snareCover()) return 'Snares need cover: set them in the forest, a bog, or beside brush';
-    if (r.type === 'snare' && this.s.gear.snarewire <= 0) return 'Out of snare wire';
-    if (r.type === 'gillnet' && this.s.structures.some((s) => s.type === 'gillnet')) return 'Your net is already set';
-    if (SHELTER_TYPES.includes(r.type) && this.structuresNear(1).some((s) => SHELTER_TYPES.includes(s.type))) return 'Too close to another shelter';
-    const ws = this.s.structures.find((s) => s.x === this.tx && s.y === this.ty && r.type !== 'campfire');
-    if (ws && r.type !== 'gillnet') return `Your ${recipe(ws.type).name.toLowerCase()} is on this spot. Step to an open one`;
-    return null;
-  }
+  buildBlocker(...a: Rest<typeof CAMP.buildBlocker>): string | null { return CAMP.buildBlocker(this, ...a); }
 
-  /** Forest or bog, or brush close by. */
-  snareCover(): boolean {
-    const t = this.tileAt(this.tx, this.ty);
-    if (t === Tile.Forest || t === Tile.Bog) return true;
-    return this.objectsNear(1.6).some((o) => o.type === 'bush' || o.type === 'spruce' || o.type === 'birch');
-  }
+  snareCover(...a: Rest<typeof CAMP.snareCover>): boolean { return CAMP.snareCover(this, ...a); }
 
-  /** What a recipe costs right now (a lost gill net must be knotted from cordage). */
-  costOf(r: Recipe): Record<string, number> {
-    if (r.type === 'gillnet' && this.s.gear.nets <= 0) return { ...r.cost, cordage: 6 };
-    return r.cost;
-  }
+  costOf(...a: Rest<typeof CAMP.costOf>): Record<string, number> { return CAMP.costOf(this, ...a); }
 
-  craftOptions(): Action[] {
-    const knife = this.has('knife') || this.has('multitool');
-    return [
-      this.act('cordage', 'Twist bark cordage (3 bark)', 30, 1.2, () => { this.spend({ bark: 3 }); this.gain('cordage', 1); this.log('+1 cordage.'); }, this.count('bark') < 3 ? 'Needs 3 birch bark' : undefined),
-      this.act('paracord', `Cut cordage from your ${this.has('paracord') ? 'paracord' : 'rope'} (${this.s.gear.cord} left)`, 5, 1, () => {
-        const n = Math.min(3, this.s.gear.cord);
-        this.s.gear.cord -= n; this.gain('cordage', n); this.s.dayFlags.used.push('cut-cord');
-        this.log(this.s.gear.cord ? `+${n} cordage.` : `+${n} cordage. That's the last of it.`);
-      }, !(this.has('paracord') || this.has('rope')) ? 'Needs paracord or rope' : this.s.gear.cord <= 0 ? 'All used up. Twist bark cordage instead' : this.s.dayFlags.used.includes('cut-cord') ? 'Once a day, to make it last' : undefined),
-      this.act('sharpen', `Sharpen your blade (${this.s.gear.edge}% sharp)`, this.has('stone') ? 15 : 30, 1.2, () => { this.s.gear.edge = 100; this.log('Your edge is keen again.', 'good'); },
-        !(this.has('axe') || this.has('saw') || this.has('hatchet')) ? 'No blade to sharpen' : this.s.gear.edge >= 95 ? 'Already sharp' : !this.has('stone') && this.count('stone') < 1 ? 'Needs a stone (gather some from rocks)' : undefined),
-      this.act('spear', 'Carve a fishing spear', this.has('knife') ? 40 : 60, 1.5, () => { this.spend({ stick: 1 }); this.gain('spear', 1); this.log('Carved a three-pronged fishing spear.'); },
-        !knife ? 'Needs a knife or multi-tool' : this.count('stick') < 1 ? 'Needs 1 stick' : this.count('spear') > 0 ? 'You already have one' : undefined),
-      this.act('snowshoes', 'Make snowshoes (6 sticks, 2 cordage)', 180, 1.5, () => { this.spend({ stick: 6, cordage: 2 }); this.gain('snowshoes', 1); this.log('Made a pair of snowshoes. Deep snow is easier now.', 'good'); },
-        this.count('snowshoes') > 0 ? 'You already have a pair' : !this.canAfford({ stick: 6, cordage: 2 }) ? 'Needs 6 sticks and 2 cordage' : undefined),
-      ...this.remedyOptions(),
-      ...this.saltOption(),
-    ];
-  }
+  craftOptions(...a: Rest<typeof CAMP.craftOptions>): Action[] { return CAMP.craftOptions(this, ...a); }
 
-  /** Field medicine for when the first-aid kit runs out (issue #12). Slower and less sure than the kit. */
-  remedyOptions(): Action[] {
-    const v = this.s.survivor;
-    const out: Action[] = [];
-    if (v.cut >= 0) {
-      out.push(this.act('wash', `Wash the wound with boiled water (1 L)${v.cut >= 1440 ? ' to slow the infection' : ''}`, 15, 1, () => {
-        this.spend({ water: 1 });
-        if (v.cut < 720) { v.cut = -1; this.log('Washed out clean. It should heal on its own now.', 'good'); }
-        else { v.cut = Math.max(0, v.cut - 720); this.log('You flush the wound. It looks a little less angry.', 'good'); }
-      }, this.count('water') < 1 ? 'Needs 1 L of clean water' : undefined));
-    }
-    if (v.cut >= 0 || (this.s.burnMin ?? 0) > 0) {
-      out.push(this.act('pitch-dress', 'Dress it with spruce pitch', 20, 1, () => {
-        this.spend({ pitch: 1 });
-        if (v.cut >= 0) {
-          if (v.cut < 1440) { v.cut = -1; this.log('The pitch seals the cut. Old woods medicine.', 'good'); }
-          else { v.cut = Math.max(0, v.cut - 1440); this.log('The pitch draws at the infection. It is a little better.', 'good'); }
-        } else { this.s.burnMin = Math.floor((this.s.burnMin ?? 0) / 2); this.log('The pitch soothes the burn.', 'good'); }
-      }, this.count('pitch') < 1 ? 'Needs spruce pitch (collect it from a spruce)' : undefined));
-    }
-    return out;
-  }
+  remedyOptions(...a: Rest<typeof MEDICAL.remedyOptions>): Action[] { return MEDICAL.remedyOptions(this, ...a); }
 
-  /** Salt-curing keeps fish and meat through any weather and away from the bear's nose (issue #12). */
-  saltOption(): Action[] {
-    if (!this.has('salt')) return [];
-    const fresh = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + this.count(k), 0);
-    const batch = Math.min(fresh, B.SALT_BATCH);
-    return [this.act('salt', `Salt-cure fish and meat (${batch.toLocaleString()} cal; ${this.s.gear.salt} batch${this.s.gear.salt === 1 ? '' : 'es'} of salt left)`, 60, 1.2, () => {
-      let room = B.SALT_BATCH, done = 0;
-      for (const k of ['meat_raw', 'fish_raw', 'meat_cooked', 'fish_cooked']) {
-        const n = Math.min(room, this.count(k));
-        this.s.inv[k] = (this.s.inv[k] ?? 0) - n; room -= n; done += n;
-      }
-      this.s.inv.salted = (this.s.inv.salted ?? 0) + done;
-      this.s.gear.salt--;
-      this.log(`Salt-cured ${done.toLocaleString()} calories. It will keep, and it's safe to eat cold.${this.s.gear.salt ? '' : ' That was the last of the salt.'}`, 'good');
-    }, this.s.gear.salt <= 0 ? 'Out of salt' : fresh < 100 ? 'Nothing fresh to cure' : undefined)];
-  }
+  saltOption(...a: Rest<typeof CAMP.saltOption>): Action[] { return CAMP.saltOption(this, ...a); }
 
-  /** Before eating raw fish or meat: is there a better option close by? (issue #13) */
-  rawEatWarning(res: string): string | null {
-    if (res !== 'fish_raw' && res !== 'meat_raw') return null;
-    const fire = this.s.structures.find((st) => st.type === 'campfire' && st.built && Math.hypot(st.x + 0.5 - this.s.x, st.y + 0.5 - this.s.y) <= 3.2);
-    const risk = Math.round((RESOURCES[res].food?.risky ?? 0) * 100);
-    if (fire && (fire.fuel > 0 || (fire.coals ?? 0) > 0)) return `Your fire is ${fire.fuel > 0 ? 'going' : 'still glowing'}. Cook it first: raw food has up to a ${risk}% chance of making you sick.`;
-    if (fire) return `Your fire is out. Relight it and cook this first: raw food has up to a ${risk}% chance of making you sick.`;
-    return null;
-  }
+  rawEatWarning(...a: Rest<typeof FOOD.rawEatWarning>): string | null { return FOOD.rawEatWarning(this, ...a); }
 
   // ---------- Inventory use ----------
 
-  eat(res: string): void {
-    const v = this.s.survivor;
-    const have = this.count(res);
-    const room = STOMACH_MAX - v.stomach;
-    if (have <= 0 || room < 50) { if (room < 50) this.log('You are too full to eat more.'); return; }
-    const def = RESOURCES[res];
-    if (res === 'flour') { this.log('Flour has to be baked into bannock at a fire.'); return; }
-    if (this.s.exit || this.atLimit()) return;
-    const k = Math.min(have, 800, room);
-    const done = this.advance(10, 1);
-    if (this.s.exit) return;
-    if (done < 10) { this.log('You ran out of time before finishing.', 'warn'); return; }
-    this.s.inv[res] -= k;
-    v.stomach += k;
-    this.s.stats.kcalEaten += k;
-    this.s.dayFlags.kcalEaten += k;
-    // A hot meal lifts you once a day; a second kind of food that day adds a little variety.
-    const used = this.s.dayFlags.used;
-    const hot = ['fish_cooked', 'meat_cooked', 'bannock'].includes(res) && k >= 400 && !used.includes('hot-meal');
-    if (hot) used.push('hot-meal');
-    const variety = !used.includes('ate:' + res);
-    if (variety) used.push('ate:' + res);
-    const kinds = used.filter((u) => u.startsWith('ate:')).length;
-    this.morale(def.food?.raw ? 0 : (hot ? 3 : 0) + (variety && kinds >= 2 && kinds <= 3 ? 1 : 0));
-    const risk = def.food?.risky ?? 0;
-    if (risk && this.rng.chance(risk * (k / 800))) this.sick(res === 'mushrooms' ? 'That mushroom was a mistake. Your gut is churning.' : 'Raw food. Your gut is churning.');
-    else this.log(`Ate ${k} calories of ${def.name.toLowerCase()}.`);
-    this.s.rng = this.rng.state;
-  }
+  eat(...a: Rest<typeof FOOD.eat>): void { return FOOD.eat(this, ...a); }
 
-  drink(): void {
-    if (this.s.exit || this.atLimit() || this.count('water') < 1) return;
-    this.advance(2, 1);
-    if (this.s.exit) return;
-    this.s.inv.water -= 1;
-    this.s.survivor.hydration = Math.min(100, this.s.survivor.hydration + 35);
-    this.log('Drank 1 L of clean water.');
-  }
+  drink(...a: Rest<typeof FOOD.drink>): void { return FOOD.drink(this, ...a); }
 
-  treat(): void {
-    const v = this.s.survivor;
-    if (this.s.exit || this.atLimit() || !this.canTreat()) return;
-    const done = this.advance(15, 1);
-    if (this.s.exit || done < 15) return;
-    this.s.inv.firstaid -= 1;
-    if (v.cut >= 0) { v.cut = -1; this.log('Cleaned and dressed the wound.', 'good'); }
-    else if ((this.s.burnMin ?? 0) > 0 && v.illnessMin <= 0) { this.s.burnMin = Math.floor(this.s.burnMin! / 4); this.log('You dress the burn. It feels much better.', 'good'); }
-    else if (this.s.frostbite > 0 && v.illnessMin <= 0) {
-      this.s.frostbite = Math.max(0, this.s.frostbite - 1440);
-      this.log(this.s.frostbite ? 'You rewarm and dress your frostbitten toes. They will need warmth to finish healing.' : 'You dress your toes. The frostbite is healing well.', 'good');
-    }
-    else { v.illnessMin = Math.floor(v.illnessMin / 3); this.log('Took medicine from the first-aid kit. You feel a bit better.', 'good'); }
-  }
+  treat(...a: Rest<typeof MEDICAL.treat>): void { return MEDICAL.treat(this, ...a); }
 
-  /** Is there anything the first-aid kit can help with? */
-  canTreat(): boolean {
-    const v = this.s.survivor;
-    return this.count('firstaid') >= 1 && (v.cut >= 0 || v.illnessMin > 0 || this.s.frostbite > 0 || (this.s.burnMin ?? 0) > 0);
-  }
+  canTreat(...a: Rest<typeof MEDICAL.canTreat>): boolean { return MEDICAL.canTreat(this, ...a); }
 
   /** Real time ticking while the player walks or stands around. */
   realTick(gameMinutes: number, walking: boolean) {
     this.advance(gameMinutes, walking ? 1.5 : 1.1);
   }
-}
-
-function pickWeighted(ws: number[], roll: Roll): number {
-  const total = ws.reduce((a, b) => a + b, 0);
-  let r = roll() * total;
-  for (let i = 0; i < ws.length; i++) { r -= ws[i]; if (r <= 0) return i; }
-  return ws.length - 1;
 }
 
 /** Repetitive chores that get boring. */

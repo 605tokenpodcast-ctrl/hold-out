@@ -1,0 +1,119 @@
+/** Fire: lighting, cooking, boiling, smoking and evenings by the fire. */
+import type { Game, Roll } from './game';
+import * as B from './balance';
+import { iceState, snowCover } from './climate';
+import type { Structure, Action } from './state';
+
+  /** Light a fire: matches almost never fail; the ferro rod struggles in wet and wind (issue #12). */
+export function strike(g: Game): boolean {
+  const w = g.climate.weather;
+  const covered = !!g.shelterHere();
+  if (g.s.gear.matches > 0) {
+    g.s.gear.matches--;
+    if (g.s.gear.matches === 0) g.log('That was your last match. Back to the ferro rod.', 'warn');
+    if (w === 'blizzard' && !covered && g.rng.chance(0.1)) { g.log('The wind snuffs the match out.', 'warn'); return false; }
+    return true;
+  }
+  const weather = !covered && (w === 'rain' || w === 'snow' || w === 'blizzard' || w === 'wind') ? 0.3 : 0;
+  const wet = g.s.survivor.wetness > 40 ? 0.3 : 0;
+  const fail = (weather + wet) * (g.has('ferro2') ? 0.3 : 1);
+  if (g.rng.chance(fail)) { g.log(wet ? 'Your hands are too wet and cold. The sparks won\'t take.' : 'The sparks won\'t take in g weather.', 'warn'); return false; }
+  return true;
+}
+
+export function fireActions(g: Game, st: Structure): Action[] {
+  const out: Action[] = [];
+  const live = st.fuel > 0;
+  const coals = !live && (st.coals ?? 0) > 0;
+  if ((live || coals) && g.count('log') > 0) out.push(g.act('fuel-log', `Add a log to the ${live ? 'fire' : 'coals'} (+2 h)`, 2, 1, () => { g.spend({ log: 1 }); g.maybeBurn(0.01); st.fuel = Math.min(900, st.fuel + 120); st.coals = 0; g.onStructures?.(); }));
+  if (live && g.count('log') >= 3) out.push(g.act('bank', 'Bank the fire with 3 logs for the night (+8 h)', 5, 1, () => { g.spend({ log: 3 }); st.fuel = Math.min(900, st.fuel + 480); g.log('You bank the fire with three big logs. It will smoulder for hours.'); g.onStructures?.(); }));
+  if (live && g.count('stick') > 0) out.push(g.act('fuel-stick', 'Add sticks to the fire (+35 min)', 1, 1, () => { g.spend({ stick: 1 }); st.fuel = Math.min(900, st.fuel + 35); g.onStructures?.(); }));
+  if (coals) {
+    out.push(g.act('relight', 'Blow the coals back to life (1 stick)', 2, 1, () => {
+      g.spend({ stick: 1 }); st.fuel = 45; st.coals = 0; g.onStructures?.(); g.log('The coals glow and the sticks catch.', 'good');
+    }, g.count('stick') < 1 ? 'Needs 1 stick' : undefined));
+  } else if (!live) {
+    const can = g.count('stick') >= 2 && g.count('bark') >= 1;
+    const mins = g.s.gear.matches > 0 ? 5 : 15;
+    out.push(g.act('relight', `Relight the fire (${g.s.gear.matches > 0 ? 'match' : 'ferro rod'})`, mins, 1.5, () => {
+      g.spend({ stick: 2, bark: 1 });
+      if (!g.strike()) return;
+      st.fuel = 60; g.onStructures?.(); g.log('The fire catches.', 'good');
+    }, can ? undefined : 'Needs 2 sticks and 1 birch bark'));
+  }
+  if (!live && !coals) return out;
+  const slow = coals ? B.COAL_COOK : 1;
+  const on = coals ? ' on the coals' : '';
+  const rawFish = g.count('fish_raw'), rawMeat = g.count('meat_raw');
+  if (rawFish + rawMeat > 0) {
+    const kcal = rawFish + rawMeat;
+    const mins = Math.max(10, Math.round((kcal / 1000) * (g.has('pan') ? 8 : 15) * slow));
+    out.push(g.act('cook', `Cook fish and meat${on} (${kcal.toLocaleString()} cal)`, mins, 1.2, () => {
+      // Read what is left now: food can spoil or be stolen while it cooks.
+      const fishNow = g.count('fish_raw'), meatNow = g.count('meat_raw');
+      const bonus = g.has('pot') ? 1.1 : 1;
+      g.s.inv.fish_raw = 0; g.s.inv.meat_raw = 0;
+      g.gain('fish_cooked', Math.round(fishNow * bonus));
+      g.gain('meat_cooked', Math.round(meatNow * bonus));
+      g.comfort('cook', g.has('pan') ? 4 : 2);
+      g.log(`Cooked ${(fishNow + meatNow).toLocaleString()} calories of food${bonus > 1 ? ' into a stew' : ''}.`, 'good');
+    }));
+  }
+  if (g.count('flour') > 0) {
+    out.push(g.act('bannock', `Bake bannock${on} (500 cal of flour)`, Math.round(25 * slow), 1.2, () => {
+      const k = Math.min(500, g.count('flour'));
+      g.s.inv.flour -= k; g.gain('bannock', k); g.morale(3); g.log(`Baked bannock (${k} cal). Smells like home.`, 'good');
+    }));
+  }
+  if (g.has('pot')) {
+    const carried = g.count('lakewater') >= 1;
+    const byLake = (g.waterNear() !== null && !g.lakeFrozen()) || (g.creekNear() && iceState(g.day) !== 'solid') || g.iceHoleNear();
+    const snow = snowCover(g.day) > 0.2;
+    const src = carried ? 'carried' : byLake ? 'lake' : 'snow';
+    const label = src === 'carried' ? 'Boil the lake water you carried' : src === 'lake' ? 'Boil lake water (2 L)' : 'Melt and boil snow (2 L)';
+    out.push(g.act('boil', label + on, Math.round((src === 'snow' ? 40 : 25) * slow), 1.2, () => {
+      const n = src === 'carried' ? Math.min(2, g.count('lakewater')) : 2;
+      if (src === 'carried') g.s.inv.lakewater -= n;
+      g.gain('water', n); g.log(`+${n} L of clean water.`);
+    }, (carried || byLake || snow) ? (g.count('water') >= 6 ? 'You can only carry 6 L' : undefined) : 'Fill your pot at the lake first'));
+    // Field medicine: spruce-needle tea settles the gut (issue #12).
+    if (g.s.survivor.illnessMin > 0) {
+      out.push(g.act('tea', 'Brew spruce-needle tea for your stomach (1 L water, 2 boughs)', Math.round(30 * slow), 1, () => {
+        g.spend({ water: 1, bough: 2 });
+        const v = g.s.survivor;
+        v.illnessMin = Math.floor(v.illnessMin * 0.6);
+        v.hydration = Math.min(100, v.hydration + 20);
+        g.morale(2);
+        g.log('Bitter, piney and hot. Your stomach eases a little.', 'good');
+      }, g.count('water') < 1 || g.count('bough') < 2 ? 'Needs 1 L of clean water and 2 spruce boughs' : undefined));
+    }
+  }
+  if (!live) return out;
+  const rack = g.s.structures.find((o) => o.type === 'rack' && o.built && Math.hypot(o.x - st.x, o.y - st.y) <= 3);
+  const smokeable = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + g.count(k), 0);
+  if (rack && smokeable > 0) {
+    const batch = Math.min(smokeable, B.SMOKE_BATCH);
+    out.push(g.act('smoke', `Smoke a batch on the rack (${batch.toLocaleString()} of ${smokeable.toLocaleString()} cal)`, 240, 1.2, () => {
+      // The rack holds one batch: fish first, then meat, cooked before raw.
+      let room = B.SMOKE_BATCH, fish = 0, meat = 0;
+      for (const k of ['fish_cooked', 'fish_raw', 'meat_cooked', 'meat_raw']) {
+        const n = Math.min(room, g.count(k));
+        g.s.inv[k] = (g.s.inv[k] ?? 0) - n;
+        room -= n;
+        if (k.startsWith('fish')) fish += n; else meat += n;
+      }
+      g.s.inv.fish_dried = (g.s.inv.fish_dried ?? 0) + Math.round(fish * 0.9);
+      g.s.inv.meat_dried = (g.s.inv.meat_dried ?? 0) + Math.round(meat * 0.9);
+      const left = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + g.count(k), 0);
+      g.log(`Smoked ${(fish + meat).toLocaleString()} calories. It will keep through the winter.${left ? ` ${left.toLocaleString()} still to do.` : ''}`, 'good');
+    }));
+  }
+  for (const c of ['harmonica', 'cards']) {
+    if (g.has(c) && !g.s.dayFlags.used.includes(c)) {
+      out.push(g.act(c, c === 'harmonica' ? 'Play the harmonica by the fire' : 'Play solitaire by the fire', 30, 1, () => {
+        g.s.dayFlags.used.push(c); g.comfort(c, 8); g.log(c === 'harmonica' ? 'You play every song you know twice.' : 'You win a game of solitaire. Small victories.', 'good');
+      }));
+    }
+  }
+  return out;
+}

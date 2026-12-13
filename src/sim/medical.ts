@@ -1,0 +1,106 @@
+/** The medics: check-ins, pulls, warnings, the first-aid kit and field medicine. */
+import type { Game, Roll } from './game';
+import * as B from './balance';
+import type { Action } from './state';
+
+  /** Every few days the medics radio in. Enough red flags and they come for you. */
+export function medicalCheckin(g: Game, unscheduled = false) {
+  const v = g.s.survivor;
+  // An extra check-in doesn't move the regular schedule.
+  if (!unscheduled) {
+    g.s.lastCheckinDay = g.day;
+    g.s.nextCheckinDay = g.day + g.rng.int(B.CHECKIN_MIN_DAYS, B.CHECKIN_MAX_DAYS);
+  } else g.log('The radio crackles. The medics are calling for the extra check-in.', 'radio');
+  const flags: string[] = [];
+  const lost = (v.startWeight - v.weight) / v.startWeight;
+  if (lost > 0.17) flags.push(`you've lost ${(lost * 100).toFixed(0)}% of your weight`);
+  if (v.illnessMin > 0) flags.push("you're sick");
+  if (v.cut > 1440) flags.push('that wound is infected');
+  if (g.s.frostbite > 0) flags.push('the frostbite');
+  if (v.morale < 15) flags.push("you don't sound like yourself");
+  if (v.core < 95) flags.push("you're too cold");
+  if (flags.length >= 3 || (flags.length >= 2 && v.warned.checkin)) {
+    g.leave('medical', `Medical check-in: ${flags.join(', ')}. The medics decided to pull you.`);
+    return;
+  }
+  if (flags.length) {
+    v.warned.checkin = true;
+    g.log(`Medic check-in: "We're worried: ${flags.join(', ')}. Get that sorted before the next check-in or we pull you."`, 'radio');
+  } else {
+    v.warned.checkin = false;
+    g.log('Medic check-in: "Vitals look okay. Keep it up out there."', 'radio');
+  }
+}
+
+export function checkExits(g: Game) {
+  const v = g.s.survivor;
+  if (g.s.exit) return;
+  if (v.core < 86) return g.leave('evac', 'Severe hypothermia. You lost the ability to help yourself and the rescue team came in.');
+  if (v.core < 92) {
+    v.hypoMin++;
+    if (v.hypoMin === 180 && !v.warned.hypo) { v.warned.hypo = true; g.log('Medic on the radio: "Your core temperature is dangerously low. Get warm now or we are coming to get you."', 'radio'); }
+    if (v.hypoMin >= 300) return g.leave('medical', 'Medical pull: moderate hypothermia lasted too long.');
+  } else { v.hypoMin = Math.max(0, v.hypoMin - 2); if (v.core > 96) v.warned.hypo = false; }
+  const lostPct = (v.startWeight - v.weight) / v.startWeight;
+  if (lostPct >= 0.2 && !v.warned.weight) { v.warned.weight = true; g.log('Medic on the radio: "You have lost 20% of your body weight. At 25% we pull you. We\'ll call tomorrow for an extra check-in."', 'radio'); g.callCheckin(); }
+  if (lostPct >= 0.25) return g.leave('medical', `Medical pull: you lost ${(lostPct * 100).toFixed(0)}% of your body weight.`);
+  if (v.hydration <= 0) {
+    v.dehydMin++;
+    if (v.dehydMin === 60) g.log('Medic on the radio: "You are severely dehydrated. Drink now."', 'radio');
+    if (v.dehydMin >= 240) return g.leave('medical', 'Medical pull: severe dehydration.');
+  } else v.dehydMin = 0;
+  if (v.cut >= 4 * 1440) return g.leave('medical', 'Medical pull: an infected wound spread.');
+  if (g.s.despairMin >= B.DESPAIR_WARN_MIN && !v.warned.despair) { v.warned.despair = true; g.log('Medic on the radio: "We\'re hearing you\'re in a really dark place. We\'ll call tomorrow to check on you. If it doesn\'t lift, we\'re coming in."', 'radio'); g.callCheckin(); }
+  if (g.s.despairMin === 0) v.warned.despair = false;
+  if (g.s.despairMin >= B.DESPAIR_PULL_MIN) return g.leave('medical', 'Medical pull: after days at rock bottom, the psych team decided it was time to bring you home.');
+}
+
+  /** A warning books an extra check-in for tomorrow, never in the same minute (issue #10). */
+export function callCheckin(g: Game) {
+  const s = g.s;
+  if (!s.pendingCheckinDay && (s.nextCheckinDay ?? 0) > g.day + 1) s.pendingCheckinDay = g.day + 1;
+}
+
+  /** Field medicine for when the first-aid kit runs out (issue #12). Slower and less sure than the kit. */
+export function remedyOptions(g: Game): Action[] {
+  const v = g.s.survivor;
+  const out: Action[] = [];
+  if (v.cut >= 0) {
+    out.push(g.act('wash', `Wash the wound with boiled water (1 L)${v.cut >= 1440 ? ' to slow the infection' : ''}`, 15, 1, () => {
+      g.spend({ water: 1 });
+      if (v.cut < 720) { v.cut = -1; g.log('Washed out clean. It should heal on its own now.', 'good'); }
+      else { v.cut = Math.max(0, v.cut - 720); g.log('You flush the wound. It looks a little less angry.', 'good'); }
+    }, g.count('water') < 1 ? 'Needs 1 L of clean water' : undefined));
+  }
+  if (v.cut >= 0 || (g.s.burnMin ?? 0) > 0) {
+    out.push(g.act('pitch-dress', 'Dress it with spruce pitch', 20, 1, () => {
+      g.spend({ pitch: 1 });
+      if (v.cut >= 0) {
+        if (v.cut < 1440) { v.cut = -1; g.log('The pitch seals the cut. Old woods medicine.', 'good'); }
+        else { v.cut = Math.max(0, v.cut - 1440); g.log('The pitch draws at the infection. It is a little better.', 'good'); }
+      } else { g.s.burnMin = Math.floor((g.s.burnMin ?? 0) / 2); g.log('The pitch soothes the burn.', 'good'); }
+    }, g.count('pitch') < 1 ? 'Needs spruce pitch (collect it from a spruce)' : undefined));
+  }
+  return out;
+}
+
+export function treat(g: Game): void {
+  const v = g.s.survivor;
+  if (g.s.exit || g.atLimit() || !g.canTreat()) return;
+  const done = g.advance(15, 1);
+  if (g.s.exit || done < 15) return;
+  g.s.inv.firstaid -= 1;
+  if (v.cut >= 0) { v.cut = -1; g.log('Cleaned and dressed the wound.', 'good'); }
+  else if ((g.s.burnMin ?? 0) > 0 && v.illnessMin <= 0) { g.s.burnMin = Math.floor(g.s.burnMin! / 4); g.log('You dress the burn. It feels much better.', 'good'); }
+  else if (g.s.frostbite > 0 && v.illnessMin <= 0) {
+    g.s.frostbite = Math.max(0, g.s.frostbite - 1440);
+    g.log(g.s.frostbite ? 'You rewarm and dress your frostbitten toes. They will need warmth to finish healing.' : 'You dress your toes. The frostbite is healing well.', 'good');
+  }
+  else { v.illnessMin = Math.floor(v.illnessMin / 3); g.log('Took medicine from the first-aid kit. You feel a bit better.', 'good'); }
+}
+
+  /** Is there anything the first-aid kit can help with? */
+export function canTreat(g: Game): boolean {
+  const v = g.s.survivor;
+  return g.count('firstaid') >= 1 && (v.cut >= 0 || v.illnessMin > 0 || g.s.frostbite > 0 || (g.s.burnMin ?? 0) > 0);
+}

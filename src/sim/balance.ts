@@ -75,3 +75,8 @@ export const SHELTER_HOLD = { aframe: [150, 8], cabin: [300, 12] } as Record<str
 export const WEAR_SNOW = 20;                  // wear per snowy day (A-frame, cabin)
 export const WEAR_DAY = 5;
 export const WEAR_STORM_RISK = 60;            // neglected shelters past this can be damaged by storms
+
+/** Rough odds in words, for action labels. */
+export function oddsWord(p: number): string {
+  return p >= 0.35 ? 'good' : p >= 0.2 ? 'fair' : p >= 0.1 ? 'slow' : 'poor';
+}
