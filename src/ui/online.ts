@@ -254,8 +254,10 @@ export class ChallengeSession {
     if (now < this.info.startsAt) return;
     const me = this.myRow();
     const w = decideWinners(this.players.map((p) => (p.userId === me.userId ? me : p)), now, this.info.startsAt, this.info.endsAt);
-    if (!w.length) return;
-    if (w.every((p) => p.status === 'won') && !w.some((p) => p.userId === me.userId)) { this.settled = true; return; }
+    // At the deadline the server evacuates whoever is still out, even when nobody can win (issue #15).
+    const tidy = now >= this.info.endsAt && this.players.some((p) => p.status === 'in');
+    if (!w.length && !tidy) return;
+    if (w.length && w.every((p) => p.status === 'won') && !w.some((p) => p.userId === me.userId) && !tidy) { this.settled = true; return; }
     // Make sure the server has our latest time, then let it settle (for whoever the winner is).
     this.claiming = true;
     void (async () => {
@@ -271,6 +273,8 @@ export class ChallengeSession {
         const rows = await this.backend.players(this.info.code).catch(() => null);
         if (rows) this.players = rows;
         if (mine || rows?.some((p) => p.status === 'won')) this.settled = true;
+        // With no possible winner, one claim after the deadline is all it takes (it only tidies up).
+        if (!w.length || (rows && Date.now() >= this.info.endsAt && !rows.some((p) => p.status === 'in'))) this.settled = true;
         this.onChange?.();
       } catch { /* try again on the next refresh */ }
       this.claiming = false;

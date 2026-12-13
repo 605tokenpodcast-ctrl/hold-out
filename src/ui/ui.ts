@@ -7,7 +7,7 @@ import { MAP_W, MAP_H } from '../sim/world';
 import { WorldScene } from '../game/WorldScene';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
 import { getBackend } from '../net';
-import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinners, rank, practiceSeed, shownCode } from '../net/backend';
+import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinners, rank, practiceSeed, shownCode, lobbyClaim } from '../net/backend';
 import { albumHtml, paintAlbum } from './photos';
 import { sound } from './sound';
 import { drawEndCard, shareCard, type CardExtras } from './endcard';
@@ -314,7 +314,9 @@ export class Ui {
     // Anyone in the challenge can confirm a winner the rules have already decided.
     const winners = decideWinners(players, now, ci.startsAt, ci.endsAt);
     const settled = winners.length > 0 && winners.every((p) => p.status === 'won');
-    if (me && winners.length && (!settled || (closed && players.some((p) => p.status === 'in')))) {
+    const claim = lobbyClaim(players, me, now, ci);
+    if (claim && !lobbyClaims.has(code)) {
+      if (claim === 'tidy') lobbyClaims.add(code); // once per visit: it only tidies up
       void b.claimWin(code).then(() => { if (this.root.contains(t)) void this.showLobby(code); }).catch(() => {});
     }
     const myRun = me ? (loadSave(code) ?? null) : null;
@@ -915,6 +917,9 @@ const RECIPE_HELP = `<ul class="small">
 
 const WORDS_A = ['lynx', 'loon', 'pike', 'birch', 'spruce', 'otter', 'raven', 'moose', 'wolf', 'cedar', 'frost', 'ember'];
 const WORDS_B = ['lake', 'ridge', 'bay', 'creek', 'point', 'hollow', 'narrows', 'island', 'falls', 'cove'];
+/** Challenges this page already asked the server to tidy up after the deadline. */
+const lobbyClaims = new Set<string>();
+
 function randomCode(): string {
   return `${WORDS_A[Math.floor(Math.random() * WORDS_A.length)]}-${WORDS_B[Math.floor(Math.random() * WORDS_B.length)]}-${Math.floor(Math.random() * 90 + 10)}`;
 }

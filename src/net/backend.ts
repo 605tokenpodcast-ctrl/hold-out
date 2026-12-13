@@ -119,6 +119,19 @@ export function shownCode(s: { challenge?: string; seedText: string }): string {
   return s.challenge ?? (s.seedText.startsWith(PRACTICE_PREFIX) ? s.seedText.slice(PRACTICE_PREFIX.length) : s.seedText);
 }
 
+/**
+ * Should a member looking at the lobby ask the server to settle? 'win' when the rules have decided a
+ * winner the server hasn't marked yet; 'tidy' when the week is over and someone is still listed as
+ * out there, winner or not (issue #15).
+ */
+export function lobbyClaim(players: PlayerRow[], me: PlayerRow | null, now: number, info: Pick<ChallengeInfo, 'startsAt' | 'endsAt'>): 'win' | 'tidy' | null {
+  if (!me) return null;
+  const winners = decideWinners(players, now, info.startsAt, info.endsAt);
+  if (now >= info.endsAt && players.some((p) => p.status === 'in')) return 'tidy';
+  if (winners.length && !winners.every((p) => p.status === 'won')) return 'win';
+  return null;
+}
+
 export const MAX_PLAYERS = 12;
 
 /** Lowest free drop point. */

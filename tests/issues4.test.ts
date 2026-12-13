@@ -92,6 +92,41 @@ describe('issue #15: deadline and win settling', () => {
     ss.close();
   });
 
+  it('through the game session: solo and nobody-played challenges end with nobody still out there', async () => {
+    const { ChallengeSession } = await import('../src/ui/online');
+    const { LocalBackend } = await import('../src/net/local');
+    for (const players of [['Ann'], ['Ann', 'Bob']]) {
+      const b = new LocalBackend();
+      localStorage.clear();
+      const c = await b.createChallenge('Week', Date.now() - 2 * D, 7, false);
+      let me: PlayerRow | null = null;
+      for (const name of players) { const r = await b.join(c.code, name); me ??= r; }
+      const info = { ...c };
+      const g = new Game(newGame(info.seedText, me!.slot, STRATEGY_KITS.fisher));
+      if (players.length === 1) g.realTick(3000, false); // the solo player did play
+      const ss = new ChallengeSession(b, info, me!, g);
+      await ss.refresh(); await ss.report(true); for (let i = 0; i < 5; i++) await tick();
+      info.endsAt = Date.now() - 1; // the week ends, for the game and the server
+      const db = JSON.parse(localStorage.getItem('holdout.localdb')!); db.challenges[c.code].endsAt = info.endsAt; localStorage.setItem('holdout.localdb', JSON.stringify(db));
+      ss.applyLimits(); await ss.refresh(); for (let i = 0; i < 5; i++) await tick();
+      ss.applyLimits(); for (let i = 0; i < 5; i++) await tick();
+      expect((await b.players(c.code)).filter((p) => p.status === 'in')).toEqual([]);
+      ss.close();
+    }
+  });
+
+  it('the lobby asks the server to tidy up a finished week with nobody able to win', async () => {
+    const { lobbyClaim } = await import('../src/net/backend');
+    const info = { startsAt: Date.now() - 9 * D, endsAt: Date.now() - D };
+    expect(lobbyClaim([row('ann', 3000, 'in', 0)], row('ann', 3000, 'in', 0), Date.now(), info)).toBe('tidy');
+    expect(lobbyClaim([row('ann', 0, 'in', 0), row('bob', 0, 'in', 1)], row('bob', 0, 'in', 1), Date.now(), info)).toBe('tidy');
+    expect(lobbyClaim([row('ann', 0, 'evac', 0), row('bob', 0, 'evac', 1)], row('bob', 0, 'evac', 1), Date.now(), info)).toBeNull();
+    expect(lobbyClaim([row('ann', 3000, 'in', 0)], null, Date.now(), info)).toBeNull();
+    const live = { startsAt: Date.now() - D, endsAt: Date.now() + D };
+    expect(lobbyClaim([row('ann', 3000, 'in', 0), row('bob', 1000, 'medical', 1)], row('bob', 1000, 'medical', 1), Date.now(), live)).toBe('win');
+    expect(lobbyClaim([row('ann', 3000, 'in', 0), row('bob', 4000, 'in', 1)], row('bob', 4000, 'in', 1), Date.now(), live)).toBeNull();
+  });
+
   it('LocalBackend: at the deadline nobody stays out there, even with no possible winner', async () => {
     const { LocalBackend } = await import('../src/net/local');
     const b = new LocalBackend();
