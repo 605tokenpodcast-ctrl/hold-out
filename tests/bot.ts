@@ -2,7 +2,16 @@ import { Game, newGame, Action } from '../src/sim/game';
 import { WorldObject } from '../src/sim/world';
 
 /** A simple, sensible bot player used to sanity-check balance. */
-export function playBot(seed: string, slot: number, kit: string[], maxDays = 60) {
+/** How the bot gets its food and spends its time. */
+export type Strategy = 'fisher' | 'trapper' | 'hunter' | 'comfort';
+export const STRATEGY_KITS: Record<Strategy, string[]> = {
+  fisher: ['axe', 'saw', 'knife', 'pot', 'line', 'net', 'tarp', 'paracord', 'bag', 'trailmix'],
+  trapper: ['axe', 'saw', 'knife', 'pot', 'line', 'snare', 'tarp', 'paracord', 'salt', 'trailmix'],
+  hunter: ['axe', 'saw', 'knife', 'pot', 'line', 'bow', 'tarp', 'paracord', 'salt', 'trailmix'],
+  comfort: ['axe', 'saw', 'knife', 'pot', 'line', 'net', 'tarp', 'bag', 'cards', 'pemmican'],
+};
+
+export function playBot(seed: string, slot: number, kit: string[], maxDays = 60, strategy: Strategy = 'fisher') {
   const g = new Game(newGame(seed, slot, kit));
   const home = { x: g.s.x, y: g.s.y };
   // Camp on the shore, on a land tile right beside the water.
@@ -50,6 +59,15 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60)
     if (a && !a.disabled) { a.run(); return true; }
     return false;
   };
+  /** A tile of the given kind, at least minDist from home, nearest first. */
+  const nearestTile = (ok: (t: number) => boolean, minDist: number): [number, number] | null => {
+    let best: [number, number] | null = null, bd = 99;
+    for (let y = Math.floor(home.y) - 14; y < home.y + 14; y++) for (let x = Math.floor(home.x) - 14; x < home.x + 14; x++) {
+      const d = Math.hypot(x - home.x, y - home.y);
+      if (d >= minDist && d < bd && ok(g.tileAt(x, y)) && !g.s.structures.some((st) => st.x === x && st.y === y)) { bd = d; best = [x, y]; }
+    }
+    return best;
+  };
   const work = () => { goHome(); const a = g.actionsHere().find((x) => x.id === 'work'); if (a) { a.run(); return true; } return false; };
   const fire = () => g.s.structures.find((s) => s.type === 'campfire');
 
@@ -79,8 +97,10 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60)
       g.sleepAction().run();
       continue;
     }
+    // Comfort: evenings by the fire, nothing strenuous.
+    if (strategy === 'comfort' && h >= 17 && f.fuel > 60) { goHome(); g.realTick(60, false); continue; }
     // Eat and drink.
-    if (v.stomach < 1500) {
+    if (v.stomach < (strategy === 'comfort' ? 2000 : 1500)) {
       find('cook')?.run();
       for (let n = 0; n < 4 && g.s.survivor.stomach < 2200; n++)
         for (const k of ['fish_cooked', 'meat_cooked', 'fish_dried', 'meat_dried', 'bannock', 'berries', 'roots', 'trailmix', 'pemmican', 'bars']) if (g.count(k) > 0) { g.eat(k); break; }
@@ -115,6 +135,34 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60)
     }
     // Wood stock.
     if (g.count('log') < 10) { harvest(['spruce', 'birch'], 'fell'); continue; }
+    // Food: a carcass to pack out first.
+    const cc = g.s.carcass;
+    if (cc) {
+      goTo(cc.x + 0.5, cc.y + 0.5); find('haul')?.run(); goHome();
+      if (g.count('meat_raw') > 0) { find('smoke')?.run(); find('salt')?.run(); find('cook')?.run(); }
+      continue;
+    }
+    // Trapper: keep snares set in the woods and check them each day.
+    if (strategy === 'trapper') {
+      const snares = g.s.structures.filter((st) => st.type === 'snare' && st.result !== 'lost');
+      if (snares.length < 5 && g.s.gear.snarewire > 0) {
+        const spot = nearestTile((t) => t === 4, 3 + snares.length);
+        if (spot) { goTo(spot[0] + 0.5, spot[1] + 0.5); const a = g.buildOptions().find((b) => b.id === 'build-snare' && !b.disabled); if (a) { a.run(); goHome(); continue; } }
+      }
+      const due = snares.find((st) => st.built && g.s.minute - st.lastCheck > 720);
+      if (due && h >= 7 && h < 17) {
+        goTo(due.x + 0.5, due.y + 0.5);
+        find('check')?.run();
+        find('bait')?.run();
+        goHome();
+        continue;
+      }
+    }
+    // Hunter: dawn and dusk in the woods.
+    if (strategy === 'hunter' && ((h >= 6 && h < 9) || (h >= 16 && h < 19))) {
+      const spot = nearestTile((t) => t === 4, 6);
+      if (spot) { goTo(spot[0] + 0.5, spot[1] + 0.5); const a = find('hunt'); if (a) a.run(); goHome(); if (a) continue; }
+    }
     // Food: fish.
     const water = g.waterNear();
     if (find('fish') || (g.lakeFrozen() && !g.iceHoleNear())) {
@@ -141,6 +189,6 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60)
     g.realTick(60, false);
   }
   const avg = (from: number, to: number) => { const xs = moraleByDay.slice(from, to + 1).flat(); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN; };
-  return { game: g, morale14to21: avg(14, 21), shelters: g.s.structures.filter(s=>s.built).map(s=>s.type).join('/'), days: g.survivedMinutes() / 1440, exit: g.s.exit?.reason ?? 'still in', fish: g.s.stats.fishCaught, lost: g.s.survivor.startWeight - g.s.survivor.weight };
+  return { game: g, strategy, food: { fish: g.s.stats.fishCaught, game: g.s.stats.gameCaught, kcal: g.s.stats.kcalGathered }, morale14to21: avg(14, 21), shelters: g.s.structures.filter(s=>s.built).map(s=>s.type).join('/'), days: g.survivedMinutes() / 1440, exit: g.s.exit?.reason ?? 'still in', fish: g.s.stats.fishCaught, lost: g.s.survivor.startWeight - g.s.survivor.weight };
 }
 

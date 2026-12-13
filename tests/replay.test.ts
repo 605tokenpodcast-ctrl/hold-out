@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { playBot } from './bot';
+import { playBot, STRATEGY_KITS } from './bot';
 import { replay, setupOf, verifySave, fingerprint } from '../src/sim/replay';
 import { Game } from '../src/sim/game';
 import { newGame } from '../src/sim/state';
 
 describe('run replay (code review #5: cheating limits)', () => {
   it('a whole bot run replays to the exact same state', () => {
-    const r = playBot('replay-a', 2, ['axe', 'ferro', 'pot', 'line', 'tarp', 'sleeping', 'saw', 'knife', 'net', 'snare'], 40);
+    const r = playBot('replay-a', 2, STRATEGY_KITS.trapper, 40);
     const s = r.game.s;
     expect(s.inputs!.length).toBeGreaterThan(50);
     const again = replay(setupOf(s), s.inputs!);
@@ -18,7 +18,7 @@ describe('run replay (code review #5: cheating limits)', () => {
   }, 60_000);
 
   it('catches a hand-edited save', () => {
-    const r = playBot('replay-b', 1, ['axe', 'ferro', 'pot', 'line', 'tarp', 'sleeping', 'saw', 'knife', 'net', 'snare'], 12);
+    const r = playBot('replay-b', 1, STRATEGY_KITS.trapper, 12);
     const s = structuredClone(r.game.s);
     s.survivor.weight += 15;
     expect(verifySave(s).ok).toBe(false);
@@ -52,7 +52,7 @@ import { judge } from '../src/sim/replay';
 import { joinChunks, withInputs, serverSave } from '../src/net/backend';
 
 describe('replay checks on the board', () => {
-  const r = playBot('judge', 3, ['axe', 'ferro', 'pot', 'line', 'tarp', 'sleeping', 'saw', 'knife', 'net', 'snare'], 20);
+  const r = playBot('judge', 3, STRATEGY_KITS.trapper, 20);
   const s = r.game.s;
   const claim = { status: s.exit?.kind ?? 'in', survivedMin: r.game.survivedMinutes(), weightLost: Math.round((s.survivor.startWeight - s.survivor.weight) * 10) / 10 };
   it('an honest claim checks out, even if the board lags behind', () => {
