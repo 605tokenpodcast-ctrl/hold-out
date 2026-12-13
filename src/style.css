@@ -189,3 +189,5 @@ body.touch .prompt span[data-k] { padding: 4px 2px; }
 .form label.check { justify-content: flex-start; gap: 8px; font-size: 0.9rem; }
 .blind-count { font-size: 1.3rem; margin: 6px 0; }
 .feed b { color: var(--ink); }
+.confirm { margin: 4px 0 8px; padding: 6px 8px; border: 1px solid var(--warn); border-radius: 6px; }
+.confirm p { margin: 0 0 6px; }

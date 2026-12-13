@@ -64,10 +64,13 @@ describe('issue #8: medic check-ins', () => {
     const old = JSON.parse(JSON.stringify(g.s)) as Any; delete old.nextCheckinDay; old.lastCheckinDay = 9;
     expect(new Game(old).s.nextCheckinDay).toBe(13);
   });
-  it('a surprise check-in comes when weight loss crosses 20%', () => {
+  it('crossing 20% weight loss books an extra check-in for the next day (issue #10: never the same minute)', () => {
     const g = new Game(newGame('chk3', 0, []));
+    g.s.nextCheckinDay = 9;
     g.s.survivor.weight = g.s.survivor.startWeight * 0.79;
     (g as Any).checkExits();
-    expect(g.s.log.some((e) => e.text.includes('unscheduled check-in'))).toBe(true);
+    expect(g.s.log.some((e) => e.text.includes('extra check-in'))).toBe(true);
+    expect(g.s.pendingCheckinDay).toBe(2);
+    expect(g.s.nextCheckinDay).toBe(9);
   });
 });

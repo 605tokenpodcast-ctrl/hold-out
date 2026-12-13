@@ -20,13 +20,13 @@ export const KIT: KitItem[] = [
 
   { id: 'pot', name: 'Cooking pot', category: 'Fire and cooking', desc: 'Boil water safely and make stews (+10% calories from food).' },
   { id: 'pan', name: 'Frying pan', category: 'Fire and cooking', desc: 'Cooks fish and meat quickly. Cooking boosts morale.' },
-  { id: 'ferro2', name: 'Spare ferro rod', category: 'Fire and cooking', desc: 'Fires light first time, even when damp.' },
-  { id: 'matches', name: 'Waterproof matches', category: 'Fire and cooking', desc: 'A box of 30. Fast fire starts (5 min instead of 15) until they run out.' },
+  { id: 'ferro2', name: 'Spare ferro rod', category: 'Fire and cooking', desc: 'Sparks catch far more often in wet or windy weather.' },
+  { id: 'matches', name: 'Waterproof matches', category: 'Fire and cooking', desc: 'A box of 30. Fast fire starts (5 min instead of 15) that almost never fail in rain, snow or wind, until they run out.' },
 
   { id: 'line', name: 'Fishing line and hooks', category: 'Food getting', desc: 'Comes with 10 hooks; snags will take some. Fish from shore or through an ice hole.' },
   { id: 'net', name: 'Gill net', category: 'Food getting', desc: 'Set it in open water and check it daily. Stops working once the lake freezes.' },
-  { id: 'bow', name: 'Bow and arrows', category: 'Food getting', desc: 'Hunt grouse, and with luck a deer or moose.' },
-  { id: 'snare', name: 'Snare wire', category: 'Food getting', desc: 'Wire for 8 snares (up to 6 set at once) for rabbits and squirrels.' },
+  { id: 'bow', name: 'Bow and arrows', category: 'Food getting', desc: 'Hunt grouse and ptarmigan. Follow fresh tracks at dawn or dusk for a shot at a deer or moose.' },
+  { id: 'snare', name: 'Snare wire', category: 'Food getting', desc: 'Wire for 8 snares (up to 6 set at once) for rabbits, squirrels and, in winter, snowshoe hares. Set them in cover and bait them.' },
   { id: 'slingshot', name: 'Slingshot', category: 'Food getting', desc: 'Hunt grouse and squirrels.' },
 
   { id: 'tarp', name: 'Tarp', category: 'Shelter', desc: 'Instant lean-to shelter, and a waterproof roof for any build.' },
@@ -41,7 +41,7 @@ export const KIT: KitItem[] = [
   { id: 'trailmix', name: 'Trail mix (2 lb)', category: 'Food', desc: '4,000 calories.' },
   { id: 'pemmican', name: 'Pemmican (1.5 lb)', category: 'Food', desc: '4,500 calories, very dense.' },
   { id: 'flour', name: 'Flour (2 lb)', category: 'Food', desc: '3,300 calories, must be cooked as bannock at a fire.' },
-  { id: 'salt', name: 'Salt', category: 'Food', desc: 'Salted fish and meat keep twice as long.' },
+  { id: 'salt', name: 'Salt', category: 'Food', desc: 'Enough to salt-cure 8 batches of fish or meat: cured food never spoils, is safe to eat cold and doesn\'t draw the bear. Fresh food also keeps twice as long.' },
   { id: 'bars', name: 'Energy bars', category: 'Food', desc: '2,500 calories.' },
 
   { id: 'harmonica', name: 'Harmonica', category: 'Comfort', desc: 'Play for 30 min to lift morale.' },
@@ -75,6 +75,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
   spear: { name: 'Fishing spear' },
   snowshoes: { name: 'Snowshoes' },
   firstaid: { name: 'First-aid uses' },
+  pitch: { name: 'Spruce pitch' },
 
   fish_raw: { name: 'Raw fish', food: { raw: true, spoils: true, risky: 0.15 } },
   fish_cooked: { name: 'Cooked fish', food: { spoils: true } },
@@ -82,6 +83,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
   meat_raw: { name: 'Raw meat', food: { raw: true, spoils: true, risky: 0.25 } },
   meat_cooked: { name: 'Cooked meat', food: { spoils: true } },
   meat_dried: { name: 'Jerky', food: {} },
+  salted: { name: 'Salt-cured fish and meat', food: {} },
   berries: { name: 'Berries', food: { spoils: true } },
   mushrooms: { name: 'Mushrooms', food: { spoils: true, risky: 0.12 } },
   roots: { name: 'Cattail roots', food: { spoils: true } },

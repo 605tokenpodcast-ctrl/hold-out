@@ -41,7 +41,24 @@ export interface Structure {
   built: boolean;
   fuel: number; // campfire minutes of fuel left
   lastCheck: number; // snares and nets
+  /** Campfire: minutes the coals stay hot after the flames die. */
+  coals?: number;
+  /** A-frame/cabin: snow load and gaps in the chinking, 0..100. */
+  wear?: number;
+  /** Shelter lashed down with cordage against storms. */
+  lashed?: boolean;
+  /** A-frame/cabin: holds the fire's heat until this minute. */
+  warmUntil?: number;
+  /** Gill net: weed and slime that cut the catch until it's mended. */
+  foul?: number;
+  /** Snare: baited for the next check. */
+  baited?: boolean;
+  /** Snares and nets: what the last check found. */
+  result?: 'empty' | 'caught' | 'lost';
 }
+
+/** What's left of a big-game kill at the place it fell. */
+export interface Carcass { x: number; y: number; kcal: number; kind: string }
 
 export interface LogEntry { minute: number; text: string; tone?: 'good' | 'bad' | 'warn' | 'radio' }
 
@@ -77,7 +94,7 @@ export interface GameState {
   exit: Exit | null;
   rng: number;
   lastDay: number;
-  dayFlags: { day: number; used: string[]; kcalEaten: number; events: string[] };
+  dayFlags: { day: number; used: string[]; kcalEaten: number; events: string[]; reps?: Record<string, number> };
   realMsPlayed: number;
   /** Online challenge code, if this run is part of one. */
   challenge?: string;
@@ -100,6 +117,18 @@ export interface GameState {
   stormDays?: number;
   /** Minutes until a burn has healed. */
   burnMin?: number;
+  /** Shared-luck attempt counters for today (issue #14): same seed, place and attempt = same result for everyone. */
+  luck?: Record<string, number>;
+  /** Day of an extra medic check-in called after a warning (never the same minute as the warning). */
+  pendingCheckinDay?: number;
+  /** Calories eaten yesterday (a well-fed day eases hunger fatigue). */
+  yesterdayKcal?: number;
+  /** A big-game kill still lying in the woods. */
+  carcass?: Carcass | null;
+  /** Fresh tracks you last noticed: fog chunk and day. */
+  tracks?: { chunk: number; day: number } | null;
+  /** Game is spooked by your noise until this minute (felling trees, chopping). */
+  noiseUntil?: number;
 }
 
 /** Fills in fields added after a save was made (no version bump needed). */
@@ -111,7 +140,16 @@ export function fillDefaults(s: GameState) {
   s.stormDays ??= 0;
   s.burnMin ??= 0;
   s.nextCheckinDay ??= s.lastCheckinDay + 4;
+  g.salt ??= s.kit.includes('salt') ? SALT_CURES : 0;
+  s.luck ??= {};
+  s.pendingCheckinDay ??= 0;
+  s.yesterdayKcal ??= 0;
+  s.carcass ??= null;
+  s.tracks ??= null;
+  s.noiseUntil ??= 0;
 }
+/** Salt-cure batches in the bag of salt. */
+export const SALT_CURES = 8;
 export const FOG_CHUNK = 4;
 
 /** Brings older saves up to date instead of throwing them away. */
@@ -148,6 +186,7 @@ function startingGear(kit: string[]): Record<string, number> {
     nets: kit.includes('net') ? 1 : 0,
     edge: 100,
     tarp: kit.includes('tarp') ? 100 : 0,
+    salt: kit.includes('salt') ? SALT_CURES : 0,
   };
 }
 

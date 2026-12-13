@@ -38,10 +38,20 @@ On a computer:
 
 ## How a run ends
 
-- **Medical check-ins** every 3-5 days (unpredictable), plus surprise check-ins when you cross 20% weight loss or hit rock bottom. Too many red flags means a pull: big weight loss, sickness, an infected wound, frostbite, very low morale, or being too cold.
+- **Medical check-ins** every 3-5 days (unpredictable), plus an extra check-in the day after you cross 20% weight loss or hit rock bottom. Too many red flags means a pull: big weight loss, sickness, an infected wound, frostbite, very low morale, or being too cold.
 - **Psych pull** after about 18 hours at rock-bottom morale.
 - **Evacuation** for things that would kill you (falling through ice, a bear charge, severe hypothermia).
 - **Winning**: whoever survives the most days wins (a tie goes to less weight lost, and an exact tie means co-winners). It's settled early once everyone else is out, or at the end of the week, when anyone still out there is evacuated.
+
+## Survival notes
+
+- **Body**: work slows as you lose weight (10%, 15%, 20%), and a day of 2,500+ calories wins some of it back. Work in the dark with no fire is slower and riskier.
+- **Mind**: isolation bites hardest in weeks two and three, then you settle into a rhythm. Repeating the same chore all day, and long evenings with nothing to do, wear you down. Comfort items help.
+- **Fire**: a dead fire leaves coals for 90 minutes: you can still cook and boil on them, or blow them back to life with a stick. Matches almost never fail; the ferro rod struggles in wet and wind.
+- **Shelter**: a fire inside an A-frame or cabin burns slower, and the walls hold heat after it dies. Snow load wears them down: clear and re-chink with moss, or a storm can damage them. Cordage lashes a shelter down against storms.
+- **Food**: snares need cover and work better baited and spread out; in winter they catch snowshoe hares. Nets fish best in deep water and foul with use (mend with cordage). Days 22-26 the ice is thin: with an axe you can chop a hole from the shore, at a risk. Hunting needs fresh tracks, dawn or dusk light, and quiet. A deer or moose has to be hauled out in trips and smoked in batches before scavengers get it. Salt cures food so it keeps and doesn't draw the bear.
+- **Field medicine**: spruce pitch or a boiled-water wash for cuts and burns, spruce tea for a sick stomach, once the first-aid kit runs out.
+- **Fair luck online**: fish, hunt, snare and net results come from the challenge seed, the day, the place and the attempt number, so everyone gets the same chances at the same spot.
 
 ## Online challenges
 

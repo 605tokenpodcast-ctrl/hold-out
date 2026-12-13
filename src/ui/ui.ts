@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { Game, GameState, LogEntry, Action, newGame, STOMACH_MAX, START_MINUTE, migrateSave, FOG_CHUNK } from '../sim/game';
+import type { Structure } from '../sim/state';
 import { KIT, KIT_SIZE, ISSUED, RESOURCES, KitCategory, SHELTER_TYPES, recipe, StructureType } from '../sim/data';
 import { dayOf, hourOf, phaseOf, iceState, snowCover } from '../sim/climate';
 import { MAP_W, MAP_H } from '../sim/world';
@@ -48,7 +49,21 @@ function gearLine(g: Game): string {
   if (g.has('paracord') || g.has('rope')) parts.push(`${g.s.gear.cord} cordage left on the ${g.has('paracord') ? 'paracord' : 'rope'}`);
   if (g.has('axe') || g.has('saw') || g.has('hatchet')) parts.push(`blade ${g.s.gear.edge}% sharp`);
   if (g.has('tarp')) parts.push(`tarp ${g.s.gear.tarp}%`);
+  if (g.has('salt')) parts.push(`salt for ${g.s.gear.salt} more cures`);
   return parts.length ? `<p class="small">Supplies: ${parts.join(' · ')}</p>` : '';
+}
+/** Minimap colours (issue #13): each kind of thing has its own, and traps show whether they're ready. */
+export const MARKERS: Record<string, string> = {
+  fire: '#ffb02e', fireOut: '#8a5a2a', coals: '#d8662a', shelter: '#ff5a3a', rack: '#d9a066', cache: '#b48cff',
+  snareReady: '#c8ff5a', snareWaiting: '#6f8f3a', snareLost: '#7a7a7a', netReady: '#5ae0ff', netWaiting: '#2f7f99',
+};
+function markerColor(st: Structure, minute: number): string {
+  if (st.type === 'campfire') return st.fuel > 0 ? MARKERS.fire : (st.coals ?? 0) > 0 ? MARKERS.coals : MARKERS.fireOut;
+  if (SHELTER_TYPES.includes(st.type)) return MARKERS.shelter;
+  const ready = minute - st.lastCheck >= 720;
+  if (st.type === 'snare') return st.result === 'lost' ? MARKERS.snareLost : ready ? MARKERS.snareReady : MARKERS.snareWaiting;
+  if (st.type === 'gillnet') return ready ? MARKERS.netReady : MARKERS.netWaiting;
+  return st.type === 'rack' ? MARKERS.rack : MARKERS.cache;
 }
 const WEATHER_ICON: Record<string, string> = { clear: '☀', overcast: '☁', rain: '🌧', wind: '💨', snow: '❄', blizzard: '🌨' };
 
@@ -348,7 +363,7 @@ export class Ui {
           <div class="phase" id="phase"></div>
         </div>
         <div class="vitals" id="vitals"></div>
-        <canvas class="minimap" id="minimap" width="${MAP_W}" height="${MAP_H}" title="Map (M to hide)"></canvas>
+        <canvas class="minimap" id="minimap" width="${MAP_W}" height="${MAP_H}" title="Map (M to hide). Orange: fire. Red: shelter. Green: snares, bright when ready to check, grey if wrecked. Blue: net, bright when ready. Purple: cache. Tan: smoking rack. Pink cross: a kill to haul out."></canvas>
         <div class="log" id="log"></div>
         <div class="prompt" id="prompt"></div>
         <div class="limit hidden" id="limit"></div>
@@ -441,7 +456,8 @@ export class Ui {
       $('#camp').textContent = d < 2.5 ? 'At camp' : `Camp: ${Math.round(d * 10)} m ${dir}`;
     } else $('#camp').textContent = '';
     const ice = iceState(g.day);
-    $('#phase').textContent = `${phaseOf(g.day)}${ice === 'thin' ? ' · thin ice!' : ice === 'solid' ? ' · lake frozen' : ''}`;
+    const freezeIn = 22 - g.day;
+    $('#phase').textContent = `${phaseOf(g.day)}${ice === 'thin' ? ' · thin ice!' : ice === 'solid' ? ' · lake frozen' : freezeIn <= 3 ? ` · lake freezes in ~${freezeIn} day${freezeIn === 1 ? '' : 's'}` : ''}`;
     const lost = v.startWeight - v.weight;
     const bars: [string, number, string, boolean][] = [
       ['Body heat', (v.core - 86) / (98.6 - 86), `${v.core.toFixed(1)} °F`, v.core < 95],
@@ -510,10 +526,13 @@ export class Ui {
     ctx.fillStyle = '#10151a';
     for (let cy = 0; cy < MAP_H; cy += FOG_CHUNK) for (let cx = 0; cx < MAP_W; cx += FOG_CHUNK) if (!g.isExplored(cx, cy)) ctx.fillRect(cx, cy, FOG_CHUNK, FOG_CHUNK);
     for (const st of g.s.structures) {
-      ctx.fillStyle = st.type === 'campfire' ? (st.fuel > 0 ? '#ffb02e' : '#8a5a2a') : SHELTER_TYPES.includes(st.type) ? '#ff5a3a' : '#ffd27a';
+      ctx.fillStyle = markerColor(st, g.s.minute);
       const r = st.type === 'campfire' || SHELTER_TYPES.includes(st.type) ? 3 : 2;
       ctx.fillRect(st.x - (r >> 1), st.y - (r >> 1), r, r);
     }
+    // A kill still lying in the woods.
+    const cc = g.s.carcass;
+    if (cc) { ctx.fillStyle = '#ff2d55'; ctx.fillRect(cc.x - 1, cc.y, 3, 1); ctx.fillRect(cc.x, cc.y - 1, 1, 3); }
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(Math.floor(g.s.x) - 1, Math.floor(g.s.y) - 1, 3, 3);
     ctx.fillStyle = '#e0302a';
@@ -722,6 +741,9 @@ export class Ui {
     return `<details class="recipes"><summary>Recipes</summary>${RECIPE_HELP}</details>`;
   }
 
+  /** Raw food the player tapped while a fire is close: ask before eating it raw. */
+  private rawConfirm: string | null = null;
+
   renderPack() {
     const g = this.game!;
     const panel = $('#panel');
@@ -731,7 +753,7 @@ export class Ui {
     const v = g.s.survivor;
     panel.innerHTML = `<h3>Your pack</h3>
       <div class="pack-cols">
-        <div><h4>Food</h4>${foods.length ? foods.map(([k, d]) => `<div class="row"><span>${d.name}</span><span>${Math.floor(inv[k]).toLocaleString()} cal</span><button data-eat="${k}">Eat</button></div>`).join('') : '<p class="small">No food.</p>'}
+        <div><h4>Food</h4>${foods.length ? foods.map(([k, d]) => `<div class="row"><span>${d.name}</span><span>${Math.floor(inv[k]).toLocaleString()} cal</span><button data-eat="${k}">Eat</button></div>${this.rawConfirm === k ? `<div class="confirm"><p class="warnc">${esc(g.rawEatWarning(k) ?? '')}</p><button data-raw-yes="${k}">Eat it raw anyway</button> <button data-raw-no>Cook it first</button></div>` : ''}`).join('') : '<p class="small">No food.</p>'}
           <h4>Water and care</h4>
           <div class="row"><span>Clean water</span><span>${g.count('water')} L</span><button id="drink" ${g.count('water') < 1 ? 'disabled' : ''}>Drink</button></div>
           <div class="row"><span>First-aid kit</span><span>${g.count('firstaid')} uses</span><button id="treat" ${g.canTreat() ? '' : 'disabled'}>Treat</button></div>
@@ -741,7 +763,13 @@ export class Ui {
           ${gearLine(g)}
         </div>
       </div><p class="small">Time is paused while your pack is open.</p>`;
-    panel.querySelectorAll<HTMLButtonElement>('[data-eat]').forEach((b) => b.addEventListener('click', () => { g.eat(b.dataset.eat!); this.save(); this.renderPack(); }));
+    panel.querySelectorAll<HTMLButtonElement>('[data-eat]').forEach((b) => b.addEventListener('click', () => {
+      const k = b.dataset.eat!;
+      if (g.rawEatWarning(k) && this.rawConfirm !== k) { this.rawConfirm = k; this.renderPack(); return; }
+      this.rawConfirm = null; g.eat(k); this.save(); this.renderPack();
+    }));
+    panel.querySelectorAll<HTMLButtonElement>('[data-raw-yes]').forEach((b) => b.addEventListener('click', () => { this.rawConfirm = null; g.eat(b.dataset.rawYes!); this.save(); this.renderPack(); }));
+    panel.querySelectorAll<HTMLButtonElement>('[data-raw-no]').forEach((b) => b.addEventListener('click', () => { this.rawConfirm = null; this.closePanel(); this.openPanel('actions'); }));
     $('#drink', panel)?.addEventListener('click', () => { g.drink(); this.save(); this.renderPack(); });
     $('#treat', panel)?.addEventListener('click', () => { g.treat(); this.save(); this.renderPack(); });
     this.addCloser(panel);

@@ -4,17 +4,23 @@
  */
 
 // Morale
-export const ISOLATION_PER_MIN = 0.0016;      // base loss from being alone
-export const ISOLATION_DAY_CAP = 30;          // isolation stops growing after this day
-export const ISOLATION_GROWTH = 1 / 40;       // extra fraction per day until the cap
+export const ISOLATION_PER_MIN = 0.0022;      // base loss from being alone
+/** Isolation bites harder through the second and third weeks, then you settle into a rhythm (issue #10). */
+export function isolation(day: number): number {
+  const peak = 14, high = 2.0, settled = 0.5, settleDays = 10;
+  if (day <= peak) return 1 + (high - 1) * (day / peak);
+  return Math.max(settled, high - (high - settled) * ((day - peak) / settleDays));
+}
 export const RESOLVE_DAMPING = 0.4;           // isolation multiplier while resolve lasts
 export const HUNGER_MORALE = 0.0015;          // with an empty stomach
-export const FIRE_MORALE = 0.003;             // awake by a fire
-export const FIRE_EVENING_MORALE = 0.007;     // awake by a fire, sheltered, 6-11 PM
+export const FIRE_MORALE = 0.0025;            // awake by a fire
+export const FIRE_EVENING_MORALE = 0.006;     // awake by a fire, sheltered, 6-11 PM
 export const FROSTBITE_MORALE = 0.0015;
 export const MILESTONE_MORALE = -2;           // days 7, 14, 21, 30
 export const CABIN_FEVER_MORALE = -2;         // per extra day of snow or blizzard
 export const LOW_MORALE_WARN = 20;
+export const FISH_MORALE = 4;                 // first fish of the day (later ones +1)
+export const BIG_FISH_MORALE = 10;            // 8 lb and up
 
 // Medical
 export const CHECKIN_MIN_DAYS = 3;             // scheduled check-ins come 3-5 days apart
@@ -31,3 +37,41 @@ export const FISH_RATE_BY_PHASE = [0.42, 0.32, 0.2, 0.1]; // late fall, first fr
 // Gear wear
 export const EDGE_PER_TREE = 8;               // % sharpness lost per tree felled
 export const TARP_PER_STORM = 35;             // % tarp lost when a storm wrecks the lean-to
+
+// Body and work (issue #10)
+export const THIN_SLOW = [[0.2, 0.4], [0.15, 0.25], [0.1, 0.1]] as const; // [weight lost, extra work time]
+export const REFEED_KCAL = 2500;              // a day this well fed halves the hunger slowdown
+export const DARK_WORK = 1.15;                // work in the dark without a fire
+export const DARK_INJURY = 1.5;               // cut/burn odds in the dark
+export const THIN_INJURY = 1.3;               // ...and at 15%+ weight lost
+export const BOREDOM_FREE = 4;                // the same chore this many times a day is fine
+export const BOREDOM_MORALE = -1;             // each repeat after that
+export const LONELY_NIGHT_FROM = 4;           // evenings alone start to bite from this day
+export const LONELY_NIGHT_CHANCE = 0.25;
+export const LONELY_NIGHT_MORALE = -3;
+
+// Fishing and wildlife (issues #11, #12, #14)
+export const NET_RATE_DEEP = 0.2;             // per fish roll, 3 rolls a check
+export const NET_RATE_SHALLOW = 0.14;
+export const NET_FOUL_PER_CHECK = 0.12;       // catch lost per check until mended
+export const NET_FOUL_FLOOR = 0.35;
+export const NET_THIN_ICE_LAST_DAY = 23;      // a net keeps fishing for the first days of thin ice
+export const SHORE_HOLE_FALL = 0.15;          // chance the shelf ice gives way while chopping from shore
+export const BIG_GAME_TRACKS = 0.1;           // per hunt, with fresh tracks
+export const BIG_GAME_NO_TRACKS = 0.012;
+export const TRACK_DENSITY = 0.14;            // share of fog chunks holding fresh tracks on a given day
+export const CARRY_KCAL = 8000;               // meat you can pack out per trip
+export const SMOKE_BATCH = 6000;              // calories per 4 h smoking batch
+export const SALT_BATCH = 3000;
+export const SNARE_RATE = 0.3;
+export const SNARE_BAIT = 1.6;
+export const SNARE_CROWD = 0.4;               // odds divided by 1 + this per snare within 3 tiles
+
+// Shelter and fire (issue #13)
+export const COAL_MIN = 90;                   // coals stay hot this long after the flames die
+export const COAL_COOK = 1.5;                 // cooking on coals takes this much longer
+export const SHELTER_FUEL = { aframe: 0.75, cabin: 0.6 } as Record<string, number>;
+export const SHELTER_HOLD = { aframe: [150, 8], cabin: [300, 12] } as Record<string, [number, number]>; // [minutes, °F] after the fire dies
+export const WEAR_SNOW = 20;                  // wear per snowy day (A-frame, cabin)
+export const WEAR_DAY = 5;
+export const WEAR_STORM_RISK = 60;            // neglected shelters past this can be damaged by storms
