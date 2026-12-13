@@ -1,19 +1,32 @@
 import { GameState, migrateSave } from '../sim/game';
+import { LogPacker, unpackInputs } from '../sim/pack';
 
 const PRACTICE = 'holdout.save.v1';
 const keyFor = (challenge?: string) => (challenge ? `holdout.save.v1.${challenge}` : PRACTICE);
+
+/** On the device the input log is kept packed (review #6): walking steps take a few characters, not forty. */
+type Stored = Omit<GameState, 'inputs'> & { inputs?: GameState['inputs']; inputsPacked?: string };
 
 export function loadSave(challenge?: string): GameState | null {
   try {
     const raw = localStorage.getItem(keyFor(challenge));
     if (!raw) return null;
-    return migrateSave(JSON.parse(raw));
+    const s = JSON.parse(raw) as Stored;
+    if (s && typeof s.inputsPacked === 'string') {
+      s.inputs = unpackInputs(s.inputsPacked);
+      delete s.inputsPacked;
+    }
+    return migrateSave(s);
   } catch {
     return null;
   }
 }
+
+const packer = new LogPacker();
 export function writeSave(s: GameState) {
-  try { localStorage.setItem(keyFor(s.challenge), JSON.stringify(s)); } catch { /* storage full or blocked */ }
+  const { inputs, ...rest } = s;
+  const stored: Stored = inputs ? { ...rest, inputsPacked: packer.pack(inputs) } : rest;
+  try { localStorage.setItem(keyFor(s.challenge), JSON.stringify(stored)); } catch { /* storage full or blocked */ }
 }
 export function clearSave(challenge?: string) {
   try { localStorage.removeItem(keyFor(challenge)); } catch { /* blocked */ }

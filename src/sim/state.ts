@@ -50,6 +50,8 @@ export interface Structure {
   wear?: number;
   /** Shelter lashed down with cordage against storms. */
   lashed?: boolean;
+  /** A-frame/debris hut: your tarp is stretched over the roof (review #3). */
+  tarped?: boolean;
   /** A-frame/cabin: holds the fire's heat until this minute. */
   warmUntil?: number;
   /** Gill net: weed and slime that cut the catch until it's mended. */
@@ -92,6 +94,8 @@ export interface GameState {
   structures: Structure[];
   nextStructId: number;
   iceHoles: number[];
+  /** When each ice hole (by tile) was last opened or used: in the deep cold an idle one skins over. */
+  iceUsed?: Record<number, number>;
   log: LogEntry[];
   journal: { day: number; text: string }[];
   stats: Stats;
@@ -182,6 +186,7 @@ export function fillDefaults(s: GameState) {
   s.carcass ??= null;
   s.tracks ??= null;
   s.noiseUntil ??= 0;
+  if (!s.iceUsed) { s.iceUsed = {}; for (const h of s.iceHoles) s.iceUsed[h] = s.minute; }
 }
 /** Salt-cure batches in the bag of salt. */
 export const SALT_CURES = 8;

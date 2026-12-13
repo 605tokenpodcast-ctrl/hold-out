@@ -7,4 +7,4 @@
  * balance.ts, the world generator, or the label of an action. tests/version.test.ts fails until you do.
  * Runs saved before versions existed have no marker and count as version 1.
  */
-export const SIM_VERSION = 2;
+export const SIM_VERSION = 3;

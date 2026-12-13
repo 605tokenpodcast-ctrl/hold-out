@@ -6,17 +6,18 @@ import { playBot, STRATEGY_KITS, type Strategy } from './bot';
  * CI writes the table to the job summary (BALANCE_REPORT), so balance changes show up on every push.
  */
 describe('strategies', () => {
-  const seeds = ['alpha', 'bravo', 'charlie', 'delta'];
+  // Catch luck is shared by everyone on a seed (review #1), so the report needs a spread of seeds.
+  const seeds = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'fox', 'golf', 'hotel'];
   const strategies = Object.keys(STRATEGY_KITS) as Strategy[];
   const rows = strategies.map((st) => {
-    const runs = seeds.map((s, i) => playBot(s, i * 3, STRATEGY_KITS[st], 60, st));
+    const runs = seeds.map((s, i) => playBot(s, (i * 5) % 12, STRATEGY_KITS[st], 60, st));
     const avg = (f: (r: (typeof runs)[number]) => number) => runs.reduce((a, r) => a + f(r), 0) / runs.length;
     const exits = runs.map((r) => r.exit.replace(/^(Medical pull: |Emergency evacuation: )/, '').split('.')[0].slice(0, 50));
     return { st, days: avg((r) => r.days), min: Math.min(...runs.map((r) => r.days)), max: Math.max(...runs.map((r) => r.days)), lost: avg((r) => r.lost), morale: avg((r) => r.morale14to21), fish: avg((r) => r.food.fish), game: avg((r) => r.food.game), exits };
   });
 
   it('prints a balance report', async () => {
-    const md = ['### Balance report (bot, 4 seeds each)', '', '| Strategy | Avg days | Range | Lost lb | Morale d14-21 | Fish | Game | How runs ended |', '|---|---|---|---|---|---|---|---|',
+    const md = [`### Balance report (bot, ${seeds.length} seeds each)`, '', '| Strategy | Avg days | Range | Lost lb | Morale d14-21 | Fish | Game | How runs ended |', '|---|---|---|---|---|---|---|---|',
       ...rows.map((r) => `| ${r.st} | ${r.days.toFixed(1)} | ${r.min.toFixed(0)}-${r.max.toFixed(0)} | ${r.lost.toFixed(1)} | ${Number.isNaN(r.morale) ? '-' : r.morale.toFixed(0)} | ${r.fish.toFixed(0)} | ${r.game.toFixed(1)} | ${[...new Set(r.exits)].join('; ')} |`), ''].join('\n');
     console.log(md);
     // Node-only bits, typed loosely so the browser tsconfig doesn't need Node types.

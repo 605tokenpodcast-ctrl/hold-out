@@ -1,11 +1,18 @@
 import { Game, newGame, Action } from '../src/sim/game';
+import type { Structure } from '../src/sim/state';
 import { WorldObject } from '../src/sim/world';
 import { iceState } from '../src/sim/climate';
 import { remedyWait } from '../src/sim/medical';
 
 /** A simple, sensible bot player used to sanity-check balance. */
-/** How the bot gets its food and spends its time. */
+/**
+ * How the bot gets its food and spends its time. Every bot sets a gill net if it brought one,
+ * and builds a smoking rack and a raised cache. The fisher and the trapper, whose food comes in
+ * while they work, also put up a log cabin; the hunter (out at dawn and dusk, fishing between)
+ * and the comfort player (nothing strenuous) make do with the A-frame.
+ */
 export type Strategy = 'fisher' | 'trapper' | 'hunter' | 'comfort';
+const CABIN: Record<Strategy, boolean> = { fisher: true, trapper: true, hunter: false, comfort: false };
 export const STRATEGY_KITS: Record<Strategy, string[]> = {
   fisher: ['axe', 'saw', 'knife', 'pot', 'line', 'net', 'tarp', 'paracord', 'bag', 'trailmix'],
   trapper: ['axe', 'saw', 'knife', 'pot', 'line', 'snare', 'tarp', 'paracord', 'salt', 'trailmix'],
@@ -92,18 +99,44 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
     goHome();
     return !!a;
   };
-  const build = (type: string) => {
+  /** Builds at home (the fire, the gill net) or on a free land tile around it: shelters close enough to sleep in, the rest a ring further out. */
+  const RING1 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]];
+  const RING2 = [[2, 0], [-2, 0], [0, 2], [0, -2], [2, 1], [2, -1], [-2, 1], [-2, -1], [1, 2], [-1, 2], [1, -2], [-1, -2]];
+  const build = (type: string, here = type === 'campfire') => {
     goHome();
-    if (type !== 'campfire') {
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+    if (!here) {
+      const shelter = ['leanto', 'debris', 'aframe', 'cabin'].includes(type);
+      for (const [dx, dy] of shelter ? [...RING1, ...RING2.slice(0, 4)] : [...RING2, ...RING1]) {
         const x = Math.floor(home.x + dx), y = Math.floor(home.y + dy);
-        if (g.tileAt(x, y) > 1 && g.tileAt(x, y) !== 7 && !g.s.structures.some((st) => st.x === x && st.y === y)) { goTo(x + 0.5, y + 0.5); break; }
+        if (g.tileAt(x, y) > 1 && g.tileAt(x, y) !== 7 && !g.s.structures.some((st) => st.x === x && st.y === y) && goTo(x + 0.5, y + 0.5)) break;
       }
     }
     const a = g.buildOptions().find((b) => b.id === 'build-' + type);
     if (a && !a.disabled) { a.run(); return true; }
     return false;
   };
+  const craft = (id: string) => { const a = g.craftOptions().find((x) => x.id === id && !x.disabled); if (a) a.run(); return !!a; };
+  /** Cordage from the paracord (once a day), then twisted from birch bark. */
+  const cordage = (n: number) => {
+    craft('paracord');
+    for (let k = 0; k < 20 && g.count('cordage') < n && !g.s.exit; k++) {
+      if (g.count('bark') < 3) { if (!harvest(['birch'], 'bark')) return false; continue; }
+      if (!craft('cordage')) return false;
+    }
+    return g.count('cordage') >= n;
+  };
+  const gatherMoss = () => {
+    let best: [number, number] | null = null, bd = 99;
+    for (let y = Math.floor(home.y) - 12; y < home.y + 12; y++) for (let x = Math.floor(home.x) - 12; x < home.x + 12; x++) {
+      if (g.tileAt(x, y) === 4 && Math.hypot(x - home.x, y - home.y) < bd) { bd = Math.hypot(x - home.x, y - home.y); best = [x, y]; }
+    }
+    if (best) { goTo(best[0] + 0.5, best[1] + 0.5); find('moss')?.run(); goHome(); }
+    return !!best;
+  };
+  const FOODS = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked', 'fish_dried', 'meat_dried', 'bannock', 'berries', 'roots', 'trailmix', 'pemmican', 'bars', 'flour'];
+  const stock = () => FOODS.reduce((a, k) => a + g.count(k), 0);
+  const fresh = () => ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + g.count(k), 0);
+  const built = (type: string) => g.s.structures.find((st) => st.type === type && st.built);
   /** A tile of the given kind, at least minDist from home, nearest first. */
   const nearestTile = (ok: (t: number) => boolean, minDist: number): [number, number] | null => {
     let best: [number, number] | null = null, bd = 99;
@@ -113,9 +146,28 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
     }
     return best;
   };
-  const work = () => { goHome(); const a = g.actionsHere().find((x) => x.id === 'work'); if (a) { a.run(); return true; } return false; };
+  /** Works a session on a build, standing on it. */
+  /** One spot of woods, meadow or bog in each 4x4 patch near home, nearest first. */
+  const huntPatches = (): [number, number][] => {
+    const best = new Map<number, { p: [number, number]; d: number }>();
+    for (let y = Math.floor(home.y) - 14; y < home.y + 14; y++) for (let x = Math.floor(home.x) - 14; x < home.x + 14; x++) {
+      const t = g.tileAt(x, y), d = Math.hypot(x - home.x, y - home.y);
+      if ((t !== 4 && t !== 3 && t !== 6) || d < 4 || !g.canWalk(x, y)) continue; // forest, meadow, bog
+      const c = g.chunkOf(x, y), b = best.get(c);
+      if (!b || d < b.d) best.set(c, { p: [x, y], d });
+    }
+    return [...best.values()].sort((a, b) => a.d - b.d).map((v) => v.p);
+  };
+  const work = (st: Structure) => {
+    goTo(st.x + 0.5, st.y + 0.5);
+    const a = g.structureActions(st).find((x) => x.id === 'work' && !x.disabled);
+    a?.run();
+    goHome();
+    return !!a;
+  };
   const fire = () => g.s.structures.find((s) => s.type === 'campfire');
 
+  const noRoom = new Set<string>();
   const moraleByDay: number[][] = [];
   let lastMinute = -1;
   let lastLogDay = 0;
@@ -138,6 +190,8 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
     }
     const f = fire()!;
     goHome();
+    // The sparks didn't take: try again.
+    if (!f.built) { work(f); continue; }
     if (f.fuel <= 0) { if (g.count('stick') < 2) harvest(['deadfall'], 'deadfall'); if (g.count('bark') < 1) harvest(['birch'], 'bark'); find('relight')?.run(); }
     // Night: stoke and sleep.
     if (h >= 20 || h < 6) {
@@ -147,6 +201,8 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
     }
     // Comfort: evenings by the fire, nothing strenuous.
     if (strategy === 'comfort' && h >= 17 && f.fuel > 60) { goHome(); g.realTick(60, false); continue; }
+    // Smoke surplus fresh food on the rack, and whatever is left at dusk, so it keeps and doesn't draw the bear.
+    if (built('rack') && (fresh() >= 3000 || (h >= 17 && fresh() >= 1000)) && find('smoke')) { find('smoke')!.run(); continue; }
     // Eat and drink.
     if (v.stomach < (strategy === 'comfort' ? 2000 : 1500)) {
       find('cook')?.run();
@@ -167,24 +223,45 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
     // Shelter progression.
     const shelters = g.s.structures.filter((s) => ['debris', 'aframe', 'cabin', 'leanto'].includes(s.type));
     const unfinished = g.s.structures.find((s) => !s.built && s.type !== 'campfire');
-    if (unfinished && g.canAfford({})) { if (work()) continue; }
-    if (!shelters.some((s) => s.type === 'leanto') && g.has('tarp')) { if (g.count('stick') < 6) harvest(['deadfall'], 'deadfall'); build('leanto'); continue; }
+    // A cabin is long work: only on good days, with food in hand (see below).
+    if (unfinished && unfinished.type !== 'cabin') { if (work(unfinished)) continue; }
+    // Keep the snow off the big shelters and the chinking tight.
+    const best = built('cabin') ? 'cabin' : 'aframe'; // once there's a cabin, the A-frame can go
+    const worn = g.s.structures.find((st) => st.built && st.type === best && (st.wear ?? 0) >= 25);
+    if (worn && h >= 8 && h < 17) {
+      if (g.count('moss') < 3) { if (gatherMoss()) continue; }
+      else { goTo(worn.x + 0.5, worn.y + 0.5); const a = g.structureActions(worn).find((x) => x.id === 'upkeep' && !x.disabled); a?.run(); goHome(); if (a) continue; }
+    }
+    if (!shelters.some((s) => s.type === 'leanto') && g.has('tarp') && !g.s.structures.some((s) => s.tarped)) { if (g.count('stick') < 6) harvest(['deadfall'], 'deadfall'); build('leanto'); continue; }
+    // Set the gill net from the shore at home.
+    if (g.has('net') && g.s.gear.nets > 0 && !g.s.structures.some((st) => st.type === 'gillnet') && !g.netFrozen() && !g.lakeFrozen()) {
+      if (build('gillnet', true)) continue;
+    }
     if (!shelters.some((s) => s.type === 'aframe' || s.type === 'cabin')) {
       // Leave lean-to spot: build next to it.
       if (g.count('log') < 14) { harvest(['spruce', 'birch'], 'fell'); continue; }
       if (g.count('bough') < 25) { harvest(['spruce'], 'boughs'); continue; }
-      if (g.count('moss') < 15) {
-        let best: [number, number] | null = null, bd = 99;
-        for (let y = Math.floor(home.y) - 12; y < home.y + 12; y++) for (let x = Math.floor(home.x) - 12; x < home.x + 12; x++) {
-          if (g.tileAt(x, y) === 4 && Math.hypot(x - home.x, y - home.y) < bd) { bd = Math.hypot(x - home.x, y - home.y); best = [x, y]; }
-        }
-        if (best) { goTo(best[0] + 0.5, best[1] + 0.5); find('moss')?.run(); goHome(); }
-        continue;
-      }
+      if (g.count('moss') < 15) { gatherMoss(); continue; }
       build('aframe'); continue;
+    }
+    // Move the tarp up onto the A-frame roof.
+    const af = built('aframe');
+    if (af && g.has('tarp') && g.s.gear.tarp > 0 && !af.tarped) {
+      goTo(af.x + 0.5, af.y + 0.5); const a = g.structureActions(af).find((x) => x.id === 'tarproof'); a?.run(); goHome(); if (a) continue;
     }
     // Wood stock.
     if (g.count('log') < 10) { harvest(['spruce', 'birch'], 'fell'); continue; }
+    // A smoking rack by the fire, then a raised cache for the food.
+    if (!g.s.structures.some((st) => st.type === 'rack') && !noRoom.has('rack')) {
+      if (g.count('stick') < 10) { if (harvest(['deadfall'], 'deadfall')) continue; }
+      if (cordage(2) && g.count('stick') >= 10 && build('rack')) continue;
+      noRoom.add('rack');
+    }
+    if (!g.s.structures.some((st) => st.type === 'cache') && !noRoom.has('cache')) {
+      if (g.count('log') < 10 + 8) { if (harvest(['spruce', 'birch'], 'fell')) continue; }
+      else if (cordage(3) && build('cache')) continue;
+      noRoom.add('cache');
+    }
     // Food: a carcass to pack out first.
     const cc = g.s.carcass;
     if (cc) {
@@ -208,10 +285,40 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
         continue;
       }
     }
-    // Hunter: dawn and dusk in the woods.
+    // Hunter: dawn and dusk in the woods, where fresh tracks were seen. With none seen lately,
+    // scout a few nearby patches of woods first (you notice tracks when you walk into them).
     if (strategy === 'hunter' && ((h >= 6 && h < 9) || (h >= 16 && h < 19))) {
-      const spot = nearestTile((t) => t === 4, 6);
+      let spot: [number, number] | null = null;
+      const fresh = () => (g.s.tracks && g.s.tracks.day >= g.day - 1 ? g.s.tracks.chunk : null);
+      if (g.day < 36) {
+        const patches = huntPatches();
+        if (fresh() === null) for (const p of patches.slice(0, 6)) { if (!goTo(p[0] + 0.5, p[1] + 0.5) || g.s.exit) continue; if (fresh() !== null) break; }
+        const c = fresh();
+        if (c !== null) spot = patches.find((p) => g.chunkOf(p[0], p[1]) === c) ?? [g.tx, g.ty];
+      }
+      spot ??= nearestTile((t) => t === 4, 6);
       if (spot) { goTo(spot[0] + 0.5, spot[1] + 0.5); const a = find('hunt'); if (a) a.run(); goHome(); if (a) continue; }
+    }
+    // Check the gill net once a day, and mend it when it fouls.
+    const net = built('gillnet');
+    if (net && !g.netFrozen() && h >= 7 && h < 17 && g.s.minute - net.lastCheck >= 720) {
+      goHome();
+      const c = find('check');
+      if (c) {
+        c.run();
+        if (g.actionsHere().some((a) => a.id === 'mend')) { cordage(1); find('mend')?.run(); }
+        continue;
+      }
+    }
+    // A log cabin for the deep cold: from day 4, the middle of each day goes into it while the body holds up.
+    const cabin = g.s.structures.find((st) => st.type === 'cabin');
+    const fit = v.startWeight - v.weight < 18 || (cabin && cabin.progress >= 1200); // finish (or repair) one that's well along
+    if (CABIN[strategy] && h >= 8 && h < 16 && fit && (cabin ? !cabin.built : g.day >= 4 && g.day <= 20 && (g.has('axe') || g.has('saw')) && !noRoom.has('cabin'))) {
+      if (cabin) { if (work(cabin)) continue; }
+      else if (g.count('log') < 10 + 40) { if (harvest(['spruce', 'birch'], 'fell')) continue; }
+      else if (g.count('moss') < 30) { if (gatherMoss()) continue; }
+      else if (g.count('stone') < 12) { if (harvest(['rocks'], 'stones')) continue; }
+      else { if (build('cabin')) continue; noRoom.add('cabin'); }
     }
     // Food: fish.
     const water = g.waterNear();
@@ -225,7 +332,7 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
         // Step onto the ice beside home and chop a hole.
         for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [0, 2], [-2, 0], [0, -2]]) {
           if (g.canWalk(Math.floor(home.x + dx), Math.floor(home.y + dy)) && g.tileAt(Math.floor(home.x + dx), Math.floor(home.y + dy)) <= 1) {
-            goTo(home.x + dx, home.y + dy); find('icehole')?.run(); break;
+            goTo(home.x + dx, home.y + dy); (find('icehole') ?? find('rechip'))?.run(); break;
           }
         }
         goHome();

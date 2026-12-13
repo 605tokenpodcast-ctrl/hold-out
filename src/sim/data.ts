@@ -13,9 +13,9 @@ export const KIT: KitItem[] = [
   { id: 'axe', name: 'Axe', category: 'Tools', desc: 'Fells trees fast (60 min) and cuts ice holes. Needed for a log cabin. Pick one felling tool: axe, saw or hatchet.' },
   { id: 'saw', name: 'Bow saw', category: 'Tools', desc: 'Fells trees in 75 min. Works for a log cabin, but can\'t cut ice holes.' },
   { id: 'hatchet', name: 'Hatchet', category: 'Tools', desc: 'Fells trees in 100 min and cuts ice holes. Can\'t build a cabin.' },
-  { id: 'knife', name: 'Knife', category: 'Tools', desc: 'Carves a fishing spear in 40 min: your way to keep fishing once the hooks are gone.' },
+  { id: 'knife', name: 'Knife', category: 'Tools', desc: 'Fillets fish and dresses game cleanly: 15% more calories from every catch. Carves a fishing spear in 40 min, your way to keep fishing once the hooks are gone.' },
   { id: 'multitool', name: 'Multi-tool', category: 'Tools', desc: 'Carves a fishing spear too, but slower (60 min).' },
-  { id: 'shovel', name: 'Folding shovel', category: 'Tools', desc: 'Banks snow around your shelter once the snow is deep (+5 °F inside).' },
+  { id: 'shovel', name: 'Folding shovel', category: 'Tools', desc: 'Digs a fire pit, so your fires burn 25% longer. Banks snow around your shelter once the snow is deep (+5 °F inside).' },
   { id: 'stone', name: 'Sharpening stone', category: 'Tools', desc: 'Felling trees is 20% faster, and sharpening is quicker with no stone to find.' },
 
   { id: 'pot', name: 'Cooking pot', category: 'Fire and cooking', desc: 'Boil water safely and make stews (+10% calories from food).' },
@@ -29,9 +29,9 @@ export const KIT: KitItem[] = [
   { id: 'snare', name: 'Snare wire', category: 'Food getting', desc: 'Wire for 8 snares (up to 6 set at once) for rabbits, squirrels and, in winter, snowshoe hares. Set them in cover and bait them.' },
   { id: 'slingshot', name: 'Slingshot', category: 'Food getting', desc: 'Hunt grouse and squirrels.' },
 
-  { id: 'tarp', name: 'Tarp', category: 'Shelter', desc: 'A quick lean-to (45 min, +12 °F) that keeps the rain off. A bad storm can shred it.' },
+  { id: 'tarp', name: 'Tarp', category: 'Shelter', desc: 'A quick lean-to (45 min, +12 °F) that keeps the rain off; a bad storm can shred it. Later, stretch it over an A-frame or debris hut roof: it holds the fire\'s heat twice as long and sheds snow.' },
   { id: 'paracord', name: 'Paracord', category: 'Shelter', desc: '24 cordage in all, cut 3 a day, for racks, caches and net repairs. Rope does the same job.' },
-  { id: 'groundsheet', name: 'Ground sheet', category: 'Shelter', desc: 'A little extra warmth when sleeping (+4 °F).' },
+  { id: 'groundsheet', name: 'Ground sheet', category: 'Shelter', desc: 'Under your bedding: +4 °F asleep, and you dry out twice as fast in a shelter. Sleeping out in the open, you get half as wet.' },
   { id: 'rope', name: '550 ft rope', category: 'Shelter', desc: '30 cordage in all, cut 3 a day, for racks, caches and net repairs. Same job as paracord.' },
 
   { id: 'bag', name: 'Sleeping bag', category: 'Sleep', desc: 'Huge warmth while sleeping (+18 °F).' },

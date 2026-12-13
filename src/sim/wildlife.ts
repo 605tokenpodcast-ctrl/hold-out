@@ -9,13 +9,20 @@ import { FISH, FISH_KCAL_PER_LB, RESOURCES } from './data';
 import type { Structure, Action } from './state';
 
   /** Base chance of a fish per rod session for the season. */
+/**
+ * Food luck doesn't depend on where you are (review #1). Your Nth cast, hunt, net, snare or tip-up
+ * check of the day rolls exactly what every other player's Nth does, so no drop spot sits on
+ * luckier water: what you catch comes down to how often and how well you work for it.
+ */
+const ANYWHERE = 65535;
+
 export function fishRate(g: Game): number {
   const day = g.day;
   return B.FISH_RATE_BY_PHASE[day <= 10 ? 0 : day <= 21 ? 1 : day <= 30 ? 2 : 3];
 }
 
 export function fish(g: Game, gearMult: number, hooks = false) {
-  const roll = g.shared('fish', g.chunkOf(g.tx, g.ty));
+  const roll = g.shared('fish', ANYWHERE);
   if (hooks && roll() < B.HOOK_SNAG) {
     g.s.gear.hooks = Math.max(0, g.s.gear.hooks - 1);
     g.log(g.s.gear.hooks ? `A snag took one of your hooks. ${g.s.gear.hooks} left.` : 'A snag took your last hook.', 'warn');
@@ -31,7 +38,7 @@ export function landFish(g: Game, roll: Roll, fromNet = false) {
   const f = FISH[pickWeighted(FISH.map((x) => (fromNet && x.name === 'pike' ? x.weight / 2 : x.weight)), roll)];
   const span = (f.maxLb - f.minLb) * (fromNet ? 0.6 : 1);
   const lb = Math.round((f.minLb + span * roll()) * 10) / 10;
-  const kcal = Math.round(lb * FISH_KCAL_PER_LB);
+  const kcal = g.dressed(lb * FISH_KCAL_PER_LB);
   g.gain('fish_raw', kcal);
   g.s.stats.fishCaught++;
   if (lb > g.s.stats.biggestFishLb) { g.s.stats.biggestFishLb = lb; g.s.stats.biggestFishName = f.name; }
@@ -63,17 +70,17 @@ export function huntOdds(g: Game): { big: number; small: number; tracks: boolean
   const bow = g.has('bow');
   const big = bow && day < 36 ? (tracks ? B.BIG_GAME_TRACKS : B.BIG_GAME_NO_TRACKS) * time * weather * quiet : 0;
   const winterBirds = day >= 26 ? 0.05 : 0;
-  const small = ((bow ? 0.28 : 0.2) + winterBirds) * Math.sqrt(time * weather * quiet);
+  const small = ((bow ? B.SMALL_GAME_BOW : B.SMALL_GAME_SLING) + winterBirds) * Math.sqrt(time * weather * quiet);
   return { big, small, tracks, light: dark ? 'too dark' : golden ? 'good light' : '', noisy };
 }
 
 export function hunt(g: Game) {
   const day = g.day;
   const odds = g.huntOdds();
-  const roll = g.shared('hunt', g.chunkOf(g.tx, g.ty));
+  const roll = g.shared('hunt', ANYWHERE);
   if (roll() < odds.big) {
     const moose = roll() < 0.25;
-    const kcal = moose ? 90000 : 32000;
+    const kcal = g.dressed(moose ? 90000 : 32000);
     const kind = moose ? 'moose' : 'deer';
     const now = Math.min(B.CARRY_KCAL, kcal);
     g.gain('meat_raw', now);
@@ -89,7 +96,7 @@ export function hunt(g: Game) {
   }
   if (roll() < odds.small) {
     const winter = day >= 26;
-    const k = Math.round(winter ? 450 + 200 * roll() : 350 + 200 * roll());
+    const k = g.dressed(winter ? 450 + 200 * roll() : 350 + 200 * roll());
     const bird = winter ? 'ptarmigan' : 'grouse';
     g.gain('meat_raw', k);
     g.s.stats.gameCaught++;
@@ -123,7 +130,7 @@ export function snareActions(g: Game, st: Structure): Action[] {
   const last = st.result === 'caught' ? 'last time: a catch' : st.result === 'empty' ? 'last time: empty' : 'not checked yet';
   out.push(g.act('check', `Check the snare (${oddsWord(g.snareOdds(st))}${st.baited ? ', baited' : ''}; ${last})`, 10, 1.5, () => {
     const p = g.snareOdds(st);
-    const roll = g.shared('snare', idx(st.x, st.y));
+    const roll = g.shared('snare', ANYWHERE);
     st.lastCheck = g.s.minute;
     st.baited = false;
     if (roll() < 0.1) {
@@ -136,7 +143,7 @@ export function snareActions(g: Game, st: Structure): Action[] {
       const winter = g.day >= 26;
       const big = roll() < 0.7;
       const name = big ? (winter ? 'snowshoe hare' : 'rabbit') : 'squirrel';
-      const k = big ? (winter ? 1100 : 900) : 300;
+      const k = g.dressed(big ? (winter ? 1100 : 900) : 300);
       g.gain('meat_raw', k); g.s.stats.gameCaught++; g.morale(6);
       st.result = 'caught';
       g.log(`The snare caught a ${name}! (${k} cal)`, 'good'); g.event(`snared a ${name}`);
@@ -172,7 +179,7 @@ export function netActions(g: Game, st: Structure): Action[] {
     st.lastCheck = g.s.minute;
     if (g.netFrozen()) { g.log('The net is frozen into the ice. It is done for the year.', 'warn'); return; }
     const p = g.netOdds(st);
-    const roll = g.shared('net', idx(st.x, st.y));
+    const roll = g.shared('net', ANYWHERE);
     let n = 0;
     for (let i = 0; i < 3; i++) if (roll() < p) { g.landFish(roll, true); n++; }
     st.result = n ? 'caught' : 'empty';
@@ -192,7 +199,8 @@ export function netActions(g: Game, st: Structure): Action[] {
 
 /** Bait and set a tip-up: decide now, from the shared luck, whether and when a fish will take it. */
 export function setTipup(g: Game, st: Structure) {
-  const roll = g.shared('tipup', idx(st.x, st.y));
+  (g.s.iceUsed ??= {})[idx(st.x, st.y)] = g.s.minute; // working a tip-up keeps its hole open
+  const roll = g.shared('tipup', ANYWHERE);
   const bait = ['fish_raw', 'meat_raw'].find((k) => g.count(k) >= 50);
   if (bait) g.s.inv[bait] -= 50;
   st.baited = !!bait;
@@ -212,7 +220,8 @@ export function tipupActions(g: Game, st: Structure): Action[] {
   const flag = g.tipupFlag(st);
   const since = g.s.minute - st.lastCheck;
   out.push(g.act('tipup', flag ? 'The flag is up! Pull in the tip-up line' : `Check the tip-up (flag down, set ${Math.floor(since / 60)} h ago)`, 10, 1.5, () => {
-    const roll = g.shared('tipup-pull', idx(st.x, st.y));
+    const roll = g.shared('tipup-pull', ANYWHERE);
+    (g.s.iceUsed ??= {})[idx(st.x, st.y)] = g.s.minute;
     if (g.tipupFlag(st)) {
       const waited = g.s.minute - st.biteAt!;
       if (roll() < (waited > B.TIPUP_HOLD ? 0.5 : 0.12)) {
@@ -227,6 +236,7 @@ export function tipupActions(g: Game, st: Structure): Action[] {
     g.onStructures?.();
   }, !flag && since < 60 ? 'Just set. Give it time' : undefined));
   out.push(g.act('tipup-pull', 'Take the tip-up down (keep the hook)', 5, 1, () => {
+    (g.s.iceUsed ??= {})[idx(st.x, st.y)] = g.s.minute;
     g.s.gear.hooks++;
     g.gain('stick', 2);
     g.s.structures = g.s.structures.filter((x) => x !== st);

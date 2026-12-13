@@ -16,7 +16,8 @@ export function storm(g: Game, p: number) {
       st.lashed = false;
       st.progress = Math.floor(recipe(st.type).minutes * (neglected ? 0.75 : 0.5));
       st.wear = 0;
-      if (st.type === 'leanto') g.s.gear.tarp = Math.max(0, g.s.gear.tarp - B.TARP_PER_STORM);
+      if (st.type === 'leanto' || st.tarped) g.s.gear.tarp = Math.max(0, g.s.gear.tarp - B.TARP_PER_STORM);
+      st.tarped = false;
       g.log(st.type === 'leanto' && g.s.gear.tarp <= 0 ? 'The storm shredded your tarp. The lean-to is finished.' : `The storm tore up your ${recipe(st.type).name.toLowerCase()}. It needs repairs.`, 'bad');
       g.morale(-8);
       g.event(`a storm wrecked the ${recipe(st.type).name.toLowerCase()}`);
@@ -58,6 +59,16 @@ export function structureActions(g: Game, st: Structure): Action[] {
       out.push(g.act('upkeep', `Clear the snow and re-chink with moss (${Math.round(st.wear ?? 0)}% worn, 3 moss)`, 40, 2.5, () => {
         g.spend({ moss: 3 }); st.wear = 0; g.log(`Your ${r.name.toLowerCase()} is snug again.`, 'good');
       }, g.count('moss') < 3 ? 'Needs 3 moss' : undefined));
+    }
+    if ((st.type === 'aframe' || st.type === 'debris') && !st.tarped && g.has('tarp') && g.s.gear.tarp > 0) {
+      const lean = g.s.structures.some((o) => o.type === 'leanto');
+      out.push(g.act('tarproof', `Stretch your tarp over the roof${lean ? ' (takes down the lean-to)' : ''}`, B.TARP_ROOF_MIN, 1.5, () => {
+        for (const o of g.s.structures) o.tarped = false; // one tarp
+        g.s.structures = g.s.structures.filter((o) => o.type !== 'leanto');
+        st.tarped = true;
+        g.log(`${lean ? 'You take down the lean-to and stretch' : 'You stretch'} the tarp tight over the ${r.name.toLowerCase()}. It will hold the fire's heat longer, and the snow slides off.`, 'good');
+        g.onStructures?.();
+      }));
     }
     if (!st.lashed && st.type !== 'cabin') {
       out.push(g.act('lash', `Lash the ${r.name.toLowerCase()} down against storms (2 cordage)`, 30, 2, () => {
@@ -134,6 +145,7 @@ function build(g: Game, r: Recipe, first: number, quick: boolean) {
 export function buildBlocker(g: Game, r: Recipe): string | null {
   if (r.needsAny && !r.needsAny.some((k) => g.has(k))) return `Needs: ${r.needsAny.join(' or ')}`;
   if (r.type === 'leanto' && g.s.gear.tarp <= 0) return 'Your tarp is shredded';
+  if (r.type === 'leanto' && g.s.structures.some((s) => s.tarped)) return 'Your tarp is on your shelter roof';
   if (!g.canAfford(g.costOf(r))) return r.type === 'gillnet' && g.s.gear.nets <= 0 ? 'Your net is gone. Knotting a new one takes 6 cordage' : 'Not enough materials';
   if (r.nearWater && (!g.waterNear() || g.lakeFrozen())) return 'Stand next to open water';
   if (r.type === 'tipup') {

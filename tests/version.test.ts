@@ -13,6 +13,7 @@ import type { Game } from '../src/sim/game';
  */
 const GOLDEN: Record<number, string> = {
   2: 'f8d44eb1',
+  3: 'c4717ba3', // review suggestions: kit effects, freezing ice holes, hunting odds, shared catch luck
 };
 
 function fnv(text: string): string {

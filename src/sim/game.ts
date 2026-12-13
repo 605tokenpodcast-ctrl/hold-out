@@ -136,6 +136,7 @@ export class Game {
   freeIceHole(): { x: number; y: number } | null {
     let best: { x: number; y: number } | null = null, bd = 1.6;
     for (const h of this.s.iceHoles) {
+      if (!this.holeOpen(h)) continue;
       const x = h % MAP_W, y = Math.floor(h / MAP_W);
       const d = Math.hypot(x + 0.5 - this.s.x, y + 0.5 - this.s.y);
       if (d <= bd && !this.s.structures.some((s) => s.type === 'tipup' && s.x === x && s.y === y)) { bd = d; best = { x, y }; }
@@ -143,8 +144,36 @@ export class Game {
     return best;
   }
 
+  /** Ice holes within reach, open or not. */
+  private holesInReach(): number[] {
+    return this.s.iceHoles.filter((h) => Math.hypot((h % MAP_W) + 0.5 - this.s.x, Math.floor(h / MAP_W) + 0.5 - this.s.y) <= 1.6);
+  }
+  /**
+   * Is this hole open water? Once the lake is frozen solid, a hole nobody fishes, drinks from or
+   * keeps a tip-up on skins over in a day (review #4).
+   */
+  holeOpen(h: number, at = this.s.minute): boolean {
+    if (iceState(dayOf(at)) !== 'solid') return true;
+    if (this.s.structures.some((s) => s.type === 'tipup' && idx(s.x, s.y) === h)) return true;
+    const used = this.s.iceUsed?.[h];
+    return used === undefined || at - used < B.ICE_SKIN_MIN;
+  }
   iceHoleNear(): boolean {
-    return this.s.iceHoles.some((h) => Math.hypot((h % MAP_W) + 0.5 - this.s.x, Math.floor(h / MAP_W) + 0.5 - this.s.y) <= 1.6);
+    return this.holesInReach().some((h) => this.holeOpen(h));
+  }
+  /** A frozen-over hole within reach, or null. */
+  skinnedHoleNear(): number | null {
+    return this.holesInReach().find((h) => !this.holeOpen(h)) ?? null;
+  }
+  /** Fishing or drinking at a hole keeps it open: the holes that were open when you started, `took` minutes ago. */
+  useHoles(took: number) {
+    const used = (this.s.iceUsed ??= {});
+    for (const h of this.holesInReach()) if (this.holeOpen(h, this.s.minute - took)) used[h] = this.s.minute;
+  }
+  private openHole(h: number) {
+    if (!this.s.iceHoles.includes(h)) this.s.iceHoles.push(h);
+    (this.s.iceUsed ??= {})[h] = this.s.minute;
+    this.onStructures?.();
   }
   onIce(): boolean {
     const t = this.tileAt(this.tx, this.ty);
@@ -207,7 +236,7 @@ export class Game {
       t += bonus;
       parts.push(`fire +${bonus}`);
     } else if (shelter && (shelter.warmUntil ?? 0) > this.s.minute) {
-      const hold = B.SHELTER_HOLD[shelter.type]?.[1] ?? 0;
+      const hold = this.heatHold(shelter)?.[1] ?? 0;
       if (hold) { t += hold; parts.push(`held heat +${hold}`); }
     }
     t += 15; // clothing layers
@@ -331,6 +360,7 @@ export class Game {
     s.minute++;
     const day = this.day;
     if (day !== s.lastDay) this.newDay(day);
+    if (s.iceHoles.length && iceState(day) === 'solid') this.skinCheck();
     const c = this.climate;
     const feels = this.feelsLike(sleeping).temp;
     const shelter = this.shelterHere();
@@ -345,9 +375,10 @@ export class Game {
       let mult = exposed && (c.weather === 'wind' || c.weather === 'blizzard') ? 1.5 : exposed && c.weather === 'rain' ? 1.3 : 1;
       if (cover) {
         mult *= B.SHELTER_FUEL[cover.type] ?? 1;
-        const hold = B.SHELTER_HOLD[cover.type];
+        const hold = this.heatHold(cover);
         if (hold) cover.warmUntil = s.minute + hold[0];
       }
+      if (this.has('shovel')) mult *= B.PIT_BURN; // the fire sits in a dug pit
       st.fuel = Math.max(0, st.fuel - mult);
       if (st.fuel === 0) {
         st.coals = B.COAL_MIN;
@@ -356,10 +387,12 @@ export class Game {
     }
 
     // Wetness.
-    if (!shelter && (c.weather === 'rain')) v.wetness = Math.min(100, v.wetness + 0.25);
-    else if (!shelter && (c.weather === 'snow' || c.weather === 'blizzard')) v.wetness = Math.min(100, v.wetness + 0.08);
+    const sheet = this.has('groundsheet');
+    const damp = sleeping && sheet ? B.SHEET_WET : 1; // sleeping out, the ground sheet doubles as a cover
+    if (!shelter && (c.weather === 'rain')) v.wetness = Math.min(100, v.wetness + 0.25 * damp);
+    else if (!shelter && (c.weather === 'snow' || c.weather === 'blizzard')) v.wetness = Math.min(100, v.wetness + 0.08 * damp);
     else if (fire) v.wetness = Math.max(0, v.wetness - 0.6);
-    else if (shelter) v.wetness = Math.max(0, v.wetness - 0.12);
+    else if (shelter) v.wetness = Math.max(0, v.wetness - 0.12 * (sheet ? B.SHEET_DRY : 1));
     else v.wetness = Math.max(0, v.wetness - 0.04);
 
     // Body heat.
@@ -450,6 +483,33 @@ export class Game {
     this.checkExits();
   }
 
+  /** Tells you (and redraws the map) the minute an idle ice hole skins over. */
+  private skinCheck() {
+    const used = this.s.iceUsed ?? {};
+    for (const h of this.s.iceHoles) {
+      if (used[h] === undefined) continue;
+      const idle = this.s.minute - used[h];
+      // The moment it closes: a day idle, or the first minute of solid ice for a hole already idle that long.
+      const solidNow = iceState(dayOf(this.s.minute - 1)) !== 'solid';
+      if ((idle === B.ICE_SKIN_MIN || (solidNow && idle >= B.ICE_SKIN_MIN)) && !this.holeOpen(h)) {
+        this.log('An ice hole you left alone has frozen over. Chip it open again before you fish there.', 'warn');
+        this.onStructures?.();
+      }
+    }
+  }
+
+  /** How long a shelter holds the fire's heat after it dies, and how warm: [minutes, °F], or null. */
+  heatHold(st: Structure): [number, number] | null {
+    const base = B.SHELTER_HOLD[st.type] ?? (st.type === 'debris' && st.tarped ? B.TARP_DEBRIS_HOLD : null);
+    if (!base) return null;
+    return st.tarped && st.type === 'aframe' ? [base[0] * B.TARP_HOLD, base[1]] : base;
+  }
+
+  /** Calories you get out of a catch: a real knife wastes less (review #3). */
+  dressed(kcal: number): number {
+    return Math.round(kcal * (this.has('knife') ? B.KNIFE_YIELD : 1));
+  }
+
   /** The best shelter over a fire, if any. */
   coverFor(st: Structure): Structure | null {
     let best: Structure | null = null;
@@ -506,7 +566,8 @@ export class Game {
     for (const st of s.structures) {
       if (!st.built || (st.type !== 'aframe' && st.type !== 'cabin')) continue;
       const before = st.wear ?? 0;
-      st.wear = Math.min(100, before + (c.weather === 'snow' || c.weather === 'blizzard' ? B.WEAR_SNOW : B.WEAR_DAY) * (st.type === 'cabin' ? 0.7 : 1));
+      const snow = c.weather === 'snow' || c.weather === 'blizzard';
+      st.wear = Math.min(100, before + (snow ? B.WEAR_SNOW * (st.tarped ? B.TARP_SNOW_WEAR : 1) : B.WEAR_DAY) * (st.type === 'cabin' ? 0.7 : 1));
       if (before < 40 && st.wear >= 40) this.log(`Snow is piling on your ${recipe(st.type).name.toLowerCase()} and drafts are getting through the gaps. Clear it and re-chink with moss.`, 'warn');
     }
     // Wind knocks down fresh deadfall.
@@ -835,12 +896,15 @@ export class Game {
     const creekOpen = creek && iceState(day) !== 'solid';
     if ((water && !frozen) || hole || creekOpen) {
       const src = hole ? 'the ice hole' : (water && !frozen && this.lakeNear()) ? 'the lake' : 'the creek';
+      const sip = this.dur(5), fill = this.dur(3); // how long these take, to know the hole was open when you started
       out.push(this.act('drink-raw', `Drink straight from ${src}`, 5, 1, () => {
+        if (hole) this.useHoles(sip);
         this.s.survivor.hydration = Math.min(100, this.s.survivor.hydration + 35);
         if (this.rng.chance(B.RAW_WATER_ILLNESS)) this.sick('Untreated water. Your gut is cramping. Boil it next time.', 2 * 1440);
         else this.log('Cold, clean-tasting water. Probably fine.');
       }));
       if (this.has('pot')) out.push(this.act('fill', `Fill your pot from ${src} (up to 2 L)`, 3, 1, () => {
+        if (hole) this.useHoles(fill);
         const n = Math.min(2, 4 - this.count('lakewater'));
         this.gain('lakewater', n); this.log(`+${n} L of untreated water. Boil it at your fire before drinking.`);
       }, this.count('lakewater') >= 4 ? 'You can only carry 4 L of unboiled water' : undefined));
@@ -848,9 +912,10 @@ export class Game {
       const gear = this.has('line') && this.s.gear.hooks > 0 ? 'line' : this.count('spear') > 0 ? 'spear' : null;
       const mult = (gear === 'line' ? 1 : 0.6) * (creekOnly ? 0.6 : 1);
       const odds = Game.odds(this.fishRate() * mult);
+      const fishMin = this.dur(120);
       if (gear) out.push(this.act('fish', gear === 'line'
         ? `Fish with line and hooks (${odds}; ${this.s.gear.hooks} hook${this.s.gear.hooks === 1 ? '' : 's'} left, ${Math.round(B.HOOK_SNAG * 100)}% snag risk)`
-        : `Spear fish (${odds})`, 120, 1.5, () => this.fish(mult, gear === 'line')));
+        : `Spear fish (${odds})`, 120, 1.5, () => { if (hole) this.useHoles(fishMin); this.fish(mult, gear === 'line'); }));
       else out.push({ id: 'fish', label: 'Fish', minutes: 0, activity: 1, disabled: this.has('line') ? 'No hooks left. Carve a spear' : 'Needs fishing line or a carved spear', run: () => {} });
     }
     // Thin ice (days 22-26): lie flat on the bank and chop a hole within reach. Risky, but no walk out.
@@ -866,16 +931,21 @@ export class Game {
           this.event('went through the shore ice');
           return;
         }
-        this.s.iceHoles.push(idx(lake.x, lake.y));
-        this.onStructures?.();
+        this.openHole(idx(lake.x, lake.y));
         this.log('You chop a hole through the thin ice within arm\'s reach of the bank. Dark water.', 'good');
       }, tool ? undefined : 'Needs an axe or hatchet'));
     }
-    if (this.onIce() && !hole) {
+    const skinned = hole ? null : this.skinnedHoleNear();
+    if (skinned !== null) {
+      const tool = this.has('axe') || this.has('hatchet');
+      out.push(this.act('rechip', `Chip open the frozen-over ice hole${tool ? '' : ' with a pole'}`, B.ICE_RECHIP_MIN * (tool ? 1 : 2.5), 2.5, () => {
+        this.openHole(skinned);
+        this.log('You chip out the new skin of ice. Dark water again.', 'good');
+      }));
+    } else if (this.onIce() && !hole) {
       const tool = this.has('axe') ? 60 : this.has('hatchet') ? 100 : 0;
       out.push(this.act('icehole', 'Chop an ice hole', tool || 60, 3, () => {
-        this.s.iceHoles.push(idx(this.tx, this.ty));
-        this.onStructures?.();
+        this.openHole(idx(this.tx, this.ty));
         this.log('You chopped through the ice to dark water.', 'good');
       }, tool ? undefined : 'Needs an axe or hatchet'));
     }

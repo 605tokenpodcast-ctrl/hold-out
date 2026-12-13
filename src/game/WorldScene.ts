@@ -159,7 +159,8 @@ export class WorldScene extends Phaser.Scene {
       this.structGroup.add(img);
     }
     for (const h of g.s.iceHoles) {
-      const img = this.add.image((h % MAP_W) * TS + TS / 2, Math.floor(h / MAP_W) * TS + TS / 2, 'icehole').setDepth(-5);
+      // A hole that has frozen over shows as a pale scar in the ice until you chip it open.
+      const img = this.add.image((h % MAP_W) * TS + TS / 2, Math.floor(h / MAP_W) * TS + TS / 2, 'icehole').setDepth(-5).setAlpha(g.holeOpen(h) ? 1 : 0.35);
       this.structGroup.add(img);
     }
   }
