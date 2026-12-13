@@ -77,7 +77,8 @@ export function fireActions(g: Game, st: Structure): Action[] {
     const carried = g.count('lakewater') >= 1;
     const byLake = (g.waterNear() !== null && !g.lakeFrozen()) || (g.creekNear() && iceState(g.day) !== 'solid') || g.iceHoleNear();
     const snow = snowCover(g.day) > 0.2;
-    const src = carried ? 'carried' : byLake ? 'lake' : 'snow';
+    // With no snow on the ground yet (autumn), the only water is the lake's (#24).
+    const src = carried ? 'carried' : byLake ? 'lake' : snow ? 'snow' : 'lake';
     const label = src === 'carried' ? 'Boil the lake water you carried' : src === 'lake' ? 'Boil lake water (2 L)' : 'Melt and boil snow (2 L)';
     out.push(g.act('boil', label + on, Math.round((src === 'snow' ? 40 : 25) * slow), 1.2, () => {
       const n = src === 'carried' ? Math.min(2, g.count('lakewater')) : 2;

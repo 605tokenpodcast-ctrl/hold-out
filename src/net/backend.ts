@@ -1,5 +1,6 @@
 import type { GameState } from '../sim/game';
 import type { Input } from '../sim/state';
+import { rebuildRun, setupOf } from '../sim/replay';
 
 export interface ChallengeInfo {
   code: string;
@@ -66,6 +67,23 @@ export function serverSave(s: GameState): GameState {
   return rest as GameState;
 }
 
+/**
+ * Which copy of an online run to go on with on this device (#26). The device's own save while it is
+ * in step with the log on the server (it may well be further on); if the run went on from another
+ * device since, the server's copy, rebuilt from the log itself when the save lags behind it. Going on
+ * from a copy behind the server's log would only be refused as a rewind.
+ */
+export function pickSave(local: GameState | null, server: GameState | null, log: RunLog | null): GameState | null {
+  const stored = log?.inputs ?? [];
+  if (!stored.length) return local ?? (server && withInputs(server, log));
+  if (local?.inputs && rewindAt(stored, 0, local.inputs) === null) return local;
+  if (server && server.inputsSent === stored.length) return withInputs(server, log);
+  const base = server ?? local;
+  const rebuilt = base && rebuildRun({ ...setupOf(base), kit: [...log!.kit] }, stored);
+  if (rebuilt) { rebuilt.realMsPlayed = Math.max(server?.realMsPlayed ?? 0, local?.realMsPlayed ?? 0); return rebuilt; }
+  return server ? withInputs(server, log) : local;
+}
+
 /** Puts the input log back on a save loaded from the server, or drops it if it doesn't line up. */
 export function withInputs(save: GameState, log: RunLog | null): GameState {
   const n = save.inputsSent;
@@ -92,7 +110,8 @@ export interface Backend {
   createChallenge(name: string, startsAt: number, days: number, blind: boolean): Promise<ChallengeInfo>;
   getChallenge(code: string): Promise<ChallengeInfo | null>;
   join(code: string, name: string): Promise<PlayerRow>;
-  mySave(code: string): Promise<GameState | null>;
+  /** This player's save on the server (without its log) and the log the server has, as stored. */
+  myRun(code: string): Promise<{ save: GameState | null; log: RunLog | null }>;
   players(code: string): Promise<PlayerRow[]>;
   /** The feed, newest first, without day notes. */
   events(code: string, limit?: number): Promise<EventRow[]>;

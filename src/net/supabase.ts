@@ -1,7 +1,7 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import type { GameState } from '../sim/game';
 import type { Input } from '../sim/state';
-import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, RunLog, freeSlot, joinChunks, makeCode, challengeSeed, MAX_PLAYERS, serverSave, withInputs } from './backend';
+import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, RunLog, freeSlot, joinChunks, makeCode, challengeSeed, MAX_PLAYERS, serverSave } from './backend';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const toChallenge = (r: any): ChallengeInfo => ({
@@ -75,12 +75,14 @@ export class SupabaseBackend implements Backend {
     throw new Error('Could not get a drop point. Try again.');
   }
 
-  async mySave(code: string): Promise<GameState | null> {
+  async myRun(code: string): Promise<{ save: GameState | null; log: RunLog | null }> {
     const uid = await this.userId();
-    const { data } = await this.sb.from('player_saves').select('save').eq('challenge_code', code).eq('user_id', uid).maybeSingle();
-    const save = (data?.save as GameState) ?? null;
-    if (!save || save.inputsSent === undefined) return save;
-    return withInputs(save, await this.runLog(code, uid).catch(() => null));
+    const [{ data, error }, log] = await Promise.all([
+      this.sb.from('player_saves').select('save').eq('challenge_code', code).eq('user_id', uid).maybeSingle(),
+      this.runLog(code, uid).catch(() => null),
+    ]);
+    if (error) throw new Error(error.message);
+    return { save: (data?.save as GameState) ?? null, log };
   }
 
   async players(code: string): Promise<PlayerRow[]> {

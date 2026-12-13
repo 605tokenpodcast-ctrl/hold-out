@@ -44,6 +44,8 @@ export class Game {
   onChange: (() => void) | null = null;
   /** Time can't pass beyond this minute (before a challenge starts, or after its deadline). */
   maxMinute: number | null = null;
+  /** A meal is under way (its 10 minutes are passing): the low-energy warning waits for it (#25). */
+  eating = false;
 
   constructor(state: GameState) {
     this.s = state;
@@ -472,7 +474,8 @@ export class Game {
       if (v.cut === 1440) this.log('The cut on your hand is red and swollen. It is getting infected.', 'warn');
     }
 
-    if (v.stomach < 300 && !v.warned.hungry) { v.warned.hungry = true; this.log('You are almost out of energy. Eat something soon or your body starts burning weight.', 'warn'); }
+    // While a meal is under way the warning waits for the meal to finish (food.ts eat(), #25).
+    if (v.stomach < 300 && !v.warned.hungry) { v.warned.hungry = true; if (!this.eating) this.log(FOOD.HUNGRY_WARNING, 'warn'); }
     if (v.stomach > 800) v.warned.hungry = false;
 
     // Night visitors, and long evenings alone.

@@ -1,5 +1,5 @@
 import type { Backend, ChallengeInfo, PlayerRow } from '../net/backend';
-import { judge, type Claim, type RunSetup, type Verdict } from '../sim/replay';
+import { judge, liveRules, type Claim, type RunSetup, type Verdict } from '../sim/replay';
 import type { Input } from '../sim/state';
 
 /**
@@ -15,7 +15,18 @@ const waiting = new Map<string, (v: Verdict) => void>();
 
 function keyOf(code: string, p: PlayerRow) { return `${code}|${p.userId}|${p.status}|${p.survivedMin}|${p.weightLost}`; }
 
-function run(id: string, setup: RunSetup, inputs: Input[], claim: Claim): Promise<Verdict> {
+let live: Promise<number | null> | null = null;
+/** The rules version the site serves right now (written by the build, see vite.config.ts), or null offline (#23). */
+function liveVersion(): Promise<number | null> {
+  live ??= fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j: { sim?: unknown } | null) => (Number.isInteger(j?.sim) ? (j!.sim as number) : null))
+    .catch(() => null);
+  return live;
+}
+
+async function run(id: string, setup: RunSetup, inputs: Input[], claim: Claim): Promise<Verdict> {
+  const latest = await liveVersion();
   if (worker === undefined) {
     try {
       worker = new Worker(new URL('./replay.worker.ts', import.meta.url), { type: 'module' });
@@ -26,11 +37,11 @@ function run(id: string, setup: RunSetup, inputs: Input[], claim: Claim): Promis
     } catch { worker = null; }
   }
   if (!worker) return new Promise((res) => setTimeout(() => {
-    const j = judge(setup, inputs, claim);
+    const j = judge(setup, inputs, claim, liveRules(latest));
     if (j.why) console.warn(`Replay check ${id}: ${j.why}`);
     res(j.verdict);
   }, 0));
-  return new Promise((res) => { waiting.set(id, res); worker!.postMessage({ id, setup, inputs, claim }); });
+  return new Promise((res) => { waiting.set(id, res); worker!.postMessage({ id, setup, inputs, claim, latest }); });
 }
 
 /** The check for a player, starting one if needed. onDone fires when a pending check finishes. */

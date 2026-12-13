@@ -76,7 +76,7 @@ describe('rules versions across an update (#21)', () => {
     expect(judge({ ...setupOf(r.s), opened: SERVED_UNTIL[1] + 3_600_000 }, rest, claim).verdict).toBe('bad');
     expect(judge({ ...setupOf(r.s), opened: 2e12 }, rest, claim, { version: N, servedUntil: { 1: 1e12 } }).verdict).toBe('bad');
     expect(judge({ ...setupOf(r.s), opened: 0.5e12 }, rest, claim, { version: N, servedUntil: { 1: 1e12 } }).verdict).toBe('old');
-    // A newer version than this game: this game is the one out of date.
+    // A newer version than this game, live version unknown: this game may be the one out of date (#23 covers the known case).
     expect(judge({ ...setupOf(r.s), opened: cut + 3_600_000 }, [['v', N + 1], ...rest], claim).verdict).toBe('old');
     // Nonsense versions are not an excuse.
     expect(judge(setupOf(r.s), [['v', 'x' as unknown as number], ...rest], claim).verdict).toBe('bad');

@@ -154,9 +154,28 @@ export function stampVersion(s: GameState, version = SIM_VERSION): boolean {
   return true;
 }
 
-/** The rules a game judges by: its own version and when older ones were retired (tests swap these). */
-export interface Rules { version: number; servedUntil: Record<number, number> }
-const LIVE: Rules = { version: SIM_VERSION, servedUntil: SERVED_UNTIL };
+/**
+ * The run a log plays out to, ready to go on from where the log ends (#26: the server's save can lag
+ * its log). Null if this game can't replay it exactly (other rules, or it doesn't replay).
+ */
+export function rebuildRun(setup: RunSetup, inputs: readonly Input[]): GameState | null {
+  if (versionsIn(inputs).some((v) => v !== SIM_VERSION)) return null;
+  const r = replay(setup, inputs);
+  if (r.failedAt !== null) return null;
+  const s = r.game.s;
+  s.inputs = JSON.parse(JSON.stringify(inputs)) as Input[];
+  s.inputsSent = inputs.length;
+  return s;
+}
+
+/**
+ * The rules a game judges by: its own version, when older ones were retired, and the version the
+ * live site serves right now if known (#23: no honest run is on rules newer than that). Tests swap these.
+ */
+export interface Rules { version: number; servedUntil: Record<number, number>; latest?: number | null }
+/** This game's rules, plus the live site's version when it could be fetched. */
+export function liveRules(latest?: number | null): Rules { return { version: SIM_VERSION, servedUntil: SERVED_UNTIL, latest }; }
+const LIVE: Rules = liveRules();
 
 /**
  * Does a replayed run back up what the leaderboard shows? Reports can lag the game a little
@@ -172,6 +191,10 @@ export function judge(setup: RunSetup, inputs: readonly Input[], claim: Claim, r
     const retired = setup.opened === undefined ? undefined
       : other.find((v) => v < rules.version && setup.opened! > (rules.servedUntil[v] ?? Infinity));
     if (retired !== undefined) return { verdict: 'bad', why: `says rules v${retired}, which were retired before this challenge opened` };
+    // Newer rules than this game only excuse a run if the live site really serves them (this tab is out of date).
+    const newest = rules.latest == null ? Infinity : Math.max(rules.version, rules.latest);
+    const unreleased = other.find((v) => v > newest);
+    if (unreleased !== undefined) return { verdict: 'bad', why: `says rules v${unreleased}, but the newest game is v${newest}` };
     return { verdict: 'old', why: `played on rules v${vs.join('→')}, this game is v${rules.version}` };
   }
   const r = replay(setup, inputs);

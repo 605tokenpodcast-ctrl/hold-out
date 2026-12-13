@@ -118,7 +118,7 @@ export class ChallengeSession {
     this.playerName = me.name;
     this.lastMilestone = Math.floor(dayOf(game.s.minute) / 5) * 5;
     game.onPublic = (text) => void this.post('brag', `${text}.`);
-    this.lastSaveDay = dayOf(game.s.minute);
+    this.lastSaveDay = -1; // the first report sends the log too, so a copy that is out of date shows up straight away (#26)
     this.postedDay = game.s.journal.at(-1)?.day ?? 0;
     // Bursts of changes (several players reporting at once) become one refetch.
     this.unsub = backend.subscribe(info.code, () => {
@@ -144,6 +144,10 @@ export class ChallengeSession {
   applyLimits(): string | null {
     const g = this.game;
     const now = Date.now();
+    if (this.refused) {
+      g.maxMinute = g.s.minute;
+      return 'Your run went on from another device, so this copy is out of date. Go back to the challenge page and press Continue your run to pick it up from there.';
+    }
     if (now < this.info.startsAt) { g.maxMinute = g.s.minute; return `The challenge starts in ${fmtLeft(this.info.startsAt - now)}.`; }
     // The challenge lasts one real week: at the deadline, anyone still out there is evacuated.
     if (now >= this.info.endsAt) {
@@ -205,6 +209,7 @@ export class ChallengeSession {
     const snap = saving ? this.snapshot() : null;
     let logged = false;
     if (snap) { try { await this.sendInputs(snap); logged = true; } catch { /* will retry */ } }
+    if (this.refused) return false; // nothing from this copy goes up (#26)
     let reported = false;
     try {
       await this.backend.report(this.info.code, { status: r.status, exitReason: r.exitReason, survivedMin: r.survivedMin, weightLost: r.weightLost, fish: r.fish });
@@ -232,16 +237,20 @@ export class ChallengeSession {
     return { state, chunk, start, n };
   }
 
-  /** Set once the server refuses our log as a rewind (review #5): retrying can't fix it. */
-  private logRefused = false;
+  /**
+   * Set once the server refuses our log as a rewind (review #5): this copy of the run is behind the
+   * one on the server (it went on from another device, #26). Retrying can't fix it, and saving or
+   * reporting from here would only overwrite the good copy, so this device stops until it reloads.
+   */
+  refused = false;
   private async sendInputs(snap: { chunk: Input[] | null; start: number; n: number }) {
     if (!snap.chunk) return;
-    if (this.logRefused) throw new Error('log refused');
+    if (this.refused) throw new Error('log refused');
     try {
       await this.backend.sendInputs(this.info.code, snap.start, snap.chunk, this.game.s.kit);
     } catch (e) {
       // This device's run went back behind the log the server already has (an older save).
-      if (/Rewind refused/.test(String((e as Error)?.message ?? e))) this.logRefused = true;
+      if (/Rewind refused/.test(String((e as Error)?.message ?? e))) this.refused = true;
       throw e;
     }
     this.game.s.inputsSent = snap.n;

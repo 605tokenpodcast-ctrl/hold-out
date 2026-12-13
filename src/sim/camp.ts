@@ -2,7 +2,7 @@
 import type { Game, Roll } from './game';
 import * as B from './balance';
 import { Tile } from './world';
-import { RECIPES, SHELTER_TYPES, recipe } from './data';
+import { RECIPES, RESOURCES, SHELTER_TYPES, recipe } from './data';
 import type { Structure, Action } from './state';
 import type { Recipe } from './data';
 
@@ -142,11 +142,18 @@ function build(g: Game, r: Recipe, first: number, quick: boolean) {
         g.onStructures?.();
 }
 
+/** What a build is still short of, e.g. "Needs 4 more logs, 2 more bark cordage" (#24). */
+export function shortfall(g: Game, cost: Record<string, number>): string {
+  const short = Object.entries(cost).filter(([k, n]) => g.count(k) < n)
+    .map(([k, n]) => `${n - g.count(k)} more ${(RESOURCES[k]?.name ?? k).toLowerCase()}`);
+  return short.length ? `Needs ${short.join(', ')}` : 'Not enough materials';
+}
+
 export function buildBlocker(g: Game, r: Recipe): string | null {
   if (r.needsAny && !r.needsAny.some((k) => g.has(k))) return `Needs: ${r.needsAny.join(' or ')}`;
   if (r.type === 'leanto' && g.s.gear.tarp <= 0) return 'Your tarp is shredded';
   if (r.type === 'leanto' && g.s.structures.some((s) => s.tarped)) return 'Your tarp is on your shelter roof';
-  if (!g.canAfford(g.costOf(r))) return r.type === 'gillnet' && g.s.gear.nets <= 0 ? 'Your net is gone. Knotting a new one takes 6 cordage' : 'Not enough materials';
+  if (!g.canAfford(g.costOf(r))) return r.type === 'gillnet' && g.s.gear.nets <= 0 ? 'Your net is gone. Knotting a new one takes 6 cordage' : shortfall(g, g.costOf(r));
   if (r.nearWater && (!g.waterNear() || g.lakeFrozen())) return 'Stand next to open water';
   if (r.type === 'tipup') {
     if (!g.lakeFrozen() || !g.iceHoleNear()) return 'Stand at an ice hole';

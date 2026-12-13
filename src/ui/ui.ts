@@ -2,13 +2,13 @@ import Phaser from 'phaser';
 import { Game, GameState, LogEntry, Action, newGame, STOMACH_MAX, START_MINUTE, migrateSave, FOG_CHUNK } from '../sim/game';
 import type { Structure } from '../sim/state';
 import { KIT, KIT_SIZE, ISSUED, RESOURCES, KitCategory, SHELTER_TYPES, recipe, StructureType } from '../sim/data';
-import { dayOf, hourOf, phaseOf, iceState, snowCover } from '../sim/climate';
+import { dayOf, hourOf, phaseOf, iceState, snowCover, darkness } from '../sim/climate';
 import { MAP_W, MAP_H } from '../sim/world';
 import { stampVersion } from '../sim/replay';
 import { WorldScene } from '../game/WorldScene';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
 import { getBackend } from '../net';
-import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinners, rank, practiceSeed, shownCode, lobbyClaim } from '../net/backend';
+import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinners, rank, practiceSeed, shownCode, lobbyClaim, pickSave } from '../net/backend';
 import { albumHtml, paintAlbum } from './photos';
 import { sound } from './sound';
 import { drawEndCard, shareCard, type CardExtras } from './endcard';
@@ -356,8 +356,12 @@ export class Ui {
     });
     $('#play', t)?.addEventListener('click', async () => {
       const m = me!;
-      let save = loadSave(code);
-      if (!save) save = migrateSave(await b.mySave(code).catch(() => null));
+      const local = loadSave(code);
+      // The run may have gone on from another device since this one saved it (#26): ask the server.
+      const run = await b.myRun(code).catch(() => null);
+      if (!run && !local) { $('#lerr', t).textContent = 'Could not reach the server. Check your connection and try again.'; return; }
+      const save = run ? pickSave(local, migrateSave(run.save), run.log) : local;
+      if (save && save !== local) writeSave(save);
       if (save) this.start(save, { info: ci, me: m });
       else this.showKit(ci.seedText, m.slot, { info: ci, me: m });
     });
@@ -499,7 +503,8 @@ export class Ui {
     }
     $('#day').textContent = `Day ${g.day}`;
     $('#time').textContent = clock(s.minute);
-    $('#wx').textContent = `${WEATHER_ICON[c.weather]} ${c.weather}`;
+    // A clear night shows the moon, not the sun (#24).
+    $('#wx').textContent = `${c.weather === 'clear' && darkness(g.day, g.hour) > 0.5 ? '🌙' : WEATHER_ICON[c.weather]} ${c.weather}`;
     const feels = g.feelsLike();
     $('#temp').textContent = `${Math.round(g.air)} °F · feels ${feels.temp >= 75 ? 'warm' : Math.round(feels.temp) + ' °F'}`;
     $('#temp').title = feels.parts.join(', ');

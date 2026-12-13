@@ -1,6 +1,6 @@
 import type { GameState } from '../sim/game';
 import type { Input } from '../sim/state';
-import { Backend, RunLog, serverSave, withInputs, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, decideWinners, rewindAt, DEADLINE_REASON, freeSlot, makeCode, challengeSeed, MAX_PLAYERS } from './backend';
+import { Backend, RunLog, serverSave, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, decideWinners, rewindAt, DEADLINE_REASON, freeSlot, makeCode, challengeSeed, MAX_PLAYERS } from './backend';
 
 /**
  * A stand-in backend that keeps everything in this browser's localStorage.
@@ -55,11 +55,10 @@ export class LocalBackend implements Backend {
     this.store(db);
     return row;
   }
-  async mySave(code: string) {
+  async myRun(code: string) {
     const db = this.load();
     const me = db.players[code]?.find((p) => p.userId === db.uid);
-    if (!me?.save) return null;
-    return withInputs(me.save, me.kit && me.inputs ? { kit: me.kit, inputs: me.inputs } : null);
+    return { save: me?.save ?? null, log: me?.kit && me.inputs ? { kit: me.kit, inputs: me.inputs } : null };
   }
   async players(code: string) {
     return (this.load().players[code] ?? []).map(({ save: _s, kit: _k, inputs: _i, ...p }) => p);

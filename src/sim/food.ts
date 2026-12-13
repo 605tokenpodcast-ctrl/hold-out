@@ -4,6 +4,8 @@ import * as B from './balance';
 import { RESOURCES } from './data';
 import { STOMACH_MAX } from './state';
 
+export const HUNGRY_WARNING = 'You are almost out of energy. Eat something soon or your body starts burning weight.';
+
 export function eat(g: Game, res: string): void {
   const v = g.s.survivor;
   const have = g.count(res);
@@ -13,9 +15,14 @@ export function eat(g: Game, res: string): void {
   if (res === 'flour') { g.log('Flour has to be baked into bannock at a fire.'); return; }
   if (g.s.exit || g.atLimit()) return;
   const k = Math.min(have, 800, room);
-  const done = g.advance(10, 1);
+  const warned = !!v.warned.hungry;
+  g.eating = true;
+  let done: number;
+  try { done = g.advance(10, 1); } finally { g.eating = false; }
+  // Energy ran low while you were eating: say so after the meal only if the meal didn't fix it (#25).
+  const lateWarning = !warned && !!v.warned.hungry;
   if (g.s.exit) return;
-  if (done < 10) { g.log('You ran out of time before finishing.', 'warn'); return; }
+  if (done < 10) { g.log('You ran out of time before finishing.', 'warn'); if (lateWarning) g.log(HUNGRY_WARNING, 'warn'); return; }
   g.s.inv[res] -= k;
   v.stomach += k;
   g.s.stats.kcalEaten += k;
@@ -31,6 +38,7 @@ export function eat(g: Game, res: string): void {
   const risk = def.food?.risky ?? 0;
   if (risk && g.rng.chance(risk * (k / 800))) g.sick(res === 'mushrooms' ? 'That mushroom was a mistake. Your gut is churning.' : 'Raw food. Your gut is churning.');
   else g.log(`Ate ${k} calories of ${def.name.toLowerCase()}.`);
+  if (lateWarning) { if (v.stomach >= 300) v.warned.hungry = false; else g.log(HUNGRY_WARNING, 'warn'); }
   g.s.rng = g.rng.state;
 }
 
