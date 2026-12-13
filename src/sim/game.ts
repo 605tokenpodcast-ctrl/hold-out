@@ -16,6 +16,7 @@ import * as WILDLIFE from './wildlife';
 import * as MEDICAL from './medical';
 import * as CAMP from './camp';
 import * as FOOD from './food';
+import * as CAMERA from './camera';
 
 /** A stream of random numbers in [0,1). */
 export type Roll = () => number;
@@ -303,10 +304,12 @@ export class Game {
 
   wakeReason: string | null = null;
   stormWake = false;
+  auroraWake = false;
   sleepingNow = false;
   wakeCheck(): boolean {
     const v = this.s.survivor;
     if (this.stormWake) { this.stormWake = false; this.wakeReason = 'The wind tears your shelter apart around you. You are out in the open.'; return true; }
+    if (this.auroraWake) { this.auroraWake = false; this.wakeReason = 'A strange green light through the trees wakes you.'; return true; }
     if (v.core < 94.5) { this.wakeReason = 'You wake up shivering. Too cold to sleep.'; return true; }
     if (v.hydration < 3) { this.wakeReason = 'You wake up parched.'; return true; }
     if (v.morale < 25 && this.rng.chance(0.0015)) { this.wakeReason = 'You lie awake thinking about home.'; return true; }
@@ -432,7 +435,8 @@ export class Game {
 
     // Night visitors, and long evenings alone.
     if (Math.abs(this.hour - 2) < 1 / 120) this.nightEvents();
-    if (Math.abs(this.hour - 22) < 1 / 120) this.eveningEvents();
+    if (Math.abs(this.hour - 22) < 1 / 120) { this.eveningEvents(); if (CAMERA.aurora(this) && sleeping) this.auroraWake = true; }
+    if (!sleeping && s.minute % 60 === 30) CAMERA.sightings(this);
 
     this.checkExits();
   }
@@ -865,6 +869,9 @@ export class Game {
         this.log('You chopped through the ice to dark water.', 'good');
       }, tool ? undefined : 'Needs an axe or hatchet'));
     }
+
+    // Something worth a photo.
+    out.push(...CAMERA.cameraActions(this));
 
     // Structures.
     for (const st of this.structuresNear()) out.push(...this.structureActions(st));

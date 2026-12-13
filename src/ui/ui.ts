@@ -8,6 +8,7 @@ import { WorldScene } from '../game/WorldScene';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
 import { getBackend } from '../net';
 import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinners } from '../net/backend';
+import { albumHtml, paintAlbum } from './photos';
 import { ChallengeSession, VERIFIED_EVENT, boardHtml, fmtLeft, fmtWhen, shareLink } from './online';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
@@ -717,7 +718,10 @@ export class Ui {
       panel.innerHTML = `<h3>Journal</h3>
         <p>Day ${g.day}. Survived ${(g.survivedMinutes() / 1440).toFixed(1)} days so far. Caught ${s.stats.fishCaught} fish${s.stats.biggestFishLb ? ` (biggest: ${s.stats.biggestFishLb} lb ${s.stats.biggestFishName})` : ''}, felled ${plural(s.stats.treesFelled, 'tree')}, ate ${s.stats.kcalEaten.toLocaleString()} calories.</p>
         <div class="journal">${days.length ? days.map((d) => `<p><b>Day ${d.day}.</b> ${esc(d.text)}</p>`).join('') : '<p>Nothing written yet. Entries appear at the end of each day.</p>'}</div>
+        <h4>Photos (${s.photos?.length ?? 0}, ${s.film ?? 0} shots left)</h4>
+        ${albumHtml(s.photos ?? [], 24) || '<p class="small">Keep your eyes open. When something worth a photo shows up, it appears in your actions for a little while.</p>'}
         <p class="small">Challenge code <b>${esc(s.seedText)}</b> · drop point ${s.slot + 1}</p>`;
+      paintAlbum(panel, s.photos ?? [], s.seed);
     } else if (p === 'more') {
       const items: [string, string][] = [['j', '📓 Journal'], ['h', '❔ How to play'], ...(this.session ? [['l', '🏆 Leaderboard'] as [string, string]] : [])];
       panel.innerHTML = `<h3>More</h3><div class="menu">${items.map(([k, l]) => `<button class="mi more-i" data-k="${k}"><span class="k">${kbd(k.toUpperCase())}</span><span class="l">${l}</span><span></span></button>`).join('')}</div>`;
@@ -852,12 +856,14 @@ export class Ui {
             <li>Calories gathered: ${s.stats.kcalGathered.toLocaleString()} · eaten: ${s.stats.kcalEaten.toLocaleString()}</li>
             <li>Trees felled: ${s.stats.treesFelled} · animals caught: ${s.stats.gameCaught}</li>
           </ul>
+          ${s.photos?.length ? `<h3>Your photos</h3>${albumHtml(s.photos, 8)}` : ''}
           ${ss ? `<div id="end-board">${boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId, ss.backend)}</div>`
             : `<p class="small">Challenge code <b>${esc(s.seedText)}</b>, drop point ${s.slot + 1}. Share it so friends can try the same forest.</p>`}
           <button class="big" id="again">${ss ? 'Back to the challenge' : 'Back to the title screen'}</button>
         </div>
       </div>`);
     this.root.appendChild(end);
+    paintAlbum(end, s.photos ?? [], s.seed);
     if (ss) ss.onChange = () => { const b = document.getElementById('end-board'); if (b) b.innerHTML = boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId, ss.backend); };
     $('#again', end).addEventListener('click', () => {
       window.clearInterval(this.hudTimer);

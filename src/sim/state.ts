@@ -5,6 +5,8 @@
 import { hash2 } from './rng';
 import { World, generateWorld } from './world';
 import { RATION_KCAL, StructureType } from './data';
+import { FILM } from './balance';
+import type { Sighting, Photo } from './camera';
 
 export const SAVE_VERSION = 3;
 export const START_MINUTE = 8 * 60; // Day 1, 8:00 AM
@@ -136,6 +138,10 @@ export interface GameState {
    * and check the result. Only runs started with logging have one (older saves can't be checked).
    */
   inputs?: Input[];
+  /** Camera (gameplay #6): shots left, what's in view, and the album. */
+  film?: number;
+  sighting?: Sighting | null;
+  photos?: Photo[];
   /** How many inputs the server has (online runs). */
   inputsSent?: number;
 }
@@ -158,6 +164,9 @@ export function fillDefaults(s: GameState) {
   g.edge ??= 100; // axe/saw/hatchet sharpness, %
   g.tarp ??= s.kit.includes('tarp') ? 100 : 0; // tarp condition, %
   s.explored ??= '';
+  s.film ??= FILM;
+  s.sighting ??= null;
+  s.photos ??= [];
   s.stormDays ??= 0;
   s.burnMin ??= 0;
   s.nextCheckinDay ??= s.lastCheckinDay + 4;

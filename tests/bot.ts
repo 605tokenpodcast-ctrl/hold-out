@@ -81,6 +81,9 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
     const h = g.hour;
     const v = g.s.survivor;
     (moraleByDay[g.day] ??= []).push(v.morale);
+    // Something worth a photo.
+    const ph = find('photo');
+    if (ph) ph.run();
     // Fire upkeep.
     if (!fire()) {
       while (g.count('stick') < 5 && !g.s.exit) harvest(['deadfall'], 'deadfall');

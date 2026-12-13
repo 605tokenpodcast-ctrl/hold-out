@@ -38,6 +38,14 @@ export const TIPUP_BITE = 2.2;        // x the season's rod rate, per setting
 export const TIPUP_WINDOW = 600;      // a bite comes within this many minutes of setting
 export const TIPUP_HOLD = 240;        // flag up longer than this and the fish often works free
 export const TIPUP_LOSE_HOOK = 0.4;   // a fish that gets away takes the hook this often
+// Camera (gameplay #6).
+export const FILM = 36;               // shots on the issued camera
+export const SIGHT_CHANCE = 0.05;     // per waking daylight hour
+export const AURORA_FROM = 6;         // days before the lights can show
+export const AURORA_CHANCE = 0.12;    // per clear night
+export const AURORA_MORALE = 3;       // just seeing them
+export const PHOTO_NEW_MORALE = 6;    // first photo of a kind
+export const PHOTO_MORALE = 2;        // a repeat (once a day)
 export const FISH_RATE_BY_PHASE = [0.42, 0.32, 0.2, 0.1]; // late fall, first freeze, freeze-up, deep winter
 
 // Gear wear

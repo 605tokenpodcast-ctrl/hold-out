@@ -201,3 +201,8 @@ body.touch .prompt span[data-k] { padding: 4px 2px; }
 .minikey span { display: inline-block; width: 14px; text-align: center; font-weight: bold; }
 body.touch .minikey { bottom: calc(330px + env(safe-area-inset-bottom)); }
 @media (max-width: 700px) { .minikey { right: 6px; bottom: calc(240px + env(safe-area-inset-bottom)); } }
+
+.album { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; margin: 10px 0; }
+.album figure { margin: 0; }
+.album canvas.photo { width: 100%; image-rendering: pixelated; border: 3px solid #f2efe6; border-bottom-width: 10px; border-radius: 2px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4); background: #000; }
+.album figcaption { font-size: 11px; opacity: 0.8; margin-top: 2px; }
