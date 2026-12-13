@@ -1,4 +1,5 @@
-import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, DEADLINE_REASON, decideWinners, isOut, rank } from '../net/backend';
+import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, DEADLINE_REASON, decideWinners, isOut, rank, serverSave } from '../net/backend';
+import type { GameState, Input } from '../sim/state';
 import { Game, START_MINUTE } from '../sim/game';
 import { dayOf } from '../sim/climate';
 import { badge, checkRun } from './verify';
@@ -172,16 +173,18 @@ export class ChallengeSession {
     // The full save only goes up on a new day, at the end, or when the page is hidden.
     // The input log goes first, so a finished run can be replayed as soon as the board shows it.
     const saving = force || d !== this.lastSaveDay || !!this.game.s.exit;
+    // Snapshot now: the game keeps running while we wait on the network, and the save
+    // must line up with exactly the part of the log the server has.
+    const snap = saving ? this.snapshot() : null;
     let logged = false;
-    if (saving) { try { await this.sendInputs(); logged = true; } catch { /* will retry */ } }
+    if (snap) { try { await this.sendInputs(snap); logged = true; } catch { /* will retry */ } }
     try {
       await this.backend.report(this.info.code, { status: r.status, exitReason: r.exitReason, survivedMin: r.survivedMin, weightLost: r.weightLost, fish: r.fish });
     } catch { this.lastSent = ''; /* will retry */ }
-    if (saving) {
+    if (snap) {
       this.lastSaveDay = d;
-      // A save never claims more of the log than the server has.
-      try { if (logged) await this.backend.saveGame(this.info.code, this.game.s); else this.lastSaveDay = -1; }
-      catch { this.lastSaveDay = -1; /* will retry */ }
+      if (!logged) { this.lastSaveDay = -1; if (snap.chunk) snap.state.inputsSent = -1; } // the server copy has no usable log
+      try { await this.backend.saveGame(this.info.code, snap.state); } catch { this.lastSaveDay = -1; /* will retry */ }
     }
   }
 
@@ -189,13 +192,20 @@ export class ChallengeSession {
    * Sends the input log since last time, so anyone can replay the run once you're out.
    * The last entry already sent may have grown since (standing still folds into one input), so it goes again.
    */
-  private async sendInputs() {
+  private snapshot(): { state: GameState; chunk: Input[] | null; start: number; n: number } {
     const s = this.game.s;
-    if (!s.inputs) return;
+    const n = s.inputs?.length ?? 0;
     const start = Math.max(0, (s.inputsSent ?? 0) - 1);
-    const n = s.inputs.length;
-    await this.backend.sendInputs(this.info.code, start, s.inputs.slice(start, n), s.kit);
-    s.inputsSent = n;
+    const chunk = s.inputs ? (JSON.parse(JSON.stringify(s.inputs.slice(start, n))) as Input[]) : null;
+    const state = JSON.parse(JSON.stringify(serverSave(s))) as GameState;
+    if (s.inputs) state.inputsSent = n;
+    return { state, chunk, start, n };
+  }
+
+  private async sendInputs(snap: { chunk: Input[] | null; start: number; n: number }) {
+    if (!snap.chunk) return;
+    await this.backend.sendInputs(this.info.code, snap.start, snap.chunk, this.game.s.kit);
+    this.game.s.inputsSent = snap.n;
   }
 
   onExit() {

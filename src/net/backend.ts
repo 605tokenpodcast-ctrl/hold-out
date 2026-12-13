@@ -52,7 +52,7 @@ export function serverSave(s: GameState): GameState {
 export function withInputs(save: GameState, log: RunLog | null): GameState {
   const n = save.inputsSent;
   if (n === undefined) return save;
-  if (log && log.inputs.length >= n) save.inputs = log.inputs.slice(0, n);
+  if (n >= 0 && log && log.inputs.length >= n) save.inputs = log.inputs.slice(0, n);
   else delete save.inputs; // can't be replayed any more; keep playing without a log
   return save;
 }
