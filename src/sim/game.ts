@@ -116,6 +116,15 @@ export class Game {
       }
     return null;
   }
+  /** A lake tile (not the creek) next to you, or null. */
+  lakeNear(): { x: number; y: number } | null {
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const x = this.tx + dx, y = this.ty + dy;
+        if (inBounds(x, y) && isWater(this.tileAt(x, y)) && this.tileAt(x, y) !== Tile.Creek) return { x, y };
+      }
+    return null;
+  }
   lakeFrozen(): boolean { return iceState(this.day) !== 'open'; }
   /** The creek runs fast and stays open until the deep freeze. */
   creekNear(): boolean {
@@ -825,7 +834,7 @@ export class Game {
     const creek = this.creekNear();
     const creekOpen = creek && iceState(day) !== 'solid';
     if ((water && !frozen) || hole || creekOpen) {
-      const src = hole ? 'the ice hole' : (water && !frozen) ? 'the lake' : 'the creek';
+      const src = hole ? 'the ice hole' : (water && !frozen && this.lakeNear()) ? 'the lake' : 'the creek';
       out.push(this.act('drink-raw', `Drink straight from ${src}`, 5, 1, () => {
         this.s.survivor.hydration = Math.min(100, this.s.survivor.hydration + 35);
         if (this.rng.chance(B.RAW_WATER_ILLNESS)) this.sick('Untreated water. Your gut is cramping. Boil it next time.', 2 * 1440);
@@ -845,7 +854,8 @@ export class Game {
       else out.push({ id: 'fish', label: 'Fish', minutes: 0, activity: 1, disabled: this.has('line') ? 'No hooks left. Carve a spear' : 'Needs fishing line or a carved spear', run: () => {} });
     }
     // Thin ice (days 22-26): lie flat on the bank and chop a hole within reach. Risky, but no walk out.
-    if (iceState(day) === 'thin' && !this.onIce() && water && !hole && this.canWalk(this.tx, this.ty)) {
+    const lake = this.lakeNear();
+    if (iceState(day) === 'thin' && !this.onIce() && lake && !hole && this.canWalk(this.tx, this.ty)) {
       const tool = this.has('axe') ? 90 : this.has('hatchet') ? 120 : 0;
       out.push(this.act('shorehole', `Chop a hole from the shore (risky: ${Math.round(B.SHORE_HOLE_FALL * 100)}% the shelf ice gives way)`, tool || 90, 3, () => {
         if (this.rng.chance(B.SHORE_HOLE_FALL)) {
@@ -856,7 +866,7 @@ export class Game {
           this.event('went through the shore ice');
           return;
         }
-        this.s.iceHoles.push(idx(water.x, water.y));
+        this.s.iceHoles.push(idx(lake.x, lake.y));
         this.onStructures?.();
         this.log('You chop a hole through the thin ice within arm\'s reach of the bank. Dark water.', 'good');
       }, tool ? undefined : 'Needs an axe or hatchet'));

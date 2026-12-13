@@ -167,13 +167,16 @@ describe('issue #16: field remedies, coals and salt', () => {
     expect(g.s.survivor.cut).toBe(-1);
     expect(days).toBeLessThanOrEqual(6);
   });
-  it('washing and pitch share one 12 hour wait for a wound; pitch on a burn has its own', () => {
+  it('washing and pitch each have their own 12 hour wait, and pitch on a burn shares the pitch wait', () => {
     const g = fresh();
     g.s.survivor.cut = 2000;
     opt(g, 'wash')!.run();
+    expect(opt(g, 'wash')!.disabled).toMatch(/12 hours/);
+    expect(opt(g, 'pitch-dress')!.disabled).toBeUndefined();
+    opt(g, 'pitch-dress')!.run();
     expect(opt(g, 'pitch-dress')!.disabled).toMatch(/12 hours/);
     g.s.survivor.cut = -1; g.s.burnMin = 1000;
-    expect(opt(g, 'pitch-dress')!.disabled).toBeUndefined();
+    expect(opt(g, 'pitch-dress')!.disabled).toMatch(/12 hours/);
   });
   it('field care on a fresh cut is a coin flip; the first-aid kit always works', () => {
     let clean = 0, dirty = 0;

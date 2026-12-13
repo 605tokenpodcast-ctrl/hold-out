@@ -49,6 +49,6 @@ export function rawEatWarning(g: Game, res: string): string | null {
   const fire = g.s.structures.find((st) => st.type === 'campfire' && st.built && Math.hypot(st.x + 0.5 - g.s.x, st.y + 0.5 - g.s.y) <= 3.2);
   const risk = Math.round((RESOURCES[res].food?.risky ?? 0) * 100);
   if (fire && (fire.fuel > 0 || (fire.coals ?? 0) > 0)) return `Your fire is ${fire.fuel > 0 ? 'going' : 'still glowing'}. Cook it first: raw food has up to a ${risk}% chance of making you sick.`;
-  if (fire) return `Your fire is out. Relight it and cook g first: raw food has up to a ${risk}% chance of making you sick.`;
+  if (fire) return `Your fire is out. Relight it and cook it first: raw food has up to a ${risk}% chance of making you sick.`;
   return null;
 }

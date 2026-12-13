@@ -1,0 +1,53 @@
+import { describe, it, expect } from 'vitest';
+import { playBot, STRATEGY_KITS, type Strategy } from './bot';
+import { SIM_VERSION } from '../src/sim/version';
+import { judge, setupOf, versionOf } from '../src/sim/replay';
+import { newGame } from '../src/sim/state';
+import type { Game } from '../src/sim/game';
+
+/**
+ * A fingerprint of how a few fixed bot runs play out under the current rules. Message wording isn't
+ * in it (it doesn't change a replay), but action labels are, since replays match actions by label.
+ * When this test fails, the rules changed: bump SIM_VERSION in src/sim/version.ts and add the new
+ * fingerprint below, so finished runs from the old rules aren't flagged as tampered with.
+ */
+const GOLDEN: Record<number, string> = {
+  2: 'f8d44eb1',
+};
+
+function fnv(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+const essence = (g: Game) => JSON.stringify({
+  minute: g.s.minute, rng: g.s.rng, exit: g.s.exit?.kind ?? null, survivor: g.s.survivor, inv: g.s.inv, gear: g.s.gear,
+  structures: g.s.structures, stats: g.s.stats, inputs: g.s.inputs,
+});
+
+describe('rules version', () => {
+  it('the rules still play out the way SIM_VERSION says (bump it when they change)', () => {
+    const parts = (['fisher', 'trapper', 'hunter', 'comfort'] as Strategy[]).map((st, i) => essence(playBot('rules-version', 2 + i * 3, STRATEGY_KITS[st], 20, st).game));
+    const got = fnv(parts.join('|'));
+    expect(got, `The rules changed. Bump SIM_VERSION in src/sim/version.ts (now ${SIM_VERSION}) and add { ${SIM_VERSION + 1}: '${got}' } to GOLDEN in this file.`).toBe(GOLDEN[SIM_VERSION]);
+  }, 60_000);
+
+  it('every new run starts with its rules version, and older runs count as version 1', () => {
+    const s = newGame('v', 0, STRATEGY_KITS.fisher);
+    expect(s.inputs![0]).toEqual(['v', SIM_VERSION]);
+    expect(versionOf(s.inputs!)).toBe(SIM_VERSION);
+    expect(versionOf([['t', 5, 0, 1, 1]])).toBe(1);
+  });
+
+  it('a run from other rules is "old", not "bad"; a marker later in the log is refused', () => {
+    const r = playBot('rules-version-b', 1, STRATEGY_KITS.trapper, 6, 'trapper').game;
+    const claim = { status: 'in', survivedMin: r.survivedMinutes(), weightLost: r.s.survivor.startWeight - r.s.survivor.weight };
+    expect(judge(setupOf(r.s), r.s.inputs!, claim).verdict).toBe('ok');
+    const older = r.s.inputs!.slice(1);
+    expect(judge(setupOf(r.s), older, claim).verdict).toBe('old');
+    const newer: typeof older = [['v', SIM_VERSION + 1], ...older];
+    expect(judge(setupOf(r.s), newer, claim).verdict).toBe('old');
+    const doubled: typeof older = [['v', SIM_VERSION], ['v', SIM_VERSION], ...older];
+    expect(judge(setupOf(r.s), doubled, claim).verdict).toBe('bad');
+  }, 60_000);
+});

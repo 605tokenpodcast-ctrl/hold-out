@@ -39,9 +39,9 @@ export const TIPUP_WINDOW = 600;      // a bite comes within this many minutes o
 export const TIPUP_HOLD = 240;        // flag up longer than this and the fish often works free
 export const TIPUP_LOSE_HOOK = 0.4;   // a fish that gets away takes the hook this often
 // Field medicine limits (issue #16).
-export const REMEDY_COOLDOWN = 720;   // each remedy once per 12 game hours
-export const WASH_INFECTED = 480;     // an infected wound only slows down: minutes taken off
-export const PITCH_INFECTED = 960;
+export const REMEDY_COOLDOWN = 720;   // each remedy (wash, pitch, tea) once per 12 game hours
+export const WASH_INFECTED = 600;     // minutes taken off an infected wound; it grows 720 per 12 h, so washing alone only slows it
+export const PITCH_INFECTED = 960;    // pitch alone beats it slowly; pitch and washing together beat it in a few days
 export const FIELD_CARE_FAIL = 0.5;   // chance a wash or pitch dressing doesn't clean a fresh cut (the first-aid kit always does)
 export const TEA_ILLNESS = 0.6;       // tea multiplies the illness left
 
@@ -57,6 +57,7 @@ export const FISH_RATE_BY_PHASE = [0.42, 0.32, 0.2, 0.1]; // late fall, first fr
 
 // Gear wear
 export const EDGE_PER_TREE = 8;               // % sharpness lost per tree felled
+export const CACHE_REACH = 12;                // a food cache guards your food only within this many tiles of where you sleep
 export const TARP_PER_STORM = 35;             // % tarp lost when a storm wrecks the lean-to
 
 // Body and work (issue #10)

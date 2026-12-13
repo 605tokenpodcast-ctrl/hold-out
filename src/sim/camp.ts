@@ -151,7 +151,7 @@ export function buildBlocker(g: Game, r: Recipe): string | null {
   if (r.type === 'gillnet' && g.s.structures.some((s) => s.type === 'gillnet')) return 'Your net is already set';
   if (SHELTER_TYPES.includes(r.type) && g.structuresNear(1).some((s) => SHELTER_TYPES.includes(s.type))) return 'Too close to another shelter';
   const ws = g.s.structures.find((s) => s.x === g.tx && s.y === g.ty && r.type !== 'campfire');
-  if (ws && r.type !== 'gillnet') return `Your ${recipe(ws.type).name.toLowerCase()} is on g spot. Step to an open one`;
+  if (ws && r.type !== 'gillnet') return `Your ${recipe(ws.type).name.toLowerCase()} is on this spot. Step to an open one`;
   return null;
 }
 

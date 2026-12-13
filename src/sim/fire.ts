@@ -18,7 +18,7 @@ export function strike(g: Game): boolean {
   const weather = !covered && (w === 'rain' || w === 'snow' || w === 'blizzard' || w === 'wind') ? 0.3 : 0;
   const wet = g.s.survivor.wetness > 40 ? 0.3 : 0;
   const fail = (weather + wet) * (g.has('ferro2') ? 0.3 : 1);
-  if (g.rng.chance(fail)) { g.log(wet ? 'Your hands are too wet and cold. The sparks won\'t take.' : 'The sparks won\'t take in g weather.', 'warn'); return false; }
+  if (g.rng.chance(fail)) { g.log(wet ? 'Your hands are too wet and cold. The sparks won\'t take.' : 'The sparks won\'t take in this weather.', 'warn'); return false; }
   return true;
 }
 

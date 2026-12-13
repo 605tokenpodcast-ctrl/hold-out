@@ -195,6 +195,7 @@ body.touch .prompt span[data-k] { padding: 4px 2px; }
 .vbadge { font-size: 0.85em; margin-left: 4px; cursor: help; }
 .vbadge.ok { color: #7fcf8a; }
 .vbadge.bad { color: #f0b74a; }
+.vbadge.old { color: #8a8f98; }
 
 .minimap { cursor: pointer; }
 .minikey { position: absolute; right: 12px; bottom: 240px; max-width: 260px; background: rgba(16, 21, 26, 0.94); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 12px; line-height: 1.55; z-index: 5; }

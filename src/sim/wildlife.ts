@@ -249,7 +249,7 @@ export function lookForTracks(g: Game, x: number, y: number) {
   g.log(`Fresh ${kind} tracks cross the ground here.${g.has('bow') ? ' A good place to hunt at dawn or dusk, if you keep quiet.' : ''}`, 'good');
 }
 
-  /** Are there fresh big-game tracks in g chunk today (same for everyone on the seed)? */
+  /** Are there fresh big-game tracks in this chunk today (same for everyone on the seed)? */
 export function tracksIn(g: Game, chunk: number, day = g.day): boolean {
   if (day >= 36) return false;
   return hash2(hash2(g.s.seed, 0x7a11c), chunk * 64 + Math.floor(day / 2)) / 4294967296 < B.TRACK_DENSITY;
@@ -258,7 +258,8 @@ export function tracksIn(g: Game, chunk: number, day = g.day): boolean {
 export function nightEvents(g: Game) {
   const day = g.day;
   const perishable = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + (g.s.inv[k] ?? 0), 0);
-  const cache = g.s.structures.find((st) => st.type === 'cache' && st.built);
+  // A cache only guards the food if it's near where you spend the night.
+  const cache = g.s.structures.find((st) => st.type === 'cache' && st.built && Math.hypot(st.x + 0.5 - g.s.x, st.y + 0.5 - g.s.y) <= B.CACHE_REACH);
   const dried = ['fish_dried', 'meat_dried', 'trailmix', 'pemmican', 'bars', 'bannock'].reduce((a, k) => a + (g.s.inv[k] ?? 0), 0);
   if (!cache && dried > 300 && g.rng.chance(0.08)) {
     for (const k of ['fish_dried', 'meat_dried', 'trailmix', 'pemmican', 'bars', 'bannock']) g.s.inv[k] = Math.floor((g.s.inv[k] ?? 0) * 0.85);

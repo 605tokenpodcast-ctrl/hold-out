@@ -3,6 +3,7 @@ import { playBot, STRATEGY_KITS } from './bot';
 import { replay, setupOf, verifySave, fingerprint } from '../src/sim/replay';
 import { Game } from '../src/sim/game';
 import { newGame } from '../src/sim/state';
+import { SIM_VERSION } from '../src/sim/version';
 
 describe('run replay (code review #5: cheating limits)', () => {
   it('a whole bot run replays to the exact same state', () => {
@@ -31,7 +32,7 @@ describe('run replay (code review #5: cheating limits)', () => {
     const st = newGame('fold', 0, STRATEGY_KITS.fisher);
     const g = new Game(st);
     for (let i = 0; i < 100; i++) g.realTick(1, false);
-    expect(st.inputs!.length).toBe(1);
+    expect(st.inputs!.length).toBe(2); // the rules version, then one folded tick
     g.enterTile(g.tx, g.ty);
     // Reload from a save halfway through and keep playing.
     const g2 = new Game(JSON.parse(JSON.stringify(g.s)));
@@ -44,7 +45,7 @@ describe('run replay (code review #5: cheating limits)', () => {
     const g = new Game(newGame('frozen', 0, ['axe']));
     g.maxMinute = g.s.minute;
     g.realTick(5, false);
-    expect(g.s.inputs).toEqual([]);
+    expect(g.s.inputs).toEqual([['v', SIM_VERSION]]); // only the rules version it started on
   });
 });
 

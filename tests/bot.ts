@@ -1,5 +1,7 @@
 import { Game, newGame, Action } from '../src/sim/game';
 import { WorldObject } from '../src/sim/world';
+import { iceState } from '../src/sim/climate';
+import { remedyWait } from '../src/sim/medical';
 
 /** A simple, sensible bot player used to sanity-check balance. */
 /** How the bot gets its food and spends its time. */
@@ -23,7 +25,9 @@ export function walker(g: Game) {
       const [x, y] = q[h];
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
         const nx = x + dx, ny = y + dy, k = key(nx, ny);
-        if (Math.abs(nx - fx) > R || Math.abs(ny - fy) > R || prev.has(k) || !g.canWalk(nx, ny)) continue;
+        // A sensible player keeps off thin ice unless that's where they're going.
+        const thin = iceState(g.day) === 'thin' && g.tileAt(nx, ny) <= 1 && !(nx === tx && ny === ty);
+        if (Math.abs(nx - fx) > R || Math.abs(ny - fy) > R || prev.has(k) || !g.canWalk(nx, ny) || thin) continue;
         prev.set(k, key(x, y));
         if (nx === tx && ny === ty) {
           const out: [number, number][] = [];
@@ -52,7 +56,7 @@ export function walker(g: Game) {
   };
 }
 
-export function playBot(seed: string, slot: number, kit: string[], maxDays = 60, strategy: Strategy = 'fisher') {
+export function playBot(seed: string, slot: number, kit: string[], maxDays = 60, strategy: Strategy = 'fisher', startDelay = 0) {
   const g = new Game(newGame(seed, slot, kit));
   const drop = { x: g.s.x, y: g.s.y };
   const home = { x: g.s.x, y: g.s.y };
@@ -65,6 +69,7 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
       }
   g.s.x = drop.x; g.s.y = drop.y;
   const goTo = walker(g);
+  if (startDelay > 0) g.realTick(startDelay, false); // a slightly different start reshuffles the luck
   goTo(home.x, home.y);
   const goHome = () => goTo(home.x, home.y);
   const find = (id: string): Action | undefined => g.actionsHere().find((a) => a.id === id && !a.disabled);
@@ -153,9 +158,11 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
     // Out of first aid: field medicine.
     if (v.cut >= 0 && g.count('firstaid') < 1) {
       if (g.count('water') < 1) find('boil')?.run();
-      const wash = g.craftOptions().find((a) => a.id === 'wash' && !a.disabled);
-      if (wash) wash.run();
-      else { if (g.count('pitch') < 1) harvest(['spruce'], 'pitch'); g.craftOptions().find((a) => a.id === 'pitch-dress' && !a.disabled)?.run(); }
+      g.craftOptions().find((a) => a.id === 'wash' && !a.disabled)?.run();
+      if (g.s.survivor.cut >= 0 && !remedyWait(g, 'pitch')) {
+        if (g.count('pitch') < 1) harvest(['spruce'], 'pitch');
+        g.craftOptions().find((a) => a.id === 'pitch-dress' && !a.disabled)?.run();
+      }
     }
     // Shelter progression.
     const shelters = g.s.structures.filter((s) => ['debris', 'aframe', 'cabin', 'leanto'].includes(s.type));

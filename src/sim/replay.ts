@@ -1,6 +1,7 @@
 import { Game } from './game';
 import { newGame, type ExitKind, type GameState, type Input } from './state';
 import { KIT, KIT_SIZE } from './data';
+import { SIM_VERSION } from './version';
 
 export interface RunSetup {
   seedText: string;
@@ -89,6 +90,7 @@ export function replay(setup: RunSetup, inputs: readonly Input[]): ReplayResult 
       case 'd': if (!here(inp[1], inp[2])) return fail('drank somewhere you never walked to'); at(inp[1], inp[2]); g.drink(); break;
       case 'm': if (!here(inp[1], inp[2])) return fail('treated somewhere you never walked to'); at(inp[1], inp[2]); g.treat(); break;
       case 'l': g.leave(inp[1] as ExitKind, inp[2]); break;
+      case 'v': if (i !== 0) return fail('version marker after the start'); g.s.inputs!.push(inp); break;
       default: return fail('unknown input');
     }
   }
@@ -117,7 +119,14 @@ export function verifySave(s: GameState): { ok: boolean; why?: string; replayed?
 }
 
 export interface Claim { status: string; survivedMin: number; weightLost: number }
-export type Verdict = 'ok' | 'bad';
+/** 'old': the run was played on other rules, so this game can't check it either way. */
+export type Verdict = 'ok' | 'bad' | 'old';
+
+/** The rules version a run started on (runs from before versions existed are 1). */
+export function versionOf(inputs: readonly Input[]): number {
+  const first = inputs[0];
+  return first && first[0] === 'v' ? first[1] : 1;
+}
 
 /**
  * Does a replayed run back up what the leaderboard shows? Reports can lag the game a little
@@ -125,6 +134,8 @@ export type Verdict = 'ok' | 'bad';
  * less than the replay, never more: more days or less weight lost than the replay is a mismatch.
  */
 export function judge(setup: RunSetup, inputs: readonly Input[], claim: Claim): { verdict: Verdict; why?: string } {
+  const ver = versionOf(inputs);
+  if (ver !== SIM_VERSION) return { verdict: 'old', why: `played on rules v${ver}, this game is v${SIM_VERSION}` };
   const r = replay(setup, inputs);
   if (r.failedAt !== null) return { verdict: 'bad', why: `input ${r.failedAt}: ${r.why}` };
   const g = r.game, v = g.s.survivor;

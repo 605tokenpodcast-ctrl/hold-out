@@ -7,6 +7,7 @@ import { World, generateWorld } from './world';
 import { RATION_KCAL, StructureType } from './data';
 import { FILM } from './balance';
 import type { Sighting, Photo } from './camera';
+import { SIM_VERSION } from './version';
 
 export const SAVE_VERSION = 3;
 export const START_MINUTE = 8 * 60; // Day 1, 8:00 AM
@@ -158,7 +159,8 @@ export type Input =
   | ['f', string, number, number]          // ate this food at x, y
   | ['d', number, number]                  // drank at x, y
   | ['m', number, number]                  // used the first-aid kit at x, y
-  | ['l', string, string];                 // left the challenge from outside (won, or the deadline)
+  | ['l', string, string]                  // left the challenge from outside (won, or the deadline)
+  | ['v', number];                         // first input only: the rules version the run started on
 
 /** Fills in fields added after a save was made (no version bump needed). */
 export function fillDefaults(s: GameState) {
@@ -278,7 +280,7 @@ export function newGame(seedText: string, slot: number, kit: string[], name = 'Y
     explored: '',
     stormDays: 0,
     burnMin: 0,
-    inputs: [],
+    inputs: [['v', SIM_VERSION]],
   };
 }
 

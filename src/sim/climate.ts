@@ -83,19 +83,17 @@ function computeClimate(seed: number, day: number): DayClimate {
   return { day, phase, weather, high: Math.round(high), low: Math.round(high - nightDrop) };
 }
 
-/** Air temperature at a minute: low near dawn, high at 3 PM. */
+/** Air temperature at a minute: low near dawn, high at 3 PM. Evenings cool toward the next day's low, so there's no jump at midnight. */
 export function airTemp(seed: number, minute: number): number {
   const day = dayOf(minute);
   const h = hourOf(minute);
   const c = dayClimate(seed, day);
-  // Cosine from 5 AM (low) to 3 PM (high).
-  let t: number;
-  if (h >= 5 && h <= 15) t = (1 - Math.cos(((h - 5) / 10) * Math.PI)) / 2;
-  else {
-    const hh = h < 5 ? h + 24 : h;
-    t = (1 + Math.cos(((hh - 15) / 14) * Math.PI)) / 2;
-  }
-  return c.low + (c.high - c.low) * t;
+  // Cosine from 5 AM (low) to 3 PM (high), then down to the next 5 AM low.
+  if (h >= 5 && h <= 15) return c.low + (c.high - c.low) * (1 - Math.cos(((h - 5) / 10) * Math.PI)) / 2;
+  const high = h > 15 ? c.high : dayClimate(seed, day - 1).high;
+  const low = h > 15 ? dayClimate(seed, day + 1).low : c.low;
+  const hh = h < 5 ? h + 24 : h;
+  return low + (high - low) * (1 + Math.cos(((hh - 15) / 14) * Math.PI)) / 2;
 }
 
 export function windChill(weather: Weather): number {
