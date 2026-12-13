@@ -172,3 +172,25 @@ describe('review #1: no drop spot sits on luckier water', () => {
     expect(results[0]).not.toBe('0,0,0,0');
   });
 });
+
+import { rewindAt } from '../src/net/backend';
+import type { Input } from '../src/sim/state';
+
+describe('review #5: the log never goes backwards', () => {
+  const v: Input = ['v', 3], e1: Input = ['e', 5, 6, 5.5, 6.5], a: Input = ['a', 'moss', 'Gather moss', 5.5, 6.5], e2: Input = ['e', 6, 6, 6.25, 6.5];
+  const t = (m: number): Input => ['t', m, 0, 5, 6];
+  const stored = [v, e1, t(3)];
+  it('takes new entries, a resent newest entry, and a newest tick that grew', () => {
+    expect(rewindAt(stored, 3, [a])).toBeNull();
+    expect(rewindAt(stored, 2, [t(3), a])).toBeNull();
+    expect(rewindAt(stored, 2, [t(9), a])).toBeNull();
+    expect(rewindAt(stored, 0, [v, e1, t(9), a, e2])).toBeNull(); // a retry after a lost reply
+  });
+  it('refuses changing an entry it already has, a shrinking tick, or a shorter log', () => {
+    expect(rewindAt([...stored, a], 2, [t(9), a])).toBe(2);       // only the newest entry may grow
+    expect(rewindAt(stored, 2, [t(2)])).toBe(2);                  // ticks only grow
+    expect(rewindAt(stored, 2, [['t', 9, 1, 5, 6]])).toBe(2);      // same minutes rule, other fields fixed
+    expect(rewindAt(stored, 1, [e2, t(3)])).toBe(1);
+    expect(rewindAt(stored, 1, [e1])).toBe(2);                    // ends before the log does
+  });
+});

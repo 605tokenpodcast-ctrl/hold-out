@@ -1,6 +1,6 @@
 import type { GameState } from '../sim/game';
 import type { Input } from '../sim/state';
-import { Backend, RunLog, serverSave, withInputs, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, decideWinners, DEADLINE_REASON, freeSlot, makeCode, challengeSeed, MAX_PLAYERS } from './backend';
+import { Backend, RunLog, serverSave, withInputs, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, decideWinners, rewindAt, DEADLINE_REASON, freeSlot, makeCode, challengeSeed, MAX_PLAYERS } from './backend';
 
 /**
  * A stand-in backend that keeps everything in this browser's localStorage.
@@ -97,6 +97,8 @@ export class LocalBackend implements Backend {
     // Same limits as record_inputs on the server (issue #17).
     if (kit.length !== 10 || new Set(kit).size !== 10) throw new Error('Bad kit');
     if (start > (me.inputs?.length ?? 0)) throw new Error('Gap in the log');
+    const back = rewindAt(me.inputs ?? [], start, data);
+    if (back !== null) throw new Error(`Rewind refused: input ${back} differs from the log already sent`);
     me.kit ??= [...kit];
     me.inputs = (me.inputs ?? []).slice(0, start).concat(data);
     try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* ignore */ }

@@ -232,9 +232,18 @@ export class ChallengeSession {
     return { state, chunk, start, n };
   }
 
+  /** Set once the server refuses our log as a rewind (review #5): retrying can't fix it. */
+  private logRefused = false;
   private async sendInputs(snap: { chunk: Input[] | null; start: number; n: number }) {
     if (!snap.chunk) return;
-    await this.backend.sendInputs(this.info.code, snap.start, snap.chunk, this.game.s.kit);
+    if (this.logRefused) throw new Error('log refused');
+    try {
+      await this.backend.sendInputs(this.info.code, snap.start, snap.chunk, this.game.s.kit);
+    } catch (e) {
+      // This device's run went back behind the log the server already has (an older save).
+      if (/Rewind refused/.test(String((e as Error)?.message ?? e))) this.logRefused = true;
+      throw e;
+    }
     this.game.s.inputsSent = snap.n;
   }
 

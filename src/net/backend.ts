@@ -42,6 +42,24 @@ export function joinChunks(rows: { start: number; data: Input[] }[]): Input[] {
   return out;
 }
 
+/**
+ * Where a chunk of inputs starting at `start` goes back on the log already stored, or null if it
+ * doesn't (review #5; record_inputs on the server applies the same rule). Entries the store already
+ * has may be sent again but must be the same, except the newest one: standing still folds more
+ * minutes into a tick, so it may come back with more minutes. The log never gets shorter.
+ */
+export function rewindAt(stored: readonly Input[], start: number, data: readonly Input[]): number | null {
+  if (start + data.length < stored.length) return start + data.length;
+  for (let i = start; i < Math.min(stored.length, start + data.length); i++) {
+    const was = stored[i], now = data[i - start];
+    if (JSON.stringify(was) === JSON.stringify(now)) continue;
+    const grew = i === stored.length - 1 && was[0] === 't' && now[0] === 't' && now[1] >= was[1]
+      && JSON.stringify(was.slice(2)) === JSON.stringify(now.slice(2));
+    if (!grew) return i;
+  }
+  return null;
+}
+
 /** The part of a save that goes to the server: the input log travels separately in chunks. */
 export function serverSave(s: GameState): GameState {
   const { inputs: _i, ...rest } = s;
