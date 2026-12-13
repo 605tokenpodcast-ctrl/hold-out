@@ -1,7 +1,7 @@
 import { Game } from './game';
 import { newGame, type ExitKind, type GameState, type Input } from './state';
 import { KIT, KIT_SIZE } from './data';
-import { SIM_VERSION } from './version';
+import { SERVED_UNTIL, SIM_VERSION } from './version';
 
 export interface RunSetup {
   seedText: string;
@@ -9,6 +9,8 @@ export interface RunSetup {
   kit: string[];
   name: string;
   challenge?: string;
+  /** When the challenge opened (ms). Says which older rules a run in it could honestly be on. */
+  opened?: number;
 }
 
 export interface ReplayResult {
@@ -47,6 +49,7 @@ export function replay(setup: RunSetup, inputs: readonly Input[]): ReplayResult 
   let tx = Math.floor(st.x), ty = Math.floor(st.y), steps = STEP_SLACK;
   const here = (x: number, y: number) => Math.floor(x) === tx && Math.floor(y) === ty;
   const at = (x: number, y: number) => { g.s.x = x; g.s.y = y; };
+  let ver = 1;
   for (let i = 0; i < inputs.length; i++) {
     const inp = inputs[i];
     if (g.s.exit) return { game: g, failedAt: i, why: 'input after the run ended' };
@@ -90,7 +93,11 @@ export function replay(setup: RunSetup, inputs: readonly Input[]): ReplayResult 
       case 'd': if (!here(inp[1], inp[2])) return fail('drank somewhere you never walked to'); at(inp[1], inp[2]); g.drink(); break;
       case 'm': if (!here(inp[1], inp[2])) return fail('treated somewhere you never walked to'); at(inp[1], inp[2]); g.treat(); break;
       case 'l': g.leave(inp[1] as ExitKind, inp[2]); break;
-      case 'v': if (i !== 0) return fail('version marker after the start'); g.s.inputs!.push(inp); break;
+      case 'v':
+        // The first input says which rules the run started on; a later one marks an update it was carried across.
+        if (i > 0 && inp[1] === ver) return fail('version marker that changes nothing');
+        ver = inp[1]; g.s.inputs!.push(inp);
+        break;
       default: return fail('unknown input');
     }
   }
@@ -128,14 +135,45 @@ export function versionOf(inputs: readonly Input[]): number {
   return first && first[0] === 'v' ? first[1] : 1;
 }
 
+/** Every rules version a run was played on, in order: the one it started on, then each update it was carried across. */
+export function versionsIn(inputs: readonly Input[]): number[] {
+  const out = [versionOf(inputs)];
+  for (let i = 1; i < inputs.length; i++) { const e = inputs[i]; if (e[0] === 'v') out.push(e[1]); }
+  return out;
+}
+
+/**
+ * A run saved on older rules goes on under this game's rules, so its log gets a marker where that
+ * happens: a replay then knows the rules changed there instead of finding a mismatch. Call it when a
+ * saved run is resumed. Returns true if it added the marker.
+ */
+export function stampVersion(s: GameState, version = SIM_VERSION): boolean {
+  if (!s.inputs || s.exit) return false;
+  if (versionsIn(s.inputs).at(-1) === version) return false;
+  s.inputs.push(['v', version]);
+  return true;
+}
+
+/** The rules a game judges by: its own version and when older ones were retired (tests swap these). */
+export interface Rules { version: number; servedUntil: Record<number, number> }
+const LIVE: Rules = { version: SIM_VERSION, servedUntil: SERVED_UNTIL };
+
 /**
  * Does a replayed run back up what the leaderboard shows? Reports can lag the game a little
  * (they're sent every 20 s and nothing counts after the deadline), so the board may show a bit
  * less than the replay, never more: more days or less weight lost than the replay is a mismatch.
  */
-export function judge(setup: RunSetup, inputs: readonly Input[], claim: Claim): { verdict: Verdict; why?: string } {
-  const ver = versionOf(inputs);
-  if (ver !== SIM_VERSION) return { verdict: 'old', why: `played on rules v${ver}, this game is v${SIM_VERSION}` };
+export function judge(setup: RunSetup, inputs: readonly Input[], claim: Claim, rules: Rules = LIVE): { verdict: Verdict; why?: string } {
+  const vs = versionsIn(inputs);
+  if (vs.some((v) => !Number.isInteger(v) || v < 1)) return { verdict: 'bad', why: 'unreadable rules version' };
+  const other = vs.filter((v) => v !== rules.version);
+  if (other.length) {
+    // Older rules only excuse a run in a challenge that opened while the game still handed them out (#21).
+    const retired = setup.opened === undefined ? undefined
+      : other.find((v) => v < rules.version && setup.opened! > (rules.servedUntil[v] ?? Infinity));
+    if (retired !== undefined) return { verdict: 'bad', why: `says rules v${retired}, which were retired before this challenge opened` };
+    return { verdict: 'old', why: `played on rules v${vs.join('→')}, this game is v${rules.version}` };
+  }
   const r = replay(setup, inputs);
   if (r.failedAt !== null) return { verdict: 'bad', why: `input ${r.failedAt}: ${r.why}` };
   const g = r.game, v = g.s.survivor;

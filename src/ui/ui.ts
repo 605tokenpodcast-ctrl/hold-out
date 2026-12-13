@@ -4,6 +4,7 @@ import type { Structure } from '../sim/state';
 import { KIT, KIT_SIZE, ISSUED, RESOURCES, KitCategory, SHELTER_TYPES, recipe, StructureType } from '../sim/data';
 import { dayOf, hourOf, phaseOf, iceState, snowCover } from '../sim/climate';
 import { MAP_W, MAP_H } from '../sim/world';
+import { stampVersion } from '../sim/replay';
 import { WorldScene } from '../game/WorldScene';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
 import { getBackend } from '../net';
@@ -381,6 +382,8 @@ export class Ui {
   // ---------- In game ----------
 
   start(state: GameState, online?: { info: ChallengeInfo; me: PlayerRow }) {
+    // A run saved before an update goes on under the new rules: mark where in its log (#21).
+    stampVersion(state);
     this.stopLobby();
     this.root.innerHTML = '';
     this.session?.close();

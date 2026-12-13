@@ -216,7 +216,3 @@ details.watch p { margin: 2px 0 2px 14px; }
 .endcard { width: 150px; height: auto; aspect-ratio: 1080 / 1350; border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
 @media (max-width: 520px) { .card-row { flex-direction: column; } .endcard { width: 60%; } }
 .album { width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-
-/* Netlify injects a "Powered by Netlify" badge frame in the bottom-right corner. On phones it covers
-   Sleep and the buttons beside it, so keep it hidden (the CSP in netlify.toml also blocks its script). */
-#nl-badge-frame, iframe[id^="nl-badge"] { display: none !important; }

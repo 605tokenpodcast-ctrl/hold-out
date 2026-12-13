@@ -40,7 +40,8 @@ describe('rules version', () => {
     expect(versionOf([['t', 5, 0, 1, 1]])).toBe(1);
   });
 
-  it('a run from other rules is "old", not "bad"; a marker later in the log is refused', () => {
+  it('a run from other rules is "old", not "bad"; a marker that changes nothing is refused', () => {
+    // More on older rules (when they still excuse a run) and runs carried across an update: tests/issue21.test.ts.
     const r = playBot('rules-version-b', 1, STRATEGY_KITS.trapper, 6, 'trapper').game;
     const claim = { status: 'in', survivedMin: r.survivedMinutes(), weightLost: r.s.survivor.startWeight - r.s.survivor.weight };
     expect(judge(setupOf(r.s), r.s.inputs!, claim).verdict).toBe('ok');

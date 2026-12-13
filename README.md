@@ -2,7 +2,7 @@
 
 A slow, realistic 2D top-down wilderness survival game for a group of friends. Each player is dropped alone on the shore of a northern lake with 10 items. Winter sets in a little more every day. There's no quitting: runs end when the medics pull you, a rescue team evacuates you, or the week ends. Whoever holds out longest wins.
 
-Live: https://holdout-wilds.pages.dev (Cloudflare Pages builds `main` with `npm run check` and deploys it; output `dist`, Node from `.node-version`, headers from `public/_headers`). The old Netlify link, https://frolicking-pika-191759.netlify.app, is frozen on the Dec 13 1:53 AM build.
+Live: https://holdout-wilds.pages.dev (Cloudflare Pages builds `main` with `npm run check` and deploys it; output `dist`, Node from `.node-version`, headers from `public/_headers`). History: the game was first hosted on Netlify (frolicking-pika-191759.netlify.app), frozen on the Dec 13 1:53 AM build when its free deploys ran out; retiring that link is issue #22.
 
 ## Play locally
 

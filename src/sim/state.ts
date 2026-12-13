@@ -164,7 +164,7 @@ export type Input =
   | ['d', number, number]                  // drank at x, y
   | ['m', number, number]                  // used the first-aid kit at x, y
   | ['l', string, string]                  // left the challenge from outside (won, or the deadline)
-  | ['v', number];                         // first input only: the rules version the run started on
+  | ['v', number];                         // rules version: the one the run started on (first input), or an update it was carried across
 
 /** Fills in fields added after a save was made (no version bump needed). */
 export function fillDefaults(s: GameState) {

@@ -45,7 +45,7 @@ export function checkRun(backend: Backend, info: ChallengeInfo, p: PlayerRow, on
       try {
         const log = await backend.runLog(info.code, p.userId);
         if (log) {
-          const setup: RunSetup = { seedText: info.seedText, slot: p.slot, kit: log.kit, name: p.name, challenge: info.code };
+          const setup: RunSetup = { seedText: info.seedText, slot: p.slot, kit: log.kit, name: p.name, challenge: info.code, opened: info.startsAt };
           result = await run(k, setup, log.inputs, { status: p.status, survivedMin: p.survivedMin, weightLost: p.weightLost });
         }
       } catch { busy.delete(k); return; } // offline: try again next time
@@ -65,6 +65,6 @@ export function checkRun(backend: Backend, info: ChallengeInfo, p: PlayerRow, on
 export function badge(c: Check | null): string {
   if (c === 'ok') return ' <span class="vbadge ok" title="Replayed in your browser: the run checks out">✓</span>';
   if (c === 'bad') return ' <span class="vbadge bad" title="Replaying this run did not match the board">⚠</span>';
-  if (c === 'old') return ' <span class="vbadge old" title="Played on an older version of the game, so it can\'t be replayed to check it">·</span>';
+  if (c === 'old') return ' <span class="vbadge old" title="Played on a different version of the game, so this one can\'t replay it to check it">·</span>';
   return '';
 }
