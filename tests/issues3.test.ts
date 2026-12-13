@@ -164,12 +164,15 @@ describe('issue #12: snares, field medicine, kit', () => {
   it('field medicine works after the first-aid kit is gone', () => {
     const g = new Game(newGame('m12', 0, []));
     g.s.inv.firstaid = 0;
-    g.s.survivor.cut = 100; g.s.inv.pitch = 1;
-    g.craftOptions().find((a) => a.id === 'pitch-dress')!.run();
-    expect(g.s.survivor.cut).toBe(-1);
-    g.s.survivor.cut = 100; g.s.inv.water = 1;
-    g.craftOptions().find((a) => a.id === 'wash')!.run();
-    expect(g.s.survivor.cut).toBe(-1);
+    // Field care cleans a fresh cut only some of the time (issue #16), so keep at it, 12 h apart.
+    for (const id of ['pitch-dress', 'wash']) {
+      g.s.survivor.cut = 100;
+      for (let i = 0; i < 12 && g.s.survivor.cut >= 0; i++) {
+        g.s.inv.pitch = 1; g.s.inv.water = 1; g.s.remedyAt = {}; g.s.survivor.cut = 100;
+        g.craftOptions().find((a) => a.id === id)!.run();
+      }
+      expect(g.s.survivor.cut).toBe(-1);
+    }
   });
   it('spruce tea at the fire eases a sick stomach', () => {
     const g = new Game(newGame('t12', 0, ['pot']));
