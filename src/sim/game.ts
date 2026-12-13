@@ -555,9 +555,17 @@ export class Game {
     return st.tarped && st.type === 'aframe' ? [base[0] * B.TARP_HOLD, base[1]] : base;
   }
 
-  /** The tool you fell trees with: the saw when you have one (more logs, safer), then the axe, then the hatchet. */
+  /** The tool you fell trees with by default: the saw when you have one (more logs, safer), then the axe, then the hatchet. */
   fellTool(): B.FellTool | null {
-    return this.has('saw') ? 'saw' : this.has('axe') ? 'axe' : this.has('hatchet') ? 'hatchet' : null;
+    return this.fellTools()[0] ?? null;
+  }
+  /**
+   * Every felling tool worth a choice (#31): saw, axe, hatchet in that order. The saw beats the hatchet
+   * at everything, so with both the hatchet stays out of it.
+   */
+  fellTools(): B.FellTool[] {
+    const out = (['saw', 'axe', 'hatchet'] as const).filter((t) => this.has(t));
+    return out.includes('saw') ? out.filter((t) => t !== 'hatchet') : out;
   }
 
   /** Calories you get out of a catch: a real knife wastes less (review #3). */
@@ -713,12 +721,18 @@ export class Game {
     if (t === Tile.Creek && !this.lakeFrozen()) {
       v.wetness = Math.min(100, v.wetness + 25);
     }
-    if ((t === Tile.Water || t === Tile.Deep) && iceState(this.day) === 'thin') {
-      if (!v.warned.ice) { v.warned.ice = true; this.log('The ice creaks and flexes under your feet.', 'warn'); }
-      if (this.rng.chance(t === Tile.Deep ? 0.03 : 0.012)) {
+    const lake = t === Tile.Water || t === Tile.Deep;
+    if (lake && iceState(this.day) === 'thin') {
+      // #43: the first step of every outing is the warning, and only the steps after it can go through.
+      if (!this.s.iceOuting) {
+        this.s.iceOuting = true;
+        v.warned.ice = true;
+        this.log('The ice creaks and flexes under your feet. It may not hold you: test it from the bank, or turn back.', 'warn');
+      } else if (this.rng.chance(t === Tile.Deep ? 0.03 : 0.012)) {
         this.leave('evac', 'You fell through thin ice. Soaked and freezing, you hit the SOS button.');
       }
     }
+    if (!lake && this.s.iceOuting) this.s.iceOuting = false;
     if ((t === Tile.Rock || (t !== Tile.Bog && snowCover(this.day) > 0.5)) && this.rng.chance(0.0015) && v.sprainMin === 0) {
       v.sprainMin = 2 * 1440;
       this.log('You rolled your ankle. Walking will be slow for a couple of days.', 'bad');
@@ -848,10 +862,11 @@ export class Game {
   actionsHere(): Action[] {
     const out: Action[] = [];
     const day = this.day;
-    const fellTool = this.fellTool();
-    const tool = fellTool ?? 'axe';
+    const tools = this.fellTools();
     const dull = 1 + (100 - this.s.gear.edge) / 200; // a dull edge takes up to 50% longer
-    const fellBase = B.FELL_MIN[tool] * (this.has('stone') ? 0.8 : 1) * dull;
+    const fellBase = (tool: B.FellTool) => B.FELL_MIN[tool] * (this.has('stone') ? 0.8 : 1) * dull;
+    /** With two felling tools each tree offers both; the label says what each is good for (#31). */
+    const FELL_WHY: Record<B.FellTool, string> = { saw: 'quiet', axe: 'faster', hatchet: 'quieter' };
     const seen = new Set<string>();
 
     for (const o of this.objectsNear()) {
@@ -861,19 +876,24 @@ export class Game {
         case 'spruce':
         case 'birch': {
           const nm = o.type === 'spruce' ? 'spruce' : 'birch';
-          const logs = B.FELL_LOGS[tool];
-          out.push(this.act('fell', `Fell ${nm} tree`, fellBase, B.FELL_WORK[tool], () => {
-            this.deplete(o);
-            this.gain('log', logs); this.gain('stick', 3);
-            if (o.type === 'birch') this.gain('bark', 2); else this.gain('bough', 6);
-            this.s.stats.treesFelled++;
-            const wear = B.FELL_DULL[tool];
-            this.s.gear.edge = Math.max(0, this.s.gear.edge - wear);
-            if (this.s.gear.edge <= 40 && this.s.gear.edge + wear > 40) this.log(`Your ${tool === 'saw' ? 'saw blade' : tool} is getting dull. Sharpen it on a stone.`, 'warn');
-            this.maybeCut(B.FELL_CUT[tool] * (this.s.gear.edge < 40 ? 2 : 1));
-            this.s.noiseUntil = Math.max(this.s.noiseUntil ?? 0, this.s.minute + B.FELL_NOISE[tool]);
-            this.log(`Felled a ${nm}${tool === 'saw' ? ' and sawed it into clean rounds' : ''}: +${logs} logs, +3 sticks${o.type === 'birch' ? ', +2 bark' : ', +6 boughs'}.`);
-          }, fellTool ? undefined : 'Needs an axe, saw or hatchet'));
+          const fell = (tool: B.FellTool) => {
+            const logs = B.FELL_LOGS[tool];
+            const label = tools.length > 1 ? `Fell ${nm} tree with the ${tool} (${logs} logs, ${FELL_WHY[tool]})` : `Fell ${nm} tree`;
+            return this.act('fell', label, fellBase(tool), B.FELL_WORK[tool], () => {
+              this.deplete(o);
+              this.gain('log', logs); this.gain('stick', 3);
+              if (o.type === 'birch') this.gain('bark', 2); else this.gain('bough', 6);
+              this.s.stats.treesFelled++;
+              const wear = B.FELL_DULL[tool];
+              this.s.gear.edge = Math.max(0, this.s.gear.edge - wear);
+              if (this.s.gear.edge <= 40 && this.s.gear.edge + wear > 40) this.log(`Your ${tool === 'saw' ? 'saw blade' : tool} is getting dull. Sharpen it on a stone.`, 'warn');
+              this.maybeCut(B.FELL_CUT[tool] * (this.s.gear.edge < 40 ? 2 : 1));
+              this.s.noiseUntil = Math.max(this.s.noiseUntil ?? 0, this.s.minute + B.FELL_NOISE[tool]);
+              this.log(`Felled a ${nm}${tool === 'saw' ? ' and sawed it into clean rounds' : ''}: +${logs} logs, +3 sticks${o.type === 'birch' ? ', +2 bark' : ', +6 boughs'}.`);
+            });
+          };
+          if (tools.length) for (const tool of tools) out.push(fell(tool));
+          else out.push(this.act('fell', `Fell ${nm} tree`, fellBase('axe'), B.FELL_WORK.axe, () => {}, 'Needs an axe, saw or hatchet'));
           if (o.type === 'spruce') {
             out.push(this.act('boughs', 'Cut spruce boughs', 20, 2, () => { this.gain('bough', 4); this.log('+4 spruce boughs.'); }));
             out.push(this.act('pitch', 'Collect spruce pitch', 25, 1.5, () => { this.gain('pitch', 1); this.log('+1 lump of spruce pitch. Sticky, and good on a wound.'); }, this.count('pitch') >= 4 ? 'You have plenty of pitch' : undefined));
@@ -989,8 +1009,20 @@ export class Game {
         : `Spear fish (${odds})`, 120, 1.5, () => { if (hole) this.useHoles(fishMin); this.fish(mult, gear === 'line'); }));
       else out.push({ id: 'fish', label: 'Fish', minutes: 0, activity: 1, disabled: this.has('line') ? 'No hooks left. Carve a spear' : 'Needs fishing line or a carved spear', run: () => {} });
     }
-    // Thin ice (days 22-26): lie flat on the bank and chop a hole within reach. Risky, but no walk out.
+    // #43: test the ice from the bank before you trust it. No dice: thin ice always fails the test, solid ice passes.
     const lake = this.lakeNear();
+    const ice = iceState(day);
+    if (ice !== 'open' && day < B.ICE_SOLID_DAY + B.ICE_TEST_SOLID_DAYS && !this.onIce() && lake && this.canWalk(this.tx, this.ty)) {
+      const blade = this.has('axe') ? 'axe' : this.has('hatchet') ? 'hatchet' : null;
+      out.push(this.act('icetest', 'Test the ice from the bank', B.ICE_TEST_MIN, 1.5, () => {
+        if (!blade) this.spend({ stick: 1 });
+        const how = blade ? `You chop at the edge with the ${blade}.` : 'You jab a stick down through the edge ice.';
+        if (ice === 'thin') {
+          this.log(`${how} Barely two inches, and it cracks. It won't hold you: every step out there is a gamble.`, 'warn');
+        } else this.log(`${how} Solid, a hand's width thick. It'll hold you now.`, 'good');
+      }, blade || this.count('stick') > 0 ? undefined : 'Needs an axe, hatchet or a stick'));
+    }
+    // Thin ice (days 22-26): lie flat on the bank and chop a hole within reach. Risky, but no walk out.
     if (iceState(day) === 'thin' && !this.onIce() && lake && !hole && this.canWalk(this.tx, this.ty)) {
       const tool = this.has('axe') ? 90 : this.has('hatchet') ? 120 : 0;
       out.push(this.act('shorehole', `Chop a hole from the shore (risky: ${Math.round(B.SHORE_HOLE_FALL * 100)}% the shelf ice gives way)`, tool || 90, 3, () => {

@@ -140,6 +140,8 @@ export interface GameState {
   noiseUntil?: number;
   /** When you last played the harmonica: the bear keeps away for a while after. */
   musicAt?: number;
+  /** On the lake ice since you last stood on land (#43): the first thin-ice step of an outing only creaks. */
+  iceOuting?: boolean;
   /**
    * Replay log: every input from outside the sim, in order, so the server can re-run the game
    * and check the result. Only runs started with logging have one (older saves can't be checked).
@@ -173,6 +175,7 @@ export function fillDefaults(s: GameState) {
   const g = s.gear;
   g.edge ??= 100; // axe/saw/hatchet sharpness, %
   g.tarp ??= s.kit.includes('tarp') ? 100 : 0; // tarp condition, %
+  g.tarpMax ??= 100; // the most a patch can bring it back to (#30)
   s.explored ??= '';
   s.film ??= FILM;
   s.remedyAt ??= {};
@@ -228,6 +231,7 @@ function startingGear(kit: string[]): Record<string, number> {
     nets: kit.includes('net') ? 1 : 0,
     edge: 100,
     tarp: kit.includes('tarp') ? 100 : 0,
+    tarpMax: 100,
     salt: kit.includes('salt') ? SALT_CURES : 0,
   };
 }

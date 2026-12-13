@@ -219,15 +219,18 @@ export function craftOptions(g: Game): Action[] {
   ];
 }
 
-  /** The multi-tool's awl and pliers patch a storm-torn tarp with a little cordage. */
+  /** The multi-tool's awl and pliers patch a storm-torn tarp with a little cordage; every patch leaves it a little weaker (#30). */
 function patchOption(g: Game): Action[] {
-  if (!g.has('multitool') || !g.has('tarp') || g.s.gear.tarp >= 100) return [];
+  const gear = g.s.gear;
+  if (!g.has('multitool') || !g.has('tarp') || gear.tarp >= 100) return [];
   const pace = g.craftPace();
-  return [g.act('patch', `Patch your tarp with the multi-tool (${g.s.gear.tarp}% whole, 1 cordage)`, Math.round(40 * pace), 1.2, () => {
+  const best = Math.max(0, (gear.tarpMax ?? 100) - B.TARP_PATCH_WEAR);
+  return [g.act('patch', `Patch your tarp with the multi-tool (${gear.tarp}% whole, up to ${best}%, 1 cordage)`, Math.round(40 * pace), 1.2, () => {
     g.spend({ cordage: 1 });
-    g.s.gear.tarp = Math.min(100, g.s.gear.tarp + B.TARP_PATCH);
-    g.log(`You stitch the torn tarp with the awl and some cordage. It's ${g.s.gear.tarp}% whole again.`, 'good');
-  }, g.s.gear.tarp <= 0 ? 'Shredded past patching' : g.count('cordage') < 1 ? 'Needs 1 cordage' : undefined)];
+    gear.tarpMax = best;
+    gear.tarp = Math.min(best, gear.tarp + B.TARP_PATCH);
+    g.log(`You stitch the torn tarp with the awl and some cordage. It's ${gear.tarp}% whole again${best < 60 ? ', but it is more patch than tarp now' : ''}.`, 'good');
+  }, gear.tarp <= 0 ? 'Shredded past patching' : gear.tarp >= best ? "Patched as far as it'll go" : g.count('cordage') < 1 ? 'Needs 1 cordage' : undefined)];
 }
 
   /** Salt-curing keeps fish and meat through any weather and away from the bear's nose (issue #12). */

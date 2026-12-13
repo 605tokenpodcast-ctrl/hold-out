@@ -90,6 +90,10 @@ export const NET_THIN_ICE_LAST_DAY = 23;      // a net keeps fishing for the fir
 export const ICE_SKIN_MIN = 1440;             // once the lake is frozen solid, a hole left alone this long skins over (review #4)
 export const ICE_RECHIP_MIN = 10;             // chipping it open again with an axe or hatchet (x2.5 with a pole)
 export const SHORE_HOLE_FALL = 0.15;          // chance the shelf ice gives way while chopping from shore
+/** Testing the ice from the bank (#43): minutes, the first solid day, and how many solid days the test is still offered. */
+export const ICE_TEST_MIN = 5;
+export const ICE_SOLID_DAY = 27;
+export const ICE_TEST_SOLID_DAYS = 2;
 export const BIG_GAME_TRACKS = 0.13;          // per hunt, with fresh tracks (was 0.1, review #2)
 export const BIG_GAME_NO_TRACKS = 0.012;
 export const TRACK_DENSITY = 0.2;             // share of fog chunks holding fresh tracks on a given day (was 0.14, review #2)
@@ -133,6 +137,8 @@ export function oddsWord(p: number): string {
 
 // Kit tradeoffs (owner, Dec 13).
 export const TARP_PATCH = 35;                 // % tarp a multi-tool patch restores (one storm's worth)
+/** Each patch leaves the tarp a little weaker: the most it can be patched back to drops this much (#30). */
+export const TARP_PATCH_WEAR = 10;
 export const ROPE_CUT_MIN = 15;               // unlaying 3 cordage from heavy rope (paracord: 5 min, any time)
 export const PAN_BOIL: [number, number] = [15, 25]; // minutes to boil 1 L in the pan: lake water, snow
 export const BAG_WET_LOSS = 0.1;              // sleeping bag loses this many °F per point of wetness (soaked: +8 instead of +18)

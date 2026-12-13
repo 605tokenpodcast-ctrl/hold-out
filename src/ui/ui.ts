@@ -41,9 +41,9 @@ function recipeName(t: StructureType): string { return recipe(t).name.toLowerCas
 const RECOMMENDED = ['axe', 'knife', 'pot', 'line', 'net', 'snare', 'tarp', 'paracord', 'bag', 'pemmican'];
 /** Picks that overlap: a note on what each one still adds, so a second slot is a choice, not a mistake. */
 const OVERLAPS = [
-  { ids: ['axe', 'saw'], note: 'With a saw and an axe, you fell trees with the saw and keep the axe for ice holes.' },
+  { ids: ['axe', 'saw'], note: 'With a saw and an axe, you pick for each tree: the quiet saw for more logs, or the axe when time is short. The axe also chops ice holes.' },
   { ids: ['saw', 'hatchet'], note: 'With a saw and a hatchet, you fell trees with the saw and use the hatchet for ice and deadfall.' },
-  { ids: ['axe', 'hatchet'], note: 'The axe fells your trees; the hatchet adds carving and deadfall.' },
+  { ids: ['axe', 'hatchet'], note: 'You pick for each tree: the fast axe, or the quieter, safer hatchet. The hatchet adds carving and deadfall.' },
   { ids: ['ferro2', 'matches'], note: 'You already get a ferro rod. One extra fire starter is plenty.' },
   { ids: ['bag', 'blanket'], note: 'A bag and a blanket stack, but that is a lot of slots for sleep.' },
 ];
@@ -54,7 +54,7 @@ function gearLine(g: Game): string {
   if (g.has('snare')) parts.push(`snare wire for ${g.s.gear.snarewire} more snares`);
   if (g.has('paracord') || g.has('rope')) parts.push(`${g.s.gear.cord} cordage left on the ${g.has('paracord') ? 'paracord' : 'rope'}`);
   if (g.has('axe') || g.has('saw') || g.has('hatchet')) parts.push(`blade ${g.s.gear.edge}% sharp`);
-  if (g.has('tarp')) parts.push(`tarp ${g.s.gear.tarp}%`);
+  if (g.has('tarp')) parts.push(`tarp ${g.s.gear.tarp}%${(g.s.gear.tarpMax ?? 100) < 100 ? ` (patched, max ${g.s.gear.tarpMax}%)` : ''}`);
   if (g.has('salt')) parts.push(`salt for ${g.s.gear.salt} more cures`);
   return parts.length ? `<p class="small">Supplies: ${parts.join(' · ')}</p>` : '';
 }
