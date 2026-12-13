@@ -169,3 +169,67 @@ describe('issue #16: field remedies, coals and salt', () => {
     expect(run(0)).toBeLessThan(run(3));
   });
 });
+
+import { judge, replay, setupOf } from '../src/sim/replay';
+import { playBot, STRATEGY_KITS, walker } from './bot';
+import type { Input } from '../src/sim/state';
+
+describe('issue #17: replays check the kit and how you got around', () => {
+  const kit = STRATEGY_KITS.fisher;
+  const fresh = (seed = 'walk17') => new Game(newGame(seed, 1, kit));
+  const claimOf = (g: Game) => ({ status: g.s.exit?.kind ?? 'in', survivedMin: g.survivedMinutes(), weightLost: Math.round((g.s.survivor.startWeight - g.s.survivor.weight) * 10) / 10 });
+  /** Replays the log and says at which input it stopped. */
+  const failsAt = (g: Game, inputs: Input[]) => replay(setupOf(g.s), inputs).failedAt;
+
+  it('a kit the game would never let you pick is flagged', () => {
+    const g = fresh();
+    g.realTick(30, false);
+    const big = [...kit, 'snare', 'bow', 'salt', 'cards'];
+    expect(judge({ ...setupOf(g.s), kit: big }, g.s.inputs!, claimOf(g)).verdict).toBe('bad');
+    expect(judge({ ...setupOf(g.s), kit: [...kit.slice(0, 9), 'axe'] }, g.s.inputs!, claimOf(g)).verdict).toBe('bad');
+    expect(judge(setupOf(g.s), g.s.inputs!, claimOf(g)).verdict).toBe('ok');
+  });
+
+  it('time spent somewhere you never walked to is flagged', () => {
+    const g = fresh();
+    const [x, y] = [g.tx, g.ty];
+    expect(failsAt(g, [['t', 30, 0, x, y]])).toBeNull();
+    expect(failsAt(g, [['t', 30, 0, x + 3, y]])).toBe(0);                       // first input away from the drop point
+    expect(failsAt(g, [['t', 30, 0, x, y], ['a', 'fish', 'Fish', x + 6.5, y + 0.5]])).toBe(1);
+  });
+
+  it('jumping tiles, walking on open water and outrunning the clock are flagged', () => {
+    const g = fresh();
+    const [x, y] = [g.tx, g.ty];
+    expect(failsAt(g, [['e', x + 4, y, x + 4.5, y + 0.5]])).toBe(0);            // teleport
+    // Find open water next to a walkable tile within a short walk.
+    let land: [number, number] | null = null, water: [number, number] | null = null;
+    for (let r = 1; r < 30 && !water; r++) for (let dy = -r; dy <= r && !water; dy++) for (let dx = -r; dx <= r && !water; dx++) {
+      const lx = x + dx, ly = y + dy;
+      if (!g.canWalk(lx, ly)) continue;
+      for (const [ex, ey] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (g.tileAt(lx + ex, ly + ey) <= 1 && !g.canWalk(lx + ex, ly + ey)) { land = [lx, ly]; water = [lx + ex, ly + ey]; break; }
+    }
+    expect(water).not.toBeNull();
+    const h = fresh();
+    expect(walker(h)(land![0] + 0.5, land![1] + 0.5)).toBe(true);
+    const honest = [...h.s.inputs!];
+    expect(failsAt(h, honest)).toBeNull();
+    expect(failsAt(h, [...honest, ['e', water![0], water![1], water![0] + 0.5, water![1] + 0.5]])).toBe(honest.length);
+    // Pacing back and forth between two tiles with no time passing.
+    const nx = g.canWalk(x + 1, y) ? x + 1 : x - 1;
+    const dash: Input[] = [];
+    for (let i = 0; i < 20; i++) dash.push(i % 2 ? ['e', x, y, x + 0.5, y + 0.5] : ['e', nx, y, nx + 0.5, y + 0.5]);
+    expect(failsAt(g, dash)).not.toBeNull();
+    // The same steps with walking time in between are fine.
+    const paced: Input[] = [];
+    for (let i = 0; i < 20; i++) { paced.push(dash[i]); paced.push(['t', 1, 1, i % 2 ? x : nx, y]); }
+    expect(failsAt(g, paced)).toBeNull();
+  });
+
+  it('re-entering the tile you load in on is fine, and honest bot runs still check out', () => {
+    const g = fresh();
+    expect(failsAt(g, [['e', g.tx, g.ty, g.s.x, g.s.y], ['t', 10, 0, g.tx, g.ty]])).toBeNull();
+    const r = playBot('walk17-bot', 2, STRATEGY_KITS.trapper, 15);
+    expect(judge(setupOf(r.game.s), r.game.s.inputs!, claimOf(r.game)).verdict).toBe('ok');
+  });
+});

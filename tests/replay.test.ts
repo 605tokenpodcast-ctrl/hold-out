@@ -28,7 +28,7 @@ describe('run replay (code review #5: cheating limits)', () => {
   }, 60_000);
 
   it('folds standing-still ticks and survives a save/reload mid-run', () => {
-    const st = newGame('fold', 0, ['axe', 'ferro', 'pot']);
+    const st = newGame('fold', 0, STRATEGY_KITS.fisher);
     const g = new Game(st);
     for (let i = 0; i < 100; i++) g.realTick(1, false);
     expect(st.inputs!.length).toBe(1);

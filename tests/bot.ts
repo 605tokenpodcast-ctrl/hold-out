@@ -11,22 +11,61 @@ export const STRATEGY_KITS: Record<Strategy, string[]> = {
   comfort: ['axe', 'saw', 'knife', 'pot', 'line', 'net', 'tarp', 'bag', 'cards', 'pemmican'],
 };
 
+/** Walks the game's player one tile at a time, the way a player would, so the run replays (issue #17). */
+export function walker(g: Game) {
+  /** Shortest walk over walkable tiles (8 directions), or null. */
+  const path = (fx: number, fy: number, tx: number, ty: number): [number, number][] | null => {
+    if (fx === tx && fy === ty) return [];
+    const R = 40, W = 2 * R + 1, key = (x: number, y: number) => (y - fy + R) * W + (x - fx + R);
+    const prev = new Map<number, number>([[key(fx, fy), -1]]);
+    const q: [number, number][] = [[fx, fy]];
+    for (let h = 0; h < q.length; h++) {
+      const [x, y] = q[h];
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+        const nx = x + dx, ny = y + dy, k = key(nx, ny);
+        if (Math.abs(nx - fx) > R || Math.abs(ny - fy) > R || prev.has(k) || !g.canWalk(nx, ny)) continue;
+        prev.set(k, key(x, y));
+        if (nx === tx && ny === ty) {
+          const out: [number, number][] = [];
+          for (let c = k; c !== key(fx, fy); c = prev.get(c)!) out.unshift([c % W + fx - R, Math.floor(c / W) + fy - R]);
+          return out;
+        }
+        q.push([nx, ny]);
+      }
+    }
+    return null;
+  };
+  let walkAcc = 0;
+  return (x: number, y: number) => {
+    const steps = path(g.tx, g.ty, Math.floor(x), Math.floor(y));
+    if (!steps) return false;
+    for (const [sx, sy] of steps) {
+      if (g.s.exit) return false;
+      const d = Math.hypot(sx + 0.5 - g.s.x, sy + 0.5 - g.s.y);
+      g.s.x = sx + 0.5; g.s.y = sy + 0.5;
+      g.enterTile(sx, sy);
+      walkAcc += d * 0.4; // walking time
+      if (walkAcc >= 1) { const n = Math.floor(walkAcc); walkAcc -= n; g.realTick(n, true); }
+    }
+    g.s.x = x; g.s.y = y;
+    return true;
+  };
+}
+
 export function playBot(seed: string, slot: number, kit: string[], maxDays = 60, strategy: Strategy = 'fisher') {
   const g = new Game(newGame(seed, slot, kit));
+  const drop = { x: g.s.x, y: g.s.y };
   const home = { x: g.s.x, y: g.s.y };
-  // Camp on the shore, on a land tile right beside the water.
+  // Camp on the shore, on a land tile right beside the water. (Only looking: nothing is recorded.)
   outer: for (let r = 0; r <= 3; r++)
     for (let dy = -r; dy <= r; dy++)
       for (let dx = -r; dx <= r; dx++) {
         g.s.x = home.x + dx; g.s.y = home.y + dy;
         if (g.tileAt(g.tx, g.ty) > 1 && g.tileAt(g.tx, g.ty) !== 7 && g.waterNear()) { home.x = g.s.x; home.y = g.s.y; break outer; }
       }
-  g.s.x = home.x; g.s.y = home.y;
-  const goTo = (x: number, y: number) => {
-    const d = Math.hypot(x - g.s.x, y - g.s.y);
-    g.realTick(Math.round(d * 0.4), true); // walking time
-    g.s.x = x; g.s.y = y;
-  };
+  g.s.x = drop.x; g.s.y = drop.y;
+  const goTo = walker(g);
+  goTo(home.x, home.y);
   const goHome = () => goTo(home.x, home.y);
   const find = (id: string): Action | undefined => g.actionsHere().find((a) => a.id === id && !a.disabled);
   const nearest = (types: string[], max = 25): WorldObject | undefined => {
@@ -52,7 +91,7 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60,
     if (type !== 'campfire') {
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
         const x = Math.floor(home.x + dx), y = Math.floor(home.y + dy);
-        if (g.tileAt(x, y) > 1 && g.tileAt(x, y) !== 7 && !g.s.structures.some((st) => st.x === x && st.y === y)) { g.s.x = x + 0.5; g.s.y = y + 0.5; break; }
+        if (g.tileAt(x, y) > 1 && g.tileAt(x, y) !== 7 && !g.s.structures.some((st) => st.x === x && st.y === y)) { goTo(x + 0.5, y + 0.5); break; }
       }
     }
     const a = g.buildOptions().find((b) => b.id === 'build-' + type);

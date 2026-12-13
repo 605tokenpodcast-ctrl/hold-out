@@ -1,5 +1,6 @@
 import { Game } from './game';
 import { newGame, type ExitKind, type GameState, type Input } from './state';
+import { KIT, KIT_SIZE } from './data';
 
 export interface RunSetup {
   seedText: string;
@@ -26,38 +27,69 @@ export function setupOf(s: GameState): RunSetup {
  * deterministic, so an honest run lands on exactly the same state. A save that was edited
  * by hand, or a client that skipped the rules, ends up somewhere else (or fails to replay).
  */
+/** Fastest walking, in tiles per game minute (3.2 tiles/s at 1.4 game min/s), with room for frame batching. */
+const TILES_PER_MIN = 3;
+const STEP_SLACK = 4, STEP_BANK = 8;
+
+/** Is this a kit the game would let you pick: exactly KIT_SIZE different items from the list? */
+export function validKit(kit: readonly string[]): boolean {
+  return kit.length === KIT_SIZE && new Set(kit).size === KIT_SIZE && kit.every((k) => KIT.some((i) => i.id === k));
+}
+
 export function replay(setup: RunSetup, inputs: readonly Input[]): ReplayResult {
   const st = newGame(setup.seedText, setup.slot, setup.kit, setup.name);
   if (setup.challenge) st.challenge = setup.challenge;
   st.inputs = [];
   const g = new Game(st);
+  if (!validKit(setup.kit)) return { game: g, failedAt: 0, why: 'not a kit the game allows' };
+  // The run starts at the drop point and moves one walkable tile at a time, no faster than walking (issue #17).
+  let tx = Math.floor(st.x), ty = Math.floor(st.y), steps = STEP_SLACK;
+  const here = (x: number, y: number) => Math.floor(x) === tx && Math.floor(y) === ty;
   const at = (x: number, y: number) => { g.s.x = x; g.s.y = y; };
   for (let i = 0; i < inputs.length; i++) {
     const inp = inputs[i];
     if (g.s.exit) return { game: g, failedAt: i, why: 'input after the run ended' };
+    const fail = (why: string): ReplayResult => ({ game: g, failedAt: i, why });
     switch (inp[0]) {
-      case 't': at(inp[3] + 0.5, inp[4] + 0.5); g.realTick(inp[1], inp[2] === 1); break;
-      case 'e': at(inp[3], inp[4]); g.enterTile(inp[1], inp[2]); break;
+      case 't':
+        if (inp[3] !== tx || inp[4] !== ty) return fail('time passed somewhere you never walked to');
+        at(inp[3] + 0.5, inp[4] + 0.5); g.realTick(inp[1], inp[2] === 1);
+        steps = Math.min(STEP_BANK, steps + inp[1] * TILES_PER_MIN);
+        break;
+      case 'e': {
+        const [, x, y, px, py] = inp;
+        // 0 is allowed: the first step after loading re-enters the tile you're on.
+        const dist = Math.max(Math.abs(x - tx), Math.abs(y - ty));
+        if (dist > 1) return fail('stepped to a tile that isn\'t next door');
+        if (!g.canWalk(x, y)) return fail('walked onto a tile you can\'t walk on');
+        if (Math.floor(px) !== x || Math.floor(py) !== y) return fail('position and tile disagree');
+        if (dist === 1 && --steps < 0) return fail('moved faster than anyone can walk');
+        tx = x; ty = y;
+        at(px, py); g.enterTile(x, y);
+        break;
+      }
       case 'a': {
+        if (!here(inp[3], inp[4])) return fail('acted somewhere you never walked to');
         at(inp[3], inp[4]);
         const a = [...g.actionsHere(), ...g.craftOptions()].find((o) => o.id === inp[1] && o.label === inp[2]);
-        if (!a || a.disabled) return { game: g, failedAt: i, why: `action not available: ${inp[2]}` };
+        if (!a || a.disabled) return fail(`action not available: ${inp[2]}`);
         a.run();
         break;
       }
       case 'b': {
+        if (!here(inp[2], inp[3])) return fail('built somewhere you never walked to');
         at(inp[2], inp[3]);
         const a = g.buildOptions().find((o) => o.id === 'build-' + inp[1]);
-        if (!a || a.disabled) return { game: g, failedAt: i, why: `can't build ${inp[1]}` };
+        if (!a || a.disabled) return fail(`can't build ${inp[1]}`);
         a.run();
         break;
       }
-      case 's': at(inp[2], inp[3]); g.sleepAction(inp[1] ?? undefined).run(); break;
-      case 'f': at(inp[2], inp[3]); g.eat(inp[1]); break;
-      case 'd': at(inp[1], inp[2]); g.drink(); break;
-      case 'm': at(inp[1], inp[2]); g.treat(); break;
+      case 's': if (!here(inp[2], inp[3])) return fail('slept somewhere you never walked to'); at(inp[2], inp[3]); g.sleepAction(inp[1] ?? undefined).run(); break;
+      case 'f': if (!here(inp[2], inp[3])) return fail('ate somewhere you never walked to'); at(inp[2], inp[3]); g.eat(inp[1]); break;
+      case 'd': if (!here(inp[1], inp[2])) return fail('drank somewhere you never walked to'); at(inp[1], inp[2]); g.drink(); break;
+      case 'm': if (!here(inp[1], inp[2])) return fail('treated somewhere you never walked to'); at(inp[1], inp[2]); g.treat(); break;
       case 'l': g.leave(inp[1] as ExitKind, inp[2]); break;
-      default: return { game: g, failedAt: i, why: 'unknown input' };
+      default: return fail('unknown input');
     }
   }
   return { game: g, failedAt: null };

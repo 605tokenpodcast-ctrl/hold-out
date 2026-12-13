@@ -90,6 +90,9 @@ export class LocalBackend implements Backend {
     const db = this.load();
     const me = db.players[code]?.find((p) => p.userId === db.uid);
     if (!me) throw new Error('You are not in this challenge');
+    // Same limits as record_inputs on the server (issue #17).
+    if (kit.length !== 10 || new Set(kit).size !== 10) throw new Error('Bad kit');
+    if (start > (me.inputs?.length ?? 0)) throw new Error('Gap in the log');
     me.kit ??= [...kit];
     me.inputs = (me.inputs ?? []).slice(0, start).concat(data);
     try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* ignore */ }

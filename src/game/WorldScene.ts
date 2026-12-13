@@ -257,7 +257,9 @@ export class WorldScene extends Phaser.Scene {
       mx = this.stick.x; my = this.stick.y;
       throttle = Math.min(1, Math.max(0.35, Math.hypot(mx, my)));
     }
-    const moving = mx !== 0 || my !== 0;
+    // While the clock is frozen before a challenge starts you stay at your drop point (issue #17).
+    const frozen = g.atLimit() && !g.s.exit;
+    const moving = !frozen && (mx !== 0 || my !== 0);
     if (moving) {
       const len = Math.hypot(mx, my);
       const sp = g.walkSpeed() * dt * throttle;

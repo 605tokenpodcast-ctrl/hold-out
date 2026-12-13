@@ -47,3 +47,36 @@ begin
 end $$;
 revoke all on function public.claim_win(text) from public, anon;
 grant execute on function public.claim_win(text) to authenticated;
+
+-- 2. Replay logs (issue #17): the kit must be one the game allows (10 different items), chunks
+--    must join onto what's already stored with no gaps, and one player's log has a size cap.
+create or replace function public.record_inputs(p_code text, p_start int, p_data jsonb, p_kit text[])
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  stored int;
+  total bigint;
+begin
+  if not exists (select 1 from players where challenge_code = p_code and user_id = auth.uid()) then
+    raise exception 'You are not in this challenge';
+  end if;
+  if p_start < 0 or p_start > 500000 then raise exception 'Bad start'; end if;
+  if jsonb_typeof(p_data) <> 'array' or jsonb_array_length(p_data) > 20000 or octet_length(p_data::text) > 1000000 then
+    raise exception 'Bad chunk';
+  end if;
+  if p_kit is null or cardinality(p_kit) <> 10 or (select count(distinct k) from unnest(p_kit) k) <> 10 then
+    raise exception 'Bad kit';
+  end if;
+  select coalesce(max(start + jsonb_array_length(data)), 0) into stored
+    from run_inputs where challenge_code = p_code and user_id = auth.uid();
+  if p_start > stored then raise exception 'Gap in the log'; end if;
+  -- The kit is fixed once the run starts.
+  update players set kit = coalesce(kit, p_kit) where challenge_code = p_code and user_id = auth.uid();
+  -- A reload from an older save rewinds: drop everything from this point on, then store the chunk.
+  delete from run_inputs where challenge_code = p_code and user_id = auth.uid() and start >= p_start;
+  insert into run_inputs (challenge_code, user_id, start, data) values (p_code, auth.uid(), p_start, p_data);
+  select coalesce(sum(octet_length(data::text)), 0) into total
+    from run_inputs where challenge_code = p_code and user_id = auth.uid();
+  if total > 8000000 then raise exception 'Log too big'; end if;   -- rolls back this chunk
+end $$;
+revoke all on function public.record_inputs(text, int, jsonb, text[]) from public, anon;
+grant execute on function public.record_inputs(text, int, jsonb, text[]) to authenticated;
