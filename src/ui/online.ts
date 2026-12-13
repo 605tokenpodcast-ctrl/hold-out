@@ -1,6 +1,7 @@
 import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, DEADLINE_REASON, decideWinners, isOut, rank } from '../net/backend';
 import { Game, START_MINUTE } from '../sim/game';
 import { dayOf } from '../sim/climate';
+import { badge, checkRun } from './verify';
 
 export function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -41,7 +42,10 @@ function eventLine(e: EventRow, hidden: boolean): string | null {
  * The leaderboard. In a blind challenge, players still out there only see how many are left
  * (like the show) until a winner is decided; everyone else sees the full standings.
  */
-export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: EventRow[], meId: string | null): string {
+/** Fired when a replay check finishes, so boards on screen can redraw. */
+export const VERIFIED_EVENT = 'holdout:verified';
+
+export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: EventRow[], meId: string | null, backend?: Backend): string {
   const now = Date.now();
   const winners = decideWinners(players, now, info.startsAt, info.endsAt);
   const winner = winners.length > 0;
@@ -61,7 +65,7 @@ export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: Eve
   }
   const rows = rank(players).map((p, i) => `
     <tr class="${p.userId === meId ? 'me' : ''} st-${p.status}">
-      <td>${i + 1}</td><td>${esc(p.name)}</td>
+      <td>${i + 1}</td><td>${esc(p.name)}${backend ? badge(checkRun(backend, info, p, () => window.dispatchEvent(new Event(VERIFIED_EVENT)))) : ''}</td>
       <td>${(p.survivedMin / 1440).toFixed(1)} days</td>
       <td>${p.status === 'won' ? 'Winner' : p.status === 'in' && isOut(p, now, info.startsAt) ? 'Gone quiet' : STATUS[p.status] ?? p.status}</td>
       <td>${p.weightLost.toFixed(1)} lb</td><td>${p.fish}</td>
@@ -70,6 +74,7 @@ export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: Eve
     <div class="board">${head}
       <table><thead><tr><th>#</th><th>Player</th><th>Survived</th><th>Status</th><th>Weight lost</th><th>Fish</th></tr></thead><tbody>${rows || '<tr><td colspan="6">Nobody has joined yet.</td></tr>'}</tbody></table>
       ${winner && winners.some((w) => w.status !== 'won') ? `<p class="small">${winners.map((w) => esc(w.name)).join(' and ')} ${winners.length > 1 ? 'share' : 'has'} the win. It's confirmed the next time anyone opens the challenge.</p>` : ''}
+      ${players.some((p) => p.status !== 'in') && backend ? '<p class="small">✓ means your browser replayed that finished run from its moves and it matches the board. ⚠ means it didn\'t.</p>' : ''}
       ${feedHtml}
     </div>`;
 }
@@ -164,14 +169,33 @@ export class ChallengeSession {
       this.lastMilestone = Math.floor(d / 5) * 5;
       void this.post('milestone', `made it to day ${this.lastMilestone}.`);
     }
+    // The full save only goes up on a new day, at the end, or when the page is hidden.
+    // The input log goes first, so a finished run can be replayed as soon as the board shows it.
+    const saving = force || d !== this.lastSaveDay || !!this.game.s.exit;
+    let logged = false;
+    if (saving) { try { await this.sendInputs(); logged = true; } catch { /* will retry */ } }
     try {
       await this.backend.report(this.info.code, { status: r.status, exitReason: r.exitReason, survivedMin: r.survivedMin, weightLost: r.weightLost, fish: r.fish });
     } catch { this.lastSent = ''; /* will retry */ }
-    // The full save only goes up on a new day, at the end, or when the page is hidden.
-    if (force || d !== this.lastSaveDay || this.game.s.exit) {
+    if (saving) {
       this.lastSaveDay = d;
-      try { await this.backend.saveGame(this.info.code, this.game.s); } catch { /* will retry */ }
+      // A save never claims more of the log than the server has.
+      try { if (logged) await this.backend.saveGame(this.info.code, this.game.s); else this.lastSaveDay = -1; }
+      catch { this.lastSaveDay = -1; /* will retry */ }
     }
+  }
+
+  /**
+   * Sends the input log since last time, so anyone can replay the run once you're out.
+   * The last entry already sent may have grown since (standing still folds into one input), so it goes again.
+   */
+  private async sendInputs() {
+    const s = this.game.s;
+    if (!s.inputs) return;
+    const start = Math.max(0, (s.inputsSent ?? 0) - 1);
+    const n = s.inputs.length;
+    await this.backend.sendInputs(this.info.code, start, s.inputs.slice(start, n), s.kit);
+    s.inputsSent = n;
   }
 
   onExit() {

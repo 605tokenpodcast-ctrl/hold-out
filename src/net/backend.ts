@@ -1,4 +1,5 @@
 import type { GameState } from '../sim/game';
+import type { Input } from '../sim/state';
 
 export interface ChallengeInfo {
   code: string;
@@ -25,7 +26,36 @@ export interface PlayerRow {
   updatedAt: number;
 }
 
-export type EventKind = 'info' | 'join' | 'exit' | 'brag' | 'milestone';
+export type EventKind = 'info' | 'join' | 'exit' | 'brag' | 'milestone' | 'day';
+
+/** Everything needed to replay a run besides the challenge seed and the player's slot. */
+export interface RunLog { kit: string[]; inputs: Input[] }
+
+/** Stitches stored chunks back together. A later chunk replaces everything from its start on. */
+export function joinChunks(rows: { start: number; data: Input[] }[]): Input[] {
+  const out: Input[] = [];
+  for (const r of [...rows].sort((a, b) => a.start - b.start)) {
+    if (r.start > out.length) break; // a gap: the rest can't be trusted
+    out.length = r.start;
+    out.push(...r.data);
+  }
+  return out;
+}
+
+/** The part of a save that goes to the server: the input log travels separately in chunks. */
+export function serverSave(s: GameState): GameState {
+  const { inputs: _i, ...rest } = s;
+  return rest as GameState;
+}
+
+/** Puts the input log back on a save loaded from the server, or drops it if it doesn't line up. */
+export function withInputs(save: GameState, log: RunLog | null): GameState {
+  const n = save.inputsSent;
+  if (n === undefined) return save;
+  if (log && log.inputs.length >= n) save.inputs = log.inputs.slice(0, n);
+  else delete save.inputs; // can't be replayed any more; keep playing without a log
+  return save;
+}
 /** name comes from the poster's player row on the server; text never includes it. */
 export interface EventRow { id: number; name: string; text: string; at: number; kind: EventKind }
 
@@ -53,6 +83,10 @@ export interface Backend {
   /** Ask the server to confirm a win. True if it agreed. */
   claimWin(code: string): Promise<boolean>;
   postEvent(code: string, kind: EventKind, text: string): Promise<void>;
+  /** Store a chunk of this run's input log, from index start on (anything after it is dropped). */
+  sendInputs(code: string, start: number, data: Input[], kit: string[]): Promise<void>;
+  /** A run's input log for replays: your own any time, anyone else's once they're out. */
+  runLog(code: string, userId: string): Promise<RunLog | null>;
   /** Calls back when players or events change. Returns an unsubscribe function. */
   subscribe(code: string, onChange: () => void): () => void;
 }

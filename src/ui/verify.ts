@@ -1,0 +1,69 @@
+import type { Backend, ChallengeInfo, PlayerRow } from '../net/backend';
+import { judge, type Claim, type RunSetup, type Verdict } from '../sim/replay';
+import type { Input } from '../sim/state';
+
+/**
+ * Checks finished runs by replaying them in this browser. Results are cached per run and result,
+ * so each run is replayed once. 'none' means the run has no log (started before logs existed).
+ */
+export type Check = Verdict | 'none' | 'pending';
+const KEY = 'holdout.verified';
+const cache: Record<string, Check> = (() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })();
+const busy = new Set<string>();
+let worker: Worker | null | undefined;
+const waiting = new Map<string, (v: Verdict) => void>();
+
+function keyOf(code: string, p: PlayerRow) { return `${code}|${p.userId}|${p.status}|${p.survivedMin}|${p.weightLost}`; }
+
+function run(id: string, setup: RunSetup, inputs: Input[], claim: Claim): Promise<Verdict> {
+  if (worker === undefined) {
+    try {
+      worker = new Worker(new URL('./replay.worker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = (e: MessageEvent<{ id: string; verdict: Verdict; why?: string }>) => {
+        if (e.data.why) console.warn(`Replay check ${e.data.id}: ${e.data.why}`);
+        waiting.get(e.data.id)?.(e.data.verdict); waiting.delete(e.data.id);
+      };
+    } catch { worker = null; }
+  }
+  if (!worker) return new Promise((res) => setTimeout(() => {
+    const j = judge(setup, inputs, claim);
+    if (j.why) console.warn(`Replay check ${id}: ${j.why}`);
+    res(j.verdict);
+  }, 0));
+  return new Promise((res) => { waiting.set(id, res); worker!.postMessage({ id, setup, inputs, claim }); });
+}
+
+/** The check for a player, starting one if needed. onDone fires when a pending check finishes. */
+export function checkRun(backend: Backend, info: ChallengeInfo, p: PlayerRow, onDone: () => void): Check | null {
+  if (p.status === 'in') return null;
+  const k = keyOf(info.code, p);
+  if (cache[k]) return cache[k];
+  if (!busy.has(k)) {
+    busy.add(k);
+    void (async () => {
+      let result: Check = 'none';
+      try {
+        const log = await backend.runLog(info.code, p.userId);
+        if (log) {
+          const setup: RunSetup = { seedText: info.seedText, slot: p.slot, kit: log.kit, name: p.name, challenge: info.code };
+          result = await run(k, setup, log.inputs, { status: p.status, survivedMin: p.survivedMin, weightLost: p.weightLost });
+        }
+      } catch { busy.delete(k); return; } // offline: try again next time
+      cache[k] = result;
+      // Only a match is remembered across visits. A miss is checked again next time, in case the log was still uploading.
+      if (result === 'ok') {
+        const keep = Object.fromEntries(Object.entries(cache).filter(([, v]) => v === 'ok'));
+        try { localStorage.setItem(KEY, JSON.stringify(keep)); } catch { /* ignore */ }
+      }
+      busy.delete(k);
+      onDone();
+    })();
+  }
+  return 'pending';
+}
+
+export function badge(c: Check | null): string {
+  if (c === 'ok') return ' <span class="vbadge ok" title="Replayed in your browser: the run checks out">✓</span>';
+  if (c === 'bad') return ' <span class="vbadge bad" title="Replaying this run did not match the board">⚠</span>';
+  return '';
+}

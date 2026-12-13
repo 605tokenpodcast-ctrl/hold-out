@@ -8,7 +8,7 @@ import { RESOURCES, SHELTER_TYPES, recipe } from './data';
 import {
   SAVE_VERSION, START_MINUTE, STOMACH_MAX, KCAL_PER_LB, FOG_CHUNK, fillDefaults, migrateSave, newGame, hashSeed, worldFor,
 } from './state';
-import type { ExitKind, Exit, Survivor, Structure, LogEntry, Stats, GameState, Action, Activity } from './state';
+import type { ExitKind, Exit, Survivor, Structure, LogEntry, Stats, GameState, Action, Activity, Input } from './state';
 
 import * as B from './balance';
 import * as FIRE from './fire';
@@ -524,8 +524,33 @@ export class Game {
 
   callCheckin(...a: Rest<typeof MEDICAL.callCheckin>) { return MEDICAL.callCheckin(this, ...a); }
 
+  /** Calls from inside the sim (depth > 0) aren't inputs. */
+  private depth = 0;
+  /**
+   * Runs an input from outside the sim and records it for replay. Inputs while time is frozen
+   * (before a challenge starts, after it ends) or after the run is over are ignored.
+   */
+  outside<T>(entry: Input, fn: () => T): T | undefined {
+    const log = this.s.inputs;
+    // Nothing happens while the clock is frozen or once the run is over.
+    if (this.depth === 0 && (this.s.exit || this.atLimit())) return undefined;
+    if (log && this.depth === 0) {
+      const last = log[log.length - 1];
+      // Standing still: fold repeated ticks into one.
+      if (entry[0] === 't' && last && last[0] === 't' && last[2] === entry[2] && last[3] === entry[3] && last[4] === entry[4]) last[1] += entry[1];
+      else log.push(entry);
+    }
+    this.depth++;
+    try { return fn(); } finally {
+      this.depth--;
+      // Keep the saved dice in step with the live ones, so a reload rolls what a replay rolls.
+      if (this.depth === 0) this.s.rng = this.rng.state;
+    }
+  }
+
   leave(kind: ExitKind, reason: string) {
     if (this.s.exit) return;
+    if (this.depth === 0) this.s.inputs?.push(['l', kind, reason]);
     this.s.exit = { kind, reason, minute: this.s.minute };
     this.log(reason, 'bad');
     this.onExit?.(this.s.exit);
@@ -533,6 +558,10 @@ export class Game {
 
   /** Called by the renderer when the player walks onto a new tile. */
   enterTile(x: number, y: number) {
+    if (this.atLimit() || this.s.exit) { this.explore(); return; } // looking around the map is free
+    this.outside(['e', x, y, this.s.x, this.s.y], () => this.enterTileNow(x, y));
+  }
+  private enterTileNow(x: number, y: number) {
     this.explore();
     this.lookForTracks(x, y);
     const t = this.tileAt(x, y);
@@ -649,12 +678,14 @@ export class Game {
       id, label, minutes, activity, disabled,
       run: () => {
         if (disabled || this.atLimit()) return;
-        const done = this.advance(minutes, activity);
-        if (this.s.exit) return;
-        if (done < minutes) { this.log('You ran out of time before finishing.', 'warn'); this.s.rng = this.rng.state; return; }
-        effect();
-        this.boredom(id);
-        this.s.rng = this.rng.state;
+        this.outside(['a', id, label, this.s.x, this.s.y], () => {
+          const done = this.advance(minutes, activity);
+          if (this.s.exit) return;
+          if (done < minutes) { this.log('You ran out of time before finishing.', 'warn'); this.s.rng = this.rng.state; return; }
+          effect();
+          this.boredom(id);
+          this.s.rng = this.rng.state;
+        });
       },
     };
   }
@@ -881,13 +912,15 @@ export class Game {
       activity: 1,
       run: () => {
         if (this.atLimit()) return;
-        this.wakeReason = null;
-        this.sleepingNow = true;
-        const done = this.advance(mins, 1, true);
-        this.sleepingNow = false;
-        if (this.s.exit) return;
-        if (this.wakeReason) this.log(`${this.wakeReason} You slept ${(done / 60).toFixed(1)} hours.`, 'warn');
-        else this.log(`You slept ${(done / 60).toFixed(1)} hours.`);
+        this.outside(['s', minutes ?? null, this.s.x, this.s.y], () => {
+          this.wakeReason = null;
+          this.sleepingNow = true;
+          const done = this.advance(mins, 1, true);
+          this.sleepingNow = false;
+          if (this.s.exit) return;
+          if (this.wakeReason) this.log(`${this.wakeReason} You slept ${(done / 60).toFixed(1)} hours.`, 'warn');
+          else this.log(`You slept ${(done / 60).toFixed(1)} hours.`);
+        });
       },
     };
   }
@@ -918,17 +951,23 @@ export class Game {
 
   // ---------- Inventory use ----------
 
-  eat(...a: Rest<typeof FOOD.eat>): void { return FOOD.eat(this, ...a); }
+  eat(res: string): void { this.outside(['f', res, this.s.x, this.s.y], () => FOOD.eat(this, res)); }
 
-  drink(...a: Rest<typeof FOOD.drink>): void { return FOOD.drink(this, ...a); }
+  drink(): void { this.outside(['d', this.s.x, this.s.y], () => FOOD.drink(this)); }
 
-  treat(...a: Rest<typeof MEDICAL.treat>): void { return MEDICAL.treat(this, ...a); }
+  treat(): void { this.outside(['m', this.s.x, this.s.y], () => MEDICAL.treat(this)); }
 
   canTreat(...a: Rest<typeof MEDICAL.canTreat>): boolean { return MEDICAL.canTreat(this, ...a); }
 
   /** Real time ticking while the player walks or stands around. */
   realTick(gameMinutes: number, walking: boolean) {
-    this.advance(gameMinutes, walking ? 1.5 : 1.1);
+    // Time passing while you stand or walk counts from the middle of your tile, so the
+    // replay only needs the tile and back-to-back ticks on one tile fold into one input.
+    const { x, y } = this.s, tx = this.tx, ty = this.ty;
+    this.outside(['t', gameMinutes, walking ? 1 : 0, tx, ty], () => {
+      this.s.x = tx + 0.5; this.s.y = ty + 0.5;
+      try { this.advance(gameMinutes, walking ? 1.5 : 1.1); } finally { this.s.x = x; this.s.y = y; }
+    });
   }
 }
 

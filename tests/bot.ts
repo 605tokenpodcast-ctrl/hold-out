@@ -15,7 +15,7 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60)
   g.s.x = home.x; g.s.y = home.y;
   const goTo = (x: number, y: number) => {
     const d = Math.hypot(x - g.s.x, y - g.s.y);
-    g.advance(Math.round(d * 0.4), 1.5); // walking time
+    g.realTick(Math.round(d * 0.4), true); // walking time
     g.s.x = x; g.s.y = y;
   };
   const goHome = () => goTo(home.x, home.y);
@@ -57,7 +57,7 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60)
   let lastMinute = -1;
   let lastLogDay = 0;
   while (!g.s.exit && g.day <= maxDays) {
-    if (g.s.minute === lastMinute) g.advance(30, 1.2);
+    if (g.s.minute === lastMinute) g.realTick(30, false);
     lastMinute = g.s.minute;
     if ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.BOTLOG && g.day !== lastLogDay) { lastLogDay = g.day; const v = g.s.survivor; console.log(`d${g.day} morale ${v.morale.toFixed(0)} core ${v.core.toFixed(1)} stomach ${Math.round(v.stomach)} hyd ${v.hydration.toFixed(0)} fat ${v.fatigue.toFixed(0)} ill ${v.illnessMin}`); }
     const h = g.hour;
@@ -131,16 +131,16 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 60)
           }
         }
         goHome();
-        if (!g.iceHoleNear()) { g.advance(60, 1); }
+        if (!g.iceHoleNear()) { g.realTick(60, false); }
         continue;
       }
       find('fish')?.run();
       continue;
     }
     void water;
-    g.advance(60, 1.2);
+    g.realTick(60, false);
   }
   const avg = (from: number, to: number) => { const xs = moraleByDay.slice(from, to + 1).flat(); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN; };
-  return { morale14to21: avg(14, 21), shelters: g.s.structures.filter(s=>s.built).map(s=>s.type).join('/'), days: g.survivedMinutes() / 1440, exit: g.s.exit?.reason ?? 'still in', fish: g.s.stats.fishCaught, lost: g.s.survivor.startWeight - g.s.survivor.weight };
+  return { game: g, morale14to21: avg(14, 21), shelters: g.s.structures.filter(s=>s.built).map(s=>s.type).join('/'), days: g.survivedMinutes() / 1440, exit: g.s.exit?.reason ?? 'still in', fish: g.s.stats.fishCaught, lost: g.s.survivor.startWeight - g.s.survivor.weight };
 }
 

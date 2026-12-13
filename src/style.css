@@ -191,3 +191,7 @@ body.touch .prompt span[data-k] { padding: 4px 2px; }
 .feed b { color: var(--ink); }
 .confirm { margin: 4px 0 8px; padding: 6px 8px; border: 1px solid var(--warn); border-radius: 6px; }
 .confirm p { margin: 0 0 6px; }
+
+.vbadge { font-size: 0.85em; margin-left: 4px; cursor: help; }
+.vbadge.ok { color: #7fcf8a; }
+.vbadge.bad { color: #f0b74a; }

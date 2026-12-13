@@ -129,7 +129,26 @@ export interface GameState {
   tracks?: { chunk: number; day: number } | null;
   /** Game is spooked by your noise until this minute (felling trees, chopping). */
   noiseUntil?: number;
+  /**
+   * Replay log: every input from outside the sim, in order, so the server can re-run the game
+   * and check the result. Only runs started with logging have one (older saves can't be checked).
+   */
+  inputs?: Input[];
+  /** How many inputs the server has (online runs). */
+  inputsSent?: number;
 }
+
+/** One recorded input. Positions are where the player stood. */
+export type Input =
+  | ['t', number, 0 | 1, number, number]   // real time passing: minutes, walking, x, y
+  | ['e', number, number, number, number]  // stepped onto tile x, y from position x, y
+  | ['a', string, string, number, number]  // ran the action with this id and label at x, y
+  | ['b', string, number, number]          // started building this recipe at x, y
+  | ['s', number | null, number, number]   // slept (minutes, or null = until morning) at x, y
+  | ['f', string, number, number]          // ate this food at x, y
+  | ['d', number, number]                  // drank at x, y
+  | ['m', number, number]                  // used the first-aid kit at x, y
+  | ['l', string, string];                 // left the challenge from outside (won, or the deadline)
 
 /** Fills in fields added after a save was made (no version bump needed). */
 export function fillDefaults(s: GameState) {
@@ -245,6 +264,7 @@ export function newGame(seedText: string, slot: number, kit: string[], name = 'Y
     explored: '',
     stormDays: 0,
     burnMin: 0,
+    inputs: [],
   };
 }
 

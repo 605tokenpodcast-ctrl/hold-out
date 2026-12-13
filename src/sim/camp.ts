@@ -105,6 +105,13 @@ export function buildOptions(g: Game): Action[] {
       disabled: why ?? (g.dur(first) > g.timeLeft() ? 'Not enough time left in the challenge' : undefined),
       run: () => {
         if (g.buildBlocker(r) || g.dur(first) > g.timeLeft()) return;
+        g.outside(['b', r.type, g.s.x, g.s.y], () => build(g, r, first, quick));
+      },
+    };
+  });
+}
+
+function build(g: Game, r: Recipe, first: number, quick: boolean) {
         g.spend(g.costOf(r));
         if (r.type === 'snare') g.s.gear.snarewire--;
         if (r.type === 'gillnet' && g.s.gear.nets > 0) g.s.gear.nets--;
@@ -119,9 +126,6 @@ export function buildOptions(g: Game): Action[] {
         if (st.progress >= r.minutes) g.finishBuild(st);
         else g.log(`Started a ${r.name.toLowerCase()}. ${Math.round((st.progress / r.minutes) * 100)}% done. Keep working on it.`);
         g.onStructures?.();
-      },
-    };
-  });
 }
 
 export function buildBlocker(g: Game, r: Recipe): string | null {

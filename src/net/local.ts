@@ -1,5 +1,6 @@
 import type { GameState } from '../sim/game';
-import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, decideWinners, DEADLINE_REASON, freeSlot, makeCode, MAX_PLAYERS } from './backend';
+import type { Input } from '../sim/state';
+import { Backend, RunLog, serverSave, withInputs, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, decideWinners, DEADLINE_REASON, freeSlot, makeCode, MAX_PLAYERS } from './backend';
 
 /**
  * A stand-in backend that keeps everything in this browser's localStorage.
@@ -8,7 +9,7 @@ import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, decideW
 interface Db {
   uid: string;
   challenges: Record<string, ChallengeInfo>;
-  players: Record<string, (PlayerRow & { save?: GameState })[]>;
+  players: Record<string, (PlayerRow & { save?: GameState; kit?: string[]; inputs?: Input[] })[]>;
   events: Record<string, EventRow[]>;
   nextEvent: number;
 }
@@ -56,10 +57,12 @@ export class LocalBackend implements Backend {
   }
   async mySave(code: string) {
     const db = this.load();
-    return db.players[code]?.find((p) => p.userId === db.uid)?.save ?? null;
+    const me = db.players[code]?.find((p) => p.userId === db.uid);
+    if (!me?.save) return null;
+    return withInputs(me.save, me.kit && me.inputs ? { kit: me.kit, inputs: me.inputs } : null);
   }
   async players(code: string) {
-    return (this.load().players[code] ?? []).map(({ save: _s, ...p }) => p);
+    return (this.load().players[code] ?? []).map(({ save: _s, kit: _k, inputs: _i, ...p }) => p);
   }
   async events(code: string, limit = 30) {
     return [...(this.load().events[code] ?? [])].reverse().slice(0, limit);
@@ -78,7 +81,21 @@ export class LocalBackend implements Backend {
   async saveGame(code: string, save: GameState) {
     const db = this.load();
     const me = db.players[code]?.find((p) => p.userId === db.uid);
-    if (me) { me.save = save; try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* ignore */ } } // saves don't notify listeners
+    if (me) { me.save = serverSave(save); try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* ignore */ } } // saves don't notify listeners
+  }
+  async sendInputs(code: string, start: number, data: Input[], kit: string[]) {
+    const db = this.load();
+    const me = db.players[code]?.find((p) => p.userId === db.uid);
+    if (!me) throw new Error('You are not in this challenge');
+    me.kit ??= [...kit];
+    me.inputs = (me.inputs ?? []).slice(0, start).concat(data);
+    try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* ignore */ }
+  }
+  async runLog(code: string, userId: string): Promise<RunLog | null> {
+    const db = this.load();
+    const p = db.players[code]?.find((q) => q.userId === userId);
+    if (!p?.kit || !p.inputs || (p.userId !== db.uid && p.status === 'in')) return null;
+    return { kit: p.kit, inputs: p.inputs };
   }
   async claimWin(code: string) {
     const db = this.load();

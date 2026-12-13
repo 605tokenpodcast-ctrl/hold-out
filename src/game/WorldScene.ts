@@ -244,7 +244,9 @@ export class WorldScene extends Phaser.Scene {
     if (moving) {
       const len = Math.hypot(mx, my);
       const sp = g.walkSpeed() * dt * throttle;
-      const nx = g.s.x + (mx / len) * sp, ny = g.s.y + (my / len) * sp;
+      // Positions snap to 1/256 of a tile so the replay log stays short and exact.
+      const q = (v: number) => Math.round(v * 256) / 256;
+      const nx = q(g.s.x + (mx / len) * sp), ny = q(g.s.y + (my / len) * sp);
       if (g.canWalk(Math.floor(nx), Math.floor(g.s.y))) g.s.x = Math.min(MAP_W - 0.5, Math.max(0.5, nx));
       if (g.canWalk(Math.floor(g.s.x), Math.floor(ny))) g.s.y = Math.min(MAP_H - 0.5, Math.max(0.5, ny));
       if (Math.abs(mx) > 0.2) this.player.setFlipX(mx < 0);

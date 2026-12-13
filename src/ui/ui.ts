@@ -8,7 +8,7 @@ import { WorldScene } from '../game/WorldScene';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
 import { getBackend } from '../net';
 import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinners } from '../net/backend';
-import { ChallengeSession, boardHtml, fmtLeft, fmtWhen, shareLink } from './online';
+import { ChallengeSession, VERIFIED_EVENT, boardHtml, fmtLeft, fmtWhen, shareLink } from './online';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
 function el(html: string): HTMLElement {
@@ -92,6 +92,11 @@ export class Ui {
     this.root = root;
     window.addEventListener('keydown', (e) => this.onKey(e));
     window.addEventListener('beforeunload', () => this.save());
+    // A replay check finished: redraw whichever board is showing.
+    window.addEventListener(VERIFIED_EVENT, () => {
+      if (this.panel === 'board') this.openPanel('board');
+      else if (document.getElementById('end-board')) this.session?.onChange?.();
+    });
     // Phones rarely fire beforeunload, so save whenever the tab is hidden too.
     const flush = () => { this.save(); void this.session?.report(true); };
     window.addEventListener('pagehide', flush);
@@ -287,7 +292,7 @@ export class Ui {
       <div class="screen title">
         <div class="title-card wide">
           <h1 class="small-title">HOLD OUT</h1>
-          <div id="lboard">${boardHtml(ci, players, events, uid)}</div>
+          <div id="lboard">${boardHtml(ci, players, events, uid, b)}</div>
           <p class="small">${started ? 'Started' : 'Starts'} ${fmtWhen(ci.startsAt)} · ends ${fmtWhen(ci.endsAt)}</p>
           <div class="invite"><span class="small">Invite friends:</span> <input readonly id="link" value="${esc(link)}"> <button id="copy">Copy link</button></div>
           ${settled && !(me && me.status === 'in') ? '<p>This challenge is finished. Final standings are above.</p>'
@@ -322,18 +327,20 @@ export class Ui {
     });
     // Keep the board fresh in place: one subscription, debounced refetches.
     let timer = 0;
-    const sub = b.subscribe(code, () => {
+    const refresh = () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(async () => {
         if (!this.root.contains(t)) return;
         try {
           const [ps, evs] = await Promise.all([b.players(code), b.events(code, 12)]);
           const board = t.querySelector('#lboard');
-          if (board) board.innerHTML = boardHtml(ci, ps, evs, uid);
+          if (board) board.innerHTML = boardHtml(ci, ps, evs, uid, b);
         } catch { /* try again next time */ }
       }, 1200);
-    });
-    this.lobbyUnsub = () => { window.clearTimeout(timer); sub(); };
+    };
+    const sub = b.subscribe(code, refresh);
+    window.addEventListener(VERIFIED_EVENT, refresh);
+    this.lobbyUnsub = () => { window.clearTimeout(timer); sub(); window.removeEventListener(VERIFIED_EVENT, refresh); };
   }
 
   // ---------- In game ----------
@@ -659,7 +666,7 @@ export class Ui {
     } else if (p === 'board' && this.session) {
       const ss = this.session;
       const players = ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x));
-      panel.innerHTML = `<h3>Leaderboard</h3>${boardHtml(ss.info, players, ss.events, ss.me.userId)}
+      panel.innerHTML = `<h3>Leaderboard</h3>${boardHtml(ss.info, players, ss.events, ss.me.userId, ss.backend)}
         <p class="small">Invite link: <code>${esc(shareLink(ss.info.code))}</code></p>`;
     } else if (p === 'journal') {
       const s = g.s;
@@ -802,13 +809,13 @@ export class Ui {
             <li>Calories gathered: ${s.stats.kcalGathered.toLocaleString()} · eaten: ${s.stats.kcalEaten.toLocaleString()}</li>
             <li>Trees felled: ${s.stats.treesFelled} · animals caught: ${s.stats.gameCaught}</li>
           </ul>
-          ${ss ? `<div id="end-board">${boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId)}</div>`
+          ${ss ? `<div id="end-board">${boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId, ss.backend)}</div>`
             : `<p class="small">Challenge code <b>${esc(s.seedText)}</b>, drop point ${s.slot + 1}. Share it so friends can try the same forest.</p>`}
           <button class="big" id="again">${ss ? 'Back to the challenge' : 'Back to the title screen'}</button>
         </div>
       </div>`);
     this.root.appendChild(end);
-    if (ss) ss.onChange = () => { const b = document.getElementById('end-board'); if (b) b.innerHTML = boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId); };
+    if (ss) ss.onChange = () => { const b = document.getElementById('end-board'); if (b) b.innerHTML = boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId, ss.backend); };
     $('#again', end).addEventListener('click', () => {
       window.clearInterval(this.hudTimer);
       const code = ss?.info.code;

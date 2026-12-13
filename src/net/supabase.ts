@@ -1,6 +1,7 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import type { GameState } from '../sim/game';
-import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, freeSlot, makeCode, MAX_PLAYERS } from './backend';
+import type { Input } from '../sim/state';
+import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, RunLog, freeSlot, joinChunks, makeCode, MAX_PLAYERS, serverSave, withInputs } from './backend';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const toChallenge = (r: any): ChallengeInfo => ({
@@ -76,7 +77,9 @@ export class SupabaseBackend implements Backend {
   async mySave(code: string): Promise<GameState | null> {
     const uid = await this.userId();
     const { data } = await this.sb.from('player_saves').select('save').eq('challenge_code', code).eq('user_id', uid).maybeSingle();
-    return (data?.save as GameState) ?? null;
+    const save = (data?.save as GameState) ?? null;
+    if (!save || save.inputsSent === undefined) return save;
+    return withInputs(save, await this.runLog(code, uid).catch(() => null));
   }
 
   async players(code: string): Promise<PlayerRow[]> {
@@ -103,7 +106,7 @@ export class SupabaseBackend implements Backend {
 
   async saveGame(code: string, save: GameState): Promise<void> {
     const uid = await this.userId();
-    const { error } = await this.sb.from('player_saves').upsert({ challenge_code: code, user_id: uid, save, updated_at: new Date().toISOString() });
+    const { error } = await this.sb.from('player_saves').upsert({ challenge_code: code, user_id: uid, save: serverSave(save), updated_at: new Date().toISOString() });
     if (error) throw new Error(error.message);
   }
 
@@ -118,6 +121,22 @@ export class SupabaseBackend implements Backend {
     // The server fills in display_name from our player row.
     const { error } = await this.sb.from('events').insert({ challenge_code: code, display_name: '-', text, kind });
     if (error) throw new Error(error.message);
+  }
+
+  async sendInputs(code: string, start: number, data: Input[], kit: string[]): Promise<void> {
+    const { error } = await this.sb.rpc('record_inputs', { p_code: code, p_start: start, p_data: data, p_kit: kit });
+    if (error) throw new Error(error.message);
+  }
+
+  async runLog(code: string, userId: string): Promise<RunLog | null> {
+    const [p, rows] = await Promise.all([
+      this.sb.from('players').select('kit').eq('challenge_code', code).eq('user_id', userId).maybeSingle(),
+      this.sb.from('run_inputs').select('start,data').eq('challenge_code', code).eq('user_id', userId).order('start').limit(5000),
+    ]);
+    if (p.error || rows.error) throw new Error((p.error ?? rows.error)!.message);
+    const kit = p.data?.kit as string[] | null;
+    if (!kit || !rows.data?.length) return null;
+    return { kit, inputs: joinChunks(rows.data as { start: number; data: Input[] }[]) };
   }
 
   subscribe(code: string, onChange: () => void): () => void {
