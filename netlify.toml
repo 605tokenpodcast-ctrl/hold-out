@@ -5,3 +5,10 @@
 
 [build.environment]
   NODE_VERSION = "22"
+
+# Only the game's own scripts may run. This also keeps Netlify's "Powered by Netlify" badge off the
+# page (it's an injected inline script), which otherwise sits over the bottom-right buttons on phones.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "script-src 'self'; object-src 'none'; base-uri 'self'"
