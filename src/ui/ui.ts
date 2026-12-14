@@ -452,6 +452,7 @@ export class Ui {
         <div class="prompt" id="prompt"></div>
         <div class="limit hidden" id="limit"></div>
         <div class="keys">E act · G go in/out · Q repeat · B build · I pack · J journal · Z sleep · M map · N sound · H help${online ? ' · L leaderboard' : ''} · or drag on the map to walk</div>
+        <button class="sndbadge hidden" id="sndbadge" title="Sound is waiting: tap to start it" aria-label="Start sound">🔇</button>
         <div class="joy hidden" id="joy"><div class="joy-knob" id="joyk"></div></div>
         <div class="actbar" id="actbar">
           <button data-k="e" class="ab main"><i>✋</i><span>Act</span></button>
@@ -467,6 +468,7 @@ export class Ui {
       </div>`);
     this.root.appendChild(hud);
     hud.querySelectorAll<HTMLButtonElement>('.ab').forEach((b) => b.addEventListener('click', () => { this.press(b.dataset.k!); b.blur(); }));
+    $('#sndbadge', hud).addEventListener('click', (e) => { sound.unlock(); (e.currentTarget as HTMLElement).blur(); });
     $('.top-left', hud).addEventListener('click', () => $('.top-left', hud).classList.toggle('open'));
     $('#prompt', hud).addEventListener('click', (e) => {
       const k = (e.target as HTMLElement).closest<HTMLElement>('[data-k]')?.dataset.k;
@@ -628,6 +630,7 @@ export class Ui {
     // Only touch the DOM when something changed (this runs four times a second, mostly on phones).
     if (vitals !== this.lastVitals) { this.lastVitals = vitals; $('#vitals').innerHTML = vitals; }
     sound.update(g, !s.exit, { inside: !!this.scene?.inside, open: this.scene?.exposureHere(), moving: !!this.scene?.walking, working: !!this.scene?.isBusy() });
+    document.getElementById('sndbadge')?.classList.toggle('hidden', !sound.waiting); // #83
     this.drawMinimap();
     // Prompt.
     if (!this.scene?.isBusy() && !s.exit) {
@@ -836,7 +839,14 @@ export class Ui {
     } else if (p === 'more') {
       const items: [string, string][] = [['j', '📓 Journal'], ['h', '❔ How to play'], ...(this.session ? [['l', '🏆 Leaderboard'] as [string, string]] : []), ['n', sound.enabled ? '🔊 Sound: on' : '🔇 Sound: off'],
         ...(view.canBeSharp ? [['v', view.dpr > 1 ? '✨ Graphics: sharp' : '⚡ Graphics: fast (smoother on slow phones)'] as [string, string]] : [])];
-      panel.innerHTML = `<h3>More</h3><div class="menu">${items.map(([k, l]) => `<button class="mi more-i" data-k="${k}"><span class="k">${kbd(k.toUpperCase())}</span><span class="l">${l}</span><span></span></button>`).join('')}</div>`;
+      // #83: three volumes, kept on this device.
+      const vols = sound.enabled ? `<div class="vols">${([['master', 'Volume'], ['amb', 'Weather and birds'], ['fx', 'Effects']] as const)
+        .map(([k, l]) => `<label class="vol"><span>${l}</span><input type="range" min="0" max="100" step="5" value="${Math.round(sound.prefs[k] * 100)}" data-vol="${k}" aria-label="${l}"></label>`).join('')}</div>` : '';
+      panel.innerHTML = `<h3>More</h3><div class="menu">${items.map(([k, l]) => `<button class="mi more-i" data-k="${k}"><span class="k">${kbd(k.toUpperCase())}</span><span class="l">${l}</span><span></span></button>`).join('')}</div>${vols}`;
+      panel.querySelectorAll<HTMLInputElement>('[data-vol]').forEach((i) => {
+        i.addEventListener('input', () => sound.setLevel(i.dataset.vol as 'master' | 'amb' | 'fx', Number(i.value) / 100));
+        i.addEventListener('keydown', (e) => e.stopPropagation()); // arrow keys move the slider, not you
+      });
       panel.querySelectorAll<HTMLButtonElement>('[data-k]').forEach((b) => b.addEventListener('click', () => (b.dataset.k === 'n' || b.dataset.k === 'v' ? this.press(b.dataset.k) : this.openPanel(b.dataset.k === 'j' ? 'journal' : b.dataset.k === 'h' ? 'help' : 'board'))));
     } else if (p === 'help') {
       const t = isTouch();
@@ -852,7 +862,7 @@ export class Ui {
           <li><b>${t ? 'Again' : 'Q'}</b> repeats your last job, <b>${t ? 'Map' : 'M'}</b> shows the map (tap it for the key). Morale matters: low morale slows work and ruins sleep, and days at rock bottom get you pulled.</li>
           <li>You carry a camera with 36 shots. When wildlife or the northern lights show up, a photo appears in your actions for a little while. New sights lift your spirits.</li>
           <li>Once the lake freezes, chop a hole and set tip-ups: baited lines with a flag that pops up when a fish bites. Pull them soon or the fish may get away.</li>
-          <li>Sound is on by default: ${t ? '<b>More</b> turns it off' : '<b>N</b> turns it on or off'}.</li>
+          <li>Sound is on by default: ${t ? '<b>More</b> turns it off' : '<b>N</b> turns it on or off'}, and <b>More</b> has the volumes. Headphones help: sounds come from where they are.</li>
         </ul>
         <p>First day: gather deadfall and birch bark, light a campfire by the water, then start a shelter before dark. Every day is colder than the last. Around day 22 the lake starts to freeze.</p>
         <button id="ok">Let's go</button>`;

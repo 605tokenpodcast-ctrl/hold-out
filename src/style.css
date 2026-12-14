@@ -234,3 +234,9 @@ details.watch p { margin: 2px 0 2px 14px; }
 .endcard { width: 150px; height: auto; aspect-ratio: 1080 / 1350; border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
 @media (max-width: 520px) { .card-row { flex-direction: column; } .endcard { width: 60%; } }
 .album { width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* #83 sound: volumes in More, and a badge while the browser holds the sound back */
+.vols { display: grid; gap: 8px; margin-top: 12px; }
+.vol { display: grid; grid-template-columns: minmax(120px, 40%) 1fr; align-items: center; gap: 10px; color: var(--dim); font-size: 0.9rem; }
+.vol input { width: 100%; accent-color: var(--warn); }
+.sndbadge { position: absolute; left: 12px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 12; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 2px 8px; font-size: 14px; line-height: 1.4; }

@@ -1,15 +1,15 @@
 import type { Game } from '../sim/game';
-import { darkness, iceState, dayClimate, goldenWindow } from '../sim/climate';
+import { darkness, iceState, dayClimate, goldenWindow, snowCover } from '../sim/climate';
 import { weatherBlend, skySigns } from '../game/weather-look';
 import { chopVoice, type WorkSound } from '../game/work-look';
-import { weatherMix, blendMix, windAhead, bodyMix, LIMP_SOFT, fireMix, fireFall, iceBooms, FIRE_HEAR, STEP, type FireMix, type Surface, type Where } from './sound-mix';
+import { weatherMix, blendMix, windAhead, bodyMix, LIMP_SOFT, fireMix, fireFall, iceBooms, FIRE_HEAR, STEP, readPrefs, WALLS_HZ, gustDepth, roofGroanEvery, dripInsideEvery, prowlRate, type FireMix, type Surface, type Where, type SoundPrefs } from './sound-mix';
 import { Tile } from '../sim/world';
 import type { Structure } from '../sim/state';
 import { hash2 } from '../sim/rng';
 import { trackKind } from '../game/critter-spots';
 import { placeAt, placeFrom, ambienceMix, pickAmb, ambWait, trackCall, tracksAround, tracksAudible, TRACK_EVERY, type Amb, type Call } from './ambience';
 import { AMB_VOICE, CALL_VOICE, type Kit } from './voices';
-import { robbers } from '../game/camp-birds';
+import { robbers, campSmell } from '../game/camp-birds';
 
 type At = { x: number; y: number };
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -19,10 +19,28 @@ const rnd = (a: number, b: number) => a + Math.random() * (b - a);
  * so there are no files to download. Randomness here is cosmetic and never touches the sim.
  */
 const KEY = 'holdout.sound';
+/** #83: at most this many short one-shot grains sounding at once (rain drops, crackle, steps, calls). */
+const VOICE_CAP = 24;
 
 export class Sound {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
+  /** #83: the ambience and effects buses, and the world outside each, heard through the walls when inside (#81). */
+  private amb!: GainNode;
+  private fx!: GainNode;
+  private ambWorld!: BiquadFilterNode;
+  private fxWorld!: BiquadFilterNode;
+  /** #81: the wind buffeting the walls in gusts. */
+  private gust!: GainNode;
+  private nextGust = 0;
+  private nextGroan = 0;
+  private nextDrip = 0;
+  /** #82: something heavy moving round a smelly camp at night. */
+  private nextProwl = 0;
+  private nextYip = 0;
+  /** #83: one-shot grains still sounding; new ones are skipped over VOICE_CAP. */
+  private live = 0;
+  prefs: SoundPrefs;
   private windGain!: GainNode;
   private windFilter!: BiquadFilterNode;
   private noise!: AudioBuffer;
@@ -63,19 +81,57 @@ export class Sound {
   enabled: boolean;
 
   constructor() {
-    this.enabled = (() => { try { return localStorage.getItem(KEY) !== 'off'; } catch { return true; } })();
+    const small = Math.min(window.innerWidth, window.innerHeight) < 600 || matchMedia?.('(pointer: coarse)').matches;
+    this.prefs = readPrefs((() => { try { return localStorage.getItem(KEY); } catch { return null; } })(), !!small);
+    this.enabled = this.prefs.on;
     // Browsers only allow audio after the player touches or types something.
     const wake = () => { if (this.enabled) this.init(); };
     window.addEventListener('pointerdown', wake, { capture: true });
     window.addEventListener('keydown', wake, { capture: true });
-    document.addEventListener('visibilitychange', () => { if (!this.ctx) return; if (document.hidden) void this.ctx.suspend(); else if (this.enabled) void this.ctx.resume(); });
+    // #83: a hidden tab stops its timers too, not just the audio clock; update() restarts them.
+    document.addEventListener('visibilitychange', () => {
+      if (!this.ctx) return;
+      if (document.hidden) { void this.ctx.suspend(); this.stopTimers(); } else if (this.enabled) void this.ctx.resume();
+    });
   }
 
   toggle(): boolean {
     this.enabled = !this.enabled;
-    try { localStorage.setItem(KEY, this.enabled ? 'on' : 'off'); } catch { /* ignore */ }
-    if (this.enabled) { this.init(); void this.ctx?.resume(); } else void this.ctx?.suspend();
+    this.save();
+    if (this.enabled) { this.init(); void this.ctx?.resume(); } else { void this.ctx?.suspend(); this.stopTimers(); }
     return this.enabled;
+  }
+
+  /** #83: set one of the volumes (0..1) and keep it. */
+  setLevel(which: 'master' | 'amb' | 'fx', v: number) {
+    this.prefs[which] = Math.max(0, Math.min(1, v));
+    this.save();
+    const node = which === 'master' ? this.master : which === 'amb' ? this.amb : this.fx;
+    if (this.ctx && node) node.gain.setTargetAtTime(this.prefs[which], this.ctx.currentTime, 0.05);
+  }
+
+  /** #83: the browser hasn't let the sound start yet (it needs a tap or a key). */
+  get waiting(): boolean { return this.enabled && (!this.ctx || this.ctx.state !== 'running'); }
+
+  /** #83: a tap on the muted badge: start (or resume) the sound. */
+  unlock() { if (this.enabled) { this.init(); void this.ctx?.resume(); } }
+
+  private save() {
+    this.prefs.on = this.enabled;
+    try { localStorage.setItem(KEY, JSON.stringify(this.prefs)); } catch { /* ignore */ }
+  }
+
+  private stopTimers() {
+    window.clearTimeout(this.dropTimer); this.dropTimer = 0;
+    window.clearTimeout(this.crackleTimer); this.crackleTimer = 0;
+  }
+
+  /** #83: claim a voice for `ms`; false when too many are already sounding (skip this grain). */
+  private claim(ms: number): boolean {
+    if (this.live >= VOICE_CAP) return false;
+    this.live++;
+    window.setTimeout(() => { this.live--; }, ms);
+    return true;
   }
 
   private init() {
@@ -83,7 +139,14 @@ export class Sound {
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
     const ctx = (this.ctx = new AC());
-    this.master = ctx.createGain(); this.master.gain.value = 0.7; this.master.connect(ctx.destination);
+    // #83: master volume, then an ambience bus (weather, birds) and an effects bus (steps, fire,
+    // work, calls). The world outside goes through a lowpass that closes when you're inside (#81).
+    this.master = ctx.createGain(); this.master.gain.value = this.prefs.master; this.master.connect(ctx.destination);
+    this.amb = ctx.createGain(); this.amb.gain.value = this.prefs.amb; this.amb.connect(this.master);
+    this.fx = ctx.createGain(); this.fx.gain.value = this.prefs.fx; this.fx.connect(this.master);
+    const lp = (to: AudioNode) => { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 20000; f.Q.value = 0.5; f.connect(to); return f; };
+    this.ambWorld = lp(this.amb); this.fxWorld = lp(this.fx);
+    this.gust = ctx.createGain(); this.gust.connect(this.ambWorld);
     // Two seconds of brown-ish noise, looped: the bed for wind and crackle.
     const n = ctx.sampleRate * 2;
     this.noise = ctx.createBuffer(1, n, ctx.sampleRate);
@@ -93,7 +156,7 @@ export class Sound {
     const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
     this.windFilter = ctx.createBiquadFilter(); this.windFilter.type = 'lowpass'; this.windFilter.frequency.value = 400; this.windFilter.Q.value = 0.7;
     this.windGain = ctx.createGain(); this.windGain.gain.value = 0;
-    src.connect(this.windFilter).connect(this.windGain).connect(this.master);
+    src.connect(this.windFilter).connect(this.windGain).connect(this.gust);
     src.start();
     // Gusts: slowly wobble the filter.
     const lfo = ctx.createOscillator(); lfo.frequency.value = 0.13;
@@ -106,16 +169,16 @@ export class Sound {
     const rsrc = ctx.createBufferSource(); rsrc.buffer = this.white; rsrc.loop = true;
     const rf = ctx.createBiquadFilter(); rf.type = 'bandpass'; rf.frequency.value = 2600; rf.Q.value = 0.5;
     this.rainGain = ctx.createGain(); this.rainGain.gain.value = 0;
-    rsrc.connect(rf).connect(this.rainGain).connect(this.master); rsrc.start();
+    rsrc.connect(rf).connect(this.rainGain).connect(this.amb); rsrc.start(); // rain on the roof is close: not muffled
     const hsrc = ctx.createBufferSource(); hsrc.buffer = this.white; hsrc.loop = true;
     const hf = ctx.createBiquadFilter(); hf.type = 'highpass'; hf.frequency.value = 4200;
     this.hushGain = ctx.createGain(); this.hushGain.gain.value = 0;
-    hsrc.connect(hf).connect(this.hushGain).connect(this.master); hsrc.start(0, 0.7);
+    hsrc.connect(hf).connect(this.hushGain).connect(this.ambWorld); hsrc.start(0, 0.7);
     // #75 The fire: a low roar under fresh logs, and a hiss off wet wood and cooling coals.
     // #76: the fire is heard from where it burns.
     this.firePan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
-    if (this.firePan) this.firePan.connect(this.master);
-    this.fireOut = this.firePan ?? this.master;
+    if (this.firePan) this.firePan.connect(this.fx);
+    this.fireOut = this.firePan ?? this.fx;
     const fsrc = ctx.createBufferSource(); fsrc.buffer = this.noise; fsrc.loop = true;
     const ff = ctx.createBiquadFilter(); ff.type = 'lowpass'; ff.frequency.value = 260; ff.Q.value = 0.5;
     this.roarGain = ctx.createGain(); this.roarGain.gain.value = 0;
@@ -145,6 +208,14 @@ export class Sound {
     this.roof = at.inside || at.sheltered;
     this.rainLevel = mix.rain;
     if (this.rainLevel && !this.dropTimer) this.drops();
+    // #81: inside, the world outside is dull and close through the walls, and the wind buffets them.
+    const walls = at.inside ? WALLS_HZ : 20000;
+    this.ambWorld.frequency.setTargetAtTime(walls, t, 0.25);
+    this.fxWorld.frequency.setTargetAtTime(walls, t, 0.25);
+    if (at.inside) this.shelterSounds(g, t, at.open);
+    else this.gust.gain.setTargetAtTime(1, t, 0.4);
+    // #82: something heavy round a smelly camp at night; yips at a kill.
+    if (playing) this.visitors(g);
     // #47/#50: a dead snag close by creaks in the wind.
     const snag = playing && !at.inside && (w === 'wind' || w === 'blizzard') && performance.now() > this.nextCreak ? this.snagNear(g) : null;
     if (snag) {
@@ -190,16 +261,88 @@ export class Sound {
     if (playing) this.ambience(g, now, at.inside);
   }
 
+  // ---------- #81 inside a shelter ----------
+
+  private shelterSounds(g: Game, t: number, open: number) {
+    const now = performance.now(), w = g.climate.weather;
+    // Gusts: a swell on the wind bed, then a lull, harder on an exposed site.
+    const depth = gustDepth(w, open);
+    if (depth > 0 && now > this.nextGust) {
+      this.nextGust = now + rnd(1.5, 4.5) * 1000;
+      this.gust.gain.setTargetAtTime(1 + depth * 1.6, t, 0.12);
+      this.gust.gain.setTargetAtTime(1 - depth * 0.5, t + rnd(0.5, 1.1), 0.5);
+    } else if (!depth) this.gust.gain.setTargetAtTime(1, t, 0.4);
+    const st = g.shelterHere();
+    if (!st) return;
+    // The roof groans under its snow load as the wear climbs; after upkeep it's quiet.
+    const groan = roofGroanEvery(st.wear ?? 0);
+    if (!groan) this.nextGroan = Math.max(this.nextGroan, now + 20000);
+    else if (now > this.nextGroan) {
+      this.nextGroan = now + rnd(groan[0], groan[1]) * 1000;
+      this.creak(0.45 + 0.35 * Math.min(1, ((st.wear ?? 0) - 40) / 50), 0.55);
+      this.mark('groan');
+    }
+    // A damp site in rain or thaw drips inside.
+    const thaw = g.air > 33 && snowCover(g.day) > 0.1;
+    const drip = dripInsideEvery(g.groundDamp(st), w === 'rain' || thaw);
+    if (drip && now > this.nextDrip) {
+      this.nextDrip = now + rnd(drip[0], drip[1]) * 1000;
+      this.dripIn();
+    }
+  }
+
+  /** A fat drip off the roof onto the floor: deeper and slower than rain. */
+  private dripIn() {
+    const ctx = this.ctx!, t = ctx.currentTime + 0.02;
+    const o = ctx.createOscillator(); o.type = 'sine';
+    const f = rnd(700, 1000);
+    o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 1.9, t + 0.05);
+    const gn = ctx.createGain(); gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.09, t + 0.004); gn.gain.exponentialRampToValueAtTime(0.0005, t + 0.12);
+    o.connect(gn).connect(this.fx); o.start(t); o.stop(t + 0.14);
+    this.mark('drip-in');
+  }
+
+  // ---------- #82 visitors ----------
+
+  /**
+   * At night, round a camp that smells of fresh fish and meat (no cache in reach, no harmonica,
+   * before the bears den up): a heavy huff, a snapping branch, something pushing through brush at
+   * the edge of camp, now here, now there. More food, more often; a burning fire keeps it out
+   * further. Near a kill left out at night: yips. It only makes the risk readable: the odds are
+   * the sim's own and unchanged.
+   */
+  private visitors(g: Game) {
+    const now = performance.now(), dark = darkness(g.day, g.hour);
+    const { smell, guarded } = campSmell(g);
+    const rate = prowlRate(smell, g.day, dark, guarded);
+    if (rate <= 0) this.nextProwl = Math.max(this.nextProwl, now + 15000);
+    else if (now > this.nextProwl) {
+      this.nextProwl = now + (60 / rate) * rnd(0.6, 1.4) * 1000;
+      const fire = g.s.structures.some((st) => st.type === 'campfire' && st.fuel > 0 && Math.hypot(st.x - g.s.x, st.y - g.s.y) < 4);
+      const where = this.around(fire ? 10 : 5, fire ? 15 : 9);
+      const v = Math.random();
+      this.call(v < 0.4 ? 'huff' : v < 0.7 ? 'snap' : 'brush', where, fire ? 0.6 : 1);
+    }
+    const cc = g.s.carcass;
+    const kill = cc && dark > 0.6 && Math.hypot(cc.x + 0.5 - g.s.x, cc.y + 0.5 - g.s.y) < 12 ? cc : null;
+    if (!kill) this.nextYip = Math.max(this.nextYip, now + 10000);
+    else if (now > this.nextYip) {
+      this.nextYip = now + rnd(25, 70) * 1000;
+      this.call(g.day >= 28 ? 'wolfyip' : 'yip', { x: kill.x + 0.5 + rnd(-2, 2), y: kill.y + 0.5 + rnd(-2, 2) }, 0.9);
+    }
+  }
+
   // ---------- #76 where sounds come from ----------
 
   /**
    * A node to play a one-shot into, placed at a world tile (pan by its side of you, quieter with
    * distance; half-loud at `reach` tiles), or centred with no place. Walls muffle it indoors.
    */
-  private place(at: At | null, reach = 12, level = 1): AudioNode {
+  private place(at: At | null, reach = 12, level = 1, bus: 'amb' | 'fx' = 'fx'): AudioNode {
     const ctx = this.ctx!;
     const gn = ctx.createGain();
-    let gain = level * (this.indoors ? 0.35 : 1);
+    const to = bus === 'amb' ? this.ambWorld : this.fxWorld;
+    let gain = level * (this.indoors ? 0.6 : 1); // #81: the walls' lowpass does most of the muffling now
     this.lastPlace = { pan: 0, gain };
     if (at) {
       const p = placeAt(at.x - this.px, at.y - this.py, reach);
@@ -207,11 +350,11 @@ export class Sound {
       this.lastPlace = { pan: p.pan, gain };
       if (ctx.createStereoPanner) {
         const sp = ctx.createStereoPanner(); sp.pan.value = p.pan;
-        gn.gain.value = gain; gn.connect(sp).connect(this.master);
+        gn.gain.value = gain; gn.connect(sp).connect(to);
         return gn;
       }
     }
-    gn.gain.value = gain; gn.connect(this.master);
+    gn.gain.value = gain; gn.connect(to);
     return gn;
   }
 
@@ -254,7 +397,7 @@ export class Sound {
   /** A sighting arriving (from Critters, where it shows up): its own call from that spot. */
   call(kind: Call, at: At | null, level = 1) {
     const ctx = this.ctx;
-    if (!ctx || !this.enabled || ctx.state !== 'running') return;
+    if (!ctx || !this.enabled || ctx.state !== 'running' || !this.claim(2500)) return;
     CALL_VOICE[kind](this.kit, this.place(at, 14, level), ctx.currentTime + 0.05);
     this.mark('call:' + kind);
   }
@@ -299,7 +442,7 @@ export class Sound {
     });
     this.nextAmb = now + ambWait(mix, Math.random()) * 1000;
     const v = pickAmb(mix, Math.random());
-    if (!v || !this.ctx || this.ctx.state !== 'running') return;
+    if (!v || !this.ctx || this.ctx.state !== 'running' || !this.claim(2500)) return;
     const water = (out: number) => this.lakeToward(g, 3, out) ?? this.around(2, 4);
     const where: Record<Amb, () => At | null> = {
       song: () => this.around(3, 12), chickadee: () => this.around(2, 10), woodpecker: () => this.around(5, 14),
@@ -309,7 +452,7 @@ export class Sound {
       lap: () => water(0.5), gull: () => water(rnd(5, 14)), plop: () => water(rnd(0.5, 3)), drip: () => this.around(1, 4),
     };
     const level = inside ? 0.8 : 1;
-    AMB_VOICE[v](this.kit, this.place(where[v](), v === 'pop' ? 18 : 12, level), this.ctx.currentTime + 0.05);
+    AMB_VOICE[v](this.kit, this.place(where[v](), v === 'pop' ? 18 : 12, level, 'amb'), this.ctx.currentTime + 0.05);
     this.mark('amb:' + v);
   }
 
@@ -339,7 +482,7 @@ export class Sound {
       f.frequency.setValueAtTime(hz * 0.85, t + at); f.frequency.linearRampToValueAtTime(hz * 1.1, t + at + len);
       const gn = ctx.createGain();
       gn.gain.setValueAtTime(0, t + at); gn.gain.linearRampToValueAtTime(gain, t + at + len * 0.35); gn.gain.linearRampToValueAtTime(0, t + at + len);
-      src.connect(f).connect(gn).connect(this.master);
+      src.connect(f).connect(gn).connect(this.fx);
       src.start(t + at, Math.random() * 1.5, len + 0.05);
     }
   }
@@ -354,7 +497,7 @@ export class Sound {
       const src = ctx.createBufferSource(); src.buffer = this.white;
       const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 2600 + Math.random() * 1400;
       const gn = ctx.createGain(); gn.gain.setValueAtTime(0, at); gn.gain.linearRampToValueAtTime(0.06 * level, at + 0.001); gn.gain.exponentialRampToValueAtTime(0.0005, at + 0.012);
-      src.connect(f).connect(gn).connect(this.master);
+      src.connect(f).connect(gn).connect(this.fx);
       src.start(at, Math.random() * 1.8, 0.02);
     }
   }
@@ -371,7 +514,7 @@ export class Sound {
     wob.connect(wd).connect(o.frequency);
     const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 320;
     const gn = ctx.createGain(); gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.11, t + 0.25); gn.gain.setValueAtTime(0.09, t + 0.9); gn.gain.exponentialRampToValueAtTime(0.0005, t + 1.4);
-    o.connect(f).connect(gn).connect(this.master);
+    o.connect(f).connect(gn).connect(this.fx);
     o.start(t); wob.start(t); o.stop(t + 1.45); wob.stop(t + 1.45);
   }
 
@@ -384,7 +527,7 @@ export class Sound {
       const src = ctx.createBufferSource(); src.buffer = this.noise;
       const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 650 + Math.random() * 150; f.Q.value = 1.1;
       const gn = ctx.createGain(); gn.gain.setValueAtTime(0, t + at); gn.gain.linearRampToValueAtTime(gain, t + at + 0.015); gn.gain.exponentialRampToValueAtTime(0.0005, t + at + 0.2);
-      src.connect(f).connect(gn).connect(this.master);
+      src.connect(f).connect(gn).connect(this.fx);
       src.start(t + at, Math.random(), 0.25);
     }
   }
@@ -399,13 +542,13 @@ export class Sound {
       const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = q; f.frequency.setValueAtTime(hz, at);
       if (hz2) f.frequency.exponentialRampToValueAtTime(hz2, at + len);
       const gn = ctx.createGain(); gn.gain.setValueAtTime(0, at); gn.gain.linearRampToValueAtTime(gain, at + 0.004); gn.gain.exponentialRampToValueAtTime(0.0005, at + len);
-      src.connect(f).connect(gn).connect(this.master); src.start(at, Math.random() * 1.5, len + 0.03);
+      src.connect(f).connect(gn).connect(this.fx); src.start(at, Math.random() * 1.5, len + 0.03);
     };
     const thump = (at: number, hz: number, len: number, gain: number, to = hz * 0.6) => {
       const o = ctx.createOscillator(); o.type = 'sine';
       o.frequency.setValueAtTime(hz, at); o.frequency.exponentialRampToValueAtTime(to, at + len);
       const gn = ctx.createGain(); gn.gain.setValueAtTime(gain, at); gn.gain.exponentialRampToValueAtTime(0.0005, at + len);
-      o.connect(gn).connect(this.master); o.start(at); o.stop(at + len + 0.02);
+      o.connect(gn).connect(this.fx); o.start(at); o.stop(at + len + 0.02);
     };
     switch (kind) {
       case 'axe': case 'hatchet': {
@@ -429,7 +572,7 @@ export class Sound {
     const ctx = this.ctx;
     if (!ctx || !this.enabled || ctx.state !== 'running') return;
     this.creak(0.9, 0.8, at);
-    const out = at ? this.place(at, Infinity) : this.master;
+    const out = at ? this.place(at, Infinity) : this.fx;
     const t = ctx.currentTime + 0.32;
     const src = ctx.createBufferSource(); src.buffer = this.noise;
     const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(1400, t); f.frequency.exponentialRampToValueAtTime(160, t + 1.4);
@@ -451,7 +594,7 @@ export class Sound {
   /** One footstep on this kind of ground (#50), called as a foot lands in the walk cycle. */
   step(surface: Surface, soft = false) {
     const ctx = this.ctx;
-    if (!ctx || !this.enabled || ctx.state !== 'running') return;
+    if (!ctx || !this.enabled || ctx.state !== 'running' || !this.claim(150)) return;
     // #74: with a sprain the bad foot lands softer, a beat late.
     const v = STEP[surface], t = ctx.currentTime + (soft ? 0.06 : 0), dur = v.ms / 1000;
     const level = v.gain * (0.85 + Math.random() * 0.3) * (soft ? LIMP_SOFT : 1);
@@ -459,7 +602,7 @@ export class Sound {
       const o = ctx.createOscillator(); o.type = 'sine';
       o.frequency.setValueAtTime(v.hz, t); o.frequency.exponentialRampToValueAtTime(v.sweep, t + dur);
       const gn = ctx.createGain(); gn.gain.setValueAtTime(level, t); gn.gain.exponentialRampToValueAtTime(0.0005, t + dur);
-      o.connect(gn).connect(this.master); o.start(t); o.stop(t + dur + 0.02);
+      o.connect(gn).connect(this.fx); o.start(t); o.stop(t + dur + 0.02);
     }
     // #79 Thin ice: now and then a zing runs off across it from your foot.
     if (v.zing && Math.random() < v.zing) this.zing(level * 0.9, t + 0.03);
@@ -475,7 +618,7 @@ export class Sound {
       const gn = ctx.createGain();
       const peak = v.kind === 'thump' ? level * 0.25 : level / Math.sqrt(grains);
       gn.gain.setValueAtTime(0, at); gn.gain.linearRampToValueAtTime(peak, at + 0.004); gn.gain.exponentialRampToValueAtTime(0.0005, at + len);
-      src.connect(f).connect(gn).connect(this.master);
+      src.connect(f).connect(gn).connect(this.fx);
       src.start(at, Math.random() * 1.8, len + 0.02);
     }
   }
@@ -487,13 +630,14 @@ export class Sound {
     const t = ctx.currentTime;
     const n = this.roof ? 3 : 2;
     for (let i = 0; i < n; i++) {
+      if (!this.claim(60)) break;
       const at = t + Math.random() * 0.12;
       const src = ctx.createBufferSource(); src.buffer = this.white;
       const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 6;
       f.frequency.value = this.roof ? 900 + Math.random() * 900 : 2500 + Math.random() * 3500;
       const gn = ctx.createGain();
       gn.gain.setValueAtTime(0, at); gn.gain.linearRampToValueAtTime(this.rainLevel * (this.roof ? 2.4 : 1.4) * Math.random(), at + 0.002); gn.gain.exponentialRampToValueAtTime(0.0005, at + 0.03);
-      src.connect(f).connect(gn).connect(this.master);
+      src.connect(f).connect(gn).connect(this.amb);
       src.start(at, Math.random() * 1.8, 0.05);
     }
     this.dropTimer = window.setTimeout(() => this.drops(), (this.roof ? 40 : 70) + Math.random() * 120);
@@ -502,7 +646,7 @@ export class Sound {
   /** A creak: wood or ice under strain. A low sawtooth that slides down and wavers, with a little grit. */
   private creak(level: number, pitch = 1, at: At | null = null) {
     const ctx = this.ctx!, t = ctx.currentTime + 0.05;
-    const out = at ? this.place(at, 6) : this.master;
+    const out = at ? this.place(at, 6) : this.fx;
     const o = ctx.createOscillator(); o.type = 'sawtooth';
     const base = (70 + Math.random() * 25) * pitch;
     o.frequency.setValueAtTime(base * 1.6, t); o.frequency.exponentialRampToValueAtTime(base, t + 0.35); o.frequency.linearRampToValueAtTime(base * 0.7, t + 0.9);
@@ -547,6 +691,7 @@ export class Sound {
     // A big fire crackles in bursts; a dying one gives single sharp pops.
     const pops = m.sharp ? 1 : 1 + Math.floor(Math.random() * 3);
     for (let i = 0; i < pops; i++) {
+      if (!this.claim(120)) break;
       const src = ctx.createBufferSource(); src.buffer = this.noise;
       const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = m.sharp ? 3200 + Math.random() * 3000 : 1500 + Math.random() * 3500; f.Q.value = 4;
       const gn = ctx.createGain();
@@ -567,7 +712,7 @@ export class Sound {
     f.frequency.setValueAtTime(3000, at); f.frequency.exponentialRampToValueAtTime(400, at + 0.32);
     const gn = ctx.createGain(); gn.gain.setValueAtTime(0, at); gn.gain.linearRampToValueAtTime(level * 0.5, at + 0.01); gn.gain.exponentialRampToValueAtTime(0.0005, at + 0.4);
     const p = ctx.createStereoPanner(); p.pan.value = pan;
-    o.connect(f).connect(gn).connect(p).connect(this.master); o.start(at); o.stop(at + 0.45);
+    o.connect(f).connect(gn).connect(p).connect(this.fxWorld); o.start(at); o.stop(at + 0.45);
   }
 
   /** #79: the lake booming on a cold night: a deep groan with a long tail, and pings running away across the ice. */
@@ -575,7 +720,7 @@ export class Sound {
     const ctx = this.ctx;
     if (!ctx || !this.enabled || ctx.state !== 'running') return;
     const t = ctx.currentTime, pan = Math.random() * 1.6 - 0.8;
-    const p = ctx.createStereoPanner(); p.pan.value = pan; p.connect(this.master);
+    const p = ctx.createStereoPanner(); p.pan.value = pan; p.connect(this.fxWorld);
     const o = ctx.createOscillator(); o.type = 'sine';
     o.frequency.setValueAtTime(95 + Math.random() * 30, t); o.frequency.exponentialRampToValueAtTime(32, t + 2.6);
     const og = ctx.createGain(); og.gain.setValueAtTime(0, t); og.gain.linearRampToValueAtTime(0.3 * level, t + 0.06); og.gain.exponentialRampToValueAtTime(0.0005, t + 3);
@@ -599,7 +744,7 @@ export class Sound {
     f.frequency.setValueAtTime(200, t); f.frequency.linearRampToValueAtTime(1100, t + 0.35); f.frequency.exponentialRampToValueAtTime(300, t + 1.2);
     const gn = ctx.createGain();
     gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.35 * level, t + 0.25); gn.gain.exponentialRampToValueAtTime(0.001, t + 1.3);
-    src.connect(f).connect(gn).connect(at ? this.place(at, Infinity) : this.master);
+    src.connect(f).connect(gn).connect(at ? this.place(at, Infinity) : this.fx);
     src.start(t, Math.random(), 1.4);
   }
 
@@ -645,7 +790,7 @@ export class Sound {
     const src = ctx.createBufferSource(); src.buffer = this.noise;
     const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.setValueAtTime(ice ? 1800 : 900, t); f.frequency.exponentialRampToValueAtTime(300, t + 0.4);
     const gn = ctx.createGain(); gn.gain.setValueAtTime(0.5, t); gn.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
-    src.connect(f).connect(gn).connect(at ? this.place(at, Infinity) : this.master);
+    src.connect(f).connect(gn).connect(at ? this.place(at, Infinity) : this.fx);
     src.start(t, Math.random(), 0.5);
   }
 }

@@ -170,3 +170,61 @@ export function fireMix(fuel: number, coals: number, dist: number, inside = fals
 export function iceBooms(ice: 'open' | 'thin' | 'solid', airF: number, dark: number, weather: Weather): boolean {
   return ice === 'solid' && airF < 0 && dark > 0.6 && (weather === 'clear' || weather === 'overcast');
 }
+
+// ---------- #83 levels ----------
+
+/** Player sound settings: on/off and three volumes (0..1). Not game information. */
+export interface SoundPrefs { on: boolean; master: number; amb: number; fx: number }
+
+/** Phones play quieter by default (small speakers, often in public). */
+export const defaultPrefs = (small: boolean): SoundPrefs => ({ on: true, master: small ? 0.55 : 0.7, amb: 1, fx: 1 });
+
+/** Read the saved settings: the old plain 'on'/'off' still works; anything broken falls back to defaults. */
+export function readPrefs(raw: string | null, small: boolean): SoundPrefs {
+  const d = defaultPrefs(small);
+  if (raw === 'off') return { ...d, on: false };
+  if (!raw || raw === 'on') return d;
+  try {
+    const p = JSON.parse(raw) as Partial<SoundPrefs>;
+    const v = (x: unknown, dflt: number) => (typeof x === 'number' && isFinite(x) ? Math.max(0, Math.min(1, x)) : dflt);
+    return { on: p.on !== false, master: v(p.master, d.master), amb: v(p.amb, d.amb), fx: v(p.fx, d.fx) };
+  } catch { return d; }
+}
+
+// ---------- #81 shelter acoustics ----------
+
+/** Inside, the world outside is heard through the walls: everything above this is cut (Hz). */
+export const WALLS_HZ = 900;
+
+/** How hard the wind buffets the walls in gusts (0..1): only in wind, harder on exposed sites. */
+export function gustDepth(w: Weather, open: number): number {
+  const base = w === 'blizzard' ? 0.7 : w === 'wind' ? 0.55 : w === 'snow' ? 0.15 : 0;
+  return base * (0.4 + 0.6 * Math.max(0, Math.min(1, open)));
+}
+
+/** Real seconds between roof groans under snow load: from 40% wear, more often as it climbs; none below. */
+export function roofGroanEvery(wear: number): [number, number] | null {
+  if (wear < 40) return null;
+  const k = Math.min(1, (wear - 40) / 50); // 40% -> 0, 90% -> 1
+  return [60 - 45 * k, 90 - 65 * k];
+}
+
+/** Real seconds between drips inside on a damp site in rain or thaw; none on dry ground. */
+export function dripInsideEvery(damp: number, wet: boolean): [number, number] | null {
+  if (!wet || damp <= 0.3) return null;
+  const k = Math.min(1, (damp - 0.3) / 0.5);
+  return [6 - 4 * k, 12 - 7 * k];
+}
+
+// ---------- #82 a smelly camp gets visitors ----------
+
+/**
+ * How often something heavy is heard moving round a smelly camp at night (calls per real minute):
+ * from the same smell that draws the bear (fresh food plus half a kill within 10 tiles), only
+ * while bears are about (before day 26), and never with a cache in reach or after the harmonica.
+ * More food, more often. A burning fire keeps it further off.
+ */
+export function prowlRate(smell: number, day: number, dark: number, guarded: boolean): number {
+  if (guarded || day >= 26 || dark < 0.6 || smell < 500) return 0;
+  return Math.min(2, (smell - 300) / 1000);
+}

@@ -258,12 +258,48 @@ function hare(k: Kit, out: AudioNode, t: number) {
   if (Math.random() < 0.5) note(k, out, t + 0.25, 110, 60, 0.09, 0.09, 'sine', 0.003);
 }
 
+// ---------- #82 night visitors ----------
+
+/** A bear's heavy huff: a low, breathy blow through a big chest, sometimes twice, now and then a jaw pop. */
+function huff(k: Kit, out: AudioNode, t: number) {
+  const n = Math.random() < 0.5 ? 2 : 1;
+  for (let i = 0; i < n; i++) {
+    const at = t + i * rnd(0.45, 0.7);
+    burst(k, out, at, 380, 0.7, 0.4, 0.3, 'lowpass', 'noise', 0.03);
+    burst(k, out, at + 0.02, 240, 3, 0.3, 0.12, 'bandpass', 'noise', 0.03);
+  }
+  if (Math.random() < 0.3) burst(k, out, t + n * 0.6, 1800, 4, 0.03, 0.12, 'bandpass', 'white', 0.001);
+}
+
+/** A dry branch snapping under something heavy: a crack with a short wooden ring, then a smaller one. */
+function snap(k: Kit, out: AudioNode, t: number) {
+  burst(k, out, t, 2600, 1.2, 0.04, 0.3, 'bandpass', 'white', 0.001);
+  note(k, out, t, rnd(1500, 2100), 1200, 0.07, 0.06, 'triangle', 0.001);
+  if (Math.random() < 0.6) burst(k, out, t + rnd(0.15, 0.4), 3000, 1.5, 0.03, 0.15, 'bandpass', 'white', 0.001);
+}
+
+/** Coyotes or foxes at a kill: a run of high yips breaking into a short wavering wail. */
+function yip(k: Kit, out: AudioNode, t: number) {
+  const n = 4 + Math.floor(Math.random() * 5);
+  let at = t;
+  for (let i = 0; i < n; i++) { const f = rnd(600, 800); nasal(k, out, at, f, f * 1.6, 0.09, 0.05, 1300, 1.6, 'sawtooth'); at += rnd(0.1, 0.2); }
+  nasal(k, out, at + 0.1, 900, 700, 0.8, 0.04, 1100, 1.4, 'sawtooth');
+}
+
+/** Wolves at a kill: lower barks and yelps, then a short howl. */
+function wolfyip(k: Kit, out: AudioNode, t: number) {
+  const n = 2 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < n; i++) { const f = rnd(420, 520); nasal(k, out, t + i * rnd(0.25, 0.4), f, f * 1.4, 0.12, 0.06, 900, 1.5, 'sawtooth'); }
+  nasal(k, out, t + n * 0.4 + 0.2, 380, 460, 1.4, 0.035, 800, 1.2, 'sawtooth');
+}
+
 export const AMB_VOICE: Record<Amb, (k: Kit, out: AudioNode, t: number) => void> = {
   song, chickadee, woodpecker, geese, squirrel, raven, jay, grouse, ptarmigan, pop, lap, gull, plop, drip,
 };
 
 export const CALL_VOICE: Record<Call, (k: Kit, out: AudioNode, t: number) => void> = {
   owl, eagle, fox, tremolo, otter, hare, grunt, cow, snort,
+  huff, snap, yip, wolfyip,
   brush: (k, out, t) => brush(k, out, t),
   moose: (k, out, t) => brush(k, out, t, true),
 };

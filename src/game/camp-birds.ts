@@ -9,7 +9,7 @@ import type { Game } from '../sim/game';
 import type { Structure } from '../sim/state';
 import type { Weather } from '../sim/climate';
 import { darkness } from '../sim/climate';
-import { CACHE_REACH } from '../sim/balance';
+import { CACHE_REACH, MUSIC_BEAR_MIN } from '../sim/balance';
 import { perishableKcal } from '../sim/wildlife';
 import { hash2 } from '../sim/rng';
 
@@ -113,4 +113,17 @@ export function jaySpots(
     spots.push({ x: t.x + 0.2 + ((h >>> 8) & 255) / 255 * 0.6, y: t.y + 0.3 + ((h >>> 16) & 255) / 255 * 0.6 });
   }
   return spots;
+}
+
+/**
+ * #82: what the bear smells where you are tonight, read the way nightEvents reads it (fresh food
+ * plus half a kill within 10 tiles), and whether the camp is guarded (a cache in reach, or the
+ * harmonica this evening). A read-only mirror for sound; nightEvents keeps its own numbers.
+ */
+export function campSmell(g: Game): { smell: number; guarded: boolean } {
+  const s = g.s, cc = s.carcass;
+  const nearKill = cc && Math.hypot(cc.x - s.x, cc.y - s.y) < 10 ? cc.kcal * 0.5 : 0;
+  const cache = s.structures.some((st) => st.type === 'cache' && st.built && Math.hypot(st.x + 0.5 - s.x, st.y + 0.5 - s.y) <= CACHE_REACH);
+  const music = s.musicAt !== undefined && s.minute - s.musicAt < MUSIC_BEAR_MIN;
+  return { smell: perishableKcal(s.inv) + nearKill, guarded: cache || music };
 }
