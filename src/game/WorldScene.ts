@@ -14,6 +14,8 @@ import { makeCritterSprites } from './art/critters';
 import { Critters } from './critters';
 import { SiteCues } from './siteCues';
 import type { Ui } from '../ui/ui';
+import { sound } from '../ui/sound';
+import { surfaceAt } from '../ui/sound-mix';
 
 /** Game minutes that pass per real second while walking around. */
 export { GAME_MIN_PER_SEC };
@@ -32,6 +34,7 @@ export class WorldScene extends Phaser.Scene {
   private playerShadowY = 5;
   private facing: Facing = 'down';
   private walkT = 0;
+  private lastFrame = 0;
   private objImages = new Map<number, Phaser.GameObjects.Image>();
   private objVariant = new Map<number, number>();
   /** Object images by map tile, to fade the ones standing in front of you. */
@@ -327,6 +330,11 @@ export class WorldScene extends Phaser.Scene {
     return out;
   }
 
+  /** Wind exposure 0..1 where you stand (#47), for the weather's look and sound. */
+  exposureHere(): number {
+    const g = this.game2;
+    return this.expo?.[g.idx(Math.floor(g.s.x), Math.floor(g.s.y))] ?? 0.5;
+  }
   /** Out in the wind (#47): the same exposure the sim uses for a camp there. */
   windswept(x: number, y: number): boolean { return this.expo[this.game2.idx(x, y)] > 0.62; }
 
@@ -406,14 +414,16 @@ export class WorldScene extends Phaser.Scene {
       this.animateFires(dt, dark);
       this.sky.draw(dt, {
         dark, weather: g.climate.weather, lights: this.lightList(dark), snowGround: snowCover(g.day),
-        open: this.expo[g.idx(Math.floor(g.s.x), Math.floor(g.s.y))] ?? 0.5, autumn: this.groundLook().autumn,
+        open: this.exposureHere(), autumn: this.groundLook().autumn,
         aurora: g.s.sighting?.kind === 'aurora' && g.s.minute < g.s.sighting.until,
       });
       this.ground.update(this.cameras.main.worldView);
       this.fadePrints();
-      this.critters.update(dt);
+      // Looks-only layers keep real time even on a slow device (dt above is capped for the walk).
+      const real = Math.min(deltaMs, 500) / 1000;
+      this.critters.update(real);
       this.swaySnags();
-      this.cues.update(dt);
+      this.cues.update(real);
     }
     if (this.inside && (!this.enterable() || this.enterable()!.id !== this.inside.id)) this.leaveShelter();
     if (g.s.exit || this.busy || this.ui.paused()) return;
@@ -430,6 +440,11 @@ export class WorldScene extends Phaser.Scene {
       this.walkT += dt * 7.5 * Math.max(0.5, throttle);
     } else this.walkT = 0;
     const frame = moving ? Math.floor(this.walkT) % WALK_FRAMES : 0;
+    // #50: a footstep as each foot lands (frames 1 and 3), on whatever the ground is.
+    if (moving && frame !== this.lastFrame && frame % 2 === 1) {
+      sound.step(surfaceAt(g.tileAt(Math.floor(g.s.x), Math.floor(g.s.y)), snowCover(g.day), iceState(g.day)));
+    }
+    this.lastFrame = frame;
     this.player.setTexture(`surv_${this.facing}${frame}`);
     if (this.facing !== 'side') this.player.setFlipX(false);
     this.player.setPosition(g.s.x * TS, g.s.y * TS + this.playerShadowY);

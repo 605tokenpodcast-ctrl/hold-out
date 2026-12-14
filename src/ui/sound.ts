@@ -1,5 +1,6 @@
 import type { Game } from '../sim/game';
 import { darkness, iceState } from '../sim/climate';
+import { weatherMix, STEP, type Surface, type Where } from './sound-mix';
 
 /**
  * Procedural sound (gameplay #10): wind, fire crackle, loons and wolves, all made with WebAudio,
@@ -13,6 +14,14 @@ export class Sound {
   private windGain!: GainNode;
   private windFilter!: BiquadFilterNode;
   private noise!: AudioBuffer;
+  /** White noise: the bed for rain, the snow hush and footsteps (#50). */
+  private white!: AudioBuffer;
+  private rainGain!: GainNode;
+  private hushGain!: GainNode;
+  private rainLevel = 0;
+  private roof = false;
+  private dropTimer = 0;
+  private nextCreak = 0;
   private fireLevel = 0;
   private crackleTimer = 0;
   private nextCall = 0;
@@ -55,18 +64,40 @@ export class Sound {
     const lfo = ctx.createOscillator(); lfo.frequency.value = 0.13;
     const depth = ctx.createGain(); depth.gain.value = 180;
     lfo.connect(depth).connect(this.windFilter.frequency); lfo.start();
+    // #50 Rain: a band of white noise, with single drops on top (drops()). Snow: a soft high hush.
+    this.white = ctx.createBuffer(1, n, ctx.sampleRate);
+    const wd = this.white.getChannelData(0);
+    for (let i = 0; i < n; i++) wd[i] = Math.random() * 2 - 1;
+    const rsrc = ctx.createBufferSource(); rsrc.buffer = this.white; rsrc.loop = true;
+    const rf = ctx.createBiquadFilter(); rf.type = 'bandpass'; rf.frequency.value = 2600; rf.Q.value = 0.5;
+    this.rainGain = ctx.createGain(); this.rainGain.gain.value = 0;
+    rsrc.connect(rf).connect(this.rainGain).connect(this.master); rsrc.start();
+    const hsrc = ctx.createBufferSource(); hsrc.buffer = this.white; hsrc.loop = true;
+    const hf = ctx.createBiquadFilter(); hf.type = 'highpass'; hf.frequency.value = 4200;
+    this.hushGain = ctx.createGain(); this.hushGain.gain.value = 0;
+    hsrc.connect(hf).connect(this.hushGain).connect(this.master); hsrc.start(0, 0.7);
   }
 
-  /** Follow the game: wind with the weather, crackle near a lit fire, now and then a call across the lake. */
-  update(g: Game, playing: boolean) {
+  /** Follow the game: wind, rain and snow with the weather, crackle near a lit fire, now and then a call across the lake. */
+  update(g: Game, playing: boolean, view: { inside?: boolean; open?: number } = {}) {
     const ctx = this.ctx;
     if (!ctx || !this.enabled) return;
     const t = ctx.currentTime;
     const w = g.climate.weather;
-    const wind = !playing ? 0.03 : w === 'blizzard' ? 0.5 : w === 'wind' ? 0.32 : w === 'snow' ? 0.14 : w === 'rain' ? 0.12 : 0.06;
-    const shelter = g.shelterHere() ? 0.45 : 1;
-    this.windGain.gain.setTargetAtTime(wind * shelter, t, 1.5);
-    this.windFilter.frequency.setTargetAtTime(w === 'blizzard' ? 900 : w === 'wind' ? 650 : 380, t, 2);
+    const at: Where = { playing, sheltered: playing && !!g.shelterHere(), inside: playing && !!view.inside, open: view.open ?? 0.5 };
+    const mix = weatherMix(w, at);
+    this.windGain.gain.setTargetAtTime(mix.wind, t, 1.5);
+    this.windFilter.frequency.setTargetAtTime(mix.windHz, t, 2);
+    this.rainGain.gain.setTargetAtTime(mix.rain, t, 2);
+    this.hushGain.gain.setTargetAtTime(mix.hush, t, 2);
+    this.roof = at.inside || at.sheltered;
+    this.rainLevel = mix.rain;
+    if (this.rainLevel && !this.dropTimer) this.drops();
+    // #47/#50: a dead snag close by creaks in the wind.
+    if (playing && !at.inside && (w === 'wind' || w === 'blizzard') && performance.now() > this.nextCreak && this.snagNear(g)) {
+      this.nextCreak = performance.now() + 6000 + Math.random() * 9000;
+      this.creak(0.5, 1.5);
+    }
     const fire = playing ? g.fireNear(3.2) : null;
     this.fireLevel = fire && fire.fuel > 0 ? 1 : 0;
     if (this.fireLevel && !this.crackleTimer) this.crackle();
@@ -83,14 +114,94 @@ export class Sound {
   /** Fade everything out (back at the title screen). */
   silence() {
     if (!this.ctx) return;
-    this.windGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.5);
+    for (const gn of [this.windGain, this.rainGain, this.hushGain]) gn.gain.setTargetAtTime(0, this.ctx.currentTime, 0.5);
     this.fireLevel = 0;
+    this.rainLevel = 0;
+  }
+
+  /** One footstep on this kind of ground (#50), called as a foot lands in the walk cycle. */
+  step(surface: Surface) {
+    const ctx = this.ctx;
+    if (!ctx || !this.enabled || ctx.state !== 'running') return;
+    const v = STEP[surface], t = ctx.currentTime, dur = v.ms / 1000;
+    const level = v.gain * (0.85 + Math.random() * 0.3);
+    if (v.kind === 'thump') {
+      const o = ctx.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(v.hz, t); o.frequency.exponentialRampToValueAtTime(v.sweep, t + dur);
+      const gn = ctx.createGain(); gn.gain.setValueAtTime(level, t); gn.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+      o.connect(gn).connect(this.master); o.start(t); o.stop(t + dur + 0.02);
+    }
+    // Noise grains (for ice, a little click on top of the knock).
+    const grains = v.kind === 'thump' ? 1 : v.grains;
+    for (let i = 0; i < grains; i++) {
+      const at = t + i * (dur / (grains + 1)) * (0.7 + Math.random() * 0.6);
+      const len = v.kind === 'thump' ? 0.012 : dur / Math.max(1, grains * 0.7);
+      const src = ctx.createBufferSource(); src.buffer = this.white;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = v.q;
+      const hz = v.kind === 'thump' ? 2400 : v.hz;
+      f.frequency.setValueAtTime(hz * (0.9 + Math.random() * 0.2), at); f.frequency.exponentialRampToValueAtTime(v.kind === 'thump' ? 1600 : v.sweep, at + len);
+      const gn = ctx.createGain();
+      const peak = v.kind === 'thump' ? level * 0.25 : level / Math.sqrt(grains);
+      gn.gain.setValueAtTime(0, at); gn.gain.linearRampToValueAtTime(peak, at + 0.004); gn.gain.exponentialRampToValueAtTime(0.0005, at + len);
+      src.connect(f).connect(gn).connect(this.master);
+      src.start(at, Math.random() * 1.8, len + 0.02);
+    }
+  }
+
+  /** Single raindrops on leaves, or pattering on the roof over you. */
+  private drops() {
+    const ctx = this.ctx!;
+    if (!this.rainLevel || !this.enabled) { this.dropTimer = 0; return; }
+    const t = ctx.currentTime;
+    const n = this.roof ? 3 : 2;
+    for (let i = 0; i < n; i++) {
+      const at = t + Math.random() * 0.12;
+      const src = ctx.createBufferSource(); src.buffer = this.white;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 6;
+      f.frequency.value = this.roof ? 900 + Math.random() * 900 : 2500 + Math.random() * 3500;
+      const gn = ctx.createGain();
+      gn.gain.setValueAtTime(0, at); gn.gain.linearRampToValueAtTime(this.rainLevel * (this.roof ? 2.4 : 1.4) * Math.random(), at + 0.002); gn.gain.exponentialRampToValueAtTime(0.0005, at + 0.03);
+      src.connect(f).connect(gn).connect(this.master);
+      src.start(at, Math.random() * 1.8, 0.05);
+    }
+    this.dropTimer = window.setTimeout(() => this.drops(), (this.roof ? 40 : 70) + Math.random() * 120);
+  }
+
+  /** A creak: wood or ice under strain. A low sawtooth that slides down and wavers, with a little grit. */
+  private creak(level: number, pitch = 1) {
+    const ctx = this.ctx!, t = ctx.currentTime + 0.05;
+    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    const base = (70 + Math.random() * 25) * pitch;
+    o.frequency.setValueAtTime(base * 1.6, t); o.frequency.exponentialRampToValueAtTime(base, t + 0.35); o.frequency.linearRampToValueAtTime(base * 0.7, t + 0.9);
+    const wob = ctx.createOscillator(); wob.frequency.value = 11 + Math.random() * 6;
+    const wd = ctx.createGain(); wd.gain.value = base * 0.08;
+    wob.connect(wd).connect(o.frequency);
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 420 * pitch; f.Q.value = 1.4;
+    const gn = ctx.createGain();
+    gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.09 * level, t + 0.08); gn.gain.setValueAtTime(0.09 * level, t + 0.55); gn.gain.exponentialRampToValueAtTime(0.0005, t + 1);
+    o.connect(f).connect(gn).connect(this.master);
+    o.start(t); wob.start(t); o.stop(t + 1.05); wob.stop(t + 1.05);
+    // Grit: the fibres giving.
+    const src = ctx.createBufferSource(); src.buffer = this.white;
+    const nf = ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 1800 * pitch; nf.Q.value = 3;
+    const ng = ctx.createGain(); ng.gain.setValueAtTime(0, t); ng.gain.linearRampToValueAtTime(0.03 * level, t + 0.1); ng.gain.exponentialRampToValueAtTime(0.0005, t + 0.8);
+    src.connect(nf).connect(ng).connect(this.master); src.start(t, Math.random(), 0.85);
+  }
+
+  private snagNear(g: Game): boolean {
+    const tx = g.tx, ty = g.ty;
+    for (let y = ty - 2; y <= ty + 2; y++) for (let x = tx - 2; x <= tx + 2; x++) {
+      if (!g.inBounds(x, y)) continue;
+      for (const o of g.objIndex.get(g.idx(x, y)) ?? []) if (o.type === 'snag' && g.amountOf(o) > 0) return true;
+    }
+    return false;
   }
 
   /** React to things that happen in the game log. */
   onLog(text: string, g: Game) {
     if (!this.ctx || !this.enabled) return;
-    if (/wolves|wolf/i.test(text)) this.wolves(1);
+    if (/^The ice creaks/.test(text)) this.creak(1);
+    else if (/wolves|wolf/i.test(text)) this.wolves(1);
     else if (/loon/i.test(text)) this.loon();
     else if (/^(Caught a|In the net)/.test(text)) this.splash(iceState(g.day) === 'solid');
   }

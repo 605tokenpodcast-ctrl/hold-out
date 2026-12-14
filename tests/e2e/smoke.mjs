@@ -144,14 +144,38 @@ try {
       const out = await until(page, () => !window.holdout.scene.inside && window.holdout.scene.cameras.main.visible, null, 5000);
       if (out) pass('came back out'); else fail(where, 'could not leave the cabin');
 
-      // A fox sighting puts a fox in the world, and it leaves when the sighting ends.
-      await page.evaluate(() => { const g = window.holdout.game; g.s.sighting = { kind: 'fox', until: g.s.minute + 60 }; });
-      const fox = await until(page, () => { const a = window.holdout.scene.critters?.animals?.[0]; return a && a.kind === 'fox' && a.img.active && a.img.alpha > 0.5 ? true : null; }, null, 6000);
-      if (fox) pass('a spotted fox shows up in the world'); else fail(where, 'the spotted fox never showed up');
-      await page.evaluate(() => { window.holdout.game.s.sighting = null; });
-      const gone = await until(page, () => window.holdout.scene.critters?.animals?.length === 0, null, 6000);
-      if (gone) pass('and trots off when the sighting ends'); else fail(where, 'the fox never left');
+      // #50: footsteps land as you walk (and not while you stand), and the thin-ice warning creaks once.
+      if (!vp.hasTouch) {
+        await page.evaluate(() => {
+          const snd = window.holdout.sound; window.__steps = []; window.__creaks = 0;
+          const step = snd.step.bind(snd); snd.step = (x) => { window.__steps.push(x); step(x); };
+          const creak = snd.creak.bind(snd); snd.creak = (...a) => { window.__creaks++; creak(...a); };
+        });
+        let steps = 0;
+        for (const k of ['d', 'a', 's', 'w']) {
+          await page.keyboard.down(k); await page.waitForTimeout(1500); await page.keyboard.up(k);
+          steps = await page.evaluate(() => window.__steps.length);
+          if (steps >= 3) break;
+        }
+        await page.waitForTimeout(300);
+        const before = await page.evaluate(() => window.__steps.length);
+        await page.waitForTimeout(1000);
+        const still = (await page.evaluate(() => window.__steps.length)) - before;
+        if (steps >= 3 && still === 0) pass(`${steps} footsteps walking, none standing still`); else fail(where, `footsteps: ${steps} walking, ${still} standing still`);
+        await page.evaluate(() => window.holdout.game.log('The ice creaks and flexes under your feet. It may not hold you: test it from the bank, or turn back.', 'warn'));
+        const creaks = await page.evaluate(() => window.__creaks);
+        if (creaks === 1) pass('the thin-ice warning creaks once'); else fail(where, `thin-ice warning made ${creaks} creaks`);
+      }
 
+      // A fox sighting puts a fox in the world, and it leaves when the sighting ends. Generous waits:
+      // CI's software GL runs a few frames a second, and the animals animate in game frames.
+      await page.evaluate(() => { const g = window.holdout.game; g.s.sighting = { kind: 'fox', until: g.s.minute + 600 }; });
+      const fox = await until(page, () => window.holdout.scene.critters?.animals?.some((a) => a.kind === 'fox' && a.img.active && a.img.alpha > 0.3) || null, null, 20000);
+      const zoo = () => page.evaluate(() => JSON.stringify(window.holdout.scene.critters?.animals?.map((a) => ({ k: a.kind, p: a.phase, a: +a.img.alpha.toFixed(2) })) ?? null));
+      if (fox) pass('a spotted fox shows up in the world'); else fail(where, `the spotted fox never showed up: ${await zoo()}`);
+      await page.evaluate(() => { window.holdout.game.s.sighting = null; });
+      const gone = await until(page, () => window.holdout.scene.critters?.animals?.length === 0, null, 20000);
+      if (gone) pass('and trots off when the sighting ends'); else fail(where, `the fox never left: ${await zoo()}`);
     } catch (e) {
       fail(where, `stopped early: ${String(e?.message ?? e).split('\n')[0]}`);
     }

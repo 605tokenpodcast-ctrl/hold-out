@@ -116,6 +116,8 @@ export class Ui {
   phaser: Phaser.Game | null = null;
   private resizeHooked = false;
   scene: WorldScene | null = null;
+  /** The sound engine, reachable from the page for the browser smoke test. */
+  readonly sound = sound;
   panel: Panel = null;
   private hudTimer = 0;
   private menuActions: Action[] = [];
@@ -596,7 +598,7 @@ export class Ui {
       + (status.length ? `<div class="status">${status.join(' · ')}</div>` : '');
     // Only touch the DOM when something changed (this runs four times a second, mostly on phones).
     if (vitals !== this.lastVitals) { this.lastVitals = vitals; $('#vitals').innerHTML = vitals; }
-    sound.update(g, !s.exit);
+    sound.update(g, !s.exit, { inside: !!this.scene?.inside, open: this.scene?.exposureHere() });
     this.drawMinimap();
     // Prompt.
     if (!this.scene?.isBusy() && !s.exit) {

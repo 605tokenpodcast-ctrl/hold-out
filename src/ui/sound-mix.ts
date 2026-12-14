@@ -1,0 +1,62 @@
+/**
+ * The numbers behind the procedural sound (#50), kept pure so tests can check them without an
+ * AudioContext: how loud each weather bed is where you stand, and what each kind of ground sounds
+ * like underfoot.
+ */
+import type { Weather } from '../sim/climate';
+import { Tile } from '../sim/world';
+
+export interface Where {
+  /** A run is being played (not the title or end screen). */
+  playing: boolean;
+  /** Within a shelter's ring (the sim's shelterHere). */
+  sheltered: boolean;
+  /** Looking at the inside of the shelter. */
+  inside: boolean;
+  /** 0..1 wind exposure where you stand (#47). */
+  open: number;
+}
+
+/** Gain targets for the beds: wind (lowpassed brown noise), rain patter, snow hush. */
+export interface Mix { wind: number; windHz: number; rain: number; hush: number }
+
+export function weatherMix(w: Weather, at: Where): Mix {
+  if (!at.playing) return { wind: 0.03, windHz: 380, rain: 0, hush: 0 };
+  // The wind: harder out in the open, muffled by walls.
+  const base = w === 'blizzard' ? 0.5 : w === 'wind' ? 0.32 : w === 'snow' ? 0.14 : w === 'rain' ? 0.12 : 0.06;
+  const open = at.inside || at.sheltered ? 1 : 0.6 + 0.8 * at.open;
+  const walls = at.inside ? 0.35 : at.sheltered ? 0.45 : 1;
+  // Rain drums on a roof: louder under one than out in it.
+  const rain = w !== 'rain' ? 0 : at.inside ? 0.16 : at.sheltered ? 0.13 : 0.1;
+  // Falling snow is only a soft hush; a blizzard hisses on top of its wind.
+  const hush = (w === 'snow' ? 0.02 : w === 'blizzard' ? 0.05 : 0) * (at.inside ? 0.4 : 1);
+  return { wind: base * open * walls, windHz: w === 'blizzard' ? 900 : w === 'wind' ? 650 : 380, rain, hush };
+}
+
+export type Surface = 'grass' | 'forest' | 'sand' | 'rock' | 'bog' | 'snow' | 'ice';
+
+/** What a foot lands on: snow over everything once it lies deep enough, ice out on the frozen lake. */
+export function surfaceAt(tile: number, snow: number, ice: 'open' | 'thin' | 'solid'): Surface {
+  if (tile === Tile.Water || tile === Tile.Deep || tile === Tile.Creek) return ice === 'open' ? 'bog' : snow > 0.5 && ice === 'solid' ? 'snow' : 'ice';
+  if (snow > 0.35) return 'snow';
+  if (tile === Tile.Rock) return 'rock';
+  if (tile === Tile.Sand) return 'sand';
+  if (tile === Tile.Bog) return 'bog';
+  if (tile === Tile.Forest) return 'forest';
+  return 'grass';
+}
+
+/**
+ * One footstep: a burst of noise through a band-pass filter (grains of it, for a crunch), or a
+ * low thump for ice. Hz is the filter centre (or the thump's pitch), sweep where it slides to.
+ */
+export interface StepVoice { kind: 'noise' | 'thump'; hz: number; sweep: number; q: number; gain: number; ms: number; grains: number }
+export const STEP: Record<Surface, StepVoice> = {
+  grass: { kind: 'noise', hz: 1400, sweep: 900, q: 0.8, gain: 0.05, ms: 70, grains: 1 },
+  forest: { kind: 'noise', hz: 900, sweep: 600, q: 0.9, gain: 0.06, ms: 60, grains: 1 }, // needles and duff: soft
+  sand: { kind: 'noise', hz: 3200, sweep: 2400, q: 1.2, gain: 0.05, ms: 55, grains: 2 }, // gritty
+  rock: { kind: 'noise', hz: 2200, sweep: 1800, q: 3, gain: 0.08, ms: 28, grains: 1 }, // a hard tick
+  bog: { kind: 'noise', hz: 700, sweep: 180, q: 2.5, gain: 0.07, ms: 140, grains: 1 }, // a squelch sliding down
+  snow: { kind: 'noise', hz: 3800, sweep: 2600, q: 1.6, gain: 0.07, ms: 90, grains: 4 }, // crunch: several little grains
+  ice: { kind: 'thump', hz: 140, sweep: 70, q: 1, gain: 0.1, ms: 110, grains: 1 }, // a dull knock
+};
