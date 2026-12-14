@@ -10,6 +10,7 @@
 import Phaser from 'phaser';
 import type { Weather } from '../sim/climate';
 import { view } from './textures';
+import { whiteoutRing } from './weather-look';
 
 export interface Light { x: number; y: number; r: number; color: [number, number, number]; a: number }
 export interface SkyState {
@@ -25,6 +26,8 @@ export interface SkyState {
   open: number;
   /** 0..1: leaves still on the birches, to blow about on a windy day. */
   leaves: number;
+  /** Where you stand, in world pixels: a whiteout closes in round you (#61). */
+  focus?: { x: number; y: number };
 }
 
 interface Flake { x: number; y: number; z: number; ph: number }
@@ -203,15 +206,40 @@ export class Sky {
       }
     }
     if (bliz) {
-      // Whiteout: drifting curtains of blown snow.
+      // Drifting curtains of blown snow.
       const g = c.createLinearGradient(0, 0, w, h);
       const p = (Math.sin(this.t * 0.7) + 1) / 2;
-      g.addColorStop(0, `rgba(226,232,240,${(0.22 + p * 0.12) * lit})`);
-      g.addColorStop(0.5, `rgba(226,232,240,${(0.34 - p * 0.08) * lit})`);
-      g.addColorStop(1, `rgba(226,232,240,${(0.2 + p * 0.1) * lit})`);
+      g.addColorStop(0, `rgba(226,232,240,${(0.1 + p * 0.08) * lit})`);
+      g.addColorStop(0.5, `rgba(226,232,240,${(0.16 - p * 0.05) * lit})`);
+      g.addColorStop(1, `rgba(226,232,240,${(0.09 + p * 0.07) * lit})`);
       c.fillStyle = g; c.fillRect(0, 0, w, h);
     }
+    if ((bliz || wx === 'snow') && st.focus) this.whiteout(c, st, bliz);
     this.wx.refresh();
+  }
+
+  /**
+   * #61 Whiteout: the world closes in round you. A clear ring a few tiles across (smaller out in
+   * the open, wider in timber), then everything fades into blowing white that pulses with the
+   * gusts. Heavy snow does the same, gentler and wider. At night the white is a dark grey.
+   */
+  private whiteout(c: CanvasRenderingContext2D, st: SkyState, bliz: boolean) {
+    const w = this.ww, h = this.wh;
+    const cam = this.scene.cameras.main, wv = cam.worldView;
+    const k = (cam.zoom / view.dpr) / 2; // world px -> weather px
+    const tile = 16 * k;
+    const x = (st.focus!.x - wv.x) * k, y = (st.focus!.y - 8 - wv.y) * k;
+    const gust = Math.sin(this.t * 0.9) * 0.5 + Math.sin(this.t * 2.3 + 1) * 0.25;
+    const ring = whiteoutRing(bliz, st.open);
+    const r0 = ring.clear * tile * (1 - 0.06 * gust);
+    const r1 = r0 + ring.fade * tile;
+    const a = ring.white * (0.94 + 0.06 * gust);
+    const col = mix([226, 232, 240], [34, 42, 62], st.dark * 0.9).map(Math.round).join(',');
+    const g = c.createRadialGradient(x, y, r0, x, y, r1);
+    g.addColorStop(0, `rgba(${col},0)`);
+    g.addColorStop(0.45, `rgba(${col},${(a * 0.5).toFixed(3)})`);
+    g.addColorStop(1, `rgba(${col},${a.toFixed(3)})`);
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
   }
 
   destroy() {

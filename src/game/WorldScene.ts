@@ -440,7 +440,7 @@ export class WorldScene extends Phaser.Scene {
       this.animateFires(dt, dark);
       this.sky.draw(dt, {
         dark, weather: g.climate.weather, lights: this.lightList(dark), snowGround: snowCover(g.day),
-        open: this.exposureHere(), leaves: this.leaves(),
+        open: this.exposureHere(), leaves: this.leaves(), focus: { x: this.player.x, y: this.player.y },
         aurora: g.s.sighting?.kind === 'aurora' && g.s.minute < g.s.sighting.until,
       });
       // The ground's look can change within a day (#62 morning skim ice): check each game hour.
