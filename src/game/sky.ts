@@ -12,6 +12,7 @@ import type { Weather, Phase } from '../sim/climate';
 import { view } from './textures';
 import { whiteoutRing, type WeatherBlend, type SkySigns } from './weather-look';
 import { nightLevel, nightColour, glintAt } from './night-sky';
+import { lift } from './view';
 
 /** What's under a world point for the night's glints: nothing to see (0), snow (1) or open water (2). */
 export type GlintGround = (wx: number, wy: number) => 0 | 1 | 2;
@@ -100,14 +101,35 @@ export class Sky {
     this.fit();
   }
 
-  /** Scroll-factor-0 images still zoom round the screen centre with the camera: undo that. */
+  /**
+   * Scroll-factor-0 images still zoom round the screen centre with the camera: undo that. The
+   * camera zooms less up and down than across (the tilted view, #86), so each axis on its own.
+   */
   fit() {
-    const s = this.scene, z = s.cameras.main.zoom;
-    const W = s.scale.width, H = s.scale.height;
-    const pos = [(W / 2) * (1 - 1 / z), (H / 2) * (1 - 1 / z)];
-    this.lightImg.setPosition(pos[0], pos[1]).setScale(W / this.lw / z, H / this.lh / z);
-    this.wxImg.setPosition(pos[0], pos[1]).setScale(W / this.ww / z, H / this.wh / z);
-    this.glowImg.setPosition(pos[0], pos[1]).setScale(W / this.ww / z, H / this.wh / z);
+    const cam = this.scene.cameras.main, zx = cam.zoomX, zy = cam.zoomY;
+    const W = this.scene.scale.width, H = this.scene.scale.height;
+    const pos = [(W / 2) * (1 - 1 / zx), (H / 2) * (1 - 1 / zy)];
+    this.lightImg.setPosition(pos[0], pos[1]).setScale(W / this.lw / zx, H / this.lh / zy);
+    this.wxImg.setPosition(pos[0], pos[1]).setScale(W / this.ww / zx, H / this.wh / zy);
+    this.glowImg.setPosition(pos[0], pos[1]).setScale(W / this.ww / zx, H / this.wh / zy);
+  }
+
+  /** World px -> canvas px across and up-down, for a canvas `div` times smaller than the screen in CSS px. */
+  private scaleOf(div: number): { kx: number; ky: number } {
+    const cam = this.scene.cameras.main;
+    return { kx: cam.zoomX / view.dpr / div, ky: cam.zoomY / view.dpr / div };
+  }
+
+  /** A soft round light on the ground: an ellipse, as the ground is seen at an angle (#86). */
+  private pool(c: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, stops: [number, string][]) {
+    const g = c.createRadialGradient(0, 0, 0, 0, 0, rx);
+    for (const [at, col] of stops) g.addColorStop(at, col);
+    c.save();
+    c.translate(x, y);
+    c.scale(1, ry / rx);
+    c.fillStyle = g;
+    c.fillRect(-rx, -rx, rx * 2, rx * 2);
+    c.restore();
   }
 
   draw(dt: number, st: SkyState) {
@@ -147,20 +169,14 @@ export class Sky {
     c.fillStyle = fill;
     c.fillRect(0, 0, w, h);
     if (still) { this.vignette(c, gold); this.light.refresh(); return; }
-    const cam = this.scene.cameras.main;
-    const wv = cam.worldView;
-    const k = (cam.zoom / view.dpr) / 4; // world px -> light-map px
+    const wv = this.scene.cameras.main.worldView;
+    const { kx, ky } = this.scaleOf(4); // world px -> light-map px
     c.globalCompositeOperation = 'lighter';
     for (const L of st.lights) {
-      const x = (L.x - wv.x) * k, y = (L.y - wv.y) * k, r = L.r * k;
-      if (x < -r || y < -r || x > w + r || y > h + r) continue;
-      const a = L.a * Math.min(1, d * 1.3);
-      const g = c.createRadialGradient(x, y, 0, x, y, r);
-      g.addColorStop(0, `rgba(${L.color[0]},${L.color[1]},${L.color[2]},${a})`);
-      g.addColorStop(0.45, `rgba(${L.color[0]},${L.color[1]},${L.color[2]},${a * 0.45})`);
-      g.addColorStop(1, `rgba(${L.color[0]},${L.color[1]},${L.color[2]},0)`);
-      c.fillStyle = g;
-      c.fillRect(x - r, y - r, r * 2, r * 2);
+      const x = (L.x - wv.x) * kx, y = (L.y - wv.y) * ky, rx = L.r * kx, ry = L.r * ky;
+      if (x < -rx || y < -ry || x > w + rx || y > h + ry) continue;
+      const a = L.a * Math.min(1, d * 1.3), rgb = `${L.color[0]},${L.color[1]},${L.color[2]}`;
+      this.pool(c, x, y, rx, ry, [[0, `rgba(${rgb},${a})`], [0.45, `rgba(${rgb},${a * 0.45})`], [1, `rgba(${rgb},0)`]]);
     }
     if (S && S.race > 0.01) this.raceClouds(c, S.race);
     else if (drift > 0.01) this.raceClouds(c, drift, 30); // #71 fair-weather clouds, drifting slowly
@@ -208,8 +224,9 @@ export class Sky {
     if (!on) return;
     const c = this.glow.getContext(), w = this.ww, h = this.wh;
     c.clearRect(0, 0, w, h);
-    const cam = this.scene.cameras.main, wv = cam.worldView;
-    const k = (cam.zoom / view.dpr) / 2; // world px -> glow px
+    const wv = this.scene.cameras.main.worldView;
+    const { kx, ky } = this.scaleOf(2); // world px -> glow px
+    const k = kx;
     const cell = 10, night = Math.min(1, (d - 0.6) * 4) * clear;
     const snowA = (0.25 + 0.75 * moon) * night * Math.min(1, st.snowGround * 2);
     const starA = 0.75 * night * clear;
@@ -227,7 +244,7 @@ export class Sky {
         const tw = Math.pow(Math.max(0, Math.sin(this.t * (1.1 + ph * 2.6) + ph * 40)), 6);
         const a = base * (under === 1 ? tw : 0.35 + 0.65 * tw);
         if (a < 0.03) continue;
-        const x = (wx - wv.x) * k, y = (wy - wv.y) * k;
+        const x = (wx - wv.x) * kx, y = (wy - wv.y) * ky;
         c.fillStyle = under === 2 && st.aurora ? `rgba(150,255,200,${a.toFixed(3)})` : `rgba(225,235,255,${a.toFixed(3)})`;
         c.fillRect(x, y, dot, dot);
         if (tw > 0.7 && a > 0.3) { c.fillRect(x - dot, y, dot * 3, Math.max(1, dot / 2)); c.fillRect(x, y - dot, Math.max(1, dot / 2), dot * 3); }
@@ -241,21 +258,16 @@ export class Sky {
    * to the world so they don't follow you about.
    */
   private raceClouds(c: CanvasRenderingContext2D, race: number, speed = 85) {
-    const cam = this.scene.cameras.main, wv = cam.worldView;
-    const k = (cam.zoom / view.dpr) / 4;
+    const wv = this.scene.cameras.main.worldView;
+    const { kx, ky } = this.scaleOf(4);
     const R = 230, L = wv.width + 2 * R, M = wv.height + 2 * R;
     c.globalCompositeOperation = 'source-over';
     for (let i = 0; i < 6; i++) {
       const size = 0.6 + ((i * 0.618) % 1) * 0.7;
       const x = wv.x - R + mod(i * 977 - speed * this.t * (0.8 + size * 0.3) - (wv.x - R), L);
       const y = wv.y - R + mod(i * 613 + 6 * this.t - (wv.y - R), M);
-      const sx = (x - wv.x) * k, sy = (y - wv.y) * k, r = R * size * k;
-      const g = c.createRadialGradient(sx, sy, 0, sx, sy, r);
-      g.addColorStop(0, `rgba(36,44,60,${(0.34 * race).toFixed(3)})`);
-      g.addColorStop(0.6, `rgba(36,44,60,${(0.18 * race).toFixed(3)})`);
-      g.addColorStop(1, 'rgba(36,44,60,0)');
-      c.fillStyle = g;
-      c.fillRect(sx - r, sy - r, r * 2, r * 2);
+      const sx = (x - wv.x) * kx, sy = (y - wv.y) * ky, r = R * size;
+      this.pool(c, sx, sy, r * kx, r * ky, [[0, `rgba(36,44,60,${(0.34 * race).toFixed(3)})`], [0.6, `rgba(36,44,60,${(0.18 * race).toFixed(3)})`], [1, 'rgba(36,44,60,0)']]);
     }
   }
 
@@ -414,21 +426,25 @@ export class Sky {
    */
   private whiteout(c: CanvasRenderingContext2D, st: SkyState, bliz: boolean, share = 1) {
     const w = this.ww, h = this.wh;
-    const cam = this.scene.cameras.main, wv = cam.worldView;
-    const k = (cam.zoom / view.dpr) / 2; // world px -> weather px
-    const tile = 16 * k;
-    const x = (st.focus!.x - wv.x) * k, y = (st.focus!.y - 8 - wv.y) * k;
+    const wv = this.scene.cameras.main.worldView;
+    const { kx, ky } = this.scaleOf(2); // world px -> weather px
+    const tile = 16 * kx;
+    const x = (st.focus!.x - wv.x) * kx, y = (st.focus!.y - lift(8) - wv.y) * ky;
     const gust = Math.sin(this.t * 0.9) * 0.5 + Math.sin(this.t * 2.3 + 1) * 0.25;
     const ring = whiteoutRing(bliz, st.open);
     const r0 = ring.clear * tile * (1 - 0.06 * gust);
     const r1 = r0 + ring.fade * tile;
     const a = ring.white * (0.94 + 0.06 * gust) * share;
     const col = mix([226, 232, 240], [34, 42, 62], st.dark * 0.9).map(Math.round).join(',');
-    const g = c.createRadialGradient(x, y, r0, x, y, r1);
+    // #85: tiles round you on the ground, so an ellipse like the ground itself.
+    const sq = ky / kx;
+    const g = c.createRadialGradient(0, 0, r0, 0, 0, r1);
     g.addColorStop(0, `rgba(${col},0)`);
     g.addColorStop(0.45, `rgba(${col},${(a * 0.5).toFixed(3)})`);
     g.addColorStop(1, `rgba(${col},${a.toFixed(3)})`);
-    c.fillStyle = g; c.fillRect(0, 0, w, h);
+    c.save(); c.translate(x, y); c.scale(1, sq);
+    c.fillStyle = g; c.fillRect(-x, -y / sq, w, h / sq);
+    c.restore();
   }
 
   destroy() {

@@ -11,6 +11,7 @@ import { hashXY } from './art/noise';
 import { TS } from './textures';
 import { OBJ_ART } from './art/sprites';
 import { seaSmoke } from './cold-look';
+import { UP, lift } from './view';
 
 interface Cue { img: Phaser.GameObjects.Image; x: number; y: number; ph: number; on: number }
 /** A wisp of sea smoke: rises, leans downwind (west) and thins, then another starts in its place. */
@@ -58,8 +59,9 @@ export class SiteCues {
       w.t += dt;
       if (w.t >= w.life) w.t -= w.life; // a new wisp starts where the last one did
       const p = w.t / w.life;
-      w.img.setPosition(w.x - p * 9, w.y - p * 12)
-        .setScale((w.w * (0.5 + p * 0.6)) / OBJ_ART, (w.w * (1.1 + p * 1.6)) / OBJ_ART)
+      // A wisp rising off the water stands up off it (#86).
+      w.img.setPosition(w.x - p * 9, w.y - lift(p * 12))
+        .setScale((w.w * (0.5 + p * 0.6)) / OBJ_ART, (w.w * (1.1 + p * 1.6) * UP) / OBJ_ART)
         .setAlpha(w.on * smokeA * 0.42 * Math.sin(p * Math.PI));
       if (w.on <= 0 && smokeA <= 0) { w.img.destroy(); this.smoke.delete(k); }
     }

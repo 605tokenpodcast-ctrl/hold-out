@@ -4,6 +4,7 @@
  * Math.random for the flutter, never the sim's random numbers.
  */
 import Phaser from 'phaser';
+import { UP, lift } from './view';
 import type { Game } from '../sim/game';
 import { dayOf } from '../sim/climate';
 import { TS } from './textures';
@@ -177,7 +178,7 @@ export class Songbirds {
         if (b.mode === 'off') { this.drop(b); return; }
         const tree = b.tree && this.treeAt(b.tree.x, b.tree.y);
         b.mode = 'on'; b.x = b.tx; b.y = b.ty; b.face = Math.random() < 0.5 ? 1 : -1;
-        img.setTexture('sbird').setRotation(0).setScale(SC).setAlpha(1).setOrigin(0.5, 1).setFlipX(b.face < 0)
+        img.setTexture('sbird').setRotation(0).setScale(SC, SC * UP).setAlpha(1).setOrigin(0.5, 1).setFlipX(b.face < 0)
           .setPosition(b.x, b.y).setDepth(tree ? tree.depth + 0.5 : b.y);
       }
       return;
@@ -198,7 +199,7 @@ export class Songbirds {
     if (Math.abs(b.tx - b.x) > 0.1 || Math.abs(b.ty - b.y) > 0.1) {
       const k = Math.min(1, dt / 0.18);
       b.x += (b.tx - b.x) * k; b.y += (b.ty - b.y) * k;
-      img.setPosition(b.x, b.y - Math.sin(Math.min(1, b.t / 0.25) * Math.PI) * 2);
+      img.setPosition(b.x, b.y - lift(Math.sin(Math.min(1, b.t / 0.25) * Math.PI) * 2));
     } else img.setPosition(b.x, b.y);
   }
 

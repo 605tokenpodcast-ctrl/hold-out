@@ -8,6 +8,7 @@ import { stampVersion } from '../sim/replay';
 import { WEIGHT_PULL, WEIGHT_FLAG, VITC_WARN, LEAN_WARN } from '../sim/balance';
 import { WorldScene } from '../game/WorldScene';
 import { view, setSharp } from '../game/textures';
+import { dragToWorld } from '../game/view';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
 import { getBackend } from '../net';
 import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinners, rank, practiceSeed, shownCode, lobbyClaim, pickSave } from '../net/backend';
@@ -925,7 +926,9 @@ export class Ui {
       const d = Math.hypot(dx, dy);
       if (d > R) { dx = (dx / d) * R; dy = (dy / d) * R; }
       knob.style.transform = `translate(${dx}px, ${dy}px)`;
-      if (this.scene) this.scene.stick = d < 8 ? { x: 0, y: 0 } : { x: dx / R, y: dy / R };
+      // #86: the ground is seen at an angle, so a drag up the screen points further over the ground.
+      const w = dragToWorld(dx, dy), m = Math.min(1, d / R);
+      if (this.scene) this.scene.stick = d < 8 ? { x: 0, y: 0 } : { x: w.x * m, y: w.y * m };
     };
     const end = (e: PointerEvent) => {
       if (e.pointerId !== id) return;

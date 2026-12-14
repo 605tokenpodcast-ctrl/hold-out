@@ -5,7 +5,7 @@ import type { Structure } from '../sim/state';
 import { walkFrame, GAME_MIN_PER_SEC } from '../sim/move';
 import { darkness, iceState, snowCover, dayOf, hourOf, goldenLight, phaseOf } from '../sim/climate';
 import { TS, view } from './textures';
-import { makeSprites, ensureStructTexture, ensureRackTexture, ensureWoodTexture, survTexture, radioTexture, poseTexture, fallTexture, OBJ_ART, TREE_VARIANTS, WALK_FRAMES, FLAME_FRAMES, type Facing } from './art/sprites';
+import { makeSprites, ensureStructTexture, ensureRackTexture, ensureWoodTexture, survTexture, radioTexture, poseTexture, fallTexture, FALL_ANGLES, OBJ_ART, TREE_VARIANTS, WALK_FRAMES, FLAME_FRAMES, type Facing } from './art/sprites';
 import { structKey, shelterLook, WEATHERED } from './struct-look';
 import { hashXY } from './art/noise';
 import { GroundLayer } from './groundLayer';
@@ -48,6 +48,8 @@ import { RadioFx, RADIO_MS } from './radioFx';
 import { START_MINUTE } from '../sim/state';
 import { applyGrade } from './grade';
 import { swayAt } from './condition';
+import { VIEW_K, UP, lift, stand, fallScaleY, rowsCovered } from './view';
+import { FOOT, frontDepth, treeDepth, type Wide } from './depth';
 
 /** Game minutes that pass per real second while walking around. */
 export { GAME_MIN_PER_SEC };
@@ -58,6 +60,13 @@ interface Fire {
   tier: FireTier; look: FireLook; sparks: Phaser.GameObjects.Particles.ParticleEmitter | null;
 }
 const SHELTERS = ['leanto', 'debris', 'aframe', 'cabin'];
+
+/** #87: rows below you a tree can stand in and still reach up over you (the tallest spruce, seen at the angle). */
+const OCCLUDE_ROWS = rowsCovered(46);
+/** #89: how far the camera looks ahead of you (world px): up the map at rest, further where you walk. */
+const CAM_LEAD = { rest: 0.6 * TS, walk: 1.4 * TS };
+/** #89: the bottom of the screen (under the log and buttons) where near trees are softened. */
+const SOFT_BAND = 0.18;
 
 /** #67: what hoarfrost grows on. */
 const FROSTS = new Set(['spruce', 'birch', 'snag', 'bush', 'cattail', 'deadfall']);
@@ -102,6 +111,25 @@ export class WorldScene extends Phaser.Scene {
   private faded = new Set<Phaser.GameObjects.Image>();
   /** Trees standing over a fire or shelter stay half see-through, so camp is never hidden. */
   private campFaded = new Set<Phaser.GameObjects.Image>();
+  /** #87: how see-through each occluder in front of you is (most right over you); reused each frame. */
+  private fadeWant = new Map<Phaser.GameObjects.Image, number>();
+  private fadeA = new Map<Phaser.GameObjects.Image, number>();
+  /** #87: how many faded things still stand over your middle this frame. */
+  private covered = 0;
+  /** #87: your outline, shown through whatever stands over you. */
+  private ghost!: Phaser.GameObjects.Image;
+  /** #87: trees standing in front of thin ice by you. */
+  private iceFade: Phaser.GameObjects.Image[] = [];
+  private iceKey = '';
+  /** #89: near trees at the bottom of the screen (under the log and buttons), their crowns softened. */
+  private soft = new Set<Phaser.GameObjects.Image>();
+  private softKey = '';
+  /** #88: each tree's own depth (its foot), and the ones moved behind a wide footprint. */
+  private objFoot = new Map<Phaser.GameObjects.Image, number>();
+  private pushedBack = new Set<Phaser.GameObjects.Image>();
+  /** #89: the camera's lead (world px), eased toward the way you're walking; and that way. */
+  private lead = { x: 0, y: CAM_LEAD.rest };
+  private walkDir = { x: 0, y: 0 };
   private structGroup!: Phaser.GameObjects.Group;
   private structImgs: Phaser.GameObjects.Image[] = [];
   private fires: Fire[] = [];
@@ -166,8 +194,10 @@ export class WorldScene extends Phaser.Scene {
       const tree = o.type === 'spruce' || o.type === 'birch' || o.type === 'snag';
       this.objVariant.set(o.id, (h >>> 16) % TREE_VARIANTS);
       const img = this.add.image(o.x * TS + TS / 2 + jx, o.y * TS + TS - 1 + jy, this.objTexture(o)).setOrigin(0.5, 1);
-      img.setScale((tree ? 0.86 + (((h >>> 8) & 15) / 15) * 0.26 : 0.9 + (((h >>> 8) & 15) / 15) * 0.2) / OBJ_ART);
-      img.setDepth(o.y * TS + TS + jy);
+      stand(img, (tree ? 0.86 + (((h >>> 8) & 15) / 15) * 0.26 : 0.9 + (((h >>> 8) & 15) / 15) * 0.2) / OBJ_ART);
+      const foot = o.y * TS + TS + jy;
+      img.setDepth(foot);
+      this.objFoot.set(img, foot);
       // #47: lone trees out in the wind lean downwind (west); spruce are flagged too (objTexture).
       if (tree && this.windswept(o.x, o.y)) img.setRotation(-0.05 - ((h >>> 20) & 7) * 0.006);
       if (o.type === 'snag') this.snags.push({ o, img, ph: (h & 255) / 40 });
@@ -184,9 +214,9 @@ export class WorldScene extends Phaser.Scene {
     this.cues = new SiteCues(this, g);
     this.robbers = new CampRobbers(this, g, (x, y) => this.treeAt(x, y));
     this.songbirds = new Songbirds(this, g, (x, y) => this.treeAt(x, y), (x, y) => sound.call('flush', { x, y }));
-    this.breath = new Breath(this);
+    this.breath = new Breath(this, UP);
     this.pickup = new PickupLayer(this);
-    this.radioFx = new RadioFx(this);
+    this.radioFx = new RadioFx(this, UP);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.pickup.destroy(); this.radioFx.destroy(); this.pickupPlan = null;
       this.visitDrone?.stop(); this.visitDrone = null; this.decoy?.drone?.stop(); this.decoy = null;
@@ -198,7 +228,8 @@ export class WorldScene extends Phaser.Scene {
     this.trail = new TrailLayer(this, g.s.seed, `${g.s.seedText}|${g.s.slot}`, g.s.minute);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.critters.destroy(); this.robbers.destroy(); this.songbirds.destroy(); this.breath.destroy(); this.cues.destroy(); this.water.destroy(); this.trail.destroy(); });
 
-    this.player = this.add.image(g.s.x * TS, g.s.y * TS, 'surv_down0').setOrigin(0.5, 1).setScale(1 / OBJ_ART);
+    this.player = stand(this.add.image(g.s.x * TS, g.s.y * TS, 'surv_down0').setOrigin(0.5, 1), 1 / OBJ_ART);
+    this.ghost = stand(this.add.image(0, 0, 'surv_down0').setOrigin(0.5, 1), 1 / OBJ_ART).setAlpha(0.5).setDepth(4e5).setVisible(false);
     this.shadows = new Shadows(this, () => this.castersNear(), this.player);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.shadows.destroy());
     const cam = this.cameras.main;
@@ -295,13 +326,15 @@ export class WorldScene extends Phaser.Scene {
   private updateView(force = false) {
     const cam = this.cameras.main;
     const g = this.game2;
-    const halfW = Math.ceil(cam.width / cam.zoom / TS / 2) + 10, halfH = Math.ceil(cam.height / cam.zoom / TS / 2) + 10;
+    // #89: a few tiles round the camera (its lead and lag included in the block slack), and below
+    // it the rows whose trees reach up into view. Off-screen images still cost a phone time.
+    const halfW = Math.ceil(cam.width / cam.zoomX / TS / 2) + 3, halfH = Math.ceil(cam.height / cam.zoomY / TS / 2) + 3;
     const block = 8;
     const bx = Math.floor(g.s.x / block), by = Math.floor(g.s.y / block);
     const key = `${bx},${by},${halfW},${halfH}`;
     if (!force && key === this.view.key) return;
     const cx = (bx + 0.5) * block, cy = (by + 0.5) * block;
-    this.view = { x0: cx - halfW - block, x1: cx + halfW + block, y0: cy - halfH - block, y1: cy + halfH + block, key };
+    this.view = { x0: cx - halfW - block, x1: cx + halfW + block, y0: cy - halfH - block, y1: cy + halfH + block + OCCLUDE_ROWS, key };
     for (const o of g.world.objects) this.refreshObject(o);
   }
   private refreshAllObjects() {
@@ -346,7 +379,7 @@ export class WorldScene extends Phaser.Scene {
     const snowy = snowCover(g.day) > 0.4;
     const put = (t: { x: number; y: number }, key: string) => {
       const bx = t.x * TS + TS / 2, by = t.y * TS + TS - 1;
-      const img = this.add.image(bx, by, key).setOrigin(0.5, 1).setScale(1 / OBJ_ART).setDepth(by);
+      const img = stand(this.add.image(bx, by, key).setOrigin(0.5, 1), 1 / OBJ_ART).setDepth(by);
       this.structGroup.add(img);
       return img;
     };
@@ -374,6 +407,7 @@ export class WorldScene extends Phaser.Scene {
     this.structGroup.clear(true, true);
     this.fires = [];
     this.structImgs = [];
+    for (const img of [...this.faded]) if (!img.active) { this.faded.delete(img); this.fadeA.delete(img); }
     const g = this.game2;
     const cover = snowCover(g.day);
     const wind = g.climate.weather === 'blizzard' ? -30 : g.climate.weather === 'wind' ? -18 : -5;
@@ -386,18 +420,19 @@ export class WorldScene extends Phaser.Scene {
       else if (st.type === 'tipup') key = g.tipupFlag(st) ? 'tipup_flag' : 'tipup';
       else if (st.type === 'rack') { key = rackKey(this.rackNow()); ensureRackTexture(this, key); } // #69 what's smoked hangs on it
       const bx = st.x * TS + TS / 2, by = st.y * TS + TS;
-      const img = this.add.image(bx, by, key).setOrigin(0.5, 1).setScale(1 / OBJ_ART);
-      img.setDepth(by - (st.type === 'gillnet' ? 20 : 0));
+      const img = stand(this.add.image(bx, by, key).setOrigin(0.5, 1), 1 / OBJ_ART);
+      // #88: wide things sort by their front edge (trees inside their footprint go behind: sortAroundWide).
+      img.setDepth(frontDepth(st.type, by));
       if (st.type === 'gillnet') img.setY(by - 2);
       this.structGroup.add(img);
       if (st.built && SHELTERS.includes(st.type)) this.structImgs.push(img);
       if (st.built && st.type === 'cabin' && g.fireInside(st)) {
         // Wood smoke from the chimney: someone's home.
-        const smoke = this.add.particles(bx + 12.3, by - 38, 'puff', {
+        const smoke = this.add.particles(bx + 12.3, by - lift(38), 'puff', {
           lifespan: { min: 3000, max: 4500 }, frequency: 200, quantity: 1,
           speedY: { min: -14, max: -8 }, speedX: { min: -2, max: 2 }, accelerationX: wind,
           scale: { start: 0.12, end: 0.8 }, alpha: { start: 0.4, end: 0 }, tint: 0xdfe2e4,
-        }).setDepth(by + 40);
+        }).setDepth(by + 40).setScale(1, UP);
         this.structGroup.add(smoke);
       }
       if (st.type === 'campfire' && st.built) {
@@ -406,25 +441,25 @@ export class WorldScene extends Phaser.Scene {
         const look = fireLook(st.fuel, st.coals), tier = fireTier(st.fuel);
         let glow: Phaser.GameObjects.Image | null = null;
         if (burning || coals) {
-          glow = this.add.image(bx, by - 6, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(by + 1).setScale(look.glow / OBJ_ART);
+          glow = stand(this.add.image(bx, by - lift(6), 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(by + 1), look.glow / OBJ_ART);
           this.structGroup.add(glow);
         }
         if (look.smokeEvery) {
           // Smoke drifting off downwind: a thick column off fresh logs, a thin wisp off coals.
-          const smoke = this.add.particles(bx, by - 9, 'puff', {
+          const smoke = this.add.particles(bx, by - lift(9), 'puff', {
             lifespan: { min: 2600, max: 4000 }, frequency: look.smokeEvery, quantity: 1,
             speedY: { min: -15, max: -8 }, speedX: { min: -3, max: 3 }, accelerationX: wind,
             scale: { start: 0.12, end: look.smokeEnd }, alpha: { start: look.smokeA, end: 0 }, tint: 0xd6dadc,
-          }).setDepth(by + 40);
+          }).setDepth(by + 40).setScale(1, UP);
           this.structGroup.add(smoke);
         }
         let sparks: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
         if (look.sparkEvery) {
-          sparks = this.add.particles(bx, by - 8, 'spark', {
+          sparks = this.add.particles(bx, by - lift(8), 'spark', {
             lifespan: { min: 600, max: 1100 }, frequency: look.sparkEvery, quantity: 1,
             speedY: { min: -36, max: -18 }, speedX: { min: -8, max: 8 },
             scale: { start: 0.18, end: 0 }, alpha: { start: 1, end: 0 }, blendMode: Phaser.BlendModes.ADD,
-          }).setDepth(by + 41);
+          }).setDepth(by + 41).setScale(1, UP);
           this.structGroup.add(sparks);
         }
         this.fires.push({ st, img, glow, burning, tier, look, sparks });
@@ -434,7 +469,7 @@ export class WorldScene extends Phaser.Scene {
     const cc = g.s.carcass;
     if (cc) {
       const stage = carcassStage(cc.kcal, cc.kind, g.day >= LATE_GAME_DAY);
-      const img = this.add.image(cc.x * TS + TS / 2, cc.y * TS + TS, stage ? `carcass_${stage}` : 'carcass').setOrigin(0.5, 1).setDepth(cc.y * TS + TS - 1).setScale(1 / OBJ_ART);
+      const img = stand(this.add.image(cc.x * TS + TS / 2, cc.y * TS + TS, stage ? `carcass_${stage}` : 'carcass').setOrigin(0.5, 1).setDepth(frontDepth('carcass', cc.y * TS + TS)), 1 / OBJ_ART);
       this.structGroup.add(img);
     }
     for (const h of g.s.iceHoles) {
@@ -444,24 +479,65 @@ export class WorldScene extends Phaser.Scene {
       this.structGroup.add(img);
     }
     this.drawStores();
+    this.sortAroundWide();
     this.fadeOverCamp();
     this.interior()?.refresh();
   }
 
+  /**
+   * #88: trees standing inside a wide footprint (beside the cabin, half a tile back) go behind it,
+   * roof and all; the rest keep their own foot. Re-done whenever the camp changes.
+   */
+  private sortAroundWide() {
+    const g = this.game2;
+    for (const img of this.pushedBack) img.setDepth(this.objFoot.get(img) ?? img.depth);
+    this.pushedBack.clear();
+    const wides: Wide[] = [];
+    for (const st of g.s.structures) if (st.built && (FOOT[st.type]?.back ?? 0) >= 10) wides.push({ type: st.type, cx: st.x * TS + TS / 2, front: st.y * TS + TS });
+    const cc = g.s.carcass;
+    if (cc) wides.push({ type: 'carcass', cx: cc.x * TS + TS / 2, front: cc.y * TS + TS });
+    for (const w of wides) {
+      const f = FOOT[w.type]!;
+      const x0 = Math.floor((w.cx - f.half) / TS), x1 = Math.floor((w.cx + f.half) / TS);
+      const y0 = Math.floor((w.front - f.back) / TS), y1 = Math.floor((w.front + 2) / TS);
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        if (!g.inBounds(x, y)) continue;
+        for (const img of this.tileObjs.get(g.idx(x, y)) ?? []) {
+          const foot = this.objFoot.get(img);
+          if (foot === undefined) continue;
+          const d = treeDepth(img.x, foot, wides);
+          if (d !== foot) { img.setDepth(d); this.pushedBack.add(img); }
+        }
+      }
+    }
+  }
+
+  /**
+   * #87/#89: one place decides how see-through a tree or shelter is: faded in front of you (most
+   * right over you), half see-through over camp, crown softened at the bottom of the screen.
+   */
+  private restyle(img: Phaser.GameObjects.Image) {
+    if (!img.active) return;
+    const a = this.faded.has(img) ? this.fadeA.get(img) ?? 0.45 : this.campFaded.has(img) ? 0.55 : 1;
+    if (a === 1 && this.soft.has(img)) img.setAlpha(0.42, 0.42, 1, 1); // top corners, then bottom
+    else img.setAlpha(a);
+  }
+
   private fadeOverCamp() {
     const g = this.game2;
-    for (const img of this.campFaded) if (!this.faded.has(img)) img.setAlpha(1);
+    const was = [...this.campFaded];
     this.campFaded.clear();
+    for (const img of was) this.restyle(img);
     for (const st of g.s.structures) {
       if (!st.built || !(st.type === 'campfire' || SHELTERS.includes(st.type))) continue;
       const sx = st.x * TS + TS / 2, sy = st.y * TS + TS;
-      const halfW = st.type === 'cabin' ? 20 : st.type === 'campfire' ? 9 : 15, top = sy - (st.type === 'cabin' ? 36 : st.type === 'campfire' ? 14 : 26);
-      for (let y = st.y; y <= st.y + 3; y++) for (let x = st.x - 2; x <= st.x + 2; x++) {
+      const halfW = st.type === 'cabin' ? 20 : st.type === 'campfire' ? 9 : 15, top = sy - lift(st.type === 'cabin' ? 36 : st.type === 'campfire' ? 14 : 26);
+      for (let y = st.y; y <= st.y + OCCLUDE_ROWS; y++) for (let x = st.x - 2; x <= st.x + 2; x++) {
         if (!g.inBounds(x, y)) continue;
         for (const img of this.tileObjs.get(g.idx(x, y)) ?? []) {
           if (img.depth <= sy - 1) continue;
           const l = img.x - img.displayWidth * 0.4, r = img.x + img.displayWidth * 0.4, t = img.y - img.displayHeight * 0.9;
-          if (r > sx - halfW && l < sx + halfW && img.y > top && t < sy) { this.campFaded.add(img); img.setAlpha(0.55); }
+          if (r > sx - halfW && l < sx + halfW && img.y > top && t < sy) { this.campFaded.add(img); this.restyle(img); }
         }
       }
     }
@@ -520,9 +596,9 @@ export class WorldScene extends Phaser.Scene {
   private framePickup(dt: number) {
     const cam = this.cameras.main, f = framing(this.pickupPlan!), base = this.baseZoom();
     // Always draw back a little, more if the ride's further off.
-    const want = Math.max(base * 0.6, Math.min(base * 0.8, cam.width / (f.w * TS), cam.height / (f.h * TS)));
+    const want = Math.max(base * 0.6, Math.min(base * 0.8, cam.width / (f.w * TS), cam.height / (f.h * TS * VIEW_K)));
     const k = Math.min(1, dt * 1.4);
-    cam.setZoom(cam.zoom + (want - cam.zoom) * k);
+    this.applyZoom(cam.zoomX + (want - cam.zoomX) * k);
     const mid = cam.midPoint;
     cam.centerOn(mid.x + (f.x * TS - mid.x) * k, mid.y + (f.y * TS - mid.y) * k);
     this.sky.fit();
@@ -644,9 +720,16 @@ export class WorldScene extends Phaser.Scene {
     const cssW = this.scale.width / view.dpr, cssH = this.scale.height / view.dpr;
     return (Math.min(cssW, cssH) < 560 ? 2 : 3) * view.dpr;
   }
+  /**
+   * #85/#86: the tilted view is the camera's own: the ground is foreshortened by drawing the world
+   * VIEW_K as tall as it is wide. Everything that stands up is counter-scaled (view.ts stand/lift).
+   */
+  applyZoom(z: number) {
+    this.cameras.main.setZoom(z, z * VIEW_K);
+  }
   private fitZoom() {
     if (this.pickupPlan) return; // the pickup is framing the shot
-    this.cameras.main.setZoom(this.baseZoom());
+    this.applyZoom(this.baseZoom());
     this.sky?.fit();
     if (this.objImages.size) this.updateView(true);
   }
@@ -656,7 +739,7 @@ export class WorldScene extends Phaser.Scene {
     const t = this.time.now;
     for (const f of this.fires) {
       const st = f.st;
-      const x = st.x * TS + TS / 2, y = st.y * TS + TS - 6;
+      const x = st.x * TS + TS / 2, y = st.y * TS + TS - lift(6);
       const L = f.look;
       if (f.burning) {
         // A low fire's light wavers: it can't hold its reach.
@@ -668,15 +751,15 @@ export class WorldScene extends Phaser.Scene {
     for (const st of g.s.structures) {
       if (!st.built || !WEATHERED.includes(st.type)) continue;
       const lit = g.fireInside(st);
-      if (st.type === 'cabin' && lit) out.push({ x: st.x * TS + TS / 2 + 8, y: st.y * TS + TS - 10, r: 40, color: [255, 200, 130], a: 0.55 });
+      if (st.type === 'cabin' && lit) out.push({ x: st.x * TS + TS / 2 + 8, y: st.y * TS + TS - lift(10), r: 40, color: [255, 200, 130], a: 0.55 });
       // #56: firelight leaking through the gaps of a worn roof or chinking.
       if (lit && shelterLook(st, 0).gaps) {
         const w = 1 + Math.sin(t / 70 + st.id) * 0.06 + Math.random() * 0.05;
-        out.push({ x: st.x * TS + TS / 2 - 3, y: st.y * TS + TS - (st.type === 'cabin' ? 22 : 12), r: 22 * w, color: [255, 176, 96], a: 0.4 });
+        out.push({ x: st.x * TS + TS / 2 - 3, y: st.y * TS + TS - lift(st.type === 'cabin' ? 22 : 12), r: 22 * w, color: [255, 176, 96], a: 0.4 });
       }
     }
     // Your headlamp after dark.
-    if (dark > 0.3) out.push({ x: this.player.x, y: this.player.y - 10, r: 58, color: [205, 214, 232], a: 0.72 });
+    if (dark > 0.3) out.push({ x: this.player.x, y: this.player.y - lift(10), r: 58, color: [205, 214, 232], a: 0.72 });
     return out;
   }
 
@@ -713,12 +796,12 @@ export class WorldScene extends Phaser.Scene {
     if (w.sound) sound.work(w.sound, W.edge);
     if (w.chips) {
       const dir = W.left ? -1 : 1;
-      const x = this.player.x + dir * 6, y = this.player.y - 4;
+      const x = this.player.x + dir * 6, y = this.player.y - lift(4);
       const chips = this.add.particles(x, y, 'spark', {
         lifespan: { min: 250, max: 500 }, speedX: { min: -10 * dir, max: 40 * dir }, speedY: { min: -40, max: -10 }, gravityY: 160,
         scale: { start: 0.35, end: 0.2 }, alpha: { start: 1, end: 0 }, tint: 0xb08a5a, emitting: false,
-      }).setDepth(this.player.depth + 1);
-      chips.explode(5, x, y);
+      }).setDepth(this.player.depth + 1).setScale(1, UP);
+      chips.explode(5); // at the emitter (explode's x, y are added to its own position)
       window.setTimeout(() => chips.destroy(), 700);
     }
   }
@@ -728,14 +811,16 @@ export class WorldScene extends Phaser.Scene {
     const bx = x * TS + TS / 2, by = y * TS + TS;
     const steps = [1, 2, 3, 4].map((k) => fallTexture(this, key, k));
     if (steps.some((f) => !f)) return;
-    const img = this.add.image(bx, by, steps[0]!.name).setOrigin(steps[0]!.originX, 1).setScale(1 / OBJ_ART).setFlipX(left).setDepth(by + 1);
+    // #86: standing it keeps its height; lying flat it's as long on the ground as it was tall.
+    const scaleAt = (k: number) => [1 / OBJ_ART, fallScaleY(FALL_ANGLES[k]!) / OBJ_ART] as const;
+    const img = this.add.image(bx, by, steps[0]!.name).setOrigin(steps[0]!.originX, 1).setScale(...scaleAt(0)).setFlipX(left).setDepth(by + 1);
     const t0 = this.time.now, times = [0, 140, 260, 350];
     sound.fall({ x: x + 0.5 + (left ? -1.5 : 1.5), y: y + 0.5 });
     const tick = () => {
       const dt = this.time.now - t0;
       let k = 0;
       while (k < 3 && dt >= times[k + 1]) k++;
-      if (img.texture.key !== steps[k]!.name) img.setTexture(steps[k]!.name);
+      if (img.texture.key !== steps[k]!.name) img.setTexture(steps[k]!.name).setScale(...scaleAt(k));
       if (dt > 350) img.setAlpha(Math.max(0, 1 - (dt - 350) / 900));
       if (dt > 1250 || !img.active) { img.destroy(); return; }
       window.setTimeout(tick, 30);
@@ -760,11 +845,11 @@ export class WorldScene extends Phaser.Scene {
   /** #67: where your breath comes from: your face, by the way you're facing (or turned to your work). */
   private myMouth(): Mouth {
     const p = this.player, d = p.depth;
-    const side = (dir: number): Mouth => ({ id: 'you', x: p.x + dir * 4, y: p.y - 17, dir, dy: 0, big: 1, depth: d + 1 });
+    const side = (dir: number): Mouth => ({ id: 'you', x: p.x + dir * 4, y: p.y - lift(17), dir, dy: 0, big: 1, depth: d + 1 });
     if (this.work) return side(this.work.left ? -1 : 1);
     if (this.facing === 'side') return side(p.flipX ? -1 : 1);
-    if (this.facing === 'up') return { id: 'you', x: p.x, y: p.y - 19, dir: 0, dy: -1, big: 1, depth: d - 1 };
-    return { id: 'you', x: p.x, y: p.y - 16, dir: 0, dy: 1, big: 1, depth: d + 1 };
+    if (this.facing === 'up') return { id: 'you', x: p.x, y: p.y - lift(19), dir: 0, dy: -1, big: 1, depth: d - 1 };
+    return { id: 'you', x: p.x, y: p.y - lift(16), dir: 0, dy: 1, big: 1, depth: d + 1 };
   }
 
   /**
@@ -810,8 +895,12 @@ export class WorldScene extends Phaser.Scene {
     if (int) applyGrade(int, int.cameras.main, c);
     const cam = this.cameras.main;
     const sw = cf.reducedMotion || this.pickupPlan ? { x: 0, y: 0 } : swayAt(now, c.sway);
-    const k = view.dpr / cam.zoom; // CSS px -> world px
-    cam.setFollowOffset(sw.x * k, sw.y * k);
+    // #89: lead the way (world px; a positive offset puts the camera up and left of you).
+    const L = this.lead, d = this.walkDir, ease = Math.min(1, (this.game.loop.delta / 1000) * 1.1);
+    const wx = -d.x * CAM_LEAD.walk, wy = CAM_LEAD.rest - d.y * CAM_LEAD.walk;
+    L.x += (wx - L.x) * ease; L.y += (wy - L.y) * ease;
+    // Sway: CSS px -> world px (the camera is squashed up and down: #86).
+    cam.setFollowOffset(L.x + sw.x * view.dpr / cam.zoomX, L.y + sw.y * view.dpr / cam.zoomY);
     int?.swayBy(sw.x, sw.y);
   }
 
@@ -912,7 +1001,7 @@ export class WorldScene extends Phaser.Scene {
     this.visitWatch(vdt);
     this.radioPose(g.s.exit || this.busy || this.ui.paused() ? null : this.walking);
     this.conditionLook();
-    if (g.s.exit || this.busy || this.ui.paused()) return;
+    if (g.s.exit || this.busy || this.ui.paused()) { this.walkDir.x = 0; this.walkDir.y = 0; return; }
 
     const v = g.s.survivor, motion = bodyMotion(v, g.s.frostbite);
     // Movement (not while you're inside: then the stick walks you round the shelter instead).
@@ -936,6 +1025,9 @@ export class WorldScene extends Phaser.Scene {
       this.walkT += dt * 7.5 * Math.max(0.5, throttle) * motion.cadence * (motion.limp ? limpRate(f0) : 1);
     } else this.walkT = 0;
     this.walking = moving;
+    // #89: the camera leads the way you walk (keys or stick), back to resting a little up the map.
+    const ml = Math.hypot(mx, my);
+    this.walkDir.x = moving && ml ? mx / ml : 0; this.walkDir.y = moving && ml ? my / ml : 0;
     const frame = moving ? Math.floor(this.walkT) % WALK_FRAMES : 0;
     // #50: a footstep as each foot lands (frames 1 and 3), on whatever the ground is. Counted by
     // stride rather than by the frame shown, so a slow device that skips frames still hears them.
@@ -957,7 +1049,9 @@ export class WorldScene extends Phaser.Scene {
     this.player.setDepth(g.s.y * TS + 6);
     if (moving) this.footprint();
     this.updateView();
+    this.thinIceFade();
     this.fadeOccluders();
+    this.softenBottom();
     this.drawShelterRing();
 
     // Time passes.
@@ -1010,38 +1104,113 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
-  /** Trees and shelters standing in front of you go see-through, so you never lose yourself. */
+  /**
+   * Trees and shelters standing in front of you go see-through, so you never lose yourself (#87):
+   * feathered, most see-through right over you and less toward their edges. If one still covers
+   * your middle, your outline shows through it. Trees in front of thin ice by you fade too.
+   * No allocations per frame: the want map and sets are reused.
+   */
   private fadeOccluders() {
-    const g = this.game2, s = g.s;
-    const px = this.player.x, py = this.player.y;
-    const want = new Set<Phaser.GameObjects.Image>();
+    const g = this.game2, s = g.s, p = this.player;
+    const want = this.fadeWant;
+    want.clear();
+    this.covered = 0;
     const tx = Math.floor(s.x), ty = Math.floor(s.y);
-    const check = (img: Phaser.GameObjects.Image) => {
-      if (!img.visible || img.depth <= this.player.depth) return;
-      const w = img.displayWidth * 0.42, top = img.y - img.displayHeight * 0.92;
-      if (Math.abs(img.x - px) < w && py - 14 < img.y && py > top) want.add(img);
-    };
-    for (let y = ty; y <= ty + 3; y++) for (let x = tx - 2; x <= tx + 2; x++) {
+    const mid = p.y - p.displayHeight * 0.5;
+    for (let y = ty; y <= ty + OCCLUDE_ROWS; y++) for (let x = tx - 2; x <= tx + 2; x++) {
       if (!g.inBounds(x, y)) continue;
       const list = this.tileObjs.get(g.idx(x, y));
-      if (list) for (const img of list) check(img);
+      if (list) for (const img of list) this.occludes(img, p.x, p.y, p.depth, mid);
     }
-    for (const img of this.structImgs) check(img);
-    for (const img of this.faded) if (!want.has(img)) { img.setAlpha(this.campFaded.has(img) ? 0.55 : 1); this.faded.delete(img); }
-    for (const img of want) { img.setAlpha(0.45); this.faded.add(img); }
+    for (const img of this.structImgs) this.occludes(img, p.x, p.y, p.depth, mid);
+    for (const img of this.iceFade) if (img.visible) want.set(img, Math.min(want.get(img) ?? 1, 0.45));
+    for (const img of this.faded) if (!want.has(img)) { this.faded.delete(img); this.fadeA.delete(img); this.restyle(img); }
+    for (const [img, a] of want) {
+      if (this.faded.has(img) && Math.abs((this.fadeA.get(img) ?? 0) - a) < 0.02) continue;
+      this.faded.add(img); this.fadeA.set(img, a); this.restyle(img);
+    }
+    // One see-through tree still shows you; behind two or more, you show through them, faintly.
+    const gh = this.ghost;
+    if (this.covered >= 2 && !this.inside) {
+      if (gh.texture.key !== p.texture.key) gh.setTexture(p.texture.key);
+      gh.setVisible(true).setPosition(p.x, p.y).setFlipX(p.flipX);
+    } else if (gh.visible) gh.setVisible(false);
+  }
+  /** #87: if `img` stands in front of a figure at (x, y), how see-through it should be (into fadeWant). */
+  private occludes(img: Phaser.GameObjects.Image, x: number, y: number, depth: number, mid: number) {
+    if (!img.visible || img.depth <= depth) return;
+    const hw = img.displayWidth * 0.42, top = img.y - img.displayHeight * 0.92, dx = Math.abs(img.x - x);
+    if (!(dx < hw && y - 14 < img.y && y > top)) return;
+    const k = dx / hw;
+    const a = 0.28 + 0.5 * k * k;
+    const was = this.fadeWant.get(img);
+    if (was === undefined || a < was) this.fadeWant.set(img, a);
+    if (k < 0.55 && mid > top && img.y > y) this.covered++;
+  }
+
+  /**
+   * #87: thin ice is never hidden: trees standing in front of a stretch of shore within two tiles
+   * of you while the ice is thin. Worked out when you move to another tile or the day turns.
+   */
+  private thinIceFade() {
+    const g = this.game2, s = g.s;
+    const tx = Math.floor(s.x), ty = Math.floor(s.y);
+    const thin = iceState(g.day) === 'thin';
+    const key = thin ? `${tx},${ty},${g.day}` : '';
+    if (key === this.iceKey) return;
+    this.iceKey = key;
+    this.iceFade.length = 0;
+    if (!thin) return;
+    const wet = (x: number, y: number) => g.inBounds(x, y) && (g.tileAt(x, y) === Tile.Water || g.tileAt(x, y) === Tile.Deep);
+    for (let y = ty - 2; y <= ty + 2; y++) for (let x = tx - 2; x <= tx + 2; x++) {
+      if (!wet(x, y) || (wet(x - 1, y) && wet(x + 1, y) && wet(x, y - 1) && wet(x, y + 1))) continue;
+      const px = (x + 0.5) * TS, py = (y + 0.5) * TS;
+      for (let oy = y; oy <= y + OCCLUDE_ROWS; oy++) for (let ox = x - 2; ox <= x + 2; ox++) {
+        if (!g.inBounds(ox, oy)) continue;
+        for (const img of this.tileObjs.get(g.idx(ox, oy)) ?? []) {
+          const hw = img.displayWidth * 0.42, top = img.y - img.displayHeight * 0.92;
+          if (img.y > py && Math.abs(img.x - px) < hw && py > top && !this.iceFade.includes(img)) this.iceFade.push(img);
+        }
+      }
+    }
+  }
+
+  /**
+   * #89: near trees standing in the bottom of the screen (under the log and the buttons) reach up
+   * into the view taller now: their crowns are softened, fading toward the top. Re-done as the
+   * camera moves a tile.
+   */
+  private softenBottom() {
+    const g = this.game2, wv = this.cameras.main.worldView;
+    const band = wv.bottom - wv.height * SOFT_BAND;
+    const key = this.pickupPlan || this.inside ? '' : `${Math.floor(wv.x / TS)},${Math.floor(band / TS)},${Math.floor(wv.width / TS)}`;
+    if (key === this.softKey) return;
+    this.softKey = key;
+    const was = [...this.soft];
+    this.soft.clear();
+    if (key) {
+      const x0 = Math.floor(wv.x / TS) - 1, x1 = Math.ceil(wv.right / TS) + 1;
+      const y0 = Math.floor(band / TS), y1 = Math.ceil(wv.bottom / TS) + OCCLUDE_ROWS;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        if (!g.inBounds(x, y)) continue;
+        for (const img of this.tileObjs.get(g.idx(x, y)) ?? []) if (img.y > band && img.y - img.displayHeight * 0.5 < wv.bottom) this.soft.add(img);
+      }
+    }
+    for (const img of was) if (!this.soft.has(img)) this.restyle(img);
+    for (const img of this.soft) this.restyle(img);
   }
 
   /** #53: a soaked parka drips. */
   private drip(now: number) {
     for (const d of this.drips) {
       const k = (now - d.t) / 450;
-      if (k >= 1) d.img.setVisible(false); else d.img.setPosition(d.img.x, d.img.getData('y0') + k * 3).setAlpha(0.8 * (1 - k));
+      if (k >= 1) d.img.setVisible(false); else d.img.setPosition(d.img.x, d.img.getData('y0') + lift(k * 3)).setAlpha(0.8 * (1 - k));
     }
     if (now < this.nextDrip) return;
     this.nextDrip = now + 500 + Math.random() * 1100;
     let d = this.drips.find((x) => !x.img.visible);
-    if (!d) { if (this.drips.length >= 4) return; d = { img: this.add.image(0, 0, 'drip').setScale(1 / OBJ_ART), t: 0 }; this.drips.push(d); }
-    const x = this.player.x + (Math.random() * 3 - 1.5), y0 = this.player.y - 1.6;
+    if (!d) { if (this.drips.length >= 4) return; d = { img: stand(this.add.image(0, 0, 'drip'), 1 / OBJ_ART), t: 0 }; this.drips.push(d); }
+    const x = this.player.x + (Math.random() * 3 - 1.5), y0 = this.player.y - lift(1.6);
     d.img.setPosition(x, y0).setData('y0', y0).setDepth(this.player.depth + 1).setAlpha(0.8).setVisible(true);
     d.t = now;
   }

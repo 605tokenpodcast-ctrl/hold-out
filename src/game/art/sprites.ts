@@ -935,6 +935,8 @@ export function poseTexture(scene: Phaser.Scene, pose: Pose, frame: number, key:
  * #66: a felled tree going over, drawn from its own texture rotated round the base (in the
  * canvas, not the sprite). Wide canvas with the base `w / 2` in from the left; k of 4 steps.
  */
+/** #66: how far over (radians) a falling tree is drawn at each step of its fall. */
+export const FALL_ANGLES = [0.12, 0.45, 0.95, 1.5];
 export function fallTexture(scene: Phaser.Scene, key: string, k: number): { name: string; originX: number } | null {
   if (!scene.textures.exists(key)) return null;
   const src = scene.textures.get(key).getSourceImage() as HTMLCanvasElement;
@@ -944,7 +946,7 @@ export function fallTexture(scene: Phaser.Scene, key: string, k: number): { name
     const t = scene.textures.createCanvas(name, w + h, h)!;
     const c = t.getContext();
     c.translate(w / 2, h);
-    c.rotate([0.12, 0.45, 0.95, 1.5][k - 1]);
+    c.rotate(FALL_ANGLES[k - 1]);
     c.drawImage(src, -w / 2, -h);
     t.refresh();
   }

@@ -20,7 +20,8 @@ export class Breath {
   private free: Phaser.GameObjects.Image[] = [];
   private next = new Map<string, number>();
 
-  constructor(private scene: Phaser.Scene) {}
+  /** `up`: how much taller than the ground a camera draws things in the air (the tilted view, #86). */
+  constructor(private scene: Phaser.Scene, private up = 1) {}
 
   update(dt: number, air: number, pace: Pace, mouths: Mouth[]) {
     // Older breaths drift and thin first, so a new one isn't aged by the frame it starts in.
@@ -47,7 +48,7 @@ export class Breath {
   private draw(p: Puff) {
     const k = p.t / p.life;
     const s = (p.size * (0.45 + 0.9 * Math.sqrt(k))) / 8 / OBJ_ART; // 'breath' is 8 world px across
-    p.img.setPosition(p.x, p.y).setScale(s * 1.2, s).setAlpha(p.alpha * Math.min(1, k / 0.12) * (1 - k) * (1 - k));
+    p.img.setPosition(p.x, p.y).setScale(s * 1.2, s * this.up).setAlpha(p.alpha * Math.min(1, k / 0.12) * (1 - k) * (1 - k));
   }
 
   private puff(m: Mouth, look: ReturnType<typeof breathLook>) {
@@ -61,7 +62,7 @@ export class Breath {
     const out = m.dir * (6 + Math.random() * 3) * m.big + (m.dir ? 0 : (Math.random() - 0.5) * 3);
     const p: Puff = {
       img, t: 0, life: look.life * (0.9 + Math.random() * 0.2), x: m.x, y: m.y,
-      vx: out, vy: m.dy * (5 + Math.random() * 3) - 2, size: look.size * m.big, alpha: look.alpha,
+      vx: out, vy: (m.dy * (5 + Math.random() * 3) - 2) * this.up, size: look.size * m.big, alpha: look.alpha,
     };
     this.puffs.push(p);
     this.draw(p);

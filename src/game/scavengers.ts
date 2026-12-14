@@ -11,6 +11,7 @@ import { hash2 } from '../sim/rng';
 import { TS } from './textures';
 import { OBJ_ART } from './art/sprites';
 import { CRITTER_FRAMES } from './art/critters';
+import { lift, stand } from './view';
 import { robbers, jaySpots, scavenged } from './camp-birds';
 import type { Print } from './critter-spots';
 
@@ -116,15 +117,15 @@ export class CampRobbers {
 
   private arrive(x: number, y: number) {
     const a = Math.random() * Math.PI * 2;
-    const sx = x + Math.cos(a) * 5 * TS, sy = y + Math.sin(a) * 5 * TS - 30;
-    const img = this.scene.add.image(sx, sy, 'jay_hop').setOrigin(0.5, 1).setScale(JAY_SC).setAlpha(0);
+    const sx = x + Math.cos(a) * 5 * TS, sy = y + Math.sin(a) * 5 * TS - lift(30);
+    const img = stand(this.scene.add.image(sx, sy, 'jay_hop').setOrigin(0.5, 1), JAY_SC).setAlpha(0);
     this.jays.push({ img, x: sx, y: sy, tx: x, ty: y, mode: 'in', t: 0, next: 1 + Math.random() * 2, hop: 0, face: x > sx ? 1 : -1 });
   }
 
   private leave(j: Jay) {
     const a = Math.random() * Math.PI * 2;
     j.mode = 'off'; j.t = 0;
-    j.tx = j.x + Math.cos(a) * 5 * TS; j.ty = j.y + Math.sin(a) * 5 * TS - 30;
+    j.tx = j.x + Math.cos(a) * 5 * TS; j.ty = j.y + Math.sin(a) * 5 * TS - lift(30);
   }
 
   private animateJay(j: Jay, dt: number) {
@@ -152,17 +153,17 @@ export class CampRobbers {
       if (Math.random() < 0.55) { j.hop = 0.001; j.face = Math.random() < 0.5 ? 1 : -1; }
       else j.face = -j.face;
     }
-    let lift = 0;
+    let hop = 0;
     if (j.hop > 0) {
       j.hop += dt;
       const p = Math.min(1, j.hop / 0.22);
-      lift = Math.sin(p * Math.PI) * 2.2;
+      hop = Math.sin(p * Math.PI) * 2.2;
       j.x += j.face * dt * 14;
       if (Math.abs(j.x - j.tx) > 6) j.face = j.x > j.tx ? -1 : 1;
       if (p >= 1) j.hop = 0;
     }
     img.setTexture(j.hop > 0 ? 'jay_hop' : 'jay').setFlipX(j.face < 0).setAlpha(1);
-    img.setPosition(j.x, j.y - lift).setDepth(j.y);
+    img.setPosition(j.x, j.y - lift(hop)).setDepth(j.y);
   }
 
   private spawnRavens() {
@@ -184,13 +185,13 @@ export class CampRobbers {
     const c = this.ravenAt;
     for (const r of this.ravens) {
       r.ph += r.w * dt;
-      const x = c.x + Math.cos(r.ph) * r.r, y = c.y + Math.sin(r.ph) * r.r * 0.8;
+      const x = c.x + Math.cos(r.ph) * r.r, y = c.y + Math.sin(r.ph) * r.r; // the camera foreshortens the circle (#86)
       const head = r.ph + Math.PI / 2;
       // Mostly soaring; a few deep wingbeats now and then.
       r.beat -= dt;
       if (r.beat <= -0.9) r.beat = 2 + Math.random() * 3;
       const frame = r.beat < 0 ? Math.floor(-r.beat * 8) % CRITTER_FRAMES : 0;
-      r.img.setTexture(`raven_fly${frame}`).setRotation(head).setPosition(x, y - RAVEN_AIR).setAlpha(this.ravenAlpha);
+      r.img.setTexture(`raven_fly${frame}`).setRotation(head).setPosition(x, y - lift(RAVEN_AIR)).setAlpha(this.ravenAlpha);
       r.shadow.setTexture(`raven_fly${frame}`).setRotation(head).setPosition(x + 12, y + 8).setAlpha(this.ravenAlpha * 0.16);
     }
   }

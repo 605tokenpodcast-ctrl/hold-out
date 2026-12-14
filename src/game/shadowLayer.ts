@@ -6,6 +6,7 @@
  */
 import Phaser from 'phaser';
 import type { Cast } from './sun-shadow';
+import { UP } from './view';
 
 const DEPTH = -2.5; // on the ground: over its paint, puddles and prints; under everything standing
 
@@ -48,7 +49,8 @@ export class Shadows {
   private shape(sh: Phaser.GameObjects.Image, src: Phaser.GameObjects.Image, cast: Cast, tint: number) {
     if (sh.texture.key !== src.texture.key || sh.frame.name !== src.frame.name) sh.setTexture(src.texture.key, src.frame.name);
     sh.setOrigin(src.originX, src.originY).setPosition(src.x, src.y)
-      .setScale(src.scaleX, src.scaleY * cast.len).setRotation(cast.rot).setFlipX(src.flipX)
+      // The caster stands up (its Y scale holds UP); its shadow lies on the ground, foreshortened (#86).
+      .setScale(src.scaleX, (src.scaleY / UP) * cast.len).setRotation(cast.rot).setFlipX(src.flipX)
       .setTint(tint).setAlpha(cast.alpha * (src.visible ? 1 : 0));
   }
 

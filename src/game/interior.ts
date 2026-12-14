@@ -15,6 +15,7 @@ import type { WorldScene } from './WorldScene';
 import { bodyLook, bodyKey, bodyMotion, limpRate } from './body';
 import { FIRE_SIZE, fireKey, fireLook, fireTier, coalStep, type FireLook, type FireTier } from './fire-look';
 import { Breath, type Mouth } from './breathLayer';
+import { VIEW_K, UP, lift, stand, roomY } from './view';
 import { frostLevel, frostRings, roomAir, roomTone, warmth, wetPatches, dripping, thawing, roomHeat, puddle, dripGap, smokeHaze, type Heat } from './room-look';
 
 export { hasInterior } from './interior-kinds';
@@ -22,6 +23,8 @@ export { hasInterior } from './interior-kinds';
 type Kind = 'debris' | 'aframe' | 'cabin';
 interface Layout {
   w: number; h: number;
+  /** #85: where the back wall meets the floor (room units): above it stands up, below it lies flat. */
+  wall: number;
   /** Where you can walk (room units). */
   floor: { x0: number; y0: number; x1: number; y1: number };
   /** The way out: walk down through here to leave. */
@@ -33,7 +36,7 @@ interface Layout {
 }
 const LAYOUTS: Record<Kind, Layout> = {
   cabin: {
-    w: 200, h: 150,
+    w: 200, h: 150, wall: 34,
     floor: { x0: 22, y0: 46, x1: 178, y1: 136 },
     door: { x0: 86, x1: 114, y: 138 },
     fire: [40, 40], bed: [158, 66], wood: [26, 84], food: [96, 22], tools: [66, 30], comfort: [118, 96],
@@ -41,20 +44,43 @@ const LAYOUTS: Record<Kind, Layout> = {
     wet: [], drips: [], // a floor of poles off the ground, and chinked walls
   },
   aframe: {
-    w: 170, h: 130,
+    w: 170, h: 130, wall: 40,
     floor: { x0: 40, y0: 44, x1: 130, y1: 118 },
     door: { x0: 72, x1: 98, y: 120 },
     fire: [85, 100], bed: [85, 58], wood: [44, 92], food: [85, 18], tools: [118, 74], comfort: [114, 52],
     wet: [[54, 64], [114, 104], [66, 112]], drips: [[56, 50], [118, 90]], pool: [102, 113],
   },
   debris: {
-    w: 150, h: 100,
+    w: 150, h: 100, wall: 22,
     floor: { x0: 38, y0: 34, x1: 112, y1: 80 },
     door: { x0: 32, x1: 56, y: 84 },
     fire: [44, 94], bed: [82, 52], wood: [106, 76], food: [60, 30], tools: [106, 40], comfort: [62, 66],
     wet: [[50, 58], [96, 70], [74, 76]], drips: [[56, 46], [92, 72]], pool: [60, 76],
   },
 };
+
+/**
+ * #85: paints a room-sized texture for the tilted view: the wall band above L.wall stretched by UP,
+ * the floor below it as painted (roomY). Drawn in two clipped passes of the same painting.
+ */
+function makeRoom(scene: Phaser.Scene, key: string, L: Layout, draw: (c: Ctx) => void) {
+  if (scene.textures.exists(key)) scene.textures.remove(key);
+  const A = OBJ_ART, W = Math.ceil(L.w * A), split = L.wall * UP * A, H = Math.ceil(roomY(L.h, L.wall) * A);
+  const t = scene.textures.createCanvas(key, W, H)!;
+  const c = t.getContext();
+  for (const wall of [true, false]) {
+    c.save();
+    c.beginPath();
+    if (wall) c.rect(0, 0, W, split); else c.rect(0, split, W, H - split);
+    c.clip();
+    if (wall) c.scale(A, A * UP);
+    else { c.translate(0, L.wall * (UP - 1) * A); c.scale(A, A); }
+    c.lineJoin = 'round'; c.lineCap = 'round';
+    draw(c);
+    c.restore();
+  }
+  t.refresh();
+}
 
 /** What the room shows; it's redrawn only when this changes. */
 function roomKey(ws: WorldScene, st: Structure, extra: string): string {
@@ -128,7 +154,7 @@ export class InteriorScene extends Phaser.Scene {
     // #68: frost creeps in from the walls in three rings; it's drawn once per kind of shelter.
     for (let k = 0; k < 3; k++) {
       const key = `int_frost_${this.kind}_${k}`;
-      if (!this.textures.exists(key)) make(this, key, L.w, L.h, (c) => frostRing(c, this.kind, L, k));
+      if (!this.textures.exists(key)) makeRoom(this, key, L, (c) => frostRing(c, this.kind, L, k));
       this.frostImgs.push(this.add.image(0, 0, key).setOrigin(0, 0).setScale(1 / OBJ_ART).setDepth(2).setAlpha(0));
     }
     this.warm = warmth(this.heat());
@@ -140,31 +166,31 @@ export class InteriorScene extends Phaser.Scene {
     for (const [x, y] of L.drips) {
       this.drips.push({
         x, y, next: Math.random() * 1.5, fall: -1,
-        drop: this.add.image(x, y, 'drip').setScale(1 / OBJ_ART).setDepth(4000).setVisible(false),
-        splash: this.add.image(x, y, 'int_splash').setScale(1 / OBJ_ART).setDepth(y - 1).setVisible(false),
+        drop: stand(this.add.image(x, this.ry(y), 'drip'), 1 / OBJ_ART).setDepth(4000).setVisible(false),
+        splash: this.add.image(x, this.ry(y), 'int_splash').setScale(1 / OBJ_ART).setDepth(y - 1).setVisible(false),
       });
     }
     if (this.kind === 'debris') {
       for (const [x, y, size] of [[52, 34, 56], [80, 28, 64], [104, 38, 52], [70, 48, 60]]) {
-        const img = this.add.image(x, y, 'puff').setScale(size / 8 / OBJ_ART).setTint(0xb4b8bc).setDepth(4500).setAlpha(0);
-        this.haze.push({ img, x, y, ph: Math.random() * 6.28 });
+        const img = this.add.image(x, this.ry(y), 'puff').setScale(size / 8 / OBJ_ART).setTint(0xb4b8bc).setDepth(4500).setAlpha(0);
+        this.haze.push({ img, x, y: this.ry(y), ph: Math.random() * 6.28 });
       }
     }
-    this.breath = new Breath(this);
+    this.breath = new Breath(this, UP);
     if (L.window) {
       const k = 'int_window';
       if (this.textures.exists(k)) this.textures.remove(k);
       this.win = this.textures.createCanvas(k, L.window.w * 4, L.window.h * 4)!;
-      this.winImg = this.add.image(L.window.x, L.window.y, k).setOrigin(0, 0).setScale(0.25).setDepth(1);
+      this.winImg = stand(this.add.image(L.window.x, this.ry(L.window.y), k).setOrigin(0, 0), 0.25).setDepth(1);
     }
     // Light: a soft map multiplied over the room (half a room unit per texel).
     if (this.textures.exists('int_light')) this.textures.remove('int_light');
-    this.light = this.textures.createCanvas('int_light', Math.ceil(L.w / 2), Math.ceil(L.h / 2))!;
+    this.light = this.textures.createCanvas('int_light', Math.ceil(L.w / 2), Math.ceil(this.ry(L.h) / 2))!;
     this.lightImg = this.add.image(0, 0, 'int_light').setOrigin(0, 0).setScale(2).setDepth(5000).setBlendMode(Phaser.BlendModes.MULTIPLY);
     // You come in through the door.
     this.pos = { x: (L.door.x0 + L.door.x1) / 2, y: L.floor.y1 - 2 };
     this.facing = 'up';
-    this.player = this.add.image(this.pos.x, this.pos.y, 'surv_up0').setOrigin(0.5, 1).setScale(1 / OBJ_ART);
+    this.player = stand(this.add.image(this.pos.x, this.ry(this.pos.y), 'surv_up0').setOrigin(0.5, 1), 1 / OBJ_ART);
     this.fit();
     this.scale.on(Phaser.Scale.Events.RESIZE, this.fit, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.scale.off(Phaser.Scale.Events.RESIZE, this.fit, this));
@@ -177,10 +203,12 @@ export class InteriorScene extends Phaser.Scene {
     const cssW = W / view.dpr;
     // Leave the HUD its corners: the info box at the top and the buttons at the bottom.
     const padTop = (cssW < 700 ? 150 : 150) * view.dpr, padBottom = (cssW < 700 ? 150 : 135) * view.dpr;
-    const z = Math.min(W * 0.96 / L.w, (H - padTop - padBottom) / L.h, 6 * view.dpr);
+    // #85: the same tilted camera as the world (zoomed VIEW_K as much up and down).
+    const tall = this.ry(L.h);
+    const z = Math.min(W * 0.96 / L.w, (H - padTop - padBottom) / (tall * VIEW_K), 6 * view.dpr);
     cam.setSize(W, H);
-    cam.setZoom(z);
-    this.center = { x: L.w / 2, y: L.h / 2 - ((padTop - padBottom) / 2) / z };
+    cam.setZoom(z, z * VIEW_K);
+    this.center = { x: L.w / 2, y: tall / 2 - ((padTop - padBottom) / 2) / (z * VIEW_K) };
     cam.centerOn(this.center.x, this.center.y);
   }
 
@@ -188,8 +216,7 @@ export class InteriorScene extends Phaser.Scene {
   swayBy(x: number, y: number) {
     const cam = this.cameras?.main;
     if (!cam || !this.room) return;
-    const k = view.dpr / cam.zoom;
-    cam.centerOn(this.center.x + x * k, this.center.y + y * k);
+    cam.centerOn(this.center.x + x * view.dpr / cam.zoomX, this.center.y + y * view.dpr / cam.zoomY);
   }
 
   /** Redraws the room if what's in it changed. */
@@ -202,7 +229,7 @@ export class InteriorScene extends Phaser.Scene {
     this.key = k;
     const tex = `int_room_${this.kind}`;
     const L = this.L;
-    make(this, tex, L.w, L.h, (c) => this.drawRoom(c));
+    makeRoom(this, tex, L, (c) => this.drawRoom(c));
     this.room.setTexture(tex).setScale(1 / OBJ_ART);
     this.placeFire();
   }
@@ -223,16 +250,20 @@ export class InteriorScene extends Phaser.Scene {
     // The stone ring sits 4 px above the bottom on every fire texture.
     const tex = this.textures.get(key).getSourceImage() as { height: number };
     const hh = tex.height / OBJ_ART;
-    this.fire = this.add.image(fx, fy, key).setOrigin(0.5, (hh - 3.24) / hh).setScale(sc / OBJ_ART).setDepth(fy);
-    if (this.burning || coals) this.glow = this.add.image(fx, fy - 4, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(6000).setScale((this.burning ? 4 * FIRE_SIZE[this.tier] : 1.6 * this.look.glowA) / OBJ_ART);
+    const y = this.ry(fy);
+    this.fire = stand(this.add.image(fx, y, key).setOrigin(0.5, (hh - 3.24) / hh), sc / OBJ_ART).setDepth(fy);
+    if (this.burning || coals) this.glow = stand(this.add.image(fx, y - lift(4), 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(6000), (this.burning ? 4 * FIRE_SIZE[this.tier] : 1.6 * this.look.glowA) / OBJ_ART);
     if (this.burning && this.kind !== 'cabin') {
-      this.smoke = this.add.particles(fx, fy - 8, 'puff', {
+      this.smoke = this.add.particles(fx, y - lift(8), 'puff', {
         lifespan: { min: 1800, max: 2600 }, frequency: this.look.smokeEvery * 1.25, quantity: 1,
         speedY: { min: -12, max: -6 }, speedX: { min: -2, max: 2 },
         scale: { start: 0.16, end: this.look.smokeEnd * 0.9 }, alpha: { start: this.look.smokeA * 0.75, end: 0 }, tint: 0xcfd3d6,
-      }).setDepth(fy + 1);
+      }).setDepth(fy + 1).setScale(1, UP);
     }
   }
+
+  /** #85: where a room point (room units) is drawn in the tilted room. */
+  private ry(y: number) { return roomY(y, this.L.wall); }
 
   update(_t: number, deltaMs: number) {
     const ws = this.ws, g = ws.game2;
@@ -289,7 +320,7 @@ export class InteriorScene extends Phaser.Scene {
     this.player.setTexture(!moving && ws.radioUp() ? radioTexture(this, this.facing, look) : survTexture(this, this.facing, frame, look));
     const now = this.time.now;
     const shake = moving ? 0 : (motion.shiver ? (Math.floor(now / 45) % 2 ? 1 : -1) * motion.shiver : 0) + Math.sin(now / 700) * motion.sway;
-    this.player.setPosition(this.pos.x + shake, this.pos.y + 1).setDepth(this.pos.y);
+    this.player.setPosition(this.pos.x + shake, this.ry(this.pos.y) + 1).setDepth(this.pos.y);
     // #67/#68: your breath shows in a cold room.
     this.breath.update(dt, roomAir(g.air, this.warm), ws.isBusy() ? 'work' : moving ? 'walk' : 'rest', g.s.exit ? [] : [this.mouth()]);
   }
@@ -315,9 +346,9 @@ export class InteriorScene extends Phaser.Scene {
   /** Your face, as outside (#67). */
   private mouth(): Mouth {
     const p = this.player, d = p.depth;
-    if (this.facing === 'side') { const dir = p.flipX ? -1 : 1; return { id: 'you', x: p.x + dir * 4, y: p.y - 17, dir, dy: 0, big: 1, depth: d + 1 }; }
-    if (this.facing === 'up') return { id: 'you', x: p.x, y: p.y - 19, dir: 0, dy: -1, big: 1, depth: d - 1 };
-    return { id: 'you', x: p.x, y: p.y - 16, dir: 0, dy: 1, big: 1, depth: d + 1 };
+    if (this.facing === 'side') { const dir = p.flipX ? -1 : 1; return { id: 'you', x: p.x + dir * 4, y: p.y - lift(17), dir, dy: 0, big: 1, depth: d + 1 }; }
+    if (this.facing === 'up') return { id: 'you', x: p.x, y: p.y - lift(19), dir: 0, dy: -1, big: 1, depth: d - 1 };
+    return { id: 'you', x: p.x, y: p.y - lift(16), dir: 0, dy: 1, big: 1, depth: d + 1 };
   }
 
   /** #68: a drop now and then from the roof on a damp site, with a little splash where it lands. */
@@ -334,7 +365,7 @@ export class InteriorScene extends Phaser.Scene {
       const FALL = 0.3, SPLASH = 0.35;
       if (d.fall < FALL) {
         const k = d.fall / FALL;
-        d.drop.setVisible(true).setPosition(d.x, d.y - 16 + 16 * k * k).setAlpha(0.95);
+        d.drop.setVisible(true).setPosition(d.x, this.ry(d.y) - lift(16 - 16 * k * k)).setAlpha(0.95);
       } else if (d.fall < FALL + SPLASH) {
         const k = (d.fall - FALL) / SPLASH;
         d.drop.setVisible(false);
@@ -366,7 +397,8 @@ export class InteriorScene extends Phaser.Scene {
     c.fillStyle = `rgb(${col[0] | 0},${col[1] | 0},${col[2] | 0})`;
     c.fillRect(0, 0, w, h);
     c.globalCompositeOperation = 'lighter';
-    const pool = (x: number, y: number, r: number, rgb: string, a: number) => {
+    const pool = (x: number, y0: number, r: number, rgb: string, a: number) => {
+      const y = this.ry(y0);
       const g = c.createRadialGradient(x / 2, y / 2, 0, x / 2, y / 2, r / 2);
       g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(0.5, `rgba(${rgb},${a * 0.45})`); g.addColorStop(1, `rgba(${rgb},0)`);
       c.fillStyle = g; c.fillRect(0, 0, w, h);

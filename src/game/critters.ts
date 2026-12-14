@@ -11,6 +11,7 @@ import { hash2 } from '../sim/rng';
 import { TS } from './textures';
 import { OBJ_ART } from './art/sprites';
 import { CRITTER_FRAMES } from './art/critters';
+import { UP, lift } from './view';
 import { HABITAT, spotFor, trackTrail, trackKind, raidTrail, raiderTrail, scatSpot, isWet, hareChunk, hareRun, birdSignChunk, birdSign, type CritterKind, type Print } from './critter-spots';
 
 /** #100: whose prints a raider leaves. */
@@ -100,10 +101,11 @@ export class Critters {
     const d = Math.hypot(dx, dy);
     if (d < 1) { dx = 1; dy = 0; } else { dx /= d; dy /= d; }
     const sc = SIZE[kind] / OBJ_ART;
-    const img = this.scene.add.image(hx, hy, this.restTexture(kind)).setOrigin(0.5, 1).setScale(sc).setAlpha(0);
+    // #86: an animal stands up off the ground (its Y kept at full height); one in the air is seen from above.
+    const img = this.scene.add.image(hx, hy, this.restTexture(kind)).setOrigin(0.5, 1).setScale(sc, sc * UP).setAlpha(0);
     const a: Animal = { kind, img, ripples: [], x: hx, y: hy, hx, hy, dx, dy, phase: 'arrive', t: 0, dur: ARRIVE[kind], perchDepth, next: 2, pose: 0, sc };
     if (kind === 'eagle' || kind === 'owl') {
-      img.setOrigin(0.5, 0.5);
+      img.setOrigin(0.5, 0.5).setScale(sc);
       a.shadow = this.scene.add.image(hx, hy, img.texture.key).setOrigin(0.5, 0.5).setScale(sc).setTint(0x000000).setAlpha(0).setDepth(-2);
     }
     this.animals.push(a);
@@ -179,9 +181,9 @@ export class Critters {
       const ph = (a.t * 3.2) % 1;
       img.setTexture(moving && ph < 0.55 ? 'hare_hop' : 'hare_sit');
       if (moving) hop = Math.sin((ph / 0.55) * Math.PI) * 3 * (ph < 0.55 ? 1 : 0);
-      else img.setScale(a.sc, a.sc * (a.pose ? 0.97 : 1)); // breathing, ears twitching
+      else img.setScale(a.sc, a.sc * UP * (a.pose ? 0.97 : 1)); // breathing, ears twitching
     }
-    img.setPosition(a.x, a.y - hop).setDepth(a.y);
+    img.setPosition(a.x, a.y - lift(hop)).setDepth(a.y);
   }
 
   /** The loon surfaces, bobs and drifts, and dives when it goes. */
@@ -189,12 +191,12 @@ export class Critters {
     const img = a.img;
     if (a.phase === 'arrive') {
       if (a.t === dt || !a.ripples.length && a.t < 0.2) this.ripple(a, a.hx, a.hy);
-      img.setAlpha(ease(p)).setScale(a.sc, a.sc * (0.4 + 0.6 * ease(p)));
+      img.setAlpha(ease(p)).setScale(a.sc, a.sc * UP * (0.4 + 0.6 * ease(p)));
     } else if (a.phase === 'leave') {
       if (a.t === dt) this.ripple(a, a.x, a.y);
-      img.setRotation(p * 0.5).setAlpha(1 - p).setScale(a.sc, a.sc * Math.max(0.05, 1 - p));
+      img.setRotation(p * 0.5).setAlpha(1 - p).setScale(a.sc, a.sc * UP * Math.max(0.05, 1 - p));
     } else {
-      img.setAlpha(1).setScale(a.sc);
+      img.setAlpha(1).setScale(a.sc, a.sc * UP);
       a.x = a.hx + Math.sin(a.t / 2.6) * 6;
       img.setFlipX(Math.cos(a.t / 2.6) < 0);
       a.next -= dt;
@@ -214,13 +216,13 @@ export class Critters {
       a.dx = wx; a.dy = wy;
       img.setFlipX(a.dx < 0);
     }
-    if (a.phase === 'arrive') img.setAlpha(ease(p)).setScale(a.sc, a.sc * (0.2 + 0.8 * ease(p)));
+    if (a.phase === 'arrive') img.setAlpha(ease(p)).setScale(a.sc, a.sc * UP * (0.2 + 0.8 * ease(p)));
     else if (a.phase === 'leave') {
       a.x = a.hx + a.dx * REACH.otter * TS * p; a.y = a.hy + a.dy * REACH.otter * TS * p;
       img.setTexture('otter').setAlpha(1 - p);
       if (p > 0.6 && !a.ripples.length) this.ripple(a, a.x, a.y);
     } else {
-      img.setAlpha(1).setScale(a.sc);
+      img.setAlpha(1).setScale(a.sc, a.sc * UP);
       a.next -= dt;
       if (a.next <= 0) { a.pose = 1 - a.pose; a.next = 0.8 + Math.random() * 1.4; img.setTexture(a.pose ? 'otter_chew' : 'otter'); }
     }
@@ -255,7 +257,7 @@ export class Critters {
     a.next -= dt;
     if (a.next <= -1.1) a.next = 2.5 + Math.random() * 2.5;
     const frame = a.next < 0 ? Math.floor(-a.next * 9) % CRITTER_FRAMES : 0;
-    img.setTexture(`eagle_fly${frame}`).setRotation(head).setPosition(x, y - AIR).setDepth(5e5);
+    img.setTexture(`eagle_fly${frame}`).setRotation(head).setPosition(x, y - lift(AIR)).setDepth(5e5);
     a.shadow!.setTexture(`eagle_fly${frame}`).setRotation(head).setPosition(x + 9, y + 6).setAlpha(img.alpha * 0.2);
   }
 
@@ -263,19 +265,20 @@ export class Critters {
   private owl(a: Animal, p: number, dt: number, px: number) {
     const img = a.img, far = REACH.owl * TS;
     if (a.phase === 'arrive' || a.phase === 'leave') {
-      const sx = a.hx + a.dx * far, sy = a.hy + a.dy * far - 30;
+      const sx = a.hx + a.dx * far, sy = a.hy + a.dy * far - lift(30);
       const e = a.phase === 'arrive' ? ease(p) : 1 - p * p;
       a.x = sx + (a.hx - sx) * e; a.y = sy + (a.hy - sy) * e;
       const head = a.phase === 'arrive' ? Math.atan2(a.hy - sy, a.hx - sx) : Math.atan2(sy - a.hy, sx - a.hx);
       const flying = a.phase === 'leave' || p < 0.9;
-      img.setOrigin(0.5, flying ? 0.5 : 1);
+      // In the air it's seen from above (squashed like the ground); perched it stands up (#86).
+      img.setOrigin(0.5, flying ? 0.5 : 1).setScale(a.sc, a.sc * (flying ? 1 : UP));
       img.setTexture(flying ? `owl_fly${Math.floor(a.t * 5) % CRITTER_FRAMES}` : 'owl').setRotation(flying ? head : 0);
       img.setAlpha(a.phase === 'arrive' ? Math.min(1, a.t / 0.6) : 1 - Math.max(0, p - 0.5) / 0.5);
       img.setPosition(a.x, a.y).setDepth(flying ? 5e5 : a.perchDepth!);
-      a.shadow!.setTexture(img.texture.key).setRotation(img.rotation).setPosition(a.x + 9, a.y + 24).setAlpha(flying ? img.alpha * 0.16 : 0);
+      a.shadow!.setTexture(img.texture.key).setRotation(img.rotation).setPosition(a.x + 9, a.y + lift(24)).setAlpha(flying ? img.alpha * 0.16 : 0);
       return;
     }
-    img.setOrigin(0.5, 1).setRotation(0).setAlpha(1).setPosition(a.hx, a.hy).setDepth(a.perchDepth!);
+    img.setOrigin(0.5, 1).setScale(a.sc, a.sc * UP).setRotation(0).setAlpha(1).setPosition(a.hx, a.hy).setDepth(a.perchDepth!);
     a.shadow!.setAlpha(0);
     img.setFlipX(px < a.hx - 2);
     a.next -= dt;

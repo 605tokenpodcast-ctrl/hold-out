@@ -7,6 +7,7 @@ import Phaser from 'phaser';
 import { OBJ_ART } from './art/sprites';
 import { makePickupTextures } from './art/pickup';
 import { TS } from './textures';
+import { lift as liftPx, stand } from './view';
 import {
   rideAt, medicsAt, flightAt, visitRideAt, visitMedicsAt, decoyAt, TOTAL, INTRO, HEAR, ARRIVE, LEAVE_AT, VISIT_TOTAL, DECOY_SECS,
   type Pickup, type Flight, type RidePose, type MedicPose, type Decoy, type P,
@@ -53,7 +54,7 @@ export class PickupLayer {
   get decoyT() { return this.decoy?.t ?? null; }
 
   private makeMedics() {
-    if (!this.medics.length) this.medics = [0, 1].map(() => this.scene.add.image(0, 0, 'medic_down0').setOrigin(0.5, 1).setScale(1 / OBJ_ART).setVisible(false));
+    if (!this.medics.length) this.medics = [0, 1].map(() => stand(this.scene.add.image(0, 0, 'medic_down0').setOrigin(0.5, 1), 1 / OBJ_ART).setVisible(false));
   }
 
   /** Start the pickup; `done` runs once at the end, or as soon as it's skipped. `t0` picks up from a visit already under way (#99). */
@@ -110,7 +111,7 @@ export class PickupLayer {
     dc.t += dt;
     if (dc.t >= DECOY_SECS) { for (const o of [dc.body, dc.shade, dc.blur]) o.destroy(); this.decoy = null; return; }
     const p = decoyAt(dc.d, dc.you, dc.t);
-    const x = p.x * TS, y = p.y * TS, lift = ALT_PX * 1.6;
+    const x = p.x * TS, y = p.y * TS, lift = liftPx(ALT_PX * 1.6);
     dc.body.setPosition(x, y - lift).setRotation(p.heading);
     dc.shade.setPosition(x + 16, y + 6).setRotation(p.heading);
     const nose = 16.5 * 0.8;
@@ -183,7 +184,7 @@ export class PickupLayer {
   private draw(p: RidePose, bank = 0) {
     if (!this.body || !this.shade) return;
     const x = p.x * TS, y = p.y * TS;
-    const lift = p.alt * ALT_PX, grow = (1 + 0.35 * p.alt) * this.size;
+    const lift = liftPx(p.alt * ALT_PX), grow = (1 + 0.35 * p.alt) * this.size;
     // Banked, a plane seen from above looks narrower across its wings.
     const sx = grow / OBJ_ART, sy = (grow * (1 - 0.35 * bank)) / OBJ_ART;
     this.body.setPosition(x, y - lift).setRotation(p.heading).setScale(sx, sy).setDepth(p.alt > 0.04 ? HIGH : y + 6);

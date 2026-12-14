@@ -14,9 +14,10 @@ export class RadioFx {
   private specks: Phaser.GameObjects.Image[] = [];
   private next = 0;
 
-  constructor(private scene: Phaser.Scene) {
-    this.led = scene.add.image(0, 0, 'led').setScale(1.6 / 2 / OBJ_ART).setTint(0x7dff8a).setBlendMode(Phaser.BlendModes.ADD).setVisible(false);
-    for (let i = 0; i < 6; i++) this.specks.push(scene.add.image(0, 0, 'static').setScale(1 / OBJ_ART).setVisible(false));
+  /** `up`: how much a camera foreshortens up and down undone, for the tilted view (#86). */
+  constructor(private scene: Phaser.Scene, private up = 1) {
+    this.led = scene.add.image(0, 0, 'led').setScale(1.6 / 2 / OBJ_ART, (1.6 / 2 / OBJ_ART) * up).setTint(0x7dff8a).setBlendMode(Phaser.BlendModes.ADD).setVisible(false);
+    for (let i = 0; i < 6; i++) this.specks.push(scene.add.image(0, 0, 'static').setScale(1 / OBJ_ART, up / OBJ_ART).setVisible(false));
   }
 
   /**
@@ -26,7 +27,7 @@ export class RadioFx {
   update(left: number, x: number, y: number, dir: Facing, flip: boolean, depth: number, now: number) {
     if (left <= 0) { this.hide(); return; }
     const [dx, dy] = RADIO_LED[dir];
-    const lx = x + (flip ? -dx : dx), ly = y + dy;
+    const lx = x + (flip ? -dx : dx), ly = y + dy * this.up;
     // Blinks while the line is open.
     this.led.setVisible(Math.floor(now / 160) % 2 === 0).setPosition(lx, ly).setDepth(depth + 1);
     const fizz = left > RADIO_MS - STATIC_MS;
@@ -35,7 +36,7 @@ export class RadioFx {
       for (const s of this.specks) {
         const on = fizz && Math.random() < 0.7;
         s.setVisible(on);
-        if (on) s.setPosition(lx + (Math.random() - 0.3) * 5 * (flip ? -1 : 1), ly - 0.5 - Math.random() * 4).setAlpha(0.35 + Math.random() * 0.6).setDepth(depth + 1);
+        if (on) s.setPosition(lx + (Math.random() - 0.3) * 5 * (flip ? -1 : 1), ly - (0.5 + Math.random() * 4) * this.up).setAlpha(0.35 + Math.random() * 0.6).setDepth(depth + 1);
       }
     }
   }

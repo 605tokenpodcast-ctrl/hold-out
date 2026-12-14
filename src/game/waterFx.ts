@@ -4,6 +4,7 @@
  * reads the sim, never writes it, and uses Math.random / hashXY, never the sim's luck.
  */
 import Phaser from 'phaser';
+import { UP, lift } from './view';
 import type { Game } from '../sim/game';
 import { Tile, isWater } from '../sim/world';
 import { hourOf, iceState } from '../sim/climate';
@@ -59,7 +60,7 @@ export class WaterFx {
       if (p >= 1) { f.img.destroy(); this.fx.splice(this.fx.indexOf(f), 1); continue; }
       if (f.kind === 'ring') f.img.setScale((0.25 + p * 0.75) * f.sx / OBJ_ART).setAlpha(0.85 * (1 - p));
       else if (f.kind === 'rise') f.img.setScale((0.3 + p * 1.5) * f.sx / OBJ_ART).setAlpha(0.7 * (1 - p) * Math.min(1, p * 8));
-      else if (f.kind === 'splash') f.img.setScale((0.5 + p * 0.6) / OBJ_ART).setAlpha(1 - p).setY(f.img.y - dt * 6 * (1 - p));
+      else if (f.kind === 'splash') f.img.setScale((0.5 + p * 0.6) / OBJ_ART, ((0.5 + p * 0.6) * UP) / OBJ_ART).setAlpha(1 - p).setY(f.img.y - lift(dt * 6 * (1 - p)));
       else { f.img.setX(f.img.x + f.vx * dt); f.img.setAlpha(0.6 * Math.sin(p * Math.PI)); }
     }
   }
@@ -87,7 +88,7 @@ export class WaterFx {
         const sx = 0.8 + Math.random() * 0.5;
         this.fx.push({ img: this.scene.add.image(px, py, 'ripple').setDepth(-3).setAlpha(0), t: 0, life: 2.2, kind: 'rise', sx, vx: 0 });
         this.fx.push({ img: this.scene.add.image(px, py, 'ripple').setDepth(-3).setAlpha(0), t: -0.45, life: 2.2, kind: 'rise', sx: sx * 0.7, vx: 0 });
-        this.fx.push({ img: this.scene.add.image(px, py - 2, 'splash').setDepth(-2.9).setAlpha(0), t: 0, life: 0.45, kind: 'splash', sx: 1, vx: 0 });
+        this.fx.push({ img: this.scene.add.image(px, py - lift(2), 'splash').setDepth(-2.9).setAlpha(0), t: 0, life: 0.45, kind: 'splash', sx: 1, vx: 0 });
       }
     }
   }
