@@ -5,6 +5,7 @@
  */
 import Phaser from 'phaser';
 import { FIRE_SIZE, FIRE_TIERS, type FireTier } from '../fire-look';
+import { STAGE_KEY, LOOK_KEY, type ShelterLook } from '../struct-look';
 
 /** Texels per world pixel for sprites. */
 export const OBJ_ART = 4;
@@ -331,7 +332,16 @@ function leanto(c: Ctx) {
   line(c, [[1.5, 13], [0.2, 20]], 'rgba(230,220,200,0.7)', 0.3); line(c, [[28.5, 13], [29.8, 20]], 'rgba(230,220,200,0.7)', 0.3);
 }
 
-function debris(c: Ctx, snowy: boolean) {
+/** Snow, gaps, tarp and lashing for a shelter (#56); a plain boolean is the old snowy/not look. */
+const asLook = (v: boolean | ShelterLook): ShelterLook => (typeof v === 'boolean' ? { snow: v ? 1 : 0, gaps: false, tarp: false, lashed: false } : v);
+/** A small X of lashing cord. */
+function lash(c: Ctx, x: number, y: number, s = 1) {
+  line(c, [[x - s, y - s], [x + s, y + s]], '#d8c79a', 0.45); line(c, [[x + s, y - s], [x - s, y + s]], '#cdb886', 0.45);
+  line(c, [[x - s * 1.2, y], [x + s * 1.2, y]], 'rgba(120,96,60,0.7)', 0.3);
+}
+
+function debris(c: Ctx, v: boolean | ShelterLook) {
+  const look = asLook(v);
   const r = rnd(41);
   shadow(c, 14, 19, 13, 3, 0.32);
   c.beginPath(); c.moveTo(1.5, 19); c.bezierCurveTo(3, 6, 24, 4, 27, 19); c.closePath();
@@ -343,10 +353,28 @@ function debris(c: Ctx, snowy: boolean) {
   }
   line(c, [[5, 9.5], [27, 7]], '#6a4a2e', 1);
   c.beginPath(); c.moveTo(4, 19); c.quadraticCurveTo(6.5, 12.5, 10, 19); c.closePath(); c.fillStyle = '#17150f'; c.fill();
-  if (snowy) { c.beginPath(); c.moveTo(3, 15); c.bezierCurveTo(5, 6, 23, 5, 25.5, 14); c.bezierCurveTo(20, 10.5, 9, 10.5, 3, 15); c.fillStyle = '#eef3f8'; c.fill(); }
+  if (look.gaps) {
+    // Worn thin: holes where the leaf litter has blown off, ribs showing through.
+    const g = rnd(91);
+    for (let k = 0; k < 9; k++) { const x = 11 + g() * 13, y = 9 + g() * 8; line(c, [[x, y], [x + 1.6 + g(), y + 0.6]], '#120f0a', 0.7 + g() * 0.5); }
+    line(c, [[14, 8], [14.5, 15]], 'rgba(110,80,50,0.9)', 0.6); line(c, [[19, 7.6], [19.6, 15.5]], 'rgba(110,80,50,0.9)', 0.6);
+  }
+  if (look.tarp) {
+    c.beginPath(); c.moveTo(4.5, 13.5); c.bezierCurveTo(6, 4.5, 22, 3.8, 24.5, 13); c.bezierCurveTo(19, 10.2, 9, 10.4, 4.5, 13.5);
+    c.fillStyle = tarpColor(c, 4.5, 24.5); c.fill();
+    line(c, [[4.5, 13.5], [3.4, 17.5]], 'rgba(230,220,200,0.7)', 0.3); line(c, [[24.5, 13], [25.8, 17.5]], 'rgba(230,220,200,0.7)', 0.3);
+  }
+  if (look.snow) {
+    // Heavier snow hangs lower and sags in the middle.
+    const d = (look.snow - 1) * 1.6, sag = look.snow === 3 ? 1.2 : 0;
+    c.beginPath(); c.moveTo(3 - d * 0.3, 15 + d); c.bezierCurveTo(5, 6 + sag, 23, 5 + sag, 25.5 + d * 0.3, 14 + d); c.bezierCurveTo(20, 10.5 + d, 9, 10.5 + d, 3 - d * 0.3, 15 + d); c.fillStyle = '#eef3f8'; c.fill();
+    if (look.snow >= 2) line(c, [[4, 14.6 + d], [9, 11 + d], [20, 11 + d], [24.6, 13.8 + d]], 'rgba(160,180,205,0.7)', 0.4);
+  }
+  if (look.lashed) { lash(c, 4, 17.6); lash(c, 25.2, 17); lash(c, 15.5, 7.4, 0.8); }
 }
 
-function aframe(c: Ctx, snowy: boolean) {
+function aframe(c: Ctx, v: boolean | ShelterLook) {
+  const look = asLook(v);
   const r = rnd(43);
   shadow(c, 16, 29, 15, 3.4, 0.34);
   const apex: Pt = [16, 3], L: Pt = [1.5, 29], R: Pt = [30.5, 29];
@@ -360,19 +388,36 @@ function aframe(c: Ctx, snowy: boolean) {
       line(c, [[x, y], [x + (x < 16 ? -1.6 : 1.6), y + 1.8]], ['#5e8a44', '#2d4d25', '#7a9a55', '#3f6a33'][k % 4], 0.6);
     }
   }
+  if (look.gaps) {
+    // Worn: dark slits where the boughs have slipped.
+    const g = rnd(97);
+    for (let k = 0; k < 10; k++) {
+      const y = 8 + g() * 18, half = ((y - 3) / 26) * 13, x = 16 - half + g() * half * 2;
+      line(c, [[x, y], [x + (x < 16 ? -1.8 : 1.8), y + 1.4]], '#0b0a07', 0.8 + g() * 0.4);
+    }
+  }
+  if (look.tarp) {
+    poly(c, [[16, 3.6], [26.5, 21.5], [5.5, 21.5]], tarpColor(c, 5.5, 26.5));
+    for (let k = 1; k < 4; k++) line(c, [[16 - k * 2.6, 3.6 + k * 4.5], [16 + k * 2.6, 3.6 + k * 4.5]], 'rgba(255,255,255,0.08)', 0.4);
+    line(c, [[5.5, 21.5], [4, 28]], 'rgba(230,220,200,0.7)', 0.3); line(c, [[26.5, 21.5], [28, 28]], 'rgba(230,220,200,0.7)', 0.3);
+  }
   // Log rafters crossing at the top, and the ridge pole.
   line(c, [[16, 3], [1, 29.5]], '#6a4a2e', 1.3); line(c, [[16, 3], [31, 29.5]], '#5a3d25', 1.3);
   line(c, [[13.5, 0.8], [18.5, 5.4]], '#7a5636', 1.1); line(c, [[18.5, 0.8], [13.5, 5.4]], '#6a4a2e', 1.1);
   // The low doorway.
   c.beginPath(); c.moveTo(11, 29); c.lineTo(16, 17.5); c.lineTo(21, 29); c.closePath(); c.fillStyle = '#120f0b'; c.fill();
   line(c, [[11, 29], [16, 17.5], [21, 29]], 'rgba(90,64,40,0.8)', 0.6);
-  if (snowy) {
-    poly(c, [[16, 3.4], [23.5, 16], [20, 14.5], [16, 15.8], [12, 14.2], [8.5, 16]], '#f2f6fa');
-    line(c, [[8.6, 16], [12, 14.2], [16, 15.8], [20, 14.5], [23.5, 16]], 'rgba(160,180,205,0.8)', 0.4);
+  if (look.snow) {
+    // Heavier snow reaches further down the roof; at its worst the slopes bow under it.
+    const d = (look.snow - 1) * 3.2, x = 7.5 * (16 + d - 3) / 13, sag = look.snow === 3 ? 1 : 0;
+    poly(c, [[16, 3.4], [16 + x + 0.5, 16 + d], [20 + d * 0.3, 14.5 + d + sag], [16, 15.8 + d + sag * 1.6], [12 - d * 0.3, 14.2 + d + sag], [16 - x - 0.5, 16 + d]], '#f2f6fa');
+    line(c, [[16 - x - 0.4, 16 + d], [12 - d * 0.3, 14.2 + d + sag], [16, 15.8 + d + sag * 1.6], [20 + d * 0.3, 14.5 + d + sag], [16 + x + 0.4, 16 + d]], 'rgba(160,180,205,0.8)', 0.4);
   }
+  if (look.lashed) { lash(c, 3, 27.6); lash(c, 29, 27.6); lash(c, 16, 3.4, 0.9); }
 }
 
-function cabin(c: Ctx, snowy: boolean) {
+function cabin(c: Ctx, v: boolean | ShelterLook) {
+  const look = asLook(v);
   shadow(c, 21, 37, 20, 3.6, 0.36);
   // Front wall of stacked logs.
   const wallTop = 17, wallBot = 37;
@@ -383,8 +428,12 @@ function cabin(c: Ctx, snowy: boolean) {
   }
   // Log ends at the corners.
   for (let y = wallTop + 1.2; y < wallBot; y += 2.5) { circle(c, 2.6, y, 1.3, '#c2a070'); circle(c, 39.4, y, 1.3, '#a88658'); circle(c, 2.6, y, 0.5, '#8a6a44'); circle(c, 39.4, y, 0.5, '#7a5a38'); }
-  // Moss chinking lines.
+  // Moss chinking lines; worn, it has fallen out in places and dark gaps show between the logs.
   for (let y = wallTop + 2.5; y < wallBot; y += 2.5) line(c, [[3.5, y], [38.5, y]], 'rgba(90,110,60,0.55)', 0.35);
+  if (look.gaps) {
+    const g = rnd(93);
+    for (let k = 0; k < 9; k++) { const y = wallTop + 2.5 * (1 + Math.floor(g() * 7)), x = 4 + g() * 30; line(c, [[x, y], [x + 2 + g() * 3, y]], '#0e0a06', 0.7); }
+  }
   // Door and window.
   rrect(c, 9, 24.5, 7.5, 12.5, 0.6, sideLit(c, 9, 16.5, '#6e4e30', '#3a2717'));
   for (let k = 1; k < 4; k++) line(c, [[9 + k * 1.9, 25], [9 + k * 1.9, 36.6]], 'rgba(0,0,0,0.25)', 0.3);
@@ -400,11 +449,19 @@ function cabin(c: Ctx, snowy: boolean) {
   for (let k = 0; k < 13; k++) { const x = 1.5 + k * 3.2; line(c, [[x + 0.2, 18.2], [6 + (x - 1.5) * (30 / 39), 4.4]], 'rgba(20,14,8,0.35)', 0.35); }
   line(c, [[0, 18.6], [42, 18.6]], '#2a1e13', 0.9);
   line(c, [[6, 4], [36, 4]], '#7a6048', 0.9);
-  if (snowy) {
-    c.beginPath(); c.moveTo(0.4, 17.6); c.lineTo(6, 3.4); c.lineTo(36, 3.4); c.lineTo(41.6, 17.6);
-    for (let k = 0; k <= 12; k++) c.lineTo(41.6 - k * 3.43, 16.6 + (k % 2) * 1.3);
-    c.closePath(); c.fillStyle = sideLit(c, 0, 42, '#f7fafd', '#c2d0e2'); c.fill();
+  if (look.tarp) {
+    poly(c, [[1.6, 17.4], [6.6, 4.6], [35.4, 4.6], [40.4, 17.4]], tarpColor(c, 1.6, 40.4));
+    for (let k = 1; k < 4; k++) line(c, [[1.6 + k * 1.25, 17.4 - k * 3.2], [40.4 - k * 1.25, 17.4 - k * 3.2]], 'rgba(255,255,255,0.08)', 0.4);
   }
+  if (look.snow) {
+    // Thicker snow on the roof, hanging over the eave, with icicles when it's heavy.
+    const d = (look.snow - 1) * 1.3;
+    c.beginPath(); c.moveTo(0.4 - d * 0.4, 17.6 + d); c.lineTo(6, 3.4 - d * 0.6); c.lineTo(36, 3.4 - d * 0.6); c.lineTo(41.6 + d * 0.4, 17.6 + d);
+    for (let k = 0; k <= 12; k++) c.lineTo(41.6 - k * 3.43, 16.6 + d + (k % 2) * 1.3);
+    c.closePath(); c.fillStyle = sideLit(c, 0, 42, '#f7fafd', '#c2d0e2'); c.fill();
+    if (look.snow === 3) for (let k = 0; k < 9; k++) { const x = 3 + k * 4.3; poly(c, [[x - 0.5, 18.6 + d], [x + 0.5, 18.6 + d], [x, 20.6 + d + (k % 3) * 0.8]], 'rgba(214,232,244,0.9)'); }
+  }
+  if (look.lashed) { lash(c, 1.4, 17.6); lash(c, 40.6, 17.6); }
   // Stone chimney.
   rrect(c, 31, 0, 4.6, 9, 0.5, sideLit(c, 31, 35.6, '#9a958c', '#56524c'));
   for (let k = 0; k < 4; k++) line(c, [[31, 2 + k * 2], [35.6, 2 + k * 2]], 'rgba(40,38,34,0.5)', 0.3);
@@ -430,19 +487,98 @@ function cache(c: Ctx) {
   for (let k = 0; k < 5; k++) { const t = 0.15 + k * 0.17; line(c, [[5 + 3 * t, 27 - 16 * t], [7 + 3 * t, 27 - 16 * t]], '#6a4a2e', 0.45); }
 }
 
-function snare(c: Ctx) {
+/**
+ * A shelter going up, or what's left after a storm (#56): its frame, with the walls and roof
+ * built up from the ground to the stage reached (poles only, half-walled, nearly roofed).
+ */
+function staged(c: Ctx, type: 'leanto' | 'debris' | 'aframe' | 'cabin', stage: number) {
+  const [w, h] = SHELTER_SIZE[type];
+  const frac = [0.22, 0.5, 0.8][stage];
+  const pole = (a: Pt, b: Pt, wd = 1) => line(c, [a, b], '#7a5636', wd);
+  c.save(); c.beginPath(); c.rect(0, h * (1 - frac), w, h * frac); c.clip();
+  if (type === 'leanto') leanto(c); else if (type === 'debris') debris(c, false); else if (type === 'aframe') aframe(c, false); else cabin(c, false);
+  c.restore();
+  // The frame stands above the work done so far.
+  if (type === 'leanto') { pole([3.5, 23], [3.5, 12], 1.1); pole([26.5, 23], [26.5, 12], 1.1); pole([1, 12.6], [29, 12.6], 1.2); }
+  else if (type === 'debris') { pole([3, 19], [27, 7], 1); for (const x of [8, 13, 18, 23]) pole([x, 7 + (27 - x) * 0.5], [x - 1.5, 19], 0.55); }
+  else if (type === 'aframe') { pole([16, 3], [1, 29.5], 1.3); pole([16, 3], [31, 29.5], 1.3); pole([13.5, 0.8], [18.5, 5.4], 1.1); pole([18.5, 0.8], [13.5, 5.4], 1.1); }
+  else if (stage === 2) { for (let k = 0; k < 7; k++) pole([2 + k * 6.3, 18.5], [6 + k * 5, 4], 0.7); pole([6, 4], [36, 4], 0.9); }
+  // Cut material waiting on the ground.
+  const g = rnd(61 + stage);
+  for (let k = 0; k < 3 - stage; k++) { const x = 2 + g() * (w - 8), y = h - 1 - g() * 1.5; line(c, [[x, y], [x + 5 + g() * 3, y - 0.4]], k % 2 ? '#7a5636' : '#8a6440', 0.9); }
+}
+const SHELTER_SIZE = { leanto: [30, 24], debris: [28, 20], aframe: [32, 30], cabin: [42, 38] } as const;
+
+/** Makes a shelter's look or build-stage texture the first time it's needed (#56). */
+export function ensureStructTexture(scene: Phaser.Scene, key: string) {
+  if (scene.textures.exists(key)) return;
+  let m = STAGE_KEY.exec(key);
+  if (m) {
+    const type = m[1] as keyof typeof SHELTER_SIZE, [w, h] = SHELTER_SIZE[type];
+    make(scene, key, w, h, (c) => staged(c, type, +m![2]));
+    return;
+  }
+  m = LOOK_KEY.exec(key);
+  if (m) {
+    const type = m[1] as 'debris' | 'aframe' | 'cabin', [w, h] = SHELTER_SIZE[type];
+    const look: ShelterLook = { snow: +m[2] as ShelterLook['snow'], gaps: m[3] === '1', tarp: m[4] === '1', lashed: m[5] === '1' };
+    make(scene, key, w, h, (c) => (type === 'debris' ? debris(c, look) : type === 'aframe' ? aframe(c, look) : cabin(c, look)));
+  }
+}
+
+/** #57: 'set' (as before), 'bait' (a scrap at the loop), 'lost' (wire snapped, stick knocked flat, scuffed ground and fur). */
+function snare(c: Ctx, look: 'set' | 'bait' | 'lost' = 'set') {
+  if (look === 'lost') {
+    // Scuffed, churned ground, a tuft of fur, the stick down and the wire snapped and kinked.
+    ellipse(c, 7.5, 12, 5.6, 2.6, 'rgba(70,52,34,0.45)');
+    for (const [x, y] of [[4, 11], [10.5, 13.4], [6.5, 14], [11.8, 10.6]] as const) ellipse(c, x, y, 0.9, 0.5, 'rgba(50,36,22,0.6)');
+    c.save(); c.translate(8, 12.6); c.rotate(-1.35);
+    rrect(c, -0.7, -5.8, 1.4, 11.5, 0.5, sideLit(c, -0.7, 0.7, '#5a4230', '#2a1e14'));
+    c.restore();
+    poly(c, [[2.6, 13.6], [6.2, 14.6], [5.4, 15.4], [2.2, 14.6]], sideLit(c, 2.2, 6.2, '#ff9a3a', '#b84616'));
+    c.strokeStyle = '#cfcfcf'; c.lineWidth = 0.4;
+    c.beginPath(); c.moveTo(9.2, 12.2); c.lineTo(10.6, 11.1); c.lineTo(10.2, 10.2); c.lineTo(11.6, 9.4); c.stroke();
+    c.beginPath(); c.moveTo(12.6, 13.6); c.lineTo(11.8, 12.6); c.stroke();
+    for (let k = 0; k < 5; k++) line(c, [[11 + k * 0.4, 14.6], [11.4 + k * 0.5, 13.4 - (k % 2) * 0.4]], k % 2 ? '#b9a58a' : '#8c7660', 0.35);
+    return;
+  }
   shadow(c, 6, 15, 4, 1.2, 0.25);
   rrect(c, 4.2, 3, 1.4, 12.5, 0.5, sideLit(c, 4.2, 5.6, '#5a4230', '#2a1e14'));
   poly(c, [[5.5, 3], [12, 3.6], [11, 5.2], [12.4, 6.6], [5.5, 6]], sideLit(c, 5.5, 12, '#ff9a3a', '#d4551a'));
   c.strokeStyle = '#dcdcdc'; c.lineWidth = 0.4; c.beginPath(); c.ellipse(9.5, 12.5, 2.4, 1.9, 0, 0, Math.PI * 2); c.stroke();
   line(c, [[5.5, 12], [7.2, 12.4]], '#dcdcdc', 0.4);
+  if (look === 'bait') {
+    // A scrap of bait pegged just past the loop.
+    ellipse(c, 12.6, 13.4, 1.2, 0.8, sideLit(c, 11.4, 13.8, '#c0584a', '#7a2a22'));
+    ellipse(c, 12.3, 13.1, 0.45, 0.25, 'rgba(255,220,200,0.6)');
+  }
 }
 
-function gillnet(c: Ctx) {
-  line(c, [[1, 5], [19, 5]], 'rgba(230,226,210,0.85)', 0.4);
-  c.strokeStyle = 'rgba(220,214,190,0.35)'; c.lineWidth = 0.25;
-  for (let x = 1.5; x < 19; x += 1.6) { c.beginPath(); c.moveTo(x, 5); c.lineTo(x + 0.8, 9); c.moveTo(x + 1.6, 5); c.lineTo(x + 0.8, 9); c.stroke(); }
-  for (const x of [1, 5.5, 10, 14.5, 19]) { ellipse(c, x, 5, 1.1, 0.8, x === 1 || x === 19 ? '#d9442e' : '#f2efe6'); ellipse(c, x - 0.3, 4.7, 0.4, 0.25, 'rgba(255,255,255,0.7)'); }
+/**
+ * The gill net's float line. #57: foul 1..2 rides lower and greener with weed trailing off it;
+ * iced shows the floats locked in the ice and the net as a dark streak under it.
+ */
+function gillnet(c: Ctx, foul = 0, iced = false) {
+  if (iced) {
+    line(c, [[1, 6.4], [19, 6.4]], 'rgba(40,52,62,0.45)', 2.2);
+    line(c, [[1, 6.2], [19, 6.2]], 'rgba(30,40,50,0.35)', 0.8);
+    for (const x of [1, 5.5, 10, 14.5, 19]) {
+      ellipse(c, x, 5.9, 1.7, 0.8, 'rgba(210,226,236,0.45)'); // frozen in: a rim of ice round each
+      ellipse(c, x, 5.6, 1.15, 0.55, x === 1 || x === 19 ? 'rgba(200,80,60,0.75)' : 'rgba(228,232,232,0.8)');
+    }
+    return;
+  }
+  const sink = foul * 0.45;
+  line(c, [[1, 5 + sink], [19, 5 + sink]], foul ? 'rgba(170,176,130,0.85)' : 'rgba(230,226,210,0.85)', 0.4);
+  c.strokeStyle = foul ? 'rgba(150,160,110,0.45)' : 'rgba(220,214,190,0.35)'; c.lineWidth = 0.25;
+  for (let x = 1.5; x < 19; x += 1.6) { c.beginPath(); c.moveTo(x, 5 + sink); c.lineTo(x + 0.8, 9); c.moveTo(x + 1.6, 5 + sink); c.lineTo(x + 0.8, 9); c.stroke(); }
+  for (const x of [1, 5.5, 10, 14.5, 19]) {
+    const cap = x === 1 || x === 19;
+    ellipse(c, x, 5 + sink, 1.1, 0.8 - foul * 0.15, foul >= 2 ? (cap ? '#8a5a36' : '#a8a476') : foul ? (cap ? '#b8503a' : '#d6d6bc') : cap ? '#d9442e' : '#f2efe6');
+    if (!foul) ellipse(c, x - 0.3, 4.7, 0.4, 0.25, 'rgba(255,255,255,0.7)');
+    // Weed and slime streaming off the floats.
+    for (let k = 0; k < foul * 2; k++) line(c, [[x + 0.4, 5.3 + sink], [x + 1.4 + k * 0.7, 6 + sink + k * 0.5], [x + 2.2 + k, 6.2 + sink + k * 0.6]], k % 2 ? 'rgba(84,110,52,0.8)' : 'rgba(110,128,62,0.75)', 0.45);
+  }
 }
 
 function frame(c: Ctx) {
@@ -573,15 +709,17 @@ export function makeSprites(scene: Phaser.Scene) {
   make(scene, 'campfire_out', 20, 18, (c) => campfire(c, 'out'));
   make(scene, 'leanto', 30, 24, leanto);
   make(scene, 'debris', 28, 20, (c) => debris(c, false));
-  make(scene, 'debris_snow', 28, 20, (c) => debris(c, true));
   make(scene, 'aframe', 32, 30, (c) => aframe(c, false));
-  make(scene, 'aframe_snow', 32, 30, (c) => aframe(c, true));
   make(scene, 'cabin', 42, 38, (c) => cabin(c, false));
-  make(scene, 'cabin_snow', 42, 38, (c) => cabin(c, true));
   make(scene, 'rack', 18, 18, rack);
   make(scene, 'cache', 18, 28, cache);
-  make(scene, 'snare', 14, 16, snare);
-  make(scene, 'gillnet', 20, 10, gillnet);
+  make(scene, 'snare', 14, 16, (c) => snare(c));
+  make(scene, 'snare_bait', 14, 16, (c) => snare(c, 'bait'));
+  make(scene, 'snare_lost', 14, 16, (c) => snare(c, 'lost'));
+  make(scene, 'gillnet', 20, 10, (c) => gillnet(c));
+  make(scene, 'gillnet_foul1', 20, 10, (c) => gillnet(c, 1));
+  make(scene, 'gillnet_foul2', 20, 10, (c) => gillnet(c, 2));
+  make(scene, 'gillnet_ice', 20, 10, (c) => gillnet(c, 0, true));
   make(scene, 'frame', 18, 18, frame);
   make(scene, 'tipup', 14, 16, (c) => tipup(c, false));
   make(scene, 'tipup_flag', 14, 16, (c) => tipup(c, true));

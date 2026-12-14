@@ -5,7 +5,8 @@ import type { Structure } from '../sim/state';
 import { walkFrame, GAME_MIN_PER_SEC } from '../sim/move';
 import { darkness, iceState, snowCover, dayOf, hourOf } from '../sim/climate';
 import { TS, view } from './textures';
-import { makeSprites, OBJ_ART, TREE_VARIANTS, WALK_FRAMES, FLAME_FRAMES, type Facing } from './art/sprites';
+import { makeSprites, ensureStructTexture, OBJ_ART, TREE_VARIANTS, WALK_FRAMES, FLAME_FRAMES, type Facing } from './art/sprites';
+import { structKey } from './struct-look';
 import { hashXY } from './art/noise';
 import { GroundLayer } from './groundLayer';
 import { groundLookFor } from './art/ground';
@@ -223,8 +224,9 @@ export class WorldScene extends Phaser.Scene {
 
   /** What the camp looks like: flames, coals or cold ash per fire, and whether a kill is lying out. */
   campLook(): string {
-    const s = this.game2.s;
-    return s.structures.map((st) => (st.type === 'campfire' ? fireKey(st.fuel, st.coals) : st.type === 'tipup' && this.game2.tipupFlag(st) ? 't' : '-')).join('') + (s.carcass ? `k${s.carcass.x},${s.carcass.y}` : '');
+    const g = this.game2, s = g.s, cover = snowCover(g.day);
+    // #56/#57: wear, snow, tarp, lashing, build stage, bait, a lost snare and a fouled or frozen net redraw too.
+    return s.structures.map((st) => (st.type === 'campfire' ? fireKey(st.fuel, st.coals) : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-')).join(',') + (s.carcass ? `k${s.carcass.x},${s.carcass.y}` : '');
   }
 
   drawStructures() {
@@ -232,14 +234,15 @@ export class WorldScene extends Phaser.Scene {
     this.fires = [];
     this.structImgs = [];
     const g = this.game2;
-    const snowy = snowCover(g.day) > 0.4;
+    const cover = snowCover(g.day);
     const wind = g.climate.weather === 'blizzard' ? -30 : g.climate.weather === 'wind' ? -18 : -5;
     for (const st of g.s.structures) {
       let key: string = st.type;
-      if (!st.built) key = 'frame';
+      const look = structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st));
+      if (look) { key = look; ensureStructTexture(this, key); }
+      else if (!st.built) key = 'frame';
       else if (st.type === 'campfire') key = st.fuel > 0 ? `fire${fireTier(st.fuel)}_0` : coalStep(st.coals) ? `coals${coalStep(st.coals)}` : 'campfire_out';
       else if (st.type === 'tipup') key = g.tipupFlag(st) ? 'tipup_flag' : 'tipup';
-      else if (snowy && (st.type === 'debris' || st.type === 'aframe' || st.type === 'cabin')) key = `${st.type}_snow`;
       const bx = st.x * TS + TS / 2, by = st.y * TS + TS;
       const img = this.add.image(bx, by, key).setOrigin(0.5, 1).setScale(1 / OBJ_ART);
       img.setDepth(by - (st.type === 'gillnet' ? 20 : 0));
