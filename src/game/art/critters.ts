@@ -1,0 +1,232 @@
+/**
+ * The animals you can spot with the camera, and the prints they leave. Same style as sprites.ts:
+ * smooth canvas shapes at OBJ_ART texels per world pixel, lit from the upper left, all original.
+ * Ground animals face right with their feet on the bottom edge; flip the image to face left.
+ * Flying birds are seen from above, heading right; rotate the image to the heading.
+ */
+import Phaser from 'phaser';
+import { make, shadow, poly, circle, ellipse, line, rrect, sideLit, radial, type Ctx } from './sprites';
+
+/** Walk or trot frames for the moose and fox; wing frames for birds in flight. */
+export const CRITTER_FRAMES = 4;
+
+// ---------------------------------------------------------------- Moose (a cow: no antlers)
+
+function moose(c: Ctx, f: number, stand: boolean) {
+  const feet = 27;
+  shadow(c, 16, feet - 0.4, 12.5, 2.4, 0.36);
+  // Legs: long and pale below the knee. Walking swings each pair the opposite way.
+  const sw = stand ? [0, 0, 0, 0] : [[1.6, -1.6, -1.2, 1.2], [0.6, -0.6, -0.4, 0.4], [-1.6, 1.6, 1.2, -1.2], [-0.6, 0.6, 0.4, -0.4]][f];
+  const legs: [number, number, string][] = [[8.6, sw[0], '#2a1e16'], [21.4, sw[2], '#2a1e16'], [10.8, sw[1], '#3a2a1e'], [23.6, sw[3], '#3a2a1e']];
+  for (const [x, s, top] of legs) {
+    line(c, [[x, 16], [x + s * 0.3, 21]], top, 2.1);
+    line(c, [[x + s * 0.3, 21], [x + s, feet - 0.8]], '#9a8c78', 1.4);
+    ellipse(c, x + s, feet - 0.6, 1.1, 0.6, '#2a221c');
+  }
+  // Barrel and the shoulder hump.
+  ellipse(c, 15.2, 14, 9.6, 5.2, sideLit(c, 6, 25, '#5c4434', '#22180f', '#3e2c20'));
+  ellipse(c, 20.4, 10.6, 4.8, 3.8, sideLit(c, 16, 25, '#5a4232', '#2a1d15'));
+  ellipse(c, 14, 10.2, 7, 1.4, 'rgba(255,235,210,0.08)');
+  // Short tail.
+  ellipse(c, 6.2, 12.2, 0.7, 1.2, '#2a1d15', 0.3);
+  // Neck down to the long head and its heavy nose, the bell hanging under the throat.
+  poly(c, [[21, 8.6], [25.6, 10], [27.4, 13.6], [23.2, 16.4], [20.6, 14]], sideLit(c, 20, 28, '#4e3a2c', '#2a1d15'));
+  c.save(); c.translate(27.6, 14.4); c.rotate(0.55);
+  ellipse(c, 0, 0, 3.6, 1.9, sideLit(c, -3.6, 3.6, '#5a4434', '#2e2018'));
+  ellipse(c, 2.8, 0.2, 1.9, 1.7, '#3a2a20');
+  c.restore();
+  circle(c, 30, 16.6, 0.35, '#120c08'); // nostril
+  line(c, [[25.4, 16.2], [25, 19.4]], '#2a1d15', 0.9); // bell
+  circle(c, 25.6, 12.4, 0.4, '#0e0a08'); // eye
+  // Ears.
+  ellipse(c, 24.6, 9.2, 1.8, 0.8, '#3e2e22', -0.7);
+  ellipse(c, 23.6, 9.6, 1.6, 0.7, '#2e2018', -0.9);
+}
+
+// ---------------------------------------------------------------- Red fox
+
+function fox(c: Ctx, f: number, pose: 'trot' | 'stand' | 'look') {
+  const feet = 12.6;
+  shadow(c, 10, feet - 0.3, 7.6, 1.4, 0.32);
+  const sw = pose !== 'trot' ? [0, 0] : [[1.4, -1.4], [0.5, -0.5], [-1.4, 1.4], [-0.5, 0.5]][f];
+  for (const [x, s] of [[5.2, sw[0]], [13.4, sw[1]], [6.6, -sw[0]], [14.6, -sw[1]]] as [number, number][]) line(c, [[x, 8], [x + s, feet - 0.5]], '#2a1812', 0.9);
+  // Brush of a tail, white at the tip.
+  c.save(); c.translate(3.8, 7.6); c.rotate(0.5);
+  ellipse(c, -1.6, 0, 3.4, 1.5, sideLit(c, -5, 2, '#d8762e', '#9a4418'));
+  ellipse(c, -4.4, 0.1, 1.1, 1, '#f4efe6');
+  c.restore();
+  // Body, with a pale belly.
+  ellipse(c, 9.6, 7, 5.2, 2.5, sideLit(c, 4, 15, '#ec8a3e', '#a8481a', '#cf6a2a'));
+  ellipse(c, 10, 8.4, 3.6, 0.9, 'rgba(250,240,228,0.8)');
+  if (pose === 'look') {
+    // Head turned to you: both ears up, white muzzle.
+    circle(c, 15.6, 5, 2.5, radial(c, 15.6, 5, 2.5, '#f09048', '#b0501e'));
+    poly(c, [[13.6, 3.6], [14, 0.6], [15.2, 3]], '#c05a22'); poly(c, [[17.6, 3.6], [17.2, 0.6], [16, 3]], '#a8481a');
+    poly(c, [[14.2, 2.6], [14.1, 1.2], [14.6, 2.4]], '#2a1812'); poly(c, [[17, 2.6], [17.1, 1.2], [16.6, 2.4]], '#2a1812');
+    ellipse(c, 15.6, 6.4, 1.5, 1.2, '#f6efe4');
+    circle(c, 15.6, 6.9, 0.45, '#1a100c');
+    circle(c, 14.7, 4.6, 0.38, '#1a100c'); circle(c, 16.5, 4.6, 0.38, '#1a100c');
+    return;
+  }
+  circle(c, 15.6, 5.2, 2.2, radial(c, 15.6, 5.2, 2.2, '#f09048', '#b0501e'));
+  poly(c, [[16.6, 4.8], [19.2, 5.9], [16.6, 6.8]], '#d8722e');
+  ellipse(c, 16.4, 6.6, 1.5, 0.6, '#f6efe4');
+  circle(c, 19, 5.9, 0.4, '#1a100c');
+  poly(c, [[14.2, 3.6], [14.6, 0.8], [15.8, 3.2]], '#b0501e'); poly(c, [[15.4, 3.4], [16.4, 1], [16.8, 3.6]], '#c86226');
+  circle(c, 16.6, 4.5, 0.32, '#1a100c');
+}
+
+// ---------------------------------------------------------------- Snowshoe hare, in its winter coat
+
+function hare(c: Ctx, hop: number) {
+  const feet = 10.6;
+  shadow(c, 6, feet - 0.3, 4.4, 1.1, 0.3);
+  const white = (x0: number, x1: number) => sideLit(c, x0, x1, '#ffffff', '#c6cfdc', '#eef2f6');
+  if (hop) {
+    // Mid-bound: stretched out, ears laid back.
+    ellipse(c, 5.6, 6.4, 4.75, 2.55, 'rgba(112,124,146,0.6)', -0.15); circle(c, 9.4, 4.6, 2.15, 'rgba(112,124,146,0.6)');
+    ellipse(c, 5.6, 6.4, 4.4, 2.2, white(1, 10), -0.15);
+    ellipse(c, 2, 8.4, 2.4, 0.6, '#dcd6ca', 0.4);
+    circle(c, 9.4, 4.6, 1.8, white(7.6, 11.2));
+    ellipse(c, 7.2, 3.2, 2.6, 0.6, white(5, 9.6), -0.25);
+    circle(c, 4.8, 3.8, 0.5, '#3a3030'); // dark ear tip
+    circle(c, 10.2, 4.3, 0.35, '#1a1414');
+    return;
+  }
+  // A grey rim so a white hare still reads against white snow.
+  const rim = 'rgba(112,124,146,0.6)';
+  ellipse(c, 5.4, 7.6, 3.95, 3.15, rim); circle(c, 8.6, 5.2, 2.25, rim);
+  ellipse(c, 7.8, 2.2, 1, 2.4, rim, -0.25); ellipse(c, 8.8, 2.4, 0.9, 2.2, rim, 0.1);
+  ellipse(c, 5.4, 7.6, 3.6, 2.8, white(1.8, 9));
+  ellipse(c, 4, 8.2, 2.4, 2.2, white(1.6, 6.4));
+  ellipse(c, 5, 10, 2.4, 0.6, '#e2dccf');
+  circle(c, 8.6, 5.2, 1.9, white(6.7, 10.5));
+  ellipse(c, 7.8, 2.2, 0.7, 2.1, white(7, 8.6), -0.25);
+  ellipse(c, 8.8, 2.4, 0.6, 1.9, white(8.2, 9.6), 0.1);
+  circle(c, 7.4, 0.5, 0.5, '#3a3030'); circle(c, 9, 0.7, 0.45, '#3a3030');
+  circle(c, 9.4, 4.9, 0.38, '#1a1414');
+  circle(c, 10.4, 5.6, 0.3, '#c89a9a');
+}
+
+// ---------------------------------------------------------------- Loon, swimming
+
+function loon(c: Ctx) {
+  const wl = 6.4;
+  ellipse(c, 8.6, wl + 0.2, 8, 1.2, 'rgba(255,255,255,0.18)');
+  ellipse(c, 8.4, wl - 1, 6.6, 2.2, sideLit(c, 2, 15, '#2a3036', '#0c0f12'));
+  // The white chequers on its back.
+  c.fillStyle = 'rgba(240,244,248,0.85)';
+  for (let row = 0; row < 2; row++) for (let i = 0; i < 6 - row; i++) c.fillRect(4.4 + i * 1.5 + row * 0.7, wl - 2.4 + row * 1, 0.55, 0.45);
+  ellipse(c, 2.4, wl - 1.2, 1.6, 0.8, '#0c0f12', 0.3); // tail
+  // Neck with its white necklace, then the head and dagger bill.
+  poly(c, [[12.6, wl - 2.4], [14.2, 2.8], [15.4, 3.4], [14.6, wl - 1.4]], '#111518');
+  line(c, [[13.4, 4.4], [14.6, 4.2]], 'rgba(240,244,248,0.9)', 0.35); line(c, [[13.6, 4.9], [14.8, 4.7]], 'rgba(240,244,248,0.9)', 0.3);
+  ellipse(c, 15, 2.8, 1.9, 1.4, radial(c, 15, 2.8, 1.9, '#24342e', '#0a0e0c'));
+  poly(c, [[16.4, 2.6], [19, 3.1], [16.4, 3.5]], '#2a2e32');
+  circle(c, 15.5, 2.5, 0.38, '#b0201a');
+}
+
+// ---------------------------------------------------------------- River otter
+
+function otter(c: Ctx, chew: boolean) {
+  const base = 7.6;
+  shadow(c, 9, base - 0.2, 8, 1.3, 0.3);
+  const fur = (x0: number, x1: number) => sideLit(c, x0, x1, '#7a5636', '#33220f', '#5a3e26');
+  poly(c, [[4, 4.6], [0.2, 6.8], [0.6, 7.2], [4.4, 6.4]], fur(0, 5)); // tail
+  rrect(c, 3, 3.2, 11.6, 3.8, 1.9, fur(3, 15));
+  ellipse(c, 9, 6, 4.2, 0.8, 'rgba(210,180,140,0.35)');
+  for (const x of [4.6, 12.2]) ellipse(c, x, base - 0.5, 1.1, 0.6, '#2a1c10');
+  const hy = chew ? 4.8 : 3.8;
+  circle(c, 15.2, hy, 2, fur(13.2, 17.2));
+  ellipse(c, 16.6, hy + 0.5, 1.2, 0.9, '#b49270');
+  circle(c, 17.4, hy + 0.2, 0.36, '#140c06');
+  circle(c, 15.6, hy - 0.6, 0.32, '#140c06');
+  circle(c, 14.2, hy - 1.6, 0.5, '#4a3220');
+  line(c, [[16.8, hy + 0.6], [18.6, hy + 0.2]], 'rgba(230,220,200,0.6)', 0.15); line(c, [[16.8, hy + 0.8], [18.6, hy + 1.1]], 'rgba(230,220,200,0.6)', 0.15);
+  if (chew) { ellipse(c, 16.8, hy + 2, 1.8, 0.6, sideLit(c, 15, 18.6, '#dfe6ea', '#7a8a94'), 0.2); circle(c, 13.6, 6.4, 0.6, '#2a1c10'); }
+}
+
+// ---------------------------------------------------------------- Birds in flight, seen from above
+
+/** span: 1 = wings flat out (gliding), smaller = mid-beat. */
+function eagleTop(c: Ctx, span: number) {
+  const cy = 15, half = 13.5 * span;
+  const wing = sideLit(c, 6, 18, '#5a4230', '#2a1c12', '#3e2c1e');
+  for (const s of [-1, 1]) {
+    poly(c, [[8, cy + s * 1.4], [10.5, cy + s * (half * 0.55)], [9.6, cy + s * half], [12.2, cy + s * (half - 0.4)], [12.6, cy + s * (half * 0.92)], [14, cy + s * (half * 0.9)], [15.6, cy + s * (half * 0.45)], [15, cy + s * 1.6]], wing);
+    for (let i = 0; i < 4; i++) line(c, [[10 + i * 1.2, cy + s * half * 0.86], [9.8 + i * 1.3, cy + s * (half + 0.4)]], '#1c120a', 0.5);
+  }
+  poly(c, [[3, cy - 2.4], [7.4, cy - 1.2], [7.4, cy + 1.2], [3, cy + 2.4], [2.2, cy]], '#f2efe6'); // white tail
+  ellipse(c, 11.2, cy, 5.2, 2, sideLit(c, 6, 16, '#4e3828', '#24180e'));
+  circle(c, 17, cy, 1.9, radial(c, 17, cy, 1.9, '#ffffff', '#d8d4ca'));
+  poly(c, [[18.6, cy - 0.7], [20.6, cy], [18.6, cy + 0.7]], '#e8b830');
+}
+function owlTop(c: Ctx, span: number) {
+  const cy = 9, half = 8.4 * span;
+  const wing = sideLit(c, 3, 12, '#b0aca4', '#5e5a54', '#8a867e');
+  for (const s of [-1, 1]) poly(c, [[4.5, cy + s], [6.2, cy + s * half], [9.2, cy + s * (half - 0.6)], [10.4, cy + s * 1.2]], wing);
+  poly(c, [[1.4, cy - 1.4], [4.6, cy - 1], [4.6, cy + 1], [1.4, cy + 1.4]], '#7a766e');
+  ellipse(c, 7.4, cy, 3.6, 2, '#8a867e');
+  circle(c, 11, cy, 2.2, radial(c, 11, cy, 2.2, '#c8c4bc', '#7a766e'));
+}
+
+// ---------------------------------------------------------------- Great grey owl, perched
+
+function owl(c: Ctx, turned: boolean) {
+  line(c, [[0, 15.4], [12, 14.6]], '#4a3626', 1.4);
+  line(c, [[9, 14.8], [11.6, 12.8]], '#4a3626', 0.7);
+  ellipse(c, 6, 10, 3.8, 4.8, sideLit(c, 2, 10, '#bdb9b0', '#64605a', '#8e8a82'));
+  for (let i = 0; i < 5; i++) line(c, [[4.4 + i * 0.8, 8.4 + (i % 2) * 0.6], [4.2 + i * 0.8, 13.4]], 'rgba(60,56,52,0.35)', 0.3);
+  ellipse(c, 6, 14, 2.6, 0.7, '#6e6a64'); // tail over the branch
+  line(c, [[5, 14.6], [5, 15.2]], '#d8b040', 0.4); line(c, [[7, 14.6], [7, 15.2]], '#d8b040', 0.4);
+  const fx = turned ? 7.2 : 6;
+  circle(c, fx, 5.6, 3.3, radial(c, fx, 5.6, 3.3, '#d6d2ca', '#8a867e'));
+  c.strokeStyle = 'rgba(58,54,50,0.38)'; c.lineWidth = 0.22;
+  for (const r of [1.2, 2, 2.8]) { c.beginPath(); c.arc(fx - (turned ? 0 : 1.1), 5.5, r * 0.55, 0, Math.PI * 2); c.stroke(); if (!turned) { c.beginPath(); c.arc(fx + 1.1, 5.5, r * 0.55, 0, Math.PI * 2); c.stroke(); } }
+  if (turned) {
+    circle(c, fx + 1.2, 5.4, 0.62, '#f0d040'); circle(c, fx + 1.3, 5.4, 0.3, '#141010');
+  } else {
+    circle(c, fx - 1.1, 5.4, 0.62, '#f0d040'); circle(c, fx + 1.1, 5.4, 0.62, '#f0d040');
+    circle(c, fx - 1.1, 5.4, 0.3, '#141010'); circle(c, fx + 1.1, 5.4, 0.3, '#141010');
+    ellipse(c, fx - 0.9, 8.4, 0.9, 0.45, '#f4f2ee'); ellipse(c, fx + 0.9, 8.4, 0.9, 0.45, '#f4f2ee'); // white "bow tie"
+  }
+  poly(c, [[fx + (turned ? 2.2 : -0.4), 6.2], [fx + (turned ? 3 : 0.4), 6.2], [fx + (turned ? 2.4 : 0), 7.2]], '#e0c040');
+}
+
+// ---------------------------------------------------------------- Prints (drawn white: tinted for snow or mud)
+
+function hoof(c: Ctx, big: boolean) {
+  const s = big ? 1.35 : 1;
+  c.save(); c.scale(s, s);
+  ellipse(c, 1.2, 2, 0.75, 1.6, '#ffffff', 0.12);
+  ellipse(c, 2.8, 2, 0.75, 1.6, '#ffffff', -0.12);
+  c.restore();
+}
+function bearPaw(c: Ctx) {
+  ellipse(c, 3.5, 4.6, 2.4, 1.8, '#ffffff');
+  for (let i = 0; i < 5; i++) circle(c, 1.2 + i * 1.15, 1.8 - Math.sin((i / 4) * Math.PI) * 0.7, 0.62, '#ffffff');
+}
+
+export function makeCritterSprites(scene: Phaser.Scene) {
+  for (let f = 0; f < CRITTER_FRAMES; f++) {
+    make(scene, `moose_walk${f}`, 32, 28, (c) => moose(c, f, false));
+    make(scene, `fox_trot${f}`, 20, 13, (c) => fox(c, f, 'trot'));
+    const span = [1, 0.72, 0.5, 0.72][f];
+    make(scene, `eagle_fly${f}`, 22, 30, (c) => eagleTop(c, span));
+    make(scene, `owl_fly${f}`, 14, 18, (c) => owlTop(c, span));
+  }
+  make(scene, 'moose_stand', 32, 28, (c) => moose(c, 0, true));
+  make(scene, 'fox_stand', 20, 13, (c) => fox(c, 0, 'stand'));
+  make(scene, 'fox_look', 20, 13, (c) => fox(c, 0, 'look'));
+  make(scene, 'hare_sit', 12, 11, (c) => hare(c, 0));
+  make(scene, 'hare_hop', 12, 11, (c) => hare(c, 1));
+  make(scene, 'loon', 20, 8, loon);
+  make(scene, 'otter', 19, 8, (c) => otter(c, false));
+  make(scene, 'otter_chew', 19, 8, (c) => otter(c, true));
+  make(scene, 'owl', 12, 16, (c) => owl(c, false));
+  make(scene, 'owl_turned', 12, 16, (c) => owl(c, true));
+  make(scene, 'ripple', 16, 8, (c) => { c.strokeStyle = 'rgba(255,255,255,0.8)'; c.lineWidth = 0.5; c.beginPath(); c.ellipse(8, 4, 7.4, 3.4, 0, 0, Math.PI * 2); c.stroke(); });
+  make(scene, 'hoof', 4, 4, (c) => hoof(c, false));
+  make(scene, 'hoof_big', 6, 6, (c) => hoof(c, true));
+  make(scene, 'paw_bear', 7, 7, bearPaw);
+}

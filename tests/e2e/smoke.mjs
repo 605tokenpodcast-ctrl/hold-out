@@ -141,6 +141,14 @@ try {
       const out = await until(page, () => !window.holdout.scene.inside && window.holdout.scene.cameras.main.visible, null, 5000);
       if (out) pass('came back out'); else fail(where, 'could not leave the cabin');
 
+      // A fox sighting puts a fox in the world, and it leaves when the sighting ends.
+      await page.evaluate(() => { const g = window.holdout.game; g.s.sighting = { kind: 'fox', until: g.s.minute + 60 }; });
+      const fox = await until(page, () => { const a = window.holdout.scene.critters?.animals?.[0]; return a && a.kind === 'fox' && a.img.active && a.img.alpha > 0.5 ? true : null; }, null, 6000);
+      if (fox) pass('a spotted fox shows up in the world'); else fail(where, 'the spotted fox never showed up');
+      await page.evaluate(() => { window.holdout.game.s.sighting = null; });
+      const gone = await until(page, () => window.holdout.scene.critters?.animals?.length === 0, null, 6000);
+      if (gone) pass('and trots off when the sighting ends'); else fail(where, 'the fox never left');
+
     } catch (e) {
       fail(where, `stopped early: ${String(e?.message ?? e).split('\n')[0]}`);
     }

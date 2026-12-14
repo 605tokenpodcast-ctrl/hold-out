@@ -10,6 +10,8 @@ import { hashXY } from './art/noise';
 import { GroundLayer } from './groundLayer';
 import { Sky, type Light } from './sky';
 import { InteriorScene, hasInterior } from './interior';
+import { makeCritterSprites } from './art/critters';
+import { Critters } from './critters';
 import type { Ui } from '../ui/ui';
 
 /** Game minutes that pass per real second while walking around. */
@@ -50,6 +52,7 @@ export class WorldScene extends Phaser.Scene {
   private lastTile = -1;
   private ground!: GroundLayer;
   private sky!: Sky;
+  private critters!: Critters;
   private saveAcc = 0;
   private flameAcc = 0;
   /** Frame-rate check: real seconds and frames counted since the ground finished painting. */
@@ -72,6 +75,7 @@ export class WorldScene extends Phaser.Scene {
   create() {
     const g = this.game2;
     makeSprites(this);
+    makeCritterSprites(this);
     this.ground = new GroundLayer(this, g.world);
     this.ground.setLook(this.groundLook());
 
@@ -93,6 +97,8 @@ export class WorldScene extends Phaser.Scene {
     this.structGroup = this.add.group();
     this.drawStructures();
     this.ring = this.add.graphics().setDepth(-4);
+    this.critters = new Critters(this, g, (x, y) => this.treeAt(x, y));
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.critters.destroy());
 
     this.player = this.add.image(g.s.x * TS, g.s.y * TS, 'surv_down0').setOrigin(0.5, 1).setScale(1 / OBJ_ART);
     const cam = this.cameras.main;
@@ -304,6 +310,13 @@ export class WorldScene extends Phaser.Scene {
     return out;
   }
 
+  /** A standing tree on this tile (an owl's perch), if one is there. */
+  private treeAt(x: number, y: number): Phaser.GameObjects.Image | null {
+    const g = this.game2;
+    if (!g.inBounds(x, y)) return null;
+    return this.tileObjs.get(g.idx(x, y))?.find((img) => img.active && /^(spruce|birch|snag)/.test(img.texture.key)) ?? null;
+  }
+
   // ---------- Inside a shelter (looks only) ----------
 
   private interior(): InteriorScene | null {
@@ -365,6 +378,7 @@ export class WorldScene extends Phaser.Scene {
       });
       this.ground.update(this.cameras.main.worldView);
       this.fadePrints();
+      this.critters.update(dt);
     }
     if (this.inside && (!this.enterable() || this.enterable()!.id !== this.inside.id)) this.leaveShelter();
     if (g.s.exit || this.busy || this.ui.paused()) return;
