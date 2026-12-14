@@ -12,6 +12,7 @@ import { GroundLayer } from './groundLayer';
 import { groundLookFor } from './art/ground';
 import { fireKey, fireLook, fireTier, coalStep, type FireLook, type FireTier } from './fire-look';
 import { Sky, type Light } from './sky';
+import { weatherBlend, skySigns } from './weather-look';
 import { InteriorScene, hasInterior } from './interior';
 import { makeCritterSprites } from './art/critters';
 import { Critters } from './critters';
@@ -445,11 +446,13 @@ export class WorldScene extends Phaser.Scene {
     const deltaMs = raw > 200 ? raw : smoothMs;
     const dt = Math.min(deltaMs, 100) / 1000;
     this.checkFrameRate(raw);
-    const dark = darkness(dayOf(g.s.minute), hourOf(g.s.minute));
+    const day = dayOf(g.s.minute), hour = hourOf(g.s.minute);
+    const dark = darkness(day, hour);
     if (!this.inside) {
       this.animateFires(dt, dark);
       this.sky.draw(dt, {
         dark, weather: g.climate.weather, lights: this.lightList(dark), snowGround: snowCover(g.day),
+        blend: weatherBlend(g.s.seed, day, hour), signs: skySigns(g.s.seed, day, hour),
         open: this.exposureHere(), leaves: this.leaves(), focus: { x: this.player.x, y: this.player.y },
         aurora: g.s.sighting?.kind === 'aurora' && g.s.minute < g.s.sighting.until,
       });

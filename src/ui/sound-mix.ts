@@ -33,6 +33,18 @@ export function weatherMix(w: Weather, at: Where): Mix {
   return { wind: base * open * walls, windHz: w === 'blizzard' ? 900 : w === 'wind' ? 650 : 380, rain, hush };
 }
 
+/** #59: one weather bed fading into another (t = the second's share). */
+export function blendMix(a: Mix, b: Mix, t: number): Mix {
+  const l = (x: number, y: number) => x + (y - x) * t;
+  return { wind: l(a.wind, b.wind), windHz: l(a.windHz, b.windHz), rain: l(a.rain, b.rain), hush: l(a.hush, b.hush) };
+}
+
+/** #59: after dusk the wind starts to rise ahead of a windy day (ahead = 0..1 of the way); it never drops ahead of a calm one. */
+export function windAhead(now: Mix, next: Mix, ahead: number): Mix {
+  if (ahead <= 0 || next.wind <= now.wind) return now;
+  return { ...now, wind: now.wind + (next.wind - now.wind) * ahead, windHz: now.windHz + (next.windHz - now.windHz) * ahead };
+}
+
 export type Surface = 'grass' | 'forest' | 'sand' | 'rock' | 'bog' | 'snow' | 'ice' | 'thinice' | 'thindeep';
 
 /** What a foot lands on: snow over everything once it lies deep enough, ice out on the frozen lake. */

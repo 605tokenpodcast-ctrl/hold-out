@@ -1,6 +1,7 @@
 import type { Game } from '../sim/game';
-import { darkness, iceState } from '../sim/climate';
-import { weatherMix, fireMix, fireFall, iceBooms, FIRE_HEAR, STEP, type FireMix, type Surface, type Where } from './sound-mix';
+import { darkness, iceState, dayClimate } from '../sim/climate';
+import { weatherBlend, skySigns } from '../game/weather-look';
+import { weatherMix, blendMix, windAhead, fireMix, fireFall, iceBooms, FIRE_HEAR, STEP, type FireMix, type Surface, type Where } from './sound-mix';
 import { Tile } from '../sim/world';
 import type { Structure } from '../sim/state';
 
@@ -102,7 +103,10 @@ export class Sound {
     const t = ctx.currentTime;
     const w = g.climate.weather;
     const at: Where = { playing, sheltered: playing && !!g.shelterHere(), inside: playing && !!view.inside, open: view.open ?? 0.5 };
-    const mix = weatherMix(w, at);
+    // #59: the weather's sound fades across midnight like its look, and the wind rises after dusk ahead of a windy day.
+    const bl = weatherBlend(g.s.seed, g.day, g.hour);
+    const mix = windAhead(blendMix(weatherMix(bl.a, at), weatherMix(bl.b, at), bl.t),
+      weatherMix(dayClimate(g.s.seed, g.day + 1).weather, at), playing ? skySigns(g.s.seed, g.day, g.hour).windAhead : 0);
     this.windGain.gain.setTargetAtTime(mix.wind, t, 1.5);
     this.windFilter.frequency.setTargetAtTime(mix.windHz, t, 2);
     this.rainGain.gain.setTargetAtTime(mix.rain, t, 2);

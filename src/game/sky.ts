@@ -10,7 +10,7 @@
 import Phaser from 'phaser';
 import type { Weather } from '../sim/climate';
 import { view } from './textures';
-import { whiteoutRing } from './weather-look';
+import { whiteoutRing, type WeatherBlend, type SkySigns } from './weather-look';
 
 export interface Light { x: number; y: number; r: number; color: [number, number, number]; a: number }
 export interface SkyState {
@@ -28,7 +28,15 @@ export interface SkyState {
   leaves: number;
   /** Where you stand, in world pixels: a whiteout closes in round you (#61). */
   focus?: { x: number; y: number };
+  /** #59: around midnight, today's weather fading into tomorrow's. */
+  blend?: WeatherBlend;
+  /** #59: what the evening sky says about tomorrow. */
+  signs?: SkySigns;
 }
+
+type FlakeKind = 'rain' | 'snow' | 'bliz' | 'blow';
+const greyOf = (w: Weather) => (w === 'overcast' || w === 'rain' || w === 'snow' ? 1 : w === 'blizzard' ? 0.8 : w === 'wind' ? 0.4 : 0);
+const mod = (a: number, n: number) => ((a % n) + n) % n;
 
 interface Flake { x: number; y: number; z: number; ph: number }
 
@@ -45,7 +53,7 @@ export class Sky {
   private wx!: Phaser.Textures.CanvasTexture;
   private wxImg!: Phaser.GameObjects.Image;
   private dayKey = '';
-  private flakes: Flake[] = [];
+  private pools = new Map<FlakeKind, Flake[]>();
   private t = 0;
   private lw = 0; private lh = 0; private ww = 0; private wh = 0;
 
@@ -87,16 +95,21 @@ export class Sky {
   private drawLight(st: SkyState) {
     const c = this.light.getContext();
     const w = this.lw, h = this.lh;
-    const grey = st.weather === 'overcast' || st.weather === 'rain' || st.weather === 'snow' ? 1 : st.weather === 'blizzard' ? 0.8 : st.weather === 'wind' ? 0.4 : 0;
+    // #59: near midnight the grey of today's sky fades into tomorrow's.
+    const bl = st.blend ?? { a: st.weather, b: st.weather, t: 1 };
+    const grey = greyOf(bl.a) * (1 - bl.t) + greyOf(bl.b) * bl.t;
+    const S = st.signs && st.signs.k > 0 ? st.signs : null;
     let col = mix(DAY, OVERCAST, grey);
+    // #59: a high veil or a low warm-grey lid moving in ahead of tomorrow's weather.
+    if (S && S.tintA > 0) col = mix(col, S.tint, S.tintA);
     const d = st.dark;
-    // Dusk and dawn glow warm on the way down to night (less so under cloud).
+    // Dusk and dawn glow warm on the way down to night (less so under cloud); a red one before a clear day.
     const twi = Math.max(0, Math.sin(Math.min(1, d * 1.6) * Math.PI)) * (1 - grey * 0.7);
-    col = mix(col, DUSK, twi * 0.45);
-    col = mix(col, NIGHT, Math.pow(d, 1.25));
+    col = mix(col, S ? S.duskCol : DUSK, Math.min(0.8, twi * 0.45 * (S ? S.dusk : 1)));
+    col = mix(col, S && S.nightA > 0 ? mix(NIGHT, S.nightCol, S.nightA) : NIGHT, Math.pow(d, 1.25));
     const fill = `rgb(${col[0] | 0},${col[1] | 0},${col[2] | 0})`;
     // Plain daylight doesn't change from frame to frame: don't redraw or re-upload it.
-    const still = d <= 0.02 && !st.aurora;
+    const still = d <= 0.02 && !st.aurora && !(S && (S.race > 0.01 || S.halo > 0.01));
     if (still && this.dayKey === fill) return;
     this.dayKey = still ? fill : '';
     c.globalCompositeOperation = 'source-over';
@@ -118,6 +131,8 @@ export class Sky {
       c.fillStyle = g;
       c.fillRect(x - r, y - r, r * 2, r * 2);
     }
+    if (S && S.race > 0.01) this.raceClouds(c, S.race);
+    if (S && S.halo > 0.01) this.halo(c, d, S.halo);
     if (st.aurora && d > 0.5) {
       // Slow green and violet curtains washing over the snow.
       for (let i = 0; i < 3; i++) {
@@ -137,6 +152,78 @@ export class Sky {
     this.light.refresh();
   }
 
+  /**
+   * #59: wind coming. Cloud shadows race west over the ground (wind blows from the east), anchored
+   * to the world so they don't follow you about.
+   */
+  private raceClouds(c: CanvasRenderingContext2D, race: number) {
+    const cam = this.scene.cameras.main, wv = cam.worldView;
+    const k = (cam.zoom / view.dpr) / 4;
+    const R = 230, L = wv.width + 2 * R, M = wv.height + 2 * R;
+    c.globalCompositeOperation = 'source-over';
+    for (let i = 0; i < 6; i++) {
+      const size = 0.6 + ((i * 0.618) % 1) * 0.7;
+      const x = wv.x - R + mod(i * 977 - 85 * this.t * (0.8 + size * 0.3) - (wv.x - R), L);
+      const y = wv.y - R + mod(i * 613 + 6 * this.t - (wv.y - R), M);
+      const sx = (x - wv.x) * k, sy = (y - wv.y) * k, r = R * size * k;
+      const g = c.createRadialGradient(sx, sy, 0, sx, sy, r);
+      g.addColorStop(0, `rgba(36,44,60,${(0.34 * race).toFixed(3)})`);
+      g.addColorStop(0.6, `rgba(36,44,60,${(0.18 * race).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(36,44,60,0)');
+      c.fillStyle = g;
+      c.fillRect(sx - r, sy - r, r * 2, r * 2);
+    }
+  }
+
+  /**
+   * #59: snow coming. A thin high veil puts a ring round the low sun: the sky inside it a shade
+   * darker, a reddish inner edge, a bluish outer one, and sundogs either side as it sets. After
+   * dark it's a pale ring round the moon. Drawn into the light map, so it shows on snow and bare
+   * ground alike.
+   */
+  private halo(c: CanvasRenderingContext2D, d: number, halo: number) {
+    const w = this.lw, h = this.lh;
+    const R = Math.min(w, h) * 0.38, cx = w * 0.24, cy = h * 0.26;
+    const night = Math.min(1, Math.max(0, (d - 0.55) * 2.2));
+    const day = 1 - night;
+    c.globalCompositeOperation = 'source-over';
+    if (day > 0) {
+      // The darker sky inside the ring, then its coloured edges.
+      const g = c.createRadialGradient(cx, cy, 0, cx, cy, R * 1.16);
+      const q = (x: number) => (x * halo * day).toFixed(3);
+      g.addColorStop(0, `rgba(70,74,90,${q(0.05)})`);
+      g.addColorStop(0.78, `rgba(70,74,90,${q(0.12)})`);
+      g.addColorStop(0.84, `rgba(255,140,110,${q(0.26)})`);
+      g.addColorStop(0.9, 'rgba(255,240,220,0)');
+      g.addColorStop(0.97, `rgba(150,176,255,${q(0.2)})`);
+      g.addColorStop(1, 'rgba(150,176,255,0)');
+      c.fillStyle = g; c.fillRect(0, 0, w, h);
+      // Sundogs: two bright patches level with the sun while it's low.
+      const low = Math.max(0, Math.sin(Math.min(1, d * 1.6) * Math.PI)) * day;
+      if (low > 0.05) {
+        c.globalCompositeOperation = 'lighter';
+        for (const x of [cx - R * 0.87, cx + R * 0.87]) {
+          const r = R * 0.2, sg = c.createRadialGradient(x, cy, 0, x, cy, r);
+          sg.addColorStop(0, `rgba(120,96,60,${(0.7 * halo * low).toFixed(3)})`);
+          sg.addColorStop(0.5, `rgba(110,60,30,${(0.3 * halo * low).toFixed(3)})`);
+          sg.addColorStop(1, 'rgba(110,60,30,0)');
+          c.fillStyle = sg; c.fillRect(x - r, cy - r, r * 2, r * 2);
+        }
+        c.globalCompositeOperation = 'source-over';
+      }
+    }
+    if (night > 0) {
+      // A pale ring of moonlight.
+      c.globalCompositeOperation = 'lighter';
+      const g = c.createRadialGradient(cx, cy, R * 0.8, cx, cy, R * 1.1);
+      g.addColorStop(0, 'rgba(60,70,100,0)');
+      g.addColorStop(0.5, `rgba(60,70,100,${(0.55 * halo * night).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(60,70,100,0)');
+      c.fillStyle = g; c.fillRect(0, 0, w, h);
+      c.globalCompositeOperation = 'source-over';
+    }
+  }
+
   /** Soft dark corners, multiplied in with the light. */
   private vignette(c: CanvasRenderingContext2D) {
     const w = this.lw, h = this.lh;
@@ -146,28 +233,55 @@ export class Sky {
     c.fillStyle = g; c.fillRect(0, 0, w, h);
   }
 
+  /** What a day's weather puts in the air where you stand: which flakes, how many, how hard they blow. */
+  private air(w: Weather, st: SkyState): { kind: FlakeKind | null; n: number; wind: number } {
+    // #47: out in the open the weather drives harder and thicker; in deep timber it slows and thins.
+    const open = st.open, thick = 0.7 + 0.6 * open;
+    const blowing = w === 'wind' && (st.snowGround > 0.3 || st.leaves > 0.2); // spindrift or leaves on a windy day
+    const kind: FlakeKind | null = w === 'rain' ? 'rain' : w === 'snow' ? 'snow' : w === 'blizzard' ? 'bliz' : blowing ? 'blow' : null;
+    const n = kind === 'blow' ? 40 + 200 * open : kind === 'rain' ? 260 * thick : kind === 'snow' ? 220 * thick : kind === 'bliz' ? 520 * thick : 0;
+    const wind = (kind === 'bliz' ? -150 : kind === 'rain' ? -50 : kind === 'blow' ? -170 : -22) * (0.45 + 1.1 * open);
+    return { kind, n, wind };
+  }
+
   private drawWeather(dt: number, st: SkyState) {
     const c = this.wx.getContext();
     const w = this.ww, h = this.wh;
-    const wx = st.weather;
-    // #47: out in the open the weather drives harder and thicker; in deep timber it slows and thins.
-    const open = st.open, thick = 0.7 + 0.6 * open;
-    const blowing = wx === 'wind' && (st.snowGround > 0.3 || st.leaves > 0.2); // spindrift or leaves on a windy day
-    const n = Math.round((wx === 'rain' ? 260 : wx === 'snow' ? 220 : wx === 'blizzard' ? 520 : blowing ? 40 + 200 * open : 0) * (blowing ? 1 : thick));
-    const was = this.flakes.length;
-    if (!n && !was) { this.wxImg.setVisible(false); return; }
+    // #59: over 23:00-01:00 today's weather thins out as tomorrow's comes in, instead of flipping at midnight.
+    const bl = st.blend ?? { a: st.weather, b: st.weather, t: 1 };
+    const layers = bl.a === bl.b || bl.t >= 1 ? [{ w: bl.b, share: 1 }] : [{ w: bl.a, share: 1 - bl.t }, { w: bl.b, share: bl.t }];
+    const plan = layers.map((L) => ({ ...L, ...this.air(L.w, st) })).filter((p) => p.kind && p.share > 0);
+    for (const k of this.pools.keys()) if (!plan.some((p) => p.kind === k)) this.pools.delete(k);
+    if (!plan.length) { this.wxImg.setVisible(false); return; }
     this.wxImg.setVisible(true);
     c.clearRect(0, 0, w, h);
-    while (this.flakes.length < n) this.flakes.push({ x: Math.random() * w, y: Math.random() * h, z: Math.random(), ph: Math.random() * 6.28 });
-    if (this.flakes.length > n) this.flakes.length = n;
-    const rain = wx === 'rain', bliz = wx === 'blizzard';
-    const wind = (bliz ? -150 : rain ? -50 : blowing ? -170 : -22) * (0.45 + 1.1 * open);
     // Night dims the flakes too (the light map sits under this layer).
     const lit = 1 - st.dark * 0.6;
-    if (rain) {
+    for (const p of plan) this.drawFlakes(c, dt, st, p.kind!, Math.round(p.n * p.share), p.wind, lit);
+    const bliz = plan.find((p) => p.kind === 'bliz');
+    if (bliz) {
+      // Drifting curtains of blown snow.
+      const g = c.createLinearGradient(0, 0, w, h);
+      const q = (Math.sin(this.t * 0.7) + 1) / 2, a = lit * bliz.share;
+      g.addColorStop(0, `rgba(226,232,240,${(0.1 + q * 0.08) * a})`);
+      g.addColorStop(0.5, `rgba(226,232,240,${(0.16 - q * 0.05) * a})`);
+      g.addColorStop(1, `rgba(226,232,240,${(0.09 + q * 0.07) * a})`);
+      c.fillStyle = g; c.fillRect(0, 0, w, h);
+    }
+    if (st.focus) for (const p of plan) if (p.kind === 'bliz' || p.kind === 'snow') this.whiteout(c, st, p.kind === 'bliz', p.share);
+    this.wx.refresh();
+  }
+
+  private drawFlakes(c: CanvasRenderingContext2D, dt: number, st: SkyState, kind: FlakeKind, n: number, wind: number, lit: number) {
+    const w = this.ww, h = this.wh;
+    let flakes = this.pools.get(kind);
+    if (!flakes) this.pools.set(kind, (flakes = []));
+    while (flakes.length < n) flakes.push({ x: Math.random() * w, y: Math.random() * h, z: Math.random(), ph: Math.random() * 6.28 });
+    if (flakes.length > n) flakes.length = n;
+    if (kind === 'rain') {
       c.strokeStyle = `rgba(190,205,230,${0.4 * lit})`; c.lineWidth = 0.8;
       c.beginPath();
-      for (const f of this.flakes) {
+      for (const f of flakes) {
         const v = 380 + f.z * 260;
         f.y += v * dt; f.x += wind * (0.6 + f.z) * dt;
         if (f.y > h) { f.y = -8; f.x = Math.random() * (w + 60); }
@@ -176,10 +290,10 @@ export class Sky {
         c.moveTo(f.x, f.y); c.lineTo(f.x + wind * 0.012 * len, f.y + len);
       }
       c.stroke();
-    } else if (blowing) {
+    } else if (kind === 'blow') {
       // Spindrift skating along the ground, or the last leaves tumbling past.
       const snowy = st.snowGround > 0.3;
-      for (const f of this.flakes) {
+      for (const f of flakes) {
         f.x += wind * (0.6 + f.z) * dt;
         f.y += (Math.sin(this.t * 2.1 + f.ph) * 14 + 6) * dt;
         if (f.x < -12) { f.x = w + 10; f.y = Math.random() * h; }
@@ -194,7 +308,8 @@ export class Sky {
         }
       }
     } else {
-      for (const f of this.flakes) {
+      const bliz = kind === 'bliz';
+      for (const f of flakes) {
         const v = (bliz ? 90 : 26) + f.z * (bliz ? 120 : 40);
         f.y += v * dt;
         f.x += (wind * (0.5 + f.z) + Math.sin(this.t * 1.3 + f.ph) * (8 + f.z * 10)) * dt;
@@ -205,17 +320,6 @@ export class Sky {
         c.beginPath(); c.arc(f.x, f.y, r, 0, 6.283); c.fill();
       }
     }
-    if (bliz) {
-      // Drifting curtains of blown snow.
-      const g = c.createLinearGradient(0, 0, w, h);
-      const p = (Math.sin(this.t * 0.7) + 1) / 2;
-      g.addColorStop(0, `rgba(226,232,240,${(0.1 + p * 0.08) * lit})`);
-      g.addColorStop(0.5, `rgba(226,232,240,${(0.16 - p * 0.05) * lit})`);
-      g.addColorStop(1, `rgba(226,232,240,${(0.09 + p * 0.07) * lit})`);
-      c.fillStyle = g; c.fillRect(0, 0, w, h);
-    }
-    if ((bliz || wx === 'snow') && st.focus) this.whiteout(c, st, bliz);
-    this.wx.refresh();
   }
 
   /**
@@ -223,7 +327,7 @@ export class Sky {
    * the open, wider in timber), then everything fades into blowing white that pulses with the
    * gusts. Heavy snow does the same, gentler and wider. At night the white is a dark grey.
    */
-  private whiteout(c: CanvasRenderingContext2D, st: SkyState, bliz: boolean) {
+  private whiteout(c: CanvasRenderingContext2D, st: SkyState, bliz: boolean, share = 1) {
     const w = this.ww, h = this.wh;
     const cam = this.scene.cameras.main, wv = cam.worldView;
     const k = (cam.zoom / view.dpr) / 2; // world px -> weather px
@@ -233,7 +337,7 @@ export class Sky {
     const ring = whiteoutRing(bliz, st.open);
     const r0 = ring.clear * tile * (1 - 0.06 * gust);
     const r1 = r0 + ring.fade * tile;
-    const a = ring.white * (0.94 + 0.06 * gust);
+    const a = ring.white * (0.94 + 0.06 * gust) * share;
     const col = mix([226, 232, 240], [34, 42, 62], st.dark * 0.9).map(Math.round).join(',');
     const g = c.createRadialGradient(x, y, r0, x, y, r1);
     g.addColorStop(0, `rgba(${col},0)`);
