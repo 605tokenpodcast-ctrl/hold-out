@@ -1,6 +1,7 @@
 import type { Game } from '../sim/game';
 import { darkness, iceState } from '../sim/climate';
-import { weatherMix, STEP, type Surface, type Where } from './sound-mix';
+import { weatherMix, fireMix, fireFall, FIRE_HEAR, STEP, type FireMix, type Surface, type Where } from './sound-mix';
+import type { Structure } from '../sim/state';
 
 /**
  * Procedural sound (gameplay #10): wind, fire crackle, loons and wolves, all made with WebAudio,
@@ -23,6 +24,11 @@ export class Sound {
   private dropTimer = 0;
   private nextCreak = 0;
   private fireLevel = 0;
+  /** #75: what the nearest fire sounds like from here. */
+  private fire: FireMix = { roar: 0, popEvery: 0, popGain: 0, sharp: false, hiss: 0 };
+  private roarGain!: GainNode;
+  private hissGain!: GainNode;
+  private lastFuel = new Map<number, number>();
   private crackleTimer = 0;
   private nextCall = 0;
   enabled: boolean;
@@ -76,6 +82,15 @@ export class Sound {
     const hf = ctx.createBiquadFilter(); hf.type = 'highpass'; hf.frequency.value = 4200;
     this.hushGain = ctx.createGain(); this.hushGain.gain.value = 0;
     hsrc.connect(hf).connect(this.hushGain).connect(this.master); hsrc.start(0, 0.7);
+    // #75 The fire: a low roar under fresh logs, and a hiss off wet wood and cooling coals.
+    const fsrc = ctx.createBufferSource(); fsrc.buffer = this.noise; fsrc.loop = true;
+    const ff = ctx.createBiquadFilter(); ff.type = 'lowpass'; ff.frequency.value = 260; ff.Q.value = 0.5;
+    this.roarGain = ctx.createGain(); this.roarGain.gain.value = 0;
+    fsrc.connect(ff).connect(this.roarGain).connect(this.master); fsrc.start(0, 1.1);
+    const ssrc = ctx.createBufferSource(); ssrc.buffer = this.white; ssrc.loop = true;
+    const sf = ctx.createBiquadFilter(); sf.type = 'bandpass'; sf.frequency.value = 5200; sf.Q.value = 1.2;
+    this.hissGain = ctx.createGain(); this.hissGain.gain.value = 0;
+    ssrc.connect(sf).connect(this.hissGain).connect(this.master); ssrc.start(0, 1.3);
   }
 
   /** Follow the game: wind, rain and snow with the weather, crackle near a lit fire, now and then a call across the lake. */
@@ -98,8 +113,21 @@ export class Sound {
       this.nextCreak = performance.now() + 6000 + Math.random() * 9000;
       this.creak(0.5, 1.5);
     }
-    const fire = playing ? g.fireNear(3.2) : null;
-    this.fireLevel = fire && fire.fuel > 0 ? 1 : 0;
+    // #75: the nearest fire you can hear, by what's left in it and how far off it is.
+    let near: { st: Structure; d: number } | null = null;
+    if (playing) for (const st of g.s.structures) {
+      if (st.type !== 'campfire' || !st.built || (st.fuel <= 0 && !(st.coals ?? 0))) continue;
+      const d = Math.hypot(st.x + 0.5 - g.s.x, st.y + 0.5 - g.s.y);
+      if (d < FIRE_HEAR && (!near || d < near.d)) near = { st, d };
+      // A log going on: a soft whoosh as it catches.
+      const last = this.lastFuel.get(st.id);
+      if (last !== undefined && st.fuel > last + 20 && d < FIRE_HEAR) this.whoosh(fireFall(d));
+      this.lastFuel.set(st.id, st.fuel);
+    }
+    this.fire = near ? fireMix(near.st.fuel, near.st.coals ?? 0, near.d, at.inside) : fireMix(0, 0, 99);
+    this.roarGain.gain.setTargetAtTime(this.fire.roar, t, 0.6);
+    this.hissGain.gain.setTargetAtTime(this.fire.hiss, t, 0.6);
+    this.fireLevel = this.fire.popEvery ? 1 : 0;
     if (this.fireLevel && !this.crackleTimer) this.crackle();
     // Wildlife calls.
     const now = performance.now();
@@ -114,7 +142,7 @@ export class Sound {
   /** Fade everything out (back at the title screen). */
   silence() {
     if (!this.ctx) return;
-    for (const gn of [this.windGain, this.rainGain, this.hushGain]) gn.gain.setTargetAtTime(0, this.ctx.currentTime, 0.5);
+    for (const gn of [this.windGain, this.rainGain, this.hushGain, this.roarGain, this.hissGain]) gn.gain.setTargetAtTime(0, this.ctx.currentTime, 0.5);
     this.fireLevel = 0;
     this.rainLevel = 0;
   }
@@ -210,17 +238,33 @@ export class Sound {
     const ctx = this.ctx!;
     if (!this.fireLevel || !this.enabled) { this.crackleTimer = 0; return; }
     const t = ctx.currentTime;
-    const pops = 1 + Math.floor(Math.random() * 3);
+    const m = this.fire;
+    // A big fire crackles in bursts; a dying one gives single sharp pops.
+    const pops = m.sharp ? 1 : 1 + Math.floor(Math.random() * 3);
     for (let i = 0; i < pops; i++) {
       const src = ctx.createBufferSource(); src.buffer = this.noise;
-      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1500 + Math.random() * 3500; f.Q.value = 4;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = m.sharp ? 3200 + Math.random() * 3000 : 1500 + Math.random() * 3500; f.Q.value = 4;
       const gn = ctx.createGain();
       const at = t + i * (0.02 + Math.random() * 0.06);
-      gn.gain.setValueAtTime(0, at); gn.gain.linearRampToValueAtTime(0.25 + Math.random() * 0.35, at + 0.003); gn.gain.exponentialRampToValueAtTime(0.001, at + 0.04 + Math.random() * 0.05);
+      gn.gain.setValueAtTime(0, at); gn.gain.linearRampToValueAtTime((0.25 + Math.random() * 0.35) * m.popGain, at + 0.003); gn.gain.exponentialRampToValueAtTime(0.001, at + (m.sharp ? 0.025 : 0.04) + Math.random() * 0.05);
       src.connect(f).connect(gn).connect(this.master);
       src.start(at, Math.random() * 1.5, 0.12);
     }
-    this.crackleTimer = window.setTimeout(() => this.crackle(), 80 + Math.random() * 420);
+    this.crackleTimer = window.setTimeout(() => this.crackle(), m.popEvery * (0.3 + Math.random() * 1.4));
+  }
+
+  /** A log catching (#75): a soft rush of air that rises and falls. */
+  private whoosh(level: number) {
+    const ctx = this.ctx;
+    if (!ctx || !this.enabled || level <= 0) return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = this.noise;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.8;
+    f.frequency.setValueAtTime(200, t); f.frequency.linearRampToValueAtTime(1100, t + 0.35); f.frequency.exponentialRampToValueAtTime(300, t + 1.2);
+    const gn = ctx.createGain();
+    gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.35 * level, t + 0.25); gn.gain.exponentialRampToValueAtTime(0.001, t + 1.3);
+    src.connect(f).connect(gn).connect(this.master);
+    src.start(t, Math.random(), 1.4);
   }
 
   /** The long tremolo wail of a loon. */

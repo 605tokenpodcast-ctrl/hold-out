@@ -4,6 +4,7 @@
  * these textures are scaled by 1 / OBJ_ART. Nothing here is loaded from files: it's all original.
  */
 import Phaser from 'phaser';
+import { FIRE_SIZE, FIRE_TIERS, type FireTier } from '../fire-look';
 
 /** Texels per world pixel for sprites. */
 export const OBJ_ART = 4;
@@ -277,16 +278,20 @@ function fireLogs(c: Ctx, cx: number, cy: number, charred: boolean) {
   for (const a of [0.35, -0.35, 1.4]) { c.save(); c.rotate(a); rrect(c, -4.5, -0.9, 9, 1.8, 0.9, sideLit(c, -4.5, 4.5, g[0], g[1])); c.restore(); }
   c.restore();
 }
-function campfire(c: Ctx, state: 'burn' | 'coals' | 'out', frame = 0) {
-  const cx = 10, cy = 14;
+/**
+ * A campfire. size scales the flames (#54: tall on fresh logs, licking low in the last minutes);
+ * embers is how many coals still glow; cy moves the ring down on the taller canvases.
+ */
+function campfire(c: Ctx, state: 'burn' | 'coals' | 'out', frame = 0, size = 1, cy = 14, embers = 14) {
+  const cx = 10;
   shadow(c, cx, cy + 0.5, 8, 3.4, 0.25);
   ellipse(c, cx, cy, 5.2, 2.6, state === 'out' ? '#5e5a55' : '#2b2420');
   stoneRing(c, cx, cy);
   fireLogs(c, cx, cy - 0.3, state !== 'burn');
   if (state === 'coals') {
-    for (let k = 0; k < 14; k++) {
+    for (let k = 0; k < embers; k++) {
       const a = k * 2.4, d = (k % 5) * 0.8;
-      circle(c, cx + Math.cos(a) * d * 1.3, cy - 0.3 + Math.sin(a) * d * 0.6, 0.5, ['#ff7a2a', '#e8441a', '#ffb050'][k % 3]);
+      circle(c, cx + Math.cos(a) * d * 1.3, cy - 0.3 + Math.sin(a) * d * 0.6, 0.5, embers < 6 ? ['#c8401a', '#a83014'][k % 2] : ['#ff7a2a', '#e8441a', '#ffb050'][k % 3]);
     }
   }
   if (state !== 'burn') return;
@@ -299,12 +304,14 @@ function campfire(c: Ctx, state: 'burn' | 'coals' | 'out', frame = 0) {
     c.quadraticCurveTo(cx + dx + w * 0.9, cy - h * 0.5, cx + dx + w, cy - 0.5);
     c.closePath(); c.fillStyle = col; c.fill();
   };
-  const hh = [10, 11.5, 9.5, 12][frame % 4];
-  flame(hh * 0.8, 3.6, 'rgba(214,72,22,0.9)', -1.6);
-  flame(hh, 3.8, 'rgba(236,110,30,0.95)', 0.6);
-  flame(hh * 0.62, 2.6, '#f8b13c', -0.2);
-  flame(hh * 0.36, 1.4, '#fff1b0', 0.2);
-  for (let k = 0; k < 3; k++) circle(c, cx - 2 + r() * 4, cy - hh - 1 - r() * 3, 0.35, '#ffc060');
+  // Small fires gutter: their frames jump about more.
+  const hh = [10, 11.5, 9.5, 12][frame % 4] * size * (size < 0.6 ? [1, 0.7, 1.15, 0.8][frame % 4] : 1);
+  const wd = 0.6 + 0.4 * Math.min(1.15, size);
+  flame(hh * 0.8, 3.6 * wd, 'rgba(214,72,22,0.9)', -1.6 * wd);
+  flame(hh, 3.8 * wd, 'rgba(236,110,30,0.95)', 0.6 * wd);
+  flame(hh * 0.62, 2.6 * wd, '#f8b13c', -0.2);
+  flame(hh * 0.36, 1.4 * wd, '#fff1b0', 0.2);
+  for (let k = 0; k < Math.round(3 * size); k++) circle(c, cx - 2 + r() * 4, cy - hh - 1 - r() * 3, 0.35, '#ffc060');
 }
 
 function tarpColor(c: Ctx, x0: number, x1: number) { return sideLit(c, x0, x1, '#4f8fb8', '#1f4f72', '#356f98'); }
@@ -559,6 +566,10 @@ export function makeSprites(scene: Phaser.Scene) {
 
   for (let f = 0; f < FLAME_FRAMES; f++) make(scene, `campfire${f}`, 20, 18, (c) => campfire(c, 'burn', f));
   make(scene, 'campfire_coals', 20, 18, (c) => campfire(c, 'coals'));
+  // #54: four flame sizes by fuel left (fire{tier}_{frame}), and coals cooling in four steps.
+  // Taller canvas, ring 6 px lower, so a big fire's flames have room.
+  for (let t = 0; t < FIRE_TIERS; t++) for (let f = 0; f < FLAME_FRAMES; f++) make(scene, `fire${t}_${f}`, 20, 24, (c) => campfire(c, 'burn', f, FIRE_SIZE[t as FireTier], 20));
+  for (let k = 1; k <= 4; k++) make(scene, `coals${k}`, 20, 24, (c) => campfire(c, 'coals', 0, 1, 20, [3, 6, 10, 14][k - 1]));
   make(scene, 'campfire_out', 20, 18, (c) => campfire(c, 'out'));
   make(scene, 'leanto', 30, 24, leanto);
   make(scene, 'debris', 28, 20, (c) => debris(c, false));

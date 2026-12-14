@@ -9,6 +9,7 @@ import { makeSprites, OBJ_ART, TREE_VARIANTS, WALK_FRAMES, FLAME_FRAMES, type Fa
 import { hashXY } from './art/noise';
 import { GroundLayer } from './groundLayer';
 import { groundLookFor } from './art/ground';
+import { fireKey, fireLook, fireTier, coalStep, type FireLook, type FireTier } from './fire-look';
 import { Sky, type Light } from './sky';
 import { InteriorScene, hasInterior } from './interior';
 import { makeCritterSprites } from './art/critters';
@@ -21,7 +22,11 @@ import { surfaceAt } from '../ui/sound-mix';
 /** Game minutes that pass per real second while walking around. */
 export { GAME_MIN_PER_SEC };
 
-interface Fire { st: Structure; img: Phaser.GameObjects.Image; glow: Phaser.GameObjects.Image | null; burning: boolean }
+interface Fire {
+  st: Structure; img: Phaser.GameObjects.Image; glow: Phaser.GameObjects.Image | null; burning: boolean;
+  /** #54: flame size by fuel left, and how it looks and lights at that size. */
+  tier: FireTier; look: FireLook; sparks: Phaser.GameObjects.Particles.ParticleEmitter | null;
+}
 interface Print { img: Phaser.GameObjects.Image; born: number }
 
 const SHELTERS = ['leanto', 'debris', 'aframe', 'cabin'];
@@ -36,6 +41,8 @@ export class WorldScene extends Phaser.Scene {
   private facing: Facing = 'down';
   private walkT = 0;
   private lastStride = 0;
+  /** Fuel each fire had last frame, to throw sparks when a log goes on (#54). */
+  private lastFuel = new Map<number, number>();
   private objImages = new Map<number, Phaser.GameObjects.Image>();
   private objVariant = new Map<number, number>();
   /** Object images by map tile, to fade the ones standing in front of you. */
@@ -213,7 +220,7 @@ export class WorldScene extends Phaser.Scene {
   /** What the camp looks like: flames, coals or cold ash per fire, and whether a kill is lying out. */
   campLook(): string {
     const s = this.game2.s;
-    return s.structures.map((st) => (st.fuel > 0 ? 'f' : (st.coals ?? 0) > 0 ? 'c' : st.type === 'tipup' && this.game2.tipupFlag(st) ? 't' : '-')).join('') + (s.carcass ? `k${s.carcass.x},${s.carcass.y}` : '');
+    return s.structures.map((st) => (st.type === 'campfire' ? fireKey(st.fuel, st.coals) : st.type === 'tipup' && this.game2.tipupFlag(st) ? 't' : '-')).join('') + (s.carcass ? `k${s.carcass.x},${s.carcass.y}` : '');
   }
 
   drawStructures() {
@@ -226,7 +233,7 @@ export class WorldScene extends Phaser.Scene {
     for (const st of g.s.structures) {
       let key: string = st.type;
       if (!st.built) key = 'frame';
-      else if (st.type === 'campfire') key = st.fuel > 0 ? 'campfire0' : (st.coals ?? 0) > 0 ? 'campfire_coals' : 'campfire_out';
+      else if (st.type === 'campfire') key = st.fuel > 0 ? `fire${fireTier(st.fuel)}_0` : coalStep(st.coals) ? `coals${coalStep(st.coals)}` : 'campfire_out';
       else if (st.type === 'tipup') key = g.tipupFlag(st) ? 'tipup_flag' : 'tipup';
       else if (snowy && (st.type === 'debris' || st.type === 'aframe' || st.type === 'cabin')) key = `${st.type}_snow`;
       const bx = st.x * TS + TS / 2, by = st.y * TS + TS;
@@ -245,27 +252,33 @@ export class WorldScene extends Phaser.Scene {
         this.structGroup.add(smoke);
       }
       if (st.type === 'campfire' && st.built) {
-        const burning = st.fuel > 0, coals = !burning && (st.coals ?? 0) > 0;
+        // #54: the fire shows what's left in it: flame height, light, smoke and sparks by fuel.
+        const burning = st.fuel > 0, coals = !burning && coalStep(st.coals) > 0;
+        const look = fireLook(st.fuel, st.coals), tier = fireTier(st.fuel);
         let glow: Phaser.GameObjects.Image | null = null;
         if (burning || coals) {
-          glow = this.add.image(bx, by - 6, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(by + 1).setScale((burning ? 3.4 : 1.4) / OBJ_ART);
+          glow = this.add.image(bx, by - 6, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(by + 1).setScale(look.glow / OBJ_ART);
           this.structGroup.add(glow);
         }
-        if (burning) {
-          // Smoke drifting off downwind, and the odd spark.
+        if (look.smokeEvery) {
+          // Smoke drifting off downwind: a thick column off fresh logs, a thin wisp off coals.
           const smoke = this.add.particles(bx, by - 9, 'puff', {
-            lifespan: { min: 2600, max: 4000 }, frequency: 240, quantity: 1,
+            lifespan: { min: 2600, max: 4000 }, frequency: look.smokeEvery, quantity: 1,
             speedY: { min: -15, max: -8 }, speedX: { min: -3, max: 3 }, accelerationX: wind,
-            scale: { start: 0.14, end: 0.75 }, alpha: { start: 0.34, end: 0 }, tint: 0xd6dadc,
+            scale: { start: 0.12, end: look.smokeEnd }, alpha: { start: look.smokeA, end: 0 }, tint: 0xd6dadc,
           }).setDepth(by + 40);
-          const sparks = this.add.particles(bx, by - 8, 'spark', {
-            lifespan: { min: 600, max: 1100 }, frequency: 420, quantity: 1,
+          this.structGroup.add(smoke);
+        }
+        let sparks: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
+        if (look.sparkEvery) {
+          sparks = this.add.particles(bx, by - 8, 'spark', {
+            lifespan: { min: 600, max: 1100 }, frequency: look.sparkEvery, quantity: 1,
             speedY: { min: -36, max: -18 }, speedX: { min: -8, max: 8 },
             scale: { start: 0.18, end: 0 }, alpha: { start: 1, end: 0 }, blendMode: Phaser.BlendModes.ADD,
           }).setDepth(by + 41);
-          this.structGroup.add(smoke); this.structGroup.add(sparks);
+          this.structGroup.add(sparks);
         }
-        this.fires.push({ st, img, glow, burning });
+        this.fires.push({ st, img, glow, burning, tier, look, sparks });
       }
     }
     // A kill too big to carry in one trip.
@@ -318,10 +331,13 @@ export class WorldScene extends Phaser.Scene {
     for (const f of this.fires) {
       const st = f.st;
       const x = st.x * TS + TS / 2, y = st.y * TS + TS - 6;
+      const L = f.look;
       if (f.burning) {
-        const flick = 1 + Math.sin(t / 90) * 0.035 + Math.sin(t / 37) * 0.02 + Math.random() * 0.025;
-        out.push({ x, y, r: 96 * flick, color: [236, 162, 74], a: 0.95 });
-      } else if ((st.coals ?? 0) > 0) out.push({ x, y, r: 26, color: [255, 120, 60], a: 0.5 });
+        // A low fire's light wavers: it can't hold its reach.
+        const k = 1 + 2.4 * L.flicker;
+        const flick = 1 + (Math.sin(t / 90) * 0.035 + Math.sin(t / 37) * 0.02 + Math.random() * 0.025) * k;
+        out.push({ x, y, r: L.r * flick, color: [236, 162, 74], a: L.a });
+      } else if (L.r > 0) out.push({ x, y, r: L.r * (1 + Math.sin(t / 400) * 0.04), color: [255, 120, 60], a: L.a });
     }
     for (const st of g.s.structures) {
       if (st.type === 'cabin' && st.built && g.fireInside(st)) out.push({ x: st.x * TS + TS / 2 + 8, y: st.y * TS + TS - 10, r: 40, color: [255, 200, 130], a: 0.55 });
@@ -499,11 +515,16 @@ export class WorldScene extends Phaser.Scene {
     if (step) this.flameAcc = 0;
     const t = this.time.now;
     for (const f of this.fires) {
-      if (f.burning && step) f.img.setTexture(`campfire${(Math.random() * FLAME_FRAMES) | 0}`);
+      if (f.burning && step) f.img.setTexture(`fire${f.tier}_${(Math.random() * FLAME_FRAMES) | 0}`);
       if (f.glow) {
-        const flick = 0.85 + Math.sin(t / 120) * 0.08 + Math.random() * 0.07;
-        f.glow.setAlpha((f.burning ? 0.14 + dark * 0.7 : 0.12 + dark * 0.4) * flick);
+        const wobble = 1 + f.look.flicker * 2;
+        const flick = 0.85 + (Math.sin(t / 120) * 0.08 + Math.random() * 0.07) * wobble;
+        f.glow.setAlpha((f.burning ? 0.14 + dark * 0.7 : 0.12 + dark * 0.4) * flick * f.look.glowA);
       }
+      // A log going on throws up a shower of sparks.
+      const last = this.lastFuel.get(f.st.id);
+      if (last !== undefined && f.st.fuel > last + 20) f.sparks?.explode(14);
+      this.lastFuel.set(f.st.id, f.st.fuel);
     }
   }
 

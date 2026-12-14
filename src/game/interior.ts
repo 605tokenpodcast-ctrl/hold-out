@@ -12,6 +12,7 @@ import { darkness, dayOf, hourOf, snowCover } from '../sim/climate';
 import { view } from './textures';
 import { OBJ_ART, FLAME_FRAMES, WALK_FRAMES, type Facing, type Ctx, type Pt, make, rnd, shadow, poly, circle, ellipse, line, rrect, sideLit } from './art/sprites';
 import type { WorldScene } from './WorldScene';
+import { FIRE_SIZE, fireKey, fireLook, fireTier, coalStep, type FireLook, type FireTier } from './fire-look';
 
 export { hasInterior } from './interior-kinds';
 
@@ -54,7 +55,7 @@ function roomKey(ws: WorldScene, st: Structure): string {
   const inv = s.inv;
   const food = ['fish_raw', 'fish_cooked', 'fish_dried', 'meat_raw', 'meat_cooked', 'meat_dried', 'salted', 'fat', 'berries', 'mushrooms', 'roots', 'bannock', 'flour', 'trailmix', 'pemmican', 'bars']
     .map((k) => Math.min(3, Math.ceil(inv[k] ?? 0))).join('');
-  return [fire ? (fire.fuel > 0 ? 'f' : (fire.coals ?? 0) > 0 ? 'c' : 'o') : '-', Math.min(9, g.count('log')), Math.min(6, g.count('stick')), g.count('bark') > 0 ? 1 : 0,
+  return [fire ? fireKey(fire.fuel, fire.coals) : '-', Math.min(9, g.count('log')), Math.min(6, g.count('stick')), g.count('bark') > 0 ? 1 : 0,
     food, s.kit.join(','), (st.wear ?? 0) > 50 ? 1 : 0, snowCover(g.day) > 0.4 ? 1 : 0, st.tarped ? 1 : 0, g.count('water') > 0 ? 1 : 0, g.count('firstaid') > 0 ? 1 : 0,
     g.count('cordage') > 0 ? 1 : 0, g.count('bough') > 0 ? 1 : 0, g.count('spear') > 0 ? 1 : 0, g.count('snowshoes') > 0 ? 1 : 0, (s.gear?.bonehooks ?? 0) > 0 ? 1 : 0].join('|');
 }
@@ -70,6 +71,8 @@ export class InteriorScene extends Phaser.Scene {
   private L!: Layout;
   private room!: Phaser.GameObjects.Image;
   private fire: Phaser.GameObjects.Image | null = null;
+  private tier: FireTier = 2;
+  private look: FireLook = fireLook(200, 0);
   private glow: Phaser.GameObjects.Image | null = null;
   private burning = false;
   private player!: Phaser.GameObjects.Image;
@@ -153,17 +156,23 @@ export class InteriorScene extends Phaser.Scene {
     const f = coverFire(this.ws, this.st);
     if (!f) { this.burning = false; return; }
     this.burning = f.fuel > 0;
-    const coals = !this.burning && (f.coals ?? 0) > 0;
+    // #54: the same fuel-by-eye look as outside.
+    this.tier = fireTier(f.fuel);
+    this.look = fireLook(f.fuel, f.coals);
+    const coals = !this.burning && coalStep(f.coals) > 0;
     const [fx, fy] = this.L.fire;
-    const key = this.burning ? 'campfire0' : coals ? 'campfire_coals' : 'campfire_out';
+    const key = this.burning ? `fire${this.tier}_0` : coals ? `coals${coalStep(f.coals)}` : 'campfire_out';
     const sc = this.kind === 'cabin' ? 0.95 : 1.15;
-    this.fire = this.add.image(fx, fy, key).setOrigin(0.5, 0.82).setScale(sc / OBJ_ART).setDepth(fy);
-    if (this.burning || coals) this.glow = this.add.image(fx, fy - 4, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(6000).setScale((this.burning ? 4 : 1.6) / OBJ_ART);
+    // The stone ring sits 4 px above the bottom on every fire texture.
+    const tex = this.textures.get(key).getSourceImage() as { height: number };
+    const hh = tex.height / OBJ_ART;
+    this.fire = this.add.image(fx, fy, key).setOrigin(0.5, (hh - 3.24) / hh).setScale(sc / OBJ_ART).setDepth(fy);
+    if (this.burning || coals) this.glow = this.add.image(fx, fy - 4, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(6000).setScale((this.burning ? 4 * FIRE_SIZE[this.tier] : 1.6 * this.look.glowA) / OBJ_ART);
     if (this.burning && this.kind !== 'cabin') {
       this.smoke = this.add.particles(fx, fy - 8, 'puff', {
-        lifespan: { min: 1800, max: 2600 }, frequency: 300, quantity: 1,
+        lifespan: { min: 1800, max: 2600 }, frequency: this.look.smokeEvery * 1.25, quantity: 1,
         speedY: { min: -12, max: -6 }, speedX: { min: -2, max: 2 },
-        scale: { start: 0.16, end: 0.7 }, alpha: { start: 0.25, end: 0 }, tint: 0xcfd3d6,
+        scale: { start: 0.16, end: this.look.smokeEnd * 0.9 }, alpha: { start: this.look.smokeA * 0.75, end: 0 }, tint: 0xcfd3d6,
       }).setDepth(fy + 1);
     }
   }
@@ -177,10 +186,10 @@ export class InteriorScene extends Phaser.Scene {
     this.flameAcc += dt;
     if (this.flameAcc > 0.11) {
       this.flameAcc = 0;
-      if (this.burning && this.fire) this.fire.setTexture(`campfire${(Math.random() * FLAME_FRAMES) | 0}`);
+      if (this.burning && this.fire) this.fire.setTexture(`fire${this.tier}_${(Math.random() * FLAME_FRAMES) | 0}`);
       this.refresh();
     }
-    if (this.glow) this.glow.setAlpha((this.burning ? 0.55 : 0.35) * (0.85 + Math.sin(this.time.now / 120) * 0.08 + Math.random() * 0.07));
+    if (this.glow) this.glow.setAlpha((this.burning ? 0.55 : 0.35) * this.look.glowA * (0.85 + (Math.sin(this.time.now / 120) * 0.08 + Math.random() * 0.07) * (1 + this.look.flicker * 2)));
     const dark = darkness(dayOf(g.s.minute), hourOf(g.s.minute));
     this.drawLight(dark);
     this.drawWindow(dt, dark);
@@ -229,9 +238,9 @@ export class InteriorScene extends Phaser.Scene {
       c.fillStyle = g; c.fillRect(0, 0, w, h);
     };
     const [fx, fy] = L.fire;
-    const flick = 1 + Math.sin(this.time.now / 90) * 0.04 + Math.random() * 0.03;
-    if (this.burning) pool(fx, fy - 6, 160 * flick, '250,176,100', 0.9);
-    else if (this.glow) pool(fx, fy - 2, 40, '255,110,60', 0.4);
+    const flick = 1 + (Math.sin(this.time.now / 90) * 0.04 + Math.random() * 0.03) * (1 + this.look.flicker * 2.4);
+    if (this.burning) pool(fx, fy - 6, 160 * (this.look.r / 96) * flick, '250,176,100', 0.9 * this.look.a / 0.87);
+    else if (this.glow) pool(fx, fy - 2, 40 * (this.look.r / 28), '255,110,60', 0.4 * this.look.a / 0.52);
     // Daylight through the window and the doorway.
     const day = 1 - dark;
     if (day > 0.05) {

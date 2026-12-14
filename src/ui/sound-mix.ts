@@ -60,3 +60,53 @@ export const STEP: Record<Surface, StepVoice> = {
   snow: { kind: 'noise', hz: 3800, sweep: 2600, q: 1.6, gain: 0.07, ms: 90, grains: 4 }, // crunch: several little grains
   ice: { kind: 'thump', hz: 140, sweep: 70, q: 1, gain: 0.1, ms: 110, grains: 1 }, // a dull knock
 };
+
+/**
+ * The campfire by ear (#75): a roar under fresh logs, crackle that thins as the fuel burns down,
+ * sparse sharp pops and a hiss in the last minutes, faint ticks off cooling coals. It fades
+ * smoothly with distance, so you can hear your camp from the woodline (about 8 tiles).
+ */
+export interface FireMix {
+  /** Gain of the low roar bed. */
+  roar: number;
+  /** Mean ms between crackle bursts (0 = none). */
+  popEvery: number;
+  /** Scale on each pop's loudness. */
+  popGain: number;
+  /** True in the last minutes: short, bright pops. */
+  sharp: boolean;
+  /** Gain of the hiss bed (wet wood and cooling coals). */
+  hiss: number;
+}
+
+export const FIRE_HEAR = 8; // tiles
+
+/** 1 within a tile of the fire, easing to 0 at FIRE_HEAR tiles. */
+export function fireFall(dist: number): number {
+  if (dist <= 1) return 1;
+  if (dist >= FIRE_HEAR) return 0;
+  return Math.pow(1 - (dist - 1) / (FIRE_HEAR - 1), 1.6);
+}
+
+export function fireMix(fuel: number, coals: number, dist: number, inside = false): FireMix {
+  const none: FireMix = { roar: 0, popEvery: 0, popGain: 0, sharp: false, hiss: 0 };
+  const fall = fireFall(dist);
+  if (fall <= 0) return none;
+  const room = inside ? 1.25 : 1; // walls close round it
+  if (fuel > 0) {
+    const i = Math.min(1, fuel / 360);
+    const last = fuel <= 30;
+    return {
+      roar: 0.07 * Math.pow(i, 1.5) * fall * room,
+      popEvery: last ? 900 : Math.round(120 + 620 * (1 - i)),
+      popGain: (last ? 0.85 : 0.45 + 0.55 * i) * fall * room,
+      sharp: last,
+      hiss: last ? 0.014 * fall * room : 0,
+    };
+  }
+  if (coals > 0) {
+    const f = Math.min(1, coals / 90);
+    return { roar: 0, popEvery: 2400, popGain: 0.3 * f * fall * room, sharp: true, hiss: 0.012 * f * fall * room };
+  }
+  return none;
+}
