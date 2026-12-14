@@ -583,6 +583,81 @@ export class Sound {
     o.connect(og).connect(out); o.start(t); o.stop(t + 0.75);
   }
 
+  /**
+   * #72: the ride that comes for you: an outboard's putter, a helicopter's thud or a bush plane's
+   * drone, swelling as it comes in and idling down once it's there (or fading as it leaves).
+   */
+  engine(kind: 'boat' | 'heli' | 'plane', secs: number, leaving = false) {
+    const ctx = this.ctx;
+    if (!ctx || !this.enabled || ctx.state !== 'running') return;
+    this.stopEngine();
+    const t = ctx.currentTime, end = t + secs;
+    const out = ctx.createGain(); out.connect(this.fx);
+    const peak = kind === 'heli' ? 0.34 : kind === 'plane' ? 0.26 : 0.24;
+    out.gain.setValueAtTime(0.0001, t);
+    if (leaving) {
+      out.gain.linearRampToValueAtTime(peak, t + 0.3);
+      out.gain.exponentialRampToValueAtTime(0.0005, end);
+    } else {
+      out.gain.exponentialRampToValueAtTime(peak, t + secs * 0.5);
+      out.gain.setTargetAtTime(peak * 0.45, t + secs * 0.6, 0.6);
+      out.gain.setTargetAtTime(0.0001, end - 0.5, 0.2);
+    }
+    // The motor, falling a little in pitch as it passes or slows.
+    const f0 = kind === 'boat' ? 92 : kind === 'plane' ? 118 : 52;
+    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f0 * 1.1, t); o.frequency.linearRampToValueAtTime(f0 * (leaving ? 0.82 : 0.9), end);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = kind === 'heli' ? 260 : 750; lp.Q.value = 2;
+    const og = ctx.createGain(); og.gain.value = kind === 'heli' ? 0.5 : 0.35;
+    o.connect(lp).connect(og).connect(out);
+    // Air or water rushing under it.
+    const n = ctx.createBufferSource(); n.buffer = this.noise; n.loop = true;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = kind === 'boat' ? 900 : kind === 'heli' ? 380 : 1300; bp.Q.value = 0.7;
+    const ng = ctx.createGain(); ng.gain.value = kind === 'heli' ? 0.5 : 0.25;
+    n.connect(bp).connect(ng).connect(out);
+    // The putter of the outboard, the thud of the blades.
+    const lfo = ctx.createOscillator(); lfo.frequency.value = kind === 'heli' ? 11 : kind === 'boat' ? 7 : 3;
+    const depth = ctx.createGain(); depth.gain.value = kind === 'heli' ? 0.45 : 0.12;
+    lfo.connect(depth); depth.connect(og.gain); if (kind === 'heli') depth.connect(ng.gain);
+    for (const src of [o, n, lfo]) { src.start(t); src.stop(end + 0.3); }
+    this.engineOut = { out, srcs: [o, n, lfo] };
+    this.heard.push({ v: `engine:${kind}`, pan: 0, gain: peak });
+    if (this.heard.length > 40) this.heard.shift();
+  }
+  private engineOut: { out: GainNode; srcs: AudioScheduledSourceNode[] } | null = null;
+  /** Cut the ride's engine short (the pickup was skipped). */
+  stopEngine() {
+    const ctx = this.ctx, e = this.engineOut;
+    if (!ctx || !e) return;
+    const t = ctx.currentTime;
+    e.out.gain.cancelScheduledValues(t); e.out.gain.setTargetAtTime(0.0001, t, 0.1);
+    for (const s of e.srcs) { try { s.stop(t + 0.5); } catch { /* already stopped */ } }
+    this.engineOut = null;
+  }
+
+  /** #72: the radio at a check-in: a squelch, a burst of crackling static that comes and goes like a voice, a squelch. */
+  radio() {
+    const ctx = this.ctx;
+    if (!ctx || !this.enabled || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    const beep = (at: number, f: number) => {
+      const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = f;
+      const gn = ctx.createGain(); gn.gain.setValueAtTime(0.0001, at); gn.gain.linearRampToValueAtTime(0.045, at + 0.005);
+      gn.gain.setValueAtTime(0.045, at + 0.07); gn.gain.linearRampToValueAtTime(0.0001, at + 0.08);
+      o.connect(gn).connect(this.fx); o.start(at); o.stop(at + 0.1);
+    };
+    beep(t, 1250);
+    const n = ctx.createBufferSource(); n.buffer = this.white; n.loop = true;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1700; bp.Q.value = 1.3;
+    const gn = ctx.createGain(); gn.gain.setValueAtTime(0.0001, t + 0.1);
+    for (let i = 0; i < 18; i++) gn.gain.linearRampToValueAtTime(0.015 + Math.random() * 0.07, t + 0.14 + i * 0.09);
+    gn.gain.linearRampToValueAtTime(0.0001, t + 1.85);
+    n.connect(bp).connect(gn).connect(this.fx); n.start(t + 0.1, Math.random()); n.stop(t + 1.9);
+    beep(t + 1.92, 950);
+    this.heard.push({ v: 'radio', pan: 0, gain: 1 });
+    if (this.heard.length > 40) this.heard.shift();
+  }
+
   /** Fade everything out (back at the title screen). */
   silence() {
     if (!this.ctx) return;

@@ -1,0 +1,222 @@
+/**
+ * #72: how a run ends on screen. When the medics pull you (or the week runs out), a ride comes in:
+ * a boat across open water to the nearest shore, a bush plane on skis onto the lake ice, or a
+ * helicopter into the nearest clearing when the ice is neither safe to land on nor open to a boat,
+ * or when it's an emergency. Two medics walk over to you, and the camera eases out. A run won at
+ * the deadline gets the same pickup in a warmer light. Also the floatplane banking away on day 1.
+ *
+ * Looks only, and free of Phaser so tests can check it. It runs after the run is over and never
+ * touches the sim.
+ */
+import { Tile } from '../sim/world';
+import { iceState } from '../sim/climate';
+import type { ExitKind } from '../sim/state';
+
+export type Ride = 'boat' | 'heli' | 'plane';
+export type Tone = 'warm' | 'plain' | 'cool';
+export interface P { x: number; y: number }
+/** What the pickup can see of the map: tiles, and whether something stands on a tile (a tree, a rock, a shelter). */
+export interface Ground { w: number; h: number; tile(x: number, y: number): Tile; blocked(x: number, y: number): boolean }
+
+export interface Pickup {
+  ride: Ride;
+  tone: Tone;
+  /** Where the ride comes from (tiles; off screen, and in the air for the plane and the helicopter). */
+  from: P;
+  /** Where it reaches the water, the ice or the ground. */
+  touch: P;
+  /** Where it comes to rest. */
+  stop: P;
+  /** Where the medics stop, beside you. */
+  meet: P;
+  you: P;
+}
+
+/** The timeline in seconds: a beat, the ride arriving, the medics walking over, a moment together. */
+export const LEAD = 0.3, ARRIVE = 2.7, WALK = 2.0, HOLD = 0.8;
+export const TOTAL = LEAD + ARRIVE + WALK + HOLD;
+/** How far (tiles) a boat or plane will come in to you; further than this, the helicopter. */
+export const REACH = 10;
+
+const lake = (t: Tile) => t === Tile.Water || t === Tile.Deep;
+const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const DIRS: P[] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]].map(([x, y]) => ({ x, y }));
+
+/** An emergency (the SOS button, the rescue team) always brings the helicopter. */
+export function emergency(kind: ExitKind, reason: string): boolean {
+  return kind === 'evac' && /SOS|rescue team/i.test(reason);
+}
+
+/** Warm light for a win at the deadline, plain for the week running out, cool for a pull. */
+export function toneFor(kind: ExitKind, reason: string): Tone {
+  if (kind === 'won') return 'warm';
+  if (kind === 'evac' && /deadline|week ended/i.test(reason)) return 'plain';
+  return 'cool';
+}
+
+/** Tiles within r of you, nearest first. */
+function around(g: Ground, you: P, r: number): P[] {
+  const out: (P & { d: number })[] = [];
+  const cx = Math.floor(you.x), cy = Math.floor(you.y);
+  for (let y = Math.max(0, cy - r); y <= Math.min(g.h - 1, cy + r); y++) {
+    for (let x = Math.max(0, cx - r); x <= Math.min(g.w - 1, cx + r); x++) {
+      const d = Math.hypot(x + 0.5 - you.x, y + 0.5 - you.y);
+      if (d <= r) out.push({ x, y, d });
+    }
+  }
+  return out.sort((a, b) => a.d - b.d || a.y - b.y || a.x - b.x);
+}
+const inside = (g: Ground, x: number, y: number) => x >= 0 && y >= 0 && x < g.w && y < g.h;
+/** How many lake tiles in a row from (x, y) along a direction (not counting the start), up to max. */
+function run(g: Ground, x: number, y: number, d: P, max: number): number {
+  let n = 0;
+  while (n < max && inside(g, x + d.x * (n + 1), y + d.y * (n + 1)) && lake(g.tile(x + d.x * (n + 1), y + d.y * (n + 1)))) n++;
+  return n;
+}
+const centre = (t: P): P => ({ x: t.x + 0.5, y: t.y + 0.5 });
+const unit = (a: P, b: P): P => { const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1; return { x: dx / l, y: dy / l }; };
+/** Where the medics stop: a step short of you, on their side. */
+const meetAt = (you: P, from: P): P => { const u = unit(you, from); return { x: you.x + u.x * 1.1, y: you.y + u.y * 1.1 }; };
+
+/** A spot a few steps off (not on top of you, so the ride and the medics have room), the nearest such first. */
+function roomy(spots: P[], you: P, want: number): P[] {
+  const d = (t: P) => Math.hypot(t.x + 0.5 - you.x, t.y + 0.5 - you.y);
+  return spots.map((t) => ({ t, k: Math.max(0, want - d(t)) * 3 + Math.max(0, d(t) - want) })).sort((a, b) => a.k - b.k).map((e) => e.t);
+}
+
+/** A boat to a stretch of shore a few steps from you, coming in across the longest stretch of open water. */
+function boatPlan(g: Ground, you: P): Omit<Pickup, 'tone'> | null {
+  const shore = around(g, you, REACH).filter((t) => lake(g.tile(t.x, t.y)) && DIRS.slice(0, 4).some((d) => inside(g, t.x + d.x, t.y + d.y) && !lake(g.tile(t.x + d.x, t.y + d.y))));
+  for (const t of roomy(shore, you, 4)) {
+    const land = DIRS.slice(0, 4).map((d) => ({ x: t.x + d.x, y: t.y + d.y })).filter((n) => inside(g, n.x, n.y) && !lake(g.tile(n.x, n.y)));
+    const n = land.sort((a, b) => Math.hypot(a.x - you.x, a.y - you.y) - Math.hypot(b.x - you.x, b.y - you.y))[0];
+    const best = DIRS.map((d) => ({ d, n: run(g, t.x, t.y, d, 14) })).sort((a, b) => b.n - a.n)[0];
+    const c = centre(t);
+    const from = { x: c.x + best.d.x * Math.max(best.n, 4), y: c.y + best.d.y * Math.max(best.n, 4) };
+    const stop = { x: c.x + (n.x - t.x) * 0.3, y: c.y + (n.y - t.y) * 0.3 };
+    return { ride: 'boat', from, touch: from, stop, meet: meetAt(you, stop), you };
+  }
+  return null;
+}
+
+/** A plane on skis onto the lake ice a few steps from you, rolling out along the longest stretch of ice to stop there. */
+function planePlan(g: Ground, you: P): Omit<Pickup, 'tone'> | null {
+  for (const t of roomy(around(g, you, REACH).filter((t) => lake(g.tile(t.x, t.y))), you, 4.5)) {
+    // It lands along the ice and rolls towards you: the run behind the stopping tile is the runway.
+    const best = DIRS.map((d) => ({ d, n: run(g, t.x, t.y, { x: -d.x, y: -d.y }, 8) })).sort((a, b) => b.n - a.n)[0];
+    const c = centre(t), roll = Math.max(best.n, 3);
+    const touch = { x: c.x - best.d.x * roll, y: c.y - best.d.y * roll };
+    const from = { x: touch.x - best.d.x * 14, y: touch.y - best.d.y * 14 };
+    return { ride: 'plane', from, touch, stop: c, meet: meetAt(you, c), you };
+  }
+  return null;
+}
+
+/** A helicopter into the nearest clear spot a few steps away, with room round it for the rotor. */
+function heliPlan(g: Ground, you: P, iceOk: boolean): Omit<Pickup, 'tone'> {
+  const ok = (x: number, y: number) => {
+    if (!inside(g, x, y) || g.blocked(x, y)) return false;
+    const t = g.tile(x, y);
+    return lake(t) ? iceOk : t !== Tile.Creek;
+  };
+  const clear = (x: number, y: number) => {
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (!ok(x + dx, y + dy)) return false;
+    return true;
+  };
+  const spots = around(g, you, 9).filter((t) => t.x !== Math.floor(you.x) || t.y !== Math.floor(you.y));
+  // Far enough that the rotor clears you, near enough to see.
+  const land = spots.find((t) => Math.hypot(t.x + 0.5 - you.x, t.y + 0.5 - you.y) >= 4 && clear(t.x, t.y))
+    ?? spots.find((t) => Math.hypot(t.x + 0.5 - you.x, t.y + 0.5 - you.y) >= 2.5 && clear(t.x, t.y))
+    ?? spots.find((t) => Math.hypot(t.x + 0.5 - you.x, t.y + 0.5 - you.y) >= 2 && ok(t.x, t.y))
+    ?? { x: Math.floor(you.x) + 3, y: Math.floor(you.y) };
+  const c = centre(land);
+  // In from the north-east, low over the trees.
+  const from = { x: c.x + 11, y: c.y - 9 };
+  return { ride: 'heli', from, touch: c, stop: c, meet: meetAt(you, c), you };
+}
+
+/** The ride for this ending: what the season allows on the lake, the helicopter in an emergency or with no lake near. */
+export function planPickup(g: Ground, you: P, day: number, kind: ExitKind, reason: string): Pickup {
+  const tone = toneFor(kind, reason);
+  const ice = iceState(day);
+  let p: Omit<Pickup, 'tone'> | null = null;
+  if (!emergency(kind, reason)) {
+    if (ice === 'open') p = boatPlan(g, you);
+    else if (ice === 'solid') p = planePlan(g, you);
+  }
+  return { ...(p ?? heliPlan(g, you, ice === 'solid')), tone };
+}
+
+const easeOut = (u: number) => 1 - (1 - u) * (1 - u);
+const easeInOut = (u: number) => (u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u));
+const lerp = (a: P, b: P, u: number): P => ({ x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u });
+
+/** Where the ride is at t seconds: position (tiles), height 0..1 (0 on the water, ice or ground), and heading (radians). */
+export interface RidePose { x: number; y: number; alt: number; heading: number }
+export function rideAt(p: Pickup, t: number): RidePose {
+  const u = clamp((t - LEAD) / ARRIVE);
+  const head = (a: P, b: P) => Math.atan2(b.y - a.y, b.x - a.x);
+  if (p.ride === 'boat') return { ...lerp(p.from, p.stop, easeOut(u)), alt: 0, heading: head(p.from, p.stop) };
+  if (p.ride === 'heli') {
+    if (u < 0.65) return { ...lerp(p.from, p.touch, easeInOut(u / 0.65)), alt: 1, heading: head(p.from, p.touch) };
+    return { ...p.touch, alt: 1 - easeOut((u - 0.65) / 0.35), heading: head(p.from, p.touch) };
+  }
+  if (u < 0.6) return { ...lerp(p.from, p.touch, u / 0.6), alt: 1 - u / 0.6, heading: head(p.from, p.touch) };
+  return { ...lerp(p.touch, p.stop, easeOut((u - 0.6) / 0.4)), alt: 0, heading: head(p.touch, p.stop) };
+}
+
+/** The two medics at t seconds: none until the ride is in, then walking from it to you. */
+export interface MedicPose { x: number; y: number; moving: boolean; dx: number; dy: number }
+export function medicsAt(p: Pickup, t: number): MedicPose[] {
+  const t0 = LEAD + ARRIVE;
+  if (t < t0) return [];
+  const n = unit(p.stop, p.meet), side = { x: -n.y, y: n.x };
+  return [0, 1].map((i) => {
+    const s = i === 0 ? -1 : 1, late = i * 0.25;
+    const w = clamp((t - t0 - late) / (WALK - 0.25));
+    const a = { x: p.stop.x + side.x * 0.35 * s, y: p.stop.y + side.y * 0.35 * s };
+    const b = { x: p.meet.x + side.x * 0.5 * s, y: p.meet.y + side.y * 0.5 * s };
+    const at = lerp(a, b, w);
+    // Once there, they turn to you.
+    const look = w < 1 ? unit(a, b) : unit(b, p.you);
+    return { ...at, moving: w > 0 && w < 1, dx: look.x, dy: look.y };
+  }).filter((_, i) => t >= t0 + i * 0.25);
+}
+
+/** What the camera should take in (tiles): you and where the ride comes to rest, with room round them. */
+export function framing(p: Pickup): { x: number; y: number; w: number; h: number } {
+  return { x: (p.you.x + p.stop.x) / 2, y: (p.you.y + p.stop.y) / 2, w: Math.abs(p.you.x - p.stop.x) + 7, h: Math.abs(p.you.y - p.stop.y) + 7 };
+}
+
+// ---------------------------------------------------------------- Day 1
+
+/** The floatplane that dropped you, taking off from the water beside you and banking away in a wide climbing turn. Seconds. */
+export const INTRO = 6;
+export interface Flight { start: P; dir: P; turn: 1 | -1 }
+export function introFlight(g: Ground, you: P): Flight {
+  const w = around(g, you, 6).find((t) => lake(g.tile(t.x, t.y)));
+  const dir = w ? unit(you, centre(w)) : { x: 1, y: 0 };
+  const start = { x: you.x + dir.x * 1.6, y: you.y + dir.y * 1.6 };
+  // It banks round the way that keeps it in sight of you longest: up or down the screen, which is taller than it's wide on a phone.
+  const off = (turn: 1 | -1) => { const p = flightAt({ start, dir, turn }, INTRO * 0.7); return Math.abs(p.x - you.x) * 1.6 + Math.abs(p.y - you.y); };
+  return { start, dir, turn: off(1) <= off(-1) ? 1 : -1 };
+}
+/** Where the floatplane is at t seconds, how far it's banked (0..1), and how much of it is still in sight (fades at the end). */
+export function flightAt(f: Flight, t: number): RidePose & { bank: number; fade: number } {
+  const u = clamp(t / INTRO);
+  const base = Math.atan2(f.dir.y, f.dir.x);
+  const turn = (v: number) => f.turn * 2.1 * smooth(0.15, 0.95, v);
+  // Fly it out step by step: a run along the water, then up and round, quicker as it goes.
+  let x = f.start.x, y = f.start.y;
+  const steps = Math.max(1, Math.round(u * 40));
+  for (let i = 0; i < steps; i++) {
+    const v = ((i + 0.5) / steps) * u, h = base + turn(v), speed = 1.2 + 2.8 * v;
+    x += Math.cos(h) * speed * (u * INTRO) / steps; y += Math.sin(h) * speed * (u * INTRO) / steps;
+  }
+  const rate = (turn(Math.min(1, u + 0.02)) - turn(Math.max(0, u - 0.02))) / 0.04;
+  return {
+    x, y, alt: smooth(0.1, 0.8, u), heading: base + turn(u),
+    bank: clamp(Math.abs(rate) / 3.2), fade: 1 - smooth(0.82, 1, u),
+  };
+}
+const smooth = (a: number, b: number, v: number) => { const k = clamp((v - a) / (b - a)); return k * k * (3 - 2 * k); };

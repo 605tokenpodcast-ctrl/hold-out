@@ -10,10 +10,12 @@ import Phaser from 'phaser';
 import type { Structure } from '../sim/state';
 import { darkness, dayOf, hourOf, snowCover } from '../sim/climate';
 import { view } from './textures';
-import { OBJ_ART, FLAME_FRAMES, WALK_FRAMES, survTexture, type Facing, type Ctx, type Pt, make, rnd, shadow, poly, circle, ellipse, line, rrect, sideLit } from './art/sprites';
+import { OBJ_ART, FLAME_FRAMES, WALK_FRAMES, survTexture, radioTexture, type Facing, type Ctx, type Pt, make, rnd, shadow, poly, circle, ellipse, line, rrect, sideLit } from './art/sprites';
 import type { WorldScene } from './WorldScene';
 import { bodyLook, bodyKey, bodyMotion, limpRate } from './body';
 import { FIRE_SIZE, fireKey, fireLook, fireTier, coalStep, type FireLook, type FireTier } from './fire-look';
+import { Breath, type Mouth } from './breathLayer';
+import { frostLevel, frostRings, roomAir, roomTone, warmth, wetPatches, dripping, puddle, dripGap, smokeHaze, type Heat } from './room-look';
 
 export { hasInterior } from './interior-kinds';
 
@@ -26,6 +28,8 @@ interface Layout {
   door: { x0: number; x1: number; y: number };
   fire: Pt; bed: Pt; wood: Pt; food: Pt; tools: Pt; comfort: Pt;
   window?: { x: number; y: number; w: number; h: number };
+  /** #68: where the floor gets wet on damp ground, where the roof drips, and where the rain pools. */
+  wet: Pt[]; drips: Pt[]; pool?: Pt;
 }
 const LAYOUTS: Record<Kind, Layout> = {
   cabin: {
@@ -34,23 +38,26 @@ const LAYOUTS: Record<Kind, Layout> = {
     door: { x0: 86, x1: 114, y: 138 },
     fire: [40, 40], bed: [158, 66], wood: [26, 84], food: [96, 22], tools: [66, 30], comfort: [118, 96],
     window: { x: 128, y: 8, w: 28, h: 18 },
+    wet: [], drips: [], // a floor of poles off the ground, and chinked walls
   },
   aframe: {
     w: 170, h: 130,
     floor: { x0: 40, y0: 44, x1: 130, y1: 118 },
     door: { x0: 72, x1: 98, y: 120 },
     fire: [85, 100], bed: [85, 58], wood: [44, 92], food: [85, 18], tools: [118, 74], comfort: [114, 52],
+    wet: [[54, 64], [114, 104], [66, 112]], drips: [[56, 50], [118, 90]], pool: [102, 113],
   },
   debris: {
     w: 150, h: 100,
     floor: { x0: 38, y0: 34, x1: 112, y1: 80 },
     door: { x0: 32, x1: 56, y: 84 },
     fire: [44, 94], bed: [82, 52], wood: [106, 76], food: [60, 30], tools: [106, 40], comfort: [62, 66],
+    wet: [[50, 58], [96, 70], [74, 76]], drips: [[56, 46], [92, 72]], pool: [60, 76],
   },
 };
 
 /** What the room shows; it's redrawn only when this changes. */
-function roomKey(ws: WorldScene, st: Structure): string {
+function roomKey(ws: WorldScene, st: Structure, extra: string): string {
   const g = ws.game2, s = g.s;
   const fire = coverFire(ws, st);
   const inv = s.inv;
@@ -58,7 +65,7 @@ function roomKey(ws: WorldScene, st: Structure): string {
     .map((k) => Math.min(3, Math.ceil(inv[k] ?? 0))).join('');
   return [fire ? fireKey(fire.fuel, fire.coals) : '-', Math.min(9, g.count('log')), Math.min(6, g.count('stick')), g.count('bark') > 0 ? 1 : 0,
     food, s.kit.join(','), (st.wear ?? 0) > 50 ? 1 : 0, snowCover(g.day) > 0.4 ? 1 : 0, st.tarped ? 1 : 0, g.count('water') > 0 ? 1 : 0, g.count('firstaid') > 0 ? 1 : 0,
-    g.count('cordage') > 0 ? 1 : 0, g.count('bough') > 0 ? 1 : 0, g.count('spear') > 0 ? 1 : 0, g.count('snowshoes') > 0 ? 1 : 0, (s.gear?.bonehooks ?? 0) > 0 ? 1 : 0].join('|');
+    g.count('cordage') > 0 ? 1 : 0, g.count('bough') > 0 ? 1 : 0, g.count('spear') > 0 ? 1 : 0, g.count('snowshoes') > 0 ? 1 : 0, (s.gear?.bonehooks ?? 0) > 0 ? 1 : 0, extra].join('|');
 }
 function coverFire(ws: WorldScene, st: Structure): Structure | null {
   const g = ws.game2;
@@ -89,6 +96,15 @@ export class InteriorScene extends Phaser.Scene {
   private flakes: { x: number; y: number; z: number }[] = [];
   private t = 0;
   private smoke: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
+  // #68: the warmth and the damp.
+  private damp = 0;
+  private warm = 0;
+  private frostShown = 0;
+  private frostImgs: Phaser.GameObjects.Image[] = [];
+  private wet = { patches: 0, drip: false, pool: false };
+  private drips: { x: number; y: number; next: number; fall: number; drop: Phaser.GameObjects.Image; splash: Phaser.GameObjects.Image }[] = [];
+  private haze: { img: Phaser.GameObjects.Image; x: number; y: number; ph: number }[] = [];
+  private breath!: Breath;
 
   constructor() { super('Interior'); }
 
@@ -99,6 +115,8 @@ export class InteriorScene extends Phaser.Scene {
     this.L = LAYOUTS[this.kind];
     this.key = '';
     this.fire = null; this.glow = null; this.smoke = null; this.win = null; this.winImg = null;
+    this.damp = data.world.game2.groundDamp(data.shelter);
+    this.frostImgs = []; this.drips = []; this.haze = [];
   }
 
   create() {
@@ -106,6 +124,32 @@ export class InteriorScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor('#000000');
     this.room = this.add.image(0, 0, '__DEFAULT').setOrigin(0, 0).setDepth(0);
     this.refresh();
+    // #68: frost creeps in from the walls in three rings; it's drawn once per kind of shelter.
+    for (let k = 0; k < 3; k++) {
+      const key = `int_frost_${this.kind}_${k}`;
+      if (!this.textures.exists(key)) make(this, key, L.w, L.h, (c) => frostRing(c, this.kind, L, k));
+      this.frostImgs.push(this.add.image(0, 0, key).setOrigin(0, 0).setScale(1 / OBJ_ART).setDepth(2).setAlpha(0));
+    }
+    this.warm = warmth(this.heat());
+    this.frostShown = frostLevel(this.heat(), this.ws.game2.air);
+    this.showFrost();
+    if (!this.textures.exists('int_splash')) make(this, 'int_splash', 6, 3, (c) => {
+      c.beginPath(); c.ellipse(3, 1.5, 2.4, 1, 0, 0, Math.PI * 2); c.strokeStyle = 'rgba(200,222,245,0.9)'; c.lineWidth = 0.35; c.stroke();
+    });
+    for (const [x, y] of L.drips) {
+      this.drips.push({
+        x, y, next: Math.random() * 1.5, fall: -1,
+        drop: this.add.image(x, y, 'drip').setScale(1 / OBJ_ART).setDepth(4000).setVisible(false),
+        splash: this.add.image(x, y, 'int_splash').setScale(1 / OBJ_ART).setDepth(y - 1).setVisible(false),
+      });
+    }
+    if (this.kind === 'debris') {
+      for (const [x, y, size] of [[52, 34, 56], [80, 28, 64], [104, 38, 52], [70, 48, 60]]) {
+        const img = this.add.image(x, y, 'puff').setScale(size / 8 / OBJ_ART).setTint(0xb4b8bc).setDepth(4500).setAlpha(0);
+        this.haze.push({ img, x, y, ph: Math.random() * 6.28 });
+      }
+    }
+    this.breath = new Breath(this);
     if (L.window) {
       const k = 'int_window';
       if (this.textures.exists(k)) this.textures.remove(k);
@@ -141,7 +185,9 @@ export class InteriorScene extends Phaser.Scene {
   /** Redraws the room if what's in it changed. */
   refresh() {
     if (!this.ws || !this.room) return;
-    const k = roomKey(this.ws, this.st);
+    const g = this.ws.game2, wx = g.climate.weather;
+    this.wet = { patches: wetPatches(this.damp), drip: dripping(this.damp, wx, this.warm), pool: puddle(this.damp, wx) };
+    const k = roomKey(this.ws, this.st, `${this.wet.patches}${this.wet.drip ? 1 : 0}${this.wet.pool ? 1 : 0}`);
     if (k === this.key) return;
     this.key = k;
     const tex = `int_room_${this.kind}`;
@@ -192,8 +238,16 @@ export class InteriorScene extends Phaser.Scene {
     }
     if (this.glow) this.glow.setAlpha((this.burning ? 0.55 : 0.35) * this.look.glowA * (0.85 + (Math.sin(this.time.now / 120) * 0.08 + Math.random() * 0.07) * (1 + this.look.flicker * 2)));
     const dark = darkness(dayOf(g.s.minute), hourOf(g.s.minute));
+    // #68: the fire's heat held in the walls, and the frost when it's gone. It melts slower than you'd like.
+    const heat = this.heat();
+    this.warm = warmth(heat);
+    const frost = frostLevel(heat, g.air);
+    this.frostShown = frost > this.frostShown ? Math.min(frost, this.frostShown + dt * 0.5) : Math.max(frost, this.frostShown - dt * 0.12);
+    this.showFrost();
     this.drawLight(dark);
     this.drawWindow(dt, dark);
+    this.animateDrips(dt);
+    this.animateHaze();
 
     // Walking round the room (looks only).
     const busy = ws.isBusy() || ws.ui.paused() || !!g.s.exit;
@@ -220,10 +274,73 @@ export class InteriorScene extends Phaser.Scene {
     if (this.facing !== 'side') this.player.setFlipX(false);
     const frame = moving ? Math.floor(this.walkT) % WALK_FRAMES : 0;
     // #53: the same body as outside: its look, a shiver or a sway standing still.
-    this.player.setTexture(survTexture(this, this.facing, frame, bodyKey(bodyLook(g.s.survivor, g.s.frostbite))));
+    const look = bodyKey(bodyLook(g.s.survivor, g.s.frostbite));
+    // #72: the radio up for a check-in.
+    this.player.setTexture(!moving && ws.radioUp() ? radioTexture(this, this.facing, look) : survTexture(this, this.facing, frame, look));
     const now = this.time.now;
     const shake = moving ? 0 : (motion.shiver ? (Math.floor(now / 45) % 2 ? 1 : -1) * motion.shiver : 0) + Math.sin(now / 700) * motion.sway;
     this.player.setPosition(this.pos.x + shake, this.pos.y + 1).setDepth(this.pos.y);
+    // #67/#68: your breath shows in a cold room.
+    this.breath.update(dt, roomAir(g.air, this.warm), ws.isBusy() ? 'work' : moving ? 'walk' : 'rest', g.s.exit ? [] : [this.mouth()]);
+  }
+
+  /** For checks: what the room shows of its warmth and damp. */
+  stats() {
+    return {
+      frost: this.frostShown, warm: this.warm, patches: this.wet.patches, drip: this.wet.drip, pool: this.wet.pool,
+      drops: this.drips.filter((d) => d.drop.visible || d.splash.visible).length, haze: this.haze.filter((h) => h.img.visible).length, breaths: this.breath.count(),
+    };
+  }
+
+  /** What the room knows about its fire and the heat in its walls. */
+  private heat(): Heat {
+    const g = this.ws.game2, f = coverFire(this.ws, this.st), hold = g.heatHold(this.st);
+    return { burning: !!f && f.fuel > 0, hold: hold ? hold[0] : null, warmUntil: this.st.warmUntil, coals: f?.coals, minute: g.s.minute };
+  }
+
+  private showFrost() {
+    const rings = frostRings(this.frostShown);
+    this.frostImgs.forEach((img, k) => img.setAlpha(rings[k] * 0.9).setVisible(rings[k] > 0.01));
+  }
+
+  /** Your face, as outside (#67). */
+  private mouth(): Mouth {
+    const p = this.player, d = p.depth;
+    if (this.facing === 'side') { const dir = p.flipX ? -1 : 1; return { id: 'you', x: p.x + dir * 4, y: p.y - 17, dir, dy: 0, big: 1, depth: d + 1 }; }
+    if (this.facing === 'up') return { id: 'you', x: p.x, y: p.y - 19, dir: 0, dy: -1, big: 1, depth: d - 1 };
+    return { id: 'you', x: p.x, y: p.y - 16, dir: 0, dy: 1, big: 1, depth: d + 1 };
+  }
+
+  /** #68: a drop now and then from the roof on a damp site, with a little splash where it lands. */
+  private animateDrips(dt: number) {
+    const on = this.wet.drip;
+    this.drips.forEach((d, i) => {
+      if (!on || i >= (this.damp >= 1 ? 2 : 1)) { d.drop.setVisible(false); d.splash.setVisible(false); d.fall = -1; return; }
+      if (d.fall < 0) {
+        d.next -= dt;
+        if (d.next <= 0) { d.fall = 0; d.next = dripGap(this.damp, Math.random()); }
+        return;
+      }
+      d.fall += dt;
+      const FALL = 0.3, SPLASH = 0.35;
+      if (d.fall < FALL) {
+        const k = d.fall / FALL;
+        d.drop.setVisible(true).setPosition(d.x, d.y - 16 + 16 * k * k).setAlpha(0.95);
+      } else if (d.fall < FALL + SPLASH) {
+        const k = (d.fall - FALL) / SPLASH;
+        d.drop.setVisible(false);
+        d.splash.setVisible(true).setScale((0.6 + k * 0.9) / OBJ_ART).setAlpha(0.8 * (1 - k));
+      } else { d.splash.setVisible(false); d.fall = -1; }
+    });
+  }
+
+  /** #68: wood smoke hanging under the roof of a debris hut with a fire going. */
+  private animateHaze() {
+    const k = smokeHaze(this.kind, this.burning, this.look.smokeA), t = this.time.now / 1000;
+    for (const h of this.haze) {
+      h.img.setVisible(k > 0);
+      if (k > 0) h.img.setPosition(h.x + Math.sin(t * 0.21 + h.ph) * 5, h.y + Math.sin(t * 0.13 + h.ph * 2) * 2).setAlpha(k * (0.2 + 0.05 * Math.sin(t * 0.4 + h.ph)));
+    }
   }
 
   private drawLight(dark: number) {
@@ -233,7 +350,9 @@ export class InteriorScene extends Phaser.Scene {
     const dayIn = this.kind === 'cabin' ? [218, 208, 192] : this.kind === 'aframe' ? [196, 188, 172] : [170, 160, 142];
     const night = [46, 46, 70];
     const k = Math.pow(dark, 1.1);
-    const col = [0, 1, 2].map((i) => dayIn[i] + (night[i] - dayIn[i]) * k);
+    // #68: amber while the walls hold the fire's heat, blue-grey once the frost is in.
+    const tone = roomTone(this.warm, this.frostShown);
+    const col = [0, 1, 2].map((i) => Math.min(255, (dayIn[i] + (night[i] - dayIn[i]) * k) * tone[i]));
     c.globalCompositeOperation = 'source-over';
     c.fillStyle = `rgb(${col[0] | 0},${col[1] | 0},${col[2] | 0})`;
     c.fillRect(0, 0, w, h);
@@ -298,11 +417,16 @@ export class InteriorScene extends Phaser.Scene {
       if (wx === 'rain') { c.fillStyle = 'rgba(200,215,235,0.7)'; c.fillRect(f.x, f.y, 1, 5); }
       else { c.fillStyle = 'rgba(255,255,255,0.9)'; c.beginPath(); c.arc(f.x, f.y, 1 + f.z * 1.2, 0, 6.283); c.fill(); }
     }
-    // Frost in the corners when it's cold.
-    if (snowy) {
-      const fr = c.createRadialGradient(0, H, 0, 0, H, W * 0.5);
-      fr.addColorStop(0, 'rgba(230,240,250,0.6)'); fr.addColorStop(1, 'rgba(230,240,250,0)');
-      c.fillStyle = fr; c.fillRect(0, 0, W, H);
+    // Frost in the corners when it's cold, and over the glass once the cabin's heat is gone (#68).
+    const fa = Math.max(snowy ? 0.45 : 0, this.frostShown);
+    if (fa > 0.01) {
+      const corner = (x: number, y: number, r: number, a: number) => {
+        const fr = c.createRadialGradient(x, y, 0, x, y, r);
+        fr.addColorStop(0, `rgba(230,240,250,${a})`); fr.addColorStop(1, 'rgba(230,240,250,0)');
+        c.fillStyle = fr; c.fillRect(0, 0, W, H);
+      };
+      corner(0, H, W * (0.4 + 0.35 * fa), 0.65 * fa + 0.1);
+      if (this.frostShown > 0.3) corner(W, 0, W * 0.5 * this.frostShown, 0.55 * this.frostShown);
     }
     this.win.refresh();
   }
@@ -317,6 +441,8 @@ export class InteriorScene extends Phaser.Scene {
     if (this.kind === 'cabin') cabinShell(c, L, snowy, worn);
     else if (this.kind === 'aframe') aframeShell(c, L, snowy, worn, !!st.tarped);
     else debrisShell(c, L, snowy, worn);
+    // #68: damp ground: dark wet patches, beads on the walls, wet spots under the drips, a puddle in the rain.
+    if (this.wet.patches > 0) damp(c, L, this.kind, this.wet.patches, this.damp, this.wet.drip, this.wet.pool, st.id);
 
     const fire = coverFire(ws, st);
     if (this.kind === 'cabin') hearth(c, L.fire, !!fire);
@@ -338,6 +464,148 @@ export class InteriorScene extends Phaser.Scene {
       packs: ['trailmix', 'pemmican', 'bars', 'flour', 'bannock'].filter((k) => (inv[k] ?? 0) > 0).length,
       berries: (inv.berries ?? 0) + (inv.mushrooms ?? 0) + (inv.roots ?? 0) > 0,
     });
+  }
+}
+
+// ------------------------------------------------------------------ Frost and damp (#68)
+
+/** A stretch of wall foot: where it runs, the way into the room, and (if any) the way up the wall face we can see. */
+interface WallFoot { a: Pt; b: Pt; inward: number; up?: number }
+
+function wallFeet(kind: Kind, L: Layout): WallFoot[] {
+  const D = L.door, down = Math.PI / 2, up = -Math.PI / 2;
+  if (kind === 'cabin') {
+    return [
+      { a: [12, 34], b: [188, 34], inward: down, up },
+      { a: [12, 34], b: [12, 140], inward: 0, up: Math.PI },
+      { a: [188, 34], b: [188, 140], inward: Math.PI, up: 0 },
+      { a: [12, 140], b: [D.x0, 140], inward: up },
+      { a: [D.x1, 140], b: [188, 140], inward: up },
+    ];
+  }
+  if (kind === 'aframe') {
+    return [
+      { a: [38, 40], b: [132, 40], inward: down, up },
+      { a: [38, 30], b: [38, 122], inward: 0, up: Math.PI },
+      { a: [132, 30], b: [132, 122], inward: Math.PI, up: 0 },
+    ];
+  }
+  // The debris hut's ring of leaves, all the way round but the way in.
+  const out: WallFoot[] = [], cx = L.w / 2, cy = L.h / 2 + 4, rx = L.w / 2 - 14, ry = L.h / 2 - 13, n = 28;
+  for (let i = 0; i < n; i++) {
+    const t0 = (i / n) * Math.PI * 2, t1 = ((i + 1) / n) * Math.PI * 2;
+    const a: Pt = [cx + Math.cos(t0) * rx, cy + Math.sin(t0) * ry], b: Pt = [cx + Math.cos(t1) * rx, cy + Math.sin(t1) * ry];
+    const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    if (my > L.h - 22 && mx > D.x0 - 8 && mx < D.x1 + 8) continue;
+    const inward = Math.atan2(cy - my, cx - mx);
+    out.push({ a, b, inward, up: inward + Math.PI });
+  }
+  return out;
+}
+
+/** One frost fern: a wandering stem with feathered barbs, and barbs on the barbs. Added to the current path. */
+function fern(c: Ctx, x: number, y: number, ang: number, len: number, r: () => number, depth: number) {
+  const steps = Math.max(3, Math.round(len / 1.3)), seg = len / steps;
+  let px = x, py = y, a = ang;
+  const knots: [number, number, number, number][] = [];
+  c.moveTo(px, py);
+  for (let i = 1; i <= steps; i++) {
+    a += (r() - 0.5) * 0.3;
+    px += Math.cos(a) * seg; py += Math.sin(a) * seg;
+    c.lineTo(px, py);
+    knots.push([px, py, a, i]);
+  }
+  if (depth <= 0) return;
+  for (const [bx, by, ba, i] of knots) {
+    const bl = len * (1 - i / steps) * 0.42 + 0.7;
+    for (const side of [-1, 1]) {
+      const sa = ba + side * (0.9 + r() * 0.3);
+      if (depth > 1 && bl > 2.6) fern(c, bx, by, sa, bl, r, depth - 1);
+      else { c.moveTo(bx, by); c.lineTo(bx + Math.cos(sa) * bl, by + Math.sin(sa) * bl); }
+    }
+  }
+}
+
+/**
+ * Frost ring k (0 at the wall foot, 2 furthest out): a rime of white along the walls and ferns of
+ * frost growing out over the floor and up the wall faces, longer and thicker in the corners.
+ */
+function frostRing(c: Ctx, kind: Kind, L: Layout, k: number) {
+  const r = rnd(611 + k * 17 + kind.length * 101);
+  const feet = wallFeet(kind, L);
+  // A thin, patchy rime along the foot of the walls.
+  const band = [4, 7, 10][k], bandA = [0.13, 0.07, 0.045][k];
+  for (const f of feet) {
+    const len = Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]);
+    for (let d = 0; d <= len; d += 3) {
+      const x = f.a[0] + (f.b[0] - f.a[0]) * (d / len), y = f.a[1] + (f.b[1] - f.a[1]) * (d / len);
+      const a = bandA * (0.3 + r() * 1.1), rad = band * (0.7 + r() * 0.6);
+      const g = c.createRadialGradient(x, y, 0, x, y, rad);
+      g.addColorStop(0, `rgba(232,240,250,${a})`); g.addColorStop(1, 'rgba(232,240,250,0)');
+      c.fillStyle = g; c.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    }
+  }
+  // Ferns of frost: up the wall faces we can see, and shorter ones out over the floor.
+  const lens = [[4, 8], [7, 13], [10, 18]][k], every = [8, 7, 6.5][k];
+  c.beginPath();
+  for (const f of feet) {
+    const len = Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]);
+    const n = Math.max(1, Math.round(len / every));
+    for (let i = 0; i < n; i++) {
+      const t = (i + r()) / n;
+      const x = f.a[0] + (f.b[0] - f.a[0]) * t, y = f.a[1] + (f.b[1] - f.a[1]) * t;
+      // Corners frost first and furthest.
+      const corner = Math.min(t, 1 - t) * len < 10 ? 1.4 : 1;
+      const l = (lens[0] + r() * (lens[1] - lens[0])) * corner;
+      if (f.up !== undefined && r() < 0.75) fern(c, x, y, f.up + (r() - 0.5) * 1.1, l, r, 2);
+      if (r() < 0.6) fern(c, x, y, f.inward + (r() - 0.5) * 1.2, l * 0.65, r, 1);
+    }
+  }
+  // A soft glow round the crystals, then the crystals themselves.
+  c.strokeStyle = 'rgba(220,232,248,0.16)'; c.lineWidth = 0.7; c.stroke();
+  c.strokeStyle = 'rgba(240,247,255,0.8)'; c.lineWidth = 0.17; c.stroke();
+  // Glints where the crystals catch the light.
+  for (const f of feet) for (let i = 0; i < 3 + k * 2; i++) {
+    const t = r(), back = f.up ?? f.inward, d = r() * lens[1];
+    circle(c, f.a[0] + (f.b[0] - f.a[0]) * t + Math.cos(back) * d, f.a[1] + (f.b[1] - f.a[1]) * t + Math.sin(back) * d, 0.28, 'rgba(255,255,255,0.95)');
+  }
+}
+
+/** Damp ground (#68): dark wet patches on the floor, beads of water on the walls, wet spots under the drips, a puddle in the rain. */
+function damp(c: Ctx, L: Layout, kind: Kind, patches: number, wetness: number, drip: boolean, pool: boolean, id: number) {
+  const r = rnd(900 + id);
+  // Soaked ground: soft dark blots that run together, with a wet sheen here and there.
+  const blot = (x: number, y: number, size: number, a: number) => {
+    for (let i = 0; i < 6; i++) {
+      const bx = x + (r() - 0.5) * size, by = y + (r() - 0.5) * size * 0.6, rad = size * (0.35 + r() * 0.3);
+      const g = c.createRadialGradient(bx, by, 0, bx, by, rad);
+      g.addColorStop(0, `rgba(12,8,4,${a})`); g.addColorStop(0.6, `rgba(12,8,4,${a * 0.7})`); g.addColorStop(1, 'rgba(12,8,4,0)');
+      c.save(); c.translate(bx, by); c.scale(1, 0.6); c.translate(-bx, -by);
+      c.fillStyle = g; c.fillRect(bx - rad, by - rad, rad * 2, rad * 2);
+      c.restore();
+    }
+    for (let i = 0; i < 3; i++) ellipse(c, x + (r() - 0.5) * size * 0.7, y + (r() - 0.5) * size * 0.35, 1 + r() * 1.2, 0.3, 'rgba(200,218,238,0.3)', (r() - 0.5) * 0.5);
+  };
+  for (let i = 0; i < Math.min(patches, L.wet.length); i++) blot(L.wet[i][0], L.wet[i][1], 10 + wetness * 6, 0.26 + wetness * 0.1);
+  if (drip) for (const [x, y] of L.drips) blot(x, y, 5, 0.26);
+  if (pool && L.pool) {
+    // Standing water: dark at the edge, the grey sky in it, a glint.
+    const [x, y] = L.pool;
+    ellipse(c, x, y, 11.5, 4.8, 'rgba(14,10,6,0.35)');
+    const g = c.createLinearGradient(x, y - 4, x, y + 4);
+    g.addColorStop(0, 'rgba(150,166,186,0.75)'); g.addColorStop(0.55, 'rgba(92,106,124,0.75)'); g.addColorStop(1, 'rgba(60,70,82,0.7)');
+    ellipse(c, x, y, 10, 3.9, g);
+    line(c, [[x - 6, y - 1.5], [x - 1, y - 2.2]], 'rgba(235,242,250,0.7)', 0.35);
+    line(c, [[x + 2, y + 1.2], [x + 5, y + 0.8]], 'rgba(235,242,250,0.4)', 0.25);
+  }
+  // Beads of water on the inside of the walls.
+  const feet = wallFeet(kind, L);
+  for (let i = 0; i < Math.round(wetness * 30); i++) {
+    const f = feet[(r() * feet.length) | 0], t = r();
+    const back = f.up ?? f.inward + Math.PI, d = 1 + r() * 6;
+    const x = f.a[0] + (f.b[0] - f.a[0]) * t + Math.cos(back) * d, y = f.a[1] + (f.b[1] - f.a[1]) * t + Math.sin(back) * d;
+    circle(c, x, y, 0.42, 'rgba(140,168,200,0.55)');
+    circle(c, x - 0.12, y - 0.15, 0.13, 'rgba(240,248,255,0.85)');
   }
 }
 

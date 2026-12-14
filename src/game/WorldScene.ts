@@ -5,7 +5,7 @@ import type { Structure } from '../sim/state';
 import { walkFrame, GAME_MIN_PER_SEC } from '../sim/move';
 import { darkness, iceState, snowCover, dayOf, hourOf, goldenLight, phaseOf } from '../sim/climate';
 import { TS, view } from './textures';
-import { makeSprites, ensureStructTexture, ensureRackTexture, ensureWoodTexture, survTexture, poseTexture, fallTexture, OBJ_ART, TREE_VARIANTS, WALK_FRAMES, FLAME_FRAMES, type Facing } from './art/sprites';
+import { makeSprites, ensureStructTexture, ensureRackTexture, ensureWoodTexture, survTexture, radioTexture, poseTexture, fallTexture, OBJ_ART, TREE_VARIANTS, WALK_FRAMES, FLAME_FRAMES, type Facing } from './art/sprites';
 import { structKey, shelterLook, WEATHERED } from './struct-look';
 import { hashXY } from './art/noise';
 import { GroundLayer } from './groundLayer';
@@ -36,6 +36,10 @@ import { Shadows } from './shadowLayer';
 import { LATE_GAME_DAY } from '../sim/balance';
 import { carcassStage, CAMP_SEEN } from './camp-birds';
 import { woodStep, stickStep, boneStep, rackLoad, rackKey, lastBigGame, storeSpots } from './camp-stores';
+import { PickupLayer } from './pickupLayer';
+import { planPickup, introFlight, framing, TOTAL, INTRO, type Ground, type Pickup } from './pickup';
+import { RadioFx, RADIO_MS } from './radioFx';
+import { START_MINUTE } from '../sim/state';
 
 /** Game minutes that pass per real second while walking around. */
 export { GAME_MIN_PER_SEC };
@@ -55,6 +59,12 @@ export class WorldScene extends Phaser.Scene {
   ui!: Ui;
   private player!: Phaser.GameObjects.Image;
   private playerShadowY = 5;
+  /** #72: the ride and the medics when a run ends, the day-1 floatplane, and the radio at a check-in. */
+  private pickup!: PickupLayer;
+  private pickupPlan: Pickup | null = null;
+  private introDue = false;
+  private radioFx!: RadioFx;
+  private radio = { heard: 0, until: 0 };
   private facing: Facing = 'down';
   private walkT = 0;
   private lastStride = 0;
@@ -157,6 +167,11 @@ export class WorldScene extends Phaser.Scene {
     this.robbers = new CampRobbers(this, g, (x, y) => this.treeAt(x, y));
     this.songbirds = new Songbirds(this, g, (x, y) => this.treeAt(x, y), (x, y) => sound.call('flush', { x, y }));
     this.breath = new Breath(this);
+    this.pickup = new PickupLayer(this);
+    this.radioFx = new RadioFx(this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.pickup.destroy(); this.radioFx.destroy(); this.pickupPlan = null; });
+    // #72: day 1, the floatplane that dropped you banks away (once the opening notes are read).
+    this.introDue = g.day === 1 && g.s.minute < START_MINUTE + 30 && !g.s.exit && g.s.log.some((e) => /floatplane drops you/.test(e.text));
     this.water = new WaterFx(this, g, () => this.exposureHere());
     this.trail = new TrailLayer(this, g.s.seed, `${g.s.seedText}|${g.s.slot}`, g.s.minute);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.critters.destroy(); this.robbers.destroy(); this.songbirds.destroy(); this.breath.destroy(); this.cues.destroy(); this.water.destroy(); this.trail.destroy(); });
@@ -190,8 +205,12 @@ export class WorldScene extends Phaser.Scene {
     };
     g.onStructures = () => this.drawStructures();
     g.onDay = () => { this.ground.setLook(this.groundLook()); this.refreshAllObjects(); this.drawStructures(); };
-    g.onLog = (e) => this.ui.addLog(e);
-    g.onExit = () => { this.leaveShelter(); this.ui.save(); window.setTimeout(() => this.ui.showEnd(), 1200); };
+    g.onLog = (e) => {
+      this.ui.addLog(e);
+      // #72: a check-in: up comes the radio (as soon as you're free).
+      if (e.tone === 'radio' && !g.s.exit) this.radio.heard = this.time.now;
+    };
+    g.onExit = () => { this.leaveShelter(); this.ui.save(); this.startPickup(); };
   }
 
   private onResize() {
@@ -425,10 +444,99 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** Phones see more of the forest at a smaller zoom. */
-  private fitZoom() {
+  /** #72: what the pickup needs to know of the map: its tiles, and what stands on them. */
+  private pickupGround(): Ground {
+    const g = this.game2;
+    return {
+      w: g.world.w, h: g.world.h, tile: (x, y) => g.tileAt(x, y),
+      blocked: (x, y) => (g.objIndex.get(g.idx(x, y))?.length ?? 0) > 0 || g.s.structures.some((st) => st.x === x && st.y === y),
+    };
+  }
+
+  /**
+   * #72: the run is over: a ride comes in for you and the medics walk over, then the end card.
+   * Any key or a tap on the map skips to the card; it shows by itself after TOTAL seconds at most.
+   */
+  private startPickup() {
+    const g = this.game2, e = g.s.exit;
+    if (!e) return;
+    const plan = planPickup(this.pickupGround(), { x: g.s.x, y: g.s.y }, g.day, e.kind, e.reason);
+    this.pickupPlan = plan;
+    this.radio.until = 0;
+    let ended = false;
+    const skip = () => this.pickup.skip();
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      this.input.keyboard?.off('keydown', skip);
+      this.input.off('pointerdown', skip);
+      sound.stopEngine();
+      this.ui.showEnd();
+    };
+    this.cameras.main.stopFollow();
+    this.pickup.start(plan, end);
+    sound.engine(plan.ride, TOTAL);
+    this.input.keyboard?.on('keydown', skip);
+    this.input.on('pointerdown', skip);
+    // A hidden tab stops drawing frames: the card still comes.
+    window.setTimeout(end, (TOTAL + 1.5) * 1000);
+    // You turn to watch it come in.
+    const dx = plan.stop.x - g.s.x, dy = plan.stop.y - g.s.y;
+    this.facing = Math.abs(dx) > Math.abs(dy) ? 'side' : dy < 0 ? 'up' : 'down';
+    this.player.setTexture(survTexture(this, this.facing, 0, bodyKey(bodyLook(g.s.survivor, g.s.frostbite)))).setFlipX(this.facing === 'side' && dx < 0);
+  }
+
+  /** #72: ease the camera out and over to take in you and the ride. */
+  private framePickup(dt: number) {
+    const cam = this.cameras.main, f = framing(this.pickupPlan!), base = this.baseZoom();
+    // Always draw back a little, more if the ride's further off.
+    const want = Math.max(base * 0.6, Math.min(base * 0.8, cam.width / (f.w * TS), cam.height / (f.h * TS)));
+    const k = Math.min(1, dt * 1.4);
+    cam.setZoom(cam.zoom + (want - cam.zoom) * k);
+    const mid = cam.midPoint;
+    cam.centerOn(mid.x + (f.x * TS - mid.x) * k, mid.y + (f.y * TS - mid.y) * k);
+    this.sky.fit();
+    this.updateView();
+  }
+
+  private flyIntro() {
+    this.introDue = false;
+    const g = this.game2;
+    this.pickup.fly(introFlight(this.pickupGround(), { x: g.s.x, y: g.s.y }));
+    sound.engine('plane', INTRO, true);
+  }
+
+  /** #72: is the radio up to your face right now? */
+  radioUp() { return this.radio.until > this.time.now; }
+
+  /**
+   * #72: up comes the radio for a check-in, once you're free to answer it (within a few seconds of
+   * the call), with its light blinking and a fizz of static. Walking off puts it away.
+   * `walking` is null while you're busy, paused or done.
+   */
+  private radioPose(walking: boolean | null) {
+    const now = this.time.now;
+    if (this.radio.heard && now - this.radio.heard > 8000) this.radio.heard = 0;
+    if (walking === null) { if (this.radio.until > now && this.busy) this.radio.until = 0; this.radioFx.hide(); return; }
+    if (this.radio.heard && !walking) {
+      this.radio.heard = 0;
+      this.radio.until = now + RADIO_MS;
+      sound.radio();
+    }
+    if (walking) this.radio.until = 0;
+    const p = this.player;
+    if (this.inside) { this.radioFx.hide(); return; }
+    this.radioFx.update(this.radio.until - now, p.x, p.y, this.facing, p.flipX, p.depth, now);
+  }
+
+  /** The camera's usual zoom: closer on a bigger screen. */
+  private baseZoom() {
     const cssW = this.scale.width / view.dpr, cssH = this.scale.height / view.dpr;
-    const small = Math.min(cssW, cssH) < 560;
-    this.cameras.main.setZoom((small ? 2 : 3) * view.dpr);
+    return (Math.min(cssW, cssH) < 560 ? 2 : 3) * view.dpr;
+  }
+  private fitZoom() {
+    if (this.pickupPlan) return; // the pickup is framing the shot
+    this.cameras.main.setZoom(this.baseZoom());
     this.sky?.fit();
     if (this.objImages.size) this.updateView(true);
   }
@@ -667,6 +775,11 @@ export class WorldScene extends Phaser.Scene {
     } else this.songbirds.watch();
     if (this.inside && (!this.enterable() || this.enterable()!.id !== this.inside.id)) this.leaveShelter();
     if (this.busy && this.work && !this.inside) this.animateWork();
+    // #72: the pickup, the day-1 floatplane, and the radio at a check-in.
+    const realDt = Math.min(deltaMs, 500) / 1000;
+    if (this.introDue && !this.ui.paused() && !this.inside && !g.s.exit) this.flyIntro();
+    if (this.pickup.update(realDt) && this.pickupPlan) this.framePickup(realDt);
+    this.radioPose(g.s.exit || this.busy || this.ui.paused() ? null : this.walking);
     if (g.s.exit || this.busy || this.ui.paused()) return;
 
     const v = g.s.survivor, motion = bodyMotion(v, g.s.frostbite);
@@ -695,6 +808,7 @@ export class WorldScene extends Phaser.Scene {
     this.lastStride = stride;
     this.player.setTexture(survTexture(this, this.facing, frame, bodyKey(bodyLook(v, g.s.frostbite))));
     if (this.facing !== 'side') this.player.setFlipX(false);
+    if (!moving && this.radioUp()) this.player.setTexture(radioTexture(this, this.facing, bodyKey(bodyLook(v, g.s.frostbite))));
     // #53: standing still, the cold shakes you and exhaustion sways you.
     const now = this.time.now;
     // (A sway is a slow side-to-side shift: rotating the sprite clips it in Phaser 4.)

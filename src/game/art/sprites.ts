@@ -724,7 +724,7 @@ export type Facing = 'down' | 'up' | 'side';
  * parka and a narrower, hollow-cheeked face as the weight goes, head sunk and arms tucked in
  * the cold, a dark wet parka, head down when spent, white-tipped mitts with frostbite.
  */
-function survivor(c: Ctx, dir: Facing, f: number, look: BodyLook = parseBodyKey(PLAIN)) {
+function survivor(c: Ctx, dir: Facing, f: number, look: BodyLook = parseBodyKey(PLAIN), radio = false) {
   const W = 16, cx = W / 2, feet = 23;
   const step = f === 1 ? 1 : f === 3 ? -1 : 0;
   const bob = f % 2 === 1 ? 0.5 : 0;
@@ -762,8 +762,10 @@ function survivor(c: Ctx, dir: Facing, f: number, look: BodyLook = parseBodyKey(
     rrect(c, cx - 3, 8.5 + bob + sink * 0.5, 6.4 + t * 0.3, 9.5 - sink * 0.5, 2.2, parka(cx - 3, cx + 3.4));
     folds(cx - 1.5, cx + 2.6, 10 + bob, 17.5 + bob);
     sheen(cx + 2.4, 10 + bob, 16 + bob);
-    rrect(c, cx - 0.6 + step * 0.8 * swing - tuck * 0.3, 10 + bob + sink * 0.5, 2.2, 6 - sink * 0.4, 1, sleeve[0]); // arm
-    mitt(cx + 0.5 + step * 0.9 * swing - tuck * 0.3, 16.2 + bob, '#3a3030');
+    if (!radio) {
+      rrect(c, cx - 0.6 + step * 0.8 * swing - tuck * 0.3, 10 + bob + sink * 0.5, 2.2, 6 - sink * 0.4, 1, sleeve[0]); // arm
+      mitt(cx + 0.5 + step * 0.9 * swing - tuck * 0.3, 16.2 + bob, '#3a3030');
+    }
     // Hood in profile, face to the right (forward and down when spent).
     const hx = cx + 0.2 + down * 0.7, hy = 6 + bob + sink + down * 0.6;
     circle(c, hx, hy, 3.6, parka(hx - 3.6, hx + 3.6));
@@ -772,6 +774,12 @@ function survivor(c: Ctx, dir: Facing, f: number, look: BodyLook = parseBodyKey(
     if (t) ellipse(c, hx + 1.9, hy + 1.2, 0.45, 0.5, `rgba(110,60,40,${0.18 * t})`);
     if (down) line(c, [[hx + 2.3, hy + 0.1], [hx + 2.9, hy + 0.25]], '#2a2020', 0.3);
     else circle(c, hx + 2.6, hy, 0.32, '#2a2020');
+    // #72: the radio up to your face for a check-in.
+    if (radio) {
+      line(c, [[cx + 0.3, 10.6 + bob], [cx + 2.8, 7.9 + bob]], sleeve[0], 2.1);
+      radioSet(c, cx + 2.4, 3.7 + bob);
+      mitt(cx + 3, 7.6 + bob, '#3a3030');
+    }
     return;
   }
   // Legs, stepping.
@@ -785,7 +793,8 @@ function survivor(c: Ctx, dir: Facing, f: number, look: BodyLook = parseBodyKey(
     rrect(c, bodyX, 8.5 + bob + sink * 0.5, bodyW, 9.5 - sink * 0.5, 2.4, parka(bodyX, bodyX + bodyW));
     folds(cx - 3, cx + 3, 10 + bob, 17.6 + bob);
     // Arms swinging (tucked in when cold).
-    rrect(c, cx - 5.4 + tuck, 10 + bob - step * 0.5 * swing, 1.9, 6, 0.9, sleeve[1]); rrect(c, cx + 3.5 - tuck, 10 + bob + step * 0.5 * swing, 1.9, 6, 0.9, sleeve[2]);
+    rrect(c, cx - 5.4 + tuck, 10 + bob - step * 0.5 * swing, 1.9, 6, 0.9, sleeve[1]);
+    if (!radio) rrect(c, cx + 3.5 - tuck, 10 + bob + step * 0.5 * swing, 1.9, 6, 0.9, sleeve[2]);
     // The big pack, with a rolled bag on top.
     rrect(c, cx - 3.6, 8 + bob + sink * 0.5, 7.2, 8.2, 1.6, sideLit(c, cx - 3.6, cx + 3.6, '#8a9a55', '#3e4a24', '#64733a'));
     rrect(c, cx - 3.2, 6.6 + bob + sink * 0.5, 6.4, 2.4, 1.2, sideLit(c, cx - 3.2, cx + 3.2, '#4a6a8a', '#22384e'));
@@ -793,6 +802,11 @@ function survivor(c: Ctx, dir: Facing, f: number, look: BodyLook = parseBodyKey(
     const hy = 5.4 + bob + sink + down * 0.8;
     circle(c, cx, hy, 3.7, parka(cx - 3.7, cx + 3.7));
     c.beginPath(); c.arc(cx, hy, 3.7, Math.PI * 1.05, Math.PI * 1.95); c.strokeStyle = 'rgba(255,190,170,0.25)'; c.lineWidth = 0.6; c.stroke();
+    if (radio) {
+      line(c, [[cx + 4.4, 10.4 + bob], [cx + 3.9, 7.4 + bob]], sleeve[2], 1.9);
+      radioSet(c, cx + 3.3, 3.9 + bob);
+      mitt(cx + 3.9, 7.2 + bob, '#2a2222');
+    }
     return;
   }
   // Facing the camera: straps, parka, arms, hood with a fur ruff.
@@ -802,9 +816,11 @@ function survivor(c: Ctx, dir: Facing, f: number, look: BodyLook = parseBodyKey(
   sheen(cx - 3, 10 + bob, 16.5 + bob);
   line(c, [[cx - 2.6, 9 + bob + sink * 0.5], [cx - 2.2, 15 + bob]], '#5a6630', 0.8); line(c, [[cx + 2.6, 9 + bob + sink * 0.5], [cx + 2.2, 15 + bob]], '#4a5428', 0.8);
   const ay = 10 + bob + sink * 0.5;
-  rrect(c, cx - 5.5 + tuck, ay + step * 0.5 * swing, 1.9, 6, 0.9, cols[2]); rrect(c, cx + 3.6 - tuck, ay - step * 0.5 * swing, 1.9, 6, 0.9, sleeve[2]);
+  rrect(c, cx - 5.5 + tuck, ay + step * 0.5 * swing, 1.9, 6, 0.9, cols[2]);
+  if (!radio) rrect(c, cx + 3.6 - tuck, ay - step * 0.5 * swing, 1.9, 6, 0.9, sleeve[2]);
   // Cold: hands pulled in together in front.
-  if (h === 2) { mitt(cx - 1.2, 14.6 + bob, '#3a3030'); mitt(cx + 1.2, 14.6 + bob, '#2a2222'); }
+  if (radio) mitt(cx - 4.6 + tuck, 16.2 + bob + step * 0.5 * swing, '#3a3030');
+  else if (h === 2) { mitt(cx - 1.2, 14.6 + bob, '#3a3030'); mitt(cx + 1.2, 14.6 + bob, '#2a2222'); }
   else { mitt(cx - 4.6 + tuck, 16.2 + bob + step * 0.5 * swing, '#3a3030'); mitt(cx + 4.6 - tuck, 16.2 + bob - step * 0.5 * swing, '#2a2222'); }
   const hy = 5.6 + bob + sink + down * 0.5;
   circle(c, cx, hy, 3.8, parka(cx - 3.8, cx + 3.8));
@@ -815,7 +831,24 @@ function survivor(c: Ctx, dir: Facing, f: number, look: BodyLook = parseBodyKey(
   if (down) { line(c, [[cx - 1.1, fy + 0.1], [cx - 0.5, fy + 0.15]], '#2a2020', 0.3); line(c, [[cx + 0.5, fy + 0.15], [cx + 1.1, fy + 0.1]], '#2a2020', 0.3); }
   else { circle(c, cx - 0.8, fy - 0.2, 0.3, '#2a2020'); circle(c, cx + 0.8, fy - 0.2, 0.3, '#2a2020'); }
   line(c, [[cx - 0.5, fy + 1.2], [cx + 0.5, fy + 1.2]], 'rgba(120,60,40,0.6)', 0.3);
+  if (radio) {
+    line(c, [[cx + 4.5, 10.4 + bob], [cx + 3.7, 7.2 + bob]], sleeve[2], 1.9);
+    radioSet(c, cx + 2.9, 2.9 + bob);
+    mitt(cx + 3.6, 7 + bob, '#2a2222');
+  }
 }
+
+/** #72: a handheld radio, its top-left corner at x, y: a dark case, a stubby antenna, a grille and a light. */
+function radioSet(c: Ctx, x: number, y: number) {
+  line(c, [[x + 0.45, y + 0.2], [x + 0.6, y - 2.1]], '#16181a', 0.4);
+  rrect(c, x, y, 1.6, 3.8, 0.4, sideLit(c, x, x + 1.6, '#4a5058', '#1a1d20'));
+  for (let k = 0; k < 3; k++) line(c, [[x + 0.35, y + 1.6 + k * 0.55], [x + 1.25, y + 1.6 + k * 0.55]], 'rgba(0,0,0,0.6)', 0.18);
+  circle(c, x + 1.15, y + 0.55, 0.22, '#7a2a20');
+}
+/** Where the radio's light is in the radio pose: world px from the figure's feet, facing right. */
+export const RADIO_LED: Record<Facing, [number, number]> = {
+  side: [2.4 + 1.15, -(24 - 3.7 - 0.55)], up: [3.3 + 1.15, -(24 - 3.9 - 0.55)], down: [2.9 + 1.15, -(24 - 2.9 - 0.55)],
+};
 
 /**
  * #66: the survivor at work, side on, facing right (flip for left). 4 frames per pose, on a
@@ -924,6 +957,12 @@ export function survTexture(scene: Phaser.Scene, dir: Facing, frame: number, key
   if (!scene.textures.exists(name)) make(scene, name, 16, 24, (c) => survivor(c, dir, frame, parseBodyKey(key)));
   return name;
 }
+/** #72: the survivor with the radio up to their face, made the first time it's needed. */
+export function radioTexture(scene: Phaser.Scene, dir: Facing, key: string): string {
+  const name = `survr_${dir}_${key}`;
+  if (!scene.textures.exists(name)) make(scene, name, 16, 24, (c) => survivor(c, dir, 0, parseBodyKey(key), true));
+  return name;
+}
 
 // ---------------------------------------------------------------- Registry
 
@@ -994,6 +1033,13 @@ export function makeSprites(scene: Phaser.Scene) {
     g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(0.6, 'rgba(255,255,255,0.4)'); g.addColorStop(1, 'rgba(255,255,255,0)');
     c.fillStyle = g; c.fillRect(0, 0, 8, 8);
   });
+  // #72 the radio's light and the static off it.
+  make(scene, 'led', 2, 2, (c) => {
+    const g = c.createRadialGradient(1, 1, 0, 1, 1, 1);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.4, 'rgba(255,255,255,0.8)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = g; c.fillRect(0, 0, 2, 2);
+  });
+  make(scene, 'static', 1, 1, (c) => { c.fillStyle = 'rgba(235,240,245,0.95)'; c.fillRect(0.2, 0.2, 0.6, 0.6); });
   // #67 a breath in the cold: a white core with a faint cool rim, so it reads against snow as well as a parka.
   make(scene, 'breath', 8, 8, (c) => {
     const g = c.createRadialGradient(4, 4, 0, 4, 4, 4);
