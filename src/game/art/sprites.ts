@@ -765,5 +765,9 @@ export function makeSprites(scene: Phaser.Scene) {
   make(scene, 'splash', 6, 5, (c) => {
     for (const [x, y, r] of [[3, 3.4, 0.7], [1.6, 2.2, 0.45], [4.5, 2, 0.45], [2.4, 1, 0.35], [3.8, 0.8, 0.35]] as const) circle(c, x, y, r, 'rgba(240,248,250,0.9)');
   });
-  make(scene, 'print', 4, 3, (c) => { ellipse(c, 1.2, 1.5, 0.8, 1.2, 'rgba(90,110,140,0.45)'); ellipse(c, 2.9, 1.3, 0.8, 1.2, 'rgba(90,110,140,0.45)'); });
+  // A boot print pressed into snow (#60): sole and heel, darker at the bottom of the dent.
+  make(scene, 'print', 5, 3, (c) => {
+    ellipse(c, 1.5, 1.5, 1.1, 1.25, 'rgba(84,104,138,0.55)'); ellipse(c, 3.7, 1.5, 0.85, 1.05, 'rgba(84,104,138,0.55)');
+    ellipse(c, 1.6, 1.75, 0.7, 0.8, 'rgba(60,78,108,0.35)'); ellipse(c, 3.75, 1.7, 0.55, 0.65, 'rgba(60,78,108,0.35)');
+  });
 }

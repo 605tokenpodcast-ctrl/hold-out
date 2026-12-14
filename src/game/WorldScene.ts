@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { Game, Action } from '../sim/game';
-import { exposureOf, type WorldObject } from '../sim/world';
+import { exposureOf, Tile, type WorldObject } from '../sim/world';
 import type { Structure } from '../sim/state';
 import { walkFrame, GAME_MIN_PER_SEC } from '../sim/move';
 import { darkness, iceState, snowCover, dayOf, hourOf } from '../sim/climate';
@@ -18,6 +18,8 @@ import { makeCritterSprites } from './art/critters';
 import { Critters } from './critters';
 import { SiteCues } from './siteCues';
 import { WaterFx } from './waterFx';
+import { TrailLayer } from './trailLayer';
+import { printKind } from './trail';
 import type { Ui } from '../ui/ui';
 import { sound } from '../ui/sound';
 import { surfaceAt } from '../ui/sound-mix';
@@ -30,11 +32,7 @@ interface Fire {
   /** #54: flame size by fuel left, and how it looks and lights at that size. */
   tier: FireTier; look: FireLook; sparks: Phaser.GameObjects.Particles.ParticleEmitter | null;
 }
-interface Print { img: Phaser.GameObjects.Image; born: number }
-
 const SHELTERS = ['leanto', 'debris', 'aframe', 'cabin'];
-/** Seconds a footprint in the snow takes to fade. */
-const PRINT_LIFE = 45;
 
 export class WorldScene extends Phaser.Scene {
   game2!: Game;
@@ -57,7 +55,7 @@ export class WorldScene extends Phaser.Scene {
   private structGroup!: Phaser.GameObjects.Group;
   private structImgs: Phaser.GameObjects.Image[] = [];
   private fires: Fire[] = [];
-  private prints: Print[] = [];
+  private trail!: TrailLayer;
   private lastPrint = { x: 0, y: 0, left: false };
   /** The ring round the shelter nearby: how close you have to be to be in it (owner, Dec 13). */
   private ring!: Phaser.GameObjects.Graphics;
@@ -127,7 +125,8 @@ export class WorldScene extends Phaser.Scene {
     this.critters = new Critters(this, g, (x, y) => this.treeAt(x, y));
     this.cues = new SiteCues(this, g);
     this.water = new WaterFx(this, g, () => this.exposureHere());
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.critters.destroy(); this.cues.destroy(); this.water.destroy(); });
+    this.trail = new TrailLayer(this, g.s.seed, `${g.s.seedText}|${g.s.slot}`, g.s.minute);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.critters.destroy(); this.cues.destroy(); this.water.destroy(); this.trail.destroy(); });
 
     this.player = this.add.image(g.s.x * TS, g.s.y * TS, 'surv_down0').setOrigin(0.5, 1).setScale(1 / OBJ_ART);
     const cam = this.cameras.main;
@@ -460,7 +459,7 @@ export class WorldScene extends Phaser.Scene {
       const hr = Math.floor(hourOf(g.s.minute));
       if (hr !== this.lookHour) { this.lookHour = hr; this.ground.setLook(this.groundLook()); }
       this.ground.update(this.cameras.main.worldView);
-      this.fadePrints();
+      this.trail.update(this.cameras.main.worldView, g.s.minute);
       // Looks-only layers keep real time even on a slow device (dt above is capped for the walk).
       const real = Math.min(deltaMs, 500) / 1000;
       this.critters.update(real);
@@ -570,10 +569,12 @@ export class WorldScene extends Phaser.Scene {
     for (const img of want) { img.setAlpha(0.45); this.faded.add(img); }
   }
 
-  /** Boot prints in the snow behind you. */
+  /**
+   * Boot prints behind you (#60): in snow, or shallow ones in sand and bog. They last in game
+   * time until the weather fills them (trail.ts), so you can follow your own trail home.
+   */
   private footprint() {
     const g = this.game2;
-    if (snowCover(g.day) < 0.25) return;
     const x = this.player.x, y = this.player.y - 1;
     const lp = this.lastPrint;
     const d = Math.hypot(x - lp.x, y - lp.y);
@@ -581,21 +582,11 @@ export class WorldScene extends Phaser.Scene {
     const ang = Math.atan2(y - lp.y, x - lp.x);
     lp.x = x; lp.y = y; lp.left = !lp.left;
     if (d > 20) return; // a jump (new run, teleport): no print
+    const kind = printKind(snowCover(g.day), g.tileAt(Math.floor(g.s.x), Math.floor(g.s.y)), Tile.Sand, Tile.Bog);
+    if (!kind) return;
     const side = lp.left ? -1.3 : 1.3;
     const px = x + Math.cos(ang + Math.PI / 2) * side, py = y + Math.sin(ang + Math.PI / 2) * side;
-    let p = this.prints.length >= 70 ? this.prints.shift()! : null;
-    if (p) p.img.setPosition(px, py); else p = { img: this.add.image(px, py, 'print').setScale(0.5 / OBJ_ART).setDepth(-3), born: 0 };
-    p.img.setRotation(ang + Math.PI / 2).setAlpha(0.8).setVisible(true);
-    p.born = this.time.now;
-    this.prints.push(p);
-  }
-  private fadePrints() {
-    const now = this.time.now;
-    for (const p of this.prints) {
-      const age = (now - p.born) / 1000;
-      if (age > PRINT_LIFE) { p.img.setVisible(false); continue; }
-      p.img.setAlpha(0.8 * (1 - age / PRINT_LIFE));
-    }
+    this.trail.add({ x: px, y: py, ang: ang + Math.PI / 2, minute: g.s.minute, soft: kind === 'soft' });
   }
 
   /** A ring round your shelter when you're near it: warm and filled when you're in it, faint when not. */
