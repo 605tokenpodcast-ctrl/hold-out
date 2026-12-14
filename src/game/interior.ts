@@ -15,7 +15,7 @@ import type { WorldScene } from './WorldScene';
 import { bodyLook, bodyKey, bodyMotion, limpRate } from './body';
 import { FIRE_SIZE, fireKey, fireLook, fireTier, coalStep, type FireLook, type FireTier } from './fire-look';
 import { Breath, type Mouth } from './breathLayer';
-import { frostLevel, frostRings, roomAir, roomTone, warmth, wetPatches, dripping, puddle, dripGap, smokeHaze, type Heat } from './room-look';
+import { frostLevel, frostRings, roomAir, roomTone, warmth, wetPatches, dripping, thawing, roomHeat, puddle, dripGap, smokeHaze, type Heat } from './room-look';
 
 export { hasInterior } from './interior-kinds';
 
@@ -196,7 +196,7 @@ export class InteriorScene extends Phaser.Scene {
   refresh() {
     if (!this.ws || !this.room) return;
     const g = this.ws.game2, wx = g.climate.weather;
-    this.wet = { patches: wetPatches(this.damp), drip: dripping(this.damp, wx, this.warm), pool: puddle(this.damp, wx) };
+    this.wet = { patches: wetPatches(this.damp), drip: dripping(this.damp, wx, this.warm, thawing(g.air, snowCover(g.day))), pool: puddle(this.damp, wx) };
     const k = roomKey(this.ws, this.st, `${this.wet.patches}${this.wet.drip ? 1 : 0}${this.wet.pool ? 1 : 0}`);
     if (k === this.key) return;
     this.key = k;
@@ -304,8 +304,7 @@ export class InteriorScene extends Phaser.Scene {
 
   /** What the room knows about its fire and the heat in its walls. */
   private heat(): Heat {
-    const g = this.ws.game2, f = coverFire(this.ws, this.st), hold = g.heatHold(this.st);
-    return { burning: !!f && f.fuel > 0, hold: hold ? hold[0] : null, warmUntil: this.st.warmUntil, coals: f?.coals, minute: g.s.minute };
+    return roomHeat(this.ws.game2, this.st);
   }
 
   private showFrost() {

@@ -96,3 +96,54 @@ export function unpackTrail(run: string, st: TrailStore | null | undefined): Tra
   }
   return out.slice(-TRAIL_CAP);
 }
+
+// ---------- #98 one trail per run, kept on the device ----------
+
+/** localStorage's three calls (tests pass a stand-in). */
+export interface Shelf { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void }
+export const TRAIL_PREFIX = 'holdout.trail.';
+/** The runs with a trail kept, oldest first. */
+export const TRAIL_LIST = 'holdout.trails';
+/** Trails kept for this many runs (a full one is up to ~120 KB); the oldest goes first. */
+export const TRAIL_RUNS = 3;
+/** Before #98 every run shared one key, so switching runs wiped the other's trail. */
+const OLD_KEY = 'holdout.trail';
+
+function runList(shelf: Shelf): string[] {
+  try { const l = JSON.parse(shelf.getItem(TRAIL_LIST) ?? '[]'); return Array.isArray(l) ? l.filter((x) => typeof x === 'string') : []; } catch { return []; }
+}
+/** Puts run last (newest) and drops the oldest past TRAIL_RUNS, removing their trails. */
+function keep(shelf: Shelf, run: string) {
+  const list = runList(shelf).filter((r) => r !== run);
+  list.push(run);
+  while (list.length > TRAIL_RUNS) shelf.removeItem(TRAIL_PREFIX + list.shift()!);
+  shelf.setItem(TRAIL_LIST, JSON.stringify(list));
+}
+/** The old single-key trail moves to its own run's key, once. */
+function moveOld(shelf: Shelf) {
+  const raw = shelf.getItem(OLD_KEY);
+  if (raw === null) return;
+  shelf.removeItem(OLD_KEY);
+  try {
+    const st = JSON.parse(raw) as TrailStore;
+    if (st && typeof st.run === 'string' && Array.isArray(st.pts) && shelf.getItem(TRAIL_PREFIX + st.run) === null) {
+      shelf.setItem(TRAIL_PREFIX + st.run, raw);
+      keep(shelf, st.run);
+    }
+  } catch { /* a broken old entry is just dropped */ }
+}
+
+/** This run's trail as kept on the device ([] if none). */
+export function loadTrail(shelf: Shelf, run: string): TrailPoint[] {
+  moveOld(shelf);
+  let st: TrailStore | null = null;
+  try { st = JSON.parse(shelf.getItem(TRAIL_PREFIX + run) ?? 'null'); } catch { /* bad entry */ }
+  return unpackTrail(run, st);
+}
+
+/** Keeps this run's trail, alongside the last few other runs'. */
+export function saveTrail(shelf: Shelf, run: string, pts: TrailPoint[]) {
+  keep(shelf, run);
+  shelf.setItem(TRAIL_PREFIX + run, JSON.stringify(packTrail(run, pts)));
+}
+

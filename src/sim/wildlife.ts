@@ -3,6 +3,7 @@ import type { Game, Roll } from './game';
 import * as B from './balance';
 import { oddsWord } from './balance';
 import { hash2 } from './rng';
+import * as RAIDERS from './raiders';
 import { iceState, darkness, goldenWindow } from './climate';
 import { Tile } from './world';
 import { FISH, FISH_KCAL_PER_LB, RESOURCES } from './data';
@@ -148,12 +149,23 @@ export function snareActions(g: Game, st: Structure): Action[] {
   out.push(g.act('check', `Check the snare (${oddsWord(g.snareOdds(st))}${st.baited ? ', baited' : ''}; ${last})`, 10, 1.5, () => {
     const p = g.snareOdds(st);
     const roll = g.shared('snare', ANYWHERE);
+    // #100: a raider that has found this snare leaves its sign; checking it sends it on by tonight.
+    const sign = RAIDERS.snareSign(g, st);
+    if (sign) g.log(sign, 'warn');
     st.lastCheck = g.s.minute;
     st.baited = false;
     if (roll() < 0.1) {
       st.result = 'lost';
+      st.robbed = false;
       g.onStructures?.();
-      g.log(g.day >= 28 && roll() < 0.5 ? 'Wolves tore the snare apart.' : 'The snare is gone, wire and all. Something big pulled it loose.', 'bad');
+      g.log('The snare is gone, wire and all. Something big pulled it loose.', 'bad');
+      return;
+    }
+    if (st.robbed) {
+      st.robbed = false;
+      st.result = 'empty';
+      g.onStructures?.();
+      g.log('Fur and a twist of wire: something got to your catch before you did. You reset the snare.', 'bad');
       return;
     }
     if (roll() < p) {
@@ -332,20 +344,10 @@ export function nightEvents(g: Game) {
     g.log('A bear raided your camp in the night and got most of your fresh food. A food cache or salt-curing would keep it safe.', 'bad');
     g.event('a bear raided camp');
     g.onPublic?.(`had their camp raided by a bear on day ${day}`);
-  } else if (day >= 28 && g.rng.chance(0.12)) {
-    // Hungry wolves test your traps and stores.
-    const snares = g.s.structures.filter((st) => st.type === 'snare' && st.result !== 'lost');
-    if (snares.length && g.rng.chance(0.4)) {
-      const sn = snares[Math.floor(g.rng.next() * snares.length)];
-      sn.result = 'lost';
-      g.log('Wolves tore up one of your snares in the night.', 'bad');
-      g.onStructures?.();
-    } else if (cache && dried > 0 && g.rng.chance(0.3)) {
-      for (const k of ['fish_dried', 'meat_dried']) g.s.inv[k] = Math.floor((g.s.inv[k] ?? 0) * 0.85);
-      g.log('Wolves clawed at your cache and pulled down some of the smoked food.', 'bad');
-    } else g.log('Wolves howl close by in the dark.', 'warn');
-    g.s.survivor.morale = Math.max(0, g.s.survivor.morale - 4);
   }
+  // #100: from the lean late season, raiders that leave sign before they take anything (no more
+  // pure-luck wolf nights: they come only for what you leave out, and never through a cache).
+  RAIDERS.raiderNight(g, !!cache);
 }
 
 function pickWeighted(ws: number[], roll: Roll): number {

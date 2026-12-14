@@ -368,11 +368,13 @@ export class Game {
   stormWake = false;
   fireWake = false;
   auroraWake = false;
+  medicWake = false;
   sleepingNow = false;
   wakeCheck(): boolean {
     const v = this.s.survivor;
     if (this.stormWake) { this.stormWake = false; this.wakeReason = 'The wind tears your shelter apart around you. You are out in the open.'; return true; }
     if (this.fireWake) { this.fireWake = false; this.wakeReason = 'You wake to smoke and crackling: your shelter is on fire.'; return true; }
+    if (this.medicWake) { this.medicWake = false; this.wakeReason = null; return true; } // #99: step() already said why
     if (this.auroraWake) { this.auroraWake = false; this.wakeReason = 'A strange green light through the trees wakes you.'; return true; }
     if (v.core < 94.5) { this.wakeReason = 'You wake up shivering. Too cold to sleep.'; return true; }
     if (v.hydration < 3) { this.wakeReason = 'You wake up parched.'; return true; }
@@ -514,6 +516,15 @@ export class Game {
     if (Math.abs(this.hour - 2) < 1 / 120) this.nightEvents();
     if (Math.abs(this.hour - 22) < 1 / 120) { this.eveningEvents(); if (CAMERA.aurora(this) && sleeping) this.auroraWake = true; }
     if (!sleeping && s.minute % 60 === 30) CAMERA.sightings(this);
+
+    // #99: the medics, at the minute booked for today. They wake you from a nap.
+    if (s.checkinAt && s.minute >= s.checkinAt) {
+      const extra = !!s.checkinExtra;
+      s.checkinAt = 0; s.checkinExtra = false;
+      if (sleeping && !MEDICAL.medicsGrounded(this)) { this.medicWake = true; this.log('You wake to an engine, then footsteps outside. The medics are here.', 'warn'); }
+      this.medicalCheckin(extra);
+      if (s.exit) return;
+    }
 
     this.checkExits();
   }
@@ -690,8 +701,9 @@ export class Game {
     const w = c.weather;
     this.log(`Day ${day}. ${capitalize(weatherWord(w))} and ${coldWord(c.high)}.`);
     if (w === 'blizzard' || w === 'wind') this.storm(w === 'blizzard' ? 0.35 : 0.15);
-    if (day >= (s.nextCheckinDay ?? s.lastCheckinDay + 4)) { s.pendingCheckinDay = 0; this.medicalCheckin(); }
-    else if (s.pendingCheckinDay && day >= s.pendingCheckinDay) { s.pendingCheckinDay = 0; this.medicalCheckin(true); }
+    // #99: a check-in day: the medics come at a daylight minute (step() runs it), not at midnight.
+    if (day >= (s.nextCheckinDay ?? s.lastCheckinDay + 4)) { s.pendingCheckinDay = 0; MEDICAL.bookCheckin(this); }
+    else if (s.pendingCheckinDay && day >= s.pendingCheckinDay) { s.pendingCheckinDay = 0; MEDICAL.bookCheckin(this, true); }
     if (w === 'clear') v.morale = Math.min(100, v.morale + 3);
     this.onDay?.(day);
   }

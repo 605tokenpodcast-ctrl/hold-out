@@ -11,7 +11,10 @@ import { hash2 } from '../sim/rng';
 import { TS } from './textures';
 import { OBJ_ART } from './art/sprites';
 import { CRITTER_FRAMES } from './art/critters';
-import { HABITAT, spotFor, trackTrail, trackKind, raidTrail, isWet, hareChunk, hareRun, birdSignChunk, birdSign, type CritterKind, type Print } from './critter-spots';
+import { HABITAT, spotFor, trackTrail, trackKind, raidTrail, raiderTrail, scatSpot, isWet, hareChunk, hareRun, birdSignChunk, birdSign, type CritterKind, type Print } from './critter-spots';
+
+/** #100: whose prints a raider leaves. */
+const RAIDER_PAW = { marten: 'paw_marten', wolverine: 'paw_wolverine', wolves: 'paw_wolf' } as const;
 
 type Phase = 'arrive' | 'idle' | 'leave';
 interface Animal {
@@ -46,6 +49,8 @@ export class Critters {
   private animals: Animal[] = [];
   private key = '';
   private trails = new Map<string, Phaser.GameObjects.Image[]>();
+  /** For checks: how many prints each set of tracks has (keys: t = big game, h = hare, b = birds, bear, r = a raider). */
+  trailStats(): Record<string, number> { return Object.fromEntries([...this.trails].map(([k, v]) => [k, v.length])); }
   private trailCheck = '';
 
   constructor(
@@ -287,10 +292,13 @@ export class Critters {
     const raid = this.raid();
     const snow = snowCover(day);
     const deep = snow > 0.25, winter = day >= 26;
-    const check = `${ccx},${ccy},${day},${raid?.key ?? ''},${deep ? 1 : 0}`;
+    // #100: a raider's tracks and scat round what it found, a fresh round of tracks each night it comes.
+    const rd = s.raider;
+    const rkey = rd ? `r${rd.kind}${rd.foundDay}:${rd.x},${rd.y}:${Math.min(3, day - rd.foundDay + 1)}` : '';
+    const check = `${ccx},${ccy},${day},${raid?.key ?? ''},${deep ? 1 : 0},${rkey}`;
     if (check === this.trailCheck) return;
     this.trailCheck = check;
-    const want = new Map<string, () => { tex: string; prints: (Print & { roost?: boolean })[] }>();
+    const want = new Map<string, () => { tex: string; prints: (Print & { roost?: boolean; scat?: boolean })[] }>();
     const R = 3, cw = Math.ceil(g.world.w / FOG_CHUNK), chh = Math.ceil(g.world.h / FOG_CHUNK);
     for (let cy = ccy - R; cy <= ccy + R; cy++) for (let cx = ccx - R; cx <= ccx + R; cx++) {
       if (cx < 0 || cy < 0 || cx >= cw || cy >= chh) continue;
@@ -313,13 +321,22 @@ export class Critters {
       if (winter && birdSignChunk(s.seed, chunk)) want.set(`b${chunk}`, () => ({ tex: 'bird_print', prints: birdSign(g.world, x0, y0, FOG_CHUNK, hash2(s.seed ^ 0xb12d, chunk), open) }));
     }
     if (raid) want.set(raid.key, () => ({ tex: 'paw_bear', prints: raidTrail(g.world, raid.x, raid.y, raid.minute) }));
+    if (rd) want.set(rkey, () => {
+      const salt = hash2(s.seed ^ 0x7a1d, rd.foundDay * 4096 + rd.x * 64 + rd.y);
+      const prints: (Print & { scat?: boolean })[] = raiderTrail(g.world, rd.x, rd.y, salt, rd.kind, day - rd.foundDay + 1);
+      const sc = scatSpot(g.world, rd.x, rd.y, salt);
+      if (sc) prints.push({ ...sc, rot: (salt % 628) / 100, scat: true });
+      return { tex: RAIDER_PAW[rd.kind], prints };
+    });
     for (const [k, imgs] of this.trails) if (!want.has(k)) { for (const i of imgs) i.destroy(); this.trails.delete(k); }
     const tint = snow > 0.25 ? 0x5c6f90 : 0x241a10, alpha = snow > 0.25 ? 0.55 : 0.45;
     for (const [k, make] of want) {
       const old = this.trails.get(k);
-      if (old) { for (const i of old) i.setTint(tint).setAlpha(alpha); continue; }
+      if (old) { for (const i of old) if (i.texture.key !== 'scat') i.setTint(tint).setAlpha(alpha); continue; }
       const { tex, prints } = make();
-      this.trails.set(k, prints.map((p) => this.scene.add.image(p.x, p.y, p.roost ? 'roost' : tex).setRotation(p.rot).setScale(1 / OBJ_ART).setTint(tint).setAlpha(alpha).setDepth(-3)));
+      this.trails.set(k, prints.map((p) => p.scat
+        ? this.scene.add.image(p.x, p.y, 'scat').setRotation(p.rot).setScale(1 / OBJ_ART).setAlpha(0.95).setDepth(-3)
+        : this.scene.add.image(p.x, p.y, p.roost ? 'roost' : tex).setRotation(p.rot).setScale(1 / OBJ_ART).setTint(tint).setAlpha(alpha).setDepth(-3)));
     }
   }
 

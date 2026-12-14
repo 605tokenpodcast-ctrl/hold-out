@@ -2,6 +2,7 @@
  * Save-game state: types, new games, save migration and shared constants.
  * The rules that change this state live in game.ts (the Game class).
  */
+import type { Raider } from './raiders';
 import { hash2 } from './rng';
 import { World, generateWorld, WORLD_GEN } from './world';
 import { RATION_KCAL, StructureType } from './data';
@@ -62,6 +63,8 @@ export interface Structure {
   foul?: number;
   /** Snare: baited for the next check. */
   baited?: boolean;
+  /** Snare: a marten got to the catch (#100): fur and wire at the next check. */
+  robbed?: boolean;
   /** Tip-up: set with a bone hook (#46). */
   bone?: boolean;
   /** Tip-ups: the minute a fish takes the bait (the flag goes up), or null if none will this time. */
@@ -73,7 +76,7 @@ export interface Structure {
 /** What's left of a big-game kill at the place it fell. */
 export interface Carcass { x: number; y: number; kcal: number; kind: string }
 
-export interface LogEntry { minute: number; text: string; tone?: 'good' | 'bad' | 'warn' | 'radio' }
+export interface LogEntry { minute: number; text: string; tone?: 'good' | 'bad' | 'warn' | 'radio' | 'medic' }
 
 export interface Stats {
   kcalEaten: number;
@@ -136,6 +139,12 @@ export interface GameState {
   luck?: Record<string, number>;
   /** Day of an extra medic check-in called after a warning (never the same minute as the warning). */
   pendingCheckinDay?: number;
+  /** #99: the minute today's medic check-in is due (0 = none booked). Booked at the day change, never shown. */
+  checkinAt?: number;
+  /** #99: today's booked check-in is the extra one called after a warning. */
+  checkinExtra?: boolean;
+  /** #100: a marten, wolverine or wolves that have found something you left out (sign first, then a loss). */
+  raider?: Raider | null;
   /** Calories eaten yesterday (a well-fed day eases hunger fatigue). */
   yesterdayKcal?: number;
   /** A big-game kill still lying in the woods. */
@@ -200,6 +209,9 @@ export function fillDefaults(s: GameState) {
   g.salt ??= s.kit.includes('salt') ? SALT_CURES : 0;
   s.luck ??= {};
   s.pendingCheckinDay ??= 0;
+  s.checkinAt ??= 0;
+  s.checkinExtra ??= false;
+  s.raider ??= null;
   s.yesterdayKcal ??= 0;
   s.carcass ??= null;
   s.tracks ??= null;

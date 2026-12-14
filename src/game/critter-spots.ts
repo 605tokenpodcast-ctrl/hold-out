@@ -217,3 +217,50 @@ export function birdSign(w: World, cx0: number, cy0: number, size: number, salt:
   }
   return out;
 }
+
+/**
+ * #100: a raider's sign round what it found (tile cx, cy): its tracks coming in, circling close
+ * round the snare, the camp or the kill (more turns the longer it's been at it), and going off
+ * again. Small, close-set steps for a marten, a wolf's long trot, a wolverine's heavy bound.
+ */
+export function raiderTrail(w: World, cx: number, cy: number, salt: number, kind: 'marten' | 'wolverine' | 'wolves', nights: number): Print[] {
+  const r = stream(salt);
+  const step = kind === 'marten' ? 6 : kind === 'wolves' ? 11 : 9;
+  const ring = kind === 'marten' ? 1.1 : 1.6;
+  const ox = (cx + 0.5) * TS, oy = (cy + 0.5) * TS;
+  const prints: Print[] = [];
+  for (let n = 0; n < Math.min(3, Math.max(1, nights)); n++) {
+    const from = r() * Math.PI * 2, pts: [number, number][] = [];
+    for (let d = 6 * TS; d > ring * TS; d -= step) pts.push([ox + Math.cos(from) * d, oy + Math.sin(from) * d]);
+    const turn = (r() < 0.5 ? 1 : -1) * Math.PI * (1.2 + r() * 0.6);
+    for (let k = 0; k <= 1; k += step / (Math.abs(turn) * ring * TS)) {
+      const a = from + turn * k, rr = (ring + Math.sin(k * 9 + n) * 0.25) * TS;
+      pts.push([ox + Math.cos(a) * rr, oy + Math.sin(a) * rr]);
+    }
+    const out = from + turn + 0.4;
+    for (let d = (ring + 0.2) * TS; d < 6 * TS; d += step) pts.push([ox + Math.cos(out) * d, oy + Math.sin(out) * d]);
+    for (let i = 0; i < pts.length; i++) {
+      const [x, y] = pts[i];
+      const [nx, ny] = pts[Math.min(pts.length - 1, i + 1)];
+      const [bx, by] = pts[Math.max(0, i - 1)];
+      const a = Math.atan2(ny - by, nx - bx);
+      // A marten lopes (its pairs fall on the line); a wolf or wolverine leaves left-right steps.
+      const side = kind === 'marten' ? 0 : i % 2 ? 2 : -2;
+      const px = x + Math.cos(a + Math.PI / 2) * side, py = y + Math.sin(a + Math.PI / 2) * side;
+      if (!LAND.has(tileAt(w, Math.floor(px / TS), Math.floor(py / TS)))) continue;
+      prints.push({ x: px, y: py, rot: a + Math.PI / 2 });
+    }
+  }
+  return prints;
+}
+
+/** #100: where a raider left its scat: on land a step or two from what it found (world px), or null. */
+export function scatSpot(w: World, cx: number, cy: number, salt: number): { x: number; y: number } | null {
+  const r = stream(salt ^ 0x5ca7);
+  for (let i = 0; i < 12; i++) {
+    const a = r() * Math.PI * 2, d = 1.2 + r() * 1.3;
+    const x = (cx + 0.5) * TS + Math.cos(a) * d * TS, y = (cy + 0.5) * TS + Math.sin(a) * d * TS;
+    if (LAND.has(tileAt(w, Math.floor(x / TS), Math.floor(y / TS)))) return { x, y };
+  }
+  return null;
+}

@@ -37,7 +37,13 @@ import { LATE_GAME_DAY } from '../sim/balance';
 import { carcassStage, CAMP_SEEN } from './camp-birds';
 import { woodStep, stickStep, boneStep, rackLoad, rackKey, lastBigGame, storeSpots } from './camp-stores';
 import { PickupLayer } from './pickupLayer';
-import { planPickup, introFlight, framing, TOTAL, INTRO, type Ground, type Pickup } from './pickup';
+import {
+  planPickup, planVisit, introFlight, framing, meetAt, visitSound, decoyOn, decoySound, toneFor,
+  TOTAL, INTRO, LEAD, ARRIVE, WALK, HEAR, MEET_AT, BACK_AT, LANDED_AT, DECOY_SECS, type Ground, type Pickup, type Decoy,
+} from './pickup';
+import { medicsGrounded } from '../sim/medical';
+import type { LogEntry } from '../sim/state';
+import type { Drone } from '../ui/sound';
 import { RadioFx, RADIO_MS } from './radioFx';
 import { START_MINUTE } from '../sim/state';
 import { applyGrade } from './grade';
@@ -67,6 +73,16 @@ export class WorldScene extends Phaser.Scene {
   private introDue = false;
   private radioFx!: RadioFx;
   private radio = { heard: 0, until: 0 };
+  /**
+   * #99: a check-in visit: the sim minute it's for, the engine, the medic's words waiting until
+   * they reach you, and whether they've knocked on your shelter. Plus the last bush plane over.
+   */
+  private visitFor = 0;
+  private visitDrone: Drone | null = null;
+  private medicWords: LogEntry[] = [];
+  private knocked = false;
+  private decoy: { d: Decoy; drone: Drone | null } | null = null;
+  private decoyFor = 0;
   private facing: Facing = 'down';
   private walkT = 0;
   private lastStride = 0;
@@ -171,7 +187,11 @@ export class WorldScene extends Phaser.Scene {
     this.breath = new Breath(this);
     this.pickup = new PickupLayer(this);
     this.radioFx = new RadioFx(this);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.pickup.destroy(); this.radioFx.destroy(); this.pickupPlan = null; });
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.pickup.destroy(); this.radioFx.destroy(); this.pickupPlan = null;
+      this.visitDrone?.stop(); this.visitDrone = null; this.decoy?.drone?.stop(); this.decoy = null;
+      for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
+    });
     // #72: day 1, the floatplane that dropped you banks away (once the opening notes are read).
     this.introDue = g.day === 1 && g.s.minute < START_MINUTE + 30 && !g.s.exit && g.s.log.some((e) => /floatplane drops you/.test(e.text));
     this.water = new WaterFx(this, g, () => this.exposureHere());
@@ -208,6 +228,8 @@ export class WorldScene extends Phaser.Scene {
     g.onStructures = () => this.drawStructures();
     g.onDay = () => { this.ground.setLook(this.groundLook()); this.refreshAllObjects(); this.drawStructures(); };
     g.onLog = (e) => {
+      // #99: the medic's words show when the medic reaches you.
+      if (e.tone === 'medic' && this.holdMedicWords(e)) return;
       this.ui.addLog(e);
       // #72: a check-in: up comes the radio (as soon as you're free).
       if (e.tone === 'radio' && !g.s.exit) this.radio.heard = this.time.now;
@@ -462,7 +484,13 @@ export class WorldScene extends Phaser.Scene {
   private startPickup() {
     const g = this.game2, e = g.s.exit;
     if (!e) return;
-    const plan = planPickup(this.pickupGround(), { x: g.s.x, y: g.s.y }, g.day, e.kind, e.reason);
+    const you = { x: g.s.x, y: g.s.y };
+    // #99: pulled at a check-in: the ride that came for it takes you, from wherever the visit had got to.
+    const v = this.pickup.visiting ? this.pickup.visitRide : null, vt = this.pickup.visitT;
+    const plan = v ? { ...v, you, meet: meetAt(you, v.stop), tone: toneFor(e.kind, e.reason) } : planPickup(this.pickupGround(), you, g.day, e.kind, e.reason);
+    const t0 = !v ? 0 : vt < HEAR ? 0 : vt < LANDED_AT ? LEAD + (vt - HEAR) : LEAD + ARRIVE + Math.min(WALK, vt - LANDED_AT);
+    this.visitDrone?.stop(); this.visitDrone = null;
+    for (const w of this.medicWords.splice(0)) this.ui.addLog(w);
     this.pickupPlan = plan;
     this.radio.until = 0;
     let ended = false;
@@ -476,12 +504,12 @@ export class WorldScene extends Phaser.Scene {
       this.ui.showEnd();
     };
     this.cameras.main.stopFollow();
-    this.pickup.start(plan, end);
-    sound.engine(plan.ride, TOTAL);
+    this.pickup.start(plan, end, t0);
+    if (TOTAL - t0 > 0.5) sound.engine(plan.ride, TOTAL - t0);
     this.input.keyboard?.on('keydown', skip);
     this.input.on('pointerdown', skip);
     // A hidden tab stops drawing frames: the card still comes.
-    window.setTimeout(end, (TOTAL + 1.5) * 1000);
+    window.setTimeout(end, (TOTAL - t0 + 1.5) * 1000);
     // You turn to watch it come in.
     const dx = plan.stop.x - g.s.x, dy = plan.stop.y - g.s.y;
     this.facing = Math.abs(dx) > Math.abs(dy) ? 'side' : dy < 0 ? 'up' : 'down';
@@ -499,6 +527,86 @@ export class WorldScene extends Phaser.Scene {
     cam.centerOn(mid.x + (f.x * TS - mid.x) * k, mid.y + (f.y * TS - mid.y) * k);
     this.sky.fit();
     this.updateView();
+  }
+
+  /**
+   * #99: the medics' visit on a check-in day. The engine starts about half a minute of play before
+   * the sim's check-in minute, so they reach you as it decides; they wait by you until it has. A
+   * check-in that came while you slept or worked is already landed when you're free. In a
+   * blizzard nobody comes: it's the radio. Also, now and then, a bush plane drones over (#99 decoys).
+   */
+  private visitWatch(vdt: number) {
+    const g = this.game2, s = g.s;
+    if (this.pickupPlan || s.exit) return;
+    if (this.pickup.visiting) {
+      let t = this.pickup.visitT;
+      // They stay by you until the sim has had its say.
+      if (t > MEET_AT && s.checkinAt === this.visitFor && s.minute < s.checkinAt) this.pickup.visitT = t = MEET_AT;
+      if (t >= MEET_AT) for (const w of this.medicWords.splice(0)) this.ui.addLog(w);
+      // At your shelter: a knock as they reach the door, and you step out to them.
+      if (this.inside && t >= MEET_AT - 0.8 && !this.knocked) { this.knocked = true; sound.doorKnock(); }
+      if (this.inside && this.knocked && t >= MEET_AT - 0.1 && !this.busy) this.leaveShelter();
+      const p = this.pickup.visitRide;
+      if (p) { const m = visitSound(p, t, { x: s.x, y: s.y }); this.visitDrone?.set(m.gain, m.pan, m.bright); }
+      return;
+    }
+    if (this.visitDrone) { this.visitDrone.stop(); this.visitDrone = null; }
+    const at = s.checkinAt ?? 0;
+    if (at && at !== this.visitFor && !medicsGrounded(g) && at - s.minute <= MEET_AT * GAME_MIN_PER_SEC) this.startVisit(at, 0);
+    this.decoyWatch();
+    void vdt;
+  }
+  private startVisit(forMinute: number, t0: number) {
+    const g = this.game2;
+    this.visitFor = forMinute;
+    this.knocked = false;
+    const cam = this.cameras.main;
+    this.pickup.visit(planVisit(this.pickupGround(), { x: g.s.x, y: g.s.y }, g.day, cam.height > cam.width * 1.15), { x: g.s.x, y: g.s.y }, t0);
+    this.visitDrone?.stop();
+    this.visitDrone = sound.drone(this.pickup.visitRide!.ride, 'visit');
+  }
+  /** #99: true if the medic's words should wait for the medic (who may not have come yet). */
+  private holdMedicWords(e: LogEntry): boolean {
+    const g = this.game2;
+    if (g.s.exit || this.pickupPlan) return false;
+    if (this.pickup.visiting) {
+      if (this.pickup.visitT >= MEET_AT) return false;
+      this.medicWords.push(e);
+      return true;
+    }
+    // You slept through the engine, or were busy: they've landed and are walking over.
+    if (this.visitFor !== e.minute) {
+      this.startVisit(e.minute, LANDED_AT);
+      this.medicWords.push(e);
+      // A hidden tab draws no frames: the words still come.
+      window.setTimeout(() => { for (const w of this.medicWords.splice(0)) this.ui.addLog(w); }, (MEET_AT - LANDED_AT + 30) * 1000);
+      return true;
+    }
+    return false;
+  }
+  private decoyWatch() {
+    const g = this.game2, s = g.s;
+    if (this.decoy) {
+      const t = this.pickup.decoyT;
+      if (t === null) { this.decoy.drone?.stop(); this.decoy = null; return; }
+      const m = decoySound(this.decoy.d, { x: s.x, y: s.y }, t);
+      this.decoy.drone?.set(m.gain, m.pan, m.bright);
+      return;
+    }
+    const d = decoyOn(s.seed, g.day);
+    if (!d || this.decoyFor === d.minute || s.minute < d.minute) return;
+    this.decoyFor = d.minute;
+    // Not if the minute went by while you worked or slept, nor close to a visit.
+    if (s.minute > d.minute + 20 || (s.checkinAt && Math.abs(s.checkinAt - d.minute) < 90)) return;
+    this.pickup.flyOver(d, { x: s.x, y: s.y });
+    this.decoy = { d, drone: sound.drone('plane', 'decoy') };
+    window.setTimeout(() => { if (this.decoy?.d === d) { this.decoy.drone?.stop(); this.decoy = null; } }, (DECOY_SECS + 3) * 1000);
+  }
+  /** #99: the medic is looking you over: stand still, facing them. */
+  private medicHold(): boolean {
+    if (!this.pickup.visiting || this.inside) return false;
+    const t = this.pickup.visitT;
+    return t >= MEET_AT - 0.4 && t < BACK_AT;
   }
 
   private flyIntro() {
@@ -799,14 +907,23 @@ export class WorldScene extends Phaser.Scene {
     // #72: the pickup, the day-1 floatplane, and the radio at a check-in.
     const realDt = Math.min(deltaMs, 500) / 1000;
     if (this.introDue && !this.ui.paused() && !this.inside && !g.s.exit) this.flyIntro();
-    if (this.pickup.update(realDt) && this.pickupPlan) this.framePickup(realDt);
+    const vdt = this.ui.paused() ? 0 : dt;
+    if (this.pickup.update(realDt, vdt, { x: g.s.x, y: g.s.y }) && this.pickupPlan) this.framePickup(realDt);
+    this.visitWatch(vdt);
     this.radioPose(g.s.exit || this.busy || this.ui.paused() ? null : this.walking);
     this.conditionLook();
     if (g.s.exit || this.busy || this.ui.paused()) return;
 
     const v = g.s.survivor, motion = bodyMotion(v, g.s.frostbite);
     // Movement (not while you're inside: then the stick walks you round the shelter instead).
-    const { mx, my, throttle } = this.inside ? { mx: 0, my: 0, throttle: 0 } : this.moveInput();
+    const hold = this.medicHold();
+    const { mx, my, throttle } = this.inside || hold ? { mx: 0, my: 0, throttle: 0 } : this.moveInput();
+    if (hold && this.pickup.visitRide) {
+      // Face the medics (they stop between you and their ride).
+      const r = this.pickup.visitRide, dx = r.stop.x - g.s.x, dy = r.stop.y - g.s.y;
+      this.facing = Math.abs(dx) > Math.abs(dy) ? 'side' : dy < 0 ? 'up' : 'down';
+      this.player.setFlipX(this.facing === 'side' && dx < 0);
+    }
     // While the clock is frozen before a challenge starts you stay at your drop point (issue #17).
     const frozen = g.atLimit() && !g.s.exit;
     const moving = !frozen && (mx !== 0 || my !== 0);

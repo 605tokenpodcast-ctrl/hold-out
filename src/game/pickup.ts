@@ -9,7 +9,8 @@
  * touches the sim.
  */
 import { Tile } from '../sim/world';
-import { iceState } from '../sim/climate';
+import { iceState, sunTimes } from '../sim/climate';
+import { hash2 } from '../sim/rng';
 import type { ExitKind } from '../sim/state';
 
 export type Ride = 'boat' | 'heli' | 'plane';
@@ -76,18 +77,24 @@ function run(g: Ground, x: number, y: number, d: P, max: number): number {
 const centre = (t: P): P => ({ x: t.x + 0.5, y: t.y + 0.5 });
 const unit = (a: P, b: P): P => { const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1; return { x: dx / l, y: dy / l }; };
 /** Where the medics stop: a step short of you, on their side. */
-const meetAt = (you: P, from: P): P => { const u = unit(you, from); return { x: you.x + u.x * 1.1, y: you.y + u.y * 1.1 }; };
+export const meetAt = (you: P, from: P): P => { const u = unit(you, from); return { x: you.x + u.x * 1.1, y: you.y + u.y * 1.1 }; };
+
+/**
+ * #99: on a phone held upright, a visit's ride should come to rest above or below you, in sight:
+ * how far a tile is out past the sides of a narrow screen (0 when the screen isn't narrow).
+ */
+const wide = (t: P, you: P, portrait: boolean) => portrait ? Math.max(0, Math.abs(t.x + 0.5 - you.x) - 2.5) : 0;
 
 /** A spot a few steps off (not on top of you, so the ride and the medics have room), the nearest such first. */
-function roomy(spots: P[], you: P, want: number): P[] {
+function roomy(spots: P[], you: P, want: number, portrait = false): P[] {
   const d = (t: P) => Math.hypot(t.x + 0.5 - you.x, t.y + 0.5 - you.y);
-  return spots.map((t) => ({ t, k: Math.max(0, want - d(t)) * 3 + Math.max(0, d(t) - want) })).sort((a, b) => a.k - b.k).map((e) => e.t);
+  return spots.map((t) => ({ t, k: Math.max(0, want - d(t)) * 3 + Math.max(0, d(t) - want) + wide(t, you, portrait) * 3 })).sort((a, b) => a.k - b.k).map((e) => e.t);
 }
 
 /** A boat to a stretch of shore a few steps from you, coming in across the longest stretch of open water. */
-function boatPlan(g: Ground, you: P): Omit<Pickup, 'tone'> | null {
+function boatPlan(g: Ground, you: P, portrait = false): Omit<Pickup, 'tone'> | null {
   const shore = around(g, you, REACH).filter((t) => lake(g.tile(t.x, t.y)) && DIRS.slice(0, 4).some((d) => inside(g, t.x + d.x, t.y + d.y) && !lake(g.tile(t.x + d.x, t.y + d.y))));
-  for (const t of roomy(shore, you, 4)) {
+  for (const t of roomy(shore, you, 4, portrait)) {
     const land = DIRS.slice(0, 4).map((d) => ({ x: t.x + d.x, y: t.y + d.y })).filter((n) => inside(g, n.x, n.y) && !lake(g.tile(n.x, n.y)));
     const n = land.sort((a, b) => Math.hypot(a.x - you.x, a.y - you.y) - Math.hypot(b.x - you.x, b.y - you.y))[0];
     const best = DIRS.map((d) => ({ d, n: run(g, t.x, t.y, d, 14) })).sort((a, b) => b.n - a.n)[0];
@@ -100,8 +107,8 @@ function boatPlan(g: Ground, you: P): Omit<Pickup, 'tone'> | null {
 }
 
 /** A plane on skis onto the lake ice a few steps from you, rolling out along the longest stretch of ice to stop there. */
-function planePlan(g: Ground, you: P): Omit<Pickup, 'tone'> | null {
-  for (const t of roomy(around(g, you, REACH).filter((t) => lake(g.tile(t.x, t.y))), you, 4.5)) {
+function planePlan(g: Ground, you: P, portrait = false): Omit<Pickup, 'tone'> | null {
+  for (const t of roomy(around(g, you, REACH).filter((t) => lake(g.tile(t.x, t.y))), you, 4.5, portrait)) {
     // It lands along the ice and rolls towards you: the run behind the stopping tile is the runway.
     const best = DIRS.map((d) => ({ d, n: run(g, t.x, t.y, { x: -d.x, y: -d.y }, 8) })).sort((a, b) => b.n - a.n)[0];
     const c = centre(t), roll = Math.max(best.n, 3);
@@ -113,7 +120,7 @@ function planePlan(g: Ground, you: P): Omit<Pickup, 'tone'> | null {
 }
 
 /** A helicopter into the nearest clear spot a few steps away, with room round it for the rotor. */
-function heliPlan(g: Ground, you: P, iceOk: boolean): Omit<Pickup, 'tone'> {
+function heliPlan(g: Ground, you: P, iceOk: boolean, portrait = false): Omit<Pickup, 'tone'> {
   const ok = (x: number, y: number) => {
     if (!inside(g, x, y) || g.blocked(x, y)) return false;
     const t = g.tile(x, y);
@@ -123,7 +130,9 @@ function heliPlan(g: Ground, you: P, iceOk: boolean): Omit<Pickup, 'tone'> {
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (!ok(x + dx, y + dy)) return false;
     return true;
   };
-  const spots = around(g, you, 9).filter((t) => t.x !== Math.floor(you.x) || t.y !== Math.floor(you.y));
+  const near = (t: P) => Math.hypot(t.x + 0.5 - you.x, t.y + 0.5 - you.y);
+  const spots = around(g, you, 9).filter((t) => t.x !== Math.floor(you.x) || t.y !== Math.floor(you.y))
+    .sort((a, b) => near(a) + wide(a, you, portrait) * 3 - near(b) - wide(b, you, portrait) * 3);
   // Far enough that the rotor clears you, near enough to see.
   const land = spots.find((t) => Math.hypot(t.x + 0.5 - you.x, t.y + 0.5 - you.y) >= 4 && clear(t.x, t.y))
     ?? spots.find((t) => Math.hypot(t.x + 0.5 - you.x, t.y + 0.5 - you.y) >= 2.5 && clear(t.x, t.y))
@@ -136,15 +145,15 @@ function heliPlan(g: Ground, you: P, iceOk: boolean): Omit<Pickup, 'tone'> {
 }
 
 /** The ride for this ending: what the season allows on the lake, the helicopter in an emergency or with no lake near. */
-export function planPickup(g: Ground, you: P, day: number, kind: ExitKind, reason: string): Pickup {
+export function planPickup(g: Ground, you: P, day: number, kind: ExitKind, reason: string, portrait = false): Pickup {
   const tone = toneFor(kind, reason);
   const ice = iceState(day);
   let p: Omit<Pickup, 'tone'> | null = null;
   if (!emergency(kind, reason)) {
-    if (ice === 'open') p = boatPlan(g, you);
-    else if (ice === 'solid') p = planePlan(g, you);
+    if (ice === 'open') p = boatPlan(g, you, portrait);
+    else if (ice === 'solid') p = planePlan(g, you, portrait);
   }
-  return { ...(p ?? heliPlan(g, you, ice === 'solid')), tone };
+  return { ...(p ?? heliPlan(g, you, ice === 'solid', portrait)), tone };
 }
 
 const easeOut = (u: number) => 1 - (1 - u) * (1 - u);
@@ -220,3 +229,119 @@ export function flightAt(f: Flight, t: number): RidePose & { bank: number; fade:
   };
 }
 const smooth = (a: number, b: number, v: number) => { const k = clamp((v - a) / (b - a)); return k * k * (3 - 2 * k); };
+
+// ---------------------------------------------------------------- #99 check-in visits
+
+/**
+ * #99: on a check-in day the medics come to you: the same ride the season allows (boat on open water,
+ * ski plane on solid ice, helicopter on thin ice or with no lake near), heard long before it shows.
+ * The timeline in real seconds: the engine first (HEAR), the ride in, the medics over to you, a look
+ * at you (the sim's verdict shows then), back to the ride, and away. Looks only: the sim already
+ * decides everything at its own minute (s.checkinAt).
+ */
+export const HEAR = 24, V_HOLD = 4.5, V_LEAVE = 3.4;
+/** When the medics reach you. */
+export const MEET_AT = HEAR + ARRIVE + WALK;
+/** When they turn back to the ride, and when it leaves. */
+export const BACK_AT = MEET_AT + V_HOLD, LEAVE_AT = BACK_AT + WALK + 0.4;
+export const VISIT_TOTAL = LEAVE_AT + V_LEAVE;
+/** A visit you only catch the end of (you were asleep or busy when it came): it's already landed. */
+export const LANDED_AT = HEAR + ARRIVE;
+
+/**
+ * The visit's ride: the season's ride (never the emergency helicopter), in plain light. The camera
+ * doesn't move for a visit, so on a phone held upright (`portrait`) it lands above or below you, in sight.
+ */
+export function planVisit(g: Ground, you: P, day: number, portrait = false): Pickup {
+  return { ...planPickup(g, you, day, 'medical', 'check-in', portrait), tone: 'plain' };
+}
+
+const reverse = (h: number) => h + Math.PI;
+/** Where the ride is at t seconds of a visit, or null while it's still only a sound. */
+export function visitRideAt(p: Pickup, t: number): RidePose | null {
+  if (t < HEAR) return null;
+  if (t < LEAVE_AT) return rideAt(p, Math.min(t - HEAR, ARRIVE) + LEAD);
+  const u = clamp((t - LEAVE_AT) / V_LEAVE);
+  const head = (a: P, b: P) => Math.atan2(b.y - a.y, b.x - a.x);
+  if (p.ride === 'boat') return { ...lerp(p.stop, p.from, u * u), alt: 0, heading: head(p.stop, p.from) };
+  if (p.ride === 'heli') {
+    if (u < 0.35) return { ...p.stop, alt: easeInOut(u / 0.35), heading: reverse(head(p.from, p.touch)) };
+    return { ...lerp(p.stop, p.from, easeInOut((u - 0.35) / 0.65)), alt: 1, heading: head(p.stop, p.from) };
+  }
+  // The plane turns about and takes off back down the ice it landed on.
+  if (u < 0.5) return { ...lerp(p.stop, p.touch, (u / 0.5) ** 2), alt: 0, heading: head(p.stop, p.touch) };
+  const k = (u - 0.5) / 0.5;
+  return { ...lerp(p.touch, p.from, k), alt: k, heading: head(p.touch, p.from) };
+}
+
+/** The medics at t seconds of a visit: over to wherever you are now, a look at you, and back to the ride. */
+export function visitMedicsAt(p: Pickup, t: number, you: P): MedicPose[] {
+  const q = { ...p, you, meet: meetAt(you, p.stop) };
+  if (t < BACK_AT) return medicsAt(q, Math.min(t, MEET_AT + HOLD) - HEAR + LEAD);
+  const n = unit(p.stop, q.meet), side = { x: -n.y, y: n.x };
+  const out: MedicPose[] = [];
+  [0, 1].forEach((i) => {
+    const s = i === 0 ? -1 : 1, late = (1 - i) * 0.25;
+    const w = clamp((t - BACK_AT - late) / (WALK - 0.25));
+    if (w >= 1) return; // aboard
+    const a = { x: q.meet.x + side.x * 0.5 * s, y: q.meet.y + side.y * 0.5 * s };
+    const b = { x: p.stop.x + side.x * 0.35 * s, y: p.stop.y + side.y * 0.35 * s };
+    const look = w > 0 ? unit(a, b) : unit(a, you);
+    out.push({ ...lerp(a, b, w), moving: w > 0, dx: look.x, dy: look.y });
+  });
+  return out;
+}
+
+/**
+ * The engine at t seconds of a visit: how loud (0..1 of the ride's full level), where (pan -1..1,
+ * from where the ride is relative to you) and how bright (0 muffled by distance, 1 close). A far
+ * drone from the start, swelling as it comes in, cut once it's landed (a helicopter idles), up
+ * again as it goes, and fading away after it's out of sight.
+ */
+export function visitSound(p: Pickup, t: number, you: P): { gain: number; pan: number; bright: number } {
+  const panOf = (x: number) => Math.max(-0.85, Math.min(0.85, (x - you.x) / 9));
+  if (t < HEAR + ARRIVE) {
+    // Coming in: heard from the direction of `from`, then from wherever the ride is.
+    const pose = visitRideAt(p, t);
+    const k = clamp(t / (HEAR + ARRIVE));
+    const gain = 0.12 + 0.88 * k ** 2.2;
+    return { gain, pan: panOf(pose ? pose.x : p.from.x), bright: k };
+  }
+  if (t < LEAVE_AT - 0.8) {
+    const settle = clamp((t - HEAR - ARRIVE) / 1.2);
+    const rest = p.ride === 'heli' ? 0.32 : 0;
+    return { gain: 1 - (1 - rest) * settle, pan: panOf(p.stop.x), bright: 1 };
+  }
+  if (t < LEAVE_AT) return { gain: clamp((t - LEAVE_AT + 0.8) / 0.8), pan: panOf(p.stop.x), bright: 1 };
+  const u = clamp((t - LEAVE_AT) / (V_LEAVE + 6));
+  const pose = visitRideAt(p, Math.min(t, VISIT_TOTAL));
+  return { gain: (1 - u) ** 2, pan: panOf(pose ? pose.x : p.from.x), bright: 1 - u };
+}
+
+// ---------------------------------------------------------------- #99 decoy planes
+
+/** #99: now and then a bush plane drones over without landing (about one day in four), in daylight. */
+export interface Decoy { minute: number; angle: number; offset: number }
+const DECOY_SALT = 0xdec0;
+export const DECOY_SECS = 16;
+export function decoyOn(seed: number, day: number): Decoy | null {
+  const h = (k: number) => hash2(hash2(hash2(seed, DECOY_SALT), day), k);
+  if (h(0) % 4 !== 0) return null;
+  const sun = sunTimes(day);
+  const a = Math.ceil(sun.rise * 60) + 30, b = Math.floor(sun.set * 60) - 30;
+  return { minute: (day - 1) * 1440 + a + (h(1) % Math.max(1, b - a)), angle: (h(2) % 360) * Math.PI / 180, offset: (h(3) % 13) - 6 };
+}
+/** Where a passing plane is at t seconds (tiles, high over the trees), crossing well wide of you. */
+export function decoyAt(d: Decoy, you: P, t: number): RidePose & { fade: number } {
+  const dir = { x: Math.cos(d.angle), y: Math.sin(d.angle) }, side = { x: -dir.y, y: dir.x };
+  const u = clamp(t / DECOY_SECS), off = d.offset >= 0 ? d.offset + 5 : d.offset - 5;
+  const x = you.x + side.x * off + dir.x * (u - 0.5) * 44, y = you.y + side.y * off + dir.y * (u - 0.5) * 44;
+  return { x, y, alt: 1, heading: d.angle, fade: 1 };
+}
+/** A passing plane's drone: swelling and fading over its pass, panned across. Far off, so never loud. */
+export function decoySound(d: Decoy, you: P, t: number): { gain: number; pan: number; bright: number } {
+  const u = clamp(t / DECOY_SECS);
+  const p = decoyAt(d, you, t);
+  const near = Math.sin(Math.PI * u);
+  return { gain: 0.45 * near * near, pan: Math.max(-0.85, Math.min(0.85, (p.x - you.x) / 14)), bright: 0.3 + 0.4 * near };
+}

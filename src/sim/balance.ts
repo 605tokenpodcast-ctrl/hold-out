@@ -239,3 +239,17 @@ export const SHEET_SITE = 0.5;                  // a ground sheet halves the dam
 export const SNAG_FALL = 0.25;                  // on a wind or blizzard day, a snag within 2 tiles comes down on a shelter
 export const SNAG_FELL_MIN = 40;
 export const SNAG_LOGS = 4;
+
+// #100: hungry-season raiders (src/sim/raiders.ts). Sign first, then a loss only if you leave it out.
+export const RAIDER_DAY = 28;               // from the lean late season (when the wolves used to start)
+export const RAIDER_FIND = 0.4;             // chance a night that something finds what you left out
+export const RAIDER_SIGN_NIGHTS = 2;        // found on night N: sign that night and the next, a loss from N+2
+export const RAIDER_WOLVERINE = 0.2;        // share of finds that are a wolverine (rare: under 1 in 4)
+export const RAIDER_WOLVES = 0.3;           // share that are wolves; the rest are martens
+export const RAIDER_SNARE_STALE = 1440;     // a snare unchecked this long (minutes) draws them
+export const RAIDER_FRESH_MIN = 400;        // fresh food (cal) left out with no cache in reach draws them
+export const RAIDER_TAKE_MARTEN = 0.15;     // share of uncached fresh food a marten takes in a night
+export const RAIDER_TAKE_BIG = 0.3;         // a wolverine or wolves
+export const RAIDER_CARCASS_MARTEN = 0.1;   // extra share of a kill left out
+export const RAIDER_CARCASS_BIG = 0.25;
+export const RAIDER_STING = 2;              // morale, only on an actual loss

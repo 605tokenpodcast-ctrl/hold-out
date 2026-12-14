@@ -50,10 +50,14 @@ describe('issue #10: hunger, darkness, morale pressure, check-ins', () => {
     (g as Any).checkExits();
     expect(g.s.exit).toBeNull();
     expect(g.s.pendingCheckinDay).toBe(2);
-    // The extra check-in happens the next morning, and doesn't move the regular one.
+    // The extra check-in happens the next day (#99: in daylight, when the medics come), and doesn't move the regular one.
     (g as Any).newDay(2);
     expect(g.s.pendingCheckinDay).toBe(0);
     expect(g.s.nextCheckinDay).toBe(9);
+    expect(g.s.exit).toBeNull();
+    expect(g.s.checkinExtra).toBe(true);
+    g.s.minute = g.s.checkinAt! - 1;
+    (g as Any).step(0, false);
     expect(g.s.exit?.kind).toBe('medical');
   });
   it('repeating a chore many times in a day costs morale', () => {

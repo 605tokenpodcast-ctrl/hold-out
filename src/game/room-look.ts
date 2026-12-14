@@ -8,6 +8,7 @@
  * random numbers.
  */
 import { COAL_MIN } from '../sim/balance';
+import type { Structure } from '../sim/state';
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 
@@ -73,13 +74,29 @@ export function wetPatches(damp: number): number {
   return damp > 0.3 ? Math.max(1, Math.round(clamp(damp) * 3)) : 0;
 }
 
+/** #98: snow lying on the roof is melting: a thaw day with snow on the ground. */
+export const thawing = (airF: number, snowCover: number) => airF > 33 && snowCover > 0.1;
+
 /**
- * The roof drips on a damp site: in the rain, and in snow once the room is warm enough to melt it.
- * A dry site doesn't.
+ * The roof drips on a damp site (0.5 and up): in the rain, in a thaw, and in snow once the room is
+ * warm enough to melt it. A dry site doesn't. #98: the one rule for what you see and what you hear.
  */
-export function dripping(damp: number, weather: string, warm: number): boolean {
+export function dripping(damp: number, weather: string, warm: number, thaw = false): boolean {
   if (damp < 0.5) return false;
-  return weather === 'rain' || (weather === 'snow' && warm > 0.3);
+  return weather === 'rain' || thaw || (weather === 'snow' && warm > 0.3);
+}
+
+/** What roomHeat needs from the game (Game fits). */
+export interface HeatWorld {
+  s: { structures: Structure[]; minute: number };
+  coverFor(f: Structure): Structure | null | undefined;
+  heatHold(st: Structure): [number, number] | null | undefined;
+}
+/** The shelter's fire and held heat, for warmth() and frostLevel(): the same for the room you see and the drips you hear. */
+export function roomHeat(g: HeatWorld, st: Structure): Heat {
+  const f = g.s.structures.find((x) => x.type === 'campfire' && x.built && g.coverFor(x)?.id === st.id) ?? null;
+  const hold = g.heatHold(st);
+  return { burning: !!f && f.fuel > 0, hold: hold ? hold[0] : null, warmUntil: st.warmUntil, coals: f?.coals, minute: g.s.minute };
 }
 
 /** Water pools on the floor of a sodden site in the rain. */

@@ -11,6 +11,7 @@ import { trackKind } from '../game/critter-spots';
 import { placeAt, placeFrom, ambienceMix, pickAmb, ambWait, trackCall, tracksAround, tracksAudible, TRACK_EVERY, type Amb, type Call } from './ambience';
 import { AMB_VOICE, CALL_VOICE, type Kit } from './voices';
 import { robbers, campSmell } from '../game/camp-birds';
+import { dripping, thawing, roomHeat, warmth } from '../game/room-look';
 
 type At = { x: number; y: number };
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -22,6 +23,9 @@ const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const KEY = 'holdout.sound';
 /** #83: at most this many short one-shot grains sounding at once (rain drops, crackle, steps, calls). */
 const VOICE_CAP = 24;
+
+/** #99: an engine you steer each frame: level 0..1, pan -1..1, brightness 0 (far) to 1 (close). */
+export interface Drone { set(gain: number, pan: number, bright: number): void; stop(): void }
 
 export class Sound {
   private ctx: AudioContext | null = null;
@@ -39,6 +43,7 @@ export class Sound {
   /** #82: something heavy moving round a smelly camp at night. */
   private nextProwl = 0;
   private nextYip = 0;
+  private nextRaider = 0;
   /** #83: one-shot grains still sounding; new ones are skipped over VOICE_CAP. */
   private live = 0;
   prefs: SoundPrefs;
@@ -298,8 +303,9 @@ export class Sound {
       this.mark('groan');
     }
     // A damp site in rain or thaw drips inside.
-    const thaw = g.air > 33 && snowCover(g.day) > 0.1;
-    const drip = dripInsideEvery(g.groundDamp(st), w === 'rain' || thaw);
+    // #98: the same rule as the drops you see in there (room-look's dripping).
+    const damp = g.groundDamp(st);
+    const drip = dripInsideEvery(damp, dripping(damp, w, warmth(roomHeat(g, st)), thawing(g.air, snowCover(g.day))));
     if (drip && now > this.nextDrip) {
       this.nextDrip = now + rnd(drip[0], drip[1]) * 1000;
       this.dripIn();
@@ -337,6 +343,15 @@ export class Sound {
       const where = this.around(fire ? 10 : 5, fire ? 15 : 9);
       const v = Math.random();
       this.call(v < 0.4 ? 'huff' : v < 0.7 ? 'snap' : 'brush', where, fire ? 0.6 : 1);
+    }
+    // #100: a raider round what it found, at night: you hear it before you lose anything.
+    const rd = g.s.raider;
+    if (!rd || dark < 0.6) this.nextRaider = Math.max(this.nextRaider, now + 8000);
+    else if (now > this.nextRaider) {
+      this.nextRaider = now + rnd(30, 80) * 1000;
+      const call = rd.kind === 'marten' ? 'chitter' : rd.kind === 'wolverine' ? 'growl' : 'howl';
+      // Wolves carry from far off; a marten or a wolverine only if you're near.
+      this.call(call, { x: rd.x + 0.5 + rnd(-1.5, 1.5), y: rd.y + 0.5 + rnd(-1.5, 1.5) }, rd.kind === 'wolves' ? 1 : 0.9);
     }
     const cc = g.s.carcass;
     const kill = cc && dark > 0.6 && Math.hypot(cc.x + 0.5 - g.s.x, cc.y + 0.5 - g.s.y) < 12 ? cc : null;
@@ -745,6 +760,82 @@ export class Sound {
     e.out.gain.cancelScheduledValues(t); e.out.gain.setTargetAtTime(0.0001, t, 0.1);
     for (const s of e.srcs) { try { s.stop(t + 0.5); } catch { /* already stopped */ } }
     this.engineOut = null;
+  }
+
+  /**
+   * #99: a ride's engine whose level, side and distance the caller sets every frame (a check-in visit
+   * heard long before it shows, a bush plane droning past). Returns null with sound off.
+   */
+  drone(kind: 'boat' | 'heli' | 'plane', label = 'visit'): Drone | null {
+    const ctx = this.ctx;
+    if (!ctx || !this.enabled || ctx.state !== 'running') return null;
+    const t = ctx.currentTime;
+    const peak = kind === 'heli' ? 0.34 : kind === 'plane' ? 0.26 : 0.24;
+    const out = ctx.createGain(); out.gain.value = 0.0001;
+    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    // Far off, only the low drone carries: a lowpass that opens as it comes near.
+    const far = ctx.createBiquadFilter(); far.type = 'lowpass'; far.frequency.value = 300; far.Q.value = 0.5;
+    out.connect(far); if (pan) far.connect(pan).connect(this.fx); else far.connect(this.fx);
+    const f0 = kind === 'boat' ? 92 : kind === 'plane' ? 118 : 52;
+    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f0;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = kind === 'heli' ? 260 : 750; lp.Q.value = 2;
+    const og = ctx.createGain(); og.gain.value = kind === 'heli' ? 0.5 : 0.35;
+    o.connect(lp).connect(og).connect(out);
+    const n = ctx.createBufferSource(); n.buffer = this.noise; n.loop = true;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = kind === 'boat' ? 900 : kind === 'heli' ? 380 : 1300; bp.Q.value = 0.7;
+    const ng = ctx.createGain(); ng.gain.value = kind === 'heli' ? 0.5 : 0.25;
+    n.connect(bp).connect(ng).connect(out);
+    const lfo = ctx.createOscillator(); lfo.frequency.value = kind === 'heli' ? 11 : kind === 'boat' ? 7 : 3;
+    const depth = ctx.createGain(); depth.gain.value = kind === 'heli' ? 0.45 : 0.12;
+    lfo.connect(depth); depth.connect(og.gain); if (kind === 'heli') depth.connect(ng.gain);
+    for (const src of [o, n, lfo]) src.start(t);
+    let stopped = false, last = { gain: 0, pan: 0 };
+    const heard = this.heard;
+    const d: Drone = {
+      set: (gain: number, side: number, bright: number) => {
+        if (stopped) return;
+        const now = ctx.currentTime;
+        out.gain.setTargetAtTime(Math.max(0.0001, gain * peak), now, 0.15);
+        pan?.pan.setTargetAtTime(side, now, 0.2);
+        far.frequency.setTargetAtTime(300 + 2700 * bright * bright, now, 0.3);
+        o.frequency.setTargetAtTime(f0 * (0.92 + 0.12 * bright), now, 0.5); // the pitch drops as it passes
+        // For checks: each time it gets clearly louder or swings across.
+        if (Math.abs(gain - last.gain) > 0.1 || Math.abs(side - last.pan) > 0.3) {
+          last = { gain, pan: side };
+          heard.push({ v: `drone:${label}:${kind}`, pan: side, gain: gain * peak });
+          if (heard.length > 40) heard.shift();
+        }
+      },
+      stop: () => {
+        if (stopped) return;
+        stopped = true;
+        const now = ctx.currentTime;
+        out.gain.cancelScheduledValues(now); out.gain.setTargetAtTime(0.0001, now, 0.15);
+        for (const src of [o, n, lfo]) { try { src.stop(now + 0.8); } catch { /* already stopped */ } }
+      },
+    };
+    heard.push({ v: `drone:${label}:${kind}`, pan: 0, gain: 0 });
+    if (heard.length > 40) heard.shift();
+    return d;
+  }
+
+  /** #99: knuckles on the door of your shelter: the medics are here. */
+  doorKnock() {
+    const ctx = this.ctx;
+    if (!ctx || !this.enabled || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    for (const [i, at] of [0, 0.22, 0.42].entries()) {
+      const o = ctx.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(190 - i * 8, t + at); o.frequency.exponentialRampToValueAtTime(110, t + at + 0.09);
+      const gn = ctx.createGain(); gn.gain.setValueAtTime(0.28, t + at); gn.gain.exponentialRampToValueAtTime(0.0005, t + at + 0.1);
+      o.connect(gn).connect(this.fx); o.start(t + at); o.stop(t + at + 0.12);
+      const src = ctx.createBufferSource(); src.buffer = this.white;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 2;
+      const ng = ctx.createGain(); ng.gain.setValueAtTime(0.06, t + at); ng.gain.exponentialRampToValueAtTime(0.0005, t + at + 0.04);
+      src.connect(f).connect(ng).connect(this.fx); src.start(t + at, Math.random(), 0.06);
+    }
+    this.heard.push({ v: 'knock', pan: 0, gain: 0.28 });
+    if (this.heard.length > 40) this.heard.shift();
   }
 
   /** #72: the radio at a check-in: a squelch, a burst of crackling static that comes and goes like a voice, a squelch. */

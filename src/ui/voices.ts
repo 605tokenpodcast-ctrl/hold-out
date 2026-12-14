@@ -293,6 +293,40 @@ function wolfyip(k: Kit, out: AudioNode, t: number) {
   nasal(k, out, t + n * 0.4 + 0.2, 380, 460, 1.4, 0.035, 800, 1.2, 'sawtooth');
 }
 
+/** #100: a marten: a quick, scolding chuckle, harsher and lower than a squirrel's rattle. */
+function chitter(k: Kit, out: AudioNode, t: number) {
+  const n = 6 + Math.floor(Math.random() * 6);
+  for (let i = 0; i < n; i++) { const f = rnd(1300, 1700); nasal(k, out, t + i * rnd(0.06, 0.085), f, f * 0.8, 0.05, 0.035, 1800, 2.5, 'sawtooth'); }
+  if (Math.random() < 0.5) burst(k, out, t + n * 0.08 + 0.1, 2400, 1.5, 0.12, 0.03);
+}
+/** #100: a wolverine: a low, rough growl that rises and falls, with a snarl at the end. */
+function growl(k: Kit, out: AudioNode, t: number) {
+  const dur = rnd(1.1, 1.8);
+  const o = k.ctx.createOscillator(); o.type = 'sawtooth';
+  o.frequency.setValueAtTime(rnd(70, 85), t); o.frequency.linearRampToValueAtTime(rnd(95, 115), t + dur * 0.6); o.frequency.linearRampToValueAtTime(75, t + dur);
+  const f = k.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 520; f.Q.value = 3;
+  const g = k.ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.07, t + 0.15); g.gain.setValueAtTime(0.07, t + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+  // The rasp: a fast flutter on the level.
+  const lfo = k.ctx.createOscillator(); lfo.frequency.value = rnd(22, 30);
+  const depth = k.ctx.createGain(); depth.gain.value = 0.035; lfo.connect(depth).connect(g.gain);
+  o.connect(f).connect(g).connect(out); o.start(t); o.stop(t + dur + 0.05); lfo.start(t); lfo.stop(t + dur + 0.05);
+  burst(k, out, t + dur * 0.85, 900, 1.2, 0.25, 0.03, 'bandpass', 'noise');
+}
+/** #100: a wolf's howl: a long rising, wavering note that falls away, sometimes answered. */
+function howl(k: Kit, out: AudioNode, t: number) {
+  const one = (at: number, base: number, gain: number) => {
+    const dur = rnd(2.4, 3.4);
+    const o = k.ctx.createOscillator(); o.type = 'triangle';
+    o.frequency.setValueAtTime(base * 0.8, at); o.frequency.exponentialRampToValueAtTime(base * 1.25, at + dur * 0.3);
+    o.frequency.setValueAtTime(base * 1.25, at + dur * 0.65); o.frequency.exponentialRampToValueAtTime(base * 0.7, at + dur);
+    const vib = k.ctx.createOscillator(); vib.frequency.value = 5.5; const vd = k.ctx.createGain(); vd.gain.value = base * 0.02; vib.connect(vd).connect(o.frequency);
+    const g = k.ctx.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(gain, at + 0.4); g.gain.setValueAtTime(gain, at + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0005, at + dur);
+    o.connect(g).connect(out); o.start(at); o.stop(at + dur + 0.05); vib.start(at); vib.stop(at + dur + 0.05);
+  };
+  one(t, rnd(400, 460), 0.05);
+  if (Math.random() < 0.6) one(t + rnd(1.2, 2), rnd(480, 540), 0.035);
+}
+
 /** #65: a flock bursting out of the trees: a whirr of small wings and a few thin alarm calls. */
 function flush(k: Kit, out: AudioNode, t: number) {
   const n = 7 + Math.floor(Math.random() * 5);
@@ -310,7 +344,7 @@ export const AMB_VOICE: Record<Amb, (k: Kit, out: AudioNode, t: number) => void>
 
 export const CALL_VOICE: Record<Call, (k: Kit, out: AudioNode, t: number) => void> = {
   owl, eagle, fox, tremolo, otter, hare, grunt, cow, snort,
-  huff, snap, yip, wolfyip, flush,
+  huff, snap, yip, wolfyip, flush, chitter, growl, howl,
   brush: (k, out, t) => brush(k, out, t),
   moose: (k, out, t) => brush(k, out, t, true),
 };

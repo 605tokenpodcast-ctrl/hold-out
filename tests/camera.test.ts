@@ -55,6 +55,7 @@ describe('camera (gameplay #6)', () => {
     // Asleep that night: the glow wakes you.
     const g = new Game(newGame('aurora-seed', 0, ['axe']));
     g.s.minute = START_MINUTE + (a[0] - 1) * 1440 + 12 * 60; // 8 PM
+    g.s.lastDay = a[0]; // jumped straight here: no day change to run (#99: it would book a check-in already due)
     const v = g.s.survivor; v.core = 98.6; v.hydration = 90; v.stomach = 2000;
     g.sleepAction().run();
     expect(g.s.sighting?.kind).toBe('aurora');

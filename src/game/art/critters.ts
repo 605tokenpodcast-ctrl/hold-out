@@ -232,6 +232,34 @@ function canidPaw(c: Ctx) {
 
 // ---------------------------------------------------------------- Prints (drawn white: tinted for snow or mud)
 
+/** #100: a marten's lope: two small five-toed prints side by side, one a little ahead. Travel is up. */
+function martenPaws(c: Ctx) {
+  for (const [ox, oy] of [[0, 0.8], [2.6, 0]]) {
+    ellipse(c, ox + 1.2, oy + 2.4, 0.8, 0.7, '#ffffff');
+    for (let i = 0; i < 5; i++) circle(c, ox + 0.2 + i * 0.5, oy + 1.2 - Math.sin((i / 4) * Math.PI) * 0.5, 0.26, '#ffffff');
+  }
+}
+/** #100: a wolverine's print: broad, five toes with claw marks, much wider than a wolf's. */
+function wolverinePaw(c: Ctx) {
+  ellipse(c, 3.2, 4.2, 2.1, 1.4, '#ffffff');
+  for (let i = 0; i < 5; i++) {
+    const x = 0.9 + i * 1.15, y = 2.2 - Math.sin((i / 4) * Math.PI) * 0.8;
+    circle(c, x, y, 0.55, '#ffffff');
+    line(c, [[x, y - 0.5], [x + (i - 2) * 0.12, y - 1.3]], '#ffffff', 0.25);
+  }
+}
+/** #100: a wolf's print: a big oval dog track, four toes and claw dots. */
+function wolfPaw(c: Ctx) {
+  ellipse(c, 3, 4.1, 1.5, 1.15, '#ffffff');
+  for (const [x, y] of [[1.2, 2.3], [2.3, 1.2], [3.7, 1.2], [4.8, 2.3]]) { circle(c, x, y, 0.62, '#ffffff'); circle(c, x + (x - 3) * 0.12, y - 0.95, 0.2, '#ffffff'); }
+}
+/** #100: scat on a stump or a rock: a dark twist, drawn in its own colours (not tinted). */
+function scat(c: Ctx) {
+  for (const [x, y, r] of [[1.4, 2.2, 0.75], [2.4, 1.7, 0.7], [3.3, 2.1, 0.62], [4, 1.5, 0.45]]) {
+    circle(c, x, y, r, '#2b2018'); circle(c, x - r * 0.3, y - r * 0.3, r * 0.35, '#4a3a2c');
+  }
+}
+
 function hoof(c: Ctx, big: boolean) {
   const s = big ? 1.35 : 1;
   c.save(); c.scale(s, s);
@@ -315,4 +343,8 @@ export function makeCritterSprites(scene: Phaser.Scene) {
   make(scene, 'hoof', 4, 4, (c) => hoof(c, false));
   make(scene, 'hoof_big', 6, 6, (c) => hoof(c, true));
   make(scene, 'paw_bear', 7, 7, bearPaw);
+  make(scene, 'paw_marten', 5, 4, martenPaws);
+  make(scene, 'paw_wolverine', 6.6, 6, wolverinePaw);
+  make(scene, 'paw_wolf', 6, 6, wolfPaw);
+  make(scene, 'scat', 5, 3.2, scat);
 }

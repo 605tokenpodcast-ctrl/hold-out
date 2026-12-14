@@ -67,7 +67,7 @@ button.danger { background: #8a2e24; }
 .log { position: absolute; left: 12px; bottom: 44px; width: min(440px, 36vw); display: flex; flex-direction: column; gap: 2px; pointer-events: none; }
 .entry { background: rgba(12, 14, 16, 0.72); padding: 3px 8px; border-radius: 4px; font-size: 0.86rem; }
 .entry .t { color: var(--dim); font-size: 0.75rem; margin-right: 4px; }
-.entry.good { color: var(--good); } .entry.bad { color: var(--bad); } .entry.warn { color: var(--warn); } .entry.radio { color: var(--radio); }
+.entry.good { color: var(--good); } .entry.bad { color: var(--bad); } .entry.warn { color: var(--warn); } .entry.radio, .entry.medic { color: var(--radio); }
 .prompt { position: absolute; left: 50%; bottom: 90px; transform: translateX(-50%); background: var(--panel); border-radius: 6px; padding: 5px 12px; font-size: 0.95rem; }
 .prompt:empty { display: none; }
 .prompt b { background: var(--accent); color: #1a1410; border-radius: 3px; padding: 0 6px; margin-right: 4px; }

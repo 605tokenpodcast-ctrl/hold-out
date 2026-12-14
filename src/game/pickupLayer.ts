@@ -7,7 +7,10 @@ import Phaser from 'phaser';
 import { OBJ_ART } from './art/sprites';
 import { makePickupTextures } from './art/pickup';
 import { TS } from './textures';
-import { rideAt, medicsAt, flightAt, TOTAL, INTRO, type Pickup, type Flight, type RidePose } from './pickup';
+import {
+  rideAt, medicsAt, flightAt, visitRideAt, visitMedicsAt, decoyAt, TOTAL, INTRO, HEAR, ARRIVE, LEAVE_AT, VISIT_TOTAL, DECOY_SECS,
+  type Pickup, type Flight, type RidePose, type MedicPose, type Decoy, type P,
+} from './pickup';
 
 /** How high (world px, up the screen) a ride at full height is drawn above its shadow. */
 const ALT_PX = 44;
@@ -32,18 +35,35 @@ export class PickupLayer {
   private spin = 0;
   private size = 1;
   private onDone: (() => void) | null = null;
+  /** #99: a check-in visit under way (its own clock, in seconds), and where you are now. */
+  private visitPlan: Pickup | null = null;
+  private vt = 0;
+  private you: P = { x: 0, y: 0 };
+  /** #99: a bush plane droning over (its own images, so it never disturbs anything else). */
+  private decoy: { d: Decoy; you: P; t: number; body: Phaser.GameObjects.Image; shade: Phaser.GameObjects.Image; blur: Phaser.GameObjects.Image } | null = null;
 
   constructor(private scene: Phaser.Scene) {}
 
   get running() { return !!this.plan; }
+  get visiting() { return !!this.visitPlan; }
+  /** #99: seconds into the visit (settable: the scene holds the medics at your side until the sim has had its say). */
+  get visitT() { return this.vt; }
+  set visitT(t: number) { this.vt = t; }
+  get visitRide() { return this.visitPlan; }
+  get decoyT() { return this.decoy?.t ?? null; }
 
-  /** Start the pickup; `done` runs once at the end, or as soon as it's skipped. */
-  start(plan: Pickup, done: () => void) {
+  private makeMedics() {
+    if (!this.medics.length) this.medics = [0, 1].map(() => this.scene.add.image(0, 0, 'medic_down0').setOrigin(0.5, 1).setScale(1 / OBJ_ART).setVisible(false));
+  }
+
+  /** Start the pickup; `done` runs once at the end, or as soon as it's skipped. `t0` picks up from a visit already under way (#99). */
+  start(plan: Pickup, done: () => void, t0 = 0) {
+    this.endVisit();
     this.clear();
     makePickupTextures(this.scene);
-    this.plan = plan; this.t = 0; this.onDone = done;
+    this.plan = plan; this.t = t0; this.onDone = done;
     this.make(KEY[plan.ride], plan.ride);
-    this.medics = [0, 1].map(() => this.scene.add.image(0, 0, 'medic_down0').setOrigin(0.5, 1).setScale(1 / OBJ_ART).setVisible(false));
+    this.makeMedics();
     if (plan.tone !== 'plain') {
       this.wash = this.scene.add.rectangle(0, 0, 10, 10, plan.tone === 'warm' ? 0xffb860 : 0x9fb4d0, 0).setOrigin(0, 0).setDepth(1e6 + 3)
         .setBlendMode(plan.tone === 'warm' ? Phaser.BlendModes.ADD : Phaser.BlendModes.MULTIPLY);
@@ -53,6 +73,49 @@ export class PickupLayer {
 
   /** Skip to the end card. */
   skip() { if (this.plan) this.finish(); }
+
+  /** #99: the medics come for a check-in: `t0` is how far in to start (a visit you slept through is already landed). */
+  visit(plan: Pickup, you: P, t0 = 0) {
+    if (this.plan) return;
+    this.clear();
+    makePickupTextures(this.scene);
+    this.visitPlan = plan; this.vt = t0; this.you = you;
+    this.make(KEY[plan.ride], plan.ride);
+    for (const o of [this.body, this.shade, this.blur]) o?.setVisible(false);
+    this.makeMedics();
+  }
+  /** #99: the visit is over (or a pickup takes its place). */
+  endVisit() {
+    if (!this.visitPlan) return;
+    this.visitPlan = null;
+    this.clear();
+    for (const m of this.medics) m.setVisible(false);
+  }
+
+  /** #99: a bush plane passing high over, far off to one side. Never lands. */
+  flyOver(d: Decoy, you: P) {
+    if (this.decoy) return;
+    makePickupTextures(this.scene);
+    const s = this.scene;
+    this.decoy = {
+      d, you, t: 0,
+      shade: s.add.image(0, 0, 'ride_plane').setScale(0.8 / OBJ_ART).setTint(0x0a0c10).setTintMode(Phaser.TintModes.FILL).setDepth(-2.4).setAlpha(0.16),
+      body: s.add.image(0, 0, 'ride_plane').setScale(0.8 / OBJ_ART).setDepth(HIGH),
+      blur: s.add.image(0, 0, 'ride_prop').setScale(0.4 / OBJ_ART).setDepth(HIGH + 1),
+    };
+  }
+  private stepDecoy(dt: number) {
+    const dc = this.decoy;
+    if (!dc) return;
+    dc.t += dt;
+    if (dc.t >= DECOY_SECS) { for (const o of [dc.body, dc.shade, dc.blur]) o.destroy(); this.decoy = null; return; }
+    const p = decoyAt(dc.d, dc.you, dc.t);
+    const x = p.x * TS, y = p.y * TS, lift = ALT_PX * 1.6;
+    dc.body.setPosition(x, y - lift).setRotation(p.heading);
+    dc.shade.setPosition(x + 16, y + 6).setRotation(p.heading);
+    const nose = 16.5 * 0.8;
+    dc.blur.setPosition(x + Math.cos(p.heading) * nose, y - lift + Math.sin(p.heading) * nose).setRotation(p.heading).setScale((0.4 + Math.random() * 0.15) / OBJ_ART, 0.8 / OBJ_ART);
+  }
 
   /** Day 1: the floatplane that dropped you takes off and banks away (doesn't hold anything up). */
   fly(f: Flight) {
@@ -71,14 +134,18 @@ export class PickupLayer {
     this.blur = ride === 'boat' ? null : s.add.image(0, 0, ride === 'heli' ? 'ride_rotor' : 'ride_prop').setScale(1 / OBJ_ART);
   }
 
-  /** Steps the scene (real seconds). Returns false once nothing is showing. */
-  update(dt: number): boolean {
+  /**
+   * Steps the scene (real seconds). Returns false once nothing is showing. `vdt` steps a check-in
+   * visit (the scene's game-clock seconds, 0 while paused) and `you` is where you are now.
+   */
+  update(dt: number, vdt = dt, you?: P): boolean {
+    this.stepDecoy(dt);
     if (this.plan) {
       this.t += dt;
       const pose = rideAt(this.plan, this.t);
       this.draw(pose);
-      this.drawMedics();
-      this.trail(dt, pose, this.plan.ride);
+      this.drawMedics(medicsAt(this.plan, this.t));
+      this.trail(dt, pose, this.plan.ride, this.t > 0.3 && this.t < 0.3 + ARRIVE);
       if (this.wash) {
         const cam = this.scene.cameras.main, v = cam.worldView;
         const k = Math.min(1, this.t / 1.5);
@@ -88,17 +155,29 @@ export class PickupLayer {
       if (this.t >= TOTAL) this.finish();
       return true;
     }
+    if (this.visitPlan) {
+      if (you) this.you = you;
+      this.vt += vdt;
+      const plan = this.visitPlan, t = this.vt;
+      const pose = visitRideAt(plan, t);
+      for (const o of [this.body, this.shade, this.blur]) o?.setVisible(!!pose);
+      if (pose) { this.draw(pose); this.trail(vdt, pose, plan.ride, (t > HEAR && t < HEAR + ARRIVE) || t > LEAVE_AT); }
+      else this.agePuffs(vdt);
+      this.drawMedics(visitMedicsAt(plan, t, this.you), vdt);
+      if (t >= VISIT_TOTAL) this.endVisit();
+      return true;
+    }
     if (this.flight) {
       this.t += dt;
       const pose = flightAt(this.flight, this.t);
       this.draw(pose, pose.bank);
       for (const o of [this.body, this.shade, this.blur]) o?.setAlpha((o === this.shade ? 0.3 * (1 - 0.45 * pose.alt) : 1) * pose.fade);
-      this.trail(dt, pose, 'plane');
+      this.trail(dt, pose, 'plane', pose.alt < 0.35);
       if (this.t >= INTRO) { this.clear(); return false; }
       return true;
     }
     this.agePuffs(dt);
-    return this.puffs.length > 0;
+    return this.puffs.length > 0 || !!this.decoy;
   }
 
   private draw(p: RidePose, bank = 0) {
@@ -122,27 +201,28 @@ export class PickupLayer {
     }
   }
 
-  private drawMedics() {
-    const ms = medicsAt(this.plan!, this.t);
+  private stride = 0;
+  private drawMedics(ms: MedicPose[], dt = 0) {
+    this.stride += dt;
+    const clock = this.plan ? this.t : this.stride;
     this.medics.forEach((img, i) => {
       const m = ms[i];
       if (!m) { img.setVisible(false); return; }
       const side = Math.abs(m.dx) > Math.abs(m.dy) * 0.9;
       const dir = side ? 'side' : m.dy < 0 ? 'up' : 'down';
-      const f = m.moving ? Math.floor(this.t * 7.5 + i * 2) % 4 : 0;
+      const f = m.moving ? Math.floor(clock * 7.5 + i * 2) % 4 : 0;
       img.setVisible(true).setTexture(`medic_${dir}${f}`).setFlipX(side && m.dx < 0).setPosition(m.x * TS, m.y * TS + 5).setDepth(m.y * TS + 6);
     });
   }
 
   /** A wake behind a boat, snow thrown up by skis and a rotor's downwash. */
-  private trail(dt: number, p: RidePose, ride: Pickup['ride']) {
+  private trail(dt: number, p: RidePose, ride: Pickup['ride'], moving: boolean) {
     this.agePuffs(dt);
     this.puffAcc += dt;
     if (this.puffAcc < 0.07) return;
     this.puffAcc = 0;
     const x = p.x * TS, y = p.y * TS;
     const back = { x: -Math.cos(p.heading), y: -Math.sin(p.heading) };
-    const moving = this.plan ? this.t > 0.3 && this.t < 0.3 + 2.7 : this.flight !== null && p.alt < 0.35;
     if (ride === 'boat' && moving) {
       for (const s of [-1, 1]) this.puff(x + back.x * 13 - back.y * s * 3, y + back.y * 13 + back.x * s * 3, -back.y * s * 9, back.x * s * 9, 0.9, 0.55);
     } else if (ride === 'plane' && p.alt < 0.05 && moving) {
@@ -182,6 +262,7 @@ export class PickupLayer {
     return {
       running: !!this.plan, flying: !!this.flight, t: this.t, ride: this.body?.texture.key ?? null,
       medics: this.medics.filter((m) => m.visible).length, puffs: this.puffs.length,
+      visiting: !!this.visitPlan, vt: this.vt, rideShown: !!this.body?.visible, decoy: this.decoy ? this.decoy.t : null,
     };
   }
 
@@ -193,6 +274,8 @@ export class PickupLayer {
 
   destroy() {
     this.clear();
+    this.visitPlan = null;
+    if (this.decoy) { for (const o of [this.decoy.body, this.decoy.shade, this.decoy.blur]) o.destroy(); this.decoy = null; }
     for (const m of this.medics) m.destroy();
     this.medics = [];
     this.wash?.destroy(); this.wash = null;

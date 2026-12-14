@@ -5,11 +5,10 @@
  */
 import Phaser from 'phaser';
 import { OBJ_ART } from './art/sprites';
-import { FillClock, printAlpha, packTrail, unpackTrail, TRAIL_CAP, type TrailPoint, type TrailStore } from './trail';
+import { FillClock, printAlpha, loadTrail, saveTrail, TRAIL_CAP, type TrailPoint } from './trail';
 
 const BLOCK = 128; // world px (8 tiles)
 const SHOW_MAX = 900;
-const KEY = 'holdout.trail';
 
 export class TrailLayer {
   private pts: TrailPoint[] = [];
@@ -23,9 +22,9 @@ export class TrailLayer {
 
   constructor(private scene: Phaser.Scene, seed: number, private run: string, now: number) {
     this.clock = new FillClock(seed);
-    let stored: TrailStore | null = null;
-    try { stored = JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { /* storage blocked or bad */ }
-    const pts = unpackTrail(run, stored);
+    // #98: each run keeps its own trail, so switching runs on one device doesn't wipe it.
+    let pts: TrailPoint[] = [];
+    try { pts = loadTrail(localStorage, run); } catch { /* storage blocked */ }
     // Prints from later than now belong to an earlier attempt at the same seed: start afresh.
     this.pts = pts.some((p) => p.minute > now) ? [] : pts;
     this.reindex();
@@ -70,7 +69,7 @@ export class TrailLayer {
   /** Writes the trail to the device (throttled; also on leaving the scene). */
   save() {
     this.unsaved = 0; this.lastSave = performance.now();
-    try { localStorage.setItem(KEY, JSON.stringify(packTrail(this.run, this.pts))); } catch { /* storage full or blocked */ }
+    try { saveTrail(localStorage, this.run, this.pts); } catch { /* storage full or blocked */ }
   }
 
   destroy() {

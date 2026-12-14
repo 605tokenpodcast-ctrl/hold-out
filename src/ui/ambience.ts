@@ -153,6 +153,8 @@ export const isSmallBird = (a: Amb) => SMALL_BIRDS.includes(a);
 export type Call = 'owl' | 'eagle' | 'fox' | 'tremolo' | 'otter' | 'moose' | 'hare' | 'grunt' | 'cow' | 'snort' | 'brush'
   // #82: round a smelly camp at night, and at a kill
   | 'huff' | 'snap' | 'yip' | 'wolfyip'
+  // #100: a raider round what you left out: a marten's chatter, a wolverine's growl, a wolf's howl
+  | 'chitter' | 'growl' | 'howl'
   // #65: small birds bursting out of the trees at a loud noise
   | 'flush';
 

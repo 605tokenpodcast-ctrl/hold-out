@@ -230,10 +230,13 @@ export function roofGroanEvery(wear: number): [number, number] | null {
   return [60 - 45 * k, 90 - 65 * k];
 }
 
-/** Real seconds between drips inside on a damp site in rain or thaw; none on dry ground. */
-export function dripInsideEvery(damp: number, wet: boolean): [number, number] | null {
-  if (!wet || damp <= 0.3) return null;
-  const k = Math.min(1, (damp - 0.3) / 0.5);
+/**
+ * Real seconds between drips heard inside, or null for none. #98: `drips` is room-look's
+ * dripping(), the same rule the drops you see follow; the damp only sets how often.
+ */
+export function dripInsideEvery(damp: number, drips: boolean): [number, number] | null {
+  if (!drips || damp < 0.5) return null;
+  const k = Math.min(1, (damp - 0.5) / 0.5);
   return [6 - 4 * k, 12 - 7 * k];
 }
 

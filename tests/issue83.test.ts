@@ -43,10 +43,10 @@ describe('#81 inside a shelter', () => {
     expect(b[1]).toBeLessThan(a[1]);
   });
 
-  it('drips only on a damp site in rain or thaw', () => {
+  it('drips only when the roof drips (room-look rule, #98), quicker on wetter ground', () => {
     expect(dripInsideEvery(0.8, false)).toBeNull();
     expect(dripInsideEvery(0.2, true)).toBeNull();
-    expect(dripInsideEvery(0.9, true)![1]).toBeLessThan(dripInsideEvery(0.4, true)![1]);
+    expect(dripInsideEvery(0.9, true)![1]).toBeLessThan(dripInsideEvery(0.55, true)![1]);
   });
 });
 

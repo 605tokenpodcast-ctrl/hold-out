@@ -1,23 +1,61 @@
 /** The medics: check-ins, pulls, warnings, the first-aid kit and field medicine. */
 import type { Game, Roll } from './game';
 import * as B from './balance';
+import { sunTimes } from './climate';
+import { hash2 } from './rng';
 import type { Action } from './state';
 
-  /** Every few days the medics radio in. Enough red flags and they come for you. */
+/** #99: a salt for the hour the medics come, so it shares no stream with anything else. */
+const CHECKIN_SALT = 0x0c4ec1;
+
+/**
+ * #99: the minute on `day` the medics come, if they come that day: a daylight minute, from an hour
+ * after sunrise to an hour before sunset. A pure hash of the seed and the day, never g.rng, so the
+ * game's dice roll exactly as before. Never shown.
+ */
+export function checkinMinute(seed: number, day: number): number {
+  const { rise, set } = sunTimes(day);
+  const a = Math.ceil((rise + 1) * 60), b = Math.floor((set - 1) * 60);
+  return (day - 1) * 1440 + a + (hash2(hash2(seed, CHECKIN_SALT), day) % Math.max(1, b - a + 1));
+}
+
+/**
+ * #99: at the day change, book today's check-in for a daylight minute. The regular one also sets
+ * the next regular day (the same g.rng draw, at the same moment, as before #99). An extra one,
+ * called after a warning, doesn't move the regular schedule.
+ */
+export function bookCheckin(g: Game, extra = false) {
+  const s = g.s;
+  if (!extra) {
+    s.lastCheckinDay = g.day;
+    s.nextCheckinDay = g.day + g.rng.int(B.CHECKIN_MIN_DAYS, B.CHECKIN_MAX_DAYS);
+  }
+  s.checkinAt = checkinMinute(s.seed, g.day);
+  s.checkinExtra = extra;
+}
+
+/** #99: in a blizzard nobody flies or takes a boat out: the check-in is a call on the radio. */
+export const medicsGrounded = (g: Game) => g.climate.weather === 'blizzard';
+
+/**
+ * The medics look you over (#99: in person, at the minute booked for today; on the radio in a
+ * blizzard). Enough red flags and they take you out. `unscheduled` is the extra check-in after a warning.
+ */
 export function medicalCheckin(g: Game, unscheduled = false) {
   const v = g.s.survivor;
-  // An extra check-in doesn't move the regular schedule.
-  if (!unscheduled) {
-    g.s.lastCheckinDay = g.day;
-    g.s.nextCheckinDay = g.day + g.rng.int(B.CHECKIN_MIN_DAYS, B.CHECKIN_MAX_DAYS);
-  } else g.log('The radio crackles. The medics are calling for the extra check-in.', 'radio');
+  const radio = medicsGrounded(g);
+  if (radio) g.log(unscheduled
+    ? 'The radio crackles. The medics, for the extra check-in: "We can\'t fly in this. We\'ll do it on the radio."'
+    : 'The radio crackles. The medics: "We can\'t fly in this. Talk to you on the radio."', 'radio');
+  // The medic's words, face to face (or down the radio).
+  const said = (words: string) => g.log(radio ? `Medic check-in: "${words}"` : `The medic looks you over. "${words}"`, radio ? 'radio' : 'medic');
   const flags: string[] = [];
   const lost = (v.startWeight - v.weight) / v.startWeight;
   if (lost > B.WEIGHT_FLAG) flags.push("you've lost too much weight");
   if (v.illnessMin > 0) flags.push("you're sick");
   if (v.cut > 1440) flags.push('that wound is infected');
   if (g.s.frostbite > 0) flags.push('the frostbite');
-  if (v.morale < 15) flags.push("you don't sound like yourself");
+  if (v.morale < 15) flags.push(radio ? "you don't sound like yourself" : "you don't seem like yourself");
   if (v.core < 95) flags.push("you're too cold");
   if (flags.length >= 3 || (flags.length >= 2 && v.warned.checkin)) {
     g.leave('medical', `Medical check-in: ${flags.join(', ')}. The medics decided to pull you.`);
@@ -30,10 +68,10 @@ export function medicalCheckin(g: Game, unscheduled = false) {
   const tip = advice.length ? ` And ${advice.join(', and ')}.` : '';
   if (flags.length) {
     v.warned.checkin = true;
-    g.log(`Medic check-in: "We're worried: ${flags.join(', ')}. Get that sorted before the next check-in or we pull you.${tip}"`, 'radio');
+    said(`We're worried: ${flags.join(', ')}. Get that sorted before the next check-in or we pull you.${tip}`);
   } else {
     v.warned.checkin = false;
-    g.log(`Medic check-in: "Vitals look okay. Keep it up out there.${tip}"`, 'radio');
+    said(`Vitals look okay. Keep it up out there.${tip}`);
   }
 }
 
