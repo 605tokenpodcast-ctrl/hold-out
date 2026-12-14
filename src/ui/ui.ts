@@ -776,7 +776,9 @@ export class Ui {
     panel.classList.remove('hidden');
     panel.className = `panel panel-${p}`;
     if (p === 'actions' || p === 'build') {
-      const list = p === 'actions' ? g.actionsHere() : [...g.buildOptions(), ...g.craftOptions()];
+      // #47: "Study this spot" heads the Build menu, where you're deciding where to camp.
+      const crafts = p === 'build' ? g.craftOptions() : [];
+      const list = p === 'actions' ? g.actionsHere() : [...crafts.filter((a) => a.id === 'study'), ...g.buildOptions(), ...crafts.filter((a) => a.id !== 'study')];
       this.menuActions = list;
       const title = p === 'actions' ? 'What do you do?' : 'Build and craft here';
       const pace = g.craftPace();

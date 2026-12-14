@@ -10,7 +10,8 @@
 //
 // It is kept out of vitest so `npm test` stays fast and needs no browser. Chrome comes from
 // CHROME_PATH (default /usr/bin/google-chrome, which GitHub's ubuntu-latest has). Practice runs
-// use the ?local=1 backend, so no network or Supabase keys are needed.
+// use the ?local=1 backend, so no network or Supabase keys are needed. E2E_SLOW=100 throttles the
+// CPU for the timing checks, to try them at CI's speed.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -144,12 +145,19 @@ try {
       const out = await until(page, () => !window.holdout.scene.inside && window.holdout.scene.cameras.main.visible, null, 5000);
       if (out) pass('came back out'); else fail(where, 'could not leave the cabin');
 
+      // E2E_SLOW=100 slows the CPU from here on, to try the timing checks below at CI's speed.
+      if (process.env.E2E_SLOW) {
+        await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: +process.env.E2E_SLOW });
+        const fps = await page.evaluate(() => new Promise((done) => { let n = 0; const t0 = performance.now(); const f = () => (++n < 10 ? requestAnimationFrame(f) : done(n / ((performance.now() - t0) / 1000))); requestAnimationFrame(f); }));
+        console.log(`  (CPU slowed ${process.env.E2E_SLOW}x: ${fps.toFixed(1)} frames a second)`);
+      }
+
       // #50: footsteps land as you walk (and not while you stand), and the thin-ice warning creaks once.
       if (!vp.hasTouch) {
         await page.evaluate(() => {
           const snd = window.holdout.sound; window.__steps = []; window.__creaks = 0;
           const step = snd.step.bind(snd); snd.step = (x) => { window.__steps.push(x); step(x); };
-          const creak = snd.creak.bind(snd); snd.creak = (...a) => { window.__creaks++; creak(...a); };
+          const creak = snd.creak.bind(snd); snd.creak = (level, ...a) => { if (level === 1) window.__creaks++; creak(level, ...a); }; // ice only: a snag may creak in the wind
         });
         // CI's software GL can run at a few frames a second, so walk a while and ask for only 2 steps.
         let steps = 0;

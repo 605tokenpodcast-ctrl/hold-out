@@ -34,7 +34,7 @@ export class WorldScene extends Phaser.Scene {
   private playerShadowY = 5;
   private facing: Facing = 'down';
   private walkT = 0;
-  private lastFrame = 0;
+  private lastStride = 0;
   private objImages = new Map<number, Phaser.GameObjects.Image>();
   private objVariant = new Map<number, number>();
   /** Object images by map tile, to fade the ones standing in front of you. */
@@ -405,10 +405,15 @@ export class WorldScene extends Phaser.Scene {
 
   // ---------- Loop ----------
 
-  update(_time: number, deltaMs: number) {
+  update(_time: number, smoothMs: number) {
     const g = this.game2;
+    // Phaser smooths the frame time, but below 5 fps it hands over a stale ~17 ms every frame, so a
+    // very slow device would run in slow motion and look fast to the frame-rate check. Use the real
+    // time for those long frames.
+    const raw = this.game.loop.rawDelta;
+    const deltaMs = raw > 200 ? raw : smoothMs;
     const dt = Math.min(deltaMs, 100) / 1000;
-    this.checkFrameRate(deltaMs);
+    this.checkFrameRate(raw);
     const dark = darkness(dayOf(g.s.minute), hourOf(g.s.minute));
     if (!this.inside) {
       this.animateFires(dt, dark);
@@ -440,11 +445,13 @@ export class WorldScene extends Phaser.Scene {
       this.walkT += dt * 7.5 * Math.max(0.5, throttle);
     } else this.walkT = 0;
     const frame = moving ? Math.floor(this.walkT) % WALK_FRAMES : 0;
-    // #50: a footstep as each foot lands (frames 1 and 3), on whatever the ground is.
-    if (moving && frame !== this.lastFrame && frame % 2 === 1) {
+    // #50: a footstep as each foot lands (frames 1 and 3), on whatever the ground is. Counted by
+    // stride rather than by the frame shown, so a slow device that skips frames still hears them.
+    const stride = Math.floor((this.walkT + 1) / 2);
+    if (moving && stride !== this.lastStride) {
       sound.step(surfaceAt(g.tileAt(Math.floor(g.s.x), Math.floor(g.s.y)), snowCover(g.day), iceState(g.day)));
     }
-    this.lastFrame = frame;
+    this.lastStride = stride;
     this.player.setTexture(`surv_${this.facing}${frame}`);
     if (this.facing !== 'side') this.player.setFlipX(false);
     this.player.setPosition(g.s.x * TS, g.s.y * TS + this.playerShadowY);
@@ -472,10 +479,11 @@ export class WorldScene extends Phaser.Scene {
    * A phone that can't hold a smooth frame rate at full sharpness drops to 1x pixels (once, and
    * remembered). Measured over 4 s, after the ground around you has finished painting.
    */
+  /** Measures the real frame rate (raw, unsmoothed ms) once the ground is painted. */
   private checkFrameRate(deltaMs: number) {
     const p = this.perf;
     if (p.done || !view.canGoLower || document.hidden) return;
-    if (deltaMs > 250) { p.t = 0; p.frames = 0; return; } // a stall or a background tab, not a slow phone
+    if (deltaMs > 1000) { p.t = 0; p.frames = 0; return; } // a stall or a background tab, not a slow phone
     if (p.wait > 0) { if (this.ground.stats().pending === 0) p.wait -= deltaMs / 1000; return; }
     p.t += deltaMs / 1000; p.frames++;
     if (p.t < 4) return;
