@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { generateWorld, Tile } from '../src/sim/world';
 import { hashSeed } from '../src/sim/state';
-import { CHUNK, CHUNK_PX, GROUND_ART, GroundPainter, groundField } from '../src/game/art/ground';
+import { CHUNK, CHUNK_PX, GROUND_ART, GroundPainter, groundField, chunkBudget, axisChunks, MIN_CHUNKS } from '../src/game/art/ground';
 import { hasInterior } from '../src/game/interior-kinds';
 
 const TS = 16, PER = TS * GROUND_ART;
@@ -55,5 +55,25 @@ describe('painted ground', () => {
   it('only enclosed shelters have an inside', () => {
     expect(['debris', 'aframe', 'cabin'].every(hasInterior)).toBe(true);
     expect(['leanto', 'campfire', 'rack'].some(hasInterior)).toBe(false);
+  });
+});
+
+// #51: a cap smaller than the chunks a big monitor wants made the layer evict and repaint the
+// same chunks every frame. The budget must cover everything the view and its margin touch.
+describe('ground chunk budget', () => {
+  const wanted = (w: number, h: number) => axisChunks(w) * axisChunks(h);
+  it('keeps the old 24 on phones and small windows', () => {
+    for (const [w, h] of [[195, 332], [427, 267], [640, 360]]) expect(chunkBudget(w, h)).toBe(MIN_CHUNKS);
+  });
+  it('covers the whole wanted area on ultrawide and 4K laptops-zoom views', () => {
+    // 3440x1440 and 3840x2160 monitors at laptop zoom 3 see 1147x480 and 1280x720 world px.
+    for (const [w, h] of [[1147, 480], [1280, 720], [1280, 800], [1720, 720]]) {
+      expect(chunkBudget(w, h)).toBeGreaterThanOrEqual(wanted(w, h));
+      expect(chunkBudget(w, h)).toBeLessThanOrEqual(48);
+    }
+  });
+  it('past 48 keeps at least what is on screen', () => {
+    const w = 3440, h = 1440, onScreen = (Math.ceil(w / 256) + 1) * (Math.ceil(h / 256) + 1);
+    expect(chunkBudget(w, h)).toBeGreaterThanOrEqual(onScreen);
   });
 });

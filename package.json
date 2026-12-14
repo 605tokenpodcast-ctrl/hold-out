@@ -8,13 +8,15 @@
     "build:artifact": "tsc && vite build --mode artifact",
     "preview": "vite preview",
     "test": "vitest run",
-    "check": "tsc --noEmit && vitest run && vite build"
+    "check": "tsc --noEmit && vitest run && vite build",
+    "e2e": "node tests/e2e/smoke.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.2",
     "phaser": "4.2.1"
   },
   "devDependencies": {
+    "playwright-core": "1.66.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"

@@ -1,0 +1,158 @@
+// Browser smoke test (#49): starts the built game in headless Chrome and plays the first minute.
+//
+//   npm run build && npm run e2e
+//
+// It serves dist/ with `vite preview` on port 4173 (or uses E2E_URL if set), then for a laptop
+// window and a phone it opens a practice run, picks the recommended kit, flies in and checks that
+// the game really draws: no page or console errors, the HUD says Day 1, the canvas has a size, the
+// ground worker painted chunks, the screen isn't blank, the Build menu opens and a cabin can be
+// entered and left. Screenshots go to test-results/e2e/.
+//
+// It is kept out of vitest so `npm test` stays fast and needs no browser. Chrome comes from
+// CHROME_PATH (default /usr/bin/google-chrome, which GitHub's ubuntu-latest has). Practice runs
+// use the ?local=1 backend, so no network or Supabase keys are needed.
+import { spawn } from 'node:child_process';
+import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import net from 'node:net';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright-core');
+
+const OUT = 'test-results/e2e';
+const PORT = 4173;
+const CHROME = process.env.CHROME_PATH ?? '/usr/bin/google-chrome';
+// Chrome's own performance note when the light map reads pixels back; not an error of ours.
+const IGNORE = [/GPU stall due to ReadPixels/i];
+// Hides everything but the game canvas for the blank-screen checks.
+const HUD_OFF = '* { visibility: hidden !important; } #game-host, #game-host * { visibility: visible !important; }';
+
+const VIEWPORTS = [
+  { name: 'laptop', viewport: { width: 1280, height: 800 } },
+  { name: 'phone', viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
+];
+
+mkdirSync(OUT, { recursive: true });
+const failures = [];
+const fail = (where, msg) => { failures.push(`${where}: ${msg}`); console.error(`  ✗ ${msg}`); };
+const pass = (msg) => console.log(`  ✓ ${msg}`);
+
+function waitForPort(port, ms) {
+  const end = Date.now() + ms;
+  return new Promise((resolve, reject) => {
+    const tryOnce = () => {
+      const s = net.connect(port, '127.0.0.1');
+      s.once('connect', () => { s.end(); resolve(); });
+      s.once('error', () => { s.destroy(); if (Date.now() > end) reject(new Error(`nothing listening on ${port}`)); else setTimeout(tryOnce, 250); });
+    };
+    tryOnce();
+  });
+}
+
+/** Polls fn in the page until it returns something truthy, or gives up after ms. */
+async function until(page, fn, arg, ms = 15000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await page.evaluate(fn, arg).catch(() => null);
+    if (v) return v;
+    if (Date.now() > end) return v;
+    await page.waitForTimeout(200);
+  }
+}
+
+let server = null;
+let base = process.env.E2E_URL;
+if (!base) {
+  if (!existsSync('dist/index.html')) { console.error('No dist/ build: run `npm run build` (or `npx vite build`) first.'); process.exit(2); }
+  server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { stdio: 'ignore' });
+  await waitForPort(PORT, 30000);
+  base = `http://127.0.0.1:${PORT}/`;
+}
+
+const browser = await chromium.launch({
+  executablePath: CHROME,
+  args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+});
+
+try {
+  for (const vp of VIEWPORTS) {
+    const where = vp.name;
+    console.log(`${where} (${vp.viewport.width}x${vp.viewport.height})`);
+    const { name: _n, ...opts } = vp;
+    const ctx = await browser.newContext(opts);
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(`page error: ${e.message}`));
+    page.on('console', (m) => { if (m.type() === 'error' && !IGNORE.some((r) => r.test(m.text()))) errors.push(`console: ${m.text()}`); });
+    page.on('requestfailed', (r) => { if (r.url().startsWith(base)) errors.push(`request failed: ${r.url()} (${r.failure()?.errorText})`); });
+
+    // Laptop: real key presses. Phone: the same entry point the touch buttons call.
+    const key = (k) => vp.hasTouch ? page.evaluate((x) => window.holdout.press(x), k) : page.keyboard.press(k === 'escape' ? 'Escape' : k);
+
+    try {
+      await page.goto(new URL('?local=1', base).href);
+      await page.click('#new');
+      await page.click('#kpreset');
+      await page.click('#go');
+
+      const day = await until(page, () => { const t = document.querySelector('#day')?.textContent?.trim(); return t && t.length ? t : null; }, null);
+      if (day === 'Day 1') pass('HUD shows Day 1'); else fail(where, `#day reads ${JSON.stringify(day)}, wanted "Day 1"`);
+
+      const helpOpen = await until(page, () => { const p = document.querySelector('#panel'); return !!p && !p.classList.contains('hidden') && !!p.querySelector('#ok'); }, null, 8000);
+      if (helpOpen) pass('help panel opens on the first run'); else fail(where, 'help panel (#panel with "Let\'s go") did not open');
+      if (helpOpen) await page.click('#ok');
+
+      const size = await page.evaluate(() => { const c = document.querySelector('#game-host canvas'); return c ? { w: c.clientWidth, h: c.clientHeight, bw: c.width, bh: c.height } : null; });
+      if (size && size.w > 0 && size.h > 0 && size.bw > 0 && size.bh > 0) pass(`canvas ${size.w}x${size.h} css, ${size.bw}x${size.bh} px`);
+      else fail(where, `game canvas missing or empty: ${JSON.stringify(size)}`);
+
+      // The ground is painted by module workers. If they fail to load the game quietly paints on
+      // the main thread instead (slow on phones), so check the chunks really came from a worker.
+      const chunks = await until(page, () => { const g = window.holdout?.scene?.ground; const s = g?.stats?.(); return s && s.current >= 1 ? s : null; }, null, 20000);
+      if (!chunks) fail(where, 'the ground never painted a chunk');
+      else if (!chunks.workers || !chunks.fromWorker) fail(where, `ground painted on the main thread: the worker didn't load (${JSON.stringify(chunks)})`);
+      else pass(`${chunks.workers} ground worker(s) painted ${chunks.fromWorker} chunks`);
+
+      await page.waitForTimeout(1500);
+      await page.screenshot({ path: `${OUT}/${where}-world.png` });
+      // The same frame with the HUD hidden: a real scene is hundreds of KB, a blank canvas a few.
+      const shot = await page.screenshot({ path: `${OUT}/${where}-canvas.png`, style: HUD_OFF });
+      if (shot.length > 50_000) pass(`scene drawn (${Math.round(shot.length / 1024)} KB without the HUD)`); else fail(where, `canvas looks blank: ${shot.length} bytes without the HUD`);
+
+      await key('b');
+      const build = await until(page, () => { const p = document.querySelector('#panel'); return !!p && !p.classList.contains('hidden') && /Campfire/.test(p.textContent ?? ''); }, null, 5000);
+      if (build) pass('Build menu lists Campfire'); else fail(where, 'Build menu did not list Campfire');
+      await key('escape');
+
+      // Put a finished cabin next to the player and step inside (looks only, nothing is recorded).
+      await page.evaluate(() => {
+        const ui = window.holdout, g = ui.game;
+        g.s.structures.push({ id: 9901, type: 'cabin', x: Math.floor(g.s.x), y: Math.floor(g.s.y) - 1, progress: 9999, built: true, fuel: 0, lastCheck: 0 });
+        ui.scene.drawStructures();
+      });
+      await key('g');
+      const inside = await until(page, () => !!window.holdout.scene.inside && window.holdout.scene.scene.isActive('Interior'), null, 5000);
+      if (inside) pass('went inside the cabin'); else fail(where, 'could not go inside the cabin');
+      await page.waitForTimeout(800);
+      await page.screenshot({ path: `${OUT}/${where}-cabin.png` });
+      const room = await page.screenshot({ style: HUD_OFF });
+      if (room.length > 20_000) pass(`cabin drawn (${Math.round(room.length / 1024)} KB without the HUD)`); else fail(where, `cabin looks blank: ${room.length} bytes without the HUD`);
+      await key('g');
+      const out = await until(page, () => !window.holdout.scene.inside && window.holdout.scene.cameras.main.visible, null, 5000);
+      if (out) pass('came back out'); else fail(where, 'could not leave the cabin');
+
+    } catch (e) {
+      fail(where, `stopped early: ${String(e?.message ?? e).split('\n')[0]}`);
+    }
+    await page.waitForTimeout(500);
+    if (errors.length) for (const e of errors) fail(where, e); else pass('no page or console errors');
+    await ctx.close();
+  }
+} finally {
+  await browser.close();
+  server?.kill();
+}
+
+writeFileSync(`${OUT}/result.txt`, failures.length ? failures.join('\n') + '\n' : 'ok\n');
+if (failures.length) { console.error(`\n${failures.length} check(s) failed`); process.exit(1); }
+console.log('\nSmoke test passed');

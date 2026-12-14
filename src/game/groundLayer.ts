@@ -6,13 +6,11 @@
  */
 import Phaser from 'phaser';
 import type { World } from '../sim/world';
-import { CHUNK, CHUNK_PX, GROUND_ART, GroundPainter, groundField, underlay, type GroundLook } from './art/ground';
+import { CHUNK, CHUNK_PX, GROUND_ART, GroundPainter, groundField, underlay, chunkBudget, axisChunks, MIN_CHUNKS, MARGIN, type GroundLook } from './art/ground';
 import { TS } from './textures';
 
 interface Chunk { cx: number; cy: number; img: Phaser.GameObjects.Image; tex: string; tag: string }
 interface Reply { key: string; cx: number; cy: number; tag: string; buf: Uint8ClampedArray }
-
-const MAX_CHUNKS = 24;
 
 export class GroundLayer {
   private chunks = new Map<string, Chunk>();
@@ -27,6 +25,8 @@ export class GroundLayer {
   private under?: Phaser.GameObjects.Image;
   private underTag = '';
   private cw: number; private ch: number;
+  private cap = MIN_CHUNKS;
+  private fromWorker = 0;
 
   constructor(private scene: Phaser.Scene, private world: World) {
     this.cw = Math.ceil(world.w / CHUNK); this.ch = Math.ceil(world.h / CHUNK);
@@ -34,7 +34,7 @@ export class GroundLayer {
     try {
       for (let i = 0; i < n; i++) {
         const wk = new Worker(new URL('./art/ground.worker.ts', import.meta.url), { type: 'module' });
-        wk.onmessage = (e: MessageEvent<Reply>) => { this.busy[i] = Math.max(0, this.busy[i] - 1); this.arrive(e.data); };
+        wk.onmessage = (e: MessageEvent<Reply>) => { this.busy[i] = Math.max(0, this.busy[i] - 1); this.fromWorker++; this.arrive(e.data); };
         wk.onerror = () => this.dropWorkers();
         wk.postMessage({ type: 'world', tiles: world.tiles, w: world.w, h: world.h, seed: world.seed });
         this.workers.push(wk); this.busy.push(0);
@@ -82,7 +82,9 @@ export class GroundLayer {
   /** Called each frame: asks for the chunks around the camera, nearest first. */
   update(view: Phaser.Geom.Rectangle) {
     const span = CHUNK * TS;
-    const m = span * 0.5;
+    this.cap = chunkBudget(view.width, view.height);
+    // On a screen too big for the whole margin, paint only what's on screen.
+    const m = this.cap >= axisChunks(view.width) * axisChunks(view.height) ? MARGIN : 0;
     const x0 = Math.max(0, Math.floor((view.x - m) / span)), x1 = Math.min(this.cw - 1, Math.floor((view.right + m) / span));
     const y0 = Math.max(0, Math.floor((view.y - m) / span)), y1 = Math.min(this.ch - 1, Math.floor((view.bottom + m) / span));
     const want: { cx: number; cy: number; d: number }[] = [];
@@ -157,11 +159,11 @@ export class GroundLayer {
 
   /** Drops the chunks furthest from the view once there are too many. */
   private evict(view: Phaser.Geom.Rectangle) {
-    if (this.chunks.size <= MAX_CHUNKS) return;
+    if (this.chunks.size <= this.cap) return;
     const span = CHUNK * TS;
     const mx = view.centerX / span - 0.5, my = view.centerY / span - 0.5;
     const list = [...this.chunks.entries()].sort((a, b) => Math.hypot(b[1].cx - mx, b[1].cy - my) - Math.hypot(a[1].cx - mx, a[1].cy - my));
-    while (this.chunks.size > MAX_CHUNKS) {
+    while (this.chunks.size > this.cap) {
       const [k, c] = list.shift()!;
       c.img.destroy();
       this.free.push(c.tex);
@@ -170,5 +172,6 @@ export class GroundLayer {
   }
 
   /** How many chunks are painted and waiting (for tests and screenshots). */
-  stats() { return { chunks: this.chunks.size, pending: this.pending.size, current: [...this.chunks.values()].filter((c) => c.tag === this.tag).length }; }
+  /** For the browser smoke test (#49): workers = 0 means the main-thread fallback is painting. */
+  stats() { return { chunks: this.chunks.size, pending: this.pending.size, current: [...this.chunks.values()].filter((c) => c.tag === this.tag).length, workers: this.workers.length, fromWorker: this.fromWorker }; }
 }

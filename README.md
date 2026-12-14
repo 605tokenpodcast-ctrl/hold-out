@@ -11,7 +11,10 @@ npm install
 npm run dev          # http://localhost:5173
 npm test             # unit tests, regression tests and the balance bot
 npm run build        # type-check and build to dist/
+npm run e2e          # after a build: headless Chrome plays the first minute (see below)
 ```
+
+`npm run e2e` (tests/e2e/smoke.mjs) serves `dist/` with `vite preview` and, on a laptop window and a phone, starts a practice run, flies in, checks the HUD, that the ground workers painted, that the screen isn't blank, the Build menu and going in and out of a cabin, and fails on any page or console error. It needs Chrome (`CHROME_PATH`, default `/usr/bin/google-chrome`) but no network. CI runs it after the build; screenshots land in `test-results/e2e/`. It is kept out of `npm test` so the unit tests stay fast and browser-free.
 
 Add `?local=1` to the address to use a pretend online backend stored in your browser's localStorage. This is handy for testing challenges without Supabase.
 

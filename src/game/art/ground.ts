@@ -14,6 +14,30 @@ export const GROUND_ART = 2;
 export const CHUNK = 16;
 export const CHUNK_PX = CHUNK * TS * GROUND_ART;
 
+// ---------------------------------------------------------------- How many chunks to keep
+
+/** Chunks kept painted on an ordinary screen; bigger screens keep more (chunkBudget). */
+export const MIN_CHUNKS = 24;
+/** Never more than this many 1 MiB chunk textures, unless the screen itself shows more (#51). */
+const MAX_CHUNKS = 48;
+/** World pixels of margin painted round the view, so walking rarely shows the underlay. */
+export const MARGIN = CHUNK * TS * 0.5;
+
+/** How many chunks one axis of the wanted area can touch: the view plus a margin each side. */
+export function axisChunks(view: number): number { return Math.ceil((view + 2 * MARGIN) / (CHUNK * TS)) + 1; }
+
+/**
+ * How many chunks to keep for a camera view this size (world px): everything the view and its
+ * margin can touch plus a few, between 24 and 48. A cap smaller than the wanted area would evict
+ * and repaint the same chunks every frame (#51). Past 48 only what's on screen is kept.
+ */
+export function chunkBudget(viewW: number, viewH: number): number {
+  const wanted = axisChunks(viewW) * axisChunks(viewH);
+  const onScreen = (Math.ceil(viewW / (CHUNK * TS)) + 1) * (Math.ceil(viewH / (CHUNK * TS)) + 1);
+  return Math.max(MIN_CHUNKS, Math.min(wanted + 4, Math.max(MAX_CHUNKS, onScreen + 4)));
+}
+
+
 export interface GroundLook { snow: number; ice: 'open' | 'thin' | 'solid'; autumn: number }
 
 // Tile ids (src/sim/world.ts Tile).
