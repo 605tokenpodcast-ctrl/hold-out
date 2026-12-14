@@ -658,12 +658,13 @@ export class Ui {
     if (!cv || !g || cv.classList.contains('hidden')) return;
     const ctx = cv.getContext('2d')!;
     const ice = iceState(g.day), snow = snowCover(g.day) > 0.5;
-    const look = `${g.s.seed}-${ice}-${snow}`;
+    const season = g.day < 4 ? 0 : g.day < 12 ? 1 : 2; // meadows: green, gold, then straw (#73)
+    const look = `${g.s.seed}-${ice}-${snow}-${season}`;
     if (look !== this.miniLook || !this.miniBase) {
       this.miniLook = look;
       const img = ctx.createImageData(g.world.w, g.world.h);
       const col: Record<number, [number, number, number]> = {
-        0: [30, 58, 82], 1: [52, 92, 118], 2: [170, 150, 112], 3: [138, 128, 72], 4: [52, 78, 46], 5: [120, 118, 112], 6: [92, 88, 56], 7: [70, 120, 140],
+        0: [30, 58, 82], 1: [52, 92, 118], 2: [170, 150, 112], 3: season === 0 ? [120, 134, 70] : season === 1 ? [150, 132, 74] : [158, 146, 106], 4: [52, 78, 46], 5: [120, 118, 112], 6: [92, 88, 56], 7: [70, 120, 140],
       };
       for (let i = 0; i < g.world.w * g.world.h; i++) {
         const t = g.world.tiles[i];

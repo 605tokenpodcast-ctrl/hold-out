@@ -6,6 +6,7 @@
  */
 import { Noise, hashXY } from './noise';
 import { exposureOf, dampOf } from '../../sim/world';
+import { iceState, snowCover } from '../../sim/climate';
 
 /** World pixels per tile, as in textures.ts. */
 const TS = 16;
@@ -39,7 +40,23 @@ export function chunkBudget(viewW: number, viewH: number): number {
 }
 
 
-export interface GroundLook { snow: number; ice: 'open' | 'thin' | 'solid'; autumn: number }
+/**
+ * How the season paints the ground. autumn: 0..1 green turning gold; dormant: 0..1 gold fading to
+ * dead straw once the frosts come. Both only ever rise through a run (#73: meadows used to snap
+ * back to summer green on day 13).
+ */
+export interface GroundLook { snow: number; ice: 'open' | 'thin' | 'solid'; autumn: number; dormant: number }
+
+/** The ground's look on a day, in the coarse steps the painter repaints at. */
+export function groundLookFor(day: number): GroundLook {
+  const q = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 4) / 4;
+  return {
+    snow: Math.round(snowCover(day) * 10) / 10,
+    ice: iceState(day),
+    autumn: q(day / 8),
+    dormant: q((day - 8) / 6),
+  };
+}
 
 // Tile ids (src/sim/world.ts Tile).
 const DEEP = 0, WATER = 1, SAND = 2, MEADOW = 3, FOREST = 4, ROCK = 5, BOG = 6, CREEK = 7;
@@ -93,8 +110,8 @@ const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const C = {
   shallow: [74, 128, 138] as RGB, deep: [26, 58, 86] as RGB, foam: [214, 230, 232] as RGB,
   sand: [186, 166, 124] as RGB, sandWet: [138, 124, 96] as RGB,
-  grassA: [120, 138, 66] as RGB, grassB: [146, 150, 78] as RGB, grassAutumn: [176, 140, 72] as RGB,
-  forestA: [56, 74, 42] as RGB, forestB: [76, 84, 50] as RGB, litter: [104, 80, 50] as RGB, moss: [74, 104, 52] as RGB, forestAutumn: [112, 86, 48] as RGB,
+  grassA: [120, 138, 66] as RGB, grassB: [146, 150, 78] as RGB, grassAutumn: [176, 140, 72] as RGB, grassDead: [168, 150, 98] as RGB,
+  forestA: [56, 74, 42] as RGB, forestB: [76, 84, 50] as RGB, litter: [104, 80, 50] as RGB, moss: [74, 104, 52] as RGB, forestAutumn: [112, 86, 48] as RGB, litterDead: [96, 78, 54] as RGB,
   bogA: [86, 88, 54] as RGB, bogB: [68, 74, 48] as RGB, pool: [44, 58, 60] as RGB, mud: [70, 58, 40] as RGB,
   rock: [122, 120, 114] as RGB, rockDark: [84, 82, 78] as RGB, lichen: [156, 152, 92] as RGB,
   soilDamp: [64, 60, 40] as RGB, mossDamp: [66, 102, 54] as RGB, sedge: [122, 132, 70] as RGB, sedgeDead: [156, 132, 84] as RGB,
@@ -116,7 +133,7 @@ export class GroundPainter {
     const { w, h, tiles, sd, expo, damp } = this.f;
     const n1 = this.n1, n2 = this.n2, n3 = this.n3, jit = this.jit;
     const per = TS * GROUND_ART; // texels per tile
-    const snow = look.snow, ice = look.ice, autumn = look.autumn;
+    const snow = look.snow, ice = look.ice, autumn = look.autumn, dormant = look.dormant ?? 0;
     const c: RGB = [0, 0, 0];
     const wts = new Float32Array(8);
     let o = 0;
@@ -192,6 +209,7 @@ export class GroundPainter {
               c[0] = C.grassA[0]; c[1] = C.grassA[1]; c[2] = C.grassA[2];
               mixInto(c, C.grassB, low);
               if (autumn > 0) mixInto(c, C.grassAutumn, autumn * (0.35 + mid * 0.4));
+              if (dormant > 0) mixInto(c, C.grassDead, dormant * (0.5 + mid * 0.3)); // frost-killed straw
               const blade = n2.at(wx * 14, wy * 4.5) - 0.5;
               c[0] += blade * 26; c[1] += blade * 30; c[2] += blade * 14;
               const hh = hashXY(gx >> 1, gy >> 1, 3);
@@ -203,6 +221,7 @@ export class GroundPainter {
               mixInto(c, C.forestB, low);
               if (mid > 0.62) mixInto(c, C.moss, (mid - 0.62) * 2);
               if (autumn > 0) mixInto(c, C.forestAutumn, autumn * 0.3 * mid);
+              if (dormant > 0) mixInto(c, C.litterDead, dormant * 0.25 * (0.4 + mid * 0.6)); // fallen, browned litter
               const hh = hashXY(gx, gy, 5) & 255;
               if (hh < 22) mixInto(c, C.litter, 0.55); else if (hh > 246) { c[0] += 14; c[1] += 16; c[2] += 8; }
               const d = (fine - 0.5) * 16; c[0] += d; c[1] += d; c[2] += d * 0.6;
@@ -312,6 +331,7 @@ export function underlay(tiles: Uint8Array, w: number, h: number, look: GroundLo
       else if (look.ice === 'solid') { mixInto(c, C.iceSolid, 0.88); mixInto(c, C.snow, look.snow * 0.4); }
     } else {
       if (look.autumn > 0 && (t === MEADOW || t === FOREST)) mixInto(c, C.grassAutumn, look.autumn * 0.25);
+      if (look.dormant > 0 && t === MEADOW) mixInto(c, C.grassDead, look.dormant * 0.55);
       if (look.snow > 0) mixInto(c, C.snow, clamp01(look.snow * 1.1) * 0.85);
     }
     out[i * 4] = c[0]; out[i * 4 + 1] = c[1]; out[i * 4 + 2] = c[2]; out[i * 4 + 3] = 255;

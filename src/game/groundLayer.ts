@@ -20,7 +20,7 @@ export class GroundLayer {
   private workers: Worker[] = [];
   private busy: number[] = [];
   private painter: GroundPainter | null = null; // main-thread fallback
-  private look: GroundLook = { snow: 0, ice: 'open', autumn: 0 };
+  private look: GroundLook = { snow: 0, ice: 'open', autumn: 0, dormant: 0 };
   private tag = '';
   private under?: Phaser.GameObjects.Image;
   private underTag = '';
@@ -57,7 +57,7 @@ export class GroundLayer {
 
   /** The ground's look changed (a new day): repaint chunks as they come round, keeping the old ones meanwhile. */
   setLook(look: GroundLook) {
-    const tag = `${look.snow}|${look.ice}|${look.autumn}`;
+    const tag = `${look.snow}|${look.ice}|${look.autumn}|${look.dormant}`;
     if (tag === this.tag) return;
     this.look = look; this.tag = tag;
     this.pending.clear();

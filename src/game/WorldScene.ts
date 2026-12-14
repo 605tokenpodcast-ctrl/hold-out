@@ -8,6 +8,7 @@ import { TS, view } from './textures';
 import { makeSprites, OBJ_ART, TREE_VARIANTS, WALK_FRAMES, FLAME_FRAMES, type Facing } from './art/sprites';
 import { hashXY } from './art/noise';
 import { GroundLayer } from './groundLayer';
+import { groundLookFor } from './art/ground';
 import { Sky, type Light } from './sky';
 import { InteriorScene, hasInterior } from './interior';
 import { makeCritterSprites } from './art/critters';
@@ -145,13 +146,13 @@ export class WorldScene extends Phaser.Scene {
 
   // ---------- Look ----------
 
-  private autumn(): number {
-    const d = this.game2.day;
-    return d <= 12 ? Math.min(1, d / 8) : 0;
-  }
   private groundLook() {
-    const g = this.game2;
-    return { snow: Math.round(snowCover(g.day) * 10) / 10, ice: iceState(g.day), autumn: Math.round(this.autumn() * 4) / 4 };
+    return groundLookFor(this.game2.day);
+  }
+  /** 0..1: birch leaves still to come down (they're bare after day 16), for leaves blowing on a windy day. */
+  private leaves(): number {
+    const d = this.game2.day;
+    return d > 16 ? 0 : Math.min(1, d / 8);
   }
 
   private objTexture(o: WorldObject): string {
@@ -419,7 +420,7 @@ export class WorldScene extends Phaser.Scene {
       this.animateFires(dt, dark);
       this.sky.draw(dt, {
         dark, weather: g.climate.weather, lights: this.lightList(dark), snowGround: snowCover(g.day),
-        open: this.exposureHere(), autumn: this.groundLook().autumn,
+        open: this.exposureHere(), leaves: this.leaves(),
         aurora: g.s.sighting?.kind === 'aurora' && g.s.minute < g.s.sighting.until,
       });
       this.ground.update(this.cameras.main.worldView);

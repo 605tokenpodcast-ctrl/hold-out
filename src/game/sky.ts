@@ -23,8 +23,8 @@ export interface SkyState {
   snowGround: number;
   /** 0..1: wind exposure where you stand (#47): the weather blows harder and thicker in the open. */
   open: number;
-  /** 0..1: autumn colour, for leaves blowing on a windy day. */
-  autumn: number;
+  /** 0..1: leaves still on the birches, to blow about on a windy day. */
+  leaves: number;
 }
 
 interface Flake { x: number; y: number; z: number; ph: number }
@@ -149,7 +149,7 @@ export class Sky {
     const wx = st.weather;
     // #47: out in the open the weather drives harder and thicker; in deep timber it slows and thins.
     const open = st.open, thick = 0.7 + 0.6 * open;
-    const blowing = wx === 'wind' && (st.snowGround > 0.3 || st.autumn > 0.2); // spindrift or leaves on a windy day
+    const blowing = wx === 'wind' && (st.snowGround > 0.3 || st.leaves > 0.2); // spindrift or leaves on a windy day
     const n = Math.round((wx === 'rain' ? 260 : wx === 'snow' ? 220 : wx === 'blizzard' ? 520 : blowing ? 40 + 200 * open : 0) * (blowing ? 1 : thick));
     const was = this.flakes.length;
     if (!n && !was) { this.wxImg.setVisible(false); return; }
