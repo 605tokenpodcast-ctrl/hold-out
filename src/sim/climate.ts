@@ -116,6 +116,25 @@ export function darkness(day: number, hour: number): number {
   return clamp((hour - (set - twilight)) / (2 * twilight), 0, 1);
 }
 
+/** The hour and a half either side of sunrise and sunset, when game moves (#55): huntOdds' "good light". */
+export function goldenWindow(day: number, hour: number): boolean {
+  const { rise, set } = sunTimes(day);
+  return Math.abs(hour - rise) < 1.5 || Math.abs(hour - set) < 1.5;
+}
+
+/**
+ * #55: how gold the light looks (0..1): it comes on over 20 minutes as the window opens 1.5 h
+ * before sunset and holds to sunset, then hands over to the dusk glow by half an hour after.
+ * Mirrored at dawn. Never outside goldenWindow; looks only.
+ */
+export function goldenLight(day: number, hour: number): number {
+  const { rise, set } = sunTimes(day);
+  const ease = (x: number) => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
+  const evening = hour < set ? ease((hour - (set - 1.5)) / 0.33) : 1 - ease((hour - set) / 0.5);
+  const morning = hour > rise ? ease(((rise + 1.5) - hour) / 0.33) : 1 - ease((rise - hour) / 0.5);
+  return Math.max(0, hour >= 12 ? evening : morning);
+}
+
 export type IceState = 'open' | 'thin' | 'solid';
 export function iceState(day: number): IceState {
   if (day < 22) return 'open';

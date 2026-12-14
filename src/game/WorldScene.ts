@@ -25,6 +25,7 @@ import { workFor, POSE_FRAMES, type Work } from './work-look';
 import type { Ui } from '../ui/ui';
 import { sound } from '../ui/sound';
 import { surfaceAt } from '../ui/sound-mix';
+import { SIGHT_CALL } from '../ui/ambience';
 
 /** Game minutes that pass per real second while walking around. */
 export { GAME_MIN_PER_SEC };
@@ -130,7 +131,7 @@ export class WorldScene extends Phaser.Scene {
     this.structGroup = this.add.group();
     this.drawStructures();
     this.ring = this.add.graphics().setDepth(-4);
-    this.critters = new Critters(this, g, (x, y) => this.treeAt(x, y));
+    this.critters = new Critters(this, g, (x, y) => this.treeAt(x, y), (kind, x, y) => sound.call(SIGHT_CALL[kind], { x, y }));
     this.cues = new SiteCues(this, g);
     this.water = new WaterFx(this, g, () => this.exposureHere());
     this.trail = new TrailLayer(this, g.s.seed, `${g.s.seedText}|${g.s.slot}`, g.s.minute);
@@ -419,7 +420,7 @@ export class WorldScene extends Phaser.Scene {
     if (steps.some((f) => !f)) return;
     const img = this.add.image(bx, by, steps[0]!.name).setOrigin(steps[0]!.originX, 1).setScale(1 / OBJ_ART).setFlipX(left).setDepth(by + 1);
     const t0 = this.time.now, times = [0, 140, 260, 350];
-    sound.fall();
+    sound.fall({ x: x + 0.5 + (left ? -1.5 : 1.5), y: y + 0.5 });
     const tick = () => {
       const dt = this.time.now - t0;
       let k = 0;

@@ -1,0 +1,197 @@
+/**
+ * The world's own sounds, kept pure so tests can check them without an AudioContext:
+ * - #76 where a sound sits (pan by its side of you, quieter with distance),
+ * - #77 wildlife you hear before you see, tied to real sim state (fresh tracks at dawn and dusk,
+ *   each sighting's own call),
+ * - #80 the soundscape by season and place (fall songbirds and geese, winter ravens, tree pops in
+ *   deep cold; forest, meadow, bog and shore each their own).
+ * Nothing here touches the sim or its random numbers.
+ */
+import { goldenWindow, type Weather } from '../sim/climate';
+import { Tile } from '../sim/world';
+import { FOG_CHUNK } from '../sim/state';
+
+// ---------- #76 Where a sound sits ----------
+
+/** Never send a sound to one ear only: it's tiring in headphones and sounds wrong. */
+export const PAN_MAX = 0.85;
+
+/**
+ * Pan and gain for a sound dx, dy tiles from you (east and south positive). Pan follows the
+ * sound's bearing, so a far loon straight ahead stays centred, and within a few tiles it eases
+ * to the middle. Gain falls as 1 / (1 + (d / reach)²): half-loud at `reach` tiles.
+ */
+export function placeAt(dx: number, dy: number, reach = 12): { pan: number; gain: number } {
+  const d = Math.hypot(dx, dy);
+  const pan = Math.max(-PAN_MAX, Math.min(PAN_MAX, dx / Math.max(d, 4)));
+  const gain = reach === Infinity ? 1 : 1 / (1 + (d / reach) ** 2);
+  return { pan, gain };
+}
+
+// ---------- #80 Place ----------
+
+export type Place = 'forest' | 'meadow' | 'bog' | 'shore' | 'ice';
+
+/**
+ * What kind of place you're standing in, from the 5x5 tiles round you (row by row, you in the
+ * middle). Out on a lake tile is 'ice' (or open water's edge in fall: 'shore'), any water within
+ * 2 tiles is the shore, then bog, then forest if most of the ground round you is trees.
+ */
+export function placeFrom(tiles: Tile[], frozen: boolean): Place {
+  const here = tiles[12];
+  const water = (t: Tile) => t === Tile.Water || t === Tile.Deep;
+  if (water(here)) return frozen ? 'ice' : 'shore';
+  if (!frozen && tiles.some(water)) return 'shore';
+  if (frozen && tiles.filter(water).length >= 8) return 'ice';
+  if (here === Tile.Bog) return 'bog';
+  const trees = tiles.filter((t) => t === Tile.Forest).length;
+  return trees >= 11 ? 'forest' : 'meadow';
+}
+
+// ---------- #80 The soundscape ----------
+
+export type Amb =
+  | 'song' | 'chickadee' | 'woodpecker' | 'geese' | 'squirrel' | 'raven' | 'jay' | 'grouse' | 'ptarmigan'
+  | 'pop' | 'lap' | 'gull' | 'plop' | 'drip';
+
+export interface AmbIn {
+  day: number;
+  hour: number;
+  /** 0 day .. 1 night (climate darkness). */
+  dark: number;
+  place: Place;
+  weather: Weather;
+  /** Air temperature, °F. */
+  air: number;
+  /** The lake is frozen over. */
+  frozen: boolean;
+  /** Something loud just happened (felling, music): the birds hush for a while. */
+  hushed: boolean;
+  /** In good light round sunrise and sunset (the hunt's golden window). */
+  golden: boolean;
+}
+
+/** Birds that sing and call by day (not the ravens and geese, which carry over the open). */
+const SMALL_BIRDS: Amb[] = ['song', 'chickadee', 'woodpecker', 'squirrel', 'jay', 'grouse', 'ptarmigan'];
+
+/**
+ * How often each voice is heard right now, in calls per real minute (0 = never). Late fall is busy
+ * (songbirds, chickadees, a woodpecker, geese going south); the geese thin out and stop before
+ * the freeze. Freeze-up brings ravens, grey jays and red squirrels. Deep winter is near silence,
+ * with trees popping in hard cold. Places colour it: the forest has the most birds, the meadow is
+ * airy, the bog drips, the shore laps and has gulls while the water's open.
+ */
+export function ambienceMix(i: AmbIn): Partial<Record<Amb, number>> {
+  const r: Partial<Record<Amb, number>> = {};
+  const { day, place } = i;
+  const daylight = Math.max(0, 1 - i.dark * 1.6); // birds go quiet as the light goes
+  const forest = place === 'forest', meadow = place === 'meadow', shore = place === 'shore', bog = place === 'bog', ice = place === 'ice';
+  const weather = i.weather === 'blizzard' ? 0 : i.weather === 'rain' ? 0.3 : i.weather === 'wind' ? 0.5 : i.weather === 'snow' ? 0.7 : 1;
+  const birds = daylight * weather * (i.hushed ? 0 : 1);
+  const trees = forest ? 1 : bog ? 0.6 : meadow ? 0.45 : shore ? 0.4 : 0;
+  // Late fall: songbirds fade out over the first two weeks.
+  const fall = day <= 10 ? 1 : day <= 15 ? (15 - day) / 5 : 0;
+  r.song = 2.6 * fall * trees * birds;
+  // Chickadees stay all winter, fewer as it deepens.
+  r.chickadee = (day <= 20 ? 2.2 : day <= 30 ? 1.3 : 0.5) * trees * birds;
+  r.woodpecker = (day <= 20 ? 0.9 : 0.4) * (forest ? 1 : bog ? 0.3 : 0) * birds;
+  // Red squirrels chatter in the spruce from the freeze on.
+  r.squirrel = (day <= 10 ? 0.4 : day <= 30 ? 1.6 : 0.4) * (forest ? 1 : bog ? 0.3 : 0) * birds;
+  // Grey jays and ravens arrive with the cold.
+  r.jay = (day <= 10 ? 0.3 : 0.9) * trees * birds;
+  r.raven = (day <= 10 ? 0.25 : day <= 30 ? 0.8 : 0.5) * (ice ? 0.8 : 1) * daylight * weather;
+  // Geese going south: busy at first, thinning out, gone before the freeze (day 13).
+  const geese = day <= 12 ? 1 - (day - 1) / 12 : 0;
+  r.geese = 0.9 * geese * Math.max(daylight, 0.4) * (i.weather === 'rain' ? 0.5 : weather);
+  // Grouse drum in fall woods, most of all round dawn; ptarmigan cluck in winter meadows.
+  r.grouse = (day <= 20 ? 0.45 : 0) * (forest ? 1 : 0) * (i.golden ? 2 : 1) * birds;
+  r.ptarmigan = (day >= 26 ? 0.7 : 0) * (meadow || bog ? 1 : 0) * birds;
+  // Trees pop as their sap freezes in hard cold (below about -15 °F), day or night.
+  const cold = i.air < -15 ? Math.min(1, (-15 - i.air) / 15) : 0;
+  r.pop = (0.4 + 2.2 * cold) * (cold > 0 ? 1 : 0) * (forest ? 1 : ice ? 0.15 : 0.5);
+  // The shore: lapping water and gulls while it's open, a plop now and then early on.
+  r.lap = shore && !i.frozen ? (i.weather === 'wind' ? 5 : 3.2) : 0;
+  r.gull = shore && !i.frozen && day <= 15 ? 0.5 * daylight * weather : 0;
+  r.plop = (shore || bog) && !i.frozen && day <= 8 ? 0.45 : 0;
+  // The bog drips until it freezes.
+  r.drip = bog && i.air > 30 && day <= 20 ? 2 : 0;
+  for (const k of Object.keys(r) as Amb[]) if (!(r[k]! > 0)) delete r[k];
+  return r;
+}
+
+/** Calls per minute in all. */
+export const ambTotal = (r: Partial<Record<Amb, number>>) => Object.values(r).reduce((a, b) => a + (b ?? 0), 0);
+
+/** Pick a voice by its rate (u in 0..1). */
+export function pickAmb(r: Partial<Record<Amb, number>>, u: number): Amb | null {
+  const total = ambTotal(r);
+  if (total <= 0) return null;
+  let x = u * total;
+  for (const [k, v] of Object.entries(r) as [Amb, number][]) { x -= v; if (x < 0) return k; }
+  return (Object.keys(r) as Amb[]).pop() ?? null;
+}
+
+/** Real seconds until the next voice: about 60 / total, kept between 3 and 60 s. */
+export function ambWait(r: Partial<Record<Amb, number>>, u: number): number {
+  const total = ambTotal(r);
+  if (total <= 0) return 15;
+  const mean = 60 / total;
+  return Math.max(3, Math.min(60, mean * (0.5 + u)));
+}
+
+/** True for the small birds a loud noise silences. */
+export const isSmallBird = (a: Amb) => SMALL_BIRDS.includes(a);
+
+// ---------- #77 Wildlife you hear before you see ----------
+
+export type Call = 'owl' | 'eagle' | 'fox' | 'tremolo' | 'otter' | 'moose' | 'hare' | 'grunt' | 'cow' | 'snort' | 'brush';
+
+/** Each kind of sighting has its own voice when it shows up. */
+export const SIGHT_CALL: Record<'moose' | 'fox' | 'hare' | 'loon' | 'otter' | 'eagle' | 'owl', Call> = {
+  owl: 'owl', eagle: 'eagle', fox: 'fox', loon: 'tremolo', otter: 'otter', moose: 'moose', hare: 'hare',
+};
+
+/** How far off (tiles) fresh tracks can be heard from, in fog chunks round you. */
+export const TRACK_HEAR_CHUNKS = 3;
+
+/**
+ * Something big moving in a chunk with fresh tracks, heard at dawn and dusk only: a moose's
+ * grunt (a bull) or a cow's call in the early fall rut, otherwise brush and a snapping twig;
+ * a deer snorts or steps through brush. u picks between them.
+ */
+export function trackCall(kind: 'moose' | 'deer', day: number, u: number): Call {
+  if (kind === 'moose') return day <= 12 && u < 0.55 ? (u < 0.3 ? 'grunt' : 'cow') : 'brush';
+  return u < 0.4 ? 'snort' : 'brush';
+}
+
+/** Real seconds between track sounds: one every 20 to 60 s. */
+export const TRACK_EVERY: [number, number] = [20, 60];
+
+/** What tracksAround needs from the game (Game fits). */
+export interface TrackWorld {
+  inBounds(x: number, y: number): boolean;
+  tileAt(x: number, y: number): Tile;
+  chunkOf(x: number, y: number): number;
+  tracksIn(chunk: number): boolean;
+}
+
+/** The fog chunks within TRACK_HEAR_CHUNKS of you that really have fresh tracks today, with their centres. */
+export function tracksAround(w: TrackWorld, px: number, py: number): { chunk: number; x: number; y: number }[] {
+  const cx = Math.floor(px / FOG_CHUNK), cy = Math.floor(py / FOG_CHUNK), R = TRACK_HEAR_CHUNKS;
+  const out: { chunk: number; x: number; y: number }[] = [];
+  for (let y = cy - R; y <= cy + R; y++) for (let x = cx - R; x <= cx + R; x++) {
+    const mx = x * FOG_CHUNK + FOG_CHUNK / 2, my = y * FOG_CHUNK + FOG_CHUNK / 2;
+    const tx = Math.floor(mx), ty = Math.floor(my);
+    if (!w.inBounds(tx, ty)) continue;
+    const t = w.tileAt(tx, ty);
+    if (t !== Tile.Forest && t !== Tile.Meadow && t !== Tile.Bog) continue;
+    const chunk = w.chunkOf(tx, ty);
+    if (w.tracksIn(chunk)) out.push({ chunk, x: mx, y: my });
+  }
+  return out;
+}
+
+/** Big game is heard moving only in the hunt's good light, not right after a loud noise, not in a blizzard. */
+export function tracksAudible(day: number, hour: number, hushed: boolean, weather: Weather): boolean {
+  return goldenWindow(day, hour) && !hushed && weather !== 'blizzard';
+}

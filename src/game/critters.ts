@@ -53,6 +53,8 @@ export class Critters {
     private g: Game,
     /** The tree image standing on a tile, if any (owls perch on them). */
     private treeAt: (x: number, y: number) => Phaser.GameObjects.Image | null,
+    /** #77: an animal showing up, heard from where it is (tiles). */
+    private heard?: (kind: CritterKind, x: number, y: number) => void,
   ) {}
 
   update(dt: number) {
@@ -81,6 +83,7 @@ export class Critters {
       hasTree: (x, y) => !!this.treeAt(x, y),
     });
     if (!spot) return;
+    this.heard?.(kind, spot.x + 0.5, spot.y + 0.5);
     let hx = (spot.x + 0.5) * TS, hy = (spot.y + 0.5) * TS;
     let perchDepth: number | undefined;
     if (kind === 'owl') {
