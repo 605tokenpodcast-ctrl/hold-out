@@ -15,6 +15,7 @@ import { InteriorScene, hasInterior } from './interior';
 import { makeCritterSprites } from './art/critters';
 import { Critters } from './critters';
 import { SiteCues } from './siteCues';
+import { WaterFx } from './waterFx';
 import type { Ui } from '../ui/ui';
 import { sound } from '../ui/sound';
 import { surfaceAt } from '../ui/sound-mix';
@@ -67,6 +68,7 @@ export class WorldScene extends Phaser.Scene {
   private sky!: Sky;
   private critters!: Critters;
   private cues!: SiteCues;
+  private water!: WaterFx;
   /** Wind exposure per tile, the sim's own measure (#42): windswept trees and weather show it (#47). */
   private expo!: Float32Array;
   /** Snags, which sway and creak in the wind (#47). */
@@ -122,7 +124,8 @@ export class WorldScene extends Phaser.Scene {
     this.ring = this.add.graphics().setDepth(-4);
     this.critters = new Critters(this, g, (x, y) => this.treeAt(x, y));
     this.cues = new SiteCues(this, g);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.critters.destroy(); this.cues.destroy(); });
+    this.water = new WaterFx(this, g, () => this.exposureHere());
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.critters.destroy(); this.cues.destroy(); this.water.destroy(); });
 
     this.player = this.add.image(g.s.x * TS, g.s.y * TS, 'surv_down0').setOrigin(0.5, 1).setScale(1 / OBJ_ART);
     const cam = this.cameras.main;
@@ -450,6 +453,7 @@ export class WorldScene extends Phaser.Scene {
       this.critters.update(real);
       this.swaySnags();
       this.cues.update(real);
+      this.water.update(real);
     }
     if (this.inside && (!this.enterable() || this.enterable()!.id !== this.inside.id)) this.leaveShelter();
     if (g.s.exit || this.busy || this.ui.paused()) return;

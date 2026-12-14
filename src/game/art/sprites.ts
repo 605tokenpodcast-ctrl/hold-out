@@ -608,5 +608,24 @@ export function makeSprites(scene: Phaser.Scene) {
     ellipse(c, 7, 4, 5.6, 2.7, sideLit(c, 1.4, 12.6, '#6f8494', '#2e3e4a', '#4a5e6c'));
     ellipse(c, 5.2, 3.2, 2.4, 0.7, 'rgba(220,232,240,0.35)', -0.15);
   });
+  // #63 Living water: foam at the waterline, a cat's-paw of wind ripples, the splash of a rise.
+  make(scene, 'foam', 16, 4, (c) => {
+    c.lineCap = 'round';
+    for (const [w, a, y] of [[1.4, 0.35, 2.2], [0.7, 0.7, 1.9]] as const) {
+      c.strokeStyle = `rgba(236,244,246,${a})`; c.lineWidth = w;
+      c.beginPath(); c.moveTo(1, y + 0.6); c.quadraticCurveTo(5, y - 0.9, 8, y); c.quadraticCurveTo(11.5, y + 0.9, 15, y - 0.2); c.stroke();
+    }
+  });
+  make(scene, 'catspaw', 18, 7, (c) => {
+    const r = rnd(77);
+    for (let k = 0; k < 9; k++) {
+      const x = 1 + r() * 11, y = 1 + r() * 5, len = 3 + r() * 4;
+      c.strokeStyle = `rgba(222,236,242,${0.45 + r() * 0.4})`; c.lineWidth = 0.6;
+      c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + len / 2, y - 0.5, x + len, y); c.stroke();
+    }
+  });
+  make(scene, 'splash', 6, 5, (c) => {
+    for (const [x, y, r] of [[3, 3.4, 0.7], [1.6, 2.2, 0.45], [4.5, 2, 0.45], [2.4, 1, 0.35], [3.8, 0.8, 0.35]] as const) circle(c, x, y, r, 'rgba(240,248,250,0.9)');
+  });
   make(scene, 'print', 4, 3, (c) => { ellipse(c, 1.2, 1.5, 0.8, 1.2, 'rgba(90,110,140,0.45)'); ellipse(c, 2.9, 1.3, 0.8, 1.2, 'rgba(90,110,140,0.45)'); });
 }
