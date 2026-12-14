@@ -6,7 +6,7 @@ import { walkFrame, GAME_MIN_PER_SEC } from '../sim/move';
 import { darkness, iceState, snowCover, dayOf, hourOf } from '../sim/climate';
 import { TS, view } from './textures';
 import { makeSprites, ensureStructTexture, OBJ_ART, TREE_VARIANTS, WALK_FRAMES, FLAME_FRAMES, type Facing } from './art/sprites';
-import { structKey } from './struct-look';
+import { structKey, shelterLook, WEATHERED } from './struct-look';
 import { hashXY } from './art/noise';
 import { GroundLayer } from './groundLayer';
 import { groundLookFor } from './art/ground';
@@ -347,7 +347,14 @@ export class WorldScene extends Phaser.Scene {
       } else if (L.r > 0) out.push({ x, y, r: L.r * (1 + Math.sin(t / 400) * 0.04), color: [255, 120, 60], a: L.a });
     }
     for (const st of g.s.structures) {
-      if (st.type === 'cabin' && st.built && g.fireInside(st)) out.push({ x: st.x * TS + TS / 2 + 8, y: st.y * TS + TS - 10, r: 40, color: [255, 200, 130], a: 0.55 });
+      if (!st.built || !WEATHERED.includes(st.type)) continue;
+      const lit = g.fireInside(st);
+      if (st.type === 'cabin' && lit) out.push({ x: st.x * TS + TS / 2 + 8, y: st.y * TS + TS - 10, r: 40, color: [255, 200, 130], a: 0.55 });
+      // #56: firelight leaking through the gaps of a worn roof or chinking.
+      if (lit && shelterLook(st, 0).gaps) {
+        const w = 1 + Math.sin(t / 70 + st.id) * 0.06 + Math.random() * 0.05;
+        out.push({ x: st.x * TS + TS / 2 - 3, y: st.y * TS + TS - (st.type === 'cabin' ? 22 : 12), r: 22 * w, color: [255, 176, 96], a: 0.4 });
+      }
     }
     // Your headlamp after dark.
     if (dark > 0.3) out.push({ x: this.player.x, y: this.player.y - 10, r: 58, color: [205, 214, 232], a: 0.72 });
