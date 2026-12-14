@@ -1,6 +1,7 @@
 import type { Game } from '../sim/game';
 import { darkness, iceState, dayClimate } from '../sim/climate';
 import { weatherBlend, skySigns } from '../game/weather-look';
+import { chopVoice, type WorkSound } from '../game/work-look';
 import { weatherMix, blendMix, windAhead, bodyMix, LIMP_SOFT, fireMix, fireFall, iceBooms, FIRE_HEAR, STEP, type FireMix, type Surface, type Where } from './sound-mix';
 import { Tile } from '../sim/world';
 import type { Structure } from '../sim/state';
@@ -232,6 +233,56 @@ export class Sound {
       src.connect(f).connect(gn).connect(this.master);
       src.start(t + at, Math.random(), 0.25);
     }
+  }
+
+  /** #78: one beat of work, timed by the pose (an axe biting, a saw stroke, ice chips...). */
+  work(kind: WorkSound, edge: number) {
+    const ctx = this.ctx;
+    if (!ctx || !this.enabled || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    const noise = (at: number, len: number, type: BiquadFilterType, hz: number, q: number, gain: number, buf = this.white, hz2?: number) => {
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = q; f.frequency.setValueAtTime(hz, at);
+      if (hz2) f.frequency.exponentialRampToValueAtTime(hz2, at + len);
+      const gn = ctx.createGain(); gn.gain.setValueAtTime(0, at); gn.gain.linearRampToValueAtTime(gain, at + 0.004); gn.gain.exponentialRampToValueAtTime(0.0005, at + len);
+      src.connect(f).connect(gn).connect(this.master); src.start(at, Math.random() * 1.5, len + 0.03);
+    };
+    const thump = (at: number, hz: number, len: number, gain: number, to = hz * 0.6) => {
+      const o = ctx.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(hz, at); o.frequency.exponentialRampToValueAtTime(to, at + len);
+      const gn = ctx.createGain(); gn.gain.setValueAtTime(gain, at); gn.gain.exponentialRampToValueAtTime(0.0005, at + len);
+      o.connect(gn).connect(this.master); o.start(at); o.stop(at + len + 0.02);
+    };
+    switch (kind) {
+      case 'axe': case 'hatchet': {
+        const v = chopVoice(edge, kind);
+        noise(t, 0.07, 'bandpass', v.hz, v.q, v.crack);
+        thump(t, v.thumpHz, 0.12, v.thump);
+        break;
+      }
+      case 'saw': noise(t, 0.22, 'bandpass', 2600 + Math.random() * 500, 2.5, 0.07, this.white, 1900); noise(t + 0.02, 0.18, 'bandpass', 5200, 4, 0.025); break;
+      case 'ice': for (let i = 0; i < 4; i++) noise(t + i * 0.012, 0.03, 'highpass', 3800 + Math.random() * 2000, 1, 0.05); thump(t, 230, 0.16, 0.14, 150); break;
+      case 'sharpen': noise(t, 0.24, 'bandpass', 4200, 3, 0.04, this.white, 6200); break;
+      case 'knock': thump(t, 170 + Math.random() * 40, 0.1, 0.18); noise(t, 0.04, 'bandpass', 1200, 2, 0.05); if (Math.random() < 0.25) this.creak(0.35, 1.6); break;
+      case 'cast': noise(t, 0.16, 'bandpass', 3500, 2, 0.05, this.white, 900); thump(t + 0.45, 420, 0.12, 0.08, 160); break;
+      case 'log': thump(t, 140, 0.14, 0.22); noise(t, 0.08, 'lowpass', 800, 0.7, 0.1, this.noise); break;
+      case 'gather': noise(t, 0.12, 'bandpass', 2200 + Math.random() * 1200, 0.8, 0.03); break;
+    }
+  }
+
+  /** #78: a tree going over: the hinge creaks, then the crash and the long settle. */
+  fall() {
+    const ctx = this.ctx;
+    if (!ctx || !this.enabled || ctx.state !== 'running') return;
+    this.creak(0.9, 0.8);
+    const t = ctx.currentTime + 0.32;
+    const src = ctx.createBufferSource(); src.buffer = this.noise;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(1400, t); f.frequency.exponentialRampToValueAtTime(160, t + 1.4);
+    const gn = ctx.createGain(); gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.6, t + 0.03); gn.gain.exponentialRampToValueAtTime(0.0005, t + 1.6);
+    src.connect(f).connect(gn).connect(this.master); src.start(t, Math.random(), 1.7);
+    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(35, t + 0.6);
+    const og = ctx.createGain(); og.gain.setValueAtTime(0.35, t); og.gain.exponentialRampToValueAtTime(0.0005, t + 0.7);
+    o.connect(og).connect(this.master); o.start(t); o.stop(t + 0.75);
   }
 
   /** Fade everything out (back at the title screen). */

@@ -912,12 +912,12 @@ export class Game {
         case 'snag': {
           // #42: fell the dead snag before it falls on you. Dry, seasoned wood.
           const tool = this.has('axe') ? 'axe' : this.has('saw') ? 'saw' : null;
-          out.push(this.act('snag', 'Fell the dead snag (dry firewood, and it can\'t fall on your camp)', B.SNAG_FELL_MIN, tool === 'axe' ? 3 : 2, () => {
+          out.push(Object.assign(this.act('snag', 'Fell the dead snag (dry firewood, and it can\'t fall on your camp)', B.SNAG_FELL_MIN, tool === 'axe' ? 3 : 2, () => {
             this.deplete(o);
             this.gain('log', B.SNAG_LOGS); this.gain('stick', 2);
             this.s.stats.treesFelled++;
             this.log(`You drop the dead snag where you want it: +${B.SNAG_LOGS} dry logs, +2 sticks.`, 'good');
-          }, tool ? undefined : 'Needs an axe or saw'));
+          }, tool ? undefined : 'Needs an axe or saw'), { tool: tool ?? undefined, target: { x: o.x, y: o.y } }));
           break;
         }
         case 'spruce':
@@ -926,7 +926,7 @@ export class Game {
           const fell = (tool: B.FellTool) => {
             const logs = B.FELL_LOGS[tool];
             const label = tools.length > 1 ? `Fell ${nm} tree with the ${tool} (${logs} logs, ${FELL_WHY[tool]})` : `Fell ${nm} tree`;
-            return this.act('fell', label, fellBase(tool), B.FELL_WORK[tool], () => {
+            return Object.assign(this.act('fell', label, fellBase(tool), B.FELL_WORK[tool], () => {
               this.deplete(o);
               this.gain('log', logs); this.gain('stick', 3);
               if (o.type === 'birch') this.gain('bark', 2); else this.gain('bough', 6);
@@ -937,7 +937,7 @@ export class Game {
               this.maybeCut(B.FELL_CUT[tool] * (this.s.gear.edge < 40 ? 2 : 1));
               this.s.noiseUntil = Math.max(this.s.noiseUntil ?? 0, this.s.minute + B.FELL_NOISE[tool]);
               this.log(`Felled a ${nm}${tool === 'saw' ? ' and sawed it into clean rounds' : ''}: +${logs} logs, +3 sticks${o.type === 'birch' ? ', +2 bark' : ', +6 boughs'}.`);
-            });
+            }), { tool, target: { x: o.x, y: o.y } });
           };
           if (tools.length) for (const tool of tools) out.push(fell(tool));
           else out.push(this.act('fell', `Fell ${nm} tree`, fellBase('axe'), B.FELL_WORK.axe, () => {}, 'Needs an axe, saw or hatchet'));
@@ -955,7 +955,7 @@ export class Game {
           break;
         }
         case 'deadfall':
-          out.push(this.act('deadfall', this.has('hatchet') ? 'Limb and buck deadfall with the hatchet' : 'Gather deadfall', 20, 2, () => {
+          out.push(Object.assign(this.act('deadfall', this.has('hatchet') ? 'Limb and buck deadfall with the hatchet' : 'Gather deadfall', 20, 2, () => {
             this.deplete(o);
             // A hatchet limbs and bucks the fallen trunk: always a log, and more sticks.
             const hatchet = this.has('hatchet');
@@ -964,7 +964,7 @@ export class Game {
             const log = hatchet || this.rng.chance(0.35);
             if (log) this.gain('log', 1);
             this.log(`+${sticks} sticks${log ? ', +1 log' : ''}.`);
-          }));
+          }), { tool: this.has('hatchet') ? 'hatchet' : undefined, target: { x: o.x, y: o.y } }));
           break;
         case 'bush':
           out.push(this.act('berries', 'Pick berries', 30, 1.5, () => {

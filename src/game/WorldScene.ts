@@ -5,7 +5,7 @@ import type { Structure } from '../sim/state';
 import { walkFrame, GAME_MIN_PER_SEC } from '../sim/move';
 import { darkness, iceState, snowCover, dayOf, hourOf } from '../sim/climate';
 import { TS, view } from './textures';
-import { makeSprites, ensureStructTexture, survTexture, OBJ_ART, TREE_VARIANTS, WALK_FRAMES, FLAME_FRAMES, type Facing } from './art/sprites';
+import { makeSprites, ensureStructTexture, survTexture, poseTexture, fallTexture, OBJ_ART, TREE_VARIANTS, WALK_FRAMES, FLAME_FRAMES, type Facing } from './art/sprites';
 import { structKey, shelterLook, WEATHERED } from './struct-look';
 import { hashXY } from './art/noise';
 import { GroundLayer } from './groundLayer';
@@ -21,6 +21,7 @@ import { WaterFx } from './waterFx';
 import { TrailLayer } from './trailLayer';
 import { printKind } from './trail';
 import { bodyLook, bodyKey, bodyMotion, limpRate } from './body';
+import { workFor, POSE_FRAMES, type Work } from './work-look';
 import type { Ui } from '../ui/ui';
 import { sound } from '../ui/sound';
 import { surfaceAt } from '../ui/sound-mix';
@@ -46,6 +47,8 @@ export class WorldScene extends Phaser.Scene {
   /** Walking this frame (for the breathing, #74). */
   walking = false;
   private drips: { img: Phaser.GameObjects.Image; t: number }[] = [];
+  /** #66: the work under way, if the action has a pose. */
+  private work: { w: Work; t0: number; last: number; left: boolean; edge: number; tool?: string } | null = null;
   private nextDrip = 0;
   private lookHour = -1;
   /** Fuel each fire had last frame, to throw sparks when a log goes on (#54). */
@@ -386,6 +389,49 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  /** #66: loop the work pose; at each hit, the sound and (for wood) a spray of chips. */
+  private animateWork() {
+    const W = this.work!, w = W.w, g = this.game2;
+    const n = Math.floor((this.time.now - W.t0) / w.frameMs);
+    const frame = n % POSE_FRAMES;
+    this.player.setTexture(poseTexture(this, w.pose, frame, bodyKey(bodyLook(g.s.survivor, g.s.frostbite))));
+    this.player.setFlipX(W.left).setRotation(0);
+    if (n === W.last) return;
+    W.last = n;
+    if (!w.hits.includes(frame) || (w.once && n >= POSE_FRAMES)) return;
+    if (w.sound) sound.work(w.sound, W.edge);
+    if (w.chips) {
+      const dir = W.left ? -1 : 1;
+      const x = this.player.x + dir * 6, y = this.player.y - 4;
+      const chips = this.add.particles(x, y, 'spark', {
+        lifespan: { min: 250, max: 500 }, speedX: { min: -10 * dir, max: 40 * dir }, speedY: { min: -40, max: -10 }, gravityY: 160,
+        scale: { start: 0.35, end: 0.2 }, alpha: { start: 1, end: 0 }, tint: 0xb08a5a, emitting: false,
+      }).setDepth(this.player.depth + 1);
+      chips.explode(5, x, y);
+      window.setTimeout(() => chips.destroy(), 700);
+    }
+  }
+
+  /** #66: the felled tree goes over (away from you) and crashes down; the stump is already there. */
+  private fallTree(x: number, y: number, key: string, left: boolean) {
+    const bx = x * TS + TS / 2, by = y * TS + TS;
+    const steps = [1, 2, 3, 4].map((k) => fallTexture(this, key, k));
+    if (steps.some((f) => !f)) return;
+    const img = this.add.image(bx, by, steps[0]!.name).setOrigin(steps[0]!.originX, 1).setScale(1 / OBJ_ART).setFlipX(left).setDepth(by + 1);
+    const t0 = this.time.now, times = [0, 140, 260, 350];
+    sound.fall();
+    const tick = () => {
+      const dt = this.time.now - t0;
+      let k = 0;
+      while (k < 3 && dt >= times[k + 1]) k++;
+      if (img.texture.key !== steps[k]!.name) img.setTexture(steps[k]!.name);
+      if (dt > 350) img.setAlpha(Math.max(0, 1 - (dt - 350) / 900));
+      if (dt > 1250 || !img.active) { img.destroy(); return; }
+      window.setTimeout(tick, 30);
+    };
+    tick();
+  }
+
   /** A standing tree on this tile (an owl's perch), if one is there. */
   private treeAt(x: number, y: number): Phaser.GameObjects.Image | null {
     const g = this.game2;
@@ -473,6 +519,7 @@ export class WorldScene extends Phaser.Scene {
       this.water.update(real);
     }
     if (this.inside && (!this.enterable() || this.enterable()!.id !== this.inside.id)) this.leaveShelter();
+    if (this.busy && this.work && !this.inside) this.animateWork();
     if (g.s.exit || this.busy || this.ui.paused()) return;
 
     const v = g.s.survivor, motion = bodyMotion(v, g.s.frostbite);
@@ -656,9 +703,17 @@ export class WorldScene extends Phaser.Scene {
     this.ui.showProgress(a.label, a.minutes, real);
     const cam = () => this.interior()?.cameras.main ?? this.cameras.main;
     if (a.id === 'sleep') cam().fadeOut(900, 0, 0, 0);
+    // #66/#78: the survivor works at it, and you hear it.
+    const w = workFor(a.id, a.tool);
+    const g = this.game2;
+    const tree = w?.fall && a.target ? this.treeAt(a.target.x, a.target.y) : null;
+    this.work = w ? { w, t0: this.time.now, last: -1, left: a.target ? a.target.x + 0.5 < g.s.x : this.player.flipX, edge: g.s.gear.edge, tool: a.tool } : null;
     window.setTimeout(() => {
       const was = this.campLook();
+      const fallKey = tree?.texture.key;
+      this.work = null;
       a.run();
+      if (tree && fallKey && a.target) this.fallTree(a.target.x, a.target.y, fallKey, this.player.x > tree.x);
       if (this.campLook() !== was) this.drawStructures();
       if (a.id === 'sleep') cam().fadeIn(900, 0, 0, 0);
       this.busy = false;

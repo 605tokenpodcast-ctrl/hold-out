@@ -260,6 +260,9 @@ export interface Action {
   activity: number;
   disabled?: string;
   run: () => void;
+  /** Looks only (#66): the tool in hand and the object worked on. Never part of a replay. */
+  tool?: string;
+  target?: { x: number; y: number };
 }
 
 export type Activity = number; // 1 rest, 1.5 walk, 2 light work, 3 hard work

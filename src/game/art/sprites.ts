@@ -7,6 +7,7 @@ import Phaser from 'phaser';
 import { FIRE_SIZE, FIRE_TIERS, type FireTier } from '../fire-look';
 import { STAGE_KEY, LOOK_KEY, type ShelterLook } from '../struct-look';
 import { PLAIN, parseBodyKey, survKey, type BodyLook } from '../body';
+import type { Pose } from '../work-look';
 
 /** Texels per world pixel for sprites. */
 export const OBJ_ART = 4;
@@ -716,6 +717,107 @@ function survivor(c: Ctx, dir: Facing, f: number, look: BodyLook = parseBodyKey(
   if (down) { line(c, [[cx - 1.1, fy + 0.1], [cx - 0.5, fy + 0.15]], '#2a2020', 0.3); line(c, [[cx + 0.5, fy + 0.15], [cx + 1.1, fy + 0.1]], '#2a2020', 0.3); }
   else { circle(c, cx - 0.8, fy - 0.2, 0.3, '#2a2020'); circle(c, cx + 0.8, fy - 0.2, 0.3, '#2a2020'); }
   line(c, [[cx - 0.5, fy + 1.2], [cx + 0.5, fy + 1.2]], 'rgba(120,60,40,0.6)', 0.3);
+}
+
+/**
+ * #66: the survivor at work, side on, facing right (flip for left). 4 frames per pose, on a
+ * wider, taller canvas (32 x 28) with the feet in the same place as the walking figure.
+ */
+function posed(c: Ctx, pose: Pose, f: number, look: BodyLook) {
+  c.translate(8, 4); // the walking figure's coordinates, centred on the wider canvas
+  const cx = 8, feet = 23;
+  const cols = look.wet ? ['#b4402a', '#621a12', '#8e2c1e'] : ['#d9523a', '#8a2a1f', '#b53a2b'];
+  const parka = (x0: number, x1: number) => sideLit(c, x0, x1, cols[0], cols[1], cols[2]);
+  const sleeve = look.wet ? '#8a2a1c' : '#a03224';
+  const boot = '#2b2119', pants = look.wet ? '#2a2d38' : '#363a46';
+  const kneel = pose === 'kneel';
+  shadow(c, cx + 1, feet - 0.2, 5.4, 1.6, 0.4);
+  // Legs: kneeling on one knee, or standing braced.
+  if (kneel) {
+    rrect(c, cx - 3.4, feet - 3, 4.8, 2.3, 1, '#2a2d37'); rrect(c, cx - 4.6, feet - 1.6, 2.6, 1.6, 0.6, boot);
+    rrect(c, cx + 0.8, feet - 5.6, 2.4, 5, 1, pants); rrect(c, cx + 0.6, feet - 1.6, 3.4, 1.6, 0.6, '#3a2c20');
+  } else {
+    rrect(c, cx - 2.4, feet - 6.5, 2.4, 5.6, 1, '#2a2d37'); rrect(c, cx - 2.6, feet - 1.6, 3.2, 1.6, 0.6, boot);
+    rrect(c, cx + 0.6, feet - 6.5, 2.4, 5.6, 1, pants); rrect(c, cx + 0.6, feet - 1.6, 3.4, 1.6, 0.6, '#3a2c20');
+  }
+  // How far the upper body bends forward (radians, about the hip), and drops when kneeling.
+  const lean = { chop: [-0.08, 0, 0.18, 0.22], saw: [0.12, 0.16, 0.2, 0.16], chip: [-0.05, 0.05, 0.35, 0.4], cast: [-0.05, 0.1, 0.06, 0.08], kneel: [0.3, 0.32, 0.4, 0.34], bend: [0.6, 0.7, 0.8, 0.7], lash: [0.08, 0.1, 0.12, 0.1] }[pose][f];
+  const drop = kneel ? 3.2 : 0;
+  // Arm angle: 0 hangs down, -pi/2 points forward, +/-pi straight up (behind the head when > 0).
+  const arm = { chop: [2.75, -2.7, -1.25, -0.95], saw: [-1.25, -1.4, -1.6, -1.4], chip: [2.8, -2.8, -0.55, -0.4], cast: [2.4, -1.9, -1.5, -1.62], kneel: [-0.95, -0.75, -0.5, -0.72], bend: [-0.25, -0.05, -0.35, -0.12], lash: [-1.05, -1.25, -0.9, -1.15] }[pose][f];
+  const reach = pose === 'saw' ? [0, 0.5, 1, 0.5][f] : 0;
+  c.save();
+  c.translate(cx, 17 + drop); c.rotate(lean); c.translate(-cx, -17);
+  // Pack, body, the far arm, the hood.
+  rrect(c, cx - 5.2, 8, 3.6, 7.5, 1.2, sideLit(c, cx - 5.2, cx - 1.6, '#7c8a4a', '#3e4a24'));
+  rrect(c, cx - 3, 8.5, 6.4, 9.5, 2.2, parka(cx - 3, cx + 3.4));
+  if (look.wet) line(c, [[cx + 2.4, 10], [cx + 2.6, 16]], 'rgba(255,220,210,0.3)', 0.35);
+  circle(c, cx + 0.2, 6, 3.6, parka(cx - 3.4, cx + 3.8));
+  ellipse(c, cx + 2, 6.3, 1.7, 2.6, '#e8dcc4');
+  ellipse(c, cx + 2.3, 6.5, 1.1, 1.9, '#e3b08a');
+  circle(c, cx + 2.8, 6.2, 0.32, '#2a2020');
+  // The near arm, and whatever is in the hand.
+  c.translate(cx + 0.4 + reach, 10.4);
+  c.rotate(arm);
+  rrect(c, -1.1, -0.4, 2.2, 6.2, 1, sleeve);
+  c.translate(0, 6.1);
+  circle(c, 0, 0, 1, '#3a3030');
+  if (look.frost) circle(c, 0, 0.35, 0.55, '#e8eef2');
+  if (pose === 'chop' || pose === 'chip') {
+    // Axe: the handle runs on from the hand, the head at the end.
+    line(c, [[0, -1.2], [0, 5.2]], '#8a6440', 0.75);
+    poly(c, [[-0.6, 4], [2.6, 3.6], [3.1, 5.6], [-0.6, 5.6]], sideLit(c, -0.6, 3.1, '#9aa2a8', '#4a5056'));
+    line(c, [[2.7, 3.6], [3.1, 5.6]], '#e8eef2', 0.35);
+  } else if (pose === 'saw') {
+    // Bow saw held out level: the frame and the toothed blade.
+    c.rotate(-arm);
+    line(c, [[0, 0], [7, 0]], '#c8ced2', 0.45);
+    for (let k = 0; k < 7; k++) line(c, [[k + 0.3, 0.2], [k + 0.7, 0.7]], '#8a9096', 0.25);
+    line(c, [[0, 0], [1.2, -2.6], [5.8, -2.6], [7, 0]], '#c24a2a', 0.5);
+  } else if (pose === 'cast') {
+    // A rod, and once it's out, the line down to the water.
+    line(c, [[0, -1], [0, 9]], '#6a4a2e', 0.4);
+    if (f > 0) { c.rotate(-arm); const tip = { x: -Math.sin(arm) * 9, y: Math.cos(arm) * 9 }; line(c, [[tip.x, tip.y], [tip.x + 1.5, 13 - (f === 2 ? 0.6 : 0)]], 'rgba(170,176,180,0.8)', 0.2); }
+  } else if (pose === 'kneel' && f < 2) {
+    // A stick or log on its way to the fire.
+    c.rotate(-arm - 1.2);
+    rrect(c, -0.5, -0.8, 5, 1.6, 0.6, sideLit(c, -0.5, 4.5, '#8a6440', '#4a3322'));
+  } else if (pose === 'lash') {
+    // Cord pulled between the hands round a pole.
+    line(c, [[0, 0], [2.5, -1.5 + (f % 2) * 0.8]], '#c8b48a', 0.3);
+  }
+  c.restore();
+  if (pose === 'lash') {
+    // The pole being lashed, standing in front.
+    rrect(c, cx + 6, 6, 1.2, feet - 6, 0.5, sideLit(c, cx + 6, cx + 7.2, '#8a6440', '#4a3322'));
+  }
+}
+
+/** A work pose texture for a look (#66), made the first time it's needed. */
+export function poseTexture(scene: Phaser.Scene, pose: Pose, frame: number, key: string): string {
+  const name = `pose_${pose}${frame}_${key}`;
+  if (!scene.textures.exists(name)) make(scene, name, 32, 28, (c) => posed(c, pose, frame, parseBodyKey(key)));
+  return name;
+}
+
+/**
+ * #66: a felled tree going over, drawn from its own texture rotated round the base (in the
+ * canvas, not the sprite). Wide canvas with the base `w / 2` in from the left; k of 4 steps.
+ */
+export function fallTexture(scene: Phaser.Scene, key: string, k: number): { name: string; originX: number } | null {
+  if (!scene.textures.exists(key)) return null;
+  const src = scene.textures.get(key).getSourceImage() as HTMLCanvasElement;
+  const w = src.width, h = src.height;
+  const name = `fall_${key}_${k}`;
+  if (!scene.textures.exists(name)) {
+    const t = scene.textures.createCanvas(name, w + h, h)!;
+    const c = t.getContext();
+    c.translate(w / 2, h);
+    c.rotate([0.12, 0.45, 0.95, 1.5][k - 1]);
+    c.drawImage(src, -w / 2, -h);
+    t.refresh();
+  }
+  return { name, originX: w / 2 / (w + h) };
 }
 
 /** A survivor texture for a look (#53), made the first time it's needed. */
