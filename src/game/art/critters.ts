@@ -193,6 +193,43 @@ function owl(c: Ctx, turned: boolean) {
   poly(c, [[fx + (turned ? 2.2 : -0.4), 6.2], [fx + (turned ? 3 : 0.4), 6.2], [fx + (turned ? 2.4 : 0), 7.2]], '#e0c040');
 }
 
+// ---------------------------------------------------------------- #58 Camp robbers
+
+/** A grey jay on the ground, side on, facing right: fluffy grey, white face and collar, dark nape. hop: wings half up. */
+function jay(c: Ctx, hop: boolean) {
+  shadow(c, 5.2, 7.4, 3.2, 0.7, 0.25);
+  line(c, [[4.6, 6], [4.4, 7.4]], '#2a2622', 0.35); line(c, [[5.6, 6], [5.8, 7.4]], '#2a2622', 0.35);
+  poly(c, [[0.4, 3.4], [2.8, 4.2], [2.8, 5.4], [0.2, 4.6]], '#5e6266'); // long tail
+  ellipse(c, 5, 4.6, 3.1, 2, sideLit(c, 2, 8, '#a4a8ac', '#606468'));
+  ellipse(c, 6.2, 5.4, 1.8, 1, '#d4d6d6'); // pale breast
+  if (hop) poly(c, [[3.4, 4.2], [5.6, 0.8], [6.6, 1.4], [5.4, 4.4]], '#7a7e82');
+  else ellipse(c, 4.4, 4.4, 2.2, 1.1, '#7e8286', -0.15);
+  circle(c, 7.6, 3, 1.6, radial(c, 7.4, 2.7, 1.6, '#f6f6f4', '#d6d8d8'));
+  poly(c, [[6.2, 2.4], [7.8, 1.6], [7.4, 3.2], [6.2, 3.6]], '#3a3c3e'); // dark nape
+  circle(c, 8.1, 2.8, 0.34, '#141414');
+  poly(c, [[9.1, 2.8], [10, 3.1], [9.1, 3.4]], '#1e1e1e');
+}
+
+/** A raven in flight from above, heading right: all black, long fingered wings, wedge tail. */
+function ravenTop(c: Ctx, span: number) {
+  const cy = 12, half = 11 * span;
+  const wing = sideLit(c, 4, 15, '#3a3e46', '#0c0d10', '#1e2026');
+  for (const s of [-1, 1]) {
+    poly(c, [[6.8, cy + s * 1.2], [8.6, cy + s * (half * 0.6)], [8.2, cy + s * half], [10.6, cy + s * (half - 0.6)], [12.6, cy + s * (half * 0.5)], [12.6, cy + s * 1.4]], wing);
+    for (let i = 0; i < 4; i++) line(c, [[8.4 + i * 1.1, cy + s * half * 0.84], [8.2 + i * 1.2, cy + s * (half + 0.5)]], '#08090b', 0.45);
+  }
+  poly(c, [[1.6, cy - 2.2], [6, cy - 1], [6, cy + 1], [1.6, cy + 2.2], [2.6, cy]], '#121418'); // wedge tail
+  ellipse(c, 9.2, cy, 4.2, 1.6, sideLit(c, 5, 13, '#2c3038', '#0a0b0e'));
+  circle(c, 13.8, cy, 1.5, '#16181c');
+  poly(c, [[15, cy - 0.6], [17, cy], [15, cy + 0.6]], '#202226');
+}
+
+/** A fox's or wolf's paw print: a pad and four toes (drawn white, tinted like the others). */
+function canidPaw(c: Ctx) {
+  ellipse(c, 2.5, 3.2, 1.1, 0.85, '#ffffff');
+  for (const [x, y] of [[1.2, 1.6], [2, 0.9], [3, 0.9], [3.8, 1.6]]) circle(c, x, y, 0.48, '#ffffff');
+}
+
 // ---------------------------------------------------------------- Prints (drawn white: tinted for snow or mud)
 
 function hoof(c: Ctx, big: boolean) {
@@ -214,7 +251,11 @@ export function makeCritterSprites(scene: Phaser.Scene) {
     const span = [1, 0.72, 0.5, 0.72][f];
     make(scene, `eagle_fly${f}`, 22, 30, (c) => eagleTop(c, span));
     make(scene, `owl_fly${f}`, 14, 18, (c) => owlTop(c, span));
+    make(scene, `raven_fly${f}`, 18, 24, (c) => ravenTop(c, span));
   }
+  make(scene, 'jay', 11, 8, (c) => jay(c, false));
+  make(scene, 'jay_hop', 11, 8, (c) => jay(c, true));
+  make(scene, 'paw_canid', 5, 4, canidPaw);
   make(scene, 'moose_stand', 32, 28, (c) => moose(c, 0, true));
   make(scene, 'fox_stand', 20, 13, (c) => fox(c, 0, 'stand'));
   make(scene, 'fox_look', 20, 13, (c) => fox(c, 0, 'look'));

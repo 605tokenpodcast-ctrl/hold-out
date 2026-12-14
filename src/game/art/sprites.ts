@@ -607,6 +607,28 @@ function icehole(c: Ctx) {
   for (const [x, y] of [[3, 5], [13, 6], [5, 10], [11.5, 9.6]]) ellipse(c, x, y, 1.1, 0.7, '#e8f0f6');
 }
 
+/** #58: opened up by scavengers: the hide pulled back, ribs showing. */
+function carcassHalf(c: Ctx) {
+  shadow(c, 12, 12, 10, 2.2, 0.28);
+  ellipse(c, 12, 10.4, 9, 2.6, 'rgba(90,20,20,0.35)'); // the stain
+  ellipse(c, 10.6, 9.4, 6.6, 2.8, sideLit(c, 4, 17, '#8a5c38', '#46301e'));
+  ellipse(c, 11, 8.8, 4.4, 2, '#7a2222');
+  for (let i = 0; i < 6; i++) { const x = 7.6 + i * 1.3; line(c, [[x, 7.4], [x + 0.3, 10.2]], '#ece2cc', 0.5); }
+  ellipse(c, 18.6, 8.4, 2.2, 1.4, '#6e4a2c');
+  line(c, [[19.6, 7.2], [21.6, 3.8], [23, 4.4]], '#e8dcc8', 0.5);
+  for (const [x0, y0, x1, y1] of [[5, 11.2], [14, 11.6]].map(([x, y]) => [x, y, x + 1.6, y + 1.6])) line(c, [[x0, y0], [x1, y1]], '#3a2616', 0.7);
+}
+
+/** #58: picked over: a ribcage, a skull, scattered bones and a dark patch. */
+function carcassBones(c: Ctx) {
+  ellipse(c, 12, 10, 10, 2.8, 'rgba(70,20,20,0.3)');
+  for (let i = 0; i < 6; i++) { const x = 7 + i * 1.4; c.strokeStyle = '#e6dcc6'; c.lineWidth = 0.55; c.beginPath(); c.arc(x, 9.6, 1.9, Math.PI * 1.1, Math.PI * 1.95); c.stroke(); }
+  line(c, [[6, 9.6], [15.4, 9.6]], '#d8ccb2', 0.7); // spine
+  ellipse(c, 19, 8.6, 1.9, 1.2, '#e2d8c2'); circle(c, 19.6, 8.4, 0.35, '#3a3026');
+  line(c, [[3, 12], [6.4, 11]], '#ddd2bc', 0.6); line(c, [[16, 12.6], [19.6, 12]], '#ddd2bc', 0.6);
+  line(c, [[20, 7.4], [22, 4.2]], '#e8dcc8', 0.45);
+}
+
 function carcass(c: Ctx) {
   shadow(c, 12, 12, 11, 2.4, 0.3);
   ellipse(c, 11, 9, 8, 3.6, sideLit(c, 3, 19, '#9a6a42', '#4e3220'));
@@ -877,6 +899,8 @@ export function makeSprites(scene: Phaser.Scene) {
   make(scene, 'tipup_flag', 14, 16, (c) => tipup(c, true));
   make(scene, 'icehole', 16, 12, icehole);
   make(scene, 'carcass', 24, 14, carcass);
+  make(scene, 'carcass_1', 24, 14, carcassHalf);
+  make(scene, 'carcass_2', 24, 14, carcassBones);
 
   for (const dir of ['down', 'up', 'side'] as Facing[]) for (let f = 0; f < WALK_FRAMES; f++) make(scene, `surv_${dir}${f}`, 16, 24, (c) => survivor(c, dir, f));
 

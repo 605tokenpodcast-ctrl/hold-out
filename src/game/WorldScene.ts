@@ -3,7 +3,7 @@ import { Game, Action } from '../sim/game';
 import { exposureOf, Tile, type WorldObject } from '../sim/world';
 import type { Structure } from '../sim/state';
 import { walkFrame, GAME_MIN_PER_SEC } from '../sim/move';
-import { darkness, iceState, snowCover, dayOf, hourOf } from '../sim/climate';
+import { darkness, iceState, snowCover, dayOf, hourOf, goldenLight, phaseOf } from '../sim/climate';
 import { TS, view } from './textures';
 import { makeSprites, ensureStructTexture, survTexture, poseTexture, fallTexture, OBJ_ART, TREE_VARIANTS, WALK_FRAMES, FLAME_FRAMES, type Facing } from './art/sprites';
 import { structKey, shelterLook, WEATHERED } from './struct-look';
@@ -26,6 +26,9 @@ import type { Ui } from '../ui/ui';
 import { sound } from '../ui/sound';
 import { surfaceAt } from '../ui/sound-mix';
 import { SIGHT_CALL } from '../ui/ambience';
+import { CampRobbers } from './scavengers';
+import { LATE_GAME_DAY } from '../sim/balance';
+import { carcassStage } from './camp-birds';
 
 /** Game minutes that pass per real second while walking around. */
 export { GAME_MIN_PER_SEC };
@@ -76,6 +79,7 @@ export class WorldScene extends Phaser.Scene {
   private ground!: GroundLayer;
   private sky!: Sky;
   private critters!: Critters;
+  private robbers!: CampRobbers;
   private cues!: SiteCues;
   private water!: WaterFx;
   /** Wind exposure per tile, the sim's own measure (#42): windswept trees and weather show it (#47). */
@@ -133,9 +137,10 @@ export class WorldScene extends Phaser.Scene {
     this.ring = this.add.graphics().setDepth(-4);
     this.critters = new Critters(this, g, (x, y) => this.treeAt(x, y), (kind, x, y) => sound.call(SIGHT_CALL[kind], { x, y }));
     this.cues = new SiteCues(this, g);
+    this.robbers = new CampRobbers(this, g, (x, y) => this.treeAt(x, y));
     this.water = new WaterFx(this, g, () => this.exposureHere());
     this.trail = new TrailLayer(this, g.s.seed, `${g.s.seedText}|${g.s.slot}`, g.s.minute);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.critters.destroy(); this.cues.destroy(); this.water.destroy(); this.trail.destroy(); });
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.critters.destroy(); this.robbers.destroy(); this.cues.destroy(); this.water.destroy(); this.trail.destroy(); });
 
     this.player = this.add.image(g.s.x * TS, g.s.y * TS, 'surv_down0').setOrigin(0.5, 1).setScale(1 / OBJ_ART);
     const cam = this.cameras.main;
@@ -235,7 +240,7 @@ export class WorldScene extends Phaser.Scene {
   campLook(): string {
     const g = this.game2, s = g.s, cover = snowCover(g.day);
     // #56/#57: wear, snow, tarp, lashing, build stage, bait, a lost snare and a fouled or frozen net redraw too.
-    return s.structures.map((st) => (st.type === 'campfire' ? fireKey(st.fuel, st.coals) : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-')).join(',') + (s.carcass ? `k${s.carcass.x},${s.carcass.y}` : '');
+    return s.structures.map((st) => (st.type === 'campfire' ? fireKey(st.fuel, st.coals) : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-')).join(',') + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${carcassStage(s.carcass.kcal, s.carcass.kind, g.day >= LATE_GAME_DAY)}` : '');
   }
 
   drawStructures() {
@@ -300,7 +305,8 @@ export class WorldScene extends Phaser.Scene {
     // A kill too big to carry in one trip.
     const cc = g.s.carcass;
     if (cc) {
-      const img = this.add.image(cc.x * TS + TS / 2, cc.y * TS + TS, 'carcass').setOrigin(0.5, 1).setDepth(cc.y * TS + TS - 1).setScale(1 / OBJ_ART);
+      const stage = carcassStage(cc.kcal, cc.kind, g.day >= LATE_GAME_DAY);
+      const img = this.add.image(cc.x * TS + TS / 2, cc.y * TS + TS, stage ? `carcass_${stage}` : 'carcass').setOrigin(0.5, 1).setDepth(cc.y * TS + TS - 1).setScale(1 / OBJ_ART);
       this.structGroup.add(img);
     }
     for (const h of g.s.iceHoles) {
@@ -506,6 +512,7 @@ export class WorldScene extends Phaser.Scene {
         blend: weatherBlend(g.s.seed, day, hour), signs: skySigns(g.s.seed, day, hour),
         open: this.exposureHere(), leaves: this.leaves(), focus: { x: this.player.x, y: this.player.y },
         aurora: g.s.sighting?.kind === 'aurora' && g.s.minute < g.s.sighting.until,
+        golden: Math.round(goldenLight(day, hour) * 20) / 20, phase: phaseOf(day),
       });
       // The ground's look can change within a day (#62 morning skim ice): check each game hour.
       const hr = Math.floor(hourOf(g.s.minute));
@@ -515,6 +522,7 @@ export class WorldScene extends Phaser.Scene {
       // Looks-only layers keep real time even on a slow device (dt above is capped for the walk).
       const real = Math.min(deltaMs, 500) / 1000;
       this.critters.update(real);
+      this.robbers.update(real);
       this.swaySnags();
       this.cues.update(real);
       this.water.update(real);

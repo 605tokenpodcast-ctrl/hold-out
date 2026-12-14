@@ -289,9 +289,15 @@ export function tracksIn(g: Game, chunk: number, day = g.day): boolean {
   return hash2(hash2(g.s.seed, 0x7a11c), chunk * 64 + Math.floor(day / 2)) / 4294967296 < density;
 }
 
+/** Fresh meat and fish (and fat): what a bear smells, and what draws the camp robbers (#58). */
+export const PERISHABLE = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked', 'fat'];
+export function perishableKcal(inv: Record<string, number>): number {
+  return PERISHABLE.reduce((a, k) => a + (inv[k] ?? 0), 0);
+}
+
 export function nightEvents(g: Game) {
   const day = g.day;
-  const perishable = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked', 'fat'].reduce((a, k) => a + (g.s.inv[k] ?? 0), 0);
+  const perishable = perishableKcal(g.s.inv);
   // A cache only guards the food if it's near where you spend the night.
   const cache = g.s.structures.find((st) => st.type === 'cache' && st.built && Math.hypot(st.x + 0.5 - g.s.x, st.y + 0.5 - g.s.y) <= B.CACHE_REACH);
   // Energy bars are sealed in foil: the mice can't get at them.

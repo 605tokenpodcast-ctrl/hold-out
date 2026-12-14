@@ -9,6 +9,7 @@ import { hash2 } from '../sim/rng';
 import { trackKind } from '../game/critter-spots';
 import { placeAt, placeFrom, ambienceMix, pickAmb, ambWait, trackCall, tracksAround, tracksAudible, TRACK_EVERY, type Amb, type Call } from './ambience';
 import { AMB_VOICE, CALL_VOICE, type Kit } from './voices';
+import { robbers } from '../game/camp-birds';
 
 type At = { x: number; y: number };
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -287,9 +288,14 @@ export class Sound {
       tiles.push(g.inBounds(x, y) ? g.tileAt(x, y) : Tile.Forest);
     }
     const frozen = g.lakeFrozen();
+    // #58: ravens over a kill and jays round camp are heard from where they are.
+    const rb = robbers(g);
+    const kill = rb.ravens && Math.hypot(rb.ravens.x - g.s.x, rb.ravens.y - g.s.y) < 30 ? rb.ravens : null;
+    const camp = rb.camp && rb.jays && Math.hypot(rb.camp.x + 0.5 - g.s.x, rb.camp.y + 0.5 - g.s.y) < 12 ? rb.camp : null;
     const mix = ambienceMix({
       day: g.day, hour: g.hour, dark: darkness(g.day, g.hour), place: placeFrom(tiles, frozen), weather: g.climate.weather,
       air: g.air, frozen, hushed: g.s.minute < (g.s.noiseUntil ?? 0), golden: goldenWindow(g.day, g.hour),
+      carrion: kill ? 1 : 0, robbers: camp ? rb.jays : 0,
     });
     this.nextAmb = now + ambWait(mix, Math.random()) * 1000;
     const v = pickAmb(mix, Math.random());
@@ -297,8 +303,9 @@ export class Sound {
     const water = (out: number) => this.lakeToward(g, 3, out) ?? this.around(2, 4);
     const where: Record<Amb, () => At | null> = {
       song: () => this.around(3, 12), chickadee: () => this.around(2, 10), woodpecker: () => this.around(5, 14),
-      squirrel: () => this.around(3, 10), jay: () => this.around(2, 8), grouse: () => this.around(8, 18), ptarmigan: () => this.around(4, 12),
-      raven: () => this.around(8, 24), geese: () => null, pop: () => this.around(4, 22),
+      squirrel: () => this.around(3, 10),
+      jay: () => camp && Math.random() < 0.7 ? { x: camp.x + 0.5 + rnd(-2, 2), y: camp.y + 0.5 + rnd(-2, 2) } : this.around(2, 8), grouse: () => this.around(8, 18), ptarmigan: () => this.around(4, 12),
+      raven: () => kill && Math.random() < 0.75 ? { x: kill.x + rnd(-3, 3), y: kill.y + rnd(-3, 3) } : this.around(8, 24), geese: () => null, pop: () => this.around(4, 22),
       lap: () => water(0.5), gull: () => water(rnd(5, 14)), plop: () => water(rnd(0.5, 3)), drip: () => this.around(1, 4),
     };
     const level = inside ? 0.8 : 1;

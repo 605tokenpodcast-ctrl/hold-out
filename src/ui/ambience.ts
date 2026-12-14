@@ -69,6 +69,10 @@ export interface AmbIn {
   hushed: boolean;
   /** In good light round sunrise and sunset (the hunt's golden window). */
   golden: boolean;
+  /** #58: ravens are working a kill within earshot (0/1). */
+  carrion?: number;
+  /** #58: grey jays round a camp near you (how many). */
+  robbers?: number;
 }
 
 /** Birds that sing and call by day (not the ravens and geese, which carry over the open). */
@@ -98,8 +102,8 @@ export function ambienceMix(i: AmbIn): Partial<Record<Amb, number>> {
   // Red squirrels chatter in the spruce from the freeze on.
   r.squirrel = (day <= 10 ? 0.4 : day <= 30 ? 1.6 : 0.4) * (forest ? 1 : bog ? 0.3 : 0) * birds;
   // Grey jays and ravens arrive with the cold.
-  r.jay = (day <= 10 ? 0.3 : 0.9) * trees * birds;
-  r.raven = (day <= 10 ? 0.25 : day <= 30 ? 0.8 : 0.5) * (ice ? 0.8 : 1) * daylight * weather;
+  r.jay = ((day <= 10 ? 0.3 : 0.9) * trees + 0.5 * (i.robbers ?? 0)) * birds;
+  r.raven = ((day <= 10 ? 0.25 : day <= 30 ? 0.8 : 0.5) * (ice ? 0.8 : 1) + 1.4 * (i.carrion ?? 0)) * daylight * weather;
   // Geese going south: busy at first, thinning out, gone before the freeze (day 13).
   const geese = day <= 12 ? 1 - (day - 1) / 12 : 0;
   r.geese = 0.9 * geese * Math.max(daylight, 0.4) * (i.weather === 'rain' ? 0.5 : weather);

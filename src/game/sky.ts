@@ -8,7 +8,7 @@
  * redraw every frame on a phone.
  */
 import Phaser from 'phaser';
-import type { Weather } from '../sim/climate';
+import type { Weather, Phase } from '../sim/climate';
 import { view } from './textures';
 import { whiteoutRing, type WeatherBlend, type SkySigns } from './weather-look';
 
@@ -32,6 +32,10 @@ export interface SkyState {
   blend?: WeatherBlend;
   /** #59: what the evening sky says about tomorrow. */
   signs?: SkySigns;
+  /** #55: 0..1 the low gold light before sunset and after sunrise (the hunt's good light), in 0.05 steps. */
+  golden?: number;
+  /** #55: the season, for its colour grade (warm late fall, blue-white deep winter). */
+  phase?: Phase;
 }
 
 type FlakeKind = 'rain' | 'snow' | 'bliz' | 'blow';
@@ -44,6 +48,12 @@ const DAY: [number, number, number] = [255, 253, 248];
 const OVERCAST: [number, number, number] = [222, 228, 236];
 const DUSK: [number, number, number] = [255, 168, 120];
 const NIGHT: [number, number, number] = [44, 56, 104];
+/** #55: low sun, warm and gold. */
+const GOLD: [number, number, number] = [255, 198, 128];
+/** #55: daylight by season: late fall a touch warm, deep winter a cold blue-white. */
+const SEASON: Record<Phase, [number, number, number]> = {
+  'Late fall': [255, 250, 238], 'First freeze': [254, 253, 248], 'Freeze-up': [247, 250, 255], 'Deep winter': [238, 245, 255],
+};
 
 const mix = (a: number[], b: number[], t: number) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
@@ -99,7 +109,10 @@ export class Sky {
     const bl = st.blend ?? { a: st.weather, b: st.weather, t: 1 };
     const grey = greyOf(bl.a) * (1 - bl.t) + greyOf(bl.b) * bl.t;
     const S = st.signs && st.signs.k > 0 ? st.signs : null;
-    let col = mix(DAY, OVERCAST, grey);
+    let col = mix(st.phase ? SEASON[st.phase] : DAY, OVERCAST, grey);
+    // #55: the golden hour: low, warm light before sunset and after sunrise (muted under cloud).
+    const gold = (st.golden ?? 0) * (1 - grey * 0.7);
+    if (gold > 0) col = mix(col, GOLD, gold * 0.4);
     // #59: a high veil or a low warm-grey lid moving in ahead of tomorrow's weather.
     if (S && S.tintA > 0) col = mix(col, S.tint, S.tintA);
     const d = st.dark;
@@ -115,7 +128,7 @@ export class Sky {
     c.globalCompositeOperation = 'source-over';
     c.fillStyle = fill;
     c.fillRect(0, 0, w, h);
-    if (still) { this.vignette(c); this.light.refresh(); return; }
+    if (still) { this.vignette(c, gold); this.light.refresh(); return; }
     const cam = this.scene.cameras.main;
     const wv = cam.worldView;
     const k = (cam.zoom / view.dpr) / 4; // world px -> light-map px
@@ -148,7 +161,7 @@ export class Sky {
         c.lineTo(w, y0 + h * 0.25); c.lineTo(0, y0 + h * 0.25); c.closePath(); c.fill();
       }
     }
-    this.vignette(c);
+    this.vignette(c, gold);
     this.light.refresh();
   }
 
@@ -225,11 +238,12 @@ export class Sky {
   }
 
   /** Soft dark corners, multiplied in with the light. */
-  private vignette(c: CanvasRenderingContext2D) {
+  private vignette(c: CanvasRenderingContext2D, gold = 0) {
     const w = this.lw, h = this.lh;
     c.globalCompositeOperation = 'source-over';
     const g = c.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.38, w / 2, h / 2, Math.hypot(w, h) * 0.62);
-    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.38)');
+    // #55: low light deepens the edges a little: a touch more contrast.
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(0,0,0,${(0.38 + 0.1 * gold).toFixed(3)})`);
     c.fillStyle = g; c.fillRect(0, 0, w, h);
   }
 
