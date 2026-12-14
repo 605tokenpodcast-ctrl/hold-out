@@ -16,8 +16,8 @@ import { BEAR_CAMP, BEAR_CLOSER, BEAR_DARK, BEAR_FLEE, BEAR_IN, BEAR_OUT, bearHo
 
 type Phase = 'none' | 'in' | 'hold' | 'out' | 'flee';
 const CAMP = ['campfire', 'leanto', 'debris', 'aframe', 'cabin'];
-/** Your headlamp's reach (tiles): the light's edge when there's no fire. */
-const LAMP = 58 / TS;
+/** Your headlamp's reach (tiles): the light's edge when there's no fire (its beam reaches 24 + 50 px ahead, #95). */
+const LAMP = 74 / TS;
 const SC = 1.1 / OBJ_ART;
 /** Eyes in the texture (texels of a 30x20 shape, feet on the bottom edge). */
 const EYE = { x: 25.2, y: 9.9, gap: 1.5 };

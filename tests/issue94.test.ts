@@ -97,3 +97,27 @@ describe('#94 firelit trunks', () => {
     expect(behind.a).toBeLessThan(beside.a);
   });
 });
+
+describe('#94/#95 firelight in the night light map', async () => {
+  const { FireLitTrees } = await import('../src/game/firelitLayer');
+  type Img = { x: number; y: number; displayWidth: number; displayHeight: number; active: boolean; visible: boolean; alpha: number };
+  const img = (x: number, y: number, w = 20, h = 50): Img => ({ x, y, displayWidth: w, displayHeight: h, active: true, visible: true, alpha: 1 });
+  it('lights the fire side of nearby trunks and the shelter front, shades the far side, and caps the count', () => {
+    const fire = { x: 0, y: 0, r: 110, a: 0.9, flicker: 0.2 };
+    const east = img(-40, -5), front = img(5, -60), shelter = img(0, -20, 40, 40);
+    const many = Array.from({ length: 60 }, (_, i) => img(-100 + (i % 10) * 20, -60 + Math.floor(i / 10) * 20));
+    const f = new FireLitTrees();
+    f.update(0.9, [fire], () => [east, front, ...many] as never, [shelter] as never);
+    const out: { x: number; shade?: boolean; color: number[] }[] = [];
+    f.lights(out as never, 0.9);
+    expect(f.count).toBeLessThanOrEqual(24);
+    // The trunk to the west of the fire: lit on its east (fire) side, shaded on its west side.
+    const near = out.filter((l) => Math.abs(l.x - (-40)) < 12);
+    expect(near.some((l) => !l.shade && l.x > -40)).toBe(true);
+    expect(near.some((l) => l.shade && l.x < -40)).toBe(true);
+    // The shelter just north of the fire faces it: its front is lit, with no shade.
+    expect(out.some((l) => !l.shade && Math.abs(l.x) < 3)).toBe(true);
+    // Daylight: nothing.
+    const day: unknown[] = []; f.lights(day as never, 0.1); expect(day.length).toBe(0);
+  });
+});

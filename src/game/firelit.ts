@@ -1,8 +1,8 @@
 /**
  * #94: at night the trees round a burning fire catch its light on the side facing it, falling off
  * with distance, so camp reads as a lit room in the dark woods. Rules here (Phaser-free, so tests
- * can check them); FireLitTrees draws them as a warm additive copy of each tree, cut to the lit side
- * and the low part the fire reaches. Looks only.
+ * can check them); FireLitTrees turns them into soft warm strips of light up the lit side of each
+ * trunk in the night light map. Looks only.
  */
 
 /** Darker than this and the trunks start to show the fire's light. */

@@ -52,6 +52,7 @@ import type { Drone } from '../ui/sound';
 import { RadioFx, RADIO_MS } from './radioFx';
 import { START_MINUTE } from '../sim/state';
 import { applyGrade } from './grade';
+import { moodOf, NO_MOOD, type Mood } from './mood';
 import { swayAt } from './condition';
 import { VIEW_K, UP, lift, stand, fallScaleY, rowsCovered } from './view';
 import { FOOT, frontDepth, treeDepth, type Wide } from './depth';
@@ -65,6 +66,8 @@ interface Fire {
   tier: FireTier; look: FireLook; sparks: Phaser.GameObjects.Particles.ParticleEmitter | null;
 }
 const SHELTERS = ['leanto', 'debris', 'aframe', 'cabin'];
+/** #95: how far ahead of you the headlamp's beam centres (world px). */
+const LAMP_AHEAD = 24;
 
 /** #87: rows below you a tree can stand in and still reach up over you (the tallest spruce, seen at the angle). */
 const OCCLUDE_ROWS = rowsCovered(46);
@@ -223,7 +226,7 @@ export class WorldScene extends Phaser.Scene {
     this.robbers = new CampRobbers(this, g, (x, y) => this.treeAt(x, y));
     this.songbirds = new Songbirds(this, g, (x, y) => this.treeAt(x, y), (x, y) => sound.call('flush', { x, y }));
     this.plumes = new Plumes(this, g);
-    this.firelit = new FireLitTrees(this);
+    this.firelit = new FireLitTrees();
     this.bear = new BearShape(this, g, (x, y) => !!this.treeAt(x, y),
       (x, y) => g.s.structures.some((st) => st.x === x && st.y === y), (x, y) => sound.call('huff', { x, y }, 0.8));
     this.breath = new Breath(this, UP);
@@ -804,8 +807,13 @@ export class WorldScene extends Phaser.Scene {
     }
     // #94: firelight up the side of the trunks round a burning fire.
     this.firelit?.lights(out, dark);
-    // Your headlamp after dark.
-    if (dark > 0.3) out.push({ x: this.player.x, y: this.player.y - lift(10), r: 58, color: [205, 214, 232], a: 0.72 });
+    // Your headlamp after dark (#95): a beam on what's ahead of you, a little spill round you.
+    if (dark > 0.3) {
+      const f = this.facing, ax = f === 'side' ? (this.player.flipX ? -1 : 1) : 0, ay = f === 'up' ? -1 : f === 'down' ? 1 : 0;
+      const px = this.player.x, py = this.player.y - lift(10);
+      out.push({ x: px, y: py, r: 32, color: [205, 214, 232], a: 0.5 });
+      out.push({ x: px + ax * LAMP_AHEAD, y: py + ay * LAMP_AHEAD, r: 50, color: [205, 214, 232], a: 0.74 });
+    }
     return out;
   }
 
@@ -941,12 +949,24 @@ export class WorldScene extends Phaser.Scene {
    * #84: how you feel on screen: the colour grade on this camera (and the shelter's), the world
    * swimming when you're weak, and the overlay's pulse and blinks.
    */
+  /** #96: the season's, hour's and weather's grade, worked out once a game minute. */
+  private mood: Mood = NO_MOOD;
+  private moodKey = '';
+  private moodNow(): Mood {
+    const g = this.game2, w = g.climate.weather, key = `${g.s.minute}|${w}`;
+    if (key !== this.moodKey) {
+      this.moodKey = key;
+      const day = dayOf(g.s.minute), hour = hourOf(g.s.minute);
+      this.mood = moodOf(day, hour, w, darkness(day, hour));
+    }
+    return this.mood;
+  }
   private conditionLook() {
     const cf = this.ui.cues;
     if (!cf) return;
     const now = performance.now(), c = cf.now;
     cf.tick(now, this.ui.paused());
-    cf.gradeHere = !applyGrade(this, this.cameras.main, c);
+    cf.gradeHere = !applyGrade(this, this.cameras.main, c, this.inside ? NO_MOOD : this.moodNow());
     const int = this.interior();
     if (int) applyGrade(int, int.cameras.main, c);
     const cam = this.cameras.main;
@@ -1021,7 +1041,7 @@ export class WorldScene extends Phaser.Scene {
       this.animateFires(dt, dark);
       // #94: trunks round a burning fire catch its light on the side facing it.
       this.firelit.update(dark, dark < FIRELIT_DARK ? [] : this.fires.filter((f) => f.burning).map((f) => ({ x: f.st.x * TS + TS / 2, y: f.st.y * TS + TS, r: f.look.r, a: f.look.a, flicker: f.look.flicker })),
-        (x0, y0, x1, y1) => this.treesIn(x0, y0, x1, y1), this.time.now);
+        (x0, y0, x1, y1) => this.treesIn(x0, y0, x1, y1), this.structImgs);
       this.sky.draw(dt, {
         dark, weather: g.climate.weather, lights: this.lightList(dark), snowGround: snowCover(g.day),
         blend: weatherBlend(g.s.seed, day, hour), signs: skySigns(g.s.seed, day, hour),

@@ -17,8 +17,12 @@ import { lift } from './view';
 /** What's under a world point for the night's glints: nothing to see (0), snow (1) or open water (2). */
 export type GlintGround = (wx: number, wy: number) => 0 | 1 | 2;
 
-/** A light in world px. `ry`: its height when it isn't a round pool on the ground (#94: firelight up the side of a trunk). */
-export interface Light { x: number; y: number; r: number; color: [number, number, number]; a: number; ry?: number }
+/**
+ * A light in world px. `ry`: its height when it isn't a round pool on the ground (#94: firelight up
+ * the side of a trunk). `shade`: not a light but the dark side of something lit (#95): it takes the
+ * light back toward the night's colour instead of adding to it.
+ */
+export interface Light { x: number; y: number; r: number; color: [number, number, number]; a: number; ry?: number; shade?: boolean }
 export interface SkyState {
   dark: number;
   weather: Weather;
@@ -174,11 +178,23 @@ export class Sky {
     const { kx, ky } = this.scaleOf(4); // world px -> light-map px
     c.globalCompositeOperation = 'lighter';
     for (const L of st.lights) {
+      if (L.shade) continue;
       const x = (L.x - wv.x) * kx, y = (L.y - wv.y) * ky, rx = L.r * kx, ry = (L.ry ?? L.r) * ky;
       if (x < -rx || y < -ry || x > w + rx || y > h + ry) continue;
       const a = L.a * Math.min(1, d * 1.3), rgb = `${L.color[0]},${L.color[1]},${L.color[2]}`;
       this.pool(c, x, y, rx, ry, [[0, `rgba(${rgb},${a})`], [0.45, `rgba(${rgb},${a * 0.45})`], [1, `rgba(${rgb},0)`]]);
     }
+    // #95: the far side of what the fire lights falls back toward the night.
+    c.globalCompositeOperation = 'source-over';
+    const nrgb = `${col[0] | 0},${col[1] | 0},${col[2] | 0}`;
+    for (const L of st.lights) {
+      if (!L.shade) continue;
+      const x = (L.x - wv.x) * kx, y = (L.y - wv.y) * ky, rx = L.r * kx, ry = (L.ry ?? L.r) * ky;
+      if (x < -rx || y < -ry || x > w + rx || y > h + ry) continue;
+      const a = L.a * Math.min(1, d * 1.3);
+      this.pool(c, x, y, rx, ry, [[0, `rgba(${nrgb},${a})`], [0.5, `rgba(${nrgb},${a * 0.6})`], [1, `rgba(${nrgb},0)`]]);
+    }
+    c.globalCompositeOperation = 'lighter';
     if (S && S.race > 0.01) this.raceClouds(c, S.race);
     else if (drift > 0.01) this.raceClouds(c, drift, 30); // #71 fair-weather clouds, drifting slowly
     if (S && S.halo > 0.01) this.halo(c, d, S.halo);
