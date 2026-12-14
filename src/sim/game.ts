@@ -344,7 +344,8 @@ export class Game {
 
   intro() {
     const c = this.climate;
-    this.log(`The floatplane drops you on the shore and banks away. Day 1. ${Math.round(this.air)} °F and ${c.weather}.`);
+    // #84: no temperatures in the log during a run, only how it feels.
+    this.log(`The floatplane drops you on the shore and banks away. Day 1. ${capitalize(coldWord(this.air))} and ${weatherWord(c.weather)}.`);
     this.log('Find water, gather wood and get a fire going before dark.', 'radio');
   }
 
@@ -630,7 +631,7 @@ export class Game {
     const ev = s.dayFlags.events.length ? ` ${capitalize(s.dayFlags.events.join(', '))}.` : '';
     s.journal.push({
       day: prev,
-      text: `Ate ${Math.round(s.dayFlags.kcalEaten).toLocaleString()} calories.${ev} Weight ${v.weight.toFixed(1)} lb (down ${lost.toFixed(1)}). Morale ${Math.round(v.morale)}.`,
+      text: `Ate ${Math.round(s.dayFlags.kcalEaten).toLocaleString()} calories.${ev} ${bodyWords(lost / v.startWeight)} ${spiritWords(v.morale)}`,
     });
     s.yesterdayKcal = s.dayFlags.kcalEaten;
     // #40: a day of plenty with too little fat is a lean day; a fatty day undoes two.
@@ -687,7 +688,7 @@ export class Game {
     s.stormDays = c.weather === 'snow' || c.weather === 'blizzard' ? (s.stormDays ?? 0) + 1 : 0;
     if (s.stormDays >= 2) { this.morale(B.CABIN_FEVER_MORALE); this.log('Another day pinned down by the snow. Cabin fever is setting in.', 'warn'); }
     const w = c.weather;
-    this.log(`Day ${day}. ${capitalize(w)}, high ${c.high} °F, low ${c.low} °F.`);
+    this.log(`Day ${day}. ${capitalize(weatherWord(w))} and ${coldWord(c.high)}.`);
     if (w === 'blizzard' || w === 'wind') this.storm(w === 'blizzard' ? 0.35 : 0.15);
     if (day >= (s.nextCheckinDay ?? s.lastCheckinDay + 4)) { s.pendingCheckinDay = 0; this.medicalCheckin(); }
     else if (s.pendingCheckinDay && day >= s.pendingCheckinDay) { s.pendingCheckinDay = 0; this.medicalCheckin(true); }
@@ -1144,7 +1145,7 @@ export class Game {
    */
   waitAction(): Action {
     const w = this.climate.weather;
-    const label = `Wait out the ${w === 'wind' ? 'wind' : w} in your shelter (${B.WAIT_MIN / 60} h)`;
+    const label = `Wait out the ${w === 'wind' ? 'wind' : w} in your shelter`;
     const left = this.timeLeft();
     return {
       id: 'wait', label, minutes: B.WAIT_MIN, activity: 1,
@@ -1173,7 +1174,7 @@ export class Game {
             this.morale(B.WAIT_CONFINED[Math.min(n, B.WAIT_CONFINED.length) - 1] * ((this.s.stormDays ?? 0) >= 2 ? B.WAIT_STORM_RUN : 1));
             fever = n === 1 ? ' Being shut in wears on you.' : ' The walls are closing in.';
           }
-          this.log(why ? `${why} You waited ${(done / 60).toFixed(1)} hours.${fever}` : `You sat out ${(done / 60).toFixed(0)} hours of ${w === 'wind' ? 'wind' : w} under cover.${fever}`, why ? 'warn' : undefined);
+          this.log(why ? `${why} ${done < 45 ? 'You barely sat down.' : 'You waited a while.'}${fever}` : `You sat out the worst of the ${w === 'wind' ? 'wind' : w} under cover.${fever}`, why ? 'warn' : undefined);
         });
       },
     };
@@ -1233,7 +1234,7 @@ export class Game {
     const night = minutes === undefined && (this.hour >= 17 || this.hour < 6);
     return {
       id: 'sleep',
-      label: night ? `Sleep until morning${shelter ? '' : ' (no shelter nearby)'}` : `Nap for ${Math.round(mins / 60)} hour${mins >= 120 ? 's' : ''}`,
+      label: night ? `Sleep until morning${shelter ? '' : ' (no shelter nearby)'}` : mins <= 90 ? 'Take a short nap' : 'Take a long nap',
       minutes: mins,
       activity: 1,
       run: () => {
@@ -1245,8 +1246,8 @@ export class Game {
           const done = this.advance(mins, 1, true);
           this.sleepingNow = false;
           if (this.s.exit) return;
-          if (this.wakeReason) this.log(`${this.wakeReason} You slept ${(done / 60).toFixed(1)} hours.`, 'warn');
-          else this.log(`You slept ${(done / 60).toFixed(1)} hours.`);
+          if (this.wakeReason) this.log(`${this.wakeReason} ${sleptWords(done, night)}`, 'warn');
+          else this.log(sleptWords(done, night));
           // #47: the first long sleep that a shelter's site costs you, you feel why.
           const st = this.shelterHere();
           if (st && done >= 180) CAMP.siteHindsight(this, st, evening);
@@ -1336,5 +1337,25 @@ export class Game {
 const CHORES = new Set(['fell', 'deadfall', 'boughs', 'bark', 'moss', 'stones', 'fish', 'work', 'pitch']);
 
 function capitalize(s: string): string { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+// #84: words, not numbers, for what the log says about the cold, sleep and your body.
+/** How cold the air or the day is, in words (°F in, never shown). */
+export function coldWord(t: number): string {
+  return t >= 55 ? 'mild' : t >= 42 ? 'cool' : t >= 33 ? 'raw' : t >= 20 ? 'freezing' : t >= 0 ? 'bitterly cold' : 'brutally cold';
+}
+const WEATHER_WORD: Record<string, string> = { clear: 'clear', overcast: 'grey', rain: 'raining', snow: 'snowing', wind: 'windy', blizzard: 'a blizzard blowing' };
+export const weatherWord = (w: string) => WEATHER_WORD[w] ?? w;
+function sleptWords(done: number, night: boolean): string {
+  if (night) return done >= 360 ? 'You slept through the night.' : done >= 120 ? 'You got some sleep.' : 'You barely slept.';
+  return done >= 150 ? 'You slept a long while.' : done >= 45 ? 'You dozed a while.' : 'You barely closed your eyes.';
+}
+/** The journal's line about your body, from the share of your weight you've lost. */
+export function bodyWords(lostFrac: number): string {
+  return lostFrac < 0.03 ? 'Your clothes fit like the day you came.' : lostFrac < 0.08 ? 'Your clothes are getting looser.'
+    : lostFrac < 0.14 ? 'Your belt is down a notch or two.' : lostFrac < 0.2 ? 'You can count your ribs.' : 'You are wasting away.';
+}
+export function spiritWords(morale: number): string {
+  return morale >= 70 ? 'Your spirits are good.' : morale >= 45 ? 'You are holding up.' : morale >= 25 ? 'It is getting hard to keep going.' : 'You are in a dark place.';
+}
 
 export { phaseOf, sunTimes, iceState, snowCover, darkness };

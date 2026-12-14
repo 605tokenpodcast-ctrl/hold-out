@@ -2,7 +2,8 @@ import type { Game } from '../sim/game';
 import { darkness, iceState, dayClimate, goldenWindow, snowCover } from '../sim/climate';
 import { weatherBlend, skySigns } from '../game/weather-look';
 import { chopVoice, type WorkSound } from '../game/work-look';
-import { weatherMix, blendMix, windAhead, bodyMix, LIMP_SOFT, fireMix, fireFall, iceBooms, FIRE_HEAR, STEP, readPrefs, WALLS_HZ, gustDepth, roofGroanEvery, dripInsideEvery, prowlRate, type FireMix, type Surface, type Where, type SoundPrefs } from './sound-mix';
+import { weatherMix, blendMix, windAhead, bodyMix, LIMP_SOFT, fireMix, fireFall, iceBooms, FIRE_HEAR, STEP, readPrefs, WALLS_HZ, gustDepth, roofGroanEvery, dripInsideEvery, prowlRate, conditionMix, meltHiss, type FireMix, type Surface, type Where, type SoundPrefs, type CondMix } from './sound-mix';
+import { NO_CUES, type Cues } from '../game/condition';
 import { Tile } from '../sim/world';
 import type { Structure } from '../sim/state';
 import { hash2 } from '../sim/rng';
@@ -66,6 +67,14 @@ export class Sound {
   private nextChatter = 0;
   private nextGrowl = 0;
   private nextCough = 0;
+  private nextWince = 0;
+  /** #84: how you feel, out loud: a heartbeat, ringing ears, a low thrum, a dry swallow, frost ticking. */
+  private cond: CondMix = conditionMix(NO_CUES);
+  private nextHeart = 0;
+  private nextDry = 0;
+  private lastFrost = 0;
+  private ringGain: GainNode | null = null;
+  private thrumGain: GainNode | null = null;
   /** #76: where you stand (tiles), for placing sounds round you; and whether walls muffle them. */
   private px = 0;
   private py = 0;
@@ -190,7 +199,7 @@ export class Sound {
   }
 
   /** Follow the game: wind, rain and snow with the weather, crackle near a lit fire, now and then a call across the lake. */
-  update(g: Game, playing: boolean, view: { inside?: boolean; open?: number; moving?: boolean; working?: boolean } = {}) {
+  update(g: Game, playing: boolean, view: { inside?: boolean; open?: number; moving?: boolean; working?: boolean; cues?: Cues } = {}) {
     const ctx = this.ctx;
     if (!ctx || !this.enabled) return;
     const t = ctx.currentTime;
@@ -201,8 +210,11 @@ export class Sound {
     const bl = weatherBlend(g.s.seed, g.day, g.hour);
     const mix = windAhead(blendMix(weatherMix(bl.a, at), weatherMix(bl.b, at), bl.t),
       weatherMix(dayClimate(g.s.seed, g.day + 1).weather, at), playing ? skySigns(g.s.seed, g.day, g.hour).windAhead : 0);
-    this.windGain.gain.setTargetAtTime(mix.wind, t, 1.5);
-    this.windFilter.frequency.setTargetAtTime(mix.windHz, t, 2);
+    // #84: chilled to the core, the wind is louder and harsher to you.
+    const cues = playing ? view.cues ?? NO_CUES : NO_CUES;
+    this.cond = conditionMix(cues);
+    this.windGain.gain.setTargetAtTime(mix.wind * this.cond.wind, t, 1.5);
+    this.windFilter.frequency.setTargetAtTime(mix.windHz * this.cond.windHz, t, 2);
     this.rainGain.gain.setTargetAtTime(mix.rain, t, 2);
     this.hushGain.gain.setTargetAtTime(mix.hush, t, 2);
     this.roof = at.inside || at.sheltered;
@@ -233,7 +245,7 @@ export class Sound {
       if (last !== undefined && st.fuel > last + 20 && d < FIRE_HEAR) this.whoosh(fireFall(d), { x: st.x + 0.5, y: st.y + 0.5 });
       this.lastFuel.set(st.id, st.fuel);
     }
-    this.fire = near ? fireMix(near.st.fuel, near.st.coals ?? 0, near.d, at.inside) : fireMix(0, 0, 99);
+    this.fire = near ? fireMix(near.st.fuel, near.st.coals ?? 0, near.d, at.inside, meltHiss(snowCover(g.day), g.air)) : fireMix(0, 0, 99);
     if (near && this.firePan) this.firePan.pan.setTargetAtTime(placeAt(near.st.x + 0.5 - g.s.x, near.st.y + 0.5 - g.s.y).pan, t, 0.25);
     this.roarGain.gain.setTargetAtTime(this.fire.roar, t, 0.6);
     this.hissGain.gain.setTargetAtTime(this.fire.hiss, t, 0.6);
@@ -249,6 +261,7 @@ export class Sound {
     // Wildlife calls.
     const now = performance.now();
     if (playing) this.body(g, now, !!view.moving, !!view.working);
+    this.feel(cues, now, t);
     if (playing && now > this.nextCall) {
       this.nextCall = now + 25000 + Math.random() * 50000;
       const dark = darkness(g.day, g.hour);
@@ -256,6 +269,8 @@ export class Sound {
       const lake = dark > 0.3 && g.day <= 20 ? this.lakeToward(g, 24, 6) : null;
       if (lake && Math.random() < 0.5) this.loon(lake);
       else if (dark > 0.6 && g.day >= 15 && Math.random() < 0.12) this.wolves(0.5, this.wolfSide(g));
+      // #84: owls call from the woods as the light goes and on into the night.
+      else if (dark > 0.35 && w !== 'blizzard' && w !== 'rain' && Math.random() < (dark < 0.75 ? 0.55 : 0.3)) this.call('owl', this.around(9, 22), 0.55);
     }
     if (playing && !at.inside) this.tracks(g, now);
     if (playing) this.ambience(g, now, at.inside);
@@ -440,7 +455,7 @@ export class Sound {
       air: g.air, frozen, hushed: g.s.minute < (g.s.noiseUntil ?? 0), golden: goldenWindow(g.day, g.hour),
       carrion: kill ? 1 : 0, robbers: camp ? rb.jays : 0,
     });
-    this.nextAmb = now + ambWait(mix, Math.random()) * 1000;
+    this.nextAmb = now + ambWait(mix, Math.random()) * 1000 * this.cond.ambWait; // #84: low spirits, a thinner world
     const v = pickAmb(mix, Math.random());
     if (!v || !this.ctx || this.ctx.state !== 'running' || !this.claim(2500)) return;
     const water = (out: number) => this.lakeToward(g, 3, out) ?? this.around(2, 4);
@@ -451,7 +466,7 @@ export class Sound {
       raven: () => kill && Math.random() < 0.75 ? { x: kill.x + rnd(-3, 3), y: kill.y + rnd(-3, 3) } : this.around(8, 24), geese: () => null, pop: () => this.around(4, 22),
       lap: () => water(0.5), gull: () => water(rnd(5, 14)), plop: () => water(rnd(0.5, 3)), drip: () => this.around(1, 4),
     };
-    const level = inside ? 0.8 : 1;
+    const level = (inside ? 0.8 : 1) * this.cond.ambLevel;
     AMB_VOICE[v](this.kit, this.place(where[v](), v === 'pop' ? 18 : 12, level, 'amb'), this.ctx.currentTime + 0.05);
     this.mark('amb:' + v);
   }
@@ -459,7 +474,8 @@ export class Sound {
   /** #74: breathing, chattering teeth, a growling stomach, a cough: how you feel, out loud. */
   private body(g: Game, now: number, moving: boolean, working: boolean) {
     const v = g.s.survivor;
-    const m = bodyMix(v, moving, working);
+    const hurt = v.sprainMin > 0 || v.cut >= 0 || (g.s.burnMin ?? 0) > 0 || g.s.frostbite > 0;
+    const m = bodyMix(v, moving, working, hurt);
     const due = (next: number, span: [number, number] | null) => !!span && now > next;
     const after = (span: [number, number]) => now + (span[0] + Math.random() * (span[1] - span[0])) * 1000;
     if (m.breath && now > this.nextBreath) { this.nextBreath = now + m.breathEvery * 1000 * (0.9 + Math.random() * 0.2); this.breath(m.breath, m.breathEvery); }
@@ -469,6 +485,102 @@ export class Sound {
     else if (due(this.nextGrowl, m.growl)) { this.nextGrowl = after(m.growl); this.growl(); }
     if (!m.cough) this.nextCough = Math.max(this.nextCough, now + 8000);
     else if (due(this.nextCough, m.cough)) { this.nextCough = after(m.cough); this.cough(); }
+    if (!m.wince) this.nextWince = Math.max(this.nextWince, now + 2500);
+    else if (due(this.nextWince, m.wince)) { this.nextWince = after(m.wince); this.wince(); }
+  }
+
+  /** #84: a sharp breath in through the teeth: a quick rising hiss. */
+  private wince() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = this.white;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2.2;
+    f.frequency.setValueAtTime(2200, t); f.frequency.exponentialRampToValueAtTime(4200, t + 0.22);
+    const gn = ctx.createGain(); gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.07, t + 0.05); gn.gain.exponentialRampToValueAtTime(0.0005, t + 0.26);
+    src.connect(f).connect(gn).connect(this.fx); src.start(t, Math.random(), 0.3);
+    this.mark('wince');
+  }
+
+  /**
+   * #84: how you feel, out loud. Near a pull your heart thuds in your ears (faster the closer it
+   * gets) with a faint high ringing under it; very weak, a low thrum; parched, a dry swallow now
+   * and then; and as the frost creeps in at the edges, a faint crystalline ticking. Quiet, close and
+   * centred: it's you, not the world.
+   */
+  private feel(c: Cues, now: number, t: number) {
+    const ctx = this.ctx!, m = this.cond;
+    if (m.ring > 0 && !this.ringGain) {
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 7300;
+      const trem = ctx.createOscillator(); trem.frequency.value = 0.27;
+      const td = ctx.createGain(); td.gain.value = 0.35;
+      this.ringGain = ctx.createGain(); this.ringGain.gain.value = 0;
+      const wob = ctx.createGain(); wob.gain.value = 1;
+      trem.connect(td).connect(wob.gain);
+      o.connect(wob).connect(this.ringGain).connect(this.fx); o.start(); trem.start();
+    }
+    this.ringGain?.gain.setTargetAtTime(m.ring, t, 1.5);
+    if (m.thrum > 0 && !this.thrumGain) {
+      const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = 41;
+      const lf = ctx.createBiquadFilter(); lf.type = 'lowpass'; lf.frequency.value = 140;
+      this.thrumGain = ctx.createGain(); this.thrumGain.gain.value = 0;
+      o.connect(lf).connect(this.thrumGain).connect(this.fx); o.start();
+    }
+    this.thrumGain?.gain.setTargetAtTime(m.thrum, t, 2);
+    if (m.heartEvery > 0 && now > this.nextHeart) {
+      this.nextHeart = now + m.heartEvery * 1000;
+      this.heartbeat(m.heartGain);
+    } else if (!m.heartEvery) this.nextHeart = Math.max(this.nextHeart, now + 1000);
+    if (!m.dry) this.nextDry = Math.max(this.nextDry, now + 15000);
+    else if (now > this.nextDry) { this.nextDry = now + rnd(m.dry[0], m.dry[1]) * 1000; this.swallow(); }
+    // Frost growing a step: a faint tick of ice crystals forming.
+    if (c.frost > this.lastFrost + 0.04) this.frostTick(0.4 + 0.6 * c.frost);
+    if (c.frost > this.lastFrost + 0.04 || c.frost < this.lastFrost) this.lastFrost = c.frost;
+  }
+
+  /** Lub-dub: two low, soft thumps. */
+  private heartbeat(gain: number) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    for (const [at, hz, g] of [[0, 58, gain], [0.24, 50, gain * 0.7]] as const) {
+      const o = ctx.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(hz, t + at); o.frequency.exponentialRampToValueAtTime(hz * 0.6, t + at + 0.14);
+      const gn = ctx.createGain(); gn.gain.setValueAtTime(0, t + at); gn.gain.linearRampToValueAtTime(g, t + at + 0.015); gn.gain.exponentialRampToValueAtTime(0.0005, t + at + 0.16);
+      o.connect(gn).connect(this.fx); o.start(t + at); o.stop(t + at + 0.18);
+    }
+    this.mark('heart');
+  }
+
+  /** A dry swallow: a little click of the tongue, then a short low gulp. */
+  private swallow() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = this.white;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 5;
+    const g1 = ctx.createGain(); g1.gain.setValueAtTime(0, t); g1.gain.linearRampToValueAtTime(0.06, t + 0.003); g1.gain.exponentialRampToValueAtTime(0.0005, t + 0.03);
+    src.connect(f).connect(g1).connect(this.fx); src.start(t, Math.random(), 0.05);
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(320, t + 0.12); o.frequency.exponentialRampToValueAtTime(150, t + 0.3);
+    const g2 = ctx.createGain(); g2.gain.setValueAtTime(0, t + 0.12); g2.gain.linearRampToValueAtTime(0.05, t + 0.15); g2.gain.exponentialRampToValueAtTime(0.0005, t + 0.32);
+    o.connect(g2).connect(this.fx); o.start(t + 0.12); o.stop(t + 0.34);
+    this.mark('swallow');
+  }
+
+  /** Frost forming: a few tiny, very high ticks. */
+  private frostTick(level: number) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime, n = 3 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < n; i++) {
+      if (!this.claim(80)) break;
+      const at = t + Math.random() * 0.5;
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 6000 + Math.random() * 3500;
+      const gn = ctx.createGain(); gn.gain.setValueAtTime(0, at); gn.gain.linearRampToValueAtTime(0.012 * level, at + 0.002); gn.gain.exponentialRampToValueAtTime(0.0002, at + 0.04);
+      o.connect(gn).connect(this.fx); o.start(at); o.stop(at + 0.05);
+    }
+    this.mark('frost');
   }
 
   /** One breath: in, then a longer, lower breath out. Band-passed noise. */
@@ -661,13 +773,13 @@ export class Sound {
   /** Fade everything out (back at the title screen). */
   silence() {
     if (!this.ctx) return;
-    for (const gn of [this.windGain, this.rainGain, this.hushGain, this.roarGain, this.hissGain]) gn.gain.setTargetAtTime(0, this.ctx.currentTime, 0.5);
+    for (const gn of [this.windGain, this.rainGain, this.hushGain, this.roarGain, this.hissGain, this.ringGain, this.thrumGain]) gn?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.5);
     this.fireLevel = 0;
     this.rainLevel = 0;
   }
 
   /** One footstep on this kind of ground (#50), called as a foot lands in the walk cycle. */
-  step(surface: Surface, soft = false) {
+  step(surface: Surface, soft = false, wet = 0) {
     const ctx = this.ctx;
     if (!ctx || !this.enabled || ctx.state !== 'running' || !this.claim(150)) return;
     // #74: with a sprain the bad foot lands softer, a beat late.
@@ -678,6 +790,15 @@ export class Sound {
       o.frequency.setValueAtTime(v.hz, t); o.frequency.exponentialRampToValueAtTime(v.sweep, t + dur);
       const gn = ctx.createGain(); gn.gain.setValueAtTime(level, t); gn.gain.exponentialRampToValueAtTime(0.0005, t + dur);
       o.connect(gn).connect(this.fx); o.start(t); o.stop(t + dur + 0.02);
+    }
+    // #84: soaked boots squelch on every step, whatever the ground.
+    if (wet > 0) {
+      const at = t + 0.02, len = 0.13;
+      const src = ctx.createBufferSource(); src.buffer = this.noise;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2.4;
+      f.frequency.setValueAtTime(620, at); f.frequency.exponentialRampToValueAtTime(170, at + len);
+      const gn = ctx.createGain(); gn.gain.setValueAtTime(0, at); gn.gain.linearRampToValueAtTime(0.09 * wet, at + 0.01); gn.gain.exponentialRampToValueAtTime(0.0005, at + len);
+      src.connect(f).connect(gn).connect(this.fx); src.start(at, Math.random() * 1.5, len + 0.02);
     }
     // #79 Thin ice: now and then a zing runs off across it from your foot.
     if (v.zing && Math.random() < v.zing) this.zing(level * 0.9, t + 0.03);

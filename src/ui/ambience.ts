@@ -93,11 +93,13 @@ export function ambienceMix(i: AmbIn): Partial<Record<Amb, number>> {
   const weather = i.weather === 'blizzard' ? 0 : i.weather === 'rain' ? 0.3 : i.weather === 'wind' ? 0.5 : i.weather === 'snow' ? 0.7 : 1;
   const birds = daylight * weather * (i.hushed ? 0 : 1);
   const trees = forest ? 1 : bog ? 0.6 : meadow ? 0.45 : shore ? 0.4 : 0;
+  // #84: the dawn chorus: in the first good light of the morning the birds sing their hardest.
+  const dawn = i.golden && i.hour < 12 ? 1 : 0;
   // Late fall: songbirds fade out over the first two weeks.
   const fall = day <= 10 ? 1 : day <= 15 ? (15 - day) / 5 : 0;
-  r.song = 2.6 * fall * trees * birds;
+  r.song = 2.6 * fall * trees * birds * (1 + 1.5 * dawn);
   // Chickadees stay all winter, fewer as it deepens.
-  r.chickadee = (day <= 20 ? 2.2 : day <= 30 ? 1.3 : 0.5) * trees * birds;
+  r.chickadee = (day <= 20 ? 2.2 : day <= 30 ? 1.3 : 0.5) * trees * birds * (1 + 0.9 * dawn);
   r.woodpecker = (day <= 20 ? 0.9 : 0.4) * (forest ? 1 : bog ? 0.3 : 0) * birds;
   // Red squirrels chatter in the spruce from the freeze on.
   r.squirrel = (day <= 10 ? 0.4 : day <= 30 ? 1.6 : 0.4) * (forest ? 1 : bog ? 0.3 : 0) * birds;

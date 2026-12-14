@@ -80,12 +80,14 @@ export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: Eve
       <p class="small">Like the real thing, you won't know how the others are doing until your run ends or someone wins.</p>
       ${feedHtml}</div>`;
   }
+  // #84: how much weight someone still out there has lost stays hidden until the challenge is settled.
+  const live = now < info.endsAt && !winner;
   const rows = rank(players).map((p, i) => `
     <tr class="${p.userId === meId ? 'me' : ''} st-${p.status}">
       <td>${i + 1}</td><td>${esc(p.name)}${backend ? badge(checkRun(backend, info, p, () => window.dispatchEvent(new Event(VERIFIED_EVENT)))) : ''}</td>
       <td>${(p.survivedMin / 1440).toFixed(1)} days</td>
       <td>${p.status === 'won' ? 'Winner' : p.status === 'in' && isOut(p, now, info.startsAt) ? 'Gone quiet' : STATUS[p.status] ?? p.status}</td>
-      <td>${p.weightLost.toFixed(1)} lb</td><td>${p.fish}</td>
+      <td>${p.status === 'in' && live ? '—' : `${p.weightLost.toFixed(1)} lb`}</td><td>${p.fish}</td>
     </tr>`).join('');
   return `
     <div class="board">${head}

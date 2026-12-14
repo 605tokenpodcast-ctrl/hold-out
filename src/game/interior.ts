@@ -105,6 +105,7 @@ export class InteriorScene extends Phaser.Scene {
   private drips: { x: number; y: number; next: number; fall: number; drop: Phaser.GameObjects.Image; splash: Phaser.GameObjects.Image }[] = [];
   private haze: { img: Phaser.GameObjects.Image; x: number; y: number; ph: number }[] = [];
   private breath!: Breath;
+  private center = { x: 0, y: 0 };
 
   constructor() { super('Interior'); }
 
@@ -179,7 +180,16 @@ export class InteriorScene extends Phaser.Scene {
     const z = Math.min(W * 0.96 / L.w, (H - padTop - padBottom) / L.h, 6 * view.dpr);
     cam.setSize(W, H);
     cam.setZoom(z);
-    cam.centerOn(L.w / 2, L.h / 2 - ((padTop - padBottom) / 2) / z);
+    this.center = { x: L.w / 2, y: L.h / 2 - ((padTop - padBottom) / 2) / z };
+    cam.centerOn(this.center.x, this.center.y);
+  }
+
+  /** #84: the room swims a little when you're weak (CSS px, from the World scene each frame). */
+  swayBy(x: number, y: number) {
+    const cam = this.cameras?.main;
+    if (!cam || !this.room) return;
+    const k = view.dpr / cam.zoom;
+    cam.centerOn(this.center.x + x * k, this.center.y + y * k);
   }
 
   /** Redraws the room if what's in it changed. */

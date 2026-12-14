@@ -26,9 +26,9 @@ export function fireActions(g: Game, st: Structure): Action[] {
   const out: Action[] = [];
   const live = st.fuel > 0;
   const coals = !live && (st.coals ?? 0) > 0;
-  if ((live || coals) && g.count('log') > 0) out.push(g.act('fuel-log', `Add a log to the ${live ? 'fire' : 'coals'} (+2 h)`, 2, 1, () => { g.spend({ log: 1 }); g.maybeBurn(0.01); st.fuel = Math.min(900, st.fuel + 120); st.coals = 0; g.onStructures?.(); }));
-  if (live && g.count('log') >= 3) out.push(g.act('bank', 'Bank the fire with 3 logs for the night (+8 h)', 5, 1, () => { g.spend({ log: 3 }); st.fuel = Math.min(900, st.fuel + 480); g.log('You bank the fire with three big logs. It will smoulder for hours.'); g.onStructures?.(); }));
-  if (live && g.count('stick') > 0) out.push(g.act('fuel-stick', 'Add sticks to the fire (+35 min)', 1, 1, () => { g.spend({ stick: 1 }); st.fuel = Math.min(900, st.fuel + 35); g.onStructures?.(); }));
+  if ((live || coals) && g.count('log') > 0) out.push(g.act('fuel-log', `Add a log to the ${live ? 'fire' : 'coals'}`, 2, 1, () => { g.spend({ log: 1 }); g.maybeBurn(0.01); st.fuel = Math.min(900, st.fuel + 120); st.coals = 0; g.onStructures?.(); }));
+  if (live && g.count('log') >= 3) out.push(g.act('bank', 'Bank the fire with 3 logs for the night', 5, 1, () => { g.spend({ log: 3 }); st.fuel = Math.min(900, st.fuel + 480); g.log('You bank the fire with three big logs. It will smoulder for hours.'); g.onStructures?.(); }));
+  if (live && g.count('stick') > 0) out.push(g.act('fuel-stick', 'Add sticks to the fire', 1, 1, () => { g.spend({ stick: 1 }); st.fuel = Math.min(900, st.fuel + 35); g.onStructures?.(); }));
   if (coals) {
     out.push(g.act('relight', 'Blow the coals back to life (1 stick)', 2, 1, () => {
       g.spend({ stick: 1 }); st.fuel = 45; st.coals = 0; g.onStructures?.(); g.log('The coals glow and the sticks catch.', 'good');

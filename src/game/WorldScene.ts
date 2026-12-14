@@ -24,7 +24,7 @@ import { bodyLook, bodyKey, bodyMotion, limpRate } from './body';
 import { workFor, POSE_FRAMES, type Work } from './work-look';
 import type { Ui } from '../ui/ui';
 import { sound } from '../ui/sound';
-import { surfaceAt } from '../ui/sound-mix';
+import { surfaceAt, squelch } from '../ui/sound-mix';
 import { SIGHT_CALL } from '../ui/ambience';
 import { CampRobbers } from './scavengers';
 import { Songbirds } from './songbirdLayer';
@@ -40,6 +40,8 @@ import { PickupLayer } from './pickupLayer';
 import { planPickup, introFlight, framing, TOTAL, INTRO, type Ground, type Pickup } from './pickup';
 import { RadioFx, RADIO_MS } from './radioFx';
 import { START_MINUTE } from '../sim/state';
+import { applyGrade } from './grade';
+import { swayAt } from './condition';
 
 /** Game minutes that pass per real second while walking around. */
 export { GAME_MIN_PER_SEC };
@@ -686,6 +688,25 @@ export class WorldScene extends Phaser.Scene {
 
   // ---------- Inside a shelter (looks only) ----------
 
+  /**
+   * #84: how you feel on screen: the colour grade on this camera (and the shelter's), the world
+   * swimming when you're weak, and the overlay's pulse and blinks.
+   */
+  private conditionLook() {
+    const cf = this.ui.cues;
+    if (!cf) return;
+    const now = performance.now(), c = cf.now;
+    cf.tick(now, this.ui.paused());
+    cf.gradeHere = !applyGrade(this, this.cameras.main, c);
+    const int = this.interior();
+    if (int) applyGrade(int, int.cameras.main, c);
+    const cam = this.cameras.main;
+    const sw = cf.reducedMotion || this.pickupPlan ? { x: 0, y: 0 } : swayAt(now, c.sway);
+    const k = view.dpr / cam.zoom; // CSS px -> world px
+    cam.setFollowOffset(sw.x * k, sw.y * k);
+    int?.swayBy(sw.x, sw.y);
+  }
+
   private interior(): InteriorScene | null {
     const sc = this.scene.get('Interior') as InteriorScene | null;
     return sc && this.scene.isActive('Interior') ? sc : null;
@@ -780,6 +801,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.introDue && !this.ui.paused() && !this.inside && !g.s.exit) this.flyIntro();
     if (this.pickup.update(realDt) && this.pickupPlan) this.framePickup(realDt);
     this.radioPose(g.s.exit || this.busy || this.ui.paused() ? null : this.walking);
+    this.conditionLook();
     if (g.s.exit || this.busy || this.ui.paused()) return;
 
     const v = g.s.survivor, motion = bodyMotion(v, g.s.frostbite);
@@ -803,7 +825,7 @@ export class WorldScene extends Phaser.Scene {
     // #74: with a sprain, the bad foot (frame 1) lands soft.
     const stride = Math.floor((this.walkT + 1) / 2);
     if (moving && stride !== this.lastStride) {
-      sound.step(surfaceAt(g.tileAt(Math.floor(g.s.x), Math.floor(g.s.y)), snowCover(g.day), iceState(g.day)), motion.limp && stride % 2 === 1);
+      sound.step(surfaceAt(g.tileAt(Math.floor(g.s.x), Math.floor(g.s.y)), snowCover(g.day), iceState(g.day), g.air), motion.limp && stride % 2 === 1, squelch(v.wetness));
     }
     this.lastStride = stride;
     this.player.setTexture(survTexture(this, this.facing, frame, bodyKey(bodyLook(v, g.s.frostbite))));

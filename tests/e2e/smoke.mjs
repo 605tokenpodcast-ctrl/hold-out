@@ -103,6 +103,14 @@ try {
       if (helpOpen) pass('help panel opens on the first run'); else fail(where, 'help panel (#panel with "Let\'s go") did not open');
       if (helpOpen) await page.click('#ok');
 
+      // #84: no bars, clock or temperatures on the HUD during a run; log rows carry only the day.
+      const hud = await page.evaluate(() => ({
+        text: [...document.querySelectorAll('.hud > :not(#panel)')].map((e) => e.innerText ?? '').join(' '),
+        bars: !!document.querySelector('#vitals'), stamps: [...document.querySelectorAll('#log .t')].map((e) => e.textContent),
+      }));
+      if (!hud.bars && !/°|\d{1,2}:\d{2}\s?(AM|PM)/i.test(hud.text) && hud.stamps.every((t) => /^D\d+$/.test(t))) pass('HUD shows no bars, clock or °F');
+      else fail(where, `HUD shows numbers: ${JSON.stringify(hud).slice(0, 300)}`);
+
       const size = await page.evaluate(() => { const c = document.querySelector('#game-host canvas'); return c ? { w: c.clientWidth, h: c.clientHeight, bw: c.width, bh: c.height } : null; });
       if (size && size.w > 0 && size.h > 0 && size.bw > 0 && size.bh > 0) pass(`canvas ${size.w}x${size.h} css, ${size.bw}x${size.bh} px`);
       else fail(where, `game canvas missing or empty: ${JSON.stringify(size)}`);

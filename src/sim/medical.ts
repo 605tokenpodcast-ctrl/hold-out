@@ -13,7 +13,7 @@ export function medicalCheckin(g: Game, unscheduled = false) {
   } else g.log('The radio crackles. The medics are calling for the extra check-in.', 'radio');
   const flags: string[] = [];
   const lost = (v.startWeight - v.weight) / v.startWeight;
-  if (lost > B.WEIGHT_FLAG) flags.push(`you've lost ${(lost * 100).toFixed(0)}% of your weight`);
+  if (lost > B.WEIGHT_FLAG) flags.push("you've lost too much weight");
   if (v.illnessMin > 0) flags.push("you're sick");
   if (v.cut > 1440) flags.push('that wound is infected');
   if (g.s.frostbite > 0) flags.push('the frostbite');
@@ -47,7 +47,7 @@ export function checkExits(g: Game) {
     if (v.hypoMin >= 300) return g.leave('medical', 'Medical pull: moderate hypothermia lasted too long.');
   } else { v.hypoMin = Math.max(0, v.hypoMin - 2); if (v.core > 96) v.warned.hypo = false; }
   const lostPct = (v.startWeight - v.weight) / v.startWeight;
-  if (lostPct >= B.WEIGHT_WARN && !v.warned.weight) { v.warned.weight = true; g.log(`Medic on the radio: "You have lost ${Math.round(B.WEIGHT_WARN * 100)}% of your body weight. At ${Math.round(B.WEIGHT_PULL * 100)}% we pull you. We'll call tomorrow for an extra check-in."`, 'radio'); g.callCheckin(); }
+  if (lostPct >= B.WEIGHT_WARN && !v.warned.weight) { v.warned.weight = true; g.log('Medic on the radio: "You\'re getting too thin. Any more and we pull you. We\'ll call tomorrow for an extra check-in."', 'radio'); g.callCheckin(); }
   if (lostPct >= B.WEIGHT_PULL) return g.leave('medical', `Medical pull: you lost ${(lostPct * 100).toFixed(0)}% of your body weight.`);
   if (v.hydration <= 0) {
     v.dehydMin++;

@@ -20,6 +20,7 @@ const GOLDEN: Record<number, string> = {
   7: '4620006f', // #30-#43: 160-tile map with build sites, metabolism and weight pulls, winter food, vitamin C and fat
   8: '573e9d0f', // #44 one free thin-ice step a day, #45 hunts roll on the odds shown, #46 bone hooks
   9: '58ce2396', // #47 no site readout in the Build menu, "Study this spot", hindsight lines
+  10: '56e56de6', // #84 no hours in the fire, wait and nap labels
 };
 
 function fnv(text: string): string {

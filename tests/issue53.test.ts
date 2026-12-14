@@ -66,7 +66,7 @@ describe('#53 a body you can read', () => {
 describe('#74 your body, out loud', () => {
   const v = (x: Partial<Survivor>) => ({ ...at(x) });
   it('silent at good condition', () => {
-    expect(bodyMix(v({}), true, true)).toEqual({ breath: 0, breathEvery: 1.7, chatter: null, growl: null, cough: null, limp: false });
+    expect(bodyMix(v({}), true, true)).toEqual({ breath: 0, breathEvery: 1.7, chatter: null, growl: null, cough: null, limp: false, wince: null });
   });
   it('breathing when spent, louder walking or working', () => {
     const still = bodyMix(v({ fatigue: 85 }), false, false), walking = bodyMix(v({ fatigue: 85 }), true, false);

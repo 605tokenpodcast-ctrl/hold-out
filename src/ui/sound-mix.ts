@@ -5,6 +5,7 @@
  */
 import type { Weather } from '../sim/climate';
 import { Tile } from '../sim/world';
+import { heartGap, type Cues } from '../game/condition';
 
 export interface Where {
   /** A run is being played (not the title or end screen). */
@@ -57,10 +58,12 @@ export interface BodyMix {
   growl: [number, number] | null;
   cough: [number, number] | null;
   limp: boolean;
+  /** #84: a sharp breath in through the teeth, working while hurt. */
+  wince: [number, number] | null;
 }
 export interface BodyState { core: number; fatigue: number; stomach: number; illnessMin: number; sprainMin: number }
 
-export function bodyMix(v: BodyState, moving: boolean, working: boolean): BodyMix {
+export function bodyMix(v: BodyState, moving: boolean, working: boolean, hurt = false): BodyMix {
   const spent = v.fatigue > 80, hard = working && v.fatigue > 50;
   const breath = spent ? (moving || working ? 0.075 : 0.05) : hard ? 0.05 : moving && v.fatigue > 65 ? 0.04 : 0;
   return {
@@ -69,22 +72,33 @@ export function bodyMix(v: BodyState, moving: boolean, working: boolean): BodyMi
     growl: v.stomach < 50 ? [130, 260] : null,
     cough: v.illnessMin > 0 ? [25, 60] : null,
     limp: v.sprainMin > 0,
+    wince: working && hurt ? [5, 12] : null,
   };
 }
 /** The bad foot with a sprain lands this much softer. */
 export const LIMP_SOFT = 0.5;
 
-export type Surface = 'grass' | 'forest' | 'sand' | 'rock' | 'bog' | 'snow' | 'ice' | 'thinice' | 'thindeep';
+export type Surface = 'grass' | 'forest' | 'sand' | 'rock' | 'bog' | 'snow' | 'squeak' | 'slush' | 'ice' | 'thinice' | 'thindeep';
+
+/**
+ * #84: snow underfoot by how cold the air is: it squeaks when it's well below freezing, crunches
+ * in between, and slushes near the thaw.
+ */
+export const SQUEAK_BELOW = 10;
+export const SLUSH_ABOVE = 30;
+export function snowStep(airF: number): Surface {
+  return airF < SQUEAK_BELOW ? 'squeak' : airF > SLUSH_ABOVE ? 'slush' : 'snow';
+}
 
 /** What a foot lands on: snow over everything once it lies deep enough, ice out on the frozen lake. */
-export function surfaceAt(tile: number, snow: number, ice: 'open' | 'thin' | 'solid'): Surface {
+export function surfaceAt(tile: number, snow: number, ice: 'open' | 'thin' | 'solid', airF = 20): Surface {
   if (tile === Tile.Water || tile === Tile.Deep || tile === Tile.Creek) {
     if (ice === 'open') return 'bog';
     // #79: thin ice sounds hollow, and hollower still over deep water.
     if (ice === 'thin') return tile === Tile.Deep ? 'thindeep' : 'thinice';
-    return snow > 0.5 ? 'snow' : 'ice';
+    return snow > 0.5 ? snowStep(airF) : 'ice';
   }
-  if (snow > 0.35) return 'snow';
+  if (snow > 0.35) return snowStep(airF);
   if (tile === Tile.Rock) return 'rock';
   if (tile === Tile.Sand) return 'sand';
   if (tile === Tile.Bog) return 'bog';
@@ -108,6 +122,8 @@ export const STEP: Record<Surface, StepVoice> = {
   rock: { kind: 'noise', hz: 2200, sweep: 1800, q: 3, gain: 0.08, ms: 28, grains: 1 }, // a hard tick
   bog: { kind: 'noise', hz: 700, sweep: 180, q: 2.5, gain: 0.07, ms: 140, grains: 1 }, // a squelch sliding down
   snow: { kind: 'noise', hz: 3800, sweep: 2600, q: 1.6, gain: 0.07, ms: 90, grains: 4 }, // crunch: several little grains
+  squeak: { kind: 'noise', hz: 1500, sweep: 2500, q: 12, gain: 0.08, ms: 120, grains: 2 }, // #84 hard cold: a resonant squeal rising
+  slush: { kind: 'noise', hz: 950, sweep: 280, q: 1.3, gain: 0.07, ms: 160, grains: 2 }, // #84 near the thaw: wet and heavy
   ice: { kind: 'thump', hz: 140, sweep: 70, q: 1, gain: 0.1, ms: 110, grains: 1 }, // a dull knock
   thinice: { kind: 'thump', hz: 330, sweep: 190, q: 6, gain: 0.09, ms: 95, grains: 3, zing: 0.25 }, // hollow, with tinkling cracks
   thindeep: { kind: 'thump', hz: 250, sweep: 120, q: 9, gain: 0.1, ms: 160, grains: 3, zing: 0.5 }, // hollower still, zings that run off
@@ -140,7 +156,12 @@ export function fireFall(dist: number): number {
   return Math.pow(1 - (dist - 1) / (FIRE_HEAR - 1), 1.6);
 }
 
-export function fireMix(fuel: number, coals: number, dist: number, inside = false): FireMix {
+/** #84: snow melting into a burning fire hisses louder the colder it is (0..1). */
+export function meltHiss(snow: number, airF: number): number {
+  return snow > 0.3 ? Math.max(0, Math.min(1, (25 - airF) / 45)) : 0;
+}
+
+export function fireMix(fuel: number, coals: number, dist: number, inside = false, melt = 0): FireMix {
   const none: FireMix = { roar: 0, popEvery: 0, popGain: 0, sharp: false, hiss: 0 };
   const fall = fireFall(dist);
   if (fall <= 0) return none;
@@ -153,7 +174,7 @@ export function fireMix(fuel: number, coals: number, dist: number, inside = fals
       popEvery: last ? 900 : Math.round(120 + 620 * (1 - i)),
       popGain: (last ? 0.85 : 0.45 + 0.55 * i) * fall * room,
       sharp: last,
-      hiss: last ? 0.014 * fall * room : 0,
+      hiss: (last ? 0.014 : 0) + (inside ? 0 : 0.011 * melt) * fall,
     };
   }
   if (coals > 0) {
@@ -227,4 +248,36 @@ export function dripInsideEvery(damp: number, wet: boolean): [number, number] | 
 export function prowlRate(smell: number, day: number, dark: number, guarded: boolean): number {
   if (guarded || day >= 26 || dark < 0.6 || smell < 500) return 0;
   return Math.min(2, (smell - 300) / 1000);
+}
+
+// ---------- #84 how you feel, out loud ----------
+
+/** Squelching boots once you're wet through (0..1 of an extra wet grain on each step). */
+export const squelch = (wetness: number) => Math.max(0, Math.min(1, (wetness - 40) / 50));
+
+export interface CondMix {
+  /** Seconds between heartbeats (0 = none heard), and how loud. */
+  heartEvery: number; heartGain: number;
+  /** A faint high ringing in the ears (gain of a quiet sine). */
+  ring: number;
+  /** A low thrum under everything when very weak. */
+  thrum: number;
+  /** A dry swallow now and then when parched: real seconds [min, max], or null. */
+  dry: [number, number] | null;
+  /** The wind louder and harsher to you when you're chilled (multipliers). */
+  wind: number; windHz: number;
+  /** Birds and the soundscape thin out as spirits fall: waits x this, loudness x level. */
+  ambWait: number; ambLevel: number;
+}
+
+export function conditionMix(c: Cues): CondMix {
+  const chill = Math.max(c.pulse, c.frost * 0.5);
+  return {
+    heartEvery: c.heartbeat > 0 ? heartGap(c.heartbeat) : 0, heartGain: 0.05 + 0.09 * c.heartbeat,
+    ring: 0.0035 * c.ringing,
+    thrum: 0.03 * c.thrum,
+    dry: c.haze > 0.2 ? [70 - 45 * c.haze, 120 - 70 * c.haze] : null,
+    wind: 1 + 0.6 * chill, windHz: 1 + 0.45 * chill,
+    ambWait: 1 + 1.6 * c.gloom, ambLevel: 1 - 0.45 * c.gloom,
+  };
 }

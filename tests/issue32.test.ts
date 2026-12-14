@@ -46,11 +46,12 @@ describe('#32 metabolism', () => {
     expect(g.s.log.at(-1)!.text).not.toMatch(/weight/);
     v.weight = v.startWeight * (1 - 0.23);
     g.medicalCheckin(true);
-    expect(g.s.log.at(-1)!.text).toMatch(/lost 23% of your weight/);
+    expect(g.s.log.at(-1)!.text).toMatch(/lost too much weight/);
+    expect(g.s.log.at(-1)!.text).not.toMatch(/\d/); // #84: no numbers
     v.warned.checkin = false;
     v.weight = v.startWeight * (1 - 0.26);
     g.checkExits();
-    expect(g.s.log.some((l) => l.text.includes('You have lost 25% of your body weight. At 30% we pull you'))).toBe(true);
+    expect(g.s.log.some((l) => l.text.includes("You're getting too thin. Any more and we pull you"))).toBe(true);
     expect(g.s.exit).toBeNull();
     v.weight = v.startWeight * (1 - 0.3);
     g.checkExits();

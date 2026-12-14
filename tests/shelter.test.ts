@@ -27,11 +27,11 @@ describe('shelter life', () => {
     expect(g.actionsHere().some((a) => a.id === 'wait')).toBe(false); // no shelter yet
     shelter(g, 'aframe');
     const wait = g.actionsHere().find((a) => a.id === 'wait')!;
-    expect(wait.label).toMatch(/^Wait out the (rain|wind|snow|blizzard) in your shelter \(2 h\)$/);
+    expect(wait.label).toMatch(/^Wait out the (rain|wind|snow|blizzard) in your shelter$/); // #84: no hours
     const t0 = g.s.minute;
     wait.run();
     expect(g.s.minute - t0).toBe(B.WAIT_MIN);
-    expect(g.s.log.at(-1)!.text).toMatch(/You sat out 2 hours/);
+    expect(g.s.log.at(-1)!.text).toMatch(/You sat out the worst of the/);
     toWeather(g, false, g.day + 1);
     expect(g.actionsHere().some((a) => a.id === 'wait')).toBe(false); // fair weather: go do something
   });

@@ -15,6 +15,9 @@ import { albumHtml, paintAlbum } from './photos';
 import { sound } from './sound';
 import { drawEndCard, shareCard, type CardExtras } from './endcard';
 import { ChallengeSession, VERIFIED_EVENT, boardHtml, fmtLeft, fmtWhen, shareLink } from './online';
+import { roughDuration, seasonLine, fireWords, nightWords, hungerWords, vitalsFlag } from './words';
+import { flavourStart, flavourStep, type FlavourMemo } from '../game/flavour';
+import { CueOverlay } from './cues';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
 function el(html: string): HTMLElement {
@@ -37,6 +40,13 @@ function fmtMinutes(m: number): string {
   const h = m / 60;
   return `${h % 1 === 0 ? h : h.toFixed(1)} h`;
 }
+/**
+ * #84: no bars, clock or °F during a run: you read your body, the cold and the time from the world.
+ * `?vitals` (or localStorage holdout.vitals = '1') brings the numbers back for testing.
+ */
+const SHOW_VITALS = (() => { try { return vitalsFlag(location.search, localStorage.getItem('holdout.vitals')); } catch { return false; } })();
+/** How long, in words (or exact, with the testing flag). */
+const howLong = (m: number, morning = false) => (SHOW_VITALS ? fmtMinutes(m) : roughDuration(m, morning));
 function plural(n: number, w: string): string { return `${n} ${w}${n === 1 ? '' : 's'}`; }
 function recipeName(t: StructureType): string { return recipe(t).name.toLowerCase(); }
 const RECOMMENDED = ['axe', 'knife', 'pot', 'line', 'net', 'snare', 'tarp', 'paracord', 'bag', 'pemmican'];
@@ -122,6 +132,9 @@ export class Ui {
   phaser: Phaser.Game | null = null;
   private resizeHooked = false;
   scene: WorldScene | null = null;
+  /** #84: how you feel, drawn over the game. */
+  cues: CueOverlay | null = null;
+  private flavour: FlavourMemo | null = null;
   /** The sound engine, reachable from the page for the browser smoke test. */
   readonly sound = sound;
   panel: Panel = null;
@@ -437,15 +450,17 @@ export class Ui {
     const hud = el(`
       <div class="hud">
         <div id="game-host"></div>
+        <canvas class="cond" id="cond" aria-hidden="true"></canvas>
+        <div class="blink" id="blink" aria-hidden="true"></div>
         <div class="top-left">
-          <div class="when"><b id="day"></b> <span id="time"></span></div>
-          <div class="wx"><span id="wx"></span> <span id="temp"></span></div>
-          <div class="feels" id="feels"></div>
+          <div class="when"><b id="day"></b>${SHOW_VITALS ? ' <span id="time"></span>' : ''}</div>
+          <div class="wx"><span id="wx"></span>${SHOW_VITALS ? ' <span id="temp"></span>' : ''}</div>
+          ${SHOW_VITALS ? '<div class="feels" id="feels"></div>' : ''}
           <div class="camp" id="camp"></div>
           <div class="shelter" id="shelter"></div>
           <div class="phase" id="phase"></div>
         </div>
-        <div class="vitals" id="vitals"></div>
+        ${SHOW_VITALS ? '<div class="vitals" id="vitals"></div>' : ''}
         <canvas class="minimap" id="minimap" width="${this.game.world.w}" height="${this.game.world.h}" title="Map: tap for the key (M to hide)"></canvas>
         <div class="minikey hidden" id="minikey">${MAP_KEY.map(([sym, col, txt]) => `<div><span style="color:${col}">${sym}</span> ${txt}</div>`).join('')}</div>
         <div class="log" id="log"></div>
@@ -467,6 +482,8 @@ export class Ui {
         <div class="panel hidden" id="panel"></div>
       </div>`);
     this.root.appendChild(hud);
+    this.cues = new CueOverlay($('#cond', hud) as HTMLCanvasElement, $('#blink', hud));
+    this.flavour = null;
     hud.querySelectorAll<HTMLButtonElement>('.ab').forEach((b) => b.addEventListener('click', () => { this.press(b.dataset.k!); b.blur(); }));
     $('#sndbadge', hud).addEventListener('click', (e) => { sound.unlock(); (e.currentTarget as HTMLElement).blur(); });
     $('.top-left', hud).addEventListener('click', () => $('.top-left', hud).classList.toggle('open'));
@@ -545,7 +562,7 @@ export class Ui {
     if (this.game) sound.onLog(e.text, this.game);
     const log = document.getElementById('log');
     if (!log) return;
-    const row = el(`<div class="entry ${e.tone ?? ''}"><span class="t">D${dayOf(e.minute)} ${clock(e.minute)}</span> ${esc(e.text)}</div>`);
+    const row = el(`<div class="entry ${e.tone ?? ''}"><span class="t">D${dayOf(e.minute)}${SHOW_VITALS ? ' ' + clock(e.minute) : ''}</span> ${esc(e.text)}</div>`);
     log.appendChild(row);
     while (log.children.length > 7) log.firstElementChild!.remove();
   }
@@ -559,7 +576,7 @@ export class Ui {
 
   refresh() {
     const g = this.game;
-    if (!g || !document.getElementById('vitals')) return;
+    if (!g || !document.getElementById('day')) return;
     const s = g.s, v = s.survivor;
     const c = g.climate;
     if (this.session) {
@@ -570,13 +587,8 @@ export class Ui {
       if (!s.exit) void this.session.report();
     }
     $('#day').textContent = `Day ${g.day}`;
-    $('#time').textContent = clock(s.minute);
     // A clear night shows the moon, not the sun (#24).
     $('#wx').textContent = `${c.weather === 'clear' && darkness(g.day, g.hour) > 0.5 ? '🌙' : WEATHER_ICON[c.weather]} ${c.weather}`;
-    const feels = g.feelsLike();
-    $('#temp').textContent = `${Math.round(g.air)} °F · feels ${feels.temp >= 75 ? 'warm' : Math.round(feels.temp) + ' °F'}`;
-    $('#temp').title = feels.parts.join(', ');
-    $('#feels').textContent = `Feels: air ${Math.round(g.air)}${feels.parts.length ? ', ' + feels.parts.join(', ') : ''}`;
     const camp = g.s.structures.filter((x) => x.built && (x.type === 'campfire' || SHELTER_TYPES.includes(x.type)));
     if (camp.length) {
       const c0 = camp.reduce((a, b) => (Math.hypot(a.x + 0.5 - s.x, a.y + 0.5 - s.y) < Math.hypot(b.x + 0.5 - s.x, b.y + 0.5 - s.y) ? a : b));
@@ -592,13 +604,50 @@ export class Ui {
     const sb = $('#shelter');
     sb.className = 'shelter' + (inside ? ' in' : nearShelter ? ' out' : '');
     const nb = (t: string) => SHELTER_SHORT[t].replace('-', '\u2011'); // a non-breaking hyphen keeps "A-frame" on one line
-    sb.textContent = inside ? `⛺ In your ${nb(inside.type)} · +${g.shelterWarmth(inside)}°${g.fireInside(inside) ? ' · 🔥 fire inside' : ''}`
+    sb.textContent = inside ? `⛺ In your ${nb(inside.type)}${SHOW_VITALS ? ` · +${g.shelterWarmth(inside)}°` : ''}${g.fireInside(inside) ? ' · 🔥 fire inside' : ''}`
       : nearShelter ? `⛺ Outside your ${nb(nearShelter.type)}` : '';
     if (nearShelter) $('#camp').textContent = '';
-    const ice = iceState(g.day);
-    const freezeIn = 22 - g.day;
-    $('#phase').textContent = `${phaseOf(g.day)}${ice === 'thin' ? ' · thin ice!' : ice === 'solid' ? ' · lake frozen' : freezeIn <= 3 ? ` · lake freezes in ~${freezeIn} day${freezeIn === 1 ? '' : 's'}` : ''}`;
+    $('#phase').textContent = seasonLine(phaseOf(g.day), iceState(g.day), 22 - g.day);
+    // #84: a line now and then about how you feel, when something gets worse. Words only, never the sim log.
+    if (!s.exit) {
+      const fl = this.flavour ??= flavourStart(g);
+      const line = flavourStep(g, fl);
+      if (line) this.addLog({ minute: s.minute, text: line, tone: 'warn' });
+    }
+    if (SHOW_VITALS) this.drawVitals(g);
+    this.cues?.update(g, !!s.exit);
+    sound.update(g, !s.exit, { inside: !!this.scene?.inside, open: this.scene?.exposureHere(), moving: !!this.scene?.walking, working: !!this.scene?.isBusy(), cues: this.cues?.now });
+    document.getElementById('sndbadge')?.classList.toggle('hidden', !sound.waiting); // #83
+    this.drawMinimap();
+    // Prompt.
+    if (!this.scene?.isBusy() && !s.exit) {
+      const acts = g.actionsHere().filter((a) => a.id !== 'sleep');
+      const first = acts.find((a) => !a.disabled);
+      const rep = this.repeatable();
+      const night = g.hour >= 20 || g.hour < 5;
+      const parts: string[] = [];
+      const sc = this.scene;
+      if (sc?.inside) parts.push(`<span data-k="g"><b>G</b> go outside</span>`);
+      else if (sc?.enterable()) parts.push(`<span data-k="g"><b>G</b> go inside</span>`);
+      if (first) parts.push(`<span data-k="e"><b>E</b> ${esc(first.label)}${acts.length > 1 ? ` <span class="more">+${acts.length - 1} more</span>` : ''}</span>`);
+      if (rep) parts.push(`<span data-k="q"><b>Q</b> again: ${esc(rep.label)}</span>`);
+      if (night) parts.push(`<span data-k="z"><b>Z</b> sleep</span>`);
+      const q = document.getElementById('ab-q') as HTMLButtonElement | null;
+      if (q) { q.disabled = !rep; q.title = rep ? `Again: ${rep.label}` : 'Nothing to repeat here'; }
+      const html = parts.join('');
+      if (html !== this.promptHtml) { this.promptHtml = html; $('#prompt').innerHTML = html; }
+    }
+  }
+
+  /** The old bars and status line: only with the testing flag (#84). */
+  private drawVitals(g: Game) {
+    const s = g.s, v = s.survivor;
     const lost = v.startWeight - v.weight;
+    $('#time').textContent = clock(s.minute);
+    const feels = g.feelsLike();
+    $('#temp').textContent = `${Math.round(g.air)} °F · feels ${feels.temp >= 75 ? 'warm' : Math.round(feels.temp) + ' °F'}`;
+    $('#temp').title = feels.parts.join(', ');
+    $('#feels').textContent = `Feels: air ${Math.round(g.air)}${feels.parts.length ? ', ' + feels.parts.join(', ') : ''}`;
     const bars: [string, number, string, boolean][] = [
       ['Body heat', (v.core - 86) / (98.6 - 86), `${v.core.toFixed(1)} °F`, v.core < 95],
       ['Energy', v.stomach / STOMACH_MAX, `${Math.round(v.stomach).toLocaleString()} cal`, v.stomach <= 0],
@@ -629,27 +678,6 @@ export class Ui {
       + (status.length ? `<div class="status">${status.join(' · ')}</div>` : '');
     // Only touch the DOM when something changed (this runs four times a second, mostly on phones).
     if (vitals !== this.lastVitals) { this.lastVitals = vitals; $('#vitals').innerHTML = vitals; }
-    sound.update(g, !s.exit, { inside: !!this.scene?.inside, open: this.scene?.exposureHere(), moving: !!this.scene?.walking, working: !!this.scene?.isBusy() });
-    document.getElementById('sndbadge')?.classList.toggle('hidden', !sound.waiting); // #83
-    this.drawMinimap();
-    // Prompt.
-    if (!this.scene?.isBusy() && !s.exit) {
-      const acts = g.actionsHere().filter((a) => a.id !== 'sleep');
-      const first = acts.find((a) => !a.disabled);
-      const rep = this.repeatable();
-      const night = g.hour >= 20 || g.hour < 5;
-      const parts: string[] = [];
-      const sc = this.scene;
-      if (sc?.inside) parts.push(`<span data-k="g"><b>G</b> go outside</span>`);
-      else if (sc?.enterable()) parts.push(`<span data-k="g"><b>G</b> go inside</span>`);
-      if (first) parts.push(`<span data-k="e"><b>E</b> ${esc(first.label)}${acts.length > 1 ? ` <span class="more">+${acts.length - 1} more</span>` : ''}</span>`);
-      if (rep) parts.push(`<span data-k="q"><b>Q</b> again: ${esc(rep.label)}</span>`);
-      if (night) parts.push(`<span data-k="z"><b>Z</b> sleep</span>`);
-      const q = document.getElementById('ab-q') as HTMLButtonElement | null;
-      if (q) { q.disabled = !rep; q.title = rep ? `Again: ${rep.label}` : 'Nothing to repeat here'; }
-      const html = parts.join('');
-      if (html !== this.promptHtml) { this.promptHtml = html; $('#prompt').innerHTML = html; }
-    }
   }
 
   private promptHtml = '';
@@ -701,7 +729,7 @@ export class Ui {
     this.closePanel();
     const p = $('#progress');
     p.classList.remove('hidden');
-    $('#pl').textContent = `${label} · ${fmtMinutes(minutes)}`;
+    $('#pl').textContent = `${label} · ${howLong(minutes)}`;
     const bar = $('#pbar');
     bar.style.transition = 'none';
     bar.style.width = '0%';
@@ -795,7 +823,7 @@ export class Ui {
       panel.innerHTML = `<h3>${title}</h3>${extra}<div class="menu">${list.map((a, i) => `
         <button class="mi" data-i="${i}" ${a.disabled ? 'disabled' : ''}>
           <span class="k">${i < 9 ? i + 1 : ''}</span><span class="l">${esc(a.label)}</span>
-          <span class="m">${a.disabled ? esc(a.disabled) : fmtMinutes(a.minutes)}</span>
+          <span class="m">${a.disabled ? esc(a.disabled) : howLong(a.minutes)}</span>
         </button>`).join('')}</div>${p === 'build' ? this.recipeHelp() : ''}<p class="small">The menu stays open after each job. Use Again${kbd(' (Q)')} later to repeat the last one.</p>`;
       panel.querySelectorAll<HTMLButtonElement>('.mi').forEach((b) => b.addEventListener('click', () => this.run(list[Number(b.dataset.i)], p)));
     } else if (p === 'sleep') {
@@ -809,14 +837,19 @@ export class Ui {
       const need = g.burnEstimate(longest);
       const stomach = Math.round(g.s.survivor.stomach);
       const warm = Math.round(g.feelsLike(true).temp);
+      // #84: the fire, the cold and your stomach in words; how it really went shows in the morning.
+      const say = (w: { text: string; warn: boolean }) => (w.warn ? `<span class="warnc">${esc(w.text)}</span>` : esc(w.text));
+      const facts = SHOW_VITALS ? [
+        fire ? `Fire has about ${Math.round(fire.fuel / 60 * 10) / 10} h of fuel left` : '<span class="warnc">No fire burning.</span>',
+        `Sleeping, it will feel ${warm >= 75 ? 'warm' : `like about ${warm} °F`}${warm < 45 ? ' <span class="warnc">(cold: you may wake up shivering)</span>' : ''}`,
+        need > stomach ? `<span class="warnc">You'll burn about ${need.toLocaleString()} calories but only have ${stomach.toLocaleString()} in your stomach.</span>` : `Energy is fine for the night (${stomach.toLocaleString()} cal).`,
+      ] : [say(fireWords(fire ? fire.fuel : null)), say(nightWords(warm, !!shelter, night)), say(hungerWords(need, stomach, night))];
       panel.innerHTML = `<h3>Sleep</h3>
         <ul class="sleep-facts">
           <li>${shelter ? `In your <b>${esc(recipeName(shelter.type))}</b>` : '<span class="warnc">No shelter nearby.</span> Stand right next to one to sleep in it.'}</li>
-          <li>${fire ? `Fire has about ${Math.round(fire.fuel / 60 * 10) / 10} h of fuel left` : '<span class="warnc">No fire burning.</span>'}</li>
-          <li>Sleeping, it will feel ${warm >= 75 ? 'warm' : `like about ${warm} °F`}${warm < 45 ? ' <span class="warnc">(cold: you may wake up shivering)</span>' : ''}</li>
-          <li>${need > stomach ? `<span class="warnc">You'll burn about ${need.toLocaleString()} calories but only have ${stomach.toLocaleString()} in your stomach. Eat first or you'll lose weight overnight.</span>` : `Energy is fine for the night (${stomach.toLocaleString()} cal).`}</li>
+          ${facts.map((f) => `<li>${f}</li>`).join('')}
         </ul>
-        <div class="menu">${opts.map((a, i) => `<button class="mi" data-i="${i}"><span class="k">${i + 1}</span><span class="l">${esc(a.label)}</span><span class="m">${fmtMinutes(a.minutes)}</span></button>`).join('')}</div>
+        <div class="menu">${opts.map((a, i) => `<button class="mi" data-i="${i}"><span class="k">${i + 1}</span><span class="l">${esc(a.label)}</span><span class="m">${howLong(a.minutes, a.label.startsWith('Sleep until morning'))}</span></button>`).join('')}</div>
         <p class="small">Close this to stay awake.</p>`;
       panel.querySelectorAll<HTMLButtonElement>('.mi').forEach((b) => b.addEventListener('click', () => this.run(opts[Number(b.dataset.i)])));
     } else if (p === 'pack') {
@@ -864,7 +897,8 @@ export class Ui {
           <li>Once the lake freezes, chop a hole and set tip-ups: baited lines with a flag that pops up when a fish bites. Pull them soon or the fish may get away.</li>
           <li>Sound is on by default: ${t ? '<b>More</b> turns it off' : '<b>N</b> turns it on or off'}, and <b>More</b> has the volumes. Headphones help: sounds come from where they are.</li>
         </ul>
-        <p>First day: gather deadfall and birch bark, light a campfire by the water, then start a shelter before dark. Every day is colder than the last. Around day 22 the lake starts to freeze.</p>
+        <p>There are no meters out here: you read yourself. Frost creeping in at the edges of your sight, shivering and chattering teeth, a world gone grey, swaying on your feet, heavy eyelids, a pounding heart: each one means something. Your snow squeaks louder the colder it gets, and the light and the birds tell the time.</p>
+        <p>First day: gather deadfall and birch bark, light a campfire by the water, then start a shelter before dark. Every day is colder than the last. A few weeks in, the lake starts to freeze.</p>
         <button id="ok">Let's go</button>`;
       $('#ok', panel).addEventListener('click', () => this.closePanel());
     }
@@ -1026,8 +1060,8 @@ const RECIPE_HELP = `<ul class="small">
   <li>Campfire: 5 sticks, 1 birch bark</li>
   <li>Tarp lean-to: 6 sticks + tarp</li>
   <li>Debris hut: 20 sticks, 15 boughs, 10 moss</li>
-  <li>A-frame: 12 logs, 25 boughs, 15 moss (8 h of work)</li>
-  <li>Log cabin: 40 logs, 30 moss, 12 stones + axe or saw (40 h of work)</li>
+  <li>A-frame: 12 logs, 25 boughs, 15 moss (a long day's work)</li>
+  <li>Log cabin: 40 logs, 30 moss, 12 stones + axe or saw (days of work)</li>
   <li>Smoking rack: 10 sticks, 2 cordage. Cache: 8 logs, 3 cordage</li>
 </ul>`;
 
