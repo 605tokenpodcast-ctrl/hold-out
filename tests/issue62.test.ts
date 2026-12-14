@@ -66,8 +66,20 @@ describe('#62 ice you can read', () => {
   });
 
   it('skim ice only rims the shore: open water further out is painted the same', () => {
-    let changedShore = 0, changedFar = 0, total = 0;
-    for (let cy = 0; cy * CHUNK < world.h && total < 40; cy++) for (let cx = 0; cx * CHUNK < world.w && total < 40; cx++) {
+    // Only chunks holding both shore water and water well out from it: painting is the slow
+    // part (the build server is ~3x slower than a laptop), and dry chunks prove nothing here.
+    const chunks: [number, number][] = [];
+    for (let cy = 0; cy * CHUNK < world.h; cy++) for (let cx = 0; cx * CHUNK < world.w; cx++) {
+      let shore = 0, far = 0;
+      for (let y = cy * CHUNK; y < Math.min(world.h, (cy + 1) * CHUNK); y++) for (let x = cx * CHUNK; x < Math.min(world.w, (cx + 1) * CHUNK); x++) {
+        const sd = field.sd[y * world.w + x];
+        if (sd < -1.5) far++; else if (sd < 0) shore++;
+      }
+      if (shore >= 8 && far >= 8) chunks.push([cx, cy]);
+    }
+    expect(chunks.length).toBeGreaterThan(2);
+    let changedShore = 0, changedFar = 0;
+    for (const [cx, cy] of chunks.slice(0, 8)) {
       const morning = painter.paint(cx, cy, groundLookFor(21, 7)), noon = painter.paint(cx, cy, groundLookFor(21, 15));
       const side = CHUNK * PX;
       for (let ty = 0; ty < CHUNK; ty++) for (let tx = 0; tx < CHUNK; tx++) {
@@ -77,7 +89,6 @@ describe('#62 ice you can read', () => {
         const diff = Math.abs(morning[i] - noon[i]) + Math.abs(morning[i + 1] - noon[i + 1]) + Math.abs(morning[i + 2] - noon[i + 2]);
         if (field.sd[y * world.w + x] < -1.5) { if (diff > 0) changedFar++; } else if (field.sd[y * world.w + x] < 0 && diff > 20) changedShore++;
       }
-      total++;
     }
     expect(changedShore).toBeGreaterThan(20);
     expect(changedFar).toBe(0);
