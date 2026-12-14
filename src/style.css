@@ -73,12 +73,16 @@ button.danger { background: #8a2e24; }
 .progress { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 16px; min-width: 300px; text-align: center; }
 .progress .bar { height: 8px; background: #2a3036; border-radius: 4px; margin-top: 8px; overflow: hidden; }
 #pbar { height: 100%; width: 0; background: var(--warn); }
-.panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(620px, 92vw); max-height: 80vh; max-height: 80dvh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; z-index: 20; }
+.panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(620px, 92vw); max-height: 80vh; max-height: 80dvh; overflow: auto; background: rgba(18, 22, 26, 0.96); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; z-index: 20; }
 .panel h3 { margin: 0 0 8px; }
 .panel h4 { margin: 10px 0 4px; color: var(--warn); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; }
 .menu { display: flex; flex-direction: column; gap: 4px; }
 .mi { display: grid; grid-template-columns: 24px minmax(45%, 1fr) auto; text-align: left; gap: 8px; align-items: center; }
 .mi .k { color: var(--warn); font-weight: 700; }
+/* Greyed-out rows dim their text, not the whole row, so nothing behind the panel shows through. */
+.mi:disabled { opacity: 1; background: #22282d; color: #8a877d; }
+.mi:disabled .k { opacity: 0.45; }
+.mi:disabled .m { color: #7d7a71; }
 .mi .m { color: var(--dim); font-size: 0.82rem; text-align: right; } /* a long "Needs ..." wraps instead of squeezing the name */
 .pack-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; padding: 2px 0; }

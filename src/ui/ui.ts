@@ -771,8 +771,11 @@ export class Ui {
   openPanel(p: Panel) {
     const g = this.game!;
     this.stopStick();
-    this.panel = p;
     const panel = $('#panel');
+    // A different panel starts at the top (it used to open at the last one's scroll); a refresh of
+    // the same panel after a job keeps your place. Set below, once the panel is showing.
+    const fresh = this.panel !== p;
+    this.panel = p;
     panel.classList.remove('hidden');
     panel.className = `panel panel-${p}`;
     if (p === 'actions' || p === 'build') {
@@ -854,6 +857,7 @@ export class Ui {
       $('#ok', panel).addEventListener('click', () => this.closePanel());
     }
     this.addCloser(panel);
+    if (fresh) panel.scrollTop = 0;
   }
 
   /** Every panel gets a close button, since phones have no Esc key. */

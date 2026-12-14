@@ -65,7 +65,7 @@ let server = null;
 let base = process.env.E2E_URL;
 if (!base) {
   if (!existsSync('dist/index.html')) { console.error('No dist/ build: run `npm run build` (or `npx vite build`) first.'); process.exit(2); }
-  server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1'], { stdio: 'ignore' });
+  server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(PORT), '--strictPort', '--host', '127.0.0.1', '--bypass-lock'], { stdio: 'ignore' });
   await waitForPort(PORT, 30000);
   base = `http://127.0.0.1:${PORT}/`;
 }
