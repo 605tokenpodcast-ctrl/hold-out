@@ -73,3 +73,34 @@ describe('tracks and a bear raid', () => {
     for (const p of prints) expect(LAND).toContain(tile(Math.floor(p.x / 16), Math.floor(p.y / 16)));
   });
 });
+
+describe('#92 animals in cover', () => {
+  const trees = new Set(world.objects.filter((o) => o.type === 'spruce' || o.type === 'birch' || o.type === 'snag').map((o) => o.y * world.w + o.x));
+  const cover = new Set(world.objects.filter((o) => ['spruce', 'birch', 'snag', 'bush'].includes(o.type)).map((o) => o.y * world.w + o.x));
+  const opts = { hasTree: (x: number, y: number) => trees.has(y * world.w + x), cover: (x: number, y: number) => cover.has(y * world.w + x) };
+
+  it('puts a moose or fox behind a tree or bush when there is one, never on a trunk, and the same spot every time', () => {
+    let behind = 0, n = 0;
+    for (const [px, py] of spots) for (const kind of ['moose', 'fox'] as const) {
+      const s = spotFor(world, kind, px, py, 4242, opts);
+      if (!s) continue;
+      n++;
+      expect(trees.has(s.y * world.w + s.x)).toBe(false);
+      if (cover.has((s.y + 1) * world.w + s.x)) behind++;
+      expect(spotFor(world, kind, px, py, 4242, opts)).toEqual(s);
+    }
+    expect(n).toBeGreaterThan(20);
+    expect(behind / n).toBeGreaterThan(0.6);
+  });
+
+  it('leaves a hare out in the open', () => {
+    let open = 0, n = 0;
+    for (const [px, py] of spots) {
+      const s = spotFor(world, 'hare', px, py, 99, opts);
+      if (!s) continue;
+      n++;
+      if (!trees.has((s.y + 1) * world.w + s.x)) open++;
+    }
+    expect(open / n).toBeGreaterThan(0.9);
+  });
+});

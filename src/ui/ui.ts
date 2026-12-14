@@ -864,7 +864,7 @@ export class Ui {
       const s = g.s;
       const days = [...s.journal].reverse();
       panel.innerHTML = `<h3>Journal</h3>
-        <p>Day ${g.day}. Survived ${(g.survivedMinutes() / 1440).toFixed(1)} days so far. Caught ${s.stats.fishCaught} fish${s.stats.biggestFishLb ? ` (biggest: ${s.stats.biggestFishLb} lb ${s.stats.biggestFishName})` : ''}, felled ${plural(s.stats.treesFelled, 'tree')}, ate ${s.stats.kcalEaten.toLocaleString()} calories.</p>
+        <p>Day ${g.day}. Caught ${s.stats.fishCaught} fish${s.stats.biggestFishLb ? ` (biggest: ${s.stats.biggestFishLb} lb ${s.stats.biggestFishName})` : ''}, felled ${plural(s.stats.treesFelled, 'tree')}, ate ${s.stats.kcalEaten.toLocaleString()} calories.</p>
         <div class="journal">${days.length ? days.map((d) => `<p><b>Day ${d.day}.</b> ${esc(d.text)}</p>`).join('') : '<p>Nothing written yet. Entries appear at the end of each day.</p>'}</div>
         <h4>Photos (${s.photos?.length ?? 0}, ${s.film ?? 0} shots left)</h4>
         ${albumHtml(s.photos ?? [], 24) || '<p class="small">Keep your eyes open. When something worth a photo shows up, it appears in your actions for a little while.</p>'}

@@ -74,10 +74,18 @@ const isWater = (t: number) => t === DEEP || t === WATER || t === CREEK;
  * tile (#42), so the ground shows what a camp there would feel (#47): scoured snow and wind-burnt
  * grass in the open, dark soil, moss and sedge where it's damp.
  */
-export interface GroundField { w: number; h: number; tiles: Uint8Array; sd: Float32Array; seed: number; expo: Float32Array; damp: Float32Array }
+export interface GroundField {
+  w: number; h: number; tiles: Uint8Array; sd: Float32Array; seed: number; expo: Float32Array; damp: Float32Array;
+  /** #94: 1 where a spruce stands; 2 where one stands within a tile (its snow well may reach here). */
+  spruce: Uint8Array;
+  /** #94: tiles to the nearest rock east of here in this row (1 or 2), 0 if none: snow drifts in its lee. */
+  rockEast: Uint8Array;
+  /** #90: land height in steps (World.heights), or all 0 for a world without them. */
+  heights: Uint8Array;
+}
 
 /** Signed distance (in tiles) from each tile centre to the shoreline: + on land, - in water. */
-export function groundField(tiles: Uint8Array, w: number, h: number, seed: number): GroundField {
+export function groundField(tiles: Uint8Array, w: number, h: number, seed: number, spruceAt?: Uint8Array, heights?: Uint8Array): GroundField {
   const BIG = 1e6;
   const dl = new Float32Array(w * h), dw = new Float32Array(w * h); // distance to the nearest land / water tile
   for (let i = 0; i < w * h; i++) { const wet = isWater(tiles[i]); dl[i] = wet ? BIG : 0; dw[i] = wet ? 0 : BIG; }
@@ -107,7 +115,84 @@ export function groundField(tiles: Uint8Array, w: number, h: number, seed: numbe
     expo[i] = exposureOf(at, x, y);
     damp[i] = dampOf(at, x, y);
   }
-  return { w, h, tiles, sd, seed, expo, damp };
+  const spruce = new Uint8Array(w * h), rockEast = new Uint8Array(w * h);
+  if (spruceAt) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!spruceAt[y * w + x]) continue;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && ny >= 0 && nx < w && ny < h && !spruce[ny * w + nx]) spruce[ny * w + nx] = 2;
+    }
+  }
+  if (spruceAt) for (let i = 0; i < w * h; i++) if (spruceAt[i]) spruce[i] = 1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (tiles[y * w + x] === ROCK || isWater(tiles[y * w + x])) continue;
+    if (x + 1 < w && tiles[y * w + x + 1] === ROCK) rockEast[y * w + x] = 1;
+    else if (x + 2 < w && tiles[y * w + x + 2] === ROCK) rockEast[y * w + x] = 2;
+  }
+  return { w, h, tiles, sd, seed, expo, damp, spruce, rockEast, heights: heights ?? new Uint8Array(w * h) };
+}
+
+/** #94: the spruce mask the painter needs, from the world's objects (1 where a spruce stands). */
+export function spruceMask(objects: readonly { type: string; x: number; y: number }[], w: number, h: number): Uint8Array {
+  const m = new Uint8Array(w * h);
+  for (const o of objects) if (o.type === 'spruce' && o.x >= 0 && o.y >= 0 && o.x < w && o.y < h) m[o.y * w + o.x] = 1;
+  return m;
+}
+
+/**
+ * #94: how much a spruce's skirt has kept the snow off here (0..1), at (wx, wy) in tiles, with the
+ * tile (tx, ty) it falls in. A soft ring round the trunk's foot, a little different under each tree.
+ */
+export function wellAt(f: GroundField, wx: number, wy: number, tx: number, ty: number): number {
+  if (!f.spruce[ty * f.w + tx]) return 0;
+  let best = 0;
+  for (let y = ty - 1; y <= ty + 1; y++) for (let x = tx - 1; x <= tx + 1; x++) {
+    if (x < 0 || y < 0 || x >= f.w || y >= f.h || f.spruce[y * f.w + x] !== 1) continue;
+    const hh = hashXY(x, y, 0x5e11);
+    const r = 0.72 + (hh & 15) / 15 * 0.26;
+    const dx = wx - (x + 0.5), dy = (wy - (y + 0.78)) * 1.15;
+    const k = 1 - Math.sqrt(dx * dx + dy * dy) / r;
+    if (k > best) best = k;
+  }
+  return best <= 0 ? 0 : Math.min(1, best * 1.6);
+}
+
+/**
+ * #90: a bank where this tile stands higher than its neighbours, at (wx, wy) in tiles in tile
+ * (tx, ty): `face` 0..1 on the steep south face you look at (darker), `lip` 0..1 along its top
+ * edge (catching the light), `rim` -1..1 on the east (shaded) and west (lit) edges, `crest` 0..1
+ * on the far (north) edge where the ground falls away out of sight. All 0 on flat ground.
+ */
+export function bankAt(f: GroundField, wx: number, wy: number, tx: number, ty: number, wobble: number): { face: number; lip: number; rim: number; crest: number } {
+  const H = f.heights, w = f.w, h0 = H[ty * w + tx];
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= f.h ? h0 : H[y * w + x]);
+  let face = 0, lip = 0, rim = 0, crest = 0;
+  if (!h0) return { face, lip, rim, crest };
+  const lx = wx - tx, ly = wy - ty; // 0..1 within the tile
+  const down = h0 - at(tx, ty + 1);
+  if (down > 0) {
+    // The face takes the bottom of the higher tile, taller for a bigger drop, its edge wandering a little.
+    const band = Math.min(0.5, 0.2 + 0.1 * down) + wobble * 0.12;
+    const u = (ly - (1 - band)) / band; // 0 at the top of the face, 1 at its foot
+    // Where the bank ends beside you, it runs out softly instead of stopping square at the tile's side.
+    const endE = at(tx + 1, ty) - at(tx + 1, ty + 1) > 0 ? 1 : Math.min(1, (1 - lx) / 0.35);
+    const endW = at(tx - 1, ty) - at(tx - 1, ty + 1) > 0 ? 1 : Math.min(1, lx / 0.35);
+    const ends = Math.min(endE, endW);
+    if (u > 0) face = Math.min(1, 0.55 + 0.15 * down) * (0.75 + 0.25 * u) * ends;
+    else if (u > -0.18) lip = (1 + u / 0.18) * ends;
+  }
+  if (h0 > at(tx, ty - 1) && ly < 0.14 + wobble * 0.05) crest = 1 - ly / (0.14 + wobble * 0.05);
+  if (h0 > at(tx + 1, ty) && lx > 0.86 - wobble * 0.05) rim = -(lx - 0.86) / 0.14;
+  else if (h0 > at(tx - 1, ty) && lx < 0.12) rim = (0.12 - lx) / 0.12 * 0.6;
+  return { face, lip, rim: Math.max(-1, Math.min(1, rim)), crest: Math.max(0, Math.min(1, crest)) };
+}
+
+/** #94: how deep the snow drifts in the lee (west) of a rock here (0..1), wind from the east. */
+export function leeAt(f: GroundField, wx: number, tx: number, ty: number): number {
+  const e = f.rockEast[ty * f.w + tx];
+  if (!e) return 0;
+  const dist = tx + e - wx; // tiles to the rock's west face
+  return clamp01(1 - dist / 1.7);
 }
 
 type RGB = [number, number, number];
@@ -124,6 +209,7 @@ const C = {
   soilDamp: [64, 60, 40] as RGB, mossDamp: [66, 102, 54] as RGB, sedge: [122, 132, 70] as RGB, sedgeDead: [156, 132, 84] as RGB,
   windburnt: [170, 160, 108] as RGB, scour: [150, 158, 150] as RGB,
   snow: [236, 242, 248] as RGB, snowShade: [214, 224, 240] as RGB,
+  duff: [92, 70, 46] as RGB, duffSnow: [178, 176, 170] as RGB, driftLit: [244, 248, 252] as RGB,
   iceThin: [150, 182, 198] as RGB, iceSolid: [186, 210, 228] as RGB, crack: [92, 120, 140] as RGB,
   iceBlack: [16, 28, 38] as RGB, iceMilky: [196, 206, 212] as RGB, skim: [184, 202, 212] as RGB, crackWhite: [214, 228, 238] as RGB,
 };
@@ -296,6 +382,12 @@ export class GroundPainter {
               if ((hashXY(gx >> 2, gy >> 2, 13) & 511) < 2) mixInto(c, [120, 116, 108], 0.8); // pebbles
             }
           }
+          // #94 Under a big spruce's skirt: a bed of brown needles, and (below) thin snow.
+          const ltx = ix + (fx >= 0.5 ? 1 : 0), lty = iy + (fy >= 0.5 ? 1 : 0);
+          const inMap = ltx >= 0 && lty >= 0 && ltx < w && lty < h;
+          const well = inMap && best !== ROCK ? wellAt(this.f, wx, wy, ltx, lty) : 0;
+          const lee = inMap && best !== ROCK ? leeAt(this.f, wx, ltx, lty) : 0;
+          if (well > 0) mixInto(c, C.duff, well * (0.32 + 0.16 * fine));
           // #47 Damp ground (not bog or rock, which show it already): dark soil, moss and sedge tufts.
           const soggy = best !== BOG && best !== ROCK && dv > 0.1 ? Math.min(1, dv * 1.6) : 0;
           const tuft = n2.at(wx * 15, wy * 2.6) - 0.5;
@@ -325,12 +417,15 @@ export class GroundPainter {
             const streak = n2.at(wx * 0.45, wy * 4.2);
             const scour = windy * (0.35 + 0.55 * streak) * clamp01(snow * 1.6);
             const calm = clamp01((0.3 - ev) * 3) * 0.25;
-            const k = clamp01((snow * 1.3 + calm - scour - (0.5 * low + 0.4 * mid + 0.1 * fine)) * 4);
+            let k = clamp01((snow * 1.3 + calm - scour - (0.5 * low + 0.4 * mid + 0.1 * fine)) * 4);
+            // #94 Drifts pile up in the lee of rock; a spruce's skirt keeps most of the snow off the ground under it.
+            if (lee > 0) k = clamp01(k + lee * 1.4 * clamp01(snow * 1.6));
+            if (well > 0) k *= 1 - 0.72 * well;
             if (k < 1 && windy > 0) mixInto(c, C.scour, windy * 0.25 * clamp01(snow * 2)); // frozen, wind-polished ground
             if (k > 0) {
               // Soft drifts: wind ridges plus gentle dips, never square. Calm snow is smoother.
               const drift = Math.sin(wx * 2.1 + wy * 0.9 + n2.atR(wx * 0.5, wy * 0.5) * 6) * 0.5 + 0.5;
-              const tint = clamp01(n1.atR(wx * 0.9, wy * 0.9) * 0.45 + drift * 0.35) * (1 - calm * 1.6);
+              const tint = clamp01(n1.atR(wx * 0.9, wy * 0.9) * 0.45 + drift * 0.35) * (1 - calm * 1.6) * (1 - 0.7 * lee);
               const sr = C.snow[0] + (C.snowShade[0] - C.snow[0]) * tint;
               const sg = C.snow[1] + (C.snowShade[1] - C.snow[1]) * tint;
               const sb = C.snow[2] + (C.snowShade[2] - C.snow[2]) * tint;
@@ -339,11 +434,25 @@ export class GroundPainter {
               // Hard wind ridges (sastrugi) on open snow.
               if (windy > 0 && Math.sin(wy * 17 + n1.atR(wx * 0.35, wy * 0.35) * 9) > 0.9) mixInto(c, [172, 186, 210], windy * a * 0.5);
               if (k > 0.9 && (hashXY(gx, gy, 17) & 8191) < 3) { c[0] = 255; c[1] = 255; c[2] = 255; }
+              // The drift's smooth back catches the light; its steep face against the rock is in shade.
+              if (lee > 0) mixInto(c, lee > 0.82 ? C.snowShade : C.driftLit, a * (lee > 0.82 ? (lee - 0.82) * 3 : lee * 0.5));
             }
             // Dead sedge pokes up through the snow on damp ground.
             if (soggy > 0 && tuft > 0.24) mixInto(c, C.sedgeDead, Math.min(1, (tuft - 0.24) * 6) * soggy * 0.7);
           }
           if (bank > 0) mixInto(c, [128, 146, 170], bank * 0.35);
+          // #90 Banks, ledges and knolls: a darker face where the ground steps down towards you, a
+          // bright lip along its top, shaded east edges and lit west ones, a crest line where it falls away.
+          if (inMap && this.f.heights[lty * w + ltx]) {
+            const b = bankAt(this.f, wx, wy, ltx, lty, (mid - 0.5) * 1.6);
+            if (b.face > 0) {
+              const k = b.face * (snow > 0.3 ? 0.3 : 0.34);
+              c[0] *= 1 - k; c[1] *= 1 - k * 0.94; c[2] *= 1 - k * 0.8; // cool shade
+              const grain = (fine - 0.5) * 18 * b.face; c[0] += grain; c[1] += grain; c[2] += grain;
+            } else if (b.lip > 0) { const k = b.lip * (snow > 0.3 ? 16 : 22); c[0] += k; c[1] += k; c[2] += k * 0.9; }
+            if (b.rim) { const k = b.rim * 16; c[0] += k; c[1] += k; c[2] += k; }
+            if (b.crest > 0) mixInto(c, snow > 0.3 ? [196, 208, 228] : [70, 66, 52], b.crest * 0.3);
+          }
         }
         out[o] = c[0]; out[o + 1] = c[1]; out[o + 2] = c[2]; out[o + 3] = 255;
       }

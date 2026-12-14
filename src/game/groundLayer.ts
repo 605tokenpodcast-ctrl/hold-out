@@ -6,7 +6,7 @@
  */
 import Phaser from 'phaser';
 import type { World } from '../sim/world';
-import { CHUNK, CHUNK_PX, GROUND_ART, GroundPainter, groundField, underlay, chunkBudget, axisChunks, MIN_CHUNKS, MARGIN, type GroundLook } from './art/ground';
+import { CHUNK, CHUNK_PX, GROUND_ART, GroundPainter, groundField, spruceMask, underlay, chunkBudget, axisChunks, MIN_CHUNKS, MARGIN, type GroundLook } from './art/ground';
 import { TS } from './textures';
 
 interface Chunk { cx: number; cy: number; img: Phaser.GameObjects.Image; tex: string; tag: string }
@@ -27,16 +27,19 @@ export class GroundLayer {
   private cw: number; private ch: number;
   private cap = MIN_CHUNKS;
   private fromWorker = 0;
+  private spruce: Uint8Array;
 
   constructor(private scene: Phaser.Scene, private world: World) {
     this.cw = Math.ceil(world.w / CHUNK); this.ch = Math.ceil(world.h / CHUNK);
     const n = (navigator.hardwareConcurrency ?? 2) >= 4 ? 2 : 1;
+    // #94: where the spruce stand, for the snow wells under them (the world's trees as generated).
+    this.spruce = spruceMask(world.objects, world.w, world.h);
     try {
       for (let i = 0; i < n; i++) {
         const wk = new Worker(new URL('./art/ground.worker.ts', import.meta.url), { type: 'module' });
         wk.onmessage = (e: MessageEvent<Reply>) => { this.busy[i] = Math.max(0, this.busy[i] - 1); this.fromWorker++; this.arrive(e.data); };
         wk.onerror = () => this.dropWorkers();
-        wk.postMessage({ type: 'world', tiles: world.tiles, w: world.w, h: world.h, seed: world.seed });
+        wk.postMessage({ type: 'world', tiles: world.tiles, w: world.w, h: world.h, seed: world.seed, spruce: this.spruce, heights: world.heights });
         this.workers.push(wk); this.busy.push(0);
       }
     } catch { this.dropWorkers(); }
@@ -126,7 +129,7 @@ export class GroundLayer {
     }
     // No workers: paint one chunk per frame on the main thread.
     if (this.pending.size) return false;
-    this.painter ??= new GroundPainter(groundField(this.world.tiles, this.world.w, this.world.h, this.world.seed));
+    this.painter ??= new GroundPainter(groundField(this.world.tiles, this.world.w, this.world.h, this.world.seed, this.spruce, this.world.heights));
     this.pending.set(k, this.tag);
     const buf = this.painter.paint(cx, cy, this.look);
     this.arrive({ key: k, cx, cy, tag: this.tag, buf });

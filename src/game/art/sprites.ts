@@ -1050,6 +1050,23 @@ export function makeSprites(scene: Phaser.Scene) {
     c.fillStyle = g; c.fillRect(0, 0, 8, 8);
   });
   make(scene, 'spark', 2, 2, (c) => { circle(c, 1, 1, 0.6, '#ffd070'); });
+  // #94 a drift in the lee of a shelter (wind from the east): its broad, steep end against the
+  // wall on the right, a long smooth back tapering off west, seen from above.
+  make(scene, 'snowdrift', 30, 16, (c) => {
+    const g = c.createLinearGradient(0, 0, 30, 0);
+    g.addColorStop(0, 'rgba(240,245,252,0)'); g.addColorStop(0.35, 'rgba(242,247,253,0.75)'); g.addColorStop(0.82, 'rgba(248,251,255,0.95)'); g.addColorStop(1, 'rgba(206,218,238,0.95)');
+    ellipse(c, 16, 11.2, 13.4, 3.6, 'rgba(146,166,204,0.38)'); // its shadow on the snow below it
+    c.beginPath();
+    c.moveTo(1, 8.5);
+    c.bezierCurveTo(8, 3.2, 20, 0.8, 28.6, 2.2);
+    c.bezierCurveTo(30, 6, 30, 10, 28.6, 13.8);
+    c.bezierCurveTo(20, 15.4, 8, 13.4, 1, 8.5);
+    c.fillStyle = g; c.fill();
+    // The shadowed face along the wall, and a soft crest line down its back.
+    ellipse(c, 27.6, 8, 1.6, 5.4, 'rgba(176,192,220,0.55)');
+    c.beginPath(); c.moveTo(4, 8.4); c.bezierCurveTo(12, 7.2, 20, 7, 26.5, 7.6);
+    c.strokeStyle = 'rgba(255,255,255,0.7)'; c.lineWidth = 0.7; c.stroke();
+  });
   make(scene, 'drip', 2, 3, (c) => { ellipse(c, 1, 1.6, 0.45, 0.75, 'rgba(170,200,235,0.9)'); });
   // A rain puddle on damp ground (#47): dark water with a sky sheen and a muddy rim.
   make(scene, 'puddle', 14, 8, (c) => {

@@ -42,6 +42,8 @@ export interface SpotOptions {
   hasTree?: (x: number, y: number) => boolean;
   /** Something built stands here: don't put an animal on top of it. */
   blocked?: (x: number, y: number) => boolean;
+  /** #92: a tree or bush standing on this tile (cover for an animal just behind it). */
+  cover?: (x: number, y: number) => boolean;
 }
 
 /**
@@ -73,9 +75,12 @@ export function spotFor(w: World, kind: CritterKind, px: number, py: number, sal
     // The eagle circles over you when there's no open water in view.
     return hab === 'air' ? { x: tx, y: ty - 2 } : null;
   }
-  // Animals on the ground stand in the open if they can, not hidden behind a trunk.
-  const open = hab === 'land' && o.hasTree ? list.filter((p) => !o.hasTree!(p.x, p.y) && !o.hasTree!(p.x, p.y + 1)) : list;
-  const pick = open.length ? open : list;
+  // #92: a moose or fox stops in cover: not on a trunk's tile, with a tree or bush one row in front
+  // of it (so the tilted view hides part of it). A hare sits out in the open if it can.
+  const clear = hab === 'land' && o.hasTree ? list.filter((p) => !o.hasTree!(p.x, p.y)) : list;
+  const covered = (kind === 'moose' || kind === 'fox') && o.cover ? clear.filter((p) => o.cover!(p.x, p.y + 1)) : [];
+  const open = hab === 'land' && o.hasTree ? clear.filter((p) => !o.hasTree!(p.x, p.y + 1)) : list;
+  const pick = covered.length ? covered : open.length ? open : clear.length ? clear : list;
   return pick[hash2(salt, pick.length) % pick.length];
 }
 

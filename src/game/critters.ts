@@ -31,6 +31,9 @@ interface Animal {
   /** Depth when perched (just in front of its tree). */
   perchDepth?: number;
   next: number; pose: number;
+  /** #92: the next idle move gives it away more (you've just stopped to look); a small step under way. */
+  big?: boolean;
+  step?: { from: number; to: number; t: number };
   /** Image scale. */
   sc: number;
 }
@@ -40,6 +43,8 @@ const ARRIVE: Record<CritterKind, number> = { moose: 3.4, fox: 1.8, hare: 1, loo
 const LEAVE: Record<CritterKind, number> = { moose: 4.5, fox: 2, hare: 1.4, loon: 0.9, otter: 1.2, eagle: 3.5, owl: 2.6 };
 /** Tiles each animal walks in from, and goes off to. */
 const REACH: Record<CritterKind, number> = { moose: 2.6, fox: 3, hare: 1.6, loon: 0, otter: 0.8, eagle: 13, owl: 5 };
+/** #92: what an animal can stand behind. */
+const COVER = new Set(['spruce', 'birch', 'snag', 'bush']);
 const AIR = 26; // world px an eagle circles above the ground
 /** Drawn a little larger than life next to you, so a moose stands taller than a person. */
 const SIZE: Record<CritterKind, number> = { moose: 1.3, fox: 1.1, hare: 1.2, loon: 1.1, otter: 1.1, eagle: 1, owl: 1.15 };
@@ -61,9 +66,17 @@ export class Critters {
     private treeAt: (x: number, y: number) => Phaser.GameObjects.Image | null,
     /** #77: an animal showing up, heard from where it is (tiles). */
     private heard?: (kind: CritterKind, x: number, y: number) => void,
+    /** #92: a twig snapping or brush moving under an animal that shifts in cover (tiles). */
+    private rustle?: (x: number, y: number) => void,
   ) {}
+  private wasWalking = false;
 
-  update(dt: number) {
+  /** `walking`: you're on the move (stop to look, and the next thing that moves gives itself away, #92). */
+  update(dt: number, walking = false) {
+    if (this.wasWalking && !walking) {
+      for (const a of this.animals) if (a.phase === 'idle' && (a.kind === 'moose' || a.kind === 'fox' || a.kind === 'hare')) { a.next = Math.min(a.next, 0.9 + Math.random() * 1.2); a.big = true; }
+    }
+    this.wasWalking = walking;
     this.sightings();
     for (const a of [...this.animals]) this.animate(a, dt);
     this.tracks();
@@ -87,6 +100,7 @@ export class Critters {
     const spot = spotFor(g.world, kind, s.x, s.y, hash2(g.world.seed, until), {
       blocked: (x, y) => built.has(g.idx(x, y)),
       hasTree: (x, y) => !!this.treeAt(x, y),
+      cover: (x, y) => g.inBounds(x, y) && (g.objIndex.get(g.idx(x, y)) ?? []).some((o) => COVER.has(o.type) && g.amountOf(o) > 0),
     });
     if (!spot) return;
     this.heard?.(kind, spot.x + 0.5, spot.y + 0.5);
@@ -157,7 +171,7 @@ export class Critters {
   /** Moose, fox and hare: walk in from the trees, stand and watch, then move off. */
   private walker(a: Animal, p: number, dt: number, px: number) {
     const img = a.img, reach = REACH[a.kind] * TS;
-    const moving = a.phase !== 'idle';
+    const moving = a.phase !== 'idle' || !!a.step;
     if (a.phase === 'arrive') {
       const e = ease(p);
       a.x = a.hx + a.dx * reach * (1 - e); a.y = a.hy + a.dy * reach * (1 - e);
@@ -172,7 +186,23 @@ export class Critters {
       img.setAlpha(1);
       img.setFlipX(px < a.x); // face you
       a.next -= dt;
-      if (a.next <= 0) { a.pose = 1 - a.pose; a.next = a.pose ? 1.4 + Math.random() : 2.5 + Math.random() * 3; }
+      if (a.next <= 0) {
+        // #92: still in cover it's hard to see; a head turn, an ear, now and then a step gives it away.
+        a.pose = 1 - a.pose;
+        const big = !!a.big;
+        a.big = false;
+        if (big || Math.random() < 0.3) {
+          a.step = { from: a.x, to: a.hx + (Math.random() < 0.5 ? -1 : 1) * (big ? 4 : 2.5), t: 0 };
+          this.rustle?.(a.x / TS, a.y / TS);
+        }
+        a.next = a.pose ? 1.4 + Math.random() : 2.5 + Math.random() * 3;
+      }
+      if (a.step) {
+        a.step.t += dt;
+        const k = Math.min(1, a.step.t / 0.45);
+        a.x = a.step.from + (a.step.to - a.step.from) * ease(k);
+        if (k >= 1) a.step = undefined;
+      }
     }
     let hop = 0;
     if (a.kind === 'moose') img.setTexture(moving ? `moose_walk${Math.floor(a.t * 3.2) % CRITTER_FRAMES}` : 'moose_stand');
@@ -366,6 +396,13 @@ export class Critters {
    * #67: the faces that breathe in the cold: a moose's or fox's nose (world px) while you can see it.
    * Art faces right; a flipped image faces left.
    */
+  /** #92: moose, fox and hare in view (feet, world px), so the cutaway round you doesn't uncover one standing further off. */
+  grounded(): { x: number; y: number }[] {
+    const out: { x: number; y: number }[] = [];
+    for (const a of this.animals) if ((a.kind === 'moose' || a.kind === 'fox' || a.kind === 'hare') && a.img.alpha >= 0.3) out.push({ x: a.img.x, y: a.img.y });
+    return out;
+  }
+
   mouths(): { id: string; x: number; y: number; dir: number; dy: number; big: number; depth: number }[] {
     const out = [];
     for (const a of this.animals) {

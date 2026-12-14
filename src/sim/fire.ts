@@ -86,7 +86,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
       g.gain('water', n); g.log(`+${n} L of clean water.`);
     }, (carried || byLake || snow) ? (g.count('water') >= 6 ? 'You can only carry 6 L' : coalsShort(Math.round((src === 'snow' ? 40 : 25) * slow))) : 'Fill your pot at the lake first'));
     // #39: spruce-needle tea keeps scurvy away all winter. Its own id, so the sick-stomach tea below replays unchanged.
-    out.push(g.act('tea-c', `Brew spruce-needle tea (1 L water, 2 boughs; vitamin C ${Math.round(g.s.survivor.vitC ?? 100)}%)`, Math.round(30 * slow), 1, () => {
+    out.push(g.act('tea-c', 'Brew spruce-needle tea (1 L water, 2 boughs)', Math.round(30 * slow), 1, () => {
       g.spend({ water: 1, bough: 2 });
       MEDICAL.usedRemedy(g, 'tea-c');
       g.vitamin(B.VITC_TEA);

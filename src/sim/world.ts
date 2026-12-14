@@ -41,6 +41,29 @@ export interface World {
   tiles: Uint8Array;
   objects: WorldObject[];
   drops: { x: number; y: number }[];
+  /**
+   * #90: how high the land stands, in steps (0 = water level .. HEIGHT_STEPS). Kept from world
+   * generation for drawing banks, ledges and the view from high ground; no rule reads it, and it
+   * draws no random numbers, so tiles and objects are exactly as before.
+   */
+  heights?: Uint8Array;
+}
+
+/** #90: steps of land height above the water. */
+export const HEIGHT_STEPS = 6;
+
+/** #90: land height in steps from the generator's elevation: water 0, rock a step proud of the land round it. */
+function heightsOf(elev: Float32Array, tiles: Uint8Array, waterT: number, top: number): Uint8Array {
+  const out = new Uint8Array(tiles.length);
+  const span = Math.max(1e-6, top - waterT);
+  for (let i = 0; i < tiles.length; i++) {
+    const t = tiles[i] as Tile;
+    if (t === Tile.Deep || t === Tile.Water) continue;
+    const step = Math.max(1, Math.min(HEIGHT_STEPS - 1, 1 + Math.floor(((elev[i] - waterT) / span) * (HEIGHT_STEPS - 1))));
+    // A creek cuts a step down into the land; bare rock stands a step up as a ledge.
+    out[i] = t === Tile.Creek ? Math.max(1, step - 1) : t === Tile.Rock ? Math.min(HEIGHT_STEPS, step + 1) : step;
+  }
+  return out;
 }
 
 /** Tile index in a world of width `w`. */
@@ -140,7 +163,7 @@ function legacyWorld(seed: number): World {
   const drops = legacyDrops(tiles, W, H, seed, objects);
   // Clear objects off the drop tiles.
   const dropSet = new Set(drops.map((d) => idx(d.x, d.y)));
-  return { seed, gen: 1, w: W, h: H, tiles, objects: objects.filter((o) => !dropSet.has(idx(o.x, o.y))), drops };
+  return { seed, gen: 1, w: W, h: H, tiles, objects: objects.filter((o) => !dropSet.has(idx(o.x, o.y))), drops, heights: heightsOf(elev, tiles, waterT, q(0.99)) };
 }
 
 function nearType(tiles: Uint8Array, W: number, H: number, x: number, y: number, t: Tile, r = 1): boolean {
@@ -362,7 +385,7 @@ function wildWorld(seed: number): World {
   }
   const drops = wildDrops(tiles, W, H, seed, objects);
   const dropSet = new Set(drops.map((p) => idx(p.x, p.y)));
-  return { seed, gen: 2, w: W, h: H, tiles, objects: objects.filter((o) => !dropSet.has(idx(o.x, o.y))), drops };
+  return { seed, gen: 2, w: W, h: H, tiles, objects: objects.filter((o) => !dropSet.has(idx(o.x, o.y))), drops, heights: heightsOf(elev, tiles, waterT, q(0.99)) };
 }
 
 /** Drops (#41, #42): plenty of timber, firewood and food nearby, water close, and a good place to build within 12 tiles. */

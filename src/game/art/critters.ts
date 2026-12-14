@@ -310,6 +310,27 @@ function sbirdPerch(c: Ctx, turned: boolean) {
   if (!turned) { circle(c, hx + 0.5, 1.9, 0.18, '#000000'); poly(c, [[hx + 1, 2], [hx + 1.6, 2.15], [hx + 1, 2.3]], '#1e1e1e'); }
 }
 
+// ---------------------------------------------------------------- A bear at the edge of the light (#93)
+
+/** Only ever seen as a dark bulk beyond the firelight: no detail, just its shape. Faces right. */
+function bearShape(c: Ctx) {
+  const ink = sideLit(c, 4, 30, '#1b1714', '#070605', '#100d0b');
+  for (const [x, top] of [[8.6, 13], [11.6, 13.4], [18.4, 13], [21.4, 13.6]] as const) rrect(c, x - 1.4, top, 2.8, 19.8 - top, 1, '#0b0908');
+  ellipse(c, 7.6, 10.8, 5.2, 5, ink); // rump
+  ellipse(c, 14, 11.6, 9.4, 5.8, ink); // barrel
+  ellipse(c, 19.2, 8.4, 4.6, 3.8, ink); // shoulder hump
+  ellipse(c, 24.6, 10.8, 3.6, 3, ink); // head, a little low
+  ellipse(c, 27.8, 11.9, 1.9, 1.3, '#0b0908'); // snout
+  circle(c, 23.4, 7.9, 1, '#0b0908'); circle(c, 25.4, 8.1, 0.9, '#0b0908'); // ears
+}
+
+/** Eyeshine: a tiny soft point, tinted when drawn. */
+function eyeshine(c: Ctx) {
+  const g = c.createRadialGradient(1, 1, 0, 1, 1, 1);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.45, 'rgba(255,255,255,0.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  circle(c, 1, 1, 1, g);
+}
+
 export function makeCritterSprites(scene: Phaser.Scene) {
   for (let f = 0; f < CRITTER_FRAMES; f++) {
     make(scene, `moose_walk${f}`, 32, 28, (c) => moose(c, f, false));
@@ -330,6 +351,8 @@ export function makeCritterSprites(scene: Phaser.Scene) {
   make(scene, 'bird_print', 3.2, 3.6, birdPrint);
   make(scene, 'roost', 8, 4.4, roost);
   make(scene, 'moose_stand', 32, 28, (c) => moose(c, 0, true));
+  make(scene, 'bear_shape', 30, 20, bearShape);
+  make(scene, 'eyeshine', 2, 2, eyeshine);
   make(scene, 'fox_stand', 20, 13, (c) => fox(c, 0, 'stand'));
   make(scene, 'fox_look', 20, 13, (c) => fox(c, 0, 'look'));
   make(scene, 'hare_sit', 12, 11, (c) => hare(c, 0));

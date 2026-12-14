@@ -179,6 +179,18 @@ describe('#84 words, not numbers', () => {
     const labels = g.fireActions(g.s.structures.at(-1)!).map((a) => a.label);
     expect(labels).toEqual(expect.arrayContaining(['Add a log to the fire', 'Bank the fire with 3 logs for the night', 'Add sticks to the fire']));
   });
+
+  it('#101: no fire label shows a percent of your body (spruce tea had your vitamin C)', () => {
+    const g = new Game(newGame('labels101', 0, STRATEGY_KITS.fisher));
+    g.s.inv.log = 5; g.s.inv.stick = 5; g.s.inv.water = 2; g.s.inv.bough = 4;
+    g.s.structures.push({ id: 7, type: 'campfire', x: g.tx, y: g.ty, progress: 15, built: true, fuel: 200, lastCheck: 0 } as never);
+    for (const vitC of [100, 42, 7]) {
+      g.s.survivor.vitC = vitC;
+      const labels = g.fireActions(g.s.structures.at(-1)!).map((a) => a.label);
+      expect(labels).toContain('Brew spruce-needle tea (1 L water, 2 boughs)');
+      for (const l of labels) expect(l, l).not.toMatch(/\d+ ?%/);
+    }
+  });
 });
 
 describe('#84 cues by ear', () => {

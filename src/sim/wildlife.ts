@@ -307,9 +307,28 @@ export function perishableKcal(inv: Record<string, number>): number {
   return PERISHABLE.reduce((a, k) => a + (inv[k] ?? 0), 0);
 }
 
+/** What a bear smells round you: fresh food you hold, and half a kill left within 10 tiles. */
+export function bearSmell(g: Game, cc = g.s.carcass): number {
+  const nearKill = cc && Math.hypot(cc.x - g.s.x, cc.y - g.s.y) < 10 ? cc.kcal * 0.5 : 0;
+  return perishableKcal(g.s.inv) + nearKill;
+}
+
+/**
+ * #93: could a bear come tonight? Before its den (day 26), drawn by enough smell, with no cache in
+ * reach and no harmonica this evening. Only the conditions, never the roll: the renderer reads it
+ * to show a shape at the treeline, and the night check rolls on top of it. `cc` is the kill as the
+ * night found it (scavengers may have just finished it).
+ */
+export function bearDrawn(g: Game, cc = g.s.carcass): boolean {
+  if (g.day >= 26) return false;
+  const cache = g.s.structures.some((st) => st.type === 'cache' && st.built && Math.hypot(st.x + 0.5 - g.s.x, st.y + 0.5 - g.s.y) <= B.CACHE_REACH);
+  // The harmonica by the fire this evening keeps it off.
+  const music = g.s.musicAt !== undefined && g.s.minute - g.s.musicAt < B.MUSIC_BEAR_MIN;
+  return bearSmell(g, cc) > 700 && !cache && !music;
+}
+
 export function nightEvents(g: Game) {
   const day = g.day;
-  const perishable = perishableKcal(g.s.inv);
   // A cache only guards the food if it's near where you spend the night.
   const cache = g.s.structures.find((st) => st.type === 'cache' && st.built && Math.hypot(st.x + 0.5 - g.s.x, st.y + 0.5 - g.s.y) <= B.CACHE_REACH);
   // Energy bars are sealed in foil: the mice can't get at them.
@@ -329,11 +348,7 @@ export function nightEvents(g: Game) {
     g.onStructures?.();
   }
   // The bear follows its nose: the more fresh meat and fish around camp, the likelier a visit.
-  const nearKill = cc && Math.hypot(cc.x - g.s.x, cc.y - g.s.y) < 10 ? cc.kcal * 0.5 : 0;
-  const smell = perishable + nearKill;
-  // The harmonica by the fire this evening keeps it off.
-  const music = g.s.musicAt !== undefined && g.s.minute - g.s.musicAt < B.MUSIC_BEAR_MIN;
-  if (day < 26 && smell > 700 && !cache && !music && g.rng.chance(Math.min(0.35, 0.04 + smell / 15000))) {
+  if (bearDrawn(g, cc) && g.rng.chance(Math.min(0.35, 0.04 + bearSmell(g, cc) / 15000))) {
     const fire = g.s.structures.some((st) => st.type === 'campfire' && st.fuel > 0 && Math.hypot(st.x - g.s.x, st.y - g.s.y) < 4);
     if (!fire && g.rng.chance(0.12)) {
       g.leave('evac', 'A bear came into camp after your food and charged. You hit the SOS button.');

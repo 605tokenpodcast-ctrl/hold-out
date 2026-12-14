@@ -57,10 +57,16 @@ export function attractors(g: Game, cached: boolean): Bait[] {
 function stillThere(g: Game, r: Raider, cached: boolean): boolean {
   if (r.target === 'snare') { const st = g.s.structures.find((x) => x.id === r.id); return !!st && staleSnare(g, st); }
   if (r.target === 'food') return !cached && freshKcal(g.s.inv) >= B.RAIDER_FRESH_MIN;
-  return !!g.s.carcass;
+  // #102: the kill it found, not whatever kill you have now: a new one gets its own sign first.
+  const c = g.s.carcass;
+  return !!c && c.x === r.x && c.y === r.y;
 }
 
-const where = (g: Game, r: Raider) => r.target === 'snare' ? 'snare' : r.target === 'food' ? 'camp' : (g.s.carcass?.kind ?? 'kill');
+const where = (g: Game, r: Raider) => {
+  if (r.target !== 'carcass') return r.target === 'snare' ? 'snare' : 'camp';
+  const c = g.s.carcass;
+  return c && c.x === r.x && c.y === r.y ? c.kind : 'old kill';
+};
 
 /** Sign in the night: what you hear, and what you find in the morning. No numbers. */
 function signLine(g: Game, r: Raider, first: boolean): string {

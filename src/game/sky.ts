@@ -17,7 +17,8 @@ import { lift } from './view';
 /** What's under a world point for the night's glints: nothing to see (0), snow (1) or open water (2). */
 export type GlintGround = (wx: number, wy: number) => 0 | 1 | 2;
 
-export interface Light { x: number; y: number; r: number; color: [number, number, number]; a: number }
+/** A light in world px. `ry`: its height when it isn't a round pool on the ground (#94: firelight up the side of a trunk). */
+export interface Light { x: number; y: number; r: number; color: [number, number, number]; a: number; ry?: number }
 export interface SkyState {
   dark: number;
   weather: Weather;
@@ -173,7 +174,7 @@ export class Sky {
     const { kx, ky } = this.scaleOf(4); // world px -> light-map px
     c.globalCompositeOperation = 'lighter';
     for (const L of st.lights) {
-      const x = (L.x - wv.x) * kx, y = (L.y - wv.y) * ky, rx = L.r * kx, ry = L.r * ky;
+      const x = (L.x - wv.x) * kx, y = (L.y - wv.y) * ky, rx = L.r * kx, ry = (L.ry ?? L.r) * ky;
       if (x < -rx || y < -ry || x > w + rx || y > h + ry) continue;
       const a = L.a * Math.min(1, d * 1.3), rgb = `${L.color[0]},${L.color[1]},${L.color[2]}`;
       this.pool(c, x, y, rx, ry, [[0, `rgba(${rgb},${a})`], [0.45, `rgba(${rgb},${a * 0.45})`], [1, `rgba(${rgb},0)`]]);
