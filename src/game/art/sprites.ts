@@ -915,6 +915,13 @@ export function makeSprites(scene: Phaser.Scene) {
     g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(0.6, 'rgba(255,255,255,0.4)'); g.addColorStop(1, 'rgba(255,255,255,0)');
     c.fillStyle = g; c.fillRect(0, 0, 8, 8);
   });
+  // #67 a breath in the cold: a white core with a faint cool rim, so it reads against snow as well as a parka.
+  make(scene, 'breath', 8, 8, (c) => {
+    const g = c.createRadialGradient(4, 4, 0, 4, 4, 4);
+    g.addColorStop(0, 'rgba(255,255,255,0.95)'); g.addColorStop(0.45, 'rgba(236,242,250,0.72)');
+    g.addColorStop(0.75, 'rgba(140,158,186,0.45)'); g.addColorStop(1, 'rgba(140,158,186,0)');
+    c.fillStyle = g; c.fillRect(0, 0, 8, 8);
+  });
   make(scene, 'spark', 2, 2, (c) => { circle(c, 1, 1, 0.6, '#ffd070'); });
   make(scene, 'drip', 2, 3, (c) => { ellipse(c, 1, 1.6, 0.45, 0.75, 'rgba(170,200,235,0.9)'); });
   // A rain puddle on damp ground (#47): dark water with a sky sheen and a muddy rim.

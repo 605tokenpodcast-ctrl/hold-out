@@ -27,6 +27,9 @@ import { sound } from '../ui/sound';
 import { surfaceAt } from '../ui/sound-mix';
 import { SIGHT_CALL } from '../ui/ambience';
 import { CampRobbers } from './scavengers';
+import { Songbirds } from './songbirdLayer';
+import { Breath, type Mouth } from './breathLayer';
+import { rimeAt, rimeTint } from './cold-look';
 import { LATE_GAME_DAY } from '../sim/balance';
 import { carcassStage } from './camp-birds';
 
@@ -39,6 +42,9 @@ interface Fire {
   tier: FireTier; look: FireLook; sparks: Phaser.GameObjects.Particles.ParticleEmitter | null;
 }
 const SHELTERS = ['leanto', 'debris', 'aframe', 'cabin'];
+
+/** #67: what hoarfrost grows on. */
+const FROSTS = new Set(['spruce', 'birch', 'snag', 'bush', 'cattail', 'deadfall']);
 
 export class WorldScene extends Phaser.Scene {
   game2!: Game;
@@ -80,6 +86,9 @@ export class WorldScene extends Phaser.Scene {
   private sky!: Sky;
   private critters!: Critters;
   private robbers!: CampRobbers;
+  private songbirds!: Songbirds;
+  private breath!: Breath;
+  private rimeKey = '';
   private cues!: SiteCues;
   private water!: WaterFx;
   /** Wind exposure per tile, the sim's own measure (#42): windswept trees and weather show it (#47). */
@@ -138,9 +147,11 @@ export class WorldScene extends Phaser.Scene {
     this.critters = new Critters(this, g, (x, y) => this.treeAt(x, y), (kind, x, y) => sound.call(SIGHT_CALL[kind], { x, y }));
     this.cues = new SiteCues(this, g);
     this.robbers = new CampRobbers(this, g, (x, y) => this.treeAt(x, y));
+    this.songbirds = new Songbirds(this, g, (x, y) => this.treeAt(x, y), (x, y) => sound.call('flush', { x, y }));
+    this.breath = new Breath(this);
     this.water = new WaterFx(this, g, () => this.exposureHere());
     this.trail = new TrailLayer(this, g.s.seed, `${g.s.seedText}|${g.s.slot}`, g.s.minute);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.critters.destroy(); this.robbers.destroy(); this.cues.destroy(); this.water.destroy(); this.trail.destroy(); });
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.critters.destroy(); this.robbers.destroy(); this.songbirds.destroy(); this.breath.destroy(); this.cues.destroy(); this.water.destroy(); this.trail.destroy(); });
 
     this.player = this.add.image(g.s.x * TS, g.s.y * TS, 'surv_down0').setOrigin(0.5, 1).setScale(1 / OBJ_ART);
     const cam = this.cameras.main;
@@ -439,6 +450,36 @@ export class WorldScene extends Phaser.Scene {
     tick();
   }
 
+  /** #67: where your breath comes from: your face, by the way you're facing (or turned to your work). */
+  private myMouth(): Mouth {
+    const p = this.player, d = p.depth;
+    const side = (dir: number): Mouth => ({ id: 'you', x: p.x + dir * 4, y: p.y - 17, dir, dy: 0, big: 1, depth: d + 1 });
+    if (this.work) return side(this.work.left ? -1 : 1);
+    if (this.facing === 'side') return side(p.flipX ? -1 : 1);
+    if (this.facing === 'up') return { id: 'you', x: p.x, y: p.y - 19, dir: 0, dy: -1, big: 1, depth: d - 1 };
+    return { id: 'you', x: p.x, y: p.y - 16, dir: 0, dy: 1, big: 1, depth: d + 1 };
+  }
+
+  /**
+   * #67 hoarfrost: on the trees in view, a screen tint that lifts their dark greens and browns to a
+   * frosted blue-grey, as thick as the night was cold, gone by midday. Re-applied as the view moves.
+   */
+  private frostTrees() {
+    const g = this.game2;
+    const r = Math.round(rimeAt(g.s.seed, g.day, g.hour) * 20) / 20;
+    const key = `${r}|${this.view.key}`;
+    if (key === this.rimeKey) return;
+    this.rimeKey = key;
+    const tint = rimeTint(r);
+    for (const o of g.world.objects) {
+      if (!FROSTS.has(o.type) || !this.inView(o)) continue;
+      const img = this.objImages.get(o.id);
+      if (!img) continue;
+      if (r > 0) img.setTint(tint).setTintMode(Phaser.TintModes.SCREEN);
+      else if (img.tintMode !== Phaser.TintModes.MULTIPLY) img.clearTint();
+    }
+  }
+
   /** A standing tree on this tile (an owl's perch), if one is there. */
   private treeAt(x: number, y: number): Phaser.GameObjects.Image | null {
     const g = this.game2;
@@ -523,10 +564,14 @@ export class WorldScene extends Phaser.Scene {
       const real = Math.min(deltaMs, 500) / 1000;
       this.critters.update(real);
       this.robbers.update(real);
+      this.songbirds.update(real, dark);
+      // #67: breath in the cold, and hoarfrost on the trees after a bitter clear night.
+      this.breath.update(real, g.air, this.work ? 'work' : this.walking ? 'walk' : 'rest', g.s.exit ? this.critters.mouths() : [this.myMouth(), ...this.critters.mouths()]);
+      this.frostTrees();
       this.swaySnags();
       this.cues.update(real);
       this.water.update(real);
-    }
+    } else this.songbirds.watch();
     if (this.inside && (!this.enterable() || this.enterable()!.id !== this.inside.id)) this.leaveShelter();
     if (this.busy && this.work && !this.inside) this.animateWork();
     if (g.s.exit || this.busy || this.ui.paused()) return;

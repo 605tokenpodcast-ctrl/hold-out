@@ -244,6 +244,44 @@ function bearPaw(c: Ctx) {
   for (let i = 0; i < 5; i++) circle(c, 1.2 + i * 1.15, 1.8 - Math.sin((i / 4) * Math.PI) * 0.7, 0.62, '#ffffff');
 }
 
+/** #64: a snowshoe hare's bound: the big hind feet land side by side ahead of the two small front feet. Travel is up. */
+function harePrints(c: Ctx) {
+  ellipse(c, 1.4, 2, 0.9, 1.8, '#ffffff'); ellipse(c, 3.8, 2, 0.9, 1.8, '#ffffff'); // hind, splayed wide
+  ellipse(c, 2.5, 4.9, 0.55, 0.7, '#ffffff'); ellipse(c, 2.7, 6.3, 0.55, 0.7, '#ffffff'); // front, one behind the other
+}
+/** #64: a grouse's or ptarmigan's 3-toed print. Travel is up. */
+function birdPrint(c: Ctx) {
+  line(c, [[1.6, 3.2], [1.6, 0.4]], '#ffffff', 0.45);
+  line(c, [[1.6, 3.2], [0.3, 1.2]], '#ffffff', 0.45);
+  line(c, [[1.6, 3.2], [2.9, 1.2]], '#ffffff', 0.45);
+}
+/** #64: where a bird dived into the snow to roost: a soft hollow with wingtip brushes either side. */
+function roost(c: Ctx) {
+  ellipse(c, 4, 2.4, 2.2, 1.5, '#ffffff');
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) line(c, [[4 + s * 2.4, 1.4 + i * 0.7], [4 + s * (3.4 + i * 0.2), 1 + i * 0.9]], '#ffffff', 0.3);
+}
+
+/** #65: a small songbird in flight from above, heading right; up: wings raised. */
+function sbirdFly(c: Ctx, up: boolean) {
+  const cy = 3.5, half = up ? 1.6 : 3.2;
+  for (const s of [-1, 1]) poly(c, [[2.6, cy + s * 0.5], [3.4, cy + s * half], [4.6, cy + s * (half - 0.4)], [4.4, cy + s * 0.6]], '#5a5048');
+  poly(c, [[0.4, cy - 0.7], [2, cy - 0.4], [2, cy + 0.4], [0.4, cy + 0.7]], '#4a423c');
+  ellipse(c, 3.4, cy, 1.8, 0.9, '#6e645a');
+  circle(c, 5.4, cy, 0.8, '#2a2622');
+}
+/** #65: a chickadee perched, side on, facing right: black cap and bib, white cheek, grey back, buff flanks. */
+function sbirdPerch(c: Ctx, turned: boolean) {
+  line(c, [[2.4, 4.6], [2.2, 5.4]], '#2a2622', 0.3); line(c, [[3, 4.6], [3.2, 5.4]], '#2a2622', 0.3);
+  poly(c, [[0.2, 2.8], [1.4, 3.2], [1.4, 3.9], [0, 3.6]], '#6a6e72'); // tail
+  ellipse(c, 2.6, 3.6, 1.6, 1.2, sideLit(c, 1, 4, '#9aa0a4', '#5e6266'));
+  ellipse(c, 3, 4.1, 1.1, 0.6, '#d8c4a0'); // buff flank
+  const hx = turned ? 3.6 : 4;
+  circle(c, hx, 2.2, 1.05, '#f2f2ee');
+  poly(c, [[hx - 1, 2], [hx - 0.6, 1.1], [hx + 0.8, 1.1], [hx + 1, 1.9]], '#161616'); // cap
+  poly(c, [[hx - 0.1, 2.7], [hx + 0.7, 2.6], [hx + 0.3, 3.3]], '#161616'); // bib
+  if (!turned) { circle(c, hx + 0.5, 1.9, 0.18, '#000000'); poly(c, [[hx + 1, 2], [hx + 1.6, 2.15], [hx + 1, 2.3]], '#1e1e1e'); }
+}
+
 export function makeCritterSprites(scene: Phaser.Scene) {
   for (let f = 0; f < CRITTER_FRAMES; f++) {
     make(scene, `moose_walk${f}`, 32, 28, (c) => moose(c, f, false));
@@ -256,6 +294,13 @@ export function makeCritterSprites(scene: Phaser.Scene) {
   make(scene, 'jay', 11, 8, (c) => jay(c, false));
   make(scene, 'jay_hop', 11, 8, (c) => jay(c, true));
   make(scene, 'paw_canid', 5, 4, canidPaw);
+  make(scene, 'sbird_fly0', 6.4, 7, (c) => sbirdFly(c, false));
+  make(scene, 'sbird_fly1', 6.4, 7, (c) => sbirdFly(c, true));
+  make(scene, 'sbird', 5.8, 5.6, (c) => sbirdPerch(c, false));
+  make(scene, 'sbird_turn', 5.8, 5.6, (c) => sbirdPerch(c, true));
+  make(scene, 'hare_print', 5.2, 7.2, harePrints);
+  make(scene, 'bird_print', 3.2, 3.6, birdPrint);
+  make(scene, 'roost', 8, 4.4, roost);
   make(scene, 'moose_stand', 32, 28, (c) => moose(c, 0, true));
   make(scene, 'fox_stand', 20, 13, (c) => fox(c, 0, 'stand'));
   make(scene, 'fox_look', 20, 13, (c) => fox(c, 0, 'look'));

@@ -141,3 +141,79 @@ export function raidTrail(w: World, cx: number, cy: number, salt: number): Print
   }
   return prints;
 }
+
+// ---------------------------------------------------------------- #64 Small-game sign in the snow
+
+const COVER = new Set<number>([Tile.Forest, Tile.Bog]);
+const BIRD_GROUND = new Set<number>([Tile.Forest, Tile.Meadow, Tile.Bog]);
+
+/** Share of good-cover chunks with a hare run in them. */
+export const HARE_SHARE = 0.35;
+
+/** Does this fog chunk (top-left cx0, cy0) have a hare run? Only where there's cover: forest or bog, never open meadow. */
+export function hareChunk(w: World, seed: number, chunk: number, cx0: number, cy0: number, size: number): boolean {
+  let cover = 0;
+  for (let y = cy0; y < cy0 + size; y++) for (let x = cx0; x < cx0 + size; x++) if (COVER.has(tileAt(w, x, y))) cover++;
+  if (cover < size * size * 0.4) return false;
+  return hash2(hash2(seed, 0x4a3e), chunk) / 4294967296 < HARE_SHARE;
+}
+
+/**
+ * A hare run through a chunk: the same path used night after night, so the 4-print groups lie
+ * packed along it in two passes, a little apart. Only on forest and bog tiles. rot points the
+ * group along the way the hare went.
+ */
+export function hareRun(w: World, cx0: number, cy0: number, size: number, salt: number): Print[] {
+  const r = stream(salt);
+  const ang = r() * Math.PI * 2;
+  const mx = (cx0 + size / 2) * TS, my = (cy0 + size / 2) * TS;
+  const half = (size / 2 + 0.5) * TS;
+  const wig = 0.6 + r() * 0.6, ph = r() * 6;
+  const out: Print[] = [];
+  for (let pass = 0; pass < 2; pass++) {
+    const dir = pass ? Math.PI : 0, side = pass ? 1.3 : -1.3, start = pass ? 4 : 0;
+    for (let d = -half + start; d <= half; d += 8.5) {
+      const bendA = ang + Math.sin(d / TS * wig + ph) * 0.45;
+      const off = Math.sin(d / TS * wig + ph) * 5;
+      const x = mx + Math.cos(ang) * d + Math.cos(ang + Math.PI / 2) * (off + side);
+      const y = my + Math.sin(ang) * d + Math.sin(ang + Math.PI / 2) * (off + side);
+      if (!COVER.has(tileAt(w, Math.floor(x / TS), Math.floor(y / TS)))) continue;
+      out.push({ x, y, rot: bendA + dir + Math.PI / 2 });
+    }
+  }
+  return out;
+}
+
+/** Share of chunks with grouse or ptarmigan sign once deep winter sets in (day 26 on). */
+export const BIRD_SIGN_SHARE = 0.25;
+
+export function birdSignChunk(seed: number, chunk: number): boolean {
+  return hash2(hash2(seed, 0xb12d), chunk) / 4294967296 < BIRD_SIGN_SHARE;
+}
+
+/**
+ * Grouse or ptarmigan sign: a short wandering line of 3-toed prints ending where the bird dived
+ * into the snow to roost (the last entry, kind 'roost'). Forest, meadow and bog only.
+ */
+export function birdSign(w: World, cx0: number, cy0: number, size: number, salt: number, open?: (tx: number, ty: number) => boolean): (Print & { roost?: boolean })[] {
+  const r = stream(salt);
+  let x = (cx0 + 0.5 + r() * (size - 1)) * TS, y = (cy0 + 0.5 + r() * (size - 1)) * TS;
+  let a = r() * Math.PI * 2;
+  const out: (Print & { roost?: boolean })[] = [];
+  const n = 8 + Math.floor(r() * 6);
+  // The prints wander on, then end at the roost hollow; if a tree's crown would hide it, the bird
+  // walks a few steps more to open snow (and with none in reach there are only the prints).
+  for (let i = 0; i < n + 8; i++) {
+    if (i >= n) {
+      const rx = x + Math.cos(a) * 4, ry = y + Math.sin(a) * 4;
+      if (!open || open(Math.floor(rx / TS), Math.floor(ry / TS))) { out.push({ x: rx, y: ry, rot: a + Math.PI / 2, roost: true }); return out; }
+    }
+    a += (r() - 0.5) * 0.7;
+    x += Math.cos(a) * 3.2; y += Math.sin(a) * 3.2;
+    const side = i % 2 ? 0.9 : -0.9;
+    const px = x + Math.cos(a + Math.PI / 2) * side, py = y + Math.sin(a + Math.PI / 2) * side;
+    if (!BIRD_GROUND.has(tileAt(w, Math.floor(px / TS), Math.floor(py / TS)))) return out;
+    out.push({ x: px, y: py, rot: a + Math.PI / 2 });
+  }
+  return out;
+}

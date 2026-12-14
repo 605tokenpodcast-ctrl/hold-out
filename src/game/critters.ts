@@ -11,7 +11,7 @@ import { hash2 } from '../sim/rng';
 import { TS } from './textures';
 import { OBJ_ART } from './art/sprites';
 import { CRITTER_FRAMES } from './art/critters';
-import { HABITAT, spotFor, trackTrail, trackKind, raidTrail, isWet, type CritterKind, type Print } from './critter-spots';
+import { HABITAT, spotFor, trackTrail, trackKind, raidTrail, isWet, hareChunk, hareRun, birdSignChunk, birdSign, type CritterKind, type Print } from './critter-spots';
 
 type Phase = 'arrive' | 'idle' | 'leave';
 interface Animal {
@@ -286,10 +286,11 @@ export class Critters {
     const ccx = Math.floor(s.x / FOG_CHUNK), ccy = Math.floor(s.y / FOG_CHUNK);
     const raid = this.raid();
     const snow = snowCover(day);
-    const check = `${ccx},${ccy},${day},${raid?.key ?? ''},${snow > 0.25 ? 1 : 0}`;
+    const deep = snow > 0.25, winter = day >= 26;
+    const check = `${ccx},${ccy},${day},${raid?.key ?? ''},${deep ? 1 : 0}`;
     if (check === this.trailCheck) return;
     this.trailCheck = check;
-    const want = new Map<string, () => { tex: string; prints: Print[] }>();
+    const want = new Map<string, () => { tex: string; prints: (Print & { roost?: boolean })[] }>();
     const R = 3, cw = Math.ceil(g.world.w / FOG_CHUNK), chh = Math.ceil(g.world.h / FOG_CHUNK);
     for (let cy = ccy - R; cy <= ccy + R; cy++) for (let cx = ccx - R; cx <= ccx + R; cx++) {
       if (cx < 0 || cy < 0 || cx >= cw || cy >= chh) continue;
@@ -301,6 +302,16 @@ export class Critters {
         return { tex: kind === 'moose' ? 'hoof_big' : 'hoof', prints: trackTrail(g.world, cx * FOG_CHUNK, cy * FOG_CHUNK, FOG_CHUNK, hash2(hash2(s.seed, chunk), pair), kind) };
       });
     }
+    // #64: once snow lies, hare runs in good snare cover (the snare odds' "runs you can see"),
+    // and from day 26 grouse and ptarmigan sign with a snow roost. Not tied to the big-game tracks.
+    // Open snow for a roost: no tree on the tile, nor one just below whose crown would cover it.
+    const open = (x: number, y: number) => !this.treeAt(x, y) && !this.treeAt(x, y + 1) && !this.treeAt(x, y + 2);
+    if (deep) for (let cy = ccy - R; cy <= ccy + R; cy++) for (let cx = ccx - R; cx <= ccx + R; cx++) {
+      if (cx < 0 || cy < 0 || cx >= cw || cy >= chh) continue;
+      const chunk = cy * cw + cx, x0 = cx * FOG_CHUNK, y0 = cy * FOG_CHUNK;
+      if (hareChunk(g.world, s.seed, chunk, x0, y0, FOG_CHUNK)) want.set(`h${chunk}`, () => ({ tex: 'hare_print', prints: hareRun(g.world, x0, y0, FOG_CHUNK, hash2(s.seed ^ 0x4a3e, chunk)) }));
+      if (winter && birdSignChunk(s.seed, chunk)) want.set(`b${chunk}`, () => ({ tex: 'bird_print', prints: birdSign(g.world, x0, y0, FOG_CHUNK, hash2(s.seed ^ 0xb12d, chunk), open) }));
+    }
     if (raid) want.set(raid.key, () => ({ tex: 'paw_bear', prints: raidTrail(g.world, raid.x, raid.y, raid.minute) }));
     for (const [k, imgs] of this.trails) if (!want.has(k)) { for (const i of imgs) i.destroy(); this.trails.delete(k); }
     const tint = snow > 0.25 ? 0x5c6f90 : 0x241a10, alpha = snow > 0.25 ? 0.55 : 0.45;
@@ -308,7 +319,7 @@ export class Critters {
       const old = this.trails.get(k);
       if (old) { for (const i of old) i.setTint(tint).setAlpha(alpha); continue; }
       const { tex, prints } = make();
-      this.trails.set(k, prints.map((p) => this.scene.add.image(p.x, p.y, tex).setRotation(p.rot).setScale(1 / OBJ_ART).setTint(tint).setAlpha(alpha).setDepth(-3)));
+      this.trails.set(k, prints.map((p) => this.scene.add.image(p.x, p.y, p.roost ? 'roost' : tex).setRotation(p.rot).setScale(1 / OBJ_ART).setTint(tint).setAlpha(alpha).setDepth(-3)));
     }
   }
 
@@ -329,6 +340,25 @@ export class Critters {
       if (d < bd) { bd = d; best = st; }
     }
     return best ? { key: `bear${e.minute}`, x: best.x, y: best.y, minute: e.minute } : null;
+  }
+
+  /**
+   * #67: the faces that breathe in the cold: a moose's or fox's nose (world px) while you can see it.
+   * Art faces right; a flipped image faces left.
+   */
+  mouths(): { id: string; x: number; y: number; dir: number; dy: number; big: number; depth: number }[] {
+    const out = [];
+    for (const a of this.animals) {
+      if ((a.kind !== 'moose' && a.kind !== 'fox') || a.img.alpha < 0.3) continue;
+      const img = a.img, dir = img.flipX ? -1 : 1;
+      const look = img.texture.key === 'fox_look';
+      const [fx, fy] = a.kind === 'moose' ? [0.44, -0.41] : look ? [0.28, -0.47] : [0.45, -0.55];
+      out.push({
+        id: `${a.kind}${this.animals.indexOf(a)}`, x: img.x + dir * fx * img.displayWidth, y: img.y + fy * img.displayHeight,
+        dir: look ? 0 : dir, dy: look ? 1 : 0, big: a.kind === 'moose' ? 2.2 : 0.8, depth: img.depth + 1,
+      });
+    }
+    return out;
   }
 
   destroy() {

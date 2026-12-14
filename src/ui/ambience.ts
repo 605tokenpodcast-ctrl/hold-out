@@ -150,7 +150,9 @@ export const isSmallBird = (a: Amb) => SMALL_BIRDS.includes(a);
 
 export type Call = 'owl' | 'eagle' | 'fox' | 'tremolo' | 'otter' | 'moose' | 'hare' | 'grunt' | 'cow' | 'snort' | 'brush'
   // #82: round a smelly camp at night, and at a kill
-  | 'huff' | 'snap' | 'yip' | 'wolfyip';
+  | 'huff' | 'snap' | 'yip' | 'wolfyip'
+  // #65: small birds bursting out of the trees at a loud noise
+  | 'flush';
 
 /** Each kind of sighting has its own voice when it shows up. */
 export const SIGHT_CALL: Record<'moose' | 'fox' | 'hare' | 'loon' | 'otter' | 'eagle' | 'owl', Call> = {

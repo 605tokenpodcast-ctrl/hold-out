@@ -293,13 +293,24 @@ function wolfyip(k: Kit, out: AudioNode, t: number) {
   nasal(k, out, t + n * 0.4 + 0.2, 380, 460, 1.4, 0.035, 800, 1.2, 'sawtooth');
 }
 
+/** #65: a flock bursting out of the trees: a whirr of small wings and a few thin alarm calls. */
+function flush(k: Kit, out: AudioNode, t: number) {
+  const n = 7 + Math.floor(Math.random() * 5);
+  for (let i = 0; i < n; i++) {
+    const at = t + rnd(0, 0.45), beats = 3 + Math.floor(Math.random() * 3), hz = rnd(380, 720);
+    for (let j = 0; j < beats; j++) burst(k, out, at + j * rnd(0.035, 0.05), hz, 1.4, 0.04, 0.09 * (1 - j / (beats + 1)), 'bandpass', 'white', 0.004);
+  }
+  const chips = 2 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < chips; i++) { const f = rnd(6800, 7800); note(k, out, t + rnd(0.05, 0.7), f, f * 0.88, 0.05, 0.03); }
+}
+
 export const AMB_VOICE: Record<Amb, (k: Kit, out: AudioNode, t: number) => void> = {
   song, chickadee, woodpecker, geese, squirrel, raven, jay, grouse, ptarmigan, pop, lap, gull, plop, drip,
 };
 
 export const CALL_VOICE: Record<Call, (k: Kit, out: AudioNode, t: number) => void> = {
   owl, eagle, fox, tremolo, otter, hare, grunt, cow, snort,
-  huff, snap, yip, wolfyip,
+  huff, snap, yip, wolfyip, flush,
   brush: (k, out, t) => brush(k, out, t),
   moose: (k, out, t) => brush(k, out, t, true),
 };

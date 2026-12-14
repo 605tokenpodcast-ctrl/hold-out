@@ -1,7 +1,7 @@
 /**
  * Living tells of damp ground (#47): puddles that gather on it while it rains, and ground fog that
  * lies over it at dawn. Looks only; uses the sim's own dampOf, so what you see is what a camp there
- * would feel.
+ * would feel. #67: and sea smoke, wisps of steam rising off open water on a cold dawn before freeze-up.
  */
 import Phaser from 'phaser';
 import type { Game } from '../sim/game';
@@ -10,8 +10,11 @@ import { hourOf, snowCover, iceState, sunTimes } from '../sim/climate';
 import { hashXY } from './art/noise';
 import { TS } from './textures';
 import { OBJ_ART } from './art/sprites';
+import { seaSmoke } from './cold-look';
 
 interface Cue { img: Phaser.GameObjects.Image; x: number; y: number; ph: number; on: number }
+/** A wisp of sea smoke: rises, leans downwind (west) and thins, then another starts in its place. */
+interface Wisp extends Cue { t: number; life: number; w: number }
 
 const R = 9; // tiles round you
 const MAX_FOG = 36;
@@ -19,6 +22,7 @@ const MAX_FOG = 36;
 export class SiteCues {
   private puddles = new Map<number, Cue>();
   private fog = new Map<number, Cue>();
+  private smoke = new Map<number, Wisp>();
   private acc = 1;
   private t = 0;
 
@@ -34,8 +38,9 @@ export class SiteCues {
     const rise = sunTimes(g.day).rise, from = rise - 0.8, to = rise + 2.6;
     const dawn = hour >= from && hour < to && wx !== 'wind' && wx !== 'blizzard' && iceState(g.day) !== 'solid';
     const fogA = dawn ? Math.min(1, (hour - from) / 1) * Math.min(1, (to - hour) / 1.5) : 0;
+    const smokeA = seaSmoke(s.seed, g.day, hour);
     this.acc += dt;
-    if (this.acc > 0.6) { this.acc = 0; this.place(rain, fogA > 0); }
+    if (this.acc > 0.6) { this.acc = 0; this.place(rain, fogA > 0, smokeA > 0); }
     for (const [k, p] of this.puddles) {
       p.on = Math.max(0, Math.min(1, p.on + (rain ? dt / 3 : -dt / 25)));
       p.img.setAlpha(p.on * 0.9);
@@ -48,18 +53,35 @@ export class SiteCues {
       f.img.setAlpha(f.on * fogA * (0.21 + 0.08 * Math.sin(this.t * 0.3 + f.ph)));
       if (f.on <= 0 && fogA <= 0) { f.img.destroy(); this.fog.delete(k); }
     }
+    for (const [k, w] of this.smoke) {
+      w.on = Math.max(0, Math.min(1, w.on + (smokeA > 0 ? dt / 4 : -dt / 5)));
+      w.t += dt;
+      if (w.t >= w.life) w.t -= w.life; // a new wisp starts where the last one did
+      const p = w.t / w.life;
+      w.img.setPosition(w.x - p * 9, w.y - p * 12)
+        .setScale((w.w * (0.5 + p * 0.6)) / OBJ_ART, (w.w * (1.1 + p * 1.6)) / OBJ_ART)
+        .setAlpha(w.on * smokeA * 0.42 * Math.sin(p * Math.PI));
+      if (w.on <= 0 && smokeA <= 0) { w.img.destroy(); this.smoke.delete(k); }
+    }
   }
 
   /** Damp land tiles round you get puddles (some of them) when it rains, fog at dawn. */
-  private place(rain: boolean, fog: boolean) {
-    if (!rain && !fog) return;
+  private place(rain: boolean, fog: boolean, smoke = false) {
+    if (!rain && !fog && !smoke) return;
     const g = this.g, w = g.world;
     const tx = Math.floor(g.s.x), ty = Math.floor(g.s.y);
     const at = (x: number, y: number) => g.tileAt(x, y);
+    const wet: { x: number; y: number; k: number; h: number; d: number }[] = [];
     for (let y = ty - R; y <= ty + R; y++) for (let x = tx - R; x <= tx + R; x++) {
       if (x < 0 || y < 0 || x >= w.w || y >= w.h) continue;
       const t = at(x, y);
-      if (t === Tile.Water || t === Tile.Deep || t === Tile.Creek || t === Tile.Rock) continue;
+      if (t === Tile.Water || t === Tile.Deep || t === Tile.Creek) {
+        // Steam off open water: a wisp over about one water tile in four (nearest first, below).
+        const k = g.idx(x, y), h = hashXY(x, y, 2203);
+        if (smoke && !this.smoke.has(k) && (h & 3) !== 0 && ((h >>> 2) & 7) < 3) wet.push({ x, y, k, h, d: Math.hypot(x - tx, y - ty) });
+        continue;
+      }
+      if (t === Tile.Rock) continue;
       const d = dampOf(at, x, y);
       if (d <= 0) continue;
       const k = g.idx(x, y), h = hashXY(x, y, 4711);
@@ -74,11 +96,20 @@ export class SiteCues {
         this.fog.set(k, { img, x: px, y: py, ph: (h & 255) / 40, on: 0 });
       }
     }
+    // Sea smoke shares the fog's cap, the water nearest you first.
+    wet.sort((a, b) => a.d - b.d);
+    for (const { x, y, k, h } of wet) {
+      if (this.fog.size + this.smoke.size >= MAX_FOG) break;
+      const px = (x + 0.2 + ((h >>> 5) & 15) / 25) * TS, py = (y + 0.3 + ((h >>> 9) & 15) / 30) * TS;
+      const img = this.scene.add.image(px, py, 'puff').setDepth(py + 2).setAlpha(0);
+      const life = 5 + ((h >>> 13) & 7) * 0.6;
+      this.smoke.set(k, { img, x: px, y: py, ph: 0, on: 0, t: (((h >>> 16) & 255) / 255) * life, life, w: 1.4 + ((h >>> 24) & 7) * 0.15 });
+    }
     // Let go of whatever is far behind you.
-    for (const m of [this.puddles, this.fog]) for (const [k, c] of m) if (Math.abs(c.x / TS - tx) > R + 3 || Math.abs(c.y / TS - ty) > R + 3) { c.img.destroy(); m.delete(k); }
+    for (const m of [this.puddles, this.fog, this.smoke] as Map<number, Cue>[]) for (const [k, c] of m) if (Math.abs(c.x / TS - tx) > R + 3 || Math.abs(c.y / TS - ty) > R + 3) { c.img.destroy(); m.delete(k); }
   }
 
   destroy() {
-    for (const m of [this.puddles, this.fog]) { for (const c of m.values()) c.img.destroy(); m.clear(); }
+    for (const m of [this.puddles, this.fog, this.smoke] as Map<number, Cue>[]) { for (const c of m.values()) c.img.destroy(); m.clear(); }
   }
 }
