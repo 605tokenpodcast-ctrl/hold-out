@@ -242,7 +242,7 @@ export class Game {
       parts.push(`${recipe(shelter.type).name} +${w}`);
       // #42: on an open site some of the wind gets in. A cabin's chinked walls keep it out.
       const draft = shelter.type === 'cabin' ? 0 : Math.round(windChill(c.weather) * B.SITE_WIND * CAMP.siteProfile(this, shelter.x, shelter.y).exposure);
-      if (draft) { t += draft; parts.push(`exposed site ${draft}`); }
+      if (draft) { t += draft; parts.push(`draft ${draft}`); }
       if (this.has('shovel') && snowCover(this.day) > 0.4) { t += 5; parts.push('snow banking +5'); }
       // Awake in your shelter, the wool blanket goes round your shoulders.
       if (!sleeping && this.has('blanket')) { t += B.BLANKET_AWAKE; parts.push(`blanket +${B.BLANKET_AWAKE}`); }
@@ -1241,11 +1241,15 @@ export class Game {
         this.outside(['s', minutes ?? null, this.s.x, this.s.y], () => {
           this.wakeReason = null;
           this.sleepingNow = true;
+          const evening = this.climate.weather;
           const done = this.advance(mins, 1, true);
           this.sleepingNow = false;
           if (this.s.exit) return;
           if (this.wakeReason) this.log(`${this.wakeReason} You slept ${(done / 60).toFixed(1)} hours.`, 'warn');
           else this.log(`You slept ${(done / 60).toFixed(1)} hours.`);
+          // #47: the first long sleep that a shelter's site costs you, you feel why.
+          const st = this.shelterHere();
+          if (st && done >= 180) CAMP.siteHindsight(this, st, evening);
         });
       },
     };

@@ -77,7 +77,11 @@ export function radial(c: Ctx, x: number, y: number, r: number, inner: string, o
 
 // ---------------------------------------------------------------- Trees and plants
 
-function spruce(c: Ctx, v: number, snow: boolean) {
+/**
+ * flag (#47): a spruce on a windswept spot, flagged by the prevailing wind from the east: short,
+ * bare stubs on the windward (right) side, its boughs streaming west, the top leaning with them.
+ */
+function spruce(c: Ctx, v: number, snow: boolean, flag = false) {
   const r = rnd(11 + v * 7);
   const W = 24, base = 38, cx = W / 2;
   shadow(c, cx + 1.5, base - 1, 10, 3.4, 0.38);
@@ -89,21 +93,25 @@ function spruce(c: Ctx, v: number, snow: boolean) {
   const hue = ['#2f6a46', '#2c6141', '#336f4a'][v];
   for (let i = 0; i < tiers; i++) {
     const yb = bottom - i * step;
-    const half = (10.5 - i * (8.5 / tiers)) * (0.94 + r() * 0.1);
+    const half = (10.5 - i * (8.5 / tiers)) * (0.94 + r() * 0.1) * (flag ? 0.86 : 1);
     const yt = yb - step - 4.2;
-    const pts: Pt[] = [[cx, yt]];
+    // Flagged: the windward side is cut back to stubs and the tiers lean downwind.
+    const tx = flag ? cx - i * 0.45 : cx;
+    const hr = flag ? half * 0.3 : half, hl = flag ? half * 1.2 : half;
+    const pts: Pt[] = [[tx, yt]];
     const n = 7;
     for (let k = 0; k <= n; k++) {
-      const x = cx + half - (2 * half * k) / n;
+      const x = tx + hr - ((hr + hl) * k) / n;
       const droop = k % 2 === 0 ? 0 : -1.4 - r() * 0.6;
-      pts.push([x, yb + droop + (Math.abs(x - cx) / half) * 0.8]);
+      pts.push([x, yb + droop + (Math.abs(x - tx) / (x > tx ? hr : hl)) * 0.8]);
     }
-    poly(c, pts, sideLit(c, cx - half, cx + half, hue, '#132a1c', '#21452f'));
+    if (flag) for (let k = 0; k < 2; k++) line(c, [[tx + hr * 0.6, yb - 1.5 - k * 1.6], [tx + hr + 1.6 + r(), yb - 2 - k * 1.6]], '#4a3626', 0.45); // dead stubs
+    poly(c, pts, sideLit(c, tx - hl, tx + hr, hue, '#132a1c', '#21452f'));
     // Needle texture: light strokes on the sunny side, dark under each tier.
     for (let k = 0; k < 9; k++) {
-      const t = r(), x = cx - half * (0.85 - t * 1.3), y = yt + (yb - yt) * (0.35 + r() * 0.55);
-      if (Math.abs(x - cx) > half * ((y - yt) / (yb - yt))) continue;
-      line(c, [[x, y], [x + (x < cx ? -1.2 : 1.2), y + 1.2]], x < cx ? 'rgba(120,180,120,0.35)' : 'rgba(0,0,0,0.25)', 0.45);
+      const t = r(), x = tx - hl * (0.85 - t * 1.3), y = yt + (yb - yt) * (0.35 + r() * 0.55);
+      if (x > tx ? x - tx > hr * ((y - yt) / (yb - yt)) : tx - x > hl * ((y - yt) / (yb - yt))) continue;
+      line(c, [[x, y], [x + (x < tx ? -1.2 : 1.2), y + 1.2]], x < tx ? 'rgba(120,180,120,0.35)' : 'rgba(0,0,0,0.25)', 0.45);
     }
     line(c, pts.slice(1), 'rgba(6,18,10,0.45)', 0.5);
     if (snow) {
@@ -112,15 +120,16 @@ function spruce(c: Ctx, v: number, snow: boolean) {
       const upper: Pt[] = [], lower: Pt[] = [];
       for (let k = 0; k < edge.length; k++) {
         const [x, y] = edge[k];
-        const f = 1 - Math.abs(x - cx) / half;
+        const f = 1 - Math.abs(x - tx) / (x > tx ? hr : hl);
         upper.push([x, y - 1.1 - f * 1.6 - r() * 0.7]);
         lower.push([x, y - 0.35]);
       }
-      poly(c, [...upper, ...lower.reverse()], sideLit(c, cx - half, cx + half, '#f7fafd', '#aebfd4', '#e4ecf5'));
+      poly(c, [...upper, ...lower.reverse()], sideLit(c, tx - hl, tx + hr, '#f7fafd', '#aebfd4', '#e4ecf5'));
     }
   }
   // The leader at the very top.
-  poly(c, [[cx, top - 2], [cx + 1, top + 2], [cx - 1, top + 2]], snow ? '#eef3f8' : '#204a33');
+  const lx = flag ? cx - tiers * 0.45 : cx;
+  poly(c, [[lx, top - 2], [lx + 1, top + 2], [lx - 1, top + 2]], snow ? '#eef3f8' : '#204a33');
 }
 
 function birch(c: Ctx, v: number, look: 'summer' | 'autumn' | 'bare' | 'snow') {
@@ -529,6 +538,8 @@ export function makeSprites(scene: Phaser.Scene) {
   for (let v = 0; v < TREE_VARIANTS; v++) {
     make(scene, `spruce${v}`, 24, 40, (c) => spruce(c, v, false));
     make(scene, `spruce_snow${v}`, 24, 40, (c) => spruce(c, v, true));
+    make(scene, `spruce_flag${v}`, 24, 40, (c) => spruce(c, v, false, true));
+    make(scene, `spruce_flag_snow${v}`, 24, 40, (c) => spruce(c, v, true, true));
     make(scene, `birch${v}`, 22, 36, (c) => birch(c, v, 'summer'));
     make(scene, `birch_autumn${v}`, 22, 36, (c) => birch(c, v, 'autumn'));
     make(scene, `birch_bare${v}`, 22, 36, (c) => birch(c, v, 'bare'));
@@ -580,5 +591,11 @@ export function makeSprites(scene: Phaser.Scene) {
     c.fillStyle = g; c.fillRect(0, 0, 8, 8);
   });
   make(scene, 'spark', 2, 2, (c) => { circle(c, 1, 1, 0.6, '#ffd070'); });
+  // A rain puddle on damp ground (#47): dark water with a sky sheen and a muddy rim.
+  make(scene, 'puddle', 14, 8, (c) => {
+    ellipse(c, 7, 4, 6.4, 3.3, 'rgba(58,46,30,0.5)');
+    ellipse(c, 7, 4, 5.6, 2.7, sideLit(c, 1.4, 12.6, '#6f8494', '#2e3e4a', '#4a5e6c'));
+    ellipse(c, 5.2, 3.2, 2.4, 0.7, 'rgba(220,232,240,0.35)', -0.15);
+  });
   make(scene, 'print', 4, 3, (c) => { ellipse(c, 1.2, 1.5, 0.8, 1.2, 'rgba(90,110,140,0.45)'); ellipse(c, 2.9, 1.3, 0.8, 1.2, 'rgba(90,110,140,0.45)'); });
 }

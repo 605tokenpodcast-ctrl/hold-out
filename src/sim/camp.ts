@@ -4,6 +4,8 @@ import * as B from './balance';
 import { Tile, exposureOf, dampOf, type WorldObject } from './world';
 import { RECIPES, RESOURCES, SHELTER_TYPES, recipe } from './data';
 import type { Structure, Action } from './state';
+import { windChill, type Weather } from './climate';
+import { hash2 } from './rng';
 import type { Recipe } from './data';
 
 export function storm(g: Game, p: number) {
@@ -58,11 +60,92 @@ export function siteProfile(g: Game, x = g.tx, y = g.ty): Site {
   }
   return { exposure: exposureOf(at, x, y), damp: dampOf(at, x, y), snag };
 }
-/** The site read shown before you build (#42). */
-export function siteRead(site: Site): string {
-  const wind = site.exposure < 0.3 ? 'sheltered' : site.exposure < 0.65 ? 'some wind' : 'open to the wind';
-  const ground = site.damp >= 1 ? 'wet ground' : site.damp > 0 ? 'damp ground' : 'dry';
-  return `${wind}, ${ground}${site.snag ? ', dead snag overhead ⚠' : ''}`;
+/**
+ * What you notice when you study a spot (#47): a few plain sentences about the wind, the ground and
+ * what stands overhead. No ratings and no category words: you read the place, the game doesn't
+ * grade it. The wording is picked from the tile, so the same spot always reads the same way.
+ */
+export function studyText(site: Site, x: number, y: number): string {
+  const pick = (list: string[], salt: number) => list[hash2(hash2(x, y), salt) % list.length];
+  const wind = site.exposure < 0.3 ? STUDY.still : site.exposure < 0.65 ? STUDY.breeze : STUDY.blast;
+  const ground = site.damp >= 1 ? STUDY.soaked : site.damp > 0 ? STUDY.seep : STUDY.firm;
+  const over = site.snag ? STUDY.deadTree : STUDY.liveTrees;
+  return `${pick(wind, 1)} ${pick(ground, 2)} ${pick(over, 3)}`;
+}
+const STUDY = {
+  still: [
+    'Spruce crowd in on every side. Even the treetops barely move.',
+    'You can hear the wind up in the canopy, but down here you can\'t feel it.',
+    'Thick timber all round. Your breath hangs in the air instead of blowing away.',
+    'The trees stand so close that the wind only ever reaches their tops.',
+  ],
+  breeze: [
+    'The trees thin out on one side, and a steady breeze finds its way through.',
+    'A few trees break the wind, but gusts still worry at your collar now and then.',
+    'Half in the timber, half out. The branches on the far side sway when it gusts.',
+    'You can feel the air moving here. Not hard, but it never quite lets up.',
+  ],
+  blast: [
+    'Nothing stands between you and the far shore. Every limb on the trees here points the same way.',
+    'The few trees are bent, and bare on the side the weather comes from. The wind never stops.',
+    'The wind tugs at your hood and hums in your ears the whole time you stand here.',
+    'The gusts come straight at you across the clearing, with nothing to stand behind.',
+  ],
+  firm: [
+    'The ground is firm and springy with old needles; your boots barely mark it.',
+    'Packed earth and needle duff under your palm, cool but not cold.',
+    'You kneel and press a hand flat. Nothing comes back but needles.',
+    'Good footing. The moss is thin and crunches when you step on it.',
+  ],
+  seep: [
+    'The soil is dark and gives a little underfoot. Water isn\'t far below.',
+    'Your knee comes up darker where you knelt on it.',
+    'Sedge tufts and a skin of moss. Press down and the ground sighs.',
+    'Cold seeps up through the ground here, and your boot print slowly darkens.',
+  ],
+  soaked: [
+    'The moss is spongy, and water seeps into your boot print as you watch.',
+    'Every step squelches. Water stands in the hollows between the tussocks.',
+    'You sink to the ankle in sphagnum. Anything laid down here would soak through.',
+    'Black water wells up round your boots the moment you stand still.',
+  ],
+  deadTree: [
+    'A grey, dead spruce leans over this spot, bark peeling, creaking when the wind takes it.',
+    'Overhead a dead tree stands with no needles left, its top already snapped off.',
+    'One of the trees close by is long dead and leans your way. It groans in a gust.',
+  ],
+  liveTrees: [
+    'The trees around are all green and sound.',
+    'Nothing overhead but living branches.',
+    'You look up: green crowns, and no dead wood hanging over you.',
+  ],
+};
+
+/** Study the spot before you build (#47): ten minutes of looking, a few sentences in the log. */
+export function studyOption(g: Game): Action[] {
+  const t = g.tileAt(g.tx, g.ty);
+  const water = t === Tile.Water || t === Tile.Deep || t === Tile.Creek;
+  return [g.act('study', 'Study this spot for a camp', 10, 1, () => {
+    g.log(studyText(siteProfile(g), g.tx, g.ty));
+  }, water ? 'Nowhere to build out here' : undefined)];
+}
+
+/**
+ * The first night a shelter's site costs you something, you feel it (#47): a draft through the
+ * walls, or a clammy bed off damp ground. Once per shelter, so you learn what the spot was telling you.
+ */
+export function siteHindsight(g: Game, st: Structure, evening: Weather) {
+  const felt = (st.felt ??= []);
+  if (!felt.includes('draft') && st.type !== 'cabin') {
+    // The night's weather: the evening's or the morning's, whichever blew harder.
+    const chill = Math.min(windChill(evening), windChill(g.climate.weather));
+    const draft = Math.round(chill * B.SITE_WIND * siteProfile(g, st.x, st.y).exposure);
+    if (draft <= -3) { felt.push('draft'); g.log('Cold air knifed through the walls all night. Nothing out there breaks the wind.', 'warn'); }
+  }
+  if (!felt.includes('damp')) {
+    const damp = g.groundDamp(st);
+    if (damp >= 0.5) { felt.push('damp'); g.log(damp >= 1 ? 'You woke on a sodden bed. Water has crept up through the boughs from the ground below.' : 'Your bedding is clammy by morning. The cold comes up out of the ground.', 'warn'); }
+  }
 }
 
 export function structureActions(g: Game, st: Structure): Action[] {
@@ -146,8 +229,8 @@ export function buildOptions(g: Game): Action[] {
     // Say when a new fire would sit in your shelter (owner, Dec 13). Builds replay by id, so the label is free to change.
     const cover = r.type === 'campfire' ? g.coverAt(g.tx, g.ty) : null;
     const inside = cover && (cover.type === 'aframe' || cover.type === 'cabin');
-    // #42: a shelter's label reads the site before you commit.
-    const site = SHELTER_TYPES.includes(r.type) ? ` here: ${siteRead(siteProfile(g))}` : r.type === 'tipup' && g.s.gear.hooks <= 0 && (g.s.gear.bonehooks ?? 0) > 0 ? ' (bone hook)' : '';
+    // #47: no site readout here. Study the spot, and read the trees and the ground, to judge it.
+    const site = r.type === 'tipup' && g.s.gear.hooks <= 0 && (g.s.gear.bonehooks ?? 0) > 0 ? ' (bone hook)' : '';
     return {
       id: 'build-' + r.type,
       label: cover ? `${r.name} ${inside ? 'inside' : 'by'} your ${SHELTER_SHORT[cover.type]}${cover.type === 'cabin' ? ' (burns longer, warms it)' : inside ? ' (burns longer and warms it; mind the sparks)' : ' (out of the wind and rain; mind the sparks)'}` : r.name + site,
@@ -247,6 +330,7 @@ export function craftOptions(g: Game): Action[] {
   // Chores go quicker sitting in your shelter, slower out in the rain and snow (owner, Dec 13).
   const pace = g.craftPace(), m = (n: number) => Math.round(n * pace);
   return [
+    ...studyOption(g),
     g.act('cordage', 'Twist bark cordage (3 bark)', m(30), 1.2, () => { g.spend({ bark: 3 }); g.gain('cordage', 1); g.log('+1 cordage.'); }, g.count('bark') < 3 ? 'Needs 3 birch bark' : undefined),
     g.act('paracord', rope ? `Unlay 3 cordage from your rope (${g.s.gear.cord} left)` : `Cut cordage from your paracord (${g.s.gear.cord} left)`, rope ? m(B.ROPE_CUT_MIN) : 5, 1, () => {
       const n = Math.min(3, g.s.gear.cord);

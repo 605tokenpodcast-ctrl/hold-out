@@ -5,6 +5,7 @@
  * so it can run in a worker (ground.worker.ts).
  */
 import { Noise, hashXY } from './noise';
+import { exposureOf, dampOf } from '../../sim/world';
 
 /** World pixels per tile, as in textures.ts. */
 const TS = 16;
@@ -44,7 +45,12 @@ export interface GroundLook { snow: number; ice: 'open' | 'thin' | 'solid'; autu
 const DEEP = 0, WATER = 1, SAND = 2, MEADOW = 3, FOREST = 4, ROCK = 5, BOG = 6, CREEK = 7;
 const isWater = (t: number) => t === DEEP || t === WATER || t === CREEK;
 
-export interface GroundField { w: number; h: number; tiles: Uint8Array; sd: Float32Array; seed: number }
+/**
+ * sd: signed distance to the shore. expo and damp: the sim's own wind exposure and ground damp per
+ * tile (#42), so the ground shows what a camp there would feel (#47): scoured snow and wind-burnt
+ * grass in the open, dark soil, moss and sedge where it's damp.
+ */
+export interface GroundField { w: number; h: number; tiles: Uint8Array; sd: Float32Array; seed: number; expo: Float32Array; damp: Float32Array }
 
 /** Signed distance (in tiles) from each tile centre to the shoreline: + on land, - in water. */
 export function groundField(tiles: Uint8Array, w: number, h: number, seed: number): GroundField {
@@ -69,7 +75,15 @@ export function groundField(tiles: Uint8Array, w: number, h: number, seed: numbe
   pass(dl); pass(dw);
   const sd = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) sd[i] = isWater(tiles[i]) ? -Math.min(8, dl[i] - 0.5) : Math.min(8, dw[i] - 0.5);
-  return { w, h, tiles, sd, seed };
+  const at = (x: number, y: number) => tiles[Math.max(0, Math.min(h - 1, y)) * w + Math.max(0, Math.min(w - 1, x))];
+  const expo = new Float32Array(w * h), damp = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (isWater(tiles[i])) continue;
+    expo[i] = exposureOf(at, x, y);
+    damp[i] = dampOf(at, x, y);
+  }
+  return { w, h, tiles, sd, seed, expo, damp };
 }
 
 type RGB = [number, number, number];
@@ -83,6 +97,8 @@ const C = {
   forestA: [56, 74, 42] as RGB, forestB: [76, 84, 50] as RGB, litter: [104, 80, 50] as RGB, moss: [74, 104, 52] as RGB, forestAutumn: [112, 86, 48] as RGB,
   bogA: [86, 88, 54] as RGB, bogB: [68, 74, 48] as RGB, pool: [44, 58, 60] as RGB, mud: [70, 58, 40] as RGB,
   rock: [122, 120, 114] as RGB, rockDark: [84, 82, 78] as RGB, lichen: [156, 152, 92] as RGB,
+  soilDamp: [64, 60, 40] as RGB, mossDamp: [66, 102, 54] as RGB, sedge: [122, 132, 70] as RGB, sedgeDead: [156, 132, 84] as RGB,
+  windburnt: [170, 160, 108] as RGB, scour: [150, 158, 150] as RGB,
   snow: [236, 242, 248] as RGB, snowShade: [214, 224, 240] as RGB,
   iceThin: [150, 182, 198] as RGB, iceSolid: [186, 210, 228] as RGB, crack: [92, 120, 140] as RGB,
 };
@@ -97,7 +113,7 @@ export class GroundPainter {
 
   /** Paints chunk (cx, cy) into an RGBA buffer CHUNK_PX × CHUNK_PX. */
   paint(cx: number, cy: number, look: GroundLook, out = new Uint8ClampedArray(CHUNK_PX * CHUNK_PX * 4)): Uint8ClampedArray {
-    const { w, h, tiles, sd } = this.f;
+    const { w, h, tiles, sd, expo, damp } = this.f;
     const n1 = this.n1, n2 = this.n2, n3 = this.n3, jit = this.jit;
     const per = TS * GROUND_ART; // texels per tile
     const snow = look.snow, ice = look.ice, autumn = look.autumn;
@@ -119,6 +135,8 @@ export class GroundPainter {
         const wx = tx + 0.5, wy = ty + 0.5;
         const ns = (n1.at(wx * 1.6, wy * 1.6) - 0.5) * 0.42 + (n2.at(wx * 5.1, wy * 5.1) - 0.5) * 0.12;
         const s = sd[i00] * w00 + sd[i10] * w10 + sd[i01] * w01 + sd[i11] * w11 + ns;
+        const ev = expo[i00] * w00 + expo[i10] * w10 + expo[i01] * w01 + expo[i11] * w11;
+        const dv = damp[i00] * w00 + damp[i10] * w10 + damp[i01] * w01 + damp[i11] * w11;
         const low = n3.atR(wx * 0.35, wy * 0.35); // big soft patches
         const mid = n2.atR(wx * 1.3, wy * 1.3);
         const fine = n1.at(wx * 9, wy * 9);
@@ -224,6 +242,22 @@ export class GroundPainter {
               if ((hashXY(gx >> 2, gy >> 2, 13) & 511) < 2) mixInto(c, [120, 116, 108], 0.8); // pebbles
             }
           }
+          // #47 Damp ground (not bog or rock, which show it already): dark soil, moss and sedge tufts.
+          const soggy = best !== BOG && best !== ROCK && dv > 0.1 ? Math.min(1, dv * 1.6) : 0;
+          const tuft = n2.at(wx * 15, wy * 2.6) - 0.5;
+          if (soggy > 0) {
+            mixInto(c, C.soilDamp, soggy * (0.22 + 0.18 * low));
+            const mossy = n3.at(wx * 2.3, wy * 2.3);
+            if (mossy > 0.58) mixInto(c, C.mossDamp, Math.min(1, (mossy - 0.58) * 4) * soggy * 0.75);
+            if (tuft > 0.18) mixInto(c, autumn > 0.5 ? C.sedgeDead : C.sedge, Math.min(1, (tuft - 0.18) * 5) * soggy * 0.8);
+          }
+          // #47 Wind: grass on open ground is pale and combed flat in long streaks.
+          const windy = clamp01((ev - 0.5) * 2.2);
+          const comb = n1.at(wx * 0.7, wy * 7.5) - 0.5; // streaks along the wind (east-west)
+          if (windy > 0 && (best === MEADOW || best === SAND)) {
+            mixInto(c, C.windburnt, windy * (0.18 + 0.2 * Math.max(0, comb)));
+            c[0] += comb * windy * 18; c[1] += comb * windy * 16; c[2] += comb * windy * 8;
+          }
           // Gentle light and shade over big areas, and a soft line where kinds of ground meet.
           const lift = (low - 0.5) * 14; c[0] += lift; c[1] += lift; c[2] += lift;
           if (bw - second < 0.05) { c[0] *= 0.9; c[1] *= 0.9; c[2] *= 0.9; }
@@ -233,18 +267,27 @@ export class GroundPainter {
           const bank = ice !== 'open' && s < 0.32 ? (1 - s / 0.32) : 0;
           // Snow lies in drifts first, then covers everything.
           if (snow > 0) {
-            const k = clamp01((snow * 1.3 - (0.5 * low + 0.4 * mid + 0.1 * fine)) * 4);
+            // #47 Out in the wind the snow is scoured away in streaks; deep in the timber it lies thick and calm.
+            const streak = n2.at(wx * 0.45, wy * 4.2);
+            const scour = windy * (0.35 + 0.55 * streak) * clamp01(snow * 1.6);
+            const calm = clamp01((0.3 - ev) * 3) * 0.25;
+            const k = clamp01((snow * 1.3 + calm - scour - (0.5 * low + 0.4 * mid + 0.1 * fine)) * 4);
+            if (k < 1 && windy > 0) mixInto(c, C.scour, windy * 0.25 * clamp01(snow * 2)); // frozen, wind-polished ground
             if (k > 0) {
-              // Soft drifts: wind ridges plus gentle dips, never square.
+              // Soft drifts: wind ridges plus gentle dips, never square. Calm snow is smoother.
               const drift = Math.sin(wx * 2.1 + wy * 0.9 + n2.atR(wx * 0.5, wy * 0.5) * 6) * 0.5 + 0.5;
-              const tint = clamp01(n1.atR(wx * 0.9, wy * 0.9) * 0.45 + drift * 0.35);
+              const tint = clamp01(n1.atR(wx * 0.9, wy * 0.9) * 0.45 + drift * 0.35) * (1 - calm * 1.6);
               const sr = C.snow[0] + (C.snowShade[0] - C.snow[0]) * tint;
               const sg = C.snow[1] + (C.snowShade[1] - C.snow[1]) * tint;
               const sb = C.snow[2] + (C.snowShade[2] - C.snow[2]) * tint;
               const a = k * (0.55 + 0.45 * clamp01(snow * 2)); // early snow is a thin dusting
               c[0] += (sr - c[0]) * a; c[1] += (sg - c[1]) * a; c[2] += (sb - c[2]) * a;
+              // Hard wind ridges (sastrugi) on open snow.
+              if (windy > 0 && Math.sin(wy * 17 + n1.atR(wx * 0.35, wy * 0.35) * 9) > 0.9) mixInto(c, [172, 186, 210], windy * a * 0.5);
               if (k > 0.9 && (hashXY(gx, gy, 17) & 8191) < 3) { c[0] = 255; c[1] = 255; c[2] = 255; }
             }
+            // Dead sedge pokes up through the snow on damp ground.
+            if (soggy > 0 && tuft > 0.24) mixInto(c, C.sedgeDead, Math.min(1, (tuft - 0.24) * 6) * soggy * 0.7);
           }
           if (bank > 0) mixInto(c, [128, 146, 170], bank * 0.35);
         }

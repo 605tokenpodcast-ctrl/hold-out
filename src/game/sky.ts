@@ -21,6 +21,10 @@ export interface SkyState {
   aurora: boolean;
   /** 0..1: how hard the snow on the ground is (flakes show white on dark ground, softer on snow). */
   snowGround: number;
+  /** 0..1: wind exposure where you stand (#47): the weather blows harder and thicker in the open. */
+  open: number;
+  /** 0..1: autumn colour, for leaves blowing on a windy day. */
+  autumn: number;
 }
 
 interface Flake { x: number; y: number; z: number; ph: number }
@@ -143,7 +147,10 @@ export class Sky {
     const c = this.wx.getContext();
     const w = this.ww, h = this.wh;
     const wx = st.weather;
-    const n = wx === 'rain' ? 260 : wx === 'snow' ? 220 : wx === 'blizzard' ? 520 : 0;
+    // #47: out in the open the weather drives harder and thicker; in deep timber it slows and thins.
+    const open = st.open, thick = 0.7 + 0.6 * open;
+    const blowing = wx === 'wind' && (st.snowGround > 0.3 || st.autumn > 0.2); // spindrift or leaves on a windy day
+    const n = Math.round((wx === 'rain' ? 260 : wx === 'snow' ? 220 : wx === 'blizzard' ? 520 : blowing ? 40 + 200 * open : 0) * (blowing ? 1 : thick));
     const was = this.flakes.length;
     if (!n && !was) { this.wxImg.setVisible(false); return; }
     this.wxImg.setVisible(true);
@@ -151,7 +158,7 @@ export class Sky {
     while (this.flakes.length < n) this.flakes.push({ x: Math.random() * w, y: Math.random() * h, z: Math.random(), ph: Math.random() * 6.28 });
     if (this.flakes.length > n) this.flakes.length = n;
     const rain = wx === 'rain', bliz = wx === 'blizzard';
-    const wind = bliz ? -150 : rain ? -50 : -22;
+    const wind = (bliz ? -150 : rain ? -50 : blowing ? -170 : -22) * (0.45 + 1.1 * open);
     // Night dims the flakes too (the light map sits under this layer).
     const lit = 1 - st.dark * 0.6;
     if (rain) {
@@ -166,6 +173,23 @@ export class Sky {
         c.moveTo(f.x, f.y); c.lineTo(f.x + wind * 0.012 * len, f.y + len);
       }
       c.stroke();
+    } else if (blowing) {
+      // Spindrift skating along the ground, or the last leaves tumbling past.
+      const snowy = st.snowGround > 0.3;
+      for (const f of this.flakes) {
+        f.x += wind * (0.6 + f.z) * dt;
+        f.y += (Math.sin(this.t * 2.1 + f.ph) * 14 + 6) * dt;
+        if (f.x < -12) { f.x = w + 10; f.y = Math.random() * h; }
+        if (f.y > h + 2) f.y = -2;
+        if (snowy) {
+          c.strokeStyle = `rgba(255,255,255,${(0.25 + f.z * 0.35) * lit})`; c.lineWidth = 0.6 + f.z;
+          c.beginPath(); c.moveTo(f.x, f.y); c.lineTo(f.x - wind * 0.03 * (1 + f.z), f.y - 0.5); c.stroke();
+        } else {
+          const hue = f.ph > 3.1 ? '196,140,52' : '168,96,40';
+          c.fillStyle = `rgba(${hue},${0.8 * lit})`;
+          c.save(); c.translate(f.x, f.y); c.rotate(this.t * 4 + f.ph); c.fillRect(-1.2 - f.z, -0.6, 2.4 + f.z * 2, 1.2); c.restore();
+        }
+      }
     } else {
       for (const f of this.flakes) {
         const v = (bliz ? 90 : 26) + f.z * (bliz ? 120 : 40);

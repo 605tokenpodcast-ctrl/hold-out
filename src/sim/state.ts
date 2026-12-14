@@ -56,6 +56,8 @@ export interface Structure {
   tarped?: boolean;
   /** A-frame/cabin: holds the fire's heat until this minute. */
   warmUntil?: number;
+  /** Shelter: site costs you've already felt once and been told about (#47): 'draft', 'damp'. */
+  felt?: string[];
   /** Gill net: weed and slime that cut the catch until it's mended. */
   foul?: number;
   /** Snare: baited for the next check. */

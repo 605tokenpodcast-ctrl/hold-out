@@ -120,8 +120,11 @@ try {
       if (shot.length > 50_000) pass(`scene drawn (${Math.round(shot.length / 1024)} KB without the HUD)`); else fail(where, `canvas looks blank: ${shot.length} bytes without the HUD`);
 
       await key('b');
-      const build = await until(page, () => { const p = document.querySelector('#panel'); return !!p && !p.classList.contains('hidden') && /Campfire/.test(p.textContent ?? ''); }, null, 5000);
+      const build = await until(page, () => { const p = document.querySelector('#panel'); return !!p && !p.classList.contains('hidden') && /Campfire/.test(p.textContent ?? '') ? p.textContent : null; }, null, 5000);
       if (build) pass('Build menu lists Campfire'); else fail(where, 'Build menu did not list Campfire');
+      // #47: you read a camp spot yourself; the menu never grades it.
+      if (build && /Study this spot/.test(build) && !/sheltered|open to the wind|damp ground|wet ground|snag/i.test(build)) pass('Build menu offers "Study this spot" and no site rating');
+      else if (build) fail(where, 'Build menu grades the site or lacks "Study this spot"');
       await key('escape');
 
       // Put a finished cabin next to the player and step inside (looks only, nothing is recorded).

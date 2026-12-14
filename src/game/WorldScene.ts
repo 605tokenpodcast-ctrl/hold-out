@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { Game, Action } from '../sim/game';
-import type { WorldObject } from '../sim/world';
+import { exposureOf, type WorldObject } from '../sim/world';
 import type { Structure } from '../sim/state';
 import { walkFrame, GAME_MIN_PER_SEC } from '../sim/move';
 import { darkness, iceState, snowCover, dayOf, hourOf } from '../sim/climate';
@@ -12,6 +12,7 @@ import { Sky, type Light } from './sky';
 import { InteriorScene, hasInterior } from './interior';
 import { makeCritterSprites } from './art/critters';
 import { Critters } from './critters';
+import { SiteCues } from './siteCues';
 import type { Ui } from '../ui/ui';
 
 /** Game minutes that pass per real second while walking around. */
@@ -53,6 +54,11 @@ export class WorldScene extends Phaser.Scene {
   private ground!: GroundLayer;
   private sky!: Sky;
   private critters!: Critters;
+  private cues!: SiteCues;
+  /** Wind exposure per tile, the sim's own measure (#42): windswept trees and weather show it (#47). */
+  private expo!: Float32Array;
+  /** Snags, which sway and creak in the wind (#47). */
+  private snags: { o: WorldObject; img: Phaser.GameObjects.Image; ph: number }[] = [];
   private saveAcc = 0;
   private flameAcc = 0;
   /** Frame-rate check: real seconds and frames counted since the ground finished painting. */
@@ -76,6 +82,8 @@ export class WorldScene extends Phaser.Scene {
     const g = this.game2;
     makeSprites(this);
     makeCritterSprites(this);
+    this.expo = new Float32Array(g.world.w * g.world.h);
+    for (let y = 0; y < g.world.h; y++) for (let x = 0; x < g.world.w; x++) this.expo[g.idx(x, y)] = exposureOf((a, b) => g.tileAt(a, b), x, y);
     this.ground = new GroundLayer(this, g.world);
     this.ground.setLook(this.groundLook());
 
@@ -88,6 +96,9 @@ export class WorldScene extends Phaser.Scene {
       const img = this.add.image(o.x * TS + TS / 2 + jx, o.y * TS + TS - 1 + jy, this.objTexture(o)).setOrigin(0.5, 1);
       img.setScale((tree ? 0.86 + (((h >>> 8) & 15) / 15) * 0.26 : 0.9 + (((h >>> 8) & 15) / 15) * 0.2) / OBJ_ART);
       img.setDepth(o.y * TS + TS + jy);
+      // #47: lone trees out in the wind lean downwind (west); spruce are flagged too (objTexture).
+      if (tree && this.windswept(o.x, o.y)) img.setRotation(-0.05 - ((h >>> 20) & 7) * 0.006);
+      if (o.type === 'snag') this.snags.push({ o, img, ph: (h & 255) / 40 });
       this.objImages.set(o.id, img);
       const ti = g.idx(o.x, o.y);
       const list = this.tileObjs.get(ti);
@@ -98,7 +109,8 @@ export class WorldScene extends Phaser.Scene {
     this.drawStructures();
     this.ring = this.add.graphics().setDepth(-4);
     this.critters = new Critters(this, g, (x, y) => this.treeAt(x, y));
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.critters.destroy());
+    this.cues = new SiteCues(this, g);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.critters.destroy(); this.cues.destroy(); });
 
     this.player = this.add.image(g.s.x * TS, g.s.y * TS, 'surv_down0').setOrigin(0.5, 1).setScale(1 / OBJ_ART);
     const cam = this.cameras.main;
@@ -147,7 +159,11 @@ export class WorldScene extends Phaser.Scene {
     const snowy = snow > 0.4;
     const v = this.objVariant.get(o.id) ?? 0;
     switch (o.type) {
-      case 'spruce': return left <= 0 ? (snowy ? 'stump_snow' : 'stump') : snowy ? `spruce_snow${v}` : `spruce${v}`;
+      case 'spruce': {
+        if (left <= 0) return snowy ? 'stump_snow' : 'stump';
+        const flag = this.windswept(o.x, o.y) ? '_flag' : '';
+        return snowy ? `spruce${flag}_snow${v}` : `spruce${flag}${v}`;
+      }
       case 'birch': return left <= 0 ? (snowy ? 'stump_snow' : 'stump') : snowy && day > 16 ? `birch_snow${v}` : day > 16 ? `birch_bare${v}` : day > 5 ? `birch_autumn${v}` : `birch${v}`;
       case 'snag': return left <= 0 ? (snowy ? 'stump_snow' : 'stump') : 'snag';
       case 'bush': return day > 15 || left <= 0 ? 'bush_bare' : 'bush';
@@ -161,6 +177,7 @@ export class WorldScene extends Phaser.Scene {
     if (!img) return;
     const left = this.game2.amountOf(o);
     img.setTexture(this.objTexture(o));
+    if (left <= 0 && img.rotation) img.setRotation(0); // a stump stands straight
     const hideWhenEmpty = o.type === 'deadfall' || o.type === 'mushroom' || o.type === 'rocks';
     img.setVisible(!(hideWhenEmpty && left <= 0) && !(o.type === 'mushroom' && this.game2.day > 14) && this.inView(o));
   }
@@ -310,6 +327,21 @@ export class WorldScene extends Phaser.Scene {
     return out;
   }
 
+  /** Out in the wind (#47): the same exposure the sim uses for a camp there. */
+  windswept(x: number, y: number): boolean { return this.expo[this.game2.idx(x, y)] > 0.62; }
+
+  /** Snags near you rock a little in a wind or blizzard (#47). */
+  private swaySnags() {
+    const g = this.game2, wx = g.climate.weather;
+    const k = wx === 'blizzard' ? 1 : wx === 'wind' ? 0.75 : wx === 'snow' || wx === 'rain' ? 0.25 : 0;
+    const t = this.time.now / 1000;
+    for (const sn of this.snags) {
+      if (!sn.img.visible) continue;
+      const gust = Math.sin(t * 0.7 + sn.ph) * 0.5 + 0.5;
+      sn.img.setRotation(k ? -0.035 * k + Math.sin(t * 1.9 + sn.ph) * 0.03 * k * gust : 0);
+    }
+  }
+
   /** A standing tree on this tile (an owl's perch), if one is there. */
   private treeAt(x: number, y: number): Phaser.GameObjects.Image | null {
     const g = this.game2;
@@ -374,11 +406,14 @@ export class WorldScene extends Phaser.Scene {
       this.animateFires(dt, dark);
       this.sky.draw(dt, {
         dark, weather: g.climate.weather, lights: this.lightList(dark), snowGround: snowCover(g.day),
+        open: this.expo[g.idx(Math.floor(g.s.x), Math.floor(g.s.y))] ?? 0.5, autumn: this.groundLook().autumn,
         aurora: g.s.sighting?.kind === 'aurora' && g.s.minute < g.s.sighting.until,
       });
       this.ground.update(this.cameras.main.worldView);
       this.fadePrints();
       this.critters.update(dt);
+      this.swaySnags();
+      this.cues.update(dt);
     }
     if (this.inside && (!this.enterable() || this.enterable()!.id !== this.inside.id)) this.leaveShelter();
     if (g.s.exit || this.busy || this.ui.paused()) return;

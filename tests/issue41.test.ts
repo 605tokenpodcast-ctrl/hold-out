@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Game } from '../src/sim/game';
 import { newGame, fillDefaults, hashSeed, START_MINUTE, type Structure } from '../src/sim/state';
 import { generateWorld, Tile, WORLD_GEN, WORLD_SIZE, type World } from '../src/sim/world';
-import { siteProfile, siteRead } from '../src/sim/camp';
+import { siteProfile } from '../src/sim/camp';
 import { dayClimate } from '../src/sim/climate';
 import * as B from '../src/sim/balance';
 
@@ -127,7 +127,7 @@ describe('#42 build sites', () => {
     const feel = (p: { x: number; y: number }, day: number) => { const { g } = shelterAt(p, day); return g.feelsLike(false); };
     const a = feel(open, windy), b = feel(stand, windy);
     expect(b.temp - a.temp).toBeGreaterThanOrEqual(4);
-    expect(a.parts.some((x) => x.startsWith('exposed site'))).toBe(true);
+    expect(a.parts.some((x) => x.startsWith('draft'))).toBe(true);
     expect(feel(open, calm).temp).toBe(feel(stand, calm).temp);
   });
 
@@ -173,14 +173,10 @@ describe('#42 build sites', () => {
     expect(siteProfile(h.g, near.x, near.y).snag).toBeNull();
   });
 
-  it('the build label reads the site, snag warning included, before you commit', () => {
+  it('the build label no longer grades the site (#47 replaced the readout with reading the world)', () => {
     const near = find((p) => !!p.snag);
     const g = new Game(newGame('i42', 0, KIT));
     g.s.x = near.x + 0.5; g.s.y = near.y + 0.5;
-    const a = g.buildOptions().find((b) => b.id === 'build-aframe')!;
-    expect(a.label).toBe(`A-frame shelter here: ${siteRead(siteProfile(g))}`);
-    expect(a.label).toContain('dead snag overhead ⚠');
-    g.s.x = stand.x + 0.5; g.s.y = stand.y + 0.5;
-    expect(g.buildOptions().find((b) => b.id === 'build-aframe')!.label).toContain('sheltered');
+    expect(g.buildOptions().find((b) => b.id === 'build-aframe')!.label).toBe('A-frame shelter');
   });
 });
