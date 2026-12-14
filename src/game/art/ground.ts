@@ -1,0 +1,253 @@
+/**
+ * The ground, painted texel by texel in chunks around the camera. Shorelines and the edges
+ * between grass, sand, rock and bog follow smooth curves through the tile centres (with a little
+ * noise) instead of square tiles, and each kind of ground gets its own texture. Pure code, no DOM,
+ * so it can run in a worker (ground.worker.ts).
+ */
+import { Noise, hashXY } from './noise';
+
+/** World pixels per tile, as in textures.ts. */
+const TS = 16;
+/** Ground texels per world pixel. */
+export const GROUND_ART = 2;
+/** Tiles per side of a ground chunk. */
+export const CHUNK = 16;
+export const CHUNK_PX = CHUNK * TS * GROUND_ART;
+
+export interface GroundLook { snow: number; ice: 'open' | 'thin' | 'solid'; autumn: number }
+
+// Tile ids (src/sim/world.ts Tile).
+const DEEP = 0, WATER = 1, SAND = 2, MEADOW = 3, FOREST = 4, ROCK = 5, BOG = 6, CREEK = 7;
+const isWater = (t: number) => t === DEEP || t === WATER || t === CREEK;
+
+export interface GroundField { w: number; h: number; tiles: Uint8Array; sd: Float32Array; seed: number }
+
+/** Signed distance (in tiles) from each tile centre to the shoreline: + on land, - in water. */
+export function groundField(tiles: Uint8Array, w: number, h: number, seed: number): GroundField {
+  const BIG = 1e6;
+  const dl = new Float32Array(w * h), dw = new Float32Array(w * h); // distance to the nearest land / water tile
+  for (let i = 0; i < w * h; i++) { const wet = isWater(tiles[i]); dl[i] = wet ? BIG : 0; dw[i] = wet ? 0 : BIG; }
+  const pass = (d: Float32Array) => {
+    const D = Math.SQRT2;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x; let v = d[i];
+      if (x > 0) v = Math.min(v, d[i - 1] + 1);
+      if (y > 0) { v = Math.min(v, d[i - w] + 1); if (x > 0) v = Math.min(v, d[i - w - 1] + D); if (x < w - 1) v = Math.min(v, d[i - w + 1] + D); }
+      d[i] = v;
+    }
+    for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) {
+      const i = y * w + x; let v = d[i];
+      if (x < w - 1) v = Math.min(v, d[i + 1] + 1);
+      if (y < h - 1) { v = Math.min(v, d[i + w] + 1); if (x < w - 1) v = Math.min(v, d[i + w + 1] + D); if (x > 0) v = Math.min(v, d[i + w - 1] + D); }
+      d[i] = v;
+    }
+  };
+  pass(dl); pass(dw);
+  const sd = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) sd[i] = isWater(tiles[i]) ? -Math.min(8, dl[i] - 0.5) : Math.min(8, dw[i] - 0.5);
+  return { w, h, tiles, sd, seed };
+}
+
+type RGB = [number, number, number];
+const mixInto = (o: RGB, c: RGB, t: number) => { o[0] += (c[0] - o[0]) * t; o[1] += (c[1] - o[1]) * t; o[2] += (c[2] - o[2]) * t; };
+const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+const C = {
+  shallow: [74, 128, 138] as RGB, deep: [26, 58, 86] as RGB, foam: [214, 230, 232] as RGB,
+  sand: [186, 166, 124] as RGB, sandWet: [138, 124, 96] as RGB,
+  grassA: [120, 138, 66] as RGB, grassB: [146, 150, 78] as RGB, grassAutumn: [176, 140, 72] as RGB,
+  forestA: [56, 74, 42] as RGB, forestB: [76, 84, 50] as RGB, litter: [104, 80, 50] as RGB, moss: [74, 104, 52] as RGB, forestAutumn: [112, 86, 48] as RGB,
+  bogA: [86, 88, 54] as RGB, bogB: [68, 74, 48] as RGB, pool: [44, 58, 60] as RGB, mud: [70, 58, 40] as RGB,
+  rock: [122, 120, 114] as RGB, rockDark: [84, 82, 78] as RGB, lichen: [156, 152, 92] as RGB,
+  snow: [236, 242, 248] as RGB, snowShade: [214, 224, 240] as RGB,
+  iceThin: [150, 182, 198] as RGB, iceSolid: [186, 210, 228] as RGB, crack: [92, 120, 140] as RGB,
+};
+
+/** The noise tables (built once per painter). */
+export class GroundPainter {
+  private n1: Noise; private n2: Noise; private n3: Noise; private jit: Noise[];
+  constructor(public f: GroundField) {
+    this.n1 = new Noise(f.seed ^ 0x1234); this.n2 = new Noise(f.seed ^ 0x5678); this.n3 = new Noise(f.seed ^ 0x9abc);
+    this.jit = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new Noise(f.seed + 101 * (i + 1)));
+  }
+
+  /** Paints chunk (cx, cy) into an RGBA buffer CHUNK_PX × CHUNK_PX. */
+  paint(cx: number, cy: number, look: GroundLook, out = new Uint8ClampedArray(CHUNK_PX * CHUNK_PX * 4)): Uint8ClampedArray {
+    const { w, h, tiles, sd } = this.f;
+    const n1 = this.n1, n2 = this.n2, n3 = this.n3, jit = this.jit;
+    const per = TS * GROUND_ART; // texels per tile
+    const snow = look.snow, ice = look.ice, autumn = look.autumn;
+    const c: RGB = [0, 0, 0];
+    const wts = new Float32Array(8);
+    let o = 0;
+    for (let py = 0; py < CHUNK_PX; py++) {
+      // Tile-space coordinates measured from tile centres.
+      const ty = cy * CHUNK + (py + 0.5) / per - 0.5;
+      const iy = Math.floor(ty), fy = ty - iy;
+      const y0 = Math.max(0, Math.min(h - 1, iy)), y1 = Math.max(0, Math.min(h - 1, iy + 1));
+      for (let px = 0; px < CHUNK_PX; px++, o += 4) {
+        const tx = cx * CHUNK + (px + 0.5) / per - 0.5;
+        const ix = Math.floor(tx), fx = tx - ix;
+        const x0 = Math.max(0, Math.min(w - 1, ix)), x1 = Math.max(0, Math.min(w - 1, ix + 1));
+        const i00 = y0 * w + x0, i10 = y0 * w + x1, i01 = y1 * w + x0, i11 = y1 * w + x1;
+        const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+        // World position in tiles, for noise.
+        const wx = tx + 0.5, wy = ty + 0.5;
+        const ns = (n1.at(wx * 1.6, wy * 1.6) - 0.5) * 0.42 + (n2.at(wx * 5.1, wy * 5.1) - 0.5) * 0.12;
+        const s = sd[i00] * w00 + sd[i10] * w10 + sd[i01] * w01 + sd[i11] * w11 + ns;
+        const low = n3.atR(wx * 0.35, wy * 0.35); // big soft patches
+        const mid = n2.atR(wx * 1.3, wy * 1.3);
+        const fine = n1.at(wx * 9, wy * 9);
+        const gx = (px + cx * CHUNK_PX), gy = (py + cy * CHUNK_PX); // global texel
+        if (s < 0) {
+          // ---- Water (or ice). ----
+          const depth = clamp01((-s - 0.2) / 3.5);
+          c[0] = C.shallow[0]; c[1] = C.shallow[1]; c[2] = C.shallow[2];
+          mixInto(c, C.deep, Math.pow(depth, 0.7));
+          if (ice === 'open') {
+            // Long, thin wave lines that wander, brighter in some patches than others.
+            const wave = Math.sin(wy * 10 + wx * 1.3 + n1.atR(wx * 0.7, wy * 0.7) * 9);
+            const dash = n1.at(wx * 0.9, wy * 2.6);
+            if (wave > 0.88 && dash > 0.5) { const k = (wave - 0.88) * 8.3 * (dash - 0.5) * 2 * (24 + mid * 30); c[0] += k * 0.8; c[1] += k; c[2] += k; }
+            const sw = (n3.atR(wx * 0.6, wy * 0.6) - 0.5) * 18; c[0] += sw * 0.5; c[1] += sw * 0.8; c[2] += sw;
+            if (s > -0.14) mixInto(c, C.foam, (1 - -s / 0.14) * 0.55);
+            if ((hashXY(gx >> 1, gy >> 1, 7) & 4095) < 3 && depth > 0.2) { c[0] += 60; c[1] += 60; c[2] += 60; } // glints
+          } else {
+            const cr = Math.min(Math.abs(n2.atR(wx * 0.9, wy * 0.9) - 0.5), Math.abs(n3.atR(wx * 0.45, wy * 0.45) - 0.5) * 1.6);
+            if (ice === 'thin') {
+              mixInto(c, C.iceThin, 0.62);
+              if (cr < 0.012) mixInto(c, C.crack, 0.7);
+            } else {
+              mixInto(c, C.iceSolid, 0.88);
+              if (cr < 0.01) mixInto(c, C.crack, 0.35);
+              // Wind-packed snow on the lake ice.
+              // Wind scours the lake: snow lies in streaks, with blue ice between.
+              const patch = n2.at(wx * 0.35, wy * 0.35) * 0.7 + n1.at(wx * 1.4, wy * 1.4) * 0.3;
+              const k = clamp01((snow * 0.62 - patch * 0.8) * 4);
+              if (k > 0) mixInto(c, C.snow, k * 0.85);
+              const sheen = n1.atR(wx * 0.3, wy * 0.3); c[0] += (sheen - 0.5) * 16; c[1] += (sheen - 0.5) * 14; c[2] += (sheen - 0.5) * 10;
+            }
+            if (s > -0.1) mixInto(c, [120, 140, 150], 0.3); // the shore crack
+          }
+        } else {
+          // ---- Land: the kind of ground with the most weight here, nudged by noise. ----
+          wts.fill(0);
+          let any = false;
+          if (!isWater(tiles[i00])) { wts[tiles[i00]] += w00; any = true; }
+          if (!isWater(tiles[i10])) { wts[tiles[i10]] += w10; any = true; }
+          if (!isWater(tiles[i01])) { wts[tiles[i01]] += w01; any = true; }
+          if (!isWater(tiles[i11])) { wts[tiles[i11]] += w11; any = true; }
+          let best = SAND, bw = -9, second = -9;
+          if (any) {
+            for (let t = 2; t < 7; t++) {
+              if (wts[t] <= 0) continue;
+              const v = wts[t] + (jit[t].at(wx * 1.9, wy * 1.9) - 0.5) * 0.55;
+              if (v > bw) { second = bw; bw = v; best = t; } else if (v > second) second = v;
+            }
+          }
+          switch (best) {
+            case MEADOW: {
+              c[0] = C.grassA[0]; c[1] = C.grassA[1]; c[2] = C.grassA[2];
+              mixInto(c, C.grassB, low);
+              if (autumn > 0) mixInto(c, C.grassAutumn, autumn * (0.35 + mid * 0.4));
+              const blade = n2.at(wx * 14, wy * 4.5) - 0.5;
+              c[0] += blade * 26; c[1] += blade * 30; c[2] += blade * 14;
+              const hh = hashXY(gx >> 1, gy >> 1, 3);
+              if ((hh & 1023) < 2 && snow < 0.3) { const k = (hh >>> 12) % 3; c[0] = k === 0 ? 236 : k === 1 ? 232 : 168; c[1] = k === 0 ? 232 : k === 1 ? 196 : 132; c[2] = k === 0 ? 220 : k === 1 ? 70 : 196; }
+              break;
+            }
+            case FOREST: {
+              c[0] = C.forestA[0]; c[1] = C.forestA[1]; c[2] = C.forestA[2];
+              mixInto(c, C.forestB, low);
+              if (mid > 0.62) mixInto(c, C.moss, (mid - 0.62) * 2);
+              if (autumn > 0) mixInto(c, C.forestAutumn, autumn * 0.3 * mid);
+              const hh = hashXY(gx, gy, 5) & 255;
+              if (hh < 22) mixInto(c, C.litter, 0.55); else if (hh > 246) { c[0] += 14; c[1] += 16; c[2] += 8; }
+              const d = (fine - 0.5) * 16; c[0] += d; c[1] += d; c[2] += d * 0.6;
+              break;
+            }
+            case BOG: {
+              c[0] = C.bogA[0]; c[1] = C.bogA[1]; c[2] = C.bogA[2];
+              mixInto(c, C.bogB, low);
+              const pool = n3.at(wx * 0.9, wy * 0.9);
+              const sedge = n2.at(wx * 16, wy * 3) - 0.5;
+              if (pool > 0.665 && pool < 0.7) {
+                // A muddy rim with sedge leaning over the water.
+                mixInto(c, C.mud, 0.5 * (1 - Math.abs(pool - 0.6825) / 0.0175));
+                c[0] += sedge * 34; c[1] += sedge * 36; c[2] += sedge * 10;
+              } else if (pool >= 0.7) {
+                // Still, tea-dark water with a soft sky sheen.
+                const k = clamp01((pool - 0.7) * 14);
+                mixInto(c, C.pool, 0.55 + k * 0.4);
+                const sheen = n1.atR(wx * 0.5, wy * 0.5) - 0.5;
+                c[0] += sheen * 14; c[1] += sheen * 20; c[2] += sheen * 28;
+                if (snow > 0.3 || ice !== 'open') mixInto(c, C.iceThin, 0.55);
+              } else { c[0] += sedge * 30; c[1] += sedge * 30; c[2] += sedge * 10; }
+              break;
+            }
+            case ROCK: {
+              c[0] = C.rock[0]; c[1] = C.rock[1]; c[2] = C.rock[2];
+              const slab = n2.at(wx * 0.8, wy * 0.8);
+              const sh = (slab - 0.5) * 40 + (n1.at(wx * 3, wy * 3) - 0.5) * 18; c[0] += sh; c[1] += sh; c[2] += sh;
+              if (Math.abs(slab - 0.5) < 0.025 || Math.abs(n3.at(wx * 1.7, wy * 1.7) - 0.5) < 0.012) mixInto(c, C.rockDark, 0.8);
+              if ((hashXY(gx >> 1, gy >> 1, 9) & 255) < 6) mixInto(c, C.lichen, 0.7);
+              break;
+            }
+            default: { // sand
+              c[0] = C.sand[0]; c[1] = C.sand[1]; c[2] = C.sand[2];
+              const grain = (hashXY(gx, gy, 11) & 31) - 16; c[0] += grain * 0.7; c[1] += grain * 0.65; c[2] += grain * 0.5;
+              const rip = n2.at(wx * 2.5 + wy * 0.6, wy * 7) - 0.5; c[0] += rip * 14; c[1] += rip * 12; c[2] += rip * 8;
+              if ((hashXY(gx >> 2, gy >> 2, 13) & 511) < 2) mixInto(c, [120, 116, 108], 0.8); // pebbles
+            }
+          }
+          // Gentle light and shade over big areas, and a soft line where kinds of ground meet.
+          const lift = (low - 0.5) * 14; c[0] += lift; c[1] += lift; c[2] += lift;
+          if (bw - second < 0.05) { c[0] *= 0.9; c[1] *= 0.9; c[2] *= 0.9; }
+          // Wet ground at the water's edge.
+          if (s < 0.4 && ice === 'open') mixInto(c, C.sandWet, (1 - s / 0.4) * 0.45);
+          // In winter a low snowbank shadow marks where the land ends and the ice begins.
+          const bank = ice !== 'open' && s < 0.32 ? (1 - s / 0.32) : 0;
+          // Snow lies in drifts first, then covers everything.
+          if (snow > 0) {
+            const k = clamp01((snow * 1.3 - (0.5 * low + 0.4 * mid + 0.1 * fine)) * 4);
+            if (k > 0) {
+              // Soft drifts: wind ridges plus gentle dips, never square.
+              const drift = Math.sin(wx * 2.1 + wy * 0.9 + n2.atR(wx * 0.5, wy * 0.5) * 6) * 0.5 + 0.5;
+              const tint = clamp01(n1.atR(wx * 0.9, wy * 0.9) * 0.45 + drift * 0.35);
+              const sr = C.snow[0] + (C.snowShade[0] - C.snow[0]) * tint;
+              const sg = C.snow[1] + (C.snowShade[1] - C.snow[1]) * tint;
+              const sb = C.snow[2] + (C.snowShade[2] - C.snow[2]) * tint;
+              const a = k * (0.55 + 0.45 * clamp01(snow * 2)); // early snow is a thin dusting
+              c[0] += (sr - c[0]) * a; c[1] += (sg - c[1]) * a; c[2] += (sb - c[2]) * a;
+              if (k > 0.9 && (hashXY(gx, gy, 17) & 8191) < 3) { c[0] = 255; c[1] = 255; c[2] = 255; }
+            }
+          }
+          if (bank > 0) mixInto(c, [128, 146, 170], bank * 0.35);
+        }
+        out[o] = c[0]; out[o + 1] = c[1]; out[o + 2] = c[2]; out[o + 3] = 255;
+      }
+    }
+    return out;
+  }
+}
+
+/** One flat colour per tile: the blurry stand-in shown under a chunk until it's painted. */
+export function underlay(tiles: Uint8Array, w: number, h: number, look: GroundLook): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(w * h * 4);
+  const c: RGB = [0, 0, 0];
+  for (let i = 0; i < w * h; i++) {
+    const t = tiles[i];
+    const base = t === DEEP ? C.deep : t === WATER || t === CREEK ? C.shallow : t === SAND ? C.sand : t === MEADOW ? C.grassA
+      : t === FOREST ? C.forestA : t === ROCK ? C.rock : C.bogA;
+    c[0] = base[0]; c[1] = base[1]; c[2] = base[2];
+    if (isWater(t)) {
+      if (look.ice === 'thin') mixInto(c, C.iceThin, 0.62);
+      else if (look.ice === 'solid') { mixInto(c, C.iceSolid, 0.88); mixInto(c, C.snow, look.snow * 0.4); }
+    } else {
+      if (look.autumn > 0 && (t === MEADOW || t === FOREST)) mixInto(c, C.grassAutumn, look.autumn * 0.25);
+      if (look.snow > 0) mixInto(c, C.snow, clamp01(look.snow * 1.1) * 0.85);
+    }
+    out[i * 4] = c[0]; out[i * 4 + 1] = c[1]; out[i * 4 + 2] = c[2]; out[i * 4 + 3] = 255;
+  }
+  return out;
+}

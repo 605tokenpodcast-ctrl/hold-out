@@ -1,23 +1,46 @@
 import Phaser from 'phaser';
 import { Game, Action } from '../sim/game';
 import type { WorldObject } from '../sim/world';
+import type { Structure } from '../sim/state';
 import { walkFrame, GAME_MIN_PER_SEC } from '../sim/move';
 import { darkness, iceState, snowCover, dayOf, hourOf } from '../sim/climate';
-import { makeTextures, paintMap, TS } from './textures';
+import { TS, view } from './textures';
+import { makeSprites, OBJ_ART, TREE_VARIANTS, WALK_FRAMES, FLAME_FRAMES, type Facing } from './art/sprites';
+import { hashXY } from './art/noise';
+import { GroundLayer } from './groundLayer';
+import { Sky, type Light } from './sky';
+import { InteriorScene, hasInterior } from './interior';
 import type { Ui } from '../ui/ui';
 
 /** Game minutes that pass per real second while walking around. */
 export { GAME_MIN_PER_SEC };
 
-interface Drop { x: number; y: number; vy: number; vx: number }
+interface Fire { st: Structure; img: Phaser.GameObjects.Image; glow: Phaser.GameObjects.Image | null; burning: boolean }
+interface Print { img: Phaser.GameObjects.Image; born: number }
+
+const SHELTERS = ['leanto', 'debris', 'aframe', 'cabin'];
+/** Seconds a footprint in the snow takes to fade. */
+const PRINT_LIFE = 45;
 
 export class WorldScene extends Phaser.Scene {
   game2!: Game;
   ui!: Ui;
   private player!: Phaser.GameObjects.Image;
+  private playerShadowY = 5;
+  private facing: Facing = 'down';
+  private walkT = 0;
   private objImages = new Map<number, Phaser.GameObjects.Image>();
+  private objVariant = new Map<number, number>();
+  /** Object images by map tile, to fade the ones standing in front of you. */
+  private tileObjs = new Map<number, Phaser.GameObjects.Image[]>();
+  private faded = new Set<Phaser.GameObjects.Image>();
+  /** Trees standing over a fire or shelter stay half see-through, so camp is never hidden. */
+  private campFaded = new Set<Phaser.GameObjects.Image>();
   private structGroup!: Phaser.GameObjects.Group;
-  private glows: Phaser.GameObjects.Image[] = [];
+  private structImgs: Phaser.GameObjects.Image[] = [];
+  private fires: Fire[] = [];
+  private prints: Print[] = [];
+  private lastPrint = { x: 0, y: 0, left: false };
   /** The ring round the shelter nearby: how close you have to be to be in it (owner, Dec 13). */
   private ring!: Phaser.GameObjects.Graphics;
   private ringKey = '';
@@ -25,12 +48,14 @@ export class WorldScene extends Phaser.Scene {
   private minuteAcc = 0;
   private busy = false;
   private lastTile = -1;
-  private mapKey = 'ground';
-  private mapLook = '';
-  private atmo!: Phaser.Textures.CanvasTexture;
-  private atmoImg!: Phaser.GameObjects.Image;
-  private drops: Drop[] = [];
+  private ground!: GroundLayer;
+  private sky!: Sky;
   private saveAcc = 0;
+  private flameAcc = 0;
+  /** Frame-rate check: real seconds and frames counted since the ground finished painting. */
+  private perf = { wait: 3, t: 0, frames: 0, done: false };
+  /** The shelter you've gone into (looks only: the sim still has you standing beside it). */
+  inside: Structure | null = null;
   /** Touch joystick direction, each axis -1..1. */
   stick = { x: 0, y: 0 };
 
@@ -46,32 +71,38 @@ export class WorldScene extends Phaser.Scene {
 
   create() {
     const g = this.game2;
-    makeTextures(this);
-    this.repaintGround(true);
-    this.add.image(0, 0, this.mapKey).setOrigin(0, 0).setDepth(-10);
+    makeSprites(this);
+    this.ground = new GroundLayer(this, g.world);
+    this.ground.setLook(this.groundLook());
 
     for (const o of g.world.objects) {
-      const img = this.add.image(o.x * TS + TS / 2, o.y * TS + TS, this.objTexture(o)).setOrigin(0.5, 1);
-      img.setDepth(o.y * TS + TS);
+      // A little jitter in place and size, so the forest doesn't stand in rows.
+      const h = hashXY(o.x, o.y, o.id);
+      const jx = ((h & 15) - 7.5) * 0.36, jy = (((h >>> 4) & 15) - 7.5) * 0.16;
+      const tree = o.type === 'spruce' || o.type === 'birch' || o.type === 'snag';
+      this.objVariant.set(o.id, (h >>> 16) % TREE_VARIANTS);
+      const img = this.add.image(o.x * TS + TS / 2 + jx, o.y * TS + TS - 1 + jy, this.objTexture(o)).setOrigin(0.5, 1);
+      img.setScale((tree ? 0.86 + (((h >>> 8) & 15) / 15) * 0.26 : 0.9 + (((h >>> 8) & 15) / 15) * 0.2) / OBJ_ART);
+      img.setDepth(o.y * TS + TS + jy);
       this.objImages.set(o.id, img);
+      const ti = g.idx(o.x, o.y);
+      const list = this.tileObjs.get(ti);
+      if (list) list.push(img); else this.tileObjs.set(ti, [img]);
       this.refreshObject(o);
     }
     this.structGroup = this.add.group();
     this.drawStructures();
     this.ring = this.add.graphics().setDepth(-4);
 
-    this.player = this.add.image(g.s.x * TS, g.s.y * TS, 'player').setOrigin(0.5, 1);
+    this.player = this.add.image(g.s.x * TS, g.s.y * TS, 'surv_down0').setOrigin(0.5, 1).setScale(1 / OBJ_ART);
     const cam = this.cameras.main;
     cam.setBounds(0, 0, g.world.w * TS, g.world.h * TS);
-    this.fitZoom();
-    this.scale.on(Phaser.Scale.Events.RESIZE, this.fitZoom, this);
-    cam.startFollow(this.player, true, 0.15, 0.15);
-    cam.setRoundPixels(true);
     cam.setBackgroundColor('#1b2430');
-
-    this.makeAtmosphere();
-    this.scale.on(Phaser.Scale.Events.RESIZE, this.makeAtmosphere, this);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.scale.off(Phaser.Scale.Events.RESIZE, this.makeAtmosphere, this); this.scale.off(Phaser.Scale.Events.RESIZE, this.fitZoom, this); });
+    this.sky = new Sky(this);
+    this.fitZoom();
+    cam.startFollow(this.player, false, 0.15, 0.15);
+    this.scale.on(Phaser.Scale.Events.RESIZE, this.onResize, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.scale.off(Phaser.Scale.Events.RESIZE, this.onResize, this); });
 
     const kb = this.input.keyboard!;
     this.keys = kb.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT,SHIFT') as Record<string, Phaser.Input.Keyboard.Key>;
@@ -81,9 +112,14 @@ export class WorldScene extends Phaser.Scene {
       if (o) this.refreshObject(o);
     };
     g.onStructures = () => this.drawStructures();
-    g.onDay = () => { this.repaintGround(false); this.refreshAllObjects(); this.drawStructures(); };
+    g.onDay = () => { this.ground.setLook(this.groundLook()); this.refreshAllObjects(); this.drawStructures(); };
     g.onLog = (e) => this.ui.addLog(e);
-    g.onExit = () => { this.ui.save(); window.setTimeout(() => this.ui.showEnd(), 1200); };
+    g.onExit = () => { this.leaveShelter(); this.ui.save(); window.setTimeout(() => this.ui.showEnd(), 1200); };
+  }
+
+  private onResize() {
+    this.sky.resize();
+    this.fitZoom();
   }
 
   // ---------- Look ----------
@@ -92,27 +128,25 @@ export class WorldScene extends Phaser.Scene {
     const d = this.game2.day;
     return d <= 12 ? Math.min(1, d / 8) : 0;
   }
-  private repaintGround(force: boolean) {
+  private groundLook() {
     const g = this.game2;
-    const snow = Math.round(snowCover(g.day) * 10) / 10;
-    const ice = iceState(g.day);
-    const look = `${snow}-${ice}-${Math.round(this.autumn() * 4)}`;
-    if (!force && look === this.mapLook) return;
-    this.mapLook = look;
-    paintMap(this, g.world, this.mapKey, snow, ice, this.autumn());
+    return { snow: Math.round(snowCover(g.day) * 10) / 10, ice: iceState(g.day), autumn: Math.round(this.autumn() * 4) / 4 };
   }
 
   private objTexture(o: WorldObject): string {
     const g = this.game2;
     const day = g.day;
     const left = g.amountOf(o);
-    const snowy = snowCover(day) > 0.4;
+    const snow = snowCover(day);
+    const snowy = snow > 0.4;
+    const v = this.objVariant.get(o.id) ?? 0;
     switch (o.type) {
-      case 'spruce': return left <= 0 ? 'stump' : snowy ? 'spruce_snow' : 'spruce';
-      case 'birch': return left <= 0 ? 'stump' : day > 16 ? 'birch_bare' : day > 5 ? 'birch_autumn' : 'birch';
-      case 'snag': return left <= 0 ? 'stump' : 'snag';
+      case 'spruce': return left <= 0 ? (snowy ? 'stump_snow' : 'stump') : snowy ? `spruce_snow${v}` : `spruce${v}`;
+      case 'birch': return left <= 0 ? (snowy ? 'stump_snow' : 'stump') : snowy && day > 16 ? `birch_snow${v}` : day > 16 ? `birch_bare${v}` : day > 5 ? `birch_autumn${v}` : `birch${v}`;
+      case 'snag': return left <= 0 ? (snowy ? 'stump_snow' : 'stump') : 'snag';
       case 'bush': return day > 15 || left <= 0 ? 'bush_bare' : 'bush';
       case 'cattail': return day > 21 || left <= 0 ? 'cattail_dead' : 'cattail';
+      case 'rocks': return snowy ? 'rocks_snow' : 'rocks';
       default: return o.type;
     }
   }
@@ -157,125 +191,151 @@ export class WorldScene extends Phaser.Scene {
 
   drawStructures() {
     this.structGroup.clear(true, true);
-    this.glows = [];
+    this.fires = [];
+    this.structImgs = [];
     const g = this.game2;
+    const snowy = snowCover(g.day) > 0.4;
+    const wind = g.climate.weather === 'blizzard' ? -30 : g.climate.weather === 'wind' ? -18 : -5;
     for (const st of g.s.structures) {
       let key: string = st.type;
       if (!st.built) key = 'frame';
-      else if (st.type === 'campfire') key = st.fuel > 0 ? 'campfire' : (st.coals ?? 0) > 0 ? 'campfire_coals' : 'campfire_out';
+      else if (st.type === 'campfire') key = st.fuel > 0 ? 'campfire0' : (st.coals ?? 0) > 0 ? 'campfire_coals' : 'campfire_out';
       else if (st.type === 'tipup') key = g.tipupFlag(st) ? 'tipup_flag' : 'tipup';
-      const img = this.add.image(st.x * TS + TS / 2, st.y * TS + TS, key).setOrigin(0.5, 1);
-      img.setDepth(st.y * TS + TS - (st.type === 'gillnet' ? 20 : 0));
-      if (st.type === 'gillnet') img.setY(st.y * TS + TS - 2);
+      else if (snowy && (st.type === 'debris' || st.type === 'aframe' || st.type === 'cabin')) key = `${st.type}_snow`;
+      const bx = st.x * TS + TS / 2, by = st.y * TS + TS;
+      const img = this.add.image(bx, by, key).setOrigin(0.5, 1).setScale(1 / OBJ_ART);
+      img.setDepth(by - (st.type === 'gillnet' ? 20 : 0));
+      if (st.type === 'gillnet') img.setY(by - 2);
       this.structGroup.add(img);
-      if (st.type === 'campfire' && st.fuel > 0) {
-        const glow = this.add.image(st.x * TS + TS / 2, st.y * TS + TS / 2, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(st.y * TS + TS + 1).setScale(1.4);
-        this.structGroup.add(glow);
-        this.glows.push(glow);
-      } else if (st.type === 'campfire' && (st.coals ?? 0) > 0) {
-        // Coals: a faint glow, still good for cooking.
-        const glow = this.add.image(st.x * TS + TS / 2, st.y * TS + TS / 2 + 3, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(st.y * TS + TS + 1).setScale(0.6).setAlpha(0.55);
-        this.structGroup.add(glow);
+      if (st.built && SHELTERS.includes(st.type)) this.structImgs.push(img);
+      if (st.built && st.type === 'cabin' && g.fireInside(st)) {
+        // Wood smoke from the chimney: someone's home.
+        const smoke = this.add.particles(bx + 12.3, by - 38, 'puff', {
+          lifespan: { min: 3000, max: 4500 }, frequency: 200, quantity: 1,
+          speedY: { min: -14, max: -8 }, speedX: { min: -2, max: 2 }, accelerationX: wind,
+          scale: { start: 0.12, end: 0.8 }, alpha: { start: 0.4, end: 0 }, tint: 0xdfe2e4,
+        }).setDepth(by + 40);
+        this.structGroup.add(smoke);
+      }
+      if (st.type === 'campfire' && st.built) {
+        const burning = st.fuel > 0, coals = !burning && (st.coals ?? 0) > 0;
+        let glow: Phaser.GameObjects.Image | null = null;
+        if (burning || coals) {
+          glow = this.add.image(bx, by - 6, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(by + 1).setScale((burning ? 3.4 : 1.4) / OBJ_ART);
+          this.structGroup.add(glow);
+        }
+        if (burning) {
+          // Smoke drifting off downwind, and the odd spark.
+          const smoke = this.add.particles(bx, by - 9, 'puff', {
+            lifespan: { min: 2600, max: 4000 }, frequency: 240, quantity: 1,
+            speedY: { min: -15, max: -8 }, speedX: { min: -3, max: 3 }, accelerationX: wind,
+            scale: { start: 0.14, end: 0.75 }, alpha: { start: 0.34, end: 0 }, tint: 0xd6dadc,
+          }).setDepth(by + 40);
+          const sparks = this.add.particles(bx, by - 8, 'spark', {
+            lifespan: { min: 600, max: 1100 }, frequency: 420, quantity: 1,
+            speedY: { min: -36, max: -18 }, speedX: { min: -8, max: 8 },
+            scale: { start: 0.18, end: 0 }, alpha: { start: 1, end: 0 }, blendMode: Phaser.BlendModes.ADD,
+          }).setDepth(by + 41);
+          this.structGroup.add(smoke); this.structGroup.add(sparks);
+        }
+        this.fires.push({ st, img, glow, burning });
       }
     }
     // A kill too big to carry in one trip.
     const cc = g.s.carcass;
     if (cc) {
-      const img = this.add.image(cc.x * TS + TS / 2, cc.y * TS + TS, 'carcass').setOrigin(0.5, 1).setDepth(cc.y * TS + TS - 1);
+      const img = this.add.image(cc.x * TS + TS / 2, cc.y * TS + TS, 'carcass').setOrigin(0.5, 1).setDepth(cc.y * TS + TS - 1).setScale(1 / OBJ_ART);
       this.structGroup.add(img);
     }
     for (const h of g.s.iceHoles) {
       // A hole that has frozen over shows as a pale scar in the ice until you chip it open.
       const t = g.tileXY(h);
-      const img = this.add.image(t.x * TS + TS / 2, t.y * TS + TS / 2, 'icehole').setDepth(-5).setAlpha(g.holeOpen(h) ? 1 : 0.35);
+      const img = this.add.image(t.x * TS + TS / 2, t.y * TS + TS / 2, 'icehole').setDepth(-5).setAlpha(g.holeOpen(h) ? 1 : 0.35).setScale(1 / OBJ_ART);
       this.structGroup.add(img);
+    }
+    this.fadeOverCamp();
+    this.interior()?.refresh();
+  }
+
+  private fadeOverCamp() {
+    const g = this.game2;
+    for (const img of this.campFaded) if (!this.faded.has(img)) img.setAlpha(1);
+    this.campFaded.clear();
+    for (const st of g.s.structures) {
+      if (!st.built || !(st.type === 'campfire' || SHELTERS.includes(st.type))) continue;
+      const sx = st.x * TS + TS / 2, sy = st.y * TS + TS;
+      const halfW = st.type === 'cabin' ? 20 : st.type === 'campfire' ? 9 : 15, top = sy - (st.type === 'cabin' ? 36 : st.type === 'campfire' ? 14 : 26);
+      for (let y = st.y; y <= st.y + 3; y++) for (let x = st.x - 2; x <= st.x + 2; x++) {
+        if (!g.inBounds(x, y)) continue;
+        for (const img of this.tileObjs.get(g.idx(x, y)) ?? []) {
+          if (img.depth <= sy - 1) continue;
+          const l = img.x - img.displayWidth * 0.4, r = img.x + img.displayWidth * 0.4, t = img.y - img.displayHeight * 0.9;
+          if (r > sx - halfW && l < sx + halfW && img.y > top && t < sy) { this.campFaded.add(img); img.setAlpha(0.55); }
+        }
+      }
     }
   }
 
   /** Phones see more of the forest at a smaller zoom. */
   private fitZoom() {
-    const small = Math.min(this.scale.width, this.scale.height) < 560;
-    this.cameras.main.setZoom(small ? 2 : 3);
+    const cssW = this.scale.width / view.dpr, cssH = this.scale.height / view.dpr;
+    const small = Math.min(cssW, cssH) < 560;
+    this.cameras.main.setZoom((small ? 2 : 3) * view.dpr);
+    this.sky?.fit();
     if (this.objImages.size) this.updateView(true);
   }
 
-  private makeAtmosphere() {
-    const w = Math.ceil(this.scale.width / 2), h = Math.ceil(this.scale.height / 2);
-    if (this.textures.exists('atmo')) { this.atmoImg?.destroy(); this.textures.remove('atmo'); }
-    this.atmo = this.textures.createCanvas('atmo', w, h)!;
-    this.atmoImg = this.add.image(0, 0, 'atmo').setOrigin(0, 0).setScrollFactor(0).setDepth(1e6);
-    // The camera zoom also scales scroll-factor-0 images around the screen centre, so undo it.
-    const z = this.cameras.main.zoom;
-    this.atmoImg.setScale(2 / z);
-    this.atmoImg.setPosition((this.scale.width / 2) * (1 - 1 / z), (this.scale.height / 2) * (1 - 1 / z));
+  private lightList(dark: number): Light[] {
+    const g = this.game2, out: Light[] = [];
+    const t = this.time.now;
+    for (const f of this.fires) {
+      const st = f.st;
+      const x = st.x * TS + TS / 2, y = st.y * TS + TS - 6;
+      if (f.burning) {
+        const flick = 1 + Math.sin(t / 90) * 0.035 + Math.sin(t / 37) * 0.02 + Math.random() * 0.025;
+        out.push({ x, y, r: 96 * flick, color: [236, 162, 74], a: 0.95 });
+      } else if ((st.coals ?? 0) > 0) out.push({ x, y, r: 26, color: [255, 120, 60], a: 0.5 });
+    }
+    for (const st of g.s.structures) {
+      if (st.type === 'cabin' && st.built && g.fireInside(st)) out.push({ x: st.x * TS + TS / 2 + 8, y: st.y * TS + TS - 10, r: 40, color: [255, 200, 130], a: 0.55 });
+    }
+    // Your headlamp after dark.
+    if (dark > 0.3) out.push({ x: this.player.x, y: this.player.y - 10, r: 58, color: [205, 214, 232], a: 0.72 });
+    return out;
   }
 
-  private drawAtmosphere(dt: number) {
-    const g = this.game2;
-    const ctx = this.atmo.getContext();
-    const w = this.atmo.width, h = this.atmo.height;
-    ctx.clearRect(0, 0, w, h);
-    const weather = g.climate.weather;
-    // Precipitation.
-    const want = weather === 'rain' ? 220 : weather === 'snow' ? 160 : weather === 'blizzard' ? 420 : 0;
-    while (this.drops.length < want) this.drops.push({ x: Math.random() * w, y: Math.random() * h, vy: 0, vx: 0 });
-    if (this.drops.length > want) this.drops.length = want;
-    const rain = weather === 'rain';
-    const windX = weather === 'blizzard' ? -260 : weather === 'snow' ? -30 : -40;
-    for (const d of this.drops) {
-      d.vy = rain ? 420 : weather === 'blizzard' ? 150 : 45;
-      d.y += d.vy * dt; d.x += (windX + (rain ? 0 : Math.sin(d.y * 0.05) * 20)) * dt;
-      if (d.y > h) { d.y = -4; d.x = Math.random() * (w + 200); }
-      if (d.x < -10) d.x = w + 5;
-      if (rain) { ctx.fillStyle = 'rgba(170,190,220,0.45)'; ctx.fillRect(d.x, d.y, 1, 4); }
-      else { ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fillRect(d.x, d.y, weather === 'blizzard' ? 2 : 1, 1); }
-    }
-    if (weather === 'blizzard') { ctx.fillStyle = 'rgba(220,228,236,0.28)'; ctx.fillRect(0, 0, w, h); }
-    if (weather === 'overcast' || weather === 'rain' || weather === 'snow') { ctx.fillStyle = 'rgba(40,50,60,0.12)'; ctx.fillRect(0, 0, w, h); }
+  // ---------- Inside a shelter (looks only) ----------
 
-    // Night.
-    const dark = darkness(dayOf(g.s.minute), hourOf(g.s.minute));
-    if (dark > 0) {
-      const cam = this.cameras.main;
-      ctx.save();
-      ctx.fillStyle = `rgba(8,12,30,${0.82 * dark})`;
-      ctx.fillRect(0, 0, w, h);
-      ctx.globalCompositeOperation = 'destination-out';
-      const toScreen = (wx: number, wy: number) => {
-        const v = cam.getWorldPoint(0, 0);
-        return { x: ((wx - v.x) * cam.zoom) / 2, y: ((wy - v.y) * cam.zoom) / 2 };
-      };
-      const hole = (wx: number, wy: number, r: number, strength: number) => {
-        const p = toScreen(wx, wy);
-        const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
-        grad.addColorStop(0, `rgba(0,0,0,${strength})`);
-        grad.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = grad;
-        ctx.fillRect(p.x - r, p.y - r, r * 2, r * 2);
-      };
-      for (const st of g.s.structures) {
-        if (st.type === 'campfire' && st.built && st.fuel > 0) {
-          const flick = 1 + Math.sin(this.time.now / 90) * 0.04 + Math.random() * 0.03;
-          hole(st.x * TS + TS / 2, st.y * TS + TS / 2, 95 * flick, 1);
-        }
-        if (st.type === 'cabin' && st.built) hole(st.x * TS + TS / 2, st.y * TS + TS / 2, 40, 0.6);
-      }
-      hole(this.player.x, this.player.y - 8, 55, 0.85); // headlamp
-      ctx.restore();
-    }
-    this.atmo.refresh();
+  private interior(): InteriorScene | null {
+    const sc = this.scene.get('Interior') as InteriorScene | null;
+    return sc && this.scene.isActive('Interior') ? sc : null;
   }
+  /** The shelter you could step into from here, if any. */
+  enterable(): Structure | null {
+    const st = this.game2.shelterHere();
+    return st && hasInterior(st.type) ? st : null;
+  }
+  enterShelter() {
+    const st = this.enterable();
+    if (!st || this.inside || this.game2.s.exit) return;
+    this.inside = st;
+    this.stick = { x: 0, y: 0 };
+    if (!this.scene.get('Interior')) this.scene.add('Interior', InteriorScene, false);
+    this.scene.launch('Interior', { world: this, shelter: st });
+    this.cameras.main.setVisible(false);
+    this.ui.refresh();
+  }
+  leaveShelter() {
+    if (!this.inside) return;
+    this.inside = null;
+    if (this.scene.isActive('Interior')) this.scene.stop('Interior');
+    this.cameras.main.setVisible(true);
+    this.ui.refresh();
+  }
+  toggleInside() { if (this.inside) this.leaveShelter(); else this.enterShelter(); }
 
-  // ---------- Loop ----------
-
-  update(_time: number, deltaMs: number) {
-    const g = this.game2;
-    const dt = Math.min(deltaMs, 100) / 1000;
-    for (const gl of this.glows) gl.setAlpha(0.8 + Math.sin(this.time.now / 120) * 0.1 + Math.random() * 0.08);
-    this.drawAtmosphere(dt);
-    if (g.s.exit || this.busy || this.ui.paused()) return;
-
-    // Movement.
+  /** Keyboard and stick direction, -1..1 each way. */
+  moveInput(): { mx: number; my: number; throttle: number } {
     let mx = 0, my = 0;
     const k = this.keys;
     if (k.A.isDown || k.LEFT.isDown) mx -= 1;
@@ -287,17 +347,47 @@ export class WorldScene extends Phaser.Scene {
       mx = this.stick.x; my = this.stick.y;
       throttle = Math.min(1, Math.max(0.35, Math.hypot(mx, my)));
     }
+    return { mx, my, throttle };
+  }
+
+  // ---------- Loop ----------
+
+  update(_time: number, deltaMs: number) {
+    const g = this.game2;
+    const dt = Math.min(deltaMs, 100) / 1000;
+    this.checkFrameRate(deltaMs);
+    const dark = darkness(dayOf(g.s.minute), hourOf(g.s.minute));
+    if (!this.inside) {
+      this.animateFires(dt, dark);
+      this.sky.draw(dt, {
+        dark, weather: g.climate.weather, lights: this.lightList(dark), snowGround: snowCover(g.day),
+        aurora: g.s.sighting?.kind === 'aurora' && g.s.minute < g.s.sighting.until,
+      });
+      this.ground.update(this.cameras.main.worldView);
+      this.fadePrints();
+    }
+    if (this.inside && (!this.enterable() || this.enterable()!.id !== this.inside.id)) this.leaveShelter();
+    if (g.s.exit || this.busy || this.ui.paused()) return;
+
+    // Movement (not while you're inside: then the stick walks you round the shelter instead).
+    const { mx, my, throttle } = this.inside ? { mx: 0, my: 0, throttle: 0 } : this.moveInput();
     // While the clock is frozen before a challenge starts you stay at your drop point (issue #17).
     const frozen = g.atLimit() && !g.s.exit;
     const moving = !frozen && (mx !== 0 || my !== 0);
     if (moving) {
       this.lastTile = walkFrame(g, mx, my, throttle, dt, this.lastTile);
+      this.facing = Math.abs(mx) > Math.abs(my) * 1.1 ? 'side' : my < 0 ? 'up' : 'down';
       if (Math.abs(mx) > 0.2) this.player.setFlipX(mx < 0);
-      this.player.setTexture(my < -0.3 ? 'player_back' : 'player');
-    }
-    this.player.setPosition(Math.round(g.s.x * TS), Math.round(g.s.y * TS + 6));
+      this.walkT += dt * 7.5 * Math.max(0.5, throttle);
+    } else this.walkT = 0;
+    const frame = moving ? Math.floor(this.walkT) % WALK_FRAMES : 0;
+    this.player.setTexture(`surv_${this.facing}${frame}`);
+    if (this.facing !== 'side') this.player.setFlipX(false);
+    this.player.setPosition(g.s.x * TS, g.s.y * TS + this.playerShadowY);
     this.player.setDepth(g.s.y * TS + 6);
+    if (moving) this.footprint();
     this.updateView();
+    this.fadeOccluders();
     this.drawShelterRing();
 
     // Time passes.
@@ -314,6 +404,85 @@ export class WorldScene extends Phaser.Scene {
     if (this.saveAcc > 10) { this.saveAcc = 0; this.ui.save(); }
   }
 
+  /**
+   * A phone that can't hold a smooth frame rate at full sharpness drops to 1x pixels (once, and
+   * remembered). Measured over 4 s, after the ground around you has finished painting.
+   */
+  private checkFrameRate(deltaMs: number) {
+    const p = this.perf;
+    if (p.done || !view.canGoLower || document.hidden) return;
+    if (deltaMs > 250) { p.t = 0; p.frames = 0; return; } // a stall or a background tab, not a slow phone
+    if (p.wait > 0) { if (this.ground.stats().pending === 0) p.wait -= deltaMs / 1000; return; }
+    p.t += deltaMs / 1000; p.frames++;
+    if (p.t < 4) return;
+    const fps = p.frames / p.t;
+    p.done = true;
+    if (fps < 40) this.ui.lowerResolution();
+  }
+
+  private animateFires(dt: number, dark: number) {
+    this.flameAcc += dt;
+    const step = this.flameAcc > 0.11;
+    if (step) this.flameAcc = 0;
+    const t = this.time.now;
+    for (const f of this.fires) {
+      if (f.burning && step) f.img.setTexture(`campfire${(Math.random() * FLAME_FRAMES) | 0}`);
+      if (f.glow) {
+        const flick = 0.85 + Math.sin(t / 120) * 0.08 + Math.random() * 0.07;
+        f.glow.setAlpha((f.burning ? 0.14 + dark * 0.7 : 0.12 + dark * 0.4) * flick);
+      }
+    }
+  }
+
+  /** Trees and shelters standing in front of you go see-through, so you never lose yourself. */
+  private fadeOccluders() {
+    const g = this.game2, s = g.s;
+    const px = this.player.x, py = this.player.y;
+    const want = new Set<Phaser.GameObjects.Image>();
+    const tx = Math.floor(s.x), ty = Math.floor(s.y);
+    const check = (img: Phaser.GameObjects.Image) => {
+      if (!img.visible || img.depth <= this.player.depth) return;
+      const w = img.displayWidth * 0.42, top = img.y - img.displayHeight * 0.92;
+      if (Math.abs(img.x - px) < w && py - 14 < img.y && py > top) want.add(img);
+    };
+    for (let y = ty; y <= ty + 3; y++) for (let x = tx - 2; x <= tx + 2; x++) {
+      if (!g.inBounds(x, y)) continue;
+      const list = this.tileObjs.get(g.idx(x, y));
+      if (list) for (const img of list) check(img);
+    }
+    for (const img of this.structImgs) check(img);
+    for (const img of this.faded) if (!want.has(img)) { img.setAlpha(this.campFaded.has(img) ? 0.55 : 1); this.faded.delete(img); }
+    for (const img of want) { img.setAlpha(0.45); this.faded.add(img); }
+  }
+
+  /** Boot prints in the snow behind you. */
+  private footprint() {
+    const g = this.game2;
+    if (snowCover(g.day) < 0.25) return;
+    const x = this.player.x, y = this.player.y - 1;
+    const lp = this.lastPrint;
+    const d = Math.hypot(x - lp.x, y - lp.y);
+    if (d < 5) return;
+    const ang = Math.atan2(y - lp.y, x - lp.x);
+    lp.x = x; lp.y = y; lp.left = !lp.left;
+    if (d > 20) return; // a jump (new run, teleport): no print
+    const side = lp.left ? -1.3 : 1.3;
+    const px = x + Math.cos(ang + Math.PI / 2) * side, py = y + Math.sin(ang + Math.PI / 2) * side;
+    let p = this.prints.length >= 70 ? this.prints.shift()! : null;
+    if (p) p.img.setPosition(px, py); else p = { img: this.add.image(px, py, 'print').setScale(0.5 / OBJ_ART).setDepth(-3), born: 0 };
+    p.img.setRotation(ang + Math.PI / 2).setAlpha(0.8).setVisible(true);
+    p.born = this.time.now;
+    this.prints.push(p);
+  }
+  private fadePrints() {
+    const now = this.time.now;
+    for (const p of this.prints) {
+      const age = (now - p.born) / 1000;
+      if (age > PRINT_LIFE) { p.img.setVisible(false); continue; }
+      p.img.setAlpha(0.8 * (1 - age / PRINT_LIFE));
+    }
+  }
+
   /** A ring round your shelter when you're near it: warm and filled when you're in it, faint when not. */
   drawShelterRing() {
     const g = this.game2, s = g.s;
@@ -322,7 +491,7 @@ export class WorldScene extends Phaser.Scene {
     if (!st) {
       let bd = 6;
       for (const o of s.structures) {
-        if (!o.built || !['leanto', 'debris', 'aframe', 'cabin'].includes(o.type)) continue;
+        if (!o.built || !SHELTERS.includes(o.type)) continue;
         const d = Math.hypot(o.x + 0.5 - s.x, o.y + 0.5 - s.y);
         if (d < bd) { bd = d; st = o; }
       }
@@ -334,10 +503,10 @@ export class WorldScene extends Phaser.Scene {
     if (!st) return;
     const cx = (st.x + 0.5) * TS, cy = (st.y + 0.5) * TS, r = 2.3 * TS;
     if (inside) {
-      this.ring.fillStyle(0xffc070, 0.12).fillCircle(cx, cy, r);
-      this.ring.lineStyle(2, 0xffc070, 0.85).strokeCircle(cx, cy, r);
+      this.ring.fillStyle(0xffc070, 0.1).fillCircle(cx, cy, r);
+      this.ring.lineStyle(1.5, 0xffc070, 0.85).strokeCircle(cx, cy, r);
     } else {
-      this.ring.lineStyle(2, 0xffffff, 0.35).strokeCircle(cx, cy, r);
+      this.ring.lineStyle(1.5, 0xffffff, 0.35).strokeCircle(cx, cy, r);
     }
   }
 
@@ -349,16 +518,18 @@ export class WorldScene extends Phaser.Scene {
     this.busy = true;
     const real = a.id === 'sleep' ? 2600 : Math.min(3200, Math.max(500, a.minutes * 22));
     this.ui.showProgress(a.label, a.minutes, real);
-    if (a.id === 'sleep') this.cameras.main.fadeOut(900, 0, 0, 0);
+    const cam = () => this.interior()?.cameras.main ?? this.cameras.main;
+    if (a.id === 'sleep') cam().fadeOut(900, 0, 0, 0);
     window.setTimeout(() => {
       const was = this.campLook();
       a.run();
       if (this.campLook() !== was) this.drawStructures();
-      if (a.id === 'sleep') this.cameras.main.fadeIn(900, 0, 0, 0);
+      if (a.id === 'sleep') cam().fadeIn(900, 0, 0, 0);
       this.busy = false;
       this.ui.hideProgress();
       this.ui.save();
       this.ui.refresh();
+      this.interior()?.refresh();
       after?.();
     }, real);
   }

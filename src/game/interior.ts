@@ -1,0 +1,721 @@
+/**
+ * The inside of your shelter: step in from the world and walk round a room drawn from what you
+ * actually have: your bedding, the fire (burning, coals or cold), the woodpile, food hung to dry,
+ * tools against the wall, your comforts, and a cabin window showing the weather outside.
+ *
+ * Looks only: the sim still has you standing beside the shelter, so every action, the warmth and
+ * the clock work exactly as they do outside, and nothing here is recorded in the run's inputs.
+ */
+import Phaser from 'phaser';
+import type { Structure } from '../sim/state';
+import { darkness, dayOf, hourOf, snowCover } from '../sim/climate';
+import { view } from './textures';
+import { OBJ_ART, FLAME_FRAMES, WALK_FRAMES, type Facing, type Ctx, type Pt, make, rnd, shadow, poly, circle, ellipse, line, rrect, sideLit } from './art/sprites';
+import type { WorldScene } from './WorldScene';
+
+export { hasInterior } from './interior-kinds';
+
+type Kind = 'debris' | 'aframe' | 'cabin';
+interface Layout {
+  w: number; h: number;
+  /** Where you can walk (room units). */
+  floor: { x0: number; y0: number; x1: number; y1: number };
+  /** The way out: walk down through here to leave. */
+  door: { x0: number; x1: number; y: number };
+  fire: Pt; bed: Pt; wood: Pt; food: Pt; tools: Pt; comfort: Pt;
+  window?: { x: number; y: number; w: number; h: number };
+}
+const LAYOUTS: Record<Kind, Layout> = {
+  cabin: {
+    w: 200, h: 150,
+    floor: { x0: 22, y0: 46, x1: 178, y1: 136 },
+    door: { x0: 86, x1: 114, y: 138 },
+    fire: [40, 40], bed: [158, 66], wood: [26, 84], food: [96, 22], tools: [66, 30], comfort: [118, 96],
+    window: { x: 128, y: 8, w: 28, h: 18 },
+  },
+  aframe: {
+    w: 170, h: 130,
+    floor: { x0: 40, y0: 44, x1: 130, y1: 118 },
+    door: { x0: 72, x1: 98, y: 120 },
+    fire: [85, 100], bed: [85, 58], wood: [44, 92], food: [85, 18], tools: [118, 74], comfort: [114, 52],
+  },
+  debris: {
+    w: 150, h: 100,
+    floor: { x0: 38, y0: 34, x1: 112, y1: 80 },
+    door: { x0: 32, x1: 56, y: 84 },
+    fire: [44, 94], bed: [82, 52], wood: [106, 76], food: [60, 30], tools: [106, 40], comfort: [62, 66],
+  },
+};
+
+/** What the room shows; it's redrawn only when this changes. */
+function roomKey(ws: WorldScene, st: Structure): string {
+  const g = ws.game2, s = g.s;
+  const fire = coverFire(ws, st);
+  const inv = s.inv;
+  const food = ['fish_raw', 'fish_cooked', 'fish_dried', 'meat_raw', 'meat_cooked', 'meat_dried', 'salted', 'fat', 'berries', 'mushrooms', 'roots', 'bannock', 'flour', 'trailmix', 'pemmican', 'bars']
+    .map((k) => Math.min(3, Math.ceil(inv[k] ?? 0))).join('');
+  return [fire ? (fire.fuel > 0 ? 'f' : (fire.coals ?? 0) > 0 ? 'c' : 'o') : '-', Math.min(9, g.count('log')), Math.min(6, g.count('stick')), g.count('bark') > 0 ? 1 : 0,
+    food, s.kit.join(','), (st.wear ?? 0) > 50 ? 1 : 0, snowCover(g.day) > 0.4 ? 1 : 0, st.tarped ? 1 : 0, g.count('water') > 0 ? 1 : 0, g.count('firstaid') > 0 ? 1 : 0,
+    g.count('cordage') > 0 ? 1 : 0, g.count('bough') > 0 ? 1 : 0, g.count('spear') > 0 ? 1 : 0, g.count('snowshoes') > 0 ? 1 : 0, (s.gear?.bonehooks ?? 0) > 0 ? 1 : 0].join('|');
+}
+function coverFire(ws: WorldScene, st: Structure): Structure | null {
+  const g = ws.game2;
+  return g.s.structures.find((f) => f.type === 'campfire' && f.built && g.coverFor(f)?.id === st.id) ?? null;
+}
+
+export class InteriorScene extends Phaser.Scene {
+  private ws!: WorldScene;
+  private st!: Structure;
+  private kind: Kind = 'cabin';
+  private L!: Layout;
+  private room!: Phaser.GameObjects.Image;
+  private fire: Phaser.GameObjects.Image | null = null;
+  private glow: Phaser.GameObjects.Image | null = null;
+  private burning = false;
+  private player!: Phaser.GameObjects.Image;
+  private pos = { x: 0, y: 0 };
+  private facing: Facing = 'up';
+  private walkT = 0;
+  private flameAcc = 0;
+  private key = '';
+  private light!: Phaser.Textures.CanvasTexture;
+  private lightImg!: Phaser.GameObjects.Image;
+  private win: Phaser.Textures.CanvasTexture | null = null;
+  private winImg: Phaser.GameObjects.Image | null = null;
+  private flakes: { x: number; y: number; z: number }[] = [];
+  private t = 0;
+  private smoke: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
+
+  constructor() { super('Interior'); }
+
+  init(data: { world: WorldScene; shelter: Structure }) {
+    this.ws = data.world;
+    this.st = data.shelter;
+    this.kind = data.shelter.type as Kind;
+    this.L = LAYOUTS[this.kind];
+    this.key = '';
+    this.fire = null; this.glow = null; this.smoke = null; this.win = null; this.winImg = null;
+  }
+
+  create() {
+    const L = this.L;
+    this.cameras.main.setBackgroundColor('#000000');
+    this.room = this.add.image(0, 0, '__DEFAULT').setOrigin(0, 0).setDepth(0);
+    this.refresh();
+    if (L.window) {
+      const k = 'int_window';
+      if (this.textures.exists(k)) this.textures.remove(k);
+      this.win = this.textures.createCanvas(k, L.window.w * 4, L.window.h * 4)!;
+      this.winImg = this.add.image(L.window.x, L.window.y, k).setOrigin(0, 0).setScale(0.25).setDepth(1);
+    }
+    // Light: a soft map multiplied over the room (half a room unit per texel).
+    if (this.textures.exists('int_light')) this.textures.remove('int_light');
+    this.light = this.textures.createCanvas('int_light', Math.ceil(L.w / 2), Math.ceil(L.h / 2))!;
+    this.lightImg = this.add.image(0, 0, 'int_light').setOrigin(0, 0).setScale(2).setDepth(5000).setBlendMode(Phaser.BlendModes.MULTIPLY);
+    // You come in through the door.
+    this.pos = { x: (L.door.x0 + L.door.x1) / 2, y: L.floor.y1 - 2 };
+    this.facing = 'up';
+    this.player = this.add.image(this.pos.x, this.pos.y, 'surv_up0').setOrigin(0.5, 1).setScale(1 / OBJ_ART);
+    this.fit();
+    this.scale.on(Phaser.Scale.Events.RESIZE, this.fit, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.scale.off(Phaser.Scale.Events.RESIZE, this.fit, this));
+  }
+
+  /** The whole room fits the screen, a little smaller on phones to leave room for the buttons. */
+  private fit() {
+    const cam = this.cameras.main, L = this.L;
+    const W = this.scale.width, H = this.scale.height;
+    const cssW = W / view.dpr;
+    // Leave the HUD its corners: the info box at the top and the buttons at the bottom.
+    const padTop = (cssW < 700 ? 150 : 150) * view.dpr, padBottom = (cssW < 700 ? 150 : 135) * view.dpr;
+    const z = Math.min(W * 0.96 / L.w, (H - padTop - padBottom) / L.h, 6 * view.dpr);
+    cam.setSize(W, H);
+    cam.setZoom(z);
+    cam.centerOn(L.w / 2, L.h / 2 - ((padTop - padBottom) / 2) / z);
+  }
+
+  /** Redraws the room if what's in it changed. */
+  refresh() {
+    if (!this.ws || !this.room) return;
+    const k = roomKey(this.ws, this.st);
+    if (k === this.key) return;
+    this.key = k;
+    const tex = `int_room_${this.kind}`;
+    const L = this.L;
+    make(this, tex, L.w, L.h, (c) => this.drawRoom(c));
+    this.room.setTexture(tex).setScale(1 / OBJ_ART);
+    this.placeFire();
+  }
+
+  private placeFire() {
+    this.fire?.destroy(); this.glow?.destroy(); this.smoke?.destroy();
+    this.fire = null; this.glow = null; this.smoke = null;
+    const f = coverFire(this.ws, this.st);
+    if (!f) { this.burning = false; return; }
+    this.burning = f.fuel > 0;
+    const coals = !this.burning && (f.coals ?? 0) > 0;
+    const [fx, fy] = this.L.fire;
+    const key = this.burning ? 'campfire0' : coals ? 'campfire_coals' : 'campfire_out';
+    const sc = this.kind === 'cabin' ? 0.95 : 1.15;
+    this.fire = this.add.image(fx, fy, key).setOrigin(0.5, 0.82).setScale(sc / OBJ_ART).setDepth(fy);
+    if (this.burning || coals) this.glow = this.add.image(fx, fy - 4, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(6000).setScale((this.burning ? 4 : 1.6) / OBJ_ART);
+    if (this.burning && this.kind !== 'cabin') {
+      this.smoke = this.add.particles(fx, fy - 8, 'puff', {
+        lifespan: { min: 1800, max: 2600 }, frequency: 300, quantity: 1,
+        speedY: { min: -12, max: -6 }, speedX: { min: -2, max: 2 },
+        scale: { start: 0.16, end: 0.7 }, alpha: { start: 0.25, end: 0 }, tint: 0xcfd3d6,
+      }).setDepth(fy + 1);
+    }
+  }
+
+  update(_t: number, deltaMs: number) {
+    const ws = this.ws, g = ws.game2;
+    const dt = Math.min(deltaMs, 100) / 1000;
+    this.t += dt;
+    if (!ws.inside) return;
+    // The fire, food and woodpile change as you work: check now and then.
+    this.flameAcc += dt;
+    if (this.flameAcc > 0.11) {
+      this.flameAcc = 0;
+      if (this.burning && this.fire) this.fire.setTexture(`campfire${(Math.random() * FLAME_FRAMES) | 0}`);
+      this.refresh();
+    }
+    if (this.glow) this.glow.setAlpha((this.burning ? 0.55 : 0.35) * (0.85 + Math.sin(this.time.now / 120) * 0.08 + Math.random() * 0.07));
+    const dark = darkness(dayOf(g.s.minute), hourOf(g.s.minute));
+    this.drawLight(dark);
+    this.drawWindow(dt, dark);
+
+    // Walking round the room (looks only).
+    const busy = ws.isBusy() || ws.ui.paused() || !!g.s.exit;
+    const { mx, my, throttle } = busy ? { mx: 0, my: 0, throttle: 0 } : ws.moveInput();
+    const moving = mx !== 0 || my !== 0;
+    const F = this.L.floor, D = this.L.door;
+    if (moving) {
+      const len = Math.hypot(mx, my) || 1;
+      const sp = 34 * throttle;
+      let nx = this.pos.x + (mx / len) * sp * dt, ny = this.pos.y + (my / len) * sp * dt;
+      const atDoor = nx > D.x0 + 4 && nx < D.x1 - 4;
+      nx = Math.max(F.x0, Math.min(F.x1, nx));
+      if (ny > F.y1 && atDoor) {
+        // Out through the door.
+        if (ny > F.y1 + 6) { ws.leaveShelter(); return; }
+      } else ny = Math.max(F.y0, Math.min(F.y1, ny));
+      this.pos.x = nx; this.pos.y = ny;
+      this.facing = Math.abs(mx) > Math.abs(my) * 1.1 ? 'side' : my < 0 ? 'up' : 'down';
+      if (Math.abs(mx) > 0.2) this.player.setFlipX(mx < 0);
+      this.walkT += dt * 7.5 * Math.max(0.5, throttle);
+    } else this.walkT = 0;
+    if (this.facing !== 'side') this.player.setFlipX(false);
+    const frame = moving ? Math.floor(this.walkT) % WALK_FRAMES : 0;
+    this.player.setTexture(`surv_${this.facing}${frame}`);
+    this.player.setPosition(this.pos.x, this.pos.y + 1).setDepth(this.pos.y);
+  }
+
+  private drawLight(dark: number) {
+    const c = this.light.getContext(), L = this.L;
+    const w = this.light.width, h = this.light.height;
+    // Daylight comes in dimmer than outside; a hut of leaves is dim all day.
+    const dayIn = this.kind === 'cabin' ? [218, 208, 192] : this.kind === 'aframe' ? [196, 188, 172] : [170, 160, 142];
+    const night = [46, 46, 70];
+    const k = Math.pow(dark, 1.1);
+    const col = [0, 1, 2].map((i) => dayIn[i] + (night[i] - dayIn[i]) * k);
+    c.globalCompositeOperation = 'source-over';
+    c.fillStyle = `rgb(${col[0] | 0},${col[1] | 0},${col[2] | 0})`;
+    c.fillRect(0, 0, w, h);
+    c.globalCompositeOperation = 'lighter';
+    const pool = (x: number, y: number, r: number, rgb: string, a: number) => {
+      const g = c.createRadialGradient(x / 2, y / 2, 0, x / 2, y / 2, r / 2);
+      g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(0.5, `rgba(${rgb},${a * 0.45})`); g.addColorStop(1, `rgba(${rgb},0)`);
+      c.fillStyle = g; c.fillRect(0, 0, w, h);
+    };
+    const [fx, fy] = L.fire;
+    const flick = 1 + Math.sin(this.time.now / 90) * 0.04 + Math.random() * 0.03;
+    if (this.burning) pool(fx, fy - 6, 160 * flick, '250,176,100', 0.9);
+    else if (this.glow) pool(fx, fy - 2, 40, '255,110,60', 0.4);
+    // Daylight through the window and the doorway.
+    const day = 1 - dark;
+    if (day > 0.05) {
+      if (L.window) pool(L.window.x + L.window.w / 2, L.window.y + 34, 70, '255,250,235', 0.35 * day);
+      pool((L.door.x0 + L.door.x1) / 2, L.door.y, 60, '250,250,240', 0.3 * day);
+    }
+    // Your headlamp when there's no fire after dark.
+    if (!this.burning && dark > 0.3) pool(this.pos.x, this.pos.y - 10, 60, '205,214,232', 0.6);
+    this.light.refresh();
+  }
+
+  /** The cabin window: the sky outside by time of day, with the weather falling past. */
+  private drawWindow(dt: number, dark: number) {
+    if (!this.win || !this.L.window) return;
+    const g = this.ws.game2, wx = g.climate.weather;
+    const c = this.win.getContext(), W = this.win.width, H = this.win.height;
+    const day = [176, 204, 226], dusk = [236, 150, 110], night = [14, 20, 44], grey = [170, 178, 188];
+    const cloudy = wx === 'overcast' || wx === 'rain' || wx === 'snow' || wx === 'blizzard';
+    let top = cloudy ? grey : day;
+    const twi = Math.max(0, Math.sin(Math.min(1, dark * 1.6) * Math.PI));
+    top = top.map((v, i) => v + (dusk[i] - v) * twi * 0.5);
+    top = top.map((v, i) => v + (night[i] - v) * Math.pow(dark, 1.2));
+    const grd = c.createLinearGradient(0, 0, 0, H);
+    grd.addColorStop(0, `rgb(${top.map((v) => v | 0).join(',')})`);
+    grd.addColorStop(1, `rgb(${top.map((v) => Math.min(255, v * 1.15 + 10) | 0).join(',')})`);
+    c.fillStyle = grd; c.fillRect(0, 0, W, H);
+    // Spruce tops against the sky, snow on the ground.
+    const snowy = snowCover(g.day) > 0.4;
+    c.fillStyle = dark > 0.6 ? '#0a1210' : '#22402e';
+    for (let i = 0; i < 6; i++) {
+      const x = (i + 0.3) * W / 5.5, b = H * 0.8, hh = H * (0.35 + ((i * 37) % 5) * 0.05);
+      c.beginPath(); c.moveTo(x, b - hh); c.lineTo(x + W * 0.09, b); c.lineTo(x - W * 0.09, b); c.closePath(); c.fill();
+    }
+    c.fillStyle = snowy ? (dark > 0.6 ? '#4a5470' : '#e6edf4') : (dark > 0.6 ? '#141a14' : '#5a6a3a');
+    c.fillRect(0, H * 0.78, W, H * 0.22);
+    if (dark > 0.7 && !cloudy) {
+      c.fillStyle = 'rgba(255,255,255,0.8)';
+      for (let i = 0; i < 9; i++) c.fillRect((i * 53) % W, (i * 29) % (H * 0.5), 1.5, 1.5);
+    }
+    // Falling snow or rain.
+    const n = wx === 'snow' ? 26 : wx === 'blizzard' ? 60 : wx === 'rain' ? 30 : 0;
+    while (this.flakes.length < n) this.flakes.push({ x: Math.random() * W, y: Math.random() * H, z: Math.random() });
+    if (this.flakes.length > n) this.flakes.length = n;
+    for (const f of this.flakes) {
+      const v = wx === 'rain' ? 220 : wx === 'blizzard' ? 90 : 26;
+      f.y += (v + f.z * v) * dt; f.x -= (wx === 'blizzard' ? 120 : 14) * dt;
+      if (f.y > H) { f.y = -2; f.x = Math.random() * (W + 40); }
+      if (f.x < -2) f.x += W + 4;
+      if (wx === 'rain') { c.fillStyle = 'rgba(200,215,235,0.7)'; c.fillRect(f.x, f.y, 1, 5); }
+      else { c.fillStyle = 'rgba(255,255,255,0.9)'; c.beginPath(); c.arc(f.x, f.y, 1 + f.z * 1.2, 0, 6.283); c.fill(); }
+    }
+    // Frost in the corners when it's cold.
+    if (snowy) {
+      const fr = c.createRadialGradient(0, H, 0, 0, H, W * 0.5);
+      fr.addColorStop(0, 'rgba(230,240,250,0.6)'); fr.addColorStop(1, 'rgba(230,240,250,0)');
+      c.fillStyle = fr; c.fillRect(0, 0, W, H);
+    }
+    this.win.refresh();
+  }
+
+  // ------------------------------------------------------------------ Drawing the room
+
+  private drawRoom(c: Ctx) {
+    const ws = this.ws, g = ws.game2, st = this.st, L = this.L;
+    const has = (k: string) => g.s.kit.includes(k);
+    const snowy = snowCover(g.day) > 0.4;
+    const worn = (st.wear ?? 0) > 50;
+    if (this.kind === 'cabin') cabinShell(c, L, snowy, worn);
+    else if (this.kind === 'aframe') aframeShell(c, L, snowy, worn, !!st.tarped);
+    else debrisShell(c, L, snowy, worn);
+
+    const fire = coverFire(ws, st);
+    if (this.kind === 'cabin') hearth(c, L.fire, !!fire);
+    else if (fire) fireBed(c, L.fire);
+
+    // Bedding: boughs underneath, then whatever you brought.
+    bed(c, L.bed, { sheet: has('groundsheet'), pad: has('pad'), bag: has('bag'), blanket: has('blanket'), boughs: true }, this.kind);
+    woodpile(c, L.wood, g.count('log'), g.count('stick'), g.count('bark') > 0, g.count('bough') > 0);
+    const inv = g.s.inv;
+    foodLine(c, L.food, this.kind, {
+      fish: Math.ceil((inv.fish_raw ?? 0) + (inv.fish_cooked ?? 0)), dried: Math.ceil((inv.fish_dried ?? 0) + (inv.meat_dried ?? 0) + (inv.salted ?? 0)),
+      meat: Math.ceil((inv.meat_raw ?? 0) + (inv.meat_cooked ?? 0) + (inv.fat ?? 0)),
+    });
+    tools(c, L.tools, this.kind, (k) => has(k), {
+      spear: g.count('spear') > 0, snowshoes: g.count('snowshoes') > 0, cord: g.count('cordage') > 0 || has('paracord') || has('rope'),
+    });
+    floorThings(c, L, this.kind, (k) => has(k), {
+      water: g.count('water') > 0, firstaid: g.count('firstaid') > 0,
+      packs: ['trailmix', 'pemmican', 'bars', 'flour', 'bannock'].filter((k) => (inv[k] ?? 0) > 0).length,
+      berries: (inv.berries ?? 0) + (inv.mushrooms ?? 0) + (inv.roots ?? 0) > 0,
+    });
+  }
+}
+
+// ------------------------------------------------------------------ Shells
+
+function planks(c: Ctx, x0: number, y0: number, x1: number, y1: number) {
+  const r = rnd(5);
+  for (let x = x0, i = 0; x < x1; x += 11, i++) {
+    const w = Math.min(11, x1 - x);
+    const tone = ['#8a6844', '#7f5f3c', '#94724c', '#866440'][i % 4];
+    c.fillStyle = tone; c.fillRect(x, y0, w, y1 - y0);
+    // Grain and knots.
+    for (let k = 0; k < 6; k++) { const gx = x + 1 + r() * (w - 2); line(c, [[gx, y0 + r() * (y1 - y0) * 0.5], [gx + (r() - 0.5), y0 + (0.4 + r() * 0.6) * (y1 - y0)]], 'rgba(60,40,20,0.22)', 0.35); }
+    if (r() < 0.6) ellipse(c, x + 2 + r() * (w - 4), y0 + r() * (y1 - y0), 0.9, 1.3, 'rgba(70,44,24,0.55)');
+    // Board ends and the gap between boards.
+    const cut = y0 + 18 + r() * (y1 - y0 - 30);
+    line(c, [[x, cut], [x + w, cut]], 'rgba(40,26,14,0.5)', 0.4);
+    line(c, [[x, y0], [x, y1]], 'rgba(36,22,12,0.7)', 0.6);
+    circle(c, x + 1.6, cut - 1.5, 0.35, '#3a3632'); circle(c, x + w - 1.6, cut + 1.5, 0.35, '#3a3632');
+  }
+}
+
+function logRow(c: Ctx, x0: number, x1: number, y: number, h: number, seed: number) {
+  const r = rnd(seed);
+  const grd = c.createLinearGradient(0, y, 0, y + h);
+  grd.addColorStop(0, '#9a7048'); grd.addColorStop(0.35, '#7d5634'); grd.addColorStop(1, '#4a301c');
+  rrect(c, x0, y, x1 - x0, h, h / 2, grd);
+  for (let k = 0; k < (x1 - x0) / 7; k++) {
+    const x = x0 + r() * (x1 - x0);
+    line(c, [[x, y + h * 0.3], [x + 3 + r() * 5, y + h * 0.3 + (r() - 0.5)]], 'rgba(50,30,16,0.35)', 0.35);
+  }
+  // Chinking between the logs.
+  line(c, [[x0 + 1, y + h - 0.2], [x1 - 1, y + h - 0.2]], '#b9ad92', 0.8);
+}
+
+function cabinShell(c: Ctx, L: Layout, snowy: boolean, worn: boolean) {
+  const W = L.w, H = L.h;
+  // Floor first, with soft shade along the walls.
+  planks(c, 12, 34, W - 12, H - 10);
+  const occl = (x0: number, y0: number, x1: number, y1: number) => {
+    const g = c.createLinearGradient(x0, y0, x1, y1);
+    g.addColorStop(0, 'rgba(20,12,6,0.45)'); g.addColorStop(1, 'rgba(20,12,6,0)');
+    return g;
+  };
+  c.fillStyle = occl(0, 34, 0, 52); c.fillRect(12, 34, W - 24, 18);
+  c.fillStyle = occl(12, 0, 24, 0); c.fillRect(12, 34, 12, H - 44);
+  c.fillStyle = occl(W - 12, 0, W - 24, 0); c.fillRect(W - 24, 34, 12, H - 44);
+  // The back wall: stacked logs, seen face on.
+  for (let i = 0; i < 5; i++) logRow(c, 4, W - 4, 1 + i * 6.8, 6.8, 30 + i);
+  // Side walls: log tops running down the room, with the round ends at the corners.
+  const sideLog = (x: number) => {
+    rrect(c, x, 30, 12, H - 34, 4, sideLit(c, x, x + 12, '#a27a50', '#4c321c', '#7a5534'));
+    for (let y = 40; y < H - 10; y += 9) line(c, [[x + 3, y], [x + 4, y + 5]], 'rgba(50,30,16,0.35)', 0.4);
+  };
+  sideLog(0); sideLog(W - 12);
+  for (const x of [5, W - 5]) for (let i = 0; i < 5; i++) {
+    circle(c, x, 4 + i * 6.8, 3.2, '#c49a68'); circle(c, x, 4 + i * 6.8, 2.2, '#a87e50');
+    c.beginPath(); c.arc(x, 4 + i * 6.8, 1.2, 0, 6.28); c.strokeStyle = 'rgba(90,60,30,0.6)'; c.lineWidth = 0.3; c.stroke();
+  }
+  // The front wall (low, we're looking over it) with the doorway.
+  const D = L.door;
+  rrect(c, 0, H - 10, D.x0, 10, 4, sideLit(c, 0, 0, '#8a6440', '#4c321c'));
+  rrect(c, D.x1, H - 10, W - D.x1, 10, 4, sideLit(c, 0, 0, '#8a6440', '#4c321c'));
+  c.fillStyle = snowy ? '#dfe7ef' : '#6d7a46'; c.fillRect(D.x0, H - 9, D.x1 - D.x0, 9); // outside, through the door
+  line(c, [[D.x0, H - 10], [D.x0, H]], '#3a2616', 1.4); line(c, [[D.x1, H - 10], [D.x1, H]], '#3a2616', 1.4);
+  // The door itself, swung open against the wall.
+  rrect(c, D.x1 + 1, H - 30, 4, 22, 0.8, sideLit(c, D.x1 + 1, D.x1 + 5, '#7a5634', '#4a301c'));
+  // The window frame (the view is drawn live on top).
+  if (L.window) {
+    const w = L.window;
+    rrect(c, w.x - 2.5, w.y - 2.5, w.w + 5, w.h + 5, 1, '#5a3c22');
+    c.fillStyle = '#1a2030'; c.fillRect(w.x, w.y, w.w, w.h);
+    // Sill.
+    rrect(c, w.x - 4, w.y + w.h + 1.5, w.w + 8, 3, 1, '#6e4a2a');
+  }
+  if (worn) gaps(c, [[30, 12], [170, 20], [8, 90], [192, 110]], snowy);
+}
+
+function aframeShell(c: Ctx, L: Layout, snowy: boolean, worn: boolean, tarped: boolean) {
+  const W = L.w, H = L.h;
+  // The floor: bare dirt under a thick bed of spruce boughs.
+  rrect(c, 34, 28, W - 68, H - 34, 4, '#4e3f2e');
+  boughMat(c, 38, 36, W - 76, H - 48, 7);
+  // The far end: the "A" itself, poles leaning together, thatched with boughs (or the tarp).
+  const top = 2, base = 40, half = 56;
+  c.save();
+  c.beginPath(); c.moveTo(W / 2, top); c.lineTo(W / 2 + half, base); c.lineTo(W / 2 - half, base); c.closePath(); c.clip();
+  c.fillStyle = tarped ? '#2f6a92' : '#2c4424'; c.fillRect(W / 2 - half, top, half * 2, base - top);
+  if (!tarped) boughMat(c, W / 2 - half, top, half * 2, base - top, 21);
+  else for (let i = -4; i <= 4; i++) line(c, [[W / 2, top], [W / 2 + i * 14, base]], 'rgba(20,50,80,0.35)', 0.5);
+  const dim = c.createLinearGradient(0, top, 0, base);
+  dim.addColorStop(0, 'rgba(10,8,4,0.55)'); dim.addColorStop(1, 'rgba(10,8,4,0.1)');
+  c.fillStyle = dim; c.fillRect(W / 2 - half, top, half * 2, base - top);
+  c.restore();
+  for (const sgn of [-1, 1]) {
+    line(c, [[W / 2, top - 1], [W / 2 + sgn * half, base + 1]], '#6a4a2c', 2.4);
+    line(c, [[W / 2 - sgn * 0.5, top], [W / 2 + sgn * (half - 1), base]], 'rgba(170,130,80,0.6)', 0.5);
+  }
+  // The ridge poles cross above the peak.
+  line(c, [[W / 2 - 7, top + 7], [W / 2 + 6, top - 3]], '#6a4a2c', 1.8);
+  line(c, [[W / 2 + 7, top + 7], [W / 2 - 6, top - 3]], '#6a4a2c', 1.8);
+  // The two sides: poles leaning in over you, boughs layered between them.
+  const wall = (x0: number, x1: number, seed: number, left: boolean) => {
+    c.save();
+    c.beginPath(); c.rect(x0, 26, x1 - x0, H - 30); c.clip();
+    c.fillStyle = '#263a20'; c.fillRect(x0, 26, x1 - x0, H - 30);
+    boughMat(c, x0, 26, x1 - x0, H - 30, seed);
+    for (let y = 32; y < H - 4; y += 8.5) {
+      const a: Pt = [x0 - 2, left ? y - 2.5 : y + 2.5], b: Pt = [x1 + 2, left ? y + 2.5 : y - 2.5];
+      line(c, [a, b], '#6a4a2c', 2.4);
+      line(c, [[a[0], a[1] - 0.8], [b[0], b[1] - 0.8]], 'rgba(170,130,80,0.55)', 0.5);
+    }
+    // Darker away from the fire's side of the room, as the roof closes over.
+    const g = c.createLinearGradient(left ? x0 : x1, 0, left ? x1 : x0, 0);
+    g.addColorStop(0, 'rgba(8,10,6,0.6)'); g.addColorStop(1, 'rgba(8,10,6,0)');
+    c.fillStyle = g; c.fillRect(x0, 26, x1 - x0, H - 30);
+    if (tarped) { c.fillStyle = 'rgba(40,100,150,0.18)'; c.fillRect(x0, 26, x1 - x0, H - 30); }
+    c.restore();
+  };
+  wall(14, 38, 31, true); wall(W - 38, W - 14, 37, false);
+  // The open front, looking out.
+  const D = L.door;
+  c.fillStyle = snowy ? '#dfe7ef' : '#6d7a46'; c.fillRect(D.x0 - 8, H - 8, D.x1 - D.x0 + 16, 8);
+  line(c, [[D.x0 - 8, H - 8], [D.x1 + 8, H - 8]], 'rgba(30,20,10,0.5)', 0.6);
+  if (worn) gaps(c, [[24, 60], [146, 84]], snowy);
+}
+
+function debrisShell(c: Ctx, L: Layout, snowy: boolean, worn: boolean) {
+  const W = L.w, H = L.h;
+  // A low oval of piled leaves and sticks round a nest of litter.
+  ellipse(c, W / 2, H / 2 + 4, W / 2 - 2, H / 2 - 4, snowy ? '#cfd8e2' : '#4a3a26');
+  ellipse(c, W / 2, H / 2 + 4, W / 2 - 10, H / 2 - 10, '#3a2c1c');
+  const r = rnd(9);
+  for (let k = 0; k < 70; k++) {
+    const a = r() * Math.PI * 2, rr = 0.86 + r() * 0.12;
+    const x = W / 2 + Math.cos(a) * (W / 2 - 6) * rr, y = H / 2 + 4 + Math.sin(a) * (H / 2 - 7) * rr;
+    line(c, [[x, y], [x - Math.cos(a) * 7, y - Math.sin(a) * 5]], ['#6a4a2a', '#7a5a34', '#5a3c22'][k % 3], 1.1);
+  }
+  // Leaf litter on the floor.
+  ellipse(c, W / 2, H / 2 + 4, W / 2 - 16, H / 2 - 16, '#5a4228');
+  for (let k = 0; k < 160; k++) {
+    const a = r() * Math.PI * 2, d = Math.sqrt(r());
+    const x = W / 2 + Math.cos(a) * (W / 2 - 18) * d, y = H / 2 + 4 + Math.sin(a) * (H / 2 - 18) * d;
+    ellipse(c, x, y, 1.6, 0.9, ['#8a5a2a', '#a0702e', '#6e4a24', '#7a6a3a'][k % 4], r() * 3);
+  }
+  // The way in, low at the bottom left.
+  const D = L.door;
+  c.fillStyle = snowy ? '#dfe7ef' : '#6d7a46';
+  c.beginPath(); c.ellipse((D.x0 + D.x1) / 2, H - 6, (D.x1 - D.x0) / 2, 7, 0, 0, Math.PI * 2); c.fill();
+  if (worn) gaps(c, [[110, 20], [130, 60]], snowy);
+}
+
+/** Wear: chinks of daylight, and a little drift of snow blown in. */
+function gaps(c: Ctx, at: Pt[], snowy: boolean) {
+  for (const [x, y] of at) {
+    line(c, [[x - 3, y], [x + 3, y + 0.6]], 'rgba(255,250,230,0.85)', 0.8);
+    if (snowy) ellipse(c, x, y + 5, 5, 2, 'rgba(235,242,250,0.9)');
+  }
+}
+
+function boughMat(c: Ctx, x: number, y: number, w: number, h: number, seed: number) {
+  const r = rnd(seed);
+  for (let k = 0; k < (w * h) / 14; k++) {
+    const bx = x + r() * w, by = y + r() * h, a = r() * Math.PI * 2, len = 4 + r() * 4;
+    const ex = bx + Math.cos(a) * len, ey = by + Math.sin(a) * len;
+    line(c, [[bx, by], [ex, ey]], '#3a2a1a', 0.35);
+    for (let j = 1; j < 5; j++) {
+      const t = j / 5, px = bx + (ex - bx) * t, py = by + (ey - by) * t;
+      line(c, [[px, py], [px + Math.cos(a + 1) * 1.6, py + Math.sin(a + 1) * 1.6]], ['#2e5a36', '#3c6e42', '#26482c'][(k + j) % 3], 0.5);
+      line(c, [[px, py], [px + Math.cos(a - 1) * 1.6, py + Math.sin(a - 1) * 1.6]], ['#2e5a36', '#3c6e42', '#26482c'][(k + j + 1) % 3], 0.5);
+    }
+  }
+}
+
+// ------------------------------------------------------------------ Furnishings
+
+function hearth(c: Ctx, [x, y]: Pt, _lit: boolean) {
+  // A stone fireplace built into the back wall, with a hearthstone apron in front.
+  const r = rnd(41);
+  rrect(c, x - 20, y - 40, 40, 44, 3, '#6a6660');
+  for (let row = 0; row < 7; row++) for (let k = 0; k < 4; k++) {
+    const sx = x - 19 + k * 10 + (row % 2) * 4 + (r() - 0.5) * 2, sy = y - 39 + row * 6;
+    if (sx > x + 16) continue;
+    rrect(c, sx, sy, 8 + r() * 2, 5, 1.6, sideLit(c, sx, sx + 9, '#a39e96', '#64605a'));
+  }
+  // The firebox.
+  c.fillStyle = '#1a1410';
+  c.beginPath(); c.moveTo(x - 12, y + 2); c.lineTo(x - 12, y - 14); c.quadraticCurveTo(x, y - 22, x + 12, y - 14); c.lineTo(x + 12, y + 2); c.closePath(); c.fill();
+  const soot = c.createLinearGradient(0, y - 22, 0, y);
+  soot.addColorStop(0, 'rgba(0,0,0,0.6)'); soot.addColorStop(1, 'rgba(60,40,30,0.2)');
+  c.fillStyle = soot; c.fill();
+  // Hearthstones.
+  for (let k = 0; k < 5; k++) rrect(c, x - 22 + k * 9, y + 2, 8.4, 8, 1.6, sideLit(c, x - 22 + k * 9, x - 13 + k * 9, '#9a958c', '#5c5852'));
+  shadow(c, x, y + 11, 22, 2.5, 0.25);
+}
+
+function fireBed(c: Ctx, [x, y]: Pt) {
+  // Bare earth round the fire, so the boughs don't catch.
+  ellipse(c, x, y, 16, 8, '#4a3a2a');
+  ellipse(c, x, y, 13, 6, '#3a2e22');
+}
+
+function bed(c: Ctx, [x, y]: Pt, b: { sheet: boolean; pad: boolean; bag: boolean; blanket: boolean; boughs: boolean }, kind: Kind) {
+  const w = kind === 'debris' ? 34 : 30, h = kind === 'debris' ? 30 : 46;
+  const x0 = x - w / 2, y0 = y - h / 2;
+  shadow(c, x, y + h / 2, w * 0.6, 3, 0.3);
+  if (kind === 'cabin') {
+    // A pole bunk frame.
+    rrect(c, x0 - 3, y0 - 3, w + 6, h + 6, 2, sideLit(c, x0 - 3, x0 + w + 3, '#9a7048', '#5a3a20'));
+    rrect(c, x0 - 1, y0 - 1, w + 2, h + 2, 1, '#3a2818');
+  }
+  if (b.boughs) boughMat(c, x0, y0, w, h, 77);
+  if (b.sheet) rrect(c, x0 + 1, y0 + 2, w - 2, h - 3, 2, 'rgba(84,96,74,0.92)');
+  if (b.pad) {
+    rrect(c, x0 + 4, y0 + 3, w - 8, h - 6, 3, sideLit(c, x0 + 4, x0 + w - 4, '#4a7cb0', '#2a5280'));
+    for (let k = 1; k < 6; k++) line(c, [[x0 + 5, y0 + 3 + k * (h - 6) / 6], [x0 + w - 5, y0 + 3 + k * (h - 6) / 6]], 'rgba(20,40,70,0.35)', 0.4);
+  }
+  if (b.bag) {
+    // A mummy bag, hood at the top, zip down the side.
+    c.beginPath();
+    c.moveTo(x - 7, y0 + 6); c.quadraticCurveTo(x, y0 + 1, x + 7, y0 + 6);
+    c.lineTo(x + 6, y0 + h - 6); c.quadraticCurveTo(x, y0 + h - 1, x - 6, y0 + h - 6); c.closePath();
+    c.fillStyle = sideLit(c, x - 7, x + 7, '#5f8a4a', '#2e4a24', '#4a723a'); c.fill();
+    for (let k = 1; k < 7; k++) line(c, [[x - 6.2, y0 + 6 + k * (h - 12) / 7], [x + 6.2, y0 + 6 + k * (h - 12) / 7]], 'rgba(20,40,16,0.4)', 0.5);
+    ellipse(c, x, y0 + 7, 4, 2.6, '#1f2e18');
+    line(c, [[x + 5.2, y0 + 9], [x + 4.6, y0 + h - 8]], '#c9c2a8', 0.4);
+  }
+  if (b.blanket) {
+    // A red wool blanket folded across the foot.
+    const by = y0 + h * (b.bag ? 0.62 : 0.3), bh = h * (b.bag ? 0.3 : 0.6);
+    rrect(c, x0 + 1, by, w - 2, bh, 2, sideLit(c, x0, x0 + w, '#b8443a', '#7a2420'));
+    for (let k = 0; k < 3; k++) line(c, [[x0 + 2, by + 2 + k * 3], [x0 + w - 2, by + 2 + k * 3]], 'rgba(20,20,20,0.45)', 0.5);
+    line(c, [[x0 + 2, by + bh - 1], [x0 + w - 2, by + bh - 1]], 'rgba(240,220,180,0.5)', 0.4);
+  }
+  if (!b.bag && !b.blanket && !b.pad) {
+    // Nothing but boughs: a rolled jacket for a pillow.
+    rrect(c, x - 6, y0 + 2, 12, 5, 2.5, sideLit(c, x - 6, x + 6, '#6a6e7a', '#3a3e48'));
+  }
+}
+
+function woodpile(c: Ctx, [x, y]: Pt, logs: number, sticks: number, bark: boolean, boughs: boolean) {
+  shadow(c, x + 6, y + 6, 14, 3, 0.3);
+  // Logs stacked end-on: a little pyramid.
+  const n = Math.min(9, logs);
+  let k = 0;
+  for (let row = 0; k < n; row++) {
+    const inRow = Math.max(1, 4 - row);
+    for (let i = 0; i < inRow && k < n; i++, k++) {
+      const lx = x + i * 6.4 + row * 3.2, ly = y - row * 5.4;
+      rrect(c, lx - 3, ly - 3, 14, 6, 3, sideLit(c, lx - 3, lx + 11, '#7a5634', '#4a301c'));
+      circle(c, lx - 2.6, ly, 3, '#c9a070'); circle(c, lx - 2.6, ly, 2, '#b08654');
+      c.beginPath(); c.arc(lx - 2.6, ly, 1.1, 0, 6.28); c.strokeStyle = 'rgba(100,70,40,0.6)'; c.lineWidth = 0.3; c.stroke();
+    }
+  }
+  // A bundle of sticks leaning beside it.
+  for (let i = 0; i < Math.min(6, sticks); i++) line(c, [[x + 24 + i * 1.3, y + 4], [x + 20 + i * 2.2, y - 14 - (i % 3) * 2]], ['#6a4a2a', '#7a5a36', '#5a3c22'][i % 3], 0.9);
+  if (bark) { rrect(c, x - 2, y + 4, 9, 3, 1.4, '#ece6d8'); line(c, [[x, y + 5], [x + 3, y + 5]], '#2c2a28', 0.4); }
+  if (boughs) for (let i = 0; i < 3; i++) line(c, [[x - 8, y + 2 - i * 3], [x - 2, y - 6 - i * 3]], '#2e5a36', 1.2);
+}
+
+function foodLine(c: Ctx, [x, y]: Pt, kind: Kind, f: { fish: number; dried: number; meat: number }) {
+  const items: ('fish' | 'dried' | 'meat')[] = [];
+  for (let i = 0; i < Math.min(3, f.fish); i++) items.push('fish');
+  for (let i = 0; i < Math.min(3, f.dried); i++) items.push('dried');
+  for (let i = 0; i < Math.min(2, f.meat); i++) items.push('meat');
+  if (!items.length) return;
+  // A cord strung across, with the catch hung from it to dry in the warm air.
+  const span = Math.max(30, items.length * 9 + 10);
+  const x0 = x - span / 2, x1 = x + span / 2;
+  const cy = kind === 'cabin' ? y + 12 : y + 8;
+  c.beginPath(); c.moveTo(x0, cy); c.quadraticCurveTo(x, cy + 4, x1, cy); c.strokeStyle = '#d8cfb0'; c.lineWidth = 0.5; c.stroke();
+  items.forEach((it, i) => {
+    const ix = x0 + 8 + i * 9, iy = cy + 2.5 - Math.abs(ix - x) * -0.02;
+    line(c, [[ix, iy - 2], [ix, iy + 1]], '#d8cfb0', 0.4);
+    if (it === 'fish') {
+      ellipse(c, ix, iy + 6, 2.2, 5, sideLit(c, ix - 2, ix + 2, '#c0c8c8', '#6a7a7a'));
+      poly(c, [[ix, iy + 10], [ix - 2.4, iy + 13], [ix + 2.4, iy + 13]], '#7a8a8a');
+      circle(c, ix - 0.6, iy + 2.6, 0.4, '#1a1a1a');
+    } else if (it === 'dried') {
+      ellipse(c, ix, iy + 6, 2, 4.8, sideLit(c, ix - 2, ix + 2, '#b0763a', '#6a3e1c'));
+      poly(c, [[ix, iy + 10], [ix - 2.2, iy + 12.5], [ix + 2.2, iy + 12.5]], '#7a4a22');
+    } else {
+      rrect(c, ix - 2.4, iy + 1, 4.8, 9, 1.6, sideLit(c, ix - 2.4, ix + 2.4, '#b04a3a', '#6a2018'));
+      line(c, [[ix - 1.6, iy + 4], [ix + 1.6, iy + 4.5]], 'rgba(240,220,200,0.6)', 0.5);
+    }
+  });
+}
+
+function tools(c: Ctx, [x, y]: Pt, kind: Kind, has: (k: string) => boolean, more: { spear: boolean; snowshoes: boolean; cord: boolean }) {
+  // Leaning against the wall, left to right.
+  let at = x;
+  const next = (w: number) => { const v = at; at += w; return v; };
+  const lean = (x0: number, h: number, draw: () => void) => { c.save(); c.translate(x0, y); c.rotate(0.12); c.translate(-x0, -y); draw(); c.restore(); shadow(c, x0 + 2, y + 1, 4, 1.2, 0.3); void h; };
+  if (has('axe')) { const ax = next(9); lean(ax, 26, () => {
+    line(c, [[ax, y], [ax, y - 24]], '#a07a4a', 1.4);
+    poly(c, [[ax - 0.6, y - 24], [ax + 5, y - 26], [ax + 6, y - 19], [ax - 0.6, y - 20]], sideLit(c, ax, ax + 6, '#d8dde2', '#6a7078'));
+  }); }
+  if (has('hatchet')) { const hx = next(8); lean(hx, 14, () => {
+    line(c, [[hx, y], [hx, y - 13]], '#a07a4a', 1.2);
+    poly(c, [[hx - 0.5, y - 13], [hx + 3.6, y - 14.5], [hx + 4.2, y - 9.5], [hx - 0.5, y - 10]], sideLit(c, hx, hx + 4, '#d8dde2', '#6a7078'));
+  }); }
+  if (has('saw')) { const sx = next(14); lean(sx, 20, () => {
+    c.beginPath(); c.moveTo(sx, y); c.quadraticCurveTo(sx + 6, y - 26, sx + 10, y - 2); c.strokeStyle = '#c84a2a'; c.lineWidth = 1.1; c.stroke();
+    line(c, [[sx, y], [sx + 10, y - 2]], '#c8ccd0', 0.6);
+  }); }
+  if (has('bow')) { const bx = next(9); lean(bx, 30, () => {
+    c.beginPath(); c.moveTo(bx, y); c.quadraticCurveTo(bx + 5, y - 15, bx, y - 30); c.strokeStyle = '#7a4a24'; c.lineWidth = 1.3; c.stroke();
+    line(c, [[bx, y], [bx, y - 30]], '#e8e2cc', 0.3);
+    rrect(c, bx + 3, y - 18, 3, 14, 1, '#5a3c22');
+    for (let i = 0; i < 3; i++) line(c, [[bx + 3.6 + i * 0.8, y - 18], [bx + 3.4 + i * 0.8, y - 21]], '#e0d8c0', 0.4);
+  }); }
+  if (has('line')) { const lx = next(8); lean(lx, 28, () => {
+    line(c, [[lx, y], [lx + 1, y - 28]], '#8a6a40', 0.8);
+    c.beginPath(); c.arc(lx + 0.2, y - 6, 1.6, 0, 6.28); c.strokeStyle = '#d8d0b0'; c.lineWidth = 0.4; c.stroke();
+  }); }
+  if (more.spear) { const px = next(6); lean(px, 30, () => {
+    line(c, [[px, y], [px + 0.6, y - 30]], '#8a6a40', 0.9);
+    for (const d of [-1, 0, 1]) line(c, [[px + 0.6, y - 30], [px + 0.6 + d * 1.2, y - 34]], '#8a6a40', 0.5);
+  }); }
+  if (has('slingshot')) { const s = next(6); lean(s, 10, () => {
+    line(c, [[s, y], [s, y - 6]], '#7a5a34', 1); line(c, [[s, y - 6], [s - 2, y - 10]], '#7a5a34', 1); line(c, [[s, y - 6], [s + 2, y - 10]], '#7a5a34', 1);
+  }); }
+  if (more.snowshoes) { const s = next(12); lean(s, 22, () => {
+    for (const dx of [0, 5]) {
+      c.beginPath(); c.ellipse(s + dx, y - 10, 2.6, 10, 0, 0, Math.PI * 2); c.strokeStyle = '#8a6440'; c.lineWidth = 0.9; c.stroke();
+      for (let k = -2; k <= 2; k++) line(c, [[s + dx - 2, y - 10 + k * 3], [s + dx + 2, y - 10 + k * 3]], 'rgba(220,210,180,0.7)', 0.3);
+    }
+  }); }
+  if (more.cord) { const r = next(8); c.beginPath(); for (let i = 0; i < 4; i++) c.ellipse(r + 2, y - 14, 3 - i * 0.3, 4 - i * 0.3, 0, 0, Math.PI * 2); c.strokeStyle = has('paracord') ? '#d0602a' : '#c8b080'; c.lineWidth = 0.6; c.stroke(); line(c, [[r + 2, y - 18], [r + 2, y - 21]], '#5a3c22', 0.8); }
+  void kind;
+}
+
+function floorThings(c: Ctx, L: Layout, kind: Kind, has: (k: string) => boolean, s: { water: boolean; firstaid: boolean; packs: number; berries: boolean }) {
+  const [fx, fy] = L.fire;
+  const [cx, cy] = L.comfort;
+  // Cookware by the fire.
+  const potAt: Pt = kind === 'cabin' ? [fx + 26, fy + 10] : [fx + 20, fy - 2];
+  if (has('pot')) {
+    shadow(c, potAt[0], potAt[1] + 3, 5, 1.5, 0.3);
+    rrect(c, potAt[0] - 4.5, potAt[1] - 6, 9, 8, 2, sideLit(c, potAt[0] - 4.5, potAt[0] + 4.5, '#b8bcc0', '#4a4e54'));
+    ellipse(c, potAt[0], potAt[1] - 6, 4.5, 1.6, s.water ? '#4a7088' : '#2a2c30');
+    c.beginPath(); c.arc(potAt[0], potAt[1] - 6, 5, Math.PI, 0); c.strokeStyle = '#6a6e74'; c.lineWidth = 0.4; c.stroke();
+  } else if (has('pan')) {
+    shadow(c, potAt[0], potAt[1] + 2, 6, 1.5, 0.3);
+    ellipse(c, potAt[0], potAt[1], 5, 2.6, '#2a2c30'); ellipse(c, potAt[0], potAt[1] - 0.3, 4.2, 2, '#3a3c42');
+    line(c, [[potAt[0] + 4.6, potAt[1]], [potAt[0] + 11, potAt[1] - 1.5]], '#2a2c30', 1.1);
+  }
+  if (s.water && !has('pot')) {
+    // A water bottle.
+    rrect(c, potAt[0] - 10, potAt[1] - 7, 4, 8, 1.4, 'rgba(120,170,210,0.85)'); rrect(c, potAt[0] - 9.6, potAt[1] - 8.5, 3.2, 2, 0.6, '#2a4a6a');
+  }
+  // Your comforts, by where you sit.
+  let k = 0;
+  const spot = (): Pt => { const p: Pt = [cx + (k % 3) * 11, cy + Math.floor(k / 3) * 9]; k++; return p; };
+  if (has('journal')) {
+    const [x, y] = spot();
+    shadow(c, x, y + 3, 5, 1.3, 0.25);
+    rrect(c, x - 4, y - 3, 8, 6, 0.6, '#5a3a24'); rrect(c, x - 3.4, y - 2.6, 6.8, 5.2, 0.4, '#efe6cf');
+    line(c, [[x, y - 2.6], [x, y + 2.6]], '#8a7a60', 0.3);
+    for (let i = 0; i < 3; i++) line(c, [[x - 2.8, y - 1.4 + i * 1.3], [x - 0.6, y - 1.4 + i * 1.3]], 'rgba(60,60,80,0.6)', 0.2);
+    line(c, [[x + 2, y + 1], [x + 5, y - 2]], '#d8a83a', 0.6);
+  }
+  if (has('cards')) {
+    const [x, y] = spot();
+    for (let i = 0; i < 4; i++) { c.save(); c.translate(x, y + 2); c.rotate(-0.5 + i * 0.3); rrect(c, -1.6, -5, 3.2, 4.6, 0.4, i === 3 ? '#f4f0e6' : '#b83a32'); c.restore(); }
+    circle(c, x + 0.6, y - 1.4, 0.5, '#b83a32');
+  }
+  if (has('harmonica')) {
+    const [x, y] = spot();
+    rrect(c, x - 4, y - 1.4, 8, 2.8, 0.6, sideLit(c, x - 4, x + 4, '#e8eaee', '#8a8e96'));
+    for (let i = 0; i < 6; i++) rrect(c, x - 3.4 + i * 1.2, y - 0.2, 0.6, 0.9, 0.1, '#3a3c42');
+  }
+  if (s.firstaid) {
+    const [x, y] = spot();
+    shadow(c, x, y + 3, 4.5, 1.2, 0.25);
+    rrect(c, x - 3.6, y - 3, 7.2, 5.6, 1, '#d23a30'); rrect(c, x - 0.6, y - 2.2, 1.2, 4, 0.2, '#fff'); rrect(c, x - 2, y - 0.8, 4, 1.2, 0.2, '#fff');
+  }
+  if (s.packs) {
+    const [x, y] = spot();
+    for (let i = 0; i < Math.min(3, s.packs); i++) rrect(c, x - 4 + i * 3, y - 2 - i, 5, 3.4, 0.8, ['#d8a83a', '#8a5a2a', '#5a8ac8'][i]);
+  }
+  if (s.berries) {
+    const [x, y] = spot();
+    ellipse(c, x, y, 4, 2, '#6a4a2a'); for (let i = 0; i < 6; i++) circle(c, x - 2.4 + (i % 3) * 2.2, y - 0.6 + Math.floor(i / 3) * 1, 0.8, '#b3263a');
+  }
+  // A knife or multi-tool on a stump seat.
+  if (has('knife') || has('multitool')) {
+    const sx = kind === 'debris' ? cx - 12 : cx - 14, sy = cy + 2;
+    shadow(c, sx, sy + 4, 5, 1.4, 0.3);
+    rrect(c, sx - 4.5, sy - 2, 9, 6, 2.5, sideLit(c, sx - 4.5, sx + 4.5, '#7a5634', '#4a301c'));
+    ellipse(c, sx, sy - 2, 4.5, 1.8, '#c49a68');
+    if (has('knife')) { line(c, [[sx - 3, sy - 2], [sx + 0.5, sy - 2.6]], '#4a3020', 1); line(c, [[sx + 0.5, sy - 2.6], [sx + 4, sy - 3]], '#d8dde2', 0.8); }
+    else rrect(c, sx - 2.4, sy - 3.2, 4.8, 1.6, 0.6, '#c0303a');
+  }
+  void kind;
+}

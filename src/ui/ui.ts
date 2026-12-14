@@ -7,6 +7,7 @@ import { dayOf, hourOf, phaseOf, iceState, snowCover, darkness } from '../sim/cl
 import { stampVersion } from '../sim/replay';
 import { WEIGHT_PULL, WEIGHT_FLAG, VITC_WARN, LEAN_WARN } from '../sim/balance';
 import { WorldScene } from '../game/WorldScene';
+import { view, setSharp } from '../game/textures';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
 import { getBackend } from '../net';
 import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinners, rank, practiceSeed, shownCode, lobbyClaim, pickSave } from '../net/backend';
@@ -113,6 +114,7 @@ export class Ui {
   root: HTMLElement;
   game: Game | null = null;
   phaser: Phaser.Game | null = null;
+  private resizeHooked = false;
   scene: WorldScene | null = null;
   panel: Panel = null;
   private hudTimer = 0;
@@ -418,7 +420,7 @@ export class Ui {
         <div class="log" id="log"></div>
         <div class="prompt" id="prompt"></div>
         <div class="limit hidden" id="limit"></div>
-        <div class="keys">E act · Q repeat · B build · I pack · J journal · Z sleep · M map · N sound · H help${online ? ' · L leaderboard' : ''} · or drag on the map to walk</div>
+        <div class="keys">E act · G go in/out · Q repeat · B build · I pack · J journal · Z sleep · M map · N sound · H help${online ? ' · L leaderboard' : ''} · or drag on the map to walk</div>
         <div class="joy hidden" id="joy"><div class="joy-knob" id="joyk"></div></div>
         <div class="actbar" id="actbar">
           <button data-k="e" class="ab main"><i>✋</i><span>Act</span></button>
@@ -447,16 +449,23 @@ export class Ui {
     for (const e of state.log.slice(-6)) this.addLog(e);
     this.phaser?.destroy(true);
     this.scene = null;
+    // Drawn at the screen's real pixel density (up to 2x) and shown at CSS size, so the art is
+    // sharp on phones. Smooth filtering: the art is painted, not pixel art.
     this.phaser = new Phaser.Game({
       type: Phaser.AUTO,
       parent: 'game-host',
-      pixelArt: true,
-      roundPixels: true,
+      pixelArt: false,
+      antialias: true,
+      roundPixels: false,
       audio: { noAudio: true }, // sound is our own WebAudio (src/ui/sound.ts)
       backgroundColor: '#1b2430',
-      scale: { mode: Phaser.Scale.RESIZE, width: window.innerWidth, height: window.innerHeight },
+      scale: { mode: Phaser.Scale.NONE, width: Math.round(window.innerWidth * view.dpr), height: Math.round(window.innerHeight * view.dpr), zoom: 1 / view.dpr },
       scene: [],
     });
+    if (!this.resizeHooked) {
+      this.resizeHooked = true;
+      window.addEventListener('resize', () => this.fitCanvas());
+    }
     this.phaser.scene.add('World', WorldScene, true, { game: this.game, ui: this });
     window.clearInterval(this.hudTimer);
     this.lastVitals = ''; // the HUD was just rebuilt
@@ -467,6 +476,28 @@ export class Ui {
     this.refresh();
     if (state.minute === 8 * 60 && state.log.length <= 2) this.openPanel('help');
     if (state.exit) this.showEnd();
+  }
+
+  /** Too slow at full sharpness: draw at 1x pixels from now on. */
+  lowerResolution() {
+    if (view.dpr > 1) this.setGraphics(false);
+  }
+  /** Sharp (the screen's full pixel density) or fast (1x) graphics. */
+  private setGraphics(sharp: boolean) {
+    setSharp(sharp);
+    if (!this.phaser) return;
+    this.phaser.scale.setZoom(1 / view.dpr);
+    this.fitCanvas();
+  }
+
+  /** The canvas fills the window: dpr device pixels per CSS pixel, shown at CSS size. */
+  private fitCanvas() {
+    const p = this.phaser;
+    if (!p) return;
+    p.scale.resize(Math.round(window.innerWidth * view.dpr), Math.round(window.innerHeight * view.dpr));
+    // Phaser leaves the CSS size alone when zoom is 1, so set it ourselves.
+    p.canvas.style.width = `${window.innerWidth}px`;
+    p.canvas.style.height = `${window.innerHeight}px`;
   }
 
   save() {
@@ -574,6 +605,9 @@ export class Ui {
       const rep = this.repeatable();
       const night = g.hour >= 20 || g.hour < 5;
       const parts: string[] = [];
+      const sc = this.scene;
+      if (sc?.inside) parts.push(`<span data-k="g"><b>G</b> go outside</span>`);
+      else if (sc?.enterable()) parts.push(`<span data-k="g"><b>G</b> go inside</span>`);
       if (first) parts.push(`<span data-k="e"><b>E</b> ${esc(first.label)}${acts.length > 1 ? ` <span class="more">+${acts.length - 1} more</span>` : ''}</span>`);
       if (rep) parts.push(`<span data-k="q"><b>Q</b> again: ${esc(rep.label)}</span>`);
       if (night) parts.push(`<span data-k="z"><b>Z</b> sleep</span>`);
@@ -659,6 +693,8 @@ export class Ui {
     if (k === 'escape') return this.closePanel();
     if (this.game.s.exit || this.scene?.isBusy()) return;
     if (k === 'more') { if (this.panel === 'more') this.closePanel(); else this.openPanel('more'); return; }
+    if (k === 'g') { this.scene?.toggleInside(); this.refresh(); return; }
+    if (k === 'v' && view.canBeSharp) { this.setGraphics(view.dpr <= 1); if (this.panel === 'more') this.openPanel('more'); return; }
     if (this.panel === 'sleep') {
       const n = Number(k);
       if (n >= 1 && n <= 9) { const a = this.menuActions[n - 1]; if (a && !a.disabled) this.run(a); return; }
@@ -760,9 +796,10 @@ export class Ui {
         <p class="small">${s.challenge ? 'Challenge' : 'Practice'} code <b>${esc(shownCode(s))}</b> · drop point ${s.slot + 1}</p>`;
       paintAlbum(panel, s.photos ?? [], s.seed);
     } else if (p === 'more') {
-      const items: [string, string][] = [['j', '📓 Journal'], ['h', '❔ How to play'], ...(this.session ? [['l', '🏆 Leaderboard'] as [string, string]] : []), ['n', sound.enabled ? '🔊 Sound: on' : '🔇 Sound: off']];
+      const items: [string, string][] = [['j', '📓 Journal'], ['h', '❔ How to play'], ...(this.session ? [['l', '🏆 Leaderboard'] as [string, string]] : []), ['n', sound.enabled ? '🔊 Sound: on' : '🔇 Sound: off'],
+        ...(view.canBeSharp ? [['v', view.dpr > 1 ? '✨ Graphics: sharp' : '⚡ Graphics: fast (smoother on slow phones)'] as [string, string]] : [])];
       panel.innerHTML = `<h3>More</h3><div class="menu">${items.map(([k, l]) => `<button class="mi more-i" data-k="${k}"><span class="k">${kbd(k.toUpperCase())}</span><span class="l">${l}</span><span></span></button>`).join('')}</div>`;
-      panel.querySelectorAll<HTMLButtonElement>('[data-k]').forEach((b) => b.addEventListener('click', () => (b.dataset.k === 'n' ? this.press('n') : this.openPanel(b.dataset.k === 'j' ? 'journal' : b.dataset.k === 'h' ? 'help' : 'board'))));
+      panel.querySelectorAll<HTMLButtonElement>('[data-k]').forEach((b) => b.addEventListener('click', () => (b.dataset.k === 'n' || b.dataset.k === 'v' ? this.press(b.dataset.k) : this.openPanel(b.dataset.k === 'j' ? 'journal' : b.dataset.k === 'h' ? 'help' : 'board'))));
     } else if (p === 'help') {
       const t = isTouch();
       panel.innerHTML = `<h3>How to hold out</h3>
@@ -773,6 +810,7 @@ export class Ui {
           <li><b>${t ? 'Build' : 'B'}</b> to build a fire, shelter, rack, cache, snares, or to craft gear.</li>
           <li><b>${t ? 'Pack' : 'I'}</b> to eat, drink and treat injuries. <b>${t ? 'Sleep' : 'Z'}</b> to sleep. The journal and leaderboard are under <b>${t ? 'More' : 'J and L'}</b>.</li>
           <li>There's no quitting. Medics check in every few days, without warning, and pull you if your body heat, weight, water, health or morale fall too far, and a rescue team comes if something nearly kills you.</li>
+          <li>Standing at your debris hut, A-frame or cabin, <b>${t ? 'tap "go inside"' : 'G'}</b> to step in and look round: your bed, the fire, the woodpile and your catch. Everything works the same in there.</li>
           <li><b>${t ? 'Again' : 'Q'}</b> repeats your last job, <b>${t ? 'Map' : 'M'}</b> shows the map (tap it for the key). Morale matters: low morale slows work and ruins sleep, and days at rock bottom get you pulled.</li>
           <li>You carry a camera with 36 shots. When wildlife or the northern lights show up, a photo appears in your actions for a little while. New sights lift your spirits.</li>
           <li>Once the lake freezes, chop a hole and set tip-ups: baited lines with a flag that pops up when a fish bites. Pull them soon or the fish may get away.</li>
