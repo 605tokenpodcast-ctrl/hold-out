@@ -33,7 +33,7 @@ describe('weather beds', () => {
 
 describe('footsteps', () => {
   it('snow, grass, sand, rock, bog and ice each sound different', () => {
-    const s = [surfaceAt(Tile.Meadow, 0.8, 'solid'), surfaceAt(Tile.Meadow, 0, 'open'), surfaceAt(Tile.Sand, 0, 'open'), surfaceAt(Tile.Rock, 0, 'open'), surfaceAt(Tile.Bog, 0, 'open'), surfaceAt(Tile.Water, 0.2, 'thin')];
+    const s = [surfaceAt(Tile.Meadow, 0.8, 'solid'), surfaceAt(Tile.Meadow, 0, 'open'), surfaceAt(Tile.Sand, 0, 'open'), surfaceAt(Tile.Rock, 0, 'open'), surfaceAt(Tile.Bog, 0, 'open'), surfaceAt(Tile.Water, 0.2, 'solid')]; // thin ice has its own voices (#79)
     expect(s).toEqual(['snow', 'grass', 'sand', 'rock', 'bog', 'ice']);
     const voices = s.map((k) => JSON.stringify(STEP[k]));
     expect(new Set(voices).size).toBe(voices.length);

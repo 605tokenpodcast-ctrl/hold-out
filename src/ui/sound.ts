@@ -1,6 +1,7 @@
 import type { Game } from '../sim/game';
 import { darkness, iceState } from '../sim/climate';
-import { weatherMix, fireMix, fireFall, FIRE_HEAR, STEP, type FireMix, type Surface, type Where } from './sound-mix';
+import { weatherMix, fireMix, fireFall, iceBooms, FIRE_HEAR, STEP, type FireMix, type Surface, type Where } from './sound-mix';
+import { Tile } from '../sim/world';
 import type { Structure } from '../sim/state';
 
 /**
@@ -29,6 +30,7 @@ export class Sound {
   private roarGain!: GainNode;
   private hissGain!: GainNode;
   private lastFuel = new Map<number, number>();
+  private nextBoom = 0;
   private crackleTimer = 0;
   private nextCall = 0;
   enabled: boolean;
@@ -129,6 +131,13 @@ export class Sound {
     this.hissGain.gain.setTargetAtTime(this.fire.hiss, t, 0.6);
     this.fireLevel = this.fire.popEvery ? 1 : 0;
     if (this.fireLevel && !this.crackleTimer) this.crackle();
+    // #79: the frozen lake booms on cold clear nights, loudest out on the ice.
+    if (playing && performance.now() > this.nextBoom && iceBooms(iceState(g.day), g.air, darkness(g.day, g.hour), w)) {
+      this.nextBoom = performance.now() + 30000 + Math.random() * 70000;
+      const tile = g.tileAt(Math.floor(g.s.x), Math.floor(g.s.y));
+      const onIce = tile === Tile.Water || tile === Tile.Deep;
+      this.boom(onIce ? 1 : g.waterNear() ? 0.55 : 0.25);
+    }
     // Wildlife calls.
     const now = performance.now();
     if (playing && now > this.nextCall) {
@@ -159,14 +168,16 @@ export class Sound {
       const gn = ctx.createGain(); gn.gain.setValueAtTime(level, t); gn.gain.exponentialRampToValueAtTime(0.0005, t + dur);
       o.connect(gn).connect(this.master); o.start(t); o.stop(t + dur + 0.02);
     }
-    // Noise grains (for ice, a little click on top of the knock).
-    const grains = v.kind === 'thump' ? 1 : v.grains;
+    // #79 Thin ice: now and then a zing runs off across it from your foot.
+    if (v.zing && Math.random() < v.zing) this.zing(level * 0.9, t + 0.03);
+    // Noise grains (for ice, a little click on top of the knock; thin ice tinkles).
+    const grains = v.kind === 'thump' ? (v.zing ? v.grains : 1) : v.grains;
     for (let i = 0; i < grains; i++) {
       const at = t + i * (dur / (grains + 1)) * (0.7 + Math.random() * 0.6);
-      const len = v.kind === 'thump' ? 0.012 : dur / Math.max(1, grains * 0.7);
+      const len = v.kind === 'thump' ? (v.zing ? 0.02 : 0.012) : dur / Math.max(1, grains * 0.7);
       const src = ctx.createBufferSource(); src.buffer = this.white;
       const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = v.q;
-      const hz = v.kind === 'thump' ? 2400 : v.hz;
+      const hz = v.kind === 'thump' ? (v.zing ? 4200 + Math.random() * 2400 : 2400) : v.hz;
       f.frequency.setValueAtTime(hz * (0.9 + Math.random() * 0.2), at); f.frequency.exponentialRampToValueAtTime(v.kind === 'thump' ? 1600 : v.sweep, at + len);
       const gn = ctx.createGain();
       const peak = v.kind === 'thump' ? level * 0.25 : level / Math.sqrt(grains);
@@ -251,6 +262,37 @@ export class Sound {
       src.start(at, Math.random() * 1.5, 0.12);
     }
     this.crackleTimer = window.setTimeout(() => this.crackle(), m.popEvery * (0.3 + Math.random() * 1.4));
+  }
+
+  /** #79: the zing of a crack running through ice: a resonant tone sweeping fast from high to low. */
+  private zing(level: number, at: number, pan = 0) {
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(3600 + Math.random() * 1200, at); o.frequency.exponentialRampToValueAtTime(280 + Math.random() * 120, at + 0.32);
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 3;
+    f.frequency.setValueAtTime(3000, at); f.frequency.exponentialRampToValueAtTime(400, at + 0.32);
+    const gn = ctx.createGain(); gn.gain.setValueAtTime(0, at); gn.gain.linearRampToValueAtTime(level * 0.5, at + 0.01); gn.gain.exponentialRampToValueAtTime(0.0005, at + 0.4);
+    const p = ctx.createStereoPanner(); p.pan.value = pan;
+    o.connect(f).connect(gn).connect(p).connect(this.master); o.start(at); o.stop(at + 0.45);
+  }
+
+  /** #79: the lake booming on a cold night: a deep groan with a long tail, and pings running away across the ice. */
+  private boom(level: number) {
+    const ctx = this.ctx;
+    if (!ctx || !this.enabled || ctx.state !== 'running') return;
+    const t = ctx.currentTime, pan = Math.random() * 1.6 - 0.8;
+    const p = ctx.createStereoPanner(); p.pan.value = pan; p.connect(this.master);
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(95 + Math.random() * 30, t); o.frequency.exponentialRampToValueAtTime(32, t + 2.6);
+    const og = ctx.createGain(); og.gain.setValueAtTime(0, t); og.gain.linearRampToValueAtTime(0.3 * level, t + 0.06); og.gain.exponentialRampToValueAtTime(0.0005, t + 3);
+    o.connect(og).connect(p); o.start(t); o.stop(t + 3.1);
+    const src = ctx.createBufferSource(); src.buffer = this.noise;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 180;
+    const ng = ctx.createGain(); ng.gain.setValueAtTime(0, t); ng.gain.linearRampToValueAtTime(0.5 * level, t + 0.05); ng.gain.exponentialRampToValueAtTime(0.0005, t + 3.4);
+    src.connect(f).connect(ng).connect(p); src.start(t, Math.random(), 3.5);
+    // The pings: zings that travel and fade, one after another.
+    const n = 2 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) this.zing(0.12 * level * (1 - i / (n + 1)), t + 0.2 + i * (0.18 + Math.random() * 0.25), Math.max(-1, Math.min(1, pan + (Math.random() - 0.5) * 0.6)));
   }
 
   /** A log catching (#75): a soft rush of air that rises and falls. */

@@ -669,7 +669,8 @@ export class Ui {
       for (let i = 0; i < g.world.w * g.world.h; i++) {
         const t = g.world.tiles[i];
         let c = col[t];
-        if ((t === 0 || t === 1) && ice !== 'open') c = ice === 'thin' ? [140, 170, 190] : [196, 214, 226];
+        // #62: thin ice is dark over deep water, milky in the shallows.
+        if ((t === 0 || t === 1) && ice !== 'open') c = ice === 'thin' ? (t === 0 ? [44, 62, 76] : [178, 192, 200]) : [196, 214, 226];
         else if (snow && t >= 2 && t !== 7) c = t === 4 ? [150, 168, 160] : [220, 226, 232];
         img.data.set([c[0], c[1], c[2], 255], i * 4);
       }

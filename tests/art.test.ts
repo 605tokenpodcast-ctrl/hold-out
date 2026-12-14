@@ -9,7 +9,7 @@ import { hasInterior } from '../src/game/interior-kinds';
 const TS = 16, PER = TS * GROUND_ART;
 const world = generateWorld(hashSeed('art-test'), 2);
 const painter = new GroundPainter(groundField(world.tiles, world.w, world.h, world.seed));
-const look = { snow: 0, ice: 'open' as const, autumn: 0, dormant: 0 };
+const look = { snow: 0, ice: 'open' as const, autumn: 0, dormant: 0, preFreeze: 0 };
 const isWater = (t: number) => t === Tile.Deep || t === Tile.Water || t === Tile.Creek;
 
 /** Water is blue-dominant in the open-water palette; land never is. */

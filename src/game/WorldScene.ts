@@ -41,6 +41,7 @@ export class WorldScene extends Phaser.Scene {
   private facing: Facing = 'down';
   private walkT = 0;
   private lastStride = 0;
+  private lookHour = -1;
   /** Fuel each fire had last frame, to throw sparks when a log goes on (#54). */
   private lastFuel = new Map<number, number>();
   private objImages = new Map<number, Phaser.GameObjects.Image>();
@@ -154,7 +155,7 @@ export class WorldScene extends Phaser.Scene {
   // ---------- Look ----------
 
   private groundLook() {
-    return groundLookFor(this.game2.day);
+    return groundLookFor(this.game2.day, hourOf(this.game2.s.minute));
   }
   /** 0..1: birch leaves still to come down (they're bare after day 16), for leaves blowing on a windy day. */
   private leaves(): number {
@@ -439,6 +440,9 @@ export class WorldScene extends Phaser.Scene {
         open: this.exposureHere(), leaves: this.leaves(),
         aurora: g.s.sighting?.kind === 'aurora' && g.s.minute < g.s.sighting.until,
       });
+      // The ground's look can change within a day (#62 morning skim ice): check each game hour.
+      const hr = Math.floor(hourOf(g.s.minute));
+      if (hr !== this.lookHour) { this.lookHour = hr; this.ground.setLook(this.groundLook()); }
       this.ground.update(this.cameras.main.worldView);
       this.fadePrints();
       // Looks-only layers keep real time even on a slow device (dt above is capped for the walk).

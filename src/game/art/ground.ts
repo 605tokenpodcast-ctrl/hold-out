@@ -45,16 +45,23 @@ export function chunkBudget(viewW: number, viewH: number): number {
  * dead straw once the frosts come. Both only ever rise through a run (#73: meadows used to snap
  * back to summer green on day 13).
  */
-export interface GroundLook { snow: number; ice: 'open' | 'thin' | 'solid'; autumn: number; dormant: number }
+export interface GroundLook {
+  snow: number; ice: 'open' | 'thin' | 'solid'; autumn: number; dormant: number;
+  /** #62: 0..1 skim ice round calm shores on the mornings before freeze-up (looks only). */
+  preFreeze: number;
+}
 
-/** The ground's look on a day, in the coarse steps the painter repaints at. */
-export function groundLookFor(day: number): GroundLook {
+/** The ground's look on a day (and hour), in the coarse steps the painter repaints at. */
+export function groundLookFor(day: number, hour = 12): GroundLook {
   const q = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 4) / 4;
   return {
     snow: Math.round(snowCover(day) * 10) / 10,
     ice: iceState(day),
     autumn: q(day / 8),
     dormant: q((day - 8) / 6),
+    // The last three mornings before the lake freezes, skim ice rims the calm shallows; it's
+    // gone by afternoon. The sim still treats it as open water.
+    preFreeze: iceState(day) === 'open' && day >= 19 && hour < 13 ? q((day - 18) / 4) : 0,
   };
 }
 
@@ -118,6 +125,7 @@ const C = {
   windburnt: [170, 160, 108] as RGB, scour: [150, 158, 150] as RGB,
   snow: [236, 242, 248] as RGB, snowShade: [214, 224, 240] as RGB,
   iceThin: [150, 182, 198] as RGB, iceSolid: [186, 210, 228] as RGB, crack: [92, 120, 140] as RGB,
+  iceBlack: [16, 28, 38] as RGB, iceMilky: [196, 206, 212] as RGB, skim: [184, 202, 212] as RGB, crackWhite: [214, 228, 238] as RGB,
 };
 
 /** The noise tables (built once per painter). */
@@ -133,7 +141,7 @@ export class GroundPainter {
     const { w, h, tiles, sd, expo, damp } = this.f;
     const n1 = this.n1, n2 = this.n2, n3 = this.n3, jit = this.jit;
     const per = TS * GROUND_ART; // texels per tile
-    const snow = look.snow, ice = look.ice, autumn = look.autumn, dormant = look.dormant ?? 0;
+    const snow = look.snow, ice = look.ice, autumn = look.autumn, dormant = look.dormant ?? 0, pre = look.preFreeze ?? 0;
     const c: RGB = [0, 0, 0];
     const wts = new Float32Array(8);
     let o = 0;
@@ -171,11 +179,38 @@ export class GroundPainter {
             const sw = (n3.atR(wx * 0.6, wy * 0.6) - 0.5) * 18; c[0] += sw * 0.5; c[1] += sw * 0.8; c[2] += sw;
             if (s > -0.14) mixInto(c, C.foam, (1 - -s / 0.14) * 0.55);
             if ((hashXY(gx >> 1, gy >> 1, 7) & 4095) < 3 && depth > 0.2) { c[0] += 60; c[1] += 60; c[2] += 60; } // glints
+            // #62 Skim ice on the mornings before freeze-up: a ragged rim along calm, sheltered shores.
+            if (pre > 0 && s > -0.8) {
+              // Widest in calm bays, a narrow rim even on a windward shore.
+              const k = pre * clamp01(1 - -s / 0.8) * (0.45 + 0.55 * clamp01((0.95 - ev) * 2.5));
+              const ragged = n2.at(wx * 3.2, wy * 3.2) * 0.6 + n1.at(wx * 9, wy * 9) * 0.4;
+              if (k > 0 && ragged < k * 1.5) {
+                mixInto(c, C.skim, 0.62 + 0.25 * k);
+                if (Math.abs(n3.atR(wx * 1.7, wy * 1.7) - 0.5) < 0.012) mixInto(c, C.crackWhite, 0.5);
+              }
+            }
           } else {
             const cr = Math.min(Math.abs(n2.atR(wx * 0.9, wy * 0.9) - 0.5), Math.abs(n3.atR(wx * 0.45, wy * 0.45) - 0.5) * 1.6);
             if (ice === 'thin') {
-              mixInto(c, C.iceThin, 0.62);
-              if (cr < 0.012) mixInto(c, C.crack, 0.7);
+              // #62 Thin ice you can read: black and glassy over deep water, milky and opaque in the
+              // shallows. Both can still drop you.
+              const dw = (tiles[i00] === DEEP ? w00 : 0) + (tiles[i10] === DEEP ? w10 : 0) + (tiles[i01] === DEEP ? w01 : 0) + (tiles[i11] === DEEP ? w11 : 0);
+              const dk = dw * dw * (3 - 2 * dw);
+              const r0 = c[0], g0 = c[1], b0 = c[2];
+              // Milky: cloudy white-grey, a little uneven.
+              mixInto(c, C.iceMilky, 0.72 + (mid - 0.5) * 0.2);
+              const mr = c[0], mg = c[1], mb = c[2];
+              // Black: dark and glassy, a faint sheen across it.
+              c[0] = r0; c[1] = g0; c[2] = b0;
+              mixInto(c, C.iceBlack, 0.72);
+              const gloss = n1.atR(wx * 0.5, wy * 0.2); c[0] += (gloss - 0.5) * 14; c[1] += (gloss - 0.5) * 18; c[2] += (gloss - 0.5) * 24;
+              c[0] = mr + (c[0] - mr) * dk; c[1] = mg + (c[1] - mg) * dk; c[2] = mb + (c[2] - mb) * dk;
+              if (cr < 0.012) mixInto(c, dk > 0.5 ? C.crackWhite : C.crack, dk > 0.5 ? 0.32 : 0.6);
+              if (dk > 0.3) {
+                // Long white cracks running far across the black ice, and bubbles trapped in it.
+                if (Math.abs(n1.atR(wx * 0.22, wy * 0.22) - 0.5) < 0.005) mixInto(c, C.crackWhite, 0.8 * dk);
+                if ((hashXY(gx >> 1, gy >> 1, 23) & 1023) < 5) mixInto(c, [150, 176, 194], 0.7 * dk);
+              }
             } else {
               mixInto(c, C.iceSolid, 0.88);
               if (cr < 0.01) mixInto(c, C.crack, 0.35);
@@ -327,7 +362,7 @@ export function underlay(tiles: Uint8Array, w: number, h: number, look: GroundLo
       : t === FOREST ? C.forestA : t === ROCK ? C.rock : C.bogA;
     c[0] = base[0]; c[1] = base[1]; c[2] = base[2];
     if (isWater(t)) {
-      if (look.ice === 'thin') mixInto(c, C.iceThin, 0.62);
+      if (look.ice === 'thin') mixInto(c, t === DEEP ? C.iceBlack : C.iceMilky, t === DEEP ? 0.68 : 0.72);
       else if (look.ice === 'solid') { mixInto(c, C.iceSolid, 0.88); mixInto(c, C.snow, look.snow * 0.4); }
     } else {
       if (look.autumn > 0 && (t === MEADOW || t === FOREST)) mixInto(c, C.grassAutumn, look.autumn * 0.25);

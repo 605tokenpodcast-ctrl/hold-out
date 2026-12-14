@@ -33,11 +33,16 @@ export function weatherMix(w: Weather, at: Where): Mix {
   return { wind: base * open * walls, windHz: w === 'blizzard' ? 900 : w === 'wind' ? 650 : 380, rain, hush };
 }
 
-export type Surface = 'grass' | 'forest' | 'sand' | 'rock' | 'bog' | 'snow' | 'ice';
+export type Surface = 'grass' | 'forest' | 'sand' | 'rock' | 'bog' | 'snow' | 'ice' | 'thinice' | 'thindeep';
 
 /** What a foot lands on: snow over everything once it lies deep enough, ice out on the frozen lake. */
 export function surfaceAt(tile: number, snow: number, ice: 'open' | 'thin' | 'solid'): Surface {
-  if (tile === Tile.Water || tile === Tile.Deep || tile === Tile.Creek) return ice === 'open' ? 'bog' : snow > 0.5 && ice === 'solid' ? 'snow' : 'ice';
+  if (tile === Tile.Water || tile === Tile.Deep || tile === Tile.Creek) {
+    if (ice === 'open') return 'bog';
+    // #79: thin ice sounds hollow, and hollower still over deep water.
+    if (ice === 'thin') return tile === Tile.Deep ? 'thindeep' : 'thinice';
+    return snow > 0.5 ? 'snow' : 'ice';
+  }
   if (snow > 0.35) return 'snow';
   if (tile === Tile.Rock) return 'rock';
   if (tile === Tile.Sand) return 'sand';
@@ -50,7 +55,11 @@ export function surfaceAt(tile: number, snow: number, ice: 'open' | 'thin' | 'so
  * One footstep: a burst of noise through a band-pass filter (grains of it, for a crunch), or a
  * low thump for ice. Hz is the filter centre (or the thump's pitch), sweep where it slides to.
  */
-export interface StepVoice { kind: 'noise' | 'thump'; hz: number; sweep: number; q: number; gain: number; ms: number; grains: number }
+export interface StepVoice {
+  kind: 'noise' | 'thump'; hz: number; sweep: number; q: number; gain: number; ms: number; grains: number;
+  /** #79: chance a step sends a zing out across the ice. */
+  zing?: number;
+}
 export const STEP: Record<Surface, StepVoice> = {
   grass: { kind: 'noise', hz: 1400, sweep: 900, q: 0.8, gain: 0.05, ms: 70, grains: 1 },
   forest: { kind: 'noise', hz: 900, sweep: 600, q: 0.9, gain: 0.06, ms: 60, grains: 1 }, // needles and duff: soft
@@ -59,6 +68,8 @@ export const STEP: Record<Surface, StepVoice> = {
   bog: { kind: 'noise', hz: 700, sweep: 180, q: 2.5, gain: 0.07, ms: 140, grains: 1 }, // a squelch sliding down
   snow: { kind: 'noise', hz: 3800, sweep: 2600, q: 1.6, gain: 0.07, ms: 90, grains: 4 }, // crunch: several little grains
   ice: { kind: 'thump', hz: 140, sweep: 70, q: 1, gain: 0.1, ms: 110, grains: 1 }, // a dull knock
+  thinice: { kind: 'thump', hz: 330, sweep: 190, q: 6, gain: 0.09, ms: 95, grains: 3, zing: 0.25 }, // hollow, with tinkling cracks
+  thindeep: { kind: 'thump', hz: 250, sweep: 120, q: 9, gain: 0.1, ms: 160, grains: 3, zing: 0.5 }, // hollower still, zings that run off
 };
 
 /**
@@ -109,4 +120,12 @@ export function fireMix(fuel: number, coals: number, dist: number, inside = fals
     return { roar: 0, popEvery: 2400, popGain: 0.3 * f * fall * room, sharp: true, hiss: 0.012 * f * fall * room };
   }
   return none;
+}
+
+/**
+ * #79: the frozen lake booms and pings as it thickens on cold, clear nights (below 0 °F). Only
+ * once the ice is solid, and only after dark. Loudest standing out on the ice.
+ */
+export function iceBooms(ice: 'open' | 'thin' | 'solid', airF: number, dark: number, weather: Weather): boolean {
+  return ice === 'solid' && airF < 0 && dark > 0.6 && (weather === 'clear' || weather === 'overcast');
 }
