@@ -110,6 +110,12 @@ type Panel = null | 'actions' | 'build' | 'pack' | 'journal' | 'help' | 'board' 
 export function isTouch(): boolean { return document.body.classList.contains('touch'); }
 function kbd(text: string): string { return `<span class="kbd-hint">${text}</span>`; }
 
+/** Chrome's "install this app" prompt, held until the player taps Install on the title screen. */
+let installPrompt: (Event & { prompt(): Promise<void> }) | null = null;
+let onInstallable: (() => void) | null = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e as Event & { prompt(): Promise<void> }; onInstallable?.(); });
+window.addEventListener('appinstalled', () => { installPrompt = null; onInstallable?.(); });
+
 export class Ui {
   root: HTMLElement;
   game: Game | null = null;
@@ -156,6 +162,26 @@ export class Ui {
 
   // ---------- Title and kit ----------
 
+  /**
+   * Install like an app: Chrome and Edge offer an install prompt we can show from a button; on an
+   * iPhone or iPad it's Share, then Add to Home Screen. Nothing shows once it's installed.
+   */
+  private offerInstall(t: HTMLElement) {
+    const installed = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as { standalone?: boolean }).standalone;
+    if (installed) return;
+    const btn = $('#install', t) as HTMLButtonElement;
+    const show = () => { btn.hidden = !installPrompt; };
+    show();
+    onInstallable = show;
+    btn.addEventListener('click', () => {
+      const p = installPrompt;
+      installPrompt = null; btn.hidden = true;
+      void p?.prompt();
+    });
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    ($('#ioshint', t) as HTMLElement).hidden = !ios;
+  }
+
   showTitle() {
     this.stopLobby();
     const code = new URLSearchParams(location.search).get('c');
@@ -172,6 +198,8 @@ export class Ui {
           ${save && !save.exit ? `<button class="big" id="continue">Continue: day ${dayOf(save.minute)}</button>` : ''}
           <button class="big" id="new">New practice run</button>
           <button class="link" id="showjoin">Play a challenge code offline</button>
+          <button class="link" id="install" hidden>Install Hold Out on this device</button>
+          <p class="small" id="ioshint" hidden>To play full screen from your home screen: tap Share, then Add to Home Screen.</p>
           <div class="join" id="joinbox" hidden>
             <p>Everyone who uses the same code gets the same forest and the same weather, but there's no shared leaderboard. Pick different drop points.</p>
             <label>Challenge code <input id="code" maxlength="24" placeholder="e.g. lynx-lake"></label>
@@ -191,6 +219,7 @@ export class Ui {
     $('#continue', t)?.addEventListener('click', () => this.start(save!));
     $('#create', t)?.addEventListener('click', () => this.showCreate());
     $('#showjoin', t).addEventListener('click', () => { const j = $('#joinbox', t); j.hidden = !j.hidden; });
+    this.offerInstall(t);
     // Starting over needs a second click when a run is in progress (no browser dialogs).
     const guard = (b: HTMLButtonElement, go: () => void) => b.addEventListener('click', () => {
       if (save && !save.exit && b.dataset.sure !== '1') {

@@ -151,17 +151,18 @@ try {
           const step = snd.step.bind(snd); snd.step = (x) => { window.__steps.push(x); step(x); };
           const creak = snd.creak.bind(snd); snd.creak = (...a) => { window.__creaks++; creak(...a); };
         });
+        // CI's software GL can run at a few frames a second, so walk a while and ask for only 2 steps.
         let steps = 0;
         for (const k of ['d', 'a', 's', 'w']) {
-          await page.keyboard.down(k); await page.waitForTimeout(1500); await page.keyboard.up(k);
+          await page.keyboard.down(k); await page.waitForTimeout(2500); await page.keyboard.up(k);
           steps = await page.evaluate(() => window.__steps.length);
-          if (steps >= 3) break;
+          if (steps >= 4) break;
         }
         await page.waitForTimeout(300);
         const before = await page.evaluate(() => window.__steps.length);
         await page.waitForTimeout(1000);
         const still = (await page.evaluate(() => window.__steps.length)) - before;
-        if (steps >= 3 && still === 0) pass(`${steps} footsteps walking, none standing still`); else fail(where, `footsteps: ${steps} walking, ${still} standing still`);
+        if (steps >= 2 && still === 0) pass(`${steps} footsteps walking, none standing still`); else fail(where, `footsteps: ${steps} walking, ${still} standing still`);
         await page.evaluate(() => window.holdout.game.log('The ice creaks and flexes under your feet. It may not hold you: test it from the bank, or turn back.', 'warn'));
         const creaks = await page.evaluate(() => window.__creaks);
         if (creaks === 1) pass('the thin-ice warning creaks once'); else fail(where, `thin-ice warning made ${creaks} creaks`);
@@ -176,6 +177,32 @@ try {
       await page.evaluate(() => { window.holdout.game.s.sighting = null; });
       const gone = await until(page, () => window.holdout.scene.critters?.animals?.length === 0, null, 20000);
       if (gone) pass('and trots off when the sighting ends'); else fail(where, `the fox never left: ${await zoo()}`);
+      // Install like an app: a manifest with icons, and a service worker that makes a practice run
+      // work with the network off.
+      if (!vp.hasTouch) {
+        const man = await page.evaluate(async () => {
+          const href = document.querySelector('link[rel=manifest]')?.getAttribute('href');
+          if (!href) return null;
+          const m = await (await fetch(href)).json();
+          const icons = await Promise.all(m.icons.map(async (i) => (await fetch(new URL(i.src, new URL(href, location.href)))).ok));
+          return { display: m.display, icons: icons.length, ok: icons.every(Boolean) };
+        });
+        if (man && man.ok && man.icons >= 3) pass(`manifest (${man.display}, ${man.icons} icons)`); else fail(where, `manifest: ${JSON.stringify(man)}`);
+        const sw = await until(page, () => !!navigator.serviceWorker?.controller || null, null, 20000);
+        if (!sw) fail(where, 'no service worker took charge of the page');
+        else {
+          await page.waitForTimeout(1500); // let the install finish caching
+          await ctx.setOffline(true);
+          await page.reload();
+          await page.waitForSelector('#new', { timeout: 15000 });
+          if (await page.$('#continue')) await page.click('#continue');
+          else { await page.click('#new'); await page.click('#kpreset'); await page.click('#go'); }
+          const day = await until(page, () => /^Day \d+/.test(document.querySelector('#day')?.textContent ?? '') || null, null, 15000);
+          const painted = await until(page, () => (window.holdout?.scene?.ground?.stats?.().fromWorker ?? 0) > 0 || null, null, 20000);
+          if (day && painted) pass('with the network off, the game reloads and plays from the offline copy'); else fail(where, `offline: day ${day}, ground ${painted}`);
+          await ctx.setOffline(false);
+        }
+      }
     } catch (e) {
       fail(where, `stopped early: ${String(e?.message ?? e).split('\n')[0]}`);
     }

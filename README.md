@@ -16,6 +16,14 @@ npm run e2e          # after a build: headless Chrome plays the first minute (se
 
 `npm run e2e` (tests/e2e/smoke.mjs) serves `dist/` with `vite preview` and, on a laptop window and a phone, starts a practice run, flies in, checks the HUD, that the ground workers painted, that the screen isn't blank, the Build menu and going in and out of a cabin, and fails on any page or console error. It needs Chrome (`CHROME_PATH`, default `/usr/bin/google-chrome`) but no network. CI runs it after the build; screenshots land in `test-results/e2e/`. It is kept out of `npm test` so the unit tests stay fast and browser-free.
 
+## Install like an app
+
+On a phone, open the live site and add it to the home screen. On Android or desktop Chrome and Edge, use the "Install Hold Out on this device" button on the title screen. On an iPhone or iPad, tap Share, then Add to Home Screen. It opens full screen.
+
+- `scripts/sw.js` is a service worker. The build writes it out as `dist/sw.js`, with that build's file list. It caches the whole game, so practice runs work with no signal. Online challenges still need the network.
+- Phaser and Supabase are split into their own chunks, and hashed files are served as immutable (`public/_headers`). After an update, a returning player downloads only the game's own code, about 100 KB gzipped, instead of about 500 KB.
+- The icons in `public/icons/` are rendered from an original SVG.
+
 Add `?local=1` to the address to use a pretend online backend stored in your browser's localStorage. This is handy for testing challenges without Supabase.
 
 ## Controls

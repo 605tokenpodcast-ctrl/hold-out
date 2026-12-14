@@ -1,5 +1,7 @@
 import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { SIM_VERSION } from './src/sim/version';
 
 const PHASER_CDN = 'https://cdn.jsdelivr.net/npm/phaser@4.2.1/dist/phaser.min.js';
@@ -19,12 +21,28 @@ export default defineConfig(({ mode }) => {
   }
   return {
     base: './',
-    build: { chunkSizeWarningLimit: 2000 },
+    build: {
+      chunkSizeWarningLimit: 1500,
+      // Phaser (most of the download) changes only when we upgrade it: keep it in its own chunk, so
+      // an update to the game downloads just the game's own code.
+      rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'phaser', test: /node_modules[\\/]phaser[\\/]/ }, { name: 'supabase', test: /node_modules[\\/]@supabase[\\/]/ }] } } },
+    },
     // The rules version this build plays, so an open tab can tell a newer real version from a faked one (#23).
     plugins: [{
       name: 'rules-version',
       generateBundle(this: { emitFile: (f: { type: 'asset'; fileName: string; source: string }) => string }) {
         this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ sim: SIM_VERSION }) });
+      },
+    }, {
+      // Install like an app: a service worker that caches this exact build (scripts/sw.js).
+      name: 'service-worker',
+      enforce: 'post',
+      generateBundle(this: { emitFile: (f: { type: 'asset'; fileName: string; source: string }) => string }, _o: unknown, bundle: Record<string, unknown>) {
+        const files = ['./', ...Object.keys(bundle).filter((f) => f !== 'version.json' && f !== 'index.html' && !f.endsWith('.map')),
+          'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'].sort();
+        const cache = 'holdout-' + createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 12);
+        const body = readFileSync(fileURLToPath(new URL('./scripts/sw.js', import.meta.url)), 'utf8');
+        this.emitFile({ type: 'asset', fileName: 'sw.js', source: `const CACHE = ${JSON.stringify(cache)};\nconst FILES = ${JSON.stringify(files)};\n${body}` });
       },
     }],
   };
