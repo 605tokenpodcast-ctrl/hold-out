@@ -5,7 +5,7 @@ import type { Structure } from '../sim/state';
 import { walkFrame, GAME_MIN_PER_SEC } from '../sim/move';
 import { darkness, iceState, snowCover, dayOf, hourOf, goldenLight, phaseOf } from '../sim/climate';
 import { TS, view } from './textures';
-import { makeSprites, ensureStructTexture, survTexture, poseTexture, fallTexture, OBJ_ART, TREE_VARIANTS, WALK_FRAMES, FLAME_FRAMES, type Facing } from './art/sprites';
+import { makeSprites, ensureStructTexture, ensureRackTexture, ensureWoodTexture, survTexture, poseTexture, fallTexture, OBJ_ART, TREE_VARIANTS, WALK_FRAMES, FLAME_FRAMES, type Facing } from './art/sprites';
 import { structKey, shelterLook, WEATHERED } from './struct-look';
 import { hashXY } from './art/noise';
 import { GroundLayer } from './groundLayer';
@@ -30,8 +30,12 @@ import { CampRobbers } from './scavengers';
 import { Songbirds } from './songbirdLayer';
 import { Breath, type Mouth } from './breathLayer';
 import { rimeAt, rimeTint } from './cold-look';
+import { moonlight } from './night-sky';
+import { shadowCast, shadowTint, cloudShadows } from './sun-shadow';
+import { Shadows } from './shadowLayer';
 import { LATE_GAME_DAY } from '../sim/balance';
-import { carcassStage } from './camp-birds';
+import { carcassStage, CAMP_SEEN } from './camp-birds';
+import { woodStep, stickStep, boneStep, rackLoad, rackKey, lastBigGame, storeSpots } from './camp-stores';
 
 /** Game minutes that pass per real second while walking around. */
 export { GAME_MIN_PER_SEC };
@@ -78,6 +82,9 @@ export class WorldScene extends Phaser.Scene {
   /** The ring round the shelter nearby: how close you have to be to be in it (owner, Dec 13). */
   private ring!: Phaser.GameObjects.Graphics;
   private ringKey = '';
+  /** #69: a batch smoking on the rack right now (fresh calories going on), for its look. */
+  private smoking: { fish: number; meat: number } | null = null;
+  private trophyMemo = { n: -1, sig: '', v: null as 'moose' | 'deer' | null };
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private minuteAcc = 0;
   private busy = false;
@@ -88,6 +95,7 @@ export class WorldScene extends Phaser.Scene {
   private robbers!: CampRobbers;
   private songbirds!: Songbirds;
   private breath!: Breath;
+  private shadows!: Shadows;
   private rimeKey = '';
   private cues!: SiteCues;
   private water!: WaterFx;
@@ -154,10 +162,20 @@ export class WorldScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.critters.destroy(); this.robbers.destroy(); this.songbirds.destroy(); this.breath.destroy(); this.cues.destroy(); this.water.destroy(); this.trail.destroy(); });
 
     this.player = this.add.image(g.s.x * TS, g.s.y * TS, 'surv_down0').setOrigin(0.5, 1).setScale(1 / OBJ_ART);
+    this.shadows = new Shadows(this, () => this.castersNear(), this.player);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.shadows.destroy());
     const cam = this.cameras.main;
     cam.setBounds(0, 0, g.world.w * TS, g.world.h * TS);
     cam.setBackgroundColor('#1b2430');
-    this.sky = new Sky(this);
+    // #70: what lies under a point for the night's glints: snow (1) or open water holding the stars (2).
+    this.sky = new Sky(this, g.s.seed, (wx, wy) => {
+      const tx = Math.floor(wx / TS), ty = Math.floor(wy / TS);
+      if (!g.inBounds(tx, ty)) return 0;
+      const t = g.tileAt(tx, ty), snowy = snowCover(g.day) > 0.3;
+      if (t === Tile.Water || t === Tile.Deep || t === Tile.Creek) return iceState(g.day) !== 'solid' ? 2 : snowy ? 1 : 0;
+      if (!snowy || t === Tile.Forest || this.treeAt(tx, ty) || this.treeAt(tx, ty + 1) || this.treeAt(tx, ty + 2)) return 0;
+      return 1;
+    });
     this.fitZoom();
     cam.startFollow(this.player, false, 0.15, 0.15);
     this.scale.on(Phaser.Scale.Events.RESIZE, this.onResize, this);
@@ -251,7 +269,62 @@ export class WorldScene extends Phaser.Scene {
   campLook(): string {
     const g = this.game2, s = g.s, cover = snowCover(g.day);
     // #56/#57: wear, snow, tarp, lashing, build stage, bait, a lost snare and a fouled or frozen net redraw too.
-    return s.structures.map((st) => (st.type === 'campfire' ? fireKey(st.fuel, st.coals) : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-')).join(',') + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${carcassStage(s.carcass.kcal, s.carcass.kind, g.day >= LATE_GAME_DAY)}` : '');
+    return s.structures.map((st) => (st.type === 'campfire' ? fireKey(st.fuel, st.coals) : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-')).join(',') + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${carcassStage(s.carcass.kcal, s.carcass.kind, g.day >= LATE_GAME_DAY)}` : '')
+      + `|${this.storesLook()}`;
+  }
+
+  /** #69: what the camp's stores look like: woodpile and sticks, the rack's load, bones, a hide, and which camp. */
+  private storesLook(): string {
+    const g = this.game2, s = g.s;
+    const load = this.rackNow();
+    const home = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, () => false).home;
+    return `${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${snowCover(g.day) > 0.4 ? 's' : ''}${home ? `@${home.x},${home.y}` : ''}`;
+  }
+  private rackNow() {
+    const inv = this.game2.s.inv;
+    return rackLoad(inv.fish_dried ?? 0, inv.meat_dried ?? 0, this.smoking);
+  }
+  /** The deer or moose you last took down, while the log still tells of it (its hide dries by camp). */
+  private trophy(): 'moose' | 'deer' | null {
+    const log = this.game2.s.log, last = log[log.length - 1];
+    const sig = last ? `${last.minute}|${last.text.length}` : '';
+    const m = this.trophyMemo;
+    if (m.n !== log.length || m.sig !== sig) this.trophyMemo = { n: log.length, sig, v: lastBigGame(log) };
+    return this.trophyMemo.v;
+  }
+
+  /** #69: the woodpile, a drying hide and fish bones by the camp you're nearest. */
+  private drawStores() {
+    const g = this.game2, s = g.s;
+    const LAND = [Tile.Meadow, Tile.Forest, Tile.Sand, Tile.Bog];
+    const free = (x: number, y: number) => g.inBounds(x, y) && LAND.includes(g.tileAt(x, y)) && !g.objIndex.get(g.idx(x, y))?.length;
+    const spots = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, free);
+    if (!spots.home) return;
+    const snowy = snowCover(g.day) > 0.4;
+    const put = (t: { x: number; y: number }, key: string) => {
+      const bx = t.x * TS + TS / 2, by = t.y * TS + TS - 1;
+      const img = this.add.image(bx, by, key).setOrigin(0.5, 1).setScale(1 / OBJ_ART).setDepth(by);
+      this.structGroup.add(img);
+      return img;
+    };
+    const wood = woodStep(g.count('log')), sticks = stickStep(g.count('stick'));
+    if (spots.wood && (wood || sticks)) {
+      const key = `wood_${wood}${sticks}${snowy && wood ? '_snow' : ''}`;
+      ensureWoodTexture(this, key);
+      put(spots.wood, key);
+    }
+    const trophy = this.trophy();
+    if (spots.hide && trophy) put(spots.hide, `hide_${trophy}`);
+    // Fish bones by the fire nearest the camp.
+    const bones = boneStep(g.count('bone'));
+    const fire = s.structures.find((st) => st.built && st.type === 'campfire' && Math.hypot(st.x - spots.home!.x, st.y - spots.home!.y) <= 4);
+    if (fire && bones) {
+      for (let i = 0; i < bones; i++) {
+        const [dx, dy, r] = [[9, -2, 0.3], [-9, 0, -0.5], [7, 3, 2.8]][i];
+        const img = this.add.image(fire.x * TS + TS / 2 + dx, fire.y * TS + TS - 3 + dy, 'fishbones').setRotation(r).setScale(1 / OBJ_ART).setDepth(-3).setAlpha(snowy ? 0.85 : 1);
+        this.structGroup.add(img);
+      }
+    }
   }
 
   drawStructures() {
@@ -268,6 +341,7 @@ export class WorldScene extends Phaser.Scene {
       else if (!st.built) key = 'frame';
       else if (st.type === 'campfire') key = st.fuel > 0 ? `fire${fireTier(st.fuel)}_0` : coalStep(st.coals) ? `coals${coalStep(st.coals)}` : 'campfire_out';
       else if (st.type === 'tipup') key = g.tipupFlag(st) ? 'tipup_flag' : 'tipup';
+      else if (st.type === 'rack') { key = rackKey(this.rackNow()); ensureRackTexture(this, key); } // #69 what's smoked hangs on it
       const bx = st.x * TS + TS / 2, by = st.y * TS + TS;
       const img = this.add.image(bx, by, key).setOrigin(0.5, 1).setScale(1 / OBJ_ART);
       img.setDepth(by - (st.type === 'gillnet' ? 20 : 0));
@@ -326,6 +400,7 @@ export class WorldScene extends Phaser.Scene {
       const img = this.add.image(t.x * TS + TS / 2, t.y * TS + TS / 2, 'icehole').setDepth(-5).setAlpha(g.holeOpen(h) ? 1 : 0.35).setScale(1 / OBJ_ART);
       this.structGroup.add(img);
     }
+    this.drawStores();
     this.fadeOverCamp();
     this.interior()?.refresh();
   }
@@ -450,6 +525,20 @@ export class WorldScene extends Phaser.Scene {
     tick();
   }
 
+  /** #71: what casts a sun shadow round the camera: standing trees and snags, and shelters. */
+  private castersNear(): Phaser.GameObjects.Image[] {
+    const g = this.game2, wv = this.cameras.main.worldView, m = 5 * TS;
+    const out: Phaser.GameObjects.Image[] = [];
+    const x0 = Math.floor((wv.x - m) / TS), x1 = Math.ceil((wv.right + m) / TS);
+    const y0 = Math.floor((wv.y - m) / TS), y1 = Math.ceil((wv.bottom + m * 2) / TS);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      if (!g.inBounds(x, y)) continue;
+      for (const img of this.tileObjs.get(g.idx(x, y)) ?? []) if (img.active && img.visible && /^(spruce|birch|snag)/.test(img.texture.key)) out.push(img);
+    }
+    for (const img of this.structImgs) if (img.active) out.push(img);
+    return out;
+  }
+
   /** #67: where your breath comes from: your face, by the way you're facing (or turned to your work). */
   private myMouth(): Mouth {
     const p = this.player, d = p.depth;
@@ -554,6 +643,7 @@ export class WorldScene extends Phaser.Scene {
         open: this.exposureHere(), leaves: this.leaves(), focus: { x: this.player.x, y: this.player.y },
         aurora: g.s.sighting?.kind === 'aurora' && g.s.minute < g.s.sighting.until,
         golden: Math.round(goldenLight(day, hour) * 20) / 20, phase: phaseOf(day),
+        moon: moonlight(g.s.seed, day, hour), clouds: cloudShadows(g.climate.weather, day),
       });
       // The ground's look can change within a day (#62 morning skim ice): check each game hour.
       const hr = Math.floor(hourOf(g.s.minute));
@@ -565,6 +655,9 @@ export class WorldScene extends Phaser.Scene {
       this.critters.update(real);
       this.robbers.update(real);
       this.songbirds.update(real, dark);
+      // #71: shadows turn and stretch with the sun (off in fast graphics, to spare slow phones).
+      const fast = view.canBeSharp && view.dpr === 1;
+      this.shadows.update(real, fast ? null : shadowCast(day, hour, g.climate.weather), shadowTint(snowCover(g.day)), this.view.key);
       // #67: breath in the cold, and hoarfrost on the trees after a bitter clear night.
       this.breath.update(real, g.air, this.work ? 'work' : this.walking ? 'walk' : 'rest', g.s.exit ? this.critters.mouths() : [this.myMouth(), ...this.critters.mouths()]);
       this.frostTrees();
@@ -761,11 +854,18 @@ export class WorldScene extends Phaser.Scene {
     const w = workFor(a.id, a.tool);
     const g = this.game2;
     const tree = w?.fall && a.target ? this.treeAt(a.target.x, a.target.y) : null;
+    // #69: a batch going on the rack shows on it while it smokes.
+    if (a.id === 'smoke') {
+      const n = (k: string) => g.count(k);
+      this.smoking = { fish: n('fish_raw') + n('fish_cooked'), meat: n('meat_raw') + n('meat_cooked') };
+      this.drawStructures();
+    }
     this.work = w ? { w, t0: this.time.now, last: -1, left: a.target ? a.target.x + 0.5 < g.s.x : this.player.flipX, edge: g.s.gear.edge, tool: a.tool } : null;
     window.setTimeout(() => {
       const was = this.campLook();
       const fallKey = tree?.texture.key;
       this.work = null;
+      this.smoking = null;
       a.run();
       if (tree && fallKey && a.target) this.fallTree(a.target.x, a.target.y, fallKey, this.player.x > tree.x);
       if (this.campLook() !== was) this.drawStructures();

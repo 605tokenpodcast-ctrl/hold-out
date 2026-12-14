@@ -469,13 +469,89 @@ function cabin(c: Ctx, v: boolean | ShelterLook) {
   for (let k = 0; k < 4; k++) line(c, [[31, 2 + k * 2], [35.6, 2 + k * 2]], 'rgba(40,38,34,0.5)', 0.3);
 }
 
-function rack(c: Ctx) {
+function rack(c: Ctx) { rackHung(c, 6, 0, true); }
+
+/** The rack's strips, top bar left to right, then the lower bar. */
+const RACK_AT: Pt[] = [[5.5, 5], [8, 5], [10.5, 5], [6.5, 9.5], [9.5, 9.5], [12, 9.5]];
+/**
+ * #69 the smoking rack: two pole tripods and cross bars, hung with split fish (pale orange flesh,
+ * dark skin edges, a tail) and darker strips of meat, or bare.
+ */
+function rackHung(c: Ctx, fish: number, meat: number, plain = false) {
   shadow(c, 9, 17, 8, 2, 0.28);
   line(c, [[2, 17], [4, 3]], '#6a4a2e', 0.9); line(c, [[6, 17], [4, 3]], '#5a3d25', 0.9);
   line(c, [[12, 17], [14, 3]], '#6a4a2e', 0.9); line(c, [[16, 17], [14, 3]], '#5a3d25', 0.9);
   line(c, [[3, 5], [15, 5]], '#7a5636', 0.8); line(c, [[3.4, 9.5], [14.6, 9.5]], '#7a5636', 0.7);
-  for (const [x, y] of [[5.5, 5], [8, 5], [10.5, 5], [6.5, 9.5], [9.5, 9.5], [12, 9.5]]) {
-    poly(c, [[x - 0.8, y + 0.3], [x + 0.8, y + 0.3], [x + 0.5, y + 3.6], [x - 0.5, y + 3.6]], sideLit(c, x - 0.8, x + 0.8, '#e09060', '#9a4a2a'));
+  RACK_AT.slice(0, fish + meat).forEach(([x, y], i) => {
+    if (plain) { poly(c, [[x - 0.8, y + 0.3], [x + 0.8, y + 0.3], [x + 0.5, y + 3.6], [x - 0.5, y + 3.6]], sideLit(c, x - 0.8, x + 0.8, '#e09060', '#9a4a2a')); return; }
+    if (i < fish) {
+      // A fish split down the back and spread: two flanks of smoked flesh, the tail hanging below.
+      poly(c, [[x - 1.1, y + 0.3], [x + 1.1, y + 0.3], [x + 0.7, y + 3.4], [x, y + 3.8], [x - 0.7, y + 3.4]], sideLit(c, x - 1.1, x + 1.1, '#d98a4e', '#8a4422'));
+      line(c, [[x, y + 0.4], [x, y + 3.6]], 'rgba(90,40,20,0.7)', 0.25);
+      poly(c, [[x, y + 3.6], [x - 0.8, y + 4.7], [x + 0.8, y + 4.7]], '#5a3a26');
+    } else {
+      rrect(c, x - 0.6, y + 0.3, 1.2, 4, 0.5, sideLit(c, x - 0.6, x + 0.6, '#8a3424', '#4a1a12'));
+      line(c, [[x - 0.4, y + 1.6], [x + 0.4, y + 1.8]], 'rgba(230,200,170,0.5)', 0.25);
+    }
+  });
+}
+/** The rack textures by load, made on first use ('rack_bare', or 'rack_' + fish + meat). */
+export function ensureRackTexture(scene: Phaser.Scene, key: string) {
+  if (scene.textures.exists(key)) return;
+  const m = /^rack_(\d)(\d)$/.exec(key);
+  make(scene, key, 18, 18, (c) => rackHung(c, m ? +m[1] : 0, m ? +m[2] : 0));
+}
+
+/** #69 the woodpile, cut ends to you: a pyramid of rounds with the bark of the logs running back. */
+function woodpileArt(c: Ctx, size: number, sticks: number, snow: boolean) {
+  const rows = [[2], [3, 2], [4, 3, 2]][size - 1] ?? [];
+  const base = 14.4, cx = 10;
+  shadow(c, cx, base + 0.6, 3 + size * 2.4, 1.6, 0.3);
+  // Sticks leaning on the pile's right side.
+  for (let i = 0; i < [0, 3, 7][sticks]; i++) line(c, [[cx + 4 + size * 1.6 + i * 0.7, base + 0.4], [cx + 1.5 + size * 1.2 + i * 0.9, base - 6 - size * 1.4 - (i % 3)]], ['#6a4a2a', '#7a5a36', '#5a3c22'][i % 3], 0.5);
+  rows.forEach((n, r) => {
+    const y = base - 1.9 - r * 3.1;
+    for (let i = 0; i < n; i++) {
+      const x = cx + (i - (n - 1) / 2) * 3.7;
+      // The log running back into the pile, then its cut end.
+      rrect(c, x - 1.8, y - 4.2, 3.6, 4.4, 1.2, sideLit(c, x - 1.8, x + 1.8, '#6e4c2e', '#3e2a18'));
+      circle(c, x, y, 1.85, '#5a3d24');
+      circle(c, x, y, 1.5, radial(c, x - 0.3, y - 0.3, 1.5, '#d8b07c', '#a87e4c'));
+      c.beginPath(); c.arc(x, y, 0.75, 0, 6.28); c.strokeStyle = 'rgba(110,76,44,0.55)'; c.lineWidth = 0.2; c.stroke();
+    }
+    if (snow && r === rows.length - 1) for (let i = 0; i < n; i++) ellipse(c, cx + (i - (n - 1) / 2) * 3.7, y - 4, 1.9, 0.8, '#f4f8fc');
+  });
+  if (!rows.length && sticks) for (let i = 0; i < 5 * sticks; i++) line(c, [[cx - 3 + i * 0.6, base], [cx - 1 + (i % 4) * 1.6, base - 2 - (i % 3) * 0.6]], ['#6a4a2a', '#7a5a36', '#5a3c22'][i % 3], 0.45);
+}
+/** The woodpile textures ('wood_' + size 0-3 + sticks 0-2, '_snow' in winter), made on first use. */
+export function ensureWoodTexture(scene: Phaser.Scene, key: string) {
+  if (scene.textures.exists(key)) return;
+  const m = /^wood_(\d)(\d)(_snow)?$/.exec(key);
+  if (!m) return;
+  make(scene, key, 20, 18, (c) => woodpileArt(c, +m[1], +m[2], !!m[3]));
+}
+
+/** #69 fish bones by the fire: a spine with its ribs and the head. */
+function fishbones(c: Ctx) {
+  line(c, [[1, 2], [6.4, 2]], '#e8e2d2', 0.35);
+  for (let i = 0; i < 6; i++) { const x = 1.8 + i * 0.75; line(c, [[x, 2], [x - 0.3, 0.8]], '#ddd6c4', 0.2); line(c, [[x, 2], [x - 0.3, 3.2]], '#ddd6c4', 0.2); }
+  ellipse(c, 7, 2, 0.9, 0.8, '#e2dccb'); circle(c, 7.2, 1.8, 0.2, '#4a4038');
+  poly(c, [[1, 2], [0.1, 1.1], [0.1, 2.9]], '#d8d0bc');
+}
+
+/** #69 a hide laced into a pole frame to dry after a big kill; a moose's dark hide has its antlers leaning by it. */
+function hideFrame(c: Ctx, moose: boolean) {
+  shadow(c, 9, 21, 8, 1.6, 0.28);
+  for (const [x0, x1] of [[2.4, 3.2], [15.6, 14.8]]) line(c, [[x0, 21], [x1, 2]], '#5e4128', 0.8);
+  line(c, [[1.8, 3.4], [16.2, 3.4]], '#6a4a2e', 0.7); line(c, [[2.2, 18], [15.8, 18]], '#6a4a2e', 0.7);
+  const [hi, lo] = moose ? ['#6a4c36', '#3a2618'] : ['#c89a66', '#8a6036'];
+  poly(c, [[5, 5], [9, 4.4], [13, 5], [13.6, 9], [12.6, 13.4], [13.2, 16.4], [9, 17], [4.8, 16.4], [5.4, 13.4], [4.4, 9]], sideLit(c, 4, 14, hi, lo));
+  // Lacing to the frame.
+  for (let k = 0; k < 4; k++) { line(c, [[3.1, 5 + k * 3.8], [5, 5.4 + k * 3.7]], '#d8cfb0', 0.2); line(c, [[14.9, 5 + k * 3.8], [13, 5.4 + k * 3.7]], '#d8cfb0', 0.2); }
+  if (moose) {
+    // A palmate antler leaning against the left leg of the frame.
+    const pts: Pt[] = [[16, 21], [15.4, 16], [16.8, 12.6], [18.6, 12], [18.2, 14], [19.4, 13.2], [19, 15.4], [17.4, 17], [17, 21]];
+    poly(c, pts.map(([x, y]) => [19.8 - x, y] as Pt), sideLit(c, 0, 5, '#e8dcc0', '#a8987a'));
   }
 }
 
@@ -886,6 +962,9 @@ export function makeSprites(scene: Phaser.Scene) {
   make(scene, 'aframe', 32, 30, (c) => aframe(c, false));
   make(scene, 'cabin', 42, 38, (c) => cabin(c, false));
   make(scene, 'rack', 18, 18, rack);
+  make(scene, 'fishbones', 8, 4, fishbones);
+  make(scene, 'hide_deer', 20, 22, (c) => hideFrame(c, false));
+  make(scene, 'hide_moose', 20, 22, (c) => hideFrame(c, true));
   make(scene, 'cache', 18, 28, cache);
   make(scene, 'snare', 14, 16, (c) => snare(c));
   make(scene, 'snare_bait', 14, 16, (c) => snare(c, 'bait'));

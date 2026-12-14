@@ -11,6 +11,10 @@ import Phaser from 'phaser';
 import type { Weather, Phase } from '../sim/climate';
 import { view } from './textures';
 import { whiteoutRing, type WeatherBlend, type SkySigns } from './weather-look';
+import { nightLevel, nightColour, glintAt } from './night-sky';
+
+/** What's under a world point for the night's glints: nothing to see (0), snow (1) or open water (2). */
+export type GlintGround = (wx: number, wy: number) => 0 | 1 | 2;
 
 export interface Light { x: number; y: number; r: number; color: [number, number, number]; a: number }
 export interface SkyState {
@@ -36,6 +40,10 @@ export interface SkyState {
   golden?: number;
   /** #55: the season, for its colour grade (warm late fall, blue-white deep winter). */
   phase?: Phase;
+  /** #70: moonlight on the ground before the clouds (0 new or set .. 1 full and high). */
+  moon?: number;
+  /** #71: fair-weather clouds drifting over, their shadows' strength on the ground (0 none). */
+  clouds?: number;
 }
 
 type FlakeKind = 'rain' | 'snow' | 'bliz' | 'blow';
@@ -60,6 +68,9 @@ const mix = (a: number[], b: number[], t: number) => [a[0] + (b[0] - a[0]) * t, 
 export class Sky {
   private light!: Phaser.Textures.CanvasTexture;
   private lightImg!: Phaser.GameObjects.Image;
+  /** #70: an additive layer over the light map for the night's own light: glints on snow, stars in the water. */
+  private glow!: Phaser.Textures.CanvasTexture;
+  private glowImg!: Phaser.GameObjects.Image;
   private wx!: Phaser.Textures.CanvasTexture;
   private wxImg!: Phaser.GameObjects.Image;
   private dayKey = '';
@@ -67,7 +78,7 @@ export class Sky {
   private t = 0;
   private lw = 0; private lh = 0; private ww = 0; private wh = 0;
 
-  constructor(private scene: Phaser.Scene) {
+  constructor(private scene: Phaser.Scene, private seed = 0, private ground?: GlintGround) {
     this.resize();
   }
 
@@ -77,12 +88,14 @@ export class Sky {
     const cssW = s.scale.width / view.dpr, cssH = s.scale.height / view.dpr;
     this.lw = Math.max(8, Math.ceil(cssW / 4)); this.lh = Math.max(8, Math.ceil(cssH / 4));
     this.ww = Math.max(8, Math.ceil(cssW / 2)); this.wh = Math.max(8, Math.ceil(cssH / 2));
-    for (const k of ['sky_light', 'sky_wx']) if (s.textures.exists(k)) s.textures.remove(k);
-    this.lightImg?.destroy(); this.wxImg?.destroy();
+    for (const k of ['sky_light', 'sky_wx', 'sky_glow']) if (s.textures.exists(k)) s.textures.remove(k);
+    this.lightImg?.destroy(); this.wxImg?.destroy(); this.glowImg?.destroy();
     this.light = s.textures.createCanvas('sky_light', this.lw, this.lh)!;
     this.wx = s.textures.createCanvas('sky_wx', this.ww, this.wh)!;
+    this.glow = s.textures.createCanvas('sky_glow', this.ww, this.wh)!;
     this.dayKey = '';
     this.lightImg = s.add.image(0, 0, 'sky_light').setOrigin(0, 0).setScrollFactor(0).setDepth(1e6).setBlendMode(Phaser.BlendModes.MULTIPLY);
+    this.glowImg = s.add.image(0, 0, 'sky_glow').setOrigin(0, 0).setScrollFactor(0).setDepth(1e6 + 1).setBlendMode(Phaser.BlendModes.ADD).setVisible(false);
     this.wxImg = s.add.image(0, 0, 'sky_wx').setOrigin(0, 0).setScrollFactor(0).setDepth(1e6 + 2);
     this.fit();
   }
@@ -94,11 +107,13 @@ export class Sky {
     const pos = [(W / 2) * (1 - 1 / z), (H / 2) * (1 - 1 / z)];
     this.lightImg.setPosition(pos[0], pos[1]).setScale(W / this.lw / z, H / this.lh / z);
     this.wxImg.setPosition(pos[0], pos[1]).setScale(W / this.ww / z, H / this.wh / z);
+    this.glowImg.setPosition(pos[0], pos[1]).setScale(W / this.ww / z, H / this.wh / z);
   }
 
   draw(dt: number, st: SkyState) {
     this.t += dt;
     this.drawLight(st);
+    this.drawGlow(st);
     this.drawWeather(dt, st);
   }
 
@@ -119,10 +134,13 @@ export class Sky {
     // Dusk and dawn glow warm on the way down to night (less so under cloud); a red one before a clear day.
     const twi = Math.max(0, Math.sin(Math.min(1, d * 1.6) * Math.PI)) * (1 - grey * 0.7);
     col = mix(col, S ? S.duskCol : DUSK, Math.min(0.8, twi * 0.45 * (S ? S.dusk : 1)));
-    col = mix(col, S && S.nightA > 0 ? mix(NIGHT, S.nightCol, S.nightA) : NIGHT, Math.pow(d, 1.25));
+    // #70: how dark the night is depends on the moon and the stars, the cloud, and snow to throw it back.
+    const night = st.moon === undefined ? NIGHT : nightColour(nightLevel(st.moon, grey, st.snowGround));
+    col = mix(col, S && S.nightA > 0 ? mix(night, S.nightCol, S.nightA) : night, Math.pow(d, 1.25));
     const fill = `rgb(${col[0] | 0},${col[1] | 0},${col[2] | 0})`;
     // Plain daylight doesn't change from frame to frame: don't redraw or re-upload it.
-    const still = d <= 0.02 && !st.aurora && !(S && (S.race > 0.01 || S.halo > 0.01));
+    const drift = (st.clouds ?? 0) * (1 - d);
+    const still = d <= 0.02 && !st.aurora && !(S && (S.race > 0.01 || S.halo > 0.01)) && drift <= 0.01;
     if (still && this.dayKey === fill) return;
     this.dayKey = still ? fill : '';
     c.globalCompositeOperation = 'source-over';
@@ -145,38 +163,91 @@ export class Sky {
       c.fillRect(x - r, y - r, r * 2, r * 2);
     }
     if (S && S.race > 0.01) this.raceClouds(c, S.race);
+    else if (drift > 0.01) this.raceClouds(c, drift, 30); // #71 fair-weather clouds, drifting slowly
     if (S && S.halo > 0.01) this.halo(c, d, S.halo);
-    if (st.aurora && d > 0.5) {
-      // Slow green and violet curtains washing over the snow.
-      for (let i = 0; i < 3; i++) {
-        const y0 = h * (0.15 + i * 0.12) + Math.sin(this.t * 0.3 + i) * h * 0.05;
-        const g = c.createLinearGradient(0, y0 - h * 0.2, 0, y0 + h * 0.25);
-        const a = 0.16 * (d - 0.5) * 2 * (0.7 + 0.3 * Math.sin(this.t * 0.5 + i * 2));
-        const tone = i === 1 ? '150,90,200' : '60,220,140';
-        g.addColorStop(0, `rgba(${tone},0)`); g.addColorStop(0.5, `rgba(${tone},${a})`); g.addColorStop(1, `rgba(${tone},0)`);
-        c.fillStyle = g;
-        c.beginPath();
-        c.moveTo(0, y0 - h * 0.2);
-        for (let x = 0; x <= w; x += 8) c.lineTo(x, y0 - h * 0.2 + Math.sin(x * 0.04 + this.t * 0.6 + i) * h * 0.06);
-        c.lineTo(w, y0 + h * 0.25); c.lineTo(0, y0 + h * 0.25); c.closePath(); c.fill();
-      }
-    }
+    if (st.aurora && d > 0.5) this.aurora(c, (d - 0.5) * 2);
     this.vignette(c, gold);
     this.light.refresh();
+  }
+
+  /**
+   * #70: the northern lights washing over the ground. The light map multiplies the scene, so its
+   * green lifts what's bright (snow, ice) a lot and dark timber a little, as real light would:
+   * a soft green over everything, then slow green and violet curtains drifting across.
+   */
+  private aurora(c: CanvasRenderingContext2D, k: number) {
+    const w = this.lw, h = this.lh;
+    c.globalCompositeOperation = 'lighter';
+    c.fillStyle = `rgba(40,150,100,${(0.13 * k).toFixed(3)})`;
+    c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 4; i++) {
+      const y0 = h * (0.08 + i * 0.27) + Math.sin(this.t * 0.21 + i * 1.7) * h * 0.1;
+      const span = h * (0.2 + 0.06 * Math.sin(this.t * 0.17 + i));
+      const g = c.createLinearGradient(0, y0 - span, 0, y0 + span);
+      const a = 0.42 * k * (0.65 + 0.35 * Math.sin(this.t * 0.45 + i * 2.3));
+      const tone = i === 2 ? '150,80,210' : '50,230,140';
+      g.addColorStop(0, `rgba(${tone},0)`); g.addColorStop(0.45, `rgba(${tone},${a.toFixed(3)})`); g.addColorStop(1, `rgba(${tone},0)`);
+      c.fillStyle = g;
+      c.beginPath();
+      c.moveTo(0, y0 - span);
+      for (let x = 0; x <= w + 8; x += 8) c.lineTo(x, y0 - span + Math.sin(x * 0.035 + this.t * 0.5 + i * 1.3) * h * 0.07);
+      for (let x = w + 8; x >= 0; x -= 8) c.lineTo(x, y0 + span + Math.sin(x * 0.03 + this.t * 0.4 + i) * h * 0.05);
+      c.closePath(); c.fill();
+    }
+  }
+
+  /**
+   * #70: the night's own light, added on top: on a clear night snow glints in the moon and starlight
+   * and open water holds the stars, twinkling, pinned to the ground so they stay put as you walk.
+   */
+  private drawGlow(st: SkyState) {
+    const d = st.dark, grey = greyOf(st.weather), clear = 1 - grey;
+    const moon = st.moon ?? 0;
+    const on = this.ground && d > 0.6 && clear > 0.3;
+    this.glowImg.setVisible(!!on);
+    if (!on) return;
+    const c = this.glow.getContext(), w = this.ww, h = this.wh;
+    c.clearRect(0, 0, w, h);
+    const cam = this.scene.cameras.main, wv = cam.worldView;
+    const k = (cam.zoom / view.dpr) / 2; // world px -> glow px
+    const cell = 10, night = Math.min(1, (d - 0.6) * 4) * clear;
+    const snowA = (0.25 + 0.75 * moon) * night * Math.min(1, st.snowGround * 2);
+    const starA = 0.75 * night * clear;
+    const dot = Math.max(1, Math.round(k * 0.9));
+    for (let cy = Math.floor(wv.y / cell); cy <= Math.ceil((wv.y + wv.height) / cell); cy++) {
+      for (let cx = Math.floor(wv.x / cell); cx <= Math.ceil((wv.x + wv.width) / cell); cx++) {
+        const ph = glintAt(this.seed, cx, cy, 6);
+        if (ph === null) continue;
+        const wx = (cx + ph) * cell, wy = (cy + ((ph * 7) % 1)) * cell;
+        const under = this.ground!(wx, wy);
+        if (!under) continue;
+        const base = under === 1 ? snowA : starA;
+        if (base <= 0.01) continue;
+        // A sharp twinkle: mostly faint, now and then a bright flash.
+        const tw = Math.pow(Math.max(0, Math.sin(this.t * (1.1 + ph * 2.6) + ph * 40)), 6);
+        const a = base * (under === 1 ? tw : 0.35 + 0.65 * tw);
+        if (a < 0.03) continue;
+        const x = (wx - wv.x) * k, y = (wy - wv.y) * k;
+        c.fillStyle = under === 2 && st.aurora ? `rgba(150,255,200,${a.toFixed(3)})` : `rgba(225,235,255,${a.toFixed(3)})`;
+        c.fillRect(x, y, dot, dot);
+        if (tw > 0.7 && a > 0.3) { c.fillRect(x - dot, y, dot * 3, Math.max(1, dot / 2)); c.fillRect(x, y - dot, Math.max(1, dot / 2), dot * 3); }
+      }
+    }
+    this.glow.refresh();
   }
 
   /**
    * #59: wind coming. Cloud shadows race west over the ground (wind blows from the east), anchored
    * to the world so they don't follow you about.
    */
-  private raceClouds(c: CanvasRenderingContext2D, race: number) {
+  private raceClouds(c: CanvasRenderingContext2D, race: number, speed = 85) {
     const cam = this.scene.cameras.main, wv = cam.worldView;
     const k = (cam.zoom / view.dpr) / 4;
     const R = 230, L = wv.width + 2 * R, M = wv.height + 2 * R;
     c.globalCompositeOperation = 'source-over';
     for (let i = 0; i < 6; i++) {
       const size = 0.6 + ((i * 0.618) % 1) * 0.7;
-      const x = wv.x - R + mod(i * 977 - 85 * this.t * (0.8 + size * 0.3) - (wv.x - R), L);
+      const x = wv.x - R + mod(i * 977 - speed * this.t * (0.8 + size * 0.3) - (wv.x - R), L);
       const y = wv.y - R + mod(i * 613 + 6 * this.t - (wv.y - R), M);
       const sx = (x - wv.x) * k, sy = (y - wv.y) * k, r = R * size * k;
       const g = c.createRadialGradient(sx, sy, 0, sx, sy, r);
@@ -361,6 +432,6 @@ export class Sky {
   }
 
   destroy() {
-    this.lightImg?.destroy(); this.wxImg?.destroy();
+    this.lightImg?.destroy(); this.wxImg?.destroy(); this.glowImg?.destroy();
   }
 }
