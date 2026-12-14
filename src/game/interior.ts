@@ -10,8 +10,9 @@ import Phaser from 'phaser';
 import type { Structure } from '../sim/state';
 import { darkness, dayOf, hourOf, snowCover } from '../sim/climate';
 import { view } from './textures';
-import { OBJ_ART, FLAME_FRAMES, WALK_FRAMES, type Facing, type Ctx, type Pt, make, rnd, shadow, poly, circle, ellipse, line, rrect, sideLit } from './art/sprites';
+import { OBJ_ART, FLAME_FRAMES, WALK_FRAMES, survTexture, type Facing, type Ctx, type Pt, make, rnd, shadow, poly, circle, ellipse, line, rrect, sideLit } from './art/sprites';
 import type { WorldScene } from './WorldScene';
+import { bodyLook, bodyKey, bodyMotion, limpRate } from './body';
 import { FIRE_SIZE, fireKey, fireLook, fireTier, coalStep, type FireLook, type FireTier } from './fire-look';
 
 export { hasInterior } from './interior-kinds';
@@ -198,6 +199,7 @@ export class InteriorScene extends Phaser.Scene {
     const busy = ws.isBusy() || ws.ui.paused() || !!g.s.exit;
     const { mx, my, throttle } = busy ? { mx: 0, my: 0, throttle: 0 } : ws.moveInput();
     const moving = mx !== 0 || my !== 0;
+    const motion = bodyMotion(g.s.survivor, g.s.frostbite);
     const F = this.L.floor, D = this.L.door;
     if (moving) {
       const len = Math.hypot(mx, my) || 1;
@@ -212,12 +214,16 @@ export class InteriorScene extends Phaser.Scene {
       this.pos.x = nx; this.pos.y = ny;
       this.facing = Math.abs(mx) > Math.abs(my) * 1.1 ? 'side' : my < 0 ? 'up' : 'down';
       if (Math.abs(mx) > 0.2) this.player.setFlipX(mx < 0);
-      this.walkT += dt * 7.5 * Math.max(0.5, throttle);
+      const f0 = Math.floor(this.walkT) % WALK_FRAMES;
+      this.walkT += dt * 7.5 * Math.max(0.5, throttle) * motion.cadence * (motion.limp ? limpRate(f0) : 1);
     } else this.walkT = 0;
     if (this.facing !== 'side') this.player.setFlipX(false);
     const frame = moving ? Math.floor(this.walkT) % WALK_FRAMES : 0;
-    this.player.setTexture(`surv_${this.facing}${frame}`);
-    this.player.setPosition(this.pos.x, this.pos.y + 1).setDepth(this.pos.y);
+    // #53: the same body as outside: its look, a shiver or a sway standing still.
+    this.player.setTexture(survTexture(this, this.facing, frame, bodyKey(bodyLook(g.s.survivor, g.s.frostbite))));
+    const now = this.time.now;
+    const shake = moving ? 0 : (motion.shiver ? (Math.floor(now / 45) % 2 ? 1 : -1) * motion.shiver : 0) + Math.sin(now / 700) * motion.sway;
+    this.player.setPosition(this.pos.x + shake, this.pos.y + 1).setDepth(this.pos.y);
   }
 
   private drawLight(dark: number) {

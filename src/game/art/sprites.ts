@@ -6,6 +6,7 @@
 import Phaser from 'phaser';
 import { FIRE_SIZE, FIRE_TIERS, type FireTier } from '../fire-look';
 import { STAGE_KEY, LOOK_KEY, type ShelterLook } from '../struct-look';
+import { PLAIN, parseBodyKey, survKey, type BodyLook } from '../body';
 
 /** Texels per world pixel for sprites. */
 export const OBJ_ART = 4;
@@ -619,13 +620,37 @@ function carcass(c: Ctx) {
 
 export type Facing = 'down' | 'up' | 'side';
 
-function survivor(c: Ctx, dir: Facing, f: number) {
+/**
+ * The survivor in 3 facings and 4 walk frames. `look` (#53) carries their condition: a looser
+ * parka and a narrower, hollow-cheeked face as the weight goes, head sunk and arms tucked in
+ * the cold, a dark wet parka, head down when spent, white-tipped mitts with frostbite.
+ */
+function survivor(c: Ctx, dir: Facing, f: number, look: BodyLook = parseBodyKey(PLAIN)) {
   const W = 16, cx = W / 2, feet = 23;
   const step = f === 1 ? 1 : f === 3 ? -1 : 0;
   const bob = f % 2 === 1 ? 0.5 : 0;
+  const t = look.thin, h = look.hunch;
+  const sink = 0.65 * h; // the head sinks into the shoulders
+  const tuck = 0.75 * h, swing = 1 - 0.35 * h; // arms in, and they swing less
+  const down = look.headDown ? 0.7 : 0;
   shadow(c, cx, feet - 0.2, 4.8, 1.6, 0.4);
-  const parka = (x0: number, x1: number) => sideLit(c, x0, x1, '#d9523a', '#8a2a1f', '#b53a2b');
-  const boot = '#2b2119', pants = '#363a46';
+  const cols = look.wet ? ['#b4402a', '#621a12', '#8e2c1e'] : ['#d9523a', '#8a2a1f', '#b53a2b'];
+  const parka = (x0: number, x1: number) => sideLit(c, x0, x1, cols[0], cols[1], cols[2]);
+  const sleeve = look.wet ? ['#8a2a1c', '#6a1e14', '#7e2618'] : ['#a03224', '#9c3022', '#8a2a1f'];
+  const mitt = (x: number, y: number, dark: string) => {
+    circle(c, x, y, 0.95, dark);
+    if (look.frost) circle(c, x, y + 0.35, 0.55, '#e8eef2');
+  };
+  /** Folds in a parka that hangs loose on a thinner body. */
+  const folds = (x0: number, x1: number, y0: number, y1: number) => {
+    for (let k = 0; k < t * 2; k++) {
+      const x = x0 + ((k + 0.5) / (t * 2)) * (x1 - x0);
+      line(c, [[x, y0], [x + (k % 2 ? 0.4 : -0.4), y1]], 'rgba(40,10,6,0.35)', 0.3);
+    }
+  };
+  /** Wet: a sheen running down the parka. */
+  const sheen = (x: number, y0: number, y1: number) => { if (look.wet) line(c, [[x, y0], [x + 0.2, y1]], 'rgba(255,220,210,0.3)', 0.35); };
+  const boot = '#2b2119', pants = look.wet ? '#2a2d38' : '#363a46';
   if (dir === 'side') {
     // Legs swing front and back.
     const back = -step * 1.6, front = step * 1.6;
@@ -633,16 +658,21 @@ function survivor(c: Ctx, dir: Facing, f: number) {
     rrect(c, cx - 1.6 + back, feet - 1.6, 3.2, 1.6, 0.6, boot);
     rrect(c, cx - 1.2 + front, feet - 6.5, 2.4, 5.6, 1, pants);
     rrect(c, cx - 1.2 + front, feet - 1.6, 3.4, 1.6, 0.6, '#3a2c20');
-    // Pack on the back (left), then the body.
-    rrect(c, cx - 5.2, 8 + bob, 3.6, 7.5, 1.2, sideLit(c, cx - 5.2, cx - 1.6, '#7c8a4a', '#3e4a24'));
-    rrect(c, cx - 3, 8.5 + bob, 6.4, 9.5, 2.2, parka(cx - 3, cx + 3.4));
-    rrect(c, cx - 0.6 + step * 0.8, 10 + bob, 2.2, 6, 1, '#a03224'); // arm
-    circle(c, cx + 0.5 + step * 0.9, 16.2 + bob, 0.95, '#3a3030'); // mitt
-    // Hood in profile, face to the right.
-    circle(c, cx + 0.2, 6 + bob, 3.6, parka(cx - 3.4, cx + 3.8));
-    ellipse(c, cx + 2, 6.3 + bob, 1.7, 2.6, '#e8dcc4');
-    ellipse(c, cx + 2.3, 6.5 + bob, 1.1, 1.9, '#e3b08a');
-    circle(c, cx + 2.8, 6 + bob, 0.32, '#2a2020');
+    // Pack on the back (left), then the body (baggier as you thin, bent when hunched).
+    rrect(c, cx - 5.2, 8 + bob + sink * 0.5, 3.6, 7.5, 1.2, sideLit(c, cx - 5.2, cx - 1.6, '#7c8a4a', '#3e4a24'));
+    rrect(c, cx - 3, 8.5 + bob + sink * 0.5, 6.4 + t * 0.3, 9.5 - sink * 0.5, 2.2, parka(cx - 3, cx + 3.4));
+    folds(cx - 1.5, cx + 2.6, 10 + bob, 17.5 + bob);
+    sheen(cx + 2.4, 10 + bob, 16 + bob);
+    rrect(c, cx - 0.6 + step * 0.8 * swing - tuck * 0.3, 10 + bob + sink * 0.5, 2.2, 6 - sink * 0.4, 1, sleeve[0]); // arm
+    mitt(cx + 0.5 + step * 0.9 * swing - tuck * 0.3, 16.2 + bob, '#3a3030');
+    // Hood in profile, face to the right (forward and down when spent).
+    const hx = cx + 0.2 + down * 0.7, hy = 6 + bob + sink + down * 0.6;
+    circle(c, hx, hy, 3.6, parka(hx - 3.6, hx + 3.6));
+    ellipse(c, hx + 1.8, hy + 0.3, 1.7 - t * 0.15, 2.6, '#e8dcc4');
+    ellipse(c, hx + 2.1, hy + 0.5, 1.1 - t * 0.18, 1.9 - t * 0.1, '#e3b08a');
+    if (t) ellipse(c, hx + 1.9, hy + 1.2, 0.45, 0.5, `rgba(110,60,40,${0.18 * t})`);
+    if (down) line(c, [[hx + 2.3, hy + 0.1], [hx + 2.9, hy + 0.25]], '#2a2020', 0.3);
+    else circle(c, hx + 2.6, hy, 0.32, '#2a2020');
     return;
   }
   // Legs, stepping.
@@ -650,29 +680,49 @@ function survivor(c: Ctx, dir: Facing, f: number) {
   rrect(c, cx + 0.3, feet - 6.6 + Math.max(0, step) * 0.8, 2.6, 5.8 - Math.max(0, step) * 0.8, 1, pants);
   rrect(c, cx - 3.1, feet - 1.7 - Math.max(0, -step) * 0.6, 3, 1.7, 0.6, boot);
   rrect(c, cx + 0.1, feet - 1.7 - Math.max(0, step) * 0.6, 3, 1.7, 0.6, boot);
+  // A thinner body under the same parka: it hangs wider at the hem.
+  const bodyX = cx - 4.2 - t * 0.2, bodyW = 8.4 + t * 0.4;
   if (dir === 'up') {
-    rrect(c, cx - 4.2, 8.5 + bob, 8.4, 9.5, 2.4, parka(cx - 4.2, cx + 4.2));
-    // Arms swinging.
-    rrect(c, cx - 5.4, 10 + bob - step * 0.5, 1.9, 6, 0.9, '#9c3022'); rrect(c, cx + 3.5, 10 + bob + step * 0.5, 1.9, 6, 0.9, '#8a2a1f');
+    rrect(c, bodyX, 8.5 + bob + sink * 0.5, bodyW, 9.5 - sink * 0.5, 2.4, parka(bodyX, bodyX + bodyW));
+    folds(cx - 3, cx + 3, 10 + bob, 17.6 + bob);
+    // Arms swinging (tucked in when cold).
+    rrect(c, cx - 5.4 + tuck, 10 + bob - step * 0.5 * swing, 1.9, 6, 0.9, sleeve[1]); rrect(c, cx + 3.5 - tuck, 10 + bob + step * 0.5 * swing, 1.9, 6, 0.9, sleeve[2]);
     // The big pack, with a rolled bag on top.
-    rrect(c, cx - 3.6, 8 + bob, 7.2, 8.2, 1.6, sideLit(c, cx - 3.6, cx + 3.6, '#8a9a55', '#3e4a24', '#64733a'));
-    rrect(c, cx - 3.2, 6.6 + bob, 6.4, 2.4, 1.2, sideLit(c, cx - 3.2, cx + 3.2, '#4a6a8a', '#22384e'));
+    rrect(c, cx - 3.6, 8 + bob + sink * 0.5, 7.2, 8.2, 1.6, sideLit(c, cx - 3.6, cx + 3.6, '#8a9a55', '#3e4a24', '#64733a'));
+    rrect(c, cx - 3.2, 6.6 + bob + sink * 0.5, 6.4, 2.4, 1.2, sideLit(c, cx - 3.2, cx + 3.2, '#4a6a8a', '#22384e'));
     line(c, [[cx - 2.6, 12.5 + bob], [cx + 2.6, 12.5 + bob]], 'rgba(0,0,0,0.3)', 0.4);
-    circle(c, cx, 5.4 + bob, 3.7, parka(cx - 3.7, cx + 3.7));
-    c.beginPath(); c.arc(cx, 5.4 + bob, 3.7, Math.PI * 1.05, Math.PI * 1.95); c.strokeStyle = 'rgba(255,190,170,0.25)'; c.lineWidth = 0.6; c.stroke();
+    const hy = 5.4 + bob + sink + down * 0.8;
+    circle(c, cx, hy, 3.7, parka(cx - 3.7, cx + 3.7));
+    c.beginPath(); c.arc(cx, hy, 3.7, Math.PI * 1.05, Math.PI * 1.95); c.strokeStyle = 'rgba(255,190,170,0.25)'; c.lineWidth = 0.6; c.stroke();
     return;
   }
   // Facing the camera: straps, parka, arms, hood with a fur ruff.
-  rrect(c, cx - 4.2, 8.5 + bob, 8.4, 9.5, 2.4, parka(cx - 4.2, cx + 4.2));
+  rrect(c, bodyX, 8.5 + bob + sink * 0.5, bodyW, 9.5 - sink * 0.5, 2.4, parka(bodyX, bodyX + bodyW));
   line(c, [[cx, 9 + bob], [cx, 17.6 + bob]], 'rgba(60,20,14,0.6)', 0.35); // zip
-  line(c, [[cx - 2.6, 9 + bob], [cx - 2.2, 15 + bob]], '#5a6630', 0.8); line(c, [[cx + 2.6, 9 + bob], [cx + 2.2, 15 + bob]], '#4a5428', 0.8);
-  rrect(c, cx - 5.5, 10 + bob + step * 0.5, 1.9, 6, 0.9, '#b53a2b'); rrect(c, cx + 3.6, 10 + bob - step * 0.5, 1.9, 6, 0.9, '#8a2a1f');
-  circle(c, cx - 4.6, 16.2 + bob + step * 0.5, 0.95, '#3a3030'); circle(c, cx + 4.6, 16.2 + bob - step * 0.5, 0.95, '#2a2222');
-  circle(c, cx, 5.6 + bob, 3.8, parka(cx - 3.8, cx + 3.8));
-  circle(c, cx, 6 + bob, 2.9, '#e8dcc4'); // fur ruff
-  ellipse(c, cx, 6.2 + bob, 2.1, 2.3, radial(c, cx, 6.2 + bob, 2.3, '#f0c29c', '#c98a64'));
-  circle(c, cx - 0.8, 6 + bob, 0.3, '#2a2020'); circle(c, cx + 0.8, 6 + bob, 0.3, '#2a2020');
-  line(c, [[cx - 0.5, 7.4 + bob], [cx + 0.5, 7.4 + bob]], 'rgba(120,60,40,0.6)', 0.3);
+  folds(cx - 3.4, cx + 3.4, 11 + bob, 17.6 + bob);
+  sheen(cx - 3, 10 + bob, 16.5 + bob);
+  line(c, [[cx - 2.6, 9 + bob + sink * 0.5], [cx - 2.2, 15 + bob]], '#5a6630', 0.8); line(c, [[cx + 2.6, 9 + bob + sink * 0.5], [cx + 2.2, 15 + bob]], '#4a5428', 0.8);
+  const ay = 10 + bob + sink * 0.5;
+  rrect(c, cx - 5.5 + tuck, ay + step * 0.5 * swing, 1.9, 6, 0.9, cols[2]); rrect(c, cx + 3.6 - tuck, ay - step * 0.5 * swing, 1.9, 6, 0.9, sleeve[2]);
+  // Cold: hands pulled in together in front.
+  if (h === 2) { mitt(cx - 1.2, 14.6 + bob, '#3a3030'); mitt(cx + 1.2, 14.6 + bob, '#2a2222'); }
+  else { mitt(cx - 4.6 + tuck, 16.2 + bob + step * 0.5 * swing, '#3a3030'); mitt(cx + 4.6 - tuck, 16.2 + bob - step * 0.5 * swing, '#2a2222'); }
+  const hy = 5.6 + bob + sink + down * 0.5;
+  circle(c, cx, hy, 3.8, parka(cx - 3.8, cx + 3.8));
+  circle(c, cx, hy + 0.4, 2.9, '#e8dcc4'); // fur ruff
+  const fy = hy + 0.6 + down * 0.5;
+  ellipse(c, cx, fy, 2.1 - t * 0.25, 2.3 - down * 0.4, radial(c, cx, fy, 2.3, t === 2 ? '#e6b896' : '#f0c29c', t === 2 ? '#b07a5a' : '#c98a64'));
+  if (t) for (const sx of [-1, 1]) ellipse(c, cx + sx * (1.25 - t * 0.1), fy + 0.7, 0.42, 0.6, `rgba(110,60,40,${0.16 * t})`); // hollow cheeks
+  if (down) { line(c, [[cx - 1.1, fy + 0.1], [cx - 0.5, fy + 0.15]], '#2a2020', 0.3); line(c, [[cx + 0.5, fy + 0.15], [cx + 1.1, fy + 0.1]], '#2a2020', 0.3); }
+  else { circle(c, cx - 0.8, fy - 0.2, 0.3, '#2a2020'); circle(c, cx + 0.8, fy - 0.2, 0.3, '#2a2020'); }
+  line(c, [[cx - 0.5, fy + 1.2], [cx + 0.5, fy + 1.2]], 'rgba(120,60,40,0.6)', 0.3);
+}
+
+/** A survivor texture for a look (#53), made the first time it's needed. */
+export function survTexture(scene: Phaser.Scene, dir: Facing, frame: number, key: string): string {
+  const name = survKey(dir, frame, key);
+  if (!scene.textures.exists(name)) make(scene, name, 16, 24, (c) => survivor(c, dir, frame, parseBodyKey(key)));
+  return name;
 }
 
 // ---------------------------------------------------------------- Registry
@@ -740,6 +790,7 @@ export function makeSprites(scene: Phaser.Scene) {
     c.fillStyle = g; c.fillRect(0, 0, 8, 8);
   });
   make(scene, 'spark', 2, 2, (c) => { circle(c, 1, 1, 0.6, '#ffd070'); });
+  make(scene, 'drip', 2, 3, (c) => { ellipse(c, 1, 1.6, 0.45, 0.75, 'rgba(170,200,235,0.9)'); });
   // A rain puddle on damp ground (#47): dark water with a sky sheen and a muddy rim.
   make(scene, 'puddle', 14, 8, (c) => {
     ellipse(c, 7, 4, 6.4, 3.3, 'rgba(58,46,30,0.5)');

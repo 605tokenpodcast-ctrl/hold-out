@@ -45,6 +45,35 @@ export function windAhead(now: Mix, next: Mix, ahead: number): Mix {
   return { ...now, wind: now.wind + (next.wind - now.wind) * ahead, windHz: now.windHz + (next.windHz - now.windHz) * ahead };
 }
 
+/**
+ * #74: your own body, close and quiet. Breathing when spent (louder walking or at hard work),
+ * teeth chattering in the cold, a stomach growl when it's empty, a cough when ill, and an
+ * uneven step with a sprain. Intervals are real seconds [min, max], or null for none. At good
+ * condition: silence.
+ */
+export interface BodyMix {
+  breath: number; breathEvery: number;
+  chatter: [number, number] | null;
+  growl: [number, number] | null;
+  cough: [number, number] | null;
+  limp: boolean;
+}
+export interface BodyState { core: number; fatigue: number; stomach: number; illnessMin: number; sprainMin: number }
+
+export function bodyMix(v: BodyState, moving: boolean, working: boolean): BodyMix {
+  const spent = v.fatigue > 80, hard = working && v.fatigue > 50;
+  const breath = spent ? (moving || working ? 0.075 : 0.05) : hard ? 0.05 : moving && v.fatigue > 65 ? 0.04 : 0;
+  return {
+    breath, breathEvery: moving || working ? 1.7 : 2.6,
+    chatter: v.core < 95 ? [6, 15] : v.core < 96 ? [10, 30] : null,
+    growl: v.stomach < 50 ? [130, 260] : null,
+    cough: v.illnessMin > 0 ? [25, 60] : null,
+    limp: v.sprainMin > 0,
+  };
+}
+/** The bad foot with a sprain lands this much softer. */
+export const LIMP_SOFT = 0.5;
+
 export type Surface = 'grass' | 'forest' | 'sand' | 'rock' | 'bog' | 'snow' | 'ice' | 'thinice' | 'thindeep';
 
 /** What a foot lands on: snow over everything once it lies deep enough, ice out on the frozen lake. */

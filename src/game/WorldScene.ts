@@ -5,7 +5,7 @@ import type { Structure } from '../sim/state';
 import { walkFrame, GAME_MIN_PER_SEC } from '../sim/move';
 import { darkness, iceState, snowCover, dayOf, hourOf } from '../sim/climate';
 import { TS, view } from './textures';
-import { makeSprites, ensureStructTexture, OBJ_ART, TREE_VARIANTS, WALK_FRAMES, FLAME_FRAMES, type Facing } from './art/sprites';
+import { makeSprites, ensureStructTexture, survTexture, OBJ_ART, TREE_VARIANTS, WALK_FRAMES, FLAME_FRAMES, type Facing } from './art/sprites';
 import { structKey, shelterLook, WEATHERED } from './struct-look';
 import { hashXY } from './art/noise';
 import { GroundLayer } from './groundLayer';
@@ -20,6 +20,7 @@ import { SiteCues } from './siteCues';
 import { WaterFx } from './waterFx';
 import { TrailLayer } from './trailLayer';
 import { printKind } from './trail';
+import { bodyLook, bodyKey, bodyMotion, limpRate } from './body';
 import type { Ui } from '../ui/ui';
 import { sound } from '../ui/sound';
 import { surfaceAt } from '../ui/sound-mix';
@@ -42,6 +43,10 @@ export class WorldScene extends Phaser.Scene {
   private facing: Facing = 'down';
   private walkT = 0;
   private lastStride = 0;
+  /** Walking this frame (for the breathing, #74). */
+  walking = false;
+  private drips: { img: Phaser.GameObjects.Image; t: number }[] = [];
+  private nextDrip = 0;
   private lookHour = -1;
   /** Fuel each fire had last frame, to throw sparks when a log goes on (#54). */
   private lastFuel = new Map<number, number>();
@@ -470,6 +475,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.inside && (!this.enterable() || this.enterable()!.id !== this.inside.id)) this.leaveShelter();
     if (g.s.exit || this.busy || this.ui.paused()) return;
 
+    const v = g.s.survivor, motion = bodyMotion(v, g.s.frostbite);
     // Movement (not while you're inside: then the stick walks you round the shelter instead).
     const { mx, my, throttle } = this.inside ? { mx: 0, my: 0, throttle: 0 } : this.moveInput();
     // While the clock is frozen before a challenge starts you stay at your drop point (issue #17).
@@ -479,19 +485,28 @@ export class WorldScene extends Phaser.Scene {
       this.lastTile = walkFrame(g, mx, my, throttle, dt, this.lastTile);
       this.facing = Math.abs(mx) > Math.abs(my) * 1.1 ? 'side' : my < 0 ? 'up' : 'down';
       if (Math.abs(mx) > 0.2) this.player.setFlipX(mx < 0);
-      this.walkT += dt * 7.5 * Math.max(0.5, throttle);
+      // #53: a spent or frostbitten survivor takes shorter, slower strides; a sprain limps.
+      const f0 = Math.floor(this.walkT) % WALK_FRAMES;
+      this.walkT += dt * 7.5 * Math.max(0.5, throttle) * motion.cadence * (motion.limp ? limpRate(f0) : 1);
     } else this.walkT = 0;
+    this.walking = moving;
     const frame = moving ? Math.floor(this.walkT) % WALK_FRAMES : 0;
     // #50: a footstep as each foot lands (frames 1 and 3), on whatever the ground is. Counted by
     // stride rather than by the frame shown, so a slow device that skips frames still hears them.
+    // #74: with a sprain, the bad foot (frame 1) lands soft.
     const stride = Math.floor((this.walkT + 1) / 2);
     if (moving && stride !== this.lastStride) {
-      sound.step(surfaceAt(g.tileAt(Math.floor(g.s.x), Math.floor(g.s.y)), snowCover(g.day), iceState(g.day)));
+      sound.step(surfaceAt(g.tileAt(Math.floor(g.s.x), Math.floor(g.s.y)), snowCover(g.day), iceState(g.day)), motion.limp && stride % 2 === 1);
     }
     this.lastStride = stride;
-    this.player.setTexture(`surv_${this.facing}${frame}`);
+    this.player.setTexture(survTexture(this, this.facing, frame, bodyKey(bodyLook(v, g.s.frostbite))));
     if (this.facing !== 'side') this.player.setFlipX(false);
-    this.player.setPosition(g.s.x * TS, g.s.y * TS + this.playerShadowY);
+    // #53: standing still, the cold shakes you and exhaustion sways you.
+    const now = this.time.now;
+    // (A sway is a slow side-to-side shift: rotating the sprite clips it in Phaser 4.)
+    const shake = moving ? 0 : (motion.shiver ? (Math.floor(now / 45) % 2 ? 1 : -1) * motion.shiver : 0) + Math.sin(now / 700) * motion.sway;
+    if (v.wetness > 40) this.drip(now);
+    this.player.setPosition(g.s.x * TS + shake, g.s.y * TS + this.playerShadowY);
     this.player.setDepth(g.s.y * TS + 6);
     if (moving) this.footprint();
     this.updateView();
@@ -567,6 +582,21 @@ export class WorldScene extends Phaser.Scene {
     for (const img of this.structImgs) check(img);
     for (const img of this.faded) if (!want.has(img)) { img.setAlpha(this.campFaded.has(img) ? 0.55 : 1); this.faded.delete(img); }
     for (const img of want) { img.setAlpha(0.45); this.faded.add(img); }
+  }
+
+  /** #53: a soaked parka drips. */
+  private drip(now: number) {
+    for (const d of this.drips) {
+      const k = (now - d.t) / 450;
+      if (k >= 1) d.img.setVisible(false); else d.img.setPosition(d.img.x, d.img.getData('y0') + k * 3).setAlpha(0.8 * (1 - k));
+    }
+    if (now < this.nextDrip) return;
+    this.nextDrip = now + 500 + Math.random() * 1100;
+    let d = this.drips.find((x) => !x.img.visible);
+    if (!d) { if (this.drips.length >= 4) return; d = { img: this.add.image(0, 0, 'drip').setScale(1 / OBJ_ART), t: 0 }; this.drips.push(d); }
+    const x = this.player.x + (Math.random() * 3 - 1.5), y0 = this.player.y - 1.6;
+    d.img.setPosition(x, y0).setData('y0', y0).setDepth(this.player.depth + 1).setAlpha(0.8).setVisible(true);
+    d.t = now;
   }
 
   /**

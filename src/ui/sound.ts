@@ -1,7 +1,7 @@
 import type { Game } from '../sim/game';
 import { darkness, iceState, dayClimate } from '../sim/climate';
 import { weatherBlend, skySigns } from '../game/weather-look';
-import { weatherMix, blendMix, windAhead, fireMix, fireFall, iceBooms, FIRE_HEAR, STEP, type FireMix, type Surface, type Where } from './sound-mix';
+import { weatherMix, blendMix, windAhead, bodyMix, LIMP_SOFT, fireMix, fireFall, iceBooms, FIRE_HEAR, STEP, type FireMix, type Surface, type Where } from './sound-mix';
 import { Tile } from '../sim/world';
 import type { Structure } from '../sim/state';
 
@@ -34,6 +34,11 @@ export class Sound {
   private nextBoom = 0;
   private crackleTimer = 0;
   private nextCall = 0;
+  /** #74: when each body sound is next due (performance.now ms). */
+  private nextBreath = 0;
+  private nextChatter = 0;
+  private nextGrowl = 0;
+  private nextCough = 0;
   enabled: boolean;
 
   constructor() {
@@ -97,7 +102,7 @@ export class Sound {
   }
 
   /** Follow the game: wind, rain and snow with the weather, crackle near a lit fire, now and then a call across the lake. */
-  update(g: Game, playing: boolean, view: { inside?: boolean; open?: number } = {}) {
+  update(g: Game, playing: boolean, view: { inside?: boolean; open?: number; moving?: boolean; working?: boolean } = {}) {
     const ctx = this.ctx;
     if (!ctx || !this.enabled) return;
     const t = ctx.currentTime;
@@ -144,11 +149,88 @@ export class Sound {
     }
     // Wildlife calls.
     const now = performance.now();
+    if (playing) this.body(g, now, !!view.moving, !!view.working);
     if (playing && now > this.nextCall) {
       this.nextCall = now + 25000 + Math.random() * 50000;
       const dark = darkness(g.day, g.hour);
       if (dark > 0.3 && g.day <= 20 && g.waterNear() && Math.random() < 0.5) this.loon();
       else if (dark > 0.6 && g.day >= 15 && Math.random() < 0.25) this.wolves(0.5);
+    }
+  }
+
+  /** #74: breathing, chattering teeth, a growling stomach, a cough: how you feel, out loud. */
+  private body(g: Game, now: number, moving: boolean, working: boolean) {
+    const v = g.s.survivor;
+    const m = bodyMix(v, moving, working);
+    const due = (next: number, span: [number, number] | null) => !!span && now > next;
+    const after = (span: [number, number]) => now + (span[0] + Math.random() * (span[1] - span[0])) * 1000;
+    if (m.breath && now > this.nextBreath) { this.nextBreath = now + m.breathEvery * 1000 * (0.9 + Math.random() * 0.2); this.breath(m.breath, m.breathEvery); }
+    if (!m.chatter) this.nextChatter = Math.max(this.nextChatter, now + 4000);
+    else if (due(this.nextChatter, m.chatter)) { this.nextChatter = after(m.chatter); this.chatter(v.core < 95 ? 1 : 0.7); }
+    if (!m.growl) this.nextGrowl = Math.max(this.nextGrowl, now + 20000);
+    else if (due(this.nextGrowl, m.growl)) { this.nextGrowl = after(m.growl); this.growl(); }
+    if (!m.cough) this.nextCough = Math.max(this.nextCough, now + 8000);
+    else if (due(this.nextCough, m.cough)) { this.nextCough = after(m.cough); this.cough(); }
+  }
+
+  /** One breath: in, then a longer, lower breath out. Band-passed noise. */
+  private breath(level: number, every: number) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime, inn = every * 0.32, out = every * 0.45;
+    for (const [at, len, hz, gain] of [[0, inn, 1300, level * 0.8], [inn + 0.05, out, 750, level]] as const) {
+      const src = ctx.createBufferSource(); src.buffer = this.white;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.9;
+      f.frequency.setValueAtTime(hz * 0.85, t + at); f.frequency.linearRampToValueAtTime(hz * 1.1, t + at + len);
+      const gn = ctx.createGain();
+      gn.gain.setValueAtTime(0, t + at); gn.gain.linearRampToValueAtTime(gain, t + at + len * 0.35); gn.gain.linearRampToValueAtTime(0, t + at + len);
+      src.connect(f).connect(gn).connect(this.master);
+      src.start(t + at, Math.random() * 1.5, len + 0.05);
+    }
+  }
+
+  /** Teeth chattering: a quick run of tiny clicks. */
+  private chatter(level: number) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime, n = 6 + Math.floor(Math.random() * 5);
+    for (let i = 0; i < n; i++) {
+      const at = t + i * (0.035 + Math.random() * 0.02);
+      const src = ctx.createBufferSource(); src.buffer = this.white;
+      const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 2600 + Math.random() * 1400;
+      const gn = ctx.createGain(); gn.gain.setValueAtTime(0, at); gn.gain.linearRampToValueAtTime(0.06 * level, at + 0.001); gn.gain.exponentialRampToValueAtTime(0.0005, at + 0.012);
+      src.connect(f).connect(gn).connect(this.master);
+      src.start(at, Math.random() * 1.8, 0.02);
+    }
+  }
+
+  /** An empty stomach: a low, wobbling rumble. */
+  private growl() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator(); o.type = 'triangle';
+    o.frequency.setValueAtTime(78, t); o.frequency.linearRampToValueAtTime(58, t + 0.9); o.frequency.linearRampToValueAtTime(70, t + 1.3);
+    const wob = ctx.createOscillator(); wob.frequency.value = 7 + Math.random() * 4;
+    const wd = ctx.createGain(); wd.gain.value = 14;
+    wob.connect(wd).connect(o.frequency);
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 320;
+    const gn = ctx.createGain(); gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(0.11, t + 0.25); gn.gain.setValueAtTime(0.09, t + 0.9); gn.gain.exponentialRampToValueAtTime(0.0005, t + 1.4);
+    o.connect(f).connect(gn).connect(this.master);
+    o.start(t); wob.start(t); o.stop(t + 1.45); wob.stop(t + 1.45);
+  }
+
+  /** A cough: two short, rough bursts. */
+  private cough() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    for (const [at, gain] of [[0, 0.16], [0.3, 0.1]] as const) {
+      const src = ctx.createBufferSource(); src.buffer = this.noise;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 650 + Math.random() * 150; f.Q.value = 1.1;
+      const gn = ctx.createGain(); gn.gain.setValueAtTime(0, t + at); gn.gain.linearRampToValueAtTime(gain, t + at + 0.015); gn.gain.exponentialRampToValueAtTime(0.0005, t + at + 0.2);
+      src.connect(f).connect(gn).connect(this.master);
+      src.start(t + at, Math.random(), 0.25);
     }
   }
 
@@ -161,11 +243,12 @@ export class Sound {
   }
 
   /** One footstep on this kind of ground (#50), called as a foot lands in the walk cycle. */
-  step(surface: Surface) {
+  step(surface: Surface, soft = false) {
     const ctx = this.ctx;
     if (!ctx || !this.enabled || ctx.state !== 'running') return;
-    const v = STEP[surface], t = ctx.currentTime, dur = v.ms / 1000;
-    const level = v.gain * (0.85 + Math.random() * 0.3);
+    // #74: with a sprain the bad foot lands softer, a beat late.
+    const v = STEP[surface], t = ctx.currentTime + (soft ? 0.06 : 0), dur = v.ms / 1000;
+    const level = v.gain * (0.85 + Math.random() * 0.3) * (soft ? LIMP_SOFT : 1);
     if (v.kind === 'thump') {
       const o = ctx.createOscillator(); o.type = 'sine';
       o.frequency.setValueAtTime(v.hz, t); o.frequency.exponentialRampToValueAtTime(v.sweep, t + dur);

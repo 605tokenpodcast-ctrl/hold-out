@@ -627,7 +627,7 @@ export class Ui {
       + (status.length ? `<div class="status">${status.join(' · ')}</div>` : '');
     // Only touch the DOM when something changed (this runs four times a second, mostly on phones).
     if (vitals !== this.lastVitals) { this.lastVitals = vitals; $('#vitals').innerHTML = vitals; }
-    sound.update(g, !s.exit, { inside: !!this.scene?.inside, open: this.scene?.exposureHere() });
+    sound.update(g, !s.exit, { inside: !!this.scene?.inside, open: this.scene?.exposureHere(), moving: !!this.scene?.walking, working: !!this.scene?.isBusy() });
     this.drawMinimap();
     // Prompt.
     if (!this.scene?.isBusy() && !s.exit) {
