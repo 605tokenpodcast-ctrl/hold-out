@@ -20,6 +20,7 @@ import { ChallengeSession, VERIFIED_EVENT, boardHtml, fmtLeft, fmtWhen, shareLin
 import { roughDuration, seasonLine, fireWords, nightWords, hungerWords, vitalsFlag } from './words';
 import { flavourStart, flavourStep, type FlavourMemo } from '../game/flavour';
 import { CueOverlay } from './cues';
+import { STYLE_KITS } from './kits';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
 function el(html: string): HTMLElement {
@@ -51,7 +52,6 @@ const SHOW_VITALS = (() => { try { return vitalsFlag(location.search, localStora
 const howLong = (m: number, morning = false) => (SHOW_VITALS ? fmtMinutes(m) : roughDuration(m, morning));
 function plural(n: number, w: string): string { return `${n} ${w}${n === 1 ? '' : 's'}`; }
 function recipeName(t: StructureType): string { return recipe(t).name.toLowerCase(); }
-const RECOMMENDED = ['axe', 'knife', 'pot', 'line', 'net', 'snare', 'tarp', 'paracord', 'bag', 'pemmican'];
 /** Picks that overlap: a note on what each one still adds, so a second slot is a choice, not a mistake. */
 const OVERLAPS = [
   { ids: ['axe', 'saw'], note: 'With a saw and an axe, you pick for each tree: the quiet saw for more logs, or the axe when time is short. The axe also chops ice holes.' },
@@ -267,7 +267,9 @@ export class Ui {
         <div class="kit-card">
           <h2>Pack your 10 items</h2>
           <p>You always get: ${ISSUED.join(', ')}. Choose ${KIT_SIZE} more. Choose carefully: this is all you will have.</p>
-          <div class="kit-tools"><button id="kback">Back</button><button id="kpreset">Use a recommended kit</button><button id="kclear">Clear</button></div>
+          <div class="kit-tools"><button id="kback">Back</button><button id="kclear">Clear</button></div>
+          <div class="kit-styles"><span class="small">Recommended kits:</span>${STYLE_KITS.map((k, i) => `<button ${i === 0 ? 'id="kpreset" ' : ''}data-style="${k.id}">${esc(k.name)}</button>`).join('')}</div>
+          <p id="kit-how" class="small" hidden></p>
           <div class="kit-grid">
             ${cats.map((c) => `<div class="kit-cat"><h3>${c}</h3>${KIT.filter((k) => k.category === c).map((k) => `
               <label class="kit-item" title="${esc(k.desc)}"><input type="checkbox" value="${k.id}"><span class="nm">${esc(k.name)}</span><span class="ds"><span class="pro">${esc(k.pro)}</span><span class="con">${esc(k.con)}</span></span></label>`).join('')}</div>`).join('')}
@@ -281,10 +283,17 @@ export class Ui {
       </div>`);
     this.root.appendChild(t);
     const boxes = [...t.querySelectorAll<HTMLInputElement>('input[type=checkbox]')];
+    const how = $('#kit-how', t);
+    const styles = [...t.querySelectorAll<HTMLButtonElement>('.kit-styles button')];
     const sync = () => {
+      // A style chip stays lit, with its how-to line, while the picks still match it.
+      const match = STYLE_KITS.find((k) => k.items.length === chosen.size && k.items.every((id) => chosen.has(id)));
+      for (const b of styles) b.classList.toggle('on', b.dataset.style === match?.id);
+      how.hidden = !match;
+      how.innerHTML = match ? `<b>${esc(match.name)}:</b> ${esc(match.how)}` : '';
       $('#kit-count', t).textContent = `${chosen.size} / ${KIT_SIZE}`;
       $('#kit-picked', t).textContent = [...chosen].map((id) => KIT.find((k) => k.id === id)!.name).join(', ');
-      const warns = OVERLAPS.filter((o) => o.ids.filter((id) => chosen.has(id)).length > 1).map((o) => o.note);
+      const warns = match ? [] : OVERLAPS.filter((o) => o.ids.filter((id) => chosen.has(id)).length > 1).map((o) => o.note); // a style kit's line already says why
       $('#kit-warn', t).textContent = warns.join(' ');
       for (const b of boxes) b.checked = chosen.has(b.value);
       ($('#go', t) as HTMLButtonElement).disabled = chosen.size !== KIT_SIZE;
@@ -292,7 +301,10 @@ export class Ui {
     };
     for (const b of boxes) b.addEventListener('change', () => { if (b.checked) chosen.add(b.value); else chosen.delete(b.value); sync(); });
     $('#kback', t).addEventListener('click', () => (online ? this.showLobby(online.info.code) : this.showTitle()));
-    $('#kpreset', t).addEventListener('click', () => { chosen.clear(); for (const id of RECOMMENDED) chosen.add(id); sync(); });
+    for (const b of styles) b.addEventListener('click', () => {
+      const k = STYLE_KITS.find((x) => x.id === b.dataset.style)!;
+      chosen.clear(); for (const id of k.items) chosen.add(id); sync();
+    });
     $('#kclear', t).addEventListener('click', () => { chosen.clear(); sync(); });
     $('#go', t).addEventListener('click', () => {
       if (online) {

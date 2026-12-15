@@ -336,6 +336,16 @@ try {
       if (where === 'laptop') await wildCheck(page, where);
       await page.goto(new URL('?local=1', base).href);
       await page.click('#new');
+      // Recommended kits: each style chip fills a full kit and shows how to play it; the first (#kpreset) is the all-rounder.
+      const styles = await page.$$eval('.kit-styles button', (bs) => bs.map((b) => b.dataset.style));
+      for (const st of styles) {
+        await page.click(`.kit-styles button[data-style="${st}"]`);
+        const k = await page.evaluate(() => ({ n: document.querySelector('#kit-count')?.textContent, go: !document.querySelector('#go').disabled, how: document.querySelector('#kit-how')?.textContent ?? '', hidden: document.querySelector('#kit-how').hidden, on: document.querySelector('.kit-styles button.on')?.dataset.style }));
+        if (k.n !== '10 / 10' || !k.go || k.hidden || k.how.length < 40 || k.on !== st) fail(where, `style kit ${st}: ${JSON.stringify(k)}`);
+      }
+      if (styles.length >= 6) pass(`${styles.length} recommended kits each fill 10 items and explain themselves`); else fail(where, `only ${styles.length} style kits`);
+      await page.click('.kit-item input[value="knife"]');
+      if (await page.evaluate(() => document.querySelector('#kit-how').hidden && !document.querySelector('.kit-styles button.on'))) pass('changing a pick drops the style label'); else fail(where, 'style label stayed after changing a pick');
       await page.click('#kpreset');
       await page.click('#go');
 

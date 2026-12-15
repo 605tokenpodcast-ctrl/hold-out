@@ -61,6 +61,7 @@ Click or tap a tree, bush, rock or anything you built to walk over and get just 
 
 ## Survival notes
 
+- **Kit**: the kit screen offers recommended kits for each way of playing (All-rounder, Lake fisher, Trapper, Hunter, Cabin builder, Steady mind, Wild challenge), each with a line on how to play it. They are in `src/ui/kits.ts`; tests/kits.test.ts checks each one.
 - **Body**: work slows as you lose weight (10%, 15%, 20%), and a day of 2,500+ calories wins some of it back. Work in the dark with no fire is slower and riskier.
 - **Mind**: isolation bites hardest in weeks two and three, then you settle into a rhythm. Repeating the same chore all day, and long evenings with nothing to do, wear you down. Comfort items help.
 - **Fire**: a dead fire leaves coals for 90 minutes: you can still cook and boil on them, or blow them back to life with a stick. Matches almost never fail; the ferro rod struggles in wet and wind.

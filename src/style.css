@@ -137,6 +137,10 @@ button.danger { background: #8a2e24; }
 .warnc { color: var(--warn); }
 button.link { background: none; border: none; color: var(--dim); text-decoration: underline; padding: 2px; }
 .kit-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.kit-styles { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.kit-styles button { border-radius: 999px; padding: 4px 12px; }
+.kit-styles button.on { background: rgba(217, 115, 58, 0.35); border-color: var(--accent); }
+#kit-how { margin: 8px 0 0; max-width: 70ch; }
 .kit-sum { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 #kit-picked { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
