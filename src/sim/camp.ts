@@ -9,6 +9,7 @@ import { hash2 } from './rng';
 import type { Recipe } from './data';
 import * as WINTER from './winter';
 import * as COUNTRY from './country';
+import * as QZ from './quinzhee';
 
 export function storm(g: Game, p: number) {
   for (const st of [...g.s.structures]) {
@@ -39,6 +40,7 @@ export function storm(g: Game, p: number) {
 
 /** A shelter knocked down: half its work kept (three quarters for a neglected big one), a morale hit, never an injury. */
 function wreck(g: Game, st: Structure, neglected: boolean, text: string) {
+  const over = g.shelterHere() === st; // the one you're sleeping in (not the lean-to beside your quinzhee or cabin)
   st.built = false;
   st.lashed = false;
   st.progress = Math.floor(recipe(st.type).minutes * (neglected ? 0.75 : 0.5));
@@ -48,7 +50,7 @@ function wreck(g: Game, st: Structure, neglected: boolean, text: string) {
   g.log(st.type === 'leanto' && g.s.gear.tarp <= 0 ? 'The storm shredded your tarp. The lean-to is finished.' : text, 'bad');
   g.morale(-8);
   g.event(`a storm wrecked the ${recipe(st.type).name.toLowerCase()}`);
-  if (g.sleepingNow) g.stormWake = true;
+  if (g.sleepingNow && over) g.stormWake = true;
   g.setback();
 }
 
@@ -138,7 +140,7 @@ export function studyOption(g: Game): Action[] {
  */
 export function siteHindsight(g: Game, st: Structure, evening: Weather) {
   const felt = (st.felt ??= []);
-  if (!felt.includes('draft')) {
+  if (!felt.includes('draft') && !QZ.isQuinzhee(st)) { // #13: no wind gets through snow walls
     // The night's weather: the evening's or the morning's, whichever blew harder.
     const chill = Math.min(windChill(evening), windChill(g.climate.weather));
     const cabin = st.type === 'cabin';
@@ -158,6 +160,7 @@ export function siteHindsight(g: Game, st: Structure, evening: Weather) {
 export function structureActions(g: Game, st: Structure): Action[] {
   const out: Action[] = [];
   const r = recipe(st.type);
+  if (!st.built && QZ.isQuinzhee(st)) return QZ.workActions(g, st); // #13: heap, settle, hollow
   if (!st.built) {
     const left = r.minutes - st.progress;
     const session = Math.min(left, r.session ?? left);
@@ -190,7 +193,8 @@ export function structureActions(g: Game, st: Structure): Action[] {
         g.onStructures?.();
       }));
     }
-    if (!st.lashed && st.type !== 'cabin') {
+    if (QZ.isQuinzhee(st)) out.push(...QZ.ventAction(g, st));
+    if (!st.lashed && st.type !== 'cabin' && !QZ.isQuinzhee(st)) {
       out.push(g.act('lash', `Lash the ${r.name.toLowerCase()} down against storms (2 cordage)`, 30, 2, () => {
         g.spend({ cordage: 2 }); st.lashed = true; g.log('Lashed down tight. It should ride out the next storm better.', 'good');
       }, g.count('cordage') < 2 ? 'Needs 2 cordage' : undefined));
@@ -224,7 +228,7 @@ export function finishBuild(g: Game, st: Structure) {
 }
 
 /** Short shelter names for labels and the HUD. */
-export const SHELTER_SHORT: Record<string, string> = { leanto: 'lean-to', debris: 'debris hut', aframe: 'A-frame', cabin: 'cabin' };
+export const SHELTER_SHORT: Record<string, string> = { leanto: 'lean-to', debris: 'debris hut', aframe: 'A-frame', quinzhee: 'quinzhee', cabin: 'cabin' };
 
 /** Build options at the player's spot. */
 export function buildOptions(g: Game): Action[] {
@@ -233,6 +237,7 @@ export function buildOptions(g: Game): Action[] {
     // A match lights a new campfire in 5 minutes instead of 15 with the ferro rod.
     const quick = r.type === 'campfire' && g.s.gear.matches > 0;
     const first = quick ? 5 : r.session ? Math.min(r.session, r.minutes) : r.minutes;
+    const pace = r.type === 'quinzhee' ? QZ.pace(g) : 1; // #13: a shovel moves the snow quicker
     // Say when a new fire would sit in your shelter (owner, Dec 13). Builds replay by id, so the label is free to change.
     const cover = r.type === 'campfire' ? g.coverAt(g.tx, g.ty) : null;
     const inside = cover && (cover.type === 'aframe' || cover.type === 'cabin');
@@ -241,18 +246,18 @@ export function buildOptions(g: Game): Action[] {
     return {
       id: 'build-' + r.type,
       label: cover ? `${r.name} ${inside ? 'inside' : 'by'} your ${SHELTER_SHORT[cover.type]}${cover.type === 'cabin' ? ' (burns longer, warms it)' : inside ? ' (burns longer and warms it; mind the sparks)' : ' (out of the wind and rain; mind the sparks)'}` : r.name + site,
-      minutes: g.dur(first),
+      minutes: g.dur(first * pace),
       activity: 3,
-      disabled: why ?? (g.dur(first) > g.timeLeft() ? 'Not enough time left in the challenge' : undefined),
+      disabled: why ?? (g.dur(first * pace) > g.timeLeft() ? 'Not enough time left in the challenge' : undefined),
       run: () => {
-        if (g.buildBlocker(r) || g.dur(first) > g.timeLeft()) return;
-        g.outside(['b', r.type, g.s.x, g.s.y], () => build(g, r, first, quick));
+        if (g.buildBlocker(r) || g.dur(first * pace) > g.timeLeft()) return;
+        g.outside(['b', r.type, g.s.x, g.s.y], () => build(g, r, first, quick, pace));
       },
     };
   });
 }
 
-function build(g: Game, r: Recipe, first: number, quick: boolean) {
+function build(g: Game, r: Recipe, first: number, quick: boolean, pace = 1) {
         g.spend(g.costOf(r));
         if (r.type === 'snare') g.s.gear.snarewire--;
         if (r.type === 'gillnet' && g.s.gear.nets > 0) g.s.gear.nets--;
@@ -264,11 +269,12 @@ function build(g: Game, r: Recipe, first: number, quick: boolean) {
         }
         g.s.structures.push(st);
         g.onStructures?.();
-        const want = g.dur(first);
+        const want = g.dur(first * pace);
         const done = g.advance(want, 3);
         if (g.s.exit) return;
         st.progress += quick ? (done >= want ? r.minutes : 0) : Math.round(first * (done / want));
         if (st.progress >= r.minutes) g.finishBuild(st);
+        else if (QZ.isQuinzhee(st) && st.progress >= B.QUINZHEE_HEAP) QZ.worked(g, st);
         else g.log(`Started a ${r.name.toLowerCase()}. ${Math.round((st.progress / r.minutes) * 100)}% done. Keep working on it.`);
         g.onStructures?.();
 }
@@ -296,6 +302,8 @@ export function buildBlocker(g: Game, r: Recipe): string | null {
   // #104: out on the lake (frozen or not, thin or solid) is no place for a camp. Tip-ups returned above; the net is nearWater.
   const here = g.tileAt(g.tx, g.ty);
   if (!r.nearWater && (here === Tile.Water || here === Tile.Deep)) return 'Can\'t build on the ice';
+  if (r.type === 'quinzhee') { const q = QZ.blocker(g); if (q) return q; } // #13
+  if (r.type === 'campfire') { const q = QZ.fireBlocker(g); if (q) return q; }
   if (r.type === 'campfire' && g.structuresNear(1).some((s) => s.type === 'campfire')) return 'There is a fire here already';
   if (r.type === 'snare' && g.s.structures.filter((s) => s.type === 'snare' && s.result !== 'lost').length >= 6) return 'All 6 snares are set';
   if (r.type === 'snare' && !g.snareCover()) return 'Snares need cover: set them in the forest, a bog, or beside brush';

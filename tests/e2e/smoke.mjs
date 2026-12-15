@@ -470,6 +470,18 @@ try {
       });
       if (places.before.includes(1) && !places.before.includes(2) && places.during.includes(2) && !places.after.includes(2)) pass('the beaver lodge is drawn, and a wolf kill comes and goes');
       else fail(where, `lodge/kill not drawn as expected: ${JSON.stringify(places)}`);
+      // #13/#90: a quinzhee draws as its snow dome (air hole and all), and the carved figure sits by the fire.
+      const snowy = await page.evaluate(async () => {
+        const ui = window.holdout, g = ui.game, sc = ui.scene, n0 = g.s.structures.length, c0 = g.s.carved;
+        const q = { id: 9001, type: 'quinzhee', x: g.tx + 2, y: g.ty + 1, progress: 300, built: true, fuel: 0, lastCheck: g.s.minute, vented: true };
+        g.s.structures.push(q); g.s.carved = ['figure']; g.onStructures?.();
+        const key = sc.structById.get(9001)?.texture.key ?? null;
+        const fig = sc.structGroup.getChildren().some((o) => o.texture?.key === 'figurine');
+        g.s.structures.splice(n0); g.s.carved = c0; g.onStructures?.();
+        return { key, fig, fires: g.s.structures.filter((s) => s.type === 'campfire' && s.built).length };
+      });
+      if (snowy.key === 'quinzhee_vent' && (snowy.fig || !snowy.fires)) pass('a quinzhee shows its dome and air hole, and the carved figure sits by the fire');
+      else fail(where, `quinzhee/figure not drawn: ${JSON.stringify(snowy)}`);
       await tapChecks(page, vp, where, key, clientOf, tapAt);
 
       // #105: with a full log and a long G/E/Q/Z prompt at night, the log, map and prompt don't overlap,

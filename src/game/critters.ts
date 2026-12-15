@@ -385,7 +385,7 @@ export class Critters {
     if (!e) return null;
     let best = null, bd = 40;
     for (const st of s.structures) {
-      if (!st.built || !['leanto', 'debris', 'aframe', 'cabin', 'campfire'].includes(st.type)) continue;
+      if (!st.built || !['leanto', 'debris', 'aframe', 'quinzhee', 'cabin', 'campfire'].includes(st.type)) continue;
       const d = Math.hypot(st.x - s.x, st.y - s.y) + (st.type === 'campfire' ? 2 : 0);
       if (d < bd) { bd = d; best = st; }
     }

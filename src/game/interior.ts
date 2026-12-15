@@ -91,7 +91,7 @@ function roomKey(ws: WorldScene, st: Structure, extra: string): string {
     .map((k) => Math.min(3, Math.ceil(inv[k] ?? 0))).join('');
   return [fire ? fireKey(fire.fuel, fire.coals) : '-', Math.min(9, g.count('log')), Math.min(6, g.count('stick')), g.count('bark') > 0 ? 1 : 0,
     food, s.kit.join(','), (st.wear ?? 0) > 50 ? 1 : 0, snowCover(g.day) > 0.4 ? 1 : 0, st.tarped ? 1 : 0, g.count('water') > 0 ? 1 : 0, g.count('firstaid') > 0 ? 1 : 0,
-    g.count('cordage') > 0 ? 1 : 0, g.count('bough') > 0 ? 1 : 0, g.count('spear') > 0 ? 1 : 0, g.count('snowshoes') > 0 ? 1 : 0, (s.gear?.bonehooks ?? 0) > 0 ? 1 : 0, extra].join('|');
+    g.count('cordage') > 0 ? 1 : 0, g.count('bough') > 0 ? 1 : 0, g.count('spear') > 0 ? 1 : 0, g.count('snowshoes') > 0 ? 1 : 0, (s.gear?.bonehooks ?? 0) > 0 ? 1 : 0, (s.carved ?? []).join(','), extra].join('|');
 }
 function coverFire(ws: WorldScene, st: Structure): Structure | null {
   const g = ws.game2;
@@ -503,6 +503,7 @@ export class InteriorScene extends Phaser.Scene {
       water: g.count('water') > 0, firstaid: g.count('firstaid') > 0,
       packs: ['trailmix', 'pemmican', 'bars', 'flour', 'bannock'].filter((k) => (inv[k] ?? 0) > 0).length,
       berries: (inv.berries ?? 0) + (inv.mushrooms ?? 0) + (inv.roots ?? 0) > 0,
+      carved: g.s.carved ?? [],
     });
   }
 }
@@ -978,7 +979,7 @@ function tools(c: Ctx, [x, y]: Pt, kind: Kind, has: (k: string) => boolean, more
   void kind;
 }
 
-function floorThings(c: Ctx, L: Layout, kind: Kind, has: (k: string) => boolean, s: { water: boolean; firstaid: boolean; packs: number; berries: boolean }) {
+function floorThings(c: Ctx, L: Layout, kind: Kind, has: (k: string) => boolean, s: { water: boolean; firstaid: boolean; packs: number; berries: boolean; carved: string[] }) {
   const [fx, fy] = L.fire;
   const [cx, cy] = L.comfort;
   // Cookware by the fire.
@@ -1030,6 +1031,26 @@ function floorThings(c: Ctx, L: Layout, kind: Kind, has: (k: string) => boolean,
   if (s.berries) {
     const [x, y] = spot();
     ellipse(c, x, y, 4, 2, '#6a4a2a'); for (let i = 0; i < 6; i++) circle(c, x - 2.4 + (i % 3) * 2.2, y - 0.6 + Math.floor(i / 3) * 1, 0.8, '#b3263a');
+  }
+  // #89: what you've carved on the long evenings, in pale birch.
+  const wood = (x0: number, x1: number) => sideLit(c, x0, x1, '#ecd4a4', '#9a7a48');
+  if (s.carved.includes('figure')) {
+    const [x, y] = spot();
+    shadow(c, x, y + 2.6, 2.6, 0.9, 0.3);
+    ellipse(c, x, y + 1, 2, 1.8, wood(x - 2, x + 2)); circle(c, x, y - 1.8, 1.4, wood(x - 1.4, x + 1.4));
+  }
+  if (s.carved.includes('spoon')) {
+    const [x, y] = spot();
+    line(c, [[x - 4, y + 1.4], [x + 1, y - 0.4]], '#c9a978', 0.8); ellipse(c, x + 2.4, y - 0.9, 1.9, 1.2, wood(x + 0.5, x + 4.3));
+  }
+  if (s.carved.includes('cup')) {
+    const [x, y] = spot();
+    shadow(c, x, y + 2.8, 3.4, 1, 0.3);
+    rrect(c, x - 2.6, y - 2.4, 5.2, 5, 1.4, wood(x - 2.6, x + 2.6)); ellipse(c, x, y - 2.4, 2.6, 0.9, '#6a4e2c');
+  }
+  if (s.carved.includes('pieces')) {
+    const [x, y] = spot();
+    for (let i = 0; i < 8; i++) circle(c, x - 3.5 + (i % 4) * 2.3, y - 0.8 + Math.floor(i / 4) * 2, 0.8, i < 4 ? '#e8d2a2' : '#5a3a22');
   }
   // A knife or multi-tool on a stump seat.
   if (has('knife') || has('multitool')) {

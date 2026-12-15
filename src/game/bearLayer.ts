@@ -15,7 +15,7 @@ import { fireLook } from './fire-look';
 import { BEAR_CAMP, BEAR_CLOSER, BEAR_DARK, BEAR_FLEE, BEAR_IN, BEAR_OUT, bearHold, bearNight, bearSpot, bearWait, nightOf } from './bear-look';
 
 type Phase = 'none' | 'in' | 'hold' | 'out' | 'flee';
-const CAMP = ['campfire', 'leanto', 'debris', 'aframe', 'cabin'];
+const CAMP = ['campfire', 'leanto', 'debris', 'aframe', 'quinzhee', 'cabin'];
 /** Your headlamp's reach (tiles): the light's edge when there's no fire (its beam reaches 24 + 50 px ahead, #95). */
 const LAMP = 74 / TS;
 const SC = 1.1 / OBJ_ART;

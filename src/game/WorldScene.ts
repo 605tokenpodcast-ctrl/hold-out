@@ -21,6 +21,7 @@ import { WaterFx } from './waterFx';
 import { TrailLayer } from './trailLayer';
 import { SnowMarks } from './snowMarks';
 import { lodgeOf } from '../sim/country';
+import { companion } from '../sim/carving';
 import { printKind } from './trail';
 import { bodyLook, bodyKey, bodyMotion, limpRate, thirstDip } from './body';
 import { workFor, POSE_FRAMES, type Work } from './work-look';
@@ -70,7 +71,7 @@ interface Fire {
   /** #54: flame size by fuel left, and how it looks and lights at that size. */
   tier: FireTier; look: FireLook; sparks: Phaser.GameObjects.Particles.ParticleEmitter | null;
 }
-const SHELTERS = ['leanto', 'debris', 'aframe', 'cabin'];
+const SHELTERS = ['leanto', 'debris', 'aframe', 'quinzhee', 'cabin'];
 /** #95: how far ahead of you the headlamp's beam centres (world px). */
 const LAMP_AHEAD = 24;
 
@@ -523,6 +524,17 @@ export class WorldScene extends Phaser.Scene {
       const img = stand(this.add.image(wk.x * TS + TS / 2, wk.y * TS + TS, stage ? `carcass_${stage}` : 'carcass').setOrigin(0.5, 1).setDepth(frontDepth('carcass', wk.y * TS + TS)), 1.2 / OBJ_ART);
       this.structGroup.add(img);
       this.placeImgs.push({ id: PLACE_KILL, img, at: { x: wk.x + 0.5, y: wk.y + 0.5 } });
+    }
+    // #90: the little carved figure sits by the fire nearest your shelter.
+    if (companion(g)) {
+      const fires = g.s.structures.filter((f) => f.type === 'campfire' && f.built);
+      const homes = g.s.structures.filter((h) => h.built && SHELTERS.includes(h.type));
+      const near = (f: Structure) => Math.min(99, ...homes.map((h) => Math.hypot(h.x - f.x, h.y - f.y)));
+      const f = fires.sort((a, b) => near(a) - near(b))[0];
+      if (f) {
+        const fy = f.y * TS + TS * 0.95;
+        this.structGroup.add(stand(this.add.image(f.x * TS + TS * 0.95, fy, 'figurine').setOrigin(0.5, 1).setDepth(fy), 1 / OBJ_ART));
+      }
     }
     // #24: your beaver lodge, out in the shallows.
     const lg = lodgeOf(g);

@@ -363,3 +363,22 @@ export const WOLFKILL_TRIP = 4000;            // frozen meat you can cut and car
 export const WOLFKILL_WOLVES_DAY = 0.2;       // the wolves are on it when you get there: by day
 export const WOLFKILL_WOLVES_DIM = 0.5;       // at dawn, dusk or night
 export const WOLFKILL_SCARE = -6;
+
+// ---- Snow shelter and long evenings (owner's picks, Dec 15) ----
+// #13 quinzhee
+export const QUINZHEE_SNOW = 0.7;              // snow cover it takes (snowCover(day), about day 22 on)
+export const QUINZHEE_HEAP = 150;              // minutes of work to heap the mound (the first half)
+export const QUINZHEE_SETTLE = 180;            // the heap has to settle before you hollow it
+export const QUINZHEE_SHOVEL = 0.6;            // a shovel does the work in this share of the time
+export const QUINZHEE_INSIDE = 26;             // °F inside on your body heat, whatever the cold outside
+export const QUINZHEE_MIN_WARMTH = 18;         // in mild weather it's no warmer than a debris hut
+export const QUINZHEE_STALE_MORALE = -8;       // a night with no air hole: a pounding head
+export const QUINZHEE_STALE_FATIGUE = 20;
+// #89 carving, #90 the camp companion
+export const CARVE_MIN = 60;
+export const CARVE_LIFT = 5;                   // like the journal (7), a little less; fades with use
+export const CARVE_FADE = 0.94;
+export const CARVE_FROM_HOUR = 16;
+export const TALK_LIFT = 3;
+export const TALK_FADE = 0.9;
+export const COMPANION_ISOLATION = 0.9;        // isolation wears this much less once the figure sits by your fire

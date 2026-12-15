@@ -21,7 +21,7 @@ export interface ShelterLook {
 /** Shelters whose wear, snow, tarp and lashing show from outside. */
 export const WEATHERED: StructureType[] = ['debris', 'aframe', 'cabin'];
 /** Shelters drawn in build stages while they're going up (or after a storm wrecked them). */
-export const STAGED: StructureType[] = ['leanto', 'debris', 'aframe', 'cabin'];
+export const STAGED: StructureType[] = ['leanto', 'debris', 'aframe', 'quinzhee', 'cabin'];
 
 /**
  * Snow load follows the wear the sim piles on in snowy weeks; worn past half, gaps show. The
@@ -39,7 +39,7 @@ export function shelterLook(st: Structure, snowCover: number): ShelterLook {
 }
 
 /** Texture keys made on demand by ensureStructTexture: a build stage, or a weathered shelter's look. */
-export const STAGE_KEY = /^(leanto|debris|aframe|cabin)_stage([012])$/;
+export const STAGE_KEY = /^(leanto|debris|aframe|quinzhee|cabin)_stage([012])$/;
 export const LOOK_KEY = /^(debris|aframe|cabin)_s([0-3])g([01])t([01])l([01])$/;
 /** Trap textures made up front. */
 export const TRAP_KEYS = ['snare', 'snare_bait', 'snare_lost', 'gillnet', 'gillnet_foul1', 'gillnet_foul2', 'gillnet_ice'];
@@ -69,5 +69,6 @@ export function trapKey(st: Structure, frozen: boolean): string | null {
 export function structKey(st: Structure, snowCover: number, frozen: boolean): string | null {
   if (!st.built) return STAGED.includes(st.type) ? `${st.type}_stage${buildStage(st)}` : 'frame';
   if (WEATHERED.includes(st.type)) return shelterKey(st.type, shelterLook(st, snowCover));
+  if (st.type === 'quinzhee') return st.vented ? 'quinzhee_vent' : 'quinzhee'; // #13: the air hole shows
   return trapKey(st, frozen);
 }

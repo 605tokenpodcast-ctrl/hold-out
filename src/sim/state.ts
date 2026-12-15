@@ -71,6 +71,10 @@ export interface Structure {
   biteAt?: number | null;
   /** Snares and nets: what the last check found. */
   result?: 'empty' | 'caught' | 'lost';
+  /** Quinzhee (#13): the heap is settling until this minute; then it can be hollowed out. */
+  settleAt?: number;
+  /** Quinzhee: an air hole is poked through the roof (snow drifts it shut). */
+  vented?: boolean;
 }
 
 /** What's left of a big-game kill at the place it fell. */
@@ -200,6 +204,9 @@ export interface GameState {
   beaver?: { taken: number; wire: { lastCheck: number } | null };
   /** #41: the moose the wolves pulled down, while there's something left on it. */
   wolfKill?: { x: number; y: number; kcal: number; day: number } | null;
+  /** #89: pieces carved on long evenings, in the order finished, and the one under the knife. */
+  carved?: string[];
+  carving?: { piece: string; evenings: number } | null;
 }
 
 /** One recorded input. Positions are where the player stood. */

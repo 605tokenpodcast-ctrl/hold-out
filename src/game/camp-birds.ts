@@ -30,7 +30,7 @@ export function jayCount(smell: number, jitter: number, cached: boolean, dark: n
   return JAY_STEPS.filter((t) => smell >= t * jitter).length;
 }
 
-const CAMP_TYPES = new Set(['campfire', 'debris', 'leanto', 'aframe', 'cabin', 'rack']);
+const CAMP_TYPES = new Set(['campfire', 'debris', 'leanto', 'aframe', 'quinzhee', 'cabin', 'rack']);
 
 /** Your camp: the nearest built fire, shelter or rack within CAMP_SEEN tiles (tile coords). */
 export function campOf(structures: Structure[], px: number, py: number): { x: number; y: number } | null {

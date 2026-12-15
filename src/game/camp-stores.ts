@@ -48,7 +48,7 @@ export function lastBigGame(log: LogEntry[]): 'moose' | 'deer' | null {
   return null;
 }
 
-const SHELTER = new Set(['cabin', 'aframe', 'debris', 'leanto']);
+const SHELTER = new Set(['cabin', 'aframe', 'quinzhee', 'debris', 'leanto']);
 /** Tiles round a shelter or fire to try, in order: beside it, then the corners in front, then further. */
 const AROUND: [number, number][] = [[1, 0], [-1, 0], [1, 1], [-1, 1], [2, 0], [-2, 0], [0, 2], [2, 1], [-2, 1], [1, -1], [-1, -1]];
 

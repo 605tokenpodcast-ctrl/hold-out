@@ -69,14 +69,18 @@ export function drawEndCard(cv: HTMLCanvasElement, g: Game, x: CardExtras = {}) 
     ['Trees felled', `${s.stats.treesFelled}`],
     ['Shelter', best(g)],
   ];
+  // #89: what you carved on the long evenings.
+  const SHORT: Record<string, string> = { figure: 'a figure', spoon: 'a spoon', cup: 'a cup', pieces: 'game pieces' };
+  const carved = (s.carved ?? []).map((k) => SHORT[k] ?? k);
+  if (carved.length) stats.push(['Carved', carved.join(', ')]);
   c.fillStyle = 'rgba(6, 10, 18, 0.72)';
   c.beginPath(); c.roundRect(90, 640, W - 180, 290, 18); c.fill();
   c.textAlign = 'left';
-  let y = 695;
+  let y = stats.length > 5 ? 688 : 695;
   for (const [k, val] of stats) {
     c.font = font(30, 500); c.fillStyle = '#9fb0c0'; c.fillText(k, 120, y);
     c.font = font(32, 700); c.fillStyle = '#f2efe6'; c.fillText(val, 420, y);
-    y += 54;
+    y += stats.length > 5 ? 46 : 54;
   }
 
   // Up to three photos, Polaroid style.
@@ -107,8 +111,8 @@ export function drawEndCard(cv: HTMLCanvasElement, g: Game, x: CardExtras = {}) 
 }
 
 function best(g: Game): string {
-  const order = ['cabin', 'aframe', 'debris', 'leanto'] as const;
-  const names: Record<string, string> = { cabin: 'Log cabin', aframe: 'A-frame', debris: 'Debris hut', leanto: 'Tarp lean-to' };
+  const order = ['cabin', 'quinzhee', 'aframe', 'debris', 'leanto'] as const;
+  const names: Record<string, string> = { cabin: 'Log cabin', quinzhee: 'Quinzhee', aframe: 'A-frame', debris: 'Debris hut', leanto: 'Tarp lean-to' };
   for (const t of order) if (g.s.structures.some((st) => st.type === t && st.built)) return names[t];
   return 'Under the stars';
 }

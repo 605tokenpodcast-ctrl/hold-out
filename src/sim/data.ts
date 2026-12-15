@@ -134,7 +134,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
 export const RATION_KCAL: Record<string, number> = { trailmix: 4000, pemmican: 4500, flour: 3300, bars: 3000 };
 
 export type StructureType =
-  | 'campfire' | 'debris' | 'leanto' | 'aframe' | 'cabin' | 'rack' | 'cache' | 'snare' | 'gillnet' | 'tipup';
+  | 'campfire' | 'debris' | 'leanto' | 'aframe' | 'cabin' | 'quinzhee' | 'rack' | 'cache' | 'snare' | 'gillnet' | 'tipup';
 
 export interface Recipe {
   type: StructureType;
@@ -157,6 +157,7 @@ export const RECIPES: Recipe[] = [
   { type: 'leanto', name: 'Tarp lean-to', desc: 'Quick cover from rain. +12 °F.', minutes: 45, cost: { stick: 6 }, needsAny: ['tarp'], warmth: 12 },
   { type: 'debris', name: 'Debris hut', desc: 'A small, cramped pile of boughs and moss. +18 °F.', minutes: 180, cost: { stick: 20, bough: 15, moss: 10 }, warmth: 18 },
   { type: 'aframe', name: 'A-frame shelter', desc: 'Log frame thatched with boughs and moss. +28 °F.', minutes: 480, cost: { log: 12, bough: 25, moss: 15 }, session: 240, warmth: 28 },
+  { type: 'quinzhee', name: 'Quinzhee', desc: 'Snow heaped into a mound, left a few hours to settle, then hollowed out (quicker with a shovel). Close to freezing inside on body heat alone, however cold it gets. Needs deep snow; no fire inside.', minutes: 300, cost: {}, session: 150, warmth: 30 },
   { type: 'cabin', name: 'Log cabin', desc: 'Small chinked log cabin with a fire inside and a chimney for the sparks. +45 °F.', minutes: 2400, cost: { log: 40, moss: 30, stone: 12 }, needsAny: ['axe', 'saw'], session: 240, warmth: 45 },
   { type: 'rack', name: 'Smoking rack', desc: 'Smoke fish and meat beside a fire so it never spoils.', minutes: 60, cost: { stick: 10, cordage: 2 } },
   { type: 'cache', name: 'Raised food cache', desc: 'Keeps your food safe from the bear and mice while you sleep nearby (within 12 tiles).', minutes: 240, cost: { log: 8, cordage: 3 } },
@@ -169,7 +170,7 @@ export function recipe(type: StructureType): Recipe {
   return RECIPES.find((r) => r.type === type)!;
 }
 
-export const SHELTER_TYPES: StructureType[] = ['leanto', 'debris', 'aframe', 'cabin'];
+export const SHELTER_TYPES: StructureType[] = ['leanto', 'debris', 'aframe', 'quinzhee', 'cabin'];
 
 export const FISH = [
   { name: 'perch', minLb: 0.3, maxLb: 1, weight: 40 },

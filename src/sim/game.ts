@@ -22,6 +22,8 @@ import * as CAMERA from './camera';
 import * as WILD from './wild';
 import * as WINTER from './winter';
 import * as COUNTRY from './country';
+import * as QZ from './quinzhee';
+import * as CARVE from './carving';
 
 /** A stream of random numbers in [0,1). */
 export type Roll = () => number;
@@ -248,9 +250,11 @@ export class Game {
       t += w;
       parts.push(`${recipe(shelter.type).name} +${w}`);
       // #42: on an open site some of the wind gets in. A cabin's chinked walls keep most of it out (#113: not all).
-      const draft = Math.round(windChill(c.weather) * B.SITE_WIND * (shelter.type === 'cabin' ? B.SITE_WIND_CABIN * this.openness(shelter.x, shelter.y) : this.exposureAt(shelter.x, shelter.y)));
+      // #13: a quinzhee's snow walls let no wind in, and they are already all snow.
+      const qz = QZ.isQuinzhee(shelter);
+      const draft = qz ? 0 : Math.round(windChill(c.weather) * B.SITE_WIND * (shelter.type === 'cabin' ? B.SITE_WIND_CABIN * this.openness(shelter.x, shelter.y) : this.exposureAt(shelter.x, shelter.y)));
       if (draft) { t += draft; parts.push(`draft ${draft}`); }
-      if (this.has('shovel') && snowCover(this.day) > 0.4) { t += 5; parts.push('snow banking +5'); }
+      if (!qz && this.has('shovel') && snowCover(this.day) > 0.4) { t += 5; parts.push('snow banking +5'); }
       // #72: a lamp warms a small shelter a few degrees.
       const lw = COUNTRY.lampWarmth(this);
       if (lw) { t += lw; parts.push(`lamp +${lw}`); }
@@ -260,7 +264,8 @@ export class Game {
       const wc = windChill(c.weather);
       if (wc) { t += wc; parts.push(`wind ${wc}`); }
     }
-    const fire = this.fireNear(3.2);
+    // #13: asleep in a quinzhee, the fire is outside the door and does nothing for you.
+    const fire = sleeping && QZ.isQuinzhee(shelter) ? null : this.fireNear(3.2);
     if (fire) {
       const d = Math.hypot(fire.x + 0.5 - this.s.x, fire.y + 0.5 - this.s.y);
       const near = d <= 1.6 ? 35 : 16;
@@ -294,6 +299,7 @@ export class Game {
 
   /** Shelter warmth, less for snow load and gaps in the chinking. */
   shelterWarmth(st: Structure): number {
+    if (QZ.isQuinzhee(st)) return QZ.warmth(this); // #13: near freezing inside on body heat
     return Math.round((recipe(st.type).warmth ?? 0) * (1 - (st.wear ?? 0) / 250));
   }
 
@@ -490,7 +496,7 @@ export class Game {
 
     // Morale.
     // Isolation wears on you most in weeks two and three. A recent win takes the edge off.
-    let dm = -B.ISOLATION_PER_MIN * B.isolation(day);
+    let dm = -B.ISOLATION_PER_MIN * B.isolation(day) * (CARVE.companion(this) ? B.COMPANION_ISOLATION : 1); // #90
     if (s.resolveMin > 0) { s.resolveMin--; dm *= B.RESOLVE_DAMPING; }
     if (v.stomach <= 0) dm -= B.HUNGER_MORALE;
     if (v.core < 95) dm -= B.COLD_MORALE; else if (v.core < 97) dm -= B.CHILL_MORALE; // #35: a mild chill wears less than real cold
@@ -632,7 +638,7 @@ export class Game {
   coverAt(x: number, y: number): Structure | null {
     let best: Structure | null = null;
     for (const o of this.s.structures) {
-      if (!o.built || !SHELTER_TYPES.includes(o.type) || Math.hypot(o.x - x, o.y - y) > 1.5) continue;
+      if (!o.built || !SHELTER_TYPES.includes(o.type) || QZ.isQuinzhee(o) || Math.hypot(o.x - x, o.y - y) > 1.5) continue; // #13: a fire is never inside a quinzhee
       if (!best || (recipe(o.type).warmth ?? 0) > (recipe(best.type).warmth ?? 0)) best = o;
     }
     return best;
@@ -644,7 +650,7 @@ export class Game {
   eveningEvents() {
     if (this.day < B.LONELY_NIGHT_FROM || this.s.exit) return;
     const used = this.s.dayFlags.used;
-    if (['harmonica', 'cards', 'journal'].some((c) => used.includes(c))) return;
+    if (['harmonica', 'cards', 'journal', ...CARVE.COMPANY].some((c) => used.includes(c))) return;
     if (!this.rng.chance(B.LONELY_NIGHT_CHANCE)) return;
     const lines = [
       'The dark comes early and the night is very long. You miss people.',
@@ -662,7 +668,7 @@ export class Game {
     const f = this.s.dayFlags;
     const o = {
       fire: (f.fireEve ?? 0) >= B.LONG_NIGHT_FIRE_MIN,
-      company: ['harmonica', 'cards', 'journal'].some((c) => f.used.includes(c)),
+      company: ['harmonica', 'cards', 'journal', ...CARVE.COMPANY].some((c) => f.used.includes(c)), // #89/#90: carving and the figure too
       busy: (f.workMin ?? 0) >= B.LONG_NIGHT_BUSY_MIN,
     };
     const drain = longNightDrain(day, o);
@@ -701,6 +707,7 @@ export class Game {
     s.luck = {};
     s.glare = 0; // #81: a night's rest for your eyes
     WINTER.trailNewDay(this, dayClimate(s.seed, prev, this.wild).weather); // #104: the day's snow buries the packing
+    QZ.newDay(this, dayClimate(s.seed, prev, this.wild).weather); // #13: and drifts over the air hole
     COUNTRY.wolfKillNewDay(this, day); // #41
     WILD.newDay(this, day);
     // Spoilage. Raw meat goes off fastest in the warm.
@@ -1231,6 +1238,7 @@ export class Game {
         this.s.dayFlags.used.push('cards'); this.comfort('cards', 8); this.log('You win a game of solitaire. Small victories.', 'good');
       }));
     }
+    out.push(...CARVE.carveAction(this), ...CARVE.talkAction(this)); // #89, #90
     out.push(...COUNTRY.lampAction(this)); // #72
     out.push(WINTER.coatAction(this)); // #77
 
@@ -1342,6 +1350,7 @@ export class Game {
           this.sleepingNow = true;
           this.s.coatOpen = false; // #77: you do your coat up for bed
           const evening = this.climate.weather;
+          const bed = this.shelterHere(), aired = !!bed?.vented; // #13: was the quinzhee's air hole open when you lay down?
           const done = this.advance(mins, 1, true);
           this.sleepingNow = false;
           if (this.s.exit) return;
@@ -1349,7 +1358,7 @@ export class Game {
           else this.log(sleptWords(done, night));
           // #47: the first long sleep that a shelter's site costs you, you feel why.
           const st = this.shelterHere();
-          if (st && done >= 180) CAMP.siteHindsight(this, st, evening);
+          if (st && done >= 180) { CAMP.siteHindsight(this, st, evening); if (st === bed) QZ.slept(this, st, aired); }
         });
       },
     };
@@ -1387,7 +1396,7 @@ export class Game {
 
   /** How damp a shelter's ground is (#42), halved by a ground sheet. A cabin has a floor of poles. */
   groundDamp(shelter: Structure): number {
-    if (shelter.type === 'cabin') return 0;
+    if (shelter.type === 'cabin' || QZ.isQuinzhee(shelter)) return 0; // poles, or packed snow under the boughs
     return CAMP.siteProfile(this, shelter.x, shelter.y).damp * (this.has('groundsheet') ? B.SHEET_SITE : 1);
   }
 

@@ -30,6 +30,7 @@ const GOLDEN: Record<number, string> = {
   17: '9c4680d1', // code audit: same labels on every device (en-US numbers), tip-up label in words, the harmonica keeps the wild bear off
   18: 'b2be21ec', // winter dangers and gear: sweat and layers, snow blindness and goggles, ice picks, overflow, bear spray, breaking trail
   19: '7309f904', // food from the country: tallow and pemmican, the fat lamp, food boredom, the moose call, the beaver lodge, ravens to a wolf kill
+  20: 'a431637c', // the quinzhee, carving on long evenings, the camp companion; a storm wakes you only if it wrecks your own shelter
 };
 
 function fnv(text: string): string {

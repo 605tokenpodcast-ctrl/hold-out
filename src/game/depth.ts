@@ -22,6 +22,7 @@ export const FOOT: Record<string, Foot> = {
   aframe: { half: 15, back: 20 },
   leanto: { half: 14, back: 14 },
   debris: { half: 13, back: 14 },
+  quinzhee: { half: 14, back: 15 },
   campfire: { half: 8, back: 6 },
   rack: { half: 10, back: 6 },
   gillnet: { half: 16, back: 4, bias: -20 },

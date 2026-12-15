@@ -10,7 +10,7 @@ import { overflowAt } from '../src/sim/winter';
 import { SWEAT_ACTIVITY, SWEAT_MARGIN, COAT_OPEN_WARMTH, WORK_HEAT, WORK_COMFORT_FLOOR } from '../src/sim/balance';
 import { snowCover } from '../src/sim/climate';
 import * as COUNTRY from '../src/sim/country';
-import { BEAVER_MAX, RUT_LAST_DAY } from '../src/sim/balance';
+import { BEAVER_MAX, RUT_LAST_DAY, QUINZHEE_SNOW } from '../src/sim/balance';
 
 /**
  * #77: before each job, open the coat if the work would make you sweat, and do it up again for light
@@ -307,7 +307,10 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
   };
   const comforts = () => {
     let any = false;
-    for (const id of ['harmonica', 'cards', 'write']) { const a = find(id); if (a) { a.run(); any = true; } }
+    // #89/#90: a word with the figure before bed. Whittling costs an hour: only when spirits are low, or shut in by a blizzard.
+    const late = g.hour >= 20.5 || g.hour < 7; // after the last cast of the day
+    const whittle = (late && v.morale < 70) || g.climate.weather === 'blizzard';
+    for (const id of ['harmonica', 'cards', 'write', ...(late ? ['talk'] : []), ...(whittle ? ['carve'] : [])]) { const a = find(id); if (a && (id !== 'carve' || g.count('stick') >= 4)) { a.run(); any = true; } }
     return any;
   };
   /** Keep this many minutes in the fire: logs, then three banked at once, then sticks. */
@@ -401,6 +404,8 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       if (g.count('log') < 4 && g.count('stick') < 6) { if (gather(['spruce', 'birch'], 'fell', () => g.count('log') >= 8, 20, 2)) continue; }
       const snowed = g.s.structures.find((st) => st.built && (st.type === 'cabin' || st.type === 'aframe') && (st.wear ?? 0) >= 25);
       if (snowed && g.count('moss') >= 3 && atStructure(snowed, 'upkeep')) { goHome(); continue; }
+      const qv = g.s.structures.find((s) => s.type === 'quinzhee' && s.built && !s.vented);
+      if (qv && g.count('stick') >= 1 && atStructure(qv, 'vent')) { goHome(); continue; } // #13: a minute's job, storm or not
       if (g.s.gear.edge < 60 && craft('sharpen')) continue;
       if (comforts()) continue;
       if (h >= 8 && h < 18 && cordage(Math.min(6, g.count('cordage') + 1))) continue;
@@ -500,7 +505,15 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       else if (g.count('moss') < 15) { if (gatherMoss(15)) continue; }
       else if (build('aframe', [cabinSpot, ...ranked.slice(1), ...ringSpots(RING2)])) continue;
     }
-    const unfinished = g.s.structures.find((s) => !s.built && s.type !== 'campfire' && s.type !== 'cabin');
+    // #13: no cabin to be had: once the snow is deep, a quinzhee by the fire for the deep-winter nights, its air hole kept open.
+    if (!axe && snowCover(g.day) >= QUINZHEE_SNOW && !g.s.structures.some((s) => s.type === 'quinzhee') && okToWork() && h < 14 && !noRoom.has('quinzhee')) {
+      if (build('quinzhee', [...ringSpots(RING1), ...ringSpots(RING2)])) continue;
+      noRoom.add('quinzhee');
+    }
+    const qz = g.s.structures.find((s) => s.type === 'quinzhee');
+    if (qz && !qz.built && (qz.settleAt === undefined || g.s.minute >= qz.settleAt) && okToWork()) { if (workOn(qz)) continue; }
+    if (qz?.built && !qz.vented && g.count('stick') >= 1 && atStructure(qz, 'vent')) { goHome(); continue; }
+    const unfinished = g.s.structures.find((s) => !s.built && s.type !== 'campfire' && s.type !== 'cabin' && s.type !== 'quinzhee');
     if (unfinished && okToWork()) { if (workOn(unfinished)) continue; }
 
     // Wood: 10 logs at hand, 36 from day 20 for deep winter; in bitter cold a smaller stock, topped up early in the day.

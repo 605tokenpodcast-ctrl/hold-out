@@ -569,7 +569,9 @@ function cache(c: Ctx) {
  * A shelter going up, or what's left after a storm (#56): its frame, with the walls and roof
  * built up from the ground to the stage reached (poles only, half-walled, nearly roofed).
  */
-function staged(c: Ctx, type: 'leanto' | 'debris' | 'aframe' | 'cabin', stage: number) {
+function staged(c: Ctx, type: 'leanto' | 'debris' | 'aframe' | 'cabin' | 'quinzhee', stage: number) {
+  // #13: a quinzhee goes up as a growing heap, then the doorway is dug in.
+  if (type === 'quinzhee') { quinzhee(c, false, [0.45, 1, 1][stage], [0, 0, 0.5][stage]); return; }
   const [w, h] = SHELTER_SIZE[type];
   const frac = [0.22, 0.5, 0.8][stage];
   const pole = (a: Pt, b: Pt, wd = 1) => line(c, [a, b], '#7a5636', wd);
@@ -585,7 +587,7 @@ function staged(c: Ctx, type: 'leanto' | 'debris' | 'aframe' | 'cabin', stage: n
   const g = rnd(61 + stage);
   for (let k = 0; k < 3 - stage; k++) { const x = 2 + g() * (w - 8), y = h - 1 - g() * 1.5; line(c, [[x, y], [x + 5 + g() * 3, y - 0.4]], k % 2 ? '#7a5636' : '#8a6440', 0.9); }
 }
-const SHELTER_SIZE = { leanto: [30, 24], debris: [28, 20], aframe: [32, 30], cabin: [42, 38] } as const;
+const SHELTER_SIZE = { leanto: [30, 24], debris: [28, 20], aframe: [32, 30], quinzhee: [30, 22], cabin: [42, 38] } as const;
 
 /** Makes a shelter's look or build-stage texture the first time it's needed (#56). */
 export function ensureStructTexture(scene: Phaser.Scene, key: string) {
@@ -729,6 +731,37 @@ function lodge(c: Ctx, snow: boolean) {
   }
   ellipse(c, 14, 14, 11, 1.3, '#5a4632'); // mud at the base
   if (snow) { ellipse(c, 13.6, 7.4, 8.4, 3.2, '#eef3f8'); ellipse(c, 13, 6.8, 5.6, 1.8, '#ffffff'); }
+}
+
+/**
+ * #13: a quinzhee: a smooth dome of packed snow with a low dark doorway, and (once poked) the air hole
+ * near the top. `heap` 0..1 is how much of the mound is up while it's built (no door until it's hollowed).
+ */
+function quinzhee(c: Ctx, vent: boolean, heap = 1, door = 1) {
+  const h = 4 + 15.5 * heap, base = 20.5, half = 7 + 7 * heap;
+  shadow(c, 15, base, half + 0.5, 3, 0.26);
+  c.beginPath(); c.moveTo(15 - half, base); c.bezierCurveTo(15 - half, base - h * 1.25, 15 + half, base - h * 1.25, 15 + half, base); c.closePath();
+  c.fillStyle = sideLit(c, 15 - half, 15 + half, '#f8fbfe', '#aebfd2', '#dfe8f1'); c.fill();
+  // Shovel marks and settled snow round the bottom.
+  const r = rnd(13);
+  for (let k = 0; k < 7 * heap; k++) { const x = 15 - half * 0.7 + r() * half * 1.4, y = base - 2 - r() * h * 0.7; line(c, [[x - 1.6, y], [x + 1.6, y - 0.3]], 'rgba(150,170,195,0.45)', 0.4); }
+  ellipse(c, 15, base - 0.4, half + 1, 1.4, 'rgba(225,234,244,0.9)');
+  if (door > 0) {
+    // The low doorway, dug in from the front, a trench of trodden snow before it.
+    const dw = 3.4 * door + 0.6, dh = 5.4 * door + 1;
+    ellipse(c, 15, base + 0.2, dw + 1.4, 1.1, 'rgba(120,140,165,0.55)');
+    c.beginPath(); c.moveTo(15 - dw, base); c.quadraticCurveTo(15, base - dh * 2, 15 + dw, base); c.closePath(); c.fillStyle = door >= 1 ? '#1a2633' : '#3a4b5e'; c.fill();
+    line(c, [[15 - dw, base], [15 - dw * 0.4, base - dh * 0.9], [15 + dw * 0.4, base - dh * 0.9], [15 + dw, base]], 'rgba(255,255,255,0.35)', 0.35);
+  }
+  if (vent) { ellipse(c, 17.5, base - h * 0.88, 0.9, 0.55, '#33424f'); line(c, [[17.3, base - h * 0.88 - 0.5], [17.9, base - h * 0.88 - 1.6]], 'rgba(230,236,244,0.6)', 0.3); }
+}
+
+/** #90: the little carved figure that sits by your fire, a hooded someone no bigger than a thumb. */
+function figurine(c: Ctx) {
+  shadow(c, 3, 6.6, 2.4, 0.8, 0.3);
+  ellipse(c, 3, 5, 1.9, 1.7, sideLit(c, 1, 5, '#e2c58f', '#8a6a3e'));
+  circle(c, 3, 2.4, 1.3, sideLit(c, 1.7, 4.3, '#ecd2a0', '#94733f'));
+  line(c, [[2.2, 2.6], [3.8, 2.6]], 'rgba(80,56,30,0.7)', 0.3);
 }
 
 // ---------------------------------------------------------------- The survivor
@@ -1018,6 +1051,9 @@ export function makeSprites(scene: Phaser.Scene) {
   make(scene, 'debris', 28, 20, (c) => debris(c, false));
   make(scene, 'aframe', 32, 30, (c) => aframe(c, false));
   make(scene, 'cabin', 42, 38, (c) => cabin(c, false));
+  make(scene, 'quinzhee', 30, 22, (c) => quinzhee(c, false));
+  make(scene, 'quinzhee_vent', 30, 22, (c) => quinzhee(c, true));
+  make(scene, 'figurine', 6, 8, figurine);
   make(scene, 'rack', 18, 18, rack);
   make(scene, 'fishbones', 8, 4, fishbones);
   make(scene, 'hide_deer', 20, 22, (c) => hideFrame(c, false));
