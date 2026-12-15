@@ -37,7 +37,7 @@ export class BearShape {
   spot: { x: number; y: number } | null = null;
 
   constructor(
-    private scene: Phaser.Scene,
+    scene: Phaser.Scene,
     private g: Game,
     private hasTree: (x: number, y: number) => boolean,
     private blocked: (x: number, y: number) => boolean,

@@ -1,5 +1,5 @@
 /** Eating and drinking. */
-import type { Game, Roll } from './game';
+import type { Game } from './game';
 import * as B from './balance';
 import { RESOURCES } from './data';
 import { STOMACH_MAX } from './state';

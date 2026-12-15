@@ -207,10 +207,10 @@ export function inReach(g: Game, kind: TapKind | 'spot', id: number): boolean {
   return false;
 }
 
-/** The tapped thing's own actions, or none until it's the one in reach. */
-export function mayAct(g: Game, kind: TapKind, id: number): Action[] {
+/** The tapped thing's own actions (out of `list`, what you can do here), or none until it's the one in reach. The tap menu's rule. */
+export function mayAct(g: Game, kind: TapKind, id: number, list: Action[] = g.actionsHere()): Action[] {
   if (!inReach(g, kind, id)) return [];
-  return g.actionsHere().filter((a) => mine(a, kind, id));
+  return list.filter((a) => mine(a, kind, id));
 }
 
 /** Is this action about the tapped thing? */

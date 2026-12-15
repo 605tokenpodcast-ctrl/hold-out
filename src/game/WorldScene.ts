@@ -57,7 +57,7 @@ import { moodOf, NO_MOOD, lonelyOf, cheerOf, type Mood } from './mood';
 import { swayAt } from './condition';
 import { VIEW_K, UP, lift, stand, fallScaleY, rowsCovered } from './view';
 import { FOOT, frontDepth, treeDepth, type Wide } from './depth';
-import { findPath, steer, standFor, pickSprite, objectName, inReach, sightNow, tapSees, tapWalk, type Cand, type Pt, type TapKind } from './tap';
+import { findPath, steer, standFor, pickSprite, inReach, sightNow, tapSees, tapWalk, type Cand, type Pt, type TapKind } from './tap';
 import { mossClump, mossShowing, type Clump } from './art/moss';
 
 /** Game minutes that pass per real second while walking around. */

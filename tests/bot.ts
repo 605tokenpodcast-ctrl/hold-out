@@ -144,8 +144,6 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
     if (best) { goTo(best[0] + 0.5, best[1] + 0.5); find('moss')?.run(); goHome(); }
     return !!best;
   };
-  const FOODS = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked', 'fish_dried', 'meat_dried', 'bannock', 'berries', 'roots', 'trailmix', 'pemmican', 'bars', 'flour'];
-  const stock = () => FOODS.reduce((a, k) => a + g.count(k), 0);
   const fresh = () => ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + g.count(k), 0);
   const built = (type: string) => g.s.structures.find((st) => st.type === type && st.built);
   /** A tile of the given kind, at least minDist from home, nearest first. */

@@ -44,12 +44,17 @@ On a computer:
 | M | Map (unexplored areas stay dark) |
 | J | Journal |
 | L | Leaderboard (online challenges) |
+| G | Go inside your shelter, or back out |
+| N | Sound on or off |
+| V | Sharper or faster graphics (screens that can show both) |
 | H | Help |
 | Esc | Close a menu |
 
+Click or tap a tree, bush, rock or anything you built to walk over and get just its actions; click yourself for everything you can do where you stand.
+
 ## How a run ends
 
-- **Medical check-ins** every 3-5 days (unpredictable), plus an extra check-in the day after you cross 20% weight loss or hit rock bottom. Too many red flags means a pull: big weight loss, sickness, an infected wound, frostbite, very low morale, or being too cold.
+- **Medical check-ins** every 3-5 days (unpredictable), plus an extra check-in the day after the medic warns you (25% of your weight gone, or six hours at rock-bottom morale). Too many red flags means a pull: big weight loss, sickness, an infected wound, frostbite, very low morale, or being too cold.
 - **Psych pull** after about 18 hours at rock-bottom morale.
 - **Evacuation** for things that would kill you (falling through ice, a bear charge, severe hypothermia).
 - **Winning**: whoever survives the most days wins (a tie goes to less weight lost, and an exact tie means co-winners). It's settled early once everyone else is out, or at the end of the week, when anyone still out there is evacuated.
@@ -60,19 +65,21 @@ On a computer:
 - **Mind**: isolation bites hardest in weeks two and three, then you settle into a rhythm. Repeating the same chore all day, and long evenings with nothing to do, wear you down. Comfort items help.
 - **Fire**: a dead fire leaves coals for 90 minutes: you can still cook and boil on them, or blow them back to life with a stick. Matches almost never fail; the ferro rod struggles in wet and wind.
 - **Shelter**: a fire inside an A-frame or cabin burns slower, and the walls hold heat after it dies. Snow load wears them down: clear and re-chink with moss, or a storm can damage them. Cordage lashes a shelter down against storms.
-- **Food**: snares need cover and work better baited and spread out; in winter they catch snowshoe hares. Nets fish best in deep water and foul with use (mend with cordage). Days 22-26 the ice is thin: with an axe you can chop a hole from the shore, at a risk. Hunting needs fresh tracks, dawn or dusk light, and quiet. A deer or moose has to be hauled out in trips and smoked in batches before scavengers get it. Salt cures food so it keeps and doesn't draw the bear.
+- **Food**: snares need cover and work better baited and spread out; in winter they catch snowshoe hares. Nets fish best in deep water and foul with use (mend with cordage). Days 22-26 the ice is thin: with an axe or hatchet you can chop a hole from the shore, at a risk. Hunting needs fresh tracks, dawn or dusk light, and quiet. A deer or moose has to be hauled out in trips and smoked in batches before scavengers get it. Salt cures food so it keeps and doesn't draw the bear.
 - **Field medicine**: spruce pitch or a boiled-water wash for cuts and burns, spruce tea for a sick stomach, once the first-aid kit runs out.
 - **Tip-ups**: once the lake freezes, set up to 3 baited lines on ice holes. The flag pops up when a fish bites; pull it before the fish works free (and takes the hook).
 - **Camera**: 36 shots. Wildlife and the northern lights show up now and then; a photo of something new lifts morale, and photos appear in the journal, the end screen and the share card.
-- **Fair luck online**: fish, hunt, snare and net results come from the challenge seed, the day, the place and the attempt number, so everyone gets the same chances at the same spot.
+- **Fair luck online**: fish, hunt, snare, net and tip-up results come from the challenge seed, the day and the attempt number, not the place, so no drop point sits on luckier water: everyone's Nth cast of a day rolls the same dice.
 
 ## Online challenges
 
 A challenge lasts one real week, and nothing counts after the deadline. Everyone plays whenever and as much as they like, alone at their own drop point (up to 12). There's no pace limit: you can play a whole run on the first day.
 
+A host picks **Standard** or **Wild** when making a challenge. Wild adds bad luck that isn't your fault: everyone meets the same storms, cold snap, lean spell, bold bear and wolf night on the same days (with signs the day before), and now and then a rare personal misfortune (appendicitis, a falling limb, a septic wound, a bad fall) ends a run. Standard runs never see any of it.
+
 - Backend: [Supabase](https://supabase.com) with anonymous sign-ins. The project URL and publishable key are in `src/net/config.ts` (both are public by design).
 - Database changes are Supabase CLI migrations in `supabase/migrations/` (timestamped, applied in order). Every file is safe to run more than once.
-- Deploying them: the **Database** GitHub workflow runs `supabase db push` on every push to `main` that touches `supabase/`. It needs two repository secrets, `SUPABASE_ACCESS_TOKEN` (a personal access token from supabase.com/dashboard/account/tokens) and `SUPABASE_DB_PASSWORD`, and skips itself until they exist. Migrations that were run by hand in the SQL editor are listed in `supabase/applied-by-hand.txt`, so the workflow marks them applied instead of running them again.
+- Deploying them: the Supabase GitHub integration is connected to this repository and applies any new migration to the live database when it lands on `main`. So a migration is pushed only once the owner has approved it. Migrations that were run by hand in the SQL editor before that are listed in `supabase/applied-by-hand.txt`. (The **Database** workflow in `.github/workflows/db.yml` can do the same with `supabase db push`, but it skips itself without the `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` secrets, which aren't set.)
 - Setting up a new Supabase project: run the migrations in order (with the CLI, or by pasting each file into the SQL editor), and turn on anonymous sign-ins (Authentication > Sign In / Providers).
 - Watching: each game posts a short note when a day ends. Anyone who can see the standings sees the latest notes from everyone still out there (by drop point in blind challenges until there's a winner).
 - End card: the end screen draws a shareable portrait image of the run (phones get the share sheet; elsewhere it downloads).
@@ -91,9 +98,11 @@ Saves are kept in localStorage, with a separate key for each challenge, and also
   - `game.ts`: the `Game` class: vitals, morale, actions, building, weather events and exits.
   - `balance.ts`: tuning knobs (morale rates, medical thresholds, fishing, gear wear).
   - `world.ts`: map generation and fair drop points. `climate.ts`: seasons and daily weather (cached per day).
-- `src/game/`: draws the world with [Phaser 4](https://phaser.io). All pixel art is generated in code (`textures.ts`).
+  - Rule modules: `fire.ts`, `food.ts`, `camp.ts`, `wildlife.ts`, `raiders.ts`, `medical.ts`, `nights.ts`, `sight.ts`, `camera.ts`, and `wild.ts` / `wild-days.ts` for wild challenges.
+  - `replay.ts` and `version.ts`: replaying a run from its input log, and the rules version every run is stamped with.
+- `src/game/`: draws the world with [Phaser 4](https://phaser.io). All the art is generated in code (`src/game/art/`), at the screen density set in `textures.ts`; `tap.ts` is tap-to-walk and the tap menus.
 - `src/ui/`: the HTML interface: title, kit picker, lobby, HUD, touch controls, menus and the end screen. `online.ts` keeps a run in sync with its challenge.
 - `src/net/`: the Supabase backend and the local test backend.
-- `tests/`: unit tests, regression tests for GitHub issues (`issues.test.ts`), and a balance bot that plays whole runs.
+- `tests/`: unit tests, a regression test file for each GitHub issue (`issueN.test.ts`, the oldest in `issues*.test.ts`), the bots that play whole runs (`bot.ts` careless, `expert.ts` careful) and the browser smoke test (`e2e/smoke.mjs`, `npm run e2e`).
 
 Bugs and requests go in GitHub issues. They're picked up, reproduced, fixed and closed with a note on how the fix was checked.

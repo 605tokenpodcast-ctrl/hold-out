@@ -7,7 +7,7 @@ import { dayOf, hourOf, phaseOf, iceState, snowCover, darkness } from '../sim/cl
 import { stampVersion } from '../sim/replay';
 import { WEIGHT_PULL, WEIGHT_FLAG, VITC_WARN, LEAN_WARN } from '../sim/balance';
 import { WorldScene } from '../game/WorldScene';
-import { objectName, inReach, mine as isMine, TAP_MS, TAP_SLOP, type TapKind } from '../game/tap';
+import { objectName, mayAct, TAP_MS, TAP_SLOP, type TapKind } from '../game/tap';
 import { view, setSharp } from '../game/textures';
 import { dragToWorld } from '../game/view';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
@@ -595,7 +595,7 @@ export class Ui {
   refresh() {
     const g = this.game;
     if (!g || !document.getElementById('day')) return;
-    const s = g.s, v = s.survivor;
+    const s = g.s;
     const c = g.climate;
     if (this.session) {
       this.limitMsg = this.session.applyLimits();
@@ -860,7 +860,7 @@ export class Ui {
       let list = p === 'actions' ? g.actionsHere() : [...crafts.filter((a) => a.id === 'study'), ...g.buildOptions(), ...crafts.filter((a) => a.id !== 'study')];
       // A tapped thing's own actions; once it's used up (or out of reach), everything here again.
       const f = p === 'actions' ? this.focus : null;
-      const mine = f && inReach(g, f.kind, f.id) ? list.filter((a) => isMine(a, f.kind, f.id)) : [];
+      const mine = f ? mayAct(g, f.kind, f.id, list) : [];
       // Your shelter: going in and sleeping are on its menu too (they aren't jobs, so they sit apart).
       const home = f?.kind === 'st' ? g.s.structures.find((x) => x.id === f.id && x.built && SHELTER_TYPES.includes(x.type)) : undefined;
       const homeHere = !!home && g.structuresNear().some((x) => x.id === home.id);
@@ -1039,7 +1039,6 @@ export class Ui {
     const inv = g.s.inv;
     const foods = Object.entries(RESOURCES).filter(([k, d]) => d.food && (inv[k] ?? 0) > 0);
     const mats = Object.entries(RESOURCES).filter(([k, d]) => !d.food && (inv[k] ?? 0) > 0 && k !== 'water' && k !== 'firstaid');
-    const v = g.s.survivor;
     panel.innerHTML = `<h3>Your pack</h3>
       <div class="pack-cols">
         <div><h4>Food</h4>${foods.length ? foods.map(([k, d]) => `<div class="row"><span>${d.name}</span><span>${Math.floor(inv[k]).toLocaleString()} cal</span><button data-eat="${k}">Eat</button></div>${this.rawConfirm === k ? `<div class="confirm"><p class="warnc">${esc(g.rawEatWarning(k) ?? '')}</p><button data-raw-yes="${k}">Eat it raw anyway</button> <button data-raw-no>Cook it first</button></div>` : ''}`).join('') : '<p class="small">No food.</p>'}

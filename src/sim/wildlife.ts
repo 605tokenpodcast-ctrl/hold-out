@@ -6,10 +6,9 @@ import * as RAIDERS from './raiders';
 import * as WILD from './wild';
 import { iceState, darkness, goldenWindow } from './climate';
 import { Tile } from './world';
-import { FISH, FISH_KCAL_PER_LB, RESOURCES } from './data';
+import { FISH, FISH_KCAL_PER_LB, RESOURCES, num, laterWords, agoWords } from './data';
 import type { Structure, Action } from './state';
 
-  /** Base chance of a fish per rod session for the season. */
 /**
  * Food luck doesn't depend on where you are (review #1). Your Nth cast, hunt, net, snare or tip-up
  * check of the day rolls exactly what every other player's Nth does, so no drop spot sits on
@@ -17,6 +16,7 @@ import type { Structure, Action } from './state';
  */
 const ANYWHERE = 65535;
 
+/** Base chance of a fish per rod session for the season. */
 export function fishRate(g: Game): number {
   const day = g.day;
   return B.FISH_RATE_BY_PHASE[day <= 10 ? 0 : day <= 21 ? 1 : day <= 30 ? 2 : 3] * WILD.lean(g);
@@ -59,7 +59,7 @@ export function landFish(g: Game, roll: Roll, fromNet = false) {
   if (first) g.s.dayFlags.used.push('fish-joy');
   g.morale(big ? B.BIG_FISH_MORALE : first ? B.FISH_MORALE : 1);
   if (lb >= 5) g.lift(big ? 1440 : 720);
-  g.log(`${fromNet ? 'In the net: a' : 'Caught a'} ${lb} lb ${f.name}! (${kcal.toLocaleString()} cal)`, 'good');
+  g.log(`${fromNet ? 'In the net: a' : 'Caught a'} ${lb} lb ${f.name}! (${num(kcal)} cal)`, 'good');
   g.event(`caught a ${lb} lb ${f.name}`);
   if (lb >= 8) g.onPublic?.(`landed a ${lb} lb ${f.name} on day ${g.day}`);
 }
@@ -104,7 +104,7 @@ export function hunt(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : '
     g.s.stats.gameCaught++;
     g.morale(30);
     g.lift(3 * 1440);
-    g.log(`You took down a ${kind}! You pack out ${now.toLocaleString()} calories of meat. About ${(kcal - now).toLocaleString()} more are still on the carcass: come back for it before the scavengers do, and smoke or salt it fast.`, 'good');
+    g.log(`You took down a ${kind}! You pack out ${num(now)} calories of meat. About ${num(kcal - now)} more are still on the carcass: come back for it before the scavengers do, and smoke or salt it fast.`, 'good');
     g.event(`shot a ${kind}`);
     g.onPublic?.(`took down a ${kind} on day ${g.day}`);
     g.onStructures?.();
@@ -179,7 +179,7 @@ export function snareActions(g: Game, st: Structure): Action[] {
       g.log(`The snare caught a ${name}! (${k} cal)`, 'good'); g.event(`snared a ${name}`);
     } else { st.result = 'empty'; g.log('The snare is empty.'); }
     g.onStructures?.();
-  }, wait > 0 ? `Check again in ${Math.ceil(wait / 60)} h` : undefined));
+  }, wait > 0 ? `Too soon. Check again ${laterWords(wait)}` : undefined));
   if (!st.baited) {
     const bait = ['berries', 'roots', 'fish_raw', 'meat_raw'].find((k) => g.count(k) >= 100);
     out.push(g.act('bait', `Bait the snare${bait ? ` (100 cal of ${RESOURCES[bait].name.toLowerCase()})` : ''}`, 5, 1, () => {
@@ -225,7 +225,7 @@ export function netActions(g: Game, st: Structure): Action[] {
     if (st.foul === 3) g.log('The net is fouled with weed and slime. Mend and clean it to fish well again.', 'warn');
     if (g.rng.chance(0.15)) g.wet(20);
     g.onStructures?.();
-  }, wait > 0 ? `Check again in ${Math.ceil(wait / 60)} h` : undefined));
+  }, wait > 0 ? `Too soon. Check again ${laterWords(wait)}` : undefined));
   if ((st.foul ?? 0) >= 2 && !g.netFrozen(st)) {
     out.push(g.act('mend', 'Pull, clean and mend the net (1 cordage)', 40, 2, () => {
       g.spend({ cordage: 1 }); st.foul = 0; g.wet(10); g.log('The net is clean and the holes are knotted shut.', 'good');
@@ -256,7 +256,7 @@ export function tipupActions(g: Game, st: Structure): Action[] {
   const out: Action[] = [];
   const flag = g.tipupFlag(st);
   const since = g.s.minute - st.lastCheck;
-  out.push(g.act('tipup', flag ? 'The flag is up! Pull in the tip-up line' : `Check the tip-up (flag down, set ${Math.floor(since / 60)} h ago)`, 10, 1.5, () => {
+  out.push(g.act('tipup', flag ? 'The flag is up! Pull in the tip-up line' : `Check the tip-up (flag down, ${agoWords(since)})`, 10, 1.5, () => {
     const roll = g.shared('tipup-pull', ANYWHERE);
     (g.s.iceUsed ??= {})[g.idx(st.x, st.y)] = g.s.minute;
     if (g.tipupFlag(st)) {
@@ -323,9 +323,12 @@ export function bearSmell(g: Game, cc = g.s.carcass): number {
 export function bearDrawn(g: Game, cc = g.s.carcass): boolean {
   if (g.day >= 26) return false;
   const cache = g.s.structures.some((st) => st.type === 'cache' && st.built && Math.hypot(st.x + 0.5 - g.s.x, st.y + 0.5 - g.s.y) <= B.CACHE_REACH);
-  // The harmonica by the fire this evening keeps it off.
-  const music = g.s.musicAt !== undefined && g.s.minute - g.s.musicAt < B.MUSIC_BEAR_MIN;
-  return bearSmell(g, cc) > 700 && !cache && !music;
+  return bearSmell(g, cc) > 700 && !cache && !musicTonight(g);
+}
+
+/** The harmonica by the fire this evening: it keeps a bear off tonight (the kit's promise), the wild one too. */
+export function musicTonight(g: Game): boolean {
+  return g.s.musicAt !== undefined && g.s.minute - g.s.musicAt < B.MUSIC_BEAR_MIN;
 }
 
 export function nightEvents(g: Game) {
@@ -345,7 +348,7 @@ export function nightEvents(g: Game) {
     const take = day >= 28 ? 0.4 : 0.25;
     cc.kcal = Math.floor(cc.kcal * (1 - take));
     if (cc.kcal < 500) { g.s.carcass = null; g.log(`Scavengers finished off what was left of the ${cc.kind}.`, 'warn'); }
-    else g.log(`${day >= 28 ? 'Wolves' : 'Scavengers'} worked on the ${cc.kind} in the night. About ${cc.kcal.toLocaleString()} calories are left out there.`, 'warn');
+    else g.log(`${day >= 28 ? 'Wolves' : 'Scavengers'} worked on the ${cc.kind} in the night. About ${num(cc.kcal)} calories are left out there.`, 'warn');
     g.onStructures?.();
   }
   // #117 wild: on the bold bear's (or the wolves') night every camp gets a visit.
@@ -359,11 +362,17 @@ export function nightEvents(g: Game) {
       g.leave('evac', 'A bear came into camp after your food and charged. You hit the SOS button.');
       return;
     }
-    for (const k of ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked', 'fat']) g.s.inv[k] = Math.floor((g.s.inv[k] ?? 0) * 0.35);
     g.s.survivor.morale = Math.max(0, g.s.survivor.morale - 15);
-    g.log('A bear raided your camp in the night and got most of your fresh food. A food cache or salt-curing would keep it safe.', 'bad');
-    g.event('a bear raided camp');
-    g.onPublic?.(`had their camp raided by a bear on day ${day}`);
+    // Drawn by a kill left near camp, it can come when you hold no fresh food yourself: then there's nothing to take.
+    if (perishableKcal(g.s.inv) <= 0) {
+      g.log(`A bear came through camp in the night, drawn by the ${cc ? cc.kind : 'smell'}, nosing through everything. You lay still until it was gone. Keep a kill farther from where you sleep.`, 'bad');
+      g.event('a bear came through camp');
+    } else {
+      for (const k of PERISHABLE) g.s.inv[k] = Math.floor((g.s.inv[k] ?? 0) * 0.35);
+      g.log('A bear raided your camp in the night and got most of your fresh food. A food cache or salt-curing would keep it safe.', 'bad');
+      g.event('a bear raided camp');
+      g.onPublic?.(`had their camp raided by a bear on day ${day}`);
+    }
   }
   // #100: from the lean late season, raiders that leave sign before they take anything (no more
   // pure-luck wolf nights: they come only for what you leave out, and never through a cache).
@@ -385,6 +394,11 @@ function pickWeighted(ws: number[], roll: Roll): number {
  */
 function boldNight(g: Game, kind: 'bear' | 'wolves', cache: boolean, cc = g.s.carcass): boolean {
   const bear = kind === 'bear';
+  // The harmonica keeps a bear off, this one too (wolves don't care).
+  if (bear && musicTonight(g)) {
+    g.log('Something heavy moved round the edge of camp in the night, but it never came in. The music seems to have put it off.', 'warn');
+    return false;
+  }
   if (cache && bearSmell(g, cc) <= 700) {
     g.log(bear ? 'Something heavy circled camp in the night, sniffed at the cache, and moved off.' : 'Wolves circled camp in the night. They found nothing to take and drifted off.', 'warn');
     return false;

@@ -151,7 +151,7 @@ describe('issue #16: field remedies, coals and salt', () => {
     g.s.survivor.cut = 5000;
     for (let i = 0; i < 8; i++) { const a = opt(g, 'wash'); if (a && !a.disabled) a.run(); const p = opt(g, 'pitch-dress'); if (p && !p.disabled) p.run(); }
     expect(g.s.survivor.cut).toBeGreaterThan(1440); // still infected
-    expect(opt(g, 'wash')!.disabled).toMatch(/12 hours/);
+    expect(opt(g, 'wash')!.disabled).toMatch(/twice a day/);
   });
   it('steady field care clears a fresh infection in a few days, one treatment per 12 hours', () => {
     const g = fresh();
@@ -171,12 +171,12 @@ describe('issue #16: field remedies, coals and salt', () => {
     const g = fresh();
     g.s.survivor.cut = 2000;
     opt(g, 'wash')!.run();
-    expect(opt(g, 'wash')!.disabled).toMatch(/12 hours/);
+    expect(opt(g, 'wash')!.disabled).toMatch(/twice a day/);
     expect(opt(g, 'pitch-dress')!.disabled).toBeUndefined();
     opt(g, 'pitch-dress')!.run();
-    expect(opt(g, 'pitch-dress')!.disabled).toMatch(/12 hours/);
+    expect(opt(g, 'pitch-dress')!.disabled).toMatch(/twice a day/);
     g.s.survivor.cut = -1; g.s.burnMin = 1000;
-    expect(opt(g, 'pitch-dress')!.disabled).toMatch(/12 hours/);
+    expect(opt(g, 'pitch-dress')!.disabled).toMatch(/twice a day/);
   });
   it('field care on a fresh cut is a coin flip; the first-aid kit always works', () => {
     let clean = 0, dirty = 0;
@@ -198,7 +198,7 @@ describe('issue #16: field remedies, coals and salt', () => {
     const tea = () => g.actionsHere().find((a) => a.id === 'tea')!;
     tea().run();
     const after = g.s.survivor.illnessMin;
-    expect(tea().disabled).toMatch(/12 hours/);
+    expect(tea().disabled).toMatch(/twice a day/);
     g.s.minute += 720;
     expect(tea().disabled).toBeUndefined();
     expect(after).toBeLessThan(3 * D);

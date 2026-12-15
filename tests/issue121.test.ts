@@ -6,13 +6,13 @@ import { newGame, hashSeed, START_MINUTE, type Input } from '../src/sim/state';
 import { wildEvents, type WildKind } from '../src/sim/wild-days';
 import * as WILD from '../src/sim/wild';
 import { judge, setupOf, type Rules } from '../src/sim/replay';
-import { SERVED_UNTIL } from '../src/sim/version';
+import { SERVED_UNTIL, SIM_VERSION } from '../src/sim/version';
 import { playBot, STRATEGY_KITS } from './bot';
 import * as B from '../src/sim/balance';
 
 const KIT = STRATEGY_KITS.fisher;
 const OPENED = Date.parse('2026-12-15T14:00:00Z'); // after v16 went live, inside v15's grace
-const RULES: Rules = { version: 16, servedUntil: SERVED_UNTIL };
+const RULES: Rules = { version: SIM_VERSION, servedUntil: SERVED_UNTIL };
 
 describe('#121: a wild challenge only holds runs on wild rules', () => {
   // A client that knows nothing of wild challenges (v15 or older) plays the luck-free game.
@@ -24,14 +24,14 @@ describe('#121: a wild challenge only holds runs on wild rules', () => {
   const std = { ...setupOf(s), challenge: 'w-x', opened: OPENED };
 
   it('a run claiming v15 or older in a wild challenge is bad, not a grey "other version" dot', () => {
-    expect(inputs[0]).toEqual(['v', 16]);
+    expect(inputs[0]).toEqual(['v', SIM_VERSION]);
     for (const v of [15, 14, 9, 1]) {
       const j = judge(wild, as(v), claim, RULES);
       expect(j.verdict, `v${v}: ${j.why}`).toBe('bad');
       expect(j.why).toMatch(/wild challenges began with rules v16/);
     }
     // Carried across an update partway (a second marker): still bad if any part claims older rules.
-    const carried: Input[] = [['v', 15], ...inputs.slice(1, 40), ['v', 16], ...inputs.slice(40)];
+    const carried: Input[] = [['v', 15], ...inputs.slice(1, 40), ['v', SIM_VERSION], ...inputs.slice(40)];
     expect(judge(wild, carried, claim, RULES).verdict).toBe('bad');
   });
 
@@ -40,7 +40,7 @@ describe('#121: a wild challenge only holds runs on wild rules', () => {
     expect(judge(std, as(15), claim, RULES).verdict).toBe('old');
   });
 
-  it('wild runs on v16 are judged by their replay as before', () => {
+  it('wild runs on today\'s rules are judged by their replay as before', () => {
     expect(judge(wild, inputs, claim, RULES).verdict).toBe('bad'); // it dodged the luck: the replay meets it
     const w = playBot('wa389', 0, KIT, 40, 'fisher', 0, 'wild');
     const wc = { status: w.game.s.exit!.kind as 'medical', survivedMin: w.game.survivedMinutes(), weightLost: w.game.s.survivor.startWeight - w.game.s.survivor.weight };

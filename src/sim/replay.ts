@@ -27,11 +27,6 @@ export function setupOf(s: GameState): RunSetup {
   return { seedText: s.seedText, slot: s.slot, kit: [...s.kit], name: s.name, challenge: s.challenge, ...(s.mode === 'wild' ? { mode: s.mode } : {}) };
 }
 
-/**
- * Plays a run again from its starting setup and the inputs the player made. The sim is
- * deterministic, so an honest run lands on exactly the same state. A save that was edited
- * by hand, or a client that skipped the rules, ends up somewhere else (or fails to replay).
- */
 /** Fastest tile changes per game minute: 3.2 tiles/s at 1.4 game min/s, and a diagonal crosses an x and a y edge separately (3.2·√2/1.4 ≈ 3.23), plus margin. */
 const TILES_PER_MIN = 3.5;
 const STEP_SLACK = 4, STEP_BANK = 8;
@@ -41,6 +36,11 @@ export function validKit(kit: readonly string[]): boolean {
   return kit.length === KIT_SIZE && new Set(kit).size === KIT_SIZE && kit.every((k) => KIT.some((i) => i.id === k));
 }
 
+/**
+ * Plays a run again from its starting setup and the inputs the player made. The sim is
+ * deterministic, so an honest run lands on exactly the same state. A save that was edited
+ * by hand, or a client that skipped the rules, ends up somewhere else (or fails to replay).
+ */
 export function replay(setup: RunSetup, inputs: readonly Input[]): ReplayResult {
   const st = newGame(setup.seedText, setup.slot, setup.kit, setup.name, setup.challenge ? setup.mode : undefined);
   if (setup.challenge) st.challenge = setup.challenge;

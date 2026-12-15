@@ -140,12 +140,4 @@ export class LocalBackend implements Backend {
     this.listeners.add(onChange);
     return () => { this.listeners.delete(onChange); };
   }
-
-  /** Test helper: add a pretend rival. */
-  addRival(code: string, name: string, survivedMin: number, status: PlayerRow['status'] = 'in') {
-    const db = this.load();
-    const list = (db.players[code] ??= []);
-    list.push({ userId: crypto.randomUUID(), name, slot: freeSlot(list), status, exitReason: status === 'in' ? null : 'Tapped out', survivedMin, weightLost: survivedMin / 1440 * 0.9, fish: 3, updatedAt: Date.now() });
-    this.store(db);
-  }
 }

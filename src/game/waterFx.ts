@@ -95,7 +95,7 @@ export class WaterFx {
 
   /** Which water tiles are round you, and foam along the shore ones. */
   private scan(open: boolean) {
-    const g = this.g, w = g.world;
+    const g = this.g;
     const tx = Math.floor(g.s.x), ty = Math.floor(g.s.y);
     const key = `${tx},${ty},${open}`;
     if (key === this.around) return;

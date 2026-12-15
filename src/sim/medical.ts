@@ -1,9 +1,10 @@
 /** The medics: check-ins, pulls, warnings, the first-aid kit and field medicine. */
-import type { Game, Roll } from './game';
+import type { Game } from './game';
 import * as B from './balance';
 import { sunTimes } from './climate';
 import { hash2 } from './rng';
 import type { Action } from './state';
+import { laterWords } from './data';
 
 /** #99: a salt for the hour the medics come, so it shares no stream with anything else. */
 const CHECKIN_SALT = 0x0c4ec1;
@@ -104,18 +105,18 @@ export function callCheckin(g: Game) {
   if (!s.pendingCheckinDay && (s.nextCheckinDay ?? 0) > g.day + 1) s.pendingCheckinDay = g.day + 1;
 }
 
-  /** Field medicine for when the first-aid kit runs out (issue #12). Slower and less sure than the kit. */
 /** Field remedies can each be used once per 12 game hours (issue #16). Returns why not, or undefined. */
 export function remedyWait(g: Game, id: string): string | undefined {
   const last = g.s.remedyAt?.[id];
   if (last === undefined) return undefined;
   const left = last + B.REMEDY_COOLDOWN - g.s.minute;
-  return left > 0 ? `Once every 12 hours. Again in ${Math.ceil(left / 60)} h` : undefined;
+  return left > 0 ? `Only twice a day. Try again ${laterWords(left)}` : undefined;
 }
 export function usedRemedy(g: Game, id: string) {
   (g.s.remedyAt ??= {})[id] = g.s.minute;
 }
 
+/** Field medicine for when the first-aid kit runs out (issue #12). Slower and less sure than the kit. */
 export function remedyOptions(g: Game): Action[] {
   const v = g.s.survivor;
   const out: Action[] = [];

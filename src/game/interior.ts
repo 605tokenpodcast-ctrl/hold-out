@@ -116,9 +116,7 @@ export class InteriorScene extends Phaser.Scene {
   private flameAcc = 0;
   private key = '';
   private light!: Phaser.Textures.CanvasTexture;
-  private lightImg!: Phaser.GameObjects.Image;
   private win: Phaser.Textures.CanvasTexture | null = null;
-  private winImg: Phaser.GameObjects.Image | null = null;
   private flakes: { x: number; y: number; z: number }[] = [];
   private t = 0;
   private smoke: Phaser.GameObjects.Particles.ParticleEmitter | null = null;
@@ -141,7 +139,7 @@ export class InteriorScene extends Phaser.Scene {
     this.kind = data.shelter.type as Kind;
     this.L = LAYOUTS[this.kind];
     this.key = '';
-    this.fire = null; this.glow = null; this.smoke = null; this.win = null; this.winImg = null;
+    this.fire = null; this.glow = null; this.smoke = null; this.win = null;
     this.damp = data.world.game2.groundDamp(data.shelter);
     this.frostImgs = []; this.drips = []; this.haze = [];
   }
@@ -181,12 +179,12 @@ export class InteriorScene extends Phaser.Scene {
       const k = 'int_window';
       if (this.textures.exists(k)) this.textures.remove(k);
       this.win = this.textures.createCanvas(k, L.window.w * 4, L.window.h * 4)!;
-      this.winImg = stand(this.add.image(L.window.x, this.ry(L.window.y), k).setOrigin(0, 0), 0.25).setDepth(1);
+      stand(this.add.image(L.window.x, this.ry(L.window.y), k).setOrigin(0, 0), 0.25).setDepth(1);
     }
     // Light: a soft map multiplied over the room (half a room unit per texel).
     if (this.textures.exists('int_light')) this.textures.remove('int_light');
     this.light = this.textures.createCanvas('int_light', Math.ceil(L.w / 2), Math.ceil(this.ry(L.h) / 2))!;
-    this.lightImg = this.add.image(0, 0, 'int_light').setOrigin(0, 0).setScale(2).setDepth(5000).setBlendMode(Phaser.BlendModes.MULTIPLY);
+    this.add.image(0, 0, 'int_light').setOrigin(0, 0).setScale(2).setDepth(5000).setBlendMode(Phaser.BlendModes.MULTIPLY);
     // You come in through the door.
     this.pos = { x: (L.door.x0 + L.door.x1) / 2, y: L.floor.y1 - 2 };
     this.facing = 'up';

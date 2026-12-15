@@ -380,7 +380,7 @@ export class Critters {
     for (let i = s.log.length - 1; i >= 0; i--) {
       const l = s.log[i];
       if (s.minute - l.minute > 1440) break;
-      if (/^A bear raided your camp/.test(l.text)) { e = l; break; }
+      if (/^A bear (raided your camp|came through camp)/.test(l.text)) { e = l; break; }
     }
     if (!e) return null;
     let best = null, bd = 40;

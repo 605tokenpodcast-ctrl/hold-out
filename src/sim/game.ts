@@ -5,7 +5,7 @@ import {
 import { World, WorldObject, Tile, isWater, exposureOf, dampOf } from './world';
 import { revealChunks } from './sight';
 import { longNightDrain, longNightLine } from './nights';
-import { RESOURCES, SHELTER_TYPES, recipe } from './data';
+import { RESOURCES, SHELTER_TYPES, recipe, num } from './data';
 
 import {
   SAVE_VERSION, START_MINUTE, STOMACH_MAX, KCAL_PER_LB, FOG_CHUNK, fillDefaults, migrateSave, newGame, hashSeed, worldFor,
@@ -324,7 +324,6 @@ export class Game {
     return () => hash2(base, i++) / 4294967296;
   }
   tracksIn(...a: Rest<typeof WILDLIFE.tracksIn>): boolean { return WILDLIFE.tracksIn(this, ...a); }
-  /** Rough odds in words. */
 
   survivedMinutes(): number {
     return (this.s.exit ? this.s.exit.minute : this.s.minute) - START_MINUTE;
@@ -672,7 +671,7 @@ export class Game {
     const ev = s.dayFlags.events.length ? ` ${capitalize(s.dayFlags.events.join(', '))}.` : '';
     s.journal.push({
       day: prev,
-      text: `Ate ${Math.round(s.dayFlags.kcalEaten).toLocaleString()} calories.${ev} ${bodyWords(lost / v.startWeight)} ${spiritWords(v.morale)}`,
+      text: `Ate ${num(Math.round(s.dayFlags.kcalEaten))} calories.${ev} ${bodyWords(lost / v.startWeight)} ${spiritWords(v.morale)}`,
     });
     s.yesterdayKcal = s.dayFlags.kcalEaten;
     // #40: a day of plenty with too little fat is a lean day; a fatty day undoes two.
@@ -708,7 +707,10 @@ export class Game {
       const soaked = damp >= 1;
       st.wear = Math.min(100, before + (snow ? B.WEAR_SNOW * (st.tarped ? B.TARP_SNOW_WEAR : 1) : B.WEAR_DAY) * (st.type === 'cabin' ? 0.7 : 1) * (soaked ? 1 + B.SITE_DAMP_WEAR : 1));
       if (before < 40 && st.wear >= 40) {
-        this.log(`Snow is piling on your ${recipe(st.type).name.toLowerCase()} and drafts are getting through the gaps. Clear it and re-chink with moss.`, 'warn');
+        const nm = recipe(st.type).name.toLowerCase();
+        // Before the snow stays, it's the chinking working loose that lets the drafts in.
+        this.log(snow || snowCover(day) > 0 ? `Snow is piling on your ${nm} and drafts are getting through the gaps. Clear it and re-chink with moss.`
+          : `The moss chinking is working loose from your ${nm} and drafts are getting through the gaps. Re-chink it with moss.`, 'warn');
         const felt = (st.felt ??= []);
         if (soaked && !felt.includes('rot')) { felt.push('rot'); this.log('The moss in the lowest gaps is black and sodden: the wet ground is wicking up into the walls.', 'warn'); }
       }
@@ -721,9 +723,9 @@ export class Game {
       }
     }
     // Phase changes.
-    if (day === 11) this.log('Snow on the ground this morning. The berries are finished soon.', 'warn');
+    if (day === 11) this.log('The first snow is in the air this morning. From now on it will start to stay on the ground, and the berries are nearly finished.', 'warn');
     if (day === 19) this.log('Skim ice along the shore this morning. The lake will freeze over in a few days. Stock up on fish: under the ice you\'ll need a hole chopped right above your net to keep working it.', 'warn');
-    if (day === 22) this.log('Ice is forming on the lake. It is thin and dangerous for a few days. A net set in deep water may keep fishing for a day or two, and with an axe you could chop a hole from the shore.', 'warn');
+    if (day === 22) this.log('Ice is forming on the lake. It is thin and dangerous for a few days. A net set in deep water may keep fishing for a day or two, and with an axe or hatchet you could chop a hole from the shore.', 'warn');
     if (day === 27) this.log('The lake ice is thick enough to walk on now. Cut a hole to ice fish.', 'good');
     if (day === 31) this.log('Deep winter has arrived.', 'warn');
     // Loneliness milestones.
@@ -918,12 +920,12 @@ export class Game {
     }
   }
 
-  /** Wraps an action so time passes before its effect. */
   /** Minutes of game time still allowed right now, or Infinity. */
   timeLeft(): number {
     return this.maxMinute === null ? Infinity : Math.max(0, this.maxMinute - this.s.minute);
   }
 
+  /** Wraps an action so time passes before its effect. */
   act(id: string, label: string, base: number, activity: number, effect: () => void, disabled?: string): Action {
     const minutes = this.dur(base);
     if (!disabled && minutes > this.timeLeft()) disabled = 'Not enough time left in the challenge';
@@ -1075,7 +1077,7 @@ export class Game {
         // #45: the roll uses the odds on the label (the light you set out in), not the light three hours later.
         out.push(this.act('hunt', `Hunt with the bow${notes ? ` (${notes})` : ''}`, 180, 2, () => this.hunt('bow', h), blizzard));
       }
-      // The slingshot: a quick hour after grouse and squirrels, easy to fit between chores.
+      // The slingshot: a quick hour after grouse (ptarmigan in winter), easy to fit between chores.
       if (this.has('slingshot')) {
         const h = this.huntOdds('sling');
         const notes = [h.light, h.noisy ? 'you\'ve been noisy' : ''].filter(Boolean).join(', ');
@@ -1085,13 +1087,13 @@ export class Game {
     // A kill too big to carry in one go.
     const cc = this.s.carcass;
     if (cc && Math.hypot(cc.x + 0.5 - this.s.x, cc.y + 0.5 - this.s.y) <= 2) {
-      out.push(this.act('haul', `Butcher and pack out meat from the ${cc.kind} (${cc.kcal.toLocaleString()} cal left)`, 60, 3, () => {
+      out.push(this.act('haul', `Butcher and pack out meat from the ${cc.kind} (${num(cc.kcal)} cal left)`, 60, 3, () => {
         const c2 = this.s.carcass;
         if (!c2) return;
         const k = Math.min(B.CARRY_KCAL, c2.kcal);
         c2.kcal -= k;
         this.gainGame(c2.kind, k);
-        this.log(c2.kcal > 0 ? `Packed ${k.toLocaleString()} calories of meat. About ${c2.kcal.toLocaleString()} are still out here.` : `Packed the last ${k.toLocaleString()} calories of the ${c2.kind}.`, 'good');
+        this.log(c2.kcal > 0 ? `Packed ${num(k)} calories of meat. About ${num(c2.kcal)} are still out here.` : `Packed the last ${num(k)} calories of the ${c2.kind}.`, 'good');
         if (c2.kcal <= 0) this.s.carcass = null;
         this.onStructures?.();
       }));
@@ -1329,7 +1331,6 @@ export class Game {
     };
   }
 
-  /** Rough calories you will burn over the next n minutes at rest. */
   /** Vitamin C in (#39), capped at 100; a stage you climb out of can warn you again later. */
   vitamin(n: number) {
     const v = this.s.survivor;
@@ -1372,6 +1373,7 @@ export class Game {
     return 1 - Math.min(B.ADAPT_MAX, B.ADAPT_RATE * Math.max(0, (v.startWeight - v.weight) / v.startWeight));
   }
 
+  /** Rough calories you will burn over the next n minutes (asleep by default). */
   burnEstimate(minutes: number, sleeping = true): number {
     const feels = this.feelsLike(sleeping).temp;
     let burn = B.BURN_PER_ACTIVITY * this.adapted() * (sleeping ? B.SLEEP_BURN : 1.1);

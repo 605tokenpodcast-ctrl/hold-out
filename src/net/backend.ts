@@ -247,8 +247,3 @@ export function decideWinners(players: PlayerRow[], now: number, startsAt: numbe
   if (still.length === 1 && tops.length === 1 && still[0].userId === top.userId) return tops;
   return [];
 }
-
-/** Has this player won (or co-won)? */
-export function isLastStanding(me: PlayerRow, players: PlayerRow[], now = Date.now(), startsAt = 0, endsAt = Infinity): boolean {
-  return decideWinners(players, now, startsAt, endsAt).some((p) => p.userId === me.userId);
-}

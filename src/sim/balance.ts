@@ -1,6 +1,7 @@
 /**
  * Balance knobs in one place. Per-minute rates unless noted.
- * After changing these, run `npx vitest run tests/balance.test.ts` (target: tireless bot 25-45 days, mixed exits).
+ * After changing these, run tests/strategies.test.ts (owner's band: the careless bots average 30-55 days),
+ * tests/expert.test.ts (expert bots 60-85 days a style) and tests/balance.test.ts.
  */
 
 // Morale

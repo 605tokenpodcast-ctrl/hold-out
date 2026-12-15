@@ -1,8 +1,8 @@
 /** Building and crafting: structures, storms, recipes and their actions. */
-import type { Game, Roll } from './game';
+import type { Game } from './game';
 import * as B from './balance';
 import { Tile, exposureOf, dampOf, type WorldObject } from './world';
-import { RECIPES, RESOURCES, SHELTER_TYPES, recipe } from './data';
+import { RECIPES, RESOURCES, SHELTER_TYPES, recipe, num } from './data';
 import type { Structure, Action } from './state';
 import { windChill, type Weather } from './climate';
 import { hash2 } from './rng';
@@ -221,10 +221,10 @@ export function finishBuild(g: Game, st: Structure) {
   g.onStructures?.();
 }
 
-  /** Build options at the player's spot. */
 /** Short shelter names for labels and the HUD. */
 export const SHELTER_SHORT: Record<string, string> = { leanto: 'lean-to', debris: 'debris hut', aframe: 'A-frame', cabin: 'cabin' };
 
+/** Build options at the player's spot. */
 export function buildOptions(g: Game): Action[] {
   return RECIPES.map((r) => {
     const why = g.buildBlocker(r);
@@ -377,7 +377,7 @@ export function saltOption(g: Game): Action[] {
   if (!g.has('salt')) return [];
   const fresh = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + g.count(k), 0);
   const batch = Math.min(fresh, B.SALT_BATCH);
-  return [g.act('salt', `Salt-cure fish and meat (${batch.toLocaleString()} cal; ${g.s.gear.salt} batch${g.s.gear.salt === 1 ? '' : 'es'} of salt left)`, 60, 1.2, () => {
+  return [g.act('salt', `Salt-cure fish and meat (${num(batch)} cal; ${g.s.gear.salt} batch${g.s.gear.salt === 1 ? '' : 'es'} of salt left)`, 60, 1.2, () => {
     let room = B.SALT_BATCH, done = 0;
     for (const k of ['meat_raw', 'fish_raw', 'meat_cooked', 'fish_cooked']) {
       const n = Math.min(room, g.count(k));
@@ -385,6 +385,6 @@ export function saltOption(g: Game): Action[] {
     }
     g.s.inv.salted = (g.s.inv.salted ?? 0) + done;
     g.s.gear.salt--;
-    g.log(`Salt-cured ${done.toLocaleString()} calories. It will keep, and it's safe to eat cold.${g.s.gear.salt ? '' : ' That was the last of the salt.'}`, 'good');
+    g.log(`Salt-cured ${num(done)} calories. It will keep, and it's safe to eat cold.${g.s.gear.salt ? '' : ' That was the last of the salt.'}`, 'good');
   }, g.s.gear.salt <= 0 ? 'Out of salt' : fresh < 100 ? 'Nothing fresh to cure' : undefined)];
 }

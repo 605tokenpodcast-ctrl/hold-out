@@ -1,9 +1,10 @@
 /** Fire: lighting, cooking, boiling, smoking and evenings by the fire. */
-import type { Game, Roll } from './game';
+import type { Game } from './game';
 import * as B from './balance';
 import * as MEDICAL from './medical';
 import { iceState, snowCover } from './climate';
 import type { Structure, Action } from './state';
+import { num } from './data';
 
   /** Light a fire: matches almost never fail; the ferro rod struggles in wet and wind (issue #12). */
 export function strike(g: Game): boolean {
@@ -53,7 +54,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
     const perK = (g.has('pan') ? 8 : 15) * slow;
     const kcal = Math.min(rawFish + rawMeat, coals ? Math.floor((heat / perK) * 1000) : Infinity);
     const mins = Math.min(heat, Math.max(10, Math.round((kcal / 1000) * perK)));
-    const part = kcal < rawFish + rawMeat ? ` (${kcal.toLocaleString()} of ${(rawFish + rawMeat).toLocaleString()} cal)` : ` (${kcal.toLocaleString()} cal)`;
+    const part = kcal < rawFish + rawMeat ? ` (${num(kcal)} of ${num(rawFish + rawMeat)} cal)` : ` (${num(kcal)} cal)`;
     out.push(g.act('cook', `Cook fish and meat${on}${part}`, mins, 1.2, () => {
       // Read what is left now: food can spoil or be stolen while it cooks. Fish first, then meat, up to the batch.
       const bonus = g.has('pot') ? 1.1 : 1;
@@ -64,7 +65,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
       g.gain('fish_cooked', Math.round(fishNow * bonus));
       g.gain('meat_cooked', Math.round(meatNow * bonus));
       g.comfort('cook', g.has('pan') ? 4 : 2);
-      g.log(`Cooked ${(fishNow + meatNow).toLocaleString()} calories of food${bonus > 1 ? ' into a stew' : ''}.`, 'good');
+      g.log(`Cooked ${num(fishNow + meatNow)} calories of food${bonus > 1 ? ' into a stew' : ''}.`, 'good');
     }, coals && (heat < 10 || kcal <= 0) ? 'Not enough heat left in the coals' : undefined));
   }
   if (g.count('flour') > 0) {
@@ -122,7 +123,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
   const smokeable = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + g.count(k), 0);
   if (rack && smokeable > 0) {
     const batch = Math.min(smokeable, B.SMOKE_BATCH);
-    out.push(g.act('smoke', `Smoke a batch on the rack (${batch.toLocaleString()} of ${smokeable.toLocaleString()} cal)`, 240, 1.2, () => {
+    out.push(g.act('smoke', `Smoke a batch on the rack (${num(batch)} of ${num(smokeable)} cal)`, 240, 1.2, () => {
       // The rack holds one batch: fish first, then meat, cooked before raw.
       let room = B.SMOKE_BATCH, fish = 0, meat = 0;
       for (const k of ['fish_cooked', 'fish_raw', 'meat_cooked', 'meat_raw']) {
@@ -134,7 +135,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
       g.s.inv.fish_dried = (g.s.inv.fish_dried ?? 0) + Math.round(fish * 0.9);
       g.s.inv.meat_dried = (g.s.inv.meat_dried ?? 0) + Math.round(meat * 0.9);
       const left = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + g.count(k), 0);
-      g.log(`Smoked ${(fish + meat).toLocaleString()} calories. It will keep through the winter.${left ? ` ${left.toLocaleString()} still to do.` : ''}`, 'good');
+      g.log(`Smoked ${num(fish + meat)} calories. It will keep through the winter.${left ? ` ${num(left)} still to do.` : ''}`, 'good');
     }));
   }
   // The harmonica needs a fire to play by. Its noise keeps the bear off tonight, and spooks the game nearby.
@@ -143,7 +144,11 @@ export function fireActions(g: Game, st: Structure): Action[] {
       g.s.dayFlags.used.push('harmonica'); g.comfort('harmonica', 8);
       g.s.musicAt = g.s.minute;
       g.s.noiseUntil = Math.max(g.s.noiseUntil ?? 0, g.s.minute + B.MUSIC_NOISE);
-      g.log('You play every song you know twice. Nothing big will come near camp tonight, but the game nearby has gone quiet.', 'good');
+      // The bear comes at 2 AM (nightEvents): say what the music does only if it still carries that far
+      // (at 2 AM itself tonight's check has just gone by while you played).
+      const toNight = (120 - (g.s.minute % 1440) + 1440) % 1440;
+      g.log(toNight > 0 && toNight < B.MUSIC_BEAR_MIN ? 'You play every song you know twice. No bear will come near camp tonight, but the game nearby has gone quiet.'
+        : 'You play every song you know twice. It lifts your spirits, but the game nearby has gone quiet. Played in the evening, it would keep a bear off for the night.', 'good');
     }));
   }
   return out;

@@ -53,7 +53,7 @@ describe('#39 vitamin C', () => {
     const tea = () => g.actionsHere().find((a) => a.id === 'tea-c')!;
     tea().run();
     expect(g.s.survivor.vitC).toBe(50);
-    expect(tea().disabled).toMatch(/Once every 12 hours/);
+    expect(tea().disabled).toMatch(/Only twice a day/);
     g.s.minute += B.REMEDY_COOLDOWN;
     g.s.survivor.vitC = 95;
     tea().run();
@@ -70,7 +70,7 @@ describe('#39 vitamin C', () => {
     const chew = () => g.actionsHere().find((a) => a.id === 'chew')!;
     chew().run();
     expect(g.s.survivor.vitC).toBe(20 + B.VITC_CHEW);
-    expect(chew().disabled).toMatch(/Once every 12 hours/);
+    expect(chew().disabled).toMatch(/Only twice a day/);
     // Twice a day beats the drain of 1.6 a day many times over.
     expect(2 * B.VITC_CHEW).toBeGreaterThan(B.VITC_DRAIN * 5);
   });

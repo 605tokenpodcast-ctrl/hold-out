@@ -15,7 +15,7 @@ export class RadioFx {
   private next = 0;
 
   /** `up`: how much a camera foreshortens up and down undone, for the tilted view (#86). */
-  constructor(private scene: Phaser.Scene, private up = 1) {
+  constructor(scene: Phaser.Scene, private up = 1) {
     this.led = scene.add.image(0, 0, 'led').setScale(1.6 / 2 / OBJ_ART, (1.6 / 2 / OBJ_ART) * up).setTint(0x7dff8a).setBlendMode(Phaser.BlendModes.ADD).setVisible(false);
     for (let i = 0; i < 6; i++) this.specks.push(scene.add.image(0, 0, 'static').setScale(1 / OBJ_ART, up / OBJ_ART).setVisible(false));
   }

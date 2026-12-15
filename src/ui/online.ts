@@ -1,6 +1,6 @@
 import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, DEADLINE_REASON, decideWinners, isOut, rank, serverSave } from '../net/backend';
 import type { GameState, Input } from '../sim/state';
-import { Game, START_MINUTE } from '../sim/game';
+import { Game } from '../sim/game';
 import { dayOf } from '../sim/climate';
 import { badge, checkRun } from './verify';
 
@@ -182,8 +182,10 @@ export class ChallengeSession {
     };
   }
 
-  /** Send progress when it changed (at most every 20 s), plus a heartbeat. Forced on exits and when the page hides. */
-  /** Returns false if the progress report didn't reach the server (or was skipped). */
+  /**
+   * Send progress when it changed (at most every 20 s), plus a heartbeat. Forced on exits and when the page hides.
+   * Returns false if the progress report didn't reach the server (or was skipped).
+   */
   async report(force = false): Promise<boolean> {
     const now = Date.now();
     if (!force && now - this.lastReport < 20000) return false;

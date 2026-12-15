@@ -33,7 +33,7 @@ const ITEMS: KitEntry[] = [
   { id: 'net', name: 'Gill net', category: 'Food getting', pro: 'Set it in open water and it fishes while you do other things. Check it daily.', con: 'A storm can rip it away. Under the ice it fishes half as well, and only through a hole you chop right above it.' },
   { id: 'bow', name: 'Bow and arrows', category: 'Food getting', pro: 'The only way to take a deer or moose: follow fresh tracks at dawn or dusk. Grouse and ptarmigan too.', con: 'Long, tiring 3 h stalks, and big game is rare.' },
   { id: 'snare', name: 'Snare wire', category: 'Food getting', pro: 'Wire for 8 snares (up to 6 set at once) for rabbits, squirrels and, in winter, snowshoe hares. Set them in cover, bait them, and they catch while you do other things.', con: 'A round of checks every day, and a wolf or something big can wreck a snare, wire and all.' },
-  { id: 'slingshot', name: 'Slingshot', category: 'Food getting', pro: 'Quick 1 h hunts for grouse and squirrels, easy to fit between chores.', con: 'Small game only, and a poorer shot than the bow.' },
+  { id: 'slingshot', name: 'Slingshot', category: 'Food getting', pro: 'Quick 1 h hunts for grouse (ptarmigan in winter) near camp, easy to fit between chores.', con: 'Small game only, and a poorer shot than the bow.' },
 
   { id: 'tarp', name: 'Tarp', category: 'Shelter', pro: 'A quick lean-to (45 min, +12 °F) that keeps the rain off. Later, stretch it over an A-frame or debris hut roof: it holds the fire\'s heat twice as long and sheds snow.', con: 'A bad storm can shred it.' },
   { id: 'paracord', name: 'Paracord', category: 'Shelter', pro: 'Cordage for racks, caches, lashings and net repairs: cut 3 in 5 min, whenever you need it.', con: '24 cordage in all, less than the rope.' },
@@ -50,7 +50,7 @@ const ITEMS: KitEntry[] = [
   { id: 'salt', name: 'Salt', category: 'Food', pro: 'Enough to salt-cure 8 batches of fish or meat: cured food never spoils, is safe to eat cold and doesn\'t draw the bear. Fresh food also keeps twice as long.', con: 'No calories of its own: only pays off if you catch a lot.' },
   { id: 'bars', name: 'Energy bars', category: 'Food', pro: '3,000 calories, sealed in foil so mice never get them. Quick sugar: eating one when you\'re chilled warms you up.', con: 'The fewest calories of the kit food.' },
 
-  { id: 'harmonica', name: 'Harmonica', category: 'Comfort', pro: 'Play by the fire for 30 min, once a day, to lift morale. The music keeps the bear away that night.', con: 'Needs a fire, and the noise spooks game nearby for 2 hours.' },
+  { id: 'harmonica', name: 'Harmonica', category: 'Comfort', pro: 'Play by the fire for 30 min, once a day, to lift morale. Played in the evening, the music keeps a bear away that night.', con: 'Needs a fire, and the noise spooks game nearby for 2 hours.' },
   { id: 'journal', name: 'Journal and pencil', category: 'Comfort', pro: 'Write in your shelter each evening to lift morale. Its lift wears thin far more slowly than the others.', con: 'A smaller lift, and only in your shelter after 4 PM.' },
   { id: 'cards', name: 'Deck of cards', category: 'Comfort', pro: 'Solitaire once a day lifts morale, anywhere you have a shelter or a fire: good for storm days.', con: 'The lift wears thin as the days go by.' },
 ];
@@ -60,8 +60,29 @@ export const KIT: KitItem[] = ITEMS.map((k) => ({ ...k, desc: `${k.pro} ${k.con}
 export const KIT_SIZE = 10;
 export const ISSUED = ['Clothing layers', 'First-aid kit', 'Ferro rod', 'Headlamp', 'Satellite radio', 'Camera'];
 
-export function kitItem(id: string): KitItem | undefined {
-  return KIT.find((k) => k.id === id);
+/**
+ * A number with thousands commas, written the same on every device. Replays find an action by its
+ * label, so a label must not follow the phone's language: German writes 1.234 where English writes 1,234.
+ */
+export function num(n: number): string {
+  return n.toLocaleString('en-US');
+}
+
+/** #84: how long until you can do something again, in words: never a count of hours. */
+export function laterWords(min: number): string {
+  if (min <= 90) return 'soon';
+  if (min <= 300) return 'in a few hours';
+  if (min <= 540) return 'in several hours';
+  return 'in half a day';
+}
+
+/** #84: how long ago a line was set, in words. */
+export function agoWords(min: number): string {
+  if (min < 60) return 'just set';
+  if (min <= 150) return 'set an hour or two ago';
+  if (min <= 360) return 'set a few hours ago';
+  if (min <= 900) return 'set half a day ago';
+  return 'set a day or more ago';
 }
 
 /** Inventory resources and food. Food entries are counted in calories. */

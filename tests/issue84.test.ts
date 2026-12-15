@@ -164,8 +164,11 @@ describe('#84 words, not numbers', () => {
         expect(e.text, e.text).not.toMatch(/\d+% (of your|we pull)/);
       }
       for (const j of g.s.journal) expect(j.text, j.text).not.toMatch(/Weight \d|down \d|Morale \d/);
-      for (const a of [...g.actionsHere(), ...g.craftOptions()]) {
+      for (const a of [...g.actionsHere(), ...g.craftOptions(), ...g.buildOptions()]) {
         if (/^(fuel-|bank|wait|sleep)/.test(a.id)) expect(a.label, a.label).not.toMatch(/\d+ ?(h|hours?|min)\b|\(\+/);
+        // Audit (Dec 15): no label, and no "not yet" reason, counts hours or minutes.
+        expect(a.label, a.label).not.toMatch(/\d+ ?(h|hours?|min)\b/);
+        if (a.disabled) expect(a.disabled, a.disabled).not.toMatch(/\d+ ?(h|hours?|min)\b/);
       }
     }
   }, 60_000);
