@@ -10,6 +10,9 @@
  */
 export const SIM_VERSION = 16;
 
+/** #117/#121: wild challenges began with these rules. An older client plays them luck-free, so a wild challenge can't hold its run. */
+export const WILD_SINCE = 16;
+
 /** Allowance for a tab left open across an update. */
 const GRACE = 2 * 86_400_000;
 

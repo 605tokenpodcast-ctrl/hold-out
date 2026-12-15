@@ -1412,8 +1412,8 @@ export class WorldScene extends Phaser.Scene {
     const box = (img: Phaser.GameObjects.Image, item: C, tree = false) => {
       if (!img.active || !img.visible) return;
       const b = img.getBounds();
-      // A tree faded out of your way (#87) is see-through: what's behind it comes first.
-      cands.push({ item, x0: b.x, y0: b.y, x1: b.right, y1: b.bottom, depth: img.alpha < 0.6 ? img.depth - 1e7 : img.depth, tree, opaque: (p) => this.solidAt(img, p) });
+      // A tree faded out of your way (#87) is see-through: what's behind it comes first (#120).
+      cands.push({ item, x0: b.x, y0: b.y, x1: b.right, y1: b.bottom, depth: img.depth, tree, faded: img.alpha < 0.6, opaque: (p) => this.solidAt(img, p) });
     };
     // You, first of all (even half hidden behind a tree, your outline shows).
     const pb = this.player.getBounds();

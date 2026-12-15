@@ -115,6 +115,8 @@ export interface Cand<T> {
   item: T; x0: number; y0: number; x1: number; y1: number; depth: number; tree?: boolean;
   /** Is the sprite drawn (not see-through) at this world point? Undefined if it can't tell. */
   opaque?: (p: Pt) => boolean | undefined;
+  /** A tree faded out of your way (#87): see-through, so it's picked only when nothing else is there (#120). */
+  faded?: boolean;
 }
 
 /**
@@ -122,22 +124,25 @@ export interface Cand<T> {
  * there under the finger: a gap in a front tree's crown lets the tap through to the trunk behind.
  * Failing that, the front-most whose (slightly trimmed) box holds the point, with small things given
  * a finger-sized box round their foot. The finger is sized across and down separately (the view is
- * squashed top to bottom), in world units.
+ * squashed top to bottom), in world units. A faded tree (#87) comes only after all of that (#120):
+ * you see through it to the fire or snare behind, so its solid needles mustn't take the tap.
  */
 export function pickSprite<T>(cands: Cand<T>[], p: Pt, finger: number | Finger): T | null {
   const f = typeof finger === 'number' ? { x: finger, y: finger } : finger;
-  let solid: { item: T; depth: number } | null = null, best: { item: T; depth: number } | null = null;
+  type Hit = { item: T; depth: number } | null;
+  const front = (h: Hit, c: Cand<T>): Hit => (!h || c.depth > h.depth ? { item: c.item, depth: c.depth } : h);
+  let solid: Hit = null, best: Hit = null, ghostSolid: Hit = null, ghost: Hit = null;
   for (const c of cands) {
-    if (p.x >= c.x0 && p.x <= c.x1 && p.y >= c.y0 && p.y <= c.y1 && c.opaque?.(p) && (!solid || c.depth > solid.depth)) solid = { item: c.item, depth: c.depth };
+    if (p.x >= c.x0 && p.x <= c.x1 && p.y >= c.y0 && p.y <= c.y1 && c.opaque?.(p)) { if (c.faded) ghostSolid = front(ghostSolid, c); else solid = front(solid, c); }
     let { x0, x1, y0, y1 } = c;
     // Tree crowns are wide and airy: only their middle counts, so a tap beside one hits the ground.
     if (c.tree) { const cx = (x0 + x1) / 2, hw = (x1 - x0) * 0.32; x0 = cx - hw; x1 = cx + hw; }
     if (x1 - x0 < f.x) { const cx = (x0 + x1) / 2; x0 = cx - f.x / 2; x1 = cx + f.x / 2; }
     if (y1 - y0 < f.y) y0 = y1 - f.y;
     if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1 + f.y * 0.25) continue;
-    if (!best || c.depth > best.depth) best = { item: c.item, depth: c.depth };
+    if (c.faded) ghost = front(ghost, c); else best = front(best, c);
   }
-  return (solid ?? best)?.item ?? null;
+  return (solid ?? best ?? ghostSolid ?? ghost)?.item ?? null;
 }
 
 /**

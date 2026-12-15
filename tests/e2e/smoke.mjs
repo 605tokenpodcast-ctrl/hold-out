@@ -73,6 +73,19 @@ async function wildCheck(page, where) {
 }
 
 async function tapChecks(page, vp, where, key, clientOf, tapAt) {
+  /** Waits till the camera has stopped: 3 or more frames that move it under 0.3 px (a slow frame can't pass for a still one). */
+  const settled = async () => {
+    const read = () => page.evaluate(() => { const sc = window.holdout.scene, w = sc.cameras.main.worldView; return { x: w.x, y: w.y, f: sc.game.loop.frame }; });
+    let last = await read();
+    for (let i = 0; i < 80; i++) {
+      await page.waitForTimeout(100);
+      const v = await read();
+      if (v.f - last.f < 3) continue;
+      if (Math.abs(v.x - last.x) < 0.3 && Math.abs(v.y - last.y) < 0.3) return true;
+      last = v;
+    }
+    return false;
+  };
   const panelOf = () => page.evaluate(() => { const p = document.querySelector('#panel'); return p && !p.classList.contains('hidden') ? { cls: p.className, t: p.querySelector('h3')?.textContent ?? '', items: [...p.querySelectorAll('.mi .l')].map((x) => x.textContent) } : null; });
   await page.evaluate(() => { const g = window.holdout.game; g.s.minute = Math.floor(g.s.minute / 1440) * 1440 + 11 * 60; });
   await page.waitForTimeout(300);
@@ -230,7 +243,9 @@ async function tapChecks(page, vp, where, key, clientOf, tapAt) {
     // Stand between them, nearer the first.
     g.s.x = x + k + 1.3; g.s.y = y + 0.5;
   });
-  await page.waitForTimeout(900);
+  // (#120: the camera eases after the jump, 0.15 a frame; a fixed wait let it drift onto you or a tree.)
+  await page.waitForTimeout(300);
+  await settled();
   const far = await page.evaluate(() => { const b = window.holdout.scene.structById.get(9912).getBounds(); return { x: b.centerX, y: b.y + b.height * 0.5 }; });
   await tapAt(await clientOf(far.x, far.y));
   const fireMenu = await until(page, () => { const p = document.querySelector('#panel'); return p && !p.classList.contains('hidden') ? p.querySelector('h3')?.textContent : null; }, null, 6000);

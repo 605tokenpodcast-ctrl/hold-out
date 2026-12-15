@@ -395,10 +395,19 @@ function boldNight(g: Game, kind: 'bear' | 'wolves', cache: boolean, cc = g.s.ca
       : 'Emergency evacuation: the wolves came into camp in the night, and one went for you. You hit the SOS button.');
     return true;
   }
-  for (const k of PERISHABLE) g.s.inv[k] = Math.floor((g.s.inv[k] ?? 0) * 0.35);
+  // The fright costs the same either way; only what it says depends on what there was to take (#121).
   g.s.survivor.morale = Math.max(0, g.s.survivor.morale - 15);
+  if (perishableKcal(g.s.inv) <= 0) {
+    g.log(bear ? 'A bear came through camp in the night, nosing through everything. You lay still until it was gone.'
+      : 'Wolves came right into camp in the night, nosing through everything. You lay still until they were gone.', 'bad');
+    g.event(bear ? 'a bear came through camp' : 'wolves came through camp');
+    return false;
+  }
+  for (const k of PERISHABLE) g.s.inv[k] = Math.floor((g.s.inv[k] ?? 0) * 0.35);
   g.log(bear ? 'A bear came through camp in the night and got most of your fresh food. It didn\'t care about the fire.' : 'Wolves came right into camp in the night and got most of your fresh food.', 'bad');
   g.event(bear ? 'a bear raided camp' : 'wolves raided camp');
+  // The challenge feed hears of it, as it hears of any raid.
+  g.onPublic?.(`had their camp raided by ${bear ? 'a bear' : 'wolves'} on day ${g.day}`);
   return false;
 }
 

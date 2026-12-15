@@ -81,6 +81,24 @@ describe('tap to act: what you meant', () => {
     expect(pickSprite([rock], { x: 60, y: 50 }, 16)).toBeNull();
     expect(objectName('birch')).toBe('Birch tree');
   });
+
+  // #120: a tree faded out of your way (#87) is see-through: its needles mustn't take a tap meant
+  // for the fire or snare behind it, even where the fire's own picture is a gap (between flames).
+  it('a faded tree in front never steals a tap from the fire behind it', () => {
+    const p = { x: 50, y: 50 };
+    const spruce = { item: 'spruce', x0: 20, y0: 0, x1: 80, y1: 70, depth: 1472, tree: true, opaque: () => true };
+    const fire = { item: 'fire', x0: 42, y0: 40, x1: 58, y1: 56, depth: 1456, opaque: () => false };
+    expect(pickSprite([{ ...spruce, faded: true }, fire], p, 16)).toBe('fire');
+    expect(pickSprite([fire, { ...spruce, faded: true }], p, 16)).toBe('fire'); // order doesn't matter
+    // Not faded, the tree in front is solid there and still wins.
+    expect(pickSprite([spruce, fire], p, 16)).toBe('spruce');
+    // A faded tree with nothing behind it is still picked: by its needles, or by its middle.
+    expect(pickSprite([{ ...spruce, faded: true }], p, 16)).toBe('spruce');
+    expect(pickSprite([{ ...spruce, faded: true, opaque: () => false }], p, 16)).toBe('spruce');
+    // Two faded trees: the front one whose needles are there, as before.
+    const back = { ...spruce, item: 'back', depth: 1400, faded: true };
+    expect(pickSprite([{ ...spruce, faded: true, opaque: () => false }, back], p, 16)).toBe('back');
+  });
 });
 
 describe('tap to act: the walk and the menu', () => {

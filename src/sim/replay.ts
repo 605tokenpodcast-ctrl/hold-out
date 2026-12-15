@@ -1,7 +1,7 @@
 import { Game } from './game';
 import { newGame, type ExitKind, type GameState, type Input } from './state';
 import { KIT, KIT_SIZE } from './data';
-import { SERVED_UNTIL, SIM_VERSION } from './version';
+import { SERVED_UNTIL, SIM_VERSION, WILD_SINCE } from './version';
 
 export interface RunSetup {
   seedText: string;
@@ -187,6 +187,8 @@ const LIVE: Rules = liveRules();
 export function judge(setup: RunSetup, inputs: readonly Input[], claim: Claim, rules: Rules = LIVE): { verdict: Verdict; why?: string } {
   const vs = versionsIn(inputs);
   if (vs.some((v) => !Number.isInteger(v) || v < 1)) return { verdict: 'bad', why: 'unreadable rules version' };
+  // #121: a wild challenge's run on rules from before wild existed never met its bad luck.
+  if (setup.mode === 'wild' && vs.some((v) => v < WILD_SINCE)) return { verdict: 'bad', why: `wild challenges began with rules v${WILD_SINCE}` };
   const other = vs.filter((v) => v !== rules.version);
   if (other.length) {
     // Older rules only excuse a run in a challenge that opened while the game still handed them out (#21).
