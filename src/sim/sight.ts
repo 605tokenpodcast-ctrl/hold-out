@@ -8,6 +8,7 @@
  */
 import { Tile, type World } from './world';
 import type { Weather } from './climate';
+import { SNOW_BLIND_SIGHT } from './balance';
 
 /** One fog chunk is this many tiles on a side (state.ts FOG_CHUNK). */
 const CH = 4;
@@ -49,6 +50,8 @@ export interface SightCond {
   weather: Weather;
   /** Burning fires (tile coordinates): at night their light still shows where they are. */
   fires?: { x: number; y: number }[];
+  /** #81: snow-blind, you make out only what's close. */
+  blind?: boolean;
 }
 
 interface Chunks { cw: number; chh: number; top: Uint8Array; landSum: Float64Array; landN: Uint32Array }
@@ -101,6 +104,7 @@ export function sightIn(r: number, cond: SightCond): number {
   else if (cond.weather === 'snow' || cond.weather === 'rain') r = Math.max(SIGHT_CLOSE, r - SIGHT_WET);
   const d = Math.max(0, Math.min(1, cond.dark));
   if (r > SIGHT_CLOSE) r += (SIGHT_CLOSE - r) * d;
+  if (cond.blind) r = Math.min(r, Math.max(SIGHT_CLOSE, r * SNOW_BLIND_SIGHT));
   return r;
 }
 

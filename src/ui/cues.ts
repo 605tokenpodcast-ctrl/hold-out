@@ -96,6 +96,11 @@ export class CueOverlay {
       x.fillStyle = `rgba(255,204,146,${a(0.055 + 0.06 * c.haze)})`; x.fillRect(0, 0, W, H);
       ring(R * 0.3, R, [[0, 'rgba(255,222,172,0)'], [0.6, `rgba(255,222,172,${a(0.11 + 0.13 * c.haze)})`], [1, `rgba(255,228,182,${a(0.27 + 0.27 * c.haze)})`]]);
     }
+    // #81 Snow glare: a cold white blown-out wash, brightest at the edges and pooling in the middle when you're snow-blind.
+    if (c.glare > 0) {
+      x.fillStyle = `rgba(244,250,255,${a(0.08 + 0.42 * c.glare)})`; x.fillRect(0, 0, W, H);
+      ring(R * 0.15, R, [[0, `rgba(255,255,255,${a(c.glare > 0.45 ? 0.25 * c.glare : 0)})`], [0.5, 'rgba(240,248,255,0.05)'], [1, `rgba(250,253,255,${a(0.3 + 0.5 * c.glare)})`]]);
+    }
     // Weak: dark, uneven edges (the world swims too: the scenes sway the camera).
     if (c.sway > 0) {
       ring(R * 0.5, R, [[0, 'rgba(14,12,18,0)'], [0.6, `rgba(14,12,18,${a(0.18 * c.sway)})`], [1, `rgba(14,12,18,${a(0.42 * c.sway)})`]]);

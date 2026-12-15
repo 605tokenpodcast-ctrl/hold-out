@@ -19,6 +19,7 @@ import { Critters } from './critters';
 import { SiteCues } from './siteCues';
 import { WaterFx } from './waterFx';
 import { TrailLayer } from './trailLayer';
+import { SnowMarks } from './snowMarks';
 import { printKind } from './trail';
 import { bodyLook, bodyKey, bodyMotion, limpRate, thirstDip } from './body';
 import { workFor, POSE_FRAMES, type Work } from './work-look';
@@ -145,6 +146,8 @@ export class WorldScene extends Phaser.Scene {
   private structImgs: Phaser.GameObjects.Image[] = [];
   private fires: Fire[] = [];
   private trail!: TrailLayer;
+  /** #101 overflow patches and #104 packed paths. */
+  snowMarks!: SnowMarks;
   private lastPrint = { x: 0, y: 0, left: false };
   /** The ring round the shelter nearby: how close you have to be to be in it (owner, Dec 13). */
   private ring!: Phaser.GameObjects.Graphics;
@@ -249,7 +252,8 @@ export class WorldScene extends Phaser.Scene {
     this.introDue = g.day === 1 && g.s.minute < START_MINUTE + 30 && !g.s.exit && g.s.log.some((e) => /floatplane drops you/.test(e.text));
     this.water = new WaterFx(this, g, () => this.exposureHere());
     this.trail = new TrailLayer(this, g.s.seed, `${g.s.seedText}|${g.s.slot}`, g.s.minute, g.wild);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.critters.destroy(); this.robbers.destroy(); this.songbirds.destroy(); this.breath.destroy(); this.cues.destroy(); this.water.destroy(); this.trail.destroy(); });
+    this.snowMarks = new SnowMarks(this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.critters.destroy(); this.robbers.destroy(); this.songbirds.destroy(); this.breath.destroy(); this.cues.destroy(); this.water.destroy(); this.trail.destroy(); this.snowMarks.destroy(); });
 
     this.player = stand(this.add.image(g.s.x * TS, g.s.y * TS, 'surv_down0').setOrigin(0.5, 1), 1 / OBJ_ART);
     this.ghost = stand(this.add.image(0, 0, 'surv_down0').setOrigin(0.5, 1), 1 / OBJ_ART).setAlpha(0.5).setDepth(4e5).setVisible(false);
@@ -1075,6 +1079,7 @@ export class WorldScene extends Phaser.Scene {
       this.lookOut(Math.min(deltaMs, 500) / 1000);
       this.ground.update(this.cameras.main.worldView);
       this.trail.update(this.cameras.main.worldView, g.s.minute);
+      this.snowMarks.update(g, this.cameras.main.worldView);
       // Looks-only layers keep real time even on a slow device (dt above is capped for the walk).
       const real = Math.min(deltaMs, 500) / 1000;
       this.critters.update(real, this.walking);

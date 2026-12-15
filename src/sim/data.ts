@@ -22,6 +22,7 @@ const ITEMS: KitEntry[] = [
   { id: 'knife', name: 'Knife', category: 'Tools', pro: 'Fillets fish and dresses game cleanly: 15% more calories from every catch. Carves a fishing spear in 40 min, or a bone hook in 45, so you keep fishing once the steel hooks are gone.', con: 'Just a blade: nothing to mend gear or pick a wound clean with.' },
   { id: 'multitool', name: 'Multi-tool', category: 'Tools', pro: 'Tweezers and scissors: washing or pitch on a fresh cut always cleans it. The awl patches a storm-torn tarp. Carves a fishing spear and bone hooks too.', con: 'No extra calories from your catch, and carving is slower (60 min).' },
   { id: 'shovel', name: 'Folding shovel', category: 'Tools', pro: 'Digs a fire pit, so your fires burn 25% longer. Banks snow around your shelter once the snow is deep (+5 °F inside).', con: 'No use until you have a fire going, and the banking waits for deep snow.' },
+  { id: 'spray', name: 'Bear spray', category: 'Tools', pro: 'One blast drives off a bear, or wolves, that come into camp in the night: no charge, and your food stays safe.', con: 'One can, one use. In the deep cold a can that sleeps out often only sputters; it works if it sleeps in your sleeping bag.' },
   { id: 'stone', name: 'Sharpening stone', category: 'Tools', pro: 'Felling trees is 20% faster, and sharpening is quicker with no stone to find.', con: 'Only worth it if you fell a lot of trees; you can sharpen on a rock you find, just slower.' },
 
   { id: 'pot', name: 'Cooking pot', category: 'Fire and cooking', pro: 'Boils 2 L of water at a time, carries lake water back to camp, and makes stews (+10% calories) and spruce-needle tea.', con: 'Slow cooking: 15 min per 1,000 calories.' },
@@ -106,6 +107,8 @@ export const RESOURCES: Record<string, ResourceDef> = {
   snowshoes: { name: 'Snowshoes' },
   firstaid: { name: 'First-aid uses' },
   pitch: { name: 'Spruce pitch' },
+  goggles: { name: 'Snow goggles' },
+  icepicks: { name: 'Ice picks' },
 
   fish_raw: { name: 'Raw fish', food: { raw: true, spoils: true, risky: 0.15 } },
   fish_cooked: { name: 'Cooked fish', food: { spoils: true } },

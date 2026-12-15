@@ -6,6 +6,29 @@ import { remedyWait } from '../src/sim/medical';
 import { siteProfile, type Site } from '../src/sim/camp';
 import { GAME_MIN_PER_SEC } from '../src/sim/move';
 import type { Strategy } from './bot';
+import { overflowAt } from '../src/sim/winter';
+import { SWEAT_ACTIVITY, SWEAT_MARGIN, COAT_OPEN_WARMTH, WORK_HEAT, WORK_COMFORT_FLOOR } from '../src/sim/balance';
+import { snowCover } from '../src/sim/climate';
+
+/**
+ * #77: before each job, open the coat if the work would make you sweat, and do it up again for light
+ * work and rest (unless doing it up would itself make you sweat). Wraps the actions this bot is offered,
+ * so the coat toggles are ordinary recorded actions and the run replays.
+ */
+function coatWise(g: Game) {
+  const comfort = (act: number) => Math.max(WORK_COMFORT_FLOOR, 58 - WORK_HEAT * Math.max(0, act - 1));
+  const prep = (act: number) => {
+    if (g.s.exit) return;
+    const closed = g.feelsLike().temp + (g.s.coatOpen ? 15 - COAT_OPEN_WARMTH : 0);
+    const wantOpen = act >= SWEAT_ACTIVITY && closed > comfort(act) + SWEAT_MARGIN && closed - (15 - COAT_OPEN_WARMTH) >= comfort(act);
+    if (wantOpen !== !!g.s.coatOpen) g.actionsHere().find((a) => a.id === 'coat')?.run();
+  };
+  const wrap = (list: Action[]) => list.map((a) => a.id === 'coat' || a.disabled ? a : { ...a, run: () => { prep(a.activity); a.run(); } });
+  const here = g.actionsHere.bind(g), craft = g.craftOptions.bind(g), build = g.buildOptions.bind(g);
+  g.actionsHere = () => wrap(here());
+  g.craftOptions = (() => wrap(craft())) as typeof g.craftOptions;
+  g.buildOptions = () => wrap(build());
+}
 
 /**
  * The expert bot (#111): plays the way someone does after a few runs. It uses only the player's own
@@ -40,6 +63,7 @@ export function studyCost(p: Site): number {
 
 /** Walks one tile at a time at the player's own pace, so the run replays and snow costs what it should. */
 function expertWalker(g: Game, iceOk: () => boolean) {
+  // #101: the overflow patches show as darker, sunken snow: walk round them (unless one is where you're going).
   // Breadth-first over walkable tiles (8 directions) in a box of radius R; typed arrays, reused between walks.
   let prev = new Int32Array(0), seen = new Uint32Array(0), queue = new Int32Array(0), stamp = 0;
   const path = (fx: number, fy: number, tx: number, ty: number, R: number): [number, number][] | null => {
@@ -60,6 +84,7 @@ function expertWalker(g: Game, iceOk: () => boolean) {
         if (seen[k] === stamp) continue;
         const nx = lx + fx - R, ny = ly + fy - R;
         if (!g.canWalk(nx, ny) || (!ice && isLake(g.tileAt(nx, ny)))) continue; // never onto ice you haven't tested
+        if (k !== goal && overflowAt(g.s.seed, g.tileAt(nx, ny), nx, ny, g.day)) continue;
         seen[k] = stamp; prev[k] = c;
         if (k === goal) {
           const out: [number, number][] = [];
@@ -97,6 +122,7 @@ export interface ExpertResult {
 /** `site`: 'best' scouts for a good camp (the default); 'worst' camps on the most open, soakedest spot in reach (#113 checks). */
 export function playExpert(seed: string, slot: number, kit: string[], maxDays = 120, strategy: Strategy = 'fisher', site: 'best' | 'worst' = 'best'): ExpertResult {
   const g = new Game(newGame(seed, slot, kit));
+  coatWise(g);
   const v = g.s.survivor;
   const axe = g.has('axe') || g.has('saw');
   const iceBlade = g.has('axe') || g.has('hatchet');
@@ -496,6 +522,8 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       noRoom.add('cache');
     }
     if (g.day >= 10 && g.count('snowshoes') < 1 && g.count('stick') >= 6 && cordage(2) && craft('snowshoes')) continue;
+    // #81: slit goggles before the snow is deep enough to glare.
+    if (snowCover(g.day) >= 0.35 && g.count('goggles') < 1 && g.count('bark') >= 1 && cordage(1) && craft('goggles')) continue;
 
     // Check the net every 10 hours; chop it free under solid ice.
     const net = built('gillnet');
@@ -583,7 +611,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
         let placed = false;
         for (const [dx, dy] of [...RING1, ...RING2]) {
           const x = hx + dx, y = hy + dy;
-          if (!isLake(g.tileAt(x, y)) || !g.canWalk(x, y) || tips.some((t) => t.x === x && t.y === y)) continue;
+          if (!isLake(g.tileAt(x, y)) || !g.canWalk(x, y) || tips.some((t) => t.x === x && t.y === y) || overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.day)) continue;
           if (!goTo(x + 0.5, y + 0.5)) continue;
           const tb = () => g.buildOptions().find((b) => b.id === 'build-tipup' && !b.disabled);
           if (!tb()) (find('icehole') ?? find('rechip'))?.run();
@@ -605,7 +633,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       if (g.lakeFrozen() && iceSafe && iceBlade && once('hole')) {
         for (const [dx, dy] of RING1) {
           const x = hx + dx, y = hy + dy;
-          if (!isLake(g.tileAt(x, y)) || !g.canWalk(x, y)) continue;
+          if (!isLake(g.tileAt(x, y)) || !g.canWalk(x, y) || overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.day)) continue;
           if (goTo(x + 0.5, y + 0.5)) { (find('icehole') ?? find('rechip'))?.run(); break; }
         }
         goHome();

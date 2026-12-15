@@ -62,6 +62,7 @@ Click or tap a tree, bush, rock or anything you built to walk over and get just 
 ## Survival notes
 
 - **Kit**: the kit screen offers recommended kits for each way of playing (All-rounder, Lake fisher, Trapper, Hunter, Cabin builder, Steady mind, Wild challenge), each with a line on how to play it. They are in `src/ui/kits.ts`; tests/kits.test.ts checks each one.
+- **Winter dangers** (`src/sim/winter.ts`): open your coat for hard work or the sweat soaks you (it closes when you sleep); a clear day's glare off the snow can leave you snow-blind for a day or two (carve slit goggles from bark, or keep to the trees); ice picks usually get you out if you go through thin ice; overflow (darker, sunken patches on the snowy lake ice) soaks your boots; bear spray drives off one bear or wolf visit; deep fresh snow is slow, hard going, but a path you walk three times packs down and stays quick until new snow buries it.
 - **Body**: work slows as you lose weight (10%, 15%, 20%), and a day of 2,500+ calories wins some of it back. Work in the dark with no fire is slower and riskier.
 - **Mind**: isolation bites hardest in weeks two and three, then you settle into a rhythm. Repeating the same chore all day, and long evenings with nothing to do, wear you down. Comfort items help.
 - **Fire**: a dead fire leaves coals for 90 minutes: you can still cook and boil on them, or blow them back to life with a stick. Matches almost never fail; the ferro rod struggles in wet and wind.

@@ -444,7 +444,21 @@ try {
       await tapAt(await clientOf(meAt.x, meAt.y));
       const meMenu = await menuTitle();
       if (meMenu === 'What do you do?') pass('tapping yourself opens everything you can do here'); else fail(where, `tapping yourself opened ${JSON.stringify(meMenu)}`);
+      // #77: the coat is in that menu, and picking it opens the coat.
+      const coat = await page.evaluate(() => [...document.querySelectorAll('#panel button, #panel [data-i]')].find((b) => /Open your coat/.test(b.textContent ?? ''))?.textContent ?? null);
+      if (coat) pass('the coat toggle is in your own menu'); else fail(where, 'no "Open your coat" row in your own menu');
       await key('escape');
+      // #101/#104: deep winter draws the overflow patches on the lake ice and a packed path where you've walked.
+      const marks = await page.evaluate(async () => {
+        const ui = window.holdout, g = ui.game, m0 = g.s.minute, d0 = g.s.lastDay, t0 = g.s.trail;
+        g.s.minute = 39 * 1440 + 12 * 60; g.s.lastDay = 40;
+        g.s.trail = {}; for (let i = 0; i < 6; i++) g.s.trail[g.idx(g.tx + i, g.ty)] = 4;
+        await new Promise((d) => setTimeout(d, 600));
+        const drawn = { ...ui.scene.snowMarks.drawn };
+        g.s.minute = m0; g.s.lastDay = d0; g.s.trail = t0;
+        return drawn;
+      });
+      if (marks.packed >= 4) pass(`a packed path shows in the snow (${marks.packed} tiles)`); else fail(where, `packed path not drawn: ${JSON.stringify(marks)}`);
       await tapChecks(page, vp, where, key, clientOf, tapAt);
 
       // #105: with a full log and a long G/E/Q/Z prompt at night, the log, map and prompt don't overlap,

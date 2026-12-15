@@ -184,6 +184,13 @@ export interface GameState {
   photos?: Photo[];
   /** How many inputs the server has (online runs). */
   inputsSent?: number;
+  /** #77: coat open for hard work (closed when absent). Sleeping, you always do it up. */
+  coatOpen?: boolean;
+  /** #81: minutes of snow glare today (strong ground counts more), and minutes of snow blindness left. */
+  glare?: number;
+  snowBlindMin?: number;
+  /** #104: how packed your path is on each tile you've walked in snow (tile index -> 1..TRAIL_MAX). */
+  trail?: Record<number, number>;
 }
 
 /** One recorded input. Positions are where the player stood. */
@@ -228,6 +235,8 @@ export function fillDefaults(s: GameState) {
   s.worldGen ??= 1; // runs from before #41 stay on the 96×96 world
   s.leanDays ??= 0;
   if (!s.iceUsed) { s.iceUsed = {}; for (const h of s.iceHoles) s.iceUsed[h] = s.minute; }
+  g.spray ??= s.kit.includes('spray') ? 1 : 0; // #58 bear spray: one can
+  s.trail ??= {};
 }
 /** Salt-cure batches in the bag of salt. */
 export const SALT_CURES = 8;
@@ -270,6 +279,7 @@ function startingGear(kit: string[]): Record<string, number> {
     tarpMax: 100,
     bonehooks: 0,
     salt: kit.includes('salt') ? SALT_CURES : 0,
+    spray: kit.includes('spray') ? 1 : 0,
   };
 }
 

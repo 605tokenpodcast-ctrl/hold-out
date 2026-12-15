@@ -285,3 +285,42 @@ export const WILD_WIDOWMAKER = 0.0004;        // a dead limb comes down: only on
 export const WILD_SEPSIS = 0.0003;            // a wound goes septic: only with an open cut or burn at the start of the day
 export const WILD_BROKEN_LEG = 0.0003;        // a bad fall: only on a day you cross rock or deep snow
 
+
+// ---- Winter dangers and gear (owner's picks from the ideas list, Dec 15) ----
+/** #77 Sweat and layers: hard work with your coat done up, warmer than the work needs, soaks your base layer. */
+export const COAT_OPEN_WARMTH = 6;            // clothing warmth with the coat open (closed: 15)
+export const SWEAT_ACTIVITY = 2.4;            // work at least this hard makes you sweat
+export const SWEAT_MARGIN = 6;                // °F above the work's comfort before you sweat
+export const SWEAT_RATE = 0.14;               // wetness a minute at full sweat (15 °F or more over)
+/** #81 Snow blindness: glare off sunlit snow on a clear day, out of your shelter. Minutes of glare, by the ground you stand on. */
+export const GLARE_SNOW = 0.5;                // snow cover from which the glare can hurt
+export const GLARE_GROUND: Record<number, number> = { 0: 2, 1: 2, 2: 1.3, 3: 1, 4: 0.35, 5: 1.3, 6: 1, 7: 1 }; // by Tile: open ice worst, timber shades
+export const GLARE_WARN = 150;                // your eyes ache (a warning, once a day)
+export const GLARE_BLIND = 290;               // snow-blind
+export const GLARE_GOGGLES = 0.1;             // slit goggles let this share through
+export const SNOW_BLIND_MIN = 1.5 * 1440;     // how long it lasts (heals twice as fast in the dark or in your shelter)
+export const SNOW_BLIND_WORK = 1.35;          // chores take this much longer, working half by feel
+export const SNOW_BLIND_SIGHT = 0.45;         // how far you can see
+export const SNOW_BLIND_MORALE = 0.002;
+export const GOGGLES_MIN = 40;
+/** #68 Ice picks: through thin ice with picks round your neck, you usually claw yourself out. */
+export const ICEPICK_SAVE = 0.85;
+export const ICEPICK_MIN = 30;
+export const ICE_FALL_CORE = 2.5;             // °F of core heat the water takes
+export const ICE_FALL_MORALE = -12;
+/** #101 Overflow: water seeps up under the snow on the lake ice, and the slush soaks your boots. */
+export const OVERFLOW_SNOW = 0.5;             // snow cover from which the weight of snow pushes water up
+export const OVERFLOW_PER_MIL = 30;           // of lake tiles (fixed per seed)
+export const OVERFLOW_WET = 35;               // wetness (snowshoes: half)
+export const OVERFLOW_MORALE = -3;
+/** #58 Bear spray: drives off one bear or wolf visit. A can that slept out in the deep cold often fails. */
+export const SPRAY_COLD = 10;                 // °F air at night below which a can not kept in your bag may fail
+export const SPRAY_COLD_FAIL = 0.6;
+export const SPRAY_MORALE = -6;               // still a fright (a visit you lie through costs -15)
+/** #104 Breaking trail: deep fresh snow is slow, hard going; a path you walk again and again packs down. */
+export const TRAIL_SNOW = 0.3;                // snow cover from which your steps pack a path
+export const TRAIL_MAX = 6;
+export const TRAIL_PACKED = 3;                // a path walked this many times is packed: no snow slowdown on it
+export const TRAIL_SNOWFALL = 2;              // a snowy day buries this much of the packing (a blizzard 3)
+export const TRAIL_BREAK_EFFORT = 2.4;        // activity walking unpacked snow deeper than TRAIL_DEEP (snowshoes: 1.9; packed or shallow: 1.5)
+export const TRAIL_DEEP = 0.5;

@@ -20,6 +20,7 @@ import * as CAMP from './camp';
 import * as FOOD from './food';
 import * as CAMERA from './camera';
 import * as WILD from './wild';
+import * as WINTER from './winter';
 
 /** A stream of random numbers in [0,1). */
 export type Roll = () => number;
@@ -207,7 +208,7 @@ export class Game {
     if (t === Tile.Bog || t === Tile.Creek) sp *= 0.6;
     if (t === Tile.Rock) sp *= 0.8;
     const snow = snowCover(this.day);
-    if (snow > 0.3 && this.count('snowshoes') < 1) sp *= 1 - (snow - 0.3) * 0.6;
+    if (snow > 0.3 && this.count('snowshoes') < 1 && !WINTER.packed(this, this.tx, this.ty)) sp *= 1 - (snow - 0.3) * 0.6; // #104: a packed path is easy going
     if (this.s.survivor.sprainMin > 0) sp *= 0.55;
     if (this.s.survivor.fatigue > 85) sp *= 0.75;
     if (this.s.survivor.core < 95) sp *= 0.8;
@@ -266,8 +267,9 @@ export class Game {
       const hold = this.heatHold(shelter)?.[1] ?? 0;
       if (hold) { t += hold; parts.push(`held heat +${hold}`); }
     }
-    t += 15; // clothing layers
-    parts.push('clothing +15');
+    const clothes = WINTER.clothingWarmth(this, sleeping); // #77: less with the coat open
+    t += clothes;
+    parts.push(`clothing +${clothes}${clothes < 15 ? ' (coat open)' : ''}`);
     if (!shelter && !fire && darkness(this.day, this.hour) > 0.5) { t -= 6; parts.push('open sky -6'); }
     const wetPenalty = Math.round(this.s.survivor.wetness * 0.2);
     if (wetPenalty > 0) { t -= wetPenalty; parts.push(`wet -${wetPenalty}`); }
@@ -445,6 +447,8 @@ export class Game {
       if (v.core > 98.6) v.core = Math.max(98.6, v.core - 0.01);
     }
     v.core = clamp(v.core, 70, 99.2);
+    WINTER.sweat(this, activity, sleeping, feels, comfort); // #77
+    WINTER.glareStep(this, sleeping); // #81
 
     // Calories.
     // #32: a starving body slows down to save itself.
@@ -491,6 +495,7 @@ export class Game {
     if (v.cut > 1440) dm -= 0.006;
     if (!sleeping && darkness(day, this.hour) > 0.8 && !fire) dm -= 0.004;
     if (c.weather === 'blizzard' && !shelter) dm -= 0.004;
+    if ((s.snowBlindMin ?? 0) > 0) dm -= B.SNOW_BLIND_MORALE; // #81
     if (fire && !sleeping) dm += (this.hour >= 18 && this.hour < 23 && shelter) ? B.FIRE_EVENING_MORALE : B.FIRE_MORALE; // a calm evening by the fire
     if (s.frostbite > 0) {
       dm -= B.FROSTBITE_MORALE;
@@ -687,6 +692,8 @@ export class Game {
     this.longNight(prev);
     s.dayFlags = { day, used: [], kcalEaten: 0, events: [], reps: {} };
     s.luck = {};
+    s.glare = 0; // #81: a night's rest for your eyes
+    WINTER.trailNewDay(this, dayClimate(s.seed, prev, this.wild).weather); // #104: the day's snow buries the packing
     WILD.newDay(this, day);
     // Spoilage. Raw meat goes off fastest in the warm.
     const c = this.climate;
@@ -812,10 +819,12 @@ export class Game {
         this.log('The ice creaks and flexes under your feet. It may not hold you: test it from the bank, or turn back.', 'warn');
       } else {
         if (!this.s.iceOuting) this.log('The ice groans under you again.', 'warn');
-        if (this.rng.chance(t === Tile.Deep ? 0.03 : 0.012)) this.leave('evac', 'You fell through thin ice. Soaked and freezing, you hit the SOS button.');
+        if (this.rng.chance(t === Tile.Deep ? 0.03 : 0.012)) WINTER.fellThrough(this); // #68: ice picks may get you out
       }
     }
     this.s.iceOuting = lake; // only for the "groans again" note: it never skips a roll
+    WINTER.steppedOverflow(this, x, y); // #101
+    WINTER.packTrail(this, x, y); // #104
     if ((t === Tile.Rock || (t !== Tile.Bog && snowCover(this.day) > 0.5)) && this.rng.chance(0.0015) && v.sprainMin === 0) {
       v.sprainMin = 2 * 1440;
       this.log('You rolled your ankle. Walking will be slow for a couple of days.', 'bad');
@@ -837,6 +846,7 @@ export class Game {
     m *= 1 + this.scurvy()[0]; // #39
     m *= this.hungerSlow();
     if (this.inDark()) m *= B.DARK_WORK;
+    if ((this.s.snowBlindMin ?? 0) > 0) m *= B.SNOW_BLIND_WORK; // #81: working half by feel
     return Math.round(m);
   }
 
@@ -884,7 +894,7 @@ export class Game {
   /** What you can see by right now (#52): the light, the weather and your burning fires. */
   sightCond() {
     const fires = this.s.structures.filter((st) => st.type === 'campfire' && st.built && st.fuel > 0);
-    return { dark: darkness(this.day, this.hour), weather: this.climate.weather, fires };
+    return { dark: darkness(this.day, this.hour), weather: this.climate.weather, fires, blind: (this.s.snowBlindMin ?? 0) > 0 };
   }
   isExplored(tx: number, ty: number): boolean {
     const n = Math.ceil(this.world.w / FOG_CHUNK);
@@ -1210,6 +1220,7 @@ export class Game {
         this.s.dayFlags.used.push('cards'); this.comfort('cards', 8); this.log('You win a game of solitaire. Small victories.', 'good');
       }));
     }
+    out.push(WINTER.coatAction(this)); // #77
 
     return out;
   }
@@ -1317,6 +1328,7 @@ export class Game {
         this.outside(['s', minutes ?? null, this.s.x, this.s.y], () => {
           this.wakeReason = null;
           this.sleepingNow = true;
+          this.s.coatOpen = false; // #77: you do your coat up for bed
           const evening = this.climate.weather;
           const done = this.advance(mins, 1, true);
           this.sleepingNow = false;
@@ -1414,7 +1426,7 @@ export class Game {
     const { x, y } = this.s, tx = this.tx, ty = this.ty;
     this.outside(['t', gameMinutes, walking ? 1 : 0, tx, ty], () => {
       this.s.x = tx + 0.5; this.s.y = ty + 0.5;
-      try { this.advance(gameMinutes, walking ? 1.5 : 1.1); } finally { this.s.x = x; this.s.y = y; }
+      try { this.advance(gameMinutes, walking ? WINTER.walkEffort(this) : 1.1); } finally { this.s.x = x; this.s.y = y; } // #104: breaking trail is hard work
     });
   }
 }

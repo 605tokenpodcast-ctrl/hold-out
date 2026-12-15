@@ -9,7 +9,7 @@
  * healthy day 1, and grows steadily as its need worsens. Phaser-free and pure, so tests can check
  * it with plain numbers. Looks and sound only: it reads the sim and never writes it.
  */
-import { WEIGHT_PULL, DESPAIR_PULL_MIN } from '../sim/balance';
+import { WEIGHT_PULL, DESPAIR_PULL_MIN, SNOW_BLIND_MIN, GLARE_WARN, GLARE_BLIND } from '../sim/balance';
 import type { Game } from '../sim/game';
 
 /** What the cues read: plain numbers, so tests don't need a Game. */
@@ -32,6 +32,9 @@ export interface Body {
   despair: number;
   /** Minutes since a cut (-1 none); past a day it's infected. */
   cut: number;
+  /** #81: minutes of snow blindness left (0 none), and today's glare so far. */
+  blind?: number;
+  glare?: number;
 }
 
 export interface Cues {
@@ -57,9 +60,11 @@ export interface Cues {
   heartbeat: number;
   /** A faint high ringing: very near a pull. */
   ringing: number;
+  /** #81: a white glare, blurred and blown out: aching eyes, then snow blindness. */
+  glare: number;
 }
 
-export const NO_CUES: Cues = { frost: 0, pulse: 0, desat: 0, gloom: 0, sway: 0, thrum: 0, blink: 0, haze: 0, tunnel: 0, heartbeat: 0, ringing: 0 };
+export const NO_CUES: Cues = { frost: 0, pulse: 0, desat: 0, gloom: 0, sway: 0, thrum: 0, blink: 0, haze: 0, tunnel: 0, heartbeat: 0, ringing: 0, glare: 0 };
 
 const clamp = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 /** 0.05 steps. */
@@ -94,6 +99,8 @@ export function conditionCues(b: Body): Cues {
     tunnel: step(crit),
     heartbeat: step(crit),
     ringing: step((crit - 0.3) / 0.7),
+    // #81: aching eyes past the warning, then full snow blindness fading as it heals.
+    glare: (b.blind ?? 0) > 0 ? step(0.5 + 0.5 * (b.blind ?? 0) / SNOW_BLIND_MIN) : step(((b.glare ?? 0) - GLARE_WARN) / (GLARE_BLIND - GLARE_WARN) * 0.35),
   };
 }
 
@@ -102,7 +109,7 @@ export function bodyOf(g: Game): Body {
   const v = g.s.survivor;
   return {
     core: v.core, feels: g.feelsLike().temp, hydration: v.hydration, morale: v.morale, fatigue: v.fatigue,
-    lost: g.lostPct(), slow: g.hungerSlow(), despair: g.s.despairMin, cut: v.cut,
+    lost: g.lostPct(), slow: g.hungerSlow(), despair: g.s.despairMin, cut: v.cut, blind: g.s.snowBlindMin ?? 0, glare: g.s.glare ?? 0,
   };
 }
 

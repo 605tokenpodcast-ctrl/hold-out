@@ -69,6 +69,8 @@ function gearLine(g: Game): string {
   if (g.has('axe') || g.has('saw') || g.has('hatchet')) parts.push(`blade ${g.s.gear.edge}% sharp`);
   if (g.has('tarp')) parts.push(`tarp ${g.s.gear.tarp}%${(g.s.gear.tarpMax ?? 100) < 100 ? ` (patched, max ${g.s.gear.tarpMax}%)` : ''}`);
   if (g.has('salt')) parts.push(`salt for ${g.s.gear.salt} more cures`);
+  if (g.has('spray')) parts.push(g.s.gear.spray ? 'bear spray ready' : 'bear spray used');
+  parts.push(g.s.coatOpen ? 'coat open' : 'coat done up'); // #77
   return parts.length ? `<p class="small">Supplies: ${parts.join(' · ')}</p>` : '';
 }
 /** Minimap colours (issue #13): each kind of thing has its own, and traps show whether they're ready. */
@@ -962,6 +964,7 @@ export class Ui {
           <li><b>${t ? 'Again' : 'Q'}</b> repeats your last job, <b>${t ? 'Map' : 'M'}</b> shows the map (tap it for the key). Morale matters: low morale slows work and ruins sleep, and days at rock bottom get you pulled.</li>
           <li>You carry a camera with 36 shots. When wildlife or the northern lights show up, a photo appears in your actions for a little while. New sights lift your spirits.</li>
           <li>Once the lake freezes, chop a hole and set tip-ups: baited lines with a flag that pops up when a fish bites. Pull them soon or the fish may get away.</li>
+          <li>Winter has its own dangers. Open your coat for hard work, or you'll sweat and then chill. On bright days, glare off the snow can blind you for a day or two: carve slit goggles. Ice picks round your neck can get you out if the ice gives way. Walk round the dark, sunken patches on the lake ice. Deep fresh snow is slow going, but a path you walk often packs down.</li>
           <li>Sound is on by default: ${t ? '<b>More</b> turns it off' : '<b>N</b> turns it on or off'}, and <b>More</b> has the volumes. Headphones help: sounds come from where they are.</li>
         </ul>
         <p>There are no meters out here: you read yourself. Frost creeping in at the edges of your sight, shivering and chattering teeth, a world gone grey, swaying on your feet, heavy eyelids, a pounding heart: each one means something. Your snow squeaks louder the colder it gets, and the light and the birds tell the time.</p>

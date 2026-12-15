@@ -4,6 +4,7 @@ import * as B from './balance';
 import { hash2 } from './rng';
 import * as RAIDERS from './raiders';
 import * as WILD from './wild';
+import * as WINTER from './winter';
 import { iceState, darkness, goldenWindow } from './climate';
 import { Tile } from './world';
 import { FISH, FISH_KCAL_PER_LB, RESOURCES, num, laterWords, agoWords } from './data';
@@ -357,6 +358,7 @@ export function nightEvents(g: Game) {
     if (boldNight(g, bold, !!cache, cc)) return;
   // The bear follows its nose: the more fresh meat and fish around camp, the likelier a visit.
   } else if (bearDrawn(g, cc) && g.rng.chance(Math.min(0.35, 0.04 + bearSmell(g, cc) / 15000))) {
+    if (WINTER.sprayOff(g, true)) { RAIDERS.raiderNight(g, !!cache); return; } // #58: driven off before it charges or takes anything
     const fire = g.s.structures.some((st) => st.type === 'campfire' && st.fuel > 0 && Math.hypot(st.x - g.s.x, st.y - g.s.y) < 4);
     if (!fire && g.rng.chance(0.12)) {
       g.leave('evac', 'A bear came into camp after your food and charged. You hit the SOS button.');
@@ -403,6 +405,7 @@ function boldNight(g: Game, kind: 'bear' | 'wolves', cache: boolean, cc = g.s.ca
     g.log(bear ? 'Something heavy circled camp in the night, sniffed at the cache, and moved off.' : 'Wolves circled camp in the night. They found nothing to take and drifted off.', 'warn');
     return false;
   }
+  if (WINTER.sprayOff(g, bear)) return false; // #58
   const fire = g.s.structures.some((st) => st.type === 'campfire' && st.fuel > 0 && Math.hypot(st.x - g.s.x, st.y - g.s.y) < 4);
   if (WILD.predatorRoll(g) < (fire ? B.WILD_PREDATOR_FIRE : B.WILD_PREDATOR_DARK)) {
     g.leave('evac', bear ? `Emergency evacuation: a bear walked into camp in the night${fire ? ', right past the fire,' : ''} and charged. You hit the SOS button.`
