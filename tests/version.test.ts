@@ -26,6 +26,7 @@ const GOLDEN: Record<number, string> = {
   13: 'afdf10ee', // #48 long dark nights wear on morale (fire, company and work ease it), #52 sight by ground, height, light and weather
   14: '1aea4794', // #103 no odds or risks on labels, #104 no camp out on the lake ice, #106 camp chores count as a day's work
   15: '7bcd3e8d', // #112 less meat per kill, fewer big-game hits, a slingshot miss costs no spirit; #113 open and soaked sites wear on a cabin
+  16: 'ee96ff25', // #117 wild challenges (standard play is unchanged: v15's hash held with the wild code in, before this bump)
 };
 
 function fnv(text: string): string {

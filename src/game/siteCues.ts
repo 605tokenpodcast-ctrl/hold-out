@@ -39,7 +39,7 @@ export class SiteCues {
     const rise = sunTimes(g.day).rise, from = rise - 0.8, to = rise + 2.6;
     const dawn = hour >= from && hour < to && wx !== 'wind' && wx !== 'blizzard' && iceState(g.day) !== 'solid';
     const fogA = dawn ? Math.min(1, (hour - from) / 1) * Math.min(1, (to - hour) / 1.5) : 0;
-    const smokeA = seaSmoke(s.seed, g.day, hour);
+    const smokeA = seaSmoke(s.seed, g.day, hour, g.wild);
     this.acc += dt;
     if (this.acc > 0.6) { this.acc = 0; this.place(rain, fogA > 0, smokeA > 0); }
     for (const [k, p] of this.puddles) {

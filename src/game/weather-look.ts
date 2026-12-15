@@ -21,10 +21,10 @@ type RGB = [number, number, number];
  * `a` fades out as `b` comes in (t = b's share). The rest of the day a = b = today's weather.
  */
 export interface WeatherBlend { a: Weather; b: Weather; t: number }
-export function weatherBlend(seed: number, day: number, hour: number): WeatherBlend {
-  const today = dayClimate(seed, day).weather;
-  if (hour >= 23) return { a: today, b: dayClimate(seed, day + 1).weather, t: ((hour - 23) / 2) };
-  if (hour < 1 && day > 1) return { a: dayClimate(seed, day - 1).weather, b: today, t: 0.5 + hour / 2 };
+export function weatherBlend(seed: number, day: number, hour: number, wild = false): WeatherBlend {
+  const today = dayClimate(seed, day, wild).weather;
+  if (hour >= 23) return { a: today, b: dayClimate(seed, day + 1, wild).weather, t: ((hour - 23) / 2) };
+  if (hour < 1 && day > 1) return { a: dayClimate(seed, day - 1, wild).weather, b: today, t: 0.5 + hour / 2 };
   return { a: today, b: today, t: 1 };
 }
 
@@ -69,10 +69,11 @@ export function signRamp(day: number, hour: number): number {
 
 const NONE: Omit<SkySigns, 'k'> = { tint: [255, 255, 255], tintA: 0, dusk: 1, duskCol: [255, 168, 120], nightCol: [44, 56, 104], nightA: 0, halo: 0, race: 0, windAhead: 0 };
 
-export function skySigns(seed: number, day: number, hour: number): SkySigns {
-  const k = signRamp(day, hour) * signStrength(seed, day) * SKY_SEEN[dayClimate(seed, day).weather];
+/** `wild`: a #117 wild challenge, whose long storms and cold snaps the sky shows the evening before like any weather. */
+export function skySigns(seed: number, day: number, hour: number, wild = false): SkySigns {
+  const k = signRamp(day, hour) * signStrength(seed, day) * SKY_SEEN[dayClimate(seed, day, wild).weather];
   if (k <= 0) return { k: 0, ...NONE };
-  const next = dayClimate(seed, day + 1).weather;
+  const next = dayClimate(seed, day + 1, wild).weather;
   switch (next) {
     case 'blizzard': return { k, tint: [226, 220, 186], tintA: 0.4 * k, dusk: 1 - 0.5 * k, duskCol: [240, 190, 140], nightCol: [58, 62, 78], nightA: 0.45 * k, halo: k, race: 0.35 * k, windAhead: 0.5 * k };
     case 'snow': return { k, tint: [232, 228, 202], tintA: 0.28 * k, dusk: 1 - 0.35 * k, duskCol: [244, 196, 150], nightCol: [60, 64, 80], nightA: 0.3 * k, halo: 0.7 * k, race: 0, windAhead: 0.15 * k };

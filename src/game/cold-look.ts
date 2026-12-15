@@ -28,8 +28,8 @@ export function breathLook(air: number): { alpha: number; size: number; life: nu
  * Hoarfrost on the trees (0..1): it grows on still, clear nights colder than about 0 °F and is
  * there at dawn, then the sun takes it off by midday. Deeper cold, thicker frost.
  */
-export function rimeAt(seed: number, day: number, hour: number): number {
-  const c = dayClimate(seed, day);
+export function rimeAt(seed: number, day: number, hour: number, wild = false): number {
+  const c = dayClimate(seed, day, wild);
   if (c.weather !== 'clear' || c.low >= 0 || hour >= RIME_GONE) return 0;
   const strength = clamp(-c.low / 15, 0.35, 1);
   const full = sunTimes(day).rise + 1;
@@ -43,9 +43,9 @@ export const RIME_GONE = 13;
  * still warmer than the air, so the late days before freeze-up. Gone once the sun is up a while,
  * blown away in a gale, and there's no open water to steam once the ice is in.
  */
-export function seaSmoke(seed: number, day: number, hour: number): number {
+export function seaSmoke(seed: number, day: number, hour: number, wild = false): number {
   if (iceState(day) !== 'open') return 0;
-  const c = dayClimate(seed, day);
+  const c = dayClimate(seed, day, wild);
   if (c.weather === 'wind' || c.weather === 'blizzard' || c.weather === 'rain') return 0;
   const cold = clamp((24 - c.low) / 10, 0, 1); // the colder the dawn, the thicker
   if (cold <= 0) return 0;

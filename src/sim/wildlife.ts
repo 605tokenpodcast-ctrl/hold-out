@@ -3,6 +3,7 @@ import type { Game, Roll } from './game';
 import * as B from './balance';
 import { hash2 } from './rng';
 import * as RAIDERS from './raiders';
+import * as WILD from './wild';
 import { iceState, darkness, goldenWindow } from './climate';
 import { Tile } from './world';
 import { FISH, FISH_KCAL_PER_LB, RESOURCES } from './data';
@@ -18,7 +19,7 @@ const ANYWHERE = 65535;
 
 export function fishRate(g: Game): number {
   const day = g.day;
-  return B.FISH_RATE_BY_PHASE[day <= 10 ? 0 : day <= 21 ? 1 : day <= 30 ? 2 : 3];
+  return B.FISH_RATE_BY_PHASE[day <= 10 ? 0 : day <= 21 ? 1 : day <= 30 ? 2 : 3] * WILD.lean(g);
 }
 
 /** Bones from a catch, for carving hooks (#46). */
@@ -82,7 +83,8 @@ export function huntOdds(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow'
   const big = bow ? (tracks ? B.BIG_GAME_TRACKS : B.BIG_GAME_NO_TRACKS) * time * weather * quiet * late : 0;
   const winterBirds = day >= 26 ? 0.05 : 0;
   const small = ((bow ? B.SMALL_GAME_BOW : B.SMALL_GAME_SLING) + winterBirds) * Math.sqrt(time * weather * quiet);
-  return { big, small, tracks, light: dark ? 'too dark' : golden ? 'good light' : '', noisy };
+  const lean = WILD.lean(g); // #117 wild: a lean spell
+  return { big: big * lean, small: small * lean, tracks, light: dark ? 'too dark' : golden ? 'good light' : '', noisy };
 }
 
 /** `shown`: the odds the action's label showed when you set out (#45). Without it, the odds right now. */
@@ -132,7 +134,7 @@ export function snareOdds(g: Game, st: Structure): number {
   const cover = t === Tile.Forest || t === Tile.Bog ? 1 : 0.75;
   const crowd = g.s.structures.filter((o) => o !== st && o.type === 'snare' && o.result !== 'lost' && Math.hypot(o.x - st.x, o.y - st.y) <= 3).length;
   const winter = g.day >= 26 ? 1.15 : 1; // hare tracks in the snow show you the runs
-  return Math.min(0.75, B.SNARE_RATE * cover * winter * (st.baited ? B.SNARE_BAIT : 1) / (1 + B.SNARE_CROWD * crowd));
+  return Math.min(0.75, B.SNARE_RATE * cover * winter * (st.baited ? B.SNARE_BAIT : 1) / (1 + B.SNARE_CROWD * crowd)) * WILD.lean(g);
 }
 
 export function snareActions(g: Game, st: Structure): Action[] {
@@ -191,7 +193,7 @@ export function snareActions(g: Game, st: Structure): Action[] {
 export function netOdds(g: Game, st: Structure): number {
   const deep = g.tileAt(st.x, st.y) === Tile.Deep;
   const iced = iceState(g.day) !== 'open' ? B.NET_UNDER_ICE : 1;
-  return (deep ? B.NET_RATE_DEEP : B.NET_RATE_SHALLOW) * Math.max(B.NET_FOUL_FLOOR, 1 - B.NET_FOUL_PER_CHECK * (st.foul ?? 0)) * iced;
+  return (deep ? B.NET_RATE_DEEP : B.NET_RATE_SHALLOW) * Math.max(B.NET_FOUL_FLOOR, 1 - B.NET_FOUL_PER_CHECK * (st.foul ?? 0)) * iced * WILD.lean(g);
 }
 
 /** Is the net locked in the ice? Once the lake has frozen over, only an open hole right above it lets you work it (#37). */
@@ -346,8 +348,12 @@ export function nightEvents(g: Game) {
     else g.log(`${day >= 28 ? 'Wolves' : 'Scavengers'} worked on the ${cc.kind} in the night. About ${cc.kcal.toLocaleString()} calories are left out there.`, 'warn');
     g.onStructures?.();
   }
+  // #117 wild: on the bold bear's (or the wolves') night every camp gets a visit.
+  const bold = WILD.predatorTonight(g);
+  if (bold) {
+    if (boldNight(g, bold, !!cache, cc)) return;
   // The bear follows its nose: the more fresh meat and fish around camp, the likelier a visit.
-  if (bearDrawn(g, cc) && g.rng.chance(Math.min(0.35, 0.04 + bearSmell(g, cc) / 15000))) {
+  } else if (bearDrawn(g, cc) && g.rng.chance(Math.min(0.35, 0.04 + bearSmell(g, cc) / 15000))) {
     const fire = g.s.structures.some((st) => st.type === 'campfire' && st.fuel > 0 && Math.hypot(st.x - g.s.x, st.y - g.s.y) < 4);
     if (!fire && g.rng.chance(0.12)) {
       g.leave('evac', 'A bear came into camp after your food and charged. You hit the SOS button.');
@@ -370,3 +376,29 @@ function pickWeighted(ws: number[], roll: Roll): number {
   for (let i = 0; i < ws.length; i++) { r -= ws[i]; if (r <= 0) return i; }
   return ws.length - 1;
 }
+
+/**
+ * #117 wild: the bold visitor's night. It comes to every camp whether or not it smells food. A cache in
+ * reach and a clean camp still send it off; otherwise it takes the fresh food, and a fire no longer
+ * keeps it from charging, though it makes a charge much less likely. Everyone in the challenge faces the
+ * same roll (WILD.predatorRoll); their own camp decides what it means. True if the run ended.
+ */
+function boldNight(g: Game, kind: 'bear' | 'wolves', cache: boolean, cc = g.s.carcass): boolean {
+  const bear = kind === 'bear';
+  if (cache && bearSmell(g, cc) <= 700) {
+    g.log(bear ? 'Something heavy circled camp in the night, sniffed at the cache, and moved off.' : 'Wolves circled camp in the night. They found nothing to take and drifted off.', 'warn');
+    return false;
+  }
+  const fire = g.s.structures.some((st) => st.type === 'campfire' && st.fuel > 0 && Math.hypot(st.x - g.s.x, st.y - g.s.y) < 4);
+  if (WILD.predatorRoll(g) < (fire ? B.WILD_PREDATOR_FIRE : B.WILD_PREDATOR_DARK)) {
+    g.leave('evac', bear ? `Emergency evacuation: a bear walked into camp in the night${fire ? ', right past the fire,' : ''} and charged. You hit the SOS button.`
+      : 'Emergency evacuation: the wolves came into camp in the night, and one went for you. You hit the SOS button.');
+    return true;
+  }
+  for (const k of PERISHABLE) g.s.inv[k] = Math.floor((g.s.inv[k] ?? 0) * 0.35);
+  g.s.survivor.morale = Math.max(0, g.s.survivor.morale - 15);
+  g.log(bear ? 'A bear came through camp in the night and got most of your fresh food. It didn\'t care about the fire.' : 'Wolves came right into camp in the night and got most of your fresh food.', 'bad');
+  g.event(bear ? 'a bear raided camp' : 'wolves raided camp');
+  return false;
+}
+

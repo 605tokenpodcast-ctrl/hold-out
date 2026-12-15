@@ -263,3 +263,24 @@ export const RAIDER_TAKE_BIG = 0.3;         // a wolverine or wolves
 export const RAIDER_CARCASS_MARTEN = 0.1;   // extra share of a kill left out
 export const RAIDER_CARCASS_BIG = 0.25;
 export const RAIDER_STING = 2;              // morale, only on an actual loss
+
+// ---- Wild challenges (#117): an opt-in challenge kind where bad luck can end a run. Suggested defaults, for the owner to tune ----
+/**
+ * Shared events, the same for everyone in a wild challenge on the same in-game day:
+ * [kind, earliest start day, latest start day, shortest, longest] (days; a bear or wolf "night" is the 2 AM of its day).
+ * Placed in this order from a pure hash of the challenge seed, never overlapping (a clash moves the later one on).
+ */
+export const WILD_EVENTS = [
+  ['storm', 12, 26, 3, 4], ['bear', 8, 20, 1, 1], ['snap', 20, 40, 3, 3], ['lean', 10, 40, 3, 3], ['storm', 32, 45, 3, 4], ['wolves', 32, 50, 1, 1],
+] as const;
+export const WILD_SNAP = 12;                  // a cold snap takes this off the day's high (and low), clear and still
+export const WILD_LEAN = 0.4;                 // in a lean spell fish, nets, tip-ups, snares and hunts land this share as often
+export const WILD_PREDATOR_FIRE = 0.04;       // the bold bear (or wolf) night: chance it charges with a fire burning by you
+export const WILD_PREDATOR_DARK = 0.12;       // ... and with no fire (the standard bear's figure)
+/** Personal misfortunes (nobody's fault), per in-game day from WILD_FROM_DAY: about 0.14% a day in all. */
+export const WILD_FROM_DAY = 4;
+export const WILD_APPENDIX = 0.0004;          // appendicitis: an ache for half a day or more, then a medical pull
+export const WILD_WIDOWMAKER = 0.0004;        // a dead limb comes down: only on a day you fell a tree
+export const WILD_SEPSIS = 0.0003;            // a wound goes septic: only with an open cut or burn at the start of the day
+export const WILD_BROKEN_LEG = 0.0003;        // a bad fall: only on a day you cross rock or deep snow
+

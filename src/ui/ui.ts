@@ -12,7 +12,7 @@ import { view, setSharp } from '../game/textures';
 import { dragToWorld } from '../game/view';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
 import { getBackend } from '../net';
-import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinners, rank, practiceSeed, shownCode, lobbyClaim, pickSave } from '../net/backend';
+import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinners, rank, practiceSeed, shownCode, lobbyClaim, pickSave, withMode, type ChallengeMode } from '../net/backend';
 import { albumHtml, paintAlbum } from './photos';
 import { sound } from './sound';
 import { drawEndCard, shareCard, type CardExtras } from './endcard';
@@ -237,7 +237,7 @@ export class Ui {
         </div>
       </div>`);
     this.root.appendChild(t);
-    $('#continue', t)?.addEventListener('click', () => this.start(save!));
+    $('#continue', t)?.addEventListener('click', () => this.start(withMode(save!, undefined))); // practice is always standard (#117)
     $('#create', t)?.addEventListener('click', () => this.showCreate());
     $('#showjoin', t).addEventListener('click', () => { const j = $('#joinbox', t); j.hidden = !j.hidden; });
     this.offerInstall(t);
@@ -296,7 +296,7 @@ export class Ui {
     $('#kclear', t).addEventListener('click', () => { chosen.clear(); sync(); });
     $('#go', t).addEventListener('click', () => {
       if (online) {
-        const st = newGame(online.info.seedText, slot, [...chosen], online.me.name);
+        const st = newGame(online.info.seedText, slot, [...chosen], online.me.name, online.info.mode);
         st.challenge = online.info.code;
         this.start(st, online);
       } else {
@@ -320,12 +320,19 @@ export class Ui {
           <label>Name <input id="cname" maxlength="40" value="The Hold Out Challenge"></label>
           <label>Starts <input id="cstart" type="datetime-local" value="${now.toISOString().slice(0, 16)}"></label>
           <label class="check"><input id="cblind" type="checkbox" checked> Blind standings: players can't see how the others are doing until their run ends</label>
+          <fieldset class="cmode" id="cmode" hidden>
+            <legend>What kind of challenge?</legend>
+            <label class="check"><input type="radio" name="cmode" value="standard" checked> <span><b>Standard:</b> skill decides. Nothing can end your run unless you let it.</span></label>
+            <label class="check"><input type="radio" name="cmode" value="wild"> <span><b>Wild:</b> bad luck can end a run. The same storms and animals hit everyone, and now and then something goes wrong that wasn't your fault.</span></label>
+          </fieldset>
           <p class="small">The challenge lasts one real week. When it ends, anyone still out there is evacuated, and whoever survived the most days wins (a tie goes to less weight lost). Play as much or as little as you like each day. Up to ${MAX_PLAYERS} players can join.</p>
           <p class="err" id="cerr"></p>
           <div class="row2"><button id="back">Back</button><button class="big" id="cgo">Create</button></div>
         </div>
       </div>`);
     this.root.appendChild(t);
+    // #117: offer Wild once the server can store it (a missing database column hides it, so creating still works).
+    void b.wildReady().then((ok) => { if (ok) ($('#cmode', t) as HTMLElement).hidden = false; });
     $('#back', t).addEventListener('click', () => this.showTitle());
     $('#cgo', t).addEventListener('click', async () => {
       const btn = $('#cgo', t) as HTMLButtonElement;
@@ -333,7 +340,9 @@ export class Ui {
       try {
         const name = ($('#cname', t) as HTMLInputElement).value.trim() || 'The Hold Out Challenge';
         const start = new Date(($('#cstart', t) as HTMLInputElement).value).getTime() || Date.now();
-        const info = await b.createChallenge(name, Math.max(start, Date.now() - 60000), ($('#cblind', t) as HTMLInputElement).checked);
+        const picked = t.querySelector<HTMLInputElement>('input[name=cmode]:checked');
+        const mode: ChallengeMode = picked?.value === 'wild' && !($('#cmode', t) as HTMLElement).hidden ? 'wild' : 'standard';
+        const info = await b.createChallenge(name, Math.max(start, Date.now() - 60000), ($('#cblind', t) as HTMLInputElement).checked, mode);
         history.replaceState(null, '', shareLink(info.code));
         this.showLobby(info.code);
       } catch (e) {
@@ -416,7 +425,7 @@ export class Ui {
       const run = await b.myRun(code).catch(() => null);
       if (!run && !local) { $('#lerr', t).textContent = 'Could not reach the server. Check your connection and try again.'; return; }
       let save: GameState | null;
-      try { save = run ? pickSave(local, migrateSave(run.save), run.log) : local; }
+      try { save = run ? pickSave(local, migrateSave(run.save), run.log, ci.mode) : withMode(local, ci.mode); }
       catch (e) { $('#lerr', t).textContent = (e as Error).message; return; } // can't catch up here (#27)
       if (save && save !== local) writeSave(save);
       if (save) this.start(save, { info: ci, me: m });

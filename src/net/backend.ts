@@ -14,6 +14,17 @@ export interface ChallengeInfo {
   hostId: string;
   /** Hide rivals' progress from players who are still out there (like the show). */
   blind: boolean;
+  /** #117: 'wild' = bad luck can end a run. Fixed when the challenge is created; a missing column reads as standard. */
+  mode?: ChallengeMode;
+}
+
+export type ChallengeMode = 'standard' | 'wild';
+
+/** #117: the challenge row decides a run's rules, never the save: a hand-edited or stale save can't change them. */
+export function withMode<T extends GameState | null>(save: T, mode: ChallengeMode | undefined): T {
+  if (!save) return save;
+  if (mode === 'wild' && save.challenge) save.mode = 'wild'; else delete save.mode;
+  return save;
 }
 
 export type PlayerStatus = 'in' | 'tapout' | 'medical' | 'evac' | 'won';
@@ -83,7 +94,8 @@ export class StaleRunError extends Error {
  * can't be replayed, so then the server's save, but only while it is level with the log. Anything
  * else would only be refused as a rewind: StaleRunError.
  */
-export function pickSave(local: GameState | null, server: GameState | null, log: RunLog | null): GameState | null {
+export function pickSave(local: GameState | null, server: GameState | null, log: RunLog | null, mode?: ChallengeMode): GameState | null {
+  withMode(local, mode); withMode(server, mode);
   const stored = log?.inputs ?? [];
   if (!stored.length) return local ?? (server && withInputs(server, log));
   if (local?.inputs && rewindAt(stored, 0, local.inputs) === null) return local;
@@ -118,7 +130,9 @@ export interface Backend {
   readonly kind: 'supabase' | 'local';
   userId(): Promise<string>;
   /** Always one real week long (owner rule, #28; the server enforces it too). */
-  createChallenge(name: string, startsAt: number, blind: boolean): Promise<ChallengeInfo>;
+  createChallenge(name: string, startsAt: number, blind: boolean, mode?: ChallengeMode): Promise<ChallengeInfo>;
+  /** #117: can this server store a wild challenge yet? (Until its database has the mode column, Wild stays hidden.) */
+  wildReady(): Promise<boolean>;
   getChallenge(code: string): Promise<ChallengeInfo | null>;
   join(code: string, name: string): Promise<PlayerRow>;
   /** This player's save on the server (without its log) and the log the server has, as stored. */

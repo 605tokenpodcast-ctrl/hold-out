@@ -1,4 +1,6 @@
 import { Rng, hash2, clamp, lerp } from './rng';
+import { wildEventOn } from './wild-days';
+import { WILD_SNAP } from './balance';
 
 export type Weather = 'clear' | 'overcast' | 'rain' | 'wind' | 'snow' | 'blizzard';
 export type Phase = 'Late fall' | 'First freeze' | 'Freeze-up' | 'Deep winter';
@@ -57,25 +59,29 @@ export interface DayClimate {
   low: number;
 }
 
-/** The climate of a day depends only on the challenge seed, so every player gets the same storms. */
+/** The climate of a day depends only on the challenge seed (and, #117, whether it's a wild challenge), so every player gets the same storms. */
 const climateCache = new Map<string, DayClimate>();
 /** The weather for a day. Called every game minute, so it's cached (it never changes for a seed and day). */
-export function dayClimate(seed: number, day: number): DayClimate {
-  const key = seed + ':' + day;
+export function dayClimate(seed: number, day: number, wild = false): DayClimate {
+  const key = seed + ':' + day + (wild ? 'w' : '');
   let c = climateCache.get(key);
   if (!c) {
     if (climateCache.size > 5000) climateCache.clear();
-    c = computeClimate(seed, day);
+    c = computeClimate(seed, day, wild);
     climateCache.set(key, c);
   }
   return c;
 }
 
-function computeClimate(seed: number, day: number): DayClimate {
+function computeClimate(seed: number, day: number, wild: boolean): DayClimate {
   const rng = new Rng(hash2(seed ^ 0x5eed, day));
   const phase = phaseOf(day);
-  const weather = rng.weighted(WEATHER_WEIGHTS[phase]);
+  let weather = rng.weighted(WEATHER_WEIGHTS[phase]);
   let high = baseHigh(day) + rng.range(-6, 6);
+  // #117 wild: the long storm (a blizzard, in season or not) and the cold snap (clear, still, bitter).
+  const ev = wild ? wildEventOn(seed, day) : null;
+  if (ev?.kind === 'storm') weather = 'blizzard';
+  if (ev?.kind === 'snap') { weather = 'clear'; high -= WILD_SNAP; }
   if (weather === 'clear') high += 3;
   if (weather === 'blizzard') high -= 8;
   if (weather === 'snow') high -= 3;
@@ -84,14 +90,14 @@ function computeClimate(seed: number, day: number): DayClimate {
 }
 
 /** Air temperature at a minute: low near dawn, high at 3 PM. Evenings cool toward the next day's low, so there's no jump at midnight. */
-export function airTemp(seed: number, minute: number): number {
+export function airTemp(seed: number, minute: number, wild = false): number {
   const day = dayOf(minute);
   const h = hourOf(minute);
-  const c = dayClimate(seed, day);
+  const c = dayClimate(seed, day, wild);
   // Cosine from 5 AM (low) to 3 PM (high), then down to the next 5 AM low.
   if (h >= 5 && h <= 15) return c.low + (c.high - c.low) * (1 - Math.cos(((h - 5) / 10) * Math.PI)) / 2;
-  const high = h > 15 ? c.high : dayClimate(seed, day - 1).high;
-  const low = h > 15 ? dayClimate(seed, day + 1).low : c.low;
+  const high = h > 15 ? c.high : dayClimate(seed, day - 1, wild).high;
+  const low = h > 15 ? dayClimate(seed, day + 1, wild).low : c.low;
   const hh = h < 5 ? h + 24 : h;
   return low + (high - low) * (1 + Math.cos(((hh - 15) / 14) * Math.PI)) / 2;
 }

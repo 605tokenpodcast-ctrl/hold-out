@@ -117,6 +117,13 @@ export interface GameState {
   realMsPlayed: number;
   /** Online challenge code, if this run is part of one. */
   challenge?: string;
+  /**
+   * #117: the challenge's rules. Absent = standard (luck alone never ends a run). 'wild' only ever comes from
+   * the challenge row: the UI and the verifier overwrite whatever a save says. Practice is always standard.
+   */
+  mode?: 'standard' | 'wild';
+  /** #117 wild only: a personal misfortune on its way (it ends the run at `at`), and today's bad-luck days. */
+  misfortune?: { kind: 'appendix' | 'sepsis'; at: number } | null;
   /** How often each comfort has been used (they wear thin). */
   comfortUses: Record<string, number>;
   /** Consumable gear: matches, hooks, snare wire. */
@@ -285,7 +292,7 @@ export interface Action {
 
 export type Activity = number; // 1 rest, 1.5 walk, 2 light work, 3 hard work
 
-export function newGame(seedText: string, slot: number, kit: string[], name = 'You'): GameState {
+export function newGame(seedText: string, slot: number, kit: string[], name = 'You', mode?: 'standard' | 'wild'): GameState {
   const seed = hashSeed(seedText);
   const world = worldFor(seed, WORLD_GEN);
   const drop = world.drops[slot % world.drops.length];
@@ -332,6 +339,7 @@ export function newGame(seedText: string, slot: number, kit: string[], name = 'Y
     burnMin: 0,
     inputs: [['v', SIM_VERSION]],
     worldGen: WORLD_GEN,
+    ...(mode === 'wild' ? { mode } : {}),
   };
 }
 

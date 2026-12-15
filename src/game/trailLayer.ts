@@ -20,8 +20,8 @@ export class TrailLayer {
   private unsaved = 0;
   private lastSave = 0;
 
-  constructor(private scene: Phaser.Scene, seed: number, private run: string, now: number) {
-    this.clock = new FillClock(seed);
+  constructor(private scene: Phaser.Scene, seed: number, private run: string, now: number, wild = false) {
+    this.clock = new FillClock(seed, wild);
     // #98: each run keeps its own trail, so switching runs on one device doesn't wipe it.
     let pts: TrailPoint[] = [];
     try { pts = loadTrail(localStorage, run); } catch { /* storage blocked */ }

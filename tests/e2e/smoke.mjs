@@ -56,6 +56,22 @@ function waitForPort(port, ms) {
  * while busy do nothing; a drag that starts on a tree walks without a menu; with two fires the far
  * one's menu comes only once you're at it; at night a tree out of sight can't be picked.
  */
+/** #117: the create screen offers Standard and Wild in words only; a wild challenge's lobby says so. */
+async function wildCheck(page, where) {
+  await page.goto(new URL('?local=1', base).href);
+  await page.click('#create');
+  const mode = await until(page, () => { const f = document.querySelector('#cmode'); return f && !f.hidden ? f.innerText : null; }, null, 5000);
+  if (mode && /Standard/.test(mode) && /Wild/.test(mode) && !/\d|%/.test(mode)) pass('create screen offers Standard or Wild, with no odds or numbers');
+  else { fail(where, `create screen mode choice: ${JSON.stringify(mode)}`); return; }
+  const std = await page.evaluate(() => document.querySelector('input[name=cmode][value=standard]')?.checked);
+  if (std) pass('Standard is picked unless the host picks Wild'); else fail(where, 'Standard is not the default');
+  await page.check('input[name=cmode][value=wild]');
+  await page.click('#cgo');
+  const tag = await until(page, () => document.querySelector('.wild-tag')?.textContent ?? null, null, 8000);
+  if (tag === 'Wild: includes bad luck') pass('a wild challenge\'s lobby says "Wild: includes bad luck"');
+  else fail(where, `wild lobby tag: ${JSON.stringify(tag)}`);
+}
+
 async function tapChecks(page, vp, where, key, clientOf, tapAt) {
   const panelOf = () => page.evaluate(() => { const p = document.querySelector('#panel'); return p && !p.classList.contains('hidden') ? { cls: p.className, t: p.querySelector('h3')?.textContent ?? '', items: [...p.querySelectorAll('.mi .l')].map((x) => x.textContent) } : null; });
   await page.evaluate(() => { const g = window.holdout.game; g.s.minute = Math.floor(g.s.minute / 1440) * 1440 + 11 * 60; });
@@ -279,6 +295,7 @@ try {
     const key = (k) => vp.hasTouch ? page.evaluate((x) => window.holdout.press(x), k) : page.keyboard.press(k === 'escape' ? 'Escape' : k);
 
     try {
+      if (where === 'laptop') await wildCheck(page, where);
       await page.goto(new URL('?local=1', base).href);
       await page.click('#new');
       await page.click('#kpreset');

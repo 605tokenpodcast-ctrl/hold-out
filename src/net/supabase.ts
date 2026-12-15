@@ -1,11 +1,12 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import type { GameState } from '../sim/game';
 import type { Input } from '../sim/state';
-import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, RunLog, freeSlot, joinChunks, makeCode, challengeSeed, MAX_PLAYERS, serverSave, CHALLENGE_DAYS } from './backend';
+import { Backend, ChallengeInfo, ChallengeMode, EventKind, EventRow, PlayerRow, Report, RunLog, freeSlot, joinChunks, makeCode, challengeSeed, MAX_PLAYERS, serverSave, CHALLENGE_DAYS } from './backend';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const toChallenge = (r: any): ChallengeInfo => ({
+export const toChallenge = (r: any): ChallengeInfo => ({
   code: r.code, name: r.name, seedText: r.seed_text, startsAt: Date.parse(r.starts_at), endsAt: Date.parse(r.ends_at), hostId: r.host_id, blind: r.blind === true,
+  mode: r.mode === 'wild' ? 'wild' : 'standard', // no column yet (#117 not migrated) reads as standard
 });
 const toPlayer = (r: any): PlayerRow => ({
   userId: r.user_id, name: r.display_name, slot: r.slot, status: r.status, exitReason: r.exit_reason,
@@ -38,16 +39,27 @@ export class SupabaseBackend implements Backend {
     return this.uid;
   }
 
-  async createChallenge(name: string, startsAt: number, blind: boolean): Promise<ChallengeInfo> {
+  async createChallenge(name: string, startsAt: number, blind: boolean, mode: ChallengeMode = 'standard'): Promise<ChallengeInfo> {
     await this.userId();
     for (let i = 0; i < 5; i++) {
       const code = makeCode();
-      const row = { code, name, seed_text: challengeSeed(code), starts_at: new Date(startsAt).toISOString(), ends_at: new Date(startsAt + CHALLENGE_DAYS * 86400000).toISOString(), pace_limit: 0, blind };
+      // A standard challenge leaves mode to the column's default, so creating one works before the #117 migration too.
+      const row = { code, name, seed_text: challengeSeed(code), starts_at: new Date(startsAt).toISOString(), ends_at: new Date(startsAt + CHALLENGE_DAYS * 86400000).toISOString(), pace_limit: 0, blind, ...(mode === 'wild' ? { mode } : {}) };
       const { data, error } = await this.sb.from('challenges').insert(row).select().single();
       if (!error) return toChallenge(data);
       if (error.code !== '23505') throw new Error(error.message);
     }
     throw new Error('Could not make a unique challenge code. Try again.');
+  }
+
+  private wild: Promise<boolean> | null = null;
+  wildReady(): Promise<boolean> {
+    this.wild ??= (async () => {
+      await this.userId();
+      const { error } = await this.sb.from('challenges').select('mode').limit(1);
+      return !error;
+    })().catch(() => { this.wild = null; return false; });
+    return this.wild;
   }
 
   async getChallenge(code: string): Promise<ChallengeInfo | null> {

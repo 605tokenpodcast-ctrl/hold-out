@@ -19,6 +19,7 @@ import * as MEDICAL from './medical';
 import * as CAMP from './camp';
 import * as FOOD from './food';
 import * as CAMERA from './camera';
+import * as WILD from './wild';
 
 /** A stream of random numbers in [0,1). */
 export type Roll = () => number;
@@ -68,8 +69,10 @@ export class Game {
 
   get day(): number { return dayOf(this.s.minute); }
   get hour(): number { return hourOf(this.s.minute); }
-  get climate() { return dayClimate(this.s.seed, this.day); }
-  get air(): number { return airTemp(this.s.seed, this.s.minute); }
+  get climate() { return dayClimate(this.s.seed, this.day, this.wild); }
+  get air(): number { return airTemp(this.s.seed, this.s.minute, this.wild); }
+  /** #117: a wild challenge, where bad luck can end a run. Only the challenge row decides it. */
+  get wild(): boolean { return this.s.mode === 'wild'; }
   has(kitId: string): boolean { return this.s.kit.includes(kitId); }
   /** Tile index on this run's map (its width depends on the world generation, #41). */
   idx(x: number, y: number): number { return y * this.world.w + x; }
@@ -389,6 +392,7 @@ export class Game {
     s.minute++;
     const day = this.day;
     if (day !== s.lastDay) this.newDay(day);
+    WILD.minute(this);
     if (s.iceHoles.length && iceState(day) === 'solid') this.skinCheck();
     const c = this.climate;
     const feels = this.feelsLike(sleeping).temp;
@@ -684,6 +688,7 @@ export class Game {
     this.longNight(prev);
     s.dayFlags = { day, used: [], kcalEaten: 0, events: [], reps: {} };
     s.luck = {};
+    WILD.newDay(this, day);
     // Spoilage. Raw meat goes off fastest in the warm.
     const c = this.climate;
     if (c.high > 32) {
@@ -813,6 +818,7 @@ export class Game {
       v.sprainMin = 2 * 1440;
       this.log('You rolled your ankle. Walking will be slow for a couple of days.', 'bad');
     }
+    WILD.stepped(this, t);
     this.s.rng = this.rng.state;
   }
 
@@ -971,6 +977,7 @@ export class Game {
             this.gain('log', B.SNAG_LOGS); this.gain('stick', 2);
             this.s.stats.treesFelled++;
             this.log(`You drop the dead snag where you want it: +${B.SNAG_LOGS} dry logs, +2 sticks.`, 'good');
+            WILD.felled(this);
           }, tool ? undefined : 'Needs an axe or saw'), { tool: tool ?? undefined, target: { x: o.x, y: o.y } }));
           break;
         }
@@ -991,6 +998,7 @@ export class Game {
               this.maybeCut(B.FELL_CUT[tool] * (this.s.gear.edge < 40 ? 2 : 1));
               this.s.noiseUntil = Math.max(this.s.noiseUntil ?? 0, this.s.minute + B.FELL_NOISE[tool]);
               this.log(`Felled a ${nm}${tool === 'saw' ? ' and sawed it into clean rounds' : ''}: +${logs} logs, +3 sticks${o.type === 'birch' ? ', +2 bark' : ', +6 boughs'}.`);
+              WILD.felled(this);
             }), { tool, target: { x: o.x, y: o.y } });
           };
           if (tools.length) for (const tool of tools) out.push(fell(tool));

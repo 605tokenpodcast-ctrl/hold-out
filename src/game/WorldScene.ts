@@ -248,7 +248,7 @@ export class WorldScene extends Phaser.Scene {
     // #72: day 1, the floatplane that dropped you banks away (once the opening notes are read).
     this.introDue = g.day === 1 && g.s.minute < START_MINUTE + 30 && !g.s.exit && g.s.log.some((e) => /floatplane drops you/.test(e.text));
     this.water = new WaterFx(this, g, () => this.exposureHere());
-    this.trail = new TrailLayer(this, g.s.seed, `${g.s.seedText}|${g.s.slot}`, g.s.minute);
+    this.trail = new TrailLayer(this, g.s.seed, `${g.s.seedText}|${g.s.slot}`, g.s.minute, g.wild);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.critters.destroy(); this.robbers.destroy(); this.songbirds.destroy(); this.breath.destroy(); this.cues.destroy(); this.water.destroy(); this.trail.destroy(); });
 
     this.player = stand(this.add.image(g.s.x * TS, g.s.y * TS, 'surv_down0').setOrigin(0.5, 1), 1 / OBJ_ART);
@@ -923,7 +923,7 @@ export class WorldScene extends Phaser.Scene {
    */
   private frostTrees() {
     const g = this.game2;
-    const r = Math.round(rimeAt(g.s.seed, g.day, g.hour) * 20) / 20;
+    const r = Math.round(rimeAt(g.s.seed, g.day, g.hour, g.wild) * 20) / 20;
     const key = `${r}|${this.view.key}`;
     if (key === this.rimeKey) return;
     this.rimeKey = key;
@@ -1062,7 +1062,7 @@ export class WorldScene extends Phaser.Scene {
         (x0, y0, x1, y1) => this.treesIn(x0, y0, x1, y1), this.structImgs);
       this.sky.draw(dt, {
         dark, weather: g.climate.weather, lights: this.lightList(dark), snowGround: snowCover(g.day),
-        blend: weatherBlend(g.s.seed, day, hour), signs: skySigns(g.s.seed, day, hour),
+        blend: weatherBlend(g.s.seed, day, hour, g.wild), signs: skySigns(g.s.seed, day, hour, g.wild),
         open: this.exposureHere(), leaves: this.leaves(), focus: { x: this.player.x, y: this.player.y },
         aurora: g.s.sighting?.kind === 'aurora' && g.s.minute < g.s.sighting.until,
         golden: Math.round(goldenLight(day, hour) * 20) / 20, phase: phaseOf(day),

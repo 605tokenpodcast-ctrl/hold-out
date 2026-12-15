@@ -42,13 +42,13 @@ export const TRAIL_CAP = 4000;
 export class FillClock {
   private snow: number[] = [0, 0];
   private soft: number[] = [0, 0];
-  constructor(private seed: number) {}
+  constructor(private seed: number, private wild = false) {}
 
   /** Total fill from minute 0 to `minute`. */
   at(minute: number, soft: boolean): number {
     const day = Math.floor(minute / 1440) + 1;
     this.grow(day);
-    const w = dayClimate(this.seed, day).weather;
+    const w = dayClimate(this.seed, day, this.wild).weather;
     const into = minute - (day - 1) * 1440;
     return (soft ? this.soft : this.snow)[day] + into * (soft ? FILL_SOFT : FILL_SNOW)[w];
   }
@@ -60,7 +60,7 @@ export class FillClock {
 
   private grow(day: number) {
     for (let d = this.snow.length; d <= day; d++) {
-      const w = dayClimate(this.seed, d - 1).weather;
+      const w = dayClimate(this.seed, d - 1, this.wild).weather;
       this.snow[d] = this.snow[d - 1] + 1440 * FILL_SNOW[w];
       this.soft[d] = this.soft[d - 1] + 1440 * FILL_SOFT[w];
     }

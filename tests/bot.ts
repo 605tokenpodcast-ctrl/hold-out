@@ -64,8 +64,11 @@ export function walker(g: Game) {
   };
 }
 
-export function playBot(seed: string, slot: number, kit: string[], maxDays = 90, strategy: Strategy = 'fisher', startDelay = 0) {
-  const g = new Game(newGame(seed, slot, kit));
+/** `mode`: 'wild' plays it as a run in a #117 wild challenge (code 'w-' + seed). */
+export function playBot(seed: string, slot: number, kit: string[], maxDays = 90, strategy: Strategy = 'fisher', startDelay = 0, mode?: 'wild') {
+  const st = newGame(seed, slot, kit, 'You', mode);
+  if (mode) st.challenge = 'w-' + seed;
+  const g = new Game(st);
   const drop = { x: g.s.x, y: g.s.y };
   const home = { x: g.s.x, y: g.s.y };
   // Camp on the shore, on a land tile right beside the water. (Only looking: nothing is recorded.)

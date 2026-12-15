@@ -11,6 +11,8 @@ export interface RunSetup {
   challenge?: string;
   /** When the challenge opened (ms). Says which older rules a run in it could honestly be on. */
   opened?: number;
+  /** #117: the challenge's rules, read from the challenge row by whoever checks the run (absent = standard). */
+  mode?: 'standard' | 'wild';
 }
 
 export interface ReplayResult {
@@ -22,7 +24,7 @@ export interface ReplayResult {
 
 /** What a run was started with, read from its save. */
 export function setupOf(s: GameState): RunSetup {
-  return { seedText: s.seedText, slot: s.slot, kit: [...s.kit], name: s.name, challenge: s.challenge };
+  return { seedText: s.seedText, slot: s.slot, kit: [...s.kit], name: s.name, challenge: s.challenge, ...(s.mode === 'wild' ? { mode: s.mode } : {}) };
 }
 
 /**
@@ -40,7 +42,7 @@ export function validKit(kit: readonly string[]): boolean {
 }
 
 export function replay(setup: RunSetup, inputs: readonly Input[]): ReplayResult {
-  const st = newGame(setup.seedText, setup.slot, setup.kit, setup.name);
+  const st = newGame(setup.seedText, setup.slot, setup.kit, setup.name, setup.challenge ? setup.mode : undefined);
   if (setup.challenge) st.challenge = setup.challenge;
   st.inputs = [];
   const g = new Game(st);

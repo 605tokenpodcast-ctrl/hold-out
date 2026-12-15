@@ -215,9 +215,9 @@ export class Sound {
     const at: Where = { playing, sheltered: playing && !!g.shelterHere(), inside: playing && !!view.inside, open: view.open ?? 0.5 };
     this.px = g.s.x; this.py = g.s.y; this.indoors = at.inside;
     // #59: the weather's sound fades across midnight like its look, and the wind rises after dusk ahead of a windy day.
-    const bl = weatherBlend(g.s.seed, g.day, g.hour);
+    const bl = weatherBlend(g.s.seed, g.day, g.hour, g.wild);
     const mix = windAhead(blendMix(weatherMix(bl.a, at), weatherMix(bl.b, at), bl.t),
-      weatherMix(dayClimate(g.s.seed, g.day + 1).weather, at), playing ? skySigns(g.s.seed, g.day, g.hour).windAhead : 0);
+      weatherMix(dayClimate(g.s.seed, g.day + 1, g.wild).weather, at), playing ? skySigns(g.s.seed, g.day, g.hour, g.wild).windAhead : 0);
     // #84: chilled to the core, the wind is louder and harsher to you.
     const cues = playing ? view.cues ?? NO_CUES : NO_CUES;
     this.cond = conditionMix(cues);

@@ -1,6 +1,6 @@
 import type { GameState } from '../sim/game';
 import type { Input } from '../sim/state';
-import { Backend, RunLog, serverSave, ChallengeInfo, EventKind, EventRow, PlayerRow, Report, decideWinners, rewindAt, DEADLINE_REASON, freeSlot, makeCode, challengeSeed, MAX_PLAYERS, CHALLENGE_DAYS } from './backend';
+import { Backend, RunLog, serverSave, ChallengeInfo, ChallengeMode, EventKind, EventRow, PlayerRow, Report, decideWinners, rewindAt, DEADLINE_REASON, freeSlot, makeCode, challengeSeed, MAX_PLAYERS, CHALLENGE_DAYS } from './backend';
 
 /**
  * A stand-in backend that keeps everything in this browser's localStorage.
@@ -33,15 +33,16 @@ export class LocalBackend implements Backend {
 
   async userId() { const db = this.load(); this.store(db); return db.uid; }
 
-  async createChallenge(name: string, startsAt: number, blind: boolean) {
+  async createChallenge(name: string, startsAt: number, blind: boolean, mode: ChallengeMode = 'standard') {
     const db = this.load();
     const code = makeCode();
-    const c: ChallengeInfo = { code, name, seedText: challengeSeed(code), startsAt, endsAt: startsAt + CHALLENGE_DAYS * 86400000, hostId: db.uid, blind };
+    const c: ChallengeInfo = { code, name, seedText: challengeSeed(code), startsAt, endsAt: startsAt + CHALLENGE_DAYS * 86400000, hostId: db.uid, blind, mode };
     db.challenges[code] = c;
     this.store(db);
     return c;
   }
-  async getChallenge(code: string) { return this.load().challenges[code] ?? null; }
+  async getChallenge(code: string) { const c = this.load().challenges[code]; return c ? { ...c, mode: c.mode ?? 'standard' } : null; }
+  async wildReady() { return true; }
 
   async join(code: string, name: string) {
     const db = this.load();

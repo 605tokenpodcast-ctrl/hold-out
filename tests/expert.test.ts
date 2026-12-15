@@ -26,7 +26,7 @@ describe('expert play', () => {
   const rows = strategies.map((st) => ({ st, days: mean(of(st).map((r) => r.days)), min: Math.min(...of(st).map((r) => r.days)), max: Math.max(...of(st).map((r) => r.days)), lost: mean(of(st).map((r) => r.lost)), fish: mean(of(st).map((r) => r.fish)), game: mean(of(st).map((r) => r.game)), cabins: of(st).filter((r) => r.cabin).length, exits: of(st).map((r) => r.exit) }));
   // Same kits, seeds and drops for the careless bot (the one strategies.test.ts bands at 30-55).
   const pairs = strategies.flatMap((st) => seeds.slice(0, 2).map((seed, i) => ({ careless: playBot(seed, i % 12, STRATEGY_KITS[st], 120, st).days, expert: of(st).find((r) => r.seed === seed && r.slot === i % 12)!.days })));
-  const cause = (exit: string) => exit.replace(/^(Medical pull: |Emergency evacuation: )/, '').split(/[.:,]/)[0].slice(0, 40);
+  const cause = (exit: string) => exit.replace(/^(Medical pull: |Emergency evacuation: |Medical check-in: )/, '').split(/[.:,]/)[0].slice(0, 40);
 
   it('prints a balance report', async () => {
     const md = [`### Expert play (${seeds.length} seeds x 2 drops each, to day 120)`, '', '| Strategy | Avg days | Range | Lost lb | Fish | Game | Cabins | How runs ended |', '|---|---|---|---|---|---|---|---|',

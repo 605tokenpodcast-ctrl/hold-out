@@ -219,8 +219,12 @@ body.touch .prompt span[data-k="q"], body.touch .prompt span[data-k="z"] { displ
   .vitals .status { grid-column: 1 / -1; }
   .log .entry:nth-last-child(n+3) { display: none; }
 }
-.form label.check { justify-content: flex-start; gap: 8px; font-size: 0.9rem; }
+.form label.check { justify-content: flex-start; gap: 8px; font-size: 0.9rem; flex-wrap: nowrap; align-items: flex-start; text-align: left; }
+.form label.check > input { flex: none; margin-top: 3px; }
 .blind-count { font-size: 1.3rem; margin: 6px 0; }
+.cmode { border: 1px solid var(--dim); border-radius: 6px; padding: 6px 10px 8px; margin: 4px 0; }
+.cmode legend { font-size: 0.85rem; color: var(--dim); padding: 0 4px; }
+.wild-tag { color: var(--warn); }
 .feed b { color: var(--ink); }
 .confirm { margin: 4px 0 8px; padding: 6px 8px; border: 1px solid var(--warn); border-radius: 6px; }
 .confirm p { margin: 0 0 6px; }
