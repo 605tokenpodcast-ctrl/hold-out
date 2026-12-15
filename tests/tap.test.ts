@@ -3,8 +3,9 @@ import { describe, it, expect } from 'vitest';
 import { findPath, steer, standFor, pickSprite, objectName, type Pt } from '../src/game/tap';
 import { Game } from '../src/sim/game';
 import { newGame } from '../src/sim/state';
-import { walkFrame } from '../src/sim/move';
+import { walkFrame, GAME_MIN_PER_SEC } from '../src/sim/move';
 import { Tile } from '../src/sim/world';
+import { verifySave } from '../src/sim/replay';
 
 /** A 20×20 test map from rows of '.' (land) and '~' (water). */
 function grid(rows: string[]) {
@@ -94,16 +95,23 @@ describe('tap to act: the walk and the menu', () => {
     const walk = (x: number, y: number) => g.canWalk(x, y) && !([Tile.Water, Tile.Deep].includes(g.tileAt(x, y)));
     const path = findPath(walk, g.world.w, g.world.h, { x: g.s.x, y: g.s.y }, standFor(walk, g.s, { x: target.x + 0.5, y: target.y + 0.5 })!)!;
     expect(path.length).toBeGreaterThan(2);
-    let last = g.idx(g.tx, g.ty), frames = 0;
+    let last = g.idx(g.tx, g.ty), frames = 0, acc = 0;
     const mine = () => g.objectsNear().find((o) => o.type === target.type)?.id === target.id;
     while (!mine() && frames++ < 2000) {
       const d = steer({ x: g.s.x, y: g.s.y }, path);
       if (!d) break;
       last = walkFrame(g, d.x, d.y, 1, 1 / 30, last);
+      // The clock runs while you walk, as on the game screen.
+      acc += GAME_MIN_PER_SEC / 30;
+      if (acc >= 1) { const n = Math.floor(acc); acc -= n; g.realTick(n, true); }
     }
     expect(mine()).toBe(true);
     const acts = g.actionsHere().filter((a) => a.obj === target.id);
     expect(acts.some((a) => a.id === 'fell')).toBe(true);
+    // Felling it from its menu fells that tree, and the run replays to the same place.
+    acts.find((a) => a.id === 'fell')!.run();
+    expect(g.amountOf(target)).toBe(0);
+    expect(verifySave(g.s).ok).toBe(true);
     // Each step went in as an ordinary step to a neighbouring tile.
     const steps = g.s.inputs!.filter((i) => i[0] === 'e');
     expect(steps.length).toBeGreaterThan(2);

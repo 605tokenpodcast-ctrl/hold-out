@@ -4,7 +4,12 @@
  * same stick steering as a drag, so every step is an ordinary step (replays don't change).
  * Phaser-free, so tests can check the paths.
  */
-import type { ObjectType } from '../sim/world';
+import { Tile, type ObjectType } from '../sim/world';
+import { FOG_CHUNK } from '../sim/state';
+import { revealChunks } from '../sim/sight';
+import { iceState } from '../sim/climate';
+import type { Action } from '../sim/state';
+import type { Game } from '../sim/game';
 
 export interface Pt { x: number; y: number }
 
@@ -105,20 +110,89 @@ const OBJ_NAMES: Record<ObjectType, string> = {
 /** What to call a tapped world object in its menu. */
 export function objectName(t: ObjectType): string { return OBJ_NAMES[t] ?? 'This'; }
 
+export interface Finger { x: number; y: number }
+export interface Cand<T> {
+  item: T; x0: number; y0: number; x1: number; y1: number; depth: number; tree?: boolean;
+  /** Is the sprite drawn (not see-through) at this world point? Undefined if it can't tell. */
+  opaque?: (p: Pt) => boolean | undefined;
+}
+
 /**
- * Which of the sprites under a tap you meant: the front-most whose (slightly trimmed) box holds the
- * point, with small things given a finger-sized box round their foot.
+ * Which of the sprites under a tap you meant (#110). First the front-most whose picture is really
+ * there under the finger: a gap in a front tree's crown lets the tap through to the trunk behind.
+ * Failing that, the front-most whose (slightly trimmed) box holds the point, with small things given
+ * a finger-sized box round their foot. The finger is sized across and down separately (the view is
+ * squashed top to bottom), in world units.
  */
-export function pickSprite<T>(cands: { item: T; x0: number; y0: number; x1: number; y1: number; depth: number; tree?: boolean }[], p: Pt, finger: number): T | null {
-  let best: { item: T; depth: number } | null = null;
+export function pickSprite<T>(cands: Cand<T>[], p: Pt, finger: number | Finger): T | null {
+  const f = typeof finger === 'number' ? { x: finger, y: finger } : finger;
+  let solid: { item: T; depth: number } | null = null, best: { item: T; depth: number } | null = null;
   for (const c of cands) {
+    if (p.x >= c.x0 && p.x <= c.x1 && p.y >= c.y0 && p.y <= c.y1 && c.opaque?.(p) && (!solid || c.depth > solid.depth)) solid = { item: c.item, depth: c.depth };
     let { x0, x1, y0, y1 } = c;
     // Tree crowns are wide and airy: only their middle counts, so a tap beside one hits the ground.
     if (c.tree) { const cx = (x0 + x1) / 2, hw = (x1 - x0) * 0.32; x0 = cx - hw; x1 = cx + hw; }
-    if (x1 - x0 < finger) { const cx = (x0 + x1) / 2; x0 = cx - finger / 2; x1 = cx + finger / 2; }
-    if (y1 - y0 < finger) y0 = y1 - finger;
-    if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1 + finger * 0.25) continue;
+    if (x1 - x0 < f.x) { const cx = (x0 + x1) / 2; x0 = cx - f.x / 2; x1 = cx + f.x / 2; }
+    if (y1 - y0 < f.y) y0 = y1 - f.y;
+    if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1 + f.y * 0.25) continue;
     if (!best || c.depth > best.depth) best = { item: c.item, depth: c.depth };
   }
-  return best?.item ?? null;
+  return (solid ?? best)?.item ?? null;
+}
+
+/**
+ * What you can see from where you stand right now (#52 sight): the fog chunks in view, as a test on
+ * tiles. You can only pick (and walk to) what you can see; your own camp you always know.
+ */
+export function sightNow(g: Game): (tx: number, ty: number) => boolean {
+  const x = Math.min(g.world.w - 1, Math.max(0, Math.floor(g.s.x))), y = Math.min(g.world.h - 1, Math.max(0, Math.floor(g.s.y)));
+  const seen = new Set(revealChunks(g.world, x, y, g.sightCond()));
+  const n = Math.ceil(g.world.w / FOG_CHUNK);
+  return (tx, ty) => seen.has(Math.floor(ty / FOG_CHUNK) * n + Math.floor(tx / FOG_CHUNK));
+}
+
+/**
+ * Where a tap may lead you: ground you've seen (#109: no routes through land you've never looked at),
+ * never out onto thin ice, never wading an open creek (#107: soaking you is the stick's choice, not the
+ * tap's). `wade` lifts the creek rule, to tell "you'd have to wade" from "no way there".
+ */
+export function tapWalk(g: Game, wade = false, see?: (x: number, y: number) => boolean): (x: number, y: number) => boolean {
+  const thin = iceState(g.day) === 'thin', frozen = g.lakeFrozen();
+  return (x, y) => {
+    if (!g.canWalk(x, y) || !(g.isExplored(x, y) || see?.(x, y))) return false;
+    const t = g.tileAt(x, y);
+    if (thin && (t === Tile.Water || t === Tile.Deep)) return false;
+    return wade || frozen || t !== Tile.Creek;
+  };
+}
+
+/**
+ * Close enough to work on it, so that what you pick is what a replay runs: an object or a structure
+ * has to be the nearest of its kind in reach, because the game offers (and a replay finds) only the
+ * nearest one's actions (#108).
+ */
+export type TapKind = 'obj' | 'st' | 'moss';
+
+export function inReach(g: Game, kind: TapKind | 'spot', id: number): boolean {
+  if (kind === 'moss') return g.idx(g.tx, g.ty) === id; // standing on the clump's tile
+  if (kind === 'st') {
+    const st = g.s.structures.find((x) => x.id === id);
+    return !!st && g.structuresNear().find((x) => x.type === st.type)?.id === id;
+  }
+  if (kind === 'obj') {
+    const o = g.world.objects[id]?.id === id ? g.world.objects[id] : g.world.objects.find((x) => x.id === id);
+    return !!o && g.objectsNear().find((x) => x.type === o.type)?.id === id;
+  }
+  return false;
+}
+
+/** The tapped thing's own actions, or none until it's the one in reach. */
+export function mayAct(g: Game, kind: TapKind, id: number): Action[] {
+  if (!inReach(g, kind, id)) return [];
+  return g.actionsHere().filter((a) => mine(a, kind, id));
+}
+
+/** Is this action about the tapped thing? */
+export function mine(a: Action, kind: TapKind, id: number): boolean {
+  return kind === 'moss' ? !!a.ground : (kind === 'obj' ? a.obj : a.st) === id;
 }

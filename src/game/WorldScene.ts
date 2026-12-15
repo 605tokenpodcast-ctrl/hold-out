@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { Game, Action } from '../sim/game';
-import { exposureOf, Tile, type WorldObject } from '../sim/world';
+import { exposureOf, dampOf, Tile, type WorldObject } from '../sim/world';
 import type { Structure } from '../sim/state';
 import { walkFrame, GAME_MIN_PER_SEC } from '../sim/move';
 import { darkness, iceState, snowCover, dayOf, hourOf, goldenLight, phaseOf } from '../sim/climate';
@@ -56,7 +56,8 @@ import { moodOf, NO_MOOD, lonelyOf, cheerOf, type Mood } from './mood';
 import { swayAt } from './condition';
 import { VIEW_K, UP, lift, stand, fallScaleY, rowsCovered } from './view';
 import { FOOT, frontDepth, treeDepth, type Wide } from './depth';
-import { findPath, steer, standFor, pickSprite, objectName, type Pt } from './tap';
+import { findPath, steer, standFor, pickSprite, objectName, inReach, sightNow, tapWalk, type Cand, type Pt, type TapKind } from './tap';
+import { mossClump, mossShowing, type Clump } from './art/moss';
 
 /** Game minutes that pass per real second while walking around. */
 export { GAME_MIN_PER_SEC };
@@ -180,7 +181,7 @@ export class WorldScene extends Phaser.Scene {
   /** Touch joystick direction, each axis -1..1. */
   stick = { x: 0, y: 0 };
   /** Tap to act: where you're walking to and what for (a thing to open the menu on, or just a spot). */
-  private goal: { kind: 'obj' | 'st' | 'spot'; id: number; path: Pt[]; mark: Pt; last: Pt; still: number } | null = null;
+  private goal: { kind: TapKind | 'spot'; id: number; path: Pt[]; mark: Pt; last: Pt; still: number } | null = null;
   private tapMark!: Phaser.GameObjects.Graphics;
   private structById = new Map<number, Phaser.GameObjects.Image>();
 
@@ -1385,17 +1386,29 @@ export class WorldScene extends Phaser.Scene {
     return { x: p.x, y: p.y };
   }
 
+  /** #109: what you can see from here right now, worked out once per tile, game hour, weather and fire count. */
+  private sightKey = '';
+  private sightFn: (tx: number, ty: number) => boolean = () => false;
+  private canSee(tx: number, ty: number): boolean {
+    const g = this.game2, c = g.sightCond();
+    const key = `${g.tx},${g.ty},${Math.floor(g.s.minute / 60)},${c.weather},${c.fires.map((f) => f.x + ':' + f.y).join(';')}`;
+    if (key !== this.sightKey) { this.sightKey = key; this.sightFn = sightNow(g); }
+    return this.sightFn(tx, ty);
+  }
+
   /** What's under a tap: you, a world object, a structure, or just the ground there. */
-  private thingAt(cx: number, cy: number): { kind: 'me' | 'obj' | 'st' | 'spot'; id: number; at: Pt } {
-    const g = this.game2, w = this.worldAt(cx, cy);
-    const finger = (22 * (this.game.canvas.width / this.game.canvas.getBoundingClientRect().width)) / this.cameras.main.zoomX;
+  private thingAt(cx: number, cy: number): { kind: 'me' | TapKind | 'spot'; id: number; at: Pt } {
+    const g = this.game2, w = this.worldAt(cx, cy), cam = this.cameras.main;
+    // A fingertip (22 CSS px) in world units, across and down: the view is squashed top to bottom (#110).
+    const css = this.game.canvas.width / this.game.canvas.getBoundingClientRect().width;
+    const finger = { x: (22 * css) / cam.zoomX, y: (22 * css) / cam.zoomY };
     type C = { kind: 'me' | 'obj' | 'st'; id: number; at: Pt };
-    const cands: { item: C; x0: number; y0: number; x1: number; y1: number; depth: number; tree?: boolean }[] = [];
+    const cands: Cand<C>[] = [];
     const box = (img: Phaser.GameObjects.Image, item: C, tree = false) => {
       if (!img.active || !img.visible) return;
       const b = img.getBounds();
       // A tree faded out of your way (#87) is see-through: what's behind it comes first.
-      cands.push({ item, x0: b.x, y0: b.y, x1: b.right, y1: b.bottom, depth: img.alpha < 0.6 ? img.depth - 1e7 : img.depth, tree });
+      cands.push({ item, x0: b.x, y0: b.y, x1: b.right, y1: b.bottom, depth: img.alpha < 0.6 ? img.depth - 1e7 : img.depth, tree, opaque: (p) => this.solidAt(img, p) });
     };
     // You, first of all (even half hidden behind a tree, your outline shows).
     const pb = this.player.getBounds();
@@ -1403,20 +1416,47 @@ export class WorldScene extends Phaser.Scene {
     const tx = Math.floor(w.x / TS), ty = Math.floor(w.y / TS);
     // Tall things stand up from their foot, so look down the map from the tap as well as round it.
     for (let y = ty - 1; y <= ty + 6; y++) for (let x = tx - 3; x <= tx + 3; x++) {
-      if (!g.inBounds(x, y)) continue;
+      if (!g.inBounds(x, y) || !this.canSee(x, y)) continue; // #109: only what you can see from here
       for (const o of g.objIndex.get(g.idx(x, y)) ?? []) {
         if (g.amountOf(o) <= 0) continue;
         const img = this.objImages.get(o.id);
         if (img) box(img, { kind: 'obj', id: o.id, at: { x: o.x + 0.5, y: o.y + 0.5 } }, o.type === 'spruce' || o.type === 'birch' || o.type === 'snag');
       }
     }
+    // Your own camp you always know.
     for (const st of g.s.structures) {
       if (Math.abs(st.x - tx) > 4 || st.y < ty - 2 || st.y > ty + 6) continue;
       const img = this.structById.get(st.id);
       if (img) box(img, { kind: 'st', id: st.id, at: { x: st.x + 0.5, y: st.y + 0.5 } });
     }
     const hit = pickSprite(cands, w, finger);
-    return hit ?? { kind: 'spot', id: 0, at: { x: w.x / TS, y: w.y / TS } };
+    return hit ?? this.mossAt(w, finger) ?? { kind: 'spot', id: 0, at: { x: w.x / TS, y: w.y / TS } };
+  }
+
+  /** #115: a clump of moss on the ground under the finger (while the snow still lets it show). */
+  private mossAt(w: Pt, finger: { x: number; y: number }): { kind: 'moss'; id: number; at: Pt } | null {
+    const g = this.game2, wd = g.world;
+    if (mossShowing(groundLookFor(g.day).snow) < 0.3) return null;
+    const px = w.x / TS, py = w.y / TS, fx = finger.x / TS, fy = finger.y / TS;
+    const at = (x: number, y: number) => wd.tiles[Math.max(0, Math.min(wd.h - 1, y)) * wd.w + Math.max(0, Math.min(wd.w - 1, x))];
+    let best: { d: number; x: number; y: number; c: Clump } | null = null;
+    for (let y = Math.floor(py) - 1; y <= Math.floor(py) + 1; y++) for (let x = Math.floor(px) - 1; x <= Math.floor(px) + 1; x++) {
+      if (!g.inBounds(x, y) || !this.canSee(x, y)) continue;
+      const c = mossClump(wd.tiles, wd.w, wd.h, wd.seed, x, y, dampOf(at, x, y));
+      if (!c) continue;
+      // A fingertip's grace round the clump, across and down.
+      const d = Math.hypot((px - c.x) / (c.r + fx / 2), (py - c.y) / (c.r * 0.8 + fy / 2));
+      if (d <= 1 && (!best || d < best.d)) best = { d, x, y, c };
+    }
+    return best ? { kind: 'moss', id: g.idx(best.x, best.y), at: { x: best.c.x, y: best.c.y } } : null;
+  }
+
+  /** Is the sprite's picture really there at this world point (not a gap in a crown)? (#110) */
+  private solidAt(img: Phaser.GameObjects.Image, p: Pt): boolean | undefined {
+    const l = img.getLocalPoint(p.x, p.y); // texture pixels: getLocalPoint already adds the origin
+    if (l.x < 0 || l.y < 0 || l.x >= img.frame.width || l.y >= img.frame.height) return false;
+    const a = this.textures.getPixelAlpha(Math.floor(l.x), Math.floor(l.y), img.texture.key, img.frame.name);
+    return a === null || a === undefined ? undefined : a > 40;
   }
 
   /** PC: a hand cursor over things you can click. */
@@ -1427,7 +1467,7 @@ export class WorldScene extends Phaser.Scene {
 
   /**
    * A tap (or click) on the world: on a thing, walk over to it (round open water) and show what you
-   * can do with it; on yourself, everything you can do here; on open ground, walk there.
+   * can do with it; on yourself, everything you can do here; on ground you know, walk there.
    */
   tapAt(cx: number, cy: number) {
     const g = this.game2;
@@ -1436,16 +1476,23 @@ export class WorldScene extends Phaser.Scene {
     this.cancelGoal();
     if (t.kind === 'me') { this.ui.openFor(null); return; }
     if (t.kind !== 'spot' && this.reached(t.kind, t.id)) { this.ui.openFor({ kind: t.kind, id: t.id }); return; }
-    // Never lead you out onto thin ice, and go round a creek that would soak you if you can.
-    const lake = (x: number, y: number) => { const k = g.tileAt(x, y); return k === Tile.Water || k === Tile.Deep; };
-    const thin = iceState(g.day) === 'thin';
-    const walk = (x: number, y: number) => g.canWalk(x, y) && !(thin && lake(x, y));
-    const wet = (x: number, y: number) => (g.tileAt(x, y) === Tile.Creek && !g.lakeFrozen() ? 8 : g.tileAt(x, y) === Tile.Bog ? 0.6 : 0);
-    const to = t.kind === 'spot' ? (walk(Math.floor(t.at.x), Math.floor(t.at.y)) ? t.at : null) : standFor(walk, { x: g.s.x, y: g.s.y }, t.at);
-    const path = to ? findPath(walk, g.world.w, g.world.h, { x: g.s.x, y: g.s.y }, to, undefined, wet) : null;
+    const fx = Math.floor(t.at.x), fy = Math.floor(t.at.y);
+    // #109: ground you've never seen is no place to lead you. Nothing happens (and nothing is given away).
+    const see = (x: number, y: number) => this.canSee(x, y);
+    if (t.kind === 'spot' && (!g.inBounds(fx, fy) || !(g.isExplored(fx, fy) || see(fx, fy)))) return;
+    // Never out onto thin ice, never wading an open creek, only over ground you've seen (#107, #109).
+    const walk = tapWalk(g, false, see);
+    const wet = (x: number, y: number) => (g.tileAt(x, y) === Tile.Bog ? 0.6 : 0);
+    const from = { x: g.s.x, y: g.s.y };
+    const to = t.kind === 'spot' ? (walk(fx, fy) ? t.at : null) : standFor(walk, from, t.at);
+    const path = to ? findPath(walk, g.world.w, g.world.h, from, to, undefined, wet) : null;
     if (!path) {
-      const there = g.inBounds(Math.floor(t.at.x), Math.floor(t.at.y)) && lake(Math.floor(t.at.x), Math.floor(t.at.y));
-      this.ui.addLog({ minute: g.s.minute, text: thin && there ? 'The ice out there is too thin to walk on.' : 'You can\'t get there from here.' });
+      const lake = g.tileAt(fx, fy) === Tile.Water || g.tileAt(fx, fy) === Tile.Deep;
+      const wade = tapWalk(g, true, see), to2 = t.kind === 'spot' ? (wade(fx, fy) ? t.at : null) : standFor(wade, from, t.at);
+      const viaCreek = !!to2 && !!findPath(wade, g.world.w, g.world.h, from, to2, undefined, wet);
+      const why = iceState(g.day) === 'thin' && lake ? 'The ice out there is too thin to walk on.'
+        : viaCreek ? 'You\'d have to wade the creek to get there.' : 'You can\'t get there from here.';
+      this.ui.addLog({ minute: g.s.minute, text: why });
       return;
     }
     if (t.kind === 'spot' && !path.length) return;
@@ -1453,16 +1500,8 @@ export class WorldScene extends Phaser.Scene {
     this.drawTapMark();
   }
 
-  /** Close enough to work on it: a structure within reach, an object the nearest of its kind. */
-  private reached(kind: 'obj' | 'st' | 'spot', id: number): boolean {
-    const g = this.game2;
-    if (kind === 'st') return g.structuresNear().some((st) => st.id === id);
-    if (kind === 'obj') {
-      const o = g.world.objects[id]?.id === id ? g.world.objects[id] : g.world.objects.find((x) => x.id === id);
-      return !!o && g.objectsNear().find((x) => x.type === o.type)?.id === id;
-    }
-    return false;
-  }
+  /** Close enough to work on it, and the nearest of its kind, so the replay acts on the same one (#108). */
+  private reached(kind: TapKind | 'spot', id: number): boolean { return inReach(this.game2, kind, id); }
 
   private followGoal(dt: number) {
     const g = this.game2, goal = this.goal!;

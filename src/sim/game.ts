@@ -857,13 +857,16 @@ export class Game {
     let e = this.s.explored ?? '';
     if (e.length !== n * m) e = '0'.repeat(n * m);
     const x = Math.min(this.world.w - 1, Math.max(0, Math.floor(this.s.x))), y = Math.min(this.world.h - 1, Math.max(0, Math.floor(this.s.y)));
-    const fires = this.s.structures.filter((st) => st.type === 'campfire' && st.built && st.fuel > 0);
-    const seen = revealChunks(this.world, x, y, { dark: darkness(this.day, this.hour), weather: this.climate.weather, fires },
-      (k) => e[k] === '1');
+    const seen = revealChunks(this.world, x, y, this.sightCond(), (k) => e[k] === '1');
     if (seen.every((k) => e[k] === '1')) { this.s.explored = e; return; }
     const arr = e.split('');
     for (const k of seen) arr[k] = '1';
     this.s.explored = arr.join('');
+  }
+  /** What you can see by right now (#52): the light, the weather and your burning fires. */
+  sightCond() {
+    const fires = this.s.structures.filter((st) => st.type === 'campfire' && st.built && st.fuel > 0);
+    return { dark: darkness(this.day, this.hour), weather: this.climate.weather, fires };
   }
   isExplored(tx: number, ty: number): boolean {
     const n = Math.ceil(this.world.w / FOG_CHUNK);
@@ -1044,7 +1047,7 @@ export class Game {
     const t = this.tileAt(this.tx, this.ty);
     if (t === Tile.Forest || t === Tile.Bog) {
       const deep = snowCover(day) > 0.6;
-      out.push(this.act('moss', 'Gather moss', deep ? 40 : 20, 2, () => { this.gain('moss', 4); this.log('+4 moss for chinking and bedding.'); }));
+      out.push({ ...this.act('moss', 'Gather moss', deep ? 40 : 20, 2, () => { this.gain('moss', 4); this.log('+4 moss for chinking and bedding.'); }), ground: true });
     }
     if (t === Tile.Forest || t === Tile.Meadow || t === Tile.Bog) {
       const blizzard = this.climate.weather === 'blizzard' ? 'Nothing moves in a blizzard' : undefined;
@@ -1167,7 +1170,16 @@ export class Game {
     out.push(...CAMERA.cameraActions(this));
 
     // Structures.
-    for (const st of this.structuresNear()) for (const a of this.structureActions(st)) { a.st ??= st.id; out.push(a); }
+    // Nearest first. Two of a kind in reach (two fires, two snares) offer the same rows, and a replay runs the
+    // first row with that id and label, so the farther one's copies are left out: what you pick is what replays (#108).
+    const rows = new Set(out.map((a) => a.id + '|' + a.label));
+    for (const st of this.structuresNear()) for (const a of this.structureActions(st)) {
+      const k = a.id + '|' + a.label;
+      if (rows.has(k)) continue;
+      rows.add(k);
+      a.st ??= st.id;
+      out.push(a);
+    }
     const shelter = this.shelterHere();
     if (shelter && this.stormy()) out.push(this.waitAction());
     // Cards need no fire: a game of solitaire anywhere you have shelter or a fire, storm days included.

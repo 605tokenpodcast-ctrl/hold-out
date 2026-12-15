@@ -78,6 +78,9 @@ button.danger { background: #8a2e24; }
 #pbar { height: 100%; width: 0; background: var(--warn); }
 .panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(620px, 92vw); max-height: 80vh; max-height: 80dvh; overflow: auto; background: rgba(18, 22, 26, 0.96); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; z-index: 20; }
 .panel h3 { margin: 0 0 8px; }
+/* #114: what the last job did, at the top of the menu that comes back over the log. */
+.panel .result { clear: both; display: grid; gap: 3px; margin: 0 0 10px; }
+.panel .result .entry { font-size: 0.9rem; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; background: rgba(40, 48, 56, 0.9); }
 .panel h4 { margin: 10px 0 4px; color: var(--warn); font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.06em; }
 .menu { display: flex; flex-direction: column; gap: 4px; }
 .mi { display: grid; grid-template-columns: 24px minmax(45%, 1fr) auto; text-align: left; gap: 8px; align-items: center; }
@@ -154,8 +157,15 @@ button, .kit-item, .chip { touch-action: manipulation; }
 .ab.main span { color: #1a1410; font-weight: 700; }
 .top-left { cursor: pointer; }
 .prompt { bottom: calc(96px + env(safe-area-inset-bottom)); }
-.log { bottom: calc(96px + env(safe-area-inset-bottom)); }
-.minimap { bottom: calc(96px + env(safe-area-inset-bottom)); }
+/* #105: the log and the map sit clear above the prompt, so the newest line is never under it. */
+.log { bottom: calc(140px + env(safe-area-inset-bottom)); }
+.minimap { bottom: calc(140px + env(safe-area-inset-bottom)); }
+/* #105: the prompt stays one line high (long chips end in "…"; the short ones never shrink). */
+.prompt { white-space: nowrap; max-width: min(920px, calc(100vw - 24px)); overflow: hidden; }
+.prompt > span[data-k] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prompt > span[data-k="g"], .prompt > span[data-k="z"] { flex-shrink: 0; }
+/* #105: the key hints stay on one line, below the action bar. */
+.keys { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 8px; }
 .more-i { padding: 10px 12px; }
 
 body.touch .kbd-hint, body.touch .mi .k, body.touch .prompt b, body.touch .keys { display: none; }
@@ -165,6 +175,8 @@ body.touch .prompt { bottom: calc(80px + env(safe-area-inset-bottom)); }
 body.touch .actbar { bottom: calc(8px + env(safe-area-inset-bottom)); }
 body.touch .log, body.touch .minimap { bottom: calc(126px + env(safe-area-inset-bottom)); }
 body.touch .prompt span[data-k] { padding: 4px 2px; }
+/* #105: on touch the action bar has Again and Sleep, so the prompt leaves them out. */
+body.touch .prompt span[data-k="q"], body.touch .prompt span[data-k="z"] { display: none; }
 
 @media (max-width: 700px), (max-height: 520px) {
   .top-left { top: calc(6px + env(safe-area-inset-top)); left: 6px; min-width: 0; max-width: 47vw; padding: 5px 8px; font-size: 0.8rem; }

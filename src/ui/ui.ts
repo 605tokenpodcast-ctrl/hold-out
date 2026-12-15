@@ -7,7 +7,7 @@ import { dayOf, hourOf, phaseOf, iceState, snowCover, darkness } from '../sim/cl
 import { stampVersion } from '../sim/replay';
 import { WEIGHT_PULL, WEIGHT_FLAG, VITC_WARN, LEAN_WARN } from '../sim/balance';
 import { WorldScene } from '../game/WorldScene';
-import { objectName, TAP_MS, TAP_SLOP } from '../game/tap';
+import { objectName, inReach, mine as isMine, TAP_MS, TAP_SLOP, type TapKind } from '../game/tap';
 import { view, setSharp } from '../game/textures';
 import { dragToWorld } from '../game/view';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
@@ -143,7 +143,11 @@ export class Ui {
   private hudTimer = 0;
   private menuActions: Action[] = [];
   /** Tap to act: the thing the actions menu is about (null = everything here). */
-  private focus: { kind: 'obj' | 'st'; id: number } | null = null;
+  private focus: { kind: TapKind; id: number } | null = null;
+  /** #114: what the last job did, shown at the top of the menu it reopens (the menu covers the log). */
+  private result: LogEntry[] = [];
+  private resultBuf: LogEntry[] | null = null;
+  private carry: LogEntry[] = [];
   session: ChallengeSession | null = null;
   private limitMsg: string | null = null;
   private lobbyUnsub: (() => void) | null = null;
@@ -564,6 +568,7 @@ export class Ui {
 
   addLog(e: LogEntry) {
     if (this.game) sound.onLog(e.text, this.game);
+    this.resultBuf?.push(e);
     const log = document.getElementById('log');
     if (!log) return;
     const row = el(`<div class="entry ${e.tone ?? ''}"><span class="t">D${dayOf(e.minute)}${SHOW_VITALS ? ' ' + clock(e.minute) : ''}</span> ${esc(e.text)}</div>`);
@@ -787,8 +792,11 @@ export class Ui {
     const focus = this.focus; // the menu comes back on the same thing after the job
     this.closePanel();
     if (a.id !== 'sleep') this.lastAction = { id: a.id, label: a.label };
+    this.resultBuf = [];
     this.scene?.runAction(a, () => {
-      if (reopen && this.game && !this.game.s.exit && this.panel === null) { this.focus = focus; this.openPanel(reopen); }
+      const said = this.resultBuf ?? [];
+      this.resultBuf = null;
+      if (reopen && this.game && !this.game.s.exit && this.panel === null) { this.focus = focus; this.carry = said.slice(-3); this.openPanel(reopen); }
     });
   }
 
@@ -806,17 +814,19 @@ export class Ui {
   closePanel() {
     this.panel = null;
     this.focus = null;
+    this.result = [];
     $('#panel')?.classList.add('hidden');
   }
 
   /** Tap to act: the actions menu for one thing (or everything here, for null). */
-  openFor(f: { kind: 'obj' | 'st'; id: number } | null) {
+  openFor(f: { kind: TapKind; id: number } | null) {
     this.focus = f;
     this.openPanel('actions');
   }
 
   private focusName(): string {
     const g = this.game!, f = this.focus!;
+    if (f.kind === 'moss') return 'Moss';
     if (f.kind === 'obj') { const o = g.world.objects.find((x) => x.id === f.id); return o ? objectName(o.type) : 'What do you do?'; }
     const st = g.s.structures.find((x) => x.id === f.id);
     return st ? recipe(st.type).name : 'What do you do?';
@@ -825,6 +835,8 @@ export class Ui {
   openPanel(p: Panel) {
     const g = this.game!;
     if (p !== 'actions') this.focus = null;
+    if (p !== this.panel) this.result = this.carry; // a job's result comes back with its menu, and only then
+    this.carry = [];
     this.stopStick();
     const panel = $('#panel');
     // A different panel starts at the top (it used to open at the last one's scroll); a refresh of
@@ -839,7 +851,7 @@ export class Ui {
       let list = p === 'actions' ? g.actionsHere() : [...crafts.filter((a) => a.id === 'study'), ...g.buildOptions(), ...crafts.filter((a) => a.id !== 'study')];
       // A tapped thing's own actions; once it's used up (or out of reach), everything here again.
       const f = p === 'actions' ? this.focus : null;
-      const mine = f ? list.filter((a) => (f.kind === 'obj' ? a.obj : a.st) === f.id) : [];
+      const mine = f && inReach(g, f.kind, f.id) ? list.filter((a) => isMine(a, f.kind, f.id)) : [];
       // Your shelter: going in and sleeping are on its menu too (they aren't jobs, so they sit apart).
       const home = f?.kind === 'st' ? g.s.structures.find((x) => x.id === f.id && x.built && SHELTER_TYPES.includes(x.type)) : undefined;
       const homeHere = !!home && g.structuresNear().some((x) => x.id === home.id);
@@ -850,7 +862,8 @@ export class Ui {
       const pace = g.craftPace();
       const where = pace < 1 ? '<p class="small good">In your shelter: crafting goes 20% quicker.</p>' : pace > 1 ? '<p class="small warnc">Wet, cold hands: crafting is slower out here. It\'s quicker in your shelter.</p>' : '';
       const extra = p === 'build' ? `<p class="small">You have: ${this.materials()}</p>${where}` : '';
-      panel.innerHTML = `<h3>${title}</h3>${extra}<div class="menu">${homeHtml}${list.map((a, i) => `
+      const said = this.result.length ? `<div class="result" aria-live="polite">${this.result.map((e) => `<div class="entry ${e.tone ?? ''}">${esc(e.text)}</div>`).join('')}</div>` : '';
+      panel.innerHTML = `<h3>${title}</h3>${said}${extra}<div class="menu">${homeHtml}${list.map((a, i) => `
         <button class="mi" data-i="${i}" ${a.disabled ? 'disabled' : ''}>
           <span class="k">${i < 9 ? i + 1 : ''}</span><span class="l">${esc(a.label)}</span>
           <span class="m">${a.disabled ? esc(a.disabled) : howLong(a.minutes)}</span>

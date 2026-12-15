@@ -51,6 +51,193 @@ function waitForPort(port, ms) {
 }
 
 /** Polls fn in the page until it returns something truthy, or gives up after ms. */
+/**
+ * Tap to act (#107-#110): a tree tap walks you there and fells that tree; taps while Pack is open or
+ * while busy do nothing; a drag that starts on a tree walks without a menu; with two fires the far
+ * one's menu comes only once you're at it; at night a tree out of sight can't be picked.
+ */
+async function tapChecks(page, vp, where, key, clientOf, tapAt) {
+  const panelOf = () => page.evaluate(() => { const p = document.querySelector('#panel'); return p && !p.classList.contains('hidden') ? { cls: p.className, t: p.querySelector('h3')?.textContent ?? '', items: [...p.querySelectorAll('.mi .l')].map((x) => x.textContent) } : null; });
+  await page.evaluate(() => { const g = window.holdout.game; g.s.minute = Math.floor(g.s.minute / 1440) * 1440 + 11 * 60; });
+  await page.waitForTimeout(300);
+  /** A tree in sight 2.5-7 tiles off whose trunk a tap lands on, as a client point (or null). */
+  const findTree = (skip = []) => page.evaluate((skip) => {
+    const sc = window.holdout.scene, g = window.holdout.game, cam = sc.cameras.main, cv = sc.game.canvas, r = cv.getBoundingClientRect(), v = cam.worldView;
+    const client = (wx, wy) => ({ x: r.left + (wx - v.x) * cam.zoomX * (r.width / cv.width), y: r.top + (wy - v.y) * cam.zoomY * (r.height / cv.height) });
+    const out = [];
+    for (const o of g.world.objects) {
+      if ((o.type !== 'spruce' && o.type !== 'birch') || g.amountOf(o) <= 0 || skip.includes(o.id)) continue;
+      const d = Math.hypot(o.x + 0.5 - g.s.x, o.y + 0.5 - g.s.y);
+      if (d < 2.5 || d > 7) continue;
+      const img = sc.objImages.get(o.id);
+      if (!img || !img.visible || img.alpha < 0.9) continue;
+      const b = img.getBounds();
+      const c = client(b.centerX, b.bottom - b.height * 0.1);
+      if (c.x < 30 || c.x > r.width - 30 || c.y < 140 || c.y > r.height - 220) continue;
+      const hit = sc.thingAt(c.x, c.y);
+      if (hit.kind === 'obj' && hit.id === o.id) out.push({ id: o.id, type: o.type, d, ...c });
+    }
+    out.sort((a, b) => a.d - b.d);
+    return out[0] ?? null;
+  }, skip);
+
+  // 0. #114: pick Fish (or the first job there is) from the Act menu: the menu that comes back says what came of it.
+  await key('e');
+  await page.waitForTimeout(300);
+  const job = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('#panel .mi[data-i]')];
+    const i = rows.findIndex((b) => !b.disabled && /^Fish/.test(b.querySelector('.l')?.textContent ?? ''));
+    const j = i >= 0 ? i : rows.findIndex((b) => !b.disabled);
+    return j >= 0 ? { i: j, label: rows[j].querySelector('.l').textContent } : null;
+  });
+  if (job) {
+    const b = (await page.$$('#panel .mi[data-i]'))[job.i];
+    vp.hasTouch ? await b.tap() : await b.click();
+    const res = await until(page, () => { const r = document.querySelector('#panel:not(.hidden) .result'); return r && !window.holdout.scene.isBusy() ? r.textContent : null; }, null, 10000);
+    const logged = await page.evaluate(() => [...document.querySelectorAll('#log .entry')].map((e) => e.textContent).join(' | '));
+    if (res && res.length > 3 && logged.includes(res.slice(0, 20))) pass(`"${job.label.slice(0, 30)}": the menu comes back with what happened ("${res.slice(0, 40)}...")`);
+    else fail(where, `"${job.label}": no result in the reopened menu (${JSON.stringify(res)}; log: ${logged.slice(-200)})`);
+  }
+  await key('escape');
+  await page.waitForTimeout(300);
+
+  // 1. Tap a trunk: walk over, its menu, fell it, and that tree is the stump.
+  const tree = await findTree();
+  if (!tree) { fail(where, 'tap checks: no tree in sight to tap'); return; }
+  await tapAt(tree);
+  const menu = await until(page, () => { const p = document.querySelector('#panel'); return p && !p.classList.contains('hidden') && /tree/i.test(p.querySelector('h3')?.textContent ?? '') ? [...p.querySelectorAll('.mi')].map((b) => b.querySelector('.l')?.textContent) : null; }, null, 8000);
+  if (!menu) { fail(where, `tapping a ${tree.type} didn't open its menu: ${JSON.stringify(await panelOf())}`); return; }
+  const fellAt = menu.findIndex((l) => /^Fell/.test(l ?? ''));
+  if (fellAt < 0) { fail(where, `the ${tree.type} menu has no Fell: ${JSON.stringify(menu)}`); return; }
+  const btn = (await page.$$('#panel .mi'))[fellAt];
+  vp.hasTouch ? await btn.tap() : await btn.click();
+  const felled = await until(page, (id) => { const g = window.holdout.game, o = g.world.objects.find((x) => x.id === id); return !window.holdout.scene.isBusy() && g.amountOf(o) <= 0 || null; }, tree.id, 12000);
+  if (felled) pass(`tap a ${tree.type} → walk there → Fell → that ${tree.type} is a stump`); else fail(where, `the tapped ${tree.type} wasn't felled`);
+  // #114: the menu that comes back shows what the job did, clear of the close button.
+  const said = await until(page, () => {
+    const r = document.querySelector('#panel:not(.hidden) .result'), x = document.querySelector('#panel .px');
+    if (!r) return null;
+    const a = r.getBoundingClientRect(), b = x.getBoundingClientRect();
+    return { text: r.textContent, covered: !(b.bottom <= a.top || b.top >= a.bottom || b.right <= a.left || b.left >= a.right) };
+  }, null, 5000);
+  if (said && /Felled/.test(said.text) && !said.covered) pass(`the menu shows the job's result ("${said.text.slice(0, 50)}…")`); else fail(where, `no job result in the menu: ${JSON.stringify(said)}`);
+  await key('escape');
+  await page.waitForTimeout(600);
+
+  // 2. With the Pack open, a tap on the map does nothing.
+  const other = await findTree([tree.id]);
+  await key('i');
+  await page.waitForTimeout(300);
+  if (other) {
+    await tapAt(other);
+    await page.waitForTimeout(500);
+    const st = await page.evaluate(() => ({ goal: !!window.holdout.scene.goal, panel: document.querySelector('#panel').className }));
+    if (!st.goal && /panel-pack/.test(st.panel)) pass('with the Pack open, a tap on a tree does nothing'); else fail(where, `tap with the Pack open: ${JSON.stringify(st)}`);
+  }
+  await key('escape');
+  await page.waitForTimeout(300);
+
+  // 3. A 40 px drag that starts on a tree walks you, and opens no menu.
+  const t3 = await findTree([tree.id]);
+  if (t3) {
+    const p0 = await page.evaluate(() => ({ x: window.holdout.game.s.x, y: window.holdout.game.s.y }));
+    if (vp.hasTouch) {
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+      await touch('touchStart', t3.x, t3.y);
+      for (let k = 1; k <= 8; k++) { await touch('touchMove', t3.x + k * 5, t3.y); await page.waitForTimeout(30); }
+      await page.waitForTimeout(700);
+      await touch('touchEnd');
+      await cdp.detach();
+    } else {
+      await page.mouse.move(t3.x, t3.y); await page.mouse.down();
+      await page.mouse.move(t3.x + 40, t3.y, { steps: 8 });
+      await page.waitForTimeout(700);
+      await page.mouse.up();
+    }
+    await page.waitForTimeout(400);
+    const st = await page.evaluate((p0) => ({ moved: Math.hypot(window.holdout.game.s.x - p0.x, window.holdout.game.s.y - p0.y), panel: !document.querySelector('#panel').classList.contains('hidden'), goal: !!window.holdout.scene.goal }), p0);
+    if (st.moved > 0.05 && !st.panel && !st.goal) pass(`a 40 px drag from a tree walks (${st.moved.toFixed(2)} tiles) and opens no menu`); else fail(where, `drag from a tree: ${JSON.stringify(st)}`);
+  }
+
+  // 4. While busy (a job's progress bar), a tap does nothing.
+  const t4 = await findTree([tree.id]);
+  const started = await page.evaluate(() => {
+    const ui = window.holdout, a = ui.game.actionsHere().find((x) => !x.disabled && x.minutes >= 20 && x.id !== 'sleep');
+    if (!a) return false;
+    ui.run(a);
+    return ui.scene.isBusy();
+  });
+  if (started && t4) {
+    await tapAt(t4);
+    await page.waitForTimeout(300);
+    const st = await page.evaluate(() => ({ goal: !!window.holdout.scene.goal }));
+    if (!st.goal) pass('a tap while you\'re busy does nothing'); else fail(where, 'a tap while busy set off a walk');
+    await until(page, () => !window.holdout.scene.isBusy() || null, null, 8000);
+  }
+  await key('escape');
+  await page.waitForTimeout(400);
+
+  // 5. Two fires (#108): tap the far one and you walk to it before its menu opens.
+  await page.evaluate(() => {
+    const ui = window.holdout, g = ui.game, x = Math.floor(g.s.x), y = Math.floor(g.s.y);
+    const free = (k) => g.canWalk(x + k, y) && g.canWalk(x + k + 2, y) && g.canWalk(x + k + 1, y);
+    const k = [-3, -1, 1, -2, 0].find(free) ?? 0;
+    g.s.structures = g.s.structures.filter((s) => s.id !== 9911 && s.id !== 9912);
+    g.s.structures.push({ id: 9911, type: 'campfire', x: x + k, y, progress: 99, built: true, fuel: 300, lastCheck: g.s.minute });
+    g.s.structures.push({ id: 9912, type: 'campfire', x: x + k + 2, y, progress: 99, built: true, fuel: 300, lastCheck: g.s.minute });
+    ui.scene.drawStructures();
+    // Stand between them, nearer the first.
+    g.s.x = x + k + 1.3; g.s.y = y + 0.5;
+  });
+  await page.waitForTimeout(900);
+  const far = await page.evaluate(() => { const b = window.holdout.scene.structById.get(9912).getBounds(); return { x: b.centerX, y: b.y + b.height * 0.5 }; });
+  await tapAt(await clientOf(far.x, far.y));
+  const fireMenu = await until(page, () => { const p = document.querySelector('#panel'); return p && !p.classList.contains('hidden') ? p.querySelector('h3')?.textContent : null; }, null, 6000);
+  const at = await page.evaluate(() => {
+    const g = window.holdout.game, d = (id) => { const f = g.s.structures.find((s) => s.id === id); return Math.hypot(g.s.x - f.x - 0.5, g.s.y - f.y - 0.5); };
+    return { far: d(9912), near: d(9911) };
+  });
+  if (fireMenu === 'Campfire' && at.far < at.near) pass('two fires: tapping the far one walks you to it, then its menu opens'); else fail(where, `two fires: menu ${JSON.stringify(fireMenu)}, distances ${JSON.stringify(at)}`);
+  // The menu shows no odds or percentages (#103, #107).
+  const items = (await panelOf())?.items ?? [];
+  if (!items.some((l) => /\d+\s?%|\b(good|fair|poor)\b/.test(l))) pass('the menu shows no odds or percentages'); else fail(where, `menu shows odds: ${JSON.stringify(items)}`);
+  await key('escape');
+  await page.evaluate(() => { const ui = window.holdout; ui.game.s.structures = ui.game.s.structures.filter((s) => s.id !== 9911 && s.id !== 9912); ui.scene.drawStructures(); });
+
+  // 6. At midnight a tree out of sight can't be picked: no walk, no menu, no ring, no hand cursor (#109).
+  await page.evaluate(() => { const g = window.holdout.game; g.s.minute = Math.floor(g.s.minute / 1440) * 1440 + 24 * 60 - 20; });
+  await page.waitForTimeout(800);
+  const dark = await page.evaluate(() => {
+    const sc = window.holdout.scene, g = window.holdout.game, cam = sc.cameras.main, cv = sc.game.canvas, r = cv.getBoundingClientRect(), v = cam.worldView;
+    for (const o of g.world.objects) {
+      if ((o.type !== 'spruce' && o.type !== 'birch') || g.amountOf(o) <= 0 || sc.canSee(o.x, o.y)) continue;
+      const img = sc.objImages.get(o.id);
+      if (!img || !img.visible) continue;
+      const b = img.getBounds();
+      const c = { x: r.left + (b.centerX - v.x) * cam.zoomX * (r.width / cv.width), y: r.top + (b.bottom - b.height * 0.1 - v.y) * cam.zoomY * (r.height / cv.height) };
+      // Aim where the ground under the finger is unknown too, so the tap can't fall through to a walk.
+      const w = sc.worldAt(c.x, c.y), TS = 16;
+      if (c.x > 30 && c.x < r.width - 30 && c.y > 140 && c.y < r.height - 220 && !g.isExplored(Math.floor(w.x / TS), Math.floor(w.y / TS)) && sc.thingAt(c.x, c.y).kind === 'spot') return { ...c, id: o.id };
+    }
+    return null;
+  });
+  if (dark) {
+    if (!vp.hasTouch) {
+      await page.mouse.move(dark.x, dark.y);
+      await page.waitForTimeout(300);
+      const cur = await page.evaluate(() => document.querySelector('#game-host').style.cursor);
+      if (cur !== 'pointer') pass('at night, no hand cursor over a tree out of sight'); else fail(where, 'hand cursor over a tree out of sight');
+    }
+    await tapAt(dark);
+    await page.waitForTimeout(500);
+    const st = await page.evaluate(() => ({ goal: !!window.holdout.scene.goal, panel: !document.querySelector('#panel').classList.contains('hidden') }));
+    if (!st.goal && !st.panel) pass('at night, a tap on a tree out of sight does nothing'); else fail(where, `night tap on an unseen tree: ${JSON.stringify(st)}`);
+  } else console.log('  (no unseen tree on screen at night to try)');
+  await page.evaluate(() => { const g = window.holdout.game; g.s.minute = Math.floor(g.s.minute / 1440) * 1440 + 12 * 60; });
+  await page.waitForTimeout(300);
+}
+
 async function until(page, fn, arg, ms = 15000) {
   const end = Date.now() + ms;
   for (;;) {
@@ -149,6 +336,11 @@ try {
       await page.screenshot({ path: `${OUT}/${where}-cabin.png` });
       const room = await page.screenshot({ style: HUD_OFF });
       if (room.length > 20_000) pass(`cabin drawn (${Math.round(room.length / 1024)} KB without the HUD)`); else fail(where, `cabin looks blank: ${room.length} bytes without the HUD`);
+      // A tap while you're inside does nothing (the stick walks you round the room instead).
+      { const vw = vp.viewport; vp.hasTouch ? await page.touchscreen.tap(vw.width * 0.5, vw.height * 0.25) : await page.mouse.click(vw.width * 0.5, vw.height * 0.25); }
+      await page.waitForTimeout(400);
+      const insideTap = await page.evaluate(() => ({ goal: !!window.holdout.scene.goal, panel: !document.querySelector('#panel').classList.contains('hidden') }));
+      if (!insideTap.goal && !insideTap.panel) pass('a tap inside the cabin does nothing'); else fail(where, `a tap inside the cabin did something: ${JSON.stringify(insideTap)}`);
       await key('g');
       const out = await until(page, () => !window.holdout.scene.inside && window.holdout.scene.cameras.main.visible, null, 5000);
       if (out) pass('came back out'); else fail(where, 'could not leave the cabin');
@@ -174,6 +366,30 @@ try {
       const meMenu = await menuTitle();
       if (meMenu === 'What do you do?') pass('tapping yourself opens everything you can do here'); else fail(where, `tapping yourself opened ${JSON.stringify(meMenu)}`);
       await key('escape');
+      await tapChecks(page, vp, where, key, clientOf, tapAt);
+
+      // #105: with a full log and a long G/E/Q/Z prompt at night, the log, map and prompt don't overlap,
+      // no prompt chip runs off the end, and the key hints stay below the action bar.
+      const lay = await page.evaluate(async () => {
+        const ui = window.holdout, g = ui.game, m0 = g.s.minute;
+        g.s.minute = Math.floor(g.s.minute / 1440) * 1440 + 21 * 60;
+        for (let i = 0; i < 7; i++) g.log(`A long line of news number ${i}: the wind is up in the spruce tops and something moves along the far shore.`);
+        const a = g.actionsHere().filter((x) => !x.disabled).sort((p, q) => q.label.length - p.label.length)[0];
+        if (a) ui.lastAction = { id: a.id, label: a.label };
+        ui.refresh();
+        await new Promise((d) => setTimeout(d, 300));
+        const box = (e) => (e && getComputedStyle(e).display !== 'none' ? e.getBoundingClientRect() : null);
+        const ov = (a, b) => (a && b ? Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)) : 0);
+        const pb = box(document.getElementById('prompt'));
+        const log = [...document.getElementById('log').children].map(box).filter((b) => b && b.height > 0).reduce((n, b) => n + ov(b, pb), 0);
+        const mm = document.getElementById('minimap');
+        const map = mm && !mm.classList.contains('hidden') ? ov(box(mm), pb) : 0;
+        const cut = [...document.querySelectorAll('#prompt > span[data-k]')].filter((c) => { const b = box(c); return b && (b.right > pb.right + 0.5 || b.left < pb.left - 0.5); }).length;
+        const keys = ov(box(document.querySelector('.keys')), box(document.querySelector('.actbar')));
+        g.s.minute = m0;
+        return { log: Math.round(log), map: Math.round(map), cut, keys: Math.round(keys) };
+      });
+      if (!lay.log && !lay.map && !lay.cut && !lay.keys) pass('log, map, prompt and key hints keep clear of each other'); else fail(where, `HUD overlaps: ${JSON.stringify(lay)}`);
 
       // E2E_SLOW=100 slows the CPU from here on, to try the timing checks below at CI's speed.
       if (process.env.E2E_SLOW) {
@@ -240,6 +456,15 @@ try {
           if (day && painted) pass('with the network off, the game reloads and plays from the offline copy'); else fail(where, `offline: day ${day}, ground ${painted}`);
           await ctx.setOffline(false);
         }
+      }
+      // After the run ends, the map takes no taps.
+      if (await page.evaluate(() => !!window.holdout?.game && !window.holdout.game.s.exit)) {
+        await page.evaluate(() => window.holdout.game.leave('medical', 'Smoke test: the medics take you out.'));
+        await page.waitForTimeout(800);
+        const vw = vp.viewport;
+        vp.hasTouch ? await page.touchscreen.tap(vw.width * 0.5, vw.height * 0.3) : await page.mouse.click(vw.width * 0.5, vw.height * 0.3);
+        await page.waitForTimeout(400);
+        if (await page.evaluate(() => !window.holdout.scene.goal)) pass('after the run ends, a tap on the map does nothing'); else fail(where, 'a tap after the run ended set off a walk');
       }
     } catch (e) {
       fail(where, `stopped early: ${String(e?.message ?? e).split('\n')[0]}`);

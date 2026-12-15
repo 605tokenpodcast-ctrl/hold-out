@@ -5,6 +5,7 @@
  * so it can run in a worker (ground.worker.ts).
  */
 import { Noise, hashXY } from './noise';
+import { mossClump, mossShowing, inClump } from './moss';
 import { exposureOf, dampOf } from '../../sim/world';
 import { iceState, snowCover } from '../../sim/climate';
 
@@ -208,6 +209,7 @@ const C = {
   rock: [122, 120, 114] as RGB, rockDark: [84, 82, 78] as RGB, lichen: [156, 152, 92] as RGB,
   soilDamp: [64, 60, 40] as RGB, mossDamp: [66, 102, 54] as RGB, sedge: [122, 132, 70] as RGB, sedgeDead: [156, 132, 84] as RGB,
   windburnt: [170, 160, 108] as RGB, scour: [150, 158, 150] as RGB,
+  mossClump: [78, 122, 46] as RGB, mossClumpDull: [84, 108, 54] as RGB, mossLit: [150, 186, 84] as RGB, mossEdge: [40, 54, 30] as RGB,
   snow: [236, 242, 248] as RGB, snowShade: [214, 224, 240] as RGB,
   duff: [92, 70, 46] as RGB, duffSnow: [178, 176, 170] as RGB, driftLit: [244, 248, 252] as RGB,
   iceThin: [150, 182, 198] as RGB, iceSolid: [186, 210, 228] as RGB, crack: [92, 120, 140] as RGB,
@@ -228,6 +230,7 @@ export class GroundPainter {
     const n1 = this.n1, n2 = this.n2, n3 = this.n3, jit = this.jit;
     const per = TS * GROUND_ART; // texels per tile
     const snow = look.snow, ice = look.ice, autumn = look.autumn, dormant = look.dormant ?? 0, pre = look.preFreeze ?? 0;
+    const mossOn = mossShowing(snow);
     const c: RGB = [0, 0, 0];
     const wts = new Float32Array(8);
     let o = 0;
@@ -384,6 +387,20 @@ export class GroundPainter {
           }
           // #94 Under a big spruce's skirt: a bed of brown needles, and (below) thin snow.
           const ltx = ix + (fx >= 0.5 ? 1 : 0), lty = iy + (fy >= 0.5 ? 1 : 0);
+          // #115 Clumps of moss on the forest floor and in the bog (they thin out as the snow comes).
+          if (mossOn > 0 && (best === FOREST || best === BOG) && ltx >= 0 && lty >= 0 && ltx < w && lty < h) {
+            const cl = mossClump(tiles, w, h, this.f.seed, ltx, lty, damp[lty * w + ltx]);
+            if (cl && !(best === BOG && n3.at(wx * 0.9, wy * 0.9) > 0.66)) {
+              const d = inClump(cl, wx, wy, n2.at(wx * 6, wy * 6));
+              if (d < 1) {
+                const heart = 1 - d;
+                const fleck = (hashXY(gx, gy, 29) & 15) / 15;
+                mixInto(c, dormant > 0.5 ? C.mossClumpDull : C.mossClump, mossOn * Math.min(1, heart * 3.5));
+                if (fleck > 0.7) mixInto(c, C.mossLit, mossOn * 0.55 * Math.min(1, heart * 2)); // sphagnum tips catch the light
+                if (d > 0.78) mixInto(c, C.mossEdge, mossOn * 0.5); // a dark rim where it lifts off the ground
+              }
+            }
+          }
           const inMap = ltx >= 0 && lty >= 0 && ltx < w && lty < h;
           const well = inMap && best !== ROCK ? wellAt(this.f, wx, wy, ltx, lty) : 0;
           const lee = inMap && best !== ROCK ? leeAt(this.f, wx, ltx, lty) : 0;

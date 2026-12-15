@@ -279,6 +279,8 @@ export interface Action {
   /** UI only: the world object (id) or structure (id) this action is about, for tap-to-act menus. */
   obj?: number;
   st?: number;
+  /** UI only: a gather from the ground you stand on (moss), for the menu of a tapped moss clump (#115). */
+  ground?: boolean;
 }
 
 export type Activity = number; // 1 rest, 1.5 walk, 2 light work, 3 hard work
