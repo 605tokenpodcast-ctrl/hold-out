@@ -20,7 +20,7 @@ import { SiteCues } from './siteCues';
 import { WaterFx } from './waterFx';
 import { TrailLayer } from './trailLayer';
 import { printKind } from './trail';
-import { bodyLook, bodyKey, bodyMotion, limpRate } from './body';
+import { bodyLook, bodyKey, bodyMotion, limpRate, thirstDip } from './body';
 import { workFor, POSE_FRAMES, type Work } from './work-look';
 import type { Ui } from '../ui/ui';
 import { sound } from '../ui/sound';
@@ -57,7 +57,7 @@ import { moodOf, NO_MOOD, lonelyOf, cheerOf, type Mood } from './mood';
 import { swayAt } from './condition';
 import { VIEW_K, UP, lift, stand, fallScaleY, rowsCovered } from './view';
 import { FOOT, frontDepth, treeDepth, type Wide } from './depth';
-import { findPath, steer, standFor, pickSprite, objectName, inReach, sightNow, tapWalk, type Cand, type Pt, type TapKind } from './tap';
+import { findPath, steer, standFor, pickSprite, objectName, inReach, sightNow, tapSees, tapWalk, type Cand, type Pt, type TapKind } from './tap';
 import { mossClump, mossShowing, type Clump } from './art/moss';
 
 /** Game minutes that pass per real second while walking around. */
@@ -1146,7 +1146,8 @@ export class WorldScene extends Phaser.Scene {
     // (A sway is a slow side-to-side shift: rotating the sprite clips it in Phaser 4.)
     const shake = moving ? 0 : (motion.shiver ? (Math.floor(now / 45) % 2 ? 1 : -1) * motion.shiver : 0) + Math.sin(now / 700) * motion.sway;
     if (v.wetness > 40) this.drip(now);
-    this.player.setPosition(g.s.x * TS + shake, g.s.y * TS + this.playerShadowY + this.thirstLook(now, moving));
+    this.thirstTick(now);
+    this.player.setPosition(g.s.x * TS + shake, g.s.y * TS + this.playerShadowY + this.thirstDy(moving));
     this.player.setDepth(g.s.y * TS + 6);
     if (this.goal) this.followGoal(dt);
     if (moving) this.footprint();
@@ -1387,13 +1388,16 @@ export class WorldScene extends Phaser.Scene {
     return { x: p.x, y: p.y };
   }
 
-  /** #109: what you can see from here right now, worked out once per tile, game hour, weather and fire count. */
+  /**
+   * #109: what you can see from here right now, worked out once per tile, game hour, weather and fire count;
+   * #118: by day, also what's drawn plainly near you and ground you've explored (tapSees).
+   */
   private sightKey = '';
   private sightFn: (tx: number, ty: number) => boolean = () => false;
   private canSee(tx: number, ty: number): boolean {
     const g = this.game2, c = g.sightCond();
-    const key = `${g.tx},${g.ty},${Math.floor(g.s.minute / 60)},${c.weather},${c.fires.map((f) => f.x + ':' + f.y).join(';')}`;
-    if (key !== this.sightKey) { this.sightKey = key; this.sightFn = sightNow(g); }
+    const key = `${g.tx},${g.ty},${Math.floor(g.s.minute / 60)},${c.weather},${c.fires.map((f) => f.x + ':' + f.y).join(';')},${c.dark < 0.5}`; // explored only grows on a new tile or hour
+    if (key !== this.sightKey) { this.sightKey = key; this.sightFn = tapSees(g, sightNow(g)); }
     return this.sightFn(tx, ty);
   }
 
@@ -1504,31 +1508,32 @@ export class WorldScene extends Phaser.Scene {
   /**
    * #116: thirst shows on you, not just in words. Now and then a dry swallow (the head dips), and
    * when it's bad a rasping cough first (two sharp jerks); standing parched, a slow bob up and down
-   * (hunger sways you side to side, the cold shakes you fast). The sound is timed here so the two
-   * land together. Returns the figure's offset down the screen, world px.
+   * (hunger sways you side to side, the cold shakes you fast). The sound is timed here, in one place,
+   * so the swallow and the sound land together, outside or in a shelter (#119: the room's figure
+   * reads thirstDy()).
    */
   private thirstNext = 0;
   private thirstAt = -1e9;
   private thirstRasp = false;
-  private thirstLook(now: number, moving: boolean): number {
+  private thirstTick(now: number) {
     const cf = this.ui.cues;
-    if (!cf) return 0;
+    if (!cf) return;
     const mix = conditionMix(cf.now);
-    if (!mix.dry) { this.thirstNext = Math.max(this.thirstNext, now + 15000); return 0; }
+    if (!mix.dry) { this.thirstNext = Math.max(this.thirstNext, now + 15000); return; }
     if (now > this.thirstNext && !this.busy) {
       this.thirstNext = now + (mix.dry[0] + Math.random() * (mix.dry[1] - mix.dry[0])) * 1000;
       this.thirstAt = now; this.thirstRasp = mix.rasp;
       sound.thirst(mix.rasp);
     }
-    if (cf.reducedMotion) return 0;
-    const t = now - this.thirstAt;
-    let dy = 0;
-    // The cough: two jerks, 260 ms apart; then the swallow (late by 300 ms after a cough).
-    if (this.thirstRasp) for (const at of [0, 260]) { const u = (t - at) / 140; if (u >= 0 && u < 1) dy += 1.3 * Math.sin(Math.PI * u) * (1 - u); }
-    const sw = (t - (this.thirstRasp ? 300 : 0)) / 420;
-    if (sw >= 0 && sw < 1) dy += 0.9 * Math.sin(Math.PI * sw);
-    if (!moving && mix.rasp) dy += 0.45 * Math.sin(now / 1100);
-    return dy;
+  }
+  /** The figure's offset down the screen for thirst right now (px; 0 with reduced motion). */
+  thirstDy(moving: boolean): number {
+    const cf = this.ui.cues;
+    if (!cf || cf.reducedMotion) return 0;
+    const mix = conditionMix(cf.now);
+    if (!mix.dry) return 0;
+    const now = this.time.now;
+    return thirstDip(now - this.thirstAt, this.thirstRasp, !moving && mix.rasp, now);
   }
 
   /** Close enough to work on it, and the nearest of its kind, so the replay acts on the same one (#108). */

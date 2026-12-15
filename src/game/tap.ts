@@ -151,6 +151,22 @@ export function sightNow(g: Game): (tx: number, ty: number) => boolean {
   return (tx, ty) => seen.has(Math.floor(ty / FOG_CHUNK) * n + Math.floor(tx / FOG_CHUNK));
 }
 
+/** #118: by day, what's this close is plain on screen, so a tap can reach it (tiles from you). */
+export const TAP_NEAR = 6;
+
+/**
+ * #118: what a tap may pick or lead you to. The main view has no fog: by day it draws every tree and
+ * rock in the camera, so anything within TAP_NEAR, or in a chunk you've already explored, counts as
+ * seen, as well as what #52 sight reaches right now. At night (or in a blizzard) it's #109's rule:
+ * only what you can see from here now.
+ */
+export function tapSees(g: Game, see: (x: number, y: number) => boolean): (x: number, y: number) => boolean {
+  const c = g.sightCond();
+  const day = c.dark < 0.5 && c.weather !== 'blizzard';
+  const sx = g.s.x, sy = g.s.y;
+  return (x, y) => see(x, y) || (day && (g.isExplored(x, y) || Math.hypot(x + 0.5 - sx, y + 0.5 - sy) <= TAP_NEAR));
+}
+
 /**
  * Where a tap may lead you: ground you've seen (#109: no routes through land you've never looked at),
  * never out onto thin ice, never wading an open creek (#107: soaking you is the stick's choice, not the

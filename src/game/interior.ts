@@ -320,7 +320,8 @@ export class InteriorScene extends Phaser.Scene {
     this.player.setTexture(!moving && ws.radioUp() ? radioTexture(this, this.facing, look) : survTexture(this, this.facing, frame, look));
     const now = this.time.now;
     const shake = moving ? 0 : (motion.shiver ? (Math.floor(now / 45) % 2 ? 1 : -1) * motion.shiver : 0) + Math.sin(now / 700) * motion.sway;
-    this.player.setPosition(this.pos.x + shake, this.ry(this.pos.y) + 1).setDepth(this.pos.y);
+    // #119: and the dry swallow, the cough and the parched bob, timed with their sound by the world screen.
+    this.player.setPosition(this.pos.x + shake, this.ry(this.pos.y) + 1 + ws.thirstDy(moving)).setDepth(this.pos.y);
     // #67/#68: your breath shows in a cold room.
     this.breath.update(dt, roomAir(g.air, this.warm), ws.isBusy() ? 'work' : moving ? 'walk' : 'rest', g.s.exit ? [] : [this.mouth()]);
   }

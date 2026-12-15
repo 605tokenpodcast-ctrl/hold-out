@@ -68,3 +68,18 @@ export function bodyMotion(v: Survivor, frostbite: number): BodyMotion {
 export function limpRate(frame: number): number {
   return frame === 1 ? 1.7 : frame === 3 ? 0.6 : 1;
 }
+
+/**
+ * #116/#119: thirst on the figure, in px down the screen (the same outside and in a shelter).
+ * `since` = ms since the last dry swallow began (its sound plays then); `coughed` = a rasping cough
+ * came first (two sharp jerks, 260 ms apart, and the swallow 300 ms late); `bob` = badly parched and
+ * standing still: a slow bob on the clock `now` (hunger sways you side to side, the cold shakes you fast).
+ */
+export function thirstDip(since: number, coughed: boolean, bob: boolean, now: number): number {
+  let dy = 0;
+  if (coughed) for (const at of [0, 260]) { const u = (since - at) / 140; if (u >= 0 && u < 1) dy += 1.3 * Math.sin(Math.PI * u) * (1 - u); }
+  const sw = (since - (coughed ? 300 : 0)) / 420;
+  if (sw >= 0 && sw < 1) dy += 0.9 * Math.sin(Math.PI * sw);
+  if (bob) dy += 0.45 * Math.sin(now / 1100);
+  return dy;
+}

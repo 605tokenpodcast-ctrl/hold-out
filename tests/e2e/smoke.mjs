@@ -97,6 +97,27 @@ async function tapChecks(page, vp, where, key, clientOf, tapAt) {
     return out[0] ?? null;
   }, [skip, far]);
 
+  // #118: in daylight, everything drawn within 6 tiles can be tapped: a tap on its foot picks something, never bare ground.
+  const r118 = await page.evaluate(() => {
+    const sc = window.holdout.scene, g = window.holdout.game, cam = sc.cameras.main, cv = sc.game.canvas, r = cv.getBoundingClientRect(), v = cam.worldView;
+    const client = (wx, wy) => ({ x: r.left + (wx - v.x) * cam.zoomX * (r.width / cv.width), y: r.top + (wy - v.y) * cam.zoomY * (r.height / cv.height) });
+    const kinds = ['spruce', 'birch', 'deadfall', 'bush', 'rocks', 'snag'];
+    const out = { drawn: 0, missed: [] };
+    for (const o of g.world.objects) {
+      if (!kinds.includes(o.type) || g.amountOf(o) <= 0 || Math.hypot(o.x + 0.5 - g.s.x, o.y + 0.5 - g.s.y) > 6) continue;
+      const img = sc.objImages.get(o.id);
+      if (!img || !img.visible || img.alpha < 0.9) continue;
+      const b = img.getBounds(), c = client(b.centerX, b.bottom - b.height * 0.1);
+      if (c.x < 0 || c.y < 0 || c.x > r.width || c.y > r.height) continue;
+      out.drawn++;
+      const hit = sc.thingAt(c.x, c.y);
+      if (hit.kind === 'spot') out.missed.push(`${o.type} at ${Math.hypot(o.x + 0.5 - g.s.x, o.y + 0.5 - g.s.y).toFixed(1)}`);
+    }
+    return out;
+  });
+  if (r118.drawn > 0 && !r118.missed.length) pass(`by day, all ${r118.drawn} things drawn within 6 tiles can be tapped`);
+  else fail(where, `by day, drawn but untappable: ${JSON.stringify(r118)}`);
+
   // 0. #114: pick Fish (or the first job there is) from the Act menu: the menu that comes back says what came of it.
   await key('e');
   await page.waitForTimeout(300);
@@ -356,6 +377,19 @@ try {
       await page.screenshot({ path: `${OUT}/${where}-cabin.png` });
       const room = await page.screenshot({ style: HUD_OFF });
       if (room.length > 20_000) pass(`cabin drawn (${Math.round(room.length / 1024)} KB without the HUD)`); else fail(where, `cabin looks blank: ${room.length} bytes without the HUD`);
+      // #119: parched in the cabin, a dry swallow still dips the figure (as it does outside, #116).
+      const dip = await page.evaluate(async () => {
+        const ui = window.holdout, sc = ui.scene, v = ui.game.s.survivor, was = v.hydration;
+        v.hydration = 30; ui.refresh?.();
+        await new Promise((d) => setTimeout(d, 600));
+        const p = sc.interior()?.player, y0 = p?.y ?? 0;
+        let lo = 0, hi = 0;
+        sc.thirstNext = 0;
+        for (let i = 0; i < 40 && p; i++) { await new Promise((d) => setTimeout(d, 20)); lo = Math.min(lo, p.y - y0); hi = Math.max(hi, p.y - y0); }
+        v.hydration = was; ui.refresh?.();
+        return { range: hi - lo, still: !!ui.cues?.reducedMotion };
+      });
+      if (dip.still || dip.range > 0.5) pass(`a dry swallow dips the figure in the cabin too (${dip.range.toFixed(2)} px)`); else fail(where, `no thirst dip in the cabin (${dip.range.toFixed(2)} px)`);
       // A tap while you're inside does nothing (the stick walks you round the room instead).
       { const vw = vp.viewport; vp.hasTouch ? await page.touchscreen.tap(vw.width * 0.5, vw.height * 0.25) : await page.mouse.click(vw.width * 0.5, vw.height * 0.25); }
       await page.waitForTimeout(400);
