@@ -3,6 +3,8 @@ import {
   airTemp, dayClimate, dayOf, hourOf, iceState, phaseOf, sunTimes, windChill, snowCover, darkness,
 } from './climate';
 import { World, WorldObject, Tile, isWater } from './world';
+import { revealChunks } from './sight';
+import { longNightDrain, longNightLine } from './nights';
 import { RESOURCES, SHELTER_TYPES, recipe } from './data';
 
 import {
@@ -467,6 +469,9 @@ export class Game {
       if (v.morale < 25) q *= 0.6; // restless nights
       v.fatigue = Math.max(0, v.fatigue - 0.22 * q);
     } else v.fatigue = Math.min(100, v.fatigue + 0.06 * (1 + (activity - 1) * 0.25));
+    // #48: what the long night weighs is settled at midnight from how the day went.
+    if (!sleeping && activity >= 1.5) s.dayFlags.workMin = (s.dayFlags.workMin ?? 0) + 1;
+    if (fire && this.hour >= 18) s.dayFlags.fireEve = (s.dayFlags.fireEve ?? 0) + 1;
 
     // Morale.
     // Isolation wears on you most in weeks two and three. A recent win takes the edge off.
@@ -516,6 +521,8 @@ export class Game {
     if (Math.abs(this.hour - 2) < 1 / 120) this.nightEvents();
     if (Math.abs(this.hour - 22) < 1 / 120) { this.eveningEvents(); if (CAMERA.aurora(this) && sleeping) this.auroraWake = true; }
     if (!sleeping && s.minute % 60 === 30) CAMERA.sightings(this);
+    // #52: the light and the weather change what you can see from where you stand.
+    if (!sleeping && s.minute % 60 === 0) this.explore();
 
     // #99: the medics, at the minute booked for today. They wake you from a nap.
     if (s.checkinAt && s.minute >= s.checkinAt) {
@@ -632,6 +639,22 @@ export class Game {
     this.log(lines[Math.floor(this.rng.next() * lines.length)], 'warn');
   }
 
+  /** #48: the long dark wears on you, less with a fire, company and a full day behind you. */
+  longNight(day: number) {
+    if (this.s.exit) return;
+    const f = this.s.dayFlags;
+    const o = {
+      fire: (f.fireEve ?? 0) >= B.LONG_NIGHT_FIRE_MIN,
+      company: ['harmonica', 'cards', 'journal'].some((c) => f.used.includes(c)),
+      busy: (f.workMin ?? 0) >= B.LONG_NIGHT_BUSY_MIN,
+    };
+    const drain = longNightDrain(day, o);
+    if (drain <= 0) return;
+    this.morale(-drain);
+    const line = longNightLine(this.s.seed, day, o);
+    if (line) this.log(line, 'warn');
+  }
+
   newDay(day: number) {
     const s = this.s;
     const prev = s.lastDay;
@@ -655,6 +678,7 @@ export class Game {
     // #39: no fresh food all winter drains your vitamin C.
     v.vitC = Math.max(0, (v.vitC ?? 100) - B.VITC_DRAIN);
     if (v.vitC < B.VITC_WARN && !v.warned.vitc) { v.warned.vitc = true; this.log('Your gums are sore and old scrapes ache. Spruce-needle tea would help.', 'warn'); }
+    this.longNight(prev);
     s.dayFlags = { day, used: [], kcalEaten: 0, events: [], reps: {} };
     s.luck = {};
     // Spoilage. Raw meat goes off fastest in the warm.
@@ -824,18 +848,21 @@ export class Game {
     this.s.comfortUses[key] = n + 1;
     this.morale(Math.max(1, base * Math.pow(fade, n)));
   }
-  /** Mark the map around you as seen (about 10 tiles). */
+  /**
+   * Mark the map you can see from here as seen (#52): far from rock, sand or the open ice, little
+   * in timber, more from high ground, less at night and in snow, rain or a blizzard (sight.ts).
+   */
   explore() {
     const n = Math.ceil(this.world.w / FOG_CHUNK), m = Math.ceil(this.world.h / FOG_CHUNK);
     let e = this.s.explored ?? '';
     if (e.length !== n * m) e = '0'.repeat(n * m);
-    const cx = Math.floor(this.s.x / FOG_CHUNK), cy = Math.floor(this.s.y / FOG_CHUNK);
+    const x = Math.min(this.world.w - 1, Math.max(0, Math.floor(this.s.x))), y = Math.min(this.world.h - 1, Math.max(0, Math.floor(this.s.y)));
+    const fires = this.s.structures.filter((st) => st.type === 'campfire' && st.built && st.fuel > 0);
+    const seen = revealChunks(this.world, x, y, { dark: darkness(this.day, this.hour), weather: this.climate.weather, fires },
+      (k) => e[k] === '1');
+    if (seen.every((k) => e[k] === '1')) { this.s.explored = e; return; }
     const arr = e.split('');
-    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
-      if (dx * dx + dy * dy > 6) continue;
-      const x = cx + dx, y = cy + dy;
-      if (x >= 0 && y >= 0 && x < n && y < m) arr[y * n + x] = '1';
-    }
+    for (const k of seen) arr[k] = '1';
     this.s.explored = arr.join('');
   }
   isExplored(tx: number, ty: number): boolean {

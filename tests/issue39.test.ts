@@ -33,7 +33,9 @@ describe('#39 vitamin C', () => {
     expect(seen.twenty).toBeGreaterThanOrEqual(56); expect(seen.twenty).toBeLessThanOrEqual(59);
     expect(left).toBe(false);
     expect(g.s.exit).toBeNull();
-    // It shows in how long work takes, and it is never a check-in flag.
+    // It shows in how long work takes, and it is never a check-in flag. (#48: sixty long nights
+    // alone, with no fire or company, wear your spirits down too; lift them to test vitamin C alone.)
+    g.s.survivor.morale = 70;
     const plain = game();
     plain.s.minute = g.s.minute;
     expect(g.dur(60) / plain.dur(60)).toBeCloseTo(1.2, 1);

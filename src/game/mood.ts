@@ -23,8 +23,8 @@ export const NO_MOOD: Mood = { sat: 1, r: 1, g: 1, b: 1, con: 1, lift: 0 };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const q = (v: number, step = 0.01) => Math.round(v / step) * step;
 
-/** The look of a moment: `dark` is the sky's darkness 0..1 (climate.darkness). */
-export function moodOf(day: number, hour: number, weather: Weather, dark: number): Mood {
+/** The look of a moment: `dark` is the sky's darkness 0..1 (climate.darkness); `cheer` 0..1 (cheerOf). */
+export function moodOf(day: number, hour: number, weather: Weather, dark: number, cheer = 0): Mood {
   // Season: rich, warm late fall (snow 0) to a thin, blue deep winter (snow 1).
   const w = snowCover(day);
   let sat = lerp(1.08, 0.86, w), r = lerp(1.02, 0.96, w), g = 1, b = lerp(0.97, 1.05, w), con = lerp(1.02, 1.05, w), lift = 0;
@@ -32,6 +32,8 @@ export function moodOf(day: number, hour: number, weather: Weather, dark: number
   const cloud = weather === 'clear' || weather === 'wind' ? 0 : weather === 'blizzard' ? 1 : 0.7;
   const gold = goldenLight(day, hour) * (1 - cloud * 0.8);
   sat += 0.06 * gold; r += 0.06 * gold; g += 0.015 * gold; b -= 0.06 * gold;
+  // #48: in good spirits the low sun looks a touch warmer still.
+  r += 0.05 * cheer * gold; b -= 0.03 * cheer * gold;
   // Twilight drains the colour; full night is colder still (the light map does the darkening).
   const twi = Math.max(0, Math.sin(Math.min(1, dark) * Math.PI)) * (1 - gold);
   sat -= 0.12 * twi + 0.14 * dark;
@@ -70,4 +72,28 @@ export function moodMatrix(m: Mood, desat = 0, gloom = 0): number[] {
   }
   out.push(0, 0, 0, 1, 0);
   return out;
+}
+
+const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
+
+/**
+ * #48: how far your spirits have sunk, for the look: 0 at morale 50 and up (nothing changes), 1 at
+ * rock bottom, in 0.05 steps so the sky's cached daylight isn't repainted every frame.
+ */
+export function lonelyOf(morale: number): number {
+  return Math.round(clamp01((50 - morale) / 50) * 20) / 20;
+}
+
+/** #48: good spirits (85 and up) warm the low sun a little: 0..1 in 0.1 steps. */
+export function cheerOf(morale: number): number {
+  return Math.round(clamp01((morale - 85) / 15) * 10) / 10;
+}
+
+/**
+ * The sky's soft dark edges: where they start (share of the short side, from the middle) and how
+ * dark the corners get. Low light deepens them a little (#55); low spirits pull them in and darken
+ * them (#48): the world closing in.
+ */
+export function vignetteOf(gold: number, lonely: number): { inner: number; alpha: number } {
+  return { inner: 0.38 - 0.14 * lonely, alpha: Number((0.38 + 0.1 * gold + 0.24 * lonely).toFixed(3)) };
 }

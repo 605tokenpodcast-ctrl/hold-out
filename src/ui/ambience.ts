@@ -69,6 +69,8 @@ export interface AmbIn {
   hushed: boolean;
   /** In good light round sunrise and sunset (the hunt's golden window). */
   golden: boolean;
+  /** #48: hours of night past the season's first nights (sim/nights longNightHours, 0..5). */
+  longNight?: number;
   /** #58: ravens are working a kill within earshot (0/1). */
   carrion?: number;
   /** #58: grey jays round a camp near you (how many). */
@@ -114,13 +116,17 @@ export function ambienceMix(i: AmbIn): Partial<Record<Amb, number>> {
   r.ptarmigan = (day >= 26 ? 0.7 : 0) * (meadow || bog ? 1 : 0) * birds;
   // Trees pop as their sap freezes in hard cold (below about -15 °F), day or night.
   const cold = i.air < -15 ? Math.min(1, (-15 - i.air) / 15) : 0;
-  r.pop = (0.4 + 2.2 * cold) * (cold > 0 ? 1 : 0) * (forest ? 1 : ice ? 0.15 : 0.5);
+  // #48: the long nights of deep winter are emptier: fewer sounds, more silence, now and then a
+  // tree cracking in the cold.
+  const deep = Math.min(1, (i.longNight ?? 0) / 5) * Math.min(1, i.dark);
+  r.pop = ((cold > 0 ? 0.4 + 2.2 * cold : 0) + 0.5 * deep) * (forest ? 1 : ice ? 0.15 : 0.5);
   // The shore: lapping water and gulls while it's open, a plop now and then early on.
   r.lap = shore && !i.frozen ? (i.weather === 'wind' ? 5 : 3.2) : 0;
   r.gull = shore && !i.frozen && day <= 15 ? 0.5 * daylight * weather : 0;
   r.plop = (shore || bog) && !i.frozen && day <= 8 ? 0.45 : 0;
   // The bog drips until it freezes.
   r.drip = bog && i.air > 30 && day <= 20 ? 2 : 0;
+  if (deep > 0) for (const k of Object.keys(r) as Amb[]) if (k !== 'pop') r[k]! *= 1 - 0.5 * deep;
   for (const k of Object.keys(r) as Amb[]) if (!(r[k]! > 0)) delete r[k];
   return r;
 }
@@ -156,7 +162,9 @@ export type Call = 'owl' | 'eagle' | 'fox' | 'tremolo' | 'otter' | 'moose' | 'ha
   // #100: a raider round what you left out: a marten's chatter, a wolverine's growl, a wolf's howl
   | 'chitter' | 'growl' | 'howl'
   // #65: small birds bursting out of the trees at a loud noise
-  | 'flush';
+  | 'flush'
+  // #48: low spirits at night: a branch breaking far off, a murmur from nowhere
+  | 'crack' | 'murmur';
 
 /** Each kind of sighting has its own voice when it shows up. */
 export const SIGHT_CALL: Record<'moose' | 'fox' | 'hare' | 'loon' | 'otter' | 'eagle' | 'owl', Call> = {

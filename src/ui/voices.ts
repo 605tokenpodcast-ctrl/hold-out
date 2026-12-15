@@ -342,9 +342,26 @@ export const AMB_VOICE: Record<Amb, (k: Kit, out: AudioNode, t: number) => void>
   song, chickadee, woodpecker, geese, squirrel, raven, jay, grouse, ptarmigan, pop, lap, gull, plop, drip,
 };
 
+/** #48: a branch breaking somewhere off in the dark: a splintering crunch, then a dull thud. */
+function crack(k: Kit, out: AudioNode, t: number) {
+  const n = 3 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < n; i++) burst(k, out, t + i * rnd(0.02, 0.05), rnd(1100, 1700), 1.4, 0.05, 0.22 - i * 0.03, 'bandpass', 'white', 0.001);
+  note(k, out, t + n * 0.04 + rnd(0.15, 0.35), 95, 48, 0.3, 0.16, 'sine', 0.004);
+}
+
+/** #48: a low murmur with nothing behind it, like voices a long way off, there and then not. */
+function murmur(k: Kit, out: AudioNode, t: number) {
+  const n = 2 + Math.floor(Math.random() * 2);
+  for (let i = 0; i < n; i++) {
+    const at = t + i * rnd(0.6, 1.1);
+    burst(k, out, at, rnd(240, 320), 5, rnd(0.9, 1.5), 0.11, 'bandpass', 'noise', 0.35);
+    burst(k, out, at + 0.12, rnd(480, 620), 7, rnd(0.6, 1.0), 0.05, 'bandpass', 'noise', 0.3);
+  }
+}
+
 export const CALL_VOICE: Record<Call, (k: Kit, out: AudioNode, t: number) => void> = {
   owl, eagle, fox, tremolo, otter, hare, grunt, cow, snort,
-  huff, snap, yip, wolfyip, flush, chitter, growl, howl,
+  huff, snap, yip, wolfyip, flush, chitter, growl, howl, crack, murmur,
   brush: (k, out, t) => brush(k, out, t),
   moose: (k, out, t) => brush(k, out, t, true),
 };

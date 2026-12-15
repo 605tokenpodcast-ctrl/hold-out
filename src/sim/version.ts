@@ -8,7 +8,7 @@
  * Runs saved before versions existed have no marker and count as version 1. A run carried across an
  * update gets a second marker where it went on under the new rules (stampVersion in replay.ts).
  */
-export const SIM_VERSION = 12;
+export const SIM_VERSION = 13;
 
 /** Allowance for a tab left open across an update. */
 const GRACE = 2 * 86_400_000;
@@ -31,4 +31,5 @@ export const SERVED_UNTIL: Record<number, number> = {
   9: Date.parse('2026-12-14T18:00:00Z') + GRACE, // v10 (#84 no hours in the fire, wait and nap labels) goes live
   10: Date.parse('2026-12-14T18:30:00Z') + GRACE, // v11 (#99 medics come in daylight, #100 raiders leave sign first) goes live
   11: Date.parse('2026-12-14T22:45:00Z') + GRACE, // v12 (#101 tea label without vitamin C, #102 a raider stays with the kill it found) goes live
+  12: Date.parse('2026-12-15T00:30:00Z') + GRACE, // v13 (#48 long dark nights wear on morale, #52 sight by ground, height, light and weather) goes live
 };

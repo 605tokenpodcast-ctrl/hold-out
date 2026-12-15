@@ -2,7 +2,7 @@ import type { Game } from '../sim/game';
 import { darkness, iceState, dayClimate, goldenWindow, snowCover } from '../sim/climate';
 import { weatherBlend, skySigns } from '../game/weather-look';
 import { chopVoice, type WorkSound } from '../game/work-look';
-import { weatherMix, blendMix, windAhead, bodyMix, LIMP_SOFT, fireMix, fireFall, iceBooms, FIRE_HEAR, STEP, readPrefs, WALLS_HZ, gustDepth, roofGroanEvery, dripInsideEvery, prowlRate, conditionMix, meltHiss, type FireMix, type Surface, type Where, type SoundPrefs, type CondMix } from './sound-mix';
+import { weatherMix, blendMix, windAhead, bodyMix, LIMP_SOFT, fireMix, fireFall, iceBooms, FIRE_HEAR, STEP, readPrefs, WALLS_HZ, gustDepth, roofGroanEvery, dripInsideEvery, prowlRate, conditionMix, meltHiss, unease, uneaseGap, uneaseLevel, uneasePick, type FireMix, type Surface, type Where, type SoundPrefs, type CondMix } from './sound-mix';
 import { NO_CUES, type Cues } from '../game/condition';
 import { Tile } from '../sim/world';
 import type { Structure } from '../sim/state';
@@ -11,6 +11,7 @@ import { trackKind } from '../game/critter-spots';
 import { placeAt, placeFrom, ambienceMix, pickAmb, ambWait, trackCall, tracksAround, tracksAudible, TRACK_EVERY, type Amb, type Call } from './ambience';
 import { AMB_VOICE, CALL_VOICE, type Kit } from './voices';
 import { robbers, campSmell } from '../game/camp-birds';
+import { longNightHours } from '../sim/nights';
 import { dripping, thawing, roomHeat, warmth } from '../game/room-look';
 
 type At = { x: number; y: number };
@@ -67,6 +68,9 @@ export class Sound {
   private nextBoom = 0;
   private crackleTimer = 0;
   private nextCall = 0;
+  /** #48: the next trick of the dark (real ms), and whether the player asked for less motion. */
+  private nextUnease = 0;
+  private readonly still = !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   /** #74: when each body sound is next due (performance.now ms). */
   private nextBreath = 0;
   private nextChatter = 0;
@@ -233,6 +237,8 @@ export class Sound {
     else this.gust.gain.setTargetAtTime(1, t, 0.4);
     // #82: something heavy round a smelly camp at night; yips at a kill.
     if (playing) this.visitors(g);
+    // #48: low spirits at night, out in the open: the dark starts to play tricks.
+    if (playing) this.uneasy(g, at.inside);
     // #47/#50: a dead snag close by creaks in the wind.
     const snag = playing && !at.inside && (w === 'wind' || w === 'blizzard') && performance.now() > this.nextCreak ? this.snagNear(g) : null;
     if (snag) {
@@ -268,8 +274,9 @@ export class Sound {
     if (playing) this.body(g, now, !!view.moving, !!view.working);
     this.feel(cues, now, t);
     if (playing && now > this.nextCall) {
-      this.nextCall = now + 25000 + Math.random() * 50000;
       const dark = darkness(g.day, g.hour);
+      // #48: the long nights of deep winter are emptier: the calls come further apart.
+      this.nextCall = now + (25000 + Math.random() * 50000) * (1 + 0.25 * longNightHours(g.day) * dark);
       // #76: the loon calls from out on the water, the wolves from somewhere off in the night.
       const lake = dark > 0.3 && g.day <= 20 ? this.lakeToward(g, 24, 6) : null;
       if (lake && Math.random() < 0.5) this.loon(lake);
@@ -360,6 +367,21 @@ export class Sound {
       this.nextYip = now + rnd(25, 70) * 1000;
       this.call(g.day >= 28 ? 'wolfyip' : 'yip', { x: kill.x + 0.5 + rnd(-2, 2), y: kill.y + 0.5 + rnd(-2, 2) }, 0.9);
     }
+  }
+
+  /**
+   * #48: morale low, night, out in the open: now and then a sound with nothing behind it, a branch
+   * breaking far off, a twig snapping close by, a murmur from nowhere. Once a minute at most, quiet,
+   * and never with reduced motion asked for (the look still changes; only these stingers stop).
+   */
+  private uneasy(g: Game, inside: boolean) {
+    const now = performance.now();
+    const k = this.still ? 0 : unease(g.s.survivor.morale, darkness(g.day, g.hour), inside);
+    if (k <= 0) { this.nextUnease = Math.max(this.nextUnease, now + 20000); return; }
+    if (now < this.nextUnease) return;
+    this.nextUnease = now + uneaseGap(k, Math.random()) * 1000;
+    const kind = uneasePick(Math.random());
+    this.call(kind, kind === 'murmur' ? null : kind === 'crack' ? this.around(14, 26) : this.around(2.5, 4.5), uneaseLevel(k));
   }
 
   // ---------- #76 where sounds come from ----------
@@ -468,7 +490,7 @@ export class Sound {
     const mix = ambienceMix({
       day: g.day, hour: g.hour, dark: darkness(g.day, g.hour), place: placeFrom(tiles, frozen), weather: g.climate.weather,
       air: g.air, frozen, hushed: g.s.minute < (g.s.noiseUntil ?? 0), golden: goldenWindow(g.day, g.hour),
-      carrion: kill ? 1 : 0, robbers: camp ? rb.jays : 0,
+      carrion: kill ? 1 : 0, robbers: camp ? rb.jays : 0, longNight: longNightHours(g.day),
     });
     this.nextAmb = now + ambWait(mix, Math.random()) * 1000 * this.cond.ambWait; // #84: low spirits, a thinner world
     const v = pickAmb(mix, Math.random());

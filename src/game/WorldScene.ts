@@ -52,7 +52,7 @@ import type { Drone } from '../ui/sound';
 import { RadioFx, RADIO_MS } from './radioFx';
 import { START_MINUTE } from '../sim/state';
 import { applyGrade } from './grade';
-import { moodOf, NO_MOOD, type Mood } from './mood';
+import { moodOf, NO_MOOD, lonelyOf, cheerOf, type Mood } from './mood';
 import { swayAt } from './condition';
 import { VIEW_K, UP, lift, stand, fallScaleY, rowsCovered } from './view';
 import { FOOT, frontDepth, treeDepth, type Wide } from './depth';
@@ -953,11 +953,11 @@ export class WorldScene extends Phaser.Scene {
   private mood: Mood = NO_MOOD;
   private moodKey = '';
   private moodNow(): Mood {
-    const g = this.game2, w = g.climate.weather, key = `${g.s.minute}|${w}`;
+    const g = this.game2, w = g.climate.weather, cheer = cheerOf(g.s.survivor.morale), key = `${g.s.minute}|${w}|${cheer}`;
     if (key !== this.moodKey) {
       this.moodKey = key;
       const day = dayOf(g.s.minute), hour = hourOf(g.s.minute);
-      this.mood = moodOf(day, hour, w, darkness(day, hour));
+      this.mood = moodOf(day, hour, w, darkness(day, hour), cheer);
     }
     return this.mood;
   }
@@ -1049,6 +1049,7 @@ export class WorldScene extends Phaser.Scene {
         aurora: g.s.sighting?.kind === 'aurora' && g.s.minute < g.s.sighting.until,
         golden: Math.round(goldenLight(day, hour) * 20) / 20, phase: phaseOf(day),
         moon: moonlight(g.s.seed, day, hour), clouds: cloudShadows(g.climate.weather, day),
+        lonely: g.s.exit ? 0 : lonelyOf(g.s.survivor.morale),
       });
       // The ground's look can change within a day (#62 morning skim ice): check each game hour.
       const hr = Math.floor(hourOf(g.s.minute));

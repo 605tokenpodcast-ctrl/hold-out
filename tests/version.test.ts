@@ -23,6 +23,7 @@ const GOLDEN: Record<number, string> = {
   10: '56e56de6', // #84 no hours in the fire, wait and nap labels
   11: 'c57e78a0', // #99 medic check-ins at a daylight minute, #100 raiders (sign first; no flat wolf roll)
   12: '25a7771c', // #101 spruce-tea label without your vitamin C, #102 a raider stays with the kill it found
+  13: 'afdf10ee', // #48 long dark nights wear on morale (fire, company and work ease it), #52 sight by ground, height, light and weather
 };
 
 function fnv(text: string): string {

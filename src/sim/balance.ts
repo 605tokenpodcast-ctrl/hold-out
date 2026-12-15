@@ -116,6 +116,14 @@ export const BOREDOM_MORALE = -1;             // each repeat after that
 export const LONELY_NIGHT_FROM = 4;           // evenings alone start to bite from this day
 export const LONELY_NIGHT_CHANCE = 0.25;
 export const LONELY_NIGHT_MORALE = -3;
+// #48: the long dark. Each hour of night past LONG_NIGHT_FROM costs LONG_NIGHT_MORALE, settled at midnight.
+export const LONG_NIGHT_FROM = 13;            // the season's first nights don't count
+export const LONG_NIGHT_MORALE = 0.5;
+export const LONG_NIGHT_FIRE = 0.5;           // a fire by you for LONG_NIGHT_FIRE_MIN in the evening (6 PM to midnight)
+export const LONG_NIGHT_FIRE_MIN = 60;
+export const LONG_NIGHT_COMPANY = 0.5;        // harmonica, cards or journal that day
+export const LONG_NIGHT_BUSY = 0.6;           // LONG_NIGHT_BUSY_MIN of work or walking that day
+export const LONG_NIGHT_BUSY_MIN = 360;
 
 // Fishing and wildlife (issues #11, #12, #14)
 export const NET_RATE_DEEP = 0.2;             // per fish roll, 3 rolls a check

@@ -280,7 +280,34 @@ export function conditionMix(c: Cues): CondMix {
     ring: 0.0035 * c.ringing,
     thrum: 0.03 * c.thrum,
     dry: c.haze > 0.2 ? [70 - 45 * c.haze, 120 - 70 * c.haze] : null,
-    wind: 1 + 0.6 * chill, windHz: 1 + 0.45 * chill,
+    // #48: at rock bottom the wind drops back a little, so the quiet is something you notice.
+    wind: (1 + 0.6 * chill) * (1 - 0.25 * Math.max(0, Math.min(1, (c.gloom - 0.6) / 0.4))), windHz: 1 + 0.45 * chill,
     ambWait: 1 + 1.6 * c.gloom, ambLevel: 1 - 0.45 * c.gloom,
   };
+}
+
+// ---------- #48 low spirits at night ----------
+
+/** Morale under this, at night and out in the open, and the dark starts to play tricks. */
+export const UNEASE_FROM = 35;
+/** Real seconds between them: never more often than once a minute. */
+export const UNEASE_GAP: [number, number] = [60, 120];
+
+/** How strongly (0 = not at all .. 1 at rock bottom) the dark gets to you right now. */
+export function unease(morale: number, dark: number, inside: boolean): number {
+  if (inside || dark <= 0.5 || morale >= UNEASE_FROM) return 0;
+  return Math.max(0.05, Math.min(1, (UNEASE_FROM - morale) / UNEASE_FROM));
+}
+/** Seconds to the next one (`u` 0..1 random): sooner the lower you are, never under a minute. */
+export function uneaseGap(strength: number, u: number): number {
+  const [lo, hi] = UNEASE_GAP;
+  return lo + (hi - lo) * (1 - 0.5 * strength) * u;
+}
+/** How loud (under 0.15). */
+export function uneaseLevel(strength: number): number {
+  return 0.07 + 0.07 * Math.min(1, strength);
+}
+/** Which: a branch breaking far off, a twig snapping close by, or a murmur from nowhere. */
+export function uneasePick(u: number): 'crack' | 'snap' | 'murmur' {
+  return u < 0.45 ? 'crack' : u < 0.75 ? 'snap' : 'murmur';
 }

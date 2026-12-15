@@ -13,6 +13,7 @@ import { view } from './textures';
 import { whiteoutRing, type WeatherBlend, type SkySigns } from './weather-look';
 import { nightLevel, nightColour, glintAt } from './night-sky';
 import { lift } from './view';
+import { vignetteOf } from './mood';
 
 /** What's under a world point for the night's glints: nothing to see (0), snow (1) or open water (2). */
 export type GlintGround = (wx: number, wy: number) => 0 | 1 | 2;
@@ -40,6 +41,8 @@ export interface SkyState {
   focus?: { x: number; y: number };
   /** #59: around midnight, today's weather fading into tomorrow's. */
   blend?: WeatherBlend;
+  /** #48: low spirits (mood.lonelyOf), 0..1 in 0.05 steps: the edges close in. */
+  lonely?: number;
   /** #59: what the evening sky says about tomorrow. */
   signs?: SkySigns;
   /** #55: 0..1 the low gold light before sunset and after sunrise (the hunt's good light), in 0.05 steps. */
@@ -168,12 +171,13 @@ export class Sky {
     // Plain daylight doesn't change from frame to frame: don't redraw or re-upload it.
     const drift = (st.clouds ?? 0) * (1 - d);
     const still = d <= 0.02 && !st.aurora && !(S && (S.race > 0.01 || S.halo > 0.01)) && drift <= 0.01;
-    if (still && this.dayKey === fill) return;
-    this.dayKey = still ? fill : '';
+    const lonely = st.lonely ?? 0, key = `${fill}|${lonely}`;
+    if (still && this.dayKey === key) return;
+    this.dayKey = still ? key : '';
     c.globalCompositeOperation = 'source-over';
     c.fillStyle = fill;
     c.fillRect(0, 0, w, h);
-    if (still) { this.vignette(c, gold); this.light.refresh(); return; }
+    if (still) { this.vignette(c, gold, lonely); this.light.refresh(); return; }
     const wv = this.scene.cameras.main.worldView;
     const { kx, ky } = this.scaleOf(4); // world px -> light-map px
     c.globalCompositeOperation = 'lighter';
@@ -199,7 +203,7 @@ export class Sky {
     else if (drift > 0.01) this.raceClouds(c, drift, 30); // #71 fair-weather clouds, drifting slowly
     if (S && S.halo > 0.01) this.halo(c, d, S.halo);
     if (st.aurora && d > 0.5) this.aurora(c, (d - 0.5) * 2);
-    this.vignette(c, gold);
+    this.vignette(c, gold, lonely);
     this.light.refresh();
   }
 
@@ -337,13 +341,12 @@ export class Sky {
     }
   }
 
-  /** Soft dark corners, multiplied in with the light. */
-  private vignette(c: CanvasRenderingContext2D, gold = 0) {
-    const w = this.lw, h = this.lh;
+  /** Soft dark corners, multiplied in with the light (#48: tighter and darker in low spirits). */
+  private vignette(c: CanvasRenderingContext2D, gold = 0, lonely = 0) {
+    const w = this.lw, h = this.lh, v = vignetteOf(gold, lonely);
     c.globalCompositeOperation = 'source-over';
-    const g = c.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.38, w / 2, h / 2, Math.hypot(w, h) * 0.62);
-    // #55: low light deepens the edges a little: a touch more contrast.
-    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(0,0,0,${(0.38 + 0.1 * gold).toFixed(3)})`);
+    const g = c.createRadialGradient(w / 2, h / 2, Math.min(w, h) * v.inner, w / 2, h / 2, Math.hypot(w, h) * 0.62);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(0,0,0,${v.alpha.toFixed(3)})`);
     c.fillStyle = g; c.fillRect(0, 0, w, h);
   }
 
