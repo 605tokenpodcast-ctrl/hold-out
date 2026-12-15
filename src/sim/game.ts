@@ -322,7 +322,6 @@ export class Game {
   }
   tracksIn(...a: Rest<typeof WILDLIFE.tracksIn>): boolean { return WILDLIFE.tracksIn(this, ...a); }
   /** Rough odds in words. */
-  static odds(p: number): string { return B.oddsWord(p); }
 
   survivedMinutes(): number {
     return (this.s.exit ? this.s.exit.minute : this.s.minute) - START_MINUTE;
@@ -470,7 +469,7 @@ export class Game {
       v.fatigue = Math.max(0, v.fatigue - 0.22 * q);
     } else v.fatigue = Math.min(100, v.fatigue + 0.06 * (1 + (activity - 1) * 0.25));
     // #48: what the long night weighs is settled at midnight from how the day went.
-    if (!sleeping && activity >= 1.5) s.dayFlags.workMin = (s.dayFlags.workMin ?? 0) + 1;
+    if (!sleeping && activity >= B.LONG_NIGHT_BUSY_ACTIVITY) s.dayFlags.workMin = (s.dayFlags.workMin ?? 0) + 1;
     if (fire && this.hour >= 18) s.dayFlags.fireEve = (s.dayFlags.fireEve ?? 0) + 1;
 
     // Morale.
@@ -1055,13 +1054,13 @@ export class Game {
         const h = this.huntOdds('bow');
         const notes = [h.tracks ? 'fresh tracks' : '', h.light, h.noisy ? 'you\'ve been noisy' : ''].filter(Boolean).join(', ');
         // #45: the roll uses the odds on the label (the light you set out in), not the light three hours later.
-        out.push(this.act('hunt', `Hunt with the bow (${notes ? notes + ', ' : ''}${Game.odds(h.small)})`, 180, 2, () => this.hunt('bow', h), blizzard));
+        out.push(this.act('hunt', `Hunt with the bow${notes ? ` (${notes})` : ''}`, 180, 2, () => this.hunt('bow', h), blizzard));
       }
       // The slingshot: a quick hour after grouse and squirrels, easy to fit between chores.
       if (this.has('slingshot')) {
         const h = this.huntOdds('sling');
         const notes = [h.light, h.noisy ? 'you\'ve been noisy' : ''].filter(Boolean).join(', ');
-        out.push(this.act('sling', `Hunt small game with the slingshot (${notes ? notes + ', ' : ''}${Game.odds(h.small)})`, B.SLING_MIN, 1.5, () => this.hunt('sling', h), blizzard));
+        out.push(this.act('sling', `Hunt small game with the slingshot${notes ? ` (${notes})` : ''}`, B.SLING_MIN, 1.5, () => this.hunt('sling', h), blizzard));
       }
     }
     // A kill too big to carry in one go.
@@ -1105,12 +1104,13 @@ export class Game {
       const hook = !this.has('line') ? null : this.s.gear.hooks > 0 ? 'steel' : bones > 0 ? 'bone' : null;
       const gear = hook ?? (this.count('spear') > 0 ? 'spear' : null);
       const mult = (hook === 'steel' ? 1 : hook === 'bone' ? B.BONE_HOOK_MULT : 0.6) * (creekOnly ? 0.6 : 1);
-      const odds = Game.odds(this.fishRate() * mult);
       const fishMin = this.dur(120);
+      // #103: no odds or risks on the label: the hooks you hold, and where you are, that's all.
+      const creek = creekOnly ? 'in the creek; ' : '';
       if (gear) out.push(this.act('fish', gear === 'steel'
-        ? `Fish with line and hooks (${odds}; ${this.s.gear.hooks} hook${this.s.gear.hooks === 1 ? '' : 's'} left, ${Math.round(B.HOOK_SNAG * 100)}% snag risk)`
-        : gear === 'bone' ? `Fish with a bone hook (${odds}; ${bones} bone hook${bones === 1 ? '' : 's'} left, ${Math.round(B.BONE_HOOK_SNAG * 100)}% break risk)`
-          : `Spear fish (${odds})`, 120, 1.5, () => { if (hole) this.useHoles(fishMin); this.fish(mult, hook); }));
+        ? `Fish with line and hooks (${creek}${this.s.gear.hooks} hook${this.s.gear.hooks === 1 ? '' : 's'} left)`
+        : gear === 'bone' ? `Fish with a bone hook (${creek}${bones} bone hook${bones === 1 ? '' : 's'} left)`
+          : `Spear fish${creekOnly ? ' in the creek' : ''}`, 120, 1.5, () => { if (hole) this.useHoles(fishMin); this.fish(mult, hook); }));
       else out.push({ id: 'fish', label: 'Fish', minutes: 0, activity: 1, disabled: this.has('line') ? 'No hooks left. Carve a bone hook or a spear' : 'Needs fishing line or a carved spear', run: () => {} });
     }
     // #43: test the ice from the bank before you trust it. No dice: thin ice always fails the test, solid ice passes.
@@ -1129,7 +1129,7 @@ export class Game {
     // Thin ice (days 22-26): lie flat on the bank and chop a hole within reach. Risky, but no walk out.
     if (iceState(day) === 'thin' && !this.onIce() && lake && !hole && this.canWalk(this.tx, this.ty)) {
       const tool = this.has('axe') ? 90 : this.has('hatchet') ? 120 : 0;
-      out.push(this.act('shorehole', `Chop a hole from the shore (risky: ${Math.round(B.SHORE_HOLE_FALL * 100)}% the shelf ice gives way)`, tool || 90, 3, () => {
+      out.push(this.act('shorehole', 'Chop a hole from the shore (risky: the shelf ice may give way)', tool || 90, 3, () => {
         if (this.rng.chance(B.SHORE_HOLE_FALL)) {
           this.wet(70);
           this.s.survivor.core = Math.max(this.s.survivor.core - 1.5, 90);

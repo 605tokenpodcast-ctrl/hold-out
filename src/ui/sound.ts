@@ -80,7 +80,6 @@ export class Sound {
   /** #84: how you feel, out loud: a heartbeat, ringing ears, a low thrum, a dry swallow, frost ticking. */
   private cond: CondMix = conditionMix(NO_CUES);
   private nextHeart = 0;
-  private nextDry = 0;
   private lastFrost = 0;
   private ringGain: GainNode | null = null;
   private thrumGain: GainNode | null = null;
@@ -568,8 +567,7 @@ export class Sound {
       this.nextHeart = now + m.heartEvery * 1000;
       this.heartbeat(m.heartGain);
     } else if (!m.heartEvery) this.nextHeart = Math.max(this.nextHeart, now + 1000);
-    if (!m.dry) this.nextDry = Math.max(this.nextDry, now + 15000);
-    else if (now > this.nextDry) { this.nextDry = now + rnd(m.dry[0], m.dry[1]) * 1000; this.swallow(); }
+    // (#116: the dry swallow is timed by the world screen, so the survivor's swallow and the sound land together: thirst().)
     // Frost growing a step: a faint tick of ice crystals forming.
     if (c.frost > this.lastFrost + 0.04) this.frostTick(0.4 + 0.6 * c.frost);
     if (c.frost > this.lastFrost + 0.04 || c.frost < this.lastFrost) this.lastFrost = c.frost;
@@ -589,11 +587,31 @@ export class Sound {
     this.mark('heart');
   }
 
-  /** A dry swallow: a little click of the tongue, then a short low gulp. */
-  private swallow() {
+  /** #116: parched, out loud: a dry swallow, and when it's bad a rasping cough first. */
+  thirst(rasp: boolean) {
+    if (rasp) this.rasp();
+    this.swallow(rasp ? 0.3 : 0);
+  }
+
+  /** A dry rasp in the throat: two short, thin, scratchy catches of breath (not the chesty cough of #74). */
+  private rasp() {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime;
+    for (const [at, g] of [[0, 0.06], [0.26, 0.045]] as const) {
+      const src = ctx.createBufferSource(); src.buffer = this.white;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 2.2;
+      const gn = ctx.createGain(); gn.gain.setValueAtTime(0, t + at); gn.gain.linearRampToValueAtTime(g, t + at + 0.012); gn.gain.exponentialRampToValueAtTime(0.0005, t + at + 0.16);
+      src.connect(f).connect(gn).connect(this.fx); src.start(t + at, Math.random(), 0.2);
+    }
+    this.mark('rasp');
+  }
+
+  /** A dry swallow: a little click of the tongue, then a short low gulp (`late` seconds in). */
+  private swallow(late = 0) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + late;
     const src = ctx.createBufferSource(); src.buffer = this.white;
     const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1800; f.Q.value = 5;
     const g1 = ctx.createGain(); g1.gain.setValueAtTime(0, t); g1.gain.linearRampToValueAtTime(0.06, t + 0.003); g1.gain.exponentialRampToValueAtTime(0.0005, t + 0.03);

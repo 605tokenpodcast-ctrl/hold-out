@@ -89,7 +89,8 @@ export function conditionCues(b: Body): Cues {
     sway: step((b.slow - 1.04) / 0.3),
     thrum: step((b.slow - 1.2) / 0.2),
     blink: step((b.fatigue - 80) / 15),
-    haze: step((35 - b.hydration) / 30),
+    // #116: the haze comes with the first word of thirst (under 40), never after it.
+    haze: b.hydration < 40 ? Math.max(0.05, step((40 - b.hydration) / 32)) : 0,
     tunnel: step(crit),
     heartbeat: step(crit),
     ringing: step((crit - 0.3) / 0.7),

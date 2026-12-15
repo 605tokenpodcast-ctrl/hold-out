@@ -124,6 +124,7 @@ export const LONG_NIGHT_FIRE_MIN = 60;
 export const LONG_NIGHT_COMPANY = 0.5;        // harmonica, cards or journal that day
 export const LONG_NIGHT_BUSY = 0.6;           // LONG_NIGHT_BUSY_MIN of work or walking that day
 export const LONG_NIGHT_BUSY_MIN = 360;
+export const LONG_NIGHT_BUSY_ACTIVITY = 1.2;  // #106: camp work counts (cooking, smoking, carving); standing about (1.1) and rest (1) don't
 
 // Fishing and wildlife (issues #11, #12, #14)
 export const NET_RATE_DEEP = 0.2;             // per fish roll, 3 rolls a check
@@ -180,11 +181,6 @@ export const SHEET_WET = 0.5;                 // and get half as wet sleeping ou
 export const WEAR_SNOW = 20;                  // wear per snowy day (A-frame, cabin)
 export const WEAR_DAY = 5;
 export const WEAR_STORM_RISK = 60;            // neglected shelters past this can be damaged by storms
-
-/** Rough odds in words, for action labels. */
-export function oddsWord(p: number): string {
-  return p >= 0.35 ? 'good' : p >= 0.2 ? 'fair' : p >= 0.1 ? 'slow' : 'poor';
-}
 
 // Kit tradeoffs (owner, Dec 13).
 export const TARP_PATCH = 35;                 // % tarp a multi-tool patch restores (one storm's worth)

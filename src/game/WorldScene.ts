@@ -24,6 +24,7 @@ import { bodyLook, bodyKey, bodyMotion, limpRate } from './body';
 import { workFor, POSE_FRAMES, type Work } from './work-look';
 import type { Ui } from '../ui/ui';
 import { sound } from '../ui/sound';
+import { conditionMix } from '../ui/sound-mix';
 import { surfaceAt, squelch } from '../ui/sound-mix';
 import { SIGHT_CALL } from '../ui/ambience';
 import { CampRobbers } from './scavengers';
@@ -1145,7 +1146,7 @@ export class WorldScene extends Phaser.Scene {
     // (A sway is a slow side-to-side shift: rotating the sprite clips it in Phaser 4.)
     const shake = moving ? 0 : (motion.shiver ? (Math.floor(now / 45) % 2 ? 1 : -1) * motion.shiver : 0) + Math.sin(now / 700) * motion.sway;
     if (v.wetness > 40) this.drip(now);
-    this.player.setPosition(g.s.x * TS + shake, g.s.y * TS + this.playerShadowY);
+    this.player.setPosition(g.s.x * TS + shake, g.s.y * TS + this.playerShadowY + this.thirstLook(now, moving));
     this.player.setDepth(g.s.y * TS + 6);
     if (this.goal) this.followGoal(dt);
     if (moving) this.footprint();
@@ -1498,6 +1499,36 @@ export class WorldScene extends Phaser.Scene {
     if (t.kind === 'spot' && !path.length) return;
     this.goal = { kind: t.kind, id: t.id, path, mark: t.at, last: { x: g.s.x, y: g.s.y }, still: 0 };
     this.drawTapMark();
+  }
+
+  /**
+   * #116: thirst shows on you, not just in words. Now and then a dry swallow (the head dips), and
+   * when it's bad a rasping cough first (two sharp jerks); standing parched, a slow bob up and down
+   * (hunger sways you side to side, the cold shakes you fast). The sound is timed here so the two
+   * land together. Returns the figure's offset down the screen, world px.
+   */
+  private thirstNext = 0;
+  private thirstAt = -1e9;
+  private thirstRasp = false;
+  private thirstLook(now: number, moving: boolean): number {
+    const cf = this.ui.cues;
+    if (!cf) return 0;
+    const mix = conditionMix(cf.now);
+    if (!mix.dry) { this.thirstNext = Math.max(this.thirstNext, now + 15000); return 0; }
+    if (now > this.thirstNext && !this.busy) {
+      this.thirstNext = now + (mix.dry[0] + Math.random() * (mix.dry[1] - mix.dry[0])) * 1000;
+      this.thirstAt = now; this.thirstRasp = mix.rasp;
+      sound.thirst(mix.rasp);
+    }
+    if (cf.reducedMotion) return 0;
+    const t = now - this.thirstAt;
+    let dy = 0;
+    // The cough: two jerks, 260 ms apart; then the swallow (late by 300 ms after a cough).
+    if (this.thirstRasp) for (const at of [0, 260]) { const u = (t - at) / 140; if (u >= 0 && u < 1) dy += 1.3 * Math.sin(Math.PI * u) * (1 - u); }
+    const sw = (t - (this.thirstRasp ? 300 : 0)) / 420;
+    if (sw >= 0 && sw < 1) dy += 0.9 * Math.sin(Math.PI * sw);
+    if (!moving && mix.rasp) dy += 0.45 * Math.sin(now / 1100);
+    return dy;
   }
 
   /** Close enough to work on it, and the nearest of its kind, so the replay acts on the same one (#108). */

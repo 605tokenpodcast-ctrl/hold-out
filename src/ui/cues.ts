@@ -91,9 +91,10 @@ export class CueOverlay {
     // Low spirits without WebGL: a grey-blue wash (with WebGL the camera filter does it properly).
     if (this.gradeHere && (c.gloom > 0 || c.desat > 0)) { x.fillStyle = `rgba(70,88,116,${a(0.12 * c.desat + 0.12 * c.gloom)})`; x.fillRect(0, 0, W, H); }
     // Parched: the whole view washes warm and flat, brightest at the edges.
+    // #116: from the first stage it can be seen, even on bright snow: a warm cast and a glare at the edges.
     if (c.haze > 0) {
-      x.fillStyle = `rgba(255,214,160,${a(0.1 * c.haze)})`; x.fillRect(0, 0, W, H);
-      ring(R * 0.35, R, [[0, 'rgba(255,236,200,0)'], [1, `rgba(255,236,200,${a(0.5 * c.haze)})`]]);
+      x.fillStyle = `rgba(255,204,146,${a(0.055 + 0.06 * c.haze)})`; x.fillRect(0, 0, W, H);
+      ring(R * 0.3, R, [[0, 'rgba(255,222,172,0)'], [0.6, `rgba(255,222,172,${a(0.11 + 0.13 * c.haze)})`], [1, `rgba(255,228,182,${a(0.27 + 0.27 * c.haze)})`]]);
     }
     // Weak: dark, uneven edges (the world swims too: the scenes sway the camera).
     if (c.sway > 0) {

@@ -267,10 +267,21 @@ export interface CondMix {
   thrum: number;
   /** A dry swallow now and then when parched: real seconds [min, max], or null. */
   dry: [number, number] | null;
+  /** #116: badly parched: the swallow rasps, with a dry cough. */
+  rasp: boolean;
   /** The wind louder and harsher to you when you're chilled (multipliers). */
   wind: number; windHz: number;
   /** Birds and the soundscape thin out as spirits fall: waits x this, loudness x level. */
   ambWait: number; ambLevel: number;
+}
+
+/** #116: thirst at this haze rasps (stage 2: under about 20). */
+export const RASP_FROM = 0.6;
+/** Real seconds between dry swallows (min, max), or null when you're not thirsty. */
+export function dryGap(haze: number): [number, number] | null {
+  if (haze <= 0) return null;
+  const k = Math.min(1, haze);
+  return [100 - 75 * k, 160 - 110 * k];
 }
 
 export function conditionMix(c: Cues): CondMix {
@@ -279,7 +290,9 @@ export function conditionMix(c: Cues): CondMix {
     heartEvery: c.heartbeat > 0 ? heartGap(c.heartbeat) : 0, heartGain: 0.05 + 0.09 * c.heartbeat,
     ring: 0.0035 * c.ringing,
     thrum: 0.03 * c.thrum,
-    dry: c.haze > 0.2 ? [70 - 45 * c.haze, 120 - 70 * c.haze] : null,
+    // #116: a dry swallow from the first stage of thirst, rare at first, more often (and rasping) as it gets worse.
+    dry: dryGap(c.haze),
+    rasp: c.haze >= RASP_FROM,
     // #48: at rock bottom the wind drops back a little, so the quiet is something you notice.
     wind: (1 + 0.6 * chill) * (1 - 0.25 * Math.max(0, Math.min(1, (c.gloom - 0.6) / 0.4))), windHz: 1 + 0.45 * chill,
     ambWait: 1 + 1.6 * c.gloom, ambLevel: 1 - 0.45 * c.gloom,

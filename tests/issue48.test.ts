@@ -65,6 +65,26 @@ describe('#48 long dark nights wear on morale', () => {
     expect(g.s.dayFlags.fireEve ?? 0).toBe(0); // no fire here
   });
 
+  it('#106: a day of camp chores (smoking, cooking, carving) counts as a full day\'s work; standing about doesn\'t', () => {
+    const g = lateOn(20);
+    g.s.minute = 19 * MIN_PER_DAY + 8 * 60; // 8 AM, day 20
+    g.advance(240, 1.2); // a batch on the smoking rack
+    g.advance(60, 1.2); // cooking
+    g.advance(60, 1.2); // carving a bone hook
+    expect(g.s.dayFlags.workMin).toBe(360);
+    expect(g.s.dayFlags.workMin! >= B.LONG_NIGHT_BUSY_MIN).toBe(true);
+    const idle = lateOn(20);
+    idle.s.minute = 19 * MIN_PER_DAY + 8 * 60;
+    idle.advance(240, 1.1); // standing about (realTick, not walking)
+    idle.advance(120, 1); // resting, waiting, cards and the harmonica
+    idle.advance(60, 1, true); // a nap
+    expect(idle.s.dayFlags.workMin ?? 0).toBe(0);
+    // The busy day eases the night; the idle one doesn't.
+    g.s.minute = 19 * MIN_PER_DAY + 23 * 60 + 58; idle.s.minute = g.s.minute;
+    g.advance(4, 1); idle.advance(4, 1);
+    expect(g.s.survivor.morale).toBeGreaterThan(idle.s.survivor.morale);
+  });
+
   it('says so in words on the first night it bites, then now and then, never every night', () => {
     let first = 0;
     while (longNightHours(first) < 1) first++;

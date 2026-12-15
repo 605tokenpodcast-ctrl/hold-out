@@ -155,7 +155,7 @@ describe('#46 bone hooks', () => {
     g.s.gear.bonehooks = 3;
     const a = g.actionsHere().find((x) => x.id === 'fish')!;
     expect(a.label).toContain('Fish with line and hooks');
-    expect(a.label).toContain(Game.odds(g.fishRate()));
+    expect(a.label).toContain('10 hooks left');
     fixRoll(g, 'fish', [B.HOOK_SNAG - 0.01, 0.999]);
     a.run();
     expect(g.s.gear.hooks).toBe(9);
@@ -167,8 +167,8 @@ describe('#46 bone hooks', () => {
     g.s.gear.hooks = 0; g.s.gear.bonehooks = 2;
     const a = () => g.actionsHere().find((x) => x.id === 'fish')!;
     expect(a().label).toContain('Fish with a bone hook');
-    expect(a().label).toContain(Game.odds(g.fishRate() * B.BONE_HOOK_MULT));
-    expect(a().label).toContain('30% break risk');
+    expect(a().label).toContain('2 bone hooks left');
+    expect(a().label).not.toMatch(/%|risk|\b(good|fair|slow|poor)\b/); // #103
     // Breaks under 0.30; the catch roll just under 0.7x the rate lands a fish.
     const p = g.fishRate() * B.BONE_HOOK_MULT;
     fixRoll(g, 'fish', [0.29, p * 0.99, 0.5, 0.5, 0.999]);

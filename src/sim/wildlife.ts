@@ -1,7 +1,6 @@
 /** Wildlife and fishing: rod, net, snares, hunting, tracks, and what comes out at night. Rolls use shared luck (issue #14). */
 import type { Game, Roll } from './game';
 import * as B from './balance';
-import { oddsWord } from './balance';
 import { hash2 } from './rng';
 import * as RAIDERS from './raiders';
 import { iceState, darkness, goldenWindow } from './climate';
@@ -146,7 +145,7 @@ export function snareActions(g: Game, st: Structure): Action[] {
   }
   const wait = 720 - (g.s.minute - st.lastCheck);
   const last = st.result === 'caught' ? 'last time: a catch' : st.result === 'empty' ? 'last time: empty' : 'not checked yet';
-  out.push(g.act('check', `Check the snare (${oddsWord(g.snareOdds(st))}${st.baited ? ', baited' : ''}; ${last})`, 10, 1.5, () => {
+  out.push(g.act('check', `Check the snare (${st.baited ? 'baited; ' : ''}${last})`, 10, 1.5, () => {
     const p = g.snareOdds(st);
     const roll = g.shared('snare', ANYWHERE);
     // #100: a raider that has found this snare leaves its sign; checking it sends it on by tonight.
@@ -210,7 +209,7 @@ export function netActions(g: Game, st: Structure): Action[] {
   const out: Action[] = [];
   const wait = 720 - (g.s.minute - st.lastCheck);
   const deep = g.tileAt(st.x, st.y) === Tile.Deep;
-  out.push(g.act('check', `Check the gill net (${oddsWord(g.netOdds(st) * 2)}, ${deep ? 'deep water' : 'shallows'}${netIced(g) ? ', under the ice' : ''}${(st.foul ?? 0) >= 2 ? ', fouled' : ''})`, 30, 1.5, () => {
+  out.push(g.act('check', `Check the gill net (${deep ? 'deep water' : 'shallows'}${netIced(g) ? ', under the ice' : ''}${(st.foul ?? 0) >= 2 ? ', fouled' : ''})`, 30, 1.5, () => {
     st.lastCheck = g.s.minute;
     if (g.netFrozen(st)) { g.log('The net is frozen into the ice. Chop a hole right above it to work it from under the ice.', 'warn'); return; }
     if (netIced(g)) (g.s.iceUsed ??= {})[g.idx(st.x, st.y)] = g.s.minute; // working the net keeps its hole open

@@ -286,7 +286,9 @@ export function buildBlocker(g: Game, r: Recipe): string | null {
     if (!g.freeIceHole()) return 'There is a tip-up on this hole already';
     return null;
   }
-  if (!r.nearWater && !g.canWalk(g.tx, g.ty)) return 'Can\'t build on the ice';
+  // #104: out on the lake (frozen or not, thin or solid) is no place for a camp. Tip-ups returned above; the net is nearWater.
+  const here = g.tileAt(g.tx, g.ty);
+  if (!r.nearWater && (here === Tile.Water || here === Tile.Deep)) return 'Can\'t build on the ice';
   if (r.type === 'campfire' && g.structuresNear(1).some((s) => s.type === 'campfire')) return 'There is a fire here already';
   if (r.type === 'snare' && g.s.structures.filter((s) => s.type === 'snare' && s.result !== 'lost').length >= 6) return 'All 6 snares are set';
   if (r.type === 'snare' && !g.snareCover()) return 'Snares need cover: set them in the forest, a bog, or beside brush';

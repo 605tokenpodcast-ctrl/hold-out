@@ -112,7 +112,7 @@ export interface GameState {
   exit: Exit | null;
   rng: number;
   lastDay: number;
-  /** workMin: minutes of work or walking; fireEve: minutes by a fire from 6 PM (#48 long nights). */
+  /** workMin: minutes of work, camp chores or walking (#106); fireEve: minutes by a fire from 6 PM (#48 long nights). */
   dayFlags: { day: number; used: string[]; kcalEaten: number; events: string[]; reps?: Record<string, number>; fatKcal?: number; workMin?: number; fireEve?: number };
   realMsPlayed: number;
   /** Online challenge code, if this run is part of one. */

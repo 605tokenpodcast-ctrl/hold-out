@@ -142,12 +142,12 @@ describe('issue #11: thin ice, nets, hunting, big game, late game, odds', () => 
     (g as Any).hunt();
     expect(g.s.log.some((e) => e.text.includes('ptarmigan'))).toBe(true);
   });
-  it('the fishing label shows rough odds and the snag risk', () => {
+  it('the fishing label shows the hooks you hold, and no odds or snag risk (#103)', () => {
     const g = new Game(newGame('f11', 0, ['line']));
     standOn(g, (t, x, y) => t === Tile.Sand && g.tileAt(x + 1, y) <= 1);
     const a = g.actionsHere().find((x) => x.id === 'fish')!;
-    expect(a.label).toMatch(/good|fair|slow|poor/);
-    expect(a.label).toContain('snag');
+    expect(a.label).not.toMatch(/\b(good|fair|slow|poor)\b|%|snag/);
+    expect(a.label).toContain('10 hooks left');
   });
 });
 
