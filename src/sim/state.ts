@@ -276,6 +276,9 @@ export interface Action {
   /** Looks only (#66): the tool in hand and the object worked on. Never part of a replay. */
   tool?: string;
   target?: { x: number; y: number };
+  /** UI only: the world object (id) or structure (id) this action is about, for tap-to-act menus. */
+  obj?: number;
+  st?: number;
 }
 
 export type Activity = number; // 1 rest, 1.5 walk, 2 light work, 3 hard work

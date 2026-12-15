@@ -948,6 +948,7 @@ export class Game {
     for (const o of this.objectsNear()) {
       if (seen.has(o.type)) continue;
       seen.add(o.type);
+      const from = out.length;
       switch (o.type) {
         case 'snag': {
           // #42: fell the dead snag before it falls on you. Dry, seasoned wood.
@@ -1036,6 +1037,8 @@ export class Game {
           out.push(this.act('stones', 'Gather stones', 20, 2.5, () => { this.deplete(o); this.gain('stone', 3); this.log('+3 stones.'); }));
           break;
       }
+      // Tapping a thing in the world opens its own actions (looks only, never replayed).
+      for (let i = from; i < out.length; i++) out[i].obj ??= o.id;
     }
 
     const t = this.tileAt(this.tx, this.ty);
@@ -1164,7 +1167,7 @@ export class Game {
     out.push(...CAMERA.cameraActions(this));
 
     // Structures.
-    for (const st of this.structuresNear()) out.push(...this.structureActions(st));
+    for (const st of this.structuresNear()) for (const a of this.structureActions(st)) { a.st ??= st.id; out.push(a); }
     const shelter = this.shelterHere();
     if (shelter && this.stormy()) out.push(this.waitAction());
     // Cards need no fire: a game of solitaire anywhere you have shelter or a fire, storm days included.

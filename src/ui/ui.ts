@@ -7,6 +7,7 @@ import { dayOf, hourOf, phaseOf, iceState, snowCover, darkness } from '../sim/cl
 import { stampVersion } from '../sim/replay';
 import { WEIGHT_PULL, WEIGHT_FLAG, VITC_WARN, LEAN_WARN } from '../sim/balance';
 import { WorldScene } from '../game/WorldScene';
+import { objectName, TAP_MS, TAP_SLOP } from '../game/tap';
 import { view, setSharp } from '../game/textures';
 import { dragToWorld } from '../game/view';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
@@ -141,6 +142,8 @@ export class Ui {
   panel: Panel = null;
   private hudTimer = 0;
   private menuActions: Action[] = [];
+  /** Tap to act: the thing the actions menu is about (null = everything here). */
+  private focus: { kind: 'obj' | 'st'; id: number } | null = null;
   session: ChallengeSession | null = null;
   private limitMsg: string | null = null;
   private lobbyUnsub: (() => void) | null = null;
@@ -467,7 +470,7 @@ export class Ui {
         <div class="log" id="log"></div>
         <div class="prompt" id="prompt"></div>
         <div class="limit hidden" id="limit"></div>
-        <div class="keys">E act · G go in/out · Q repeat · B build · I pack · J journal · Z sleep · M map · N sound · H help${online ? ' · L leaderboard' : ''} · or drag on the map to walk</div>
+        <div class="keys">E act · G go in/out · Q repeat · B build · I pack · J journal · Z sleep · M map · N sound · H help${online ? ' · L leaderboard' : ''} · drag on the map to walk, or tap a thing to use it</div>
         <button class="sndbadge hidden" id="sndbadge" title="Sound is waiting: tap to start it" aria-label="Start sound">🔇</button>
         <div class="joy hidden" id="joy"><div class="joy-knob" id="joyk"></div></div>
         <div class="actbar" id="actbar">
@@ -774,15 +777,18 @@ export class Ui {
     if (k === 'q' && !this.panel) { const a = this.repeatable(); if (a) this.run(a); return; }
     if (k === 'z') { if (this.panel === 'sleep') this.closePanel(); else this.openPanel('sleep'); return; }
     if (map[k] !== undefined) {
+      this.focus = null; // the Act button: everything you can do here
+      this.scene?.cancelGoal();
       if (this.panel === map[k]) this.closePanel(); else this.openPanel(map[k]);
     }
   }
 
   private run(a: Action, reopen: Panel = null) {
+    const focus = this.focus; // the menu comes back on the same thing after the job
     this.closePanel();
     if (a.id !== 'sleep') this.lastAction = { id: a.id, label: a.label };
     this.scene?.runAction(a, () => {
-      if (reopen && this.game && !this.game.s.exit && this.panel === null) this.openPanel(reopen);
+      if (reopen && this.game && !this.game.s.exit && this.panel === null) { this.focus = focus; this.openPanel(reopen); }
     });
   }
 
@@ -799,11 +805,26 @@ export class Ui {
 
   closePanel() {
     this.panel = null;
+    this.focus = null;
     $('#panel')?.classList.add('hidden');
+  }
+
+  /** Tap to act: the actions menu for one thing (or everything here, for null). */
+  openFor(f: { kind: 'obj' | 'st'; id: number } | null) {
+    this.focus = f;
+    this.openPanel('actions');
+  }
+
+  private focusName(): string {
+    const g = this.game!, f = this.focus!;
+    if (f.kind === 'obj') { const o = g.world.objects.find((x) => x.id === f.id); return o ? objectName(o.type) : 'What do you do?'; }
+    const st = g.s.structures.find((x) => x.id === f.id);
+    return st ? recipe(st.type).name : 'What do you do?';
   }
 
   openPanel(p: Panel) {
     const g = this.game!;
+    if (p !== 'actions') this.focus = null;
     this.stopStick();
     const panel = $('#panel');
     // A different panel starts at the top (it used to open at the last one's scroll); a refresh of
@@ -815,18 +836,29 @@ export class Ui {
     if (p === 'actions' || p === 'build') {
       // #47: "Study this spot" heads the Build menu, where you're deciding where to camp.
       const crafts = p === 'build' ? g.craftOptions() : [];
-      const list = p === 'actions' ? g.actionsHere() : [...crafts.filter((a) => a.id === 'study'), ...g.buildOptions(), ...crafts.filter((a) => a.id !== 'study')];
+      let list = p === 'actions' ? g.actionsHere() : [...crafts.filter((a) => a.id === 'study'), ...g.buildOptions(), ...crafts.filter((a) => a.id !== 'study')];
+      // A tapped thing's own actions; once it's used up (or out of reach), everything here again.
+      const f = p === 'actions' ? this.focus : null;
+      const mine = f ? list.filter((a) => (f.kind === 'obj' ? a.obj : a.st) === f.id) : [];
+      // Your shelter: going in and sleeping are on its menu too (they aren't jobs, so they sit apart).
+      const home = f?.kind === 'st' ? g.s.structures.find((x) => x.id === f.id && x.built && SHELTER_TYPES.includes(x.type)) : undefined;
+      const homeHere = !!home && g.structuresNear().some((x) => x.id === home.id);
+      if (f && (mine.length || homeHere)) list = mine; else this.focus = null;
+      const homeHtml = homeHere && this.focus ? `${this.scene?.canEnter(home!.id) ? '<button class="mi" data-ui="in"><span class="k"></span><span class="l">Go inside</span><span class="m"></span></button>' : ''}<button class="mi" data-ui="sleep"><span class="k"></span><span class="l">Sleep or nap here</span><span class="m"></span></button>` : '';
       this.menuActions = list;
-      const title = p === 'actions' ? 'What do you do?' : 'Build and craft here';
+      const title = p === 'actions' ? (this.focus ? esc(this.focusName()) : 'What do you do?') : 'Build and craft here';
       const pace = g.craftPace();
       const where = pace < 1 ? '<p class="small good">In your shelter: crafting goes 20% quicker.</p>' : pace > 1 ? '<p class="small warnc">Wet, cold hands: crafting is slower out here. It\'s quicker in your shelter.</p>' : '';
       const extra = p === 'build' ? `<p class="small">You have: ${this.materials()}</p>${where}` : '';
-      panel.innerHTML = `<h3>${title}</h3>${extra}<div class="menu">${list.map((a, i) => `
+      panel.innerHTML = `<h3>${title}</h3>${extra}<div class="menu">${homeHtml}${list.map((a, i) => `
         <button class="mi" data-i="${i}" ${a.disabled ? 'disabled' : ''}>
           <span class="k">${i < 9 ? i + 1 : ''}</span><span class="l">${esc(a.label)}</span>
           <span class="m">${a.disabled ? esc(a.disabled) : howLong(a.minutes)}</span>
-        </button>`).join('')}</div>${p === 'build' ? this.recipeHelp() : ''}<p class="small">The menu stays open after each job. Use Again${kbd(' (Q)')} later to repeat the last one.</p>`;
-      panel.querySelectorAll<HTMLButtonElement>('.mi').forEach((b) => b.addEventListener('click', () => this.run(list[Number(b.dataset.i)], p)));
+        </button>`).join('')}${this.focus ? '<button class="mi all-here" data-all="1"><span class="k"></span><span class="l">Everything you can do here</span><span class="m"></span></button>' : ''}</div>${p === 'build' ? this.recipeHelp() : ''}<p class="small">The menu stays open after each job. Use Again${kbd(' (Q)')} later to repeat the last one.</p>`;
+      panel.querySelectorAll<HTMLButtonElement>('.mi[data-i]').forEach((b) => b.addEventListener('click', () => this.run(list[Number(b.dataset.i)], p)));
+      panel.querySelector<HTMLButtonElement>('[data-all]')?.addEventListener('click', () => this.openFor(null));
+      panel.querySelector<HTMLButtonElement>('[data-ui="in"]')?.addEventListener('click', () => { this.closePanel(); this.scene?.enterShelter(); });
+      panel.querySelector<HTMLButtonElement>('[data-ui="sleep"]')?.addEventListener('click', () => this.openPanel('sleep'));
     } else if (p === 'sleep') {
       const shelter = g.shelterHere();
       const fire = g.fireNear(3.2);
@@ -886,8 +918,8 @@ export class Ui {
       const t = isTouch();
       panel.innerHTML = `<h3>How to hold out</h3>
         <ul>
-          ${t ? '<li><b>Drag</b> anywhere on the map to walk (like a joystick). Time passes as you move, and actions take game time.</li>'
-              : '<li><b>WASD</b> or arrow keys to walk (or click and drag on the map). Time passes as you move, and actions take game time.</li>'}
+          ${t ? '<li><b>Drag</b> anywhere on the map to walk (like a joystick). Time passes as you move, and actions take game time.</li><li><b>Tap</b> a tree, bush, rock or anything you built to walk over and see what you can do with it. Tap yourself for everything you can do where you stand, or tap open ground to walk there.</li>'
+              : '<li><b>WASD</b> or arrow keys to walk (or click and drag on the map). Time passes as you move, and actions take game time.</li><li><b>Click</b> a tree, bush, rock or anything you built to walk over and see what you can do with it. Click yourself for everything you can do here, or open ground to walk there.</li>'}
           <li><b>${t ? 'Act' : 'E'}</b> to work with what's around you: chop trees, gather deadfall, fish, pick berries, tend the fire.</li>
           <li><b>${t ? 'Build' : 'B'}</b> to build a fire, shelter, rack, cache, snares, or to craft gear.</li>
           <li><b>${t ? 'Pack' : 'I'}</b> to eat, drink and treat injuries. <b>${t ? 'Sleep' : 'Z'}</b> to sleep. The journal and leaderboard are under <b>${t ? 'More' : 'J and L'}</b>.</li>
@@ -920,7 +952,7 @@ export class Ui {
     const host = $('#game-host');
     const joy = $('#joy'), knob = $('#joyk');
     const R = 46;
-    let id: number | null = null, ox = 0, oy = 0;
+    let id: number | null = null, ox = 0, oy = 0, t0 = 0, far = 0;
     const set = (x: number, y: number) => {
       let dx = x - ox, dy = y - oy;
       const d = Math.hypot(dx, dy);
@@ -935,19 +967,32 @@ export class Ui {
       id = null;
       joy.classList.add('hidden');
       if (this.scene) this.scene.stick = { x: 0, y: 0 };
+      // A quick press that hardly moved is a tap: act on what's under it (lostpointercapture isn't one).
+      if (e.type === 'pointerup' && far < TAP_SLOP && performance.now() - t0 < TAP_MS) this.scene?.tapAt(e.clientX, e.clientY);
     };
     host.addEventListener('pointerdown', (e) => {
       if (id !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
       if (this.panel && this.panel !== 'actions') return;
       if (this.panel === 'actions') this.closePanel();
-      id = e.pointerId; ox = e.clientX; oy = e.clientY;
+      id = e.pointerId; ox = e.clientX; oy = e.clientY; t0 = performance.now(); far = 0;
       host.setPointerCapture?.(e.pointerId);
       joy.style.left = `${ox}px`; joy.style.top = `${oy}px`;
-      joy.classList.remove('hidden');
-      set(ox, oy);
+      set(ox, oy); // the stick shows once you drag (a tap shouldn't flash it)
       e.preventDefault();
     });
-    host.addEventListener('pointermove', (e) => { if (e.pointerId === id) set(e.clientX, e.clientY); });
+    let hoverAt = 0;
+    host.addEventListener('pointermove', (e) => {
+      if (e.pointerId === id) {
+        far = Math.max(far, Math.hypot(e.clientX - ox, e.clientY - oy));
+        if (far >= TAP_SLOP) joy.classList.remove('hidden');
+        set(e.clientX, e.clientY);
+        return;
+      }
+      // PC: a hand over things you can click (checked a few times a second).
+      if (e.pointerType !== 'mouse' || id !== null || performance.now() - hoverAt < 120) return;
+      hoverAt = performance.now();
+      host.style.cursor = !this.panel && this.scene?.hoverAt(e.clientX, e.clientY) ? 'pointer' : '';
+    });
     host.addEventListener('pointerup', end);
     host.addEventListener('pointercancel', end);
     host.addEventListener('lostpointercapture', end);

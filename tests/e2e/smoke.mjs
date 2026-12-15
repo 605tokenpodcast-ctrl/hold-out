@@ -153,6 +153,28 @@ try {
       const out = await until(page, () => !window.holdout.scene.inside && window.holdout.scene.cameras.main.visible, null, 5000);
       if (out) pass('came back out'); else fail(where, 'could not leave the cabin');
 
+      // Tap to act: tap the cabin for its own menu, and yourself for everything you can do here.
+      await key('escape');
+      await page.waitForTimeout(1200); // let the camera settle after stepping out
+      const clientOf = (wx, wy) => page.evaluate(([wx, wy]) => {
+        const sc = window.holdout.scene, cam = sc.cameras.main, cv = sc.game.canvas, r = cv.getBoundingClientRect(), v = cam.worldView;
+        return { x: r.left + (wx - v.x) * cam.zoomX * (r.width / cv.width), y: r.top + (wy - v.y) * cam.zoomY * (r.height / cv.height) };
+      }, [wx, wy]);
+      const tapAt = async (p) => (vp.hasTouch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
+      const menuTitle = () => until(page, () => { const p = document.querySelector('#panel'); return p && !p.classList.contains('hidden') ? p.querySelector('h3')?.textContent : null; }, null, 4000);
+      // (Aim at the roof, well clear of you standing at its door.)
+      const cabinAt = await page.evaluate(() => { const sc = window.holdout.scene, img = sc.structById.get(9901), b = img.getBounds(); return { x: b.centerX, y: b.y + b.height * 0.3 }; });
+      await tapAt(await clientOf(cabinAt.x, cabinAt.y));
+      const cabinMenu = await until(page, () => { const p = document.querySelector('#panel'); return p && !p.classList.contains('hidden') ? { t: p.querySelector('h3')?.textContent, inside: !!p.querySelector('[data-ui="in"]') } : null; }, null, 4000);
+      if (cabinMenu && /cabin/i.test(cabinMenu.t ?? '') && cabinMenu.inside) pass(`tapping the cabin opens its menu ("${cabinMenu.t}", with Go inside)`); else fail(where, `tapping the cabin opened ${JSON.stringify(cabinMenu)}`);
+      await key('escape');
+      await page.waitForTimeout(1200); // let the camera settle after the walk out of the cabin
+      const meAt = await page.evaluate(() => { const b = window.holdout.scene.player.getBounds(); return { x: b.centerX, y: b.centerY }; });
+      await tapAt(await clientOf(meAt.x, meAt.y));
+      const meMenu = await menuTitle();
+      if (meMenu === 'What do you do?') pass('tapping yourself opens everything you can do here'); else fail(where, `tapping yourself opened ${JSON.stringify(meMenu)}`);
+      await key('escape');
+
       // E2E_SLOW=100 slows the CPU from here on, to try the timing checks below at CI's speed.
       if (process.env.E2E_SLOW) {
         await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: +process.env.E2E_SLOW });

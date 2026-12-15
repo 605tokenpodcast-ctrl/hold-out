@@ -56,6 +56,7 @@ import { moodOf, NO_MOOD, lonelyOf, cheerOf, type Mood } from './mood';
 import { swayAt } from './condition';
 import { VIEW_K, UP, lift, stand, fallScaleY, rowsCovered } from './view';
 import { FOOT, frontDepth, treeDepth, type Wide } from './depth';
+import { findPath, steer, standFor, pickSprite, objectName, type Pt } from './tap';
 
 /** Game minutes that pass per real second while walking around. */
 export { GAME_MIN_PER_SEC };
@@ -178,6 +179,10 @@ export class WorldScene extends Phaser.Scene {
   inside: Structure | null = null;
   /** Touch joystick direction, each axis -1..1. */
   stick = { x: 0, y: 0 };
+  /** Tap to act: where you're walking to and what for (a thing to open the menu on, or just a spot). */
+  private goal: { kind: 'obj' | 'st' | 'spot'; id: number; path: Pt[]; mark: Pt; last: Pt; still: number } | null = null;
+  private tapMark!: Phaser.GameObjects.Graphics;
+  private structById = new Map<number, Phaser.GameObjects.Image>();
 
   constructor() {
     super('World');
@@ -221,6 +226,7 @@ export class WorldScene extends Phaser.Scene {
     this.structGroup = this.add.group();
     this.drawStructures();
     this.ring = this.add.graphics().setDepth(-4);
+    this.tapMark = this.add.graphics().setDepth(-3);
     this.critters = new Critters(this, g, (x, y) => this.treeAt(x, y), (kind, x, y) => sound.call(SIGHT_CALL[kind], { x, y }), (x, y) => sound.call('snap', { x, y }, 0.45));
     this.cues = new SiteCues(this, g);
     this.robbers = new CampRobbers(this, g, (x, y) => this.treeAt(x, y));
@@ -420,6 +426,7 @@ export class WorldScene extends Phaser.Scene {
 
   drawStructures() {
     this.structGroup.clear(true, true);
+    this.structById.clear();
     this.firelit?.invalidate();
     this.fires = [];
     this.structImgs = [];
@@ -437,6 +444,7 @@ export class WorldScene extends Phaser.Scene {
       else if (st.type === 'rack') { key = rackKey(this.rackNow()); ensureRackTexture(this, key); } // #69 what's smoked hangs on it
       const bx = st.x * TS + TS / 2, by = st.y * TS + TS;
       const img = stand(this.add.image(bx, by, key).setOrigin(0.5, 1), 1 / OBJ_ART);
+      this.structById.set(st.id, img);
       // #88: wide things sort by their front edge (trees inside their footprint go behind: sortAroundWide).
       img.setDepth(frontDepth(st.type, by));
       if (st.type === 'gillnet') img.setY(by - 2);
@@ -989,6 +997,8 @@ export class WorldScene extends Phaser.Scene {
     const st = this.game2.shelterHere();
     return st && hasInterior(st.type) ? st : null;
   }
+  /** Tap to act: can you go into this shelter from where you stand? */
+  canEnter(id: number): boolean { return !this.inside && this.enterable()?.id === id; }
   enterShelter() {
     const st = this.enterable();
     if (!st || this.inside || this.game2.s.exit) return;
@@ -1020,6 +1030,12 @@ export class WorldScene extends Phaser.Scene {
     if (mx === 0 && my === 0 && (this.stick.x || this.stick.y)) {
       mx = this.stick.x; my = this.stick.y;
       throttle = Math.min(1, Math.max(0.35, Math.hypot(mx, my)));
+    }
+    // Keys or a drag take over from a tap's walk; otherwise the tap steers.
+    if (mx || my) this.cancelGoal();
+    else if (this.goal) {
+      const g = this.game2, dir = steer({ x: g.s.x, y: g.s.y }, this.goal.path);
+      if (dir) { mx = dir.x; my = dir.y; }
     }
     return { mx, my, throttle };
   }
@@ -1130,6 +1146,7 @@ export class WorldScene extends Phaser.Scene {
     if (v.wetness > 40) this.drip(now);
     this.player.setPosition(g.s.x * TS + shake, g.s.y * TS + this.playerShadowY);
     this.player.setDepth(g.s.y * TS + 6);
+    if (this.goal) this.followGoal(dt);
     if (moving) this.footprint();
     this.updateView();
     this.thinIceFade();
@@ -1357,6 +1374,129 @@ export class WorldScene extends Phaser.Scene {
     } else {
       this.ring.lineStyle(1.5, 0xffffff, 0.35).strokeCircle(cx, cy, r);
     }
+  }
+
+  // ---------- Tap a thing to act on it ----------
+
+  /** Screen (client) pixels to world pixels, through the tilted camera. */
+  private worldAt(cx: number, cy: number): Pt {
+    const cv = this.game.canvas, r = cv.getBoundingClientRect();
+    const p = this.cameras.main.getWorldPoint((cx - r.left) * (cv.width / r.width), (cy - r.top) * (cv.height / r.height));
+    return { x: p.x, y: p.y };
+  }
+
+  /** What's under a tap: you, a world object, a structure, or just the ground there. */
+  private thingAt(cx: number, cy: number): { kind: 'me' | 'obj' | 'st' | 'spot'; id: number; at: Pt } {
+    const g = this.game2, w = this.worldAt(cx, cy);
+    const finger = (22 * (this.game.canvas.width / this.game.canvas.getBoundingClientRect().width)) / this.cameras.main.zoomX;
+    type C = { kind: 'me' | 'obj' | 'st'; id: number; at: Pt };
+    const cands: { item: C; x0: number; y0: number; x1: number; y1: number; depth: number; tree?: boolean }[] = [];
+    const box = (img: Phaser.GameObjects.Image, item: C, tree = false) => {
+      if (!img.active || !img.visible) return;
+      const b = img.getBounds();
+      // A tree faded out of your way (#87) is see-through: what's behind it comes first.
+      cands.push({ item, x0: b.x, y0: b.y, x1: b.right, y1: b.bottom, depth: img.alpha < 0.6 ? img.depth - 1e7 : img.depth, tree });
+    };
+    // You, first of all (even half hidden behind a tree, your outline shows).
+    const pb = this.player.getBounds();
+    if (w.x >= pb.x && w.x <= pb.right && w.y >= pb.y && w.y <= pb.bottom) return { kind: 'me', id: 0, at: { x: g.s.x, y: g.s.y } };
+    const tx = Math.floor(w.x / TS), ty = Math.floor(w.y / TS);
+    // Tall things stand up from their foot, so look down the map from the tap as well as round it.
+    for (let y = ty - 1; y <= ty + 6; y++) for (let x = tx - 3; x <= tx + 3; x++) {
+      if (!g.inBounds(x, y)) continue;
+      for (const o of g.objIndex.get(g.idx(x, y)) ?? []) {
+        if (g.amountOf(o) <= 0) continue;
+        const img = this.objImages.get(o.id);
+        if (img) box(img, { kind: 'obj', id: o.id, at: { x: o.x + 0.5, y: o.y + 0.5 } }, o.type === 'spruce' || o.type === 'birch' || o.type === 'snag');
+      }
+    }
+    for (const st of g.s.structures) {
+      if (Math.abs(st.x - tx) > 4 || st.y < ty - 2 || st.y > ty + 6) continue;
+      const img = this.structById.get(st.id);
+      if (img) box(img, { kind: 'st', id: st.id, at: { x: st.x + 0.5, y: st.y + 0.5 } });
+    }
+    const hit = pickSprite(cands, w, finger);
+    return hit ?? { kind: 'spot', id: 0, at: { x: w.x / TS, y: w.y / TS } };
+  }
+
+  /** PC: a hand cursor over things you can click. */
+  hoverAt(cx: number, cy: number): boolean {
+    if (this.inside || this.busy || this.game2.s.exit) return false;
+    return this.thingAt(cx, cy).kind !== 'spot';
+  }
+
+  /**
+   * A tap (or click) on the world: on a thing, walk over to it (round open water) and show what you
+   * can do with it; on yourself, everything you can do here; on open ground, walk there.
+   */
+  tapAt(cx: number, cy: number) {
+    const g = this.game2;
+    if (this.inside || this.busy || g.s.exit || this.ui.paused() || g.atLimit() || this.medicHold()) return;
+    const t = this.thingAt(cx, cy);
+    this.cancelGoal();
+    if (t.kind === 'me') { this.ui.openFor(null); return; }
+    if (t.kind !== 'spot' && this.reached(t.kind, t.id)) { this.ui.openFor({ kind: t.kind, id: t.id }); return; }
+    // Never lead you out onto thin ice, and go round a creek that would soak you if you can.
+    const lake = (x: number, y: number) => { const k = g.tileAt(x, y); return k === Tile.Water || k === Tile.Deep; };
+    const thin = iceState(g.day) === 'thin';
+    const walk = (x: number, y: number) => g.canWalk(x, y) && !(thin && lake(x, y));
+    const wet = (x: number, y: number) => (g.tileAt(x, y) === Tile.Creek && !g.lakeFrozen() ? 8 : g.tileAt(x, y) === Tile.Bog ? 0.6 : 0);
+    const to = t.kind === 'spot' ? (walk(Math.floor(t.at.x), Math.floor(t.at.y)) ? t.at : null) : standFor(walk, { x: g.s.x, y: g.s.y }, t.at);
+    const path = to ? findPath(walk, g.world.w, g.world.h, { x: g.s.x, y: g.s.y }, to, undefined, wet) : null;
+    if (!path) {
+      const there = g.inBounds(Math.floor(t.at.x), Math.floor(t.at.y)) && lake(Math.floor(t.at.x), Math.floor(t.at.y));
+      this.ui.addLog({ minute: g.s.minute, text: thin && there ? 'The ice out there is too thin to walk on.' : 'You can\'t get there from here.' });
+      return;
+    }
+    if (t.kind === 'spot' && !path.length) return;
+    this.goal = { kind: t.kind, id: t.id, path, mark: t.at, last: { x: g.s.x, y: g.s.y }, still: 0 };
+    this.drawTapMark();
+  }
+
+  /** Close enough to work on it: a structure within reach, an object the nearest of its kind. */
+  private reached(kind: 'obj' | 'st' | 'spot', id: number): boolean {
+    const g = this.game2;
+    if (kind === 'st') return g.structuresNear().some((st) => st.id === id);
+    if (kind === 'obj') {
+      const o = g.world.objects[id]?.id === id ? g.world.objects[id] : g.world.objects.find((x) => x.id === id);
+      return !!o && g.objectsNear().find((x) => x.type === o.type)?.id === id;
+    }
+    return false;
+  }
+
+  private followGoal(dt: number) {
+    const g = this.game2, goal = this.goal!;
+    if (goal.kind !== 'spot' && this.reached(goal.kind, goal.id)) {
+      const { kind, id } = goal;
+      this.cancelGoal();
+      this.ui.openFor({ kind, id });
+      return;
+    }
+    if (!goal.path.length) {
+      // At the end of the path: a spot is reached; a thing that still isn't in reach is gone or blocked.
+      this.cancelGoal();
+      if (goal.kind !== 'spot') this.ui.openFor(null);
+      return;
+    }
+    // Stuck (something the path didn't know about): give up rather than push into it forever.
+    const moved = Math.hypot(g.s.x - goal.last.x, g.s.y - goal.last.y);
+    goal.last = { x: g.s.x, y: g.s.y };
+    goal.still = moved < 0.002 && !this.medicHold() ? goal.still + dt : 0; // the medics stop you to talk: wait
+    if (goal.still > 0.8) this.cancelGoal();
+  }
+
+  cancelGoal() {
+    if (!this.goal) return;
+    this.goal = null;
+    this.tapMark.clear();
+  }
+
+  /** A soft ring on the ground at what you tapped, while you walk there. */
+  private drawTapMark() {
+    const m = this.goal!.mark;
+    this.tapMark.clear();
+    this.tapMark.lineStyle(2, 0xffffff, 0.75).strokeEllipse(m.x * TS, (m.y + 0.35) * TS, TS * 1.1, TS * 0.7);
+    this.tapMark.fillStyle(0xffffff, 0.12).fillEllipse(m.x * TS, (m.y + 0.35) * TS, TS * 1.1, TS * 0.7);
   }
 
   isBusy() { return this.busy; }

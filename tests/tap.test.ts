@@ -1,0 +1,119 @@
+// Tap (or click) a thing in the world to walk over and act on it.
+import { describe, it, expect } from 'vitest';
+import { findPath, steer, standFor, pickSprite, objectName, type Pt } from '../src/game/tap';
+import { Game } from '../src/sim/game';
+import { newGame } from '../src/sim/state';
+import { walkFrame } from '../src/sim/move';
+import { Tile } from '../src/sim/world';
+
+/** A 20×20 test map from rows of '.' (land) and '~' (water). */
+function grid(rows: string[]) {
+  const h = rows.length, w = rows[0].length;
+  return { w, h, walk: (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && rows[y][x] !== '~', at: (x: number, y: number) => rows[y][x] };
+}
+
+describe('tap to act: finding the way', () => {
+  it('goes straight over open ground, and round water', () => {
+    const open = grid(Array(12).fill('............'));
+    const p = findPath(open.walk, open.w, open.h, { x: 1.5, y: 1.5 }, { x: 8.5, y: 1.5 })!;
+    expect(p).toHaveLength(7);
+    expect(p.at(-1)).toEqual({ x: 8.5, y: 1.5 });
+    const lake = grid([
+      '............',
+      '....~~~.....',
+      '....~~~.....',
+      '....~~~.....',
+      '............',
+    ]);
+    const q = findPath(lake.walk, lake.w, lake.h, { x: 2.5, y: 2.5 }, { x: 8.5, y: 2.5 })!;
+    expect(q.length).toBeGreaterThan(6);
+    for (const s of q) expect(lake.walk(Math.floor(s.x), Math.floor(s.y))).toBe(true);
+    // Never across a corner of water (the walk would catch on it).
+    let prev: Pt = { x: 2.5, y: 2.5 };
+    for (const s of q) {
+      const dx = Math.sign(s.x - prev.x), dy = Math.sign(s.y - prev.y);
+      if (dx && dy) { expect(lake.walk(Math.floor(prev.x) + dx, Math.floor(prev.y))).toBe(true); expect(lake.walk(Math.floor(prev.x), Math.floor(prev.y) + dy)).toBe(true); }
+      prev = s;
+    }
+  });
+
+  it('says no when there is no way there, or it is too far round', () => {
+    const island = grid(['.....', '.~~~.', '.~.~.', '.~~~.', '.....']);
+    expect(findPath(island.walk, 5, 5, { x: 0.5, y: 0.5 }, { x: 2.5, y: 2.5 })).toBeNull();
+    expect(findPath(island.walk, 5, 5, { x: 0.5, y: 0.5 }, { x: 1.5, y: 1.5 })).toBeNull(); // into the water
+    const long = grid(Array(3).fill('.'.repeat(200)));
+    expect(findPath(long.walk, 200, 3, { x: 0.5, y: 1.5 }, { x: 150.5, y: 1.5 }, 90)).toBeNull();
+    expect(findPath(long.walk, 200, 3, { x: 0.5, y: 1.5 }, { x: 0.5, y: 1.5 })).toEqual([]);
+  });
+
+  it('goes round a creek that would soak you when the way round is short', () => {
+    const m = grid(['..c..', '..c..', '..c..', '.....']);
+    const creek = (x: number, y: number) => (m.at(x, y) === 'c' ? 8 : 0);
+    const p = findPath(m.walk, 5, 4, { x: 0.5, y: 0.5 }, { x: 4.5, y: 0.5 }, 90, creek)!;
+    expect(p.some((s) => m.at(Math.floor(s.x), Math.floor(s.y)) === 'c')).toBe(false);
+    expect(findPath(m.walk, 5, 4, { x: 0.5, y: 0.5 }, { x: 4.5, y: 0.5 })!.length).toBe(4); // without the cost: straight through
+  });
+
+  it('steers toward each tile centre in turn, and stops at the end', () => {
+    const path: Pt[] = [{ x: 2.5, y: 1.5 }, { x: 3.5, y: 1.5 }];
+    expect(steer({ x: 1.5, y: 1.5 }, path)).toEqual({ x: 1, y: 0 });
+    expect(steer({ x: 2.45, y: 1.5 }, path)).toEqual({ x: 1, y: 0 });
+    expect(path).toHaveLength(1);
+    expect(steer({ x: 3.4, y: 1.5 }, path)).toBeNull();
+  });
+
+  it('stands on a thing if it can, else beside it on the near side', () => {
+    const m = grid(['.....', '..~..', '.....']);
+    expect(standFor(m.walk, { x: 0.5, y: 0.5 }, { x: 3.5, y: 0.5 })).toEqual({ x: 3.5, y: 0.5 });
+    expect(standFor(m.walk, { x: 0.5, y: 1.5 }, { x: 2.5, y: 1.5 })).toEqual({ x: 1.5, y: 1.5 });
+  });
+});
+
+describe('tap to act: what you meant', () => {
+  const tree = { item: 'tree', x0: 0, y0: 0, x1: 40, y1: 60, depth: 100, tree: true };
+  const rock = { item: 'rock', x0: 18, y0: 54, x1: 24, y1: 60, depth: 110 };
+  it('the front-most thing under the finger; a tree only by its middle; small things get a finger-sized box', () => {
+    expect(pickSprite([tree], { x: 20, y: 20 }, 16)).toBe('tree');
+    expect(pickSprite([tree], { x: 3, y: 20 }, 16)).toBeNull(); // the airy edge of the crown
+    expect(pickSprite([tree, rock], { x: 21, y: 57 }, 16)).toBe('rock'); // in front
+    expect(pickSprite([rock], { x: 28, y: 50 }, 16)).toBe('rock'); // near enough for a finger
+    expect(pickSprite([rock], { x: 60, y: 50 }, 16)).toBeNull();
+    expect(objectName('birch')).toBe('Birch tree');
+  });
+});
+
+describe('tap to act: the walk and the menu', () => {
+  it('walking a tap\'s path is ordinary walking, and the tapped tree is the one the menu fells', () => {
+    const g = new Game(newGame('tap', 0, ['axe', 'knife', 'pot', 'line', 'net', 'snare', 'tarp', 'paracord', 'bag', 'pemmican']));
+    const near = g.world.objects
+      .filter((o) => (o.type === 'birch' || o.type === 'spruce') && g.canWalk(o.x, o.y))
+      .map((o) => ({ o, d: Math.hypot(o.x + 0.5 - g.s.x, o.y + 0.5 - g.s.y) }))
+      .filter((c) => c.d > 4 && c.d < 14)
+      .sort((a, b) => a.d - b.d);
+    const target = near[0].o;
+    const walk = (x: number, y: number) => g.canWalk(x, y) && !([Tile.Water, Tile.Deep].includes(g.tileAt(x, y)));
+    const path = findPath(walk, g.world.w, g.world.h, { x: g.s.x, y: g.s.y }, standFor(walk, g.s, { x: target.x + 0.5, y: target.y + 0.5 })!)!;
+    expect(path.length).toBeGreaterThan(2);
+    let last = g.idx(g.tx, g.ty), frames = 0;
+    const mine = () => g.objectsNear().find((o) => o.type === target.type)?.id === target.id;
+    while (!mine() && frames++ < 2000) {
+      const d = steer({ x: g.s.x, y: g.s.y }, path);
+      if (!d) break;
+      last = walkFrame(g, d.x, d.y, 1, 1 / 30, last);
+    }
+    expect(mine()).toBe(true);
+    const acts = g.actionsHere().filter((a) => a.obj === target.id);
+    expect(acts.some((a) => a.id === 'fell')).toBe(true);
+    // Each step went in as an ordinary step to a neighbouring tile.
+    const steps = g.s.inputs!.filter((i) => i[0] === 'e');
+    expect(steps.length).toBeGreaterThan(2);
+  });
+
+  it('a structure\'s actions say which structure they are about', () => {
+    const g = new Game(newGame('tap-st', 0, ['axe', 'knife', 'pot', 'line', 'net', 'snare', 'tarp', 'paracord', 'bag', 'pemmican']));
+    g.s.structures.push({ id: 77, type: 'campfire', x: g.tx, y: g.ty, progress: 99, built: true, fuel: 300, lastCheck: g.s.minute });
+    const acts = g.actionsHere().filter((a) => a.st === 77);
+    expect(acts.length).toBeGreaterThan(0);
+    for (const a of g.actionsHere()) if (a.st !== undefined) expect(a.obj).toBeUndefined();
+  });
+});

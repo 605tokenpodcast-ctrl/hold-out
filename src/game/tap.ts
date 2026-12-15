@@ -1,0 +1,124 @@
+/**
+ * Tap (or click) a thing in the world to act on it: the survivor walks over by the shortest way
+ * round open water, then the menu shows what you can do with that thing. Walking goes through the
+ * same stick steering as a drag, so every step is an ordinary step (replays don't change).
+ * Phaser-free, so tests can check the paths.
+ */
+import type { ObjectType } from '../sim/world';
+
+export interface Pt { x: number; y: number }
+
+/** How far round you go to reach a tapped spot (tiles of path), at most. */
+export const TAP_PATH_MAX = 90;
+/** A press shorter than this (ms) and moving less than TAP_SLOP (px) is a tap, not a drag. */
+export const TAP_MS = 350;
+export const TAP_SLOP = 10;
+
+/**
+ * Shortest 8-way path of tile centres from `from` to `to` over tiles you can walk (A*), not cutting
+ * a corner past water (the walk moves across, then down, so it would stick). `extra` makes a tile
+ * dearer to cross (a creek that soaks you), so the path goes round it if it reasonably can.
+ * Excludes the start tile; null if there's no way within `max` steps.
+ */
+export function findPath(walk: (x: number, y: number) => boolean, w: number, h: number, from: Pt, to: Pt, max = TAP_PATH_MAX,
+  extra: (x: number, y: number) => number = () => 0): Pt[] | null {
+  const sx = Math.floor(from.x), sy = Math.floor(from.y), tx = Math.floor(to.x), ty = Math.floor(to.y);
+  if (sx === tx && sy === ty) return [];
+  if (!walk(tx, ty)) return null;
+  const key = (x: number, y: number) => y * w + x;
+  const est = (x: number, y: number) => { const dx = Math.abs(x - tx), dy = Math.abs(y - ty); return Math.max(dx, dy) + 0.414 * Math.min(dx, dy); };
+  const cost = new Map<number, number>([[key(sx, sy), 0]]);
+  const back = new Map<number, number>();
+  // A small binary heap of [f, x, y].
+  const heap: [number, number, number][] = [[est(sx, sy), sx, sy]];
+  const push = (n: [number, number, number]) => {
+    heap.push(n);
+    for (let i = heap.length - 1; i > 0;) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; }
+  };
+  const pop = () => {
+    const top = heap[0], last = heap.pop()!;
+    if (heap.length) {
+      heap[0] = last;
+      for (let i = 0; ;) {
+        const l = i * 2 + 1, r = l + 1; let m = i;
+        if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+        if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+        if (m === i) break;
+        [heap[m], heap[i]] = [heap[i], heap[m]]; i = m;
+      }
+    }
+    return top;
+  };
+  let budget = 6000;
+  while (heap.length && budget-- > 0) {
+    const [, x, y] = pop();
+    const k = key(x, y), g0 = cost.get(k)!;
+    if (x === tx && y === ty) {
+      const out: Pt[] = [];
+      for (let c = k; c !== key(sx, sy); c = back.get(c)!) out.push({ x: (c % w) + 0.5, y: Math.floor(c / w) + 0.5 });
+      return out.reverse();
+    }
+    if (g0 >= max) continue;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h || !walk(nx, ny)) continue;
+      if (dx && dy && (!walk(x + dx, y) || !walk(x, y + dy))) continue;
+      const nk = key(nx, ny), ng = g0 + (dx && dy ? 1.414 : 1) + extra(nx, ny);
+      if (ng < (cost.get(nk) ?? Infinity)) { cost.set(nk, ng); back.set(nk, k); push([ng + est(nx, ny), nx, ny]); }
+    }
+  }
+  return null;
+}
+
+/**
+ * Which way to push the stick to follow a path from where you are: toward the next tile centre,
+ * dropping centres you've reached. Returns null when the path is done.
+ */
+export function steer(at: Pt, path: Pt[], reach = 0.22): Pt | null {
+  while (path.length) {
+    const p = path[0], dx = p.x - at.x, dy = p.y - at.y, d = Math.hypot(dx, dy);
+    // Close enough to this centre (or to its tile, mid-path): on to the next.
+    if (d < reach || (path.length > 1 && d < 0.5 && Math.floor(at.x) === Math.floor(p.x) && Math.floor(at.y) === Math.floor(p.y))) { path.shift(); continue; }
+    return { x: dx / d, y: dy / d };
+  }
+  return null;
+}
+
+/** Where to walk to work on a thing at (x, y): on it if you can stand there, else the nearest side you can. */
+export function standFor(walk: (x: number, y: number) => boolean, at: Pt, thing: Pt): Pt | null {
+  const tx = Math.floor(thing.x), ty = Math.floor(thing.y);
+  if (walk(tx, ty)) return { x: tx + 0.5, y: ty + 0.5 };
+  let best: Pt | null = null, bd = Infinity;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    if ((!dx && !dy) || !walk(tx + dx, ty + dy)) continue;
+    const d = Math.hypot(tx + dx + 0.5 - at.x, ty + dy + 0.5 - at.y);
+    if (d < bd) { bd = d; best = { x: tx + dx + 0.5, y: ty + dy + 0.5 }; }
+  }
+  return best;
+}
+
+const OBJ_NAMES: Record<ObjectType, string> = {
+  spruce: 'Spruce tree', birch: 'Birch tree', snag: 'Dead snag', deadfall: 'Deadfall', bush: 'Berry bush',
+  mushroom: 'Mushrooms', rocks: 'Rocks', cattail: 'Cattails',
+};
+/** What to call a tapped world object in its menu. */
+export function objectName(t: ObjectType): string { return OBJ_NAMES[t] ?? 'This'; }
+
+/**
+ * Which of the sprites under a tap you meant: the front-most whose (slightly trimmed) box holds the
+ * point, with small things given a finger-sized box round their foot.
+ */
+export function pickSprite<T>(cands: { item: T; x0: number; y0: number; x1: number; y1: number; depth: number; tree?: boolean }[], p: Pt, finger: number): T | null {
+  let best: { item: T; depth: number } | null = null;
+  for (const c of cands) {
+    let { x0, x1, y0, y1 } = c;
+    // Tree crowns are wide and airy: only their middle counts, so a tap beside one hits the ground.
+    if (c.tree) { const cx = (x0 + x1) / 2, hw = (x1 - x0) * 0.32; x0 = cx - hw; x1 = cx + hw; }
+    if (x1 - x0 < finger) { const cx = (x0 + x1) / 2; x0 = cx - finger / 2; x1 = cx + finger / 2; }
+    if (y1 - y0 < finger) y0 = y1 - finger;
+    if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1 + finger * 0.25) continue;
+    if (!best || c.depth > best.depth) best = { item: c.item, depth: c.depth };
+  }
+  return best?.item ?? null;
+}
