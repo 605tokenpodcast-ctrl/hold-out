@@ -200,7 +200,9 @@ async function tapChecks(page, vp, where, key, clientOf, tapAt) {
     const ui = window.holdout, g = ui.game, x = Math.floor(g.s.x), y = Math.floor(g.s.y);
     const free = (k) => g.canWalk(x + k, y) && g.canWalk(x + k + 2, y) && g.canWalk(x + k + 1, y);
     const k = [-3, -1, 1, -2, 0].find(free) ?? 0;
-    g.s.structures = g.s.structures.filter((s) => s.id !== 9911 && s.id !== 9912);
+    // Only the two fires: the test cabin from earlier can stand right behind them and take the tap.
+    ui.keptForFires = g.s.structures.filter((s) => s.id !== 9911 && s.id !== 9912);
+    g.s.structures = [];
     g.s.structures.push({ id: 9911, type: 'campfire', x: x + k, y, progress: 99, built: true, fuel: 300, lastCheck: g.s.minute });
     g.s.structures.push({ id: 9912, type: 'campfire', x: x + k + 2, y, progress: 99, built: true, fuel: 300, lastCheck: g.s.minute });
     ui.scene.drawStructures();
@@ -220,7 +222,7 @@ async function tapChecks(page, vp, where, key, clientOf, tapAt) {
   const items = (await panelOf())?.items ?? [];
   if (!items.some((l) => /\d+\s?%|\b(good|fair|poor)\b/.test(l))) pass('the menu shows no odds or percentages'); else fail(where, `menu shows odds: ${JSON.stringify(items)}`);
   await key('escape');
-  await page.evaluate(() => { const ui = window.holdout; ui.game.s.structures = ui.game.s.structures.filter((s) => s.id !== 9911 && s.id !== 9912); ui.scene.drawStructures(); });
+  await page.evaluate(() => { const ui = window.holdout; ui.game.s.structures = ui.keptForFires ?? ui.game.s.structures.filter((s) => s.id !== 9911 && s.id !== 9912); delete ui.keptForFires; ui.scene.drawStructures(); });
 
   // 6. At midnight a tree out of sight can't be picked: no walk, no menu, no ring, no hand cursor (#109).
   await page.evaluate(() => { const g = window.holdout.game; g.s.minute = Math.floor(g.s.minute / 1440) * 1440 + 24 * 60 - 20; });
