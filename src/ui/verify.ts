@@ -1,6 +1,7 @@
 import type { Backend, ChallengeInfo, PlayerRow } from '../net/backend';
 import { judge, liveRules, versionsIn, type Claim, type RunSetup, type Verdict } from '../sim/replay';
 import type { Input } from '../sim/state';
+import { replayStory, type FinishedRun } from './story';
 
 /**
  * Checks finished runs by replaying them in this browser. Results are cached per run and result,
@@ -11,7 +12,22 @@ const KEY = 'holdout.verified';
 const cache: Record<string, Check> = (() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })();
 const busy = new Set<string>();
 let worker: Worker | null | undefined;
-const waiting = new Map<string, (v: Verdict) => void>();
+/** Worker replies by job id: a verdict, or (#120) a finished run played out again. */
+interface Reply { id: string; verdict?: Verdict; run?: FinishedRun | null; why?: string }
+const waiting = new Map<string, (r: Reply) => void>();
+
+function getWorker(): Worker | null {
+  if (worker === undefined) {
+    try {
+      worker = new Worker(new URL('./replay.worker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = (e: MessageEvent<Reply>) => {
+        if (e.data.why) console.warn(`Replay ${e.data.id}: ${e.data.why}`);
+        waiting.get(e.data.id)?.(e.data); waiting.delete(e.data.id);
+      };
+    } catch { worker = null; }
+  }
+  return worker;
+}
 
 function keyOf(code: string, p: PlayerRow) { return `${code}|${p.userId}|${p.status}|${p.survivedMin}|${p.weightLost}`; }
 
@@ -44,21 +60,41 @@ export async function liveVersion(need = 0): Promise<number | null> {
 
 async function run(id: string, setup: RunSetup, inputs: Input[], claim: Claim): Promise<Verdict> {
   const latest = await liveVersion(Math.max(0, ...versionsIn(inputs)));
-  if (worker === undefined) {
-    try {
-      worker = new Worker(new URL('./replay.worker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = (e: MessageEvent<{ id: string; verdict: Verdict; why?: string }>) => {
-        if (e.data.why) console.warn(`Replay check ${e.data.id}: ${e.data.why}`);
-        waiting.get(e.data.id)?.(e.data.verdict); waiting.delete(e.data.id);
-      };
-    } catch { worker = null; }
-  }
-  if (!worker) return new Promise((res) => setTimeout(() => {
+  const w = getWorker();
+  if (!w) return new Promise((res) => setTimeout(() => {
     const j = judge(setup, inputs, claim, liveRules(latest));
     if (j.why) console.warn(`Replay check ${id}: ${j.why}`);
     res(j.verdict);
   }, 0));
-  return new Promise((res) => { waiting.set(id, res); worker!.postMessage({ id, setup, inputs, claim, latest }); });
+  return new Promise((res) => { waiting.set(id, (r) => res(r.verdict ?? 'bad')); w.postMessage({ id, setup, inputs, claim, latest }); });
+}
+
+/** The rules a finished run is replayed by: the challenge row's, never the player's own save. */
+function setupFor(info: ChallengeInfo, p: PlayerRow, kit: string[]): RunSetup {
+  return { seedText: info.seedText, slot: p.slot, kit, name: p.name, challenge: info.code, opened: info.startsAt, mode: info.mode, ...(info.twist ? { twist: info.twist } : {}) };
+}
+
+const runs = new Map<string, Promise<FinishedRun | null>>();
+/**
+ * #120/#124: a finished player's run, played out again from its log (off the main thread), for the
+ * week's-end story and the camp tour. Null if there's no log or this game can't replay it. Kept for
+ * the visit; a failure to reach the server is not kept, so the next call tries again.
+ */
+export function finishedRun(backend: Backend, info: ChallengeInfo, p: PlayerRow): Promise<FinishedRun | null> {
+  const k = 'story|' + keyOf(info.code, p);
+  let got = runs.get(k);
+  if (!got) {
+    got = (async () => {
+      const log = await backend.runLog(info.code, p.userId);
+      if (!log) return null;
+      const setup = setupFor(info, p, log.kit), w = getWorker();
+      if (!w) return new Promise<FinishedRun | null>((res) => setTimeout(() => res(replayStory(setup, log.inputs)), 0));
+      return new Promise<FinishedRun | null>((res) => { waiting.set(k, (r) => res(r.run ?? null)); w.postMessage({ kind: 'story', id: k, setup, inputs: log.inputs }); });
+    })();
+    got.catch(() => runs.delete(k));
+    runs.set(k, got);
+  }
+  return got;
 }
 
 /** The check for a player, starting one if needed. onDone fires when a pending check finishes. */
@@ -73,9 +109,7 @@ export function checkRun(backend: Backend, info: ChallengeInfo, p: PlayerRow, on
       try {
         const log = await backend.runLog(info.code, p.userId);
         if (log) {
-          // The rules come from the challenge row (#117: its mode and twist too), never from the player's own save.
-          const setup: RunSetup = { seedText: info.seedText, slot: p.slot, kit: log.kit, name: p.name, challenge: info.code, opened: info.startsAt, mode: info.mode, ...(info.twist ? { twist: info.twist } : {}) };
-          result = await run(k, setup, log.inputs, { status: p.status, survivedMin: p.survivedMin, weightLost: p.weightLost });
+          result = await run(k, setupFor(info, p, log.kit), log.inputs, { status: p.status, survivedMin: p.survivedMin, weightLost: p.weightLost });
         }
       } catch { busy.delete(k); return; } // offline: try again next time
       cache[k] = result;

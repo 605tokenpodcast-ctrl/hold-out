@@ -251,9 +251,9 @@ export class WorldScene extends Phaser.Scene {
       for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
     });
     // #72: day 1, the floatplane that dropped you banks away (once the opening notes are read).
-    this.introDue = g.day === 1 && g.s.minute < START_MINUTE + 30 && !g.s.exit && g.s.log.some((e) => /floatplane drops you/.test(e.text));
+    this.introDue = !this.ui.touring && g.day === 1 && g.s.minute < START_MINUTE + 30 && !g.s.exit && g.s.log.some((e) => /floatplane drops you/.test(e.text));
     this.water = new WaterFx(this, g, () => this.exposureHere());
-    this.trail = new TrailLayer(this, g.s.seed, `${g.s.seedText}|${g.s.slot}`, g.s.minute, g.sky);
+    this.trail = new TrailLayer(this, g.s.seed, this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`, g.s.minute, g.sky); // a tour keeps no trail
     this.snowMarks = new SnowMarks(this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.critters.destroy(); this.robbers.destroy(); this.songbirds.destroy(); this.breath.destroy(); this.cues.destroy(); this.water.destroy(); this.trail.destroy(); this.snowMarks.destroy(); });
 
@@ -684,7 +684,7 @@ export class WorldScene extends Phaser.Scene {
    */
   private visitWatch(vdt: number) {
     const g = this.game2, s = g.s;
-    if (this.pickupPlan || s.exit) return;
+    if (this.pickupPlan || s.exit || this.ui.touring) return;
     if (this.pickup.visiting) {
       let t = this.pickup.visitT;
       // They stay by you until the sim has had its say.
@@ -1151,7 +1151,7 @@ export class WorldScene extends Phaser.Scene {
       this.player.setFlipX(this.facing === 'side' && dx < 0);
     }
     // While the clock is frozen before a challenge starts you stay at your drop point (issue #17).
-    const frozen = g.atLimit() && !g.s.exit;
+    const frozen = g.atLimit() && !g.s.exit && !this.ui.touring; // #124: a camp tour walks round a held clock
     const moving = !frozen && (mx !== 0 || my !== 0);
     if (moving) {
       this.lastTile = walkFrame(g, mx, my, throttle, dt, this.lastTile);
@@ -1514,7 +1514,7 @@ export class WorldScene extends Phaser.Scene {
    */
   tapAt(cx: number, cy: number) {
     const g = this.game2;
-    if (this.inside || this.busy || g.s.exit || this.ui.paused() || g.atLimit() || this.medicHold()) return;
+    if (this.inside || this.busy || g.s.exit || this.ui.paused() || (g.atLimit() && !this.ui.touring) || this.medicHold()) return;
     const t = this.thingAt(cx, cy);
     this.cancelGoal();
     if (t.kind === 'me') { this.ui.openFor(null); return; }

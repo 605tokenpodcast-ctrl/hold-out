@@ -1,5 +1,5 @@
 import { Game } from './game';
-import { newGame, isTwist, type ExitKind, type GameState, type Input, type Twist } from './state';
+import { newGame, isTwist, type ExitKind, type GameState, type Input, type LogEntry, type Twist } from './state';
 import { KIT, kitSize } from './data';
 import { SERVED_UNTIL, SIM_VERSION, WILD_SINCE, TWIST_SINCE } from './version';
 
@@ -44,11 +44,13 @@ export function validKit(kit: readonly string[], twist?: Twist): boolean {
  * deterministic, so an honest run lands on exactly the same state. A save that was edited
  * by hand, or a client that skipped the rules, ends up somewhere else (or fails to replay).
  */
-export function replay(setup: RunSetup, inputs: readonly Input[]): ReplayResult {
+export function replay(setup: RunSetup, inputs: readonly Input[], onLog?: (e: LogEntry) => void): ReplayResult {
   const st = newGame(setup.seedText, setup.slot, setup.kit, setup.name, setup.challenge ? setup.mode : undefined, setup.challenge ? setup.twist : undefined);
   if (setup.challenge) st.challenge = setup.challenge;
   st.inputs = [];
   const g = new Game(st);
+  // #120: every line the run writes (a save keeps only the last 200), for the week's-end story.
+  if (onLog) g.onLog = onLog;
   if (!validKit(setup.kit, st.twist)) return { game: g, failedAt: 0, why: 'not a kit the game allows' };
   // The run starts at the drop point and moves one walkable tile at a time, no faster than walking (issue #17).
   let tx = Math.floor(st.x), ty = Math.floor(st.y), steps = STEP_SLACK;

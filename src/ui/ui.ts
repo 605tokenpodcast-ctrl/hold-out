@@ -12,7 +12,7 @@ import { view, setSharp } from '../game/textures';
 import { dragToWorld } from '../game/view';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
 import { getBackend } from '../net';
-import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinners, rank, practiceSeed, shownCode, lobbyClaim, pickSave, withMode, TWIST_INFO, type ChallengeMode, type Twist } from '../net/backend';
+import { ChallengeInfo, PlayerRow, MAX_PLAYERS, type Backend, decideWinners, rank, practiceSeed, shownCode, lobbyClaim, pickSave, withMode, TWIST_INFO, type ChallengeMode, type Twist } from '../net/backend';
 import { albumHtml, paintAlbum } from './photos';
 import { sound } from './sound';
 import { drawEndCard, shareCard, type CardExtras } from './endcard';
@@ -21,6 +21,8 @@ import { roughDuration, seasonLine, fireWords, nightWords, hungerWords, vitalsFl
 import { flavourStart, flavourStep, type FlavourMemo } from '../game/flavour';
 import { CueOverlay } from './cues';
 import { STYLE_KITS } from './kits';
+import { finishedRun } from './verify';
+import { storyLines, tourState } from './story';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
 function el(html: string): HTMLElement {
@@ -118,6 +120,9 @@ function markerColor(st: Structure, minute: number): string {
 }
 const WEATHER_ICON: Record<string, string> = { clear: '☀', overcast: '☁', rain: '🌧', wind: '💨', snow: '❄', blizzard: '🌨' };
 
+/** #124: whose camp a tour is of, a line on how their run ended, and the challenge to go back to. */
+export interface Tour { name: string; line: string; code: string }
+
 type Panel = null | 'actions' | 'build' | 'pack' | 'journal' | 'help' | 'board' | 'sleep' | 'more';
 
 /** True on phones and tablets (or once the player touches the screen). */
@@ -151,6 +156,8 @@ export class Ui {
   private resultBuf: LogEntry[] | null = null;
   private carry: LogEntry[] = [];
   session: ChallengeSession | null = null;
+  /** #124: walking round a finished player's camp (no saving, no session, the clock held). */
+  touring: Tour | null = null;
   private limitMsg: string | null = null;
   private lobbyUnsub: (() => void) | null = null;
   private lastAction: { id: string; label: string } | null = null;
@@ -410,6 +417,8 @@ export class Ui {
       if (claim === 'tidy') lobbyClaims.add(code); // once per visit: it only tidies up
       void b.claimWin(code).then(() => { if (this.root.contains(t)) void this.showLobby(code); }).catch(() => {});
     }
+    // #120/#124: once everyone is out, the week's story (and each camp to walk round).
+    const over = players.length > 0 && players.every((p) => p.status !== 'in');
     const myRun = me ? (loadSave(code) ?? null) : null;
     const canPlay = !!me && (me.status !== 'in' || !closed || me.survivedMin > 0 || (myRun !== null && myRun.minute > START_MINUTE));
     const link = shareLink(code);
@@ -429,10 +438,18 @@ export class Ui {
             : players.length >= MAX_PLAYERS ? '<p>This challenge is full.</p>'
             : `<div class="join-row"><input id="pname" maxlength="20" placeholder="Your name"><button class="big" id="join">Join the challenge</button></div>`}
           <p class="err" id="lerr"></p>
+          ${over ? `<div class="story" id="lstory"><h3>The week's story</h3>${rank(players).map((p, i) => `
+            <div class="story-card" data-i="${i}">
+              <h4>${i + 1}. ${esc(p.name)} <span class="small">${(p.survivedMin / 1440).toFixed(1)} days${p.status === 'won' ? ' · winner' : ''}</span></h4>
+              <div class="story-text"><p class="small">Reading back through the run...</p></div>
+              <div class="story-photos"></div>
+              <button class="visit hidden">Visit ${esc(p.name)}'s camp</button>
+            </div>`).join('')}</div>` : ''}
           <button id="home">Title screen</button>
         </div>
       </div>`);
     this.root.appendChild(t);
+    if (over) this.fillStory(t, b, ci, rank(players));
     $('#copy', t).addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(link); $('#copy', t).textContent = 'Copied'; }
       catch { ($('#link', t) as HTMLInputElement).select(); }
@@ -475,23 +492,57 @@ export class Ui {
     this.lobbyUnsub = () => { window.clearTimeout(timer); sub(); window.removeEventListener(VERIFIED_EVENT, refresh); };
   }
 
+  /**
+   * #120 the week's-end story: each finished run is replayed (off the main thread, one at a time so a
+   * phone stays smooth) for a few lines on how it went and its photos; #124 then its camp can be visited.
+   */
+  private async fillStory(t: HTMLElement, b: Backend, ci: ChallengeInfo, ranked: PlayerRow[]) {
+    const cards = t.querySelectorAll<HTMLElement>('.story-card');
+    for (let i = 0; i < ranked.length; i++) {
+      const p = ranked[i], card = cards[i];
+      if (!card) continue;
+      const run = await finishedRun(b, ci, p).catch(() => undefined);
+      if (!this.root.contains(t)) return; // left the lobby meanwhile
+      const text = card.querySelector('.story-text')!;
+      if (run === undefined) { text.innerHTML = '<p class="small">Couldn\'t reach the server for this run. Open the challenge again to try once more.</p>'; continue; }
+      text.innerHTML = storyLines(p, run?.facts ?? null).map((l) => `<p>${esc(l)}</p>`).join('');
+      if (!run) continue;
+      const photos = run.state.photos ?? [];
+      if (photos.length) {
+        const ph = card.querySelector<HTMLElement>('.story-photos')!;
+        ph.innerHTML = albumHtml(photos, 6);
+        paintAlbum(ph, photos, run.state.seed);
+      }
+      const visit = card.querySelector<HTMLButtonElement>('.visit')!;
+      visit.classList.remove('hidden');
+      visit.addEventListener('click', () => {
+        const probe = new Game(JSON.parse(JSON.stringify(run.state)) as GameState);
+        const last = storyLines(p, null).at(-1) ?? '';
+        this.start(tourState(run.state, (x, y) => probe.canWalk(x, y)), undefined, { name: p.name, line: last, code: ci.code });
+      });
+    }
+  }
+
   // ---------- In game ----------
 
-  start(state: GameState, online?: { info: ChallengeInfo; me: PlayerRow }) {
+  start(state: GameState, online?: { info: ChallengeInfo; me: PlayerRow }, tour?: Tour) {
     // A run saved before an update goes on under the new rules: mark where in its log (#21).
-    stampVersion(state);
+    if (!tour) stampVersion(state);
     this.stopLobby();
     this.root.innerHTML = '';
     this.session?.close();
     this.session = null;
+    this.touring = tour ?? null;
     this.game = new Game(state);
+    // #124: a camp tour holds the clock where it is. Walking round is free; nothing else happens.
+    if (tour) this.game.maxMinute = state.minute;
     this.lastAction = null;
     if (online) {
       this.session = new ChallengeSession(getBackend()!, online.info, online.me, this.game);
       this.session.onChange = () => { if (this.panel === 'board') this.openPanel('board'); };
     }
     const hud = el(`
-      <div class="hud">
+      <div class="hud${tour ? ' touring' : ''}">
         <div id="game-host"></div>
         <canvas class="cond" id="cond" aria-hidden="true"></canvas>
         <div class="blink" id="blink" aria-hidden="true"></div>
@@ -509,17 +560,22 @@ export class Ui {
         <div class="log" id="log"></div>
         <div class="prompt" id="prompt"></div>
         <div class="limit hidden" id="limit"></div>
-        <div class="keys">E act · G go in/out · Q repeat · B build · I pack · J journal · Z sleep · M map · N sound · H help${online ? ' · L leaderboard' : ''} · drag on the map to walk, or tap a thing to use it</div>
+        ${tour ? `<div class="tourbar"><div><b>${esc(tour.name)}'s camp</b> <span class="small">${esc(tour.line)}</span></div><button id="tourback">Back to the challenge</button></div>
+        <div class="keys">Walking round ${esc(tour.name)}'s camp as they left it · G go in/out · M map · N sound · drag or use the arrow keys to walk, or tap where to go</div>`
+        : `<div class="keys">E act · G go in/out · Q repeat · B build · I pack · J journal · Z sleep · M map · N sound · H help${online ? ' · L leaderboard' : ''} · drag on the map to walk, or tap a thing to use it</div>`}
         <button class="sndbadge hidden" id="sndbadge" title="Sound is waiting: tap to start it" aria-label="Start sound">🔇</button>
         <div class="joy hidden" id="joy"><div class="joy-knob" id="joyk"></div></div>
-        <div class="actbar" id="actbar">
+        <div class="actbar${tour ? ' tour' : ''}" id="actbar">${tour ? `
+          <button data-k="g" class="ab"><i>⛺</i><span>In/out</span></button>
+          <button data-k="m" class="ab"><i>🗺</i><span>Map</span></button>
+          <button data-k="n" class="ab"><i>🔈</i><span>Sound</span></button>` : `
           <button data-k="e" class="ab main"><i>✋</i><span>Act</span></button>
           <button data-k="q" class="ab" id="ab-q"><i>↻</i><span>Again</span></button>
           <button data-k="b" class="ab"><i>🔨</i><span>Build</span></button>
           <button data-k="i" class="ab"><i>🎒</i><span>Pack</span></button>
           <button data-k="z" class="ab"><i>🌙</i><span>Sleep</span></button>
           <button data-k="m" class="ab"><i>🗺</i><span>Map</span></button>
-          <button data-k="more" class="ab"><i>☰</i><span>More</span></button>
+          <button data-k="more" class="ab"><i>☰</i><span>More</span></button>`}
         </div>
         <div class="progress hidden" id="progress"><div class="pl" id="pl"></div><div class="bar"><div id="pbar"></div></div></div>
         <div class="panel hidden" id="panel"></div>
@@ -528,6 +584,7 @@ export class Ui {
     this.cues = new CueOverlay($('#cond', hud) as HTMLCanvasElement, $('#blink', hud));
     this.flavour = null;
     hud.querySelectorAll<HTMLButtonElement>('.ab').forEach((b) => b.addEventListener('click', () => { this.press(b.dataset.k!); b.blur(); }));
+    if (tour) $('#tourback', hud).addEventListener('click', () => this.endTour());
     $('#sndbadge', hud).addEventListener('click', (e) => { sound.unlock(); (e.currentTarget as HTMLElement).blur(); });
     $('.top-left', hud).addEventListener('click', () => $('.top-left', hud).classList.toggle('open'));
     $('#prompt', hud).addEventListener('click', (e) => {
@@ -567,7 +624,7 @@ export class Ui {
     this.game.onChange = () => this.queueRefresh();
     this.hudTimer = window.setInterval(() => this.refresh(), 2000);
     this.refresh();
-    if (state.minute === 8 * 60 && state.log.length <= 2) this.openPanel('help');
+    if (!tour && state.minute === 8 * 60 && state.log.length <= 2) this.openPanel('help');
     if (state.exit) this.showEnd();
   }
 
@@ -594,7 +651,17 @@ export class Ui {
   }
 
   save() {
-    if (this.game) writeSave(this.game.s);
+    if (this.game && !this.touring) writeSave(this.game.s);
+  }
+
+  /** #124: back from a camp tour to the challenge it belongs to. */
+  endTour() {
+    const code = this.touring?.code;
+    sound.silence();
+    window.clearInterval(this.hudTimer);
+    this.phaser?.destroy(true);
+    this.phaser = null; this.scene = null; this.game = null; this.touring = null;
+    if (code) void this.showLobby(code); else this.showTitle();
   }
 
   paused(): boolean {
@@ -648,27 +715,29 @@ export class Ui {
     const sb = $('#shelter');
     sb.className = 'shelter' + (inside ? ' in' : nearShelter ? ' out' : '');
     const nb = (t: string) => SHELTER_SHORT[t].replace('-', '\u2011'); // a non-breaking hyphen keeps "A-frame" on one line
-    sb.textContent = inside ? `⛺ In your ${nb(inside.type)}${SHOW_VITALS ? ` · +${g.shelterWarmth(inside)}°` : ''}${g.fireInside(inside) ? ' · 🔥 fire inside' : ''}`
-      : nearShelter ? `⛺ Outside your ${nb(nearShelter.type)}` : '';
+    const whose = this.touring ? `${this.touring.name}'s` : 'your'; // #124: on a tour it's their camp
+    sb.textContent = inside ? `⛺ In ${whose} ${nb(inside.type)}${SHOW_VITALS ? ` · +${g.shelterWarmth(inside)}°` : ''}${g.fireInside(inside) ? ' · 🔥 fire inside' : ''}`
+      : nearShelter ? `⛺ Outside ${whose} ${nb(nearShelter.type)}` : '';
     if (nearShelter) $('#camp').textContent = '';
     $('#phase').textContent = seasonLine(phaseOf(g.season), iceState(g.season), 22 - g.season);
     // #84: a line now and then about how you feel, when something gets worse. Words only, never the sim log.
-    if (!s.exit) {
+    if (!s.exit && !this.touring) {
       const fl = this.flavour ??= flavourStart(g);
       const line = flavourStep(g, fl);
       if (line) this.addLog({ minute: s.minute, text: line, tone: 'warn' });
     }
     if (SHOW_VITALS) this.drawVitals(g);
-    this.cues?.update(g, !!s.exit);
+    this.cues?.update(g, !!s.exit || !!this.touring);
     sound.update(g, !s.exit, { inside: !!this.scene?.inside, open: this.scene?.exposureHere(), moving: !!this.scene?.walking, working: !!this.scene?.isBusy(), cues: this.cues?.now });
     document.getElementById('sndbadge')?.classList.toggle('hidden', !sound.waiting); // #83
     this.drawMinimap();
     // Prompt.
     if (!this.scene?.isBusy() && !s.exit) {
-      const acts = g.actionsHere().filter((a) => a.id !== 'sleep');
+      const tour = !!this.touring; // #124: a visitor only looks round
+      const acts = tour ? [] : g.actionsHere().filter((a) => a.id !== 'sleep');
       const first = acts.find((a) => !a.disabled);
-      const rep = this.repeatable();
-      const night = g.hour >= 20 || g.hour < 5;
+      const rep = tour ? null : this.repeatable();
+      const night = !tour && (g.hour >= 20 || g.hour < 5);
       const parts: string[] = [];
       const sc = this.scene;
       if (sc?.inside) parts.push(`<span data-k="g"><b>G</b> go outside</span>`);
@@ -800,6 +869,7 @@ export class Ui {
     if (!this.game || !document.getElementById('panel')) return;
     if (k === 'escape') return this.closePanel();
     if (this.game.s.exit || this.scene?.isBusy()) return;
+    if (this.touring && !['g', 'm', 'n', 'v'].includes(k)) return; // #124: no work, no menus on someone else's camp
     if (k === 'more') { if (this.panel === 'more') this.closePanel(); else this.openPanel('more'); return; }
     if (k === 'g') { this.scene?.toggleInside(); this.refresh(); return; }
     if (k === 'v' && view.canBeSharp) { this.setGraphics(view.dpr <= 1); if (this.panel === 'more') this.openPanel('more'); return; }
@@ -855,6 +925,7 @@ export class Ui {
 
   /** Tap to act: the actions menu for one thing (or everything here, for null). */
   openFor(f: { kind: TapKind; id: number } | null) {
+    if (this.touring) return;
     this.focus = f;
     this.openPanel('actions');
   }

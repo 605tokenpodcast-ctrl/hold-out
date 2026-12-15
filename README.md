@@ -96,6 +96,8 @@ Like the mode, the twist comes only from the challenge row (`withMode`, the repl
 - End card: the end screen draws a shareable portrait image of the run (phones get the share sheet; elsewhere it downloads).
 - Sound: procedural WebAudio in `src/ui/sound.ts` (wind, fire, loons, wolves); no audio files.
 - Run replays: every run logs its inputs (`src/sim/replay.ts`), uploaded in chunks through `record_inputs`. Once a player is out, anyone in the challenge can read the log; boards replay it in a web worker and show ✓ when it lands on the reported result or ⚠ when it doesn't.
+- The week's story (#120): once everyone in a challenge is out, the lobby tells each run in a few lines (fire, shelter, what they ate, trouble, good evenings, how it ended) with its photos. The facts come from replaying the run's log in the worker (`src/ui/story.ts`), so they're what really happened. Runs on other rules versions only get their ending.
+- Camp tour (#124): "Visit camp" on a story card opens that player's camp as they left it, in daylight with the clock held. You can walk round and go in and out of shelters, but you can't do anything there. Nothing is saved.
 - The server enforces the rules. Players can't edit their rows directly. Progress goes through `report_progress`, which only lets time go up, ignores anything after the deadline, and makes exits final. Wins go through `claim_win`. Event names come from your player row. Saves live in `player_saves`, which isn't broadcast in realtime.
 
 ## Saves

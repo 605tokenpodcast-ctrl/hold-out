@@ -25,7 +25,8 @@ export class TrailLayer {
     this.clock = new FillClock(seed, wild);
     // #98: each run keeps its own trail, so switching runs on one device doesn't wipe it.
     let pts: TrailPoint[] = [];
-    try { pts = loadTrail(localStorage, run); } catch { /* storage blocked */ }
+    // '' (#124 a camp tour): prints for this visit only, nothing read or kept.
+    if (run) try { pts = loadTrail(localStorage, run); } catch { /* storage blocked */ }
     // Prints from later than now belong to an earlier attempt at the same seed: start afresh.
     this.pts = pts.some((p) => p.minute > now) ? [] : pts;
     this.reindex();
@@ -70,6 +71,7 @@ export class TrailLayer {
   /** Writes the trail to the device (throttled; also on leaving the scene). */
   save() {
     this.unsaved = 0; this.lastSave = performance.now();
+    if (!this.run) return;
     try { saveTrail(localStorage, this.run, this.pts); } catch { /* storage full or blocked */ }
   }
 
