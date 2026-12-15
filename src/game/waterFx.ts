@@ -35,7 +35,7 @@ export class WaterFx {
   update(dt: number) {
     this.t += dt;
     const g = this.g;
-    const open = iceState(g.day) === 'open';
+    const open = iceState(g.season) === 'open';
     this.acc += dt;
     if (this.acc > 0.6) { this.acc = 0; this.scan(open); }
     const wx = g.climate.weather, hour = hourOf(g.s.minute);

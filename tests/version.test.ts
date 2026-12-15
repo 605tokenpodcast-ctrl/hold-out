@@ -31,6 +31,7 @@ const GOLDEN: Record<number, string> = {
   18: 'b2be21ec', // winter dangers and gear: sweat and layers, snow blindness and goggles, ice picks, overflow, bear spray, breaking trail
   19: '7309f904', // food from the country: tallow and pemmican, the fat lamp, food boredom, the moose call, the beaver lodge, ravens to a wolf kill
   20: 'a431637c', // the quinzhee, carving on long evenings, the camp companion; a storm wakes you only if it wrecks your own shelter
+  21: '391a0f08', // #117 challenge twists (hard winter, lean year, light pack); a standard run plays out as on v20
 };
 
 function fnv(text: string): string {

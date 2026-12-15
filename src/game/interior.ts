@@ -90,7 +90,7 @@ function roomKey(ws: WorldScene, st: Structure, extra: string): string {
   const food = ['fish_raw', 'fish_cooked', 'fish_dried', 'meat_raw', 'meat_cooked', 'meat_dried', 'salted', 'fat', 'berries', 'mushrooms', 'roots', 'bannock', 'flour', 'trailmix', 'pemmican', 'bars']
     .map((k) => Math.min(3, Math.ceil(inv[k] ?? 0))).join('');
   return [fire ? fireKey(fire.fuel, fire.coals) : '-', Math.min(9, g.count('log')), Math.min(6, g.count('stick')), g.count('bark') > 0 ? 1 : 0,
-    food, s.kit.join(','), (st.wear ?? 0) > 50 ? 1 : 0, snowCover(g.day) > 0.4 ? 1 : 0, st.tarped ? 1 : 0, g.count('water') > 0 ? 1 : 0, g.count('firstaid') > 0 ? 1 : 0,
+    food, s.kit.join(','), (st.wear ?? 0) > 50 ? 1 : 0, snowCover(g.season) > 0.4 ? 1 : 0, st.tarped ? 1 : 0, g.count('water') > 0 ? 1 : 0, g.count('firstaid') > 0 ? 1 : 0,
     g.count('cordage') > 0 ? 1 : 0, g.count('bough') > 0 ? 1 : 0, g.count('spear') > 0 ? 1 : 0, g.count('snowshoes') > 0 ? 1 : 0, (s.gear?.bonehooks ?? 0) > 0 ? 1 : 0, (s.carved ?? []).join(','), extra].join('|');
 }
 function coverFire(ws: WorldScene, st: Structure): Structure | null {
@@ -221,7 +221,7 @@ export class InteriorScene extends Phaser.Scene {
   refresh() {
     if (!this.ws || !this.room) return;
     const g = this.ws.game2, wx = g.climate.weather;
-    this.wet = { patches: wetPatches(this.damp), drip: dripping(this.damp, wx, this.warm, thawing(g.air, snowCover(g.day))), pool: puddle(this.damp, wx) };
+    this.wet = { patches: wetPatches(this.damp), drip: dripping(this.damp, wx, this.warm, thawing(g.air, snowCover(g.season))), pool: puddle(this.damp, wx) };
     const k = roomKey(this.ws, this.st, `${this.wet.patches}${this.wet.drip ? 1 : 0}${this.wet.pool ? 1 : 0}`);
     if (k === this.key) return;
     this.key = k;
@@ -433,7 +433,7 @@ export class InteriorScene extends Phaser.Scene {
     grd.addColorStop(1, `rgb(${top.map((v) => Math.min(255, v * 1.15 + 10) | 0).join(',')})`);
     c.fillStyle = grd; c.fillRect(0, 0, W, H);
     // Spruce tops against the sky, snow on the ground.
-    const snowy = snowCover(g.day) > 0.4;
+    const snowy = snowCover(g.season) > 0.4;
     c.fillStyle = dark > 0.6 ? '#0a1210' : '#22402e';
     for (let i = 0; i < 6; i++) {
       const x = (i + 0.3) * W / 5.5, b = H * 0.8, hh = H * (0.35 + ((i * 37) % 5) * 0.05);
@@ -476,7 +476,7 @@ export class InteriorScene extends Phaser.Scene {
   private drawRoom(c: Ctx) {
     const ws = this.ws, g = ws.game2, st = this.st, L = this.L;
     const has = (k: string) => g.s.kit.includes(k);
-    const snowy = snowCover(g.day) > 0.4;
+    const snowy = snowCover(g.season) > 0.4;
     const worn = (st.wear ?? 0) > 50;
     if (this.kind === 'cabin') cabinShell(c, L, snowy, worn);
     else if (this.kind === 'aframe') aframeShell(c, L, snowy, worn, !!st.tarped);

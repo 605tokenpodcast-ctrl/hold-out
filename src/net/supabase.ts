@@ -1,12 +1,13 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import type { GameState } from '../sim/game';
-import type { Input } from '../sim/state';
+import { isTwist, type Input, type Twist } from '../sim/state';
 import { Backend, ChallengeInfo, ChallengeMode, EventKind, EventRow, PlayerRow, Report, RunLog, freeSlot, joinChunks, makeCode, challengeSeed, MAX_PLAYERS, serverSave, CHALLENGE_DAYS } from './backend';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const toChallenge = (r: any): ChallengeInfo => ({
   code: r.code, name: r.name, seedText: r.seed_text, startsAt: Date.parse(r.starts_at), endsAt: Date.parse(r.ends_at), hostId: r.host_id, blind: r.blind === true,
   mode: r.mode === 'wild' ? 'wild' : 'standard', // no column yet (#117 not migrated) reads as standard
+  ...(isTwist(r.twist) ? { twist: r.twist } : {}), // no column yet, or 'none': no twist
 });
 const toPlayer = (r: any): PlayerRow => ({
   userId: r.user_id, name: r.display_name, slot: r.slot, status: r.status, exitReason: r.exit_reason,
@@ -39,12 +40,12 @@ export class SupabaseBackend implements Backend {
     return this.uid;
   }
 
-  async createChallenge(name: string, startsAt: number, blind: boolean, mode: ChallengeMode = 'standard'): Promise<ChallengeInfo> {
+  async createChallenge(name: string, startsAt: number, blind: boolean, mode: ChallengeMode = 'standard', twist: Twist | null = null): Promise<ChallengeInfo> {
     await this.userId();
     for (let i = 0; i < 5; i++) {
       const code = makeCode();
-      // A standard challenge leaves mode to the column's default, so creating one works before the #117 migration too.
-      const row = { code, name, seed_text: challengeSeed(code), starts_at: new Date(startsAt).toISOString(), ends_at: new Date(startsAt + CHALLENGE_DAYS * 86400000).toISOString(), pace_limit: 0, blind, ...(mode === 'wild' ? { mode } : {}) };
+      // A standard challenge with no twist leaves mode and twist to the columns' defaults, so creating one works before the #117 migrations too.
+      const row = { code, name, seed_text: challengeSeed(code), starts_at: new Date(startsAt).toISOString(), ends_at: new Date(startsAt + CHALLENGE_DAYS * 86400000).toISOString(), pace_limit: 0, blind, ...(mode === 'wild' ? { mode } : {}), ...(isTwist(twist) ? { twist } : {}) };
       const { data, error } = await this.sb.from('challenges').insert(row).select().single();
       if (!error) return toChallenge(data);
       if (error.code !== '23505') throw new Error(error.message);
@@ -60,6 +61,16 @@ export class SupabaseBackend implements Backend {
       return !error;
     })().catch(() => { this.wild = null; return false; });
     return this.wild;
+  }
+
+  private twists: Promise<boolean> | null = null;
+  twistReady(): Promise<boolean> {
+    this.twists ??= (async () => {
+      await this.userId();
+      const { error } = await this.sb.from('challenges').select('twist').limit(1);
+      return !error;
+    })().catch(() => { this.twists = null; return false; });
+    return this.twists;
   }
 
   async getChallenge(code: string): Promise<ChallengeInfo | null> {

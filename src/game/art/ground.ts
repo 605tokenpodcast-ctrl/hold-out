@@ -52,7 +52,7 @@ export interface GroundLook {
   preFreeze: number;
 }
 
-/** The ground's look on a day (and hour), in the coarse steps the painter repaints at. */
+/** The ground's look on a season day (Game.season) and hour, in the coarse steps the painter repaints at. */
 export function groundLookFor(day: number, hour = 12): GroundLook {
   const q = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 4) / 4;
   return {

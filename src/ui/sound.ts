@@ -215,9 +215,9 @@ export class Sound {
     const at: Where = { playing, sheltered: playing && !!g.shelterHere(), inside: playing && !!view.inside, open: view.open ?? 0.5 };
     this.px = g.s.x; this.py = g.s.y; this.indoors = at.inside;
     // #59: the weather's sound fades across midnight like its look, and the wind rises after dusk ahead of a windy day.
-    const bl = weatherBlend(g.s.seed, g.day, g.hour, g.wild);
+    const bl = weatherBlend(g.s.seed, g.day, g.hour, g.sky);
     const mix = windAhead(blendMix(weatherMix(bl.a, at), weatherMix(bl.b, at), bl.t),
-      weatherMix(dayClimate(g.s.seed, g.day + 1, g.wild).weather, at), playing ? skySigns(g.s.seed, g.day, g.hour, g.wild).windAhead : 0);
+      weatherMix(dayClimate(g.s.seed, g.day + 1, g.sky).weather, at), playing ? skySigns(g.s.seed, g.day, g.hour, g.sky).windAhead : 0);
     // #84: chilled to the core, the wind is louder and harsher to you.
     const cues = playing ? view.cues ?? NO_CUES : NO_CUES;
     this.cond = conditionMix(cues);
@@ -255,14 +255,14 @@ export class Sound {
       if (last !== undefined && st.fuel > last + 20 && d < FIRE_HEAR) this.whoosh(fireFall(d), { x: st.x + 0.5, y: st.y + 0.5 });
       this.lastFuel.set(st.id, st.fuel);
     }
-    this.fire = near ? fireMix(near.st.fuel, near.st.coals ?? 0, near.d, at.inside, meltHiss(snowCover(g.day), g.air)) : fireMix(0, 0, 99);
+    this.fire = near ? fireMix(near.st.fuel, near.st.coals ?? 0, near.d, at.inside, meltHiss(snowCover(g.season), g.air)) : fireMix(0, 0, 99);
     if (near && this.firePan) this.firePan.pan.setTargetAtTime(placeAt(near.st.x + 0.5 - g.s.x, near.st.y + 0.5 - g.s.y).pan, t, 0.25);
     this.roarGain.gain.setTargetAtTime(this.fire.roar, t, 0.6);
     this.hissGain.gain.setTargetAtTime(this.fire.hiss, t, 0.6);
     this.fireLevel = this.fire.popEvery ? 1 : 0;
     if (this.fireLevel && !this.crackleTimer) this.crackle();
     // #79: the frozen lake booms on cold clear nights, loudest out on the ice.
-    if (playing && performance.now() > this.nextBoom && iceBooms(iceState(g.day), g.air, darkness(g.day, g.hour), w)) {
+    if (playing && performance.now() > this.nextBoom && iceBooms(iceState(g.season), g.air, darkness(g.day, g.hour), w)) {
       this.nextBoom = performance.now() + 30000 + Math.random() * 70000;
       const tile = g.tileAt(Math.floor(g.s.x), Math.floor(g.s.y));
       const onIce = tile === Tile.Water || tile === Tile.Deep;
@@ -277,7 +277,7 @@ export class Sound {
       // #48: the long nights of deep winter are emptier: the calls come further apart.
       this.nextCall = now + (25000 + Math.random() * 50000) * (1 + 0.25 * longNightHours(g.day) * dark);
       // #76: the loon calls from out on the water, the wolves from somewhere off in the night.
-      const lake = dark > 0.3 && g.day <= 20 ? this.lakeToward(g, 24, 6) : null;
+      const lake = dark > 0.3 && g.season <= 20 ? this.lakeToward(g, 24, 6) : null;
       if (lake && Math.random() < 0.5) this.loon(lake);
       else if (dark > 0.6 && g.day >= 15 && Math.random() < 0.12) this.wolves(0.5, this.wolfSide(g));
       // #84: owls call from the woods as the light goes and on into the night.
@@ -311,7 +311,7 @@ export class Sound {
     // A damp site in rain or thaw drips inside.
     // #98: the same rule as the drops you see in there (room-look's dripping).
     const damp = g.groundDamp(st);
-    const drip = dripInsideEvery(damp, dripping(damp, w, warmth(roomHeat(g, st)), thawing(g.air, snowCover(g.day))));
+    const drip = dripInsideEvery(damp, dripping(damp, w, warmth(roomHeat(g, st)), thawing(g.air, snowCover(g.season))));
     if (drip && now > this.nextDrip) {
       this.nextDrip = now + rnd(drip[0], drip[1]) * 1000;
       this.dripIn();
@@ -341,7 +341,7 @@ export class Sound {
   private visitors(g: Game) {
     const now = performance.now(), dark = darkness(g.day, g.hour);
     const { smell, guarded } = campSmell(g);
-    const rate = prowlRate(smell, g.day, dark, guarded);
+    const rate = prowlRate(smell, g.season, dark, guarded);
     if (rate <= 0) this.nextProwl = Math.max(this.nextProwl, now + 15000);
     else if (now > this.nextProwl) {
       this.nextProwl = now + (60 / rate) * rnd(0.6, 1.4) * 1000;
@@ -364,7 +364,7 @@ export class Sound {
     if (!kill) this.nextYip = Math.max(this.nextYip, now + 10000);
     else if (now > this.nextYip) {
       this.nextYip = now + rnd(25, 70) * 1000;
-      this.call(g.day >= 28 ? 'wolfyip' : 'yip', { x: kill.x + 0.5 + rnd(-2, 2), y: kill.y + 0.5 + rnd(-2, 2) }, 0.9);
+      this.call(g.season >= 28 ? 'wolfyip' : 'yip', { x: kill.x + 0.5 + rnd(-2, 2), y: kill.y + 0.5 + rnd(-2, 2) }, 0.9);
     }
   }
 
@@ -487,7 +487,7 @@ export class Sound {
     const kill = rb.ravens && Math.hypot(rb.ravens.x - g.s.x, rb.ravens.y - g.s.y) < 30 ? rb.ravens : null;
     const camp = rb.camp && rb.jays && Math.hypot(rb.camp.x + 0.5 - g.s.x, rb.camp.y + 0.5 - g.s.y) < 12 ? rb.camp : null;
     const mix = ambienceMix({
-      day: g.day, hour: g.hour, dark: darkness(g.day, g.hour), place: placeFrom(tiles, frozen), weather: g.climate.weather,
+      day: g.season, hour: g.hour, dark: darkness(g.day, g.hour), place: placeFrom(tiles, frozen), weather: g.climate.weather,
       air: g.air, frozen, hushed: g.s.minute < (g.s.noiseUntil ?? 0), golden: goldenWindow(g.day, g.hour),
       carrion: kill ? 1 : 0, robbers: camp ? rb.jays : 0, longNight: longNightHours(g.day),
     });
@@ -1007,7 +1007,7 @@ export class Sound {
     if (/^The ice creaks/.test(text)) this.creak(1);
     else if (/wolves|wolf/i.test(text)) this.wolves(1, this.wolfSide(g));
     else if (/loon/i.test(text)) this.loon(this.lakeToward(g, 24, 6));
-    else if (/^(Caught a|In the net)/.test(text)) { const w = g.netSpot() ?? g.waterNear(); this.splash(iceState(g.day) === 'solid', w ? { x: w.x + 0.5, y: w.y + 0.5 } : null); }
+    else if (/^(Caught a|In the net)/.test(text)) { const w = g.netSpot() ?? g.waterNear(); this.splash(iceState(g.season) === 'solid', w ? { x: w.x + 0.5, y: w.y + 0.5 } : null); }
   }
 
   private crackle() {

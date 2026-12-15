@@ -1,6 +1,6 @@
 import { Rng, hash2, clamp, lerp } from './rng';
 import { wildEventOn } from './wild-days';
-import { WILD_SNAP } from './balance';
+import { WILD_SNAP, HARD_LEAD } from './balance';
 
 export type Weather = 'clear' | 'overcast' | 'rain' | 'wind' | 'snow' | 'blizzard';
 export type Phase = 'Late fall' | 'First freeze' | 'Freeze-up' | 'Deep winter';
@@ -59,25 +59,36 @@ export interface DayClimate {
   low: number;
 }
 
-/** The climate of a day depends only on the challenge seed (and, #117, whether it's a wild challenge), so every player gets the same storms. */
+/**
+ * What kind of season a challenge has (#117): false or '' standard, true or 'w' wild (its shared long
+ * storms and cold snap), 'h' a hard winter (twist: the season runs HARD_LEAD days early), 'wh' both.
+ */
+export type Sky = boolean | '' | 'w' | 'h' | 'wh';
+function skyKey(k: Sky): string { return k === true ? 'w' : k === false ? '' : k; }
+/** How many days ahead of the calendar the season runs: HARD_LEAD in a hard winter, else 0. */
+export function seasonLead(k: Sky | string): number { return typeof k === 'string' && k.includes('h') ? HARD_LEAD : 0; }
+
+/** The climate of a day depends only on the challenge seed (and, #117, its kind of season), so every player gets the same storms. */
 const climateCache = new Map<string, DayClimate>();
 /** The weather for a day. Called every game minute, so it's cached (it never changes for a seed and day). */
-export function dayClimate(seed: number, day: number, wild = false): DayClimate {
-  const key = seed + ':' + day + (wild ? 'w' : '');
+export function dayClimate(seed: number, day: number, sky: Sky = false): DayClimate {
+  const k = skyKey(sky);
+  const key = seed + ':' + day + k;
   let c = climateCache.get(key);
   if (!c) {
     if (climateCache.size > 5000) climateCache.clear();
-    c = computeClimate(seed, day, wild);
+    c = computeClimate(seed, day, k.includes('w'), seasonLead(k));
     climateCache.set(key, c);
   }
   return c;
 }
 
-function computeClimate(seed: number, day: number, wild: boolean): DayClimate {
+function computeClimate(seed: number, day: number, wild: boolean, lead: number): DayClimate {
   const rng = new Rng(hash2(seed ^ 0x5eed, day));
-  const phase = phaseOf(day);
+  // A hard winter: the weather and the cold of HARD_LEAD days later (the dice stay the day's own).
+  const phase = phaseOf(day + lead);
   let weather = rng.weighted(WEATHER_WEIGHTS[phase]);
-  let high = baseHigh(day) + rng.range(-6, 6);
+  let high = baseHigh(day + lead) + rng.range(-6, 6);
   // #117 wild: the long storm (a blizzard, in season or not) and the cold snap (clear, still, bitter).
   const ev = wild ? wildEventOn(seed, day) : null;
   if (ev?.kind === 'storm') weather = 'blizzard';
@@ -90,14 +101,14 @@ function computeClimate(seed: number, day: number, wild: boolean): DayClimate {
 }
 
 /** Air temperature at a minute: low near dawn, high at 3 PM. Evenings cool toward the next day's low, so there's no jump at midnight. */
-export function airTemp(seed: number, minute: number, wild = false): number {
+export function airTemp(seed: number, minute: number, sky: Sky = false): number {
   const day = dayOf(minute);
   const h = hourOf(minute);
-  const c = dayClimate(seed, day, wild);
+  const c = dayClimate(seed, day, sky);
   // Cosine from 5 AM (low) to 3 PM (high), then down to the next 5 AM low.
   if (h >= 5 && h <= 15) return c.low + (c.high - c.low) * (1 - Math.cos(((h - 5) / 10) * Math.PI)) / 2;
-  const high = h > 15 ? c.high : dayClimate(seed, day - 1, wild).high;
-  const low = h > 15 ? dayClimate(seed, day + 1, wild).low : c.low;
+  const high = h > 15 ? c.high : dayClimate(seed, day - 1, sky).high;
+  const low = h > 15 ? dayClimate(seed, day + 1, sky).low : c.low;
   const hh = h < 5 ? h + 24 : h;
   return low + (high - low) * (1 + Math.cos(((hh - 15) / 14) * Math.PI)) / 2;
 }
@@ -142,13 +153,14 @@ export function goldenLight(day: number, hour: number): number {
 }
 
 export type IceState = 'open' | 'thin' | 'solid';
+/** By season day: a run's day plus its season lead (Game.season), so a hard winter freezes early. */
 export function iceState(day: number): IceState {
   if (day < 22) return 'open';
   if (day < 27) return 'thin';
   return 'solid';
 }
 
-/** Snow cover 0..1, drives map colour and walking speed. */
+/** Snow cover 0..1, drives map colour and walking speed. By season day, like iceState. */
 export function snowCover(day: number): number {
   return clamp((day - 11) / 16, 0, 1);
 }

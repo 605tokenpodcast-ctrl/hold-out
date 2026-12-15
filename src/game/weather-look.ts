@@ -1,7 +1,7 @@
 /**
  * How the weather looks round you, Phaser-free so tests can check it. Looks only.
  */
-import { dayClimate, sunTimes, type Weather } from '../sim/climate';
+import { dayClimate, sunTimes, type Sky, type Weather } from '../sim/climate';
 import { hashXY } from './art/noise';
 
 /**
@@ -21,7 +21,7 @@ type RGB = [number, number, number];
  * `a` fades out as `b` comes in (t = b's share). The rest of the day a = b = today's weather.
  */
 export interface WeatherBlend { a: Weather; b: Weather; t: number }
-export function weatherBlend(seed: number, day: number, hour: number, wild = false): WeatherBlend {
+export function weatherBlend(seed: number, day: number, hour: number, wild: Sky = false): WeatherBlend {
   const today = dayClimate(seed, day, wild).weather;
   if (hour >= 23) return { a: today, b: dayClimate(seed, day + 1, wild).weather, t: ((hour - 23) / 2) };
   if (hour < 1 && day > 1) return { a: dayClimate(seed, day - 1, wild).weather, b: today, t: 0.5 + hour / 2 };
@@ -69,8 +69,8 @@ export function signRamp(day: number, hour: number): number {
 
 const NONE: Omit<SkySigns, 'k'> = { tint: [255, 255, 255], tintA: 0, dusk: 1, duskCol: [255, 168, 120], nightCol: [44, 56, 104], nightA: 0, halo: 0, race: 0, windAhead: 0 };
 
-/** `wild`: a #117 wild challenge, whose long storms and cold snaps the sky shows the evening before like any weather. */
-export function skySigns(seed: number, day: number, hour: number, wild = false): SkySigns {
+/** `wild`: the run's kind of season (Game.sky): a #117 wild challenge's long storms and cold snaps show the evening before like any weather. */
+export function skySigns(seed: number, day: number, hour: number, wild: Sky = false): SkySigns {
   const k = signRamp(day, hour) * signStrength(seed, day) * SKY_SEEN[dayClimate(seed, day, wild).weather];
   if (k <= 0) return { k: 0, ...NONE };
   const next = dayClimate(seed, day + 1, wild).weather;

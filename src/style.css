@@ -229,6 +229,8 @@ body.touch .prompt span[data-k="q"], body.touch .prompt span[data-k="z"] { displ
 .cmode { border: 1px solid var(--dim); border-radius: 6px; padding: 6px 10px 8px; margin: 4px 0; }
 .cmode legend { font-size: 0.85rem; color: var(--dim); padding: 0 4px; }
 .wild-tag { color: var(--warn); }
+.twist-tag { color: var(--radio); font-weight: 600; }
+.twist-what { margin: 2px 0 6px; }
 .feed b { color: var(--ink); }
 .confirm { margin: 4px 0 8px; padding: 6px 8px; border: 1px solid var(--warn); border-radius: 6px; }
 .confirm p { margin: 0 0 6px; }

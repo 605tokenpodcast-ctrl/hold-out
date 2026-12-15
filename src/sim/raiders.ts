@@ -99,7 +99,7 @@ export function raiderNight(g: Game, cached: boolean) {
     raid(g, r);
     return;
   }
-  if (day < B.RAIDER_DAY) return;
+  if (g.seasonOf(day) < B.RAIDER_DAY) return; // the hungry late season (a hard winter, #117, brings it early)
   const baits = attractors(g, cached);
   if (!baits.length || u(0) >= B.RAIDER_FIND) return;
   const pick = baits[Math.floor(u(1) * baits.length)];

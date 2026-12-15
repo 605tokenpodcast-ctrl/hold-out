@@ -1,4 +1,4 @@
-import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, DEADLINE_REASON, decideWinners, isOut, rank, serverSave } from '../net/backend';
+import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, DEADLINE_REASON, TWIST_INFO, decideWinners, isOut, rank, serverSave } from '../net/backend';
 import type { GameState, Input } from '../sim/state';
 import { Game } from '../sim/game';
 import { dayOf } from '../sim/climate';
@@ -70,7 +70,7 @@ export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: Eve
     : now < info.endsAt ? (winner ? 'Finished' : `Ends in ${fmtLeft(info.endsAt - now)}`) : 'Finished';
   const me = players.find((p) => p.userId === meId);
   const hidden = info.blind && !!me && me.status === 'in' && now >= info.startsAt && !winner;
-  const head = `<div class="board-head"><b>${esc(info.name)}</b> <span class="small">${phase}${info.blind ? ' · blind standings' : ''}${info.mode === 'wild' ? ' · <span class="wild-tag">Wild: includes bad luck</span>' : ''}</span></div>`;
+  const head = `<div class="board-head"><b>${esc(info.name)}</b> <span class="small">${phase}${info.blind ? ' · blind standings' : ''}${info.mode === 'wild' ? ' · <span class="wild-tag">Wild: includes bad luck</span>' : ''}${info.twist ? ` · <span class="twist-tag">${esc(TWIST_INFO[info.twist].name)}</span>` : ''}</span></div>${info.twist ? `<p class="small twist-what"><b>${esc(TWIST_INFO[info.twist].name)}:</b> ${esc(TWIST_INFO[info.twist].what)}</p>` : ''}`;
   const feed = events.map((e) => eventLine(e, hidden)).filter(Boolean).join('');
   const feedHtml = `<h4>What's happening</h4><ul class="feed">${feed || '<li class="small">Nothing yet.</li>'}</ul>`;
   if (hidden) {

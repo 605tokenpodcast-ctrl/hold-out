@@ -3,7 +3,7 @@
  * washed out of sand and bog by rain. Phaser-free so tests can check it. Looks only: it reads
  * the day's weather (dayClimate is pure) and never the sim's RNG, and it isn't in the save.
  */
-import { dayClimate, type Weather } from '../sim/climate';
+import { dayClimate, type Sky, type Weather } from '../sim/climate';
 
 export interface TrailPoint {
   /** World pixels. */
@@ -42,7 +42,7 @@ export const TRAIL_CAP = 4000;
 export class FillClock {
   private snow: number[] = [0, 0];
   private soft: number[] = [0, 0];
-  constructor(private seed: number, private wild = false) {}
+  constructor(private seed: number, private wild: Sky = false) {}
 
   /** Total fill from minute 0 to `minute`. */
   at(minute: number, soft: boolean): number {

@@ -25,7 +25,7 @@ export class SnowMarks {
   }
 
   update(g: Game, view: Phaser.Geom.Rectangle) {
-    const snow = snowCover(g.day);
+    const snow = snowCover(g.season);
     const trailN = Object.keys(g.s.trail ?? {}).length;
     const x0 = Math.max(0, Math.floor(view.x / BLOCK) * 8 - 1), y0 = Math.max(0, Math.floor(view.y / BLOCK) * 8 - 1);
     const x1 = Math.min(g.world.w - 1, Math.ceil((view.x + view.width) / BLOCK) * 8 + 1), y1 = Math.min(g.world.h - 1, Math.ceil((view.y + view.height) / BLOCK) * 8 + 1);
@@ -36,12 +36,12 @@ export class SnowMarks {
     gx.clear();
     this.drawn = { overflow: 0, packed: 0 };
     if (snow < Math.min(TRAIL_SNOW, OVERFLOW_SNOW)) return;
-    const ice = iceState(g.day) === 'solid' && snow >= OVERFLOW_SNOW;
+    const ice = iceState(g.season) === 'solid' && snow >= OVERFLOW_SNOW;
     const trail = g.s.trail ?? {};
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const k = g.idx(x, y);
       const cx = x * TS + TS / 2, cy = y * TS + TS / 2;
-      if (ice && overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.day)) {
+      if (ice && overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season)) {
         // Slush under the snow: an irregular, sunken, wet-looking grey patch with a faint yellow-green cast, never round.
         const h = hash2(k, 0x51);
         const blobs = 3 + (h % 2);

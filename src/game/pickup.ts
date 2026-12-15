@@ -145,6 +145,7 @@ function heliPlan(g: Ground, you: P, iceOk: boolean, portrait = false): Omit<Pic
 }
 
 /** The ride for this ending: what the season allows on the lake, the helicopter in an emergency or with no lake near. */
+/** `day`: the season day (Game.season), which says whether the lake takes a boat, a plane or neither. */
 export function planPickup(g: Ground, you: P, day: number, kind: ExitKind, reason: string, portrait = false): Pickup {
   const tone = toneFor(kind, reason);
   const ice = iceState(day);

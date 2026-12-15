@@ -1,6 +1,6 @@
 import { Rng, clamp, hash2, hashString } from './rng';
 import {
-  airTemp, dayClimate, dayOf, hourOf, iceState, phaseOf, sunTimes, windChill, snowCover, darkness,
+  airTemp, dayClimate, dayOf, hourOf, iceState, phaseOf, sunTimes, windChill, snowCover, darkness, seasonLead, type Sky,
 } from './climate';
 import { World, WorldObject, Tile, isWater, exposureOf, dampOf } from './world';
 import { revealChunks } from './sight';
@@ -73,10 +73,23 @@ export class Game {
 
   get day(): number { return dayOf(this.s.minute); }
   get hour(): number { return hourOf(this.s.minute); }
-  get climate() { return dayClimate(this.s.seed, this.day, this.wild); }
-  get air(): number { return airTemp(this.s.seed, this.s.minute, this.wild); }
+  get climate() { return dayClimate(this.s.seed, this.day, this.sky); }
+  get air(): number { return airTemp(this.s.seed, this.s.minute, this.sky); }
   /** #117: a wild challenge, where bad luck can end a run. Only the challenge row decides it. */
   get wild(): boolean { return this.s.mode === 'wild'; }
+  /** #117 twist: a hard winter runs the season a week early. */
+  get hard(): boolean { return this.s.twist === 'hard'; }
+  /** The kind of season this run has, for the climate and anything that draws the weather. */
+  get sky(): Sky { return this.wild ? (this.hard ? 'wh' : 'w') : this.hard ? 'h' : ''; }
+  /**
+   * The season day: the run's day plus how far a hard winter runs ahead (#117 twist). Ice, snow, the
+   * cold and the animals' winter go by it; daylight, check-ins and the run's own day count don't.
+   */
+  get season(): number { return this.day + seasonLead(this.sky); }
+  /** The season day of any run day. */
+  seasonOf(day: number): number { return day + seasonLead(this.sky); }
+  /** #117 twist: in a lean year game is scarce (hunts, snares, the beaver, the moose call); fish don't change. */
+  get gameLuck(): number { return this.s.twist === 'lean' ? B.LEAN_YEAR : 1; }
   has(kitId: string): boolean { return this.s.kit.includes(kitId); }
   /** Tile index on this run's map (its width depends on the world generation, #41). */
   idx(x: number, y: number): number { return y * this.world.w + x; }
@@ -142,7 +155,7 @@ export class Game {
       }
     return null;
   }
-  lakeFrozen(): boolean { return iceState(this.day) !== 'open'; }
+  lakeFrozen(): boolean { return iceState(this.season) !== 'open'; }
   /** The creek runs fast and stays open until the deep freeze. */
   creekNear(): boolean {
     for (let dy = -1; dy <= 1; dy++)
@@ -170,7 +183,7 @@ export class Game {
    * keeps a tip-up on skins over in a day (review #4).
    */
   holeOpen(h: number, at = this.s.minute): boolean {
-    if (iceState(dayOf(at)) !== 'solid') return true;
+    if (iceState(this.seasonOf(dayOf(at))) !== 'solid') return true;
     if (this.s.structures.some((s) => s.type === 'tipup' && this.idx(s.x, s.y) === h)) return true;
     const used = this.s.iceUsed?.[h];
     return used === undefined || at - used < B.ICE_SKIN_MIN;
@@ -210,7 +223,7 @@ export class Game {
     const t = this.tileAt(this.tx, this.ty);
     if (t === Tile.Bog || t === Tile.Creek) sp *= 0.6;
     if (t === Tile.Rock) sp *= 0.8;
-    const snow = snowCover(this.day);
+    const snow = snowCover(this.season);
     if (snow > 0.3 && this.count('snowshoes') < 1 && !WINTER.packed(this, this.tx, this.ty)) sp *= 1 - (snow - 0.3) * 0.6; // #104: a packed path is easy going
     if (this.s.survivor.sprainMin > 0) sp *= 0.55;
     if (this.s.survivor.fatigue > 85) sp *= 0.75;
@@ -254,7 +267,7 @@ export class Game {
       const qz = QZ.isQuinzhee(shelter);
       const draft = qz ? 0 : Math.round(windChill(c.weather) * B.SITE_WIND * (shelter.type === 'cabin' ? B.SITE_WIND_CABIN * this.openness(shelter.x, shelter.y) : this.exposureAt(shelter.x, shelter.y)));
       if (draft) { t += draft; parts.push(`draft ${draft}`); }
-      if (!qz && this.has('shovel') && snowCover(this.day) > 0.4) { t += 5; parts.push('snow banking +5'); }
+      if (!qz && this.has('shovel') && snowCover(this.season) > 0.4) { t += 5; parts.push('snow banking +5'); }
       // #72: a lamp warms a small shelter a few degrees.
       const lw = COUNTRY.lampWarmth(this);
       if (lw) { t += lw; parts.push(`lamp +${lw}`); }
@@ -404,7 +417,7 @@ export class Game {
     const day = this.day;
     if (day !== s.lastDay) this.newDay(day);
     WILD.minute(this);
-    if (s.iceHoles.length && iceState(day) === 'solid') this.skinCheck();
+    if (s.iceHoles.length && iceState(this.season) === 'solid') this.skinCheck();
     const c = this.climate;
     const feels = this.feelsLike(sleeping).temp;
     const shelter = this.shelterHere();
@@ -566,7 +579,7 @@ export class Game {
       if (used[h] === undefined) continue;
       const idle = this.s.minute - used[h];
       // The moment it closes: a day idle, or the first minute of solid ice for a hole already idle that long.
-      const solidNow = iceState(dayOf(this.s.minute - 1)) !== 'solid';
+      const solidNow = iceState(this.seasonOf(dayOf(this.s.minute - 1))) !== 'solid';
       if ((idle === B.ICE_SKIN_MIN || (solidNow && idle >= B.ICE_SKIN_MIN)) && !this.holeOpen(h)) {
         this.log('An ice hole you left alone has frozen over. Chip it open again before you fish there.', 'warn');
         this.onStructures?.();
@@ -706,8 +719,8 @@ export class Game {
     s.dayFlags = { day, used: [], kcalEaten: 0, events: [], reps: {} };
     s.luck = {};
     s.glare = 0; // #81: a night's rest for your eyes
-    WINTER.trailNewDay(this, dayClimate(s.seed, prev, this.wild).weather); // #104: the day's snow buries the packing
-    QZ.newDay(this, dayClimate(s.seed, prev, this.wild).weather); // #13: and drifts over the air hole
+    WINTER.trailNewDay(this, dayClimate(s.seed, prev, this.sky).weather); // #104: the day's snow buries the packing
+    QZ.newDay(this, dayClimate(s.seed, prev, this.sky).weather); // #13: and drifts over the air hole
     COUNTRY.wolfKillNewDay(this, day); // #41
     WILD.newDay(this, day);
     // Spoilage. Raw meat goes off fastest in the warm.
@@ -731,7 +744,7 @@ export class Game {
       if (before < 40 && st.wear >= 40) {
         const nm = recipe(st.type).name.toLowerCase();
         // Before the snow stays, it's the chinking working loose that lets the drafts in.
-        this.log(snow || snowCover(day) > 0 ? `Snow is piling on your ${nm} and drafts are getting through the gaps. Clear it and re-chink with moss.`
+        this.log(snow || snowCover(this.seasonOf(day)) > 0 ? `Snow is piling on your ${nm} and drafts are getting through the gaps. Clear it and re-chink with moss.`
           : `The moss chinking is working loose from your ${nm} and drafts are getting through the gaps. Re-chink it with moss.`, 'warn');
         const felt = (st.felt ??= []);
         if (soaked && !felt.includes('rot')) { felt.push('rot'); this.log('The moss in the lowest gaps is black and sodden: the wet ground is wicking up into the walls.', 'warn'); }
@@ -825,7 +838,7 @@ export class Game {
       v.wetness = Math.min(100, v.wetness + 25);
     }
     const lake = t === Tile.Water || t === Tile.Deep;
-    if (lake && iceState(this.day) === 'thin') {
+    if (lake && iceState(this.season) === 'thin') {
       // #43/#44: the first thin-ice step of each day is the warning; every step after it can go through,
       // even after you step back on land and out again.
       if (this.s.iceFreeDay !== this.day) {
@@ -840,7 +853,7 @@ export class Game {
     this.s.iceOuting = lake; // only for the "groans again" note: it never skips a roll
     WINTER.steppedOverflow(this, x, y); // #101
     WINTER.packTrail(this, x, y); // #104
-    if ((t === Tile.Rock || (t !== Tile.Bog && snowCover(this.day) > 0.5)) && this.rng.chance(0.0015) && v.sprainMin === 0) {
+    if ((t === Tile.Rock || (t !== Tile.Bog && snowCover(this.season) > 0.5)) && this.rng.chance(0.0015) && v.sprainMin === 0) {
       v.sprainMin = 2 * 1440;
       this.log('You rolled your ankle. Walking will be slow for a couple of days.', 'bad');
     }
@@ -951,6 +964,12 @@ export class Game {
   }
 
   /** Wraps an action so time passes before its effect. */
+  /** Is this action (by id and label) on offer here right now and not disabled? What replay() checks for an 'a' input. */
+  onOffer(id: string, label: string): boolean {
+    const a = [...this.actionsHere(), ...this.craftOptions()].find((o) => o.id === id && o.label === label);
+    return !!a && !a.disabled;
+  }
+
   act(id: string, label: string, base: number, activity: number, effect: () => void, disabled?: string): Action {
     const minutes = this.dur(base);
     if (!disabled && minutes > this.timeLeft()) disabled = 'Not enough time left in the challenge';
@@ -958,6 +977,9 @@ export class Game {
       id, label, minutes, activity, disabled,
       run: () => {
         if (disabled || this.atLimit()) return;
+        // A list of actions can go stale (the coals died while the menu was open): only what is still on
+        // offer here runs, found the way a replay finds it, or the replay check would call the run bad.
+        if (this.depth === 0 && !this.onOffer(id, label)) return;
         this.outside(['a', id, label, this.s.x, this.s.y], () => {
           const done = this.advance(minutes, activity);
           if (this.s.exit) return;
@@ -983,7 +1005,7 @@ export class Game {
   /** Context actions for whatever is around the player. */
   actionsHere(): Action[] {
     const out: Action[] = [];
-    const day = this.day;
+    const day = this.season; // berries, frozen ground, snow and ice go by the season (#117: a hard winter runs it early)
     const tools = this.fellTools();
     const dull = 1 + (100 - this.s.gear.edge) / 200; // a dull edge takes up to 50% longer
     const fellBase = (tool: B.FellTool) => B.FELL_MIN[tool] * (this.has('stone') ? 0.8 : 1) * dull;

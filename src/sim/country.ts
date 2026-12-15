@@ -161,7 +161,7 @@ export function callAction(g: Game): Action[] {
     const quiet = g.s.minute < (g.s.noiseUntil ?? 0) ? 0.5 : 1;
     const roll = g.shared('call', ANYWHERE);
     const r = roll();
-    const p = B.MOOSE_CALL * weather * quiet * WILD.lean(g);
+    const p = B.MOOSE_CALL * weather * quiet * WILD.lean(g) * g.gameLuck; // #117: a lean year too
     if (r < p) {
       const kcal = g.dressed(B.MOOSE_KCAL);
       const now = Math.min(B.CARRY_KCAL, kcal);
@@ -259,7 +259,7 @@ export function beaverActions(g: Game): Action[] {
       const w = g.s.beaver!.wire!;
       w.lastCheck = g.s.minute;
       const roll = g.shared('beaver', ANYWHERE);
-      if (roll() < (frozen ? B.BEAVER_WIRE_ICE : B.BEAVER_WIRE) * WILD.lean(g)) { g.s.beaver!.wire = null; g.s.gear.snarewire++; takeBeaver(g, 'The wire held one. You work the wire free to use again.'); }
+      if (roll() < (frozen ? B.BEAVER_WIRE_ICE : B.BEAVER_WIRE) * WILD.lean(g) * g.gameLuck) { g.s.beaver!.wire = null; g.s.gear.snarewire++; takeBeaver(g, 'The wire held one. You work the wire free to use again.'); }
       else if (roll() < B.BEAVER_WIRE_LOST) { g.s.beaver!.wire = null; g.log('A beaver chewed clean through the wire. It\'s gone.', 'warn'); }
       else g.log('Nothing on the wire yet. Fresh chewings on the willow, though.');
     }, wait > 0 ? `Too soon. Check again ${wait <= 90 ? 'soon' : wait <= 300 ? 'in a few hours' : 'in several hours'}` : frozen && !g.iceHoleNear() ? 'The hole by the lodge has frozen over' : undefined));
@@ -267,7 +267,7 @@ export function beaverActions(g: Game): Action[] {
   if (g.has('bow') && !frozen) {
     out.push(g.act('bbow', 'Wait by the lodge with the bow', 120, 1.2, () => {
       const roll = g.shared('beaver-bow', ANYWHERE);
-      if (roll() < B.BEAVER_BOW * WILD.lean(g)) takeBeaver(g, 'A V of ripples came across the pond in the half-light, and you had your shot.');
+      if (roll() < B.BEAVER_BOW * WILD.lean(g) * g.gameLuck) takeBeaver(g, 'A V of ripples came across the pond in the half-light, and you had your shot.');
       else { g.morale(-1); g.log('You sat still until your legs went numb. A tail slapped the water once, far out, and that was all.'); }
     }, !goldenWindow(g.day, g.hour) ? 'Beavers come out at dawn and dusk' : undefined));
   }

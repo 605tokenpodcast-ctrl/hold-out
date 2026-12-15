@@ -8,7 +8,8 @@ export const PHOTO_W = 64, PHOTO_H = 44;
 export function drawPhoto(ctx: CanvasRenderingContext2D, p: Photo, seed: number, ox = 0, oy = 0) {
   const r = rnd(hash2(seed, p.minute));
   const px = (c: string, x: number, y: number, w = 1, h = 1) => { ctx.fillStyle = c; ctx.fillRect(ox + x, oy + y, w, h); };
-  const snow = snowCover(p.day) > 0.4;
+  const sday = p.season ?? p.day; // the season the photo was taken in (#117 hard winter)
+  const snow = snowCover(sday) > 0.4;
   const night = p.kind === 'aurora';
   const dusk = p.kind === 'owl';
   const lake = p.kind === 'loon' || p.kind === 'eagle' || p.kind === 'otter' || p.kind === 'aurora';
@@ -32,7 +33,7 @@ export function drawPhoto(ctx: CanvasRenderingContext2D, p: Photo, seed: number,
   }
   // Ground or water.
   for (let y = 26; y < PHOTO_H; y++) {
-    const c = lake ? (night ? '#0c1830' : snow && p.day > 26 ? '#c8d6e0' : '#3a6a8a') : snow ? '#e2e8ee' : '#5a6a3a';
+    const c = lake ? (night ? '#0c1830' : snow && sday > 26 ? '#c8d6e0' : '#3a6a8a') : snow ? '#e2e8ee' : '#5a6a3a';
     px(c, 0, y, PHOTO_W, 1);
   }
   if (lake && !night) for (let i = 0; i < 10; i++) px('#8fb8d0', Math.floor(r() * PHOTO_W), 28 + Math.floor(r() * 14), 3, 1);

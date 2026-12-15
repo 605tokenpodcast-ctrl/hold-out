@@ -1,5 +1,5 @@
 import type { GameState } from '../sim/game';
-import type { Input } from '../sim/state';
+import { isTwist, type Input, type Twist } from '../sim/state';
 import { rebuildRun, setupOf } from '../sim/replay';
 
 /** Every challenge lasts one real week (owner rule; #28). */
@@ -16,14 +16,28 @@ export interface ChallengeInfo {
   blind: boolean;
   /** #117: 'wild' = bad luck can end a run. Fixed when the challenge is created; a missing column reads as standard. */
   mode?: ChallengeMode;
+  /** #117 twist the host picked (absent = none). Fixed when the challenge is created; a missing column reads as none. */
+  twist?: Twist;
 }
 
 export type ChallengeMode = 'standard' | 'wild';
+export type { Twist };
 
-/** #117: the challenge row decides a run's rules, never the save: a hand-edited or stale save can't change them. */
-export function withMode<T extends GameState | null>(save: T, mode: ChallengeMode | undefined): T {
+/** What each twist is called on the board and the create screen, and what it does. */
+export const TWIST_INFO: Record<Twist, { name: string; what: string }> = {
+  hard: { name: 'Hard winter', what: 'Winter comes a week early: the cold, the snow and the ice all arrive sooner.' },
+  lean: { name: 'Lean year', what: 'Game is scarce: hunts, snares, the beaver and the moose call come up empty more often. Fish are as usual.' },
+  light: { name: 'Light pack', what: 'Everyone packs 7 kit items instead of 10.' },
+};
+
+/**
+ * #117: the challenge row decides a run's rules, never the save: a hand-edited or stale save can't change them.
+ * Practice runs (no challenge) are always standard with no twist.
+ */
+export function withMode<T extends GameState | null>(save: T, mode: ChallengeMode | undefined, twist?: Twist | null): T {
   if (!save) return save;
   if (mode === 'wild' && save.challenge) save.mode = 'wild'; else delete save.mode;
+  if (isTwist(twist) && save.challenge) save.twist = twist; else delete save.twist;
   return save;
 }
 
@@ -94,8 +108,8 @@ export class StaleRunError extends Error {
  * can't be replayed, so then the server's save, but only while it is level with the log. Anything
  * else would only be refused as a rewind: StaleRunError.
  */
-export function pickSave(local: GameState | null, server: GameState | null, log: RunLog | null, mode?: ChallengeMode): GameState | null {
-  withMode(local, mode); withMode(server, mode);
+export function pickSave(local: GameState | null, server: GameState | null, log: RunLog | null, mode?: ChallengeMode, twist?: Twist): GameState | null {
+  withMode(local, mode, twist); withMode(server, mode, twist);
   const stored = log?.inputs ?? [];
   if (!stored.length) return local ?? (server && withInputs(server, log));
   if (local?.inputs && rewindAt(stored, 0, local.inputs) === null) return local;
@@ -130,9 +144,11 @@ export interface Backend {
   readonly kind: 'supabase' | 'local';
   userId(): Promise<string>;
   /** Always one real week long (owner rule, #28; the server enforces it too). */
-  createChallenge(name: string, startsAt: number, blind: boolean, mode?: ChallengeMode): Promise<ChallengeInfo>;
+  createChallenge(name: string, startsAt: number, blind: boolean, mode?: ChallengeMode, twist?: Twist | null): Promise<ChallengeInfo>;
   /** #117: can this server store a wild challenge yet? (Until its database has the mode column, Wild stays hidden.) */
   wildReady(): Promise<boolean>;
+  /** #117: can it store a challenge twist yet? (Until its database has the twist column, twists stay hidden.) */
+  twistReady(): Promise<boolean>;
   getChallenge(code: string): Promise<ChallengeInfo | null>;
   join(code: string, name: string): Promise<PlayerRow>;
   /** This player's save on the server (without its log) and the log the server has, as stored. */

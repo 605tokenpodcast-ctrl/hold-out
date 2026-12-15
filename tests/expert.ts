@@ -1,5 +1,5 @@
 import { Game, newGame, type Action } from '../src/sim/game';
-import type { Structure } from '../src/sim/state';
+import type { Structure, Twist } from '../src/sim/state';
 import { Tile, type WorldObject } from '../src/sim/world';
 import { goldenWindow, darkness } from '../src/sim/climate';
 import { remedyWait } from '../src/sim/medical';
@@ -86,7 +86,7 @@ function expertWalker(g: Game, iceOk: () => boolean) {
         if (seen[k] === stamp) continue;
         const nx = lx + fx - R, ny = ly + fy - R;
         if (!g.canWalk(nx, ny) || (!ice && isLake(g.tileAt(nx, ny)))) continue; // never onto ice you haven't tested
-        if (k !== goal && overflowAt(g.s.seed, g.tileAt(nx, ny), nx, ny, g.day)) continue;
+        if (k !== goal && overflowAt(g.s.seed, g.tileAt(nx, ny), nx, ny, g.season)) continue;
         seen[k] = stamp; prev[k] = c;
         if (k === goal) {
           const out: [number, number][] = [];
@@ -121,9 +121,14 @@ export interface ExpertResult {
   cabinDay: number | null; shelters: string;
 }
 
-/** `site`: 'best' scouts for a good camp (the default); 'worst' camps on the most open, soakedest spot in reach (#113 checks). */
-export function playExpert(seed: string, slot: number, kit: string[], maxDays = 120, strategy: Strategy = 'fisher', site: 'best' | 'worst' = 'best'): ExpertResult {
-  const g = new Game(newGame(seed, slot, kit));
+/**
+ * `site`: 'best' scouts for a good camp (the default); 'worst' camps on the most open, soakedest spot in reach (#113 checks).
+ * `twist`: plays it as a run in a #117 challenge with that twist (code 't-' + seed).
+ */
+export function playExpert(seed: string, slot: number, kit: string[], maxDays = 120, strategy: Strategy = 'fisher', site: 'best' | 'worst' = 'best', twist?: Twist): ExpertResult {
+  const st0 = newGame(seed, slot, kit, 'You', undefined, twist);
+  if (twist) st0.challenge = 't-' + seed;
+  const g = new Game(st0);
   coatWise(g);
   const v = g.s.survivor;
   const axe = g.has('axe') || g.has('saw');
@@ -465,7 +470,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
     }
     // The gill net goes in on day 1 from the shore at home.
     // A net the waves took is knotted again from 6 cordage while the lake is open.
-    if (g.has('net') && !g.s.structures.some((st) => st.type === 'gillnet') && !g.lakeFrozen() && (g.s.gear.nets > 0 || (g.day < 20 && okToWork() && cordage(6)))) {
+    if (g.has('net') && !g.s.structures.some((st) => st.type === 'gillnet') && !g.lakeFrozen() && (g.s.gear.nets > 0 || (g.season < 20 && okToWork() && cordage(6)))) {
       const a = g.buildOptions().find((b) => b.id === 'build-gillnet' && !b.disabled);
       if (a) { a.run(); continue; }
     }
@@ -506,7 +511,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       else if (build('aframe', [cabinSpot, ...ranked.slice(1), ...ringSpots(RING2)])) continue;
     }
     // #13: no cabin to be had: once the snow is deep, a quinzhee by the fire for the deep-winter nights, its air hole kept open.
-    if (!axe && snowCover(g.day) >= QUINZHEE_SNOW && !g.s.structures.some((s) => s.type === 'quinzhee') && okToWork() && h < 14 && !noRoom.has('quinzhee')) {
+    if (!axe && snowCover(g.season) >= QUINZHEE_SNOW && !g.s.structures.some((s) => s.type === 'quinzhee') && okToWork() && h < 14 && !noRoom.has('quinzhee')) {
       if (build('quinzhee', [...ringSpots(RING1), ...ringSpots(RING2)])) continue;
       noRoom.add('quinzhee');
     }
@@ -523,7 +528,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       goHome();
       if (g.count('log') >= 3) continue;
     }
-    const wantLogs = g.day >= 20 ? 36 : 10;
+    const wantLogs = g.season >= 20 ? 36 : 10;
     const [low, fill] = harsh() ? [16, 24] : [wantLogs, wantLogs];
     if (g.count('log') < low && okToWork() && h < 15 && (g.count('log') < 10 || !g.stormy() || harsh())) {
       if (gather(['spruce', 'birch'], 'fell', () => g.count('log') >= fill, 45, harsh() ? 3 : 6)) continue;
@@ -544,7 +549,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
     }
     if (g.day >= 10 && g.count('snowshoes') < 1 && g.count('stick') >= 6 && cordage(2) && craft('snowshoes')) continue;
     // #81: slit goggles before the snow is deep enough to glare.
-    if (snowCover(g.day) >= 0.35 && g.count('goggles') < 1 && g.count('bark') >= 1 && cordage(1) && craft('goggles')) continue;
+    if (snowCover(g.season) >= 0.35 && g.count('goggles') < 1 && g.count('bark') >= 1 && cordage(1) && craft('goggles')) continue;
 
     // Check the net every 10 hours; chop it free under solid ice.
     const net = built('gillnet');
@@ -571,7 +576,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       const due = wire ? g.s.minute - wire.lastCheck >= 720 : g.s.gear.snarewire > 0 && once('beaver');
       if (due) {
         const frozen = g.lakeFrozen();
-        const ok = (x: number, y: number) => g.canWalk(x, y) && (frozen ? isLake(g.tileAt(x, y)) && !overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.day) : isLand(g.tileAt(x, y)));
+        const ok = (x: number, y: number) => g.canWalk(x, y) && (frozen ? isLake(g.tileAt(x, y)) && !overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season) : isLand(g.tileAt(x, y)));
         const side = RING1.map(([dx, dy]) => [lodge.x + dx, lodge.y + dy]).find(([x, y]) => ok(x, y) && goTo(x + 0.5, y + 0.5));
         let did = false;
         if (side) {
@@ -665,7 +670,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
         let placed = false;
         for (const [dx, dy] of [...RING1, ...RING2]) {
           const x = hx + dx, y = hy + dy;
-          if (!isLake(g.tileAt(x, y)) || !g.canWalk(x, y) || tips.some((t) => t.x === x && t.y === y) || overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.day)) continue;
+          if (!isLake(g.tileAt(x, y)) || !g.canWalk(x, y) || tips.some((t) => t.x === x && t.y === y) || overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season)) continue;
           if (!goTo(x + 0.5, y + 0.5)) continue;
           const tb = () => g.buildOptions().find((b) => b.id === 'build-tipup' && !b.disabled);
           if (!tb()) (find('icehole') ?? find('rechip'))?.run();
@@ -687,7 +692,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       if (g.lakeFrozen() && iceSafe && iceBlade && once('hole')) {
         for (const [dx, dy] of RING1) {
           const x = hx + dx, y = hy + dy;
-          if (!isLake(g.tileAt(x, y)) || !g.canWalk(x, y) || overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.day)) continue;
+          if (!isLake(g.tileAt(x, y)) || !g.canWalk(x, y) || overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season)) continue;
           if (goTo(x + 0.5, y + 0.5)) { (find('icehole') ?? find('rechip'))?.run(); break; }
         }
         goHome();

@@ -253,7 +253,7 @@ export class WorldScene extends Phaser.Scene {
     // #72: day 1, the floatplane that dropped you banks away (once the opening notes are read).
     this.introDue = g.day === 1 && g.s.minute < START_MINUTE + 30 && !g.s.exit && g.s.log.some((e) => /floatplane drops you/.test(e.text));
     this.water = new WaterFx(this, g, () => this.exposureHere());
-    this.trail = new TrailLayer(this, g.s.seed, `${g.s.seedText}|${g.s.slot}`, g.s.minute, g.wild);
+    this.trail = new TrailLayer(this, g.s.seed, `${g.s.seedText}|${g.s.slot}`, g.s.minute, g.sky);
     this.snowMarks = new SnowMarks(this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.critters.destroy(); this.robbers.destroy(); this.songbirds.destroy(); this.breath.destroy(); this.cues.destroy(); this.water.destroy(); this.trail.destroy(); this.snowMarks.destroy(); });
 
@@ -268,8 +268,8 @@ export class WorldScene extends Phaser.Scene {
     this.sky = new Sky(this, g.s.seed, (wx, wy) => {
       const tx = Math.floor(wx / TS), ty = Math.floor(wy / TS);
       if (!g.inBounds(tx, ty)) return 0;
-      const t = g.tileAt(tx, ty), snowy = snowCover(g.day) > 0.3;
-      if (t === Tile.Water || t === Tile.Deep || t === Tile.Creek) return iceState(g.day) !== 'solid' ? 2 : snowy ? 1 : 0;
+      const t = g.tileAt(tx, ty), snowy = snowCover(g.season) > 0.3;
+      if (t === Tile.Water || t === Tile.Deep || t === Tile.Creek) return iceState(g.season) !== 'solid' ? 2 : snowy ? 1 : 0;
       if (!snowy || t === Tile.Forest || this.treeAt(tx, ty) || this.treeAt(tx, ty + 1) || this.treeAt(tx, ty + 2)) return 0;
       return 1;
     });
@@ -305,7 +305,7 @@ export class WorldScene extends Phaser.Scene {
   // ---------- Look ----------
 
   private groundLook() {
-    return groundLookFor(this.game2.day, hourOf(this.game2.s.minute));
+    return groundLookFor(this.game2.season, hourOf(this.game2.s.minute));
   }
   /** 0..1: birch leaves still to come down (they're bare after day 16), for leaves blowing on a windy day. */
   private leaves(): number {
@@ -315,7 +315,7 @@ export class WorldScene extends Phaser.Scene {
 
   private objTexture(o: WorldObject): string {
     const g = this.game2;
-    const day = g.day;
+    const day = g.season; // leaves, berries and snow go by the season (#117: a hard winter runs it early)
     const left = g.amountOf(o);
     const snow = snowCover(day);
     const snowy = snow > 0.4;
@@ -372,9 +372,9 @@ export class WorldScene extends Phaser.Scene {
 
   /** What the camp looks like: flames, coals or cold ash per fire, and whether a kill is lying out. */
   campLook(): string {
-    const g = this.game2, s = g.s, cover = snowCover(g.day);
+    const g = this.game2, s = g.s, cover = snowCover(g.season);
     // #56/#57: wear, snow, tarp, lashing, build stage, bait, a lost snare and a fouled or frozen net redraw too.
-    return s.structures.map((st) => (st.type === 'campfire' ? fireKey(st.fuel, st.coals) : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-')).join(',') + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${carcassStage(s.carcass.kcal, s.carcass.kind, g.day >= LATE_GAME_DAY)}` : '')
+    return s.structures.map((st) => (st.type === 'campfire' ? fireKey(st.fuel, st.coals) : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-')).join(',') + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY)}` : '')
       + `|${this.storesLook()}`;
   }
 
@@ -383,7 +383,7 @@ export class WorldScene extends Phaser.Scene {
     const g = this.game2, s = g.s;
     const load = this.rackNow();
     const home = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, () => false).home;
-    return `${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${snowCover(g.day) > 0.4 ? 's' : ''}${home ? `@${home.x},${home.y}` : ''}`;
+    return `${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${snowCover(g.season) > 0.4 ? 's' : ''}${home ? `@${home.x},${home.y}` : ''}`;
   }
   private rackNow() {
     const inv = this.game2.s.inv;
@@ -405,7 +405,7 @@ export class WorldScene extends Phaser.Scene {
     const free = (x: number, y: number) => g.inBounds(x, y) && LAND.includes(g.tileAt(x, y)) && !g.objIndex.get(g.idx(x, y))?.length;
     const spots = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, free);
     if (!spots.home) return;
-    const snowy = snowCover(g.day) > 0.4;
+    const snowy = snowCover(g.season) > 0.4;
     const put = (t: { x: number; y: number }, key: string) => {
       const bx = t.x * TS + TS / 2, by = t.y * TS + TS - 1;
       const img = stand(this.add.image(bx, by, key).setOrigin(0.5, 1), 1 / OBJ_ART).setDepth(by);
@@ -443,7 +443,7 @@ export class WorldScene extends Phaser.Scene {
     this.structImgs = [];
     for (const img of [...this.faded]) if (!img.active) { this.faded.delete(img); this.fadeA.delete(img); }
     const g = this.game2;
-    const cover = snowCover(g.day);
+    const cover = snowCover(g.season);
     const wind = g.climate.weather === 'blizzard' ? -30 : g.climate.weather === 'wind' ? -18 : -5;
     for (const st of g.s.structures) {
       let key: string = st.type;
@@ -513,7 +513,7 @@ export class WorldScene extends Phaser.Scene {
     // A kill too big to carry in one trip.
     const cc = g.s.carcass;
     if (cc) {
-      const stage = carcassStage(cc.kcal, cc.kind, g.day >= LATE_GAME_DAY);
+      const stage = carcassStage(cc.kcal, cc.kind, g.season >= LATE_GAME_DAY);
       const img = stand(this.add.image(cc.x * TS + TS / 2, cc.y * TS + TS, stage ? `carcass_${stage}` : 'carcass').setOrigin(0.5, 1).setDepth(frontDepth('carcass', cc.y * TS + TS)), 1 / OBJ_ART);
       this.structGroup.add(img);
     }
@@ -539,7 +539,7 @@ export class WorldScene extends Phaser.Scene {
     // #24: your beaver lodge, out in the shallows.
     const lg = lodgeOf(g);
     if (lg) {
-      const img = stand(this.add.image(lg.x * TS + TS / 2, lg.y * TS + TS * 0.85, snowCover(g.day) > 0.3 ? 'lodge_snow' : 'lodge').setOrigin(0.5, 1).setDepth(lg.y * TS + TS * 0.85), 1 / OBJ_ART);
+      const img = stand(this.add.image(lg.x * TS + TS / 2, lg.y * TS + TS * 0.85, snowCover(g.season) > 0.3 ? 'lodge_snow' : 'lodge').setOrigin(0.5, 1).setDepth(lg.y * TS + TS * 0.85), 1 / OBJ_ART);
       this.structGroup.add(img);
       this.placeImgs.push({ id: PLACE_LODGE, img, at: { x: lg.x + 0.5, y: lg.y + 0.5 } });
     }
@@ -634,7 +634,7 @@ export class WorldScene extends Phaser.Scene {
     const you = { x: g.s.x, y: g.s.y };
     // #99: pulled at a check-in: the ride that came for it takes you, from wherever the visit had got to.
     const v = this.pickup.visiting ? this.pickup.visitRide : null, vt = this.pickup.visitT;
-    const plan = v ? { ...v, you, meet: meetAt(you, v.stop), tone: toneFor(e.kind, e.reason) } : planPickup(this.pickupGround(), you, g.day, e.kind, e.reason);
+    const plan = v ? { ...v, you, meet: meetAt(you, v.stop), tone: toneFor(e.kind, e.reason) } : planPickup(this.pickupGround(), you, g.season, e.kind, e.reason);
     const t0 = !v ? 0 : vt < HEAR ? 0 : vt < LANDED_AT ? LEAD + (vt - HEAR) : LEAD + ARRIVE + Math.min(WALK, vt - LANDED_AT);
     this.visitDrone?.stop(); this.visitDrone = null;
     for (const w of this.medicWords.splice(0)) this.ui.addLog(w);
@@ -708,7 +708,7 @@ export class WorldScene extends Phaser.Scene {
     this.visitFor = forMinute;
     this.knocked = false;
     const cam = this.cameras.main;
-    this.pickup.visit(planVisit(this.pickupGround(), { x: g.s.x, y: g.s.y }, g.day, cam.height > cam.width * 1.15), { x: g.s.x, y: g.s.y }, t0);
+    this.pickup.visit(planVisit(this.pickupGround(), { x: g.s.x, y: g.s.y }, g.season, cam.height > cam.width * 1.15), { x: g.s.x, y: g.s.y }, t0);
     this.visitDrone?.stop();
     this.visitDrone = sound.drone(this.pickup.visitRide!.ride, 'visit');
   }
@@ -958,7 +958,7 @@ export class WorldScene extends Phaser.Scene {
    */
   private frostTrees() {
     const g = this.game2;
-    const r = Math.round(rimeAt(g.s.seed, g.day, g.hour, g.wild) * 20) / 20;
+    const r = Math.round(rimeAt(g.s.seed, g.day, g.hour, g.sky) * 20) / 20;
     const key = `${r}|${this.view.key}`;
     if (key === this.rimeKey) return;
     this.rimeKey = key;
@@ -1002,7 +1002,7 @@ export class WorldScene extends Phaser.Scene {
     if (key !== this.moodKey) {
       this.moodKey = key;
       const day = dayOf(g.s.minute), hour = hourOf(g.s.minute);
-      this.mood = moodOf(day, hour, w, darkness(day, hour), cheer);
+      this.mood = moodOf(day, hour, w, darkness(day, hour), cheer, g.seasonOf(day));
     }
     return this.mood;
   }
@@ -1096,12 +1096,12 @@ export class WorldScene extends Phaser.Scene {
       this.firelit.update(dark, dark < FIRELIT_DARK ? [] : this.fires.filter((f) => f.burning).map((f) => ({ x: f.st.x * TS + TS / 2, y: f.st.y * TS + TS, r: f.look.r, a: f.look.a, flicker: f.look.flicker })),
         (x0, y0, x1, y1) => this.treesIn(x0, y0, x1, y1), this.structImgs);
       this.sky.draw(dt, {
-        dark, weather: g.climate.weather, lights: this.lightList(dark), snowGround: snowCover(g.day),
-        blend: weatherBlend(g.s.seed, day, hour, g.wild), signs: skySigns(g.s.seed, day, hour, g.wild),
+        dark, weather: g.climate.weather, lights: this.lightList(dark), snowGround: snowCover(g.season),
+        blend: weatherBlend(g.s.seed, day, hour, g.sky), signs: skySigns(g.s.seed, day, hour, g.sky),
         open: this.exposureHere(), leaves: this.leaves(), focus: { x: this.player.x, y: this.player.y },
         aurora: g.s.sighting?.kind === 'aurora' && g.s.minute < g.s.sighting.until,
-        golden: Math.round(goldenLight(day, hour) * 20) / 20, phase: phaseOf(day),
-        moon: moonlight(g.s.seed, day, hour), clouds: cloudShadows(g.climate.weather, day),
+        golden: Math.round(goldenLight(day, hour) * 20) / 20, phase: phaseOf(g.season),
+        moon: moonlight(g.s.seed, day, hour), clouds: cloudShadows(g.climate.weather, g.season),
         lonely: g.s.exit ? 0 : lonelyOf(g.s.survivor.morale),
       });
       // The ground's look can change within a day (#62 morning skim ice): check each game hour.
@@ -1120,7 +1120,7 @@ export class WorldScene extends Phaser.Scene {
       this.bear.update(real, this.busy);
       // #71: shadows turn and stretch with the sun (off in fast graphics, to spare slow phones).
       const fast = view.canBeSharp && view.dpr === 1;
-      this.shadows.update(real, fast ? null : shadowCast(day, hour, g.climate.weather), shadowTint(snowCover(g.day)), this.view.key);
+      this.shadows.update(real, fast ? null : shadowCast(day, hour, g.climate.weather), shadowTint(snowCover(g.season)), this.view.key);
       // #67: breath in the cold, and hoarfrost on the trees after a bitter clear night.
       this.breath.update(real, g.air, this.work ? 'work' : this.walking ? 'walk' : 'rest', g.s.exit ? this.critters.mouths() : [this.myMouth(), ...this.critters.mouths()]);
       this.frostTrees();
@@ -1171,7 +1171,7 @@ export class WorldScene extends Phaser.Scene {
     // #74: with a sprain, the bad foot (frame 1) lands soft.
     const stride = Math.floor((this.walkT + 1) / 2);
     if (moving && stride !== this.lastStride) {
-      sound.step(surfaceAt(g.tileAt(Math.floor(g.s.x), Math.floor(g.s.y)), snowCover(g.day), iceState(g.day), g.air), motion.limp && stride % 2 === 1, squelch(v.wetness));
+      sound.step(surfaceAt(g.tileAt(Math.floor(g.s.x), Math.floor(g.s.y)), snowCover(g.season), iceState(g.season), g.air), motion.limp && stride % 2 === 1, squelch(v.wetness));
     }
     this.lastStride = stride;
     this.player.setTexture(survTexture(this, this.facing, frame, bodyKey(bodyLook(v, g.s.frostbite))));
@@ -1308,7 +1308,7 @@ export class WorldScene extends Phaser.Scene {
   private thinIceFade() {
     const g = this.game2, s = g.s;
     const tx = Math.floor(s.x), ty = Math.floor(s.y);
-    const thin = iceState(g.day) === 'thin';
+    const thin = iceState(g.season) === 'thin';
     const key = thin ? `${tx},${ty},${g.day}` : '';
     if (key === this.iceKey) return;
     this.iceKey = key;
@@ -1381,7 +1381,7 @@ export class WorldScene extends Phaser.Scene {
     const ang = Math.atan2(y - lp.y, x - lp.x);
     lp.x = x; lp.y = y; lp.left = !lp.left;
     if (d > 20) return; // a jump (new run, teleport): no print
-    const kind = printKind(snowCover(g.day), g.tileAt(Math.floor(g.s.x), Math.floor(g.s.y)), Tile.Sand, Tile.Bog);
+    const kind = printKind(snowCover(g.season), g.tileAt(Math.floor(g.s.x), Math.floor(g.s.y)), Tile.Sand, Tile.Bog);
     if (!kind) return;
     const side = lp.left ? -1.3 : 1.3;
     const px = x + Math.cos(ang + Math.PI / 2) * side, py = y + Math.sin(ang + Math.PI / 2) * side;
@@ -1479,7 +1479,7 @@ export class WorldScene extends Phaser.Scene {
   /** #115: a clump of moss on the ground under the finger (while the snow still lets it show). */
   private mossAt(w: Pt, finger: { x: number; y: number }): { kind: 'moss'; id: number; at: Pt } | null {
     const g = this.game2, wd = g.world;
-    if (mossShowing(groundLookFor(g.day).snow) < 0.3) return null;
+    if (mossShowing(groundLookFor(g.season).snow) < 0.3) return null;
     const px = w.x / TS, py = w.y / TS, fx = finger.x / TS, fy = finger.y / TS;
     const at = (x: number, y: number) => wd.tiles[Math.max(0, Math.min(wd.h - 1, y)) * wd.w + Math.max(0, Math.min(wd.w - 1, x))];
     let best: { d: number; x: number; y: number; c: Clump } | null = null;
@@ -1533,7 +1533,7 @@ export class WorldScene extends Phaser.Scene {
       const lake = g.tileAt(fx, fy) === Tile.Water || g.tileAt(fx, fy) === Tile.Deep;
       const wade = tapWalk(g, true, see), to2 = t.kind === 'spot' ? (wade(fx, fy) ? t.at : null) : standFor(wade, from, t.at);
       const viaCreek = !!to2 && !!findPath(wade, g.world.w, g.world.h, from, to2, undefined, wet);
-      const why = iceState(g.day) === 'thin' && lake ? 'The ice out there is too thin to walk on.'
+      const why = iceState(g.season) === 'thin' && lake ? 'The ice out there is too thin to walk on.'
         : viaCreek ? 'You\'d have to wade the creek to get there.' : 'You can\'t get there from here.';
       this.ui.addLog({ minute: g.s.minute, text: why });
       return;

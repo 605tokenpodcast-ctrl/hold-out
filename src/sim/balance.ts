@@ -285,6 +285,10 @@ export const WILD_WIDOWMAKER = 0.0004;        // a dead limb comes down: only on
 export const WILD_SEPSIS = 0.0003;            // a wound goes septic: only with an open cut or burn at the start of the day
 export const WILD_BROKEN_LEG = 0.0003;        // a bad fall: only on a day you cross rock or deep snow
 
+/** Challenge twists (#117, owner approved Dec 15): picked by the host, the same for everyone in the challenge. */
+export const HARD_LEAD = 7;                   // hard winter: the season (cold, storms, snow, ice, the animals' winter) runs a week early
+export const LEAN_YEAR = 0.5;                 // lean year: hunts, snares, the beaver and the moose call land this share as often (fish don't change)
+export const LIGHT_KIT_SIZE = 7;              // light pack: kit items you bring instead of 10
 
 // ---- Winter dangers and gear (owner's picks from the ideas list, Dec 15) ----
 /** #77 Sweat and layers: hard work with your coat done up, warmer than the work needs, soaks your base layer. */

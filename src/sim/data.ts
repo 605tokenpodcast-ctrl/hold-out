@@ -1,3 +1,4 @@
+import { LIGHT_KIT_SIZE } from './balance';
 // Static game data: the kit list, food values and build recipes.
 
 export type KitCategory = 'Tools' | 'Fire and cooking' | 'Food getting' | 'Shelter' | 'Sleep' | 'Food' | 'Comfort';
@@ -59,6 +60,8 @@ const ITEMS: KitEntry[] = [
 export const KIT: KitItem[] = ITEMS.map((k) => ({ ...k, desc: `${k.pro} ${k.con}` }));
 
 export const KIT_SIZE = 10;
+/** How many kit items a run brings: 7 with the #117 light-pack twist, else KIT_SIZE. */
+export function kitSize(twist?: string | null): number { return twist === 'light' ? LIGHT_KIT_SIZE : KIT_SIZE; }
 export const ISSUED = ['Clothing layers', 'First-aid kit', 'Ferro rod', 'Headlamp', 'Satellite radio', 'Camera'];
 
 /**

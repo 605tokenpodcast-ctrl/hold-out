@@ -19,7 +19,7 @@ export function pace(g: Game): number { return g.has('shovel') ? B.QUINZHEE_SHOV
 
 /** Why you can't start one here, or null. */
 export function blocker(g: Game): string | null {
-  if (snowCover(g.day) < B.QUINZHEE_SNOW) return 'Needs deep snow';
+  if (snowCover(g.season) < B.QUINZHEE_SNOW) return 'Needs deep snow';
   if (g.s.structures.some((s) => s.type === 'campfire' && s.x === g.tx && s.y === g.ty)) return 'Not on top of your fire';
   return null;
 }

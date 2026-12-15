@@ -78,8 +78,8 @@ export function fireActions(g: Game, st: Structure): Action[] {
   }
   if (g.has('pot')) {
     const carried = g.count('lakewater') >= 1;
-    const byLake = (g.waterNear() !== null && !g.lakeFrozen()) || (g.creekNear() && iceState(g.day) !== 'solid') || g.iceHoleNear();
-    const snow = snowCover(g.day) > 0.2;
+    const byLake = (g.waterNear() !== null && !g.lakeFrozen()) || (g.creekNear() && iceState(g.season) !== 'solid') || g.iceHoleNear();
+    const snow = snowCover(g.season) > 0.2;
     // With no snow on the ground yet (autumn), the only water is the lake's (#24).
     const src = carried ? 'carried' : byLake ? 'lake' : snow ? 'snow' : 'lake';
     const label = src === 'carried' ? 'Boil the lake water you carried' : src === 'lake' ? 'Boil lake water (2 L)' : 'Melt and boil snow (2 L)';
@@ -112,8 +112,8 @@ export function fireActions(g: Game, st: Structure): Action[] {
   }
   // No pot: the frying pan boils a litre at a time, but can't carry water, so only by open water or on snow.
   else if (g.has('pan')) {
-    const byLake = (g.waterNear() !== null && !g.lakeFrozen()) || (g.creekNear() && iceState(g.day) !== 'solid') || g.iceHoleNear();
-    const snow = snowCover(g.day) > 0.2;
+    const byLake = (g.waterNear() !== null && !g.lakeFrozen()) || (g.creekNear() && iceState(g.season) !== 'solid') || g.iceHoleNear();
+    const snow = snowCover(g.season) > 0.2;
     const src = byLake ? 'lake' : snow ? 'snow' : null;
     const mins = Math.round(B.PAN_BOIL[src === 'snow' ? 1 : 0] * slow);
     out.push(g.act('boil', (src === 'snow' ? 'Melt and boil snow in your pan (1 L)' : 'Boil lake water in your pan (1 L)') + on, mins, 1.2, () => {

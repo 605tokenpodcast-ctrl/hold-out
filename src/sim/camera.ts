@@ -6,7 +6,8 @@ import { Tile } from './world';
 import type { Action } from './state';
 
 export interface Sighting { kind: SightKind; until: number }
-export interface Photo { day: number; minute: number; kind: SightKind; caption: string }
+/** `season`: the season day when a #117 hard winter ran it ahead of `day` (absent otherwise). */
+export interface Photo { day: number; minute: number; kind: SightKind; caption: string; season?: number }
 
 export type SightKind = 'moose' | 'loon' | 'eagle' | 'fox' | 'otter' | 'hare' | 'owl' | 'aurora';
 
@@ -34,8 +35,9 @@ export function sightings(g: Game) {
   const water = g.waterNear() !== null;
   const dusk = darkness(day, h) > 0.15;
   const pool: SightKind[] = [];
-  if (water) pool.push(...(day <= 20 ? ['loon', 'loon'] as SightKind[] : []), 'eagle', day >= 18 ? 'otter' : 'eagle');
-  if (t === Tile.Forest || t === Tile.Bog || t === Tile.Meadow) pool.push('moose', 'fox', ...(day >= 20 ? ['hare'] as SightKind[] : []), ...(dusk ? ['owl', 'owl'] as SightKind[] : []));
+  const sday = g.season; // #117: a hard winter sends the loons off early
+  if (water) pool.push(...(sday <= 20 ? ['loon', 'loon'] as SightKind[] : []), 'eagle', sday >= 18 ? 'otter' : 'eagle');
+  if (t === Tile.Forest || t === Tile.Bog || t === Tile.Meadow) pool.push('moose', 'fox', ...(sday >= 20 ? ['hare'] as SightKind[] : []), ...(dusk ? ['owl', 'owl'] as SightKind[] : []));
   if (!pool.length) pool.push('fox', 'eagle');
   const kind = pool[Math.floor(roll() * pool.length)];
   spot(g, kind, 25 + Math.floor(roll() * 20));
@@ -65,7 +67,7 @@ export function cameraActions(g: Game): Action[] {
     const photos = (s.photos ??= []);
     const fresh = !photos.some((p) => p.kind === sg.kind);
     s.film = film - 1;
-    photos.push({ day: g.day, minute: s.minute, kind: sg.kind, caption: SIGHTS[sg.kind].caption });
+    photos.push({ day: g.day, minute: s.minute, kind: sg.kind, caption: SIGHTS[sg.kind].caption, ...(g.season !== g.day ? { season: g.season } : {}) });
     s.sighting = null;
     const today = s.dayFlags.used.includes('photo');
     if (!today) s.dayFlags.used.push('photo');

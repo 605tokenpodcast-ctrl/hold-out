@@ -19,7 +19,7 @@ const ANYWHERE = 65535;
 
 /** Base chance of a fish per rod session for the season. */
 export function fishRate(g: Game): number {
-  const day = g.day;
+  const day = g.season; // the season's water: a hard winter (#117) freezes it early
   return B.FISH_RATE_BY_PHASE[day <= 10 ? 0 : day <= 21 ? 1 : day <= 30 ? 2 : 3] * WILD.lean(g);
 }
 
@@ -80,11 +80,12 @@ export function huntOdds(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow'
   const noisy = g.s.minute < (g.s.noiseUntil ?? 0);
   const quiet = noisy ? 0.5 : 1;
   const bow = weapon === 'bow';
-  const late = day >= B.LATE_GAME_DAY ? B.LATE_GAME : 1; // #37: deep winter thins the herds out, it doesn't empty the woods
+  const sday = g.season; // #117: a hard winter brings the animals' winter early
+  const late = sday >= B.LATE_GAME_DAY ? B.LATE_GAME : 1; // #37: deep winter thins the herds out, it doesn't empty the woods
   const big = bow ? (tracks ? B.BIG_GAME_TRACKS : B.BIG_GAME_NO_TRACKS) * time * weather * quiet * late : 0;
-  const winterBirds = day >= 26 ? 0.05 : 0;
+  const winterBirds = sday >= 26 ? 0.05 : 0;
   const small = ((bow ? B.SMALL_GAME_BOW : B.SMALL_GAME_SLING) + winterBirds) * Math.sqrt(time * weather * quiet);
-  const lean = WILD.lean(g); // #117 wild: a lean spell
+  const lean = WILD.lean(g) * g.gameLuck; // #117 wild: a lean spell; twist: a lean year
   return { big: big * lean, small: small * lean, tracks, light: dark ? 'too dark' : golden ? 'good light' : '', noisy };
 }
 
@@ -112,7 +113,7 @@ export function hunt(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : '
     return;
   }
   if (roll() < odds.small) {
-    const winter = day >= 26;
+    const winter = g.season >= 26;
     const k = g.dressed(winter ? 450 + 200 * roll() : 350 + 200 * roll());
     const bird = winter ? 'ptarmigan' : 'grouse';
     g.gain('meat_raw', k);
@@ -134,8 +135,8 @@ export function snareOdds(g: Game, st: Structure): number {
   const t = g.tileAt(st.x, st.y);
   const cover = t === Tile.Forest || t === Tile.Bog ? 1 : 0.75;
   const crowd = g.s.structures.filter((o) => o !== st && o.type === 'snare' && o.result !== 'lost' && Math.hypot(o.x - st.x, o.y - st.y) <= 3).length;
-  const winter = g.day >= 26 ? 1.15 : 1; // hare tracks in the snow show you the runs
-  return Math.min(0.75, B.SNARE_RATE * cover * winter * (st.baited ? B.SNARE_BAIT : 1) / (1 + B.SNARE_CROWD * crowd)) * WILD.lean(g);
+  const winter = g.season >= 26 ? 1.15 : 1; // hare tracks in the snow show you the runs
+  return Math.min(0.75, B.SNARE_RATE * cover * winter * (st.baited ? B.SNARE_BAIT : 1) / (1 + B.SNARE_CROWD * crowd)) * WILD.lean(g) * g.gameLuck;
 }
 
 export function snareActions(g: Game, st: Structure): Action[] {
@@ -171,7 +172,7 @@ export function snareActions(g: Game, st: Structure): Action[] {
       return;
     }
     if (roll() < p) {
-      const winter = g.day >= 26;
+      const winter = g.season >= 26;
       const big = roll() < 0.7;
       const name = big ? (winter ? 'snowshoe hare' : 'rabbit') : 'squirrel';
       const k = g.dressed(big ? (winter ? 1100 : 900) : 300);
@@ -193,14 +194,14 @@ export function snareActions(g: Game, st: Structure): Action[] {
   /** Net odds per fish roll: deep water fishes better; fouling cuts it until mended (issue #11). */
 export function netOdds(g: Game, st: Structure): number {
   const deep = g.tileAt(st.x, st.y) === Tile.Deep;
-  const iced = iceState(g.day) !== 'open' ? B.NET_UNDER_ICE : 1;
+  const iced = iceState(g.season) !== 'open' ? B.NET_UNDER_ICE : 1;
   return (deep ? B.NET_RATE_DEEP : B.NET_RATE_SHALLOW) * Math.max(B.NET_FOUL_FLOOR, 1 - B.NET_FOUL_PER_CHECK * (st.foul ?? 0)) * iced * WILD.lean(g);
 }
 
 /** Is the net locked in the ice? Once the lake has frozen over, only an open hole right above it lets you work it (#37). */
 export function netIced(g: Game): boolean {
-  const ice = iceState(g.day);
-  return ice === 'solid' || (ice === 'thin' && g.day > B.NET_THIN_ICE_LAST_DAY);
+  const ice = iceState(g.season);
+  return ice === 'solid' || (ice === 'thin' && g.season > B.NET_THIN_ICE_LAST_DAY);
 }
 export function netFrozen(g: Game, st: Structure): boolean {
   if (!netIced(g)) return false;
@@ -299,7 +300,7 @@ export function lookForTracks(g: Game, x: number, y: number) {
 
   /** Are there fresh big-game tracks in this chunk today (same for everyone on the seed)? */
 export function tracksIn(g: Game, chunk: number, day = g.day): boolean {
-  const density = B.TRACK_DENSITY * (day >= B.LATE_GAME_DAY ? B.LATE_GAME : 1);
+  const density = B.TRACK_DENSITY * (g.seasonOf(day) >= B.LATE_GAME_DAY ? B.LATE_GAME : 1);
   return hash2(hash2(g.s.seed, 0x7a11c), chunk * 64 + Math.floor(day / 2)) / 4294967296 < density;
 }
 
@@ -322,7 +323,7 @@ export function bearSmell(g: Game, cc = g.s.carcass): number {
  * night found it (scavengers may have just finished it).
  */
 export function bearDrawn(g: Game, cc = g.s.carcass): boolean {
-  if (g.day >= 26) return false;
+  if (g.season >= 26) return false; // denned up (a hard winter, #117, sends it early)
   const cache = g.s.structures.some((st) => st.type === 'cache' && st.built && Math.hypot(st.x + 0.5 - g.s.x, st.y + 0.5 - g.s.y) <= B.CACHE_REACH);
   return bearSmell(g, cc) > 700 && !cache && !musicTonight(g);
 }
@@ -346,10 +347,11 @@ export function nightEvents(g: Game) {
   // Scavengers work on a kill left in the woods.
   const cc = g.s.carcass;
   if (cc) {
-    const take = day >= 28 ? 0.4 : 0.25;
+    const wolves = g.seasonOf(day) >= 28;
+    const take = wolves ? 0.4 : 0.25;
     cc.kcal = Math.floor(cc.kcal * (1 - take));
     if (cc.kcal < 500) { g.s.carcass = null; g.log(`Scavengers finished off what was left of the ${cc.kind}.`, 'warn'); }
-    else g.log(`${day >= 28 ? 'Wolves' : 'Scavengers'} worked on the ${cc.kind} in the night. About ${num(cc.kcal)} calories are left out there.`, 'warn');
+    else g.log(`${wolves ? 'Wolves' : 'Scavengers'} worked on the ${cc.kind} in the night. About ${num(cc.kcal)} calories are left out there.`, 'warn');
     g.onStructures?.();
   }
   // #117 wild: on the bold bear's (or the wolves') night every camp gets a visit.

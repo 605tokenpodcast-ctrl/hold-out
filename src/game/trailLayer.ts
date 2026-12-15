@@ -6,6 +6,7 @@
 import Phaser from 'phaser';
 import { OBJ_ART } from './art/sprites';
 import { FillClock, printAlpha, loadTrail, saveTrail, TRAIL_CAP, type TrailPoint } from './trail';
+import type { Sky } from '../sim/climate';
 
 const BLOCK = 128; // world px (8 tiles)
 const SHOW_MAX = 900;
@@ -20,7 +21,7 @@ export class TrailLayer {
   private unsaved = 0;
   private lastSave = 0;
 
-  constructor(private scene: Phaser.Scene, seed: number, private run: string, now: number, wild = false) {
+  constructor(private scene: Phaser.Scene, seed: number, private run: string, now: number, wild: Sky = false) {
     this.clock = new FillClock(seed, wild);
     // #98: each run keeps its own trail, so switching runs on one device doesn't wipe it.
     let pts: TrailPoint[] = [];

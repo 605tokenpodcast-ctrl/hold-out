@@ -1,5 +1,6 @@
 import type { GameState } from '../sim/game';
-import type { Input } from '../sim/state';
+import { isTwist, type Input, type Twist } from '../sim/state';
+import { kitSize } from '../sim/data';
 import { Backend, RunLog, serverSave, ChallengeInfo, ChallengeMode, EventKind, EventRow, PlayerRow, Report, decideWinners, rewindAt, DEADLINE_REASON, freeSlot, makeCode, challengeSeed, MAX_PLAYERS, CHALLENGE_DAYS } from './backend';
 
 /**
@@ -33,16 +34,17 @@ export class LocalBackend implements Backend {
 
   async userId() { const db = this.load(); this.store(db); return db.uid; }
 
-  async createChallenge(name: string, startsAt: number, blind: boolean, mode: ChallengeMode = 'standard') {
+  async createChallenge(name: string, startsAt: number, blind: boolean, mode: ChallengeMode = 'standard', twist: Twist | null = null) {
     const db = this.load();
     const code = makeCode();
-    const c: ChallengeInfo = { code, name, seedText: challengeSeed(code), startsAt, endsAt: startsAt + CHALLENGE_DAYS * 86400000, hostId: db.uid, blind, mode };
+    const c: ChallengeInfo = { code, name, seedText: challengeSeed(code), startsAt, endsAt: startsAt + CHALLENGE_DAYS * 86400000, hostId: db.uid, blind, mode, ...(isTwist(twist) ? { twist } : {}) };
     db.challenges[code] = c;
     this.store(db);
     return c;
   }
   async getChallenge(code: string) { const c = this.load().challenges[code]; return c ? { ...c, mode: c.mode ?? 'standard' } : null; }
   async wildReady() { return true; }
+  async twistReady() { return true; }
 
   async join(code: string, name: string) {
     const db = this.load();
@@ -95,7 +97,8 @@ export class LocalBackend implements Backend {
     const me = db.players[code]?.find((p) => p.userId === db.uid);
     if (!me) throw new Error('You are not in this challenge');
     // Same limits as record_inputs on the server (issue #17).
-    if (kit.length !== 10 || new Set(kit).size !== 10) throw new Error('Bad kit');
+    const want = kitSize(db.challenges[code]?.twist);
+    if (kit.length !== want || new Set(kit).size !== want) throw new Error('Bad kit');
     if (start > (me.inputs?.length ?? 0)) throw new Error('Gap in the log');
     const back = rewindAt(me.inputs ?? [], start, data);
     if (back !== null) throw new Error(`Rewind refused: input ${back} differs from the log already sent`);

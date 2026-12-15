@@ -73,8 +73,8 @@ export function checkRun(backend: Backend, info: ChallengeInfo, p: PlayerRow, on
       try {
         const log = await backend.runLog(info.code, p.userId);
         if (log) {
-          // The rules come from the challenge row (#117: its mode too), never from the player's own save.
-          const setup: RunSetup = { seedText: info.seedText, slot: p.slot, kit: log.kit, name: p.name, challenge: info.code, opened: info.startsAt, mode: info.mode };
+          // The rules come from the challenge row (#117: its mode and twist too), never from the player's own save.
+          const setup: RunSetup = { seedText: info.seedText, slot: p.slot, kit: log.kit, name: p.name, challenge: info.code, opened: info.startsAt, mode: info.mode, ...(info.twist ? { twist: info.twist } : {}) };
           result = await run(k, setup, log.inputs, { status: p.status, survivedMin: p.survivedMin, weightLost: p.weightLost });
         }
       } catch { busy.delete(k); return; } // offline: try again next time

@@ -1,7 +1,7 @@
 import { Game } from './game';
-import { newGame, type ExitKind, type GameState, type Input } from './state';
-import { KIT, KIT_SIZE } from './data';
-import { SERVED_UNTIL, SIM_VERSION, WILD_SINCE } from './version';
+import { newGame, isTwist, type ExitKind, type GameState, type Input, type Twist } from './state';
+import { KIT, kitSize } from './data';
+import { SERVED_UNTIL, SIM_VERSION, WILD_SINCE, TWIST_SINCE } from './version';
 
 export interface RunSetup {
   seedText: string;
@@ -13,6 +13,8 @@ export interface RunSetup {
   opened?: number;
   /** #117: the challenge's rules, read from the challenge row by whoever checks the run (absent = standard). */
   mode?: 'standard' | 'wild';
+  /** #117 twist, from the challenge row like mode (absent = none). */
+  twist?: Twist;
 }
 
 export interface ReplayResult {
@@ -24,16 +26,17 @@ export interface ReplayResult {
 
 /** What a run was started with, read from its save. */
 export function setupOf(s: GameState): RunSetup {
-  return { seedText: s.seedText, slot: s.slot, kit: [...s.kit], name: s.name, challenge: s.challenge, ...(s.mode === 'wild' ? { mode: s.mode } : {}) };
+  return { seedText: s.seedText, slot: s.slot, kit: [...s.kit], name: s.name, challenge: s.challenge, ...(s.mode === 'wild' ? { mode: s.mode } : {}), ...(isTwist(s.twist) ? { twist: s.twist } : {}) };
 }
 
 /** Fastest tile changes per game minute: 3.2 tiles/s at 1.4 game min/s, and a diagonal crosses an x and a y edge separately (3.2·√2/1.4 ≈ 3.23), plus margin. */
 const TILES_PER_MIN = 3.5;
 const STEP_SLACK = 4, STEP_BANK = 8;
 
-/** Is this a kit the game would let you pick: exactly KIT_SIZE different items from the list? */
-export function validKit(kit: readonly string[]): boolean {
-  return kit.length === KIT_SIZE && new Set(kit).size === KIT_SIZE && kit.every((k) => KIT.some((i) => i.id === k));
+/** Is this a kit the game would let you pick: exactly KIT_SIZE different items from the list (7 with a light pack, #117)? */
+export function validKit(kit: readonly string[], twist?: Twist): boolean {
+  const n = kitSize(twist);
+  return kit.length === n && new Set(kit).size === n && kit.every((k) => KIT.some((i) => i.id === k));
 }
 
 /**
@@ -42,11 +45,11 @@ export function validKit(kit: readonly string[]): boolean {
  * by hand, or a client that skipped the rules, ends up somewhere else (or fails to replay).
  */
 export function replay(setup: RunSetup, inputs: readonly Input[]): ReplayResult {
-  const st = newGame(setup.seedText, setup.slot, setup.kit, setup.name, setup.challenge ? setup.mode : undefined);
+  const st = newGame(setup.seedText, setup.slot, setup.kit, setup.name, setup.challenge ? setup.mode : undefined, setup.challenge ? setup.twist : undefined);
   if (setup.challenge) st.challenge = setup.challenge;
   st.inputs = [];
   const g = new Game(st);
-  if (!validKit(setup.kit)) return { game: g, failedAt: 0, why: 'not a kit the game allows' };
+  if (!validKit(setup.kit, st.twist)) return { game: g, failedAt: 0, why: 'not a kit the game allows' };
   // The run starts at the drop point and moves one walkable tile at a time, no faster than walking (issue #17).
   let tx = Math.floor(st.x), ty = Math.floor(st.y), steps = STEP_SLACK;
   const here = (x: number, y: number) => Math.floor(x) === tx && Math.floor(y) === ty;
@@ -189,6 +192,8 @@ export function judge(setup: RunSetup, inputs: readonly Input[], claim: Claim, r
   if (vs.some((v) => !Number.isInteger(v) || v < 1)) return { verdict: 'bad', why: 'unreadable rules version' };
   // #121: a wild challenge's run on rules from before wild existed never met its bad luck.
   if (setup.mode === 'wild' && vs.some((v) => v < WILD_SINCE)) return { verdict: 'bad', why: `wild challenges began with rules v${WILD_SINCE}` };
+  // ... and the same for a challenge twist: an older game played it without one.
+  if (setup.twist && vs.some((v) => v < TWIST_SINCE)) return { verdict: 'bad', why: `challenge twists began with rules v${TWIST_SINCE}` };
   const other = vs.filter((v) => v !== rules.version);
   if (other.length) {
     // Older rules only excuse a run in a challenge that opened while the game still handed them out (#21).

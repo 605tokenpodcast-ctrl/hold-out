@@ -56,7 +56,7 @@ export function glareStep(g: Game, sleeping: boolean) {
     if (s.snowBlindMin === 0) g.log('Your eyes have stopped burning, and the world has its edges back.', 'good');
     return;
   }
-  if (sleeping || g.climate.weather !== 'clear' || snowCover(g.day) < B.GLARE_SNOW || darkness(g.day, g.hour) > 0.3 || g.shelterHere()) return;
+  if (sleeping || g.climate.weather !== 'clear' || snowCover(g.season) < B.GLARE_SNOW || darkness(g.day, g.hour) > 0.3 || g.shelterHere()) return;
   const ground = B.GLARE_GROUND[g.tileAt(g.tx, g.ty)] ?? 1;
   s.glare = (s.glare ?? 0) + ground * (g.count('goggles') > 0 ? B.GLARE_GOGGLES : 1);
   if (s.glare >= B.GLARE_BLIND) {
@@ -115,7 +115,7 @@ export function fellThrough(g: Game) {
 
 /**
  * Overflow on this lake tile now: on solid ice under deep enough snow, the same few patches for the
- * whole winter (fixed by the seed). Pure: the renderer draws them as darker, sunken snow.
+ * whole winter (fixed by the seed). Pure: the renderer draws them as darker, sunken snow. `day` is the season day (Game.season).
  */
 export function overflowAt(seed: number, tile: Tile, x: number, y: number, day: number): boolean {
   if (tile !== Tile.Water && tile !== Tile.Deep) return false;
@@ -124,7 +124,7 @@ export function overflowAt(seed: number, tile: Tile, x: number, y: number, day: 
 }
 
 export function steppedOverflow(g: Game, x: number, y: number) {
-  if (!overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.day)) return;
+  if (!overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season)) return;
   const v = g.s.survivor;
   const shoes = g.count('snowshoes') > 0;
   v.wetness = Math.min(100, v.wetness + B.OVERFLOW_WET * (shoes ? 0.5 : 1));
@@ -157,7 +157,7 @@ export function sprayOff(g: Game, bear: boolean): boolean {
 
 /** Your step packs the snow on this tile a little more. */
 export function packTrail(g: Game, x: number, y: number) {
-  if (snowCover(g.day) < B.TRAIL_SNOW) return;
+  if (snowCover(g.season) < B.TRAIL_SNOW) return;
   const t = (g.s.trail ??= {});
   const k = g.idx(x, y);
   t[k] = Math.min(B.TRAIL_MAX, (t[k] ?? 0) + 1);
@@ -182,7 +182,7 @@ export function trailNewDay(g: Game, weather: string) {
 
 /** How hard walking is here: breaking trail through deep unpacked snow is hard work. */
 export function walkEffort(g: Game): number {
-  if (snowCover(g.day) < B.TRAIL_DEEP || packed(g, g.tx, g.ty)) return 1.5;
+  if (snowCover(g.season) < B.TRAIL_DEEP || packed(g, g.tx, g.ty)) return 1.5;
   const t = g.tileAt(g.tx, g.ty);
   if (t === Tile.Creek) return 1.5;
   return g.count('snowshoes') > 0 ? 1.9 : B.TRAIL_BREAK_EFFORT;

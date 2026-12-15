@@ -71,7 +71,7 @@ export class Songbirds {
     const g = this.g, s = g.s;
     const noisy = s.minute < (s.noiseUntil ?? 0);
     if (noisy) this.nextReturn = this.clock + rnd(...RETURN_GAP);
-    const want = perchedWant(dayOf(s.minute), dark, g.climate.weather, noisy);
+    const want = perchedWant(g.seasonOf(dayOf(s.minute)), dark, g.climate.weather, noisy);
     // Birds whose tree is gone, or that you've walked well away from, slip off.
     for (const b of this.birds) {
       if (b.mode !== 'on' && b.mode !== 'in') continue;
@@ -137,7 +137,7 @@ export class Songbirds {
     for (const b of this.birds) if (b.mode !== 'flush') { b.wait = rnd(0, 0.15); go(b); }
     const trees = this.treesNear(FLUSH_REACH);
     if (!trees.length) return;
-    const n = Math.min(flushCount(dayOf(s.minute), dark, Math.random()), BIRD_CAP - this.birds.length);
+    const n = Math.min(flushCount(this.g.seasonOf(dayOf(s.minute)), dark, Math.random()), BIRD_CAP - this.birds.length);
     let cx = 0, cy = 0, up = 0;
     for (let i = 0; i < n; i++) {
       const at = this.crown(trees[Math.floor(Math.random() * trees.length)]);

@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { Game, GameState, LogEntry, Action, newGame, STOMACH_MAX, START_MINUTE, migrateSave, FOG_CHUNK } from '../sim/game';
 import type { Structure } from '../sim/state';
-import { KIT, KIT_SIZE, ISSUED, RESOURCES, KitCategory, SHELTER_TYPES, recipe, StructureType } from '../sim/data';
+import { KIT, kitSize, ISSUED, RESOURCES, KitCategory, SHELTER_TYPES, recipe, StructureType } from '../sim/data';
 import { SHELTER_SHORT } from '../sim/camp';
 import { dayOf, hourOf, phaseOf, iceState, snowCover, darkness } from '../sim/climate';
 import { stampVersion } from '../sim/replay';
@@ -12,7 +12,7 @@ import { view, setSharp } from '../game/textures';
 import { dragToWorld } from '../game/view';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
 import { getBackend } from '../net';
-import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinners, rank, practiceSeed, shownCode, lobbyClaim, pickSave, withMode, type ChallengeMode } from '../net/backend';
+import { ChallengeInfo, PlayerRow, MAX_PLAYERS, decideWinners, rank, practiceSeed, shownCode, lobbyClaim, pickSave, withMode, TWIST_INFO, type ChallengeMode, type Twist } from '../net/backend';
 import { albumHtml, paintAlbum } from './photos';
 import { sound } from './sound';
 import { drawEndCard, shareCard, type CardExtras } from './endcard';
@@ -264,11 +264,15 @@ export class Ui {
     this.root.innerHTML = '';
     const chosen = new Set<string>();
     const cats = [...new Set(KIT.map((k) => k.category))] as KitCategory[];
+    // #117 light-pack twist: 7 items, and the recommended kits are their 7-item versions.
+    const light = online?.info.twist === 'light';
+    const size = kitSize(online?.info.twist);
+    const itemsOf = (k: (typeof STYLE_KITS)[number]) => (light ? k.light : k.items);
     const t = el(`
       <div class="screen kit">
         <div class="kit-card">
-          <h2>Pack your 10 items</h2>
-          <p>You always get: ${ISSUED.join(', ')}. Choose ${KIT_SIZE} more. Choose carefully: this is all you will have.</p>
+          <h2>Pack your ${size} items</h2>
+          <p>You always get: ${ISSUED.join(', ')}. Choose ${size} more. Choose carefully: this is all you will have.${light ? ' <b>Light pack:</b> everyone in this challenge brings 7.' : ''}</p>
           <div class="kit-tools"><button id="kback">Back</button><button id="kclear">Clear</button></div>
           <div class="kit-styles"><span class="small">Recommended kits:</span>${STYLE_KITS.map((k, i) => `<button ${i === 0 ? 'id="kpreset" ' : ''}data-style="${k.id}">${esc(k.name)}</button>`).join('')}</div>
           <p id="kit-how" class="small" hidden></p>
@@ -277,7 +281,7 @@ export class Ui {
               <label class="kit-item" title="${esc(k.desc)}"><input type="checkbox" value="${k.id}"><span class="nm">${esc(k.name)}</span><span class="ds"><span class="pro">${esc(k.pro)}</span><span class="con">${esc(k.con)}</span></span></label>`).join('')}</div>`).join('')}
           </div>
           <div class="kit-foot">
-            <div class="kit-sum"><span id="kit-count">0 / ${KIT_SIZE}</span> <span id="kit-picked" class="small"></span><div id="kit-warn" class="warnc small"></div></div>
+            <div class="kit-sum"><span id="kit-count">0 / ${size}</span> <span id="kit-picked" class="small"></span><div id="kit-warn" class="warnc small"></div></div>
             <span class="small">${online ? `<b>${esc(online.info.name)}</b>` : `Practice code <b>${esc(code)}</b>`}, drop point ${slot + 1}</span>
             <button class="big" id="go" disabled>Fly in</button>
           </div>
@@ -289,28 +293,28 @@ export class Ui {
     const styles = [...t.querySelectorAll<HTMLButtonElement>('.kit-styles button')];
     const sync = () => {
       // A style chip stays lit, with its how-to line, while the picks still match it.
-      const match = STYLE_KITS.find((k) => k.items.length === chosen.size && k.items.every((id) => chosen.has(id)));
+      const match = STYLE_KITS.find((k) => itemsOf(k).length === chosen.size && itemsOf(k).every((id) => chosen.has(id)));
       for (const b of styles) b.classList.toggle('on', b.dataset.style === match?.id);
       how.hidden = !match;
       how.innerHTML = match ? `<b>${esc(match.name)}:</b> ${esc(match.how)}` : '';
-      $('#kit-count', t).textContent = `${chosen.size} / ${KIT_SIZE}`;
+      $('#kit-count', t).textContent = `${chosen.size} / ${size}`;
       $('#kit-picked', t).textContent = [...chosen].map((id) => KIT.find((k) => k.id === id)!.name).join(', ');
       const warns = match ? [] : OVERLAPS.filter((o) => o.ids.filter((id) => chosen.has(id)).length > 1).map((o) => o.note); // a style kit's line already says why
       $('#kit-warn', t).textContent = warns.join(' ');
       for (const b of boxes) b.checked = chosen.has(b.value);
-      ($('#go', t) as HTMLButtonElement).disabled = chosen.size !== KIT_SIZE;
-      for (const b of boxes) b.disabled = !b.checked && chosen.size >= KIT_SIZE;
+      ($('#go', t) as HTMLButtonElement).disabled = chosen.size !== size;
+      for (const b of boxes) b.disabled = !b.checked && chosen.size >= size;
     };
     for (const b of boxes) b.addEventListener('change', () => { if (b.checked) chosen.add(b.value); else chosen.delete(b.value); sync(); });
     $('#kback', t).addEventListener('click', () => (online ? this.showLobby(online.info.code) : this.showTitle()));
     for (const b of styles) b.addEventListener('click', () => {
       const k = STYLE_KITS.find((x) => x.id === b.dataset.style)!;
-      chosen.clear(); for (const id of k.items) chosen.add(id); sync();
+      chosen.clear(); for (const id of itemsOf(k)) chosen.add(id); sync();
     });
     $('#kclear', t).addEventListener('click', () => { chosen.clear(); sync(); });
     $('#go', t).addEventListener('click', () => {
       if (online) {
-        const st = newGame(online.info.seedText, slot, [...chosen], online.me.name, online.info.mode);
+        const st = newGame(online.info.seedText, slot, [...chosen], online.me.name, online.info.mode, online.info.twist);
         st.challenge = online.info.code;
         this.start(st, online);
       } else {
@@ -339,6 +343,11 @@ export class Ui {
             <label class="check"><input type="radio" name="cmode" value="standard" checked> <span><b>Standard:</b> skill decides. Nothing can end your run unless you let it.</span></label>
             <label class="check"><input type="radio" name="cmode" value="wild"> <span><b>Wild:</b> bad luck can end a run. The same storms and animals hit everyone, and now and then something goes wrong that wasn't your fault.</span></label>
           </fieldset>
+          <fieldset class="cmode" id="ctwist" hidden>
+            <legend>Add a twist?</legend>
+            <label class="check"><input type="radio" name="ctwist" value="" checked> <span><b>No twist</b></span></label>
+            ${(Object.entries(TWIST_INFO) as [Twist, { name: string; what: string }][]).map(([id, w]) => `<label class="check"><input type="radio" name="ctwist" value="${id}"> <span><b>${esc(w.name)}:</b> ${esc(w.what)}</span></label>`).join('')}
+          </fieldset>
           <p class="small">The challenge lasts one real week. When it ends, anyone still out there is evacuated, and whoever survived the most days wins (a tie goes to less weight lost). Play as much or as little as you like each day. Up to ${MAX_PLAYERS} players can join.</p>
           <p class="err" id="cerr"></p>
           <div class="row2"><button id="back">Back</button><button class="big" id="cgo">Create</button></div>
@@ -347,6 +356,7 @@ export class Ui {
     this.root.appendChild(t);
     // #117: offer Wild once the server can store it (a missing database column hides it, so creating still works).
     void b.wildReady().then((ok) => { if (ok) ($('#cmode', t) as HTMLElement).hidden = false; });
+    void b.twistReady().then((ok) => { if (ok) ($('#ctwist', t) as HTMLElement).hidden = false; });
     $('#back', t).addEventListener('click', () => this.showTitle());
     $('#cgo', t).addEventListener('click', async () => {
       const btn = $('#cgo', t) as HTMLButtonElement;
@@ -356,7 +366,9 @@ export class Ui {
         const start = new Date(($('#cstart', t) as HTMLInputElement).value).getTime() || Date.now();
         const picked = t.querySelector<HTMLInputElement>('input[name=cmode]:checked');
         const mode: ChallengeMode = picked?.value === 'wild' && !($('#cmode', t) as HTMLElement).hidden ? 'wild' : 'standard';
-        const info = await b.createChallenge(name, Math.max(start, Date.now() - 60000), ($('#cblind', t) as HTMLInputElement).checked, mode);
+        const tw = t.querySelector<HTMLInputElement>('input[name=ctwist]:checked')?.value;
+        const twist = tw && tw in TWIST_INFO && !($('#ctwist', t) as HTMLElement).hidden ? tw as Twist : null;
+        const info = await b.createChallenge(name, Math.max(start, Date.now() - 60000), ($('#cblind', t) as HTMLInputElement).checked, mode, twist);
         history.replaceState(null, '', shareLink(info.code));
         this.showLobby(info.code);
       } catch (e) {
@@ -439,7 +451,7 @@ export class Ui {
       const run = await b.myRun(code).catch(() => null);
       if (!run && !local) { $('#lerr', t).textContent = 'Could not reach the server. Check your connection and try again.'; return; }
       let save: GameState | null;
-      try { save = run ? pickSave(local, migrateSave(run.save), run.log, ci.mode) : withMode(local, ci.mode); }
+      try { save = run ? pickSave(local, migrateSave(run.save), run.log, ci.mode, ci.twist) : withMode(local, ci.mode, ci.twist); }
       catch (e) { $('#lerr', t).textContent = (e as Error).message; return; } // can't catch up here (#27)
       if (save && save !== local) writeSave(save);
       if (save) this.start(save, { info: ci, me: m });
@@ -639,7 +651,7 @@ export class Ui {
     sb.textContent = inside ? `⛺ In your ${nb(inside.type)}${SHOW_VITALS ? ` · +${g.shelterWarmth(inside)}°` : ''}${g.fireInside(inside) ? ' · 🔥 fire inside' : ''}`
       : nearShelter ? `⛺ Outside your ${nb(nearShelter.type)}` : '';
     if (nearShelter) $('#camp').textContent = '';
-    $('#phase').textContent = seasonLine(phaseOf(g.day), iceState(g.day), 22 - g.day);
+    $('#phase').textContent = seasonLine(phaseOf(g.season), iceState(g.season), 22 - g.season);
     // #84: a line now and then about how you feel, when something gets worse. Words only, never the sim log.
     if (!s.exit) {
       const fl = this.flavour ??= flavourStart(g);
@@ -720,8 +732,8 @@ export class Ui {
     const g = this.game;
     if (!cv || !g || cv.classList.contains('hidden')) return;
     const ctx = cv.getContext('2d')!;
-    const ice = iceState(g.day), snow = snowCover(g.day) > 0.5;
-    const season = g.day < 4 ? 0 : g.day < 12 ? 1 : 2; // meadows: green, gold, then straw (#73)
+    const ice = iceState(g.season), snow = snowCover(g.season) > 0.5;
+    const season = g.season < 4 ? 0 : g.season < 12 ? 1 : 2; // meadows: green, gold, then straw (#73)
     const look = `${g.s.seed}-${ice}-${snow}-${season}`;
     if (look !== this.miniLook || !this.miniBase) {
       this.miniLook = look;

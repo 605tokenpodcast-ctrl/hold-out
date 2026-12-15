@@ -323,8 +323,8 @@ export class Critters {
     const g = this.g, s = g.s, day = g.day;
     const ccx = Math.floor(s.x / FOG_CHUNK), ccy = Math.floor(s.y / FOG_CHUNK);
     const raid = this.raid();
-    const snow = snowCover(day);
-    const deep = snow > 0.25, winter = day >= 26;
+    const snow = snowCover(g.season);
+    const deep = snow > 0.25, winter = g.season >= 26;
     // #100: a raider's tracks and scat round what it found, a fresh round of tracks each night it comes.
     const rd = s.raider;
     const rkey = rd ? `r${rd.kind}${rd.foundDay}:${rd.x},${rd.y}:${Math.min(3, day - rd.foundDay + 1)}` : '';

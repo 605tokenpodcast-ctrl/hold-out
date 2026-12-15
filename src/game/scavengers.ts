@@ -77,7 +77,7 @@ export class CampRobbers {
     this.ravenWant = r.ravens ? 1 : 0;
     // Prints round the kill once scavengers have been at it.
     const cc = s.carcass;
-    const snow = snowCover(g.day) > 0.25;
+    const snow = snowCover(g.season) > 0.25;
     const key = cc && scavenged(g) ? `${cc.x},${cc.y},${snow ? 1 : 0}` : '';
     if (key !== this.printKey) {
       this.printKey = key;

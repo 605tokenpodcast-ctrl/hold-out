@@ -93,7 +93,7 @@ export function felled(g: Game) {
 /** On a new tile: on a bad day, the first step on rock or deep snow goes wrong. */
 export function stepped(g: Game, t: Tile) {
   if (!g.wild || g.s.exit || g.day < B.WILD_FROM_DAY) return;
-  if (!(t === Tile.Rock || (t !== Tile.Bog && snowCover(g.day) > 0.5))) return;
+  if (!(t === Tile.Rock || (t !== Tile.Bog && snowCover(g.season) > 0.5))) return;
   if (personalRoll(g.s.seed, g.s.slot, 'fall', g.day) >= B.WILD_BROKEN_LEG) return;
   g.log('Your foot goes out from under you, and there is a sickening crack as you land.', 'bad');
   g.leave('evac', 'Emergency evacuation: you fell hard and something in your leg snapped. You hit the SOS button.');

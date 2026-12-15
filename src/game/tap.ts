@@ -179,7 +179,7 @@ export function tapSees(g: Game, see: (x: number, y: number) => boolean): (x: nu
  * tap's). `wade` lifts the creek rule, to tell "you'd have to wade" from "no way there".
  */
 export function tapWalk(g: Game, wade = false, see?: (x: number, y: number) => boolean): (x: number, y: number) => boolean {
-  const thin = iceState(g.day) === 'thin', frozen = g.lakeFrozen();
+  const thin = iceState(g.season) === 'thin', frozen = g.lakeFrozen();
   return (x, y) => {
     if (!g.canWalk(x, y) || !(g.isExplored(x, y) || see?.(x, y))) return false;
     const t = g.tileAt(x, y);

@@ -55,6 +55,7 @@ export type Amb =
   | 'pop' | 'lap' | 'gull' | 'plop' | 'drip';
 
 export interface AmbIn {
+  /** The season day (Game.season: a #117 hard winter runs it early). */
   day: number;
   hour: number;
   /** 0 day .. 1 night (climate darkness). */

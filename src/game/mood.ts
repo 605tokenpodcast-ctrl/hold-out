@@ -24,9 +24,9 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const q = (v: number, step = 0.01) => Math.round(v / step) * step;
 
 /** The look of a moment: `dark` is the sky's darkness 0..1 (climate.darkness); `cheer` 0..1 (cheerOf). */
-export function moodOf(day: number, hour: number, weather: Weather, dark: number, cheer = 0): Mood {
-  // Season: rich, warm late fall (snow 0) to a thin, blue deep winter (snow 1).
-  const w = snowCover(day);
+export function moodOf(day: number, hour: number, weather: Weather, dark: number, cheer = 0, season = day): Mood {
+  // Season (by the season day, Game.season): rich, warm late fall (snow 0) to a thin, blue deep winter (snow 1).
+  const w = snowCover(season);
   let sat = lerp(1.08, 0.86, w), r = lerp(1.02, 0.96, w), g = 1, b = lerp(0.97, 1.05, w), con = lerp(1.02, 1.05, w), lift = 0;
   // Golden hour: warm highlights and a little more colour (muted under cloud).
   const cloud = weather === 'clear' || weather === 'wind' ? 0 : weather === 'blizzard' ? 1 : 0.7;

@@ -1,5 +1,5 @@
 import { Game, newGame, Action } from '../src/sim/game';
-import type { Structure } from '../src/sim/state';
+import type { Structure, Twist } from '../src/sim/state';
 import { WorldObject } from '../src/sim/world';
 import { iceState } from '../src/sim/climate';
 import { remedyWait } from '../src/sim/medical';
@@ -34,7 +34,7 @@ export function walker(g: Game) {
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
         const nx = x + dx, ny = y + dy, k = key(nx, ny);
         // A sensible player keeps off thin ice unless that's where they're going.
-        const thin = iceState(g.day) === 'thin' && g.tileAt(nx, ny) <= 1 && !(nx === tx && ny === ty);
+        const thin = iceState(g.season) === 'thin' && g.tileAt(nx, ny) <= 1 && !(nx === tx && ny === ty);
         if (Math.abs(nx - fx) > R || Math.abs(ny - fy) > R || prev.has(k) || !g.canWalk(nx, ny) || thin) continue;
         prev.set(k, key(x, y));
         if (nx === tx && ny === ty) {
@@ -64,10 +64,10 @@ export function walker(g: Game) {
   };
 }
 
-/** `mode`: 'wild' plays it as a run in a #117 wild challenge (code 'w-' + seed). */
-export function playBot(seed: string, slot: number, kit: string[], maxDays = 90, strategy: Strategy = 'fisher', startDelay = 0, mode?: 'wild') {
-  const st = newGame(seed, slot, kit, 'You', mode);
-  if (mode) st.challenge = 'w-' + seed;
+/** `mode`: 'wild' plays it as a run in a #117 wild challenge (code 'w-' + seed); `twist` in a challenge with that twist. */
+export function playBot(seed: string, slot: number, kit: string[], maxDays = 90, strategy: Strategy = 'fisher', startDelay = 0, mode?: 'wild', twist?: Twist) {
+  const st = newGame(seed, slot, kit, 'You', mode, twist);
+  if (mode || twist) st.challenge = 'w-' + seed;
   const g = new Game(st);
   const drop = { x: g.s.x, y: g.s.y };
   const home = { x: g.s.x, y: g.s.y };
@@ -339,7 +339,7 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
     // Check the gill net once a day, and mend it when it fouls.
     const net = built('gillnet');
     // Under solid ice (#37): chop a hole right above the net, then work it through that.
-    if (net && g.netFrozen(net) && iceState(g.day) === 'solid' && (g.has('axe') || g.has('hatchet')) && h >= 8 && h < 16 && netTried !== g.day) {
+    if (net && g.netFrozen(net) && iceState(g.season) === 'solid' && (g.has('axe') || g.has('hatchet')) && h >= 8 && h < 16 && netTried !== g.day) {
       netTried = g.day;
       if (goTo(net.x + 0.5, net.y + 0.5)) (find('icehole') ?? find('rechip'))?.run();
       goHome();
@@ -365,7 +365,7 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
       else { if (build('cabin')) continue; noRoom.add('cabin'); }
     }
     // Deep winter (#37): keep up to three tip-ups on their own holes beside camp, and check them between other jobs.
-    if (iceState(g.day) === 'solid' && (g.has('axe') || g.has('hatchet')) && g.has('line') && v.core >= 96.5) {
+    if (iceState(g.season) === 'solid' && (g.has('axe') || g.has('hatchet')) && g.has('line') && v.core >= 96.5) {
       const tips = g.s.structures.filter((st) => st.type === 'tipup');
       const due = tips.find((st) => g.tipupFlag(st) || g.s.minute - st.lastCheck > 300);
       if (due && goTo(due.x + 0.5, due.y + 0.5)) {

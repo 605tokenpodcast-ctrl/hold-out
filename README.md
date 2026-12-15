@@ -81,6 +81,13 @@ A challenge lasts one real week, and nothing counts after the deadline. Everyone
 
 A host picks **Standard** or **Wild** when making a challenge. Wild adds bad luck that isn't your fault: everyone meets the same storms, cold snap, lean spell, bold bear and wolf night on the same days (with signs the day before), and now and then a rare personal misfortune (appendicitis, a falling limb, a septic wound, a bad fall) ends a run. Standard runs never see any of it.
 
+The host can also add a **twist**, the same for everyone in the challenge and shown on the board:
+- **Hard winter**: the season runs a week early (`HARD_LEAD`). The cold, the storms, snow cover, the ice, and the animals' winter (bears denning, wolves at kills, the lean late season) all come sooner; daylight and the day count don't change. Everything seasonal reads `Game.season` (the day plus the lead), not `Game.day`.
+- **Lean year**: hunts, snares, the beaver and the moose call land `LEAN_YEAR` as often (`Game.gameLuck`). Fish and nets are as usual.
+- **Light pack**: 7 kit items instead of 10 (`kitSize()`); each recommended kit has a 7-item version (`light` in `src/ui/kits.ts`), and `record_inputs` checks the count.
+
+Like the mode, the twist comes only from the challenge row (`withMode`, the replay check), and practice runs never have one. Bot surveys at rules v21 (8 seeds; careful players with 2 drops each): hard winter costs about 4 days (careful 73.5, careless 45.5), a lean year about 3 for careful hunters and trappers and nothing for fishers (careful 74.7, careless 49.1), and a light pack about 12 for careful players and 4 for careless ones (careful 65.3, careless 45.7).
+
 - Backend: [Supabase](https://supabase.com) with anonymous sign-ins. The project URL and publishable key are in `src/net/config.ts` (both are public by design).
 - Database changes are Supabase CLI migrations in `supabase/migrations/` (timestamped, applied in order). Every file is safe to run more than once.
 - Deploying them: the Supabase GitHub integration is connected to this repository and applies any new migration to the live database when it lands on `main`. So a migration is pushed only once the owner has approved it. Migrations that were run by hand in the SQL editor before that are listed in `supabase/applied-by-hand.txt`. (The **Database** workflow in `.github/workflows/db.yml` can do the same with `supabase db push`, but it skips itself without the `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` secrets, which aren't set.)
