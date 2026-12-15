@@ -92,8 +92,8 @@ export function hunt(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : '
   const roll = g.shared('hunt', ANYWHERE);
   if (roll() < odds.big) {
     const moose = roll() < 0.25;
-    // In deep winter nothing spoils, so the whole moose is yours to save (#37).
-    const kcal = g.dressed(moose ? (day >= B.LATE_GAME_DAY ? B.MOOSE_KCAL_LATE : B.MOOSE_KCAL) : B.DEER_KCAL);
+    // In deep winter nothing spoils (#37), so all of it keeps if you pack it out before the wolves do.
+    const kcal = g.dressed(moose ? B.MOOSE_KCAL : B.DEER_KCAL);
     const kind = moose ? 'moose' : 'deer';
     const now = Math.min(B.CARRY_KCAL, kcal);
     g.gainGame(kind, now);
@@ -118,7 +118,7 @@ export function hunt(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : '
     g.log(`Got a ${bird} (${k} cal).`, 'good');
     g.event(`got a ${bird}`);
   } else if (weapon === 'sling') {
-    g.morale(-1);
+    // #112: a quick hour near camp, no great hopes: a miss costs the hour, not your spirits.
     g.log('An hour with the slingshot and nothing to show for it.');
   } else {
     g.morale(-2);

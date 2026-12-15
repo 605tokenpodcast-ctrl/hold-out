@@ -61,14 +61,14 @@ async function tapChecks(page, vp, where, key, clientOf, tapAt) {
   await page.evaluate(() => { const g = window.holdout.game; g.s.minute = Math.floor(g.s.minute / 1440) * 1440 + 11 * 60; });
   await page.waitForTimeout(300);
   /** A tree in sight 2.5-7 tiles off whose trunk a tap lands on, as a client point (or null). */
-  const findTree = (skip = []) => page.evaluate((skip) => {
+  const findTree = (skip = [], far = 7) => page.evaluate(([skip, far]) => {
     const sc = window.holdout.scene, g = window.holdout.game, cam = sc.cameras.main, cv = sc.game.canvas, r = cv.getBoundingClientRect(), v = cam.worldView;
     const client = (wx, wy) => ({ x: r.left + (wx - v.x) * cam.zoomX * (r.width / cv.width), y: r.top + (wy - v.y) * cam.zoomY * (r.height / cv.height) });
     const out = [];
     for (const o of g.world.objects) {
       if ((o.type !== 'spruce' && o.type !== 'birch') || g.amountOf(o) <= 0 || skip.includes(o.id)) continue;
       const d = Math.hypot(o.x + 0.5 - g.s.x, o.y + 0.5 - g.s.y);
-      if (d < 2.5 || d > 7) continue;
+      if (d < 2.5 || d > far) continue;
       const img = sc.objImages.get(o.id);
       if (!img || !img.visible || img.alpha < 0.9) continue;
       const b = img.getBounds();
@@ -79,7 +79,7 @@ async function tapChecks(page, vp, where, key, clientOf, tapAt) {
     }
     out.sort((a, b) => a.d - b.d);
     return out[0] ?? null;
-  }, skip);
+  }, [skip, far]);
 
   // 0. #114: pick Fish (or the first job there is) from the Act menu: the menu that comes back says what came of it.
   await key('e');
@@ -125,7 +125,7 @@ async function tapChecks(page, vp, where, key, clientOf, tapAt) {
   await page.waitForTimeout(600);
 
   // 2. With the Pack open, a tap on the map does nothing.
-  const other = await findTree([tree.id]);
+  const other = await findTree([tree.id], 10);
   await key('i');
   await page.waitForTimeout(300);
   if (other) {
@@ -133,12 +133,12 @@ async function tapChecks(page, vp, where, key, clientOf, tapAt) {
     await page.waitForTimeout(500);
     const st = await page.evaluate(() => ({ goal: !!window.holdout.scene.goal, panel: document.querySelector('#panel').className }));
     if (!st.goal && /panel-pack/.test(st.panel)) pass('with the Pack open, a tap on a tree does nothing'); else fail(where, `tap with the Pack open: ${JSON.stringify(st)}`);
-  }
+  } else console.log('  (no second tree in sight: Pack-open tap not tried)');
   await key('escape');
   await page.waitForTimeout(300);
 
   // 3. A 40 px drag that starts on a tree walks you, and opens no menu.
-  const t3 = await findTree([tree.id]);
+  const t3 = await findTree([tree.id], 10);
   if (t3) {
     const p0 = await page.evaluate(() => ({ x: window.holdout.game.s.x, y: window.holdout.game.s.y }));
     if (vp.hasTouch) {
@@ -161,7 +161,7 @@ async function tapChecks(page, vp, where, key, clientOf, tapAt) {
   }
 
   // 4. While busy (a job's progress bar), a tap does nothing.
-  const t4 = await findTree([tree.id]);
+  const t4 = await findTree([tree.id], 10);
   const started = await page.evaluate(() => {
     const ui = window.holdout, a = ui.game.actionsHere().find((x) => !x.disabled && x.minutes >= 20 && x.id !== 'sleep');
     if (!a) return false;
@@ -173,8 +173,9 @@ async function tapChecks(page, vp, where, key, clientOf, tapAt) {
     await page.waitForTimeout(300);
     const st = await page.evaluate(() => ({ goal: !!window.holdout.scene.goal }));
     if (!st.goal) pass('a tap while you\'re busy does nothing'); else fail(where, 'a tap while busy set off a walk');
-    await until(page, () => !window.holdout.scene.isBusy() || null, null, 8000);
   }
+  // (Let the job finish either way: taps are ignored until it does.)
+  await until(page, () => !window.holdout.scene.isBusy() || null, null, 8000);
   await key('escape');
   await page.waitForTimeout(400);
 

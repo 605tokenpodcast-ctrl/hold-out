@@ -2,7 +2,7 @@ import { Rng, clamp, hash2, hashString } from './rng';
 import {
   airTemp, dayClimate, dayOf, hourOf, iceState, phaseOf, sunTimes, windChill, snowCover, darkness,
 } from './climate';
-import { World, WorldObject, Tile, isWater } from './world';
+import { World, WorldObject, Tile, isWater, exposureOf, dampOf } from './world';
 import { revealChunks } from './sight';
 import { longNightDrain, longNightLine } from './nights';
 import { RESOURCES, SHELTER_TYPES, recipe } from './data';
@@ -242,8 +242,8 @@ export class Game {
       const w = this.shelterWarmth(shelter);
       t += w;
       parts.push(`${recipe(shelter.type).name} +${w}`);
-      // #42: on an open site some of the wind gets in. A cabin's chinked walls keep it out.
-      const draft = shelter.type === 'cabin' ? 0 : Math.round(windChill(c.weather) * B.SITE_WIND * CAMP.siteProfile(this, shelter.x, shelter.y).exposure);
+      // #42: on an open site some of the wind gets in. A cabin's chinked walls keep most of it out (#113: not all).
+      const draft = Math.round(windChill(c.weather) * B.SITE_WIND * (shelter.type === 'cabin' ? B.SITE_WIND_CABIN * this.openness(shelter.x, shelter.y) : this.exposureAt(shelter.x, shelter.y)));
       if (draft) { t += draft; parts.push(`draft ${draft}`); }
       if (this.has('shovel') && snowCover(this.day) > 0.4) { t += 5; parts.push('snow banking +5'); }
       // Awake in your shelter, the wool blanket goes round your shoulders.
@@ -404,6 +404,10 @@ export class Game {
       let mult = exposed && (c.weather === 'wind' || c.weather === 'blizzard') ? 1.5 : exposed && c.weather === 'rain' ? 1.3 : 1;
       if (cover) {
         mult *= B.SHELTER_FUEL[cover.type] ?? 1;
+        // #113: on an open site the draft through the walls fans the fire, hardest in a gale. Chinked log walls
+        // keep it out unless the site is really open; boughs and a tarp let it in wherever it blows.
+        const open = cover.type === 'cabin' ? this.openness(cover.x, cover.y) : this.exposureAt(cover.x, cover.y);
+        mult *= 1 + B.SITE_FUEL * open * (0.25 + 0.75 * windChill(c.weather) / windChill('blizzard'));
         const hold = this.heatHold(cover);
         if (hold) cover.warmUntil = s.minute + hold[0];
         if (s.minute % 60 === 0) this.sparks(st, cover);
@@ -694,8 +698,15 @@ export class Game {
       if (!st.built || (st.type !== 'aframe' && st.type !== 'cabin')) continue;
       const before = st.wear ?? 0;
       const snow = c.weather === 'snow' || c.weather === 'blizzard';
-      st.wear = Math.min(100, before + (snow ? B.WEAR_SNOW * (st.tarped ? B.TARP_SNOW_WEAR : 1) : B.WEAR_DAY) * (st.type === 'cabin' ? 0.7 : 1));
-      if (before < 40 && st.wear >= 40) this.log(`Snow is piling on your ${recipe(st.type).name.toLowerCase()} and drafts are getting through the gaps. Clear it and re-chink with moss.`, 'warn');
+      // #113: damp ground rots the moss chinking out of the gaps faster.
+      const damp = dampOf((x, y) => this.tileAt(x, y), st.x, st.y);
+      const soaked = damp >= 1;
+      st.wear = Math.min(100, before + (snow ? B.WEAR_SNOW * (st.tarped ? B.TARP_SNOW_WEAR : 1) : B.WEAR_DAY) * (st.type === 'cabin' ? 0.7 : 1) * (soaked ? 1 + B.SITE_DAMP_WEAR : 1));
+      if (before < 40 && st.wear >= 40) {
+        this.log(`Snow is piling on your ${recipe(st.type).name.toLowerCase()} and drafts are getting through the gaps. Clear it and re-chink with moss.`, 'warn');
+        const felt = (st.felt ??= []);
+        if (soaked && !felt.includes('rot')) { felt.push('rot'); this.log('The moss in the lowest gaps is black and sodden: the wet ground is wicking up into the walls.', 'warn'); }
+      }
     }
     // Wind knocks down fresh deadfall.
     for (const o of this.world.objects) {
@@ -1329,6 +1340,17 @@ export class Game {
     for (const [days, absorb, thirst, morale] of B.LEAN_STAGES) if (n >= days) return [Math.max(0.8, absorb), thirst, morale];
     return [1, 1, 0];
   }
+
+  /** Wind exposure of a tile (#42), 0..1. Tiles never change, so it's worked out once per tile. */
+  exposureAt(x: number, y: number): number {
+    const k = this.idx(x, y);
+    let e = this.exposureCache.get(k);
+    if (e === undefined) { e = exposureOf((a, b) => this.tileAt(a, b), x, y); this.exposureCache.set(k, e); }
+    return e;
+  }
+  private exposureCache = new Map<number, number>();
+  /** #113: how open a site is beyond still air, 0..1. */
+  openness(x: number, y: number): number { return Math.max(0, (this.exposureAt(x, y) - B.SITE_STILL) / (1 - B.SITE_STILL)); }
 
   /** How damp a shelter's ground is (#42), halved by a ground sheet. A cabin has a floor of poles. */
   groundDamp(shelter: Structure): number {

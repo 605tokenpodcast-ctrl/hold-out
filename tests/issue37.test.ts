@@ -90,8 +90,8 @@ describe('#37 late big game', () => {
     expect(chunks).toBeLessThan(576 * B.TRACK_DENSITY * B.LATE_GAME * 1.4);
   });
 
-  it('a moose taken in deep winter is twice the meat; a deer is unchanged', () => {
-    for (const [day, moose] of [[30, B.MOOSE_KCAL], [40, B.MOOSE_KCAL_LATE]] as const) {
+  it('a moose is the same meat in deep winter as in the fall (#112: it used to be twice)', () => {
+    for (const [day, moose] of [[30, B.MOOSE_KCAL], [40, B.MOOSE_KCAL]] as const) {
       const g = hunter(day);
       g.huntOdds = () => ({ big: 1, small: 0, tracks: true, light: '', noisy: false });
       let n = 0;

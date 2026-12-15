@@ -136,11 +136,16 @@ export function studyOption(g: Game): Action[] {
  */
 export function siteHindsight(g: Game, st: Structure, evening: Weather) {
   const felt = (st.felt ??= []);
-  if (!felt.includes('draft') && st.type !== 'cabin') {
+  if (!felt.includes('draft')) {
     // The night's weather: the evening's or the morning's, whichever blew harder.
     const chill = Math.min(windChill(evening), windChill(g.climate.weather));
-    const draft = Math.round(chill * B.SITE_WIND * siteProfile(g, st.x, st.y).exposure);
-    if (draft <= -3) { felt.push('draft'); g.log('Cold air knifed through the walls all night. Nothing out there breaks the wind.', 'warn'); }
+    const cabin = st.type === 'cabin';
+    const draft = Math.round(chill * B.SITE_WIND * (cabin ? B.SITE_WIND_CABIN * g.openness(st.x, st.y) : g.exposureAt(st.x, st.y)));
+    if (draft <= (cabin ? -2 : -3)) {
+      felt.push('draft');
+      g.log(cabin ? 'The wind found every gap in the log walls all night, and the fire roared through its wood. Nothing out there breaks the wind.'
+        : 'Cold air knifed through the walls all night. Nothing out there breaks the wind.', 'warn');
+    }
   }
   if (!felt.includes('damp')) {
     const damp = g.groundDamp(st);

@@ -140,17 +140,18 @@ export const SHORE_HOLE_FALL = 0.15;          // chance the shelf ice gives way 
 export const ICE_TEST_MIN = 5;
 export const ICE_SOLID_DAY = 27;
 export const ICE_TEST_SOLID_DAYS = 2;
-export const BIG_GAME_TRACKS = 0.13;          // per hunt, with fresh tracks (was 0.1, review #2)
+export const BIG_GAME_TRACKS = 0.07;          // per hunt, with fresh tracks (0.13 after review #2; 0.07 since #112: the bow outlasted every other kit)
 export const BIG_GAME_NO_TRACKS = 0.012;
 export const TRACK_DENSITY = 0.2;             // share of fog chunks holding fresh tracks on a given day (was 0.14, review #2)
 /** Deep winter (#37): from this day big game is scarcer (odds and tracks × LATE_GAME), but a moose keeps whole in the cold. */
 export const LATE_GAME_DAY = 36;
 export const LATE_GAME = 0.5;
-export const DEER_KCAL = 32000;
-export const MOOSE_KCAL = 90000;
-export const MOOSE_KCAL_LATE = 180000;
+// #112: the meat you can save from a kill (was 32,000 / 90,000, and 180,000 for a moose in deep winter): one arrow
+// used to feed you for two months, so bow kits outlasted everything else by 10-14 days.
+export const DEER_KCAL = 24000;
+export const MOOSE_KCAL = 55000;
 export const SMALL_GAME_BOW = 0.34;           // grouse/ptarmigan per hunt with a bow, before light and weather (was 0.28, review #2)
-export const SMALL_GAME_SLING = 0.2;           // per 1 h slingshot hunt near camp: small game only, but quick to fit in
+export const SMALL_GAME_SLING = 0.28;          // per 1 h slingshot hunt near camp: small game only, but quick to fit in (0.2 before #112)
 export const SLING_MIN = 60;
 export const CARRY_KCAL = 8000;               // meat you can pack out per trip
 export const SMOKE_BATCH = 6000;              // calories per 4 h smoking batch
@@ -237,6 +238,11 @@ export const LEAN_STAGES = [[14, 0.8, 1.2, 0.003], [10, 0.9, 1, 0]] as const;
 // ---- Build sites (#42): where you build matters, and the site read says so before you commit ----
 export const SITE_WIND = 0.5;                   // share of the day's wind chill that reaches into a shelter on a fully open site
 export const SITE_STORM = 0.5;                  // storm wreck odds × (1 + this × exposure)
+/** #113: a site still matters once the cabin is up. A sheltered site (study: still air) and seeping ground cost nothing more. */
+export const SITE_STILL = 0.3;                  // exposure below this is still air; above it the site is open by (e - this) / (1 - this)
+export const SITE_WIND_CABIN = 0.6;             // share of the open site's draft that still finds the gaps in a chinked cabin
+export const SITE_FUEL = 0.8;                   // a sheltered fire on a fully open site burns this much faster in a blizzard (less in lighter wind, a quarter of it when calm)
+export const SITE_DAMP_WEAR = 1.5;              // soaked ground wears an A-frame's or cabin's chinking this much faster
 export const SITE_DAMP_DRY = 0.8;               // damp ground slows drying out in a shelter by up to this share
 export const SITE_DAMP_RAIN = 0.1;              // wetness a minute while you sleep on wet ground in the rain
 export const SHEET_SITE = 0.5;                  // a ground sheet halves the damp-ground penalty

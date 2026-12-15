@@ -25,6 +25,7 @@ const GOLDEN: Record<number, string> = {
   12: '25a7771c', // #101 spruce-tea label without your vitamin C, #102 a raider stays with the kill it found
   13: 'afdf10ee', // #48 long dark nights wear on morale (fire, company and work ease it), #52 sight by ground, height, light and weather
   14: '1aea4794', // #103 no odds or risks on labels, #104 no camp out on the lake ice, #106 camp chores count as a day's work
+  15: '7bcd3e8d', // #112 less meat per kill, fewer big-game hits, a slingshot miss costs no spirit; #113 open and soaked sites wear on a cabin
 };
 
 function fnv(text: string): string {

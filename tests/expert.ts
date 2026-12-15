@@ -1,0 +1,638 @@
+import { Game, newGame, type Action } from '../src/sim/game';
+import type { Structure } from '../src/sim/state';
+import { Tile, type WorldObject } from '../src/sim/world';
+import { goldenWindow, darkness } from '../src/sim/climate';
+import { remedyWait } from '../src/sim/medical';
+import { siteProfile, type Site } from '../src/sim/camp';
+import { GAME_MIN_PER_SEC } from '../src/sim/move';
+import type { Strategy } from './bot';
+
+/**
+ * The expert bot (#111): plays the way someone does after a few runs. It uses only the player's own
+ * actions and what the screen tells them: the map they can see, the words "Study this spot" gives,
+ * the sky and the cold, and their own body. It never reads the rng, a forecast or hidden odds.
+ * Its runs replay (every step and action goes through the same inputs a player's would).
+ *
+ * What it does better than the careless bot in bot.ts:
+ * - walks at the game's real pace (snow, bog, fatigue and hunger slow it down), never onto ice until it has tested it solid;
+ * - reaches a tree or rock from any side, and goes further for stones;
+ * - picks a camp: shore, good timber, rocks near, and a cabin spot that studies still, firm and safe;
+ * - with an axe or saw, a tarp lean-to on day 1 and the cabin from day 2, fire inside, chinking kept up;
+ * - banks the fire at night, feeds it sticks when the logs run out, stocks wood for deep winter;
+ * - stays in when the weather is harsh, treats frostbite and burns, sharpens, plays cards and the harmonica, writes;
+ * - eats full meals, fishes at the edges of the day, runs 6 baited snares, hunts in the good light.
+ */
+const SHELTERS = ['leanto', 'debris', 'aframe', 'cabin'];
+const RING1 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]];
+const RING2 = [[2, 0], [-2, 0], [0, 2], [0, -2], [2, 1], [2, -1], [-2, 1], [-2, -1], [1, 2], [-1, 2], [1, -2], [-1, -2], [2, 2], [-2, 2], [2, -2], [-2, -2]];
+const isLake = (t: number) => t === Tile.Water || t === Tile.Deep;
+const isLand = (t: number) => !isLake(t) && t !== Tile.Creek;
+const FRESH = ['fish_cooked', 'meat_cooked', 'berries', 'roots', 'mushrooms'];
+const KEEPS = ['salted', 'fish_dried', 'meat_dried', 'fat', 'bannock', 'trailmix', 'pemmican', 'bars'];
+const FOODS = ['fish_raw', 'meat_raw', 'flour', ...FRESH, ...KEEPS];
+
+/** What "Study this spot" tells you, as a cost: still / breeze / blast, firm / seep / soaked, a dead tree overhead. */
+export function studyCost(p: Site): number {
+  const wind = p.exposure < 0.3 ? 0 : p.exposure < 0.65 ? 1 : 2;
+  const ground = p.damp >= 1 ? 2 : p.damp > 0 ? 1 : 0;
+  return wind * 2 + ground * 1.5 + (p.snag ? 0.5 : 0);
+}
+
+/** Walks one tile at a time at the player's own pace, so the run replays and snow costs what it should. */
+function expertWalker(g: Game, iceOk: () => boolean) {
+  // Breadth-first over walkable tiles (8 directions) in a box of radius R; typed arrays, reused between walks.
+  let prev = new Int32Array(0), seen = new Uint32Array(0), queue = new Int32Array(0), stamp = 0;
+  const path = (fx: number, fy: number, tx: number, ty: number, R: number): [number, number][] | null => {
+    if (fx === tx && fy === ty) return [];
+    if (Math.abs(tx - fx) > R || Math.abs(ty - fy) > R) return null;
+    const W = 2 * R + 1, N = W * W;
+    if (seen.length < N) { prev = new Int32Array(N); seen = new Uint32Array(N); queue = new Int32Array(N); stamp = 0; }
+    stamp++;
+    const ice = iceOk();
+    const start = R * W + R, goal = (ty - fy + R) * W + (tx - fx + R);
+    seen[start] = stamp; prev[start] = -1; queue[0] = start;
+    for (let h = 0, n = 1; h < n; h++) {
+      const c = queue[h], cx = c % W, cy = (c - cx) / W;
+      for (const [dx, dy] of RING1) {
+        const lx = cx + dx, ly = cy + dy;
+        if (lx < 0 || ly < 0 || lx >= W || ly >= W) continue;
+        const k = ly * W + lx;
+        if (seen[k] === stamp) continue;
+        const nx = lx + fx - R, ny = ly + fy - R;
+        if (!g.canWalk(nx, ny) || (!ice && isLake(g.tileAt(nx, ny)))) continue; // never onto ice you haven't tested
+        seen[k] = stamp; prev[k] = c;
+        if (k === goal) {
+          const out: [number, number][] = [];
+          for (let p = k; p !== start; p = prev[p]) out.push([p % W + fx - R, Math.floor(p / W) + fy - R]);
+          return out.reverse();
+        }
+        queue[n++] = k;
+      }
+    }
+    return null;
+  };
+  let acc = 0;
+  return (x: number, y: number, R = 40) => {
+    const steps = path(g.tx, g.ty, Math.floor(x), Math.floor(y), R);
+    if (!steps) return false;
+    for (const [sx, sy] of steps) {
+      if (g.s.exit) return false;
+      const d = Math.hypot(sx + 0.5 - g.s.x, sy + 0.5 - g.s.y);
+      acc += (d / g.walkSpeed()) * GAME_MIN_PER_SEC; // at the pace of the ground you're leaving
+      g.s.x = sx + 0.5; g.s.y = sy + 0.5;
+      g.enterTile(sx, sy);
+      if (acc >= 1) { const n = Math.floor(acc); acc -= n; g.realTick(n, true); }
+    }
+    if (g.s.exit) return false;
+    g.s.x = x; g.s.y = y;
+    return true;
+  };
+}
+
+export interface ExpertResult {
+  game: Game; strategy: Strategy; days: number; exit: string; lost: number; fish: number; game_: number;
+  cabinDay: number | null; shelters: string;
+}
+
+/** `site`: 'best' scouts for a good camp (the default); 'worst' camps on the most open, soakedest spot in reach (#113 checks). */
+export function playExpert(seed: string, slot: number, kit: string[], maxDays = 120, strategy: Strategy = 'fisher', site: 'best' | 'worst' = 'best'): ExpertResult {
+  const g = new Game(newGame(seed, slot, kit));
+  const v = g.s.survivor;
+  const axe = g.has('axe') || g.has('saw');
+  const iceBlade = g.has('axe') || g.has('hatchet');
+  let iceSafe = false, frozenSeen = -1, iceTested = -1;
+  const goTo = expertWalker(g, () => iceSafe);
+  const drop = { x: g.s.x, y: g.s.y };
+  const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
+
+  // --- Choosing camp (looking at the map only; nothing is recorded). ---
+  const nearDrop = g.world.objects.filter((o) => Math.abs(o.x - drop.x) < 90 && Math.abs(o.y - drop.y) < 90);
+  const trees = nearDrop.filter((o) => (o.type === 'spruce' || o.type === 'birch') && dist(o.x, o.y, drop.x, drop.y) < 27);
+  const rocks = nearDrop.filter((o) => o.type === 'rocks');
+  const spotCost = (x: number, y: number) => studyCost(siteProfile(g, x, y));
+  const spotsAround = (hx: number, hy: number) => RING1.map(([dx, dy]) => [hx + dx, hy + dy]).filter(([x, y]) => g.inBounds(x, y) && isLand(g.tileAt(x, y)));
+  let home = { x: drop.x, y: drop.y }, best = Infinity;
+  {
+    const dx0 = Math.floor(drop.x), dy0 = Math.floor(drop.y);
+    for (let y = dy0 - 15; y <= dy0 + 15; y++) for (let x = dx0 - 15; x <= dx0 + 15; x++) {
+      if (!g.inBounds(x, y) || !isLand(g.tileAt(x, y))) continue;
+      const far = dist(x, y, dx0, dy0);
+      if (far > 15) continue;
+      let lake = false, deep = false;
+      for (const [dx, dy] of RING1) { const t = g.tileAt(x + dx, y + dy); if (isLake(t)) lake = true; if (t === Tile.Deep) deep = true; }
+      if (!lake) continue;
+      const spots = spotsAround(x, y);
+      if (spots.length < 2) continue;
+      const cabin = Math.min(...spots.map(([sx, sy]) => spotCost(sx, sy)));
+      const wood = trees.filter((o) => dist(o.x, o.y, x, y) < 10).length;
+      const stone = Math.min(60, ...rocks.map((o) => dist(o.x, o.y, x, y)));
+      const score = site === 'worst' ? -Math.max(...spots.map(([sx, sy]) => spotCost(sx, sy)))
+        : cabin + Math.max(0, 30 - wood) / 10 + stone / 20 + far / 12 + (deep ? -0.4 : 0);
+      if (score < best) { best = score; home = { x: x + 0.5, y: y + 0.5 }; }
+    }
+  }
+  const hx = Math.floor(home.x), hy = Math.floor(home.y);
+  // The cabin goes on the best-studied spot beside the fire; the lean-to on another, not right next to it.
+  const ranked = spotsAround(hx, hy).sort((a, b) => (spotCost(a[0], a[1]) - spotCost(b[0], b[1])) * (site === 'worst' ? -1 : 1));
+  const cabinSpot = ranked[0];
+  const leantoSpots = ranked.slice(1).filter(([x, y]) => dist(x, y, cabinSpot[0], cabinSpot[1]) > 1.01);
+
+  const goHome = () => goTo(home.x, home.y);
+  if (!goHome()) home = { x: drop.x, y: drop.y };
+  // Study the cabin spot in person (the same words the score used).
+  if (goTo(cabinSpot[0] + 0.5, cabinSpot[1] + 0.5)) g.craftOptions().find((a) => a.id === 'study' && !a.disabled)?.run();
+  goHome();
+
+  // --- Little helpers. ---
+  const find = (id: string): Action | undefined => g.actionsHere().find((a) => a.id === id && !a.disabled);
+  const craft = (id: string) => { const a = g.craftOptions().find((x) => x.id === id && !x.disabled); if (a) a.run(); return !!a; };
+  /** Harsh weather: a blizzard, or bitter cold. Long jobs wait, and wood comes from close in. */
+  const harsh = () => g.climate.weather === 'blizzard' || g.air < -15;
+  const tooLong = (a: Action) => a.minutes > (harsh() ? 150 : g.hour >= 15 ? 240 : Infinity);
+  const built = (type: string) => g.s.structures.find((st) => st.type === type && st.built);
+  const fire = () => g.s.structures.find((s) => s.type === 'campfire' && Math.floor(s.x) === hx && Math.floor(s.y) === hy) ?? g.s.structures.find((s) => s.type === 'campfire');
+  const stock = () => FOODS.reduce((a, k) => a + g.count(k), 0);
+  const fresh = () => ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + g.count(k), 0);
+  // An empty stomach doesn't stop work (the body burns weight); cold, thirst, exhaustion and the night do.
+  const okToWork = () => !g.s.exit && v.core >= 96.5 && v.hydration >= 35 && v.fatigue < 85 && g.hour >= 7 && g.hour < 19;
+
+  const unreachable = new Set<WorldObject>();
+  // Everything within 95 tiles of camp, by kind, nearest first (the map doesn't move).
+  const byType = new Map<string, { o: WorldObject; d: number }[]>();
+  for (const o of g.world.objects) {
+    const d = dist(o.x + 0.5, o.y + 0.5, home.x, home.y);
+    if (d >= 95) continue;
+    let l = byType.get(o.type);
+    if (!l) byType.set(o.type, l = []);
+    l.push({ o, d });
+  }
+  for (const l of byType.values()) l.sort((a, b) => a.d - b.d);
+  /** The nearest few of these, from home, still standing. */
+  const near = (types: string[], max: number, n = 8) => {
+    const out: { o: WorldObject; d: number }[] = [];
+    for (const t of types) {
+      let k = 0;
+      for (const e of byType.get(t) ?? []) {
+        if (e.d >= max || k >= n) break;
+        if (unreachable.has(e.o) || g.amountOf(e.o) <= 0) continue;
+        out.push(e); k++;
+      }
+    }
+    return out.sort((a, b) => a.d - b.d).slice(0, n).map((e) => e.o);
+  };
+  /** Walk to any free side of the nearest of these and take from it once. Stays out there (the next job decides where to go). */
+  const harvestOnce = (types: string[], id: string, max = 45): boolean => {
+    const R = Math.ceil(max) + 6;
+    for (const o of near(types, max)) {
+      if (dist(o.x + 0.5, o.y + 0.5, g.s.x, g.s.y) > 1.5) {
+        const sides = RING1.map(([dx, dy]) => [o.x + dx, o.y + dy])
+          .filter(([x, y]) => g.canWalk(x, y) && (!isLake(g.tileAt(x, y)) || iceSafe))
+          .sort((a, b) => dist(a[0], a[1], g.s.x, g.s.y) - dist(b[0], b[1], g.s.x, g.s.y));
+        if (!sides.some(([x, y]) => goTo(x + 0.5, y + 0.5, R))) { unreachable.add(o); continue; }
+      }
+      const a = find(id);
+      if (!a || tooLong(a)) return false;
+      a.run();
+      return true;
+    }
+    return false;
+  };
+  /** Gather until done() or the body or the day says stop, then go home. */
+  const gather = (types: string[], id: string, done: () => boolean, max = 45, n = 30) => {
+    let any = false;
+    for (let k = 0; k < n && !done() && okToWork(); k++) { if (!harvestOnce(types, id, max)) break; any = true; }
+    goHome();
+    return any;
+  };
+
+  const build = (type: string, spots: number[][]) => {
+    for (const [x, y] of spots) {
+      if (g.s.structures.some((st) => st.x === x && st.y === y && st.type !== 'campfire')) continue;
+      if (!goTo(x + 0.5, y + 0.5)) continue;
+      const a = g.buildOptions().find((b) => b.id === 'build-' + type);
+      if (a && !a.disabled) { a.run(); goHome(); return true; }
+    }
+    goHome();
+    return false;
+  };
+  const ringSpots = (ring: number[][]) => ring.map(([dx, dy]) => [hx + dx, hy + dy]).filter(([x, y]) => g.inBounds(x, y) && isLand(g.tileAt(x, y)));
+  const workOn = (st: Structure) => {
+    goTo(st.x + 0.5, st.y + 0.5);
+    const a = g.structureActions(st).find((x) => x.id === 'work' && !x.disabled);
+    a?.run();
+    goHome();
+    return !!a;
+  };
+  const atStructure = (st: Structure, id: string) => {
+    goTo(st.x + 0.5, st.y + 0.5);
+    const a = g.structureActions(st).find((x) => x.id === id && !x.disabled);
+    a?.run();
+    return !!a;
+  };
+  /** Cordage from paracord, then birch bark. */
+  const cordage = (n: number) => {
+    for (let k = 0; k < 10 && g.count('cordage') < n && craft('paracord'); k++);
+    for (let k = 0; k < 12 && g.count('cordage') < n && !g.s.exit; k++) {
+      if (g.count('bark') < 3) { if (!gather(['birch'], 'bark', () => g.count('bark') >= 3, 45, 3)) return false; continue; }
+      if (!craft('cordage')) return false;
+    }
+    return g.count('cordage') >= n;
+  };
+  const gatherMoss = (want: number) => {
+    let any = false;
+    for (let r = 1; r <= 14 && g.count('moss') < want; r++) {
+      for (let y = hy - r; y <= hy + r && g.count('moss') < want; y++) for (let x = hx - r; x <= hx + r && g.count('moss') < want; x++) {
+        if (Math.max(Math.abs(x - hx), Math.abs(y - hy)) !== r) continue;
+        const t = g.tileAt(x, y);
+        if (t !== Tile.Forest && t !== Tile.Bog) continue;
+        if (!okToWork() || !goTo(x + 0.5, y + 0.5)) continue;
+        for (let k = 0; k < 4 && g.count('moss') < want && okToWork(); k++) { const a = find('moss'); if (!a || tooLong(a)) break; a.run(); any = true; }
+      }
+    }
+    goHome();
+    return any;
+  };
+  // Fresh food first, but never a lean day (#40: the game warns you): some fat with the meat when the day's share is low.
+  const FATTY = ['fat', 'trailmix', 'bars', 'pemmican', 'bannock', 'berries', 'roots'];
+  // Raw scraps are bait for snares and tip-ups, so cook only when there's nothing ready to eat.
+  const ready = () => [...FRESH, ...KEEPS].some((r) => g.count(r) > 0);
+  const eatMeal = () => {
+    if (!ready() || g.count('fish_raw') + g.count('meat_raw') > 600) find('cook')?.run();
+    for (let n = 0; n < 8 && v.stomach < 3300 && !g.s.exit; n++) {
+      const d = g.s.dayFlags;
+      const lean = (d.fatKcal ?? 0) < 0.12 * (d.kcalEaten + 800);
+      const k = (lean ? FATTY.find((r) => g.count(r) > 0) : undefined) ?? [...FRESH, ...KEEPS].find((r) => g.count(r) > 0);
+      if (!k) { if (g.count('fish_raw') + g.count('meat_raw') >= 100 && find('cook')) { find('cook')!.run(); continue; } break; }
+      g.eat(k);
+    }
+  };
+  const drinkUp = () => {
+    for (let n = 0; n < 6 && v.hydration < 82 && !g.s.exit; n++) {
+      if (g.count('water') > 0) { g.drink(); continue; }
+      const b = find('boil') ?? find('drink-raw');
+      if (!b) break;
+      b.run();
+    }
+  };
+  const comforts = () => {
+    let any = false;
+    for (const id of ['harmonica', 'cards', 'write']) { const a = find(id); if (a) { a.run(); any = true; } }
+    return any;
+  };
+  /** Keep this many minutes in the fire: logs, then three banked at once, then sticks. */
+  const feed = (want: number) => {
+    const f = fire();
+    if (!f || !f.built) return;
+    for (let n = 0; n < 12 && f.fuel < want && !g.s.exit; n++) {
+      const a = (want - f.fuel >= 400 ? find('bank') : undefined) ?? find('fuel-log') ?? find('fuel-stick');
+      if (!a) break;
+      a.run();
+    }
+  };
+
+  const noRoom = new Set<string>();
+  const tried = new Map<string, number>();
+  const once = (what: string) => { if (tried.get(what) === g.day) return false; tried.set(what, g.day); return true; };
+  let cabinDay: number | null = null;
+  let lastMinute = -1;
+  let lastLogDay = 0;
+  while (!g.s.exit && g.day <= maxDays) {
+    if (g.s.minute === lastMinute) g.realTick(30, false);
+    lastMinute = g.s.minute;
+    const proc = (globalThis as { process?: { env: Record<string, string | undefined>; stdout: { write(s: string): void } } }).process;
+    if (proc?.env.BOTLOG && g.day !== lastLogDay) {
+      lastLogDay = g.day;
+      proc.stdout.write(`\nd${g.day} ${g.climate.weather} ${Math.round(g.air)}F morale ${v.morale.toFixed(0)} core ${v.core.toFixed(1)} stomach ${Math.round(v.stomach)} stock ${stock()} hyd ${v.hydration.toFixed(0)} fat ${v.fatigue.toFixed(0)} wt ${(v.startWeight - v.weight).toFixed(1)} logs ${g.count('log')} [${g.s.structures.filter((s) => s.built).map((s) => s.type).join(',')}]\n`);
+    }
+    const h = g.hour;
+    if (!cabinDay && built('cabin')) cabinDay = g.day;
+    const ph = find('photo');
+    if (ph) { ph.run(); continue; }
+
+    // Fire first: without it nothing else works.
+    const f = fire();
+    if (!f) {
+      gather(['deadfall'], 'deadfall', () => g.count('stick') >= 8, 45, 6);
+      if (g.count('bark') < 1) gather(['birch'], 'bark', () => g.count('bark') >= 1, 45, 2);
+      goHome();
+      const a = g.buildOptions().find((b) => b.id === 'build-campfire' && !b.disabled);
+      if (a) a.run(); else g.realTick(30, false);
+      continue;
+    }
+    goHome();
+    if (!f.built) { workOn(f); continue; }
+    if (f.fuel <= 0) {
+      // Out: a log on the coals, or sticks and bark to relight, fetched even in the dark.
+      const lg = (f.coals ?? 0) > 0 ? find('fuel-log') : undefined;
+      if (lg) { lg.run(); continue; }
+      for (let k = 0; k < 4 && g.count('stick') < 3 && harvestOnce(['deadfall'], 'deadfall'); k++);
+      for (let k = 0; k < 2 && g.count('bark') < 1 && !(f.coals ?? 0) && harvestOnce(['birch'], 'bark'); k++);
+      goHome();
+      const a = find('relight');
+      if (a) { a.run(); continue; }
+    }
+    // The body.
+    if (v.hydration < 40) { drinkUp(); if (v.hydration >= 40) continue; }
+    if (g.canTreat()) { g.treat(); continue; }
+    if (v.cut >= 0 && g.count('firstaid') < 1) {
+      if (g.count('water') < 1) find('boil')?.run();
+      const w = g.craftOptions().find((a) => a.id === 'wash' && !a.disabled);
+      if (w) { w.run(); continue; }
+      if (!remedyWait(g, 'pitch')) {
+        if (g.count('pitch') < 1) gather(['spruce'], 'pitch', () => g.count('pitch') >= 1, 45, 2);
+        const p = g.craftOptions().find((a) => a.id === 'pitch-dress' && !a.disabled);
+        if (p) { p.run(); continue; }
+      }
+    }
+    const chilly = g.day >= 30 || g.lakeFrozen() ? 97.3 : 96; // warm enough to go out on the ice
+    if (v.core < chilly && f.fuel > 0) { feed(180); g.realTick(30, false); continue; }
+    if (v.stomach < 1800 && stock() > 0) { eatMeal(); if (v.stomach >= 1800) continue; }
+    if (v.hydration < 75) drinkUp();
+
+    // Rebuild a wrecked or burnt shelter at once (a torn lean-to even in the dark: it's quick).
+    const broken = g.s.structures.find((st) => !st.built && SHELTERS.includes(st.type) && st.progress > 0 && (st.type !== 'cabin' || cabinDay !== null) && !(st.type === 'leanto' && g.s.gear.tarp <= 0));
+    if (broken && !g.shelterHere() && (okToWork() || broken.type === 'leanto' || broken.type === 'cabin') && workOn(broken)) continue;
+    // Night: comforts, a banked fire, and sleep (9 PM to 7 AM).
+    if (h >= 21 || h < 7) {
+      comforts();
+      if (v.stomach < 2600 && stock() > 0) eatMeal();
+      if (f.fuel < 420) feed(f.fuel + 480);
+      // No roof tonight: sit up by the fire and keep it high rather than sleep cold.
+      if (!g.shelterHere() && g.air < 20) { feed(300); g.realTick(60, false); continue; }
+      g.sleepAction().run();
+      continue;
+    }
+    if (broken && okToWork() && workOn(broken)) continue;
+
+    // A blizzard: stay in by the fire. Short jobs at home only; fell close in only when nearly out of logs.
+    if (g.climate.weather === 'blizzard') {
+      feed(300);
+      if (g.count('log') < 4 && g.count('stick') < 6) { if (gather(['spruce', 'birch'], 'fell', () => g.count('log') >= 8, 20, 2)) continue; }
+      const snowed = g.s.structures.find((st) => st.built && (st.type === 'cabin' || st.type === 'aframe') && (st.wear ?? 0) >= 25);
+      if (snowed && g.count('moss') >= 3 && atStructure(snowed, 'upkeep')) { goHome(); continue; }
+      if (g.s.gear.edge < 60 && craft('sharpen')) continue;
+      if (comforts()) continue;
+      if (h >= 8 && h < 18 && cordage(Math.min(6, g.count('cordage') + 1))) continue;
+      // Not the "wait out the storm" action: being shut in like that wears on you. Just an hour by the fire.
+      feed(240);
+      g.realTick(60, false);
+      continue;
+    }
+    // A kill out in the woods: pack it all out before the scavengers get it, into the evening if need be.
+    const cc = g.s.carcass;
+    if (cc && v.core >= 96 && v.fatigue < 90 && h >= 7 && h < 20) {
+      if (goTo(cc.x + 0.5, cc.y + 0.5)) find('haul')?.run();
+      goHome();
+      continue;
+    }
+    // Ice: test it from the bank once a day once the lake has frozen; after the testing days, a week frozen is solid.
+    if (g.lakeFrozen()) {
+      if (frozenSeen < 0) frozenSeen = g.day;
+      if (!iceSafe && iceTested !== g.day) {
+        iceTested = g.day;
+        const t = find('icetest');
+        if (t) {
+          const before = g.s.log.length;
+          t.run();
+          if (g.s.log.slice(before).some((e) => e.text.includes('Solid'))) iceSafe = true;
+          continue;
+        }
+        if (g.day - frozenSeen >= 7) iceSafe = true;
+      }
+    }
+    // Smoke or salt surplus fresh food so it keeps and doesn't draw the bear.
+    if (fresh() >= 3000 || (h >= 17 && fresh() >= 1000)) {
+      const a = (built('rack') ? find('smoke') : undefined) ?? find('salt');
+      if (a) { a.run(); continue; }
+    }
+    if (g.s.gear.edge < 60 && craft('sharpen')) continue;
+    // Vitamin C.
+    const vitTea = g.has('pot') ? 'tea-c' : 'chew';
+    if ((v.vitC ?? 100) < 80 && h >= 8 && h < 17 && !remedyWait(g, vitTea)) {
+      if (vitTea === 'chew') { gather(['spruce'], 'chew', () => false, 45, 1); continue; }
+      if (g.count('bough') < 2) gather(['spruce'], 'boughs', () => g.count('bough') >= 2, 45, 1);
+      if (g.count('water') < 1) find('boil')?.run();
+      const t = find('tea-c');
+      if (t) { t.run(); continue; }
+    }
+    if (g.has('line') && g.s.gear.hooks + (g.s.gear.bonehooks ?? 0) < 3 && g.count('bone') >= 1 && craft('bonehook')) continue;
+
+    // Shelter: a tarp lean-to on day 1. With an axe or saw, straight on to the cabin; without, an A-frame.
+    const shelters = g.s.structures.filter((s) => SHELTERS.includes(s.type));
+    if (g.has('tarp') && g.s.gear.tarp > 0 && !shelters.some((s) => s.type === 'leanto') && !g.s.structures.some((s) => s.tarped) && !built('cabin') && !noRoom.has('leanto')) {
+      if (g.count('stick') < 6) { gather(['deadfall'], 'deadfall', () => g.count('stick') >= 6, 45, 3); continue; }
+      if (build('leanto', [...leantoSpots, ...ringSpots(RING2)])) continue;
+      noRoom.add('leanto');
+    }
+    // The gill net goes in on day 1 from the shore at home.
+    // A net the waves took is knotted again from 6 cordage while the lake is open.
+    if (g.has('net') && !g.s.structures.some((st) => st.type === 'gillnet') && !g.lakeFrozen() && (g.s.gear.nets > 0 || (g.day < 20 && okToWork() && cordage(6)))) {
+      const a = g.buildOptions().find((b) => b.id === 'build-gillnet' && !b.disabled);
+      if (a) { a.run(); continue; }
+    }
+    // A dead snag over a shelter comes down first.
+    if (axe || g.has('hatchet')) {
+      const sn = shelters.filter((st) => st.built).map((st) => siteProfile(g, st.x, st.y).snag).find((o) => o && !unreachable.has(o));
+      if (sn && okToWork()) {
+        const side = RING1.map(([dx, dy]) => [sn.x + dx, sn.y + dy]).find(([x, y]) => g.canWalk(x, y) && !isLake(g.tileAt(x, y)) && goTo(x + 0.5, y + 0.5));
+        const a = side ? find('snag') : undefined;
+        if (a) { a.run(); goHome(); continue; }
+        unreachable.add(sn); goHome();
+      }
+    }
+    // Keep the snow off and the chinking tight.
+    const worn = g.s.structures.find((st) => st.built && (st.type === 'cabin' || st.type === 'aframe') && (st.wear ?? 0) >= 25);
+    if (worn && h < 18) {
+      if (g.count('moss') < 3) { if (gatherMoss(6)) continue; }
+      else if (atStructure(worn, 'upkeep')) { goHome(); continue; }
+      goHome();
+    }
+    const af = built('aframe');
+    if (af && !af.lashed && cordage(2) && atStructure(af, 'lash')) { goHome(); continue; }
+    if (af && g.has('tarp') && g.s.gear.tarp > 0 && !af.tarped && !built('cabin')) { if (atStructure(af, 'tarproof')) { goHome(); continue; } }
+
+    // The cabin (axe or saw): from day 2, the middle of each good day, materials first.
+    const cabin = g.s.structures.find((st) => st.type === 'cabin');
+    if (axe && !noRoom.has('cabin') && (!cabin || !cabin.built) && g.day >= 2 && h >= 8 && h < 16 && okToWork()) {
+      if (cabin) { if (workOn(cabin)) continue; }
+      else if (g.count('log') < 40 + 6) { if (gather(['spruce', 'birch'], 'fell', () => g.count('log') >= 46)) continue; }
+      else if (g.count('moss') < 30) { if (gatherMoss(30)) continue; }
+      else if (g.count('stone') < 12) { if (gather(['rocks'], 'stones', () => g.count('stone') >= 12, 90)) continue; }
+      else { if (build('cabin', [cabinSpot, ...ranked.slice(1), ...ringSpots(RING2)])) continue; noRoom.add('cabin'); }
+    }
+    if (!axe && !shelters.some((s) => s.type === 'aframe') && okToWork()) {
+      if (g.count('log') < 14) { if (gather(['spruce', 'birch'], 'fell', () => g.count('log') >= 14)) continue; }
+      else if (g.count('bough') < 25) { if (gather(['spruce'], 'boughs', () => g.count('bough') >= 25)) continue; }
+      else if (g.count('moss') < 15) { if (gatherMoss(15)) continue; }
+      else if (build('aframe', [cabinSpot, ...ranked.slice(1), ...ringSpots(RING2)])) continue;
+    }
+    const unfinished = g.s.structures.find((s) => !s.built && s.type !== 'campfire' && s.type !== 'cabin');
+    if (unfinished && okToWork()) { if (workOn(unfinished)) continue; }
+
+    // Wood: 10 logs at hand, 36 from day 20 for deep winter; in bitter cold a smaller stock, topped up early in the day.
+    // Out of wood is worse than a chill: then go and fell some even when not quite warm.
+    if (g.count('log') < 4 && f.fuel < 240 && v.core >= 95.5 && h >= 7 && h < 15 && !g.s.exit) {
+      for (let k = 0; k < 2 && g.count('log') < 6 && v.core >= 95.5 && g.hour < 16 && harvestOnce(['spruce', 'birch'], 'fell'); k++);
+      goHome();
+      if (g.count('log') >= 3) continue;
+    }
+    const wantLogs = g.day >= 20 ? 36 : 10;
+    const [low, fill] = harsh() ? [16, 24] : [wantLogs, wantLogs];
+    if (g.count('log') < low && okToWork() && h < 15 && (g.count('log') < 10 || !g.stormy() || harsh())) {
+      if (gather(['spruce', 'birch'], 'fell', () => g.count('log') >= fill, 45, harsh() ? 3 : 6)) continue;
+    }
+    // Moss in hand for the chinking, so a storm never finds the cabin neglected.
+    if (g.count('moss') < 6 && (cabinDay !== null || built('aframe')) && okToWork() && !harsh() && h < 17) { if (gatherMoss(9)) continue; }
+    if (g.count('stick') < 8 && okToWork()) { if (gather(['deadfall'], 'deadfall', () => g.count('stick') >= 12, 45, 3)) continue; }
+    // A smoking rack by the fire and a raised cache.
+    if (!g.s.structures.some((st) => st.type === 'rack') && !noRoom.has('rack') && okToWork() && h < 17) {
+      if (g.count('stick') < 10) { if (gather(['deadfall'], 'deadfall', () => g.count('stick') >= 10, 45, 4)) continue; }
+      if (cordage(2) && g.count('stick') >= 10 && build('rack', [...ringSpots(RING2), ...ringSpots(RING1)])) continue;
+      noRoom.add('rack');
+    }
+    if (!g.s.structures.some((st) => st.type === 'cache') && !noRoom.has('cache') && okToWork() && h < 16 && (!axe || built('cabin'))) {
+      if (g.count('log') < 8 + 10) { if (gather(['spruce', 'birch'], 'fell', () => g.count('log') >= 18)) continue; }
+      else if (cordage(3) && build('cache', [...ringSpots(RING2), ...ringSpots(RING1)])) continue;
+      noRoom.add('cache');
+    }
+    if (g.day >= 10 && g.count('snowshoes') < 1 && g.count('stick') >= 6 && cordage(2) && craft('snowshoes')) continue;
+
+    // Check the net every 10 hours; chop it free under solid ice.
+    const net = built('gillnet');
+    if (net && g.netFrozen(net) && iceSafe && iceBlade && okToWork() && once('net-ice')) {
+      if (goTo(net.x + 0.5, net.y + 0.5)) (find('icehole') ?? find('rechip'))?.run();
+      goHome();
+      if (!g.netFrozen(net)) continue;
+    }
+    if (net && !g.netFrozen(net) && g.s.minute - net.lastCheck >= 600) {
+      goTo(net.x + 0.5, net.y + 0.5);
+      if (!g.actionsHere().some((a) => a.id === 'check')) goHome();
+      const c = find('check');
+      if (c) {
+        c.run();
+        if (g.actionsHere().some((a) => a.id === 'mend') && cordage(1)) find('mend')?.run();
+        goHome();
+        continue;
+      }
+    }
+    // Snares: six, baited, checked every 10 hours.
+    if (g.has('snare')) {
+      const snares = g.s.structures.filter((st) => st.type === 'snare');
+      const lost = snares.find((st) => st.result === 'lost');
+      if (lost && okToWork() && atStructure(lost, 'clear')) { goHome(); continue; }
+      const live = snares.filter((st) => st.result !== 'lost');
+      if (live.length < 6 && g.s.gear.snarewire > 0 && okToWork() && once('snare-' + live.length)) {
+        // Spread out: snares within 3 tiles of each other share the same runs.
+        let set = false;
+        const spread = (x: number, y: number) => live.every((o) => Math.hypot(o.x - x, o.y - y) > 3.2);
+        for (let r = 3; r <= 12 && !set; r++) for (const [dx, dy] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, r], [r, -r], [-r, -r], [r, Math.round(r / 2)], [-r, -Math.round(r / 2)], [Math.round(r / 2), -r], [-Math.round(r / 2), r]]) {
+          const x = hx + dx, y = hy + dy;
+          if (!g.inBounds(x, y) || g.tileAt(x, y) !== Tile.Forest || g.s.structures.some((st) => st.x === x && st.y === y) || !spread(x, y)) continue;
+          if (!goTo(x + 0.5, y + 0.5)) continue;
+          const a = g.buildOptions().find((b) => b.id === 'build-snare' && !b.disabled);
+          if (a) { a.run(); find('bait')?.run(); set = true; break; }
+        }
+        goHome();
+        if (set) continue;
+      }
+      const due = live.find((st) => st.built && g.s.minute - st.lastCheck >= 720);
+      if (due && okToWork()) {
+        goTo(due.x + 0.5, due.y + 0.5);
+        find('check')?.run();
+        find('bait')?.run();
+        goHome();
+        continue;
+      }
+    }
+    // Hunting with the bow: only in the good light, never in a blizzard or bitter cold, and not with a full larder.
+    // The slingshot is a quick hour near camp: in the good light first, otherwise between other jobs (below).
+    const bow = g.has('bow'), sling = g.has('slingshot');
+    const slingNow = (golden: boolean) => {
+      if (!sling || stock() >= 15000 || g.air < -15 || v.core < 97 || v.fatigue >= 80 || darkness(g.day, g.hour) > 0.5 || golden !== goldenWindow(g.day, g.hour)) return false;
+      const p = huntPatches(g, hx, hy, 2)[0];
+      if (!p || !goTo(p[0] + 0.5, p[1] + 0.5)) { goHome(); return false; }
+      const a = find('sling');
+      a?.run(); goHome();
+      return !!a;
+    };
+    if (!bow && slingNow(true)) continue;
+    if (bow && goldenWindow(g.day, h) && g.air >= 0 && stock() < 40000 && v.core >= 97 && v.fatigue < 80) {
+      const seen = () => (g.s.tracks && g.s.tracks.day >= g.day - 1 ? g.s.tracks.chunk : null);
+      let spot: number[] | null = null;
+      const patches = huntPatches(g, hx, hy);
+      if (seen() === null) for (const p of patches.slice(0, 5)) { if (!goldenWindow(g.day, g.hour) || !goTo(p[0] + 0.5, p[1] + 0.5) || g.s.exit) continue; if (seen() !== null) break; }
+      const c = seen();
+      if (c !== null) spot = patches.find((p) => g.chunkOf(p[0], p[1]) === c) ?? null;
+      spot ??= patches[0] ?? null;
+      if (spot && goldenWindow(g.day, g.hour) && goTo(spot[0] + 0.5, spot[1] + 0.5)) {
+        const a = find('hunt');
+        if (a) { a.run(); goHome(); continue; }
+      }
+      goHome();
+    }
+    // Tip-ups on solid ice: up to three on holes by camp, checked when the flag is up or every 5 hours.
+    if (iceSafe && iceBlade && g.has('line')) {
+      const tips = g.s.structures.filter((st) => st.type === 'tipup');
+      const due = tips.find((st) => g.tipupFlag(st) || g.s.minute - st.lastCheck > 300);
+      if (due && goTo(due.x + 0.5, due.y + 0.5)) {
+        const a = g.structureActions(due).find((x) => x.id === 'tipup' && !x.disabled);
+        a?.run(); goHome();
+        if (a) continue;
+      }
+      if (tips.length < 3 && g.s.gear.hooks + (g.s.gear.bonehooks ?? 0) > 0 && g.count('stick') >= 2 && okToWork() && once('tipup')) {
+        let placed = false;
+        for (const [dx, dy] of [...RING1, ...RING2]) {
+          const x = hx + dx, y = hy + dy;
+          if (!isLake(g.tileAt(x, y)) || !g.canWalk(x, y) || tips.some((t) => t.x === x && t.y === y)) continue;
+          if (!goTo(x + 0.5, y + 0.5)) continue;
+          const tb = () => g.buildOptions().find((b) => b.id === 'build-tipup' && !b.disabled);
+          if (!tb()) (find('icehole') ?? find('rechip'))?.run();
+          const b = tb();
+          if (b) { b.run(); placed = true; break; }
+        }
+        goHome();
+        if (placed) continue;
+      }
+    }
+    // Evenings: comforts.
+    if (h >= 17 && comforts()) continue;
+    // Fish whenever nothing else is due, dusk included: from the shore in open water, at a hole on solid ice.
+    // (Not with a full larder: blank sessions wear on you.)
+    if (v.core >= (g.lakeFrozen() ? 97 : 96.5) && h < 20.5 && v.fatigue < 85 && stock() < 20000) {
+      const rod = find('fish');
+      const bored = (g.s.dayFlags.reps?.fish ?? 0) >= 4 && stock() >= 2000; // a fifth session in a day wears on you
+      if (rod && !tooLong(rod) && !bored) { rod.run(); continue; }
+      if (g.lakeFrozen() && iceSafe && iceBlade && once('hole')) {
+        for (const [dx, dy] of RING1) {
+          const x = hx + dx, y = hy + dy;
+          if (!isLake(g.tileAt(x, y)) || !g.canWalk(x, y)) continue;
+          if (goTo(x + 0.5, y + 0.5)) { (find('icehole') ?? find('rechip'))?.run(); break; }
+        }
+        goHome();
+        if (find('fish')) continue;
+      }
+    }
+    if (!bow && slingNow(false)) continue;
+    // Nothing due: a quiet hour by the fire.
+    feed(120);
+    g.realTick(60, false);
+  }
+  const days = g.survivedMinutes() / 1440;
+  return {
+    game: g, strategy, days, exit: g.s.exit?.reason ?? 'still in', lost: v.startWeight - v.weight,
+    fish: g.s.stats.fishCaught, game_: g.s.stats.gameCaught, cabinDay,
+    shelters: g.s.structures.filter((s) => s.built).map((s) => s.type).join('/'),
+  };
+}
+
+/** One spot of woods, meadow or bog in each patch near home, nearest first. */
+function huntPatches(g: Game, hx: number, hy: number, minD = 4): number[][] {
+  const best = new Map<number, { p: number[]; d: number }>();
+  for (let y = hy - 14; y < hy + 14; y++) for (let x = hx - 14; x < hx + 14; x++) {
+    const t = g.tileAt(x, y), d = Math.hypot(x - hx, y - hy);
+    if ((t !== Tile.Forest && t !== Tile.Meadow && t !== Tile.Bog) || d < minD || !g.canWalk(x, y)) continue;
+    const c = g.chunkOf(x, y), b = best.get(c);
+    if (!b || d < b.d) best.set(c, { p: [x, y], d });
+  }
+  return [...best.values()].sort((a, b) => a.d - b.d).map((v) => v.p);
+}
