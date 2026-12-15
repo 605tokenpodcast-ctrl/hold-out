@@ -8,6 +8,7 @@ import { windChill, type Weather } from './climate';
 import { hash2 } from './rng';
 import type { Recipe } from './data';
 import * as WINTER from './winter';
+import * as COUNTRY from './country';
 
 export function storm(g: Game, p: number) {
   for (const st of [...g.s.structures]) {
@@ -353,6 +354,9 @@ export function craftOptions(g: Game): Action[] {
     ...boneHookOption(g, m),
     ...WINTER.gogglesOption(g, m), // #81
     ...WINTER.icePicksOption(g, m), // #68
+    ...COUNTRY.pemmicanOption(g, m), // #53
+    ...COUNTRY.lampCraft(g, m), // #72
+    ...COUNTRY.callCraft(g, m), // #33
     g.act('snowshoes', 'Make snowshoes (6 sticks, 2 cordage)', m(180), 1.5, () => { g.spend({ stick: 6, cordage: 2 }); g.gain('snowshoes', 1); g.log('Made a pair of snowshoes. Deep snow is easier now.', 'good'); },
       g.count('snowshoes') > 0 ? 'You already have a pair' : !g.canAfford({ stick: 6, cordage: 2 }) ? 'Needs 6 sticks and 2 cordage' : undefined),
     ...g.remedyOptions(),

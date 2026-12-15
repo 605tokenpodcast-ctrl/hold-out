@@ -62,7 +62,9 @@ export function robbers(g: Game): Robbers {
     const nearKill = cc && Math.hypot(cc.x - camp.x, cc.y - camp.y) < 10 ? cc.kcal * 0.5 : 0;
     jays = jayCount(perishableKcal(s.inv) + nearKill, jayJitter(s.seed, g.day), cached, dark, w);
   }
-  const ravens = cc && dark <= BIRD_DARK && w !== 'blizzard' ? { x: cc.x + 0.5, y: cc.y + 0.5 } : null;
+  // Over your own kill left out, or (#41) the one the wolves pulled down.
+  const over = cc ?? s.wolfKill ?? null;
+  const ravens = over && dark <= BIRD_DARK && w !== 'blizzard' ? { x: over.x + 0.5, y: over.y + 0.5 } : null;
   return { camp, jays, ravens };
 }
 

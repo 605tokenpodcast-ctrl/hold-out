@@ -10,6 +10,7 @@ import { revealChunks } from '../sim/sight';
 import { iceState } from '../sim/climate';
 import type { Action } from '../sim/state';
 import type { Game } from '../sim/game';
+import { nearLodge, nearWolfKill } from '../sim/country';
 
 export interface Pt { x: number; y: number }
 
@@ -192,10 +193,13 @@ export function tapWalk(g: Game, wade = false, see?: (x: number, y: number) => b
  * has to be the nearest of its kind in reach, because the game offers (and a replay finds) only the
  * nearest one's actions (#108).
  */
-export type TapKind = 'obj' | 'st' | 'moss';
+export type TapKind = 'obj' | 'st' | 'moss' | 'place';
+/** Ids for kind 'place': the beaver lodge (#24) and the wolf kill (#41). */
+export const PLACE_LODGE = 1, PLACE_KILL = 2;
 
 export function inReach(g: Game, kind: TapKind | 'spot', id: number): boolean {
   if (kind === 'moss') return g.idx(g.tx, g.ty) === id; // standing on the clump's tile
+  if (kind === 'place') return id === PLACE_LODGE ? nearLodge(g) : id === PLACE_KILL && nearWolfKill(g); // there's only one of each
   if (kind === 'st') {
     const st = g.s.structures.find((x) => x.id === id);
     return !!st && g.structuresNear().find((x) => x.type === st.type)?.id === id;
@@ -215,5 +219,6 @@ export function mayAct(g: Game, kind: TapKind, id: number, list: Action[] = g.ac
 
 /** Is this action about the tapped thing? */
 export function mine(a: Action, kind: TapKind, id: number): boolean {
+  if (kind === 'place') return a.place === (id === PLACE_LODGE ? 'lodge' : 'kill');
   return kind === 'moss' ? !!a.ground : (kind === 'obj' ? a.obj : a.st) === id;
 }

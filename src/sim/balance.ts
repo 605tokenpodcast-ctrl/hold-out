@@ -224,7 +224,7 @@ export const VITC_STAGES = [[10, 0.2, 0.004], [25, 0.1, 0.002]] as const;
 export const FAT_SHARE: Record<string, number> = {
   fish_raw: 0.13, fish_cooked: 0.13, fish_dried: 0.13,
   meat_raw: 0.03, meat_cooked: 0.03, meat_dried: 0.03, salted: 0.08,
-  fat: 1, pemmican: 0.6, trailmix: 0.8, bars: 0.8, bannock: 0.9,
+  fat: 1, tallow: 1, pemmican: 0.6, trailmix: 0.8, bars: 0.8, bannock: 0.9,
   berries: 0.9, roots: 0.9, mushrooms: 0.3,
 };
 /** Fat and marrow from a big-game kill: this share of its calories goes to the fat stack. */
@@ -324,3 +324,42 @@ export const TRAIL_PACKED = 3;                // a path walked this many times i
 export const TRAIL_SNOWFALL = 2;              // a snowy day buries this much of the packing (a blizzard 3)
 export const TRAIL_BREAK_EFFORT = 2.4;        // activity walking unpacked snow deeper than TRAIL_DEEP (snowshoes: 1.9; packed or shallow: 1.5)
 export const TRAIL_DEEP = 0.5;
+
+// ---- Food from the country (owner's picks, Dec 15) ----
+/** #53 Tallow and pemmican: render fat into tallow that keeps and doesn't smell; pound jerky and tallow into pemmican. */
+export const RENDER_BATCH = 1500;             // cal of fat rendered at a time
+export const RENDER_KEEP = 0.95;              // share kept as tallow
+export const PEMMICAN_BATCH = 2000;           // cal of pemmican a pounding makes (half jerky, half tallow)
+export const PEMMICAN_MORALE = 2;
+/** #72 Fat lamp: a stone, a moss wick and tallow; an evening's light in your shelter. */
+export const LAMP_TALLOW = 120;               // cal of tallow an evening burns
+export const LAMP_MIN = 300;                  // minutes one filling lasts
+export const LAMP_MORALE = 0.002;             // a minute, awake in your shelter by its light
+export const LAMP_WARMTH = 3;                 // °F in a small shelter (debris hut, quinzhee)
+/** #56 Food boredom: three days of one kind of food (most of what you ate) and it gets hard to face. */
+export const BORED_DAYS = 3;
+export const BORED_SHARE = 0.85;
+export const BORED_MIN_KCAL = 3000;           // eaten over those days, before it counts
+export const BORED_MORALE = -1;               // a meal of it (the first two of a day)
+export const CHANGE_MORALE = 3;               // a meal of something else while bored (once a day)
+/** #33 Moose rut: in the first days of the season a bull answers a birch-bark call at dawn or dusk. */
+export const RUT_LAST_DAY = 12;
+export const MOOSE_CALL = 0.03;               // a bull comes in and you get your shot (per call, before weather and noise)
+export const BULL_CHARGE = 0.04;              // a bull comes in angry
+export const CALL_MIN = 120;
+/** #24 Beaver: a lodge near every drop; snare wire on the run, or the bow at dusk. */
+export const BEAVER_WIRE = 0.13;              // per check (12 h apart) in open water
+export const BEAVER_WIRE_ICE = 0.09;          // set under the ice by the lodge
+export const BEAVER_BOW = 0.1;                // per dusk wait with the bow (open water)
+export const BEAVER_KCAL = 5000;              // meat from one beaver, dressed with a knife
+export const BEAVER_FAT = 1500;               // and the fat of its tail
+export const BEAVER_MAX = 3;                  // what a colony can spare
+export const BEAVER_WIRE_LOST = 0.05;         // a beaver chews through the wire (it's gone)
+/** #41 Ravens to a wolf kill: from late in the season, ravens over the timber mark where wolves pulled down a moose. */
+export const WOLFKILL_FROM = 28;              // earliest day (each seed picks its own, up to 10 days later)
+export const WOLFKILL_KCAL = 12000;           // what's left on it when the ravens find it
+export const WOLFKILL_TAKE = 0.3;             // the wolves eat this share a night
+export const WOLFKILL_TRIP = 4000;            // frozen meat you can cut and carry in one go
+export const WOLFKILL_WOLVES_DAY = 0.2;       // the wolves are on it when you get there: by day
+export const WOLFKILL_WOLVES_DIM = 0.5;       // at dawn, dusk or night
+export const WOLFKILL_SCARE = -6;

@@ -108,6 +108,8 @@ export const RESOURCES: Record<string, ResourceDef> = {
   firstaid: { name: 'First-aid uses' },
   pitch: { name: 'Spruce pitch' },
   goggles: { name: 'Snow goggles' },
+  lamp: { name: 'Fat lamp' },
+  mcall: { name: 'Birch-bark moose call' },
   icepicks: { name: 'Ice picks' },
 
   fish_raw: { name: 'Raw fish', food: { raw: true, spoils: true, risky: 0.15 } },
@@ -117,6 +119,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
   meat_cooked: { name: 'Cooked meat', food: { spoils: true } },
   meat_dried: { name: 'Jerky', food: {} },
   fat: { name: 'Fat and marrow', food: {} },
+  tallow: { name: 'Tallow', food: {} },
   salted: { name: 'Salt-cured fish and meat', food: {} },
   berries: { name: 'Berries', food: { spoils: true } },
   mushrooms: { name: 'Mushrooms', food: { spoils: true, risky: 0.12 } },

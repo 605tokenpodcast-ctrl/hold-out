@@ -459,6 +459,17 @@ try {
         return drawn;
       });
       if (marks.packed >= 4) pass(`a packed path shows in the snow (${marks.packed} tiles)`); else fail(where, `packed path not drawn: ${JSON.stringify(marks)}`);
+      // #24/#41: the beaver lodge is drawn by every drop point, and a wolf kill shows (and can be tapped) when the ravens find it.
+      const places = await page.evaluate(async () => {
+        const ui = window.holdout, g = ui.game, k0 = g.s.wolfKill;
+        const before = ui.scene.placeImgs.map((q) => q.id);
+        g.s.wolfKill = { x: g.tx + 2, y: g.ty, kcal: 9000, day: g.day }; g.onStructures?.();
+        const during = ui.scene.placeImgs.map((q) => q.id);
+        g.s.wolfKill = k0 ?? null; g.onStructures?.();
+        return { before, during, after: ui.scene.placeImgs.map((q) => q.id) };
+      });
+      if (places.before.includes(1) && !places.before.includes(2) && places.during.includes(2) && !places.after.includes(2)) pass('the beaver lodge is drawn, and a wolf kill comes and goes');
+      else fail(where, `lodge/kill not drawn as expected: ${JSON.stringify(places)}`);
       await tapChecks(page, vp, where, key, clientOf, tapAt);
 
       // #105: with a full log and a long G/E/Q/Z prompt at night, the log, map and prompt don't overlap,

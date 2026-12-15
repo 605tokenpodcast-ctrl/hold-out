@@ -20,6 +20,7 @@ import { SiteCues } from './siteCues';
 import { WaterFx } from './waterFx';
 import { TrailLayer } from './trailLayer';
 import { SnowMarks } from './snowMarks';
+import { lodgeOf } from '../sim/country';
 import { printKind } from './trail';
 import { bodyLook, bodyKey, bodyMotion, limpRate, thirstDip } from './body';
 import { workFor, POSE_FRAMES, type Work } from './work-look';
@@ -58,7 +59,7 @@ import { moodOf, NO_MOOD, lonelyOf, cheerOf, type Mood } from './mood';
 import { swayAt } from './condition';
 import { VIEW_K, UP, lift, stand, fallScaleY, rowsCovered } from './view';
 import { FOOT, frontDepth, treeDepth, type Wide } from './depth';
-import { findPath, steer, standFor, pickSprite, inReach, sightNow, tapSees, tapWalk, type Cand, type Pt, type TapKind } from './tap';
+import { findPath, steer, standFor, pickSprite, inReach, sightNow, tapSees, tapWalk, PLACE_LODGE, PLACE_KILL, type Cand, type Pt, type TapKind } from './tap';
 import { mossClump, mossShowing, type Clump } from './art/moss';
 
 /** Game minutes that pass per real second while walking around. */
@@ -430,8 +431,11 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  /** #24, #41: the beaver lodge and the wolf kill, for taps (redrawn with the structures). */
+  private placeImgs: { id: number; img: Phaser.GameObjects.Image; at: Pt }[] = [];
   drawStructures() {
     this.structGroup.clear(true, true);
+    this.placeImgs = [];
     this.structById.clear();
     this.firelit?.invalidate();
     this.fires = [];
@@ -511,6 +515,21 @@ export class WorldScene extends Phaser.Scene {
       const stage = carcassStage(cc.kcal, cc.kind, g.day >= LATE_GAME_DAY);
       const img = stand(this.add.image(cc.x * TS + TS / 2, cc.y * TS + TS, stage ? `carcass_${stage}` : 'carcass').setOrigin(0.5, 1).setDepth(frontDepth('carcass', cc.y * TS + TS)), 1 / OBJ_ART);
       this.structGroup.add(img);
+    }
+    // #41: the moose the wolves pulled down, while there's anything left on it.
+    const wk = g.s.wolfKill;
+    if (wk) {
+      const stage = carcassStage(wk.kcal, 'moose', true);
+      const img = stand(this.add.image(wk.x * TS + TS / 2, wk.y * TS + TS, stage ? `carcass_${stage}` : 'carcass').setOrigin(0.5, 1).setDepth(frontDepth('carcass', wk.y * TS + TS)), 1.2 / OBJ_ART);
+      this.structGroup.add(img);
+      this.placeImgs.push({ id: PLACE_KILL, img, at: { x: wk.x + 0.5, y: wk.y + 0.5 } });
+    }
+    // #24: your beaver lodge, out in the shallows.
+    const lg = lodgeOf(g);
+    if (lg) {
+      const img = stand(this.add.image(lg.x * TS + TS / 2, lg.y * TS + TS * 0.85, snowCover(g.day) > 0.3 ? 'lodge_snow' : 'lodge').setOrigin(0.5, 1).setDepth(lg.y * TS + TS * 0.85), 1 / OBJ_ART);
+      this.structGroup.add(img);
+      this.placeImgs.push({ id: PLACE_LODGE, img, at: { x: lg.x + 0.5, y: lg.y + 0.5 } });
     }
     for (const h of g.s.iceHoles) {
       // A hole that has frozen over shows as a pale scar in the ice until you chip it open.
@@ -1412,7 +1431,7 @@ export class WorldScene extends Phaser.Scene {
     // A fingertip (22 CSS px) in world units, across and down: the view is squashed top to bottom (#110).
     const css = this.game.canvas.width / this.game.canvas.getBoundingClientRect().width;
     const finger = { x: (22 * css) / cam.zoomX, y: (22 * css) / cam.zoomY };
-    type C = { kind: 'me' | 'obj' | 'st'; id: number; at: Pt };
+    type C = { kind: 'me' | 'obj' | 'st' | 'place'; id: number; at: Pt };
     const cands: Cand<C>[] = [];
     const box = (img: Phaser.GameObjects.Image, item: C, tree = false) => {
       if (!img.active || !img.visible) return;
@@ -1439,6 +1458,8 @@ export class WorldScene extends Phaser.Scene {
       const img = this.structById.get(st.id);
       if (img) box(img, { kind: 'st', id: st.id, at: { x: st.x + 0.5, y: st.y + 0.5 } });
     }
+    // The beaver lodge and the wolf kill, once you can see them.
+    for (const p of this.placeImgs) if (this.canSee(Math.floor(p.at.x), Math.floor(p.at.y))) box(p.img, { kind: 'place', id: p.id, at: p.at });
     const hit = pickSprite(cands, w, finger);
     return hit ?? this.mossAt(w, finger) ?? { kind: 'spot', id: 0, at: { x: w.x / TS, y: w.y / TS } };
   }

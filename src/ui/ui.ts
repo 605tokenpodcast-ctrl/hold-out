@@ -7,7 +7,7 @@ import { dayOf, hourOf, phaseOf, iceState, snowCover, darkness } from '../sim/cl
 import { stampVersion } from '../sim/replay';
 import { WEIGHT_PULL, WEIGHT_FLAG, VITC_WARN, LEAN_WARN } from '../sim/balance';
 import { WorldScene } from '../game/WorldScene';
-import { objectName, mayAct, TAP_MS, TAP_SLOP, type TapKind } from '../game/tap';
+import { objectName, mayAct, TAP_MS, TAP_SLOP, PLACE_LODGE, type TapKind } from '../game/tap';
 import { view, setSharp } from '../game/textures';
 import { dragToWorld } from '../game/view';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
@@ -850,6 +850,7 @@ export class Ui {
   private focusName(): string {
     const g = this.game!, f = this.focus!;
     if (f.kind === 'moss') return 'Moss';
+    if (f.kind === 'place') return f.id === PLACE_LODGE ? 'Beaver lodge' : 'Wolf kill';
     if (f.kind === 'obj') { const o = g.world.objects.find((x) => x.id === f.id); return o ? objectName(o.type) : 'What do you do?'; }
     const st = g.s.structures.find((x) => x.id === f.id);
     return st ? recipe(st.type).name : 'What do you do?';
@@ -965,6 +966,7 @@ export class Ui {
           <li>You carry a camera with 36 shots. When wildlife or the northern lights show up, a photo appears in your actions for a little while. New sights lift your spirits.</li>
           <li>Once the lake freezes, chop a hole and set tip-ups: baited lines with a flag that pops up when a fish bites. Pull them soon or the fish may get away.</li>
           <li>Winter has its own dangers. Open your coat for hard work, or you'll sweat and then chill. On bright days, glare off the snow can blind you for a day or two: carve slit goggles. Ice picks round your neck can get you out if the ice gives way. Walk round the dark, sunken patches on the lake ice. Deep fresh snow is slow going, but a path you walk often packs down.</li>
+          <li>Live off the country. Render fat into tallow at the fire: it keeps, and no bear smells it. Pound jerky and tallow into pemmican, or burn tallow in a stone lamp for light in your shelter. Days of the same food get hard to face, so mix it up. There is a beaver lodge out in the shallows a walk from your drop point: snare wire on its run, or a bow at dawn or dusk. Early on, a birch-bark call may bring a bull moose at dawn or dusk. Late in the season, circling ravens mean a kill, and the wolves may still be on it.</li>
           <li>Sound is on by default: ${t ? '<b>More</b> turns it off' : '<b>N</b> turns it on or off'}, and <b>More</b> has the volumes. Headphones help: sounds come from where they are.</li>
         </ul>
         <p>There are no meters out here: you read yourself. Frost creeping in at the edges of your sight, shivering and chattering teeth, a world gone grey, swaying on your feet, heavy eyelids, a pounding heart: each one means something. Your snow squeaks louder the colder it gets, and the light and the birds tell the time.</p>

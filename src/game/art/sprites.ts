@@ -715,6 +715,22 @@ function carcass(c: Ctx) {
   ellipse(c, 10, 8, 1.1, 0.6, '#7a1a1a');
 }
 
+/** #24: a beaver lodge: a low dome of peeled sticks and mud standing out of the water (snow-capped in winter). */
+function lodge(c: Ctx, snow: boolean) {
+  shadow(c, 14, 15, 13, 2.8, 0.3);
+  ellipse(c, 14, 13.4, 13, 3.4, 'rgba(40,58,70,0.35)'); // wet ring at the waterline
+  ellipse(c, 14, 10.5, 11.5, 6, sideLit(c, 3, 25, '#7a6248', '#3c2e22', '#5c4836'));
+  const r = rnd(24);
+  for (let i = 0; i < 26; i++) {
+    const a = r() * Math.PI, rr = 3 + r() * 8.5;
+    const x = 14 + Math.cos(a) * rr * 1.05 - 0.6, y = 11 - Math.sin(a) * rr * 0.5;
+    const ang = (r() - 0.5) * 2.2;
+    line(c, [[x - Math.cos(ang) * 2.2, y - Math.sin(ang) * 0.9], [x + Math.cos(ang) * 2.2, y + Math.sin(ang) * 0.9]], r() < 0.3 ? '#d8cbb0' : '#4a3828', 0.55);
+  }
+  ellipse(c, 14, 14, 11, 1.3, '#5a4632'); // mud at the base
+  if (snow) { ellipse(c, 13.6, 7.4, 8.4, 3.2, '#eef3f8'); ellipse(c, 13, 6.8, 5.6, 1.8, '#ffffff'); }
+}
+
 // ---------------------------------------------------------------- The survivor
 
 export type Facing = 'down' | 'up' | 'side';
@@ -1019,6 +1035,8 @@ export function makeSprites(scene: Phaser.Scene) {
   make(scene, 'tipup_flag', 14, 16, (c) => tipup(c, true));
   make(scene, 'icehole', 16, 12, icehole);
   make(scene, 'carcass', 24, 14, carcass);
+  make(scene, 'lodge', 28, 18, (c) => lodge(c, false));
+  make(scene, 'lodge_snow', 28, 18, (c) => lodge(c, true));
   make(scene, 'carcass_1', 24, 14, carcassHalf);
   make(scene, 'carcass_2', 24, 14, carcassBones);
 

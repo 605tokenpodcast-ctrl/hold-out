@@ -21,6 +21,7 @@ import * as FOOD from './food';
 import * as CAMERA from './camera';
 import * as WILD from './wild';
 import * as WINTER from './winter';
+import * as COUNTRY from './country';
 
 /** A stream of random numbers in [0,1). */
 export type Roll = () => number;
@@ -250,6 +251,9 @@ export class Game {
       const draft = Math.round(windChill(c.weather) * B.SITE_WIND * (shelter.type === 'cabin' ? B.SITE_WIND_CABIN * this.openness(shelter.x, shelter.y) : this.exposureAt(shelter.x, shelter.y)));
       if (draft) { t += draft; parts.push(`draft ${draft}`); }
       if (this.has('shovel') && snowCover(this.day) > 0.4) { t += 5; parts.push('snow banking +5'); }
+      // #72: a lamp warms a small shelter a few degrees.
+      const lw = COUNTRY.lampWarmth(this);
+      if (lw) { t += lw; parts.push(`lamp +${lw}`); }
       // Awake in your shelter, the wool blanket goes round your shoulders.
       if (!sleeping && this.has('blanket')) { t += B.BLANKET_AWAKE; parts.push(`blanket +${B.BLANKET_AWAKE}`); }
     } else {
@@ -306,7 +310,7 @@ export class Game {
   }
   /** Working in the dark with no fire to see by. */
   inDark(): boolean {
-    return darkness(this.day, this.hour) > 0.5 && !this.fireNear(3.2);
+    return darkness(this.day, this.hour) > 0.5 && !this.fireNear(3.2) && !COUNTRY.lampHere(this); // #72: the lamp lights your shelter
   }
   /** Fog chunk index for a tile. */
   chunkOf(x: number, y: number): number {
@@ -481,7 +485,8 @@ export class Game {
     } else v.fatigue = Math.min(100, v.fatigue + 0.06 * (1 + (activity - 1) * 0.25));
     // #48: what the long night weighs is settled at midnight from how the day went.
     if (!sleeping && activity >= B.LONG_NIGHT_BUSY_ACTIVITY) s.dayFlags.workMin = (s.dayFlags.workMin ?? 0) + 1;
-    if (fire && this.hour >= 18) s.dayFlags.fireEve = (s.dayFlags.fireEve ?? 0) + 1;
+    const lamp = COUNTRY.lampHere(this);
+    if ((fire || lamp) && this.hour >= 18) s.dayFlags.fireEve = (s.dayFlags.fireEve ?? 0) + 1; // #72: the lamp keeps you company too
 
     // Morale.
     // Isolation wears on you most in weeks two and three. A recent win takes the edge off.
@@ -496,6 +501,7 @@ export class Game {
     if (!sleeping && darkness(day, this.hour) > 0.8 && !fire) dm -= 0.004;
     if (c.weather === 'blizzard' && !shelter) dm -= 0.004;
     if ((s.snowBlindMin ?? 0) > 0) dm -= B.SNOW_BLIND_MORALE; // #81
+    if (lamp && !sleeping && !fire) dm += B.LAMP_MORALE; // #72
     if (fire && !sleeping) dm += (this.hour >= 18 && this.hour < 23 && shelter) ? B.FIRE_EVENING_MORALE : B.FIRE_MORALE; // a calm evening by the fire
     if (s.frostbite > 0) {
       dm -= B.FROSTBITE_MORALE;
@@ -690,10 +696,12 @@ export class Game {
     v.vitC = Math.max(0, (v.vitC ?? 100) - B.VITC_DRAIN);
     if (v.vitC < B.VITC_WARN && !v.warned.vitc) { v.warned.vitc = true; this.log('Your gums are sore and old scrapes ache. Spruce-needle tea would help.', 'warn'); }
     this.longNight(prev);
+    COUNTRY.dietNewDay(this); // #56: reads the day that ended
     s.dayFlags = { day, used: [], kcalEaten: 0, events: [], reps: {} };
     s.luck = {};
     s.glare = 0; // #81: a night's rest for your eyes
     WINTER.trailNewDay(this, dayClimate(s.seed, prev, this.wild).weather); // #104: the day's snow buries the packing
+    COUNTRY.wolfKillNewDay(this, day); // #41
     WILD.newDay(this, day);
     // Spoilage. Raw meat goes off fastest in the warm.
     const c = this.climate;
@@ -1087,6 +1095,7 @@ export class Game {
         // #45: the roll uses the odds on the label (the light you set out in), not the light three hours later.
         out.push(this.act('hunt', `Hunt with the bow${notes ? ` (${notes})` : ''}`, 180, 2, () => this.hunt('bow', h), blizzard));
       }
+      out.push(...COUNTRY.callAction(this)); // #33
       // The slingshot: a quick hour after grouse (ptarmigan in winter), easy to fit between chores.
       if (this.has('slingshot')) {
         const h = this.huntOdds('sling');
@@ -1197,6 +1206,8 @@ export class Game {
       }, tool ? undefined : 'Needs an axe or hatchet'));
     }
 
+    out.push(...COUNTRY.beaverActions(this)); // #24
+    out.push(...COUNTRY.wolfKillActions(this)); // #41
     // Something worth a photo.
     out.push(...CAMERA.cameraActions(this));
 
@@ -1220,6 +1231,7 @@ export class Game {
         this.s.dayFlags.used.push('cards'); this.comfort('cards', 8); this.log('You win a game of solitaire. Small victories.', 'good');
       }));
     }
+    out.push(...COUNTRY.lampAction(this)); // #72
     out.push(WINTER.coatAction(this)); // #77
 
     return out;

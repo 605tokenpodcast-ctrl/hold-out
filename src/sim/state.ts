@@ -113,7 +113,7 @@ export interface GameState {
   rng: number;
   lastDay: number;
   /** workMin: minutes of work, camp chores or walking (#106); fireEve: minutes by a fire from 6 PM (#48 long nights). */
-  dayFlags: { day: number; used: string[]; kcalEaten: number; events: string[]; reps?: Record<string, number>; fatKcal?: number; workMin?: number; fireEve?: number };
+  dayFlags: { day: number; used: string[]; kcalEaten: number; events: string[]; reps?: Record<string, number>; fatKcal?: number; workMin?: number; fireEve?: number; fam?: Record<string, number> };
   realMsPlayed: number;
   /** Online challenge code, if this run is part of one. */
   challenge?: string;
@@ -191,6 +191,15 @@ export interface GameState {
   snowBlindMin?: number;
   /** #104: how packed your path is on each tile you've walked in snow (tile index -> 1..TRAIL_MAX). */
   trail?: Record<number, number>;
+  /** #72: the fat lamp burns until this minute. */
+  lampUntil?: number;
+  /** #56: calories by kind of food on each of the last few days, and the kind you're sick of (if any). */
+  diet?: Record<string, number>[];
+  boredOf?: string | null;
+  /** #24: beaver taken from your lodge, and the wire set on it. */
+  beaver?: { taken: number; wire: { lastCheck: number } | null };
+  /** #41: the moose the wolves pulled down, while there's something left on it. */
+  wolfKill?: { x: number; y: number; kcal: number; day: number } | null;
 }
 
 /** One recorded input. Positions are where the player stood. */
@@ -298,6 +307,8 @@ export interface Action {
   st?: number;
   /** UI only: a gather from the ground you stand on (moss), for the menu of a tapped moss clump (#115). */
   ground?: boolean;
+  /** UI only: about the beaver lodge or the wolf kill (#24, #41), for the menu of a tapped lodge or kill. */
+  place?: 'lodge' | 'kill';
 }
 
 export type Activity = number; // 1 rest, 1.5 walk, 2 light work, 3 hard work

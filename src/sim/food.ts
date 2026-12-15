@@ -3,6 +3,7 @@ import type { Game } from './game';
 import * as B from './balance';
 import { RESOURCES } from './data';
 import { STOMACH_MAX } from './state';
+import * as COUNTRY from './country';
 
 export const HUNGRY_WARNING = 'You are almost out of energy. Eat something soon or your body starts burning weight.';
 
@@ -39,6 +40,9 @@ export function eat(g: Game, res: string): void {
   if (variety) used.push('ate:' + res);
   const kinds = used.filter((u) => u.startsWith('ate:')).length;
   g.morale(def.food?.raw ? 0 : (hot ? 3 : 0) + (variety && kinds >= 2 && kinds <= 3 ? 1 : 0));
+  // #56: what you've been eating for days on end, and something different for a change.
+  g.morale(COUNTRY.mealMood(g, res, k));
+  COUNTRY.noteMeal(g, res, k);
   // Kit rations each have their own perk: chocolate in the trail mix, quick sugar in the bars.
   if (res === 'trailmix') g.morale(k * B.TRAILMIX_MORALE);
   if (res === 'bars' && v.core < 98) v.core = Math.min(98.6, v.core + k * B.BAR_WARMTH);

@@ -5,6 +5,7 @@ import * as MEDICAL from './medical';
 import { iceState, snowCover } from './climate';
 import type { Structure, Action } from './state';
 import { num } from './data';
+import * as COUNTRY from './country';
 
   /** Light a fire: matches almost never fail; the ferro rod struggles in wet and wind (issue #12). */
 export function strike(g: Game): boolean {
@@ -49,6 +50,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
   // Coals only last so long (issue #16): nothing on them may take longer than the heat left.
   const heat = coals ? (st.coals ?? 0) : Infinity;
   const coalsShort = (mins: number) => (mins > heat ? 'Not enough heat left in the coals' : undefined);
+  out.push(...COUNTRY.renderOption(g, slow, coalsShort)); // #53
   const rawFish = g.count('fish_raw'), rawMeat = g.count('meat_raw');
   if (rawFish + rawMeat > 0) {
     const perK = (g.has('pan') ? 8 : 15) * slow;

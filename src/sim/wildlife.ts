@@ -337,9 +337,9 @@ export function nightEvents(g: Game) {
   // A cache only guards the food if it's near where you spend the night.
   const cache = g.s.structures.find((st) => st.type === 'cache' && st.built && Math.hypot(st.x + 0.5 - g.s.x, st.y + 0.5 - g.s.y) <= B.CACHE_REACH);
   // Energy bars are sealed in foil: the mice can't get at them.
-  const dried = ['fish_dried', 'meat_dried', 'trailmix', 'pemmican', 'bannock'].reduce((a, k) => a + (g.s.inv[k] ?? 0), 0);
+  const dried = ['fish_dried', 'meat_dried', 'trailmix', 'pemmican', 'bannock', 'tallow'].reduce((a, k) => a + (g.s.inv[k] ?? 0), 0);
   if (!cache && dried > 300 && g.rng.chance(0.08)) {
-    for (const k of ['fish_dried', 'meat_dried', 'trailmix', 'pemmican', 'bannock']) g.s.inv[k] = Math.floor((g.s.inv[k] ?? 0) * 0.85);
+    for (const k of ['fish_dried', 'meat_dried', 'trailmix', 'pemmican', 'bannock', 'tallow']) g.s.inv[k] = Math.floor((g.s.inv[k] ?? 0) * 0.85);
     g.morale(-4);
     g.log('Mice got into your food in the night. A raised cache would stop them.', 'bad');
   }

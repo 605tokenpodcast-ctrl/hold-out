@@ -9,6 +9,8 @@ import type { Strategy } from './bot';
 import { overflowAt } from '../src/sim/winter';
 import { SWEAT_ACTIVITY, SWEAT_MARGIN, COAT_OPEN_WARMTH, WORK_HEAT, WORK_COMFORT_FLOOR } from '../src/sim/balance';
 import { snowCover } from '../src/sim/climate';
+import * as COUNTRY from '../src/sim/country';
+import { BEAVER_MAX, RUT_LAST_DAY } from '../src/sim/balance';
 
 /**
  * #77: before each job, open the coat if the work would make you sweat, and do it up again for light
@@ -279,7 +281,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
     return any;
   };
   // Fresh food first, but never a lean day (#40: the game warns you): some fat with the meat when the day's share is low.
-  const FATTY = ['fat', 'trailmix', 'bars', 'pemmican', 'bannock', 'berries', 'roots'];
+  const FATTY = ['fat', 'tallow', 'trailmix', 'bars', 'pemmican', 'bannock', 'berries', 'roots'];
   // Raw scraps are bait for snares and tip-ups, so cook only when there's nothing ready to eat.
   const ready = () => [...FRESH, ...KEEPS].some((r) => g.count(r) > 0);
   const eatMeal = () => {
@@ -287,7 +289,10 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
     for (let n = 0; n < 8 && v.stomach < 3300 && !g.s.exit; n++) {
       const d = g.s.dayFlags;
       const lean = (d.fatKcal ?? 0) < 0.12 * (d.kcalEaten + 800);
-      const k = (lean ? FATTY.find((r) => g.count(r) > 0) : undefined) ?? [...FRESH, ...KEEPS].find((r) => g.count(r) > 0);
+      // #56: sick of one kind of food (the game says so), a meal of something else first.
+      const sick = g.s.boredOf;
+      const change = sick ? [...FRESH, ...KEEPS, 'tallow'].find((r) => g.count(r) >= 300 && COUNTRY.family(r) !== sick) : undefined;
+      const k = change ?? (lean ? FATTY.find((r) => g.count(r) > 0) : undefined) ?? [...FRESH, ...KEEPS].find((r) => g.count(r) > 0);
       if (!k) { if (g.count('fish_raw') + g.count('meat_raw') >= 100 && find('cook')) { find('cook')!.run(); continue; } break; }
       g.eat(k);
     }
@@ -431,6 +436,9 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       const a = (built('rack') ? find('smoke') : undefined) ?? find('salt');
       if (a) { a.run(); continue; }
     }
+    // #53: fat rendered down keeps and doesn't draw the bear; jerky and tallow pounded into pemmican.
+    if (g.count('fat') >= 500 && (h >= 16 || g.count('fat') >= 1500)) { const a = find('render'); if (a) { a.run(); continue; } }
+    if (g.count('meat_dried') >= 1000 && g.count('tallow') >= 1000 && craft('pound')) continue;
     if (g.s.gear.edge < 60 && craft('sharpen')) continue;
     // Vitamin C.
     const vitTea = g.has('pot') ? 'tea-c' : 'chew';
@@ -543,6 +551,25 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
         continue;
       }
     }
+    // #24: a wire on the beaver run by the lodge (or under the ice beside it), checked twice a day: the first wire goes there.
+    const lodge = COUNTRY.lodgeOf(g);
+    if (lodge && g.has('snare') && (g.s.beaver?.taken ?? 0) < BEAVER_MAX && okToWork() && h < 16 && (!g.lakeFrozen() || (iceSafe && iceBlade))) {
+      const wire = g.s.beaver?.wire;
+      const due = wire ? g.s.minute - wire.lastCheck >= 720 : g.s.gear.snarewire > 0 && once('beaver');
+      if (due) {
+        const frozen = g.lakeFrozen();
+        const ok = (x: number, y: number) => g.canWalk(x, y) && (frozen ? isLake(g.tileAt(x, y)) && !overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.day) : isLand(g.tileAt(x, y)));
+        const side = RING1.map(([dx, dy]) => [lodge.x + dx, lodge.y + dy]).find(([x, y]) => ok(x, y) && goTo(x + 0.5, y + 0.5));
+        let did = false;
+        if (side) {
+          if (frozen && !g.iceHoleNear()) (find('rechip') ?? find('icehole'))?.run();
+          const a = find('bcheck') ?? find('bwire');
+          if (a) { a.run(); did = true; }
+        }
+        goHome();
+        if (did) continue;
+      }
+    }
     // Snares: six, baited, checked every 10 hours.
     if (g.has('snare')) {
       const snares = g.s.structures.filter((st) => st.type === 'snare');
@@ -572,6 +599,20 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
         continue;
       }
     }
+    // #41: ravens over a wolf kill: go in the full daylight, cut what you can carry, and come away.
+    const wk = g.s.wolfKill;
+    if (wk && okToWork() && h >= 9 && h < 14 && darkness(g.day, g.hour) <= 0.3 && stock() < 30000 && once('wolfkill')) {
+      const side = [[0, 0], ...RING1].map(([dx, dy]) => [wk.x + dx, wk.y + dy]).find(([x, y]) => g.canWalk(x, y) && isLand(g.tileAt(x, y)) && goTo(x + 0.5, y + 0.5));
+      let did = false;
+      for (let n = 0; n < 2 && side && g.s.wolfKill && !g.s.exit; n++) { const a = find('wolfkill'); if (!a) break; const before = g.count('meat_raw'); a.run(); did = true; if (g.count('meat_raw') === before) break; }
+      goHome();
+      if (did) continue;
+    }
+    // #33: in the rut, a birch-bark call for a bull at dawn.
+    if (g.has('bow') && g.day <= RUT_LAST_DAY && g.count('mcall') < 1 && okToWork()) {
+      if (g.count('bark') < 2) { if (gather(['birch'], 'bark', () => g.count('bark') >= 2, 45, 2)) continue; }
+      else if (craft('mcall')) continue;
+    }
     // Hunting with the bow: only in the good light, never in a blizzard or bitter cold, and not with a full larder.
     // The slingshot is a quick hour near camp: in the good light first, otherwise between other jobs (below).
     const bow = g.has('bow'), sling = g.has('slingshot');
@@ -593,7 +634,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       if (c !== null) spot = patches.find((p) => g.chunkOf(p[0], p[1]) === c) ?? null;
       spot ??= patches[0] ?? null;
       if (spot && goldenWindow(g.day, g.hour) && goTo(spot[0] + 0.5, spot[1] + 0.5)) {
-        const a = find('hunt');
+        const a = (g.hour < 12 ? find('call') : undefined) ?? find('hunt');
         if (a) { a.run(); goHome(); continue; }
       }
       goHome();
