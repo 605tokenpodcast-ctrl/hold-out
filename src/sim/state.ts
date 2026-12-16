@@ -109,6 +109,8 @@ export interface GameState {
   iceHoles: number[];
   /** When each ice hole (by tile) was last opened or used: in the deep cold an idle one skins over. */
   iceUsed?: Record<number, number>;
+  /** How fouled a net you pulled up was (it keeps its weed and slime until mended or set again). */
+  netFoul?: number;
   log: LogEntry[];
   journal: { day: number; text: string }[];
   stats: Stats;

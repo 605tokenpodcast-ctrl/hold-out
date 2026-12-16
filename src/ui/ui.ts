@@ -735,7 +735,8 @@ export class Ui {
     if (!this.scene?.isBusy() && !s.exit) {
       const tour = !!this.touring; // #124: a visitor only looks round
       const acts = tour ? [] : g.actionsHere().filter((a) => a.id !== 'sleep');
-      const first = acts.find((a) => !a.disabled);
+      // The E hint never suggests packing up: pulling the net or scattering the fire is in the menu, not the nudge.
+      const first = acts.find((a) => !a.disabled && a.id !== 'netup' && a.id !== 'putout');
       const rep = tour ? null : this.repeatable();
       const night = !tour && (g.hour >= 20 || g.hour < 5);
       const parts: string[] = [];

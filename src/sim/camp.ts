@@ -157,6 +157,17 @@ export function siteHindsight(g: Game, st: Structure, evening: Weather) {
   }
 }
 
+/** Owner, Dec 16: a fire you don't want any more (in the wrong spot, or one too many) can be put out and scattered. */
+function clearFire(g: Game, st: Structure): Action {
+  const live = st.fuel > 0, coals = !live && (st.coals ?? 0) > 0;
+  const label = live ? 'Put the fire out and scatter it' : coals ? 'Douse the coals and scatter the fire pit' : 'Clear away the fire pit';
+  return g.act('putout', label, live ? B.PUT_OUT_MIN : B.PUT_OUT_MIN / 2, 1.5, () => {
+    g.s.structures = g.s.structures.filter((x) => x !== st);
+    g.onStructures?.();
+    g.log(live || coals ? 'You kick snow and dirt over the fire until nothing hisses, and scatter the blackened wood.' : 'You scatter the fire pit. Just a dark patch on the ground now.');
+  });
+}
+
 export function structureActions(g: Game, st: Structure): Action[] {
   const out: Action[] = [];
   const r = recipe(st.type);
@@ -171,9 +182,10 @@ export function structureActions(g: Game, st: Structure): Action[] {
       if (st.progress >= r.minutes) g.finishBuild(st);
       else g.log(`${r.name}: ${Math.round((st.progress / r.minutes) * 100)}% done.`);
     }, shredded ? 'Your tarp is shredded' : undefined));
+    if (st.type === 'campfire') out.push(clearFire(g, st)); // a fire you never got going can go too
     return out;
   }
-  if (st.type === 'campfire') out.push(...g.fireActions(st));
+  if (st.type === 'campfire') out.push(...g.fireActions(st), clearFire(g, st));
   if (st.type === 'snare') out.push(...g.snareActions(st));
   if (st.type === 'gillnet') out.push(...g.netActions(st));
   if (st.type === 'tipup') out.push(...g.tipupActions(st));
@@ -262,7 +274,10 @@ function build(g: Game, r: Recipe, first: number, quick: boolean, pace = 1) {
         if (r.type === 'snare') g.s.gear.snarewire--;
         if (r.type === 'gillnet' && g.s.gear.nets > 0) g.s.gear.nets--;
         const st: Structure = { id: g.s.nextStructId++, type: r.type, x: g.tx, y: g.ty, progress: 0, built: false, fuel: 0, lastCheck: g.s.minute };
-        if (r.type === 'gillnet') { const w = g.netSpot()!; st.x = w.x; st.y = w.y; }
+        if (r.type === 'gillnet') {
+          const w = g.netSpot()!; st.x = w.x; st.y = w.y;
+          if (g.s.netFoul) { st.foul = g.s.netFoul; delete g.s.netFoul; } // a net you moved is as dirty as when you pulled it
+        }
         if (r.type === 'tipup') {
           const h = g.freeIceHole()!; st.x = h.x; st.y = h.y;
           if (g.s.gear.hooks > 0) g.s.gear.hooks--; else { g.s.gear.bonehooks--; st.bone = true; } // steel first (#46)
@@ -290,6 +305,7 @@ export function buildBlocker(g: Game, r: Recipe): string | null {
   if (r.needsAny && !r.needsAny.some((k) => g.has(k))) return `Needs: ${r.needsAny.join(' or ')}`;
   if (r.type === 'leanto' && g.s.gear.tarp <= 0) return 'Your tarp is shredded';
   if (r.type === 'leanto' && g.s.structures.some((s) => s.tarped)) return 'Your tarp is on your shelter roof';
+  if (r.type === 'gillnet' && g.s.structures.some((s) => s.type === 'gillnet')) return 'Your net is already set'; // before the cost: a set net isn't a lost one
   if (!g.canAfford(g.costOf(r))) return r.type === 'gillnet' && g.s.gear.nets <= 0 ? 'Your net is gone. Knotting a new one takes 6 cordage' : shortfall(g, g.costOf(r));
   if (r.nearWater && (!g.waterNear() || g.lakeFrozen())) return 'Stand next to open water';
   if (r.type === 'tipup') {
@@ -308,7 +324,6 @@ export function buildBlocker(g: Game, r: Recipe): string | null {
   if (r.type === 'snare' && g.s.structures.filter((s) => s.type === 'snare' && s.result !== 'lost').length >= 6) return 'All 6 snares are set';
   if (r.type === 'snare' && !g.snareCover()) return 'Snares need cover: set them in the forest, a bog, or beside brush';
   if (r.type === 'snare' && g.s.gear.snarewire <= 0) return 'Out of snare wire';
-  if (r.type === 'gillnet' && g.s.structures.some((s) => s.type === 'gillnet')) return 'Your net is already set';
   if (SHELTER_TYPES.includes(r.type) && g.structuresNear(1).some((s) => SHELTER_TYPES.includes(s.type))) return 'Too close to another shelter';
   const ws = g.s.structures.find((s) => s.x === g.tx && s.y === g.ty && r.type !== 'campfire');
   if (ws && r.type !== 'gillnet') return `Your ${recipe(ws.type).name.toLowerCase()} is on this spot. Step to an open one`;

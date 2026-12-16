@@ -32,6 +32,7 @@ const GOLDEN: Record<number, string> = {
   19: '7309f904', // food from the country: tallow and pemmican, the fat lamp, food boredom, the moose call, the beaver lodge, ravens to a wolf kill
   20: 'a431637c', // the quinzhee, carving on long evenings, the camp companion; a storm wakes you only if it wrecks your own shelter
   21: '391a0f08', // #117 challenge twists (hard winter, lean year, light pack); a standard run plays out as on v20
+  22: '1719a8f4', // owner Dec 16: put out a fire, pull up the gill net to move it (bots never do either, so only the marker changed)
 };
 
 function fnv(text: string): string {

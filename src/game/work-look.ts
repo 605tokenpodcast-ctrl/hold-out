@@ -30,7 +30,7 @@ const COOK = new Set(['boil', 'cook', 'tea', 'tea-c', 'smoke', 'salt', 'bannock'
 const BUILD = new Set(['work', 'lash', 'upkeep', 'mend', 'patch', 'tarproof']);
 const CRAFT = new Set(['cordage', 'paracord', 'snowshoes', 'spear', 'sling', 'bonehook', 'pitch-dress']);
 const ICE = new Set(['icehole', 'shorehole', 'rechip', 'icetest']);
-const GATHER = new Set(['berries', 'roots', 'mushrooms', 'moss', 'boughs', 'bark', 'stones', 'pitch', 'clear', 'bait', 'fill', 'wash', 'haul', 'check', 'tipup', 'tipup-pull', 'chew']);
+const GATHER = new Set(['berries', 'roots', 'mushrooms', 'moss', 'boughs', 'bark', 'stones', 'pitch', 'clear', 'bait', 'fill', 'wash', 'haul', 'check', 'tipup', 'tipup-pull', 'chew', 'netup', 'putout']);
 
 /** The work for an action id (and the felling tool, when there is one), or null to stand. */
 export function workFor(id: string, tool?: string): Work | null {

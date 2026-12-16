@@ -233,6 +233,18 @@ export function netActions(g: Game, st: Structure): Action[] {
       g.spend({ cordage: 1 }); st.foul = 0; g.wet(10); g.log('The net is clean and the holes are knotted shut.', 'good');
     }, g.count('cordage') < 1 ? 'Needs 1 cordage' : undefined));
   }
+  // Owner, Dec 16: pull the net to set it somewhere else. Under the ice it comes up through the hole, but can't go back
+  // until there's open water again (there won't be, this late). Its weed and slime come with it.
+  const iced = netIced(g);
+  out.push(g.act('netup', iced ? 'Pull the gill net up through the hole (it can\'t be set again under the ice)' : 'Pull up the gill net to set it somewhere else', B.NET_PULL_MIN, 2, () => {
+    if (iced) (g.s.iceUsed ??= {})[g.idx(st.x, st.y)] = g.s.minute;
+    g.s.structures = g.s.structures.filter((x) => x !== st);
+    g.s.gear.nets++;
+    if (st.foul) g.s.netFoul = st.foul;
+    g.wet(15);
+    g.log('You haul the net in hand over hand, cold and dripping, and coil it. Set it again from the Build menu at the water\'s edge.');
+    g.onStructures?.();
+  }, g.netFrozen(st) ? 'It\'s frozen into the ice. Chop a hole right above it first' : undefined));
   return out;
 }
 
