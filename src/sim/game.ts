@@ -5,7 +5,7 @@ import {
 import { World, WorldObject, Tile, isWater, exposureOf, dampOf } from './world';
 import { revealChunks } from './sight';
 import { longNightDrain, longNightLine } from './nights';
-import { RESOURCES, SHELTER_TYPES, recipe, num } from './data';
+import { RESOURCES, SHELTER_TYPES, HEARTHS, recipe, num } from './data';
 
 import {
   SAVE_VERSION, START_MINUTE, STOMACH_MAX, KCAL_PER_LB, FOG_CHUNK, fillDefaults, migrateSave, newGame, hashSeed, worldFor,
@@ -249,7 +249,21 @@ export class Game {
   /** How long chores take here: quicker in your shelter, slower out in bad weather. */
   craftPace(): number { return this.shelterHere() ? B.INDOOR_CRAFT : this.stormy() ? B.STORM_CRAFT : 1; }
   fireNear(radius: number): Structure | null {
-    return this.structuresNear(radius).find((st) => st.type === 'campfire' && st.built && st.fuel > 0) ?? null;
+    const burning = (st: Structure) => st.type === 'campfire' && st.built && st.fuel > 0;
+    return this.structuresNear(radius).find(burning) ?? this.firesInHere().find(burning) ?? null;
+  }
+  /** The A-frame or cabin a fire built here goes inside: the one over this spot, or the one you're in. */
+  hearthHere(): Structure | null {
+    const c = this.coverAt(this.tx, this.ty);
+    if (c && HEARTHS.includes(c.type)) return c;
+    const sh = this.shelterHere();
+    return sh && HEARTHS.includes(sh.type) ? sh : null;
+  }
+  /** Fires in the A-frame or cabin you're in (lit or not): in reach anywhere inside, wherever in it you stand (owner, Dec 16). */
+  firesInHere(): Structure[] {
+    const sh = this.shelterHere();
+    if (!sh || !HEARTHS.includes(sh.type)) return [];
+    return this.s.structures.filter((f) => f.type === 'campfire' && this.coverFor(f)?.id === sh.id);
   }
 
   /** The temperature your body feels, in °F. */
@@ -1244,7 +1258,9 @@ export class Game {
     // Nearest first. Two of a kind in reach (two fires, two snares) offer the same rows, and a replay runs the
     // first row with that id and label, so the farther one's copies are left out: what you pick is what replays (#108).
     const rows = new Set(out.map((a) => a.id + '|' + a.label));
-    for (const st of this.structuresNear()) for (const a of this.structureActions(st)) {
+    const reach = this.structuresNear();
+    for (const f of this.firesInHere()) if (!reach.includes(f)) reach.push(f); // the fire in your A-frame or cabin, from anywhere in it
+    for (const st of reach) for (const a of this.structureActions(st)) {
       const k = a.id + '|' + a.label;
       if (rows.has(k)) continue;
       rows.add(k);

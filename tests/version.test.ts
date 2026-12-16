@@ -33,6 +33,7 @@ const GOLDEN: Record<number, string> = {
   20: 'a431637c', // the quinzhee, carving on long evenings, the camp companion; a storm wakes you only if it wrecks your own shelter
   21: '391a0f08', // #117 challenge twists (hard winter, lean year, light pack); a standard run plays out as on v20
   22: '1719a8f4', // owner Dec 16: put out a fire, pull up the gill net to move it (bots never do either, so only the marker changed)
+  23: '1fe2621d', // owner Dec 16: a fire built in an A-frame or cabin goes on its floor and is in reach anywhere inside
 };
 
 function fnv(text: string): string {

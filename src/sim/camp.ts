@@ -251,7 +251,7 @@ export function buildOptions(g: Game): Action[] {
     const first = quick ? 5 : r.session ? Math.min(r.session, r.minutes) : r.minutes;
     const pace = r.type === 'quinzhee' ? QZ.pace(g) : 1; // #13: a shovel moves the snow quicker
     // Say when a new fire would sit in your shelter (owner, Dec 13). Builds replay by id, so the label is free to change.
-    const cover = r.type === 'campfire' ? g.coverAt(g.tx, g.ty) : null;
+    const cover = r.type === 'campfire' ? (g.hearthHere() ?? g.coverAt(g.tx, g.ty)) : null;
     const inside = cover && (cover.type === 'aframe' || cover.type === 'cabin');
     // #47: no site readout here. Study the spot, and read the trees and the ground, to judge it.
     const site = r.type === 'tipup' && g.s.gear.hooks <= 0 && (g.s.gear.bonehooks ?? 0) > 0 ? ' (bone hook)' : '';
@@ -274,6 +274,9 @@ function build(g: Game, r: Recipe, first: number, quick: boolean, pace = 1) {
         if (r.type === 'snare') g.s.gear.snarewire--;
         if (r.type === 'gillnet' && g.s.gear.nets > 0) g.s.gear.nets--;
         const st: Structure = { id: g.s.nextStructId++, type: r.type, x: g.tx, y: g.ty, progress: 0, built: false, fuel: 0, lastCheck: g.s.minute };
+        // Owner, Dec 16: a fire built in an A-frame or cabin goes in it (on its floor), not on the ground outside where you stood.
+        const hearth = r.type === 'campfire' ? g.hearthHere() : null;
+        if (hearth) { st.x = hearth.x; st.y = hearth.y; }
         if (r.type === 'gillnet') {
           const w = g.netSpot()!; st.x = w.x; st.y = w.y;
           if (g.s.netFoul) { st.foul = g.s.netFoul; delete g.s.netFoul; } // a net you moved is as dirty as when you pulled it
@@ -320,6 +323,10 @@ export function buildBlocker(g: Game, r: Recipe): string | null {
   if (!r.nearWater && (here === Tile.Water || here === Tile.Deep)) return 'Can\'t build on the ice';
   if (r.type === 'quinzhee') { const q = QZ.blocker(g); if (q) return q; } // #13
   if (r.type === 'campfire') { const q = QZ.fireBlocker(g); if (q) return q; }
+  if (r.type === 'campfire') {
+    const h = g.hearthHere();
+    if (h && g.s.structures.some((f) => f.type === 'campfire' && g.coverFor(f)?.id === h.id)) return `There is a fire in your ${SHELTER_SHORT[h.type]} already`;
+  }
   if (r.type === 'campfire' && g.structuresNear(1).some((s) => s.type === 'campfire')) return 'There is a fire here already';
   if (r.type === 'snare' && g.s.structures.filter((s) => s.type === 'snare' && s.result !== 'lost').length >= 6) return 'All 6 snares are set';
   if (r.type === 'snare' && !g.snareCover()) return 'Snares need cover: set them in the forest, a bog, or beside brush';

@@ -98,6 +98,7 @@ export class Plumes {
   private baseOf(st: Structure): { x: number; y: number; base: number } {
     const cover = this.g.coverFor(st);
     if (cover?.type === 'cabin') return { x: cover.x * TS + TS / 2 + 12.3, y: cover.y * TS + TS, base: 38 };
+    if (cover?.type === 'aframe' && cover.x === st.x && cover.y === st.y) return { x: st.x * TS + TS / 2, y: st.y * TS + TS, base: 26 }; // out of the peak
     return { x: st.x * TS + TS / 2, y: st.y * TS + TS, base: 9 };
   }
 

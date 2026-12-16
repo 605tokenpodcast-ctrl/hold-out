@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { Game, Action } from '../sim/game';
 import { exposureOf, dampOf, Tile, type WorldObject } from '../sim/world';
 import type { Structure } from '../sim/state';
+import { HEARTHS } from '../sim/data';
 import { walkFrame, GAME_MIN_PER_SEC } from '../sim/move';
 import { darkness, iceState, snowCover, dayOf, hourOf, goldenLight, phaseOf } from '../sim/climate';
 import { TS, view } from './textures';
@@ -446,6 +447,8 @@ export class WorldScene extends Phaser.Scene {
     const cover = snowCover(g.season);
     const wind = g.climate.weather === 'blizzard' ? -30 : g.climate.weather === 'wind' ? -18 : -5;
     for (const st of g.s.structures) {
+      // Owner, Dec 16: a fire built in an A-frame or cabin burns on its floor. Out here you see its light and smoke, not the fire.
+      if (st.type === 'campfire' && inHearth(g, st)) continue;
       let key: string = st.type;
       const look = structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st));
       if (look) { key = look; ensureStructTexture(this, key); }
@@ -527,7 +530,7 @@ export class WorldScene extends Phaser.Scene {
     }
     // #90: the little carved figure sits by the fire nearest your shelter.
     if (companion(g)) {
-      const fires = g.s.structures.filter((f) => f.type === 'campfire' && f.built);
+      const fires = g.s.structures.filter((f) => f.type === 'campfire' && f.built && !inHearth(g, f)); // a fire inside: its pieces are on the floor in there
       const homes = g.s.structures.filter((h) => h.built && SHELTERS.includes(h.type));
       const near = (f: Structure) => Math.min(99, ...homes.map((h) => Math.hypot(h.x - f.x, h.y - f.y)));
       const f = fires.sort((a, b) => near(a) - near(b))[0];
@@ -844,6 +847,7 @@ export class WorldScene extends Phaser.Scene {
       if (!st.built || !WEATHERED.includes(st.type)) continue;
       const lit = g.fireInside(st);
       if (st.type === 'cabin' && lit) out.push({ x: st.x * TS + TS / 2 + 8, y: st.y * TS + TS - lift(10), r: 40, color: [255, 200, 130], a: 0.55 });
+      if (st.type === 'aframe' && lit) out.push({ x: st.x * TS + TS / 2, y: st.y * TS + TS - lift(6), r: 30, color: [255, 186, 110], a: 0.5 }); // out of the open front
       // #56: firelight leaking through the gaps of a worn roof or chinking.
       if (lit && shelterLook(st, 0).gaps) {
         const w = 1 + Math.sin(t / 70 + st.id) * 0.06 + Math.random() * 0.05;
@@ -1650,4 +1654,10 @@ export class WorldScene extends Phaser.Scene {
       after?.();
     }, real);
   }
+}
+
+/** A fire on the floor of the A-frame or cabin over it (drawn inside, not on the ground out here). */
+export function inHearth(g: Game, st: Structure): boolean {
+  const c = g.coverFor(st);
+  return !!c && HEARTHS.includes(c.type) && c.x === st.x && c.y === st.y;
 }

@@ -174,6 +174,8 @@ export function recipe(type: StructureType): Recipe {
 }
 
 export const SHELTER_TYPES: StructureType[] = ['leanto', 'debris', 'aframe', 'quinzhee', 'cabin'];
+/** Shelters a fire goes inside (owner, Dec 16: the fire you build in one sits in it, and is in reach anywhere inside). */
+export const HEARTHS: StructureType[] = ['aframe', 'cabin'];
 
 export const FISH = [
   { name: 'perch', minLb: 0.3, maxLb: 1, weight: 40 },

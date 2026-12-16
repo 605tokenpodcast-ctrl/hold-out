@@ -8,7 +8,7 @@
  * Runs saved before versions existed have no marker and count as version 1. A run carried across an
  * update gets a second marker where it went on under the new rules (stampVersion in replay.ts).
  */
-export const SIM_VERSION = 22;
+export const SIM_VERSION = 23;
 
 /** #117/#121: wild challenges began with these rules. An older client plays them luck-free, so a wild challenge can't hold its run. */
 export const WILD_SINCE = 16;
@@ -46,4 +46,5 @@ export const SERVED_UNTIL: Record<number, number> = {
   19: Date.parse('2026-12-16T01:00:00Z') + GRACE, // v20 (quinzhee, carving on long evenings, the camp companion; a storm only wakes you if it wrecks the shelter you sleep in) goes live
   20: Date.parse('2026-12-16T00:00:00Z') + GRACE, // v21 (#117 challenge twists: hard winter, lean year, light pack) goes live
   21: Date.parse('2026-12-16T19:30:00Z') + GRACE, // v22 (owner: put out a fire, pull up the gill net to move it) goes live
+  22: Date.parse('2026-12-16T20:30:00Z') + GRACE, // v23 (owner: a fire built in an A-frame or cabin goes in it, in reach anywhere inside) goes live
 };
