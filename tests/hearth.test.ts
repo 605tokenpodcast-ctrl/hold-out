@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Game } from '../src/sim/game';
 import { newGame, type Structure } from '../src/sim/state';
 import { mayAct } from '../src/game/tap';
+import { indoorJob } from '../src/sim/camp';
 import { STRATEGY_KITS } from './bot';
 
 /**
@@ -11,7 +12,7 @@ import { STRATEGY_KITS } from './bot';
  * the ones next to it could reach it, while you count as inside anywhere within 2.3 tiles of the shelter.
  * From the rest of the shelter its menu was gone and the Build menu offered another fire.
  */
-function camp(type: 'aframe' | 'cabin' = 'aframe') {
+function camp(type: 'aframe' | 'cabin' | 'debris' = 'aframe') {
   const g = new Game(newGame('hearth-a', 0, STRATEGY_KITS.fisher, 'You'));
   const s = g.s;
   s.inv.stick = 40; s.inv.bark = 10; s.inv.log = 20;
@@ -103,5 +104,71 @@ describe('a fire inside an A-frame or cabin (owner, Dec 16)', () => {
     b.run();
     const f = g.s.structures.find((x) => x.type === 'campfire')!;
     expect([f.x, f.y]).toEqual([g.tx, g.ty]);
+  });
+});
+
+describe('owner, Dec 16: "check all shelters and make sure everything works inside of them"', () => {
+  for (const type of ['leanto', 'debris', 'aframe', 'quinzhee', 'cabin'] as const) {
+    it(`${type}: from every spot inside, the same fire and shelter actions, and one fire`, () => {
+      const g = new Game(newGame('audit-' + type, 0, STRATEGY_KITS.comfort, 'You'));
+      const s = g.s;
+      s.minute = (type === 'quinzhee' ? 30 : 4) * 1440 + 17 * 60;
+      s.lastDay = Math.floor(s.minute / 1440) + 1;
+      Object.assign(s.inv, { stick: 40, bark: 10, log: 20, fish_raw: 1000, cordage: 6 });
+      const hx = g.tx, hy = g.ty;
+      const sh = { id: s.nextStructId++, type, x: hx, y: hy, progress: 99999, built: true, fuel: 0, lastCheck: s.minute, ...(type === 'quinzhee' ? { vented: true } : {}) } as Structure;
+      s.structures.push(sh);
+      const spots: [number, number][] = [];
+      for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+        s.x = hx + dx + 0.5; s.y = hy + dy + 0.5;
+        if (g.canWalk(g.tx, g.ty) && !g.onIce() && g.shelterHere()?.id === sh.id) spots.push([dx, dy]);
+      }
+      expect(spots.length).toBeGreaterThan(5);
+      // Build the fire from the spot farthest inside.
+      const far = spots.slice().sort((a, b) => Math.hypot(b[0], b[1]) - Math.hypot(a[0], a[1]))[0];
+      s.x = hx + far[0] + 0.5; s.y = hy + far[1] + 0.5;
+      const b = g.buildOptions().find((o) => o.id === 'build-campfire')!;
+      expect(b.disabled).toBeUndefined();
+      expect(b.label).toMatch(type === 'quinzhee' ? /^Campfire outside your quinzhee/ : /^Campfire (inside|by) your /);
+      b.run();
+      for (let i = 0; i < 10 && s.structures.some((f) => f.type === 'campfire' && !f.built); i++) g.actionsHere().find((a) => a.id === 'work')?.run();
+      const fire = s.structures.find((f) => f.type === 'campfire')!;
+      expect(fire.built).toBe(true);
+      expect(g.firesOf(sh)).toEqual([fire]);
+      for (const [dx, dy] of spots) {
+        s.x = hx + dx + 0.5; s.y = hy + dy + 0.5;
+        const ids = g.actionsHere().filter((a) => !a.disabled).map((a) => a.id);
+        expect(ids, `${type} at ${dx},${dy}`).toEqual(expect.arrayContaining(['fuel-stick', 'cook', 'putout']));
+        if (type === 'leanto' || type === 'debris' || type === 'aframe') expect(ids, `${type} at ${dx},${dy}`).toContain('lash');
+        expect(g.fireNear(3.2), `${type} at ${dx},${dy}`).not.toBeNull();
+        expect(g.buildOptions().find((o) => o.id === 'build-campfire')!.disabled, `${type} at ${dx},${dy}`).toMatch(/^There is a fire (in|by) your /);
+        expect(g.sleepAction().disabled).toBeUndefined();
+      }
+    });
+  }
+});
+
+describe('owner, Dec 16: "make sure I can\'t do outside stuff while in the shelter. It let me cut down a tree while I was inside"', () => {
+  it('inside, the menus keep the fire, cooking, crafting and evening things, and drop everything out in the world', () => {
+    for (const type of ['debris', 'aframe', 'cabin'] as const) {
+      const c = camp(type);
+      c.s.inv.fish_raw = 800; c.s.inv.cordage = 4;
+      c.at(0, 1); c.build().run(); c.light();
+      const all = [...c.g.actionsHere(), ...c.g.craftOptions()];
+      const inside = all.filter((a) => indoorJob(c.g, a, c.shelter)).map((a) => a.id);
+      const outside = all.filter((a) => !indoorJob(c.g, a, c.shelter)).map((a) => a.id);
+      expect(inside, type).toEqual(expect.arrayContaining(['fuel-stick', 'cook', 'putout']));
+      expect(inside, type).toEqual(expect.arrayContaining(['cordage'])); // crafting is quicker indoors
+      for (const id of ['fell', 'deadfall', 'boughs', 'moss', 'fish', 'fill', 'study', 'lash']) expect(inside, `${type}: ${id}`).not.toContain(id);
+      expect(outside.length, type).toBeGreaterThan(0);
+      // Build: only the fire.
+      const builds = c.g.buildOptions().filter((a) => indoorJob(c.g, a, c.shelter)).map((a) => a.id);
+      expect(builds).toEqual(['build-campfire']);
+    }
+  });
+
+  it('the game screen filters its menus, the E hint and Q repeat through it while you\'re in the room', () => {
+    const ui = Object.values(import.meta.glob('../src/ui/ui.ts', { query: '?raw', import: 'default', eager: true }))[0] as string;
+    expect(ui.match(/this\.indoorOnly\(/g)?.length).toBeGreaterThanOrEqual(3);
   });
 });

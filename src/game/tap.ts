@@ -10,7 +10,7 @@ import { revealChunks } from '../sim/sight';
 import { iceState } from '../sim/climate';
 import type { Action } from '../sim/state';
 import type { Game } from '../sim/game';
-import { HEARTHS } from '../sim/data';
+import { SHELTER_TYPES } from '../sim/data';
 import { nearLodge, nearWolfKill } from '../sim/country';
 
 export interface Pt { x: number; y: number }
@@ -215,9 +215,9 @@ export function inReach(g: Game, kind: TapKind | 'spot', id: number): boolean {
 /** The tapped thing's own actions (out of `list`, what you can do here), or none until it's the one in reach. The tap menu's rule. */
 export function mayAct(g: Game, kind: TapKind, id: number, list: Action[] = g.actionsHere()): Action[] {
   if (!inReach(g, kind, id)) return [];
-  // Owner, Dec 16: an A-frame's or cabin's menu has the fire in it too (out here you see the shelter, not the fire).
+  // Owner, Dec 16: a shelter's menu has its fire too (an A-frame's or cabin's is inside, where you can't tap it).
   const st = kind === 'st' ? g.s.structures.find((x) => x.id === id) : undefined;
-  const inside = st && HEARTHS.includes(st.type) ? new Set(g.s.structures.filter((f) => f.type === 'campfire' && g.coverFor(f)?.id === st.id).map((f) => f.id)) : null;
+  const inside = st && SHELTER_TYPES.includes(st.type) ? new Set(g.firesOf(st).map((f) => f.id)) : null;
   return list.filter((a) => mine(a, kind, id) || (inside !== null && a.st !== undefined && inside.has(a.st)));
 }
 

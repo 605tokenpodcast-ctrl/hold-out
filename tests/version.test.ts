@@ -34,6 +34,7 @@ const GOLDEN: Record<number, string> = {
   21: '391a0f08', // #117 challenge twists (hard winter, lean year, light pack); a standard run plays out as on v20
   22: '1719a8f4', // owner Dec 16: put out a fire, pull up the gill net to move it (bots never do either, so only the marker changed)
   23: '1fe2621d', // owner Dec 16: a fire built in an A-frame or cabin goes on its floor and is in reach anywhere inside
+  24: 'fd7d7801', // owner Dec 16: every shelter's fire and its own jobs in reach from anywhere in it; one fire per shelter
 };
 
 function fnv(text: string): string {

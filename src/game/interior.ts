@@ -34,6 +34,8 @@ interface Layout {
   /** #68: where the floor gets wet on damp ground, where the roof drips, and where the rain pools. */
   wet: Pt[]; drips: Pt[]; pool?: Pt;
 }
+/** How close to the fire's middle you can stand in a room (room px). */
+const FIRE_CLEAR = 9;
 const LAYOUTS: Record<Kind, Layout> = {
   cabin: {
     w: 200, h: 150, wall: 34,
@@ -47,7 +49,7 @@ const LAYOUTS: Record<Kind, Layout> = {
     w: 170, h: 130, wall: 40,
     floor: { x0: 40, y0: 44, x1: 130, y1: 118 },
     door: { x0: 72, x1: 98, y: 120 },
-    fire: [85, 100], bed: [85, 58], wood: [44, 92], food: [85, 18], tools: [118, 74], comfort: [114, 52],
+    fire: [85, 88], bed: [85, 58], wood: [44, 92], food: [85, 18], tools: [118, 74], comfort: [114, 52], // fire mid-floor, clear of the doorway
     wet: [[54, 64], [114, 104], [66, 112]], drips: [[56, 50], [118, 90]], pool: [102, 113],
   },
   debris: {
@@ -304,6 +306,9 @@ export class InteriorScene extends Phaser.Scene {
         // Out through the door.
         if (ny > F.y1 + 6) { ws.leaveShelter(); return; }
       } else ny = Math.max(F.y0, Math.min(F.y1, ny));
+      // You walk round the fire, not through it.
+      const [fx, fy] = this.L.fire;
+      if (coverFire(ws, this.st) && Math.hypot(nx - fx, ny - fy) < FIRE_CLEAR && Math.hypot(nx - fx, ny - fy) < Math.hypot(this.pos.x - fx, this.pos.y - fy)) { nx = this.pos.x; ny = this.pos.y; }
       this.pos.x = nx; this.pos.y = ny;
       this.facing = Math.abs(mx) > Math.abs(my) * 1.1 ? 'side' : my < 0 ? 'up' : 'down';
       if (Math.abs(mx) > 0.2) this.player.setFlipX(mx < 0);

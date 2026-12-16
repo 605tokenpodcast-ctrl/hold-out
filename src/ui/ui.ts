@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { Game, GameState, LogEntry, Action, newGame, STOMACH_MAX, START_MINUTE, migrateSave, FOG_CHUNK } from '../sim/game';
 import type { Structure } from '../sim/state';
 import { KIT, kitSize, ISSUED, RESOURCES, KitCategory, SHELTER_TYPES, recipe, StructureType } from '../sim/data';
-import { SHELTER_SHORT } from '../sim/camp';
+import { SHELTER_SHORT, indoorJob } from '../sim/camp';
 import { dayOf, hourOf, phaseOf, iceState, snowCover, darkness } from '../sim/climate';
 import { stampVersion } from '../sim/replay';
 import { WEIGHT_PULL, WEIGHT_FLAG, VITC_WARN, LEAN_WARN } from '../sim/balance';
@@ -654,6 +654,12 @@ export class Ui {
     if (this.game && !this.touring) writeSave(this.game.s);
   }
 
+  /** Owner, Dec 16: in the room view of a shelter, only indoor jobs (no felling trees from inside the A-frame). */
+  private indoorOnly(list: Action[]): Action[] {
+    const home = this.scene?.inside, g = this.game;
+    return home && g ? list.filter((a) => indoorJob(g, a, home)) : list;
+  }
+
   /** #124: back from a camp tour to the challenge it belongs to. */
   endTour() {
     const code = this.touring?.code;
@@ -734,7 +740,7 @@ export class Ui {
     // Prompt.
     if (!this.scene?.isBusy() && !s.exit) {
       const tour = !!this.touring; // #124: a visitor only looks round
-      const acts = tour ? [] : g.actionsHere().filter((a) => a.id !== 'sleep');
+      const acts = tour ? [] : this.indoorOnly(g.actionsHere()).filter((a) => a.id !== 'sleep');
       // The E hint never suggests packing up: pulling the net or scattering the fire is in the menu, not the nudge.
       const first = acts.find((a) => !a.disabled && a.id !== 'netup' && a.id !== 'putout');
       const rep = tour ? null : this.repeatable();
@@ -912,7 +918,7 @@ export class Ui {
     if (!g || !this.lastAction) return null;
     // Never repeat building: Q shouldn't drop a new snare or shelter on whatever tile you're standing on.
     if (this.lastAction.id.startsWith('build-')) return null;
-    const acts = [...g.actionsHere(), ...g.craftOptions()];
+    const acts = this.indoorOnly([...g.actionsHere(), ...g.craftOptions()]);
     return acts.find((a) => a.label === this.lastAction!.label && !a.disabled)
       ?? acts.find((a) => a.id === this.lastAction!.id && !a.disabled) ?? null;
   }
@@ -956,7 +962,7 @@ export class Ui {
     if (p === 'actions' || p === 'build') {
       // #47: "Study this spot" heads the Build menu, where you're deciding where to camp.
       const crafts = p === 'build' ? g.craftOptions() : [];
-      let list = p === 'actions' ? g.actionsHere() : [...crafts.filter((a) => a.id === 'study'), ...g.buildOptions(), ...crafts.filter((a) => a.id !== 'study')];
+      let list = this.indoorOnly(p === 'actions' ? g.actionsHere() : [...crafts.filter((a) => a.id === 'study'), ...g.buildOptions(), ...crafts.filter((a) => a.id !== 'study')]);
       // A tapped thing's own actions; once it's used up (or out of reach), everything here again.
       const f = p === 'actions' ? this.focus : null;
       const mine = f ? mayAct(g, f.kind, f.id, list) : [];
@@ -969,7 +975,8 @@ export class Ui {
       const title = p === 'actions' ? (this.focus ? esc(this.focusName()) : 'What do you do?') : 'Build and craft here';
       const pace = g.craftPace();
       const where = pace < 1 ? '<p class="small good">In your shelter: crafting goes 20% quicker.</p>' : pace > 1 ? '<p class="small warnc">Wet, cold hands: crafting is slower out here. It\'s quicker in your shelter.</p>' : '';
-      const extra = p === 'build' ? `<p class="small">You have: ${this.materials()}</p>${where}` : '';
+      const indoors = this.scene?.inside ? '<p class="small">You\'re inside: outdoor jobs wait until you go out (G).</p>' : '';
+      const extra = (p === 'build' ? `<p class="small">You have: ${this.materials()}</p>${where}` : '') + indoors;
       const said = this.result.length ? `<div class="result" aria-live="polite">${this.result.map((e) => `<div class="entry ${e.tone ?? ''}">${esc(e.text)}</div>`).join('')}</div>` : '';
       panel.innerHTML = `<h3>${title}</h3>${said}${extra}<div class="menu">${homeHtml}${list.map((a, i) => `
         <button class="mi" data-i="${i}" ${a.disabled ? 'disabled' : ''}>

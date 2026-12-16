@@ -24,8 +24,8 @@ export function blocker(g: Game): string | null {
   return null;
 }
 /** A campfire can't go where a quinzhee stands. */
-export function fireBlocker(g: Game): string | null {
-  return g.s.structures.some((s) => isQuinzhee(s) && s.x === g.tx && s.y === g.ty) ? 'A fire would melt the quinzhee' : null;
+export function fireBlocker(g: Game, at: { x: number; y: number } = { x: g.tx, y: g.ty }): string | null {
+  return g.s.structures.some((s) => isQuinzhee(s) && s.x === at.x && s.y === at.y) ? 'A fire would melt the quinzhee' : null;
 }
 
 /** After some work: once the heap is up, it has to settle before you dig it out. */

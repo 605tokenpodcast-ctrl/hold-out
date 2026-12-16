@@ -259,11 +259,15 @@ export class Game {
     const sh = this.shelterHere();
     return sh && HEARTHS.includes(sh.type) ? sh : null;
   }
-  /** Fires in the A-frame or cabin you're in (lit or not): in reach anywhere inside, wherever in it you stand (owner, Dec 16). */
+  /** A shelter's fire(s), lit or not: in an A-frame or cabin, or by any other shelter (a quinzhee's is just outside its door). */
+  firesOf(sh: Structure): Structure[] {
+    return this.s.structures.filter((f) => f.type === 'campfire'
+      && (QZ.isQuinzhee(sh) ? Math.hypot(f.x - sh.x, f.y - sh.y) <= 1.5 : this.coverFor(f)?.id === sh.id));
+  }
+  /** The fire of the shelter you're in: in reach anywhere inside it, wherever in it you stand (owner, Dec 16). */
   firesInHere(): Structure[] {
     const sh = this.shelterHere();
-    if (!sh || !HEARTHS.includes(sh.type)) return [];
-    return this.s.structures.filter((f) => f.type === 'campfire' && this.coverFor(f)?.id === sh.id);
+    return sh ? this.firesOf(sh) : [];
   }
 
   /** The temperature your body feels, in °F. */
@@ -1259,7 +1263,9 @@ export class Game {
     // first row with that id and label, so the farther one's copies are left out: what you pick is what replays (#108).
     const rows = new Set(out.map((a) => a.id + '|' + a.label));
     const reach = this.structuresNear();
-    for (const f of this.firesInHere()) if (!reach.includes(f)) reach.push(f); // the fire in your A-frame or cabin, from anywhere in it
+    // Owner, Dec 16: the shelter you're in, and its fire, are in reach from anywhere in it.
+    const home = this.shelterHere();
+    if (home) for (const st of [home, ...this.firesOf(home)]) if (!reach.includes(st)) reach.push(st);
     for (const st of reach) for (const a of this.structureActions(st)) {
       const k = a.id + '|' + a.label;
       if (rows.has(k)) continue;

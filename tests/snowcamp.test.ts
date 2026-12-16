@@ -72,7 +72,11 @@ describe('#13 the quinzhee', () => {
     expect(g.air + g.shelterWarmth(q)).toBeGreaterThanOrEqual(B.QUINZHEE_INSIDE - 0.5);
     // A fire can't go in it, and one outside the door doesn't warm you asleep in it.
     g.s.inv.stick = 5; g.s.inv.bark = 1;
-    expect(build(g, 'campfire').disabled).toBe('A fire would melt the quinzhee');
+    // Owner, Dec 16: from in it, the fire goes just outside the door instead (it used to be refused here).
+    const b = build(g, 'campfire');
+    expect(b.disabled).toBeUndefined();
+    expect(b.label).toMatch(/^Campfire outside your quinzhee/);
+    expect(QZ.fireBlocker(g)).toBe('A fire would melt the quinzhee'); // on the quinzhee's own tile it still can't go
     const before = g.feelsLike(true).temp;
     g.s.structures.push({ id: g.s.nextStructId++, type: 'campfire', x: g.tx + 1, y: g.ty, progress: 99, built: true, fuel: 600, lastCheck: g.s.minute } as Structure);
     expect(g.feelsLike(true).temp).toBe(before);

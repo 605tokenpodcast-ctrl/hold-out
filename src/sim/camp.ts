@@ -2,7 +2,7 @@
 import type { Game } from './game';
 import * as B from './balance';
 import { Tile, exposureOf, dampOf, type WorldObject } from './world';
-import { RECIPES, RESOURCES, SHELTER_TYPES, recipe, num } from './data';
+import { RECIPES, RESOURCES, SHELTER_TYPES, HEARTHS, recipe, num } from './data';
 import type { Structure, Action } from './state';
 import { windChill, type Weather } from './climate';
 import { hash2 } from './rng';
@@ -251,13 +251,16 @@ export function buildOptions(g: Game): Action[] {
     const first = quick ? 5 : r.session ? Math.min(r.session, r.minutes) : r.minutes;
     const pace = r.type === 'quinzhee' ? QZ.pace(g) : 1; // #13: a shovel moves the snow quicker
     // Say when a new fire would sit in your shelter (owner, Dec 13). Builds replay by id, so the label is free to change.
-    const cover = r.type === 'campfire' ? (g.hearthHere() ?? g.coverAt(g.tx, g.ty)) : null;
+    const spot = r.type === 'campfire' ? fireSpot(g) : null;
+    const cover = spot ? (g.hearthHere() ?? g.coverAt(spot.x, spot.y)) : null;
     const inside = cover && (cover.type === 'aframe' || cover.type === 'cabin');
+    const home = spot && !cover ? g.shelterHere() : null, qz = !!home && QZ.isQuinzhee(home);
     // #47: no site readout here. Study the spot, and read the trees and the ground, to judge it.
     const site = r.type === 'tipup' && g.s.gear.hooks <= 0 && (g.s.gear.bonehooks ?? 0) > 0 ? ' (bone hook)' : '';
     return {
       id: 'build-' + r.type,
-      label: cover ? `${r.name} ${inside ? 'inside' : 'by'} your ${SHELTER_SHORT[cover.type]}${cover.type === 'cabin' ? ' (burns longer, warms it)' : inside ? ' (burns longer and warms it; mind the sparks)' : ' (out of the wind and rain; mind the sparks)'}` : r.name + site,
+      label: cover ? `${r.name} ${inside ? 'inside' : 'by'} your ${SHELTER_SHORT[cover.type]}${cover.type === 'cabin' ? ' (burns longer, warms it)' : inside ? ' (burns longer and warms it; mind the sparks)' : ' (out of the wind and rain; mind the sparks)'}`
+        : spot && qz ? `${r.name} outside your quinzhee (a fire can't go in it)` : r.name + site,
       minutes: g.dur(first * pace),
       activity: 3,
       disabled: why ?? (g.dur(first * pace) > g.timeLeft() ? 'Not enough time left in the challenge' : undefined),
@@ -274,9 +277,9 @@ function build(g: Game, r: Recipe, first: number, quick: boolean, pace = 1) {
         if (r.type === 'snare') g.s.gear.snarewire--;
         if (r.type === 'gillnet' && g.s.gear.nets > 0) g.s.gear.nets--;
         const st: Structure = { id: g.s.nextStructId++, type: r.type, x: g.tx, y: g.ty, progress: 0, built: false, fuel: 0, lastCheck: g.s.minute };
-        // Owner, Dec 16: a fire built in an A-frame or cabin goes in it (on its floor), not on the ground outside where you stood.
-        const hearth = r.type === 'campfire' ? g.hearthHere() : null;
-        if (hearth) { st.x = hearth.x; st.y = hearth.y; }
+        // Owner, Dec 16: a fire built in an A-frame or cabin goes in it (on its floor), not on the ground outside where you stood;
+        // built from in any other shelter, it goes just in front of it.
+        if (r.type === 'campfire') { const at = fireSpot(g); st.x = at.x; st.y = at.y; }
         if (r.type === 'gillnet') {
           const w = g.netSpot()!; st.x = w.x; st.y = w.y;
           if (g.s.netFoul) { st.foul = g.s.netFoul; delete g.s.netFoul; } // a net you moved is as dirty as when you pulled it
@@ -295,6 +298,25 @@ function build(g: Game, r: Recipe, first: number, quick: boolean, pace = 1) {
         else if (QZ.isQuinzhee(st) && st.progress >= B.QUINZHEE_HEAP) QZ.worked(g, st);
         else g.log(`Started a ${r.name.toLowerCase()}. ${Math.round((st.progress / r.minutes) * 100)}% done. Keep working on it.`);
         g.onStructures?.();
+}
+
+/**
+ * Where a new fire goes: on the floor of the A-frame or cabin you're in; just in front of any other shelter you're in
+ * (the open side of a lean-to, a debris hut's door, outside a quinzhee) if that's ground to build on; else where you stand.
+ */
+export function fireSpot(g: Game): { x: number; y: number } {
+  const hearth = g.hearthHere();
+  if (hearth) return { x: hearth.x, y: hearth.y };
+  const sh = g.shelterHere();
+  if (sh && (g.coverAt(g.tx, g.ty)?.id !== sh.id || (g.tx === sh.x && g.ty === sh.y) || QZ.isQuinzhee(sh))) {
+    // The front first, then the other sides, nearest you first: ground you can stand on, beside the shelter.
+    const ok = (x: number, y: number) => { const t = g.tileAt(x, y); return g.inBounds(x, y) && g.canWalk(x, y) && t !== Tile.Water && t !== Tile.Deep; };
+    if (ok(sh.x, sh.y + 1)) return { x: sh.x, y: sh.y + 1 };
+    const round = [[-1, 1], [1, 1], [-1, 0], [1, 0], [-1, -1], [0, -1], [1, -1]].map(([dx, dy]) => ({ x: sh.x + dx, y: sh.y + dy })).filter((p) => ok(p.x, p.y));
+    round.sort((a, b) => Math.hypot(a.x + 0.5 - g.s.x, a.y + 0.5 - g.s.y) - Math.hypot(b.x + 0.5 - g.s.x, b.y + 0.5 - g.s.y));
+    if (round.length) return round[0];
+  }
+  return { x: g.tx, y: g.ty };
 }
 
 /** What a build is still short of, e.g. "Needs 4 more logs, 2 more bark cordage" (#24). */
@@ -322,10 +344,10 @@ export function buildBlocker(g: Game, r: Recipe): string | null {
   const here = g.tileAt(g.tx, g.ty);
   if (!r.nearWater && (here === Tile.Water || here === Tile.Deep)) return 'Can\'t build on the ice';
   if (r.type === 'quinzhee') { const q = QZ.blocker(g); if (q) return q; } // #13
-  if (r.type === 'campfire') { const q = QZ.fireBlocker(g); if (q) return q; }
+  if (r.type === 'campfire') { const q = QZ.fireBlocker(g, fireSpot(g)); if (q) return q; }
   if (r.type === 'campfire') {
-    const h = g.hearthHere();
-    if (h && g.s.structures.some((f) => f.type === 'campfire' && g.coverFor(f)?.id === h.id)) return `There is a fire in your ${SHELTER_SHORT[h.type]} already`;
+    const h = g.hearthHere() ?? g.shelterHere();
+    if (h && g.firesOf(h).length) return `There is a fire ${HEARTHS.includes(h.type) ? 'in' : 'by'} your ${SHELTER_SHORT[h.type]} already`;
   }
   if (r.type === 'campfire' && g.structuresNear(1).some((s) => s.type === 'campfire')) return 'There is a fire here already';
   if (r.type === 'snare' && g.s.structures.filter((s) => s.type === 'snare' && s.result !== 'lost').length >= 6) return 'All 6 snares are set';
@@ -424,4 +446,24 @@ export function saltOption(g: Game): Action[] {
     g.s.gear.salt--;
     g.log(`Salt-cured ${num(done)} calories. It will keep, and it's safe to eat cold.${g.s.gear.salt ? '' : ' That was the last of the salt.'}`, 'good');
   }, g.s.gear.salt <= 0 ? 'Out of salt' : fresh < 100 ? 'Nothing fresh to cure' : undefined)];
+}
+
+/**
+ * Owner, Dec 16: inside a shelter you only get indoor jobs (it let them fell a tree from inside the A-frame).
+ * Being inside is the room view, not a rule of the sim, so this is how the game screen filters its menus:
+ * nothing out in the world (trees, plants, ground, the lake, places, animals, the camera), no other camp
+ * structures (snares, net, tip-ups, rack), and nothing done to the shelter from outside (lashing, the tarp,
+ * re-chinking). The fire is in reach: in an A-frame or cabin it's in the room; by a lean-to, debris hut or
+ * quinzhee it's at the door.
+ */
+export const OUTDOOR_JOBS = new Set([
+  'bark', 'berries', 'boughs', 'chew', 'deadfall', 'fell', 'moss', 'mushrooms', 'pitch', 'roots', 'stones', 'snag',
+  'drink-raw', 'fill', 'fish', 'hunt', 'haul', 'call', 'bbow', 'bwire', 'bcheck', 'lodge', 'wolfkill',
+  'icehole', 'icetest', 'rechip', 'shorehole', 'tipup', 'tipup-pull', 'check', 'bait', 'clear', 'mend', 'netup', 'smoke',
+  'study', 'photo', 'lash', 'tarproof', 'upkeep',
+]);
+export function indoorJob(g: Game, a: Action, home: Structure): boolean {
+  if (OUTDOOR_JOBS.has(a.id) || a.obj !== undefined || a.ground || a.place) return false;
+  if (a.id.startsWith('build-')) return a.id === 'build-campfire';
+  return a.st === undefined || a.st === home.id || g.firesOf(home).some((f) => f.id === a.st);
 }
