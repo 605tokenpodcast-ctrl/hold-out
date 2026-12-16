@@ -353,8 +353,15 @@ try {
       if (day === 'Day 1') pass('HUD shows Day 1'); else fail(where, `#day reads ${JSON.stringify(day)}, wanted "Day 1"`);
 
       const helpOpen = await until(page, () => { const p = document.querySelector('#panel'); return !!p && !p.classList.contains('hidden') && !!p.querySelector('#ok'); }, null, 8000);
-      if (helpOpen) pass('help panel opens on the first run'); else fail(where, 'help panel (#panel with "Let\'s go") did not open');
-      if (helpOpen) await page.click('#ok');
+      if (helpOpen) pass('intro cards open on the first run'); else fail(where, 'intro cards (#panel with Skip) did not open');
+      if (helpOpen) {
+        // Owner, Dec 16: short cards to tap through. Next through all of them; the last one starts the day.
+        let cards = 1;
+        while (await page.$('#intro-next')) { await page.click('#intro-next'); cards++; if (cards > 10) break; }
+        const last = await page.evaluate(() => document.querySelector('#panel #ok')?.textContent ?? '');
+        if (cards >= 3 && /go/i.test(last)) pass(`intro: ${cards} cards, last one says "${last}"`); else fail(where, `intro: ${cards} cards, last button "${last}"`);
+        await page.click('#ok');
+      }
 
       // #84: no bars, clock or temperatures on the HUD during a run; log rows carry only the day.
       const hud = await page.evaluate(() => ({

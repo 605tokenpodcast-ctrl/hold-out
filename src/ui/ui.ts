@@ -11,6 +11,7 @@ import { objectName, mayAct, TAP_MS, TAP_SLOP, PLACE_LODGE, type TapKind } from 
 import { view, setSharp } from '../game/textures';
 import { dragToWorld } from '../game/view';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
+import { introCards } from './intro';
 import { getBackend } from '../net';
 import { ChallengeInfo, PlayerRow, MAX_PLAYERS, type Backend, decideWinners, rank, practiceSeed, shownCode, lobbyClaim, pickSave, withMode, TWIST_INFO, type ChallengeMode, type Twist } from '../net/backend';
 import { albumHtml, paintAlbum } from './photos';
@@ -123,7 +124,7 @@ const WEATHER_ICON: Record<string, string> = { clear: '☀', overcast: '☁', ra
 /** #124: whose camp a tour is of, a line on how their run ended, and the challenge to go back to. */
 export interface Tour { name: string; line: string; code: string }
 
-type Panel = null | 'actions' | 'build' | 'pack' | 'journal' | 'help' | 'board' | 'sleep' | 'more';
+type Panel = null | 'actions' | 'build' | 'pack' | 'journal' | 'help' | 'board' | 'sleep' | 'more' | 'intro';
 
 /** True on phones and tablets (or once the player touches the screen). */
 export function isTouch(): boolean { return document.body.classList.contains('touch'); }
@@ -151,6 +152,8 @@ export class Ui {
   private menuActions: Action[] = [];
   /** Tap to act: the thing the actions menu is about (null = everything here). */
   private focus: { kind: TapKind; id: number } | null = null;
+  /** Owner, Dec 16: the opening instructions are a few short cards you tap through. Which one is showing. */
+  private introAt = 0;
   /** #114: what the last job did, shown at the top of the menu it reopens (the menu covers the log). */
   private result: LogEntry[] = [];
   private resultBuf: LogEntry[] | null = null;
@@ -624,7 +627,7 @@ export class Ui {
     this.game.onChange = () => this.queueRefresh();
     this.hudTimer = window.setInterval(() => this.refresh(), 2000);
     this.refresh();
-    if (!tour && state.minute === 8 * 60 && state.log.length <= 2) this.openPanel('help');
+    if (!tour && state.minute === 8 * 60 && state.log.length <= 2) { this.introAt = 0; this.openPanel('intro'); }
     if (state.exit) this.showEnd();
   }
 
@@ -875,6 +878,11 @@ export class Ui {
   press(k: string) {
     if (!this.game || !document.getElementById('panel')) return;
     if (k === 'escape') return this.closePanel();
+    if (this.panel === 'intro') {
+      if (k === 'arrowright' || k === 'enter' || k === ' ' || k === 'e') this.introStep(1);
+      else if (k === 'arrowleft' || k === 'backspace') this.introStep(-1);
+      return;
+    }
     if (this.game.s.exit || this.scene?.isBusy()) return;
     if (this.touring && !['g', 'm', 'n', 'v'].includes(k)) return; // #124: no work, no menus on someone else's camp
     if (k === 'more') { if (this.panel === 'more') this.closePanel(); else this.openPanel('more'); return; }
@@ -1042,6 +1050,23 @@ export class Ui {
         i.addEventListener('keydown', (e) => e.stopPropagation()); // arrow keys move the slider, not you
       });
       panel.querySelectorAll<HTMLButtonElement>('[data-k]').forEach((b) => b.addEventListener('click', () => (b.dataset.k === 'n' || b.dataset.k === 'v' ? this.press(b.dataset.k) : this.openPanel(b.dataset.k === 'j' ? 'journal' : b.dataset.k === 'h' ? 'help' : 'board'))));
+    } else if (p === 'intro') {
+      const cards = introCards(isTouch()), i = Math.max(0, Math.min(cards.length - 1, this.introAt)), c = cards[i], last = i === cards.length - 1;
+      panel.innerHTML = `<div class="intro" id="intro-card">
+          <div class="intro-icon" aria-hidden="true">${c.icon}</div>
+          <h3>${c.title}</h3>
+          ${c.lines.map((l) => `<p>${l}</p>`).join('')}
+          <div class="intro-dots" aria-label="Card ${i + 1} of ${cards.length}">${cards.map((_, j) => `<span class="${j === i ? 'on' : ''}"></span>`).join('')}</div>
+        </div>
+        <div class="intro-row">
+          ${i > 0 ? '<button id="intro-back">Back</button>' : `<button id="ok" class="ghost">Skip</button>`}
+          <button class="big" id="${last ? 'ok' : 'intro-next'}">${last ? 'Let\'s go' : 'Next'}</button>
+        </div>`;
+      panel.querySelector('#ok')?.addEventListener('click', () => this.closePanel());
+      panel.querySelector('#intro-next')?.addEventListener('click', () => this.introStep(1));
+      panel.querySelector('#intro-back')?.addEventListener('click', () => this.introStep(-1));
+      // A tap anywhere on the card moves on too.
+      $('#intro-card', panel).addEventListener('click', () => this.introStep(1));
     } else if (p === 'help') {
       const t = isTouch();
       panel.innerHTML = `<h3>How to hold out</h3>
@@ -1069,6 +1094,14 @@ export class Ui {
     }
     this.addCloser(panel);
     if (fresh) panel.scrollTop = 0;
+  }
+
+  /** Next or previous intro card; past the last one, into the game. */
+  private introStep(d: number) {
+    const n = introCards(isTouch()).length;
+    if (this.introAt + d >= n) { this.closePanel(); return; }
+    this.introAt = Math.max(0, this.introAt + d);
+    this.openPanel('intro');
   }
 
   /** Every panel gets a close button, since phones have no Esc key. */

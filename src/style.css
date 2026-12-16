@@ -285,3 +285,18 @@ body.touch .tourbar { top: calc(8px + env(safe-area-inset-top)); }
   /* Their log and the go-inside hint (the In/out button does that) make room for the bar on a phone. */
   .hud.touring .log, .hud.touring .prompt { display: none; }
 }
+
+/* Start-of-game cards (owner, Dec 16): one short card at a time, tap to move on. */
+@media (min-width: 701px) and (min-height: 521px) { .panel:has(.intro) { width: min(420px, 92vw); } }
+@media (max-width: 700px), (max-height: 520px) { .intro { padding-bottom: 6px; } .intro-row button { flex: 1; } }
+.intro { text-align: center; cursor: pointer; padding: 6px 4px 2px; user-select: none; }
+.intro-icon { font-size: 2.6rem; line-height: 1; margin: 2px 0 8px; }
+.intro h3 { margin: 0 0 10px; font-size: 1.3rem; }
+.intro p { margin: 0 0 8px; font-size: 1.02rem; line-height: 1.45; }
+.intro p .small, .intro .small { font-size: 0.85rem; opacity: 0.75; }
+.intro-dots { display: flex; justify-content: center; gap: 7px; margin: 12px 0 4px; }
+.intro-dots span { width: 8px; height: 8px; border-radius: 50%; background: #4a545d; }
+.intro-dots span.on { background: var(--accent); }
+.intro-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; }
+.intro-row button { min-width: 96px; min-height: 44px; }
+button.ghost { background: transparent; border-color: transparent; opacity: 0.8; }
