@@ -308,10 +308,10 @@ export class WorldScene extends Phaser.Scene {
   private groundLook() {
     return groundLookFor(this.game2.season, hourOf(this.game2.s.minute));
   }
-  /** 0..1: birch leaves still to come down (they're bare after day 16), for leaves blowing on a windy day. */
+  /** 0..1: birch leaves still to come down (bare by the first freeze), for leaves blowing on a windy day. */
   private leaves(): number {
-    const d = this.game2.day;
-    return d > 16 ? 0 : Math.min(1, d / 8);
+    const d = this.game2.season;
+    return d > 11 ? 0 : 1;
   }
 
   private objTexture(o: WorldObject): string {
@@ -327,9 +327,11 @@ export class WorldScene extends Phaser.Scene {
         const flag = this.windswept(o.x, o.y) ? '_flag' : '';
         return snowy ? `spruce${flag}_snow${v}` : `spruce${flag}${v}`;
       }
-      case 'birch': return left <= 0 ? (snowy ? 'stump_snow' : 'stump') : snowy && day > 16 ? `birch_snow${v}` : day > 16 ? `birch_bare${v}` : day > 5 ? `birch_autumn${v}` : `birch${v}`;
+      // Owner, Dec 17 (make the scene fit the text): it's "Late fall" from day 1, so the birches are
+      // already gold, thin out, and stand bare by the first freeze; bushes turn red, then hold only berries.
+      case 'birch': return left <= 0 ? (snowy ? 'stump_snow' : 'stump') : snowy ? `birch_snow${v}` : day > 9 ? `birch_bare${v}` : day > 4 ? `birch_thin${v}` : `birch_autumn${v}`;
       case 'snag': return left <= 0 ? (snowy ? 'stump_snow' : 'stump') : 'snag';
-      case 'bush': return day > 15 || left <= 0 ? 'bush_bare' : 'bush';
+      case 'bush': return day > 15 || left <= 0 ? 'bush_bare' : day > 7 ? 'bush_berries' : 'bush_autumn';
       case 'cattail': return day > 21 || left <= 0 ? 'cattail_dead' : 'cattail';
       case 'rocks': return snowy ? 'rocks_snow' : 'rocks';
       default: return o.type;
@@ -1022,11 +1024,30 @@ export class WorldScene extends Phaser.Scene {
     const sw = cf.reducedMotion || this.pickupPlan ? { x: 0, y: 0 } : swayAt(now, c.sway);
     // #89: lead the way (world px; a positive offset puts the camera up and left of you).
     const L = this.lead, d = this.walkDir, ease = Math.min(1, (this.game.loop.delta / 1000) * 1.1);
-    const wx = -d.x * CAM_LEAD.walk, wy = CAM_LEAD.rest - d.y * CAM_LEAD.walk;
+    // Owner, Dec 17: you stand in the middle of the map you can see, not of the screen behind the
+    // bottom bar and log; and the map's edges can scroll clear of them.
+    const ins = this.mapClear();
+    const wx = -d.x * CAM_LEAD.walk, wy = CAM_LEAD.rest - ins - d.y * CAM_LEAD.walk;
     L.x += (wx - L.x) * ease; L.y += (wy - L.y) * ease;
     // Sway: CSS px -> world px (the camera is squashed up and down: #86).
     cam.setFollowOffset(L.x + sw.x * view.dpr / cam.zoomX, L.y + sw.y * view.dpr / cam.zoomY);
     int?.swayBy(sw.x, sw.y);
+  }
+
+  /** World px to shift the view down so you sit mid-way in the clear map; keeps the camera's bounds padded to match. */
+  private clearKey = '';
+  private mapClear(): number {
+    const cam = this.cameras.main, g = this.game2;
+    const ins = this.ui.touring || this.pickupPlan ? { top: 0, bottom: 0 } : this.ui.mapInsets();
+    const k = view.dpr / cam.zoomY;
+    const key = `${Math.round(ins.top)},${Math.round(ins.bottom)},${cam.zoomY.toFixed(3)}`;
+    if (key !== this.clearKey) {
+      this.clearKey = key;
+      const top = ins.top * k, bottom = ins.bottom * k;
+      cam.setBounds(0, -top, g.world.w * TS, g.world.h * TS + top + bottom);
+      this.softKey = ''; // the softened band follows the bottom bar
+    }
+    return ((ins.bottom - ins.top) / 2) * k;
   }
 
   private interior(): InteriorScene | null {
@@ -1339,7 +1360,8 @@ export class WorldScene extends Phaser.Scene {
    */
   private softenBottom() {
     const g = this.game2, wv = this.cameras.main.worldView;
-    const band = wv.bottom - wv.height * SOFT_BAND;
+    const ins = this.ui.touring ? null : this.ui.mapInsets();
+    const band = wv.bottom - wv.height * Math.max(SOFT_BAND, ins ? Math.min(0.32, (ins.bottom + 8) / Math.max(1, window.innerHeight)) : 0);
     const key = this.pickupPlan || this.inside ? '' : `${Math.floor(wv.x / TS)},${Math.floor(band / TS)},${Math.floor(wv.width / TS)}`;
     if (key === this.softKey) return;
     this.softKey = key;

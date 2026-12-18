@@ -133,9 +133,19 @@ export function pickSprite<T>(cands: Cand<T>[], p: Pt, finger: number | Finger):
   const f = typeof finger === 'number' ? { x: finger, y: finger } : finger;
   type Hit = { item: T; depth: number } | null;
   const front = (h: Hit, c: Cand<T>): Hit => (!h || c.depth > h.depth ? { item: c.item, depth: c.depth } : h);
-  let solid: Hit = null, best: Hit = null, ghostSolid: Hit = null, ghost: Hit = null;
+  let solid: Hit = null, best: Hit = null, ghostSolid: Hit = null, ghost: Hit = null, low: Hit = null;
+  let crown = false;
   for (const c of cands) {
-    if (p.x >= c.x0 && p.x <= c.x1 && p.y >= c.y0 && p.y <= c.y1 && c.opaque?.(p)) { if (c.faded) ghostSolid = front(ghostSolid, c); else solid = front(solid, c); }
+    if (p.x >= c.x0 && p.x <= c.x1 && p.y >= c.y0 && p.y <= c.y1 && c.opaque?.(p)) {
+      if (c.faded) ghostSolid = front(ghostSolid, c);
+      else {
+        const was: Hit = solid;
+        solid = front(solid, c);
+        if (solid !== was) crown = !!c.tree && p.y < c.y1 - (c.y1 - c.y0) * TRUNK_BAND;
+      }
+    }
+    // Small low things (rocks, a fire, a snare) count by their own box, gaps between stones and all.
+    if (!c.tree && !c.faded && c.x1 - c.x0 <= LOW_W && p.x >= c.x0 && p.x <= c.x1 && p.y >= c.y0 && p.y <= c.y1) low = front(low, c);
     let { x0, x1, y0, y1 } = c;
     // Tree crowns are wide and airy: only their middle counts, so a tap beside one hits the ground.
     if (c.tree) { const cx = (x0 + x1) / 2, hw = (x1 - x0) * 0.32; x0 = cx - hw; x1 = cx + hw; }
@@ -144,8 +154,16 @@ export function pickSprite<T>(cands: Cand<T>[], p: Pt, finger: number | Finger):
     if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1 + f.y * 0.25) continue;
     if (c.faded) ghost = front(ghost, c); else best = front(best, c);
   }
+  // Owner, Dec 17 ("stones are tough to click and some don't let you click at all"): rocks and other
+  // low things often sit behind the crown of a tree on the row in front. Where their own picture is
+  // under the finger, they win over needles; a tree's trunk and foot still take the tap.
+  if (solid && crown && low) return low.item;
   return (solid ?? best ?? ghostSolid ?? ghost)?.item ?? null;
 }
+/** The bottom share of a tree's picture that is its trunk and foot (a tap there means the tree). */
+const TRUNK_BAND = 0.3;
+/** Widest thing (world px) that counts as small and low: rocks, fires, snares; not a shelter. */
+const LOW_W = 34;
 
 /**
  * What you can see from where you stand right now (#52 sight): the fog chunks in view, as a test on
@@ -158,8 +176,12 @@ export function sightNow(g: Game): (tx: number, ty: number) => boolean {
   return (tx, ty) => seen.has(Math.floor(ty / FOG_CHUNK) * n + Math.floor(tx / FOG_CHUNK));
 }
 
-/** #118: by day, what's this close is plain on screen, so a tap can reach it (tiles from you). */
-export const TAP_NEAR = 6;
+/**
+ * #118: by day, what's this close is plain on screen, so a tap can reach it (tiles from you). Owner,
+ * Dec 17 ("some [stones] don't let you click at all"): 6 left plainly drawn rocks across a laptop
+ * screen dead to a click, so it reaches about as far as the screen shows.
+ */
+export const TAP_NEAR = 12;
 
 /**
  * #118: what a tap may pick or lead you to. The main view has no fog: by day it draws every tree and

@@ -40,7 +40,7 @@ describe('#118: tap what you can plainly see', () => {
     const see = sightNow(g);
     // A far tile (beyond TAP_NEAR) out of sight right now.
     let far: { x: number; y: number } | null = null;
-    for (let r = 9; r < 20 && !far; r++) for (let a = 0; a < 24 && !far; a++) {
+    for (let r = TAP_NEAR + 2; r < TAP_NEAR + 16 && !far; r++) for (let a = 0; a < 24 && !far; a++) {
       const x = Math.floor(g.s.x + r * Math.cos(a * Math.PI / 12)), y = Math.floor(g.s.y + r * Math.sin(a * Math.PI / 12));
       if (g.inBounds(x, y) && !see(x, y)) far = { x, y };
     }

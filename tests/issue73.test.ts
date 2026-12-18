@@ -56,13 +56,15 @@ describe('#73 the ground through the seasons', () => {
     // Snow held off, to see the grass itself.
     const green = (d: number) => { const c = meadowColour(cx, cy, { ...groundLookFor(d), snow: 0 }); return c.g - c.r; };
     let prev = green(1);
-    expect(prev).toBeGreaterThan(0); // day 1 is green
+    // Owner, Dec 17 (the scene fits the text): day 1 is "Late fall", so already less green than summer grass.
+    expect(prev).toBeLessThan(0); // gold, not green
     for (let d = 2; d <= 20; d++) {
       const now = green(d);
       expect(now, `greener on day ${d} than the day before`).toBeLessThanOrEqual(prev + 0.5);
       prev = now;
     }
-    expect(green(13)).toBeLessThan(green(11));
+    expect(green(13)).toBeLessThanOrEqual(green(11));
+    expect(green(11)).toBeLessThan(green(3));
     expect(prev).toBeLessThan(-8); // straw by day 20
   });
 

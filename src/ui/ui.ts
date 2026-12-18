@@ -677,11 +677,41 @@ export class Ui {
     return this.panel !== null && this.panel !== 'actions';
   }
 
+  /**
+   * Owner, Dec 17: "The bottom of the map is hard to see thru the menus." How much of the screen the
+   * bottom bar, prompt and log cover (CSS px from the bottom; top: the day box's), so the camera can
+   * keep you in the middle of the map you can see and let the map's last rows scroll clear of them.
+   * Measured at most twice a second.
+   */
+  private insetsAt = -1e9;
+  private insets = { top: 0, bottom: 0 };
+  mapInsets(): { top: number; bottom: number } {
+    const now = performance.now();
+    if (now - this.insetsAt < 500) return this.insets;
+    this.insetsAt = now;
+    const H = window.innerHeight;
+    let top = H;
+    for (const sel of ['.actbar', '.prompt', '#log']) {
+      const e = document.querySelector(sel) as HTMLElement | null;
+      if (!e || e.offsetParent === null) continue;
+      const r = e.getBoundingClientRect();
+      if (r.height > 0 && r.width > 0 && r.top < top) top = r.top;
+    }
+    const day = (document.querySelector('.top-left') as HTMLElement | null)?.getBoundingClientRect();
+    this.insets = { top: Math.min(H * 0.15, Math.max(0, day?.bottom ?? 0) * 0.5), bottom: Math.min(H * 0.32, Math.max(0, H - top)) };
+    return this.insets;
+  }
+
+  private logQuiet = 0;
   addLog(e: LogEntry) {
     if (this.game) sound.onLog(e.text, this.game);
     this.resultBuf?.push(e);
     const log = document.getElementById('log');
     if (!log) return;
+    // Owner, Dec 17: the log fades back a few seconds after its last line, so the map shows through.
+    log.classList.remove('quiet');
+    window.clearTimeout(this.logQuiet);
+    this.logQuiet = window.setTimeout(() => log.classList.add('quiet'), 7000);
     const row = el(`<div class="entry ${e.tone ?? ''}"><span class="t">D${dayOf(e.minute)}${SHOW_VITALS ? ' ' + clock(e.minute) : ''}</span> ${esc(e.text)}</div>`);
     log.appendChild(row);
     while (log.children.length > 7) log.firstElementChild!.remove();

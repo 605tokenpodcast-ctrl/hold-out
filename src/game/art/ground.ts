@@ -58,8 +58,10 @@ export function groundLookFor(day: number, hour = 12): GroundLook {
   return {
     snow: Math.round(snowCover(day) * 10) / 10,
     ice: iceState(day),
-    autumn: q(day / 8),
-    dormant: q((day - 8) / 6),
+    // Owner, Dec 17 (make the scene fit the text): day 1 is already "Late fall", so the grass is
+    // gold from the start and frost-killed straw by the first freeze.
+    autumn: q(0.5 + day / 8),
+    dormant: q((day - 5) / 6),
     // The last three mornings before the lake freezes, skim ice rims the calm shallows; it's
     // gone by afternoon. The sim still treats it as open water.
     preFreeze: iceState(day) === 'open' && day >= 19 && hour < 13 ? q((day - 18) / 4) : 0,
@@ -207,6 +209,8 @@ const C = {
   forestA: [56, 74, 42] as RGB, forestB: [76, 84, 50] as RGB, litter: [104, 80, 50] as RGB, moss: [74, 104, 52] as RGB, forestAutumn: [112, 86, 48] as RGB, litterDead: [96, 78, 54] as RGB,
   bogA: [86, 88, 54] as RGB, bogB: [68, 74, 48] as RGB, pool: [44, 58, 60] as RGB, mud: [70, 58, 40] as RGB,
   rock: [122, 120, 114] as RGB, rockDark: [84, 82, 78] as RGB, lichen: [156, 152, 92] as RGB,
+  lichenPale: [178, 182, 160] as RGB, lichenOrange: [200, 124, 54] as RGB, rockMoss: [86, 104, 60] as RGB,
+  leafGold: [222, 170, 58] as RGB, leafRust: [176, 88, 38] as RGB, leafBrown: [118, 84, 52] as RGB,
   soilDamp: [64, 60, 40] as RGB, mossDamp: [66, 102, 54] as RGB, sedge: [122, 132, 70] as RGB, sedgeDead: [156, 132, 84] as RGB,
   windburnt: [170, 160, 108] as RGB, scour: [150, 158, 150] as RGB,
   mossClump: [78, 122, 46] as RGB, mossClumpDull: [84, 108, 54] as RGB, mossLit: [150, 186, 84] as RGB, mossEdge: [40, 54, 30] as RGB,
@@ -336,6 +340,9 @@ export class GroundPainter {
               if (dormant > 0) mixInto(c, C.grassDead, dormant * (0.5 + mid * 0.3)); // frost-killed straw
               const blade = n2.at(wx * 14, wy * 4.5) - 0.5;
               c[0] += blade * 26; c[1] += blade * 30; c[2] += blade * 14;
+              // Tussocks: tufts lit on their upper left, shaded below (landscape upgrade, Dec 17).
+              const tus = n3.at(wx * 2.6, wy * 2.6);
+              if (tus > 0.64) { const up = n3.at(wx * 2.6 - 0.18, wy * 2.6 - 0.18) - tus; const k = (up < 0 ? 18 : -22) * Math.min(1, (tus - 0.64) * 8); c[0] += k; c[1] += k; c[2] += k * 0.6; }
               const hh = hashXY(gx >> 1, gy >> 1, 3);
               if ((hh & 1023) < 2 && snow < 0.3) { const k = (hh >>> 12) % 3; c[0] = k === 0 ? 236 : k === 1 ? 232 : 168; c[1] = k === 0 ? 232 : k === 1 ? 196 : 132; c[2] = k === 0 ? 220 : k === 1 ? 70 : 196; }
               break;
@@ -349,6 +356,12 @@ export class GroundPainter {
               const hh = hashXY(gx, gy, 5) & 255;
               if (hh < 22) mixInto(c, C.litter, 0.55); else if (hh > 246) { c[0] += 14; c[1] += 16; c[2] += 8; }
               const d = (fine - 0.5) * 16; c[0] += d; c[1] += d; c[2] += d * 0.6;
+              // Owner, Dec 17 (landscape upgrade, late fall): fallen birch and aspen leaves scattered on
+              // the needles, gold and rust, browning as the season goes on.
+              if (autumn > 0) {
+                const lf = hashXY(gx >> 1, gy >> 1, 41) & 1023;
+                if (lf < 30 * autumn * (1 - dormant * 0.55) * (0.5 + mid)) mixInto(c, dormant > 0.6 ? C.leafBrown : lf & 1 ? C.leafGold : C.leafRust, 0.7);
+              }
               break;
             }
             case BOG: {
@@ -376,6 +389,14 @@ export class GroundPainter {
               const sh = (slab - 0.5) * 40 + (n1.at(wx * 3, wy * 3) - 0.5) * 18; c[0] += sh; c[1] += sh; c[2] += sh;
               if (Math.abs(slab - 0.5) < 0.025 || Math.abs(n3.at(wx * 1.7, wy * 1.7) - 0.5) < 0.012) mixInto(c, C.rockDark, 0.8);
               if ((hashXY(gx >> 1, gy >> 1, 9) & 255) < 6) mixInto(c, C.lichen, 0.7);
+              // Landscape upgrade (Dec 17): slabs lit from the upper left, moss in the hollows, and
+              // pale lichen rosettes with the odd orange crust, until the snow covers them.
+              const slope = n2.at(wx * 0.8 - 0.22, wy * 0.8 - 0.22) - slab;
+              c[0] -= slope * 70; c[1] -= slope * 70; c[2] -= slope * 64;
+              if (slab < 0.3) mixInto(c, C.rockMoss, (0.3 - slab) * 1.6 * (1 - dormant * 0.5));
+              const lp = n1.at(wx * 6.5 + 7.1, wy * 6.5 + 3.3);
+              if (lp > 0.78) mixInto(c, C.lichenPale, Math.min(0.45, (lp - 0.78) * 4));
+              if ((hashXY(gx >> 2, gy >> 2, 43) & 2047) < 5) mixInto(c, C.lichenOrange, 0.7);
               break;
             }
             default: { // sand

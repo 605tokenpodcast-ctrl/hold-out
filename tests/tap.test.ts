@@ -90,14 +90,34 @@ describe('tap to act: what you meant', () => {
     const fire = { item: 'fire', x0: 42, y0: 40, x1: 58, y1: 56, depth: 1456, opaque: () => false };
     expect(pickSprite([{ ...spruce, faded: true }, fire], p, 16)).toBe('fire');
     expect(pickSprite([fire, { ...spruce, faded: true }], p, 16)).toBe('fire'); // order doesn't matter
-    // Not faded, the tree in front is solid there and still wins.
-    expect(pickSprite([spruce, fire], p, 16)).toBe('spruce');
+    // Owner, Dec 17: a small thing behind a crown wins over the needles inside its own box, even where
+    // its picture is a gap; off it, the solid tree in front still wins.
+    expect(pickSprite([spruce, fire], { x: 50, y: 45 }, 16)).toBe('fire');
+    expect(pickSprite([spruce, fire], p, 16)).toBe('spruce'); // ...but low on the tree is its trunk
+    expect(pickSprite([spruce, fire], { x: 50, y: 20 }, 16)).toBe('spruce');
     // A faded tree with nothing behind it is still picked: by its needles, or by its middle.
     expect(pickSprite([{ ...spruce, faded: true }], p, 16)).toBe('spruce');
     expect(pickSprite([{ ...spruce, faded: true, opaque: () => false }], p, 16)).toBe('spruce');
     // Two faded trees: the front one whose needles are there, as before.
     const back = { ...spruce, item: 'back', depth: 1400, faded: true };
     expect(pickSprite([{ ...spruce, faded: true, opaque: () => false }, back], p, 16)).toBe('back');
+  });
+
+  // Owner, Dec 17: "Stones are tough to click and some don't let you click at all." A rock behind the
+  // crown of a spruce on the row in front: where the rock's own picture is under the finger, it wins.
+  it('a rock behind a tree crown takes the tap where the rock is drawn; the trunk still means the tree', () => {
+    const spruce = { item: 'spruce', x0: 20, y0: 0, x1: 80, y1: 100, depth: 1600, tree: true, opaque: () => true };
+    const rock = { item: 'rock', x0: 40, y0: 40, x1: 60, y1: 54, depth: 1500, opaque: () => true };
+    expect(pickSprite([spruce, rock], { x: 50, y: 48 }, 16)).toBe('rock');
+    expect(pickSprite([rock, spruce], { x: 50, y: 48 }, 16)).toBe('rock');
+    // Off the rock, the needles are the tree's.
+    expect(pickSprite([spruce, rock], { x: 50, y: 20 }, 16)).toBe('spruce');
+    // The trunk (bottom of the picture) in front of something low: the tree.
+    const stone = { ...rock, y0: 80, y1: 96 };
+    expect(pickSprite([spruce, stone], { x: 50, y: 90 }, 16)).toBe('spruce');
+    // A gap between the stones is still the rocks; a shelter-sized thing behind is not 'small'.
+    expect(pickSprite([spruce, { ...rock, opaque: () => false }], { x: 50, y: 48 }, 16)).toBe('rock');
+    expect(pickSprite([spruce, { ...rock, x0: 10, x1: 70, opaque: () => false }], { x: 50, y: 48 }, 16)).toBe('spruce');
   });
 });
 

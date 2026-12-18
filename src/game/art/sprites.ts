@@ -33,6 +33,37 @@ export function make(scene: Phaser.Scene, key: string, w: number, h: number, dra
   t.refresh();
 }
 
+/**
+ * Owner, Dec 17 (graphics upgrade for the player): a soft dark rim round the figure's solid parts,
+ * so you read clearly against busy ground, snow and trees. Faint things (the ground shadow) get none.
+ */
+export function makeOutlined(scene: Phaser.Scene, key: string, w: number, h: number, draw: (c: Ctx) => void) {
+  make(scene, key, w, h, draw);
+  const t = scene.textures.get(key) as Phaser.Textures.CanvasTexture;
+  const c = t.getContext(), W = t.width, H = t.height;
+  const img = c.getImageData(0, 0, W, H), d = img.data;
+  const solid = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) solid[i] = d[i * 4 + 3] > 170 ? 1 : 0;
+  const R = 2; // texels (half a world pixel at OBJ_ART 4)
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x;
+    if (solid[i]) continue;
+    let near = 0;
+    for (let dy = -R; dy <= R && !near; dy++) for (let dx = -R; dx <= R; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= W || yy >= H || dx * dx + dy * dy > R * R + 1) continue;
+      if (solid[yy * W + xx]) { near = 1; break; }
+    }
+    if (!near) continue;
+    // Rim under whatever is there (the shadow): dark warm brown, mostly opaque.
+    const a0 = d[i * 4 + 3] / 255, ra = 0.72, a = ra + a0 * (1 - ra);
+    d[i * 4] = (22 * ra + d[i * 4] * a0 * (1 - ra)) / a; d[i * 4 + 1] = (17 * ra + d[i * 4 + 1] * a0 * (1 - ra)) / a; d[i * 4 + 2] = (14 * ra + d[i * 4 + 2] * a0 * (1 - ra)) / a;
+    d[i * 4 + 3] = a * 255;
+  }
+  c.putImageData(img, 0, 0);
+  t.refresh();
+}
+
 /** A seeded random stream, so each variant draws the same every time. */
 export function rnd(seed: number) {
   let s = (seed * 2654435761) >>> 0 || 1;
@@ -136,7 +167,7 @@ function spruce(c: Ctx, v: number, snow: boolean, flag = false) {
   poly(c, [[lx, top - 2], [lx + 1, top + 2], [lx - 1, top + 2]], snow ? '#eef3f8' : '#204a33');
 }
 
-function birch(c: Ctx, v: number, look: 'summer' | 'autumn' | 'bare' | 'snow') {
+function birch(c: Ctx, v: number, look: 'summer' | 'autumn' | 'thin' | 'bare' | 'snow') {
   const r = rnd(31 + v * 13);
   const base = 34, cx = 11 + (v - 1) * 0.6;
   shadow(c, cx + 1.5, base - 1, 8, 2.8, 0.32);
@@ -148,7 +179,7 @@ function birch(c: Ctx, v: number, look: 'summer' | 'autumn' | 'bare' | 'snow') {
     const y = 12 + k * 3.1 + r() * 1.5, x = cx - 0.9 + lean * (1 - (y - 9) / (base - 9)) + r() * 1.2;
     line(c, [[x, y], [x + 0.8 + r() * 0.6, y + 0.15]], '#2c2a28', 0.55);
   }
-  if (look === 'bare' || look === 'snow') {
+  if (look === 'bare' || look === 'snow' || look === 'thin') {
     const br = rnd(77 + v);
     const twig = (x: number, y: number, ang: number, len: number, w: number, depth: number) => {
       const x2 = x + Math.cos(ang) * len, y2 = y + Math.sin(ang) * len;
@@ -159,9 +190,19 @@ function birch(c: Ctx, v: number, look: 'summer' | 'autumn' | 'bare' | 'snow') {
     twig(cx + lean, 12, -Math.PI / 2, 4.5, 0.9, 3);
     twig(cx + lean * 0.8, 16, -Math.PI / 2 - 0.75, 4, 0.7, 2);
     twig(cx + lean * 0.8, 15, -Math.PI / 2 + 0.75, 4, 0.7, 2);
+    if (look === 'thin') {
+      // Owner, Dec 17 (the scene fits the text: "Late fall"): the last gold leaves clinging on.
+      const lr = rnd(5 + v * 7), ccx = cx + lean, ccy = 11;
+      for (let k = 0; k < 46; k++) {
+        const a = lr() * Math.PI * 2, d = Math.sqrt(lr()) * 6.5;
+        const x = ccx + Math.cos(a) * d * 1.1, y = ccy + Math.sin(a) * d * 0.85;
+        ellipse(c, x + 0.25, y + 0.3, 0.75, 0.5, 'rgba(90,50,14,0.6)', a);
+        ellipse(c, x, y, 0.7, 0.48, lr() < 0.35 ? '#f2cf5c' : lr() < 0.6 ? '#d99a2b' : '#c27a1e', a);
+      }
+    }
     return;
   }
-  const pal = look === 'autumn' ? ['#8a4f17', '#c47a1f', '#e8a93a', '#f6d36a'] : ['#2f5a25', '#4f7f34', '#73a346', '#9cc666'];
+  const pal = look === 'autumn' ? ['#7a4512', '#c07a1c', '#e9b23c', '#f8dc74'] : ['#2f5a25', '#4f7f34', '#73a346', '#9cc666'];
   const ccx = cx + lean, ccy = 11;
   const blobs: [number, number, number][] = [];
   for (let k = 0; k < 10; k++) {
@@ -209,16 +250,31 @@ function deadfall(c: Ctx) {
   c.restore();
 }
 
-function bush(c: Ctx, bare: boolean) {
+function bush(c: Ctx, look: 'summer' | 'autumn' | 'berries' | 'bare') {
   const r = rnd(5);
   shadow(c, 9.5, 14.6, 8, 2.3, 0.32);
-  if (bare) {
-    for (let k = 0; k < 9; k++) { const a = -Math.PI / 2 + (k - 4) * 0.28; line(c, [[9, 15], [9 + Math.cos(a) * (6 + r() * 3), 15 + Math.sin(a) * (7 + r() * 3)]], '#6e5e4c', 0.55); }
+  if (look === 'bare' || look === 'berries') {
+    const tips: Pt[] = [];
+    for (let k = 0; k < 9; k++) {
+      const a = -Math.PI / 2 + (k - 4) * 0.28, x = 9 + Math.cos(a) * (6 + r() * 3), y = 15 + Math.sin(a) * (7 + r() * 3);
+      line(c, [[9, 15], [x, y]], '#6e5e4c', 0.55);
+      line(c, [[9 + (x - 9) * 0.55, 15 + (y - 15) * 0.55], [9 + (x - 9) * 0.55 + (k % 2 ? 1.4 : -1.4), 15 + (y - 15) * 0.55 - 1.2]], '#6e5e4c', 0.35);
+      tips.push([x, y]);
+    }
+    if (look === 'berries') {
+      // Leaves gone, berries still hanging on the twigs (late fall).
+      for (const [x, y] of tips) for (let j = 0; j < 2; j++) {
+        const bx = 9 + (x - 9) * (0.6 + j * 0.25), by = 15 + (y - 15) * (0.6 + j * 0.25) + 0.6;
+        circle(c, bx + 0.2, by + 0.2, 0.8, '#4a0c14'); circle(c, bx, by, 0.7, '#b8233a'); circle(c, bx - 0.25, by - 0.25, 0.22, '#ffb3bd');
+      }
+    }
     return;
   }
+  const leaf = look === 'autumn' ? ['#4a1a12', '#d0582a', '#7a2a18', '#f08a3c'] : ['#22391b', '#6f9a47', '#335227', '#9cc666'];
   const blobs: [number, number, number][] = [[5, 10, 3.6], [9, 8, 4.4], [13, 10, 3.6], [7, 12, 3.4], [11.5, 12.3, 3.4]];
-  for (const [x, y, rr] of blobs) circle(c, x + 0.6, y + 0.7, rr, '#22391b');
-  for (const [x, y, rr] of blobs) circle(c, x, y, rr * 0.93, radial(c, x, y, rr, '#6f9a47', '#335227'));
+  for (const [x, y, rr] of blobs) circle(c, x + 0.6, y + 0.7, rr, leaf[0]);
+  for (const [x, y, rr] of blobs) circle(c, x, y, rr * 0.93, radial(c, x, y, rr, leaf[1], leaf[2]));
+  for (let k = 0; k < 18; k++) { const x = 3.5 + r() * 12, y = 5.5 + r() * 8; ellipse(c, x, y, 0.8, 0.5, r() < 0.5 ? leaf[3] : leaf[0], r() * 3); }
   for (let k = 0; k < 14; k++) {
     const x = 4 + r() * 11, y = 6.5 + r() * 7.5;
     circle(c, x + 0.25, y + 0.25, 0.85, '#5a0f18');
@@ -238,19 +294,38 @@ function mushrooms(c: Ctx) {
 }
 
 function rocks(c: Ctx, snowy: boolean) {
-  shadow(c, 10.5, 12.6, 9, 2.4, 0.35);
+  // Owner, Dec 17 ("stones are tough to click"): a bigger, clearer pile of lichen-spotted boulders
+  // with a dark rim, so it reads against stony ground and between trees.
+  shadow(c, 11.5, 15, 10.5, 2.8, 0.42);
   const stones: Pt[][] = [
-    [[2.5, 12.6], [3.3, 8.6], [6.2, 6.6], [9.4, 7.6], [10.6, 11], [9.6, 12.8]],
-    [[9, 12.8], [10, 9.4], [12.8, 8.2], [16.2, 9.4], [17.4, 12.4], [15.6, 13.2]],
-    [[6.8, 13.4], [7.6, 11.8], [9.8, 11.4], [11.2, 13.2]],
+    [[1.6, 14.6], [2.2, 9.6], [5.4, 6.8], [9.4, 7.4], [11.4, 10.6], [10.6, 14.8]],
+    [[9.4, 14.8], [10.2, 10.2], [13.4, 8], [17.6, 8.8], [20.2, 12.2], [19, 15]],
+    [[6.2, 15.4], [6.8, 12.8], [9.8, 11.8], [12.6, 13.2], [12.4, 15.6]],
   ];
-  for (const s of stones) {
-    const xs = s.map((p) => p[0]);
-    poly(c, s, sideLit(c, Math.min(...xs), Math.max(...xs), '#a8a59d', '#55524c', '#7f7c75'), 'rgba(30,30,28,0.55)', 0.35);
-    const top = s.slice(1, 4);
-    line(c, top, snowy ? '#f2f6fa' : 'rgba(220,218,210,0.5)', snowy ? 1.4 : 0.4);
+  const r = rnd(17);
+  for (const st of stones) {
+    const xs = st.map((p) => p[0]), x0 = Math.min(...xs), x1 = Math.max(...xs);
+    const ys = st.map((p) => p[1]), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    poly(c, st, sideLit(c, x0, x1, '#b9b6ad', '#4c4943', '#86837b'), 'rgba(22,22,20,0.75)', 0.5);
+    // Shade on the lower face, light on the top ridge.
+    c.save(); c.beginPath(); c.moveTo(st[0][0], st[0][1]); for (const p of st.slice(1)) c.lineTo(p[0], p[1]); c.closePath(); c.clip();
+    const g = c.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, 'rgba(255,255,250,0.18)'); g.addColorStop(0.55, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(10,10,12,0.32)');
+    c.fillStyle = g; c.fillRect(x0, y0, x1 - x0, y1 - y0);
+    if (!snowy) for (let k = 0; k < 5; k++) {
+      // Lichen: pale grey-green flecks, and on one stone an orange crust.
+      const lx = x0 + 1 + r() * (x1 - x0 - 2), ly = y0 + 0.8 + r() * (y1 - y0) * 0.55;
+      const orange = st === stones[1] && k === 0;
+      ellipse(c, lx, ly, 0.45 + r() * 0.45, 0.3 + r() * 0.25, orange ? 'rgba(206,128,56,0.8)' : 'rgba(186,196,162,0.7)', r() * 3);
+    }
+    c.restore();
+    line(c, st.slice(1, 4), snowy ? '#f4f8fb' : 'rgba(232,230,222,0.6)', snowy ? 1.6 : 0.45);
   }
-  if (!snowy) { circle(c, 5.2, 9.4, 0.6, 'rgba(170,166,96,0.8)'); circle(c, 13.6, 10.2, 0.5, 'rgba(170,166,96,0.8)'); circle(c, 7.8, 8.4, 0.35, 'rgba(98,128,70,0.8)'); }
+  if (snowy) { ellipse(c, 6.5, 7.6, 3.2, 1, '#f4f8fb'); ellipse(c, 15.2, 8.8, 3.6, 1, '#eef3f8'); }
+  else {
+    // A few loose stones and a tuft of moss at the foot.
+    for (const [x, y] of [[0.8, 15.6], [20.8, 15.4], [14, 16]] as Pt[]) ellipse(c, x, y, 0.9, 0.55, '#7f7c75');
+    ellipse(c, 4.5, 15.2, 2, 0.6, 'rgba(98,128,70,0.85)');
+  }
 }
 
 function cattails(c: Ctx, dead: boolean) {
@@ -809,6 +884,7 @@ function survivor(c: Ctx, dir: Facing, f: number, look: BodyLook = parseBodyKey(
     // Pack on the back (left), then the body (baggier as you thin, bent when hunched).
     rrect(c, cx - 5.2, 8 + bob + sink * 0.5, 3.6, 7.5, 1.2, sideLit(c, cx - 5.2, cx - 1.6, '#7c8a4a', '#3e4a24'));
     rrect(c, cx - 3, 8.5 + bob + sink * 0.5, 6.4 + t * 0.3, 9.5 - sink * 0.5, 2.2, parka(cx - 3, cx + 3.4));
+    rrect(c, cx - 2.8, 16.4 + bob, 6 + t * 0.3, 1.5, 0.7, 'rgba(70,18,12,0.5)'); // hem band
     folds(cx - 1.5, cx + 2.6, 10 + bob, 17.5 + bob);
     sheen(cx + 2.4, 10 + bob, 16 + bob);
     if (!radio) {
@@ -836,6 +912,11 @@ function survivor(c: Ctx, dir: Facing, f: number, look: BodyLook = parseBodyKey(
   rrect(c, cx + 0.3, feet - 6.6 + Math.max(0, step) * 0.8, 2.6, 5.8 - Math.max(0, step) * 0.8, 1, pants);
   rrect(c, cx - 3.1, feet - 1.7 - Math.max(0, -step) * 0.6, 3, 1.7, 0.6, boot);
   rrect(c, cx + 0.1, feet - 1.7 - Math.max(0, step) * 0.6, 3, 1.7, 0.6, boot);
+  // Felt-lined pac boots: a pale cuff and a rubber sole.
+  for (const [bx, up] of [[cx - 3.1, Math.max(0, -step) * 0.6], [cx + 0.1, Math.max(0, step) * 0.6]] as [number, number][]) {
+    line(c, [[bx + 0.3, feet - 1.75 - up], [bx + 2.7, feet - 1.75 - up]], '#cdbb98', 0.45);
+    line(c, [[bx + 0.2, feet - 0.15 - up], [bx + 2.8, feet - 0.15 - up]], '#141010', 0.4);
+  }
   // A thinner body under the same parka: it hangs wider at the hem.
   const bodyX = cx - 4.2 - t * 0.2, bodyW = 8.4 + t * 0.4;
   if (dir === 'up') {
@@ -861,6 +942,11 @@ function survivor(c: Ctx, dir: Facing, f: number, look: BodyLook = parseBodyKey(
   // Facing the camera: straps, parka, arms, hood with a fur ruff.
   rrect(c, bodyX, 8.5 + bob + sink * 0.5, bodyW, 9.5 - sink * 0.5, 2.4, parka(bodyX, bodyX + bodyW));
   line(c, [[cx, 9 + bob], [cx, 17.6 + bob]], 'rgba(60,20,14,0.6)', 0.35); // zip
+  // Owner, Dec 17 (player upgrade): a darker hem band, a chest pocket and toggles.
+  rrect(c, bodyX + 0.2, 16.4 + bob, bodyW - 0.4, 1.5, 0.7, 'rgba(70,18,12,0.5)');
+  rrect(c, cx + 0.9, 11 + bob + sink * 0.5, 2.4, 1.7, 0.4, 'rgba(110,28,18,0.55)');
+  line(c, [[cx + 1, 11.1 + bob + sink * 0.5], [cx + 3.2, 11.1 + bob + sink * 0.5]], 'rgba(255,200,180,0.35)', 0.25);
+  for (const y of [11.5, 13.5, 15.5]) circle(c, cx - 0.7, y + bob, 0.28, '#e8dcc4');
   folds(cx - 3.4, cx + 3.4, 11 + bob, 17.6 + bob);
   sheen(cx - 3, 10 + bob, 16.5 + bob);
   line(c, [[cx - 2.6, 9 + bob + sink * 0.5], [cx - 2.2, 15 + bob]], '#5a6630', 0.8); line(c, [[cx + 2.6, 9 + bob + sink * 0.5], [cx + 2.2, 15 + bob]], '#4a5428', 0.8);
@@ -874,6 +960,10 @@ function survivor(c: Ctx, dir: Facing, f: number, look: BodyLook = parseBodyKey(
   const hy = 5.6 + bob + sink + down * 0.5;
   circle(c, cx, hy, 3.8, parka(cx - 3.8, cx + 3.8));
   circle(c, cx, hy + 0.4, 2.9, '#e8dcc4'); // fur ruff
+  for (let k = 0; k < 16; k++) { // ...with guard hairs round its rim
+    const a = (k / 16) * Math.PI * 2, r0 = 2.5, r1 = 3.25 + (k % 3) * 0.12;
+    line(c, [[cx + Math.cos(a) * r0, hy + 0.4 + Math.sin(a) * r0], [cx + Math.cos(a + 0.12) * r1, hy + 0.4 + Math.sin(a + 0.12) * r1]], k % 2 ? '#f7efe0' : '#b9a688', 0.32);
+  }
   const fy = hy + 0.6 + down * 0.5;
   ellipse(c, cx, fy, 2.1 - t * 0.25, 2.3 - down * 0.4, radial(c, cx, fy, 2.3, t === 2 ? '#e6b896' : '#f0c29c', t === 2 ? '#b07a5a' : '#c98a64'));
   if (t) for (const sx of [-1, 1]) ellipse(c, cx + sx * (1.25 - t * 0.1), fy + 0.7, 0.42, 0.6, `rgba(110,60,40,${0.16 * t})`); // hollow cheeks
@@ -976,7 +1066,7 @@ function posed(c: Ctx, pose: Pose, f: number, look: BodyLook) {
 /** A work pose texture for a look (#66), made the first time it's needed. */
 export function poseTexture(scene: Phaser.Scene, pose: Pose, frame: number, key: string): string {
   const name = `pose_${pose}${frame}_${key}`;
-  if (!scene.textures.exists(name)) make(scene, name, 32, 28, (c) => posed(c, pose, frame, parseBodyKey(key)));
+  if (!scene.textures.exists(name)) makeOutlined(scene, name, 32, 28, (c) => posed(c, pose, frame, parseBodyKey(key)));
   return name;
 }
 
@@ -1005,13 +1095,13 @@ export function fallTexture(scene: Phaser.Scene, key: string, k: number): { name
 /** A survivor texture for a look (#53), made the first time it's needed. */
 export function survTexture(scene: Phaser.Scene, dir: Facing, frame: number, key: string): string {
   const name = survKey(dir, frame, key);
-  if (!scene.textures.exists(name)) make(scene, name, 16, 24, (c) => survivor(c, dir, frame, parseBodyKey(key)));
+  if (!scene.textures.exists(name)) makeOutlined(scene, name, 16, 24, (c) => survivor(c, dir, frame, parseBodyKey(key)));
   return name;
 }
 /** #72: the survivor with the radio up to their face, made the first time it's needed. */
 export function radioTexture(scene: Phaser.Scene, dir: Facing, key: string): string {
   const name = `survr_${dir}_${key}`;
-  if (!scene.textures.exists(name)) make(scene, name, 16, 24, (c) => survivor(c, dir, 0, parseBodyKey(key), true));
+  if (!scene.textures.exists(name)) makeOutlined(scene, name, 16, 24, (c) => survivor(c, dir, 0, parseBodyKey(key), true));
   return name;
 }
 
@@ -1026,17 +1116,20 @@ export function makeSprites(scene: Phaser.Scene) {
     make(scene, `birch${v}`, 22, 36, (c) => birch(c, v, 'summer'));
     make(scene, `birch_autumn${v}`, 22, 36, (c) => birch(c, v, 'autumn'));
     make(scene, `birch_bare${v}`, 22, 36, (c) => birch(c, v, 'bare'));
+    make(scene, `birch_thin${v}`, 22, 36, (c) => birch(c, v, 'thin'));
     make(scene, `birch_snow${v}`, 22, 36, (c) => birch(c, v, 'snow'));
   }
   make(scene, 'snag', 16, 34, snag);
   make(scene, 'stump', 18, 14, (c) => stump(c, false));
   make(scene, 'stump_snow', 18, 14, (c) => stump(c, true));
   make(scene, 'deadfall', 24, 14, deadfall);
-  make(scene, 'bush', 19, 16, (c) => bush(c, false));
-  make(scene, 'bush_bare', 19, 16, (c) => bush(c, true));
+  make(scene, 'bush', 19, 16, (c) => bush(c, 'summer'));
+  make(scene, 'bush_autumn', 19, 16, (c) => bush(c, 'autumn'));
+  make(scene, 'bush_berries', 19, 16, (c) => bush(c, 'berries'));
+  make(scene, 'bush_bare', 19, 16, (c) => bush(c, 'bare'));
   make(scene, 'mushroom', 14, 12, mushrooms);
-  make(scene, 'rocks', 20, 14, (c) => rocks(c, false));
-  make(scene, 'rocks_snow', 20, 14, (c) => rocks(c, true));
+  make(scene, 'rocks', 22, 17, (c) => rocks(c, false));
+  make(scene, 'rocks_snow', 22, 17, (c) => rocks(c, true));
   make(scene, 'cattail', 16, 19, (c) => cattails(c, false));
   make(scene, 'cattail_dead', 16, 19, (c) => cattails(c, true));
 
@@ -1076,7 +1169,7 @@ export function makeSprites(scene: Phaser.Scene) {
   make(scene, 'carcass_1', 24, 14, carcassHalf);
   make(scene, 'carcass_2', 24, 14, carcassBones);
 
-  for (const dir of ['down', 'up', 'side'] as Facing[]) for (let f = 0; f < WALK_FRAMES; f++) make(scene, `surv_${dir}${f}`, 16, 24, (c) => survivor(c, dir, f));
+  for (const dir of ['down', 'up', 'side'] as Facing[]) for (let f = 0; f < WALK_FRAMES; f++) makeOutlined(scene, `surv_${dir}${f}`, 16, 24, (c) => survivor(c, dir, f));
 
   // Soft light and smoke.
   make(scene, 'glow', 16, 16, (c) => {
