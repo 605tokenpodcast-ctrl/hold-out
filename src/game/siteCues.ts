@@ -12,6 +12,7 @@ import { TS } from './textures';
 import { OBJ_ART } from './art/sprites';
 import { seaSmoke } from './cold-look';
 import { UP, lift } from './view';
+import { standingWater, wellStep } from './site-look';
 
 interface Cue { img: Phaser.GameObjects.Image; x: number; y: number; ph: number; on: number }
 /** A wisp of sea smoke: rises, leans downwind (west) and thins, then another starts in its place. */
@@ -24,24 +25,46 @@ export class SiteCues {
   private puddles = new Map<number, Cue>();
   private fog = new Map<number, Cue>();
   private smoke = new Map<number, Wisp>();
+  /** Dec 18: water standing in the hollows of soaked ground (not only when it rains). */
+  private pools = new Map<number, Cue>();
+  /** Dec 18: water welling up round your boots while you stand on soaked ground. */
+  private well: Phaser.GameObjects.Image | null = null;
+  private wellLevel = 0;
   private acc = 1;
   private t = 0;
 
   constructor(private scene: Phaser.Scene, private g: Game) {}
 
-  update(dt: number) {
+  /** `boots`: where you stand (world px, your feet) and whether you're standing still; null indoors or at the end. */
+  update(dt: number, boots: { x: number; y: number; still: boolean } | null = null) {
     this.t += dt;
     const g = this.g, s = g.s;
     const hour = hourOf(s.minute), wx = g.climate.weather;
     const bare = snowCover(g.season) < 0.25;
     const rain = wx === 'rain' && bare;
+    const frozen = iceState(g.season) !== 'open', snow = snowCover(g.season);
+    // Water wells round your boots (soaked ground only).
+    const tx = Math.floor(s.x), ty = Math.floor(s.y);
+    const damp = boots && g.inBounds(tx, ty) && g.tileAt(tx, ty) !== Tile.Rock ? dampOf((a, b) => g.tileAt(a, b), tx, ty) : 0;
+    this.wellLevel = wellStep(this.wellLevel, dt, !!boots?.still, damp, snow, frozen);
+    if (this.wellLevel > 0 && boots) {
+      if (!this.well) this.well = this.scene.add.image(0, 0, 'puddle').setDepth(-3.4);
+      const k = this.wellLevel;
+      this.well.setVisible(true).setPosition(boots.x, boots.y - 1).setScale((0.45 + 0.45 * k) / OBJ_ART, ((0.45 + 0.45 * k) * 0.8) / OBJ_ART).setAlpha(0.85 * k);
+    } else this.well?.setVisible(false);
+    for (const [k, p] of this.pools) {
+      const on = standingWater(1, snow, frozen);
+      p.on = Math.max(0, Math.min(1, p.on + (on ? dt / 2 : -dt / 8)));
+      p.img.setAlpha(p.on * (0.62 + 0.06 * Math.sin(this.t * 0.4 + p.ph)));
+      if (p.on <= 0 && !on) { p.img.destroy(); this.pools.delete(k); }
+    }
     // Ground fog from first light until the sun burns it off, on calm mornings.
     const rise = sunTimes(g.day).rise, from = rise - 0.8, to = rise + 2.6;
     const dawn = hour >= from && hour < to && wx !== 'wind' && wx !== 'blizzard' && iceState(g.season) !== 'solid';
     const fogA = dawn ? Math.min(1, (hour - from) / 1) * Math.min(1, (to - hour) / 1.5) : 0;
     const smokeA = seaSmoke(s.seed, g.day, hour, g.sky);
     this.acc += dt;
-    if (this.acc > 0.6) { this.acc = 0; this.place(rain, fogA > 0, smokeA > 0); }
+    if (this.acc > 0.6) { this.acc = 0; this.place(rain, fogA > 0, smokeA > 0, standingWater(1, snow, frozen)); }
     for (const [k, p] of this.puddles) {
       p.on = Math.max(0, Math.min(1, p.on + (rain ? dt / 3 : -dt / 25)));
       p.img.setAlpha(p.on * 0.9);
@@ -68,8 +91,8 @@ export class SiteCues {
   }
 
   /** Damp land tiles round you get puddles (some of them) when it rains, fog at dawn. */
-  private place(rain: boolean, fog: boolean, smoke = false) {
-    if (!rain && !fog && !smoke) return;
+  private place(rain: boolean, fog: boolean, smoke = false, pools = false) {
+    if (!rain && !fog && !smoke && !pools) return;
     const g = this.g, w = g.world;
     const tx = Math.floor(g.s.x), ty = Math.floor(g.s.y);
     const at = (x: number, y: number) => g.tileAt(x, y);
@@ -87,6 +110,12 @@ export class SiteCues {
       const d = dampOf(at, x, y);
       if (d <= 0) continue;
       const k = g.idx(x, y), h = hashXY(x, y, 4711);
+      // "Water stands in the hollows between the tussocks": a pool or two on every soaked tile.
+      if (pools && d >= 1 && !this.pools.has(k) && (h >>> 26 & 3) !== 0 && !g.objIndex.get(k)?.length) {
+        const px = (x + 0.25 + ((h >>> 3) & 15) / 30) * TS, py = (y + 0.35 + ((h >>> 7) & 15) / 34) * TS;
+        const img = this.scene.add.image(px, py, 'puddle').setScale((0.55 + ((h >>> 11) & 7) / 16) / OBJ_ART, (0.45 + ((h >>> 11) & 7) / 20) / OBJ_ART).setDepth(-3.6).setAlpha(0);
+        this.pools.set(k, { img, x: px, y: py, ph: (h & 255) / 40, on: 0 });
+      }
       if (rain && !this.puddles.has(k) && (h & 7) < (d >= 1 ? 3 : 2) && !g.objIndex.get(k)?.length) {
         const px = (x + 0.2 + ((h >>> 4) & 15) / 25) * TS, py = (y + 0.3 + ((h >>> 8) & 15) / 30) * TS;
         const img = this.scene.add.image(px, py, 'puddle').setScale((0.7 + ((h >>> 12) & 7) / 14) / OBJ_ART).setDepth(-3.5).setAlpha(0);
@@ -108,10 +137,11 @@ export class SiteCues {
       this.smoke.set(k, { img, x: px, y: py, ph: 0, on: 0, t: (((h >>> 16) & 255) / 255) * life, life, w: 1.4 + ((h >>> 24) & 7) * 0.15 });
     }
     // Let go of whatever is far behind you.
-    for (const m of [this.puddles, this.fog, this.smoke] as Map<number, Cue>[]) for (const [k, c] of m) if (Math.abs(c.x / TS - tx) > R + 3 || Math.abs(c.y / TS - ty) > R + 3) { c.img.destroy(); m.delete(k); }
+    for (const m of [this.puddles, this.fog, this.smoke, this.pools] as Map<number, Cue>[]) for (const [k, c] of m) if (Math.abs(c.x / TS - tx) > R + 3 || Math.abs(c.y / TS - ty) > R + 3) { c.img.destroy(); m.delete(k); }
   }
 
   destroy() {
-    for (const m of [this.puddles, this.fog, this.smoke] as Map<number, Cue>[]) { for (const c of m.values()) c.img.destroy(); m.clear(); }
+    for (const m of [this.puddles, this.fog, this.smoke, this.pools] as Map<number, Cue>[]) { for (const c of m.values()) c.img.destroy(); m.clear(); }
+    this.well?.destroy(); this.well = null;
   }
 }

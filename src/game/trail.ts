@@ -73,10 +73,13 @@ export function printAlpha(clock: FillClock, p: TrailPoint, now: number): number
   return f >= 1 ? 0 : (p.soft ? PRINT_ALPHA.soft : PRINT_ALPHA.snow) * (1 - f) * (1 - 0.35 * f);
 }
 
-/** What a boot leaves where you step: a print in snow, a shallow one in sand or bog, else none. */
-export function printKind(snowCover: number, tile: number, sand: number, bog: number): 'snow' | 'soft' | null {
+/**
+ * What a boot leaves where you step: a print in snow, a shallow one in sand or bog, else none.
+ * Dec 18: and on damp ground (the sim's damp > 0) too, where "your boot print slowly darkens".
+ */
+export function printKind(snowCover: number, tile: number, sand: number, bog: number, damp = 0): 'snow' | 'soft' | null {
   if (snowCover >= 0.25) return 'snow';
-  return tile === sand || tile === bog ? 'soft' : null;
+  return tile === sand || tile === bog || damp > 0 ? 'soft' : null;
 }
 
 /** Kept on the device only, for the run it belongs to (never in the save). */

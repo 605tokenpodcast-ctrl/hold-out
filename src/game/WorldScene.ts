@@ -24,6 +24,7 @@ import { SnowMarks } from './snowMarks';
 import { lodgeOf } from '../sim/country';
 import { companion } from '../sim/carving';
 import { printKind } from './trail';
+import { breathDrift, buffet, windHere } from './site-look';
 import { bodyLook, bodyKey, bodyMotion, limpRate, thirstDip } from './body';
 import { workFor, POSE_FRAMES, type Work } from './work-look';
 import type { Ui } from '../ui/ui';
@@ -873,6 +874,8 @@ export class WorldScene extends Phaser.Scene {
     const g = this.game2;
     return this.expo?.[g.idx(Math.floor(g.s.x), Math.floor(g.s.y))] ?? 0.5;
   }
+  /** Dec 18: the wind you feel where you stand (0..1), as "Study this spot" describes it. */
+  windNow(): number { return windHere(this.game2.climate.weather, this.exposureHere()); }
   /** Out in the wind (#47): the same exposure the sim uses for a camp there. */
   windswept(x: number, y: number): boolean { return this.expo[this.game2.idx(x, y)] > 0.62; }
 
@@ -1147,10 +1150,10 @@ export class WorldScene extends Phaser.Scene {
       const fast = view.canBeSharp && view.dpr === 1;
       this.shadows.update(real, fast ? null : shadowCast(day, hour, g.climate.weather), shadowTint(snowCover(g.season)), this.view.key);
       // #67: breath in the cold, and hoarfrost on the trees after a bitter clear night.
-      this.breath.update(real, g.air, this.work ? 'work' : this.walking ? 'walk' : 'rest', g.s.exit ? this.critters.mouths() : [this.myMouth(), ...this.critters.mouths()]);
+      this.breath.update(real, g.air, this.work ? 'work' : this.walking ? 'walk' : 'rest', g.s.exit ? this.critters.mouths() : [this.myMouth(), ...this.critters.mouths()], breathDrift(this.windNow()));
       this.frostTrees();
       this.swaySnags();
-      this.cues.update(real);
+      this.cues.update(real, g.s.exit ? null : { x: g.s.x * TS, y: g.s.y * TS + this.playerShadowY, still: !this.walking });
       this.water.update(real);
     } else { this.songbirds.watch(); this.plumes.hide(); this.bear.update(Math.min(deltaMs, 500) / 1000, true); }
     if (this.inside && (!this.enterable() || this.enterable()!.id !== this.inside.id)) this.leaveShelter();
@@ -1205,7 +1208,8 @@ export class WorldScene extends Phaser.Scene {
     // #53: standing still, the cold shakes you and exhaustion sways you.
     const now = this.time.now;
     // (A sway is a slow side-to-side shift: rotating the sprite clips it in Phaser 4.)
-    const shake = moving ? 0 : (motion.shiver ? (Math.floor(now / 45) % 2 ? 1 : -1) * motion.shiver : 0) + Math.sin(now / 700) * motion.sway;
+    const shake = moving ? 0 : (motion.shiver ? (Math.floor(now / 45) % 2 ? 1 : -1) * motion.shiver : 0) + Math.sin(now / 700) * motion.sway
+      + (this.ui.cues?.reducedMotion || this.inside ? 0 : buffet(this.windNow(), now)); // Dec 18: gusts tug at you in the open
     if (v.wetness > 40) this.drip(now);
     this.thirstTick(now);
     this.player.setPosition(g.s.x * TS + shake, g.s.y * TS + this.playerShadowY + this.thirstDy(moving));
@@ -1407,7 +1411,9 @@ export class WorldScene extends Phaser.Scene {
     const ang = Math.atan2(y - lp.y, x - lp.x);
     lp.x = x; lp.y = y; lp.left = !lp.left;
     if (d > 20) return; // a jump (new run, teleport): no print
-    const kind = printKind(snowCover(g.season), g.tileAt(Math.floor(g.s.x), Math.floor(g.s.y)), Tile.Sand, Tile.Bog);
+    const tx = Math.floor(g.s.x), ty = Math.floor(g.s.y);
+    const wetGround = g.inBounds(tx, ty) && g.tileAt(tx, ty) !== Tile.Rock ? dampOf((a, b) => g.tileAt(a, b), tx, ty) : 0;
+    const kind = printKind(snowCover(g.season), g.tileAt(tx, ty), Tile.Sand, Tile.Bog, wetGround);
     if (!kind) return;
     const side = lp.left ? -1.3 : 1.3;
     const px = x + Math.cos(ang + Math.PI / 2) * side, py = y + Math.sin(ang + Math.PI / 2) * side;

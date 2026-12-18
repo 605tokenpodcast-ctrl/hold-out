@@ -44,6 +44,8 @@ export function workFor(id: string, tool?: string): Work | null {
   if (id === 'fish') return { pose: 'cast', frameMs: 160, hits: [1], sound: 'cast', once: true };
   if (FIRE.has(id)) return { pose: 'kneel', frameMs: 170, hits: [2], sound: 'log', once: true };
   if (COOK.has(id)) return { pose: 'kneel', frameMs: 200, hits: [], sound: null };
+  // Dec 18: studying a spot, you kneel and press a hand to the ground (the words tell what it felt).
+  if (id === 'study') return { pose: 'kneel', frameMs: 260, hits: [], sound: null };
   if (id === 'sharpen') return { pose: 'kneel', frameMs: 130, hits: [1, 3], sound: 'sharpen' };
   if (id.startsWith('build-') || BUILD.has(id)) return { pose: 'lash', frameMs: 150, hits: [2], sound: 'knock' };
   if (CRAFT.has(id)) return { pose: 'lash', frameMs: 170, hits: [], sound: null };

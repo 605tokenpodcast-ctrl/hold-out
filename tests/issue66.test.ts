@@ -23,7 +23,8 @@ describe('#66 work you can watch', () => {
     expect(workFor('upkeep')?.pose).toBe('lash');
     expect(workFor('berries')?.pose).toBe('bend');
     expect(workFor('check')?.pose).toBe('bend');
-    for (const id of ['sleep', 'write', 'photo', 'cards', 'harmonica', 'study', 'hunt']) expect(workFor(id)).toBeNull();
+    for (const id of ['sleep', 'write', 'photo', 'cards', 'harmonica', 'hunt']) expect(workFor(id)).toBeNull();
+    expect(workFor('study')?.pose).toBe('kneel'); // Dec 18: you kneel and feel the ground
     for (const p of POSES) expect(typeof p).toBe('string');
     expect(POSE_FRAMES).toBe(4);
   });

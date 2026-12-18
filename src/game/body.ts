@@ -57,7 +57,8 @@ export interface BodyMotion {
 
 export function bodyMotion(v: Survivor, frostbite: number): BodyMotion {
   return {
-    shiver: v.core < 95 ? 0.55 : v.core < 96 ? 0.28 : 0,
+    // Owner, Dec 18 ("I love the shivering"): a light tremor starts sooner, as the chill first sets in.
+    shiver: v.core < 95 ? 0.55 : v.core < 96 ? 0.28 : v.core < 96.6 ? 0.14 : 0,
     sway: v.fatigue > 80 ? 0.7 : 0,
     cadence: (v.fatigue > 80 ? 0.75 : 1) * (frostbite > 0 ? 0.85 : 1) * (v.sprainMin > 0 ? 0.85 : 1),
     limp: v.sprainMin > 0,

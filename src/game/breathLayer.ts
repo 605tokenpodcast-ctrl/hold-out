@@ -23,13 +23,14 @@ export class Breath {
   /** `up`: how much taller than the ground a camera draws things in the air (the tilted view, #86). */
   constructor(private scene: Phaser.Scene, private up = 1) {}
 
-  update(dt: number, air: number, pace: Pace, mouths: Mouth[]) {
+  /** `drift`: world px per second west (Dec 18: it hangs in still timber, streams away in the open). */
+  update(dt: number, air: number, pace: Pace, mouths: Mouth[], drift = DRIFT) {
     // Older breaths drift and thin first, so a new one isn't aged by the frame it starts in.
     for (const p of [...this.puffs]) {
       p.t += dt;
       const k = p.t / p.life;
       if (k >= 1) { this.recycle(p); continue; }
-      p.x += (p.vx + DRIFT * k) * dt; p.y += p.vy * dt;
+      p.x += (p.vx + drift * k) * dt; p.y += p.vy * dt;
       this.draw(p);
     }
     const look = breathLook(air);
