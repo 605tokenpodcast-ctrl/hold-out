@@ -4,7 +4,7 @@ import * as B from './balance';
 import { Tile, exposureOf, dampOf, type WorldObject } from './world';
 import { RECIPES, RESOURCES, SHELTER_TYPES, HEARTHS, recipe, num } from './data';
 import type { Structure, Action } from './state';
-import { windChill, type Weather } from './climate';
+import { windChill, snowCover, type Weather } from './climate';
 import { hash2 } from './rng';
 import type { Recipe } from './data';
 import * as WINTER from './winter';
@@ -164,7 +164,9 @@ function clearFire(g: Game, st: Structure): Action {
   return g.act('putout', label, live ? B.PUT_OUT_MIN : B.PUT_OUT_MIN / 2, 1.5, () => {
     g.s.structures = g.s.structures.filter((x) => x !== st);
     g.onStructures?.();
-    g.log(live || coals ? 'You kick snow and dirt over the fire until nothing hisses, and scatter the blackened wood.' : 'You scatter the fire pit. Just a dark patch on the ground now.');
+    // #124: snow only once there is some on the ground.
+    const snow = snowCover(g.season) > 0.2 ? 'snow and dirt' : 'dirt';
+    g.log(live || coals ? `You kick ${snow} over the fire until nothing hisses, and scatter the blackened wood.` : 'You scatter the fire pit. Just a dark patch on the ground now.');
   });
 }
 
@@ -459,7 +461,7 @@ export function saltOption(g: Game): Action[] {
 export const OUTDOOR_JOBS = new Set([
   'bark', 'berries', 'boughs', 'chew', 'deadfall', 'fell', 'moss', 'mushrooms', 'pitch', 'roots', 'stones', 'snag',
   'drink-raw', 'fill', 'fish', 'hunt', 'haul', 'call', 'bbow', 'bwire', 'bcheck', 'lodge', 'wolfkill',
-  'icehole', 'icetest', 'rechip', 'shorehole', 'tipup', 'tipup-pull', 'check', 'bait', 'clear', 'mend', 'netup', 'smoke',
+  'icehole', 'icetest', 'rechip', 'shorehole', 'tipup', 'tipup-pull', 'check', 'bait', 'clear', 'mend', 'netup', 'snareup', 'smoke',
   'study', 'photo', 'lash', 'tarproof', 'upkeep',
 ]);
 export function indoorJob(g: Game, a: Action, home: Structure): boolean {

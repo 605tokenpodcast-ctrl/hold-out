@@ -27,8 +27,11 @@ export function renderOption(g: Game, slow: number, coalsShort: (m: number) => s
   const batch = Math.min(fat, B.RENDER_BATCH);
   const mins = Math.round(45 * slow);
   return [g.act('render', `Render fat into tallow (${num(batch)} cal)`, mins, 1.2, () => {
-    g.s.inv.fat = g.count('fat') - batch;
-    const t = Math.round(batch * B.RENDER_KEEP);
+    // #123: a raider may have carried fat off while it rendered (fat is perishable): only what's left.
+    const use = Math.min(batch, g.count('fat'));
+    if (use <= 0) { g.log('Nothing left to render.', 'warn'); return; }
+    g.s.inv.fat = g.count('fat') - use;
+    const t = Math.round(use * B.RENDER_KEEP);
     g.gain('tallow', t);
     g.log(`You melt the fat down slowly and strain it. ${num(t)} calories of hard white tallow: it keeps for months, and nothing smells it.`, 'good');
   }, coalsShort(mins))];

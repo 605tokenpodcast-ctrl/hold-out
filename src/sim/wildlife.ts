@@ -188,6 +188,13 @@ export function snareActions(g: Game, st: Structure): Action[] {
       g.s.inv[bait!] -= 100; st.baited = true; g.log('Baited. That should draw something in.');
     }, bait ? undefined : 'Needs 100 cal of berries, roots or raw scraps'));
   }
+  // #125: an intact snare can come up to be set somewhere else (the wire back; any bait is lost).
+  out.push(g.act('snareup', 'Pull up the snare to move it', B.SNARE_PULL_MIN, 1, () => {
+    g.s.structures = g.s.structures.filter((x) => x !== st);
+    g.s.gear.snarewire++;
+    g.onStructures?.();
+    g.log('You unfasten the snare and coil the wire. Set it again from the Build menu.');
+  }));
   return out;
 }
 

@@ -51,7 +51,8 @@ export function storyFacts(s: GameState, lines: readonly LogEntry[]): StoryFacts
   const byName = new Map(SHELTERS.map((t) => [recipe(t).name, t]));
   for (const e of lines) {
     const t = e.text, day = dayOf(e.minute);
-    if (f.fireDay === null && /^The fire catches\./.test(t)) f.fireDay = day;
+    // #122: building a campfire lights it ("Campfire finished."); "The fire catches." is a relight.
+    if (f.fireDay === null && /^(Campfire finished|The fire catches)\./.test(t)) f.fireDay = day;
     const done = /^(.+) finished\.$/.exec(t);
     const built = done ? byName.get(done[1]) : undefined;
     if (built && (!f.shelter || SHELTERS.indexOf(built) > SHELTERS.indexOf(f.shelter.type))) f.shelter = { type: built, day };
@@ -60,7 +61,8 @@ export function storyFacts(s: GameState, lines: readonly LogEntry[]): StoryFacts
     if (/^A bull answered/.test(t)) f.big.push('moose');
     if (/^The snare caught a |^Got a (grouse|ptarmigan)/.test(t)) f.small++;
     if (/A big beaver, heavy with fat/.test(t)) f.beaver++;
-    if (/^A bear (raided your camp|came through camp)/.test(t) && !f.bear.includes(day)) f.bear.push(day);
+    // #122: and a bear met with the spray ("A bear came into camp in the night. You fired the bear spray...").
+    if (/^A bear (raided your camp|came (through|into) camp)/.test(t) && !f.bear.includes(day)) f.bear.push(day);
     if (f.ice === null && /plunge into black water|^The shelf ice gives way/.test(t)) f.ice = day;
     if (/^A moose, half eaten/.test(t)) f.wolfKill = true;
   }

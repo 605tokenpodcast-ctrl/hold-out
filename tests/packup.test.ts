@@ -49,7 +49,7 @@ describe('putting out a fire you don\'t want', () => {
     a.run();
     expect(g.s.structures.some((s) => s.type === 'campfire')).toBe(false);
     expect(g.s.minute - m).toBeGreaterThanOrEqual(B.PUT_OUT_MIN);
-    expect(g.s.log.at(-1)!.text).toMatch(/kick snow and dirt over the fire/);
+    expect(g.s.log.at(-1)!.text).toMatch(/kick (snow and )?dirt over the fire/); // #124: snow only once it lies
     // A new fire can go here again.
     g.s.inv.stick = 10; g.s.inv.bark = 2;
     expect(g.buildOptions().find((o) => o.id === 'build-campfire')!.disabled).toBeUndefined();
@@ -124,6 +124,6 @@ describe('moving the gill net', () => {
 
   it('the E hint never suggests pulling the net or scattering the fire', () => {
     const ui = Object.values(import.meta.glob('../src/ui/ui.ts', { query: '?raw', import: 'default', eager: true }))[0] as string;
-    expect(ui).toMatch(/!a\.disabled && a\.id !== 'netup' && a\.id !== 'putout'/);
+    expect(ui).toMatch(/!a\.disabled && a\.id !== 'netup' && a\.id !== 'snareup' && a\.id !== 'putout'/); // #125: nor pulling a snare
   });
 });

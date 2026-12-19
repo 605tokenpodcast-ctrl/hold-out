@@ -135,6 +135,7 @@ export const NET_FOUL_FLOOR = 0.35;
 export const NET_THIN_ICE_LAST_DAY = 23;      // a net keeps fishing for the first days of thin ice
 export const NET_UNDER_ICE = 0.5;               // a net worked through an ice hole fishes half as well (#37)
 export const NET_PULL_MIN = 30;               // owner, Dec 16: haul the net in to move it (setting it again is the usual hour)
+export const SNARE_PULL_MIN = 10;             // #125: pull up an intact snare and coil the wire to set it elsewhere
 export const PUT_OUT_MIN = 10;                // owner, Dec 16: put out and scatter a fire you don't want (a cold pit: half that)
 export const ICE_SKIN_MIN = 1440;             // once the lake is frozen solid, a hole left alone this long skins over (review #4)
 export const ICE_RECHIP_MIN = 10;             // chipping it open again with an axe or hatchet (x2.5 with a pole)
