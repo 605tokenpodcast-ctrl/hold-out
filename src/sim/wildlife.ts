@@ -150,6 +150,8 @@ export function snareActions(g: Game, st: Structure): Action[] {
   const wait = 720 - (g.s.minute - st.lastCheck);
   const last = st.result === 'caught' ? 'last time: a catch' : st.result === 'empty' ? 'last time: empty' : 'not checked yet';
   out.push(g.act('check', `Check the snare (${st.baited ? 'baited; ' : ''}${last})`, 10, 1.5, () => {
+    // #126: torn up by a raider while you walked over: nothing to check (clear it away).
+    if (st.result === 'lost') { g.onStructures?.(); g.log('The snare is torn apart. Nothing left worth saving.', 'bad'); return; }
     const p = g.snareOdds(st);
     const roll = g.shared('snare', ANYWHERE);
     // #100: a raider that has found this snare leaves its sign; checking it sends it on by tonight.
@@ -185,12 +187,16 @@ export function snareActions(g: Game, st: Structure): Action[] {
   if (!st.baited) {
     const bait = ['berries', 'roots', 'fish_raw', 'meat_raw'].find((k) => g.count(k) >= 100);
     out.push(g.act('bait', `Bait the snare${bait ? ` (100 cal of ${RESOURCES[bait].name.toLowerCase()})` : ''}`, 5, 1, () => {
+      // #126: a raid in the middle of the job may have taken the scraps (fresh food is perishable).
+      if (g.count(bait!) < 100) { g.log('Nothing left to bait the snare with.', 'warn'); return; }
       g.s.inv[bait!] -= 100; st.baited = true; g.log('Baited. That should draw something in.');
     }, bait ? undefined : 'Needs 100 cal of berries, roots or raw scraps'));
   }
   // #125: an intact snare can come up to be set somewhere else (the wire back; any bait is lost).
   out.push(g.act('snareup', 'Pull up the snare to move it', B.SNARE_PULL_MIN, 1, () => {
     g.s.structures = g.s.structures.filter((x) => x !== st);
+    // #126: a raider tore it up while you worked: nothing left worth saving.
+    if (st.result === 'lost') { g.onStructures?.(); g.log('Nothing left worth saving.'); return; }
     g.s.gear.snarewire++;
     g.onStructures?.();
     g.log('You unfasten the snare and coil the wire. Set it again from the Build menu.');

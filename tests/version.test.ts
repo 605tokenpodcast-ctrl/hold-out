@@ -36,6 +36,7 @@ const GOLDEN: Record<number, string> = {
   23: '1fe2621d', // owner Dec 16: a fire built in an A-frame or cabin goes on its floor and is in reach anywhere inside
   24: 'fd7d7801', // owner Dec 16: every shelter's fire and its own jobs in reach from anywhere in it; one fire per shelter
   25: 'da8152ad', // #122-#125: render only the fat that's left, no snow on bare ground, pull up a snare to move it
+  26: 'f9bfc1a5', // #126: snare jobs check the snare and the bait again after a raid in the middle of them
 };
 
 function fnv(text: string): string {
