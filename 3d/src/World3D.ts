@@ -1,0 +1,836 @@
+/**
+ * The 3D world the shared interface drives. It stands where the 2D game's WorldScene does: it draws the
+ * game's state, turns the stick, keys and taps into the very same recorded steps, and plays actions,
+ * check-in visits and pickups. It never changes the rules: everything that happens goes through Game.
+ */
+import * as THREE from 'three';
+import type { Action, Game } from '../../src/sim/game';
+import type { LogEntry, Structure } from '../../src/sim/state';
+import { START_MINUTE } from '../../src/sim/state';
+import { SHELTER_TYPES } from '../../src/sim/data';
+import { dampOf, exposureOf, Tile } from '../../src/sim/world';
+import { GAME_MIN_PER_SEC, walkFrame } from '../../src/sim/move';
+import { iceState, snowCover } from '../../src/sim/climate';
+import { medicsGrounded } from '../../src/sim/medical';
+import { OVERFLOW_SNOW, TRAIL_PACKED } from '../../src/sim/balance';
+import { overflowAt } from '../../src/sim/winter';
+import { view } from '../../src/game/textures';
+import { bodyLook, bodyMotion, limpRate, thirstDip } from '../../src/game/body';
+import { breathGap, breathLook } from '../../src/game/cold-look';
+import { breathDrift, buffet, windHere } from '../../src/game/site-look';
+import { conditionMix, squelch, surfaceAt } from '../../src/ui/sound-mix';
+import { groundLookFor } from '../../src/game/art/ground';
+import { hasInterior } from '../../src/game/interior-kinds';
+import { mossClump, mossShowing } from '../../src/game/art/moss';
+import { POSE_FRAMES, workFor, type Work } from '../../src/game/work-look';
+import { printKind } from '../../src/game/trail';
+import { sound, type Drone } from '../../src/ui/sound';
+import { SIGHT_CALL } from '../../src/ui/ambience';
+import { swayAt } from '../../src/game/condition';
+import { findPath, inReach, sightNow, standFor, steer, tapSees, tapWalk, type Pt, type TapKind } from '../../src/game/tap';
+import {
+  ARRIVE, BACK_AT, DECOY_SECS, HEAR, INTRO, LANDED_AT, LEAD, MEET_AT, TOTAL, VISIT_TOTAL, WALK, decoyAt, decoyOn, decoySound, flightAt, framing, introFlight, medicsAt,
+  meetAt, planPickup, planVisit, rideAt, toneFor, visitMedicsAt, visitRideAt, visitSound, type Decoy, type Flight, type Ground, type Pickup,
+} from '../../src/game/pickup';
+import type { Ui } from '../../src/ui/ui';
+import type { World } from './host';
+import { S, U, clamp, ease, mix } from './kit';
+import { makeTextures, type Textures } from './paint';
+import { Land } from './land';
+import { Plants, REACH, isTree } from './plants';
+import { Sky } from './sky';
+import { Camp } from './camp';
+import { Animals, facing } from './animals';
+import { Person, type PersonState } from './people';
+import { Marks, Puffs } from './fx';
+import { RideShow } from './rides';
+import { Room } from './room';
+import { Tracks } from './tracks';
+import { cam as look3d } from './view3d';
+
+type Goal = { kind: TapKind | 'spot'; id: number; path: Pt[]; at: Pt; last: Pt; still: number; near: number; slow: number };
+type Hit = { kind: 'me' | TapKind | 'spot'; id: number; at: Pt };
+const SLOW_KEY = 'holdout3d.slow';
+const RADIO_MS = 5200;
+/** A press this short and still is a tap (as in the shared interface). */
+const TAP_MS = 350, SLOP = 10;
+const turnBy = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+
+export default class World3D implements World {
+  private g!: Game;
+  private ui!: Ui;
+  private renderer!: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(58, 1, 0.12, 1200);
+  private tex!: Textures; land!: Land; plants!: Plants; sky!: Sky; camp!: Camp; animals!: Animals; tracks!: Tracks;
+  private marks!: Marks; private puffs!: Puffs; private sparks!: Puffs;
+  private you!: Person;
+  private rides!: RideShow; private high!: RideShow;
+  private room: Room | null = null;
+  private fires: THREE.PointLight[] = [];
+  private lamp = new THREE.SpotLight(0xdfe8ff, 0, 30, 0.62, 0.7, 1.3);
+  private expo!: Float32Array;
+  private me = new THREE.Vector3();
+  private yaw = 0; // your own facing (three.js turn about up)
+  private now = 0;
+
+  /** Where the camera looks from: `yaw` over the map (0 north, clockwise), `pitch` down, `dist` back. */
+  readonly cam = { yaw: 0, pitch: 0.2, dist: 6, lookAt: 0, y: 0, fade: 1, fadeTo: 1, ride: 0 };
+
+  inside: Structure | null = null;
+  walking = false;
+  private busy = false;
+  private work: { w: Work; t0: number; last: number; edge: number; tool?: string; at: Pt | null } | null = null;
+  private lying = false;
+  private goal: Goal | null = null;
+  private mark!: THREE.Mesh; private ring!: THREE.LineLoop; private ringKey = '';
+  private lastTile = -1; private minuteAcc = 0; private saveAcc = 0; private stride = 0; private lastStep = 0; private lastPrint = { x: 0, y: 0, left: false };
+  private perf = { wait: 4, t: 0, frames: 0, done: false };
+  private seasonKey = '';
+
+  // ---------- Set-up ----------
+
+  init(data: unknown) {
+    const d = data as { game: Game; ui: Ui };
+    this.g = d.game; this.ui = d.ui;
+    (d.ui as unknown as { scene: World3D }).scene = this;
+  }
+
+  create(renderer: THREE.WebGLRenderer) {
+    const g = this.g, w = g.world;
+    this.renderer = renderer;
+    this.tex = makeTextures();
+    this.expo = new Float32Array(w.w * w.h);
+    for (let y = 0; y < w.h; y++) for (let x = 0; x < w.w; x++) this.expo[g.idx(x, y)] = exposureOf((a, b) => g.tileAt(a, b), x, y);
+    this.land = new Land(w, this.tex);
+    this.plants = new Plants(g, this.land, this.tex);
+    this.sky = new Sky(g);
+    this.scene.fog = this.sky.fog;
+    this.camp = new Camp(g, this.land, this.plants, this.tex);
+    this.marks = new Marks(this.tex, (x, y) => this.floor(x, y));
+    this.puffs = new Puffs(420, this.tex.puff, this.sky.fog); this.sparks = new Puffs(160, null, this.sky.fog);
+    this.animals = new Animals(g, {
+      floor: (x, y) => this.floor(x, y), tree: (x, y) => this.treeOn(x, y),
+      heard: (kind, x, y, level) => sound.call((SIGHT_CALL as Record<string, Parameters<typeof sound.call>[0]>)[kind] ?? (kind as Parameters<typeof sound.call>[0]), { x, y }, level),
+    });
+    this.tracks = new Tracks(g, this.marks, this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`, (x, y) => !!this.treeOn(x, y));
+    this.you = new Person('you');
+    this.you.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    this.rides = new RideShow((x, y) => this.floor(x, y)); this.high = new RideShow((x, y) => this.floor(x, y));
+    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xff9a45, 0, 16, 1.7); this.fires.push(l); this.scene.add(l); }
+    this.mark = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthTest: false, fog: false, toneMapped: false }));
+    this.mark.visible = false; this.mark.renderOrder = 30;
+    this.ring = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0.6 }));
+    this.ring.visible = false;
+    this.scene.add(this.land.group, this.plants.group, this.sky.group, this.camp.group, this.animals.group, this.marks.group, this.you.root, this.rides.group, this.high.group, this.puffs.points, this.sparks.points, this.lamp, this.lamp.target, this.mark, this.ring);
+
+    // You start looking the way you'd look: over the open water, if there's any near.
+    let best = 0;
+    for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; let n = 0; for (let d = 1; d < 16; d++) { const x = Math.floor(g.s.x + Math.sin(a) * d), y = Math.floor(g.s.y - Math.cos(a) * d); if (g.inBounds(x, y) && [Tile.Water, Tile.Deep].includes(g.tileAt(x, y))) n++; } if (n > best) { best = n; this.cam.yaw = a + 0.35; } }
+    this.yaw = -this.cam.yaw;
+    look3d.yaw = this.cam.yaw;
+
+    this.introDue = !this.ui.touring && g.day === 1 && g.s.minute < START_MINUTE + 30 && !g.s.exit && g.s.log.some((e) => /floatplane drops you/.test(e.text));
+    g.onObjects = () => { this.plants.touch(); };
+    g.onStructures = () => { this.camp.refresh(true); this.ringKey = ''; };
+    g.onDay = () => { this.seasonKey = ''; this.camp.refresh(true); };
+    g.onLog = (e) => {
+      if (e.tone === 'medic' && this.holdMedicWords(e)) return;
+      this.ui.addLog(e);
+      if (e.tone === 'radio' && !g.s.exit) this.radio.heard = this.now;
+    };
+    g.onExit = () => { this.leaveShelter(); this.ui.save(); this.startPickup(); };
+    this.camp.refresh(true);
+    this.setMarks();
+    this.bindInput(renderer.domElement);
+    // A run that's already over shows where you ended, turning slowly.
+    this.place();
+    this.cam.y = this.me.y;
+  }
+
+  resize(w: number, h: number) {
+    this.camera.aspect = w / h;
+    this.camera.fov = w < h ? 68 : 56;
+    this.sky?.setSize(h, view.dpr);
+    const px = h * view.dpr / (2 * Math.tan(this.camera.fov * Math.PI / 360));
+    if (this.puffs) this.puffs.px.value = this.sparks.px.value = px;
+    this.room?.setPx(px);
+    this.pxH = px;
+    const fast = this.fast();
+    this.renderer.shadowMap.enabled = !fast;
+    if (this.plants) { this.plants.reach = fast ? 40 : Math.min(w, h) < 560 ? 50 : REACH.far; this.plants.touch(); }
+    if (this.sky) { const s = Math.min(w, h) < 560 ? 1536 : 2048; if (this.sky.sun.shadow.mapSize.x !== s) { this.sky.sun.shadow.mapSize.set(s, s); this.sky.sun.shadow.map?.dispose(); this.sky.sun.shadow.map = null; } }
+  }
+  private pxH = 900;
+  /** The More menu's "Graphics: fast". */
+  private fast() { return view.canBeSharp ? view.dpr === 1 : this.slow; }
+  /** The same on a plain screen that can't drop its sharpness: this device was too slow for shadows and the far forest. */
+  private slow = (() => { try { return localStorage.getItem(SLOW_KEY) === '1'; } catch { return false; } })();
+
+  destroy() {
+    this.unbind?.();
+    this.visitDrone?.stop(); this.decoy?.drone?.stop();
+    for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
+    this.tracks.save(); this.room?.dispose(); this.rides.stop(); this.high.stop();
+    this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.you.dispose(); this.sky.dispose();
+  }
+
+  // ---------- The map underfoot ----------
+
+  private floor(x: number, y: number) { return this.land.floor(x, y, this.g.lakeFrozen()); }
+  private exposure(): number { return this.expo[this.g.idx(this.g.tx, this.g.ty)] ?? 0.5; }
+  exposureHere(): number { return this.exposure(); }
+  private treeOn(x: number, y: number): { x: number; z: number; h: number } | null {
+    const g = this.g;
+    if (!g.inBounds(x, y)) return null;
+    for (const o of g.objIndex.get(g.idx(x, y)) ?? []) if (isTree(o.type) && g.amountOf(o) > 0 && !this.plants.hidden.has(o.id)) { const sp = this.plants.spots.get(o.id)!; return { x: sp.x, z: sp.z, h: sp.s * (o.type === 'spruce' ? 8.6 : o.type === 'birch' ? 7.6 : 6) }; }
+    return null;
+  }
+  private place() { const s = this.g.s; this.me.set(s.x * S, this.floor(s.x, s.y), s.y * S); }
+
+  /** Paths you've packed, slush under the snow, and ground worn bare round your camp. */
+  private marksKey = '';
+  private setMarks() {
+    const g = this.g, key = `${g.day}|${Object.keys(g.s.trail ?? {}).length}|${Math.floor(g.s.minute / 60)}|${g.s.structures.length}`;
+    if (key === this.marksKey) return;
+    this.marksKey = key;
+    const snow = snowCover(g.season), slush = iceState(g.season) === 'solid' && snow >= OVERFLOW_SNOW;
+    this.land.setMarks((put) => {
+      for (const [k, n] of Object.entries(g.s.trail ?? {})) if (n >= TRAIL_PACKED) { const t = g.tileXY(Number(k)); put(t.x, t.y, 0, 0.7 + 0.1 * (n - TRAIL_PACKED)); }
+      if (slush) for (let y = 0; y < g.world.h; y++) for (let x = 0; x < g.world.w; x++) if (overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season)) put(x, y, 1, 1);
+      for (const st of g.s.structures) if (st.built && (st.type === 'campfire' || SHELTER_TYPES.includes(st.type))) for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) put(st.x + x, st.y + y, 2, x || y ? 0.45 : 1);
+    });
+  }
+
+  // ---------- Looking and steering ----------
+
+  private keys = new Set<string>();
+  private touches = new Map<number, { x: number; y: number; x0: number; y0: number; t0: number; far: number; look: boolean }>();
+  private pinch = 0;
+  private unbind: (() => void) | null = null;
+  private push = { x: 0, y: 0 };
+  /**
+   * The on-screen stick. The shared interface sets it as a direction over the map; it's kept as you
+   * pushed it (right, down), so holding it while you look round with the other thumb steers you.
+   */
+  get stick() { return this.push; }
+  set stick(v: { x: number; y: number }) {
+    const c = Math.cos(look3d.yaw), s = Math.sin(look3d.yaw);
+    this.push = this.pinch ? { x: 0, y: 0 } : { x: v.x * c + v.y * s, y: v.y * c - v.x * s };
+  }
+
+  private bindInput(cv: HTMLCanvasElement) {
+    const ui = this.ui as unknown as { panel: string | null; closePanel(): void };
+    const typing = (e: Event) => /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement)?.tagName ?? '');
+    const down = (e: PointerEvent) => {
+      if (this.skip) { this.skip(); e.stopPropagation(); return; }
+      if (e.pointerType === 'mouse' && e.button > 2) return;
+      const touch = e.pointerType !== 'mouse', look = !touch || e.clientX > window.innerWidth * 0.5;
+      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now(), far: 0, look });
+      // A second finger beside a still one is a pinch, wherever they are.
+      const list = [...this.touches.values()];
+      if (list.length === 2 && list.every((t) => t.far < 14 || t.look)) { this.pinch = Math.hypot(list[0].x - list[1].x, list[0].y - list[1].y); this.push = { x: 0, y: 0 }; }
+      if (!look) return; // the left half is the shared interface's walking stick
+      if (ui.panel && ui.panel !== 'actions') return;
+      if (ui.panel === 'actions') ui.closePanel();
+      cv.setPointerCapture?.(e.pointerId);
+      e.stopPropagation(); e.preventDefault();
+    };
+    const move = (e: PointerEvent) => {
+      const t = this.touches.get(e.pointerId);
+      if (!t) return;
+      const dx = e.clientX - t.x, dy = e.clientY - t.y;
+      t.x = e.clientX; t.y = e.clientY; t.far = Math.max(t.far, Math.hypot(t.x - t.x0, t.y - t.y0));
+      const list = [...this.touches.values()];
+      if (this.pinch && list.length >= 2) { const d = Math.hypot(list[0].x - list[1].x, list[0].y - list[1].y); this.zoom(this.pinch / Math.max(20, d)); this.pinch = Math.max(20, d); return; }
+      if (t.look && (t.far >= SLOP || e.pointerType === 'mouse' && t.far > 4)) this.turn(dx * (e.pointerType === 'mouse' ? 0.0052 : 0.0068), dy * 0.0045);
+      if (t.look) e.stopPropagation();
+    };
+    const up = (e: PointerEvent) => {
+      const t = this.touches.get(e.pointerId);
+      if (!t) return;
+      this.touches.delete(e.pointerId);
+      const pinched = this.pinch > 0;
+      if (this.touches.size < 2) this.pinch = 0;
+      if (!t.look) return;
+      e.stopPropagation();
+      if (e.type === 'pointerup' && !pinched && t.far < SLOP && performance.now() - t.t0 < TAP_MS && (e.pointerType !== 'mouse' || e.button === 0)) this.tapAt(e.clientX, e.clientY);
+    };
+    const wheel = (e: WheelEvent) => { this.zoom(Math.exp(clamp(e.deltaY, -120, 120) * 0.0016)); e.preventDefault(); };
+    const menu = (e: Event) => e.preventDefault();
+    const kd = (e: KeyboardEvent) => { if (this.skip) { this.skip(); return; } if (!typing(e) && !e.ctrlKey && !e.metaKey && !e.altKey) this.keys.add(e.key.toLowerCase()); };
+    const ku = (e: KeyboardEvent) => { this.keys.delete(e.key.toLowerCase()); };
+    const blur = () => { this.keys.clear(); this.touches.clear(); this.pinch = 0; };
+    cv.addEventListener('pointerdown', down); cv.addEventListener('pointermove', move); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    cv.addEventListener('wheel', wheel, { passive: false }); cv.addEventListener('contextmenu', menu);
+    // A finger that slides off the canvas on to a button still has to come up.
+    window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+    window.addEventListener('keydown', kd); window.addEventListener('keyup', ku); window.addEventListener('blur', blur);
+    this.unbind = () => { window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); window.removeEventListener('blur', blur); };
+  }
+  private turn(dx: number, dy: number) {
+    this.cam.lookAt = this.now;
+    if (this.room) { this.room.spin.yaw += dx; this.room.spin.pitch = clamp(this.room.spin.pitch + dy, 0.3, 1.35); return; }
+    this.cam.yaw += dx; this.cam.pitch = clamp(this.cam.pitch + dy, -0.35, 1.25);
+  }
+  private zoom(k: number) { if (this.room) this.room.spin.dist = clamp(this.room.spin.dist * k, 3, 10); else this.cam.dist = clamp(this.cam.dist * k, 2.4, 15); }
+
+  /** Which way you're pushing, over the map, and how hard. */
+  private moveInput(): { mx: number; my: number; throttle: number } {
+    const k = this.keys, held = (...n: string[]) => n.some((x) => k.has(x));
+    const f = (held('w', 'arrowup') ? 1 : 0) - (held('s', 'arrowdown') ? 1 : 0), r = (held('d') ? 1 : 0) - (held('a') ? 1 : 0);
+    let mx = 0, my = 0, throttle = 1;
+    if (f || r) { const c = Math.cos(look3d.yaw), s = Math.sin(look3d.yaw); mx = s * f + c * r; my = -c * f + s * r; }
+    else if (this.push.x || this.push.y) { const c = Math.cos(look3d.yaw), s = Math.sin(look3d.yaw), p = this.push; mx = p.x * c - p.y * s; my = p.x * s + p.y * c; throttle = clamp(Math.hypot(mx, my), 0.35, 1); }
+    if (mx || my) { this.cancelGoal(); return { mx, my, throttle }; }
+    if (this.goal) { const s = this.g.s, d = steer({ x: s.x, y: s.y }, this.goal.path); if (d) { mx = d.x; my = d.y; } }
+    return { mx, my, throttle };
+  }
+
+  /** Trunks, rocks, fires and walls: the way you're pushing bends round them. */
+  private solidsNear(out: { x: number; z: number; r: number }[]) {
+    const g = this.g; out.length = 0;
+    for (let y = g.ty - 1; y <= g.ty + 1; y++) for (let x = g.tx - 1; x <= g.tx + 1; x++) {
+      if (!g.inBounds(x, y)) continue;
+      for (const o of g.objIndex.get(g.idx(x, y)) ?? []) {
+        if (this.plants.hidden.has(o.id) || (g.amountOf(o) <= 0 && !isTree(o.type))) continue;
+        const r = isTree(o.type) ? 0.26 : o.type === 'rocks' ? 0.62 : 0;
+        if (r) { const sp = this.plants.spots.get(o.id)!; out.push({ x: sp.x, z: sp.z, r: r * sp.s }); }
+      }
+    }
+    for (const c of this.camp.solids) if (Math.hypot(c.x - this.me.x, c.z - this.me.z) < c.r + 2) out.push(c);
+  }
+  private near: { x: number; z: number; r: number }[] = [];
+  private avoid(mx: number, my: number): { x: number; y: number } {
+    this.solidsNear(this.near);
+    let l = Math.hypot(mx, my) || 1, x = mx / l, y = my / l;
+    for (let pass = 0; pass < 2; pass++) for (const c of this.near) {
+      const dx = this.me.x - c.x, dz = this.me.z - c.z, d = Math.hypot(dx, dz) || 0.01, gap = d - c.r - 0.27;
+      if (gap > 0.18) continue;
+      const nx = dx / d, nz = dz / d, into = -(x * nx + y * nz);
+      if (into > 0) {
+        // Slide round it, on whichever side you're already leaning to.
+        const side = x * -nz + y * nx >= 0 ? 1 : -1;
+        x += nx * into; y += nz * into;
+        if (Math.hypot(x, y) < 0.35) { x += -nz * side * 0.7; y += nx * side * 0.7; }
+      }
+      if (gap < 0) { x += nx * Math.min(1, -gap * 5); y += nz * Math.min(1, -gap * 5); }
+    }
+    l = Math.hypot(x, y);
+    return l > 0.05 ? { x: x / l, y: y / l } : { x: 0, y: 0 };
+  }
+
+  // ---------- Tapping things ----------
+
+  private ray = new THREE.Raycaster();
+  private sightKey = ''; private sightFn: (x: number, y: number) => boolean = () => false;
+  private canSee(x: number, y: number): boolean {
+    const g = this.g, c = g.sightCond(), key = `${g.tx},${g.ty},${Math.floor(g.s.minute / 60)},${c.weather},${c.fires.length},${c.dark < 0.5}`;
+    if (key !== this.sightKey) { this.sightKey = key; this.sightFn = tapSees(g, sightNow(g)); }
+    return this.sightFn(x, y);
+  }
+  /** Where the ray meets the ground or ice: its distance and the point in tiles. */
+  private groundHit(o: THREE.Vector3, d: THREE.Vector3): { t: number; at: Pt } | null {
+    const w = this.g.world, over = (t: number) => { const x = (o.x + d.x * t) / S, y = (o.z + d.z * t) / S; if (x < 0 || y < 0 || x >= w.w || y >= w.h) return 1; return o.y + d.y * t - Math.max(this.floor(x, y), 0); };
+    let a = 0;
+    for (let t = 0.3; t < 130; t += 0.25 + t * 0.03) {
+      if (over(t) <= 0) { let lo = a, hi = t; for (let i = 0; i < 9; i++) { const m = (lo + hi) / 2; if (over(m) <= 0) hi = m; else lo = m; } return { t: hi, at: { x: (o.x + d.x * hi) / S, y: (o.z + d.z * hi) / S } }; }
+      a = t;
+    }
+    return null;
+  }
+  /** How near a ray passes to an upright line: the gap between them and how far along the ray. */
+  private static pass(o: THREE.Vector3, d: THREE.Vector3, x: number, y0: number, y1: number, z: number): { gap: number; t: number; y: number } {
+    let best = { gap: 1e9, t: 0, y: y0 };
+    const hh = d.x * d.x + d.z * d.z, tNear = hh > 1e-6 ? ((x - o.x) * d.x + (z - o.z) * d.z) / hh : 0;
+    for (const t0 of [tNear, ...[y0, (y0 + y1) / 2, y1].map((y) => (x - o.x) * d.x + (y - o.y) * d.y + (z - o.z) * d.z)]) {
+      const t = Math.max(0, t0), y = clamp(o.y + d.y * t, y0, y1), gap = Math.hypot(o.x + d.x * t - x, o.y + d.y * t - y, o.z + d.z * t - z);
+      if (gap < best.gap) best = { gap, t, y };
+    }
+    return best;
+  }
+  private thingAt(cx: number, cy: number): Hit | null {
+    const g = this.g, w = window.innerWidth, h = window.innerHeight;
+    this.ray.setFromCamera(new THREE.Vector2(cx / w * 2 - 1, 1 - cy / h * 2), this.camera);
+    const o = this.ray.ray.origin, d = this.ray.ray.direction, ground = this.groundHit(o, d), far = ground ? ground.t + 1.2 : 80;
+    // A fingertip, in metres at one metre off.
+    const finger = 20 * 2 * Math.tan(this.camera.fov * Math.PI / 360) / h;
+    const me = World3D.pass(o, d, this.me.x, this.me.y, this.me.y + 1.75, this.me.z);
+    if (me.gap < 0.3 + finger * me.t * 0.3) return { kind: 'me', id: 0, at: { x: g.s.x, y: g.s.y } };
+    let best: { hit: Hit; score: number } | null = null;
+    const offer = (hit: Hit, p: { gap: number; t: number }, r: number, loose: number) => {
+      if (p.t > far + r || p.t < 0.4) return;
+      const slack = finger * p.t, off = p.gap - r;
+      if (off > slack) return;
+      // Nearest first; a near miss counts as further off, and so does a tap on a crown.
+      const score = p.t + Math.max(0, off) / slack * 3 + loose;
+      if (!best || score < best.score) best = { hit, score };
+    };
+    const R = 24, eyeFront = 1.2;
+    for (let y = Math.max(0, g.ty - R); y <= Math.min(g.world.h - 1, g.ty + R); y++) for (let x = Math.max(0, g.tx - R); x <= Math.min(g.world.w - 1, g.tx + R); x++) {
+      const list = g.objIndex.get(g.idx(x, y));
+      if (!list) continue;
+      for (const ob of list) {
+        if (g.amountOf(ob) <= 0 || this.plants.hidden.has(ob.id) || (ob.type === 'mushroom' && g.day > 14)) continue;
+        const sp = this.plants.spots.get(ob.id)!, tree = isTree(ob.type), tall = tree ? 7.5 * sp.s : ob.type === 'cattail' ? 1.6 : ob.type === 'bush' ? 0.85 : 0.45;
+        const p = World3D.pass(o, d, sp.x, sp.y, sp.y + tall, sp.z);
+        if (p.gap > 3 || p.t < eyeFront || !this.canSee(x, y)) continue;
+        const hit: Hit = { kind: 'obj', id: ob.id, at: { x: ob.x + 0.5, y: ob.y + 0.5 } };
+        if (tree) { offer(hit, p, 0.22, 0); if (p.y > sp.y + 1.2) offer(hit, p, (ob.type === 'snag' ? 0.4 : 1.3) * (1 - (p.y - sp.y) / tall * 0.75), 2.5); }
+        else offer(hit, p, ob.type === 'rocks' ? 0.62 : ob.type === 'deadfall' ? 0.8 : 0.4, 0);
+      }
+    }
+    for (const t of this.camp.targets) if (t.kind === 'st' || this.canSee(Math.floor(t.at.x), Math.floor(t.at.y))) offer({ kind: t.kind, id: t.id, at: t.at }, World3D.pass(o, d, t.x, t.y0, t.y1, t.z), t.r, -0.4);
+    if (best) return (best as { hit: Hit }).hit;
+    if (!ground) return null;
+    const moss = this.mossAt(ground.at, finger * ground.t / S);
+    return moss ?? { kind: 'spot', id: 0, at: ground.at };
+  }
+  private mossAt(p: Pt, finger: number): Hit | null {
+    const g = this.g, w = g.world;
+    if (mossShowing(groundLookFor(g.season).snow) < 0.3) return null;
+    let best: { d: number; hit: Hit } | null = null;
+    for (let y = Math.floor(p.y) - 1; y <= p.y + 1; y++) for (let x = Math.floor(p.x) - 1; x <= p.x + 1; x++) {
+      if (!g.inBounds(x, y) || !this.canSee(x, y)) continue;
+      const c = mossClump(w.tiles, w.w, w.h, w.seed, x, y, dampOf((a, b) => g.tileAt(a, b), x, y));
+      if (!c) continue;
+      const d = Math.hypot(p.x - c.x, p.y - c.y) / (c.r + finger);
+      if (d <= 1 && (!best || d < best.d)) best = { d, hit: { kind: 'moss', id: g.idx(x, y), at: { x: c.x, y: c.y } } };
+    }
+    return best?.hit ?? null;
+  }
+  hoverAt(cx: number, cy: number): boolean {
+    if (this.inside || this.busy || this.g.s.exit || this.touches.size) return false;
+    const t = this.thingAt(cx, cy);
+    return !!t && t.kind !== 'spot';
+  }
+  tapAt(cx: number, cy: number) {
+    const g = this.g;
+    if (this.inside || this.busy || g.s.exit || this.ui.paused() || (g.atLimit() && !this.ui.touring) || this.medicHold()) return;
+    const t = this.thingAt(cx, cy);
+    this.cancelGoal();
+    if (!t) return;
+    if (t.kind === 'me') { this.ui.openFor(null); return; }
+    if (t.kind !== 'spot' && inReach(g, t.kind, t.id)) { this.ui.openFor({ kind: t.kind, id: t.id }); return; }
+    const fx = Math.floor(t.at.x), fy = Math.floor(t.at.y), see = (x: number, y: number) => this.canSee(x, y);
+    if (t.kind === 'spot' && (!g.inBounds(fx, fy) || !(g.isExplored(fx, fy) || see(fx, fy)))) return;
+    const walk = tapWalk(g, false, see), from = { x: g.s.x, y: g.s.y };
+    // Round the trees and the camp, not through them.
+    const dear = (x: number, y: number) => (g.tileAt(x, y) === Tile.Bog ? 0.6 : 0) + (this.treeOn(x, y) ? 1.6 : 0) + (this.camp.solids.some((c) => Math.hypot(c.x - (x + 0.5) * S, c.z - (y + 0.5) * S) < c.r + 0.7) ? 6 : 0);
+    const to = t.kind === 'spot' ? (walk(fx, fy) ? t.at : null) : standFor(walk, from, t.at);
+    const path = to ? findPath(walk, g.world.w, g.world.h, from, to, undefined, dear) : null;
+    if (!path) {
+      const lake = [Tile.Water, Tile.Deep].includes(g.tileAt(fx, fy)), wade = tapWalk(g, true, see), to2 = t.kind === 'spot' ? (wade(fx, fy) ? t.at : null) : standFor(wade, from, t.at);
+      const creek = !!to2 && !!findPath(wade, g.world.w, g.world.h, from, to2, undefined, dear);
+      this.ui.addLog({ minute: g.s.minute, text: iceState(g.season) === 'thin' && lake ? 'The ice out there is too thin to walk on.' : creek ? 'You\'d have to wade the creek to get there.' : 'You can\'t get there from here.' });
+      return;
+    }
+    if (t.kind === 'spot' && !path.length) return;
+    this.goal = { kind: t.kind, id: t.id, path, at: t.at, last: from, still: 0, near: 1e9, slow: 0 };
+    this.mark.visible = true; this.mark.position.set(t.at.x * S, this.floor(t.at.x, t.at.y) + 0.06, t.at.y * S);
+  }
+  cancelGoal() { if (this.goal) { this.goal = null; this.mark.visible = false; } }
+  private followGoal(dt: number) {
+    const g = this.g, q = this.goal!;
+    if (q.kind !== 'spot' && inReach(g, q.kind, q.id)) { const { kind, id } = q; this.cancelGoal(); this.ui.openFor({ kind, id }); return; }
+    if (!q.path.length) { this.cancelGoal(); if (q.kind !== 'spot') this.ui.openFor(null); return; }
+    const moved = Math.hypot(g.s.x - q.last.x, g.s.y - q.last.y);
+    q.last = { x: g.s.x, y: g.s.y };
+    q.still = moved < 0.002 && !this.medicHold() ? q.still + dt : 0;
+    // Going round and round without getting nearer the next step: it's blocked.
+    const d = Math.hypot(q.path[0].x - g.s.x, q.path[0].y - g.s.y) + q.path.length * 2;
+    if (d < q.near - 0.05) { q.near = d; q.slow = 0; } else if (!this.medicHold()) q.slow += dt;
+    if (q.still > 0.8 || q.slow > 3.5) this.cancelGoal();
+  }
+
+  // ---------- Shelters ----------
+
+  isBusy() { return this.busy; }
+  enterable(): Structure | null { const st = this.g.shelterHere(); return st && hasInterior(st.type) ? st : null; }
+  canEnter(id: number): boolean { return !this.inside && this.enterable()?.id === id; }
+  enterShelter() {
+    const st = this.enterable();
+    if (!st || this.inside || this.g.s.exit) return;
+    this.inside = st; this.push = { x: 0, y: 0 }; this.cancelGoal();
+    this.room = new Room(this.g, st, this.camp.mats, this.tex); this.room.setPx(this.pxH);
+    this.room.scene.add(this.you.root);
+    this.yaw = 0;
+    this.ui.refresh();
+  }
+  leaveShelter() {
+    if (!this.inside) return;
+    const st = this.inside;
+    this.inside = null;
+    this.scene.add(this.you.root); this.room?.dispose(); this.room = null;
+    // Out you come, with the door behind you.
+    const [dx, dy] = this.camp.dirOf(st); this.yaw = facing(-dx, -dy); this.cam.yaw = Math.atan2(-dx, dy);
+    this.ui.refresh();
+  }
+  toggleInside() { if (this.inside) this.leaveShelter(); else this.enterShelter(); }
+
+  // ---------- Doing things ----------
+
+  runAction(a: Action, after?: () => void) {
+    if (this.busy || a.disabled || this.g.s.exit) return;
+    this.busy = true;
+    const g = this.g, real = a.id === 'sleep' ? 2600 : clamp(a.minutes * 22, 500, 3200);
+    this.ui.showProgress(a.label, a.minutes, real);
+    if (a.id === 'sleep') { this.cam.fadeTo = 0; this.lying = true; }
+    const w = workFor(a.id, a.tool), at = a.target ? this.workSpot(a) : null, tree = w?.fall && a.target ? (g.objIndex.get(g.idx(a.target.x, a.target.y)) ?? []).find((o) => isTree(o.type) && g.amountOf(o) > 0) : undefined;
+    if (a.id === 'smoke') { const n = (k: string) => g.count(k); this.camp.smoking = { fish: n('fish_raw') + n('fish_cooked'), meat: n('meat_raw') + n('meat_cooked') }; this.camp.refresh(); }
+    this.work = w ? { w, t0: performance.now(), last: -1, edge: g.s.gear.edge, tool: a.tool, at } : null;
+    window.setTimeout(() => {
+      this.work = null; this.camp.smoking = null; this.lying = false;
+      const had = tree ? g.amountOf(tree) : 0;
+      a.run();
+      if (tree && had > 0 && g.amountOf(tree) <= 0) { this.plants.fell(tree, this.me.x, this.me.z); sound.fall({ x: tree.x + 0.5, y: tree.y + 0.5 }); }
+      this.plants.touch(); this.camp.refresh();
+      this.cam.fadeTo = 1; this.busy = false;
+      this.ui.hideProgress(); this.ui.save(); this.ui.refresh(); this.room?.refresh();
+      after?.();
+    }, real);
+  }
+  /** Where the thing you're working on really stands (tiles), to turn to it. */
+  private workSpot(a: Action): Pt {
+    const sp = a.obj !== undefined ? this.plants.spots.get(a.obj) : undefined;
+    return sp ? { x: sp.x / S, y: sp.z / S } : { x: a.target!.x + 0.5, y: a.target!.y + 0.5 };
+  }
+  /** The sound at each hit, and chips off the wood. */
+  private hits() {
+    const W = this.work!, w = W.w, n = Math.floor((performance.now() - W.t0) / w.frameMs);
+    if (n === W.last) return;
+    W.last = n;
+    if (!w.hits.includes(n % POSE_FRAMES) || (w.once && n >= POSE_FRAMES)) return;
+    if (w.sound) sound.work(w.sound, W.edge);
+    if (!w.chips && w.pose !== 'chip' || this.inside) return;
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), ice = w.pose === 'chip', c: [number, number, number] = ice ? [0.75, 0.85, 0.92] : [0.72, 0.55, 0.36];
+    for (let i = 0; i < 7; i++) this.puffs.add(this.me.x + fx * 0.75, this.me.y + (ice ? 0.1 : 0.85), this.me.z + fz * 0.75, -fx * Math.random() * 2 + (Math.random() - 0.5) * 2, 1.2 + Math.random() * 2, -fz * Math.random() * 2 + (Math.random() - 0.5) * 2, 0.7, 0.07, 0.05, 1, c, 9);
+  }
+
+  // ---------- Rides: the drop-off, check-in visits, bush planes and the pickup ----------
+
+  private introDue = false; private intro: { f: Flight; t: number } | null = null;
+  private pick: { plan: Pickup; t: number } | null = null;
+  private skip: (() => void) | null = null;
+  private visit: { plan: Pickup; t: number } | null = null;
+  private visitFor = 0; private visitDrone: Drone | null = null; private knocked = false; private medicWords: LogEntry[] = [];
+  private decoy: { d: Decoy; you: Pt; t: number; drone: Drone | null } | null = null; private decoyFor = 0;
+  private radio = { heard: 0, until: 0 };
+  private portrait() { return window.innerHeight > window.innerWidth * 1.15; }
+
+  private ground(): Ground { const g = this.g; return { w: g.world.w, h: g.world.h, tile: (x, y) => g.tileAt(x, y), blocked: (x, y) => (g.objIndex.get(g.idx(x, y)) ?? []).some((o) => g.amountOf(o) > 0) || g.s.structures.some((st) => st.x === x && st.y === y) || this.camp.solids.some((c) => Math.hypot(c.x - (x + 0.5) * S, c.z - (y + 0.5) * S) < c.r + 1) }; }
+
+  private startPickup() {
+    const g = this.g, e = g.s.exit;
+    if (!e) return;
+    const you = { x: g.s.x, y: g.s.y }, v = this.visit;
+    // Pulled at a check-in: the ride that came for it takes you, from wherever the visit had got to.
+    const plan = v ? { ...v.plan, you, meet: meetAt(you, v.plan.stop), tone: toneFor(e.kind, e.reason) } : planPickup(this.ground(), you, g.season, e.kind, e.reason);
+    const t0 = !v ? 0 : v.t < HEAR ? 0 : v.t < LANDED_AT ? LEAD + (v.t - HEAR) : LEAD + ARRIVE + Math.min(WALK, v.t - LANDED_AT);
+    this.visitDrone?.stop(); this.visitDrone = null; this.visit = null;
+    for (const w of this.medicWords.splice(0)) this.ui.addLog(w);
+    this.radio.until = 0; this.intro = null; this.cancelGoal();
+    this.pick = { plan, t: t0 }; this.rides.start(plan.ride, false);
+    let ended = false;
+    const end = () => { if (ended) return; ended = true; this.skip = null; sound.stopEngine(); this.ui.showEnd(); };
+    this.pickEnd = end; this.skip = end;
+    if (TOTAL - t0 > 0.5) sound.engine(plan.ride, TOTAL - t0);
+    // A hidden tab stops drawing frames: the card still comes.
+    window.setTimeout(end, (TOTAL - t0 + 1.5) * 1000);
+    this.yaw = facing(plan.stop.x - g.s.x, plan.stop.y - g.s.y);
+  }
+  private pickEnd: (() => void) | null = null;
+
+  private stepRides(dt: number, vdt: number) {
+    const g = this.g, s = g.s, now = performance.now(), you = { x: s.x, y: s.y };
+    if (this.decoy) {
+      const d = this.decoy; d.t += dt;
+      if (d.t >= DECOY_SECS) { d.drone?.stop(); this.decoy = null; this.high.stop(); }
+      else { this.high.pose(decoyAt(d.d, d.you, d.t), dt, 0, 42); const m = decoySound(d.d, you, d.t); d.drone?.set(m.gain, m.pan, m.bright); }
+    }
+    if (this.pick) {
+      const p = this.pick; p.t += dt;
+      this.rides.pose(rideAt(p.plan, p.t), dt); this.rides.people(medicsAt(p.plan, p.t), dt, now); this.wash(dt, p.plan.ride);
+      if (p.t >= TOTAL) { this.pickEnd?.(); this.pickEnd = null; }
+      return;
+    }
+    if (this.visit) {
+      const v = this.visit; v.t += vdt;
+      if (v.t > MEET_AT && s.checkinAt === this.visitFor && s.minute < s.checkinAt) v.t = MEET_AT; // they stay by you until the rules have had their say
+      const pose = visitRideAt(v.plan, v.t);
+      this.rides.pose(pose, dt); this.rides.people(visitMedicsAt(v.plan, v.t, you), vdt, now); if (pose) this.wash(vdt, v.plan.ride);
+      if (v.t >= MEET_AT) for (const w of this.medicWords.splice(0)) this.ui.addLog(w);
+      if (this.inside && v.t >= MEET_AT - 0.8 && !this.knocked) { this.knocked = true; sound.doorKnock(); }
+      if (this.inside && this.knocked && v.t >= MEET_AT - 0.1 && !this.busy) this.leaveShelter();
+      const m = visitSound(v.plan, v.t, you); this.visitDrone?.set(m.gain, m.pan, m.bright);
+      if (v.t >= VISIT_TOTAL) { this.visit = null; this.rides.stop(); }
+      return;
+    }
+    if (this.visitDrone) { this.visitDrone.stop(); this.visitDrone = null; }
+    if (this.intro) {
+      const i = this.intro; i.t += dt; const p = flightAt(i.f, i.t);
+      this.rides.pose(p, dt, -p.bank * i.f.turn * 0.6, 26);
+      if (i.t >= INTRO) { this.intro = null; this.rides.stop(); }
+      return;
+    }
+    if (s.exit || this.ui.touring) return;
+    if (this.introDue && !this.ui.paused() && !this.inside) { this.introDue = false; this.intro = { f: introFlight(this.ground(), you), t: 0 }; this.rides.start('plane', true); sound.engine('plane', INTRO, true); return; }
+    const at = s.checkinAt ?? 0;
+    if (at && at !== this.visitFor && !medicsGrounded(g) && at - s.minute <= MEET_AT * GAME_MIN_PER_SEC) { this.startVisit(at, 0); return; }
+    // Now and then a bush plane drones over without landing.
+    const d = decoyOn(s.seed, g.day);
+    if (!d || this.decoy || this.decoyFor === d.minute || s.minute < d.minute) return;
+    this.decoyFor = d.minute;
+    if (s.minute > d.minute + 20 || (s.checkinAt && Math.abs(s.checkinAt - d.minute) < 90)) return;
+    this.high.start('plane'); this.decoy = { d, you, t: 0, drone: sound.drone('plane', 'decoy') };
+  }
+  private startVisit(at: number, t0: number) {
+    const g = this.g;
+    this.visitFor = at; this.knocked = false; this.intro = null;
+    const plan = planVisit(this.ground(), { x: g.s.x, y: g.s.y }, g.season, this.portrait());
+    this.visit = { plan, t: t0 }; this.rides.start(plan.ride, false);
+    this.visitDrone?.stop(); this.visitDrone = sound.drone(plan.ride, 'visit');
+  }
+  /** Do the medic's words wait for the medic to reach you? */
+  private holdMedicWords(e: LogEntry): boolean {
+    if (this.g.s.exit || this.pick) return false;
+    if (this.visit) { if (this.visit.t >= MEET_AT) return false; this.medicWords.push(e); return true; }
+    if (this.visitFor === e.minute) return false;
+    // You slept through the engine, or were busy: they've landed and are walking over.
+    this.startVisit(e.minute, LANDED_AT); this.medicWords.push(e);
+    window.setTimeout(() => { for (const w of this.medicWords.splice(0)) this.ui.addLog(w); }, (MEET_AT - LANDED_AT + 30) * 1000);
+    return true;
+  }
+  private medicHold(): boolean { const v = this.visit; return !!v && !this.inside && v.t >= MEET_AT - 0.4 && v.t < BACK_AT; }
+  /** Spray off the water, or snow blown up by the rotor. */
+  private wash(dt: number, ride: Pickup['ride']) {
+    const p = this.rides.at, low = p.y - this.floor(p.x / S, p.z / S);
+    if (low > 9 || Math.random() > dt * 26 || (ride === 'heli' && U.snow.value < 0.2)) return;
+    const a = Math.random() * 6.28, r = ride === 'heli' ? 2 + Math.random() * 3 : 1;
+    this.puffs.add(p.x + Math.cos(a) * r, this.floor(p.x / S, p.z / S) + 0.2, p.z + Math.sin(a) * r, Math.cos(a) * 3, 0.6, Math.sin(a) * 3, 1.6, 0.5, 2.4, 0.28, [0.85, 0.89, 0.94]);
+  }
+
+  // ---------- Each frame ----------
+
+  private look(v = this.g.s.survivor) { return bodyLook(v, this.g.s.frostbite); }
+  private thirst = { next: 0, at: -1e9, rasp: false };
+
+  frame(ms: number) {
+    const g = this.g, s = g.s, dt = Math.min(ms, 100) / 1000, real = Math.min(ms, 500) / 1000, paused = this.ui.paused();
+    this.now = performance.now(); this.checkRate(ms);
+    U.time.value += real;
+    if (this.room && (!this.enterable() || this.enterable()!.id !== this.inside!.id)) this.leaveShelter();
+    if (this.busy && this.work) this.hits();
+    this.stepRides(real, paused ? 0 : dt);
+    const free = !(s.exit || this.busy || paused);
+    if (free) this.play(dt, ms); else { this.walking = false; this.stride = 0; }
+    this.radioCall(free);
+    this.figure(real);
+    this.draw(real);
+  }
+
+  /** You're up and about: walking, and time going by. */
+  private play(dt: number, ms: number) {
+    const g = this.g, s = g.s, hold = this.medicHold();
+    look3d.yaw = this.room ? this.room.spin.yaw : this.cam.yaw;
+    if (this.keys.has('arrowleft')) this.turn(-dt * 2.1, 0);
+    if (this.keys.has('arrowright')) this.turn(dt * 2.1, 0);
+    let { mx, my, throttle } = hold ? { mx: 0, my: 0, throttle: 0 } : this.moveInput();
+    if (this.room) {
+      const go = mx || my; this.walking = !!go;
+      if (go) { this.yaw += turnBy(this.yaw, facing(mx, my)) * Math.min(1, dt * 11); this.step(dt, throttle); if (this.room.walk(mx, my, throttle, dt)) this.leaveShelter(); }
+      this.pass(dt, ms, false);
+      return;
+    }
+    if (hold && this.visit) this.yaw += turnBy(this.yaw, facing(this.visit.plan.stop.x - s.x, this.visit.plan.stop.y - s.y)) * Math.min(1, dt * 5);
+    const frozen = g.atLimit() && !this.ui.touring;
+    if ((mx || my) && !frozen) { const v = this.avoid(mx, my); mx = v.x; my = v.y; }
+    const moving = !frozen && (mx !== 0 || my !== 0);
+    if (moving) {
+      const x = s.x, y = s.y;
+      this.lastTile = walkFrame(g, mx, my, throttle, dt, this.lastTile);
+      this.yaw += turnBy(this.yaw, facing(mx, my)) * Math.min(1, dt * 10);
+      this.step(dt, throttle);
+      // The view swings round behind you as you go, unless you've just looked about.
+      const way = Math.atan2(s.x - x, -(s.y - y)), off = turnBy(this.cam.yaw, way);
+      if (Math.hypot(s.x - x, s.y - y) > 1e-4 && this.now - this.cam.lookAt > 1400 && Math.abs(off) < 2.2) this.cam.yaw += off * Math.min(1, dt * 0.75 * throttle);
+      this.print();
+    } else this.stride = 0;
+    this.walking = moving;
+    if (this.goal) this.followGoal(dt);
+    this.pass(dt, ms, moving);
+  }
+  private pass(dt: number, ms: number, moving: boolean) {
+    const g = this.g;
+    this.minuteAcc += dt * GAME_MIN_PER_SEC; g.s.realMsPlayed += ms;
+    if (this.minuteAcc >= 1) { const n = Math.floor(this.minuteAcc); this.minuteAcc -= n; g.realTick(n, moving); this.camp.refresh(); }
+    this.saveAcc += dt;
+    if (this.saveAcc > 10) { this.saveAcc = 0; this.ui.save(); }
+  }
+  /** One stride: legs, and a footstep as each foot lands. */
+  private step(dt: number, throttle: number) {
+    const g = this.g, m = bodyMotion(g.s.survivor, g.s.frostbite), f = Math.floor(this.stride / (Math.PI / 2)) % 4;
+    this.stride += dt * 9.2 * Math.max(0.55, throttle) * m.cadence * (m.limp ? limpRate(f) : 1);
+    const n = Math.floor(this.stride / Math.PI + 0.5);
+    if (n !== this.lastStep) sound.step(this.room ? surfaceAt(Tile.Forest, 0, 'open', 50) : surfaceAt(g.tileAt(g.tx, g.ty), snowCover(g.season), iceState(g.season), g.air), m.limp && n % 2 === 1, squelch(g.s.survivor.wetness));
+    this.lastStep = n;
+  }
+  private print() {
+    const g = this.g, s = g.s, lp = this.lastPrint, d = Math.hypot(s.x - lp.x, s.y - lp.y);
+    if (d < 0.33) return;
+    const ang = Math.atan2(s.y - lp.y, s.x - lp.x), left = !lp.left;
+    this.lastPrint = { x: s.x, y: s.y, left };
+    if (d > 1.3) return;
+    const kind = printKind(snowCover(g.season), g.tileAt(g.tx, g.ty), Tile.Sand, Tile.Bog, g.tileAt(g.tx, g.ty) !== Tile.Rock ? dampOf((a, b) => g.tileAt(a, b), g.tx, g.ty) : 0);
+    if (!kind || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(g.tx, g.ty)) && snowCover(g.season) < 0.4) return;
+    const k = left ? -0.055 : 0.055;
+    this.tracks.add(s.x - Math.sin(ang) * k, s.y + Math.cos(ang) * k, ang, kind === 'soft');
+  }
+
+  private radioCall(free: boolean) {
+    const r = this.radio;
+    if (r.heard && this.now - r.heard > 8000) r.heard = 0;
+    if (!free) { if (this.busy) r.until = 0; return; }
+    if (this.walking) r.until = 0;
+    else if (r.heard) { r.heard = 0; r.until = this.now + RADIO_MS; sound.radio(); }
+  }
+
+  /** You: where you stand, how you hold yourself, your breath. */
+  private breathIn = 1;
+  private figure(dt: number) {
+    const g = this.g, s = g.s, v = s.survivor, cf = this.ui.cues, still = cf?.reducedMotion;
+    this.place();
+    const feel = cf ? conditionMix(cf.now) : null;
+    let dip = 0;
+    if (feel?.dry) {
+      if (this.now > this.thirst.next && !this.busy && !s.exit) { this.thirst = { next: this.now + (feel.dry[0] + Math.random() * (feel.dry[1] - feel.dry[0])) * 1000, at: this.now, rasp: feel.rasp }; sound.thirst(feel.rasp); }
+      if (!still) dip = thirstDip(this.now - this.thirst.at, this.thirst.rasp, !this.walking && feel.rasp, this.now) * 0.03;
+    } else this.thirst.next = Math.max(this.thirst.next, this.now + 15000);
+    const W = this.work, st: PersonState = {
+      stride: this.walking ? this.stride : null, pace: 0.8, look: this.look(), motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now, lying: this.lying,
+      work: W ? { pose: W.w.pose, frameMs: W.w.frameMs, ms: this.now - W.t0, tool: W.tool } : null, sway: still || this.inside ? 0 : buffet(windHere(g.climate.weather, this.exposure()), this.now),
+    };
+    if (W?.at && !this.room) { const dx = W.at.x - s.x, dy = W.at.y - s.y; if (Math.hypot(dx, dy) > 0.12) this.yaw += turnBy(this.yaw, facing(dx, dy)) * Math.min(1, dt * 12); }
+    const R = this.you.root;
+    if (this.room) R.position.set(this.room.pos.x, 0.02, this.room.pos.z); else R.position.copy(this.me);
+    R.rotation.y = this.yaw;
+    this.you.update(dt, this.now, st);
+    const air = this.room ? this.room.air : g.air, gap = breathGap(air, W ? 'work' : this.walking ? 'walk' : 'rest');
+    this.breathIn -= dt;
+    if (gap !== null && this.breathIn <= 0 && !this.room) {
+      this.breathIn = gap * (0.85 + Math.random() * 0.3);
+      const b = breathLook(air), fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), c = mix(0.93, 0.3, this.sky.dark);
+      for (let i = 0; i < 3; i++) this.puffs.add(this.me.x + fx * 0.2, this.me.y + 1.6, this.me.z + fz * 0.2, fx * (0.5 + Math.random() * 0.3) - breathDrift(windHere(g.climate.weather, this.exposure())) * 0.02, 0.12 + Math.random() * 0.1, fz * (0.5 + Math.random() * 0.3), b.life, 0.08, 0.3 + b.size * 0.035, b.alpha * 0.4, [c, c, c * 1.03]);
+    }
+  }
+
+  private draw(dt: number) {
+    const g = this.g, s = g.s, r = this.renderer, cv = r.domElement, C = this.camera, H = window.innerHeight, W = window.innerWidth, cf = this.ui.cues;
+    this.cam.fade += (this.cam.fadeTo - this.cam.fade) * Math.min(1, dt * 4.5);
+    const op = this.cam.fade > 0.995 ? '' : String(Math.round(this.cam.fade * 100) / 100);
+    if (cv.style.opacity !== op) cv.style.opacity = op;
+    let sway = { x: 0, y: 0 };
+    if (cf) { cf.tick(this.now, this.ui.paused()); cf.gradeHere = true; if (!cf.reducedMotion && !this.pick) sway = swayAt(this.now, cf.now.sway); }
+    const ins = this.ui.touring || s.exit ? { top: 0, bottom: 0 } : this.ui.mapInsets();
+    C.setViewOffset(W, H, sway.x, (ins.bottom - ins.top) * (this.room ? 0.35 : 0.3) + sway.y, W, H);
+    if (this.room) {
+      this.room.update(dt, this.sky.dark > 0.3); this.room.camera(C, W / H); C.updateMatrixWorld();
+      U.eye.value.copy(C.position); U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; // no snow lies indoors
+      r.toneMappingExposure = 2; r.render(this.room.scene, C); U.cut.value = 1;
+      return;
+    }
+    const open = this.exposure();
+    this.lookFrom(dt);
+    this.sky.update(dt, this.me, C, open, this.plants.reach * S);
+    const dark = this.sky.dark, wind = U.wind.value;
+    U.eye.value.copy(C.position); U.me.value.set(this.me.x, this.me.y + 1.1, this.me.z);
+    const season = `${g.day}|${Math.floor(g.hour)}|${Math.round(g.season)}`;
+    if (season !== this.seasonKey) {
+      this.seasonKey = season; this.land.setSeason(g.season); this.setMarks();
+      const ice = iceState(g.season); this.land.setIce(ice);
+    }
+    const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol);
+    this.plants.bake(r);
+    this.plants.update(this.me.x / S, this.me.z / S, this.cam.yaw, dt);
+    this.camp.animate(dt, dark, this.puffs, this.sparks);
+    this.animals.update(dt, dark, this.busy);
+    this.tracks.update(dt);
+    this.puffs.update(dt, wind * 3.4 + 0.15); this.sparks.update(dt, wind * 2.5);
+    this.lights(dark);
+    this.shelterRing();
+    if (this.mark.visible) this.mark.scale.setScalar(1 + 0.08 * Math.sin(this.now / 160));
+    // Night eyes: the darker it is, the longer the exposure, so a moonlit shore still reads.
+    r.toneMappingExposure = mix(1.95, 2.75, dark) * (1 - 0.24 * U.snow.value);
+    r.render(this.scene, C);
+  }
+
+  /** The camera: behind and above you, never under the ground; or out wide to take in the ride. */
+  private pivot = new THREE.Vector3(); private want = new THREE.Vector3();
+  private lookFrom(dt: number) {
+    const c = this.cam, C = this.camera, k = Math.min(1, dt * 10);
+    c.y += (this.me.y - c.y) * k;
+    let dist = c.dist, pitch = c.pitch, tx = this.me.x, ty = c.y + 1.5, tz = this.me.z;
+    c.ride += ((this.pick ? 1 : 0) - c.ride) * Math.min(1, dt * 1.5);
+    if (this.pick) {
+      const f = framing(this.pick.plan), e = c.ride, want = Math.max(11, Math.max(f.w / Math.min(1.4, C.aspect * 1.1), f.h) * S * 0.62);
+      tx = mix(tx, f.x * S, e); tz = mix(tz, f.y * S, e); dist = mix(dist, want, e); pitch = mix(pitch, 0.42, e);
+    } else if (this.g.s.exit) c.yaw += dt * 0.03;
+    this.pivot.set(tx, ty, tz);
+    const cp = Math.cos(pitch), dir = this.want.set(-Math.sin(c.yaw) * cp, Math.sin(pitch), Math.cos(c.yaw) * cp);
+    // Pull in where a rise would come between you and the camera.
+    let d = dist;
+    for (let i = 1; i <= 8; i++) { const q = dist * i / 8, x = (tx + dir.x * q) / S, y = (tz + dir.z * q) / S; if (ty + dir.y * q < Math.max(0, this.floor(x, y)) + 0.35) { d = Math.max(1.2, dist * (i - 1) / 8); break; } }
+    C.position.copy(this.pivot).addScaledVector(dir, d);
+    const low = Math.max(0, this.floor(C.position.x / S, C.position.z / S)) + 0.35;
+    if (C.position.y < low) C.position.y = low;
+    C.lookAt(this.pivot); C.updateMatrixWorld();
+    this.you.root.visible = d > 1.0;
+  }
+
+  /** Fires nearest you light the ground; your headlamp shows where you're facing after dark. */
+  private lights(dark: number) {
+    const list = this.camp.glows().sort((a, b) => Math.hypot(a.x - this.me.x, a.z - this.me.z) - Math.hypot(b.x - this.me.x, b.z - this.me.z)), t = this.now;
+    this.fires.forEach((l, i) => {
+      const f = list[i];
+      if (!f || Math.hypot(f.x - this.me.x, f.z - this.me.z) > 60) { l.intensity = 0; return; }
+      l.position.set(f.x, f.y + 0.25, f.z); l.color.set(f.color); l.distance = f.reach * 1.5;
+      l.intensity = f.power * mix(0.3, 1, dark) * (1 + (Math.sin(t / 90) * 0.05 + Math.sin(t / 37) * 0.04 + Math.random() * 0.03) * (1 + 2.4 * f.flicker));
+    });
+    const on = ease(0.3, 0.55, dark) * (this.g.s.exit ? 0 : 1);
+    this.you.lamp.getWorldPosition(this.lamp.position);
+    this.lamp.intensity = on * 26;
+    this.lamp.target.position.set(this.lamp.position.x - Math.sin(this.yaw) * 6, this.lamp.position.y - 1.5, this.lamp.position.z - Math.cos(this.yaw) * 6);
+  }
+
+  /** A ring on the ground round the shelter near you: warm when you're in its cover, faint when you're not. */
+  private shelterRing() {
+    const g = this.g, s = g.s, inIt = g.shelterHere();
+    let st = inIt, bd = 5;
+    if (!st) for (const o of s.structures) { if (!o.built || !SHELTER_TYPES.includes(o.type)) continue; const d = Math.hypot(o.x + 0.5 - s.x, o.y + 0.5 - s.y); if (d < bd) { bd = d; st = o; } }
+    const key = st && !s.exit ? `${st.id}|${inIt ? 1 : 0}` : '';
+    if (key === this.ringKey) return;
+    this.ringKey = key; this.ring.visible = !!key;
+    if (!st || !key) return;
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i < 72; i++) { const a = i / 72 * Math.PI * 2, x = st.x + 0.5 + Math.cos(a) * 2.3, y = st.y + 0.5 + Math.sin(a) * 2.3; pts.push(new THREE.Vector3(x * S, Math.max(0, this.floor(x, y)) + 0.05, y * S)); }
+    this.ring.geometry.dispose(); this.ring.geometry = new THREE.BufferGeometry().setFromPoints(pts);
+    const m = this.ring.material as THREE.LineBasicMaterial; m.color.set(inIt ? 0xffc070 : 0xffffff); m.opacity = inIt ? 0.7 : 0.25;
+  }
+
+  /** Real frames a second over four seconds, once things have settled: a phone that can't keep up drops to fast graphics. */
+  private checkRate(ms: number) {
+    const p = this.perf;
+    if (p.done || document.hidden || !(view.canBeSharp ? view.canGoLower : !this.slow)) return;
+    if (ms > 4000) { p.t = 0; p.frames = 0; return; }
+    if (p.wait > 0) { p.wait -= ms / 1000; return; }
+    p.t += ms / 1000; p.frames++;
+    if (p.t < 4) return;
+    p.done = true;
+    if (p.frames / p.t >= 36) return;
+    if (view.canBeSharp) { this.ui.lowerResolution(); return; }
+    this.slow = true;
+    try { localStorage.setItem(SLOW_KEY, '1'); } catch { /* blocked */ }
+    this.resize(window.innerWidth, window.innerHeight);
+  }
+}
+export { World3D as WorldScene };

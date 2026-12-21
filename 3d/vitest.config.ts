@@ -1,0 +1,5 @@
+import { defineConfig } from 'vitest/config';
+import { fileURLToPath } from 'node:url';
+
+// Named *.check.ts so the 2D game's own `npm test` in the folder above never picks them up.
+export default defineConfig({ root: fileURLToPath(new URL('./', import.meta.url)), test: { include: ['tests/*.check.ts'], testTimeout: 30_000 } });

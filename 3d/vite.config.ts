@@ -1,0 +1,49 @@
+import { defineConfig, type Plugin } from 'vite';
+import { fileURLToPath } from 'node:url';
+import { SIM_VERSION } from '../src/sim/version';
+
+const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
+
+/**
+ * The 3D game is the 2D game's own rules (../src/sim), menus (../src/ui) and online play (../src/net)
+ * with a different world on screen. Nothing in ../src changes for it: when the shared code asks for the
+ * 2D world, its save slot, its opening cards or Phaser, this hands it the 3D ones instead.
+ */
+export function swapWorld(): Plugin {
+  const swaps: [RegExp, string][] = [
+    [/^\.\.\/game\/WorldScene$/, here('./src/World3D.ts')],
+    [/^\.\.\/game\/view$/, here('./src/view3d.ts')],
+    [/^\.\/save$/, here('./src/save3d.ts')],
+    [/^\.\/intro$/, here('./src/intro3d.ts')],
+    [/^phaser$/, here('./src/host.ts')],
+  ];
+  return {
+    name: 'swap-world', enforce: 'pre',
+    resolveId(id, from) {
+      if (!from || !/[\\/]src[\\/]ui[\\/]/.test(from)) return null;
+      return swaps.find(([re]) => re.test(id))?.[1] ?? null;
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => ({
+  root: here('./'),
+  base: './',
+  resolve: { dedupe: ['three'] },
+  server: { fs: { allow: [here('../')] } },
+  worker: { format: 'es' as const },
+  build: {
+    outDir: mode === 'artifact' ? 'dist-artifact' : 'dist',
+    emptyOutDir: true,
+    chunkSizeWarningLimit: 1500,
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three[\\/]/ }, { name: 'supabase', test: /node_modules[\\/]@supabase[\\/]/ }] } } },
+  },
+  plugins: [swapWorld(), {
+    // The rules version this build plays, for the replay check (../src/ui/verify.ts).
+    name: 'rules-version',
+    generateBundle(this: { emitFile: (f: { type: 'asset'; fileName: string; source: string }) => string }) {
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ sim: SIM_VERSION }) });
+      this.emitFile({ type: 'asset', fileName: '_headers', source: "/*\n  Content-Security-Policy: script-src 'self'; object-src 'none'; base-uri 'self'\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n" });
+    },
+  }],
+}));
