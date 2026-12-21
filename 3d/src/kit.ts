@@ -21,6 +21,13 @@ export const U = {
   /** The camera and the player's chest, for the cutaway. */
   eye: { value: new THREE.Vector3() },
   me: { value: new THREE.Vector3() },
+  /** The way to the sun or moon, its light, and the haze's colour (as shown on screen) and strength toward it. */
+  sun: { value: new THREE.Vector3(0, 1, 0) },
+  sunCol: { value: new THREE.Color(0, 0, 0) },
+  glow: { value: new THREE.Vector3(1, 0.8, 0.6) },
+  glowK: { value: 0 },
+  /** Light from the open sky, for the edges of figures. */
+  sky: { value: new THREE.Color(0, 0, 0) },
   /** 1 while the cutaway is on (off for baked pictures and inside). */
   cut: { value: 1 },
 };
@@ -38,20 +45,35 @@ export interface Patch {
   soft?: boolean;
   /** Extra code after the diffuse colour is known (vWP: world position, vN: world normal). */
   color?: string;
+  /** Light shines through it from behind (leaves, needles, grass), 0..1. */
+  through?: number;
+  /** The sky catches its edges, 0..1 (people and animals, so they stand out from the trees). */
+  rim?: number;
+  /** Extra code once `normal` (view space) is known. */
+  bump?: string;
+  /** Shrinks away with distance from you, over these metres, so small things don't pop in and out. */
+  fade?: [number, number];
+  /** Extra vertex attributes to hand on. */
+  vpars?: string; vmain?: string;
   pars?: string;
   uniforms?: Record<string, THREE.IUniform>;
   /** Extra light added at the end. */
   glow?: string;
+  /** Extra code on the finished colour (as shown on screen), before the haze. */
+  last?: string;
   key: string;
 }
 
 export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
-  mat.customProgramCacheKey = () => p.key + (p.sway ?? 0);
+  mat.customProgramCacheKey = () => p.key + (p.sway ?? 0) + (p.fade ?? '');
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut }, p.uniforms);
+    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uSkyC: U.sky }, p.uniforms);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform vec3 uMe;' + (p.vpars ?? ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
+        ${p.fade ? `#ifdef USE_INSTANCING
+          transformed *= 1.0 - smoothstep(${p.fade[0].toFixed(1)}, ${p.fade[1].toFixed(1)}, distance(instanceMatrix[3].xz, uMe.xz));
+        #endif` : ''}
         ${p.sway ? `{
           float ph = 0.0;
           #ifdef USE_INSTANCING
@@ -67,11 +89,12 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
           #ifdef USE_INSTANCING
             wpp = instanceMatrix * wpp; wnn = mat3(instanceMatrix) * wnn;
           #endif
+          ${p.vmain ?? ''}
           vWP = (modelMatrix * wpp).xyz; vWN = normalize(mat3(modelMatrix) * wnn);
         }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform float uCut;
+        varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform float uCut; uniform vec3 uSunD, uSunC, uGlow, uSkyC; uniform float uGlowK;
         float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
         float dither(vec2 p) { return fract(52.9829189 * fract(dot(floor(p), vec2(0.06711056, 0.00583715)))); }
@@ -80,9 +103,9 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         ${p.cut ? `if (uCut > 0.5) {
           vec3 ab = uMe - uEye; float L = length(ab); float t = clamp(dot(vWP - uEye, ab) / (L * L), 0.0, 1.0);
           float d = distance(vWP, uEye + ab * t);
-          float open = t < 0.985 ? 1.0 - smoothstep(0.75, 1.8, d) : 0.0;
-          open = max(open, 1.0 - smoothstep(0.7, 2.0, distance(vWP, uEye)));
-          if (open * 0.96 > dither(gl_FragCoord.xy)) discard;
+          float open = t < 0.985 ? 1.0 - smoothstep(0.95, 1.45, d) : 0.0;
+          open = max(open, 1.0 - smoothstep(1.0, 1.7, distance(vWP, uEye)));
+          if (open > dither(gl_FragCoord.xy)) discard;
         }` : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${p.snow ? `{
@@ -94,6 +117,19 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
     if (p.soft) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
     }
+    if (p.bump) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${p.bump}`);
+    const lit = [
+      p.through ? `outgoingLight += diffuseColor.rgb * uSunC * pow(max(dot(normalize(vWP - uEye), uSunD), 0.0), 3.0) * ${p.through.toFixed(3)};` : '',
+      p.rim ? `{ float e = 1.0 - max(dot(normalize(vWN), normalize(uEye - vWP)), 0.0); outgoingLight += uSkyC * (0.15 + diffuseColor.rgb) * e * e * e * ${(p.rim * 0.45).toFixed(3)}; }` : '',
+    ].join('');
+    if (lit) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `${lit}\n#include <opaque_fragment>`);
+    // The haze is lit where you look toward a low sun.
+    sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', `
+      #ifdef USE_FOG
+        ${p.last ?? ''}
+        float hazeK = pow(max(dot(normalize(vWP - uEye), uSunD), 0.0), 5.0) * uGlowK;
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uGlow, hazeK), smoothstep(fogNear, fogFar, vFogDepth));
+      #endif`);
     if (p.glow) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `${p.glow}\n#include <opaque_fragment>`);
   };
   return mat;
@@ -145,6 +181,8 @@ export class Build {
   card(mat: THREE.Material, at: V, w: number, h: number, color: THREE.ColorRepresentation = 0xffffff, rot: V = [0, 0, 0]): this {
     return this.add(mat, new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0), color, trs(at, rot));
   }
+  /** A smooth skin over rings (see `loft`). */
+  skin(mat: THREE.Material, rings: Ring[], o: LoftOptions = {}, at: V = [0, 0, 0], rot: V = [0, 0, 0]): this { return this.add(mat, loft(rings, o), 0xffffff, trs(at, rot)); }
   group(cast = true, receive = true): THREE.Group {
     const out = new THREE.Group();
     for (const [mat, list] of this.parts) {
@@ -156,6 +194,59 @@ export class Build {
   }
   /** The merged geometry for one material (for instancing). */
   geo(mat: THREE.Material): THREE.BufferGeometry { return mergeGeometries(this.parts.get(mat)!)!; }
+}
+
+/** Cloth, hide and fur: a fine grain and soft creases fixed to the thing itself, and the sky's light along its edges. */
+export function hide(key: string, grain: V, k: number, crease: number, rim: number, base: THREE.MeshLambertMaterialParameters = {}): THREE.MeshLambertMaterial {
+  return patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...base }), {
+    key, rim, vpars: 'varying vec3 vOP;', vmain: 'vOP = position;', pars: 'varying vec3 vOP;',
+    color: `{ float near = 1.0 - smoothstep(5.0, 16.0, distance(vWP, uEye));
+      vec3 g = vOP * vec3(${grain.map((n) => n.toFixed(1)).join(', ')});
+      float a = vnoise(g.xy + g.z) * 0.5 + vnoise(g.zy * 1.1 + g.x + 9.0) * 0.5, c = vnoise(vOP.xy * vec2(9.0, 15.0) + vOP.z * 11.0);
+      diffuseColor.rgb *= 1.0 + (a - 0.5) * ${k.toFixed(2)} * near + (c - 0.5) * ${crease.toFixed(2)}; }`,
+  });
+}
+
+/** One ring of a skin: centre height and depth, half width and half thickness, colour, and a sideways shift. */
+export interface Ring { y: number; z?: number; x?: number; w: number; d: number; c: string }
+export interface LoftOptions {
+  sides?: number; steps?: number;
+  /** 2 is an oval; higher is boxier. */
+  square?: number;
+  /** Pushes the skin out or in: `a` goes round it from its right side toward its front, `t` runs 0..1 along it. */
+  shape?: (a: number, t: number) => number;
+  /** Colours it by the same places. */
+  paint?: (c: THREE.Color, a: number, t: number) => void;
+}
+/** A smooth closed skin through rings set along a path in the y-z plane: bodies, sleeves, boots, hats. */
+export function loft(rings: Ring[], o: LoftOptions = {}): THREE.BufferGeometry {
+  const sides = o.sides ?? 14, steps = o.steps ?? 3, pw = 2 / (o.square ?? 2), n = rings.length, cols = rings.map((r) => new THREE.Color(r.c));
+  const cr = (a: number, b: number, c: number, d: number, t: number) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+  const rows: { x: number; y: number; z: number; w: number; d: number; c: THREE.Color; t: number }[] = [];
+  for (let i = 0; i < n - 1; i++) for (let s = 0; s < steps + (i === n - 2 ? 1 : 0); s++) {
+    const t = s / steps, R = [rings[Math.max(0, i - 1)], rings[i], rings[i + 1], rings[Math.min(n - 1, i + 2)]], f = (k: 'x' | 'y' | 'z' | 'w' | 'd') => cr(R[0][k] ?? 0, R[1][k] ?? 0, R[2][k] ?? 0, R[3][k] ?? 0, t);
+    rows.push({ x: f('x'), y: f('y'), z: f('z'), w: Math.max(0.0005, f('w')), d: Math.max(0.0005, f('d')), c: cols[i].clone().lerp(cols[i + 1], t), t: (i + t) / (n - 1) });
+  }
+  const pos: number[] = [], col: number[] = [], idx: number[] = [], q = new THREE.Color();
+  rows.forEach((r, j) => {
+    const a = rows[Math.max(0, j - 1)], b = rows[Math.min(rows.length - 1, j + 1)], ty = b.y - a.y, tz = b.z - a.z, l = Math.hypot(ty, tz) || 1;
+    for (let i = 0; i < sides; i++) {
+      const g = i / sides * Math.PI * 2, c = Math.cos(g), s = Math.sin(g), k = o.shape ? o.shape(g, r.t) : 1, u = Math.sign(c) * Math.pow(Math.abs(c), pw) * r.w * k, v = Math.sign(s) * Math.pow(Math.abs(s), pw) * r.d * k;
+      // `v` points to the front (-z) of an upright path, and to the top of a path running back to front.
+      pos.push(r.x + u, r.y - v * tz / l, r.z - v * ty / l);
+      q.copy(r.c); o.paint?.(q, g, r.t); col.push(q.r, q.g, q.b);
+      if (j) { const p = (j - 1) * sides, m = j * sides, e = (i + 1) % sides; idx.push(p + i, m + i, p + e, p + e, m + i, m + e); }
+    }
+  });
+  for (const j of [0, rows.length - 1]) { const r = rows[j], at = pos.length / 3, b = j * sides; pos.push(r.x, r.y, r.z); col.push(r.c.r, r.c.g, r.c.b); for (let i = 0; i < sides; i++) { const e = (i + 1) % sides; if (j) idx.push(b + e, b + i, at); else idx.push(b + i, b + e, at); } }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.setIndex(idx); g.computeVertexNormals();
+  // Whichever way the path ran, the skin faces out.
+  const N = g.attributes.normal, P = g.attributes.position; let out = 0;
+  rows.forEach((r, j) => { for (let i = 0; i < sides; i++) { const k = j * sides + i; out += (P.getX(k) - r.x) * N.getX(k) + (P.getY(k) - r.y) * N.getY(k) + (P.getZ(k) - r.z) * N.getZ(k); } });
+  if (out < 0) { for (let i = 0; i < idx.length; i += 3) [idx[i], idx[i + 1]] = [idx[i + 1], idx[i]]; g.setIndex(idx); g.computeVertexNormals(); }
+  return g;
 }
 
 export function trs(at: V, rot: V = [0, 0, 0], size: V = [1, 1, 1]): THREE.Matrix4 {

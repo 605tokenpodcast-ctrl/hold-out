@@ -5,7 +5,9 @@
 import * as THREE from 'three';
 import type { BodyLook, BodyMotion } from '../../src/game/body';
 import { POSE_FRAMES, type Pose } from '../../src/game/work-look';
-import { Build, dispose, mix } from './kit';
+import { Build, dispose, hide, mix, roughen } from './kit';
+
+type V = [number, number, number];
 
 /** Joint angles in radians. Positive swings a hanging limb forward; `lean` is forward too. */
 interface Joints {
@@ -38,9 +40,11 @@ export class Person {
   private head = new THREE.Group();
   private legL: THREE.Group; private legR: THREE.Group; private shinL: THREE.Group; private shinR: THREE.Group;
   private armL: THREE.Group; private armR: THREE.Group; private foreL: THREE.Group; private foreR: THREE.Group;
-  private cloth = new THREE.MeshLambertMaterial({ vertexColors: true });
-  private plain = new THREE.MeshLambertMaterial({ vertexColors: true });
-  private mitt = new THREE.MeshLambertMaterial({ color: 0x2b2622 });
+  private cloth = hide('cloth', [230, 230, 230], 0.16, 0.22, 1.1);
+  private plain = hide('gear', [150, 150, 150], 0.14, 0.14, 0.8);
+  private wool = hide('wool', [90, 260, 90], 0.35, 0.05, 1.3);
+  private fur = hide('ruff', [160, 60, 160], 0.75, 0.2, 1.4);
+  private mitt = hide('mitt', [200, 200, 200], 0.15, 0.2, 0.9, { color: 0x2b2622 });
   private j: Joints = { ...REST };
   private tools = new Map<ToolKind, THREE.Object3D>();
   private lie = 0;
@@ -49,42 +53,78 @@ export class Person {
 
   constructor(readonly kind: 'you' | 'medic') {
     const C = this.cloth, P = this.plain, you = kind === 'you';
-    const coat = you ? '#a5372c' : '#d9641a', dark = you ? '#6e251d' : '#a84510', pants = you ? '#2f3439' : '#1f2937', boot = '#1d1815';
+    const coat = you ? '#8e2b22' : '#c2560f', dark = you ? '#54201a' : '#8c3a0c', pants = you ? '#2b3036' : '#1c2531', boot = '#2a211a', sole = '#100e0c';
+    const front = Math.PI / 2, off = (g: number, at: number) => Math.abs(Math.atan2(Math.sin(g - at), Math.cos(g - at)));
+    /** Folds that ring a limb where it bends. */
+    const folds = (n: number, k: number) => (g: number, t: number) => 1 + k * Math.sin(t * n + Math.sin(g * 2) * 0.9);
     const leg = () => {
       const a = new THREE.Group(), b = new THREE.Group();
-      a.add(new Build().log(C, [0, 0.04, 0], [0, -THIGH, 0.01], 0.105, pants, 0.082, 10).ball(C, [0, -THIGH, 0], [0.083, 0.083, 0.083], pants, [0, 0, 0], 9).group());
-      b.add(new Build().log(C, [0, 0, 0], [0, -SHIN + 0.1, 0], 0.08, pants, 0.07, 10).log(P, [0, -SHIN + 0.2, 0], [0, -SHIN + 0.03, 0], 0.085, boot, 0.09, 10)
-        .ball(P, [0, -SHIN + 0.02, -0.05], [0.085, 0.07, 0.165], boot, [0, 0, 0], 10).box(P, [0, -SHIN - 0.02, -0.05], [0.15, 0.045, 0.3], '#0f0d0b').group());
+      a.add(new Build().skin(C, [{ y: 0.09, w: 0.075, d: 0.085, c: pants }, { y: 0.03, w: 0.108, d: 0.118, c: pants }, { y: -0.16, w: 0.102, d: 0.112, c: pants }, { y: -0.34, w: 0.085, d: 0.094, c: pants }, { y: -THIGH, z: -0.004, w: 0.08, d: 0.088, c: pants }, { y: -THIGH - 0.05, w: 0.05, d: 0.055, c: pants }], { sides: 14, steps: 4, shape: folds(26, 0.022) }).group());
+      b.add(new Build().skin(C, [{ y: 0.05, w: 0.05, d: 0.055, c: pants }, { y: 0, w: 0.08, d: 0.086, c: pants }, { y: -0.12, z: 0.012, w: 0.08, d: 0.086, c: pants }, { y: -0.2, z: 0.01, w: 0.086, d: 0.09, c: pants }, { y: -0.235, z: 0.01, w: 0.078, d: 0.082, c: pants }], { sides: 14, steps: 4, shape: folds(22, 0.025) })
+        .skin(P, [{ y: -0.19, z: 0.012, w: 0.078, d: 0.082, c: '#6d5a45' }, { y: -0.215, z: 0.012, w: 0.09, d: 0.094, c: '#7a674f' }, { y: -0.24, z: 0.012, w: 0.08, d: 0.086, c: boot }, { y: -0.33, z: 0.012, w: 0.072, d: 0.082, c: boot }, { y: -0.4, z: 0.012, w: 0.074, d: 0.088, c: boot }], { sides: 14, steps: 3 })
+        .skin(P, [{ z: 0.1, y: -0.4, w: 0.045, d: 0.035, c: boot }, { z: 0.06, y: -0.385, w: 0.074, d: 0.062, c: boot }, { z: -0.04, y: -0.375, w: 0.077, d: 0.068, c: boot }, { z: -0.13, y: -0.4, w: 0.082, d: 0.048, c: '#33281f' }, { z: -0.2, y: -0.41, w: 0.068, d: 0.036, c: '#33281f' }, { z: -0.232, y: -0.415, w: 0.03, d: 0.022, c: '#33281f' }], { sides: 14, steps: 4, square: 2.4 })
+        .skin(P, [{ z: 0.112, y: -0.448, w: 0.05, d: 0.018, c: sole }, { z: 0.08, y: -0.448, w: 0.08, d: 0.02, c: sole }, { z: -0.12, y: -0.448, w: 0.088, d: 0.02, c: sole }, { z: -0.21, y: -0.446, w: 0.07, d: 0.019, c: sole }, { z: -0.244, y: -0.444, w: 0.035, d: 0.016, c: sole }], { sides: 12, steps: 3, square: 4 }).group());
       b.position.y = -THIGH; a.add(b);
       return [a, b] as const;
     };
     [this.legL, this.shinL] = leg(); [this.legR, this.shinR] = leg();
     this.legL.position.set(-0.105, 0, 0); this.legR.position.set(0.105, 0, 0);
-    const shell = new Build();
-    shell.ball(C, [0, 0.02, 0], [0.235, 0.2, 0.18], coat, [0, 0, 0], 14).log(C, [0, -0.12, 0], [0, 0.36, 0], 0.235, coat, 0.215, 14).ball(C, [0, 0.38, 0], [0.225, 0.17, 0.165], coat, [0, 0, 0], 14)
-      .log(C, [0, -0.13, 0], [0, -0.08, 0], 0.242, dark, 0.24, 14).log(P, [0, 0.03, 0], [0, 0.07, 0], 0.238, '#2a211a', 0.236, 14).box(C, [0, 0.16, -0.212], [0.02, 0.5, 0.02], dark)
-      .box(C, [-0.11, -0.01, -0.2], [0.1, 0.1, 0.035], dark).box(C, [0.11, -0.01, -0.2], [0.1, 0.1, 0.035], dark);
-    if (you) shell.box(P, [0, 0.22, 0.24], [0.3, 0.4, 0.15], '#5b4a2f').box(P, [0, 0.44, 0.235], [0.31, 0.06, 0.17], '#463921').log(P, [-0.18, 0.5, 0.25], [0.18, 0.5, 0.25], 0.065, '#3d4a35', 0.065, 9).box(P, [-0.12, 0.3, -0.19], [0.045, 0.34, 0.02], '#463921', [0.1, 0, 0]).box(P, [0.12, 0.3, -0.19], [0.045, 0.34, 0.02], '#463921', [0.1, 0, 0]);
-    else shell.box(P, [0, 0.3, 0.215], [0.24, 0.07, 0.01], '#ffffff').box(P, [0, 0.3, 0.216], [0.07, 0.24, 0.01], '#ffffff').box(P, [0, 0.12, 0], [0.45, 0.05, 0.4], '#e8e6c8');
+    // A padded parka: baffles down its length, a storm flap up the front, drawn in at the waist.
+    const cDark = new THREE.Color(dark), shell = new Build();
+    shell.skin(C, [
+      { y: -0.2, w: 0.2, d: 0.15, c: dark }, { y: -0.195, w: 0.232, d: 0.178, c: dark }, { y: -0.16, w: 0.24, d: 0.186, c: coat }, { y: -0.03, w: 0.225, d: 0.175, c: coat }, { y: 0.05, w: 0.205, d: 0.158, c: coat }, { y: 0.17, w: 0.222, d: 0.17, c: coat },
+      { y: 0.3, w: 0.236, d: 0.172, c: coat }, { y: 0.39, w: 0.232, d: 0.158, c: coat }, { y: 0.445, w: 0.185, d: 0.138, c: coat }, { y: 0.49, w: 0.115, d: 0.112, c: coat }, { y: 0.54, w: 0.088, d: 0.095, c: dark },
+    ], { sides: 28, steps: 5, square: 2.35, shape: (g, t) => 1 + (you ? 0.02 : 0.008) * Math.abs(Math.sin(t * 31)) + (off(g, front) < 0.14 ? 0.03 : 0), paint: (c, g, t) => { if (off(g, front) < 0.14 && t > 0.06) c.lerp(cDark, 0.75); if (you && Math.abs(Math.sin(t * 31)) < 0.18) c.multiplyScalar(0.72); if (!you && t > 0.4 && t < 0.47) c.set('#d9d8b8'); } });
+    shell.skin(P, [{ y: 0.03, w: 0.2, d: 0.15, c: '#211a14' }, { y: 0.032, w: 0.215, d: 0.168, c: '#211a14' }, { y: 0.07, w: 0.216, d: 0.169, c: '#211a14' }, { y: 0.072, w: 0.2, d: 0.15, c: '#211a14' }], { sides: 24, steps: 2, square: 2.35 }).box(P, [0, 0.05, -0.17], [0.045, 0.04, 0.014], '#8d8a80');
+    for (const s of [-1, 1]) shell.skin(C, [{ y: -0.15, w: 0.02, d: 0.01, c: coat }, { y: -0.14, w: 0.058, d: 0.022, c: coat }, { y: -0.06, w: 0.06, d: 0.026, c: coat }, { y: -0.035, w: 0.062, d: 0.028, c: dark }, { y: -0.015, w: 0.06, d: 0.02, c: dark }, { y: -0.01, w: 0.03, d: 0.008, c: dark }], { sides: 12, steps: 2, square: 4 }, [s * 0.115, 0, -0.158], [0, s * -0.35, 0]);
+    const tube = (pts: V[], r: number, c: string, flat = 1) => shell.add(P, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 18, r, 7).scale(flat, 1, 1), c);
+    if (you) {
+      const canvas = '#5a4c33', deep = '#3b311f', roll = '#33402e';
+      shell.skin(P, [{ y: 0, w: 0.1, d: 0.05, c: canvas }, { y: 0.015, w: 0.148, d: 0.082, c: canvas }, { y: 0.14, w: 0.162, d: 0.1, c: canvas }, { y: 0.32, w: 0.158, d: 0.092, c: canvas }, { y: 0.42, w: 0.14, d: 0.082, c: canvas }, { y: 0.445, w: 0.1, d: 0.06, c: deep }], { sides: 20, steps: 4, square: 4.5, shape: folds(17, 0.012) }, [0, 0.01, 0.262])
+        .skin(P, [{ y: 0, w: 0.15, d: 0.095, c: deep }, { y: 0.03, w: 0.17, d: 0.112, c: deep }, { y: 0.075, w: 0.155, d: 0.1, c: deep }, { y: 0.095, w: 0.09, d: 0.06, c: deep }], { sides: 20, steps: 4, square: 3.6 }, [0, 0.4, 0.262])
+        .skin(P, [{ y: 0, w: 0.06, d: 0.02, c: canvas }, { y: 0.02, w: 0.1, d: 0.04, c: canvas }, { y: 0.15, w: 0.1, d: 0.04, c: canvas }, { y: 0.17, w: 0.1, d: 0.036, c: deep }, { y: 0.19, w: 0.05, d: 0.015, c: deep }], { sides: 16, steps: 3, square: 4 }, [0, 0.06, 0.362]);
+      for (const s of [-1, 1]) shell.skin(P, [{ y: 0, w: 0.02, d: 0.03, c: canvas }, { y: 0.02, w: 0.04, d: 0.058, c: canvas }, { y: 0.17, w: 0.038, d: 0.055, c: canvas }, { y: 0.2, w: 0.02, d: 0.03, c: deep }], { sides: 12, steps: 3, square: 3 }, [s * 0.172, 0.05, 0.26])
+        .box(P, [s * 0.085, 0.3, 0.366], [0.02, 0.3, 0.012], '#2a2116', [0.05, 0, 0]).box(P, [s * 0.085, 0.27, 0.375], [0.028, 0.026, 0.01], '#8d8a80');
+      // Bedroll on top, its end a spiral of layers.
+      shell.add(P, new THREE.CylinderGeometry(0.072, 0.072, 0.4, 18, 6).rotateZ(Math.PI / 2).translate(0, 0.545, 0.265), roll);
+      for (const s of [-1, 1]) shell.add(P, new THREE.TorusGeometry(0.074, 0.008, 6, 18).rotateY(Math.PI / 2).translate(s * 0.1, 0.545, 0.265), '#2a2116').add(P, new THREE.TorusGeometry(0.04, 0.007, 5, 14).rotateY(Math.PI / 2).translate(s * 0.2, 0.545, 0.265), '#1f281c');
+      for (const s of [-1, 1]) tube([[s * 0.1, 0.4, 0.2], [s * 0.115, 0.468, 0.05], [s * 0.118, 0.43, -0.1], [s * 0.125, 0.3, -0.172], [s * 0.15, 0.14, -0.152], [s * 0.21, 0.06, -0.02], [s * 0.17, 0.06, 0.17]], 0.018, '#3b311f');
+      tube([[-0.122, 0.3, -0.178], [0, 0.295, -0.192], [0.122, 0.3, -0.178]], 0.008, '#2a2116');
+    } else shell.box(P, [0, 0.27, 0.176], [0.2, 0.06, 0.012], '#f1f1ee').box(P, [0, 0.27, 0.177], [0.06, 0.2, 0.012], '#f1f1ee').box(P, [0.12, 0.33, -0.168], [0.05, 0.05, 0.012], '#f1f1ee');
+    // The hood lies back on the shoulders, with a ruff round its edge.
+    shell.skin(C, [{ y: 0.36, z: 0.13, w: 0.05, d: 0.03, c: coat }, { y: 0.41, z: 0.125, w: 0.13, d: 0.06, c: coat }, { y: 0.5, z: 0.1, w: 0.15, d: 0.075, c: coat }, { y: 0.565, z: 0.075, w: 0.135, d: 0.07, c: dark }, { y: 0.575, z: 0.06, w: 0.1, d: 0.045, c: dark }], { sides: 18, steps: 4 });
+    const ruff = new THREE.TorusGeometry(0.118, 0.03, 9, 30); roughen(ruff, 0.045, 3); shell.add(this.fur, ruff.rotateX(Math.PI / 2 - 0.42).scale(1.06, 1, 1).translate(0, 0.535, 0.025), you ? '#8b7152' : '#3a3430');
     this.shell = shell.group();
     this.torso.add(this.shell);
     const arm = () => {
       const a = new THREE.Group(), b = new THREE.Group();
-      a.add(new Build().ball(C, [0, 0, 0], [0.088, 0.085, 0.088], coat, [0, 0, 0], 10).log(C, [0, 0, 0], [0, -UPPER, 0], 0.08, coat, 0.075, 10).ball(C, [0, -UPPER, 0], [0.076, 0.076, 0.076], coat, [0, 0, 0], 9).group());
-      b.add(new Build().log(C, [0, 0, 0], [0, -FORE, 0], 0.075, coat, 0.066, 10).log(C, [0, -FORE + 0.05, 0], [0, -FORE, 0], 0.07, dark, 0.07, 10).ball(this.mitt, [0, -FORE - 0.06, 0], [0.055, 0.085, 0.065], 0xffffff, [0, 0, 0], 9).ball(this.mitt, [0, -FORE - 0.03, -0.055], [0.025, 0.045, 0.03], 0xffffff, [0, 0, 0], 7).group());
+      a.add(new Build().skin(C, [{ y: 0.075, w: 0.03, d: 0.035, c: coat }, { y: 0.05, w: 0.075, d: 0.082, c: coat }, { y: -0.04, w: 0.09, d: 0.095, c: coat }, { y: -0.18, w: 0.08, d: 0.084, c: coat }, { y: -UPPER, w: 0.075, d: 0.078, c: coat }, { y: -UPPER - 0.05, w: 0.045, d: 0.045, c: coat }], { sides: 14, steps: 4, shape: folds(28, 0.025) }).group());
+      b.add(new Build().skin(C, [{ y: 0.05, w: 0.045, d: 0.045, c: coat }, { y: 0, w: 0.075, d: 0.078, c: coat }, { y: -0.13, w: 0.072, d: 0.074, c: coat }, { y: -0.215, w: 0.07, d: 0.072, c: coat }, { y: -0.235, w: 0.062, d: 0.064, c: dark }, { y: -FORE, w: 0.058, d: 0.06, c: dark }], { sides: 14, steps: 4, shape: folds(30, 0.028) })
+        .skin(this.mitt, [{ y: -FORE + 0.045, w: 0.058, d: 0.06, c: '#fff' }, { y: -FORE + 0.01, w: 0.068, d: 0.072, c: '#fff' }, { y: -FORE - 0.02, w: 0.048, d: 0.056, c: '#fff' }, { y: -FORE - 0.08, w: 0.046, d: 0.064, c: '#fff' }, { y: -FORE - 0.13, z: -0.008, w: 0.036, d: 0.052, c: '#fff' }, { y: -FORE - 0.155, z: -0.012, w: 0.015, d: 0.025, c: '#fff' }], { sides: 12, steps: 3 })
+        .skin(this.mitt, [{ y: -FORE - 0.02, z: -0.035, w: 0.02, d: 0.02, c: '#fff' }, { y: -FORE - 0.06, z: -0.066, w: 0.023, d: 0.024, c: '#fff' }, { y: -FORE - 0.1, z: -0.076, w: 0.017, d: 0.018, c: '#fff' }, { y: -FORE - 0.11, z: -0.077, w: 0.006, d: 0.006, c: '#fff' }], { sides: 9, steps: 2 }).group());
       b.position.y = -UPPER; a.add(b);
       return [a, b] as const;
     };
     [this.armL, this.foreL] = arm(); [this.armR, this.foreR] = arm();
-    this.armL.position.set(-0.25, 0.4, 0); this.armR.position.set(0.25, 0.4, 0);
+    this.armL.position.set(-0.25, 0.385, 0); this.armR.position.set(0.25, 0.385, 0);
     this.torso.add(this.armL, this.armR);
-    const head = new Build().log(P, [0, -0.08, 0], [0, 0.04, 0], 0.06, '#b98062', 0.06, 9).ball(P, [0, 0.12, 0], [0.098, 0.125, 0.11], '#c98f70', [0, 0, 0], 14)
-      .ball(P, [0, 0.105, -0.11], [0.018, 0.026, 0.024], '#bd7f60', [0, 0, 0], 6).ball(P, [-0.036, 0.135, -0.099], [0.012, 0.012, 0.01], '#1c1512', [0, 0, 0], 6).ball(P, [0.036, 0.135, -0.099], [0.012, 0.012, 0.01], '#1c1512', [0, 0, 0], 6);
+    const skin = '#b67c5e', head = new Build();
+    head.skin(P, [{ y: -0.09, z: 0.02, w: 0.055, d: 0.058, c: skin }, { y: -0.02, z: 0.012, w: 0.055, d: 0.06, c: skin }, { y: 0.015, z: -0.02, w: 0.058, d: 0.075, c: skin }, { y: 0.05, z: -0.012, w: 0.076, d: 0.092, c: skin }, { y: 0.11, z: -0.004, w: 0.089, d: 0.104, c: '#c08767' }, { y: 0.17, z: 0.004, w: 0.09, d: 0.108, c: skin }, { y: 0.23, z: 0.01, w: 0.07, d: 0.085, c: skin }, { y: 0.255, z: 0.012, w: 0.03, d: 0.035, c: skin }], { sides: 20, steps: 4 })
+      .skin(P, [{ y: 0.15, z: -0.102, w: 0.009, d: 0.008, c: skin }, { y: 0.115, z: -0.115, w: 0.014, d: 0.018, c: '#b87354' }, { y: 0.095, z: -0.112, w: 0.018, d: 0.018, c: '#b06a4c' }, { y: 0.086, z: -0.1, w: 0.01, d: 0.008, c: skin }], { sides: 10, steps: 3 });
+    for (const s of [-1, 1]) head.ball(P, [s * 0.035, 0.137, -0.098], [0.0135, 0.0085, 0.008], '#ddd5cb', [0, 0, 0], 8).ball(P, [s * 0.034, 0.137, -0.1035], [0.0065, 0.0072, 0.005], '#1d1613', [0, 0, 0], 6).ball(P, [s * 0.036, 0.157, -0.1], [0.021, 0.0055, 0.008], '#3a281c', [0, 0, s * -0.12], 8).ball(P, [s * 0.089, 0.12, 0.012], [0.012, 0.03, 0.02], skin, [0, 0, 0], 8);
     if (you) {
-      head.ball(P, [0, 0.055, -0.045], [0.078, 0.068, 0.07], '#4a3324', [0, 0, 0], 10).ball(P, [0, 0.175, 0.01], [0.114, 0.095, 0.122], '#3a4a5c', [0, 0, 0], 14).log(P, [0, 0.14, 0.005], [0, 0.185, 0.005], 0.119, '#2d3a49', 0.121, 14).ball(P, [0, 0.275, 0.01], [0.035, 0.035, 0.035], '#c9c4b8', [0, 0, 0], 8)
-        .log(P, [0, 0.165, 0.004], [0, 0.18, 0.004], 0.124, '#15181c', 0.124, 14).box(P, [0, 0.175, -0.125], [0.05, 0.035, 0.03], '#d8dee6')
-        .ball(C, [0, 0.0, 0.07], [0.15, 0.095, 0.115], dark, [0.3, 0, 0], 12);
-    } else head.ball(P, [0, 0.18, 0.01], [0.122, 0.105, 0.13], '#e9ecef', [0, 0, 0], 14).box(P, [0, 0.14, -0.105], [0.17, 0.05, 0.05], '#20262c').ball(C, [0, 0.0, 0.06], [0.14, 0.08, 0.11], dark, [0.3, 0, 0], 10);
+      const hat = '#2c3b4c', band = '#223040';
+      // A short beard, a ribbed wool hat turned up at the brim, and a headlamp over it.
+      head.skin(this.fur, [{ y: -0.012, z: -0.045, w: 0.03, d: 0.03, c: '#3b291d' }, { y: 0.01, z: -0.03, w: 0.066, d: 0.076, c: '#3b291d' }, { y: 0.05, z: -0.014, w: 0.084, d: 0.1, c: '#432f21' }, { y: 0.085, z: -0.002, w: 0.092, d: 0.103, c: '#432f21' }, { y: 0.12, z: 0.02, w: 0.088, d: 0.085, c: '#432f21' }, { y: 0.13, z: 0.02, w: 0.06, d: 0.06, c: '#432f21' }], { sides: 20, steps: 3, shape: (g, t) => (off(g, front) < 0.55 && t > 0.62 ? 0.9 : 1) })
+        .ball(this.fur, [0, 0.115, 0.034], [0.097, 0.085, 0.089], '#432f21', [0, 0, 0], 16)
+        .ball(P, [0, 0.062, -0.106], [0.024, 0.0065, 0.009], '#9a5a49', [0, 0, 0], 8)
+        .skin(this.wool, [{ y: 0.168, z: 0.008, w: 0.09, d: 0.107, c: band }, { y: 0.166, z: 0.008, w: 0.108, d: 0.125, c: band }, { y: 0.215, z: 0.01, w: 0.11, d: 0.127, c: band }, { y: 0.222, z: 0.01, w: 0.103, d: 0.119, c: hat }, { y: 0.26, z: 0.016, w: 0.094, d: 0.108, c: hat }, { y: 0.292, z: 0.022, w: 0.062, d: 0.072, c: hat }, { y: 0.306, z: 0.026, w: 0.02, d: 0.022, c: hat }], { sides: 44, steps: 3, shape: (g) => 1 + 0.014 * Math.cos(g * 22) })
+        .add(P, new THREE.TorusGeometry(0.12, 0.0075, 5, 30).scale(0.94, 1.09, 1.8).rotateX(Math.PI / 2).translate(0, 0.196, 0.009), '#14171a')
+        .skin(P, [{ y: 0.178, w: 0.012, d: 0.01, c: '#23282d' }, { y: 0.182, w: 0.026, d: 0.018, c: '#23282d' }, { y: 0.212, w: 0.026, d: 0.018, c: '#23282d' }, { y: 0.216, w: 0.012, d: 0.01, c: '#23282d' }], { sides: 12, steps: 2, square: 4 }, [0, 0, -0.13])
+        .ball(P, [0, 0.197, -0.147], [0.013, 0.011, 0.006], '#e9f0f6', [0, 0, 0], 9);
+      const pom = new THREE.SphereGeometry(0.036, 12, 9); roughen(pom, 0.12, 6); head.add(this.fur, pom.translate(0, 0.325, 0.026), '#b9b2a2');
+    } else head.skin(P, [{ y: 0.15, z: 0.012, w: 0.1, d: 0.115, c: '#d8dbdc' }, { y: 0.155, z: 0.012, w: 0.118, d: 0.136, c: '#e4e7e8' }, { y: 0.22, z: 0.014, w: 0.12, d: 0.138, c: '#eef0f0' }, { y: 0.28, z: 0.016, w: 0.09, d: 0.105, c: '#eef0f0' }, { y: 0.31, z: 0.018, w: 0.03, d: 0.035, c: '#eef0f0' }], { sides: 24, steps: 4, paint: (c, g, t) => { if (off(g, front) < 0.13 && t > 0.3) c.set('#c04a16'); } })
+      .skin(P, [{ y: 0.112, w: 0.05, d: 0.012, c: '#15191d' }, { y: 0.12, w: 0.072, d: 0.02, c: '#15191d' }, { y: 0.155, w: 0.074, d: 0.02, c: '#22303c' }, { y: 0.163, w: 0.05, d: 0.012, c: '#15191d' }], { sides: 14, steps: 3, square: 3 }, [0, 0, -0.098]);
     this.head.add(head.group());
     this.lamp.position.set(0, 0.18, -0.15); this.head.add(this.lamp);
     this.head.position.y = CHEST + 0.04;
@@ -168,6 +208,6 @@ export class Person {
       this.mitt.color.set(L.frost ? 0xb9c4cf : 0x2b2622);
     }
   }
-  dispose() { dispose(this.root); this.cloth.dispose(); this.plain.dispose(); this.mitt.dispose(); }
+  dispose() { dispose(this.root); this.cloth.dispose(); for (const m of [this.plain, this.wool, this.fur, this.mitt]) m.dispose(); }
 }
 const ease = (t: number) => t * t * (3 - 2 * t);

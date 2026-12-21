@@ -34,6 +34,8 @@ export class Relief {
   readonly grid: Float32Array;
   readonly creek: Float32Array;
   readonly n: number;
+  /** Steps to the nearest lake tile, up to 40. */
+  readonly toLake: Float32Array;
   private bed: Float32Array;
   private bank: Float32Array;
 
@@ -42,7 +44,7 @@ export class Relief {
     this.w = w; this.h = h;
     let a = Float32Array.from({ length: w * h }, (_, i) => (isLake(tiles[i]) ? 0 : world.heights?.[i] ?? 1));
     for (let pass = 0; pass < 3; pass++) a = blur(a, w, h, 2);
-    const toLake = distance(w, h, (i) => isLake(tiles[i]), 12), toLand = distance(w, h, (i) => !isLake(tiles[i]), 12);
+    const toLake = this.toLake = distance(w, h, (i) => isLake(tiles[i]), 40), toLand = distance(w, h, (i) => !isLake(tiles[i]), 12);
     const noise = new Noise(world.seed ^ 0x3d);
     this.bed = new Float32Array(w * h); this.bank = new Float32Array(w * h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -100,9 +102,11 @@ function blur(a: Float32Array, w: number, h: number, r: number): Float32Array<Ar
 }
 
 const COL = {
-  sand: '#a08a62', rock: '#77736c', bog: '#4a4526', forest: '#3d3f22', creek: '#4d4736', bed: '#5c5a45', deep: '#1d2f33',
-  meadow: ['#6a7434', '#94803a', '#a5925c'],
+  sand: '#a39271', rock: '#7d7a74', bog: '#5a5230', forest: '#5d5136', creek: '#6b6452', bed: '#5c5a45', deep: '#1d2f33',
+  meadow: ['#5f6b36', '#74683f', '#80745a'],
 };
+/** Which of the four painted covers a tile wears: litter, turf, stone, gravel. */
+const COVER: Record<number, 0 | 1 | 2 | 3> = { [Tile.Forest]: 0, [Tile.Meadow]: 1, [Tile.Bog]: 1, [Tile.Rock]: 2, [Tile.Sand]: 3, [Tile.Water]: 3, [Tile.Deep]: 3, [Tile.Creek]: 3 };
 
 export class Land {
   readonly group = new THREE.Group();
@@ -112,7 +116,9 @@ export class Land {
   private marks: THREE.DataTexture;
   private seasonNow = -1;
   readonly water: THREE.Mesh;
-  private creeks: THREE.Mesh | null = null;
+  creeks: THREE.Mesh | null = null;
+  /** How deep in the trees' shade each tile is, 0..255. */
+  readonly shade: Uint8Array;
   readonly wu = {
     uRipple: { value: null as THREE.Texture | null },
     uDepth: { value: null as THREE.Texture | null },
@@ -125,38 +131,65 @@ export class Land {
     uSunCol: { value: new THREE.Color(0, 0, 0) },
     uMarks: { value: null as THREE.Texture | null },
     uCreek: { value: 0 },
+    /** The picture of the far shore in the water, how much it's used, and the screen's size in pixels. */
+    uMirror: { value: null as THREE.Texture | null },
+    uMirrorK: { value: 0 },
+    uRes: { value: new THREE.Vector2(1, 1) },
   };
 
   constructor(private world: World, tex: Textures) {
     const { w, h } = world;
     const R = this.relief = new Relief(world);
+    this.shade = new Uint8Array(w * h);
     this.marks = new THREE.DataTexture(new Uint8Array(w * h * 4), w, h);
     this.marks.magFilter = this.marks.minFilter = THREE.LinearFilter;
     this.marks.needsUpdate = true;
     this.ground = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
       key: 'ground',
-      uniforms: { uGrain: { value: tex.ground }, uMarks: { value: this.marks }, uSize: { value: new THREE.Vector2(w * S, h * S) } },
-      pars: 'uniform sampler2D uGrain; uniform sampler2D uMarks; uniform vec2 uSize;',
+      uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uTurf: { value: tex.turf }, uStone: { value: tex.stone }, uGravel: { value: tex.gravel }, uMarks: { value: this.marks }, uSize: { value: new THREE.Vector2(w * S, h * S) } },
+      vpars: 'attribute vec4 cover; varying vec4 vCover;', vmain: 'vCover = cover;',
+      pars: `uniform sampler2D uGrain, uLitter, uTurf, uStone, uGravel, uMarks; uniform vec2 uSize; varying vec4 vCover; float gH; float gK; float gShade;
+        vec4 cov(sampler2D t, vec2 p, float w) { return w > 0.01 ? texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
       color: `{
+        float dist = distance(vWP, uEye), far = smoothstep(25.0, 80.0, dist);
         float g1 = texture2D(uGrain, vWP.xz * 0.19).r, g2 = texture2D(uGrain, vWP.zx * 0.047 + 0.3).r;
-        float far = smoothstep(25.0, 80.0, distance(vWP, uEye));
-        float grain = mix(g1 * 1.25 + g2 * 0.75, 0.6 + g2 * 0.8, far * 0.7);
         vec3 n = normalize(vWN);
-        float steep = smoothstep(0.86, 0.62, n.y);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.145, 0.125), steep);
-        diffuseColor.rgb *= 0.25 + grain * 0.85;
-        // Wet at the water's edge.
-        diffuseColor.rgb *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.22, vWP.y));
+        float steep = smoothstep(0.88, 0.7, n.y);
+        // Four covers, the one standing higher at each spot winning, so leaves lie on grass and pebbles poke through sand.
+        vec2 p = vWP.xz * 0.52, turned = vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
+        vec4 w = vCover; w.z = max(w.z, steep); w.xyw *= 1.0 - steep;
+        vec4 a = cov(uLitter, p, w.x), b = cov(uTurf, turned * 1.1, w.y), c = cov(uStone, turned * 0.62, w.z), d = cov(uGravel, p * 0.9, w.w);
+        vec4 hh = w * 1.6 + vec4(a.a, b.a, c.a, d.a) * 0.55 * step(0.01, w); float top = max(max(hh.x, hh.y), max(hh.z, hh.w)) - 0.22;
+        w = max(hh - top, 0.0); w /= w.x + w.y + w.z + w.w;
+        vec3 t = a.rgb * w.x + b.rgb * w.y + c.rgb * w.z + d.rgb * w.w;
+        gH = a.a * w.x + b.a * w.y * 0.8 + c.a * w.z * 1.5 + d.a * w.w;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.16, 0.145), steep * 0.8);
+        // The covers are painted round mid grey; broad patches of light and dark keep them from looking tiled.
+        diffuseColor.rgb *= mix(vec3(dot(t, vec3(0.33))), t, 0.85) * t * 5.2 * (0.55 + g2 * 0.95);
+        // Wet at the water's edge, and dark under it.
+        float wet = 1.0 - smoothstep(0.0, 0.3, vWP.y);
+        diffuseColor.rgb *= 1.0 - 0.5 * wet;
         vec4 mk = texture2D(uMarks, vWP.xz / uSize);
+        gShade = mk.a * smoothstep(0.0, 0.3, vWP.y);
         // Snow settles in the hollows first, last on steep and under-the-trees ground.
         float lie = smoothstep(0.62, 0.3, vnoise(vWP.xz * 0.55) * 0.55 + g1 * 0.45 - (n.y - 0.9) * 1.2);
-        float cover = smoothstep(0.02, 0.3, uSnow * 1.35 - (1.0 - lie) * 0.35 - 0.05) * (1.0 - steep * 0.75) * step(0.02, uSnow);
+        float cover = smoothstep(0.02, 0.3, uSnow * 1.35 - (1.0 - lie) * 0.35 - gH * 0.18 * (1.0 - far) - gShade * 0.12 - 0.05) * (1.0 - steep * 0.75) * step(0.02, uSnow);
         cover *= smoothstep(-0.06, 0.1, vWP.y);
         cover *= 1.0 - mk.b * 0.55 * (1.0 - smoothstep(0.7, 1.0, uSnow) * 0.6);
-        vec3 snow = vec3(0.83, 0.885, 0.96) * (0.9 + 0.16 * g2 + 0.05 * (g1 - 0.5));
+        vec3 snow = vec3(0.83, 0.885, 0.96) * (0.88 + 0.16 * g2 + 0.10 * (g1 - 0.5));
+        // Needles and bark dropped on it under the trees.
+        snow = mix(snow, vec3(0.16, 0.13, 0.09), gShade * 0.55 * smoothstep(0.6, 0.85, a.a * step(0.01, vCover.x)) * (1.0 - far));
         snow *= 1.0 - 0.28 * mk.r;
         diffuseColor.rgb = mix(diffuseColor.rgb, snow, cover);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7, 0.75, 0.8), uRime * 0.35 * (1.0 - cover));
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.50, 0.53, 0.56), gShade * (1.0 - 0.35 * cover));
+        gH = mix(gH, g1 * 1.1 + g2, cover); gK = (1.0 - smoothstep(7.0, 26.0, dist)) * mix(0.022, 0.03, cover);
+      }`,
+      // Relief from the covers' own heights, close by.
+      bump: `if (gK > 0.001) {
+        vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx);
+        float det = dot(sx, r1); vec3 gr = sign(det) * (dFdx(gH) * r1 + dFdy(gH) * r2) * gK;
+        normal = normalize(abs(det) * normal - gr);
       }`,
       // Snow glitters under a low light.
       glow: '{ float sp = step(0.9975, h21(floor(vWP.xz * 26.0))) * step(0.4, uSnow) * (1.0 - smoothstep(6.0, 22.0, distance(vWP, uEye))); outgoingLight += sp * outgoingLight * (0.5 + 0.5 * sin(uTime * 2.0 + vWP.x * 40.0)) * 1.4; }',
@@ -185,7 +218,7 @@ export class Land {
   private waterMaterial(key: string, creek: number) {
     return patch(new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x000000, transparent: true }), {
       key, uniforms: { ...this.wu, uSkyWind: U.wind, uCreek: { value: creek } },
-      pars: 'uniform sampler2D uRipple, uDepth, uMarks; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind; uniform vec3 uSky, uZen, uSunDir, uSunCol; vec3 wN; float wFres; float wOpen;',
+      pars: 'uniform sampler2D uRipple, uDepth, uMarks; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror; uniform vec2 uRes; vec3 wN; float wFres; float wOpen; vec3 wGlint;',
       color: `{
         vec2 uv = vWP.xz / uSize;
         float depth = uCreek > 0.5 ? 0.5 : (texture2D(uDepth, uv).r * 255.0 - 32.0) / 255.0 * 4.0;
@@ -225,9 +258,17 @@ export class Land {
         // The far shore's trees stand in the water as a dark band.
         vec3 back = reflect(-view, wN); float up = max(back.y, 0.0) + 0.05 * (vnoise(vWP.xz * 0.21) - 0.5);
         vec3 refl = mix(uSky * vec3(0.30, 0.34, 0.31), mix(uSky, uZen, smoothstep(0.05, 0.6, up)), mix(1.0, smoothstep(0.05, 0.17, up), wOpen));
-        outgoingLight = mix(outgoingLight, refl, clamp(wFres, 0.0, 1.0));
-        outgoingLight += uSunCol * pow(max(0.0, dot(wN, h)), mix(60.0, 420.0, wOpen)) * mix(0.15, 2.2, wOpen);
+        outgoingLight = mix(outgoingLight, refl, clamp(wFres, 0.0, 1.0) * (1.0 - uMirrorK * step(uCreek, 0.5)));
+        wGlint = uSunCol * pow(max(0.0, dot(wN, h)), mix(60.0, 420.0, wOpen)) * mix(0.15, 2.2, wOpen);
+        outgoingLight += wGlint;
         diffuseColor.a = max(diffuseColor.a, wFres);
+      }`,
+      // The real far shore, mirrored, broken up by the ripples.
+      last: `if (uMirrorK > 0.01 && uCreek < 0.5) {
+        vec2 q = gl_FragCoord.xy / uRes; float near = 1.0 / (1.0 + distance(vWP, uEye) * 0.03);
+        q = vec2(1.0 - q.x, q.y) + vec2(wN.x, -abs(wN.z) * 1.6 - abs(wN.x) * 0.5) * 0.22 * near * mix(0.25, 1.0, wOpen);
+        vec3 m = texture2D(uMirror, clamp(q, 0.002, 0.998)).rgb;
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, m * 0.94 + min(wGlint, vec3(1.0)) * 0.6, clamp(wFres, 0.0, 1.0) * uMirrorK);
       }`,
     });
   }
@@ -276,6 +317,7 @@ export class Land {
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
       g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(m * m * 3), 3));
+      g.setAttribute('cover', new THREE.BufferAttribute(new Float32Array(m * m * 4), 4));
       g.setIndex(idx);
       const mesh = new THREE.Mesh(g, this.ground);
       mesh.receiveShadow = true;
@@ -306,6 +348,7 @@ export class Land {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('cover', new THREE.Float32BufferAttribute(col.flatMap((_, i) => (i % 3 ? [] : [1, 0, 0, 0])), 4));
     g.setIndex(idx); g.computeVertexNormals();
     this.group.add(new THREE.Mesh(g, this.ground));
   }
@@ -321,29 +364,31 @@ export class Land {
       [Tile.Deep]: c(COL.deep), [Tile.Water]: c(COL.bed), [Tile.Sand]: c(COL.sand), [Tile.Meadow]: c(COL.meadow[s]),
       [Tile.Forest]: c(COL.forest), [Tile.Rock]: c(COL.rock), [Tile.Bog]: c(COL.bog), [Tile.Creek]: c(COL.creek),
     };
-    const noise = new Noise(this.world.seed ^ 0x77), m = CHUNK * 2 + 1, litter = c('#6b4a22');
+    const noise = new Noise(this.world.seed ^ 0x77), m = CHUNK * 2 + 1, litter = c('#7d5a2e');
     for (const ch of this.chunks) {
-      const { cx, cy } = ch.userData as { cx: number; cy: number }, a = ch.geometry.attributes.color as THREE.BufferAttribute, p = a.array as Float32Array;
+      const { cx, cy } = ch.userData as { cx: number; cy: number }, a = ch.geometry.attributes.color as THREE.BufferAttribute, p = a.array as Float32Array, cv = ch.geometry.attributes.cover as THREE.BufferAttribute, q = cv.array as Float32Array;
+      q.fill(0);
       for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
         // Nudge the point a little, so colours meet along a ragged line instead of the tile grid.
         const x = cx + i / 2, y = cy + j / 2, jx = x + (noise.at(x * 1.3, y * 1.3 + 50) - 0.5) * 1.6, jy = y + (noise.at(x * 1.3 + 90, y * 1.3) - 0.5) * 1.6;
         let r = 0, g = 0, b = 0;
         for (const [ox, oy] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) {
           const t = tiles[clamp(Math.floor(jy + oy), 0, h - 1) * w + clamp(Math.floor(jx + ox), 0, w - 1)], k = by[t];
+          q[(j * m + i) * 4 + COVER[t]] += 0.25;
           r += k.r / 4; g += k.g / 4; b += k.b / 4;
         }
         const v = noise.at(x * 0.35 + 7, y * 0.35), f = 0.75 + v * 0.5, l = ease(0.52, 0.75, noise.at(x * 0.6 + 200, y * 0.6)) * (R.at(x, y) > 0.4 ? 0.45 : 0);
         const k = (j * m + i) * 3;
         p[k] = mix(r * f, litter.r, l); p[k + 1] = mix(g * f, litter.g, l); p[k + 2] = mix(b * f, litter.b, l);
       }
-      a.needsUpdate = true;
+      a.needsUpdate = true; cv.needsUpdate = true;
     }
   }
 
   /** Paths you've packed (r), slush under the snow (g) and trodden camp ground (b), 0..1 per tile. */
   setMarks(fill: (put: (x: number, y: number, c: 0 | 1 | 2, v: number) => void) => void) {
     const d = this.marks.image.data as Uint8Array, w = this.world.w, h = this.world.h;
-    d.fill(0);
+    for (let i = 0; i < w * h; i++) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 0; d[i * 4 + 3] = this.shade[i]; }
     fill((x, y, c, v) => { if (x >= 0 && y >= 0 && x < w && y < h) { const i = (y * w + x) * 4 + c; d[i] = Math.max(d[i], v * 255); } });
     this.marks.needsUpdate = true;
   }

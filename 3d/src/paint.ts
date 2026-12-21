@@ -37,35 +37,99 @@ export function makeTextures() {
       wrap(128, 256, x, y, (a, b) => { c.beginPath(); c.ellipse(a, b, w / 2, 1 + r() * 2.4, 0, 0, 7); c.fill(); });
     }
   }, 5));
+  // Ground cover, painted in colour round mid grey with its height in alpha: the land's shader blends the four by height.
+  const cover = (seed: number, draw: (c: C, h: C, r: () => number) => void) => {
+    const n = 256, mk = () => { const v = document.createElement('canvas'); v.width = v.height = n; return v.getContext('2d', { willReadFrequently: true })!; };
+    const c = mk(), h = mk();
+    draw(c, h, rand(seed));
+    const a = c.getImageData(0, 0, n, n).data, b = h.getImageData(0, 0, n, n).data, out = new Uint8Array(n * n * 4);
+    for (let i = 0; i < n * n * 4; i += 4) { out[i] = a[i]; out[i + 1] = a[i + 1]; out[i + 2] = a[i + 2]; out[i + 3] = b[i]; }
+    const t = tile(new THREE.DataTexture(out, n, n));
+    t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+    return t;
+  };
+  const fillAll = (x: C, v: string) => { x.fillStyle = v; x.fillRect(0, 0, 256, 256); };
+  const soft = (x: C, r: () => number, n: number, lo: number, hi: number, cols: [number, number, number][], alpha: number) => { for (let i = 0; i < n; i++) { const px = r() * 256, py = r() * 256, s = lo + r() * (hi - lo), k = cols[Math.floor(r() * cols.length)]; wrap(256, 256, px, py, (a, b) => { const g = x.createRadialGradient(a, b, 0, a, b, s); g.addColorStop(0, `rgba(${k},${alpha})`); g.addColorStop(1, `rgba(${k},0)`); x.fillStyle = g; x.fillRect(a - s, b - s, s * 2, s * 2); }); } };
+  /** Forest floor: needles, fallen leaves, moss and twigs. */
+  const litter = cover(101, (c, h, r) => {
+    fillAll(c, 'rgb(104,96,84)'); fillAll(h, 'rgb(70,70,70)');
+    soft(c, r, 40, 18, 46, [[74, 66, 56], [138, 122, 98]], 0.5); soft(c, r, 16, 14, 34, [[96, 130, 62], [84, 116, 58]], 0.75);
+    for (let i = 0; i < 2600; i++) {
+      const x = r() * 256, y = r() * 256, a = r() * 7, l = 3 + r() * 6, v = r(), hh = 60 + r() * 100 | 0;
+      const k = v < 0.45 ? [150, 118, 78] : v < 0.75 ? [96, 80, 60] : v < 0.9 ? [186, 158, 112] : [102, 124, 70], f = 0.75 + r() * 0.5;
+      wrap(256, 256, x, y, (p, q) => { for (const [t, s] of [[c, `rgb(${k.map((n) => n * f | 0)})`], [h, `rgb(${hh},${hh},${hh})`]] as [C, string][]) { t.strokeStyle = s; t.lineWidth = 0.9; t.beginPath(); t.moveTo(p, q); t.lineTo(p + Math.cos(a) * l, q + Math.sin(a) * l); t.stroke(); } });
+    }
+    for (let i = 0; i < 95; i++) {
+      const x = r() * 256, y = r() * 256, a = r() * 7, s = 2.6 + r() * 2.6, k = [[214, 168, 66], [190, 112, 52], [156, 98, 58], [206, 188, 110]][Math.floor(r() * 4)];
+      wrap(256, 256, x, y, (p, q) => { for (const [t, st] of [[c, `rgb(${k})`], [h, 'rgb(205,205,205)']] as [C, string][]) { t.save(); t.translate(p, q); t.rotate(a); t.fillStyle = st; t.beginPath(); t.moveTo(0, -s); t.quadraticCurveTo(s * 0.95, -s * 0.1, 0, s); t.quadraticCurveTo(-s * 0.95, -s * 0.1, 0, -s); t.fill(); if (t === c) { t.strokeStyle = 'rgba(60,40,20,0.5)'; t.lineWidth = 0.7; t.beginPath(); t.moveTo(0, -s); t.lineTo(0, s * 1.3); t.stroke(); } t.restore(); } });
+    }
+    for (let i = 0; i < 12; i++) { const x = r() * 256, y = r() * 256, a = r() * 7, l = 8 + r() * 14; wrap(256, 256, x, y, (p, q) => { for (const [t, s] of [[c, 'rgb(78,62,50)'], [h, 'rgb(230,230,230)']] as [C, string][]) { t.strokeStyle = s; t.lineWidth = 1.3; t.beginPath(); t.moveTo(p, q); t.quadraticCurveTo(p + Math.cos(a + 0.3) * l * 0.5, q + Math.sin(a + 0.3) * l * 0.5, p + Math.cos(a) * l, q + Math.sin(a) * l); t.stroke(); } }); }
+  });
+  /** Meadow: a mat of short blades, lit at their tips. */
+  const turf = cover(103, (c, h, r) => {
+    fillAll(c, 'rgb(92,92,76)'); fillAll(h, 'rgb(40,40,40)'); soft(c, r, 30, 16, 44, [[70, 72, 52], [122, 112, 84]], 0.5);
+    for (let i = 0; i < 4200; i++) {
+      const x = r() * 256, y = r() * 256, a = -1.57 + (r() - 0.5) * 2.4, l = 5 + r() * 9, f = 0.6 + (i / 4200) * 0.75, k = r() < 0.6 ? [128, 130, 92] : [158, 142, 100], hh = 50 + i / 4200 * 190 | 0;
+      wrap(256, 256, x, y, (p, q) => { for (const [t, s] of [[c, `rgb(${k.map((n) => n * f | 0)})`], [h, `rgb(${hh},${hh},${hh})`]] as [C, string][]) { t.strokeStyle = s; t.lineWidth = 1.3; t.beginPath(); t.moveTo(p, q); t.quadraticCurveTo(p + Math.cos(a) * l * 0.5, q + Math.sin(a) * l * 0.6, p + Math.cos(a) * l + (r() - 0.5) * 3, q + Math.sin(a) * l); t.stroke(); } });
+    }
+  });
+  /** Bedrock: broad slabs, cracks, and rings of lichen. */
+  const stone = cover(107, (c, h, r) => {
+    fillAll(c, 'rgb(128,127,124)'); fillAll(h, 'rgb(150,150,150)'); soft(c, r, 50, 16, 52, [[104, 104, 104], [156, 152, 144]], 0.5); soft(h, r, 50, 20, 60, [[90, 90, 90], [205, 205, 205]], 0.6);
+    for (let i = 0; i < 1500; i++) { c.fillStyle = r() < 0.5 ? 'rgba(80,80,80,0.35)' : 'rgba(190,188,180,0.35)'; c.fillRect(r() * 256, r() * 256, 1 + r() * 2, 1 + r()); }
+    for (let i = 0; i < 9; i++) { let x = r() * 256, y = r() * 256, a = r() * 7; for (let k = 0; k < 9; k++) { const nx = x + Math.cos(a) * 14, ny = y + Math.sin(a) * 14; wrap(256, 256, x, y, (p, q) => { for (const [t, s, w] of [[c, 'rgba(50,48,46,0.8)', 1.6], [h, 'rgb(15,15,15)', 3]] as [C, string, number][]) { t.strokeStyle = s; t.lineWidth = w; t.beginPath(); t.moveTo(p, q); t.lineTo(p + nx - x, q + ny - y); t.stroke(); } }); x = nx; y = ny; a += (r() - 0.5) * 0.9; } }
+    for (let i = 0; i < 30; i++) { const x = r() * 256, y = r() * 256, s = 3 + r() * 9, k = r() < 0.6 ? '168,180,140' : r() < 0.6 ? '196,186,150' : '190,130,60'; wrap(256, 256, x, y, (p, q) => { for (let j = 0; j < 16; j++) { c.fillStyle = `rgba(${k},0.4)`; c.beginPath(); c.arc(p + Math.cos(j * 2.4) * s * (j / 16), q + Math.sin(j * 2.4) * s * (j / 16), 1.5 + s * 0.16, 0, 7); c.fill(); } }); }
+  });
+  /** Shore: sand and gravel with a few bigger pebbles. */
+  const gravel = cover(109, (c, h, r) => {
+    fillAll(c, 'rgb(130,124,112)'); fillAll(h, 'rgb(50,50,50)'); soft(c, r, 40, 14, 40, [[112, 106, 94], [150, 142, 126]], 0.5);
+    for (let i = 0; i < 3000; i++) { const v = 90 + r() * 90 | 0; c.fillStyle = `rgba(${v},${v * 0.96 | 0},${v * 0.86 | 0},0.6)`; c.fillRect(r() * 256, r() * 256, 1.4, 1.4); }
+    for (let i = 0; i < 230; i++) {
+      const x = r() * 256, y = r() * 256, s = 1.6 + r() * r() * 8, a = r() * 7, v = 86 + r() * 90, w = r() * 16;
+      wrap(256, 256, x, y, (p, q) => { c.fillStyle = 'rgba(40,36,30,0.45)'; c.beginPath(); c.ellipse(p + 0.8, q + 1, s * 1.08, s * 0.8, a, 0, 7); c.fill(); for (const [t, s1, s2] of [[c, `rgb(${v + w | 0},${v + 3 | 0},${v - w | 0})`, `rgb(${v * 1.25 | 0},${v * 1.22 | 0},${v * 1.15 | 0})`], [h, 'rgb(150,150,150)', 'rgb(250,250,250)']] as [C, string, string][]) { const g = t.createRadialGradient(p - s * 0.3, q - s * 0.3, 0, p, q, s); g.addColorStop(0, s2); g.addColorStop(1, s1); t.fillStyle = g; t.beginPath(); t.ellipse(p, q, s, s * 0.76, a, 0, 7); t.fill(); } });
+    }
+  });
+  // A dead fern frond, and a low leafy plant, for the forest floor.
+  const fern = canvas(256, 256, (c, r) => {
+    for (const [x0, lean] of [[128, 0], [110, -0.5], [146, 0.5]]) { let x = x0, y = 254, a = -Math.PI / 2 + lean * 0.5; for (let i = 0; i < 40; i++) { const nx = x + Math.cos(a) * 6, ny = y + Math.sin(a) * 6; c.strokeStyle = '#6d5636'; c.lineWidth = 2.6 - i * 0.05; c.beginPath(); c.moveTo(x, y); c.lineTo(nx, ny); c.stroke(); const l = 34 * Math.sin((i + 3) / 44 * Math.PI) * (1 - i / 60); if (i > 3) for (const s of [-1, 1]) { const b = a + s * 1.15, v = 150 + r() * 90; c.fillStyle = `rgb(${v | 0},${v * 0.96 | 0},${v * 0.8 | 0})`; c.beginPath(); c.moveTo(nx, ny); c.quadraticCurveTo(nx + Math.cos(b - 0.2) * l * 0.6, ny + Math.sin(b - 0.2) * l * 0.6, nx + Math.cos(b) * l, ny + Math.sin(b) * l); c.quadraticCurveTo(nx + Math.cos(b + 0.35) * l * 0.5, ny + Math.sin(b + 0.35) * l * 0.5, nx, ny); c.fill(); } x = nx; y = ny; a += lean * 0.035; } }
+  }, 113);
   // A spruce bough seen from above: a stem with needled side shoots, stem at the bottom edge.
   const bough = canvas(256, 256, (c, r) => {
     c.lineCap = 'round';
-    const shoot = (x: number, y: number, a: number, len: number, dark: number) => {
-      const ex = x + Math.cos(a) * len, ey = y + Math.sin(a) * len;
-      c.strokeStyle = '#4c3b2a'; c.lineWidth = 2.4; c.beginPath(); c.moveTo(x, y); c.lineTo(ex, ey); c.stroke();
-      for (let k = 0; k < len; k += 1.5) {
-        const px = x + Math.cos(a) * k, py = y + Math.sin(a) * k, nl = (9 + r() * 6) * (1 - 0.45 * k / len);
-        for (const s of [-1, 1]) {
-          const na = a + s * (0.85 + r() * 0.35), l = 30 + r() * 26 - dark;
-          c.strokeStyle = `rgb(${l * 1.25 + 14 | 0},${l * 1.6 + 32 | 0},${l * 1.15 + 16 | 0})`;
-          c.lineWidth = 1.7; c.beginPath(); c.moveTo(px, py); c.lineTo(px + Math.cos(na) * nl, py + Math.sin(na) * nl); c.stroke();
+    // Layer on layer, dark and wide below, light and fine on top, tips palest: a bough has depth.
+    const spray = (x: number, y: number, a: number, len: number, layer: number) => {
+      let px = x, py = y, b = a; const n = Math.max(4, Math.round(len / 5));
+      c.strokeStyle = '#54412f'; c.lineWidth = 1.8;
+      for (let i = 0; i < n; i++) {
+        const nx = px + Math.cos(b) * len / n, ny = py + Math.sin(b) * len / n, t = i / n;
+        if (!layer) { c.beginPath(); c.moveTo(px, py); c.lineTo(nx, ny); c.stroke(); }
+        for (let k = 0; k < 5; k++) for (const s of [-1, 1]) {
+          const na = b + s * (0.45 + r() * 0.6), l = (4.5 + r() * 4.5) * (1 - 0.3 * t), v = (layer ? 46 : 20) + t * 30 + r() * 26, q = r();
+          c.strokeStyle = `rgb(${v * 1.16 + 12 | 0},${v * 1.34 + 24 | 0},${v * 0.74 + 12 | 0})`; c.lineWidth = layer ? 1.1 : 1.6;
+          const ox = px + (nx - px) * q, oy = py + (ny - py) * q;
+          c.beginPath(); c.moveTo(ox, oy); c.lineTo(ox + Math.cos(na) * l, oy + Math.sin(na) * l); c.stroke();
         }
+        px = nx; py = ny; b += (r() - 0.5) * 0.12 - Math.sign(Math.cos(a)) * 0.02;
       }
     };
-    for (let i = 0; i < 11; i++) {
-      const y = 236 - i * 20, len = 104 * Math.sin((1 - i / 11.5) * Math.PI * 0.62 + 0.28) * (0.85 + r() * 0.3);
-      for (const s of [-1, 1]) shoot(128, y, -Math.PI / 2 + s * (1.02 - i * 0.03), len, 12);
+    for (const layer of [0, 1]) {
+      const q = rand(77);
+      for (let i = 0; i < 12; i++) {
+        const y = 244 - i * 19, len = 118 * Math.sin((1 - i / 12.6) * Math.PI * 0.6 + 0.32);
+        for (const s of [-1, 1]) spray(128, y + q() * 8, -Math.PI / 2 + s * (0.98 - i * 0.035 + (q() - 0.5) * 0.24), len * (0.72 + q() * 0.4), layer);
+      }
+      spray(128, 254, -Math.PI / 2, 232, layer);
     }
-    shoot(128, 254, -Math.PI / 2, 236, 0);
   }, 7);
-  // Birch leaves: a loose clump of small bright leaves.
+  // Birch leaves: an open spray of small leaves on fine twigs, ragged at its edges.
   const leaves = canvas(256, 256, (c, r) => {
-    for (let i = 0; i < 24; i++) { c.strokeStyle = '#5a4636'; c.lineWidth = 1.5; const a = r() * 7; c.beginPath(); c.moveTo(128, 128); c.lineTo(128 + Math.cos(a) * 100 * r(), 128 + Math.sin(a) * 100 * r()); c.stroke(); }
-    for (let i = 0; i < 260; i++) {
-      const a = r() * 7, d = Math.sqrt(r()) * 112, l = 150 + r() * 100, s = 6 + r() * 6;
-      c.fillStyle = `rgb(${l | 0},${l | 0},${l | 0})`;
-      c.save(); c.translate(128 + Math.cos(a) * d, 128 + Math.sin(a) * d); c.rotate(r() * 7);
-      c.beginPath(); c.moveTo(0, -s); c.quadraticCurveTo(s * 0.9, 0, 0, s); c.quadraticCurveTo(-s * 0.9, 0, 0, -s); c.fill(); c.restore();
+    const at: [number, number][] = [];
+    const grow = (x: number, y: number, a: number, len: number, n: number) => { const ex = x + Math.cos(a) * len, ey = y + Math.sin(a) * len; c.strokeStyle = 'rgb(120,104,88)'; c.lineWidth = 0.6 + n * 0.5; c.beginPath(); c.moveTo(x, y); c.lineTo(ex, ey); c.stroke(); for (let k = 0; k < 5; k++) at.push([x + (ex - x) * r() + (r() - 0.5) * 22, y + (ey - y) * r() + (r() - 0.5) * 22]); if (n) for (let i = 0; i < 3; i++) grow(x + (ex - x) * (0.5 + i * 0.25), y + (ey - y) * (0.5 + i * 0.25), a + (r() - 0.5) * 2.1, len * 0.68, n - 1); };
+    grow(118, 236, -1.5, 62, 3); grow(140, 236, -1.2, 56, 3); grow(120, 236, -2.1, 52, 2);
+    for (const [x, y] of at) {
+      if (x < 10 || x > 246 || y < 10 || y > 246) continue;
+      const v = 140 + r() * 115, s = 5 + r() * 5.5; c.fillStyle = `rgb(${v | 0},${v | 0},${v * 0.96 | 0})`;
+      c.save(); c.translate(x, y); c.rotate((r() - 0.5) * 2.4); c.beginPath(); c.moveTo(0, -s * 0.8); c.quadraticCurveTo(s * 1.05, s * 0.1, 0, s * 1.15); c.quadraticCurveTo(-s * 1.05, s * 0.1, 0, -s * 0.8); c.fill(); c.restore();
     }
   }, 11);
   // Bare twigs for birches in winter and bushes.
@@ -131,6 +195,6 @@ export function makeTextures() {
     paw: print((c) => { oval(c, 32, 42, 15, 13); for (const [x, y] of [[13, 24], [25, 13], [39, 13], [51, 24]]) oval(c, x, y, 5.5, 8); }),
     bear: print((c) => { oval(c, 32, 42, 21, 17); for (let i = 0; i < 5; i++) { oval(c, 11 + i * 10.5, 19 - Math.sin((i + 0.5) / 5 * Math.PI) * 7, 5, 6); oval(c, 11 + i * 10.5, 7 - Math.sin((i + 0.5) / 5 * Math.PI) * 5, 1.6, 4); } }),
   };
-  return { bark, birch, bough, leaves, twigs, grass, cattail, ground, ripple, puff, prints };
+  return { litter, turf, stone, gravel, fern, bark, birch, bough, leaves, twigs, grass, cattail, ground, ripple, puff, prints };
 }
 export type Textures = ReturnType<typeof makeTextures>;
