@@ -1,0 +1,80 @@
+/** The boat, the bush plane and the helicopter: they drop you, fly over, bring the medics and take you home. Where they go is the 2D game's own plan (../../src/game/pickup.ts). */
+import * as THREE from 'three';
+import type { MedicPose, Ride, RidePose } from '../../src/game/pickup';
+import { Build, S, dispose } from './kit';
+import { facing } from './animals';
+import { Person } from './people';
+
+const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const glass = new THREE.MeshPhongMaterial({ color: 0x20313c, specular: 0x99aabb, shininess: 80 });
+const blur = new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
+
+export interface Craft { root: THREE.Group; spin: THREE.Object3D[]; kind: Ride }
+/** A craft looking toward -z. `floats`: a floatplane (else skis). */
+export function craft(kind: Ride, floats = false): Craft {
+  const root = new THREE.Group(), spin: THREE.Object3D[] = [], b = new Build();
+  if (kind === 'boat') {
+    const g = new THREE.BoxGeometry(1.7, 0.75, 5.2, 6, 3, 14), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const z = p.getZ(i), y = p.getY(i), bow = Math.max(0, (-z - 0.7) / 1.9); p.setXYZ(i, p.getX(i) * (1 - bow * bow * 0.95) * (0.78 + 0.3 * (y + 0.375)), y + bow * bow * 0.35, z); }
+    g.computeVertexNormals();
+    b.add(mat, g, '#8d979e', new THREE.Matrix4().makeTranslation(0, 0.3, 0)).box(mat, [0, 0.64, 0.4], [1.25, 0.1, 3.6], '#4d565c').box(mat, [0, 0.8, 0.2], [1.3, 0.08, 0.35], '#a8683a').box(mat, [0, 0.8, 1.5], [1.3, 0.08, 0.35], '#a8683a').box(mat, [0, 0.95, 2.65], [0.36, 0.6, 0.42], '#20262b').box(mat, [0, 0.35, 2.75], [0.14, 0.9, 0.2], '#20262b').box(mat, [0, 0.62, -0.1], [1.74, 0.09, 4.3], '#c9d0d4');
+  } else if (kind === 'plane') {
+    const c = '#e7c53a', w = '#f1efe6';
+    b.log(mat, [0, 1.9, -2.2], [0, 1.95, 0.6], 0.62, c, 0.66, 14).log(mat, [0, 1.95, 0.6], [0, 2.15, 5.0], 0.66, c, 0.16, 14).ball(mat, [0, 1.9, -2.2], [0.62, 0.62, 0.45], '#2b2f33', [0, 0, 0], 14).box(glass, [0, 2.38, -0.6], [1.1, 0.5, 1.9]).box(mat, [0, 2.78, -0.35], [11.6, 0.15, 1.65], c).box(mat, [-5.5, 2.78, -0.35], [0.7, 0.16, 1.66], w).box(mat, [5.5, 2.78, -0.35], [0.7, 0.16, 1.66], w)
+      .box(mat, [0, 2.22, 4.85], [3.5, 0.09, 0.95], c).box(mat, [0, 2.85, 4.95], [0.1, 1.4, 1.0], c).box(mat, [0, 1.75, 1.6], [1.34, 0.12, 3.6], w);
+    for (const s of [-1, 1]) {
+      b.log(mat, [s * 0.55, 1.6, -0.5], [s * 3.1, 2.7, -0.5], 0.05, '#4a4f54').log(mat, [s * 0.4, 1.5, -1.1], [s * 1.05, 0.5, -1.2], 0.05, '#4a4f54').log(mat, [s * 0.4, 1.5, 0.6], [s * 1.05, 0.5, 0.7], 0.05, '#4a4f54');
+      if (floats) b.ball(mat, [s * 1.1, 0.2, -0.4], [0.33, 0.33, 2.9], '#c9d0d4', [0, 0, 0], 14); else b.box(mat, [s * 1.1, 0.08, -0.6], [0.32, 0.07, 2.3], '#3c4247').box(mat, [s * 1.1, 0.2, -1.8], [0.32, 0.07, 0.6], '#3c4247', [0.6, 0, 0]);
+    }
+    const prop = new THREE.Mesh(new THREE.CircleGeometry(1.2, 24), blur); prop.position.set(0, 1.9, -2.72); root.add(prop);
+  } else {
+    const c = '#c8321f';
+    b.ball(mat, [0, 1.75, -0.4], [0.95, 0.98, 1.9], c, [0, 0, 0], 18).ball(glass, [0, 1.92, -1.25], [0.82, 0.72, 1.15], 0xffffff, [0, 0, 0], 16).log(mat, [0, 2.05, 1.0], [0, 2.4, 5.6], 0.42, c, 0.13, 12).box(mat, [0, 2.9, 5.5], [0.1, 1.4, 0.7], c).box(mat, [0, 2.3, 4.7], [1.7, 0.07, 0.4], '#f1efe6').log(mat, [0, 2.6, -0.2], [0, 3.15, -0.2], 0.12, '#33383d').box(mat, [0, 2.62, 0.1], [0.75, 0.42, 1.6], '#f1efe6').box(mat, [0.97, 1.75, -0.1], [0.02, 0.5, 0.16], '#ffffff').box(mat, [0.97, 1.75, -0.1], [0.02, 0.16, 0.5], '#ffffff').box(mat, [-0.97, 1.75, -0.1], [0.02, 0.5, 0.16], '#ffffff').box(mat, [-0.97, 1.75, -0.1], [0.02, 0.16, 0.5], '#ffffff');
+    for (const s of [-1, 1]) b.log(mat, [s * 0.95, 0.08, -1.9], [s * 0.95, 0.08, 1.5], 0.055, '#33383d').log(mat, [s * 0.6, 1.1, -0.9], [s * 0.95, 0.08, -0.9], 0.045, '#33383d').log(mat, [s * 0.6, 1.1, 0.7], [s * 0.95, 0.08, 0.7], 0.045, '#33383d');
+    const rotor = new THREE.Group(); rotor.position.set(0, 3.18, -0.2);
+    rotor.add(new Build().box(mat, [0, 0, 0], [9.6, 0.04, 0.24], '#23272b').box(mat, [0, 0.01, 0], [0.24, 0.04, 9.6], '#23272b').group());
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(4.8, 40).rotateX(-Math.PI / 2), blur); rotor.add(disc); root.add(rotor); spin.push(rotor);
+    const tail = new THREE.Group(); tail.position.set(0.16, 2.7, 5.55); tail.add(new Build().box(mat, [0, 0, 0], [0.03, 1.4, 0.1], '#23272b').group()); root.add(tail); spin.push(tail);
+  }
+  root.add(b.group());
+  return { root, spin, kind };
+}
+
+/** Metres above the ground at full height. */
+const HIGH: Record<Ride, number> = { boat: 0, plane: 19, heli: 17 };
+
+/** One craft and its two medics on stage at a time. */
+export class RideShow {
+  readonly group = new THREE.Group();
+  private c: Craft | null = null;
+  private medics: { p: Person; stride: number }[] = [];
+  at = new THREE.Vector3();
+  constructor(private floor: (x: number, y: number) => number) {}
+
+  start(kind: Ride, floats = false) { this.stop(); this.c = craft(kind, floats); this.group.add(this.c.root); }
+  get running() { return !!this.c; }
+  pose(p: RidePose | null, dt: number, bank = 0, high?: number) {
+    const c = this.c;
+    if (!c) return;
+    c.root.visible = !!p;
+    if (!p) return;
+    const base = Math.max(c.kind === 'heli' ? this.floor(p.x, p.y) : 0, p.alt > 0.02 ? 0 : -9, c.kind === 'boat' ? 0 : this.floor(p.x, p.y));
+    this.at.set(p.x * S, base + p.alt * (high ?? HIGH[c.kind]) - (c.kind === 'boat' ? 0.1 : 0), p.y * S);
+    c.root.position.copy(this.at);
+    c.root.rotation.set(c.kind === 'heli' ? -0.08 * p.alt : p.alt > 0.02 && p.alt < 0.9 ? 0.12 : 0, facing(Math.cos(p.heading), Math.sin(p.heading)), bank, 'YXZ');
+    if (c.kind === 'heli') { c.spin[0].rotation.y += dt * 24; c.spin[1].rotation.x += dt * 40; }
+    if (c.kind === 'boat') c.root.position.y += Math.sin(performance.now() / 600) * 0.03;
+  }
+  people(list: MedicPose[], dt: number, now: number) {
+    while (this.medics.length < list.length) { const p = new Person('medic'); this.group.add(p.root); this.medics.push({ p, stride: 0 }); }
+    this.medics.forEach((m, i) => {
+      const q = list[i];
+      m.p.root.visible = !!q;
+      if (!q) return;
+      m.stride += dt * 9;
+      m.p.root.position.set(q.x * S, this.floor(q.x, q.y), q.y * S); m.p.root.rotation.y = facing(q.dx, q.dy);
+      m.p.update(dt, now + i * 900, { stride: q.moving ? m.stride + i : null, pace: 0.7 });
+    });
+  }
+  stop() { if (this.c) { dispose(this.c.root); this.c = null; } for (const m of this.medics) m.p.dispose(); this.medics = []; }
+}

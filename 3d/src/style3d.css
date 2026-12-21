@@ -1,0 +1,5 @@
+/* What the 3D game adds to the shared styles (../../src/style.css). */
+#view3d { display: block; width: 100%; height: 100%; touch-action: none; }
+.d3 { color: var(--accent, #e0793a); font-weight: 700; }
+#look3d { position: absolute; width: 0; height: 0; border: 5px solid transparent; border-bottom: 12px solid #ffd27a; border-top-width: 0; filter: drop-shadow(0 0 2px #000); pointer-events: none; }
+#look3d[hidden] { display: none; }

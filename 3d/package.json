@@ -1,0 +1,24 @@
+{
+  "name": "hold-out-3d",
+  "version": "0.1.0",
+  "description": "Hold Out 3D: the same survival rules as Hold Out, played in a 3D forest",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:artifact": "vite build --mode artifact",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run",
+    "check": "tsc --noEmit -p . && vitest run && vite build",
+    "e2e": "node tests/smoke.mjs"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "0.187.0"
+  }
+}

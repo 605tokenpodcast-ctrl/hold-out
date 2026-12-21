@@ -1,0 +1,33 @@
+name: 3D game
+on:
+  push:
+    branches: [main]
+    paths: ['3d/**', 'src/**', 'package-lock.json', '.github/workflows/3d.yml']
+  pull_request:
+    paths: ['3d/**', 'src/**', 'package-lock.json', '.github/workflows/3d.yml']
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            3d/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix 3d
+      - run: npm run check --prefix 3d
+      - name: Play the first minutes in headless Chrome, as a laptop and as a phone
+        run: npm run e2e --prefix 3d
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: 3d-screenshots
+          path: 3d/test-results
+          if-no-files-found: ignore
