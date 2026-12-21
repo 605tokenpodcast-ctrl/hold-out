@@ -61,11 +61,11 @@ async function play(v) {
 
   const cdp = touch ? await page.context().newCDPSession(page) : null, W = v.viewport.width, H = v.viewport.height;
   const at = () => page.evaluate(() => { const sc = window.holdout.scene, s = window.holdout.game.s; return { x: s.x, y: s.y, yaw: sc.cam.yaw }; });
-  const drag = async (x0, y0, x1, y1, hold = 0) => {
-    if (!touch) { await page.mouse.move(x0, y0); await page.mouse.down(); await page.mouse.move(x1, y1, { steps: 5 }); await page.waitForTimeout(hold); await page.mouse.up(); return; }
+  const drag = async (x0, y0, x1, y1, hold) => {
+    if (!touch) { await page.mouse.move(x0, y0); await page.mouse.down(); await page.mouse.move(x1, y1, { steps: 5 }); await hold?.(); await page.mouse.up(); return; }
     const send = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
     await send('touchStart', x0, y0); for (let i = 1; i <= 5; i++) await send('touchMove', x0 + (x1 - x0) * i / 5, y0 + (y1 - y0) * i / 5);
-    await page.waitForTimeout(hold); await send('touchEnd');
+    await hold?.(); await send('touchEnd');
   };
   // Look round, then walk away from the water.
   let a = await at();
@@ -74,7 +74,9 @@ async function play(v) {
   say(Math.abs(b.yaw - a.yaw) > 0.3 && Math.hypot(b.x - a.x, b.y - a.y) < 0.05, 'dragging on the right looks round without walking', { a, b });
   await page.evaluate(() => { const sc = window.holdout.scene, g = window.holdout.game; let best = -1; for (let i = 0; i < 16; i++) { const t = i / 16 * 6.283; let n = 0; for (let d = 0.5; d < 5; d += 0.5) { if (!g.canWalk(Math.floor(g.s.x + Math.sin(t) * d), Math.floor(g.s.y - Math.cos(t) * d))) break; n++; } if (n > best) { best = n; sc.cam.yaw = t; } } });
   a = await at();
-  if (touch) await drag(W * 0.25, H * 0.5, W * 0.25, H * 0.5 - 70, 1200); else { await page.keyboard.down('w'); await page.waitForTimeout(1200); await page.keyboard.up('w'); }
+  // Held till you've got somewhere, not for a set time: drawn in software, one frame can take over a second.
+  const walked = () => until(page, (p) => Math.hypot(window.holdout.game.s.x - p.x, window.holdout.game.s.y - p.y) > 0.7, a, 15000);
+  if (touch) await drag(W * 0.25, H * 0.5, W * 0.25, H * 0.5 - 70, walked); else { await page.keyboard.down('w'); await walked(); await page.keyboard.up('w'); }
   b = await at();
   const went = Math.hypot(b.x - a.x, b.y - a.y), off = Math.abs(Math.atan2(Math.sin(Math.atan2(b.x - a.x, a.y - b.y) - a.yaw), Math.cos(Math.atan2(b.x - a.x, a.y - b.y) - a.yaw)));
   say(went > 0.6 && off < 0.9, touch ? 'the left thumb walks you the way you look' : 'W walks you the way you look', { went, off });
