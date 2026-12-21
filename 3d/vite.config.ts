@@ -9,7 +9,7 @@ const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
  * with a different world on screen. Nothing in ../src changes for it: when the shared code asks for the
  * 2D world, its save slot, its opening cards or Phaser, this hands it the 3D ones instead.
  */
-export function swapWorld(): Plugin {
+export function swapWorld(offline = false): Plugin {
   const swaps: [RegExp, string][] = [
     [/^\.\.\/game\/WorldScene$/, here('./src/World3D.ts')],
     [/^\.\.\/game\/view$/, here('./src/view3d.ts')],
@@ -20,6 +20,8 @@ export function swapWorld(): Plugin {
   return {
     name: 'swap-world', enforce: 'pre',
     resolveId(id, from) {
+      // The artifact page can't reach the online service, so that build offers practice runs only.
+      if (offline && from && id === './config' && /[\\/]src[\\/]net[\\/]/.test(from)) return here('./src/offline.ts');
       if (!from || !/[\\/]src[\\/]ui[\\/]/.test(from)) return null;
       return swaps.find(([re]) => re.test(id))?.[1] ?? null;
     },
@@ -38,7 +40,7 @@ export default defineConfig(({ mode }) => ({
     chunkSizeWarningLimit: 1500,
     rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three[\\/]/ }, { name: 'supabase', test: /node_modules[\\/]@supabase[\\/]/ }] } } },
   },
-  plugins: [swapWorld(), {
+  plugins: [swapWorld(mode === 'artifact'), {
     // The rules version this build plays, for the replay check (../src/ui/verify.ts).
     name: 'rules-version',
     generateBundle(this: { emitFile: (f: { type: 'asset'; fileName: string; source: string }) => string }) {

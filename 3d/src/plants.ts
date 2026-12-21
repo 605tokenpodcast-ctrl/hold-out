@@ -70,7 +70,7 @@ export class Plants {
     for (let i = 0; i < 3; i++) gb.card(this.mats.grass, [Math.cos(i * 2.1) * 0.15, -0.04, Math.sin(i * 2.1) * 0.15], 0.8, 0.46, 0xffffff, [0, i * 1.05, 0]);
     this.grass = this.inst(upNormals(gb.geo(this.mats.grass)), this.mats.grass, 1500, false);
     const mb = new Build();
-    for (let i = 0; i < 7; i++) mb.ball(this.mats.plain, [Math.cos(i * 2.4) * 0.5 * (i / 7), 0, Math.sin(i * 2.4) * 0.5 * (i / 7)], [0.3, 0.13 + 0.05 * (i % 3), 0.28], i % 2 ? '#5f8a2c' : '#79a13a', [0, 0, 0], 7);
+    for (let i = 0; i < 7; i++) mb.ball(this.mats.plain, [Math.cos(i * 2.4) * 0.5 * (i / 7), 0, Math.sin(i * 2.4) * 0.5 * (i / 7)], [0.3, 0.13 + 0.05 * (i % 3), 0.28], i % 2 ? '#4d6b2a' : '#5f7d33', [0, 0, 0], 7);
     this.moss = this.inst(mb.geo(this.mats.plain), this.mats.plain, 300, false);
   }
 
