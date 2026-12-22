@@ -121,7 +121,7 @@ function ending(p: PlayerRow): string {
   if (p.status === 'won') return `They held out ${days} days and won the week.`;
   if (p.status === 'medical') return `After ${days} days the medics pulled them out${why ? `: ${why}` : ''}.`;
   if (p.status === 'evac') return `After ${days} days they were flown out${why ? `: ${why}` : ''}.`;
-  if (p.status === 'tapout') return `They came home after ${days} days.`;
+  if (p.status === 'tapout') return `They went home after ${days} days.`;
   return `They were still out there after ${days} days.`;
 }
 

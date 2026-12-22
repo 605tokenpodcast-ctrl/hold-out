@@ -4,8 +4,9 @@ import { describe, it, expect } from 'vitest';
 import type { Structure } from '../src/sim/state';
 import { recipe, type StructureType } from '../src/sim/data';
 import {
-  shelterLook, shelterKey, buildStage, trapKey, structKey, STAGE_KEY, LOOK_KEY, TRAP_KEYS, WEATHERED, STAGED,
+  shelterLook, shelterKey, buildStage, trapKey, structKey, STAGE_KEY, LOOK_KEY, WEATHERED, STAGED,
 } from '../src/game/struct-look';
+import sprites from '../src/game/art/sprites.ts?raw';
 
 const st = (type: StructureType, extra: Partial<Structure> = {}): Structure => ({
   id: 1, type, x: 10, y: 10, progress: recipe(type).minutes, built: true, fuel: 0, lastCheck: 0, ...extra,
@@ -86,7 +87,7 @@ describe('#57 traps you can read', () => {
   it('every trap key is a texture made up front', () => {
     const states: Partial<Structure>[] = [{}, { baited: true }, { result: 'lost' }, { foul: 1 }, { foul: 4 }];
     for (const type of ['snare', 'gillnet'] as const) for (const x of states) for (const frozen of [false, true]) {
-      expect(TRAP_KEYS).toContain(trapKey(st(type, x), frozen));
+      expect(sprites).toContain(`make(scene, '${trapKey(st(type, x), frozen)}'`);
     }
   });
 });

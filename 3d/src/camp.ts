@@ -77,7 +77,7 @@ export class Camp {
   /** Chimneys and smoke holes with a fire under them. */
   private vents: THREE.Vector3[] = [];
 
-  constructor(private g: Game, private land: Land, private plants: Plants, private tex: Textures) { this.mats = new CampMats(tex); }
+  constructor(private g: Game, private land: Land, private plants: Plants, tex: Textures) { this.mats = new CampMats(tex); }
 
   /** What the camp looks like, so it's only built again when something shows differently. */
   look(): string {

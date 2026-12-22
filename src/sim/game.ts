@@ -645,10 +645,6 @@ export class Game {
     return st.tarped && st.type === 'aframe' ? [base[0] * B.TARP_HOLD, base[1]] : base;
   }
 
-  /** The tool you fell trees with by default: the saw when you have one (more logs, safer), then the axe, then the hatchet. */
-  fellTool(): B.FellTool | null {
-    return this.fellTools()[0] ?? null;
-  }
   /**
    * Every felling tool worth a choice (#31): saw, axe, hatchet in that order. The saw beats the hatchet
    * at everything, so with both the hatchet stays out of it.
@@ -1114,7 +1110,7 @@ export class Game {
             out.push(this.act('pitch', 'Collect spruce pitch', 25, 1.5, () => { this.gain('pitch', 1); this.log('+1 lump of spruce pitch. Sticky, and good on a wound.'); }, this.count('pitch') >= 4 ? 'You have plenty of pitch' : undefined));
           }
           else out.push(this.act('bark', 'Peel birch bark', 15, 2, () => { this.gain('bark', 2); this.log('+2 birch bark. Good tinder.'); }));
-          // #145: cut a pale blaze into the trunk, a mark to find your way back by. Any blade will do.
+          // #145: cut a pale blaze into the trunk, a mark to find your way back by.
           const blade = B.BLAZE_BLADES.some((k) => this.has(k));
           out.push(this.act('blaze', `Blaze the ${nm} (a mark to find your way back)`, B.BLAZE_MIN, 1.5, () => {
             const list = (this.s.blazed ??= []);

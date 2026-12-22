@@ -1,28 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { VIEW_K, UP, lift, stand, toScreen, toWorld, dragToWorld, fallScaleY, rowsCovered, roomY } from '../src/game/view';
+import { VIEW_K, UP, lift, stand, dragToWorld, fallScaleY, rowsCovered, roomY } from '../src/game/view';
 import { FOOT, frontDepth, backDepth, inFoot, treeDepth, type Wide } from '../src/game/depth';
 
 /** Issues #85/#86: one projection for the tilted view. */
 describe('#86 the tilted view: one projection', () => {
-  it('a map point goes to the screen and back to where it was', () => {
-    let seed = 7;
-    const r = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32);
-    for (let i = 0; i < 200; i++) {
-      const cam = { scrollX: r() * 2000, scrollY: r() * 2000, zoom: 1 + r() * 5 };
-      const p = { x: r() * 160, y: r() * 160 };
-      const back = toWorld(toScreen(p.x, p.y, 0, cam).x, toScreen(p.x, p.y, 0, cam).y, cam);
-      expect(back.x).toBeCloseTo(p.x, 6);
-      expect(back.y).toBeCloseTo(p.y, 6);
-    }
-  });
-
-  it('the ground is foreshortened, heights are not', () => {
-    const cam = { scrollX: 0, scrollY: 0, zoom: 2 };
-    const a = toScreen(10, 10, 0, cam), down = toScreen(10, 11, 0, cam), right = toScreen(11, 10, 0, cam);
-    expect(right.x - a.x).toBeCloseTo(32);
-    expect(down.y - a.y).toBeCloseTo(32 * VIEW_K);
-    // 10 px up is 10 px up on the screen (times zoom), whatever the tilt.
-    expect(a.y - toScreen(10, 10, 10, cam).y).toBeCloseTo(20);
+  it('heights are not foreshortened with the ground', () => {
     // What stands up is counter-scaled so the camera's squash leaves it at full height.
     let sx = 0, sy = 0;
     stand({ setScale(x: number, y?: number) { sx = x; sy = y ?? x; return this; } }, 0.25);

@@ -1,11 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { Game, newGame } from '../src/sim/game';
 import type { Input } from '../src/sim/state';
-import { packInputs, unpackInputs, LogPacker } from '../src/sim/pack';
+import { unpackInputs, LogPacker } from '../src/sim/pack';
 import { walkFrame, GAME_MIN_PER_SEC } from '../src/sim/move';
 import { judge, setupOf } from '../src/sim/replay';
 import { playBot, STRATEGY_KITS } from './bot';
 
+/** A whole log packed in one go. */
+const packInputs = (l: Input[]) => new LogPacker().pack(l);
 /** What a plain JSON save would have given back. */
 const viaJson = (l: Input[]) => JSON.parse(JSON.stringify(l)) as Input[];
 

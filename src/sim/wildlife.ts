@@ -91,7 +91,6 @@ export function huntOdds(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow'
 
 /** `shown`: the odds the action's label showed when you set out (#45). Without it, the odds right now. */
 export function hunt(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : 'sling', shown?: HuntOdds) {
-  const day = g.day;
   const odds = shown ?? g.huntOdds(weapon);
   const roll = g.shared('hunt', ANYWHERE);
   if (roll() < odds.big) {

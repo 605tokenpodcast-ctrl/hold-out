@@ -72,8 +72,6 @@ export function glareStep(g: Game, sleeping: boolean) {
   }
 }
 
-export const snowBlind = (g: Game) => (g.s.snowBlindMin ?? 0) > 0;
-
 /** Carve a pair of slit goggles from birch bark, tied on with a little cordage. */
 export function gogglesOption(g: Game, m: (n: number) => number): Action[] {
   const blade = g.has('knife') || g.has('multitool') || g.has('hatchet');

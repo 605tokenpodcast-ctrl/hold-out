@@ -26,7 +26,7 @@ export function shareLink(code: string): string {
   return u.toString();
 }
 
-const STATUS: Record<string, string> = { in: 'Still out there', tapout: 'Tapped out', medical: 'Medical pull', evac: 'Evacuated', won: 'Winner' };
+const STATUS: Record<string, string> = { in: 'Still out there', tapout: 'Went home', medical: 'Medical pull', evac: 'Evacuated', won: 'Winner' };
 
 /** An event line: the name always comes from the server, never from the posted text. */
 function eventLine(e: EventRow, hidden: boolean): string | null {
@@ -265,7 +265,7 @@ export class ChallengeSession {
     const s = this.game.s;
     if (!s.exit || this.refused) return;
     const d = (this.game.survivedMinutes() / 1440).toFixed(1);
-    const what = s.exit.kind === 'tapout' ? 'tapped out' : s.exit.kind === 'medical' ? 'was medically pulled' : s.exit.kind === 'evac' ? 'was evacuated' : 'won the challenge';
+    const what = s.exit.kind === 'medical' ? 'was medically pulled' : s.exit.kind === 'evac' ? 'was evacuated' : 'won the challenge';
     void this.post(s.exit.kind === 'won' ? 'info' : 'exit', `${what} after ${d} days.${s.exit.kind === 'medical' || s.exit.kind === 'evac' ? ` ${s.exit.reason.replace(/^Medical pull: /, 'Reason: ')}` : ''}`);
     void this.report(true);
   }

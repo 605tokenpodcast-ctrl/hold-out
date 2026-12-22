@@ -91,7 +91,7 @@ describe('#58 camp robbers', () => {
   });
 
   it('jays sit on open ground near camp (and round the rack), shifting each half hour', () => {
-    const ok = (x: number, y: number) => x !== 12; // a column of water, say
+    const ok = (x: number) => x !== 12; // a column of water, say
     const camp = { x: 10, y: 10 };
     const a = jaySpots(camp, 4, 100, 9, ok, { x: 9, y: 11 });
     expect(a).toHaveLength(4);

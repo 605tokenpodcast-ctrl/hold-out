@@ -55,8 +55,6 @@ export class Critters {
   private animals: Animal[] = [];
   private key = '';
   private trails = new Map<string, Phaser.GameObjects.Image[]>();
-  /** For checks: how many prints each set of tracks has (keys: t = big game, h = hare, b = birds, bear, r = a raider). */
-  trailStats(): Record<string, number> { return Object.fromEntries([...this.trails].map(([k, v]) => [k, v.length])); }
   private trailCheck = '';
 
   constructor(

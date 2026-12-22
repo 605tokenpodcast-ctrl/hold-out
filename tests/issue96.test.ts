@@ -2,15 +2,13 @@
 // #84 cues use. Looks only.
 import { describe, it, expect } from 'vitest';
 import { moodOf, moodMatrix, plainMood, NO_MOOD } from '../src/game/mood';
-import { gradeMatrix } from '../src/game/condition';
 import { darkness, sunTimes } from '../src/sim/climate';
 
 const at = (day: number, hour: number, w: Parameters<typeof moodOf>[2] = 'clear') => moodOf(day, hour, w, darkness(day, hour));
 const warmth = (m: ReturnType<typeof moodOf>) => m.r - m.b;
 
 describe('#96 mood grade', () => {
-  it('is the #84 cue grade exactly when the moment adds nothing', () => {
-    for (const d of [0, 0.3, 1]) for (const g of [0, 0.5, 1]) expect(moodMatrix(NO_MOOD, d, g)).toEqual(gradeMatrix(d, g));
+  it('leaves the picture alone when the moment adds nothing', () => {
     expect(plainMood(NO_MOOD)).toBe(true);
   });
 

@@ -1,5 +1,5 @@
 /**
- * #52: how much of the hidden map you take in from where you stand. Sight depends on the ground
+ * #52: how much new ground you take in from where you stand. Sight depends on the ground
  * under you (timber hems you in, rock, sand and the open ice let you see a long way), on how far
  * you stand above the land around you (#90 heights: a knoll or a ridge top is a lookout), on what
  * rises between you and a place (a ridge hides what's behind it, a wide stand of timber too), and

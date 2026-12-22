@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { Game, GameState, LogEntry, Action, newGame, STOMACH_MAX, START_MINUTE, migrateSave } from '../sim/game';
-import { KIT, kitSize, ISSUED, RESOURCES, KitCategory, SHELTER_TYPES, recipe, StructureType } from '../sim/data';
+import { KIT, kitSize, ISSUED, RECIPES, RESOURCES, KitCategory, SHELTER_TYPES, recipe, StructureType } from '../sim/data';
 import { SHELTER_SHORT, indoorJob } from '../sim/camp';
 import { dayOf, hourOf, phaseOf, iceState, darkness } from '../sim/climate';
 import { stampVersion } from '../sim/replay';
@@ -1036,18 +1036,20 @@ export class Ui {
       const t = isTouch();
       panel.innerHTML = `<h3>How to hold out</h3>
         <ul>
-          ${t ? '<li><b>Drag</b> anywhere on the map to walk (like a joystick). Time passes as you move, and actions take game time.</li><li><b>Tap</b> a tree, bush, rock or anything you built to walk over and see what you can do with it. Tap yourself for everything you can do where you stand, or tap open ground to walk there.</li>'
-              : '<li><b>WASD</b> or arrow keys to walk (or click and drag on the map). Time passes as you move, and actions take game time.</li><li><b>Click</b> a tree, bush, rock or anything you built to walk over and see what you can do with it. Click yourself for everything you can do here, or open ground to walk there.</li>'}
+          ${t ? '<li><b>Drag</b> anywhere on the map to walk (like a joystick). Time is always passing, and each job takes a while.</li><li><b>Tap</b> a tree, bush, rock or anything you built to walk over and see what you can do with it. Tap yourself for everything you can do where you stand, or tap open ground to walk there.</li>'
+              : '<li><b>WASD</b> or arrow keys to walk (or click and drag on the map). Time is always passing, and each job takes a while.</li><li><b>Click</b> a tree, bush, rock or anything you built to walk over and see what you can do with it. Click yourself for everything you can do here, or open ground to walk there.</li>'}
           <li><b>${t ? 'Act' : 'E'}</b> to work with what's around you: chop trees, gather deadfall, fish, pick berries, tend the fire.</li>
-          <li><b>${t ? 'Build' : 'B'}</b> to build a fire, shelter, rack, cache, snares, or to craft gear.</li>
+          <li><b>${t ? 'Build' : 'B'}</b> to build a fire, a shelter, a rack, a cache, snares or a cairn, or to craft gear.</li>
           <li><b>${t ? 'Pack' : 'I'}</b> to eat, drink and treat injuries. <b>${t ? 'Sleep' : 'Z'}</b> to sleep. The journal and leaderboard are under <b>${t ? 'More' : 'J and L'}</b>.</li>
           <li>There's no quitting. Medics check in every few days, without warning, and pull you if your body heat, weight, water, health or morale fall too far, and a rescue team comes if something nearly kills you.</li>
-          <li>Standing at your debris hut, A-frame or cabin, <b>${t ? 'tap "go inside"' : 'G'}</b> to step in and look round: your bed, the fire, the woodpile and your catch. Everything works the same in there.</li>
-          <li><b>${t ? 'Again' : 'Q'}</b> repeats your last job, <b>${t ? 'Compass' : 'C'}</b> takes out your pocket compass: it only tells you which way is north, so learn the land. Morale matters: low morale slows work and ruins sleep, and days at rock bottom get you pulled.</li>
+          <li>Standing at your debris hut, A-frame or cabin, <b>${t ? 'tap "go inside"' : 'G'}</b> to step in and look round: your bed, the fire, the woodpile and your catch. You can cook, craft, eat and sleep in there; outdoor jobs wait until you step out.</li>
+          <li><b>${t ? 'Again' : 'Q'}</b> repeats your last job, <b>${t ? 'Compass' : 'C'}</b> takes out your pocket compass: it only tells you which way is north.</li>
+          <li>There's no map, so learn the land. With a knife, hatchet, axe or saw you can blaze a tree. In the open, stack a cairn of stones. A burning fire sends smoke up over the treetops. Wood, boughs, moss, stones and meat take longer to bring in the further you are from camp.</li>
+          <li>Morale matters: low morale slows work and ruins sleep, and too long at rock bottom gets you pulled.</li>
           <li>You carry a camera with 36 shots. When wildlife or the northern lights show up, a photo appears in your actions for a little while. New sights lift your spirits.</li>
           <li>Once the lake freezes, chop a hole and set tip-ups: baited lines with a flag that pops up when a fish bites. Pull them soon or the fish may get away.</li>
           <li>Winter has its own dangers. Open your coat for hard work, or you'll sweat and then chill. On bright days, glare off the snow can blind you for a day or two: carve slit goggles. Ice picks round your neck can get you out if the ice gives way. Walk round the dark, sunken patches on the lake ice. Deep fresh snow is slow going, but a path you walk often packs down.</li>
-          <li>Live off the country. Render fat into tallow at the fire: it keeps, and no bear smells it. Pound jerky and tallow into pemmican, or burn tallow in a stone lamp for light in your shelter. Days of the same food get hard to face, so mix it up. There is a beaver lodge out in the shallows a walk from your drop point: snare wire on its run, or a bow at dawn or dusk. Early on, a birch-bark call may bring a bull moose at dawn or dusk. Late in the season, circling ravens mean a kill, and the wolves may still be on it.</li>
+          <li>Live off the country. Render fat into tallow at the fire: it keeps, and no bear smells it. Pound jerky and tallow into pemmican, or burn tallow in a stone lamp for light in your shelter. Days of the same food get hard to face, so mix it up. There is a beaver lodge out in the shallows a walk from your drop point: snare wire on its run, or a bow at dawn or dusk. If you brought a bow, a birch-bark call may bring in a bull moose at dawn or dusk early on. Late in the season, circling ravens mean a kill, and the wolves may still be on it.</li>
           <li>Once the snow is deep you can heap up a quinzhee. Let the heap settle for a few hours, then hollow it out (a shovel makes it quicker). It stays near freezing inside on your body heat alone, however cold the night. A fire can't go inside, and you need an air hole, or you'll wake with a pounding head. Snow drifts the hole shut.</li>
           <li>With a knife, hatchet or multi-tool and a stick, whittle by the fire of an evening. It keeps the long dark at bay. The first thing you carve, a little figure, keeps you company after that.</li>
           <li>Sound is on by default: ${t ? '<b>More</b> turns it off' : '<b>N</b> turns it on or off'}, and <b>More</b> has the volumes. Headphones help: sounds come from where they are.</li>
@@ -1179,7 +1181,7 @@ export class Ui {
     document.querySelector('.end')?.remove();
     const days = g.survivedMinutes() / 1440;
     this.session?.onExit();
-    const title = s.exit.kind === 'won' ? 'You held out!' : s.exit.kind === 'tapout' ? 'You tapped out' : s.exit.kind === 'medical' ? 'Medical pull' : 'Emergency evacuation';
+    const title = s.exit.kind === 'won' ? 'You held out!' : s.exit.kind === 'medical' ? 'Medical pull' : 'Emergency evacuation';
     const ss = this.session;
     const end = el(`
       <div class="screen end">
@@ -1233,14 +1235,16 @@ export class Ui {
   }
 }
 
-const RECIPE_HELP = `<ul class="small">
-  <li>Campfire: 5 sticks, 1 birch bark</li>
-  <li>Tarp lean-to: 6 sticks + tarp</li>
-  <li>Debris hut: 20 sticks, 15 boughs, 10 moss</li>
-  <li>A-frame: 12 logs, 25 boughs, 15 moss (a long day's work)</li>
-  <li>Log cabin: 40 logs, 30 moss, 12 stones + axe or saw (days of work)</li>
-  <li>Smoking rack: 10 sticks, 2 cordage. Cache: 8 logs, 3 cordage</li>
-</ul>`;
+/** What each build needs besides its materials (every structure has a line, so a new one can't be left out). */
+const RECIPE_NEEDS: Record<StructureType, string> = {
+  campfire: '', leanto: 'your tarp', debris: '', aframe: 'a long day of work', quinzhee: 'deep snow',
+  cabin: 'an axe or saw, days of work', rack: 'a fire beside it to smoke food', cache: '', snare: 'a length of snare wire, in cover',
+  tipup: 'a hook, at an ice hole', cairn: 'open ground', gillnet: 'your net, at open water',
+};
+const RECIPE_HELP = `<ul class="small">${RECIPES.map((r) => `<li>${r.name}: ${[
+  ...Object.entries(r.cost).map(([k, n]) => `${n} ${n === 1 ? RESOURCES[k].name.toLowerCase().replace(/s$/, '') : RESOURCES[k].name.toLowerCase()}`),
+  RECIPE_NEEDS[r.type],
+].filter(Boolean).join(', ')}</li>`).join('')}</ul>`;
 
 const WORDS_A = ['lynx', 'loon', 'pike', 'birch', 'spruce', 'otter', 'raven', 'moose', 'wolf', 'cedar', 'frost', 'ember'];
 const WORDS_B = ['lake', 'ridge', 'bay', 'creek', 'point', 'hollow', 'narrows', 'island', 'falls', 'cove'];

@@ -581,7 +581,8 @@ try {
           return { display: m.display, icons: icons.length, ok: icons.every(Boolean) };
         });
         if (man && man.ok && man.icons >= 3) pass(`manifest (${man.display}, ${man.icons} icons)`); else fail(where, `manifest: ${JSON.stringify(man)}`);
-        const sw = await until(page, () => !!navigator.serviceWorker?.controller || null, null, 20000);
+        // The worker copies the whole game before it takes charge, which a busy CI machine can stretch past 20 s.
+        const sw = await until(page, () => !!navigator.serviceWorker?.controller || null, null, 60000);
         if (!sw) fail(where, 'no service worker took charge of the page');
         else {
           await page.waitForTimeout(1500); // let the install finish caching

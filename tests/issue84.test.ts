@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { playBot, STRATEGY_KITS } from './bot';
 import { Game } from '../src/sim/game';
 import { newGame } from '../src/sim/state';
-import { conditionCues, bodyOf, critical, gradeMatrix, swayAt, blinkGap, cueKey, NO_CUES, type Body, type Cues } from '../src/game/condition';
+import { conditionCues, bodyOf, critical, swayAt, blinkGap, cueKey, NO_CUES, type Body, type Cues } from '../src/game/condition';
+import { moodMatrix, NO_MOOD } from '../src/game/mood';
 import { NEEDS, flavourMemo, flavourNext, FLAVOUR_GAP, type Feel } from '../src/game/flavour';
 import { roughDuration, seasonLine, fireWords, nightWords, hungerWords, vitalsFlag } from '../src/ui/words';
 import { snowStep, surfaceAt, conditionMix, meltHiss, fireMix, squelch, SQUEAK_BELOW, SLUSH_ABOVE } from '../src/ui/sound-mix';
@@ -70,13 +71,13 @@ describe('#84 condition cues', () => {
   });
 
   it('the grade is untouched when fine, and greyer and bluer as it worsens', () => {
-    const id = gradeMatrix(0, 0);
+    const id = moodMatrix(NO_MOOD, 0, 0);
     expect(id.map((x) => +x.toFixed(6))).toEqual([1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0]);
-    const grey = gradeMatrix(1, 0);
+    const grey = moodMatrix(NO_MOOD, 1, 0);
     expect(grey[0]).toBeLessThan(0.6); // red keeps less of itself...
     expect(grey[1]).toBeGreaterThan(0.3); // ...and borrows from green
     // A mid grey comes out a cold grey-blue, and a little flatter, at rock bottom.
-    const m = gradeMatrix(0.8, 1), px = [0.5, 0.5, 0.5, 1];
+    const m = moodMatrix(NO_MOOD, 0.8, 1), px = [0.5, 0.5, 0.5, 1];
     const out = [0, 1, 2].map((r) => m[r * 5] * px[0] + m[r * 5 + 1] * px[1] + m[r * 5 + 2] * px[2] + m[r * 5 + 3] * px[3] + m[r * 5 + 4]);
     expect(out[2]).toBeGreaterThan(out[0]);
     expect(Math.max(...out)).toBeLessThan(0.55);

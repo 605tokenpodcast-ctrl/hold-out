@@ -25,19 +25,6 @@ export function stand<T extends { setScale(x: number, y?: number): T }>(img: T, 
   return img.setScale(sx, sy * UP);
 }
 
-/**
- * Where a point on the map (tiles), `h` world px above the ground, lands on the screen relative to
- * the camera's top-left, at zoom `z` (screen px per world px across) scrolled to (scrollX, scrollY)
- * in world px. The inverse is toWorld.
- */
-export function toScreen(x: number, y: number, h = 0, cam = { scrollX: 0, scrollY: 0, zoom: 1 }): { x: number; y: number } {
-  return { x: (x * TS - cam.scrollX) * cam.zoom, y: (y * TS - cam.scrollY) * cam.zoom * VIEW_K - h * cam.zoom };
-}
-/** The map point (tiles) on the ground under a screen point. */
-export function toWorld(sx: number, sy: number, cam = { scrollX: 0, scrollY: 0, zoom: 1 }): { x: number; y: number } {
-  return { x: (sx / cam.zoom + cam.scrollX) / TS, y: (sy / (cam.zoom * VIEW_K) + cam.scrollY) / TS };
-}
-
 /** A drag on the screen as a direction on the ground: up the screen covers 1/K as much ground. Normalised. */
 export function dragToWorld(dx: number, dy: number): { x: number; y: number } {
   const wx = dx, wy = dy / VIEW_K, l = Math.hypot(wx, wy);

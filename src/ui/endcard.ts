@@ -56,7 +56,7 @@ export function drawEndCard(cv: HTMLCanvasElement, g: Game, x: CardExtras = {}) 
   c.fillText('days in the wild', W / 2, 460);
 
   const exit = s.exit;
-  const how = !exit ? 'Still out there' : exit.kind === 'won' ? 'Held out to the end' : exit.kind === 'medical' ? 'Medically pulled' : exit.kind === 'evac' ? 'Evacuated' : 'Tapped out';
+  const how = !exit ? 'Still out there' : exit.kind === 'won' ? 'Held out to the end' : exit.kind === 'medical' ? 'Medically pulled' : 'Evacuated';
   c.font = font(40, 700); c.fillStyle = exit?.kind === 'won' || x.won ? '#7dffb0' : '#ffb08a';
   c.fillText(x.won ? 'WINNER' + (x.of ? ` of ${x.of}` : '') : x.place ? `${ordinal(x.place)} of ${x.of}` + ` · ${how}` : how, W / 2, 530);
   if (exit) { c.font = font(28, 400); c.fillStyle = '#c8d2dc'; wrap(c, `Day ${dayOf(exit.minute)}: ${exit.reason.replace(/^Medical pull: /, '')}`, W / 2, 578, W - 160, 36, 2); }

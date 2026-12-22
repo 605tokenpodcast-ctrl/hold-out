@@ -108,10 +108,6 @@ function unpackOne(line: string, t: Track): Input {
   throw new Error('bad packed entry');
 }
 
-export function packInputs(inputs: Input[]): string {
-  return new LogPacker().pack(inputs);
-}
-
 /**
  * Packs the same growing log over and over (the game saves every few seconds) without
  * redoing the part it already packed. Only the newest entry can still change: standing
@@ -142,7 +138,7 @@ export class LogPacker {
   }
 }
 
-/** The exact log packInputs was given. Throws if the text isn't a packed log. */
+/** The exact log LogPacker.pack was given. Throws if the text isn't a packed log. */
 export function unpackInputs(text: string): Input[] {
   const lines = text.split('\n');
   if (lines[0] !== TAG) throw new Error('not a packed input log');

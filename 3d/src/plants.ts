@@ -57,7 +57,7 @@ export class Plants {
   reach = REACH.far;
   full = REACH.near;
 
-  constructor(private g: Game, private land: Land, private tex: Textures) {
+  constructor(private g: Game, private land: Land, tex: Textures) {
     const lam = (o: THREE.MeshLambertMaterialParameters, p: Omit<Patch, 'key'> & { key: string }) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), p);
     // #139: with the screen's multisampling, a card's cut-out edge is smoothed by coverage instead of stair-stepping.
     const card = { alphaTest: 0.42, side: THREE.DoubleSide, alphaToCoverage: true };
@@ -283,7 +283,6 @@ export class Plants {
   private q = new THREE.Quaternion();
   private p = new THREE.Vector3();
   private sc = new THREE.Vector3();
-  private c = new THREE.Color();
   private up = new THREE.Vector3(0, 1, 0);
 
   /** Picks what to draw round the player (tiles) and the way the camera looks. */

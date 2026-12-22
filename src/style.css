@@ -10,7 +10,6 @@ button:hover:not(:disabled) { background: #39424a; }
 button:disabled { opacity: 0.45; cursor: default; }
 button.big { font-size: 1.1rem; padding: 10px 22px; background: var(--accent); border-color: transparent; color: #1a1410; font-weight: 600; }
 button.big:hover:not(:disabled) { background: #ea8650; }
-button.danger { background: #8a2e24; }
 .small { font-size: 0.85rem; color: var(--dim); }
 .hidden { display: none !important; }
 
@@ -161,7 +160,7 @@ button.link { background: none; border: none; color: var(--dim); text-decoration
 html, body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
 button, .kit-item, .chip { touch-action: manipulation; }
 #game-host { touch-action: none; user-select: none; -webkit-user-select: none; }
-.h1-fit, .title h1 { font-size: clamp(2.2rem, 12vw, 4.2rem); }
+.title h1 { font-size: clamp(2.2rem, 12vw, 4.2rem); }
 .panel .px { position: sticky; top: 0; float: right; margin: -4px -6px 0 8px; padding: 4px 10px; font-size: 1rem; background: #39424a; z-index: 2; }
 .prompt [data-k] { cursor: pointer; }
 .joy { position: fixed; width: 104px; height: 104px; margin: -52px 0 0 -52px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); background: rgba(10, 14, 18, 0.25); pointer-events: none; z-index: 15; }

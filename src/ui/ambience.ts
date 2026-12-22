@@ -96,7 +96,7 @@ export function branchWind(w: Weather): number {
 export const branchLevel = (w: Weather) => 0.45 + 0.55 * branchWind(w);
 
 /** Birds that sing and call by day (not the ravens and geese, which carry over the open). */
-const SMALL_BIRDS: Amb[] = ['song', 'chickadee', 'woodpecker', 'squirrel', 'jay', 'grouse', 'ptarmigan'];
+export const SMALL_BIRDS: Amb[] = ['song', 'chickadee', 'woodpecker', 'squirrel', 'jay', 'grouse', 'ptarmigan'];
 
 /**
  * How often each voice is heard right now, in calls per real minute (0 = never). Late fall is busy
@@ -173,9 +173,6 @@ export function ambWait(r: Partial<Record<Amb, number>>, u: number): number {
   const mean = 60 / total;
   return Math.max(3, Math.min(60, mean * (0.5 + u)));
 }
-
-/** True for the small birds a loud noise silences. */
-export const isSmallBird = (a: Amb) => SMALL_BIRDS.includes(a);
 
 // ---------- #77 Wildlife you hear before you see ----------
 

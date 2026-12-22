@@ -41,8 +41,6 @@ export function shelterLook(st: Structure, snowCover: number): ShelterLook {
 /** Texture keys made on demand by ensureStructTexture: a build stage, or a weathered shelter's look. */
 export const STAGE_KEY = /^(leanto|debris|aframe|quinzhee|cabin)_stage([012])$/;
 export const LOOK_KEY = /^(debris|aframe|cabin)_s([0-3])g([01])t([01])l([01])$/;
-/** Trap textures made up front. */
-export const TRAP_KEYS = ['snare', 'snare_bait', 'snare_lost', 'gillnet', 'gillnet_foul1', 'gillnet_foul2', 'gillnet_ice'];
 
 export function shelterKey(type: StructureType, l: ShelterLook): string {
   return `${type}_s${l.snow}g${+l.gaps}t${+l.tarp}l${+l.lashed}`;

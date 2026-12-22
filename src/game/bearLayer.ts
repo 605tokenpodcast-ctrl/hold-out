@@ -48,9 +48,6 @@ export class BearShape {
     this.eyes = [0, 1].map(() => scene.add.image(0, 0, 'eyeshine').setTint(0xffc46a).setBlendMode(Phaser.BlendModes.ADD).setDepth(1e6 + 1.5).setScale(0.8 / OBJ_ART).setVisible(false));
   }
 
-  /** True while the shape is on screen (for checks in the browser). */
-  get showing(): boolean { return this.phase !== 'none'; }
-
   update(dt: number, inside: boolean) {
     const g = this.g, s = g.s;
     const night = nightOf(g.day, g.hour);

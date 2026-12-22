@@ -96,7 +96,7 @@ export function checkExits(g: Game) {
   if (v.cut >= 4 * 1440) return g.leave('medical', 'Medical pull: an infected wound spread.');
   if (g.s.despairMin >= B.DESPAIR_WARN_MIN && !v.warned.despair) { v.warned.despair = true; g.log('Medic on the radio: "We\'re hearing you\'re in a really dark place. We\'ll call tomorrow to check on you. If it doesn\'t lift, we\'re coming in."', 'radio'); g.callCheckin(); }
   if (g.s.despairMin === 0) v.warned.despair = false;
-  if (g.s.despairMin >= B.DESPAIR_PULL_MIN) return g.leave('medical', 'Medical pull: after days at rock bottom, the psych team decided it was time to bring you home.');
+  if (g.s.despairMin >= B.DESPAIR_PULL_MIN) return g.leave('medical', 'Medical pull: after too long at rock bottom, the psych team decided it was time to bring you home.');
 }
 
   /** A warning books an extra check-in for tomorrow, never in the same minute (issue #10). */

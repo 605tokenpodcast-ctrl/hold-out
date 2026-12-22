@@ -35,10 +35,6 @@ export class Noise {
   atR(x: number, y: number): number {
     return this.at(0.8 * x - 0.6 * y + 31.7, 0.6 * x + 0.8 * y + 11.3);
   }
-  /** Two octaves, still in [0, 1]. */
-  at2(x: number, y: number): number {
-    return this.at(x, y) * 0.67 + this.at(x * 2.03 + 17.1, y * 2.03 + 5.3) * 0.33;
-  }
 }
 
 /** A cheap integer hash for scattering little details (flowers, pebbles, sparkles). */

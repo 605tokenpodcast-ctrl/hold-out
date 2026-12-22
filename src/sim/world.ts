@@ -66,10 +66,6 @@ function heightsOf(elev: Float32Array, tiles: Uint8Array, waterT: number, top: n
   return out;
 }
 
-/** Tile index in a world of width `w`. */
-export function idxIn(w: number, x: number, y: number): number {
-  return y * w + x;
-}
 
 export function isWater(t: Tile): boolean {
   return t === Tile.Deep || t === Tile.Water || t === Tile.Creek;

@@ -662,7 +662,7 @@ export default class World3D implements World {
     this.stepRides(real, paused ? 0 : dt);
     const free = !(s.exit || this.busy || paused);
     if (free) this.play(dt, ms); else { this.walking = false; this.stride = 0; }
-    // #130: the little map's facing arrow turns with the view (busy or not), not with the HUD's slow redraw.
+    // #130: the compass needle turns with the view (busy or not), not with the HUD's slow redraw.
     look3d.yaw = this.room ? this.room.spin.yaw : this.cam.yaw;
     (this.ui as Ui & { compass?: () => void }).compass?.();
     this.radioCall(free);

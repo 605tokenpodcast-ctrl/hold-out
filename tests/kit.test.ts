@@ -69,7 +69,7 @@ describe('kit: felling tools', () => {
 
   it('with a saw and an axe you fell with the saw and still chop ice with the axe; the saw alone can\'t', () => {
     const both = game(['axe', 'saw']);
-    expect(both.fellTool()).toBe('saw');
+    expect(both.fellTools()[0]).toBe('saw');
     for (const [tools, minutes] of [[['axe'], 60], [['hatchet'], 100], [['saw'], 0], [['axe', 'saw'], 60]] as const) {
       const g = game([...tools]);
       g.s.minute = 29 * 1440 + 12 * 60; // day 30: solid ice

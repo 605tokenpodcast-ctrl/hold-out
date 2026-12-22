@@ -41,6 +41,7 @@ export function withMode<T extends GameState | null>(save: T, mode: ChallengeMod
   return save;
 }
 
+/** 'tapout' is only on the board rows of the first two days' runs: no run can end that way any more. */
 export type PlayerStatus = 'in' | 'tapout' | 'medical' | 'evac' | 'won';
 
 export interface PlayerRow {

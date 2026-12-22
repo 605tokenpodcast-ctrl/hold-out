@@ -138,24 +138,3 @@ export function blinkShape(blink: number): { ms: number; dark: number } {
 /** Seconds between heartbeats: a slow thud at first, racing near the end. */
 export const heartGap = (h: number) => 1.15 - 0.5 * clamp(h);
 
-/** #84: the colour grade (see grade.ts): the 5x4 matrix for these cues (rows R, G, B, A; the fifth column is an offset in 0..1). */
-export function gradeMatrix(desat: number, gloom: number): number[] {
-  // Saturation: 1 untouched .. 0.25 nearly grey.
-  const s = 1 - 0.75 * desat;
-  const lr = 0.299, lg = 0.587, lb = 0.114;
-  const sat = [
-    lr + (1 - lr) * s, lg - lg * s, lb - lb * s,
-    lr - lr * s, lg + (1 - lg) * s, lb - lb * s,
-    lr - lr * s, lg - lg * s, lb + (1 - lb) * s,
-  ];
-  // Low spirits: warm channels pulled down, blue held, contrast eased toward a dim grey.
-  const tint = [1 - 0.14 * gloom, 1 - 0.07 * gloom, 1 + 0.03 * gloom];
-  const con = 1 - 0.16 * gloom, off = 0.5 * (1 - con) - 0.03 * gloom;
-  const m: number[] = [];
-  for (let r = 0; r < 3; r++) {
-    for (let c = 0; c < 3; c++) m.push(sat[r * 3 + c] * tint[r] * con);
-    m.push(0, off);
-  }
-  m.push(0, 0, 0, 1, 0);
-  return m;
-}

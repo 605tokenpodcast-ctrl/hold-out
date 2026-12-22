@@ -4,7 +4,8 @@
  * Phaser-free so tests can check it. Looks and sound only: it never touches the sim.
  */
 
-export type Pose = 'chop' | 'saw' | 'chip' | 'cast' | 'kneel' | 'bend' | 'lash';
+export const POSES = ['chop', 'saw', 'chip', 'cast', 'kneel', 'bend', 'lash'] as const;
+export type Pose = (typeof POSES)[number];
 export type WorkSound = 'axe' | 'hatchet' | 'saw' | 'ice' | 'sharpen' | 'knock' | 'cast' | 'log' | 'gather';
 
 export interface Work {
@@ -22,7 +23,6 @@ export interface Work {
   chips?: boolean;
 }
 
-export const POSES: Pose[] = ['chop', 'saw', 'chip', 'cast', 'kneel', 'bend', 'lash'];
 export const POSE_FRAMES = 4;
 
 const FIRE = new Set(['fuel-log', 'fuel-stick', 'bank', 'relight']);

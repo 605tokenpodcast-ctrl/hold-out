@@ -2,7 +2,7 @@
 
 A slow, realistic 2D top-down wilderness survival game for a group of friends. Each player is dropped alone on the shore of a northern lake with 10 items. Winter sets in a little more every day. There's no quitting: runs end when the medics pull you, a rescue team evacuates you, or the week ends. Whoever holds out longest wins.
 
-Live: https://holdout-wilds.pages.dev (Cloudflare Pages builds `main` with `npm run check` and deploys it; output `dist`, Node from `.node-version`, headers from `public/_headers`). History: the game was first hosted on Netlify (frolicking-pika-191759.netlify.app), frozen on the Dec 13 1:53 AM build when its free deploys ran out, and disabled later that day (#22).
+Live: https://holdout-wilds.pages.dev (Cloudflare Pages builds `main` with `npm run check` and deploys it; output `dist`, Node from `.node-version`, headers from `public/_headers`). The 3D game in `3d/` shares these rules and has its own site, https://holdout-3d.pages.dev (see `3d/README.md`).
 
 ## Play locally
 
@@ -28,7 +28,7 @@ Add `?local=1` to the address to use a pretend online backend stored in your bro
 
 ## Controls
 
-Phones and tablets get a touch layout: drag anywhere on the map to walk (a floating joystick), and use the button bar at the bottom (Act, Again, Build, Pack, Sleep, Map, More). Menus slide up from the bottom and close with ✕. The game saves whenever you switch apps.
+Phones and tablets get a touch layout: drag anywhere on the map to walk (a floating joystick), and use the button bar at the bottom (Act, Again, Build, Pack, Sleep, Compass, More). Menus slide up from the bottom and close with ✕. The game saves whenever you switch apps.
 
 On a computer:
 
@@ -41,7 +41,7 @@ On a computer:
 | B | Build and craft |
 | I or Tab | Pack: eat, drink, treat injuries |
 | Z | Sleep (naps only during the day) |
-| M | Map (unexplored areas stay dark) |
+| C | Pocket compass: which way is north (there is no map) |
 | J | Journal |
 | L | Leaderboard (online challenges) |
 | G | Go inside your shelter, or back out |
@@ -62,6 +62,8 @@ Click or tap a tree, bush, rock or anything you built to walk over and get just 
 ## Survival notes
 
 - **Kit**: the kit screen offers recommended kits for each way of playing (All-rounder, Lake fisher, Trapper, Hunter, Cabin builder, Steady mind, Wild challenge), each with a line on how to play it. They are in `src/ui/kits.ts`; tests/kits.test.ts checks each one.
+- **Finding your way**: no map, only a pocket compass that shows north. A knife, hatchet, axe or saw can blaze a spruce or birch, 3 stones make a cairn on open ground (up to 16), and a burning fire's smoke climbs over the treetops.
+- **Hauling**: logs, boughs, moss, stones, deadfall and big-game meat take longer to bring in the further you are from camp (your nearest shelter, or a fire if you have none). Free within 8 tiles, capped, and slower in deep snow (`HAUL_*` in `balance.ts`).
 - **Winter dangers** (`src/sim/winter.ts`): open your coat for hard work or the sweat soaks you (it closes when you sleep); a clear day's glare off the snow can leave you snow-blind for a day or two (carve slit goggles from bark, or keep to the trees); ice picks usually get you out if you go through thin ice; overflow (darker, sunken patches on the snowy lake ice) soaks your boots; bear spray drives off one bear or wolf visit; deep fresh snow is slow, hard going, but a path you walk three times packs down and stays quick until new snow buries it.
 - **Snow shelter and long evenings** (`src/sim/quinzhee.ts`, `src/sim/carving.ts`): once the snow is deep (about day 22), heap a quinzhee (150 min of snow work, a shovel does it in 60% of the time), let it settle a few hours, then hollow it out. Inside it holds about 26 °F on body heat however cold it gets (never less than +18 °F), with no draft; a fire can't go in it and doesn't warm you asleep in it. Poke an air hole (a stick) or wake with a pounding head; a snowy day drifts it shut. With a knife, multi-tool or hatchet and a stick, whittle for an hour once an evening by the fire or lamp: a small lift that fades, counted as company against the long nights. Evening by evening you make a little figure, a spoon, a cup and game pieces; they sit in your shelter and show on the end card. Once the figure is done, isolation wears 10% less and you can talk the day over with it.
 - **Food from the country** (`src/sim/country.ts`): render fat into tallow at the fire (keeps, and doesn't draw the bear); pound 1,000 of jerky and 1,000 of tallow into pemmican; a stone-and-moss fat lamp lights your shelter for an evening (it counts as light for the long nights, and warms a debris hut a little). Three days of nearly one kind of food and meals of it cost a little morale; something different lifts you once a day. Every drop point has a beaver lodge 10-26 tiles away (snare wire on the run, checked twice a day, or the bow at dawn or dusk in open water; three beavers per colony). In the first 12 days a birch-bark call (needs a bow) can bring a bull at dawn or dusk, now and then an angry one. Between days 28 and 37 ravens mark a moose the wolves pulled down about 15 tiles from your drop point: cut frozen meat from it in daylight before they finish it.
@@ -90,7 +92,7 @@ Like the mode, the twist comes only from the challenge row (`withMode`, the repl
 
 - Backend: [Supabase](https://supabase.com) with anonymous sign-ins. The project URL and publishable key are in `src/net/config.ts` (both are public by design).
 - Database changes are Supabase CLI migrations in `supabase/migrations/` (timestamped, applied in order). Every file is safe to run more than once.
-- Deploying them: the Supabase GitHub integration is connected to this repository and applies any new migration to the live database when it lands on `main`. So a migration is pushed only once the owner has approved it. Migrations that were run by hand in the SQL editor before that are listed in `supabase/applied-by-hand.txt`. (The **Database** workflow in `.github/workflows/db.yml` can do the same with `supabase db push`, but it skips itself without the `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD` secrets, which aren't set.)
+- Deploying them: the Supabase GitHub integration is connected to this repository and applies any new migration to the live database when it lands on `main`. So a migration is pushed only once the owner has approved it. Migrations that were run by hand in the SQL editor before that are listed in `supabase/applied-by-hand.txt`.
 - Setting up a new Supabase project: run the migrations in order (with the CLI, or by pasting each file into the SQL editor), and turn on anonymous sign-ins (Authentication > Sign In / Providers).
 - Watching: each game posts a short note when a day ends. Anyone who can see the standings sees the latest notes from everyone still out there (by drop point in blind challenges until there's a winner).
 - End card: the end screen draws a shareable portrait image of the run (phones get the share sheet; elsewhere it downloads).

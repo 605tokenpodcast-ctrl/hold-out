@@ -3,7 +3,7 @@
 The same game as Hold Out, played from behind the survivor's shoulder in a 3D forest. It has no rules of its
 own: the rules (`../src/sim`), the menus and sounds (`../src/ui`), online play (`../src/net`) and the timing of
 visits, sightings and tracks (Phaser-free parts of `../src/game`) are the 2D game's files, imported as they are.
-Nothing outside this folder changes for it, and the two games keep separate saves.
+The two games keep separate saves.
 
     npm ci && npm ci --prefix 3d     # once, from the repository's root
     npm run dev --prefix 3d          # play it locally; add ?local=1 for a practice run with no network

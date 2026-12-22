@@ -167,7 +167,7 @@ function spruce(c: Ctx, v: number, snow: boolean, flag = false) {
   poly(c, [[lx, top - 2], [lx + 1, top + 2], [lx - 1, top + 2]], snow ? '#eef3f8' : '#204a33');
 }
 
-function birch(c: Ctx, v: number, look: 'summer' | 'autumn' | 'thin' | 'bare' | 'snow') {
+function birch(c: Ctx, v: number, look: 'autumn' | 'thin' | 'bare' | 'snow') {
   const r = rnd(31 + v * 13);
   const base = 34, cx = 11 + (v - 1) * 0.6;
   shadow(c, cx + 1.5, base - 1, 8, 2.8, 0.32);
@@ -202,7 +202,7 @@ function birch(c: Ctx, v: number, look: 'summer' | 'autumn' | 'thin' | 'bare' | 
     }
     return;
   }
-  const pal = look === 'autumn' ? ['#7a4512', '#c07a1c', '#e9b23c', '#f8dc74'] : ['#2f5a25', '#4f7f34', '#73a346', '#9cc666'];
+  const pal = ['#7a4512', '#c07a1c', '#e9b23c', '#f8dc74'];
   const ccx = cx + lean, ccy = 11;
   const blobs: [number, number, number][] = [];
   for (let k = 0; k < 10; k++) {
@@ -250,7 +250,7 @@ function deadfall(c: Ctx) {
   c.restore();
 }
 
-function bush(c: Ctx, look: 'summer' | 'autumn' | 'berries' | 'bare') {
+function bush(c: Ctx, look: 'autumn' | 'berries' | 'bare') {
   const r = rnd(5);
   shadow(c, 9.5, 14.6, 8, 2.3, 0.32);
   if (look === 'bare' || look === 'berries') {
@@ -270,7 +270,7 @@ function bush(c: Ctx, look: 'summer' | 'autumn' | 'berries' | 'bare') {
     }
     return;
   }
-  const leaf = look === 'autumn' ? ['#4a1a12', '#d0582a', '#7a2a18', '#f08a3c'] : ['#22391b', '#6f9a47', '#335227', '#9cc666'];
+  const leaf = ['#4a1a12', '#d0582a', '#7a2a18', '#f08a3c'];
   const blobs: [number, number, number][] = [[5, 10, 3.6], [9, 8, 4.4], [13, 10, 3.6], [7, 12, 3.4], [11.5, 12.3, 3.4]];
   for (const [x, y, rr] of blobs) circle(c, x + 0.6, y + 0.7, rr, leaf[0]);
   for (const [x, y, rr] of blobs) circle(c, x, y, rr * 0.93, radial(c, x, y, rr, leaf[1], leaf[2]));
@@ -1147,7 +1147,6 @@ export function makeSprites(scene: Phaser.Scene) {
     make(scene, `spruce_snow${v}`, 24, 40, (c) => spruce(c, v, true));
     make(scene, `spruce_flag${v}`, 24, 40, (c) => spruce(c, v, false, true));
     make(scene, `spruce_flag_snow${v}`, 24, 40, (c) => spruce(c, v, true, true));
-    make(scene, `birch${v}`, 22, 36, (c) => birch(c, v, 'summer'));
     make(scene, `birch_autumn${v}`, 22, 36, (c) => birch(c, v, 'autumn'));
     make(scene, `birch_bare${v}`, 22, 36, (c) => birch(c, v, 'bare'));
     make(scene, `birch_thin${v}`, 22, 36, (c) => birch(c, v, 'thin'));
@@ -1157,7 +1156,6 @@ export function makeSprites(scene: Phaser.Scene) {
   make(scene, 'stump', 18, 14, (c) => stump(c, false));
   make(scene, 'stump_snow', 18, 14, (c) => stump(c, true));
   make(scene, 'deadfall', 24, 14, deadfall);
-  make(scene, 'bush', 19, 16, (c) => bush(c, 'summer'));
   make(scene, 'bush_autumn', 19, 16, (c) => bush(c, 'autumn'));
   make(scene, 'bush_berries', 19, 16, (c) => bush(c, 'berries'));
   make(scene, 'bush_bare', 19, 16, (c) => bush(c, 'bare'));
@@ -1167,8 +1165,6 @@ export function makeSprites(scene: Phaser.Scene) {
   make(scene, 'cattail', 16, 19, (c) => cattails(c, false));
   make(scene, 'cattail_dead', 16, 19, (c) => cattails(c, true));
 
-  for (let f = 0; f < FLAME_FRAMES; f++) make(scene, `campfire${f}`, 20, 18, (c) => campfire(c, 'burn', f));
-  make(scene, 'campfire_coals', 20, 18, (c) => campfire(c, 'coals'));
   // #54: four flame sizes by fuel left (fire{tier}_{frame}), and coals cooling in four steps.
   // Taller canvas, ring 6 px lower, so a big fire's flames have room.
   for (let t = 0; t < FIRE_TIERS; t++) for (let f = 0; f < FLAME_FRAMES; f++) make(scene, `fire${t}_${f}`, 20, 24, (c) => campfire(c, 'burn', f, FIRE_SIZE[t as FireTier], 20));

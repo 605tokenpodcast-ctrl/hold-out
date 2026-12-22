@@ -33,7 +33,7 @@ export interface PersonState {
   rime?: number;
 }
 
-const HIP = 0.92, THIGH = 0.44, SHIN = 0.44, CHEST = 0.5, UPPER = 0.3, FORE = 0.27;
+const HIP = 0.92, THIGH = 0.44, CHEST = 0.5, UPPER = 0.3, FORE = 0.27;
 
 export class Person {
   readonly root = new THREE.Group();

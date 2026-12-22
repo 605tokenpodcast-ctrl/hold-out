@@ -15,8 +15,7 @@ export const START_MINUTE = 8 * 60; // Day 1, 8:00 AM
 export const STOMACH_MAX = 3500;
 export const KCAL_PER_LB = 3500;
 
-/** 'tapout' only appears in old saves: tapping out was removed. */
-export type ExitKind = 'tapout' | 'medical' | 'evac' | 'won';
+export type ExitKind = 'medical' | 'evac' | 'won';
 export interface Exit { kind: ExitKind; reason: string; minute: number }
 
 export interface Survivor {
@@ -147,7 +146,7 @@ export interface GameState {
   nextCheckinDay?: number;
   /** Minutes of lifted spirits after a big win; isolation bites less meanwhile. */
   resolveMin: number;
-  /** Map fog: one character per 4x4-tile chunk, '1' once seen. */
+  /** The ground you've seen: one character per 4x4-tile chunk, '1' once seen. Taps and walks only reach seen ground. */
   explored?: string;
   /** Days in a row of snow or blizzard (cabin fever). */
   stormDays?: number;

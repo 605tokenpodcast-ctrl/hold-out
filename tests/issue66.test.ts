@@ -1,6 +1,6 @@
 // #66 work you can watch, and #78 work you can hear. Looks and sound only.
 import { describe, it, expect } from 'vitest';
-import { workFor, chopVoice, POSES, POSE_FRAMES } from '../src/game/work-look';
+import { workFor, chopVoice, POSE_FRAMES } from '../src/game/work-look';
 import { playBot, STRATEGY_KITS } from './bot';
 import { Game } from '../src/sim/game';
 import { newGame } from '../src/sim/state';
@@ -25,7 +25,6 @@ describe('#66 work you can watch', () => {
     expect(workFor('check')?.pose).toBe('bend');
     for (const id of ['sleep', 'write', 'photo', 'cards', 'harmonica', 'hunt']) expect(workFor(id)).toBeNull();
     expect(workFor('study')?.pose).toBe('kneel'); // Dec 18: you kneel and feel the ground
-    for (const p of POSES) expect(typeof p).toBe('string');
     expect(POSE_FRAMES).toBe(4);
   });
 
