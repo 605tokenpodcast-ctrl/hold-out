@@ -37,7 +37,8 @@ import type { World } from './host';
 import { S, U, clamp, cutMid, ease, mix } from './kit';
 import { makeTextures, type Textures } from './paint';
 import { Land } from './land';
-import { Plants, REACH, isTree } from './plants';
+import { Plants, REACH, TURN, isTree } from './plants';
+import { BODY } from './figure';
 import { Sky } from './sky';
 import { Camp } from './camp';
 import { Animals, facing } from './animals';
@@ -162,12 +163,13 @@ export default class World3D implements World {
     if (this.puffs) this.puffs.px.value = this.sparks.px.value = px;
     this.room?.setPx(px);
     this.pxH = px;
+    BODY.simple = pace.level > 3;
     FUR.layers = [6, 5, 4, 3, 2, 0, 0][pace.level] ?? 0;
     const q = pace.step, small = Math.min(w, h) < 560, lit = q.shadows > 0 && !this.fast();
     // Switching shadows off or on rebuilds every shader, so it happens only when it's called for.
     if (this.renderer.shadowMap.enabled !== lit) this.renderer.shadowMap.enabled = lit;
     this.renderer.shadowMap.autoUpdate = false; this.renderer.shadowMap.needsUpdate = true;
-    if (this.plants) { this.plants.reach = Math.min(q.reach, small ? 54 : REACH.far, this.fast() ? 40 : 99); this.plants.full = q.near; this.plants.touch(); }
+    if (this.plants) { this.plants.reach = Math.min(q.reach, small ? 54 : REACH.far, this.fast() ? 40 : 99); this.plants.full = q.near; this.plants.fine = q.fine; this.plants.touch(); }
     this.mirror?.resize(w, h);
     if (this.sky) { const s = Math.min(w, h) < 560 ? 1536 : 2048; if (this.sky.sun.shadow.mapSize.x !== s) { this.sky.sun.shadow.mapSize.set(s, s); this.sky.sun.shadow.map?.dispose(); this.sky.sun.shadow.map = null; } }
   }
@@ -830,7 +832,11 @@ export default class World3D implements World {
     }
     const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol); wu.uMoonK.value = this.sky.moonSheen;
     this.plants.bake(r);
-    this.plants.update(this.me.x / S, this.me.z / S, this.cam.yaw, dt);
+    // What the camera takes in to each side, with room to turn before it's worked out again; and as much again round its feet as it stands high.
+    const half = Math.atan(Math.tan(C.fov * Math.PI / 360) * C.aspect) + TURN + 0.05, wide = !!this.pick || this.cam.ride > 0.01 || half > 1.45, tan = wide ? 99 : Math.tan(half);
+    const up = Math.max(0, C.position.y - this.me.y) / S, q = pace.step;
+    this.plants.update(this.me.x / S, this.me.z / S, this.cam.yaw, dt, { x: C.position.x / S, y: C.position.z / S, tan, pad: wide ? 99 : 1 + up * Math.min(tan, 2.5), shade: r.shadowMap.enabled ? (q.shadows === 2 ? 15 : 11) : 0 });
+    this.land.detail(C.position.x, C.position.z, this.sky.fog.far);
     this.camp.animate(dt, dark, this.puffs, this.sparks);
     this.animals.update(dt, dark, this.busy);
     this.tracks.update(dt);
@@ -849,8 +855,23 @@ export default class World3D implements World {
       this.ready = true;
       const lamps = this.lamps(), was = lamps[0].visible;
       for (const on of [!was, was]) { for (const l of lamps) l.visible = on; r.compile(this.scene, C); }
+      if (pace.fresh) { pace.guess(this.timeFrame()); return; } // the step may have changed: the next frame draws it
     }
     r.render(this.scene, C);
+  }
+
+  /** How long the whole picture takes to draw, in milliseconds: the best of a few, waiting each time till it's really done. */
+  private timeFrame(): number {
+    const r = this.renderer, gl = r.getContext(), px = new Uint8Array(4);
+    let best = 1e9;
+    for (let i = 0; i < 5; i++) {
+      const t = performance.now();
+      r.shadowMap.needsUpdate = pace.step.shadows > 0; r.render(this.scene, this.camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      const ms = performance.now() - t;
+      if (i) best = Math.min(best, ms);
+      if (ms > 400) break; // no graphics chip to speak of: no need to go on
+    }
+    return Math.min(best, 1000);
   }
 
   /** The camera: behind and above you, never under the ground; or out wide to take in the ride. */

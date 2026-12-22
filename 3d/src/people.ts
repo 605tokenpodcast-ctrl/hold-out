@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import type { BodyLook, BodyMotion } from '../../src/game/body';
 import { POSE_FRAMES, type Pose } from '../../src/game/work-look';
-import { BONE, BONES, GRIP, HAND, makeBody, toolShape, type Body } from './figure';
+import { BONE, BONES, GRIP, HAND, bodyShape, makeBody, toolShape, type Body } from './figure';
 import { Build, clamp, mix } from './kit';
 
 type V = [number, number, number];
@@ -308,7 +308,7 @@ export class Person {
       if (b.parent < 0) { bones[i].position.copy(P[i]); bones[i].quaternion.copy(Q[i]); } else bones[i].quaternion.copy(_q.copy(Q[b.parent]).invert()).multiply(Q[i]);
       if (i === B.pack) bones[i].position.y = b.at.y - BONES[b.parent].at.y + clamp((W.y - drive) * 0.35, -0.018, 0.018);
     });
-    const m = this.body.mesh, a = this.lie * 1.5; m.position.y = this.lie * 0.16; m.rotation.x = a;
+    const m = this.body.mesh, a = this.lie * 1.5; m.geometry = bodyShape(this.kind); m.position.y = this.lie * 0.16; m.rotation.x = a;
   }
 
   /** A shiver's shake just now (standing in the cold), about -1..1. */

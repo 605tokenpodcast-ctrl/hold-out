@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import packed from './art/figure.bin?inline';
 import { patch } from './kit';
+import { lods } from './lods';
 import { fabric } from './paint';
 
 type V = [number, number, number];
@@ -43,7 +44,10 @@ const STUFF: Record<string, Stuff> = {
 };
 const WEAVES = ['coat', 'twill', 'knit', 'hide'];
 
-const shapes = new Map<string, THREE.BufferGeometry>();
+const shapes = new Map<string, THREE.BufferGeometry>(), lows = new Map<string, THREE.BufferGeometry>();
+/** Whether bodies are drawn with fewer triangles; the pace steps turn it on. */
+export const BODY = { simple: false };
+export function bodyShape(kind: 'you' | 'medic'): THREE.BufferGeometry { const g = shape(kind); return BODY.simple ? lows.get(kind)! : g; }
 /** The shape and its colours for you or a medic; made once and kept. */
 function shape(kind: 'you' | 'medic'): THREE.BufferGeometry {
   let g = shapes.get(kind);
@@ -65,6 +69,11 @@ function shape(kind: 'you' | 'medic'): THREE.BufferGeometry {
   const ix = new Uint16Array(both + own.length); ix.set(B.index.subarray(0, both)); ix.set(own, both);
   g.setIndex(new THREE.BufferAttribute(ix, 1));
   shapes.set(kind, g);
+  // The same corners with a third of the triangles, for devices that need it.
+  const L = lods().figure, few = L[kind === 'you' ? 1 : 2], lx = new Uint16Array(L[0].length + few.length); lx.set(L[0]); lx.set(few, L[0].length);
+  const low = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(g.attributes)) low.setAttribute(name, a);
+  low.setIndex(new THREE.BufferAttribute(lx, 1)); lows.set(kind, low);
   return g;
 }
 

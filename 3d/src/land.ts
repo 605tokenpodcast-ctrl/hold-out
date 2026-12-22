@@ -10,6 +10,8 @@ import { S, U, patch, clamp, ease, mix } from './kit';
 import type { Textures } from './paint';
 
 const CHUNK = 16;
+/** The ground is drawn after what stands on it, so what's hidden costs nothing. */
+const GROUND = 5;
 
 export const isLake = (t: number) => t === Tile.Water || t === Tile.Deep;
 
@@ -113,6 +115,8 @@ export class Land {
   readonly relief: Relief;
   readonly ground: THREE.MeshLambertMaterial;
   private chunks: THREE.Mesh[] = [];
+  /** The same chunk with a sixteenth of the triangles, for ground deep in the haze. */
+  private coarse: THREE.BufferGeometry[] = []; private fine: THREE.BufferGeometry[] = [];
   private marks: THREE.DataTexture;
   private seasonNow = -1;
   readonly water: THREE.Mesh;
@@ -326,8 +330,12 @@ export class Land {
       g.setAttribute('cover', new THREE.BufferAttribute(new Float32Array(m * m * 4), 4));
       g.setIndex(idx);
       const mesh = new THREE.Mesh(g, this.ground);
-      mesh.receiveShadow = true;
+      mesh.receiveShadow = true; mesh.renderOrder = GROUND;
       mesh.userData = { cx, cy };
+      const far = new THREE.BufferGeometry(), fx: number[] = [], q = 4;
+      for (const [k, a] of Object.entries(g.attributes)) far.setAttribute(k, a);
+      for (let j = 0; j < m - 1; j += q) for (let i = 0; i < m - 1; i += q) { const a = j * m + i; fx.push(a, a + m * q, a + q, a + q, a + m * q, a + m * q + q); }
+      far.setIndex(fx); this.fine.push(g); this.coarse.push(far);
       this.chunks.push(mesh); this.group.add(mesh);
     }
   }
@@ -356,7 +364,17 @@ export class Land {
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setAttribute('cover', new THREE.Float32BufferAttribute(col.flatMap((_, i) => (i % 3 ? [] : [1, 0, 0, 0])), 4));
     g.setIndex(idx); g.computeVertexNormals();
-    this.group.add(new THREE.Mesh(g, this.ground));
+    const skirt = new THREE.Mesh(g, this.ground); skirt.renderOrder = GROUND;
+    this.group.add(skirt);
+  }
+
+  /** Ground whose every point lies further than `far` metres from here is drawn coarsely: it's all but one colour there. */
+  detail(x: number, z: number, far: number) {
+    const size = CHUNK * S;
+    this.chunks.forEach((c, i) => {
+      const { cx, cy } = c.userData as { cx: number; cy: number }, dx = Math.max(cx * S - x, 0, x - cx * S - size), dz = Math.max(cy * S - z, 0, z - cy * S - size);
+      c.geometry = Math.hypot(dx, dz) > far ? this.coarse[i] : this.fine[i];
+    });
   }
 
   /** Height of the land past the edge of the map (as buildSkirt lays it), at a point in tiles. */
@@ -418,6 +436,7 @@ export class Land {
 
   dispose() {
     this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
+    for (const g of [...this.fine, ...this.coarse]) g.dispose();
     this.marks.dispose(); this.wu.uDepth.value?.dispose(); this.ground.dispose();
   }
 }

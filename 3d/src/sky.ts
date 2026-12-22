@@ -31,6 +31,42 @@ export function airNow(g: Game): Air {
   return { grey: mix(p.grey, q.grey, b.t), white: mix(p.white, q.white, b.t), see: mix(p.see, q.see, b.t), snow: mix(p.snow, q.snow, b.t), rain: mix(p.rain, q.rain, b.t), wind: mix(p.wind, q.wind, b.t) };
 }
 
+/** The sky shader's own noise, for what's worked out once instead of at every point of every frame. */
+const fr = (v: number) => v - Math.floor(v);
+const h2 = (x: number, y: number) => { let a = fr(x * 123.34), b = fr(y * 456.21); const d = a * (a + 45.32) + b * (b + 45.32); a += d; b += d; return fr(a * b); };
+const n2 = (x: number, y: number) => { const i = Math.floor(x), j = Math.floor(y), u = ease(0, 1, x - i), v = ease(0, 1, y - j); return mix(mix(h2(i, j), h2(i + 1, j), u), mix(h2(i, j + 1), h2(i + 1, j + 1), u), v); };
+function picture(data: Uint16Array<ArrayBuffer>, w: number, h: number, format: THREE.PixelFormat): THREE.DataTexture {
+  const t = new THREE.DataTexture(data, w, h, format, THREE.HalfFloatType);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+  return t;
+}
+/** Three layers of soft noise that repeat every 32 steps, for the clouds and the northern lights. */
+function noisePicture(): THREE.DataTexture {
+  const n = 512, out = new Float32Array(n * n);
+  for (const [cells, k] of [[32, 0.5], [64, 0.25], [128, 0.125]]) {
+    const size = n / cells, grid = new Float32Array(cells * cells);
+    for (let j = 0; j < cells; j++) for (let i = 0; i < cells; i++) grid[j * cells + i] = h2(i + cells, j + 3);
+    for (let y = 0; y < n; y++) {
+      const j = Math.floor(y / size), v = ease(0, 1, y / size - j), a = j * cells, b = (j + 1) % cells * cells;
+      for (let x = 0; x < n; x++) { const i = Math.floor(x / size), e = (i + 1) % cells, u = ease(0, 1, x / size - i); out[y * n + x] += k * mix(mix(grid[a + i], grid[a + e], u), mix(grid[b + i], grid[b + e], u), v); }
+    }
+  }
+  return picture(Uint16Array.from(out, (v) => THREE.DataUtils.toHalfFloat(v)), n, n, THREE.RedFormat);
+}
+/** How high each of the three far ridges stands, all the way round. */
+function ridgePicture(): THREE.DataTexture {
+  const n = 4096, out = new Uint16Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const a = (i + 0.5) / n * Math.PI * 2, x = Math.cos(a), y = Math.sin(a);
+    for (let k = 0; k < 3; k++) {
+      let s = 0, amp = 0.5, px = x * (2.3 + k * 0.7) + 7 * k + 3, py = y * (2.3 + k * 0.7) + 7 * k + 3;
+      for (let o = 0; o < 5; o++) { s += amp * n2(px, py); px = px * 2.03 + 17.1; py = py * 2.03 + 17.1; amp /= 2; }
+      out[i * 4 + k] = THREE.DataUtils.toHalfFloat(0.012 + 0.046 * k + (0.05 + 0.055 * k) * s + 0.01 * n2(x * (26 - 6 * k) + k * 9, y * (26 - 6 * k) + k * 9) + (k ? 0 : 0.006 * n2(x * 150, y * 150)));
+    }
+  }
+  return picture(out, n, 1, THREE.RGBAFormat);
+}
+
 const FLAKES = 5200, DROPS = 1500, BOX = 26, DRIFT = 700, DBOX = 22;
 
 export class Sky {
@@ -54,7 +90,7 @@ export class Sky {
   private du = {
     uTime: U.time, zen: { value: new THREE.Vector3() }, hor: { value: new THREE.Vector3() }, glow: { value: new THREE.Vector3() }, glowK: { value: 0 },
     sunDir: { value: new THREE.Vector3(0, -1, 0) }, sunK: { value: 0 }, moonDir: { value: new THREE.Vector3(0, -1, 0) }, moonAge: { value: 0 }, moonK: { value: 0 },
-    stars: { value: 0 }, aurora: { value: 0 }, cloud: { value: 0 }, cloudCol: { value: new THREE.Vector3() }, halo: { value: 0 }, wind: { value: 0 }, haze: U.glow, hazeK: U.glowK, hills: { value: 1 }, white: { value: 0 },
+    stars: { value: 0 }, aurora: { value: 0 }, cloud: { value: 0 }, cloudCol: { value: new THREE.Vector3() }, halo: { value: 0 }, wind: { value: 0 }, haze: U.glow, hazeK: U.glowK, hills: { value: 1 }, white: { value: 0 }, fog3: { value: null as THREE.Texture | null }, ridges: { value: null as THREE.Texture | null },
   };
   private pu = {
     uTime: U.time, eye: U.eye, amount: { value: 0 }, blow: { value: new THREE.Vector3() }, col: { value: new THREE.Vector3(1, 1, 1) }, size: { value: 1 }, drift: { value: new THREE.Vector3() },
@@ -64,6 +100,7 @@ export class Sky {
   moonSheen = 0;
 
   constructor(private g: Game) {
+    this.du.fog3.value = noisePicture(); this.du.ridges.value = ridgePicture();
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(900, 40, 24), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: this.du,
       vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = (projectionMatrix * modelViewMatrix * vec4(position, 1.0)).xyww; }', // as far as can be, and drawn last: only where nothing stands before it
@@ -72,7 +109,9 @@ export class Sky {
         uniform vec3 zen, hor, glow, sunDir, moonDir, cloudCol, haze;
         float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-        float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * n2(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
+        // Five layers of noise out of a picture of three.
+        uniform sampler2D fog3, ridges;
+        float fbm(vec2 p) { return texture2D(fog3, p / 32.0).r + texture2D(fog3, p * 0.2505 + 0.37).r * 0.125; }
         void main() {
           vec3 v = normalize(d); float up = max(v.y, 0.0);
           vec3 c = mix(hor, zen, pow(smoothstep(0.0, 0.75, up + 0.02), 0.62));
@@ -94,7 +133,7 @@ export class Sky {
             c += aurora * band * ray * mix(vec3(0.10, 0.85, 0.42), vec3(0.48, 0.22, 0.70), smoothstep(0.35, 0.9, up)) * smoothstep(0.02, 0.2, up);
           }
           float cl = 0.0;
-          if (cloud > 0.01) {
+          if (cloud > 0.01 && up > 0.0) {
             vec2 p = v.xz / (0.12 + up) * 0.75 + vec2(uTime * (0.004 + 0.02 * wind), 0.0);
             float f = fbm(p);
             cl = smoothstep(0.78 - cloud * 0.62, 1.02 - cloud * 0.5, f) * smoothstep(0.0, 0.16, up);
@@ -102,7 +141,7 @@ export class Sky {
             c = mix(c, cc + glow * glowK * 0.25 * side, cl * 0.92);
           }
           c += vec3(1.0, 0.93, 0.78) * sunK * (smoothstep(0.99955, 0.9998, s) * 1.6 + pow(s, 900.0) * 0.6 + pow(s, 40.0) * 0.16) * (1.0 - cl * 0.85);
-          c += vec3(1.0, 0.95, 0.85) * halo * sunK * 0.4 * exp(-pow((acos(min(s, 1.0)) - 0.384) * 40.0, 2.0));
+          if (halo > 0.01) c += vec3(1.0, 0.95, 0.85) * halo * sunK * 0.4 * exp(-pow((acos(min(s, 1.0)) - 0.384) * 40.0, 2.0));
           float m = dot(v, moonDir);
           if (moonK > 0.01 && m > 0.9) {
             vec3 mx = normalize(cross(moonDir, vec3(0.0, 1.0, 0.0))), my = cross(mx, moonDir);
@@ -117,12 +156,13 @@ export class Sky {
           float hz = pow(s, 5.0) * hazeK * exp(-up * 6.0);
           // Ridge behind ridge of forested hills, each paler than the one before it.
           if (hills > 0.01 && v.y < 0.3) {
-            vec2 dir = normalize(v.xz);
+            vec2 dir = normalize(v.xz); vec3 tops = texture2D(ridges, vec2(atan(dir.y, dir.x) / 6.2831853, 0.5)).rgb;
             for (int i = 2; i >= 0; i--) {
-              float k = float(i), r = 0.012 + 0.046 * k + (0.05 + 0.055 * k) * fbm(dir * (2.3 + k * 0.7) + 7.0 * k + 3.0) + 0.010 * n2(dir * (26.0 - 6.0 * k) + k * 9.0) + (i == 0 ? 0.006 * n2(dir * 150.0) : 0.0);
+              float k = float(i), r = i == 0 ? tops.x : i == 1 ? tops.y : tops.z;
+              if (v.y > r + 0.0016) continue;
               float in_ = smoothstep(0.0016, -0.0016, v.y - r);
               vec3 hill = mix(hor * vec3(0.34, 0.44, 0.46), hor * vec3(0.62, 0.71, 0.80), k * 0.5);
-              hill = mix(hill, hor * 1.02, white * (0.25 + 0.4 * smoothstep(r - 0.09, r, v.y)) * (0.6 + 0.4 * n2(dir * 60.0 + v.y * 90.0)));
+              hill = white < 0.01 ? hill : mix(hill, hor * 1.02, white * (0.25 + 0.4 * smoothstep(r - 0.09, r, v.y)) * (0.6 + 0.4 * n2(dir * 60.0 + v.y * 90.0)));
               hill = mix(hill, hor, (0.2 + 0.2 * k) + 0.18 * smoothstep(0.06, 0.0, v.y));
               c = mix(c, hill, in_ * hills);
             }
@@ -303,6 +343,6 @@ export class Sky {
 
   dispose() {
     for (const o of [this.dome, this.flakes, this.drops, this.drifting]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
-    this.sun.dispose();
+    this.sun.dispose(); this.du.fog3.value?.dispose(); this.du.ridges.value?.dispose();
   }
 }
