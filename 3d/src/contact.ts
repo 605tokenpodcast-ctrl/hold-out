@@ -13,35 +13,40 @@ export const LIFT = 0.55;
 /** How dark a patch is with its owner `up` metres off the ground. */
 export const pressed = (p: Patch) => p.dark * Math.max(0, 1 - Math.max(0, p.up ?? 0) / LIFT);
 
-/** Patches laid over the ground, each a grid of `cells` squares a side that follows it. */
+/** Metres between the corners of the ground's triangles (land.ts, buildGround). */
+const CELL = S / 2;
+/** Patches laid over the ground, cut from the very triangles it's drawn with, so neither can poke through the other. */
 class Sheet {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private pos: THREE.BufferAttribute; private at: THREE.BufferAttribute; private n = 0;
-  constructor(mat: THREE.ShaderMaterial, private max: number, private cells: number) {
-    const k = cells + 1, g = new THREE.BufferGeometry(), index: number[] = [];
-    this.pos = new THREE.BufferAttribute(new Float32Array(max * k * k * 3), 3); this.at = new THREE.BufferAttribute(new Float32Array(max * k * k * 4), 4);
+  constructor(mat: THREE.ShaderMaterial, private max: number) {
+    const g = new THREE.BufferGeometry();
+    this.pos = new THREE.BufferAttribute(new Float32Array(max * 18), 3); this.at = new THREE.BufferAttribute(new Float32Array(max * 18), 3);
     for (const a of [this.pos, this.at]) a.setUsage(THREE.DynamicDrawUsage);
-    for (let p = 0; p < max; p++) for (let i = 0; i < cells; i++) for (let j = 0; j < cells; j++) { const a = p * k * k + i * k + j; index.push(a, a + 1, a + k, a + 1, a + k + 1, a + k); }
-    g.setAttribute('position', this.pos); g.setAttribute('at', this.at); g.setIndex(index);
+    g.setAttribute('position', this.pos); g.setAttribute('at', this.at);
     this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 1;
   }
   clear() { this.n = 0; }
   add(p: Patch, floor: (x: number, z: number) => number) {
-    const dark = pressed(p), k = this.cells + 1;
-    if (dark < 0.02 || this.n >= this.max) return;
-    const P = this.pos.array as Float32Array, A = this.at.array as Float32Array, c = Math.cos(p.turn), s = Math.sin(p.turn);
-    let o = this.n++ * k * k * 3, e = o / 3 * 4;
-    for (let i = 0; i < k; i++) for (let j = 0; j < k; j++, o += 3, e += 4) {
-      const u = i / this.cells * 2 - 1, v = j / this.cells * 2 - 1, a = u * p.wide, b = v * p.long, x = p.x + a * c + b * s, z = p.z - a * s + b * c;
-      P[o] = x; P[o + 1] = floor(x, z) + 0.015; P[o + 2] = z; A[e] = u; A[e + 1] = v; A[e + 2] = dark; A[e + 3] = Math.min(p.long, p.wide) * 0.28;
+    const dark = pressed(p);
+    if (dark < 0.02) return;
+    const P = this.pos.array as Float32Array, A = this.at.array as Float32Array, c = Math.cos(p.turn), s = Math.sin(p.turn), rx = Math.hypot(p.wide * c, p.long * s), rz = Math.hypot(p.wide * s, p.long * c);
+    for (let j = Math.floor((p.z - rz) / CELL); j * CELL < p.z + rz; j++) for (let i = Math.floor((p.x - rx) / CELL); i * CELL < p.x + rx; i++) {
+      if (this.n >= this.max) return;
+      let o = this.n++ * 18;
+      for (const [a, b] of CORNERS) {
+        const x = (i + a) * CELL, z = (j + b) * CELL, dx = x - p.x, dz = z - p.z;
+        P[o] = x; P[o + 1] = floor(x, z) + 0.01; P[o + 2] = z; A[o] = (dx * c - dz * s) / p.wide; A[o + 1] = (dx * s + dz * c) / p.long; A[o + 2] = dark; o += 3;
+      }
     }
   }
   done() {
-    const k = this.cells + 1, g = this.mesh.geometry;
-    g.setDrawRange(0, this.n * this.cells * this.cells * 6); this.mesh.visible = this.n > 0;
-    for (const a of [this.pos, this.at]) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * k * k * a.itemSize); a.needsUpdate = true; }
+    this.mesh.geometry.setDrawRange(0, this.n * 6); this.mesh.visible = this.n > 0;
+    for (const a of [this.pos, this.at]) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * 18); a.needsUpdate = true; }
   }
 }
+/** The corners of a cell's two triangles, split the way the ground's are. */
+const CORNERS = [[0, 0], [0, 1], [1, 0], [1, 0], [0, 1], [1, 1]];
 
 export class Contact {
   readonly group = new THREE.Group();
@@ -54,14 +59,12 @@ export class Contact {
     this.mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, uniforms: { fogR: { value: new THREE.Vector2(10, 200) }, uEye: U.eye, uMe: U.me, uCut: U.cut },
-      // The ground between a patch's corners can stand a little proud of it and would cut it off in a straight line, so it's
-      // measured as if it lay somewhat nearer the eye (`at.w`, by its size).
-      vertexShader: 'attribute vec4 at; varying vec3 q; varying vec3 w; varying float z; void main() { q = at.xyz; w = position; vec4 v = viewMatrix * vec4(position, 1.0); z = -v.z; gl_Position = projectionMatrix * v; vec4 n = projectionMatrix * vec4(v.xyz * (1.0 - min(0.5, at.w / length(v.xyz))), 1.0); gl_Position.z = n.z / n.w * gl_Position.w; }',
+      vertexShader: 'attribute vec3 at; varying vec3 q; varying vec3 w; varying float z; void main() { q = at; w = position; vec4 v = viewMatrix * vec4(position, 1.0); z = -v.z; gl_Position = projectionMatrix * v; }',
       // What the camera looks through fades out (#138), and its shade goes with it.
       // Darkest under the thing and gone well before the edge; blue-brown rather than black, as shade is.
       fragmentShader: 'varying vec3 q; varying vec3 w; varying float z; uniform vec2 fogR; uniform vec3 uEye, uMe; uniform float uCut; void main() { vec3 p = w + vec3(0.0, 0.5, 0.0), r = uMe - uEye; float t = clamp(dot(p - uEye, r) / dot(r, r), 0.0, 1.0), way = t < 0.9 ? smoothstep(' + CUT.wide.path[0].toFixed(2) + ', ' + CUT.wide.path[1].toFixed(2) + ', distance(p, uEye + r * t)) : 1.0; way = mix(1.0, min(way, smoothstep(' + CUT.wide.eye[0].toFixed(2) + ', ' + CUT.wide.eye[1].toFixed(2) + ', distance(p, uEye))), step(0.5, uCut)); float d = 1.0 - min(1.0, length(q.xy)), k = way * q.z * d * d * (3.0 - 2.0 * d) * (1.0 - smoothstep(fogR.x, fogR.y, z)) * smoothstep(46.0, 30.0, z); gl_FragColor = vec4(1.0 - k * vec3(1.0, 0.97, 0.9), 1.0); }',
     });
-    this.still = new Sheet(this.mat, 260, 6); this.moving = new Sheet(this.mat, 24, 2);
+    this.still = new Sheet(this.mat, 3000); this.moving = new Sheet(this.mat, 240);
     this.group.add(this.still.mesh, this.moving.mesh);
   }
   /** What stands still: asked for again only when `key` changes. */
