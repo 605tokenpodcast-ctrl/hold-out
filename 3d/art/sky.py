@@ -1,11 +1,16 @@
-"""Makes the pictures of lake ice and wind-blown snow (../src/art/ice.webp, snow.webp) and the star list (../src/art/stars.bin). Needs Pillow, numpy and scipy.
+"""Makes the pictures of lake ice and wind-blown snow (../src/art/ice.webp, snow.webp), the mountains round the lake
+(range.webp) and the star list (../src/art/stars.bin). Needs Pillow, numpy and scipy, and rasterio for the mountains.
 
     python3 art/sky.py ice
     python3 art/sky.py stars <stars.6.json from the npm package d3-celestial 0.7.35>
+    python3 art/sky.py range <folder with USGS_1_n61w155.tif, n61w154, n60w155 and n60w154>
 
-Both tile. ice.webp: white fractures (red), frozen-in bubbles and frost (green). snow.webp: how high wind-blown
+Ice and snow tile. ice.webp: white fractures (red), frozen-in bubbles and frost (green). snow.webp: how high wind-blown
 snow lies (grey: long drifts with a steep lee side, the wind from the right), and its fine grain in alpha. They're
 apart because WebP smears sharp lines in one colour into the others, and light falling on the drifts shows it.
+range.webp is the view all the way round from the shore of Lake Clark, Alaska, turned half about so the high peaks
+stand to the north where the sun lights them. Five grey bands, one above another for the same reason: which way each
+slope faces (east, then south), its height above the lake, how far off it is, and what's sky.
 stars.bin has six bytes a star, brightest first: right ascension (u16, a full turn), declination (i16, a
 quarter turn either way), magnitude (u8, (v + 2) * 28) and colour (u8, (B-V + 0.5) * 90).
 """
@@ -100,5 +105,41 @@ def stars(path):
     print(f, len(rows), 'stars')
 
 
+# The mountains: degrees north and east of the viewer, picture size, the sine of its top edge's angle, how much taller than life.
+LAT, LON, RW, RH, TOP, TALLER = 60.195, -154.36, 2048, 176, 0.24, 1.25
+
+
+def mountains(folder):
+    import rasterio
+    land = np.zeros((7212, 7212), np.float32)  # one point a second of arc, from 61 N 155 W
+    for name, r, c in (('n61w155', 0, 0), ('n61w154', 0, 3600), ('n60w155', 3600, 0), ('n60w154', 3600, 3600)):
+        with rasterio.open(os.path.join(folder, f'USGS_1_{name}.tif')) as d: land[r:r + 3612, c:c + 3612] = np.maximum(d.read(1), 0)
+    y0, x0 = (61.001666667 - LAT) * 3600, (LON + 155.001666667) * 3600
+    my, mx = 30.87, 30.87 * math.cos(math.radians(LAT))
+    a = (np.arange(RW) + 0.5) / RW * 2 * np.pi + np.pi
+    r = [1200.0]
+    while r[-1] < 46000: r.append(r[-1] * 1.0018 + 3)
+    r = np.array(r)[:, None]
+    at = [y0 + r * np.sin(a) / my, x0 + r * np.cos(a) / mx]
+    look = lambda m: ndimage.map_coordinates(m, at, order=1, mode='nearest')
+    lake = land[int(y0), int(x0)]
+    high = look(land) - lake
+    top = np.maximum.accumulate(np.sin(np.arctan((high - 2 - r * r / 14.8e6) * TALLER / r)), 0)  # the earth curves away
+    gy, gx = np.gradient(land)
+    east, south = -look(gx) / mx * TALLER, -look(gy) / my * TALLER
+    n = 1 / np.sqrt(1 + east ** 2 + south ** 2)
+    edge = (np.arange(RH)[::-1] + 0.5) / RH * TOP
+    hit = np.stack([np.searchsorted(top[:, i], np.minimum(edge, top[-1, i])) for i in range(RW)], 1)  # above the skyline, the skyline's own
+    pick = lambda m: np.take_along_axis(m, hit, 0)
+    rng = np.random.default_rng(6)
+    ragged = ndimage.gaussian_filter(rng.standard_normal((RH, RW)), (0.8, 1.1), mode='wrap')  # so the tree line and snow line aren't ruled
+    bands = [128 - 127 * pick(east * n), 128 - 127 * pick(south * n), (pick(high) + ragged / ragged.std() * 45) / 1500 * 255,
+             np.sqrt(np.broadcast_to(r, high.shape)[hit, 0] / 46000) * 255, np.clip((edge[:, None] - top[-1]) / TOP * RH + 0.5, 0, 1) * 255]
+    f = os.path.join(OUT, 'range.webp')
+    Image.fromarray(np.clip(np.vstack(bands) + 0.5, 0, 255).astype(np.uint8)).save(f, quality=62, method=6)
+    print(f, os.path.getsize(f) // 1024, 'KB')
+
+
 if sys.argv[1] == 'ice': ice()
+elif sys.argv[1] == 'range': mountains(sys.argv[2])
 else: stars(sys.argv[2])

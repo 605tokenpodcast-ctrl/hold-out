@@ -43,8 +43,14 @@ function madeUp(): Star[] {
 type Uniforms = Record<string, THREE.IUniform>;
 /** What the dome's shader and these share: where the hills' tops are, and how thick the cloud is somewhere. */
 const COVER = `
-  uniform sampler2D ridges, fog3; uniform float uTime, wind, cloud;
-  float ridge(vec3 v) { vec2 d = normalize(v.xz + 1e-5); vec3 t = texture2D(ridges, vec2(atan(d.y, d.x) / 6.2831853, 0.5)).rgb; return max(t.x, max(t.y, t.z)); }`;
+  uniform sampler2D ridges, fog3; uniform float uTime, wind, cloud, veil;
+  float ridge(vec3 v) { vec2 d = normalize(v.xz + 1e-5); vec2 t = texture2D(ridges, vec2(atan(d.y, d.x) / 6.2831853, 0.5)).rg; return max(t.x, t.y); }
+  // The dome's own low clouds (sky.ts), and what's falling between.
+  float clear(vec3 v) {
+    vec2 p = v.xz / (0.12 + v.y) * 0.75 + vec2(uTime * (0.004 + 0.02 * wind), 0.0);
+    float f = texture2D(fog3, p / 32.0).r + texture2D(fog3, p * 0.2505 + 0.37).r * 0.125;
+    return (1.0 - 0.95 * smoothstep(0.78 - cloud * 0.62, 1.02 - cloud * 0.5, f)) * exp(-max(veil, 0.0) / max(v.y, 0.02));
+  }`;
 
 export class NightLights {
   readonly group = new THREE.Group();
@@ -70,9 +76,7 @@ export class NightLights {
         void main() {
           vec3 v = turn * position; float k = clamp((6.3 - look.w) / 7.0, 0.0, 1.0), a = 0.0;
           if (v.y > 0.02) {
-            vec2 p = v.xz / (0.12 + v.y) * 0.75 + vec2(uTime * (0.004 + 0.02 * wind), 0.0);
-            float f = texture2D(fog3, p / 32.0).r + texture2D(fog3, p * 0.2505 + 0.37).r * 0.125;
-            a = stars * smoothstep(0.02, 0.28, v.y) * smoothstep(-0.001, 0.003, v.y - ridge(v)) * (1.0 - 0.95 * smoothstep(0.78 - cloud * 0.62, 1.02 - cloud * 0.5, f));
+            a = stars * smoothstep(0.02, 0.28, v.y) * smoothstep(-0.001, 0.003, v.y - ridge(v)) * clear(v);
             a *= 1.0 - moonK * smoothstep(0.93, 0.9996, dot(v, moonDir));
             // The low ones flicker most.
             a *= 1.0 + 0.34 * (1.0 - 0.7 * v.y) * sin(uTime * (3.0 + fract(look.w * 7.7) * 5.0) + position.x * 900.0);
@@ -113,7 +117,7 @@ export class NightLights {
           vec3 c = mix(vec3(0.16, 0.95, 0.46), vec3(0.42, 0.22, 0.78), smoothstep(0.16, 0.62, q.y));
           c += vec3(0.75, 0.05, 0.40) * smoothstep(0.075, 0.02, y) * surge * r; // the pink hem of a strong one
           vec3 d = normalize(v);
-          gl_FragColor = vec4(c * glow * aurora * (1.0 - 0.22 * q.z) * smoothstep(-0.002, 0.004, d.y - ridge(d)), 1.0);
+          gl_FragColor = vec4(c * glow * aurora * (1.0 - 0.22 * q.z) * smoothstep(-0.002, 0.004, d.y - ridge(d)) * clear(d), 1.0);
         }`,
     }));
     for (const o of [this.points, this.curtains]) { o.frustumCulled = false; o.renderOrder = 11; }

@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { view } from '../../src/game/textures';
 import { pace } from './pace';
+import { U, plainly } from './kit';
 
 export interface World {
   init(data: unknown): void;
@@ -31,8 +32,11 @@ class Game {
     document.getElementById(cfg.parent)!.appendChild(this.canvas);
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    const gl = this.renderer.getContext(); U.soft.value = gl.getParameter(gl.SAMPLES) >= 4 ? 1 : 0;
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    const shade = this.renderer.shadowMap as unknown as { render(...a: unknown[]): void }, cast = shade.render;
+    shade.render = (...a) => plainly(() => cast.apply(shade, a));
     this.fit();
     pace.changed = () => { this.fit(); this.world?.resize(window.innerWidth, window.innerHeight); };
   }
