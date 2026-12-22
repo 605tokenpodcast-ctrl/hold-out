@@ -141,6 +141,13 @@ const COL = {
 /** Which of the four painted covers a tile wears: litter, turf, stone, gravel. */
 const COVER: Record<number, 0 | 1 | 2 | 3> = { [Tile.Forest]: 0, [Tile.Meadow]: 1, [Tile.Bog]: 1, [Tile.Rock]: 2, [Tile.Sand]: 3, [Tile.Water]: 3, [Tile.Deep]: 3, [Tile.Creek]: 3 };
 
+/** Snow snaking low over the surface before the wind (it blows from the east), in long ribbons that part and join. */
+const BLOW = `
+  float blown(vec2 p) {
+    float s = texture2D(uDrift, vec2(p.x * 0.011 + uTime * 0.066, p.y * 0.052)).r, f = texture2D(uDrift, vec2(p.x * 0.047 + uTime * 0.33, p.y * 0.21 + s * 0.6)).r;
+    return uBlow * smoothstep(0.42, 0.72, s) * smoothstep(0.2, 0.7, f);
+  }`;
+
 export class Land {
   readonly group = new THREE.Group();
   readonly relief: Relief;
@@ -161,6 +168,8 @@ export class Land {
     uFrost: { value: null as THREE.Texture | null }, uDrift: { value: null as THREE.Texture | null },
     /** Rain falling, 0..1; and how far skim ice reaches out from the shore before the lake freezes over, 0..1. */
     uRain: { value: 0 }, uSkim: { value: 0 },
+    /** #175: snow blowing low over the ice and open ground, 0..1. */
+    uBlow: { value: 0 },
     /** 1 for the small things close by, 0 to leave them out on slower devices. */
     uFine: { value: 1 },
     uDepth: { value: null as THREE.Texture | null },
@@ -190,9 +199,9 @@ export class Land {
     this.marks.needsUpdate = true;
     this.ground = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
       key: 'ground',
-      uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uTurf: { value: tex.turf }, uStone: { value: tex.stone }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uMarks: { value: this.marks }, uSize: { value: new THREE.Vector2(w * S, h * S) } },
+      uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uTurf: { value: tex.turf }, uStone: { value: tex.stone }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uSize: { value: new THREE.Vector2(w * S, h * S) } },
       vpars: 'attribute vec4 cover; varying vec4 vCover;', vmain: 'vCover = cover;',
-      pars: `uniform sampler2D uGrain, uLitter, uTurf, uStone, uGravel, uDrift, uMarks; uniform vec2 uSize; varying vec4 vCover; float gH; float gK; float gShade;
+      pars: `uniform sampler2D uGrain, uLitter, uTurf, uStone, uGravel, uDrift, uMarks; uniform vec2 uSize; uniform float uBlow; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; vec2 gSunk = vec2(0.0); ${BLOW}
         vec4 cov(sampler2D t, vec2 p, float w) { return w > 0.01 ? texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
       color: `{
         float dist = distance(vWP, uEye), far = smoothstep(25.0, 80.0, dist);
@@ -213,6 +222,8 @@ export class Land {
         // Wet at the water's edge, and dark under it.
         float wet = 1.0 - smoothstep(0.0, 0.3, vWP.y);
         diffuseColor.rgb *= 1.0 - 0.5 * wet;
+        // #171: how far up the small waves have just wetted it, for its shine.
+        gWet = smoothstep(0.17 + 0.05 * sin(uTime * 0.6 + vWP.x * 0.35 + vWP.z * 0.28) + 0.05 * (g1 - 0.5), 0.03, vWP.y) * smoothstep(-0.10, 0.0, vWP.y);
         vec4 mk = texture2D(uMarks, vWP.xz / uSize);
         gShade = mk.a * smoothstep(0.0, 0.3, vWP.y);
         float cover = 0.0, fluff = 0.0; vec3 snow = vec3(0.0);
@@ -226,13 +237,18 @@ export class Land {
         snow = vec3(0.83, 0.885, 0.96) * (0.88 + 0.13 * g2 + 0.15 * (fr.a - 0.5) + 0.07 * (fr.r - 0.5)); fluff = fr.a * 0.9 + fr.r * 1.3;
         // Needles and bark dropped on it under the trees.
         snow = mix(snow, vec3(0.16, 0.13, 0.09), gShade * 0.55 * smoothstep(0.6, 0.85, a.a * step(0.01, vCover.x)) * (1.0 - far));
-        snow *= 1.0 - 0.4 * mk.r;
+        // #172: a packed path is trodden down into it, with soft uneven edges for the light to catch.
+        float lean = (g2 - 0.5) * 0.35, trod = smoothstep(0.25, 0.62, mk.r + lean);
+        if (mk.r > 0.01 && dist < 30.0) gSunk = (vec2(smoothstep(0.25, 0.62, texture2D(uMarks, (vWP.xz + vec2(0.25, 0.0)) / uSize).r + lean), smoothstep(0.25, 0.62, texture2D(uMarks, (vWP.xz + vec2(0.0, 0.25)) / uSize).r + lean)) - trod) * 0.75 * cover;
+        snow *= 1.0 - 0.17 * trod; fluff *= 1.0 - 0.45 * trod;
+        if (uBlow > 0.0) snow = mix(snow * (1.0 - 0.08 * uBlow), vec3(1.04, 1.08, 1.14), blown(vWP.xz) * 0.6 * (1.0 - gShade));
         }
         // #141: trodden ground (round camp, and the routes you walk most) is flattened to bare earth where no snow lies.
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.105, 0.065) * (0.8 + 0.35 * g2), smoothstep(0.3, 0.75, mk.b + 0.3 * (g1 - 0.5)) * 0.8 * (1.0 - wet));
         diffuseColor.rgb = mix(diffuseColor.rgb, snow, cover);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7, 0.75, 0.8), uRime * 0.35 * (1.0 - cover));
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.50, 0.53, 0.56), gShade * (1.0 - 0.35 * cover));
+        gCover = cover; gWet *= 1.0 - cover;
         gH = mix(gH, fluff, cover); gK = (1.0 - smoothstep(7.0, 26.0, dist)) * mix(0.022, 0.03, cover);
       }`,
       // Relief from the covers' own heights, close by.
@@ -240,9 +256,24 @@ export class Land {
         vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx);
         float det = dot(sx, r1); vec3 gr = sign(det) * (dFdx(gH) * r1 + dFdy(gH) * r2) * gK;
         normal = normalize(abs(det) * normal - gr);
+        normal = normalize(normal + (viewMatrix * vec4(gSunk.x, 0.0, gSunk.y, 0.0)).xyz * min(1.0, gK * 60.0));
       }`,
-      // Snow glitters under a low light.
-      glow: 'if (uSnow >= 0.4) { float sp = step(0.9975, h21(floor(vWP.xz * 26.0))) * (1.0 - smoothstep(6.0, 22.0, distance(vWP, uEye))); outgoingLight += sp * outgoingLight * (0.5 + 0.5 * sin(uTime * 2.0 + vWP.x * 40.0)) * 1.4; }',
+      glow: `if (gWet > 0.01 || gCover > 0.4) {
+        vec3 to = uEye - vWP; float d = length(to); to /= d; vec3 halfway = normalize(to + uSunD);
+        float sunny = smoothstep(0.0, 0.06, dot(reflectedLight.directDiffuse, vec3(0.33))); // none in the shade
+        // #171: wet stones and sand shine: the sky at a slant, and the sun.
+        if (gWet > 0.01) {
+          vec3 n = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+          outgoingLight += gWet * (uSkyC * (0.015 + 0.22 * pow(1.0 - max(0.0, dot(n, to)), 4.0)) * (0.3 + 1.4 * gH) + uSunC * sunny * 0.8 * pow(max(0.0, dot(n, halfway)), 48.0));
+        }
+        // #172: crystals in the snow, each lying its own way: one flashes when it happens to throw the sun or moon at you.
+        if (gCover > 0.4 && d < 20.0) {
+          vec2 p = vWP.xz * 52.0, c = floor(p), q = vec2(c.x * 0.7317 + c.y * 0.1391, c.y * 0.6173 - c.x * 0.2171); float a = h21(q), b = h21(q + 71.3);
+          vec3 face = normalize(vec3((a - 0.5) * 1.7, 1.0, (b - 0.5) * 1.7));
+          float flash = smoothstep(0.9965, 0.9995, dot(face, halfway)) * smoothstep(0.5, 0.15, length(fract(p) - 0.3 - 0.4 * vec2(fract(a * 57.0), fract(b * 91.0))));
+          outgoingLight += uSunC * (flash * sunny * gCover * 2.6 * smoothstep(20.0, 5.0, d));
+        }
+      }`,
     });
     this.wu.uRipple.value = tex.ripple; this.wu.uFrost.value = tex.ice; this.wu.uDrift.value = tex.snow;
     this.wu.uMarks.value = this.marks;
@@ -269,7 +300,7 @@ export class Land {
   private waterMaterial(key: string, creek: number) {
     return patch(new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x000000, transparent: true }), {
       key, uniforms: { ...this.wu, uSkyWind: U.wind, uCreek: { value: creek } },
-      pars: `uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror; uniform vec2 uRes; vec3 wN; float wFres; float wOpen; vec3 wGlint; vec2 wTilt = vec2(0.0);
+      pars: `uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror; uniform vec2 uRes; vec3 wN; float wFres; float wOpen; vec3 wGlint; vec2 wTilt = vec2(0.0); ${BLOW}
         // Rings where raindrops land: one drop at a time in each cell, each somewhere new.
         vec2 rings(vec2 p, float t) { vec2 c = floor(p); float h = h21(c), k = t + h, n = floor(k); k -= n;
           vec2 d = fract(p) - 0.5 - (vec2(h21(c + n * 7.1), h21(c - n * 3.7)) - 0.5) * 0.5; float r = length(d), w = (r - k * 0.42) * 26.0;
@@ -283,14 +314,16 @@ export class Land {
         wOpen = 1.0 - ice;
         if (ice < 0.5) {
           vec2 flow = uCreek > 0.5 ? vec2(0.06, 0.22) : vec2(0.02, 0.012);
-          vec3 t1 = texture2D(uRipple, vWP.xz * 0.11 + uTime * flow).rgb, t2 = texture2D(uRipple, vWP.zx * 0.043 - uTime * flow.yx * 0.6).rgb;
-          vec2 r = t1.rg + t2.rg - 1.0;
+          // #171: each layer lies at its own slant and the big one bends the next, so they never line up into stripes.
+          const mat2 A = mat2(0.80, 0.60, -0.60, 0.80), B = mat2(0.33, 0.944, -0.944, 0.33);
+          vec3 t2 = texture2D(uRipple, A * vWP.xz * 0.043 - uTime * flow.yx * 0.6).rgb, t1 = texture2D(uRipple, vWP.xz * 0.113 + (t2.rg - 0.5) * 0.35 + uTime * flow).rgb;
+          vec2 r = t1.rg - 0.5 + (t2.rg - 0.5) * A;
           // Gusts cross the lake in dark ruffled patches, with slicks between them.
           float gust = uCreek > 0.5 ? 0.5 : smoothstep(0.25, 0.75, texture2D(uRipple, vWP.xz * vec2(0.006, 0.011) + vec2(uTime * (0.004 + 0.02 * uSkyWind), 0.0)).b);
           float rough = (0.10 + 0.5 * uSkyWind) * (0.35 + 1.3 * gust) / (1.0 + away * 0.05); // far off, the ripples blend into a sheen instead of stripes
           // Close by, small quick ripples ride on the big ones.
           float froth = t1.b;
-          if (uFine > 0.5) { vec3 t3 = texture2D(uRipple, vWP.xz * 0.47 - uTime * flow * 2.3).rgb; r += (t3.rg - 0.5) * 0.7 * max(0.0, 1.0 - away / 24.0); froth = froth * 0.45 + t3.b * 0.55; }
+          if (uFine > 0.5) { vec3 t3 = texture2D(uRipple, B * vWP.xz * 0.47 - uTime * flow * 2.3).rgb; r += (t3.rg - 0.5) * B * 0.7 * max(0.0, 1.0 - away / 24.0); froth = froth * 0.45 + t3.b * 0.55; }
           r *= rough;
           if (uRain > 0.02 && away < 26.0) r += (rings(vWP.xz * 1.7, uTime * 1.3) + (uFine > 0.5 ? rings(vWP.zx * 2.6 + 5.3, uTime * 1.7) : vec2(0.0))) * 0.32 * uRain * (1.0 - away / 26.0);
           wN = normalize(vec3(r.x, 1.0, r.y));
@@ -351,6 +384,7 @@ export class Land {
             vec4 mk = texture2D(uMarks, uv);
             c = mix(c, vec3(0.13, 0.165, 0.15) * (0.85 + 0.4 * s.r), mk.g * 0.9); // #101: water lying under the snow soaks it dark and shines
             c *= 1.0 - 0.22 * mk.r;
+            if (uBlow > 0.0) { float b2 = blown(vWP.xz); c = mix(c * (1.0 - 0.14 * uBlow), vec3(1.06, 1.10, 1.16), b2 * 0.85); wTilt *= 1.0 - b2; }
             diffuseColor.rgb = c; diffuseColor.a = 1.0;
             wTilt *= 1.0 - mk.g * 0.8;
             wFres *= mix(0.6 * (1.0 - drift), 0.9, mk.g);
@@ -557,5 +591,6 @@ export class Land {
     for (const g of [...this.fine, ...this.coarse]) g.dispose();
     this.slabs.material.dispose(); this.slabs.dispose();
     this.marks.dispose(); this.wu.uDepth.value?.dispose(); this.ground.dispose();
+    for (const m of [this.water, this.creeks]) (m?.material as THREE.Material | undefined)?.dispose();
   }
 }
