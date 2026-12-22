@@ -34,7 +34,7 @@ import {
 } from '../../src/game/pickup';
 import type { Ui } from '../../src/ui/ui';
 import type { World } from './host';
-import { S, U, clamp, ease, mix } from './kit';
+import { S, U, clamp, cutMid, ease, mix } from './kit';
 import { makeTextures, type Textures } from './paint';
 import { Land } from './land';
 import { Plants, REACH, isTree } from './plants';
@@ -116,6 +116,7 @@ export default class World3D implements World {
       heard: (kind, x, y, level) => sound.call((SIGHT_CALL as Record<string, Parameters<typeof sound.call>[0]>)[kind] ?? (kind as Parameters<typeof sound.call>[0]), { x, y }, level),
     });
     this.tracks = new Tracks(g, this.marks, this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`, (x, y) => !!this.treeOn(x, y));
+    this.plants.worn = (i) => this.tracks.wornAt(i); this.plants.wornRev = () => this.tracks.wearRev;
     this.you = new Person('you');
     this.you.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     this.rides = new RideShow((x, y) => this.floor(x, y)); this.high = new RideShow((x, y) => this.floor(x, y));
@@ -133,7 +134,8 @@ export default class World3D implements World {
     look3d.yaw = this.cam.yaw;
 
     this.introDue = !this.ui.touring && g.day === 1 && g.s.minute < START_MINUTE + 30 && !g.s.exit && g.s.log.some((e) => /floatplane drops you/.test(e.text));
-    g.onObjects = () => { this.plants.touch(); };
+    // A tree felled takes its shade with it straight away (#135: a sharpened axe fells one inside the hour).
+    g.onObjects = () => { this.plants.touch(); this.marksKey = ''; this.setMarks(); };
     g.onStructures = () => { this.camp.refresh(true); this.ringKey = ''; };
     g.onDay = () => { this.seasonKey = ''; this.camp.refresh(true); };
     g.onLog = (e) => {
@@ -206,7 +208,7 @@ export default class World3D implements World {
   /** Paths you've packed, slush under the snow, and ground worn bare round your camp. */
   private marksKey = '';
   private setMarks() {
-    const g = this.g, key = `${g.day}|${Object.keys(g.s.trail ?? {}).length}|${Math.floor(g.s.minute / 60)}|${g.s.structures.length}`;
+    const g = this.g, key = `${g.day}|${Object.keys(g.s.trail ?? {}).length}|${Math.floor(g.s.minute / 60)}|${g.s.structures.length}|${this.tracks.wearRev}`;
     if (key === this.marksKey) return;
     this.marksKey = key;
     this.plants.shadeOf(this.land.shade);
@@ -215,6 +217,8 @@ export default class World3D implements World {
       for (const [k, n] of Object.entries(g.s.trail ?? {})) if (n >= TRAIL_PACKED) { const t = g.tileXY(Number(k)); put(t.x, t.y, 0, 0.7 + 0.1 * (n - TRAIL_PACKED)); }
       if (slush) for (let y = 0; y < g.world.h; y++) for (let x = 0; x < g.world.w; x++) if (overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season)) put(x, y, 1, 1);
       for (const st of g.s.structures) if (st.built && (st.type === 'campfire' || SHELTER_TYPES.includes(st.type))) for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) put(st.x + x, st.y + y, 2, x || y ? 0.45 : 1);
+      // #141: the routes you walk again and again, worn to bare earth (and packed snow) by your own feet.
+      this.tracks.eachWorn((x, y, v) => put(x, y, 2, v * 0.8));
     });
   }
 
@@ -245,9 +249,10 @@ export default class World3D implements World {
       if (ui.panel && ui.panel !== 'actions') return;
       const touch = e.pointerType !== 'mouse', look = !touch || e.clientX > window.innerWidth * 0.5;
       this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now(), far: 0, look });
-      // A second finger beside a still one is a pinch, wherever they are.
+      // Two fingers on the looking side are a pinch, and so are two still ones on the walking side. A walking
+      // thumb and a looking thumb never are, whichever went down first (#129, #134).
       const list = [...this.touches.values()];
-      if (list.length === 2 && list.every((t) => t.far < 14 || t.look)) { this.pinch = Math.hypot(list[0].x - list[1].x, list[0].y - list[1].y); this.push = { x: 0, y: 0 }; }
+      if (list.length === 2 && (list.every((t) => t.look) || list.every((t) => !t.look && t.far < 14))) { this.pinch = Math.hypot(list[0].x - list[1].x, list[0].y - list[1].y); this.push = { x: 0, y: 0 }; }
       if (!look) return; // the left half is the shared interface's walking stick
       if (ui.panel === 'actions') ui.closePanel();
       cv.setPointerCapture?.(e.pointerId);
@@ -393,10 +398,12 @@ export default class World3D implements World {
     const R = 24, eyeFront = 1.2;
     // Wood close to the eye, or between it and the player, is cut away on screen (kit.ts, `cut`): taps go through it too.
     const chest = new THREE.Vector3(this.me.x, this.me.y + 1.1, this.me.z).sub(o), reach = chest.length(), at = new THREE.Vector3();
-    const cutAway = (t: number) => {
-      if (t < 1.35) return true;
+    // Foliage clears a wider way than wood (#138): a crown in that wider space is cut away for taps too.
+    const cutAway = (t: number, wide = false) => {
+      const c = cutMid(wide ? 'wide' : 'wood');
+      if (t < c.eye) return true;
       const k = clamp(at.copy(d).multiplyScalar(t).dot(chest) / (reach * reach), 0, 1);
-      return k < 0.985 && at.addScaledVector(chest, -k).length() < 1.2;
+      return k < 0.985 && at.addScaledVector(chest, -k).length() < c.path;
     };
     for (let y = Math.max(0, g.ty - R); y <= Math.min(g.world.h - 1, g.ty + R); y++) for (let x = Math.max(0, g.tx - R); x <= Math.min(g.world.w - 1, g.tx + R); x++) {
       const list = g.objIndex.get(g.idx(x, y));
@@ -407,7 +414,7 @@ export default class World3D implements World {
         const p = World3D.pass(o, d, sp.x, sp.y, sp.y + tall, sp.z);
         if (p.gap > 3 || p.t < eyeFront || (tree && cutAway(p.t)) || !this.canSee(x, y)) continue;
         const hit: Hit = { kind: 'obj', id: ob.id, at: { x: ob.x + 0.5, y: ob.y + 0.5 } };
-        if (tree) { offer(hit, p, 0.22, 0); if (p.y > sp.y + 1.2) offer(hit, p, (ob.type === 'snag' ? 0.4 : 1.3) * (1 - (p.y - sp.y) / tall * 0.75), 2.5); }
+        if (tree) { offer(hit, p, 0.22, 0); if (p.y > sp.y + 1.2 && (ob.type === 'snag' || !cutAway(p.t, true))) offer(hit, p, (ob.type === 'snag' ? 0.4 : 1.3) * (1 - (p.y - sp.y) / tall * 0.75), 2.5); }
         else offer(hit, p, ob.type === 'rocks' ? 0.62 : ob.type === 'deadfall' ? 0.8 : 0.4, 0);
       }
     }
@@ -682,7 +689,9 @@ export default class World3D implements World {
     const moving = !frozen && (mx !== 0 || my !== 0);
     if (moving) {
       const x = s.x, y = s.y;
+      const was = this.lastTile;
       this.lastTile = walkFrame(g, mx, my, throttle, dt, this.lastTile);
+      if (this.lastTile !== was && was >= 0) { this.tracks.stepOn(g.tx, g.ty); this.setMarks(); }
       this.yaw += turnBy(this.yaw, facing(mx, my)) * Math.min(1, dt * 10);
       this.step(dt, throttle);
       // The view swings round behind you as you go, unless you've just looked about.
@@ -743,6 +752,8 @@ export default class World3D implements World {
     const W = this.work, st: PersonState = {
       stride: this.walking ? this.stride : null, pace: 0.8, look: this.look(), motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now, lying: this.lying,
       work: W ? { pose: W.w.pose, frameMs: W.w.frameMs, ms: this.now - W.t0, tool: W.tool } : null, sway: still || this.inside ? 0 : buffet(windHere(g.climate.weather, this.exposure()), this.now),
+      // #142: frost gathers on the hood and shoulders in bitter air (°F), and melts off inside.
+      rime: this.room ? 0 : clamp((8 - g.air) / 30),
     };
     if (W?.at && !this.room) { const dx = W.at.x - s.x, dy = W.at.y - s.y; if (Math.hypot(dx, dy) > 0.12) this.yaw += turnBy(this.yaw, facing(dx, dy)) * Math.min(1, dt * 12); }
     const R = this.you.root;
@@ -783,7 +794,7 @@ export default class World3D implements World {
       this.seasonKey = season; this.land.setSeason(g.season); this.setMarks();
       const ice = iceState(g.season); this.land.setIce(ice);
     }
-    const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol);
+    const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol); wu.uMoonK.value = this.sky.moonSheen;
     this.plants.bake(r);
     this.plants.update(this.me.x / S, this.me.z / S, this.cam.yaw, dt);
     this.camp.animate(dt, dark, this.puffs, this.sparks);

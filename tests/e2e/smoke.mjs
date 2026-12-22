@@ -491,7 +491,23 @@ try {
       else fail(where, `quinzhee/figure not drawn: ${JSON.stringify(snowy)}`);
       await tapChecks(page, vp, where, key, clientOf, tapAt);
 
-      // #105: with a full log and a long G/E/Q/Z prompt at night, the log, map and prompt don't overlap,
+      // #146: no live map any more; the issued pocket compass starts stowed and C (or its button) takes it out.
+      const cmp = await page.evaluate(async () => {
+        const ui = window.holdout, c = document.getElementById('compass'), shown = () => !c.classList.contains('hidden');
+        const out = { map: !!document.getElementById('minimap') || !!document.getElementById('minikey'), start: shown() };
+        ui.press('c'); await new Promise((d) => setTimeout(d, 50));
+        const letters = [...c.querySelectorAll('.dial b')].map((b) => b.textContent).join('');
+        out.open = shown(); out.letters = letters; out.digits = /\d/.test(c.textContent);
+        out.north = document.getElementById('dial').style.transform;
+        ui.press('c'); out.closed = !shown();
+        document.querySelector('.ab[data-k="c"]').click(); out.button = shown();
+        out.mapButton = !!document.querySelector('.ab[data-k="m"]');
+        return out;
+      });
+      if (!cmp.map && !cmp.start && cmp.open && cmp.letters === 'NESW' && !cmp.digits && /rotate\(0(\.0+)?rad\)/.test(cmp.north) && cmp.closed && cmp.button && !cmp.mapButton) pass('no minimap; the pocket compass starts stowed, opens and closes with C or its button, N at the top');
+      else fail(where, `pocket compass: ${JSON.stringify(cmp)}`);
+
+      // #105: with a full log and a long G/E/Q/Z prompt at night, the log, compass and prompt don't overlap,
       // no prompt chip runs off the end, and the key hints stay below the action bar.
       const lay = await page.evaluate(async () => {
         const ui = window.holdout, g = ui.game, m0 = g.s.minute;
@@ -505,14 +521,14 @@ try {
         const ov = (a, b) => (a && b ? Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)) : 0);
         const pb = box(document.getElementById('prompt'));
         const log = [...document.getElementById('log').children].map(box).filter((b) => b && b.height > 0).reduce((n, b) => n + ov(b, pb), 0);
-        const mm = document.getElementById('minimap');
-        const map = mm && !mm.classList.contains('hidden') ? ov(box(mm), pb) : 0;
+        const mm = document.getElementById('compass'); // #146: left open by the check above
+        const map = mm && !mm.classList.contains('hidden') ? ov(box(mm), pb) + [...document.getElementById('log').children].map(box).filter((b) => b && b.height > 0).reduce((n, b) => n + ov(b, box(mm)), 0) : 0;
         const cut = [...document.querySelectorAll('#prompt > span[data-k]')].filter((c) => { const b = box(c); return b && (b.right > pb.right + 0.5 || b.left < pb.left - 0.5); }).length;
         const keys = ov(box(document.querySelector('.keys')), box(document.querySelector('.actbar')));
         g.s.minute = m0;
         return { log: Math.round(log), map: Math.round(map), cut, keys: Math.round(keys) };
       });
-      if (!lay.log && !lay.map && !lay.cut && !lay.keys) pass('log, map, prompt and key hints keep clear of each other'); else fail(where, `HUD overlaps: ${JSON.stringify(lay)}`);
+      if (!lay.log && !lay.map && !lay.cut && !lay.keys) pass('log, compass, prompt and key hints keep clear of each other'); else fail(where, `HUD overlaps: ${JSON.stringify(lay)}`);
 
       // E2E_SLOW=100 slows the CPU from here on, to try the timing checks below at CI's speed.
       if (process.env.E2E_SLOW) {

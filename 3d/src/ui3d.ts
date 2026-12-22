@@ -20,31 +20,11 @@ export class Ui3D extends Ui {
   }
 
   refresh() { super.refresh(); this.compass(); }
+  /** #146: the camera turns, so north on screen is wherever the view says it is. */
+  protected northOnScreen() { return -cam.yaw; }
   /**
-   * Which way you're looking, on the little map: north is up, the arrow is you. Called every frame by the
-   * 3D world (#130), so it turns with the view and hides with the map at once; the page is only written
-   * when something changed.
+   * #146: the pocket compass card turns with the view, so its red needle and N always point to world
+   * north. Called every frame by the 3D world (#130); it only writes the page when the angle moves.
    */
-  private look = '';
-  compass() {
-    const m = document.getElementById('minimap');
-    if (!m || !this.game) return;
-    let c = document.getElementById('look3d');
-    if (!c) {
-      c = document.createElement('div'); c.id = 'look3d';
-      m.parentElement!.appendChild(c);
-      this.look = '';
-    }
-    const hidden = m.classList.contains('hidden');
-    if (c.hidden !== hidden) c.hidden = hidden;
-    if (hidden) return;
-    const { s, world: w } = this.game;
-    const x = m.offsetLeft + m.clientLeft + s.x / w.w * m.clientWidth, y = m.offsetTop + m.clientTop + s.y / w.h * m.clientHeight;
-    const key = `${x.toFixed(1)}|${y.toFixed(1)}|${cam.yaw.toFixed(3)}`;
-    if (key === this.look) return;
-    this.look = key;
-    c.style.left = `${x}px`;
-    c.style.top = `${y}px`;
-    c.style.transform = `translate(-50%, -50%) rotate(${cam.yaw}rad)`;
-  }
+  compass() { this.pointCompass(this.northOnScreen()); }
 }

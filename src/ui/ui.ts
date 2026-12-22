@@ -1,9 +1,8 @@
 import Phaser from 'phaser';
-import { Game, GameState, LogEntry, Action, newGame, STOMACH_MAX, START_MINUTE, migrateSave, FOG_CHUNK } from '../sim/game';
-import type { Structure } from '../sim/state';
+import { Game, GameState, LogEntry, Action, newGame, STOMACH_MAX, START_MINUTE, migrateSave } from '../sim/game';
 import { KIT, kitSize, ISSUED, RESOURCES, KitCategory, SHELTER_TYPES, recipe, StructureType } from '../sim/data';
 import { SHELTER_SHORT, indoorJob } from '../sim/camp';
-import { dayOf, hourOf, phaseOf, iceState, snowCover, darkness } from '../sim/climate';
+import { dayOf, hourOf, phaseOf, iceState, darkness } from '../sim/climate';
 import { stampVersion } from '../sim/replay';
 import { WEIGHT_PULL, WEIGHT_FLAG, VITC_WARN, LEAN_WARN } from '../sim/balance';
 import { WorldScene } from '../game/WorldScene';
@@ -75,49 +74,6 @@ function gearLine(g: Game): string {
   if (g.has('spray')) parts.push(g.s.gear.spray ? 'bear spray ready' : 'bear spray used');
   parts.push(g.s.coatOpen ? 'coat open' : 'coat done up'); // #77
   return parts.length ? `<p class="small">Supplies: ${parts.join(' · ')}</p>` : '';
-}
-/** Minimap colours (issue #13): each kind of thing has its own, and traps show whether they're ready. */
-export const MARKERS: Record<string, string> = {
-  fire: '#ffb02e', fireOut: '#8a5a2a', coals: '#d8662a', shelter: '#ff5a3a', rack: '#d9a066', cache: '#b48cff',
-  snareReady: '#c8ff5a', snareWaiting: '#6f8f3a', snareLost: '#7a7a7a', netReady: '#5ae0ff', netWaiting: '#2f7f99', kill: '#ff2d55', tipupUp: '#ffe14a', tipupDown: '#9a8a4a',
-};
-type Shape = 'plus' | 'tent' | 'dot' | 'bar' | 'pole' | 'ring' | 'cross' | 'flag';
-const SHAPES: Record<Shape, [number, number][]> = {
-  plus: [[0, -1], [-1, 0], [0, 0], [1, 0], [0, 1]],
-  tent: [[0, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [1, 1]],
-  dot: [[0, 0], [1, 0], [0, 1], [1, 1]],
-  bar: [[-1, 0], [0, 0], [1, 0]],
-  pole: [[0, -1], [0, 0], [0, 1]],
-  ring: [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]],
-  cross: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]],
-  flag: [[0, -1], [1, -1], [0, 0], [0, 1]],
-};
-function shapeOf(st: Structure): Shape {
-  if (st.type === 'campfire') return 'plus';
-  if (SHELTER_TYPES.includes(st.type)) return 'tent';
-  if (st.type === 'snare') return 'dot';
-  if (st.type === 'gillnet') return 'bar';
-  if (st.type === 'tipup') return 'flag';
-  return st.type === 'rack' ? 'pole' : 'ring';
-}
-function drawShape(ctx: CanvasRenderingContext2D, shape: Shape, x: number, y: number) {
-  for (const [dx, dy] of SHAPES[shape]) ctx.fillRect(x + dx, y + dy, 1, 1);
-}
-/** The map key, shown when you tap the minimap. */
-const MAP_KEY: [string, string, string][] = [
-  ['✚', MARKERS.fire, 'Fire (dark orange: coals, brown: out)'], ['▲', MARKERS.shelter, 'Shelter'],
-  ['■', MARKERS.snareReady, 'Snare (bright: ready to check, grey: wrecked)'], ['━', MARKERS.netReady, 'Net (bright: ready to check)'],
-  ['⚑', MARKERS.tipupUp, 'Tip-up (bright: flag up, a fish is on)'], ['┃', MARKERS.rack, 'Smoking rack'], ['□', MARKERS.cache, 'Food cache'], ['✖', MARKERS.kill, 'A kill to haul out'], ['●', '#ffffff', 'You'],
-];
-
-function markerColor(st: Structure, minute: number): string {
-  if (st.type === 'campfire') return st.fuel > 0 ? MARKERS.fire : (st.coals ?? 0) > 0 ? MARKERS.coals : MARKERS.fireOut;
-  if (SHELTER_TYPES.includes(st.type)) return MARKERS.shelter;
-  const ready = minute - st.lastCheck >= 720;
-  if (st.type === 'snare') return st.result === 'lost' ? MARKERS.snareLost : ready ? MARKERS.snareReady : MARKERS.snareWaiting;
-  if (st.type === 'gillnet') return ready ? MARKERS.netReady : MARKERS.netWaiting;
-  if (st.type === 'tipup') return st.biteAt != null && minute >= st.biteAt ? MARKERS.tipupUp : MARKERS.tipupDown;
-  return st.type === 'rack' ? MARKERS.rack : MARKERS.cache;
 }
 const WEATHER_ICON: Record<string, string> = { clear: '☀', overcast: '☁', rain: '🌧', wind: '💨', snow: '❄', blizzard: '🌨' };
 
@@ -553,31 +509,29 @@ export class Ui {
           <div class="when"><b id="day"></b>${SHOW_VITALS ? ' <span id="time"></span>' : ''}</div>
           <div class="wx"><span id="wx"></span>${SHOW_VITALS ? ' <span id="temp"></span>' : ''}</div>
           ${SHOW_VITALS ? '<div class="feels" id="feels"></div>' : ''}
-          <div class="camp" id="camp"></div>
           <div class="shelter" id="shelter"></div>
           <div class="phase" id="phase"></div>
         </div>
         ${SHOW_VITALS ? '<div class="vitals" id="vitals"></div>' : ''}
-        <canvas class="minimap" id="minimap" width="${this.game.world.w}" height="${this.game.world.h}" title="Map: tap for the key (M to hide)"></canvas>
-        <div class="minikey hidden" id="minikey">${MAP_KEY.map(([sym, col, txt]) => `<div><span style="color:${col}">${sym}</span> ${txt}</div>`).join('')}</div>
+        <div class="compass${this.compassOut ? '' : ' hidden'}" id="compass" role="img" aria-label="Pocket compass: the red needle points north"><div class="dial" id="dial"><b class="cn">N</b><b class="ce">E</b><b class="cs">S</b><b class="cw">W</b><i class="needle"></i></div><i class="lubber"></i></div>
         <div class="log" id="log"></div>
         <div class="prompt" id="prompt"></div>
         <div class="limit hidden" id="limit"></div>
         ${tour ? `<div class="tourbar"><div><b>${esc(tour.name)}'s camp</b> <span class="small">${esc(tour.line)}</span></div><button id="tourback">Back to the challenge</button></div>
-        <div class="keys">Walking round ${esc(tour.name)}'s camp as they left it · G go in/out · M map · N sound · drag or use the arrow keys to walk, or tap where to go</div>`
-        : `<div class="keys">E act · G go in/out · Q repeat · B build · I pack · J journal · Z sleep · M map · N sound · H help${online ? ' · L leaderboard' : ''} · drag on the map to walk, or tap a thing to use it</div>`}
+        <div class="keys">Walking round ${esc(tour.name)}'s camp as they left it · G go in/out · C compass · N sound · drag or use the arrow keys to walk, or tap where to go</div>`
+        : `<div class="keys">E act · G go in/out · Q repeat · B build · I pack · J journal · Z sleep · C compass · N sound · H help${online ? ' · L leaderboard' : ''} · drag on the map to walk, or tap a thing to use it</div>`}
         <button class="sndbadge hidden" id="sndbadge" title="Sound is waiting: tap to start it" aria-label="Start sound">🔇</button>
         <div class="joy hidden" id="joy"><div class="joy-knob" id="joyk"></div></div>
         <div class="actbar${tour ? ' tour' : ''}" id="actbar">${tour ? `
           <button data-k="g" class="ab"><i>⛺</i><span>In/out</span></button>
-          <button data-k="m" class="ab"><i>🗺</i><span>Map</span></button>
+          <button data-k="c" class="ab" id="ab-c"><i>🧭</i><span>Compass</span></button>
           <button data-k="n" class="ab"><i>🔈</i><span>Sound</span></button>` : `
           <button data-k="e" class="ab main"><i>✋</i><span>Act</span></button>
           <button data-k="q" class="ab" id="ab-q"><i>↻</i><span>Again</span></button>
           <button data-k="b" class="ab"><i>🔨</i><span>Build</span></button>
           <button data-k="i" class="ab"><i>🎒</i><span>Pack</span></button>
           <button data-k="z" class="ab"><i>🌙</i><span>Sleep</span></button>
-          <button data-k="m" class="ab"><i>🗺</i><span>Map</span></button>
+          <button data-k="c" class="ab" id="ab-c"><i>🧭</i><span>Compass</span></button>
           <button data-k="more" class="ab"><i>☰</i><span>More</span></button>`}
         </div>
         <div class="progress hidden" id="progress"><div class="pl" id="pl"></div><div class="bar"><div id="pbar"></div></div></div>
@@ -594,10 +548,9 @@ export class Ui {
       const k = (e.target as HTMLElement).closest<HTMLElement>('[data-k]')?.dataset.k;
       if (k) this.press(k);
     });
-    // Phones start with the map folded away to leave room to see.
-    if (window.innerWidth < 700) $('#minimap', hud).classList.add('hidden');
-    $('#minimap', hud).addEventListener('click', () => $('#minikey', hud).classList.toggle('hidden'));
-    $('#minikey', hud).addEventListener('click', () => $('#minikey', hud).classList.add('hidden'));
+    $('#compass', hud).addEventListener('click', () => this.press('c'));
+    this.needle = 0; this.needleKey = '';
+    this.pointCompass(this.northOnScreen());
     this.setupJoystick();
     for (const e of state.log.slice(-6)) this.addLog(e);
     this.phaser?.destroy(true);
@@ -739,15 +692,6 @@ export class Ui {
     $('#day').textContent = `Day ${g.day}`;
     // A clear night shows the moon, not the sun (#24).
     $('#wx').textContent = `${c.weather === 'clear' && darkness(g.day, g.hour) > 0.5 ? '🌙' : WEATHER_ICON[c.weather]} ${c.weather}`;
-    const camp = g.s.structures.filter((x) => x.built && (x.type === 'campfire' || SHELTER_TYPES.includes(x.type)));
-    if (camp.length) {
-      const c0 = camp.reduce((a, b) => (Math.hypot(a.x + 0.5 - s.x, a.y + 0.5 - s.y) < Math.hypot(b.x + 0.5 - s.x, b.y + 0.5 - s.y) ? a : b));
-      const d = Math.hypot(c0.x + 0.5 - s.x, c0.y + 0.5 - s.y);
-      const ang = Math.atan2(c0.y + 0.5 - s.y, c0.x + 0.5 - s.x);
-      const dirs = ['east', 'southeast', 'south', 'southwest', 'west', 'northwest', 'north', 'northeast'];
-      const dir = dirs[(Math.round(ang / (Math.PI / 4)) + 8) % 8];
-      $('#camp').textContent = d < 2.5 ? 'At camp' : `Camp: ${Math.round(d * 10)} m ${dir}`;
-    } else $('#camp').textContent = '';
     // In your shelter or not, at a glance (owner, Dec 13): a filled badge inside, an outline just outside.
     const inside = g.shelterHere();
     const nearShelter = inside ?? s.structures.find((x) => x.built && SHELTER_TYPES.includes(x.type) && Math.hypot(x.x + 0.5 - s.x, x.y + 0.5 - s.y) < 5) ?? null;
@@ -757,7 +701,6 @@ export class Ui {
     const whose = this.touring ? `${this.touring.name}'s` : 'your'; // #124: on a tour it's their camp
     sb.textContent = inside ? `⛺ In ${whose} ${nb(inside.type)}${SHOW_VITALS ? ` · +${g.shelterWarmth(inside)}°` : ''}${g.fireInside(inside) ? ' · 🔥 fire inside' : ''}`
       : nearShelter ? `⛺ Outside ${whose} ${nb(nearShelter.type)}` : '';
-    if (nearShelter) $('#camp').textContent = '';
     $('#phase').textContent = seasonLine(phaseOf(g.season), iceState(g.season), 22 - g.season);
     // #84: a line now and then about how you feel, when something gets worse. Words only, never the sim log.
     if (!s.exit && !this.touring) {
@@ -769,7 +712,6 @@ export class Ui {
     this.cues?.update(g, !!s.exit || !!this.touring);
     sound.update(g, !s.exit, { inside: !!this.scene?.inside, open: this.scene?.exposureHere(), moving: !!this.scene?.walking, working: !!this.scene?.isBusy(), cues: this.cues?.now });
     document.getElementById('sndbadge')?.classList.toggle('hidden', !sound.waiting); // #83
-    this.drawMinimap();
     // Prompt.
     if (!this.scene?.isBusy() && !s.exit) {
       const tour = !!this.touring; // #124: a visitor only looks round
@@ -834,48 +776,41 @@ export class Ui {
   }
 
   private promptHtml = '';
-  private miniLook = '';
-  private miniBase: ImageData | null = null;
-  private drawMinimap() {
-    const cv = document.getElementById('minimap') as HTMLCanvasElement | null;
-    const g = this.game;
-    if (!cv || !g || cv.classList.contains('hidden')) return;
-    const ctx = cv.getContext('2d')!;
-    const ice = iceState(g.season), snow = snowCover(g.season) > 0.5;
-    const season = g.season < 4 ? 0 : g.season < 12 ? 1 : 2; // meadows: green, gold, then straw (#73)
-    const look = `${g.s.seed}-${ice}-${snow}-${season}`;
-    if (look !== this.miniLook || !this.miniBase) {
-      this.miniLook = look;
-      const img = ctx.createImageData(g.world.w, g.world.h);
-      const col: Record<number, [number, number, number]> = {
-        0: [30, 58, 82], 1: [52, 92, 118], 2: [170, 150, 112], 3: season === 0 ? [120, 134, 70] : season === 1 ? [150, 132, 74] : [158, 146, 106], 4: [52, 78, 46], 5: [120, 118, 112], 6: [92, 88, 56], 7: [70, 120, 140],
-      };
-      for (let i = 0; i < g.world.w * g.world.h; i++) {
-        const t = g.world.tiles[i];
-        let c = col[t];
-        // #62: thin ice is dark over deep water, milky in the shallows.
-        if ((t === 0 || t === 1) && ice !== 'open') c = ice === 'thin' ? (t === 0 ? [44, 62, 76] : [178, 192, 200]) : [196, 214, 226];
-        else if (snow && t >= 2 && t !== 7) c = t === 4 ? [150, 168, 160] : [220, 226, 232];
-        img.data.set([c[0], c[1], c[2], 255], i * 4);
-      }
-      this.miniBase = img;
+  /**
+   * #146: the issued pocket compass. Direction only: a dial with N, E, S and W and a red needle,
+   * never a number, a position or a mark for camp. Stowed at the start; C or the Compass button
+   * takes it out and puts it away. The 2D map is always north-up, so its N sits at the top; the
+   * 3D game turns it with the view (Ui3D).
+   */
+  protected compassOut = false;
+  private needle = 0;
+  private needleKey = '';
+  /** Where north is on screen, clockwise from straight up (radians). */
+  protected northOnScreen(): number { return 0; }
+  /** Turn the card so N and the red needle point north, the short way round. */
+  protected pointCompass(north: number) {
+    const dial = document.getElementById('dial');
+    if (!dial || !this.compassOut) return;
+    let d = north - this.needle;
+    d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
+    this.needle += d;
+    const key = this.needle.toFixed(3);
+    if (key === this.needleKey) return;
+    this.needleKey = key;
+    dial.style.transform = `rotate(${key}rad)`;
+  }
+  private toggleCompass() {
+    this.compassOut = !this.compassOut;
+    const c = document.getElementById('compass');
+    if (!c) return;
+    c.classList.toggle('hidden', !this.compassOut);
+    document.getElementById('ab-c')?.classList.toggle('on', this.compassOut);
+    if (this.compassOut) {
+      // Taken out of the pocket, the needle swings and settles.
+      c.classList.remove('swing'); void c.offsetWidth; c.classList.add('swing');
+      this.needleKey = '';
+      this.pointCompass(this.northOnScreen());
     }
-    ctx.putImageData(this.miniBase, 0, 0);
-    // Fog over places you haven't been.
-    ctx.fillStyle = '#10151a';
-    for (let cy = 0; cy < g.world.h; cy += FOG_CHUNK) for (let cx = 0; cx < g.world.w; cx += FOG_CHUNK) if (!g.isExplored(cx, cy)) ctx.fillRect(cx, cy, FOG_CHUNK, FOG_CHUNK);
-    // Each kind of marker has its own shape as well as its colour, so it reads without colour vision.
-    for (const st of g.s.structures) {
-      ctx.fillStyle = markerColor(st, g.s.minute);
-      drawShape(ctx, shapeOf(st), st.x, st.y);
-    }
-    // A kill still lying in the woods.
-    const cc = g.s.carcass;
-    if (cc) { ctx.fillStyle = MARKERS.kill; drawShape(ctx, 'cross', cc.x, cc.y); }
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(Math.floor(g.s.x) - 1, Math.floor(g.s.y) - 1, 3, 3);
-    ctx.fillStyle = '#e0302a';
-    ctx.fillRect(Math.floor(g.s.x), Math.floor(g.s.y), 1, 1);
   }
 
   showProgress(label: string, minutes: number, realMs: number) {
@@ -914,7 +849,7 @@ export class Ui {
       return;
     }
     if (this.game.s.exit || this.scene?.isBusy()) return;
-    if (this.touring && !['g', 'm', 'n', 'v'].includes(k)) return; // #124: no work, no menus on someone else's camp
+    if (this.touring && !['g', 'c', 'n', 'v'].includes(k)) return; // #124: no work, no menus on someone else's camp
     if (k === 'more') { if (this.panel === 'more') this.closePanel(); else this.openPanel('more'); return; }
     if (k === 'g') { this.scene?.toggleInside(); this.refresh(); return; }
     if (k === 'v' && view.canBeSharp) { this.setGraphics(view.dpr <= 1); if (this.panel === 'more') this.openPanel('more'); return; }
@@ -927,7 +862,7 @@ export class Ui {
       if (n >= 1 && n <= 9) { const a = this.menuActions[n - 1]; if (a && !a.disabled) this.run(a, this.panel); return; }
     }
     if (k === 'n') { const on = sound.toggle(); this.addLog({ minute: this.game.s.minute, text: `Sound ${on ? 'on' : 'off'}.` }); if (this.panel === 'more') this.openPanel('more'); return; }
-    if (k === 'm') { document.getElementById('minimap')?.classList.toggle('hidden'); document.getElementById('minikey')?.classList.add('hidden'); if (this.panel === 'more') this.closePanel(); return; }
+    if (k === 'c') { this.toggleCompass(); if (this.panel === 'more') this.closePanel(); return; }
     const map: Record<string, Panel> = { e: 'actions', b: 'build', i: 'pack', tab: 'pack', j: 'journal', h: 'help', ...(this.session ? { l: 'board' as Panel } : {}) };
     if (k === 'q' && !this.panel) { const a = this.repeatable(); if (a) this.run(a); return; }
     if (k === 'z') { if (this.panel === 'sleep') this.closePanel(); else this.openPanel('sleep'); return; }
@@ -1108,7 +1043,7 @@ export class Ui {
           <li><b>${t ? 'Pack' : 'I'}</b> to eat, drink and treat injuries. <b>${t ? 'Sleep' : 'Z'}</b> to sleep. The journal and leaderboard are under <b>${t ? 'More' : 'J and L'}</b>.</li>
           <li>There's no quitting. Medics check in every few days, without warning, and pull you if your body heat, weight, water, health or morale fall too far, and a rescue team comes if something nearly kills you.</li>
           <li>Standing at your debris hut, A-frame or cabin, <b>${t ? 'tap "go inside"' : 'G'}</b> to step in and look round: your bed, the fire, the woodpile and your catch. Everything works the same in there.</li>
-          <li><b>${t ? 'Again' : 'Q'}</b> repeats your last job, <b>${t ? 'Map' : 'M'}</b> shows the map (tap it for the key). Morale matters: low morale slows work and ruins sleep, and days at rock bottom get you pulled.</li>
+          <li><b>${t ? 'Again' : 'Q'}</b> repeats your last job, <b>${t ? 'Compass' : 'C'}</b> takes out your pocket compass: it only tells you which way is north, so learn the land. Morale matters: low morale slows work and ruins sleep, and days at rock bottom get you pulled.</li>
           <li>You carry a camera with 36 shots. When wildlife or the northern lights show up, a photo appears in your actions for a little while. New sights lift your spirits.</li>
           <li>Once the lake freezes, chop a hole and set tip-ups: baited lines with a flag that pops up when a fish bites. Pull them soon or the fish may get away.</li>
           <li>Winter has its own dangers. Open your coat for hard work, or you'll sweat and then chill. On bright days, glare off the snow can blind you for a day or two: carve slit goggles. Ice picks round your neck can get you out if the ice gives way. Walk round the dark, sunken patches on the lake ice. Deep fresh snow is slow going, but a path you walk often packs down.</li>

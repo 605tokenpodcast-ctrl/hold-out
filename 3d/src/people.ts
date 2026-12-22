@@ -29,6 +29,8 @@ export interface PersonState {
   radio?: boolean; lying?: boolean;
   /** Metres the head dips (a dry swallow), and a push from the wind. */
   dip?: number; sway?: number;
+  /** How bitter the air you're breathing is, 0..1, for frost on the hood and shoulders (#142). */
+  rime?: number;
 }
 
 const HIP = 0.92, THIGH = 0.44, SHIN = 0.44, CHEST = 0.5, UPPER = 0.3, FORE = 0.27;
@@ -40,10 +42,12 @@ export class Person {
   private head = new THREE.Group();
   private legL: THREE.Group; private legR: THREE.Group; private shinL: THREE.Group; private shinR: THREE.Group;
   private armL: THREE.Group; private armR: THREE.Group; private foreL: THREE.Group; private foreR: THREE.Group;
-  private cloth = hide('cloth', [230, 230, 230], 0.16, 0.22, 1.1);
+  /** #142: frost on the hood's ruff and the coat's shoulders in bitter cold, 0..1; it builds and melts slowly. */
+  private frost = { value: 0 };
+  private cloth = hide('cloth', [230, 230, 230], 0.16, 0.22, 1.1, {}, { uniform: this.frost, k: 0.55, up: 0.55 });
   private plain = hide('gear', [150, 150, 150], 0.14, 0.14, 0.8);
   private wool = hide('wool', [90, 260, 90], 0.35, 0.05, 1.3);
-  private fur = hide('ruff', [160, 60, 160], 0.75, 0.2, 1.4);
+  private fur = hide('ruff', [160, 60, 160], 0.75, 0.2, 1.4, {}, { uniform: this.frost, k: 0.85, up: -0.4 });
   private mitt = hide('mitt', [200, 200, 200], 0.15, 0.2, 0.9, { color: 0x2b2622 });
   private j: Joints = { ...REST };
   private tools = new Map<ToolKind, THREE.Object3D>();
@@ -201,6 +205,7 @@ export class Person {
     this.legL.rotation.x = J.hipL; this.legR.rotation.x = J.hipR; this.shinL.rotation.x = -J.kneeL; this.shinR.rotation.x = -J.kneeR;
     this.armL.rotation.set(J.armL + J.lean * 0.6, 0, -J.outL); this.armR.rotation.set(J.armR + J.lean * 0.6, 0, J.outR);
     this.foreL.rotation.x = J.elbowL; this.foreR.rotation.x = J.elbowR;
+    this.frost.value += ((st.rime ?? 0) - this.frost.value) * Math.min(1, dt * 0.04);
     if (L) {
       const thin = 1 - L.thin * 0.07;
       this.shell.scale.set(thin, 1, thin);

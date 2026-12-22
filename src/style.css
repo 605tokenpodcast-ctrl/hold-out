@@ -122,15 +122,28 @@ button.danger { background: #8a2e24; }
 .limit { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); background: rgba(80, 60, 20, 0.92); color: #ffe7b0; border-radius: 8px; padding: 8px 14px; max-width: 60vw; text-align: center; }
 .screen.end .title-card { max-width: 720px; }
 .feels { font-size: 0.75rem; color: var(--dim); max-width: 260px; }
-.camp { font-size: 0.85rem; color: #ffb070; margin-top: 2px; }
-.camp:empty, .feels:empty { display: none; }
+.feels:empty { display: none; }
 /* In your shelter or not (owner, Dec 13): big enough to read at a glance on a phone. */
 .shelter { display: inline-block; margin-top: 4px; padding: 3px 9px; border-radius: 12px; font-size: 0.9rem; font-weight: 600; line-height: 1.3; }
 .shelter:empty { display: none; }
 .shelter.in { background: #3d6b2f; color: #f1ffe9; border: 1px solid #7fcf8a; }
 .shelter.out { color: var(--dim); border: 1px dashed var(--line); }
 .small.good { color: var(--good); }
-.minimap { position: absolute; right: 12px; bottom: 40px; width: 192px; height: 192px; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 6px; background: #10151a; opacity: 0.92; }
+/* #146: the issued pocket compass: direction only, no numbers, no position. */
+.compass { position: absolute; right: 12px; bottom: 40px; width: 104px; height: 104px; border-radius: 50%; cursor: pointer; z-index: 2;
+  background: radial-gradient(circle at 38% 32%, #f4ecd8 0 52%, #d9cfb6 70%, #b9ad90 100%); border: 5px solid #6b5a3c;
+  box-shadow: inset 0 0 0 2px #2b2418, inset 0 2px 8px rgba(0, 0, 0, 0.35), 0 4px 14px rgba(0, 0, 0, 0.5); }
+.compass::after { content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; background: linear-gradient(150deg, rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0) 45%); }
+.compass .dial { position: absolute; inset: 0; transition: transform 0.35s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.compass .dial b { position: absolute; font: 700 13px/1 Georgia, serif; color: #2b2418; transform: translate(-50%, -50%); }
+.compass .cn { left: 50%; top: 13%; color: #b3261e !important; } .compass .cs { left: 50%; top: 87%; } .compass .ce { left: 87%; top: 50%; } .compass .cw { left: 13%; top: 50%; }
+.compass .needle { position: absolute; left: 50%; top: 50%; width: 8px; height: 64%; transform: translate(-50%, -50%);
+  background: linear-gradient(#c62a20 0 50%, #e7e2d6 50% 100%); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.5)); }
+.compass .needle::after { content: ''; position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: #4a3d28; }
+.compass .lubber { position: absolute; left: 50%; top: 1px; width: 2px; height: 9px; margin-left: -1px; background: #2b2418; }
+.compass.swing .needle { animation: needle-swing 1.4s ease-out; }
+@keyframes needle-swing { 0% { transform: translate(-50%, -50%) rotate(48deg); } 25% { transform: translate(-50%, -50%) rotate(-26deg); } 50% { transform: translate(-50%, -50%) rotate(12deg); } 72% { transform: translate(-50%, -50%) rotate(-5deg); } 100% { transform: translate(-50%, -50%) rotate(0); } }
+.ab.on { outline: 2px solid rgba(255, 210, 122, 0.7); }
 .prompt { background: rgba(12, 14, 16, 0.94); border: 1px solid rgba(255, 255, 255, 0.25); font-size: 1rem; padding: 7px 14px; display: flex; gap: 18px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5); }
 .prompt .more { color: #c9c3b4; }
 .sleep-facts { padding-left: 18px; margin: 4px 0 10px; }
@@ -163,7 +176,7 @@ button, .kit-item, .chip { touch-action: manipulation; }
 .prompt { bottom: calc(96px + env(safe-area-inset-bottom)); }
 /* #105: the log and the map sit clear above the prompt, so the newest line is never under it. */
 .log { bottom: calc(140px + env(safe-area-inset-bottom)); }
-.minimap { bottom: calc(140px + env(safe-area-inset-bottom)); }
+.compass { bottom: calc(140px + env(safe-area-inset-bottom)); }
 /* #105: the prompt stays one line high (long chips end in "…"; the short ones never shrink). */
 .prompt { white-space: nowrap; max-width: min(920px, calc(100vw - 24px)); overflow: hidden; }
 .prompt > span[data-k] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -177,7 +190,7 @@ body.touch .mi { grid-template-columns: minmax(55%, 1fr) auto; min-height: 46px;
 body.touch .row button { min-height: 38px; padding: 4px 14px; }
 body.touch .prompt { bottom: calc(80px + env(safe-area-inset-bottom)); }
 body.touch .actbar { bottom: calc(8px + env(safe-area-inset-bottom)); }
-body.touch .log, body.touch .minimap { bottom: calc(126px + env(safe-area-inset-bottom)); }
+body.touch .log, body.touch .compass { bottom: calc(126px + env(safe-area-inset-bottom)); }
 body.touch .prompt span[data-k] { padding: 4px 2px; }
 /* #105: on touch the action bar has Again and Sleep, so the prompt leaves them out. */
 body.touch .prompt span[data-k="q"], body.touch .prompt span[data-k="z"] { display: none; }
@@ -192,11 +205,12 @@ body.touch .prompt span[data-k="q"], body.touch .prompt span[data-k="z"] { displ
   .vn { font-size: 0.68rem; }
   .vb { height: 4px; }
   .status { font-size: 0.7rem; }
-  .minimap { width: 132px; height: 132px; right: 6px; }
+  .compass { width: 84px; height: 84px; right: 8px; border-width: 4px; }
+  .compass .dial b { font-size: 11px; }
   .log { left: 6px; right: 6px; width: auto; }
   .log .entry { font-size: 0.74rem; padding: 2px 6px; }
   .log .entry:nth-last-child(n+4) { display: none; }
-  .minimap:not(.hidden) ~ .log { right: 146px; }
+  .compass:not(.hidden) ~ .log { right: 100px; }
   .prompt { max-width: calc(100vw - 16px); font-size: 0.85rem; gap: 10px; padding: 6px 10px; white-space: nowrap; overflow: hidden; }
   .actbar { gap: 4px; width: calc(100vw - 12px); justify-content: space-between; }
   .ab { min-width: 0; flex: 1; padding: 5px 2px; }
@@ -240,11 +254,6 @@ body.touch .prompt span[data-k="q"], body.touch .prompt span[data-k="z"] { displ
 .vbadge.bad { color: #f0b74a; }
 .vbadge.old { color: #8a8f98; }
 
-.minimap { cursor: pointer; }
-.minikey { position: absolute; right: 12px; bottom: 240px; max-width: 260px; background: rgba(16, 21, 26, 0.94); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 12px; line-height: 1.55; z-index: 5; }
-.minikey span { display: inline-block; width: 14px; text-align: center; font-weight: bold; }
-body.touch .minikey { bottom: calc(330px + env(safe-area-inset-bottom)); }
-@media (max-width: 700px) { .minikey { right: 6px; bottom: calc(240px + env(safe-area-inset-bottom)); } }
 
 .album { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; margin: 10px 0; }
 .album figure { margin: 0; }
@@ -305,4 +314,3 @@ button.ghost { background: transparent; border-color: transparent; opacity: 0.8;
 .log { transition: opacity 0.9s ease; }
 .log.quiet { opacity: 0.42; }
 .log .entry:nth-last-child(n+3) { background: rgba(12, 14, 16, 0.5); }
-.minimap { opacity: 0.82; }

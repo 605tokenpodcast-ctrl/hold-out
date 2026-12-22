@@ -105,7 +105,7 @@ export function makeTextures() {
         if (!layer) { c.beginPath(); c.moveTo(px, py); c.lineTo(nx, ny); c.stroke(); }
         for (let k = 0; k < 5; k++) for (const s of [-1, 1]) {
           const na = b + s * (0.45 + r() * 0.6), l = (4.5 + r() * 4.5) * (1 - 0.3 * t), v = (layer ? 46 : 20) + t * 30 + r() * 26, q = r();
-          c.strokeStyle = `rgb(${v * 1.16 + 12 | 0},${v * 1.34 + 24 | 0},${v * 0.74 + 12 | 0})`; c.lineWidth = layer ? 1.1 : 1.6;
+          c.strokeStyle = `rgb(${v * 1.16 + 12 | 0},${v * 1.34 + 24 | 0},${v * 0.74 + 12 | 0})`; c.lineWidth = layer ? 1.45 : 2.1; // #139: needles in soft sprays, not thin wires
           const ox = px + (nx - px) * q, oy = py + (ny - py) * q;
           c.beginPath(); c.moveTo(ox, oy); c.lineTo(ox + Math.cos(na) * l, oy + Math.sin(na) * l); c.stroke();
         }
@@ -193,6 +193,8 @@ export function makeTextures() {
     hare: print((c) => { oval(c, 20, 16, 6, 14, 0.1); oval(c, 44, 16, 6, 14, -0.1); oval(c, 30, 44, 4, 7); oval(c, 35, 57, 4, 6); }),
     bird: print((c) => { c.strokeStyle = '#fff'; c.lineWidth = 5; for (const a of [-0.6, 0, 0.6]) { c.beginPath(); c.moveTo(32, 42); c.lineTo(32 + Math.sin(a) * 30, 42 - Math.cos(a) * 30); c.stroke(); } c.beginPath(); c.moveTo(32, 42); c.lineTo(32, 58); c.stroke(); }),
     paw: print((c) => { oval(c, 32, 42, 15, 13); for (const [x, y] of [[13, 24], [25, 13], [39, 13], [51, 24]]) oval(c, x, y, 5.5, 8); }),
+    // #143: a raider's scat, twisted and tapered, a few pieces together.
+    scat: print((c) => { for (const [x, y, rx, ry, a] of [[26, 30, 6, 15, 0.5], [38, 36, 5, 12, -0.4], [30, 48, 4.5, 9, 1.2], [42, 22, 3.5, 7, -1]]) oval(c, x, y, rx, ry, a); }),
     bear: print((c) => { oval(c, 32, 42, 21, 17); for (let i = 0; i < 5; i++) { oval(c, 11 + i * 10.5, 19 - Math.sin((i + 0.5) / 5 * Math.PI) * 7, 5, 6); oval(c, 11 + i * 10.5, 7 - Math.sin((i + 0.5) / 5 * Math.PI) * 5, 1.6, 4); } }),
   };
   return { litter, turf, stone, gravel, fern, bark, birch, bough, leaves, twigs, grass, cattail, ground, ripple, puff, prints };

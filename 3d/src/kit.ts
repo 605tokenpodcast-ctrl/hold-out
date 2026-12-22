@@ -32,6 +32,17 @@ export const U = {
   cut: { value: 1 },
 };
 
+/**
+ * The cutaway (metres): things fade out (dithered) between these distances from the line from the eye to the
+ * player's chest, and from the eye itself. Foliage clears a wider way than wood (#138). Taps use the middle of
+ * each range (World3D.thingAt), so what's cut away on screen never catches a tap.
+ */
+export const CUT = {
+  wood: { path: [0.95, 1.45], eye: [1.0, 1.7] },
+  wide: { path: [1.45, 2.35], eye: [2.0, 2.9] },
+} as const;
+export const cutMid = (k: keyof typeof CUT) => ({ path: (CUT[k].path[0] + CUT[k].path[1]) / 2, eye: (CUT[k].eye[0] + CUT[k].eye[1]) / 2 });
+
 export interface Patch {
   /** Sways in the wind: metres at the top per metre squared of height. */
   sway?: number;
@@ -41,6 +52,8 @@ export interface Patch {
   hold?: number;
   /** Goes see-through between the camera and the player. */
   cut?: boolean;
+  /** Foliage: the see-through corridor and the clear space round the eye are wider (#138). Keep CUT in step. */
+  wide?: boolean;
   /** Uses the geometry's own normals on both faces (foliage cards). */
   soft?: boolean;
   /** Extra code after the diffuse colour is known (vWP: world position, vN: world normal). */
@@ -103,8 +116,8 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         ${p.cut ? `if (uCut > 0.5) {
           vec3 ab = uMe - uEye; float L = length(ab); float t = clamp(dot(vWP - uEye, ab) / (L * L), 0.0, 1.0);
           float d = distance(vWP, uEye + ab * t);
-          float open = t < 0.985 ? 1.0 - smoothstep(0.95, 1.45, d) : 0.0;
-          open = max(open, 1.0 - smoothstep(1.0, 1.7, distance(vWP, uEye)));
+          float open = t < 0.985 ? 1.0 - smoothstep(${(p.wide ? CUT.wide : CUT.wood).path[0].toFixed(2)}, ${(p.wide ? CUT.wide : CUT.wood).path[1].toFixed(2)}, d) : 0.0;
+          open = max(open, 1.0 - smoothstep(${(p.wide ? CUT.wide : CUT.wood).eye[0].toFixed(2)}, ${(p.wide ? CUT.wide : CUT.wood).eye[1].toFixed(2)}, distance(vWP, uEye)));
           if (open > dither(gl_FragCoord.xy)) discard;
         }` : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -197,13 +210,19 @@ export class Build {
 }
 
 /** Cloth, hide and fur: a fine grain and soft creases fixed to the thing itself, and the sky's light along its edges. */
-export function hide(key: string, grain: V, k: number, crease: number, rim: number, base: THREE.MeshLambertMaterialParameters = {}): THREE.MeshLambertMaterial {
+export function hide(key: string, grain: V, k: number, crease: number, rim: number, base: THREE.MeshLambertMaterialParameters = {}, frost?: { uniform: { value: number }; k: number; up: number }): THREE.MeshLambertMaterial {
   return patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...base }), {
-    key, rim, vpars: 'varying vec3 vOP;', vmain: 'vOP = position;', pars: 'varying vec3 vOP;',
+    key: frost ? `${key}_frost` : key, rim, vpars: 'varying vec3 vOP;', vmain: 'vOP = position;', pars: `varying vec3 vOP;${frost ? ' uniform float uFrostK;' : ''}`,
+    uniforms: frost ? { uFrostK: frost.uniform } : undefined,
     color: `{ float near = 1.0 - smoothstep(5.0, 16.0, distance(vWP, uEye));
       vec3 g = vOP * vec3(${grain.map((n) => n.toFixed(1)).join(', ')});
       float a = vnoise(g.xy + g.z) * 0.5 + vnoise(g.zy * 1.1 + g.x + 9.0) * 0.5, c = vnoise(vOP.xy * vec2(9.0, 15.0) + vOP.z * 11.0);
-      diffuseColor.rgb *= 1.0 + (a - 0.5) * ${k.toFixed(2)} * near + (c - 0.5) * ${crease.toFixed(2)}; }`,
+      diffuseColor.rgb *= 1.0 + (a - 0.5) * ${k.toFixed(2)} * near + (c - 0.5) * ${crease.toFixed(2)}; }
+      ${frost ? `if (uFrostK > 0.01) {
+        // #142: hoarfrost from your own breath and the bitter air, on the upward faces (hood, shoulders) in specks.
+        float up = smoothstep(${frost.up.toFixed(2)}, 0.95, normalize(vWN).y), sp = smoothstep(0.3, 0.7, vnoise(vOP.xy * 70.0 + vOP.z * 45.0));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.95), uFrostK * ${frost.k.toFixed(2)} * up * (0.35 + 0.65 * sp));
+      }` : ''}`,
   });
 }
 

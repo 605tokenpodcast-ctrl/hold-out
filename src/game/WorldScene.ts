@@ -6,7 +6,7 @@ import { HEARTHS } from '../sim/data';
 import { walkFrame, GAME_MIN_PER_SEC } from '../sim/move';
 import { darkness, iceState, snowCover, dayOf, hourOf, goldenLight, phaseOf } from '../sim/climate';
 import { TS, view } from './textures';
-import { makeSprites, ensureStructTexture, ensureRackTexture, ensureWoodTexture, survTexture, radioTexture, poseTexture, fallTexture, FALL_ANGLES, OBJ_ART, TREE_VARIANTS, WALK_FRAMES, FLAME_FRAMES, type Facing } from './art/sprites';
+import { makeSprites, ensureStructTexture, ensureBlazeTexture, ensureRackTexture, ensureWoodTexture, survTexture, radioTexture, poseTexture, fallTexture, FALL_ANGLES, OBJ_ART, TREE_VARIANTS, WALK_FRAMES, FLAME_FRAMES, type Facing } from './art/sprites';
 import { structKey, shelterLook, WEATHERED } from './struct-look';
 import { hashXY } from './art/noise';
 import { GroundLayer } from './groundLayer';
@@ -316,6 +316,12 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private objTexture(o: WorldObject): string {
+    const key = this.objTextureBase(o);
+    // #145: a blazed tree shows its pale scar on the trunk.
+    if ((o.type === 'spruce' || o.type === 'birch') && this.game2.blazedTree(o.id) && this.game2.amountOf(o) > 0) return ensureBlazeTexture(this, key, o.type);
+    return key;
+  }
+  private objTextureBase(o: WorldObject): string {
     const g = this.game2;
     const day = g.season; // leaves, berries and snow go by the season (#117: a hard winter runs it early)
     const left = g.amountOf(o);
@@ -459,6 +465,7 @@ export class WorldScene extends Phaser.Scene {
       else if (st.type === 'campfire') key = st.fuel > 0 ? `fire${fireTier(st.fuel)}_0` : coalStep(st.coals) ? `coals${coalStep(st.coals)}` : 'campfire_out';
       else if (st.type === 'tipup') key = g.tipupFlag(st) ? 'tipup_flag' : 'tipup';
       else if (st.type === 'rack') { key = rackKey(this.rackNow()); ensureRackTexture(this, key); } // #69 what's smoked hangs on it
+      else if (st.type === 'cairn') key = cover >= 0.3 ? 'cairn_snow' : 'cairn'; // #145
       const bx = st.x * TS + TS / 2, by = st.y * TS + TS;
       const img = stand(this.add.image(bx, by, key).setOrigin(0.5, 1), 1 / OBJ_ART);
       this.structById.set(st.id, img);

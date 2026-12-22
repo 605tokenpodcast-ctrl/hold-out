@@ -129,6 +129,8 @@ export class Land {
     uZen: { value: new THREE.Color('#4a78a8') },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) },
     uSunCol: { value: new THREE.Color(0, 0, 0) },
+    /** #140: how much a moon is lighting the water tonight, 0..1 (none by day, at new moon or under cloud). */
+    uMoonK: { value: 0 },
     uMarks: { value: null as THREE.Texture | null },
     uCreek: { value: 0 },
     /** The picture of the far shore in the water, how much it's used, and the screen's size in pixels. */
@@ -179,7 +181,9 @@ export class Land {
         vec3 snow = vec3(0.83, 0.885, 0.96) * (0.88 + 0.16 * g2 + 0.10 * (g1 - 0.5));
         // Needles and bark dropped on it under the trees.
         snow = mix(snow, vec3(0.16, 0.13, 0.09), gShade * 0.55 * smoothstep(0.6, 0.85, a.a * step(0.01, vCover.x)) * (1.0 - far));
-        snow *= 1.0 - 0.28 * mk.r;
+        snow *= 1.0 - 0.4 * mk.r;
+        // #141: trodden ground (round camp, and the routes you walk most) is flattened to bare earth where no snow lies.
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.105, 0.065) * (0.8 + 0.35 * g2), smoothstep(0.3, 0.75, mk.b + 0.3 * (g1 - 0.5)) * 0.8 * (1.0 - wet));
         diffuseColor.rgb = mix(diffuseColor.rgb, snow, cover);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7, 0.75, 0.8), uRime * 0.35 * (1.0 - cover));
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.50, 0.53, 0.56), gShade * (1.0 - 0.35 * cover));
@@ -218,7 +222,7 @@ export class Land {
   private waterMaterial(key: string, creek: number) {
     return patch(new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x000000, transparent: true }), {
       key, uniforms: { ...this.wu, uSkyWind: U.wind, uCreek: { value: creek } },
-      pars: 'uniform sampler2D uRipple, uDepth, uMarks; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror; uniform vec2 uRes; vec3 wN; float wFres; float wOpen; vec3 wGlint;',
+      pars: 'uniform sampler2D uRipple, uDepth, uMarks; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror; uniform vec2 uRes; vec3 wN; float wFres; float wOpen; vec3 wGlint;',
       color: `{
         vec2 uv = vWP.xz / uSize;
         float depth = uCreek > 0.5 ? 0.5 : (texture2D(uDepth, uv).r * 255.0 - 32.0) / 255.0 * 4.0;
@@ -261,6 +265,8 @@ export class Land {
         outgoingLight = mix(outgoingLight, refl, clamp(wFres, 0.0, 1.0) * (1.0 - uMirrorK * step(uCreek, 0.5)));
         wGlint = uSunCol * pow(max(0.0, dot(wN, h)), mix(60.0, 420.0, wOpen)) * mix(0.15, 2.2, wOpen);
         outgoingLight += wGlint;
+        // #140: on a moonlit night the open water keeps a faint broad sheen toward the moon, so the shore edge reads.
+        if (uMoonK > 0.01) outgoingLight += vec3(0.26, 0.33, 0.46) * uMoonK * (0.22 * clamp(wFres, 0.0, 1.0) + 0.55 * pow(max(0.0, dot(wN, h)), 10.0)) * (uIce > 0.5 ? 0.45 : 1.0);
         diffuseColor.a = max(diffuseColor.a, wFres);
       }`,
       // The real far shore, mirrored, broken up by the ripples.

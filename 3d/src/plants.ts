@@ -9,7 +9,7 @@ import { Tile, dampOf, type WorldObject } from '../../src/sim/world';
 import { hashXY } from '../../src/game/art/noise';
 import { mossClump, mossShowing } from '../../src/game/art/moss';
 import { groundLookFor } from '../../src/game/art/ground';
-import { Build, S, U, clamp, patch, rand, type Patch } from './kit';
+import { Build, S, U, clamp, dispose, patch, rand, trs, type Patch } from './kit';
 import type { Land } from './land';
 import type { Textures } from './paint';
 
@@ -23,6 +23,17 @@ export const REACH = { near: 17, far: 62 };
 const SMALL_REACH = 26;
 
 export const isTree = (t: string) => t === 'spruce' || t === 'birch' || t === 'snag';
+
+/** An oval patch wrapped round a trunk of radius `r`: `half` radians to each side, `h` metres up and down. */
+function scar(r: number, half: number, h: number): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(r, r, h * 2, 8, 8, true, -half, half * 2), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const t = p.getY(i) / h, a = Math.atan2(p.getX(i), p.getZ(i)) * Math.sqrt(Math.max(0, 1 - t * t));
+    p.setXYZ(i, Math.sin(a) * r, p.getY(i), Math.cos(a) * r);
+  }
+  g.computeVertexNormals();
+  return g;
+}
 
 export class Plants {
   readonly group = new THREE.Group();
@@ -39,26 +50,32 @@ export class Plants {
   private blockKey = ''; private smallKey = '';
   /** Things standing under a shelter you built: not drawn, and not in your way. */
   hidden = new Set<number>();
+  /** #141: how worn a tile is by your walking (0..1), and a number that changes when any of it does. Set by the world. */
+  worn: (i: number) => number = () => 0;
+  wornRev: () => number = () => 0;
   private falling: { g: THREE.Group; t: number; ax: number; az: number }[] = [];
   reach = REACH.far;
   full = REACH.near;
 
   constructor(private g: Game, private land: Land, private tex: Textures) {
     const lam = (o: THREE.MeshLambertMaterialParameters, p: Omit<Patch, 'key'> & { key: string }) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), p);
-    const card = { alphaTest: 0.42, side: THREE.DoubleSide };
+    // #139: with the screen's multisampling, a card's cut-out edge is smoothed by coverage instead of stair-stepping.
+    const card = { alphaTest: 0.42, side: THREE.DoubleSide, alphaToCoverage: true };
     this.mats = {
-      bark: lam({ map: tex.bark }, { key: 'bark', sway: 0.0009, snow: true, cut: true }),
-      birch: lam({ map: tex.birch }, { key: 'birch', sway: 0.0009, cut: true }),
-      bough: lam({ map: tex.bough, ...card }, { key: 'bough', sway: 0.0012, snow: true, hold: 0.62, cut: true, soft: true, through: 0.5 }),
-      leaves: lam({ map: tex.leaves, ...card }, { key: 'leaves', sway: 0.0012, cut: true, soft: true, through: 1.6 }),
-      twigs: lam({ map: tex.twigs, ...card }, { key: 'twigs', sway: 0.0012, cut: true, soft: true, color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.8, 0.86), max(uRime * 0.7, smoothstep(0.4, 1.0, uSnow) * 0.35));' }),
+      bark: lam({ map: tex.bark }, { key: 'bark', sway: 0.0026, snow: true, cut: true }),
+      birch: lam({ map: tex.birch }, { key: 'birch', sway: 0.0034, cut: true }),
+      // #137: snow lies on the tops of boughs you look down on, in clumps; undersides and the inner crown stay dark green.
+      bough: lam({ map: tex.bough, ...card }, { key: 'bough', wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, color: BOUGH_SNOW }),
+      leaves: lam({ map: tex.leaves, ...card }, { key: 'leaves', wide: true, sway: 0.0042, cut: true, soft: true, through: 1.6 }),
+      twigs: lam({ map: tex.twigs, ...card }, { key: 'twigs', wide: true, sway: 0.0038, cut: true, soft: true, color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.8, 0.86), max(uRime * 0.7, smoothstep(0.4, 1.0, uSnow) * 0.35));' }),
       grass: lam({ map: tex.grass, ...card }, { key: 'grass', sway: 0.05, soft: true, through: 0.9, fade: [20, 29], color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.9), clamp(uSnow * 0.5 + uRime * 0.5, 0.0, 0.8));' }),
       cattail: lam({ map: tex.cattail, ...card }, { key: 'cattail', sway: 0.03, soft: true }),
       fern: lam({ map: tex.fern, ...card }, { key: 'fern', sway: 0.04, soft: true, through: 0.8, fade: [20, 29], color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.9), clamp(uSnow * 0.6 + uRime * 0.5, 0.0, 0.8));' }),
-      sapling: lam({ map: tex.bough, ...card }, { key: 'sapling', sway: 0.01, snow: true, hold: 0.7, soft: true, cut: true, through: 0.5, fade: [21, 29] }),
+      sapling: lam({ map: tex.bough, ...card }, { key: 'sapling', wide: true, sway: 0.01, snow: true, hold: 0.7, soft: true, cut: true, through: 0.5, fade: [21, 29] }),
       pebble: lam({}, { key: 'pebble', snow: true, fade: [16, 26], color: 'diffuseColor.rgb *= (0.7 + 0.6 * vnoise(vWP.xz * 23.0 + vWP.y * 19.0)) * (0.6 + 0.4 * smoothstep(0.0, 0.25, vWP.y));' }),
       moss: lam({}, { key: 'moss', snow: true, fade: [20, 29], color: 'diffuseColor.rgb *= 0.6 + 0.8 * vnoise(vWP.xz * 38.0);' }),
       plain: lam({}, { key: 'plain', snow: true, cut: true }),
+      blaze: lam({}, { key: 'blaze', cut: true }),
       rock: lam({}, { key: 'rock', snow: true, cut: true, uniforms: { uStone: { value: tex.stone } }, pars: 'uniform sampler2D uStone;', color: `{
         vec3 an = abs(normalize(vWN)); an /= an.x + an.y + an.z;
         vec3 t = texture2D(uStone, vWP.zy * 0.6).rgb * an.x + texture2D(uStone, vWP.xz * 0.6).rgb * an.y + texture2D(uStone, vWP.xy * 0.6).rgb * an.z;
@@ -229,6 +246,39 @@ export class Plants {
   /** Something was picked, cut or built on: draw it all again next frame. */
   touch() { this.key = ''; }
 
+  /**
+   * #145: each blazed tree shows its blaze: bark chopped off to the pale wood at eye height, on three
+   * sides of the trunk so one shows whichever way you come. A handful of small shapes, redrawn only when a
+   * blaze is cut or its tree comes down.
+   */
+  private blazes = new THREE.Group();
+  private blazeKey = '';
+  private drawBlazes() {
+    const g = this.g, ids = (g.s.blazed ?? []).filter((id) => !this.hidden.has(id)), key = ids.join();
+    if (key === this.blazeKey) return;
+    this.blazeKey = key;
+    for (const c of [...this.blazes.children]) dispose(c);
+    if (!this.blazes.parent) this.group.add(this.blazes);
+    const b = new Build(), m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    let n = 0;
+    for (const id of ids) {
+      const sp = this.spots.get(id);
+      if (!sp || g.amountOf(sp.o) <= 0) continue;
+      m.fromArray(sp.m).decompose(p, q, sc);
+      const birch = sp.o.type === 'birch', w = sc.x, y = birch ? 1.45 : 1.7; // over the droop of a spruce's lowest boughs
+      // The birch trunk leans a little (its model's lean at that height); the spruce stands straight.
+      const lx = birch ? 0.052 * w : 0, lz = birch ? 0.02 * w : 0, cr = Math.cos(sp.r), sr = Math.sin(sp.r);
+      const at: V = [sp.x + lx * cr + lz * sr, sp.y + y, sp.z - lx * sr + lz * cr], rad = (birch ? 0.112 : 0.124) * w;
+      for (const side of [0.4, 0.4 + Math.PI * 2 / 3, 0.4 + Math.PI * 4 / 3]) {
+        // A dark lip of cut bark, and the wood inside it.
+        b.add(this.mats.blaze, scar(rad * 1.04, 0.98, birch ? 0.29 : 0.4), birch ? '#4b3524' : '#2a1b10', trs(at, [0, sp.r + side, 0]));
+        b.add(this.mats.blaze, scar(rad * 1.09, 0.84, birch ? 0.25 : 0.36), birch ? '#c98650' : '#f2dfb2', trs(at, [0, sp.r + side, 0]));
+        n++;
+      }
+    }
+    if (n) this.blazes.add(b.group());
+  }
+
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private p = new THREE.Vector3();
@@ -241,6 +291,7 @@ export class Plants {
     this.fallStep(dt);
     const g = this.g, look = `${g.season}|${Math.round(U.snow.value * 20)}`;
     if (look !== this.lookKey) { this.lookKey = look; this.key = ''; }
+    if (!this.key) this.drawBlazes();
     this.scatter(px, py);
     // Only when you've gone a way or turned well round: the trees picked reach past the edges of the view.
     const at = this.at;
@@ -279,7 +330,7 @@ export class Plants {
 
   /** Grass in the open, moss, ferns and young spruce on the forest floor, stones on the shore: close round you. */
   private scatter(px: number, py: number) {
-    const g = this.g, look = `${Math.round(U.snow.value * 10)}|${g.season}`, key = `${px / 2 | 0},${py / 2 | 0}|${look}`;
+    const g = this.g, look = `${Math.round(U.snow.value * 10)}|${g.season}|${this.wornRev()}`, key = `${px / 2 | 0},${py / 2 | 0}|${look}`;
     if (key === this.smallKey) return;
     this.smallKey = key;
     if (look !== this.blockKey) { this.blockKey = look; this.blocks.clear(); }
@@ -312,7 +363,8 @@ export class Plants {
       if (!g.inBounds(x, y)) continue;
       // Thick in some places, thin in others, so it doesn't stand in squares.
       const t = g.tileAt(x, y), lush = 0.5 + 0.5 * Math.sin(x * 0.9 + 1.7 * Math.sin(y * 0.6)) * Math.cos(y * 0.8 + x * 0.3), shade = this.land.shade[g.idx(x, y)] / 255;
-      const n = t === Tile.Meadow ? 4 + Math.round(lush * 7) : t === Tile.Bog ? 5 : t === Tile.Forest ? Math.round((1 - shade) * 3 * lush) : 0;
+      const n0 = t === Tile.Meadow ? 4 + Math.round(lush * 7) : t === Tile.Bog ? 5 : t === Tile.Forest ? Math.round((1 - shade) * 3 * lush) : 0;
+      const n = Math.round(n0 * (1 - 0.85 * this.worn(g.idx(x, y)))); // #141: grass trodden flat where you walk most
       for (let i = 0; i < n; i++) {
         const h = hashXY(x, y, 900 + i), gx = x + (h & 255) / 255, gy = y + ((h >>> 8) & 255) / 255, s = (0.6 + ((h >>> 16) & 63) / 63 * 0.8) * (0.35 + tall * 0.65), v = (0.55 + ((h >>> 5) & 63) / 63 * 0.4) * (1 - shade * 0.45);
         if (t === Tile.Bog) add(0, gx, gy, (h >>> 22) / 163, s, s * 1.2, 0.02, v * 0.62, v * 0.42, v * 0.17);
@@ -371,6 +423,18 @@ function send(m: THREE.InstancedMesh) {
   for (const [a, n] of [[m.instanceMatrix, 16], [m.instanceColor!, 3]] as const) { a.clearUpdateRanges(); a.addUpdateRange(0, m.count * n); a.needsUpdate = true; }
 }
 /** Boughs darken toward the trunk and pale at their tips, so a crown looks deep instead of flat. */
+/** Snow and frost on spruce boughs (#137): a face you see from above takes snow, broken into clumps, less toward the trunk. */
+const BOUGH_SNOW = `{
+  vec3 fn = normalize(cross(dFdx(vWP), dFdy(vWP)));
+  float top = fn.y * sign(dot(fn, uEye - vWP));
+  float clump = smoothstep(0.32, 0.72, vnoise(vWP.xz * 2.6 + vWP.y * 1.9));
+  float k = smoothstep(0.25, 0.75, uSnow) * smoothstep(0.0, 0.45, top) * (0.3 + 0.7 * clump);
+  #ifdef USE_COLOR
+    k *= smoothstep(0.3, 0.9, dot(vColor.rgb, vec3(0.333)));
+  #endif
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.85, 0.91), k * 0.88);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * 0.34 * (0.4 + 0.6 * clump));
+}`;
 function crownShade(g: THREE.BufferGeometry) {
   const p = g.attributes.position, c = g.attributes.color, H = g.boundingBox!.max.y;
   for (let i = 0; i < p.count; i++) { const f = clamp(p.getY(i) / H), k = 0.42 + 0.85 * clamp(Math.hypot(p.getX(i), p.getZ(i)) / (1.75 * Math.pow(1 - f, 0.8) + 0.3)); c.setXYZ(i, c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k); }

@@ -630,6 +630,40 @@ function hideFrame(c: Ctx, moose: boolean) {
   }
 }
 
+/**
+ * #145: a blaze: bark chopped off the trunk at eye height down to the pale wood, a mark that
+ * catches the eye against dark spruce bark (and on a birch, the orange-brown under the white).
+ */
+export function ensureBlazeTexture(scene: Phaser.Scene, key: string, kind: 'spruce' | 'birch'): string {
+  const out = key + '_blz';
+  if (scene.textures.exists(out) || !scene.textures.exists(key)) return scene.textures.exists(out) ? out : key;
+  const src = scene.textures.get(key).getSourceImage() as HTMLCanvasElement;
+  const w = src.width / OBJ_ART, h = src.height / OBJ_ART;
+  make(scene, out, w, h, (c) => {
+    c.drawImage(src, 0, 0, w, h);
+    const spruce = kind === 'spruce';
+    // On the trunk below the lowest boughs (spruce), or the bare white stem under the crown (birch).
+    const x = spruce ? w / 2 : 11 + (Number(key.slice(-1)) - 1) * 0.6 + (Number(key.slice(-1)) - 1) * 0.8 * 0.3, y = spruce ? h - 6 : h - 9.5;
+    ellipse(c, x, y, 1.35, 2.1, spruce ? '#4a2f1c' : '#5a3b24', 0);
+    ellipse(c, x, y - 0.1, 1.05, 1.75, spruce ? '#f6e7c1' : '#e2a062', 0);
+    line(c, [[x - 0.55, y - 1.1], [x + 0.45, y - 1.35]], 'rgba(255,255,255,0.7)', 0.3);
+  });
+  return out;
+}
+
+/** #145: a stone cairn: a few flat stones stacked, smaller to the top, that stands up out of light snow. */
+function cairn(c: Ctx, snowy: boolean) {
+  shadow(c, 7, 17.4, 6, 1.6, 0.4);
+  const stones: [number, number, number, number][] = [[7, 15.2, 5.4, 2.3], [6.6, 11.6, 4.4, 1.9], [7.3, 8.4, 3.4, 1.7], [6.9, 5.5, 2.4, 1.5], [7.1, 3.1, 1.5, 1.2]];
+  for (const [x, y, rx, ry] of stones) {
+    ellipse(c, x, y, rx + 0.4, ry + 0.4, 'rgba(22,22,20,0.8)', 0);
+    const g = c.createLinearGradient(x - rx, y - ry, x + rx, y + ry); g.addColorStop(0, '#c9c5ba'); g.addColorStop(1, '#5a5650');
+    ellipse(c, x, y, rx, ry, g, 0);
+    if (snowy) ellipse(c, x - 0.2, y - ry * 0.45, rx * 0.8, ry * 0.42, '#f2f6fa', 0);
+    else line(c, [[x - rx * 0.6, y - ry * 0.55], [x + rx * 0.4, y - ry * 0.7]], 'rgba(240,238,230,0.55)', 0.35);
+  }
+}
+
 function cache(c: Ctx) {
   shadow(c, 9, 27, 8, 2, 0.3);
   for (const x of [3, 15]) rrect(c, x - 0.6, 9, 1.2, 18, 0.4, sideLit(c, x - 0.6, x + 0.6, '#7a5636', '#3c2919'));
@@ -1152,6 +1186,8 @@ export function makeSprites(scene: Phaser.Scene) {
   make(scene, 'hide_deer', 20, 22, (c) => hideFrame(c, false));
   make(scene, 'hide_moose', 20, 22, (c) => hideFrame(c, true));
   make(scene, 'cache', 18, 28, cache);
+  make(scene, 'cairn', 14, 19, (c) => cairn(c, false));
+  make(scene, 'cairn_snow', 14, 19, (c) => cairn(c, true));
   make(scene, 'snare', 14, 16, (c) => snare(c));
   make(scene, 'snare_bait', 14, 16, (c) => snare(c, 'bait'));
   make(scene, 'snare_lost', 14, 16, (c) => snare(c, 'lost'));

@@ -8,7 +8,7 @@ import { Tile } from '../sim/world';
 import type { Structure } from '../sim/state';
 import { hash2 } from '../sim/rng';
 import { trackKind } from '../game/critter-spots';
-import { placeAt, placeFrom, ambienceMix, pickAmb, ambWait, trackCall, tracksAround, tracksAudible, TRACK_EVERY, type Amb, type Call } from './ambience';
+import { placeAt, placeFrom, ambienceMix, branchLevel, pickAmb, ambWait, trackCall, tracksAround, tracksAudible, TRACK_EVERY, type Amb, type Call } from './ambience';
 import { AMB_VOICE, CALL_VOICE, type Kit } from './voices';
 import { robbers, campSmell } from '../game/camp-birds';
 import { longNightHours } from '../sim/nights';
@@ -16,6 +16,7 @@ import { dripping, thawing, roomHeat, warmth } from '../game/room-look';
 
 type At = { x: number; y: number };
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+const pickOne = <T>(a: T[]): T | null => (a.length ? a[Math.floor(Math.random() * a.length)] : null);
 
 /**
  * Procedural sound (gameplay #10): wind, fire crackle, loons and wolves, all made with WebAudio,
@@ -486,10 +487,11 @@ export class Sound {
     const rb = robbers(g);
     const kill = rb.ravens && Math.hypot(rb.ravens.x - g.s.x, rb.ravens.y - g.s.y) < 30 ? rb.ravens : null;
     const camp = rb.camp && rb.jays && Math.hypot(rb.camp.x + 0.5 - g.s.x, rb.camp.y + 0.5 - g.s.y) < 12 ? rb.camp : null;
+    const birch = this.birchesNear(g);
     const mix = ambienceMix({
       day: g.season, hour: g.hour, dark: darkness(g.day, g.hour), place: placeFrom(tiles, frozen), weather: g.climate.weather,
       air: g.air, frozen, hushed: g.s.minute < (g.s.noiseUntil ?? 0), golden: goldenWindow(g.day, g.hour),
-      carrion: kill ? 1 : 0, robbers: camp ? rb.jays : 0, longNight: longNightHours(g.day),
+      carrion: kill ? 1 : 0, robbers: camp ? rb.jays : 0, longNight: longNightHours(g.day), birches: birch.length,
     });
     this.nextAmb = now + ambWait(mix, Math.random()) * 1000 * this.cond.ambWait; // #84: low spirits, a thinner world
     const v = pickAmb(mix, Math.random());
@@ -501,8 +503,10 @@ export class Sound {
       jay: () => camp && Math.random() < 0.7 ? { x: camp.x + 0.5 + rnd(-2, 2), y: camp.y + 0.5 + rnd(-2, 2) } : this.around(2, 8), grouse: () => this.around(8, 18), ptarmigan: () => this.around(4, 12),
       raven: () => kill && Math.random() < 0.75 ? { x: kill.x + rnd(-3, 3), y: kill.y + rnd(-3, 3) } : this.around(8, 24), geese: () => null, pop: () => this.around(4, 22),
       lap: () => water(0.5), gull: () => water(rnd(5, 14)), plop: () => water(rnd(0.5, 3)), drip: () => this.around(1, 4),
+      // #144: from one of the birches round you.
+      rustle: () => pickOne(birch) ?? this.around(2, 5), rattle: () => pickOne(birch) ?? this.around(2, 5),
     };
-    const level = (inside ? 0.8 : 1) * this.cond.ambLevel;
+    const level = (inside ? 0.8 : 1) * this.cond.ambLevel * (v === 'rustle' || v === 'rattle' ? branchLevel(g.climate.weather) : 1);
     AMB_VOICE[v](this.kit, this.place(where[v](), v === 'pop' ? 18 : 12, level, 'amb'), this.ctx.currentTime + 0.05);
     this.mark('amb:' + v);
   }
@@ -990,6 +994,16 @@ export class Sound {
     const nf = ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 1800 * pitch; nf.Q.value = 3;
     const ng = ctx.createGain(); ng.gain.setValueAtTime(0, t); ng.gain.linearRampToValueAtTime(0.03 * level, t + 0.1); ng.gain.exponentialRampToValueAtTime(0.0005, t + 0.8);
     src.connect(nf).connect(ng).connect(out); src.start(t, Math.random(), 0.85);
+  }
+
+  /** #144: the birches still standing within 3 tiles of you, as sound spots. */
+  private birchesNear(g: Game): At[] {
+    const out: At[] = [], tx = g.tx, ty = g.ty;
+    for (let y = ty - 3; y <= ty + 3; y++) for (let x = tx - 3; x <= tx + 3; x++) {
+      if (!g.inBounds(x, y)) continue;
+      for (const o of g.objIndex.get(g.idx(x, y)) ?? []) if (o.type === 'birch' && g.amountOf(o) > 0) out.push({ x: o.x + 0.5, y: o.y + 0.5 });
+    }
+    return out;
   }
 
   private snagNear(g: Game): At | null {

@@ -274,7 +274,7 @@ describe('#117 personal misfortunes', () => {
 describe('#117 replays and the challenge row', () => {
   // Found by search: a careless fisher in a wild challenge with these seeds ends by appendicitis, and by the bold bear.
   const appendix = playBot('wa389', 0, KIT, 40, 'fisher', 0, 'wild');
-  const bear = playBot('wb236', 0, KIT, 25, 'fisher', 0, 'wild');
+  const bear = playBot('wb594', 0, KIT, 25, 'fisher', 0, 'wild');
   const claimOf = (g: Game) => ({ status: g.s.exit!.kind as 'medical' | 'evac', survivedMin: g.survivedMinutes(), weightLost: g.s.survivor.startWeight - g.s.survivor.weight });
 
   it('wild runs ended by a misfortune or a shared event replay to the same end', () => {
@@ -288,7 +288,7 @@ describe('#117 replays and the challenge row', () => {
 
   it('a run played by standard rules in a wild challenge is bad: the replay meets the luck it dodged', () => {
     // A client that skips the wild rules: same seeds, played as standard, judged by the challenge row's mode.
-    for (const [seed, days] of [['wa389', 20], ['wb236', 25]] as const) {
+    for (const [seed, days] of [['wa389', 20], ['wb594', 25]] as const) {
       const r = playBot(seed, 0, KIT, days, 'fisher');
       const s = r.game.s;
       const claim = { status: 'in' as const, survivedMin: r.game.survivedMinutes(), weightLost: s.survivor.startWeight - s.survivor.weight };

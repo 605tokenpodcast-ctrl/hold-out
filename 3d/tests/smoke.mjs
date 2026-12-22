@@ -99,29 +99,34 @@ async function play(v) {
   } else say(true, 'with a menu open, no forest shows round it to drag (#132)');
   await page.evaluate(() => window.holdout.closePanel());
 
-  // #130: the little map's facing arrow turns with the view in the same frame, and hides with the map.
+  // #146 (was #130's map arrow): no live map; the pocket compass starts stowed, C takes it out, and its
+  // card turns with the view in the same frame so the red needle keeps pointing north.
   const arrow = await page.evaluate(() => {
-    const ui = window.holdout, host = ui.phaser, sc = ui.scene, mm = document.querySelector('#minimap'), out = {};
+    const ui = window.holdout, host = ui.phaser, sc = ui.scene, c = document.querySelector('#compass'), out = {};
+    const shown = () => !!c && !c.classList.contains('hidden');
+    out.map = !!document.querySelector('#minimap') || !!document.querySelector('#look3d') || !!document.querySelector('.ab[data-k="m"]');
     host.hold = true;
     try {
-      const key = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm' }));
-      out.start = mm.classList.contains('hidden');
-      if (out.start) key(); // phones start with the little map folded away
-      ui.refresh(); sc.cam.yaw += 1; host.step(performance.now());
-      const c = document.querySelector('#look3d');
-      const r = Number(/rotate\(([-\d.e]+)rad\)/.exec(c?.style.transform ?? '')?.[1]);
-      out.turned = Math.abs(r - sc.cam.yaw) < 0.05; // the camera may ease a little after the arrow's drawn
-      out.yaw = sc.cam.yaw; out.arrow = r;
-      out.wasShown = !!c && !c.hidden && !mm.classList.contains('hidden');
+      const key = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c' }));
+      out.start = shown();
+      if (!out.start) key();
+      out.open = shown();
+      const turn = () => Number(/rotate\(([-\d.e]+)rad\)/.exec(document.querySelector('#dial')?.style.transform ?? '')?.[1]);
+      const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+      sc.cam.yaw += 1; host.step(performance.now());
+      const r = turn();
+      out.turned = Math.abs(wrap(r + sc.cam.yaw)) < 0.05; // N sits at minus the view's yaw
+      out.yaw = sc.cam.yaw; out.card = r;
+      out.digits = /\d/.test(c.textContent);
       key(); host.step(performance.now());
-      out.hid = mm.classList.contains('hidden') && document.querySelector('#look3d').hidden;
+      out.hid = !shown();
       key(); host.step(performance.now());
-      out.back = !mm.classList.contains('hidden') && !document.querySelector('#look3d').hidden;
-      if (out.start) { key(); host.step(performance.now()); }
+      out.back = shown();
+      key(); host.step(performance.now());
     } finally { host.hold = false; }
     return out;
   });
-  say(arrow.wasShown && arrow.turned && arrow.hid && arrow.back, "the little map's arrow turns with the view and hides with the map at once (#130)", arrow);
+  say(!arrow.map && !arrow.start && arrow.open && arrow.turned && !arrow.digits && arrow.hid && arrow.back, 'no minimap; the pocket compass starts stowed, C opens and closes it, and its needle turns with the view to point north (#146)', arrow);
 
   // #129: walking with the left thumb while looking round with the right keeps you walking: no pinch.
   if (touch) {
@@ -136,6 +141,15 @@ async function play(v) {
     const both = await page.evaluate(() => { const sc = window.holdout.scene; return { pinch: sc.pinch, push: { ...sc.push }, yaw: sc.cam.yaw, dist: sc.cam.dist }; });
     await t('touchEnd', []);
     say(both.pinch === 0 && Math.hypot(both.push.x, both.push.y) > 0.1 && Math.abs(both.yaw - v0.yaw) > 0.1 && both.dist === v0.dist, 'walking with the left thumb while looking with the right keeps you walking, with no pinch (#129)', { v0, both });
+    await until(page, () => { const p = window.holdout.scene.push; return !p.x && !p.y; }, null, 3000);
+    // #134: the other way round: the right thumb is already looking when the left one comes down to walk.
+    const u0 = await view();
+    await t('touchStart', [pt(2, R.x, R.y)]);
+    await t('touchStart', [pt(2, R.x, R.y), pt(1, L.x, L.y)]);
+    for (let i = 1; i <= 5; i++) await t('touchMove', [pt(2, R.x - 16 * i, R.y), pt(1, L.x, L.y - 12 * i)]);
+    const rev = await page.evaluate(() => { const sc = window.holdout.scene; return { pinch: sc.pinch, push: { ...sc.push }, yaw: sc.cam.yaw, dist: sc.cam.dist }; });
+    await t('touchEnd', []);
+    say(rev.pinch === 0 && Math.hypot(rev.push.x, rev.push.y) > 0.1 && Math.abs(rev.yaw - u0.yaw) > 0.1 && rev.dist === u0.dist, 'looking first, then walking with the left thumb, walks too, with no pinch (#134)', { u0, rev });
     await until(page, () => { const p = window.holdout.scene.push; return !p.x && !p.y; }, null, 3000);
   }
 
@@ -182,6 +196,22 @@ async function play(v) {
     }
     await page.evaluate(() => document.querySelector('#panel .px')?.click());
   }
+
+  // #135: a tree that falls takes its shade off the ground in the same frame, not at the next hour.
+  const shade = await page.evaluate(() => {
+    const ui = window.holdout, sc = ui.scene, g = ui.game, host = ui.phaser;
+    const o = g.world.objects.find((q) => q.type === 'spruce' && g.amountOf(q) > 0 && Math.hypot(q.x - g.s.x, q.y - g.s.y) < 30);
+    if (!o) return { none: true };
+    host.hold = true;
+    try {
+      host.step(performance.now());
+      const i = g.idx(o.x, o.y), before = sc.land.shade[i], hour = Math.floor(g.hour);
+      g.deplete(o, g.amountOf(o));
+      host.step(performance.now());
+      return { before, after: sc.land.shade[i], sameHour: hour === Math.floor(g.hour) };
+    } finally { host.hold = false; }
+  });
+  say(shade.none || shade.sameHour && shade.after < shade.before, 'a felled tree takes its shade with it in the same frame (#135)', shade);
 
   // The run so far, for checking outside the browser that its recorded steps replay (tests/rules.check.ts).
   if (process.env.E2E_DUMP) writeFileSync(process.env.E2E_DUMP + v.name + '.json', await page.evaluate(() => JSON.stringify(window.holdout.game.s)));

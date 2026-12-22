@@ -104,6 +104,8 @@ export interface GameState {
   kit: string[];
   inv: Record<string, number>;
   objAmount: Record<number, number>;
+  /** #145: trees you've blazed (object ids), cleared if the tree comes down. */
+  blazed?: number[];
   structures: Structure[];
   nextStructId: number;
   iceHoles: number[];

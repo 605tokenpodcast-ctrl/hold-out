@@ -233,11 +233,11 @@ export function finishBuild(g: Game, st: Structure) {
   if (st.type === 'campfire') st.fuel = 60;
   st.lastCheck = g.s.minute;
   if (st.type === 'tipup') g.setTipup(st);
-  g.morale(SHELTER_TYPES.includes(st.type) ? 10 : 3);
+  if (st.type !== 'cairn') g.morale(SHELTER_TYPES.includes(st.type) ? 10 : 3); // #145: a cairn is a waymark, not a comfort
   if (SHELTER_TYPES.includes(st.type)) g.lift(st.type === 'cabin' ? 4 * 1440 : st.type === 'aframe' ? 2 * 1440 : 1440);
   g.log(`${r.name} finished.`, 'good');
   if (st.type === 'cabin') g.onPublic?.(`finished a log cabin on day ${g.day}`);
-  g.event(`built a ${r.name.toLowerCase()}`);
+  if (st.type !== 'cairn') g.event(`built a ${r.name.toLowerCase()}`);
   g.onStructures?.();
 }
 
@@ -346,6 +346,11 @@ export function buildBlocker(g: Game, r: Recipe): string | null {
   const here = g.tileAt(g.tx, g.ty);
   if (!r.nearWater && (here === Tile.Water || here === Tile.Deep)) return 'Can\'t build on the ice';
   if (r.type === 'quinzhee') { const q = QZ.blocker(g); if (q) return q; } // #13
+  // #145: a cairn marks open ground (shore, rock, meadow or bog); in the trees you blaze a trunk instead.
+  if (r.type === 'cairn') {
+    if (![Tile.Sand, Tile.Meadow, Tile.Rock, Tile.Bog].includes(here)) return 'Stack a cairn in the open: in the trees, blaze a trunk';
+    if (g.s.structures.filter((s) => s.type === 'cairn').length >= B.CAIRN_MAX) return `All ${B.CAIRN_MAX} of your cairns are standing`;
+  }
   if (r.type === 'campfire') { const q = QZ.fireBlocker(g, fireSpot(g)); if (q) return q; }
   if (r.type === 'campfire') {
     const h = g.hearthHere() ?? g.shelterHere();

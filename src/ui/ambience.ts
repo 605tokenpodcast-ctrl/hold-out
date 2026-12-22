@@ -52,7 +52,9 @@ export function placeFrom(tiles: Tile[], frozen: boolean): Place {
 
 export type Amb =
   | 'song' | 'chickadee' | 'woodpecker' | 'geese' | 'squirrel' | 'raven' | 'jay' | 'grouse' | 'ptarmigan'
-  | 'pop' | 'lap' | 'gull' | 'plop' | 'drip';
+  | 'pop' | 'lap' | 'gull' | 'plop' | 'drip'
+  // #144: birch leaves rustling in the wind, and later the bare twigs rattling
+  | 'rustle' | 'rattle';
 
 export interface AmbIn {
   /** The season day (Game.season: a #117 hard winter runs it early). */
@@ -76,7 +78,22 @@ export interface AmbIn {
   carrion?: number;
   /** #58: grey jays round a camp near you (how many). */
   robbers?: number;
+  /** #144: birches standing within a few tiles of you (Sound counts them). */
+  birches?: number;
 }
+
+/** #144: the birches' leaves as both games draw them: full to day 4, thin to day 9 (fewer each day), bare from day 10. */
+export function birchLeaves(day: number): number {
+  return day <= 4 ? 1 : day <= 9 ? 0.75 - 0.1 * (day - 5) : 0;
+}
+
+/** #144: how hard the wind works the branches: a breath on a calm day, all of it on a windy one. */
+export function branchWind(w: Weather): number {
+  return w === 'wind' ? 1 : w === 'blizzard' ? 0.85 : w === 'rain' || w === 'snow' ? 0.4 : 0.2;
+}
+
+/** #144: how loud a rustle or rattle plays: soft on a calm day, fuller in wind. */
+export const branchLevel = (w: Weather) => 0.45 + 0.55 * branchWind(w);
 
 /** Birds that sing and call by day (not the ravens and geese, which carry over the open). */
 const SMALL_BIRDS: Amb[] = ['song', 'chickadee', 'woodpecker', 'squirrel', 'jay', 'grouse', 'ptarmigan'];
@@ -127,6 +144,11 @@ export function ambienceMix(i: AmbIn): Partial<Record<Amb, number>> {
   r.plop = (shore || bog) && !i.frozen && day <= 8 ? 0.45 : 0;
   // The bog drips until it freezes.
   r.drip = bog && i.air > 30 && day <= 20 ? 2 : 0;
+  // #144: birches near you rustle while they still have leaves, then their bare twigs rattle: rare
+  // in calm air, steady in wind. Only where birches really stand, and not out on the ice.
+  const stand = ice ? 0 : Math.min(1, (i.birches ?? 0) / 4), breeze = branchWind(i.weather), leaves = birchLeaves(day);
+  r.rustle = 3 * leaves * stand * breeze ** 1.5;
+  r.rattle = 1.6 * (1 - leaves) * stand * breeze ** 2;
   if (deep > 0) for (const k of Object.keys(r) as Amb[]) if (k !== 'pop') r[k]! *= 1 - 0.5 * deep;
   for (const k of Object.keys(r) as Amb[]) if (!(r[k]! > 0)) delete r[k];
   return r;

@@ -61,7 +61,7 @@ export class CampMats {
 }
 const WOOD = '#8f7358', PALE = '#c9a77a', SNOW = '#d7e2f0', DARK = '#0b0a09';
 
-interface Fire { st: Structure; at: THREE.Vector3; flames: Flame[]; ember: THREE.Mesh | null; smoke: number; spark: number; hidden: boolean }
+interface Fire { st: Structure; at: THREE.Vector3; flames: Flame[]; ember: THREE.Mesh | null; smoke: number; spark: number; hidden: boolean; high: number }
 
 export class Camp {
   readonly group = new THREE.Group();
@@ -167,6 +167,7 @@ export class Camp {
       else switch (st.type) {
         case 'rack': rack(b, M, this.rackNow()); h = 1.5; r = 0.75; this.solids.push({ x: cx, z: cz, r: 0.6 }); break;
         case 'cache': cache(b, M); h = 3.3; r = 0.9; this.solids.push({ x: cx, z: cz, r: 0.85 }); break;
+        case 'cairn': cairn(b, M, cover, st.id); h = 1.15; r = 0.45; this.solids.push({ x: cx, z: cz, r: 0.38 }); break; // #145
         case 'snare': snare(b, M, st); h = 0.7; r = 0.4; break;
         case 'tipup': tipup(b, M, g.tipupFlag(st)); h = 0.8; r = 0.45; break;
         case 'gillnet': gillnet(b, M, st, g.netFrozen(st)); h = 0.4; r = 1.1; break;
@@ -230,7 +231,7 @@ export class Camp {
   }
 
   private fire(st: Structure, at: THREE.Vector3): Fire {
-    const f: Fire = { st, at, flames: [], ember: null, smoke: 0, spark: 0, hidden: false };
+    const f: Fire = { st, at, flames: [], ember: null, smoke: 0, spark: 0, hidden: false, high: 0 };
     if (st.fuel > 0) for (let i = 0; i < 3; i++) { const x = new Flame(st.id * 3 + i); x.mesh.position.copy(at).add(new THREE.Vector3([0, 0.14, -0.13][i], 0.1, [0, 0.08, -0.06][i])); this.group.add(x.mesh); f.flames.push(x); }
     return f;
   }
@@ -249,7 +250,17 @@ export class Camp {
       const last = this.lastFuel.get(f.st.id);
       if (last !== undefined && f.st.fuel > last + 20) for (let i = 0; i < 26; i++) spark(sparks, f.at);
       this.lastFuel.set(f.st.id, f.st.fuel);
-      if (L.smokeEvery) { f.smoke += dt * 1000; while (f.smoke > L.smokeEvery) { f.smoke -= L.smokeEvery; smoke(f.at.x, f.at.y + (burning ? 0.9 : 0.3), f.at.z, L, plumeFor(L, burning, w, dark).thick); } }
+      const plume = plumeFor(L, burning, w, dark);
+      if (L.smokeEvery) { f.smoke += dt * 1000; while (f.smoke > L.smokeEvery) { f.smoke -= L.smokeEvery; smoke(f.at.x, f.at.y + (burning ? 0.9 : 0.3), f.at.z, L, plume.thick); } }
+      // #145: in calm or middling wind a burning fire's smoke climbs on up past the treetops as a thin
+      // column, so you can find your way back to camp by it (the wind lays it over, see Puffs.update).
+      if (burning && plume.thick > 0 && w !== 'wind') {
+        f.high += dt;
+        while (f.high > 0.45) {
+          f.high -= 0.45;
+          puffs.add(f.at.x + (Math.random() - 0.5) * 0.3, f.at.y + 2.2, f.at.z + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.1, 1.55 + Math.random() * 0.35, (Math.random() - 0.5) * 0.1, 13 + Math.random() * 3, 0.9, 4.6, 0.36 * plume.thick, [grey * 0.95, grey * 0.97, grey]);
+        }
+      }
       if (L.sparkEvery) { f.spark += dt * 1000; while (f.spark > L.sparkEvery) { f.spark -= L.sparkEvery; spark(sparks, f.at); } }
     }
     for (const v of this.vents) if (Math.random() < dt * 5) smoke(v.x, v.y, v.z, { smokeEnd: 0.8, smokeA: 0.3 }, 0.8);
@@ -297,6 +308,17 @@ function cache(b: Build, M: CampMats) {
   for (let i = 0; i < 6; i++) b.log(M.bark, [-0.95, 2.98 + 0.03 * Math.sin(i), -0.62 + i * 0.25], [0.95, 2.98, -0.62 + i * 0.25], 0.075, '#7d6650');
   b.log(M.bark, [1.0, -0.1, 0.9], [0.75, 2.4, 0.5], 0.035, WOOD).log(M.bark, [1.0, -0.1, 0.45], [0.75, 2.4, 0.1], 0.035, WOOD);
   for (let i = 1; i < 7; i++) b.log(M.bark, [1.0 - i * 0.036, i * 0.35, 0.9 - i * 0.057], [1.0 - i * 0.036, i * 0.35, 0.45 - i * 0.05], 0.022, WOOD);
+}
+/** #145: flat stones stacked smaller to the top, about knee-high: a mark you can pick out across open ground. */
+function cairn(b: Build, M: CampMats, cover: number, id: number) {
+  const r = rand(id * 7 + 3), sizes = [0.42, 0.34, 0.27, 0.2, 0.13];
+  let y = 0;
+  sizes.forEach((w, i) => {
+    const h = w * (0.42 + r() * 0.14), sh = 0.52 + r() * 0.12;
+    b.ball(M.plain, [(r() - 0.5) * 0.06, y + h * 0.82, (r() - 0.5) * 0.06], [w, h, w * (0.8 + r() * 0.2)], i % 2 ? '#8d8a82' : '#a6a299', [0, r() * 6, (r() - 0.5) * 0.12], 9, 0.14, i + id);
+    if (cover > 0.3) b.ball(M.snow, [0, y + h * 1.55, 0], [w * 0.72, h * 0.32 * Math.min(1, cover * 1.5), w * 0.62], '#eef3f8', [0, 0, 0], 8);
+    y += h * 1.55 * sh / 0.58;
+  });
 }
 function snare(b: Build, M: CampMats, st: Structure) {
   b.log(M.bark, [-0.4, -0.05, 0], [-0.36, 0.55, 0], 0.025, WOOD).log(M.bark, [0.4, -0.05, 0], [0.36, 0.5, 0], 0.025, WOOD).log(M.bark, [-0.45, 0.46, 0], [0.45, 0.44, 0], 0.022, WOOD);

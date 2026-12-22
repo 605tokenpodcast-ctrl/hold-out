@@ -41,9 +41,6 @@ button.big:hover:not(:disabled) { background: #f09c56; }
 .log.quiet { opacity: 0.6; }
 .prompt { background: rgba(13, 18, 20, 0.86); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 999px; padding: 8px 18px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
 .prompt b { border-radius: 6px; padding: 1px 7px; }
-.minimap { border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.22); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
-#look3d { position: absolute; width: 0; height: 0; border: 5px solid transparent; border-bottom: 12px solid #ffd27a; border-top-width: 0; filter: drop-shadow(0 0 2px #000); pointer-events: none; }
-#look3d[hidden] { display: none; }
 .panel, .progress { border-radius: 16px; background: rgba(13, 18, 20, 0.95); }
 .progress { background: rgba(13, 18, 20, 0.86); }
 .menu .mi { border-radius: 10px; background: rgba(255, 255, 255, 0.06); border-color: transparent; }
@@ -65,10 +62,10 @@ button.big:hover:not(:disabled) { background: #f09c56; }
 .joy { border-color: rgba(255, 255, 255, 0.28); background: radial-gradient(circle, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.12)); }
 .joy-knob { background: rgba(243, 237, 224, 0.75); box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35); }
 .prompt { bottom: calc(118px + env(safe-area-inset-bottom)); }
-.log, .minimap { bottom: calc(166px + env(safe-area-inset-bottom)); }
+.log, .compass { bottom: calc(166px + env(safe-area-inset-bottom)); }
 body.touch .actbar { bottom: calc(8px + env(safe-area-inset-bottom)); }
 body.touch .prompt { bottom: calc(98px + env(safe-area-inset-bottom)); }
-body.touch .log, body.touch .minimap { bottom: calc(146px + env(safe-area-inset-bottom)); }
+body.touch .log, body.touch .compass { bottom: calc(146px + env(safe-area-inset-bottom)); }
 @media (max-width: 700px), (max-height: 520px) {
   .when { font-size: 1.2rem; }
   .actbar { gap: 2px; }
@@ -83,7 +80,7 @@ body.touch .log, body.touch .minimap { bottom: calc(146px + env(safe-area-inset-
 .ab[data-k="b"] i { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 21 12 5l9 16M9 21l3-6 3 6M10.8 3 12 5l1.2-2M2 21h20'/%3E%3C/svg%3E"); }
 .ab[data-k="i"] i { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 20.500V10a6 6 0 0 1 12 0v10.500zM9.5 4.500V3h5v1.500M9 14h6v6.500M9 10.500h6M6 14H4v5h2M18 14h2v5h-2'/%3E%3C/svg%3E"); }
 .ab[data-k="z"] i { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 14.500A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.500zM15 4h4l-4 4.500h4'/%3E%3C/svg%3E"); }
-.ab[data-k="m"] i { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6.5 9 4l6 2.500L21 4v13.500L15 20l-6-2.500L3 20zM9 4v13.500M15 6.500V20'/%3E%3C/svg%3E"); }
+.ab[data-k="c"] i { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='m15.5 8.5-2.200 5.300-4.800 1.700 2.200-5.300z'/%3E%3C/svg%3E"); }
 .ab[data-k="more"] i { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M4 12h16M4 17h16'/%3E%3C/svg%3E"); }
 .ab[data-k="g"] i { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 20 12 4l9 16zM12 11l-4.5 9M12 11l4.5 9'/%3E%3C/svg%3E"); }
 .ab[data-k="n"] i { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9.500v5h3.500L12 18.500v-13L7.5 9.500zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11'/%3E%3C/svg%3E"); }

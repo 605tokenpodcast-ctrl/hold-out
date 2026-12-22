@@ -62,7 +62,7 @@ export const KIT: KitItem[] = ITEMS.map((k) => ({ ...k, desc: `${k.pro} ${k.con}
 export const KIT_SIZE = 10;
 /** How many kit items a run brings: 7 with the #117 light-pack twist, else KIT_SIZE. */
 export function kitSize(twist?: string | null): number { return twist === 'light' ? LIGHT_KIT_SIZE : KIT_SIZE; }
-export const ISSUED = ['Clothing layers', 'First-aid kit', 'Ferro rod', 'Headlamp', 'Satellite radio', 'Camera'];
+export const ISSUED = ['Clothing layers', 'First-aid kit', 'Ferro rod', 'Headlamp', 'Satellite radio', 'Camera', 'Pocket compass'];
 
 /**
  * A number with thousands commas, written the same on every device. Replays find an action by its
@@ -137,7 +137,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
 export const RATION_KCAL: Record<string, number> = { trailmix: 4000, pemmican: 4500, flour: 3300, bars: 3000 };
 
 export type StructureType =
-  | 'campfire' | 'debris' | 'leanto' | 'aframe' | 'cabin' | 'quinzhee' | 'rack' | 'cache' | 'snare' | 'gillnet' | 'tipup';
+  | 'campfire' | 'debris' | 'leanto' | 'aframe' | 'cabin' | 'quinzhee' | 'rack' | 'cache' | 'snare' | 'gillnet' | 'tipup' | 'cairn';
 
 export interface Recipe {
   type: StructureType;
@@ -166,6 +166,7 @@ export const RECIPES: Recipe[] = [
   { type: 'cache', name: 'Raised food cache', desc: 'Keeps your food safe from the bear and mice while you sleep nearby (within 12 tiles).', minutes: 240, cost: { log: 8, cordage: 3 } },
   { type: 'snare', name: 'Snare', desc: 'Catches rabbits and squirrels. Check it daily.', minutes: 20, cost: {}, needsAny: ['snare'] },
   { type: 'tipup', name: 'Tip-up', desc: 'A baited hook down an ice hole on a spring flag. The flag pops up when a fish takes it, so you can do other things. Up to 3.', minutes: 15, cost: { stick: 2 }, needsAny: ['line'] },
+  { type: 'cairn', name: 'Stone cairn', desc: 'Stones stacked in the open, where there are no trees to blaze: a mark you can pick out from far off to find your way back.', minutes: 5, cost: { stone: 3 } },
   { type: 'gillnet', name: 'Gill net', desc: 'Catches fish while you do other things. Check it daily.', minutes: 60, cost: {}, needsAny: ['net'], nearWater: true },
 ];
 

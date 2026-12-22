@@ -914,7 +914,36 @@ export class Game {
   }
   deplete(o: WorldObject, n = 1) {
     this.s.objAmount[o.id] = Math.max(0, this.amountOf(o) - n);
+    // #145: a blazed tree that comes down takes its blaze with it.
+    if (this.s.blazed && this.amountOf(o) <= 0 && this.s.blazed.includes(o.id)) this.s.blazed = this.s.blazed.filter((id) => id !== o.id);
     this.onObjects?.(o.id);
+  }
+  /** #145: is this tree blazed? */
+  blazedTree(id: number): boolean { return !!this.s.blazed?.includes(id); }
+
+  /** #147: the camp you haul back to: the nearest built shelter, else the nearest built fire, else none yet. */
+  haulAnchor(): { x: number; y: number } | null {
+    const near = (list: Structure[]) => list.sort((a, b) => Math.hypot(a.x + 0.5 - this.s.x, a.y + 0.5 - this.s.y) - Math.hypot(b.x + 0.5 - this.s.x, b.y + 0.5 - this.s.y))[0] ?? null;
+    return near(this.s.structures.filter((st) => st.built && SHELTER_TYPES.includes(st.type)))
+      ?? near(this.s.structures.filter((st) => st.built && st.type === 'campfire'));
+  }
+  /**
+   * #147: extra minutes to get a heavy or bulky load from here back to camp: none within
+   * HAUL_FREE_TILES, then so much a tile (more for heavy loads), more through deep snow, capped.
+   */
+  haulMinutes(kind: 'heavy' | 'bulky'): number {
+    const a = this.haulAnchor();
+    if (!a) return 0;
+    const extra = Math.hypot(a.x + 0.5 - this.s.x, a.y + 0.5 - this.s.y) - B.HAUL_FREE_TILES;
+    if (extra <= 0) return 0;
+    const deep = snowCover(this.season) > 0.6 ? B.HAUL_DEEP : 1;
+    const per = kind === 'heavy' ? B.HAUL_HEAVY_MIN : B.HAUL_BULKY_MIN, cap = kind === 'heavy' ? B.HAUL_HEAVY_CAP : B.HAUL_BULKY_CAP;
+    return Math.round(Math.min(cap, extra * per * deep));
+  }
+  /** #147: a long haul gets a line in the log (in words: never the minutes). */
+  hauled(extra: number) {
+    if (extra < B.HAUL_NOTE) return;
+    this.log(snowCover(this.season) > 0.6 ? 'A heavy haul back to camp through the deep snow.' : 'A long drag getting it back to camp.');
   }
   /** Comforts lift morale less each time you lean on them. */
   comfort(key: string, base: number, fade = 0.88) {
@@ -1030,6 +1059,8 @@ export class Game {
     /** With two felling tools each tree offers both; the label says what each is good for (#31). */
     const FELL_WHY: Record<B.FellTool, string> = { saw: 'quiet', axe: 'faster', hatchet: 'quieter' };
     const seen = new Set<string>();
+    // #147: heavy and bulky loads take longer the further they have to come back to camp.
+    const heavy = this.haulMinutes('heavy'), bulky = this.haulMinutes('bulky');
 
     for (const o of this.objectsNear()) {
       if (seen.has(o.type)) continue;
@@ -1039,11 +1070,12 @@ export class Game {
         case 'snag': {
           // #42: fell the dead snag before it falls on you. Dry, seasoned wood.
           const tool = this.has('axe') ? 'axe' : this.has('saw') ? 'saw' : null;
-          out.push(Object.assign(this.act('snag', 'Fell the dead snag (dry firewood, and it can\'t fall on your camp)', B.SNAG_FELL_MIN, tool === 'axe' ? 3 : 2, () => {
+          out.push(Object.assign(this.act('snag', 'Fell the dead snag (dry firewood, and it can\'t fall on your camp)', B.SNAG_FELL_MIN + heavy, tool === 'axe' ? 3 : 2, () => {
             this.deplete(o);
             this.gain('log', B.SNAG_LOGS); this.gain('stick', 2);
             this.s.stats.treesFelled++;
             this.log(`You drop the dead snag where you want it: +${B.SNAG_LOGS} dry logs, +2 sticks.`, 'good');
+            this.hauled(heavy);
             WILD.felled(this);
           }, tool ? undefined : 'Needs an axe or saw'), { tool: tool ?? undefined, target: { x: o.x, y: o.y } }));
           break;
@@ -1054,7 +1086,7 @@ export class Game {
           const fell = (tool: B.FellTool) => {
             const logs = B.FELL_LOGS[tool];
             const label = tools.length > 1 ? `Fell ${nm} tree with the ${tool} (${logs} logs, ${FELL_WHY[tool]})` : `Fell ${nm} tree`;
-            return Object.assign(this.act('fell', label, fellBase(tool), B.FELL_WORK[tool], () => {
+            return Object.assign(this.act('fell', label, fellBase(tool) + heavy, B.FELL_WORK[tool], () => {
               this.deplete(o);
               this.gain('log', logs); this.gain('stick', 3);
               if (o.type === 'birch') this.gain('bark', 2); else this.gain('bough', 6);
@@ -1065,13 +1097,14 @@ export class Game {
               this.maybeCut(B.FELL_CUT[tool] * (this.s.gear.edge < 40 ? 2 : 1));
               this.s.noiseUntil = Math.max(this.s.noiseUntil ?? 0, this.s.minute + B.FELL_NOISE[tool]);
               this.log(`Felled a ${nm}${tool === 'saw' ? ' and sawed it into clean rounds' : ''}: +${logs} logs, +3 sticks${o.type === 'birch' ? ', +2 bark' : ', +6 boughs'}.`);
+              this.hauled(heavy);
               WILD.felled(this);
             }), { tool, target: { x: o.x, y: o.y } });
           };
           if (tools.length) for (const tool of tools) out.push(fell(tool));
-          else out.push(this.act('fell', `Fell ${nm} tree`, fellBase('axe'), B.FELL_WORK.axe, () => {}, 'Needs an axe, saw or hatchet'));
+          else out.push(this.act('fell', `Fell ${nm} tree`, fellBase('axe') + heavy, B.FELL_WORK.axe, () => {}, 'Needs an axe, saw or hatchet'));
           if (o.type === 'spruce') {
-            out.push(this.act('boughs', 'Cut spruce boughs', 20, 2, () => { this.gain('bough', 4); this.log('+4 spruce boughs.'); }));
+            out.push(this.act('boughs', 'Cut spruce boughs', 20 + bulky, 2, () => { this.gain('bough', 4); this.log('+4 spruce boughs.'); this.hauled(bulky); }));
             // #39: no pot needed. Chewing the tips is slow vitamin C, but it's something.
             out.push(this.act('chew', 'Chew fresh spruce tips (vitamin C)', 5, 1, () => {
               MEDICAL.usedRemedy(this, 'chew');
@@ -1081,10 +1114,18 @@ export class Game {
             out.push(this.act('pitch', 'Collect spruce pitch', 25, 1.5, () => { this.gain('pitch', 1); this.log('+1 lump of spruce pitch. Sticky, and good on a wound.'); }, this.count('pitch') >= 4 ? 'You have plenty of pitch' : undefined));
           }
           else out.push(this.act('bark', 'Peel birch bark', 15, 2, () => { this.gain('bark', 2); this.log('+2 birch bark. Good tinder.'); }));
+          // #145: cut a pale blaze into the trunk, a mark to find your way back by. Any blade will do.
+          const blade = B.BLAZE_BLADES.some((k) => this.has(k));
+          out.push(this.act('blaze', `Blaze the ${nm} (a mark to find your way back)`, B.BLAZE_MIN, 1.5, () => {
+            const list = (this.s.blazed ??= []);
+            if (!list.includes(o.id)) list.push(o.id);
+            this.log(`You cut a pale blaze into the ${nm} at eye height. It shows from a long way off.`);
+            this.onObjects?.(o.id);
+          }, !blade ? 'Needs a knife, hatchet, axe or saw' : this.blazedTree(o.id) ? 'Already blazed' : undefined));
           break;
         }
         case 'deadfall':
-          out.push(Object.assign(this.act('deadfall', this.has('hatchet') ? 'Limb and buck deadfall with the hatchet' : 'Gather deadfall', 20, 2, () => {
+          out.push(Object.assign(this.act('deadfall', this.has('hatchet') ? 'Limb and buck deadfall with the hatchet' : 'Gather deadfall', 20 + bulky, 2, () => {
             this.deplete(o);
             // A hatchet limbs and bucks the fallen trunk: always a log, and more sticks.
             const hatchet = this.has('hatchet');
@@ -1093,6 +1134,7 @@ export class Game {
             const log = hatchet || this.rng.chance(0.35);
             if (log) this.gain('log', 1);
             this.log(`+${sticks} sticks${log ? ', +1 log' : ''}.`);
+            this.hauled(bulky);
           }), { tool: this.has('hatchet') ? 'hatchet' : undefined, target: { x: o.x, y: o.y } }));
           break;
         case 'bush':
@@ -1122,7 +1164,7 @@ export class Game {
           }, day > 21 ? 'The ground is frozen' : undefined));
           break;
         case 'rocks':
-          out.push(this.act('stones', 'Gather stones', 20, 2.5, () => { this.deplete(o); this.gain('stone', 3); this.log('+3 stones.'); }));
+          out.push(this.act('stones', 'Gather stones', 20 + bulky, 2.5, () => { this.deplete(o); this.gain('stone', 3); this.log('+3 stones.'); this.hauled(bulky); }));
           break;
       }
       // Tapping a thing in the world opens its own actions (looks only, never replayed).
@@ -1132,7 +1174,7 @@ export class Game {
     const t = this.tileAt(this.tx, this.ty);
     if (t === Tile.Forest || t === Tile.Bog) {
       const deep = snowCover(day) > 0.6;
-      out.push({ ...this.act('moss', 'Gather moss', deep ? 40 : 20, 2, () => { this.gain('moss', 4); this.log('+4 moss for chinking and bedding.'); }), ground: true });
+      out.push({ ...this.act('moss', 'Gather moss', (deep ? 40 : 20) + bulky, 2, () => { this.gain('moss', 4); this.log('+4 moss for chinking and bedding.'); this.hauled(bulky); }), ground: true });
     }
     if (t === Tile.Forest || t === Tile.Meadow || t === Tile.Bog) {
       const blizzard = this.climate.weather === 'blizzard' ? 'Nothing moves in a blizzard' : undefined;
@@ -1153,13 +1195,14 @@ export class Game {
     // A kill too big to carry in one go.
     const cc = this.s.carcass;
     if (cc && Math.hypot(cc.x + 0.5 - this.s.x, cc.y + 0.5 - this.s.y) <= 2) {
-      out.push(this.act('haul', `Butcher and pack out meat from the ${cc.kind} (${num(cc.kcal)} cal left)`, 60, 3, () => {
+      out.push(this.act('haul', `Butcher and pack out meat from the ${cc.kind} (${num(cc.kcal)} cal left)`, 60 + heavy, 3, () => {
         const c2 = this.s.carcass;
         if (!c2) return;
         const k = Math.min(B.CARRY_KCAL, c2.kcal);
         c2.kcal -= k;
         this.gainGame(c2.kind, k);
         this.log(c2.kcal > 0 ? `Packed ${num(k)} calories of meat. About ${num(c2.kcal)} are still out here.` : `Packed the last ${num(k)} calories of the ${c2.kind}.`, 'good');
+        this.hauled(heavy);
         if (c2.kcal <= 0) this.s.carcass = null;
         this.onStructures?.();
       }));

@@ -11,6 +11,7 @@ import { moonAge, moonHigh, moonlight, nightLevel, LUNAR } from '../../src/game/
 import { skySigns, weatherBlend } from '../../src/game/weather-look';
 import { rimeAt } from '../../src/game/cold-look';
 import { U, clamp, ease, mix } from './kit';
+import { pace } from './pace';
 
 type RGB = [number, number, number];
 const lerp3 = (a: RGB, b: RGB, t: number): RGB => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
@@ -30,7 +31,7 @@ export function airNow(g: Game): Air {
   return { grey: mix(p.grey, q.grey, b.t), white: mix(p.white, q.white, b.t), see: mix(p.see, q.see, b.t), snow: mix(p.snow, q.snow, b.t), rain: mix(p.rain, q.rain, b.t), wind: mix(p.wind, q.wind, b.t) };
 }
 
-const FLAKES = 5200, DROPS = 1500, BOX = 26;
+const FLAKES = 5200, DROPS = 1500, BOX = 26, DRIFT = 700, DBOX = 22;
 
 export class Sky {
   readonly group = new THREE.Group();
@@ -47,6 +48,9 @@ export class Sky {
   readonly falling = new THREE.Group();
   private flakes: THREE.Points;
   private drops: THREE.LineSegments;
+  /** #137: snow blown low along the ground in wind, streaks moving with it. */
+  private drifting: THREE.LineSegments;
+  private dru = { uTime: U.time, eye: U.eye, me: U.me, amount: { value: 0 }, flow: { value: 0 }, col: { value: new THREE.Vector3(1, 1, 1) } };
   private du = {
     uTime: U.time, zen: { value: new THREE.Vector3() }, hor: { value: new THREE.Vector3() }, glow: { value: new THREE.Vector3() }, glowK: { value: 0 },
     sunDir: { value: new THREE.Vector3(0, -1, 0) }, sunK: { value: 0 }, moonDir: { value: new THREE.Vector3(0, -1, 0) }, moonAge: { value: 0 }, moonK: { value: 0 },
@@ -56,6 +60,8 @@ export class Sky {
     uTime: U.time, eye: U.eye, amount: { value: 0 }, blow: { value: new THREE.Vector3() }, col: { value: new THREE.Vector3(1, 1, 1) }, size: { value: 1 }, drift: { value: new THREE.Vector3() },
   };
   private auroraNow = 0;
+  /** #140: moonlight on the water tonight, 0..1. */
+  moonSheen = 0;
 
   constructor(private g: Game) {
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(900, 40, 24), new THREE.ShaderMaterial({
@@ -160,12 +166,36 @@ export class Sky {
     }));
     this.flakes.frustumCulled = this.drops.frustumCulled = false;
     this.flakes.renderOrder = this.drops.renderOrder = 20;
+    {
+      const b = r(DRIFT * 3, 1), p = new Float32Array(DRIFT * 6), e = new Float32Array(DRIFT * 2);
+      for (let i = 0; i < DRIFT; i++) for (let k = 0; k < 2; k++) { p.set(b.subarray(i * 3, i * 3 + 3), (i * 2 + k) * 3); e[i * 2 + k] = k; }
+      const gg = new THREE.BufferGeometry();
+      gg.setAttribute('position', new THREE.BufferAttribute(p, 3)); gg.setAttribute('end', new THREE.BufferAttribute(e, 1));
+      // Each streak runs west with the wind (it blows from the east) a hand or two above the snow, wavering, and fades in and out.
+      this.drifting = new THREE.LineSegments(gg, new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, toneMapped: false, uniforms: this.dru,
+        vertexShader: `attribute float end; uniform float uTime, amount, flow; uniform vec3 eye, me; varying float a;
+          void main() {
+            float sd = position.y, life = fract(uTime * (0.35 + 0.3 * sd) + sd * 9.0);
+            vec3 p = vec3(position.x * ${DBOX}.0, 0.0, position.z * ${DBOX}.0);
+            p.x -= uTime * flow * (5.0 + 3.0 * sd);
+            p.xz = mod(p.xz - me.xz, ${DBOX}.0) - ${DBOX / 2}.0 + me.xz;
+            p.y = me.y - 1.05 + 0.04 + 0.45 * sd * sd + 0.08 * sin(uTime * 3.0 + sd * 30.0 + p.x);
+            p.x -= end * (0.6 + 0.9 * sd) * flow; p.z += end * 0.12 * sin(sd * 17.0);
+            vec4 v = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * v;
+            float z = -v.z, near = distance(p.xz, me.xz);
+            a = (fract(sd * 13.7) < amount ? 1.0 : 0.0) * sin(life * 3.14159) * smoothstep(0.6, 2.0, z) * smoothstep(${DBOX / 2}.0, 4.0, near);
+          }`,
+        fragmentShader: 'uniform vec3 col; varying float a; void main() { gl_FragColor = vec4(col, a * 0.42); }',
+      }));
+      this.drifting.frustumCulled = false; this.drifting.renderOrder = 20;
+    }
 
     this.sun.castShadow = true;
     const sh = this.sun.shadow;
     sh.mapSize.set(2048, 2048); sh.bias = -0.0006; sh.normalBias = 0.06;
     Object.assign(sh.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 150 });
-    this.falling.add(this.flakes, this.drops);
+    this.falling.add(this.flakes, this.drops, this.drifting);
     this.group.add(this.dome, this.falling, this.sun, this.sun.target, this.hemi);
   }
 
@@ -182,6 +212,10 @@ export class Sky {
     U.wind.value = w.wind * (0.45 + 0.75 * open);
     const signs = skySigns(g.s.seed, day, hour, g.sky);
     const moonL = moonlight(g.s.seed, day, hour), night = nightLevel(moonL, w.grey, snow);
+    // #136: how far the sun has climbed today (0 at rise and set, 1 at noon). A low sun on a clear day means long
+    // shadows and warm light: gold-pink in the morning, orange in the evening; noon is whiter and cooler.
+    const { rise: r0, set: s0 } = sunTimes(day), up = hour > r0 && hour < s0, f = clamp((hour - r0) / (s0 - r0)), am = f < 0.5;
+    const low = up ? (1 - ease(0.2, 0.95, Math.sin(Math.PI * f))) * (1 - w.grey * 0.9) : 0;
 
     // Colours of the sky itself (as shown on screen).
     let zen = lerp3([0.20, 0.40, 0.68], [0.56, 0.61, 0.66], w.grey), hor = lerp3([0.68, 0.79, 0.88], [0.70, 0.74, 0.775], w.grey);
@@ -190,6 +224,8 @@ export class Sky {
     zen = lerp3(zen, [0.78, 0.81, 0.85], w.white * 0.8); hor = lerp3(hor, [0.80, 0.83, 0.87], w.white * 0.8);
     const goldHor: RGB = [0.94, 0.77, 0.56];
     hor = lerp3(hor, goldHor, gold * 0.55); zen = lerp3(zen, [0.36, 0.44, 0.62], gold * 0.35);
+    // #136: a low sun tints the sky too: rose and cool gold in the morning, orange going violet in the evening.
+    hor = lerp3(hor, am ? [0.92, 0.80, 0.74] : [0.96, 0.74, 0.52], low * 0.35); zen = lerp3(zen, am ? [0.40, 0.50, 0.70] : [0.38, 0.40, 0.60], low * 0.25);
     const nz: RGB = lerp3([0.012, 0.018, 0.042], [0.07, 0.105, 0.20], night), nh: RGB = lerp3([0.03, 0.04, 0.07], [0.17, 0.22, 0.33], night);
     const k = ease(0, 1, dark);
     const twi = Math.sin(clamp(dark) * Math.PI) * (1 - w.grey * 0.8);
@@ -210,6 +246,7 @@ export class Sky {
     else { const { rise } = sunTimes(day); this.dirOf(hour < rise || hour < 6 ? -1.35 : 1.35, -0.06, du.sunDir.value); du.sunK.value = 0; }
     const age = moonAge(g.s.seed, day, hour), high = moonHigh(age, hour), transit = (12 + age / LUNAR * 24) % 24, off = ((hour - transit + 36) % 24) - 12;
     this.dirOf(off / 12 * Math.PI, high * 0.95 - 0.02, du.moonDir.value);
+    this.moonSheen = high > 0 ? clamp(k * moonL * (1 - w.grey * 0.95) * ease(0, 0.25, high) * 1.6) : 0;
     du.moonAge.value = age / LUNAR; du.moonK.value = high > 0 ? k * (1 - w.grey * 0.9) + (1 - k) * 0.25 * (1 - w.grey) : 0;
     du.stars.value = ease(0.5, 1, dark) * (1 - w.grey) * (1 - 0.6 * moonL);
     const au = g.s.sighting?.kind === 'aurora' && g.s.minute < g.s.sighting.until ? 1 : 0;
@@ -223,9 +260,10 @@ export class Sky {
     // Light on the land: the sun by day, the moon by night.
     const dir = this.v, L = this.sun;
     if (sun && dark < 0.95) {
-      dir.copy(du.sunDir.value); dir.y = Math.max(dir.y, 0.13); dir.normalize();
-      L.color.setRGB(1, mix(0.95, 0.66, gold), mix(0.87, 0.36, gold));
-      L.intensity = 4.1 * (1 - w.grey * 0.94) * ease(0, 0.09, sun.elev) * mix(1, 0.85, gold);
+      dir.copy(du.sunDir.value); dir.y = Math.max(dir.y, 0.06); dir.normalize();
+      const warm = Math.max(gold, low * 0.75);
+      L.color.setRGB(mix(0.97, 1, warm), mix(0.97, am ? 0.78 : 0.66, warm), mix(0.98, am ? 0.6 : 0.38, warm));
+      L.intensity = 4.1 * (1 - w.grey * 0.94) * ease(0, 0.09, sun.elev) * mix(1, 0.8, warm);
     } else {
       dir.copy(du.moonDir.value); dir.y = Math.max(dir.y, 0.25); dir.normalize();
       L.color.setRGB(0.55, 0.68, 1); L.intensity = 0.85 * moonL * (1 - w.grey * 0.9) * k;
@@ -238,16 +276,20 @@ export class Sky {
     this.hemi.color.setRGB(...lerp3(sky3, [1.0, 0.82, 0.64], gold * 0.35));
     const gr = lerp3([0.40, 0.36, 0.28], [0.72, 0.76, 0.84], U.snow.value);
     this.hemi.groundColor.setRGB(gr[0] * mix(1, 0.4, k), gr[1] * mix(1, 0.5, k), gr[2] * mix(1, 0.85, k));
-    this.hemi.intensity = mix(mix(1.15, 2.2, w.grey) * mix(1, 0.8, winter), mix(0.13, 0.62, night), k);
+    this.hemi.intensity = mix(mix(1.15, 2.2, w.grey) * mix(1, 0.8, winter) * mix(1, 0.7, low), mix(0.13, 0.62, night), k);
     U.sky.value.copy(this.hemi.color).multiplyScalar(this.hemi.intensity * 0.32);
 
     // What's falling.
     const blowK = w.wind * (0.6 + 0.6 * open), pu = this.pu;
     pu.amount.value = Math.max(w.snow, w.rain * 0.8) * (0.7 + 0.3 * open);
     this.flakes.visible = w.snow > 0.02; this.drops.visible = w.rain > 0.02;
+    // Low blowing snow: wind over lying snow (or a blizzard), out in the open, not on the lowest detail steps.
+    const gust = clamp((blowK - 0.45) / 0.6) * ease(0.3, 0.6, snow) + w.white * 0.7 * open;
+    this.dru.amount.value = clamp(gust) * (pace.level <= 4 ? 1 : 0); this.dru.flow.value = 0.6 + blowK * 0.9;
+    this.drifting.visible = this.dru.amount.value > 0.03;
     pu.blow.value.set(-1.5 - blowK * 5, -13, 0.8);
     pu.drift.value.x -= dt * (0.5 + blowK * 11); pu.drift.value.y -= dt * (1.0 + blowK * 1.6); pu.drift.value.z += dt * blowK * 1.6;
-    const bright = mix(0.97, mix(0.14, 0.45, night), k); pu.col.value.set(bright, bright, bright * 1.03);
+    const bright = mix(0.97, mix(0.14, 0.45, night), k); pu.col.value.set(bright, bright, bright * 1.03); this.dru.col.value.copy(pu.col.value);
     pu.size.value = 62 * this.px;
   }
   /** Direction and colour of the main light, for the water's glitter. */
@@ -260,7 +302,7 @@ export class Sky {
   private px = 1;
 
   dispose() {
-    for (const o of [this.dome, this.flakes, this.drops]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
+    for (const o of [this.dome, this.flakes, this.drops, this.drifting]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
     this.sun.dispose();
   }
 }

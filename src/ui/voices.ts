@@ -338,8 +338,31 @@ function flush(k: Kit, out: AudioNode, t: number) {
   for (let i = 0; i < chips; i++) { const f = rnd(6800, 7800); note(k, out, t + rnd(0.05, 0.7), f, f * 0.88, 0.05, 0.03); }
 }
 
+/** #144: a gust through birch leaves: a soft shh that swells and falls, with a few papery flutters on top. */
+function rustle(k: Kit, out: AudioNode, t: number) {
+  const dur = rnd(1.2, 2.4), src = k.ctx.createBufferSource(); src.buffer = k.white;
+  const f = k.ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.8;
+  f.frequency.setValueAtTime(rnd(2400, 3200), t); f.frequency.linearRampToValueAtTime(rnd(3400, 4600), t + dur * 0.45); f.frequency.linearRampToValueAtTime(rnd(2200, 2800), t + dur);
+  const g = k.ctx.createGain();
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05, t + dur * 0.4); g.gain.linearRampToValueAtTime(0.0005, t + dur);
+  src.connect(f).connect(g).connect(out); src.start(t, Math.random() * 1.5, dur + 0.05);
+  const n = 4 + Math.floor(Math.random() * 6);
+  for (let i = 0; i < n; i++) burst(k, out, t + dur * rnd(0.15, 0.8), rnd(4500, 7000), 2, rnd(0.03, 0.07), rnd(0.012, 0.025));
+}
+
+/** #144: bare twigs knocking together in the wind: a thin, dry tick-tick, quieter than leaves. */
+function rattle(k: Kit, out: AudioNode, t: number) {
+  const n = 5 + Math.floor(Math.random() * 8);
+  let at = t;
+  for (let i = 0; i < n; i++) {
+    at += rnd(0.04, 0.22);
+    burst(k, out, at, rnd(1800, 3200), 6, rnd(0.012, 0.025), rnd(0.03, 0.06), 'bandpass', 'white', 0.001);
+  }
+  burst(k, out, t, rnd(1500, 2200), 0.9, at - t + 0.3, 0.012, 'bandpass', 'white', 0.2);
+}
+
 export const AMB_VOICE: Record<Amb, (k: Kit, out: AudioNode, t: number) => void> = {
-  song, chickadee, woodpecker, geese, squirrel, raven, jay, grouse, ptarmigan, pop, lap, gull, plop, drip,
+  song, chickadee, woodpecker, geese, squirrel, raven, jay, grouse, ptarmigan, pop, lap, gull, plop, drip, rustle, rattle,
 };
 
 /** #48: a branch breaking somewhere off in the dark: a splintering crunch, then a dull thud. */

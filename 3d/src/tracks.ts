@@ -4,11 +4,13 @@ import { FOG_CHUNK } from '../../src/sim/state';
 import { hash2 } from '../../src/sim/rng';
 import { snowCover } from '../../src/sim/climate';
 import { FillClock, loadTrail, printAlpha, saveTrail, TRAIL_CAP, type Shelf, type TrailPoint } from '../../src/game/trail';
-import { birdSign, birdSignChunk, hareChunk, hareRun, raiderTrail, raidTrail, trackKind, trackTrail, type Print } from '../../src/game/critter-spots';
+import { birdSign, birdSignChunk, hareChunk, hareRun, raiderTrail, raidTrail, scatSpot, trackKind, trackTrail, type Print } from '../../src/game/critter-spots';
 import type { Marks, PrintKind } from './fx';
 
 /** The shared helpers work in the 2D game's world pixels, 16 to a tile. */
 export const PX = 16;
+/** Worn ground: trips onto a tile before it shows, trips more to wear it bare, minutes it keeps after you stop, minutes it takes to grow back, tiles kept. */
+const WEAR_START = 3, WEAR_FULL = 10, WEAR_KEEP = 2 * 1440, WEAR_FADE = 4 * 1440, WEAR_CAP = 900;
 const SEEN = 17 * PX;
 /** This game's trails, apart from the 2D game's. */
 const shelf: Shelf = {
@@ -21,7 +23,8 @@ export class Tracks {
   private unsaved = 0;
   private key = '';
   private dirty = 0;
-  private sign: { kind: PrintKind; len: number; prints: Print[] }[] = [];
+  /** `dark`/`mud`: a mark of its own colour (scat stays dark brown on snow), not a print pressed into the ground. */
+  private sign: { kind: PrintKind; len: number; prints: Print[]; dark?: number; mud?: boolean }[] = [];
   private signKey = '';
 
   constructor(private g: Game, private marks: Marks, private run: string, private tree: (x: number, y: number) => boolean) {
@@ -29,14 +32,51 @@ export class Tracks {
     let pts: TrailPoint[] = [];
     if (run) try { pts = loadTrail(shelf, run); } catch { /* storage blocked */ }
     this.pts = pts.some((p) => p.minute > g.s.minute) ? [] : pts;
+    if (run) try {
+      const got = JSON.parse(shelf.getItem(`wear.${run}`) ?? '[]') as [number, number, number][];
+      if (!got.some((e) => e[2] > g.s.minute)) for (const [i, n, last] of got) this.wear.set(i, { n, last });
+    } catch { /* storage blocked or spoilt */ }
   }
+
+  // ---------- #141: ground worn by your own feet ----------
+  /** Tiles you've walked onto, how often, and when last (game minutes). Kept on this device, like the trail. */
+  private wear = new Map<number, { n: number; last: number }>();
+  /** Goes up when any worn tile looks different, so the ground is painted again only then. */
+  wearRev = 0;
+  /** You stepped on to a tile. */
+  stepOn(x: number, y: number) {
+    const g = this.g, i = g.idx(x, y), w = this.wear.get(i) ?? { n: 0, last: g.s.minute }, was = this.worn(w, g.s.minute);
+    w.n = Math.min(WEAR_START + WEAR_FULL + 2, w.n * this.fresh(w, g.s.minute) + 1); w.last = g.s.minute;
+    this.wear.set(i, w);
+    if (Math.round(was * 4) !== Math.round(this.worn(w, g.s.minute) * 4)) this.wearRev++;
+    if (this.wear.size > WEAR_CAP) {
+      const old = [...this.wear.entries()].sort((a, b) => a[1].last - b[1].last).slice(0, this.wear.size - WEAR_CAP);
+      for (const [k] of old) this.wear.delete(k);
+    }
+  }
+  /** How worn a tile looks now, 0..1: it takes a good few trips to show, and grows back over days of not being walked. */
+  private worn(w: { n: number; last: number }, minute: number) { return Math.min(1, Math.max(0, (w.n - WEAR_START) / WEAR_FULL)) * this.fresh(w, minute); }
+  private fresh(w: { last: number }, minute: number) { return 1 - Math.min(1, Math.max(0, (minute - w.last - WEAR_KEEP) / WEAR_FADE)); }
+  /** How worn one tile looks (index into the map). */
+  wornAt(i: number) { const w = this.wear.get(i); return w ? this.worn(w, this.g.s.minute) : 0; }
+  /** Every worn tile, for painting the ground. */
+  eachWorn(put: (x: number, y: number, v: number) => void) {
+    const g = this.g, m = g.s.minute;
+    for (const [i, w] of this.wear) { const v = this.worn(w, m); if (v > 0.04) put(i % g.world.w, Math.floor(i / g.world.w), v); }
+  }
+
   add(x: number, y: number, ang: number, soft: boolean) {
     this.pts.push({ x: x * PX, y: y * PX, ang, minute: this.g.s.minute, soft });
     if (this.pts.length > TRAIL_CAP + 400) this.pts.splice(0, this.pts.length - TRAIL_CAP);
     this.dirty = 1;
     if (++this.unsaved >= 60) this.save();
   }
-  save() { this.unsaved = 0; if (this.run) try { saveTrail(shelf, this.run, this.pts); } catch { /* storage full or blocked */ } }
+  save() {
+    this.unsaved = 0;
+    if (!this.run) return;
+    try { saveTrail(shelf, this.run, this.pts); } catch { /* storage full or blocked */ }
+    try { shelf.setItem(`wear.${this.run}`, JSON.stringify([...this.wear].map(([i, w]) => [i, Math.round(w.n * 10) / 10, w.last]))); } catch { /* storage full or blocked */ }
+  }
 
   private t = 0;
   update(dt: number) {
@@ -55,7 +95,7 @@ export class Tracks {
       const a = printAlpha(this.clock, p, s.minute);
       if (a > 0.03) M.add('boot', p.x / PX, p.y / PX, p.ang, 0.36, a, !p.soft);
     }
-    for (const q of this.sign) for (const p of q.prints) if (near(p)) M.add(q.kind, p.x / PX, p.y / PX, p.rot - Math.PI / 2, q.len, snow ? 0.75 : 0.45, snow);
+    for (const q of this.sign) for (const p of q.prints) if (near(p)) M.add(q.kind, p.x / PX, p.y / PX, p.rot - Math.PI / 2, q.len, q.dark ?? (snow ? 0.75 : 0.45), snow && !q.mud);
     M.done();
   }
 
@@ -74,7 +114,13 @@ export class Tracks {
       if (g.season >= 26 && birdSignChunk(s.seed, chunk)) this.sign.push({ kind: 'bird', len: 0.13, prints: birdSign(g.world, x, y, FOG_CHUNK, hash2(s.seed ^ 0xb12d, chunk), (a, b) => !this.tree(a, b)).filter((p) => !p.roost) });
     }
     if (raid) this.sign.push({ kind: 'bear', len: 0.34, prints: raidTrail(g.world, raid.x, raid.y, raid.minute) });
-    if (rd) this.sign.push({ kind: 'paw', len: rd.kind === 'marten' ? 0.1 : 0.17, prints: raiderTrail(g.world, rd.x, rd.y, hash2(s.seed ^ 0x7a1d, rd.foundDay * 4096 + rd.x * 64 + rd.y), rd.kind, day - rd.foundDay + 1) });
+    if (rd) {
+      const salt = hash2(s.seed ^ 0x7a1d, rd.foundDay * 4096 + rd.x * 64 + rd.y);
+      this.sign.push({ kind: 'paw', len: rd.kind === 'marten' ? 0.1 : 0.17, prints: raiderTrail(g.world, rd.x, rd.y, salt, rd.kind, day - rd.foundDay + 1) });
+      // #143: and its scat a step or two from what it found, on the same spot as in the 2D game.
+      const sc = scatSpot(g.world, rd.x, rd.y, salt);
+      if (sc) this.sign.push({ kind: 'scat', len: rd.kind === 'marten' ? 0.13 : 0.2, prints: [{ ...sc, rot: (salt % 628) / 100 }], dark: 0.95, mud: true });
+    }
   }
   /** A bear raid in the last day, and the camp it raided (your nearest shelter or fire). */
   private raid(): { x: number; y: number; minute: number } | null {

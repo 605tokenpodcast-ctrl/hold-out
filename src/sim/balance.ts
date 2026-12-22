@@ -389,3 +389,15 @@ export const CARVE_FROM_HOUR = 16;
 export const TALK_LIFT = 3;
 export const TALK_FADE = 0.9;
 export const COMPANION_ISOLATION = 0.9;        // isolation wears this much less once the figure sits by your fire
+// #145 finding your way: a blaze on a tree, a cairn in the open
+export const BLAZE_MIN = 2;
+export const BLAZE_BLADES = ['knife', 'hatchet', 'axe', 'saw'];
+export const CAIRN_MAX = 16;                   // standing cairns at once
+// #147 hauling back to camp: heavy and bulky loads take longer the further they come
+export const HAUL_FREE_TILES = 8;              // no extra time this close to camp
+export const HAUL_HEAVY_MIN = 2.5;             // min per tile past that: a felled tree, a snag, a quarter of meat
+export const HAUL_BULKY_MIN = 1.2;             // min per tile: stones, deadfall, boughs, moss
+export const HAUL_HEAVY_CAP = 90;              // at most this much extra, however far
+export const HAUL_BULKY_CAP = 45;
+export const HAUL_DEEP = 1.4;                  // in deep snow (snow cover over 0.6)
+export const HAUL_NOTE = 15;                   // a long haul gets a line in the log from this many extra minutes
