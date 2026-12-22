@@ -45,7 +45,7 @@ class Game {
       w.create(this.renderer);
       w.resize(window.innerWidth, window.innerHeight);
       this.last = performance.now();
-      this.renderer.setAnimationLoop((t) => { if (!this.hold) this.step(t); });
+      this.renderer.setAnimationLoop((t) => { if (!this.hold && !pace.skip(t - this.last)) this.step(t); });
     },
   };
 

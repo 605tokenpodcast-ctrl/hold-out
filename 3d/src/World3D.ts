@@ -799,7 +799,11 @@ export default class World3D implements World {
     // The far shore in the water, while the lake is near enough to show it.
     const shore = this.land.relief.toLake[g.idx(g.tx, g.ty)], ice = this.land.wu.uIce.value > 1.5;
     this.mirror.draw(r, this.scene, C, pace.step.mirror && !this.fast() && !ice ? 1 - ease(12, 18, shore) : 0, [this.sky.falling, this.marks.group, this.puffs.points, this.sparks.points, this.mark, this.ring]);
-    if (!this.ready) { this.ready = true; r.compile(this.scene, C); } // everything's shaders now, not at first sight of it
+    if (!this.ready) { // everything's shaders now, not at first sight of it: with the lamps lit and without
+      this.ready = true;
+      const lamps = this.lamps(), was = lamps[0].visible;
+      for (const on of [!was, was]) { for (const l of lamps) l.visible = on; r.compile(this.scene, C); }
+    }
     r.render(this.scene, C);
   }
 
@@ -826,6 +830,7 @@ export default class World3D implements World {
     this.you.root.visible = d > 1.0;
   }
 
+  private lamps(): THREE.Light[] { return [...this.fires, this.lamp]; }
   /** Fires nearest you light the ground; your headlamp shows where you're facing after dark. */
   private lights(dark: number) {
     const list = this.camp.glows().sort((a, b) => Math.hypot(a.x - this.me.x, a.z - this.me.z) - Math.hypot(b.x - this.me.x, b.z - this.me.z)), t = this.now;
@@ -839,6 +844,9 @@ export default class World3D implements World {
     this.you.lamp.getWorldPosition(this.lamp.position);
     this.lamp.intensity = on * 26;
     this.lamp.target.position.set(this.lamp.position.x - Math.sin(this.yaw) * 6, this.lamp.position.y - 1.5, this.lamp.position.z - Math.cos(this.yaw) * 6);
+    // A light that's out still costs every pixel its sums: with none lit, leave them all out.
+    const lit = this.lamps().some((l) => l.intensity > 0);
+    for (const l of this.lamps()) l.visible = lit;
   }
 
   /** A ring on the ground round the shelter near you: warm when you're in its cover, faint when you're not. */
