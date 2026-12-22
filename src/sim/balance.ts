@@ -157,6 +157,18 @@ export const MOOSE_KCAL = 55000;
 export const SMALL_GAME_BOW = 0.34;           // grouse/ptarmigan per hunt with a bow, before light and weather (was 0.28, review #2)
 export const SMALL_GAME_SLING = 0.28;          // per 1 h slingshot hunt near camp: small game only, but quick to fit in (0.2 before #112)
 export const SLING_MIN = 60;
+/**
+ * Hands-on hunting (the 3D game). An animal shows itself exactly as often as a hunt pays off on the odds above,
+ * so the best shot there is only draws level with them: aim can lose you an animal, never win you an extra one.
+ */
+export const STALK_FROM = 15;                 // minutes into a hunt an animal can first show...
+export const STALK_SPAN: Record<string, number> = { bow: 100, sling: 30 }; // ...and over how long after that
+export const ARROW_SEARCH_MIN = 20;           // looking for the arrow after a miss
+export const TRAIL_MIN = 60;                  // following a blood trail
+export const TRAIL_FOUND = 0.4;               // and how often there's an animal at the end of it
+export const BIRD_SITS = 0.5;                 // a grouse that's missed sits tight for a second try, as they do
+export const BIG_MISS_MORALE = -4;
+export const TRAIL_LOST_MORALE = -7;
 export const CARRY_KCAL = 8000;               // meat you can pack out per trip
 export const SMOKE_BATCH = 6000;              // calories per 4 h smoking batch
 export const SALT_BATCH = 3000;

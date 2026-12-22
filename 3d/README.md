@@ -26,6 +26,11 @@ speed on, and both hands follow whatever handle a pose holds out.
 Animals are sculpted the same way by `art/beasts.py` into `src/art/beasts.bin`. `beasts.ts` gives them fur (a few thin
 layers, fewer at each pace step) and gaits that follow the distance covered; `animals.ts` decides what each one does.
 
+Hunting is by hand here. `World3D.runAction` sets out with `g.stalk` in place of the 2D game's roll; when an animal shows
+(on the same odds), `stalk.ts` puts you in front of it in first person with the clock stopped, `bow.ts` draws your hands,
+and the shot goes back through `g.loose`. Where the animal is and what an arrow hits is all in `../src/sim/hunting.ts`,
+worked out from the log, so a replay agrees; never decide it here. `range.ts` is a practice button for the artifact page only.
+
 Sounds are the shared code's (`../src/ui/sound.ts`), which decides what is heard, when and from where. `recordings.ts` gives
 many of its voices real recordings (`src/art/sounds.bin`, made by `art/sounds.mjs`), loaded when the sound first starts;
 the rest, and all of them if the recordings don't load, are made in code.

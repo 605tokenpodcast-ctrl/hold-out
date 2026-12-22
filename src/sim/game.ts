@@ -22,6 +22,7 @@ import * as CAMERA from './camera';
 import * as WILD from './wild';
 import * as WINTER from './winter';
 import * as COUNTRY from './country';
+import * as HUNTING from './hunting';
 import * as QZ from './quinzhee';
 import * as CARVE from './carving';
 
@@ -816,6 +817,8 @@ export class Game {
     const log = this.s.inputs;
     // Nothing happens while the clock is frozen or once the run is over.
     if (this.depth === 0 && (this.s.exit || this.atLimit())) return undefined;
+    // An animal in front of you doesn't wait while you do something else.
+    if (this.depth === 0 && this.s.quarry && entry[0] !== 'z') this.s.quarry = null;
     if (log && this.depth === 0) {
       const last = log[log.length - 1];
       // Standing still: fold repeated ticks into one.
@@ -1387,6 +1390,18 @@ export class Game {
   huntOdds(...a: Rest<typeof WILDLIFE.huntOdds>): { big: number; small: number; tracks: boolean; light: string; noisy: boolean } { return WILDLIFE.huntOdds(this, ...a); }
 
   hunt(...a: Rest<typeof WILDLIFE.hunt>) { return WILDLIFE.hunt(this, ...a); }
+
+  /** Hands-on hunting (the 3D game): sets out on the hunt this action offers. If an animal shows, `s.quarry` is set and the shot is yours. */
+  stalk(a: Action): void {
+    if (a.disabled || !HUNTING.handsOn(a.id) || !this.onOffer(a.id, a.label)) return;
+    const odds = this.huntOdds(HUNTING.weaponOf(a.id)); // as on the label (#45)
+    this.outside(['h', a.id, a.label, this.s.x, this.s.y], () => HUNTING.stalk(this, a, odds));
+  }
+  /** Looses at the animal in front of you, or (null) lets it go. Says what came of it. */
+  loose(shot: HUNTING.Shot | null): HUNTING.Outcome | undefined {
+    if (!this.s.quarry || !HUNTING.fair(shot)) return undefined;
+    return this.outside(['z', shot, this.s.x, this.s.y], () => HUNTING.loose(this, shot));
+  }
 
   structureActions(...a: Rest<typeof CAMP.structureActions>): Action[] { return CAMP.structureActions(this, ...a); }
 
