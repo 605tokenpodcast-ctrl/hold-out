@@ -1,6 +1,7 @@
 /** The boat, the bush plane and the helicopter: they drop you, fly over, bring the medics and take you home. Where they go is the 2D game's own plan (../../src/game/pickup.ts). */
 import * as THREE from 'three';
 import { BACK_AT, MEET_AT, type MedicPose, type Ride, type RidePose } from '../../src/game/pickup';
+import type { Patch } from './contact';
 import { Build, S, clamp, dispose, ease } from './kit';
 import { facing } from './animals';
 import { Person, strideRate } from './people';
@@ -85,5 +86,6 @@ export class RideShow {
       m.p.update(dt, now + i * 900, { stride: q.moving ? m.stride + i : null, speed: m.speed, tend, ground: (dx, dz) => this.floor(q.x + dx / S, q.y + dz / S) - R.y });
     });
   }
+  *footing(): Iterable<Patch> { for (const m of this.medics) if (m.p.root.visible) yield* m.p.footing(); }
   stop() { if (this.c) { dispose(this.c.root); this.c = null; } for (const m of this.medics) m.p.dispose(); this.medics = []; }
 }
