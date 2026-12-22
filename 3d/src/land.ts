@@ -349,11 +349,11 @@ export class Land {
               c *= 1.0 - 0.6 * smoothstep(0.34, 0.12, d);
             }
             vec4 mk = texture2D(uMarks, uv);
-            c = mix(c, vec3(0.30, 0.35, 0.34), mk.g * 0.85);
+            c = mix(c, vec3(0.13, 0.165, 0.15) * (0.85 + 0.4 * s.r), mk.g * 0.9); // #101: water lying under the snow soaks it dark and shines
             c *= 1.0 - 0.22 * mk.r;
             diffuseColor.rgb = c; diffuseColor.a = 1.0;
             wTilt *= 1.0 - mk.g * 0.8;
-            wFres *= 0.6 * (1.0 - drift) * (1.0 - mk.g * 0.5);
+            wFres *= mix(0.6 * (1.0 - drift), 0.9, mk.g);
           }
         }
       }`,
