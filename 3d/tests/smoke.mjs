@@ -139,7 +139,7 @@ async function play(v) {
     await until(page, () => { const p = window.holdout.scene.push; return !p.x && !p.y; }, null, 3000);
   }
 
-  // Tap a tree: walk to it, its menu opens, fell it.
+  // Tap a tree: walk to it, its menu opens, fell it. Only where the forest itself takes the tap, not the map or a button over it.
   const tapAt = (p) => (touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
   const findTree = () => page.evaluate(() => {
     const sc = window.holdout.scene, g = window.holdout.game, W = innerWidth, H = innerHeight, keep = sc.cam.yaw;
@@ -148,10 +148,12 @@ async function play(v) {
       const out = [];
       for (const sp of sc.plants.spots.values()) {
         const o = sp.o, d = Math.hypot(o.x + 0.5 - g.s.x, o.y + 0.5 - g.s.y);
-        if (!/spruce|birch/.test(o.type) || g.amountOf(o) <= 0 || d < 2.5 || d > 9) continue;
-        const p = sc.camera.position.clone().set(sp.x, sp.y + 1.2, sp.z).project(sc.camera), x = (p.x + 1) / 2 * W, y = (1 - p.y) / 2 * H;
-        if (p.z > 1 || x < 20 || x > W - 20 || y < 110 || y > H * 0.62) continue;
-        const h = sc.thingAt(x, y); if (h?.kind === 'obj' && h.id === o.id) out.push({ id: o.id, x, y, d });
+        if (!/spruce|birch/.test(o.type) || g.amountOf(o) <= 0 || d < 2.5 || d > 14) continue;
+        for (const up of [1.2, 0.6, 2.2]) {
+          const p = sc.camera.position.clone().set(sp.x, sp.y + up, sp.z).project(sc.camera), x = (p.x + 1) / 2 * W, y = (1 - p.y) / 2 * H;
+          if (p.z > 1 || x < 20 || x > W - 20 || y < 20 || y > H - 20 || document.elementFromPoint(x, y) !== sc.renderer.domElement) continue;
+          const h = sc.thingAt(x, y); if (h?.kind === 'obj' && h.id === o.id) { out.push({ id: o.id, x, y, d }); break; }
+        }
       }
       out.sort((p, q) => p.d - q.d); if (out[0]) return out[0];
     }

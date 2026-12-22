@@ -44,12 +44,13 @@ export class Sky {
   readonly horizon = new THREE.Color();
   readonly zenith = new THREE.Color();
   private dome: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
+  readonly falling = new THREE.Group();
   private flakes: THREE.Points;
   private drops: THREE.LineSegments;
   private du = {
     uTime: U.time, zen: { value: new THREE.Vector3() }, hor: { value: new THREE.Vector3() }, glow: { value: new THREE.Vector3() }, glowK: { value: 0 },
     sunDir: { value: new THREE.Vector3(0, -1, 0) }, sunK: { value: 0 }, moonDir: { value: new THREE.Vector3(0, -1, 0) }, moonAge: { value: 0 }, moonK: { value: 0 },
-    stars: { value: 0 }, aurora: { value: 0 }, cloud: { value: 0 }, cloudCol: { value: new THREE.Vector3() }, halo: { value: 0 }, wind: { value: 0 },
+    stars: { value: 0 }, aurora: { value: 0 }, cloud: { value: 0 }, cloudCol: { value: new THREE.Vector3() }, halo: { value: 0 }, wind: { value: 0 }, haze: U.glow, hazeK: U.glowK, hills: { value: 1 }, white: { value: 0 },
   };
   private pu = {
     uTime: U.time, eye: U.eye, amount: { value: 0 }, blow: { value: new THREE.Vector3() }, col: { value: new THREE.Vector3(1, 1, 1) }, size: { value: 1 }, drift: { value: new THREE.Vector3() },
@@ -58,11 +59,11 @@ export class Sky {
 
   constructor(private g: Game) {
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(900, 40, 24), new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, toneMapped: false, uniforms: this.du,
-      vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: this.du,
+      vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = (projectionMatrix * modelViewMatrix * vec4(position, 1.0)).xyww; }', // as far as can be, and drawn last: only where nothing stands before it
       fragmentShader: `
-        varying vec3 d; uniform float uTime, glowK, sunK, moonAge, moonK, stars, aurora, cloud, halo, wind;
-        uniform vec3 zen, hor, glow, sunDir, moonDir, cloudCol;
+        varying vec3 d; uniform float uTime, glowK, sunK, moonAge, moonK, stars, aurora, cloud, halo, wind, hazeK, hills, white;
+        uniform vec3 zen, hor, glow, sunDir, moonDir, cloudCol, haze;
         float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
         float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * n2(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
@@ -107,10 +108,24 @@ export class Sky {
             c += vec3(0.5, 0.6, 0.8) * moonK * pow(max(m, 0.0), 260.0) * 0.35;
             c += vec3(0.8, 0.85, 1.0) * halo * moonK * 0.12 * exp(-pow((acos(min(m, 1.0)) - 0.384) * 40.0, 2.0));
           }
+          float hz = pow(s, 5.0) * hazeK * exp(-up * 6.0);
+          // Ridge behind ridge of forested hills, each paler than the one before it.
+          if (hills > 0.01 && v.y < 0.3) {
+            vec2 dir = normalize(v.xz);
+            for (int i = 2; i >= 0; i--) {
+              float k = float(i), r = 0.012 + 0.046 * k + (0.05 + 0.055 * k) * fbm(dir * (2.3 + k * 0.7) + 7.0 * k + 3.0) + 0.010 * n2(dir * (26.0 - 6.0 * k) + k * 9.0) + (i == 0 ? 0.006 * n2(dir * 150.0) : 0.0);
+              float in_ = smoothstep(0.0016, -0.0016, v.y - r);
+              vec3 hill = mix(hor * vec3(0.34, 0.44, 0.46), hor * vec3(0.62, 0.71, 0.80), k * 0.5);
+              hill = mix(hill, hor * 1.02, white * (0.25 + 0.4 * smoothstep(r - 0.09, r, v.y)) * (0.6 + 0.4 * n2(dir * 60.0 + v.y * 90.0)));
+              hill = mix(hill, hor, (0.2 + 0.2 * k) + 0.18 * smoothstep(0.06, 0.0, v.y));
+              c = mix(c, hill, in_ * hills);
+            }
+          }
+          c = mix(c, haze, hz * 0.8);
           gl_FragColor = vec4(c, 1.0);
         }`,
     }));
-    this.dome.renderOrder = -10; this.dome.frustumCulled = false;
+    this.dome.renderOrder = 10; this.dome.frustumCulled = false;
 
     const r = (n: number, k: number) => Float32Array.from({ length: n }, () => Math.random() * k);
     const fg = new THREE.BufferGeometry();
@@ -150,7 +165,8 @@ export class Sky {
     const sh = this.sun.shadow;
     sh.mapSize.set(2048, 2048); sh.bias = -0.0006; sh.normalBias = 0.06;
     Object.assign(sh.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 150 });
-    this.group.add(this.dome, this.flakes, this.drops, this.sun, this.sun.target, this.hemi);
+    this.falling.add(this.flakes, this.drops);
+    this.group.add(this.dome, this.falling, this.sun, this.sun.target, this.hemi);
   }
 
   /** Which way the sun stands (map: x east, z south). */
@@ -187,6 +203,8 @@ export class Sky {
     du.zen.value.set(...zen); du.hor.value.set(...hor);
     du.glow.value.set(signs.duskCol[0] / 255, signs.duskCol[1] / 255 * 0.85, signs.duskCol[2] / 255 * 0.72);
     du.glowK.value = clamp(gold * 0.65 + twi * 1.0) * (1 - w.grey * 0.75) * clamp(signs.dusk, 0.3, 1.4);
+    U.glow.value.copy(du.glow.value).lerp(new THREE.Vector3(1, 0.93, 0.8), 0.35); U.glowK.value = du.glowK.value * 0.75;
+    du.hills.value = clamp((w.see - 45) / 90); du.white.value = U.snow.value;
     const sun = sunPos(day, hour);
     if (sun) { this.dirOf(sun.az, sun.elev, du.sunDir.value); du.sunK.value = (1 - w.grey * 0.93) * ease(0, 0.05, sun.elev); }
     else { const { rise } = sunTimes(day); this.dirOf(hour < rise || hour < 6 ? -1.35 : 1.35, -0.06, du.sunDir.value); du.sunK.value = 0; }
@@ -207,7 +225,7 @@ export class Sky {
     if (sun && dark < 0.95) {
       dir.copy(du.sunDir.value); dir.y = Math.max(dir.y, 0.13); dir.normalize();
       L.color.setRGB(1, mix(0.95, 0.66, gold), mix(0.87, 0.36, gold));
-      L.intensity = 3.5 * (1 - w.grey * 0.94) * ease(0, 0.09, sun.elev) * mix(1, 0.85, gold);
+      L.intensity = 4.1 * (1 - w.grey * 0.94) * ease(0, 0.09, sun.elev) * mix(1, 0.85, gold);
     } else {
       dir.copy(du.moonDir.value); dir.y = Math.max(dir.y, 0.25); dir.normalize();
       L.color.setRGB(0.55, 0.68, 1); L.intensity = 0.85 * moonL * (1 - w.grey * 0.9) * k;
@@ -220,7 +238,8 @@ export class Sky {
     this.hemi.color.setRGB(...lerp3(sky3, [1.0, 0.82, 0.64], gold * 0.35));
     const gr = lerp3([0.40, 0.36, 0.28], [0.72, 0.76, 0.84], U.snow.value);
     this.hemi.groundColor.setRGB(gr[0] * mix(1, 0.4, k), gr[1] * mix(1, 0.5, k), gr[2] * mix(1, 0.85, k));
-    this.hemi.intensity = mix(mix(1.25, 2.35, w.grey) * mix(1, 0.82, winter), mix(0.13, 0.62, night), k);
+    this.hemi.intensity = mix(mix(1.15, 2.2, w.grey) * mix(1, 0.8, winter), mix(0.13, 0.62, night), k);
+    U.sky.value.copy(this.hemi.color).multiplyScalar(this.hemi.intensity * 0.32);
 
     // What's falling.
     const blowK = w.wind * (0.6 + 0.6 * open), pu = this.pu;
@@ -234,7 +253,7 @@ export class Sky {
   /** Direction and colour of the main light, for the water's glitter. */
   readonly toSun = new THREE.Vector3(0, 1, 0);
   readonly sunCol = new THREE.Color(0, 0, 0);
-  private wu(dir: THREE.Vector3, L: THREE.DirectionalLight) { this.toSun.copy(dir); this.sunCol.copy(L.color).multiplyScalar(L.intensity / 3); }
+  private wu(dir: THREE.Vector3, L: THREE.DirectionalLight) { U.sun.value.copy(dir); U.sunCol.value.copy(L.color).multiplyScalar(L.intensity / 3); this.toSun.copy(dir); this.sunCol.copy(L.color).multiplyScalar(L.intensity / 3); }
 
   /** Points are sized in device pixels. */
   setSize(h: number, dpr: number) { this.px = h * dpr / 900; }

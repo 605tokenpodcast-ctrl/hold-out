@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { view } from '../../src/game/textures';
+import { pace } from './pace';
 
 export interface World {
   init(data: unknown): void;
@@ -33,6 +34,7 @@ class Game {
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.fit();
+    pace.changed = () => { this.fit(); this.world?.resize(window.innerWidth, window.innerHeight); };
   }
 
   readonly scene = {
@@ -54,7 +56,7 @@ class Game {
   };
 
   private fit() {
-    this.renderer.setPixelRatio(view.dpr);
+    this.renderer.setPixelRatio(pace.ratio(view.dpr));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
   }
 
@@ -62,12 +64,14 @@ class Game {
     if (this.dead || !this.world) return;
     const ms = Math.max(0, t - this.last);
     this.last = t;
+    if (!this.hold) pace.tick(ms);
     this.world.frame(ms);
   }
 
   destroy(_removeCanvas?: boolean) {
     if (this.dead) return;
     this.dead = true;
+    pace.changed = null;
     this.renderer.setAnimationLoop(null);
     this.world?.destroy();
     this.world = null;

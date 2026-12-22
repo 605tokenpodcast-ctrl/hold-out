@@ -12,7 +12,7 @@ import { bearDrawn } from '../../src/sim/wildlife';
 import { HABITAT, isWet, spotFor, type CritterKind } from '../../src/game/critter-spots';
 import { jaySpots, robbers } from '../../src/game/camp-birds';
 import { BEAR_CAMP, BEAR_CLOSER, BEAR_DARK, bearHold, bearNight, bearSpot, bearWait, nightOf } from '../../src/game/bear-look';
-import { Build, S, clamp, ease, mix } from './kit';
+import { Build, S, clamp, ease, hide, mix, type Ring } from './kit';
 
 type V = [number, number, number];
 export type Beast = CritterKind | 'bear' | 'jay' | 'raven';
@@ -20,7 +20,10 @@ export type Beast = CritterKind | 'bear' | 'jay' | 'raven';
 /** A model with the joints it moves: legs swing, head turns, wings beat. It looks toward -z. */
 export interface Model { root: THREE.Group; legs: THREE.Object3D[]; head: THREE.Object3D; wings: THREE.Object3D[]; height: number }
 
-const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const mat = hide('fur', [70, 70, 26], 0.6, 0.25, 0.9);
+/** Paler underneath and darker along the back, as most coats are. */
+const coat = (belly: string, back = 0.8, k = 0.7) => { const b = new THREE.Color(belly); return (c: THREE.Color, a: number) => { const s = Math.sin(a); if (s < 0) c.lerp(b, k * Math.pow(-s, 1.4)); else c.multiplyScalar(1 - (1 - back) * Math.pow(s, 3)); }; };
+const shine = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x141414 });
 const eyes = new THREE.MeshBasicMaterial({ color: 0xd8c46a });
 
 export function beast(kind: Beast): Model {
@@ -28,14 +31,25 @@ export function beast(kind: Beast): Model {
   const joint = (at: V, b: Build, to: THREE.Object3D = root) => { const g = new THREE.Group(); g.position.set(...at); g.add(b.group()); to.add(g); return g; };
   /** Four legs: upper and lower parts of one length, thin at the bottom. */
   const four = (x: number, zf: number, zb: number, top: number, r: number, col: string, foot: string) => {
-    for (const [sx, z] of [[-1, zf], [1, zf], [1, zb], [-1, zb]]) legs.push(joint([sx * x, top, z], new Build().log(mat, [0, 0.05, 0], [0, -top * 0.52, z > 0 ? 0.04 : 0], r * 1.7, col, r, 7).log(mat, [0, -top * 0.52, z > 0 ? 0.04 : 0], [0, -top + 0.03, 0], r, col, r * 0.75, 7).ball(mat, [0, -top + 0.03, -r * 0.4], [r * 1.1, 0.035, r * 1.5], foot, [0, 0, 0], 6)));
+    for (const [sx, z] of [[-1, zf], [1, zf], [1, zb], [-1, zb]]) {
+      const k = z > 0 ? 1 : 0, T = top; // hind legs carry a heavy thigh and a hock bent back
+      legs.push(joint([sx * x, top, z], new Build().skin(mat, [{ y: T * 0.16, w: r * 1.2, d: r * (2.2 + k), c: col }, { y: 0, z: -k * r * 0.4, w: r * 1.9, d: r * (2.4 + k * 1.1), c: col }, { y: -T * 0.24, z: -k * r * 0.6, w: r * 1.5, d: r * (1.8 + k * 0.6), c: col }, { y: -T * 0.52, z: k * r * 1.3, w: r * 1.02, d: r * 1.15, c: col }, { y: -T * 0.76, z: k * r * 0.7, w: r * 0.75, d: r * 0.8, c: col }, { y: -T + 0.045, w: r * 0.85, d: r * 0.9, c: col }, { y: -T + 0.02, w: r * 0.5, d: r * 0.5, c: foot }], { sides: 10, steps: 3 })
+        .skin(mat, [{ z: r * 1.1, y: -T + 0.02, w: r * 0.6, d: 0.012, c: foot }, { z: r * 0.6, y: -T + 0.03, w: r * 1.1, d: 0.028, c: foot }, { z: -r * 0.9, y: -T + 0.028, w: r * 1.15, d: 0.026, c: foot }, { z: -r * 1.9, y: -T + 0.018, w: r * 0.6, d: 0.012, c: foot }], { sides: 9, steps: 2 })));
+    }
   };
+  /** A body lying along z, tail first: [z, y, half width, half height, colour]. */
+  const run = (list: [number, number, number, number, string][]): Ring[] => list.map(([z, y, w, d, c]) => ({ z, y, w, d, c }));
+  const eye = (b: Build, x: number, y: number, z: number, r: number, m: THREE.Material = shine, c = '#0a0706') => { for (const s of [-1, 1]) b.ball(m, [s * x, y, z], [r * 0.7, r, r], c, [0, 0, 0], 8); return b; };
+  /** An ear: a cupped leaf, standing up and out. */
+  const ears = (b: Build, x: number, y: number, z: number, w: number, h: number, out: number, c: string, inner: string) => { for (const s of [-1, 1]) b.skin(mat, [{ y: -h * 0.1, w: w * 0.5, d: w * 0.4, c }, { y: h * 0.2, w: w * 0.95, d: w * 0.45, c }, { y: h * 0.55, w, d: w * 0.3, c }, { y: h * 0.85, w: w * 0.5, d: w * 0.16, c }, { y: h, w: w * 0.08, d: w * 0.05, c }], { sides: 10, steps: 3, paint: (q, a) => { if (Math.sin(a) > 0.35) q.set(inner); } }, [s * x, y, z], [0, 0, -s * out]); return b; };
   let head: THREE.Object3D = root, height = 1;
   switch (kind) {
     case 'moose': {
-      const c = '#3a2a1e', d = '#2a1d14';
-      root.add(new Build().ball(mat, [0, 1.42, 0.12], [0.4, 0.45, 0.92], c, [0, 0, 0], 14, 0.03, 2).ball(mat, [0, 1.62, -0.5], [0.33, 0.42, 0.46], d, [0.2, 0, 0], 12).ball(mat, [0, 1.4, 0.78], [0.35, 0.38, 0.38], c, [0, 0, 0], 11).log(mat, [0, 1.62, -0.7], [0, 1.86, -1.3], 0.24, d, 0.15, 10).ball(mat, [0, 1.45, 1.14], [0.05, 0.1, 0.05], d, [0, 0, 0], 6).group());
-      const h = new Build().ball(mat, [0, 0, -0.12], [0.14, 0.17, 0.26], c, [0, 0, 0], 11).ball(mat, [0, -0.12, -0.45], [0.115, 0.14, 0.27], '#4a372a', [-0.35, 0, 0], 11).ball(mat, [0, -0.36, -0.04], [0.045, 0.16, 0.05], d, [0, 0, 0], 7).ball(mat, [-0.17, 0.15, 0.03], [0.05, 0.14, 0.03], d, [0, 0, 0.9], 7).ball(mat, [0.17, 0.15, 0.03], [0.05, 0.14, 0.03], d, [0, 0, -0.9], 7).ball(mat, [-0.12, 0.05, -0.2], [0.02, 0.022, 0.02], '#080605', [0, 0, 0], 5).ball(mat, [0.12, 0.05, -0.2], [0.02, 0.022, 0.02], '#080605', [0, 0, 0], 5);
+      const c = '#3a291c', d = '#241811';
+      root.add(new Build().skin(mat, run([[1.06, 1.4, 0.05, 0.07, c], [0.98, 1.4, 0.19, 0.24, c], [0.72, 1.42, 0.3, 0.35, c], [0.3, 1.4, 0.34, 0.38, c], [-0.1, 1.42, 0.35, 0.42, c], [-0.42, 1.52, 0.31, 0.47, d], [-0.68, 1.62, 0.23, 0.4, d], [-0.92, 1.72, 0.165, 0.27, d], [-1.15, 1.83, 0.13, 0.19, d], [-1.36, 1.92, 0.11, 0.14, d]]), { sides: 20, steps: 4, paint: coat('#54402f', 0.75, 0.5) }).ball(mat, [0, 1.42, 1.08], [0.045, 0.1, 0.045], d, [0, 0, 0], 8).group());
+      const h = new Build().skin(mat, run([[0.14, 0, 0.09, 0.11, d], [0, 0.01, 0.118, 0.14, c], [-0.14, -0.02, 0.112, 0.13, c], [-0.3, -0.09, 0.088, 0.1, c], [-0.45, -0.155, 0.095, 0.1, '#4c392b'], [-0.6, -0.225, 0.105, 0.1, '#5a4636'], [-0.7, -0.275, 0.085, 0.078, '#4c392b'], [-0.745, -0.3, 0.04, 0.035, '#33251b']]), { sides: 18, steps: 4 })
+        .skin(mat, [{ y: -0.08, z: 0, w: 0.05, d: 0.07, c: d }, { y: -0.25, z: 0, w: 0.035, d: 0.055, c: d }, { y: -0.42, z: 0.01, w: 0.012, d: 0.02, c: d }], { sides: 9 }).ball(shine, [-0.05, -0.235, -0.71], [0.02, 0.016, 0.012], '#0c0806', [0, 0, 0], 7).ball(shine, [0.05, -0.235, -0.71], [0.02, 0.016, 0.012], '#0c0806', [0, 0, 0], 7);
+      ears(eye(h, 0.108, 0.05, -0.17, 0.02), 0.1, 0.1, 0.04, 0.055, 0.25, 1.05, c, '#6b5442');
       for (const s of [-1, 1]) {
         h.log(mat, [s * 0.08, 0.15, -0.05], [s * 0.36, 0.26, 0], 0.034, '#a58a62', 0.034, 7).ball(mat, [s * 0.62, 0.4, 0.05], [0.3, 0.05, 0.2], '#b2966b', [0, 0, s * 0.55], 10);
         for (let i = 0; i < 6; i++) { const a = -1.1 + i * 0.44; h.log(mat, [s * (0.62 + Math.cos(a) * 0.18), 0.45 + Math.cos(a) * 0.1, 0.05 + Math.sin(a) * 0.16], [s * (0.7 + Math.cos(a) * 0.32), 0.62 + Math.cos(a) * 0.16, 0.05 + Math.sin(a) * 0.36], 0.024, '#c4a97d', 0.008, 5); }
@@ -43,27 +57,37 @@ export function beast(kind: Beast): Model {
       head = joint([0, 1.93, -1.32], h); four(0.2, -0.52, 0.72, 1.18, 0.052, '#7b6a58', '#1a1410'); height = 2.5; break;
     }
     case 'fox': {
-      const c = '#b0521b';
-      root.add(new Build().ball(mat, [0, 0.4, 0], [0.115, 0.125, 0.29], c, [0, 0, 0], 11).ball(mat, [0, 0.37, -0.23], [0.1, 0.115, 0.13], '#c4672c', [0, 0, 0], 9).ball(mat, [0, 0.33, -0.28], [0.065, 0.085, 0.07], '#e6ddd0', [0, 0, 0], 8).ball(mat, [0, 0.38, 0.52], [0.075, 0.08, 0.27], c, [0.25, 0, 0], 9).ball(mat, [0, 0.31, 0.77], [0.045, 0.05, 0.08], '#eee6da', [0.3, 0, 0], 7).log(mat, [0, 0.42, -0.28], [0, 0.53, -0.38], 0.07, c, 0.055, 8).group());
-      head = joint([0, 0.56, -0.4], new Build().ball(mat, [0, 0, 0], [0.075, 0.07, 0.085], c, [0, 0, 0], 9).log(mat, [0, -0.02, -0.05], [0, -0.035, -0.175], 0.04, '#c77a45', 0.013, 7).ball(mat, [0, -0.032, -0.18], [0.013, 0.012, 0.012], '#120d0b', [0, 0, 0], 5).log(mat, [-0.045, 0.05, 0.01], [-0.055, 0.145, 0.015], 0.03, '#2b1a12', 0.003, 5).log(mat, [0.045, 0.05, 0.01], [0.055, 0.145, 0.015], 0.03, '#2b1a12', 0.003, 5));
-      four(0.06, -0.2, 0.2, 0.33, 0.017, '#2b1a12', '#1a100b'); height = 0.75; break;
+      const c = '#a34a17';
+      root.add(new Build().skin(mat, run([[0.31, 0.4, 0.03, 0.04, c], [0.26, 0.4, 0.08, 0.095, c], [0.12, 0.405, 0.098, 0.108, c], [-0.06, 0.4, 0.096, 0.112, c], [-0.2, 0.41, 0.1, 0.125, c], [-0.29, 0.45, 0.082, 0.11, c], [-0.36, 0.51, 0.062, 0.08, c], [-0.42, 0.56, 0.05, 0.055, c]]), { sides: 16, steps: 4, paint: coat('#e6dccd', 0.85, 0.95) })
+        .skin(mat, run([[0.24, 0.42, 0.025, 0.03, c], [0.36, 0.38, 0.05, 0.055, c], [0.52, 0.3, 0.078, 0.082, c], [0.68, 0.23, 0.07, 0.072, '#8f4216'], [0.78, 0.2, 0.045, 0.046, '#efe7da'], [0.85, 0.19, 0.008, 0.008, '#efe7da']]), { sides: 12, steps: 4 }).group());
+      const h = new Build().skin(mat, run([[0.07, 0, 0.04, 0.045, c], [0.03, 0.005, 0.07, 0.066, c], [-0.03, 0, 0.074, 0.064, c], [-0.075, -0.018, 0.045, 0.042, '#b8622b'], [-0.13, -0.032, 0.024, 0.025, '#b8622b'], [-0.18, -0.038, 0.013, 0.014, '#8a4a22'], [-0.19, -0.038, 0.004, 0.004, '#8a4a22']]), { sides: 14, steps: 3, paint: coat('#efe7da', 0.95, 1) }).ball(shine, [0, -0.032, -0.188], [0.012, 0.01, 0.01], '#0c0807', [0, 0, 0], 7);
+      head = joint([0, 0.58, -0.42], ears(eye(h, 0.043, 0.016, -0.062, 0.0095), 0.045, 0.045, 0.02, 0.034, 0.105, 0.22, '#24150d', '#d9c9b4'));
+      four(0.058, -0.2, 0.2, 0.35, 0.018, '#2b1a12', '#1a100b'); height = 0.75; break;
     }
     case 'hare': {
-      const c = '#cfc8bd';
-      root.add(new Build().ball(mat, [0, 0.16, 0.03], [0.1, 0.12, 0.17], c, [0.15, 0, 0], 10).ball(mat, [-0.075, 0.1, 0.1], [0.05, 0.085, 0.09], '#bdb5a8', [0, 0, 0], 8).ball(mat, [0.075, 0.1, 0.1], [0.05, 0.085, 0.09], '#bdb5a8', [0, 0, 0], 8).ball(mat, [-0.07, 0.025, 0.05], [0.028, 0.025, 0.1], '#e4ded4', [0, 0, 0], 7).ball(mat, [0.07, 0.025, 0.05], [0.028, 0.025, 0.1], '#e4ded4', [0, 0, 0], 7).log(mat, [-0.035, 0.13, -0.1], [-0.035, 0.0, -0.13], 0.022, c, 0.018, 6).log(mat, [0.035, 0.13, -0.1], [0.035, 0.0, -0.13], 0.022, c, 0.018, 6).ball(mat, [0, 0.15, 0.2], [0.035, 0.035, 0.035], '#f4f0ea', [0, 0, 0], 7).group());
-      head = joint([0, 0.29, -0.13], new Build().ball(mat, [0, 0, 0], [0.055, 0.06, 0.075], c, [0, 0, 0], 9).ball(mat, [-0.024, 0.12, 0.03], [0.016, 0.085, 0.025], '#b7a898', [-0.25, 0, 0.12], 7).ball(mat, [0.024, 0.12, 0.03], [0.016, 0.085, 0.025], '#b7a898', [-0.25, 0, -0.12], 7).ball(mat, [-0.048, 0.012, -0.03], [0.01, 0.012, 0.012], '#120d0b', [0, 0, 0], 5).ball(mat, [0.048, 0.012, -0.03], [0.01, 0.012, 0.012], '#120d0b', [0, 0, 0], 5));
+      const c = '#b9b0a3', p = '#ddd7cd', b = new Build();
+      b.skin(mat, run([[0.21, 0.13, 0.03, 0.04, c], [0.17, 0.15, 0.085, 0.1, c], [0.06, 0.165, 0.1, 0.125, c], [-0.05, 0.175, 0.08, 0.1, c], [-0.12, 0.225, 0.055, 0.07, c], [-0.16, 0.27, 0.04, 0.045, c]]), { sides: 16, steps: 4, paint: coat('#efeae2', 0.85, 0.9) }).ball(mat, [0, 0.14, 0.215], [0.035, 0.038, 0.032], '#f6f3ee', [0, 0, 0], 9);
+      for (const s of [-1, 1]) b.skin(mat, [{ y: 0.21, z: 0.09, w: 0.02, d: 0.04, c }, { y: 0.14, z: 0.09, w: 0.046, d: 0.085, c }, { y: 0.06, z: 0.11, w: 0.034, d: 0.06, c }, { y: 0.025, z: 0.12, w: 0.02, d: 0.03, c: p }], { sides: 10 }, [s * 0.07, 0, 0]).skin(mat, run([[0.15, 0.025, 0.014, 0.014, p], [0.1, 0.026, 0.025, 0.022, p], [-0.02, 0.02, 0.026, 0.018, p], [-0.06, 0.015, 0.012, 0.01, p]]), { sides: 9 }, [s * 0.08, 0, 0]).skin(mat, [{ y: 0.16, z: -0.08, w: 0.02, d: 0.025, c }, { y: 0.08, z: -0.115, w: 0.02, d: 0.022, c }, { y: 0.02, z: -0.125, w: 0.018, d: 0.024, c: p }, { y: 0.004, z: -0.135, w: 0.01, d: 0.02, c: p }], { sides: 8 }, [s * 0.035, 0, 0]);
+      root.add(b.group());
+      const h = new Build().skin(mat, run([[0.05, 0, 0.03, 0.035, c], [0.02, 0.005, 0.05, 0.053, c], [-0.03, 0, 0.049, 0.05, c], [-0.07, -0.012, 0.034, 0.036, c], [-0.095, -0.018, 0.012, 0.014, p]]), { sides: 14, paint: coat('#efeae2', 0.9, 0.9) }).ball(shine, [0, -0.012, -0.095], [0.008, 0.006, 0.006], '#5a3b33', [0, 0, 0], 6);
+      ears(eye(h, 0.043, 0.012, -0.028, 0.011), 0.02, 0.035, 0.02, 0.021, 0.17, 0.12, c, '#d8bfae');
+      head = joint([0, 0.3, -0.165], h);
       height = 0.5; break;
     }
     case 'bear': {
-      const c = '#120e0c';
-      root.add(new Build().ball(mat, [0, 0.72, 0.1], [0.36, 0.38, 0.72], c, [0, 0, 0], 13, 0.04, 5).ball(mat, [0, 0.82, -0.42], [0.31, 0.33, 0.36], c, [0, 0, 0], 11).group());
-      const h = new Build().ball(mat, [0, 0, 0], [0.19, 0.18, 0.2], c, [0, 0, 0], 11).ball(mat, [0, -0.05, -0.2], [0.085, 0.08, 0.13], '#33251b', [0, 0, 0], 9).ball(mat, [-0.14, 0.15, 0.04], [0.06, 0.06, 0.03], c, [0, 0, 0], 7).ball(mat, [0.14, 0.15, 0.04], [0.06, 0.06, 0.03], c, [0, 0, 0], 7).ball(eyes, [-0.07, 0.05, -0.18], [0.013, 0.013, 0.01], 0xffffff, [0, 0, 0], 6).ball(eyes, [0.07, 0.05, -0.18], [0.013, 0.013, 0.01], 0xffffff, [0, 0, 0], 6);
-      head = joint([0, 0.86, -0.82], h); four(0.2, -0.38, 0.52, 0.56, 0.085, c, '#0c0908'); height = 1.2; break;
+      const c = '#14100d';
+      root.add(new Build().skin(mat, run([[0.82, 0.68, 0.05, 0.07, c], [0.74, 0.7, 0.22, 0.24, c], [0.5, 0.74, 0.33, 0.35, c], [0.12, 0.72, 0.36, 0.38, c], [-0.22, 0.76, 0.34, 0.37, c], [-0.46, 0.82, 0.29, 0.34, c], [-0.68, 0.84, 0.21, 0.25, c], [-0.86, 0.85, 0.15, 0.17, c]]), { sides: 20, steps: 4, shape: (a, t) => 1 + 0.015 * Math.sin(a * 9 + t * 40) }).group());
+      const h = new Build().skin(mat, run([[0.16, -0.01, 0.12, 0.13, c], [0.04, 0.01, 0.175, 0.17, c], [-0.08, 0.01, 0.165, 0.155, c], [-0.17, -0.03, 0.1, 0.095, c], [-0.27, -0.055, 0.072, 0.066, '#3a2a1e'], [-0.33, -0.06, 0.05, 0.046, '#3a2a1e'], [-0.345, -0.06, 0.015, 0.015, '#1a120d']]), { sides: 16, steps: 4 }).ball(shine, [0, -0.035, -0.34], [0.028, 0.02, 0.016], '#070505', [0, 0, 0], 8);
+      eye(h, 0.07, 0.05, -0.165, 0.013, eyes, '#ffffff'); ears(h, 0.12, 0.1, 0.05, 0.06, 0.12, 0.45, c, '#2a1f17');
+      head = joint([0, 0.88, -0.86], h); four(0.2, -0.42, 0.52, 0.56, 0.085, c, '#0c0908'); height = 1.2; break;
     }
     case 'otter': {
-      const c = '#3d2a1d';
-      root.add(new Build().ball(mat, [0, 0.12, 0.05], [0.11, 0.11, 0.33], c, [0, 0, 0], 11).log(mat, [0, 0.1, 0.3], [0, 0.03, 0.75], 0.06, c, 0.015, 8).ball(mat, [0, 0.17, -0.25], [0.08, 0.1, 0.12], '#4f3828', [0.4, 0, 0], 9).group());
-      head = joint([0, 0.28, -0.34], new Build().ball(mat, [0, 0, 0], [0.075, 0.062, 0.09], c, [0, 0, 0], 9).ball(mat, [0, -0.02, -0.07], [0.05, 0.035, 0.045], '#8a7058', [0, 0, 0], 8).ball(mat, [0, -0.005, -0.112], [0.014, 0.01, 0.01], '#0d0908', [0, 0, 0], 5));
+      const c = '#38261a', b = new Build().skin(mat, run([[0.86, 0.03, 0.006, 0.006, c], [0.66, 0.035, 0.026, 0.024, c], [0.42, 0.07, 0.056, 0.05, c], [0.25, 0.11, 0.095, 0.092, c], [0.05, 0.125, 0.11, 0.115, c], [-0.14, 0.135, 0.095, 0.105, c], [-0.27, 0.19, 0.074, 0.085, c], [-0.36, 0.255, 0.06, 0.062, c]]), { sides: 16, steps: 4, paint: coat('#7b6552', 0.85, 0.8) });
+      for (const s of [-1, 1]) for (const z of [-0.16, 0.2]) b.skin(mat, [{ y: 0.09, w: 0.02, d: 0.035, c }, { y: 0.05, w: 0.03, d: 0.04, c }, { y: 0.015, z: -0.02, w: 0.028, d: 0.045, c }, { y: 0.004, z: -0.03, w: 0.02, d: 0.035, c }], { sides: 9 }, [s * 0.085, 0, z]);
+      root.add(b.group());
+      const h = new Build().skin(mat, run([[0.07, 0, 0.04, 0.04, c], [0.02, 0.008, 0.07, 0.056, c], [-0.04, 0.002, 0.066, 0.05, c], [-0.085, -0.012, 0.048, 0.036, '#6d5644'], [-0.112, -0.014, 0.026, 0.02, '#6d5644'], [-0.12, -0.014, 0.008, 0.007, '#6d5644']]), { sides: 14, paint: coat('#8a7360', 0.9, 0.9) }).ball(shine, [0, -0.002, -0.117], [0.015, 0.011, 0.009], '#0a0706', [0, 0, 0], 7);
+      eye(h, 0.046, 0.024, -0.058, 0.0085); for (const s of [-1, 1]) h.ball(mat, [s * 0.062, 0.028, 0.015], [0.01, 0.015, 0.012], c, [0, 0, 0], 7);
+      head = joint([0, 0.29, -0.385], h);
       height = 0.5; break;
     }
     case 'loon': {

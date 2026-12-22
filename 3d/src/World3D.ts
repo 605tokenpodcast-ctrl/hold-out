@@ -47,10 +47,11 @@ import { RideShow } from './rides';
 import { Room } from './room';
 import { Tracks } from './tracks';
 import { cam as look3d } from './view3d';
+import { Mirror } from './mirror';
+import { pace } from './pace';
 
 type Goal = { kind: TapKind | 'spot'; id: number; path: Pt[]; at: Pt; last: Pt; still: number; near: number; slow: number };
 type Hit = { kind: 'me' | TapKind | 'spot'; id: number; at: Pt };
-const SLOW_KEY = 'holdout3d.slow';
 const RADIO_MS = 5200;
 /** A press this short and still is a tap (as in the shared interface). */
 const TAP_MS = 350, SLOP = 10;
@@ -85,7 +86,7 @@ export default class World3D implements World {
   private goal: Goal | null = null;
   private mark!: THREE.Mesh; private ring!: THREE.LineLoop; private ringKey = '';
   private lastTile = -1; private minuteAcc = 0; private saveAcc = 0; private stride = 0; private lastStep = 0; private lastPrint = { x: 0, y: 0, left: false };
-  private perf = { wait: 4, t: 0, frames: 0, done: false };
+  private mirror!: Mirror; private frames = 0; private ready = false;
   private seasonKey = '';
 
   // ---------- Set-up ----------
@@ -105,6 +106,7 @@ export default class World3D implements World {
     this.land = new Land(w, this.tex);
     this.plants = new Plants(g, this.land, this.tex);
     this.sky = new Sky(g);
+    this.mirror = new Mirror(this.land);
     this.scene.fog = this.sky.fog;
     this.camp = new Camp(g, this.land, this.plants, this.tex);
     this.marks = new Marks(this.tex, (x, y) => this.floor(x, y));
@@ -151,14 +153,18 @@ export default class World3D implements World {
   resize(w: number, h: number) {
     this.camera.aspect = w / h;
     this.camera.fov = w < h ? 68 : 56;
-    this.sky?.setSize(h, view.dpr);
-    const px = h * view.dpr / (2 * Math.tan(this.camera.fov * Math.PI / 360));
+    const dpr = this.renderer.getPixelRatio();
+    this.sky?.setSize(h, dpr);
+    const px = h * dpr / (2 * Math.tan(this.camera.fov * Math.PI / 360));
     if (this.puffs) this.puffs.px.value = this.sparks.px.value = px;
     this.room?.setPx(px);
     this.pxH = px;
-    const fast = this.fast();
-    this.renderer.shadowMap.enabled = !fast;
-    if (this.plants) { this.plants.reach = fast ? 40 : Math.min(w, h) < 560 ? 50 : REACH.far; this.plants.touch(); }
+    const q = pace.step, small = Math.min(w, h) < 560, lit = q.shadows > 0 && !this.fast();
+    // Switching shadows off or on rebuilds every shader, so it happens only when it's called for.
+    if (this.renderer.shadowMap.enabled !== lit) this.renderer.shadowMap.enabled = lit;
+    this.renderer.shadowMap.autoUpdate = false; this.renderer.shadowMap.needsUpdate = true;
+    if (this.plants) { this.plants.reach = Math.min(q.reach, small ? 54 : REACH.far, this.fast() ? 40 : 99); this.plants.full = q.near; this.plants.touch(); }
+    this.mirror?.resize(w, h);
     if (this.sky) { const s = Math.min(w, h) < 560 ? 1536 : 2048; if (this.sky.sun.shadow.mapSize.x !== s) { this.sky.sun.shadow.mapSize.set(s, s); this.sky.sun.shadow.map?.dispose(); this.sky.sun.shadow.map = null; } }
   }
   private pxH = 900;
@@ -170,9 +176,7 @@ export default class World3D implements World {
     this.timers.add(t);
   }
   /** The More menu's "Graphics: fast". */
-  private fast() { return view.canBeSharp ? view.dpr === 1 : this.slow; }
-  /** The same on a plain screen that can't drop its sharpness: this device was too slow for shadows and the far forest. */
-  private slow = (() => { try { return localStorage.getItem(SLOW_KEY) === '1'; } catch { return false; } })();
+  private fast() { return view.canBeSharp && view.dpr === 1; }
 
   destroy() {
     // #131: nothing scheduled for this run may land after it's gone (a job finishing, the end card, the medic's words).
@@ -183,7 +187,7 @@ export default class World3D implements World {
     this.visitDrone?.stop(); this.decoy?.drone?.stop();
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
     this.tracks.save(); this.room?.dispose(); this.rides.stop(); this.high.stop();
-    this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.you.dispose(); this.sky.dispose();
+    this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose();
   }
 
   // ---------- The map underfoot ----------
@@ -205,6 +209,7 @@ export default class World3D implements World {
     const g = this.g, key = `${g.day}|${Object.keys(g.s.trail ?? {}).length}|${Math.floor(g.s.minute / 60)}|${g.s.structures.length}`;
     if (key === this.marksKey) return;
     this.marksKey = key;
+    this.plants.shadeOf(this.land.shade);
     const snow = snowCover(g.season), slush = iceState(g.season) === 'solid' && snow >= OVERFLOW_SNOW;
     this.land.setMarks((put) => {
       for (const [k, n] of Object.entries(g.s.trail ?? {})) if (n >= TRAIL_PACKED) { const t = g.tileXY(Number(k)); put(t.x, t.y, 0, 0.7 + 0.1 * (n - TRAIL_PACKED)); }
@@ -385,6 +390,13 @@ export default class World3D implements World {
       if (!best || score < best.score) best = { hit, score };
     };
     const R = 24, eyeFront = 1.2;
+    // Wood close to the eye, or between it and the player, is cut away on screen (kit.ts, `cut`): taps go through it too.
+    const chest = new THREE.Vector3(this.me.x, this.me.y + 1.1, this.me.z).sub(o), reach = chest.length(), at = new THREE.Vector3();
+    const cutAway = (t: number) => {
+      if (t < 1.35) return true;
+      const k = clamp(at.copy(d).multiplyScalar(t).dot(chest) / (reach * reach), 0, 1);
+      return k < 0.985 && at.addScaledVector(chest, -k).length() < 1.2;
+    };
     for (let y = Math.max(0, g.ty - R); y <= Math.min(g.world.h - 1, g.ty + R); y++) for (let x = Math.max(0, g.tx - R); x <= Math.min(g.world.w - 1, g.tx + R); x++) {
       const list = g.objIndex.get(g.idx(x, y));
       if (!list) continue;
@@ -392,7 +404,7 @@ export default class World3D implements World {
         if (g.amountOf(ob) <= 0 || this.plants.hidden.has(ob.id) || (ob.type === 'mushroom' && g.day > 14)) continue;
         const sp = this.plants.spots.get(ob.id)!, tree = isTree(ob.type), tall = tree ? 7.5 * sp.s : ob.type === 'cattail' ? 1.6 : ob.type === 'bush' ? 0.85 : 0.45;
         const p = World3D.pass(o, d, sp.x, sp.y, sp.y + tall, sp.z);
-        if (p.gap > 3 || p.t < eyeFront || !this.canSee(x, y)) continue;
+        if (p.gap > 3 || p.t < eyeFront || (tree && cutAway(p.t)) || !this.canSee(x, y)) continue;
         const hit: Hit = { kind: 'obj', id: ob.id, at: { x: ob.x + 0.5, y: ob.y + 0.5 } };
         if (tree) { offer(hit, p, 0.22, 0); if (p.y > sp.y + 1.2) offer(hit, p, (ob.type === 'snag' ? 0.4 : 1.3) * (1 - (p.y - sp.y) / tall * 0.75), 2.5); }
         else offer(hit, p, ob.type === 'rocks' ? 0.62 : ob.type === 'deadfall' ? 0.8 : 0.4, 0);
@@ -635,7 +647,7 @@ export default class World3D implements World {
 
   frame(ms: number) {
     const g = this.g, s = g.s, dt = Math.min(ms, 100) / 1000, real = Math.min(ms, 500) / 1000, paused = this.ui.paused();
-    this.now = performance.now(); this.checkRate(ms);
+    this.now = performance.now();
     U.time.value += real;
     if (this.room && (!this.enterable() || this.enterable()!.id !== this.inside!.id)) this.leaveShelter();
     if (this.busy && this.work) this.hits();
@@ -782,6 +794,12 @@ export default class World3D implements World {
     if (this.mark.visible) this.mark.scale.setScalar(1 + 0.08 * Math.sin(this.now / 160));
     // Night eyes: the darker it is, the longer the exposure, so a moonlit shore still reads.
     r.toneMappingExposure = mix(1.95, 2.75, dark) * (1 - 0.24 * U.snow.value);
+    this.frames++;
+    if (this.frames % (pace.step.shadows === 2 ? 1 : 2) === 0) r.shadowMap.needsUpdate = true;
+    // The far shore in the water, while the lake is near enough to show it.
+    const shore = this.land.relief.toLake[g.idx(g.tx, g.ty)], ice = this.land.wu.uIce.value > 1.5;
+    this.mirror.draw(r, this.scene, C, pace.step.mirror && !this.fast() && !ice ? 1 - ease(12, 18, shore) : 0, [this.sky.falling, this.marks.group, this.puffs.points, this.sparks.points, this.mark, this.ring]);
+    if (!this.ready) { this.ready = true; r.compile(this.scene, C); } // everything's shaders now, not at first sight of it
     r.render(this.scene, C);
   }
 
@@ -836,22 +854,6 @@ export default class World3D implements World {
     for (let i = 0; i < 72; i++) { const a = i / 72 * Math.PI * 2, x = st.x + 0.5 + Math.cos(a) * 2.3, y = st.y + 0.5 + Math.sin(a) * 2.3; pts.push(new THREE.Vector3(x * S, Math.max(0, this.floor(x, y)) + 0.05, y * S)); }
     this.ring.geometry.dispose(); this.ring.geometry = new THREE.BufferGeometry().setFromPoints(pts);
     const m = this.ring.material as THREE.LineBasicMaterial; m.color.set(inIt ? 0xffc070 : 0xffffff); m.opacity = inIt ? 0.7 : 0.25;
-  }
-
-  /** Real frames a second over four seconds, once things have settled: a phone that can't keep up drops to fast graphics. */
-  private checkRate(ms: number) {
-    const p = this.perf;
-    if (p.done || document.hidden || !(view.canBeSharp ? view.canGoLower : !this.slow)) return;
-    if (ms > 4000) { p.t = 0; p.frames = 0; return; }
-    if (p.wait > 0) { p.wait -= ms / 1000; return; }
-    p.t += ms / 1000; p.frames++;
-    if (p.t < 4) return;
-    p.done = true;
-    if (p.frames / p.t >= 36) return;
-    if (view.canBeSharp) { this.ui.lowerResolution(); return; }
-    this.slow = true;
-    try { localStorage.setItem(SLOW_KEY, '1'); } catch { /* blocked */ }
-    this.resize(window.innerWidth, window.innerHeight);
   }
 }
 export { World3D as WorldScene };
