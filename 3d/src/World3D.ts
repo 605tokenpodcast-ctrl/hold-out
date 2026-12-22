@@ -171,7 +171,7 @@ export default class World3D implements World {
     if (this.puffs) this.puffs.px.value = this.sparks.px.value = px;
     this.room?.setPx(px);
     this.pxH = px;
-    BODY.simple = pace.level > 3; if (this.camp) this.camp.steam = this.fast() || pace.level > 3 ? 0.5 : 1;
+    BODY.simple = pace.level > 3; U.shine.value = pace.level < 4 && !this.fast() ? 1 : 0; if (this.camp) this.camp.steam = this.fast() || pace.level > 3 ? 0.5 : 1;
     FUR.layers = this.fast() ? 0 : [6, 5, 4, 3, 2, 0, 0][pace.level] ?? 0;
     const q = pace.step, small = Math.min(w, h) < 560, lit = q.shadows > 0 && !this.fast();
     // Switching shadows off or on rebuilds every shader, so it happens only when it's called for.
@@ -827,7 +827,7 @@ export default class World3D implements World {
     C.setViewOffset(W, H, sway.x, (ins.bottom - ins.top) * (this.room ? 0.35 : 0.3) + sway.y, W, H);
     if (this.room) {
       this.room.update(dt, this.sky.dark > 0.3); this.room.camera(C, W / H); C.updateMatrixWorld();
-      U.eye.value.copy(C.position); U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; // no snow lies indoors
+      U.eye.value.copy(C.position); U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.damp.value = 0; // no snow or rain indoors
       r.toneMappingExposure = 2; r.render(this.room.scene, C); U.cut.value = 1;
       this.halo(this.room.burning ? 0.5 + this.sky.dark * 0.5 : 0, 0);
       return;

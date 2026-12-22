@@ -8,7 +8,7 @@ import type { BodyLook, BodyMotion } from '../../src/game/body';
 import { POSE_FRAMES, type Pose } from '../../src/game/work-look';
 import { BONE, BONES, GRIP, HAND, bodyShape, bowSaw, makeBody, toolShape, type Body } from './figure';
 import type { Patch } from './contact';
-import { Build, clamp, mix } from './kit';
+import { Build, STEEL, clamp, mix, patch } from './kit';
 
 type V = [number, number, number];
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
@@ -106,7 +106,7 @@ export class Person {
   private p: THREE.Vector3[] = BONES.map(() => new V3());
   private tools = new Map<ToolKind, THREE.Object3D>();
   private piece: THREE.Object3D | null = null;
-  private kit = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }); // both sides: saw teeth
+  private kit = patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { key: 'tools', shine: { gloss: `0.12 + 0.7 * ${STEEL}`, metal: STEEL } }); // both sides: saw teeth
   private lie = 0;
   /** How far into walking you are (0 standing, 1 in full stride), the speed shown, and what the body feels of it. */
   private go = 0; private v = 0; private push = 0; private bank = 0; private yaw: number | null = null;
