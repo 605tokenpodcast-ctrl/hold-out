@@ -124,7 +124,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
           if (abs(dot(normalize(across), normalize(uEye - vWP))) < 0.08 + 0.14 * dither(gl_FragCoord.yx)) discard;` : ''}
         }` : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        ${p.snow ? `{
+        ${p.snow ? `if (uSnow > 0.25 || uRime > 0.0) {
           float up = smoothstep(0.15, 0.75, normalize(vWN).y + (vnoise(vWP.xz * 2.3 + vWP.y) - 0.5) * 0.5);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.97), up * smoothstep(0.25, 0.75, uSnow) * ${(0.95 * (p.hold ?? 1)).toFixed(3)});
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * ${(0.55 * (p.hold ?? 1)).toFixed(3)});
@@ -143,7 +143,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
     sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', `
       #ifdef USE_FOG
         ${p.last ?? ''}
-        float hazeK = pow(max(dot(normalize(vWP - uEye), uSunD), 0.0), 5.0) * uGlowK;
+        float hazeK = uGlowK > 0.0 ? pow(max(dot(normalize(vWP - uEye), uSunD), 0.0), 5.0) * uGlowK : 0.0;
         gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uGlow, hazeK), smoothstep(fogNear, fogFar, vFogDepth));
       #endif`);
     if (p.glow) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `${p.glow}\n#include <opaque_fragment>`);

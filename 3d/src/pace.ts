@@ -70,7 +70,7 @@ export class Pace {
     if (this.capped && mean < this.capped * 1.15) return;
     this.capped = 0;
     // The average counts as well as the share of late frames: a few long hangs among quick frames is a chip that can't keep up.
-    if (late > 0.22 || mean > (this.half ? 40 : 20.5)) { this.good = 0; if (++this.bad >= (mean > 24 ? 1 : 2)) this.down(mean, mid); return; }
+    if (late > 0.22 || mean > (this.half ? 40 : 20.5)) { this.good = 0; if (++this.bad >= (mean > (this.half ? 55 : 24) ? 1 : 2)) this.down(mean, mid); return; }
     this.bad = 0; this.trail.length = 0;
     if (late > 0.03) { this.good = 0; return; }
     if (this.level > this.best && ++this.good >= 14) { this.tried = true; this.go(this.level - 1); }

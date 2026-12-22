@@ -501,7 +501,7 @@ function send(m: THREE.InstancedMesh) {
   for (const [a, n] of [[m.instanceMatrix, 16], [m.instanceColor!, 3]] as const) { a.clearUpdateRanges(); a.addUpdateRange(0, m.count * n); a.needsUpdate = true; }
 }
 /** Snow and frost on spruce boughs (#137): a face you see from above takes snow, broken into clumps, less toward the trunk. */
-const BOUGH_SNOW = `{
+const BOUGH_SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
   vec3 fn = normalize(cross(dFdx(vWP), dFdy(vWP)));
   float top = fn.y * sign(dot(fn, uEye - vWP));
   float clump = smoothstep(0.32, 0.72, vnoise(vWP.xz * 2.6 + vWP.y * 1.9));
