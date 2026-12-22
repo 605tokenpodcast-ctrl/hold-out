@@ -14,6 +14,7 @@ import { U, clamp, ease, mix } from './kit';
 import { pace } from './pace';
 import { Falling } from './falling';
 import { NightLights } from './night';
+import { photo } from './photos';
 
 type RGB = [number, number, number];
 const lerp3 = (a: RGB, b: RGB, t: number): RGB => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
@@ -55,16 +56,39 @@ function noisePicture(): THREE.DataTexture {
   }
   return picture(Uint16Array.from(out, (v) => THREE.DataUtils.toHalfFloat(v)), n, n, THREE.RedFormat);
 }
-/** How high each of the three far ridges stands, all the way round. */
-function ridgePicture(): THREE.DataTexture {
+/** The sine of the angle the top edge of the mountains' picture stands at (../art/sky.py's TOP). */
+const TOP = 0.24;
+/** The mountains round the lake (../art/sky.py): which way each slope faces (r east, g south), its height (b, 1500 m) and how far off it is (a). Its five bands lie one above another in the file. */
+function rangePicture(): { look: THREE.DataTexture; tops: Float32Array | null } {
+  const im = photo('range'), w = im?.naturalWidth ?? 1, h = (im?.naturalHeight ?? 5) / 5, out = new Uint8Array(w * h * 4).fill(128);
+  let tops: Float32Array | null = null;
+  if (im) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h * 5;
+    const x = c.getContext('2d', { willReadFrequently: true })!; x.drawImage(im, 0, 0);
+    const d = x.getImageData(0, 0, w, h * 5).data;
+    tops = new Float32Array(w);
+    for (let i = 0; i < w; i++) {
+      for (let j = 0; j < h; j++) for (let k = 0; k < 4; k++) out[((h - 1 - j) * w + i) * 4 + k] = d[((k * h + j) * w + i) * 4];
+      // The skyline, finer than a pixel: how much of the column isn't sky.
+      let land = 0; for (let j = 0; j < h; j++) land += 1 - d[((4 * h + j) * w + i) * 4] / 255;
+      tops[i] = land / h * TOP;
+    }
+  }
+  const look = new THREE.DataTexture(out, w, h); look.wrapS = THREE.RepeatWrapping; look.magFilter = look.minFilter = THREE.LinearFilter; look.needsUpdate = true;
+  return { look, tops };
+}
+/** How high the near wooded hills (r) and the mountains behind them (g) stand, all the way round. */
+function ridgePicture(tops: Float32Array | null): THREE.DataTexture {
   const n = 4096, out = new Uint16Array(n * 4);
   for (let i = 0; i < n; i++) {
-    const a = (i + 0.5) / n * Math.PI * 2, x = Math.cos(a), y = Math.sin(a);
-    for (let k = 0; k < 3; k++) {
+    const a = (i + 0.5) / n * Math.PI * 2, x = Math.cos(a), y = Math.sin(a), hill = (k: number) => {
       let s = 0, amp = 0.5, px = x * (2.3 + k * 0.7) + 7 * k + 3, py = y * (2.3 + k * 0.7) + 7 * k + 3;
       for (let o = 0; o < 5; o++) { s += amp * n2(px, py); px = px * 2.03 + 17.1; py = py * 2.03 + 17.1; amp /= 2; }
-      out[i * 4 + k] = THREE.DataUtils.toHalfFloat(0.012 + 0.046 * k + (0.05 + 0.055 * k) * s + 0.01 * n2(x * (26 - 6 * k) + k * 9, y * (26 - 6 * k) + k * 9) + (k ? 0 : 0.006 * n2(x * 150, y * 150)));
-    }
+      return 0.012 + 0.046 * k + (0.05 + 0.055 * k) * s + 0.01 * n2(x * (26 - 6 * k) + k * 9, y * (26 - 6 * k) + k * 9) + (k ? 0 : 0.006 * n2(x * 150, y * 150));
+    };
+    const at = tops ? (i + 0.5) / n * tops.length - 0.5 + tops.length : 0, j = Math.floor(at);
+    out[i * 4] = THREE.DataUtils.toHalfFloat(hill(0));
+    out[i * 4 + 1] = THREE.DataUtils.toHalfFloat(tops ? mix(tops[j % tops.length], tops[(j + 1) % tops.length], at - j) : hill(1));
   }
   return picture(out, n, 1, THREE.RGBAFormat);
 }
@@ -83,6 +107,9 @@ export function mistAt(g: Pick<Game, 's' | 'season'>, day: number, hour: number,
   const m = morning * ease(0.25, 0.85, some) * (iceState(g.season) === 'solid' ? 0.35 : 1) + w.rain * 0.16;
   return m < 0.01 ? 0 : m * 0.05;
 }
+
+/** #165: how much of the northern lights, and of the light they give, comes through the weather. */
+export const lightsShow = (w: Pick<Air, 'grey'>) => 1 - ease(0.2, 0.85, w.grey);
 
 export class Sky {
   readonly group = new THREE.Group();
@@ -104,24 +131,26 @@ export class Sky {
   private du = {
     uTime: U.time, zen: { value: new THREE.Vector3() }, hor: { value: new THREE.Vector3() }, glow: { value: new THREE.Vector3() }, glowK: { value: 0 },
     sunDir: { value: new THREE.Vector3(0, -1, 0) }, sunK: { value: 0 }, moonDir: { value: new THREE.Vector3(0, -1, 0) }, moonAge: { value: 0 }, moonK: { value: 0 },
-    stars: { value: 0 }, aurora: { value: 0 }, cloud: { value: 0 }, cloudCol: { value: new THREE.Vector3() }, halo: { value: 0 }, wind: { value: 0 }, haze: U.glow, hazeK: U.glowK, hills: { value: 1 }, veil: { value: 0 }, mist: U.mist, eye: U.eye, milk: { value: new THREE.Matrix3() }, white: { value: 0 }, fog3: { value: null as THREE.Texture | null }, ridges: { value: null as THREE.Texture | null },
+    stars: { value: 0 }, aurora: { value: 0 }, cloud: { value: 0 }, cloudCol: { value: new THREE.Vector3() }, halo: { value: 0 }, wind: { value: 0 }, haze: U.glow, hazeK: U.glowK, hills: { value: 1 }, veil: { value: 0 }, mist: U.mist, eye: U.eye, milk: { value: new THREE.Matrix3() }, white: { value: 0 }, fog3: { value: null as THREE.Texture | null }, ridges: { value: null as THREE.Texture | null }, range: { value: null as THREE.Texture | null }, light: U.sun, lightCol: U.sunCol,
   };
   private auroraNow = 0;
+  /** Snow blowing low along the ground, 0..1. */
+  blow = 0;
   /** #140: moonlight on the water tonight, 0..1. */
   moonSheen = 0;
 
   constructor(private g: Game) {
-    this.du.fog3.value = noisePicture(); this.du.ridges.value = ridgePicture();
+    this.du.fog3.value = noisePicture(); const far = rangePicture(); this.du.range.value = far.look; this.du.ridges.value = ridgePicture(far.tops);
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(900, 40, 24), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: this.du,
       vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = (projectionMatrix * modelViewMatrix * vec4(position, 1.0)).xyww; }', // as far as can be, and drawn last: only where nothing stands before it
       fragmentShader: `
         varying vec3 d; uniform float uTime, glowK, sunK, moonAge, moonK, stars, aurora, cloud, halo, wind, hazeK, hills, white, veil, mist;
-        uniform vec3 zen, hor, glow, sunDir, moonDir, cloudCol, haze, eye; uniform mat3 milk;
+        uniform vec3 zen, hor, glow, sunDir, moonDir, cloudCol, haze, eye, light, lightCol; uniform mat3 milk;
         float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
         // Five layers of noise out of a picture of three.
-        uniform sampler2D fog3, ridges;
+        uniform sampler2D fog3, ridges, range;
         float fbm(vec2 p) { return texture2D(fog3, p / 32.0).r + texture2D(fog3, p * 0.2505 + 0.37).r * 0.125; }
         void main() {
           vec3 v = normalize(d); float up = max(v.y, 0.0);
@@ -138,19 +167,25 @@ export class Sky {
           }
           // The northern lights' glow on the air under their curtains.
           if (aurora > 0.01) c += aurora * vec3(0.03, 0.20, 0.11) * max(0.0, 0.35 - v.z) * exp(-pow((up - 0.24) * 3.2, 2.0));
-          float cl = 0.0;
+          float cl = 0.0, m = dot(v, moonDir);
           if (cloud > 0.01 && up > 0.0) {
             vec2 p = v.xz / (0.12 + up) * 0.75 + vec2(uTime * (0.004 + 0.02 * wind), 0.0);
+            // Light coming through the thin of the cloud, round the sun and the moon.
+            float through = pow(s, 7.0) * sunK * 0.9 + pow(max(m, 0.0), 22.0) * moonK * 0.32;
+            // High up, thin combed ice cloud that catches it first.
+            vec2 hp = v.xz / (0.2 + up); float wisp = texture2D(fog3, vec2(hp.x * 0.020 + hp.y * 0.012 + uTime * 0.0001, hp.y * 0.085 - hp.x * 0.022)).r * 0.6 + texture2D(fog3, vec2(hp.x * 0.05, hp.y * 0.24 - hp.x * 0.06)).r * 0.4;
+            wisp = smoothstep(0.40, 0.72, wisp) * smoothstep(0.03, 0.3, up) * 0.55 * (1.0 - smoothstep(0.35, 0.9, cloud));
+            c = mix(c, cloudCol * 1.02 + glow * (through * 0.5 + glowK * 0.35 * side), wisp);
             float f = fbm(p);
             cl = smoothstep(0.78 - cloud * 0.62, 1.02 - cloud * 0.5, f) * smoothstep(0.0, 0.16, up);
             // Lit on the side toward the sun, darker through the thick of them.
             float thick = fbm(p * 1.7 + 4.0), lit = clamp((f - fbm(p + sunDir.xz * 0.22)) * 2.4, -0.16, 0.24);
             vec3 cc = cloudCol * (1.02 - 0.26 * smoothstep(0.3, 0.8, thick) * smoothstep(0.1, 0.9, cl) + lit);
+            cc += mix(vec3(1.0, 0.96, 0.9), glow, glowK) * through * (0.10 + 0.9 * cl * (1.0 - cl) * 2.0) * (1.0 - 0.8 * smoothstep(0.5, 1.0, cloud));
             c = mix(c, cc + glow * glowK * (0.25 * side + max(lit, 0.0)), cl * 0.92);
           }
           c += vec3(1.0, 0.93, 0.78) * sunK * (smoothstep(0.99955, 0.9998, s) * 1.6 + pow(s, 900.0) * 0.6 + pow(s, 40.0) * 0.16) * (1.0 - cl * 0.85);
           if (halo > 0.01) c += vec3(1.0, 0.95, 0.85) * halo * sunK * 0.4 * exp(-pow((acos(min(s, 1.0)) - 0.384) * 40.0, 2.0));
-          float m = dot(v, moonDir);
           if (moonK > 0.01 && m > 0.9) {
             vec3 mx = normalize(cross(moonDir, vec3(0.0, 1.0, 0.0))), my = cross(mx, moonDir);
             vec2 p = vec2(dot(v, mx), dot(v, my)) / 0.026; float r = length(p);
@@ -162,17 +197,26 @@ export class Sky {
             c += vec3(0.8, 0.85, 1.0) * halo * moonK * 0.12 * exp(-pow((acos(min(m, 1.0)) - 0.384) * 40.0, 2.0));
           }
           float hz = pow(s, 5.0) * hazeK * exp(-up * 6.0);
-          // Ridge behind ridge of forested hills, each paler than the one before it.
-          if (hills > 0.01 && v.y < 0.3) {
-            vec2 dir = normalize(v.xz); vec3 tops = texture2D(ridges, vec2(atan(dir.y, dir.x) / 6.2831853, 0.5)).rgb;
-            for (int i = 2; i >= 0; i--) {
-              float k = float(i), r = i == 0 ? tops.x : i == 1 ? tops.y : tops.z;
-              if (v.y > r + 0.0016) continue;
-              float in_ = smoothstep(0.0016, -0.0016, v.y - r);
-              vec3 hill = mix(hor * vec3(0.50, 0.60, 0.65), hor * vec3(0.66, 0.75, 0.84), k * 0.5);
-              hill = white < 0.01 ? hill : mix(hill, hor * 1.02, white * (0.25 + 0.4 * smoothstep(r - 0.09, r, v.y)) * (0.6 + 0.4 * n2(dir * 60.0 + v.y * 90.0)));
-              hill = mix(hill, hor, (0.2 + 0.2 * k) + 0.18 * smoothstep(0.06, 0.0, v.y));
-              c = mix(c, hill, in_ * hills);
+          // Real mountains (../art/sky.py) behind a near row of wooded hills, lit by whatever lights the land.
+          if (hills > 0.01 && v.y < 0.25) {
+            vec2 dir = normalize(v.xz); float at = atan(dir.y, dir.x) / 6.2831853; vec2 tops = texture2D(ridges, vec2(at, 0.5)).rg;
+            float on = smoothstep(0.0012, -0.0012, v.y - tops.y);
+            if (on > 0.0) {
+              vec4 q = texture2D(range, vec2(at, max(v.y, 0.0) / ${TOP})); vec2 e = (q.rg - 0.5) * 2.0;
+              float lit = max(dot(vec3(e.x, sqrt(max(0.0, 1.0 - dot(e, e))), e.y), light), 0.0), high = q.b, off = q.a * q.a;
+              // Trees to 500 m or so, then bare rock; snow lies on the tops from the start and comes down as winter does.
+              vec3 hill = mix(vec3(0.36, 0.46, 0.46), vec3(0.60, 0.62, 0.64), smoothstep(0.26, 0.44, high));
+              float line = mix(0.70, 0.02, smoothstep(0.0, 0.55, white)), snow = smoothstep(line, line + 0.14, high + 0.10 * (0.5 - lit));
+              hill = mix(hill, vec3(0.98, 1.01, 1.04), snow * mix(0.62, 1.0, smoothstep(0.24, 0.42, high)));
+              float bright = max(lightCol.r, max(lightCol.g, lightCol.b));
+              hill *= hor * mix(vec3(1.0), mix(vec3(0.66, 0.71, 0.80), 1.10 * mix(vec3(1.0), lightCol / max(bright, 0.001), 0.6), smoothstep(0.0, 0.75, lit)), min(1.0, bright * 1.6));
+              c = mix(c, mix(hill, hor, 1.0 - 0.80 * exp(-off * 1.5)), on * hills);
+            }
+            on = smoothstep(0.0016, -0.0016, v.y - tops.x);
+            if (on > 0.0) {
+              vec3 hill = hor * vec3(0.50, 0.60, 0.65);
+              hill = white < 0.01 ? hill : mix(hill, hor * 1.02, white * (0.25 + 0.4 * smoothstep(tops.x - 0.09, tops.x, v.y)) * (0.6 + 0.4 * n2(dir * 60.0 + v.y * 90.0)));
+              c = mix(c, mix(hill, hor, 0.2 + 0.18 * smoothstep(0.06, 0.0, v.y)), on * hills);
             }
           }
           // Falling snow and rain hide the sky as they hide the land; so does mist, looking along it.
@@ -250,7 +294,7 @@ export class Sky {
     du.stars.value = ease(0.5, 1, dark) * (1 - w.grey) * (1 - 0.6 * moonL);
     const au = g.s.sighting?.kind === 'aurora' && g.s.minute < g.s.sighting.until ? 1 : 0;
     this.auroraNow += (au - this.auroraNow) * Math.min(1, dt * 0.5);
-    du.aurora.value = this.auroraNow * 0.75 * k;
+    du.aurora.value = this.auroraNow * 0.75 * k * lightsShow(w);
     this.night.update(day, hour, this.px, pace.level > 3); du.milk.value.copy(this.night.turn).multiply(GALAXY);
     du.cloud.value = clamp(w.grey * 1.0 + 0.24); du.halo.value = signs.halo; du.wind.value = w.wind;
     const cc = lerp3(lerp3([0.95, 0.95, 0.96], [0.66, 0.69, 0.73], w.grey), lerp3([0.03, 0.035, 0.055], [0.13, 0.16, 0.22], night), k);
@@ -286,7 +330,8 @@ export class Sky {
     const blowK = w.wind * (0.6 + 0.6 * open), lots = 0.7 + 0.3 * open;
     // Low blowing snow: wind over lying snow (or a blizzard), out in the open, not on the lowest detail steps.
     const gust = clamp((blowK - 0.45) / 0.6) * ease(0.3, 0.6, snow) + ease(0.5, 1, w.white) * 0.7 * open;
-    this.coming.update(dt, Math.pow(w.snow, 0.7) * lots, w.rain * 0.8 * lots, clamp(gust) * (pace.level <= 4 ? 1 : 0), blowK, pace.level);
+    this.blow = clamp(gust) * (pace.level <= 4 ? 1 : 0);
+    this.coming.update(dt, Math.pow(w.snow, 0.7) * lots, w.rain * 0.8 * lots, this.blow, blowK, pace.level);
     const bright = mix(0.97, mix(0.14, 0.45, night), k); this.near.col.value.set(bright, bright, bright * 1.03);
   }
   /** Direction and colour of the main light, for the water's glitter. */
@@ -300,6 +345,6 @@ export class Sky {
 
   dispose() {
     this.dome.geometry.dispose(); this.dome.material.dispose(); this.night.dispose(); this.coming.dispose();
-    this.sun.dispose(); this.du.fog3.value?.dispose(); this.du.ridges.value?.dispose();
+    this.sun.dispose(); this.du.fog3.value?.dispose(); this.du.ridges.value?.dispose(); this.du.range.value?.dispose();
   }
 }

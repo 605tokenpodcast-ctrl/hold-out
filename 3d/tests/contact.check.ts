@@ -1,33 +1,42 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { Game, newGame } from '../../src/sim/game';
+import { Relief } from '../src/land';
 import { Contact, LIFT, pressed, type Patch } from '../src/contact';
 import { WHOLE, patch, plainly } from '../src/kit';
 import { roots } from '../src/plants';
 
-/** Where a sheet's patches lie: the middle of each, and how far it reaches. */
+/** A sheet's corners: where each lies, and where that is on its patch (0, 0 the middle, 1 the edge). */
 function laid(c: Contact, which: number) {
-  const g = (c.group.children[which] as THREE.Mesh).geometry, idx = g.index!, P = g.getAttribute('position'), A = g.getAttribute('at'), n = g.drawRange.count;
-  const pts = new Set<number>(); for (let i = 0; i < n; i++) pts.add(idx.getX(i));
-  return [...pts].map((i) => ({ x: P.getX(i), y: P.getY(i), z: P.getZ(i), u: A.getX(i), v: A.getY(i), dark: A.getZ(i) }));
+  const g = (c.group.children[which] as THREE.Mesh).geometry, P = g.getAttribute('position'), A = g.getAttribute('at');
+  return Array.from({ length: g.drawRange.count }, (_, i) => ({ x: P.getX(i), y: P.getY(i), z: P.getZ(i), u: A.getX(i), v: A.getY(i), dark: A.getZ(i) }));
 }
 const one = (q: Partial<Patch>): Patch => ({ x: 4, z: 6, long: 1, wide: 0.5, turn: 0, dark: 0.6, ...q });
 
 describe('shade where things meet the ground (#168)', () => {
-  it('lies on the ground under its owner and moves with it', () => {
-    const c = new Contact((x, y) => x * 0.2 + y * 0.1, new THREE.Fog(0, 10, 200));
-    for (const at of [{ x: 4, z: 6 }, { x: 9, z: 2 }]) {
-      c.move([one(at)]);
-      const p = laid(c, 1), mid = p.find((q) => q.u === 0 && q.v === 0)!;
-      expect(mid.x).toBeCloseTo(at.x); expect(mid.z).toBeCloseTo(at.z);
-      for (const q of p) expect(q.y - (q.x / 2 * 0.2 + q.z / 2 * 0.1)).toBeCloseTo(0.015, 3);
+  it('lies on the ground under its owner, turned as it is, and moves with it', () => {
+    const c = new Contact((x, y) => x * 0.2 + y * 0.1, new THREE.Fog(0, 10, 200)), o = new THREE.Object3D();
+    for (const [x, z, turn] of [[4, 6, 0], [9.3, 2.7, 0.7]]) {
+      o.position.set(x, 0, z); o.rotation.y = turn; o.updateMatrixWorld();
+      c.move([one({ x, z, turn })]);
+      const p = laid(c, 1); expect(p.length).toBeGreaterThan(5);
+      for (const q of p) {
+        const l = o.worldToLocal(new THREE.Vector3(q.x, 0, q.z));
+        expect(q.u * 0.5).toBeCloseTo(l.x, 4); expect(q.v).toBeCloseTo(l.z, 4);
+        expect(q.y - (q.x / 2 * 0.2 + q.z / 2 * 0.1)).toBeCloseTo(0.01, 3);
+      }
+      // All of it is covered, to the edge.
+      for (const k of ['x', 'z'] as const) { const at = k === 'x' ? x : z, r = k === 'x' ? Math.hypot(0.5 * Math.cos(turn), Math.sin(turn)) : Math.hypot(0.5 * Math.sin(turn), Math.cos(turn)); expect(Math.min(...p.map((q) => q[k]))).toBeLessThanOrEqual(at - r); expect(Math.max(...p.map((q) => q[k]))).toBeGreaterThanOrEqual(at + r); }
     }
     c.dispose();
   });
-  it('turns the way its owner faces', () => {
-    const c = new Contact(() => 0, new THREE.Fog(0, 10, 200)), o = new THREE.Object3D(); o.rotation.y = 0.7; o.position.set(4, 0, 6); o.updateMatrixWorld();
-    c.move([one({ turn: 0.7 })]);
-    const nose = o.localToWorld(new THREE.Vector3(0, 0, 1)), got = laid(c, 1).find((q) => q.u === 0 && q.v === 1)!;
-    expect(got.x).toBeCloseTo(nose.x, 5); expect(got.z).toBeCloseTo(nose.z, 5);
+  it('is cut from the same triangles as the ground, so neither pokes through the other', () => {
+    const g = new Game(newGame('shade', 0, ['axe', 'saw', 'knife', 'pot', 'line', 'net', 'tarp', 'paracord', 'bag', 'trailmix'])), R = new Relief(g.world), c = new Contact((x, y) => R.at(x, y), new THREE.Fog(0, 10, 200));
+    for (let k = 0; k < 40; k++) {
+      c.move([one({ x: 60 + k * 3.7, z: 90 + k * 2.3, long: 1.6, wide: 1.4, turn: k })]);
+      const p = laid(c, 1);
+      for (let i = 0; i < p.length; i += 3) { const m = (f: 'x' | 'y' | 'z') => p[i][f] * 0.5 + p[i + 1][f] * 0.3 + p[i + 2][f] * 0.2; expect(m('y') - R.at(m('x') / 2, m('z') / 2)).toBeCloseTo(0.01, 3); }
+    }
     c.dispose();
   });
   it('fades as a foot lifts, and is gone under anything in the air', () => {
@@ -38,7 +47,7 @@ describe('shade where things meet the ground (#168)', () => {
   });
   it('works out what stands still only when it changes', () => {
     const c = new Contact(() => 0, new THREE.Fog(0, 10, 200)); let n = 0; const all = () => { n++; return [one({}), one({ x: 8 })]; };
-    c.stand('a', all); c.stand('a', all); expect(n).toBe(1); expect(laid(c, 0)).toHaveLength(98);
+    c.stand('a', all); c.stand('a', all); expect(n).toBe(1); const len = laid(c, 0).length; expect(len).toBeGreaterThan(0); c.stand('a', all); expect(laid(c, 0)).toHaveLength(len);
     c.stand('b', all); expect(n).toBe(2); c.dispose();
   });
 });

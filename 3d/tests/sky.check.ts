@@ -5,7 +5,7 @@ import { Matrix3, Vector3 } from 'three';
 import { generateWorld } from '../../src/sim/world';
 import { skyTurn, unpackStars } from '../src/night';
 import { pressureRidges, Relief } from '../src/land';
-import { AIR, mistAt } from '../src/sky';
+import { AIR, lightsShow, mistAt } from '../src/sky';
 
 const stars = unpackStars(new Uint8Array(readFileSync(new URL('../src/art/stars.bin', import.meta.url))));
 const at = (ra: number, dec: number) => { const a = ra * Math.PI / 12, d = dec * Math.PI / 180; return new Vector3(Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d)); };
@@ -28,6 +28,13 @@ describe('the night sky', () => {
     expect(orion.clone().applyMatrix3(skyTurn(1, 20, t)).y).toBeLessThan(0);
     const up = orion.clone().applyMatrix3(skyTurn(20, 24, t)); expect(up.y).toBeGreaterThan(0); expect(up.x).toBeGreaterThan(0.5);
     const south = orion.clone().applyMatrix3(skyTurn(83, 24, t)); expect(south.z).toBeGreaterThan(0.7); expect(Math.abs(south.x)).toBeLessThan(0.2);
+  });
+});
+
+describe('the northern lights', () => {
+  it('show on a clear night, less in a windy one, and not at all through overcast, rain, snow or a blizzard (#165)', () => {
+    expect(lightsShow(AIR.clear)).toBe(1); expect(lightsShow(AIR.wind)).toBeGreaterThan(0.7); expect(lightsShow(AIR.wind)).toBeLessThan(1);
+    for (const w of ['overcast', 'rain', 'snow', 'blizzard'] as const) expect(lightsShow(AIR[w])).toBe(0);
   });
 });
 
