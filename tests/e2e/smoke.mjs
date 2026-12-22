@@ -157,11 +157,13 @@ async function tapChecks(page, vp, where, key, clientOf, tapAt) {
   await tapAt(tree);
   const menu = await until(page, () => { const p = document.querySelector('#panel'); return p && !p.classList.contains('hidden') && /tree/i.test(p.querySelector('h3')?.textContent ?? '') ? [...p.querySelectorAll('.mi')].map((b) => b.querySelector('.l')?.textContent) : null; }, null, 8000);
   if (!menu) { fail(where, `tapping a ${tree.type} didn't open its menu: ${JSON.stringify(await panelOf())}`); return; }
+  // The view settles a little between the aim and the tap, so in a thicket it can be the next tree that's tapped: from here on it's the one whose menu this is.
+  Object.assign(tree, await page.evaluate(() => { const ui = window.holdout, o = ui.game.world.objects.find((x) => ui.focus?.kind === 'obj' && x.id === ui.focus.id); return { id: o?.id ?? -1, type: o?.type ?? 'nothing' }; }));
   const fellAt = menu.findIndex((l) => /^Fell/.test(l ?? ''));
   if (fellAt < 0) { fail(where, `the ${tree.type} menu has no Fell: ${JSON.stringify(menu)}`); return; }
   const btn = (await page.$$('#panel .mi'))[fellAt];
   vp.hasTouch ? await btn.tap() : await btn.click();
-  const felled = await until(page, (id) => { const g = window.holdout.game, o = g.world.objects.find((x) => x.id === id); return !window.holdout.scene.isBusy() && g.amountOf(o) <= 0 || null; }, tree.id, 12000);
+  const felled = await until(page, (id) => { const g = window.holdout.game, o = g.world.objects.find((x) => x.id === id); return o && !window.holdout.scene.isBusy() && g.amountOf(o) <= 0 || null; }, tree.id, 12000);
   if (felled) pass(`tap a ${tree.type} → walk there → Fell → that ${tree.type} is a stump`); else fail(where, `the tapped ${tree.type} wasn't felled`);
   // #114: the menu that comes back shows what the job did, clear of the close button.
   const said = await until(page, () => {

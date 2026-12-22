@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import file from './art/figure.bin?url';
 import rig from './art/figure.json';
-import { patch } from './kit';
+import { patch, type Build } from './kit';
 import { loadLods } from './lods';
 import { packed } from './packed';
 import { fabric } from './paint';
@@ -59,7 +59,7 @@ function standIn(): Model {
     const wood = new THREE.CylinderGeometry(r, r, back - front, 7).rotateX(Math.PI / 2).translate(0, 0, (back + front) / 2), w = wood.getAttribute('position').count, t = plain(mergeGeometries([wood, new THREE.BoxGeometry(...deep).translate(...head)]));
     return { ...t, color: Uint8Array.from(t.pos, (_, k) => (k < w * 3 ? [150, 112, 70] : [120, 124, 128])[k % 3]) };
   };
-  return { head: { corners: n, runs: [all.index.length / 3, 0, 0], slots, tools: [] }, body: { ...all, bone, weight, slot, shade: new Uint8Array(n).fill(200) }, tools: [tool(0.21, -0.4, 0.014, [0, -0.075, -0.36], [0.03, 0.2, 0.08]), tool(0.06, -0.22, 0.012, [0, -0.025, -0.195], [0.024, 0.1, 0.055])] };
+  return { head: { corners: n, runs: [all.index.length / 3, 0, 0], slots, tools: [] }, body: { ...all, bone, weight, slot, shade: new Uint8Array(n).fill(200) }, tools: [tool(0.21, -0.4, 0.014, [0, -0.075, -0.36], [0.03, 0.2, 0.08]), tool(0.06, -0.22, 0.012, [0, -0.025, -0.195], [0.024, 0.1, 0.055]), tool(0.06, -0.06, 0.011, [0, 0, -0.11], [0.003, 0.02, 0.1])] };
 }
 
 let sculpted: Model | null = null, spare: Model | null = null, coming: Promise<void> | null = null;
@@ -161,11 +161,28 @@ export function makeBody(kind: 'you' | 'medic'): Body {
   return { mesh, bones, mat, wear };
 }
 
+const TOOLS = ['axe', 'hatchet', 'knife'] as const;
 /** A scanned tool's shape: its handle runs forward (-z), its edge looks down. */
-export function toolShape(which: 'axe' | 'hatchet', size: number, at: V): THREE.BufferGeometry {
-  const t = model().tools[which === 'axe' ? 0 : 1], g = new THREE.BufferGeometry(), col = Float32Array.from(t.color, (v) => v / 255), c = new THREE.Color();
+export function toolShape(which: (typeof TOOLS)[number], size: number, at: V): THREE.BufferGeometry {
+  const t = model().tools[TOOLS.indexOf(which)], g = new THREE.BufferGeometry(), col = Float32Array.from(t.color, (v) => v / 255), c = new THREE.Color();
   for (let i = 0; i < col.length; i += 3) c.setRGB(col[i], col[i + 1], col[i + 2], THREE.SRGBColorSpace).toArray(col, i);
   g.setAttribute('position', new THREE.BufferAttribute(t.pos.slice(), 3)); g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(t.normal, (v) => v / 127), 3));
   g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(t.pos.length / 3 * 2), 2)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex([...t.index]);
   return g.scale(size, size, size).translate(...at);
+}
+
+/** The bow saw: a sprung steel bow with a grip at its near end, and a toothed blade pulled tight across it. Lies like the scanned tools, the fist round the grip. */
+export function bowSaw(b: Build, m: THREE.Material, at?: THREE.Matrix4) {
+  const was = b.at; b.at = at ?? was;
+  const bow = [[0, -0.045, 0.02], [0, 0.02, -0.015], [0, 0.1, -0.07], [0, 0.138, -0.2], [0, 0.138, -0.45], [0, 0.105, -0.6], [0, 0.03, -0.69], [0, -0.045, -0.715]].map((p) => new THREE.Vector3(...p as V));
+  b.add(m, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(bow), 30, 0.0105, 7), '#b23c18');
+  b.log(m, [0, -0.012, 0.012], [0, 0.072, -0.05], 0.0165, '#1d1f21', 0.0155, 9); // rubber sleeve
+  for (const z of [0.012, -0.708]) b.box(m, [0, -0.05, z], [0.009, 0.034, 0.022], '#7d8388').log(m, [-0.011, -0.055, z], [0.011, -0.055, z], 0.0055, '#c9cdd0', 0.0055, 6);
+  b.box(m, [0, 0.0, 0.035], [0.01, 0.06, 0.006], '#6f767b', [0.5, 0, 0]); // the lever that strains the blade
+  b.box(m, [0, -0.057, -0.348], [0.0016, 0.017, 0.71], '#b9c0c5');
+  // Teeth: sets of four cutters and a deep-cut raker.
+  const pos: number[] = [], n = 70;
+  for (let i = 0; i < n; i++) { const z = -0.006 - i * 0.684 / n, d = 0.684 / n, x = i % 5 === 4 ? 0 : i % 2 ? 0.0011 : -0.0011, y = -0.0655; pos.push(0, y, z, x, y - (i % 5 === 4 ? 0.006 : 0.009), z - d / 2, 0, y, z - d, 0, y, z - d, x, y - 0.007, z - d / 2, 0, y, z); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.computeVertexNormals(); b.add(m, g, '#d5dadd');
+  b.at = was;
 }
