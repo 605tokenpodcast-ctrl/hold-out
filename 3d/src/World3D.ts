@@ -390,6 +390,13 @@ export default class World3D implements World {
       if (!best || score < best.score) best = { hit, score };
     };
     const R = 24, eyeFront = 1.2;
+    // Wood close to the eye, or between it and the player, is cut away on screen (kit.ts, `cut`): taps go through it too.
+    const chest = new THREE.Vector3(this.me.x, this.me.y + 1.1, this.me.z).sub(o), reach = chest.length(), at = new THREE.Vector3();
+    const cutAway = (t: number) => {
+      if (t < 1.35) return true;
+      const k = clamp(at.copy(d).multiplyScalar(t).dot(chest) / (reach * reach), 0, 1);
+      return k < 0.985 && at.addScaledVector(chest, -k).length() < 1.2;
+    };
     for (let y = Math.max(0, g.ty - R); y <= Math.min(g.world.h - 1, g.ty + R); y++) for (let x = Math.max(0, g.tx - R); x <= Math.min(g.world.w - 1, g.tx + R); x++) {
       const list = g.objIndex.get(g.idx(x, y));
       if (!list) continue;
@@ -397,7 +404,7 @@ export default class World3D implements World {
         if (g.amountOf(ob) <= 0 || this.plants.hidden.has(ob.id) || (ob.type === 'mushroom' && g.day > 14)) continue;
         const sp = this.plants.spots.get(ob.id)!, tree = isTree(ob.type), tall = tree ? 7.5 * sp.s : ob.type === 'cattail' ? 1.6 : ob.type === 'bush' ? 0.85 : 0.45;
         const p = World3D.pass(o, d, sp.x, sp.y, sp.y + tall, sp.z);
-        if (p.gap > 3 || p.t < eyeFront || !this.canSee(x, y)) continue;
+        if (p.gap > 3 || p.t < eyeFront || (tree && cutAway(p.t)) || !this.canSee(x, y)) continue;
         const hit: Hit = { kind: 'obj', id: ob.id, at: { x: ob.x + 0.5, y: ob.y + 0.5 } };
         if (tree) { offer(hit, p, 0.22, 0); if (p.y > sp.y + 1.2) offer(hit, p, (ob.type === 'snag' ? 0.4 : 1.3) * (1 - (p.y - sp.y) / tall * 0.75), 2.5); }
         else offer(hit, p, ob.type === 'rocks' ? 0.62 : ob.type === 'deadfall' ? 0.8 : 0.4, 0);
