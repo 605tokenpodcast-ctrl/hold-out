@@ -12,6 +12,7 @@ import gravel from './art/gravel.webp';
 import ice from './art/ice.webp';
 import leaves from './art/leaves.webp';
 import litter from './art/litter.webp';
+import range from './art/range.webp';
 import scans from './art/scans.webp';
 import snow from './art/snow.webp';
 import stone from './art/stone.webp';
@@ -22,7 +23,7 @@ import { loadFigure } from './figure';
 import { loadScans } from './scans';
 import { loadStars } from './night';
 
-const FILES = { bark, birch, bough, fabric, fern, grass, gravel, ice, leaves, litter, scans, snow, stone, timber, turf };
+const FILES = { bark, birch, bough, fabric, fern, grass, gravel, ice, leaves, litter, range, scans, snow, stone, timber, turf };
 export type Photo = keyof typeof FILES;
 
 const got = new Map<Photo, HTMLImageElement>();
