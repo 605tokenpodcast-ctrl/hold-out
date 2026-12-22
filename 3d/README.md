@@ -36,6 +36,8 @@ The `.bin` files are fetched by `packed.ts`. The web build sends them out as gzi
 `contact.ts` puts soft shade where feet, trunks, stones and walls meet the ground, whatever the light and with shadows off.
 A new thing that stands or walks there says so in its own `footing()`. What hides you from the camera fades by thinning out
 its edge samples (`cut` in `kit.ts`, `U.soft`), so any picture it's drawn into has to be multisampled, or it falls back to dots.
+`glow.ts` lays the halo round fires, embers, northern lights and a low sun over the finished picture, on the first three pace
+steps only and never by day. It is not for showing how the survivor is doing.
 
 Whatever is built of wood is made of a `Grain` (`kit.ts`): a strip of `src/art/timber.webp`, bark or peeled, with rings on the
 sawn ends, so a whole camp's wood is one mesh. `CampMats.bark` and `.wood` go wherever `Build` takes a material.

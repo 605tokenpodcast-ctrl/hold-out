@@ -30,6 +30,8 @@ const PLANS: Record<Kind, Plan> = {
 export class Room {
   readonly scene = new THREE.Scene();
   readonly pos = { x: 0, z: 0 };
+  /** There's a flame in here. */
+  burning = false;
   private plan: Plan; private kind: Kind;
   private shell: THREE.Group;
   private stuff = new THREE.Group();
@@ -212,7 +214,7 @@ export class Room {
     this.refresh();
     this.air = roomAir(g.air, warm);
     const want = frostLevel(heat, g.air); this.frost.value += clamp(want - this.frost.value, -dt * 0.12, dt * 0.5); this.wet.value = this.kind === 'cabin' ? 0 : wetPatches(g.groundDamp(this.st)) / 3;
-    const L = fireLook(f?.fuel ?? 0, f?.coals), burning = !!f && f.fuel > 0;
+    const L = fireLook(f?.fuel ?? 0, f?.coals), burning = this.burning = !!f && f.fuel > 0;
     if (burning) { const k = FIRE_SIZE[fireTier(f!.fuel)] * 0.8; this.flames[0]?.set(0.95 * k, 1.25 * k, 1); this.flames[1]?.set(0.65 * k, 0.9 * k, 0.9); this.flames[2]?.set(0.6 * k, 0.75 * k, 0.9); }
     const fl = 1 + (Math.sin(t / 90) * 0.05 + Math.sin(t / 37) * 0.03 + Math.random() * 0.03) * (1 + 2 * L.flicker);
     this.fireLight.color.set(burning ? 0xff9a48 : 0xff5a24); this.fireLight.intensity = (burning ? 17 * L.a : f && coalStep(f.coals) ? 2.2 * L.a : 0) * fl;
