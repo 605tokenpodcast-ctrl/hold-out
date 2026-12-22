@@ -14,12 +14,15 @@ How it fits together: `vite.config.ts` hands the shared interface this folder's 
 engine wherever it asks for the 2D ones (`swapWorld`). `World3D.ts` runs the frame and the controls, `land.ts`
 turns the map's tiles and heights into ground and water, `plants.ts`, `camp.ts`, `animals.ts`, `people.ts`,
 `rides.ts` and `room.ts` draw what's on it, and `sky.ts` does light and weather. Models are made in
-code. The ground, bark, boughs, leaves, ferns, grass and the shapes of the stones come from free (CC0) photos and scans
+code. The ground, bark, boughs, leaves, ferns, grass, the shapes of the stones, and the fallen logs, stumps, branches, pot, bowl and first aid tin (`scans.ts`) come from free (CC0) photos and scans
 (`art/CREDITS.md`), loaded by `photos.ts`; a photo that doesn't arrive is painted in code instead, as every other
 texture is (`paint.ts`). The title screen's two pictures are screenshots of the game. `pace.ts` watches frame times and trades sharpness, shadows, lake reflections (`mirror.ts`) and how far the forest is drawn for smoothness, a step at a time.
 
 People are one skinned shape, sculpted in code by `art/figure.py` into `src/art/figure.bin` and dressed by `figure.ts`;
 `people.ts` moves it. Feet are planted by the real speed (`footAt`, `cadence`), so a new way of moving must pass its
 speed on, and both hands follow whatever handle a pose holds out.
+
+Animals are sculpted the same way by `art/beasts.py` into `src/art/beasts.bin`. `beasts.ts` gives them fur (a few thin
+layers, fewer at each pace step) and gaits that follow the distance covered; `animals.ts` decides what each one does.
 
 A rules change in `../src/sim` reaches both games. A new structure, animal or work pose there needs a model here.

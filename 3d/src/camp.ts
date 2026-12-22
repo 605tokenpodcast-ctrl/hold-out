@@ -18,10 +18,13 @@ import { boneStep, lastBigGame, rackLoad, stickStep, storeSpots, woodStep } from
 import { CAMP_SEEN, carcassStage } from '../../src/game/camp-birds';
 import { PLACE_KILL, PLACE_LODGE, type TapKind } from '../../src/game/tap';
 import { plumeFor } from '../../src/game/plume';
-import { Build, S, dispose, patch, rand } from './kit';
+import { Build, S, dispose, patch, rand, trs } from './kit';
 import { facing } from './animals';
+import { Creature, beastsReady } from './beasts';
+import { toolShape } from './figure';
 import { Flame, type Puffs } from './fx';
 import type { Land } from './land';
+import { rock, rockMat, scan, scanMat, type Scan } from './scans';
 import type { Plants } from './plants';
 import type { Textures } from './paint';
 
@@ -45,7 +48,7 @@ const BODY: Record<string, { half: number; near: number; far: number }> = {
 };
 
 export class CampMats {
-  readonly bark; readonly bough; readonly plain; readonly cloth; readonly snow; readonly cut; readonly ember; readonly window; readonly all: THREE.Material[];
+  readonly bark; readonly bough; readonly plain; readonly cloth; readonly snow; readonly cut; readonly ember; readonly window; readonly rock; readonly scan; readonly indoors; readonly all: THREE.Material[];
   constructor(tex: Textures) {
     const lam = (o: THREE.MeshLambertMaterialParameters, key: string, snow = true, color?: string) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), { key, snow, cut: true, color });
     this.bark = lam({ map: tex.bark }, 'c-bark');
@@ -56,9 +59,16 @@ export class CampMats {
     this.cut = lam({}, 'c-cut', false);
     this.ember = new THREE.MeshBasicMaterial({ color: 0xff5a1c, toneMapped: false });
     this.window = new THREE.MeshBasicMaterial({ color: 0x0c0e12 });
-    this.all = [this.bark, this.bough, this.plain, this.cloth, this.snow, this.cut, this.ember, this.window];
+    this.rock = rockMat(tex, 'c-rock', false);
+    /** Scanned things, outside and in a shelter; null when they didn't come. */
+    this.scan = scanMat(tex, 'camp'); this.indoors = scanMat(tex, 'in');
+    this.all = [this.bark, this.bough, this.plain, this.cloth, this.snow, this.cut, this.ember, this.window, this.rock, ...(this.scan && this.indoors ? [this.scan, this.indoors] : [])];
   }
 }
+/** A scanned thing, `size` times its own size. */
+export const placeScan = (b: Build, m: THREE.Material, name: Scan, at: V, turn: number, size = 1, color = '#ffffff') => b.add(m, scan(name), color, trs(at, [0, turn, 0], [size, size, size]));
+/** A scanned stone, by its width, height and depth (metres). */
+export const stone = (b: Build, m: THREE.Material, i: number, at: V, size: V, color: string, turn: V) => b.add(m, rock(((i % 4) + 4) % 4), color, trs(at, turn, [size[0], size[1] / 0.6, size[2]]));
 const WOOD = '#8f7358', PALE = '#c9a77a', SNOW = '#d7e2f0', DARK = '#0b0a09';
 
 interface Fire { st: Structure; at: THREE.Vector3; flames: Flame[]; ember: THREE.Mesh | null; smoke: number; spark: number; hidden: boolean; high: number }
@@ -74,6 +84,8 @@ export class Camp {
   private key = '';
   smoking: { fish: number; meat: number } | null = null;
   private trophyMemo = { n: -1, v: null as 'moose' | 'deer' | null };
+  private kills: Creature[] = [];
+  readonly beasts = new THREE.Group();
   /** Chimneys and smoke holes with a fire under them. */
   private vents: THREE.Vector3[] = [];
 
@@ -83,7 +95,7 @@ export class Camp {
   look(): string {
     const g = this.g, s = g.s, cover = snowCover(g.season), load = this.rackNow(), home = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, () => false).home;
     return s.structures.map((st) => `${st.id}${st.type === 'campfire' ? (st.built ? fireKey(st.fuel, st.coals) : 'n') : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-'}${st.built && SHELTER_TYPES.includes(st.type) && g.fireInside(st) ? 'L' : ''}`).join()
-      + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY)}` : '') + (s.wolfKill ? `w${carcassStage(s.wolfKill.kcal, 'moose', true)}` : '')
+      + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY)}` : '') + (s.carcass || s.wolfKill ? `b${beastsReady()}` : '') + (s.wolfKill ? `w${carcassStage(s.wolfKill.kcal, 'moose', true)}` : '')
       + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}`;
   }
   /** Builds the camp again if it looks different (or always, with `force`). */
@@ -176,8 +188,14 @@ export class Camp {
       const turn = st.type === 'gillnet' ? 0.5 : st.type === 'rack' ? this.rackTurn(st) : ((st.id * 37) % 62) / 10;
       put(b, cx, st.type === 'gillnet' && !g.netFrozen(st) ? 0 : y, cz, turn); target(r, h);
     }
+    for (const c of this.kills.splice(0)) c.dispose();
     // A kill too big to carry in one trip, and the moose the wolves pulled down.
-    const kill = (x: number, y: number, kind: string, stage: number) => { const b = new Build(); carcass(b, M, kind, stage); put(b, (x + 0.5) * S, this.land.floor(x + 0.5, y + 0.5, g.lakeFrozen()), (y + 0.5) * S, x * 1.7 + y, kind === 'moose' ? 1.45 : 1); };
+    const kill = (x: number, y: number, kind: string, stage: number) => { const whole = stage < 2 && beastsReady(), b = new Build(), k = kind === 'moose' ? 1.45 : 1; carcass(b, M, kind, stage, whole);
+      if (whole) { // the animal itself, on its side; its shape is shared, so it isn't freed with the rest
+        const m = new Creature(kind === 'moose' ? 'moose' : 'deer'), at = this.land.floor(x + 0.5, y + 0.5, g.lakeFrozen()); m.lay(); m.root.rotation.set(0, x * 1.7 + y + 0.4, 1.42, 'YXZ'); m.root.position.set((x + 0.5) * S, at + (kind === 'moose' ? 0.27 : 0.14), (y + 0.5) * S);
+        m.root.translateY(kind === 'moose' ? -1.35 : -0.85); this.beasts.add(m.root); this.kills.push(m);
+      }
+      put(b, (x + 0.5) * S, this.land.floor(x + 0.5, y + 0.5, g.lakeFrozen()), (y + 0.5) * S, x * 1.7 + y, k); };
     if (s.carcass) kill(s.carcass.x, s.carcass.y, s.carcass.kind, carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY));
     if (s.wolfKill) { const w = s.wolfKill; kill(w.x, w.y, 'moose', carcassStage(w.kcal, 'moose', true)); this.targets.push({ kind: 'place', id: PLACE_KILL, at: { x: w.x + 0.5, y: w.y + 0.5 }, x: (w.x + 0.5) * S, z: (w.y + 0.5) * S, y0: this.land.relief.at(w.x + 0.5, w.y + 0.5), y1: this.land.relief.at(w.x + 0.5, w.y + 0.5) + 0.9, r: 1.1 }); }
     const lg = lodgeOf(g);
@@ -211,6 +229,7 @@ export class Camp {
       const b = new Build(), rows = [0, 1, 2, 4][wood];
       for (let j = 0; j < rows; j++) for (let i = 0; i < 6 - j * (wood === 1 ? 3 : 1); i++) b.log(M.bark, [-0.65 + i * 0.25 + j * 0.12, 0.12 + j * 0.21, -0.65], [-0.65 + i * 0.25 + j * 0.12, 0.12 + j * 0.21, 0.65], 0.115, '#8b7460', 0.115, 8).log(M.cut, [-0.65 + i * 0.25 + j * 0.12, 0.12 + j * 0.21, 0.645], [-0.65 + i * 0.25 + j * 0.12, 0.12 + j * 0.21, 0.66], 0.105, PALE, 0.105, 8);
       for (let i = 0; i < sticks * 6; i++) { const x = 0.85 + r() * 0.35; b.log(M.bark, [x, 0.03 + r() * 0.12, -0.6 + r() * 0.2], [x + (r() - 0.5) * 0.3, 0.05 + r() * 0.15, 0.6], 0.022, '#7d6650', 0.014, 5); }
+      if (M.scan) for (let i = 0; i < 3; i++) placeScan(b, M.scan, i % 2 ? 'bark2' : 'bark1', [0.5 + r() * 0.5 - i * 0.5, -0.01, 0.95 + r() * 0.2], r() * 6, 0.6);
       if (cover > 0.4 && rows) b.box(M.snow, [-0.02 + rows * 0.02, 0.16 + rows * 0.21, 0], [1.45 - rows * 0.12, 0.07, 1.36], SNOW);
       put(b, ...at(spots.wood), 0.3);
     }
@@ -223,6 +242,7 @@ export class Camp {
     }
     const bones = boneStep(g.count('bone')), fire = this.fires.find((f) => Math.hypot(f.st.x - spots.home!.x, f.st.y - spots.home!.y) <= 4);
     if (fire && bones) { const b = new Build(); for (let i = 0; i < bones * 3; i++) { const a = 0.6 + i * 0.5; b.log(M.plain, [Math.cos(a) * 0.95, 0.03, Math.sin(a) * 0.95], [Math.cos(a) * 0.95 + 0.17, 0.035, Math.sin(a) * 0.95 + 0.06], 0.011, '#e7e0cf', 0.005, 5); } put(b, fire.at.x, fire.at.y, fire.at.z); }
+    if (fire && M.scan && s.kit.includes('pot')) { const b = new Build(), a = fire.st.id + 2.2; placeScan(b, M.scan, 'pot', [0, 0, 0], a, 1); put(b, fire.at.x + Math.cos(a) * 0.86, fire.at.y, fire.at.z + Math.sin(a) * 0.86); }
     if (companion(g)) {
       const homes = s.structures.filter((h) => h.built && SHELTER_TYPES.includes(h.type)), near = (f: Fire) => Math.min(99, ...homes.map((h) => Math.hypot(h.x - f.st.x, h.y - f.st.y)));
       const f = [...this.fires].sort((a, b) => near(a) - near(b))[0];
@@ -280,13 +300,13 @@ export class Camp {
     }
     return out;
   }
-  dispose() { for (const f of this.fires) for (const x of f.flames) x.dispose(); for (const c of [...this.group.children]) dispose(c); for (const m of this.mats.all) m.dispose(); }
+  dispose() { for (const c of this.kills) c.dispose(); for (const f of this.fires) for (const x of f.flames) x.dispose(); for (const c of [...this.group.children]) dispose(c); for (const m of this.mats.all) m.dispose(); }
 }
 function spark(p: Puffs, at: THREE.Vector3) { p.add(at.x + (Math.random() - 0.5) * 0.3, at.y + 0.4, at.z + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.9, 1.6 + Math.random() * 1.6, (Math.random() - 0.5) * 0.9, 0.7 + Math.random() * 0.8, 0.05, 0.02, 1, [1, 0.6, 0.2], 0.5); }
 
 export function campfire(b: Build, M: CampMats, st: Structure) {
   if (!st.built) { for (let i = 0; i < 4; i++) b.log(M.bark, [-0.3 + i * 0.18, 0.04, -0.3], [-0.25 + i * 0.18, 0.06, 0.32], 0.03, WOOD); return; }
-  for (let i = 0; i < 11; i++) { const a = i / 11 * 6.283; b.ball(M.plain, [Math.cos(a) * 0.52, 0.05, Math.sin(a) * 0.52], [0.13, 0.1, 0.11], i % 2 ? '#6d6a66' : '#807b74', [0, a, 0], 8, 0.13, i + 1); }
+  for (let i = 0; i < 11; i++) { const a = i / 11 * 6.283; stone(b, M.rock, i * 3 + 1, [Math.cos(a) * (0.52 + 0.03 * Math.sin(i * 5)), 0.055, Math.sin(a) * (0.52 + 0.03 * Math.sin(i * 5))], [0.29 + 0.05 * Math.sin(i * 7), 0.2 + 0.04 * Math.cos(i * 3), 0.23], ['#5f5b56', '#76716a', '#4c4945'][i % 3], [0, i * 2.4, 0]); }
   b.ball(M.cut, [0, 0.0, 0], [0.45, 0.035, 0.45], '#1b1816', [0, 0, 0], 12);
   const burning = st.fuel > 0, coals = coalStep(st.coals), n = burning ? 3 + fireTier(st.fuel) : coals ? 2 : 1;
   for (let i = 0; i < n; i++) { const a = i * 2.2 + 0.4, l = 0.38; b.log(M.cut, [Math.cos(a) * l, 0.05, Math.sin(a) * l], [Math.cos(a + 2.9) * l * 0.4, 0.13 + i * 0.045, Math.sin(a + 2.9) * l * 0.4], 0.052, burning && i > 2 ? '#5e4632' : '#1d1613', 0.045, 7); }
@@ -315,7 +335,7 @@ function cairn(b: Build, M: CampMats, cover: number, id: number) {
   let y = 0;
   sizes.forEach((w, i) => {
     const h = w * (0.42 + r() * 0.14), sh = 0.52 + r() * 0.12;
-    b.ball(M.plain, [(r() - 0.5) * 0.06, y + h * 0.82, (r() - 0.5) * 0.06], [w, h, w * (0.8 + r() * 0.2)], i % 2 ? '#8d8a82' : '#a6a299', [0, r() * 6, (r() - 0.5) * 0.12], 9, 0.14, i + id);
+    stone(b, M.rock, i + id, [(r() - 0.5) * 0.06, y + h * 0.82, (r() - 0.5) * 0.06], [w * 2.05, h * 2, w * (1.65 + r() * 0.4)], i % 2 ? '#6d6a63' : '#827d74', [0, r() * 6, (r() - 0.5) * 0.12]);
     if (cover > 0.3) b.ball(M.snow, [0, y + h * 1.55, 0], [w * 0.72, h * 0.32 * Math.min(1, cover * 1.5), w * 0.62], '#eef3f8', [0, 0, 0], 8);
     y += h * 1.55 * sh / 0.58;
   });
@@ -339,8 +359,10 @@ function gillnet(b: Build, M: CampMats, st: Structure, frozen: boolean) {
   for (let i = 0; i < Math.min(3, st.foul ?? 0) * 4; i++) b.ball(M.plain, [-1.5 + ((i * 0.77) % 3), 0.0, (i % 3) * 0.09 - 0.1], [0.14, 0.02, 0.07], '#4c5a2a', [0, i, 0], 7);
   for (const x of [-1.8, 1.8]) b.log(M.bark, [x, -1.2, 0], [x, 0.38, 0], 0.03, WOOD);
 }
-function carcass(b: Build, M: CampMats, kind: string, stage: number) {
+/** What's left of a kill; `whole` when the animal itself is drawn and only the cuts are wanted. */
+function carcass(b: Build, M: CampMats, kind: string, stage: number, whole: boolean) {
   const c = kind === 'moose' ? '#3b2a1f' : '#8a6544';
+  if (whole) { if (stage) b.ball(M.cut, [0.2, 0.01, 0.1], [0.75, 0.02, 0.85], '#4a1a15', [0, 0, 0], 12).ball(M.cut, [0.05, 0.27, 0.06], [0.2, 0.13, 0.27], '#5a1713', [0, 0, 0], 12, 0.12, 3); return; }
   if (stage < 2) {
     b.ball(M.plain, [0, 0.2, 0.05], [0.29, 0.24, 0.72], c, [0, 0, 0], 12, 0.05, 2).log(M.plain, [0, 0.2, -0.55], [0.1, 0.12, -0.95], 0.13, c, 0.08, 8).ball(M.plain, [0.14, 0.1, -1.08], [0.09, 0.09, 0.19], c, [0, -0.4, 0], 9);
     for (const [z, a] of [[-0.42, 0.3], [-0.28, -0.1], [0.5, 0.15], [0.62, -0.25]]) b.log(M.plain, [0.15, 0.15, z], [0.8, 0.05, z + a], 0.05, c, 0.022, 6);
@@ -451,7 +473,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     if (depth) b.box(M.snow, [s * out * 0.5, wall + 0.12 + rise / 2 + depth / 2, zm], [sLen * 0.98, depth, len + 0.82], SNOW, [0, 0, -s * sl]);
   }
   b.log(depth ? M.snow : M.bark, [0, peak + 0.22 + depth * 0.7, z0 + 0.46], [0, peak + 0.22 + depth * 0.7, z1 - 0.46], 0.09 + depth * 0.5, depth ? SNOW : WOOD);
-  for (let i = 0; i < 26; i++) { const y = i * 0.14 - 0.2; for (const [x, z] of [[-0.2, -0.16], [0.2, -0.16], [0.2, 0.16], [-0.2, 0.16]]) b.ball(M.plain, [w * 0.76 + x + (r() - 0.5) * 0.05, y, z1 + 1.35 + z], [0.19, 0.1, 0.17], ['#77726a', '#8b857b', '#68645e'][i % 3], [0, r() * 3, 0], 7, 0.1, i + 1); }
+  for (let i = 0; i < 26; i++) { const y = i * 0.14 - 0.2; for (const [x, z] of [[-0.2, -0.16], [0.2, -0.16], [0.2, 0.16], [-0.2, 0.16]]) stone(b, M.rock, i + (x > 0 ? 1 : 0) + (z > 0 ? 2 : 0), [w * 0.76 + x + (r() - 0.5) * 0.05, y, z1 + 1.35 + z], [0.42, 0.22, 0.38], ['#6a665f', '#7c766d', '#5a564f'][i % 3], [0, r() * 6, 0]); }
   tarpOver(b, M, L, done, out * 0.95, peak + 0.33, wall + 0.25, z0 + 0.2, z1 - 0.2, 1);
   lash(b, M, L, done, out, peak + 0.2, z0, z1);
 }
