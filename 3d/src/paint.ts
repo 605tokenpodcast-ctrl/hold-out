@@ -28,6 +28,12 @@ function shot(name: Photo, paint: () => THREE.Texture, color: THREE.ColorSpace =
   return t;
 }
 
+let weaves: THREE.Texture | null = null;
+/** Four weaves' heights, one a channel, round the middle: coat cloth, trouser and canvas cloth, knit, leather. Plain if the photo didn't come. */
+export function fabric(): THREE.Texture {
+  return weaves ??= tile(shot('fabric', () => { const t = new THREE.DataTexture(new Uint8Array([128, 128, 128, 128]), 1, 1); t.needsUpdate = true; return t; }, THREE.NoColorSpace));
+}
+
 export function makeTextures() {
   const bark = tile(shot('bark', () => canvas(128, 256, (c, r) => {
     c.fillStyle = '#8d7a68'; c.fillRect(0, 0, 128, 256);

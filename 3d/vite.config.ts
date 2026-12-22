@@ -32,6 +32,7 @@ export default defineConfig(({ mode }) => ({
   root: here('./'),
   base: './',
   resolve: { dedupe: ['three'] },
+  assetsInclude: [/\.bin(\?|$)/],
   server: { fs: { allow: [here('../')] } },
   worker: { format: 'es' as const },
   build: {

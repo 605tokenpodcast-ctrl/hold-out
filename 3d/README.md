@@ -18,4 +18,8 @@ code. The ground, bark, boughs, leaves, ferns, grass and the shapes of the stone
 (`art/CREDITS.md`), loaded by `photos.ts`; a photo that doesn't arrive is painted in code instead, as every other
 texture is (`paint.ts`). The title screen's two pictures are screenshots of the game. `pace.ts` watches frame times and trades sharpness, shadows, lake reflections (`mirror.ts`) and how far the forest is drawn for smoothness, a step at a time.
 
+People are one skinned shape, sculpted in code by `art/figure.py` into `src/art/figure.bin` and dressed by `figure.ts`;
+`people.ts` moves it. Feet are planted by the real speed (`footAt`, `cadence`), so a new way of moving must pass its
+speed on, and both hands follow whatever handle a pose holds out.
+
 A rules change in `../src/sim` reaches both games. A new structure, animal or work pose there needs a model here.
