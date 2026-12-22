@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { BodyLook, BodyMotion } from '../../src/game/body';
 import { POSE_FRAMES, type Pose } from '../../src/game/work-look';
 import { BONE, BONES, GRIP, HAND, bodyShape, bowSaw, makeBody, toolShape, type Body } from './figure';
+import type { Patch } from './contact';
 import { Build, clamp, mix } from './kit';
 
 type V = [number, number, number];
@@ -109,7 +110,7 @@ export class Person {
   private lie = 0;
   /** How far into walking you are (0 standing, 1 in full stride), the speed shown, and what the body feels of it. */
   private go = 0; private v = 0; private push = 0; private bank = 0; private yaw: number | null = null;
-  private feet = [new V3(), new V3()]; private heel = [0, 0]; private bob = 0; private load = { y: 0, v: 0, x: 0, vx: 0 };
+  private feet = [new V3(), new V3()]; private off = [0, 0]; private heel = [0, 0]; private bob = 0; private load = { y: 0, v: 0, x: 0, vx: 0 };
 
   constructor(readonly kind: 'you' | 'medic') {
     this.body = makeBody(kind);
@@ -249,6 +250,13 @@ export class Person {
     this.dress(dt, st);
   }
 
+  /** The shade under this one: a soft pool under the body, and a darker one under each foot while it's down (#168). */
+  *footing(): Iterable<Patch> {
+    const R = this.root.position, turn = this.root.rotation.y, c = Math.cos(turn), s = Math.sin(turn);
+    yield { x: R.x, z: R.z, long: 0.62, wide: 0.55, turn, dark: 0.34 };
+    for (let i = 0; i < 2; i++) { const f = this.feet[i]; yield { x: R.x + f.x * c + f.z * s, z: R.z - f.x * s + f.z * c, long: 0.27, wide: 0.17, turn, dark: 0.62, up: this.off[i] * 2 }; }
+  }
+
   /** Puts every joint where the pose asks: hips, then feet and legs, back and head, and last the arms. */
   private solve(dt: number, now: number, st: PersonState, tool: ToolKind | null, held: [number, number] | null, g: { v: number; run: number; limp: number; ph: number }) {
     const J = this.j, P = this.p, Q = this.q, go = this.go, { v, run, limp } = g, B = BONE;
@@ -263,7 +271,7 @@ export class Person {
       const hop = Math.sin(Math.PI * clamp(go)) * 0.05 * (i ? 1 : 0.4);
       const x = mix(rx, l.sign * mix(0.095, 0.06, run), go), z = mix(rz, f.z * bad, go), h = land(x, z), heel = mix(rp, f.heel * bad, go);
       this.heel[i] = heel;
-      this.feet[i].set(x, h + mix(ry, f.y * bad, go) + hop, z);
+      this.feet[i].set(x, h + mix(ry, f.y * bad, go) + hop, z); this.off[i] = mix(ry, f.y * bad, go) + hop;
       low = i ? Math.min(low, h) : h;
     });
     // Hips: up over a straight leg in a walk, down on a bent one in a run, and never further from a foot than the leg is long.

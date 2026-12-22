@@ -49,6 +49,7 @@ import { handWork } from './handwork';
 import { RideShow, lookOver } from './rides';
 import { Room } from './room';
 import { Tracks } from './tracks';
+import { Contact, type Patch } from './contact';
 import { Mess } from './mess';
 import { steams } from './pot';
 import { cam as look3d } from './view3d';
@@ -68,7 +69,7 @@ export default class World3D implements World {
   private renderer!: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(58, 1, 0.12, 1200);
-  private tex!: Textures; land!: Land; plants!: Plants; sky!: Sky; camp!: Camp; animals!: Animals; tracks!: Tracks; private mess!: Mess;
+  private tex!: Textures; land!: Land; plants!: Plants; sky!: Sky; camp!: Camp; animals!: Animals; tracks!: Tracks; private mess!: Mess; private contact!: Contact;
   private marks!: Marks; private puffs!: Puffs; private sparks!: Puffs;
   private you!: Person;
   private rides!: RideShow; private high!: RideShow;
@@ -115,6 +116,7 @@ export default class World3D implements World {
     this.scene.fog = this.sky.fog;
     this.camp = new Camp(g, this.land, this.plants, this.tex);
     this.marks = new Marks(this.tex, (x, y) => this.floor(x, y));
+    this.contact = new Contact((x, y) => this.floor(x, y), this.sky.fog);
     this.puffs = new Puffs(420, this.tex.puff, this.sky.fog); this.sparks = new Puffs(160, null, this.sky.fog);
     this.animals = new Animals(g, {
       floor: (x, y) => this.floor(x, y), tree: (x, y) => this.treeOn(x, y),
@@ -132,7 +134,7 @@ export default class World3D implements World {
     this.mark.visible = false; this.mark.renderOrder = 30;
     this.ring = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0.6 }));
     this.ring.visible = false;
-    this.scene.add(this.land.group, this.plants.group, this.sky.group, this.camp.group, this.camp.beasts, this.mess.group, this.animals.group, this.marks.group, this.you.root, this.rides.group, this.high.group, this.puffs.points, this.sparks.points, this.lamp, this.lamp.target, this.mark, this.ring);
+    this.scene.add(this.land.group, this.plants.group, this.sky.group, this.camp.group, this.camp.beasts, this.mess.group, this.animals.group, this.marks.group, this.contact.group, this.you.root, this.rides.group, this.high.group, this.puffs.points, this.sparks.points, this.lamp, this.lamp.target, this.mark, this.ring);
 
     // You start looking the way you'd look: over the open water, if there's any near.
     let best = 0;
@@ -198,7 +200,7 @@ export default class World3D implements World {
     this.visitDrone?.stop(); this.decoy?.drone?.stop();
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
     this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.rides.stop(); this.high.stop();
-    this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose();
+    this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.contact.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose();
     for (const o of [this.mark, this.ring]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
     freeTextures(this.tex);
   }
@@ -848,6 +850,7 @@ export default class World3D implements World {
     this.camp.animate(dt, dark, this.puffs, this.sparks);
     this.animals.update(dt, dark, this.busy);
     this.tracks.update(dt); this.mess.update();
+    this.contact.stand(`${this.plants.picked}|${this.camp.built}|${g.lakeFrozen()}`, () => this.still()); this.contact.move(this.moving());
     this.puffs.update(dt, wind * 3.4 + 0.15); this.sparks.update(dt, wind * 2.5);
     this.lights(dark);
     this.shelterRing();
@@ -858,7 +861,7 @@ export default class World3D implements World {
     if (this.frames % (pace.step.shadows === 2 ? 1 : 2) === 0) r.shadowMap.needsUpdate = true;
     // The far shore in the water, while the lake is near enough to show it.
     const shore = this.land.relief.toLake[g.idx(g.tx, g.ty)], ice = this.land.wu.uIce.value > 1.5;
-    this.mirror.draw(r, this.scene, C, pace.step.mirror && !this.fast() && !ice ? 1 - ease(12, 18, shore) : 0, [this.sky.falling, this.marks.group, this.puffs.points, this.sparks.points, this.mark, this.ring]);
+    this.mirror.draw(r, this.scene, C, pace.step.mirror && !this.fast() && !ice ? 1 - ease(12, 18, shore) : 0, [this.sky.falling, this.marks.group, this.contact.group, this.puffs.points, this.sparks.points, this.mark, this.ring]);
     if (!this.ready) { // everything's shaders now, not at first sight of it: with the lamps lit and without
       this.ready = true;
       const lamps = this.lamps(), was = lamps[0].visible;
@@ -867,6 +870,10 @@ export default class World3D implements World {
     }
     r.render(this.scene, C);
   }
+
+  /** Everything with a pool of shade under it: what stands, and what moves. */
+  private *still(): Iterable<Patch> { yield* this.camp.footing(); yield* this.plants.footing(); }
+  private *moving(): Iterable<Patch> { if (this.you.root.visible && !this.lying) yield* this.you.footing(); yield* this.animals.footing(); yield* this.rides.footing(); }
 
   /** How long the whole picture takes to draw, in milliseconds: the best of a few, waiting each time till it's really done. */
   private timeFrame(): number {

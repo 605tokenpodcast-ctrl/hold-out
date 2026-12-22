@@ -33,6 +33,10 @@ the rest, and all of them if the recordings don't load, are made in code.
 The `.bin` files are fetched by `packed.ts`. The web build sends them out as gzipped files of their own; the artifact build
 (`npm run build:artifact`), whose page can't fetch, writes them into its script. Import a new one as `./art/name.bin?url`.
 
+`contact.ts` puts soft shade where feet, trunks, stones and walls meet the ground, whatever the light and with shadows off.
+A new thing that stands or walks there says so in its own `footing()`. What hides you from the camera fades by thinning out
+its edge samples (`cut` in `kit.ts`, `U.soft`), so any picture it's drawn into has to be multisampled, or it falls back to dots.
+
 Whatever is built of wood is made of a `Grain` (`kit.ts`): a strip of `src/art/timber.webp`, bark or peeled, with rings on the
 sawn ends, so a whole camp's wood is one mesh. `CampMats.bark` and `.wood` go wherever `Build` takes a material.
 
