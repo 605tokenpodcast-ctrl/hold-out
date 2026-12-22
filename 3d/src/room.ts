@@ -10,10 +10,12 @@ import type { Structure } from '../../src/sim/state';
 import { darkness, dayOf, hourOf, snowCover } from '../../src/sim/climate';
 import { coalStep, fireKey, fireLook, FIRE_SIZE, fireTier } from '../../src/game/fire-look';
 import { frostLevel, roomAir, roomHeat, warmth, wetPatches } from '../../src/game/room-look';
-import { Build, TIMBER, clamp, dispose, patch, rand, type Grain } from './kit';
+import { Build, TIMBER, clamp, dispose, patch, rand, trs, type Grain } from './kit';
 import { campfire, type CampMats, duffMat, placeScan, stone, WEATHERED } from './camp';
+import { view } from '../../src/game/textures';
 import { toolShape } from './figure';
 import { Flame, Puffs } from './fx';
+import { PotUse, sootOf, sootyPot } from './pot';
 import type { Textures } from './paint';
 
 type V = [number, number, number];
@@ -41,6 +43,9 @@ export class Room {
   private wallMat: THREE.Material; private packMat: THREE.Material; private floorMat: THREE.Material;
   private frost = { value: 0 }; private wet = { value: 0 };
   private puffT = 0;
+  /** Something's boiling or cooking (#160), and how sooty the pot is by now. */
+  steaming = false; private boil = 0; private use = new PotUse();
+  private soot() { return this.g.s.kit.includes('pot') ? sootOf(this.use.count(this.g.s)) : 0; }
   readonly spin: { yaw: number; pitch: number; dist: number };
 
   constructor(private g: Game, readonly st: Structure, private mats: CampMats, tex: Textures) {
@@ -122,7 +127,7 @@ export class Room {
   refresh() {
     const g = this.g, s = g.s, inv = s.inv, f = this.fireOf(), has = (k: string) => s.kit.includes(k), n = (k: string) => Math.min(6, Math.ceil(inv[k] ?? 0));
     const food = ['fish_raw', 'fish_cooked', 'fish_dried', 'meat_raw', 'meat_cooked', 'meat_dried', 'salted', 'fat', 'berries', 'mushrooms', 'roots', 'bannock', 'flour', 'trailmix', 'pemmican', 'bars'].map((k) => Math.min(3, Math.ceil(inv[k] ?? 0)));
-    const key = [f ? fireKey(f.fuel, f.coals) : '-', Math.min(12, g.count('log')), Math.min(8, g.count('stick')), food.join(''), g.count('water') > 0, g.count('spear') > 0, g.count('snowshoes') > 0, g.count('cordage') > 0, g.count('firstaid') > 0, (s.carved ?? []).join()].join('|');
+    const key = [f ? fireKey(f.fuel, f.coals) : '-', Math.min(12, g.count('log')), Math.min(8, g.count('stick')), food.join(''), g.count('water') > 0, g.count('spear') > 0, g.count('snowshoes') > 0, g.count('cordage') > 0, g.count('firstaid') > 0, (s.carved ?? []).join(), this.soot()].join('|');
     if (key === this.key) return;
     this.key = key;
     for (const x of this.flames) x.dispose(); this.flames = [];
@@ -166,8 +171,8 @@ export class Room {
     if (g.count('snowshoes') > 0) { const z = slot() + 0.06; for (const q of [0, 0.03]) b.ball(M.cut, [tx + lean * 0.5 + q, 0.4, z], [0.012, 0.4, 0.13], '#a88452', [0, 0, lean > 0 ? 0.18 : -0.18], 12); }
     // Odds and ends within reach.
     const [cx, , cz] = P.comfort;
-    if (has('pot') && M.indoors) placeScan(b, M.indoors, 'pot', [P.fire[0] + 0.62, 0.02, P.fire[2] + 0.3], 0.7);
-    else if (has('pot')) b.log(M.cut, [P.fire[0] + 0.62, 0.02, P.fire[2] + 0.3], [P.fire[0] + 0.62, 0.19, P.fire[2] + 0.3], 0.11, '#6b7278', 0.115, 14).log(M.cut, [P.fire[0] + 0.62, 0.185, P.fire[2] + 0.3], [P.fire[0] + 0.62, 0.19, P.fire[2] + 0.3], 0.1, g.count('water') > 0 ? '#24404d' : '#1b1e21', 0.1, 14);
+    if (has('pot') && M.indoors) b.add(M.indoors, sootyPot(this.soot()), 0xffffff, trs([P.fire[0] + 0.62, 0.02, P.fire[2] + 0.3], [0, 0.7, 0]));
+    else if (has('pot')) b.log(M.cut, [P.fire[0] + 0.62, 0.02, P.fire[2] + 0.3], [P.fire[0] + 0.62, 0.19, P.fire[2] + 0.3], 0.11, new THREE.Color(0x6b7278).lerp(new THREE.Color(0x1c1a19), this.soot() * 0.8), 0.115, 14).log(M.cut, [P.fire[0] + 0.62, 0.185, P.fire[2] + 0.3], [P.fire[0] + 0.62, 0.19, P.fire[2] + 0.3], 0.1, g.count('water') > 0 ? '#24404d' : '#1b1e21', 0.1, 14);
     if (has('pan')) b.log(M.cut, [P.fire[0] + 0.7, 0.02, P.fire[2] - 0.1], [P.fire[0] + 0.7, 0.06, P.fire[2] - 0.1], 0.12, '#24272a', 0.14, 14).log(M.cut, [P.fire[0] + 0.8, 0.05, P.fire[2] - 0.1], [P.fire[0] + 1.05, 0.07, P.fire[2] - 0.05], 0.012, '#24272a');
     if (has('journal')) b.box(M.cut, [cx, 0.03, cz], [0.17, 0.035, 0.23], '#6e4a2a', [0, 0.4, 0]).log(M.cut, [cx + 0.1, 0.055, cz - 0.06], [cx + 0.02, 0.055, cz + 0.08], 0.005, '#e2b33a');
     if (has('harmonica')) b.box(M.cut, [cx + 0.25, 0.025, cz + 0.12], [0.12, 0.03, 0.035], '#b9c1c7', [0, -0.5, 0]);
@@ -216,6 +221,11 @@ export class Room {
     this.day.intensity = (1 - dark) * (1.1 + 0.4 * snow); this.hemi.intensity = 0.34 + (1 - dark) * 0.6; this.hemi.color.set(this.frost.value > 0.3 ? 0xa9c2e6 : 0xc6d4e6);
     this.lamp.intensity = wantLamp && !burning ? dark * 5 : 0; this.lamp.position.set(this.pos.x, 1.6, this.pos.z);
     if (L.smokeEvery && this.kind !== 'cabin') { this.puffT += dt * 1000; if (this.puffT > L.smokeEvery) { this.puffT = 0; const [x, , z] = this.plan.fire; this.smoke.add(x, 0.6, z, (Math.random() - 0.5) * 0.1, 0.5, (Math.random() - 0.5) * 0.1, 3, 0.2, 1.1, L.smokeA * 0.5, [0.5, 0.48, 0.46]); if (burning && Math.random() < 0.4) this.sparks.add(x, 0.4, z, (Math.random() - 0.5) * 0.5, 1.2, (Math.random() - 0.5) * 0.5, 0.8, 0.03, 0.01, 1, [1, 0.6, 0.2], 0.4); } }
+    if (this.steaming) { // off the pot, or off the fire if that's all there is
+      const [x, , z] = this.plan.fire, pot = this.g.s.kit.includes('pot');
+      this.boil += dt * 11 * (view.dpr === 1 && view.canBeSharp ? 0.5 : 1);
+      for (; this.boil > 1; this.boil--) this.smoke.add(x + (pot ? 0.62 : 0) + (Math.random() - 0.5) * 0.1, pot ? 0.24 : 0.5, z + (pot ? 0.3 : 0) + (Math.random() - 0.5) * 0.1, (Math.random() - 0.5) * 0.06, 0.4 + Math.random() * 0.2, (Math.random() - 0.5) * 0.06, 1.7, 0.08, 0.5, 0.4, [0.9, 0.9, 0.88]);
+    }
     this.smoke.update(dt, 0); this.sparks.update(dt, 0);
   }
   camera(cam: THREE.PerspectiveCamera, aspect: number) {

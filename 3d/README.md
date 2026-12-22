@@ -35,4 +35,8 @@ The `.bin` files are fetched by `packed.ts`. The web build sends them out as gzi
 Whatever is built of wood is made of a `Grain` (`kit.ts`): a strip of `src/art/timber.webp`, bark or peeled, with rings on the
 sawn ends, so a whole camp's wood is one mesh. `CampMats.bark` and `.wood` go wherever `Build` takes a material.
 
+Some things are worked out from the run's own record, for looks only: `mess.ts` lays out what a raid leaves (from the log's
+wording, so a reworded raid line needs its pattern there; a test checks them), and `pot.ts` blackens the pot by how often
+it has been over a fire and says when things steam.
+
 A rules change in `../src/sim` reaches both games. A new structure, animal or work pose there needs a model here.

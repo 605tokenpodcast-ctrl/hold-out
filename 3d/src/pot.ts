@@ -1,0 +1,43 @@
+/** The pot by the fire (#160): blacker low down the more it has been over one, and what steams. */
+import * as THREE from 'three';
+import type { GameState } from '../../src/sim/state';
+import type { Weather } from '../../src/sim/climate';
+import { meltHiss } from '../../src/ui/sound-mix';
+import { clamp } from './kit';
+import { scan } from './scans';
+
+/** The jobs that have a pot or pan steaming. */
+const HOT = new Set(['boil', 'cook', 'tea', 'tea-c']);
+export const steams = (id: string) => HOT.has(id);
+
+/** How often this run's pot has been over a fire, counted from the run's own record of what you did, so it's the same after a reload. */
+export class PotUse {
+  private of: unknown = null; private at = 0; private n = 0;
+  count(s: GameState): number {
+    const list = s.inputs;
+    if (!list) return Math.floor(s.minute / 1440); // a run from before records were kept: about once a day
+    if (list !== this.of || list.length < this.at) { this.of = list; this.at = this.n = 0; }
+    for (; this.at < list.length; this.at++) { const i = list[this.at]; if (i[0] === 'a' && HOT.has(i[1])) this.n++; }
+    return this.n;
+  }
+}
+/** How sooty that leaves it, 0..1 in eighths. */
+export const sootOf = (uses: number) => Math.round(8 * (1 - Math.exp(-uses / 24))) / 8;
+
+/** The scanned pot with soot up from its foot, streaked, and thinning out to clean metal below the rim. */
+export function sootyPot(soot: number): THREE.BufferGeometry {
+  const g = scan('pot'), p = g.getAttribute('position'), col = new Float32Array(p.count * 3);
+  g.computeBoundingBox();
+  const { min, max } = g.boundingBox!, h = max.y - min.y;
+  for (let i = 0; i < p.count; i++) {
+    const a = Math.atan2(p.getZ(i), p.getX(i)), top = 0.3 + 0.42 * soot + 0.07 * Math.sin(a * 3 + 1) + 0.05 * Math.sin(a * 7), k = clamp((top - (p.getY(i) - min.y) / h) / 0.3);
+    col.fill(1 - 0.9 * Math.min(1, soot * 1.35) * k * k * (3 - 2 * k), i * 3, i * 3 + 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
+/** How hard a burning fire out in the open steams, 0..1: with the hiss of snow melting into it, or rain and snow falling on it. */
+export function fireSteam(weather: Weather, snow: number, air: number): number {
+  return Math.max(meltHiss(snow, air) * 0.7, weather === 'blizzard' ? 0.9 : weather === 'snow' ? 0.6 : weather === 'rain' ? 0.7 : 0);
+}

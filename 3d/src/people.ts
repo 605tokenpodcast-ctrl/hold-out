@@ -21,6 +21,8 @@ export interface PersonState {
   work?: { pose: Pose; frameMs: number; ms: number; tool?: string } | null;
   look?: BodyLook; motion?: BodyMotion;
   radio?: boolean; lying?: boolean;
+  /** How far in this one leans to look over whoever stands before it, 0..1 (a medic, #158). */
+  tend?: number;
   /** Metres the head dips (a dry swallow), and a push from the wind. */
   dip?: number; sway?: number;
   /** How bitter the air you're breathing is, 0..1, for frost on the hood and shoulders (#142). */
@@ -81,16 +83,16 @@ const wave = (at: number, w: number, x: number) => Math.exp(-(((x - at) / w) ** 
 const hermite = (a: number, b: number, va: number, vb: number, t: number) => { const t2 = t * t, t3 = t2 * t; return (2 * t3 - 3 * t2 + 1) * a + (t3 - 2 * t2 + t) * va + (3 * t2 - 2 * t3) * b + (t3 - t2) * vb; };
 
 export interface Step { z: number; y: number; heel: number; down: boolean }
-/** Where a foot is in its step (`p` 0..1 from landing to landing) at speed v: ahead (-z) or behind, its height, heel up. */
-export function footAt(p: number, v: number, lift = 0): Step {
-  const run = smooth((v - 1.9) / 1.6), T = 2 / cadence(v), reach = Math.min(v * T * mix(0.62, 0.36, run), mix(0.86, 1.06, run)), down = reach / Math.max(0.01, v * T), front = mix(0.5, 0.42, run) * reach;
+/** Where a foot is in its step (`p` 0..1 from landing to landing) at speed v, stepping `pace` times as often as a fresh walker (#158: worn out, the steps come slower and the feet hardly clear the ground): ahead (-z) or behind, its height, heel up. */
+export function footAt(p: number, v: number, lift = 0, pace = 1): Step {
+  const run = smooth((v - 1.9) / 1.6), T = 2 / (cadence(v) * pace), reach = Math.min(v * T * mix(0.62, 0.36, run), mix(0.86, 1.06, run)), down = reach / Math.max(0.01, v * T), front = mix(0.5, 0.42, run) * reach;
   if (p < down) {
     // Planted: it goes back exactly as fast as you go forward.
     const q = p / down;
     return { z: -front + v * T * p, y: 0, heel: q < 0.18 ? -(1 - q / 0.18) * mix(0.3, 0.12, run) : mix(0.62, 0.95, run) * smooth((q - mix(0.5, 0.38, run)) / 0.55), down: true };
   }
   const q = (p - down) / (1 - down), pull = Math.min(v * T * (1 - down), reach * mix(0.7, 0.45, run)), up = Math.sin(Math.PI * Math.pow(q, 0.72));
-  return { z: hermite(reach - front, -front, pull, pull, q), y: up * (mix(0.06 + 0.03 * v, 0.14 + 0.036 * v, run) + lift * 0.16), heel: mix(mix(0.62, 0.95, run), -mix(0.3, 0.12, run), smooth(q * 1.05)) + mix(0.15, 0.75, run) * wave(0.3, 0.26, q), down: false };
+  return { z: hermite(reach - front, -front, pull, pull, q), y: up * (mix(0.06 + 0.03 * v, 0.14 + 0.036 * v, run) * pace * pace + lift * 0.16), heel: mix(mix(0.62, 0.95, run), -mix(0.3, 0.12, run), smooth(q * 1.05)) + mix(0.15, 0.75, run) * wave(0.3, 0.26, q), down: false };
 }
 
 export class Person {
@@ -159,6 +161,12 @@ export class Person {
       rate = 6;
       if (M?.sway) t.roll += Math.sin(now / 700) * 0.05 * M.sway;
       t.roll += (st.sway ?? 0) * 0.05;
+      if (st.tend) {
+        // Bent in close: a hand up to your cheek and back to your shoulder, the other at your arm, the head tilting to see.
+        const k = st.tend, a = Math.sin(now / 900), b = Math.sin(now / 1500);
+        t.lean += 0.3 * k; t.nod += 0.16 * k; t.turn = mix(t.turn, a * 0.12, k); t.roll += b * 0.07 * k; t.py -= 0.02 * k; t.pyaw *= 1 - k;
+        t.gR = t.gL = k; t.rx = 0.07 + a * 0.05; t.ry = 1.46 + b * 0.08; t.rz = -0.56; t.ru = -1; t.rv = 0.35; t.rw = -0.2; t.lx = -0.17; t.ly = 1.14 + a * 0.03; t.lz = -0.45; t.lu = 1; t.lv = 0.3; t.lw = -0.3;
+      }
     }
     if (L) {
       if (L.hunch) {
@@ -235,9 +243,10 @@ export class Person {
     const J = this.j, P = this.p, Q = this.q, go = this.go, { v, run, limp } = g, B = BONE;
     const sy = Math.sin(this.root.rotation.y), cy = Math.cos(this.root.rotation.y), land = (x: number, z: number) => (st.ground && !st.lying ? clamp(st.ground(x * cy + z * sy, z * cy - x * sy), -0.45, 0.45) : 0);
     // Feet: planted, swinging, or at rest where the pose has them.
+    const pace = st.motion?.cadence ?? 1;
     let low = 0;
     LIMB.forEach((l, i) => {
-      const p = ((g.ph - Math.PI / 2 - i * Math.PI) / (Math.PI * 2) % 1 + 1) % 1, f = footAt(p, v, st.deep ?? 0), bad = limp && !i ? 0.7 : 1;
+      const p = ((g.ph - Math.PI / 2 - i * Math.PI) / (Math.PI * 2) % 1 + 1) % 1, f = footAt(p, v, st.deep ?? 0, pace), bad = limp && !i ? 0.7 : 1;
       const rx = i ? J.fxR : J.fxL, rz = i ? J.fzR : J.fzL, ry = i ? J.fyR : J.fyL, rp = i ? J.fpR : J.fpL;
       // Coming to a stop or setting off, the foot is lifted across to its new place, not dragged.
       const hop = Math.sin(Math.PI * clamp(go)) * 0.05 * (i ? 1 : 0.4);
@@ -247,7 +256,7 @@ export class Person {
       low = i ? Math.min(low, h) : h;
     });
     // Hips: up over a straight leg in a walk, down on a bent one in a run, and never further from a foot than the leg is long.
-    const twice = Math.cos((g.ph - Math.PI / 2) * 2), bob = mix(mix(0.004, -0.021, clamp(v / 1.5)) * twice - 0.022 - 0.006 * v, 0.036 * Math.cos((g.ph - Math.PI / 2) * 2 + 2.2) - 0.075, run) - (st.deep ?? 0) * 0.02;
+    const twice = Math.cos((g.ph - Math.PI / 2) * 2), bob = mix(mix(0.004, -0.021, clamp(v / 1.5)) * twice - 0.022 - 0.006 * v, 0.036 * pace * pace * Math.cos((g.ph - Math.PI / 2) * 2 + 2.2) - 0.075, run) - (st.deep ?? 0) * 0.02;
     this.bob = mix(0, bob, go);
     const hips = P[B.pelvis].set(J.px, J.py + this.bob + Math.max(-0.3, low), J.pz - go * run * 0.02);
     Q[B.pelvis].setFromEuler(_e.set(-J.ppitch - J.lean * 0.3 - go * run * 0.05, J.pyaw, J.proll - this.bank * 0.7, 'YXZ'));

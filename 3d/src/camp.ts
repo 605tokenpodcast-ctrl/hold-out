@@ -24,6 +24,7 @@ import { Creature, beastsReady } from './beasts';
 import { toolShape } from './figure';
 import { Flame, type Puffs } from './fx';
 import type { Land } from './land';
+import { PotUse, fireSteam, sootOf, sootyPot } from './pot';
 import { rock, rockMat, scan, scanMat, type Scan } from './scans';
 import type { Plants } from './plants';
 import type { Textures } from './paint';
@@ -106,6 +107,10 @@ export class Camp {
   private lastFuel = new Map<number, number>();
   private key = '';
   smoking: { fish: number; meat: number } | null = null;
+  /** Something's boiling or cooking on the fire you're at; where the pot stands; and how thick the steam may be on this device. */
+  steaming = false; steam = 1;
+  private pot: THREE.Vector3 | null = null; private use = new PotUse(); private boil = 0; private fed = new Map<number, number>();
+  private soot() { return this.g.s.kit.includes('pot') ? sootOf(this.use.count(this.g.s)) : 0; }
   private trophyMemo = { n: -1, v: null as 'moose' | 'deer' | null };
   private kills: Creature[] = [];
   readonly beasts = new THREE.Group();
@@ -119,7 +124,7 @@ export class Camp {
     const g = this.g, s = g.s, cover = snowCover(g.season), load = this.rackNow(), home = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, () => false).home;
     return s.structures.map((st) => `${st.id}${st.type === 'campfire' ? (st.built ? fireKey(st.fuel, st.coals) : 'n') : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-'}${st.built && SHELTER_TYPES.includes(st.type) && g.fireInside(st) ? 'L' : ''}`).join()
       + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY)}` : '') + (s.carcass || s.wolfKill ? `b${beastsReady()}` : '') + (s.wolfKill ? `w${carcassStage(s.wolfKill.kcal, 'moose', true)}` : '')
-      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}`;
+      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}`;
   }
   /** Builds the camp again if it looks different (or always, with `force`). */
   refresh(force = false): boolean {
@@ -160,7 +165,7 @@ export class Camp {
     const g = this.g, s = g.s, cover = snowCover(g.season), M = this.mats;
     for (const f of this.fires) for (const x of f.flames) x.dispose();
     for (const c of [...this.group.children]) dispose(c);
-    this.fires = []; this.targets = []; this.solids = []; this.vents = [];
+    this.fires = []; this.pot = null; this.targets = []; this.solids = []; this.vents = [];
     const hidden = new Set<number>(), clear: Solid[] = [];
     const put = (b: Build, x: number, y: number, z: number, rot = 0, scale = 1) => { const o = b.group(); o.position.set(x, y, z); o.rotation.y = rot; o.scale.setScalar(scale); this.group.add(o); return o; };
     for (const st of s.structures) {
@@ -270,7 +275,7 @@ export class Camp {
     }
     const bones = boneStep(g.count('bone')), fire = this.fires.find((f) => Math.hypot(f.st.x - spots.home!.x, f.st.y - spots.home!.y) <= 4);
     if (fire && bones) { const b = new Build(); for (let i = 0; i < bones * 3; i++) { const a = 0.6 + i * 0.5; b.log(M.plain, [Math.cos(a) * 0.95, 0.03, Math.sin(a) * 0.95], [Math.cos(a) * 0.95 + 0.17, 0.035, Math.sin(a) * 0.95 + 0.06], 0.011, '#e7e0cf', 0.005, 5); } put(b, fire.at.x, fire.at.y, fire.at.z); }
-    if (fire && M.scan && s.kit.includes('pot')) { const b = new Build(), a = fire.st.id + 2.2; placeScan(b, M.scan, 'pot', [0, 0, 0], a, 1); put(b, fire.at.x + Math.cos(a) * 0.86, fire.at.y, fire.at.z + Math.sin(a) * 0.86); }
+    if (fire && M.scan && s.kit.includes('pot')) { const b = new Build(), a = fire.st.id + 2.2; b.add(M.scan, sootyPot(this.soot()), 0xffffff, trs([0, 0, 0], [0, a, 0])); this.pot = new THREE.Vector3(fire.at.x + Math.cos(a) * 0.86, fire.at.y, fire.at.z + Math.sin(a) * 0.86); put(b, this.pot.x, this.pot.y, this.pot.z); }
     if (companion(g)) {
       const homes = s.structures.filter((h) => h.built && SHELTER_TYPES.includes(h.type)), near = (f: Fire) => Math.min(99, ...homes.map((h) => Math.hypot(h.x - f.st.x, h.y - f.st.y)));
       const f = [...this.fires].sort((a, b) => near(a) - near(b))[0];
@@ -297,7 +302,7 @@ export class Camp {
       }
       if (Math.hypot(f.at.x - s.x * S, f.at.z - s.y * S) > 70) continue;
       const last = this.lastFuel.get(f.st.id);
-      if (last !== undefined && f.st.fuel > last + 20) for (let i = 0; i < 26; i++) spark(sparks, f.at);
+      if (last !== undefined && f.st.fuel > last + 20) { for (let i = 0; i < 26; i++) spark(sparks, f.at); this.fed.set(f.st.id, performance.now()); }
       this.lastFuel.set(f.st.id, f.st.fuel);
       const plume = plumeFor(L, burning, w, dark);
       if (L.smokeEvery) { f.smoke += dt * 1000; while (f.smoke > L.smokeEvery) { f.smoke -= L.smokeEvery; smoke(f.at.x, f.at.y + (burning ? 0.9 : 0.3), f.at.z, L, plume.thick); } }
@@ -310,7 +315,16 @@ export class Camp {
           puffs.add(f.at.x + (Math.random() - 0.5) * 0.3, f.at.y + 2.2, f.at.z + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.1, 1.55 + Math.random() * 0.35, (Math.random() - 0.5) * 0.1, 13 + Math.random() * 3, 0.9, 4.6, 0.36 * plume.thick, [grey * 0.95, grey * 0.97, grey]);
         }
       }
+      // #160: wet wood just put on, and snow or rain falling in, go up as low pale wisps off the edge of the fire, apart from its smoke.
+      const wet = burning ? Math.max(fireSteam(w, snowCover(g.season), g.air), performance.now() - (this.fed.get(f.st.id) ?? -1e9) < 5000 ? 0.8 : 0) : 0, pale = 0.97 - dark * 0.5, tone = 0.93 - 0.35 * snowCover(g.season); // greyer over snow, or white on white hides it
+      if (wet > 0.05 && Math.random() < dt * 24 * wet * this.steam) { const a = Math.random() * 6.283, r = 0.36 + Math.random() * 0.18; puffs.add(f.at.x + Math.cos(a) * r, f.at.y + 0.14, f.at.z + Math.sin(a) * r, Math.cos(a) * 0.1, 0.55 + Math.random() * 0.35, Math.sin(a) * 0.1, 1.6, 0.24, 0.9, 0.55 + 0.45 * snowCover(g.season), [pale * tone, pale * (tone + 0.03), pale * (tone + 0.07)]); }
       if (L.sparkEvery) { f.spark += dt * 1000; while (f.spark > L.sparkEvery) { f.spark -= L.sparkEvery; spark(sparks, f.at); } }
+    }
+    // The pot (or pan) you're cooking in.
+    if (this.steaming) {
+      const f = [...this.fires].filter((q) => q.st.fuel > 0 || q.st.coals).sort((a, b) => Math.hypot(a.at.x - s.x * S, a.at.z - s.y * S) - Math.hypot(b.at.x - s.x * S, b.at.z - s.y * S))[0], p = f && this.pot && this.pot.distanceTo(f.at) < 1.5 ? this.pot : f?.at, pale = 0.98 - dark * 0.5;
+      this.boil += dt * 13 * this.steam;
+      for (; this.boil > 1; this.boil--) if (p) puffs.add(p.x + (Math.random() - 0.5) * 0.12, p.y + (p === this.pot ? 0.24 : 0.5), p.z + (Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.08, 0.42 + Math.random() * 0.3, (Math.random() - 0.5) * 0.08, 1.9, 0.1, 0.62, 0.5, [pale, pale, pale]);
     }
     for (const v of this.vents) if (Math.random() < dt * 5) smoke(v.x, v.y, v.z, { smokeEnd: 0.8, smokeA: 0.3 }, 0.8);
   }

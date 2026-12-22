@@ -47,8 +47,31 @@ async function play(v) {
   page.on('pageerror', (e) => errors.push(String(e.stack).slice(0, 400)));
   page.on('console', (m) => { if (m.type() === 'error' || /THREE|WebGL.*(error|INVALID)/i.test(m.text())) errors.push(m.text().slice(0, 300)); });
   const bins = new Set(); page.on('response', (r) => { const m = /\/(\w+)-[^/]*\.bin$/.exec(r.url()); if (m && r.ok()) bins.add(m[1]); });
+  /** #162: before the first tap wakes the sound, its badge mustn't sit on Act at any size, and must still start it. */
+  const badge = async () => {
+    const p = await (await browser.newContext({ ...v, viewport: { width: 390, height: 844 } })).newPage();
+    await p.goto(URL3 + '?local=1'); await press(p, '#new'); await press(p, '#kpreset'); await press(p, '#go');
+    await until(p, () => document.querySelector('#ok')); while (await p.$('#intro-next')) await press(p, '#intro-next'); await press(p, '#ok');
+    say(await until(p, () => !document.querySelector('#sndbadge').classList.contains('hidden')), 'the sound badge shows while the sound waits');
+    const over = [];
+    for (const [width, height] of [[390, 844], [360, 780], [320, 568], [844, 390]]) {
+      await p.setViewportSize({ width, height }); await p.waitForTimeout(150);
+      over.push(...await p.evaluate(() => {
+        const b = document.querySelector('#sndbadge'), r = b.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        const hit = [...document.querySelectorAll('.hud button, #day, .hud .stat, .hud .cond')].filter((e) => { const q = e.getBoundingClientRect(); return e !== b && q.width && getComputedStyle(e).visibility !== 'hidden' && q.x < r.right && q.right > r.x && q.y < r.bottom && q.bottom > r.y; });
+        return [...hit.map((e) => `${innerWidth}: covers ${e.id || e.textContent.trim().slice(0, 20)}`), ...(top === b ? [] : [`${innerWidth}: under ${top?.id || top?.className}`]), ...(r.x < 0 || r.right > innerWidth ? [`${innerWidth}: off the edge`] : [])];
+      }));
+    }
+    say(over.length === 0, 'it covers nothing you tap, at four phone sizes', over);
+    await p.screenshot({ path: OUT + `${v.name}-badge.png` });
+    const at = await p.evaluate(() => { const r = document.querySelector('#sndbadge').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    await p.touchscreen.tap(...at);
+    say(await until(p, () => document.querySelector('#sndbadge').classList.contains('hidden')), 'tapping it starts the sound and it goes');
+    await p.context().close();
+  };
   await page.goto(URL3 + '?local=1');
   if (v.hasTouch) await page.touchscreen.tap(5, 5); else await page.mouse.click(5, 5); // a real one: the sound waits for it
+  if (touch) await badge();
   say(/3D/.test(await page.textContent('.title h1')), 'the title says 3D');
   await press(page, '#new'); await press(page, '#kpreset'); await press(page, '#go');
   await until(page, () => document.querySelector('#ok'));

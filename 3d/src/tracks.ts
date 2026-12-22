@@ -13,9 +13,21 @@ export const PX = 16;
 const WEAR_START = 3, WEAR_FULL = 10, WEAR_KEEP = 2 * 1440, WEAR_FADE = 4 * 1440, WEAR_CAP = 900;
 const SEEN = 17 * PX;
 /** This game's trails, apart from the 2D game's. */
-const shelf: Shelf = {
+export const shelf: Shelf = {
   getItem: (k) => localStorage.getItem(`3d.${k}`), setItem: (k, v) => localStorage.setItem(`3d.${k}`, v), removeItem: (k) => localStorage.removeItem(`3d.${k}`),
 };
+
+/** Your camp: the nearest shelter or fire to you, within 40 tiles. */
+export function campBy(g: Game): { x: number; y: number } | null {
+  const s = g.s;
+  let best = null, bd = 40;
+  for (const st of s.structures) {
+    if (!st.built || !['leanto', 'debris', 'aframe', 'quinzhee', 'cabin', 'campfire'].includes(st.type)) continue;
+    const d = Math.hypot(st.x - s.x, st.y - s.y) + (st.type === 'campfire' ? 2 : 0);
+    if (d < bd) { bd = d; best = st; }
+  }
+  return best;
+}
 
 export class Tracks {
   private pts: TrailPoint[] = [];
@@ -99,7 +111,7 @@ export class Tracks {
     M.done();
   }
 
-  /** Fresh tracks in the chunks round you, a bear's prints after a raid, a raider's round what it found. */
+  /** Fresh tracks in the chunks round you, a bear's or wolves' prints after a raid, a raider's round what it found. */
   private findSign() {
     const g = this.g, s = g.s, day = g.day, cx0 = Math.floor(s.x / FOG_CHUNK), cy0 = Math.floor(s.y / FOG_CHUNK), snow = snowCover(g.season) > 0.25, raid = this.raid(), rd = s.raider;
     const key = `${cx0},${cy0},${day},${raid?.minute ?? ''},${snow},${rd ? `${rd.kind}${rd.foundDay}${rd.x},${rd.y}` : ''}`;
@@ -113,7 +125,7 @@ export class Tracks {
       if (hareChunk(g.world, s.seed, chunk, x, y, FOG_CHUNK)) this.sign.push({ kind: 'hare', len: 0.34, prints: hareRun(g.world, x, y, FOG_CHUNK, hash2(s.seed ^ 0x4a3e, chunk)) });
       if (g.season >= 26 && birdSignChunk(s.seed, chunk)) this.sign.push({ kind: 'bird', len: 0.13, prints: birdSign(g.world, x, y, FOG_CHUNK, hash2(s.seed ^ 0xb12d, chunk), (a, b) => !this.tree(a, b)).filter((p) => !p.roost) });
     }
-    if (raid) this.sign.push({ kind: 'bear', len: 0.34, prints: raidTrail(g.world, raid.x, raid.y, raid.minute) });
+    if (raid) this.sign.push({ kind: raid.wolves ? 'paw' : 'bear', len: raid.wolves ? 0.17 : 0.34, prints: raidTrail(g.world, raid.x, raid.y, raid.minute) });
     if (rd) {
       const salt = hash2(s.seed ^ 0x7a1d, rd.foundDay * 4096 + rd.x * 64 + rd.y);
       this.sign.push({ kind: 'paw', len: rd.kind === 'marten' ? 0.1 : 0.17, prints: raiderTrail(g.world, rd.x, rd.y, salt, rd.kind, day - rd.foundDay + 1) });
@@ -122,18 +134,16 @@ export class Tracks {
       if (sc) this.sign.push({ kind: 'scat', len: rd.kind === 'marten' ? 0.13 : 0.2, prints: [{ ...sc, rot: (salt % 628) / 100 }], dark: 0.95, mud: true });
     }
   }
-  /** A bear raid in the last day, and the camp it raided (your nearest shelter or fire). */
-  private raid(): { x: number; y: number; minute: number } | null {
+  /** A raid by a bear (or, in a wild challenge, wolves) in the last day, and the camp it raided (your nearest shelter or fire). */
+  private raid(): { x: number; y: number; minute: number; wolves: boolean } | null {
     const s = this.g.s;
-    let minute = -1;
-    for (let i = s.log.length - 1; i >= 0 && s.minute - s.log[i].minute <= 1440; i--) if (/^A bear (raided your camp|came through camp)/.test(s.log[i].text)) { minute = s.log[i].minute; break; }
-    if (minute < 0) return null;
-    let best = null, bd = 40;
-    for (const st of s.structures) {
-      if (!st.built || !['leanto', 'debris', 'aframe', 'quinzhee', 'cabin', 'campfire'].includes(st.type)) continue;
-      const d = Math.hypot(st.x - s.x, st.y - s.y) + (st.type === 'campfire' ? 2 : 0);
-      if (d < bd) { bd = d; best = st; }
+    let minute = -1, wolves = false;
+    for (let i = s.log.length - 1; i >= 0 && s.minute - s.log[i].minute <= 1440; i--) {
+      wolves = /^Wolves came right into camp/.test(s.log[i].text);
+      if (wolves || /^A bear (raided your camp|came through camp)/.test(s.log[i].text)) { minute = s.log[i].minute; break; }
     }
-    return best ? { x: best.x, y: best.y, minute } : null;
+    if (minute < 0) return null;
+    const camp = campBy(this.g);
+    return camp && { x: camp.x, y: camp.y, minute, wolves };
   }
 }

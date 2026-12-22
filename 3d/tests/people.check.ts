@@ -8,12 +8,12 @@ import { POSES } from '../../src/game/work-look';
 
 describe('the survivor', () => {
   it('plants each foot: it goes back exactly as fast as you go forward', () => {
-    for (const v of [0.7, 1.35, 2, 3, 4.5, 6.4]) {
-      const cycle = 2 / cadence(v); let down = 0;
+    for (const pace of [1, 0.75, 0.64]) for (const v of [0.7, 1.35, 2, 3, 4.5, 6.4]) { // #158: worn-out steps too
+      const cycle = 2 / (cadence(v) * pace); let down = 0;
       for (let p = 0; p < 0.995; p += 0.005) {
-        const a = footAt(p, v), b = footAt(p + 0.005, v);
+        const a = footAt(p, v, 0, pace), b = footAt(p + 0.005, v, 0, pace);
         if (a.down && b.down) { down++; expect(b.z - a.z).toBeCloseTo(v * cycle * 0.005, 6); expect(a.y).toBe(0); }
-        expect(Math.abs(b.z - a.z), `a jump at ${p}, ${v} m/s`).toBeLessThan(0.08);
+        expect(Math.abs(b.z - a.z), `a jump at ${p}, ${v} m/s`).toBeLessThan(0.08 / pace);
         expect(a.y).toBeGreaterThanOrEqual(0);
       }
       expect(down).toBeGreaterThan(30);
