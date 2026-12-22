@@ -103,4 +103,11 @@ where appropriate"). Taken December 2026, cut and levelled by `sounds.mjs` as `s
 
 Footsteps off the snow, saw, ice chipping, breathing and the other sounds not listed here are made in code (`../src/ui/sound.ts`).
 
+## Music
+
+The music (`../src/art/music.bin`) was written for this game and is made by `music.py`. Its instruments are from the
+MuseScore General sound set (Ubuntu package `musescore-general-soundfont`), by S. Christian Collins, Michael Cowgill and
+Frank Wen, under the MIT licence, with orchestra strings from Versilian Studios' VSCO 2 Community Edition (CC0). The
+licence is in `../public/third-party.txt`.
+
 The scripts here only need running again to change a picture or a sound. The game never fetches anything from these sites.

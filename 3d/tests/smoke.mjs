@@ -2,7 +2,7 @@
 //
 //   npm run build && npm run e2e            (needs the playwright package, or playwright-core and CHROME_PATH)
 //
-// It starts a practice run (?local=1, so no network), then walks, looks round, taps a tree to fell it,
+// It starts a practice run (?local=1, so no network), then walks, looks round, taps a tree to fell it, hunts a deer by hand,
 // goes in and out of a cabin, reloads into the saved run, and ends the run to see the pickup and the end card.
 // Any page error fails it. Screenshots go to test-results/. `node tests/smoke.mjs phone` runs one of the two.
 import { spawn } from 'node:child_process';
@@ -82,6 +82,7 @@ async function play(v) {
   say((await page.textContent('#day')).trim() === 'Day 1', 'the run starts on Day 1');
   say(await until(page, () => window.holdout.scene.rides.group.children.length > 0), 'the floatplane flies off');
   say(await until(page, () => window.holdout.sound.recorded() > 40, null, 20000), 'the recorded sounds load and decode', await page.evaluate(() => window.holdout.sound.recorded()));
+  say(await until(page, () => window.holdout.music.heard[0] === 'dawn', null, 45000), 'the first morning has its music', await page.evaluate(() => ({ minute: window.holdout.game.s.minute, heard: window.holdout.music.heard })));
   await page.evaluate(() => { const sc = window.holdout.scene; sc.intro = null; sc.rides.stop(); });
 
   const cdp = touch ? await page.context().newCDPSession(page) : null, W = v.viewport.width, H = v.viewport.height;
@@ -246,8 +247,69 @@ async function play(v) {
   });
   say(shade.none || shade.sameHour && shade.after < shade.before, 'a felled tree takes its shade with it in the same frame (#135)', shade);
 
+  // The music has a volume of its own.
+  await page.evaluate(() => window.holdout.openPanel('more'));
+  say(await until(page, () => { const i = document.querySelector('#panel .vols [data-music]'); if (!i) return false; i.value = '40'; i.dispatchEvent(new Event('input')); return window.holdout.music.volume === 0.4 && document.querySelectorAll('[data-music]').length === 1; }), 'the music has its own volume in the More menu');
+  await page.screenshot({ path: `${OUT}${v.name}-volumes.png` });
+  await page.evaluate(() => { window.holdout.music.setVolume(1); window.holdout.closePanel(); });
+
   // The run so far, for checking outside the browser that its recorded steps replay (tests/rules.check.ts).
   if (process.env.E2E_DUMP) writeFileSync(process.env.E2E_DUMP + v.name + '.json', await page.evaluate(() => JSON.stringify(window.holdout.game.s)));
+
+  // Hunting by hand: a hunt that's sure to find a deer, drawn and loosed with a real thumb or mouse button.
+  const hunt = (big) => page.evaluate((big) => {
+    const ui = window.holdout, g = ui.game, sc = ui.scene;
+    if (!g.s.kit.includes('bow')) g.s.kit.push('bow');
+    // The map is new each run and the walk above can end on rock or shore, where nobody hunts: go to the nearest forest, meadow or bog.
+    const on = (x, y) => [3, 4, 6].includes(g.tileAt(x, y)) && g.canWalk(x, y); // Tile.Meadow, Forest, Bog
+    if (!on(g.tx, g.ty)) {
+      let best = null;
+      for (let y = g.ty - 40; y <= g.ty + 40; y++) for (let x = g.tx - 40; x <= g.tx + 40; x++) { const d = Math.hypot(x - g.tx, y - g.ty); if (on(x, y) && (!best || d < best.d)) best = { x, y, d }; }
+      if (best) { g.s.x = best.x + 0.5; g.s.y = best.y + 0.5; }
+    }
+    g.huntOdds = () => ({ big, small: 1 - big });
+    const a = g.actionsHere().find((x) => x.id === 'hunt' && !x.disabled);
+    if (a) { window.holdout.sent = g.s.inputs.length; ui.run(a); }
+    return !!a;
+  }, big);
+  if (say(await hunt(1), 'with a bow you can set out on a hunt', await page.evaluate(() => { const g = window.holdout.game; return { tile: g.tileAt(g.tx, g.ty), weather: g.climate.weather, hunts: g.actionsHere().filter((x) => x.id === 'hunt').map((x) => x.disabled ?? 'open') }; }))) {
+    say(await until(page, () => window.holdout.scene.stalk?.began && document.querySelector('.stalk.ready'), null, 25000), 'an animal shows, and the shot is yours');
+    const m0 = await page.evaluate(() => window.holdout.game.s.minute);
+    const clear = await page.evaluate(() => { const seen = (e) => e && getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().width > 0; return { bar: seen(document.querySelector('#actbar')), draw: seen(document.querySelector('.st-draw')), leave: seen(document.querySelector('.st-leave')) }; });
+    say(!clear.bar && clear.leave && clear.draw === touch, 'only the hunt is on screen', clear);
+    // What you see is what you hit: the heart of the animal drawn is where the rules have it, slope or none.
+    const off = await page.evaluate(() => {
+      const s = window.holdout.scene.stalk, C = window.holdout.scene.camera, big = s.q.kind === 'moose', V = C.position.constructor, h = document.querySelector('.st-heart').getBoundingClientRect();
+      s.m.root.updateMatrixWorld(true);
+      const p = new V(0, big ? 1.38 : 0.85, big ? -0.33 : -0.22).applyMatrix4(s.m.root.matrixWorld).project(C);
+      return { px: Math.hypot((p.x + 1) / 2 * innerWidth - h.x - h.width / 2, (1 - p.y) / 2 * innerHeight - h.y - h.height / 2), r: h.width / 2 };
+    });
+    say(off.r > 1 && off.px < off.r * 0.6, 'the ring sits on the heart of the animal you see', off);
+    const aim0 = await page.evaluate(() => window.holdout.scene.stalk.aim.yaw);
+    await page.screenshot({ path: `${OUT}${v.name}-hunt.png` });
+    const full = () => until(page, () => { const s = window.holdout.scene.stalk; return !s || s.pull >= 1; }, null, 20000);
+    if (touch) {
+      const at = await page.evaluate(() => { const r = document.querySelector('.st-draw').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+      const t = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+      await t('touchStart', [{ ...at, id: 1 }]); await t('touchMove', [{ x: at.x - 30, y: at.y, id: 1 }]); await full();
+      await page.screenshot({ path: `${OUT}${v.name}-drawn.png` }); await t('touchEnd', []);
+    } else {
+      await page.mouse.move(W * 0.5, H * 0.5); await page.mouse.move(W * 0.5 - 30, H * 0.5); await page.mouse.down(); await full();
+      await page.screenshot({ path: `${OUT}${v.name}-drawn.png` }); await page.mouse.up();
+    }
+    const shot = await page.evaluate(() => ({ shot: window.holdout.scene.stalk?.shot, aim: window.holdout.scene.stalk?.aim.yaw, minute: window.holdout.game.s.minute }));
+    say(shot.shot?.[1] === 100 && shot.aim < aim0 && shot.minute === m0, 'drawing, aiming and letting go looses an arrow, and the clock stands still till then', { shot, aim0, m0 });
+    say(await until(page, () => !window.holdout.scene.stalk && !window.holdout.scene.isBusy(), null, 30000), 'and then you are back on your feet');
+    const after = await page.evaluate((m) => { const g = window.holdout.game, z = g.s.inputs.slice(window.holdout.sent).map((i) => i[0]); return { z, on: g.s.minute > m, quarry: g.s.quarry ?? null, hud: !document.querySelector('.hud').classList.contains('stalking'), cut: document.querySelectorAll('.stalk').length }; }, m0);
+    say(after.z.includes('h') && after.z.includes('z') && after.on && !after.quarry && after.hud && !after.cut, 'the hunt and the shot are in the log, and the rest of the time goes by', after);
+    // Closing the game on an animal lets it go: no second look at the same one.
+    await hunt(1); await until(page, () => window.holdout.scene.stalk?.began, null, 25000);
+    await page.keyboard.press('b');
+    say(await page.evaluate(() => window.holdout.panel === null && !!window.holdout.game.s.quarry), 'no menu opens over it');
+    await page.goto(URL3 + '?local=1'); await press(page, '#continue'); await until(page, () => window.holdout.scene?.camera && window.holdout.game);
+    say(await page.evaluate(() => !window.holdout.game.s.quarry && /drifts back into the timber/.test(window.holdout.game.s.log.map((e) => e.text).join())), 'closing the game on it lets it go');
+    await page.evaluate(() => { const sc = window.holdout.scene; sc.intro = null; sc.introDue = false; sc.rides.stop(); });
+  }
 
   // In and out of a cabin.
   await page.evaluate(() => { const g = window.holdout.game; g.s.structures.push({ id: 9901, type: 'cabin', x: g.tx, y: g.ty, progress: 9999, built: true, fuel: 0, lastCheck: 0 }); g.onStructures?.(); });
@@ -279,6 +341,7 @@ async function play(v) {
   say(keys.some((k) => k.startsWith('holdout3d.save')) && !keys.some((k) => k.startsWith('holdout.save')), 'the save has its own slot, apart from the 2D game', keys);
   await page.goto(URL3 + '?local=1'); await press(page, '#continue');
   say(await until(page, () => window.holdout.scene?.camera && document.querySelector('#day')?.textContent === 'Day 1'), 'the run carries on after a reload');
+  if (v.hasTouch) await page.touchscreen.tap(5, 5); else await page.mouse.click(5, 5); // wakes the sound again
 
   // Deep winter, then the end of the run.
   await page.evaluate(() => { const g = window.holdout.game; g.s.minute = 41 * 1440 + 12 * 60; g.s.checkinAt = g.s.minute + 9999; g.onDay?.(); });
@@ -288,6 +351,7 @@ async function play(v) {
   if (say(pick, 'the medics come when your run ends', await page.evaluate(() => window.holdout.game?.s.survivor))) {
     await page.waitForTimeout(6000); await page.screenshot({ path: `${OUT}${v.name}-pickup.png` });
     say(await until(page, () => /day/i.test(document.querySelector('.screen')?.textContent ?? '') && document.querySelector('.screen').textContent.length > 60, null, 25000), 'and the end card shows how you did');
+    say(await until(page, () => window.holdout.music.heard.at(-1) === 'end'), 'with the music of the end of a run', await page.evaluate(() => ({ heard: window.holdout.music.heard, ctx: window.holdout.sound.ctx?.state })));
   }
   await page.screenshot({ path: `${OUT}${v.name}-end.png` });
   say(!errors.length, 'no page errors', errors.slice(0, 4));

@@ -6,6 +6,7 @@ import { remedyWait } from '../src/sim/medical';
 import { siteProfile, type Site } from '../src/sim/camp';
 import { GAME_MIN_PER_SEC } from '../src/sim/move';
 import type { Strategy } from './bot';
+import { HUNTER } from './marksman';
 import { overflowAt } from '../src/sim/winter';
 import { SWEAT_ACTIVITY, SWEAT_MARGIN, COAT_OPEN_WARMTH, WORK_HEAT, WORK_COMFORT_FLOOR } from '../src/sim/balance';
 import { snowCover } from '../src/sim/climate';
@@ -480,7 +481,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       if (sn && okToWork()) {
         const side = RING1.map(([dx, dy]) => [sn.x + dx, sn.y + dy]).find(([x, y]) => g.canWalk(x, y) && !isLake(g.tileAt(x, y)) && goTo(x + 0.5, y + 0.5));
         const a = side ? find('snag') : undefined;
-        if (a) { a.run(); goHome(); continue; }
+        if (a) { if (a.id === 'hunt') HUNTER.take(g, a); else a.run(); goHome(); continue; }
         unreachable.add(sn); goHome();
       }
     }
@@ -639,7 +640,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       const p = huntPatches(g, hx, hy, 2)[0];
       if (!p || !goTo(p[0] + 0.5, p[1] + 0.5)) { goHome(); return false; }
       const a = find('sling');
-      a?.run(); goHome();
+      if (a) HUNTER.take(g, a); goHome();
       return !!a;
     };
     if (!bow && slingNow(true)) continue;
@@ -653,7 +654,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       spot ??= patches[0] ?? null;
       if (spot && goldenWindow(g.day, g.hour) && goTo(spot[0] + 0.5, spot[1] + 0.5)) {
         const a = (g.hour < 12 ? find('call') : undefined) ?? find('hunt');
-        if (a) { a.run(); goHome(); continue; }
+        if (a) { if (a.id === 'hunt') HUNTER.take(g, a); else a.run(); goHome(); continue; }
       }
       goHome();
     }

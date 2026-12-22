@@ -3,6 +3,7 @@
  * The rules that change this state live in game.ts (the Game class).
  */
 import type { Raider } from './raiders';
+import type { Quarry, Shot } from './hunting';
 import { hash2 } from './rng';
 import { World, generateWorld, WORLD_GEN } from './world';
 import { RATION_KCAL, StructureType } from './data';
@@ -212,6 +213,8 @@ export interface GameState {
   /** #89: pieces carved on long evenings, in the order finished, and the one under the knife. */
   carved?: string[];
   carving?: { piece: string; evenings: number } | null;
+  /** Hands-on hunting: the animal in front of you, till you shoot or it goes. */
+  quarry?: Quarry | null;
 }
 
 /** One recorded input. Positions are where the player stood. */
@@ -224,6 +227,8 @@ export type Input =
   | ['f', string, number, number]          // ate this food at x, y
   | ['d', number, number]                  // drank at x, y
   | ['m', number, number]                  // used the first-aid kit at x, y
+  | ['h', string, string, number, number]  // set out on the hunt with this id and label, to take the shot by hand, at x, y
+  | ['z', Shot | null, number, number]     // loosed at the animal (or let it go) at x, y
   | ['l', string, string]                  // left the challenge from outside (won, or the deadline)
   | ['v', number];                         // rules version: the one the run started on (first input), or an update it was carried across
 

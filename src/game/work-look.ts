@@ -6,7 +6,9 @@
 
 export const POSES = ['chop', 'saw', 'chip', 'cast', 'kneel', 'bend', 'lash'] as const;
 export type Pose = (typeof POSES)[number];
-export type WorkSound = 'axe' | 'hatchet' | 'saw' | 'ice' | 'sharpen' | 'knock' | 'cast' | 'log' | 'gather';
+export type WorkSound = 'axe' | 'hatchet' | 'saw' | 'ice' | 'sharpen' | 'knock' | 'cast' | 'log' | 'gather'
+  /** The 3D game's hunt: a bowstring let go, slingshot rubber, and an arrow or stone striking wood or ground, or an animal. */
+  | 'bowstring' | 'rubber' | 'strike' | 'hit';
 
 export interface Work {
   pose: Pose;

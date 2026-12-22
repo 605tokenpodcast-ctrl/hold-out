@@ -15,7 +15,7 @@ import type { Structure, Action } from './state';
  * check of the day rolls exactly what every other player's Nth does, so no drop spot sits on
  * luckier water: what you catch comes down to how often and how well you work for it.
  */
-const ANYWHERE = 65535;
+export const ANYWHERE = 65535;
 
 /** Base chance of a fish per rod session for the season. */
 export function fishRate(g: Game): number {
@@ -93,34 +93,41 @@ export function huntOdds(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow'
 export function hunt(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : 'sling', shown?: HuntOdds) {
   const odds = shown ?? g.huntOdds(weapon);
   const roll = g.shared('hunt', ANYWHERE);
-  if (roll() < odds.big) {
-    const moose = roll() < 0.25;
-    // In deep winter nothing spoils (#37), so all of it keeps if you pack it out before the wolves do.
-    const kcal = g.dressed(moose ? B.MOOSE_KCAL : B.DEER_KCAL);
-    const kind = moose ? 'moose' : 'deer';
-    const now = Math.min(B.CARRY_KCAL, kcal);
-    g.gainGame(kind, now);
-    keepBones(g, B.BONES_BIG_GAME);
-    g.s.carcass = { x: g.tx, y: g.ty, kcal: kcal - now, kind };
-    g.s.stats.gameCaught++;
-    g.morale(30);
-    g.lift(3 * 1440);
-    g.log(`You took down a ${kind}! You pack out ${num(now)} calories of meat. About ${num(kcal - now)} more are still on the carcass: come back for it before the scavengers do, and smoke or salt it fast.`, 'good');
-    g.event(`shot a ${kind}`);
-    g.onPublic?.(`took down a ${kind} on day ${g.day}`);
-    g.onStructures?.();
-    return;
-  }
-  if (roll() < odds.small) {
-    const winter = g.season >= 26;
-    const k = g.dressed(winter ? 450 + 200 * roll() : 350 + 200 * roll());
-    const bird = winter ? 'ptarmigan' : 'grouse';
-    g.gain('meat_raw', k);
-    g.s.stats.gameCaught++;
-    g.morale(5);
-    g.log(`Got a ${bird} (${k} cal).`, 'good');
-    g.event(`got a ${bird}`);
-  } else if (weapon === 'sling') {
+  if (roll() < odds.big) { takeBig(g, roll() < 0.25 ? 'moose' : 'deer'); return; }
+  if (roll() < odds.small) takeBird(g, roll); else huntedForNothing(g, weapon);
+}
+
+/** A deer or moose is down: what you can carry, and the rest left lying where you stand. */
+export function takeBig(g: Game, kind: 'deer' | 'moose') {
+  // In deep winter nothing spoils (#37), so all of it keeps if you pack it out before the wolves do.
+  const kcal = g.dressed(kind === 'moose' ? B.MOOSE_KCAL : B.DEER_KCAL);
+  const now = Math.min(B.CARRY_KCAL, kcal);
+  g.gainGame(kind, now);
+  keepBones(g, B.BONES_BIG_GAME);
+  g.s.carcass = { x: g.tx, y: g.ty, kcal: kcal - now, kind };
+  g.s.stats.gameCaught++;
+  g.morale(30);
+  g.lift(3 * 1440);
+  g.log(`You took down a ${kind}! You pack out ${num(now)} calories of meat. About ${num(kcal - now)} more are still on the carcass: come back for it before the scavengers do, and smoke or salt it fast.`, 'good');
+  g.event(`shot a ${kind}`);
+  g.onPublic?.(`took down a ${kind} on day ${g.day}`);
+  g.onStructures?.();
+}
+
+/** The bird the season has: grouse, or ptarmigan once they come down in winter. */
+export const birdOf = (g: Game) => (g.season >= 26 ? 'ptarmigan' : 'grouse');
+export function takeBird(g: Game, roll: Roll, bird = birdOf(g)) {
+  const k = g.dressed(bird === 'ptarmigan' ? 450 + 200 * roll() : 350 + 200 * roll());
+  g.gain('meat_raw', k);
+  g.s.stats.gameCaught++;
+  g.morale(5);
+  g.log(`Got a ${bird} (${k} cal).`, 'good');
+  g.event(`got a ${bird}`);
+}
+
+/** The usual end of a hunt: nothing. */
+export function huntedForNothing(g: Game, weapon: 'bow' | 'sling') {
+  if (weapon === 'sling') {
     // #112: a quick hour near camp, no great hopes: a miss costs the hour, not your spirits.
     g.log('An hour with the slingshot and nothing to show for it.');
   } else {

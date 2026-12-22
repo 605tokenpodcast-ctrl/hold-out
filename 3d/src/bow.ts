@@ -1,0 +1,110 @@
+/**
+ * What you see of yourself when an animal is in front of you: your own sleeves and gloves, and the bow or
+ * the slingshot. It hangs in front of the camera (x right, y up, -z ahead) and bends as you draw.
+ */
+import * as THREE from 'three';
+import type { Weapon } from '../../src/sim/hunting';
+import { Build, clamp, dispose, ease, hide, mix } from './kit';
+
+type V = [number, number, number];
+const V3 = THREE.Vector3, COAT = '#742a21', CUFF = '#43201b', GLOVE = '#3a2c20';
+/** It's modelled for a view this many degrees high; `pose` keeps it the same size on screen in any other. */
+const MADE_FOR = 55;
+const tube = (p: V[], r: number, n = 20, sides = 7) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p.map((q) => new V3(...q))), n, r, sides);
+/** A thin line between two places, set anew each frame. */
+class Cord {
+  readonly mesh: THREE.Mesh;
+  constructor(mat: THREE.Material, r: number, private flat = 1) { this.mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1, 6).translate(0, 0.5, 0), mat); this.mesh.frustumCulled = false; }
+  private d = new V3();
+  span(a: THREE.Vector3, b: THREE.Vector3) { const d = this.d.copy(b).sub(a), l = d.length() || 1e-4; this.mesh.position.copy(a); this.mesh.quaternion.setFromUnitVectors(UP, d.divideScalar(l)); this.mesh.scale.set(1, l, this.flat); }
+}
+const UP = new V3(0, 1, 0), AHEAD = new V3(0, 0, -1);
+
+/** An arrow, its point ahead (-z) and its nock at the origin. */
+export function arrowShape(mat: THREE.Material, len = 0.74): THREE.Group {
+  const b = new Build().log(mat, [0, 0, 0], [0, 0, -len], 0.0036, '#8a7350', 0.0036, 7).add(mat, new THREE.ConeGeometry(0.011, 0.045, 4).rotateX(-Math.PI / 2).scale(1, 0.35, 1), '#9aa1a6', new THREE.Matrix4().makeTranslation(0, 0, -len - 0.018)).log(mat, [0, 0, 0.004], [0, 0, -0.012], 0.0048, '#d8d2c2', 0.0042, 6);
+  for (const [i, c] of ['#c9482e', '#e2ddce', '#e2ddce'].entries()) { const v = new THREE.Shape([new THREE.Vector2(0.003, -0.02), new THREE.Vector2(0.016, -0.026), new THREE.Vector2(0.013, -0.062), new THREE.Vector2(0.003, -0.095)]); const g = new THREE.ExtrudeGeometry(v, { depth: 0.0008, bevelEnabled: false }).rotateX(Math.PI / 2); b.add(mat, g, c, new THREE.Matrix4().makeRotationZ(i * 2.094 + Math.PI / 2)); }
+  return b.group(false, true);
+}
+/** A pebble for the slingshot. */
+export const stoneShape = (mat: THREE.Material, r = 0.008) => new Build().ball(mat, [0, 0, 0], [r, r * 0.85, r * 0.95], '#7d7f80', [0, 0, 0], 8, 0.08).group(false, true);
+
+/** A gloved fist closed round something upright through the origin, its forearm running back (+z) into the sleeve. `side` 1: the right hand. */
+function fist(mat: THREE.Material, side: 1 | -1): THREE.Group {
+  const b = new Build(), x = (n: number) => n * side;
+  // The back of the hand and the wrist, then the sleeve with its cuff.
+  b.skin(mat, [{ y: -0.004, z: -0.012, w: 0.02, d: 0.036, c: GLOVE }, { y: -0.004, z: 0.012, w: 0.027, d: 0.044, c: GLOVE }, { y: -0.004, z: 0.045, w: 0.029, d: 0.043, c: GLOVE }, { y: -0.006, z: 0.08, w: 0.028, d: 0.034, c: GLOVE }, { y: -0.007, z: 0.115, w: 0.031, d: 0.035, c: '#33261b' }], { sides: 18, steps: 4 }, [x(0.031), 0, 0]);
+  for (let i = 0; i < 4; i++) {
+    const y = 0.03 - i * 0.0215, k = [0.96, 1.04, 1, 0.86][i], r = [0.0112, 0.0118, 0.0112, 0.0102][i];
+    b.add(mat, tube([[x(0.036), y, 0.006], [x(0.034), y, -0.018 * k], [x(0.016), y, -0.034 * k], [x(-0.008), y - 0.001, -0.034 * k], [x(-0.024), y - 0.002, -0.019 * k], [x(-0.022), y - 0.002, 0.002]], r, 16, 9), GLOVE).ball(mat, [x(-0.022), y - 0.002, 0.002], [r, r, r], GLOVE, [0, 0, 0], 9).ball(mat, [x(0.034), y, -0.014 * k], [r * 1.18, r * 1.1, r * 1.25], '#413224', [0, 0, 0], 9);
+  }
+  b.add(mat, tube([[x(0.022), 0.03, 0.034], [x(0.004), 0.043, 0.022], [x(-0.014), 0.045, 0.004], [x(-0.022), 0.042, -0.014]], 0.0125, 12, 9), GLOVE).ball(mat, [x(-0.022), 0.042, -0.014], [0.0125, 0.0125, 0.0125], GLOVE, [0, 0, 0], 9);
+  const folds = (a: number, t: number) => 1 + 0.035 * Math.sin(t * 34 + Math.sin(a) * 1.6) + 0.02 * Math.sin(t * 61 + a * 2);
+  b.skin(mat, [{ y: -0.008, z: 0.1, w: 0.038, d: 0.041, c: CUFF }, { y: -0.008, z: 0.108, w: 0.044, d: 0.047, c: CUFF }, { y: -0.009, z: 0.135, w: 0.045, d: 0.048, c: CUFF }, { y: -0.009, z: 0.142, w: 0.045, d: 0.048, c: COAT }], { sides: 20, steps: 3 }, [x(0.031), 0, 0]);
+  b.skin(mat, [{ y: -0.009, z: 0.138, w: 0.043, d: 0.046, c: COAT }, { y: -0.01, z: 0.18, w: 0.045, d: 0.048, c: COAT }, { y: -0.012, z: 0.25, w: 0.049, d: 0.051, c: COAT }, { y: -0.012, z: 0.32, w: 0.052, d: 0.054, c: COAT }, { y: -0.012, z: 0.4, w: 0.054, d: 0.056, c: COAT }], { sides: 22, steps: 9, shape: folds }, [x(0.031), 0, 0]);
+  return b.group(false, true);
+}
+
+export class Hands {
+  readonly root = new THREE.Group();
+  private tilt = new THREE.Group(); private weapon = new THREE.Group();
+  private left: THREE.Group; private right: THREE.Group;
+  private limbs: THREE.Group[] = []; private cords: Cord[]; private load: THREE.Group; private pouch: THREE.Mesh | null = null;
+  private skin = hide('hands', [420, 420, 420], 0.3, 0.22, 0.7); private plain = new THREE.MeshLambertMaterial({ vertexColors: true }); private line: THREE.Material;
+  private a = new V3(); private b = new V3(); private n = new V3(); private at = new V3();
+
+  constructor(private kind: Weapon) {
+    const bow = kind === 'bow', M = this.plain;
+    this.line = new THREE.MeshLambertMaterial({ color: bow ? '#d9d2bd' : '#b98b45' });
+    if (bow) {
+      // A plain wooden recurve: a handle with a shelf for the arrow, and two limbs that bend at it.
+      this.weapon.add(new Build().skin(M, [{ y: -0.2, z: -0.004, w: 0.017, d: 0.009, c: '#4a2c17' }, { y: -0.1, z: 0.004, w: 0.016, d: 0.018, c: '#5b371d' }, { y: -0.045, z: 0, w: 0.0145, d: 0.019, c: '#2a1c12' }, { y: 0.03, z: 0, w: 0.0145, d: 0.019, c: '#2a1c12' }, { y: 0.05, z: 0.002, w: 0.019, d: 0.021, c: '#5b371d' }, { y: 0.068, z: 0, w: 0.0125, d: 0.017, c: '#6a4325' }, { y: 0.13, z: 0, w: 0.013, d: 0.017, c: '#5b371d' }, { y: 0.2, z: -0.004, w: 0.017, d: 0.009, c: '#4a2c17' }], { sides: 14, steps: 5 }).group(false, true));
+      for (const up of [1, -1]) {
+        const g = new THREE.Group(); g.position.y = up * 0.17;
+        g.add(new Build().skin(M, [{ y: 0, z: -0.004, w: 0.018, d: 0.0075, c: '#7a4d2a' }, { y: up * 0.14, z: 0.012, w: 0.0165, d: 0.006, c: '#8a5b32' }, { y: up * 0.32, z: 0.075, w: 0.0135, d: 0.0055, c: '#8a5b32' }, { y: up * 0.46, z: 0.125, w: 0.0105, d: 0.005, c: '#7a4d2a' }, { y: up * 0.55, z: 0.12, w: 0.0075, d: 0.005, c: '#2a1c12' }], { sides: 10, steps: 6 }).group(false, true));
+        this.weapon.add(g); this.limbs.push(g);
+      }
+      this.load = arrowShape(M);
+    } else {
+      // A forked stick, two strips of rubber and a scrap of hide.
+      const f = new Build().log(M, [0, -0.12, 0], [0, 0.045, 0], 0.0125, '#7b5a37', 0.0115, 9);
+      for (const x of [-1, 1]) f.add(M, tube([[0, 0.03, 0], [x * 0.024, 0.062, 0], [x * 0.036, 0.1, 0], [x * 0.039, 0.135, 0]], 0.0092, 14, 8), '#86643f').ball(M, [x * 0.039, 0.135, 0], [0.0092, 0.006, 0.0092], '#c7ab7c', [0, 0, 0], 8).add(M, new THREE.TorusGeometry(0.0098, 0.0022, 5, 12).rotateX(Math.PI / 2), '#2b2622', new THREE.Matrix4().makeTranslation(x * 0.039, 0.118, 0));
+      this.weapon.add(f.group(false, true));
+      this.pouch = new THREE.Mesh(new Build().ball(this.skin, [0, 0, 0], [0.011, 0.012, 0.006], '#5a3f28', [0, 0, 0], 8).geo(this.skin), this.skin);
+      this.load = stoneShape(M);
+    }
+    const r = bow ? 0.0014 : 0.0022;
+    this.cords = [new Cord(this.line, r, bow ? 1 : 2.2), new Cord(this.line, r, bow ? 1 : 2.2)];
+    this.left = fist(this.skin, -1); this.right = fist(this.skin, 1);
+    this.tilt.add(this.weapon, this.left, this.right, this.load, ...this.cords.map((c) => c.mesh)); if (this.pouch) this.tilt.add(this.pouch);
+    this.root.add(this.tilt);
+    this.root.traverse((o) => { o.frustumCulled = false; });
+  }
+
+  /** `pull` 0..1 how far it's drawn, `up` 0..1 raised to aim or held low, `kick` 1..0 just after letting go; `wx`, `wy`: how far your hands have wandered (radians); `t` seconds. */
+  pose(cam: THREE.PerspectiveCamera, s: { pull: number; up: number; kick: number; loaded: number; wx: number; wy: number; t: number }) {
+    const bow = this.kind === 'bow', wide = cam.aspect > 1, up = ease(0, 1, s.up), p = s.pull;
+    this.root.position.copy(cam.position); this.root.quaternion.copy(cam.quaternion);
+    const k = Math.tan(cam.fov * Math.PI / 360) / Math.tan(MADE_FOR * Math.PI / 360); this.root.scale.set(k, k, 1);
+    const hush = Math.sin(s.t * 1.5) * 0.004 * (1 - 0.7 * p);
+    // Held low across you; raised, it stands just right of what you look at, its top leaning away.
+    this.tilt.position.set(mix(wide ? 0.1 : 0.03, 0.055, up) + s.wx * 0.5, mix(-0.36, bow ? -0.2 : -0.215, up) + hush + s.wy * 0.5, mix(-0.5, -0.62, up) + s.kick * 0.02);
+    this.tilt.rotation.set(mix(-0.35, 0, up) - s.kick * 0.05, mix(0.35, 0, up), mix(-0.95, bow ? -0.3 : -0.12, up));
+    const rest = bow ? 0.14 : 0.035, back = bow ? 0.47 : 0.4, n = this.n;
+    // The nocking point: on the string, straight behind the shelf, drawn back to your cheek.
+    const twang = s.kick > 0 ? Math.sin(s.kick * 40) * 0.012 * s.kick : 0;
+    n.set(bow ? -0.006 * (1 - p) : 0.0, bow ? 0.056 : mix(0.1, 0.07, p), rest + (back - rest) * p + twang);
+    if (bow) {
+      this.limbs.forEach((g, i) => { const u = i ? -1 : 1; g.rotation.x = u * (0.02 + 0.3 * p); this.at.set(0, u * 0.548, 0.12).applyEuler(g.rotation).add(g.position); (i ? this.b : this.a).copy(this.at); });
+    } else { this.a.set(-0.039, 0.12, 0); this.b.set(0.039, 0.12, 0); if (p < 0.02 && !s.loaded) n.set(0, 0.06, 0.02); }
+    this.cords[0].span(this.a, n); this.cords[1].span(this.b, n);
+    if (this.pouch) this.pouch.position.copy(n);
+    this.load.visible = s.loaded > 0.5; this.load.position.copy(n);
+    if (bow) { this.at.set(-0.018, 0.07, 0).sub(n).normalize(); this.load.quaternion.setFromUnitVectors(AHEAD, this.at); }
+    // Left hand on the handle, right hand at the string with the nock between its fingers.
+    this.left.position.set(0, bow ? -0.008 : -0.05, 0); this.left.rotation.set(mix(0.7, 0.62, up), mix(-0.15, bow ? -0.5 : -0.4, up), 0.05);
+    const off = clamp(1 - s.loaded * 2) * 0.22 + s.kick * 0.05;
+    this.right.position.set(n.x + 0.012 + off * 0.5, n.y - 0.012 - off, n.z + 0.022 + off * 0.3); this.right.rotation.set(0.45, mix(0.6, 0.35, p), bow ? 0.25 : 0.9);
+  }
+  dispose() { this.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); }); dispose(this.root); this.skin.dispose(); this.plain.dispose(); this.line.dispose(); }
+}

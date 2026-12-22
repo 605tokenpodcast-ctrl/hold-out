@@ -1,7 +1,9 @@
 /** The shared interface with this game's name and controls on it. */
 import { Ui } from '../../src/ui/ui';
+import { music } from './music';
 import { loadPhotos, photosReady } from './photos';
 import { cam } from './view3d';
+import { range, rangeButton } from './range';
 
 /** The shared screens' words for walking about in 2D, and what they say here. */
 const WORDS: [selector: string, from: RegExp, to: string][] = [
@@ -19,7 +21,28 @@ export class Ui3D extends Ui {
   }
   private reword(root: HTMLElement) {
     for (const [sel, from, to] of WORDS) for (const e of root.querySelectorAll(sel)) if (from.test(e.innerHTML)) e.innerHTML = e.innerHTML.replace(from, to);
+    const vols = root.querySelector('#panel .vols');
+    if (vols && !vols.querySelector('[data-music]')) this.musicVolume(vols);
   }
+  readonly music = music;
+  /** The music's own volume, under the shared three. */
+  private musicVolume(vols: Element) {
+    const row = document.createElement('label'); row.className = 'vol';
+    row.innerHTML = `<span>Music</span><input type="range" min="0" max="100" step="5" value="${Math.round(music.volume * 100)}" data-music aria-label="Music">`;
+    const i = row.querySelector('input')!;
+    i.addEventListener('input', () => music.setVolume(Number(i.value) / 100));
+    i.addEventListener('keydown', (e) => e.stopPropagation()); // arrow keys move the slider, not you
+    vols.append(row);
+  }
+  showEnd() { super.showEnd(); if (this.game?.s.exit) music.end(this.game); }
+
+  /** The preview page's practice hunts: a run of theirs isn't kept. */
+  private practising = false;
+  showTitle() {
+    super.showTitle();
+    if (import.meta.env.MODE === 'artifact') rangeButton(document.getElementById('app')!, () => { this.practising = true; void range(this, (s) => this.start(s)); });
+  }
+  save() { if (!this.practising) super.save(); }
 
   /** A run starts once the forest's pictures are in: nearly always already, as they load behind the title screen. */
   start(...run: Parameters<Ui['start']>) {

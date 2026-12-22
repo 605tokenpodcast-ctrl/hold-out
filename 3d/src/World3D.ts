@@ -43,7 +43,9 @@ import { DETAIL, freeModels } from './models';
 import { Sky } from './sky';
 import { Camp } from './camp';
 import { Animals, facing } from './animals';
-import { FUR } from './beasts';
+import { FUR, beastsReady } from './beasts';
+import { Stalk, findPlace } from './stalk';
+import { handsOn } from '../../src/sim/hunting';
 import { Person, strideRate, type PersonState } from './people';
 import { Marks, PUFF, Puffs } from './fx';
 import { handWork } from './handwork';
@@ -89,6 +91,8 @@ export default class World3D implements World {
   inside: Structure | null = null;
   walking = false;
   private busy = false;
+  /** An animal in front of you, till you've shot or it's gone; the clock stands still for it. */
+  stalk: Stalk | null = null;
   private work: { w: Work; t0: number; last: number; edge: number; tool?: string; at: Pt | null } | null = null;
   private lying = false;
   private goal: Goal | null = null;
@@ -161,11 +165,13 @@ export default class World3D implements World {
     // A run that's already over shows where you ended, turning slowly.
     this.place();
     this.cam.y = this.me.y;
+    // The game was closed on an animal: it didn't wait.
+    if (g.s.quarry && !this.ui.touring) { g.loose(null); this.ui.save(); }
   }
 
   resize(w: number, h: number) {
     this.camera.aspect = w / h;
-    this.camera.fov = w < h ? 68 : 56;
+    this.camera.near = 0.12; this.camera.fov = w < h ? 68 : 56; // a hunt sets its own, each frame
     const dpr = this.renderer.getPixelRatio();
     const px = h * dpr / (2 * Math.tan(this.camera.fov * Math.PI / 360));
     this.sky?.setSize(h, dpr, px);
@@ -199,7 +205,7 @@ export default class World3D implements World {
     for (const t of this.timers) window.clearTimeout(t);
     this.timers.clear();
     this.unbind?.();
-    this.visitDrone?.stop(); this.decoy?.drone?.stop();
+    this.visitDrone?.stop(); this.decoy?.drone?.stop(); this.stalk?.dispose(); this.stalk = null; this.unhunt?.();
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
     this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.rides.stop(); this.high.stop();
     this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose();
@@ -218,7 +224,7 @@ export default class World3D implements World {
     for (const o of g.objIndex.get(g.idx(x, y)) ?? []) if (isTree(o.type) && g.amountOf(o) > 0 && !this.plants.hidden.has(o.id)) { const sp = this.plants.spots.get(o.id)!; return { x: sp.x, z: sp.z, h: sp.s * (o.type === 'spruce' ? 8.6 : o.type === 'birch' ? 7.6 : 6) }; }
     return null;
   }
-  private place() { const s = this.g.s; this.me.set(s.x * S, this.floor(s.x, s.y), s.y * S); }
+  private place() { const s = this.stalk?.place ?? this.g.s; this.me.set(s.x * S, this.floor(s.x, s.y), s.y * S); }
 
   /** Paths you've packed, slush under the snow, and ground worn bare round your camp. */
   private marksKey = '';
@@ -533,16 +539,51 @@ export default class World3D implements World {
     if (a.id === 'smoke') { const n = (k: string) => g.count(k); this.camp.smoking = { fish: n('fish_raw') + n('fish_cooked'), meat: n('meat_raw') + n('meat_cooked') }; this.camp.refresh(); }
     if (steams(a.id)) { if (this.room) this.room.steaming = true; else this.camp.steaming = true; }
     this.work = w ? { w, t0: performance.now(), last: -1, edge: g.s.gear.edge, tool, at } : null;
-    this.later(real, () => {
-      this.work = null; this.camp.smoking = null; this.camp.steaming = false; if (this.room) this.room.steaming = false; this.lying = false;
-      const had = tree ? g.amountOf(tree) : 0;
-      a.run();
-      if (tree && had > 0 && g.amountOf(tree) <= 0) { this.plants.fell(tree, this.me.x, this.me.z); sound.fall({ x: tree.x + 0.5, y: tree.y + 0.5 }); }
+    const hunt = handsOn(a.id) && beastsReady();
+    if (hunt) this.later(real - 260, () => { this.cam.fadeTo = 0; }); // hours in the woods, and not here
+    const finish = () => {
       this.plants.touch(); this.camp.refresh();
       this.cam.fadeTo = 1; this.busy = false;
       this.ui.hideProgress(); this.ui.save(); this.ui.refresh(); this.room?.refresh();
       after?.();
+    };
+    this.later(real, () => {
+      this.work = null; this.camp.smoking = null; this.camp.steaming = false; if (this.room) this.room.steaming = false; this.lying = false;
+      const had = tree ? g.amountOf(tree) : 0;
+      if (hunt) { g.stalk(a); if (g.s.quarry && !g.s.exit) { this.ui.save(); this.meet(finish); return; } } else a.run();
+      if (tree && had > 0 && g.amountOf(tree) <= 0) { this.plants.fell(tree, this.me.x, this.me.z); sound.fall({ x: tree.x + 0.5, y: tree.y + 0.5 }); }
+      finish();
     });
+  }
+  private unhunt: (() => void) | null = null;
+  /** The preview page's practice hunts (range.ts): straight to the animal that's been put in front of you. */
+  trial(after: () => void) { this.introDue = false; this.busy = true; this.meet(() => { this.stalk = null; this.cam.fadeTo = 1; after(); }); }
+  /** An animal has shown: you see it through your own eyes, somewhere in the woods round about, and the shot is yours. */
+  private meet(finish: () => void) {
+    const g = this.g, hud = this.renderer.domElement.closest('.hud') as HTMLElement, keep = { yaw: this.cam.yaw, hidden: this.plants.hidden, clear: this.plants.clear };
+    this.ui.hideProgress(); this.leaveShelter(); this.cancelGoal(); this.touches.clear(); this.keys.clear(); this.push = { x: 0, y: 0 };
+    const place = findPlace(g, g.s.quarry!, this.plants.spots.values(), (x, y) => Math.max(0, this.floor(x, y)), Math.random);
+    const over = (shot: Parameters<Game['loose']>[0]) => {
+      if (!this.unhunt) return;
+      this.unhunt(); this.unhunt = null;
+      this.stalk?.dispose(); this.stalk = null;
+      this.plants.hidden = keep.hidden; this.plants.clear = keep.clear; this.cam.yaw = keep.yaw; this.yaw = -keep.yaw; this.cam.fade = 0;
+      this.resize(window.innerWidth, window.innerHeight); this.place(); this.cam.y = this.me.y;
+      g.loose(shot);
+      finish();
+    };
+    // A shot that's away stands, even if you put the phone down before you see it land.
+    const hide = () => { if (document.hidden && this.stalk?.shot) over(this.stalk.shot); };
+    document.addEventListener('visibilitychange', hide); window.addEventListener('pagehide', hide);
+    this.unhunt = () => { document.removeEventListener('visibilitychange', hide); window.removeEventListener('pagehide', hide); hud.classList.remove('stalking'); };
+    this.stalk = new Stalk(g, g.s.quarry!, place, {
+      floor: (x, y) => Math.max(0, this.floor(x, y)), puffs: this.puffs,
+      again: (shot) => (g.loose(shot) === 'again' ? g.s.quarry ?? null : null),
+      done: (shot) => { this.cam.fadeTo = 0; this.later(shot || this.cam.fade < 0.5 ? 420 : 700, () => over(shot)); },
+    }, hud, !!this.ui.cues?.reducedMotion);
+    hud.classList.add('stalking');
+    this.plants.hidden = new Set([...keep.hidden, ...place.hidden]); this.plants.clear = [...keep.clear, ...place.short]; this.plants.touch();
+    this.scene.add(this.stalk.group); this.cam.yaw = place.yaw; this.yaw = -place.yaw; this.cam.fade = 0; this.cam.fadeTo = 1;
   }
   /** Where the thing you're working on really stands (tiles), to turn to it. */
   private workSpot(a: Action): Pt {
@@ -683,6 +724,7 @@ export default class World3D implements World {
     (this.ui as Ui & { compass?: () => void }).compass?.();
     this.radioCall(free);
     this.figure(real);
+    if (this.stalk) { if (this.cam.fade > 0.6) this.stalk.start(); this.stalk.update(dt); }
     this.draw(real);
   }
 
@@ -793,7 +835,7 @@ export default class World3D implements World {
     this.place();
     const feel = cf ? conditionMix(cf.now) : null;
     let dip = 0;
-    if (feel?.dry) {
+    if (feel?.dry && !this.stalk) {
       if (this.now > this.thirst.next && !this.busy && !s.exit) { this.thirst = { next: this.now + (feel.dry[0] + Math.random() * (feel.dry[1] - feel.dry[0])) * 1000, at: this.now, rasp: feel.rasp }; sound.thirst(feel.rasp); }
       if (!still) dip = thirstDip(this.now - this.thirst.at, this.thirst.rasp, !this.walking && feel.rasp, this.now) * 0.03;
     } else this.thirst.next = Math.max(this.thirst.next, this.now + 15000);
@@ -810,7 +852,7 @@ export default class World3D implements World {
     this.you.update(dt, this.now, st);
     const air = this.room ? this.room.air : g.air, gap = breathGap(air, W ? 'work' : this.walking ? 'walk' : 'rest');
     this.breathIn -= dt;
-    if (gap !== null && this.breathIn <= 0 && !this.room) {
+    if (gap !== null && this.breathIn <= 0 && !this.room && !this.stalk) {
       this.breathIn = gap * (0.85 + Math.random() * 0.3);
       const b = breathLook(air), fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), c = mix(0.93, 0.3, this.sky.dark);
       for (let i = 0; i < 3; i++) this.puffs.add(this.me.x + fx * 0.2, this.me.y + 1.6, this.me.z + fz * 0.2, fx * (0.5 + Math.random() * 0.3) - breathDrift(windHere(g.climate.weather, this.exposure())) * 0.02, 0.12 + Math.random() * 0.1, fz * (0.5 + Math.random() * 0.3), b.life, 0.08, 0.3 + b.size * 0.035, b.alpha * 0.6, [c, c, c * 1.03], 0, PUFF.wisp);
@@ -834,10 +876,11 @@ export default class World3D implements World {
       return;
     }
     const open = this.exposure();
-    this.lookFrom(dt);
+    if (this.stalk) { this.stalk.camera(C, dt); this.you.root.visible = false; } else this.lookFrom(dt);
+    this.animals.group.visible = !this.stalk;
     this.sky.update(dt, this.me, C, open, this.plants.reach * S);
     const dark = this.sky.dark, wind = U.wind.value;
-    U.eye.value.copy(C.position); U.me.value.set(this.me.x, this.me.y + 1.1, this.me.z);
+    U.eye.value.copy(C.position); if (this.stalk) U.me.value.copy(C.position).addScaledVector(C.getWorldDirection(this.want), 0.4); else U.me.value.set(this.me.x, this.me.y + 1.1, this.me.z);
     const season = `${g.day}|${Math.floor(g.hour)}|${Math.round(g.season)}`;
     if (season !== this.seasonKey) {
       this.seasonKey = season; this.land.setSeason(g.season); this.setMarks();
@@ -929,6 +972,8 @@ export default class World3D implements World {
     });
     const on = ease(0.3, 0.55, dark) * (this.g.s.exit ? 0 : 1);
     this.you.lamp.getWorldPosition(this.lamp.position);
+    // Through your own eyes the beam starts past your hands, or it would blaze on them.
+    if (this.stalk) this.lamp.position.copy(this.camera.position).addScaledVector(this.camera.getWorldDirection(this.want), 1);
     this.lamp.intensity = on * 26;
     this.lamp.target.position.set(this.lamp.position.x - Math.sin(this.yaw) * 6, this.lamp.position.y - 1.5, this.lamp.position.z - Math.cos(this.yaw) * 6);
     const near = this.sky.near, hot = this.fires[0];

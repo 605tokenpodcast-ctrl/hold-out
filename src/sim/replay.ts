@@ -1,6 +1,7 @@
 import { Game } from './game';
 import { newGame, isTwist, type ExitKind, type GameState, type Input, type LogEntry, type Twist } from './state';
 import { KIT, kitSize } from './data';
+import { fair, handsOn } from './hunting';
 import { SERVED_UNTIL, SIM_VERSION, WILD_SINCE, TWIST_SINCE } from './version';
 
 export interface RunSetup {
@@ -99,6 +100,20 @@ export function replay(setup: RunSetup, inputs: readonly Input[], onLog?: (e: Lo
       case 'f': if (!here(inp[2], inp[3])) return fail('ate somewhere you never walked to'); at(inp[2], inp[3]); g.eat(inp[1]); break;
       case 'd': if (!here(inp[1], inp[2])) return fail('drank somewhere you never walked to'); at(inp[1], inp[2]); g.drink(); break;
       case 'm': if (!here(inp[1], inp[2])) return fail('treated somewhere you never walked to'); at(inp[1], inp[2]); g.treat(); break;
+      case 'h': {
+        if (!here(inp[3], inp[4])) return fail('hunted somewhere you never walked to');
+        at(inp[3], inp[4]);
+        const a = g.actionsHere().find((o) => o.id === inp[1] && o.label === inp[2]);
+        if (!a || a.disabled || !handsOn(a.id)) return fail(`hunt not available: ${inp[2]}`);
+        g.stalk(a);
+        break;
+      }
+      case 'z':
+        if (!here(inp[2], inp[3])) return fail('shot somewhere you never walked to');
+        if (!g.s.quarry) return fail('shot with no animal there');
+        if (!fair(inp[1])) return fail('a shot no bow could make');
+        at(inp[2], inp[3]); g.loose(inp[1]);
+        break;
       case 'l': g.leave(inp[1] as ExitKind, inp[2]); break;
       case 'v':
         // The first input says which rules the run started on; a later one marks an update it was carried across.
