@@ -41,7 +41,7 @@ export function scan(name: Scan, low = false): THREE.BufferGeometry {
 }
 /** What scans are drawn with; null when the shapes or their picture didn't come. */
 export function scanMat(tex: Textures, key: string, fade?: [number, number]): THREE.MeshLambertMaterial | null {
-  return tex.scans && things.size ? patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.scans }), { key: `scan-${key}`, snow: key !== 'in', cut: true, fade }) : null;
+  return tex.scans && things.size ? patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.scans }), { key: `scan-${key}`, snow: key !== 'in', cut: true, fade, shine: { wet: key === 'in' ? 0 : 0.75, grain: 0.007 } }) : null;
 }
 
 /** How many scanned rocks there are, and how high each stands for its width. */
@@ -55,7 +55,7 @@ export function rock(i: number): THREE.BufferGeometry {
 }
 /** Rock: the photo of stone from three sides, with moss creeping up it out in the woods. */
 export function rockMat(tex: Textures, key: string, moss: boolean): THREE.MeshLambertMaterial {
-  return patch(new THREE.MeshLambertMaterial({ vertexColors: true }), { key, snow: true, cut: true, uniforms: { uStone: { value: tex.stone } }, pars: 'uniform sampler2D uStone;', color: `{
+  return patch(new THREE.MeshLambertMaterial({ vertexColors: true }), { key, snow: true, cut: true, shine: { wet: moss || key === 'c-rock' ? 1 : 0, grain: 0.013 }, uniforms: { uStone: { value: tex.stone } }, pars: 'uniform sampler2D uStone;', color: `{
         vec3 an = abs(normalize(vWN)); an /= an.x + an.y + an.z;
         vec3 t = texture2D(uStone, vWP.zy * 0.6).rgb * an.x + texture2D(uStone, vWP.xz * 0.6).rgb * an.y + texture2D(uStone, vWP.xy * 0.6).rgb * an.z;
         diffuseColor.rgb *= t * t * 4.6;

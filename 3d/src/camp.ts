@@ -55,7 +55,7 @@ export class CampMats {
   constructor(tex: Textures) {
     const lam = (o: THREE.MeshLambertMaterialParameters, key: string, snow = true, color?: string) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), { key, snow, cut: true, color });
     // Bark on and bark off are two strips of one picture, so all the wood in camp is one mesh. Snow only settles on what's nearly level.
-    const timber = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.timber }), { key: 'c-timber', snow: true, lie: [0.62, 1], hold: 0.9, cut: true });
+    const timber = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.timber }), { key: 'c-timber', snow: true, lie: [0.62, 1], hold: 0.9, cut: true, shine: { wet: 0.6, grain: 0.009 } });
     this.bark = { mat: timber, strip: TIMBER.bark, end: 0, ends: '#fff2dc' }; this.wood = { mat: timber, strip: TIMBER.wood, end: 1, ends: '#ffffff' };
     // Burning wood: charred, with the fire showing in its cracks.
     const char = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.timber }), { key: 'c-char', cut: true, glow: '{ float k = vnoise(vWP.xz * 34.0 + vWP.y * 21.0) * vnoise(vWP.zx * 11.0 + vWP.y * 9.0 + uTime * 0.35); outgoingLight += vec3(2.6, 0.55, 0.06) * smoothstep(0.34, 0.62, k); }' });
@@ -68,7 +68,7 @@ export class CampMats {
     const weave = 'diffuseColor.rgb *= (0.84 + 0.26 * vnoise(vWP.xz * 5.0 + vWP.y * 6.0)) * (0.94 + 0.12 * vnoise(vec2(vWP.x + vWP.z, vWP.y) * 90.0));';
     this.cloth = lam({ side: THREE.DoubleSide }, 'c-cloth', true, weave);
     // A pitched tarp: the same cloth, lifted off its poles by the wind and running with ripples. uv.x says how free each part is (0: tied down), and uv.y which way is out (1 or -1).
-    this.tarp = patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { key: 'c-tarp', snow: true, cut: true, color: weave, vmain: `if (uv.x > 0.0) {
+    this.tarp = patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { key: 'c-tarp', snow: true, cut: true, shine: { gloss: '0.16', wet: 0.9 }, color: weave, vmain: `if (uv.x > 0.0) {
       vec3 along = vec3(2.1, 0.9, 3.3); float ph = dot(position, along), gust = 0.65 + 0.35 * sin(uTime * 0.9 + sin(uTime * 0.37) * 2.0), k = uv.x * uWind * gust;
       transformed += normal * uv.y * k * (0.11 + 0.09 * sin(ph - uTime * 7.0) + 0.03 * sin(ph * 2.7 - uTime * 13.0));
       vec3 slope = uv.y * along * k * (0.09 * cos(ph - uTime * 7.0) + 0.08 * cos(ph * 2.7 - uTime * 13.0)); wnn = normalize(normal - (slope - normal * dot(slope, normal)));

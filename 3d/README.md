@@ -38,6 +38,8 @@ A new thing that stands or walks there says so in its own `footing()`. What hide
 its edge samples (`cut` in `kit.ts`, `U.soft`), so any picture it's drawn into has to be multisampled, or it falls back to dots.
 `glow.ts` lays the halo round fires, embers, northern lights and a low sun over the finished picture, on the first three pace
 steps only and never by day. It is not for showing how the survivor is doing.
+`shine` in a material's `patch()` gives it a gleam, wetness from rain (`dampNow` in `sky.ts`) and relief read from its own photo;
+all but the darkening is dropped from the fifth pace step down (`U.shine`).
 
 Whatever is built of wood is made of a `Grain` (`kit.ts`): a strip of `src/art/timber.webp`, bark or peeled, with rings on the
 sawn ends, so a whole camp's wood is one mesh. `CampMats.bark` and `.wood` go wherever `Build` takes a material.

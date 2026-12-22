@@ -31,6 +31,9 @@ export const U = {
   /** The most the haze ever hides, 0..1; and how thick the mist lies at the lake's level, per metre. */
   haze: { value: 1 },
   mist: { value: 0 },
+  /** How wet the open country is from rain, 0..1 (sky.ts); and 1 while surfaces show their gleam and grain (#170), 0 on devices short of time. */
+  damp: { value: 0 },
+  shine: { value: 1 },
   /** 1 while the cutaway is on (off for baked pictures and inside). */
   cut: { value: 1 },
   /** 1 when the screen is drawn with four samples a pixel, so things can thin out smoothly (set by the host); 0 thins them out in dots. */
@@ -80,6 +83,12 @@ export interface Patch {
   through?: number;
   /** The sky catches its edges, 0..1 (people and animals, so they stand out from the trees). */
   rim?: number;
+  /**
+   * How it takes the light (#170). `gloss`: code for its own gleam when dry, 0..1 (a file about 1, oiled leather 0.3); `metal`: code for how
+   * much of that gleam has its own colour; `wet`: how much rain shows on it, 0..1; `grain`: how deep its photo's light and dark are cut in, in
+   * metres, seen close to.
+   */
+  shine?: { gloss?: string; metal?: string; wet?: number; grain?: number };
   /** Extra code once `normal` (view space) is known. */
   bump?: string;
   /** Shrinks away with distance from you, over these metres, so small things don't pop in and out. */
@@ -99,7 +108,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   if (p.cut) { mat.alphaToCoverage = true; if (!mat.alphaTest) { WHOLE.add(mat); mat.addEventListener('dispose', () => WHOLE.delete(mat)); } }
   mat.customProgramCacheKey = () => p.key + (p.sway ?? 0) + (p.fade ?? '');
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uSkyC: U.sky, uHaze: U.haze, uMist: U.mist }, p.uniforms);
+    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uSkyC: U.sky, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine }, p.uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform vec3 uMe;' + (p.vpars ?? ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -126,7 +135,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform float uCut, uSoft; uniform vec3 uSunD, uSunC, uGlow, uSkyC; uniform float uGlowK, uHaze, uMist;
+        varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform float uCut, uSoft; uniform vec3 uSunD, uSunC, uGlow, uSkyC; uniform float uGlowK, uHaze, uMist, uRained, uSheen; float gGloss = 0.0, gGrain = 0.0, gMetal = 0.0;
         float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
         float dither(vec2 p) { return fract(52.9829189 * fract(dot(floor(p), vec2(0.06711056, 0.00583715)))); }
@@ -152,12 +161,33 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.97), up * smoothstep(0.25, 0.75, uSnow) * ${(0.95 * (p.hold ?? 1)).toFixed(3)});
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * ${(0.55 * (p.hold ?? 1)).toFixed(3)});
         }` : ''}
-        ${p.color ?? ''}`);
+        ${p.color ?? ''}
+        ${p.through ? 'diffuseColor.rgb *= 1.0 - 0.25 * uRained;' : ''}
+        ${p.shine ? `{
+          ${p.shine.grain ? 'gGrain = dot(diffuseColor.rgb, vec3(0.33)); gGrain = gGrain / (gGrain + 0.12);' : ''}
+          ${p.shine.gloss ? `gGloss = clamp(${p.shine.gloss}, 0.0, 1.0);` : ''} ${p.shine.metal ? `gMetal = ${p.shine.metal};` : ''}
+          ${p.shine.wet ? `// Rain darkens it and fills its pores, most on the faces it falls on.
+          float damp = uRained * ${p.shine.wet.toFixed(2)} * smoothstep(-0.5, 0.4, normalize(vWN).y) * smoothstep(0.55, 0.3, uSnow);
+          diffuseColor.rgb *= 1.0 - 0.55 * damp; gGloss = max(gGloss, damp * 0.75);` : ''}
+        }` : ''}`);
+    if (p.shine?.grain) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      if (uSheen > 0.5) {
+        vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
+        float deep = ${p.shine.grain.toFixed(4)} * (1.0 - smoothstep(3.0, 9.0, length(vViewPosition))) * faceDirection;
+        normal = normalize(abs(det) * normal - sign(det) * deep * (dFdx(gGrain) * r1 + dFdy(gGrain) * r2));
+      }`);
     if (p.soft) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
     }
     if (p.bump) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${p.bump}`);
     const lit = [
+      // The sky at a slant, and the sun if it's not in the shade: tight on what's smooth, wide and faint on what's rough.
+      p.shine ? `if (uSheen > 0.5 && gGloss > 0.02) {
+        vec3 to = normalize(uEye - vWP), n = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float f = 1.0 - max(0.0, dot(n, to)); f *= f; f *= f;
+        float up = smoothstep(-0.25, 0.5, reflect(-to, n).y), sunny = smoothstep(0.0, 0.06, dot(reflectedLight.directDiffuse, vec3(0.33)));
+        vec3 gleam = uSkyC * up * (mix(0.015, 0.5, gMetal) + 0.3 * f) + uSunC * sunny * gGloss * pow(max(0.0, dot(n, normalize(to + uSunD))), mix(10.0, 90.0, gGloss)) + reflectedLight.directDiffuse * gMetal * 0.6;
+        outgoingLight = mix(outgoingLight, outgoingLight * 0.55, gMetal * gGloss) + gleam * gGloss * mix(vec3(1.0), max(diffuseColor.rgb * 2.2, 0.4), gMetal);
+      }` : '',
       p.through ? `outgoingLight += diffuseColor.rgb * uSunC * pow(max(dot(normalize(vWP - uEye), uSunD), 0.0), 3.0) * ${p.through.toFixed(3)};` : '',
       p.rim ? `{ float e = 1.0 - abs(dot(normalize(vWN), normalize(uEye - vWP))); outgoingLight += uSkyC * (0.15 + diffuseColor.rgb) * e * e * e * ${(p.rim * 0.45).toFixed(3)}; }` : '',
     ].join('');
@@ -193,6 +223,9 @@ const grained = (m: Stuff): m is Grain => 'strip' in m;
 const from = (a: V, k: number) => { const n = Math.sin(a[0] * 12.9 + a[1] * 78.2 + a[2] * 37.7 + k * 9.1) * 43758.5; return n - Math.floor(n); };
 type V = [number, number, number];
 const v3 = (a: V) => new THREE.Vector3(...a);
+
+/** Steel among painted colours: grey, and lighter than rubber. */
+export const STEEL = 'smoothstep(0.35, 0.12, 1.0 - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)) / max(max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), 0.001)) * smoothstep(0.014, 0.05, diffuseColor.g)';
 
 /** Collects shapes by material and merges them, colours and all, into one mesh each. */
 export class Build {

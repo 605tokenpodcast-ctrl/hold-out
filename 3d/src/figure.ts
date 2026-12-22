@@ -121,7 +121,8 @@ export interface Wear { frost: { value: number }; wet: { value: number }; thin: 
 
 function cloth(w: Wear): THREE.MeshLambertMaterial {
   return patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
-    key: 'figure', rim: 0.9, uniforms: { uFrostK: w.frost, uWet: w.wet, uThin: w.thin, uMitt: w.mitt, uWeave: { value: fabric() } },
+    // Boots and mitts have a leather's gleam, and soaked cloth a dull one.
+    key: 'figure', rim: 0.9, shine: { gloss: 'vWeave.w * 0.34 + uWet * vStuff.y * 0.4' }, uniforms: { uFrostK: w.frost, uWet: w.wet, uThin: w.thin, uMitt: w.mitt, uWeave: { value: fabric() } },
     vpars: 'attribute vec4 aWeave; attribute vec4 aStuff; uniform float uThin; varying vec3 vOP; varying vec3 vON; varying vec4 vWeave; varying vec4 vStuff;',
     // Worked out after the joints have moved it, since the light, haze and frost need where it really is.
     vmain: `transformed -= normal * aStuff.z * uThin * 0.011;

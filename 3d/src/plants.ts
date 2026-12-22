@@ -86,8 +86,8 @@ export class Plants {
     // #139: with the screen's multisampling, a card's cut-out edge is smoothed by coverage instead of stair-stepping.
     const card = { alphaTest: 0.42, side: THREE.DoubleSide, alphaToCoverage: true };
     this.mats = {
-      bark: lam({ map: tex.bark }, { key: 'bark', sway: 0.0026, snow: true, cut: true, ...FOOT }),
-      birch: lam({ map: tex.birch }, { key: 'birch', sway: 0.0034, cut: true, ...FOOT }),
+      bark: lam({ map: tex.bark }, { key: 'bark', sway: 0.0026, snow: true, cut: true, shine: { wet: 0.7, grain: 0.02 }, ...FOOT }),
+      birch: lam({ map: tex.birch }, { key: 'birch', sway: 0.0034, cut: true, shine: { wet: 0.5 }, ...FOOT }),
       // #137: snow lies on the tops of boughs you look down on, in clumps; undersides and the inner crown stay dark green.
       bough: lam({ map: tex.bough, ...card }, { key: 'bough', wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, color: BOUGH_SNOW }),
       leaves: lam({ map: tex.leaves, ...card }, { key: 'leaves', wide: true, sway: 0.0042, cut: true, soft: true, through: 1.6 }),
