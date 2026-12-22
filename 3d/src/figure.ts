@@ -8,6 +8,7 @@ import file from './art/figure.bin?url';
 import rig from './art/figure.json';
 import { patch, type Build } from './kit';
 import { loadLods } from './lods';
+import { DETAIL, JOINTED, groupShape, model as built, picture, ranged, seat } from './models';
 import { packed } from './packed';
 import { fabric } from './paint';
 
@@ -127,11 +128,7 @@ function cloth(w: Wear): THREE.MeshLambertMaterial {
     // Worked out after the joints have moved it, since the light, haze and frost need where it really is.
     vmain: `transformed -= normal * aStuff.z * uThin * 0.011;
       vOP = position; vON = normal; vWeave = aWeave; vStuff = aStuff;
-      #ifdef USE_SKINNING
-        wpp = bindMatrix * vec4(transformed, 1.0);
-        wpp = bindMatrixInverse * (boneMatX * wpp * skinWeight.x + boneMatY * wpp * skinWeight.y + boneMatZ * wpp * skinWeight.z + boneMatW * wpp * skinWeight.w);
-        wnn = objectNormal;
-      #endif`,
+      ${JOINTED}`,
     pars: `varying vec3 vOP; varying vec3 vON; varying vec4 vWeave; varying vec4 vStuff; uniform float uFrostK, uWet, uMitt; uniform sampler2D uWeave; float weaveH = 0.0;`,
     color: `{ float near = 1.0 - smoothstep(6.0, 14.0, distance(vWP, uEye));
       vec3 w = pow(abs(normalize(vON)), vec3(4.0)); w /= w.x + w.y + w.z;
@@ -152,14 +149,98 @@ function cloth(w: Wear): THREE.MeshLambertMaterial {
   });
 }
 
-export interface Body { mesh: THREE.SkinnedMesh; bones: THREE.Bone[]; mat: THREE.MeshLambertMaterial; wear: Wear }
+// ---------- The one built in Blender (models.ts) ----------
+
+/** What each part of it does in the weather, how it gleams (leather 0.34, metal more), and its dye on a medic: a colour, and how light the part's own is. */
+const MADE: Record<string, { frost?: number; wet?: number; thin?: number; mitt?: boolean; gloss?: number; medic?: [string, number] }> = {
+  coat: { frost: 0.55, wet: 1, thin: 1, medic: ['#c2560f', 0.105] }, hood: { frost: 0.55, wet: 1, medic: ['#c2560f', 0.08] }, trousers: { frost: 0.15, wet: 1, thin: 0.7, medic: ['#1c2531', 0.07] },
+  boot: { wet: 0.5, gloss: 0.34, medic: ['#2a241f', 0.034] }, sole: { medic: ['#15120f', 0.012] }, sock: { frost: 0.4, medic: ['#6f6656', 0.17] }, laces: { medic: ['#a08a5e', 0.35] }, glove: { mitt: true, gloss: 0.24, medic: ['#1b1e22', 0.034] },
+  hat: { frost: 0.5 }, band: { frost: 0.4 }, headlamp: { gloss: 0.2 }, lens: { gloss: 0.9 }, harness: { gloss: 0.15 }, buckles: { gloss: 0.7 }, pack: { frost: 0.35, wet: 0.5 }, lid: { frost: 0.6, wet: 0.5 }, packstraps: {}, bedroll: { frost: 0.6, wet: 0.5 },
+};
+const made = new Map<string, THREE.BufferGeometry>();
+function madeShape(kind: 'you' | 'medic', group: string): THREE.BufferGeometry {
+  // A medic has no beard, hat or pack; the hard hat and the crosses are the sculpted ones.
+  const g = built('survivor')!.groups.get(group)!, medic = kind === 'medic', only = !medic ? undefined : group === 'cloth' ? g.parts.map((p) => p.name).filter((n) => MADE[n].medic) : group === 'beard' ? ['brows'] : group === 'fur' ? ['ruff'] : undefined, key = only ? kind + group : group;
+  let geo = made.get(key);
+  if (geo) return geo;
+  geo = groupShape(g, only);
+  if (group === 'cloth') {
+    const stuff = new Uint8Array(g.corners * 4), dye = new Float32Array(g.corners * 4), c = new THREE.Color();
+    for (const p of g.parts) {
+      const m = MADE[p.name], t = [m.frost ?? 0, m.wet ?? 0, m.thin ?? 0, m.mitt ? 1 : 0].map((v) => v * 255); if (medic && m.medic) c.set(m.medic[0]).multiplyScalar(1 / m.medic[1]);
+      for (let i = p.at; i < p.at + p.corners; i++) { stuff.set(t, i * 4); dye.set([c.r, c.g, c.b, m.gloss ?? 0], i * 4); }
+    }
+    geo.setAttribute('aStuff', new THREE.BufferAttribute(stuff, 4, true)); geo.setAttribute('aDye', new THREE.BufferAttribute(dye, 4));
+  }
+  made.set(key, geo);
+  return geo;
+}
+const FROSTED = (k: string) => `if (uFrostK > 0.01) {
+        float up = smoothstep(-0.1, 0.95, normalize(vWN).y), sp = smoothstep(0.35, 0.65, vnoise(mat2(0.8, 0.6, -0.6, 0.8) * vOP.xy * 95.0 + vOP.z * 60.0) * 0.45 + vnoise(vOP.yx * 260.0 + vOP.z * 210.0) * 0.55);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.95), uFrostK * ${k} * up * (0.35 + 0.65 * sp));
+      }`;
+function madeCloth(w: Wear, medic: boolean, plain: { value: number }) {
+  // Both sides: the coat's skirt is a sheet, and shows its lining when you crouch.
+  return patch(new THREE.MeshLambertMaterial({ map: picture('survivor'), normalMap: picture('survivor_n'), side: THREE.DoubleSide }), {
+    plain,
+    key: medic ? 'made-medic' : 'made', rim: 0.7, shine: { gloss: 'vDye.a + uWet * vStuff.y * 0.4', metal: 'smoothstep(0.5, 0.7, vDye.a)' }, uniforms: { uFrostK: w.frost, uWet: w.wet, uThin: w.thin, uMitt: w.mitt },
+    vpars: 'attribute vec4 aStuff; attribute vec4 aDye; uniform float uThin; varying vec3 vOP; varying vec4 vStuff; varying vec4 vDye;',
+    vmain: `transformed -= normal * aStuff.z * uThin * 0.011; vOP = position; vStuff = aStuff; vDye = aDye;
+      ${JOINTED}`,
+    pars: 'varying vec3 vOP; varying vec4 vStuff; varying vec4 vDye; uniform float uFrostK, uWet, uMitt;',
+    color: `{ ${medic ? 'diffuseColor.rgb = min(vec3(0.9), dot(diffuseColor.rgb, vec3(0.3333)) * vDye.rgb);' : ''}
+      diffuseColor.rgb *= 1.0 - 0.5 * uWet * vStuff.y;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.48, 0.55, 0.62), uMitt * vStuff.w * 0.85);
+      ${FROSTED('vStuff.x')} }`,
+  });
+}
+/** The skin under the beard is painted dark; on a medic, who shaves, it's brought back to a shadow of stubble. */
+const madeFace = (medic: boolean, plain: { value: number }) => patch(new THREE.MeshLambertMaterial({ map: picture('face'), normalMap: picture('face_n') }), {
+  plain, key: medic ? 'made-shaved' : 'made-face', rim: 0.7, vpars: 'varying float vUp;', pars: 'varying float vUp;', vmain: `vUp = position.y; ${JOINTED}`,
+  color: medic ? '{ float l = dot(diffuseColor.rgb, vec3(0.3333)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.4, 0.2, 0.125) * (0.72 + 1.6 * l), smoothstep(0.17, 0.07, l) * smoothstep(1.665, 1.63, vUp) * 0.9); }' : '',
+});
+const madeEyes = () => patch(new THREE.MeshLambertMaterial({ vertexColors: true }), { key: 'made-eyes', shine: { gloss: '0.95' }, vmain: JOINTED });
+/** Locks of hair: `dark` how much of their colour is left, `frost` how much hoar they take. */
+const madeHair = (w: Wear, map: THREE.Texture, dark: number, frost: number) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map, side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), {
+  key: 'made-hair', soft: true, rim: 0.45, uniforms: { uFrostK: w.frost, uDark: { value: dark }, uTakes: { value: frost } }, vpars: 'varying vec3 vOP;', vmain: `vOP = position; ${JOINTED}`,
+  pars: 'varying vec3 vOP; uniform float uFrostK, uDark, uTakes;', color: `{ diffuseColor.rgb *= uDark; ${FROSTED('uTakes')} }`,
+});
+
+/** Changes a body into the one built in Blender once that's in; till then (or without it) the sculpted one, as detailed as the pace allows. */
+export function wearBody(b: Body, kind: 'you' | 'medic') {
+  const s = built('survivor');
+  if (b.made) return;
+  if (!s) { b.mesh.geometry = bodyShape(kind); return; }
+  if (s.bones[0] !== BONES[0].name || s.bones.some((n, i) => n !== BONES[i].name)) seat(s, BONES.map((q) => q.name));
+  const medic = kind === 'medic', detail = () => DETAIL.least, plain = { value: 0 }, own = (m: THREE.Material) => { b.mats.push(m); return m; };
+  const more = (g: THREE.BufferGeometry, m: THREE.Material, shade: boolean) => { const o = ranged(new THREE.SkinnedMesh(g, own(m)), detail); o.bind(b.mesh.skeleton, b.mesh.bindMatrix); o.castShadow = shade; o.receiveShadow = true; o.frustumCulled = false; b.mesh.add(o); b.more.push(o); };
+  if (medic && sculpted) more(kitShape(), b.mat, true); else b.mat.dispose();
+  b.mesh.geometry = madeShape(kind, 'cloth'); b.mesh.material = own(madeCloth(b.wear, medic, plain)); ranged(b.mesh, detail, 9, plain);
+  more(madeShape(kind, 'face'), madeFace(medic, plain), true); more(madeShape(kind, 'eyes'), madeEyes(), false);
+  more(madeShape(kind, 'beard'), madeHair(b.wear, picture('beard'), 1, 0.55), false); more(madeShape(kind, 'fur'), madeHair(b.wear, picture('tuft'), medic ? 0.3 : 1, 0.85), true);
+  b.made = true;
+}
+/** What only a medic wears: the hard hat, its visor and strap, the crosses and the tape. */
+function kitShape(): THREE.BufferGeometry {
+  let g = made.get('kit');
+  if (!g) {
+    const { body: B, head: H } = model(), old = shape('medic'), pos = B.pos.slice(), cross = H.slots.indexOf('cross'); g = new THREE.BufferGeometry();
+    // The coat has folds now: what's sewn on it stands a little further out, clear of them.
+    for (let i = 0; i < B.slot.length; i++) if (B.slot[i] === cross) for (let k = 0; k < 3; k++) pos[i * 3 + k] += B.normal[i * 3 + k] / 127 * 0.009;
+    for (const [n, a] of Object.entries(old.attributes)) g.setAttribute(n, n === 'position' ? new THREE.BufferAttribute(pos, 3) : a);
+    g.setIndex(new THREE.BufferAttribute(B.index.slice((H.runs[0] + H.runs[1]) * 3), 1)); made.set('kit', g);
+  }
+  return g;
+}
+
+export interface Body { mesh: THREE.SkinnedMesh; bones: THREE.Bone[]; mat: THREE.Material; wear: Wear; /** What else is drawn of it, and all its materials. */ more: THREE.SkinnedMesh[]; mats: THREE.Material[]; made: boolean }
 export function makeBody(kind: 'you' | 'medic'): Body {
   const wear: Wear = { frost: { value: 0 }, wet: { value: 0 }, thin: { value: 0 }, mitt: { value: 0 } }, mat = cloth(wear), mesh = new THREE.SkinnedMesh(bodyShape(kind), mat);
   const bones = BONES.map((b) => { const o = new THREE.Bone(); o.name = b.name; return o; });
   BONES.forEach((b, i) => { if (b.parent < 0) { bones[i].position.copy(b.at); mesh.add(bones[i]); } else { bones[i].position.copy(b.at).sub(BONES[b.parent].at); bones[b.parent].add(bones[i]); } });
   mesh.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(bones));
   mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; // it's always by you, and its box doesn't follow its joints
-  return { mesh, bones, mat, wear };
+  return { mesh, bones, mat, wear, more: [], mats: [mat], made: false };
 }
 
 const TOOLS = ['axe', 'hatchet', 'knife'] as const;

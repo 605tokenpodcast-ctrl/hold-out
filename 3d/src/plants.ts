@@ -12,6 +12,7 @@ import { groundLookFor } from '../../src/game/art/ground';
 import { Build, S, U, clamp, dispose, patch, rand, trs, type Patch } from './kit';
 import type { Land } from './land';
 import type { Patch as Contact } from './contact';
+import { DETAIL, model, picture, ranged, tiered } from './models';
 import { rock, rockMat, scan, scanMat, type Scan } from './scans';
 import type { Textures } from './paint';
 
@@ -106,6 +107,9 @@ export class Plants {
       blaze: lam({}, { key: 'blaze', cut: true }),
       rock: rockMat(tex, 'rock', true),
     };
+    // The spruce built in Blender: needles rendered from modelled boughs, with their own relief.
+if (model('spruce')) for (const [name, normalMap] of [['needles', picture('needles_n')], ['sprigs', null]] as const) // the further ones do without the relief
+      this.mats[name] = lam({ map: picture('needles'), normalMap, ...card, alphaTest: 0.4 }, { key: name, wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, color: `diffuseColor.rgb *= vec3(1.22, 1.14, 0.92);\n${BOUGH_SNOW}` });
     const wood = scanMat(tex, 'wood'), bits = scanMat(tex, 'bits', [18, 27]);
     if (wood && bits) { this.mats.scan = wood; this.mats.bits = bits; }
     this.make();
@@ -178,7 +182,13 @@ export class Plants {
     m.setColorAt(0, new THREE.Color(1, 1, 1));
     m.frustumCulled = false; m.castShadow = cast; m.receiveShadow = true; m.count = 0; m.renderOrder = order;
     this.group.add(m);
-    return m;
+    return geo.userData.runs ? ranged(m, () => (DETAIL.least ? 1 : 0)) : m;
+  }
+
+  /** A kind of tree from shapes made ready: near ones whole, further ones (and all shadows) from its simpler run of triangles. */
+  private built(name: string, max: number, parts: [THREE.BufferGeometry, string][], far: { w: number; h: number; max: number }) {
+    this.kind(name, max, parts.map(([g, m]) => [{ geo: () => g } as unknown as Build, m]), far);
+    this.kinds.get(name)!.low = parts.map(([g, m]) => ranged(this.inst(g, this.mats[m === 'needles' ? 'sprigs' : m], max, true), () => 1));
   }
 
   private kind(name: string, max: number, parts: [Build, string, boolean?][], far?: { w: number; h: number; max: number }, low?: [Build, string, boolean?][]) {
@@ -199,6 +209,7 @@ export class Plants {
   private make() {
     const M = this.mats, r = rand(41);
     for (let v = 0; v < 2; v++) {
+      if (M.needles) { this.built(`spruce${v}`, 420, spruceShapes(v), { w: 4.6, h: 9.9, max: 3400 }); continue; }
       const wood = new Build(), leaf = new Build(), H = 9;
       wood.log(M.bark, [0, 0.5, 0], [0, H * 0.93, 0], 0.141, '#8a8076', 0.006, 8).add(M.bark, roots(0.141, 0.85, 5, 0.62, v + 1), '#8a8076');
       const tiers = v ? 15 : 17;
@@ -308,7 +319,7 @@ export class Plants {
     for (const [name, k] of this.kinds) {
       if (!k.far) continue;
       scene.clear(); scene.add(amb);
-      for (const p of k.near) scene.add(new THREE.Mesh(p.geo, p.mat));
+      for (const p of k.near) scene.add(ranged(new THREE.Mesh(p.geo, p.mat), () => 0));
       const cam = new THREE.OrthographicCamera(-k.far.w / 2, k.far.w / 2, k.far.h, 0, 0.1, 30);
       cam.position.set(0, 0, 12);
       renderer.setClearColor(name.startsWith('spruce') ? (U.snow.value > 0.5 ? 0x8a98a0 : 0x1c2a16) : name === 'birch_full' ? 0x9a6a12 : 0x6a6058, 0);
@@ -343,7 +354,7 @@ export class Plants {
       const birch = sp.o.type === 'birch', w = sc.x, y = birch ? 1.45 : 1.7; // over the droop of a spruce's lowest boughs
       // The birch trunk leans a little (its model's lean at that height); the spruce stands straight.
       const lx = birch ? 0.052 * w : 0, lz = birch ? 0.02 * w : 0, cr = Math.cos(sp.r), sr = Math.sin(sp.r);
-      const at: V = [sp.x + lx * cr + lz * sr, sp.y + y, sp.z - lx * sr + lz * cr], rad = (birch ? 0.112 : 0.124) * w;
+      const at: V = [sp.x + lx * cr + lz * sr, sp.y + y, sp.z - lx * sr + lz * cr], rad = (birch ? 0.112 : this.mats.needles ? 0.135 : 0.124) * w; // the Blender spruce is a little stouter
       for (const side of [0.4, 0.4 + Math.PI * 2 / 3, 0.4 + Math.PI * 4 / 3]) {
         // A dark lip of cut bark, and the wood inside it.
         b.add(this.mats.blaze, scar(rad * 1.04, 0.98, birch ? 0.29 : 0.4), birch ? '#4b3524' : '#2a1b10', trs(at, [0, sp.r + side, 0]));
@@ -491,7 +502,7 @@ export class Plants {
     if (!sp) return;
     const day = this.g.season, name = o.type === 'spruce' ? `spruce${sp.tint > 0.5 ? 1 : 0}` : o.type === 'snag' ? 'snag' : day > 9 ? 'birch_bare' : day > 4 ? 'birch_thin' : 'birch_full';
     const g = new THREE.Group();
-    for (const p of this.kinds.get(name)!.near) { const m = new THREE.Mesh(p.geo, p.mat); m.castShadow = true; g.add(m); }
+    for (const p of this.kinds.get(name)!.near) { const m = ranged(new THREE.Mesh(p.geo, p.mat), () => 0); m.castShadow = true; g.add(m); }
     g.position.set(sp.x, sp.y + 0.3, sp.z); g.scale.setScalar(sp.s);
     const dx = sp.x - fromX, dz = sp.z - fromZ, l = Math.hypot(dx, dz) || 1;
     this.group.add(g);
@@ -513,6 +524,19 @@ export class Plants {
     this.beyond.dispose(); // its shape and picture are the far spruce's, freed above
     for (const m of Object.values(this.mats)) m.dispose();
   }
+}
+
+/** The Blender spruce's boughs and trunk, in two builds: the second turned and slimmer. Each whole, simpler for further off, and simplest for its shadow. */
+function spruceShapes(v: number): [THREE.BufferGeometry, string][] {
+  const s = model('spruce')!, bark = new THREE.Color('#8a8076');
+  return [['trunk', 'bark'], ['boughs', 'needles']].map(([name, mat]) => {
+    const g = s.groups.get(name)!, of = (end: string) => g.parts.filter((p) => p.name.endsWith(end)), shade = of('_shade'), low = of('_low'), whole = g.parts.filter((p) => !p.name.includes('_')), geo = new THREE.BufferGeometry(), n = (l: typeof whole) => l.reduce((a, p) => a + p.index[0].length, 0);
+    for (const [k, a] of Object.entries(g.attributes)) geo.setAttribute(k, k === 'normal' ? new THREE.BufferAttribute(Float32Array.from(a.array, (q) => q / 127), 3) : a.clone());
+    if (mat === 'bark') { const c = geo.attributes.color; for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * bark.r, c.getY(i) * bark.g, c.getZ(i) * bark.b); }
+    if (v) geo.rotateY(2.1).scale(0.92, 0.97, 0.92);
+    geo.computeBoundingBox();
+    return [tiered(geo, Uint16Array.from([...whole, ...shade, ...low].flatMap((p) => [...p.index[0]])), [[0, n(whole)], [n(whole), n(shade) + n(low)], [n(whole), n(shade)]]), mat];
+  });
 }
 
 function put(m: THREE.InstancedMesh, sp: Spot) {
