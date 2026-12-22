@@ -193,19 +193,26 @@ export function makeTextures() {
     }
   }, 23));
   ground.colorSpace = THREE.NoColorSpace;
-  // Ripples, as a height picture sampled twice for the water's slopes.
+  // Ripples: the water's slopes (r, g), and soft patches (b) for where gusts ruffle it and foam gathers.
   const ripple = tile(canvas(256, 256, (c, r) => {
     const im = c.createImageData(256, 256), w: number[][] = [];
     for (let i = 0; i < 26; i++) w.push([Math.round((r() - 0.5) * 18), Math.round((r() - 0.5) * 18), r() * 7, 0.3 + r()]);
+    const soft = Array.from({ length: 22 }, () => [Math.round((r() - 0.5) * 9), Math.round((r() - 0.5) * 15), r() * 7, 0.4 + r()]);
     for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
       let dx = 0, dy = 0;
       for (const [kx, ky, p, a] of w) { const q = Math.cos((x * kx + y * ky) / 256 * Math.PI * 2 + p) * a; dx += q * kx; dy += q * ky; }
       const i = (y * 256 + x) * 4;
-      im.data[i] = 128 + dx * 2.6; im.data[i + 1] = 128 + dy * 2.6; im.data[i + 2] = 255; im.data[i + 3] = 255;
+      im.data[i] = 128 + dx * 2.6; im.data[i + 1] = 128 + dy * 2.6; im.data[i + 3] = 255;
+      let b = 0;
+      for (const [kx, ky, p, a] of soft) b += Math.cos((x * kx + y * ky) / 256 * Math.PI * 2 + p) * a;
+      im.data[i + 2] = 128 + b * 21;
     }
     c.putImageData(im, 0, 0);
   }, 29));
   ripple.colorSpace = THREE.NoColorSpace;
+  // Fractures (r) and bubbles (g) in the ice; the height of wind-blown drifts (r) and the snow's grain (a) (../art/sky.py). Without the pictures: plain.
+  const flat = (...v: number[]) => () => { const t = new THREE.DataTexture(new Uint8Array(v), 1, 1); t.needsUpdate = true; return t; };
+  const ice = tile(shot('ice', flat(0, 0, 0, 255), THREE.NoColorSpace)), snow = tile(shot('snow', flat(150, 150, 150, 128), THREE.NoColorSpace));
   const puff = canvas(64, 64, (c) => {
     const g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
     g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(0.4, 'rgba(255,255,255,0.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
@@ -225,7 +232,7 @@ export function makeTextures() {
   };
   // The scans' picture: null if it didn't come, and then the shapes made in code are drawn instead.
   const scans = photo('scans') ? shot('scans', () => bark) : null;
-  return { scans, litter, turf, stone, gravel, fern, bark, birch, bough, leaves, twigs, grass, cattail, ground, ripple, puff, prints };
+  return { scans, litter, turf, stone, gravel, fern, bark, birch, bough, leaves, twigs, grass, cattail, ground, ripple, ice, snow, puff, prints };
 }
 export type Textures = ReturnType<typeof makeTextures>;
 /** Frees a run's textures. All are made afresh each run (the photos behind them, and `fabric`, are kept). */

@@ -1,0 +1,112 @@
+/**
+ * What comes down or blows past: snowflakes, rain, and snow driven low along the ground. Each is a small
+ * card stretched along the way it moved while the "shutter" was open, so calm snow falls as flakes, a
+ * blizzard as streaks and rain as threads. All of it is worked out on the graphics chip from one list of points.
+ */
+import * as THREE from 'three';
+import { U, rand } from './kit';
+
+/** Most flakes or drops at once, by pace step. */
+const COUNT = [12000, 12000, 10000, 8000, 6500, 5000, 4000], DRIFT = 420, DBOX = 22;
+/** Flakes live in two boxes round the eye, metres across: a near one, so the air close by is full, and a far one. Their speeds go in tenths, so the drift can wrap. */
+const NEAR = 11, FAR = 22, WRAP = FAR * 10;
+
+export class Falling {
+  readonly group = new THREE.Group();
+  readonly u = {
+    uTime: U.time, eye: U.eye, me: U.me, snow: { value: 0 }, rain: { value: 0 }, col: { value: new THREE.Vector3(1, 1, 1) },
+    snowAt: { value: new THREE.Vector3() }, rainAt: { value: new THREE.Vector3() }, snowV: { value: new THREE.Vector3() }, rainV: { value: new THREE.Vector3() },
+    /** Pixels a metre covers a metre away. */
+    px: { value: 900 },
+    /** The headlamp (its place, its way, its strength) and the nearest fire (its place, its strength): they light what falls near them. */
+    lampAt: { value: new THREE.Vector3() }, lampTo: { value: new THREE.Vector3(0, 0, -1) }, lampK: { value: 0 }, fire: { value: new THREE.Vector4() },
+    drift: { value: 0 }, flow: { value: 0 }, flowAt: { value: 0 },
+  };
+  private air: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
+  private low: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
+
+  constructor() {
+    const r = rand(41);
+    const cards = (n: number) => {
+      const g = new THREE.InstancedBufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
+      g.setAttribute('at', new THREE.InstancedBufferAttribute(Float32Array.from({ length: n * 4 }, r), 4));
+      g.instanceCount = n; return g;
+    };
+    const look = { transparent: true, depthWrite: false, toneMapped: false, uniforms: this.u };
+    // A card from `a` to `b` (view space), `hw` half as wide, never thinner than a pixel but fainter instead.
+    const card = `uniform float px; varying vec2 q; varying float alpha;
+      vec4 card(vec3 a, vec3 b, float hw) {
+        float z = -a.z, thin = 0.7 * z / px; alpha *= min(1.0, hw / thin); hw = max(hw, thin);
+        vec2 d = (b - a).xy; float l = length(d); vec2 way = l > 1e-5 ? d / l : vec2(1.0, 0.0);
+        q = position.xy; vec3 m = (a + b) * 0.5;
+        m.xy += way * position.x * (l * 0.5 + hw) + vec2(-way.y, way.x) * position.y * hw;
+        q.x *= (l * 0.5 + hw) / hw; stretch = l * 0.5 / hw;
+        return projectionMatrix * vec4(m, 1.0);
+      }`;
+    this.air = new THREE.Mesh(cards(COUNT[0]), new THREE.ShaderMaterial({
+      ...look,
+      vertexShader: `attribute vec4 at; uniform float uTime, snow, rain, lampK; uniform vec3 eye, col, snowAt, rainAt, snowV, rainV, lampAt, lampTo; uniform vec4 fire;
+        varying float stretch, wet; varying vec3 c; ${card}
+        void main() {
+          float s = at.w, pick = fract(s * 7.31), other = fract(s * 31.7); wet = other * (snow + rain) < rain ? 1.0 : 0.0; alpha = 1.0;
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0); stretch = 0.0; q = vec2(0.0); c = col;
+          if (pick >= max(snow, rain)) return;
+          float box = s < 0.42 ? ${NEAR}.0 : ${FAR}.0, k = 0.7 + 0.1 * floor(fract(s * 91.7) * 7.0);
+          vec3 p = at.xyz * ${FAR}.0 + (wet > 0.5 ? rainAt : snowAt) * k;
+          if (wet < 0.5) p += vec3(sin(uTime * 1.3 + s * 40.0), 0.25 * sin(uTime * 1.9 + s * 90.0), cos(uTime * 1.1 + s * 60.0)) * 0.3; // flakes flutter
+          p = mod(p - eye, box) - box * 0.5 + eye;
+          vec3 v = (viewMatrix * vec4(p, 1.0)).xyz; float z = -v.z;
+          if (z < 0.35) return;
+          alpha = smoothstep(0.35, 1.3, z) * smoothstep(box * 0.5, box * 0.36, length(v));
+          vec3 b = (viewMatrix * vec4(p - (wet > 0.5 ? rainV * 0.030 : snowV * (0.003 + 0.0009 * length(snowV))) * k, 1.0)).xyz;
+          // Some flakes lit, some against the light: pale ones show on the trees, grey ones on the white.
+          c = col * (wet > 0.5 ? 1.0 : mix(0.80, 1.06, fract(s * 53.0)));
+          vec3 l = p - lampAt; float d = length(l);
+          c += vec3(0.85, 0.92, 1.0) * lampK * smoothstep(0.80, 0.95, dot(l / d, lampTo)) / (1.0 + d * d * 0.07);
+          vec3 f = p - fire.xyz; c += vec3(1.0, 0.55, 0.22) * fire.w / (1.0 + dot(f, f) * 0.35);
+          alpha *= wet > 0.5 ? 0.42 : 0.9;
+          gl_Position = card(v, b, wet > 0.5 ? 0.0032 : 0.0065 + 0.0135 * other * other);
+        }`,
+      fragmentShader: `varying vec2 q; varying float alpha, stretch, wet; varying vec3 c;
+        void main() {
+          vec2 p = vec2(max(abs(q.x) - stretch, 0.0) * sign(q.x), q.y);
+          if (wet < 0.5) p += 0.24 * sin(p.yx * 4.6 + alpha * 40.0); // no two clumps the same shape
+          float a = alpha * smoothstep(1.0, 0.25, length(p)) * (1.0 - 0.75 * min(1.0, stretch * 0.4) * smoothstep(0.0, stretch + 1.0, abs(q.x))) / (1.0 + stretch * (wet > 0.5 ? 0.0 : 0.14));
+          if (a < 0.004) discard;
+          gl_FragColor = vec4(c, a);
+        }`,
+    }));
+    // #137: streaks run west with the wind (it blows from the east) a hand or two above the snow, wavering, and fade in and out.
+    this.low = new THREE.Mesh(cards(DRIFT), new THREE.ShaderMaterial({
+      ...look,
+      vertexShader: `attribute vec4 at; uniform float uTime, drift, flow, flowAt; uniform vec3 me; varying float stretch; ${card}
+        void main() {
+          float s = at.w, life = fract(uTime * (0.35 + 0.3 * s) + s * 9.0); alpha = 0.0; stretch = 0.0; q = vec2(0.0);
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          if (fract(s * 13.7) >= drift) return;
+          vec2 g = mod(at.xz * ${DBOX}.0 - vec2(flowAt * (0.7 + 0.1 * floor(s * 7.0)), 0.0) - me.xz, ${DBOX}.0) - ${DBOX / 2}.0 + me.xz;
+          vec3 p = vec3(g.x, me.y - 1.02 + 0.5 * s * s + 0.07 * sin(uTime * 3.0 + s * 30.0 + g.x), g.y);
+          vec3 v = (viewMatrix * vec4(p, 1.0)).xyz; float z = -v.z;
+          if (z < 0.6) return;
+          alpha = sin(life * 3.14159) * smoothstep(0.6, 2.2, z) * smoothstep(${DBOX / 2}.0, 4.0, distance(g, me.xz)) * 0.34;
+          gl_Position = card(v, (viewMatrix * vec4(p + vec3((0.7 + 1.3 * at.y) * flow, 0.05 * sin(s * 50.0), 0.22 * sin(s * 17.0 + g.x)), 1.0)).xyz, 0.018 + 0.05 * at.y);
+        }`,
+      fragmentShader: `uniform vec3 col; varying vec2 q; varying float alpha, stretch;
+        void main() { float e = 1.0 - abs(q.x) / (stretch + 1.0), w = 1.0 - q.y * q.y; gl_FragColor = vec4(col, alpha * w * smoothstep(0.0, 0.5, e)); }`,
+    }));
+    for (const o of [this.air, this.low]) { o.frustumCulled = false; o.renderOrder = 20; this.group.add(o); }
+  }
+
+  /** `snow`, `rain`, `drift`: how much of each, 0..1. `blow`: how hard the wind drives it. `level`: the pace step. */
+  update(dt: number, snow: number, rain: number, drift: number, blow: number, level: number) {
+    const u = this.u;
+    u.snow.value = snow; u.rain.value = rain; u.drift.value = drift; u.flow.value = 0.6 + blow * 0.9;
+    u.snowV.value.set(-(0.45 + blow * 11), -(1.0 + blow * 1.6), blow * 1.6); u.rainV.value.set(-1.5 - blow * 5, -13, 0.8);
+    for (const [at, v] of [[u.snowAt, u.snowV], [u.rainAt, u.rainV]] as const) { const p = at.value.addScaledVector(v.value, dt); p.set(p.x % WRAP, p.y % WRAP, p.z % WRAP); }
+    u.flowAt.value = (u.flowAt.value + dt * u.flow.value * 6) % (DBOX * 10);
+    this.air.geometry.instanceCount = COUNT[level] ?? COUNT[6];
+    this.air.visible = Math.max(snow, rain) > 0.02; this.low.visible = drift > 0.03;
+  }
+  dispose() { for (const o of [this.air, this.low]) { o.geometry.dispose(); o.material.dispose(); } }
+}

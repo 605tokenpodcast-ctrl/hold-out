@@ -23,6 +23,32 @@ required. Taken December 2026 at 1k size (the grass at 2k).
 | `scans.bin`, `scans.webp` dead branches and bark | [dry_branches_medium_01](https://polyhaven.com/a/dry_branches_medium_01), [bark_debris_01](https://polyhaven.com/a/bark_debris_01) | `scans.mjs`, `bake.py` |
 | `scans.bin`, `scans.webp` pot, bowl, first aid tin | [pot_enamel_01](https://polyhaven.com/a/pot_enamel_01), [wooden_bowl_01](https://polyhaven.com/a/wooden_bowl_01), [medical_box](https://polyhaven.com/a/medical_box) | `scans.mjs`, `bake.py` |
 
+## Ice, snow and stars
+
+The lake ice and wind-blown snow (`ice.webp`, `snow.webp`) are our own, drawn by `sky.py`. `stars.bin` is the
+Hipparcos catalogue's naked-eye stars, cut down by `sky.py` from `stars.6.json` in [d3-celestial](https://github.com/ofrohn/d3-celestial)
+0.7.35, used under its BSD 3-Clause licence:
+
+> Copyright (c) 2015, Olaf Frohn. All rights reserved.
+>
+> Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+> following conditions are met:
+>
+> 1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+>    disclaimer.
+> 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+>    disclaimer in the documentation and/or other materials provided with the distribution.
+> 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote
+>    products derived from this software without specific prior written permission.
+>
+> THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+> INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+> DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+> SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+> SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+> WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+> OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 The people (`figure.bin`) and the animals (`beasts.bin`) are our own, sculpted in code by `figure.py` and `beasts.py`.
 
 ## The recordings
