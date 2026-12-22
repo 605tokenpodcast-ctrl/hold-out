@@ -9,7 +9,7 @@ import file from './art/beasts.bin?url';
 import { U, clamp, patch } from './kit';
 import { packed } from './packed';
 
-export type Beast = CritterKind | 'bear' | 'deer' | 'jay' | 'raven';
+export type Beast = CritterKind | 'bear' | 'deer' | 'jay' | 'raven' | 'grouse';
 
 interface Head { name: Beast; corners: number; runs: [number, number, number]; size: number; hair: number; bones: [string, number, number, number, number, number, number, number][] }
 interface Shape { head: Head; body: THREE.BufferGeometry; folded: THREE.BufferGeometry | null; spread: THREE.BufferGeometry | null }
@@ -53,7 +53,7 @@ export const FUR = { layers: 6 };
 const MOST = 6;
 
 /** Strands to the metre, and how white the coat is: the hares here have "already gone white" (SIGHTS), snow or none. */
-const COAT: Partial<Record<Beast, { fine: number; white?: number }>> = { moose: { fine: 120 }, deer: { fine: 190 }, bear: { fine: 125 }, fox: { fine: 260 }, hare: { fine: 340, white: 0.95 }, otter: { fine: 330 }, owl: { fine: 220 }, jay: { fine: 480 }, eagle: { fine: 260 }, raven: { fine: 400 }, loon: { fine: 300 } };
+const COAT: Partial<Record<Beast, { fine: number; white?: number }>> = { moose: { fine: 120 }, deer: { fine: 190 }, bear: { fine: 125 }, fox: { fine: 260 }, hare: { fine: 340, white: 0.95 }, otter: { fine: 330 }, owl: { fine: 220 }, jay: { fine: 480 }, eagle: { fine: 260 }, raven: { fine: 400 }, grouse: { fine: 330 }, loon: { fine: 300 } };
 
 /** One layer of strands: how far out it stands (0 skin, 1 the tips), and whether it's on the folded wings. */
 interface Shell { mesh: THREE.SkinnedMesh; layer: number; out: { value: number }; folded: boolean }
