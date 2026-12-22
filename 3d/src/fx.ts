@@ -135,7 +135,7 @@ export class Flame {
 }
 
 export type PrintKind = keyof Textures['prints'];
-/** Marks pressed into the ground: they darken what's under them, so they sit in any light. */
+/** Marks pressed into the ground: they darken what's under them, so they sit in any light, and the wall of each that faces the sun or moon catches it. */
 export class Marks {
   readonly group = new THREE.Group();
   private sets = new Map<PrintKind, THREE.InstancedMesh>();
@@ -146,9 +146,16 @@ export class Marks {
     for (const k of Object.keys(tex.prints) as PrintKind[]) {
       const mat = new THREE.ShaderMaterial({
         transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-        blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, uniforms: { map: { value: tex.prints[k] } },
-        vertexShader: 'varying vec2 u; varying vec3 c; varying float z; void main() { u = uv; c = instanceColor; vec4 v = modelViewMatrix * instanceMatrix * vec4(position, 1.0); z = -v.z; gl_Position = projectionMatrix * v; }',
-        fragmentShader: 'uniform sampler2D map; varying vec2 u; varying vec3 c; varying float z; void main() { float a = texture2D(map, u).a * smoothstep(34.0, 14.0, z); gl_FragColor = vec4(mix(vec3(1.0), c, a), 1.0); }',
+        blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor, // twice the colour drawn times what's there: under half darkens, over half lightens
+        uniforms: { map: { value: tex.prints[k] }, sun: U.sun, light: U.sunCol },
+        vertexShader: 'varying vec2 u; varying vec3 c; varying float z; varying vec4 ax; void main() { u = uv; c = instanceColor; mat3 m = mat3(instanceMatrix); ax = vec4(normalize(m[0]).xz, -normalize(m[2]).xz); vec4 v = modelViewMatrix * instanceMatrix * vec4(position, 1.0); z = -v.z; gl_Position = projectionMatrix * v; }',
+        fragmentShader: `uniform sampler2D map; uniform vec3 sun, light; varying vec2 u; varying vec3 c; varying float z; varying vec4 ax;
+          void main() {
+            float a = texture2D(map, u).a, near = smoothstep(34.0, 14.0, z);
+            vec2 rise = vec2(texture2D(map, u + vec2(0.04, 0.0)).a - texture2D(map, u - vec2(0.04, 0.0)).a, texture2D(map, u + vec2(0.0, 0.04)).a - texture2D(map, u - vec2(0.0, 0.04)).a);
+            float wall = dot(ax.xy * rise.x + ax.zw * rise.y, normalize(sun.xz + 1e-5)) * min(1.0, 1.3 * max(light.r, light.b)) * (1.0 - c.r);
+            gl_FragColor = vec4(mix(vec3(1.0), c, a * near) * clamp(1.0 + wall * near, 0.5, 1.6) * 0.5, 1.0);
+          }`,
       });
       const m = new THREE.InstancedMesh(geo, mat, max);
       m.setColorAt(0, this.c); m.count = 0; m.frustumCulled = false; m.renderOrder = 1;
