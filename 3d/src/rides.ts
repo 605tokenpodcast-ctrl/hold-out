@@ -1,7 +1,7 @@
 /** The boat, the bush plane and the helicopter: they drop you, fly over, bring the medics and take you home. Where they go is the 2D game's own plan (../../src/game/pickup.ts). */
 import * as THREE from 'three';
-import type { MedicPose, Ride, RidePose } from '../../src/game/pickup';
-import { Build, S, dispose } from './kit';
+import { BACK_AT, MEET_AT, type MedicPose, type Ride, type RidePose } from '../../src/game/pickup';
+import { Build, S, clamp, dispose, ease } from './kit';
 import { facing } from './animals';
 import { Person, strideRate } from './people';
 
@@ -43,6 +43,11 @@ export function craft(kind: Ride, floats = false): Craft {
 /** Metres above the ground at full height. */
 const HIGH: Record<Ride, number> = { boat: 0, plane: 19, heli: 17 };
 
+/** How close in the first medic is at `t` seconds of a check-in, 0..1: a step in once they've reached you, a look over you, and a step back before they go (#158). */
+export const lookOver = (t: number) => ease(MEET_AT, MEET_AT + 0.9, t) * (1 - ease(BACK_AT - 0.9, BACK_AT, t));
+/** Tiles between you and a medic looking you over. */
+const CLOSE = 0.38;
+
 /** One craft and its two medics on stage at a time. */
 export class RideShow {
   readonly group = new THREE.Group();
@@ -65,16 +70,19 @@ export class RideShow {
     if (c.kind === 'heli') { c.spin[0].rotation.y += dt * 24; c.spin[1].rotation.x += dt * 40; }
     if (c.kind === 'boat') c.root.position.y += Math.sin(performance.now() / 600) * 0.03;
   }
-  people(list: MedicPose[], dt: number, now: number) {
+  /** `care`: who the first medic is looking over (tiles), and how far in it has come. */
+  people(list: MedicPose[], dt: number, now: number, care?: { x: number; y: number; k: number }) {
     while (this.medics.length < list.length) { const p = new Person('medic'); this.group.add(p.root); this.medics.push({ p, stride: 0, speed: 0 }); }
     this.medics.forEach((m, i) => {
-      const q = list[i];
+      let q = list[i];
+      const tend = q && care && !i ? care.k : 0;
+      if (tend) { const dx = care!.x - q.x, dy = care!.y - q.y, d = Math.hypot(dx, dy) || 1, k = clamp((d - CLOSE) / d) * tend; q = { ...q, x: q.x + dx * k, y: q.y + dy * k, moving: q.moving || tend < 1 }; }
       m.p.root.visible = !!q;
       if (!q) return;
       const R = m.p.root.position, gone = Math.hypot(q.x * S - R.x, q.y * S - R.z) / Math.max(dt, 0.004);
       m.speed += (Math.min(q.moving ? gone : 0, 8) - m.speed) * Math.min(1, dt * 8); m.stride += dt * strideRate(Math.max(0.5, m.speed));
       R.set(q.x * S, this.floor(q.x, q.y), q.y * S); m.p.root.rotation.y = facing(q.dx, q.dy);
-      m.p.update(dt, now + i * 900, { stride: q.moving ? m.stride + i : null, speed: m.speed, ground: (dx, dz) => this.floor(q.x + dx / S, q.y + dz / S) - R.y });
+      m.p.update(dt, now + i * 900, { stride: q.moving ? m.stride + i : null, speed: m.speed, tend, ground: (dx, dz) => this.floor(q.x + dx / S, q.y + dz / S) - R.y });
     });
   }
   stop() { if (this.c) { dispose(this.c.root); this.c = null; } for (const m of this.medics) m.p.dispose(); this.medics = []; }

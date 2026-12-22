@@ -44,7 +44,7 @@ export function makeTextures() {
       wrap(128, 256, x, y, (a, b) => { c.beginPath(); c.moveTo(a, b); c.quadraticCurveTo(a + (d - 0.5) * 8, b + h / 2, a + (d - 0.5) * 3, b + h); c.stroke(); });
     }
   }, 3)));
-  const birch = tile(canvas(128, 256, (c, r) => {
+  const birch = tile(shot('birch', () => canvas(128, 256, (c, r) => {
     c.fillStyle = '#e9e4d8'; c.fillRect(0, 0, 128, 256);
     for (let i = 0; i < 90; i++) { c.fillStyle = `rgba(170,160,145,${r() * 0.25})`; c.fillRect(r() * 128, r() * 256, 10 + r() * 40, 1 + r() * 2); }
     for (let i = 0; i < 26; i++) {
@@ -52,7 +52,16 @@ export function makeTextures() {
       c.fillStyle = `rgba(38,32,30,${0.6 + r() * 0.4})`;
       wrap(128, 256, x, y, (a, b) => { c.beginPath(); c.ellipse(a, b, w / 2, 1 + r() * 2.4, 0, 0, 7); c.fill(); });
     }
-  }, 5));
+  }, 5)));
+  /** Bark, peeled wood and sawn ends in one picture; TIMBER in kit.ts says where each is. */
+  const timber = tile(shot('timber', () => canvas(1024, 512, (c, r) => {
+    for (const [x0, base] of [[0, '#796b5e'], [384, '#968066']] as const) {
+      c.fillStyle = base; c.fillRect(x0, 0, 384, 512); c.save(); c.beginPath(); c.rect(x0, 0, 384, 512); c.clip();
+      for (let i = 0; i < 900; i++) { const x = x0 + r() * 384, y = r() * 512, h = x0 ? 60 + r() * 160 : 14 + r() * 50; c.strokeStyle = r() < 0.6 ? 'rgba(45,34,26,0.3)' : 'rgba(210,190,165,0.22)'; c.lineWidth = 1 + r() * (x0 ? 1 : 3); for (const o of [-512, 0]) { c.beginPath(); c.moveTo(x, y + o); c.lineTo(x + (r() - 0.5) * 4, y + o + h); c.stroke(); } }
+      c.restore();
+    }
+    for (const [y, base] of [[128, '#ba986c'], [384, '#94826c']] as const) { c.fillStyle = '#46382c'; c.fillRect(768, y - 128, 256, 256); c.fillStyle = base; c.beginPath(); c.arc(896, y, 120, 0, 7); c.fill(); c.strokeStyle = 'rgba(70,45,25,0.35)'; for (let k = 6; k < 118; k += 5 + r() * 4) { c.beginPath(); c.arc(896, y, k, 0, 7); c.stroke(); } }
+  }, 7)));
   // Ground cover, painted in colour round mid grey with its height in alpha: the land's shader blends the four by height.
   const cover = (seed: number, draw: (c: C, h: C, r: () => number) => void) => {
     const n = 256, mk = () => { const v = document.createElement('canvas'); v.width = v.height = n; return v.getContext('2d', { willReadFrequently: true })!; };
@@ -232,7 +241,7 @@ export function makeTextures() {
   };
   // The scans' picture: null if it didn't come, and then the shapes made in code are drawn instead.
   const scans = photo('scans') ? shot('scans', () => bark) : null;
-  return { scans, litter, turf, stone, gravel, fern, bark, birch, bough, leaves, twigs, grass, cattail, ground, ripple, ice, snow, puff, prints };
+  return { scans, litter, turf, stone, gravel, fern, bark, birch, timber, bough, leaves, twigs, grass, cattail, ground, ripple, ice, snow, puff, prints };
 }
 export type Textures = ReturnType<typeof makeTextures>;
 /** Frees a run's textures. All are made afresh each run (the photos behind them, and `fabric`, are kept). */

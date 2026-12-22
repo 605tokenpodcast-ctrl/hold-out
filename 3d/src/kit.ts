@@ -53,6 +53,8 @@ export interface Patch {
   snow?: boolean;
   /** How much of it holds, 0..1 (boughs shed some and show green). */
   hold?: number;
+  /** How level a face must be for snow to lie on it: from none to full (1 is flat). */
+  lie?: [number, number];
   /** Goes see-through between the camera and the player. */
   cut?: boolean;
   /** Foliage: the see-through corridor and the clear space round the eye are wider (#138). Keep CUT in step. */
@@ -128,7 +130,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         }` : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${p.snow ? `if (uSnow > 0.25 || uRime > 0.0) {
-          float up = smoothstep(0.15, 0.75, normalize(vWN).y + (vnoise(vWP.xz * 2.3 + vWP.y) - 0.5) * 0.5);
+          float up = smoothstep(${(p.lie?.[0] ?? 0.15).toFixed(2)}, ${(p.lie?.[1] ?? 0.75).toFixed(2)}, normalize(vWN).y + (vnoise(vWP.xz * 2.3 + vWP.y) - 0.5) * 0.5);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.97), up * smoothstep(0.25, 0.75, uSnow) * ${(0.95 * (p.hold ?? 1)).toFixed(3)});
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * ${(0.55 * (p.hold ?? 1)).toFixed(3)});
         }` : ''}
@@ -161,17 +163,32 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
 }
 
 const Y = new THREE.Vector3(0, 1, 0);
+/**
+ * One of the grains in the `timber` picture (made by ../art/bake.py): a strip that runs up the picture and tiles
+ * that way. Anything built of a grain is mapped into its strip, and a log's ends show rings, sawn fresh or gone grey.
+ */
+export interface Grain { mat: THREE.Material; strip: readonly [number, number]; end: 0 | 1; ends: string }
+export const TIMBER = { bark: [16 / 1024, 368 / 1024], wood: [400 / 1024, 752 / 1024], endU: 896 / 1024, endV: [0.75, 0.25], endR: 0.47 } as const;
+export type Stuff = THREE.Material | Grain;
+const grained = (m: Stuff): m is Grain => 'strip' in m;
+/** A number 0..1 from a place, so each log has its own part of the grain, the same every time. */
+const from = (a: V, k: number) => { const n = Math.sin(a[0] * 12.9 + a[1] * 78.2 + a[2] * 37.7 + k * 9.1) * 43758.5; return n - Math.floor(n); };
 type V = [number, number, number];
 const v3 = (a: V) => new THREE.Vector3(...a);
 
 /** Collects shapes by material and merges them, colours and all, into one mesh each. */
 export class Build {
   private parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  /** While set, everything added is moved by this too (a door on its hinges). */
+  at: THREE.Matrix4 | null = null;
 
-  add(mat: THREE.Material, geo: THREE.BufferGeometry, color: THREE.ColorRepresentation = 0xffffff, m?: THREE.Matrix4): this {
+  add(stuff: Stuff, geo: THREE.BufferGeometry, color: THREE.ColorRepresentation = 0xffffff, m?: THREE.Matrix4): this {
     const g = geo.index ? geo : geo.clone();
+    if (grained(stuff) && !geo.userData.laid) { const uv = g.attributes.uv, [a, b] = stuff.strip; for (let i = 0; i < uv.count; i++) uv.setX(i, a + clamp(uv.getX(i)) * (b - a)); }
+    const mat = grained(stuff) ? stuff.mat : stuff;
     if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
     if (m) g.applyMatrix4(m);
+    if (this.at) g.applyMatrix4(this.at);
     const n = g.attributes.position.count, c = new THREE.Color(color);
     if (!g.attributes.color) {
       const col = new Float32Array(n * 3);
@@ -184,26 +201,40 @@ export class Build {
     return this;
   }
 
-  /** A log (tapered cylinder) from a to b. */
-  log(mat: THREE.Material, a: V, b: V, r: number, color: THREE.ColorRepresentation = 0xffffff, r2 = r, sides = 7): this {
+  /** A log (tapered cylinder) from a to b. Of a grain, a thick one is a little crooked and knobbly, with rings at its ends. */
+  log(mat: Stuff, a: V, b: V, r: number, color: THREE.ColorRepresentation = 0xffffff, r2 = r, sides = 7): this {
     const A = v3(a), B = v3(b), d = B.clone().sub(A), len = d.length();
+    const m = new THREE.Matrix4().compose(A.clone().add(B).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(Y, d.normalize()), new THREE.Vector3(1, 1, 1));
+    if (grained(mat)) return this.add(mat, grainLog(mat, a, r, r2, len, sides, color), color, m);
     const g = new THREE.CylinderGeometry(r2, r, len, sides, 1);
     const uv = g.attributes.uv; // bark runs along the log at one scale
     for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * len * 0.6);
-    const m = new THREE.Matrix4().compose(A.clone().add(B).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(Y, d.normalize()), new THREE.Vector3(1, 1, 1));
     return this.add(mat, g, color, m);
   }
-  box(mat: THREE.Material, at: V, size: V, color: THREE.ColorRepresentation = 0xffffff, rot: V = [0, 0, 0]): this {
+  /** A split board: `size` is its width, length and thickness; the grain runs along its length (y before turning). */
+  plank(mat: Grain, at: V, size: V, color: THREE.ColorRepresentation = 0xffffff, rot: V = [0, 0, 0]): this {
+    const g = new THREE.BoxGeometry(...size), uv = g.attributes.uv, w = Math.min(0.9, size[0] / 0.9), u = from(at, 1) * (1 - w), v = from(at, 2), [a, b] = mat.strip;
+    // Faces: two edges, two ends, front, back, four corners each.
+    for (let i = 0; i < 24; i++) { const f = i >> 2, end = f === 2 || f === 3; uv.setXY(i, a + (b - a) * (u + uv.getX(i) * (f < 2 ? size[2] / 0.9 : w)), v + uv.getY(i) * (end ? 0.02 : size[1] * 0.6)); }
+    g.userData.laid = true;
+    return this.add(mat, g, color, trs(at, rot));
+  }
+  /** Darkens (or lights) everything built so far by where it is: `k` of a place in the build's own space. */
+  tone(k: (x: number, y: number, z: number) => number): this {
+    for (const list of this.parts.values()) for (const g of list) { const p = g.attributes.position, c = g.attributes.color; for (let i = 0; i < p.count; i++) { const f = k(p.getX(i), p.getY(i), p.getZ(i)); if (f !== 1) c.setXYZ(i, c.getX(i) * f, c.getY(i) * f, c.getZ(i) * f); } }
+    return this;
+  }
+  box(mat: Stuff, at: V, size: V, color: THREE.ColorRepresentation = 0xffffff, rot: V = [0, 0, 0]): this {
     return this.add(mat, new THREE.BoxGeometry(...size), color, trs(at, rot));
   }
   /** A ball, squashed to size (radii); lump roughens it into a stone or a heap. */
-  ball(mat: THREE.Material, at: V, size: V, color: THREE.ColorRepresentation = 0xffffff, rot: V = [0, 0, 0], detail = 10, lump = 0, seed = 1): this {
+  ball(mat: Stuff, at: V, size: V, color: THREE.ColorRepresentation = 0xffffff, rot: V = [0, 0, 0], detail = 10, lump = 0, seed = 1): this {
     const g = new THREE.SphereGeometry(1, detail, Math.max(5, Math.round(detail * 0.7)));
     if (lump) roughen(g, lump, seed);
     return this.add(mat, g, color, trs(at, rot, size));
   }
   /** A flat card from its foot, `w` wide and `h` long, for boughs, leaves and cloth. */
-  card(mat: THREE.Material, at: V, w: number, h: number, color: THREE.ColorRepresentation = 0xffffff, rot: V = [0, 0, 0]): this {
+  card(mat: Stuff, at: V, w: number, h: number, color: THREE.ColorRepresentation = 0xffffff, rot: V = [0, 0, 0]): this {
     return this.add(mat, new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0), color, trs(at, rot));
   }
   /** A bough: a card, and under its stem a narrow one hanging, so it shows needles from the side as well as from above. */
@@ -226,6 +257,27 @@ export class Build {
   }
   /** The merged geometry for one material (for instancing). */
   geo(mat: THREE.Material): THREE.BufferGeometry { return mergeGeometries(this.parts.get(mat)!)!; }
+}
+
+function grainLog(k: Grain, a: V, r: number, r2: number, len: number, sides: number, color: THREE.ColorRepresentation): THREE.BufferGeometry {
+  const big = r >= 0.07 && len > 0.7, rows = big ? Math.min(5, 1 + Math.round(len / 0.9)) : 1, n = big ? Math.max(sides, 9) : sides;
+  const g = new THREE.CylinderGeometry(r2, r, len, n, rows), p = g.attributes.position, uv = g.attributes.uv, side = (n + 1) * (rows + 1), v = from(a, 1), turn = from(a, 2) * 6.283, per = clamp(0.5 / (6.283 * r), 0.6, 2.4), q = from(a, 3) * 6.283;
+  const c = new THREE.Color(color), e = new THREE.Color(k.ends).multiplyScalar((0.8 + 0.35 * from(a, 4)) * (r < 0.06 ? 0.5 : 1)), col = new Float32Array(p.count * 3), [u0, u1] = k.strip, ct = Math.cos(turn), st = Math.sin(turn);
+  for (let i = 0; i < p.count; i++) {
+    const wall = i < side;
+    if (wall) uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v + uv.getY(i) * len * per);
+    else uv.setXY(i, TIMBER.endU + (uv.getX(i) - 0.5) * 2 * TIMBER.endR * 0.25, TIMBER.endV[k.end] + (uv.getY(i) - 0.5) * 2 * TIMBER.endR * 0.5);
+    (wall ? c : e).toArray(col, i * 3);
+    let x = p.getX(i), z = p.getZ(i); const y = p.getY(i);
+    if (big) { const t = y / len, th = Math.atan2(z, x), f = 1 + 0.045 * Math.sin(th * 2 + q + t * 5) + 0.03 * Math.sin(th * 3 + q * 2 - t * 9), bow = (0.25 - t * t) * 0.22 * r; x = x * f + bow * Math.cos(q); z = z * f + bow * Math.sin(q); }
+    p.setXYZ(i, x * ct - z * st, y, x * st + z * ct);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (big || turn) g.computeVertexNormals();
+  // The seam up the side has two corners in each place: give them one normal.
+  const N = g.attributes.normal; for (let j = 0; j <= rows; j++) { const i = j * (n + 1), o = i + n, w = new THREE.Vector3().fromBufferAttribute(N, i).add(new THREE.Vector3().fromBufferAttribute(N, o)).normalize(); N.setXYZ(i, w.x, w.y, w.z); N.setXYZ(o, w.x, w.y, w.z); }
+  g.userData.laid = true;
+  return g;
 }
 
 /** Cloth, hide and fur: a fine grain and soft creases fixed to the thing itself, and the sky's light along its edges. */

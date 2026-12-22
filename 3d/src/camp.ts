@@ -18,12 +18,13 @@ import { boneStep, lastBigGame, rackLoad, stickStep, storeSpots, woodStep } from
 import { CAMP_SEEN, carcassStage } from '../../src/game/camp-birds';
 import { PLACE_KILL, PLACE_LODGE, type TapKind } from '../../src/game/tap';
 import { plumeFor } from '../../src/game/plume';
-import { Build, S, dispose, patch, rand, trs } from './kit';
+import { Build, S, TIMBER, clamp, dispose, hide, patch, rand, trs, type Grain } from './kit';
 import { facing } from './animals';
 import { Creature, beastsReady } from './beasts';
 import { toolShape } from './figure';
 import { Flame, type Puffs } from './fx';
 import type { Land } from './land';
+import { PotUse, fireSteam, sootOf, sootyPot } from './pot';
 import { rock, rockMat, scan, scanMat, type Scan } from './scans';
 import type { Plants } from './plants';
 import type { Textures } from './paint';
@@ -48,23 +49,46 @@ const BODY: Record<string, { half: number; near: number; far: number }> = {
 };
 
 export class CampMats {
-  readonly bark; readonly bough; readonly plain; readonly cloth; readonly snow; readonly cut; readonly ember; readonly window; readonly rock; readonly scan; readonly indoors; readonly all: THREE.Material[];
+  readonly bark: Grain; readonly wood: Grain; readonly bough; readonly plain; readonly cloth; readonly hide; readonly duff; readonly earth; readonly snow; readonly cut; readonly void; readonly ember; readonly char: Grain; readonly window; readonly rock; readonly scan; readonly indoors; readonly all: THREE.Material[];
   constructor(tex: Textures) {
     const lam = (o: THREE.MeshLambertMaterialParameters, key: string, snow = true, color?: string) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), { key, snow, cut: true, color });
-    this.bark = lam({ map: tex.bark }, 'c-bark');
+    // Bark on and bark off are two strips of one picture, so all the wood in camp is one mesh. Snow only settles on what's nearly level.
+    const timber = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.timber }), { key: 'c-timber', snow: true, lie: [0.62, 1], hold: 0.9, cut: true });
+    this.bark = { mat: timber, strip: TIMBER.bark, end: 0, ends: '#fff2dc' }; this.wood = { mat: timber, strip: TIMBER.wood, end: 1, ends: '#ffffff' };
+    // Burning wood: charred, with the fire showing in its cracks.
+    const char = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.timber }), { key: 'c-char', cut: true, glow: '{ float k = vnoise(vWP.xz * 34.0 + vWP.y * 21.0) * vnoise(vWP.zx * 11.0 + vWP.y * 9.0 + uTime * 0.35); outgoingLight += vec3(2.6, 0.55, 0.06) * smoothstep(0.34, 0.62, k); }' });
+    this.char = { mat: char, strip: TIMBER.wood, end: 1, ends: '#3a332e' };
+    this.duff = duffMat(tex, 'c-duff'); this.earth = duffMat(tex, 'c-earth', { snow: false }); // earth: under a roof, where no snow falls
+    this.void = new THREE.MeshBasicMaterial({ vertexColors: true });
     this.bough = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.bough, alphaTest: 0.42, side: THREE.DoubleSide }), { key: 'c-bough', snow: true, cut: true });
     this.plain = lam({}, 'c-plain');
-    this.cloth = lam({ side: THREE.DoubleSide }, 'c-cloth');
-    this.snow = lam({}, 'c-snow', false, 'diffuseColor.rgb *= 0.93 + 0.1 * vnoise(vWP.xz * 3.0);');
+    // Tarp: a fine woven grid, scuffed.
+    this.cloth = lam({ side: THREE.DoubleSide }, 'c-cloth', true, 'diffuseColor.rgb *= (0.84 + 0.26 * vnoise(vWP.xz * 5.0 + vWP.y * 6.0)) * (0.94 + 0.12 * vnoise(vec2(vWP.x + vWP.z, vWP.y) * 90.0));');
+    this.hide = hide('c-hide', [60, 60, 60], 0.24, 0.3, 0.3, { side: THREE.DoubleSide });
+    this.snow = snowMat('c-snow');
     this.cut = lam({}, 'c-cut', false);
     this.ember = new THREE.MeshBasicMaterial({ color: 0xff5a1c, toneMapped: false });
     this.window = new THREE.MeshBasicMaterial({ color: 0x0c0e12 });
     this.rock = rockMat(tex, 'c-rock', false);
     /** Scanned things, outside and in a shelter; null when they didn't come. */
     this.scan = scanMat(tex, 'camp'); this.indoors = scanMat(tex, 'in');
-    this.all = [this.bark, this.bough, this.plain, this.cloth, this.snow, this.cut, this.ember, this.window, this.rock, ...(this.scan && this.indoors ? [this.scan, this.indoors] : [])];
+    this.all = [timber, char, this.bough, this.plain, this.cloth, this.hide, this.duff, this.earth, this.void, this.snow, this.cut, this.ember, this.window, this.rock, ...(this.scan && this.indoors ? [this.scan, this.indoors] : [])];
   }
 }
+/** Packed leaves, needles and earth, from the forest floor's own picture, laid on from three sides. */
+export function duffMat(tex: Textures, key: string, more: { color?: string; pars?: string; uniforms?: Record<string, THREE.IUniform>; snow?: boolean } = {}) {
+  return patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { key, snow: more.snow ?? true, lie: [0.35, 0.9], cut: true, uniforms: { uLitter: { value: tex.litter }, ...more.uniforms }, pars: `uniform sampler2D uLitter;${more.pars ?? ''}`, color: `{
+      vec3 an = abs(normalize(vWN)); an *= an; an /= an.x + an.y + an.z;
+      vec3 t = texture2D(uLitter, vWP.zy * 0.7).rgb * an.x + texture2D(uLitter, vWP.xz * 0.7).rgb * an.y + texture2D(uLitter, vWP.xy * 0.7).rgb * an.z;
+      diffuseColor.rgb *= t * t * 5.2;
+    }${more.color ?? ''}` });
+}
+/** Snow that's been heaped or has lain: lumps and wind crust, close to. */
+const snowMat = (key: string) => patch(new THREE.MeshLambertMaterial({ vertexColors: true }), { key, cut: true, color: 'diffuseColor.rgb *= 0.95 + 0.07 * vnoise(vWP.xz * 3.0);', bump: `if (distance(vWP, uEye) < 22.0) {
+      // Slopes of soft noise, from above and from the side, so it doesn't streak down a steep face.
+      vec2 a = vWP.xz * 4.0, c = vec2(vWP.x * 0.8 + vWP.z * 0.6, vWP.y) * 4.5; float h = vnoise(a), k = vnoise(c), up = abs(normalize(vWN).y);
+      vec3 d = vec3(vnoise(a + vec2(0.2, 0.0)) - h, 0.0, vnoise(a + vec2(0.0, 0.2)) - h) * up; vec2 f = vec2(vnoise(c + vec2(0.2, 0.0)) - k, vnoise(c + vec2(0.0, 0.2)) - k) * (1.0 - up);
+      normal = normalize(normal - (viewMatrix * vec4(d + vec3(f.x * 0.8, f.y, f.x * 0.6), 0.0)).xyz * 1.1); }` });
 /** A scanned thing, `size` times its own size. */
 export const placeScan = (b: Build, m: THREE.Material, name: Scan, at: V, turn: number, size = 1, color = '#ffffff') => b.add(m, scan(name), color, trs(at, [0, turn, 0], [size, size, size]));
 /** A scanned stone, by its width, height and depth (metres). */
@@ -83,6 +107,10 @@ export class Camp {
   private lastFuel = new Map<number, number>();
   private key = '';
   smoking: { fish: number; meat: number } | null = null;
+  /** Something's boiling or cooking on the fire you're at; where the pot stands; and how thick the steam may be on this device. */
+  steaming = false; steam = 1;
+  private pot: THREE.Vector3 | null = null; private use = new PotUse(); private boil = 0; private fed = new Map<number, number>();
+  private soot() { return this.g.s.kit.includes('pot') ? sootOf(this.use.count(this.g.s)) : 0; }
   private trophyMemo = { n: -1, v: null as 'moose' | 'deer' | null };
   private kills: Creature[] = [];
   readonly beasts = new THREE.Group();
@@ -96,7 +124,7 @@ export class Camp {
     const g = this.g, s = g.s, cover = snowCover(g.season), load = this.rackNow(), home = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, () => false).home;
     return s.structures.map((st) => `${st.id}${st.type === 'campfire' ? (st.built ? fireKey(st.fuel, st.coals) : 'n') : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-'}${st.built && SHELTER_TYPES.includes(st.type) && g.fireInside(st) ? 'L' : ''}`).join()
       + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY)}` : '') + (s.carcass || s.wolfKill ? `b${beastsReady()}` : '') + (s.wolfKill ? `w${carcassStage(s.wolfKill.kcal, 'moose', true)}` : '')
-      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}`;
+      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}`;
   }
   /** Builds the camp again if it looks different (or always, with `force`). */
   refresh(force = false): boolean {
@@ -137,8 +165,8 @@ export class Camp {
     const g = this.g, s = g.s, cover = snowCover(g.season), M = this.mats;
     for (const f of this.fires) for (const x of f.flames) x.dispose();
     for (const c of [...this.group.children]) dispose(c);
-    this.fires = []; this.targets = []; this.solids = []; this.vents = [];
-    const hidden = new Set<number>();
+    this.fires = []; this.pot = null; this.targets = []; this.solids = []; this.vents = [];
+    const hidden = new Set<number>(), clear: Solid[] = [];
     const put = (b: Build, x: number, y: number, z: number, rot = 0, scale = 1) => { const o = b.group(); o.position.set(x, y, z); o.rotation.y = rot; o.scale.setScalar(scale); this.group.add(o); return o; };
     for (const st of s.structures) {
       const cx = (st.x + 0.5) * S, cz = (st.y + 0.5) * S, wet = [Tile.Water, Tile.Deep].includes(g.tileAt(st.x, st.y)), y = wet ? Math.max(0.01, this.land.relief.at(st.x + 0.5, st.y + 0.5)) : this.land.relief.at(st.x + 0.5, st.y + 0.5);
@@ -150,10 +178,12 @@ export class Camp {
         const ground = (this.land.relief.at(bx / S, bz / S) + y) / 2;
         const lit = st.built && !!g.fireInside(st), look = shelterLook(st, cover), stage = st.built ? 3 : STAGED.includes(st.type) ? buildStage(st) : 0;
         const b = new Build();
-        shelter(b, M, st.type, stage, look, lit, st.id);
+        // Local x runs across the body and -z back along it.
+        shelter(b, M, st.type, stage, look, lit, st.id, (lx, lz) => this.land.relief.at((cx - dx * lz - dy * lx) / S, (cz - dy * lz + dx * lx) / S) - ground);
         if (st.type === 'quinzhee' && st.built && st.vented) b.ball(M.cut, [0.3, 1.86, -2.4], [0.09, 0.03, 0.09], DARK, [0, 0, 0], 8);
         put(b, cx, ground, cz, facing(dx, dy));
         for (let d = body.near + body.half * 0.7; d <= body.far - body.half * 0.4; d += body.half * 0.8) if (st.type !== 'leanto' || d > 1.2) this.solids.push({ x: cx + dx * d, z: cz + dy * d, r: body.half * 0.92 });
+        for (let d = 0.1; d <= body.far - body.half * 0.5; d += 0.8) clear.push({ x: cx + dx * d, z: cz + dy * d, r: d < body.near ? 0.8 : body.half + 0.1 });
         target(body.half * 0.95, st.type === 'cabin' ? 2.9 : st.type === 'debris' ? 1.3 : 2, bx, bz);
         for (const sp of this.plants.spots.values()) {
           const rx = sp.x - cx, rz = sp.z - cz; if (Math.abs(rx) > 7 || Math.abs(rz) > 7) continue;
@@ -169,7 +199,7 @@ export class Camp {
       if (st.type === 'campfire') {
         if (inHearth(g, st)) continue;
         const b = new Build(); campfire(b, M, st); put(b, cx, y, cz, st.id);
-        this.solids.push({ x: cx, z: cz, r: 0.62 }); target(0.55, 0.7);
+        this.solids.push({ x: cx, z: cz, r: 0.62 }); clear.push({ x: cx, z: cz, r: 1.05 }); target(0.55, 0.7);
         if (st.built) this.fires.push(this.fire(st, new THREE.Vector3(cx, y, cz)));
         continue;
       }
@@ -200,8 +230,10 @@ export class Camp {
     if (s.wolfKill) { const w = s.wolfKill; kill(w.x, w.y, 'moose', carcassStage(w.kcal, 'moose', true)); this.targets.push({ kind: 'place', id: PLACE_KILL, at: { x: w.x + 0.5, y: w.y + 0.5 }, x: (w.x + 0.5) * S, z: (w.y + 0.5) * S, y0: this.land.relief.at(w.x + 0.5, w.y + 0.5), y1: this.land.relief.at(w.x + 0.5, w.y + 0.5) + 0.9, r: 1.1 }); }
     const lg = lodgeOf(g);
     if (lg) {
-      const b = new Build(), r = rand(77); b.ball(M.bark, [0, -0.2, 0], [1.6, 1.15, 1.45], '#6b5641', [0, 0, 0], 14, 0.07, 3);
-      for (let i = 0; i < 46; i++) { const a = r() * 6.28, d = 0.35 + r() * 1.15, h = 0.95 * Math.sqrt(Math.max(0, 1 - (d / 1.65) ** 2)), t = a + 1.2 + r(); b.log(M.bark, [Math.cos(a) * d, h - 0.1, Math.sin(a) * d], [Math.cos(a) * d + Math.cos(t) * 0.7, h - 0.12 + r() * 0.25, Math.sin(a) * d + Math.sin(t) * 0.7], 0.03, i % 3 ? '#8a6f55' : '#b79c7c', 0.02, 5); }
+      const b = new Build(), r = rand(77); b.ball(M.duff, [0, -0.2, 0], [1.6, 1.15, 1.45], '#4a3a29', [0, 0, 0], 18, 0.07, 3);
+      // Peeled sticks laid every way over the mud, down into the water.
+      const on = (x: number, z: number): V => [x, -0.12 + 1.2 * Math.sqrt(Math.max(0, 1 - (x / 1.68) ** 2 - (z / 1.53) ** 2)) + r() * 0.07, z];
+      for (let i = 0; i < 150; i++) { const a = i * 2.4, d = 1.55 * Math.sqrt((i + 0.5) / 150), t = r() * 6.28, l = 0.25 + r() * 0.3, x = Math.cos(a) * d, z = Math.sin(a) * d * 0.92; b.log(i % 3 ? M.wood : M.bark, on(x - Math.cos(t) * l, z - Math.sin(t) * l), on(x + Math.cos(t) * l, z + Math.sin(t) * l), 0.022 + r() * 0.022, i % 3 ? WEATHERED[i % 5] : WOOD, 0.016, 5); }
       put(b, (lg.x + 0.5) * S, 0, (lg.y + 0.5) * S); this.targets.push({ kind: 'place', id: PLACE_LODGE, at: { x: lg.x + 0.5, y: lg.y + 0.5 }, x: (lg.x + 0.5) * S, z: (lg.y + 0.5) * S, y0: 0, y1: 1.1, r: 1.4 }); this.solids.push({ x: (lg.x + 0.5) * S, z: (lg.y + 0.5) * S, r: 1.3 });
     }
     for (const h of s.iceHoles) {
@@ -211,6 +243,7 @@ export class Camp {
       put(b, (t.x + 0.5) * S, 0.03, (t.y + 0.5) * S);
     }
     this.stores(put, cover);
+    this.plants.clear = clear;
     this.plants.hidden = hidden; this.plants.touch();
   }
 
@@ -227,22 +260,22 @@ export class Camp {
     const wood = woodStep(g.count('log')), sticks = stickStep(g.count('stick')), r = rand(9);
     if (spots.wood && (wood || sticks)) {
       const b = new Build(), rows = [0, 1, 2, 4][wood];
-      for (let j = 0; j < rows; j++) for (let i = 0; i < 6 - j * (wood === 1 ? 3 : 1); i++) b.log(M.bark, [-0.65 + i * 0.25 + j * 0.12, 0.12 + j * 0.21, -0.65], [-0.65 + i * 0.25 + j * 0.12, 0.12 + j * 0.21, 0.65], 0.115, '#8b7460', 0.115, 8).log(M.cut, [-0.65 + i * 0.25 + j * 0.12, 0.12 + j * 0.21, 0.645], [-0.65 + i * 0.25 + j * 0.12, 0.12 + j * 0.21, 0.66], 0.105, PALE, 0.105, 8);
+      for (let j = 0; j < rows; j++) for (let i = 0; i < 6 - j * (wood === 1 ? 3 : 1); i++) b.log(M.bark, [-0.65 + i * 0.25 + j * 0.12, 0.12 + j * 0.21, -0.62 - r() * 0.08], [-0.65 + i * 0.25 + j * 0.12, 0.12 + j * 0.21, 0.6 + r() * 0.09], 0.105 + r() * 0.02, '#a08b75', 0.105 + r() * 0.02, 10);
       for (let i = 0; i < sticks * 6; i++) { const x = 0.85 + r() * 0.35; b.log(M.bark, [x, 0.03 + r() * 0.12, -0.6 + r() * 0.2], [x + (r() - 0.5) * 0.3, 0.05 + r() * 0.15, 0.6], 0.022, '#7d6650', 0.014, 5); }
       if (M.scan) for (let i = 0; i < 3; i++) placeScan(b, M.scan, i % 2 ? 'bark2' : 'bark1', [0.5 + r() * 0.5 - i * 0.5, -0.01, 0.95 + r() * 0.2], r() * 6, 0.6);
-      if (cover > 0.4 && rows) b.box(M.snow, [-0.02 + rows * 0.02, 0.16 + rows * 0.21, 0], [1.45 - rows * 0.12, 0.07, 1.36], SNOW);
+      if (cover > 0.4 && rows) snowOn(b, M, [-0.78 + rows * 0.1, 0.06 + rows * 0.21, -0.68], [1.5 - rows * 0.12, 0, 0], [0, 0, 1.36], [0, 1, 0], 0.15, 3);
       put(b, ...at(spots.wood), 0.3);
     }
     const trophy = this.trophy();
     if (spots.hide && trophy) {
       const b = new Build(), k = trophy === 'moose' ? 1.25 : 1;
-      b.log(M.bark, [-0.9 * k, -0.2, 0], [-0.8 * k, 2 * k, 0], 0.045, WOOD).log(M.bark, [0.9 * k, -0.2, 0], [0.8 * k, 2 * k, 0], 0.045, WOOD).log(M.bark, [-1 * k, 1.85 * k, 0], [1 * k, 1.9 * k, 0], 0.04, WOOD).log(M.bark, [-1 * k, 0.35, 0], [1 * k, 0.35, 0], 0.04, WOOD)
-        .ball(M.cloth, [0, 1.1 * k, 0], [0.6 * k, 0.68 * k, 0.02], trophy === 'moose' ? '#6d4b34' : '#a5764c', [0, 0, 0], 12);
+      b.log(M.bark, [-0.95 * k, -0.2, 0], [-0.88 * k, 2 * k, 0], 0.045, WOOD).log(M.bark, [0.95 * k, -0.2, 0], [0.88 * k, 2 * k, 0], 0.045, WOOD).log(M.bark, [-1.05 * k, 1.85 * k, 0], [1.05 * k, 1.9 * k, 0], 0.04, WOOD).log(M.bark, [-1.05 * k, 0.32, 0], [1.05 * k, 0.32, 0], 0.04, WOOD);
+      stretchedHide(b, M, k, trophy === 'moose');
       put(b, ...at(spots.hide), 0.8);
     }
     const bones = boneStep(g.count('bone')), fire = this.fires.find((f) => Math.hypot(f.st.x - spots.home!.x, f.st.y - spots.home!.y) <= 4);
     if (fire && bones) { const b = new Build(); for (let i = 0; i < bones * 3; i++) { const a = 0.6 + i * 0.5; b.log(M.plain, [Math.cos(a) * 0.95, 0.03, Math.sin(a) * 0.95], [Math.cos(a) * 0.95 + 0.17, 0.035, Math.sin(a) * 0.95 + 0.06], 0.011, '#e7e0cf', 0.005, 5); } put(b, fire.at.x, fire.at.y, fire.at.z); }
-    if (fire && M.scan && s.kit.includes('pot')) { const b = new Build(), a = fire.st.id + 2.2; placeScan(b, M.scan, 'pot', [0, 0, 0], a, 1); put(b, fire.at.x + Math.cos(a) * 0.86, fire.at.y, fire.at.z + Math.sin(a) * 0.86); }
+    if (fire && M.scan && s.kit.includes('pot')) { const b = new Build(), a = fire.st.id + 2.2; b.add(M.scan, sootyPot(this.soot()), 0xffffff, trs([0, 0, 0], [0, a, 0])); this.pot = new THREE.Vector3(fire.at.x + Math.cos(a) * 0.86, fire.at.y, fire.at.z + Math.sin(a) * 0.86); put(b, this.pot.x, this.pot.y, this.pot.z); }
     if (companion(g)) {
       const homes = s.structures.filter((h) => h.built && SHELTER_TYPES.includes(h.type)), near = (f: Fire) => Math.min(99, ...homes.map((h) => Math.hypot(h.x - f.st.x, h.y - f.st.y)));
       const f = [...this.fires].sort((a, b) => near(a) - near(b))[0];
@@ -269,7 +302,7 @@ export class Camp {
       }
       if (Math.hypot(f.at.x - s.x * S, f.at.z - s.y * S) > 70) continue;
       const last = this.lastFuel.get(f.st.id);
-      if (last !== undefined && f.st.fuel > last + 20) for (let i = 0; i < 26; i++) spark(sparks, f.at);
+      if (last !== undefined && f.st.fuel > last + 20) { for (let i = 0; i < 26; i++) spark(sparks, f.at); this.fed.set(f.st.id, performance.now()); }
       this.lastFuel.set(f.st.id, f.st.fuel);
       const plume = plumeFor(L, burning, w, dark);
       if (L.smokeEvery) { f.smoke += dt * 1000; while (f.smoke > L.smokeEvery) { f.smoke -= L.smokeEvery; smoke(f.at.x, f.at.y + (burning ? 0.9 : 0.3), f.at.z, L, plume.thick); } }
@@ -282,7 +315,16 @@ export class Camp {
           puffs.add(f.at.x + (Math.random() - 0.5) * 0.3, f.at.y + 2.2, f.at.z + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.1, 1.55 + Math.random() * 0.35, (Math.random() - 0.5) * 0.1, 13 + Math.random() * 3, 0.9, 4.6, 0.36 * plume.thick, [grey * 0.95, grey * 0.97, grey]);
         }
       }
+      // #160: wet wood just put on, and snow or rain falling in, go up as low pale wisps off the edge of the fire, apart from its smoke.
+      const wet = burning ? Math.max(fireSteam(w, snowCover(g.season), g.air), performance.now() - (this.fed.get(f.st.id) ?? -1e9) < 5000 ? 0.8 : 0) : 0, pale = 0.97 - dark * 0.5, tone = 0.93 - 0.35 * snowCover(g.season); // greyer over snow, or white on white hides it
+      if (wet > 0.05 && Math.random() < dt * 24 * wet * this.steam) { const a = Math.random() * 6.283, r = 0.36 + Math.random() * 0.18; puffs.add(f.at.x + Math.cos(a) * r, f.at.y + 0.14, f.at.z + Math.sin(a) * r, Math.cos(a) * 0.1, 0.55 + Math.random() * 0.35, Math.sin(a) * 0.1, 1.6, 0.24, 0.9, 0.55 + 0.45 * snowCover(g.season), [pale * tone, pale * (tone + 0.03), pale * (tone + 0.07)]); }
       if (L.sparkEvery) { f.spark += dt * 1000; while (f.spark > L.sparkEvery) { f.spark -= L.sparkEvery; spark(sparks, f.at); } }
+    }
+    // The pot (or pan) you're cooking in.
+    if (this.steaming) {
+      const f = [...this.fires].filter((q) => q.st.fuel > 0 || q.st.coals).sort((a, b) => Math.hypot(a.at.x - s.x * S, a.at.z - s.y * S) - Math.hypot(b.at.x - s.x * S, b.at.z - s.y * S))[0], p = f && this.pot && this.pot.distanceTo(f.at) < 1.5 ? this.pot : f?.at, pale = 0.98 - dark * 0.5;
+      this.boil += dt * 13 * this.steam;
+      for (; this.boil > 1; this.boil--) if (p) puffs.add(p.x + (Math.random() - 0.5) * 0.12, p.y + (p === this.pot ? 0.24 : 0.5), p.z + (Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.08, 0.42 + Math.random() * 0.3, (Math.random() - 0.5) * 0.08, 1.9, 0.1, 0.62, 0.5, [pale, pale, pale]);
     }
     for (const v of this.vents) if (Math.random() < dt * 5) smoke(v.x, v.y, v.z, { smokeEnd: 0.8, smokeA: 0.3 }, 0.8);
   }
@@ -308,18 +350,34 @@ function spark(p: Puffs, at: THREE.Vector3) { p.add(at.x + (Math.random() - 0.5)
 export function campfire(b: Build, M: CampMats, st: Structure) {
   if (!st.built) { for (let i = 0; i < 4; i++) b.log(M.bark, [-0.3 + i * 0.18, 0.04, -0.3], [-0.25 + i * 0.18, 0.06, 0.32], 0.03, WOOD); return; }
   for (let i = 0; i < 11; i++) { const a = i / 11 * 6.283; stone(b, M.rock, i * 3 + 1, [Math.cos(a) * (0.52 + 0.03 * Math.sin(i * 5)), 0.055, Math.sin(a) * (0.52 + 0.03 * Math.sin(i * 5))], [0.29 + 0.05 * Math.sin(i * 7), 0.2 + 0.04 * Math.cos(i * 3), 0.23], ['#5f5b56', '#76716a', '#4c4945'][i % 3], [0, i * 2.4, 0]); }
-  b.ball(M.cut, [0, 0.0, 0], [0.45, 0.035, 0.45], '#1b1816', [0, 0, 0], 12);
-  const burning = st.fuel > 0, coals = coalStep(st.coals), n = burning ? 3 + fireTier(st.fuel) : coals ? 2 : 1;
-  for (let i = 0; i < n; i++) { const a = i * 2.2 + 0.4, l = 0.38; b.log(M.cut, [Math.cos(a) * l, 0.05, Math.sin(a) * l], [Math.cos(a + 2.9) * l * 0.4, 0.13 + i * 0.045, Math.sin(a + 2.9) * l * 0.4], 0.052, burning && i > 2 ? '#5e4632' : '#1d1613', 0.045, 7); }
+  // Ash, pale in the middle and black toward the stones.
+  const ash = new THREE.CircleGeometry(0.5, 18, 0, 6.2832), ring = ash.attributes.position, col = new Float32Array(ring.count * 3);
+  for (let i = 0; i < ring.count; i++) { const d = Math.hypot(ring.getX(i), ring.getY(i)) / 0.5; col.set(d < 0.5 ? [0.085, 0.08, 0.078] : [0.012, 0.011, 0.01], i * 3); ring.setZ(i, 0.05 * (1 - d * d)); }
+  ash.setAttribute('color', new THREE.BufferAttribute(col, 3)); ash.rotateX(-Math.PI / 2); ash.computeVertexNormals(); b.add(M.cut, ash, 0xffffff, trs([0, 0.015, 0]));
+  const burning = st.fuel > 0, coals = coalStep(st.coals), n = burning ? 3 + fireTier(st.fuel) : coals ? 2 : 1, wood = burning || coals ? M.char : M.wood;
+  for (let i = 0; i < n; i++) { const a = i * 2.2 + 0.4, l = 0.4, fresh = burning && i > 2; b.log(fresh ? M.bark : wood, [Math.cos(a) * l, 0.05, Math.sin(a) * l], [Math.cos(a + 2.9) * l * 0.4, 0.13 + i * 0.045, Math.sin(a + 2.9) * l * 0.4], 0.056, fresh ? '#8a735c' : '#241e1a', 0.046, 8); }
   if (burning || coals) for (let i = 0; i < (burning ? 12 : coals * 3); i++) { const a = i * 2.4, d = 0.06 + (i % 5) * 0.05; b.ball(M.ember, [Math.cos(a) * d, 0.045, Math.sin(a) * d], [0.04, 0.025, 0.04], 0xffffff, [0, 0, 0], 6); }
+}
+/** A hide laced into its frame to dry: the skin side out, legs and neck pulled to the corners, a rim of hair. */
+function stretchedHide(b: Build, M: CampMats, k: number, moose: boolean) {
+  const n = 40, rows = 5, edge = (a: number) => { const c = Math.cos(a), s = Math.sin(a), legs = Math.pow(Math.max(0, Math.abs(Math.sin(a * 2)) - 0.6) / 0.4, 1.6) * 0.34, neck = s > 0.93 ? (s - 0.93) * 1.6 : 0; return [c * (0.6 + legs + 0.02 * Math.sin(a * 9)) * k, (1.1 + s * (0.56 + legs * 0.5 + neck * 1.3)) * k]; };
+  const pos: number[] = [], col: number[] = [], ix: number[] = [], skin = new THREE.Color(moose ? '#8f6847' : '#a87b50'), hair = new THREE.Color(moose ? '#38261a' : '#8a5a33'), q = new THREE.Color();
+  for (let j = 0; j <= rows; j++) for (let i = 0; i < n; i++) { const f = [0, 0.3, 0.6, 0.82, 0.93, 1][j], a = i / n * 6.2832, [x, y] = edge(a); pos.push(x * f, 1.1 * k + (y - 1.1 * k) * f, 0.035 * Math.cos(f * 1.57) + (j === rows ? 0.015 * Math.sin(i * 2.4) : 0)); q.copy(skin).lerp(hair, j === rows ? 1 : j === rows - 1 ? 0.55 : 0.1 * Math.max(0, Math.sin(i * 1.3 + j * 2))); col.push(q.r, q.g, q.b); if (j) { const p = (j - 1) * n + i, m = j * n + i, p2 = (j - 1) * n + (i + 1) % n, m2 = j * n + (i + 1) % n; ix.push(p, m, p2, p2, m, m2); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.setIndex(ix); g.computeVertexNormals(); b.add(M.hide, g);
+  for (let i = 0; i < 24; i++) { const [x, y] = edge((i + 0.5) / 24 * 6.2832), up = Math.abs((y / k - 1.1) / 0.75) > Math.abs(x / k / 0.9); b.log(M.plain, [x * 0.97, 1.1 * k + (y - 1.1 * k) * 0.97, 0], up ? [x * 1.06, y > 1.1 * k ? 1.87 * k : 0.32, 0] : [Math.sign(x) * (0.92 * k), y + 0.03, 0], 0.006, '#d5bb86', 0.006, 4); }
 }
 function rack(b: Build, M: CampMats, load: { fish: number; meat: number }) {
   for (const x of [-0.75, 0.75]) for (const z of [-1, 1]) b.log(M.bark, [x, -0.15, z * 0.42], [x * 0.97, 1.45, -z * 0.06], 0.036, WOOD, 0.028);
   for (const [y, z] of [[1.36, 0], [0.92, 0.16], [0.92, -0.16]] as const) b.log(M.bark, [-0.85, y, z], [0.85, y, z], 0.024, WOOD, 0.02);
   for (let i = 0; i < load.fish + load.meat; i++) {
     const x = -0.6 + i * 0.235, fish = i < load.fish;
-    if (fish) b.ball(M.plain, [x, 1.13, 0], [0.05, 0.2, 0.025], '#a86b43', [0, 0, 0], 8).log(M.plain, [x, 0.95, 0], [x, 0.87, 0], 0.02, '#8d5836', 0.055, 5);
-    else b.box(M.plain, [x, 1.14, 0], [0.09, 0.38, 0.018], '#5d251d', [0, 0.2, 0.05]);
+    // A split fish hung by its tail with the two sides either side of the pole, or a long strip of meat folded over it.
+    const y = 1.385, l = fish ? 0.3 + 0.03 * Math.sin(i * 5) : 0.36 + 0.05 * Math.sin(i * 3);
+    for (const s of [-1, 1]) {
+      const g = new THREE.PlaneGeometry(1, 1, 3, 6), p = g.attributes.position;
+      for (let q = 0; q < p.count; q++) { const u = p.getX(q) * 2, t = 0.5 - p.getY(q), half = fish ? 0.018 + 0.05 * Math.pow(Math.sin(Math.min(1, t * 1.02) * Math.PI * 0.86), 0.8) : 0.036 + 0.008 * Math.sin(t * 13 + i); p.setXYZ(q, u * half + 0.01 * Math.sin(t * 7 + i), -t * l, s * (0.026 + 0.03 * t + 0.012 * u * u) + (fish ? 0 : 0.008 * Math.sin(t * 19 + i * 2))); }
+      g.computeVertexNormals(); b.add(M.hide, g, fish ? (s > 0 ? '#b9703f' : '#a9622f') : i % 2 ? '#5e2219' : '#4b1b14', trs([x, y, 0], [0, 0.12 * Math.sin(i * 2.3), 0]));
+    }
   }
 }
 function cache(b: Build, M: CampMats) {
@@ -375,108 +433,183 @@ function carcass(b: Build, M: CampMats, kind: string, stage: number, whole: bool
   }
 }
 
+/** Snow lying on a sloping roof: a soft slab over the four-sided patch from `o` along `u` and `v`, thinning to its edges. */
+function snowOn(b: Build, M: CampMats, o: V, u: V, v: V, up: V, depth: number, seed: number) {
+  const nu = 12, nv = 8, g = new THREE.PlaneGeometry(1, 1, nu, nv), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const s = p.getX(i) + 0.5, t = 0.5 - p.getY(i), e = Math.min(1, Math.min(s, 1 - s) * 9, Math.min(t, 1 - t) * 7), h = depth * (Math.sqrt(e) * (1 + 0.16 * Math.sin(s * 11 + seed) * Math.cos(t * 7 + seed * 2)) - 0.12);
+    // The lower edge has crept and hangs in scallops.
+    const q = t + (t > 0.9 ? 0.035 * Math.sin(s * 17 + seed) : 0);
+    p.setXYZ(i, o[0] + u[0] * s + v[0] * q + up[0] * h, o[1] + u[1] * s + v[1] * q + up[1] * h, o[2] + u[2] * s + v[2] * q + up[2] * h);
+  }
+  g.computeVertexNormals();
+  if (g.attributes.normal.getY(Math.floor(p.count / 2)) < 0) { const ix = g.index!.array; for (let i = 0; i < ix.length; i += 3) { const k = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = k; } g.computeVertexNormals(); }
+  b.add(M.snow, g, SNOW);
+}
+/** Cord wound round a crossing of poles. */
+function cord(b: Build, M: CampMats, at: V, r: number) { for (let i = 0; i < 4; i++) b.add(M.plain, new THREE.TorusGeometry(r, 0.009, 4, 10), i % 2 ? '#a08e66' : '#8a7853', trs([at[0], at[1] + (i - 1.5) * 0.02, at[2]], [0.5 + i * 0.12, i % 2 ? 0.75 : 2.35, 0])); }
+export const WEATHERED = ['#c9b79c', '#b8a588', '#d3bf9e', '#ab997f', '#c2ab88'];
+
 /** A shelter in its own space: doorstep at the origin, its body running back along -z. `stage` 3 is finished. */
-export function shelter(b: Build, M: CampMats, type: string, stage: number, L: ShelterLook, lit: boolean, seed: number) {
+export function shelter(b: Build, M: CampMats, type: string, stage: number, L: ShelterLook, lit: boolean, seed: number, ground: (x: number, z: number) => number = () => 0) {
   const r = rand(seed * 31 + 5), done = stage === 3, B = BODY[type], w = B.half, z0 = -B.near, z1 = -B.far, len = z0 - z1, zm = (z0 + z1) / 2;
-  const thatch = (at: V, size: number, rot: V, k = 1) => { if (L.gaps && done && r() < 0.3) return; const c = (0.42 + r() * 0.3) * k; b.card(M.bough, at, size, size * 1.05, new THREE.Color(c, c * 0.97, c * 0.9), rot); };
+  /** A bough laid on, its tip away from `at`: dark where the next row covers it, some of them gone brown. */
+  const thatch = (at: V, size: number, rot: V, k = 1) => {
+    if (L.gaps && done && r() < 0.3) return;
+    const c = (0.5 + r() * 0.42) * k, brown = r() < 0.16, g = new THREE.PlaneGeometry(size, size * 1.05).translate(0, size * 0.525, 0), col = new Float32Array(12);
+    for (let i = 0; i < 4; i++) { const f = c * (i < 2 ? 1.12 : 0.34); col.set(brown ? [f * 1.5, f * 0.92, f * 0.5] : [f, f * 0.98, f * 0.9], i * 3); }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); b.add(M.bough, g, 0xffffff, trs(at, rot));
+  };
   /** Snow on a roof slope, thicker the longer it's been left. */
   const depth = [0, 0.07, 0.16, 0.28][done ? L.snow : 0];
+  /** Bare earth inside, laid over the lie of the land. */
+  const floor = (wide: number, long: number) => { const g = new THREE.PlaneGeometry(wide, long, 6, 8).rotateX(-Math.PI / 2).translate(0, 0, zm), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, Math.max(0.05, ground(p.getX(i), p.getZ(i)) + 0.07)); g.computeVertexNormals(); return g; };
   if (type === 'leanto') {
     const back = z1 + 0.15, top = 1.72;
-    for (const x of [-w, w]) b.log(M.bark, [x, -0.3, z0 - 0.1], [x, top + 0.12, z0 - 0.15], 0.05, WOOD);
+    for (const x of [-w, w]) b.log(M.bark, [x, -0.3, z0 - 0.1], [x, top + 0.12, z0 - 0.15], 0.05, WOOD).log(M.bark, [x, top + 0.1, z0 - 0.12], [x + 0.06, top + 0.24, z0 - 0.02], 0.028, WOOD, 0.022);
     b.log(M.bark, [-w - 0.25, top, z0 - 0.14], [w + 0.25, top, z0 - 0.14], 0.05, WOOD);
-    for (let i = 0; i < (done ? 5 : 2 + stage); i++) { const x = -w + i * w / 2; b.log(M.bark, [x, top + 0.02, z0 - 0.14], [x, -0.05, back], 0.032, WOOD); }
+    for (const x of [-w, w]) cord(b, M, [x, top, z0 - 0.14], 0.075);
+    for (let i = 0; i < (done ? 5 : 2 + stage); i++) { const x = -w + i * w / 2; b.log(M.bark, [x, top + 0.02, z0 - 0.14], [x + (r() - 0.5) * 0.1, -0.05, back], 0.034, WOOD, 0.024); }
     if (stage > 0) {
-      const n = 10, k = done ? 1 : stage * 0.4, g = new THREE.PlaneGeometry(w * 2 + 0.3, 1, n, n), p = g.attributes.position;
-      for (let i = 0; i < p.count; i++) { const x = p.getX(i), v = (0.5 - p.getY(i)) * k, sag = Math.sin(v * Math.PI) * (0.05 + 0.04 * Math.cos(x * 2.4)); p.setXYZ(i, x, top + 0.07 - v * (top + 0.05) - sag, z0 - 0.1 + v * (back - z0)); }
+      const nx = 20, n = 12, k = done ? 1 : stage * 0.4, g = new THREE.PlaneGeometry(w * 2 + 0.3, 1, nx, n), p = g.attributes.position;
+      // Hangs between the poles, with creases pulled toward the lines at its corners.
+      for (let i = 0; i < p.count; i++) { const x = p.getX(i), v = (0.5 - p.getY(i)) * k, sag = Math.abs(Math.sin((x + w) / w * 2 * Math.PI)) * 0.05 * Math.sin(v * Math.PI) + Math.sin(v * Math.PI) * 0.03 + 0.012 * Math.sin(x * 13 + v * 9), hem = (Math.abs(x) > w ? 0.03 * Math.sin(v * 21) : 0); p.setXYZ(i, x + hem, top + 0.09 - v * (top + 0.05) - sag, z0 - 0.1 + v * (back - z0)); }
       g.computeVertexNormals(); b.add(M.cloth, g, '#2f5f86');
       if (done) for (const x of [-w, w]) b.log(M.plain, [x, top, z0 - 0.1], [x * 1.35, 0, z0 + 1.0], 0.008, '#d9d2bf').log(M.bark, [x * 1.35, 0.15, z0 + 1.05], [x * 1.35, -0.2, z0 + 1.0], 0.02, WOOD);
+      // Stones along the foot of the tarp.
+      if (done) for (let i = 0; i < 6; i++) stone(b, M.rock, i, [-w + (i + 0.3 + r() * 0.4) * w / 3, 0.03, back - 0.02], [0.3, 0.17, 0.24], i % 2 ? '#6d6a63' : '#7f7a70', [0, r() * 6, 0]);
     }
-    if (done) for (let i = 0; i < 22; i++) thatch([(r() - 0.5) * w * 1.8, 0.05, z0 - 0.5 - r() * 1.2], 0.8, [1.45 + r() * 0.2, r() * 6, 0], 1.1);
+    if (done) {
+      for (const x of [-w * 0.8, w * 0.8]) b.log(M.bark, [x, 0.05, z0 - 0.35], [x, 0.05, back + 0.15], 0.07, WOOD);
+      for (let i = 0; i < 40; i++) thatch([(r() - 0.5) * w * 1.7, 0.06 + r() * 0.08, z0 - 0.4 - r() * 1.25], 0.75, [1.38 + r() * 0.24, r() * 6, 0], 1.0);
+    }
+    b.tone((x, y, z) => (z < z0 - 0.3 && y < 0.4 ? 0.62 : 1));
     return;
   }
   if (type === 'debris') {
     const top = 1.25;
-    b.log(M.bark, [-0.4, -0.2, z0 + 0.05], [0.08, top + 0.15, z0 - 0.02], 0.05, WOOD).log(M.bark, [0.4, -0.2, z0 + 0.05], [-0.08, top + 0.15, z0 - 0.02], 0.05, WOOD).log(M.bark, [0, top, z0 + 0.25], [0, 0.15, z1], 0.06, WOOD);
+    b.log(M.bark, [-0.4, -0.2, z0 + 0.05], [0.08, top + 0.15, z0 - 0.02], 0.05, WOOD).log(M.bark, [0.4, -0.2, z0 + 0.05], [-0.08, top + 0.15, z0 - 0.02], 0.05, WOOD).log(M.bark, [0, top, z0 + 0.25], [0, 0.15, z1], 0.07, WOOD, 0.05);
     const n = done ? 11 : 5 + stage * 3;
     for (let i = 0; i < n; i++) { const t = i / (n - 1), y = top - t * (top - 0.2), z = z0 - t * len * 0.96; for (const s of [-1, 1]) b.log(M.bark, [0, y, z], [s * (w * (1 - t * 0.45)), -0.05, z], 0.026, WOOD, 0.02, 5); }
     if (stage > 0) {
       const f = done ? 1 : stage * 0.42;
+      /** The heap's surface: `a` 0..1 over it from side to side, `t` 0..1 back from the door. */
+      const heap = (a: number, t: number): V => { const th = a * Math.PI, half = w * (1.08 - t * 0.38), h = (top + 0.16 - t * (top - 0.42)) * Math.pow(Math.max(0, 1 - Math.pow(Math.max(0, t - 0.8) / 0.2, 2) * 0.75), 0.5), lump = 1 + 0.05 * Math.sin(a * 23 + t * 17 + seed) + 0.04 * Math.sin(a * 11 - t * 29); return [-Math.cos(th) * half * lump, Math.pow(Math.sin(th), 0.8) * h * lump - 0.08, z0 - 0.12 - t * (len - 0.05)]; };
       if (done) {
-        const g = new THREE.SphereGeometry(1, 22, 14), p = g.attributes.position;
-        for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), t = (1 - z) / 2, lump = 1 + 0.07 * Math.sin(x * 9 + z * 7 + seed) + 0.05 * Math.sin(y * 13 + x * 5); p.setXYZ(i, x * w * (1.05 - t * 0.35) * lump, Math.max(-0.2, y * (top + 0.12 - t * (top - 0.42)) * lump), z0 - 0.12 - t * (len - 0.1)); }
-        g.computeVertexNormals(); b.add(M.bark, g, '#5b4a30');
-        b.ball(M.cut, [0, 0.42, z0 - 0.1], [0.44, 0.6, 0.2], lit ? '#3a1a08' : DARK, [0, 0, 0], 14);
+        const nu = 26, nv = 16, g = new THREE.PlaneGeometry(1, 1, nu, nv), p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) p.setXYZ(i, ...heap(p.getX(i) + 0.5, 0.5 - p.getY(i)));
+        g.computeVertexNormals(); b.add(M.duff, g, '#94774f');
+        // The way in, with a bed of boughs going back into the dark.
+        b.add(M.void, new THREE.CircleGeometry(0.62, 20, 0, Math.PI).scale(1.05, 1.75, 1), lit ? '#3a1a08' : DARK, trs([0, -0.05, z0 - 0.55]));
+        for (let i = 0; i < 7; i++) thatch([(r() - 0.5) * 0.6, 0.05, z0 - 0.1 - r() * 0.3], 0.5, [1.4, r() * 6, 0], 0.7);
       }
-      for (let i = 0; i < 90 * f; i++) { const t = r() * f, s = r() < 0.5 ? -1 : 1, u = r(), y = (top + 0.14 - t * (top - 0.4)) * (1 - u) + 0.12; thatch([s * u * w * (1.05 - t * 0.4), y, z0 - 0.15 - t * len * 0.95], 0.62 + r() * 0.3, [2.5 + u * 0.55, s * 1.57 + (r() - 0.5) * 0.7, 0], 0.95); }
+      // Boughs laid over in patches, sticks and slabs of bark on top to hold it all down.
+      for (let i = 0; i < 46 * f; i++) { const t = r() * f * 0.94, a = 0.06 + r() * 0.88, p = heap(a, t), s = a < 0.5 ? -1 : 1, u = Math.abs(a - 0.5) * 2; thatch([p[0], p[1] + 0.05, p[2]], 0.5 + r() * 0.3, [1.75 + u * 1.2, s * 1.57 + (r() - 0.5) * 1.1, 0], 0.95); }
+      if (done) for (let i = 0; i < 15; i++) { const t = 0.05 + r() * 0.8, s = i % 2 ? 1 : -1, p = heap(0.5 + s * 0.03, t), q = heap(0.5 + s * (0.3 + r() * 0.17), Math.min(0.95, t + (r() - 0.5) * 0.25)); b.log(M.bark, [p[0], p[1] + 0.07, p[2]], [q[0] * 1.06, q[1] + 0.05, q[2]], 0.022 + r() * 0.018, i % 3 ? WOOD : '#a3927c', 0.014, 5); }
+      if (done && M.scan) for (let i = 0; i < 5; i++) { const s = i % 2 ? 1 : -1, p = heap(0.5 + s * (0.18 + r() * 0.2), 0.15 + i * 0.15); b.add(M.scan, scan(i % 2 ? 'bark2' : 'bark1'), '#ffffff', trs([p[0], p[1] + 0.03, p[2]], [0, r() * 6, -s * 0.85], [0.8, 0.8, 0.8])); }
     }
-    if (depth) b.ball(M.snow, [0, 0.72, zm + 0.35], [w * 0.8, 0.6 + depth, len * 0.42], SNOW, [-0.27, 0, 0], 16, 0.05, seed);
+    b.tone((_, y, z) => (0.55 + 0.45 * clamp(y / 0.35 + 0.1)) * (z < z0 - 0.02 && z > z0 - 0.5 && y < 0.7 && Math.abs(_) < 0.42 ? 0.35 : 1));
+    if (depth) { const g = new THREE.PlaneGeometry(1, 1, 16, 12), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const s = p.getX(i) + 0.5, t = 0.5 - p.getY(i), a = 0.16 + s * 0.68, tt = 0.02 + t * 0.9, half = w * (1.08 - tt * 0.38), e = Math.min(1, Math.min(s, 1 - s) * 5, Math.min(t, 1 - t) * 6); p.setXYZ(i, -Math.cos(a * Math.PI) * half, Math.pow(Math.sin(a * Math.PI), 0.8) * (top + 0.16 - tt * (top - 0.42)) - 0.1 + Math.sqrt(e) * (0.12 + depth * (1 + 0.15 * Math.sin(s * 9 + t * 8))), z0 - 0.12 - tt * (len - 0.05)); } g.computeVertexNormals(); b.add(M.snow, g, SNOW); }
     tarpOver(b, M, L, done, w * 0.98, top + 0.2, 0.05, z0 - 0.2, z1 + 0.7, 0.5);
     return;
   }
   if (type === 'aframe') {
-    const top = 2.35;
-    for (const z of [z0, zm, z1]) for (const s of [-1, 1]) b.log(M.bark, [s * w, -0.4, z], [-s * 0.14, top + 0.25, z], 0.07, WOOD, 0.05);
-    b.log(M.bark, [0, top, z0 + 0.4], [0, top - 0.02, z1 - 0.25], 0.075, WOOD);
+    const top = 2.35, slope = Math.atan2(w, top);
+    for (const z of [z0, zm, z1]) for (const s of [-1, 1]) b.log(M.bark, [s * w, -0.4, z], [-s * 0.14, top + 0.25, z], 0.07, WOOD, 0.05, 8);
+    b.log(M.bark, [0, top, z0 + 0.4], [0, top - 0.02, z1 - 0.25], 0.075, WOOD, 0.065, 8);
     const rows = done ? 7 : 2 + stage * 2;
-    for (let i = 1; i <= rows; i++) { const t = i / 8; for (const s of [-1, 1]) b.log(M.bark, [s * w * t, top * (1 - t), z0 + 0.12], [s * w * t, top * (1 - t), z1 - 0.12], 0.04, WOOD); }
+    for (let i = 1; i <= rows; i++) { const t = i / 8; for (const s of [-1, 1]) b.log(M.bark, [s * w * t, top * (1 - t), z0 + 0.12 + r() * 0.1], [s * w * t, top * (1 - t), z1 - 0.12], 0.036, WOOD, 0.028, 6); }
+    // Cord round the poles where they cross.
+    for (const z of [z0, z1]) cord(b, M, [0, top + 0.02, z], 0.13);
     if (stage > 0) {
-      const f = done ? 1 : stage * 0.4, slope = Math.atan2(w, top);
+      const f = done ? 1 : stage * 0.4;
       if (done) {
-        for (const s of [-1, 1]) b.box(M.bark, [s * w * 0.5, top * 0.5, zm], [0.1, Math.hypot(w, top) * 1.02, len - 0.05], '#4b3d28', [0, 0, s * slope]);
-        b.add(M.bark, tri(w * 0.98, top * 0.98, z1 + 0.06), '#4b3d28');
-        b.add(M.cut, tri(w * 0.86, top * 0.88, z0 - 0.45), lit ? '#4a2009' : DARK);
+        for (const s of [-1, 1]) b.box(M.duff, [s * w * 0.5, top * 0.5, zm], [0.08, Math.hypot(w, top) * 1.02, len - 0.05], '#7a5f3e', [0, 0, s * slope]);
+        b.add(M.duff, tri(w * 0.98, top * 0.98, z1 + 0.06), '#7a5f3e').add(M.earth, floor(w * 1.86, len - 0.1), '#5f4b34');
+        for (let i = 0; i < 12; i++) thatch([(r() - 0.5) * w, 0.12, z0 - 0.15 - r() * 0.9], 0.6, [1.4 + r() * 0.15, r() * 6, 0], 1);
       }
       for (let j = 0; j < 8 * f; j++) for (let i = 0; i < 9; i++) for (const s of [-1, 1]) {
         const t = 0.02 + j / 8, z = z0 + 0.05 - (i + r() * 0.8) / 9 * (len + 0.05);
-        thatch([s * (w * t + 0.09), top * (1 - t) + 0.12, z], 0.78 + r() * 0.2, [Math.PI - slope + (r() - 0.5) * 0.18, s * 1.57 + (r() - 0.5) * 0.45, 0]);
+        thatch([s * (w * t + 0.09), top * (1 - t) + 0.12, z], 0.74 + r() * 0.28, [Math.PI - slope + (r() - 0.5) * 0.2, s * 1.57 + (r() - 0.5) * 0.5, 0]);
       }
-      if (done) for (let i = 0; i < 14; i++) { const t = r(); thatch([(r() - 0.5) * w * 1.5 * t, top * (1 - t) + 0.2, z1 - 0.05], 0.7, [3.0, (r() - 0.5) * 0.6, 0]); }
+      if (done) for (let i = 0; i < 20; i++) { const t = 0.1 + 0.9 * r(); thatch([(r() - 0.5) * w * 1.5 * t, top * (1 - t) + 0.2, z1 - 0.05], 0.7, [3.0, (r() - 0.5) * 0.6, 0]); }
+      // Poles leant on over the boughs, so the wind can't lift them.
+      if (done) for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { const z = z0 - 0.35 - i * (len - 0.6) / 3 + (r() - 0.5) * 0.2; b.log(M.bark, [-s * 0.12, top + 0.34, z], [s * (w + 0.2), -0.08, z + (r() - 0.5) * 0.4], 0.032, WOOD, 0.022, 6); }
     }
-    if (depth) for (const s of [-1, 1]) b.box(M.snow, [s * w * 0.46, top * 0.56 + depth * 0.5, zm], [depth, Math.hypot(w, top) * 0.82, len + 0.06], SNOW, [0, 0, s * Math.atan2(w, top)]);
-    if (depth) b.ball(M.snow, [0, top + depth * 0.4, zm], [0.2 + depth, 0.12 + depth * 0.6, len / 2 + 0.05], SNOW, [0, 0, 0], 12);
-    tarpOver(b, M, L, done, w * 0.8, top + 0.14, 0.55, z0, z1, 1);
-    lash(b, M, L, done, w, top, z0, z1);
+    // Dark inside, the more so the further back; and the damp ground's shade along the eaves.
+    b.tone((x, y, z) => { const in_ = w * (1 - y / top) - Math.abs(x) > 0.02 && z < z0 + 0.02; return in_ ? (lit ? 0.5 : 0.42) * Math.exp((z - z0) * (lit ? 0.7 : 1.5)) : 0.6 + 0.4 * clamp(y / 0.5 + 0.1); });
+    if (depth) for (const s of [-1, 1]) snowOn(b, M, [s * 0.05, top + 0.2, z0 + 0.02], [0, 0, -len - 0.02], [s * w * (0.62 + L.snow * 0.08), -top * (0.62 + L.snow * 0.08), 0], [s * 0.82, 0.57, 0], depth + 0.1, seed + s);
+    if (depth) b.add(M.snow, new THREE.CapsuleGeometry(0.1 + depth * 0.6, len - 0.1, 4, 10).rotateX(Math.PI / 2), SNOW, trs([0, top + 0.18 + depth * 0.4, zm]));
+    tarpOver(b, M, L, done, w * 0.8, top + 0.3, 0.7, z0, z1, 1);
+    lash(b, M, L, done, w, top + 0.15, z0, z1);
     return;
   }
   if (type === 'quinzhee') {
-    const k = done ? 1 : 0.45 + stage * 0.22;
-    b.ball(M.snow, [0, -0.15, zm], [w * k, 2.0 * k, len / 2 * k], SNOW, [0, 0, 0], 22, 0.03, seed);
-    if (done) { b.ball(M.cut, [0, 0.32, z0 - 0.05], [0.42, 0.5, 0.42], '#1c2b3a', [0, 0, 0], 14); for (let i = 0; i < 7; i++) b.ball(M.snow, [Math.cos(i * 0.52) * 0.6, Math.sin(i * 0.52) * 0.62 + 0.2, z0 + 0.08], [0.17, 0.15, 0.24], SNOW, [0, i, 0], 8, 0.08, i + 1); b.box(M.snow, [0.95, 0.15, z0 + 0.2], [0.55, 0.42, 0.4], SNOW, [0, 0.4, 0]); }
-    else for (let i = 0; i < 5; i++) b.log(M.bark, [Math.cos(i * 1.3) * w * 0.5 * k, 1.1 * k, zm + Math.sin(i * 1.3) * 0.8 * k], [Math.cos(i * 1.3) * w * 0.75 * k, 1.75 * k, zm + Math.sin(i * 1.3) * 1.2 * k], 0.018, WOOD);
+    const k = done ? 1 : 0.45 + stage * 0.22, g = new THREE.SphereGeometry(1, 34, 22), p = g.attributes.position;
+    // Heaped with a snowshoe or shovel and patted down: broad slumps, and the flats the blade left.
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), f = 1 + 0.05 * Math.sin(x * 2.6 + seed) * Math.cos(z * 3.1) + 0.022 * Math.sin(x * 9 + y * 7 + seed) + 0.018 * Math.sin(z * 11 - y * 8), skirt = 1 + 0.16 * Math.pow(clamp(1 - Math.max(0, y) * 3.2), 2); p.setXYZ(i, x * w * k * f * skirt, -0.15 + Math.sign(y) * Math.pow(Math.abs(y), 0.94) * 2.0 * k * f, zm + z * len / 2 * k * f * skirt); }
+    g.computeVertexNormals(); b.add(M.snow, g, SNOW);
+    if (done) {
+      const arch = new THREE.TorusGeometry(0.58, 0.2, 9, 20, Math.PI), q = arch.attributes.position;
+      for (let i = 0; i < q.count; i++) { const x = q.getX(i), y = q.getY(i), z = q.getZ(i), f = 1 + 0.06 * Math.sin(x * 9 + y * 5 + seed) + 0.05 * Math.sin(y * 13 + z * 9); q.setXYZ(i, x * f, y * 1.12 * f - 0.05, z * 2.3 * f); }
+      arch.computeVertexNormals(); b.add(M.snow, arch, SNOW, trs([0, 0, z0 + 0.2]));
+      b.add(M.void, new THREE.CircleGeometry(0.56, 20, 0, Math.PI).scale(1, 1.14, 1), lit ? '#5a2c10' : '#101a26', trs([0, -0.05, z0 + 0.3]));
+      // The block that shuts the door, and what was dug out.
+      b.ball(M.snow, [1.1, 0.12, z0 + 0.45], [0.32, 0.26, 0.26], SNOW, [0, 0.4, 0.1], 12, 0.05, seed + 2).ball(M.snow, [-1.2, -0.02, z0 + 0.35], [0.55, 0.22, 0.45], SNOW, [0, 0, 0], 14, 0.09, seed + 5);
+    } else for (let i = 0; i < 5; i++) b.log(M.bark, [Math.cos(i * 1.3) * w * 0.5 * k, 1.1 * k, zm + Math.sin(i * 1.3) * 0.8 * k], [Math.cos(i * 1.3) * w * 0.75 * k, 1.75 * k, zm + Math.sin(i * 1.3) * 1.2 * k], 0.018, WOOD);
     return;
   }
-  // The cabin: notched logs, chinked with moss, a pole roof under boughs, a stone chimney.
-  const wall = 2.0, peak = 3.15, R = 0.125, rows = done ? 8 : [2, 4, 7][stage], door = 0.48;
+  // The cabin: notched logs, peeled and gone silver, chinked with moss; a pole roof under boughs; a stone chimney.
+  const wall = 2.0, peak = 3.15, R = 0.127, rows = done ? 8 : [2, 4, 7][stage], door = 0.48;
+  const tint = () => WEATHERED[Math.floor(r() * 5)], stick = () => 0.24 + r() * 0.12;
+  const beam = (a: V, c: V, rr = R) => { const t = 1 + (r() - 0.5) * 0.14; b.log(M.wood, a, c, rr * t, tint(), rr * (2 - t), 10); };
   for (let j = -2; j < rows; j++) {
-    const y = R + j * 0.25, c = j % 2 ? '#8d7259' : '#9b7f63';
-    for (const x of [-w, w]) b.log(M.bark, [x, y, z0 + 0.28], [x, y, z1 - 0.28], R, c, R, 8);
-    b.log(M.bark, [-w - 0.28, y + 0.1, z1], [w + 0.28, y + 0.1, z1], R, c, R, 8);
-    if (j < 7 && j >= 0) { b.log(M.bark, [-w - 0.28, y + 0.1, z0], [-door, y + 0.1, z0], R, c, R, 8).log(M.bark, [door, y + 0.1, z0], [w + 0.28, y + 0.1, z0], R, c, R, 8); } else b.log(M.bark, [-w - 0.28, y + 0.1, z0], [w + 0.28, y + 0.1, z0], R, c, R, 8);
+    const y = R + j * 0.25;
+    for (const x of [-w, w]) beam([x, y, z0 + stick()], [x, y, z1 - stick()]);
+    beam([-w - stick(), y + 0.1, z1], [w + stick(), y + 0.1, z1]);
+    if (j < 7 && j >= 0) { beam([-w - stick(), y + 0.1, z0], [-door, y + 0.1, z0]); beam([w + stick(), y + 0.1, z0], [door, y + 0.1, z0]); } else beam([-w - stick(), y + 0.1, z0], [w + stick(), y + 0.1, z0]);
   }
-  const hgt = rows * 0.25;
-  // Moss between the logs, and the dark behind the open door.
-  for (const x of [-w, w]) b.box(M.cut, [x * 0.985, hgt / 2 - 0.2, zm], [0.1, hgt + 0.35, len], L.gaps && done ? '#17120d' : '#565b33');
-  b.box(M.cut, [0, hgt / 2 - 0.2, z1 + 0.02], [w * 2, hgt + 0.35, 0.1], L.gaps && done ? '#17120d' : '#565b33');
-  for (const s of [-1, 1]) b.box(M.cut, [s * (w + door) / 2, hgt / 2 - 0.2, z0 - 0.02], [w - door, hgt + 0.35, 0.1], '#565b33');
-  for (const x of [-door, door]) b.box(M.bark, [x, 0.95, z0], [0.09, 1.95, 0.3], '#7a6048');
-  if (!done) { if (stage === 2) for (let i = 0; i < 4; i++) for (const s of [-1, 1]) b.log(M.bark, [s * (w + 0.3), wall, z0 - i * len / 3], [0, peak, z0 - i * len / 3], 0.05, WOOD); return; }
-  // A plank door standing ajar, a window that glows with a fire in.
-  b.box(M.bark, [-door - 0.3, 0.92, z0 + 0.3], [0.72, 1.75, 0.055], '#87694c', [0, 0.95, 0]).box(M.cut, [0, 0.92, z0 - 0.3], [door * 2, 1.9, 0.04], lit ? '#a24f17' : '#090807');
-  b.box(lit ? M.ember : M.window, [1.4, 1.25, z0 + 0.13], [0.62, 0.5, 0.03], lit ? '#ffb45c' : 0xffffff).box(M.bark, [1.4, 1.25, z0 + 0.15], [0.05, 0.52, 0.04], '#6d553f').box(M.bark, [1.4, 1.25, z0 + 0.15], [0.64, 0.045, 0.04], '#6d553f').box(M.bark, [1.4, 0.97, z0 + 0.17], [0.78, 0.07, 0.12], '#6d553f').box(M.bark, [1.4, 1.53, z0 + 0.17], [0.78, 0.07, 0.08], '#6d553f');
-  // Gables, roof poles, boughs.
-  for (const z of [z0, z1]) for (let j = 0; j < 5; j++) { const t = 1 - (j + 0.5) / 5; b.log(M.bark, [-w * t, wall + 0.12 + j * 0.23, z], [w * t, wall + 0.12 + j * 0.23, z], 0.12, '#94785d', 0.12, 8); }
-  const out = w + 0.45, rise = peak - wall + 0.18, sl = Math.atan2(rise, out), sLen = Math.hypot(rise, out);
+  const hgt = rows * 0.25, chink = L.gaps && done ? '#1d1610' : '#7d8048';
+  for (const x of [-w, w]) b.box(M.duff, [x, hgt / 2 - 0.2, zm], [0.13, hgt + 0.35, len], chink);
+  b.box(M.duff, [0, hgt / 2 - 0.2, z1], [w * 2, hgt + 0.35, 0.13], chink);
+  for (const s of [-1, 1]) b.box(M.duff, [s * (w + door) / 2, hgt / 2 - 0.2, z0], [w - door, hgt + 0.35, 0.13], chink);
+  for (const x of [-door, door]) b.plank(M.wood, [x, 0.95, z0], [0.1, 1.95, 0.33], '#a58f70');
+  if (!done) { b.tone((_, y) => 0.6 + 0.4 * clamp(y / 0.4 + 0.1)); if (stage === 2) for (let i = 0; i < 4; i++) for (const s of [-1, 1]) b.log(M.bark, [s * (w + 0.3), wall, z0 - i * len / 3], [0, peak, z0 - i * len / 3], 0.05, WOOD); return; }
+  // Gables, with a backing so no daylight shows at their stepped ends.
+  for (const z of [z0, z1]) for (let j = 0; j < 5; j++) { const t = 1 - (j + 0.4) / 5; beam([-w * t - 0.1, wall + 0.12 + j * 0.23, z], [w * t + 0.1, wall + 0.12 + j * 0.23, z], 0.122); }
+  for (const z of [z0 - 0.03, z1 + 0.03]) b.add(M.duff, tri(w + 0.1, peak - wall + 0.08, 0), chink, trs([0, wall, z]));
+  // Inside the doorway it falls away into the dark.
+  b.tone((x, y, z) => (z < z0 - 0.14 && z > z1 + 0.14 && Math.abs(x) < w - 0.06 && y < 2.2 ? 0.3 * Math.exp((z - z0) * 0.9) : 0.6 + 0.4 * clamp(y / 0.4 + 0.1)));
+  b.box(M.earth, [0, 0.03, z0 - 0.6], [w * 2 - 0.1, 0.06, 1.1], '#2a2016');
+  b.add(M.void, new THREE.PlaneGeometry(w * 2 - 0.1, 2.1), lit ? '#451b06' : '#080706', trs([0, 1.0, z0 - 1.05]));
+  // A door of split boards standing ajar on leather hinges.
+  b.at = trs([-door - 0.02, 0, z0 + 0.17], [0, 0.95 + Math.PI, 0]);
+  for (let i = 0; i < 5; i++) b.plank(M.wood, [0.085 + i * 0.158, 0.92 + (r() - 0.5) * 0.04, 0], [0.15, 1.74 + r() * 0.05, 0.045], tint(), [0, 0, (r() - 0.5) * 0.01]);
+  for (const y of [0.38, 1.45]) b.plank(M.wood, [0.4, y, 0.04], [0.11, 0.76, 0.035], '#a58f70', [0, 0, 1.57]).plank(M.wood, [0.4, y, -0.04], [0.11, 0.76, 0.035], '#a58f70', [0, 0, 1.57]);
+  for (const y of [0.4, 1.47]) b.box(M.plain, [0.03, y, 0.065], [0.22, 0.09, 0.015], '#4a3020');
+  b.log(M.plain, [0.7, 0.86, 0.06], [0.7, 1.08, 0.06], 0.014, '#b8a67c').log(M.plain, [0.7, 0.86, -0.06], [0.7, 1.08, -0.06], 0.014, '#b8a67c');
+  b.at = null;
+  // The window: a framed pane, a sill, and shutters folded back.
+  const wx = 1.4, wy = 1.25, wz = z0 + 0.13;
+  b.box(lit ? M.ember : M.window, [wx, wy, wz], [0.62, 0.5, 0.03], lit ? '#ffb45c' : 0xffffff);
+  b.plank(M.wood, [wx, wy, wz + 0.03], [0.045, 0.52, 0.035], '#a58f70').plank(M.wood, [wx, wy, wz + 0.03], [0.045, 0.64, 0.035], '#a58f70', [0, 0, 1.57]).plank(M.wood, [wx, 0.96, wz + 0.05], [0.09, 0.86, 0.17], '#b39c7a', [0, 0, 1.57]).plank(M.wood, [wx, 1.55, wz + 0.04], [0.1, 0.86, 0.1], '#a58f70', [0, 0, 1.57]);
+  for (const s of [-1, 1]) { b.plank(M.wood, [wx + s * 0.35, wy, wz + 0.04], [0.08, 0.56, 0.08], '#a58f70'); if (wx + s * 0.6 < w - 0.1 || s < 0) for (let i = 0; i < 2; i++) b.plank(M.wood, [wx + s * (0.47 + i * 0.145), wy, wz + 0.05], [0.138, 0.56, 0.03], tint()); }
+  // Roof poles side by side, boughs over them, and more poles to hold it all down.
+  const out = w + 0.45, rise = peak - wall + 0.18, sl = Math.atan2(rise, out), sLen = Math.hypot(rise, out), nx = Math.sin(sl), ny = Math.cos(sl);
   for (const s of [-1, 1]) {
-    b.box(M.bark, [s * out / 2, wall + 0.02 + rise / 2, zm], [sLen, 0.12, len + 0.9], '#5a4833', [0, 0, -s * sl]);
-    for (let j = 0; j < 7; j++) for (let i = 0; i < 9; i++) { const t = 0.04 + j / 7.2, z = z0 + 0.42 - (i + r() * 0.7) / 9 * (len + 0.8); thatch([s * out * t, peak + 0.2 - t * rise, z], 0.8 + r() * 0.2, [Math.PI / 2 + sl * 0.75 + r() * 0.12, s * 1.57 + (r() - 0.5) * 0.5, 0]); }
-    for (let i = 0; i < 6; i++) b.log(M.bark, [s * 0.05, peak + 0.24, z0 + 0.35 - i * (len + 0.7) / 5], [s * (out + 0.06), wall + 0.16, z0 + 0.35 - i * (len + 0.7) / 5], 0.035, WOOD);
-    if (depth) b.box(M.snow, [s * out * 0.5, wall + 0.12 + rise / 2 + depth / 2, zm], [sLen * 0.98, depth, len + 0.82], SNOW, [0, 0, -s * sl]);
+    for (let i = 0; i < 24; i++) { const z = z0 + 0.42 - i * (len + 0.84) / 23; b.log(M.bark, [s * 0.02, wall + rise + 0.05, z], [s * (out + r() * 0.08), wall + 0.02, z], 0.062, i % 3 ? WOOD : '#a18b70', 0.052, 6); }
+    b.box(M.duff, [s * out / 2 + s * nx * 0.09, wall + 0.02 + rise / 2 + ny * 0.09, zm], [sLen, 0.07, len + 0.8], '#6d5636', [0, 0, -s * sl]);
+    for (let j = 0; j < 8; j++) for (let i = 0; i < 10; i++) { const t = 0.0 + j / 8, z = z0 + 0.44 - (i + r() * 0.7) / 10 * (len + 0.82); thatch([s * (out * t + nx * 0.13), wall + rise - t * rise + ny * 0.14, z], 0.72 + r() * 0.26, [Math.PI / 2 + sl * 0.86 + r() * 0.12, s * 1.57 + (r() - 0.5) * 0.6, 0]); }
+    for (let i = 0; i < 5; i++) { const z = z0 + 0.25 - i * (len + 0.5) / 4 + (r() - 0.5) * 0.15; b.log(M.bark, [-s * 0.14, wall + rise + 0.36, z], [s * (out + 0.16), wall + 0.24, z + (r() - 0.5) * 0.25], 0.042, WOOD, 0.032, 7); }
+    if (depth) snowOn(b, M, [s * nx * 0.12, wall + rise + ny * 0.16, z0 + 0.46], [0, 0, -len - 0.92], [s * (out + 0.12), -rise - 0.05, 0], [s * nx, ny, 0], depth + 0.14, seed + s);
   }
-  b.log(depth ? M.snow : M.bark, [0, peak + 0.22 + depth * 0.7, z0 + 0.46], [0, peak + 0.22 + depth * 0.7, z1 - 0.46], 0.09 + depth * 0.5, depth ? SNOW : WOOD);
-  for (let i = 0; i < 26; i++) { const y = i * 0.14 - 0.2; for (const [x, z] of [[-0.2, -0.16], [0.2, -0.16], [0.2, 0.16], [-0.2, 0.16]]) stone(b, M.rock, i + (x > 0 ? 1 : 0) + (z > 0 ? 2 : 0), [w * 0.76 + x + (r() - 0.5) * 0.05, y, z1 + 1.35 + z], [0.42, 0.22, 0.38], ['#6a665f', '#7c766d', '#5a564f'][i % 3], [0, r() * 6, 0]); }
-  tarpOver(b, M, L, done, out * 0.95, peak + 0.33, wall + 0.25, z0 + 0.2, z1 - 0.2, 1);
-  lash(b, M, L, done, out, peak + 0.2, z0, z1);
+  if (depth) b.add(M.snow, new THREE.CapsuleGeometry(0.1 + depth * 0.7, len + 0.7, 4, 10).rotateX(Math.PI / 2), SNOW, trs([0, wall + rise + 0.22 + depth * 0.7, zm])); else b.log(M.bark, [0, wall + rise + 0.3, z0 + 0.52], [0, wall + rise + 0.3, z1 - 0.5], 0.08, WOOD, 0.07, 8);
+  // The chimney: stones laid in clay round a flue.
+  const cx = w * 0.76, cz = z1 + 1.35;
+  b.box(M.duff, [cx, 1.65, cz], [0.62, 3.3, 0.56], '#54483a').box(M.void, [cx, 3.38, cz], [0.3, 0.02, 0.26], '#050505');
+  for (let i = 9; i < 20; i++) { const y = i * 0.175 - 0.05; for (const [x, z] of [[-0.21, -0.17], [0.21, -0.17], [0.21, 0.17], [-0.21, 0.17]]) stone(b, M.rock, i + (x > 0 ? 1 : 0) + (z > 0 ? 2 : 0), [cx + x + (r() - 0.5) * 0.06, y, cz + z + (r() - 0.5) * 0.05], [0.44 + r() * 0.08, 0.25, 0.4], ['#6a665f', '#7c766d', '#5a564f', '#77695a'][Math.floor(r() * 4)], [0, r() * 6, 0]); }
+  tarpOver(b, M, L, done, out * 0.95, wall + rise + 0.42, wall + 0.4, z0 + 0.2, z1 - 0.2, 1);
+  lash(b, M, L, done, out, wall + rise + 0.32, z0, z1);
 }
 function tri(w: number, h: number, z: number) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-w, -0.05, z, w, -0.05, z, 0, h, z], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0.5, 1], 2)); g.setIndex([0, 1, 2, 0, 2, 1]); return g; }
 /** Your tarp stretched over the roof. */

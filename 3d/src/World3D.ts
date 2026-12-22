@@ -45,9 +45,11 @@ import { Animals, facing } from './animals';
 import { FUR } from './beasts';
 import { Person, strideRate, type PersonState } from './people';
 import { Marks, Puffs } from './fx';
-import { RideShow } from './rides';
+import { RideShow, lookOver } from './rides';
 import { Room } from './room';
 import { Tracks } from './tracks';
+import { Mess } from './mess';
+import { steams } from './pot';
 import { cam as look3d } from './view3d';
 import { Mirror } from './mirror';
 import { pace } from './pace';
@@ -65,7 +67,7 @@ export default class World3D implements World {
   private renderer!: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(58, 1, 0.12, 1200);
-  private tex!: Textures; land!: Land; plants!: Plants; sky!: Sky; camp!: Camp; animals!: Animals; tracks!: Tracks;
+  private tex!: Textures; land!: Land; plants!: Plants; sky!: Sky; camp!: Camp; animals!: Animals; tracks!: Tracks; private mess!: Mess;
   private marks!: Marks; private puffs!: Puffs; private sparks!: Puffs;
   private you!: Person;
   private rides!: RideShow; private high!: RideShow;
@@ -117,7 +119,9 @@ export default class World3D implements World {
       floor: (x, y) => this.floor(x, y), tree: (x, y) => this.treeOn(x, y),
       heard: (kind, x, y, level) => sound.call((SIGHT_CALL as Record<string, Parameters<typeof sound.call>[0]>)[kind] ?? (kind as Parameters<typeof sound.call>[0]), { x, y }, level),
     });
-    this.tracks = new Tracks(g, this.marks, this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`, (x, y) => !!this.treeOn(x, y));
+    const run = this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`;
+    this.tracks = new Tracks(g, this.marks, run, (x, y) => !!this.treeOn(x, y));
+    this.mess = new Mess(g, (x, y) => this.floor(x, y), run, (x, y) => { const i = Math.floor(x), j = Math.floor(y); return !g.inBounds(i, j) || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(i, j)) || (g.objIndex.get(g.idx(i, j)) ?? []).some((o) => g.amountOf(o) > 0) || this.camp.solids.some((c) => Math.hypot(c.x - x * S, c.z - y * S) < c.r + 0.3); }, () => this.camp.mats.scan);
     this.plants.worn = (i) => this.tracks.wornAt(i); this.plants.wornRev = () => this.tracks.wearRev;
     this.you = new Person('you');
     this.you.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -127,7 +131,7 @@ export default class World3D implements World {
     this.mark.visible = false; this.mark.renderOrder = 30;
     this.ring = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0.6 }));
     this.ring.visible = false;
-    this.scene.add(this.land.group, this.plants.group, this.sky.group, this.camp.group, this.camp.beasts, this.animals.group, this.marks.group, this.you.root, this.rides.group, this.high.group, this.puffs.points, this.sparks.points, this.lamp, this.lamp.target, this.mark, this.ring);
+    this.scene.add(this.land.group, this.plants.group, this.sky.group, this.camp.group, this.camp.beasts, this.mess.group, this.animals.group, this.marks.group, this.you.root, this.rides.group, this.high.group, this.puffs.points, this.sparks.points, this.lamp, this.lamp.target, this.mark, this.ring);
 
     // You start looking the way you'd look: over the open water, if there's any near.
     let best = 0;
@@ -163,7 +167,7 @@ export default class World3D implements World {
     if (this.puffs) this.puffs.px.value = this.sparks.px.value = px;
     this.room?.setPx(px);
     this.pxH = px;
-    BODY.simple = pace.level > 3;
+    BODY.simple = pace.level > 3; if (this.camp) this.camp.steam = this.fast() || pace.level > 3 ? 0.5 : 1;
     FUR.layers = this.fast() ? 0 : [6, 5, 4, 3, 2, 0, 0][pace.level] ?? 0;
     const q = pace.step, small = Math.min(w, h) < 560, lit = q.shadows > 0 && !this.fast();
     // Switching shadows off or on rebuilds every shader, so it happens only when it's called for.
@@ -192,7 +196,7 @@ export default class World3D implements World {
     this.unbind?.();
     this.visitDrone?.stop(); this.decoy?.drone?.stop();
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
-    this.tracks.save(); this.room?.dispose(); this.rides.stop(); this.high.stop();
+    this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.rides.stop(); this.high.stop();
     this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose();
     for (const o of [this.mark, this.ring]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
     freeTextures(this.tex);
@@ -522,9 +526,10 @@ export default class World3D implements World {
     if (a.id === 'sleep') { this.cam.fadeTo = 0; this.lying = true; }
     const w = workFor(a.id, a.tool), at = a.target ? this.workSpot(a) : null, tree = w?.fall && a.target ? (g.objIndex.get(g.idx(a.target.x, a.target.y)) ?? []).find((o) => isTree(o.type) && g.amountOf(o) > 0) : undefined;
     if (a.id === 'smoke') { const n = (k: string) => g.count(k); this.camp.smoking = { fish: n('fish_raw') + n('fish_cooked'), meat: n('meat_raw') + n('meat_cooked') }; this.camp.refresh(); }
+    if (steams(a.id)) { if (this.room) this.room.steaming = true; else this.camp.steaming = true; }
     this.work = w ? { w, t0: performance.now(), last: -1, edge: g.s.gear.edge, tool: a.tool, at } : null;
     this.later(real, () => {
-      this.work = null; this.camp.smoking = null; this.lying = false;
+      this.work = null; this.camp.smoking = null; this.camp.steaming = false; if (this.room) this.room.steaming = false; this.lying = false;
       const had = tree ? g.amountOf(tree) : 0;
       a.run();
       if (tree && had > 0 && g.amountOf(tree) <= 0) { this.plants.fell(tree, this.me.x, this.me.z); sound.fall({ x: tree.x + 0.5, y: tree.y + 0.5 }); }
@@ -602,7 +607,7 @@ export default class World3D implements World {
       const v = this.visit; v.t += vdt;
       if (v.t > MEET_AT && s.checkinAt === this.visitFor && s.minute < s.checkinAt) v.t = MEET_AT; // they stay by you until the rules have had their say
       const pose = visitRideAt(v.plan, v.t);
-      this.rides.pose(pose, dt); this.rides.people(visitMedicsAt(v.plan, v.t, you), vdt, now); if (pose) this.wash(vdt, v.plan.ride);
+      this.rides.pose(pose, dt); this.rides.people(visitMedicsAt(v.plan, v.t, you), vdt, now, { ...you, k: lookOver(v.t) }); if (pose) this.wash(vdt, v.plan.ride);
       if (v.t >= MEET_AT) for (const w of this.medicWords.splice(0)) this.ui.addLog(w);
       if (this.inside && v.t >= MEET_AT - 0.8 && !this.knocked) { this.knocked = true; sound.doorKnock(); }
       if (this.inside && this.knocked && v.t >= MEET_AT - 0.1 && !this.busy) this.leaveShelter();
@@ -742,7 +747,7 @@ export default class World3D implements World {
   private step(dt: number, speed: number) {
     const g = this.g, m = bodyMotion(g.s.survivor, g.s.frostbite), f = Math.floor(this.stride / (Math.PI / 2)) % 4;
     this.speed += (speed - this.speed) * Math.min(1, dt * 14);
-    this.stride += dt * strideRate(Math.max(0.5, this.speed)) * (m.limp ? limpRate(f) : 1);
+    this.stride += dt * strideRate(Math.max(0.5, this.speed)) * m.cadence * (m.limp ? limpRate(f) : 1);
     const n = Math.floor(this.stride / Math.PI + 0.5);
     if (n !== this.lastStep) sound.step(this.room ? surfaceAt(Tile.Forest, 0, 'open', 50) : surfaceAt(g.tileAt(g.tx, g.ty), snowCover(g.season), iceState(g.season), g.air), m.limp && n % 2 === 1, squelch(g.s.survivor.wetness));
     if (n !== this.lastStep) this.landed = n;
@@ -756,7 +761,7 @@ export default class World3D implements World {
     const ang = Math.atan2(s.y - lp.y, s.x - lp.x), left = this.landed % 2 === 1, ahead = 0.09 + Math.min(0.13, this.speed * 0.02);
     this.landed = 0;
     this.lastPrint = { x: s.x, y: s.y, left };
-    if (d > 1.3) return;
+    if (d > 1.9) return; // a worn-out stride at full speed is a step and a half
     const kind = printKind(snowCover(g.season), g.tileAt(g.tx, g.ty), Tile.Sand, Tile.Bog, g.tileAt(g.tx, g.ty) !== Tile.Rock ? dampOf((a, b) => g.tileAt(a, b), g.tx, g.ty) : 0);
     if (!kind || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(g.tx, g.ty)) && snowCover(g.season) < 0.4) return;
     const k = left ? -0.055 : 0.055;
@@ -841,7 +846,7 @@ export default class World3D implements World {
     this.land.detail(C.position.x, C.position.z, this.sky.fog.far);
     this.camp.animate(dt, dark, this.puffs, this.sparks);
     this.animals.update(dt, dark, this.busy);
-    this.tracks.update(dt);
+    this.tracks.update(dt); this.mess.update();
     this.puffs.update(dt, wind * 3.4 + 0.15); this.sparks.update(dt, wind * 2.5);
     this.lights(dark);
     this.shelterRing();

@@ -74,6 +74,8 @@ body.touch .log, body.touch .compass { bottom: calc(146px + env(safe-area-inset-
   .ab.main i { width: 52px; height: 52px; }
   .ab i::before { width: 21px; height: 21px; }
   .log .entry { font-size: 0.8rem; }
+  /* #162: down in the corner it would sit on Act; up here there's nothing. */
+  body.touch .sndbadge { left: auto; right: 8px; bottom: auto; top: calc(8px + env(safe-area-inset-top)); }
 }
 .ab[data-k="e"] i { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 12V5.2a1.4 1.4 0 0 1 2.8 0V11m0-1V3.7a1.4 1.4 0 0 1 2.8 0V11m0-.5V4.9a1.4 1.4 0 0 1 2.8 0V12m0-3.4a1.4 1.4 0 0 1 2.8 0V15c0 4-2.5 6.5-6 6.5-3 0-4.3-1.2-5.7-3.700L4 13.300c-.8-1.5 1-2.8 2.2-1.500L8 13.7'/%3E%3C/svg%3E"); }
 .ab[data-k="q"] i { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19.5 12a7.5 7.5 0 1 1-2.3-5.400M19.8 3.300v4.200h-4.2'/%3E%3C/svg%3E"); }
