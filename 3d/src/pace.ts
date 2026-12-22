@@ -14,7 +14,8 @@ export const STEPS: Step[] = [
   { px: 0.5, shadows: 0, mirror: false, reach: 38, near: 10, fine: 5 },
   { px: 0.4, shadows: 0, mirror: false, reach: 34, near: 9, fine: 4 },
 ];
-const KEY = 'holdout3d.pace', WINDOW = 1500;
+/** Renamed when drawing gets much cheaper, so devices that settled low before are measured afresh. */
+const KEY = 'holdout3d.pace2', WINDOW = 1500;
 
 export class Pace {
   level: number;
