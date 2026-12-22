@@ -13,7 +13,8 @@ The two games keep separate saves.
 How it fits together: `vite.config.ts` hands the shared interface this folder's world, saves, opening cards and
 engine wherever it asks for the 2D ones (`swapWorld`). `World3D.ts` runs the frame and the controls, `land.ts`
 turns the map's tiles and heights into ground and water, `plants.ts`, `camp.ts`, `animals.ts`, `people.ts`,
-`rides.ts` and `room.ts` draw what's on it, and `sky.ts` does light and weather. Models are made in
+`rides.ts` and `room.ts` draw what's on it, and `sky.ts` does light and weather
+(with `night.ts` for the stars and northern lights and `falling.ts` for snow and rain). Models are made in
 code. The ground, bark, boughs, leaves, ferns, grass, the shapes of the stones, and the fallen logs, stumps, branches, pot, bowl and first aid tin (`scans.ts`) come from free (CC0) photos and scans
 (`art/CREDITS.md`), loaded by `photos.ts`; a photo that doesn't arrive is painted in code instead, as every other
 texture is (`paint.ts`). The title screen's two pictures are screenshots of the game. `pace.ts` watches frame times and trades sharpness, shadows, lake reflections (`mirror.ts`) and how far the forest is drawn for smoothness, a step at a time.

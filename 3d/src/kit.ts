@@ -28,6 +28,9 @@ export const U = {
   glowK: { value: 0 },
   /** Light from the open sky, for the edges of figures. */
   sky: { value: new THREE.Color(0, 0, 0) },
+  /** The most the haze ever hides, 0..1; and how thick the mist lies at the lake's level, per metre. */
+  haze: { value: 1 },
+  mist: { value: 0 },
   /** 1 while the cutaway is on (off for baked pictures and inside). */
   cut: { value: 1 },
 };
@@ -82,7 +85,7 @@ export interface Patch {
 export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   mat.customProgramCacheKey = () => p.key + (p.sway ?? 0) + (p.fade ?? '');
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uSkyC: U.sky }, p.uniforms);
+    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uSkyC: U.sky, uHaze: U.haze, uMist: U.mist }, p.uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform vec3 uMe;' + (p.vpars ?? ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -109,7 +112,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform float uCut; uniform vec3 uSunD, uSunC, uGlow, uSkyC; uniform float uGlowK;
+        varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform float uCut; uniform vec3 uSunD, uSunC, uGlow, uSkyC; uniform float uGlowK, uHaze, uMist;
         float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
         float dither(vec2 p) { return fract(52.9829189 * fract(dot(floor(p), vec2(0.06711056, 0.00583715)))); }
@@ -146,7 +149,13 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
       #ifdef USE_FOG
         ${p.last ?? ''}
         float hazeK = uGlowK > 0.0 ? pow(max(dot(normalize(vWP - uEye), uSunD), 0.0), 5.0) * uGlowK : 0.0;
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uGlow, hazeK), smoothstep(fogNear, fogFar, vFogDepth));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uGlow, hazeK), smoothstep(fogNear, fogFar, vFogDepth) * uHaze);
+        // Mist lies low and thins with height: as much of it as the eye looks through (sky.ts has the same sum).
+        if (uMist > 0.0) {
+          float a = exp(-max(uEye.y, 0.0) * 0.42), b = exp(-max(vWP.y, 0.0) * 0.42), up = 0.42 * (vWP.y - uEye.y);
+          float thick = abs(up) < 0.02 ? a : (a - b) / up, drift = 0.72 + 0.28 * sin(vWP.x * 0.05 + uTime * 0.05 + 2.0 * sin(vWP.z * 0.037 - uTime * 0.03));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * 1.05, 1.0 - exp(-uMist * max(vFogDepth - 3.0, 0.0) * max(thick, 0.0) * drift));
+        }
       #endif`);
     if (p.glow) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `${p.glow}\n#include <opaque_fragment>`);
   };

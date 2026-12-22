@@ -9,17 +9,20 @@ import fabric from './art/fabric.webp';
 import fern from './art/fern.webp';
 import grass from './art/grass.webp';
 import gravel from './art/gravel.webp';
+import ice from './art/ice.webp';
 import leaves from './art/leaves.webp';
 import litter from './art/litter.webp';
 import scans from './art/scans.webp';
+import snow from './art/snow.webp';
 import stone from './art/stone.webp';
 import timber from './art/timber.webp';
 import turf from './art/turf.webp';
 
 import { loadFigure } from './figure';
 import { loadScans } from './scans';
+import { loadStars } from './night';
 
-const FILES = { bark, birch, bough, fabric, fern, grass, gravel, leaves, litter, scans, stone, timber, turf };
+const FILES = { bark, birch, bough, fabric, fern, grass, gravel, ice, leaves, litter, scans, snow, stone, timber, turf };
 export type Photo = keyof typeof FILES;
 
 const got = new Map<Photo, HTMLImageElement>();
@@ -38,7 +41,7 @@ async function fetchOne(name: Photo) {
 /** Starts fetching (once); settles when every picture and shape is in, has failed, or has taken too long. Never rejects. */
 export function loadPhotos(): Promise<void> {
   return all ??= Promise.race([
-    Promise.all([loadFigure(), ...(Object.keys(FILES) as Photo[]).map(fetchOne), loadScans()]).then(() => undefined),
+    Promise.all([loadFigure(), ...(Object.keys(FILES) as Photo[]).map(fetchOne), loadScans(), loadStars()]).then(() => undefined),
     new Promise<void>((r) => { setTimeout(r, PATIENCE); }),
   ]).then(() => { done = true; });
 }

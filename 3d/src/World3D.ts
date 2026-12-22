@@ -162,8 +162,8 @@ export default class World3D implements World {
     this.camera.aspect = w / h;
     this.camera.fov = w < h ? 68 : 56;
     const dpr = this.renderer.getPixelRatio();
-    this.sky?.setSize(h, dpr);
     const px = h * dpr / (2 * Math.tan(this.camera.fov * Math.PI / 360));
+    this.sky?.setSize(h, dpr, px);
     if (this.puffs) this.puffs.px.value = this.sparks.px.value = px;
     this.room?.setPx(px);
     this.pxH = px;
@@ -837,7 +837,7 @@ export default class World3D implements World {
       this.seasonKey = season; this.land.setSeason(g.season); this.setMarks();
       const ice = iceState(g.season); this.land.setIce(ice);
     }
-    const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol); wu.uMoonK.value = this.sky.moonSheen;
+    const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol); wu.uMoonK.value = this.sky.moonSheen; wu.uFine.value = pace.level < 3 ? 1 : 0; wu.uRain.value = this.sky.air.rain; wu.uSkim.value = ease(17, 22, g.season);
     this.plants.bake(r);
     // What the camera takes in to each side, with room to turn before it's worked out again; and as much again round its feet as it stands high.
     const half = Math.atan(Math.tan(C.fov * Math.PI / 360) * C.aspect) + TURN + 0.05, wide = !!this.pick || this.cam.ride > 0.01 || half > 1.45, tan = wide ? 99 : Math.tan(half);
@@ -918,6 +918,9 @@ export default class World3D implements World {
     this.you.lamp.getWorldPosition(this.lamp.position);
     this.lamp.intensity = on * 26;
     this.lamp.target.position.set(this.lamp.position.x - Math.sin(this.yaw) * 6, this.lamp.position.y - 1.5, this.lamp.position.z - Math.cos(this.yaw) * 6);
+    const near = this.sky.near, hot = this.fires[0];
+    near.lampAt.value.copy(this.lamp.position); near.lampTo.value.copy(this.lamp.target.position).sub(this.lamp.position).normalize(); near.lampK.value = on;
+    near.fire.value.set(hot.position.x, hot.position.y, hot.position.z, Math.min(1, hot.intensity / 30) * dark);
     // A light that's out still costs every pixel its sums: with none lit, leave them all out.
     const lit = this.lamps().some((l) => l.intensity > 0);
     for (const l of this.lamps()) l.visible = lit;
