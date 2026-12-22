@@ -255,6 +255,14 @@ async function play(v) {
     const m0 = await page.evaluate(() => window.holdout.game.s.minute);
     const clear = await page.evaluate(() => { const seen = (e) => e && getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().width > 0; return { bar: seen(document.querySelector('#actbar')), draw: seen(document.querySelector('.st-draw')), leave: seen(document.querySelector('.st-leave')) }; });
     say(!clear.bar && clear.leave && clear.draw === touch, 'only the hunt is on screen', clear);
+    // What you see is what you hit: the heart of the animal drawn is where the rules have it, slope or none.
+    const off = await page.evaluate(() => {
+      const s = window.holdout.scene.stalk, C = window.holdout.scene.camera, big = s.q.kind === 'moose', V = C.position.constructor, h = document.querySelector('.st-heart').getBoundingClientRect();
+      s.m.root.updateMatrixWorld(true);
+      const p = new V(0, big ? 1.38 : 0.85, big ? -0.33 : -0.22).applyMatrix4(s.m.root.matrixWorld).project(C);
+      return { px: Math.hypot((p.x + 1) / 2 * innerWidth - h.x - h.width / 2, (1 - p.y) / 2 * innerHeight - h.y - h.height / 2), r: h.width / 2 };
+    });
+    say(off.r > 1 && off.px < off.r * 0.6, 'the ring sits on the heart of the animal you see', off);
     const aim0 = await page.evaluate(() => window.holdout.scene.stalk.aim.yaw);
     await page.screenshot({ path: `${OUT}${v.name}-hunt.png` });
     const full = () => until(page, () => { const s = window.holdout.scene.stalk; return !s || s.pull >= 1; }, null, 20000);

@@ -29,7 +29,7 @@ layers, fewer at each pace step) and gaits that follow the distance covered; `an
 Hunting is by hand here. `World3D.runAction` sets out with `g.stalk` in place of the 2D game's roll; when an animal shows
 (on the same odds), `stalk.ts` puts you in front of it in first person with the clock stopped, `bow.ts` draws your hands,
 and the shot goes back through `g.loose`. Where the animal is and what an arrow hits is all in `../src/sim/hunting.ts`,
-worked out from the log, so a replay agrees; never decide it here. `range.ts` is a practice button for the artifact page only.
+worked out from the log, so a replay agrees; never decide it here. The ring on the heart shows for a player's first six hunts. `range.ts` is a practice button for the artifact page only.
 
 Sounds are the shared code's (`../src/ui/sound.ts`), which decides what is heard, when and from where. `recordings.ts` gives
 many of its voices real recordings (`src/art/sounds.bin`, made by `art/sounds.mjs`), loaded when the sound first starts;

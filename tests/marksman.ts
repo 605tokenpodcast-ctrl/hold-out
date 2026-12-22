@@ -8,6 +8,8 @@ export const HANDS: Record<string, Hand> = {
   perfect: { shake: 0, range: 0, patient: true, lead: 1 },
   good: { shake: 0.0035, range: 0.08, patient: true, lead: 0.9 },
   new: { shake: 0.0065, range: 0.2, patient: true, lead: 0.3 },
+  /** The owner's first tries, before the shot was made easier to read: 2 in 15 to 20. */
+  first: { shake: 0.018, range: 0.35, patient: false, lead: 0 },
   rushed: { shake: 0.0075, range: 0.25, patient: false, lead: 0 },
 };
 const DRAW = 900;

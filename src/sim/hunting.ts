@@ -41,15 +41,15 @@ export interface Course { spells: Spell[]; /** When it has had enough and goes (
 /** Its size: middle of the body and of the heart and lungs (height, and how far forward), and how big each is. */
 interface Build { y: number; long: number; high: number; wide: number; vy: number; vf: number; vr: number; /** Neck and head: how far forward, how high, how big. */ neck: [number, number, number] | null }
 export const BUILD: Record<Prey, Build> = {
-  deer: { y: 0.87, long: 0.52, high: 0.2, wide: 0.17, vy: 0.84, vf: 0.24, vr: 0.145, neck: [0.6, 1.17, 0.13] },
-  moose: { y: 1.43, long: 0.92, high: 0.34, wide: 0.29, vy: 1.36, vf: 0.36, vr: 0.24, neck: [1.05, 1.76, 0.22] },
-  grouse: { y: 0.17, long: 0.17, high: 0.1, wide: 0.09, vy: 0.17, vf: 0.02, vr: 0.105, neck: null },
-  ptarmigan: { y: 0.16, long: 0.16, high: 0.095, wide: 0.09, vy: 0.16, vf: 0.02, vr: 0.1, neck: null },
+  deer: { y: 0.86, long: 0.54, high: 0.24, wide: 0.17, vy: 0.85, vf: 0.22, vr: 0.19, neck: [0.6, 1.17, 0.13] },
+  moose: { y: 1.5, long: 0.92, high: 0.47, wide: 0.29, vy: 1.38, vf: 0.33, vr: 0.33, neck: [1.05, 1.76, 0.22] },
+  grouse: { y: 0.17, long: 0.17, high: 0.1, wide: 0.09, vy: 0.17, vf: 0.02, vr: 0.14, neck: null },
+  ptarmigan: { y: 0.16, long: 0.16, high: 0.095, wide: 0.09, vy: 0.16, vf: 0.02, vr: 0.135, neck: null },
 };
 /** How far off it shows (metres, nearest and furthest), how fast it walks (m/s), and roughly how long it stays (s). */
 const HABIT: Record<Prey, { near: number; far: number; pace: number; stay: number }> = {
-  deer: { near: 13, far: 27, pace: 1.0, stay: 17 }, moose: { near: 16, far: 32, pace: 1.1, stay: 19 },
-  grouse: { near: 8, far: 14, pace: 0.45, stay: 14 }, ptarmigan: { near: 8, far: 15, pace: 0.45, stay: 14 },
+  deer: { near: 12, far: 23, pace: 0.8, stay: 25 }, moose: { near: 15, far: 28, pace: 0.85, stay: 27 },
+  grouse: { near: 7, far: 11, pace: 0.35, stay: 20 }, ptarmigan: { near: 7, far: 11, pace: 0.35, stay: 20 },
 };
 /** Ways it can be turned to you: how much of it lies across, and how much end on. */
 const TURNS: [number, number][] = [[1, 0], [0.96, 0.28], [0.8, 0.6], [0.6, 0.8]];
@@ -74,7 +74,7 @@ export function course(q: Quarry): Course {
   const come = 1400 + 1000 * roll.next();
   if (q.from) { u = q.from[0] / 100; way = q.from[2] > 0 ? 1 : -1; add('look', come, 0, TURNS[1]); } else add('walk', come, H.pace * come / 1000, TURNS[0]);
   while (t < stay) {
-    add('feed', (bird ? 1500 : 2300) + 2200 * roll.next(), 0, TURNS[Math.min(3, Math.floor(roll.next() * 4.6))]);
+    add('feed', (bird ? 2600 : 3600) + 2200 * roll.next(), 0, TURNS[Math.min(3, Math.floor(roll.next() * 4.6))]);
     add('look', 1100 + 1300 * roll.next(), 0, [spells[spells.length - 1].side, Math.abs(spells[spells.length - 1].end)]);
     if (roll.next() < 0.6) {
       // It never wanders far to one side: past a point it turns back.
@@ -89,7 +89,7 @@ export function course(q: Quarry): Course {
 }
 
 /** Between the head coming up and the animal making out what you are (ms): draw inside it and you've got away with it. */
-export const NOTICE = 350;
+export const NOTICE = 550;
 /** From taking fright to being off (ms): a drawn arrow may still be in time. */
 export const START = 450;
 const FLEE = 9; // m/s
@@ -116,9 +116,9 @@ export const goneAt = (q: Quarry, t: number, fright = -1) => standAt(q, t, frigh
 // ---------- The shot ----------
 
 /** Metres a second at full draw, the least draw (percent) that sends anything off, and the distance the sight is true at. */
-export const SPEED: Record<Weapon, number> = { bow: 52, sling: 46 };
+export const SPEED: Record<Weapon, number> = { bow: 60, sling: 50 };
 export const LEAST_PULL = 45;
-const TRUE_AT: Record<Weapon, number> = { bow: 15, sling: 10 };
+const TRUE_AT: Record<Weapon, number> = { bow: 17, sling: 9 };
 const G = 9.81;
 /** Speed for a draw: half drawn, the arrow is a good deal slower and drops that much more. */
 export const speedOf = (w: Weapon, pull: number) => SPEED[w] * (0.4 + 0.6 * pull / 100);
@@ -128,13 +128,18 @@ export function dropAt(w: Weapon, pull: number, d: number): number {
   return d * TRUE_AT[w] * G / (2 * full * full) - G * d * d / (2 * v * v);
 }
 
-export interface Hit { where: 'vitals' | 'body' | 'miss'; /** When it gets there (ms after it was let go), and where (metres from your eye). */ ms: number; u: number; y: number; r: number }
+export interface Hit { where: 'vitals' | 'body' | 'miss'; /** When it gets there (ms after it was let go), and where (metres from your eye). */ ms: number; u: number; y: number; r: number; /** Which way it went wide of the heart, for the telling. */ wide: string }
 /** Follows a shot to where the animal is by the time it arrives. */
 export function flight(q: Quarry, shot: Shot): Hit {
   const [t, pull, ax, ay, fright] = shot, v = speedOf(q.weapon, pull), b = BUILD[q.kind];
   let r = standAt(q, t, fright).r, a = standAt(q, t, fright);
   for (let i = 0; i < 3; i++) { a = standAt(q, t + r / v * 1000, fright); r = a.r; }
-  const ms = r / v * 1000, u = ax / 10000 * r, y = EYE + ay / 10000 * r + dropAt(q.weapon, pull, r), hit = (where: Hit['where']): Hit => ({ where, ms, u, y, r });
+  const ms = r / v * 1000, u = ax / 10000 * r, y = EYE + ay / 10000 * r + dropAt(q.weapon, pull, r), hit = (where: Hit['where']): Hit => {
+    // Of up and down and to and fro, whichever was further out: what to do differently next time.
+    const up = (y - a.lift - b.vy) / b.vr, fore = (u - a.u - a.way * b.vf * a.side) * a.way / Math.max(b.vr, b.long * a.side);
+    const wide = Math.abs(up) > Math.abs(fore) ? (up > 0 ? 'over its back' : 'low, under it') : fore > 0 ? 'ahead of it' : 'behind it';
+    return { where, ms, u, y, r, wide };
+  };
   if (a.does === 'gone' || y < 0) return hit('miss');
   // An ellipse for each part, seen from where you stand; a stone or a broadhead has a little width of its own.
   const edge = 0.012, inside = (cf: number, cy: number, w: number, h: number) => { const x = (u - a.u - a.way * cf * a.side) / (w + edge), z = (y - a.lift - cy) / (h + edge); return x * x + z * z <= 1; };
@@ -208,14 +213,14 @@ export function loose(g: Game, shot: Shot | null): Outcome {
   const after = (more: number, busy = 1.5) => { g.advance(q.rest + more, busy); };
   g.s.quarry = null;
   if (!shot) { g.log(big ? `The ${q.kind} drifts back into the timber, and that was your chance.` : `The ${q.kind} is gone into the brush.`); if (bow) g.morale(-2); after(0); return 'left'; }
-  const hit = flight(q, shot).where, luck = luckOf(q), roll = () => luck.next();
+  const flown = flight(q, shot), hit = flown.where, luck = luckOf(q), roll = () => luck.next();
   if (hit === 'vitals') {
     if (q.kind === 'deer' || q.kind === 'moose') { takeBig(g, q.kind); after(0); } else { takeBird(g, roll, q.kind); after(0); }
     return 'kill';
   }
   if (hit === 'body') {
     // Hit, but not where it counts: an hour on the blood trail, and most of the time it just peters out.
-    g.log(`You hit the ${q.kind}, but too far back. It crashes off through the brush. You follow the blood.`, 'warn');
+    g.log(`You hit the ${q.kind}, but not cleanly. It crashes off through the brush. You follow the blood.`, 'warn');
     if (g.advance(B.TRAIL_MIN, 2) < B.TRAIL_MIN || g.s.exit) return 'lost';
     if (roll() < B.TRAIL_FOUND) { takeBig(g, q.kind as 'deer' | 'moose'); after(0); return 'kill'; }
     g.morale(B.TRAIL_LOST_MORALE); g.log(`The blood thins to a drop here and there, and then nothing. The ${q.kind} is gone, and it's on your mind.`, 'bad');
@@ -224,10 +229,10 @@ export function loose(g: Game, shot: Shot | null): Outcome {
   if (sits(q, shot)) {
     const at = standAt(q, shot[0]);
     g.s.quarry = { ...q, tries: 1, from: [Math.round(at.u * 100), Math.round(at.r * 100), at.way] };
-    g.log(`A miss. The ${q.kind} only stretches its neck and sits tight. You can try again.`);
+    g.log(`A miss, ${flown.wide}. The ${q.kind} only stretches its neck and sits tight. You can try again.`);
     return 'again';
   }
-  g.log(big ? `A miss. The ${q.kind} is gone before the arrow stops shaking.${bow ? ' You find the arrow in the end.' : ''}` : `A miss. The ${q.kind} goes up in a clatter of wings.${bow ? ' It takes a while to find the arrow.' : ''}`, 'warn');
+  g.log(big ? `A miss, ${flown.wide}. The ${q.kind} is gone before the arrow stops shaking.${bow ? ' You find the arrow in the end.' : ''}` : `A miss, ${flown.wide}. The ${q.kind} goes up in a clatter of wings.${bow ? ' It takes a while to find the arrow.' : ''}`, 'warn');
   if (big) g.morale(B.BIG_MISS_MORALE); else if (bow) g.morale(-2);
   after(bow ? B.ARROW_SEARCH_MIN : 0);
   return 'miss';

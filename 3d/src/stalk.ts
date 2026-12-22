@@ -18,14 +18,14 @@ import { isTree } from './plants';
 
 /** Milliseconds from starting to draw to full draw, how long it can be held steady, and before the next arrow's on the string. */
 export const DRAW_MS = 900;
-const HOLD_MS = 3500, NOCK_MS = 1100;
+const HOLD_MS = 5000, NOCK_MS = 1100;
 /** How far you can turn from where you were looking, and up or down (radians). */
 const ROUND = 0.62, UPDOWN = 0.3;
 /** How far your hands wander at full draw, rested and warm (radians). */
-const WANDER = 0.0042;
+const WANDER = 0.0034;
 /** How far a spruce's lower boughs reach (metres). */
 const BOUGHS = 2.3;
-const SEEN = 'holdout3d.hunts';
+const SEEN = 'holdout3d.hunts2';
 
 /** Where you are when it shows (tiles), the way you look (radians, 0 north, clockwise), what's cleared from between, and where the grass is short (metres). */
 export interface Place { x: number; y: number; yaw: number; hidden: Set<number>; short: { x: number; z: number; r: number }[] }
@@ -92,7 +92,7 @@ export interface Hooks {
 }
 
 const words = (big: boolean) => {
-  const when = `Draw while its head is down${big ? ', and aim just behind the shoulder' : ''}. Lead one that walks, and hold a little high on one far off.`;
+  const when = `A red ring means its head is up: wait till it feeds, then draw${big ? ', and aim for the ring, just behind the shoulder' : ''}. Shoot when it stands still; one that walks needs the dot out in front of it.`;
   return {
     touch: `<b>Drag</b> to aim. Hold <b>Draw</b>, then lift your thumb to let go. ${when}`,
     mouse: `Move the <b>mouse</b> to aim. Hold the <b>left button</b>, then release to let go. ${when} <b>Right click</b> eases off; <b>Esc</b> lets it go.`,
@@ -105,7 +105,7 @@ export class Stalk {
   /** The shot, once it's away. */
   shot: Shot | null = null;
   private m: Creature; private hands: Hands; private plain = new THREE.MeshLambertMaterial({ vertexColors: true });
-  private el: HTMLElement; private dot: HTMLElement; private btn: HTMLButtonElement; private leave: HTMLButtonElement;
+  private el: HTMLElement; private dot: HTMLElement; private heart: HTMLElement; private mark: HTMLElement; private teach: boolean; private btn: HTMLButtonElement; private leave: HTMLButtonElement;
   /** Milliseconds since it showed. */
   private t = 0; private clock = 0;
   private aim = { yaw: 0, pitch: -0.02 }; private wander = { x: 0, y: 0 }; private seed = Math.random() * 60;
@@ -130,8 +130,9 @@ export class Stalk {
     try { localStorage.setItem(SEEN, String(n + 1)); } catch { /* full, or not allowed: the hint shows again */ }
     const hint = words(!!BUILD[q.kind].neck);
     this.el = document.createElement('div'); this.el.className = 'stalk';
-    this.el.innerHTML = `<p class="st-say" role="status"></p><i class="st-dot"></i>${n < 4 ? `<p class="st-hint t">${hint.touch}</p><p class="st-hint m">${hint.mouse}</p>` : ''}<button class="st-leave">Let it go</button><button class="st-draw">Draw</button>`;
+    this.el.innerHTML = `<p class="st-say" role="status"></p><i class="st-heart"></i><i class="st-mark"></i><i class="st-dot"></i>${n < 6 ? `<p class="st-hint t">${hint.touch}</p><p class="st-hint m">${hint.mouse}</p>` : ''}<button class="st-leave">Let it go</button><button class="st-draw">Draw</button>`;
     host.append(this.el);
+    this.teach = n < 6; this.heart = this.el.querySelector('.st-heart')!; this.mark = this.el.querySelector('.st-mark')!;
     this.dot = this.el.querySelector('.st-dot')!; this.btn = this.el.querySelector('.st-draw')!; this.leave = this.el.querySelector('.st-leave')!;
     this.say(g.s.log[g.s.log.length - 1]?.text ?? '');
     this.listen();
@@ -188,16 +189,20 @@ export class Stalk {
     this.aim.yaw = clamp(this.aim.yaw + dx * k, -ROUND, ROUND); this.aim.pitch = clamp(this.aim.pitch - dy * k, -UPDOWN, UPDOWN);
   }
   private get can() { return this.began && !this.away && !this.over && this.nocked >= 1; }
+  /** Pressed before the arrow was on the string: it's drawn as soon as it is. */
+  private early = false;
   private draw() {
+    if (!this.can && !this.away && !this.over) { this.early = true; return; }
     if (!this.can || this.drawing !== null) return;
     this.drawing = this.clock;
     if (this.fright < 0) this.fright = frightens(this.q, Math.round(this.t));
     sound.work('gather', 0);
   }
-  private ease() { this.drawing = null; }
+  private ease() { this.early = false; this.drawing = null; }
   /** The button and Esc: ease off a drawn bow, or else leave the animal be. */
   private back() { if (this.drawing !== null) this.ease(); else if (this.began && !this.away) this.finish(null); }
   private let() {
+    this.early = false;
     if (this.drawing === null || !this.can) return;
     const pull = Math.round(this.pull * 100);
     this.drawing = null;
@@ -248,7 +253,8 @@ export class Stalk {
   private c = new THREE.Vector3();
   private strike(_dt: number) {
     const w = this.away!, big = !!BUILD[this.q.kind].neck, hit = w.hit.where !== 'miss';
-    w.struck = true; w.stand = standAt(this.q, this.shot![0] + w.hit.ms, this.fright);
+    w.struck = true; this.el.classList.add('told');
+    this.say(w.hit.where === 'vitals' ? 'A clean hit.' : w.hit.where === 'body' ? `Hit, but not clean: ${w.hit.wide.replace('over its back', 'too high').replace('low, under it', 'too low').replace('ahead of it', 'too far forward').replace('behind it', 'too far back')} of the heart. It runs, and you'll have to follow the blood.` : `A miss, ${w.hit.wide}.`); w.stand = standAt(this.q, this.shot![0] + w.hit.ms, this.fright);
     if (hit) {
       sound.work('hit', 0);
       if (!big) { const p = this.m.root.position, c: [number, number, number] = this.q.kind === 'ptarmigan' ? [0.9, 0.92, 0.94] : [0.5, 0.42, 0.33]; for (let i = 0; i < 16; i++) this.at.puffs.add(p.x, p.y + 0.15, p.z, (Math.random() - 0.5) * 1.6, 0.4 + Math.random() * 1.1, (Math.random() - 0.5) * 1.6, 1.3, 0.035, 0.05, 0.9, c, 1.1); }
@@ -296,9 +302,14 @@ export class Stalk {
     // Head up, it looks round, and at you if it has made you out.
     const you = Math.atan2(Math.sin(way - yaw), Math.cos(way - yaw));
     W.yaw = head === 'look' && !fall ? (this.fright >= 0 ? s.way * s.side * 0.9 : Math.sin(t / 420 + q.seed % 7) * 0.7) + you : 0;
-    const ground = this.at.floor(x, y), l = big ? 0.3 : 0.1, sy = Math.sin(yaw) * l, cy = Math.cos(yaw) * l, tilt = big ? clamp(Math.atan2(this.at.floor(x - sy, y - cy) - this.at.floor(x + sy, y + cy), l * 2 * S), -0.4, 0.4) : 0;
+    const ground = this.at.floor(x, y), l = big ? 0.3 : 0.1, sy = Math.sin(yaw) * l, cy = Math.cos(yaw) * l, tilt = big ? clamp(Math.atan2(this.at.floor(x - sy, y - cy) - this.at.floor(x + sy, y + cy), l * 2 * S), -0.4, 0.4) * 0.7 : 0;
     R.rotation.order = 'YXZ'; R.rotation.set(tilt * (1 - fall), yaw, fall * 1.5 * (s.way > 0 ? 1 : -1));
     R.position.set(x * S, ground + lift + fall * BUILD[q.kind].wide * 0.85, y * S);
+    // Leaning with the slope would carry its chest ahead of where the rules have it: the heart stays put, and the feet give way.
+    if (fall < 1) {
+      const b = BUILD[q.kind], [hx, hy] = this.tile(s.u + s.way * b.vf * s.side, s.r - b.vf * s.end), at = this.a.set(0, b.vy, -b.vf).applyEuler(R.rotation).add(R.position), k = 1 - fall;
+      R.position.x += (hx * S - at.x) * k; R.position.z += (hy * S - at.z) * k; if (!flee) R.position.y += (ground + lift + b.vy - at.y) * k * 0.7;
+    }
     if (bird) { const fly = flee && lift > 0.02; m.fly(this.clock / 1000 * 62, fly ? 1.4 : 0, fly || (fall > 0 && fall < 0.9), 0.15, fly ? 0.5 * clamp(1 - lift / 3) : 0); if (fly) R.rotation.x = 0.45 * clamp(1 - lift / 3); }
     m.look.show.value = flee ? clamp((R.position.distanceTo(this.eye) < 48 ? 1 : 0.4)) : 1;
     m.update(dt, went);
@@ -322,11 +333,12 @@ export class Stalk {
     if (this.edge && !document.body.classList.contains('touch')) { const e = this.edge, W = window.innerWidth, H = window.innerHeight; this.turn((e.x >= W - 3 ? 1 : e.x <= 2 ? -1 : 0) * dt * 220, (e.y >= H - 3 ? 1 : e.y <= 2 ? -1 : 0) * dt * 160); }
     this.kick = Math.max(0, this.kick - dt * 3.2);
     if (!this.away) this.nocked = Math.min(1, this.nocked + dt * 1000 / (this.q.tries || this.began ? NOCK_MS : 200));
+    if (this.early && this.can) { this.early = false; this.draw(); }
     const held = this.drawing === null ? 0 : this.clock - this.drawing;
     this.pull = this.drawing === null ? Math.max(0, this.pull - dt * (this.away ? 30 : 4)) : clamp(held / DRAW_MS);
     this.up += ((this.drawing !== null || (this.away && this.clock - this.away.at < 500) ? 1 : 0) - this.up) * Math.min(1, dt * (this.away ? 2 : 11));
     // Your hands: they settle after the draw, and start to shake if you hold it.
-    const full = held - DRAW_MS, k = WANDER * this.steady * (this.drawing === null ? 0.3 : 1 + 1.5 * Math.exp(-Math.max(0, full) / 420) + 2.4 * clamp((full - HOLD_MS) / 3000)), c = this.clock / 1000 + this.seed;
+    const full = held - DRAW_MS, k = WANDER * this.steady * (this.drawing === null ? 0.3 : 1 + 1.2 * Math.exp(-Math.max(0, full) / 300) + 2.4 * clamp((full - HOLD_MS) / 3000)), c = this.clock / 1000 + this.seed;
     if (!this.away) { this.wander.x = k * (Math.sin(c * 1.9) + 0.5 * Math.sin(c * 4.3 + 1) + 0.25 * Math.sin(c * 9.1)); this.wander.y = k * (Math.sin(c * 1.55 + 2) + 0.5 * Math.sin(c * 3.7) + 0.25 * Math.sin(c * 8.3 + 3)); }
     if (this.away) {
       this.shaft(dt);
@@ -340,7 +352,7 @@ export class Stalk {
     if (!next) { this.finish(null); return; }
     dispose(this.away!.model);
     this.away = null; this.shot = null; this.q = next; this.t = 0; this.fright = -1; this.nocked = 0;
-    this.el.classList.remove('shot');
+    this.el.classList.remove('shot', 'told');
     this.say(this.g.s.log[this.g.s.log.length - 1]?.text ?? '');
   }
   private finish(shot: Shot | null) {
@@ -351,6 +363,8 @@ export class Stalk {
   private show() {
     const cls = this.el.classList, drawn = this.drawing !== null;
     cls.toggle('drawn', drawn); cls.toggle('full', drawn && this.pull >= 1); cls.toggle('ready', this.can);
+    // Its head is up: start to draw now and it'll see you.
+    cls.toggle('watched', this.can && !drawn && frightens(this.q, Math.round(this.t) + 120) >= 0);
     const label = drawn ? 'Ease off' : 'Let it go'; if (this.leave.textContent !== label) this.leave.textContent = label;
     const f = window.innerHeight / (this.fov * Math.PI / 180);
     this.dot.style.transform = `translate(${(this.wander.x * f).toFixed(1)}px, ${(-this.wander.y * f).toFixed(1)}px) scale(${(1 + 2.4 * (1 - this.pull)).toFixed(2)})`;
@@ -358,13 +372,30 @@ export class Stalk {
   /** Your eyes: where you stand, looking where you aim; you look harder as you draw. */
   camera(C: THREE.PerspectiveCamera, dt: number) {
     // Your eyes follow it once the shot has landed.
-    if (this.away?.struck && this.seen) { const s = this.seen, k = 1 - Math.exp(-dt * 3.2), y = this.m.root.position.y + BUILD[this.q.kind].y * 0.7 - this.y0 - EYE; this.aim.yaw += (clamp(Math.atan2(s.u, s.r), -ROUND, ROUND) - this.aim.yaw) * k; this.aim.pitch += (clamp(Math.atan2(y, s.r), -UPDOWN, UPDOWN) - this.aim.pitch) * k; }
+    if (this.away?.struck && this.seen && this.clock - this.away.at - this.away.hit.ms > 700) { const s = this.seen, k = 1 - Math.exp(-dt * 3.2), y = this.m.root.position.y + BUILD[this.q.kind].y * 0.7 - this.y0 - EYE; this.aim.yaw += (clamp(Math.atan2(s.u, s.r), -ROUND, ROUND) - this.aim.yaw) * k; this.aim.pitch += (clamp(Math.atan2(y, s.r), -UPDOWN, UPDOWN) - this.aim.pitch) * k; }
     const wide = C.aspect > 1, base = wide ? (this.size < 0.02 ? 32 : 40) : 50, near = clamp((wide ? 770 : 1000) * this.size, wide ? 13 : 17, wide ? 26 : 34), want = mix(base, near, this.drawing !== null || this.away ? ease(0.1, 1, Math.max(this.pull, this.away ? 1 : 0)) : 0);
     this.fov = this.fov ? this.fov + (want - this.fov) * Math.min(1, dt * (this.still ? 30 : 6)) : want;
     C.fov = this.fov; C.near = 0.05; C.clearViewOffset(); C.updateProjectionMatrix();
     C.position.set(this.place.x * S, this.y0 + EYE, this.place.y * S); this.eye.copy(C.position);
     C.rotation.order = 'YXZ'; C.rotation.set(this.aim.pitch, -(this.place.yaw + this.aim.yaw), 0); C.updateMatrixWorld();
+    this.marks(C);
     this.hands.pose(C, { pull: this.pull, up: this.up, kick: this.kick, loaded: this.away ? 0 : this.nocked, wx: this.wander.x, wy: this.wander.y, t: this.clock / 1000 });
+  }
+  /** The first few hunts, a ring shows where the heart is; and after any shot, a mark shows where it went. */
+  private marks(C: THREE.PerspectiveCamera) {
+    const put = (e: HTMLElement, on: boolean, p: THREE.Vector3 | null, size = 0) => {
+      e.style.display = on ? 'block' : 'none';
+      if (!on || !p) return;
+      const v = p.project(C);
+      e.style.transform = `translate(${((v.x / 2) * window.innerWidth).toFixed(1)}px, ${((-v.y / 2) * window.innerHeight).toFixed(1)}px) translate(-50%, -50%)`;
+      if (size) e.style.width = e.style.height = `${size.toFixed(1)}px`;
+    };
+    const w = this.away, s = this.seen, b = BUILD[this.q.kind];
+    if (this.teach && this.began && !w && s) {
+      const now = standAt(this.q, this.t, this.fright), y = this.at.floor(...this.tile(now.u, now.r)) - this.y0;
+      put(this.heart, this.fright < 0 && now.does !== 'gone', this.point(this.a, now.u + now.way * b.vf * now.side, y + b.vy, now.r, 0), 2 * b.vr / now.r * window.innerHeight / (2 * Math.tan(this.fov * Math.PI / 360)));
+    } else put(this.heart, false, null);
+    put(this.mark, !!w?.struck && this.clock - w.at - w.hit.ms < 1700, w?.struck ? this.point(this.a, w.hit.u, w.hit.y, w.hit.r, w.slope) : null);
   }
   dispose() {
     for (const f of this.off) f();

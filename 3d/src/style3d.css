@@ -99,10 +99,15 @@ body.touch .log, body.touch .compass { bottom: calc(146px + env(safe-area-inset-
 .st-hint.t, body.touch .st-hint.m, .st-draw { display: none; }
 body.touch .st-hint.t { display: block; }
 .stalk.drawn p, .stalk.shot p { opacity: 0; }
+.stalk.shot.told .st-say { opacity: 1; }
 .st-dot { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.55); box-shadow: 0 0 3px rgba(0, 0, 0, 0.7), inset 0 0 2px rgba(0, 0, 0, 0.5); opacity: 0.35; pointer-events: none; }
 .st-dot::after { content: ""; position: absolute; inset: 3.5px; border-radius: 50%; background: #ffd9a0; box-shadow: 0 0 2px #000; }
 .stalk.ready .st-dot { opacity: 0.7; }
 .stalk.drawn .st-dot { opacity: 1; }
+.st-heart, .st-mark { position: absolute; left: 50%; top: 50%; display: none; border-radius: 50%; pointer-events: none; }
+.st-heart { border: 1.5px dashed rgba(255, 236, 200, 0.8); filter: drop-shadow(0 0 1px #000); }
+.st-mark { width: 13px; height: 13px; border: 2px solid #fff; background: #ff5a43; box-shadow: 0 0 4px #000; }
+.stalk.watched .st-dot { border-color: #ff5a43; opacity: 1; }
 .stalk.full .st-dot { border-color: var(--accent); }
 .stalk.shot .st-dot, .stalk.shot button { opacity: 0; pointer-events: none; }
 .stalk button { position: absolute; cursor: pointer; color: #f3ede0; background: rgba(13, 18, 20, 0.72); border: 1px solid rgba(255, 255, 255, 0.2); text-shadow: 0 1px 2px #000; touch-action: none; }

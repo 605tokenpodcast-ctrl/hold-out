@@ -34,12 +34,13 @@ describe('hunting by hand', () => {
     }
     expect(kills).toBeGreaterThan(0);
   });
-  it('is hard: a good shot misses some deer, a beginner most of them, a rushed one nearly all', () => {
+  it('is a skill: practice pays, a first try mostly fails, and rushing costs', () => {
     const rate = (hand: string, kind: Prey) => { const r = new Rng(5); let n = 0; for (let i = 0; i < 400; i++) if (lands(quarry(kind, i * 7919 + 1), shootAs(quarry(kind, i * 7919 + 1), HANDS[hand], () => r.next())) === 'vitals') n++; return n / 400; };
     expect(rate('perfect', 'deer')).toBeGreaterThan(0.97);
-    const good = rate('good', 'deer'), fresh = rate('new', 'deer'), rushed = rate('rushed', 'deer');
-    expect(good).toBeGreaterThan(0.6); expect(good).toBeLessThan(0.9);
-    expect(fresh).toBeGreaterThan(0.2); expect(fresh).toBeLessThan(0.5);
+    const good = rate('good', 'deer'), fresh = rate('new', 'deer'), rushed = rate('rushed', 'deer'), first = rate('first', 'deer');
+    expect(good).toBeGreaterThan(0.85); expect(good).toBeLessThan(0.995);
+    expect(fresh).toBeGreaterThan(0.5); expect(fresh).toBeLessThan(0.8);
+    expect(first).toBeGreaterThan(0.08); expect(first).toBeLessThan(0.3);
     expect(rushed).toBeLessThan(fresh);
   });
   it('plays back from the log to the same end, hit or miss', () => {
