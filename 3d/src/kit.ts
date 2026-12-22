@@ -119,6 +119,9 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
           float open = t < 0.985 ? 1.0 - smoothstep(${(p.wide ? CUT.wide : CUT.wood).path[0].toFixed(2)}, ${(p.wide ? CUT.wide : CUT.wood).path[1].toFixed(2)}, d) : 0.0;
           open = max(open, 1.0 - smoothstep(${(p.wide ? CUT.wide : CUT.wood).eye[0].toFixed(2)}, ${(p.wide ? CUT.wide : CUT.wood).eye[1].toFixed(2)}, distance(vWP, uEye)));
           if (open > dither(gl_FragCoord.xy)) discard;
+          ${p.wide ? `// A card seen nearly edge-on smears into a solid blade: it goes too.
+          vec3 across = cross(dFdx(vWP), dFdy(vWP));
+          if (abs(dot(normalize(across), normalize(uEye - vWP))) < 0.08 + 0.14 * dither(gl_FragCoord.yx)) discard;` : ''}
         }` : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${p.snow ? `{
@@ -193,6 +196,13 @@ export class Build {
   /** A flat card from its foot, `w` wide and `h` long, for boughs, leaves and cloth. */
   card(mat: THREE.Material, at: V, w: number, h: number, color: THREE.ColorRepresentation = 0xffffff, rot: V = [0, 0, 0]): this {
     return this.add(mat, new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0), color, trs(at, rot));
+  }
+  /** A bough: a card, and under its stem a narrow one hanging, so it shows needles from the side as well as from above. */
+  bough(mat: THREE.Material, at: V, w: number, h: number, color: THREE.ColorRepresentation, rot: V, hang = 0.3): this {
+    const g = new THREE.PlaneGeometry(1, h).translate(0.5, h / 2, 0), uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setX(i, 0.5 - uv.getX(i) * 0.5); // the stem on top, a side's ragged tips below
+    g.applyMatrix4(new THREE.Matrix4().makeRotationY(-Math.PI / 2).multiply(new THREE.Matrix4().makeScale(w * hang, 1, 1)));
+    return this.card(mat, at, w, h, color, rot).add(mat, g, new THREE.Color(color).multiplyScalar(0.82), trs(at, [rot[0], rot[1], 0]));
   }
   /** A smooth skin over rings (see `loft`). */
   skin(mat: THREE.Material, rings: Ring[], o: LoftOptions = {}, at: V = [0, 0, 0], rot: V = [0, 0, 0]): this { return this.add(mat, loft(rings, o), 0xffffff, trs(at, rot)); }

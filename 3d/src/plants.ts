@@ -10,6 +10,7 @@ import { hashXY } from '../../src/game/art/noise';
 import { mossClump, mossShowing } from '../../src/game/art/moss';
 import { groundLookFor } from '../../src/game/art/ground';
 import { Build, S, U, clamp, dispose, patch, rand, trs, type Patch } from './kit';
+import { ROCKS } from './art/rocks';
 import type { Land } from './land';
 import type { Textures } from './paint';
 
@@ -53,6 +54,8 @@ export class Plants {
   /** #141: how worn a tile is by your walking (0..1), and a number that changes when any of it does. Set by the world. */
   worn: (i: number) => number = () => 0;
   wornRev: () => number = () => 0;
+  /** Trees on the land past the edge of the map, as far pictures: the skyline is forest, not bare hills. */
+  private beyond!: THREE.InstancedMesh;
   private falling: { g: THREE.Group; t: number; ax: number; az: number }[] = [];
   reach = REACH.far;
   full = REACH.near;
@@ -103,6 +106,21 @@ export class Plants {
       if (list) list.push(sp); else this.cells.set(c, [sp]);
     }
     this.makeSmall();
+    this.makeBeyond();
+  }
+
+  private makeBeyond() {
+    const { w, h } = this.g.world, k = this.kinds.get('spruce0')!.far!, r = rand(77), n = 2600, c = new THREE.Color();
+    const m = this.beyond = this.inst(k.mesh.geometry, k.mesh.material as THREE.Material, n, false);
+    for (let i = 0; i < n; i++) {
+      // A spot on the edge, then some way out from it.
+      const side = i & 3, t = r(), out = 1 + (2 + 56 * r()) / (Math.min(w, h) / 2);
+      const x = w / 2 + (side < 2 ? t * 2 - 1 : side === 2 ? -1 : 1) * w / 2 * out, y = h / 2 + (side < 2 ? (side ? 1 : -1) : t * 2 - 1) * h / 2 * out, s = 0.9 + r() * 0.8, v = 0.62 + r() * 0.4;
+      this.q.setFromAxisAngle(this.up, r() * 6.283);
+      m.setMatrixAt(i, this.m.compose(this.p.set(x * S, this.land.beyond(x, y) - 0.4, y * S), this.q, this.sc.set(s, s * (0.9 + r() * 0.25), s)));
+      m.setColorAt(i, c.setRGB(v * 0.86, v * 0.8, v * 0.8));
+    }
+    m.count = n; m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true;
   }
 
   /** The small growth: tall grass, moss, dead ferns, young spruce, and loose stones. */
@@ -111,9 +129,9 @@ export class Plants {
     for (let i = 0; i < 4; i++) gb.card(M.grass, [Math.cos(i * 2.1) * 0.2, -0.04, Math.sin(i * 2.1) * 0.2], 0.85, 0.5 + 0.08 * (i % 2), 0xffffff, [(r() - 0.5) * 0.3, i * 0.8, 0]);
     for (let i = 0; i < 7; i++) mb.ball(M.moss, [Math.cos(i * 2.4) * 0.5 * (i / 7), 0, Math.sin(i * 2.4) * 0.5 * (i / 7)], [0.3, 0.13 + 0.05 * (i % 3), 0.28], i % 2 ? '#4c6a2a' : '#5f7c34', [0, 0, 0], 8, 0.1, i);
     for (let i = 0; i < 5; i++) fb.card(M.fern, [0, -0.03, 0], 0.62, 0.72, 0xffffff, [0.55 + r() * 0.35, i * 1.257 + r() * 0.4, 0]);
-    for (let i = 0; i < 11; i++) { const f = i / 10; sb.card(M.sapling, [0, 0.08 + f * 0.95, 0], 0.62 * (1.12 - f), 0.66 * (1.12 - f), new THREE.Color().setScalar(0.75 + f * 0.6), [1.45 - f * 0.5, i * 2.4, 0]); }
-    sb.card(M.sapling, [0, 0.8, 0], 0.26, 0.62).card(M.sapling, [0, 0.8, 0], 0.26, 0.62, 0xffffff, [0, 1.57, 0]);
-    for (let i = 0; i < 6; i++) { const a = r() * 6.3, d = r() * 0.55, k = 0.04 + r() * r() * 0.13; pb.ball(M.pebble, [Math.cos(a) * d, k * 0.25, Math.sin(a) * d], [k * 1.2, k * 0.72, k], new THREE.Color().setHSL(0.08 + r() * 0.05, 0.08, 0.24 + r() * 0.2), [0, r() * 6, 0], 6, 0.14, i + 1); }
+    for (let i = 0; i < 11; i++) { const f = i / 10; sb.card(M.sapling, [0, 0.08 + f * 0.95, 0], 0.62 * (1.12 - f), 0.66 * (1.12 - f), new THREE.Color().setScalar(0.45 + f * 0.35), [1.45 - f * 0.5, i * 2.4, 0]); }
+    sb.card(M.sapling, [0, 0.86, 0], 0.13, 0.5, 0xb0b0b0).card(M.sapling, [0, 0.86, 0], 0.13, 0.5, 0xb0b0b0, [0, 1.57, 0]);
+    for (let i = 0; i < 6; i++) { const a = r() * 6.3, d = r() * 0.55, k = 0.04 + r() * r() * 0.13; pb.ball(M.pebble, [Math.cos(a) * d, k * 0.25, Math.sin(a) * d], [k * 1.2, k * 0.72, k], new THREE.Color().setHSL(0.08 + r() * 0.05, 0.1, 0.1 + r() * 0.17), [0, r() * 6, 0], 6, 0.2, i + 1); }
     this.small = [this.inst(upNormals(gb.geo(M.grass)), M.grass, 2600, false), this.inst(mb.geo(M.moss), M.moss, 300, false), this.inst(upNormals(fb.geo(M.fern)), M.fern, 700, false), this.inst(upNormals(sb.geo(M.sapling)), M.sapling, 420, false), this.inst(pb.geo(M.pebble), M.pebble, 700, false)];
   }
 
@@ -146,17 +164,19 @@ export class Plants {
     const M = this.mats, r = rand(41);
     for (let v = 0; v < 2; v++) {
       const wood = new Build(), leaf = new Build(), H = 9;
-      wood.log(M.bark, [0, -0.3, 0], [0, H * 0.93, 0], 0.15, '#6d5a48', 0.006, 8);
-      const tiers = v ? 17 : 20;
+      wood.log(M.bark, [0, -0.3, 0], [0, H * 0.93, 0], 0.15, '#8a8076', 0.006, 8);
+      const tiers = v ? 15 : 17;
       for (let i = 0; i < tiers; i++) {
-        const f = i / (tiers - 1), y = H * (0.1 + 0.86 * f), reach = (v ? 1.6 : 1.85) * Math.pow(1 - f, 0.86) + 0.34, n = f > 0.8 ? 5 : f > 0.45 ? 5 : 6;
+        const f = i / (tiers - 1), y = H * (0.125 + 0.835 * f), reach = (v ? 1.6 : 1.85) * Math.pow(1 - f, 0.86) + 0.34, n = f > 0.55 ? 4 : 5;
         for (let k = 0; k < n; k++) {
           const a = (k / n) * 6.283 + i * 1.9 + (r() - 0.5) * 0.5, l = reach * (0.7 + r() * 0.5), drop = 1.62 + (1 - f) * 0.36 + (r() - 0.5) * 0.3, c = 0.72 + 0.4 * f + (r() - 0.5) * 0.22;
           // The bough's stem is at the trunk, its tip out and a little down.
-          leaf.card(M.bough, [Math.sin(a) * 0.05, y, Math.cos(a) * 0.05], l * 0.86, l * 1.08, new THREE.Color(c, c, c), [drop, a, (r() - 0.5) * 0.9]);
+          leaf.bough(M.bough, [Math.sin(a) * 0.05, y, Math.cos(a) * 0.05], l * 0.96, l * 1.06, new THREE.Color(c, c, c), [drop, a, (r() - 0.5) * 0.5], 0.2 + r() * 0.1);
         }
       }
-      leaf.card(M.bough, [0, H * 0.9, 0], 0.6, 1.0, 0xffffff, [0, 0, 0]).card(M.bough, [0, H * 0.9, 0], 0.6, 1.0, 0xffffff, [0, 1.57, 0]);
+      // The leader: a thin spike over a few short boughs held up round it.
+      for (let k = 0; k < 6; k++) { const f = k / 5, l = 0.62 - 0.34 * f; leaf.bough(M.bough, [0, H * (0.86 + 0.11 * f), 0], l, l * 1.15, 0xffffff, [1.25 - 0.55 * f, k * 2.4, 0]); }
+      leaf.card(M.bough, [0, H * 0.93, 0], 0.24, 0.85, 0xffffff, [0, 0, 0]).card(M.bough, [0, H * 0.93, 0], 0.24, 0.85, 0xffffff, [0, 1.57, 0]);
       this.kind(`spruce${v}`, 420, [[wood, 'bark'], [leaf, 'bough']], { w: 4.6, h: 9.9, max: 3400 });
     }
     // Birch: a pale leaning trunk, rising limbs, and leaves that thin out with the season.
@@ -199,7 +219,8 @@ export class Plants {
     for (let i = 0; i < 5; i++) { const x = (r() - 0.5) * 0.7, z = (r() - 0.5) * 0.7, h = 0.09 + r() * 0.12; mush.log(M.plain, [x, -0.03, z], [x, h, z], 0.022, '#e8dcc4', 0.018, 6).ball(M.plain, [x, h, z], [0.075 + r() * 0.04, 0.045, 0.085], i % 2 ? '#a9652e' : '#c08343', [0, 0, 0], 8); }
     this.kind('mushroom', 120, [[mush, 'plain', false]]);
     const rocks = new Build();
-    rocks.ball(M.rock, [0.1, 0.18, 0], [0.62, 0.46, 0.52], '#827e77', [0, 0.4, 0.1], 11, 0.13, 3).ball(M.rock, [-0.58, 0.1, 0.34], [0.36, 0.28, 0.32], '#8c877e', [0, 1, 0], 9, 0.14, 7).ball(M.rock, [0.55, 0.06, 0.52], [0.26, 0.2, 0.24], '#76726c', [0, 2, 0], 8, 0.14, 9).ball(M.rock, [-0.2, 0.04, -0.55], [0.22, 0.17, 0.2], '#8a857d', [0, 0, 0], 8, 0.1, 5);
+    // Scanned stones: a big one, two leaning on it and one by itself, sunk a little into the ground.
+    for (const [i, at, size, turn, color] of [[0, [0.05, 0.2, 0], 1.45, 0.4, '#827e77'], [2, [-0.62, 0.14, 0.36], 0.74, 1, '#8c877e'], [3, [0.6, 0.1, 0.5], 0.6, 2, '#76726c'], [1, [-0.25, 0.08, -0.6], 0.5, 0, '#8a857d']] as [number, V, number, number, string][]) rocks.add(M.rock, scanned(i), color, trs(at, [0, turn, 0], [size, size, size]));
     this.kind('rocks', 260, [[rocks, 'rock']]);
     const cat = new Build();
     for (let i = 0; i < 4; i++) cat.card(M.cattail, [(r() - 0.5) * 0.7, -0.1, (r() - 0.5) * 0.7], 0.95, 1.75 + r() * 0.3, 0xffffff, [0, i * 0.8, 0]);
@@ -295,6 +316,7 @@ export class Plants {
     // Only when you've gone a way or turned well round: the trees picked reach past the edges of the view.
     const at = this.at;
     if (this.key && Math.hypot(px - at.x, py - at.y) < 1.6 && Math.abs(Math.atan2(Math.sin(yaw - at.yaw), Math.cos(yaw - at.yaw))) < 0.4) return;
+    this.beyond.visible = this.reach > 44;
     this.key = 'drawn'; this.at = { x: px, y: py, yaw };
     for (const k of this.kinds.values()) { for (const m of k.meshes) m.count = 0; if (k.far) k.far.mesh.count = 0; }
     const R = this.reach, day = g.season, runDay = g.day, fx = Math.sin(yaw), fy = -Math.cos(yaw);
@@ -421,7 +443,6 @@ function send(m: THREE.InstancedMesh) {
   if (!m.count) return;
   for (const [a, n] of [[m.instanceMatrix, 16], [m.instanceColor!, 3]] as const) { a.clearUpdateRanges(); a.addUpdateRange(0, m.count * n); a.needsUpdate = true; }
 }
-/** Boughs darken toward the trunk and pale at their tips, so a crown looks deep instead of flat. */
 /** Snow and frost on spruce boughs (#137): a face you see from above takes snow, broken into clumps, less toward the trunk. */
 const BOUGH_SNOW = `{
   vec3 fn = normalize(cross(dFdx(vWP), dFdy(vWP)));
@@ -434,6 +455,7 @@ const BOUGH_SNOW = `{
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.85, 0.91), k * 0.88);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * 0.34 * (0.4 + 0.6 * clump));
 }`;
+/** Boughs darken toward the trunk and pale at their tips, so a crown looks deep instead of flat. */
 function crownShade(g: THREE.BufferGeometry) {
   const p = g.attributes.position, c = g.attributes.color, H = g.boundingBox!.max.y;
   for (let i = 0; i < p.count; i++) { const f = clamp(p.getY(i) / H), k = 0.42 + 0.85 * clamp(Math.hypot(p.getX(i), p.getZ(i)) / (1.75 * Math.pow(1 - f, 0.8) + 0.3)); c.setXYZ(i, c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k); }
@@ -443,6 +465,13 @@ function domeNormals(g: THREE.BufferGeometry): THREE.BufferGeometry {
   g.computeBoundingBox();
   const p = g.attributes.position, n = g.attributes.normal, H = g.boundingBox!.max.y, v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) { v.set(p.getX(i), 0.55 + 0.75 * (p.getY(i) / H), p.getZ(i)); v.x *= 0.75; v.z *= 0.75; v.normalize(); n.setXYZ(i, v.x, v.y, v.z); }
+  return g;
+}
+/** One of the scanned rocks, a metre across. */
+function scanned(i: number): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry(), { p, i: ix } = ROCKS[i];
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p.map((v) => v / 1000), 3));
+  g.setIndex(ix); g.computeVertexNormals();
   return g;
 }
 function upNormals(g: THREE.BufferGeometry): THREE.BufferGeometry {

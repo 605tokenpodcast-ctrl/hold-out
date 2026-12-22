@@ -359,6 +359,13 @@ export class Land {
     this.group.add(new THREE.Mesh(g, this.ground));
   }
 
+  /** Height of the land past the edge of the map (as buildSkirt lays it), at a point in tiles. */
+  beyond(x: number, y: number): number {
+    const { w, h } = this.world, dx = x - w / 2, dy = y - h / 2, k = Math.max(1, Math.abs(dx) / (w / 2), Math.abs(dy) / (h / 2));
+    const ex = w / 2 + dx / k, ey = h / 2 + dy / k, l = Math.max(Math.abs(ex - w / 2), Math.abs(ey - h / 2));
+    return Math.max(0.6, this.relief.at(ex, ey)) + (k - 1) * l * 0.16 * (1.2 + Math.sin(ex * 0.13 + ey * 0.17));
+  }
+
   /** The land's colours for the season: meadows go green, gold, straw. Cheap to call; it works only on a change. */
   setSeason(day: number) {
     const s = day < 4 ? 0 : day < 12 ? 1 : 2;

@@ -1,0 +1,39 @@
+/**
+ * Photo textures from Poly Haven (free, CC0; see ../art/CREDITS.md), made ready by ../art/bake.py. They're
+ * fetched while the title screen is up. A picture that can't be had is painted in code instead (paint.ts).
+ */
+import bark from './art/bark.webp';
+import bough from './art/bough.webp';
+import fern from './art/fern.webp';
+import grass from './art/grass.webp';
+import gravel from './art/gravel.webp';
+import leaves from './art/leaves.webp';
+import litter from './art/litter.webp';
+import stone from './art/stone.webp';
+import turf from './art/turf.webp';
+
+const FILES = { bark, bough, fern, grass, gravel, leaves, litter, stone, turf };
+export type Photo = keyof typeof FILES;
+
+const got = new Map<Photo, HTMLImageElement>();
+/** How long a slow connection may hold up the start of a run, ms. */
+const PATIENCE = 12000;
+let all: Promise<void> | null = null, done = false;
+
+async function fetchOne(name: Photo) {
+  for (let tries = 0; tries < 2; tries++) {
+    const im = new Image();
+    im.src = FILES[name];
+    try { await im.decode(); got.set(name, im); return; } catch { /* once more, then paint it */ }
+  }
+}
+
+/** Starts fetching (once); settles when every picture is in, has failed, or has taken too long. Never rejects. */
+export function loadPhotos(): Promise<void> {
+  return all ??= Promise.race([
+    Promise.all((Object.keys(FILES) as Photo[]).map(fetchOne)).then(() => undefined),
+    new Promise<void>((r) => { setTimeout(r, PATIENCE); }),
+  ]).then(() => { done = true; });
+}
+export const photosReady = () => done;
+export const photo = (name: Photo) => got.get(name);

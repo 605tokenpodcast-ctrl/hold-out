@@ -1,5 +1,6 @@
 /** The shared interface with this game's name and controls on it. */
 import { Ui } from '../../src/ui/ui';
+import { loadPhotos, photosReady } from './photos';
 import { cam } from './view3d';
 
 /** The shared screens' words for walking about in 2D, and what they say here. */
@@ -18,6 +19,18 @@ export class Ui3D extends Ui {
   private reword(root: HTMLElement) {
     for (const [sel, from, to] of WORDS) for (const e of root.querySelectorAll(sel)) if (from.test(e.innerHTML)) e.innerHTML = e.innerHTML.replace(from, to);
   }
+
+  /** A run starts once the forest's pictures are in: nearly always already, as they load behind the title screen. */
+  start(...run: Parameters<Ui['start']>) {
+    if (photosReady()) { super.start(...run); return; }
+    if (this.waiting) return;
+    this.waiting = true;
+    const note = document.createElement('div');
+    note.className = 'fetching'; note.setAttribute('role', 'status'); note.textContent = 'Getting the forest ready…';
+    document.body.append(note);
+    void loadPhotos().then(() => { note.remove(); this.waiting = false; super.start(...run); });
+  }
+  private waiting = false;
 
   refresh() { super.refresh(); this.compass(); }
   /** #146: the camera turns, so north on screen is wherever the view says it is. */
