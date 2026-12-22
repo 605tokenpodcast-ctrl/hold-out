@@ -18,48 +18,59 @@ const KEY = 'holdout3d.pace', WINDOW = 1500;
 
 export class Pace {
   level: number;
+  /**
+   * Draw at a steady 30 frames a second. A graphics chip that can't make 60 doesn't slow down evenly: frames
+   * queue up, then one hangs for four or five frames' time, several times a second. An even 30 looks far better.
+   */
+  half = false;
   /** Told when the step changes. */
   changed: (() => void) | null = null;
   private t = 0; private times: number[] = []; private wait = 3000; private good = 0; private bad = 0;
   /** The best step worth trying again: raised when a try at it was too slow. */
   private best = 0; private tried = false;
-  /** Typical frame time before each step down in this run of steps, to notice a screen that's simply capped (power saving). */
+  /** Average frame time before each step down in this run of steps, to notice a screen that's simply capped (power saving). */
   private trail: { level: number; ms: number }[] = [];
   private capped = 0;
 
-  constructor(private store: { get(): string | null; set(v: string): void }, phone: boolean) {
-    const v = Number(store.get() ?? NaN);
-    this.level = v >= 0 && v < STEPS.length ? Math.floor(v) : phone ? 2 : 0;
+  /** `day` counts days: half speed is remembered for a day or so, then full speed gets another try. */
+  constructor(private store: { get(): string | null; set(v: string): void }, phone: boolean, private day = 0) {
+    const m = /^(\d+)(?:h(\d+))?$/.exec(store.get() ?? ''), v = m ? Number(m[1]) : NaN;
+    this.level = v >= 0 && v < STEPS.length ? v : phone ? 2 : 0;
+    this.half = !!m?.[2] && day - Number(m[2]) <= 1;
   }
   get step(): Step { return STEPS[this.level]; }
   /** Device pixels per page pixel: "Graphics: fast" in the menu (dpr 1) is a ceiling, and text-sized detail a floor. */
   ratio(dpr: number): number { return Math.max(0.65, Math.min(dpr, dpr * this.step.px)); }
+  /** Whether to let this screen refresh go by without drawing, so many ms after the last frame drawn. */
+  skip(since: number): boolean { return this.half && since < 26; }
 
   tick(ms: number) {
     if (ms > 700) { this.times.length = 0; this.t = 0; return; } // a hidden tab, or a one-off hitch
     if (this.wait > 0) { this.wait -= ms; return; }
     this.t += ms; this.times.push(ms);
     if (this.t < WINDOW) return;
-    const a = this.times.sort((x, y) => x - y), mid = a[a.length >> 1], late = a.filter((x) => x > 21).length / a.length;
+    const a = this.times.sort((x, y) => x - y), mid = a[a.length >> 1], mean = this.t / a.length, late = a.filter((x) => x > (this.half ? 45 : 21)).length / a.length;
     this.times = []; this.t = 0;
-    if (this.capped && mid < this.capped * 1.15) return;
+    if (this.capped && mean < this.capped * 1.15) return;
     this.capped = 0;
-    if (late > 0.22) { this.good = 0; if (++this.bad >= (mid > 30 ? 1 : 2)) this.down(mid); return; }
+    // The average counts as well as the share of late frames: a few long hangs among quick frames is a chip that can't keep up.
+    if (late > 0.22 || mean > (this.half ? 40 : 20.5)) { this.good = 0; if (++this.bad >= (mean > 24 ? 1 : 2)) this.down(mean, mid); return; }
     this.bad = 0; this.trail.length = 0;
     if (late > 0.03) { this.good = 0; return; }
     if (this.level > this.best && ++this.good >= 14) { this.tried = true; this.go(this.level - 1); }
   }
-  private down(mid: number) {
+  private down(mean: number, mid: number) {
     if (this.tried) { this.best = this.level + 1; this.tried = false; }
-    const T = this.trail;
-    T.push({ level: this.level, ms: mid });
-    // Three steps down made no difference: it isn't the drawing. Go back to where it started and leave it.
-    if (T.length > 3 && mid > T[0].ms * 0.93) { this.capped = mid; const back = T[0].level; T.length = 0; this.go(back); return; }
-    if (this.level < STEPS.length - 1) this.go(this.level + 1);
+    const T = this.trail, last = STEPS.length - 1;
+    T.push({ level: this.level, ms: mean });
+    // Steps down made no difference and every frame is as slow as the next: it isn't the drawing. Go back to where it started and leave it.
+    if (!this.half && T.length > 2 && mid > 25 && mean > T[0].ms * 0.93) { this.capped = mean; const back = T[0].level; T.length = 0; this.go(back); return; }
+    if (this.level < last) { this.go(Math.min(last, this.level + (!this.half && mean > 30 ? 2 : 1))); return; }
+    if (!this.half) { this.half = true; T.length = 0; this.best = 2; this.go(3); }
   }
   private go(level: number) {
     this.level = level; this.bad = this.good = 0; this.wait = 900;
-    this.store.set(String(level));
+    this.store.set(this.half ? `${level}h${this.day}` : String(level));
     this.changed?.();
   }
 }
@@ -67,4 +78,4 @@ export class Pace {
 export const pace = new Pace({
   get: () => { try { return localStorage.getItem(KEY); } catch { return null; } },
   set: (v) => { try { localStorage.setItem(KEY, v); } catch { /* blocked */ } },
-}, typeof window !== 'undefined' && Math.min(window.innerWidth, window.innerHeight) < 560);
+}, typeof window !== 'undefined' && Math.min(window.innerWidth, window.innerHeight) < 560, Math.floor(Date.now() / 864e5));
