@@ -478,7 +478,7 @@ def tool(src, name, tris, lay=((-1, 0, 0), (0, 0, -1), (0, -1, 0)), at=(0, 0, 0)
     return dict(name=name, v=np.concatenate(vs), n=np.concatenate(ns), c=np.concatenate(cs), i=np.concatenate(ix))
 
 TOOLS = lambda src: [tool(src, 'wooden_axe', [420]), tool(src, 'hatchet', [360]), tool(src, 'fish_knife', [330, 150], ((0, 0, -1), (1, 0, 0), (0, -1, 0)), (0, -0.05, 0), 3)]
-def pack(head, body, tools):
+def write_out(head, body, tools):
     """The file: how long the head is, the head, the body's lists, then each tool's."""
     text = json.dumps({**head, 'tools': [[len(t['v']), len(t['i']) * 3] for t in tools]}).encode(); text += b' ' * (-len(text) % 4); blob = struct.pack('<I', len(text)) + text + body
     for t in tools: blob += np.round(t['v'] * 16384).astype('<i2').tobytes() + t['i'].astype('<u2').tobytes() + np.round(t['n'] * 127).astype('i1').tobytes() + np.round(t['c'] * 255).astype('u1').tobytes(); blob += b'\0' * (len(blob) % 2)
@@ -488,7 +488,7 @@ if __name__ == '__main__':
     out = os.path.join(HERE, '..', 'src', 'art', 'figure.bin')
     if sys.argv[2:] == ['tools']:
         b = open(out, 'rb').read(); n, = struct.unpack('<I', b[:4]); head = json.loads(b[4:4 + n]); size = head['corners'] * 19 + sum(head['runs']) * 6
-        blob = pack(head, b[4 + n:4 + n + size], TOOLS(sys.argv[1])); open(out, 'wb').write(blob); print(len(blob) // 1024, 'KB'); sys.exit()
+        blob = write_out(head, b[4 + n:4 + n + size], TOOLS(sys.argv[1])); open(out, 'wb').write(blob); print(len(blob) // 1024, 'KB'); sys.exit()
     with ProcessPoolExecutor(4) as ex: made = list(ex.map(make, sorted(range(len(PARTS)), key=lambda k: -PARTS[k][5])))
     order = {q[0]: k for k, q in enumerate(PARTS)}; made.sort(key=lambda m: (m[1] != 3, m[1], order[m[0]]))
     V, N, I, W, J, S, O, groups, at = [], [], [], [], [], [], [], [], 0
@@ -501,7 +501,7 @@ if __name__ == '__main__':
     w8 = np.floor(W * 255 + 0.5).astype(int); w8[:, 0] += 255 - w8.sum(1)
     head = dict(corners=len(V), runs=runs, bones=[[b, B[p] if p else -1, *[round(float(x), 5) for x in at]] for b, p, at in BONES], grip=GRIP, frame=[[round(float(x), 5) for x in np.concatenate(hand_frame(q))] for q in (L, R)], slots=SLOTS)
     q16 = lambda v: np.round(v * 16384).astype('<i2').tobytes(); n8 = lambda n: np.round(n * 127).astype('i1').tobytes()
-    blob = pack(head, q16(V) + b''.join([I.astype('<u2').tobytes(), n8(N), J.astype('u1').tobytes(), w8.astype('u1').tobytes(), S.astype('u1').tobytes(), np.round(O * 255).astype('u1').tobytes()]), TOOLS(sys.argv[1]))
+    blob = write_out(head, q16(V) + b''.join([I.astype('<u2').tobytes(), n8(N), J.astype('u1').tobytes(), w8.astype('u1').tobytes(), S.astype('u1').tobytes(), np.round(O * 255).astype('u1').tobytes()]), TOOLS(sys.argv[1]))
     open(out, 'wb').write(blob)
     # The bones go in the script too: the game needs them before the shape itself has come.
     rig = json.loads(json.dumps(head)); open(out[:-3] + 'json', 'w').write(json.dumps({k: rig[k] for k in ('bones', 'grip', 'frame')}) + '\n')
