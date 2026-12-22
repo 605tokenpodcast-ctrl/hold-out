@@ -733,6 +733,10 @@ export class Sound {
       case 'sharpen': noise(t, 0.24, 'bandpass', 4200, 3, 0.04, this.white, 6200); break;
       case 'knock': thump(t, 170 + Math.random() * 40, 0.1, 0.18); noise(t, 0.04, 'bandpass', 1200, 2, 0.05); if (Math.random() < 0.25) this.creak(0.35, 1.6); break;
       case 'cast': noise(t, 0.16, 'bandpass', 3500, 2, 0.05, this.white, 900); thump(t + 0.45, 420, 0.12, 0.08, 160); break;
+      case 'bowstring': thump(t, 118, 0.22, 0.2, 92); thump(t, 236, 0.1, 0.07, 190); noise(t, 0.05, 'bandpass', 1500, 1.2, 0.09); noise(t + 0.02, 0.2, 'bandpass', 3800, 1.5, 0.025, this.white, 1400); break;
+      case 'rubber': thump(t, 420, 0.07, 0.1, 190); noise(t, 0.045, 'bandpass', 2300, 1.5, 0.1); break;
+      case 'strike': thump(t, 210, 0.09, 0.1, 120); noise(t, 0.05, 'bandpass', 1700, 1.6, 0.06); break;
+      case 'hit': thump(t, 120, 0.12, 0.2, 66); noise(t, 0.05, 'lowpass', 700, 0.8, 0.12, this.noise); break;
       case 'log': thump(t, 140, 0.14, 0.22); noise(t, 0.08, 'lowpass', 800, 0.7, 0.1, this.noise); break;
       case 'gather': noise(t, 0.12, 'bandpass', 2200 + Math.random() * 1200, 0.8, 0.03); break;
     }

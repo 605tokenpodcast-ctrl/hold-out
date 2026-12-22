@@ -3,6 +3,7 @@ import { Ui } from '../../src/ui/ui';
 import { music } from './music';
 import { loadPhotos, photosReady } from './photos';
 import { cam } from './view3d';
+import { range, rangeButton } from './range';
 
 /** The shared screens' words for walking about in 2D, and what they say here. */
 const WORDS: [selector: string, from: RegExp, to: string][] = [
@@ -34,6 +35,14 @@ export class Ui3D extends Ui {
     vols.append(row);
   }
   showEnd() { super.showEnd(); if (this.game?.s.exit) music.end(this.game); }
+
+  /** The preview page's practice hunts: a run of theirs isn't kept. */
+  private practising = false;
+  showTitle() {
+    super.showTitle();
+    if (import.meta.env.MODE === 'artifact') rangeButton(document.getElementById('app')!, () => { this.practising = true; void range(this, (s) => this.start(s)); });
+  }
+  save() { if (!this.practising) super.save(); }
 
   /** A run starts once the forest's pictures are in: nearly always already, as they load behind the title screen. */
   start(...run: Parameters<Ui['start']>) {

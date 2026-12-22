@@ -1,3 +1,4 @@
+import { HUNTER } from './marksman';
 import { Game, newGame, Action } from '../src/sim/game';
 import type { Structure, Twist } from '../src/sim/state';
 import { WorldObject } from '../src/sim/world';
@@ -334,7 +335,7 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
       spot ??= nearestTile((t) => t === 4, 6);
       // Scouting takes time: only start the hunt if it's still the right hour and you're still warm.
       const still = () => g.s.survivor.core >= 96.5 && (g.hour < 9.5 || (g.hour >= 16 && g.hour < 18.5));
-      if (spot && still()) { goTo(spot[0] + 0.5, spot[1] + 0.5); const a = still() ? find('hunt') : undefined; if (a) a.run(); goHome(); if (a) continue; }
+      if (spot && still()) { goTo(spot[0] + 0.5, spot[1] + 0.5); const a = still() ? find('hunt') : undefined; if (a) HUNTER.take(g, a); goHome(); if (a) continue; }
     }
     // Check the gill net once a day, and mend it when it fouls.
     const net = built('gillnet');

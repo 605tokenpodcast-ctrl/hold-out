@@ -9,7 +9,7 @@ import { unpackScans } from '../src/scans';
 import { unpackLods } from '../src/lods';
 
 const file = (name: string) => new Uint8Array(readFileSync(new URL(`../src/art/${name}`, import.meta.url)));
-const KINDS: Beast[] = [...Object.keys(HABITAT) as Beast[], 'bear', 'deer', 'jay', 'raven'];
+const KINDS: Beast[] = [...Object.keys(HABITAT) as Beast[], 'bear', 'deer', 'jay', 'raven', 'grouse'];
 
 describe('the animals', () => {
   it('has a body for every animal, with every corner and bone in place', () => {
@@ -29,7 +29,7 @@ describe('the animals', () => {
     await loadBeasts(); expect(beastsReady()).toBe(true);
     const at = new THREE.Vector3();
     for (const kind of KINDS) {
-      const m = new Creature(kind), wings = ['eagle', 'owl', 'jay', 'raven'].includes(kind);
+      const m = new Creature(kind), wings = ['eagle', 'owl', 'jay', 'raven', 'grouse'].includes(kind);
       const sound = (what: string) => { m.root.updateMatrixWorld(true); let n = 0; m.root.traverse((o) => { if (!(o as THREE.Bone).isBone) return; n++; o.getWorldPosition(at); for (const c of at) if (!Number.isFinite(c) || Math.abs(c) > 3.2) throw new Error(`${kind} ${what}: ${o.name} at ${at.toArray()}`); }); expect(n).toBeGreaterThan(2); };
       for (const v of [0, 0.4, 1.2, 3, 7]) for (let i = 0; i < 40; i++) { m.want.yaw = Math.sin(i); m.want.down = i % 20 / 20; m.update(1 / 30, v / 30); sound(`at ${v} m/s`); }
       if (wings) for (let i = 0; i < 20; i++) { m.fly(i * 0.4, 1, true); m.update(1 / 30, 0); sound('flying'); }
