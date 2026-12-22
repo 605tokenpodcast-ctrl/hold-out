@@ -3,18 +3,19 @@
  * steps, one at a time, till frames keep up with the screen. The step a device settles on is
  * remembered. Kept free of the renderer so tests can check it.
  */
-export interface Step { px: number; shadows: 0 | 1 | 2; mirror: boolean; reach: number; near: number }
-/** Sharpness (of the most the screen has), shadows (2 every frame, 1 every other), reflections, how far trees stand, and how far they're drawn in full instead of as pictures (tiles). */
+export interface Step { px: number; shadows: 0 | 1 | 2; mirror: boolean; reach: number; near: number; fine: number }
+/** Sharpness (of the most the screen has), shadows (2 every frame, 1 every other), reflections, how far trees stand, and how far they're drawn in full instead of as pictures, and small things with all their triangles (tiles). */
 export const STEPS: Step[] = [
-  { px: 1, shadows: 2, mirror: true, reach: 62, near: 17 },
-  { px: 0.86, shadows: 1, mirror: true, reach: 54, near: 15 },
-  { px: 0.74, shadows: 1, mirror: true, reach: 50, near: 13 },
-  { px: 0.64, shadows: 1, mirror: false, reach: 46, near: 12 },
-  { px: 0.54, shadows: 1, mirror: false, reach: 42, near: 11 },
-  { px: 0.5, shadows: 0, mirror: false, reach: 38, near: 10 },
-  { px: 0.4, shadows: 0, mirror: false, reach: 34, near: 9 },
+  { px: 1, shadows: 2, mirror: true, reach: 62, near: 17, fine: 10 },
+  { px: 0.86, shadows: 1, mirror: true, reach: 54, near: 15, fine: 9 },
+  { px: 0.74, shadows: 1, mirror: true, reach: 50, near: 13, fine: 8 },
+  { px: 0.64, shadows: 1, mirror: false, reach: 46, near: 12, fine: 7 },
+  { px: 0.54, shadows: 1, mirror: false, reach: 42, near: 11, fine: 6 },
+  { px: 0.5, shadows: 0, mirror: false, reach: 38, near: 10, fine: 5 },
+  { px: 0.4, shadows: 0, mirror: false, reach: 34, near: 9, fine: 4 },
 ];
-const KEY = 'holdout3d.pace', WINDOW = 1500;
+/** Renamed when drawing gets much cheaper, so devices that settled low before are measured afresh. */
+const KEY = 'holdout3d.pace2', WINDOW = 1500;
 
 export class Pace {
   level: number;
@@ -28,6 +29,7 @@ export class Pace {
   private t = 0; private times: number[] = []; private wait = 3000; private good = 0; private bad = 0;
   /** The best step worth trying again: raised when a try at it was too slow. */
   private best = 0; private tried = false;
+  private known: boolean;
   /** Average frame time before each step down in this run of steps, to notice a screen that's simply capped (power saving). */
   private trail: { level: number; ms: number }[] = [];
   private capped = 0;
@@ -36,7 +38,22 @@ export class Pace {
   constructor(private store: { get(): string | null; set(v: string): void }, phone: boolean, private day = 0) {
     const m = /^(\d+)(?:h(\d+))?$/.exec(store.get() ?? ''), v = m ? Number(m[1]) : NaN;
     this.level = v >= 0 && v < STEPS.length ? v : phone ? 2 : 0;
+    this.known = v >= 0 && v < STEPS.length;
     this.half = !!m?.[2] && day - Number(m[2]) <= 1;
+  }
+  /** Nothing is known of this device yet. */
+  get fresh(): boolean { return !this.known; }
+  /**
+   * A first guess for a new device, from how long whole frames take it at the step it starts on: a slow one would
+   * otherwise spend its first half minute stuttering down the steps. Kept modest, as a chip just woken reads slow.
+   */
+  guess(ms: number) {
+    if (this.known) return;
+    this.known = true;
+    const down = ms < 15 ? 0 : ms < 21 ? 1 : ms < 30 ? 2 : ms < 45 ? 3 : 4;
+    if (!down) return;
+    if (ms >= 45) { this.half = true; this.best = 2; }
+    this.go(Math.min(STEPS.length - 1, Math.max(this.level, down)));
   }
   get step(): Step { return STEPS[this.level]; }
   /** Device pixels per page pixel: "Graphics: fast" in the menu (dpr 1) is a ceiling, and text-sized detail a floor. */
@@ -54,7 +71,7 @@ export class Pace {
     if (this.capped && mean < this.capped * 1.15) return;
     this.capped = 0;
     // The average counts as well as the share of late frames: a few long hangs among quick frames is a chip that can't keep up.
-    if (late > 0.22 || mean > (this.half ? 40 : 20.5)) { this.good = 0; if (++this.bad >= (mean > 24 ? 1 : 2)) this.down(mean, mid); return; }
+    if (late > 0.22 || mean > (this.half ? 40 : 20.5)) { this.good = 0; if (++this.bad >= (mean > (this.half ? 55 : 24) ? 1 : 2)) this.down(mean, mid); return; }
     this.bad = 0; this.trail.length = 0;
     if (late > 0.03) { this.good = 0; return; }
     if (this.level > this.best && ++this.good >= 14) { this.tried = true; this.go(this.level - 1); }

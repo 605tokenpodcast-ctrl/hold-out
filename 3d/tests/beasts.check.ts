@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { HABITAT } from '../../src/game/critter-spots';
 import { Creature, beastsReady, loadBeasts, unpack, type Beast } from '../src/beasts';
 import { unpackScans } from '../src/scans';
+import { unpackLods } from '../src/lods';
 
 const file = (name: string) => new Uint8Array(readFileSync(new URL(`../src/art/${name}`, import.meta.url)));
 const KINDS: Beast[] = [...Object.keys(HABITAT) as Beast[], 'bear', 'deer', 'jay', 'raven'];
@@ -45,5 +46,11 @@ describe('the scans', () => {
       expect(Math.max(...t!.index)).toBeLessThan(t!.pos.length / 3); expect(t!.index.length % 3).toBe(0);
       expect(Math.min(...t!.uv)).toBeGreaterThanOrEqual(0); expect(Math.max(...t!.uv)).toBeLessThanOrEqual(1);
     }
+  });
+  it('have simpler versions over the same corners', () => {
+    const all = unpackScans(file('scans.bin')), low = unpackLods(file('lods.bin'));
+    expect([...low.scans.keys()].sort()).toEqual([...all.keys()].sort());
+    for (const [name, ix] of low.scans) { const t = all.get(name)!; expect(ix.length % 3).toBe(0); expect(ix.length, name).toBeLessThan(t.index.length * 0.4); expect(ix.length).toBeGreaterThan(30); expect(Math.max(...ix), name).toBeLessThan(t.pos.length / 3); }
+    expect(low.figure.length).toBe(3); for (const ix of low.figure) expect(ix.length % 3).toBe(0);
   });
 });

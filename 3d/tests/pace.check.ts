@@ -32,4 +32,12 @@ describe('keeping it smooth', () => {
     expect(new Pace(store, false, 101).half).toBe(true); expect(new Pace(store, false, 102).half).toBe(false);
     expect(new Pace(store, false, 102).level).toBe(p.level);
   });
+  it('starts a slow device near where it will settle, and leaves a quick or a known one alone', () => {
+    const slow = make(null, false); slow.p.guess(70); expect(slow.p.half).toBe(true); expect(slow.p.level).toBe(4); expect(slow.saved()).toMatch(/^4h/);
+    const quick = make(null, false); quick.p.guess(9); expect(quick.p.level).toBe(0); expect(quick.p.half).toBe(false); expect(quick.p.fresh).toBe(false);
+    const known = make('1'); expect(known.p.fresh).toBe(false); known.p.guess(90); expect(known.p.level).toBe(1);
+  });
+  it('at half speed, one rough moment does not cost detail', () => {
+    const { p } = make('4h0'); expect(p.half).toBe(true); run(p, 6, () => 33.3); for (let i = 0; i < 40; i++) p.tick(i % 3 ? 33.3 : 66.7); run(p, 6, () => 33.3); expect(p.level).toBe(4);
+  });
 });

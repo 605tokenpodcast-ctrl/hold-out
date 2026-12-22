@@ -49,7 +49,10 @@ function load(ctx: AudioContext): Promise<void> {
     // Decoded at the rate they were made at, which takes a third less memory than the speakers' own.
     let reader: BaseAudioContext = ctx;
     try { reader = new OfflineAudioContext(1, 1, 32000); } catch { /* an older browser: its own rate, then */ }
-    for (const { name, loop, mp3 } of unpack(bytes.buffer)) clips.set(name, { buf: await reader.decodeAudioData(mp3), loop });
+    // Handed over all together: a half-filled set would count as ready and then miss the one that's asked for.
+    const read: [string, Clip][] = [];
+    for (const { name, loop, mp3 } of unpack(bytes.buffer)) read.push([name, { buf: await reader.decodeAudioData(mp3), loop }]);
+    for (const [name, clip] of read) clips.set(name, clip);
   }).catch((e) => { clips.clear(); console.warn('The recorded sounds did not load; playing the made-up ones.', e); });
 }
 

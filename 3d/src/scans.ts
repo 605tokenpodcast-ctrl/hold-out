@@ -6,10 +6,11 @@
 import * as THREE from 'three';
 import { ROCKS } from './art/rocks';
 import { patch } from './kit';
+import { lods } from './lods';
 import type { Textures } from './paint';
 
 export type Scan = 'log' | 'pole' | 'stump' | 'stump2' | 'branch1' | 'branch2' | 'branch3' | 'bark1' | 'bark2' | 'pot' | 'bowl' | 'kit';
-interface Thing { pos: Float32Array; uv: Float32Array; normal: Float32Array; index: Uint16Array }
+interface Thing { pos: Float32Array; uv: Float32Array; normal: Float32Array; index: Uint16Array; low?: Uint16Array }
 const things = new Map<Scan, Thing>();
 let coming: Promise<void> | null = null;
 
@@ -29,15 +30,15 @@ export function loadScans(): Promise<void> {
   return coming ??= import('./art/scans.bin?inline').then(({ default: packed }) => {
     const text = atob(packed.slice(packed.indexOf(',') + 1)), b = new Uint8Array(text.length);
     for (let i = 0; i < b.length; i++) b[i] = text.charCodeAt(i);
-    for (const [k, t] of unpackScans(b)) things.set(k, t);
+    for (const [k, t] of unpackScans(b)) things.set(k, { ...t, low: lods().scans.get(k) });
   }).catch(() => { coming = null; });
 }
 
-/** A scanned thing in its own size (metres), standing on its middle, longest way along x or z as it was scanned. */
-export function scan(name: Scan): THREE.BufferGeometry {
+/** A scanned thing in its own size (metres), standing on its middle, longest way along x or z as it was scanned. `low`: a quarter of the triangles, for further off. */
+export function scan(name: Scan, low = false): THREE.BufferGeometry {
   const t = things.get(name)!, g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(t.pos.slice(), 3)); g.setAttribute('normal', new THREE.BufferAttribute(t.normal.slice(), 3)); g.setAttribute('uv', new THREE.BufferAttribute(t.uv.slice(), 2));
-  g.setIndex([...t.index]);
+  g.setIndex([...(low && t.low || t.index)]);
   return g;
 }
 /** What scans are drawn with; null when the shapes or their picture didn't come. */

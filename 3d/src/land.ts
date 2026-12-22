@@ -10,6 +10,8 @@ import { S, U, patch, clamp, ease, mix } from './kit';
 import type { Textures } from './paint';
 
 const CHUNK = 16;
+/** The ground is drawn after what stands on it, so what's hidden costs nothing. */
+const GROUND = 5;
 
 export const isLake = (t: number) => t === Tile.Water || t === Tile.Deep;
 
@@ -113,6 +115,8 @@ export class Land {
   readonly relief: Relief;
   readonly ground: THREE.MeshLambertMaterial;
   private chunks: THREE.Mesh[] = [];
+  /** The same chunk with a sixteenth of the triangles, for ground deep in the haze. */
+  private coarse: THREE.BufferGeometry[] = []; private fine: THREE.BufferGeometry[] = [];
   private marks: THREE.DataTexture;
   private seasonNow = -1;
   readonly water: THREE.Mesh;
@@ -173,15 +177,18 @@ export class Land {
         diffuseColor.rgb *= 1.0 - 0.5 * wet;
         vec4 mk = texture2D(uMarks, vWP.xz / uSize);
         gShade = mk.a * smoothstep(0.0, 0.3, vWP.y);
+        float cover = 0.0; vec3 snow = vec3(0.0);
         // Snow settles in the hollows first, last on steep and under-the-trees ground.
+        if (uSnow >= 0.02) {
         float lie = smoothstep(0.62, 0.3, vnoise(vWP.xz * 0.55) * 0.55 + g1 * 0.45 - (n.y - 0.9) * 1.2);
-        float cover = smoothstep(0.02, 0.3, uSnow * 1.35 - (1.0 - lie) * 0.35 - gH * 0.18 * (1.0 - far) - gShade * 0.12 - 0.05) * (1.0 - steep * 0.75) * step(0.02, uSnow);
+        cover = smoothstep(0.02, 0.3, uSnow * 1.35 - (1.0 - lie) * 0.35 - gH * 0.18 * (1.0 - far) - gShade * 0.12 - 0.05) * (1.0 - steep * 0.75);
         cover *= smoothstep(-0.06, 0.1, vWP.y);
         cover *= 1.0 - mk.b * 0.55 * (1.0 - smoothstep(0.7, 1.0, uSnow) * 0.6);
-        vec3 snow = vec3(0.83, 0.885, 0.96) * (0.88 + 0.16 * g2 + 0.10 * (g1 - 0.5));
+        snow = vec3(0.83, 0.885, 0.96) * (0.88 + 0.16 * g2 + 0.10 * (g1 - 0.5));
         // Needles and bark dropped on it under the trees.
         snow = mix(snow, vec3(0.16, 0.13, 0.09), gShade * 0.55 * smoothstep(0.6, 0.85, a.a * step(0.01, vCover.x)) * (1.0 - far));
         snow *= 1.0 - 0.4 * mk.r;
+        }
         // #141: trodden ground (round camp, and the routes you walk most) is flattened to bare earth where no snow lies.
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.105, 0.065) * (0.8 + 0.35 * g2), smoothstep(0.3, 0.75, mk.b + 0.3 * (g1 - 0.5)) * 0.8 * (1.0 - wet));
         diffuseColor.rgb = mix(diffuseColor.rgb, snow, cover);
@@ -196,7 +203,7 @@ export class Land {
         normal = normalize(abs(det) * normal - gr);
       }`,
       // Snow glitters under a low light.
-      glow: '{ float sp = step(0.9975, h21(floor(vWP.xz * 26.0))) * step(0.4, uSnow) * (1.0 - smoothstep(6.0, 22.0, distance(vWP, uEye))); outgoingLight += sp * outgoingLight * (0.5 + 0.5 * sin(uTime * 2.0 + vWP.x * 40.0)) * 1.4; }',
+      glow: 'if (uSnow >= 0.4) { float sp = step(0.9975, h21(floor(vWP.xz * 26.0))) * (1.0 - smoothstep(6.0, 22.0, distance(vWP, uEye))); outgoingLight += sp * outgoingLight * (0.5 + 0.5 * sin(uTime * 2.0 + vWP.x * 40.0)) * 1.4; }',
     });
     this.wu.uRipple.value = tex.ripple;
     this.wu.uMarks.value = this.marks;
@@ -241,6 +248,8 @@ export class Land {
         float edge = 1.0 - smoothstep(0.0, 0.17 + 0.05 * sin(uTime * 0.9 + vWP.x * 0.8 + vWP.z * 0.6), depth);
         water = mix(water, vec3(0.6, 0.66, 0.68), edge * 0.35 * (1.0 - ice));
         float a = mix(0.5, 0.97, smoothstep(0.0, 1.1, depth));
+        diffuseColor.rgb = water; diffuseColor.a = a;
+        if (ice > 0.5) {
         // Ice: dark glass while it's thin, milky in the shallows, then grey-white under wind-packed snow.
         float n1 = vnoise(vWP.xz * 0.35), n2 = vnoise(vWP.xz * 1.7 + 40.0);
         float crack = smoothstep(0.035, 0.0, abs(vnoise(vWP.xz * 0.22 + 3.0) - 0.5)) + 0.6 * smoothstep(0.03, 0.0, abs(vnoise(vWP.xz * 0.6 + 17.0) - 0.5));
@@ -252,9 +261,9 @@ export class Land {
         thick = mix(thick, vec3(0.30, 0.35, 0.34), mk.g * 0.85);
         thick *= 1.0 - 0.22 * mk.r;
         vec3 icec = uIce > 1.5 ? thick : thin;
-        diffuseColor.rgb = mix(water, icec, ice);
-        diffuseColor.a = mix(a, uIce > 1.5 ? 1.0 : 0.93, ice);
-        wFres *= mix(1.0, uIce > 1.5 ? 0.18 * (1.0 - drift) : 0.5, ice);
+        diffuseColor.rgb = icec; diffuseColor.a = uIce > 1.5 ? 1.0 : 0.93;
+        wFres *= uIce > 1.5 ? 0.18 * (1.0 - drift) : 0.5;
+        }
         if (uCreek > 0.5 && ice < 0.5) { diffuseColor.rgb += 0.10 * smoothstep(0.52, 0.8, r1.x + 0.5 + r2.y); diffuseColor.a = 0.82; }
       }`,
       glow: `{
@@ -326,8 +335,12 @@ export class Land {
       g.setAttribute('cover', new THREE.BufferAttribute(new Float32Array(m * m * 4), 4));
       g.setIndex(idx);
       const mesh = new THREE.Mesh(g, this.ground);
-      mesh.receiveShadow = true;
+      mesh.receiveShadow = true; mesh.renderOrder = GROUND;
       mesh.userData = { cx, cy };
+      const far = new THREE.BufferGeometry(), fx: number[] = [], q = 4;
+      for (const [k, a] of Object.entries(g.attributes)) far.setAttribute(k, a);
+      for (let j = 0; j < m - 1; j += q) for (let i = 0; i < m - 1; i += q) { const a = j * m + i; fx.push(a, a + m * q, a + q, a + q, a + m * q, a + m * q + q); }
+      far.setIndex(fx); this.fine.push(g); this.coarse.push(far);
       this.chunks.push(mesh); this.group.add(mesh);
     }
   }
@@ -356,7 +369,17 @@ export class Land {
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setAttribute('cover', new THREE.Float32BufferAttribute(col.flatMap((_, i) => (i % 3 ? [] : [1, 0, 0, 0])), 4));
     g.setIndex(idx); g.computeVertexNormals();
-    this.group.add(new THREE.Mesh(g, this.ground));
+    const skirt = new THREE.Mesh(g, this.ground); skirt.renderOrder = GROUND;
+    this.group.add(skirt);
+  }
+
+  /** Ground whose every point lies further than `far` metres from here is drawn coarsely: it's all but one colour there. */
+  detail(x: number, z: number, far: number) {
+    const size = CHUNK * S;
+    this.chunks.forEach((c, i) => {
+      const { cx, cy } = c.userData as { cx: number; cy: number }, dx = Math.max(cx * S - x, 0, x - cx * S - size), dz = Math.max(cy * S - z, 0, z - cy * S - size);
+      c.geometry = Math.hypot(dx, dz) > far ? this.coarse[i] : this.fine[i];
+    });
   }
 
   /** Height of the land past the edge of the map (as buildSkirt lays it), at a point in tiles. */
@@ -418,6 +441,7 @@ export class Land {
 
   dispose() {
     this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
+    for (const g of [...this.fine, ...this.coarse]) g.dispose();
     this.marks.dispose(); this.wu.uDepth.value?.dispose(); this.ground.dispose();
   }
 }
