@@ -1,29 +1,23 @@
 /**
- * The survivor and the medics: one jointed figure, dressed two ways, that walks, works, shivers and
- * carries its condition the way the 2D game's sprite does (../../src/game/body.ts, work-look.ts).
+ * The survivor and the medics: one skinned figure (figure.ts), dressed two ways, that walks, runs, works, shivers
+ * and carries its condition the way the 2D game's sprite does (../../src/game/body.ts, work-look.ts). Legs are
+ * worked back from where the feet are planted, so they don't slide, and hands from the handle they hold.
  */
 import * as THREE from 'three';
 import type { BodyLook, BodyMotion } from '../../src/game/body';
 import { POSE_FRAMES, type Pose } from '../../src/game/work-look';
-import { Build, dispose, hide, mix, roughen } from './kit';
+import { BONE, BONES, GRIP, HAND, makeBody, toolShape, type Body } from './figure';
+import { Build, clamp, mix } from './kit';
 
 type V = [number, number, number];
-
-/** Joint angles in radians. Positive swings a hanging limb forward; `lean` is forward too. */
-interface Joints {
-  lean: number; twist: number; roll: number; drop: number;
-  hipL: number; hipR: number; kneeL: number; kneeR: number;
-  armL: number; armR: number; outL: number; outR: number; elbowL: number; elbowR: number;
-  nod: number; turn: number;
-}
-const REST: Joints = { lean: 0.03, twist: 0, roll: 0, drop: 0, hipL: 0, hipR: 0, kneeL: 0.04, kneeR: 0.04, armL: 0.08, armR: 0.08, outL: 0.14, outR: 0.14, elbowL: 0.28, elbowR: 0.28, nod: 0, turn: 0 };
+const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
 
 export type ToolKind = 'axe' | 'hatchet' | 'saw' | 'chisel' | 'rod' | 'stick' | 'radio';
 export interface PersonState {
-  /** Stride phase in radians, or null standing still. */
+  /** Stride phase in radians (a foot lands each half turn, at a quarter and three quarters), or null standing still. */
   stride: number | null;
-  /** How long the stride is, 0..1. */
-  pace: number;
+  /** How fast you're going, metres a second. */
+  speed: number;
   work?: { pose: Pose; frameMs: number; ms: number; tool?: string } | null;
   look?: BodyLook; motion?: BodyMotion;
   radio?: boolean; lying?: boolean;
@@ -31,188 +25,317 @@ export interface PersonState {
   dip?: number; sway?: number;
   /** How bitter the air you're breathing is, 0..1, for frost on the hood and shoulders (#142). */
   rime?: number;
+  /** How deep the snow you're wading through is, 0..1: the feet lift higher. */
+  deep?: number;
+  /** Height of the ground (metres, from the figure's own foot) at a spot by it, over the map. */
+  ground?: (dx: number, dz: number) => number;
 }
 
-const HIP = 0.92, THIGH = 0.44, CHEST = 0.5, UPPER = 0.3, FORE = 0.27;
+/** Steps a second at a speed: a stroll at 1.3 m/s, a brisk walk by 2, and a run from there on. */
+export const cadence = (v: number) => (v < 2.2 ? 1.2 + 0.48 * v : 2.256 + (v - 2.2) * 0.24);
+/** Stride phase (radians) a second at a speed. */
+export const strideRate = (v: number) => cadence(v) * Math.PI;
+
+/**
+ * How the figure holds itself, metres and radians, in its own space (forward is -z). Everything here is eased from
+ * one frame to the next, so one pose flows into another.
+ */
+const REST = {
+  // Hips: where they are, and how they're turned.
+  px: 0, py: 0.94, pz: 0, pyaw: 0, ppitch: 0, proll: 0,
+  // Back and head: `lean` is forward, `twist` to the left, `nod` down.
+  lean: 0.03, twist: 0, roll: 0, nod: 0, turn: 0,
+  // Free arms: swung forward, out from the side, elbow bent, forearm turned in.
+  sL: 0.06, oL: 0.13, eL: 0.3, iL: 0.25, sR: 0.06, oR: 0.13, eR: 0.3, iR: 0.25,
+  // Held hands (1: at a place instead of swinging free): where, and which way the fist's hole runs.
+  gL: 0, lx: -0.15, ly: 1.1, lz: -0.3, lu: 0, lv: 0, lw: -1, gR: 0, rx: 0.15, ry: 1.1, rz: -0.3, ru: 0, rv: 0, rw: -1,
+  // A tool: a point on its handle, the way its head lies, the way its edge looks.
+  tx: 0.1, ty: 1.05, tz: -0.35, tu: 0, tv: 0, tw: -1, bu: 0, bv: -1, bw: 0,
+  // Feet when they aren't stepping: where the ankle is over the ground plan, how high, heel up, and turned out; and how far the knee falls out.
+  fxL: -0.115, fyL: 0, fzL: 0.02, fpL: 0, faL: 0.12, kL: 0.12, fxR: 0.115, fyR: 0, fzR: 0.02, fpR: 0, faR: 0.12, kR: 0.12,
+};
+type Hold = typeof REST;
+const KEYS = Object.keys(REST) as (keyof Hold)[];
+
+/** A bone's own axes as sculpted: along it, and the hinge it bends on. */
+const bind = (dir: THREE.Vector3, hinge: THREE.Vector3) => new Q4().setFromRotationMatrix(axes(dir, hinge)).invert();
+const _m = new THREE.Matrix4(), _x = new V3(), _y = new V3(), _z = new V3();
+function axes(dir: THREE.Vector3, hinge: THREE.Vector3) {
+  _x.copy(dir).normalize(); _z.crossVectors(_x, hinge).normalize(); _y.crossVectors(_z, _x);
+  return _m.makeBasis(_x, _y, _z);
+}
+const at = (n: string) => BONES[BONE[n]].at, SIDES = ['L', 'R'] as const;
+const LIMB = SIDES.map((s, i) => {
+  const sho = at('upper' + s), el = at('fore' + s), wr = at('hand' + s), hip = at('thigh' + s), knee = at('shin' + s), ank = at('foot' + s), ball = at('toe' + s);
+  const u = el.clone().sub(sho), f = wr.clone().sub(el), hinge = u.clone().cross(f).normalize(), th = knee.clone().sub(hip), sh = ank.clone().sub(knee), side = new V3(-1, 0, 0);
+  return {
+    s, sign: i ? 1 : -1, shoulder: sho.clone().sub(at('chest')), upper: u.length(), fore: f.length(), qUpper: bind(u, hinge), qFore: bind(f, hinge), qHand: bind(HAND[i].down, HAND[i].fwd),
+    hip: hip.clone().sub(at('pelvis')), thigh: th.length(), shin: sh.length(), qThigh: bind(th, side), qShin: bind(sh, side), toBall: ball.clone().sub(ank), ankle: ank.y,
+    bones: ['upper', 'fore', 'hand', 'thigh', 'shin', 'foot', 'toe'].map((n) => BONE[n + s]),
+  };
+});
+
+const smooth = (t: number) => { const k = clamp(t); return k * k * (3 - 2 * k); };
+const wave = (at: number, w: number, x: number) => Math.exp(-(((x - at) / w) ** 2));
+/** A smooth way from a to b that sets off and arrives at the speeds given. */
+const hermite = (a: number, b: number, va: number, vb: number, t: number) => { const t2 = t * t, t3 = t2 * t; return (2 * t3 - 3 * t2 + 1) * a + (t3 - 2 * t2 + t) * va + (3 * t2 - 2 * t3) * b + (t3 - t2) * vb; };
+
+export interface Step { z: number; y: number; heel: number; down: boolean }
+/** Where a foot is in its step (`p` 0..1 from landing to landing) at speed v: ahead (-z) or behind, its height, heel up. */
+export function footAt(p: number, v: number, lift = 0): Step {
+  const run = smooth((v - 1.9) / 1.6), T = 2 / cadence(v), reach = Math.min(v * T * mix(0.62, 0.36, run), mix(0.86, 1.06, run)), down = reach / Math.max(0.01, v * T), front = mix(0.5, 0.42, run) * reach;
+  if (p < down) {
+    // Planted: it goes back exactly as fast as you go forward.
+    const q = p / down;
+    return { z: -front + v * T * p, y: 0, heel: q < 0.18 ? -(1 - q / 0.18) * mix(0.3, 0.12, run) : mix(0.62, 0.95, run) * smooth((q - mix(0.5, 0.38, run)) / 0.55), down: true };
+  }
+  const q = (p - down) / (1 - down), pull = Math.min(v * T * (1 - down), reach * mix(0.7, 0.45, run)), up = Math.sin(Math.PI * Math.pow(q, 0.72));
+  return { z: hermite(reach - front, -front, pull, pull, q), y: up * (mix(0.06 + 0.03 * v, 0.14 + 0.036 * v, run) + lift * 0.16), heel: mix(mix(0.62, 0.95, run), -mix(0.3, 0.12, run), smooth(q * 1.05)) + mix(0.15, 0.75, run) * wave(0.3, 0.26, q), down: false };
+}
 
 export class Person {
   readonly root = new THREE.Group();
-  private body = new THREE.Group();
-  private torso = new THREE.Group();
-  private head = new THREE.Group();
-  private legL: THREE.Group; private legR: THREE.Group; private shinL: THREE.Group; private shinR: THREE.Group;
-  private armL: THREE.Group; private armR: THREE.Group; private foreL: THREE.Group; private foreR: THREE.Group;
-  /** #142: frost on the hood's ruff and the coat's shoulders in bitter cold, 0..1; it builds and melts slowly. */
-  private frost = { value: 0 };
-  private cloth = hide('cloth', [230, 230, 230], 0.16, 0.22, 1.1, {}, { uniform: this.frost, k: 0.55, up: 0.55 });
-  private plain = hide('gear', [150, 150, 150], 0.14, 0.14, 0.8);
-  private wool = hide('wool', [90, 260, 90], 0.35, 0.05, 1.3);
-  private fur = hide('ruff', [160, 60, 160], 0.75, 0.2, 1.4, {}, { uniform: this.frost, k: 0.85, up: -0.4 });
-  private mitt = hide('mitt', [200, 200, 200], 0.15, 0.2, 0.9, { color: 0x2b2622 });
-  private j: Joints = { ...REST };
-  private tools = new Map<ToolKind, THREE.Object3D>();
-  private lie = 0;
+  /** Where the headlamp shines from. */
   readonly lamp = new THREE.Object3D();
-  private shell: THREE.Group;
+  private body: Body;
+  private j: Hold = { ...REST };
+  private q: THREE.Quaternion[] = BONES.map(() => new Q4());
+  private p: THREE.Vector3[] = BONES.map(() => new V3());
+  private tools = new Map<ToolKind, THREE.Object3D>();
+  private kit = new THREE.MeshLambertMaterial({ vertexColors: true });
+  private lie = 0;
+  /** How far into walking you are (0 standing, 1 in full stride), the speed shown, and what the body feels of it. */
+  private go = 0; private v = 0; private push = 0; private bank = 0; private yaw: number | null = null;
+  private feet = [new V3(), new V3()]; private heel = [0, 0]; private bob = 0; private load = { y: 0, v: 0, x: 0, vx: 0 };
 
   constructor(readonly kind: 'you' | 'medic') {
-    const C = this.cloth, P = this.plain, you = kind === 'you';
-    const coat = you ? '#8e2b22' : '#c2560f', dark = you ? '#54201a' : '#8c3a0c', pants = you ? '#2b3036' : '#1c2531', boot = '#2a211a', sole = '#100e0c';
-    const front = Math.PI / 2, off = (g: number, at: number) => Math.abs(Math.atan2(Math.sin(g - at), Math.cos(g - at)));
-    /** Folds that ring a limb where it bends. */
-    const folds = (n: number, k: number) => (g: number, t: number) => 1 + k * Math.sin(t * n + Math.sin(g * 2) * 0.9);
-    const leg = () => {
-      const a = new THREE.Group(), b = new THREE.Group();
-      a.add(new Build().skin(C, [{ y: 0.09, w: 0.075, d: 0.085, c: pants }, { y: 0.03, w: 0.108, d: 0.118, c: pants }, { y: -0.16, w: 0.102, d: 0.112, c: pants }, { y: -0.34, w: 0.085, d: 0.094, c: pants }, { y: -THIGH, z: -0.004, w: 0.08, d: 0.088, c: pants }, { y: -THIGH - 0.05, w: 0.05, d: 0.055, c: pants }], { sides: 14, steps: 4, shape: folds(26, 0.022) }).group());
-      b.add(new Build().skin(C, [{ y: 0.05, w: 0.05, d: 0.055, c: pants }, { y: 0, w: 0.08, d: 0.086, c: pants }, { y: -0.12, z: 0.012, w: 0.08, d: 0.086, c: pants }, { y: -0.2, z: 0.01, w: 0.086, d: 0.09, c: pants }, { y: -0.235, z: 0.01, w: 0.078, d: 0.082, c: pants }], { sides: 14, steps: 4, shape: folds(22, 0.025) })
-        .skin(P, [{ y: -0.19, z: 0.012, w: 0.078, d: 0.082, c: '#6d5a45' }, { y: -0.215, z: 0.012, w: 0.09, d: 0.094, c: '#7a674f' }, { y: -0.24, z: 0.012, w: 0.08, d: 0.086, c: boot }, { y: -0.33, z: 0.012, w: 0.072, d: 0.082, c: boot }, { y: -0.4, z: 0.012, w: 0.074, d: 0.088, c: boot }], { sides: 14, steps: 3 })
-        .skin(P, [{ z: 0.1, y: -0.4, w: 0.045, d: 0.035, c: boot }, { z: 0.06, y: -0.385, w: 0.074, d: 0.062, c: boot }, { z: -0.04, y: -0.375, w: 0.077, d: 0.068, c: boot }, { z: -0.13, y: -0.4, w: 0.082, d: 0.048, c: '#33281f' }, { z: -0.2, y: -0.41, w: 0.068, d: 0.036, c: '#33281f' }, { z: -0.232, y: -0.415, w: 0.03, d: 0.022, c: '#33281f' }], { sides: 14, steps: 4, square: 2.4 })
-        .skin(P, [{ z: 0.112, y: -0.448, w: 0.05, d: 0.018, c: sole }, { z: 0.08, y: -0.448, w: 0.08, d: 0.02, c: sole }, { z: -0.12, y: -0.448, w: 0.088, d: 0.02, c: sole }, { z: -0.21, y: -0.446, w: 0.07, d: 0.019, c: sole }, { z: -0.244, y: -0.444, w: 0.035, d: 0.016, c: sole }], { sides: 12, steps: 3, square: 4 }).group());
-      b.position.y = -THIGH; a.add(b);
-      return [a, b] as const;
-    };
-    [this.legL, this.shinL] = leg(); [this.legR, this.shinR] = leg();
-    this.legL.position.set(-0.105, 0, 0); this.legR.position.set(0.105, 0, 0);
-    // A padded parka: baffles down its length, a storm flap up the front, drawn in at the waist.
-    const cDark = new THREE.Color(dark), shell = new Build();
-    shell.skin(C, [
-      { y: -0.2, w: 0.2, d: 0.15, c: dark }, { y: -0.195, w: 0.232, d: 0.178, c: dark }, { y: -0.16, w: 0.24, d: 0.186, c: coat }, { y: -0.03, w: 0.225, d: 0.175, c: coat }, { y: 0.05, w: 0.205, d: 0.158, c: coat }, { y: 0.17, w: 0.222, d: 0.17, c: coat },
-      { y: 0.3, w: 0.236, d: 0.172, c: coat }, { y: 0.39, w: 0.232, d: 0.158, c: coat }, { y: 0.445, w: 0.185, d: 0.138, c: coat }, { y: 0.49, w: 0.115, d: 0.112, c: coat }, { y: 0.54, w: 0.088, d: 0.095, c: dark },
-    ], { sides: 28, steps: 5, square: 2.35, shape: (g, t) => 1 + (you ? 0.02 : 0.008) * Math.abs(Math.sin(t * 31)) + (off(g, front) < 0.14 ? 0.03 : 0), paint: (c, g, t) => { if (off(g, front) < 0.14 && t > 0.06) c.lerp(cDark, 0.75); if (you && Math.abs(Math.sin(t * 31)) < 0.18) c.multiplyScalar(0.72); if (!you && t > 0.4 && t < 0.47) c.set('#d9d8b8'); } });
-    shell.skin(P, [{ y: 0.03, w: 0.2, d: 0.15, c: '#211a14' }, { y: 0.032, w: 0.215, d: 0.168, c: '#211a14' }, { y: 0.07, w: 0.216, d: 0.169, c: '#211a14' }, { y: 0.072, w: 0.2, d: 0.15, c: '#211a14' }], { sides: 24, steps: 2, square: 2.35 }).box(P, [0, 0.05, -0.17], [0.045, 0.04, 0.014], '#8d8a80');
-    for (const s of [-1, 1]) shell.skin(C, [{ y: -0.15, w: 0.02, d: 0.01, c: coat }, { y: -0.14, w: 0.058, d: 0.022, c: coat }, { y: -0.06, w: 0.06, d: 0.026, c: coat }, { y: -0.035, w: 0.062, d: 0.028, c: dark }, { y: -0.015, w: 0.06, d: 0.02, c: dark }, { y: -0.01, w: 0.03, d: 0.008, c: dark }], { sides: 12, steps: 2, square: 4 }, [s * 0.115, 0, -0.158], [0, s * -0.35, 0]);
-    const tube = (pts: V[], r: number, c: string, flat = 1) => shell.add(P, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 18, r, 7).scale(flat, 1, 1), c);
-    if (you) {
-      const canvas = '#5a4c33', deep = '#3b311f', roll = '#33402e';
-      shell.skin(P, [{ y: 0, w: 0.1, d: 0.05, c: canvas }, { y: 0.015, w: 0.148, d: 0.082, c: canvas }, { y: 0.14, w: 0.162, d: 0.1, c: canvas }, { y: 0.32, w: 0.158, d: 0.092, c: canvas }, { y: 0.42, w: 0.14, d: 0.082, c: canvas }, { y: 0.445, w: 0.1, d: 0.06, c: deep }], { sides: 20, steps: 4, square: 4.5, shape: folds(17, 0.012) }, [0, 0.01, 0.262])
-        .skin(P, [{ y: 0, w: 0.15, d: 0.095, c: deep }, { y: 0.03, w: 0.17, d: 0.112, c: deep }, { y: 0.075, w: 0.155, d: 0.1, c: deep }, { y: 0.095, w: 0.09, d: 0.06, c: deep }], { sides: 20, steps: 4, square: 3.6 }, [0, 0.4, 0.262])
-        .skin(P, [{ y: 0, w: 0.06, d: 0.02, c: canvas }, { y: 0.02, w: 0.1, d: 0.04, c: canvas }, { y: 0.15, w: 0.1, d: 0.04, c: canvas }, { y: 0.17, w: 0.1, d: 0.036, c: deep }, { y: 0.19, w: 0.05, d: 0.015, c: deep }], { sides: 16, steps: 3, square: 4 }, [0, 0.06, 0.362]);
-      for (const s of [-1, 1]) shell.skin(P, [{ y: 0, w: 0.02, d: 0.03, c: canvas }, { y: 0.02, w: 0.04, d: 0.058, c: canvas }, { y: 0.17, w: 0.038, d: 0.055, c: canvas }, { y: 0.2, w: 0.02, d: 0.03, c: deep }], { sides: 12, steps: 3, square: 3 }, [s * 0.172, 0.05, 0.26])
-        .box(P, [s * 0.085, 0.3, 0.366], [0.02, 0.3, 0.012], '#2a2116', [0.05, 0, 0]).box(P, [s * 0.085, 0.27, 0.375], [0.028, 0.026, 0.01], '#8d8a80');
-      // Bedroll on top, its end a spiral of layers.
-      shell.add(P, new THREE.CylinderGeometry(0.072, 0.072, 0.4, 18, 6).rotateZ(Math.PI / 2).translate(0, 0.545, 0.265), roll);
-      for (const s of [-1, 1]) shell.add(P, new THREE.TorusGeometry(0.074, 0.008, 6, 18).rotateY(Math.PI / 2).translate(s * 0.1, 0.545, 0.265), '#2a2116').add(P, new THREE.TorusGeometry(0.04, 0.007, 5, 14).rotateY(Math.PI / 2).translate(s * 0.2, 0.545, 0.265), '#1f281c');
-      for (const s of [-1, 1]) tube([[s * 0.1, 0.4, 0.2], [s * 0.115, 0.468, 0.05], [s * 0.118, 0.43, -0.1], [s * 0.125, 0.3, -0.172], [s * 0.15, 0.14, -0.152], [s * 0.21, 0.06, -0.02], [s * 0.17, 0.06, 0.17]], 0.018, '#3b311f');
-      tube([[-0.122, 0.3, -0.178], [0, 0.295, -0.192], [0.122, 0.3, -0.178]], 0.008, '#2a2116');
-    } else shell.box(P, [0, 0.27, 0.176], [0.2, 0.06, 0.012], '#f1f1ee').box(P, [0, 0.27, 0.177], [0.06, 0.2, 0.012], '#f1f1ee').box(P, [0.12, 0.33, -0.168], [0.05, 0.05, 0.012], '#f1f1ee');
-    // The hood lies back on the shoulders, with a ruff round its edge.
-    shell.skin(C, [{ y: 0.36, z: 0.13, w: 0.05, d: 0.03, c: coat }, { y: 0.41, z: 0.125, w: 0.13, d: 0.06, c: coat }, { y: 0.5, z: 0.1, w: 0.15, d: 0.075, c: coat }, { y: 0.565, z: 0.075, w: 0.135, d: 0.07, c: dark }, { y: 0.575, z: 0.06, w: 0.1, d: 0.045, c: dark }], { sides: 18, steps: 4 });
-    const ruff = new THREE.TorusGeometry(0.118, 0.03, 9, 30); roughen(ruff, 0.045, 3); shell.add(this.fur, ruff.rotateX(Math.PI / 2 - 0.42).scale(1.06, 1, 1).translate(0, 0.535, 0.025), you ? '#8b7152' : '#3a3430');
-    this.shell = shell.group();
-    this.torso.add(this.shell);
-    const arm = () => {
-      const a = new THREE.Group(), b = new THREE.Group();
-      a.add(new Build().skin(C, [{ y: 0.075, w: 0.03, d: 0.035, c: coat }, { y: 0.05, w: 0.075, d: 0.082, c: coat }, { y: -0.04, w: 0.09, d: 0.095, c: coat }, { y: -0.18, w: 0.08, d: 0.084, c: coat }, { y: -UPPER, w: 0.075, d: 0.078, c: coat }, { y: -UPPER - 0.05, w: 0.045, d: 0.045, c: coat }], { sides: 14, steps: 4, shape: folds(28, 0.025) }).group());
-      b.add(new Build().skin(C, [{ y: 0.05, w: 0.045, d: 0.045, c: coat }, { y: 0, w: 0.075, d: 0.078, c: coat }, { y: -0.13, w: 0.072, d: 0.074, c: coat }, { y: -0.215, w: 0.07, d: 0.072, c: coat }, { y: -0.235, w: 0.062, d: 0.064, c: dark }, { y: -FORE, w: 0.058, d: 0.06, c: dark }], { sides: 14, steps: 4, shape: folds(30, 0.028) })
-        .skin(this.mitt, [{ y: -FORE + 0.045, w: 0.058, d: 0.06, c: '#fff' }, { y: -FORE + 0.01, w: 0.068, d: 0.072, c: '#fff' }, { y: -FORE - 0.02, w: 0.048, d: 0.056, c: '#fff' }, { y: -FORE - 0.08, w: 0.046, d: 0.064, c: '#fff' }, { y: -FORE - 0.13, z: -0.008, w: 0.036, d: 0.052, c: '#fff' }, { y: -FORE - 0.155, z: -0.012, w: 0.015, d: 0.025, c: '#fff' }], { sides: 12, steps: 3 })
-        .skin(this.mitt, [{ y: -FORE - 0.02, z: -0.035, w: 0.02, d: 0.02, c: '#fff' }, { y: -FORE - 0.06, z: -0.066, w: 0.023, d: 0.024, c: '#fff' }, { y: -FORE - 0.1, z: -0.076, w: 0.017, d: 0.018, c: '#fff' }, { y: -FORE - 0.11, z: -0.077, w: 0.006, d: 0.006, c: '#fff' }], { sides: 9, steps: 2 }).group());
-      b.position.y = -UPPER; a.add(b);
-      return [a, b] as const;
-    };
-    [this.armL, this.foreL] = arm(); [this.armR, this.foreR] = arm();
-    this.armL.position.set(-0.25, 0.385, 0); this.armR.position.set(0.25, 0.385, 0);
-    this.torso.add(this.armL, this.armR);
-    const skin = '#b67c5e', head = new Build();
-    head.skin(P, [{ y: -0.09, z: 0.02, w: 0.055, d: 0.058, c: skin }, { y: -0.02, z: 0.012, w: 0.055, d: 0.06, c: skin }, { y: 0.015, z: -0.02, w: 0.058, d: 0.075, c: skin }, { y: 0.05, z: -0.012, w: 0.076, d: 0.092, c: skin }, { y: 0.11, z: -0.004, w: 0.089, d: 0.104, c: '#c08767' }, { y: 0.17, z: 0.004, w: 0.09, d: 0.108, c: skin }, { y: 0.23, z: 0.01, w: 0.07, d: 0.085, c: skin }, { y: 0.255, z: 0.012, w: 0.03, d: 0.035, c: skin }], { sides: 20, steps: 4 })
-      .skin(P, [{ y: 0.15, z: -0.102, w: 0.009, d: 0.008, c: skin }, { y: 0.115, z: -0.115, w: 0.014, d: 0.018, c: '#b87354' }, { y: 0.095, z: -0.112, w: 0.018, d: 0.018, c: '#b06a4c' }, { y: 0.086, z: -0.1, w: 0.01, d: 0.008, c: skin }], { sides: 10, steps: 3 });
-    for (const s of [-1, 1]) head.ball(P, [s * 0.035, 0.137, -0.098], [0.0135, 0.0085, 0.008], '#ddd5cb', [0, 0, 0], 8).ball(P, [s * 0.034, 0.137, -0.1035], [0.0065, 0.0072, 0.005], '#1d1613', [0, 0, 0], 6).ball(P, [s * 0.036, 0.157, -0.1], [0.021, 0.0055, 0.008], '#3a281c', [0, 0, s * -0.12], 8).ball(P, [s * 0.089, 0.12, 0.012], [0.012, 0.03, 0.02], skin, [0, 0, 0], 8);
-    if (you) {
-      const hat = '#2c3b4c', band = '#223040';
-      // A short beard, a ribbed wool hat turned up at the brim, and a headlamp over it.
-      head.skin(this.fur, [{ y: -0.012, z: -0.045, w: 0.03, d: 0.03, c: '#3b291d' }, { y: 0.01, z: -0.03, w: 0.066, d: 0.076, c: '#3b291d' }, { y: 0.05, z: -0.014, w: 0.084, d: 0.1, c: '#432f21' }, { y: 0.085, z: -0.002, w: 0.092, d: 0.103, c: '#432f21' }, { y: 0.12, z: 0.02, w: 0.088, d: 0.085, c: '#432f21' }, { y: 0.13, z: 0.02, w: 0.06, d: 0.06, c: '#432f21' }], { sides: 20, steps: 3, shape: (g, t) => (off(g, front) < 0.55 && t > 0.62 ? 0.9 : 1) })
-        .ball(this.fur, [0, 0.115, 0.034], [0.097, 0.085, 0.089], '#432f21', [0, 0, 0], 16)
-        .ball(P, [0, 0.062, -0.106], [0.024, 0.0065, 0.009], '#9a5a49', [0, 0, 0], 8)
-        .skin(this.wool, [{ y: 0.168, z: 0.008, w: 0.09, d: 0.107, c: band }, { y: 0.166, z: 0.008, w: 0.108, d: 0.125, c: band }, { y: 0.215, z: 0.01, w: 0.11, d: 0.127, c: band }, { y: 0.222, z: 0.01, w: 0.103, d: 0.119, c: hat }, { y: 0.26, z: 0.016, w: 0.094, d: 0.108, c: hat }, { y: 0.292, z: 0.022, w: 0.062, d: 0.072, c: hat }, { y: 0.306, z: 0.026, w: 0.02, d: 0.022, c: hat }], { sides: 44, steps: 3, shape: (g) => 1 + 0.014 * Math.cos(g * 22) })
-        .add(P, new THREE.TorusGeometry(0.12, 0.0075, 5, 30).scale(0.94, 1.09, 1.8).rotateX(Math.PI / 2).translate(0, 0.196, 0.009), '#14171a')
-        .skin(P, [{ y: 0.178, w: 0.012, d: 0.01, c: '#23282d' }, { y: 0.182, w: 0.026, d: 0.018, c: '#23282d' }, { y: 0.212, w: 0.026, d: 0.018, c: '#23282d' }, { y: 0.216, w: 0.012, d: 0.01, c: '#23282d' }], { sides: 12, steps: 2, square: 4 }, [0, 0, -0.13])
-        .ball(P, [0, 0.197, -0.147], [0.013, 0.011, 0.006], '#e9f0f6', [0, 0, 0], 9);
-      const pom = new THREE.SphereGeometry(0.036, 12, 9); roughen(pom, 0.12, 6); head.add(this.fur, pom.translate(0, 0.325, 0.026), '#b9b2a2');
-    } else head.skin(P, [{ y: 0.15, z: 0.012, w: 0.1, d: 0.115, c: '#d8dbdc' }, { y: 0.155, z: 0.012, w: 0.118, d: 0.136, c: '#e4e7e8' }, { y: 0.22, z: 0.014, w: 0.12, d: 0.138, c: '#eef0f0' }, { y: 0.28, z: 0.016, w: 0.09, d: 0.105, c: '#eef0f0' }, { y: 0.31, z: 0.018, w: 0.03, d: 0.035, c: '#eef0f0' }], { sides: 24, steps: 4, paint: (c, g, t) => { if (off(g, front) < 0.13 && t > 0.3) c.set('#c04a16'); } })
-      .skin(P, [{ y: 0.112, w: 0.05, d: 0.012, c: '#15191d' }, { y: 0.12, w: 0.072, d: 0.02, c: '#15191d' }, { y: 0.155, w: 0.074, d: 0.02, c: '#22303c' }, { y: 0.163, w: 0.05, d: 0.012, c: '#15191d' }], { sides: 14, steps: 3, square: 3 }, [0, 0, -0.098]);
-    this.head.add(head.group());
-    this.lamp.position.set(0, 0.18, -0.15); this.head.add(this.lamp);
-    this.head.position.y = CHEST + 0.04;
-    this.torso.add(this.head);
-    this.body.add(this.torso, this.legL, this.legR);
-    this.root.add(this.body);
-    if (you) this.makeTools();
+    this.body = makeBody(kind);
+    this.root.add(this.body.mesh);
+    this.lamp.position.set(0, 0.155, -0.16); this.body.bones[BONE.head].add(this.lamp);
+    if (kind === 'you') this.makeTools();
   }
 
-  /** What's in your hands: built to lie along the right mitt, blade forward. */
+  /** What's in your hands: the handle runs forward (-z) from where the right hand holds it, and an edge looks down. */
   private makeTools() {
-    const P = this.plain, T = (k: ToolKind, b: Build) => { const g = b.group(); g.visible = false; g.position.set(0, -FORE - 0.06, 0); this.foreR.add(g); this.tools.set(k, g); };
-    T('axe', new Build().log(P, [0, 0, 0.22], [0, 0, -0.55], 0.017, '#9a7448', 0.019, 7).box(P, [0, -0.045, -0.5], [0.03, 0.2, 0.075], '#8f979e').box(P, [0, -0.155, -0.5], [0.012, 0.03, 0.12], '#dfe5ea'));
-    T('hatchet', new Build().log(P, [0, 0, 0.08], [0, 0, -0.3], 0.015, '#9a7448', 0.017, 7).box(P, [0, -0.035, -0.27], [0.025, 0.14, 0.06], '#8f979e').box(P, [0, -0.11, -0.27], [0.01, 0.025, 0.09], '#dfe5ea'));
-    T('saw', new Build().log(P, [0, 0.0, 0], [0, 0.1, -0.12], 0.014, '#c2461c', 0.014, 6).log(P, [0, 0.1, -0.12], [0, 0.1, -0.62], 0.014, '#c2461c', 0.014, 6).log(P, [0, 0.1, -0.62], [0, -0.02, -0.72], 0.014, '#c2461c', 0.014, 6).box(P, [0, -0.02, -0.36], [0.004, 0.035, 0.74], '#cfd6dc'));
-    T('chisel', new Build().log(P, [0, 0.55, 0], [0, -0.55, 0], 0.017, '#9a7448', 0.017, 7).box(P, [0, -0.62, 0], [0.055, 0.18, 0.014], '#b9c2c9'));
-    T('rod', new Build().log(P, [0, 0, 0.12], [0, 0, -0.3], 0.013, '#3b2b1d', 0.011, 6).log(P, [0, 0, -0.3], [0, 0.18, -1.9], 0.009, '#6d5434', 0.003, 5).ball(P, [0, -0.04, -0.05], [0.03, 0.04, 0.04], '#2a2d30', [0, 0, 0], 8));
-    T('stick', new Build().log(P, [0, 0.02, 0.2], [0, -0.03, -0.38], 0.024, '#7a5f43', 0.018, 6));
-    T('radio', new Build().box(P, [0, -0.02, -0.02], [0.055, 0.13, 0.035], '#23272b').log(P, [0.018, 0.04, -0.02], [0.018, 0.17, -0.02], 0.005, '#111', 0.004, 5).box(P, [0, 0.03, -0.039], [0.035, 0.03, 0.004], '#c33'));
+    const P = this.kit, T = (k: ToolKind, b: Build) => { const g = b.group(); g.visible = false; this.root.add(g); this.tools.set(k, g); };
+    T('axe', new Build().add(P, toolShape('axe', 1.22, [0, 0, -0.17])));
+    T('hatchet', new Build().add(P, toolShape('hatchet', 1.45, [0, 0, -0.02])));
+    const bow: V[] = [[0, 0.02, -0.02], [0, 0.125, -0.1], [0, 0.135, -0.4], [0, 0.1, -0.64], [0, -0.03, -0.71]], b = new Build();
+    b.add(P, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(bow.map((p) => new V3(...p))), 22, 0.012, 7), '#a83c1a').log(P, [0, -0.03, 0.05], [0, 0.035, -0.03], 0.016, '#1d1f21', 0.015, 8).box(P, [0, -0.03, -0.345], [0.0025, 0.022, 0.74], '#aeb6bc');
+    T('saw', b);
+    T('chisel', new Build().log(P, [0, 0, 0.42], [0, 0, -0.78], 0.0165, '#9a7448', 0.0165, 9).log(P, [0, 0, -0.76], [0, 0, -0.86], 0.02, '#565c61', 0.018, 9).box(P, [0, 0, -0.93], [0.05, 0.012, 0.16], '#9aa2a8'));
+    T('rod', new Build().log(P, [0, 0, 0.16], [0, 0, -0.14], 0.013, '#a98a5c', 0.012, 8).log(P, [0, 0, -0.14], [0, 0.01, -0.95], 0.0065, '#3a3227', 0.0045, 6).log(P, [0, 0.01, -0.95], [0, 0.06, -1.9], 0.0045, '#3a3227', 0.0018, 5).add(P, new THREE.CylinderGeometry(0.032, 0.032, 0.026, 14).rotateZ(Math.PI / 2).translate(0, -0.05, -0.06), '#2a2d30').log(P, [0.015, -0.05, -0.06], [0.04, -0.075, -0.06], 0.004, '#8d9196', 0.004, 5));
+    T('stick', new Build().log(P, [0, 0.0, 0.1], [0.01, -0.01, -0.2], 0.012, '#6d5539', 0.011, 7).log(P, [0.01, -0.01, -0.2], [-0.005, 0.0, -0.46], 0.011, '#5a452e', 0.007, 6));
+    T('radio', new Build().box(P, [0, -0.012, -0.02], [0.055, 0.034, 0.125], '#23272b').log(P, [0.017, -0.012, -0.08], [0.017, -0.012, -0.24], 0.0055, '#111', 0.004, 6).box(P, [0, -0.03, -0.045], [0.036, 0.003, 0.03], '#7d8a86').box(P, [0, -0.03, 0.005], [0.036, 0.003, 0.045], '#15181a'));
   }
-  private hold(k: ToolKind | null) { for (const [n, o] of this.tools) o.visible = n === k; }
 
   update(dt: number, now: number, st: PersonState) {
-    const t: Joints = { ...REST }, L = st.look, M = st.motion;
-    let rate = 12, tool: ToolKind | null = null;
-    if (st.stride !== null) {
-      const s = Math.sin(st.stride), c = Math.cos(st.stride), a = 0.32 + 0.3 * st.pace, bad = M?.limp ? 0.55 : 1;
-      t.hipL = s * a * bad; t.hipR = -s * a;
-      t.kneeL = 0.12 + Math.max(0, c) * (0.5 + 0.5 * st.pace) * bad; t.kneeR = 0.12 + Math.max(0, -c) * (0.5 + 0.5 * st.pace);
-      t.armL = -s * a * 0.85; t.armR = s * a * 0.85; t.elbowL = t.elbowR = 0.42 + 0.2 * st.pace;
-      t.drop = 0.035 * Math.abs(s) + (M?.limp ? Math.max(0, s) * 0.03 : 0); t.lean = 0.07 + 0.07 * st.pace; t.twist = s * 0.07; t.roll = c * 0.025;
-      rate = 24;
+    const t: Hold = { ...REST }, L = st.look, M = st.motion, moving = st.stride !== null;
+    let rate = 10, tool: ToolKind | null = null, held: [number, number] | null = null;
+    // Turning and speeding up, as the body feels them.
+    const yaw = this.root.rotation.y, turned = this.yaw === null ? 0 : Math.atan2(Math.sin(yaw - this.yaw), Math.cos(yaw - this.yaw)) / Math.max(dt, 0.004);
+    this.yaw = yaw;
+    const was = this.v, ez = (r: number) => 1 - Math.exp(-dt * r);
+    this.v += ((moving ? st.speed : 0) - this.v) * ez(moving ? 9 : 12);
+    this.push += (clamp((this.v - was) / Math.max(dt, 0.004) / 14, -1, 1) - this.push) * ez(9);
+    this.bank += (clamp(turned * Math.min(this.v, 5) * 0.022, -0.26, 0.26) - this.bank) * ez(7);
+    this.go += ((moving ? 1 : 0) - this.go) * ez(moving ? 14 : 9);
+    const v = Math.max(0.5, this.v), run = smooth((v - 1.9) / 1.6), limp = M?.limp ? 1 : 0, ph = st.stride ?? 0;
+
+    if (moving) {
+      const s = Math.sin(ph), c = Math.cos(ph), sw = mix(0.2 + 0.16 * v, 0.62, run);
+      // The left foot lands as `ph` passes a quarter turn; the right arm goes forward with it.
+      t.sR = 0.02 + s * sw * 0.95 + run * 0.12; t.sL = 0.02 - s * sw * 0.95 + run * 0.12;
+      t.eR = mix(0.32 + 0.16 * s, 1.5 + 0.18 * s, run); t.eL = mix(0.32 - 0.16 * s, 1.5 - 0.18 * s, run); t.iL = t.iR = mix(0.25, 0.42, run); t.oL = t.oR = mix(0.13, 0.2, run);
+      t.lean = mix(0.05 + 0.02 * v, 0.17, run) + this.push * 0.14 + (st.deep ?? 0) * 0.08; t.twist = -s * mix(0.07, 0.17, run); t.pyaw = s * mix(0.09, 0.12, run); t.proll = c * mix(0.045, 0.03, run);
+      t.roll = limp * Math.max(0, s) * 0.07; t.turn = clamp(turned * 0.06, -0.4, 0.4); t.px = -c * mix(0.022, 0.008, run);
+      rate = 26;
     } else {
-      const br = Math.sin(now / 900) * 0.012;
-      t.armL += br; t.armR += br; t.lean += br * 0.5;
-      t.turn = Math.sin(now / 5200) * Math.sin(now / 2100) * 0.35;
-      if (M?.shiver) { const k = Math.sin(now / 21) * M.shiver; t.roll += k * 0.03; t.twist += Math.sin(now / 17) * M.shiver * 0.06; t.armL += k * 0.08; t.armR -= k * 0.08; }
+      // Standing: the weight goes slowly from one leg to the other, and the breath and a look round.
+      const br = Math.sin(now / 900) * 0.012, w = Math.tanh(2.2 * Math.sin(now / 3900 + Math.sin(now / 9100)));
+      t.sL += br; t.sR += br; t.lean += br * 0.5 + this.push * 0.12; t.px = w * 0.028; t.proll = -w * 0.045; t.roll = w * 0.045; t.pyaw = w * 0.05; t.py -= 0.008 + Math.abs(w) * 0.004;
+      if (w > 0) { t.kL = 0.12 + w * 0.1; t.fzL -= w * 0.045; t.faL += w * 0.12; } else { t.kR = 0.12 - w * 0.1; t.fzR += w * 0.045; t.faR -= w * 0.12; }
+      t.turn = Math.sin(now / 5200) * Math.sin(now / 2100) * 0.42; t.nod = 0.03 + Math.sin(now / 3300) * 0.04;
+      rate = 6;
       if (M?.sway) t.roll += Math.sin(now / 700) * 0.05 * M.sway;
       t.roll += (st.sway ?? 0) * 0.05;
     }
     if (L) {
-      if (L.hunch) { const h = L.hunch; t.lean += 0.07 * h; t.nod += 0.12 * h; if (st.stride === null) { t.armL = t.armR = 0.35 + 0.12 * h; t.outL = t.outR = -0.12; t.elbowL = t.elbowR = 1.3 + 0.3 * h; } else { t.outL = t.outR = 0.05; t.elbowL = t.elbowR = 1.0; } }
-      if (L.headDown) { t.nod += 0.42; t.lean += 0.09; }
+      if (L.hunch) {
+        const h = L.hunch; t.lean += 0.08 * h; t.nod += 0.13 * h;
+        if (!moving) {
+          // Fists together at the chest, blown on and rubbed; tighter the colder you are.
+          const rub = Math.sin(now / 110) * 0.016 * smooth(Math.sin(now / 1700) * 3);
+          t.gL = t.gR = 1; t.lx = -0.055; t.rx = 0.055; t.ly = 1.18 + h * 0.03 + rub; t.ry = 1.18 + h * 0.03 - rub; t.lz = t.rz = -0.27; t.lu = 0.35; t.lv = 1; t.lw = -0.45; t.ru = -0.35; t.rv = 1; t.rw = -0.45; t.kL = t.kR = 0; t.py -= 0.015 * h;
+        } else { t.oL = t.oR = 0.05; t.eL += 0.55 * (1 - run); t.eR += 0.55 * (1 - run); }
+      }
+      if (L.headDown) { t.nod += 0.4; t.lean += 0.1; t.sL *= 0.7; t.sR *= 0.7; }
     }
     t.nod += (st.dip ?? 0) * 6;
-    if (st.radio && !st.work) { t.armR = 0.75; t.outR = -0.25; t.elbowR = 2.25; t.nod += 0.12; tool = 'radio'; }
+    if (st.radio && !st.work && !moving) { t.gR = 1; t.rx = 0.075; t.ry = 1.55; t.rz = -0.2; t.tx = t.rx; t.ty = t.ry; t.tz = t.rz; t.tu = 0.12; t.tv = 1; t.tw = 0.1; t.bu = -0.35; t.bv = 0.1; t.bw = 1; t.nod += 0.1; t.turn = -0.12; tool = 'radio'; held = [NaN, 0]; }
     if (st.work) {
       const w = st.work, u = (w.ms / (w.frameMs * POSE_FRAMES)) % 1, b = Math.sin(u * 6.283);
-      rate = 30;
+      rate = 38;
+      Object.assign(t, { px: 0, proll: 0, pyaw: 0, roll: 0, turn: 0, nod: 0.12, fzL: 0.02, fzR: 0.02, faL: 0.12, faR: 0.12, kL: 0.12, kR: 0.12 });
       switch (w.pose) {
         case 'chop': {
-          // Up and back over half the cycle, then down hard so it bites on the sound (frame 2).
-          const up = u < 0.42 ? ease(u / 0.42) : u < 0.52 ? 1 - ease((u - 0.42) / 0.1) : 0;
-          t.armL = t.armR = mix(0.95, 2.45, up); t.elbowL = t.elbowR = mix(0.25, 0.95, up); t.outL = -0.38; t.outR = -0.3; t.lean = mix(0.4, -0.12, up); t.twist = mix(-0.12, 0.42, up);
-          t.hipL = 0.35; t.hipR = -0.25; t.kneeL = 0.42; t.kneeR = 0.2; t.drop = 0.07; tool = w.tool === 'hatchet' ? 'hatchet' : 'axe'; break;
+          // Round and back over the right shoulder for half the beat, then hard into the trunk on the sound (frame 2).
+          const up = u < 0.4 ? smooth(u / 0.4) : u < 0.51 ? 1 - smooth((u - 0.4) / 0.11) ** 1.5 : 0, bite = wave(0.53, 0.05, u);
+          const small = w.tool === 'hatchet', m = (a: number, c: number) => mix(a, c, up);
+          tool = small ? 'hatchet' : 'axe';
+          Object.assign(t, { fxL: -0.17, fzL: -0.2, fxR: 0.17, fzR: 0.2, faL: 0.05, faR: 0.55, py: m(0.85, 0.89), px: m(-0.03, 0.05), pz: m(-0.05, 0.05), pyaw: m(0.12, -0.3), twist: m(0.22, -0.42), lean: m(0.34, 0.02) + bite * 0.03, roll: m(0, -0.05), nod: m(0.1, 0.06) });
+          if (small) { Object.assign(t, { tx: m(0.02, 0.3), ty: m(1.0, 1.52), tz: m(-0.52, -0.04), tu: m(-0.1, 0.25), tv: m(-0.05, 0.8), tw: m(-1, 0.5), bu: m(-0.6, -0.5), bv: m(-0.8, 0.3), bw: m(0, -0.8), gL: 0, sL: m(0.5, 0.25), eL: 0.9, oL: 0.3 }); held = [NaN, 0]; } else { Object.assign(t, { tx: m(0.0, 0.24), ty: m(0.98, 1.5), tz: m(-0.5, -0.12), tu: m(-0.12, 0.42), tv: m(-0.12, 0.5), tw: m(-1, 0.62), bu: m(-0.75, -0.55), bv: m(-0.65, 0.35), bw: m(0.05, -0.7) }); held = [0.17, m(0.0, -0.1)]; }
+          break;
         }
-        case 'saw': t.lean = 0.62 + b * 0.06; t.armR = 1.05 + b * 0.4; t.elbowR = 0.75 - b * 0.55; t.armL = 1.25; t.elbowL = 0.3; t.outL = 0.1; t.hipL = 0.6; t.hipR = -0.3; t.kneeL = 0.75; t.kneeR = 0.3; t.drop = 0.16; tool = 'saw'; break;
-        case 'chip': { const up = u < 0.45 ? ease(u / 0.45) : u < 0.55 ? 1 - ease((u - 0.45) / 0.1) : 0; t.lean = 0.3; t.armL = t.armR = 0.8 + up * 0.6; t.elbowL = t.elbowR = 0.75 + up * 0.35; t.outL = t.outR = -0.33; t.kneeL = t.kneeR = 0.25; t.hipL = t.hipR = 0.15; t.drop = 0.04; tool = 'chisel'; break; }
-        case 'cast': { const fl = w.ms < 640 ? Math.sin(Math.min(1, w.ms / 640) * Math.PI * 2) : 0; t.armR = 0.85 + fl * 0.9; t.elbowR = 0.7 + fl * 0.3; t.armL = 0.7; t.elbowL = 1.15; t.outL = -0.35; t.outR = -0.05; t.lean = 0.05 - fl * 0.1; tool = 'rod'; break; }
-        case 'kneel': t.drop = 0.46; t.hipR = -0.05; t.kneeR = 1.62; t.hipL = 1.5; t.kneeL = 1.5; t.lean = 0.42; t.armR = 1.0 + b * 0.18; t.armL = 0.9 - b * 0.1; t.elbowL = t.elbowR = 0.6; t.outL = t.outR = -0.12; t.nod = 0.3; if (w.tool === 'stick') tool = 'stick'; break;
-        case 'bend': { const d = 0.5 + 0.5 * Math.cos(u * 6.283); t.lean = 1.15 + d * 0.18; t.drop = 0.17 + d * 0.06; t.hipL = 0.62; t.hipR = 0.4; t.kneeL = 0.95; t.kneeR = 0.8; t.armR = 1.05 + b * 0.35; t.armL = 1.0 - b * 0.3; t.elbowL = t.elbowR = 0.2; t.outL = t.outR = 0; t.nod = 0.2; break; }
-        case 'lash': t.lean = 0.3; t.armL = 1.05 + b * 0.22; t.armR = 1.05 - b * 0.22; t.elbowL = 0.9 - b * 0.3; t.elbowR = 0.9 + b * 0.3; t.outL = t.outR = -0.2; t.hipL = 0.15; t.kneeL = 0.2; t.nod = 0.25; break;
+        case 'saw':
+          // Down on the right knee by the trunk, the left hand steadying it, long level strokes across.
+          Object.assign(t, { py: 0.56, pz: 0.06, fxL: -0.16, fzL: -0.3, fxR: 0.16, fzR: 0.5, fyR: 0.03, fpR: 1.25, kR: 0.05, kL: 0.25, lean: 0.34 + b * 0.03, twist: 0.1 + b * 0.14, nod: 0.22, tx: 0.42 + b * 0.15, ty: 0.62, tz: -0.42 + b * 0.02, tu: -1, tv: 0, tw: -0.22, bu: -0.2, bv: -0.12, bw: -1, gL: 1, lx: -0.3, ly: 0.96, lz: -0.52, lu: 0.1, lv: 1, lw: 0.1 });
+          tool = 'saw'; held = [NaN, 0]; break;
+        case 'chip': {
+          const up = u < 0.42 ? smooth(u / 0.42) : u < 0.52 ? 1 - smooth((u - 0.42) / 0.1) : 0;
+          Object.assign(t, { py: 0.875 + up * 0.03, fxL: -0.16, fxR: 0.17, fzL: -0.1, fzR: 0.12, faL: 0.2, faR: 0.3, lean: 0.36 - up * 0.2, nod: 0.3, tx: 0.03, ty: 1.02 + up * 0.24, tz: -0.4, tu: -0.03, tv: -1, tw: -0.12, bu: 0, bv: -0.12, bw: 1, twist: -0.08 });
+          tool = 'chisel'; held = [0.34, 0]; break;
+        }
+        case 'cast': {
+          const f = w.ms / 640, back = f < 1 ? wave(0.42, 0.2, f) : 0, thrown = f < 1 ? wave(0.78, 0.13, f) : 0;
+          Object.assign(t, { fxL: -0.13, fzL: -0.12, fzR: 0.12, faR: 0.35, py: 0.915, lean: 0.06 - back * 0.1 + thrown * 0.12, twist: -back * 0.3 + thrown * 0.1, tx: 0.13 + back * 0.08, ty: 1.12 + back * 0.32 + thrown * 0.05, tz: -0.36 + back * 0.2 - thrown * 0.12, tu: -0.03 + back * 0.1, tv: 0.5 + back * 0.9 - thrown * 0.35, tw: -1 + back * 1.45 - thrown * 0.1, bu: 0, bv: -1, bw: -0.4, nod: 0.06, gL: 1, turn: -0.05 });
+          tool = 'rod'; held = [0.13, 0]; break;
+        }
+        case 'kneel': {
+          const poke = w.tool === 'stick';
+          Object.assign(t, { py: 0.52, pz: 0.05, fxL: -0.15, fzL: -0.31, fxR: 0.14, fzR: 0.47, fyR: 0.03, fpR: 1.25, kR: 0.04, kL: 0.2, lean: 0.36, twist: b * 0.04, nod: 0.3, gL: 1, gR: 1, rx: 0.12, ry: 0.42 + b * 0.05, rz: -0.55, ru: -0.8, rv: 0.1, rw: -0.7, lx: -0.12, ly: 0.44 - b * 0.03, lz: -0.52, lu: 0.8, lv: 0.1, lw: -0.7 });
+          if (poke) { Object.assign(t, { tx: 0.14, ty: 0.5 + b * 0.03, tz: -0.5 - b * 0.05, tu: -0.12 + b * 0.06, tv: -0.45, tw: -1, bu: 0, bv: -1, bw: 0.4, lx: -0.13, ly: 0.64, lz: -0.3, lu: 0.7, lv: 0.2, lw: -0.7 }); tool = 'stick'; held = [NaN, 0]; }
+          break;
+        }
+        case 'bend': {
+          // Down on the haunches, one hand and then the other to the ground and back to the lap.
+          const a = 0.5 + 0.5 * b, c = 1 - a;
+          Object.assign(t, { py: 0.55, pz: 0.12, fxL: -0.17, fzL: -0.07, fxR: 0.17, fzR: 0.08, fpL: 0.22, fpR: 0.45, faL: 0.3, faR: 0.35, kL: 0.35, kR: 0.4, lean: 0.62 + 0.04 * Math.cos(u * 12.57), twist: b * 0.12, nod: 0.18, gL: 1, gR: 1, rx: mix(0.1, 0.15, a), ry: mix(0.36, 0.12, a), rz: mix(-0.42, -0.6, a), ru: -0.8, rv: 0.1, rw: -0.6, lx: -mix(0.1, 0.15, c), ly: mix(0.36, 0.12, c), lz: mix(-0.42, -0.6, c), lu: 0.8, lv: 0.1, lw: -0.6 });
+          break;
+        }
+        case 'lash': {
+          // Winding cord round a pole and hauling it tight.
+          const a = u * 6.283, pull = wave(0.62, 0.12, u);
+          Object.assign(t, { fxL: -0.14, fzL: -0.12, fzR: 0.1, faR: 0.3, py: 0.905, lean: 0.2 - pull * 0.08, nod: 0.24, twist: -pull * 0.1, gL: 1, gR: 1, lx: -0.09 - pull * 0.07, ly: 1.12, lz: -0.42, lu: 0.15, lv: 1, lw: -0.1, rx: 0.06 + Math.sin(a) * 0.07 + pull * 0.16, ry: 1.14 + pull * 0.02, rz: -0.42 - Math.cos(a) * 0.07 + pull * 0.08, ru: -0.7, rv: 0.6, rw: -0.4 });
+          break;
+        }
       }
     }
-    const k = 1 - Math.exp(-dt * rate), J = this.j;
-    for (const n of Object.keys(J) as (keyof Joints)[]) J[n] += (t[n] - J[n]) * k;
-    this.lie += ((st.lying ? 1 : 0) - this.lie) * (1 - Math.exp(-dt * 5));
-    this.hold(tool);
-    this.body.position.y = HIP - J.drop - this.lie * (HIP - 0.2);
-    this.body.rotation.set(this.lie * 1.5, 0, 0);
-    this.torso.position.y = 0.06;
-    this.torso.rotation.set(-J.lean, J.twist, J.roll, 'YXZ');
-    this.head.rotation.set(-J.nod + J.lean * 0.55, J.turn, 0, 'YXZ');
-    this.legL.rotation.x = J.hipL; this.legR.rotation.x = J.hipR; this.shinL.rotation.x = -J.kneeL; this.shinR.rotation.x = -J.kneeR;
-    this.armL.rotation.set(J.armL + J.lean * 0.6, 0, -J.outL); this.armR.rotation.set(J.armR + J.lean * 0.6, 0, J.outR);
-    this.foreL.rotation.x = J.elbowL; this.foreR.rotation.x = J.elbowR;
-    this.frost.value += ((st.rime ?? 0) - this.frost.value) * Math.min(1, dt * 0.04);
-    if (L) {
-      const thin = 1 - L.thin * 0.07;
-      this.shell.scale.set(thin, 1, thin);
-      this.cloth.color.setScalar(L.wet ? 0.5 : 1);
-      this.mitt.color.set(L.frost ? 0xb9c4cf : 0x2b2622);
-    }
+    const J = this.j, k = ez(rate);
+    for (const n of KEYS) J[n] += (t[n] - J[n]) * k;
+    if (tool && !this.tools.get(tool)!.visible) for (const n of ['tx', 'ty', 'tz', 'tu', 'tv', 'tw', 'bu', 'bv', 'bw'] as const) J[n] = t[n]; // it's in your hand from the first
+    for (const [n, o] of this.tools) o.visible = n === tool;
+    this.lie += ((st.lying ? 1 : 0) - this.lie) * ez(5);
+    this.solve(dt, now, st, tool, held, { v, run, limp, ph });
+    this.dress(dt, st);
   }
-  dispose() { dispose(this.root); this.cloth.dispose(); for (const m of [this.plain, this.wool, this.fur, this.mitt]) m.dispose(); }
+
+  /** Puts every joint where the pose asks: hips, then feet and legs, back and head, and last the arms. */
+  private solve(dt: number, now: number, st: PersonState, tool: ToolKind | null, held: [number, number] | null, g: { v: number; run: number; limp: number; ph: number }) {
+    const J = this.j, P = this.p, Q = this.q, go = this.go, { v, run, limp } = g, B = BONE;
+    const sy = Math.sin(this.root.rotation.y), cy = Math.cos(this.root.rotation.y), land = (x: number, z: number) => (st.ground && !st.lying ? clamp(st.ground(x * cy + z * sy, z * cy - x * sy), -0.45, 0.45) : 0);
+    // Feet: planted, swinging, or at rest where the pose has them.
+    let low = 0;
+    LIMB.forEach((l, i) => {
+      const p = ((g.ph - Math.PI / 2 - i * Math.PI) / (Math.PI * 2) % 1 + 1) % 1, f = footAt(p, v, st.deep ?? 0), bad = limp && !i ? 0.7 : 1;
+      const rx = i ? J.fxR : J.fxL, rz = i ? J.fzR : J.fzL, ry = i ? J.fyR : J.fyL, rp = i ? J.fpR : J.fpL;
+      // Coming to a stop or setting off, the foot is lifted across to its new place, not dragged.
+      const hop = Math.sin(Math.PI * clamp(go)) * 0.05 * (i ? 1 : 0.4);
+      const x = mix(rx, l.sign * mix(0.095, 0.06, run), go), z = mix(rz, f.z * bad, go), h = land(x, z), heel = mix(rp, f.heel * bad, go);
+      this.heel[i] = heel;
+      this.feet[i].set(x, h + mix(ry, f.y * bad, go) + hop, z);
+      low = i ? Math.min(low, h) : h;
+    });
+    // Hips: up over a straight leg in a walk, down on a bent one in a run, and never further from a foot than the leg is long.
+    const twice = Math.cos((g.ph - Math.PI / 2) * 2), bob = mix(mix(0.004, -0.021, clamp(v / 1.5)) * twice - 0.022 - 0.006 * v, 0.036 * Math.cos((g.ph - Math.PI / 2) * 2 + 2.2) - 0.075, run) - (st.deep ?? 0) * 0.02;
+    this.bob = mix(0, bob, go);
+    const hips = P[B.pelvis].set(J.px, J.py + this.bob + Math.max(-0.3, low), J.pz - go * run * 0.02);
+    Q[B.pelvis].setFromEuler(_e.set(-J.ppitch - J.lean * 0.3 - go * run * 0.05, J.pyaw, J.proll - this.bank * 0.7, 'YXZ'));
+    const target = LIMB.map((l, i) => {
+      // The ankle over the ball of the foot, which stays down as the heel comes up.
+      const a = i ? J.faR : J.faL, out = mix(a, 0.06, go) * -l.sign, q = new Q4().setFromEuler(_e.set(-this.heel[i], out, 0, 'YXZ')), flat = _a.copy(l.toBall).applyAxisAngle(UP, out);
+      const y = Math.max(0, this.heel[i]) > 0 ? 1 : 0, ankle = this.feet[i].clone(); ankle.y += l.ankle;
+      if (y) ankle.add(flat).sub(_b.copy(l.toBall).applyQuaternion(q));
+      Q[l.bones[5]].copy(q); Q[l.bones[6]].setFromEuler(_e.set(-Math.max(-0.1, this.heel[i] * (this.feet[i].y - land(this.feet[i].x, this.feet[i].z) < 0.03 ? 0.12 : 0.75)), out, 0, 'YXZ'));
+      return ankle;
+    });
+    for (let n = 0; n < 2; n++) LIMB.forEach((l, i) => {
+      const hip = _a.copy(l.hip).applyQuaternion(Q[B.pelvis]).add(hips), d = _b.copy(target[i]).sub(hip), far = (l.thigh + l.shin) * 0.997, flatLen = Math.hypot(d.x, d.z);
+      if (d.length() > far && this.feet[i].y - low < 0.12) hips.y -= -d.y - Math.sqrt(Math.max(0.05, far * far - flatLen * flatLen));
+    });
+    LIMB.forEach((l, i) => {
+      const hip = P[l.bones[3]].copy(l.hip).applyQuaternion(Q[B.pelvis]).add(hips), out = mix(i ? J.kR : J.kL, 0.05, go) * l.sign;
+      const low2 = clamp((0.62 - hips.y) * 4) * (this.heel[i] > 0.8 ? 1 : 0), kneeAt = this.bend(hip, target[i], l.thigh, l.shin, _pole.set(out, -low2 * 0.9, -1), P[l.bones[4]]);
+      Q[l.bones[3]].copy(turnTo(_a.copy(kneeAt).sub(hip), _hinge, l.qThigh)); Q[l.bones[4]].copy(turnTo(_a.copy(P[l.bones[5]].copy(this.end)).sub(kneeAt), _hinge, l.qShin));
+    });
+    // Back: the lean and twist shared out up the spine; the pack rides on it a beat behind.
+    const lean = J.lean, tw = J.twist, spine = Q[B.spine].setFromEuler(_e.set(-lean * 0.62, mix(J.pyaw, tw, 0.5), J.roll * 0.5 - this.bank * 0.85, 'YXZ')), shake = this.shiver(now, st);
+    const chest = Q[B.chest].setFromEuler(_e.set(-lean + shake * 0.012, tw + shake * 0.03, J.roll - this.bank + shake * 0.014, 'YXZ'));
+    this.joint('spine', hips, Q[B.pelvis]); this.joint('chest', P[B.spine], spine); this.joint('neck', P[B.chest], chest);
+    // The head keeps level and looks where you're going, whatever the shoulders do.
+    const head = Q[B.head].setFromEuler(_e.set(-J.nod - lean * 0.22, J.turn + tw * 0.15 + shake * 0.02, J.roll * 0.25 - this.bank * 0.35, 'YXZ'));
+    Q[B.neck].copy(chest).slerp(head, 0.5); this.joint('head', P[B.neck], Q[B.neck]);
+    const W = this.load, kk = 190, dd = 15, h = Math.min(dt, 0.033), drive = hips.y;
+    W.v += ((drive - W.y) * kk - W.v * dd) * h; W.y += W.v * h; W.vx += ((tw - W.x) * kk - W.vx * dd) * h; W.x += W.vx * h;
+    if (Math.abs(drive - W.y) > 0.3) { W.y = drive; W.v = 0; }
+    Q[B.pack].copy(chest).multiply(_q.setFromEuler(_e.set(clamp((drive - W.y) * 1.6, -0.09, 0.09), 0, clamp((W.x - tw) * 0.5, -0.07, 0.07)))); this.joint('pack', P[B.chest], chest);
+    P[B.pack].y += clamp((W.y - drive) * 0.35, -0.018, 0.018);
+    // Tool, then arms: free ones swing from the shoulder, held ones reach for their grip.
+    const dir = _d.set(J.tu, J.tv, J.tw).normalize(), T = tool && this.tools.get(tool);
+    if (T) { T.position.set(J.tx, J.ty, J.tz); _x.copy(dir).negate(); _y.set(-J.bu, -J.bv, -J.bw).addScaledVector(_x, -_y.dot(_x)).normalize(); _z.crossVectors(_y, _x); T.quaternion.setFromRotationMatrix(_m.makeBasis(_z, _y, _x)); }
+    LIMB.forEach((l, i) => {
+      const [bu, bf, bh] = l.bones, sh = P[bu].copy(l.shoulder).applyQuaternion(chest).add(P[B.chest]), s = l.sign;
+      const S0 = i ? J.sR : J.sL, O = i ? J.oR : J.oL, E = i ? J.eR : J.eL, I = i ? J.iR : J.iL, on = held && !Number.isNaN(held[i]), w = on ? 1 : i ? J.gR : J.gL;
+      const free = _q.copy(chest).multiply(_q2.setFromEuler(_e.set(S0 + lean * 0.75 + shake * 0.04 * s, I * s, O * s, 'ZXY'))), hinge = _hinge.set(1, 0, 0).applyQuaternion(free), el = Math.max(0.06, E);
+      const u = _a.set(0, -1, 0).applyQuaternion(free), f = _b.set(0, -Math.cos(el), -Math.sin(el)).applyQuaternion(free);
+      Q[bu].copy(turnTo(u, hinge, l.qUpper)); Q[bf].copy(turnTo(f, hinge, l.qFore)); Q[bh].copy(Q[bf]);
+      if (w > 0.002) {
+        // The fist closes round the handle whichever way the forearm comes to it.
+        const G = on ? _g.set(J.tx, J.ty, J.tz).addScaledVector(dir, -(held![i])) : i ? _g.set(J.rx, J.ry, J.rz) : _g.set(J.lx, J.ly, J.lz), ax = on ? _ax.copy(dir) : (i ? _ax.set(J.ru, J.rv, J.rw) : _ax.set(J.lu, J.lv, J.lw)).normalize();
+        const from = _a.copy(G).sub(sh), down = _dn.copy(from).addScaledVector(ax, -from.dot(ax)).normalize(), pole = _pole.set(s * 0.5, -1, 0.3).applyQuaternion(chest);
+        let palm = _pm.crossVectors(down, ax).multiplyScalar(-s);
+        const wrist = _w.copy(G).addScaledVector(down, -GRIP.down).addScaledVector(palm, -GRIP.palm), elbow = this.bend(sh, wrist, l.upper, l.fore, pole, _el);
+        // Once more, with the fist following the forearm it turned out to have.
+        down.copy(this.end).sub(elbow); down.addScaledVector(ax, -down.dot(ax)).normalize(); palm = _pm.crossVectors(down, ax).multiplyScalar(-s);
+        wrist.copy(G).addScaledVector(down, -GRIP.down).addScaledVector(palm, -GRIP.palm); this.bend(sh, wrist, l.upper, l.fore, pole, elbow);
+        const qu = turnTo(_a.copy(elbow).sub(sh), _hinge, l.qUpper).clone(), qf = turnTo(_a.copy(this.end).sub(elbow), _hinge, l.qFore).clone(), qh = turnTo(down, ax, l.qHand);
+        Q[bu].slerp(qu, w); Q[bf].slerp(qf, w); Q[bh].slerp(qh, w);
+      }
+    });
+    // From where everything is to how each joint sits on the one before.
+    const bones = this.body.bones;
+    BONES.forEach((b, i) => {
+      if (b.parent < 0) { bones[i].position.copy(P[i]); bones[i].quaternion.copy(Q[i]); } else bones[i].quaternion.copy(_q.copy(Q[b.parent]).invert()).multiply(Q[i]);
+      if (i === B.pack) bones[i].position.y = b.at.y - BONES[b.parent].at.y + clamp((W.y - drive) * 0.35, -0.018, 0.018);
+    });
+    const m = this.body.mesh, a = this.lie * 1.5; m.position.y = this.lie * 0.16; m.rotation.x = a;
+  }
+
+  /** A shiver's shake just now (standing in the cold), about -1..1. */
+  private shiver(now: number, st: PersonState) { const k = st.stride === null ? st.motion?.shiver ?? 0 : 0; return k ? (Math.sin(now / 21) + 0.6 * Math.sin(now / 17)) * k * 1.4 : 0; }
+  private joint(n: string, from: THREE.Vector3, q: THREE.Quaternion) { const b = BONES[BONE[n]]; this.p[BONE[n]].copy(b.at).sub(BONES[b.parent].at).applyQuaternion(q).add(from); }
+
+  /** Two bones from a to b, bending toward `pole`: gives the joint between, sets `end` (as far as they reach) and the hinge. */
+  private end = new V3();
+  private bend(a: THREE.Vector3, b: THREE.Vector3, l1: number, l2: number, pole: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    const d = _t.copy(b).sub(a), len = clamp(d.length(), Math.abs(l1 - l2) + 0.04, (l1 + l2) * 0.9985); d.normalize();
+    pole.addScaledVector(d, -pole.dot(d)).normalize();
+    const c = (l1 * l1 + len * len - l2 * l2) / (2 * l1 * len), s = Math.sqrt(Math.max(0, 1 - c * c));
+    this.end.copy(a).addScaledVector(d, len); _hinge.crossVectors(pole, d);
+    return out.copy(a).addScaledVector(d, c * l1).addScaledVector(pole, s * l1);
+  }
+
+  private dress(dt: number, st: PersonState) {
+    const w = this.body.wear, L = st.look;
+    w.frost.value += ((st.rime ?? 0) - w.frost.value) * Math.min(1, dt * 0.04);
+    if (L) { w.thin.value = L.thin; w.wet.value = L.wet ? 1 : 0; w.mitt.value = L.frost ? 1 : 0; }
+  }
+  dispose() {
+    this.root.removeFromParent(); this.body.mat.dispose(); this.body.mesh.skeleton.dispose(); this.kit.dispose(); // the shape itself is kept for the next one
+    for (const o of this.tools.values()) o.traverse((m) => { if ((m as THREE.Mesh).isMesh) (m as THREE.Mesh).geometry.dispose(); });
+  }
 }
-const ease = (t: number) => t * t * (3 - 2 * t);
+
+const UP = new V3(0, 1, 0), _e = new THREE.Euler(), _q = new Q4(), _q2 = new Q4(), _q3 = new Q4(), _a = new V3(), _b = new V3(), _d = new V3(), _g = new V3(), _ax = new V3(), _dn = new V3(), _pm = new V3(), _w = new V3(), _el = new V3(), _t = new V3(), _pole = new V3(), _hinge = new V3();
+/** The turn that lays a bone (whose sculpted axes are undone by `from`) along `dir`, bending on `hinge`. */
+function turnTo(dir: THREE.Vector3, hinge: THREE.Vector3, from: THREE.Quaternion) { return _q3.setFromRotationMatrix(axes(dir, hinge)).multiply(from); }

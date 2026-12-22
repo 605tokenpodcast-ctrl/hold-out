@@ -13,7 +13,7 @@ import { GAME_MIN_PER_SEC, walkFrame } from '../../src/sim/move';
 import { iceState, snowCover } from '../../src/sim/climate';
 import { medicsGrounded } from '../../src/sim/medical';
 import { OVERFLOW_SNOW, TRAIL_PACKED } from '../../src/sim/balance';
-import { overflowAt } from '../../src/sim/winter';
+import { overflowAt, packed } from '../../src/sim/winter';
 import { view } from '../../src/game/textures';
 import { bodyLook, bodyMotion, limpRate, thirstDip } from '../../src/game/body';
 import { breathGap, breathLook } from '../../src/game/cold-look';
@@ -41,7 +41,7 @@ import { Plants, REACH, isTree } from './plants';
 import { Sky } from './sky';
 import { Camp } from './camp';
 import { Animals, facing } from './animals';
-import { Person, type PersonState } from './people';
+import { Person, strideRate, type PersonState } from './people';
 import { Marks, Puffs } from './fx';
 import { RideShow } from './rides';
 import { Room } from './room';
@@ -85,7 +85,7 @@ export default class World3D implements World {
   private lying = false;
   private goal: Goal | null = null;
   private mark!: THREE.Mesh; private ring!: THREE.LineLoop; private ringKey = '';
-  private lastTile = -1; private minuteAcc = 0; private saveAcc = 0; private stride = 0; private lastStep = 0; private lastPrint = { x: 0, y: 0, left: false };
+  private lastTile = -1; private minuteAcc = 0; private saveAcc = 0; private stride = 0; private speed = 0; private gain = 0; private heading = { x: 0, y: 0 }; private lastStep = 0; private lastPrint = { x: 0, y: 0, left: false };
   private mirror!: Mirror; private frames = 0; private ready = false;
   private seasonKey = '';
 
@@ -661,7 +661,7 @@ export default class World3D implements World {
     if (this.busy && this.work) this.hits();
     this.stepRides(real, paused ? 0 : dt);
     const free = !(s.exit || this.busy || paused);
-    if (free) this.play(dt, ms); else { this.walking = false; this.stride = 0; }
+    if (free) this.play(dt, ms); else { this.walking = false; this.stride = 0; this.speed = 0; this.gain = 0; }
     // #130: the compass needle turns with the view (busy or not), not with the HUD's slow redraw.
     look3d.yaw = this.room ? this.room.spin.yaw : this.cam.yaw;
     (this.ui as Ui & { compass?: () => void }).compass?.();
@@ -679,12 +679,17 @@ export default class World3D implements World {
     let { mx, my, throttle } = hold ? { mx: 0, my: 0, throttle: 0 } : this.moveInput();
     if (this.room) {
       const go = mx || my; this.walking = !!go;
-      if (go) { this.yaw += turnBy(this.yaw, facing(mx, my)) * Math.min(1, dt * 11); this.step(dt, throttle); if (this.room.walk(mx, my, throttle, dt)) this.leaveShelter(); }
+      if (go) {
+        const p = this.room.pos, x = p.x, z = p.z, out = this.room.walk(mx, my, throttle, dt);
+        this.yaw += turnBy(this.yaw, facing(mx, my)) * Math.min(1, dt * 9); this.step(dt, Math.hypot(p.x - x, p.z - z) / Math.max(dt, 0.001));
+        if (out) this.leaveShelter();
+      } else this.speed = 0;
       this.pass(dt, ms, false);
       return;
     }
     if (hold && this.visit) this.yaw += turnBy(this.yaw, facing(this.visit.plan.stop.x - s.x, this.visit.plan.stop.y - s.y)) * Math.min(1, dt * 5);
     const frozen = g.atLimit() && !this.ui.touring;
+    ({ mx, my, throttle } = this.momentum(mx, my, throttle, dt, frozen));
     if ((mx || my) && !frozen) { const v = this.avoid(mx, my); mx = v.x; my = v.y; }
     const moving = !frozen && (mx !== 0 || my !== 0);
     if (moving) {
@@ -692,17 +697,34 @@ export default class World3D implements World {
       const was = this.lastTile;
       this.lastTile = walkFrame(g, mx, my, throttle, dt, this.lastTile);
       if (this.lastTile !== was && was >= 0) { this.tracks.stepOn(g.tx, g.ty); this.setMarks(); }
-      this.yaw += turnBy(this.yaw, facing(mx, my)) * Math.min(1, dt * 10);
-      this.step(dt, throttle);
+      this.yaw += turnBy(this.yaw, facing(mx, my)) * Math.min(1, dt * 9);
+      this.step(dt, Math.hypot(s.x - x, s.y - y) * S / Math.max(dt, 0.001));
       // The view swings round behind you as you go, unless you've just looked about.
       const way = Math.atan2(s.x - x, -(s.y - y)), off = turnBy(this.cam.yaw, way);
       if (Math.hypot(s.x - x, s.y - y) > 1e-4 && this.now - this.cam.lookAt > 1400 && Math.abs(off) < 2.2) this.cam.yaw += off * Math.min(1, dt * 0.75 * throttle);
       this.print();
-    } else this.stride = 0;
+    } else { this.stride = 0; this.speed = 0; }
     this.walking = moving;
     if (this.goal) this.followGoal(dt);
     this.pass(dt, ms, moving);
   }
+  /** You take a moment to get going, a half step to stop, and come round a turn in a curve. Walking to a tapped spot only eases in. */
+  private momentum(mx: number, my: number, throttle: number, dt: number, frozen: boolean): { mx: number; my: number; throttle: number } {
+    const h = this.heading, l = Math.hypot(mx, my), own = !this.goal;
+    if (frozen || this.medicHold()) { this.gain = 0; return { mx, my, throttle }; }
+    if (l) {
+      let x = mx / l, y = my / l;
+      if (own && this.gain > 0) {
+        if (x * h.x + y * h.y < -0.3) this.gain = Math.min(this.gain, 0.45); // about face
+        else { const k = 1 - Math.exp(-dt * 13); x = mix(h.x, x, k); y = mix(h.y, y, k); const n = Math.hypot(x, y) || 1; x /= n; y /= n; }
+      }
+      h.x = x; h.y = y; this.gain = Math.min(1, Math.max(0.3, this.gain) + dt / 0.28); this.eased = own ? throttle : 0;
+      return { mx: x, my: y, throttle: throttle * this.gain };
+    }
+    this.gain = this.eased ? Math.max(0, this.gain - dt / 0.17) : 0;
+    return this.gain > 0.05 ? { mx: h.x, my: h.y, throttle: this.eased * this.gain } : { mx: 0, my: 0, throttle: 0 };
+  }
+  private eased = 0;
   private pass(dt: number, ms: number, moving: boolean) {
     const g = this.g;
     this.minuteAcc += dt * GAME_MIN_PER_SEC; g.s.realMsPlayed += ms;
@@ -710,24 +732,29 @@ export default class World3D implements World {
     this.saveAcc += dt;
     if (this.saveAcc > 10) { this.saveAcc = 0; this.ui.save(); }
   }
-  /** One stride: legs, and a footstep as each foot lands. */
-  private step(dt: number, throttle: number) {
+  /** One stride at this speed (metres a second): legs, and a footstep as each foot lands. */
+  private step(dt: number, speed: number) {
     const g = this.g, m = bodyMotion(g.s.survivor, g.s.frostbite), f = Math.floor(this.stride / (Math.PI / 2)) % 4;
-    this.stride += dt * 9.2 * Math.max(0.55, throttle) * m.cadence * (m.limp ? limpRate(f) : 1);
+    this.speed += (speed - this.speed) * Math.min(1, dt * 14);
+    this.stride += dt * strideRate(Math.max(0.5, this.speed)) * (m.limp ? limpRate(f) : 1);
     const n = Math.floor(this.stride / Math.PI + 0.5);
     if (n !== this.lastStep) sound.step(this.room ? surfaceAt(Tile.Forest, 0, 'open', 50) : surfaceAt(g.tileAt(g.tx, g.ty), snowCover(g.season), iceState(g.season), g.air), m.limp && n % 2 === 1, squelch(g.s.survivor.wetness));
+    if (n !== this.lastStep) this.landed = n;
     this.lastStep = n;
   }
+  /** The step that has just come down (its number: even is the right foot), till it has left its print. */
+  private landed = 0;
   private print() {
     const g = this.g, s = g.s, lp = this.lastPrint, d = Math.hypot(s.x - lp.x, s.y - lp.y);
-    if (d < 0.33) return;
-    const ang = Math.atan2(s.y - lp.y, s.x - lp.x), left = !lp.left;
+    if (!this.landed || d < 0.12) return;
+    const ang = Math.atan2(s.y - lp.y, s.x - lp.x), left = this.landed % 2 === 1, ahead = 0.09 + Math.min(0.13, this.speed * 0.02);
+    this.landed = 0;
     this.lastPrint = { x: s.x, y: s.y, left };
     if (d > 1.3) return;
     const kind = printKind(snowCover(g.season), g.tileAt(g.tx, g.ty), Tile.Sand, Tile.Bog, g.tileAt(g.tx, g.ty) !== Tile.Rock ? dampOf((a, b) => g.tileAt(a, b), g.tx, g.ty) : 0);
     if (!kind || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(g.tx, g.ty)) && snowCover(g.season) < 0.4) return;
     const k = left ? -0.055 : 0.055;
-    this.tracks.add(s.x - Math.sin(ang) * k, s.y + Math.cos(ang) * k, ang, kind === 'soft');
+    this.tracks.add(s.x - Math.sin(ang) * k + Math.cos(ang) * ahead, s.y + Math.cos(ang) * k + Math.sin(ang) * ahead, ang, kind === 'soft');
   }
 
   private radioCall(free: boolean) {
@@ -737,6 +764,11 @@ export default class World3D implements World {
     if (this.walking) r.until = 0;
     else if (r.heard) { r.heard = 0; r.until = this.now + RADIO_MS; sound.radio(); }
   }
+
+  /** The ground by you, from your own feet, for planting them on a slope. */
+  private under = (dx: number, dz: number) => this.floor((this.me.x + dx) / S, (this.me.z + dz) / S) - this.me.y;
+  /** How deep the snow is you're lifting your feet through, 0..1 (none on a packed trail or on snowshoes). */
+  private wading() { const g = this.g, snow = snowCover(g.season); return snow > 0.3 && g.count('snowshoes') < 1 && !packed(g, g.tx, g.ty) ? clamp((snow - 0.3) * 1.4) : 0; }
 
   /** You: where you stand, how you hold yourself, your breath. */
   private breathIn = 1;
@@ -750,7 +782,7 @@ export default class World3D implements World {
       if (!still) dip = thirstDip(this.now - this.thirst.at, this.thirst.rasp, !this.walking && feel.rasp, this.now) * 0.03;
     } else this.thirst.next = Math.max(this.thirst.next, this.now + 15000);
     const W = this.work, st: PersonState = {
-      stride: this.walking ? this.stride : null, pace: 0.8, look: this.look(), motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now, lying: this.lying,
+      stride: this.walking ? this.stride : null, speed: this.speed, deep: this.walking && !this.room ? this.wading() : 0, ground: this.room ? undefined : this.under, look: this.look(), motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now, lying: this.lying,
       work: W ? { pose: W.w.pose, frameMs: W.w.frameMs, ms: this.now - W.t0, tool: W.tool } : null, sway: still || this.inside ? 0 : buffet(windHere(g.climate.weather, this.exposure()), this.now),
       // #142: frost gathers on the hood and shoulders in bitter air (°F), and melts off inside.
       rime: this.room ? 0 : clamp((8 - g.air) / 30),

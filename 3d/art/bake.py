@@ -163,13 +163,26 @@ def grass():
     cutout('grass', cv.resize((512, 512), Image.LANCZOS), (167, 167, 155), 1.3, sat=0.3, contrast=1.1)
 
 
+def fabric():
+    """Four weaves in one picture, as heights round the middle: coat cloth, trouser and canvas cloth, knit, leather.
+    Few levels and no loss, since a lossy picture would bleed one weave into the next."""
+    out = []
+    for t in ('caban', 'rough_linen', 'waffle_pique_cotton', 'brown_leather'):
+        h = arr(Image.open(f'{SRC}/fab/{t}/Displacement.jpg').convert('L').resize((256, 256), Image.LANCZOS))
+        h = h - blur_wrap(np.dstack([h] * 3), 24)[..., 0]
+        out.append(np.round((128 + np.clip((h - h.mean()) / h.std(), -2.4, 2.4) * 46) / 17) * 17)
+    im = pic(np.dstack(out))
+    im.save(os.path.join(OUT, 'fabric.webp'), lossless=True, method=6, exact=True)
+    print('fabric', im.size, os.path.getsize(os.path.join(OUT, 'fabric.webp')) // 1024, 'KB')
+
+
 JOBS = {
     'litter': lambda: cover('litter', 'forest_leaves_04', (111, 102, 79), 85, keep=0.12, sat=0.75, contrast=1.15),
     'turf': lambda: cover('turf', 'sparse_grass', (120, 117, 86), 100, keep=0.3, sat=0.5, contrast=1.2),
     'stone': lambda: cover('stone', 'mossy_rock', (130, 128, 122), 145, keep=0.6, sat=0.75, contrast=0.8),
     'gravel': lambda: cover('gravel', 'ganges_river_pebbles', (131, 125, 113), 85, keep=0.6, sat=0.8, contrast=0.85),
     'bark': lambda: solid('bark', f'{SRC}/t/pine_bark/Diffuse.jpg', (121, 107, 94), (256, 512), keep=0.6, sat=0.45, contrast=1.3),
-    'bough': bough, 'leaves': leaves, 'fern': fern, 'grass': grass,
+    'bough': bough, 'leaves': leaves, 'fern': fern, 'grass': grass, 'fabric': fabric,
 }
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { MedicPose, Ride, RidePose } from '../../src/game/pickup';
 import { Build, S, dispose } from './kit';
 import { facing } from './animals';
-import { Person } from './people';
+import { Person, strideRate } from './people';
 
 const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
 const glass = new THREE.MeshPhongMaterial({ color: 0x20313c, specular: 0x99aabb, shininess: 80 });
@@ -47,7 +47,7 @@ const HIGH: Record<Ride, number> = { boat: 0, plane: 19, heli: 17 };
 export class RideShow {
   readonly group = new THREE.Group();
   private c: Craft | null = null;
-  private medics: { p: Person; stride: number }[] = [];
+  private medics: { p: Person; stride: number; speed: number }[] = [];
   at = new THREE.Vector3();
   constructor(private floor: (x: number, y: number) => number) {}
 
@@ -66,14 +66,15 @@ export class RideShow {
     if (c.kind === 'boat') c.root.position.y += Math.sin(performance.now() / 600) * 0.03;
   }
   people(list: MedicPose[], dt: number, now: number) {
-    while (this.medics.length < list.length) { const p = new Person('medic'); this.group.add(p.root); this.medics.push({ p, stride: 0 }); }
+    while (this.medics.length < list.length) { const p = new Person('medic'); this.group.add(p.root); this.medics.push({ p, stride: 0, speed: 0 }); }
     this.medics.forEach((m, i) => {
       const q = list[i];
       m.p.root.visible = !!q;
       if (!q) return;
-      m.stride += dt * 9;
-      m.p.root.position.set(q.x * S, this.floor(q.x, q.y), q.y * S); m.p.root.rotation.y = facing(q.dx, q.dy);
-      m.p.update(dt, now + i * 900, { stride: q.moving ? m.stride + i : null, pace: 0.7 });
+      const R = m.p.root.position, gone = Math.hypot(q.x * S - R.x, q.y * S - R.z) / Math.max(dt, 0.004);
+      m.speed += (Math.min(q.moving ? gone : 0, 8) - m.speed) * Math.min(1, dt * 8); m.stride += dt * strideRate(Math.max(0.5, m.speed));
+      R.set(q.x * S, this.floor(q.x, q.y), q.y * S); m.p.root.rotation.y = facing(q.dx, q.dy);
+      m.p.update(dt, now + i * 900, { stride: q.moving ? m.stride + i : null, speed: m.speed, ground: (dx, dz) => this.floor(q.x + dx / S, q.y + dz / S) - R.y });
     });
   }
   stop() { if (this.c) { dispose(this.c.root); this.c = null; } for (const m of this.medics) m.p.dispose(); this.medics = []; }

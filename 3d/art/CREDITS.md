@@ -15,5 +15,9 @@ required. Taken December 2026 at 1k size (the grass at 2k).
 | `fern.webp` | [fern_02](https://polyhaven.com/a/fern_02) | `bake.py` |
 | `grass.webp` | [grass_medium_01](https://polyhaven.com/a/grass_medium_01), dry colours | `bake.py` |
 | `rocks.ts` stone shapes | [rock_moss_set_01](https://polyhaven.com/a/rock_moss_set_01), [rock_moss_set_02](https://polyhaven.com/a/rock_moss_set_02) | `rocks.mjs` |
+| `fabric.webp` cloth, knit and leather on people | [caban](https://polyhaven.com/a/caban), [rough_linen](https://polyhaven.com/a/rough_linen), [waffle_pique_cotton](https://polyhaven.com/a/waffle_pique_cotton), [brown_leather](https://polyhaven.com/a/brown_leather) (in `fab/`) | `bake.py` |
+| the axe and hatchet in `figure.bin` | [wooden_axe](https://polyhaven.com/a/wooden_axe), [hatchet](https://polyhaven.com/a/hatchet) (in `tools/`) | `figure.py` |
+
+The people themselves (`figure.bin`) are our own, sculpted in code by `figure.py`.
 
 The scripts here only need running again to change a picture. The game never fetches anything from Poly Haven.

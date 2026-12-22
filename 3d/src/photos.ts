@@ -4,6 +4,7 @@
  */
 import bark from './art/bark.webp';
 import bough from './art/bough.webp';
+import fabric from './art/fabric.webp';
 import fern from './art/fern.webp';
 import grass from './art/grass.webp';
 import gravel from './art/gravel.webp';
@@ -12,7 +13,7 @@ import litter from './art/litter.webp';
 import stone from './art/stone.webp';
 import turf from './art/turf.webp';
 
-const FILES = { bark, bough, fern, grass, gravel, leaves, litter, stone, turf };
+const FILES = { bark, bough, fabric, fern, grass, gravel, leaves, litter, stone, turf };
 export type Photo = keyof typeof FILES;
 
 const got = new Map<Photo, HTMLImageElement>();
