@@ -279,7 +279,8 @@ export default class World3D implements World {
       e.stopPropagation();
       if (e.type === 'pointerup' && !pinched && t.far < SLOP && performance.now() - t.t0 < TAP_MS && (e.pointerType !== 'mouse' || e.button === 0)) this.tapAt(e.clientX, e.clientY);
     };
-    const wheel = (e: WheelEvent) => { if (this.ui.paused()) return; this.zoom(Math.exp(clamp(e.deltaY, -120, 120) * 0.0016)); e.preventDefault(); };
+    // The page itself never scrolls behind the game; with a menu open the view doesn't zoom either (#132).
+    const wheel = (e: WheelEvent) => { e.preventDefault(); if (!this.ui.paused()) this.zoom(Math.exp(clamp(e.deltaY, -120, 120) * 0.0016)); };
     const menu = (e: Event) => e.preventDefault();
     const kd = (e: KeyboardEvent) => { if (this.skip) { this.skip(); return; } if (!typing(e) && !e.ctrlKey && !e.metaKey && !e.altKey) this.keys.add(e.key.toLowerCase()); };
     const ku = (e: KeyboardEvent) => { this.keys.delete(e.key.toLowerCase()); };

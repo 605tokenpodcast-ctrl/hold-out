@@ -94,8 +94,8 @@ async function play(v) {
     const v0 = await view();
     await drag(bare.x, bare.y, bare.x - 40, bare.y + 6);
     if (!touch) { await page.mouse.move(bare.x, bare.y); await page.mouse.wheel(0, 400); await page.waitForTimeout(100); }
-    const v1 = await view();
-    say(v1.yaw === v0.yaw && v1.pitch === v0.pitch && v1.dist === v0.dist, 'with a menu open, dragging or scrolling the forest round it leaves the view alone (#132)', { v0, v1 });
+    const v1 = { ...await view(), scroll: await page.evaluate(() => [scrollX, scrollY, document.scrollingElement?.scrollTop ?? 0, document.querySelector('#game-host')?.scrollTop ?? 0].join()) };
+    say(v1.yaw === v0.yaw && v1.pitch === v0.pitch && v1.dist === v0.dist && v1.scroll === '0,0,0,0', 'with a menu open, dragging or scrolling the forest round it leaves the view alone (#132)', { v0, v1 });
   } else say(true, 'with a menu open, no forest shows round it to drag (#132)');
   await page.evaluate(() => window.holdout.closePanel());
 
@@ -161,8 +161,20 @@ async function play(v) {
   });
   const tree = await findTree();
   if (say(!!tree, 'a tree near by can be picked out')) {
-    await tapAt(tree);
-    const menu = await until(page, () => { const p = document.querySelector('#panel'); return p && !p.classList.contains('hidden') && /tree/i.test(p.querySelector('h3')?.textContent ?? '') && [...p.querySelectorAll('.mi .l')].map((l) => l.textContent); }, null, 30000);
+    // The practice map is new each run: a walk that gets stuck on trunks on the way gives up (as it should),
+    // so a stuck walk taps again from where it stopped, up to three times.
+    let menu = null;
+    for (let go = 0, t = tree; go < 3 && t && !menu; go++) {
+      await tapAt(t);
+      await page.waitForTimeout(300);
+      const end = await until(page, () => {
+        const p = document.querySelector('#panel');
+        if (p && !p.classList.contains('hidden') && /tree/i.test(p.querySelector('h3')?.textContent ?? '')) return [...p.querySelectorAll('.mi .l')].map((l) => l.textContent);
+        return !window.holdout.scene.goal && 'stopped';
+      }, null, 30000);
+      menu = Array.isArray(end) ? end : null;
+      if (!menu && end === 'stopped') { await page.evaluate(() => document.querySelector('#panel .px')?.click()); t = await findTree(); if (t) tree.id = t.id; }
+    }
     if (say(menu?.some((l) => /^Fell/.test(l)), 'tapping it walks you over and opens its menu', menu ?? await page.evaluate(() => ({ goal: window.holdout.scene.goal, log: document.querySelector('#log')?.textContent.slice(-150) })))) {
       await page.evaluate(() => [...document.querySelectorAll('#panel .mi')].find((m) => /^Fell/.test(m.querySelector('.l').textContent)).click());
       await page.waitForTimeout(700); await page.screenshot({ path: `${OUT}${v.name}-fell.png` });
