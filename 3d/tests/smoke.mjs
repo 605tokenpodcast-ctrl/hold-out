@@ -82,6 +82,63 @@ async function play(v) {
   say(went > 0.6 && off < 0.9, touch ? 'the left thumb walks you the way you look' : 'W walks you the way you look', { went, off });
   await page.screenshot({ path: `${OUT}${v.name}-walk.png` });
 
+  // #132: behind an open menu, a drag or a scroll on the forest round it leaves the view alone.
+  const view = () => page.evaluate(() => { const c = window.holdout.scene.cam; return { yaw: c.yaw, pitch: c.pitch, dist: c.dist }; });
+  await page.evaluate(() => window.holdout.openPanel('help'));
+  const bare = await page.evaluate(() => {
+    const cv = document.querySelector('#view3d'), on = (x, y) => document.elementFromPoint(x, y) === cv;
+    for (let y = 0.12; y < 0.9; y += 0.04) for (let x = 0.96; x > 0.55; x -= 0.03) { const p = { x: innerWidth * x, y: innerHeight * y }; if (on(p.x, p.y) && on(p.x - 40, p.y)) return p; }
+    return null;
+  });
+  if (bare) {
+    const v0 = await view();
+    await drag(bare.x, bare.y, bare.x - 40, bare.y + 6);
+    if (!touch) { await page.mouse.move(bare.x, bare.y); await page.mouse.wheel(0, 400); await page.waitForTimeout(100); }
+    const v1 = await view();
+    say(v1.yaw === v0.yaw && v1.pitch === v0.pitch && v1.dist === v0.dist, 'with a menu open, dragging or scrolling the forest round it leaves the view alone (#132)', { v0, v1 });
+  } else say(true, 'with a menu open, no forest shows round it to drag (#132)');
+  await page.evaluate(() => window.holdout.closePanel());
+
+  // #130: the little map's facing arrow turns with the view in the same frame, and hides with the map.
+  const arrow = await page.evaluate(() => {
+    const ui = window.holdout, host = ui.phaser, sc = ui.scene, mm = document.querySelector('#minimap'), out = {};
+    host.hold = true;
+    try {
+      const key = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm' }));
+      out.start = mm.classList.contains('hidden');
+      if (out.start) key(); // phones start with the little map folded away
+      ui.refresh(); sc.cam.yaw += 1; host.step(performance.now());
+      const c = document.querySelector('#look3d');
+      const r = Number(/rotate\(([-\d.e]+)rad\)/.exec(c?.style.transform ?? '')?.[1]);
+      out.turned = Math.abs(r - sc.cam.yaw) < 0.05; // the camera may ease a little after the arrow's drawn
+      out.yaw = sc.cam.yaw; out.arrow = r;
+      out.wasShown = !!c && !c.hidden && !mm.classList.contains('hidden');
+      key(); host.step(performance.now());
+      out.hid = mm.classList.contains('hidden') && document.querySelector('#look3d').hidden;
+      key(); host.step(performance.now());
+      out.back = !mm.classList.contains('hidden') && !document.querySelector('#look3d').hidden;
+      if (out.start) { key(); host.step(performance.now()); }
+    } finally { host.hold = false; }
+    return out;
+  });
+  say(arrow.wasShown && arrow.turned && arrow.hid && arrow.back, "the little map's arrow turns with the view and hides with the map at once (#130)", arrow);
+
+  // #129: walking with the left thumb while looking round with the right keeps you walking: no pinch.
+  if (touch) {
+    const pt = (id, x, y) => ({ id, x, y });
+    const L = { x: W * 0.25, y: H * 0.62 }, R = { x: W * 0.72, y: H * 0.45 };
+    const t = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await t('touchStart', [pt(1, L.x, L.y)]);
+    for (let i = 1; i <= 5; i++) await t('touchMove', [pt(1, L.x, L.y - 12 * i)]);
+    const v0 = await view();
+    await t('touchStart', [pt(1, L.x, L.y - 60), pt(2, R.x, R.y)]);
+    for (let i = 1; i <= 5; i++) await t('touchMove', [pt(1, L.x, L.y - 60), pt(2, R.x + 16 * i, R.y)]);
+    const both = await page.evaluate(() => { const sc = window.holdout.scene; return { pinch: sc.pinch, push: { ...sc.push }, yaw: sc.cam.yaw, dist: sc.cam.dist }; });
+    await t('touchEnd', []);
+    say(both.pinch === 0 && Math.hypot(both.push.x, both.push.y) > 0.1 && Math.abs(both.yaw - v0.yaw) > 0.1 && both.dist === v0.dist, 'walking with the left thumb while looking with the right keeps you walking, with no pinch (#129)', { v0, both });
+    await until(page, () => { const p = window.holdout.scene.push; return !p.x && !p.y; }, null, 3000);
+  }
+
   // Tap a tree: walk to it, its menu opens, fell it.
   const tapAt = (p) => (touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
   const findTree = () => page.evaluate(() => {
@@ -125,6 +182,16 @@ async function play(v) {
   await page.evaluate(() => window.holdout.scene.toggleInside());
   say(await until(page, () => !window.holdout.scene.inside), 'and come out again');
   await page.evaluate(() => { const g = window.holdout.game; g.s.structures = g.s.structures.filter((s) => s.id !== 9901); g.onStructures?.(); window.holdout.save(); });
+
+  // #131: leaving a run mid-job: the job's end never lands on the run that's gone.
+  const late = await page.evaluate(async () => {
+    const ui = window.holdout, sc = ui.scene; let ran = false;
+    sc.runAction({ id: 'wait', label: 'A test job', minutes: 30, disabled: false, run() { ran = true; } });
+    window.clearInterval(ui.hudTimer); ui.phaser.destroy(true);
+    await new Promise((r) => setTimeout(r, 1500));
+    return ran;
+  });
+  say(!late, "leaving a run in the middle of a job cancels the job's end (#131)");
 
   // The save is this game's own, and opens again.
   const keys = await page.evaluate(() => Object.keys(localStorage));
