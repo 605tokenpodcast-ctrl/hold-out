@@ -1,7 +1,9 @@
-// Makes src/art/sounds.bin: the recordings the game plays (U.S. National Park Service, public domain; see
-// CREDITS.md), cut and levelled as sounds.json says and packed as small mono MP3s. Needs ffmpeg.
+// Makes src/art/sounds.bin: the recordings the game plays (public domain and CC0; see CREDITS.md), cut and levelled as sounds.json says and packed as small mono MP3s. Needs ffmpeg.
 //
 //   node art/sounds.mjs <folder to keep the originals in>      (downloads any it doesn't have)
+//
+// The ones marked "by hand" it can't: BigSoundBank asks that no program fetch its sounds, so a person downloads
+// them (CREDITS.md has the page) and puts them in that folder.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
@@ -13,6 +15,7 @@ const run = (args, input) => execFileSync('ffmpeg', ['-hide_banner', '-loglevel'
 const heads = [], blobs = [];
 for (const c of clips) {
   const file = `${dir}/${from[c.from].split('/').pop()}`;
+  if (!existsSync(file) && from[c.from].startsWith('by hand/')) throw new Error(`Download ${file.split('/').pop()} by hand first: see CREDITS.md`);
   if (!existsSync(file)) execFileSync('curl', ['-sSfL', '-o', file, SITE + from[c.from]]);
   // Cut it out, a little early so the filters have settled, and take off the rumble (and hiss) round the sound.
   const early = Math.min(0.3, c.at), take = c.len + (c.loop ?? 0);

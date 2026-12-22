@@ -27,13 +27,14 @@ The people (`figure.bin`) and the animals (`beasts.bin`) are our own, sculpted i
 
 ## The recordings
 
-All from the U.S. National Park Service's [sound gallery](https://www.nps.gov/subjects/sound/gallery.htm) ("The files
+All but the footsteps are from the U.S. National Park Service's [sound gallery](https://www.nps.gov/subjects/sound/gallery.htm) ("The files
 are in the public domain and may be downloaded") and [Yellowstone sound library](https://www.nps.gov/yell/learn/photosmultimedia/soundlibrary.htm)
 ("in the public domain... may be downloaded and used without limitation; however, please credit the National Park Service
 where appropriate"). Taken December 2026, cut and levelled by `sounds.mjs` as `sounds.json` says, into `src/art/sounds.bin`.
 
 | Heard in the game | Recording | Credit |
 | --- | --- | --- |
+| footsteps in snow | [Steps in the snow 3](https://bigsoundbank.com/steps-in-the-snow-3-s3363.html), [CC0](https://bigsoundbank.com/licenses.html), downloaded by hand as `3363.wav` | Joseph Sardin, BigSoundBank.com |
 | wind, calm and storm | [yell-040201LowerGeyserBasinWindInTreesBinaural01011.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-soundscapes.htm) | NPS/Peter Comley |
 | rain | [nri-RainDEPO.mp3](https://www.nps.gov/subjects/sound/sounds-rain.htm) | NPS |
 | the campfire's crackle | [yell-YELLMapleFire20160814T12ms.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-fire.htm) | NPS/Jennifer Jerrett |
@@ -66,6 +67,6 @@ where appropriate"). Taken December 2026, cut and levelled by `sounds.mjs` as `s
 | rescue helicopter | [nri-HelicopterYOSE.mp3](https://www.nps.gov/subjects/sound/sounds-helicopter.htm) | NPS |
 | floatplane | [nri-PropellerGOGA.mp3](https://www.nps.gov/subjects/sound/sounds-propeller.htm) | NPS |
 
-Footsteps, saw, ice chipping, breathing and the other sounds not listed here are made in code (`../src/ui/sound.ts`).
+Footsteps off the snow, saw, ice chipping, breathing and the other sounds not listed here are made in code (`../src/ui/sound.ts`).
 
-The scripts here only need running again to change a picture or a sound. The game never fetches anything from Poly Haven or the Park Service.
+The scripts here only need running again to change a picture or a sound. The game never fetches anything from these sites.

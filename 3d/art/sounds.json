@@ -1,5 +1,6 @@
 {
   "from": {
+    "snow": "by hand/3363.wav",
     "wind": "legacy/mp3/imr/avElement/yell-040201LowerGeyserBasinWindInTreesBinaural01011.mp3",
     "rain": "legacy/mp3/nri/avElement/nri-RainDEPO.mp3",
     "fire": "legacy/mp3/imr/avElement/yell-YELLMapleFire20160814T12ms.mp3",
@@ -52,6 +53,16 @@
     { "name": "clack1", "from": "kindling", "at": 17.228, "len": 0.3, "hp": 80, "kbps": 64 },
     { "name": "clack2", "from": "kindling", "at": 28.242, "len": 0.3, "hp": 80, "kbps": 64 },
     { "name": "clack3", "from": "kindling", "at": 27.196, "len": 0.3, "hp": 80, "kbps": 64 },
+    { "name": "snow1", "from": "snow", "at": 2.92, "len": 0.32, "fade": 0.05, "hp": 120, "drive": 10 },
+    { "name": "snow2", "from": "snow", "at": 4.77, "len": 0.27, "fade": 0.05, "hp": 120, "drive": 10 },
+    { "name": "snow3", "from": "snow", "at": 5.64, "len": 0.31, "fade": 0.05, "hp": 120, "drive": 10 },
+    { "name": "snow4", "from": "snow", "at": 6.54, "len": 0.32, "fade": 0.05, "hp": 120, "drive": 10 },
+    { "name": "snow5", "from": "snow", "at": 8.46, "len": 0.25, "fade": 0.05, "hp": 120, "drive": 10 },
+    { "name": "snow6", "from": "snow", "at": 13.1, "len": 0.3, "fade": 0.05, "hp": 120, "drive": 10 },
+    { "name": "snow7", "from": "snow", "at": 18.56, "len": 0.33, "fade": 0.05, "hp": 120, "drive": 10 },
+    { "name": "snow8", "from": "snow", "at": 21.31, "len": 0.29, "fade": 0.05, "hp": 120, "drive": 10 },
+    { "name": "snow9", "from": "snow", "at": 24.92, "len": 0.35, "fade": 0.05, "hp": 120, "drive": 10 },
+    { "name": "snow10", "from": "snow", "at": 29.65, "len": 0.31, "fade": 0.05, "hp": 120, "drive": 10 },
     { "name": "loon1", "from": "loon", "at": 62.8, "len": 5.4, "fade": 0.5, "hp": 500, "kbps": 32 },
     { "name": "loon2", "from": "loon", "at": 74.4, "len": 5, "fade": 0.5, "hp": 500, "kbps": 32 },
     { "name": "loon3", "from": "loon", "at": 88.2, "len": 4.6, "fade": 0.5, "hp": 500, "kbps": 32 },

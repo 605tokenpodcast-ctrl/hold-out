@@ -1,10 +1,10 @@
 import { AMB_VOICE, CALL_VOICE, type Kit } from '../../src/ui/voices';
 import { sound, type Drone, type Sound } from '../../src/ui/sound';
-import type { FireMix } from '../../src/ui/sound-mix';
+import { LIMP_SOFT, type FireMix, type Surface } from '../../src/ui/sound-mix';
 import type { WorkSound } from '../../src/game/work-look';
 
 /**
- * Real recordings for the 3D game (U.S. National Park Service, public domain; ../art/CREDITS.md). The shared
+ * Real recordings for the 3D game (public domain and CC0; ../art/CREDITS.md). The shared
  * sound code decides what is heard, when, from where and how loud, for both games; here its made-up voices are
  * handed recordings to play instead. Anything without a recording, or before they have loaded, or in a browser
  * that can't read them, keeps the voice made in code.
@@ -21,13 +21,13 @@ export interface Inside {
   fire: FireMix; fireLevel: number; crackleTimer: number; engineOut: { out: GainNode; srcs: AudioScheduledSourceNode[] } | null;
   heard: { v: string; pan: number; gain: number }[];
   init(): void; claim(ms: number): boolean; mark(v: string): void; place(at: At | null, reach?: number, level?: number): AudioNode;
-  update: Sound['update']; silence(): void; work(kind: WorkSound, edge: number): void;
+  update: Sound['update']; silence(): void; work(kind: WorkSound, edge: number): void; step(surface: Surface, soft?: boolean, wet?: number): void;
   engine(kind: Ride, secs: number, leaving?: boolean): void; stopEngine(): void; drone(kind: Ride, label?: string): Drone | null;
   crackle(): void; boom(level: number): void; loon(at?: At | null): void; wolves(level: number, at?: At | null): void;
 }
 /** The shared Sound's own members this counts on. */
 export const FIELDS = ['fire', 'fireLevel', 'crackleTimer', 'engineOut', 'heard'] as const;
-export const METHODS = ['init', 'claim', 'mark', 'place', 'update', 'silence', 'work', 'engine', 'stopEngine', 'drone', 'crackle', 'boom', 'loon', 'wolves'] as const;
+export const METHODS = ['init', 'claim', 'mark', 'place', 'update', 'silence', 'work', 'step', 'engine', 'stopEngine', 'drone', 'crackle', 'boom', 'loon', 'wolves'] as const;
 
 const clips = new Map<string, Clip>();
 const pick = <T>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
@@ -91,6 +91,12 @@ const voice = (take: Take, made: Voice): Voice => (k, out, t) => {
 
 /** An outboard, a helicopter or a bush plane: each a loop, with how loud it is at its closest. */
 const RIDE: Record<Ride, number> = { boat: 0.4, heli: 0.47, plane: 0.7 };
+
+/** Snow underfoot: higher and brighter in hard cold, dull and heavy near the thaw. */
+const SNOW: Partial<Record<Surface, { gain: number; rate: number; top: number }>> = {
+  squeak: { gain: 0.075, rate: 1.16, top: 14000 }, snow: { gain: 0.085, rate: 1, top: 12000 }, slush: { gain: 0.1, rate: 0.82, top: 2600 },
+};
+const STEPS = Array.from({ length: 10 }, (_, i) => `snow${i + 1}`);
 
 let done = false;
 /** Hand the shared sound its recordings. Called once, before the first tap wakes the sound. */
@@ -158,6 +164,16 @@ export function useRecordings() {
     const dull = edge < 50 ? 1 - edge / 50 : 0, f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 12000 - 10500 * dull; f.connect(s.fx);
     if (kind === 'axe') play(ctx, pick(['axe1', 'axe2', 'axe3']), f, t, { gain: 0.27, rate: near(0.95 - 0.15 * dull) });
     else play(ctx, pick(['chop1', 'chop2', 'chop3', 'chop4']), f, t, { gain: 0.3, rate: near(1.05 - 0.15 * dull) });
+  };
+  let foot = -1;
+  s.step = (surface, soft = false, wet = 0) => {
+    const snow = SNOW[surface];
+    if (!snow || !ready()) return made.step(surface, soft, wet);
+    if (wet > 0) made.step(surface, soft, wet); // soaked boots squelch as well
+    if (!s.claim(350)) return;
+    const ctx = s.ctx!, f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = snow.top; f.connect(s.fx);
+    foot = (foot + 1 + Math.floor(Math.random() * (STEPS.length - 1))) % STEPS.length; // never the same one twice running
+    play(ctx, STEPS[foot], f, ctx.currentTime + (soft ? 0.06 : 0), { gain: snow.gain * (0.85 + Math.random() * 0.3) * (soft ? LIMP_SOFT : 1), rate: near(snow.rate) });
   };
   s.loon = (at = null) => {
     if (!ready()) return made.loon(at);
