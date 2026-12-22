@@ -24,6 +24,7 @@ import { Creature, beastsReady } from './beasts';
 import { toolShape } from './figure';
 import { Flame, type Puffs } from './fx';
 import type { Land } from './land';
+import type { Patch } from './contact';
 import { PotUse, fireSteam, sootOf, sootyPot } from './pot';
 import { rock, rockMat, scan, scanMat, type Scan } from './scans';
 import type { Plants } from './plants';
@@ -33,7 +34,8 @@ type V = [number, number, number];
 /** Something a tap can land on: an upright capsule. */
 export interface Target { kind: TapKind; id: number; at: { x: number; y: number }; x: number; y0: number; y1: number; z: number; r: number }
 /** Something you can't walk through: a circle on the ground (metres). */
-export interface Solid { x: number; z: number; r: number }
+/** `open`: it stands on legs, with daylight under it. */
+export interface Solid { x: number; z: number; r: number; open?: boolean }
 export interface Glow { x: number; y: number; z: number; color: number; power: number; reach: number; flicker: number }
 
 /** A fire on the floor of the A-frame or cabin over it: drawn inside, not on the ground out here. */
@@ -101,6 +103,8 @@ export class Camp {
   readonly group = new THREE.Group();
   targets: Target[] = [];
   solids: Solid[] = [];
+  /** Goes up each time the camp is built again. */
+  built = 0;
   fires: Fire[] = [];
   readonly mats: CampMats;
   private dirs = new Map<number, number>();
@@ -119,6 +123,9 @@ export class Camp {
 
   constructor(private g: Game, private land: Land, private plants: Plants, tex: Textures) { this.mats = new CampMats(tex); }
 
+  /** The shade where what you've built meets the ground (#168); a fire lights its own. */
+  *footing(): Iterable<Patch> { for (const c of this.solids) if (!this.fires.some((f) => Math.hypot(f.at.x - c.x, f.at.z - c.z) < 0.5)) yield { x: c.x, z: c.z, long: c.r * 1.5 + 0.2, wide: c.r * 1.5 + 0.2, turn: 0, dark: c.open ? 0.22 : 0.55 }; }
+
   /** What the camp looks like, so it's only built again when something shows differently. */
   look(): string {
     const g = this.g, s = g.s, cover = snowCover(g.season), load = this.rackNow(), home = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, () => false).home;
@@ -130,7 +137,7 @@ export class Camp {
   refresh(force = false): boolean {
     const k = this.look();
     if (k === this.key && !force) return false;
-    this.key = k; this.build();
+    this.key = k; this.build(); this.built++;
     return true;
   }
   rackNow() { const inv = this.g.s.inv; return rackLoad(inv.fish_dried ?? 0, inv.meat_dried ?? 0, this.smoking); }
@@ -207,8 +214,8 @@ export class Camp {
       let h = 0.6, r = 0.5;
       if (!st.built) { for (let i = 0; i < 5; i++) b.log(M.bark, [-0.5 + i * 0.22, 0.05 + (i % 2) * 0.07, -0.45], [-0.45 + i * 0.2, 0.05 + (i % 2) * 0.07, 0.5], 0.05, WOOD); }
       else switch (st.type) {
-        case 'rack': rack(b, M, this.rackNow()); h = 1.5; r = 0.75; this.solids.push({ x: cx, z: cz, r: 0.6 }); break;
-        case 'cache': cache(b, M); h = 3.3; r = 0.9; this.solids.push({ x: cx, z: cz, r: 0.85 }); break;
+        case 'rack': rack(b, M, this.rackNow()); h = 1.5; r = 0.75; this.solids.push({ x: cx, z: cz, r: 0.6, open: true }); break;
+        case 'cache': cache(b, M); h = 3.3; r = 0.9; this.solids.push({ x: cx, z: cz, r: 0.85, open: true }); break;
         case 'cairn': cairn(b, M, cover, st.id); h = 1.15; r = 0.45; this.solids.push({ x: cx, z: cz, r: 0.38 }); break; // #145
         case 'snare': snare(b, M, st); h = 0.7; r = 0.4; break;
         case 'tipup': tipup(b, M, g.tipupFlag(st)); h = 0.8; r = 0.45; break;

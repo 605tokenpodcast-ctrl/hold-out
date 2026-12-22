@@ -33,7 +33,20 @@ export const U = {
   mist: { value: 0 },
   /** 1 while the cutaway is on (off for baked pictures and inside). */
   cut: { value: 1 },
+  /** 1 when the screen is drawn with four samples a pixel, so things can thin out smoothly (set by the host); 0 thins them out in dots. */
+  soft: { value: 0 },
 };
+
+/**
+ * Materials with no holes in their picture that still thin out as they fade (#169). three.js cuts holes in the shadow
+ * of anything set to thin out, and here that spoiled the leaves' shadows too, so host.ts sets these plain for the shadow pass.
+ */
+export const WHOLE = new Set<THREE.Material>();
+/** Runs `draw` with those set plain, and puts them back. */
+export function plainly(draw: () => void) {
+  for (const m of WHOLE) m.alphaToCoverage = false;
+  try { draw(); } finally { for (const m of WHOLE) m.alphaToCoverage = true; }
+}
 
 /**
  * The cutaway (metres): things fade out (dithered) between these distances from the line from the eye to the
@@ -83,9 +96,10 @@ export interface Patch {
 }
 
 export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
+  if (p.cut) { mat.alphaToCoverage = true; if (!mat.alphaTest) { WHOLE.add(mat); mat.addEventListener('dispose', () => WHOLE.delete(mat)); } }
   mat.customProgramCacheKey = () => p.key + (p.sway ?? 0) + (p.fade ?? '');
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uSkyC: U.sky, uHaze: U.haze, uMist: U.mist }, p.uniforms);
+    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uSkyC: U.sky, uHaze: U.haze, uMist: U.mist }, p.uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform vec3 uMe;' + (p.vpars ?? ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -112,22 +126,26 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform float uCut; uniform vec3 uSunD, uSunC, uGlow, uSkyC; uniform float uGlowK, uHaze, uMist;
+        varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform float uCut, uSoft; uniform vec3 uSunD, uSunC, uGlow, uSkyC; uniform float uGlowK, uHaze, uMist;
         float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
         float dither(vec2 p) { return fract(52.9829189 * fract(dot(floor(p), vec2(0.06711056, 0.00583715)))); }
         ${p.pars ?? ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
-        ${p.cut ? `if (uCut > 0.5) {
+        ${p.cut ? `float keep = 1.0; if (uCut > 0.5) {
           vec3 ab = uMe - uEye; float L = length(ab); float t = clamp(dot(vWP - uEye, ab) / (L * L), 0.0, 1.0);
           float d = distance(vWP, uEye + ab * t);
           float open = t < 0.985 ? 1.0 - smoothstep(${(p.wide ? CUT.wide : CUT.wood).path[0].toFixed(2)}, ${(p.wide ? CUT.wide : CUT.wood).path[1].toFixed(2)}, d) : 0.0;
           open = max(open, 1.0 - smoothstep(${(p.wide ? CUT.wide : CUT.wood).eye[0].toFixed(2)}, ${(p.wide ? CUT.wide : CUT.wood).eye[1].toFixed(2)}, distance(vWP, uEye)));
-          if (open > dither(gl_FragCoord.xy)) discard;
+          keep = 1.0 - open;
           ${p.wide ? `// A card seen nearly edge-on smears into a solid blade: it goes too.
           vec3 across = cross(dFdx(vWP), dFdy(vWP));
-          if (abs(dot(normalize(across), normalize(uEye - vWP))) < 0.08 + 0.14 * dither(gl_FragCoord.yx)) discard;` : ''}
+          keep *= smoothstep(0.05, 0.25, abs(dot(normalize(across), normalize(uEye - vWP))));` : ''}
+          if (keep < 0.06 || uSoft < 0.5 && keep < dither(gl_FragCoord.xy)) discard;
         }` : ''}`)
+      // #169: thinned out by how many of a pixel's four samples it covers, so it fades instead of breaking into dots. The noise only smooths the steps between.
+      .replace('#include <alphatest_fragment>', `${mat.alphaTest ? '#include <alphatest_fragment>' : p.cut ? 'diffuseColor.a = 1.0;' : '#include <alphatest_fragment>'}
+        ${p.cut ? 'if (uSoft > 0.5 && keep < 0.99) diffuseColor.a *= keep + (dither(gl_FragCoord.xy) - 0.5) * 0.25;' : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${p.snow ? `if (uSnow > 0.25 || uRime > 0.0) {
           float up = smoothstep(${(p.lie?.[0] ?? 0.15).toFixed(2)}, ${(p.lie?.[1] ?? 0.75).toFixed(2)}, normalize(vWN).y + (vnoise(vWP.xz * 2.3 + vWP.y) - 0.5) * 0.5);

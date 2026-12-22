@@ -13,6 +13,7 @@ import { HABITAT, isWet, spotFor, type CritterKind } from '../../src/game/critte
 import { jaySpots, robbers } from '../../src/game/camp-birds';
 import { BEAR_CAMP, BEAR_CLOSER, BEAR_DARK, bearHold, bearNight, bearSpot, bearWait, nightOf } from '../../src/game/bear-look';
 import { Creature, beastsReady, loadBeasts } from './beasts';
+import type { Patch } from './contact';
 import { S, clamp, ease, mix } from './kit';
 
 /** Seconds each takes to come into view, and to go. */
@@ -23,6 +24,9 @@ const RUN: Record<CritterKind, number> = { moose: 4, fox: 5, hare: 3, loon: 0, o
 /** How fast each goes off (tiles a second), and how quickly it gets there. */
 const BOLT: Partial<Record<CritterKind, { v: number; up: number }>> = { moose: { v: 2.1, up: 0.8 }, fox: { v: 3.7, up: 3.2 }, hare: { v: 3.4, up: 5 } };
 /** What each does while it stands about: how long, the turn of its head (from where you are), its nose up and its neck down. */
+/** Half the length and width of the shade under each (metres). */
+const SPAN: Partial<Record<CritterKind, [number, number]>> = { moose: [1.75, 0.8], fox: [0.55, 0.26], hare: [0.3, 0.2], otter: [0.6, 0.26] };
+
 interface Doing { for: number; yaw: number; nod: number; down: number }
 const ABOUT: Partial<Record<CritterKind, Doing[]>> = {
   moose: [{ for: 4.5, yaw: 1, nod: 0, down: 0 }, { for: 6, yaw: 0, nod: 0, down: 0.95 }, { for: 3, yaw: -0.5, nod: 0.25, down: 0 }, { for: 3.5, yaw: 0.2, nod: 0, down: 0.35 }],
@@ -69,6 +73,13 @@ export class Animals {
   }
   /** Where the live sightings stand, for a tap or a check. */
   seen() { return this.list.map((a) => ({ kind: a.kind, x: a.x, y: a.y, phase: a.phase })); }
+
+  /** The shade each one throws straight down (#168). */
+  *footing(): Iterable<Patch> {
+    for (const a of this.list) { const span = SPAN[a.kind]; if (!span) continue; const [long, wide] = span, p = a.m.root.position; yield { x: p.x, z: p.z, long, wide, turn: a.yaw, dark: 0.55 * a.m.look.show.value, up: p.y - this.at.floor(a.x, a.y) }; }
+    const b = this.bear;
+    if (b) yield { x: b.m.root.position.x, z: b.m.root.position.z, long: 1.35, wide: 0.75, turn: b.m.root.rotation.y, dark: 0.6 * b.m.look.show.value };
+  }
 
   private sightings() {
     const s = this.g.s, sg = s.sighting, live = sg && s.minute < sg.until && sg.kind !== 'aurora' ? sg : null, key = live ? `${live.kind}@${live.until}` : '';

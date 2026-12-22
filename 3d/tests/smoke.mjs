@@ -217,7 +217,11 @@ async function play(v) {
     if (say(menu?.some((l) => /^Fell/.test(l)), 'tapping it walks you over and opens its menu', menu ?? await page.evaluate(() => ({ goal: window.holdout.scene.goal, log: document.querySelector('#log')?.textContent.slice(-150) })))) {
       await page.evaluate(() => [...document.querySelectorAll('#panel .mi')].find((m) => /^Fell/.test(m.querySelector('.l').textContent)).click());
       await page.waitForTimeout(700); await page.screenshot({ path: `${OUT}${v.name}-fell.png` });
-      say(await until(page, (id) => { const g = window.holdout.game; return !window.holdout.scene.isBusy() && g.amountOf(g.world.objects.find((o) => o.id === id)) <= 0; }, tree.id), 'felling it leaves a stump');
+      // If it ever fails again, say which trees did come down and how the one it watched stands.
+      say(await until(page, (id) => { const g = window.holdout.game; return !window.holdout.scene.isBusy() && g.amountOf(g.world.objects.find((o) => o.id === id)) <= 0; }, tree.id), 'felling it leaves a stump', await page.evaluate((id) => {
+        const { game: g, scene: s } = window.holdout, trees = g.world.objects.filter((o) => ['spruce', 'birch', 'snag'].includes(o.type));
+        return { watched: id, left: g.amountOf(trees.find((o) => o.id === id)), felled: g.s.stats?.treesFelled, down: trees.filter((o) => g.amountOf(o) <= 0).map((o) => o.id), busy: s.isBusy() };
+      }, tree.id));
     }
     await page.evaluate(() => document.querySelector('#panel .px')?.click());
   }
