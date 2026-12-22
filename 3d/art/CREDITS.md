@@ -1,4 +1,6 @@
-# Where the photos and scans come from
+# Where the photos, scans and recordings come from
+
+## Photos and scans
 
 All from [Poly Haven](https://polyhaven.com), all [CC0](https://polyhaven.com/license): free for any use, no credit
 required. Taken December 2026 at 1k size (the grass at 2k).
@@ -23,4 +25,47 @@ required. Taken December 2026 at 1k size (the grass at 2k).
 
 The people (`figure.bin`) and the animals (`beasts.bin`) are our own, sculpted in code by `figure.py` and `beasts.py`.
 
-The scripts here only need running again to change a picture. The game never fetches anything from Poly Haven.
+## The recordings
+
+All from the U.S. National Park Service's [sound gallery](https://www.nps.gov/subjects/sound/gallery.htm) ("The files
+are in the public domain and may be downloaded") and [Yellowstone sound library](https://www.nps.gov/yell/learn/photosmultimedia/soundlibrary.htm)
+("in the public domain... may be downloaded and used without limitation; however, please credit the National Park Service
+where appropriate"). Taken December 2026, cut and levelled by `sounds.mjs` as `sounds.json` says, into `src/art/sounds.bin`.
+
+| Heard in the game | Recording | Credit |
+| --- | --- | --- |
+| wind, calm and storm | [yell-040201LowerGeyserBasinWindInTreesBinaural01011.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-soundscapes.htm) | NPS/Peter Comley |
+| rain | [nri-RainDEPO.mp3](https://www.nps.gov/subjects/sound/sounds-rain.htm) | NPS |
+| the campfire's crackle | [yell-YELLMapleFire20160814T12ms.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-fire.htm) | NPS/Jennifer Jerrett |
+| the campfire's roar | [yell-YELLMapleFire20160814T08ms.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-fire.htm) | NPS/Jennifer Jerrett |
+| pops from the fire | [yell-YELLPealeCabinWoodstove20160914T15ms.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-soundscapes.htm) | NPS & MSU Acoustic Atlas |
+| the axe | [yell-YELLSplitLogs20160913T002.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-soundscapes.htm) | NPS & MSU Acoustic Atlas/Jennifer Jerrett |
+| the hatchet, building, a log going on, trees popping in the cold | [yell-YELLChopKindling20160913T0011.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-soundscapes.htm) | NPS & MSU Acoustic Atlas/Jennifer Jerrett |
+| loons | [yell-YELLCOLO20160913T18ms.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-commonloon.htm) | NPS & MSU Acoustic Atlas/Jennifer Jerrett |
+| the pack | [yell-YELLWolves20160111T20ms2.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-wolves.htm) | NPS & MSU Acoustic Atlas/Jennifer Jerrett |
+| a lone wolf | [nri-WolfDENA.mp3](https://www.nps.gov/subjects/sound/sounds-wolf.htm) | NPS |
+| yips at a kill (coyotes) | [yell-YELLCoyotes150315.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-coyote.htm) | NPS & MSU Acoustic Atlas/Jennifer Jerrett |
+| fox | [yell-YELLMJ23200837redfox.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-redfox.htm) | NPS/Shan Burson |
+| owl | [nri-SpottedOwlYOSE.mp3](https://www.nps.gov/subjects/sound/sounds-spotted-owl.htm) | NPS |
+| eagle | [nri-BaldEagleYELL.mp3](https://www.nps.gov/subjects/sound/sounds-bald-eagle.htm) | NPS |
+| otter | [99323aab-cdd5-432a-bd33-08e8826b41de.mp3](https://www.nps.gov/subjects/sound/sounds-otter.htm) | NPS/Canyonlands National Park |
+| something heavy round camp, and the wolverine's growl (a grizzly) | [yell-YELLGrizzlyBearVocalizations20160520Android1.mp3](https://www.nps.gov/yell/learn/photosmultimedia/grizzlysounds.htm) | NPS/Dan Bergum |
+| ravens | [yell-RavenBlackSandBasin.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-raven.htm) | NPS/David Restivo |
+| geese going south | [yell-YELLCAGE20160914T04ms.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-canadagoose.htm) | NPS & MSU Acoustic Atlas/Jennifer Jerrett |
+| red squirrel | [yell-YELLSGYredsquirrel2004320.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-redsquirrel.htm) | NPS/Shan Burson |
+| jays (a Steller's jay) | [nri-StellerJay2.mp3](https://www.nps.gov/subjects/sound/sounds-stellers-jay.htm) | NPS |
+| grouse drumming | [yell-RuffedGrouse.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-ruffedgrouse.htm) | NPS & MSU Acoustic Atlas/Jennifer Jerrett |
+| ptarmigan | [nri-PtarmaginDENA.mp3](https://www.nps.gov/subjects/sound/sounds-ptarmigan.htm) | NPS |
+| gulls | [588a7add-3839-4eb9-86f1-66cfd867224a.mp3](https://www.nps.gov/subjects/sound/sounds-western-gull.htm) | NPS (no name given) |
+| woodpecker (a flicker) | [nri-NorthernFlickerYOSE.mp3](https://www.nps.gov/subjects/sound/sounds-northern-flicker.htm) | NPS |
+| songbirds | [nri-HermitThrushYOSE.mp3](https://www.nps.gov/subjects/sound/sounds-hermit-thrush.htm) | NPS |
+| songbirds | [yell-YELLSavannahSparrow20150617T22.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-savannahsparrow.htm) | NPS & MSU Acoustic Atlas/Jennifer Jerrett |
+| chickadee | [yell-YELLDawnChorus.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-dawnchorus.htm) | NPS/Jennifer Jerrett |
+| the lake ice booming | [yell-YellowstoneLakeSings.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-singinglake.htm) | NPS/Jennifer Jerrett |
+| rescue boat | [nri-BoatNOCA.mp3](https://www.nps.gov/subjects/sound/sounds-motorboat.htm) | NPS |
+| rescue helicopter | [nri-HelicopterYOSE.mp3](https://www.nps.gov/subjects/sound/sounds-helicopter.htm) | NPS |
+| floatplane | [nri-PropellerGOGA.mp3](https://www.nps.gov/subjects/sound/sounds-propeller.htm) | NPS |
+
+Footsteps, saw, ice chipping, breathing and the other sounds not listed here are made in code (`../src/ui/sound.ts`).
+
+The scripts here only need running again to change a picture or a sound. The game never fetches anything from Poly Haven or the Park Service.
