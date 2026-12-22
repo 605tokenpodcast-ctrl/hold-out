@@ -44,6 +44,8 @@ export function scanMat(tex: Textures, key: string, fade?: [number, number]): TH
   return tex.scans && things.size ? patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.scans }), { key: `scan-${key}`, snow: key !== 'in', cut: true, fade }) : null;
 }
 
+/** How many scanned rocks there are, and how high each stands for its width. */
+export const ROCK_HIGH = ROCKS.map(({ p }) => { let hi = 0; for (let i = 1; i < p.length; i += 3) hi = Math.max(hi, p[i]); return hi / 500; });
 /** One of the scanned rocks, a metre across. */
 export function rock(i: number): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry(), { p, i: ix } = ROCKS[i];

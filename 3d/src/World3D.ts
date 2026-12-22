@@ -22,7 +22,7 @@ import { conditionMix, squelch, surfaceAt } from '../../src/ui/sound-mix';
 import { groundLookFor } from '../../src/game/art/ground';
 import { hasInterior } from '../../src/game/interior-kinds';
 import { mossClump, mossShowing } from '../../src/game/art/moss';
-import { POSE_FRAMES, workFor, type Work } from '../../src/game/work-look';
+import { POSE_FRAMES, type Work } from '../../src/game/work-look';
 import { printKind } from '../../src/game/trail';
 import { sound, type Drone } from '../../src/ui/sound';
 import { SIGHT_CALL } from '../../src/ui/ambience';
@@ -44,7 +44,8 @@ import { Camp } from './camp';
 import { Animals, facing } from './animals';
 import { FUR } from './beasts';
 import { Person, strideRate, type PersonState } from './people';
-import { Marks, Puffs } from './fx';
+import { Marks, PUFF, Puffs } from './fx';
+import { handWork } from './handwork';
 import { RideShow, lookOver } from './rides';
 import { Room } from './room';
 import { Tracks } from './tracks';
@@ -524,10 +525,10 @@ export default class World3D implements World {
     const g = this.g, real = a.id === 'sleep' ? 2600 : clamp(a.minutes * 22, 500, 3200);
     this.ui.showProgress(a.label, a.minutes, real);
     if (a.id === 'sleep') { this.cam.fadeTo = 0; this.lying = true; }
-    const w = workFor(a.id, a.tool), at = a.target ? this.workSpot(a) : null, tree = w?.fall && a.target ? (g.objIndex.get(g.idx(a.target.x, a.target.y)) ?? []).find((o) => isTree(o.type) && g.amountOf(o) > 0) : undefined;
+    const { work: w, tool } = handWork(a.id, a.tool, (k) => g.has(k)), at = a.target ? this.workSpot(a) : null, tree = w?.fall && a.target ? (g.objIndex.get(g.idx(a.target.x, a.target.y)) ?? []).find((o) => isTree(o.type) && g.amountOf(o) > 0) : undefined;
     if (a.id === 'smoke') { const n = (k: string) => g.count(k); this.camp.smoking = { fish: n('fish_raw') + n('fish_cooked'), meat: n('meat_raw') + n('meat_cooked') }; this.camp.refresh(); }
     if (steams(a.id)) { if (this.room) this.room.steaming = true; else this.camp.steaming = true; }
-    this.work = w ? { w, t0: performance.now(), last: -1, edge: g.s.gear.edge, tool: a.tool, at } : null;
+    this.work = w ? { w, t0: performance.now(), last: -1, edge: g.s.gear.edge, tool, at } : null;
     this.later(real, () => {
       this.work = null; this.camp.smoking = null; this.camp.steaming = false; if (this.room) this.room.steaming = false; this.lying = false;
       const had = tree ? g.amountOf(tree) : 0;
@@ -808,7 +809,7 @@ export default class World3D implements World {
     if (gap !== null && this.breathIn <= 0 && !this.room) {
       this.breathIn = gap * (0.85 + Math.random() * 0.3);
       const b = breathLook(air), fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), c = mix(0.93, 0.3, this.sky.dark);
-      for (let i = 0; i < 3; i++) this.puffs.add(this.me.x + fx * 0.2, this.me.y + 1.6, this.me.z + fz * 0.2, fx * (0.5 + Math.random() * 0.3) - breathDrift(windHere(g.climate.weather, this.exposure())) * 0.02, 0.12 + Math.random() * 0.1, fz * (0.5 + Math.random() * 0.3), b.life, 0.08, 0.3 + b.size * 0.035, b.alpha * 0.4, [c, c, c * 1.03]);
+      for (let i = 0; i < 3; i++) this.puffs.add(this.me.x + fx * 0.2, this.me.y + 1.6, this.me.z + fz * 0.2, fx * (0.5 + Math.random() * 0.3) - breathDrift(windHere(g.climate.weather, this.exposure())) * 0.02, 0.12 + Math.random() * 0.1, fz * (0.5 + Math.random() * 0.3), b.life, 0.08, 0.3 + b.size * 0.035, b.alpha * 0.6, [c, c, c * 1.03], 0, PUFF.wisp);
     }
   }
 

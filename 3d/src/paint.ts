@@ -1,6 +1,6 @@
 /** The textures: photos where there are any (photos.ts), the rest painted in code when the game starts, along with any photo that didn't arrive. */
 import * as THREE from 'three';
-import { rand } from './kit';
+import { clamp, rand } from './kit';
 import { photo, type Photo } from './photos';
 
 type C = CanvasRenderingContext2D;
@@ -222,11 +222,24 @@ export function makeTextures() {
   // Fractures (r) and bubbles (g) in the ice; the height of wind-blown drifts (r) and the snow's grain (a) (../art/sky.py). Without the pictures: plain.
   const flat = (...v: number[]) => () => { const t = new THREE.DataTexture(new Uint8Array(v), 1, 1); t.needsUpdate = true; return t; };
   const ice = tile(shot('ice', flat(0, 0, 0, 255), THREE.NoColorSpace)), snow = tile(shot('snow', flat(150, 150, 150, 128), THREE.NoColorSpace));
-  const puff = canvas(64, 64, (c) => {
-    const g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
-    g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(0.4, 'rgba(255,255,255,0.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-    c.fillStyle = g; c.fillRect(0, 0, 64, 64);
+  // Four puffs in one picture (PUFF in fx.ts): a soft dot, thin wisps, and two billows. Alpha is how thick it is, red how lit.
+  const puff = canvas(256, 256, (c) => {
+    const im = c.createImageData(256, 256), r = rand(71), G = Float32Array.from({ length: 4096 }, r), g = (x: number, y: number) => G[(y & 63) * 64 + (x & 63)];
+    const noise = (x: number, y: number) => { const i = Math.floor(x), j = Math.floor(y), s = (f: number) => f * f * (3 - 2 * f), u = s(x - i), v = s(y - j); return (g(i, j) * (1 - u) + g(i + 1, j) * u) * (1 - v) + (g(i, j + 1) * (1 - u) + g(i + 1, j + 1) * u) * v; };
+    const thick = (k: number, x: number, y: number) => {
+      const d = Math.hypot(x, y) * 2, o = k * 17 + 3, edge = Math.max(0, 1 - d * d);
+      if (k === 1) { const w = noise(x * 5 + o, y * 5) - 0.5, v = noise((x + w * 0.35) * 13 + o, (y + w * 0.2) * 4.5); return edge * edge * (0.45 + 0.7 * v * v * (3 - 2 * v)); }
+      const wx = noise(x * 4 + o, y * 4) - 0.5, wy = noise(x * 4, y * 4 + o) - 0.5; let n = 0, a = 0.5, f = 4.5; for (let q = 0; q < 4; q++) { n += a * Math.abs(noise((x + wx * 0.3) * f + o, (y + wy * 0.3) * f) * 2 - 1); a *= 0.5; f *= 2.1; }
+      return Math.pow(edge, 1.2) * clamp(1.1 - 1.15 * n); // rounded heads with sharp folds between them
+    };
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+      const k = (x >> 7) + (y >> 7) * 2, u = ((x & 127) + 0.5) / 128 - 0.5, v = ((y & 127) + 0.5) / 128 - 0.5, i = (y * 256 + x) * 4, d = Math.hypot(u, v) * 2;
+      const a = k ? thick(k, u, v) : d < 0.4 ? 0.9 - d * 1.125 : 0.45 * Math.max(0, 1 - (d - 0.4) / 0.6);
+      im.data[i] = im.data[i + 1] = im.data[i + 2] = k ? 255 * clamp(0.5 + 1.8 * (a - thick(k, u + 0.02, v - 0.05))) : 255; im.data[i + 3] = 255 * clamp(a);
+    }
+    c.putImageData(im, 0, 0);
   });
+  puff.colorSpace = THREE.NoColorSpace;
   const print = (draw: (c: C) => void) => canvas(64, 64, (c) => { c.fillStyle = '#fff'; draw(c); });
   const oval = (c: C, x: number, y: number, rx: number, ry: number, a = 0) => { c.beginPath(); c.ellipse(x, y, rx, ry, a, 0, 7); c.fill(); };
   const prints = {
