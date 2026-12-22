@@ -108,7 +108,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   if (p.cut) { mat.alphaToCoverage = true; if (!mat.alphaTest) { WHOLE.add(mat); mat.addEventListener('dispose', () => WHOLE.delete(mat)); } }
   mat.customProgramCacheKey = () => p.key + (p.sway ?? 0) + (p.fade ?? '');
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uSkyC: U.sky, uHaze: U.haze, uMist: U.mist, uDamp: U.damp, uShine: U.shine }, p.uniforms);
+    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uSkyC: U.sky, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine }, p.uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform vec3 uMe;' + (p.vpars ?? ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -135,7 +135,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform float uCut, uSoft; uniform vec3 uSunD, uSunC, uGlow, uSkyC; uniform float uGlowK, uHaze, uMist, uDamp, uShine; float gGloss = 0.0, gGrain = 0.0, gMetal = 0.0;
+        varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform float uCut, uSoft; uniform vec3 uSunD, uSunC, uGlow, uSkyC; uniform float uGlowK, uHaze, uMist, uRained, uSheen; float gGloss = 0.0, gGrain = 0.0, gMetal = 0.0;
         float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
         float dither(vec2 p) { return fract(52.9829189 * fract(dot(floor(p), vec2(0.06711056, 0.00583715)))); }
@@ -162,16 +162,16 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * ${(0.55 * (p.hold ?? 1)).toFixed(3)});
         }` : ''}
         ${p.color ?? ''}
-        ${p.through ? 'diffuseColor.rgb *= 1.0 - 0.25 * uDamp;' : ''}
+        ${p.through ? 'diffuseColor.rgb *= 1.0 - 0.25 * uRained;' : ''}
         ${p.shine ? `{
           ${p.shine.grain ? 'gGrain = dot(diffuseColor.rgb, vec3(0.33)); gGrain = gGrain / (gGrain + 0.12);' : ''}
           ${p.shine.gloss ? `gGloss = clamp(${p.shine.gloss}, 0.0, 1.0);` : ''} ${p.shine.metal ? `gMetal = ${p.shine.metal};` : ''}
           ${p.shine.wet ? `// Rain darkens it and fills its pores, most on the faces it falls on.
-          float damp = uDamp * ${p.shine.wet.toFixed(2)} * smoothstep(-0.5, 0.4, normalize(vWN).y) * smoothstep(0.55, 0.3, uSnow);
+          float damp = uRained * ${p.shine.wet.toFixed(2)} * smoothstep(-0.5, 0.4, normalize(vWN).y) * smoothstep(0.55, 0.3, uSnow);
           diffuseColor.rgb *= 1.0 - 0.55 * damp; gGloss = max(gGloss, damp * 0.75);` : ''}
         }` : ''}`);
     if (p.shine?.grain) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      if (uShine > 0.5) {
+      if (uSheen > 0.5) {
         vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
         float deep = ${p.shine.grain.toFixed(4)} * (1.0 - smoothstep(3.0, 9.0, length(vViewPosition))) * faceDirection;
         normal = normalize(abs(det) * normal - sign(det) * deep * (dFdx(gGrain) * r1 + dFdy(gGrain) * r2));
@@ -182,7 +182,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
     if (p.bump) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${p.bump}`);
     const lit = [
       // The sky at a slant, and the sun if it's not in the shade: tight on what's smooth, wide and faint on what's rough.
-      p.shine ? `if (uShine > 0.5 && gGloss > 0.02) {
+      p.shine ? `if (uSheen > 0.5 && gGloss > 0.02) {
         vec3 to = normalize(uEye - vWP), n = normalize((vec4(normal, 0.0) * viewMatrix).xyz); float f = 1.0 - max(0.0, dot(n, to)); f *= f; f *= f;
         float up = smoothstep(-0.25, 0.5, reflect(-to, n).y), sunny = smoothstep(0.0, 0.06, dot(reflectedLight.directDiffuse, vec3(0.33)));
         vec3 gleam = uSkyC * up * (mix(0.015, 0.5, gMetal) + 0.3 * f) + uSunC * sunny * gGloss * pow(max(0.0, dot(n, normalize(to + uSunD))), mix(10.0, 90.0, gGloss)) + reflectedLight.directDiffuse * gMetal * 0.6;

@@ -249,8 +249,8 @@ export class Land {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7, 0.75, 0.8), uRime * 0.35 * (1.0 - cover));
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.50, 0.53, 0.56), gShade * (1.0 - 0.35 * cover));
         // #170: rain darkens the open ground and stands in its low spots.
-        diffuseColor.rgb *= 1.0 - 0.4 * uDamp * (1.0 - cover) * (1.0 - wet);
-        gWet = max(gWet, uDamp * (0.25 + 0.6 * smoothstep(0.55, 0.3, g2)) * smoothstep(-0.05, 0.05, vWP.y));
+        diffuseColor.rgb *= 1.0 - 0.4 * uRained * (1.0 - cover) * (1.0 - wet);
+        gWet = max(gWet, uRained * (0.25 + 0.6 * smoothstep(0.55, 0.3, g2)) * smoothstep(-0.05, 0.05, vWP.y));
         gCover = cover; gWet *= 1.0 - cover;
         gH = mix(gH, fluff, cover); gK = (1.0 - smoothstep(7.0, 26.0, dist)) * mix(0.022, 0.03, cover);
       }`,
