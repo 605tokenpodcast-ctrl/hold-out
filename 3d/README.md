@@ -25,4 +25,8 @@ speed on, and both hands follow whatever handle a pose holds out.
 Animals are sculpted the same way by `art/beasts.py` into `src/art/beasts.bin`. `beasts.ts` gives them fur (a few thin
 layers, fewer at each pace step) and gaits that follow the distance covered; `animals.ts` decides what each one does.
 
+Sounds are the shared code's (`../src/ui/sound.ts`), which decides what is heard, when and from where. `recordings.ts` gives
+many of its voices real recordings (`src/art/sounds.bin`, made by `art/sounds.mjs`), loaded when the sound first starts;
+the rest, and all of them if the recordings don't load, are made in code.
+
 A rules change in `../src/sim` reaches both games. A new structure, animal or work pose there needs a model here.
