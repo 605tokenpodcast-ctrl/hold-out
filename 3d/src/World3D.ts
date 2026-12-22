@@ -49,6 +49,7 @@ import { RideShow, lookOver } from './rides';
 import { Room } from './room';
 import { Tracks } from './tracks';
 import { Contact, type Patch } from './contact';
+import { Glow } from './glow';
 import { Mess } from './mess';
 import { steams } from './pot';
 import { cam as look3d } from './view3d';
@@ -68,7 +69,7 @@ export default class World3D implements World {
   private renderer!: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(58, 1, 0.12, 1200);
-  private tex!: Textures; land!: Land; plants!: Plants; sky!: Sky; camp!: Camp; animals!: Animals; tracks!: Tracks; private mess!: Mess; private contact!: Contact;
+  private tex!: Textures; land!: Land; plants!: Plants; sky!: Sky; camp!: Camp; animals!: Animals; tracks!: Tracks; private mess!: Mess; private contact!: Contact; private glow = new Glow();
   private marks!: Marks; private puffs!: Puffs; private sparks!: Puffs;
   private you!: Person;
   private rides!: RideShow; private high!: RideShow;
@@ -199,7 +200,7 @@ export default class World3D implements World {
     this.visitDrone?.stop(); this.decoy?.drone?.stop();
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
     this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.rides.stop(); this.high.stop();
-    this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.contact.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose();
+    this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose();
     for (const o of [this.mark, this.ring]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
     freeTextures(this.tex);
   }
@@ -827,6 +828,7 @@ export default class World3D implements World {
       this.room.update(dt, this.sky.dark > 0.3); this.room.camera(C, W / H); C.updateMatrixWorld();
       U.eye.value.copy(C.position); U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; // no snow lies indoors
       r.toneMappingExposure = 2; r.render(this.room.scene, C); U.cut.value = 1;
+      this.halo(this.room.burning ? 0.5 + this.sky.dark * 0.5 : 0, 0);
       return;
     }
     const open = this.exposure();
@@ -867,8 +869,10 @@ export default class World3D implements World {
       for (const on of [!was, was]) { for (const l of lamps) l.visible = on; r.compile(this.scene, C); }
       if (pace.fresh) { pace.guess(this.timeFrame()); return; } // the step may have changed: the next frame draws it
     }
-    r.render(this.scene, C);
+    r.render(this.scene, C); this.halo(this.sky.dark, U.glowK.value);
   }
+  /** The halo round what's bright, on a device with time to spare (#174). */
+  private halo(dark: number, warm: number) { if (pace.step.glow && !this.fast()) this.glow.draw(this.renderer, dark, warm); }
 
   /** Everything with a pool of shade under it: what stands, and what moves. */
   private *still(): Iterable<Patch> { yield* this.camp.footing(); yield* this.plants.footing(); }
@@ -880,7 +884,7 @@ export default class World3D implements World {
     let best = 1e9;
     for (let i = 0; i < 5; i++) {
       const t = performance.now();
-      r.shadowMap.needsUpdate = pace.step.shadows > 0; r.render(this.scene, this.camera); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      r.shadowMap.needsUpdate = pace.step.shadows > 0; r.render(this.scene, this.camera); this.halo(this.sky.dark, U.glowK.value); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
       const ms = performance.now() - t;
       if (i) best = Math.min(best, ms);
       if (ms > 400) break; // no graphics chip to speak of: no need to go on

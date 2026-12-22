@@ -163,6 +163,8 @@ async function play(v) {
     const v0 = await view();
     await t('touchStart', [pt(1, L.x, L.y - 60), pt(2, R.x, R.y)]);
     for (let i = 1; i <= 5; i++) await t('touchMove', [pt(1, L.x, L.y - 60), pt(2, R.x + 16 * i, R.y)]);
+    // A slow frame can still be holding the last of the swipe: read once the view has had it.
+    await until(page, (y) => Math.abs(window.holdout.scene.cam.yaw - y) > 0.1, v0.yaw, 3000);
     const both = await page.evaluate(() => { const sc = window.holdout.scene; return { pinch: sc.pinch, push: { ...sc.push }, yaw: sc.cam.yaw, dist: sc.cam.dist }; });
     await t('touchEnd', []);
     say(both.pinch === 0 && Math.hypot(both.push.x, both.push.y) > 0.1 && Math.abs(both.yaw - v0.yaw) > 0.1 && both.dist === v0.dist, 'walking with the left thumb while looking with the right keeps you walking, with no pinch (#129)', { v0, both });
