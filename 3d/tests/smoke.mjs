@@ -47,7 +47,7 @@ async function play(v) {
   page.on('pageerror', (e) => errors.push(String(e.stack).slice(0, 400)));
   page.on('console', (m) => { if (m.type() === 'error' || /THREE|WebGL.*(error|INVALID)/i.test(m.text())) errors.push(m.text().slice(0, 300)); });
   await page.goto(URL3 + '?local=1');
-  if (v.hasTouch) await page.touchscreen.tap(5, 5);
+  if (v.hasTouch) await page.touchscreen.tap(5, 5); else await page.mouse.click(5, 5); // a real one: the sound waits for it
   say(/3D/.test(await page.textContent('.title h1')), 'the title says 3D');
   await press(page, '#new'); await press(page, '#kpreset'); await press(page, '#go');
   await until(page, () => document.querySelector('#ok'));
@@ -57,6 +57,7 @@ async function play(v) {
   await press(page, '#ok');
   say((await page.textContent('#day')).trim() === 'Day 1', 'the run starts on Day 1');
   say(await until(page, () => window.holdout.scene.rides.group.children.length > 0), 'the floatplane flies off');
+  say(await until(page, () => window.holdout.sound.recorded() > 40, null, 20000), 'the recorded sounds load and decode', await page.evaluate(() => window.holdout.sound.recorded()));
   await page.evaluate(() => { const sc = window.holdout.scene; sc.intro = null; sc.rides.stop(); });
 
   const cdp = touch ? await page.context().newCDPSession(page) : null, W = v.viewport.width, H = v.viewport.height;
