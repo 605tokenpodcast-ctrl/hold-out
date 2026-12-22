@@ -10,8 +10,8 @@ import { hashXY } from '../../src/game/art/noise';
 import { mossClump, mossShowing } from '../../src/game/art/moss';
 import { groundLookFor } from '../../src/game/art/ground';
 import { Build, S, U, clamp, dispose, patch, rand, trs, type Patch } from './kit';
-import { ROCKS } from './art/rocks';
 import type { Land } from './land';
+import { rock, rockMat, scan, scanMat, type Scan } from './scans';
 import type { Textures } from './paint';
 
 type V = [number, number, number];
@@ -76,18 +76,17 @@ export class Plants {
       fern: lam({ map: tex.fern, ...card }, { key: 'fern', sway: 0.04, soft: true, through: 0.8, fade: [20, 29], color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.9), clamp(uSnow * 0.6 + uRime * 0.5, 0.0, 0.8));' }),
       sapling: lam({ map: tex.bough, ...card }, { key: 'sapling', wide: true, sway: 0.01, snow: true, hold: 0.7, soft: true, cut: true, through: 0.5, fade: [21, 29] }),
       pebble: lam({}, { key: 'pebble', snow: true, fade: [16, 26], color: 'diffuseColor.rgb *= (0.7 + 0.6 * vnoise(vWP.xz * 23.0 + vWP.y * 19.0)) * (0.6 + 0.4 * smoothstep(0.0, 0.25, vWP.y));' }),
-      moss: lam({}, { key: 'moss', snow: true, fade: [20, 29], color: 'diffuseColor.rgb *= 0.6 + 0.8 * vnoise(vWP.xz * 38.0);' }),
+      moss: lam({}, { key: 'moss', snow: true, fade: [20, 29], uniforms: { uTurf: { value: tex.turf } }, pars: 'uniform sampler2D uTurf;', color: `{
+        vec3 an = abs(normalize(vWN)); an /= an.x + an.y + an.z;
+        float t = dot(texture2D(uTurf, vWP.zy * 1.9).rgb * an.x + texture2D(uTurf, vWP.xz * 1.9).rgb * an.y + texture2D(uTurf, vWP.xy * 1.9).rgb * an.z, vec3(0.4, 0.5, 0.1));
+        diffuseColor.rgb *= (0.12 + 3.4 * t) * (0.65 + 0.5 * vnoise(vWP.xz * 7.0)) * vec3(1.06, 0.92, 0.8);
+      }` }),
       plain: lam({}, { key: 'plain', snow: true, cut: true }),
       blaze: lam({}, { key: 'blaze', cut: true }),
-      rock: lam({}, { key: 'rock', snow: true, cut: true, uniforms: { uStone: { value: tex.stone } }, pars: 'uniform sampler2D uStone;', color: `{
-        vec3 an = abs(normalize(vWN)); an /= an.x + an.y + an.z;
-        vec3 t = texture2D(uStone, vWP.zy * 0.6).rgb * an.x + texture2D(uStone, vWP.xz * 0.6).rgb * an.y + texture2D(uStone, vWP.xy * 0.6).rgb * an.z;
-        diffuseColor.rgb *= t * t * 4.6;
-        // Moss creeping up from the ground on its shaded side.
-        float m = smoothstep(0.5, 0.75, vnoise(vWP.xz * 3.1 + vWP.y * 2.0) + 0.25 * normalize(vWN).y - 0.12);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.13, 0.035), m * 0.75);
-      }` }),
+      rock: rockMat(tex, 'rock', true),
     };
+    const wood = scanMat(tex, 'wood'), bits = scanMat(tex, 'bits', [18, 27]);
+    if (wood && bits) { this.mats.scan = wood; this.mats.bits = bits; }
     this.make();
     const w = g.world;
     for (const o of w.objects) {
@@ -132,7 +131,13 @@ export class Plants {
     for (let i = 0; i < 11; i++) { const f = i / 10; sb.card(M.sapling, [0, 0.08 + f * 0.95, 0], 0.62 * (1.12 - f), 0.66 * (1.12 - f), new THREE.Color().setScalar(0.45 + f * 0.35), [1.45 - f * 0.5, i * 2.4, 0]); }
     sb.card(M.sapling, [0, 0.86, 0], 0.13, 0.5, 0xb0b0b0).card(M.sapling, [0, 0.86, 0], 0.13, 0.5, 0xb0b0b0, [0, 1.57, 0]);
     for (let i = 0; i < 6; i++) { const a = r() * 6.3, d = r() * 0.55, k = 0.04 + r() * r() * 0.13; pb.ball(M.pebble, [Math.cos(a) * d, k * 0.25, Math.sin(a) * d], [k * 1.2, k * 0.72, k], new THREE.Color().setHSL(0.08 + r() * 0.05, 0.1, 0.1 + r() * 0.17), [0, r() * 6, 0], 6, 0.2, i + 1); }
+    const wb = new Build(), ob = new Build(), scans = !!M.bits;
+    if (scans) {
+      for (const [n, x, z, a, k] of [['branch3', 0.1, 0, 0.4, 1], ['branch1', -0.45, 0.35, 2, 1], ['bark1', 0.4, 0.45, 1, 0.55], ['branch2', -0.2, -0.45, 2.7, 0.8]] as [Scan, number, number, number, number][]) wb.add(M.bits, scan(n), 0xffffff, trs([x, -0.015, z], [0, a, 0], [k, k, k]));
+      ob.add(M.bits, scan('stump2'), '#e2d8c8', trs([0, -0.1, 0], [0, 0, 0], [0.8, 0.95, 0.8]));
+    }
     this.small = [this.inst(upNormals(gb.geo(M.grass)), M.grass, 2600, false), this.inst(mb.geo(M.moss), M.moss, 300, false), this.inst(upNormals(fb.geo(M.fern)), M.fern, 700, false), this.inst(upNormals(sb.geo(M.sapling)), M.sapling, 420, false), this.inst(pb.geo(M.pebble), M.pebble, 700, false)];
+    if (scans) this.small.push(this.inst(wb.geo(M.bits), M.bits, 260, false), this.inst(ob.geo(M.bits), M.bits, 40, false));
   }
 
   private cell(x: number, y: number) { return (y >> 3) * 64 + (x >> 3); }
@@ -201,14 +206,19 @@ export class Plants {
     const snag = new Build();
     snag.log(M.bark, [0, -0.3, 0], [0.15, 4.2, 0.1], 0.17, '#b5aca2', 0.1).log(M.bark, [0.15, 4.2, 0.1], [0.05, 6.4, 0.3], 0.1, '#b5aca2', 0.03);
     for (let i = 0; i < 9; i++) { const y = 1.6 + i * 0.48, a = i * 2.4, l = 0.35 + r() * 0.9; snag.log(M.bark, [0.1, y, 0.06], [Math.sin(a) * l, y + 0.15 - r() * 0.35, Math.cos(a) * l], 0.035, '#a79d92', 0.01, 5); }
-    this.kind('snag', 60, [[snag, 'bark']], { w: 2.6, h: 6.8, max: 200 });
+    const scans = !!M.scan, lay = (b: Build, name: Scan, at: V, turn: V, size: number, color = '#ffffff', m = 'scan') => b.add(M[m], scan(name), color, trs(at, turn, [size, size, size]));
+    const foot = new Build();
+    if (scans) { lay(foot, 'stump', [0.02, -0.12, 0], [0, 1, 0], 0.62, '#d8cfc4'); lay(foot, 'bark1', [0.55, 0, 0.3], [0, 0.6, 0], 0.7); lay(foot, 'bark2', [-0.4, 0, 0.5], [0, 2, 0], 0.6); }
+    this.kind('snag', 60, scans ? [[snag, 'bark'], [foot, 'scan']] : [[snag, 'bark']], { w: 2.6, h: 6.8, max: 200 });
     const stump = new Build();
     stump.log(M.bark, [0, -0.2, 0], [0, 0.38, 0], 0.22, '#86715f', 0.18, 9).ball(M.bark, [0, 0.385, 0], [0.18, 0.012, 0.18], '#e0c79b', [0, 0, 0], 9);
     this.kind('stump', 400, [[stump, 'bark']]);
     const dead = new Build();
     dead.log(M.bark, [-1.15, 0.13, 0.1], [1.2, 0.2, -0.18], 0.15, '#93836f', 0.1).log(M.bark, [-0.7, 0.32, -0.45], [0.75, 0.14, 0.62], 0.1, '#a08f7a', 0.06).log(M.bark, [-0.2, 0.1, 0.5], [1.0, 0.1, 0.55], 0.06, '#8a7a68', 0.04)
       .log(M.bark, [0.3, 0.2, 0], [0.75, 0.8, -0.35], 0.035, '#85745f', 0.01, 5).log(M.bark, [-0.6, 0.2, 0.1], [-0.85, 0.75, 0.3], 0.03, '#85745f', 0.01, 5);
-    this.kind('deadfall', 300, [[dead, 'bark']]);
+    const fallen = new Build();
+    if (scans) { lay(fallen, 'log', [0, -0.03, 0], [0, 0.12, 0], 0.68, '#c9bfb2'); lay(fallen, 'pole', [0.1, 0.06, 0.25], [0, 0.95, 0.06], 0.6, '#ffffff'); lay(fallen, 'branch3', [0.55, 0.16, -0.35], [0, 1.9, 0.35], 0.85); lay(fallen, 'branch2', [-0.6, 0.02, 0.45], [0, 0.5, 0], 0.9); lay(fallen, 'bark2', [0.2, 0, 0.7], [0, 1.2, 0], 0.6); }
+    this.kind('deadfall', 300, scans ? [[fallen, 'scan']] : [[dead, 'bark']]);
     for (const [name, hue, mat, berries] of [['bush_autumn', 0.01, 'leaves', 1], ['bush_berries', 0.03, 'twigs', 1], ['bush_bare', 0.03, 'twigs', 0]] as const) {
       const b = new Build(), red = new Build();
       for (let i = 0; i < 7; i++) b.card(M[mat], [(r() - 0.5) * 0.5, mat === 'leaves' ? -0.05 : 0, (r() - 0.5) * 0.5], 0.95, 0.95, mat === 'leaves' ? new THREE.Color().setHSL(hue + r() * 0.05, 0.8, 0.15 + r() * 0.09) : 0xffffff, [(r() - 0.5) * 0.7, i * 0.9, 0]);
@@ -220,7 +230,7 @@ export class Plants {
     this.kind('mushroom', 120, [[mush, 'plain', false]]);
     const rocks = new Build();
     // Scanned stones: a big one, two leaning on it and one by itself, sunk a little into the ground.
-    for (const [i, at, size, turn, color] of [[0, [0.05, 0.2, 0], 1.45, 0.4, '#827e77'], [2, [-0.62, 0.14, 0.36], 0.74, 1, '#8c877e'], [3, [0.6, 0.1, 0.5], 0.6, 2, '#76726c'], [1, [-0.25, 0.08, -0.6], 0.5, 0, '#8a857d']] as [number, V, number, number, string][]) rocks.add(M.rock, scanned(i), color, trs(at, [0, turn, 0], [size, size, size]));
+    for (const [i, at, size, turn, color] of [[0, [0.05, 0.2, 0], 1.45, 0.4, '#827e77'], [2, [-0.62, 0.14, 0.36], 0.74, 1, '#8c877e'], [3, [0.6, 0.1, 0.5], 0.6, 2, '#76726c'], [1, [-0.25, 0.08, -0.6], 0.5, 0, '#8a857d']] as [number, V, number, number, string][]) rocks.add(M.rock, rock(i), color, trs(at, [0, turn, 0], [size, size, size]));
     this.kind('rocks', 260, [[rocks, 'rock']]);
     const cat = new Build();
     for (let i = 0; i < 4; i++) cat.card(M.cattail, [(r() - 0.5) * 0.7, -0.1, (r() - 0.5) * 0.7], 0.95, 1.75 + r() * 0.3, 0xffffff, [0, i * 0.8, 0]);
@@ -397,6 +407,12 @@ export class Plants {
         if (a < 0.62 * lush && snow < 0.7 && t === Tile.Forest) { const v = 0.75 + ((h >>> 3) & 15) / 40; add(2, gx, gy, h % 63 / 10, k * (1 - snow * 0.4), k * (1 - snow * 0.6), 0.02, v * 0.43, v * (0.27 - 0.05 * straw), v * 0.085); }
         else if (a > 0.86 + shade * 0.08) { const v = 0.8 + ((h >>> 3) & 15) / 30; add(3, gx, gy, h % 63 / 10, k, k * (0.8 + ((h >>> 5) & 15) / 15), 0.05, v, v, v * 0.95); }
       }
+      // Dead branches under the trees, thickest in deep woods, and here and there the mossy stump of a tree long gone.
+      if (t === Tile.Forest && this.small.length > 5) {
+        const h = hashXY(x, y, 985), k = 0.7 + ((h >>> 8) & 15) / 25, gx = x + ((h >>> 12) & 31) / 31, gy = y + ((h >>> 17) & 31) / 31, bare = this.worn(g.idx(x, y)) < 0.3 && !g.s.structures.some((q) => Math.hypot(q.x + 0.5 - gx, q.y + 0.5 - gy) < 2.6);
+        if (bare && (h & 255) < 34 + shade * 50 && snow < 0.8) { const v = 0.75 + ((h >>> 22) & 15) / 40; add(5, gx, gy, (h >>> 23) / 80, k, k, 0.01 + snow * 0.05, v, v * 0.97, v * 0.93); }
+        else if (bare && (h & 255) > 251 && !g.objIndex.get(g.idx(x, y))?.length) add(6, x + 0.5, y + 0.5, (h >>> 23) / 80, k, k, 0.04, 0.95, 0.95, 0.9);
+      }
       const st = t === Tile.Sand || t === Tile.Creek ? 2 : t === Tile.Rock ? 2 : t === Tile.Water ? 1 : 0;
       for (let i = 0; i < st; i++) { const h = hashXY(x, y, 970 + i); if ((h & 7) < 5) { const k = 0.6 + ((h >>> 4) & 15) / 11; add(4, x + ((h >>> 8) & 255) / 255, y + ((h >>> 16) & 255) / 255, (h >>> 24) / 40, k, k, 0.02, 1, 1, 1); } }
       if (mossK > 0.15) { const c = mossClump(w.tiles, w.w, w.h, w.seed, x, y, dampOf(at, x, y)); if (c) add(1, c.x, c.y, c.x * 9, c.r * S * 1.4, mossK, 0.03, 1, 1, 1); }
@@ -465,13 +481,6 @@ function domeNormals(g: THREE.BufferGeometry): THREE.BufferGeometry {
   g.computeBoundingBox();
   const p = g.attributes.position, n = g.attributes.normal, H = g.boundingBox!.max.y, v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) { v.set(p.getX(i), 0.55 + 0.75 * (p.getY(i) / H), p.getZ(i)); v.x *= 0.75; v.z *= 0.75; v.normalize(); n.setXYZ(i, v.x, v.y, v.z); }
-  return g;
-}
-/** One of the scanned rocks, a metre across. */
-function scanned(i: number): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry(), { p, i: ix } = ROCKS[i];
-  g.setAttribute('position', new THREE.Float32BufferAttribute(p.map((v) => v / 1000), 3));
-  g.setIndex(ix); g.computeVertexNormals();
   return g;
 }
 function upNormals(g: THREE.BufferGeometry): THREE.BufferGeometry {

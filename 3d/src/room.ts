@@ -11,7 +11,8 @@ import { darkness, dayOf, hourOf, snowCover } from '../../src/sim/climate';
 import { coalStep, fireKey, fireLook, FIRE_SIZE, fireTier } from '../../src/game/fire-look';
 import { frostLevel, roomAir, roomHeat, warmth, wetPatches } from '../../src/game/room-look';
 import { Build, clamp, dispose, patch, rand } from './kit';
-import { campfire, type CampMats } from './camp';
+import { campfire, type CampMats, placeScan, stone } from './camp';
+import { toolShape } from './figure';
 import { Flame, Puffs } from './fx';
 import type { Textures } from './paint';
 
@@ -85,7 +86,7 @@ export class Room {
       face([[-w / 2, h, -d / 2 - o], [w / 2, h, -d / 2 - o], [0.02, h + 1.05, -d / 2 - o], [-0.02, h + 1.05, -d / 2 - o]], '#8c6943', 0.5);
       // The hearth: a stone bay and its chimney.
       const F = this.plan.fire;
-      for (let i = 0; i < 46; i++) { const y = (i % 12) * 0.17, k = Math.floor(i / 12), x = F[0] + [-0.55, 0.55, -0.25, 0.25][k], z = k > 1 ? F[2] - 0.52 : F[2] - 0.3; if (k < 2 && y > 1.0) continue; b.ball(M.plain, [x + (r() - 0.5) * 0.08, 0.08 + y, z], [0.21, 0.11, 0.2], ['#77726a', '#8b857b', '#68645e'][i % 3], [0, r() * 3, 0], 8, 0.1, i + 1); }
+      for (let i = 0; i < 46; i++) { const y = (i % 12) * 0.17, k = Math.floor(i / 12), x = F[0] + [-0.55, 0.55, -0.25, 0.25][k], z = k > 1 ? F[2] - 0.52 : F[2] - 0.3; if (k < 2 && y > 1.0) continue; stone(b, M.rock, i, [x + (r() - 0.5) * 0.08, 0.08 + y, z], [0.46, 0.25, 0.44], ['#6a665f', '#7c766d', '#5a564f'][i % 3], [0, r() * 6, 0]); }
     } else {
       const top = h, frame = this.kind === 'aframe', back = frame ? top : 0.35, col = this.st.tarped ? '#33618a' : '#5d4c2e';
       for (const s of [-1, 1]) {
@@ -137,7 +138,10 @@ export class Room {
     // Tools lean by the wall.
     const [tx, , tz] = P.tools, lean = -Math.sign(tx) * 0.14; let k = 0;
     const slot = () => tz - 0.45 + k++ * 0.17;
-    if (has('axe') || has('hatchet')) { const z = slot(), h = has('axe') ? 0.72 : 0.42; b.log(M.cut, [tx + lean, 0, z], [tx, h, z], 0.017, '#9a7448').box(M.cut, [tx, h, z + 0.05], [0.028, 0.07, 0.18], '#99a1a8'); }
+    if (has('axe') || has('hatchet')) {
+      const z = slot(), big = has('axe'), h = big ? 0.8 : 0.42; // head down, the handle against the wall
+      b.add(M.cut, toolShape(big ? 'axe' : 'hatchet', big ? 1.22 : 1.45, [0, 0, 0]), 0xffffff, new THREE.Matrix4().makeTranslation(tx + lean * 0.55, h * 0.5, z).multiply(new THREE.Matrix4().makeRotationZ(-lean * 1.4)).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)));
+    }
     if (has('saw')) { const z = slot(); b.log(M.cut, [tx + lean, 0.02, z], [tx, 0.72, z], 0.013, '#c2461c').log(M.cut, [tx, 0.72, z], [tx, 0.72, z + 0.14], 0.013, '#c2461c').log(M.cut, [tx + lean, 0.02, z], [tx + lean, 0.02, z + 0.14], 0.013, '#c2461c').log(M.cut, [tx + lean, 0.02, z + 0.14], [tx, 0.72, z + 0.14], 0.005, '#cfd6dc'); }
     if (has('bow')) { const z = slot(); b.log(M.cut, [tx + lean, 0, z], [tx + lean * 0.2, 0.62, z - 0.04], 0.013, '#6b4526').log(M.cut, [tx + lean * 0.2, 0.62, z - 0.04], [tx, 1.24, z], 0.013, '#6b4526').log(M.cut, [tx + lean, 0, z], [tx, 1.24, z], 0.003, '#ddd'); }
     if (has('line')) { const z = slot(); b.log(M.cut, [tx + lean, 0, z], [tx, 1.35, z], 0.01, '#6d5434', 0.004, 5); }
@@ -146,14 +150,16 @@ export class Room {
     if (g.count('snowshoes') > 0) { const z = slot() + 0.06; for (const q of [0, 0.03]) b.ball(M.cut, [tx + lean * 0.5 + q, 0.4, z], [0.012, 0.4, 0.13], '#a88452', [0, 0, lean > 0 ? 0.18 : -0.18], 12); }
     // Odds and ends within reach.
     const [cx, , cz] = P.comfort;
-    if (has('pot')) b.log(M.cut, [P.fire[0] + 0.62, 0.02, P.fire[2] + 0.3], [P.fire[0] + 0.62, 0.19, P.fire[2] + 0.3], 0.11, '#6b7278', 0.115, 14).log(M.cut, [P.fire[0] + 0.62, 0.185, P.fire[2] + 0.3], [P.fire[0] + 0.62, 0.19, P.fire[2] + 0.3], 0.1, g.count('water') > 0 ? '#24404d' : '#1b1e21', 0.1, 14);
+    if (has('pot') && M.indoors) placeScan(b, M.indoors, 'pot', [P.fire[0] + 0.62, 0.02, P.fire[2] + 0.3], 0.7);
+    else if (has('pot')) b.log(M.cut, [P.fire[0] + 0.62, 0.02, P.fire[2] + 0.3], [P.fire[0] + 0.62, 0.19, P.fire[2] + 0.3], 0.11, '#6b7278', 0.115, 14).log(M.cut, [P.fire[0] + 0.62, 0.185, P.fire[2] + 0.3], [P.fire[0] + 0.62, 0.19, P.fire[2] + 0.3], 0.1, g.count('water') > 0 ? '#24404d' : '#1b1e21', 0.1, 14);
     if (has('pan')) b.log(M.cut, [P.fire[0] + 0.7, 0.02, P.fire[2] - 0.1], [P.fire[0] + 0.7, 0.06, P.fire[2] - 0.1], 0.12, '#24272a', 0.14, 14).log(M.cut, [P.fire[0] + 0.8, 0.05, P.fire[2] - 0.1], [P.fire[0] + 1.05, 0.07, P.fire[2] - 0.05], 0.012, '#24272a');
     if (has('journal')) b.box(M.cut, [cx, 0.03, cz], [0.17, 0.035, 0.23], '#6e4a2a', [0, 0.4, 0]).log(M.cut, [cx + 0.1, 0.055, cz - 0.06], [cx + 0.02, 0.055, cz + 0.08], 0.005, '#e2b33a');
     if (has('harmonica')) b.box(M.cut, [cx + 0.25, 0.025, cz + 0.12], [0.12, 0.03, 0.035], '#b9c1c7', [0, -0.5, 0]);
     if (has('cards')) b.box(M.cut, [cx - 0.2, 0.02, cz + 0.14], [0.065, 0.025, 0.09], '#e9e5da', [0, 0.7, 0]);
-    if (g.count('firstaid') > 0) b.box(M.cut, [cx + 0.1, 0.06, cz - 0.28], [0.22, 0.1, 0.15], '#c1272d').box(M.cut, [cx + 0.1, 0.112, cz - 0.28], [0.09, 0.005, 0.025], '#fff').box(M.cut, [cx + 0.1, 0.112, cz - 0.28], [0.025, 0.005, 0.09], '#fff');
+    if (g.count('firstaid') > 0 && M.indoors) placeScan(b, M.indoors, 'kit', [cx + 0.1, 0, cz - 0.28], 0.2, 0.55);
+    else if (g.count('firstaid') > 0) b.box(M.cut, [cx + 0.1, 0.06, cz - 0.28], [0.22, 0.1, 0.15], '#c1272d').box(M.cut, [cx + 0.1, 0.112, cz - 0.28], [0.09, 0.005, 0.025], '#fff').box(M.cut, [cx + 0.1, 0.112, cz - 0.28], [0.025, 0.005, 0.09], '#fff');
     ['trailmix', 'pemmican', 'bars', 'flour', 'bannock'].filter((q) => (inv[q] ?? 0) > 0).forEach((_, i) => b.ball(M.cloth, [bx - 0.62, 0.09, bz + 0.35 + i * 0.2], [0.08, 0.1, 0.075], ['#b89a5e', '#7b4a2c', '#486a86', '#e2dccb', '#c89a5a'][i], [0, 0, 0], 9));
-    if ((inv.berries ?? 0) + (inv.mushrooms ?? 0) + (inv.roots ?? 0) > 0) { b.log(M.cut, [cx - 0.3, 0.0, cz - 0.12], [cx - 0.3, 0.07, cz - 0.12], 0.09, '#a5814f', 0.12, 12); for (let i = 0; i < 9; i++) b.ball(M.cut, [cx - 0.3 + Math.cos(i * 2.4) * 0.05, 0.085, cz - 0.12 + Math.sin(i * 2.4) * 0.05], [0.02, 0.02, 0.02], '#b3161c', [0, 0, 0], 6); }
+    if ((inv.berries ?? 0) + (inv.mushrooms ?? 0) + (inv.roots ?? 0) > 0) { if (M.indoors) placeScan(b, M.indoors, 'bowl', [cx - 0.3, 0, cz - 0.12], 1, 0.85); else b.log(M.cut, [cx - 0.3, 0.0, cz - 0.12], [cx - 0.3, 0.07, cz - 0.12], 0.09, '#a5814f', 0.12, 12); for (let i = 0; i < 9; i++) b.ball(M.cut, [cx - 0.3 + Math.cos(i * 2.4) * 0.05, 0.085, cz - 0.12 + Math.sin(i * 2.4) * 0.05], [0.02, 0.02, 0.02], '#b3161c', [0, 0, 0], 6); }
     const carved = s.carved ?? [];
     if (carved.includes('figure')) b.log(M.cut, [cx + 0.35, 0, cz - 0.1], [cx + 0.35, 0.16, cz - 0.1], 0.042, '#c9a77a', 0.032, 8).ball(M.cut, [cx + 0.35, 0.195, cz - 0.1], [0.034, 0.04, 0.034], '#d8bb90', [0, 0, 0], 8);
     if (carved.includes('spoon')) b.log(M.cut, [cx - 0.05, 0.015, cz + 0.3], [cx + 0.14, 0.015, cz + 0.33], 0.009, '#c9a77a').ball(M.cut, [cx + 0.17, 0.018, cz + 0.335], [0.035, 0.012, 0.025], '#c9a77a', [0, 0, 0], 8);

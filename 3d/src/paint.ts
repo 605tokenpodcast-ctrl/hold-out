@@ -223,6 +223,8 @@ export function makeTextures() {
     scat: print((c) => { for (const [x, y, rx, ry, a] of [[26, 30, 6, 15, 0.5], [38, 36, 5, 12, -0.4], [30, 48, 4.5, 9, 1.2], [42, 22, 3.5, 7, -1]]) oval(c, x, y, rx, ry, a); }),
     bear: print((c) => { oval(c, 32, 42, 21, 17); for (let i = 0; i < 5; i++) { oval(c, 11 + i * 10.5, 19 - Math.sin((i + 0.5) / 5 * Math.PI) * 7, 5, 6); oval(c, 11 + i * 10.5, 7 - Math.sin((i + 0.5) / 5 * Math.PI) * 5, 1.6, 4); } }),
   };
-  return { litter, turf, stone, gravel, fern, bark, birch, bough, leaves, twigs, grass, cattail, ground, ripple, puff, prints };
+  // The scans' picture: null if it didn't come, and then the shapes made in code are drawn instead.
+  const scans = photo('scans') ? shot('scans', () => bark) : null;
+  return { scans, litter, turf, stone, gravel, fern, bark, birch, bough, leaves, twigs, grass, cattail, ground, ripple, puff, prints };
 }
 export type Textures = ReturnType<typeof makeTextures>;

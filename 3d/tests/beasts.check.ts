@@ -1,0 +1,49 @@
+/** The animals' own promises: every animal the game can show has a sound body, and walks, flies and lies down without a joint coming apart. */
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { HABITAT } from '../../src/game/critter-spots';
+import { Creature, beastsReady, loadBeasts, unpack, type Beast } from '../src/beasts';
+import { unpackScans } from '../src/scans';
+
+const file = (name: string) => new Uint8Array(readFileSync(new URL(`../src/art/${name}`, import.meta.url)));
+const KINDS: Beast[] = [...Object.keys(HABITAT) as Beast[], 'bear', 'deer', 'jay', 'raven'];
+
+describe('the animals', () => {
+  it('has a body for every animal, with every corner and bone in place', () => {
+    const shapes = new Map(unpack(file('beasts.bin')).map((s) => [s.head.name, s]));
+    for (const kind of KINDS) {
+      const s = shapes.get(kind); expect(s, kind).toBeTruthy();
+      const { head, body } = s!, ix = body.index!, bone = body.getAttribute('skinIndex'), weight = body.getAttribute('skinWeight');
+      expect(ix.count).toBeGreaterThan(900);
+      for (let i = 0; i < ix.count; i++) if (ix.getX(i) >= head.corners) throw new Error(`${kind}: corner ${i} is off the end`);
+      for (let i = 0; i < head.corners; i++) {
+        for (let k = 0; k < 4; k++) if (weight.getComponent(i, k) > 0 && bone.getComponent(i, k) >= head.bones.length) throw new Error(`${kind}: no such bone`);
+        const sum = weight.getX(i) + weight.getY(i) + weight.getZ(i) + weight.getW(i); if (Math.abs(sum - 1) > 0.03) throw new Error(`${kind}: corner ${i} weighs ${sum}`);
+      }
+    }
+  });
+  it('keeps every joint sound standing, going, flying and lying down', async () => {
+    await loadBeasts(); expect(beastsReady()).toBe(true);
+    const at = new THREE.Vector3();
+    for (const kind of KINDS) {
+      const m = new Creature(kind), wings = ['eagle', 'owl', 'jay', 'raven'].includes(kind);
+      const sound = (what: string) => { m.root.updateMatrixWorld(true); let n = 0; m.root.traverse((o) => { if (!(o as THREE.Bone).isBone) return; n++; o.getWorldPosition(at); for (const c of at) if (!Number.isFinite(c) || Math.abs(c) > 3.2) throw new Error(`${kind} ${what}: ${o.name} at ${at.toArray()}`); }); expect(n).toBeGreaterThan(2); };
+      for (const v of [0, 0.4, 1.2, 3, 7]) for (let i = 0; i < 40; i++) { m.want.yaw = Math.sin(i); m.want.down = i % 20 / 20; m.update(1 / 30, v / 30); sound(`at ${v} m/s`); }
+      if (wings) for (let i = 0; i < 20; i++) { m.fly(i * 0.4, 1, true); m.update(1 / 30, 0); sound('flying'); }
+      if (kind === 'moose' || kind === 'deer') { m.lay(); sound('lying'); }
+      m.dispose();
+    }
+  });
+});
+
+describe('the scans', () => {
+  it('unpack whole, with every corner on the picture', () => {
+    const all = unpackScans(file('scans.bin'));
+    for (const name of ['log', 'pole', 'stump', 'stump2', 'branch1', 'branch2', 'branch3', 'bark1', 'bark2', 'pot', 'bowl', 'kit'] as const) {
+      const t = all.get(name); expect(t, name).toBeTruthy();
+      expect(Math.max(...t!.index)).toBeLessThan(t!.pos.length / 3); expect(t!.index.length % 3).toBe(0);
+      expect(Math.min(...t!.uv)).toBeGreaterThanOrEqual(0); expect(Math.max(...t!.uv)).toBeLessThanOrEqual(1);
+    }
+  });
+});

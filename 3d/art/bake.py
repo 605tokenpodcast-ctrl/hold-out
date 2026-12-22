@@ -14,6 +14,7 @@ from scipy import ndimage
 
 SRC = sys.argv[1]
 ONLY = sys.argv[2:]
+HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'art')
 
 
@@ -176,13 +177,26 @@ def fabric():
     print('fabric', im.size, os.path.getsize(os.path.join(OUT, 'fabric.webp')) // 1024, 'KB')
 
 
+def scans():
+    """The scanned things' pictures side by side, where scans.json says (scans.mjs points each thing at its own)."""
+    import json
+    L = json.load(open(os.path.join(HERE, 'scans.json'))); cv = Image.new('RGB', tuple(L['size']), (90, 80, 68)); done = set()
+    for t in L['things']:
+        n, (x, y, w, h) = t['from'], t['cell']
+        if n in done: continue
+        done.add(n); im = Image.open(f'{SRC}/m/{n}/textures/{n}_diff_1k.jpg').convert('RGB').resize((w - 4, h - 4), Image.LANCZOS)
+        if n == 'pot_enamel_01': im = Image.new('RGB', im.size, (74, 77, 80))  # plain steel, not painted flames
+        cv.paste(im.resize((w, h)), (x, y)); cv.paste(im, (x + 2, y + 2))
+    cv.save(os.path.join(OUT, 'scans.webp'), quality=80, method=6); print('scans', cv.size, os.path.getsize(os.path.join(OUT, 'scans.webp')) // 1024, 'KB')
+
+
 JOBS = {
     'litter': lambda: cover('litter', 'forest_leaves_04', (111, 102, 79), 85, keep=0.12, sat=0.75, contrast=1.15),
     'turf': lambda: cover('turf', 'sparse_grass', (120, 117, 86), 100, keep=0.3, sat=0.5, contrast=1.2),
     'stone': lambda: cover('stone', 'mossy_rock', (130, 128, 122), 145, keep=0.6, sat=0.75, contrast=0.8),
     'gravel': lambda: cover('gravel', 'ganges_river_pebbles', (131, 125, 113), 85, keep=0.6, sat=0.8, contrast=0.85),
     'bark': lambda: solid('bark', f'{SRC}/t/pine_bark/Diffuse.jpg', (121, 107, 94), (256, 512), keep=0.6, sat=0.45, contrast=1.3),
-    'bough': bough, 'leaves': leaves, 'fern': fern, 'grass': grass, 'fabric': fabric,
+    'bough': bough, 'leaves': leaves, 'fern': fern, 'grass': grass, 'fabric': fabric, 'scans': scans,
 }
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)

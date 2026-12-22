@@ -41,6 +41,7 @@ import { Plants, REACH, isTree } from './plants';
 import { Sky } from './sky';
 import { Camp } from './camp';
 import { Animals, facing } from './animals';
+import { FUR } from './beasts';
 import { Person, strideRate, type PersonState } from './people';
 import { Marks, Puffs } from './fx';
 import { RideShow } from './rides';
@@ -125,7 +126,7 @@ export default class World3D implements World {
     this.mark.visible = false; this.mark.renderOrder = 30;
     this.ring = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0.6 }));
     this.ring.visible = false;
-    this.scene.add(this.land.group, this.plants.group, this.sky.group, this.camp.group, this.animals.group, this.marks.group, this.you.root, this.rides.group, this.high.group, this.puffs.points, this.sparks.points, this.lamp, this.lamp.target, this.mark, this.ring);
+    this.scene.add(this.land.group, this.plants.group, this.sky.group, this.camp.group, this.camp.beasts, this.animals.group, this.marks.group, this.you.root, this.rides.group, this.high.group, this.puffs.points, this.sparks.points, this.lamp, this.lamp.target, this.mark, this.ring);
 
     // You start looking the way you'd look: over the open water, if there's any near.
     let best = 0;
@@ -161,6 +162,7 @@ export default class World3D implements World {
     if (this.puffs) this.puffs.px.value = this.sparks.px.value = px;
     this.room?.setPx(px);
     this.pxH = px;
+    FUR.layers = [6, 5, 4, 3, 2, 0, 0][pace.level] ?? 0;
     const q = pace.step, small = Math.min(w, h) < 560, lit = q.shadows > 0 && !this.fast();
     // Switching shadows off or on rebuilds every shader, so it happens only when it's called for.
     if (this.renderer.shadowMap.enabled !== lit) this.renderer.shadowMap.enabled = lit;

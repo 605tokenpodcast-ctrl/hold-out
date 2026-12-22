@@ -1,0 +1,17 @@
+{
+  "size": [2048, 1024],
+  "things": [
+    { "name": "log", "loose": true, "from": "dead_tree_trunk_02", "tris": 380, "cell": [0, 0, 512, 512] },
+    { "name": "pole", "from": "dead_tree_trunk", "tris": 190, "cell": [512, 0, 512, 512] },
+    { "name": "stump", "from": "tree_stump_01", "tris": 360, "cell": [1024, 0, 512, 512] },
+    { "name": "stump2", "from": "tree_stump_02", "tris": 240, "cell": [1536, 0, 512, 512] },
+    { "name": "branch1", "loose": true, "from": "dry_branches_medium_01", "parts": [0], "flat": true, "tris": 64, "cell": [0, 512, 512, 512] },
+    { "name": "branch2", "loose": true, "from": "dry_branches_medium_01", "parts": [1], "flat": true, "tris": 80, "cell": [0, 512, 512, 512] },
+    { "name": "branch3", "loose": true, "from": "dry_branches_medium_01", "parts": [2], "flat": true, "tris": 110, "cell": [0, 512, 512, 512] },
+    { "name": "bark1", "loose": true, "from": "bark_debris_01", "parts": [1], "flat": true, "tris": 48, "cell": [512, 512, 256, 256] },
+    { "name": "bark2", "loose": true, "from": "bark_debris_01", "parts": [2], "flat": true, "tris": 48, "cell": [512, 512, 256, 256] },
+    { "name": "pot", "from": "pot_enamel_01", "tris": 700, "cell": [768, 512, 256, 256] },
+    { "name": "bowl", "from": "wooden_bowl_01", "tris": 420, "cell": [512, 768, 256, 256] },
+    { "name": "kit", "from": "medical_box", "tris": 700, "cell": [1024, 512, 512, 512] }
+  ]
+}
