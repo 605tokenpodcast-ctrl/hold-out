@@ -31,7 +31,7 @@ export async function range(ui: Ui, start: (s: GameState) => void) {
   run.quarry = { kind, weapon, seed, rest: 30, tries: 0 };
   g.log(`${kind === 'deer' || kind === 'moose' ? 'Brush cracks ahead of you.' : 'Something scuffs in the brush ahead.'} A ${kind}.`);
   sc.trial(() => {
-    const said = run.log.slice(n + 1).map((e) => e.text).filter((t) => /\b(deer|moose|grouse|ptarmigan|miss)\b/i.test(t)).slice(0, 3), card = document.createElement('div');
+    const said = run.log.slice(n + 1).map((e) => e.text).filter((t) => /\b(deer|moose|grouse|ptarmigan|miss)\b/i.test(t) && !/camera/i.test(t)).slice(0, 3), card = document.createElement('div');
     card.className = 'panel range';
     card.innerHTML = '<p></p><div><button class="big">Another animal</button> <button>Back to the title</button></div>';
     card.querySelector('p')!.textContent = said.join(' ');
