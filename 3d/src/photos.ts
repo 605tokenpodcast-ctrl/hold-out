@@ -3,6 +3,7 @@
  * fetched while the title screen is up. A picture that can't be had is painted in code instead (paint.ts).
  */
 import bark from './art/bark.webp';
+import birch from './art/birch.webp';
 import bough from './art/bough.webp';
 import fabric from './art/fabric.webp';
 import fern from './art/fern.webp';
@@ -12,12 +13,13 @@ import leaves from './art/leaves.webp';
 import litter from './art/litter.webp';
 import scans from './art/scans.webp';
 import stone from './art/stone.webp';
+import timber from './art/timber.webp';
 import turf from './art/turf.webp';
 
 import { loadFigure } from './figure';
 import { loadScans } from './scans';
 
-const FILES = { bark, bough, fabric, fern, grass, gravel, leaves, litter, scans, stone, turf };
+const FILES = { bark, birch, bough, fabric, fern, grass, gravel, leaves, litter, scans, stone, timber, turf };
 export type Photo = keyof typeof FILES;
 
 const got = new Map<Photo, HTMLImageElement>();

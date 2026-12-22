@@ -58,6 +58,8 @@ export class Plants {
   private blockKey = ''; private smallKey = '';
   /** Things standing under a shelter you built: not drawn, and not in your way. */
   hidden = new Set<number>();
+  /** Where nothing small grows: under your shelters and round your fires (metres). Set by the camp. */
+  clear: { x: number; z: number; r: number }[] = [];
   /** #141: how worn a tile is by your walking (0..1), and a number that changes when any of it does. Set by the world. */
   worn: (i: number) => number = () => 0;
   wornRev: () => number = () => 0;
@@ -205,7 +207,9 @@ export class Plants {
     // Birch: a pale leaning trunk, rising limbs, and leaves that thin out with the season.
     const wood = new Build(), twig = new Build(), full = new Build(), thin = new Build();
     const trunk: V[] = [[0, -0.3, 0], [0.08, 2.4, 0.03], [-0.05, 4.8, 0.1], [0.06, 7.6, 0]];
-    for (let i = 0; i < 3; i++) wood.log(M.birch, trunk[i], trunk[i + 1], [0.13, 0.1, 0.065][i], 0xffffff, [0.1, 0.065, 0.02][i], 8);
+    for (let i = 0; i < 3; i++) wood.log(M.birch, trunk[i], trunk[i + 1], [0.13, 0.1, 0.065][i], 0xffffff, [0.1, 0.065, 0.02][i], 9);
+    // An old birch is dark and rough at the foot, and its upper stem goes from white to brown.
+    wood.tone((_, y) => 0.42 + 0.58 * clamp((y + 0.05) / 0.75) - 0.4 * clamp((y - 5) / 2.4));
     for (let i = 0; i < 13; i++) {
       const y = 2.5 + i * 0.4, a = i * 2.4, l = 1.5 * (1 - Math.abs(i - 4) / 14), e: V = [Math.sin(a) * l, y + l * 0.85, Math.cos(a) * l];
       wood.log(M.birch, [0, y, 0.04], e, 0.032, '#b9ab9d', 0.012, 5);
@@ -401,7 +405,7 @@ export class Plants {
 
   /** Grass in the open, moss, ferns and young spruce on the forest floor, stones on the shore: close round you. */
   private scatter(px: number, py: number, turned: boolean) {
-    const g = this.g, look = `${Math.round(U.snow.value * 10)}|${g.season}|${this.wornRev()}`, key = `${px / 2 | 0},${py / 2 | 0}|${look}`;
+    const g = this.g, look = `${Math.round(U.snow.value * 10)}|${g.season}|${this.wornRev()}|${this.clear.map((c) => `${c.x | 0},${c.z | 0}`).join()}`, key = `${px / 2 | 0},${py / 2 | 0}|${look}`;
     if (key === this.smallKey && !turned) return;
     this.smallKey = key;
     if (look !== this.blockKey) { this.blockKey = look; this.blocks.clear(); }
@@ -425,8 +429,10 @@ export class Plants {
   /** What stands in one block of 4 x 4 tiles: for each kind, its matrices, then its colours. */
   private block(x0: number, y0: number): Float32Array[] {
     const g = this.g, w = g.world, snow = U.snow.value, mats: number[][] = this.small.map(() => []), cols: number[][] = this.small.map(() => []);
+    const near = this.clear.filter((c) => Math.abs(c.x / S - x0 - 2) < 4 && Math.abs(c.z / S - y0 - 2) < 4);
     const tall = clamp(1 - snow * 0.75), straw = clamp((g.season - 1) / 12), mossK = mossShowing(groundLookFor(g.season).snow), at = (a: number, b: number) => g.tileAt(a, b);
     const add = (kind: number, x: number, y: number, turn: number, sx: number, sy: number, sink: number, r: number, gr: number, b: number) => {
+      if (near.length && kind !== 4 && near.some((c) => Math.hypot(c.x - x * S, c.z - y * S) < c.r)) return;
       this.q.setFromAxisAngle(this.up, turn);
       this.m.compose(this.p.set(x * S, this.land.relief.at(x, y) - sink, y * S), this.q, this.sc.set(sx, sy, sx));
       mats[kind].push(...this.m.elements); cols[kind].push(r, gr, b);

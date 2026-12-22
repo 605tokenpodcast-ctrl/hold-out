@@ -24,9 +24,9 @@ def pic(a): return Image.fromarray(np.clip(a + 0.5, 0, 255).astype(np.uint8))
 
 def blur_wrap(a, r):
     """A blur that joins across the edges, so a tiling picture still tiles."""
-    n = a.shape[0]
+    n, m = a.shape[:2]
     im = Image.fromarray(np.tile(np.clip(a, 0, 255).astype(np.uint8), (3, 3, 1)))
-    return arr(im.filter(ImageFilter.GaussianBlur(r)))[n:2 * n, n:2 * n]
+    return arr(im.filter(ImageFilter.GaussianBlur(r)))[n:2 * n, m:2 * m]
 
 
 def match(a, mean, keep=1.0, sat=1.0, contrast=1.0, mask=None):
@@ -190,13 +190,86 @@ def scans():
     cv.save(os.path.join(OUT, 'scans.webp'), quality=80, method=6); print('scans', cv.size, os.path.getsize(os.path.join(OUT, 'scans.webp')) // 1024, 'KB')
 
 
+def smooth_noise(w, h, cx, cy, rng):
+    """Soft noise from -1 to 1 that joins across all its edges, cx by cy lumps."""
+    g = rng.random((cy, cx)); g = np.pad(g, 2, mode='wrap')
+    big = ndimage.zoom(g, (h / cy, w / cx), order=3, mode='grid-wrap', grid_mode=True)
+    y0, x0 = int(2 * h / cy), int(2 * w / cx)
+    return np.clip(big[y0:y0 + h, x0:x0 + w] * 2 - 1, -1, 1).astype(np.float32)
+
+
+def birch():
+    """White birch bark. Poly Haven has no birch, so its marks are laid out here and filled from other bark: the pale
+    skin is a sycamore's, drawn out sideways and bleached, and the black scars are a pine's. Tiles both ways."""
+    W, H, rng = 512, 1024, np.random.default_rng(21)
+    skin = arr(Image.open(f'{SRC}/t/japanese_sycamore/Diffuse.jpg').convert('RGB').resize((W, H * 3), Image.LANCZOS)).reshape(H, 3, W, 3).mean(1)
+    skin = match(skin, (210, 204, 194), keep=0.3, sat=0.3, contrast=0.42)
+    pine = match(arr(Image.open(f'{SRC}/t/pine_bark/Diffuse.jpg').convert('RGB').resize((W, H), Image.LANCZOS)), (52, 46, 42), sat=0.35, contrast=1.5)
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    fine, mid = smooth_noise(W, H, 64, 256, rng), smooth_noise(W, H, 14, 80, rng)
+    # Thin layers curling back sideways: faint bands, paler above and tan where the skin has lifted.
+    band = smooth_noise(W, H, 5, 120, rng)
+    skin *= (1 + 0.07 * band + 0.035 * fine)[..., None]
+    lift = np.clip((smooth_noise(W, H, 4, 60, rng) + 0.5 * mid - 0.55) * 3, 0, 1)[..., None]
+    skin = skin * (1 - lift * 0.32) + np.array((196, 158, 122), np.float32) * lift * 0.32
+    skin *= 1 - 0.35 * np.clip(np.roll(lift, 2, 0) - lift, 0, 1)
+    def near(x, y): return (xx - x + W / 2) % W - W / 2, (yy - y + H / 2) % H - H / 2
+    dark = np.zeros((H, W), np.float32)
+    # Lenticels: short dark dashes across the trunk, in loose rows.
+    for _ in range(620):
+        x, y, l, t = rng.random() * W, rng.random() * H, 3 + rng.random() ** 2 * 30, 0.6 + rng.random() * 1.1
+        dx, dy = near(x, y); k = np.clip(1 - (dx / l) ** 2, 0, 1)
+        dark = np.maximum(dark, np.clip((k * t - np.abs(dy + 0.05 * dx * (rng.random() - 0.5))) * 1.2, 0, 1) * (0.3 + 0.5 * rng.random()))
+    # Scars where limbs were: ragged black lenses with drooping corners.
+    for i in range(17):
+        x, y, a, b = rng.random() * W, (i + rng.random() * 0.7) / 17 * H, 18 + rng.random() * 62, 2.5 + rng.random() ** 1.7 * 11
+        dx, dy = near(x, y); dy = dy - 0.006 * dx * dx * (b / 12)
+        e = 1 - np.abs(dx / a) ** 1.5 - (np.abs(dy) / b) ** 1.3 + 0.55 * mid + 0.5 * fine
+        dark = np.maximum(dark, np.clip(e * 2.6, 0, 1))
+    out = skin * (1 - dark[..., None]) + pine * dark[..., None]
+    # A grey-tan bruise round each scar.
+    halo = np.clip(blur_wrap(np.dstack([dark * 255] * 3), 5) / 255 - dark[..., None], 0, 1)
+    out *= 1 - halo * np.array((0.42, 0.5, 0.58), np.float32)
+    save('birch', arr(pic(out).resize((384, 768), Image.LANCZOS)), 78)
+
+
+def timber():
+    """Everything cut and carried, in one picture so a whole camp draws at once: bark, peeled wood, and sawn ends.
+    The first two run up the picture and tile that way (TIMBER in ../src/kit.ts says where each is)."""
+    W, H, G, rng = 1024, 512, 16, np.random.default_rng(5)
+    cv = np.zeros((H, W, 3), np.float32)
+    b = arr(Image.open(f'{SRC}/t/pine_bark/Diffuse.jpg').convert('RGB').resize((H, H), Image.LANCZOS))
+    b = arr(pic(match(b, (121, 107, 94), keep=0.5, sat=0.5, contrast=1.45)).resize((384 - 2 * G, H), Image.LANCZOS))
+    raw = arr(Image.open(f'{SRC}/t/rough_wood/Diffuse.jpg').convert('RGB').resize((H, H), Image.LANCZOS))
+    w = arr(pic(match(raw, (150, 128, 102), keep=0.55, sat=0.9, contrast=1.35)).resize((384 - 2 * G, H), Image.LANCZOS))
+    for x, a in ((0, b), (384, w)): cv[:, x:x + 384] = np.pad(a, ((0, 0), (G, G), (0, 0)), mode='wrap')
+    # Sawn ends: the wood photo's own grain bent round into rings; one fresh, one gone grey and split.
+    n = 256; yy, xx = np.mgrid[0:n, 0:n].astype(np.float32) - n / 2 + 0.5
+    for k, (tone, con) in enumerate((((186, 152, 108), 0.75), ((148, 130, 108), 1.0))):
+        cx, cy = (6, -5) if k else (-8, 6)
+        r, a = np.hypot(xx - cx, yy - cy), np.arctan2(yy - cy, xx - cx)
+        r = r * (1 + 0.035 * np.sin(a * 2 + k) + 0.02 * np.sin(a * 5 + 2 * k))
+        grain = ndimage.gaussian_filter1d(raw.mean(2), 9, axis=0, mode='wrap')
+        rings = ndimage.map_coordinates(grain, [(a / 6.2832 * 24) % H, (r * 2.3 + k * 130) % H], order=1, mode='grid-wrap')
+        rings = rings / rings.mean() + 0.10 * np.sin(r * 0.62 + 1.5 * np.sin(r * 0.05)) + 0.05 * smooth_noise(n, n, 60, 60, rng)
+        c = np.array(tone, np.float32) * (1 + (rings - rings.mean()) * con)[..., None]
+        for q in range(3 + 4 * k):  # splits running out from the heart
+            t = rng.random() * 6.28; along = (xx - cx) * np.cos(t) + (yy - cy) * np.sin(t); off = np.abs(-(xx - cx) * np.sin(t) + (yy - cy) * np.cos(t) + 2.5 * np.sin(along * 0.09 + q))
+            c *= 1 - (0.75 * np.clip((0.5 + along * 0.018 - off) * 1.1, 0, 1) * (along > 4) * (along < 60 + 60 * rng.random()))[..., None]
+        edge = np.hypot(xx, yy) / (n / 2)
+        c *= (1 - 0.45 * np.clip((edge - 0.86) / 0.08, 0, 1))[..., None]
+        c = np.where(edge[..., None] > 0.94, np.array((70, 56, 44), np.float32) * (0.8 + 0.4 * raw[:n, :n].mean(2, keepdims=True) / 128), c)
+        cv[k * n:(k + 1) * n, 768:] = c
+    save('timber', cv, 78)
+
+
 JOBS = {
     'litter': lambda: cover('litter', 'forest_leaves_04', (111, 102, 79), 85, keep=0.12, sat=0.75, contrast=1.15),
     'turf': lambda: cover('turf', 'sparse_grass', (120, 117, 86), 100, keep=0.3, sat=0.5, contrast=1.2),
     'stone': lambda: cover('stone', 'mossy_rock', (130, 128, 122), 145, keep=0.6, sat=0.75, contrast=0.8),
     'gravel': lambda: cover('gravel', 'ganges_river_pebbles', (131, 125, 113), 85, keep=0.6, sat=0.8, contrast=0.85),
     'bark': lambda: solid('bark', f'{SRC}/t/pine_bark/Diffuse.jpg', (121, 107, 94), (256, 512), keep=0.6, sat=0.45, contrast=1.3),
-    'bough': bough, 'leaves': leaves, 'fern': fern, 'grass': grass, 'fabric': fabric, 'scans': scans,
+    'bough': bough, 'leaves': leaves, 'fern': fern, 'grass': grass, 'fabric': fabric, 'scans': scans, 'birch': birch, 'timber': timber,
 }
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)

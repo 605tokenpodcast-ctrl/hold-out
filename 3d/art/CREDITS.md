@@ -11,7 +11,9 @@ required. Taken December 2026 at 1k size (the grass at 2k).
 | `turf.webp` meadow | [sparse_grass](https://polyhaven.com/a/sparse_grass) | `bake.py` |
 | `stone.webp` bedrock and stones | [mossy_rock](https://polyhaven.com/a/mossy_rock) | `bake.py` |
 | `gravel.webp` shore | [ganges_river_pebbles](https://polyhaven.com/a/ganges_river_pebbles) | `bake.py` |
-| `bark.webp` spruce, logs, cabin walls | [pine_bark](https://polyhaven.com/a/pine_bark) | `bake.py` |
+| `bark.webp` spruce trunks | [pine_bark](https://polyhaven.com/a/pine_bark) | `bake.py` |
+| `timber.webp` everything built of wood: bark, peeled wood, sawn ends | [pine_bark](https://polyhaven.com/a/pine_bark), [rough_wood](https://polyhaven.com/a/rough_wood) (the rings are its grain, bent round) | `bake.py` |
+| `birch.webp` birch bark, its marks laid out in code | [japanese_sycamore](https://polyhaven.com/a/japanese_sycamore) for the pale skin, [pine_bark](https://polyhaven.com/a/pine_bark) for the scars | `bake.py` |
 | `bough.webp` spruce boughs | [fir_sapling_medium](https://polyhaven.com/a/fir_sapling_medium) | `sprays.js`, then `bake.py` |
 | `leaves.webp` birch and bush leaves | [shrub_03](https://polyhaven.com/a/shrub_03) | `bake.py` |
 | `fern.webp` | [fern_02](https://polyhaven.com/a/fern_02) | `bake.py` |
