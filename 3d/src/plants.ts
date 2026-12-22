@@ -486,6 +486,7 @@ export class Plants {
   dispose() {
     for (const k of this.kinds.values()) { for (const m of [...k.meshes, ...k.low ?? []]) { m.geometry.dispose(); m.dispose(); } if (k.far) { k.far.mesh.geometry.dispose(); (k.far.mesh.material as THREE.Material).dispose(); k.far.mesh.dispose(); k.far.rt.dispose(); } }
     for (const m of [...this.small, ...this.smallLow]) if (m) { m.geometry.dispose(); m.dispose(); }
+    this.beyond.dispose(); // its shape and picture are the far spruce's, freed above
     for (const m of Object.values(this.mats)) m.dispose();
   }
 }

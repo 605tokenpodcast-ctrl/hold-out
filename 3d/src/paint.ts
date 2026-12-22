@@ -228,3 +228,5 @@ export function makeTextures() {
   return { scans, litter, turf, stone, gravel, fern, bark, birch, bough, leaves, twigs, grass, cattail, ground, ripple, puff, prints };
 }
 export type Textures = ReturnType<typeof makeTextures>;
+/** Frees a run's textures. All are made afresh each run (the photos behind them, and `fabric`, are kept). */
+export function freeTextures({ prints, ...rest }: Textures) { for (const t of [...Object.values(rest), ...Object.values(prints)]) t?.dispose(); }

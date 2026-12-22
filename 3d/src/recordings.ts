@@ -2,6 +2,8 @@ import { AMB_VOICE, CALL_VOICE, type Kit } from '../../src/ui/voices';
 import { sound, type Drone, type Sound } from '../../src/ui/sound';
 import { LIMP_SOFT, type FireMix, type Surface } from '../../src/ui/sound-mix';
 import type { WorkSound } from '../../src/game/work-look';
+import file from './art/sounds.bin?url';
+import { packed } from './packed';
 
 /**
  * Real recordings for the 3D game (public domain and CC0; ../art/CREDITS.md). The shared
@@ -43,15 +45,13 @@ export function unpack(file: ArrayBuffer): { name: string; loop?: [number, numbe
 let coming: Promise<void> | null = null;
 /** Fetch and decode them, once: only when the sound first starts, so a muted game never does. */
 function load(ctx: AudioContext): Promise<void> {
-  return coming ??= import('./art/sounds.bin?inline').then(async ({ default: packed }) => {
-    const raw = atob(packed.slice(packed.indexOf(',') + 1)), bytes = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return coming ??= packed(file).then(async (bytes) => {
     // Decoded at the rate they were made at, which takes a third less memory than the speakers' own.
     let reader: BaseAudioContext = ctx;
     try { reader = new OfflineAudioContext(1, 1, 32000); } catch { /* an older browser: its own rate, then */ }
     // Handed over all together: a half-filled set would count as ready and then miss the one that's asked for.
     const read: [string, Clip][] = [];
-    for (const { name, loop, mp3 } of unpack(bytes.buffer)) read.push([name, { buf: await reader.decodeAudioData(mp3), loop }]);
+    for (const { name, loop, mp3 } of unpack(bytes.buffer as ArrayBuffer)) read.push([name, { buf: await reader.decodeAudioData(mp3), loop }]);
     for (const [name, clip] of read) clips.set(name, clip);
   }).catch((e) => { clips.clear(); console.warn('The recorded sounds did not load; playing the made-up ones.', e); });
 }

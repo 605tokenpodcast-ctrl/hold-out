@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { HABITAT } from '../../src/game/critter-spots';
-import { Creature, beastsReady, loadBeasts, unpack, type Beast } from '../src/beasts';
+import { Creature, FUR, beastsReady, loadBeasts, unpack, type Beast } from '../src/beasts';
+import { U } from '../src/kit';
 import { unpackScans } from '../src/scans';
 import { unpackLods } from '../src/lods';
 
@@ -35,6 +36,39 @@ describe('the animals', () => {
       if (kind === 'moose' || kind === 'deer') { m.lay(); sound('lying'); }
       m.dispose();
     }
+  });
+  /** What's drawn of an animal: its strand layers on the body, those on the folded wings, and the folded wings themselves. */
+  const drawn = (m: Creature) => {
+    const all = m.root.children.filter((o): o is THREE.SkinnedMesh => (o as THREE.SkinnedMesh).isSkinnedMesh), strands = (o: THREE.SkinnedMesh) => (o.material as THREE.Material).side === THREE.FrontSide;
+    const body = all[0].geometry, folded = all[1].geometry, seen = all.filter((o) => o.visible);
+    return { coat: seen.filter((o) => o.geometry === body && o !== all[0]).length, wingCoat: seen.filter((o) => o.geometry === folded && strands(o)).length, wings: seen.filter((o) => o.geometry === folded && !strands(o)).length };
+  };
+  it('#153: hides the folded wings and every layer of down on them while a bird flies', async () => {
+    await loadBeasts(); U.eye.value.set(0, 1, 2);
+    for (const kind of ['owl', 'jay'] as const) {
+      const m = new Creature(kind); m.update(1 / 30, 0);
+      expect(drawn(m), kind).toEqual({ coat: 6, wingCoat: 6, wings: 1 });
+      m.fly(1, 1, true); expect(drawn(m), `${kind} taking off`).toEqual({ coat: 6, wingCoat: 0, wings: 0 });
+      m.update(1 / 30, 0); expect(drawn(m), `${kind} flying`).toEqual({ coat: 6, wingCoat: 0, wings: 0 });
+      m.fly(0, 0, false); m.update(1 / 30, 0); expect(drawn(m), `${kind} landed`).toEqual({ coat: 6, wingCoat: 6, wings: 1 });
+      m.dispose();
+    }
+  });
+  it('#154: frees its bones\' texture when it goes', async () => {
+    await loadBeasts();
+    for (const kind of KINDS) {
+      const m = new Creature(kind), skin = m.root.children[0] as THREE.SkinnedMesh; skin.skeleton.computeBoneTexture();
+      let freed = 0; skin.skeleton.boneTexture!.addEventListener('dispose', () => { freed++; });
+      m.dispose(); expect(freed, kind).toBe(1);
+    }
+  });
+  it('#155: thins and thickens the coat of an animal that\'s already out', async () => {
+    await loadBeasts(); U.eye.value.set(0, 1, 2);
+    try {
+      FUR.layers = 0; const late = new Creature('fox'), m = new Creature('owl');
+      for (const n of [6, 3, 0, 5]) { FUR.layers = n; for (const a of [late, m]) { a.update(1 / 30, 0); expect(drawn(a).coat, `${a.kind} at ${n}`).toBe(n); } }
+      U.eye.value.set(0, 1, 60); m.update(1 / 30, 0); expect(drawn(m).coat, 'far off').toBe(0);
+    } finally { FUR.layers = 6; }
   });
 });
 

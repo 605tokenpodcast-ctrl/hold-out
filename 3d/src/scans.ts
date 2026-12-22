@@ -5,8 +5,10 @@
  */
 import * as THREE from 'three';
 import { ROCKS } from './art/rocks';
+import file from './art/scans.bin?url';
 import { patch } from './kit';
-import { lods } from './lods';
+import { loadLods } from './lods';
+import { packed } from './packed';
 import type { Textures } from './paint';
 
 export type Scan = 'log' | 'pole' | 'stump' | 'stump2' | 'branch1' | 'branch2' | 'branch3' | 'bark1' | 'bark2' | 'pot' | 'bowl' | 'kit';
@@ -27,11 +29,7 @@ export function unpackScans(b: Uint8Array): Map<Scan, Thing> {
 }
 /** Fetches the shapes, once. Never rejects. */
 export function loadScans(): Promise<void> {
-  return coming ??= import('./art/scans.bin?inline').then(({ default: packed }) => {
-    const text = atob(packed.slice(packed.indexOf(',') + 1)), b = new Uint8Array(text.length);
-    for (let i = 0; i < b.length; i++) b[i] = text.charCodeAt(i);
-    for (const [k, t] of unpackScans(b)) things.set(k, { ...t, low: lods().scans.get(k) });
-  }).catch(() => { coming = null; });
+  return coming ??= Promise.all([packed(file), loadLods()]).then(([b, low]) => { for (const [k, t] of unpackScans(b)) things.set(k, { ...t, low: low?.scans.get(k) }); }).catch(() => { coming = null; });
 }
 
 /** A scanned thing in its own size (metres), standing on its middle, longest way along x or z as it was scanned. `low`: a quarter of the triangles, for further off. */

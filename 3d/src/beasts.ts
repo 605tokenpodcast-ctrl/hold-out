@@ -5,7 +5,9 @@
  */
 import * as THREE from 'three';
 import type { CritterKind } from '../../src/game/critter-spots';
+import file from './art/beasts.bin?url';
 import { U, clamp, patch } from './kit';
+import { packed } from './packed';
 
 export type Beast = CritterKind | 'bear' | 'deer' | 'jay' | 'raven';
 
@@ -40,27 +42,26 @@ export function unpack(b: Uint8Array): Shape[] {
   });
 }
 
-/** Fetches the bodies (once they're in, never again). They come in a script of their own, so the title screen isn't kept waiting. */
+/** Fetches the bodies (once they're in, never again). */
 export function loadBeasts(): Promise<void> {
-  return coming ??= import('./art/beasts.bin?inline').then(({ default: packed }) => {
-    const text = atob(packed.slice(packed.indexOf(',') + 1)), b = new Uint8Array(text.length);
-    for (let i = 0; i < b.length; i++) b[i] = text.charCodeAt(i);
-    for (const s of unpack(b)) shapes.set(s.head.name, s);
-  }).catch(() => { coming = null; }); // the next sighting tries again
+  return coming ??= packed(file).then((b) => { for (const s of unpack(b)) shapes.set(s.head.name, s); }).catch(() => { coming = null; }); // the next sighting tries again
 }
 export const beastsReady = () => shapes.size > 0;
 
-/** How many layers of strands a coat gets; the pace steps turn it down. */
+/** How many layers of strands coats are drawn with just now (0 to MOST); the pace steps and "Graphics: fast" turn it down. */
 export const FUR = { layers: 6 };
+const MOST = 6;
 
 /** Strands to the metre, and how white the coat is: the hares here have "already gone white" (SIGHTS), snow or none. */
 const COAT: Partial<Record<Beast, { fine: number; white?: number }>> = { moose: { fine: 120 }, deer: { fine: 190 }, bear: { fine: 125 }, fox: { fine: 260 }, hare: { fine: 340, white: 0.95 }, otter: { fine: 330 }, owl: { fine: 220 }, jay: { fine: 480 }, eagle: { fine: 260 }, raven: { fine: 400 }, loon: { fine: 300 } };
 
+/** One layer of strands: how far out it stands (0 skin, 1 the tips), and whether it's on the folded wings. */
+interface Shell { mesh: THREE.SkinnedMesh; layer: number; out: { value: number }; folded: boolean }
 interface Look { show: { value: number }; shine: { value: number }; white: { value: number } }
-function coat(kind: Beast, hair: number, layer: number, w: Look): THREE.MeshLambertMaterial {
+function coat(kind: Beast, hair: number, w: Look, out?: { value: number }): THREE.MeshLambertMaterial {
   const C = COAT[kind]!, bird = !['moose', 'deer', 'bear', 'fox', 'hare', 'otter'].includes(kind);
-  return patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: bird && !layer ? THREE.DoubleSide : THREE.FrontSide }), {
-    key: layer ? 'beast-hair' : bird ? 'beast-bird' : 'beast', rim: layer ? 0.35 : 0.7, uniforms: { uHair: { value: hair }, uLayer: { value: layer }, uFine: { value: C.fine }, uShow: w.show, uShine: w.shine, uWhite: w.white },
+  return patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: bird && !out ? THREE.DoubleSide : THREE.FrontSide }), {
+    key: out ? 'beast-hair' : bird ? 'beast-bird' : 'beast', rim: out ? 0.35 : 0.7, uniforms: { uHair: { value: hair }, uLayer: out ?? { value: 0 }, uFine: { value: C.fine }, uShow: w.show, uShine: w.shine, uWhite: w.white },
     vpars: 'attribute vec3 aHair; attribute float aStuff; uniform float uHair, uLayer; varying vec3 vOP; varying vec3 vLie; varying float vStuff;',
     // The layers stand off the skin, each lying over further than the one below.
     vmain: `vOP = position; vLie = aHair * uHair; vStuff = aStuff;
@@ -113,8 +114,8 @@ export class Creature {
   private now = { yaw: 0, nod: 0, down: 0, sway: 0 };
   private bones: Record<string, THREE.Bone> = {}; private list: THREE.Bone[];
   private legs: Leg[] = []; private phase = Math.random(); private speed = 0; private t = Math.random() * 60; private flick = [0, 0, 1, 2];
-  private folded: THREE.SkinnedMesh | null = null; private wings: THREE.SkinnedMesh | null = null; private hair: THREE.SkinnedMesh[] = [];
-  private mats: THREE.Material[] = [];
+  private folded: THREE.SkinnedMesh | null = null; private wings: THREE.SkinnedMesh | null = null; private hair: Shell[] = [];
+  private mats: THREE.Material[] = []; private skeleton: THREE.Skeleton;
   private rest: number;
   readonly look: Look = { show: { value: 1 }, shine: { value: 0 }, white: { value: 0 } };
 
@@ -122,17 +123,22 @@ export class Creature {
   constructor(readonly kind: Beast, cow = false) {
     const s = shapes.get(kind)!, H = s.head;
     this.list = H.bones.map(([name]) => { const o = new THREE.Bone(); o.name = name; return this.bones[name] = o; });
-    const at = H.bones.map(([, , x, y, z]) => new THREE.Vector3(x, y, z)), skin = coat(kind, H.hair, 0, this.look), body = new THREE.SkinnedMesh(s.body, skin);
+    const at = H.bones.map(([, , x, y, z]) => new THREE.Vector3(x, y, z)), skin = coat(kind, H.hair, this.look), body = new THREE.SkinnedMesh(s.body, skin);
     H.bones.forEach(([, p], i) => { if (p < 0) { this.list[i].position.copy(at[i]); body.add(this.list[i]); } else { this.list[i].position.copy(at[i]).sub(at[p]); this.list[p].add(this.list[i]); } });
     this.rest = this.list[0].position.y;
     body.updateMatrixWorld(true);
-    const bones = new THREE.Skeleton(this.list);
+    const bones = this.skeleton = new THREE.Skeleton(this.list);
     body.bind(bones); this.root.add(body); this.mats.push(skin);
     const more = (g: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.SkinnedMesh(g, m); o.bind(bones, body.matrixWorld); o.frustumCulled = false; this.root.add(o); return o; };
     body.frustumCulled = false; body.castShadow = body.receiveShadow = true;
     if (s.folded && !cow) { this.folded = more(s.folded, skin); this.folded.castShadow = this.folded.receiveShadow = true; }
     if (s.spread) { this.wings = more(s.spread, skin); this.wings.castShadow = true; }
-    if (H.hair > 1e-3) for (let i = 1; i <= FUR.layers; i++) { const m = coat(kind, H.hair, i / (FUR.layers + 0.4), this.look), o = more(s.body, m); o.receiveShadow = true; this.hair.push(o); this.mats.push(m); if (s.folded && kind !== 'loon' && kind !== 'moose') { const f = more(s.folded, m); f.receiveShadow = true; this.hair.push(f); } }
+    // All the layers are made, and `fur` picks how many to draw, so a coat can thin and thicken while the animal's out.
+    if (H.hair > 1e-3) for (let layer = 1; layer <= MOST; layer++) {
+      const out = { value: 0 }, m = coat(kind, H.hair, this.look, out), shell = (g: THREE.BufferGeometry, folded: boolean) => { const mesh = more(g, m); mesh.receiveShadow = true; this.hair.push({ mesh, layer, out, folded }); };
+      this.mats.push(m); shell(s.body, false);
+      if (s.folded && kind !== 'loon' && kind !== 'moose') shell(s.folded, true);
+    }
     for (const [k, side, hind] of [['HL', -1, true], ['HR', 1, true], ['FL', -1, false], ['FR', 1, false]] as const) {
       if (!this.bones[`${k}0`]) continue;
       const B = [0, 1, 2, 3].map((i) => H.bones.find((b) => b[0] === `${k}${i}`)!), p = B.map((b) => [b[3], b[4]] as [number, number]); p.push([B[3][6], B[3][7]]);
@@ -143,14 +149,19 @@ export class Creature {
     this.fly(0, 0, false);
   }
 
+  /** Draws as many layers of its coat as the pace allows, spread over the same depth; none from far off, and none on folded wings while they're out. */
+  fur() {
+    const near = U.eye.value.distanceTo(this.root.position) < 26, n = Math.min(FUR.layers, MOST);
+    for (const h of this.hair) { h.mesh.visible = near && h.layer <= n && (!h.folded || !!this.folded?.visible); h.out.value = h.layer / (n + 0.4); }
+  }
+
   /** Moves its joints on. `went`: metres it has moved forward since last time. */
   update(dt: number, went: number) {
     this.t += dt;
     const n = this.now, w = this.want, B = this.bones, k = Math.min(1, dt * 4);
     for (const q of Object.keys(n) as (keyof typeof n)[]) n[q] += (w[q] - n[q]) * (q === 'yaw' ? Math.min(1, dt * 5) : k);
     this.speed += ((dt > 0 ? went / dt : 0) - this.speed) * Math.min(1, dt * 9);
-    const near = U.eye.value.distanceTo(this.root.position) < 26;
-    for (const h of this.hair) h.visible = near;
+    this.fur();
     if (this.legs.length) this.step(went);
     const breathe = Math.sin(this.t * 1.7) * 0.012, neck = this.legs.length ? 1 : 0;
     if (neck) {
@@ -198,6 +209,7 @@ export class Creature {
   fly(beat: number, k: number, out: boolean, lift = 0.1, pitch = 0) {
     if (this.wings) this.wings.visible = out;
     if (this.folded) this.folded.visible = !out;
+    this.fur();
     if (!this.wings || !out) return;
     const s = Math.sin(beat), lag = Math.sin(beat - 0.9), rise = Math.max(0, Math.cos(beat));
     for (const [n, side] of [['L', -1], ['R', 1]] as const) {
@@ -210,5 +222,6 @@ export class Creature {
     this.step(0); const B = this.bones; B.neck0.rotation.set(0.2, 0.25, 0); B.neck1.rotation.set(0.1, 0.2, 0); B.head.rotation.set(-0.2, 0.2, 0);
     this.legs.forEach((L, i) => { L.bones[0].rotation.x += [0.25, -0.05, -0.3, 0.05][i]; L.bones[1].rotation.x += [-0.3, 0.1, 0.35, 0.2][i]; });
   }
-  dispose() { this.root.removeFromParent(); for (const m of this.mats) m.dispose(); }
+  /** The shapes are shared, so they stay. */
+  dispose() { this.root.removeFromParent(); this.skeleton.dispose(); for (const m of this.mats) m.dispose(); }
 }

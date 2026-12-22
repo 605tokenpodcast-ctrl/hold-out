@@ -6,7 +6,7 @@
 // goes in and out of a cabin, reloads into the saved run, and ends the run to see the pickup and the end card.
 // Any page error fails it. Screenshots go to test-results/. `node tests/smoke.mjs phone` runs one of the two.
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -46,6 +46,7 @@ async function play(v) {
   const page = await (await browser.newContext(v)).newPage(), errors = [], touch = !!v.hasTouch;
   page.on('pageerror', (e) => errors.push(String(e.stack).slice(0, 400)));
   page.on('console', (m) => { if (m.type() === 'error' || /THREE|WebGL.*(error|INVALID)/i.test(m.text())) errors.push(m.text().slice(0, 300)); });
+  const bins = new Set(); page.on('response', (r) => { const m = /\/(\w+)-[^/]*\.bin$/.exec(r.url()); if (m && r.ok()) bins.add(m[1]); });
   await page.goto(URL3 + '?local=1');
   if (v.hasTouch) await page.touchscreen.tap(5, 5); else await page.mouse.click(5, 5); // a real one: the sound waits for it
   say(/3D/.test(await page.textContent('.title h1')), 'the title says 3D');
@@ -230,13 +231,17 @@ async function play(v) {
 
   // #131: leaving a run mid-job: the job's end never lands on the run that's gone.
   const late = await page.evaluate(async () => {
-    const ui = window.holdout, sc = ui.scene; let ran = false;
+    const ui = window.holdout, sc = ui.scene, r = ui.phaser.renderer, end = r.dispose; let ran = false, left = null;
+    r.dispose = () => { left = { ...r.info.memory }; end.call(r); };
     sc.runAction({ id: 'wait', label: 'A test job', minutes: 30, disabled: false, run() { ran = true; } });
     window.clearInterval(ui.hudTimer); ui.phaser.destroy(true);
     await new Promise((r) => setTimeout(r, 1500));
-    return ran;
+    return { ran, left };
   });
-  say(!late, "leaving a run in the middle of a job cancels the job's end (#131)");
+  say(!late.ran, "leaving a run in the middle of a job cancels the job's end (#131)");
+  // Kept for the next run: the shapes everyone shares and the cloth's weave.
+  say(late.left?.textures <= 1 && late.left.geometries <= 4, 'a run that ends frees its pictures and shapes (#157)', late.left);
+  say(['figure', 'scans', 'beasts', 'sounds'].every((n) => bins.has(n)), 'the shapes and sounds come as files of their own (#156)', [...bins]);
 
   // The save is this game's own, and opens again.
   const keys = await page.evaluate(() => Object.keys(localStorage));
@@ -257,6 +262,7 @@ async function play(v) {
   say(!errors.length, 'no page errors', errors.slice(0, 4));
   await page.context().close();
 }
+if (!process.env.E2E_URL) { const dir = here + 'dist/assets/', fat = readdirSync(dir).filter((f) => f.endsWith('.js') && /[A-Za-z0-9+/]{20000}/.test(readFileSync(dir + f, 'latin1'))); say(!fat.length, 'no shapes or sounds are written into the scripts (#156)', fat); }
 try { for (const v of VIEWS) await play(v); } catch (e) { failed++; console.error(e); } finally { await browser.close(); server?.kill(); }
 console.log(failed ? `${failed} failed` : 'all passed');
 process.exit(failed ? 1 : 0);

@@ -258,6 +258,7 @@ export class Camp {
 
   /** Flames, smoke and sparks. `far`: too far off to matter. */
   animate(dt: number, dark: number, puffs: Puffs, sparks: Puffs) {
+    for (const k of this.kills) k.fur();
     const g = this.g, s = g.s, w = g.climate.weather, grey = 0.86 - dark * 0.62;
     const smoke = (x: number, y: number, z: number, L: { smokeEnd: number; smokeA: number }, tall: number) => puffs.add(x + (Math.random() - 0.5) * 0.15, y, z + (Math.random() - 0.5) * 0.15, (Math.random() - 0.5) * 0.12, 0.75 + Math.random() * 0.45, (Math.random() - 0.5) * 0.12, 5 + tall * 5, 0.3, 1.2 + L.smokeEnd * 3.2, L.smokeA * 1.15, [grey * 0.94, grey * 0.96, grey]);
     for (const f of this.fires) {

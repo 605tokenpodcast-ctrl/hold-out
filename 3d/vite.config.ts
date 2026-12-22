@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { SIM_VERSION } from '../src/sim/version';
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
@@ -38,8 +39,10 @@ export default defineConfig(({ mode }) => ({
   build: {
     outDir: mode === 'artifact' ? 'dist-artifact' : 'dist',
     emptyOutDir: true,
+    // The artifact page can't fetch, so there the packed shapes and sounds go into the script (src/packed.ts reads either).
+    assetsInlineLimit: (file: string) => mode === 'artifact' && file.endsWith('.bin') ? true : undefined,
     chunkSizeWarningLimit: 1500,
-    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three[\\/]/ }, { name: 'supabase', test: /node_modules[\\/]@supabase[\\/]/ }] } } },
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three[\\/](?!.*fflate)/ }, { name: 'supabase', test: /node_modules[\\/]@supabase[\\/]/ }] } } },
   },
   plugins: [swapWorld(mode === 'artifact'), {
     // The rules version this build plays, for the replay check (../src/ui/verify.ts).
@@ -47,6 +50,12 @@ export default defineConfig(({ mode }) => ({
     generateBundle(this: { emitFile: (f: { type: 'asset'; fileName: string; source: string }) => string }) {
       this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ sim: SIM_VERSION }) });
       this.emitFile({ type: 'asset', fileName: '_headers', source: "/*\n  Content-Security-Policy: script-src 'self'; object-src 'none'; base-uri 'self'\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n" });
+    },
+  }, {
+    // Hosts don't compress .bin files by themselves, so they're sent out compressed.
+    name: 'zip-packed',
+    generateBundle(_: unknown, bundle: Record<string, { type: string; source?: string | Uint8Array }>) {
+      for (const [name, f] of Object.entries(bundle)) if (name.endsWith('.bin') && f.source) f.source = new Uint8Array(gzipSync(f.source, { level: 9 }));
     },
   }],
 }));

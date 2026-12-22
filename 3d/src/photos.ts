@@ -14,6 +14,7 @@ import scans from './art/scans.webp';
 import stone from './art/stone.webp';
 import turf from './art/turf.webp';
 
+import { loadFigure } from './figure';
 import { loadScans } from './scans';
 
 const FILES = { bark, bough, fabric, fern, grass, gravel, leaves, litter, scans, stone, turf };
@@ -32,10 +33,10 @@ async function fetchOne(name: Photo) {
   }
 }
 
-/** Starts fetching (once); settles when every picture is in, has failed, or has taken too long. Never rejects. */
+/** Starts fetching (once); settles when every picture and shape is in, has failed, or has taken too long. Never rejects. */
 export function loadPhotos(): Promise<void> {
   return all ??= Promise.race([
-    Promise.all([...(Object.keys(FILES) as Photo[]).map(fetchOne), loadScans()]).then(() => undefined),
+    Promise.all([loadFigure(), ...(Object.keys(FILES) as Photo[]).map(fetchOne), loadScans()]).then(() => undefined),
     new Promise<void>((r) => { setTimeout(r, PATIENCE); }),
   ]).then(() => { done = true; });
 }

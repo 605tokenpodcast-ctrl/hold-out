@@ -1,8 +1,9 @@
 /** The figure's own promises: planted feet stay where they landed, and every joint finds its bones. */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { cadence, footAt, Person } from '../src/people';
-import { BONE, BONES } from '../src/figure';
+import { BODY, BONE, BONES, GRIP, bodyShape, loadFigure, unpackFigure } from '../src/figure';
 import { POSES } from '../../src/game/work-look';
 
 describe('the survivor', () => {
@@ -17,6 +18,21 @@ describe('the survivor', () => {
       }
       expect(down).toBeGreaterThan(30);
     }
+  });
+  it('#156: wears a plain body till the sculpted one comes, then changes into it where it stands', async () => {
+    const p = new Person('you'), body = p.root.children[0] as THREE.SkinnedMesh, plain = body.geometry, bone = plain.getAttribute('skinIndex');
+    expect(plain.index!.count).toBeGreaterThan(1000);
+    expect(new Set(Array.from({ length: bone.count }, (_, i) => bone.getX(i))).size).toBeGreaterThan(14); // every limb moves on its own joint
+    plain.computeBoundingBox(); expect(plain.boundingBox!.min.y).toBeCloseTo(0, 1); expect(plain.boundingBox!.max.y).toBeCloseTo(1.83, 1);
+    await loadFigure(); p.update(1 / 30, 33, { stride: 0, speed: 0 });
+    expect(body.geometry).not.toBe(plain); expect(body.geometry).toBe(bodyShape('you')); expect(body.geometry.getAttribute('position').count).toBeGreaterThan(9000);
+    const full = body.geometry.index!.count;
+    try { BODY.simple = true; p.update(1 / 30, 66, { stride: 0, speed: 0 }); expect(body.geometry.index!.count).toBeLessThan(full * 0.6); } finally { BODY.simple = false; }
+    p.dispose();
+  });
+  it('has the same bones in the script as in the sculpted file', () => {
+    const { head } = unpackFigure(new Uint8Array(readFileSync(new URL('../src/art/figure.bin', import.meta.url))));
+    expect(head.bones.map(([name, parent, x, y, z]) => ({ name, parent, at: { x, y, z } }))).toEqual(BONES.map((b) => ({ ...b, at: { ...b.at } }))); expect(head.grip).toEqual([GRIP.down, GRIP.palm]);
   });
   it('keeps every joint sound in every pose, walking, running and at work', () => {
     const p = new Person('you'), at = new THREE.Vector3(), look = { thin: 0, hunch: 2, wet: false, headDown: true, frost: false } as const;

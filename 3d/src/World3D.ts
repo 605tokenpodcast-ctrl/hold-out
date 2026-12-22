@@ -35,7 +35,7 @@ import {
 import type { Ui } from '../../src/ui/ui';
 import type { World } from './host';
 import { S, U, clamp, cutMid, ease, mix } from './kit';
-import { makeTextures, type Textures } from './paint';
+import { freeTextures, makeTextures, type Textures } from './paint';
 import { Land } from './land';
 import { Plants, REACH, TURN, isTree } from './plants';
 import { BODY } from './figure';
@@ -164,7 +164,7 @@ export default class World3D implements World {
     this.room?.setPx(px);
     this.pxH = px;
     BODY.simple = pace.level > 3;
-    FUR.layers = [6, 5, 4, 3, 2, 0, 0][pace.level] ?? 0;
+    FUR.layers = this.fast() ? 0 : [6, 5, 4, 3, 2, 0, 0][pace.level] ?? 0;
     const q = pace.step, small = Math.min(w, h) < 560, lit = q.shadows > 0 && !this.fast();
     // Switching shadows off or on rebuilds every shader, so it happens only when it's called for.
     if (this.renderer.shadowMap.enabled !== lit) this.renderer.shadowMap.enabled = lit;
@@ -194,6 +194,8 @@ export default class World3D implements World {
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
     this.tracks.save(); this.room?.dispose(); this.rides.stop(); this.high.stop();
     this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose();
+    for (const o of [this.mark, this.ring]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
+    freeTextures(this.tex);
   }
 
   // ---------- The map underfoot ----------

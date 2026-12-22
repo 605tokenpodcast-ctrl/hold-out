@@ -18,7 +18,7 @@ code. The ground, bark, boughs, leaves, ferns, grass, the shapes of the stones, 
 (`art/CREDITS.md`), loaded by `photos.ts`; a photo that doesn't arrive is painted in code instead, as every other
 texture is (`paint.ts`). The title screen's two pictures are screenshots of the game. `pace.ts` watches frame times and trades sharpness, shadows, lake reflections (`mirror.ts`) and how far the forest is drawn for smoothness, a step at a time.
 
-People are one skinned shape, sculpted in code by `art/figure.py` into `src/art/figure.bin` and dressed by `figure.ts`;
+People are one skinned shape, sculpted in code by `art/figure.py` into `src/art/figure.bin` (its bones into `figure.json`) and dressed by `figure.ts`, which wears a plain body till the sculpted one arrives;
 `people.ts` moves it. Feet are planted by the real speed (`footAt`, `cadence`), so a new way of moving must pass its
 speed on, and both hands follow whatever handle a pose holds out.
 
@@ -28,5 +28,8 @@ layers, fewer at each pace step) and gaits that follow the distance covered; `an
 Sounds are the shared code's (`../src/ui/sound.ts`), which decides what is heard, when and from where. `recordings.ts` gives
 many of its voices real recordings (`src/art/sounds.bin`, made by `art/sounds.mjs`), loaded when the sound first starts;
 the rest, and all of them if the recordings don't load, are made in code.
+
+The `.bin` files are fetched by `packed.ts`. The web build sends them out as gzipped files of their own; the artifact build
+(`npm run build:artifact`), whose page can't fetch, writes them into its script. Import a new one as `./art/name.bin?url`.
 
 A rules change in `../src/sim` reaches both games. A new structure, animal or work pose there needs a model here.

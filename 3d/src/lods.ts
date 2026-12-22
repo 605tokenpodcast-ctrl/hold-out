@@ -2,7 +2,8 @@
  * Simpler versions of the scanned things and of the survivor's body (made by ../art/lods.mjs): shorter lists of
  * triangles over the very same corners.
  */
-import packed from './art/lods.bin?inline';
+import file from './art/lods.bin?url';
+import { packed } from './packed';
 import type { Scan } from './scans';
 
 export interface Lods { scans: Map<Scan, Uint16Array>; figure: Uint16Array[] }
@@ -12,10 +13,6 @@ export function unpackLods(b: Uint8Array): Lods {
   const take = (count: number) => { const s = b.slice(at, at + count * 2); at += count * 2; return new Uint16Array(s.buffer); };
   return { scans: new Map(Object.entries(head.scans).map(([k, c]) => [k as Scan, take(c)])), figure: head.figure.map(take) };
 }
-let got: Lods | null = null;
-export function lods(): Lods {
-  if (got) return got;
-  const text = atob(packed.slice(packed.indexOf(',') + 1)), b = new Uint8Array(text.length);
-  for (let i = 0; i < b.length; i++) b[i] = text.charCodeAt(i);
-  return got = unpackLods(b);
-}
+let coming: Promise<Lods | null> | null = null;
+/** Fetches them, once. Never rejects: null if they can't be had, and then everything is drawn in full. */
+export function loadLods(): Promise<Lods | null> { return coming ??= packed(file).then(unpackLods).catch(() => null); }

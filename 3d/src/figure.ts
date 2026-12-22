@@ -3,18 +3,28 @@
  * a medic, with the cloth, frost, wet and thinning that show on it. ../src/people.ts moves its joints.
  */
 import * as THREE from 'three';
-import packed from './art/figure.bin?inline';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import file from './art/figure.bin?url';
+import rig from './art/figure.json';
 import { patch } from './kit';
-import { lods } from './lods';
+import { loadLods } from './lods';
+import { packed } from './packed';
 import { fabric } from './paint';
 
 type V = [number, number, number];
-interface Head { corners: number; runs: number[]; bones: [string, number, number, number, number][]; grip: [number, number]; frame: number[][]; slots: string[]; tools: [number, number][] }
+interface Head { corners: number; runs: number[]; slots: string[]; tools: [number, number][] }
 
-function unpack() {
-  const text = atob(packed.slice(packed.indexOf(',') + 1)), b = new Uint8Array(text.length);
-  for (let i = 0; i < b.length; i++) b[i] = text.charCodeAt(i);
-  const n = new DataView(b.buffer).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + n))) as Head;
+const { bones, grip, frame } = rig as unknown as { bones: [string, number, number, number, number][]; grip: [number, number]; frame: number[][] };
+export const BONES = bones.map(([name, parent, x, y, z]) => ({ name, parent, at: new THREE.Vector3(x, y, z) }));
+export const BONE = Object.fromEntries(BONES.map((b, i) => [b.name, i])) as Record<string, number>;
+/** Where a handle runs through a fist: metres down from the wrist, and toward the palm. */
+export const GRIP = { down: grip[0], palm: grip[1] };
+/** Each hand as sculpted (left, right): down the arm, toward the palm, and forward. */
+export const HAND = frame.map((f) => ({ down: new THREE.Vector3(f[0], f[1], f[2]), palm: new THREE.Vector3(f[3], f[4], f[5]), fwd: new THREE.Vector3(f[6], f[7], f[8]) }));
+
+/** Reads the packed file (written at the bottom of figure.py). */
+export function unpackFigure(b: Uint8Array) {
+  const n = new DataView(b.buffer, b.byteOffset).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + n))) as Head & typeof rig;
   let at = 4 + n;
   const take = (bytes: number) => { const s = b.slice(at, at + bytes); at += bytes; return s; };
   const metres = (count: number) => Float32Array.from(new Int16Array(take(count * 6).buffer), (v) => v / 16384);
@@ -23,13 +33,41 @@ function unpack() {
   const tools = head.tools.map(([k, m]) => { const t = { pos: metres(k), index: new Uint16Array(take(m * 2).buffer), normal: new Int8Array(take(k * 3).buffer), color: take(k * 3) }; at += at % 2; return t; });
   return { head, body, tools };
 }
-const F = unpack();
-export const BONES = F.head.bones.map(([name, parent, x, y, z]) => ({ name, parent, at: new THREE.Vector3(x, y, z) }));
-export const BONE = Object.fromEntries(BONES.map((b, i) => [b.name, i])) as Record<string, number>;
-/** Where a handle runs through a fist: metres down from the wrist, and toward the palm. */
-export const GRIP = { down: F.head.grip[0], palm: F.head.grip[1] };
-/** Each hand as sculpted (left, right): down the arm, toward the palm, and forward. */
-export const HAND = F.head.frame.map((f) => ({ down: new THREE.Vector3(f[0], f[1], f[2]), palm: new THREE.Vector3(f[3], f[4], f[5]), fwd: new THREE.Vector3(f[6], f[7], f[8]) }));
+/** `few`: shorter lists of triangles over the same corners (what both wear, then you, then a medic), if they came. */
+type Model = Omit<ReturnType<typeof unpackFigure>, 'head'> & { head: Head; few?: Uint16Array[] };
+
+/** A plain body and tools on the same bones, for when the sculpted ones are late or can't be had. */
+function standIn(): Model {
+  const slots = ['coat', 'trousers', 'boot', 'glove', 'skin', 'hat', 'canvas'], up = new THREE.Vector3(0, 1, 0), geos: THREE.BufferGeometry[] = [], who: [bone: number, slot: number][] = [];
+  const limb = (bone: string, slot: string, a: THREE.Vector3, b: THREE.Vector3, r: number) => {
+    const d = b.clone().sub(a), g = new THREE.CapsuleGeometry(r, d.length(), 4, 9);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, d.normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+    geos.push(g); who.push([BONE[bone], slots.indexOf(slot)]);
+  };
+  const at = (n: string) => BONES[BONE[n]].at, v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  limb('pelvis', 'coat', v(0, 0.9, 0), v(0, 1.05, 0), 0.15); limb('chest', 'coat', v(0, 1.12, 0), v(0, 1.33, 0), 0.17); limb('pack', 'canvas', v(0, 1.13, 0.27), v(0, 1.36, 0.27), 0.12);
+  limb('head', 'skin', v(0, 1.58, 0), v(0, 1.66, 0), 0.09); limb('head', 'hat', v(0, 1.71, 0.015), v(0, 1.73, 0.015), 0.1);
+  for (const [i, s] of ['L', 'R'].entries()) {
+    limb('upper' + s, 'coat', at('upper' + s), at('fore' + s), 0.062); limb('fore' + s, 'coat', at('fore' + s), at('hand' + s), 0.05); limb('hand' + s, 'glove', at('hand' + s), at('hand' + s).clone().addScaledVector(HAND[i].down, 0.09), 0.042);
+    limb('thigh' + s, 'trousers', at('thigh' + s), at('shin' + s), 0.08); limb('shin' + s, 'trousers', at('shin' + s), at('foot' + s), 0.06); limb('foot' + s, 'boot', at('foot' + s).clone().setY(0.055), at('toe' + s).clone().setY(0.055), 0.055);
+  }
+  const plain = (g: THREE.BufferGeometry) => ({ pos: g.getAttribute('position').array as Float32Array<ArrayBuffer>, index: Uint16Array.from(g.index!.array), normal: Int8Array.from(g.getAttribute('normal').array, (n) => n * 127) });
+  const all = plain(mergeGeometries(geos)), n = all.pos.length / 3, bone = new Uint8Array(n * 4), weight = new Uint8Array(n * 4), slot = new Uint8Array(n);
+  let i = 0;
+  geos.forEach((g, k) => { for (let c = g.getAttribute('position').count; c--; i++) { bone[i * 4] = who[k][0]; weight[i * 4] = 255; slot[i] = who[k][1]; } });
+  const tool = (back: number, front: number, r: number, head: V, deep: V) => {
+    const wood = new THREE.CylinderGeometry(r, r, back - front, 7).rotateX(Math.PI / 2).translate(0, 0, (back + front) / 2), w = wood.getAttribute('position').count, t = plain(mergeGeometries([wood, new THREE.BoxGeometry(...deep).translate(...head)]));
+    return { ...t, color: Uint8Array.from(t.pos, (_, k) => (k < w * 3 ? [150, 112, 70] : [120, 124, 128])[k % 3]) };
+  };
+  return { head: { corners: n, runs: [all.index.length / 3, 0, 0], slots, tools: [] }, body: { ...all, bone, weight, slot, shade: new Uint8Array(n).fill(200) }, tools: [tool(0.21, -0.4, 0.014, [0, -0.075, -0.36], [0.03, 0.2, 0.08]), tool(0.06, -0.22, 0.012, [0, -0.025, -0.195], [0.024, 0.1, 0.055])] };
+}
+
+let sculpted: Model | null = null, spare: Model | null = null, coming: Promise<void> | null = null;
+const model = () => sculpted ?? (spare ??= standIn());
+/** Fetches the body, once. Never rejects: if it can't be had, people wear the plain one, and it's asked for again every so often. */
+export function loadFigure(): Promise<void> {
+  return coming ??= Promise.all([packed(file), loadLods()]).then(([b, low]) => { sculpted = { ...unpackFigure(b), few: low?.figure }; shapes.clear(); lows.clear(); }).catch(() => { setTimeout(() => { coming = null; void loadFigure(); }, 15000); });
+}
 
 /** What each thing is made of: its colour on you and on a medic, its weave (see `fabric` in paint.ts), and what the weather does to it. */
 interface Stuff { you: string; medic?: string; weave?: 'coat' | 'twill' | 'knit' | 'hide'; k?: number; frost?: number; wet?: number; thin?: number; mitt?: boolean }
@@ -48,11 +86,11 @@ const shapes = new Map<string, THREE.BufferGeometry>(), lows = new Map<string, T
 /** Whether bodies are drawn with fewer triangles; the pace steps turn it on. */
 export const BODY = { simple: false };
 export function bodyShape(kind: 'you' | 'medic'): THREE.BufferGeometry { const g = shape(kind); return BODY.simple ? lows.get(kind)! : g; }
-/** The shape and its colours for you or a medic; made once and kept. */
+/** The shape and its colours for you or a medic; made once and kept (and made again when the sculpted one comes). */
 function shape(kind: 'you' | 'medic'): THREE.BufferGeometry {
   let g = shapes.get(kind);
   if (g) return g;
-  const { body: B, head: H } = F, n = H.corners, col = new Float32Array(n * 3), weave = new Uint8Array(n * 4), stuff = new Uint8Array(n * 4), c = new THREE.Color();
+  const { body: B, head: H } = model(), L = model().few, n = H.corners, col = new Float32Array(n * 3), weave = new Uint8Array(n * 4), stuff = new Uint8Array(n * 4), c = new THREE.Color();
   const table = H.slots.map((name) => { const s = STUFF[name]; return { s, c: new THREE.Color(kind === 'medic' ? s.medic ?? s.you : s.you), w: s.weave ? WEAVES.indexOf(s.weave) : -1 }; });
   for (let i = 0; i < n; i++) {
     const t = table[B.slot[i]], a = B.shade[i] / 255, s = t.s;
@@ -70,7 +108,8 @@ function shape(kind: 'you' | 'medic'): THREE.BufferGeometry {
   g.setIndex(new THREE.BufferAttribute(ix, 1));
   shapes.set(kind, g);
   // The same corners with a third of the triangles, for devices that need it.
-  const L = lods().figure, few = L[kind === 'you' ? 1 : 2], lx = new Uint16Array(L[0].length + few.length); lx.set(L[0]); lx.set(few, L[0].length);
+  if (!L) { lows.set(kind, g); return g; }
+  const few = L[kind === 'you' ? 1 : 2], lx = new Uint16Array(L[0].length + few.length); lx.set(L[0]); lx.set(few, L[0].length);
   const low = new THREE.BufferGeometry();
   for (const [name, a] of Object.entries(g.attributes)) low.setAttribute(name, a);
   low.setIndex(new THREE.BufferAttribute(lx, 1)); lows.set(kind, low);
@@ -114,7 +153,7 @@ function cloth(w: Wear): THREE.MeshLambertMaterial {
 
 export interface Body { mesh: THREE.SkinnedMesh; bones: THREE.Bone[]; mat: THREE.MeshLambertMaterial; wear: Wear }
 export function makeBody(kind: 'you' | 'medic'): Body {
-  const wear: Wear = { frost: { value: 0 }, wet: { value: 0 }, thin: { value: 0 }, mitt: { value: 0 } }, mat = cloth(wear), mesh = new THREE.SkinnedMesh(shape(kind), mat);
+  const wear: Wear = { frost: { value: 0 }, wet: { value: 0 }, thin: { value: 0 }, mitt: { value: 0 } }, mat = cloth(wear), mesh = new THREE.SkinnedMesh(bodyShape(kind), mat);
   const bones = BONES.map((b) => { const o = new THREE.Bone(); o.name = b.name; return o; });
   BONES.forEach((b, i) => { if (b.parent < 0) { bones[i].position.copy(b.at); mesh.add(bones[i]); } else { bones[i].position.copy(b.at).sub(BONES[b.parent].at); bones[b.parent].add(bones[i]); } });
   mesh.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(bones));
@@ -124,7 +163,7 @@ export function makeBody(kind: 'you' | 'medic'): Body {
 
 /** A scanned tool's shape: its handle runs forward (-z), its edge looks down. */
 export function toolShape(which: 'axe' | 'hatchet', size: number, at: V): THREE.BufferGeometry {
-  const t = F.tools[which === 'axe' ? 0 : 1], g = new THREE.BufferGeometry(), col = Float32Array.from(t.color, (v) => v / 255), c = new THREE.Color();
+  const t = model().tools[which === 'axe' ? 0 : 1], g = new THREE.BufferGeometry(), col = Float32Array.from(t.color, (v) => v / 255), c = new THREE.Color();
   for (let i = 0; i < col.length; i += 3) c.setRGB(col[i], col[i + 1], col[i + 2], THREE.SRGBColorSpace).toArray(col, i);
   g.setAttribute('position', new THREE.BufferAttribute(t.pos.slice(), 3)); g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(t.normal, (v) => v / 127), 3));
   g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(t.pos.length / 3 * 2), 2)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex([...t.index]);

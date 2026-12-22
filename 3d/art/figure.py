@@ -489,4 +489,6 @@ if __name__ == '__main__':
     blob = struct.pack('<I', len(head)) + head + q16(V) + b'' .join([I.astype('<u2').tobytes(), n8(N), J.astype('u1').tobytes(), w8.astype('u1').tobytes(), S.astype('u1').tobytes(), np.round(O * 255).astype('u1').tobytes()])
     for t in tools: blob += t['v'].__mul__(16384).round().astype('<i2').tobytes() + t['i'].astype('<u2').tobytes() + n8(t['n']) + np.round(t['c'] * 255).astype('u1').tobytes(); blob += b'\0' * (len(blob) % 2)
     out = os.path.join(HERE, '..', 'src', 'art', 'figure.bin'); open(out, 'wb').write(blob)
+    # The bones go in the script too: the game needs them before the shape itself has come.
+    rig = json.loads(head); open(out[:-3] + 'json', 'w').write(json.dumps({k: rig[k] for k in ('bones', 'grip', 'frame')}) + '\n')
     print(len(V), 'corners', len(I), 'triangles; you', runs[0] + runs[1], 'medic', runs[0] + runs[2], len(blob) // 1024, 'KB')
