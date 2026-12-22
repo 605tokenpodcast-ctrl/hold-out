@@ -29,9 +29,16 @@ export const AIR: Record<Weather, Air> = {
   snow: { grey: 1, white: 0.45, see: 52, snow: 0.5, rain: 0, wind: 0.3 },
   blizzard: { grey: 1, white: 1, see: 21, snow: 1, rain: 0, wind: 1 },
 };
-export function airNow(g: Game): Air {
-  const day = dayOf(g.s.minute), b = weatherBlend(g.s.seed, day, hourOf(g.s.minute), g.sky), p = AIR[b.a], q = AIR[b.b];
+export function airNow(g: Game, minute = g.s.minute): Air {
+  const day = dayOf(minute), b = weatherBlend(g.s.seed, day, hourOf(minute), g.sky), p = AIR[b.a], q = AIR[b.b];
   return { grey: mix(p.grey, q.grey, b.t), white: mix(p.white, q.white, b.t), see: mix(p.see, q.see, b.t), snow: mix(p.snow, q.snow, b.t), rain: mix(p.rain, q.rain, b.t), wind: mix(p.wind, q.wind, b.t) };
+}
+
+/** How wet rain has left things, 0..1: soaked within the hour, dry some five hours after it stops, sooner in wind. Worked out from the clock, so it's the same after a reload. */
+export function dampNow(g: Game): number {
+  const dry = 300 - 140 * airNow(g).wind; let wet = 0;
+  for (let ago = 0; ago < dry; ago += 20) if (g.s.minute >= ago) wet = Math.max(wet, ease(0.05, 0.6, airNow(g, g.s.minute - ago).rain) * (1 - ago / dry));
+  return wet;
 }
 
 /** The sky shader's own noise, for what's worked out once instead of at every point of every frame. */
@@ -239,14 +246,16 @@ export class Sky {
 
   /** Which way the sun stands (map: x east, z south). */
   private dirOf(az: number, elev: number, out: THREE.Vector3) { return out.set(-Math.sin(az) * Math.cos(elev), Math.sin(elev), Math.cos(az) * Math.cos(elev)); }
-  private v = new THREE.Vector3();
+  private v = new THREE.Vector3(); private dampAt = -1e9; private damp = 0;
 
   /** `me`: your feet. `open`: how open to the wind it is here, 0..1. `far`: metres the forest is drawn to. */
   update(dt: number, me: THREE.Vector3, cam: THREE.PerspectiveCamera, open: number, far: number) {
     const g = this.g, day = dayOf(g.s.minute), hour = hourOf(g.s.minute), season = g.season, w = airNow(g);
     this.air = w;
     const dark = this.dark = darkness(day, hour), snow = snowCover(season), gold = goldenLight(day, hour) * (1 - w.grey * 0.85);
-    U.snow.value = clamp(snow + (w.snow > 0.3 && snow < 0.15 ? 0.12 : 0)); U.rime.value = rimeAt(g.s.seed, day, hour, g.sky);
+    U.snow.value = clamp(snow + (w.snow > 0.3 && snow < 0.15 ? 0.12 : 0)); if (Math.abs(g.s.minute - this.dampAt) >= 5) { this.dampAt = g.s.minute; this.damp = dampNow(g); }
+    U.damp.value = this.damp;
+    U.rime.value = rimeAt(g.s.seed, day, hour, g.sky);
     U.wind.value = w.wind * (0.45 + 0.75 * open);
     const signs = skySigns(g.s.seed, day, hour, g.sky);
     const moonL = moonlight(g.s.seed, day, hour), night = nightLevel(moonL, w.grey, snow);

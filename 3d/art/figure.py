@@ -2,11 +2,13 @@
 pack and helmet, each shaped as a solid in code, skinned with triangles, cut down, and hung on a skeleton.
 Needs numpy, scipy, Pillow, scikit-image and fast-simplification.
 
-    python3 art/figure.py <folder of originals, as for bake.py>
+    python3 art/figure.py <folder of originals, as for bake.py> [tools]
+
+With `tools` only the tools at the end of the file are made again, and the body stays as it is.
 
 Metres, up is +y, the figure looks toward -z and stands with its arms held out from its sides, which is how the
-joints bend best both ways. The axe and hatchet are Poly Haven models (CREDITS.md), cut down and coloured by
-their own pictures. The file's layout is at the bottom; ../src/figure.ts reads it.
+joints bend best both ways. The axe, hatchet and knife are Poly Haven models (CREDITS.md), cut down and coloured
+by their own pictures. The file's layout is at the bottom; ../src/figure.ts reads it.
 """
 import json, os, struct, sys
 from concurrent.futures import ProcessPoolExecutor
@@ -16,6 +18,7 @@ from scipy.interpolate import PchipInterpolator
 from scipy.ndimage import gaussian_filter, map_coordinates
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
+from scipy.spatial.transform import Rotation
 from skimage.measure import marching_cubes
 import fast_simplification
 
@@ -455,24 +458,37 @@ def make(k):
         c = v[:, 1]; s[(c < 0.765) & (np.abs(v[:, 0]) < 0.25)] = SL['trim']; s[(np.abs(v[:, 0] - 0.006) < 0.029) & (v[:, 2] < -0.03) & (c < 1.46)] = SL['trim']
     return name, who, v, N, i, W, J, np.full(len(v), 0) + s, np.clip(ao, 0.12, 1)
 
-def tool(src, name, tris):
-    """A scanned tool: laid along the hand's own axes (handle forward along -z, blade down), coloured by its picture."""
+def tool(src, name, tris, lay=((-1, 0, 0), (0, 0, -1), (0, -1, 0)), at=(0, 0, 0), agg=7):
+    """A scanned tool: laid along the hand's own axes (handle forward along -z, blade down), coloured by its picture. `tris`: triangles kept of each of its parts. `at`: what ends up in the fist."""
+    from scipy.spatial import cKDTree
     d = f'{src}/tools/{name}'; g = json.load(open(f'{d}/{name}.gltf')); raw = open(f'{d}/{name}.bin', 'rb').read()
     def get(k): a = g['accessors'][k]; bv = g['bufferViews'][a['bufferView']]; t = {5123: np.uint16, 5125: np.uint32, 5126: np.float32}[a['componentType']]; c = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3}[a['type']]; return np.frombuffer(raw, t, a['count'] * c, bv.get('byteOffset', 0) + a.get('byteOffset', 0)).reshape(-1, c)
-    P = g['meshes'][0]['primitives'][0]; V, T, F = get(P['attributes']['POSITION']).astype(float), get(P['attributes']['TEXCOORD_0']), get(P['indices']).reshape(-1, 3)
     pic = next(x for x in os.listdir(d + '/textures') if 'diff' in x); im = np.asarray(Image.open(f'{d}/textures/{pic}').convert('RGB').resize((256, 256), Image.BOX)) / 255.0
-    C = im[np.clip((T[:, 1] % 1 * 256).astype(int), 0, 255), np.clip((T[:, 0] % 1 * 256).astype(int), 0, 255)]
-    _, first, inv = np.unique(np.round(V * 5000).astype(int), axis=0, return_index=True, return_inverse=True); inv = inv.ravel(); W = V[first]; F2 = inv[F]; F2 = F2[(F2[:, 0] != F2[:, 1]) & (F2[:, 1] != F2[:, 2]) & (F2[:, 0] != F2[:, 2])]
-    v, i = fast_simplification.simplify(W.astype(np.float32), F2.astype(np.int32), target_reduction=1 - tris / len(F2), agg=7)
-    from scipy.spatial import cKDTree
-    _, near = cKDTree(V).query(v, k=4); c = C[near].mean(1)
-    v = np.stack([-v[:, 0], -v[:, 2], -v[:, 1]], 1); fn = np.cross(v[i[:, 1]] - v[i[:, 0]], v[i[:, 2]] - v[i[:, 0]]); n = np.zeros_like(v)
-    for k in range(3): np.add.at(n, i[:, k], fn)
-    if dot(n, v - v.mean(0)).mean() < 0: pass
-    return dict(name=name, v=v, n=n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12), c=c, i=i)
+    vs, ns, cs, ix, base = [], [], [], [], 0
+    for node, keep in zip(g['nodes'], tris):
+        P = g['meshes'][node['mesh']]['primitives'][0]; T, F = get(P['attributes']['TEXCOORD_0']), get(P['indices']).reshape(-1, 3)
+        V = Rotation.from_quat(node.get('rotation', [0, 0, 0, 1])).apply(get(P['attributes']['POSITION']).astype(float)) + node.get('translation', [0, 0, 0])
+        C = im[np.clip((T[:, 1] % 1 * 256).astype(int), 0, 255), np.clip((T[:, 0] % 1 * 256).astype(int), 0, 255)]
+        _, first, inv = np.unique(np.round(V * 5000).astype(int), axis=0, return_index=True, return_inverse=True); inv = inv.ravel(); W = V[first]; F2 = inv[F]; F2 = F2[(F2[:, 0] != F2[:, 1]) & (F2[:, 1] != F2[:, 2]) & (F2[:, 0] != F2[:, 2])]
+        v, i = fast_simplification.simplify(W.astype(np.float32), F2.astype(np.int32), target_reduction=max(0.0, 1 - keep / len(F2)), agg=agg)
+        _, near = cKDTree(V).query(v, k=4); c = C[near].mean(1)
+        v = (v - A(at)) @ A(lay, float).T; fn = np.cross(v[i[:, 1]] - v[i[:, 0]], v[i[:, 2]] - v[i[:, 0]]); n = np.zeros_like(v)
+        for k in range(3): np.add.at(n, i[:, k], fn)
+        vs.append(v); ns.append(n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)); cs.append(c); ix.append(i + base); base += len(v)
+    return dict(name=name, v=np.concatenate(vs), n=np.concatenate(ns), c=np.concatenate(cs), i=np.concatenate(ix))
+
+TOOLS = lambda src: [tool(src, 'wooden_axe', [420]), tool(src, 'hatchet', [360]), tool(src, 'fish_knife', [330, 150], ((0, 0, -1), (1, 0, 0), (0, -1, 0)), (0, -0.05, 0), 3)]
+def pack(head, body, tools):
+    """The file: how long the head is, the head, the body's lists, then each tool's."""
+    text = json.dumps({**head, 'tools': [[len(t['v']), len(t['i']) * 3] for t in tools]}).encode(); text += b' ' * (-len(text) % 4); blob = struct.pack('<I', len(text)) + text + body
+    for t in tools: blob += np.round(t['v'] * 16384).astype('<i2').tobytes() + t['i'].astype('<u2').tobytes() + np.round(t['n'] * 127).astype('i1').tobytes() + np.round(t['c'] * 255).astype('u1').tobytes(); blob += b'\0' * (len(blob) % 2)
+    return blob
 
 if __name__ == '__main__':
-    only = sys.argv[2:]
+    out = os.path.join(HERE, '..', 'src', 'art', 'figure.bin')
+    if sys.argv[2:] == ['tools']:
+        b = open(out, 'rb').read(); n, = struct.unpack('<I', b[:4]); head = json.loads(b[4:4 + n]); size = head['corners'] * 19 + sum(head['runs']) * 6
+        blob = pack(head, b[4 + n:4 + n + size], TOOLS(sys.argv[1])); open(out, 'wb').write(blob); print(len(blob) // 1024, 'KB'); sys.exit()
     with ProcessPoolExecutor(4) as ex: made = list(ex.map(make, sorted(range(len(PARTS)), key=lambda k: -PARTS[k][5])))
     order = {q[0]: k for k, q in enumerate(PARTS)}; made.sort(key=lambda m: (m[1] != 3, m[1], order[m[0]]))
     V, N, I, W, J, S, O, groups, at = [], [], [], [], [], [], [], [], 0
@@ -482,13 +498,11 @@ if __name__ == '__main__':
     V, N, I, W, J, S, O = (np.concatenate(q) for q in (V, N, I, W, J, S, O))
     runs = []                                         # triangles worn by: both, you, a medic
     for who in (3, 1, 2): runs.append(sum(n for w, n in groups if w == who))
-    tools = [tool(sys.argv[1], 'wooden_axe', 420), tool(sys.argv[1], 'hatchet', 360)]
     w8 = np.floor(W * 255 + 0.5).astype(int); w8[:, 0] += 255 - w8.sum(1)
-    head = json.dumps(dict(corners=len(V), runs=runs, bones=[[b, B[p] if p else -1, *[round(float(x), 5) for x in at]] for b, p, at in BONES], grip=GRIP, frame=[[round(float(x), 5) for x in np.concatenate(hand_frame(q))] for q in (L, R)], slots=SLOTS, tools=[[len(t['v']), len(t['i']) * 3] for t in tools])).encode(); head += b' ' * (-len(head) % 4)
+    head = dict(corners=len(V), runs=runs, bones=[[b, B[p] if p else -1, *[round(float(x), 5) for x in at]] for b, p, at in BONES], grip=GRIP, frame=[[round(float(x), 5) for x in np.concatenate(hand_frame(q))] for q in (L, R)], slots=SLOTS)
     q16 = lambda v: np.round(v * 16384).astype('<i2').tobytes(); n8 = lambda n: np.round(n * 127).astype('i1').tobytes()
-    blob = struct.pack('<I', len(head)) + head + q16(V) + b'' .join([I.astype('<u2').tobytes(), n8(N), J.astype('u1').tobytes(), w8.astype('u1').tobytes(), S.astype('u1').tobytes(), np.round(O * 255).astype('u1').tobytes()])
-    for t in tools: blob += t['v'].__mul__(16384).round().astype('<i2').tobytes() + t['i'].astype('<u2').tobytes() + n8(t['n']) + np.round(t['c'] * 255).astype('u1').tobytes(); blob += b'\0' * (len(blob) % 2)
-    out = os.path.join(HERE, '..', 'src', 'art', 'figure.bin'); open(out, 'wb').write(blob)
+    blob = pack(head, q16(V) + b''.join([I.astype('<u2').tobytes(), n8(N), J.astype('u1').tobytes(), w8.astype('u1').tobytes(), S.astype('u1').tobytes(), np.round(O * 255).astype('u1').tobytes()]), TOOLS(sys.argv[1]))
+    open(out, 'wb').write(blob)
     # The bones go in the script too: the game needs them before the shape itself has come.
-    rig = json.loads(head); open(out[:-3] + 'json', 'w').write(json.dumps({k: rig[k] for k in ('bones', 'grip', 'frame')}) + '\n')
+    rig = json.loads(json.dumps(head)); open(out[:-3] + 'json', 'w').write(json.dumps({k: rig[k] for k in ('bones', 'grip', 'frame')}) + '\n')
     print(len(V), 'corners', len(I), 'triangles; you', runs[0] + runs[1], 'medic', runs[0] + runs[2], len(blob) // 1024, 'KB')

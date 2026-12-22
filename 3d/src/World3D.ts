@@ -22,7 +22,7 @@ import { conditionMix, squelch, surfaceAt } from '../../src/ui/sound-mix';
 import { groundLookFor } from '../../src/game/art/ground';
 import { hasInterior } from '../../src/game/interior-kinds';
 import { mossClump, mossShowing } from '../../src/game/art/moss';
-import { POSE_FRAMES, workFor, type Work } from '../../src/game/work-look';
+import { POSE_FRAMES, type Work } from '../../src/game/work-look';
 import { printKind } from '../../src/game/trail';
 import { sound, type Drone } from '../../src/ui/sound';
 import { SIGHT_CALL } from '../../src/ui/ambience';
@@ -46,7 +46,8 @@ import { FUR, beastsReady } from './beasts';
 import { Stalk, findPlace } from './stalk';
 import { handsOn } from '../../src/sim/hunting';
 import { Person, strideRate, type PersonState } from './people';
-import { Marks, Puffs } from './fx';
+import { Marks, PUFF, Puffs } from './fx';
+import { handWork } from './handwork';
 import { RideShow, lookOver } from './rides';
 import { Room } from './room';
 import { Tracks } from './tracks';
@@ -176,7 +177,7 @@ export default class World3D implements World {
     if (this.puffs) this.puffs.px.value = this.sparks.px.value = px;
     this.room?.setPx(px);
     this.pxH = px;
-    BODY.simple = pace.level > 3; if (this.camp) this.camp.steam = this.fast() || pace.level > 3 ? 0.5 : 1;
+    BODY.simple = pace.level > 3; U.shine.value = pace.level < 4 && !this.fast() ? 1 : 0; if (this.camp) this.camp.steam = this.fast() || pace.level > 3 ? 0.5 : 1;
     FUR.layers = this.fast() ? 0 : [6, 5, 4, 3, 2, 0, 0][pace.level] ?? 0;
     const q = pace.step, small = Math.min(w, h) < 560, lit = q.shadows > 0 && !this.fast();
     // Switching shadows off or on rebuilds every shader, so it happens only when it's called for.
@@ -533,10 +534,10 @@ export default class World3D implements World {
     const g = this.g, real = a.id === 'sleep' ? 2600 : clamp(a.minutes * 22, 500, 3200);
     this.ui.showProgress(a.label, a.minutes, real);
     if (a.id === 'sleep') { this.cam.fadeTo = 0; this.lying = true; }
-    const w = workFor(a.id, a.tool), at = a.target ? this.workSpot(a) : null, tree = w?.fall && a.target ? (g.objIndex.get(g.idx(a.target.x, a.target.y)) ?? []).find((o) => isTree(o.type) && g.amountOf(o) > 0) : undefined;
+    const { work: w, tool } = handWork(a.id, a.tool, (k) => g.has(k)), at = a.target ? this.workSpot(a) : null, tree = w?.fall && a.target ? (g.objIndex.get(g.idx(a.target.x, a.target.y)) ?? []).find((o) => isTree(o.type) && g.amountOf(o) > 0) : undefined;
     if (a.id === 'smoke') { const n = (k: string) => g.count(k); this.camp.smoking = { fish: n('fish_raw') + n('fish_cooked'), meat: n('meat_raw') + n('meat_cooked') }; this.camp.refresh(); }
     if (steams(a.id)) { if (this.room) this.room.steaming = true; else this.camp.steaming = true; }
-    this.work = w ? { w, t0: performance.now(), last: -1, edge: g.s.gear.edge, tool: a.tool, at } : null;
+    this.work = w ? { w, t0: performance.now(), last: -1, edge: g.s.gear.edge, tool, at } : null;
     const hunt = handsOn(a.id) && beastsReady();
     if (hunt) this.later(real - 260, () => { this.cam.fadeTo = 0; }); // hours in the woods, and not here
     const finish = () => {
@@ -853,7 +854,7 @@ export default class World3D implements World {
     if (gap !== null && this.breathIn <= 0 && !this.room && !this.stalk) {
       this.breathIn = gap * (0.85 + Math.random() * 0.3);
       const b = breathLook(air), fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), c = mix(0.93, 0.3, this.sky.dark);
-      for (let i = 0; i < 3; i++) this.puffs.add(this.me.x + fx * 0.2, this.me.y + 1.6, this.me.z + fz * 0.2, fx * (0.5 + Math.random() * 0.3) - breathDrift(windHere(g.climate.weather, this.exposure())) * 0.02, 0.12 + Math.random() * 0.1, fz * (0.5 + Math.random() * 0.3), b.life, 0.08, 0.3 + b.size * 0.035, b.alpha * 0.4, [c, c, c * 1.03]);
+      for (let i = 0; i < 3; i++) this.puffs.add(this.me.x + fx * 0.2, this.me.y + 1.6, this.me.z + fz * 0.2, fx * (0.5 + Math.random() * 0.3) - breathDrift(windHere(g.climate.weather, this.exposure())) * 0.02, 0.12 + Math.random() * 0.1, fz * (0.5 + Math.random() * 0.3), b.life, 0.08, 0.3 + b.size * 0.035, b.alpha * 0.6, [c, c, c * 1.03], 0, PUFF.wisp);
     }
   }
 
@@ -868,7 +869,7 @@ export default class World3D implements World {
     C.setViewOffset(W, H, sway.x, (ins.bottom - ins.top) * (this.room ? 0.35 : 0.3) + sway.y, W, H);
     if (this.room) {
       this.room.update(dt, this.sky.dark > 0.3); this.room.camera(C, W / H); C.updateMatrixWorld();
-      U.eye.value.copy(C.position); U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; // no snow lies indoors
+      U.eye.value.copy(C.position); U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.damp.value = 0; // no snow or rain indoors
       r.toneMappingExposure = 2; r.render(this.room.scene, C); U.cut.value = 1;
       this.halo(this.room.burning ? 0.5 + this.sky.dark * 0.5 : 0, 0);
       return;

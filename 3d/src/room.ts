@@ -13,8 +13,8 @@ import { frostLevel, roomAir, roomHeat, warmth, wetPatches } from '../../src/gam
 import { Build, TIMBER, clamp, dispose, patch, rand, trs, type Grain } from './kit';
 import { campfire, type CampMats, duffMat, placeScan, stone, WEATHERED } from './camp';
 import { view } from '../../src/game/textures';
-import { toolShape } from './figure';
-import { Flame, Puffs } from './fx';
+import { bowSaw, toolShape } from './figure';
+import { Flame, PUFF, Puffs } from './fx';
 import { PotUse, sootOf, sootyPot } from './pot';
 import type { Textures } from './paint';
 
@@ -165,7 +165,7 @@ export class Room {
       const z = slot(), big = has('axe'), h = big ? 0.8 : 0.42; // head down, the handle against the wall
       b.add(M.cut, toolShape(big ? 'axe' : 'hatchet', big ? 1.22 : 1.45, [0, 0, 0]), 0xffffff, new THREE.Matrix4().makeTranslation(tx + lean * 0.55, h * 0.5, z).multiply(new THREE.Matrix4().makeRotationZ(-lean * 1.4)).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)));
     }
-    if (has('saw')) { const z = slot(); b.log(M.cut, [tx + lean, 0.02, z], [tx, 0.72, z], 0.013, '#c2461c').log(M.cut, [tx, 0.72, z], [tx, 0.72, z + 0.14], 0.013, '#c2461c').log(M.cut, [tx + lean, 0.02, z], [tx + lean, 0.02, z + 0.14], 0.013, '#c2461c').log(M.cut, [tx + lean, 0.02, z + 0.14], [tx, 0.72, z + 0.14], 0.005, '#cfd6dc'); }
+    if (has('saw')) bowSaw(b, M.cut, new THREE.Matrix4().makeTranslation(tx + lean, 0.72, slot()).multiply(new THREE.Matrix4().makeRotationZ(-lean * 1.4)).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2))); // on its nose against the wall
     if (has('bow')) { const z = slot(); b.log(M.cut, [tx + lean, 0, z], [tx + lean * 0.2, 0.62, z - 0.04], 0.013, '#6b4526').log(M.cut, [tx + lean * 0.2, 0.62, z - 0.04], [tx, 1.24, z], 0.013, '#6b4526').log(M.cut, [tx + lean, 0, z], [tx, 1.24, z], 0.003, '#ddd'); }
     if (has('line')) { const z = slot(); b.log(M.cut, [tx + lean, 0, z], [tx, 1.35, z], 0.01, '#6d5434', 0.004, 5); }
     if (has('shovel')) { const z = slot(); b.log(M.cut, [tx + lean, 0.15, z], [tx, 0.68, z], 0.014, '#3b4046').box(M.cut, [tx + lean, 0.1, z], [0.02, 0.22, 0.16], '#59626a'); }
@@ -215,18 +215,18 @@ export class Room {
     this.air = roomAir(g.air, warm);
     const want = frostLevel(heat, g.air); this.frost.value += clamp(want - this.frost.value, -dt * 0.12, dt * 0.5); this.wet.value = this.kind === 'cabin' ? 0 : wetPatches(g.groundDamp(this.st)) / 3;
     const L = fireLook(f?.fuel ?? 0, f?.coals), burning = this.burning = !!f && f.fuel > 0;
-    if (burning) { const k = FIRE_SIZE[fireTier(f!.fuel)] * 0.8; this.flames[0]?.set(0.8 * k, 1.15 * k, 1); this.flames[1]?.set(0.55 * k, 0.85 * k, 0.8); this.flames[2]?.set(0.5 * k, 0.7 * k, 0.8); }
+    if (burning) { const k = FIRE_SIZE[fireTier(f!.fuel)] * 0.8; this.flames[0]?.set(0.95 * k, 1.25 * k, 1); this.flames[1]?.set(0.65 * k, 0.9 * k, 0.9); this.flames[2]?.set(0.6 * k, 0.75 * k, 0.9); }
     const fl = 1 + (Math.sin(t / 90) * 0.05 + Math.sin(t / 37) * 0.03 + Math.random() * 0.03) * (1 + 2 * L.flicker);
     this.fireLight.color.set(burning ? 0xff9a48 : 0xff5a24); this.fireLight.intensity = (burning ? 17 * L.a : f && coalStep(f.coals) ? 2.2 * L.a : 0) * fl;
     this.fireLight.castShadow = burning;
     const snow = snowCover(g.season);
     this.day.intensity = (1 - dark) * (1.1 + 0.4 * snow); this.hemi.intensity = 0.34 + (1 - dark) * 0.6; this.hemi.color.set(this.frost.value > 0.3 ? 0xa9c2e6 : 0xc6d4e6);
     this.lamp.intensity = wantLamp && !burning ? dark * 5 : 0; this.lamp.position.set(this.pos.x, 1.6, this.pos.z);
-    if (L.smokeEvery && this.kind !== 'cabin') { this.puffT += dt * 1000; if (this.puffT > L.smokeEvery) { this.puffT = 0; const [x, , z] = this.plan.fire; this.smoke.add(x, 0.6, z, (Math.random() - 0.5) * 0.1, 0.5, (Math.random() - 0.5) * 0.1, 3, 0.2, 1.1, L.smokeA * 0.5, [0.5, 0.48, 0.46]); if (burning && Math.random() < 0.4) this.sparks.add(x, 0.4, z, (Math.random() - 0.5) * 0.5, 1.2, (Math.random() - 0.5) * 0.5, 0.8, 0.03, 0.01, 1, [1, 0.6, 0.2], 0.4); } }
+    if (L.smokeEvery && this.kind !== 'cabin') { this.puffT += dt * 1000; if (this.puffT > L.smokeEvery) { this.puffT = 0; const [x, , z] = this.plan.fire; this.smoke.add(x, 0.6, z, (Math.random() - 0.5) * 0.1, 0.5, (Math.random() - 0.5) * 0.1, 3, 0.2, 1.1, L.smokeA * 0.8, [0.5, 0.48, 0.46], 0, PUFF.smoke); if (burning && Math.random() < 0.4) this.sparks.add(x, 0.4, z, (Math.random() - 0.5) * 0.5, 1.2, (Math.random() - 0.5) * 0.5, 0.8, 0.03, 0.01, 1, [1, 0.6, 0.2], 0.4); } }
     if (this.steaming) { // off the pot, or off the fire if that's all there is
       const [x, , z] = this.plan.fire, pot = this.g.s.kit.includes('pot');
       this.boil += dt * 11 * (view.dpr === 1 && view.canBeSharp ? 0.5 : 1);
-      for (; this.boil > 1; this.boil--) this.smoke.add(x + (pot ? 0.62 : 0) + (Math.random() - 0.5) * 0.1, pot ? 0.24 : 0.5, z + (pot ? 0.3 : 0) + (Math.random() - 0.5) * 0.1, (Math.random() - 0.5) * 0.06, 0.4 + Math.random() * 0.2, (Math.random() - 0.5) * 0.06, 1.7, 0.08, 0.5, 0.4, [0.9, 0.9, 0.88]);
+      for (; this.boil > 1; this.boil--) this.smoke.add(x + (pot ? 0.62 : 0) + (Math.random() - 0.5) * 0.1, pot ? 0.24 : 0.5, z + (pot ? 0.3 : 0) + (Math.random() - 0.5) * 0.1, (Math.random() - 0.5) * 0.06, 0.4 + Math.random() * 0.2, (Math.random() - 0.5) * 0.06, 1.7, 0.08, 0.5, 0.6, [0.9, 0.9, 0.88], 0, PUFF.wisp);
     }
     this.smoke.update(dt, 0); this.sparks.update(dt, 0);
   }

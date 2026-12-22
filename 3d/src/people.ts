@@ -6,14 +6,14 @@
 import * as THREE from 'three';
 import type { BodyLook, BodyMotion } from '../../src/game/body';
 import { POSE_FRAMES, type Pose } from '../../src/game/work-look';
-import { BONE, BONES, GRIP, HAND, bodyShape, makeBody, toolShape, type Body } from './figure';
+import { BONE, BONES, GRIP, HAND, bodyShape, bowSaw, makeBody, toolShape, type Body } from './figure';
 import type { Patch } from './contact';
-import { Build, clamp, mix } from './kit';
+import { Build, STEEL, clamp, mix, patch } from './kit';
 
 type V = [number, number, number];
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
 
-export type ToolKind = 'axe' | 'hatchet' | 'saw' | 'chisel' | 'rod' | 'stick' | 'radio';
+export type ToolKind = 'axe' | 'hatchet' | 'saw' | 'knife' | 'chisel' | 'rod' | 'stick' | 'radio';
 export interface PersonState {
   /** Stride phase in radians (a foot lands each half turn, at a quarter and three quarters), or null standing still. */
   stride: number | null;
@@ -105,7 +105,8 @@ export class Person {
   private q: THREE.Quaternion[] = BONES.map(() => new Q4());
   private p: THREE.Vector3[] = BONES.map(() => new V3());
   private tools = new Map<ToolKind, THREE.Object3D>();
-  private kit = new THREE.MeshLambertMaterial({ vertexColors: true });
+  private piece: THREE.Object3D | null = null;
+  private kit = patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { key: 'tools', shine: { gloss: `0.12 + 0.7 * ${STEEL}`, metal: STEEL } }); // both sides: saw teeth
   private lie = 0;
   /** How far into walking you are (0 standing, 1 in full stride), the speed shown, and what the body feels of it. */
   private go = 0; private v = 0; private push = 0; private bank = 0; private yaw: number | null = null;
@@ -123,9 +124,11 @@ export class Person {
     const P = this.kit, T = (k: ToolKind, b: Build) => { const g = b.group(); g.visible = false; this.root.add(g); this.tools.set(k, g); };
     T('axe', new Build().add(P, toolShape('axe', 1.22, [0, 0, -0.17])));
     T('hatchet', new Build().add(P, toolShape('hatchet', 1.45, [0, 0, -0.02])));
-    const bow: V[] = [[0, 0.02, -0.02], [0, 0.125, -0.1], [0, 0.135, -0.4], [0, 0.1, -0.64], [0, -0.03, -0.71]], b = new Build();
-    b.add(P, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(bow.map((p) => new V3(...p))), 22, 0.012, 7), '#a83c1a').log(P, [0, -0.03, 0.05], [0, 0.035, -0.03], 0.016, '#1d1f21', 0.015, 8).box(P, [0, -0.03, -0.345], [0.0025, 0.022, 0.74], '#aeb6bc');
+    const b = new Build(); bowSaw(b, P);
     T('saw', b);
+    T('knife', new Build().add(P, toolShape('knife', 1.15, [0, 0, 0])));
+    // What's being carved: a stick, its far end already white.
+    this.piece = new Build().log(P, [0, 0, 0.09], [0, 0.002, -0.1], 0.0135, '#6d5539', 0.013, 8).log(P, [0, 0.002, -0.1], [0, 0, -0.27], 0.0125, '#d9bd8c', 0.006, 8).group(); this.piece.visible = false; this.root.add(this.piece);
     T('chisel', new Build().log(P, [0, 0, 0.42], [0, 0, -0.78], 0.0165, '#9a7448', 0.0165, 9).log(P, [0, 0, -0.76], [0, 0, -0.86], 0.02, '#565c61', 0.018, 9).box(P, [0, 0, -0.93], [0.05, 0.012, 0.16], '#9aa2a8'));
     T('rod', new Build().log(P, [0, 0, 0.16], [0, 0, -0.14], 0.013, '#a98a5c', 0.012, 8).log(P, [0, 0, -0.14], [0, 0.01, -0.95], 0.0065, '#3a3227', 0.0045, 6).log(P, [0, 0.01, -0.95], [0, 0.06, -1.9], 0.0045, '#3a3227', 0.0018, 5).add(P, new THREE.CylinderGeometry(0.032, 0.032, 0.026, 14).rotateZ(Math.PI / 2).translate(0, -0.05, -0.06), '#2a2d30').log(P, [0.015, -0.05, -0.06], [0.04, -0.075, -0.06], 0.004, '#8d9196', 0.004, 5));
     T('stick', new Build().log(P, [0, 0.0, 0.1], [0.01, -0.01, -0.2], 0.012, '#6d5539', 0.011, 7).log(P, [0.01, -0.01, -0.2], [-0.005, 0.0, -0.46], 0.011, '#5a452e', 0.007, 6));
@@ -220,9 +223,17 @@ export class Person {
           // Down on the haunches, one hand and then the other to the ground and back to the lap.
           const a = 0.5 + 0.5 * b, c = 1 - a;
           Object.assign(t, { py: 0.55, pz: 0.12, fxL: -0.17, fzL: -0.07, fxR: 0.17, fzR: 0.08, fpL: 0.22, fpR: 0.45, faL: 0.3, faR: 0.35, kL: 0.35, kR: 0.4, lean: 0.62 + 0.04 * Math.cos(u * 12.57), twist: b * 0.12, nod: 0.18, gL: 1, gR: 1, rx: mix(0.1, 0.15, a), ry: mix(0.36, 0.12, a), rz: mix(-0.42, -0.6, a), ru: -0.8, rv: 0.1, rw: -0.6, lx: -mix(0.1, 0.15, c), ly: mix(0.36, 0.12, c), lz: mix(-0.42, -0.6, c), lu: 0.8, lv: 0.1, lw: -0.6 });
+          // Butchering: the left hand holds the hide back while the knife draws long cuts.
+          if (w.tool === 'knife') { Object.assign(t, { lx: -0.13, ly: 0.36, lz: -0.5, twist: b * 0.08, tx: 0.08 + b * 0.05, ty: 0.44 + c * 0.04, tz: -0.43 - b * 0.06, tu: -0.25, tv: -0.5, tw: -1, bu: 0, bv: -1, bw: 0.4 }); tool = 'knife'; held = [NaN, 0]; }
           break;
         }
         case 'lash': {
+          if (w.tool === 'knife') {
+            // Down on the haunches with the stick held out in the left fist, the knife pushed along it and away.
+            const cut = u < 0.55 ? smooth(u / 0.55) : 1 - smooth((u - 0.55) / 0.45), off = u < 0.55 ? 0 : Math.sin((u - 0.55) / 0.45 * Math.PI) * 0.03;
+            Object.assign(t, { py: 0.55, pz: 0.12, fxL: -0.17, fzL: -0.07, fxR: 0.17, fzR: 0.08, fpL: 0.22, fpR: 0.45, faL: 0.3, faR: 0.35, kL: 0.35, kR: 0.4, lean: 0.36 + cut * 0.03, twist: cut * 0.06, nod: 0.34, gL: 1, lx: -0.06, ly: 0.71, lz: -0.36, lu: 0.18, lv: 0.12, lw: -1, tx: 0.045 + cut * 0.02, ty: 0.735 + off, tz: -0.46 - cut * 0.13, tu: -1, tv: 0.02, tw: -0.12 - cut * 0.2, bu: 0, bv: -0.45, bw: -1 });
+            tool = 'knife'; held = [NaN, 0]; break;
+          }
           // Winding cord round a pole and hauling it tight.
           const a = u * 6.283, pull = wave(0.62, 0.12, u);
           Object.assign(t, { fxL: -0.14, fzL: -0.12, fzR: 0.1, faR: 0.3, py: 0.905, lean: 0.2 - pull * 0.08, nod: 0.24, twist: -pull * 0.1, gL: 1, gR: 1, lx: -0.09 - pull * 0.07, ly: 1.12, lz: -0.42, lu: 0.15, lv: 1, lw: -0.1, rx: 0.06 + Math.sin(a) * 0.07 + pull * 0.16, ry: 1.14 + pull * 0.02, rz: -0.42 - Math.cos(a) * 0.07 + pull * 0.08, ru: -0.7, rv: 0.6, rw: -0.4 });
@@ -299,6 +310,7 @@ export class Person {
     P[B.pack].y += clamp((W.y - drive) * 0.35, -0.018, 0.018);
     // Tool, then arms: free ones swing from the shoulder, held ones reach for their grip.
     const dir = _d.set(J.tu, J.tv, J.tw).normalize(), T = tool && this.tools.get(tool);
+    if (this.piece && (this.piece.visible = tool === 'knife' && st.work?.pose === 'lash')) { this.piece.position.set(J.lx, J.ly, J.lz); this.piece.quaternion.setFromUnitVectors(_a.set(0, 0, -1), _b.set(J.lu, J.lv, J.lw).normalize()); }
     if (T) { T.position.set(J.tx, J.ty, J.tz); _x.copy(dir).negate(); _y.set(-J.bu, -J.bv, -J.bw).addScaledVector(_x, -_y.dot(_x)).normalize(); _z.crossVectors(_y, _x); T.quaternion.setFromRotationMatrix(_m.makeBasis(_z, _y, _x)); }
     LIMB.forEach((l, i) => {
       const [bu, bf, bh] = l.bones, sh = P[bu].copy(l.shoulder).applyQuaternion(chest).add(P[B.chest]), s = l.sign;
@@ -349,7 +361,7 @@ export class Person {
   }
   dispose() {
     this.root.removeFromParent(); this.body.mat.dispose(); this.body.mesh.skeleton.dispose(); this.kit.dispose(); // the shape itself is kept for the next one
-    for (const o of this.tools.values()) o.traverse((m) => { if ((m as THREE.Mesh).isMesh) (m as THREE.Mesh).geometry.dispose(); });
+    for (const o of [...this.tools.values(), ...(this.piece ? [this.piece] : [])]) o.traverse((m) => { if ((m as THREE.Mesh).isMesh) (m as THREE.Mesh).geometry.dispose(); });
   }
 }
 
