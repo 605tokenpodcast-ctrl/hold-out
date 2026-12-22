@@ -168,10 +168,21 @@ export default class World3D implements World {
     if (this.sky) { const s = Math.min(w, h) < 560 ? 1536 : 2048; if (this.sky.sun.shadow.mapSize.x !== s) { this.sky.sun.shadow.mapSize.set(s, s); this.sky.sun.shadow.map?.dispose(); this.sky.sun.shadow.map = null; } }
   }
   private pxH = 900;
+  private dead = false;
+  private timers = new Set<number>();
+  /** A timeout that's cancelled with the run (#131). */
+  private later(ms: number, fn: () => void) {
+    const t = window.setTimeout(() => { this.timers.delete(t); if (!this.dead) fn(); }, ms);
+    this.timers.add(t);
+  }
   /** The More menu's "Graphics: fast". */
   private fast() { return view.canBeSharp && view.dpr === 1; }
 
   destroy() {
+    // #131: nothing scheduled for this run may land after it's gone (a job finishing, the end card, the medic's words).
+    this.dead = true;
+    for (const t of this.timers) window.clearTimeout(t);
+    this.timers.clear();
     this.unbind?.();
     this.visitDrone?.stop(); this.decoy?.drone?.stop();
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
@@ -230,18 +241,25 @@ export default class World3D implements World {
     const down = (e: PointerEvent) => {
       if (this.skip) { this.skip(); e.stopPropagation(); return; }
       if (e.pointerType === 'mouse' && e.button > 2) return;
+      // #132: behind an open menu the view stays put (the menu's own buttons get the press).
+      if (ui.panel && ui.panel !== 'actions') return;
       const touch = e.pointerType !== 'mouse', look = !touch || e.clientX > window.innerWidth * 0.5;
       this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now(), far: 0, look });
       // A second finger beside a still one is a pinch, wherever they are.
       const list = [...this.touches.values()];
       if (list.length === 2 && list.every((t) => t.far < 14 || t.look)) { this.pinch = Math.hypot(list[0].x - list[1].x, list[0].y - list[1].y); this.push = { x: 0, y: 0 }; }
       if (!look) return; // the left half is the shared interface's walking stick
-      if (ui.panel && ui.panel !== 'actions') return;
       if (ui.panel === 'actions') ui.closePanel();
       cv.setPointerCapture?.(e.pointerId);
       e.stopPropagation(); e.preventDefault();
     };
+    // #129: the walking thumb is held by the shared stick (#game-host takes its pointer), so its moves never
+    // reach the canvas; they're followed on the window too, or it looks still and a look with the other
+    // thumb reads as a pinch. Each move counts once, whichever way it arrives.
+    const seen = new WeakSet<PointerEvent>();
     const move = (e: PointerEvent) => {
+      if (seen.has(e)) return;
+      seen.add(e);
       const t = this.touches.get(e.pointerId);
       if (!t) return;
       const dx = e.clientX - t.x, dy = e.clientY - t.y;
@@ -261,7 +279,7 @@ export default class World3D implements World {
       e.stopPropagation();
       if (e.type === 'pointerup' && !pinched && t.far < SLOP && performance.now() - t.t0 < TAP_MS && (e.pointerType !== 'mouse' || e.button === 0)) this.tapAt(e.clientX, e.clientY);
     };
-    const wheel = (e: WheelEvent) => { this.zoom(Math.exp(clamp(e.deltaY, -120, 120) * 0.0016)); e.preventDefault(); };
+    const wheel = (e: WheelEvent) => { if (this.ui.paused()) return; this.zoom(Math.exp(clamp(e.deltaY, -120, 120) * 0.0016)); e.preventDefault(); };
     const menu = (e: Event) => e.preventDefault();
     const kd = (e: KeyboardEvent) => { if (this.skip) { this.skip(); return; } if (!typing(e) && !e.ctrlKey && !e.metaKey && !e.altKey) this.keys.add(e.key.toLowerCase()); };
     const ku = (e: KeyboardEvent) => { this.keys.delete(e.key.toLowerCase()); };
@@ -269,9 +287,9 @@ export default class World3D implements World {
     cv.addEventListener('pointerdown', down); cv.addEventListener('pointermove', move); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     cv.addEventListener('wheel', wheel, { passive: false }); cv.addEventListener('contextmenu', menu);
     // A finger that slides off the canvas on to a button still has to come up.
-    window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+    window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up); window.addEventListener('pointermove', move);
     window.addEventListener('keydown', kd); window.addEventListener('keyup', ku); window.addEventListener('blur', blur);
-    this.unbind = () => { window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); window.removeEventListener('blur', blur); };
+    this.unbind = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); window.removeEventListener('blur', blur); };
   }
   private turn(dx: number, dy: number) {
     this.cam.lookAt = this.now;
@@ -484,7 +502,7 @@ export default class World3D implements World {
     const w = workFor(a.id, a.tool), at = a.target ? this.workSpot(a) : null, tree = w?.fall && a.target ? (g.objIndex.get(g.idx(a.target.x, a.target.y)) ?? []).find((o) => isTree(o.type) && g.amountOf(o) > 0) : undefined;
     if (a.id === 'smoke') { const n = (k: string) => g.count(k); this.camp.smoking = { fish: n('fish_raw') + n('fish_cooked'), meat: n('meat_raw') + n('meat_cooked') }; this.camp.refresh(); }
     this.work = w ? { w, t0: performance.now(), last: -1, edge: g.s.gear.edge, tool: a.tool, at } : null;
-    window.setTimeout(() => {
+    this.later(real, () => {
       this.work = null; this.camp.smoking = null; this.lying = false;
       const had = tree ? g.amountOf(tree) : 0;
       a.run();
@@ -493,7 +511,7 @@ export default class World3D implements World {
       this.cam.fadeTo = 1; this.busy = false;
       this.ui.hideProgress(); this.ui.save(); this.ui.refresh(); this.room?.refresh();
       after?.();
-    }, real);
+    });
   }
   /** Where the thing you're working on really stands (tiles), to turn to it. */
   private workSpot(a: Action): Pt {
@@ -541,7 +559,7 @@ export default class World3D implements World {
     this.pickEnd = end; this.skip = end;
     if (TOTAL - t0 > 0.5) sound.engine(plan.ride, TOTAL - t0);
     // A hidden tab stops drawing frames: the card still comes.
-    window.setTimeout(end, (TOTAL - t0 + 1.5) * 1000);
+    this.later((TOTAL - t0 + 1.5) * 1000, end);
     this.yaw = facing(plan.stop.x - g.s.x, plan.stop.y - g.s.y);
   }
   private pickEnd: (() => void) | null = null;
@@ -603,7 +621,7 @@ export default class World3D implements World {
     if (this.visitFor === e.minute) return false;
     // You slept through the engine, or were busy: they've landed and are walking over.
     this.startVisit(e.minute, LANDED_AT); this.medicWords.push(e);
-    window.setTimeout(() => { for (const w of this.medicWords.splice(0)) this.ui.addLog(w); }, (MEET_AT - LANDED_AT + 30) * 1000);
+    this.later((MEET_AT - LANDED_AT + 30) * 1000, () => { for (const w of this.medicWords.splice(0)) this.ui.addLog(w); });
     return true;
   }
   private medicHold(): boolean { const v = this.visit; return !!v && !this.inside && v.t >= MEET_AT - 0.4 && v.t < BACK_AT; }
@@ -629,6 +647,9 @@ export default class World3D implements World {
     this.stepRides(real, paused ? 0 : dt);
     const free = !(s.exit || this.busy || paused);
     if (free) this.play(dt, ms); else { this.walking = false; this.stride = 0; }
+    // #130: the little map's facing arrow turns with the view (busy or not), not with the HUD's slow redraw.
+    look3d.yaw = this.room ? this.room.spin.yaw : this.cam.yaw;
+    (this.ui as Ui & { compass?: () => void }).compass?.();
     this.radioCall(free);
     this.figure(real);
     this.draw(real);

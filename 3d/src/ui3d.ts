@@ -20,20 +20,31 @@ export class Ui3D extends Ui {
   }
 
   refresh() { super.refresh(); this.compass(); }
-  /** Which way you're looking, on the little map: north is up, the arrow is you. */
-  private compass() {
+  /**
+   * Which way you're looking, on the little map: north is up, the arrow is you. Called every frame by the
+   * 3D world (#130), so it turns with the view and hides with the map at once; the page is only written
+   * when something changed.
+   */
+  private look = '';
+  compass() {
     const m = document.getElementById('minimap');
     if (!m || !this.game) return;
     let c = document.getElementById('look3d');
     if (!c) {
       c = document.createElement('div'); c.id = 'look3d';
       m.parentElement!.appendChild(c);
+      this.look = '';
     }
-    c.hidden = m.classList.contains('hidden');
-    if (c.hidden) return;
+    const hidden = m.classList.contains('hidden');
+    if (c.hidden !== hidden) c.hidden = hidden;
+    if (hidden) return;
     const { s, world: w } = this.game;
-    c.style.left = `${m.offsetLeft + m.clientLeft + s.x / w.w * m.clientWidth}px`;
-    c.style.top = `${m.offsetTop + m.clientTop + s.y / w.h * m.clientHeight}px`;
+    const x = m.offsetLeft + m.clientLeft + s.x / w.w * m.clientWidth, y = m.offsetTop + m.clientTop + s.y / w.h * m.clientHeight;
+    const key = `${x.toFixed(1)}|${y.toFixed(1)}|${cam.yaw.toFixed(3)}`;
+    if (key === this.look) return;
+    this.look = key;
+    c.style.left = `${x}px`;
+    c.style.top = `${y}px`;
     c.style.transform = `translate(-50%, -50%) rotate(${cam.yaw}rad)`;
   }
 }
