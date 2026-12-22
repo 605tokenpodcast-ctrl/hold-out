@@ -38,7 +38,7 @@ describe('shade where things meet the ground (#168)', () => {
   });
   it('works out what stands still only when it changes', () => {
     const c = new Contact(() => 0, new THREE.Fog(0, 10, 200)); let n = 0; const all = () => { n++; return [one({}), one({ x: 8 })]; };
-    c.stand('a', all); c.stand('a', all); expect(n).toBe(1); expect(laid(c, 0)).toHaveLength(50);
+    c.stand('a', all); c.stand('a', all); expect(n).toBe(1); expect(laid(c, 0)).toHaveLength(98);
     c.stand('b', all); expect(n).toBe(2); c.dispose();
   });
 });

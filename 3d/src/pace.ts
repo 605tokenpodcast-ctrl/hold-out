@@ -3,16 +3,16 @@
  * steps, one at a time, till frames keep up with the screen. The step a device settles on is
  * remembered. Kept free of the renderer so tests can check it.
  */
-export interface Step { px: number; shadows: 0 | 1 | 2; mirror: boolean; reach: number; near: number; fine: number }
-/** Sharpness (of the most the screen has), shadows (2 every frame, 1 every other), reflections, how far trees stand, and how far they're drawn in full instead of as pictures, and small things with all their triangles (tiles). */
+export interface Step { px: number; shadows: 0 | 1 | 2; mirror: boolean; glow: boolean; reach: number; near: number; fine: number }
+/** Sharpness (of the most the screen has), shadows (2 every frame, 1 every other), reflections, the halo round a fire at night (glow.ts), how far trees stand, and how far they're drawn in full instead of as pictures, and small things with all their triangles (tiles). */
 export const STEPS: Step[] = [
-  { px: 1, shadows: 2, mirror: true, reach: 62, near: 17, fine: 10 },
-  { px: 0.86, shadows: 1, mirror: true, reach: 54, near: 15, fine: 9 },
-  { px: 0.74, shadows: 1, mirror: true, reach: 50, near: 13, fine: 8 },
-  { px: 0.64, shadows: 1, mirror: false, reach: 46, near: 12, fine: 7 },
-  { px: 0.54, shadows: 1, mirror: false, reach: 42, near: 11, fine: 6 },
-  { px: 0.5, shadows: 0, mirror: false, reach: 38, near: 10, fine: 5 },
-  { px: 0.4, shadows: 0, mirror: false, reach: 34, near: 9, fine: 4 },
+  { px: 1, shadows: 2, mirror: true, glow: true, reach: 62, near: 17, fine: 10 },
+  { px: 0.86, shadows: 1, mirror: true, glow: true, reach: 54, near: 15, fine: 9 },
+  { px: 0.74, shadows: 1, mirror: true, glow: true, reach: 50, near: 13, fine: 8 },
+  { px: 0.64, shadows: 1, mirror: false, glow: false, reach: 46, near: 12, fine: 7 },
+  { px: 0.54, shadows: 1, mirror: false, glow: false, reach: 42, near: 11, fine: 6 },
+  { px: 0.5, shadows: 0, mirror: false, glow: false, reach: 38, near: 10, fine: 5 },
+  { px: 0.4, shadows: 0, mirror: false, glow: false, reach: 34, near: 9, fine: 4 },
 ];
 /** Renamed when drawing gets much cheaper, so devices that settled low before are measured afresh. */
 const KEY = 'holdout3d.pace2', WINDOW = 1500;
