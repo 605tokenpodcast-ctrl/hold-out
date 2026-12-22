@@ -30,6 +30,9 @@ Sounds are the shared code's (`../src/ui/sound.ts`), which decides what is heard
 many of its voices real recordings (`src/art/sounds.bin`, made by `art/sounds.mjs`), loaded when the sound first starts;
 the rest, and all of them if the recordings don't load, are made in code.
 
+`music.ts` plays a little quiet music now and then: some mornings, as a storm sets in, and when a run is over. It decides
+when in `due`, and has its own volume in the More menu. The three pieces are `src/art/music.bin`, written and made by `art/music.py`.
+
 The `.bin` files are fetched by `packed.ts`. The web build sends them out as gzipped files of their own; the artifact build
 (`npm run build:artifact`), whose page can't fetch, writes them into its script. Import a new one as `./art/name.bin?url`.
 

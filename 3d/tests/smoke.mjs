@@ -82,6 +82,7 @@ async function play(v) {
   say((await page.textContent('#day')).trim() === 'Day 1', 'the run starts on Day 1');
   say(await until(page, () => window.holdout.scene.rides.group.children.length > 0), 'the floatplane flies off');
   say(await until(page, () => window.holdout.sound.recorded() > 40, null, 20000), 'the recorded sounds load and decode', await page.evaluate(() => window.holdout.sound.recorded()));
+  say(await until(page, () => window.holdout.music.heard[0] === 'dawn', null, 45000), 'the first morning has its music', await page.evaluate(() => ({ minute: window.holdout.game.s.minute, heard: window.holdout.music.heard })));
   await page.evaluate(() => { const sc = window.holdout.scene; sc.intro = null; sc.rides.stop(); });
 
   const cdp = touch ? await page.context().newCDPSession(page) : null, W = v.viewport.width, H = v.viewport.height;
@@ -246,6 +247,12 @@ async function play(v) {
   });
   say(shade.none || shade.sameHour && shade.after < shade.before, 'a felled tree takes its shade with it in the same frame (#135)', shade);
 
+  // The music has a volume of its own.
+  await page.evaluate(() => window.holdout.openPanel('more'));
+  say(await until(page, () => { const i = document.querySelector('#panel .vols [data-music]'); if (!i) return false; i.value = '40'; i.dispatchEvent(new Event('input')); return window.holdout.music.volume === 0.4 && document.querySelectorAll('[data-music]').length === 1; }), 'the music has its own volume in the More menu');
+  await page.screenshot({ path: `${OUT}${v.name}-volumes.png` });
+  await page.evaluate(() => { window.holdout.music.setVolume(1); window.holdout.closePanel(); });
+
   // The run so far, for checking outside the browser that its recorded steps replay (tests/rules.check.ts).
   if (process.env.E2E_DUMP) writeFileSync(process.env.E2E_DUMP + v.name + '.json', await page.evaluate(() => JSON.stringify(window.holdout.game.s)));
 
@@ -279,6 +286,7 @@ async function play(v) {
   say(keys.some((k) => k.startsWith('holdout3d.save')) && !keys.some((k) => k.startsWith('holdout.save')), 'the save has its own slot, apart from the 2D game', keys);
   await page.goto(URL3 + '?local=1'); await press(page, '#continue');
   say(await until(page, () => window.holdout.scene?.camera && document.querySelector('#day')?.textContent === 'Day 1'), 'the run carries on after a reload');
+  if (v.hasTouch) await page.touchscreen.tap(5, 5); else await page.mouse.click(5, 5); // wakes the sound again
 
   // Deep winter, then the end of the run.
   await page.evaluate(() => { const g = window.holdout.game; g.s.minute = 41 * 1440 + 12 * 60; g.s.checkinAt = g.s.minute + 9999; g.onDay?.(); });
@@ -288,6 +296,7 @@ async function play(v) {
   if (say(pick, 'the medics come when your run ends', await page.evaluate(() => window.holdout.game?.s.survivor))) {
     await page.waitForTimeout(6000); await page.screenshot({ path: `${OUT}${v.name}-pickup.png` });
     say(await until(page, () => /day/i.test(document.querySelector('.screen')?.textContent ?? '') && document.querySelector('.screen').textContent.length > 60, null, 25000), 'and the end card shows how you did');
+    say(await until(page, () => window.holdout.music.heard.at(-1) === 'end'), 'with the music of the end of a run', await page.evaluate(() => ({ heard: window.holdout.music.heard, ctx: window.holdout.sound.ctx?.state })));
   }
   await page.screenshot({ path: `${OUT}${v.name}-end.png` });
   say(!errors.length, 'no page errors', errors.slice(0, 4));
