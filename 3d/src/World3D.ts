@@ -192,25 +192,32 @@ export default class World3D implements World {
     if (this.sky) { const s = Math.min(w, h) < 560 ? 1536 : 2048; if (this.sky.sun.shadow.mapSize.x !== s) { this.sky.sun.shadow.mapSize.set(s, s); this.sky.sun.shadow.map?.dispose(); this.sky.sun.shadow.map = null; } }
   }
   /**
-   * Switches shadows off or on, which takes another set of shaders. In mid-game they're made ahead, a few at a time and
-   * on the side, and the switch waits till they're all there: made on the spot, they'd stop the picture for half a second.
+   * Switches shadows off or on, which takes another set of shaders. In mid-game they're made ahead, one at a time and on
+   * the side, and the switch waits till they're all there: made at once, they'd stop the picture for half a second or more.
    */
   private shade(lit: boolean) {
-    const r = this.renderer, sm = r.shadowMap;
-    if (sm.enabled === lit) { this.next = null; return; }
-    if (!this.ready) { sm.enabled = lit; return; }
-    if (this.next?.lit === lit) return;
-    const had = new Set(r.info.programs);
-    sm.enabled = lit; this.compile(); sm.enabled = !lit;
-    this.next = { lit, left: r.info.programs!.filter((p) => !had.has(p)) as unknown as Program[] };
+    const sm = this.renderer.shadowMap;
+    if (sm.enabled === lit) this.next = null;
+    else if (!this.ready) sm.enabled = lit;
+    else if (this.next?.lit !== lit) this.next = { lit, left: this.shapes(), made: [], other: false };
   }
-  private next: { lit: boolean; left: Program[] } | null = null;
-  /** Takes in the shaders being made on the side as they're finished, two a frame. */
-  private takeIn() {
-    const n = this.next;
+  /** Shaders being made on the side: for which shapes still, the ones not finished yet, and whether they're for the other way the lamps can be, which comes last. */
+  private next: { lit: boolean; left: THREE.Object3D[]; made: Program[]; other: boolean } | null = null;
+  private shapes(): THREE.Object3D[] { const all: THREE.Object3D[] = []; this.scene.traverse((o) => { if ((o as THREE.Mesh).material) all.push(o); }); return all; }
+  /** Makes one more shader on the side, once the one before is finished. */
+  private makeNext() {
+    const n = this.next, r = this.renderer, sm = r.shadowMap;
     if (!n) return;
-    for (let i = 0; i < 2 && n.left.length; i++) { if (!n.left[0].isReady()) return; touch(n.left.shift()!); }
-    if (!n.left.length) { this.next = null; this.renderer.shadowMap.enabled = n.lit; this.renderer.shadowMap.needsUpdate = true; }
+    if (n.made.length) { if (!n.made[0].isReady()) return; touch(n.made.shift()!); return; }
+    const lamps = this.lamps(), was = lamps[0].visible, lit = sm.enabled, all = r.info.programs!, had = all.length, from = performance.now();
+    sm.enabled = n.lit; if (n.other) for (const l of lamps) l.visible = !was;
+    // compile() takes in what's under a shape too, so each is looked at without its own.
+    while (n.left.length && all.length === had && performance.now() - from < 4) { const o = n.left.pop()!, kids = o.children; o.children = []; r.compile(o, this.camera, this.scene); o.children = kids; }
+    sm.enabled = lit; for (const l of lamps) l.visible = was;
+    n.made = all.slice(had) as unknown as Program[];
+    if (n.left.length || n.made.length) return;
+    if (n.other) { this.next = null; return; }
+    sm.enabled = n.lit; sm.needsUpdate = true; n.other = true; n.left = this.shapes();
   }
   /** Has every shader in the world made, with the lamps lit and without. */
   private compile() {
@@ -916,7 +923,7 @@ export default class World3D implements World {
       const ice = iceState(g.season); this.land.setIce(ice);
     }
     const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol); wu.uMoonK.value = this.sky.moonSheen; wu.uFine.value = pace.level < 3 ? 1 : 0; wu.uRain.value = this.sky.air.rain; wu.uSkim.value = ease(17, 22, g.season); wu.uBlow.value = pace.level < 3 ? this.sky.blow : 0;
-    this.takeIn();
+    this.makeNext();
     this.plants.bake(r); this.plants.lost = this.sky.lost / S;
     // What the camera takes in to each side, with room to turn before it's worked out again; and as much again round its feet as it stands high.
     const half = Math.atan(Math.tan(C.fov * Math.PI / 360) * C.aspect) + TURN + 0.05, wide = !!this.pick || this.cam.ride > 0.01 || half > 1.45, tan = wide ? 99 : Math.tan(half);
