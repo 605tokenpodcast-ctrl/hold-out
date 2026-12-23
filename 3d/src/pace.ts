@@ -32,6 +32,27 @@ export function timeFrames(draw: () => number): number {
   return best;
 }
 
+/**
+ * How far the graphics chip is behind. Frames are handed to it without waiting, so when each takes a little longer than the
+ * time between two, they pile up unseen till the browser stops everything for a third of a second to let it catch up, over
+ * and over. Holding back one frame as soon as it falls behind costs a sixtieth or a thirtieth of a second instead.
+ */
+export class Backlog<T> {
+  private sent: { at: number; mark: T }[] = [];
+  /** `done`: whether the chip has got past a mark; `drop`: a mark isn't needed any more. */
+  constructor(private done: (mark: T) => boolean, private drop: (mark: T) => void = () => { /* nothing to free */ }) { }
+  /** A frame was handed over, with a mark at its end. */
+  add(at: number, mark: T) { this.sent.push({ at, mark }); }
+  /** Whether to let this screen refresh go by: a frame handed over a while ago still isn't drawn. One that never reports back doesn't hold the game up. */
+  behind(now: number): boolean {
+    while (this.sent.length && (now - this.sent[0].at > 1000 || this.done(this.sent[0].mark))) this.drop(this.sent.shift()!.mark);
+    return this.sent.length > 0 && now - this.sent[0].at > LAG;
+  }
+  clear() { for (const s of this.sent) this.drop(s.mark); this.sent.length = 0; }
+}
+/** Milliseconds a frame may take to be drawn, waiting included, before the next is held back: more than a chip that keeps up ever needs, even at 30 a second. */
+const LAG = 56;
+
 export class Pace {
   level: number;
   /**
@@ -86,7 +107,8 @@ export class Pace {
     if (this.capped && mean < this.capped * 1.15) return;
     this.capped = 0;
     // The average counts as well as the share of late frames: a few long hangs among quick frames is a chip that can't keep up.
-    if (late > 0.22 || mean > (this.half ? 40 : 20.5)) { this.good = 0; if (++this.bad >= (mean > (this.half ? 55 : 24) ? 1 : 2)) this.down(mean, mid); return; }
+    // At half speed frames are held back as soon as the chip falls behind (Backlog), so even a few late ones mean it's over its time.
+    if (late > (this.half ? 0.1 : 0.22) || mean > (this.half ? 40 : 20.5)) { this.good = 0; if (++this.bad >= (mean > (this.half ? 55 : 24) ? 1 : 2)) this.down(mean, mid); return; }
     this.bad = 0; this.trail.length = 0;
     if (late > 0.03) { this.good = 0; return; }
     if (this.level > this.best && ++this.good >= 14) { this.tried = true; this.go(this.level - 1); }

@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { view } from '../../src/game/textures';
-import { pace } from './pace';
+import { Backlog, pace } from './pace';
 import { U, plainly } from './kit';
 
 export interface World {
@@ -25,6 +25,8 @@ class Game {
   private last = 0;
   /** Set by browser checks to step frames by hand. */
   hold = false;
+  private gl: WebGL2RenderingContext;
+  private backlog: Backlog<WebGLSync>;
 
   constructor(cfg: Config) {
     this.canvas = document.createElement('canvas');
@@ -33,6 +35,8 @@ class Game {
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     const gl = this.renderer.getContext(); U.soft.value = gl.getParameter(gl.SAMPLES) >= 4 ? 1 : 0;
+    this.gl = gl as WebGL2RenderingContext;
+    this.backlog = new Backlog((m) => this.gl.getSyncParameter(m, this.gl.SYNC_STATUS) !== this.gl.UNSIGNALED, (m) => this.gl.deleteSync(m));
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     const shade = this.renderer.shadowMap as unknown as { render(...a: unknown[]): void }, cast = shade.render;
@@ -49,7 +53,7 @@ class Game {
       w.create(this.renderer);
       w.resize(window.innerWidth, window.innerHeight);
       this.last = performance.now();
-      this.renderer.setAnimationLoop((t) => { if (!this.hold && !pace.skip(t - this.last)) this.step(t); });
+      this.renderer.setAnimationLoop((t) => { if (this.hold || pace.skip(t - this.last) || this.backlog.behind(t)) return; this.step(t); this.mark(t); });
     },
   };
 
@@ -62,6 +66,13 @@ class Game {
   private fit() {
     this.renderer.setPixelRatio(pace.ratio(view.dpr));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  /** Marks the end of a frame, to see when the graphics chip gets there. */
+  private mark(t: number) {
+    if (this.dead) return;
+    const m = this.gl.fenceSync(this.gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (m) this.backlog.add(t, m);
   }
 
   step(t: number) {
@@ -77,6 +88,7 @@ class Game {
     this.dead = true;
     pace.changed = null;
     this.renderer.setAnimationLoop(null);
+    this.backlog.clear();
     this.world?.destroy();
     this.world = null;
     this.renderer.dispose();

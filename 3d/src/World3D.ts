@@ -62,6 +62,9 @@ import { pace, timeFrames } from './pace';
 
 type Goal = { kind: TapKind | 'spot'; id: number; path: Pt[]; at: Pt; last: Pt; still: number; near: number; slow: number };
 type Hit = { kind: 'me' | TapKind | 'spot'; id: number; at: Pt };
+/** What three.js keeps of a shader: whether it's made, and what it takes in, which it asks for at first use. */
+interface Program { isReady(): boolean; getUniforms(): unknown; getAttributes(): unknown }
+const touch = (p: Program) => { p.getUniforms(); p.getAttributes(); };
 const RADIO_MS = 5200;
 /** A press this short and still is a tap (as in the shared interface). */
 const TAP_MS = 350, SLOP = 10;
@@ -181,12 +184,37 @@ export default class World3D implements World {
     BODY.simple = pace.level > 3; DETAIL.least = this.fast() || pace.level > 3 ? 2 : pace.level > 1 ? 1 : 0; U.shine.value = pace.level < 4 && !this.fast() ? 1 : 0; if (this.camp) this.camp.steam = this.fast() || pace.level > 3 ? 0.5 : 1;
     FUR.layers = this.fast() ? 0 : [6, 5, 4, 3, 2, 0, 0][pace.level] ?? 0;
     const q = pace.step, small = Math.min(w, h) < 560, lit = q.shadows > 0 && !this.fast();
-    // Switching shadows off or on rebuilds every shader, so it happens only when it's called for.
-    if (this.renderer.shadowMap.enabled !== lit) this.renderer.shadowMap.enabled = lit;
+    this.shade(lit);
     this.renderer.shadowMap.autoUpdate = false; this.renderer.shadowMap.needsUpdate = true;
     if (this.plants) { this.plants.reach = Math.min(q.reach, small ? 54 : REACH.far, this.fast() ? 40 : 99); this.plants.full = q.near; this.plants.fine = q.fine; this.plants.touch(); }
     this.mirror?.resize(w, h);
     if (this.sky) { const s = Math.min(w, h) < 560 ? 1536 : 2048; if (this.sky.sun.shadow.mapSize.x !== s) { this.sky.sun.shadow.mapSize.set(s, s); this.sky.sun.shadow.map?.dispose(); this.sky.sun.shadow.map = null; } }
+  }
+  /**
+   * Switches shadows off or on, which takes another set of shaders. In mid-game they're made ahead, a few at a time and
+   * on the side, and the switch waits till they're all there: made on the spot, they'd stop the picture for half a second.
+   */
+  private shade(lit: boolean) {
+    const r = this.renderer, sm = r.shadowMap;
+    if (sm.enabled === lit) { this.next = null; return; }
+    if (!this.ready) { sm.enabled = lit; return; }
+    if (this.next?.lit === lit) return;
+    const had = new Set(r.info.programs);
+    sm.enabled = lit; this.compile(); sm.enabled = !lit;
+    this.next = { lit, left: r.info.programs!.filter((p) => !had.has(p)) as unknown as Program[] };
+  }
+  private next: { lit: boolean; left: Program[] } | null = null;
+  /** Takes in the shaders being made on the side as they're finished, two a frame. */
+  private takeIn() {
+    const n = this.next;
+    if (!n) return;
+    for (let i = 0; i < 2 && n.left.length; i++) { if (!n.left[0].isReady()) return; touch(n.left.shift()!); }
+    if (!n.left.length) { this.next = null; this.renderer.shadowMap.enabled = n.lit; this.renderer.shadowMap.needsUpdate = true; }
+  }
+  /** Has every shader in the world made, with the lamps lit and without. */
+  private compile() {
+    const lamps = this.lamps(), was = lamps[0].visible;
+    for (const on of [!was, was]) { for (const l of lamps) l.visible = on; this.renderer.compile(this.scene, this.camera); }
   }
   private pxH = 900;
   private dead = false;
@@ -887,7 +915,8 @@ export default class World3D implements World {
       const ice = iceState(g.season); this.land.setIce(ice);
     }
     const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol); wu.uMoonK.value = this.sky.moonSheen; wu.uFine.value = pace.level < 3 ? 1 : 0; wu.uRain.value = this.sky.air.rain; wu.uSkim.value = ease(17, 22, g.season); wu.uBlow.value = pace.level < 3 ? this.sky.blow : 0;
-    this.plants.bake(r);
+    this.takeIn();
+    this.plants.bake(r); this.plants.lost = this.sky.lost / S;
     // What the camera takes in to each side, with room to turn before it's worked out again; and as much again round its feet as it stands high.
     const half = Math.atan(Math.tan(C.fov * Math.PI / 360) * C.aspect) + TURN + 0.05, wide = !!this.pick || this.cam.ride > 0.01 || half > 1.45, tan = wide ? 99 : Math.tan(half);
     const up = Math.max(0, C.position.y - this.me.y) / S, q = pace.step;
@@ -904,14 +933,15 @@ export default class World3D implements World {
     // Night eyes: the darker it is, the longer the exposure, so a moonlit shore still reads.
     r.toneMappingExposure = mix(1.95, 2.75, dark) * (1 - 0.24 * U.snow.value);
     this.frames++;
-    if (this.frames % (pace.step.shadows === 2 ? 1 : 2) === 0) r.shadowMap.needsUpdate = true;
+    // Under a storm's sky the sun throws next to no shadow, so there it's worked out only now and then.
+    if (this.frames % (this.sky.sun.intensity < 0.3 ? 8 : pace.step.shadows === 2 ? 1 : 2) === 0) r.shadowMap.needsUpdate = true;
     // The far shore in the water, while the lake is near enough to show it.
     const shore = this.land.relief.toLake[g.idx(g.tx, g.ty)], ice = this.land.wu.uIce.value > 1.5;
     this.mirror.draw(r, this.scene, C, pace.step.mirror && !this.fast() && !ice ? 1 - ease(12, 18, shore) : 0, [this.sky.falling, this.marks.group, this.contact.group, this.puffs.points, this.sparks.points, this.mark, this.ring]);
     if (!this.ready) { // everything's shaders now, not at first sight of it: with the lamps lit and without
       this.ready = true;
-      const lamps = this.lamps(), was = lamps[0].visible;
-      for (const on of [!was, was]) { for (const l of lamps) l.visible = on; r.compile(this.scene, C); }
+      this.compile();
+      for (const p of r.info.programs as unknown as Program[]) touch(p); // or the first dusk would stop to ask after each
       if (pace.fresh) { pace.guess(this.timeFrame()); return; } // the step may have changed: the next frame draws it
     }
     r.render(this.scene, C); this.halo(this.sky.dark, U.glowK.value);
