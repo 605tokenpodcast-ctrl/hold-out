@@ -1,11 +1,11 @@
 """Sizes the baked pictures for the game (../../src/art/*.webp), and writes each skin small and plain beside the models for
 ../models.mjs, which gives every corner the colour under it: from far off a model is drawn with those and no picture.
 
-    python pictures.py <folder of baked pictures> <folder of models> [names...]        (names: only these animals)"""
+    python pictures.py <folder of baked pictures> <folder of models> [names...]        (names: only these)"""
 import sys, os; from PIL import Image
 tex, models, *only = sys.argv[1:]; BEASTS = ['bear', 'deer', 'wolf']; SMALL = ['fox', 'hare', 'otter', 'owl', 'grouse', 'jay', 'loon']; KILLS = ['moosecut', 'moosebare', 'deercut', 'deerbare']; art = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../src/art'); total = 0
 for made, name, px, q in [('man_EMIT', 'survivor', 2048, 80), ('man_NORMAL', 'survivor_n', 1024, 80), ('head_EMIT', 'face', 1024, 82), ('head_NORMAL', 'face_n', 512, 82), ('moose_EMIT', 'moose', 1536, 80), ('moose_NORMAL', 'moose_n', 1024, 80),
-                          ('bough_col2', 'needles', 1536, 72), ('bough_nor', 'needles_n', 1024, 78), ('beard', 'beard', 1024, 70), ('tuft', 'tuft', 512, 75), ('feather', 'feather', 768, 78),
+                          ('bough_col2', 'needles', 1536, 72), ('bough_nor', 'needles_n', 1024, 78), ('camp_EMIT', 'camp', 1536, 78), ('camp_NORMAL', 'camp_n', 1024, 76), ('beard', 'beard', 1024, 70), ('tuft', 'tuft', 512, 75), ('feather', 'feather', 768, 78),
                           *((f'{n}_{k}', n + e, px, 80) for n in BEASTS for k, e, px in (('EMIT', '', 1280), ('NORMAL', '_n', 1024))), *((f'{n}_{k}', n + e, px, 78) for n in SMALL for k, e, px in (('EMIT', '', 1024), ('NORMAL', '_n', 768))), *((f'{n}_{k}', n + e, px, 72) for n in KILLS for k, e, px in (('EMIT', '', 1024), ('NORMAL', '_n', 768)))]:
     if only and name.removesuffix('_n') not in only: continue
     im = Image.open(f'{tex}/{made}.png'); f = f'{art}/{name}.webp'
