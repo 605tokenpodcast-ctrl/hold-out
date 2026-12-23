@@ -1,9 +1,9 @@
 /** The wolves on the moose they pulled down: looks only, and as the log tells it. */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Game, newGame } from '../../src/sim/game';
 import { wolfKillPlan } from '../../src/sim/country';
 import { Animals } from '../src/animals';
-import { loadBeasts } from '../src/beasts';
+import { beastsReady, loadBeasts } from '../src/beasts';
 
 const setup = (off: number) => {
   const g = new Game(newGame('wolves', 0, ['axe', 'saw', 'knife', 'pot', 'line', 'net', 'tarp', 'paracord', 'bag', 'trailmix'])), k = wolfKillPlan(g)!;
@@ -13,7 +13,7 @@ const setup = (off: number) => {
 };
 
 describe('the wolves at their kill', () => {
-  beforeAll(loadBeasts);
+  beforeAll(async () => { await loadBeasts(); await vi.waitUntil(() => beastsReady('wolf')); });
   it('feed while you watch from off, slip away as you come up, and stay away that day', () => {
     const { g, a, k, go } = setup(14), was = JSON.stringify(g.s);
     let p = go(5); expect(p.mood).toBe('feed'); expect(p.at).toHaveLength(3);
