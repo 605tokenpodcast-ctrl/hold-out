@@ -31,3 +31,8 @@ make these again. The deer's and the grouse's bodies must stay where `BUILD` in 
 
 The survivor in the game now is a later one with a face that moves, made on the desktop PC from the `.blend` that `man2.py` leaves (`survivor-needs.blend`, with its own scripts, in the project's files).
 `../face.py` takes its pictures and tables out of the file it gives, then `../models.mjs <folder> survivor` packs it; `all.sh` alone would bring the old face back, and the tests would say so.
+
+The bow, the slingshot, the arrow and your gloves (`bow.bin`, `bow.webp`, `bow_n.webp`, drawn by `../../src/bow.ts`) were made the same way on the desktop PC; `bow-hands.blend` and
+`bow-hands-game.zip` in the project's files hold them. `../models.mjs <folder with bow.glb> bow` packs them. The gloves already have their turn in their shape, and each limb bends by its `draw` shape.
+
+Relief pictures (`_n`) have green leaning up the picture; use them through `relief()` in `../../src/models.ts`, or bumps are lit from below.

@@ -8,7 +8,7 @@ import file from './art/figure.bin?url';
 import rig from './art/figure.json';
 import { patch, type Build } from './kit';
 import { loadLods } from './lods';
-import { DETAIL, JOINTED, groupShape, model as built, picture, ranged, seat } from './models';
+import { DETAIL, JOINTED, groupShape, model as built, picture, relief, ranged, seat } from './models';
 import { packed } from './packed';
 import { fabric } from './paint';
 
@@ -183,7 +183,7 @@ const FROSTED = (k: string) => `if (uFrostK > 0.01) {
       }`;
 function madeCloth(w: Wear, medic: boolean, plain: { value: number }) {
   // Both sides: the coat's skirt is a sheet, and shows its lining when you crouch.
-  return patch(new THREE.MeshLambertMaterial({ map: picture('survivor'), normalMap: picture('survivor_n'), side: THREE.DoubleSide }), {
+  return patch(new THREE.MeshLambertMaterial({ map: picture('survivor'), ...relief('survivor_n'), side: THREE.DoubleSide }), {
     plain,
     key: medic ? 'made-medic' : 'made', rim: 0.7, shine: { gloss: 'vDye.a + uWet * vStuff.y * 0.4', metal: 'smoothstep(0.5, 0.7, vDye.a)' }, uniforms: { uFrostK: w.frost, uWet: w.wet, uMitt: w.mitt },
     vpars: 'attribute vec4 aStuff; attribute vec4 aDye; varying vec3 vOP; varying vec4 vStuff; varying vec4 vDye;',
@@ -197,12 +197,12 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }) {
   });
 }
 /** The skin under the beard is painted dark; on a medic, who shaves, it's brought back to a shadow of stubble. */
-const madeShaved = (plain: { value: number }) => patch(new THREE.MeshLambertMaterial({ map: picture('face'), normalMap: picture('face_n') }), {
+const madeShaved = (plain: { value: number }) => patch(new THREE.MeshLambertMaterial({ map: picture('face'), ...relief('face_n') }), {
   plain, key: 'made-shaved', rim: 0.7, vpars: 'varying float vUp;', pars: 'varying float vUp;', vmain: `vUp = position.y; ${JOINTED}`,
   color: '{ float l = dot(diffuseColor.rgb, vec3(0.3333)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.4, 0.2, 0.125) * (0.72 + 1.6 * l), smoothstep(0.17, 0.07, l) * smoothstep(1.665, 1.63, vUp) * 0.9); }',
 });
 /** Your own face, which shows what you need: shadowed or hollow, flushed, blue-lipped, cracked with thirst, beaded with sweat or rain, pale or green. */
-const madeNeeds = (k: Skin, plain: { value: number }) => patch(new THREE.MeshLambertMaterial({ map: picture('face'), normalMap: picture('face_n') }), {
+const madeNeeds = (k: Skin, plain: { value: number }) => patch(new THREE.MeshLambertMaterial({ map: picture('face'), ...relief('face_n') }), {
   plain, key: 'made-needs', rim: 0.7, shine: { gloss: 'gBead' }, uniforms: { uStainA: { value: picture('needs_a') }, uStainB: { value: picture('needs_b') }, uSkinA: k.a, uSkinB: k.b, uPale: k.pale, uGreen: k.green },
   vpars: 'attribute vec3 aStainA; attribute vec3 aStainB; varying vec3 vSA; varying vec3 vSB;', vmain: `vSA = aStainA; vSB = aStainB; ${JOINTED}`,
   pars: 'varying vec3 vSA; varying vec3 vSB; uniform sampler2D uStainA, uStainB; uniform vec3 uSkinA, uSkinB; uniform float uPale, uGreen; float gBead = 0.0;',

@@ -1,10 +1,12 @@
 /**
  * What you see of yourself when an animal is in front of you: your own sleeves and gloves, and the bow or
- * the slingshot. It hangs in front of the camera (x right, y up, -z ahead) and bends as you draw.
+ * the slingshot. It hangs in front of the camera (x right, y up, -z ahead) and bends as you draw. The shapes are built in Blender
+ * (./art/bow.bin); the ones put together here are drawn if those haven't come.
  */
 import * as THREE from 'three';
 import type { Weapon } from '../../src/sim/hunting';
-import { Build, clamp, dispose, ease, hide, mix } from './kit';
+import { Build, clamp, dispose, ease, hide, mix, patch } from './kit';
+import { groupShape, loadModel, model, picture, relief } from './models';
 
 type V = [number, number, number];
 const V3 = THREE.Vector3, COAT = '#742a21', CUFF = '#43201b', GLOVE = '#3a2c20';
@@ -20,6 +22,20 @@ class Cord {
 }
 const UP = new V3(0, 1, 0), AHEAD = new V3(0, 0, -1);
 
+type Made = 'riser' | 'limb_up' | 'limb_low' | 'arrow' | 'fork' | 'pouch' | 'glove_left' | 'glove_right';
+export const loadHands = () => loadModel('bow');
+/** Where the string is tied on the upper limb, from the limb's own foot: at rest and at full draw. The lower is its mirror image. */
+export const TIED = { rest: [0.537, 0.1233], drawn: [0.4946, 0.229] } as const;
+const made = (mat: THREE.Material, name: Made) => new THREE.Mesh(groupShape(model('bow')!.groups.get(name)!), mat);
+/** The picture they share. */
+const leather = () => patch(new THREE.MeshLambertMaterial({ map: picture('bow'), ...relief('bow_n') }), { key: 'bowhands', rim: 0.35, shine: { wet: 0.5 } });
+
+/** An arrow to loose: the made one, or one in `plain` if that hasn't come. */
+export function arrow(plain: THREE.Material): THREE.Object3D {
+  if (!model('bow')) return arrowShape(plain);
+  const mat = leather(), m = made(mat, 'arrow'); m.geometry.addEventListener('dispose', () => mat.dispose());
+  return m;
+}
 /** An arrow, its point ahead (-z) and its nock at the origin. */
 export function arrowShape(mat: THREE.Material, len = 0.74): THREE.Group {
   const b = new Build().log(mat, [0, 0, 0], [0, 0, -len], 0.0036, '#8a7350', 0.0036, 7).add(mat, new THREE.ConeGeometry(0.011, 0.045, 4).rotateX(-Math.PI / 2).scale(1, 0.35, 1), '#9aa1a6', new THREE.Matrix4().makeTranslation(0, 0, -len - 0.018)).log(mat, [0, 0, 0.004], [0, 0, -0.012], 0.0048, '#d8d2c2', 0.0042, 6);
@@ -48,15 +64,25 @@ function fist(mat: THREE.Material, side: 1 | -1): THREE.Group {
 export class Hands {
   readonly root = new THREE.Group();
   private tilt = new THREE.Group(); private weapon = new THREE.Group();
-  private left: THREE.Group; private right: THREE.Group;
-  private limbs: THREE.Group[] = []; private cords: Cord[]; private load: THREE.Group; private pouch: THREE.Mesh | null = null;
+  private left: THREE.Object3D; private right: THREE.Object3D;
+  private limbs: THREE.Object3D[] = []; private cords: Cord[]; private load: THREE.Object3D; private pouch: THREE.Mesh | null = null;
   private skin = hide('hands', [420, 420, 420], 0.3, 0.22, 0.7); private plain = new THREE.MeshLambertMaterial({ vertexColors: true }); private line: THREE.Material;
+  /** The Blender shapes' material, when they're what's drawn. */
+  private built: THREE.Material | null = model('bow') ? leather() : null;
   private a = new V3(); private b = new V3(); private n = new V3(); private at = new V3();
 
   constructor(private kind: Weapon) {
     const bow = kind === 'bow', M = this.plain;
     this.line = new THREE.MeshLambertMaterial({ color: bow ? '#d9d2bd' : '#b98b45' });
-    if (bow) {
+    const B = this.built;
+    if (!B) void loadHands(); // for the next one
+    if (B && bow) {
+      this.weapon.add(made(B, 'riser'));
+      for (const up of [1, -1]) { const m = made(B, up > 0 ? 'limb_up' : 'limb_low'); m.position.y = up * 0.17; this.weapon.add(m); this.limbs.push(m); }
+      this.load = made(B, 'arrow');
+    } else if (B) {
+      this.weapon.add(made(B, 'fork')); this.pouch = made(B, 'pouch'); this.load = stoneShape(M);
+    } else if (bow) {
       // A plain wooden recurve: a handle with a shelf for the arrow, and two limbs that bend at it.
       this.weapon.add(new Build().skin(M, [{ y: -0.2, z: -0.004, w: 0.017, d: 0.009, c: '#4a2c17' }, { y: -0.1, z: 0.004, w: 0.016, d: 0.018, c: '#5b371d' }, { y: -0.045, z: 0, w: 0.0145, d: 0.019, c: '#2a1c12' }, { y: 0.03, z: 0, w: 0.0145, d: 0.019, c: '#2a1c12' }, { y: 0.05, z: 0.002, w: 0.019, d: 0.021, c: '#5b371d' }, { y: 0.068, z: 0, w: 0.0125, d: 0.017, c: '#6a4325' }, { y: 0.13, z: 0, w: 0.013, d: 0.017, c: '#5b371d' }, { y: 0.2, z: -0.004, w: 0.017, d: 0.009, c: '#4a2c17' }], { sides: 14, steps: 5 }).group(false, true));
       for (const up of [1, -1]) {
@@ -75,7 +101,7 @@ export class Hands {
     }
     const r = bow ? 0.0014 : 0.0022;
     this.cords = [new Cord(this.line, r, bow ? 1 : 2.2), new Cord(this.line, r, bow ? 1 : 2.2)];
-    this.left = fist(this.skin, -1); this.right = fist(this.skin, 1);
+    this.left = B ? made(B, 'glove_left') : fist(this.skin, -1); this.right = B ? made(B, 'glove_right') : fist(this.skin, 1);
     this.tilt.add(this.weapon, this.left, this.right, this.load, ...this.cords.map((c) => c.mesh)); if (this.pouch) this.tilt.add(this.pouch);
     this.root.add(this.tilt);
     this.root.traverse((o) => { o.frustumCulled = false; });
@@ -94,17 +120,23 @@ export class Hands {
     // The nocking point: on the string, straight behind the shelf, drawn back to your cheek.
     const twang = s.kick > 0 ? Math.sin(s.kick * 40) * 0.012 * s.kick : 0;
     n.set(bow ? -0.006 * (1 - p) : 0.0, bow ? 0.056 : mix(0.1, 0.07, p), rest + (back - rest) * p + twang);
-    if (bow) {
+    const B = this.built;
+    if (B && bow) {
+      this.limbs.forEach((g, i) => { (g as THREE.Mesh).morphTargetInfluences![0] = p; const u = i ? -1 : 1; (i ? this.b : this.a).set(0, u * (0.17 + mix(TIED.rest[0], TIED.drawn[0], p)), mix(TIED.rest[1], TIED.drawn[1], p)); });
+    } else if (bow) {
       this.limbs.forEach((g, i) => { const u = i ? -1 : 1; g.rotation.x = u * (0.02 + 0.3 * p); this.at.set(0, u * 0.548, 0.12).applyEuler(g.rotation).add(g.position); (i ? this.b : this.a).copy(this.at); });
-    } else { this.a.set(-0.039, 0.12, 0); this.b.set(0.039, 0.12, 0); if (p < 0.02 && !s.loaded) n.set(0, 0.06, 0.02); }
-    this.cords[0].span(this.a, n); this.cords[1].span(this.b, n);
+    } else { const [x, y, z] = B ? [0.0385, 0.1175, 0.008] : [0.039, 0.12, 0]; this.a.set(-x, y, z); this.b.set(x, y, z); if (p < 0.02 && !s.loaded) n.set(0, 0.06, 0.02); }
+    // The made pouch has a hole at each end for its bands.
+    const apart = B && !bow ? 0.019 : 0;
+    this.cords[0].span(this.a, this.at.set(n.x - apart, n.y, n.z)); this.cords[1].span(this.b, this.at.set(n.x + apart, n.y, n.z));
     if (this.pouch) this.pouch.position.copy(n);
     this.load.visible = s.loaded > 0.5; this.load.position.copy(n);
     if (bow) { this.at.set(-0.018, 0.07, 0).sub(n).normalize(); this.load.quaternion.setFromUnitVectors(AHEAD, this.at); }
     // Left hand on the handle, right hand at the string with the nock between its fingers.
-    this.left.position.set(0, bow ? -0.008 : -0.05, 0); this.left.rotation.set(mix(0.7, 0.62, up), mix(-0.15, bow ? -0.5 : -0.4, up), 0.05);
+    this.left.position.set(0, bow ? -0.008 : -0.05, 0); if (!B) this.left.rotation.set(mix(0.7, 0.62, up), mix(-0.15, bow ? -0.5 : -0.4, up), 0.05);
     const off = clamp(1 - s.loaded * 2) * 0.22 + s.kick * 0.05;
+    if (B) { this.right.position.set(n.x + off * 0.5, n.y - off, n.z + off * 0.3); return; } // both hands have their turn in their shape
     this.right.position.set(n.x + 0.012 + off * 0.5, n.y - 0.012 - off, n.z + 0.022 + off * 0.3); this.right.rotation.set(0.45, mix(0.6, 0.35, p), bow ? 0.25 : 0.9);
   }
-  dispose() { this.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); }); dispose(this.root); this.skin.dispose(); this.plain.dispose(); this.line.dispose(); }
+  dispose() { this.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); }); dispose(this.root); this.built?.dispose(); this.skin.dispose(); this.plain.dispose(); this.line.dispose(); }
 }

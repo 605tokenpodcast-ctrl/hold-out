@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import { patch, type Patch } from './kit';
-import { groupShape, model, picture, tiered } from './models';
+import { groupShape, model, picture, relief, tiered } from './models';
 
 /** Squares on the `flora` picture, left to right and top to bottom. */
 export const SQUARE = { leafy: 0, leafy2: 1, thin: 2, bare: 3, bushRed: 8, bushThin: 9, bushBare: 10, fallen: 15 } as const;
@@ -59,9 +59,9 @@ export const REED_SNOW: Pick<Patch, 'vpars' | 'vmain' | 'pars' | 'color'> = {
 /** What they're drawn with. `spray` is for things you see over and through (birches, bushes), so it clears a wide way to you; `under` for what grows round your feet. */
 export function floraMats(): Record<'spray' | 'reed' | 'under' | 'turf' | 'lying' | 'wild' | 'loose', THREE.Material> {
   const leaf = (p: { key: string; sway: number; through: number; wide?: boolean; cut?: boolean; fade?: [number, number]; snow: number; relief?: boolean; more?: Partial<Patch> }) => patch(
-    new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('flora'), normalMap: p.relief ? picture('flora_n') : null, alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }),
+    new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('flora'), ...(p.relief ? relief('flora_n') : {}), alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }),
     { key: `flora-${p.key}`, sway: p.sway, soft: true, wide: p.wide, cut: p.cut, through: p.through, fade: p.fade, color: DUSTED(p.snow), ...p.more });
-  const solid = (key: string, fade?: [number, number]) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), normalMap: picture('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 } });
+  const solid = (key: string, fade?: [number, number]) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), ...relief('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 } });
   return {
     spray: leaf({ key: 'spray', sway: 0.0042, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true }), reed: leaf({ key: 'reed', sway: 0.03, through: 0.6, snow: 0, more: REED_SNOW }),
     under: leaf({ key: 'under', sway: 0.05, through: 0.8, fade: [20, 29], snow: 0.8 }), turf: leaf({ key: 'turf', sway: 0.05, through: 0.9, fade: [20, 29], snow: 0.7 }), lying: leaf({ key: 'lying', sway: 0, through: 0, fade: [20, 29], snow: 1 }),

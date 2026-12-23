@@ -1,10 +1,12 @@
 /**
- * The models built in Blender: the survivor, the animals, the trees, the undergrowth and what lies about a camp (../art/blender), packed by ../art/models.mjs with three
+ * The models built in Blender: the survivor, the animals, the trees, the undergrowth and what lies about a camp (../art/blender), and the bow and your gloves (./bow.ts), packed by ../art/models.mjs with three
  * amounts of detail over the same corners, and their pictures. They hang on the joints the sculpted ones had, so ./people.ts and
  * ./beasts.ts move them just the same. Whatever doesn't arrive is drawn as it was sculpted in code.
  */
 import * as THREE from 'three';
 import beard from './art/beard.webp';
+import bow from './art/bow.webp';
+import bowN from './art/bow_n.webp';
 import camp from './art/camp.webp';
 import campN from './art/camp_n.webp';
 import face from './art/face.webp';
@@ -27,7 +29,7 @@ import { packed } from './packed';
 /** The animals, and a moose and a deer that have been eaten from: down to the ribs (`cut`), or to the bones (`bare`). Each is <name>.bin, .webp and _n.webp in ./art. */
 export const ANIMALS = ['moose', 'bear', 'deer', 'wolf', 'fox', 'hare', 'otter', 'owl', 'grouse', 'jay', 'loon', 'moosecut', 'moosebare', 'deercut', 'deerbare'] as const;
 export type AnimalModel = typeof ANIMALS[number];
-export type Model = 'survivor' | 'spruce' | 'camp' | 'flora' | 'wild' | AnimalModel;
+export type Model = 'survivor' | 'spruce' | 'camp' | 'flora' | 'wild' | 'bow' | AnimalModel;
 /** `runs`: how many numbers of the triangle list are for near, middling and far. */
 export interface Part { name: string; at: number; corners: number; runs: number[] }
 interface Head { bones: string[]; groups: { name: string; corners: number; size: number; uv: [number, number]; bright: number; tone: boolean; bones: boolean; parts: Part[]; stains?: number; morphs?: { name: string; corners: number; size: number }[]; turns?: boolean }[] }
@@ -61,8 +63,8 @@ export function unpackModel(b: Uint8Array): Shape {
 const BINS = import.meta.glob<string>('./art/*.bin', { eager: true, query: '?url', import: 'default' }), SKINS = import.meta.glob<string>('./art/{moose,bear,deer,wolf,fox,hare,otter,owl,grouse,jay,loon,moosecut,moosebare,deercut,deerbare}{,_n}.webp', { eager: true, import: 'default' });
 const FEATHERED = new Set<AnimalModel>(['owl', 'grouse', 'jay', 'loon']);
 const skins = (n: AnimalModel): Record<string, string> => ({ [n]: SKINS[`./art/${n}.webp`], [`${n}_n`]: SKINS[`./art/${n}_n.webp`], ...(FEATHERED.has(n) ? { feather } : { tuft }) });
-const PICTURES: Record<Model, Record<string, string>> = { survivor: { survivor, survivor_n: survivorN, face, face_n: faceN, needs_a: needsA, needs_b: needsB, beard, tuft }, spruce: { needles, needles_n: needlesN, needles_s: needlesS }, flora: { flora, flora_n: floraN }, wild: { wild, wild_n: wildN }, camp: { camp, camp_n: campN }, ...Object.fromEntries(ANIMALS.map((n) => [n, skins(n)])) as Record<AnimalModel, Record<string, string>> };
-export type Picture = 'survivor' | 'survivor_n' | 'face' | 'face_n' | 'needs_a' | 'needs_b' | 'beard' | 'tuft' | 'feather' | 'needles' | 'needles_n' | 'needles_s' | 'flora' | 'flora_n' | 'wild' | 'wild_n' | 'camp' | 'camp_n' | AnimalModel | `${AnimalModel}_n`;
+const PICTURES: Record<Model, Record<string, string>> = { survivor: { survivor, survivor_n: survivorN, face, face_n: faceN, needs_a: needsA, needs_b: needsB, beard, tuft }, spruce: { needles, needles_n: needlesN, needles_s: needlesS }, flora: { flora, flora_n: floraN }, wild: { wild, wild_n: wildN }, camp: { camp, camp_n: campN }, bow: { bow, bow_n: bowN }, ...Object.fromEntries(ANIMALS.map((n) => [n, skins(n)])) as Record<AnimalModel, Record<string, string>> };
+export type Picture = 'survivor' | 'survivor_n' | 'face' | 'face_n' | 'needs_a' | 'needs_b' | 'beard' | 'tuft' | 'feather' | 'needles' | 'needles_n' | 'needles_s' | 'flora' | 'flora_n' | 'wild' | 'wild_n' | 'camp' | 'camp_n' | 'bow' | 'bow_n' | AnimalModel | `${AnimalModel}_n`;
 const shapes = new Map<Model, Shape>(), pictures = new Map<Picture, THREE.Texture>(), made = new Set<THREE.BufferGeometry>(), coming = new Map<Model, Promise<void>>();
 
 async function look(name: Picture, url: string) {
@@ -96,6 +98,8 @@ export function seat(s: Shape, names: string[]) {
   s.bones = names;
 }
 export const picture = (name: Picture) => pictures.get(name)!;
+/** A relief picture (<name>_n) for a material. In it green leans up the picture, but these pictures aren't flipped, so up is the way their places count down. */
+export const relief = (name: Picture): { normalMap: THREE.Texture; normalScale: THREE.Vector2 } => ({ normalMap: picture(name), normalScale: new THREE.Vector2(1, -1) });
 
 /** One of a model's groups as a shape to draw: its triangles near, middling and far one after another (`ranged` picks). `parts`: only these. */
 export function groupShape(g: Group, parts?: string[]): THREE.BufferGeometry {

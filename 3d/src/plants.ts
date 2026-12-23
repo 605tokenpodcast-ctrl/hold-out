@@ -13,7 +13,7 @@ import { Build, S, U, clamp, dispose, patch, rand, trs, type Patch } from './kit
 import type { Land } from './land';
 import type { Patch as Contact } from './contact';
 import { REED_SNOW, SQUARE, fallenLeaves, floraMats, floraReady, plant, wild } from './flora';
-import { DETAIL, model, picture, ranged, tiered } from './models';
+import { DETAIL, model, picture, ranged, relief, tiered } from './models';
 import { rock, rockMat, scan, scanMat, type Scan } from './scans';
 import type { Textures } from './paint';
 
@@ -139,8 +139,8 @@ export class Plants {
   /** The spruce built in Blender: needles rendered from modelled boughs, with their own relief (the further ones do without it). */
   private addNeedles() {
     const snow = { uniforms: { uLoad: { value: picture('needles_s') } }, pars: 'uniform sampler2D uLoad;', color: `diffuseColor.rgb *= vec3(1.22, 1.14, 0.92);\n${NEEDLE_SNOW}` };
-    for (const [name, normalMap] of [['needles', picture('needles_n')], ['sprigs', null]] as const)
-      this.mats[name] = lam({ map: picture('needles'), normalMap, ...card, alphaTest: 0.4 }, { key: name, wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, ...snow });
+    for (const [name, bumps] of [['needles', relief('needles_n')], ['sprigs', {}]] as const)
+      this.mats[name] = lam({ map: picture('needles'), ...bumps, ...card, alphaTest: 0.4 }, { key: name, wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, ...snow });
     this.mats.young = lam({ map: picture('needles'), ...card, alphaTest: 0.4 }, { key: 'young', sway: 0.012, cut: true, soft: true, through: 0.5, fade: [21, 29], ...snow });
   }
   /** A run on a slow connection starts with the spruce made in code. Once the Blender one is in, it takes its place (#184): the far cards stay, and their picture is taken again. */

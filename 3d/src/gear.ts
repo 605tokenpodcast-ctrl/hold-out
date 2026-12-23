@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import { Build, patch } from './kit';
-import { loadModel, model, picture } from './models';
+import { loadModel, model, picture, relief } from './models';
 
 export type Gear = 'ring' | 'coals' | 'brand' | 'bag' | 'blanket' | 'pad' | 'sack' | 'snowshoe' | 'fishdry' | 'strip' | 'strip2' | 'fishraw' | 'joint' | 'hide' | 'hearth' | 'chimney' | 'quinzhee';
 export const loadGear = () => loadModel('camp');
@@ -25,7 +25,7 @@ export function gear(name: Gear): THREE.BufferGeometry {
 export function snowshoes(strap: THREE.Material): { group: THREE.Group; mats: THREE.Material[] }[] {
   const made = gearReady();
   return [0, 1].map(() => {
-    const b = new Build(), mat = made ? patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('camp'), normalMap: picture('camp_n') }), { key: 'snowshoe', snow: true, lie: [0.6, 1], hold: 0.45, rim: 0.4, shine: { wet: 0.7 } }) : strap;
+    const b = new Build(), mat = made ? patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('camp'), ...relief('camp_n') }), { key: 'snowshoe', snow: true, lie: [0.6, 1], hold: 0.45, rim: 0.4, shine: { wet: 0.7 } }) : strap;
     if (made) b.add(mat, gear('snowshoe'), 0xffffff, new THREE.Matrix4().makeRotationX(-Math.PI / 2).premultiply(new THREE.Matrix4().makeTranslation(0, 0, SHOE.tail)));
     else {
       b.add(mat, new THREE.TorusGeometry(1, 0.08, 5, 22).rotateX(Math.PI / 2).scale(0.115, 0.115, 0.4).translate(0, 0, SHOE.tail - 0.41), '#96683a');
@@ -45,7 +45,7 @@ export function between(a: THREE.Vector3, b: THREE.Vector3, high: number, thick 
 }
 /** `cool`: everything as it is; `hot`: charcoal, alight wherever its cracks are painted orange. */
 export function gearMats() {
-  const mat = () => new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('camp'), normalMap: picture('camp_n') });
+  const mat = () => new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('camp'), ...relief('camp_n') });
   return {
     cool: patch(mat(), { key: 'gear', snow: true, lie: [0.5, 0.95], hold: 0.85, cut: true, shine: { wet: 0.7 } }),
     hot: patch(mat(), { key: 'gear-hot', cut: true, color: 'float ember = smoothstep(0.03, 0.16, diffuseColor.r - diffuseColor.b * 1.6); diffuseColor.rgb *= 0.3;', glow: '{ float f = 0.35 + 0.65 * vnoise(vWP.xz * 13.0 + vec2(uTime * 0.5, vWP.y * 11.0 - uTime * 0.3)); outgoingLight += vec3(3.0, 0.62, 0.07) * ember * f; }' }),
