@@ -20,7 +20,7 @@ import { PLACE_KILL, PLACE_LODGE, type TapKind } from '../../src/game/tap';
 import { plumeFor } from '../../src/game/plume';
 import { Build, S, TIMBER, clamp, dispose, hide, patch, rand, trs, type Grain } from './kit';
 import { facing } from './animals';
-import { Creature, beastsReady } from './beasts';
+import { Kill, killReady } from './kill';
 import { toolShape } from './figure';
 import { Flame, PUFF, type Puffs } from './fx';
 import { between, gear, gearMats, gearReady, loadGear } from './gear';
@@ -128,7 +128,7 @@ export class Camp {
   private pot: THREE.Vector3 | null = null; private use = new PotUse(); private boil = 0; private fed = new Map<number, number>();
   private soot() { return this.g.s.kit.includes('pot') ? sootOf(this.use.count(this.g.s)) : 0; }
   private trophyMemo = { n: -1, v: null as 'moose' | 'deer' | null };
-  private kills: Creature[] = [];
+  private kills: Kill[] = [];
   readonly beasts = new THREE.Group();
   /** Chimneys and smoke holes with a fire under them. */
   private vents: THREE.Vector3[] = [];
@@ -142,7 +142,7 @@ export class Camp {
   look(): string {
     const g = this.g, s = g.s, cover = snowCover(g.season), load = this.rackNow(), home = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, () => false).home;
     return s.structures.map((st) => `${st.id}${st.type === 'campfire' ? (st.built ? fireKey(st.fuel, st.coals) : 'n') : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-'}${st.built && SHELTER_TYPES.includes(st.type) && g.fireInside(st) ? 'L' : ''}`).join()
-      + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY)}` : '') + (s.carcass || s.wolfKill ? `b${beastsReady()}` : '') + (s.wolfKill ? `w${carcassStage(s.wolfKill.kcal, 'moose', true)}` : '')
+      + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY)}` : '') + (s.carcass ? `b${killReady(s.carcass.kind, carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY))}` : '') + (s.wolfKill ? `w${carcassStage(s.wolfKill.kcal, 'moose', true)}${killReady('moose', carcassStage(s.wolfKill.kcal, 'moose', true))}` : '')
       + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}${gearReady() ? 'm' : ''}`;
   }
   /** Builds the camp again if it looks different (or always, with `force`). */
@@ -239,12 +239,7 @@ export class Camp {
     }
     for (const c of this.kills.splice(0)) c.dispose();
     // A kill too big to carry in one trip, and the moose the wolves pulled down.
-    const kill = (x: number, y: number, kind: string, stage: number) => { const whole = stage < 2 && beastsReady(), b = new Build(), k = kind === 'moose' ? 1.45 : 1; carcass(b, M, kind, stage, whole);
-      if (whole) { // the animal itself, on its side; its shape is shared, so it isn't freed with the rest
-        const m = new Creature(kind === 'moose' ? 'moose' : 'deer'), at = this.land.floor(x + 0.5, y + 0.5, g.lakeFrozen()); m.lay(); m.root.rotation.set(0, x * 1.7 + y + 0.4, 1.42, 'YXZ'); m.root.position.set((x + 0.5) * S, at + (kind === 'moose' ? 0.27 : 0.14), (y + 0.5) * S);
-        m.root.translateY(kind === 'moose' ? -1.35 : -0.85); this.beasts.add(m.root); this.kills.push(m);
-      }
-      put(b, (x + 0.5) * S, this.land.floor(x + 0.5, y + 0.5, g.lakeFrozen()), (y + 0.5) * S, x * 1.7 + y, k); };
+    const kill = (x: number, y: number, kind: string, stage: number) => { const k = new Kill(kind === 'moose' ? 'moose' : 'deer', stage, x, y, (u, v) => this.land.floor(u, v, g.lakeFrozen())); this.beasts.add(k.group); this.kills.push(k); clear.push({ x: (x + 0.5) * S, z: (y + 0.5) * S, r: kind === 'moose' ? 1.5 : 0.95 }); };
     if (s.carcass) kill(s.carcass.x, s.carcass.y, s.carcass.kind, carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY));
     if (s.wolfKill) { const w = s.wolfKill; kill(w.x, w.y, 'moose', carcassStage(w.kcal, 'moose', true)); this.targets.push({ kind: 'place', id: PLACE_KILL, at: { x: w.x + 0.5, y: w.y + 0.5 }, x: (w.x + 0.5) * S, z: (w.y + 0.5) * S, y0: this.land.relief.at(w.x + 0.5, w.y + 0.5), y1: this.land.relief.at(w.x + 0.5, w.y + 0.5) + 0.9, r: 1.1 }); }
     const lg = lodgeOf(g);
@@ -454,21 +449,6 @@ function gillnet(b: Build, M: CampMats, st: Structure, frozen: boolean) {
   for (let i = 0; i < Math.min(3, st.foul ?? 0) * 4; i++) b.ball(M.plain, [-1.5 + ((i * 0.77) % 3), 0.0, (i % 3) * 0.09 - 0.1], [0.14, 0.02, 0.07], '#4c5a2a', [0, i, 0], 7);
   for (const x of [-1.8, 1.8]) b.log(M.bark, [x, -1.2, 0], [x, 0.38, 0], 0.03, WOOD);
 }
-/** What's left of a kill; `whole` when the animal itself is drawn and only the cuts are wanted. */
-function carcass(b: Build, M: CampMats, kind: string, stage: number, whole: boolean) {
-  const c = kind === 'moose' ? '#3b2a1f' : '#8a6544';
-  if (whole) { if (stage) b.ball(M.cut, [0.2, 0.01, 0.1], [0.75, 0.02, 0.85], '#4a1a15', [0, 0, 0], 12).ball(M.cut, [0.05, 0.27, 0.06], [0.2, 0.13, 0.27], '#5a1713', [0, 0, 0], 12, 0.12, 3); return; }
-  if (stage < 2) {
-    b.ball(M.plain, [0, 0.2, 0.05], [0.29, 0.24, 0.72], c, [0, 0, 0], 12, 0.05, 2).log(M.plain, [0, 0.2, -0.55], [0.1, 0.12, -0.95], 0.13, c, 0.08, 8).ball(M.plain, [0.14, 0.1, -1.08], [0.09, 0.09, 0.19], c, [0, -0.4, 0], 9);
-    for (const [z, a] of [[-0.42, 0.3], [-0.28, -0.1], [0.5, 0.15], [0.62, -0.25]]) b.log(M.plain, [0.15, 0.15, z], [0.8, 0.05, z + a], 0.05, c, 0.022, 6);
-  }
-  if (stage > 0) {
-    b.ball(M.cut, [0.1, 0.24, 0.05], [0.2, 0.17, 0.4], '#5a1713', [0, 0, 0], 10).ball(M.cut, [0.2, 0.01, 0.1], [0.75, 0.02, 0.85], '#4a1a15', [0, 0, 0], 12);
-    for (let i = 0; i < 7; i++) { let p: V = [0, 0.36, -0.36 + i * 0.12]; for (let k = 1; k <= 4; k++) { const a = k * 0.5, q: V = [Math.sin(a) * 0.3, 0.12 + Math.cos(a) * 0.24, -0.36 + i * 0.12]; b.log(M.plain, p, q, 0.014, '#e2d9c6', 0.012, 5); p = q; } }
-    if (stage > 1) b.log(M.plain, [0, 0.34, -0.7], [0, 0.34, 0.75], 0.035, '#ddd3bf', 0.03, 7).ball(M.plain, [0.05, 0.12, -1.0], [0.08, 0.08, 0.19], '#e6ddcb', [0, -0.3, 0], 9);
-  }
-}
-
 /** Snow lying on a sloping roof: a soft slab over the four-sided patch from `o` along `u` and `v`, thinning to its edges. */
 function snowOn(b: Build, M: CampMats, o: V, u: V, v: V, up: V, depth: number, seed: number) {
   const nu = 12, nv = 8, g = new THREE.PlaneGeometry(1, 1, nu, nv), p = g.attributes.position;

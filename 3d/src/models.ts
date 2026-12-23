@@ -1,37 +1,26 @@
 /**
- * The models built in Blender: the survivor, the moose, the bear, the deer, the wolf, the spruce and what lies about a camp (../art/blender), packed by ../art/models.mjs with three
+ * The models built in Blender: the survivor, the animals, the spruce and what lies about a camp (../art/blender), packed by ../art/models.mjs with three
  * amounts of detail over the same corners, and their pictures. They hang on the joints the sculpted ones had, so ./people.ts and
  * ./beasts.ts move them just the same. Whatever doesn't arrive is drawn as it was sculpted in code.
  */
 import * as THREE from 'three';
-import bear from './art/bear.webp';
-import bearN from './art/bear_n.webp';
-import bearFile from './art/bear.bin?url';
 import beard from './art/beard.webp';
 import camp from './art/camp.webp';
 import campN from './art/camp_n.webp';
-import campFile from './art/camp.bin?url';
-import deer from './art/deer.webp';
-import deerN from './art/deer_n.webp';
-import deerFile from './art/deer.bin?url';
 import face from './art/face.webp';
 import faceN from './art/face_n.webp';
-import moose from './art/moose.webp';
-import mooseN from './art/moose_n.webp';
-import mooseFile from './art/moose.bin?url';
+import feather from './art/feather.webp';
 import needles from './art/needles.webp';
 import needlesN from './art/needles_n.webp';
-import spruceFile from './art/spruce.bin?url';
 import survivor from './art/survivor.webp';
 import survivorN from './art/survivor_n.webp';
-import survivorFile from './art/survivor.bin?url';
 import tuft from './art/tuft.webp';
-import wolf from './art/wolf.webp';
-import wolfN from './art/wolf_n.webp';
-import wolfFile from './art/wolf.bin?url';
 import { packed } from './packed';
 
-export type Model = 'survivor' | 'moose' | 'bear' | 'deer' | 'wolf' | 'spruce' | 'camp';
+/** The animals, and a moose and a deer that have been eaten from: down to the ribs (`cut`), or to the bones (`bare`). Each is <name>.bin, .webp and _n.webp in ./art. */
+export const ANIMALS = ['moose', 'bear', 'deer', 'wolf', 'fox', 'hare', 'otter', 'owl', 'grouse', 'jay', 'loon', 'moosecut', 'moosebare', 'deercut', 'deerbare'] as const;
+export type AnimalModel = typeof ANIMALS[number];
+export type Model = 'survivor' | 'spruce' | 'camp' | AnimalModel;
 /** `runs`: how many numbers of the triangle list are for near, middling and far. */
 export interface Part { name: string; at: number; corners: number; runs: number[] }
 interface Head { bones: string[]; groups: { name: string; corners: number; size: number; uv: [number, number]; bright: number; tone: boolean; bones: boolean; parts: Part[] }[] }
@@ -56,8 +45,11 @@ export function unpackModel(b: Uint8Array): Shape {
   return { bones: head.bones, groups };
 }
 
-const PICTURES = { survivor: { survivor, survivor_n: survivorN, face, face_n: faceN, beard, tuft }, moose: { moose, moose_n: mooseN, tuft }, bear: { bear, bear_n: bearN, tuft }, deer: { deer, deer_n: deerN, tuft }, wolf: { wolf, wolf_n: wolfN, tuft }, spruce: { needles, needles_n: needlesN }, camp: { camp, camp_n: campN } }, FILES = { survivor: survivorFile, moose: mooseFile, bear: bearFile, deer: deerFile, wolf: wolfFile, spruce: spruceFile, camp: campFile };
-export type Picture = 'survivor' | 'survivor_n' | 'face' | 'face_n' | 'beard' | 'tuft' | 'moose' | 'moose_n' | 'bear' | 'bear_n' | 'deer' | 'deer_n' | 'wolf' | 'wolf_n' | 'needles' | 'needles_n' | 'camp' | 'camp_n';
+const BINS = import.meta.glob<string>('./art/*.bin', { eager: true, query: '?url', import: 'default' }), SKINS = import.meta.glob<string>('./art/{moose,bear,deer,wolf,fox,hare,otter,owl,grouse,jay,loon,moosecut,moosebare,deercut,deerbare}{,_n}.webp', { eager: true, import: 'default' });
+const FEATHERED = new Set<AnimalModel>(['owl', 'grouse', 'jay', 'loon']);
+const skins = (n: AnimalModel): Record<string, string> => ({ [n]: SKINS[`./art/${n}.webp`], [`${n}_n`]: SKINS[`./art/${n}_n.webp`], ...(FEATHERED.has(n) ? { feather } : { tuft }) });
+const PICTURES: Record<Model, Record<string, string>> = { survivor: { survivor, survivor_n: survivorN, face, face_n: faceN, beard, tuft }, spruce: { needles, needles_n: needlesN }, camp: { camp, camp_n: campN }, ...Object.fromEntries(ANIMALS.map((n) => [n, skins(n)])) as Record<AnimalModel, Record<string, string>> };
+export type Picture = 'survivor' | 'survivor_n' | 'face' | 'face_n' | 'beard' | 'tuft' | 'feather' | 'needles' | 'needles_n' | 'camp' | 'camp_n' | AnimalModel | `${AnimalModel}_n`;
 const shapes = new Map<Model, Shape>(), pictures = new Map<Picture, THREE.Texture>(), made = new Set<THREE.BufferGeometry>(), coming = new Map<Model, Promise<void>>();
 
 async function look(name: Picture, url: string) {
@@ -70,12 +62,19 @@ async function look(name: Picture, url: string) {
 export function loadModel(name: Model): Promise<void> {
   let p = coming.get(name);
   if (!p) {
-    p = Promise.all([packed(FILES[name]).then(unpackModel), ...Object.entries(PICTURES[name]).map(([n, url]) => look(n as Picture, url))]).then(([s]) => { shapes.set(name, s as Shape); }).catch(() => { coming.delete(name); });
+    p = Promise.all([packed(BINS[`./art/${name}.bin`]).then(unpackModel), ...Object.entries(PICTURES[name]).map(([n, url]) => look(n as Picture, url))]).then(([s]) => { shapes.set(name, s as Shape); }).catch(() => { coming.delete(name); });
     coming.set(name, p);
   }
   return p;
 }
 export const model = (name: Model) => shapes.get(name);
+const lost = new Set<Model>();
+/** Whether a model can be drawn, or won't be coming and has to be done without. The first time it's asked for, it's sent for. */
+export function modelReady(name: Model): boolean {
+  if (shapes.has(name) || lost.has(name)) return true;
+  if (!coming.has(name)) void loadModel(name).then(() => { if (!shapes.has(name)) lost.add(name); });
+  return false;
+}
 /** Puts a model's corners on joints numbered as in `names`, so it can share a skeleton that's already there. */
 export function seat(s: Shape, names: string[]) {
   const to = s.bones.map((b) => names.indexOf(b));

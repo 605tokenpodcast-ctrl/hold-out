@@ -23,11 +23,13 @@ People are one skinned shape, sculpted in code by `art/figure.py` into `src/art/
 `people.ts` moves it, and `handwork.ts` says when the knife is out. The walk and run come from motion capture (`gait.ts`, `art/gait.py`). Feet are planted by the real speed (`footAt`, `cadence`), so a new way of moving must pass its
 speed on, and both hands follow whatever handle a pose holds out.
 
-The survivor, the moose, the bear, the deer, the wolf, the spruce and the things about camp (`src/gear.ts`) are built in Blender by script (`art/blender/README.md`), packed by `art/models.mjs` and
+The survivor, the spruce, the things about camp (`src/gear.ts`) and all the animals but the eagle and the raven are built in Blender by script (`art/blender/README.md`), packed by `art/models.mjs` and
 loaded by `models.ts`; the shapes sculpted or put together in code are what's drawn until they arrive, or if they don't. They hang on the same
 joints, so nothing about movement changes. A medic wears the survivor's body dyed, with the sculpted hard hat and crosses. Each has
 three amounts of detail in one list of triangles (`ranged` picks as it's drawn; shadows take the simplest), and the last draws
-with a colour at each corner instead of its picture. `DETAIL.least` follows the pace steps.
+with a colour at each corner instead of its picture. `DETAIL.least` follows the pace steps. The
+moose, the deer, the grouse and the jay come with the run; every other animal, and what's left of a kill (`kill.ts`), is sent for
+the first time it's wanted (`beastsReady`).
 
 Animals are sculpted the same way by `art/beasts.py` into `src/art/beasts.bin`. `beasts.ts` gives them fur (a few thin
 layers, fewer at each pace step) and gaits that follow the distance covered; `animals.ts` decides what each one does.

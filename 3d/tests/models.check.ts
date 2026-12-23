@@ -7,12 +7,13 @@ import { BONES } from '../src/figure';
 import { groupShape, ranged, seat, unpackModel, type Model } from '../src/models';
 
 const file = (name: string) => new Uint8Array(readFileSync(new URL(`../src/art/${name}.bin`, import.meta.url)));
-const BEASTS = ['moose', 'bear', 'deer', 'wolf'] as const, sculpted = unpack(file('beasts'));
-const joints: Partial<Record<Model, string[]>> = { survivor: BONES.map((b) => b.name), ...Object.fromEntries(BEASTS.map((n) => [n, sculpted.find((s) => s.head.name === n)!.head.bones.map((b) => b[0])])) };
-const tall: Record<Model, [number, number]> = { survivor: [1.8, 2], moose: [2, 3.2], bear: [1, 1.25], deer: [1.4, 1.6], wolf: [0.9, 1.1], spruce: [8.5, 9.6], camp: [3.4, 3.7] };
+const BEASTS = ['moose', 'bear', 'deer', 'wolf', 'fox', 'hare', 'otter', 'owl', 'grouse', 'jay', 'loon'] as const, KILLS = ['moosecut', 'moosebare', 'deercut', 'deerbare'] as const, sculpted = unpack(file('beasts'));
+const joints: Partial<Record<Model, string[]>> = { survivor: BONES.map((b) => b.name), ...Object.fromEntries([...BEASTS, ...KILLS].map((n) => [n, sculpted.find((s) => s.head.name === n.replace(/(cut|bare)$/, ''))!.head.bones.map((b) => b[0])])) };
+const tall: Record<Model, [number, number]> = { survivor: [1.8, 2], moose: [2, 3.2], bear: [1, 1.25], deer: [1.4, 1.6], wolf: [0.9, 1.1], fox: [0.6, 0.85], hare: [0.4, 0.55], otter: [0.28, 0.42], owl: [0.6, 0.75], grouse: [0.3, 0.38], jay: [0.15, 0.24], loon: [0.3, 0.38],
+  moosecut: [2, 3.2], moosebare: [1.8, 3.2], deercut: [1.3, 1.6], deerbare: [1.2, 1.6], spruce: [8.5, 9.6], camp: [3.4, 3.7] };
 
 describe('the Blender models', () => {
-  for (const name of ['survivor', ...BEASTS, 'spruce', 'camp'] as const) it(`${name}: every corner, joint and triangle is in place`, () => {
+  for (const name of ['survivor', ...BEASTS, ...KILLS, 'spruce', 'camp'] as const) it(`${name}: every corner, joint and triangle is in place`, () => {
     const s = unpackModel(file(name)), bones = joints[name]; let top = 0;
     if (bones) seat(s, bones);
     for (const g of s.groups.values()) {
@@ -24,7 +25,8 @@ describe('the Blender models', () => {
         const sum = a.skinWeight.getX(i) + a.skinWeight.getY(i) + a.skinWeight.getZ(i) + a.skinWeight.getW(i); if (Math.abs(sum - 1) > 0.01) throw new Error(`${g.name}: corner ${i} weighs ${sum}`);
         for (let k = 0; k < 4; k++) if (a.skinIndex.getComponent(i, k) >= bones.length) throw new Error(`${g.name}: no such joint`);
       }
-      if (bones) { const n = [0, 1, 2].map((k) => g.parts.reduce((t, p) => t + p.runs[k], 0)); expect(n[1], g.name).toBeLessThan(n[0] * 0.65); expect(n[2], g.name).toBeLessThan(n[1] * 0.6); expect(n[2], g.name).toBeGreaterThan(30); }
+      // A bird's tail and open wings are a few plain feathers, drawn whole from any distance.
+      if (bones && g.name !== 'tail' && g.name !== 'spread') { const n = [0, 1, 2].map((k) => g.parts.reduce((t, p) => t + p.runs[k], 0)); expect(n[1], g.name).toBeLessThan(n[0] * 0.65); expect(n[2], g.name).toBeLessThan(n[1] * 0.6); expect(n[2], g.name).toBeGreaterThan(30); }
     }
     expect(top).toBeGreaterThan(tall[name][0]); expect(top).toBeLessThan(tall[name][1]);
   });

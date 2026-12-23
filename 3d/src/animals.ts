@@ -13,7 +13,7 @@ import { bearDrawn } from '../../src/sim/wildlife';
 import { HABITAT, isWet, spotFor, type CritterKind } from '../../src/game/critter-spots';
 import { jaySpots, robbers } from '../../src/game/camp-birds';
 import { BEAR_CAMP, BEAR_CLOSER, BEAR_DARK, bearHold, bearNight, bearSpot, bearWait, nightOf } from '../../src/game/bear-look';
-import { Creature, beastsReady, loadBeasts } from './beasts';
+import { Creature, beastsReady } from './beasts';
 import type { Patch } from './contact';
 import { S, clamp, ease, mix } from './kit';
 
@@ -93,7 +93,7 @@ export class Animals {
   private sightings() {
     const s = this.g.s, sg = s.sighting, live = sg && s.minute < sg.until && sg.kind !== 'aurora' ? sg : null, key = live ? `${live.kind}@${live.until}` : '';
     if (key === this.key) return;
-    if (live && !beastsReady()) { void loadBeasts(); return; }
+    if (live && !beastsReady(live.kind as CritterKind)) return;
     this.key = key;
     for (const a of this.list) if (a.phase !== 'out') { a.phase = 'out'; a.t = 0; }
     if (!live) return;
@@ -211,7 +211,7 @@ export class Animals {
   private camp(dt: number) {
     const g = this.g, s = g.s;
     this.jayWait -= dt;
-    if (this.jayWait <= 0 && beastsReady()) {
+    if (this.jayWait <= 0 && beastsReady('jay')) {
       this.jayWait = 2;
       const r = robbers(g), slot = Math.floor(s.minute / 30), key = `${r.jays}|${slot}|${r.camp?.x},${r.camp?.y}`;
       if (key !== this.jayKey) {
@@ -272,7 +272,7 @@ export class Animals {
       return;
     }
     const night = nightOf(g.day, g.hour);
-    if (!beastsReady() || dark < BEAR_DARK || busy || this.bearDone === night || s.exit || !bearDrawn(g)) return;
+    if (dark < BEAR_DARK || busy || this.bearDone === night || s.exit || !bearDrawn(g) || !beastsReady('bear')) return;
     const camp = s.structures.filter((st) => st.built && (st.type === 'campfire' || SHELTER_TYPES.includes(st.type)) && Math.hypot(st.x + 0.5 - s.x, st.y + 0.5 - s.y) < BEAR_CAMP);
     if (!camp.length || !bearNight(s.seed, night)) return;
     if (this.bearFor !== night) { this.bearFor = night; this.bearWaited = 0; }
@@ -296,9 +296,9 @@ export class Animals {
     const g = this.g, s = g.s, k = s.wolfKill;
     if (!k && !this.pack.length) return;
     const last = s.log.slice(-4).find((e) => e.text.startsWith(ROSE)), rose = !!k && !!last && last !== this.rose && s.minute - last.minute < 90, off = k ? Math.hypot(k.x + 0.5 - s.x, k.y + 0.5 - s.y) : 0, key = k ? `${k.day}:${g.day}` : '';
-    if (rose && beastsReady() && !s.exit) { this.rose = last; this.gather(k!); this.mood = 'stare'; this.moodFor = 0; this.packDone = key; for (const w of this.pack) w.m.look.show.value = 1; }
+    if (rose && !s.exit && beastsReady('wolf')) { this.rose = last; this.gather(k!); this.mood = 'stare'; this.moodFor = 0; this.packDone = key; for (const w of this.pack) w.m.look.show.value = 1; }
     else if (!this.pack.length) {
-      if (this.packDone === key || off > PACK.far || s.exit || !beastsReady()) return;
+      if (this.packDone === key || off > PACK.far || s.exit || !beastsReady('wolf')) return;
       this.packDone = key;
       if (off < PACK.near) return; // you're there already: they stay away
       this.gather(k!); this.mood = 'feed'; this.moodFor = 0;

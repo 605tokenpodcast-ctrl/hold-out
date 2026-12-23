@@ -11,10 +11,15 @@ game's own files; run it from anywhere.
 | `moose2.py` | the light moose: cut down, unwrapped, the sculpt baked on to it, hung on the game's joints, and its coat laid in locks |
 | `beast_forms.py`, `beast1.py`, `beast2.py` | the bear, the deer and the wolf the same way, one name at a time: `python beast1.py wolf; python beast2.py wolf`, then `pictures.py <tex> <glb> wolf` and `../models.mjs <glb> wolf` |
 | `camp_forms.py`, `camp1.py`, `camp2.py` | what lies about a camp: the fire's ring and coals, bedding (the blanket falls as real cloth), food hung up, a hide, laid stone and the snow shelter, all on one picture but the snow |
+| `small_forms.py` | the fox, the hare and the otter, the same way as the bear |
+| `kill_forms.py` | what's left of a moose or a deer, cut into (`moosecut`, `deercut`) and nearly gone (`moosebare`, `deerbare`): the animal's own solid opened on the side that lies uppermost, with its ribs, spine and leg bones; same scripts, same joints |
+| `forms.py` | finds an animal's form by its name, for `beast1.py` and `beast2.py` |
+| `feather.py` | draws eight kinds of feather, for the birds' cards |
+| `bird_forms.py`, `bird2.py` | the owl, the grouse, the jay and the loon: `beast1.py` sculpts them, then `bird2.py` lays them with feathers one by one, bakes those into the skin's picture too (so it looks feathered from any distance), and makes a folded wing, an open wing and a tail |
 | `cloth.py` | hangs the coat and the trousers on the body as real cloth, for the folds |
 | `man_form.py`, `man1.py` | everything else the survivor wears, and the face, as dense sculpts, painted |
 | `man2.py` | the light survivor, baked and hung on the joints, with beard, hair and fur in locks |
 | `pictures.py`, `../models.mjs` | the game's pictures and packed shapes (`src/art/`) |
 
 `common.py`, `sculpt.py`, `skin.py` and `tuft.py` are shared. The joints come from `../figure.py` and `../beasts.py`, so if those move,
-make these again. The deer's body must stay where `BUILD` in `../../../src/sim/hunting.ts` has it, since hunts aim at its heart. `man2.py`, `moose2.py`, `beast2.py` and `tree2.py` also leave a `.blend` to open in Blender.
+make these again. The deer's and the grouse's bodies must stay where `BUILD` in `../../../src/sim/hunting.ts` has it, since hunts aim at its heart. `man2.py`, `moose2.py`, `beast2.py`, `bird2.py` and `tree2.py` also leave a `.blend` to open in Blender.
