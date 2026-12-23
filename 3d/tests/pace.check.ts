@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Pace, STEPS } from '../src/pace';
+import { Pace, STEPS, carried, timeFrames } from '../src/pace';
 
 const make = (saved: string | null = null, phone = true) => { let v = saved; return { p: new Pace({ get: () => v, set: (x) => { v = x; } }, phone), saved: () => v }; };
 /** Runs seconds of frames whose time depends on the step it's on. */
@@ -36,6 +36,16 @@ describe('keeping it smooth', () => {
     const slow = make(null, false); slow.p.guess(70); expect(slow.p.half).toBe(true); expect(slow.p.level).toBe(4); expect(slow.saved()).toMatch(/^4h/);
     const quick = make(null, false); quick.p.guess(9); expect(quick.p.level).toBe(0); expect(quick.p.half).toBe(false); expect(quick.p.fresh).toBe(false);
     const known = make('1'); expect(known.p.fresh).toBe(false); known.p.guess(90); expect(known.p.level).toBe(1);
+  });
+  it('does not take a quick card for a slow one because its first frame made the shaders', () => {
+    const time = (...ms: number[]) => { let n = 0; return { ms: timeFrames(() => ms[Math.min(n++, ms.length - 1)]), n }; };
+    const pc = time(900, 9), a = make(null, false); a.p.guess(pc.ms); expect(pc.ms).toBe(9); expect(a.p.half).toBe(false); expect(a.p.level).toBe(0);
+    expect(time(900, 500, 9).ms).toBe(9); // still at it in the second
+    const slow = time(1500, 650), b = make(null, false); b.p.guess(slow.ms); expect(slow.n).toBeLessThanOrEqual(3); expect(b.saved()).toBe('4h0');
+    expect(time(3000, 900).n).toBe(2);
+  });
+  it('measures again a device that saved half speed under the old key, and keeps the rest', () => {
+    expect(carried(null, '4h20810')).toBeNull(); expect(carried(null, '1')).toBe('1'); expect(carried('5h3', '1')).toBe('5h3'); expect(carried(null, null)).toBeNull();
   });
   it('at half speed, one rough moment does not cost detail', () => {
     const { p } = make('4h0'); expect(p.half).toBe(true); run(p, 6, () => 33.3); for (let i = 0; i < 40; i++) p.tick(i % 3 ? 33.3 : 66.7); run(p, 6, () => 33.3); expect(p.level).toBe(4);

@@ -58,7 +58,7 @@ import { Mess } from './mess';
 import { steams } from './pot';
 import { cam as look3d } from './view3d';
 import { Mirror } from './mirror';
-import { pace } from './pace';
+import { pace, timeFrames } from './pace';
 
 type Goal = { kind: TapKind | 'spot'; id: number; path: Pt[]; at: Pt; last: Pt; still: number; near: number; slow: number };
 type Hit = { kind: 'me' | TapKind | 'spot'; id: number; at: Pt };
@@ -923,18 +923,14 @@ export default class World3D implements World {
   private *still(): Iterable<Patch> { yield* this.camp.footing(); yield* this.plants.footing(); }
   private *moving(): Iterable<Patch> { if (this.you.root.visible && !this.lying) yield* this.you.footing(); yield* this.animals.footing(); yield* this.rides.footing(); }
 
-  /** How long the whole picture takes to draw, in milliseconds: the best of a few, waiting each time till it's really done. */
+  /** How long the whole picture takes to draw, in milliseconds, waiting each time till it's really done. */
   private timeFrame(): number {
     const r = this.renderer, gl = r.getContext(), px = new Uint8Array(4);
-    let best = 1e9;
-    for (let i = 0; i < 5; i++) {
+    return timeFrames(() => {
       const t = performance.now();
       r.shadowMap.needsUpdate = pace.step.shadows > 0; r.render(this.scene, this.camera); this.halo(this.sky.dark, U.glowK.value); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      const ms = performance.now() - t;
-      if (i) best = Math.min(best, ms);
-      if (ms > 400) break; // no graphics chip to speak of: no need to go on
-    }
-    return Math.min(best, 1000);
+      return performance.now() - t;
+    });
   }
 
   /** The camera: behind and above you, never under the ground; or out wide to take in the ride. */

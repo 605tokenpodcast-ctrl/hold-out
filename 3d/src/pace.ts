@@ -15,7 +15,22 @@ export const STEPS: Step[] = [
   { px: 0.4, shadows: 0, mirror: false, glow: false, reach: 34, near: 9, fine: 4 },
 ];
 /** Renamed when drawing gets much cheaper, so devices that settled low before are measured afresh. */
-const KEY = 'holdout3d.pace2', WINDOW = 1500;
+const KEY = 'holdout3d.pace3', WINDOW = 1500;
+/** The one before: its half speeds may come from a first frame timed while the shaders were still being made, so only its full speeds count. */
+const OLD = 'holdout3d.pace2';
+export const carried = (now: string | null, old: string | null) => now ?? (old?.includes('h') ? null : old);
+
+/**
+ * How long a frame takes this device, in milliseconds: the best of a few. `draw` draws one and says how long it took.
+ * The first makes the shaders and sends the pictures over, which takes even a quick card half a second or more, so it never
+ * counts; a slow device is let off after a frame or two more.
+ */
+export function timeFrames(draw: () => number): number {
+  draw();
+  let best = Infinity, spent = 0;
+  for (let i = 0; i < 4 && spent < 700; i++) { const ms = draw(); best = Math.min(best, ms); spent += ms; }
+  return best;
+}
 
 export class Pace {
   level: number;
@@ -93,6 +108,6 @@ export class Pace {
 }
 
 export const pace = new Pace({
-  get: () => { try { return localStorage.getItem(KEY); } catch { return null; } },
+  get: () => { try { return carried(localStorage.getItem(KEY), localStorage.getItem(OLD)); } catch { return null; } },
   set: (v) => { try { localStorage.setItem(KEY, v); } catch { /* blocked */ } },
 }, typeof window !== 'undefined' && Math.min(window.innerWidth, window.innerHeight) < 560, Math.floor(Date.now() / 864e5));
