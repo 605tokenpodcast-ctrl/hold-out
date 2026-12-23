@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Pace, STEPS, carried, timeFrames } from '../src/pace';
+import { Backlog, Pace, STEPS, carried, timeFrames } from '../src/pace';
 
 const make = (saved: string | null = null, phone = true) => { let v = saved; return { p: new Pace({ get: () => v, set: (x) => { v = x; } }, phone), saved: () => v }; };
 /** Runs seconds of frames whose time depends on the step it's on. */
@@ -49,5 +49,23 @@ describe('keeping it smooth', () => {
   });
   it('at half speed, one rough moment does not cost detail', () => {
     const { p } = make('4h0'); expect(p.half).toBe(true); run(p, 6, () => 33.3); for (let i = 0; i < 40; i++) p.tick(i % 3 ? 33.3 : 66.7); run(p, 6, () => 33.3); expect(p.level).toBe(4);
+  });
+  it('holds a frame back when the chip falls behind, instead of letting them pile up', () => {
+    // Refreshes every 16.7 ms, a frame every other one, each taking the chip `cost` ms.
+    const play = (cost: number, held: boolean) => {
+      const over: number[] = [], b = new Backlog<number>((m) => over[m] <= now); let now = 0, last = -99, free = 0, n = 0, worst = 0, frames = 0;
+      for (let i = 0; i < 1200; i++) { now = i * 1000 / 60; if (now - last < 26 || (held && b.behind(now))) continue; free = Math.max(free, now) + cost; over[n] = free; b.add(now, n++); last = now; worst = Math.max(worst, free - now); frames++; }
+      return { worst, frames };
+    };
+    expect(play(35, false).worst).toBeGreaterThan(800); expect(play(35, true).worst).toBeLessThan(100);
+    expect(play(35, true).frames).toBeGreaterThan(540); expect(play(28, true)).toEqual(play(28, false));
+  });
+  it('is not held up by a mark that never comes back', () => {
+    const dropped: number[] = [], b = new Backlog<number>(() => false, (m) => dropped.push(m)); b.add(0, 1);
+    expect(b.behind(30)).toBe(false); expect(b.behind(100)).toBe(true); expect(b.behind(1100)).toBe(false); expect(dropped).toEqual([1]);
+  });
+  it('at half speed, gives up a little detail when frames keep missing their turn', () => {
+    const { p } = make('4h0'); let i = 0; for (let t = 0; t < 9000;) { const d = i++ % 4 ? 33.3 : 50; p.tick(d); t += d; } expect(p.level).toBe(5);
+    const now = make('4h0'); for (let n = 0; n < 400; n++) now.p.tick(n % 8 ? 33.3 : 50); expect(now.p.level).toBe(4); // but not for one now and then
   });
 });

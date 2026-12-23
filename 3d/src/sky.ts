@@ -123,6 +123,8 @@ export const lightsShow = (w: Pick<Air, 'grey'>) => 1 - ease(0.2, 0.85, w.grey);
 
 export class Sky {
   readonly group = new THREE.Group();
+  /** Metres off at which falling snow or rain hides everything, even in its clearest moments. */
+  lost = 999;
   readonly fog = new THREE.Fog(0xffffff, 10, 200);
   readonly sun = new THREE.DirectionalLight(0xffffff, 1);
   readonly hemi = new THREE.HemisphereLight(0xffffff, 0x777777, 1);
@@ -288,9 +290,10 @@ export class Sky {
     // A blizzard comes in waves: a wall of white, then for a moment the trees again.
     const t = U.time.value, wave = w.white * (0.5 * Math.sin(t * 0.31) + 0.3 * Math.sin(t * 0.83 + 1) + 0.2 * Math.sin(t * 1.9));
     const see = Math.min(far, w.see * (1 - 0.3 * (w.white > 0.5 ? open : 0)) * (1 + 0.38 * wave));
+    this.lost = w.see * (1 + 0.38 * w.white) + 4;
     this.fog.far = see; this.fog.near = w.white > 0.4 ? 2 : see * 0.22;
     // In clear air the furthest trees keep a little of their own colour. Where trees stop short of the skyline, the haze has to hide that.
-    U.haze.value = far > 88 ? mix(0.87, 1, clamp((110 - w.see) / 40)) : 0.97;
+    U.haze.value = far > 88 || this.lost < far ? mix(0.87, 1, clamp((110 - w.see) / 40)) : 0.97;
     U.mist.value = mistAt(g, day, hour, w);
 
     const du = this.du;

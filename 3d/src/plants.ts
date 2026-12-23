@@ -82,6 +82,8 @@ export class Plants {
     for (const sp of this.standing) { const [long, wide, dark] = FOOTING[sp.o.type], cut = isTree(sp.o.type) && this.g.amountOf(sp.o) <= 0 ? 0.75 : 1; yield { x: sp.x, z: sp.z, long: long * sp.s * cut, wide: wide * sp.s * cut, turn: sp.r, dark: sp.o.type === 'bush' && this.g.day > 15 ? dark * 0.5 : dark }; }
   }
   reach = REACH.far;
+  /** Tiles off at which the weather hides everything: nothing's drawn past it. */
+  lost = 999;
   full = REACH.near;
   /** Tiles within which logs, moss and berries are drawn with all their triangles. */
   fine = 9;
@@ -389,7 +391,7 @@ export class Plants {
   private up = new THREE.Vector3(0, 1, 0);
 
   /** What was picked last: the player, the way the camera looked and where it stood. */
-  private at = { x: 0, y: 0, yaw: 0, ex: 0, ey: 0, tan: 0, pad: 0, shade: 0, fx: 0, fy: -1 };
+  private at = { x: 0, y: 0, yaw: 0, ex: 0, ey: 0, tan: 0, pad: 0, shade: 0, fx: 0, fy: -1, R: 0 };
   /** Whether something `r` tiles wide at (x, y) can come into view before the next picking. */
   private seen(x: number, y: number, r: number): boolean {
     const a = this.at, dx = x - a.ex, dy = y - a.ey, along = dx * a.fx + dy * a.fy, side = Math.abs(dx * a.fy - dy * a.fx), room = r + a.pad;
@@ -400,19 +402,19 @@ export class Plants {
   /** Picks what to draw round the player (tiles), of what the camera can see. */
   update(px: number, py: number, yaw: number, dt: number, eye: Eye) {
     this.fallStep(dt);
-    const g = this.g, look = `${g.season}|${Math.round(U.snow.value * 20)}`, at = this.at;
+    const g = this.g, look = `${g.season}|${Math.round(U.snow.value * 20)}`, at = this.at, R = Math.min(this.reach, Math.ceil(Math.max(this.lost * Math.hypot(1, eye.tan) + Math.hypot(px - eye.x, py - eye.y), eye.shade) / 3) * 3); // haze goes by depth, so it hides less at the sides
     if (look !== this.lookKey) { this.lookKey = look; this.key = ''; }
     if (!this.key) this.drawBlazes();
     // Only when you've gone a way or turned: what's picked reaches past the edges of the view by as much.
-    const still = this.key && Math.hypot(px - at.x, py - at.y) < STEP && Math.hypot(eye.x - at.ex, eye.y - at.ey) < STEP && Math.abs(Math.atan2(Math.sin(yaw - at.yaw), Math.cos(yaw - at.yaw))) < TURN && eye.tan === at.tan && eye.shade === at.shade && Math.abs(eye.pad + STEP - at.pad) < 0.6;
+    const still = this.key && Math.hypot(px - at.x, py - at.y) < STEP && Math.hypot(eye.x - at.ex, eye.y - at.ey) < STEP && Math.abs(Math.atan2(Math.sin(yaw - at.yaw), Math.cos(yaw - at.yaw))) < TURN && eye.tan === at.tan && eye.shade === at.shade && R === at.R && Math.abs(eye.pad + STEP - at.pad) < 0.6;
     if (still) { this.scatter(px, py, false); return; }
     const fx = Math.sin(yaw), fy = -Math.cos(yaw);
-    this.at = { x: px, y: py, yaw, ex: eye.x, ey: eye.y, tan: eye.tan, pad: eye.pad + STEP, shade: eye.shade, fx, fy };
+    this.at = { x: px, y: py, yaw, ex: eye.x, ey: eye.y, tan: eye.tan, pad: eye.pad + STEP, shade: eye.shade, fx, fy, R };
     this.scatter(px, py, true);
-    this.beyond.visible = this.reach > 44;
+    this.beyond.visible = this.reach > 44 && (R === this.reach || Math.min(px, py, g.world.w - px, g.world.h - py) < R + 4); // they stand past the map's edge
     this.key = 'drawn';
     for (const k of this.kinds.values()) { for (const m of k.meshes) m.count = 0; for (const m of k.low ?? []) m.count = 0; if (k.far) k.far.mesh.count = 0; }
-    const R = this.reach, day = g.season, runDay = g.day, list = this.picks;
+    const day = g.season, runDay = g.day, list = this.picks;
     list.length = 0;
     const x0 = Math.floor((px - R) / 8), x1 = Math.floor((px + R) / 8), y0 = Math.floor((py - R) / 8), y1 = Math.floor((py + R) / 8);
     for (let cy = Math.max(0, y0); cy <= y1; cy++) for (let cx = Math.max(0, x0); cx <= x1; cx++) {
