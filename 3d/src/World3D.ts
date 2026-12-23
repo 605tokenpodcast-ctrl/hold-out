@@ -46,6 +46,7 @@ import { Animals, facing } from './animals';
 import { FUR, beastsReady } from './beasts';
 import { Stalk, findPlace } from './stalk';
 import { handsOn } from '../../src/sim/hunting';
+import { footAt, running } from './gait';
 import { Person, strideRate, type PersonState } from './people';
 import { Marks, PUFF, Puffs } from './fx';
 import { handWork } from './handwork';
@@ -833,13 +834,13 @@ export default class World3D implements World {
   private print() {
     const g = this.g, s = g.s, lp = this.lastPrint, d = Math.hypot(s.x - lp.x, s.y - lp.y);
     if (!this.landed || d < 0.12) return;
-    const ang = Math.atan2(s.y - lp.y, s.x - lp.x), left = this.landed % 2 === 1, ahead = 0.09 + Math.min(0.13, this.speed * 0.02);
+    const ang = Math.atan2(s.y - lp.y, s.x - lp.x), left = this.landed % 2 === 1, go = Math.max(0.5, this.speed), ahead = -footAt(0, go).z / S;
     this.landed = 0;
     this.lastPrint = { x: s.x, y: s.y, left };
     if (d > 1.9) return; // a worn-out stride at full speed is a step and a half
     const kind = printKind(snowCover(g.season), g.tileAt(g.tx, g.ty), Tile.Sand, Tile.Bog, g.tileAt(g.tx, g.ty) !== Tile.Rock ? dampOf((a, b) => g.tileAt(a, b), g.tx, g.ty) : 0);
     if (!kind || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(g.tx, g.ty)) && snowCover(g.season) < 0.4) return;
-    const k = left ? -0.055 : 0.055;
+    const k = (left ? -1 : 1) * mix(0.036, 0.022, running(go));
     this.tracks.add(s.x - Math.sin(ang) * k + Math.cos(ang) * ahead, s.y + Math.cos(ang) * k + Math.sin(ang) * ahead, ang, kind === 'soft');
   }
 

@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { cadence, footAt, Person } from '../src/people';
+import { cadence, footAt } from '../src/gait';
+import { Person, strideRate } from '../src/people';
 import { BODY, BONE, BONES, GRIP, bodyShape, loadFigure, unpackFigure } from '../src/figure';
 import { POSES } from '../../src/game/work-look';
 
@@ -18,6 +19,17 @@ describe('the survivor', () => {
       }
       expect(down).toBeGreaterThan(30);
     }
+  });
+  it('carries itself like the people it was recorded from: no jolts in the hips, and elbows that drive back behind you', () => {
+    const p = new Person('you'), dt = 1 / 60, at = new THREE.Vector3(), bones = (p.root.children[0] as THREE.SkinnedMesh).skeleton.bones;
+    for (const v of [1.4, 2.4, 3.5, 6.4]) {
+      const hips: number[] = [], elbows: number[] = []; let stride = 0;
+      for (let i = 0; i < 240; i++) { p.update(dt, i * 1000 * dt, { stride: stride += strideRate(v) * dt, speed: v }); if (i < 120) continue; p.root.updateMatrixWorld(true); hips.push(bones[BONE.pelvis].getWorldPosition(at).y); const shoulder = bones[BONE.upperL].getWorldPosition(at).z; elbows.push(bones[BONE.foreL].getWorldPosition(at).z - shoulder); }
+      expect(Math.max(...hips) - Math.min(...hips), `${v} m/s: bob`).toBeLessThan(0.07); expect(Math.max(...hips) - Math.min(...hips)).toBeGreaterThan(0.02);
+      expect(Math.max(...hips.slice(2).map((y, i) => Math.abs(y - 2 * hips[i + 1] + hips[i]))) / dt / dt, `${v} m/s: a jolt`).toBeLessThan(110);
+      expect(Math.max(...elbows), `${v} m/s: elbow behind`).toBeGreaterThan(0.08); expect(Math.min(...elbows)).toBeLessThan(0.02);
+    }
+    p.dispose();
   });
   it('#156: wears a plain body till the sculpted one comes, then changes into it where it stands', async () => {
     const p = new Person('you'), body = p.root.children[0] as THREE.SkinnedMesh, plain = body.geometry, bone = plain.getAttribute('skinIndex');
