@@ -9,6 +9,8 @@ import camp from './art/camp.webp';
 import campN from './art/camp_n.webp';
 import face from './art/face.webp';
 import faceN from './art/face_n.webp';
+import needsA from './art/face_needs_a.webp';
+import needsB from './art/face_needs_b.webp';
 import feather from './art/feather.webp';
 import flora from './art/flora.webp';
 import floraN from './art/flora_n.webp';
@@ -28,8 +30,8 @@ export type AnimalModel = typeof ANIMALS[number];
 export type Model = 'survivor' | 'spruce' | 'camp' | 'flora' | 'wild' | AnimalModel;
 /** `runs`: how many numbers of the triangle list are for near, middling and far. */
 export interface Part { name: string; at: number; corners: number; runs: number[] }
-interface Head { bones: string[]; groups: { name: string; corners: number; size: number; uv: [number, number]; bright: number; tone: boolean; bones: boolean; parts: Part[] }[] }
-export interface Group { name: string; corners: number; attributes: Record<string, THREE.BufferAttribute>; parts: (Part & { index: Uint16Array[] })[] }
+interface Head { bones: string[]; groups: { name: string; corners: number; size: number; uv: [number, number]; bright: number; tone: boolean; bones: boolean; parts: Part[]; stains?: number; morphs?: { name: string; corners: number; size: number }[]; turns?: boolean }[] }
+export interface Group { name: string; corners: number; attributes: Record<string, THREE.BufferAttribute>; /** The shapes it can pull (a jaw dropped, a lid shut): how far each corner goes, and how its direction turns. */ morphs?: { position: THREE.BufferAttribute[]; normal?: THREE.BufferAttribute[] }; parts: (Part & { index: Uint16Array[] })[] }
 export interface Shape { bones: string[]; groups: Map<string, Group> }
 
 /** Reads a packed file (its layout is at the top of models.mjs). */
@@ -44,8 +46,14 @@ export function unpackModel(b: Uint8Array): Shape {
     a.normal = new THREE.BufferAttribute(new Int8Array(take(c * 3).buffer), 3, true);
     if (g.bright) a.color = new THREE.BufferAttribute(Float32Array.from(take(c * 3), (v) => (v / 255) ** 2 * g.bright), 3);
     if (g.tone) a.aTone = new THREE.BufferAttribute(take(c * 3), 3, true);
+    for (let k = 0; k < (g.stains ?? 0); k++) a[`aStain${'AB'[k]}`] = new THREE.BufferAttribute(take(c * 3), 3, true);
     if (g.bones) { a.skinIndex = new THREE.BufferAttribute(take(c * 4), 4); a.skinWeight = new THREE.BufferAttribute(take(c * 4), 4, true); }
-    groups.set(g.name, { name: g.name, corners: c, attributes: a, parts: g.parts.map((p) => ({ ...p, index: p.runs.map((k) => new Uint16Array(take(k * 2).buffer)) })) });
+    const parts = g.parts.map((p) => ({ ...p, index: p.runs.map((k) => new Uint16Array(take(k * 2).buffer)) })), morphs = g.morphs && { position: [] as THREE.BufferAttribute[], ...(g.turns ? { normal: [] as THREE.BufferAttribute[] } : {}) };
+    for (const m of g.morphs ?? []) {
+      const who = new Uint16Array(take(m.corners * 2).buffer), spread = (from: Int16Array | Int8Array, k: number) => { const out = new Float32Array(c * 3); for (let i = 0; i < who.length; i++) for (let q = 0; q < 3; q++) out[who[i] * 3 + q] = from[i * 3 + q] * k; const t = new THREE.BufferAttribute(out, 3); t.name = m.name; return t; };
+      morphs!.position.push(spread(new Int16Array(take(m.corners * 6).buffer), m.size / 32767)); if (g.turns) morphs!.normal!.push(spread(new Int8Array(take(m.corners * 3).buffer), 2 / 127));
+    }
+    groups.set(g.name, { name: g.name, corners: c, attributes: a, parts, morphs });
   }
   return { bones: head.bones, groups };
 }
@@ -53,14 +61,14 @@ export function unpackModel(b: Uint8Array): Shape {
 const BINS = import.meta.glob<string>('./art/*.bin', { eager: true, query: '?url', import: 'default' }), SKINS = import.meta.glob<string>('./art/{moose,bear,deer,wolf,fox,hare,otter,owl,grouse,jay,loon,moosecut,moosebare,deercut,deerbare}{,_n}.webp', { eager: true, import: 'default' });
 const FEATHERED = new Set<AnimalModel>(['owl', 'grouse', 'jay', 'loon']);
 const skins = (n: AnimalModel): Record<string, string> => ({ [n]: SKINS[`./art/${n}.webp`], [`${n}_n`]: SKINS[`./art/${n}_n.webp`], ...(FEATHERED.has(n) ? { feather } : { tuft }) });
-const PICTURES: Record<Model, Record<string, string>> = { survivor: { survivor, survivor_n: survivorN, face, face_n: faceN, beard, tuft }, spruce: { needles, needles_n: needlesN, needles_s: needlesS }, flora: { flora, flora_n: floraN }, wild: { wild, wild_n: wildN }, camp: { camp, camp_n: campN }, ...Object.fromEntries(ANIMALS.map((n) => [n, skins(n)])) as Record<AnimalModel, Record<string, string>> };
-export type Picture = 'survivor' | 'survivor_n' | 'face' | 'face_n' | 'beard' | 'tuft' | 'feather' | 'needles' | 'needles_n' | 'needles_s' | 'flora' | 'flora_n' | 'wild' | 'wild_n' | 'camp' | 'camp_n' | AnimalModel | `${AnimalModel}_n`;
+const PICTURES: Record<Model, Record<string, string>> = { survivor: { survivor, survivor_n: survivorN, face, face_n: faceN, needs_a: needsA, needs_b: needsB, beard, tuft }, spruce: { needles, needles_n: needlesN, needles_s: needlesS }, flora: { flora, flora_n: floraN }, wild: { wild, wild_n: wildN }, camp: { camp, camp_n: campN }, ...Object.fromEntries(ANIMALS.map((n) => [n, skins(n)])) as Record<AnimalModel, Record<string, string>> };
+export type Picture = 'survivor' | 'survivor_n' | 'face' | 'face_n' | 'needs_a' | 'needs_b' | 'beard' | 'tuft' | 'feather' | 'needles' | 'needles_n' | 'needles_s' | 'flora' | 'flora_n' | 'wild' | 'wild_n' | 'camp' | 'camp_n' | AnimalModel | `${AnimalModel}_n`;
 const shapes = new Map<Model, Shape>(), pictures = new Map<Picture, THREE.Texture>(), made = new Set<THREE.BufferGeometry>(), coming = new Map<Model, Promise<void>>();
 
 async function look(name: Picture, url: string) {
   if (pictures.has(name)) return;
   const im = new Image(); im.src = url; await im.decode();
-  const t = new THREE.Texture(im); t.flipY = false; t.anisotropy = name === 'needles_s' ? 1 : 4; t.colorSpace = name.endsWith('_n') || name === 'needles_s' ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.needsUpdate = true;
+  const t = new THREE.Texture(im); t.flipY = false; t.anisotropy = name === 'needles_s' ? 1 : 4; t.colorSpace = name.endsWith('_n') || name === 'needles_s' || name.startsWith('needs_') ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.needsUpdate = true;
   pictures.set(name, t);
 }
 /** Fetches a model and its pictures, once; it's there when all of it is. Never rejects: a later call tries again. */
@@ -93,6 +101,7 @@ export const picture = (name: Picture) => pictures.get(name)!;
 export function groupShape(g: Group, parts?: string[]): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry(), list = g.parts.filter((p) => !parts || parts.includes(p.name)), steps = Math.max(...list.map((p) => p.index.length)), runs: [number, number][] = [];
   for (const [n, a] of Object.entries(g.attributes)) geo.setAttribute(n, a);
+  if (g.morphs) { geo.morphAttributes.position = g.morphs.position; if (g.morphs.normal) geo.morphAttributes.normal = g.morphs.normal; geo.morphTargetsRelative = true; }
   const ix = new Uint16Array(list.reduce((a, p) => a + p.index.reduce((s, i) => s + i.length, 0), 0));
   let at = 0;
   for (let k = 0; k < steps; k++) { const from = at; for (const p of list) if (p.index[k]) { ix.set(p.index[k], at); at += p.index[k].length; } runs.push([from, at - from]); }

@@ -6,9 +6,10 @@
 import * as THREE from 'three';
 import type { BodyLook, BodyMotion } from '../../src/game/body';
 import { POSE_FRAMES, type Pose } from '../../src/game/work-look';
-import { BONE, BONES, GRIP, HAND, bowSaw, makeBody, toolShape, wearBody, type Body } from './figure';
+import { BONE, BONES, GRIP, HAND, bowSaw, makeBody, pull, toolShape, wearBody, type Body } from './figure';
 import type { Patch } from './contact';
 import { bodyAt, cadence, footAt, running } from './gait';
+import { FACE, POSE, SKIN, mixed, shown, stance, type Need, type Needs } from './needs';
 import { Build, STEEL, clamp, mix, patch } from './kit';
 
 type V = [number, number, number];
@@ -22,6 +23,8 @@ export interface PersonState {
   speed: number;
   work?: { pose: Pose; frameMs: number; ms: number; tool?: string } | null;
   look?: BodyLook; motion?: BodyMotion;
+  /** What you need, for the face, the skin and how you stand; `calm` leaves out the fidgeting (less motion asked for). */
+  needs?: Needs; calm?: boolean;
   radio?: boolean; lying?: boolean;
   /** How far in this one leans to look over whoever stands before it, 0..1 (a medic, #158). */
   tend?: number;
@@ -80,6 +83,8 @@ const LIMB = SIDES.map((s, i) => {
 const smooth = (t: number) => { const k = clamp(t); return k * k * (3 - 2 * k); };
 /** A tool's rise and fall over a beat, 0..1: it lands at `hit`, bites till `free`, and is lifted all the way round to the next blow. */
 const heave = (u: number, hit: number, free: number) => { const fall = 0.12, w = (u - free + 1) % 1, up = 1 - free + hit - fall; return w < up ? smooth(w / up) : w < up + fall ? 1 - ((w - up) / fall) ** 2 : 0; };
+/** Which feet a stance moves, so they're lifted there. */
+const STEPS = Object.fromEntries(Object.entries(POSE).map(([n, p]) => [n, SIDES.map((s) => ['fx', 'fz'].some((k) => k + s in p))])) as Record<Need, [boolean, boolean]>;
 const wave = (at: number, w: number, x: number) => Math.exp(-(((x - at) / w) ** 2));
 
 export class Person {
@@ -94,6 +99,8 @@ export class Person {
   private piece: THREE.Object3D | null = null;
   private kit = patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { key: 'tools', shine: { gloss: `0.12 + 0.7 * ${STEEL}`, metal: STEEL } }); // both sides: saw teeth
   private lie = 0;
+  /** Seconds you've stood with nothing in hand, how far into a yawn you are, the face and skin as they are now, and when you next blink. */
+  private still = 0; private telling = false; private yawn = 0; private face: Record<string, number> = {}; private skin: Record<string, number> = {}; private lids = { next: 0, at: -1e9 };
   /** How far into walking you are (0 standing, 1 in full stride), the speed shown, and what the body feels of it. */
   private go = 0; private ph = 0; private v = 0; private push = 0; private bank = 0; private yaw: number | null = null;
   private feet = [new V3(), new V3()]; private off = [0, 0]; private heel = [0, 0]; private load = { y: 0, v: 0, x: 0, vx: 0 };
@@ -159,16 +166,22 @@ export class Person {
         t.gR = t.gL = k; t.rx = 0.07 + a * 0.05; t.ry = 1.46 + b * 0.08; t.rz = -0.56; t.ru = -1; t.rv = 0.35; t.rw = -0.2; t.lx = -0.17; t.ly = 1.14 + a * 0.03; t.lz = -0.45; t.lu = 1; t.lv = 0.3; t.lw = -0.3;
       }
     }
+    this.still = moving || st.work || st.radio || st.lying || st.tend ? 0 : this.still + dt;
+    const act = st.needs && !moving && !st.work && !st.radio && !st.lying ? stance(st.needs, this.still) : null;
+    this.telling = !!st.needs && this.still > 1.2 && shown(st.needs).length > 0; this.yawn = 0;
+    if (!moving && !st.work && !st.lying && Math.abs(turned) > 0.35) { const w = Math.sin(now / 95) * 0.09; t.fyL += Math.max(0, w); t.fyR += Math.max(0, -w); } // steps round, rather than spins
+    if (act && act.need !== 'cold') this.act(t, act.need, act.k, act.t, st.calm ? 0 : 1);
     if (L) {
       if (L.hunch) {
         const h = L.hunch; t.lean += 0.08 * h; t.nod += 0.13 * h;
-        if (!moving) {
+        if (!moving && act && act.need !== 'cold') t.py -= 0.015 * h; // the hands are busy with something worse
+        else if (!moving) {
           // Fists together at the chest, blown on and rubbed; tighter the colder you are.
           const rub = Math.sin(now / 110) * 0.016 * smooth(Math.sin(now / 1700) * 3);
           t.gL = t.gR = 1; t.lx = -0.055; t.rx = 0.055; t.ly = 1.18 + h * 0.03 + rub; t.ry = 1.18 + h * 0.03 - rub; t.lz = t.rz = -0.27; t.lu = 0.35; t.lv = 1; t.lw = -0.45; t.ru = -0.35; t.rv = 1; t.rw = -0.45; t.kL = t.kR = 0; t.py -= 0.015 * h;
         } else { t.oL = t.oR = 0.05; t.eL += 0.55 * (1 - run); t.eR += 0.55 * (1 - run); }
       }
-      if (L.headDown) { t.nod += 0.4; t.lean += 0.1; t.sL *= 0.7; t.sR *= 0.7; }
+      if (L.headDown) { const d = act && (act.need === 'tired' || act.need === 'low') ? 1 - act.k : 1; t.nod += 0.4 * d; t.lean += 0.1 * d; t.sL *= 0.7; t.sR *= 0.7; }
     }
     t.nod += (st.dip ?? 0) * 6;
     if (st.radio && !st.work && !moving) { t.gR = 1; t.rx = 0.075; t.ry = 1.55; t.rz = -0.2; t.tx = t.rx; t.ty = t.ry; t.tz = t.rz; t.tu = 0.12; t.tv = 1; t.tw = 0.1; t.bu = -0.35; t.bv = 0.1; t.bw = 1; t.nod += 0.1; t.turn = -0.12; tool = 'radio'; held = [NaN, 0]; }
@@ -235,7 +248,47 @@ export class Person {
     for (const [n, o] of this.tools) o.visible = n === tool;
     this.lie += ((st.lying ? 1 : 0) - this.lie) * ez(5);
     this.solve(dt, now, st, tool, held, { v, run, limp, ph });
-    this.dress(dt, st);
+    this.dress(dt, st); this.show(dt, now, st);
+  }
+
+  /** Whether there's something to see in the face: you've stood a moment, and need something. */
+  get tells() { return this.telling; }
+
+  /** Acts out a need, standing: its pose, `k` of the way in, and what the body does with it, `t` seconds on (`m` 0: holds still). */
+  private act(j: Hold, need: Need, k: number, t: number, m: number) {
+    const P = POSE[need], T = j as Record<string, number>, R = REST as Record<string, number>, grip = smooth(k * 1.4), s = (hz: number) => Math.sin(t * hz * 6.283) * m, [stepL, stepR] = STEPS[need];
+    for (const [n, v] of Object.entries(P)) if (!/^[lr][xyzuvw]$|^g[LR]$/.test(n)) T[n] = mix(T[n], v + (T[n] - R[n]) * 0.35, k);
+    for (const [g, h] of [['gL', 'l'], ['gR', 'r']]) if (P[g]) { T[g] = grip; for (const a of 'xyzuvw') T[h + a] = P[h + a] ?? R[h + a]; }
+    j.turn = mix(j.turn, P.turn ?? 0, k * 0.7);
+    if (stepL) j.fyL += Math.sin(Math.PI * k) * 0.035; if (stepR) j.fyR += Math.sin(Math.PI * k) * 0.02;
+    switch (need) {
+      case 'hungry': { const a = t * 3.1; for (const h of ['l', 'r']) { T[h + 'x'] += Math.sin(a) * 0.018 * m; T[h + 'y'] += Math.cos(a) * 0.014 * m; } j.lean += wave(5, 0.8, t) * 0.12 * m; break; } // rubs its belly, and a cramp
+      case 'thirsty': j.nod -= (wave(2.4, 0.3, t) + wave(5.6, 0.3, t)) * 0.12 * m; j.ry += (wave(2.6, 0.3, t) + wave(5.8, 0.3, t)) * 0.02 * m; break; // dry swallows
+      case 'tired': { // a yawn behind the hand, and nodding off
+        const y = this.yawn = smooth((t - 1.6) / 0.9) * smooth((4.6 - t) / 0.8) * k; j.nod -= 0.42 * y; j.lean -= 0.16 * y; if (y > 0.01) Object.assign(j, { gR: smooth(y * 1.5), rx: 0.045, ry: 1.52, rz: -0.24, ru: 0.8, rv: 0.55, rw: 0 }); j.nod += smooth((t - 5.6) / 1.4) * smooth((7.5 - t) / 0.25) * 0.24 * m; break;
+      }
+      case 'low': j.turn += s(0.22) * 0.12 * k; j.py += wave(3, 0.7, t) * 0.012 * m; j.lean -= wave(3, 0.6, t) * 0.07 * m; break; // a sigh
+      case 'fedup': j.turn += s(0.5) * 0.2 * k * smooth(3.5 - t); j.fpR += Math.max(0, s(1.9)) * 0.22 * k; break; // shakes its head and drums a heel
+      case 'soaked': { const f = wave(1.6, 0.6, t) + wave(5.4, 0.6, t); j.eL += s(5) * 0.35 * f; j.eR -= s(5) * 0.35 * f; j.oL += s(5) * 0.12 * f; j.oR += s(5) * 0.12 * f; break; } // flicks the water off its hands
+      case 'hurt': j.lean += (wave(2, 0.25, t) + wave(5.5, 0.25, t)) * 0.12 * m; j.roll += s(0.4) * 0.03 * k; break;
+      case 'sick': j.lean += (wave(2.2, 0.35, t) + wave(3.1, 0.3, t) * 0.7 + wave(6.4, 0.35, t)) * 0.16 * m; break; // heaves
+      case 'blind': j.lx += s(0.3) * 0.13; j.ly += s(0.47) * 0.06; j.turn += s(0.3) * 0.12 * k; break; // feels about in front
+      case 'cheer': j.ry += Math.max(0, s(1.6)) * 0.09; j.py += Math.max(0, s(1.6)) * 0.012; break;
+    }
+  }
+
+  /** What the face shows: the needs, a yawn, and a blink every few seconds (slow and heavy when you're spent). */
+  private show(dt: number, now: number, st: PersonState) {
+    const n = st.needs, B = this.body.skin, F = this.face, S = this.skin;
+    if (!n) return;
+    const heavy = 1 + n.tired * 1.4, u = (now - this.lids.at) / (150 * heavy); if (now > this.lids.next) this.lids = { at: now, next: now + (2200 + Math.random() * 3600) / (1 + n.tired * 0.5) };
+    const want = mixed(FACE, n, { yawn: this.yawn }), k = 1 - Math.exp(-dt * 5), slow = 1 - Math.exp(-dt * 1.5), shut = st.lying ? 1 : u >= 0 && u < 1 ? Math.sin(Math.PI * u) : 0;
+    if (st.lying) for (const q of ['jawOpen', 'tongueOut', 'squint', 'grit', 'lookDown']) want[q] = 0;
+    want.thin = (st.look?.thin ?? 0) / 2; // as the weight goes, the same as everywhere else
+    for (const [q, v] of Object.entries(want)) F[q] = (F[q] ?? v) + (v - (F[q] ?? v)) * k;
+    pull(this.body, { ...F, lidL: Math.max(F.lidL, shut), lidR: Math.max(F.lidR, shut) });
+    for (const [q, v] of Object.entries(mixed(SKIN, n))) S[q] = (S[q] ?? v) + (v - (S[q] ?? v)) * slow;
+    B.a.value.set(S.tired, S.flush, S.dry); B.b.value.set(S.hollow, S.blue, S.bead); B.pale.value = S.pale; B.green.value = S.green; B.red.value = S.redeye; B.rag.value = n.bandage;
   }
 
   /** The shade under this one: a soft pool under the body, and a darker one under each foot while it's down (#168). */
