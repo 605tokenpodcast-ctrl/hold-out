@@ -1,7 +1,7 @@
-// Makes src/art/survivor.bin, moose.bin and spruce.bin from the models built in Blender (./blender/README.md), each part at three
+// Makes src/art/survivor.bin, spruce.bin and the animals' (moose, bear, deer, wolf) from the models built in Blender (./blender/README.md), each part at three
 // amounts of detail over the same corners. Needs the meshoptimizer package.
 //
-//   node art/models.mjs <folder with survivor.glb, moose.glb and spruce.glb, and what pictures.py puts there>
+//   node art/models.mjs <folder with survivor.glb, moose.glb and so on, and what pictures.py puts there> [names...]        (names: only those)
 //
 // A file: the length of its head (4 bytes), the head (JSON), then for each group its places (int16, in 1/32767 of `size`), pictures'
 // places (uint16), directions (int8), and if it has them colours (uint8, square root of 1/`bright`), the picture's colour there (uint8), joints and weights (uint8 x 4),
@@ -10,9 +10,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-const from = process.argv[2], { MeshoptSimplifier: M } = createRequire(process.cwd() + '/')('meshoptimizer');
+const [from, ...only] = process.argv.slice(2), { MeshoptSimplifier: M } = createRequire(process.cwd() + '/')('meshoptimizer');
 await M.ready;
 /** What goes in one mesh; `keep` is the share of triangles left at the two simpler steps, `card` how many corners each lock of hair has, `tone` the small picture its far colours come from. */
+const beast = (tone, hide, wet) => [{ name: 'hide', tone, keep: [0.45, 0.16], parts: hide }, ...wet.map((name) => ({ name, keep: [0.5, 0.2], parts: [name] })), { name: 'coat', keep: [0.42, 0.13], parts: [['coat', 4]] }];
 const PLAN = {
   survivor: [
     { name: 'cloth', tone: 'cloth', keep: [0.45, 0.18], parts: ['coat', 'trousers', 'hood', 'boot', 'sole', 'sock', 'laces', 'glove', 'hat', 'band', 'headlamp', 'lens', 'harness', 'buckles', 'pack', 'lid', 'packstraps', 'bedroll'] },
@@ -20,12 +21,14 @@ const PLAN = {
     { name: 'beard', keep: [0.55, 0.25], parts: [['beard', 6], ['tash', 6], ['locks', 6], ['brows', 4]] }, { name: 'fur', keep: [0.5, 0.22], parts: [['ruff', 4], ['pom', 4]] },
   ],
   moose: [{ name: 'hide', tone: 'moose', keep: [0.45, 0.16], parts: ['body', 'ear', 'hoof'] }, { name: 'antler', tone: 'moose', keep: [0.45, 0.16], parts: ['antler'] }, { name: 'eyes', keep: [0.5, 0.2], parts: ['eye'] }, { name: 'coat', keep: [0.42, 0.13], parts: [['coat', 4]] }],
+  bear: beast('bear', ['body', 'ear', 'claw'], ['eye', 'nose']), deer: beast('deer', ['body', 'ear', 'hoof'], ['eye']), wolf: beast('wolf', ['body', 'ear', 'claw'], ['eye', 'nose']),
   spruce: [{ name: 'boughs', parts: ['boughs', 'boughs_shade', 'boughs_low'] }, { name: 'trunk', parts: ['trunk', 'twigs', 'trunk_shade'] }],
 };
 const pad = (b) => Buffer.concat([b, Buffer.alloc((4 - b.length % 4) % 4)]), raw = (a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
 let seed = 5; const random = () => { seed = seed + 0x6d2b79f5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
 for (const [file, groups] of Object.entries(PLAN)) {
+  if (only.length && !only.includes(file)) continue;
   const b = readFileSync(`${from}/${file}.glb`), n = b.readUInt32LE(12), g = JSON.parse(b.subarray(20, 20 + n)), bin = b.subarray(28 + n);
   const get = (i) => { const a = g.accessors[i], v = g.bufferViews[a.bufferView], T = { 5121: Uint8Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }[a.componentType], k = a.count * { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[a.type], at = bin.byteOffset + (v.byteOffset ?? 0) + (a.byteOffset ?? 0), out = Float64Array.from(new T(bin.buffer.slice(at, at + k * T.BYTES_PER_ELEMENT))); out.wide = k / a.count; if (a.normalized) for (let q = 0; q < k; q++) out[q] /= T.BYTES_PER_ELEMENT === 1 ? 255 : 65535; return out; };
   const joints = g.skins?.[0].joints.map((j) => g.nodes[j].name) ?? [], head = { bones: joints, groups: [] }, blobs = [];
