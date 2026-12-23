@@ -1,6 +1,7 @@
 /**
  * The animals: the ones your camera spots (drawn while the sighting lasts, where critter-spots.ts puts
- * them), the jays and ravens that find your food, and the bear's shape at the edge of the firelight.
+ * them), the jays and ravens that find your food, the bear's shape at the edge of the firelight, and the
+ * wolves on the moose they pulled down.
  * Looks only: it reads the game and never changes it.
  */
 import * as THREE from 'three';
@@ -36,6 +37,11 @@ const ABOUT: Partial<Record<CritterKind, Doing[]>> = {
 };
 
 interface Animal { kind: CritterKind; m: Creature; x: number; y: number; hx: number; hy: number; dx: number; dy: number; phase: 'in' | 'idle' | 'out'; t: number; next: number; look: number; perch: number; yaw: number; head: number; v: number; probe: number; doing: Doing; tilt: number }
+interface Wolf { m: Creature; x: number; y: number; yaw: number; dx: number; dy: number; head: number; probe: number; v: number; late: number; next: number; up: boolean; tilt: number }
+/** Tiles off: how far you see the wolves from, how near you get before they slip away, and how near is too near for them to come. */
+const PACK = { far: 26, shy: 5.5, near: 8 }, STARE = 9, GONE = 7;
+/** The log's words when you walk in on them (country.ts). */
+const ROSE = 'Three wolves rose from the kill';
 interface Bird { m: Creature; x: number; y: number; h: number; tx: number; ty: number; fly: number; yaw: number; hop: number; next: number; gone: boolean; beat: number }
 
 export interface Around {
@@ -61,6 +67,7 @@ export class Animals {
   private jayWait = 0;
   private ravens: { m: Creature; r: number; a: number; beat: number }[] = [];
   private bear: { m: Creature; t: number; hold: number; from: number; x: number; y: number; flee: boolean } | null = null;
+  private pack: Wolf[] = []; private mood: 'feed' | 'stare' | 'go' = 'feed'; private moodFor = 0; private packDone = ''; private rose: unknown = null;
   private bearWaited = 0; private bearFor = -1; private bearDone = -1;
 
   constructor(private g: Game, private at: Around) {}
@@ -70,6 +77,7 @@ export class Animals {
     for (const a of [...this.list]) this.move(a, dt);
     this.camp(dt);
     this.shape(dt, dark, busy);
+    this.wolves(dt);
   }
   /** Where the live sightings stand, for a tap or a check. */
   seen() { return this.list.map((a) => ({ kind: a.kind, x: a.x, y: a.y, phase: a.phase })); }
@@ -77,6 +85,7 @@ export class Animals {
   /** The shade each one throws straight down (#168). */
   *footing(): Iterable<Patch> {
     for (const a of this.list) { const span = SPAN[a.kind]; if (!span) continue; const [long, wide] = span, p = a.m.root.position; yield { x: p.x, z: p.z, long, wide, turn: a.yaw, dark: 0.55 * a.m.look.show.value, up: p.y - this.at.floor(a.x, a.y) }; }
+    for (const w of this.pack) yield { x: w.x * S, z: w.y * S, long: 0.75, wide: 0.34, turn: w.yaw, dark: 0.55 * w.m.look.show.value, up: 0 };
     const b = this.bear;
     if (b) yield { x: b.m.root.position.x, z: b.m.root.position.z, long: 1.35, wide: 0.75, turn: b.m.root.rotation.y, dark: 0.6 * b.m.look.show.value };
   }
@@ -278,5 +287,63 @@ export class Animals {
     this.bear = { m, t: 0, hold: 2 + bearHold(s.seed, night), from: Math.hypot(x - s.x, y - s.y), x, y, flee: false };
     this.at.heard('huff', x, y, 0.8);
   }
-  dispose() { for (const a of this.list) a.m.dispose(); for (const b of this.jays) b.m.dispose(); for (const r of this.ravens) r.m.dispose(); this.bear?.m.dispose(); }
+
+  /**
+   * The wolves on the moose they pulled down: they feed till you come near and then slip off, once a day. When the rules have you
+   * walk in on them, they stand and stare, as the log says, before they go.
+   */
+  private wolves(dt: number) {
+    const g = this.g, s = g.s, k = s.wolfKill;
+    if (!k && !this.pack.length) return;
+    const last = s.log.slice(-4).find((e) => e.text.startsWith(ROSE)), rose = !!k && !!last && last !== this.rose && s.minute - last.minute < 90, off = k ? Math.hypot(k.x + 0.5 - s.x, k.y + 0.5 - s.y) : 0, key = k ? `${k.day}:${g.day}` : '';
+    if (rose && beastsReady() && !s.exit) { this.rose = last; this.gather(k!); this.mood = 'stare'; this.moodFor = 0; this.packDone = key; for (const w of this.pack) w.m.look.show.value = 1; }
+    else if (!this.pack.length) {
+      if (this.packDone === key || off > PACK.far || s.exit || !beastsReady()) return;
+      this.packDone = key;
+      if (off < PACK.near) return; // you're there already: they stay away
+      this.gather(k!); this.mood = 'feed'; this.moodFor = 0;
+    }
+    if (this.mood === 'feed' && off > PACK.far + 4) { this.scatter(); this.packDone = ''; return; }
+    this.moodFor += dt;
+    if (this.mood !== 'go' && (!k || (this.mood === 'feed' ? off < PACK.shy : this.moodFor > STARE))) { this.mood = 'go'; this.moodFor = 0; }
+    for (const w of this.pack) {
+      const look = facing(s.x - w.x, s.y - w.y), want = w.m.want, show = w.m.look.show, x0 = w.x, y0 = w.y;
+      if (this.mood === 'go' && this.moodFor > w.late) {
+        w.probe -= dt;
+        if (w.probe <= 0) { w.probe = 0.25; const l = Math.hypot(w.x - s.x, w.y - s.y) || 1, c = w.v < 0.3 ? 0.6 : 0.2; w.head = this.clearest(w.x, w.y, w.dx * (1 - c) + (w.x - s.x) / l * c, w.dy * (1 - c) + (w.y - s.y) / l * c, 3.2, [0, 0.3, -0.3, 0.6, -0.6, 1, -1, 1.5, -1.5]); }
+        const way = facing(Math.cos(w.head), Math.sin(w.head)), turn = Math.abs(turnTo(0, way - w.yaw, 1));
+        w.yaw = turnTo(w.yaw, way, Math.min(1, dt * 4)); w.v += (2.9 * (turn > 1 ? 0.25 : 1) - w.v) * Math.min(1, dt * 1.6);
+        w.dx = -Math.sin(w.yaw); w.dy = -Math.cos(w.yaw); w.x += w.dx * w.v * dt; w.y += w.dy * w.v * dt;
+        want.down = 0; want.yaw = 0; want.nod = 0; want.sway = 0; show.value = Math.min(show.value, clamp((GONE + w.late - this.moodFor) * 0.7));
+      } else {
+        // Heads down at the meat, each looking up in its own time; or all of them up, and on you.
+        w.next -= dt; if (w.next <= 0) { w.up = !w.up; w.next = w.up ? 1 + Math.random() * 1.6 : 3 + Math.random() * 4; }
+        const up = w.up || this.mood !== 'feed', to = turnTo(0, look - w.yaw, 1);
+        want.down = up ? (this.mood === 'feed' ? 0 : 0.12) : 1; want.yaw = up ? clamp(to, -1.4, 1.4) : 0; want.nod = 0; want.sway = up ? 0 : Math.sin(this.moodFor * 2.3 + w.late * 9) * 0.4;
+        if (this.mood !== 'feed' && Math.abs(to) > 0.9) w.yaw = turnTo(w.yaw, look, Math.min(1, dt * 1.5));
+        show.value = Math.min(1, show.value + dt * 1.5);
+      }
+      const l = 0.17, sy = Math.sin(w.yaw) * l, cy = Math.cos(w.yaw) * l, front = this.at.floor(w.x - sy, w.y - cy), back = this.at.floor(w.x + sy, w.y + cy);
+      w.tilt += (clamp(Math.atan2(front - back, l * 2 * S), -0.45, 0.45) - w.tilt) * Math.min(1, dt * 6);
+      w.m.root.position.set(w.x * S, Math.min(this.at.floor(w.x, w.y), (front + back) / 2) - 0.01, w.y * S); w.m.root.rotation.set(w.tilt, w.yaw, 0, 'YXZ');
+      w.m.update(dt, Math.hypot(w.x - x0, w.y - y0) * S);
+    }
+    if (this.mood === 'go' && this.moodFor > GONE + 1) this.scatter();
+  }
+  /** Puts three of them round the moose, as it lies (camp.ts): at its back, between its legs and at its rump, where there's room. */
+  private gather(k: { x: number; y: number }) {
+    this.scatter();
+    const g = this.g, turn = k.x * 1.7 + k.y + 0.4, along = [-Math.sin(turn), -Math.cos(turn)], back = [-Math.cos(turn), Math.sin(turn)];
+    for (const [a, b, i] of [[0.35, 1.6, 0], [-0.1, -1.35, 1], [-1.95, -0.25, 2]]) {
+      const x = k.x + 0.5 + (along[0] * a + back[0] * b) / S, y = k.y + 0.5 + (along[1] * a + back[1] * b) / S, tx = Math.floor(x), ty = Math.floor(y), dx = i === 2 ? along[0] : -back[0] * Math.sign(b), dy = i === 2 ? along[1] : -back[1] * Math.sign(b);
+      if (!g.inBounds(tx, ty) || isWet(g.world, tx, ty) || Math.hypot(x - g.s.x, y - g.s.y) < 0.8) continue;
+      const t = this.at.tree(tx, ty); if (t && Math.hypot(t.x - x * S, t.z - y * S) < 0.7) continue;
+      const m = new Creature('wolf'); m.look.show.value = 0; this.group.add(m.root);
+      this.pack.push({ m, x, y, yaw: facing(dx, dy), dx, dy, head: 0, probe: 0, v: 0, late: i * 0.35, next: 1 + i * 1.7, up: false, tilt: 0 });
+    }
+  }
+  private scatter() { for (const w of this.pack.splice(0)) w.m.dispose(); }
+  /** Where the wolves are and what they're about, for a check. */
+  wolfPack() { return { mood: this.mood, at: this.pack.map((w) => ({ x: w.x, y: w.y, show: w.m.look.show.value })) }; }
+  dispose() { for (const a of this.list) a.m.dispose(); for (const b of this.jays) b.m.dispose(); for (const r of this.ravens) r.m.dispose(); this.bear?.m.dispose(); for (const w of this.pack) w.m.dispose(); }
 }

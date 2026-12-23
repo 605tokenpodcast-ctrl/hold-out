@@ -10,7 +10,7 @@ import { U, clamp, patch } from './kit';
 import { DETAIL, JOINTED, groupShape, loadModel, model, picture, ranged, seat } from './models';
 import { packed } from './packed';
 
-export type Beast = CritterKind | 'bear' | 'deer' | 'jay' | 'raven' | 'grouse';
+export type Beast = CritterKind | 'bear' | 'deer' | 'wolf' | 'jay' | 'raven' | 'grouse';
 
 interface Head { name: Beast; corners: number; runs: [number, number, number]; size: number; hair: number; bones: [string, number, number, number, number, number, number, number][] }
 interface Shape { head: Head; body: THREE.BufferGeometry; folded: THREE.BufferGeometry | null; spread: THREE.BufferGeometry | null }
@@ -45,7 +45,7 @@ export function unpack(b: Uint8Array): Shape[] {
 
 /** Fetches the bodies (once they're in, never again). */
 export function loadBeasts(): Promise<void> {
-  return coming ??= Promise.all([packed(file), loadModel('moose')]).then(([b]) => { for (const s of unpack(b)) shapes.set(s.head.name, s); }).catch(() => { coming = null; }); // the next sighting tries again
+  return coming ??= Promise.all([packed(file), ...Object.keys(BUILT).map((k) => loadModel(k as Built))]).then(([b]) => { for (const s of unpack(b)) shapes.set(s.head.name, s); }).catch(() => { coming = null; }); // the next sighting tries again
 }
 export const beastsReady = () => shapes.size > 0;
 
@@ -54,13 +54,13 @@ export const FUR = { layers: 6 };
 const MOST = 6;
 
 /** Strands to the metre, and how white the coat is: the hares here have "already gone white" (SIGHTS), snow or none. */
-const COAT: Partial<Record<Beast, { fine: number; white?: number }>> = { moose: { fine: 120 }, deer: { fine: 190 }, bear: { fine: 125 }, fox: { fine: 260 }, hare: { fine: 340, white: 0.95 }, otter: { fine: 330 }, owl: { fine: 220 }, jay: { fine: 480 }, eagle: { fine: 260 }, raven: { fine: 400 }, grouse: { fine: 330 }, loon: { fine: 300 } };
+const COAT: Partial<Record<Beast, { fine: number; white?: number }>> = { moose: { fine: 120 }, deer: { fine: 190 }, bear: { fine: 125 }, wolf: { fine: 200 }, fox: { fine: 260 }, hare: { fine: 340, white: 0.95 }, otter: { fine: 330 }, owl: { fine: 220 }, jay: { fine: 480 }, eagle: { fine: 260 }, raven: { fine: 400 }, grouse: { fine: 330 }, loon: { fine: 300 } };
 
 /** One layer of strands: how far out it stands (0 skin, 1 the tips), and whether it's on the folded wings. */
 interface Shell { mesh: THREE.SkinnedMesh; layer: number; out: { value: number }; folded: boolean }
 interface Look { show: { value: number }; shine: { value: number }; white: { value: number } }
 function coat(kind: Beast, hair: number, w: Look, out?: { value: number }): THREE.MeshLambertMaterial {
-  const C = COAT[kind]!, bird = !['moose', 'deer', 'bear', 'fox', 'hare', 'otter'].includes(kind);
+  const C = COAT[kind]!, bird = !['moose', 'deer', 'bear', 'wolf', 'fox', 'hare', 'otter'].includes(kind);
   return patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: bird && !out ? THREE.DoubleSide : THREE.FrontSide }), {
     key: out ? 'beast-hair' : bird ? 'beast-bird' : 'beast', rim: out ? 0.35 : 0.7, uniforms: { uHair: { value: hair }, uLayer: out ?? { value: 0 }, uFine: { value: C.fine }, uShow: w.show, uShine: w.shine, uWhite: w.white },
     vpars: 'attribute vec3 aHair; attribute float aStuff; uniform float uHair, uLayer; varying vec3 vOP; varying vec3 vLie; varying float vStuff;',
@@ -90,19 +90,28 @@ function coat(kind: Beast, hair: number, w: Look, out?: { value: number }): THRE
   });
 }
 
-/** The moose built in Blender (models.ts): its hide, its eyes, and a coat of real locks in place of the thin layers. */
-const mooseShapes = new Map<string, THREE.BufferGeometry>();
-function mooseParts(bones: string[], bull: boolean): [string, THREE.BufferGeometry][] | null {
-  const s = model('moose');
+/**
+ * The ones built in Blender (models.ts): hide, eyes, and a coat of real locks in place of the thin layers. `wet`: what shines besides
+ * the eyes; `eye`: their colour; `lit`: what they throw back at the fire; `coat`: how far off (metres) the locks are still drawn.
+ */
+type Built = 'moose' | 'bear' | 'deer' | 'wolf';
+const BUILT: Record<Built, { eyes: string; wet?: string; eye: number; lit: string; coat: number }> = {
+  moose: { eyes: 'eyes', eye: 0x0a0705, lit: '0.09, 0.075, 0.05', coat: 60 }, bear: { eyes: 'eye', wet: 'nose', eye: 0x1b0f08, lit: '0.69, 0.36, 0.07', coat: 50 },
+  deer: { eyes: 'eye', eye: 0x0b0705, lit: '0.09, 0.08, 0.055', coat: 40 }, wolf: { eyes: 'eye', wet: 'nose', eye: 0x8a5a1e, lit: '0.5, 0.42, 0.15', coat: 40 },
+};
+const builtShapes = new Map<string, THREE.BufferGeometry>();
+function builtParts(kind: Beast, bones: string[], bull: boolean): [string, THREE.BufferGeometry][] | null {
+  const B = BUILT[kind as Built], s = B && model(kind as Built);
   if (!s) return null;
   if (s.bones.some((b, i) => b !== bones[i])) seat(s, bones);
-  return ['hide', 'coat', 'eyes', ...(bull ? ['antler'] : [])].map((n) => { let g = mooseShapes.get(n); if (!g) mooseShapes.set(n, g = groupShape(s.groups.get(n)!)); return [n, g]; });
+  return ['hide', 'coat', B.eyes, ...(B.wet ? [B.wet] : []), ...(bull && s.groups.has('antler') ? ['antler'] : [])].map((n) => { const key = `${kind} ${n}`; let g = builtShapes.get(key); if (!g) builtShapes.set(key, g = groupShape(s.groups.get(n)!)); return [n, g]; });
 }
-function mooseMat(part: string, w: Look, plain?: { value: number }): THREE.Material {
-  const show = { uniforms: { uShow: w.show, uShine: w.shine }, vmain: JOINTED, pars: 'uniform float uShow, uShine;', color: 'if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard;' };
-  if (part === 'eyes') return patch(new THREE.MeshLambertMaterial({ color: 0x0a0705 }), { ...show, key: 'moose-eyes', shine: { gloss: '0.95' }, glow: 'outgoingLight += vec3(0.09, 0.075, 0.05) * uShine;' });
+function builtMat(kind: Built, part: string, w: Look, plain?: { value: number }): THREE.Material {
+  const B = BUILT[kind], show = { uniforms: { uShow: w.show, uShine: w.shine }, vmain: JOINTED, pars: 'uniform float uShow, uShine;', color: 'if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard;' };
+  if (part === B.eyes) return patch(new THREE.MeshLambertMaterial({ color: B.eye }), { ...show, key: `${kind}-eyes`, shine: { gloss: '0.95' }, glow: `outgoingLight += vec3(${B.lit}) * uShine;` });
+  if (part === B.wet) return patch(new THREE.MeshLambertMaterial({ color: 0x0c0909 }), { ...show, key: 'beast-nose', shine: { gloss: '0.7' } });
   if (part === 'coat') return patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('tuft'), side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), { ...show, key: 'moose-coat', soft: true, rim: 0.45 });
-  return patch(new THREE.MeshLambertMaterial({ map: picture('moose'), normalMap: picture('moose_n') }), { ...show, plain, key: 'moose', rim: 0.7, shine: { wet: 0.4 } });
+  return patch(new THREE.MeshLambertMaterial({ map: picture(kind), normalMap: picture(`${kind}_n`) }), { ...show, plain, key: 'moose', rim: 0.7, shine: { wet: 0.4 } });
 }
 
 interface Leg { bones: THREE.Bone[]; hind: boolean; side: number; p: [number, number][]; len: number[]; ang: number[]; bend: number }
@@ -110,12 +119,12 @@ interface Leg { bones: THREE.Bone[]; hind: boolean; side: number; p: [number, nu
 interface Gait { f0: number; f1: number; trot: number; run: number; lift: number; flex: number; /** A hare: both hind feet together, flat on the ground from toe to heel. */ bound?: boolean }
 const GAIT: Partial<Record<Beast, Gait>> = {
   moose: { f0: 0.5, f1: 0.2, trot: 2.4, run: 9, lift: 0.2, flex: 0.05 }, deer: { f0: 0.7, f1: 0.24, trot: 2, run: 5, lift: 0.13, flex: 0.14 }, bear: { f0: 0.5, f1: 0.3, trot: 3, run: 4.5, lift: 0.09, flex: 0.12 },
-  fox: { f0: 1.1, f1: 0.42, trot: 1.2, run: 4.6, lift: 0.055, flex: 0.2 }, hare: { f0: 1.5, f1: 0.24, trot: 0.2, run: 0.4, lift: 0.045, flex: 0.3, bound: true }, otter: { f0: 1.3, f1: 0.7, trot: 0.9, run: 2, lift: 0.03, flex: 0.26 },
+  wolf: { f0: 0.9, f1: 0.34, trot: 1.5, run: 5.5, lift: 0.075, flex: 0.17 }, fox: { f0: 1.1, f1: 0.42, trot: 1.2, run: 4.6, lift: 0.055, flex: 0.2 }, hare: { f0: 1.5, f1: 0.24, trot: 0.2, run: 0.4, lift: 0.045, flex: 0.3, bound: true }, otter: { f0: 1.3, f1: 0.7, trot: 0.9, run: 2, lift: 0.03, flex: 0.26 },
 };
 /** When each foot lands in the stride (hind left, hind right, fore left, fore right), and the share of it on the ground. */
 const WALK = [0, 0.5, 0.25, 0.75], TROT = [0, 0.5, 0.5, 1], RUN = [0, 0.13, 0.52, 0.66], BOUND = [0, 0.04, 0.5, 0.62];
 /** How far the head hangs from the way it was sculpted. */
-const HANG: Partial<Record<Beast, number>> = { moose: -0.32, deer: -0.3, fox: -0.12, bear: -0.18 };
+const HANG: Partial<Record<Beast, number>> = { moose: -0.32, deer: -0.3, fox: -0.12, wolf: -0.12, bear: -0.18 };
 const angle = (y: number, z: number) => Math.atan2(z, y);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -133,9 +142,9 @@ export class Creature {
 
   /** `cow`: a moose without antlers, as the ones you spot are; a kill is a bull. */
   constructor(readonly kind: Beast, cow = false) {
-    const s = shapes.get(kind)!, H = s.head, plain = { value: 0 }, made = kind === 'moose' ? mooseParts(H.bones.map((b) => b[0]), !cow) : null;
+    const s = shapes.get(kind)!, H = s.head, plain = { value: 0 }, made = builtParts(kind, H.bones.map((b) => b[0]), !cow);
     this.list = H.bones.map(([name]) => { const o = new THREE.Bone(); o.name = name; return this.bones[name] = o; });
-    const at = H.bones.map(([, , x, y, z]) => new THREE.Vector3(x, y, z)), skin = made ? mooseMat('hide', this.look, plain) : coat(kind, H.hair, this.look), body = new THREE.SkinnedMesh(made ? made[0][1] : s.body, skin);
+    const at = H.bones.map(([, , x, y, z]) => new THREE.Vector3(x, y, z)), skin = made ? builtMat(kind as Built, 'hide', this.look, plain) : coat(kind, H.hair, this.look), body = new THREE.SkinnedMesh(made ? made[0][1] : s.body, skin);
     H.bones.forEach(([, p], i) => { if (p < 0) { this.list[i].position.copy(at[i]); body.add(this.list[i]); } else { this.list[i].position.copy(at[i]).sub(at[p]); this.list[p].add(this.list[i]); } });
     this.rest = this.list[0].position.y;
     body.updateMatrixWorld(true);
@@ -147,7 +156,7 @@ export class Creature {
       // Half as detailed from where you'd watch one, less again further off, and never more than the pace allows.
       const far = () => { const d = U.eye.value.distanceTo(this.root.position); return Math.max(DETAIL.least, d < 9 ? 0 : d < 26 ? 1 : 2); };
       ranged(body, far, 9, plain);
-      for (const [part, g] of made.slice(1)) { const m = part === 'antler' ? skin : mooseMat(part, this.look), o = ranged(more(g, m), far, 9, part === 'antler' ? plain : undefined); if (m !== skin) this.mats.push(m); o.receiveShadow = true; o.castShadow = part === 'antler'; if (part === 'coat') this.locks = o; }
+      for (const [part, g] of made.slice(1)) { const m = part === 'antler' ? skin : builtMat(kind as Built, part, this.look), o = ranged(more(g, m), far, 9, part === 'antler' ? plain : undefined); if (m !== skin) this.mats.push(m); o.receiveShadow = true; o.castShadow = part === 'antler'; if (part === 'coat') this.locks = o; }
     } else if (s.folded && !cow) { this.folded = more(s.folded, skin); this.folded.castShadow = this.folded.receiveShadow = true; }
     if (s.spread) { this.wings = more(s.spread, skin); this.wings.castShadow = true; }
     // All the layers are made, and `fur` picks how many to draw, so a coat can thin and thicken while the animal's out.
@@ -169,7 +178,7 @@ export class Creature {
   /** Draws as many layers of its coat as the pace allows, spread over the same depth; none from far off, and none on folded wings while they're out. */
   fur() {
     const near = U.eye.value.distanceTo(this.root.position) < 26, n = Math.min(FUR.layers, MOST);
-    if (this.locks) this.locks.visible = FUR.layers > 0 && U.eye.value.distanceTo(this.root.position) < 60;
+    if (this.locks) this.locks.visible = FUR.layers > 0 && U.eye.value.distanceTo(this.root.position) < BUILT[this.kind as Built].coat;
     for (const h of this.hair) { h.mesh.visible = near && h.layer <= n && (!h.folded || !!this.folded?.visible); h.out.value = h.layer / (n + 0.4); }
   }
 
@@ -188,7 +197,7 @@ export class Creature {
       // Ears turn one at a time, a quick flick and back; the tail swings, or streams when it runs.
       const f = this.flick;
       for (const i of [0, 1]) { f[i + 2] -= dt; if (f[i + 2] < 0) { f[i] = 1; f[i + 2] = 1.2 + Math.random() * 4; } f[i] = Math.max(0, f[i] - dt * 3.4); const e = B[i ? 'earR' : 'earL'], a = Math.sin(f[i] * Math.PI) * 0.6; e.rotation.set(-0.35 * clamp(this.speed / 6), (i ? 1 : -1) * a, 0); }
-      for (let i = 0; B[`tail${i}`]; i++) B[`tail${i}`].rotation.set(clamp(this.speed / 5) * (i ? 0.02 : -0.32) * (this.kind === 'fox' ? 1 : 0.3) + (this.kind === 'fox' && i ? 0.05 : 0), Math.sin(this.t * 1.6 - i * 0.7) * 0.14 + n.sway * 0.1, 0);
+      for (let i = 0; B[`tail${i}`]; i++) B[`tail${i}`].rotation.set(clamp(this.speed / 5) * (i ? 0.02 : -0.32) * (this.kind === 'fox' ? 1 : this.kind === 'wolf' ? 0.7 : 0.3) + (this.kind === 'fox' && i ? 0.05 : 0), Math.sin(this.t * 1.6 - i * 0.7) * 0.14 + n.sway * 0.1, 0);
     } else if (B.head) B.head.rotation.set(n.nod, n.yaw, n.sway * 0.3);
   }
 

@@ -9,7 +9,7 @@ import { unpackScans } from '../src/scans';
 import { unpackLods } from '../src/lods';
 
 const file = (name: string) => new Uint8Array(readFileSync(new URL(`../src/art/${name}`, import.meta.url)));
-const KINDS: Beast[] = [...Object.keys(HABITAT) as Beast[], 'bear', 'deer', 'jay', 'raven', 'grouse'];
+const KINDS: Beast[] = [...Object.keys(HABITAT) as Beast[], 'bear', 'deer', 'wolf', 'jay', 'raven', 'grouse'];
 
 describe('the animals', () => {
   it('has a body for every animal, with every corner and bone in place', () => {

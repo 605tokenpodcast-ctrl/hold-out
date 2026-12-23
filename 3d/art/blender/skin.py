@@ -16,21 +16,21 @@ def bind(ob, rig, names, W, J):
     md = ob.modifiers.new('rig', 'ARMATURE'); md.object = rig; ob.parent = rig
 def tris_of(ob):
     me = ob.data; me.calc_loop_triangles(); V = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V); F = np.empty(len(me.loop_triangles) * 3, np.int32); me.loop_triangles.foreach_get('vertices', F); return V.reshape(-1, 3).astype(float), F.reshape(-1, 3)
-def reduce(ob, tris, keep=None):
-    """`keep`: how much finer than the rest to leave it, per corner (0..1)."""
+def reduce(ob, tris, keep=None, pull=1.2):
+    """`keep`: how much finer than the rest to leave it, per corner (0..1; at 1 it isn't cut at all). `pull`: how hard that counts: at 1.2 the rest is left with next to nothing."""
     n = len(ob.data.polygons); md = ob.modifiers.new('d', 'DECIMATE'); md.ratio = min(1, tris / n); md.use_symmetry = False
     if keep is not None:
         vg = ob.vertex_groups.new(name='keep')
         for lv in range(11): vg.add(np.nonzero(np.round((1 - keep) * 10) == lv)[0].tolist(), lv / 10, 'REPLACE')
-        md.vertex_group = 'keep'; md.vertex_group_factor = 1.2
+        md.vertex_group = 'keep'; md.vertex_group_factor = pull
     bpy.context.view_layer.objects.active = ob; bpy.ops.object.modifier_apply(modifier='d')
     if keep is not None: ob.vertex_groups.clear()
 def unwrap(obs, angle=66, margin=0.003):
     bpy.ops.object.select_all(action='DESELECT')
     for o in obs: o.select_set(True)
     bpy.context.view_layer.objects.active = obs[0]; bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=np.radians(angle), island_margin=margin, area_weight=0.6, correct_aspect=True, scale_to_bounds=False); bpy.ops.object.mode_set(mode='OBJECT')
-def bake(pairs, name, px, out, passes=('EMIT', 'NORMAL'), extrude=0.02):
-    """pairs: (dense sculpt, light mesh, {pass: material of the sculpt}). One picture for them all."""
+def bake(pairs, name, px, out, passes=('EMIT', 'NORMAL'), extrude=0.02, margin=12):
+    """pairs: (dense sculpt, light mesh, {pass: material of the sculpt}). One picture for them all; `margin` (dots) must fit between islands, or one part's runs over another's."""
     s = bpy.context.scene; res = {}
     for o in s.objects: o.hide_render = True                       # only the pair being baked is loaded
     for ps in passes:
@@ -40,7 +40,7 @@ def bake(pairs, name, px, out, passes=('EMIT', 'NORMAL'), extrude=0.02):
             m = bpy.data.materials.new('t'); m.use_nodes = True; t = m.node_tree.nodes.new('ShaderNodeTexImage'); t.image = im; m.node_tree.nodes.active = t; lo.data.materials.clear(); lo.data.materials.append(m)
             hi.data.materials.clear(); hi.data.materials.append(mats[ps]); hi.hide_render = lo.hide_render = False
             bpy.ops.object.select_all(action='DESELECT'); hi.select_set(True); lo.select_set(True); bpy.context.view_layer.objects.active = lo; s.cycles.samples = 4 if ps == 'EMIT' else 4
-            bpy.ops.object.bake(type=ps, use_selected_to_active=True, cage_extrusion=ex, max_ray_distance=ex * 2.5, margin=12, use_clear=i == 0, normal_space='TANGENT'); hi.hide_render = lo.hide_render = True
+            bpy.ops.object.bake(type=ps, use_selected_to_active=True, cage_extrusion=ex, max_ray_distance=ex * 2.5, margin=margin, use_clear=i == 0, normal_space='TANGENT'); hi.hide_render = lo.hide_render = True
         im.filepath_raw = f'{out}_{ps}.png'; im.file_format = 'PNG'; im.save(); res[ps] = im
     for o in s.objects: o.hide_render = False
     return res
