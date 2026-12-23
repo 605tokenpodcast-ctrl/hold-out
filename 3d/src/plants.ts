@@ -46,6 +46,10 @@ function scar(r: number, half: number, h: number): THREE.BufferGeometry {
   return g;
 }
 
+const lam = (o: THREE.MeshLambertMaterialParameters, p: Omit<Patch, 'key'> & { key: string }) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), p);
+/** #139: with the screen's multisampling, a card's cut-out edge is smoothed by coverage instead of stair-stepping. */
+const card = { alphaTest: 0.42, side: THREE.DoubleSide, alphaToCoverage: true };
+
 export class Plants {
   readonly group = new THREE.Group();
   readonly spots = new Map<number, Spot>();
@@ -83,9 +87,6 @@ export class Plants {
   fine = 9;
 
   constructor(private g: Game, private land: Land, tex: Textures) {
-    const lam = (o: THREE.MeshLambertMaterialParameters, p: Omit<Patch, 'key'> & { key: string }) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), p);
-    // #139: with the screen's multisampling, a card's cut-out edge is smoothed by coverage instead of stair-stepping.
-    const card = { alphaTest: 0.42, side: THREE.DoubleSide, alphaToCoverage: true };
     this.mats = {
       bark: lam({ map: tex.bark }, { key: 'bark', sway: 0.0026, snow: true, cut: true, shine: { wet: 0.7, grain: 0.02 }, ...FOOT }),
       birch: lam({ map: tex.birch }, { key: 'birch', sway: 0.0034, cut: true, shine: { wet: 0.5 }, ...FOOT }),
@@ -107,9 +108,7 @@ export class Plants {
       blaze: lam({}, { key: 'blaze', cut: true }),
       rock: rockMat(tex, 'rock', true),
     };
-    // The spruce built in Blender: needles rendered from modelled boughs, with their own relief.
-if (model('spruce')) for (const [name, normalMap] of [['needles', picture('needles_n')], ['sprigs', null]] as const) // the further ones do without the relief
-      this.mats[name] = lam({ map: picture('needles'), normalMap, ...card, alphaTest: 0.4 }, { key: name, wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, color: `diffuseColor.rgb *= vec3(1.22, 1.14, 0.92);\n${BOUGH_SNOW}` });
+    if (model('spruce')) this.addNeedles();
     const wood = scanMat(tex, 'wood'), bits = scanMat(tex, 'bits', [18, 27]);
     if (wood && bits) { this.mats.scan = wood; this.mats.bits = bits; }
     this.make();
@@ -131,6 +130,23 @@ if (model('spruce')) for (const [name, normalMap] of [['needles', picture('needl
     }
     this.makeSmall();
     this.makeBeyond();
+  }
+
+  /** The spruce built in Blender: needles rendered from modelled boughs, with their own relief (the further ones do without it). */
+  private addNeedles() {
+    for (const [name, normalMap] of [['needles', picture('needles_n')], ['sprigs', null]] as const)
+      this.mats[name] = lam({ map: picture('needles'), normalMap, ...card, alphaTest: 0.4 }, { key: name, wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, color: `diffuseColor.rgb *= vec3(1.22, 1.14, 0.92);\n${BOUGH_SNOW}` });
+  }
+  /** A run on a slow connection starts with the spruce made in code. Once the Blender one is in, it takes its place (#184): the far cards stay, and their picture is taken again. */
+  private lateSpruce() {
+    if (this.mats.needles || !model('spruce')) return;
+    this.addNeedles();
+    for (let v = 0; v < 2; v++) {
+      const name = `spruce${v}`, old = this.kinds.get(name)!;
+      for (const m of old.meshes) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
+      this.built(name, 420, spruceShapes(v)); this.kinds.get(name)!.far = old.far;
+    }
+    this.baked = this.key = this.blazeKey = ''; // the Blender trunk is a little stouter, so blazes are cut again too
   }
 
   private makeBeyond() {
@@ -186,7 +202,7 @@ if (model('spruce')) for (const [name, normalMap] of [['needles', picture('needl
   }
 
   /** A kind of tree from shapes made ready: near ones whole, further ones (and all shadows) from its simpler run of triangles. */
-  private built(name: string, max: number, parts: [THREE.BufferGeometry, string][], far: { w: number; h: number; max: number }) {
+  private built(name: string, max: number, parts: [THREE.BufferGeometry, string][], far?: { w: number; h: number; max: number }) {
     this.kind(name, max, parts.map(([g, m]) => [{ geo: () => g } as unknown as Build, m]), far);
     this.kinds.get(name)!.low = parts.map(([g, m]) => ranged(this.inst(g, this.mats[m === 'needles' ? 'sprigs' : m], max, true), () => 1));
   }
@@ -308,6 +324,7 @@ if (model('spruce')) for (const [name, normalMap] of [['needles', picture('needl
 
   /** Bakes the far pictures again when the snow or frost on them has changed. */
   bake(renderer: THREE.WebGLRenderer) {
+    this.lateSpruce();
     const key = `${Math.round(U.snow.value * 10)}|${Math.round(U.rime.value * 5)}`;
     if (key === this.baked) return;
     this.baked = key;

@@ -24,7 +24,7 @@ People are one skinned shape, sculpted in code by `art/figure.py` into `src/art/
 speed on, and both hands follow whatever handle a pose holds out.
 
 The survivor, the moose and the spruce are built in Blender by script (`art/blender/README.md`), packed by `art/models.mjs` and
-loaded by `models.ts`; the shapes sculpted or put together in code are what's drawn if they don't arrive. They hang on the same
+loaded by `models.ts`; the shapes sculpted or put together in code are what's drawn until they arrive, or if they don't. They hang on the same
 joints, so nothing about movement changes. A medic wears the survivor's body dyed, with the sculpted hard hat and crosses. Each has
 three amounts of detail in one list of triangles (`ranged` picks as it's drawn; shadows take the simplest), and the last draws
 with a colour at each corner instead of its picture. `DETAIL.least` follows the pace steps.

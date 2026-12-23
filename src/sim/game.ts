@@ -817,8 +817,8 @@ export class Game {
     const log = this.s.inputs;
     // Nothing happens while the clock is frozen or once the run is over.
     if (this.depth === 0 && (this.s.exit || this.atLimit())) return undefined;
-    // An animal in front of you doesn't wait while you do something else.
-    if (this.depth === 0 && this.s.quarry && entry[0] !== 'z') this.s.quarry = null;
+    // An animal in front of you doesn't wait while you do something else: that lets it go, and the rest of the hunt with it (#183).
+    const turned = this.depth === 0 && !!this.s.quarry && entry[0] !== 'z';
     if (log && this.depth === 0) {
       const last = log[log.length - 1];
       // Standing still: fold repeated ticks into one.
@@ -826,7 +826,14 @@ export class Game {
       else log.push(entry);
     }
     this.depth++;
-    try { return fn(); } finally {
+    try {
+      if (turned) {
+        HUNTING.loose(this, null);
+        // Hours have gone by. You can still stand or step somewhere, but what you were about to do may not be there any more.
+        if (this.s.exit || this.atLimit() || (entry[0] !== 't' && entry[0] !== 'e')) return undefined;
+      }
+      return fn();
+    } finally {
       this.depth--;
       // Keep the saved dice in step with the live ones, so a reload rolls what a replay rolls.
       if (this.depth === 0) { this.s.rng = this.rng.state; this.onChange?.(); }

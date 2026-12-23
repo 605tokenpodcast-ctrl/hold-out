@@ -34,6 +34,9 @@ export function airNow(g: Game, minute = g.s.minute): Air {
   return { grey: mix(p.grey, q.grey, b.t), white: mix(p.white, q.white, b.t), see: mix(p.see, q.see, b.t), snow: mix(p.snow, q.snow, b.t), rain: mix(p.rain, q.rain, b.t), wind: mix(p.wind, q.wind, b.t) };
 }
 
+/** How sharply the far mountains stand out, 0..1: on clear and windy days, not under a grey sky or at night. */
+export const crispAt = (grey: number, dark: number) => clamp((0.88 - grey) / 0.5) * (1 - clamp(dark));
+
 /** How wet rain has left things, 0..1: soaked within the hour, dry some five hours after it stops, sooner in wind. Worked out from the clock, so it's the same after a reload. */
 export function dampNow(g: Game): number {
   const dry = 300 - 140 * airNow(g).wind; let wet = 0;
@@ -138,7 +141,7 @@ export class Sky {
   private du = {
     uTime: U.time, zen: { value: new THREE.Vector3() }, hor: { value: new THREE.Vector3() }, glow: { value: new THREE.Vector3() }, glowK: { value: 0 },
     sunDir: { value: new THREE.Vector3(0, -1, 0) }, sunK: { value: 0 }, moonDir: { value: new THREE.Vector3(0, -1, 0) }, moonAge: { value: 0 }, moonK: { value: 0 },
-    stars: { value: 0 }, aurora: { value: 0 }, cloud: { value: 0 }, cloudCol: { value: new THREE.Vector3() }, halo: { value: 0 }, wind: { value: 0 }, haze: U.glow, hazeK: U.glowK, hills: { value: 1 }, veil: { value: 0 }, mist: U.mist, eye: U.eye, milk: { value: new THREE.Matrix3() }, white: { value: 0 }, fog3: { value: null as THREE.Texture | null }, ridges: { value: null as THREE.Texture | null }, range: { value: null as THREE.Texture | null }, light: U.sun, lightCol: U.sunCol,
+    stars: { value: 0 }, aurora: { value: 0 }, cloud: { value: 0 }, cloudCol: { value: new THREE.Vector3() }, halo: { value: 0 }, wind: { value: 0 }, haze: U.glow, hazeK: U.glowK, hills: { value: 1 }, crisp: { value: 0 }, veil: { value: 0 }, mist: U.mist, eye: U.eye, milk: { value: new THREE.Matrix3() }, white: { value: 0 }, fog3: { value: null as THREE.Texture | null }, ridges: { value: null as THREE.Texture | null }, range: { value: null as THREE.Texture | null }, light: U.sun, lightCol: U.sunCol,
   };
   private auroraNow = 0;
   /** Snow blowing low along the ground, 0..1. */
@@ -152,7 +155,7 @@ export class Sky {
       side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: this.du,
       vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = (projectionMatrix * modelViewMatrix * vec4(position, 1.0)).xyww; }', // as far as can be, and drawn last: only where nothing stands before it
       fragmentShader: `
-        varying vec3 d; uniform float uTime, glowK, sunK, moonAge, moonK, stars, aurora, cloud, halo, wind, hazeK, hills, white, veil, mist;
+        varying vec3 d; uniform float uTime, glowK, sunK, moonAge, moonK, stars, aurora, cloud, halo, wind, hazeK, hills, crisp, white, veil, mist;
         uniform vec3 zen, hor, glow, sunDir, moonDir, cloudCol, haze, eye, light, lightCol; uniform mat3 milk;
         float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
@@ -210,14 +213,17 @@ export class Sky {
             float on = smoothstep(0.0012, -0.0012, v.y - tops.y);
             if (on > 0.0) {
               vec4 q = texture2D(range, vec2(at, max(v.y, 0.0) / ${TOP})); vec2 e = (q.rg - 0.5) * 2.0;
-              float lit = max(dot(vec3(e.x, sqrt(max(0.0, 1.0 - dot(e, e))), e.y), light), 0.0), high = q.b, off = q.a * q.a;
+              float lit = max(dot(vec3(e.x, sqrt(max(0.0, 1.0 - dot(e, e))), e.y), light), 0.0), high = q.b, off = q.a * q.a, steep = smoothstep(0.56, 0.74, length(e));
+              // In clear air (crisp) they stand out as landmarks: light from the side the sun is on rakes across them, and steep faces are bare, dark rock that sheds its snow.
+              vec2 aside = vec2(-dir.y, dir.x); float rake = dot(e, aside) * clamp(dot(light.xz, aside) * 2.5, -1.0, 1.0);
+              float sunny = mix(smoothstep(0.0, 0.75, lit), smoothstep(-0.4, 0.25, lit - 0.45 * light.y - 0.58 + 0.8 * rake), crisp);
               // Trees to 500 m or so, then bare rock; snow lies on the tops from the start and comes down as winter does.
-              vec3 hill = mix(vec3(0.36, 0.46, 0.46), vec3(0.60, 0.62, 0.64), smoothstep(0.26, 0.44, high));
-              float line = mix(0.70, 0.02, smoothstep(0.0, 0.55, white)), snow = smoothstep(line, line + 0.14, high + 0.10 * (0.5 - lit));
+              vec3 hill = mix(vec3(0.36, 0.46, 0.46), vec3(0.60, 0.62, 0.64), smoothstep(0.26, 0.44, high)) * mix(vec3(1.0), vec3(0.88, 0.90, 0.94) - 0.22 * steep, crisp);
+              float line = mix(0.70, 0.02, smoothstep(0.0, 0.55, white)), snow = smoothstep(line, line + 0.14, high + 0.10 * (0.5 - lit)) * (1.0 - 0.7 * crisp * steep);
               hill = mix(hill, vec3(0.98, 1.01, 1.04), snow * mix(0.62, 1.0, smoothstep(0.24, 0.42, high)));
               float bright = max(lightCol.r, max(lightCol.g, lightCol.b));
-              hill *= hor * mix(vec3(1.0), mix(vec3(0.66, 0.71, 0.80), 1.10 * mix(vec3(1.0), lightCol / max(bright, 0.001), 0.6), smoothstep(0.0, 0.75, lit)), min(1.0, bright * 1.6));
-              c = mix(c, mix(hill, hor, 1.0 - 0.80 * exp(-off * 1.5)), on * hills);
+              hill *= hor * mix(vec3(1.0), mix(mix(vec3(0.66, 0.71, 0.80), vec3(0.42, 0.51, 0.68), crisp), 1.10 * mix(vec3(1.0), lightCol / max(bright, 0.001), 0.6), sunny), min(1.0, bright * 1.6));
+              c = mix(c, mix(hill, hor, 1.0 - mix(0.80 * exp(-off * 1.5), 0.88 * exp(-off), crisp)), on * hills);
             }
             on = smoothstep(0.0016, -0.0016, v.y - tops.x);
             if (on > 0.0) {
@@ -292,7 +298,7 @@ export class Sky {
     du.glow.value.set(signs.duskCol[0] / 255, signs.duskCol[1] / 255 * 0.85, signs.duskCol[2] / 255 * 0.72);
     du.glowK.value = clamp(gold * 0.65 + twi * 1.0) * (1 - w.grey * 0.75) * clamp(signs.dusk, 0.3, 1.4);
     U.glow.value.copy(du.glow.value).lerp(new THREE.Vector3(1, 0.93, 0.8), 0.35); U.glowK.value = du.glowK.value * 0.75;
-    du.veil.value = 560 / (w.see * w.see) * (1 + 0.5 * wave) - 0.0155; du.hills.value = clamp((w.see - 45) / 90); du.white.value = U.snow.value;
+    du.veil.value = 560 / (w.see * w.see) * (1 + 0.5 * wave) - 0.0155; du.hills.value = clamp((w.see - 45) / 90); du.white.value = U.snow.value; du.crisp.value = crispAt(w.grey, dark);
     const sun = sunPos(day, hour);
     if (sun) { this.dirOf(sun.az, sun.elev, du.sunDir.value); du.sunK.value = (1 - w.grey * 0.93) * ease(0, 0.05, sun.elev); }
     else { const { rise } = sunTimes(day); this.dirOf(hour < rise || hour < 6 ? -1.35 : 1.35, -0.06, du.sunDir.value); du.sunK.value = 0; }

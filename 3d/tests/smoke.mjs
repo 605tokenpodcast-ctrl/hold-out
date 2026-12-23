@@ -69,9 +69,28 @@ async function play(v) {
     say(await until(p, () => document.querySelector('#sndbadge').classList.contains('hidden')), 'tapping it starts the sound and it goes');
     await p.context().close();
   };
+  /** #184: a spruce that comes in after the run has started takes the old one's place, near and far. (The wait for it is cut short here.) */
+  const slow = async () => {
+    const p = await (await browser.newContext(v)).newPage(), wrong = []; let release; const held = new Promise((r) => { release = r; });
+    p.on('pageerror', (e) => wrong.push(String(e.stack).slice(0, 400))); p.on('console', (m) => { if (m.type() === 'error') wrong.push(m.text().slice(0, 300)); });
+    await p.addInitScript(() => { const wait = window.setTimeout; window.setTimeout = (f, ms, ...a) => wait(f, ms === 12000 ? 3000 : ms, ...a); });
+    await p.route(/\/spruce-[^/]*\.bin$/, async (r) => { await held; await r.continue(); });
+    await p.goto(URL3 + '?local=1'); await press(p, '#new'); await press(p, '#kpreset'); await press(p, '#go');
+    await until(p, () => document.querySelector('#ok, #intro-next'), null, 30000); while (await p.$('#intro-next')) await press(p, '#intro-next'); await press(p, '#ok');
+    const look = () => p.evaluate(() => {
+      const w = window.holdout.scene, P = w?.plants, k = P?.kinds.get('spruce0'); if (!k || !P.baked) return null;
+      const g = window.holdout.game; if (!g.s.blazed?.length) { g.s.blazed = [g.world.objects.find((o) => o.type === 'spruce').id]; P.touch(); }
+      const near = [...k.meshes, ...k.low ?? []]; window.trees ??= near;
+      return { made: near.some((m) => m.material === P.mats.needles), mixed: window.trees !== near && window.trees.some((m) => near.includes(m)), gone: window.trees.every((m) => !m.parent), beyond: P.beyond.geometry === k.far.mesh.geometry && P.beyond.material.map === k.far.rt.texture, blaze: P.blazes.children[0]?.uuid };
+    });
+    let was = null; for (let i = 0; i < 200 && !was?.blaze; i++) { was = await look(); await p.waitForTimeout(100); }
+    release(); let now = null; for (let i = 0; i < 200 && !(now?.made && now.blaze && now.blaze !== was?.blaze); i++) { now = await look(); await p.waitForTimeout(100); }
+    say(was && !was.made && now?.made && now.gone && !now.mixed && now.beyond && now.blaze && now.blaze !== was.blaze, 'a spruce that loads late takes over in the run, far trees and blazes too (#184)', { was, now });
+    say(!wrong.length, 'with no page errors', wrong.slice(0, 3)); await p.context().close();
+  };
   await page.goto(URL3 + '?local=1');
   if (v.hasTouch) await page.touchscreen.tap(5, 5); else await page.mouse.click(5, 5); // a real one: the sound waits for it
-  if (touch) await badge();
+  if (touch) await badge(); else await slow();
   say(/3D/.test(await page.textContent('.title h1')), 'the title says 3D');
   await press(page, '#new'); await press(page, '#kpreset'); await press(page, '#go');
   await until(page, () => document.querySelector('#ok'));
@@ -325,15 +344,17 @@ async function play(v) {
   // #131: leaving a run mid-job: the job's end never lands on the run that's gone.
   const late = await page.evaluate(async () => {
     const ui = window.holdout, sc = ui.scene, r = ui.phaser.renderer, end = r.dispose; let ran = false, left = null;
+    // Which shapes stay behind, for when too many do.
+    const kept = new Map(); sc.scene.traverse((o) => { const q = o.geometry; if (!q || kept.has(q.uuid)) return; let n = ''; for (let p = o; p; p = p.parent) n = `${p.name || p.type}/${n}`; kept.set(q.uuid, `${n} ${q.type} ${q.attributes.position?.count}`); q.addEventListener('dispose', () => kept.delete(q.uuid)); });
     r.dispose = () => { left = { ...r.info.memory }; end.call(r); };
     sc.runAction({ id: 'wait', label: 'A test job', minutes: 30, disabled: false, run() { ran = true; } });
     window.clearInterval(ui.hudTimer); ui.phaser.destroy(true);
     await new Promise((r) => setTimeout(r, 1500));
-    return { ran, left };
+    return { ran, left, kept: [...kept.values()] };
   });
   say(!late.ran, "leaving a run in the middle of a job cancels the job's end (#131)");
   // Kept for the next run: the shapes everyone shares and the cloth's weave.
-  say(late.left?.textures <= 1 && late.left.geometries <= 4, 'a run that ends frees its pictures and shapes (#157)', late.left);
+  say(late.left?.textures <= 1 && late.left.geometries <= 4, 'a run that ends frees its pictures and shapes (#157)', late);
   say(['figure', 'scans', 'beasts', 'sounds'].every((n) => bins.has(n)), 'the shapes and sounds come as files of their own (#156)', [...bins]);
 
   // The save is this game's own, and opens again.

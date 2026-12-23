@@ -39,6 +39,7 @@ const GOLDEN: Record<number, string> = {
   26: 'f9bfc1a5', // #126: snare jobs check the snare and the bait again after a raid in the middle of them
   27: '4f82a714', // #145 blaze a tree, stack a cairn; #147 hauling back to camp takes longer the further it comes
   28: 'fb0db74a', // hands-on hunting: the 3D game's hunts log the shot you took; every hunt in the 2D game plays out as on v27 (its hash held before this bump)
+  29: '2ea312cc', // #183: turning from an animal to do something else costs the rest of the hunt (bots never do, so only the marker changed)
 };
 
 function fnv(text: string): string {

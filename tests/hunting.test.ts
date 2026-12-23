@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newGame, Game } from '../src/sim/game';
-import { verifySave } from '../src/sim/replay';
+import { replay, setupOf, verifySave } from '../src/sim/replay';
 import { Rng } from '../src/sim/rng';
 import { BUILD, NOTICE, course, fair, flight, frightens, sits, standAt, type Prey, type Quarry, type Shot } from '../src/sim/hunting';
 import { HANDS, byHand, lands, shootAs } from './marksman';
@@ -61,10 +61,26 @@ describe('hunting by hand', () => {
     for (const bad of [[1500, 101, 0, 0, -1], [1500, 20, 0, 0, -1], [-1, 100, 0, 0, -1], [1500, 100, 0.5, 0, -1], [1500, 100, 0, 0, 1600], [1500, 100, 0, 0], 'x', [NaN, 100, 0, 0, -1]]) expect(fair(bad)).toBe(false);
     const g = met(); expect(g.loose([1500, 20, 0, 0, -1] as Shot)).toBeUndefined(); expect(g.s.quarry).toBeTruthy();
   });
-  it('the animal is gone if you do anything else, and time only passes once it is over', () => {
-    const g = met(); const m = g.s.minute;
-    g.realTick(1, false);
-    expect(g.s.quarry).toBeNull(); expect(g.s.minute).toBe(m + 1);
+  it('doing anything else lets it go, and costs the rest of the hunt just the same (#183)', () => {
+    const others: ((g: Game) => void)[] = [(g) => g.realTick(1, false), (g) => g.enterTile(Math.floor(g.s.x), Math.floor(g.s.y)), (g) => g.drink(), (g) => g.eat('trailmix'), (g) => g.sleepAction().run(), (g) => huntOf(g).run(), (g) => g.stalk(huntOf(g))];
+    for (const [i, other] of others.entries()) {
+      const g = met(), left = met(), m = g.s.minute, rest = g.s.quarry!.rest;
+      left.loose(null); other(g);
+      expect(g.s.quarry, `input ${i}`).toBeNull(); expect(g.s.minute - m, `input ${i}`).toBeGreaterThanOrEqual(rest);
+      expect(g.s.minute - left.s.minute, `input ${i}`).toBe(i === 0 ? 1 : 0); expect(g.s.stats.gameCaught).toBe(0);
+      expect(verifySave(g.s), `input ${i}`).toMatchObject({ ok: true });
+    }
+  });
+  it('a log with another input put where the shot was no longer gets off cheaply', () => {
+    const g = met(), m = g.s.minute, rest = g.s.quarry!.rest, x = Math.floor(g.s.x), y = Math.floor(g.s.y);
+    const r = replay(setupOf(g.s), [...g.s.inputs!, ['t', 1, 0, x, y]]);
+    expect(r.failedAt).toBeNull(); expect(r.game.s.minute).toBeGreaterThanOrEqual(m + rest);
+  });
+  it('a game closed on an animal lets it go when it opens again, and still checks out', () => {
+    const g = met(), back = new Game(JSON.parse(JSON.stringify(g.s))), m = g.s.minute, rest = g.s.quarry!.rest;
+    expect(back.loose(null)).toBe('left'); expect(back.s.minute).toBeGreaterThanOrEqual(m + rest); expect(verifySave(back.s)).toMatchObject({ ok: true });
+  });
+  it('time only passes once it is over', () => {
     const b = met(), m1 = b.s.minute, rest = b.s.quarry!.rest;
     expect(b.loose(null)).toBe('left'); expect(b.s.minute).toBeGreaterThanOrEqual(m1 + rest); expect(b.s.stats.gameCaught).toBe(0);
   });

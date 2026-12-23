@@ -5,7 +5,7 @@ import { Matrix3, Vector3 } from 'three';
 import { generateWorld } from '../../src/sim/world';
 import { skyTurn, unpackStars } from '../src/night';
 import { pressureRidges, Relief } from '../src/land';
-import { AIR, lightsShow, mistAt } from '../src/sky';
+import { AIR, crispAt, lightsShow, mistAt } from '../src/sky';
 
 const stars = unpackStars(new Uint8Array(readFileSync(new URL('../src/art/stars.bin', import.meta.url))));
 const at = (ra: number, dec: number) => { const a = ra * Math.PI / 12, d = dec * Math.PI / 180; return new Vector3(Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d)); };
@@ -50,5 +50,13 @@ describe('the lake', () => {
     const g = { s: { seed: 5 }, season: 5 } as Parameters<typeof mistAt>[0], days = Array.from({ length: 14 }, (_, i) => mistAt(g, i + 1, 7, AIR.clear));
     expect(Math.max(...days)).toBeGreaterThan(0.02); expect(Math.min(...days)).toBeLessThan(0.01);
     for (let d = 1; d < 15; d++) { expect(mistAt(g, d, 14, AIR.clear)).toBe(0); expect(mistAt(g, d, 7, AIR.blizzard)).toBe(0); }
+  });
+});
+
+describe('the far mountains (#181)', () => {
+  it('stand out on clear and windy days only', () => {
+    for (const w of ['clear', 'wind'] as const) expect(crispAt(AIR[w].grey, 0), w).toBe(1);
+    for (const w of ['overcast', 'rain', 'snow', 'blizzard'] as const) expect(crispAt(AIR[w].grey, 0), w).toBe(0);
+    expect(crispAt(AIR.clear.grey, 1)).toBe(0);
   });
 });
