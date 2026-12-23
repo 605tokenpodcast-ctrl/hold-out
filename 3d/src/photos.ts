@@ -43,7 +43,7 @@ async function fetchOne(name: Photo) {
 /** Starts fetching (once); settles when every picture and shape is in, has failed, or has taken too long. Never rejects. */
 export function loadPhotos(): Promise<void> {
   return all ??= Promise.race([
-    Promise.all([loadFigure(), loadModel('survivor'), loadModel('spruce'), ...(Object.keys(FILES) as Photo[]).map(fetchOne), loadScans(), loadStars()]).then(() => undefined),
+    Promise.all([loadFigure(), loadModel('survivor'), loadModel('spruce'), loadModel('flora'), loadModel('wild'), ...(Object.keys(FILES) as Photo[]).map(fetchOne), loadScans(), loadStars()]).then(() => undefined),
     new Promise<void>((r) => { setTimeout(r, PATIENCE); }),
   ]).then(() => { done = true; });
 }

@@ -202,14 +202,14 @@ async function play(v) {
 
   // Tap a tree: walk to it, its menu opens, fell it. Only where the forest itself takes the tap, not the map or a button over it.
   const tapAt = (p) => (touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
-  const findTree = () => page.evaluate(() => {
+  const findTree = (tried = []) => page.evaluate((tried) => {
     const sc = window.holdout.scene, g = window.holdout.game, W = innerWidth, H = innerHeight, keep = sc.cam.yaw;
     for (let turn = 0; turn < 12; turn++) {
       sc.cam.yaw = keep + turn * Math.PI / 6; sc.cam.lookAt = performance.now() + 1e6; sc.draw(0);
       const out = [];
       for (const sp of sc.plants.spots.values()) {
         const o = sp.o, d = Math.hypot(o.x + 0.5 - g.s.x, o.y + 0.5 - g.s.y);
-        if (!/spruce|birch/.test(o.type) || g.amountOf(o) <= 0 || d < 2.5 || d > 14) continue;
+        if (tried.includes(o.id) || !/spruce|birch/.test(o.type) || g.amountOf(o) <= 0 || d < 2.5 || d > 14) continue;
         for (const up of [1.2, 0.6, 2.2]) {
           const p = sc.camera.position.clone().set(sp.x, sp.y + up, sp.z).project(sc.camera), x = (p.x + 1) / 2 * W, y = (1 - p.y) / 2 * H;
           if (p.z > 1 || x < 20 || x > W - 20 || y < 20 || y > H - 20 || document.elementFromPoint(x, y) !== sc.renderer.domElement) continue;
@@ -219,26 +219,28 @@ async function play(v) {
       out.sort((p, q) => p.d - q.d); if (out[0]) return out[0];
     }
     return null;
-  });
+  }, tried);
   const tree = await findTree();
   if (say(!!tree, 'a tree near by can be picked out')) {
     // The practice map is new each run: a walk that gets stuck on trunks on the way gives up (as it should),
-    // so a stuck walk taps again from where it stopped, up to three times.
-    let menu = null;
+    // and some trees can't be walked to at all (over a creek), so then it taps another tree from where it stopped, up to three in all.
+    let menu = null; const tries = [];
     for (let go = 0, t = tree; go < 3 && t && !menu; go++) {
       await tapAt(t);
       await page.waitForTimeout(300);
+      const goal = await page.evaluate(() => { const q = window.holdout.scene.goal; return q && { kind: q.kind, id: q.id, steps: q.path.length }; });
       const end = await until(page, () => {
         const p = document.querySelector('#panel');
         if (p && !p.classList.contains('hidden') && /tree/i.test(p.querySelector('h3')?.textContent ?? '')) return [...p.querySelectorAll('.mi .l')].map((l) => l.textContent);
         return !window.holdout.scene.goal && 'stopped';
       }, null, 30000);
       menu = Array.isArray(end) ? end : null;
+      tries.push({ id: t.id, far: +t.d.toFixed(1), goal, end: menu ? 'menu' : end });
       // The view settles a little between the aim and the tap, so in a thicket it can be the next tree that's tapped: from here on it's the one whose menu this is.
       if (menu) tree.id = await page.evaluate(() => window.holdout.focus?.id ?? -1);
-      if (!menu && end === 'stopped') { await page.evaluate(() => document.querySelector('#panel .px')?.click()); t = await findTree(); if (t) tree.id = t.id; }
+      if (!menu && end === 'stopped') { await page.evaluate(() => document.querySelector('#panel .px')?.click()); t = await findTree(tries.map((q) => q.id)); if (t) tree.id = t.id; }
     }
-    if (say(menu?.some((l) => /^Fell/.test(l)), 'tapping it walks you over and opens its menu', menu ?? await page.evaluate(() => ({ goal: window.holdout.scene.goal, log: document.querySelector('#log')?.textContent.slice(-150) })))) {
+    if (say(menu?.some((l) => /^Fell/.test(l)), 'tapping it walks you over and opens its menu', { menu, tries, log: await page.evaluate(() => document.querySelector('#log')?.textContent.slice(0, 200)) })) {
       await page.evaluate(() => [...document.querySelectorAll('#panel .mi')].find((m) => /^Fell/.test(m.querySelector('.l').textContent)).click());
       await page.waitForTimeout(700); await page.screenshot({ path: `${OUT}${v.name}-fell.png` });
       // If it ever fails again, say which trees did come down and how the one it watched stands.

@@ -1,12 +1,16 @@
-# The survivor, the animals, the spruce and the camp, built in Blender
+# The survivor, the animals, the trees, the undergrowth and the camp, built in Blender
 
-Scripts, no window needed: `pip install bpy` (5.3, Python 3.13) brings Blender itself. `all.sh` makes everything and then the
+Scripts, no window needed: `pip install bpy scipy scikit-image pillow` (5.3, Python 3.13) brings Blender itself. `all.sh` makes everything and then the
 game's own files; run it from anywhere.
 
 | Step | What it does |
 | --- | --- |
 | `tree.py` | models spruce boughs needle by needle and photographs them, colour and relief, for the boughs' cards |
 | `tree2.py` | the spruce: a trunk with roots and dead twigs, boughs of cards that sag, and its simpler versions |
+| `snowbough.py` | snow settled on those same boughs, twig by twig: how light it is and how deep, so it can build up in the game |
+| `flora.py` | the birch's sprays in leaf, thin and bare, bracken, grass, sedge, bushes, bulrushes, lingonberry, fireweed, moss and fallen leaves, modelled leaf by leaf and photographed for cards, sixteen to a picture |
+| `flora2.py` | what stands on that picture: the birch's trunk, limbs and sprays, the undergrowth, and a young spruce on the spruce's needles |
+| `wild_forms.py`, `wild.py` | loose stones, a moss cushion, mushrooms, a dead tree and a felled one's stump, sculpted and baked on to one picture |
 | `moose_form.py`, `moose1.py` | the moose's solids and a dense sculpt of them, painted |
 | `moose2.py` | the light moose: cut down, unwrapped, the sculpt baked on to it, hung on the game's joints, and its coat laid in locks |
 | `beast_forms.py`, `beast1.py`, `beast2.py` | the bear, the deer and the wolf the same way, one name at a time: `python beast1.py wolf; python beast2.py wolf`, then `pictures.py <tex> <glb> wolf` and `../models.mjs <glb> wolf` |
