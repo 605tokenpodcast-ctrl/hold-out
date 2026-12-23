@@ -1,0 +1,423 @@
+{
+ "about": "Every value is 0..1 need times the number here. face: shape keys (same names on every mesh that has them). skin: a = red/green/blue of face_needs_a (tired, flush, dry; 0.12 in blue = a split in the lip), b = face_needs_b (hollow, blue, beads); the rest are whole-surface tints. pose: changes to REST in 3d/src/people.ts at the middle of each movement.",
+ "needs": {
+  "well": "Doing well",
+  "cheer": "Good spirits",
+  "hungry": "Hungry",
+  "thirsty": "Thirsty",
+  "tired": "Worn out",
+  "low": "Low spirits",
+  "fedup": "Fed up",
+  "cold": "Freezing",
+  "soaked": "Soaked",
+  "hurt": "Hurt",
+  "sick": "Sick",
+  "blind": "Snow-blind"
+ },
+ "face": {
+  "gaunt": {
+   "hungry": 1.0,
+   "thirsty": 0.35,
+   "sick": 0.25
+  },
+  "thin": {
+   "hungry": 1.0
+  },
+  "browSad": {
+   "hungry": 0.55,
+   "thirsty": 0.55,
+   "low": 1.0,
+   "cold": 0.6,
+   "soaked": 0.4,
+   "hurt": 0.35,
+   "sick": 0.85
+  },
+  "browAngry": {
+   "fedup": 1.0,
+   "hurt": 0.6,
+   "blind": 0.6
+  },
+  "browUp": {
+   "cheer": 0.5,
+   "tired": 0.45,
+   "yawn": 0.4
+  },
+  "lidL": {
+   "hungry": 0.18,
+   "tired": 0.6,
+   "low": 0.3,
+   "hurt": 0.95,
+   "sick": 0.42,
+   "blind": 0.97,
+   "blink": 1.0,
+   "yawn": 0.4
+  },
+  "lidR": {
+   "hungry": 0.18,
+   "tired": 0.64,
+   "low": 0.3,
+   "hurt": 0.4,
+   "sick": 0.42,
+   "blind": 0.97,
+   "blink": 1.0,
+   "yawn": 0.4
+  },
+  "squint": {
+   "cheer": 0.4,
+   "thirsty": 0.35,
+   "fedup": 0.5,
+   "cold": 0.45,
+   "soaked": 0.35,
+   "hurt": 0.75,
+   "blind": 0.9
+  },
+  "lookDown": {
+   "tired": 0.35,
+   "low": 0.9,
+   "sick": 0.3
+  },
+  "lookUp": {},
+  "jawOpen": {
+   "cheer": 0.3,
+   "thirsty": 0.5,
+   "tired": 0.2,
+   "yawn": 0.95
+  },
+  "tongueOut": {
+   "thirsty": 0.85
+  },
+  "mouthSad": {
+   "hungry": 0.5,
+   "tired": 0.35,
+   "low": 1.0,
+   "fedup": 0.75,
+   "soaked": 0.5,
+   "sick": 0.6
+  },
+  "mouthSmile": {
+   "cheer": 1.0
+  },
+  "grit": {
+   "cheer": 0.35,
+   "cold": 0.95,
+   "hurt": 1.0,
+   "blind": 0.45
+  },
+  "cheeksFull": {
+   "sick": 0.8
+  },
+  "lidsWide": {}
+ },
+ "skin": {
+  "tired": {
+   "tired": 1.0,
+   "sick": 0.55,
+   "hungry": 0.35,
+   "low": 0.2,
+   "thirsty": 0.2
+  },
+  "flush": {
+   "cold": 1.0,
+   "fedup": 0.45,
+   "blind": 0.45,
+   "cheer": 0.25
+  },
+  "dry": {
+   "thirsty": 1.0
+  },
+  "hollow": {
+   "hungry": 1.0,
+   "thirsty": 0.45,
+   "tired": 0.25,
+   "sick": 0.35
+  },
+  "blue": {
+   "cold": 0.95,
+   "sick": 0.15
+  },
+  "bead": {
+   "sick": 1.0,
+   "hurt": 0.4,
+   "soaked": 0.9
+  },
+  "pale": {
+   "cold": 0.45,
+   "hungry": 0.35,
+   "hurt": 0.35,
+   "thirsty": 0.2,
+   "tired": 0.15
+  },
+  "green": {
+   "sick": 0.9
+  },
+  "frost": {
+   "cold": 0.85
+  },
+  "wet": {
+   "soaked": 1.0
+  },
+  "redeye": {
+   "blind": 1.0,
+   "tired": 0.6,
+   "sick": 0.4,
+   "thirsty": 0.25
+  },
+  "bandage": {
+   "hurt": 1.0
+  }
+ },
+ "pose": {
+  "well": {},
+  "cheer": {
+   "py": 0.959,
+   "lean": -0.05,
+   "twist": -0.12,
+   "roll": 0.05,
+   "nod": -0.1,
+   "gL": 1,
+   "lx": -0.225,
+   "ly": 1.0,
+   "lz": -0.06,
+   "lu": 0.1,
+   "lv": 0.1,
+   "gR": 1,
+   "rx": 0.36,
+   "ry": 1.635,
+   "rz": -0.17,
+   "ru": -1,
+   "rv": 0.1,
+   "rw": -0.15,
+   "fzL": -0.05,
+   "faL": 0.3,
+   "kL": 0.2
+  },
+  "hungry": {
+   "py": 0.9,
+   "pz": 0.05,
+   "lean": 0.52,
+   "roll": 0.03,
+   "nod": -0.2,
+   "gL": 1,
+   "lx": -0.055,
+   "ly": 0.955,
+   "lz": -0.285,
+   "lu": -0.1,
+   "lv": 1,
+   "lw": 0,
+   "gR": 1,
+   "rx": 0.035,
+   "ry": 1.02,
+   "rz": -0.285,
+   "ru": 0.1,
+   "rv": 1,
+   "rw": 0,
+   "fxL": -0.13,
+   "fzL": -0.05,
+   "kL": 0.2,
+   "fxR": 0.13,
+   "kR": 0.2
+  },
+  "thirsty": {
+   "px": 0.015,
+   "py": 0.95,
+   "lean": 0.07,
+   "roll": 0.05,
+   "nod": -0.13,
+   "sL": 0.1,
+   "oL": 0.12,
+   "eL": 0.25,
+   "gR": 1,
+   "rx": 0.055,
+   "ry": 1.445,
+   "rz": -0.205,
+   "ru": 0.8,
+   "rv": 0.55,
+   "rw": 0
+  },
+  "tired": {
+   "px": 0.03,
+   "py": 0.925,
+   "lean": 0.36,
+   "twist": 0.05,
+   "roll": 0.07,
+   "nod": 0.24,
+   "turn": 0.08,
+   "sL": 0.3,
+   "oL": 0.05,
+   "eL": 0.1,
+   "iL": 0.1,
+   "sR": 0.34,
+   "oR": 0.05,
+   "eR": 0.12,
+   "iR": 0.1,
+   "kL": 0.02,
+   "fzR": 0.05,
+   "faR": 0.25,
+   "kR": 0.2
+  },
+  "low": {
+   "py": 0.955,
+   "lean": 0.12,
+   "roll": 0.05,
+   "nod": 0.62,
+   "turn": 0.26,
+   "gL": 1,
+   "lx": -0.032,
+   "ly": 0.845,
+   "lz": -0.225,
+   "lu": 0.25,
+   "gR": 1,
+   "rx": 0.04,
+   "ry": 0.83,
+   "rz": -0.222,
+   "ru": -0.25,
+   "fxL": -0.095,
+   "faL": 0.02,
+   "kL": 0.02,
+   "fxR": 0.095,
+   "faR": 0.02,
+   "kR": 0.02
+  },
+  "fedup": {
+   "px": -0.03,
+   "proll": 0.045,
+   "lean": 0.0,
+   "twist": 0.12,
+   "roll": -0.03,
+   "nod": 0.12,
+   "turn": -0.14,
+   "gL": 1,
+   "lx": -0.225,
+   "ly": 1.0,
+   "lz": -0.075,
+   "lu": 0.1,
+   "lv": 0.15,
+   "gR": 1,
+   "rx": 0.225,
+   "ry": 1.0,
+   "rz": -0.075,
+   "ru": -0.1,
+   "rv": 0.15,
+   "fxR": 0.15,
+   "fzR": -0.09,
+   "faR": 0.35,
+   "kR": 0.2
+  },
+  "cold": {
+   "py": 0.93,
+   "lean": 0.2,
+   "nod": 0.27,
+   "gL": 1,
+   "lx": -0.05,
+   "ly": 1.25,
+   "lz": -0.29,
+   "lu": 0.35,
+   "lv": 1,
+   "lw": -0.45,
+   "gR": 1,
+   "rx": 0.05,
+   "ry": 1.25,
+   "rz": -0.29,
+   "ru": -0.35,
+   "rv": 1,
+   "rw": -0.45,
+   "fxL": -0.085,
+   "faL": -0.05,
+   "kL": -0.1,
+   "fxR": 0.085,
+   "faR": -0.05,
+   "kR": -0.1
+  },
+  "soaked": {
+   "py": 0.94,
+   "lean": 0.13,
+   "roll": 0.02,
+   "nod": 0.2,
+   "sL": 0.12,
+   "oL": 0.52,
+   "eL": 0.5,
+   "iL": 0.1,
+   "sR": 0.12,
+   "oR": 0.52,
+   "eR": 0.5,
+   "iR": 0.1,
+   "fxL": -0.15,
+   "faL": 0.25,
+   "fxR": 0.15,
+   "faR": 0.25
+  },
+  "hurt": {
+   "px": 0.05,
+   "py": 0.935,
+   "proll": -0.06,
+   "lean": 0.2,
+   "twist": -0.1,
+   "roll": -0.07,
+   "nod": 0.2,
+   "turn": 0.14,
+   "gL": 1,
+   "lx": -0.05,
+   "ly": 0.94,
+   "lz": -0.29,
+   "lu": 0.25,
+   "gR": 1,
+   "rx": 0.03,
+   "ry": 0.955,
+   "rz": -0.285,
+   "ru": -0.1,
+   "rv": 0.8,
+   "rw": -0.6,
+   "fzL": -0.13,
+   "fpL": 0.5,
+   "faL": 0.3,
+   "kL": 0.25
+  },
+  "sick": {
+   "py": 0.89,
+   "pz": 0.07,
+   "lean": 0.68,
+   "nod": 0.02,
+   "turn": 0.05,
+   "gL": 1,
+   "lx": 0.0,
+   "ly": 0.99,
+   "lz": -0.37,
+   "lu": -0.1,
+   "lv": 1,
+   "lw": 0.3,
+   "gR": 1,
+   "ry": 0.765,
+   "rz": -0.2,
+   "ru": -0.9,
+   "rv": 0.1,
+   "rw": -0.5,
+   "fxL": -0.15,
+   "faL": 0.25,
+   "kL": 0.25,
+   "fxR": 0.15,
+   "faR": 0.25,
+   "kR": 0.25
+  },
+  "blind": {
+   "lean": 0.02,
+   "roll": -0.03,
+   "nod": 0.1,
+   "gL": 1,
+   "lx": -0.17,
+   "ly": 1.2,
+   "lz": -0.52,
+   "lu": 1,
+   "lv": 0.2,
+   "lw": 0.1,
+   "gR": 1,
+   "rx": 0.1,
+   "ry": 1.735,
+   "rz": -0.235,
+   "ru": 0.35,
+   "rv": -0.35,
+   "rw": -0.9,
+   "fzL": -0.12,
+   "fzR": 0.08
+  }
+ }
+}

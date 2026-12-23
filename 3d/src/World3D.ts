@@ -15,6 +15,7 @@ import { medicsGrounded } from '../../src/sim/medical';
 import { OVERFLOW_SNOW, TRAIL_PACKED } from '../../src/sim/balance';
 import { overflowAt, packed } from '../../src/sim/winter';
 import { view } from '../../src/game/textures';
+import { needsOf, stateOf, type Needs } from './needs';
 import { bodyLook, bodyMotion, limpRate, thirstDip } from '../../src/game/body';
 import { breathGap, breathLook } from '../../src/game/cold-look';
 import { breathDrift, buffet, windHere } from '../../src/game/site-look';
@@ -727,6 +728,14 @@ export default class World3D implements World {
   // ---------- Each frame ----------
 
   private look(v = this.g.s.survivor) { return bodyLook(v, this.g.s.frostbite); }
+  /** What has just cheered you: your spirits a moment ago, and till when it shows. */
+  private glad = { was: -1, till: 0 };
+  private needs(): Needs {
+    const m = this.g.s.survivor.morale, G = this.glad;
+    if (G.was >= 0 && m - G.was > 2.4) G.till = this.now + 5000; // a meal, a catch, a clear morning
+    G.was = m;
+    return needsOf(stateOf(this.g), this.now < G.till ? 1 : 0);
+  }
   private thirst = { next: 0, at: -1e9, rasp: false };
 
   frame(ms: number) {
@@ -847,6 +856,18 @@ export default class World3D implements World {
   /** How deep the snow is you're lifting your feet through, 0..1 (none on a packed trail or on snowshoes). */
   private wading() { const g = this.g, snow = snowCover(g.season); return snow > 0.3 && g.count('snowshoes') < 1 && !packed(g, g.tx, g.ty) ? clamp((snow - 0.3) * 1.4) : 0; }
 
+  /**
+   * How far you've turned from where you were going, to show your face: standing with nothing to do and something the matter, you come
+   * round to three-quarters toward the camera, and turn back as soon as you're off. Only the figure turns, and not once the headlamp's lit.
+   */
+  private turnedBy = 0;
+  private facingYou(dt: number, at: THREE.Vector3): number {
+    const from = this.camera, show = this.you.tells && !this.walking && !this.work && !this.visit && !this.g.s.exit && !this.stalk && (this.room || this.sky.dark < 0.3);
+    let want = 0;
+    if (show) { const off = turnBy(this.yaw, Math.atan2(at.x - from.position.x, at.z - from.position.z)); want = Math.abs(off) > 0.65 ? off - Math.sign(off) * 0.65 : 0; }
+    const step = turnBy(this.turnedBy, want) * Math.min(1, dt * (show ? 2.4 : 9)), most = dt * (show ? 1.9 : 12);
+    return this.turnedBy += clamp(step, -most, most);
+  }
   /** You: where you stand, how you hold yourself, your breath. */
   private breathIn = 1;
   private figure(dt: number) {
@@ -859,7 +880,7 @@ export default class World3D implements World {
       if (!still) dip = thirstDip(this.now - this.thirst.at, this.thirst.rasp, !this.walking && feel.rasp, this.now) * 0.03;
     } else this.thirst.next = Math.max(this.thirst.next, this.now + 15000);
     const W = this.work, st: PersonState = {
-      stride: this.walking ? this.stride : null, speed: this.speed, deep: this.walking && !this.room ? this.wading() : 0, ground: this.room ? undefined : this.under, look: this.look(), motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now, lying: this.lying,
+      stride: this.walking ? this.stride : null, speed: this.speed, deep: this.walking && !this.room ? this.wading() : 0, ground: this.room ? undefined : this.under, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now, lying: this.lying,
       work: W ? { pose: W.w.pose, frameMs: W.w.frameMs, ms: this.now - W.t0, tool: W.tool } : null, sway: still || this.inside ? 0 : buffet(windHere(g.climate.weather, this.exposure()), this.now),
       // #142: frost gathers on the hood and shoulders in bitter air (°F), and melts off inside.
       rime: this.room ? 0 : clamp((8 - g.air) / 30),
@@ -867,13 +888,13 @@ export default class World3D implements World {
     if (W?.at && !this.room) { const dx = W.at.x - s.x, dy = W.at.y - s.y; if (Math.hypot(dx, dy) > 0.12) this.yaw += turnBy(this.yaw, facing(dx, dy)) * Math.min(1, dt * 12); }
     const R = this.you.root;
     if (this.room) R.position.set(this.room.pos.x, 0.02, this.room.pos.z); else R.position.copy(this.me);
-    R.rotation.y = this.yaw;
+    R.rotation.y = this.yaw + this.facingYou(dt, R.position);
     this.you.update(dt, this.now, st);
     const air = this.room ? this.room.air : g.air, gap = breathGap(air, W ? 'work' : this.walking ? 'walk' : 'rest');
     this.breathIn -= dt;
     if (gap !== null && this.breathIn <= 0 && !this.room && !this.stalk) {
       this.breathIn = gap * (0.85 + Math.random() * 0.3);
-      const b = breathLook(air), fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), c = mix(0.93, 0.3, this.sky.dark);
+      const b = breathLook(air), fx = -Math.sin(R.rotation.y), fz = -Math.cos(R.rotation.y), c = mix(0.93, 0.3, this.sky.dark);
       for (let i = 0; i < 3; i++) this.puffs.add(this.me.x + fx * 0.2, this.me.y + 1.6, this.me.z + fz * 0.2, fx * (0.5 + Math.random() * 0.3) - breathDrift(windHere(g.climate.weather, this.exposure())) * 0.02, 0.12 + Math.random() * 0.1, fz * (0.5 + Math.random() * 0.3), b.life, 0.08, 0.3 + b.size * 0.035, b.alpha * 0.6, [c, c, c * 1.03], 0, PUFF.wisp);
     }
   }

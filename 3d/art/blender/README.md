@@ -27,3 +27,6 @@ game's own files; run it from anywhere.
 
 `common.py`, `sculpt.py`, `skin.py` and `tuft.py` are shared. The joints come from `../figure.py` and `../beasts.py`, so if those move,
 make these again. The deer's and the grouse's bodies must stay where `BUILD` in `../../../src/sim/hunting.ts` has it, since hunts aim at its heart. `man2.py`, `moose2.py`, `beast2.py`, `bird2.py` and `tree2.py` also leave a `.blend` to open in Blender.
+
+The survivor in the game now is a later one with a face that moves, made on the desktop PC from the `.blend` that `man2.py` leaves (`survivor-needs.blend`, with its own scripts, in the project's files).
+`../face.py` takes its pictures and tables out of the file it gives, then `../models.mjs <folder> survivor` packs it; `all.sh` alone would bring the old face back, and the tests would say so.
