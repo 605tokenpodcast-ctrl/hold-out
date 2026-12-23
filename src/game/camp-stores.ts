@@ -5,6 +5,7 @@
  * Looks only: reads the game, never changes it, and never touches the sim's random numbers.
  */
 import type { Structure, LogEntry } from '../sim/state';
+import { RESOURCES } from '../sim/data';
 
 /** Logs for a small, a middling and a big woodpile. */
 export const WOOD_STEPS = [1, 4, 10];
@@ -15,11 +16,17 @@ export const RACK_STRIP = 1500;
 export const RACK_SLOTS = 6;
 /** Bones for one, two and three little piles of fish bones by the fire. */
 export const BONE_STEPS = [1, 4, 8];
+/** Calories kept for a first bundle on the raised cache, then for each step fuller (#206); and the bundles it shows, bare to full. */
+export const CACHE_STEPS = [1, 1500, 4000, 9000, 18000];
+export const CACHE_BUNDLES = [0, 1, 2, 4, 6, 9];
 
 const step = (n: number, steps: number[]) => steps.filter((t) => n >= t).length;
 export const woodStep = (logs: number) => step(logs, WOOD_STEPS);
 export const stickStep = (sticks: number) => step(sticks, STICK_STEPS);
 export const boneStep = (bones: number) => step(bones, BONE_STEPS);
+export const cacheStep = (kcal: number) => step(kcal, CACHE_STEPS);
+/** All the food you have, in calories, whatever it is. */
+export const keptFood = (inv: Record<string, number>) => Object.entries(inv).reduce((sum, [k, n]) => sum + (RESOURCES[k]?.food ? n : 0), 0);
 
 /**
  * What hangs on the rack: a strip per RACK_STRIP calories of smoked fish, then of smoked meat, up to

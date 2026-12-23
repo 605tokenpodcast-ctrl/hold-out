@@ -14,7 +14,7 @@ import { lodgeOf } from '../../src/sim/country';
 import { companion } from '../../src/sim/carving';
 import { buildStage, shelterLook, structKey, STAGED, type ShelterLook } from '../../src/game/struct-look';
 import { coalStep, fireKey, fireLook, FIRE_SIZE, fireTier } from '../../src/game/fire-look';
-import { boneStep, lastBigGame, rackLoad, stickStep, storeSpots, woodStep } from '../../src/game/camp-stores';
+import { CACHE_BUNDLES, boneStep, cacheStep, keptFood, lastBigGame, rackLoad, stickStep, storeSpots, woodStep } from '../../src/game/camp-stores';
 import { CAMP_SEEN, carcassStage } from '../../src/game/camp-birds';
 import { PLACE_KILL, PLACE_LODGE, type TapKind } from '../../src/game/tap';
 import { plumeFor } from '../../src/game/plume';
@@ -51,10 +51,13 @@ const BODY: Record<string, { half: number; near: number; far: number }> = {
 };
 
 export class CampMats {
-  readonly bark: Grain; readonly wood: Grain; readonly bough; readonly plain; readonly cloth; readonly tarp; readonly hide; readonly duff; readonly earth; readonly snow; readonly cut; readonly void; readonly ember; readonly char: Grain; readonly window; readonly rock; readonly scan; readonly indoors; readonly tool: THREE.Material | null; readonly all: THREE.Material[];
+  readonly bark: Grain; readonly wood: Grain; readonly bough; readonly plain; readonly cloth; readonly tarp; readonly hide; readonly duff; readonly earth; readonly snow; readonly cut; readonly void; readonly ember; readonly char: Grain; readonly window; readonly rock; readonly scan; readonly indoors; readonly all: THREE.Material[];
   private made: ReturnType<typeof gearMats> | null = null;
   /** For the things built in Blender (gear.ts); null until they've come. */
   get gear() { if (!this.made && gearReady()) { this.made = gearMats(); this.all.push(...Object.values(this.made)); } return this.made; }
+  private edge: THREE.Material | null = null;
+  /** For the pole lashings and the tools about a shelter, the same way (#204). */
+  get tool() { if (!this.edge && toolsReady()) { this.edge = toolMat('c-tools', true); this.all.push(this.edge); } return this.edge; }
   constructor(tex: Textures) {
     const lam = (o: THREE.MeshLambertMaterialParameters, key: string, snow = true, color?: string) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), { key, snow, cut: true, color });
     // Bark on and bark off are two strips of one picture, so all the wood in camp is one mesh. Snow only settles on what's nearly level.
@@ -84,8 +87,8 @@ export class CampMats {
     this.window = new THREE.MeshBasicMaterial({ color: 0x0c0e12 });
     this.rock = rockMat(tex, 'c-rock', false);
     /** Scanned things, outside and in a shelter; null when they didn't come. */
-    this.scan = scanMat(tex, 'camp'); this.indoors = scanMat(tex, 'in'); this.tool = toolsReady() ? toolMat('c-tools', true) : null;
-    this.all = [timber, char, this.bough, this.plain, this.cloth, this.tarp, this.hide, this.duff, this.earth, this.void, this.snow, this.cut, this.ember, this.window, this.rock, ...(this.scan && this.indoors ? [this.scan, this.indoors] : []), ...(this.tool ? [this.tool] : [])];
+    this.scan = scanMat(tex, 'camp'); this.indoors = scanMat(tex, 'in');
+    this.all = [timber, char, this.bough, this.plain, this.cloth, this.tarp, this.hide, this.duff, this.earth, this.void, this.snow, this.cut, this.ember, this.window, this.rock, ...(this.scan && this.indoors ? [this.scan, this.indoors] : [])];
   }
 }
 /** Packed leaves, needles and earth, from the forest floor's own picture, laid on from three sides. */
@@ -142,7 +145,7 @@ export class Camp {
     const g = this.g, s = g.s, cover = snowCover(g.season), load = this.rackNow(), home = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, () => false).home;
     return s.structures.map((st) => `${st.id}${st.type === 'campfire' ? (st.built ? fireKey(st.fuel, st.coals) : 'n') : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-'}${st.built && SHELTER_TYPES.includes(st.type) && g.fireInside(st) ? 'L' : ''}`).join()
       + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY)}` : '') + (s.carcass ? `b${killReady(s.carcass.kind, carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY))}` : '') + (s.wolfKill ? `w${carcassStage(s.wolfKill.kcal, 'moose', true)}${killReady('moose', carcassStage(s.wolfKill.kcal, 'moose', true))}` : '')
-      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}${gearReady() ? 'm' : ''}`;
+      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}${gearReady() ? 'm' : ''}${toolsReady() ? 't' : ''}|${this.kept()}`;
   }
   /** Builds the camp again if it looks different (or always, with `force`). */
   refresh(force = false): boolean {
@@ -152,6 +155,8 @@ export class Camp {
     return true;
   }
   rackNow() { const inv = this.g.s.inv; return rackLoad(inv.fish_dried ?? 0, inv.meat_dried ?? 0, this.smoking); }
+  /** How full a finished food cache is (#206), 0 with no cache to put it in. */
+  private kept() { return this.g.s.structures.some((st) => st.type === 'cache' && st.built) ? cacheStep(keptFood(this.g.s.inv)) : 0; }
   private trophy() { const l = this.g.s.log; if (l.length !== this.trophyMemo.n) this.trophyMemo = { n: l.length, v: lastBigGame(l) }; return this.trophyMemo.v; }
 
   /** Which way a shelter's body lies from its doorstep: the way with the least in its way, the same every time. */
@@ -226,7 +231,7 @@ export class Camp {
       if (!st.built) { for (let i = 0; i < 5; i++) b.log(M.bark, [-0.5 + i * 0.22, 0.05 + (i % 2) * 0.07, -0.45], [-0.45 + i * 0.2, 0.05 + (i % 2) * 0.07, 0.5], 0.05, WOOD); }
       else switch (st.type) {
         case 'rack': rack(b, M, this.rackNow()); h = 1.5; r = 0.75; this.solids.push({ x: cx, z: cz, r: 0.6, open: true }); break;
-        case 'cache': cache(b, M); h = 3.3; r = 0.9; this.solids.push({ x: cx, z: cz, r: 0.85, open: true }); break;
+        case 'cache': cache(b, M, this.kept(), st.id); h = 3.4; r = 0.9; this.solids.push({ x: cx, z: cz, r: 0.85, open: true }); break;
         case 'cairn': cairn(b, M, cover, st.id); h = 1.15; r = 0.45; this.solids.push({ x: cx, z: cz, r: 0.38 }); break; // #145
         case 'snare': snare(b, M, st); h = 0.7; r = 0.4; break;
         case 'tipup': tipup(b, M, g.tipupFlag(st)); h = 0.8; r = 0.45; break;
@@ -409,13 +414,22 @@ function rack(b: Build, M: CampMats, load: { fish: number; meat: number }) {
     }
   }
 }
-function cache(b: Build, M: CampMats) {
-  for (const x of [-0.65, 0.65]) for (const z of [-0.55, 0.55]) b.log(M.bark, [x * 1.1, -0.3, z * 1.1], [x, 2.3, z], 0.085, WOOD, 0.07);
+/** A platform out of reach on four legs, open under its roof, with the food you're keeping stood on it in sacks and bundles (#206): fewer as it goes. */
+function cache(b: Build, M: CampMats, full: number, id: number) {
+  for (const x of [-0.65, 0.65]) for (const z of [-0.55, 0.55]) b.log(M.bark, [x * 1.1, -0.3, z * 1.1], [x, 2.3, z], 0.085, WOOD, 0.07).log(M.bark, [x, 2.3, z], [x, 3.12, z], 0.05, WOOD, 0.045);
   for (let i = 0; i < 8; i++) b.log(M.bark, [-0.9, 2.3, -0.65 + i * 0.185], [0.9, 2.3, -0.65 + i * 0.185], 0.07, '#8b7460');
-  for (let j = 0; j < 3; j++) { for (const z of [-0.55, 0.55]) b.log(M.bark, [-0.78, 2.45 + j * 0.16, z], [0.78, 2.45 + j * 0.16, z], 0.08, '#94795f'); for (const x of [-0.65, 0.65]) b.log(M.bark, [x, 2.45 + j * 0.16, -0.66], [x, 2.45 + j * 0.16, 0.66], 0.08, '#94795f'); }
-  for (let i = 0; i < 6; i++) b.log(M.bark, [-0.95, 2.98 + 0.03 * Math.sin(i), -0.62 + i * 0.25], [0.95, 2.98, -0.62 + i * 0.25], 0.075, '#7d6650');
+  for (const z of [-0.6, 0.6]) b.log(M.bark, [-0.78, 2.42, z], [0.78, 2.42, z], 0.05, '#94795f').log(M.bark, [-0.85, 3.12, z * 0.92], [0.85, 3.12, z * 0.92], 0.05, '#94795f');
+  for (const x of [-0.72, 0.72]) b.log(M.bark, [x, 2.42, -0.66], [x, 2.42, 0.66], 0.05, '#94795f');
+  for (let i = 0; i < 9; i++) b.log(M.bark, [-0.9 + i * 0.225, 3.22 + 0.02 * Math.sin(i * 2), -0.82], [-0.9 + i * 0.225, 3.22, 0.82], 0.07, '#7d6650');
   b.log(M.bark, [1.0, -0.1, 0.9], [0.75, 2.4, 0.5], 0.035, WOOD).log(M.bark, [1.0, -0.1, 0.45], [0.75, 2.4, 0.1], 0.035, WOOD);
   for (let i = 1; i < 7; i++) b.log(M.bark, [1.0 - i * 0.036, i * 0.35, 0.9 - i * 0.057], [1.0 - i * 0.036, i * 0.35, 0.45 - i * 0.05], 0.022, WOOD);
+  // The corners fill first, then the edges, and the middle last, so a few still show from any side.
+  const r = rand(id * 13 + 5), SPOTS = [[0.45, 0.32], [-0.42, -0.3], [-0.45, 0.3], [0.4, -0.32], [0, 0.34], [-0.02, -0.33], [0.47, 0], [-0.47, 0.01], [0.02, 0]];
+  for (let i = 0; i < CACHE_BUNDLES[full]; i++) {
+    const [x, z] = SPOTS[i], k = 1.95 + r() * 0.35, c = ['#c9b48a', '#8f6b48', '#b8a27c', '#7c8a78', '#a5805a'][(i + id) % 5], turn = r() * 6.28;
+    if (M.gear) b.add(M.gear.cool, gear('sack'), c, trs([x, 2.36, z], [0, turn, 0], [k, k, k]));
+    else b.ball(M.cloth, [x, 2.36 + 0.1 * k, z], [0.09 * k, 0.11 * k, 0.085 * k], c, [0, turn, 0], 10).ball(M.cloth, [x, 2.36 + 0.215 * k, z], [0.03 * k, 0.025 * k, 0.03 * k], c, [0, 0, 0], 7);
+  }
 }
 /** #145: stones stacked smaller to the top, about knee-high: a mark you can pick out across open ground, no two alike. */
 function cairn(b: Build, M: CampMats, cover: number, id: number) {

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { BONE } from '../src/figure';
 import { unpackModel } from '../src/models';
 import { FACE, NEEDS, POSE, SKIN, TURN, mixed, needsOf, stance, type Need, type State } from '../src/needs';
-import { Person, type PersonState } from '../src/people';
+import { Person, strideRate, type PersonState } from '../src/people';
 
 const fine: State = { stomach: 1500, slow: 1, lost: 0, hydration: 85, fatigue: 10, morale: 60, core: 98.6, wetness: 0, cut: -1, sprain: 0, ill: 0, blind: 0, glare: 0 };
 const BAD: Record<Exclude<Need, 'cheer'>, Partial<State>> = { hungry: { stomach: 0, slow: 1.25 }, thirsty: { hydration: 8 }, tired: { fatigue: 95 }, low: { morale: 5 }, fedup: { morale: 37 }, cold: { core: 94 }, soaked: { wetness: 90 }, hurt: { cut: 2000 }, sick: { ill: 2000 }, blind: { blind: 60 } };
@@ -43,5 +43,28 @@ describe('what the survivor needs', () => {
       expect(jolt, `${n}: a hand jumps`).toBeLessThan(0.09);
       expect(p.tells, n).toBe(n !== 'cheer'); p.update(1 / 60, 9100, { ...st, stride: 0, speed: 3 }); expect(p.tells).toBe(false); p.dispose();
     }
+  });
+  it('#205: carries low spirits into the walk and the work, more the lower you are, and settles slowly when you stop', () => {
+    const v = new THREE.Vector3(), H = new THREE.Vector3(), Q = new THREE.Quaternion();
+    /** How far the head hangs (its forward looks down) and how high it's carried, averaged over a while. */
+    const carried = (morale: number, how: (i: number) => Partial<PersonState>, from = 240, to = 480) => {
+      const p = new Person('you'), bones = (p.root.children[0] as THREE.SkinnedMesh).skeleton.bones, needs = needsOf({ ...fine, morale }); needs.fedup = 0; let down = 0, high = 0, moved = 0; const was = new THREE.Vector3();
+      for (let i = 0; i < to; i++) {
+        p.update(1 / 60, i * 1000 / 60, { stride: null, speed: 0, needs, ...how(i) }); p.root.updateMatrixWorld(true); bones[BONE.head].getWorldPosition(H); if (i > from) moved = Math.max(moved, H.distanceTo(was)); was.copy(H); if (i < from) continue;
+        down -= v.set(0, 0, -1).applyQuaternion(bones[BONE.head].getWorldQuaternion(Q)).y; high += H.y;
+        for (const f of ['footL', 'footR']) expect(bones[BONE[f]].getWorldPosition(v).y).toBeGreaterThan(0.03);
+      }
+      p.dispose(); return { moved, down: down / (to - from), high: high / (to - from) };
+    };
+    const walk = (i: number) => ({ stride: i * strideRate(2) / 60, speed: 2 }), run = (i: number) => ({ stride: i * strideRate(6) / 60, speed: 6 }), chop = (i: number) => ({ work: { pose: 'chop' as const, frameMs: 120, ms: i * 1000 / 60, tool: 'axe' } }), kneel = (i: number) => ({ work: { pose: 'kneel' as const, frameMs: 120, ms: i * 1000 / 60 } });
+    for (const [what, how] of Object.entries({ walk, run, chop, kneel })) {
+      const [well, low, worse] = [60, 26, 12].map((m) => carried(m, how));
+      expect(low.down - well.down, `${what}: the head hangs`).toBeGreaterThan(0.05); expect(worse.down - low.down, `${what}: lower still`).toBeGreaterThan(0.05);
+      expect(low.high, what).toBeLessThan(well.high); expect(worse.high, what).toBeLessThan(low.high); expect(well.high - worse.high, `${what}: still up to it`).toBeLessThan(0.16);
+      expect(worse.moved, `${what}: no jolts`).toBeLessThan(well.moved * 1.25 + 0.003);
+    }
+    // Just stopped, a little low (too little to act it out): it sinks for a moment, then stands as it was.
+    const stop = (i: number) => (i < 120 ? walk(i) : {}), little = 30, sunk = carried(little, stop, 180, 220).down - carried(60, stop, 180, 220).down, after = carried(little, stop, 400, 430).down - carried(60, stop, 400, 430).down;
+    expect(sunk).toBeGreaterThan(0.04); expect(after).toBeLessThan(sunk * 0.5);
   });
 });

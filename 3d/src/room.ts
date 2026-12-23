@@ -15,7 +15,7 @@ import { campfire, type CampMats, duffMat, placeScan, stone, WEATHERED } from '.
 import { view } from '../../src/game/textures';
 import { bowSaw, toolShape } from './figure';
 import { Flame, PUFF, Puffs } from './fx';
-import { gear, gearReady, type Gear, tool } from './gear';
+import { gear, gearReady, type Gear, tool, toolsReady } from './gear';
 import { PotUse, sootOf, sootyPot } from './pot';
 import type { Textures } from './paint';
 
@@ -36,7 +36,7 @@ export class Room {
   private plan: Plan; private kind: Kind;
   private shell: THREE.Group;
   private stuff = new THREE.Group();
-  private key = '';
+  private key = ''; private come = '';
   private flames: Flame[] = [];
   private smoke: Puffs; private sparks: Puffs;
   private fireLight = new THREE.PointLight(0xff9440, 0, 9, 1.6);
@@ -131,10 +131,11 @@ export class Room {
   refresh() {
     const g = this.g, s = g.s, inv = s.inv, f = this.fireOf(), has = (k: string) => s.kit.includes(k), n = (k: string) => Math.min(6, Math.ceil(inv[k] ?? 0));
     const food = ['fish_raw', 'fish_cooked', 'fish_dried', 'meat_raw', 'meat_cooked', 'meat_dried', 'salted', 'fat', 'berries', 'mushrooms', 'roots', 'bannock', 'flour', 'trailmix', 'pemmican', 'bars'].map((k) => Math.min(3, Math.ceil(inv[k] ?? 0)));
-    const key = [f ? fireKey(f.fuel, f.coals) : '-', Math.min(12, g.count('log')), Math.min(8, g.count('stick')), food.join(''), g.count('water') > 0, g.count('spear') > 0, g.count('snowshoes') > 0, g.count('cordage') > 0, g.count('firstaid') > 0, (s.carved ?? []).join(), this.soot(), gearReady() ? 'm' : ''].join('|');
+    const key = [f ? fireKey(f.fuel, f.coals) : '-', Math.min(12, g.count('log')), Math.min(8, g.count('stick')), food.join(''), g.count('water') > 0, g.count('spear') > 0, g.count('snowshoes') > 0, g.count('cordage') > 0, g.count('firstaid') > 0, (s.carved ?? []).join(), this.soot(), gearReady() ? 'm' : '', toolsReady() ? 't' : ''].join('|');
     if (key === this.key) return;
-    if (gearReady() && !this.key.endsWith('m') && this.key) { dispose(this.shell); this.shell = this.build(); this.scene.add(this.shell); } // they came while you were in here
-    this.key = key;
+    const come = `${gearReady()}${toolsReady()}`;
+    if (this.come !== come && this.key) { dispose(this.shell); this.shell = this.build(); this.scene.add(this.shell); } // they came while you were in here
+    this.key = key; this.come = come;
     for (const x of this.flames) x.dispose(); this.flames = [];
     for (const c of [...this.stuff.children]) dispose(c);
     const M = this.mats, P = this.plan, b = new Build(), r = rand(this.st.id + 11), [bx, , bz] = P.bed, G = M.gear?.cool;

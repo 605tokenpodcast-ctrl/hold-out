@@ -11,7 +11,7 @@ import type { Patch } from './contact';
 import { SHOE, gearReady, snowshoes, tool as toolOf, toolMat, toolsReady } from './gear';
 import { bodyAt, cadence, footAt, running } from './gait';
 import { FACE, POSE, SKIN, mixed, shown, stance, type Need, type Needs } from './needs';
-import { Build, STEEL, clamp, mix, patch } from './kit';
+import { Build, STEEL, clamp, dispose, mix, patch } from './kit';
 
 type V = [number, number, number];
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
@@ -121,11 +121,9 @@ export class Person {
 
   /** What's in your hands: the handle runs forward (-z) from where the right hand holds it, and an edge looks down. */
   private makeTools() {
-    const P = this.kit, T = (k: ToolKind, b: Build) => { const g = b.group(); g.visible = false; this.root.add(g); this.tools.set(k, g); };
-    if (toolsReady()) {
-      const K = this.made = toolMat('tools-made'), at = { axe: -0.17, hatchet: -0.02, knife: 0, saw: 0 };
-      for (const k of ['axe', 'hatchet', 'knife', 'saw'] as const) T(k, new Build().add(K, toolOf(k).translate(0, 0, at[k])));
-    } else {
+    const P = this.kit, T = (k: ToolKind, b: Build) => this.hold(k, b);
+    if (toolsReady()) this.makeEdges();
+    else {
       T('axe', new Build().add(P, toolShape('axe', 1.22, [0, 0, -0.17])));
       T('hatchet', new Build().add(P, toolShape('hatchet', 1.45, [0, 0, -0.02])));
       const b = new Build(); bowSaw(b, P);
@@ -140,7 +138,19 @@ export class Person {
     T('radio', new Build().box(P, [0, -0.012, -0.02], [0.055, 0.034, 0.125], '#23272b').log(P, [0.017, -0.012, -0.08], [0.017, -0.012, -0.24], 0.0055, '#111', 0.004, 6).box(P, [0, -0.03, -0.045], [0.036, 0.003, 0.03], '#7d8a86').box(P, [0, -0.03, 0.005], [0.036, 0.003, 0.045], '#15181a'));
   }
 
+  /** Keeps a tool by you, in place of any you had of the kind (and in your hand, if that one was). */
+  private hold(k: ToolKind, b: Build) {
+    const g = b.group(), old = this.tools.get(k); g.visible = !!old?.visible; if (old) { g.position.copy(old.position); g.quaternion.copy(old.quaternion); dispose(old); }
+    this.root.add(g); this.tools.set(k, g);
+  }
+  /** The axe, hatchet, knife and saw built in Blender: from the start, or as soon as they've come (#204). */
+  private makeEdges() {
+    const K = this.made = toolMat('tools-made'), at = { axe: -0.17, hatchet: -0.02, knife: 0, saw: 0 };
+    for (const k of ['axe', 'hatchet', 'knife', 'saw'] as const) this.hold(k, new Build().add(K, toolOf(k).translate(0, 0, at[k])));
+  }
+
   update(dt: number, now: number, st: PersonState) {
+    if (this.piece && !this.made && toolsReady()) this.makeEdges();
     const t: Hold = { ...REST }, L = st.look, M = st.motion, moving = st.stride !== null;
     let rate = 10, tool: ToolKind | null = null, held: [number, number] | null = null;
     // Turning and speeding up, as the body feels them.
@@ -253,6 +263,7 @@ export class Person {
         }
       }
     }
+    if (st.needs && !st.lying && !st.radio) rate = this.weigh(t, st.needs.low, st, act && !st.work ? act : null, rate, run, ph);
     // Once you're in your stride it's followed to the letter: easing would trail behind the feet and blur it.
     const J = this.j, k = moving && !st.work ? mix(ez(rate), 1, this.go ** 4) : ez(rate);
     for (const n of KEYS) J[n] += (t[n] - J[n]) * k;
@@ -287,6 +298,26 @@ export class Person {
       case 'blind': j.lx += s(0.3) * 0.13; j.ly += s(0.47) * 0.06; j.turn += s(0.3) * 0.12 * k; break; // feels about in front
       case 'cheer': j.ry += Math.max(0, s(1.6)) * 0.09; j.py += Math.max(0, s(1.6)) * 0.012; break;
     }
+  }
+
+  /**
+   * Low spirits, carried into whatever you're doing (#205): the head and shoulders sink, the arms hang, and each step falls a little
+   * heavier. Standing, it comes over you as you stop and now and then after, between the needs you act out. Gives back how fast you ease.
+   */
+  private weigh(t: Hold, low: number, st: PersonState, act: { need: Need; k: number } | null, rate: number, run: number, ph: number): number {
+    if (low <= 0) return rate;
+    const hung = st.look?.headDown && !st.work ? 0.35 : 1; // the head hangs already
+    if (st.work) { t.nod += 0.26 * low; t.lean += 0.06 * low; return rate; }
+    if (st.stride !== null) {
+      const slack = 0.4 * low * (1 - 0.5 * run);
+      t.nod += 0.36 * low * hung; t.lean += 0.09 * low * hung; t.py -= 0.012 * low;
+      t.sL *= 1 - slack; t.sR *= 1 - slack; t.oL *= 1 - slack; t.oR *= 1 - slack; t.eL = mix(t.eL, 0.3, slack); t.eR = mix(t.eR, 0.3, slack);
+      if (!st.calm) t.roll += Math.sin(ph) * 0.035 * low * (1 - run);
+      return rate;
+    }
+    const s = this.still, k = low * (act ? act.need === 'low' ? 0 : 1 - act.k : 1) * (st.calm ? 0.5 : Math.max(wave(1.2, 0.8, s), s > 7 ? wave(7, 1.6, s % 14) : 0));
+    t.nod += 0.42 * k * hung; t.lean += 0.12 * k * hung; t.py -= 0.014 * k; t.turn *= 1 - 0.7 * k;
+    return s < 1.5 ? mix(rate, 3.4, low) : rate; // slow to settle
   }
 
   /** What the face shows: the needs, a yawn, and a blink every few seconds (slow and heavy when you're spent). */

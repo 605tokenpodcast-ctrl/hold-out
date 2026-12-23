@@ -1,7 +1,7 @@
 // #69 a camp that grows with your stores: woodpile by logs, the rack by what's smoked, a hide after a
 // deer or moose, fish bones by the fire. Looks only: camp-stores.ts is Phaser-free.
 import { describe, it, expect } from 'vitest';
-import { woodStep, stickStep, boneStep, rackLoad, rackKey, lastBigGame, storeSpots, RACK_SLOTS, RACK_STRIP } from '../src/game/camp-stores';
+import { CACHE_BUNDLES, CACHE_STEPS, cacheStep, keptFood, woodStep, stickStep, boneStep, rackLoad, rackKey, lastBigGame, storeSpots, RACK_SLOTS, RACK_STRIP } from '../src/game/camp-stores';
 import type { Structure } from '../src/sim/state';
 
 const st = (id: number, type: string, x: number, y: number, built = true) => ({ id, type, x, y, built, progress: 0, fuel: 0, lastCheck: 0 }) as unknown as Structure;
@@ -15,6 +15,16 @@ describe('#69 woodpile', () => {
     expect(woodStep(5)).toBeGreaterThan(woodStep(0));
     expect([0, 1, 5, 6, 30].map(stickStep)).toEqual([0, 1, 1, 2, 2]);
     expect([0, 1, 4, 8, 12].map(boneStep)).toEqual([0, 1, 2, 3, 3]);
+  });
+});
+
+describe('#206 raised cache', () => {
+  it('counts every kind of food and nothing else, and shows more the more there is', () => {
+    expect(keptFood({ log: 40, water: 6, bone: 9, firstaid: 3 })).toBe(0);
+    expect(keptFood({ fish_raw: 100, meat_dried: 200, berries: 30, flour: 400, tallow: 5, log: 8 })).toBe(735);
+    expect([0, 1, 1499, 1500, 4000, 9000, 18000, 1e6].map(cacheStep)).toEqual([0, 1, 1, 2, 3, 4, 5, 5]);
+    expect(CACHE_BUNDLES).toHaveLength(CACHE_STEPS.length + 1);
+    CACHE_BUNDLES.forEach((n, i) => i && expect(n).toBeGreaterThan(CACHE_BUNDLES[i - 1]));
   });
 });
 
