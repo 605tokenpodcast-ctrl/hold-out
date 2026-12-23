@@ -101,7 +101,8 @@ async function play(v) {
   say((await page.textContent('#day')).trim() === 'Day 1', 'the run starts on Day 1');
   say(await until(page, () => window.holdout.scene.rides.group.children.length > 0), 'the floatplane flies off');
   say(await until(page, () => window.holdout.sound.recorded() > 40, null, 20000), 'the recorded sounds load and decode', await page.evaluate(() => window.holdout.sound.recorded()));
-  say(await until(page, () => window.holdout.music.heard[0] === 'dawn', null, 45000), 'the first morning has its music', await page.evaluate(() => ({ minute: window.holdout.game.s.minute, heard: window.holdout.music.heard })));
+  // It comes about five game minutes in. A frame counts for 0.1 s at most, so where one takes over a second the clock crawls: 4 minutes in 45 s on GitHub.
+  say(await until(page, () => window.holdout.music.heard[0] === 'dawn', null, 150000), 'the first morning has its music', await page.evaluate(() => ({ minute: window.holdout.game.s.minute, heard: window.holdout.music.heard })));
   await page.evaluate(() => { const sc = window.holdout.scene; sc.intro = null; sc.rides.stop(); });
 
   const cdp = touch ? await page.context().newCDPSession(page) : null, W = v.viewport.width, H = v.viewport.height;
