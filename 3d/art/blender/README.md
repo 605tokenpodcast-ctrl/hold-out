@@ -35,4 +35,6 @@ The survivor in the game now is a later one with a face that moves, made on the 
 The bow, the slingshot, the arrow and your gloves (`bow.bin`, `bow.webp`, `bow_n.webp`, drawn by `../../src/bow.ts`) were made the same way on the desktop PC; `bow-hands.blend` and
 `bow-hands-game.zip` in the project's files hold them. `../models.mjs <folder with bow.glb> bow` packs them. The gloves already have their turn in their shape, and each limb bends by its `draw` shape.
 
+So were the plane, the helicopter and the boat (`rides.bin`, `rides.webp`, drawn by `../../src/rides.ts`; `rides.blend` and `rides-game.zip` in the project's files). `../models.mjs <folder with rides.glb> rides` packs them.
+
 Relief pictures (`_n`) have green leaning up the picture; use them through `relief()` in `../../src/models.ts`, or bumps are lit from below.
