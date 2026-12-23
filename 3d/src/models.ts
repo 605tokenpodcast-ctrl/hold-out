@@ -1,5 +1,5 @@
 /**
- * The models built in Blender: the survivor, the moose, the bear, the deer, the wolf and the spruce (../art/blender), packed by ../art/models.mjs with three
+ * The models built in Blender: the survivor, the moose, the bear, the deer, the wolf, the spruce and what lies about a camp (../art/blender), packed by ../art/models.mjs with three
  * amounts of detail over the same corners, and their pictures. They hang on the joints the sculpted ones had, so ./people.ts and
  * ./beasts.ts move them just the same. Whatever doesn't arrive is drawn as it was sculpted in code.
  */
@@ -8,6 +8,9 @@ import bear from './art/bear.webp';
 import bearN from './art/bear_n.webp';
 import bearFile from './art/bear.bin?url';
 import beard from './art/beard.webp';
+import camp from './art/camp.webp';
+import campN from './art/camp_n.webp';
+import campFile from './art/camp.bin?url';
 import deer from './art/deer.webp';
 import deerN from './art/deer_n.webp';
 import deerFile from './art/deer.bin?url';
@@ -28,7 +31,7 @@ import wolfN from './art/wolf_n.webp';
 import wolfFile from './art/wolf.bin?url';
 import { packed } from './packed';
 
-export type Model = 'survivor' | 'moose' | 'bear' | 'deer' | 'wolf' | 'spruce';
+export type Model = 'survivor' | 'moose' | 'bear' | 'deer' | 'wolf' | 'spruce' | 'camp';
 /** `runs`: how many numbers of the triangle list are for near, middling and far. */
 export interface Part { name: string; at: number; corners: number; runs: number[] }
 interface Head { bones: string[]; groups: { name: string; corners: number; size: number; uv: [number, number]; bright: number; tone: boolean; bones: boolean; parts: Part[] }[] }
@@ -53,8 +56,8 @@ export function unpackModel(b: Uint8Array): Shape {
   return { bones: head.bones, groups };
 }
 
-const PICTURES = { survivor: { survivor, survivor_n: survivorN, face, face_n: faceN, beard, tuft }, moose: { moose, moose_n: mooseN, tuft }, bear: { bear, bear_n: bearN, tuft }, deer: { deer, deer_n: deerN, tuft }, wolf: { wolf, wolf_n: wolfN, tuft }, spruce: { needles, needles_n: needlesN } }, FILES = { survivor: survivorFile, moose: mooseFile, bear: bearFile, deer: deerFile, wolf: wolfFile, spruce: spruceFile };
-export type Picture = 'survivor' | 'survivor_n' | 'face' | 'face_n' | 'beard' | 'tuft' | 'moose' | 'moose_n' | 'bear' | 'bear_n' | 'deer' | 'deer_n' | 'wolf' | 'wolf_n' | 'needles' | 'needles_n';
+const PICTURES = { survivor: { survivor, survivor_n: survivorN, face, face_n: faceN, beard, tuft }, moose: { moose, moose_n: mooseN, tuft }, bear: { bear, bear_n: bearN, tuft }, deer: { deer, deer_n: deerN, tuft }, wolf: { wolf, wolf_n: wolfN, tuft }, spruce: { needles, needles_n: needlesN }, camp: { camp, camp_n: campN } }, FILES = { survivor: survivorFile, moose: mooseFile, bear: bearFile, deer: deerFile, wolf: wolfFile, spruce: spruceFile, camp: campFile };
+export type Picture = 'survivor' | 'survivor_n' | 'face' | 'face_n' | 'beard' | 'tuft' | 'moose' | 'moose_n' | 'bear' | 'bear_n' | 'deer' | 'deer_n' | 'wolf' | 'wolf_n' | 'needles' | 'needles_n' | 'camp' | 'camp_n';
 const shapes = new Map<Model, Shape>(), pictures = new Map<Picture, THREE.Texture>(), made = new Set<THREE.BufferGeometry>(), coming = new Map<Model, Promise<void>>();
 
 async function look(name: Picture, url: string) {

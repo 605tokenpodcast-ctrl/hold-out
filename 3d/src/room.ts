@@ -15,6 +15,7 @@ import { campfire, type CampMats, duffMat, placeScan, stone, WEATHERED } from '.
 import { view } from '../../src/game/textures';
 import { bowSaw, toolShape } from './figure';
 import { Flame, PUFF, Puffs } from './fx';
+import { gear, gearReady, type Gear } from './gear';
 import { PotUse, sootOf, sootyPot } from './pot';
 import type { Textures } from './paint';
 
@@ -104,8 +105,9 @@ export class Room {
       face([[-w / 2, h, -d / 2 - o], [w / 2, h, -d / 2 - o], [0.02, h + 1.05, -d / 2 - o], [-0.02, h + 1.05, -d / 2 - o]], '#7d8048');
       // The hearth: a stone bay and its chimney, laid in clay.
       const F = this.plan.fire;
-      b.box(this.packMat, [F[0], 1.05, F[2] - 0.62], [0.95, 2.1, 0.3], '#5f5243');
-      for (let i = 0; i < 46; i++) { const y = (i % 12) * 0.17, k = Math.floor(i / 12), x = F[0] + [-0.55, 0.55, -0.25, 0.25][k], z = k > 1 ? F[2] - 0.52 : F[2] - 0.3; if (k < 2 && y > 1.0) continue; stone(b, M.rock, i, [x + (r() - 0.5) * 0.08, 0.08 + y, z], [0.46, 0.25, 0.44], ['#6a665f', '#7c766d', '#5a564f', '#77695a'][Math.floor(r() * 4)], [0, r() * 6, 0]); }
+      if (M.gear) b.add(M.gear.cool, gear('hearth'), 0xffffff, trs([F[0], 0, F[2]]));
+      else b.box(this.packMat, [F[0], 1.05, F[2] - 0.62], [0.95, 2.1, 0.3], '#5f5243');
+      if (!M.gear) for (let i = 0; i < 46; i++) { const y = (i % 12) * 0.17, k = Math.floor(i / 12), x = F[0] + [-0.55, 0.55, -0.25, 0.25][k], z = k > 1 ? F[2] - 0.52 : F[2] - 0.3; if (k < 2 && y > 1.0) continue; stone(b, M.rock, i, [x + (r() - 0.5) * 0.08, 0.08 + y, z], [0.46, 0.25, 0.44], ['#6a665f', '#7c766d', '#5a564f', '#77695a'][Math.floor(r() * 4)], [0, r() * 6, 0]); }
     } else {
       b.add(this.floorMat, new THREE.PlaneGeometry(w, d, 12, 12).rotateX(-Math.PI / 2), '#6b5640');
       const top = h, frame = this.kind === 'aframe', back = frame ? top : 0.35, col = this.st.tarped ? '#4b86b4' : '#a5834f';
@@ -129,12 +131,13 @@ export class Room {
   refresh() {
     const g = this.g, s = g.s, inv = s.inv, f = this.fireOf(), has = (k: string) => s.kit.includes(k), n = (k: string) => Math.min(6, Math.ceil(inv[k] ?? 0));
     const food = ['fish_raw', 'fish_cooked', 'fish_dried', 'meat_raw', 'meat_cooked', 'meat_dried', 'salted', 'fat', 'berries', 'mushrooms', 'roots', 'bannock', 'flour', 'trailmix', 'pemmican', 'bars'].map((k) => Math.min(3, Math.ceil(inv[k] ?? 0)));
-    const key = [f ? fireKey(f.fuel, f.coals) : '-', Math.min(12, g.count('log')), Math.min(8, g.count('stick')), food.join(''), g.count('water') > 0, g.count('spear') > 0, g.count('snowshoes') > 0, g.count('cordage') > 0, g.count('firstaid') > 0, (s.carved ?? []).join(), this.soot()].join('|');
+    const key = [f ? fireKey(f.fuel, f.coals) : '-', Math.min(12, g.count('log')), Math.min(8, g.count('stick')), food.join(''), g.count('water') > 0, g.count('spear') > 0, g.count('snowshoes') > 0, g.count('cordage') > 0, g.count('firstaid') > 0, (s.carved ?? []).join(), this.soot(), gearReady() ? 'm' : ''].join('|');
     if (key === this.key) return;
+    if (gearReady() && !this.key.endsWith('m') && this.key) { dispose(this.shell); this.shell = this.build(); this.scene.add(this.shell); } // they came while you were in here
     this.key = key;
     for (const x of this.flames) x.dispose(); this.flames = [];
     for (const c of [...this.stuff.children]) dispose(c);
-    const M = this.mats, P = this.plan, b = new Build(), r = rand(this.st.id + 11), [bx, , bz] = P.bed;
+    const M = this.mats, P = this.plan, b = new Build(), r = rand(this.st.id + 11), [bx, , bz] = P.bed, G = M.gear?.cool;
     if (f) {
       const fb = new Build(); campfire(fb, M, f); const o = fb.group(); o.position.set(P.fire[0], 0.02, P.fire[2]); o.scale.setScalar(0.92); this.stuff.add(o);
       if (f.fuel > 0) for (let i = 0; i < 3; i++) { const x = new Flame(i + 1); x.mesh.position.set(P.fire[0] + [0, 0.13, -0.12][i], 0.1, P.fire[2] + [0, 0.07, 0.05][i]); this.stuff.add(x.mesh); this.flames.push(x); }
@@ -144,20 +147,27 @@ export class Room {
     const bed = new Build();
     for (let i = 0; i < 60; i++) { const c = 0.5 + r() * 0.35; bed.card(M.bough, [(r() - 0.5) * 0.75, 0.04 + r() * 0.05, (r() - 0.5) * L], 0.55, 0.55, new THREE.Color(c, c, c * 0.9), [1.35 + r() * 0.2, r() * 6, 0]); }
     if (has('groundsheet')) bed.box(M.cloth, [0, 0.11, 0], [0.98, 0.015, L + 0.05], '#3d5a49');
-    if (has('pad')) bed.box(M.cloth, [0, 0.145, 0], [0.62, 0.06, L - 0.05], '#d8752a');
-    if (has('bag')) bed.ball(M.cloth, [0, 0.23, 0.08], [0.36, 0.12, 0.86], '#27496d', [0, 0, 0], 16).ball(M.cloth, [0, 0.24, -0.78], [0.25, 0.1, 0.2], '#3c6a96', [0, 0, 0], 12);
-    if (has('blanket')) bed.box(M.cloth, [0.02, has('bag') ? 0.33 : 0.17, 0.35], [0.86, 0.05, 1.05], '#8f2f2a').box(M.cloth, [0.02, has('bag') ? 0.337 : 0.177, 0.6], [0.87, 0.045, 0.1], '#e4d9c2');
+    const lift = has('pad') ? 0.155 : 0.11;
+    if (G) {
+      if (has('pad')) bed.add(G, gear('pad'), 0xffffff, trs([0, 0.115, 0]));
+      if (has('bag')) bed.add(G, gear('bag'), 0xffffff, trs([0, lift, 0]));
+      if (has('blanket')) bed.add(G, gear('blanket'), 0xffffff, trs([0, lift, 0], [0, 0, 0], [1, has('bag') ? 1 : 0.35, 1]));
+    } else {
+      if (has('pad')) bed.box(M.cloth, [0, 0.145, 0], [0.62, 0.06, L - 0.05], '#d8752a');
+      if (has('bag')) bed.ball(M.cloth, [0, 0.23, 0.08], [0.36, 0.12, 0.86], '#27496d', [0, 0, 0], 16).ball(M.cloth, [0, 0.24, -0.78], [0.25, 0.1, 0.2], '#3c6a96', [0, 0, 0], 12);
+      if (has('blanket')) bed.box(M.cloth, [0.02, has('bag') ? 0.33 : 0.17, 0.35], [0.86, 0.05, 1.05], '#8f2f2a').box(M.cloth, [0.02, has('bag') ? 0.337 : 0.177, 0.6], [0.87, 0.045, 0.1], '#e4d9c2');
+    }
     const bo = bed.group(); bo.position.set(bx, 0, bz); bo.rotation.y = along; this.stuff.add(bo);
     // Wood, stacked against the wall.
     const logs = Math.min(12, g.count('log')), [wx, , wz] = P.wood;
     for (let i = 0; i < logs; i++) { const row = i < 5 ? 0 : i < 9 ? 1 : 2, k = i - [0, 5, 9][row]; b.log(M.bark, [wx - 0.18, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], [wx + 0.28, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], 0.085, '#a08b75', 0.08, 9); }
     for (let i = 0; i < Math.min(8, g.count('stick')); i++) b.log(M.bark, [wx - 0.1 + i * 0.03, 0.02, wz + 0.62 + (i % 3) * 0.04], [wx + 0.05 + i * 0.03, 0.55 + (i % 4) * 0.08, wz + 0.5], 0.014, '#7d6650', 0.01, 5);
     // Food on a line under the roof.
-    const [fx, fy, fz] = P.food, items: [string, V][] = [];
-    for (let i = 0; i < n('fish_raw') + n('fish_cooked'); i++) items.push(['#9fb0b3', [0.045, 0.15, 0.02]]);
-    for (let i = 0; i < Math.min(5, Math.ceil(((inv.fish_dried ?? 0) + (inv.meat_dried ?? 0) + (inv.salted ?? 0)) / 900)); i++) items.push(['#9a5b38', [0.045, 0.15, 0.015]]);
-    for (let i = 0; i < Math.min(4, n('meat_raw') + n('meat_cooked') + n('fat')); i++) items.push(['#7c241c', [0.06, 0.13, 0.03]]);
-    if (items.length) { b.log(M.plain, [fx - 0.75, fy, fz], [fx + 0.75, fy, fz], 0.006, '#d5bb86', 0.006, 4); items.slice(0, 9).forEach(([c, sz], i, a) => b.ball(M.plain, [fx - 0.62 + (i + 0.5) * 1.24 / a.length, fy - 0.17, fz], sz, c, [0, i, 0], 8)); }
+    const [fx, fy, fz] = P.food, items: [string, V, Gear][] = [];
+    for (let i = 0; i < n('fish_raw') + n('fish_cooked'); i++) items.push(['#9fb0b3', [0.045, 0.15, 0.02], 'fishraw']);
+    for (let i = 0; i < Math.min(5, Math.ceil(((inv.fish_dried ?? 0) + (inv.meat_dried ?? 0) + (inv.salted ?? 0)) / 900)); i++) items.push(['#9a5b38', [0.045, 0.15, 0.015], i % 2 === ((inv.fish_dried ?? 0) > 0 ? 0 : 1) || !((inv.meat_dried ?? 0) + (inv.salted ?? 0)) ? 'fishdry' : 'strip']);
+    for (let i = 0; i < Math.min(4, n('meat_raw') + n('meat_cooked') + n('fat')); i++) items.push(['#7c241c', [0.06, 0.13, 0.03], 'joint']);
+    if (items.length) { b.log(M.plain, [fx - 0.75, fy, fz], [fx + 0.75, fy, fz], 0.006, '#d5bb86', 0.006, 4); items.slice(0, 9).forEach(([c, sz, what], i, a) => G ? b.add(G, gear(what), 0xffffff, trs([fx - 0.62 + (i + 0.5) * 1.24 / a.length, fy, fz], [0, what === 'joint' || what === 'fishraw' ? i * 1.3 : 0, 0])) : b.ball(M.plain, [fx - 0.62 + (i + 0.5) * 1.24 / a.length, fy - 0.17, fz], sz, c, [0, i, 0], 8)); }
     // Tools lean by the wall.
     const [tx, , tz] = P.tools, lean = -Math.sign(tx) * 0.14; let k = 0;
     const slot = () => tz - 0.45 + k++ * 0.17;
@@ -170,7 +180,7 @@ export class Room {
     if (has('line')) { const z = slot(); b.log(M.cut, [tx + lean, 0, z], [tx, 1.35, z], 0.01, '#6d5434', 0.004, 5); }
     if (has('shovel')) { const z = slot(); b.log(M.cut, [tx + lean, 0.15, z], [tx, 0.68, z], 0.014, '#3b4046').box(M.cut, [tx + lean, 0.1, z], [0.02, 0.22, 0.16], '#59626a'); }
     if (g.count('spear') > 0) { const z = slot(); b.log(M.cut, [tx + lean, 0, z], [tx, 1.5, z], 0.014, '#8a6f50', 0.006); }
-    if (g.count('snowshoes') > 0) { const z = slot() + 0.06; for (const q of [0, 0.03]) b.ball(M.cut, [tx + lean * 0.5 + q, 0.4, z], [0.012, 0.4, 0.13], '#a88452', [0, 0, lean > 0 ? 0.18 : -0.18], 12); }
+    if (g.count('snowshoes') > 0) { const z = slot() + 0.06; for (const q of [0, 0.05]) if (G) b.add(G, gear('snowshoe'), 0xffffff, new THREE.Matrix4().makeTranslation(tx + lean + q, 0, z).multiply(new THREE.Matrix4().makeRotationZ(lean > 0 ? 0.16 : -0.16)).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2))); else b.ball(M.cut, [tx + lean * 0.5 + q, 0.4, z], [0.012, 0.4, 0.13], '#a88452', [0, 0, lean > 0 ? 0.18 : -0.18], 12); }
     // Odds and ends within reach.
     const [cx, , cz] = P.comfort;
     if (has('pot') && M.indoors) b.add(M.indoors, sootyPot(this.soot()), 0xffffff, trs([P.fire[0] + 0.62, 0.02, P.fire[2] + 0.3], [0, 0.7, 0]));
@@ -181,7 +191,7 @@ export class Room {
     if (has('cards')) b.box(M.cut, [cx - 0.2, 0.02, cz + 0.14], [0.065, 0.025, 0.09], '#e9e5da', [0, 0.7, 0]);
     if (g.count('firstaid') > 0 && M.indoors) placeScan(b, M.indoors, 'kit', [cx + 0.1, 0, cz - 0.28], 0.2, 0.55);
     else if (g.count('firstaid') > 0) b.box(M.cut, [cx + 0.1, 0.06, cz - 0.28], [0.22, 0.1, 0.15], '#c1272d').box(M.cut, [cx + 0.1, 0.112, cz - 0.28], [0.09, 0.005, 0.025], '#fff').box(M.cut, [cx + 0.1, 0.112, cz - 0.28], [0.025, 0.005, 0.09], '#fff');
-    ['trailmix', 'pemmican', 'bars', 'flour', 'bannock'].filter((q) => (inv[q] ?? 0) > 0).forEach((_, i) => b.ball(M.cloth, [bx - 0.62, 0.09, bz + 0.35 + i * 0.2], [0.08, 0.1, 0.075], ['#b89a5e', '#7b4a2c', '#486a86', '#e2dccb', '#c89a5a'][i], [0, 0, 0], 9));
+    ['trailmix', 'pemmican', 'bars', 'flour', 'bannock'].filter((q) => (inv[q] ?? 0) > 0).forEach((_, i) => { const c = ['#b89a5e', '#7b4a2c', '#486a86', '#e2dccb', '#c89a5a'][i]; if (G) b.add(G, gear('sack'), c, trs([bx - 0.62, 0, bz + 0.35 + i * 0.2], [0, i * 2.1, 0])); else b.ball(M.cloth, [bx - 0.62, 0.09, bz + 0.35 + i * 0.2], [0.08, 0.1, 0.075], c, [0, 0, 0], 9); });
     if ((inv.berries ?? 0) + (inv.mushrooms ?? 0) + (inv.roots ?? 0) > 0) { if (M.indoors) placeScan(b, M.indoors, 'bowl', [cx - 0.3, 0, cz - 0.12], 1, 0.85); else b.log(M.cut, [cx - 0.3, 0.0, cz - 0.12], [cx - 0.3, 0.07, cz - 0.12], 0.09, '#a5814f', 0.12, 12); for (let i = 0; i < 9; i++) b.ball(M.cut, [cx - 0.3 + Math.cos(i * 2.4) * 0.05, 0.085, cz - 0.12 + Math.sin(i * 2.4) * 0.05], [0.02, 0.02, 0.02], '#b3161c', [0, 0, 0], 6); }
     const carved = s.carved ?? [];
     if (carved.includes('figure')) b.log(M.cut, [cx + 0.35, 0, cz - 0.1], [cx + 0.35, 0.16, cz - 0.1], 0.042, '#c9a77a', 0.032, 8).ball(M.cut, [cx + 0.35, 0.195, cz - 0.1], [0.034, 0.04, 0.034], '#d8bb90', [0, 0, 0], 8);

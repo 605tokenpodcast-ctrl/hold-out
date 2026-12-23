@@ -9,10 +9,10 @@ import { groupShape, ranged, seat, unpackModel, type Model } from '../src/models
 const file = (name: string) => new Uint8Array(readFileSync(new URL(`../src/art/${name}.bin`, import.meta.url)));
 const BEASTS = ['moose', 'bear', 'deer', 'wolf'] as const, sculpted = unpack(file('beasts'));
 const joints: Partial<Record<Model, string[]>> = { survivor: BONES.map((b) => b.name), ...Object.fromEntries(BEASTS.map((n) => [n, sculpted.find((s) => s.head.name === n)!.head.bones.map((b) => b[0])])) };
-const tall: Record<Model, [number, number]> = { survivor: [1.8, 2], moose: [2, 3.2], bear: [1, 1.25], deer: [1.4, 1.6], wolf: [0.9, 1.1], spruce: [8.5, 9.6] };
+const tall: Record<Model, [number, number]> = { survivor: [1.8, 2], moose: [2, 3.2], bear: [1, 1.25], deer: [1.4, 1.6], wolf: [0.9, 1.1], spruce: [8.5, 9.6], camp: [3.4, 3.7] };
 
 describe('the Blender models', () => {
-  for (const name of ['survivor', ...BEASTS, 'spruce'] as const) it(`${name}: every corner, joint and triangle is in place`, () => {
+  for (const name of ['survivor', ...BEASTS, 'spruce', 'camp'] as const) it(`${name}: every corner, joint and triangle is in place`, () => {
     const s = unpackModel(file(name)), bones = joints[name]; let top = 0;
     if (bones) seat(s, bones);
     for (const g of s.groups.values()) {

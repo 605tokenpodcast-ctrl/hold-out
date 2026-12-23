@@ -1,4 +1,4 @@
-# The survivor, the animals and the spruce, built in Blender
+# The survivor, the animals, the spruce and the camp, built in Blender
 
 Scripts, no window needed: `pip install bpy` (5.3, Python 3.13) brings Blender itself. `all.sh` makes everything and then the
 game's own files; run it from anywhere.
@@ -10,6 +10,7 @@ game's own files; run it from anywhere.
 | `moose_form.py`, `moose1.py` | the moose's solids and a dense sculpt of them, painted |
 | `moose2.py` | the light moose: cut down, unwrapped, the sculpt baked on to it, hung on the game's joints, and its coat laid in locks |
 | `beast_forms.py`, `beast1.py`, `beast2.py` | the bear, the deer and the wolf the same way, one name at a time: `python beast1.py wolf; python beast2.py wolf`, then `pictures.py <tex> <glb> wolf` and `../models.mjs <glb> wolf` |
+| `camp_forms.py`, `camp1.py`, `camp2.py` | what lies about a camp: the fire's ring and coals, bedding (the blanket falls as real cloth), food hung up, a hide, laid stone and the snow shelter, all on one picture but the snow |
 | `cloth.py` | hangs the coat and the trousers on the body as real cloth, for the folds |
 | `man_form.py`, `man1.py` | everything else the survivor wears, and the face, as dense sculpts, painted |
 | `man2.py` | the light survivor, baked and hung on the joints, with beard, hair and fur in locks |
