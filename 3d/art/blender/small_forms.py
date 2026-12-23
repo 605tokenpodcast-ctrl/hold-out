@@ -19,7 +19,7 @@ def fox_(p):
     h = smax(h, -ball(q, A([0.037, 0.014, -0.066]), [0.009, 0.007, 0.0105]), 0.005); h = smin(h, lids(q, (0.0295, 0.0145, -0.0552), 0.0088, 0.0043, 0.5, 18.0), 0.002)
     h += 0.0036 * bump(oy, -0.0385 + 0.05 * (oz + 0.13), 0.003) * step(-0.065, -0.085, oz); h = smin(h, ball(o, A([0, -0.0305, -0.159]), [0.0105, 0.0092, 0.009]), 0.005); d = smin(d, h, 0.018)
     tail = sweep(p, [(0.26, 0.45, 0.021, 0.022), (0.36, 0.415, 0.038, 0.039), (0.5, 0.33, 0.053, 0.054), (0.63, 0.253, 0.05, 0.05), (0.72, 0.215, 0.03, 0.03), (0.765, 0.2, 0.006, 0.006)]); return smin(d, tail, 0.02) + 0.002 * smooth_noise(p, 18, 2) * step(0.2, 0.3, y) * step(-0.36, -0.3, z)
-def fox_ear_(p): return prick(p - FH, (0.034, 0.036, 0.018), (0.053, 0.121, 0.02), 0.0315, 0.0046, 0.75)
+def fox_ear_(p): return prick(p - FH, (0.035, 0.034, 0.018), (0.062, 0.131, 0.02), 0.041, 0.005, 0.8)
 def fox_nose(p):
     q = mirror(p - FH - A(F_NOSE)); d = ball(q, A([0, 0, 0]), [0.0108, 0.0085, 0.008]); return smax(d, -ball(q, A([0.0056, -0.0003, -0.0077]), [0.0027, 0.0024, 0.0048]), 0.0013)
 def small_claw(fronts, y, r, l, n, w, x0):
@@ -32,7 +32,7 @@ def small_claw(fronts, y, r, l, n, w, x0):
 def col_fox(p, n):
     y, z = p[:, 1], p[:, 2]; o = p - FH; q = mirror(o); oy, oz = o[:, 1], o[:, 2]; w = 0.02 * smooth_noise(p, 12, 3); hd = step(-0.34, -0.39, z); c = np.tile(rgb('#7c4222'), (len(p), 1))
     c = lay(c, '#6b3114', step(0.35, 0.95, n[:, 1]) * (1 - hd) * 0.75); c = lay(c, '#9a5a2c', step(0.43, 0.37, y + w) * (z < 0.26) * 0.6); c = lay(c, '#6f5a48', step(-0.04, 0.2, z) * step(0.4, 0.47, y + w) * (z < 0.27) * 0.4)
-    white = np.maximum(step(-0.2, -0.75, n[:, 1]) * step(0.3, 0.35, y) * (z < 0.25), step(-0.17, -0.25, z) * step(0.5, 0.45, y + w) * step(0.25, 0.33, y) * step(0.35, -0.3, n[:, 2])); c = lay(c, '#cfc6b8', white * (1 - hd) * 0.95)
+    white = np.maximum(step(-0.2, -0.75, n[:, 1]) * step(0.3, 0.35, y) * (z < 0.25), step(-0.17, -0.25, z) * step(0.5, 0.45, y + w) * step(0.24, 0.34, y) * step(0.5, -0.45, n[:, 2] + 6 * w)); c = lay(c, '#cfc6b8', white * (1 - hd) * 0.95)
     leg = step(0.29, 0.2, y + w) * (z < 0.33); c = lay(c, '#17110e', leg * 0.96); c = lay(c, '#4b2917', bump(y + w, 0.27, 0.03) * (z < 0.33) * 0.5)
     t = step(0.27, 0.31, z) * step(0.46, 0.42, y - (z - 0.3) * -0.6); c = lay(c, '#7c4322', t * 0.7); c = lay(c, '#3a2219', t * step(0.2, 0.7, n[:, 1]) * 0.45); c = lay(c, '#dcd5c8', step(0.655, 0.69, z + w * 0.4))
     c = lay(c, '#8c4a21', hd * 0.9); c = lay(c, '#74391a', hd * step(0.02, 0.05, oy) * 0.5); c = lay(c, '#96653c', hd * bump(oz, -0.09, 0.02) * step(-0.02, 0.0, oy) * 0.4)
@@ -41,7 +41,7 @@ def col_fox(p, n):
     c = lay(c, '#120d0b', step(0.0165, 0.012, far(o, F_NOSE)) * 0.92); c = lay(c, '#1c1210', bump(oy, -0.0385 + 0.05 * (oz + 0.13), 0.0021) * step(-0.065, -0.085, oz) * 0.8); return patchy(p, c, 20, 0.16)
 def col_fox_ear(p, n): c = np.tile(rgb('#1b1310'), (len(p), 1)); f = step(0.05, -0.45, n[:, 2]); c = lay(c, '#c9bfae', f * 0.85); return lay(c, '#7a3f1d', step(0.075, 0.045, (p - FH)[:, 1]) * (1 - f) * 0.9)
 def coat_fox(V, N):
-    y, z = V[:, 1], V[:, 2]; o = V - FH; L = np.full(len(V), 0.038); L += 0.022 * bump(z, -0.29, 0.09) * step(0.36, 0.42, y); L *= 1 - 0.7 * step(0.3, 0.22, y) * (z < 0.33); L += 0.034 * step(0.3, 0.42, z)
+    y, z = V[:, 1], V[:, 2]; o = V - FH; L = np.full(len(V), 0.034); L += 0.012 * bump(z, -0.29, 0.09) * step(0.36, 0.42, y); L *= 1 - 0.7 * step(0.3, 0.22, y) * (z < 0.33); L += 0.034 * step(0.3, 0.42, z)
     hd = step(-0.35, -0.41, z); L *= 1 - 0.45 * hd; L *= 1 - 0.6 * hd * step(-0.035, -0.07, o[:, 2]); bare = np.maximum(hd * step(-0.085, -0.115, o[:, 2]), step(0.024, 0.018, far(mirror(o), F_EYE))); return L, 1 - np.maximum(bare, step(0.03, 0.02, y) * (z < 0.33))
 
 # ---- The hare: a snowshoe hare gone white, black at the tips of its ears, with feet to walk on snow.
@@ -100,10 +100,10 @@ def coat_otter(V, N):
     z = V[:, 2]; o = V - OH; L = np.full(len(V), 0.017); L += 0.004 * step(0.25, 0.4, z); hd = step(-0.33, -0.4, z); L *= 1 - 0.4 * hd; return L, 1 - np.maximum(np.maximum(step(0.018, 0.0135, far(mirror(o), O_EYE)), hd * step(-0.075, -0.09, o[:, 2])), step(0.022, 0.014, V[:, 1]) * (z < 0.32))
 
 FORM.update(
-    fox=dict(pull=0.025, ears=(0.012, 420), face=lambda V: step(-0.36, -0.42, V[:, 2]), scale=0.32, coat=coat_fox, locks=6200, wide=(0.52, 0.0065), lift=0.13, curl=1.6, grain=((230, 42, 230), (230, 230, 42)), parts=[
-        ('body', fox_, ((-0.13, -0.01, -0.61), (0.13, 0.68, 0.83)), 0.0032, col_fox, 5200, 0.009), ('ear', fox_ear_, ((-0.12, 0.58, -0.44), (0.12, 0.73, -0.33)), 0.0017, col_fox_ear, 460, 0.006),
-        ('eye', eyes(FH + A((0.0295, 0.0145, -0.0552)), 0.0083), spots(FH + A([0, 0.0145, -0.0552]), 0.0425, 0.012, 0.012), 0.0008, '#8a4c14', 120, 0.002, 'head'), ('nose', fox_nose, spots(FH + A(F_NOSE), 0.016, 0.013, 0.014), 0.0007, '#0b0808', 180, 0.002, 'head'), ('claw', small_claw((-0.206, 0.169), 0.011, 0.0028, 0.012, 4, 0.0135, 0.05), ((-0.08, -0.003, -0.25), (0.08, 0.025, 0.2)), 0.001, '#1d1814', 240, 0.002)]),
-    hare=dict(pull=0.025, ears=(0.009, 420), face=lambda V: step(-0.14, -0.18, V[:, 2]), scale=0.22, coat=coat_hare, locks=5600, wide=(0.55, 0.0042), lift=0.13, curl=1.6, grain=((330, 60, 330), (330, 330, 60)), parts=[
+    fox=dict(pull=0.025, ears=(0.012, 420), face=lambda V: step(-0.36, -0.42, V[:, 2]), scale=0.32, coat=coat_fox, locks=7200, wide=(0.62, 0.0065), lift=0.06, curl=1.6, grain=((230, 42, 230), (230, 230, 42)), parts=[
+        ('body', fox_, ((-0.13, -0.01, -0.61), (0.13, 0.68, 0.83)), 0.0032, col_fox, 5200, 0.009), ('ear', fox_ear_, ((-0.13, 0.58, -0.45), (0.13, 0.745, -0.32)), 0.0017, col_fox_ear, 460, 0.006),
+        ('eye', eyes(FH + A((0.0297, 0.0145, -0.0556)), 0.0089), spots(FH + A([0, 0.0145, -0.0552]), 0.0425, 0.012, 0.012), 0.0008, '#8a4c14', 120, 0.002, 'head'), ('nose', fox_nose, spots(FH + A(F_NOSE), 0.016, 0.013, 0.014), 0.0007, '#0b0808', 180, 0.002, 'head'), ('claw', small_claw((-0.206, 0.169), 0.011, 0.0028, 0.012, 4, 0.0135, 0.05), ((-0.08, -0.003, -0.25), (0.08, 0.025, 0.2)), 0.001, '#1d1814', 240, 0.002)]),
+    hare=dict(pull=0.025, ears=(0.009, 420), face=lambda V: step(-0.14, -0.18, V[:, 2]), scale=0.22, coat=coat_hare, locks=5600, wide=(0.55, 0.0042), lift=0.07, curl=1.6, grain=((330, 60, 330), (330, 330, 60)), parts=[
         ('body', hare_, ((-0.12, -0.006, -0.27), (0.12, 0.4, 0.23)), 0.0021, col_hare, 4400, 0.006), ('ear', hare_ear_, ((-0.07, 0.33, -0.18), (0.07, 0.48, -0.08)), 0.0013, col_hare_ear, 520, 0.004), ('eye', eyes(HH + A((0.0268, 0.0085, -0.0325)), 0.0104), spots(HH + A([0, 0.0085, -0.0325]), 0.044, 0.014, 0.014), 0.0009, '#120a06', 140, 0.002, 'head')]),
     otter=dict(pull=0.025, ears=(0.007, 160), face=lambda V: step(-0.36, -0.42, V[:, 2]), scale=0.3, coat=coat_otter, locks=3600, wide=(0.8, 0.006), lift=0.12, curl=1.5, grain=((260, 40, 260), (260, 260, 40)), parts=[
         ('body', otter_, ((-0.13, -0.01, -0.53), (0.13, 0.37, 0.91)), 0.0029, col_otter, 5200, 0.008), ('ear', otter_ear_, ((-0.09, 0.29, -0.4), (0.09, 0.35, -0.34)), 0.0012, col_otter_ear, 180, 0.004),

@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 const [from, ...only] = process.argv.slice(2), { MeshoptSimplifier: M } = createRequire(process.cwd() + '/')('meshoptimizer');
 await M.ready;
 /** What goes in one mesh; `keep` is the share of triangles left at the two simpler steps, `card` how many corners each lock of hair has, `tone` the small picture its far colours come from. */
-const beast = (tone, hide, wet) => [{ name: 'hide', tone, keep: [0.45, 0.16], parts: hide }, ...wet.map((name) => ({ name, keep: [0.5, 0.2], parts: [name] })), { name: 'coat', keep: [0.42, 0.13], parts: [['coat', 4]] }];
+const beast = (tone, hide, wet, keep = [0.42, 0.13]) => [{ name: 'hide', tone, keep: [0.45, 0.16], parts: hide }, ...wet.map((name) => ({ name, keep: [0.5, 0.2], parts: [name] })), { name: 'coat', keep, parts: [['coat', 4]] }];
 const PLAN = {
   survivor: [
     { name: 'cloth', tone: 'cloth', keep: [0.45, 0.18], parts: ['coat', 'trousers', 'hood', 'boot', 'sole', 'sock', 'laces', 'glove', 'hat', 'band', 'headlamp', 'lens', 'harness', 'buckles', 'pack', 'lid', 'packstraps', 'bedroll'] },
@@ -23,7 +23,7 @@ const PLAN = {
   moose: [{ name: 'hide', tone: 'moose', keep: [0.45, 0.16], parts: ['body', 'ear', 'hoof'] }, { name: 'antler', tone: 'moose', keep: [0.45, 0.16], parts: ['antler'] }, { name: 'eyes', keep: [0.5, 0.2], parts: ['eye'] }, { name: 'coat', keep: [0.42, 0.13], parts: [['coat', 4]] }],
   ...Object.fromEntries(['moosecut', 'moosebare', 'deercut', 'deerbare'].map((n) => [n, [{ name: 'hide', tone: n, keep: [0.42, 0.15], parts: ['body', 'ear', 'hoof', ...(n[0] === 'm' ? ['antler'] : [])] }, { name: 'eye', keep: [0.5, 0.2], parts: ['eye'] }, { name: 'coat', keep: [0.42, 0.13], parts: [['coat', 4]] }]])),
   bear: beast('bear', ['body', 'ear', 'claw'], ['eye', 'nose']), deer: beast('deer', ['body', 'ear', 'hoof'], ['eye']), wolf: beast('wolf', ['body', 'ear', 'claw'], ['eye', 'nose']),
-  fox: beast('fox', ['body', 'ear', 'claw'], ['eye', 'nose']), hare: beast('hare', ['body', 'ear'], ['eye']), otter: beast('otter', ['body', 'ear'], ['eye', 'nose']),
+  fox: beast('fox', ['body', 'ear', 'claw'], ['eye', 'nose'], [0.62, 0.24]), hare: beast('hare', ['body', 'ear'], ['eye'], [0.62, 0.24]), otter: beast('otter', ['body', 'ear'], ['eye', 'nose'], [0.62, 0.24]),
   ...Object.fromEntries(['owl', 'grouse', 'jay', 'loon'].map((n) => [n, [{ name: 'hide', tone: n, keep: [0.45, 0.16], parts: ['body', 'beak', ...(n === 'loon' ? [] : ['feet'])] }, { name: 'wing', tone: n, keep: [0.5, 0.2], parts: ['folded'] }, ...['eye', ...(n === 'owl' ? ['pupil'] : [])].map((name) => ({ name, keep: [0.5, 0.2], parts: [name] })), { name: 'coat', keep: [0.6, 0.3], parts: [['coat', 4]] }, { name: 'wingcoat', keep: [0.6, 0.35], parts: [['wingcoat', 4]] }, { name: 'tail', parts: ['tail'] }, ...(n === 'loon' ? [] : [{ name: 'spread', parts: ['spread'] }])]])),
   spruce: [{ name: 'boughs', parts: ['boughs', 'boughs_shade', 'boughs_low'] }, { name: 'trunk', parts: ['trunk', 'twigs', 'trunk_shade'] }],
 };
