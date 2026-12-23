@@ -318,7 +318,7 @@ async function play(v) {
     }
     const shot = await page.evaluate(() => ({ shot: window.holdout.scene.stalk?.shot, aim: window.holdout.scene.stalk?.aim.yaw, minute: window.holdout.game.s.minute }));
     say(shot.shot?.[1] === 100 && shot.aim < aim0 && shot.minute === m0, 'drawing, aiming and letting go looses an arrow, and the clock stands still till then', { shot, aim0, m0 });
-    say(await until(page, () => !window.holdout.scene.stalk && !window.holdout.scene.isBusy(), null, 30000), 'and then you are back on your feet');
+    say(await until(page, () => !window.holdout.scene.stalk && !window.holdout.scene.isBusy(), null, 90000), 'and then you are back on your feet');
     const after = await page.evaluate((m) => { const g = window.holdout.game, z = g.s.inputs.slice(window.holdout.sent).map((i) => i[0]); return { z, on: g.s.minute > m, quarry: g.s.quarry ?? null, hud: !document.querySelector('.hud').classList.contains('stalking'), cut: document.querySelectorAll('.stalk').length }; }, m0);
     say(after.z.includes('h') && after.z.includes('z') && after.on && !after.quarry && after.hud && !after.cut, 'the hunt and the shot are in the log, and the rest of the time goes by', after);
     // Closing the game on an animal lets it go: no second look at the same one.
