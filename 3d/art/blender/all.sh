@@ -1,0 +1,12 @@
+#!/bin/sh
+# Makes all three models from nothing, then the game's files. WORK is a scratch folder; tex/bark_Diffuse.jpg and tex/bark_nor_gl.jpg
+# (Poly Haven's pine_bark, 1k) must be in it for the .blend of the spruce. About five minutes.
+set -e
+cd "$(dirname "$0")"; export WORK="${WORK:-/tmp/hold-out-models}"
+python tree.py; python tree2.py
+python moose1.py; python moose2.py
+python cloth.py coat & python cloth.py trousers & wait
+for i in 0 1 2; do python man1.py $i & done; wait
+python man2.py bake
+python pictures.py "$WORK/tex" "$WORK/glb"
+cd ../..; node art/models.mjs "$WORK/glb"; rm -f art/blender/*.blend1

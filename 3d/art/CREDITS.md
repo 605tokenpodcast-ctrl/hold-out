@@ -56,7 +56,8 @@ Hipparcos catalogue's naked-eye stars, cut down by `sky.py` from `stars.6.json` 
 > WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 > OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-The people (`figure.bin`) and the animals (`beasts.bin`) are our own, sculpted in code by `figure.py` and `beasts.py`.
+The survivor, moose and spruce (`survivor.bin`, `moose.bin`, `spruce.bin` and their pictures) are our own, built in Blender by
+`blender/`. The people (`figure.bin`) and the animals (`beasts.bin`) are our own too, sculpted in code by `figure.py` and `beasts.py`.
 
 ## The recordings
 

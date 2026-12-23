@@ -89,6 +89,8 @@ export interface Patch {
    * metres, seen close to.
    */
   shine?: { gloss?: string; metal?: string; wet?: number; grain?: number };
+  /** A switch to draw it with the colour each corner has (`aTone`) instead of its pictures: from far off, and on slow devices. */
+  plain?: { value: number };
   /** Extra code once `normal` (view space) is known. */
   bump?: string;
   /** Shrinks away with distance from you, over these metres, so small things don't pop in and out. */
@@ -107,6 +109,9 @@ export interface Patch {
 export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   if (p.cut) { mat.alphaToCoverage = true; if (!mat.alphaTest) { WHOLE.add(mat); mat.addEventListener('dispose', () => WHOLE.delete(mat)); } }
   mat.customProgramCacheKey = () => p.key + (p.sway ?? 0) + (p.fade ?? '');
+  if (p.plain) {
+    p = { ...p, uniforms: { ...p.uniforms, uPlain: p.plain }, vpars: ['attribute vec3 aTone; varying vec3 vTone;', p.vpars].join(' '), vmain: ['vTone = aTone;', p.vmain].join(' '), pars: ['uniform float uPlain; varying vec3 vTone;', p.pars].join(' ') };
+  }
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uSkyC: U.sky, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine }, p.uniforms);
     sh.vertexShader = sh.vertexShader
@@ -170,6 +175,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
           float damp = uRained * ${p.shine.wet.toFixed(2)} * smoothstep(-0.5, 0.4, normalize(vWN).y) * smoothstep(0.55, 0.3, uSnow);
           diffuseColor.rgb *= 1.0 - 0.55 * damp; gGloss = max(gGloss, damp * 0.75);` : ''}
         }` : ''}`);
+    if (p.plain) sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'if (uPlain > 0.5) diffuseColor.rgb *= pow(vTone, vec3(2.2)); else {\n#include <map_fragment>\n}');
     if (p.shine?.grain) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       if (uSheen > 0.5) {
         vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
@@ -179,6 +185,12 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
     if (p.soft) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
     }
+    // A model's relief picture costs some sums and a look-up a pixel, so slow devices go without both.
+    if ('normalMap' in mat && mat.normalMap) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace(/#if defined\( USE_NORMALMAP_TANGENTSPACE \)[^]*?(?=#ifdef USE_CLEARCOAT_NORMALMAP\s+#ifdef)/, ''))
+      .replace('#include <normal_fragment_maps>', `if (uSheen > 0.5${p.plain ? ' && uPlain < 0.5' : ''}) {
+        mat3 tbn = getTangentFrame(-vViewPosition, normal, vNormalMapUv); tbn[0] *= faceDirection; tbn[1] *= faceDirection;
+        #include <normal_fragment_maps>
+      }`);
     if (p.bump) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${p.bump}`);
     const lit = [
       // The sky at a slant, and the sun if it's not in the shade: tight on what's smooth, wide and faint on what's rough.
