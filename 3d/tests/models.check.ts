@@ -11,7 +11,7 @@ import { groupShape, ranged, seat, unpackModel, type Model } from '../src/models
 const file = (name: string) => new Uint8Array(readFileSync(new URL(`../src/art/${name}.bin`, import.meta.url)));
 const BEASTS = ['moose', 'bear', 'deer', 'wolf', 'fox', 'hare', 'otter', 'owl', 'grouse', 'jay', 'loon'] as const, KILLS = ['moosecut', 'moosebare', 'deercut', 'deerbare'] as const, sculpted = unpack(file('beasts'));
 const joints: Partial<Record<Model, string[]>> = { survivor: BONES.map((b) => b.name), ...Object.fromEntries(BEASTS.map((n) => [n, sculpted.find((s) => s.head.name === n)!.head.bones.map((b) => b[0])])) };
-const tall: Record<Exclude<Model, 'bow' | 'rides'>, [number, number]> = { survivor: [1.8, 2], moose: [2, 3.2], bear: [1, 1.25], deer: [1.4, 1.6], wolf: [0.9, 1.1], fox: [0.6, 0.85], hare: [0.4, 0.55], otter: [0.28, 0.42], owl: [0.6, 0.7], grouse: [0.3, 0.38], jay: [0.15, 0.24], loon: [0.3, 0.38],
+const tall: Record<Exclude<Model, 'bow' | 'rides' | 'tools'>, [number, number]> = { survivor: [1.8, 2], moose: [2, 3.2], bear: [1, 1.25], deer: [1.4, 1.6], wolf: [0.9, 1.1], fox: [0.6, 0.85], hare: [0.4, 0.55], otter: [0.28, 0.42], owl: [0.6, 0.7], grouse: [0.3, 0.38], jay: [0.15, 0.24], loon: [0.3, 0.38],
   moosecut: [0.9, 1.5], moosebare: [0.9, 1.5], deercut: [0.28, 0.5], deerbare: [0.28, 0.5], spruce: [8.5, 9.6], camp: [3.4, 3.7], flora: [8, 9.6], wild: [6, 7] };
 
 describe('the Blender models', () => {
@@ -70,6 +70,10 @@ describe('the Blender models', () => {
     for (const [n, [w, h, l]] of Object.entries({ plane: [11.6, 2.6, 8.5], heli: [2.2, 3.5, 8.7], rotor: [9.6, 0.2, 9.6], tailrotor: [0.2, 1.44, 0.1], boat: [1.8, 1.8, 5.6] })) size(n).forEach((v, i) => expect(Math.abs(v - [w, h, l][i]), `${n} ${'xyz'[i]}`).toBeLessThan(0.15));
     for (const n of ['rotor', 'tailrotor']) expect(Math.abs(box(n).getCenter(new THREE.Vector3()).y), `${n} turns about its middle`).toBeLessThan(0.05);
     expect(box('skis').min.y).toBeGreaterThan(-0.01); expect(box('heli').min.y).toBeGreaterThan(-0.01);
+  });
+  it('the hand tools run forward from the fist with their edges down, and are light to send', () => {
+    const b = file('tools'), s = unpackModel(b); expect(b.length).toBeLessThan(110e3);
+    for (const [n, long] of Object.entries({ axe: 0.7, hatchet: 0.35, knife: 0.23, saw: 0.77 })) { const q = new THREE.Box3().setFromBufferAttribute(s.groups.get(n)!.attributes.position); expect(Math.abs(q.max.z - q.min.z - long), `${n}: length`).toBeLessThan(0.12); expect(-q.min.z, `${n}: forward`).toBeGreaterThan(q.max.z); expect(-q.min.y, `${n}: edge down`).toBeGreaterThan(0.01); }
   });
   it('sits on the right joints whatever order they come in', () => {
     const s = unpackModel(file('survivor')), was = s.bones, g = s.groups.get('face')!, before = g.attributes.skinIndex.array.slice(), names = BONES.map((b) => b.name);

@@ -15,7 +15,7 @@ import { campfire, type CampMats, duffMat, placeScan, stone, WEATHERED } from '.
 import { view } from '../../src/game/textures';
 import { bowSaw, toolShape } from './figure';
 import { Flame, PUFF, Puffs } from './fx';
-import { gear, gearReady, type Gear } from './gear';
+import { gear, gearReady, type Gear, tool } from './gear';
 import { PotUse, sootOf, sootyPot } from './pot';
 import type { Textures } from './paint';
 
@@ -58,7 +58,7 @@ export class Room {
     this.scene.background = new THREE.Color(0x07080a);
     const rime = { uniforms: { uFrost: this.frost, uDamp: this.wet }, pars: 'uniform float uFrost; uniform float uDamp;' };
     const frosted = 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.86, 0.95), uFrost * smoothstep(0.42, 0.75, vnoise(vWP.xz * 5.0 + vWP.y * 6.0) * 0.6 + vnoise(vWP.zx * 19.0 + vWP.y * 17.0) * 0.5));';
-    this.wallMat = patch(new THREE.MeshLambertMaterial({ map: tex.timber, vertexColors: true, side: THREE.FrontSide }), { ...rime, key: 'room-wall', color: frosted });
+    this.wallMat = patch(new THREE.MeshLambertMaterial({ map: tex.timber, normalMap: tex.timberN, vertexColors: true, side: THREE.FrontSide }), { ...rime, key: 'room-wall', color: frosted });
     this.packMat = duffMat(tex, 'room-pack', { ...rime, snow: false, color: frosted }); this.packMat.side = THREE.FrontSide;
     this.floorMat = duffMat(tex, 'room-floor', { ...rime, snow: false, color: 'diffuseColor.rgb *= 1.0 - 0.6 * uDamp * smoothstep(0.55, 0.75, vnoise(vWP.xz * 1.6 + 9.0));' });
     this.shell = this.build(); this.scene.add(this.shell, this.stuff);
@@ -173,9 +173,9 @@ export class Room {
     const slot = () => tz - 0.45 + k++ * 0.17;
     if (has('axe') || has('hatchet')) {
       const z = slot(), big = has('axe'), h = big ? 0.8 : 0.42; // head down, the handle against the wall
-      b.add(M.cut, toolShape(big ? 'axe' : 'hatchet', big ? 1.22 : 1.45, [0, 0, 0]), 0xffffff, new THREE.Matrix4().makeTranslation(tx + lean * 0.55, h * 0.5, z).multiply(new THREE.Matrix4().makeRotationZ(-lean * 1.4)).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)));
+      b.add(M.tool ?? M.cut, M.tool ? tool(big ? 'axe' : 'hatchet') : toolShape(big ? 'axe' : 'hatchet', big ? 1.22 : 1.45, [0, 0, 0]), 0xffffff, new THREE.Matrix4().makeTranslation(tx + lean * 0.55, h * 0.5, z).multiply(new THREE.Matrix4().makeRotationZ(-lean * 1.4)).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)));
     }
-    if (has('saw')) bowSaw(b, M.cut, new THREE.Matrix4().makeTranslation(tx + lean, 0.72, slot()).multiply(new THREE.Matrix4().makeRotationZ(-lean * 1.4)).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2))); // on its nose against the wall
+    if (has('saw')) { const at = new THREE.Matrix4().makeTranslation(tx + lean, 0.72, slot()).multiply(new THREE.Matrix4().makeRotationZ(-lean * 1.4)).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)); if (M.tool) b.add(M.tool, tool('saw'), 0xffffff, at); else bowSaw(b, M.cut, at); } // on its nose against the wall
     if (has('bow')) { const z = slot(); b.log(M.cut, [tx + lean, 0, z], [tx + lean * 0.2, 0.62, z - 0.04], 0.013, '#6b4526').log(M.cut, [tx + lean * 0.2, 0.62, z - 0.04], [tx, 1.24, z], 0.013, '#6b4526').log(M.cut, [tx + lean, 0, z], [tx, 1.24, z], 0.003, '#ddd'); }
     if (has('line')) { const z = slot(); b.log(M.cut, [tx + lean, 0, z], [tx, 1.35, z], 0.01, '#6d5434', 0.004, 5); }
     if (has('shovel')) { const z = slot(); b.log(M.cut, [tx + lean, 0.15, z], [tx, 0.68, z], 0.014, '#3b4046').box(M.cut, [tx + lean, 0.1, z], [0.02, 0.22, 0.16], '#59626a'); }

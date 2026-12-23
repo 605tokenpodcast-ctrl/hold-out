@@ -268,7 +268,10 @@ export class Build {
   log(mat: Stuff, a: V, b: V, r: number, color: THREE.ColorRepresentation = 0xffffff, r2 = r, sides = 7): this {
     const A = v3(a), B = v3(b), d = B.clone().sub(A), len = d.length();
     const m = new THREE.Matrix4().compose(A.clone().add(B).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(Y, d.normalize()), new THREE.Vector3(1, 1, 1));
-    if (grained(mat)) return this.add(mat, grainLog(mat, a, r, r2, len, sides, color), color, m);
+    if (grained(mat)) {
+      const up = r >= 0.07 ? new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(Y, d).invert()) : null;
+      return this.add(mat, r >= 0.03 ? woodLog(mat, a, r, r2, len, color, up) : grainLog(mat, a, r, r2, len, sides, color), color, m);
+    }
     const g = new THREE.CylinderGeometry(r2, r, len, sides, 1);
     const uv = g.attributes.uv; // bark runs along the log at one scale
     for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * len * 0.6);
@@ -276,11 +279,7 @@ export class Build {
   }
   /** A split board: `size` is its width, length and thickness; the grain runs along its length (y before turning). */
   plank(mat: Grain, at: V, size: V, color: THREE.ColorRepresentation = 0xffffff, rot: V = [0, 0, 0]): this {
-    const g = new THREE.BoxGeometry(...size), uv = g.attributes.uv, w = Math.min(0.9, size[0] / 0.9), u = from(at, 1) * (1 - w), v = from(at, 2), [a, b] = mat.strip;
-    // Faces: two edges, two ends, front, back, four corners each.
-    for (let i = 0; i < 24; i++) { const f = i >> 2, end = f === 2 || f === 3; uv.setXY(i, a + (b - a) * (u + uv.getX(i) * (f < 2 ? size[2] / 0.9 : w)), v + uv.getY(i) * (end ? 0.02 : size[1] * 0.6)); }
-    g.userData.laid = true;
-    return this.add(mat, g, color, trs(at, rot));
+    return this.add(mat, woodBoard(mat, at, size), color, trs(at, rot));
   }
   /** Darkens (or lights) everything built so far by where it is: `k` of a place in the build's own space. */
   tone(k: (x: number, y: number, z: number) => number): this {
@@ -322,24 +321,87 @@ export class Build {
   geo(mat: THREE.Material): THREE.BufferGeometry { return mergeGeometries(this.parts.get(mat)!)!; }
 }
 
+/** A twig or thin pole of a grain. */
 function grainLog(k: Grain, a: V, r: number, r2: number, len: number, sides: number, color: THREE.ColorRepresentation): THREE.BufferGeometry {
-  const big = r >= 0.07 && len > 0.7, rows = big ? Math.min(5, 1 + Math.round(len / 0.9)) : 1, n = big ? Math.max(sides, 9) : sides;
-  const g = new THREE.CylinderGeometry(r2, r, len, n, rows), p = g.attributes.position, uv = g.attributes.uv, side = (n + 1) * (rows + 1), v = from(a, 1), turn = from(a, 2) * 6.283, per = clamp(0.5 / (6.283 * r), 0.6, 2.4), q = from(a, 3) * 6.283;
-  const c = new THREE.Color(color), e = new THREE.Color(k.ends).multiplyScalar((0.8 + 0.35 * from(a, 4)) * (r < 0.06 ? 0.5 : 1)), col = new Float32Array(p.count * 3), [u0, u1] = k.strip, ct = Math.cos(turn), st = Math.sin(turn);
+  const g = new THREE.CylinderGeometry(r2, r, len, sides, 1), p = g.attributes.position, uv = g.attributes.uv, side = (sides + 1) * 2, v = from(a, 1), turn = from(a, 2) * 6.283, per = clamp(0.5 / (6.283 * r), 0.6, 2.4);
+  const c = new THREE.Color(color), e = new THREE.Color(k.ends).multiplyScalar((0.8 + 0.35 * from(a, 4)) * 0.5), col = new Float32Array(p.count * 3), [u0, u1] = k.strip, ct = Math.cos(turn), st = Math.sin(turn);
   for (let i = 0; i < p.count; i++) {
     const wall = i < side;
     if (wall) uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v + uv.getY(i) * len * per);
     else uv.setXY(i, TIMBER.endU + (uv.getX(i) - 0.5) * 2 * TIMBER.endR * 0.25, TIMBER.endV[k.end] + (uv.getY(i) - 0.5) * 2 * TIMBER.endR * 0.5);
     (wall ? c : e).toArray(col, i * 3);
-    let x = p.getX(i), z = p.getZ(i); const y = p.getY(i);
-    if (big) { const t = y / len, th = Math.atan2(z, x), f = 1 + 0.045 * Math.sin(th * 2 + q + t * 5) + 0.03 * Math.sin(th * 3 + q * 2 - t * 9), bow = (0.25 - t * t) * 0.22 * r; x = x * f + bow * Math.cos(q); z = z * f + bow * Math.sin(q); }
-    p.setXYZ(i, x * ct - z * st, y, x * st + z * ct);
+    const x = p.getX(i), z = p.getZ(i);
+    p.setXYZ(i, x * ct - z * st, p.getY(i), x * st + z * ct);
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  if (big || turn) g.computeVertexNormals();
+  g.computeVertexNormals();
   // The seam up the side has two corners in each place: give them one normal.
-  const N = g.attributes.normal; for (let j = 0; j <= rows; j++) { const i = j * (n + 1), o = i + n, w = new THREE.Vector3().fromBufferAttribute(N, i).add(new THREE.Vector3().fromBufferAttribute(N, o)).normalize(); N.setXYZ(i, w.x, w.y, w.z); N.setXYZ(o, w.x, w.y, w.z); }
+  const N = g.attributes.normal; for (let j = 0; j <= 1; j++) { const i = j * (sides + 1), o = i + sides, w = new THREE.Vector3().fromBufferAttribute(N, i).add(new THREE.Vector3().fromBufferAttribute(N, o)).normalize(); N.setXYZ(i, w.x, w.y, w.z); N.setXYZ(o, w.x, w.y, w.z); }
   g.userData.laid = true;
+  return g;
+}
+
+/** A log or a pole of a grain: round but never quite straight, its ends sawn a little askew with the edge knocked off. `up`: straight up as the log sees it (dark where its neighbours lie), or null. */
+function woodLog(k: Grain, a: V, r: number, r2: number, len: number, color: THREE.ColorRepresentation, up: THREE.Vector3 | null): THREE.BufferGeometry {
+  const big = r >= 0.07, n = big ? 11 : 7, inner = big ? (len > 2.6 ? 6 : 3) : 4, h = len / 2, edge = big ? Math.min(0.05, len * 0.1) : 0.012, lip = Math.min(0.012, edge / 2);
+  const rows: [number, number][] = [[-h, 0.9]]; // how far along, and how wide
+  if (big) rows.push([-h + lip, 0.985]);
+  for (let i = 0; i < inner; i++) rows.push([-h + edge + (len - 2 * edge) * i / (inner - 1), 1]);
+  if (big) rows.push([h - lip, 0.985]);
+  rows.push([h, 0.9]);
+  const f = (j: number) => from(a, j), q = [10, 11, 12, 13, 14].map((j) => f(j) * 6.283), skew = [15, 16, 17, 18].map((j) => (f(j) - 0.5) * 0.18), [u0, u1] = k.strip, per = clamp(0.5 / (6.283 * r), 0.6, 2.4), v = f(1);
+  const pos: number[] = [], uv: number[] = [], col: number[] = [], index: number[] = [], c = new THREE.Color(color), e = new THREE.Color(k.ends).multiplyScalar((0.8 + 0.35 * f(4)) * (r < 0.06 ? 0.6 : 1));
+  const flat = up ? Math.sqrt(Math.max(0, 1 - up.y * up.y)) : 0, ux = up && flat > 0.01 ? up.x / flat : 0, uz = up && flat > 0.01 ? up.z / flat : 0;
+  for (const [y, wide] of rows) for (let i = 0; i <= n; i++) {
+    const th = i / n * Math.PI * 2, t = y / len, R = r + (r2 - r) * (t + 0.5), lump = 1 + 0.04 * Math.sin(2 * th + q[0] + 5 * t) + 0.026 * Math.sin(3 * th + q[1] - 9 * t) + 0.018 * Math.sin(5 * th + q[2] + 17 * t), bow = ((0.25 - t * t) * 0.28 + 0.05 * Math.sin(11 * t + q[3])) * R;
+    const s = Math.sin(th), w = Math.cos(th), x = R * wide * lump * s + bow * Math.cos(q[4]), z = R * wide * lump * w + bow * Math.sin(q[4]), end = Math.max(0, 1 - (h - Math.abs(y)) / edge), o = y < 0 ? 0 : 2, yy = y + (x * skew[o] + z * skew[o + 1]) * end;
+    pos.push(x, yy, z); uv.push(u0 + i / n * (u1 - u0), v + (yy + h) * per);
+    const dark = up ? 1 - 0.55 * flat * clamp((Math.abs(s * ux + w * uz) - 0.55) / 0.45) ** 1.5 : 1; // where its neighbours lie on it and under it
+    col.push(c.r * dark, c.g * dark, c.b * dark);
+  }
+  const at = (row: number, i: number) => row * (n + 1) + i;
+  for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < n; i++) index.push(at(j, i), at(j, i + 1), at(j + 1, i + 1), at(j, i), at(j + 1, i + 1), at(j + 1, i));
+  for (const s of [-1, 1]) {
+    const row = s < 0 ? 0 : rows.length - 1, base = pos.length / 3, mid = [0, 0, 0];
+    for (let i = 0; i < n; i++) for (let d = 0; d < 3; d++) mid[d] += pos[at(row, i) * 3 + d] / n;
+    pos.push(mid[0], mid[1] + s * 0.004, mid[2]); uv.push(TIMBER.endU, TIMBER.endV[k.end]); col.push(e.r, e.g, e.b);
+    for (let i = 0; i < n; i++) { const p = at(row, i) * 3, th = i / n * Math.PI * 2; pos.push(pos[p], pos[p + 1], pos[p + 2]); uv.push(TIMBER.endU + Math.cos(th) * TIMBER.endR * 0.2425, TIMBER.endV[k.end] + Math.sin(th) * TIMBER.endR * 0.485); col.push(e.r, e.g, e.b); }
+    for (let i = 0; i < n; i++) { const p = base + 1 + i, o = base + 1 + (i + 1) % n; if (s > 0) index.push(base, p, o); else index.push(base, o, p); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(index); g.computeVertexNormals();
+  // The seam up the side has two corners in each place: give them one normal.
+  const N = g.attributes.normal, p = new THREE.Vector3(), o = new THREE.Vector3();
+  for (let j = 0; j < rows.length; j++) { p.fromBufferAttribute(N, at(j, 0)).add(o.fromBufferAttribute(N, at(j, n))).normalize(); N.setXYZ(at(j, 0), p.x, p.y, p.z); N.setXYZ(at(j, n), p.x, p.y, p.z); }
+  g.userData.laid = true;
+  return g;
+}
+
+/** A split board with its edges knocked off. `size`: width, length, thickness. */
+function woodBoard(k: Grain, at: V, size: V): THREE.BufferGeometry {
+  const [X, Y, Z] = size.map((s) => s / 2), c = Math.min(0.005, Z / 3, X / 3), [a, b] = k.strip, w = Math.min(0.7, size[0] / 0.9), e = Math.min(0.28, size[2] / 0.9), u = e + from(at, 1) * (1 - w - e), v = from(at, 2);
+  const ring = [[-X + c, Z], [X - c, Z], [X, Z - c], [X, -Z + c], [X - c, -Z], [-X + c, -Z], [-X, -Z + c], [-X, Z - c]], fold = [0, w, w, w - e, w - e, -e, -e, 0, 0], pos: number[] = [], uv: number[] = [], index: number[] = [], U = (i: number) => a + (b - a) * clamp(u + fold[i]);
+  const rows: [number, number][] = [[-Y, 1], [-Y + c, 0], [0, 0], [Y - c, 0], [Y, 1]];
+  for (const [y, end] of rows) for (let i = 0; i < 9; i++) { const [x, z] = ring[i % 8], wave = y === 0 ? 0.0016 * Math.sin(i % 8 * 2.4) : 0; pos.push(x - Math.sign(x) * end * c * 0.6, y, z - Math.sign(z) * end * c * 0.6 + wave); uv.push(U(i), v + y * 0.6); }
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 8; i++) { const p = j * 9 + i; index.push(p, p + 1, p + 10, p, p + 10, p + 9); }
+  for (const [row, s] of [[0, -1], [4, 1]]) { const base = pos.length / 3; for (let i = 0; i < 8; i++) { const p = (row * 9 + i) * 3; pos.push(pos[p], pos[p + 1], pos[p + 2]); uv.push(U(i), v + pos[p + 1] * 0.6 + (ring[i][1] > 0 ? 0 : 0.03)); } for (let i = 1; i < 7; i++) if (s > 0) index.push(base, base + i, base + i + 1); else index.push(base, base + i + 1, base + i); }
+  let g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(index);
+  g = g.toNonIndexed(); g.computeVertexNormals(); g.userData.laid = true; // each face flat, its knocked-off edges catching the light
+  return g;
+}
+
+/** Moss packed between two logs, from a to b, bulging toward `out`. Colours already in it. */
+export function mossRoll(a: V, b: V, out: V): THREE.BufferGeometry {
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), O = new THREE.Vector3(...out), n = Math.max(3, Math.round(A.distanceTo(B) / 0.16)), pos: number[] = [], uv: number[] = [], col: number[] = [], index: number[] = [], c = new THREE.Color('#8a8a50'), p = new THREE.Vector3();
+  const r = (i: number, q: number, k: number) => from([a[0] + i, a[1] + q, a[2]], k), facing = new THREE.Vector3(0, 1, 0).cross(B.clone().sub(A)).dot(O) > 0;
+  for (let i = 0; i <= n; i++) for (const q of [-1, 0, 1]) {
+    p.lerpVectors(A, B, i / n).addScaledVector(O, q ? 0.062 : 0.08 + 0.03 * r(i, q, 6)); p.y += q ? q * 0.044 : (r(i, 0, 7) - 0.5) * 0.016; pos.push(p.x, p.y, p.z); uv.push(i / n, q);
+    const k = (0.75 + 0.5 * r(i, 0, 9)) * (q ? 0.55 : 1); col.push(c.r * k, c.g * k, c.b * k);
+  }
+  for (let i = 0; i < n; i++) for (const q of [0, 1]) { const s = i * 3 + q; if (facing) index.push(s, s + 1, s + 4, s, s + 4, s + 3); else index.push(s, s + 4, s + 1, s, s + 3, s + 4); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(index); g.computeVertexNormals();
   return g;
 }
 
