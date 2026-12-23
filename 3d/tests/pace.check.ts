@@ -65,6 +65,7 @@ describe('keeping it smooth', () => {
     expect(b.behind(30)).toBe(false); expect(b.behind(100)).toBe(true); expect(b.behind(1100)).toBe(false); expect(dropped).toEqual([1]);
   });
   it('at half speed, gives up a little detail when frames keep missing their turn', () => {
-    const { p } = make('4h0'); let i = 0; for (let t = 0; t < 9000;) { const d = i++ % 7 ? 33.3 : 50; p.tick(d); t += d; } expect(p.level).toBe(5);
+    const { p } = make('4h0'); let i = 0; for (let t = 0; t < 9000;) { const d = i++ % 4 ? 33.3 : 50; p.tick(d); t += d; } expect(p.level).toBe(5);
+    const now = make('4h0'); for (let n = 0; n < 400; n++) now.p.tick(n % 8 ? 33.3 : 50); expect(now.p.level).toBe(4); // but not for one now and then
   });
 });

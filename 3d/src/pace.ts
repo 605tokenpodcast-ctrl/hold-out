@@ -107,8 +107,8 @@ export class Pace {
     if (this.capped && mean < this.capped * 1.15) return;
     this.capped = 0;
     // The average counts as well as the share of late frames: a few long hangs among quick frames is a chip that can't keep up.
-    // At half speed frames are held back as soon as the chip falls behind (Backlog), so even a few late ones mean it's over its time.
-    if (late > (this.half ? 0.1 : 0.22) || mean > (this.half ? 40 : 20.5)) { this.good = 0; if (++this.bad >= (mean > (this.half ? 55 : 24) ? 1 : 2)) this.down(mean, mid); return; }
+    // At half speed frames are held back as soon as the chip falls behind (Backlog), so one in five late means it's over its time.
+    if (late > (this.half ? 0.18 : 0.22) || mean > (this.half ? 40 : 20.5)) { this.good = 0; if (++this.bad >= (mean > (this.half ? 55 : 24) ? 1 : 2)) this.down(mean, mid); return; }
     this.bad = 0; this.trail.length = 0;
     if (late > 0.03) { this.good = 0; return; }
     if (this.level > this.best && ++this.good >= 14) { this.tried = true; this.go(this.level - 1); }
