@@ -63,9 +63,8 @@ import { pace, timeFrames } from './pace';
 
 type Goal = { kind: TapKind | 'spot'; id: number; path: Pt[]; at: Pt; last: Pt; still: number; near: number; slow: number };
 type Hit = { kind: 'me' | TapKind | 'spot'; id: number; at: Pt };
-/** What three.js keeps of a shader: whether it's made, and what it takes in, which it asks for at first use. */
-interface Program { isReady(): boolean; getUniforms(): unknown; getAttributes(): unknown }
-const touch = (p: Program) => { p.getUniforms(); p.getAttributes(); };
+/** What three.js keeps of a shader: what it takes in, which it asks for at first use. */
+interface Program { getUniforms(): unknown; getAttributes(): unknown }
 // A light whose shadow is turned all the way down doesn't look it up.
 THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(/receiveShadow \) \? (get\w+\( \w+\[ i \], (\w+)\.shadowMapSize)/g, 'receiveShadow && $2.shadowIntensity > 0.0 ) ? $1');
 const RADIO_MS = 5200;
@@ -196,10 +195,17 @@ export default class World3D implements World {
   /** Whether the sun throws shadows. Taking them out of the shaders would mean making every one again, half a second's stop in mid-game, so they're left in and skipped. */
   private lit = true;
   private shade(scene: THREE.Scene) { scene.traverse((o) => { const l = o as THREE.DirectionalLight; if (l.isLight && l.shadow) l.shadow.intensity = this.lit ? 1 : 0; }); }
-  /** Has every shader in the world made, with the lamps lit and without. */
-  private compile() {
-    const lamps = this.lamps(), was = lamps[0].visible;
-    for (const on of [!was, was]) { for (const l of lamps) l.visible = on; this.renderer.compile(this.scene, this.camera); }
+  /**
+   * Has every shader in the world made, with the lamps lit and without, and draws one picture with each, with all that's
+   * hidden shown: a graphics driver finishes a shader only at its first use, and the first dusk or snowfall would stop for it.
+   */
+  private makeShaders() {
+    const r = this.renderer, lamps = this.lamps(), was = lamps[0].visible, hidden: THREE.Object3D[] = [];
+    this.scene.traverse((o) => { if (!o.visible && !(o as THREE.Light).isLight) hidden.push(o); });
+    for (const o of hidden) o.visible = true;
+    for (const on of [!was, was]) { for (const l of lamps) l.visible = on; r.compile(this.scene, this.camera); r.render(this.scene, this.camera); }
+    for (const o of hidden) o.visible = false;
+    for (const p of r.info.programs as unknown as Program[]) { p.getUniforms(); p.getAttributes(); } // of those not in the picture
   }
   private pxH = 900;
   private dead = false;
@@ -924,8 +930,7 @@ export default class World3D implements World {
     this.mirror.draw(r, this.scene, C, pace.step.mirror && !this.fast() && !ice ? 1 - ease(12, 18, shore) : 0, [this.sky.falling, this.marks.group, this.contact.group, this.puffs.points, this.sparks.points, this.mark, this.ring]);
     if (!this.ready) { // everything's shaders now, not at first sight of it: with the lamps lit and without
       this.ready = true;
-      this.compile();
-      for (const p of r.info.programs as unknown as Program[]) touch(p); // or the first dusk would stop to ask after each
+      this.makeShaders();
       if (pace.fresh) { pace.guess(this.timeFrame()); return; } // the step may have changed: the next frame draws it
     }
     r.render(this.scene, C); this.halo(this.sky.dark, U.glowK.value);
