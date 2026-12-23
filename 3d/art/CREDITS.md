@@ -25,6 +25,13 @@ required. Taken December 2026 at 1k size (the grass at 2k).
 | `scans.bin`, `scans.webp` dead branches and bark | [dry_branches_medium_01](https://polyhaven.com/a/dry_branches_medium_01), [bark_debris_01](https://polyhaven.com/a/bark_debris_01) | `scans.mjs`, `bake.py` |
 | `scans.bin`, `scans.webp` pot, bowl, first aid tin | [pot_enamel_01](https://polyhaven.com/a/pot_enamel_01), [wooden_bowl_01](https://polyhaven.com/a/wooden_bowl_01), [medical_box](https://polyhaven.com/a/medical_box) | `scans.mjs`, `bake.py` |
 
+## Walking and running
+
+`gait.json`, how the survivor walks and runs, is worked out by `gait.py` from recordings of real people in the
+[CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu), free for all uses, by way of the
+[Huge FBX Mocap Library](https://archive.org/details/Huge_FBX_Mocap_Library): walks 07_01, 02, 06, 07, 09 and 08_01 to 03,
+runs 09_01 to 03, 05 to 08 and 11. The data was created with funding from NSF EIA-0196217.
+
 ## Ice, snow and stars
 
 The mountains on the horizon (`range.webp`) are the real ones round Lake Clark, Alaska, a quarter taller than life. `sky.py` works

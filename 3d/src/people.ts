@@ -8,6 +8,7 @@ import type { BodyLook, BodyMotion } from '../../src/game/body';
 import { POSE_FRAMES, type Pose } from '../../src/game/work-look';
 import { BONE, BONES, GRIP, HAND, bowSaw, makeBody, toolShape, wearBody, type Body } from './figure';
 import type { Patch } from './contact';
+import { bodyAt, cadence, footAt, running } from './gait';
 import { Build, STEEL, clamp, mix, patch } from './kit';
 
 type V = [number, number, number];
@@ -34,8 +35,6 @@ export interface PersonState {
   ground?: (dx: number, dz: number) => number;
 }
 
-/** Steps a second at a speed: a stroll at 1.3 m/s, a brisk walk by 2, and a run from there on. */
-export const cadence = (v: number) => (v < 2.2 ? 1.2 + 0.48 * v : 2.256 + (v - 2.2) * 0.24);
 /** Stride phase (radians) a second at a speed. */
 export const strideRate = (v: number) => cadence(v) * Math.PI;
 
@@ -45,7 +44,7 @@ export const strideRate = (v: number) => cadence(v) * Math.PI;
  */
 const REST = {
   // Hips: where they are, and how they're turned.
-  px: 0, py: 0.94, pz: 0, pyaw: 0, ppitch: 0, proll: 0,
+  px: 0, py: 0.962, pz: 0, pyaw: 0, ppitch: 0, proll: 0,
   // Back and head: `lean` is forward, `twist` to the left, `nod` down.
   lean: 0.03, twist: 0, roll: 0, nod: 0, turn: 0,
   // Free arms: swung forward, out from the side, elbow bent, forearm turned in.
@@ -55,7 +54,7 @@ const REST = {
   // A tool: a point on its handle, the way its head lies, the way its edge looks.
   tx: 0.1, ty: 1.05, tz: -0.35, tu: 0, tv: 0, tw: -1, bu: 0, bv: -1, bw: 0,
   // Feet when they aren't stepping: where the ankle is over the ground plan, how high, heel up, and turned out; and how far the knee falls out.
-  fxL: -0.115, fyL: 0, fzL: 0.02, fpL: 0, faL: 0.12, kL: 0.12, fxR: 0.115, fyR: 0, fzR: 0.02, fpR: 0, faR: 0.12, kR: 0.12,
+  fxL: -0.115, fyL: 0, fzL: -0.005, fpL: 0, faL: 0.12, kL: 0.12, fxR: 0.115, fyR: 0, fzR: -0.005, fpR: 0, faR: 0.12, kR: 0.12,
 };
 type Hold = typeof REST;
 const KEYS = Object.keys(REST) as (keyof Hold)[];
@@ -79,22 +78,9 @@ const LIMB = SIDES.map((s, i) => {
 });
 
 const smooth = (t: number) => { const k = clamp(t); return k * k * (3 - 2 * k); };
+/** A tool's rise and fall over a beat, 0..1: it lands at `hit`, bites till `free`, and is lifted all the way round to the next blow. */
+const heave = (u: number, hit: number, free: number) => { const fall = 0.12, w = (u - free + 1) % 1, up = 1 - free + hit - fall; return w < up ? smooth(w / up) : w < up + fall ? 1 - ((w - up) / fall) ** 2 : 0; };
 const wave = (at: number, w: number, x: number) => Math.exp(-(((x - at) / w) ** 2));
-/** A smooth way from a to b that sets off and arrives at the speeds given. */
-const hermite = (a: number, b: number, va: number, vb: number, t: number) => { const t2 = t * t, t3 = t2 * t; return (2 * t3 - 3 * t2 + 1) * a + (t3 - 2 * t2 + t) * va + (3 * t2 - 2 * t3) * b + (t3 - t2) * vb; };
-
-export interface Step { z: number; y: number; heel: number; down: boolean }
-/** Where a foot is in its step (`p` 0..1 from landing to landing) at speed v, stepping `pace` times as often as a fresh walker (#158: worn out, the steps come slower and the feet hardly clear the ground): ahead (-z) or behind, its height, heel up. */
-export function footAt(p: number, v: number, lift = 0, pace = 1): Step {
-  const run = smooth((v - 1.9) / 1.6), T = 2 / (cadence(v) * pace), reach = Math.min(v * T * mix(0.62, 0.36, run), mix(0.86, 1.06, run)), down = reach / Math.max(0.01, v * T), front = mix(0.5, 0.42, run) * reach;
-  if (p < down) {
-    // Planted: it goes back exactly as fast as you go forward.
-    const q = p / down;
-    return { z: -front + v * T * p, y: 0, heel: q < 0.18 ? -(1 - q / 0.18) * mix(0.3, 0.12, run) : mix(0.62, 0.95, run) * smooth((q - mix(0.5, 0.38, run)) / 0.55), down: true };
-  }
-  const q = (p - down) / (1 - down), pull = Math.min(v * T * (1 - down), reach * mix(0.7, 0.45, run)), up = Math.sin(Math.PI * Math.pow(q, 0.72));
-  return { z: hermite(reach - front, -front, pull, pull, q), y: up * (mix(0.06 + 0.03 * v, 0.14 + 0.036 * v, run) * pace * pace + lift * 0.16), heel: mix(mix(0.62, 0.95, run), -mix(0.3, 0.12, run), smooth(q * 1.05)) + mix(0.15, 0.75, run) * wave(0.3, 0.26, q), down: false };
-}
 
 export class Person {
   readonly root = new THREE.Group();
@@ -109,8 +95,8 @@ export class Person {
   private kit = patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { key: 'tools', shine: { gloss: `0.12 + 0.7 * ${STEEL}`, metal: STEEL } }); // both sides: saw teeth
   private lie = 0;
   /** How far into walking you are (0 standing, 1 in full stride), the speed shown, and what the body feels of it. */
-  private go = 0; private v = 0; private push = 0; private bank = 0; private yaw: number | null = null;
-  private feet = [new V3(), new V3()]; private off = [0, 0]; private heel = [0, 0]; private bob = 0; private load = { y: 0, v: 0, x: 0, vx: 0 };
+  private go = 0; private ph = 0; private v = 0; private push = 0; private bank = 0; private yaw: number | null = null;
+  private feet = [new V3(), new V3()]; private off = [0, 0]; private heel = [0, 0]; private load = { y: 0, v: 0, x: 0, vx: 0 };
 
   constructor(readonly kind: 'you' | 'medic') {
     this.body = makeBody(kind);
@@ -146,16 +132,17 @@ export class Person {
     this.push += (clamp((this.v - was) / Math.max(dt, 0.004) / 14, -1, 1) - this.push) * ez(9);
     this.bank += (clamp(turned * Math.min(this.v, 5) * 0.022, -0.26, 0.26) - this.bank) * ez(7);
     this.go += ((moving ? 1 : 0) - this.go) * ez(moving ? 14 : 9);
-    const v = Math.max(0.5, this.v), run = smooth((v - 1.9) / 1.6), limp = M?.limp ? 1 : 0, ph = st.stride ?? 0;
+    const v = Math.max(0.5, this.v), run = running(v), limp = M?.limp ? 1 : 0;
+    // Stopping, the legs finish the step they're in.
+    this.ph = st.stride ?? this.ph + strideRate(v) * dt * this.go;
+    const ph = this.ph, p = ph / (Math.PI * 2) - 0.25; // the left foot lands as `ph` passes a quarter turn
 
     if (moving) {
-      const s = Math.sin(ph), c = Math.cos(ph), sw = mix(0.2 + 0.16 * v, 0.62, run);
-      // The left foot lands as `ph` passes a quarter turn; the right arm goes forward with it.
-      t.sR = 0.02 + s * sw * 0.95 + run * 0.12; t.sL = 0.02 - s * sw * 0.95 + run * 0.12;
-      t.eR = mix(0.32 + 0.16 * s, 1.5 + 0.18 * s, run); t.eL = mix(0.32 - 0.16 * s, 1.5 - 0.18 * s, run); t.iL = t.iR = mix(0.25, 0.42, run); t.oL = t.oR = mix(0.13, 0.2, run);
-      t.lean = mix(0.05 + 0.02 * v, 0.17, run) + this.push * 0.14 + (st.deep ?? 0) * 0.08; t.twist = -s * mix(0.07, 0.17, run); t.pyaw = s * mix(0.09, 0.12, run); t.proll = c * mix(0.045, 0.03, run);
-      t.roll = limp * Math.max(0, s) * 0.07; t.turn = clamp(turned * 0.06, -0.4, 0.4); t.px = -c * mix(0.022, 0.008, run);
-      rate = 26;
+      const g = bodyAt(p, v, M?.cadence ?? 1), { L: l, R: r } = g;
+      t.sL = l.s; t.oL = l.o; t.eL = l.e; t.iL = l.i; t.sR = r.s; t.oR = r.o; t.eR = r.e; t.iR = r.i;
+      t.px = g.px; t.py = g.py; t.pyaw = g.pyaw; t.proll = g.proll; t.ppitch = g.ppitch; t.twist = g.twist;
+      t.lean = g.lean + this.push * 0.14 + (st.deep ?? 0) * 0.08; t.roll = g.roll + limp * Math.max(0, Math.sin(ph)) * 0.07; t.turn = clamp(turned * 0.06, -0.4, 0.4);
+      rate = 14;
     } else {
       // Standing: the weight goes slowly from one leg to the other, and the breath and a look round.
       const br = Math.sin(now / 900) * 0.012, w = Math.tanh(2.2 * Math.sin(now / 3900 + Math.sin(now / 9100)));
@@ -191,11 +178,11 @@ export class Person {
       Object.assign(t, { px: 0, proll: 0, pyaw: 0, roll: 0, turn: 0, nod: 0.12, fzL: 0.02, fzR: 0.02, faL: 0.12, faR: 0.12, kL: 0.12, kR: 0.12 });
       switch (w.pose) {
         case 'chop': {
-          // Round and back over the right shoulder for half the beat, then hard into the trunk on the sound (frame 2).
-          const up = u < 0.4 ? smooth(u / 0.4) : u < 0.51 ? 1 - smooth((u - 0.4) / 0.11) ** 1.5 : 0, bite = wave(0.53, 0.05, u);
+          // Wrenched free, round and back over the right shoulder in one long sweep, then hard into the trunk on the sound (frame 2).
+          const up = heave(u, 0.51, 0.64), bite = wave(0.53, 0.05, u);
           const small = w.tool === 'hatchet', m = (a: number, c: number) => mix(a, c, up);
           tool = small ? 'hatchet' : 'axe';
-          Object.assign(t, { fxL: -0.17, fzL: -0.2, fxR: 0.17, fzR: 0.2, faL: 0.05, faR: 0.55, py: m(0.85, 0.89), px: m(-0.03, 0.05), pz: m(-0.05, 0.05), pyaw: m(0.12, -0.3), twist: m(0.22, -0.42), lean: m(0.34, 0.02) + bite * 0.03, roll: m(0, -0.05), nod: m(0.1, 0.06) });
+          Object.assign(t, { fxL: -0.17, fzL: -0.2, fxR: 0.17, fzR: 0.2, faL: 0.05, faR: 0.55, py: m(0.835, 0.905) - bite * 0.015, px: m(-0.03, 0.05), pz: m(-0.05, 0.05), pyaw: m(0.12, -0.3), twist: m(0.22, -0.42), lean: m(0.34, 0.02) + bite * 0.03, roll: m(0, -0.05), nod: m(0.1, 0.06) });
           if (small) { Object.assign(t, { tx: m(0.02, 0.3), ty: m(1.0, 1.52), tz: m(-0.52, -0.04), tu: m(-0.1, 0.25), tv: m(-0.05, 0.8), tw: m(-1, 0.5), bu: m(-0.6, -0.5), bv: m(-0.8, 0.3), bw: m(0, -0.8), gL: 0, sL: m(0.5, 0.25), eL: 0.9, oL: 0.3 }); held = [NaN, 0]; } else { Object.assign(t, { tx: m(0.0, 0.24), ty: m(0.98, 1.5), tz: m(-0.5, -0.12), tu: m(-0.12, 0.42), tv: m(-0.12, 0.5), tw: m(-1, 0.62), bu: m(-0.75, -0.55), bv: m(-0.65, 0.35), bw: m(0.05, -0.7) }); held = [0.17, m(0.0, -0.1)]; }
           break;
         }
@@ -204,7 +191,7 @@ export class Person {
           Object.assign(t, { py: 0.56, pz: 0.06, fxL: -0.16, fzL: -0.3, fxR: 0.16, fzR: 0.5, fyR: 0.03, fpR: 1.25, kR: 0.05, kL: 0.25, lean: 0.34 + b * 0.03, twist: 0.1 + b * 0.14, nod: 0.22, tx: 0.42 + b * 0.15, ty: 0.62, tz: -0.42 + b * 0.02, tu: -1, tv: 0, tw: -0.22, bu: -0.2, bv: -0.12, bw: -1, gL: 1, lx: -0.3, ly: 0.96, lz: -0.52, lu: 0.1, lv: 1, lw: 0.1 });
           tool = 'saw'; held = [NaN, 0]; break;
         case 'chip': {
-          const up = u < 0.42 ? smooth(u / 0.42) : u < 0.52 ? 1 - smooth((u - 0.42) / 0.1) : 0;
+          const up = heave(u, 0.52, 0.62);
           Object.assign(t, { py: 0.875 + up * 0.03, fxL: -0.16, fxR: 0.17, fzL: -0.1, fzR: 0.12, faL: 0.2, faR: 0.3, lean: 0.36 - up * 0.2, nod: 0.3, tx: 0.03, ty: 1.02 + up * 0.24, tz: -0.4, tu: -0.03, tv: -1, tw: -0.12, bu: 0, bv: -0.12, bw: 1, twist: -0.08 });
           tool = 'chisel'; held = [0.34, 0]; break;
         }
@@ -241,7 +228,8 @@ export class Person {
         }
       }
     }
-    const J = this.j, k = ez(rate);
+    // Once you're in your stride it's followed to the letter: easing would trail behind the feet and blur it.
+    const J = this.j, k = moving && !st.work ? mix(ez(rate), 1, this.go ** 4) : ez(rate);
     for (const n of KEYS) J[n] += (t[n] - J[n]) * k;
     if (tool && !this.tools.get(tool)!.visible) for (const n of ['tx', 'ty', 'tz', 'tu', 'tv', 'tw', 'bu', 'bv', 'bw'] as const) J[n] = t[n]; // it's in your hand from the first
     for (const [n, o] of this.tools) o.visible = n === tool;
@@ -269,27 +257,26 @@ export class Person {
       const rx = i ? J.fxR : J.fxL, rz = i ? J.fzR : J.fzL, ry = i ? J.fyR : J.fyL, rp = i ? J.fpR : J.fpL;
       // Coming to a stop or setting off, the foot is lifted across to its new place, not dragged.
       const hop = Math.sin(Math.PI * clamp(go)) * 0.05 * (i ? 1 : 0.4);
-      const x = mix(rx, l.sign * mix(0.095, 0.06, run), go), z = mix(rz, f.z * bad, go), h = land(x, z), heel = mix(rp, f.heel * bad, go);
+      const x = mix(rx, l.sign * mix(0.07, 0.04, run), go), z = mix(rz, f.z * bad, go), h = land(x, z), heel = mix(rp, f.heel * bad, go);
       this.heel[i] = heel;
       this.feet[i].set(x, h + mix(ry, f.y * bad, go) + hop, z); this.off[i] = mix(ry, f.y * bad, go) + hop;
       low = i ? Math.min(low, h) : h;
     });
-    // Hips: up over a straight leg in a walk, down on a bent one in a run, and never further from a foot than the leg is long.
-    const twice = Math.cos((g.ph - Math.PI / 2) * 2), bob = mix(mix(0.004, -0.021, clamp(v / 1.5)) * twice - 0.022 - 0.006 * v, 0.036 * pace * pace * Math.cos((g.ph - Math.PI / 2) * 2 + 2.2) - 0.075, run) - (st.deep ?? 0) * 0.02;
-    this.bob = mix(0, bob, go);
-    const hips = P[B.pelvis].set(J.px, J.py + this.bob + Math.max(-0.3, low), J.pz - go * run * 0.02);
-    Q[B.pelvis].setFromEuler(_e.set(-J.ppitch - J.lean * 0.3 - go * run * 0.05, J.pyaw, J.proll - this.bank * 0.7, 'YXZ'));
+    // Hips: never further from a foot that bears you than the leg is long.
+    const hips = P[B.pelvis].set(J.px, J.py - (st.deep ?? 0) * 0.02 * go + Math.max(-0.3, low), J.pz);
+    Q[B.pelvis].setFromEuler(_e.set(-J.ppitch - J.lean * 0.3, J.pyaw, J.proll - this.bank * 0.7, 'YXZ'));
     const target = LIMB.map((l, i) => {
       // The ankle over the ball of the foot, which stays down as the heel comes up.
       const a = i ? J.faR : J.faL, out = mix(a, 0.06, go) * -l.sign, q = new Q4().setFromEuler(_e.set(-this.heel[i], out, 0, 'YXZ')), flat = _a.copy(l.toBall).applyAxisAngle(UP, out);
       const y = Math.max(0, this.heel[i]) > 0 ? 1 : 0, ankle = this.feet[i].clone(); ankle.y += l.ankle;
-      if (y) ankle.add(flat).sub(_b.copy(l.toBall).applyQuaternion(q));
+      if (y) ankle.add(flat).sub(_b.copy(l.toBall).applyQuaternion(q)); else ankle.y -= this.heel[i] * 0.035; // up on the back of the heel
       Q[l.bones[5]].copy(q); Q[l.bones[6]].setFromEuler(_e.set(-Math.max(-0.1, this.heel[i] * (this.feet[i].y - land(this.feet[i].x, this.feet[i].z) < 0.03 ? 0.12 : 0.75)), out, 0, 'YXZ'));
       return ankle;
     });
     for (let n = 0; n < 2; n++) LIMB.forEach((l, i) => {
-      const hip = _a.copy(l.hip).applyQuaternion(Q[B.pelvis]).add(hips), d = _b.copy(target[i]).sub(hip), far = (l.thigh + l.shin) * 0.997, flatLen = Math.hypot(d.x, d.z);
-      if (d.length() > far && this.feet[i].y - low < 0.12) hips.y -= -d.y - Math.sqrt(Math.max(0.05, far * far - flatLen * flatLen));
+      const hip = _a.copy(l.hip).applyQuaternion(Q[B.pelvis]).add(hips), d = _b.copy(target[i]).sub(hip), far = (l.thigh + l.shin) * 0.998, flatLen = Math.hypot(d.x, d.z);
+      // A foot in the air may trail out of reach; as it comes down, or has just left, the hips give.
+      if (d.length() > far) hips.y -= (-d.y - Math.sqrt(Math.max(0.05, far * far - flatLen * flatLen))) * (1 - smooth(this.off[i] / 0.09));
     });
     LIMB.forEach((l, i) => {
       const hip = P[l.bones[3]].copy(l.hip).applyQuaternion(Q[B.pelvis]).add(hips), out = mix(i ? J.kR : J.kL, 0.05, go) * l.sign;
@@ -315,7 +302,7 @@ export class Person {
     LIMB.forEach((l, i) => {
       const [bu, bf, bh] = l.bones, sh = P[bu].copy(l.shoulder).applyQuaternion(chest).add(P[B.chest]), s = l.sign;
       const S0 = i ? J.sR : J.sL, O = i ? J.oR : J.oL, E = i ? J.eR : J.eL, I = i ? J.iR : J.iL, on = held && !Number.isNaN(held[i]), w = on ? 1 : i ? J.gR : J.gL;
-      const free = _q.copy(chest).multiply(_q2.setFromEuler(_e.set(S0 + lean * 0.75 + shake * 0.04 * s, I * s, O * s, 'ZXY'))), hinge = _hinge.set(1, 0, 0).applyQuaternion(free), el = Math.max(0.06, E);
+      const free = _q.copy(chest).multiply(_q2.setFromEuler(_e.set(S0 + lean * 0.75 * (1 - go) + shake * 0.04 * s, I * s, O * s, 'ZXY'))), hinge = _hinge.set(1, 0, 0).applyQuaternion(free), el = Math.max(0.06, E);
       const u = _a.set(0, -1, 0).applyQuaternion(free), f = _b.set(0, -Math.cos(el), -Math.sin(el)).applyQuaternion(free);
       Q[bu].copy(turnTo(u, hinge, l.qUpper)); Q[bf].copy(turnTo(f, hinge, l.qFore)); Q[bh].copy(Q[bf]);
       if (w > 0.002) {

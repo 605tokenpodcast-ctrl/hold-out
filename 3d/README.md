@@ -20,7 +20,7 @@ code. The ground, bark, boughs, leaves, ferns, grass, the shapes of the stones, 
 texture is (`paint.ts`). The title screen's two pictures are screenshots of the game. `pace.ts` watches frame times and trades sharpness, shadows, lake reflections (`mirror.ts`) and how far the forest is drawn for smoothness, a step at a time.
 
 People are one skinned shape, sculpted in code by `art/figure.py` into `src/art/figure.bin` (its bones into `figure.json`) and dressed by `figure.ts`, which wears a plain body till the sculpted one arrives;
-`people.ts` moves it, and `handwork.ts` says when the knife is out. Feet are planted by the real speed (`footAt`, `cadence`), so a new way of moving must pass its
+`people.ts` moves it, and `handwork.ts` says when the knife is out. The walk and run come from motion capture (`gait.ts`, `art/gait.py`). Feet are planted by the real speed (`footAt`, `cadence`), so a new way of moving must pass its
 speed on, and both hands follow whatever handle a pose holds out.
 
 The survivor, the spruce and all the animals but the eagle and the raven are built in Blender by script (`art/blender/README.md`), packed by `art/models.mjs` and
