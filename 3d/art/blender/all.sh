@@ -3,7 +3,8 @@
 # (Poly Haven's pine_bark, 1k) must be in it for the .blend of the spruce. About twenty minutes, a third of them the blanket falling.
 set -e
 cd "$(dirname "$0")"; export WORK="${WORK:-/tmp/hold-out-models}"
-python tree.py; python tree2.py
+python tree.py; python tree2.py; python snowbough.py
+python flora.py; python flora2.py; python wild.py
 python moose1.py; python moose2.py
 for a in bear deer wolf fox hare otter moosecut moosebare deercut deerbare; do python beast1.py $a; python beast2.py $a; done
 python feather.py; for a in owl grouse jay loon; do python beast1.py $a; python bird2.py $a; done

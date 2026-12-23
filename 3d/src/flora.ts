@@ -1,0 +1,61 @@
+/**
+ * The birch, the undergrowth and the loose things of the forest floor as they were built in Blender (../art/blender/flora.py and
+ * wild_forms.py): their shapes and what they're drawn with. ./plants.ts says where they stand. Until they've come, or if they can't,
+ * it draws its own.
+ */
+import * as THREE from 'three';
+import { patch } from './kit';
+import { groupShape, model, picture, tiered } from './models';
+
+/** Squares on the `flora` picture, left to right and top to bottom. */
+export const SQUARE = { leafy: 0, leafy2: 1, thin: 2, bare: 3, bushRed: 8, bushThin: 9, bushBare: 10, fallen: 15 } as const;
+export const floraReady = () => !!model('flora') && !!model('wild');
+
+/**
+ * A plant as a shape in three runs of triangles: whole, simpler, and simplest. `squares`: where on the picture its cards look, for those
+ * that change with the season (the birch's cards take the first or the second).
+ */
+export function plant(name: string, squares?: readonly number[]): THREE.BufferGeometry {
+  const g = model('flora')!.groups.get(name)!, geo = new THREE.BufferGeometry(), of = (end: string) => g.parts.find((p) => p.name === name + end)?.index[0] ?? [], runs: [number, number][] = [], all: number[] = [];
+  for (const [k, a] of Object.entries(g.attributes)) geo.setAttribute(k, k === 'normal' ? new THREE.BufferAttribute(Float32Array.from(a.array, (q) => q / 127), 3) : a.clone());
+  if (squares) {
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) { const u = uv.getX(i), second = u > 1 ? 1 : 0, n = squares[second % squares.length]; uv.setXY(i, (n % 4 + u - second) / 4, (Math.floor(n / 4) + uv.getY(i)) / 4); }
+  }
+  for (const list of [of(''), of('_low'), of('_shade')]) if (list.length) { runs.push([all.length, list.length]); for (const i of list) all.push(i); }
+  geo.computeBoundingBox();
+  return tiered(geo, Uint16Array.from(all), runs);
+}
+/** One of the sculpted things: 'snag', 'stump', 'stones', 'shrooms' or 'moss'. */
+export function wild(name: string): THREE.BufferGeometry {
+  const g = groupShape(model('wild')!.groups.get(name)!);
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));
+  g.deleteAttribute('aTone');
+  g.computeBoundingBox();
+  return g;
+}
+/** Birch leaves lying in a patch a metre wide, an inch over the ground they're turned to. */
+export function fallenLeaves(): THREE.BufferGeometry {
+  const g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0.03, 0), uv = g.attributes.uv, n = SQUARE.fallen;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (n % 4 + uv.getX(i)) / 4, (Math.floor(n / 4) + 1 - uv.getY(i)) / 4);
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(uv.count * 3).fill(1), 3));
+  return g;
+}
+
+/** Snow caught in twigs, stalks and leaves: more on what faces the sky, in clumps. */
+const DUSTED = (most: number) => `if (uSnow > 0.25 || uRime > 0.0) {
+  float clump = smoothstep(0.3, 0.7, vnoise(vWP.xz * 5.0 + vWP.y * 6.0));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.91), max(smoothstep(0.3, 0.8, uSnow) * (0.25 + 0.75 * clump) * ${most.toFixed(2)}, uRime * 0.6));
+}`;
+/** What they're drawn with. `spray` is for things you see over and through (birches, bushes), so it clears a wide way to you; `under` for what grows round your feet. */
+export function floraMats(): Record<'spray' | 'reed' | 'under' | 'turf' | 'lying' | 'wild' | 'loose', THREE.Material> {
+  const leaf = (p: { key: string; sway: number; through: number; wide?: boolean; cut?: boolean; fade?: [number, number]; snow: number; relief?: boolean }) => patch(
+    new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('flora'), normalMap: p.relief ? picture('flora_n') : null, alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }),
+    { key: `flora-${p.key}`, sway: p.sway, soft: true, wide: p.wide, cut: p.cut, through: p.through, fade: p.fade, color: DUSTED(p.snow) });
+  const solid = (key: string, fade?: [number, number]) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), normalMap: picture('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 } });
+  return {
+    spray: leaf({ key: 'spray', sway: 0.0042, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true }), reed: leaf({ key: 'reed', sway: 0.03, through: 0.6, snow: 0.5 }),
+    under: leaf({ key: 'under', sway: 0.05, through: 0.8, fade: [20, 29], snow: 0.8 }), turf: leaf({ key: 'turf', sway: 0.05, through: 0.9, fade: [20, 29], snow: 0.7 }), lying: leaf({ key: 'lying', sway: 0, through: 0, fade: [20, 29], snow: 1 }),
+    wild: solid('wild'), loose: solid('loose', [18, 28]),
+  };
+}
