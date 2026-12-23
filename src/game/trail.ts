@@ -14,6 +14,8 @@ export interface TrailPoint {
   minute: number;
   /** In sand or bog with no snow on the ground: a shallow print. */
   soft: boolean;
+  /** A snowshoe's, not a boot's (the 3D game draws them apart, #197). */
+  shoe?: boolean;
 }
 
 /** Per game minute, how much of a print the day's weather fills or wipes (1 = gone). */
@@ -87,7 +89,7 @@ export interface TrailStore { run: string; pts: number[] }
 
 export function packTrail(run: string, pts: TrailPoint[]): TrailStore {
   const out: number[] = [];
-  for (const p of pts) out.push(Math.round(p.x), Math.round(p.y), Math.round(p.ang * 100), p.minute, p.soft ? 1 : 0);
+  for (const p of pts) out.push(Math.round(p.x), Math.round(p.y), Math.round(p.ang * 100), p.minute, (p.soft ? 1 : 0) + (p.shoe ? 2 : 0));
   return { run, pts: out };
 }
 
@@ -95,7 +97,7 @@ export function unpackTrail(run: string, st: TrailStore | null | undefined): Tra
   if (!st || st.run !== run || !Array.isArray(st.pts)) return [];
   const out: TrailPoint[] = [];
   for (let i = 0; i + 4 < st.pts.length; i += 5) {
-    out.push({ x: st.pts[i], y: st.pts[i + 1], ang: st.pts[i + 2] / 100, minute: st.pts[i + 3], soft: st.pts[i + 4] === 1 });
+    out.push({ x: st.pts[i], y: st.pts[i + 1], ang: st.pts[i + 2] / 100, minute: st.pts[i + 3], soft: (st.pts[i + 4] & 1) === 1, ...(st.pts[i + 4] & 2 ? { shoe: true } : {}) });
   }
   return out.slice(-TRAIL_CAP);
 }

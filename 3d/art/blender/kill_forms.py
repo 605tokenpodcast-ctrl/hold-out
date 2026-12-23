@@ -1,5 +1,5 @@
 """A moose and a deer that have been eaten from: the animal's own solid, opened on the side that lies uppermost (+x), down to
-the ribs (`cut`) or to the bones (`bare`). They keep the joints, so they lie just as the whole one does."""
+the ribs (`cut`) or to the bones (`bare`). They're built standing, on the joints, and laid down for good by lay.py."""
 from sculpt import *
 from beasts import *
 import beasts, beast_forms, moose_form as mf
@@ -22,7 +22,7 @@ class Kill:
         s.back = [out(z, 0, 0.115) for z in np.linspace(-0.62, 0.78, 21)]
     def region(s, p):
         """How deep it's been eaten at a place, in the moose's metres: 0 where the hide is whole."""
-        q = (p - [0, s.yc, 0]) / s.k; x, y, z = q.T; n = 0.07 * smooth_noise(q, 6, 2) + 0.03 * noise(q, 17); up = step(-0.02, 0.1, x + 0.4 * n * step(-0.6, -0.4, y))
+        q = (p - [0, s.yc, 0]) / s.k; x, y, z = q.T; n = 0.075 * smooth_noise(q, 6, 2) + 0.035 * noise(q, 17) + 0.022 * noise(q, 41); up = step(-0.02, 0.1, x + 0.4 * n * step(-0.6, -0.4, y))
         side = np.hypot((z - 0.02) / 0.52, (y + 0.05) / 0.3) + n * 1.6; e = 0.075 * step(1.05, 0.9, side)
         ham = np.hypot((z - 0.62) / 0.3, (y - 0.0) / 0.34) + n * 1.6; e = np.maximum(e, (0.17 if s.bare else 0.06) * step(1.05, 0.72, ham))
         if s.bare:
@@ -50,6 +50,7 @@ class Kill:
     def solid(s, p):
         b = s.body(p); e = s.region(p) * s.k; q = (p - [0, s.yc, 0]) / s.k
         meat = b + e + (0.012 * noise(p / s.k, 26) + 0.012 * smooth_noise(p / s.k, 11, 2)) * s.k * step(0.0, 0.05, e / s.k)
+        lip = step(0.0, 0.004, e / s.k) * step(0.034, 0.012, e / s.k); meat = meat - lip * (0.007 + 0.016 * np.clip(noise(q, 23) + 0.3, 0, 1)) * s.k      # the torn hide curls up, more here and less there
         d = smax(meat, -s.cavity(p), 0.012 * s.k)
         if len(s.ribs): d = np.where(e > 0.002 * s.k, smin(d, s.web(p, b), 0.008 * s.k), d)
         inside = step(0.0, 0.03, e / s.k) + (s.cavity(p) < 0.02 * s.k)                                          # only where they'd show
@@ -57,12 +58,12 @@ class Kill:
     def colour(s, p, n):
         k = s.k; deep = -s.body(p) / k; c = s.col(p, n); q = (p - [0, s.yc, 0]) / k; f = 0.5 + 0.5 * noise(q, 30); g = 0.5 + 0.5 * smooth_noise(q, 9, 3); raw = step(0.006, 0.013, deep) * (s.region(p) > 0.002)
         in_ = step(0.02, -0.02, s.cavity(p) / k - 0.012); raw = np.maximum(raw, in_)
-        m = np.tile(rgb('#431612'), (len(p), 1)); m = lay(m, '#5a251d', g * 0.7); m = lay(m, '#260b0a', step(0.5, 0.85, f) * 0.7); fibre = 0.5 + 0.5 * np.sin((q[:, 1] * 0.5 + q[:, 2]) * 260 + 5 * noise(q, 8)); m = lay(m, '#6e3a30', fibre * step(0.5, 0.8, g) * 0.35)
+        m = np.tile(rgb('#3a1713'), (len(p), 1)); m = lay(m, '#4d251f', g * 0.7); m = lay(m, '#220d0b', step(0.5, 0.85, f) * 0.7); fibre = 0.5 + 0.5 * np.sin((q[:, 1] * 0.5 + q[:, 2]) * 260 + 5 * noise(q, 8)); m = lay(m, '#6e3a30', fibre * step(0.5, 0.8, g) * 0.35)
         m = lay(m, '#86695a', step(0.64, 0.8, 0.5 + 0.5 * smooth_noise(q + 3.1, 13, 2)) * 0.55)                  # sinew and skin of the muscle
-        m = lay(m, '#7d6353', step(0.021, 0.011, deep) * (0.35 + 0.4 * f)); m = lay(m, '#2c0d0b', step(0.03, 0.1, deep) * step(0.5, 0.1, g) * 0.6)
+        m = lay(m, '#64493b', step(0.021, 0.011, deep) * step(0.35, 0.75, 0.5 + 0.5 * noise(q, 19)) * 0.6); m = lay(m, '#2a1511', step(0.018, 0.008, deep) * step(0.55, 0.25, f) * 0.7); m = lay(m, '#2c0d0b', step(0.03, 0.1, deep) * step(0.5, 0.1, g) * 0.6)
         m = lay(m, '#190707', in_ * 0.65); bone = step(0.007, 0.001, s.bones(p) / k) * raw
         h = 0.5 + 0.5 * smooth_noise(q + 7.7, 16, 3); bc = np.tile(rgb('#a08d72'), (len(p), 1)); bc = lay(bc, '#5c2a20', step(0.42, 0.68, h) * 0.85); bc = lay(bc, '#b9a98c', step(0.45, 0.2, f) * step(0.5, 0.3, h) * 0.6); bc = lay(bc, '#6b5744', step(0.6, 0.9, f) * 0.5); bc = lay(bc, '#3a1511', in_ * 0.35)
-        m = m + (bc - m) * bone[:, None]; c = lay(c, '#3a1511', step(0.05, 0.0, np.abs(deep)) * (s.region(p + n * 0.0) > 0.0005) * 0.7)   # hair matted at the edge
+        m = m + (bc - m) * bone[:, None]; near = np.max([s.region(p + A(o) * 0.035 * k) for o in ((0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))], 0); c = lay(c, '#2b1712', step(0.0, 0.02, near) * (0.45 + 0.45 * step(-0.2, 0.4, noise(q, 27))))   # hair clotted dark and dull along the tear
         return c + (m - c) * raw[:, None]
     def whole(s, V): return (-s.body(V) / s.k < 0.007) & (s.region(V) < 0.012)
 
@@ -71,8 +72,8 @@ LONG = dict(moose=lambda V, N: np.full(len(V), 0.075) * (1 - 0.6 * step(1.05, 0.
 def form(of, bare):
     K = Kill(of, bare); k = K.k; base = beast_forms.FORM.get('deer') if of == 'deer' else None; moose = of == 'moose'
     grown = (lambda V, N: K.whole(V) * (1 - step(-1.2, -1.34, V[:, 2]) * step(-0.5, -0.62, V[:, 2] - MH[2])) * (V[:, 1] > 0.09)) if moose else (lambda V, N: K.whole(V) * beast_forms.coat_deer(V, N)[1])
-    parts = [('body', K.solid, ((-0.47, -0.02, -2.2), (0.47, 2.16, 1.16)) if moose else ((-0.25, -0.02, -1.05), (0.25, 1.48, 0.72)), 0.0085 if moose else 0.0052, K.colour, 10500 if bare else 9500, 0.012 * k + 0.002)]
-    if moose: parts += [('ear', mf.earf, ((-0.36, 1.92, -1.45), (0.36, 2.22, -1.1)), 0.004, mf.col_ear, 400, 0.007), ('antler', mf.antler, ((-1.25, 1.85, -1.95), (1.25, 2.95, -0.6)), 0.0065, mf.col_antler, 2200, 0.007, 'head'), ('hoof', hoofs(hooves(mf.MF, mf.MHN, 0.066), bare), ((-0.28, -0.01, -0.74), (0.28, 0.12, 0.8)), 0.004, '#1d1714', 400, 0.02), ('eye', eyes(MH + A([0.0965, 0.022, -0.155]), 0.0255), ((-0.14, 1.89, -1.52), (0.14, 1.99, -1.43)), 0.0025, '#0b0705', 120, 0.007, 'head')]
+    parts = [('body', K.solid, ((-0.47, -0.02, -2.2), (0.47, 2.16, 1.16)) if moose else ((-0.25, -0.02, -1.05), (0.25, 1.48, 0.72)), 0.0085 if moose else 0.0052, K.colour, (6600 if bare else 6000) if moose else (5600 if bare else 5000), 0.012 * k + 0.002)]
+    if moose: parts += [('ear', mf.earf, ((-0.36, 1.92, -1.45), (0.36, 2.22, -1.1)), 0.004, mf.col_ear, 240, 0.007), ('antler', mf.antler, ((-1.25, 1.85, -1.95), (1.25, 2.95, -0.6)), 0.0065, mf.col_antler, 1500, 0.007, 'head'), ('hoof', hoofs(hooves(mf.MF, mf.MHN, 0.066), bare), ((-0.28, -0.01, -0.74), (0.28, 0.12, 0.8)), 0.004, '#1d1714', 300, 0.02), ('eye', eyes(MH + A([0.0965, 0.022, -0.155]), 0.0255), ((-0.14, 1.89, -1.52), (0.14, 1.99, -1.43)), 0.0025, '#0b0705', 120, 0.007, 'head')]
     else: parts += [(q[0], hoofs(q[1], bare), *q[2:]) if q[0] == 'hoof' else q for q in base['parts'] if q[0] != 'body']
-    return dict(of=of, pull=0.0, ears=(0.03 if moose else 0.012, 400), face=lambda V: V[:, 0] * 0, scale=1.0 if moose else 0.55, coat=lambda V, N: (LONG[of](V, N), grown(V, N)), locks=6500, wide=(0.55, 0.014) if moose else (0.6, 0.009), lift=0.13, curl=1.75, grain=((130, 22, 130), (130, 130, 22)) if moose else base['grain'], parts=parts)
+    return dict(of=of, lain=True, deep=0.8, vary=0.25, pull=0.0, ears=(0.03 if moose else 0.012, 220), face=lambda V: V[:, 0] * 0, scale=1.0 if moose else 0.55, coat=lambda V, N: (LONG[of](V, N), grown(V, N)), locks=2600, wide=(0.78, 0.024) if moose else (0.85, 0.015), lift=0.13, curl=1.75, grain=((130, 22, 130), (130, 130, 22)) if moose else base['grain'], parts=parts)
 KILLS = dict(moosecut=('moose', False), moosebare=('moose', True), deercut=('deer', False), deerbare=('deer', True))

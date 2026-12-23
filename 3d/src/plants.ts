@@ -12,7 +12,7 @@ import { groundLookFor } from '../../src/game/art/ground';
 import { Build, S, U, clamp, dispose, patch, rand, trs, type Patch } from './kit';
 import type { Land } from './land';
 import type { Patch as Contact } from './contact';
-import { SQUARE, fallenLeaves, floraMats, floraReady, plant, wild } from './flora';
+import { REED_SNOW, SQUARE, fallenLeaves, floraMats, floraReady, plant, wild } from './flora';
 import { DETAIL, model, picture, ranged, tiered } from './models';
 import { rock, rockMat, scan, scanMat, type Scan } from './scans';
 import type { Textures } from './paint';
@@ -98,7 +98,7 @@ export class Plants {
       leaves: lam({ map: tex.leaves, ...card }, { key: 'leaves', wide: true, sway: 0.0042, cut: true, soft: true, through: 1.6 }),
       twigs: lam({ map: tex.twigs, ...card }, { key: 'twigs', wide: true, sway: 0.0038, cut: true, soft: true, color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.8, 0.86), max(uRime * 0.7, smoothstep(0.4, 1.0, uSnow) * 0.35));' }),
       grass: lam({ map: tex.grass, ...card }, { key: 'grass', sway: 0.05, soft: true, through: 0.9, fade: [20, 29], color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.9), clamp(uSnow * 0.5 + uRime * 0.5, 0.0, 0.8));' }),
-      cattail: lam({ map: tex.cattail, ...card }, { key: 'cattail', sway: 0.03, soft: true }),
+      cattail: lam({ map: tex.cattail, ...card }, { key: 'cattail', sway: 0.03, soft: true, ...REED_SNOW }),
       fern: lam({ map: tex.fern, ...card }, { key: 'fern', sway: 0.04, soft: true, through: 0.8, fade: [20, 29], color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.9), clamp(uSnow * 0.6 + uRime * 0.5, 0.0, 0.8));' }),
       sapling: lam({ map: tex.bough, ...card }, { key: 'sapling', wide: true, sway: 0.01, snow: true, hold: 0.7, soft: true, cut: true, through: 0.5, fade: [21, 29] }),
       pebble: lam({}, { key: 'pebble', snow: true, fade: [16, 26], color: 'diffuseColor.rgb *= (0.7 + 0.6 * vnoise(vWP.xz * 23.0 + vWP.y * 19.0)) * (0.6 + 0.4 * smoothstep(0.0, 0.25, vWP.y));' }),

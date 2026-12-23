@@ -4,7 +4,7 @@
  * it draws its own.
  */
 import * as THREE from 'three';
-import { patch } from './kit';
+import { patch, type Patch } from './kit';
 import { groupShape, model, picture, tiered } from './models';
 
 /** Squares on the `flora` picture, left to right and top to bottom. */
@@ -47,14 +47,23 @@ const DUSTED = (most: number) => `if (uSnow > 0.25 || uRime > 0.0) {
   float clump = smoothstep(0.3, 0.7, vnoise(vWP.xz * 5.0 + vWP.y * 6.0));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.91), max(smoothstep(0.3, 0.8, uSnow) * (0.25 + 0.75 * clump) * ${most.toFixed(2)}, uRime * 0.6));
 }`;
+/** Bulrushes stand up into the weather: rime all over, and snow plastered in clumps on the upper stalks and the heads, whose dark brown still shows between (#198). */
+export const REED_SNOW: Pick<Patch, 'vpars' | 'vmain' | 'pars' | 'color'> = {
+  vpars: 'varying float vUp;', vmain: 'vUp = transformed.y;', pars: 'varying float vUp;',
+  color: `if (uSnow > 0.25 || uRime > 0.0) {
+  float clump = smoothstep(0.35, 0.65, vnoise(vec2((vWP.x + vWP.z) * 19.0, vWP.y * 8.0))), high = smoothstep(0.4, 1.5, vUp), brown = high * smoothstep(0.3, 0.14, dot(diffuseColor.rgb, vec3(0.33)));
+  float lies = max(smoothstep(0.3, 0.8, uSnow) * (0.3 + (0.2 + 0.4 * high) * clump), uRime * (0.55 + 0.25 * high));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.91), lies * (1.0 - 0.85 * brown * (1.0 - 0.75 * clump)));
+}`,
+};
 /** What they're drawn with. `spray` is for things you see over and through (birches, bushes), so it clears a wide way to you; `under` for what grows round your feet. */
 export function floraMats(): Record<'spray' | 'reed' | 'under' | 'turf' | 'lying' | 'wild' | 'loose', THREE.Material> {
-  const leaf = (p: { key: string; sway: number; through: number; wide?: boolean; cut?: boolean; fade?: [number, number]; snow: number; relief?: boolean }) => patch(
+  const leaf = (p: { key: string; sway: number; through: number; wide?: boolean; cut?: boolean; fade?: [number, number]; snow: number; relief?: boolean; more?: Partial<Patch> }) => patch(
     new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('flora'), normalMap: p.relief ? picture('flora_n') : null, alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }),
-    { key: `flora-${p.key}`, sway: p.sway, soft: true, wide: p.wide, cut: p.cut, through: p.through, fade: p.fade, color: DUSTED(p.snow) });
+    { key: `flora-${p.key}`, sway: p.sway, soft: true, wide: p.wide, cut: p.cut, through: p.through, fade: p.fade, color: DUSTED(p.snow), ...p.more });
   const solid = (key: string, fade?: [number, number]) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), normalMap: picture('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 } });
   return {
-    spray: leaf({ key: 'spray', sway: 0.0042, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true }), reed: leaf({ key: 'reed', sway: 0.03, through: 0.6, snow: 0.5 }),
+    spray: leaf({ key: 'spray', sway: 0.0042, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true }), reed: leaf({ key: 'reed', sway: 0.03, through: 0.6, snow: 0, more: REED_SNOW }),
     under: leaf({ key: 'under', sway: 0.05, through: 0.8, fade: [20, 29], snow: 0.8 }), turf: leaf({ key: 'turf', sway: 0.05, through: 0.9, fade: [20, 29], snow: 0.7 }), lying: leaf({ key: 'lying', sway: 0, through: 0, fade: [20, 29], snow: 1 }),
     wild: solid('wild'), loose: solid('loose', [18, 28]),
   };

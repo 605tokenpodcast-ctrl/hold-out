@@ -4,7 +4,7 @@
  * can't, callers draw their own.
  */
 import * as THREE from 'three';
-import { patch } from './kit';
+import { Build, patch } from './kit';
 import { loadModel, model, picture } from './models';
 
 export type Gear = 'ring' | 'coals' | 'brand' | 'bag' | 'blanket' | 'pad' | 'sack' | 'snowshoe' | 'fishdry' | 'strip' | 'strip2' | 'fishraw' | 'joint' | 'hide' | 'hearth' | 'chimney' | 'quinzhee';
@@ -18,6 +18,26 @@ export function gear(name: Gear): THREE.BufferGeometry {
   out.setIndex([...g.parts[0].index[0]]);
   return out;
 }
+/**
+ * A pair of snowshoes to walk in (#197), each lying flat with the ball of the foot at its middle, its tip forward (-z) and turned up,
+ * and a strap over the toes. Before the made one has come: a bent hoop with bars and lacing.
+ */
+export function snowshoes(strap: THREE.Material): { group: THREE.Group; mats: THREE.Material[] }[] {
+  const made = gearReady();
+  return [0, 1].map(() => {
+    const b = new Build(), mat = made ? patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('camp'), normalMap: picture('camp_n') }), { key: 'snowshoe', snow: true, lie: [0.6, 1], hold: 0.45, rim: 0.4, shine: { wet: 0.7 } }) : strap;
+    if (made) b.add(mat, gear('snowshoe'), 0xffffff, new THREE.Matrix4().makeRotationX(-Math.PI / 2).premultiply(new THREE.Matrix4().makeTranslation(0, 0, SHOE.tail)));
+    else {
+      b.add(mat, new THREE.TorusGeometry(1, 0.08, 5, 22).rotateX(Math.PI / 2).scale(0.115, 0.115, 0.4).translate(0, 0, SHOE.tail - 0.41), '#96683a');
+      for (let z = -0.28; z < SHOE.tail - 0.05; z += 0.075) for (const s of [-1, 1]) b.log(mat, [-0.09 * s, 0, z], [0.09 * s, 0, z + 0.075], 0.0035, '#c9b48a', 0.0035, 4);
+    }
+    b.add(strap, new THREE.TorusGeometry(0.056, 0.0075, 5, 14, Math.PI).scale(1, 1.25, 2.6).translate(0, 0.004, -0.01), '#4a3323');
+    return { group: b.group(), mats: made ? [mat] : [] };
+  });
+}
+/** How far a snowshoe reaches behind the ball of the foot and before it, metres. */
+export const SHOE = { tail: 0.47, tip: 0.34 } as const;
+
 /** Turns a thing that stands `high` metres either side of its middle so that it reaches from a to b. */
 export function between(a: THREE.Vector3, b: THREE.Vector3, high: number, thick = 1): THREE.Matrix4 {
   const d = b.clone().sub(a), len = d.length();

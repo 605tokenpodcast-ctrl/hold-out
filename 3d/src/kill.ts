@@ -3,7 +3,7 @@
  * lying in its blood.
  */
 import * as THREE from 'three';
-import { Creature, beastsReady, type Left } from './beasts';
+import { Creature, beastsReady, LIES, remains, type Left } from './beasts';
 import { S, patch, rand } from './kit';
 
 type Game = 'moose' | 'deer';
@@ -31,17 +31,23 @@ function stain(x: number, z: number, wide: number, turn: number, seed: number, f
 
 export class Kill {
   readonly group = new THREE.Group();
-  private beast: Creature | null = null; private blood: THREE.Mesh | null = null;
-  /** `x`, `y`: its tile. */
+  private beast: { fur(): void; dispose(): void } | null = null; private blood: THREE.Mesh | null = null;
+  /** `x`, `y`: its tile. It lies with the slope it's on. */
   constructor(kind: Game, stage: number, x: number, y: number, floor: (x: number, y: number) => number) {
     if (!beastsReady()) return; // the camp is built again when it comes
-    const big = kind === 'moose', m = this.beast = new Creature(kind, false, killReady(kind, stage) ? leftOf(kind, stage) : undefined), R = m.root, turn = x * 1.7 + y + 0.4, r = rand(x * 512 + y);
-    m.lay(); m.fur(); R.rotation.set(0, turn, 1.42, 'YXZ'); R.position.set((x + 0.5) * S, floor(x + 0.5, y + 0.5) + (big ? 0.27 : 0.14), (y + 0.5) * S); R.translateY(big ? -1.35 : -0.85);
-    this.group.add(R);
-    if (stage) { this.blood = stain((x + 0.5) * S, (y + 0.5) * S, big ? 1.75 : 1.05, turn, r() * 40, floor); this.group.add(this.blood); }
+    const big = kind === 'moose', as = leftOf(kind, stage), turn = x * 1.7 + y + 0.4, r = rand(x * 512 + y), cx = x + 0.5, cy = y + 0.5, far = (big ? 0.8 : 0.5) / S, at = new THREE.Vector3(cx * S, floor(cx, cy), cy * S);
+    const slope = new THREE.Vector3((floor(cx - far, cy) - floor(cx + far, cy)) / (2 * far * S), 1, (floor(cx, cy - far) - floor(cx, cy + far)) / (2 * far * S)).normalize(), lies = new THREE.Quaternion().setFromUnitVectors(UP, slope).multiply(new THREE.Quaternion().setFromAxisAngle(UP, turn));
+    const left = as && killReady(kind, stage) ? remains(kind, as) : null;
+    if (left) { left.root.position.copy(at); left.root.quaternion.copy(lies); this.beast = left; this.group.add(left.root); left.fur(); }
+    else {
+      const m = this.beast = new Creature(kind), R = m.root, L = LIES[kind]; m.lay();
+      R.quaternion.copy(lies).multiply(new THREE.Quaternion().setFromAxisAngle(BACK, Math.PI / 2)); R.position.copy(at).add(new THREE.Vector3(L.back, L.up, 0).applyQuaternion(lies)); m.fur(); this.group.add(R);
+    }
+    if (stage) { this.blood = stain(cx * S, cy * S, big ? 1.75 : 1.05, turn, r() * 40, floor); this.group.add(this.blood); }
   }
   /** Draws as much of its coat as the pace allows (`Creature.fur`). */
   fur() { this.beast?.fur(); }
   /** The animal's shape is shared, so it stays. */
   dispose() { this.group.removeFromParent(); this.beast?.dispose(); if (this.blood) { this.blood.geometry.dispose(); (this.blood.material as THREE.Material).dispose(); } }
 }
+const UP = new THREE.Vector3(0, 1, 0), BACK = new THREE.Vector3(0, 0, 1);

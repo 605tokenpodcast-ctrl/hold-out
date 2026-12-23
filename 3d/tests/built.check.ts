@@ -1,12 +1,12 @@
 /** The animals built in Blender as the game puts them together: sent for when they're wanted, sound at every joint, a bird's wings folded or open and never both. */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { Creature, FUR, beastsReady, loadBeasts, type Beast, type Left } from '../src/beasts';
+import { Creature, FUR, beastsReady, loadBeasts, type Beast } from '../src/beasts';
 import { Kill, killReady } from '../src/kill';
 import { U } from '../src/kit';
 import { model, type AnimalModel } from '../src/models';
 
-const KINDS = ['moose', 'bear', 'deer', 'wolf', 'fox', 'hare', 'otter', 'owl', 'grouse', 'jay', 'loon'] as const satisfies Beast[], LEFT: [Beast, Left][] = [['moose', 'moosecut'], ['moose', 'moosebare'], ['deer', 'deercut'], ['deer', 'deerbare']];
+const KINDS = ['moose', 'bear', 'deer', 'wolf', 'fox', 'hare', 'otter', 'owl', 'grouse', 'jay', 'loon'] as const satisfies Beast[];
 const skins = (m: Creature) => m.root.children.filter((o): o is THREE.SkinnedMesh => (o as THREE.SkinnedMesh).isSkinnedMesh);
 
 describe('the animals built in Blender', () => {
@@ -18,11 +18,11 @@ describe('the animals built in Blender', () => {
   });
   it('hold together standing, going, flying and lying down', async () => {
     const at = new THREE.Vector3(), box = new THREE.Box3();
-    for (const [kind, as] of [...KINDS.map((k) => [k, undefined] as [Beast, undefined]), ...LEFT]) {
-      await vi.waitUntil(() => beastsReady(kind, as)); const m = new Creature(kind, false, as), what = as ?? kind;
+    for (const kind of KINDS) {
+      await vi.waitUntil(() => beastsReady(kind)); const m = new Creature(kind), what = kind;
       const sound = () => { m.root.updateMatrixWorld(true); for (const o of skins(m)) { o.skeleton.update(); const n = o.geometry.attributes.position.count; for (let i = 0; i < n; i += 37) { o.getVertexPosition(i, at); if (![at.x, at.y, at.z].every(Number.isFinite)) throw new Error(`${what}: a corner is nowhere`); box.expandByPoint(at); } } };
       for (const v of [0, 1.2, 5]) for (let i = 0; i < 6; i++) { m.update(1 / 30, v / 30); sound(); }
-      if (kind === 'moose' || kind === 'deer') { m.lay(); sound(); }
+      if (kind === 'moose' || kind === 'deer') for (const side of [1, -1]) { m.lay(side); sound(); }
       expect(box.getSize(at).length(), what).toBeLessThan(6); box.makeEmpty(); m.dispose();
     }
   });

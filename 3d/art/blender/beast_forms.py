@@ -53,11 +53,14 @@ def bear_claw(p):
         for k in range(5): u = (k - 2) / 2; a = A([0.203 + u * 0.056, 0.036, fz - 0.106 + 0.0128 * u * u]); c = a + A([0, 0.001, -l * 0.55]); d = np.minimum(d, smin(limb(m, a, c, 0.0082, 0.0062), limb(m, c, c + A([0, -0.024, -l * 0.45]), 0.0062, 0.0018), 0.004))
     return d
 def col_bear(p, n):
-    o = p - BH; q = mirror(o); oy, oz = o[:, 1], o[:, 2]; c = np.tile(rgb('#1e1916'), (len(p), 1)); c = lay(c, '#2a221d', step(0.0, 0.9, n[:, 1]) * 0.6); c = lay(c, '#15110f', step(0.45, 0.2, p[:, 1]) * 0.7)
+    o = p - BH; q = mirror(o); oy, oz = o[:, 1], o[:, 2]; c = np.tile(rgb('#242120'), (len(p), 1)); y, z = p[:, 1], p[:, 2]; body = step(-0.95, -0.8, z); wave = 0.5 + 0.5 * smooth_noise(p * [1, 1, 0.6], 5, 3)
+    # Warm charcoal, rusty brown where the sun gets at it: over the shoulders, along the back and down the flanks.
+    c = lay(c, '#38302a', body * step(0.1, 0.9, n[:, 1]) * (0.35 + 0.5 * wave)); c = lay(c, '#372d27', body * np.maximum(bump(z, -0.4, 0.2) * step(0.45, 0.7, y), bump(z, 0.42, 0.22) * step(0.4, 0.65, y)) * wave * 0.7); c = lay(c, '#322a26', body * bump(y, 0.62, 0.14) * step(0.35, 0.7, wave) * 0.6)
+    c = lay(c, '#1c1918', step(0.45, 0.2, y) * 0.75); c = lay(c, '#1e1b1a', step(0.0, -0.7, n[:, 1]) * 0.6); c = lay(c, '#272321', step(-0.9, -1.0, z) * 0.6)
     c = lay(c, '#36261b', step(-0.15, -0.185, oz) * 0.8); c = lay(c, '#745438', step(-0.18, -0.225, oz) * 0.9); c = lay(c, '#94765a', step(-0.2, -0.26, oz) * step(-0.05, -0.085, oy) * 0.6); c = lay(c, '#5e4330', step(-0.2, -0.3, oz) * step(-0.03, 0.0, oy) * 0.4)
     c = lay(c, '#120d0b', step(0.028, 0.017, far(q, (0.0665, 0.043, -0.1465))) * 0.95); c = lay(c, '#15100d', step(0.045, 0.03, far(o, B_NOSE)) * 0.95); c = lay(c, '#1a120e', bump(oy, -0.087 + 0.10 * (oz + 0.3), 0.005) * step(-0.17, -0.2, oz) * 0.85)
-    return patchy(p, c, 9, 0.14)
-def col_bear_ear(p, n): c = np.tile(rgb('#1a1513'), (len(p), 1)); return lay(c, '#30261f', step(0.0, -0.6, n[:, 2]) * 0.7)
+    return patchy(p, c, 13, 0.24)
+def col_bear_ear(p, n): c = np.tile(rgb('#262220'), (len(p), 1)); return lay(c, '#3f3127', step(0.0, -0.6, n[:, 2]) * 0.7)
 def coat_bear(V, N):
     y, z = V[:, 1], V[:, 2]; o = V - BH; L = np.full(len(V), 0.082); L += 0.022 * step(0.6, 0.42, y) * step(0.3, 0.42, y); L *= 1 - 0.35 * step(0.6, 0.72, z) * step(0.8, 0.7, y); L += 0.012 * bump(z, -0.6, 0.18); L *= 1 - 0.45 * step(0.36, 0.16, y); L *= 1 - 0.55 * step(0.12, 0.06, y)
     hd = step(-0.86, -1.0, z); L *= 1 - 0.45 * hd; L *= 1 - 0.7 * step(-0.12, -0.19, o[:, 2]); bare = np.maximum(step(-0.17, -0.205, o[:, 2]), step(0.03, 0.02, far(mirror(o), B_EYE))); return L, 1 - np.maximum(bare, step(0.045, 0.03, y))
@@ -155,14 +158,14 @@ def coat_wolf(V, N):
     hd = step(-0.62, -0.72, z); L *= 1 - 0.5 * hd; L *= 1 - 0.55 * hd * step(-0.06, -0.11, o[:, 2]); bare = np.maximum(hd * step(-0.13, -0.165, o[:, 2]), step(0.034, 0.026, far(mirror(o), W_EYE))); return L, 1 - np.maximum(bare, step(0.045, 0.03, y) * (z < 0.46))
 
 def at(c, x, y, z): return tuple(tuple(c * [0, 1, 1] + A([s * x, s * y, s * z])) for s in (-1, 1))
-# parts: name, solid, box, how fine, colour, triangles, how far the bake looks, joint. `locks`: how many, and how wide for their length. `lift`: how far they stand off.
+# parts: name, solid, box, how fine, colour, triangles, how far the bake looks, joint. `locks`: how many, and how wide for their length. `lift`: how far they stand off; `vary`: how unlike in brightness; `deep`: how rough the skin under them is drawn.
 FORM = dict(
-    bear=dict(pull=0.05, ears=(0.03, 700), face=lambda V: step(-0.95, -1.03, V[:, 2]), scale=0.75, coat=coat_bear, locks=9000, wide=(0.55, 0.012), lift=0.13, curl=1.6, grain=((90, 20, 90), (90, 90, 20)), parts=[
+    bear=dict(pull=0.05, ears=(0.03, 700), face=lambda V: step(-0.95, -1.03, V[:, 2]), scale=0.75, coat=coat_bear, locks=5200, wide=(0.66, 0.018), lift=0.17, curl=1.45, vary=0.34, deep=0.95, grain=((90, 20, 90), (90, 90, 20)), parts=[
         ('body', bear, ((-0.44, -0.02, -1.29), (0.44, 1.24, 0.96)), 0.0065, col_bear, 7000, 0.022), ('ear', bear_ear_, ((-0.24, 0.92, -0.94), (0.24, 1.1, -0.8)), 0.0032, col_bear_ear, 600, 0.012),
         ('eye', eyes(BH + A((0.0625, 0.043, -0.144)), 0.0135), at(BH + A([0, 0.043, -0.145]), 0.085, 0.02, 0.02), 0.0014, '#1b0f08', 160, 0.004, 'head'), ('nose', bear_nose, at(BH + A(B_NOSE), 0.04, 0.03, 0.035), 0.0014, '#0c0909', 300, 0.004, 'head'), ('claw', bear_claw, ((-0.28, -0.01, -0.68), (0.28, 0.07, 0.31)), 0.0022, '#332a22', 760, 0.004)]),
-    deer=dict(pull=0.025, ears=(0.012, 700), face=lambda V: step(-0.67, -0.73, V[:, 2]), scale=0.55, coat=coat_deer, locks=10300, wide=(0.55, 0.007), lift=0.1, curl=1.75, grain=((190, 34, 190), (190, 190, 34)), parts=[
+    deer=dict(pull=0.025, ears=(0.012, 700), face=lambda V: step(-0.67, -0.73, V[:, 2]), scale=0.55, coat=coat_deer, locks=5900, wide=(0.66, 0.0105), lift=0.1, curl=1.75, grain=((190, 34, 190), (190, 190, 34)), parts=[
         ('body', deer, ((-0.25, -0.02, -1.05), (0.25, 1.48, 0.72)), 0.005, col_deer, 7600, 0.014), ('ear', deer_ear_, ((-0.22, 1.34, -0.76), (0.22, 1.53, -0.62)), 0.0024, col_deer_ear, 800, 0.01),
         ('eye', eyes(DH + A(D_EYE), 0.0158), at(DH + A([0, 0.014, -0.075]), 0.065, 0.022, 0.022), 0.0014, '#0b0705', 180, 0.004, 'head'), ('hoof', hooves(DF, DHN, 0.03), ((-0.16, -0.01, -0.46), (0.16, 0.07, 0.48)), 0.0026, '#1d1714', 480, 0.008)]),
-    wolf=dict(pull=0.025, ears=(0.022, 700), face=lambda V: step(-0.62, -0.7, V[:, 2]), scale=0.5, coat=coat_wolf, locks=10300, wide=(0.5, 0.008), lift=0.12, curl=1.6, grain=((150, 28, 150), (150, 150, 28)), parts=[
+    wolf=dict(pull=0.025, ears=(0.022, 700), face=lambda V: step(-0.62, -0.7, V[:, 2]), scale=0.5, coat=coat_wolf, locks=5900, wide=(0.62, 0.0125), lift=0.12, curl=1.6, grain=((150, 28, 150), (150, 150, 28)), parts=[
         ('body', wolf_, ((-0.2, -0.02, -0.98), (0.2, 0.98, 0.68)), 0.0045, col_wolf, 7200, 0.014), ('ear', wolf_ear_, ((-0.16, 0.85, -0.71), (0.16, 1.03, -0.59)), 0.0024, col_wolf_ear, 700, 0.01),
         ('eye', eyes(WH + A((0.0435, 0.022, -0.0815)), 0.0115), at(WH + A([0, 0.022, -0.0815]), 0.062, 0.016, 0.016), 0.0011, '#8a5a1e', 160, 0.003, 'head'), ('nose', wolf_nose, at(WH + A(W_NOSE), 0.025, 0.02, 0.022), 0.001, '#0b0808', 260, 0.003, 'head'), ('claw', wolf_claw, ((-0.13, -0.005, -0.42), (0.13, 0.04, 0.25)), 0.0014, '#26201b', 420, 0.003)]))

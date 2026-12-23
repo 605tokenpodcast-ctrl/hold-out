@@ -31,6 +31,25 @@ describe('the survivor', () => {
     }
     p.dispose();
   });
+  it('#197: snowshoes stay under your feet, flat on the snow as you stand on them and never down through it', () => {
+    const p = new Person('you'), dt = 1 / 60, v = new THREE.Vector3(), bones = (p.root.children[0] as THREE.SkinnedMesh).skeleton.bones, slope = (x: number, z: number) => 0.12 * z - 0.05 * x, before = p.root.children.length;
+    p.update(dt, 0, { stride: null, speed: 0 }); expect(p.root.children.length).toBe(before); // none till they're worn
+    for (const ground of [undefined, slope]) for (const speed of [0, 1.6, 6.4]) {
+      let stride = 0, flat = 0;
+      for (let i = 0; i < 150; i++) {
+        p.update(dt, i * 1000 * dt, { stride: speed ? stride += strideRate(speed) * dt : null, speed, shoes: true, ground }); if (i < 60) continue;
+        p.root.updateMatrixWorld(true); const pair = p.root.children.slice(before); expect(pair.length).toBe(2);
+        pair.forEach((s, k) => {
+          expect(s.visible).toBe(true); const toe = bones[BONE[k ? 'toeR' : 'toeL']].getWorldPosition(new THREE.Vector3()); expect(Math.hypot(toe.x - s.position.x, toe.z - s.position.z), 'under the foot').toBeLessThan(0.03); expect(toe.y - s.position.y).toBeGreaterThan(0); expect(toe.y - s.position.y).toBeLessThan(0.12);
+          for (const z of [-0.33, 0, 0.46]) { v.set(0, 0, z).applyMatrix4(s.matrixWorld); expect(v.y - (ground?.(v.x, v.z) ?? 0), `${speed} m/s, under the snow`).toBeGreaterThan(-0.02); }
+          if (Math.abs(s.rotation.x) < 0.02) flat++;
+        });
+      }
+      if (!ground) expect(flat).toBeGreaterThan(20);
+    }
+    p.update(dt, 5000, { stride: null, speed: 0 }); expect(p.root.children.slice(before).some((s) => s.visible)).toBe(false); // and off again
+    p.dispose();
+  });
   it('#156: wears a plain body till the sculpted one comes, then changes into it where it stands', async () => {
     const p = new Person('you'), body = p.root.children[0] as THREE.SkinnedMesh, plain = body.geometry, bone = plain.getAttribute('skinIndex');
     expect(plain.index!.count).toBeGreaterThan(1000);

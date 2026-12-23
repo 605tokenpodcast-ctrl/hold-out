@@ -839,8 +839,8 @@ export default class World3D implements World {
     if (d > 1.9) return; // a worn-out stride at full speed is a step and a half
     const kind = printKind(snowCover(g.season), g.tileAt(g.tx, g.ty), Tile.Sand, Tile.Bog, g.tileAt(g.tx, g.ty) !== Tile.Rock ? dampOf((a, b) => g.tileAt(a, b), g.tx, g.ty) : 0);
     if (!kind || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(g.tx, g.ty)) && snowCover(g.season) < 0.4) return;
-    const k = (left ? -1 : 1) * mix(0.036, 0.022, running(go));
-    this.tracks.add(s.x - Math.sin(ang) * k + Math.cos(ang) * ahead, s.y + Math.cos(ang) * k + Math.sin(ang) * ahead, ang, kind === 'soft');
+    const shoe = this.shod(), k = (left ? -1 : 1) * (shoe ? 0.06 : mix(0.036, 0.022, running(go)));
+    this.tracks.add(s.x - Math.sin(ang) * k + Math.cos(ang) * ahead, s.y + Math.cos(ang) * k + Math.sin(ang) * ahead, ang, kind === 'soft', shoe);
   }
 
   private radioCall(free: boolean) {
@@ -853,6 +853,8 @@ export default class World3D implements World {
 
   /** The ground by you, from your own feet, for planting them on a slope. */
   private under = (dx: number, dz: number) => this.floor((this.me.x + dx) / S, (this.me.z + dz) / S) - this.me.y;
+  /** Whether you're on your snowshoes (#197): out of doors, with snow to walk on. */
+  private shod() { return !this.room && this.g.count('snowshoes') > 0 && snowCover(this.g.season) > 0.25; }
   /** How deep the snow is you're lifting your feet through, 0..1 (none on a packed trail or on snowshoes). */
   private wading() { const g = this.g, snow = snowCover(g.season); return snow > 0.3 && g.count('snowshoes') < 1 && !packed(g, g.tx, g.ty) ? clamp((snow - 0.3) * 1.4) : 0; }
 
@@ -880,7 +882,7 @@ export default class World3D implements World {
       if (!still) dip = thirstDip(this.now - this.thirst.at, this.thirst.rasp, !this.walking && feel.rasp, this.now) * 0.03;
     } else this.thirst.next = Math.max(this.thirst.next, this.now + 15000);
     const W = this.work, st: PersonState = {
-      stride: this.walking ? this.stride : null, speed: this.speed, deep: this.walking && !this.room ? this.wading() : 0, ground: this.room ? undefined : this.under, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now, lying: this.lying,
+      stride: this.walking ? this.stride : null, speed: this.speed, deep: this.walking && !this.room ? this.wading() : 0, shoes: this.shod(), ground: this.room ? undefined : this.under, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now, lying: this.lying,
       work: W ? { pose: W.w.pose, frameMs: W.w.frameMs, ms: this.now - W.t0, tool: W.tool } : null, sway: still || this.inside ? 0 : buffet(windHere(g.climate.weather, this.exposure()), this.now),
       // #142: frost gathers on the hood and shoulders in bitter air (°F), and melts off inside.
       rime: this.room ? 0 : clamp((8 - g.air) / 30),

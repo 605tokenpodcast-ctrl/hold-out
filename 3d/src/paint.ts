@@ -244,6 +244,14 @@ export function makeTextures() {
   const oval = (c: C, x: number, y: number, rx: number, ry: number, a = 0) => { c.beginPath(); c.ellipse(x, y, rx, ry, a, 0, 7); c.fill(); };
   const prints = {
     boot: print((c) => { oval(c, 32, 20, 11, 17); oval(c, 32, 50, 9, 11); }),
+    // #197: a snowshoe's: long, blunt before and running to a tail, the frame pressed deepest, two bars, and the lacing's weave.
+    snowshoe: canvas(128, 128, (c) => {
+      const edge = () => { c.beginPath(); c.moveTo(64, 126); c.bezierCurveTo(58, 96, 43, 78, 44, 48); c.bezierCurveTo(45, 22, 52, 5, 64, 4); c.bezierCurveTo(76, 5, 83, 22, 84, 48); c.bezierCurveTo(85, 78, 70, 96, 64, 126); };
+      c.fillStyle = 'rgba(255,255,255,0.42)'; edge(); c.fill(); c.save(); c.clip(); c.strokeStyle = 'rgba(255,255,255,0.5)'; c.lineWidth = 2;
+      for (let i = -130; i < 260; i += 9) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i + 128, 128); c.moveTo(i, 128); c.lineTo(i + 128, 0); c.stroke(); }
+      c.fillStyle = '#fff'; c.fillRect(40, 38, 48, 5); c.fillRect(40, 82, 48, 5); oval(c, 64, 54, 9, 13); c.restore();
+      c.strokeStyle = '#fff'; c.lineWidth = 5; edge(); c.stroke();
+    }),
     hoof: print((c) => { oval(c, 24, 30, 7, 19, 0.12); oval(c, 40, 30, 7, 19, -0.12); oval(c, 24, 56, 3, 4); oval(c, 40, 56, 3, 4); }),
     hare: print((c) => { oval(c, 20, 16, 6, 14, 0.1); oval(c, 44, 16, 6, 14, -0.1); oval(c, 30, 44, 4, 7); oval(c, 35, 57, 4, 6); }),
     bird: print((c) => { c.strokeStyle = '#fff'; c.lineWidth = 5; for (const a of [-0.6, 0, 0.6]) { c.beginPath(); c.moveTo(32, 42); c.lineTo(32 + Math.sin(a) * 30, 42 - Math.cos(a) * 30); c.stroke(); } c.beginPath(); c.moveTo(32, 42); c.lineTo(32, 58); c.stroke(); }),

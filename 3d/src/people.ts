@@ -8,6 +8,7 @@ import type { BodyLook, BodyMotion } from '../../src/game/body';
 import { POSE_FRAMES, type Pose } from '../../src/game/work-look';
 import { BONE, BONES, GRIP, HAND, bowSaw, makeBody, pull, toolShape, wearBody, type Body } from './figure';
 import type { Patch } from './contact';
+import { SHOE, gearReady, snowshoes } from './gear';
 import { bodyAt, cadence, footAt, running } from './gait';
 import { FACE, POSE, SKIN, mixed, shown, stance, type Need, type Needs } from './needs';
 import { Build, STEEL, clamp, mix, patch } from './kit';
@@ -34,6 +35,8 @@ export interface PersonState {
   rime?: number;
   /** How deep the snow you're wading through is, 0..1: the feet lift higher. */
   deep?: number;
+  /** Snowshoes on your feet (#197): a wider stance, on top of the snow. */
+  shoes?: boolean;
   /** Height of the ground (metres, from the figure's own foot) at a spot by it, over the map. */
   ground?: (dx: number, dz: number) => number;
 }
@@ -101,6 +104,8 @@ export class Person {
   private lie = 0;
   /** Seconds you've stood with nothing in hand, how far into a yawn you are, the face and skin as they are now, and when you next blink. */
   private still = 0; private telling = false; private yawn = 0; private face: Record<string, number> = {}; private skin: Record<string, number> = {}; private lids = { next: 0, at: -1e9 };
+  /** The snowshoes, once they've been worn; `made` when they're the ones built in Blender. */
+  private shoes: { pair: ReturnType<typeof snowshoes>; made: boolean } | null = null;
   /** How far into walking you are (0 standing, 1 in full stride), the speed shown, and what the body feels of it. */
   private go = 0; private ph = 0; private v = 0; private push = 0; private bank = 0; private yaw: number | null = null;
   private feet = [new V3(), new V3()]; private off = [0, 0]; private heel = [0, 0]; private load = { y: 0, v: 0, x: 0, vx: 0 };
@@ -293,15 +298,15 @@ export class Person {
 
   /** The shade under this one: a soft pool under the body, and a darker one under each foot while it's down (#168). */
   *footing(): Iterable<Patch> {
-    const R = this.root.position, turn = this.root.rotation.y, c = Math.cos(turn), s = Math.sin(turn);
+    const R = this.root.position, turn = this.root.rotation.y, shod = !!this.shoes?.pair[0].group.visible, c = Math.cos(turn), s = Math.sin(turn);
     yield { x: R.x, z: R.z, long: 0.62, wide: 0.55, turn, dark: 0.34 };
-    for (let i = 0; i < 2; i++) { const f = this.feet[i]; yield { x: R.x + f.x * c + f.z * s, z: R.z - f.x * s + f.z * c, long: 0.27, wide: 0.17, turn, dark: 0.62, up: this.off[i] * 2 }; }
+    for (let i = 0; i < 2; i++) { const f = this.feet[i]; yield { x: R.x + f.x * c + f.z * s, z: R.z - f.x * s + f.z * c, long: shod ? 0.7 : 0.27, wide: shod ? 0.24 : 0.17, turn, dark: shod ? 0.4 : 0.62, up: this.off[i] * 2 }; }
   }
 
   /** Puts every joint where the pose asks: hips, then feet and legs, back and head, and last the arms. */
   private solve(dt: number, now: number, st: PersonState, tool: ToolKind | null, held: [number, number] | null, g: { v: number; run: number; limp: number; ph: number }) {
     const J = this.j, P = this.p, Q = this.q, go = this.go, { v, run, limp } = g, B = BONE;
-    const sy = Math.sin(this.root.rotation.y), cy = Math.cos(this.root.rotation.y), land = (x: number, z: number) => (st.ground && !st.lying ? clamp(st.ground(x * cy + z * sy, z * cy - x * sy), -0.45, 0.45) : 0);
+    const sy = Math.sin(this.root.rotation.y), cy = Math.cos(this.root.rotation.y), shod = !!st.shoes && !st.lying, sole = shod ? 0.02 : 0, land = (x: number, z: number) => (st.ground && !st.lying ? clamp(st.ground(x * cy + z * sy, z * cy - x * sy), -0.45, 0.45) : 0) + sole;
     // Feet: planted, swinging, or at rest where the pose has them.
     const pace = st.motion?.cadence ?? 1;
     let low = 0;
@@ -310,7 +315,7 @@ export class Person {
       const rx = i ? J.fxR : J.fxL, rz = i ? J.fzR : J.fzL, ry = i ? J.fyR : J.fyL, rp = i ? J.fpR : J.fpL;
       // Coming to a stop or setting off, the foot is lifted across to its new place, not dragged.
       const hop = Math.sin(Math.PI * clamp(go)) * 0.05 * (i ? 1 : 0.4);
-      const x = mix(rx, l.sign * mix(0.07, 0.04, run), go), z = mix(rz, f.z * bad, go), h = land(x, z), heel = mix(rp, f.heel * bad, go);
+      const x = mix(rx + (shod ? l.sign * 0.03 : 0), l.sign * (shod ? mix(0.125, 0.115, run) : mix(0.07, 0.04, run)), go), z = mix(rz, f.z * bad, go), h = land(x, z), heel = mix(rp, f.heel * bad, go);
       this.heel[i] = heel;
       this.feet[i].set(x, h + mix(ry, f.y * bad, go) + hop, z); this.off[i] = mix(ry, f.y * bad, go) + hop;
       low = i ? Math.min(low, h) : h;
@@ -324,8 +329,10 @@ export class Person {
       const y = Math.max(0, this.heel[i]) > 0 ? 1 : 0, ankle = this.feet[i].clone(); ankle.y += l.ankle;
       if (y) ankle.add(flat).sub(_b.copy(l.toBall).applyQuaternion(q)); else ankle.y -= this.heel[i] * 0.035; // up on the back of the heel
       Q[l.bones[5]].copy(q); Q[l.bones[6]].setFromEuler(_e.set(-Math.max(-0.1, this.heel[i] * (this.feet[i].y - land(this.feet[i].x, this.feet[i].z) < 0.03 ? 0.12 : 0.75)), out, 0, 'YXZ'));
+      if (shod) this.strapOn(i, _b.copy(l.toBall).applyQuaternion(q).add(ankle), l.toBall.y + l.ankle, out, (x, z) => land(x, z) - sole);
       return ankle;
     });
+    if (this.shoes) for (const s of this.shoes.pair) s.group.visible = shod;
     for (let n = 0; n < 2; n++) LIMB.forEach((l, i) => {
       const hip = _a.copy(l.hip).applyQuaternion(Q[B.pelvis]).add(hips), d = _b.copy(target[i]).sub(hip), far = (l.thigh + l.shin) * 0.998, flatLen = Math.hypot(d.x, d.z);
       // A foot in the air may trail out of reach; as it comes down, or has just left, the hips give.
@@ -380,6 +387,16 @@ export class Person {
     const m = this.body.mesh, a = this.lie * 1.5; wearBody(this.body, this.kind); m.position.y = this.lie * 0.16; m.rotation.x = a;
   }
 
+  /** Puts a snowshoe under the ball of a foot, `high` over its sole: flat on the snow, or tail down behind it as it's lifted. */
+  private strapOn(i: number, ball: THREE.Vector3, high: number, out: number, snow: (x: number, z: number) => number) {
+    if (!this.shoes || !this.shoes.made && gearReady()) { this.unstrap(); this.shoes = { pair: snowshoes(this.kit), made: gearReady() }; for (const s of this.shoes.pair) { s.group.traverse((o) => { o.castShadow = o.receiveShadow = true; }); this.root.add(s.group); } }
+    const g = this.shoes.pair[i].group, y = Math.max(ball.y - high - 0.008, snow(ball.x, ball.z) + 0.01), s = Math.sin(out), c = Math.cos(out);
+    const tail = snow(ball.x + s * SHOE.tail, ball.z + c * SHOE.tail) + 0.01, tip = snow(ball.x - s * SHOE.tip, ball.z - c * SHOE.tip) + 0.01;
+    g.position.set(ball.x, y, ball.z);
+    g.rotation.set(Math.max(Math.min(0.42, Math.atan2(y - tail, SHOE.tail)), Math.atan2(tip - y, SHOE.tip)), out, 0, 'YXZ');
+  }
+  private unstrap() { for (const s of this.shoes?.pair ?? []) { s.group.removeFromParent(); s.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); }); for (const m of s.mats) m.dispose(); } this.shoes = null; }
+
   /** A shiver's shake just now (standing in the cold), about -1..1. */
   private shiver(now: number, st: PersonState) { const k = st.stride === null ? st.motion?.shiver ?? 0 : 0; return k ? (Math.sin(now / 21) + 0.6 * Math.sin(now / 17)) * k * 1.4 : 0; }
   private joint(n: string, from: THREE.Vector3, q: THREE.Quaternion) { const b = BONES[BONE[n]]; this.p[BONE[n]].copy(b.at).sub(BONES[b.parent].at).applyQuaternion(q).add(from); }
@@ -400,7 +417,7 @@ export class Person {
     if (L) { w.thin.value = L.thin; w.wet.value = L.wet ? 1 : 0; w.mitt.value = L.frost ? 1 : 0; }
   }
   dispose() {
-    this.root.removeFromParent(); for (const m of this.body.mats) m.dispose(); this.body.mesh.skeleton.dispose(); this.kit.dispose(); // the shape itself is kept for the next one
+    this.unstrap(); this.root.removeFromParent(); for (const m of this.body.mats) m.dispose(); this.body.mesh.skeleton.dispose(); this.kit.dispose(); // the shape itself is kept for the next one
     for (const o of [...this.tools.values(), ...(this.piece ? [this.piece] : [])]) o.traverse((m) => { if ((m as THREE.Mesh).isMesh) (m as THREE.Mesh).geometry.dispose(); });
   }
 }

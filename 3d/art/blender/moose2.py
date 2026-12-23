@@ -21,7 +21,7 @@ ln = np.empty(len(lv) * 3, np.float32); low['body'].data.vertices.foreach_get('n
 o = V - MH; hd = step(-1.2, -1.34, V[:, 2]); L = np.full(len(V), 0.075); y, z = V[:, 1], V[:, 2]
 L += 0.075 * bump(z, -0.5, 0.32) * step(1.62, 1.9, y); L += 0.06 * step(-0.62, -0.9, z) * (1 - hd); L += 0.05 * step(1.3, 1.1, y) * step(1.0, 1.08, y); L *= 1 - 0.62 * step(1.05, 0.8, y); L *= 1 - 0.55 * hd; L *= 1 - 0.6 * hd * step(-0.25, -0.5, o[:, 2])
 bell = (np.abs(V[:, 0]) < 0.09) & (z < -1.05) & (z > -1.3) & (y < 1.68); L = np.where(bell, 0.15, L); bare = hd * step(-0.5, -0.62, o[:, 2]); hoofs = step(0.1, 0.07, y); eye = np.linalg.norm(np.abs(o * [1, 0, 0]) + o * [0, 1, 1] - [0.1, 0.022, -0.155], axis=1) < 0.05
-wt = (0.075 / L) ** 1.25 * (1 - bare) * (1 - hoofs) * (~eye); tri, B = tuft.sow(V, F, N, wt, 13500, r); at = lambda q: (q[tri] * (B[..., None] if q.ndim == 2 else B)).sum(1)
+wt = (0.075 / L) ** 1.25 * (1 - bare) * (1 - hoofs) * (~eye); tri, B = tuft.sow(V, F, N, wt, 7600, r); at = lambda q: (q[tri] * (B[..., None] if q.ndim == 2 else B)).sum(1)
 P, NN, CC, LL = at(V), at(N), at(C), at(L); NN /= np.linalg.norm(NN, axis=1)[:, None]; near = tree.query(P)[1]; D = lie[near]; D = np.where(bell[tri[:, 0]][:, None], D * 0.2 + [0, -0.05, 0.0], D); LL = LL * r.uniform(0.7, 1.25, len(P)); smoothN = ln[near]; NN2 = NN * 0.6 + smoothN * 0.4; NN2 /= np.linalg.norm(NN2, axis=1)[:, None]
-v, f, uv, n, c, own = tuft.cards(P, NN2, D, LL, LL * 0.5 + 0.012, lin(CC) * 1.75 * r.uniform(0.9, 1.1, len(P))[:, None], r, lift=0.16, sink=0.003, seg=1)
+v, f, uv, n, c, own = tuft.cards(P, NN2, D, LL, LL * 0.62 + 0.02, lin(CC) * 1.75 * r.uniform(0.9, 1.1, len(P))[:, None], r, lift=0.16, sink=0.003, seg=1)
 fur = surface('hair', pic('tuft', T + 'tuft.png'), None, 0.95, alpha=True); fo = mesh('coat', b(v), f, uv, c, fur, b(n)); bind(fo, rig, names, W[near][own], J[near][own]); objs.append(fo); tick('coat'); save('moose', objs); tick('saved')

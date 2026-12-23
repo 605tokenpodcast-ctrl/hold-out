@@ -55,6 +55,8 @@ export interface Around {
 
 const COVER = new Set(['spruce', 'birch', 'snag', 'bush']);
 const turnTo = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+/** How big the owl is drawn against its model: about 60 cm from its toes to its crown. */
+export const OWL_SIZE = 0.94;
 /** The way a heading over the map (dx east, dy south) faces, as a turn about the up axis. */
 export const facing = (dx: number, dy: number) => Math.atan2(-dx, -dy);
 
@@ -198,7 +200,7 @@ export class Animals {
       a.x = a.hx + a.dx * run * fly; a.y = a.hy + a.dy * run * fly; y = this.at.floor(a.hx, a.hy) + a.perch + Math.sin(fly * 3) * 2.5; show.value = 1;
       a.yaw = turnTo(a.yaw, fly > 0.004 ? facing(a.phase === 'in' ? -a.dx : a.dx, a.phase === 'in' ? -a.dy : a.dy) : lookYaw, Math.min(1, dt * 6));
       m.fly(a.t * 7.5, 1, fly > 0.004, 0.12, 1.15 * off);
-      m.root.rotation.x = -1.2 * off; m.want.yaw = a.look * 1.5; m.want.nod = off * 1.0; m.want.sway = a.look; m.root.scale.setScalar(1.25);
+      m.root.rotation.x = -1.2 * off; m.want.yaw = a.look * 1.5; m.want.nod = off * 1.0; m.want.sway = a.look; m.root.scale.setScalar(OWL_SIZE);
     }
     m.root.position.set(a.x * S, y, a.y * S);
     m.root.rotation.y = a.yaw; m.root.rotation.order = 'YXZ';

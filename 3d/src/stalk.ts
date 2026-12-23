@@ -11,7 +11,7 @@ import { BUILD, EYE, LEAST_PULL, course, dropAt, flight, frightens, sits, speedO
 import { sound } from '../../src/ui/sound';
 import { facing } from './animals';
 import { Hands, arrowShape, stoneShape } from './bow';
-import { Creature } from './beasts';
+import { Creature, LIES } from './beasts';
 import type { Puffs } from './fx';
 import { S, clamp, dispose, ease, mix } from './kit';
 import { isTree } from './plants';
@@ -303,8 +303,8 @@ export class Stalk {
     const you = Math.atan2(Math.sin(way - yaw), Math.cos(way - yaw));
     W.yaw = head === 'look' && !fall ? (this.fright >= 0 ? s.way * s.side * 0.9 : Math.sin(t / 420 + q.seed % 7) * 0.7) + you : 0;
     const ground = this.at.floor(x, y), l = big ? 0.3 : 0.1, sy = Math.sin(yaw) * l, cy = Math.cos(yaw) * l, tilt = big ? clamp(Math.atan2(this.at.floor(x - sy, y - cy) - this.at.floor(x + sy, y + cy), l * 2 * S), -0.4, 0.4) * 0.7 : 0;
-    R.rotation.order = 'YXZ'; R.rotation.set(tilt * (1 - fall), yaw, fall * 1.5 * (s.way > 0 ? 1 : -1));
-    R.position.set(x * S, ground + lift + fall * BUILD[q.kind].wide * 0.85, y * S);
+    R.rotation.order = 'YXZ'; R.rotation.set(tilt * (1 - fall), yaw, fall * (big ? Math.PI / 2 : 1.5) * (s.way > 0 ? 1 : -1));
+    R.position.set(x * S, ground + lift + fall * (q.kind === 'moose' || q.kind === 'deer' ? LIES[q.kind].up : BUILD[q.kind].wide * 0.85), y * S);
     // Leaning with the slope would carry its chest ahead of where the rules have it: the heart stays put, and the feet give way.
     if (fall < 1) {
       const b = BUILD[q.kind], [hx, hy] = this.tile(s.u + s.way * b.vf * s.side, s.r - b.vf * s.end), at = this.a.set(0, b.vy, -b.vf).applyEuler(R.rotation).add(R.position), k = 1 - fall;
@@ -313,7 +313,7 @@ export class Stalk {
     if (bird) { const fly = flee && lift > 0.02; m.fly(this.clock / 1000 * 62, fly ? 1.4 : 0, fly || (fall > 0 && fall < 0.9), 0.15, fly ? 0.5 * clamp(1 - lift / 3) : 0); if (fly) R.rotation.x = 0.45 * clamp(1 - lift / 3); }
     m.look.show.value = flee ? clamp((R.position.distanceTo(this.eye) < 48 ? 1 : 0.4)) : 1;
     m.update(dt, went);
-    if (fall > 0.6 && big) m.lay();
+    if (fall > 0 && big) m.lay(s.way > 0 ? 1 : -1, clamp(fall * 1.4));
   }
   private eye = new THREE.Vector3();
   /** The way it faces, over the map (0: x, 1: y). */

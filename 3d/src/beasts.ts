@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import type { CritterKind } from '../../src/game/critter-spots';
 import file from './art/beasts.bin?url';
+import lie from './art/lie.json';
 import { U, clamp, patch } from './kit';
 import { DETAIL, JOINTED, groupShape, loadModel, model, modelReady, picture, ranged, seat, type AnimalModel } from './models';
 import { packed } from './packed';
@@ -53,6 +54,9 @@ export function beastsReady(kind?: Beast, as?: Left | null): boolean {
   const name = as ?? kind;
   return !name || !(as || name in BUILT) || modelReady(name as AnimalModel);
 }
+/** How they lie (../art/blender/lay.py): each joint's turn, how high the middle of the body is off the ground, and how far up the standing body that middle is. */
+export const LIES: Record<'moose' | 'deer', { up: number; back: number; turn: Record<string, number[]> }> = lie;
+const _q = new THREE.Quaternion();
 /** What's left of a moose or a deer that's been eaten from. */
 export type Left = 'moosecut' | 'moosebare' | 'deercut' | 'deerbare';
 
@@ -104,19 +108,19 @@ function coat(kind: Beast, hair: number, w: Look, out?: { value: number }): THRE
  * its tail is `tail`; those two are drawn from however far off.
  */
 type Built = 'moose' | 'bear' | 'deer' | 'wolf' | 'fox' | 'hare' | 'otter' | 'owl' | 'grouse' | 'jay' | 'loon';
-interface Look3 { eyes?: string; wet?: string; eye: number; lit: string; coat: number; near?: [number, number]; bird?: boolean }
+interface Look3 { eyes?: string; wet?: string; eye: number; lit: string; coat: number; near?: [number, number]; bird?: boolean; /** Fur that takes no shine: it's soot-dark, and any gleam makes it look like plastic (#195). */ matte?: boolean }
 const BUILT: Record<Built, Look3> = {
-  moose: { eyes: 'eyes', eye: 0x0a0705, lit: '0.09, 0.075, 0.05', coat: 60 }, bear: { wet: 'nose', eye: 0x1b0f08, lit: '0.69, 0.36, 0.07', coat: 50 },
+  moose: { eyes: 'eyes', eye: 0x0a0705, lit: '0.09, 0.075, 0.05', coat: 60 }, bear: { wet: 'nose', eye: 0x1b0f08, lit: '0.69, 0.36, 0.07', coat: 50, matte: true },
   deer: { eye: 0x0b0705, lit: '0.09, 0.08, 0.055', coat: 40 }, wolf: { wet: 'nose', eye: 0x8a5a1e, lit: '0.5, 0.42, 0.15', coat: 40 },
   fox: { wet: 'nose', eye: 0x8a4c14, lit: '0.45, 0.42, 0.2', coat: 32, near: [6, 16] }, hare: { eye: 0x120a06, lit: '0.3, 0.1, 0.06', coat: 24, near: [5, 13] }, otter: { wet: 'nose', eye: 0x0a0706, lit: '0.1, 0.08, 0.05', coat: 28, near: [6, 15] },
   owl: { wet: 'pupil', eye: 0xd9a21c, lit: '0.3, 0.2, 0.05', coat: 34, near: [7, 18], bird: true }, grouse: { eye: 0x0a0706, lit: '0.05, 0.04, 0.03', coat: 34, near: [6, 18], bird: true },
   jay: { eye: 0x070505, lit: '0.04, 0.04, 0.04', coat: 18, near: [4, 11], bird: true }, loon: { eye: 0x9c1216, lit: '0.2, 0.03, 0.03', coat: 30, near: [6, 16], bird: true },
 };
 const builtShapes = new Map<string, THREE.BufferGeometry>();
-function builtParts(kind: Beast, bones: string[], bull: boolean, as?: Left): [string, THREE.BufferGeometry][] | null {
+function builtParts(kind: Beast, bones: string[] | null, bull: boolean, as?: Left): [string, THREE.BufferGeometry][] | null {
   const B = BUILT[kind as Built], name = as ?? kind as Built, s = B && model(name);
   if (!s) return null;
-  if (s.bones.some((b, i) => b !== bones[i])) seat(s, bones);
+  if (bones && s.bones.some((b, i) => b !== bones[i])) seat(s, bones);
   return ['hide', 'coat', 'eyes', 'eye', 'wing', 'wingcoat', 'tail', 'spread', ...(B.wet ? [B.wet] : []), ...(bull ? ['antler'] : [])].filter((n) => s.groups.has(n)).map((n) => { const key = `${name} ${n}`; let g = builtShapes.get(key); if (!g) builtShapes.set(key, g = groupShape(s.groups.get(n)!)); return [n, g]; });
 }
 function builtMat(kind: Built, part: string, w: Look, plain?: { value: number }, as?: Left): THREE.Material {
@@ -124,9 +128,23 @@ function builtMat(kind: Built, part: string, w: Look, plain?: { value: number },
   const show = { uniforms: { uShow: w.show, uShine: w.shine, uWhite: w.white }, vmain: JOINTED, pars: 'uniform float uShow, uShine, uWhite;', color: `if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard; ${pale}` }, sort = pale ? '-pale' : '';
   if (part === 'eyes' || part === 'eye') return patch(new THREE.MeshLambertMaterial({ color: B.eye }), { ...show, key: `${kind}-eyes`, shine: { gloss: '0.95' }, glow: `outgoingLight += vec3(${B.lit}) * uShine;` });
   if (part === B.wet) return patch(new THREE.MeshLambertMaterial({ color: 0x0c0909 }), { ...show, key: 'beast-nose', shine: { gloss: '0.7' } });
-  if (part === 'coat' || part === 'wingcoat' || part === 'tail' || part === 'spread') return patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture(B.bird ? 'feather' : 'tuft'), side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), { ...show, key: `moose-coat${sort}`, soft: true, rim: B.bird ? 0.25 : 0.45 });
-  return patch(new THREE.MeshLambertMaterial({ map: picture(name), normalMap: picture(`${name}_n`) }), { ...show, plain, key: `moose${sort}`, rim: as ? 0.35 : 0.7, shine: { wet: 0.4 } });
+  if (part === 'coat' || part === 'wingcoat' || part === 'tail' || part === 'spread') return patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture(B.bird ? 'feather' : 'tuft'), side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), { ...show, key: `moose-coat${sort}`, soft: true, rim: as ? 0.12 : B.matte ? 0.2 : B.bird ? 0.25 : 0.45 });
+  return patch(new THREE.MeshLambertMaterial({ map: picture(name), normalMap: picture(`${name}_n`) }), { ...show, plain, key: `moose${sort}`, rim: as ? 0.08 : B.matte ? 0.3 : 0.7, shine: as ? undefined : { wet: B.matte ? 0.12 : 0.4 } });
 }
+/**
+ * What's left of one that's down for good (#192), as it lies, with no joints, since nothing moves it: its trunk at the middle, the ground at y = 0.
+ * `fur` draws its coat from near enough, if the pace allows.
+ */
+export function remains(kind: 'moose' | 'deer', as: Left): { root: THREE.Group; fur: () => void; dispose: () => void } | null {
+  const plain = { value: 0 }, look: Look = { show: { value: 1 }, shine: { value: 0 }, white: { value: 0 } }, made = builtParts(kind, null, true, as), root = new THREE.Group(); if (!made) return null;
+  const away = () => U.eye.value.distanceTo(root.position), far = () => { const d = away(); return Math.max(DETAIL.least, d < 9 ? 0 : d < 26 ? 1 : 2); }, mats: THREE.Material[] = []; let coat: THREE.Mesh | null = null;
+  for (const [part, g] of made) {
+    const m = builtMat(kind, part, look, part === 'hide' ? plain : undefined, as), o = ranged(new THREE.Mesh(g, m), far, 9, part === 'hide' ? plain : undefined);
+    mats.push(m); root.add(o); o.receiveShadow = true; o.castShadow = part === 'hide'; if (part === 'coat') coat = o;
+  }
+  return { root, fur: () => { if (coat) coat.visible = FUR.layers > 0 && away() < BUILT[kind].coat; }, dispose: () => { root.removeFromParent(); for (const m of mats) m.dispose(); } };
+}
+
 
 interface Leg { bones: THREE.Bone[]; hind: boolean; side: number; p: [number, number][]; len: number[]; ang: number[]; bend: number }
 /** How each kind of four-footed animal goes: strides a second when slow and per m/s more, speeds (m/s) it breaks into a trot and a gallop, how high it lifts its feet, how much its back works. */
@@ -154,11 +172,11 @@ export class Creature {
   private rest: number;
   readonly look: Look = { show: { value: 1 }, shine: { value: 0 }, white: { value: 0 } };
 
-  /** `cow`: a moose without antlers, as the ones you spot are; a kill is a bull. `as`: what's left of it. */
-  constructor(readonly kind: Beast, cow = false, as?: Left) {
-    const s = shapes.get(kind)!, H = s.head, plain = { value: 0 }, made = builtParts(kind, H.bones.map((b) => b[0]), !cow, as);
+  /** `cow`: a moose without antlers, as the ones you spot are; a kill is a bull. */
+  constructor(readonly kind: Beast, cow = false) {
+    const s = shapes.get(kind)!, H = s.head, plain = { value: 0 }, made = builtParts(kind, H.bones.map((b) => b[0]), !cow);
     this.list = H.bones.map(([name]) => { const o = new THREE.Bone(); o.name = name; return this.bones[name] = o; });
-    const at = H.bones.map(([, , x, y, z]) => new THREE.Vector3(x, y, z)), skin = made ? builtMat(kind as Built, 'hide', this.look, plain, as) : coat(kind, H.hair, this.look), body = new THREE.SkinnedMesh(made ? made[0][1] : s.body, skin);
+    const at = H.bones.map(([, , x, y, z]) => new THREE.Vector3(x, y, z)), skin = made ? builtMat(kind as Built, 'hide', this.look, plain) : coat(kind, H.hair, this.look), body = new THREE.SkinnedMesh(made ? made[0][1] : s.body, skin);
     H.bones.forEach(([, p], i) => { if (p < 0) { this.list[i].position.copy(at[i]); body.add(this.list[i]); } else { this.list[i].position.copy(at[i]).sub(at[p]); this.list[p].add(this.list[i]); } });
     this.rest = this.list[0].position.y;
     body.updateMatrixWorld(true);
@@ -171,7 +189,7 @@ export class Creature {
       const [close, mid] = BUILT[kind as Built].near ?? [9, 26], far = () => { const d = U.eye.value.distanceTo(this.root.position); const k = Math.max(DETAIL.least, d < close ? 0 : d < mid ? 1 : 2); return BUILT[kind as Built].bird && d < mid ? Math.min(k, 1) : k; };
       ranged(body, far, 9, plain);
       for (const [part, g] of made.slice(1)) {
-        const hide = part === 'antler' || part === 'wing', m = hide ? skin : builtMat(kind as Built, part, this.look, undefined, as), own = part === 'tail' || part === 'spread', o = own ? more(g, m) : ranged(more(g, m), far, 9, hide ? plain : undefined);
+        const hide = part === 'antler' || part === 'wing', m = hide ? skin : builtMat(kind as Built, part, this.look), own = part === 'tail' || part === 'spread', o = own ? more(g, m) : ranged(more(g, m), far, 9, hide ? plain : undefined);
         if (!hide) this.mats.push(m);
         o.receiveShadow = true; o.castShadow = hide || own;
         if (part === 'coat' || part === 'wingcoat') this.locks.push(o);
@@ -264,10 +282,13 @@ export class Creature {
       a.rotation.set(pitch, -side * rise * k * 0.25, side * (lift + s * k * 0.55)); b.rotation.set(0, side * rise * k * 0.35, side * (-lift * 0.5 + lag * k * 0.35)); c.rotation.set(0, -side * rise * k * 0.45, side * (lift * 0.4 + lag * k * 0.4));
     }
   }
-  /** Lies it on its side, legs out: a kill. */
-  lay() {
-    this.step(0); const B = this.bones; B.neck0.rotation.set(0.2, 0.25, 0); B.neck1.rotation.set(0.1, 0.2, 0); B.head.rotation.set(-0.2, 0.2, 0);
-    this.legs.forEach((L, i) => { L.bones[0].rotation.x += [0.25, -0.05, -0.3, 0.05][i]; L.bones[1].rotation.x += [-0.3, 0.1, 0.35, 0.2][i]; });
+  /** Lets a moose or a deer go limp, as it lies on its left side (or its right, `side` -1) once it's tipped a quarter turn over (LIES): each foot down, the head let go. `much`: how far gone it is, 0..1. */
+  lay(side = 1, much = 1) {
+    const q = _q;
+    for (const [n, [x, y, z, w]] of Object.entries(LIES[this.kind as 'moose' | 'deer'].turn)) {
+      const bone = this.bones[side > 0 ? n : n.replace(/(?<=^[FH])[LR]|(?<=^ear)[LR]/, (k) => (k === 'L' ? 'R' : 'L'))];
+      bone.quaternion.slerp(side > 0 ? q.set(x, y, z, w) : q.set(x, -y, -z, w), much);
+    }
   }
   /** The shapes are shared, so they stay. */
   dispose() { this.root.removeFromParent(); this.skeleton.dispose(); for (const m of this.mats) m.dispose(); }

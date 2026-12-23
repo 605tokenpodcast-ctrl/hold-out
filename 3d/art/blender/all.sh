@@ -6,7 +6,8 @@ cd "$(dirname "$0")"; export WORK="${WORK:-/tmp/hold-out-models}"
 python tree.py; python tree2.py; python snowbough.py
 python flora.py; python flora2.py; python wild.py
 python moose1.py; python moose2.py
-for a in bear deer wolf fox hare otter moosecut moosebare deercut deerbare; do python beast1.py $a; python beast2.py $a; done
+for a in bear deer wolf fox hare otter; do python beast1.py $a; python beast2.py $a; done
+python lay.py; for a in moosecut moosebare deercut deerbare; do python beast1.py $a; python beast2.py $a; done
 python feather.py; for a in owl grouse jay loon; do python beast1.py $a; python bird2.py $a; done
 python camp1.py; python camp2.py
 python cloth.py coat & python cloth.py trousers & wait

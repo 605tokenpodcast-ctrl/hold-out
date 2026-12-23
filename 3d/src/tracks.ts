@@ -77,8 +77,8 @@ export class Tracks {
     for (const [i, w] of this.wear) { const v = this.worn(w, m); if (v > 0.04) put(i % g.world.w, Math.floor(i / g.world.w), v); }
   }
 
-  add(x: number, y: number, ang: number, soft: boolean) {
-    this.pts.push({ x: x * PX, y: y * PX, ang, minute: this.g.s.minute, soft });
+  add(x: number, y: number, ang: number, soft: boolean, shoe = false) {
+    this.pts.push({ x: x * PX, y: y * PX, ang, minute: this.g.s.minute, soft, ...(shoe ? { shoe } : {}) });
     if (this.pts.length > TRAIL_CAP + 400) this.pts.splice(0, this.pts.length - TRAIL_CAP);
     this.dirty = 1;
     if (++this.unsaved >= 60) this.save();
@@ -105,7 +105,7 @@ export class Tracks {
       const p = this.pts[i];
       if (!near(p)) continue;
       const a = printAlpha(this.clock, p, s.minute);
-      if (a > 0.03) M.add('boot', p.x / PX, p.y / PX, p.ang, 0.36, a, !p.soft);
+      if (a > 0.03) M.add(p.shoe ? 'snowshoe' : 'boot', p.x / PX, p.y / PX, p.ang, p.shoe ? 0.84 : 0.36, p.shoe ? a * 0.85 : a, !p.soft);
     }
     for (const q of this.sign) for (const p of q.prints) if (near(p)) M.add(q.kind, p.x / PX, p.y / PX, p.rot - Math.PI / 2, q.len, q.dark ?? (snow ? 0.75 : 0.45), snow && !q.mud);
     M.done();

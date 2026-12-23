@@ -16,7 +16,8 @@ game's own files; run it from anywhere.
 | `beast_forms.py`, `beast1.py`, `beast2.py` | the bear, the deer and the wolf the same way, one name at a time: `python beast1.py wolf; python beast2.py wolf`, then `pictures.py <tex> <glb> wolf` and `../models.mjs <glb> wolf` |
 | `camp_forms.py`, `camp1.py`, `camp2.py` | what lies about a camp: the fire's ring and coals, bedding (the blanket falls as real cloth), food hung up, a hide, laid stone and the snow shelter, all on one picture but the snow |
 | `small_forms.py` | the fox, the hare and the otter, the same way as the bear |
-| `kill_forms.py` | what's left of a moose or a deer, cut into (`moosecut`, `deercut`) and nearly gone (`moosebare`, `deerbare`): the animal's own solid opened on the side that lies uppermost, with its ribs, spine and leg bones; same scripts, same joints |
+| `kill_forms.py` | what's left of a moose or a deer, cut into (`moosecut`, `deercut`) and nearly gone (`moosebare`, `deerbare`): the animal's own solid opened on the side that lies uppermost, with its ribs, spine and leg bones; same scripts, but baked already lying down, with no joints left in it |
+| `lay.py` | how a moose and a deer lie once they're down, every leg on the ground: worked out from their sculpts and kept in `../../src/art/lie.json`. Run it after `moose1.py` and `beast1.py deer`, and before the kills |
 | `forms.py` | finds an animal's form by its name, for `beast1.py` and `beast2.py` |
 | `feather.py` | draws eight kinds of feather, for the birds' cards |
 | `bird_forms.py`, `bird2.py` | the owl, the grouse, the jay and the loon: `beast1.py` sculpts them, then `bird2.py` lays them with feathers one by one, bakes those into the skin's picture too (so it looks feathered from any distance), and makes a folded wing, an open wing and a tail |

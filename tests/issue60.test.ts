@@ -91,6 +91,8 @@ describe('#60 kept on the device, outside the save', () => {
     const pts: TrailPoint[] = [{ x: 12.4, y: 80.6, ang: 1.5708, minute: 900, soft: false }, { x: 30, y: 81, ang: -0.5, minute: 905, soft: true }];
     const back = unpackTrail('a|1', packTrail('a|1', pts));
     expect(back).toEqual([{ x: 12, y: 81, ang: 1.57, minute: 900, soft: false }, { x: 30, y: 81, ang: -0.5, minute: 905, soft: true }]);
+    const shod: TrailPoint[] = [{ x: 5, y: 6, ang: 0, minute: 910, soft: false, shoe: true }, { x: 7, y: 6, ang: 0, minute: 911, soft: true, shoe: true }];
+    expect(unpackTrail('a|1', packTrail('a|1', shod))).toEqual(shod); // #197: a snowshoe's stays a snowshoe's
     expect(unpackTrail('b|1', packTrail('a|1', pts))).toEqual([]);
     expect(unpackTrail('a|1', null)).toEqual([]);
     const many = Array.from({ length: TRAIL_CAP + 50 }, (_, i) => pt(i));
