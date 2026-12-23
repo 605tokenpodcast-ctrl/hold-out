@@ -1,5 +1,6 @@
 /** The Blender plants stand on the right squares of their picture, whatever the season, and get simpler further off. */
 import { readFileSync } from 'node:fs';
+import type * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/models', async (real) => {
@@ -8,8 +9,12 @@ vi.mock('../src/models', async (real) => {
 });
 const { SQUARE, fallenLeaves, plant, wild } = await import('../src/flora');
 
-/** Which squares of the picture a shape's corners look at (a stem's foot is right on the edge of its square). */
-const squares = (g: ReturnType<typeof plant>) => { const uv = g.attributes.uv, on = new Set<number>(); for (let i = 0; i < uv.count; i++) on.add(Math.floor(uv.getX(i) * 4 - 1e-3) + 4 * Math.floor(Math.max(0, uv.getY(i) * 4 - 1e-3))); return [...on].sort((a, b) => a - b); };
+/** Which squares of the picture a shape's triangles look at, by their middles (their edges lie right on a square's). */
+const squares = (g: THREE.BufferGeometry) => {
+  const uv = g.attributes.uv, ix = g.index!, on = new Set<number>(), mid = (i: number, get: 'getX' | 'getY') => Math.floor((uv[get](ix.getX(i)) + uv[get](ix.getX(i + 1)) + uv[get](ix.getX(i + 2))) / 3 * 4);
+  for (let i = 0; i < ix.count; i += 3) on.add(mid(i, 'getX') + 4 * mid(i, 'getY'));
+  return [...on].sort((p, q) => p - q);
+};
 
 describe('the Blender plants', () => {
   it('birches and bushes move to the season\'s squares and stay inside them', () => {
