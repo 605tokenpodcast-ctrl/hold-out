@@ -66,6 +66,8 @@ type Hit = { kind: 'me' | TapKind | 'spot'; id: number; at: Pt };
 /** What three.js keeps of a shader: whether it's made, and what it takes in, which it asks for at first use. */
 interface Program { isReady(): boolean; getUniforms(): unknown; getAttributes(): unknown }
 const touch = (p: Program) => { p.getUniforms(); p.getAttributes(); };
+// A light whose shadow is turned all the way down doesn't look it up.
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(/receiveShadow \) \? (get\w+\( \w+\[ i \], (\w+)\.shadowMapSize)/g, 'receiveShadow && $2.shadowIntensity > 0.0 ) ? $1');
 const RADIO_MS = 5200;
 /** A press this short and still is a tap (as in the shared interface). */
 const TAP_MS = 350, SLOP = 10;
@@ -184,41 +186,16 @@ export default class World3D implements World {
     this.pxH = px;
     BODY.simple = pace.level > 3; DETAIL.least = this.fast() || pace.level > 3 ? 2 : pace.level > 1 ? 1 : 0; U.shine.value = pace.level < 4 && !this.fast() ? 1 : 0; if (this.camp) this.camp.steam = this.fast() || pace.level > 3 ? 0.5 : 1;
     FUR.layers = this.fast() ? 0 : [6, 5, 4, 3, 2, 0, 0][pace.level] ?? 0;
-    const q = pace.step, small = Math.min(w, h) < 560, lit = q.shadows > 0 && !this.fast();
-    this.shade(lit);
-    this.renderer.shadowMap.autoUpdate = false; this.renderer.shadowMap.needsUpdate = true;
+    const q = pace.step, small = Math.min(w, h) < 560;
+    this.lit = q.shadows > 0 && !this.fast(); this.shade(this.scene); if (this.room) this.shade(this.room.scene);
+    this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.autoUpdate = false; this.renderer.shadowMap.needsUpdate = this.lit;
     if (this.plants) { this.plants.reach = Math.min(q.reach, small ? 54 : REACH.far, this.fast() ? 40 : 99); this.plants.full = q.near; this.plants.fine = q.fine; this.plants.touch(); }
     this.mirror?.resize(w, h);
     if (this.sky) { const s = Math.min(w, h) < 560 ? 1536 : 2048; if (this.sky.sun.shadow.mapSize.x !== s) { this.sky.sun.shadow.mapSize.set(s, s); this.sky.sun.shadow.map?.dispose(); this.sky.sun.shadow.map = null; } }
   }
-  /**
-   * Switches shadows off or on, which takes another set of shaders. In mid-game they're made ahead, one at a time and on
-   * the side, and the switch waits till they're all there: made at once, they'd stop the picture for half a second or more.
-   */
-  private shade(lit: boolean) {
-    const sm = this.renderer.shadowMap;
-    if (sm.enabled === lit) this.next = null;
-    else if (!this.ready) sm.enabled = lit;
-    else if (this.next?.lit !== lit) this.next = { lit, left: this.shapes(), made: [], other: false };
-  }
-  /** Shaders being made on the side: for which shapes still, the ones not finished yet, and whether they're for the other way the lamps can be, which comes last. */
-  private next: { lit: boolean; left: THREE.Object3D[]; made: Program[]; other: boolean } | null = null;
-  private shapes(): THREE.Object3D[] { const all: THREE.Object3D[] = []; this.scene.traverse((o) => { if ((o as THREE.Mesh).material) all.push(o); }); return all; }
-  /** Makes one more shader on the side, once the one before is finished. */
-  private makeNext() {
-    const n = this.next, r = this.renderer, sm = r.shadowMap;
-    if (!n) return;
-    if (n.made.length) { if (!n.made[0].isReady()) return; touch(n.made.shift()!); return; }
-    const lamps = this.lamps(), was = lamps[0].visible, lit = sm.enabled, all = r.info.programs!, had = all.length, from = performance.now();
-    sm.enabled = n.lit; if (n.other) for (const l of lamps) l.visible = !was;
-    // compile() takes in what's under a shape too, so each is looked at without its own.
-    while (n.left.length && all.length === had && performance.now() - from < 4) { const o = n.left.pop()!, kids = o.children; o.children = []; r.compile(o, this.camera, this.scene); o.children = kids; }
-    sm.enabled = lit; for (const l of lamps) l.visible = was;
-    n.made = all.slice(had) as unknown as Program[];
-    if (n.left.length || n.made.length) return;
-    if (n.other) { this.next = null; return; }
-    sm.enabled = n.lit; sm.needsUpdate = true; n.other = true; n.left = this.shapes();
-  }
+  /** Whether the sun throws shadows. Taking them out of the shaders would mean making every one again, half a second's stop in mid-game, so they're left in and skipped. */
+  private lit = true;
+  private shade(scene: THREE.Scene) { scene.traverse((o) => { const l = o as THREE.DirectionalLight; if (l.isLight && l.shadow) l.shadow.intensity = this.lit ? 1 : 0; }); }
   /** Has every shader in the world made, with the lamps lit and without. */
   private compile() {
     const lamps = this.lamps(), was = lamps[0].visible;
@@ -547,7 +524,7 @@ export default class World3D implements World {
     const st = this.enterable();
     if (!st || this.inside || this.g.s.exit) return;
     this.inside = st; this.push = { x: 0, y: 0 }; this.cancelGoal();
-    this.room = new Room(this.g, st, this.camp.mats, this.tex); this.room.setPx(this.pxH);
+    this.room = new Room(this.g, st, this.camp.mats, this.tex); this.room.setPx(this.pxH); this.shade(this.room.scene);
     this.room.scene.add(this.you.root);
     this.yaw = 0;
     this.ui.refresh();
@@ -923,12 +900,11 @@ export default class World3D implements World {
       const ice = iceState(g.season); this.land.setIce(ice);
     }
     const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol); wu.uMoonK.value = this.sky.moonSheen; wu.uFine.value = pace.level < 3 ? 1 : 0; wu.uRain.value = this.sky.air.rain; wu.uSkim.value = ease(17, 22, g.season); wu.uBlow.value = pace.level < 3 ? this.sky.blow : 0;
-    this.makeNext();
     this.plants.bake(r); this.plants.lost = this.sky.lost / S;
     // What the camera takes in to each side, with room to turn before it's worked out again; and as much again round its feet as it stands high.
     const half = Math.atan(Math.tan(C.fov * Math.PI / 360) * C.aspect) + TURN + 0.05, wide = !!this.pick || this.cam.ride > 0.01 || half > 1.45, tan = wide ? 99 : Math.tan(half);
     const up = Math.max(0, C.position.y - this.me.y) / S, q = pace.step;
-    this.plants.update(this.me.x / S, this.me.z / S, this.cam.yaw, dt, { x: C.position.x / S, y: C.position.z / S, tan, pad: wide ? 99 : 1 + up * Math.min(tan, 2.5), shade: r.shadowMap.enabled ? (q.shadows === 2 ? 15 : 11) : 0 });
+    this.plants.update(this.me.x / S, this.me.z / S, this.cam.yaw, dt, { x: C.position.x / S, y: C.position.z / S, tan, pad: wide ? 99 : 1 + up * Math.min(tan, 2.5), shade: this.lit ? (q.shadows === 2 ? 15 : 11) : 0 });
     this.land.detail(C.position.x, C.position.z, this.sky.fog.far);
     this.camp.animate(dt, dark, this.puffs, this.sparks);
     this.animals.update(dt, dark, this.busy);
@@ -942,7 +918,7 @@ export default class World3D implements World {
     r.toneMappingExposure = mix(1.95, 2.75, dark) * (1 - 0.24 * U.snow.value);
     this.frames++;
     // Under a storm's sky the sun throws next to no shadow, so there it's worked out only now and then.
-    if (this.frames % (this.sky.sun.intensity < 0.3 ? 8 : pace.step.shadows === 2 ? 1 : 2) === 0) r.shadowMap.needsUpdate = true;
+    if (this.lit && this.frames % (this.sky.sun.intensity < 0.3 ? 8 : pace.step.shadows === 2 ? 1 : 2) === 0) r.shadowMap.needsUpdate = true;
     // The far shore in the water, while the lake is near enough to show it.
     const shore = this.land.relief.toLake[g.idx(g.tx, g.ty)], ice = this.land.wu.uIce.value > 1.5;
     this.mirror.draw(r, this.scene, C, pace.step.mirror && !this.fast() && !ice ? 1 - ease(12, 18, shore) : 0, [this.sky.falling, this.marks.group, this.contact.group, this.puffs.points, this.sparks.points, this.mark, this.ring]);
@@ -966,7 +942,7 @@ export default class World3D implements World {
     const r = this.renderer, gl = r.getContext(), px = new Uint8Array(4);
     return timeFrames(() => {
       const t = performance.now();
-      r.shadowMap.needsUpdate = pace.step.shadows > 0; r.render(this.scene, this.camera); this.halo(this.sky.dark, U.glowK.value); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      r.shadowMap.needsUpdate = this.lit; r.render(this.scene, this.camera); this.halo(this.sky.dark, U.glowK.value); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
       return performance.now() - t;
     });
   }
