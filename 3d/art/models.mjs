@@ -1,4 +1,4 @@
-// Makes src/art/survivor.bin, spruce.bin and the animals' (moose, bear, deer, wolf) from the models built in Blender (./blender/README.md), each part at three
+// Makes src/art/survivor.bin, spruce.bin, camp.bin (at one detail) and the animals' (moose, bear, deer, wolf) from the models built in Blender (./blender/README.md), each part at three
 // amounts of detail over the same corners. Needs the meshoptimizer package.
 //
 //   node art/models.mjs <folder with survivor.glb, moose.glb and so on, and what pictures.py puts there> [names...]        (names: only those)
@@ -23,6 +23,7 @@ const PLAN = {
   moose: [{ name: 'hide', tone: 'moose', keep: [0.45, 0.16], parts: ['body', 'ear', 'hoof'] }, { name: 'antler', tone: 'moose', keep: [0.45, 0.16], parts: ['antler'] }, { name: 'eyes', keep: [0.5, 0.2], parts: ['eye'] }, { name: 'coat', keep: [0.42, 0.13], parts: [['coat', 4]] }],
   ...Object.fromEntries(['moosecut', 'moosebare', 'deercut', 'deerbare'].map((n) => [n, [{ name: 'hide', tone: n, keep: [0.42, 0.15], parts: ['body', 'ear', 'hoof', ...(n[0] === 'm' ? ['antler'] : [])] }, { name: 'eye', keep: [0.5, 0.2], parts: ['eye'] }, { name: 'coat', keep: [0.42, 0.13], parts: [['coat', 4]] }]])),
   bear: beast('bear', ['body', 'ear', 'claw'], ['eye', 'nose']), deer: beast('deer', ['body', 'ear', 'hoof'], ['eye']), wolf: beast('wolf', ['body', 'ear', 'claw'], ['eye', 'nose']),
+  camp: ['ring', 'coals', 'brand', 'bag', 'blanket', 'pad', 'sack', 'snowshoe', 'fishdry', 'strip', 'strip2', 'fishraw', 'joint', 'hide', 'hearth', 'chimney', 'quinzhee'].map((name) => ({ name, parts: [name] })),
   fox: beast('fox', ['body', 'ear', 'claw'], ['eye', 'nose'], [0.62, 0.24]), hare: beast('hare', ['body', 'ear'], ['eye'], [0.62, 0.24]), otter: beast('otter', ['body', 'ear'], ['eye', 'nose'], [0.62, 0.24]),
   ...Object.fromEntries(['owl', 'grouse', 'jay', 'loon'].map((n) => [n, [{ name: 'hide', tone: n, keep: [0.45, 0.16], parts: ['body', 'beak', ...(n === 'loon' ? [] : ['feet'])] }, { name: 'wing', tone: n, keep: [0.5, 0.2], parts: ['folded'] }, ...['eye', ...(n === 'owl' ? ['pupil'] : [])].map((name) => ({ name, keep: [0.5, 0.2], parts: [name] })), { name: 'coat', keep: [0.6, 0.3], parts: [['coat', 4]] }, { name: 'wingcoat', keep: [0.6, 0.35], parts: [['wingcoat', 4]] }, { name: 'tail', parts: ['tail'] }, ...(n === 'loon' ? [] : [{ name: 'spread', parts: ['spread'] }])]])),
   spruce: [{ name: 'boughs', parts: ['boughs', 'boughs_shade', 'boughs_low'] }, { name: 'trunk', parts: ['trunk', 'twigs', 'trunk_shade'] }],
