@@ -51,7 +51,7 @@ import { footAt, running } from './gait';
 import { Person, strideRate, type PersonState } from './people';
 import { Marks, PUFF, Puffs } from './fx';
 import { handWork } from './handwork';
-import { RideShow, lookOver } from './rides';
+import { RideShow, craft, lookOver } from './rides';
 import { Room } from './room';
 import { Tracks } from './tracks';
 import { Contact, type Patch } from './contact';
@@ -202,10 +202,12 @@ export default class World3D implements World {
    */
   private makeShaders() {
     const r = this.renderer, lamps = this.lamps(), was = lamps[0].visible, hidden: THREE.Object3D[] = [];
+    const ride = craft('heli'); ride.root.position.copy(this.me); this.scene.add(ride.root); // its paint and glass too, for a visit later on
     this.scene.traverse((o) => { if (!o.visible && !(o as THREE.Light).isLight) hidden.push(o); });
     for (const o of hidden) o.visible = true;
     for (const on of [!was, was]) { for (const l of lamps) l.visible = on; r.compile(this.scene, this.camera); r.render(this.scene, this.camera); }
     for (const o of hidden) o.visible = false;
+    ride.free();
     for (const p of r.info.programs as unknown as Program[]) { p.getUniforms(); p.getAttributes(); } // of those not in the picture
   }
   private pxH = 900;

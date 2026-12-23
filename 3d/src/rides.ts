@@ -4,15 +4,43 @@ import { BACK_AT, MEET_AT, type MedicPose, type Ride, type RidePose } from '../.
 import type { Patch } from './contact';
 import { Build, S, clamp, dispose, ease } from './kit';
 import { facing } from './animals';
+import { groupShape, model, picture } from './models';
 import { Person, strideRate } from './people';
 
 const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
 const glass = new THREE.MeshPhongMaterial({ color: 0x20313c, specular: 0x99aabb, shininess: 80 });
 const blur = new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
 
-export interface Craft { root: THREE.Group; spin: THREE.Object3D[]; kind: Ride }
-/** A craft looking toward -z. `floats`: a floatplane (else skis). */
+/** The ones built in Blender, once they've come: their paint, and their shapes, which every craft of a kind shares. */
+type Made = 'plane' | 'plane_glass' | 'floats' | 'skis' | 'heli' | 'heli_glass' | 'rotor' | 'tailrotor' | 'boat';
+let paint: THREE.MeshLambertMaterial | null = null;
+const shapes = new Map<Made, THREE.BufferGeometry>();
+function made(name: Made): THREE.Mesh {
+  if (!shapes.has(name)) shapes.set(name, groupShape(model('rides')!.groups.get(name)!));
+  const m = new THREE.Mesh(shapes.get(name)!, name.endsWith('_glass') ? glass : paint ??= new THREE.MeshLambertMaterial({ map: picture('rides') }));
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+
+export interface Craft { root: THREE.Group; spin: THREE.Object3D[]; kind: Ride; /** Takes it off the stage. */ free: () => void }
+/** The blur of a plane's propeller. */
+function whirl() { const prop = new THREE.Mesh(new THREE.CircleGeometry(1.2, 24), blur); prop.position.set(0, 1.9, -2.72); return prop; }
+/** The blur of a helicopter's blades. */
+const disc = () => new THREE.Mesh(new THREE.CircleGeometry(4.8, 40).rotateX(-Math.PI / 2), blur);
+const ROTOR = [0, 3.18, -0.2] as const, TAIL = [0.16, 2.7, 5.55] as const;
+/** A craft looking toward -z. `floats`: a floatplane (else skis). One that hasn't come from Blender yet is put together here, and stays so till it's gone. */
 export function craft(kind: Ride, floats = false): Craft {
+  if (!model('rides')) return plainCraft(kind, floats);
+  const root = new THREE.Group(), spin: THREE.Object3D[] = [], own: THREE.Mesh[] = [];
+  if (kind === 'boat') root.add(made('boat'));
+  else if (kind === 'plane') { const p = whirl(); own.push(p); root.add(made('plane'), made('plane_glass'), made(floats ? 'floats' : 'skis'), p); }
+  else {
+    const rotor = new THREE.Group(), tail = made('tailrotor'), d = disc(); own.push(d); rotor.position.set(...ROTOR); tail.position.set(...TAIL);
+    rotor.add(made('rotor'), d); root.add(made('heli'), made('heli_glass'), rotor, tail); spin.push(rotor, tail);
+  }
+  return { root, spin, kind, free: () => { for (const m of own) m.geometry.dispose(); root.removeFromParent(); } }; // the rest are shared: freeModels lets go of them
+}
+function plainCraft(kind: Ride, floats: boolean): Craft {
   const root = new THREE.Group(), spin: THREE.Object3D[] = [], b = new Build();
   if (kind === 'boat') {
     const g = new THREE.BoxGeometry(1.7, 0.75, 5.2, 6, 3, 14), p = g.attributes.position;
@@ -27,18 +55,18 @@ export function craft(kind: Ride, floats = false): Craft {
       b.log(mat, [s * 0.55, 1.6, -0.5], [s * 3.1, 2.7, -0.5], 0.05, '#4a4f54').log(mat, [s * 0.4, 1.5, -1.1], [s * 1.05, 0.5, -1.2], 0.05, '#4a4f54').log(mat, [s * 0.4, 1.5, 0.6], [s * 1.05, 0.5, 0.7], 0.05, '#4a4f54');
       if (floats) b.ball(mat, [s * 1.1, 0.2, -0.4], [0.33, 0.33, 2.9], '#c9d0d4', [0, 0, 0], 14); else b.box(mat, [s * 1.1, 0.08, -0.6], [0.32, 0.07, 2.3], '#3c4247').box(mat, [s * 1.1, 0.2, -1.8], [0.32, 0.07, 0.6], '#3c4247', [0.6, 0, 0]);
     }
-    const prop = new THREE.Mesh(new THREE.CircleGeometry(1.2, 24), blur); prop.position.set(0, 1.9, -2.72); root.add(prop);
+    root.add(whirl());
   } else {
     const c = '#c8321f';
     b.ball(mat, [0, 1.75, -0.4], [0.95, 0.98, 1.9], c, [0, 0, 0], 18).ball(glass, [0, 1.92, -1.25], [0.82, 0.72, 1.15], 0xffffff, [0, 0, 0], 16).log(mat, [0, 2.05, 1.0], [0, 2.4, 5.6], 0.42, c, 0.13, 12).box(mat, [0, 2.9, 5.5], [0.1, 1.4, 0.7], c).box(mat, [0, 2.3, 4.7], [1.7, 0.07, 0.4], '#f1efe6').log(mat, [0, 2.6, -0.2], [0, 3.15, -0.2], 0.12, '#33383d').box(mat, [0, 2.62, 0.1], [0.75, 0.42, 1.6], '#f1efe6').box(mat, [0.97, 1.75, -0.1], [0.02, 0.5, 0.16], '#ffffff').box(mat, [0.97, 1.75, -0.1], [0.02, 0.16, 0.5], '#ffffff').box(mat, [-0.97, 1.75, -0.1], [0.02, 0.5, 0.16], '#ffffff').box(mat, [-0.97, 1.75, -0.1], [0.02, 0.16, 0.5], '#ffffff');
     for (const s of [-1, 1]) b.log(mat, [s * 0.95, 0.08, -1.9], [s * 0.95, 0.08, 1.5], 0.055, '#33383d').log(mat, [s * 0.6, 1.1, -0.9], [s * 0.95, 0.08, -0.9], 0.045, '#33383d').log(mat, [s * 0.6, 1.1, 0.7], [s * 0.95, 0.08, 0.7], 0.045, '#33383d');
-    const rotor = new THREE.Group(); rotor.position.set(0, 3.18, -0.2);
+    const rotor = new THREE.Group(); rotor.position.set(...ROTOR);
     rotor.add(new Build().box(mat, [0, 0, 0], [9.6, 0.04, 0.24], '#23272b').box(mat, [0, 0.01, 0], [0.24, 0.04, 9.6], '#23272b').group());
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(4.8, 40).rotateX(-Math.PI / 2), blur); rotor.add(disc); root.add(rotor); spin.push(rotor);
-    const tail = new THREE.Group(); tail.position.set(0.16, 2.7, 5.55); tail.add(new Build().box(mat, [0, 0, 0], [0.03, 1.4, 0.1], '#23272b').group()); root.add(tail); spin.push(tail);
+    rotor.add(disc()); root.add(rotor); spin.push(rotor);
+    const tail = new THREE.Group(); tail.position.set(...TAIL); tail.add(new Build().box(mat, [0, 0, 0], [0.03, 1.4, 0.1], '#23272b').group()); root.add(tail); spin.push(tail);
   }
   root.add(b.group());
-  return { root, spin, kind };
+  return { root, spin, kind, free: () => dispose(root) };
 }
 
 /** Metres above the ground at full height. */
@@ -87,5 +115,5 @@ export class RideShow {
     });
   }
   *footing(): Iterable<Patch> { for (const m of this.medics) if (m.p.root.visible) yield* m.p.footing(); }
-  stop() { if (this.c) { dispose(this.c.root); this.c = null; } for (const m of this.medics) m.p.dispose(); this.medics = []; }
+  stop() { if (this.c) { this.c.free(); this.c = null; } for (const m of this.medics) m.p.dispose(); this.medics = []; }
 }
