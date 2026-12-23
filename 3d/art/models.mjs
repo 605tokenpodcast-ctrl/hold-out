@@ -1,4 +1,4 @@
-// Makes src/art/survivor.bin, spruce.bin, flora.bin, wild.bin, camp.bin, bow.bin, rides.bin (at one detail) and the animals' (moose, bear, deer, wolf) from the models built in Blender (./blender/README.md), each part at three
+// Makes src/art/survivor.bin, spruce.bin, flora.bin, wild.bin, camp.bin, bow.bin, rides.bin, tools.bin (at one detail) and the animals' (moose, bear, deer, wolf) from the models built in Blender (./blender/README.md), each part at three
 // amounts of detail over the same corners. Needs the meshoptimizer package.
 //
 //   node art/models.mjs <folder with survivor.glb, moose.glb and so on, and what pictures.py puts there> [names...]        (names: only those)
@@ -32,6 +32,7 @@ const PLAN = {
   wild: [['snag', 0.4, 0.14], ['stump', 0.45, 0.2], ['stones', 0.5, 0.3], ['shrooms', 0.45, 0.2], ['moss', 0.5, 0.25]].map(([name, ...keep]) => ({ name, tone: 'wild', keep, parts: [name] })),
   bow: ['riser', 'limb_up', 'limb_low', 'arrow', 'fork', 'pouch', 'glove_left', 'glove_right'].map((name) => ({ name, turns: name.startsWith('limb'), parts: [name] })),
   rides: ['plane', 'plane_glass', 'floats', 'skis', 'heli', 'heli_glass', 'rotor', 'tailrotor', 'boat'].map((name) => ({ name, parts: [name] })),
+  tools: ['axe', 'hatchet', 'knife', 'saw', 'lash'].map((name) => ({ name, parts: [name] })),
   spruce: [{ name: 'boughs', parts: ['boughs', 'boughs_shade', 'boughs_low'] }, { name: 'trunk', parts: ['trunk', 'twigs', 'trunk_shade'] }],
 };
 const pad = (b) => Buffer.concat([b, Buffer.alloc((4 - b.length % 4) % 4)]), raw = (a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength);

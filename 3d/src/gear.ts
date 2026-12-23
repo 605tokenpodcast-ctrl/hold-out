@@ -4,7 +4,7 @@
  * can't, callers draw their own.
  */
 import * as THREE from 'three';
-import { Build, patch } from './kit';
+import { Build, STEEL, patch } from './kit';
 import { loadModel, model, picture, relief } from './models';
 
 export type Gear = 'ring' | 'coals' | 'brand' | 'bag' | 'blanket' | 'pad' | 'sack' | 'snowshoe' | 'fishdry' | 'strip' | 'strip2' | 'fishraw' | 'joint' | 'hide' | 'hearth' | 'chimney' | 'quinzhee';
@@ -12,12 +12,19 @@ export const loadGear = () => loadModel('camp');
 export const gearReady = () => !!model('camp');
 
 /** One of them in its own size (metres), a copy to merge with others. */
-export function gear(name: Gear): THREE.BufferGeometry {
-  const g = model('camp')!.groups.get(name)!, out = new THREE.BufferGeometry();
+export const gear = (name: Gear) => copy('camp', name);
+function copy(from: 'camp' | 'tools', name: string): THREE.BufferGeometry {
+  const g = model(from)!.groups.get(name)!, out = new THREE.BufferGeometry();
   for (const [n, a] of Object.entries(g.attributes)) { const v = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) v[i * a.itemSize + k] = a.getComponent(i, k); out.setAttribute(n, new THREE.BufferAttribute(v, a.itemSize)); }
   out.setIndex([...g.parts[0].index[0]]);
   return out;
 }
+/** The hand tools (handle toward -z from the fist, edge down) and the cord round two poles that cross, one along x and one along y. They come with the first pictures, or not at all. */
+export type Tool = 'axe' | 'hatchet' | 'knife' | 'saw' | 'lash';
+export const toolsReady = () => !!model('tools');
+export const tool = (name: Tool) => copy('tools', name);
+/** What the tools are drawn with. `cut`: it gives way when it's between you and the eye. */
+export const toolMat = (key: string, cut = false) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('tools'), ...relief('tools_n') }), { key, cut, shine: { gloss: `0.12 + 0.7 * ${STEEL}`, metal: STEEL } });
 /**
  * A pair of snowshoes to walk in (#197), each lying flat with the ball of the foot at its middle, its tip forward (-z) and turned up,
  * and a strap over the toes. Before the made one has come: a bent hoop with bars and lacing.

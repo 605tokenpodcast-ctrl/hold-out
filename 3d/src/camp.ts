@@ -18,12 +18,11 @@ import { boneStep, lastBigGame, rackLoad, stickStep, storeSpots, woodStep } from
 import { CAMP_SEEN, carcassStage } from '../../src/game/camp-birds';
 import { PLACE_KILL, PLACE_LODGE, type TapKind } from '../../src/game/tap';
 import { plumeFor } from '../../src/game/plume';
-import { Build, S, TIMBER, clamp, dispose, hide, patch, rand, trs, type Grain } from './kit';
+import { Build, S, TIMBER, clamp, dispose, hide, patch, rand, trs, type Grain, mossRoll } from './kit';
 import { facing } from './animals';
 import { Kill, killReady } from './kill';
-import { toolShape } from './figure';
 import { Flame, PUFF, type Puffs } from './fx';
-import { between, gear, gearMats, gearReady, loadGear } from './gear';
+import { between, gear, gearMats, gearReady, loadGear, tool, toolMat, toolsReady } from './gear';
 import type { Land } from './land';
 import type { Patch } from './contact';
 import { PotUse, fireSteam, sootOf, sootyPot } from './pot';
@@ -52,14 +51,14 @@ const BODY: Record<string, { half: number; near: number; far: number }> = {
 };
 
 export class CampMats {
-  readonly bark: Grain; readonly wood: Grain; readonly bough; readonly plain; readonly cloth; readonly tarp; readonly hide; readonly duff; readonly earth; readonly snow; readonly cut; readonly void; readonly ember; readonly char: Grain; readonly window; readonly rock; readonly scan; readonly indoors; readonly all: THREE.Material[];
+  readonly bark: Grain; readonly wood: Grain; readonly bough; readonly plain; readonly cloth; readonly tarp; readonly hide; readonly duff; readonly earth; readonly snow; readonly cut; readonly void; readonly ember; readonly char: Grain; readonly window; readonly rock; readonly scan; readonly indoors; readonly tool: THREE.Material | null; readonly all: THREE.Material[];
   private made: ReturnType<typeof gearMats> | null = null;
   /** For the things built in Blender (gear.ts); null until they've come. */
   get gear() { if (!this.made && gearReady()) { this.made = gearMats(); this.all.push(...Object.values(this.made)); } return this.made; }
   constructor(tex: Textures) {
     const lam = (o: THREE.MeshLambertMaterialParameters, key: string, snow = true, color?: string) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), { key, snow, cut: true, color });
     // Bark on and bark off are two strips of one picture, so all the wood in camp is one mesh. Snow only settles on what's nearly level.
-    const timber = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.timber }), { key: 'c-timber', snow: true, lie: [0.62, 1], hold: 0.9, cut: true, shine: { wet: 0.6, grain: 0.009 } });
+    const timber = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.timber, normalMap: tex.timberN }), { key: 'c-timber', snow: true, lie: [0.62, 1], hold: 0.9, cut: true, shine: { wet: 0.6, grain: 0.009 } });
     this.bark = { mat: timber, strip: TIMBER.bark, end: 0, ends: '#fff2dc' }; this.wood = { mat: timber, strip: TIMBER.wood, end: 1, ends: '#ffffff' };
     // Burning wood: charred, with the fire showing in its cracks.
     const char = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.timber }), { key: 'c-char', cut: true, glow: '{ float k = vnoise(vWP.xz * 34.0 + vWP.y * 21.0) * vnoise(vWP.zx * 11.0 + vWP.y * 9.0 + uTime * 0.35); outgoingLight += vec3(2.6, 0.55, 0.06) * smoothstep(0.34, 0.62, k); }' });
@@ -85,8 +84,8 @@ export class CampMats {
     this.window = new THREE.MeshBasicMaterial({ color: 0x0c0e12 });
     this.rock = rockMat(tex, 'c-rock', false);
     /** Scanned things, outside and in a shelter; null when they didn't come. */
-    this.scan = scanMat(tex, 'camp'); this.indoors = scanMat(tex, 'in');
-    this.all = [timber, char, this.bough, this.plain, this.cloth, this.tarp, this.hide, this.duff, this.earth, this.void, this.snow, this.cut, this.ember, this.window, this.rock, ...(this.scan && this.indoors ? [this.scan, this.indoors] : [])];
+    this.scan = scanMat(tex, 'camp'); this.indoors = scanMat(tex, 'in'); this.tool = toolsReady() ? toolMat('c-tools', true) : null;
+    this.all = [timber, char, this.bough, this.plain, this.cloth, this.tarp, this.hide, this.duff, this.earth, this.void, this.snow, this.cut, this.ember, this.window, this.rock, ...(this.scan && this.indoors ? [this.scan, this.indoors] : []), ...(this.tool ? [this.tool] : [])];
   }
 }
 /** Packed leaves, needles and earth, from the forest floor's own picture, laid on from three sides. */
@@ -463,7 +462,11 @@ function snowOn(b: Build, M: CampMats, o: V, u: V, v: V, up: V, depth: number, s
   b.add(M.snow, g, SNOW);
 }
 /** Cord wound round a crossing of poles. */
-function cord(b: Build, M: CampMats, at: V, r: number) { for (let i = 0; i < 4; i++) b.add(M.plain, new THREE.TorusGeometry(r, 0.009, 4, 10), i % 2 ? '#a08e66' : '#8a7853', trs([at[0], at[1] + (i - 1.5) * 0.02, at[2]], [0.5 + i * 0.12, i % 2 ? 0.75 : 2.35, 0])); }
+/** Cord round two poles where they cross: square on, or (`steep`) leaning together. */
+function cord(b: Build, M: CampMats, at: V, r: number, steep = false) {
+  if (M.tool) { b.add(M.tool, tool('lash'), 0xffffff, steep ? trs(at, [0, 0, 0], [0.95, 1.4, 1.3]).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 4)) : trs(at)); return; }
+  for (let i = 0; i < 4; i++) b.add(M.plain, new THREE.TorusGeometry(r, 0.009, 4, 10), i % 2 ? '#a08e66' : '#8a7853', trs([at[0], at[1] + (i - 1.5) * 0.02, at[2]], [0.5 + i * 0.12, i % 2 ? 0.75 : 2.35, 0]));
+}
 export const WEATHERED = ['#c9b79c', '#b8a588', '#d3bf9e', '#ab997f', '#c2ab88'];
 
 /** A shelter in its own space: doorstep at the origin, its body running back along -z. `stage` 3 is finished. */
@@ -536,7 +539,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     const rows = done ? 7 : 2 + stage * 2;
     for (let i = 1; i <= rows; i++) { const t = i / 8; for (const s of [-1, 1]) b.log(M.bark, [s * w * t, top * (1 - t), z0 + 0.12 + r() * 0.1], [s * w * t, top * (1 - t), z1 - 0.12], 0.036, WOOD, 0.028, 6); }
     // Cord round the poles where they cross.
-    for (const z of [z0, z1]) cord(b, M, [0, top + 0.02, z], 0.13);
+    for (const z of [z0, z1]) cord(b, M, [0, top + 0.02, z], 0.13, true);
     if (stage > 0) {
       const f = done ? 1 : stage * 0.4;
       if (done) {
@@ -594,6 +597,12 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
   for (const x of [-w, w]) b.box(M.duff, [x, hgt / 2 - 0.2, zm], [0.13, hgt + 0.35, len], chink);
   b.box(M.duff, [0, hgt / 2 - 0.2, z1], [w * 2, hgt + 0.35, 0.13], chink);
   for (const s of [-1, 1]) b.box(M.duff, [s * (w + door) / 2, hgt / 2 - 0.2, z0], [w - door, hgt + 0.35, 0.13], chink);
+  // Moss pushed into the gaps, till they open up again.
+  if (done && !L.gaps) for (let j = 0; j < rows - 1; j++) {
+    const y = R + j * 0.25 + 0.125;
+    for (const s of [-1, 1]) b.add(M.duff, mossRoll([s * w, y, z0], [s * w, y, z1], [s, 0, 0])).add(M.duff, mossRoll([s * w, y + 0.1, z0], [s * door, y + 0.1, z0], [0, 0, 1]));
+    b.add(M.duff, mossRoll([-w, y + 0.1, z1], [w, y + 0.1, z1], [0, 0, -1]));
+  }
   for (const x of [-door, door]) b.plank(M.wood, [x, 0.95, z0], [0.1, 1.95, 0.33], '#a58f70');
   if (!done) { b.tone((_, y) => 0.6 + 0.4 * clamp(y / 0.4 + 0.1)); if (stage === 2) for (let i = 0; i < 4; i++) for (const s of [-1, 1]) b.log(M.bark, [s * (w + 0.3), wall, z0 - i * len / 3], [0, peak, z0 - i * len / 3], 0.05, WOOD); return; }
   // Gables, with a backing so no daylight shows at their stepped ends.

@@ -37,4 +37,7 @@ The bow, the slingshot, the arrow and your gloves (`bow.bin`, `bow.webp`, `bow_n
 
 So were the plane, the helicopter and the boat (`rides.bin`, `rides.webp`, drawn by `../../src/rides.ts`; `rides.blend` and `rides-game.zip` in the project's files). `../models.mjs <folder with rides.glb> rides` packs them.
 
+The axe, hatchet, knife, bow saw and rope lashing (`tools.bin`, `tools.webp`, `tools_n.webp`, drawn by `../../src/gear.ts`) and the relief of the logs (`timber_n.webp`, which goes over `timber.webp`) came from `cabin-tools.blend`;
+`cabin-tools-game.zip` in the project's files holds them. `../models.mjs <folder with tools.glb> tools` packs them. `timber_n` is loaded the right way up like `timber`, so it doesn't go through `relief()`.
+
 Relief pictures (`_n`) have green leaning up the picture; use them through `relief()` in `../../src/models.ts`, or bumps are lit from below.

@@ -8,7 +8,7 @@ import type { BodyLook, BodyMotion } from '../../src/game/body';
 import { POSE_FRAMES, type Pose } from '../../src/game/work-look';
 import { BONE, BONES, GRIP, HAND, bowSaw, makeBody, pull, toolShape, wearBody, type Body } from './figure';
 import type { Patch } from './contact';
-import { SHOE, gearReady, snowshoes } from './gear';
+import { SHOE, gearReady, snowshoes, tool as toolOf, toolMat, toolsReady } from './gear';
 import { bodyAt, cadence, footAt, running } from './gait';
 import { FACE, POSE, SKIN, mixed, shown, stance, type Need, type Needs } from './needs';
 import { Build, STEEL, clamp, mix, patch } from './kit';
@@ -101,6 +101,8 @@ export class Person {
   private tools = new Map<ToolKind, THREE.Object3D>();
   private piece: THREE.Object3D | null = null;
   private kit = patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { key: 'tools', shine: { gloss: `0.12 + 0.7 * ${STEEL}`, metal: STEEL } }); // both sides: saw teeth
+  /** What the tools built in Blender are drawn with, when they've come. */
+  private made: THREE.Material | null = null;
   private lie = 0;
   /** Seconds you've stood with nothing in hand, how far into a yawn you are, the face and skin as they are now, and when you next blink. */
   private still = 0; private telling = false; private yawn = 0; private face: Record<string, number> = {}; private skin: Record<string, number> = {}; private lids = { next: 0, at: -1e9 };
@@ -120,11 +122,16 @@ export class Person {
   /** What's in your hands: the handle runs forward (-z) from where the right hand holds it, and an edge looks down. */
   private makeTools() {
     const P = this.kit, T = (k: ToolKind, b: Build) => { const g = b.group(); g.visible = false; this.root.add(g); this.tools.set(k, g); };
-    T('axe', new Build().add(P, toolShape('axe', 1.22, [0, 0, -0.17])));
-    T('hatchet', new Build().add(P, toolShape('hatchet', 1.45, [0, 0, -0.02])));
-    const b = new Build(); bowSaw(b, P);
-    T('saw', b);
-    T('knife', new Build().add(P, toolShape('knife', 1.15, [0, 0, 0])));
+    if (toolsReady()) {
+      const K = this.made = toolMat('tools-made'), at = { axe: -0.17, hatchet: -0.02, knife: 0, saw: 0 };
+      for (const k of ['axe', 'hatchet', 'knife', 'saw'] as const) T(k, new Build().add(K, toolOf(k).translate(0, 0, at[k])));
+    } else {
+      T('axe', new Build().add(P, toolShape('axe', 1.22, [0, 0, -0.17])));
+      T('hatchet', new Build().add(P, toolShape('hatchet', 1.45, [0, 0, -0.02])));
+      const b = new Build(); bowSaw(b, P);
+      T('saw', b);
+      T('knife', new Build().add(P, toolShape('knife', 1.15, [0, 0, 0])));
+    }
     // What's being carved: a stick, its far end already white.
     this.piece = new Build().log(P, [0, 0, 0.09], [0, 0.002, -0.1], 0.0135, '#6d5539', 0.013, 8).log(P, [0, 0.002, -0.1], [0, 0, -0.27], 0.0125, '#d9bd8c', 0.006, 8).group(); this.piece.visible = false; this.root.add(this.piece);
     T('chisel', new Build().log(P, [0, 0, 0.42], [0, 0, -0.78], 0.0165, '#9a7448', 0.0165, 9).log(P, [0, 0, -0.76], [0, 0, -0.86], 0.02, '#565c61', 0.018, 9).box(P, [0, 0, -0.93], [0.05, 0.012, 0.16], '#9aa2a8'));
@@ -417,7 +424,7 @@ export class Person {
     if (L) { w.thin.value = L.thin; w.wet.value = L.wet ? 1 : 0; w.mitt.value = L.frost ? 1 : 0; }
   }
   dispose() {
-    this.unstrap(); this.root.removeFromParent(); for (const m of this.body.mats) m.dispose(); this.body.mesh.skeleton.dispose(); this.kit.dispose(); // the shape itself is kept for the next one
+    this.unstrap(); this.root.removeFromParent(); for (const m of this.body.mats) m.dispose(); this.body.mesh.skeleton.dispose(); this.kit.dispose(); this.made?.dispose(); // the shape itself is kept for the next one
     for (const o of [...this.tools.values(), ...(this.piece ? [this.piece] : [])]) o.traverse((m) => { if ((m as THREE.Mesh).isMesh) (m as THREE.Mesh).geometry.dispose(); });
   }
 }
