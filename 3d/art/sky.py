@@ -11,6 +11,8 @@ apart because WebP smears sharp lines in one colour into the others, and light f
 range.webp is the view all the way round from the shore of Lake Clark, Alaska, turned half about so the high peaks
 stand to the north where the sun lights them. Five grey bands, one above another for the same reason: which way each
 slope faces (east, then south), its height above the lake, how far off it is, and what's sky.
+The range.webp in use has been worked over since: twice the size each way, with gullies, spurs and crags added by formula
+(mountains-game.zip in the project's files). Running `range` writes the plain one over it.
 stars.bin has six bytes a star, brightest first: right ascension (u16, a full turn), declination (i16, a
 quarter turn either way), magnitude (u8, (v + 2) * 28) and colour (u8, (B-V + 0.5) * 90).
 """

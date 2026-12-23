@@ -38,6 +38,7 @@ The mountains on the horizon (`range.webp`) are the real ones round Lake Clark, 
 them out from the U.S. Geological Survey's 3D Elevation Program heights (1 arc-second, tiles
 [n61w155](https://prd-tnm.s3.amazonaws.com/index.html?prefix=StagedProducts/Elevation/1/TIFF/current/n61w155/), n61w154, n60w155 and
 n60w154), which are in the public domain. Map data courtesy of the U.S. Geological Survey.
+The finest gullies, spurs and crags are our own, added by formula.
 
 The lake ice and wind-blown snow (`ice.webp`, `snow.webp`) are our own, drawn by `sky.py`. `stars.bin` is the
 Hipparcos catalogue's naked-eye stars, cut down by `sky.py` from `stars.6.json` in [d3-celestial](https://github.com/ofrohn/d3-celestial)
