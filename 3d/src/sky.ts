@@ -76,15 +76,18 @@ function rangePicture(): { look: THREE.DataTexture; tops: Float32Array | null } 
     const c = document.createElement('canvas'); c.width = w; c.height = h * 5;
     const x = c.getContext('2d', { willReadFrequently: true })!; x.drawImage(im, 0, 0);
     const d = x.getImageData(0, 0, w, h * 5).data;
-    tops = new Float32Array(w);
-    for (let i = 0; i < w; i++) {
-      for (let j = 0; j < h; j++) for (let k = 0; k < 4; k++) out[((h - 1 - j) * w + i) * 4 + k] = d[((k * h + j) * w + i) * 4];
-      // The skyline, finer than a pixel: how much of the column isn't sky.
-      let land = 0; for (let j = 0; j < h; j++) land += 1 - d[((4 * h + j) * w + i) * 4] / 255;
-      tops[i] = land / h * TOP;
+    // Along the rows, as they lie in memory: down the columns takes several times as long. The fifth band is the skyline, finer than a pixel: how much of each column isn't sky.
+    const land = new Float32Array(w);
+    for (let k = 0; k < 5; k++) for (let j = 0; j < h; j++) {
+      let from = (k * h + j) * w * 4, to = (h - 1 - j) * w * 4 + k;
+      if (k < 4) for (let i = 0; i < w; i++, from += 4, to += 4) out[to] = d[from];
+      else for (let i = 0; i < w; i++, from += 4) land[i] += 1 - d[from] / 255;
     }
+    tops = land.map((v) => v / h * TOP);
   }
-  const look = new THREE.DataTexture(out, w, h); look.wrapS = THREE.RepeatWrapping; look.magFilter = look.minFilter = THREE.LinearFilter; look.needsUpdate = true;
+  const look = new THREE.DataTexture(out, w, h); look.wrapS = THREE.RepeatWrapping; look.magFilter = THREE.LinearFilter; look.needsUpdate = true;
+  // Smaller copies for soft screens, or the gullies flicker as you turn; and squeezed ones, since the picture is finer up and down than along.
+  look.minFilter = THREE.LinearMipmapLinearFilter; look.generateMipmaps = true; look.anisotropy = 4;
   return { look, tops };
 }
 /** How high the near wooded hills (r) and the mountains behind them (g) stand, all the way round. */
@@ -165,7 +168,7 @@ export class Sky {
         uniform sampler2D fog3, ridges, range;
         float fbm(vec2 p) { return texture2D(fog3, p / 32.0).r + texture2D(fog3, p * 0.2505 + 0.37).r * 0.125; }
         void main() {
-          vec3 v = normalize(d); float up = max(v.y, 0.0);
+          vec3 v = normalize(d), vx = dFdx(v), vy = dFdy(v); float up = max(v.y, 0.0);
           vec3 c = mix(hor, zen, pow(smoothstep(0.0, 0.75, up + 0.02), 0.62));
           float s = max(dot(v, sunDir), 0.0);
           // Low sun: a warm band along the horizon on its side.
@@ -214,7 +217,9 @@ export class Sky {
             vec2 dir = normalize(v.xz); float at = atan(dir.y, dir.x) / 6.2831853; vec2 tops = texture2D(ridges, vec2(at, 0.5)).rg;
             float on = smoothstep(0.0012, -0.0012, v.y - tops.y);
             if (on > 0.0) {
-              vec4 q = texture2D(range, vec2(at, max(v.y, 0.0) / ${TOP})); vec2 e = (q.rg - 0.5) * 2.0;
+              // How far a pixel reaches in the picture, worked out from the turn itself: 'at' jumps where the circle closes, which would draw a line up the peaks.
+              float turn = 6.2831853 * length(v.xz);
+              vec4 q = textureGrad(range, vec2(at, max(v.y, 0.0) / ${TOP}), vec2((dir.x * vx.z - dir.y * vx.x) / turn, vx.y / ${TOP}), vec2((dir.x * vy.z - dir.y * vy.x) / turn, vy.y / ${TOP})); vec2 e = (q.rg - 0.5) * 2.0;
               float lit = max(dot(vec3(e.x, sqrt(max(0.0, 1.0 - dot(e, e))), e.y), light), 0.0), high = q.b, off = q.a * q.a, steep = smoothstep(0.56, 0.74, length(e));
               // In clear air (crisp) they stand out as landmarks: light from the side the sun is on rakes across them, and steep faces are bare, dark rock that sheds its snow.
               vec2 aside = vec2(-dir.y, dir.x); float rake = dot(e, aside) * clamp(dot(light.xz, aside) * 2.5, -1.0, 1.0);
