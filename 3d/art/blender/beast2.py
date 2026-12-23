@@ -1,9 +1,9 @@
 """python beast2.py <bear|deer|wolf>: the light one, as moose2.py: the sculpt cut down, unwrapped, baked, hung on the joints, and its coat laid in locks."""
 from where import WORK
-import pickle, sys, time; from common import *; import tuft; from skin import *; from beast_forms import FORM, beasts, step; from scipy.spatial import cKDTree
-name = sys.argv[1]; Q = FORM[name]; T0 = time.time(); tick = lambda s: print(name, s, round(time.time() - T0, 1), flush=True); T = f'{WORK}/tex/'; r = np.random.default_rng(4)
+import pickle, sys, time; from common import *; import tuft; from skin import *; from beast_forms import beasts, step; from forms import form_of; from scipy.spatial import cKDTree
+name = sys.argv[1]; Q = form_of(name); T0 = time.time(); tick = lambda s: print(name, s, round(time.time() - T0, 1), flush=True); T = f'{WORK}/tex/'; r = np.random.default_rng(4)
 if not os.path.exists(T + 'tuft.png'): tuft.draw(T + 'tuft')
-H = pickle.load(open(f'{WORK}/{name}_hi.pkl', 'rb')); fresh(); lin = lambda c: np.clip(c, 0, 1) ** 2.2; S = beasts.SPEC[name]; along, down = Q['grain']; knee = S['bones'][[b[0] for b in S['bones']].index('FL1')][2][1]
+H = pickle.load(open(f'{WORK}/{name}_hi.pkl', 'rb')); fresh(); lin = lambda c: np.clip(c, 0, 1) ** 2.2; S = beasts.SPEC[Q.get('of', name)]; along, down = Q['grain']; knee = S['bones'][[b[0] for b in S['bones']].index('FL1')][2][1]
 fine = {'body': rough_hi('fur', [along, down], 0.5, 0.0045 * Q['scale']), 'ear': rough_hi('fur2', [down], 0.35, 0.003 * Q['scale'])}; plain = bpy.data.materials.new('plain'); plain.use_nodes = True; colr = emit('colour'); furc = emit('furcol', grain=[along, down], depth=0.45)
 WET = ('eye', 'nose'); pairs, low = [], {}
 for n, _, _, _, _, want, reach, *_ in Q['parts']:
@@ -25,7 +25,7 @@ L, grows = Q['coat'](V, N); wt = (L.max() / L) ** 1.25 * grows; tri, B = tuft.so
 P, NN, CC, LL = at(V), at(N), at(C), at(L); NN /= np.linalg.norm(NN, axis=1)[:, None]; near = tree.query(P)[1]; LL = LL * r.uniform(0.7, 1.25, len(P)); NN = NN * 0.6 + ln[near] * 0.4; NN /= np.linalg.norm(NN, axis=1)[:, None]
 v, f, uv, n, c, own = tuft.cards(P, NN, lie[near], LL, LL * Q['wide'][0] + Q['wide'][1], lin(CC) * Q['curl'] * r.uniform(0.85, 1.15, len(P))[:, None], r, lift=Q['lift'], sink=0.003 * Q['scale'], seg=1)
 # the ears' own, short, from root to tip
-eV, eF, eN, eC = H['ear']; EL, count = Q['ears']; a, tip, _ = next((q[2], q[3], 0) for q in S['bones'] if q[0] == 'earR'); tri, B = tuft.sow(eV, eF, eN, np.ones(len(eV)), count, r); eP, eN, eC = at(eV), at(eN), at(eC); eN /= np.linalg.norm(eN, axis=1)[:, None]; side = np.sign(eP[:, :1]); up = (tip - a) * np.concatenate([side, side * 0 + 1, side * 0 + 1], 1); EL = EL * r.uniform(0.7, 1.25, count)
+eV, eF, eN, eC = H['ear']; EL, count = Q['ears']; a, tip, _ = next((q[2], q[3], 0) for q in S['bones'] if q[0] == 'earR'); tri, B = tuft.sow(eV, eF, eN, step(-0.35, 0.1, eN[:, 2]) + 0.02, count, r); eP, eN, eC = at(eV), at(eN), at(eC); eN /= np.linalg.norm(eN, axis=1)[:, None]; side = np.sign(eP[:, :1]); up = (tip - a) * np.concatenate([side, side * 0 + 1, side * 0 + 1], 1); EL = EL * r.uniform(0.7, 1.25, count)
 q = tuft.cards(eP, eN, up / np.linalg.norm(up, axis=1)[:, None], EL, EL * Q['wide'][0] + Q['wide'][1] * 0.6, lin(eC) * Q['curl'] * r.uniform(0.85, 1.15, count)[:, None], r, lift=Q['lift'], sink=0.002 * Q['scale'], seg=1)
 k = len(v); ew = np.zeros((len(q[0]), W.shape[1])); ew[:, 0] = 1; ej = np.zeros(ew.shape, int); ej[:, 0] = np.where(eP[q[5], 0] > 0, names.index('earR'), names.index('earL'))
 WW, JJ = np.concatenate([W[near][own], ew]), np.concatenate([J[near][own], ej]); v, f, uv, n, c = np.concatenate([v, q[0]]), np.concatenate([f, q[1] + k]), np.concatenate([uv, q[2]]), np.concatenate([n, q[3]]), np.concatenate([c, q[4]])
