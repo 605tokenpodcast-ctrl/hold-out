@@ -6,6 +6,7 @@ import { newGame, type GameState } from '../../src/sim/game';
 import type { Prey } from '../../src/sim/hunting';
 import type { Ui } from '../../src/ui/ui';
 import { loadBeasts } from './beasts';
+import { loadHands } from './bow';
 import type World3D from './World3D';
 
 const KIT = ['bow', 'axe', 'saw', 'knife', 'pot', 'line', 'net', 'tarp', 'bag', 'trailmix'];
@@ -23,7 +24,7 @@ export function rangeButton(root: HTMLElement, open: () => void) {
 
 /** Puts you in front of the next animal, and says how it went. `start` begins a run that isn't kept. */
 export async function range(ui: Ui, start: (s: GameState) => void) {
-  await loadBeasts();
+  await Promise.all([loadBeasts(), loadHands()]);
   const [kind, weapon, day, hour] = TURNS[turn++ % TURNS.length], seed = Math.floor(Math.random() * 4294967296), run = newGame(`range~${seed}`, seed % 12, KIT);
   run.minute = (day - 1) * 1440 + hour * 60; run.checkinAt = 0;
   start(run);

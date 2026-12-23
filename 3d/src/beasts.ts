@@ -8,7 +8,7 @@ import type { CritterKind } from '../../src/game/critter-spots';
 import file from './art/beasts.bin?url';
 import lie from './art/lie.json';
 import { U, clamp, patch } from './kit';
-import { DETAIL, JOINTED, groupShape, loadModel, model, modelReady, picture, ranged, seat, type AnimalModel } from './models';
+import { DETAIL, JOINTED, groupShape, loadModel, model, modelReady, picture, relief, ranged, seat, type AnimalModel } from './models';
 import { packed } from './packed';
 
 export type Beast = CritterKind | 'bear' | 'deer' | 'wolf' | 'jay' | 'raven' | 'grouse';
@@ -129,7 +129,7 @@ function builtMat(kind: Built, part: string, w: Look, plain?: { value: number },
   if (part === 'eyes' || part === 'eye') return patch(new THREE.MeshLambertMaterial({ color: B.eye }), { ...show, key: `${kind}-eyes`, shine: { gloss: '0.95' }, glow: `outgoingLight += vec3(${B.lit}) * uShine;` });
   if (part === B.wet) return patch(new THREE.MeshLambertMaterial({ color: 0x0c0909 }), { ...show, key: 'beast-nose', shine: { gloss: '0.7' } });
   if (part === 'coat' || part === 'wingcoat' || part === 'tail' || part === 'spread') return patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture(B.bird ? 'feather' : 'tuft'), side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), { ...show, key: `moose-coat${sort}`, soft: true, rim: as ? 0.12 : B.matte ? 0.2 : B.bird ? 0.25 : 0.45 });
-  return patch(new THREE.MeshLambertMaterial({ map: picture(name), normalMap: picture(`${name}_n`) }), { ...show, plain, key: `moose${sort}`, rim: as ? 0.08 : B.matte ? 0.3 : 0.7, shine: as ? undefined : { wet: B.matte ? 0.12 : 0.4 } });
+  return patch(new THREE.MeshLambertMaterial({ map: picture(name), ...relief(`${name}_n`) }), { ...show, plain, key: `moose${sort}`, rim: as ? 0.08 : B.matte ? 0.3 : 0.7, shine: as ? undefined : { wet: B.matte ? 0.12 : 0.4 } });
 }
 /**
  * What's left of one that's down for good (#192), as it lies, with no joints, since nothing moves it: its trunk at the middle, the ground at y = 0.

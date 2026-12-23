@@ -10,7 +10,7 @@ import { Tile } from '../../src/sim/world';
 import { BUILD, EYE, LEAST_PULL, course, dropAt, flight, frightens, sits, speedOf, standAt, unsteady, type Hit, type Quarry, type Shot, type Stand } from '../../src/sim/hunting';
 import { sound } from '../../src/ui/sound';
 import { facing } from './animals';
-import { Hands, arrowShape, stoneShape } from './bow';
+import { Hands, arrow, stoneShape } from './bow';
 import { Creature, LIES } from './beasts';
 import type { Puffs } from './fx';
 import { S, clamp, dispose, ease, mix } from './kit';
@@ -221,7 +221,7 @@ export class Stalk {
     const q = this.q, t = Math.round(this.t), yaw = this.aim.yaw + this.wander.x, pitch = this.aim.pitch + this.wander.y, now = standAt(q, t, this.fright), slope = this.slope(now);
     const slopeOf = (n: number) => Math.round(clamp(n, -2, 2) * 10000);
     this.shot = [t, pull, slopeOf(Math.tan(yaw)), slopeOf(Math.tan(pitch) / Math.cos(yaw) - slope), this.fright];
-    const hit = flight(q, this.shot), model = q.weapon === 'bow' ? arrowShape(this.plain) : stoneShape(this.plain, 0.012);
+    const hit = flight(q, this.shot), model = q.weapon === 'bow' ? arrow(this.plain) : stoneShape(this.plain, 0.012);
     this.group.add(model);
     this.away = { hit, at: this.clock, from: this.hands.root.localToWorld(new THREE.Vector3(0.03, -0.13, -0.6)), slope, model, struck: false, stand: now, ends: Infinity };
     this.kick = 1; this.nocked = 0;

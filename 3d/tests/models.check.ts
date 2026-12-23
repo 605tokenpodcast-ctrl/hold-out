@@ -4,13 +4,14 @@ import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { OWL_SIZE } from '../src/animals';
 import { unpack } from '../src/beasts';
+import { TIED } from '../src/bow';
 import { BONES } from '../src/figure';
 import { groupShape, ranged, seat, unpackModel, type Model } from '../src/models';
 
 const file = (name: string) => new Uint8Array(readFileSync(new URL(`../src/art/${name}.bin`, import.meta.url)));
 const BEASTS = ['moose', 'bear', 'deer', 'wolf', 'fox', 'hare', 'otter', 'owl', 'grouse', 'jay', 'loon'] as const, KILLS = ['moosecut', 'moosebare', 'deercut', 'deerbare'] as const, sculpted = unpack(file('beasts'));
 const joints: Partial<Record<Model, string[]>> = { survivor: BONES.map((b) => b.name), ...Object.fromEntries(BEASTS.map((n) => [n, sculpted.find((s) => s.head.name === n)!.head.bones.map((b) => b[0])])) };
-const tall: Record<Model, [number, number]> = { survivor: [1.8, 2], moose: [2, 3.2], bear: [1, 1.25], deer: [1.4, 1.6], wolf: [0.9, 1.1], fox: [0.6, 0.85], hare: [0.4, 0.55], otter: [0.28, 0.42], owl: [0.6, 0.7], grouse: [0.3, 0.38], jay: [0.15, 0.24], loon: [0.3, 0.38],
+const tall: Record<Exclude<Model, 'bow'>, [number, number]> = { survivor: [1.8, 2], moose: [2, 3.2], bear: [1, 1.25], deer: [1.4, 1.6], wolf: [0.9, 1.1], fox: [0.6, 0.85], hare: [0.4, 0.55], otter: [0.28, 0.42], owl: [0.6, 0.7], grouse: [0.3, 0.38], jay: [0.15, 0.24], loon: [0.3, 0.38],
   moosecut: [0.9, 1.5], moosebare: [0.9, 1.5], deercut: [0.28, 0.5], deerbare: [0.28, 0.5], spruce: [8.5, 9.6], camp: [3.4, 3.7], flora: [8, 9.6], wild: [6, 7] };
 
 describe('the Blender models', () => {
@@ -51,6 +52,18 @@ describe('the Blender models', () => {
   it('the owl is drawn no bigger than an owl', () => {
     let top = 0; for (const g of unpackModel(file('owl')).groups.values()) if (g.name !== 'spread') top = Math.max(top, new THREE.Box3().setFromBufferAttribute(g.attributes.position).max.y);
     expect(top * OWL_SIZE).toBeGreaterThan(0.55); expect(top * OWL_SIZE).toBeLessThan(0.65);
+  });
+  it('the bow bends with its string tied on, the string as long drawn as at rest, and the hands are light to send', () => {
+    const b = file('bow'), s = unpackModel(b), at = new THREE.Vector3(), long: number[] = []; expect(b.length).toBeLessThan(330e3); expect(s.bones).toEqual([]);
+    for (const n of ['riser', 'arrow', 'fork', 'pouch', 'glove_left', 'glove_right']) expect(s.groups.get(n)!.morphs, n).toBeUndefined();
+    for (const [name, u] of [['limb_up', 1], ['limb_low', -1]] as const) {
+      const g = s.groups.get(name)!, p = g.attributes.position, m = g.morphs!.position; expect(m.map((q) => q.name), name).toEqual(['draw']); expect(g.morphs!.normal, name).toHaveLength(1);
+      for (const [pull, [y, z], nock] of [[0, TIED.rest, 0.14], [1, TIED.drawn, 0.47]] as const) {
+        let near = 9; for (let i = 0; i < p.count; i++) near = Math.min(near, at.fromBufferAttribute(p, i).addScaledVector(new THREE.Vector3().fromBufferAttribute(m[0], i), pull).distanceTo(new THREE.Vector3(0, u * y, z)));
+        expect(near, `${name} at ${pull}`).toBeLessThan(0.01); if (u > 0) long.push(Math.hypot(0.17 + y - 0.056, nock - z) + Math.hypot(0.17 + y + 0.056, nock - z));
+      }
+    }
+    expect(Math.abs(long[0] - long[1])).toBeLessThan(0.004);
   });
   it('sits on the right joints whatever order they come in', () => {
     const s = unpackModel(file('survivor')), was = s.bones, g = s.groups.get('face')!, before = g.attributes.skinIndex.array.slice(), names = BONES.map((b) => b.name);
