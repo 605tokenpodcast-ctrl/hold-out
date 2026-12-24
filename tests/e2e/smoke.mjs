@@ -72,6 +72,48 @@ async function wildCheck(page, where) {
   else fail(where, `wild lobby tag: ${JSON.stringify(tag)}`);
 }
 
+/** A lobby left open offers the run when the challenge starts, keeps the day notes being read open, and doesn't come back once you've left it. */
+async function lobbyCheck(page, where) {
+  await page.goto(new URL('?local=1', base).href);
+  await page.click('#create');
+  await page.click('#cgo');
+  await page.fill('#pname', 'Ann');
+  await page.click('#join');
+  await page.waitForSelector('#play');
+  /** Changes the pretend server's one challenge (this browser's newest) behind the page's back. */
+  const server = (f) => page.evaluate((src) => {
+    const code = new URLSearchParams(location.search).get('c'), db = JSON.parse(localStorage.getItem('holdout.localdb'));
+    (0, eval)(src)(db.challenges[code], db.players[code], (db.events[code] ??= []));
+    localStorage.setItem('holdout.localdb', JSON.stringify(db));
+  }, `(${f})`);
+  await server((c) => { c.startsAt = Date.now() + 2500; c.endsAt = c.startsAt + 7 * 864e5; c.blind = false; });
+  await page.reload();
+  await page.waitForSelector('#home');
+  const early = !(await page.$('#play'));
+  const play = await until(page, () => document.querySelector('#play')?.textContent ?? null, null, 9000);
+  if (early && play === 'Fly in') pass('a lobby left open offers to fly in when the challenge starts'); else fail(where, `lobby at the start: early ${early}, then ${JSON.stringify(play)}`);
+
+  await server((c, ps, evs) => {
+    ps[0].status = 'medical'; ps[0].survivedMin = 900;
+    ps.push({ ...ps[0], userId: 'bob', name: 'Bob', slot: 1, status: 'in', survivedMin: 2000 }, { ...ps[0], userId: 'cat', name: 'Cat', slot: 2, status: 'in', survivedMin: 2100 });
+    for (const [userId, name] of [['bob', 'Bob'], ['cat', 'Cat']]) evs.push({ id: evs.length + 90, name, text: 'Day 1: a quiet day.', at: Date.now(), kind: 'day', userId });
+  });
+  await page.reload();
+  await page.click('details.watch summary');
+  await page.evaluate(() => window.dispatchEvent(new Event('holdout:verified'))); // the board is drawn again
+  await page.waitForTimeout(1700);
+  const open = await page.$$eval('details.watch', (ds) => ds.map((d) => d.open));
+  if (open.length === 2 && open[0] && !open[1]) pass('day notes being read stay open when the board is drawn again'); else fail(where, `day notes after a redraw: ${JSON.stringify(open)}`);
+  const left = await page.evaluate(async () => {
+    const ui = window.holdout;
+    void ui.showLobby(new URLSearchParams(location.search).get('c'));
+    ui.showKit('somewhere', 0); // moved on before the server answered
+    await new Promise((d) => setTimeout(d, 400));
+    return !!document.querySelector('.kit-card');
+  });
+  if (left) pass('a lobby that loads too late stays away'); else fail(where, 'a lobby you had left came back over the next screen');
+}
+
 async function tapChecks(page, vp, where, key, clientOf, tapAt) {
   /** Waits till the camera has stopped: 3 or more frames that move it under 0.3 px (a slow frame can't pass for a still one). */
   const settled = async () => {
@@ -335,7 +377,7 @@ try {
     const key = (k) => vp.hasTouch ? page.evaluate((x) => window.holdout.press(x), k) : page.keyboard.press(k === 'escape' ? 'Escape' : k);
 
     try {
-      if (where === 'laptop') await wildCheck(page, where);
+      if (where === 'laptop') { await wildCheck(page, where); await lobbyCheck(page, where); }
       await page.goto(new URL('?local=1', base).href);
       await page.click('#new');
       // Recommended kits: each style chip fills a full kit and shows how to play it; the first (#kpreset) is the all-rounder.
@@ -390,6 +432,10 @@ try {
       const shot = await page.screenshot({ path: `${OUT}/${where}-canvas.png`, style: HUD_OFF });
       if (shot.length > 50_000) pass(`scene drawn (${Math.round(shot.length / 1024)} KB without the HUD)`); else fail(where, `canvas looks blank: ${shot.length} bytes without the HUD`);
 
+      // Trees out of sight stay off the display list: Phaser sorts and filters the whole of it every frame.
+      const listed = await page.evaluate(() => ({ on: window.holdout.scene.children.length, all: window.holdout.game.world.objects.length }));
+      if (listed.on < listed.all / 2) pass(`${listed.on} things to draw, of a map of ${listed.all}`); else fail(where, `${listed.on} things on the display list for a map of ${listed.all}`);
+
       await key('b');
       const build = await until(page, () => { const p = document.querySelector('#panel'); return !!p && !p.classList.contains('hidden') && /Campfire/.test(p.textContent ?? '') ? p.textContent : null; }, null, 5000);
       if (build) pass('Build menu lists Campfire'); else fail(where, 'Build menu did not list Campfire');
@@ -432,6 +478,14 @@ try {
       await key('g');
       const out = await until(page, () => !window.holdout.scene.inside && window.holdout.scene.cameras.main.visible, null, 5000);
       if (out) pass('came back out'); else fail(where, 'could not leave the cabin');
+      // In and out within one frame (a double tap on a slow phone): you're outside, with no room left drawn over the world.
+      const twice = await page.evaluate(async () => {
+        const sc = window.holdout.scene, f0 = sc.game.loop.frame;
+        window.holdout.press('g'); window.holdout.press('g');
+        for (let i = 0; i < 100 && sc.game.loop.frame < f0 + 3; i++) await new Promise((d) => setTimeout(d, 50));
+        return { inside: !!sc.inside, room: sc.scene.isActive('Interior'), world: sc.cameras.main.visible };
+      });
+      if (!twice.inside && !twice.room && twice.world) pass('in and out in one frame leaves you outside'); else fail(where, `in and out in one frame: ${JSON.stringify(twice)}`);
 
       // Tap to act: tap the cabin for its own menu, and yourself for everything you can do here.
       await key('escape');
@@ -508,6 +562,18 @@ try {
       });
       if (!cmp.map && !cmp.start && cmp.open && cmp.letters === 'NESW' && !cmp.digits && /rotate\(0(\.0+)?rad\)/.test(cmp.north) && cmp.closed && cmp.button && !cmp.mapButton) pass('no minimap; the pocket compass starts stowed, opens and closes with C or its button, N at the top');
       else fail(where, `pocket compass: ${JSON.stringify(cmp)}`);
+
+      // The browser's own shortcuts aren't the game's keys: Ctrl+C is a copy, and Ctrl+1 with a menu open must not do its first job.
+      if (!vp.hasTouch) {
+        const now = () => page.evaluate(() => { const ui = window.holdout; return [!document.getElementById('compass').classList.contains('hidden'), ui.panel, ui.scene.isBusy(), ui.game.s.minute]; });
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('e');
+        const was = await now();
+        for (const k of ['Control+c', 'Control+1', 'Alt+1', 'Meta+h']) await page.keyboard.press(k);
+        const is = await now();
+        if (was[1] === 'actions' && !is[2] && is[0] === was[0] && is[1] === was[1]) pass('browser shortcuts (Ctrl+C, Ctrl+1) do nothing in the game'); else fail(where, `browser shortcuts acted in the game: ${JSON.stringify([was, is])}`);
+        await page.keyboard.press('Escape');
+      }
 
       // #105: with a full log and a long G/E/Q/Z prompt at night, the log, compass and prompt don't overlap,
       // no prompt chip runs off the end, and the key hints stay below the action bar.
@@ -599,6 +665,23 @@ try {
           await ctx.setOffline(false);
         }
       }
+      // The run opened again in a second tab goes on there: the first one stops, and never puts its older copy back.
+      if (!vp.hasTouch) {
+        await page.evaluate(() => { window.holdout.closePanel?.(); window.holdout.save(); });
+        const two = await ctx.newPage();
+        await two.goto(page.url());
+        await two.click('#continue');
+        await two.waitForSelector('#day');
+        const later = await two.evaluate(() => { const ui = window.holdout; ui.closePanel?.(); ui.game.realTick(30, false); ui.save(); return ui.game.s.minute; });
+        await two.close();
+        const told = await until(page, () => { const l = document.getElementById('limit'); return l && !l.classList.contains('hidden') && /another tab/.test(l.textContent) ? l.textContent : null; }, null, 5000);
+        await page.reload();
+        await page.waitForSelector('#continue');
+        const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('holdout.save.v1')).minute);
+        if (told && kept >= later) pass('a run opened in a second tab goes on there, and the first tab leaves its save alone'); else fail(where, `two tabs: banner ${JSON.stringify(told)}, saved minute ${kept}, played to ${later}`);
+        await page.click('#continue');
+        await until(page, () => !!window.holdout.scene?.player || null, null, 15000);
+      }
       // After the run ends, the map takes no taps.
       if (await page.evaluate(() => !!window.holdout?.game && !window.holdout.game.s.exit)) {
         await page.evaluate(() => window.holdout.game.leave('medical', 'Smoke test: the medics take you out.'));
@@ -607,6 +690,16 @@ try {
         vp.hasTouch ? await page.touchscreen.tap(vw.width * 0.5, vw.height * 0.3) : await page.mouse.click(vw.width * 0.5, vw.height * 0.3);
         await page.waitForTimeout(400);
         if (await page.evaluate(() => !window.holdout.scene.goal)) pass('after the run ends, a tap on the map does nothing'); else fail(where, 'a tap after the run ended set off a walk');
+        const bare = await until(page, () => !document.getElementById('prompt').textContent, null, 4000);
+        if (bare) pass('and nothing is left on the hint bar to press'); else fail(where, `after the run ended the hint bar still says "${await page.textContent('#prompt')}"`);
+        // Back at the title screen the run is let go: its ground workers stop (left running, they kept its whole world).
+        const had = page.workers().length;
+        await page.keyboard.press('x'); // skip the pickup
+        await page.waitForSelector('#again', { timeout: 20000 });
+        await page.click('#again');
+        await page.waitForSelector('#new', { timeout: 15000 });
+        for (let i = 0; i < 50 && page.workers().length; i++) await page.waitForTimeout(100);
+        if (had && !page.workers().length) pass(`leaving a run stops its ground workers (${had})`); else fail(where, `ground workers: ${had} in the run, ${page.workers().length} after leaving it`);
       }
     } catch (e) {
       fail(where, `stopped early: ${String(e?.message ?? e).split('\n')[0]}`);

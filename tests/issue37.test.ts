@@ -57,6 +57,33 @@ describe('#37 nets under the ice', () => {
     expect(netFrozen(g, st)).toBe(false);
   });
 
+  it('a net set in the creek fishes on while the creek runs, and can be reached once that freezes', () => {
+    const g = new Game(newGame('i37', 0, ['axe', 'net', 'pot', 'knife', 'line', 'tarp', 'bag', 'paracord', 'snare', 'pemmican']));
+    at(g, 20);
+    outer: for (let y = 1; y < g.world.h - 1; y++) for (let x = 1; x < g.world.w - 1; x++) {
+      g.s.x = x + 0.5; g.s.y = y + 0.5;
+      if (g.tileAt(x, y) !== Tile.Creek && g.creekNear() && !g.lakeNear() && !g.buildOptions().find((b) => b.id === 'build-gillnet')!.disabled) break outer;
+    }
+    g.buildOptions().find((b) => b.id === 'build-gillnet')!.run();
+    const st = g.s.structures.find((x) => x.type === 'gillnet')!;
+    expect(g.tileAt(st.x, st.y)).toBe(Tile.Creek);
+    const pull = () => g.actionsHere().find((a) => a.id === 'netup')!;
+    at(g, 25); // thin ice on the lake; the creek is still open water
+    expect(netFrozen(g, st)).toBe(false);
+    expect(pull().disabled).toBeUndefined();
+    at(g, 30);
+    expect(netFrozen(g, st)).toBe(true);
+    expect(pull().disabled).toMatch(/Chop a hole right above it first/);
+    // ... and now you can.
+    g.s.x = st.x + 0.5; g.s.y = st.y + 0.5;
+    g.actionsHere().find((a) => a.id === 'icehole' && !a.disabled)!.run();
+    expect(netFrozen(g, st)).toBe(false);
+    expect(pull().disabled).toBeUndefined();
+    // A frozen creek with no net in it is still no place to chop.
+    g.s.structures = []; g.s.iceHoles = [];
+    expect(g.actionsHere().some((a) => a.id === 'icehole')).toBe(false);
+  });
+
   it('storms no longer rip away a net under the ice', () => {
     const { g, st } = netGame(30);
     g.rng.chance = () => true;

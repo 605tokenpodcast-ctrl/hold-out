@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { VIEW_K, UP, lift, stand, dragToWorld, fallScaleY, rowsCovered, roomY } from '../src/game/view';
-import { FOOT, frontDepth, backDepth, inFoot, treeDepth, type Wide } from '../src/game/depth';
+import { VIEW_K, UP, lift, stand, dragToWorld, fallScaleY, rowsCovered, roomY, roomZoom } from '../src/game/view';
+import { FOOT, drawOrder, frontDepth, backDepth, inFoot, treeDepth, type Wide } from '../src/game/depth';
 
 /** Issues #85/#86: one projection for the tilted view. */
 describe('#86 the tilted view: one projection', () => {
@@ -42,6 +42,12 @@ describe('#86 the tilted view: one projection', () => {
     expect(40 * 1.12).toBeLessThanOrEqual(46);
     expect(rowsCovered(46)).toBe(4);
     expect(rowsCovered(16 * VIEW_K)).toBe(1);
+  });
+
+  it('a room fits between the HUD\'s corners, and on a phone held sideways never shrinks to a speck or flips over', () => {
+    const cabin = { w: 200, tall: 134 }, was = (W: number, H: number, dpr: number) => Math.min(W * 0.96 / cabin.w, (H - 300 * dpr) / (cabin.tall * VIEW_K), 6 * dpr);
+    for (const [w, h] of [[390, 844], [320, 568], [844, 390], [1024, 600], [1280, 720], [1920, 1080]]) for (const dpr of [1, 2]) expect(roomZoom(w * dpr, h * dpr, dpr, cabin, 300)).toBe(was(w * dpr, h * dpr, dpr));
+    for (const [w, h] of [[740, 290], [667, 331], [568, 232]]) expect(roomZoom(w, h, 1, cabin, 300) * cabin.tall * VIEW_K).toBeCloseTo(90);
   });
 
   it('a room: its wall stands at full height, its floor is left to the camera, with no seam', () => {
@@ -103,6 +109,18 @@ describe('#88 depth sorting in a camp', () => {
       expect(treeDepth(cabin.cx + 12, foot, wides)).toBeLessThan(frontDepth('cabin', cabin.front));
     }
     expect(treeDepth(cabin.cx + 12, cabin.front + 4, wides)).toBe(cabin.front + 4);
+  });
+
+  it('trees level with each other are drawn in map order, in whatever order they came into view', () => {
+    // As the map lists them (numbered below 0), then what's made after them (all 0), at five depths.
+    const trees = Array.from({ length: 40 }, (_, i) => ({ id: `tree ${i}`, depth: 100 + (i * 7) % 5, state: i - 40 }));
+    const later = Array.from({ length: 10 }, (_, i) => ({ id: `other ${i}`, depth: 100 + (i * 3) % 5, state: 0 }));
+    // Everything on the display list for good, in the order it was made: how it was drawn when the list held every tree.
+    const want = [...trees, ...later].sort((a, b) => a.depth - b.depth).map((x) => x.id);
+    for (const turn of [1, 3, 11, 17, 39]) {
+      const joined = [...later, ...trees.map((_, i) => trees[(i * turn) % 40])];
+      expect(joined.sort(drawOrder).map((x) => x.id)).toEqual(want);
+    }
   });
 
   it('only wide things have a footprint; the rest sort by their foot', () => {

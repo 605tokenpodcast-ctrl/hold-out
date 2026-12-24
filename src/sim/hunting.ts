@@ -110,8 +110,6 @@ export function standAt(q: Quarry, t: number, fright = -1): Stand {
   const run = Math.max(0, t - fright - START) / 1000, bird = BUILD[q.kind].neck === null, far = FLEE * run * Math.min(1, run * 1.6);
   return { u: u + s.way * far * 0.6, r: r + far * 0.8, lift: bird ? Math.min(6, far * 0.6) : 0, does: run > 2.2 ? 'gone' : run > 0 ? 'flee' : 'look', way: s.way, side: run > 0 ? 0.6 : s.side, end: run > 0 ? -0.8 : s.end };
 }
-/** Is there nothing left to shoot at? */
-export const goneAt = (q: Quarry, t: number, fright = -1) => standAt(q, t, fright).does === 'gone';
 
 // ---------- The shot ----------
 

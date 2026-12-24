@@ -38,6 +38,18 @@ export function storm(g: Game, p: number) {
   g.onStructures?.();
 }
 
+/**
+ * What a wrecked shelter's tarp loses, if it had one up. True when that was the last of a lean-to: with no tarp to hang,
+ * its frame could never be finished or cleared, and would keep other shelters off the spot for good, so it goes too.
+ */
+export function tearTarp(g: Game, st: Structure): boolean {
+  if (st.type === 'leanto' || st.tarped) g.s.gear.tarp = Math.max(0, g.s.gear.tarp - B.TARP_PER_STORM);
+  st.tarped = false;
+  if (st.type !== 'leanto' || g.s.gear.tarp > 0) return false;
+  g.s.structures = g.s.structures.filter((x) => x !== st);
+  return true;
+}
+
 /** A shelter knocked down: half its work kept (three quarters for a neglected big one), a morale hit, never an injury. */
 function wreck(g: Game, st: Structure, neglected: boolean, text: string) {
   const over = g.shelterHere() === st; // the one you're sleeping in (not the lean-to beside your quinzhee or cabin)
@@ -45,9 +57,7 @@ function wreck(g: Game, st: Structure, neglected: boolean, text: string) {
   st.lashed = false;
   st.progress = Math.floor(recipe(st.type).minutes * (neglected ? 0.75 : 0.5));
   st.wear = 0;
-  if (st.type === 'leanto' || st.tarped) g.s.gear.tarp = Math.max(0, g.s.gear.tarp - B.TARP_PER_STORM);
-  st.tarped = false;
-  g.log(st.type === 'leanto' && g.s.gear.tarp <= 0 ? 'The storm shredded your tarp. The lean-to is finished.' : text, 'bad');
+  g.log(tearTarp(g, st) ? 'The storm shredded your tarp. The lean-to is finished.' : text, 'bad');
   g.morale(-8);
   g.event(`a storm wrecked the ${recipe(st.type).name.toLowerCase()}`);
   if (g.sleepingNow && over) g.stormWake = true;
@@ -192,14 +202,19 @@ export function structureActions(g: Game, st: Structure): Action[] {
   if (st.type === 'gillnet') out.push(...g.netActions(st));
   if (st.type === 'tipup') out.push(...g.tipupActions(st));
   if (SHELTER_TYPES.includes(st.type)) {
+    // A midnight storm or a spark can bring it down in the middle of a job on it: then there's nothing to finish.
+    const down = () => { if (!st.built) g.log(`The ${r.name.toLowerCase()} came down before you were done.`, 'warn'); return !st.built; };
     if ((st.type === 'aframe' || st.type === 'cabin') && (st.wear ?? 0) >= 25) {
       out.push(g.act('upkeep', `Clear the snow and re-chink with moss (${Math.round(st.wear ?? 0)}% worn, 3 moss)`, 40, 2.5, () => {
+        if (down()) return;
         g.spend({ moss: 3 }); st.wear = 0; g.log(`Your ${r.name.toLowerCase()} is snug again.`, 'good');
       }, g.count('moss') < 3 ? 'Needs 3 moss' : undefined));
     }
     if ((st.type === 'aframe' || st.type === 'debris') && !st.tarped && g.has('tarp') && g.s.gear.tarp > 0) {
       const lean = g.s.structures.some((o) => o.type === 'leanto');
       out.push(g.act('tarproof', `Stretch your tarp over the roof${lean ? ' (takes down the lean-to)' : ''}`, B.TARP_ROOF_MIN, 1.5, () => {
+        if (down()) return;
+        if (g.s.gear.tarp <= 0) { g.log('The storm has shredded your tarp. There is nothing left to stretch.', 'bad'); return; }
         for (const o of g.s.structures) o.tarped = false; // one tarp
         g.s.structures = g.s.structures.filter((o) => o.type !== 'leanto');
         st.tarped = true;
@@ -210,13 +225,14 @@ export function structureActions(g: Game, st: Structure): Action[] {
     if (QZ.isQuinzhee(st)) out.push(...QZ.ventAction(g, st));
     if (!st.lashed && st.type !== 'cabin' && !QZ.isQuinzhee(st)) {
       out.push(g.act('lash', `Lash the ${r.name.toLowerCase()} down against storms (2 cordage)`, 30, 2, () => {
+        if (down()) return;
         g.spend({ cordage: 2 }); st.lashed = true; g.log('Lashed down tight. It should ride out the next storm better.', 'good');
       }, g.count('cordage') < 2 ? 'Needs 2 cordage' : undefined));
     }
     if (g.has('journal') && !g.s.dayFlags.used.includes('journal') && g.hour >= 16) {
       out.push(g.act('write', 'Write in your journal', 30, 1, () => {
-        g.s.dayFlags.used.push('journal'); g.comfort('journal', 7, B.JOURNAL_FADE); g.log('You write about the day and about home. It helps.', 'good');
-      }));
+        g.comfort('journal', 7, B.JOURNAL_FADE); g.log('You write about the day and about home. It helps.', 'good');
+      }, undefined, 'journal'));
     }
   }
   return out;
@@ -258,7 +274,8 @@ export function buildOptions(g: Game): Action[] {
     const inside = cover && (cover.type === 'aframe' || cover.type === 'cabin');
     const home = spot && !cover ? g.shelterHere() : null, qz = !!home && QZ.isQuinzhee(home);
     // #47: no site readout here. Study the spot, and read the trees and the ground, to judge it.
-    const site = r.type === 'tipup' && g.s.gear.hooks <= 0 && (g.s.gear.bonehooks ?? 0) > 0 ? ' (bone hook)' : '';
+    const site = r.type === 'tipup' && g.s.gear.hooks <= 0 && (g.s.gear.bonehooks ?? 0) > 0 ? ' (bone hook)'
+      : r.type === 'leanto' && g.s.structures.some((s) => s.type === 'leanto') ? ' (takes down the one you have)' : '';
     return {
       id: 'build-' + r.type,
       label: cover ? `${r.name} ${inside ? 'inside' : 'by'} your ${SHELTER_SHORT[cover.type]}${cover.type === 'cabin' ? ' (burns longer, warms it)' : inside ? ' (burns longer and warms it; mind the sparks)' : ' (out of the wind and rain; mind the sparks)'}`
@@ -277,6 +294,7 @@ export function buildOptions(g: Game): Action[] {
 function build(g: Game, r: Recipe, first: number, quick: boolean, pace = 1) {
         g.spend(g.costOf(r));
         if (r.type === 'snare') g.s.gear.snarewire--;
+        if (r.type === 'leanto') g.s.structures = g.s.structures.filter((s) => s.type !== 'leanto'); // one tarp: it comes down from the old one
         if (r.type === 'gillnet' && g.s.gear.nets > 0) g.s.gear.nets--;
         const st: Structure = { id: g.s.nextStructId++, type: r.type, x: g.tx, y: g.ty, progress: 0, built: false, fuel: 0, lastCheck: g.s.minute };
         // Owner, Dec 16: a fire built in an A-frame or cabin goes in it (on its floor), not on the ground outside where you stood;
@@ -402,10 +420,10 @@ export function craftOptions(g: Game): Action[] {
     g.act('cordage', 'Twist bark cordage (3 bark)', m(30), 1.2, () => { g.spend({ bark: 3 }); g.gain('cordage', 1); g.log('+1 cordage.'); }, g.count('bark') < 3 ? 'Needs 3 birch bark' : undefined),
     g.act('paracord', rope ? `Unlay 3 cordage from your rope (${g.s.gear.cord} left)` : `Cut cordage from your paracord (${g.s.gear.cord} left)`, rope ? m(B.ROPE_CUT_MIN) : 5, 1, () => {
       const n = Math.min(3, g.s.gear.cord);
-      g.s.gear.cord -= n; g.gain('cordage', n); g.s.dayFlags.used.push('cut-cord');
+      g.s.gear.cord -= n; g.gain('cordage', n);
       g.log(g.s.gear.cord ? `+${n} cordage.` : `+${n} cordage. That's the last of it.`);
     }, !(g.has('paracord') || g.has('rope')) ? 'Needs paracord or rope' : g.s.gear.cord <= 0 ? 'All used up. Twist bark cordage instead'
-      : rope && g.s.dayFlags.used.includes('cut-cord') ? 'Unlaying rope is slow work: once a day' : undefined),
+      : rope && g.s.dayFlags.used.includes('cut-cord') ? 'Unlaying rope is slow work: once a day' : undefined, 'cut-cord'),
     g.act('sharpen', `Sharpen your blade (${g.s.gear.edge}% sharp)`, m(g.has('stone') ? 15 : 30), 1.2, () => { g.s.gear.edge = 100; g.log('Your edge is keen again.', 'good'); },
       !(g.has('axe') || g.has('saw') || g.has('hatchet')) ? 'No blade to sharpen' : g.s.gear.edge >= 95 ? 'Already sharp' : !g.has('stone') && g.count('stone') < 1 ? 'Needs a stone (gather some from rocks)' : undefined),
     g.act('spear', 'Carve a fishing spear', m(g.has('knife') ? 40 : 60), 1.5, () => { g.spend({ stick: 1 }); g.gain('spear', 1); g.log('Carved a three-pronged fishing spear.'); },
@@ -431,6 +449,7 @@ function patchOption(g: Game): Action[] {
   const pace = g.craftPace();
   const best = Math.max(0, (gear.tarpMax ?? 100) - B.TARP_PATCH_WEAR);
   return [g.act('patch', `Patch your tarp with the multi-tool (${gear.tarp}% whole, up to ${best}%, 1 cordage)`, Math.round(40 * pace), 1.2, () => {
+    if (gear.tarp <= 0) { g.log('The storm has shredded your tarp. It is past patching.', 'bad'); return; } // a midnight storm got to it first
     g.spend({ cordage: 1 });
     gear.tarpMax = best;
     gear.tarp = Math.min(best, gear.tarp + B.TARP_PATCH);
@@ -449,6 +468,7 @@ export function saltOption(g: Game): Action[] {
       const n = Math.min(room, g.count(k));
       g.s.inv[k] = (g.s.inv[k] ?? 0) - n; room -= n; done += n;
     }
+    if (done <= 0) { g.log('There is nothing left to cure.', 'warn'); return; }
     g.s.inv.salted = (g.s.inv.salted ?? 0) + done;
     g.s.gear.salt--;
     g.log(`Salt-cured ${num(done)} calories. It will keep, and it's safe to eat cold.${g.s.gear.salt ? '' : ' That was the last of the salt.'}`, 'good');

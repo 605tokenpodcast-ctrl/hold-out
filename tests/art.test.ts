@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { generateWorld, Tile } from '../src/sim/world';
 import { hashSeed } from '../src/sim/state';
-import { CHUNK, CHUNK_PX, GROUND_ART, GroundPainter, groundField, chunkBudget, axisChunks, MIN_CHUNKS } from '../src/game/art/ground';
+import { CHUNK, CHUNK_PX, GROUND_ART, GroundPainter, groundField, groundLookFor, spruceMask, chunkBudget, axisChunks, MIN_CHUNKS } from '../src/game/art/ground';
 import { hasInterior } from '../src/game/interior-kinds';
 
 const TS = 16, PER = TS * GROUND_ART;
@@ -50,6 +50,20 @@ describe('painted ground', () => {
 
   it('paints the same chunk the same way every time', () => {
     expect(painter.paint(cx, cy, look)).toEqual(buf);
+  });
+
+  // The painter skips noise that can't reach the pixel. These are the fingerprints from before it did, so a
+  // short cut that changes the picture shows here. Change the ground's look on purpose, and take new ones.
+  it('paints exactly the picture it always has: late fall, skim ice, thin ice and deep winter', () => {
+    const p = new GroundPainter(groundField(world.tiles, world.w, world.h, world.seed, spruceMask(world.objects, world.w, world.h), world.heights));
+    const print = (x: number, y: number, day: number, hour: number) => {
+      let h = 0x811c9dc5;
+      for (const v of p.paint(x, y, groundLookFor(day, hour))) h = Math.imul(h ^ v, 0x01000193);
+      return (h >>> 0).toString(16);
+    };
+    // Chunk 9,6 has every kind of ground, deep and shallow water, hills, wind and damp; 0,2 is mostly bog and woods by a shore.
+    expect([print(9, 6, 2, 12), print(9, 6, 20, 7), print(9, 6, 23, 12), print(9, 6, 34, 12), print(0, 2, 14, 12), print(0, 2, 23, 12)])
+      .toEqual(['f0f41e34', 'b2aff9b0', 'dc69ef97', 'fd7c2146', '9e136b0c', '79383d98']);
   });
 
   it('only enclosed shelters have an inside', () => {

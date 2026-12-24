@@ -71,7 +71,7 @@ const FEATHERED = new Set<AnimalModel>(['owl', 'grouse', 'jay', 'loon']);
 const skins = (n: AnimalModel): Record<string, string> => ({ [n]: SKINS[`./art/${n}.webp`], [`${n}_n`]: SKINS[`./art/${n}_n.webp`], ...(FEATHERED.has(n) ? { feather } : { tuft }) });
 const PICTURES: Record<Model, Record<string, string>> = { survivor: { survivor, survivor_n: survivorN, face, face_n: faceN, needs_a: needsA, needs_b: needsB, beard, tuft }, medic: { medic, medic_n: medicN }, spruce: { needles, needles_n: needlesN, needles_s: needlesS }, flora: { flora, flora_n: floraN }, wild: { wild, wild_n: wildN }, rocks: { rocks }, camp: { camp, camp_n: campN }, bow: { bow, bow_n: bowN }, rides: { rides }, tools: { tools, tools_n: toolsN }, ...Object.fromEntries(ANIMALS.map((n) => [n, skins(n)])) as Record<AnimalModel, Record<string, string>> };
 export type Picture = 'survivor' | 'survivor_n' | 'face' | 'face_n' | 'needs_a' | 'needs_b' | 'beard' | 'tuft' | 'feather' | 'needles' | 'needles_n' | 'needles_s' | 'flora' | 'flora_n' | 'wild' | 'wild_n' | 'rocks' | 'camp' | 'camp_n' | 'bow' | 'bow_n' | 'rides' | 'medic' | 'medic_n' | 'tools' | 'tools_n' | AnimalModel | `${AnimalModel}_n`;
-const shapes = new Map<Model, Shape>(), pictures = new Map<Picture, THREE.Texture>(), made = new Set<THREE.BufferGeometry>(), coming = new Map<Model, Promise<void>>();
+const shapes = new Map<Model, Shape>(), pictures = new Map<Picture, THREE.Texture>(), made = new Set<WeakRef<THREE.BufferGeometry>>(), coming = new Map<Model, Promise<void>>();
 
 async function look(name: Picture, url: string) {
   if (pictures.has(name)) return;
@@ -115,7 +115,7 @@ export function groupShape(g: Group, parts?: string[]): THREE.BufferGeometry {
   const ix = new Uint16Array(list.reduce((a, p) => a + p.index.reduce((s, i) => s + i.length, 0), 0));
   let at = 0;
   for (let k = 0; k < steps; k++) { const from = at; for (const p of list) if (p.index[k]) { ix.set(p.index[k], at); at += p.index[k].length; } runs.push([from, at - from]); }
-  made.add(geo);
+  made.add(new WeakRef(geo)); // not kept by this: a hunt has its own hands and bow made each time
   return tiered(geo, ix, runs);
 }
 /** Gives a shape a list of triangles in runs, finest first. */
@@ -133,7 +133,7 @@ export function ranged<M extends THREE.Mesh>(m: M, view: () => number, shade = 9
 export const DETAIL = { least: 0 };
 
 /** Frees what the graphics card holds of them when a run ends. They're sent to it again when next drawn. */
-export function freeModels() { for (const g of made) g.dispose(); for (const t of pictures.values()) t.dispose(); }
+export function freeModels() { for (const w of made) { const g = w.deref(); if (g) g.dispose(); else made.delete(w); } for (const t of pictures.values()) t.dispose(); }
 
 /** Works out where a corner is after the joints have moved it (for `vmain` in a patch), since light, haze and frost need where it really is. */
 export const JOINTED = `

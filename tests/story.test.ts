@@ -128,7 +128,7 @@ describe('#124 camp tour', () => {
 
   it('the game screen has a tour mode: no saving, no session, the clock held, walking allowed', () => {
     expect(ui).toMatch(/touring/);
-    expect(ui).toMatch(/save\(\) \{\s*if \(this\.game && !this\.touring\)/);
+    expect(ui).toMatch(/save\(\) \{\s*if \(this\.game && !this\.touring\b/);
     expect(scene).toMatch(/frozen = g\.atLimit\(\) && !g\.s\.exit && !this\.ui\.touring/);
   });
 });

@@ -4,6 +4,7 @@ import { newGame, type Structure } from '../src/sim/state';
 import { mayAct } from '../src/game/tap';
 import { indoorJob } from '../src/sim/camp';
 import { STRATEGY_KITS } from './bot';
+import * as B from '../src/sim/balance';
 
 /**
  * Owner, Dec 16: "The fire inside the A-frame didn't work. It let me build it but I couldn't interact with
@@ -26,6 +27,24 @@ function camp(type: 'aframe' | 'cabin' | 'debris' = 'aframe') {
   const light = () => { for (let i = 0; i < 10 && fires().some((f) => !f.built); i++) g.actionsHere().find((a) => a.id === 'work')?.run(); };
   return { g, s, shelter, at, fires, build, light };
 }
+
+describe('a fire that is full', () => {
+  it('takes no more wood, instead of burning it up for nothing', () => {
+    const c = camp('debris');
+    c.at(0, 1); c.build().run(); c.light();
+    const f = c.fires()[0], row = (id: string) => c.g.actionsHere().find((a) => a.id === id)!;
+    f.fuel = B.FIRE_FULL;
+    for (const id of ['fuel-log', 'bank', 'fuel-stick']) {
+      const had = [c.g.count('log'), c.g.count('stick')];
+      expect(row(id).disabled, id).toMatch(/heaped/);
+      row(id).run();
+      expect([c.g.count('log'), c.g.count('stick')], id).toEqual(had);
+    }
+    // As soon as there's room for what a stick adds, it takes wood again.
+    f.fuel = B.FIRE_FULL - 35;
+    for (const id of ['fuel-log', 'bank', 'fuel-stick']) expect(row(id).disabled, id).toBeUndefined();
+  });
+});
 
 describe('a fire inside an A-frame or cabin (owner, Dec 16)', () => {
   it('goes on the shelter\'s floor, not on the ground where you stood', () => {

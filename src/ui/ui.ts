@@ -9,10 +9,10 @@ import { WorldScene } from '../game/WorldScene';
 import { objectName, mayAct, TAP_MS, TAP_SLOP, PLACE_LODGE, type TapKind, idleNote, inReach } from '../game/tap';
 import { view, setSharp } from '../game/textures';
 import { dragToWorld } from '../game/view';
-import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
+import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge, holdRun } from './save';
 import { introCards } from './intro';
 import { getBackend } from '../net';
-import { ChallengeInfo, PlayerRow, MAX_PLAYERS, type Backend, decideWinners, rank, practiceSeed, shownCode, lobbyClaim, pickSave, withMode, TWIST_INFO, type ChallengeMode, type Twist } from '../net/backend';
+import { ChallengeInfo, PlayerRow, MAX_PLAYERS, type Backend, serverClock, decideWinners, rank, practiceSeed, shownCode, lobbyClaim, pickSave, withMode, TWIST_INFO, type ChallengeMode, type Twist } from '../net/backend';
 import { albumHtml, paintAlbum } from './photos';
 import { sound } from './sound';
 import { drawEndCard, shareCard, type CardExtras } from './endcard';
@@ -21,10 +21,17 @@ import { roughDuration, seasonLine, fireWords, nightWords, hungerWords, vitalsFl
 import { flavourStart, flavourStep, type FlavourMemo } from '../game/flavour';
 import { CueOverlay } from './cues';
 import { STYLE_KITS } from './kits';
-import { finishedRun } from './verify';
+import { finishedRun, newerGame } from './verify';
 import { storyLines, tourState } from './story';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
+/** Puts a fresh board in place, with the day notes that were open still open. */
+function redraw(box: Element, html: string) {
+  const who = (d: Element) => d.querySelector('b')?.textContent;
+  const open = [...box.querySelectorAll('details[open]')].map(who);
+  box.innerHTML = html;
+  for (const d of box.querySelectorAll('details')) if (open.includes(who(d))) d.open = true;
+}
 function el(html: string): HTMLElement {
   const t = document.createElement('template');
   t.innerHTML = html.trim();
@@ -121,10 +128,14 @@ export class Ui {
   /** #124: walking round a finished player's camp (no saving, no session, the clock held). */
   touring: Tour | null = null;
   private limitMsg: string | null = null;
+  /** Another tab has opened this run since, so this one is out of date: it saves and sends nothing more. */
+  private elsewhere = false;
   private lobbyUnsub: (() => void) | null = null;
   private lastAction: { id: string; label: string } | null = null;
   private stopStick: () => void = () => {};
-  private stopLobby() { this.lobbyUnsub?.(); this.lobbyUnsub = null; }
+  /** Counts the screens shown: a lobby still waiting on the server knows by it that you've moved on. */
+  private visit = 0;
+  private stopLobby() { this.visit++; this.lobbyUnsub?.(); this.lobbyUnsub = null; }
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -137,7 +148,7 @@ export class Ui {
       else if (document.getElementById('end-board')) this.session?.onChange?.();
     });
     // Phones rarely fire beforeunload, so save whenever the tab is hidden too.
-    const flush = () => { this.save(); void this.session?.report(true); };
+    const flush = () => { this.save(); void this.session?.report(true, true); };
     window.addEventListener('pagehide', flush);
     document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
     // Touch mode follows what the player is actually using, so touchscreen laptops aren't stuck in it.
@@ -209,13 +220,14 @@ export class Ui {
         </div>
       </div>`);
     this.root.appendChild(t);
-    $('#continue', t)?.addEventListener('click', () => this.start(withMode(save!, undefined))); // practice is always standard (#117)
+    $('#continue', t)?.addEventListener('click', () => this.start(withMode(loadSave() ?? save!, undefined))); // practice is always standard (#117); read again: another tab may have played on
     $('#create', t)?.addEventListener('click', () => this.showCreate());
     $('#showjoin', t).addEventListener('click', () => { const j = $('#joinbox', t); j.hidden = !j.hidden; });
     this.offerInstall(t);
     // Starting over needs a second click when a run is in progress (no browser dialogs).
     const guard = (b: HTMLButtonElement, go: () => void) => b.addEventListener('click', () => {
-      if (save && !save.exit && b.dataset.sure !== '1') {
+      const now = loadSave();
+      if (now && !now.exit && b.dataset.sure !== '1') {
         b.dataset.sure = '1';
         b.textContent = 'Click again: this ends your current run';
         return;
@@ -308,12 +320,12 @@ export class Ui {
           <label>Name <input id="cname" maxlength="40" value="The Hold Out Challenge"></label>
           <label>Starts <input id="cstart" type="datetime-local" value="${now.toISOString().slice(0, 16)}"></label>
           <label class="check"><input id="cblind" type="checkbox" checked> Blind standings: players can't see how the others are doing until their run ends</label>
-          <fieldset class="cmode" id="cmode" hidden>
+          <fieldset class="cmode" id="cmode">
             <legend>What kind of challenge?</legend>
             <label class="check"><input type="radio" name="cmode" value="standard" checked> <span><b>Standard:</b> skill decides. Nothing can end your run unless you let it.</span></label>
             <label class="check"><input type="radio" name="cmode" value="wild"> <span><b>Wild:</b> bad luck can end a run. The same storms and animals hit everyone, and now and then something goes wrong that wasn't your fault.</span></label>
           </fieldset>
-          <fieldset class="cmode" id="ctwist" hidden>
+          <fieldset class="cmode" id="ctwist">
             <legend>Add a twist?</legend>
             <label class="check"><input type="radio" name="ctwist" value="" checked> <span><b>No twist</b></span></label>
             ${(Object.entries(TWIST_INFO) as [Twist, { name: string; what: string }][]).map(([id, w]) => `<label class="check"><input type="radio" name="ctwist" value="${id}"> <span><b>${esc(w.name)}:</b> ${esc(w.what)}</span></label>`).join('')}
@@ -324,9 +336,6 @@ export class Ui {
         </div>
       </div>`);
     this.root.appendChild(t);
-    // #117: offer Wild once the server can store it (a missing database column hides it, so creating still works).
-    void b.wildReady().then((ok) => { if (ok) ($('#cmode', t) as HTMLElement).hidden = false; });
-    void b.twistReady().then((ok) => { if (ok) ($('#ctwist', t) as HTMLElement).hidden = false; });
     $('#back', t).addEventListener('click', () => this.showTitle());
     $('#cgo', t).addEventListener('click', async () => {
       const btn = $('#cgo', t) as HTMLButtonElement;
@@ -334,10 +343,9 @@ export class Ui {
       try {
         const name = ($('#cname', t) as HTMLInputElement).value.trim() || 'The Hold Out Challenge';
         const start = new Date(($('#cstart', t) as HTMLInputElement).value).getTime() || Date.now();
-        const picked = t.querySelector<HTMLInputElement>('input[name=cmode]:checked');
-        const mode: ChallengeMode = picked?.value === 'wild' && !($('#cmode', t) as HTMLElement).hidden ? 'wild' : 'standard';
-        const tw = t.querySelector<HTMLInputElement>('input[name=ctwist]:checked')?.value;
-        const twist = tw && tw in TWIST_INFO && !($('#ctwist', t) as HTMLElement).hidden ? tw as Twist : null;
+        const picked = (field: string) => t.querySelector<HTMLInputElement>(`input[name=${field}]:checked`)?.value;
+        const mode: ChallengeMode = picked('cmode') === 'wild' ? 'wild' : 'standard', tw = picked('ctwist');
+        const twist = tw && tw in TWIST_INFO ? tw as Twist : null;
         const info = await b.createChallenge(name, Math.max(start, Date.now() - 60000), ($('#cblind', t) as HTMLInputElement).checked, mode, twist);
         history.replaceState(null, '', shareLink(info.code));
         this.showLobby(info.code);
@@ -348,29 +356,43 @@ export class Ui {
     });
   }
 
+  /** The title screen, with the challenge out of the address. */
+  private goHome() {
+    history.replaceState(null, '', location.pathname + (location.search.includes('local') ? '?local=1' : ''));
+    this.showTitle();
+  }
+
   async showLobby(code: string) {
     this.stopLobby();
+    const visit = this.visit;
     const b = getBackend()!;
+    const typed = $<HTMLInputElement>('#pname')?.value; // the lobby can redraw itself while a name is being typed
     this.root.innerHTML = '<div class="screen title"><div class="title-card"><p>Loading the challenge...</p></div></div>';
     let info: ChallengeInfo | null, players: PlayerRow[], uid: string;
     try {
       [info, uid] = await Promise.all([b.getChallenge(code), b.userId()]);
       players = info ? await b.players(code) : [];
+      if (visit !== this.visit) return;
     } catch (e) {
-      this.root.innerHTML = `<div class="screen title"><div class="title-card"><h2>Can't reach the server</h2><p>${esc((e as Error).message)}</p><button id="retry">Try again</button></div></div>`;
+      if (visit !== this.visit) return;
+      this.root.innerHTML = `<div class="screen title"><div class="title-card"><h2>Can't reach the server</h2><p>${esc((e as Error).message)}</p><button id="retry">Try again</button> <button id="home">Title screen</button></div></div>`;
       $('#retry').addEventListener('click', () => this.showLobby(code));
+      $('#home').addEventListener('click', () => this.goHome()); // a practice run needs no server
       return;
     }
     if (!info) {
       this.root.innerHTML = `<div class="screen title"><div class="title-card"><h2>Challenge not found</h2><p>Check the link and try again.</p><button id="home">Title screen</button></div></div>`;
-      $('#home').addEventListener('click', () => { history.replaceState(null, '', location.pathname + (location.search.includes('local') ? '?local=1' : '')); this.showTitle(); });
+      $('#home').addEventListener('click', () => this.goHome());
       return;
     }
     const ci = info;
-    const [events, days] = await Promise.all([b.events(code, 12).catch(() => []), b.dayNotes(code).catch(() => [])]);
     const me = players.find((p) => p.userId === uid) ?? null;
+    /** Everyone's day notes, for those whose own run is over: nobody else is shown them. */
+    const notes = async () => (me && me.status !== 'in' ? b.dayNotes(code).catch(() => []) : []);
+    const [events, days] = await Promise.all([b.events(code, 12).catch(() => []), notes()]);
+    if (visit !== this.visit) return;
     if (me) rememberChallenge(code, ci.name);
-    const now = Date.now();
+    const now = serverClock.now();
     const started = now >= ci.startsAt, closed = now >= ci.endsAt;
     // Anyone in the challenge can confirm a winner the rules have already decided.
     const winners = decideWinners(players, now, ci.startsAt, ci.endsAt);
@@ -378,10 +400,18 @@ export class Ui {
     const claim = lobbyClaim(players, me, now, ci);
     if (claim && !lobbyClaims.has(code)) {
       if (claim === 'tidy') lobbyClaims.add(code); // once per visit: it only tidies up
-      void b.claimWin(code).then(() => { if (this.root.contains(t)) void this.showLobby(code); }).catch(() => {});
+      void b.claimWin(code).then(() => update()).catch(() => {});
     }
+    /** Play was pressed: nothing redraws the lobby under it. */
+    let leaving = false;
     // #120/#124: once everyone is out, the week's story (and each camp to walk round).
     const over = players.length > 0 && players.every((p) => p.status !== 'in');
+    /** What this page says besides the board: when it changes (it starts, it ends, someone wins), the page is drawn again. */
+    const stage = (ps: PlayerRow[]) => {
+      const t0 = serverClock.now(), w = decideWinners(ps, t0, ci.startsAt, ci.endsAt);
+      return JSON.stringify([t0 >= ci.startsAt, t0 >= ci.endsAt, w.length > 0 && w.every((p) => p.status === 'won'), ps.every((p) => p.status !== 'in'), ps.find((p) => p.userId === uid)?.status, ps.length >= MAX_PLAYERS]);
+    };
+    const drawn = stage(players);
     const myRun = me ? (loadSave(code) ?? null) : null;
     const canPlay = !!me && (me.status !== 'in' || !closed || me.survivedMin > 0 || (myRun !== null && myRun.minute > START_MINUTE));
     const link = shareLink(code);
@@ -396,7 +426,7 @@ export class Ui {
           ${settled && !(me && me.status === 'in') ? '<p>This challenge is finished. Final standings are above.</p>'
             : me && !canPlay ? '<p>The challenge ended before you started your run.</p>'
             : !me && closed ? '<p>This challenge has ended.</p>'
-            : me ? (started ? `<button class="big" id="play">${me.status === 'in' ? (loadSave(code) ? 'Continue your run' : 'Fly in') : 'See your result'}</button>`
+            : me ? (started ? `<button class="big" id="play">${me.status === 'in' ? (myRun || me.survivedMin > 0 ? 'Continue your run' : 'Fly in') : 'See your result'}</button>`
                             : `<p>You're in as <b>${esc(me.name)}</b> at drop point ${me.slot + 1}. Come back when it starts in ${fmtLeft(ci.startsAt - now)}.</p>`)
             : players.length >= MAX_PLAYERS ? '<p>This challenge is full.</p>'
             : `<div class="join-row"><input id="pname" maxlength="20" placeholder="Your name"><button class="big" id="join">Join the challenge</button></div>`}
@@ -412,47 +442,59 @@ export class Ui {
         </div>
       </div>`);
     this.root.appendChild(t);
+    if (typed && $('#pname', t)) $<HTMLInputElement>('#pname', t).value = typed;
     if (over) this.fillStory(t, b, ci, rank(players));
     $('#copy', t).addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(link); $('#copy', t).textContent = 'Copied'; }
       catch { ($('#link', t) as HTMLInputElement).select(); }
     });
-    $('#home', t).addEventListener('click', () => { history.replaceState(null, '', location.pathname + (location.search.includes('local') ? '?local=1' : '')); this.showTitle(); });
+    $('#home', t).addEventListener('click', () => this.goHome());
     $('#join', t)?.addEventListener('click', async () => {
       const name = ($('#pname', t) as HTMLInputElement).value.trim();
       if (!name) { $('#lerr', t).textContent = 'Type the name the others will see.'; return; }
-      try { await b.join(code, name); rememberChallenge(code, ci.name); this.showLobby(code); }
+      try { await b.join(code, name); rememberChallenge(code, ci.name); if (visit === this.visit) this.showLobby(code); }
       catch (e) { $('#lerr', t).textContent = (e as Error).message; }
     });
-    $('#play', t)?.addEventListener('click', async () => {
-      const m = me!;
+    $('#play', t)?.addEventListener('click', async (e) => {
+      const m = me!, btn = e.currentTarget as HTMLButtonElement;
+      const stay = (why: string) => { leaving = false; btn.disabled = false; $('#lerr', t).textContent = why; };
+      leaving = true; btn.disabled = true;
+      // This page may have been open since before an update, and a run is checked by the rules of its day (#21): get the newest game first.
+      if (m.status === 'in' && await newerGame()) {
+        if (visit !== this.visit) return;
+        $('#lerr', t).textContent = 'The game has been updated. Loading the new version...';
+        location.assign(link);
+        return;
+      }
       const local = loadSave(code);
       // The run may have gone on from another device since this one saved it (#26): ask the server.
       const run = await b.myRun(code).catch(() => null);
-      if (!run && !local) { $('#lerr', t).textContent = 'Could not reach the server. Check your connection and try again.'; return; }
+      if (visit !== this.visit) return; // back to the title meanwhile
+      if (!run && !local) { stay('Could not reach the server. Check your connection and try again.'); return; }
       let save: GameState | null;
       try { save = run ? pickSave(local, migrateSave(run.save), run.log, ci.mode, ci.twist) : withMode(local, ci.mode, ci.twist); }
-      catch (e) { $('#lerr', t).textContent = (e as Error).message; return; } // can't catch up here (#27)
+      catch (err) { stay((err as Error).message); return; } // can't catch up here (#27)
       if (save && save !== local) writeSave(save);
       if (save) this.start(save, { info: ci, me: m });
       else this.showKit(ci.seedText, m.slot, { info: ci, me: m });
     });
     // Keep the board fresh in place: one subscription, debounced refetches.
     let timer = 0;
-    const refresh = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(async () => {
-        if (!this.root.contains(t)) return;
-        try {
-          const [ps, evs, ds] = await Promise.all([b.players(code), b.events(code, 12), b.dayNotes(code).catch(() => [])]);
-          const board = t.querySelector('#lboard');
-          if (board) board.innerHTML = boardHtml(ci, ps, evs, uid, b, ds);
-        } catch { /* try again next time */ }
-      }, 1200);
+    const update = async () => {
+      try {
+        const [ps, evs, ds] = await Promise.all([b.players(code), b.events(code, 12), notes()]);
+        if (visit !== this.visit || leaving) return;
+        if (stage(ps) !== drawn) { void this.showLobby(code); return; }
+        redraw($('#lboard', t), boardHtml(ci, ps, evs, uid, b, ds));
+      } catch { /* try again next time */ }
     };
+    const refresh = () => { window.clearTimeout(timer); timer = window.setTimeout(update, 1200); };
     const sub = b.subscribe(code, refresh);
     window.addEventListener(VERIFIED_EVENT, refresh);
-    this.lobbyUnsub = () => { window.clearTimeout(timer); sub(); window.removeEventListener(VERIFIED_EVENT, refresh); };
+    // On the dot when it starts or ends (a timer can't be set further than 24 days ahead).
+    const next = started ? ci.endsAt : ci.startsAt;
+    const bell = closed ? 0 : window.setTimeout(refresh, Math.min(next - now, 2 ** 31 - 1));
+    this.lobbyUnsub = () => { window.clearTimeout(timer); window.clearTimeout(bell); sub(); window.removeEventListener(VERIFIED_EVENT, refresh); };
   }
 
   /**
@@ -497,8 +539,10 @@ export class Ui {
     this.session = null;
     this.touring = tour ?? null;
     this.game = new Game(state);
+    this.elsewhere = false;
     // #124: a camp tour holds the clock where it is. Walking round is free; nothing else happens.
     if (tour) this.game.maxMinute = state.minute;
+    else holdRun(state.challenge, () => { this.elsewhere = true; if (this.session) this.session.refused = true; this.refresh(); });
     this.lastAction = null;
     if (online) {
       this.session = new ChallengeSession(getBackend()!, online.info, online.me, this.game);
@@ -556,7 +600,7 @@ export class Ui {
     this.needle = 0; this.needleKey = '';
     this.pointCompass(this.northOnScreen());
     this.setupJoystick();
-    for (const e of state.log.slice(-6)) this.addLog(e);
+    for (const e of state.log.slice(-6)) this.addLog(e, true);
     this.phaser?.destroy(true);
     this.scene = null;
     // Drawn at the screen's real pixel density (up to 2x) and shown at CSS size, so the art is
@@ -578,7 +622,7 @@ export class Ui {
     }
     this.phaser.scene.add('World', WorldScene, true, { game: this.game, ui: this });
     window.clearInterval(this.hudTimer);
-    this.lastVitals = ''; // the HUD was just rebuilt
+    this.lastVitals = this.promptHtml = ''; // the HUD was just rebuilt
     // The HUD redraws when the game changes (at most once a frame). A slow timer covers the
     // real-time parts: the challenge clock, reports, and the countdown before the start.
     this.game.onChange = () => this.queueRefresh();
@@ -611,7 +655,7 @@ export class Ui {
   }
 
   save() {
-    if (this.game && !this.touring) writeSave(this.game.s);
+    if (this.game && !this.touring && !this.elsewhere) writeSave(this.game.s);
   }
 
   /** Owner, Dec 16: in the room view of a shelter, only indoor jobs (no felling trees from inside the A-frame). */
@@ -660,8 +704,9 @@ export class Ui {
   }
 
   private logQuiet = 0;
-  addLog(e: LogEntry) {
-    if (this.game) sound.onLog(e.text, this.game);
+  /** `old`: a line from before, shown again as a run is opened. It isn't heard again. */
+  addLog(e: LogEntry, old = false) {
+    if (this.game && !old) sound.onLog(e.text, this.game);
     this.resultBuf?.push(e);
     const log = document.getElementById('log');
     if (!log) return;
@@ -686,12 +731,13 @@ export class Ui {
     if (!g || !document.getElementById('day')) return;
     const s = g.s;
     const c = g.climate;
-    if (this.session) {
-      this.limitMsg = this.session.applyLimits();
+    if (this.elsewhere) g.maxMinute = s.minute;
+    if (this.session || this.elsewhere) {
+      this.limitMsg = this.elsewhere ? 'This run is open in another tab, and this copy is out of date. Go on there, or reload this page to pick it up here.' : this.session!.applyLimits();
       const lim = $('#limit');
       lim.textContent = this.limitMsg ?? '';
       lim.classList.toggle('hidden', !this.limitMsg || !!s.exit);
-      if (!s.exit) void this.session.report();
+      if (!s.exit) void this.session?.report();
     }
     $('#day').textContent = `Day ${g.day}`;
     // A clear night shows the moon, not the sun (#24).
@@ -733,10 +779,10 @@ export class Ui {
       if (night) parts.push(`<span data-k="z"><b>Z</b> sleep</span>`);
       const q = document.getElementById('ab-q') as HTMLButtonElement | null;
       if (q) { q.disabled = !rep; q.title = rep ? `Again: ${rep.label}` : 'Nothing to repeat here'; }
-      const html = parts.join('');
-      if (html !== this.promptHtml) { this.promptHtml = html; $('#prompt').innerHTML = html; }
-    }
+      this.prompt(parts.join(''));
+    } else if (s.exit) this.prompt(''); // they're coming for you: nothing left to press
   }
+  private prompt(html: string) { if (html !== this.promptHtml) { this.promptHtml = html; $('#prompt').innerHTML = html; } }
 
   /** The old bars and status line: only with the testing flag (#84). */
   private drawVitals(g: Game) {
@@ -855,6 +901,7 @@ export class Ui {
   private onKey(e: KeyboardEvent) {
     if (!this.game || !document.getElementById('panel')) return;
     if ((e.target as HTMLElement).tagName === 'INPUT') return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return; // the browser's own shortcuts: Ctrl+C copies, Ctrl+1 goes to a tab
     const k = e.key.toLowerCase();
     if (k === 'tab') e.preventDefault();
     this.press(k);
@@ -1247,13 +1294,16 @@ export class Ui {
       const place = all.findIndex((x) => x.userId === ss.me.userId) + 1;
       return { challenge: ss.info.name, place: place || undefined, of: all.length, won: s.exit?.kind === 'won' || all[place - 1]?.status === 'won' };
     };
-    drawEndCard(card, g, extras());
+    // Drawn again when the standings say something new: who won, or your place (not known yet when a result is opened again).
+    let drawn = '';
+    const paintCard = () => { const x = extras(), k = JSON.stringify(x); if (k !== drawn) { drawn = k; drawEndCard(card, g, x); } };
+    paintCard();
     $('#share', end).addEventListener('click', async () => {
-      drawEndCard(card, g, extras());
+      paintCard();
       const r = await shareCard(card, `hold-out-${s.name.replace(/\W+/g, '-').toLowerCase()}-${(g.survivedMinutes() / 1440).toFixed(1)}-days`);
       $('#sharemsg', end).textContent = r === 'downloaded' ? 'Saved the image to your downloads.' : r === 'shared' ? 'Shared.' : 'An image of your run to send to friends.';
     });
-    if (ss) ss.onChange = () => { const b = document.getElementById('end-board'); if (b) b.innerHTML = boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId, ss.backend, ss.days); };
+    if (ss) ss.onChange = () => { const b = document.getElementById('end-board'); if (b) redraw(b, boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId, ss.backend, ss.days)); paintCard(); };
     sound.update(g, false);
     $('#again', end).addEventListener('click', () => {
       sound.silence();
@@ -1261,11 +1311,9 @@ export class Ui {
       const code = ss?.info.code;
       ss?.close();
       this.session = null;
-      if (code) { this.phaser?.destroy(true); this.phaser = null; this.game = null; this.showLobby(code); return; }
       this.phaser?.destroy(true);
-      this.phaser = null;
-      this.game = null;
-      this.showTitle();
+      this.phaser = null; this.scene = null; this.game = null;
+      if (code) void this.showLobby(code); else this.showTitle();
     });
   }
 }

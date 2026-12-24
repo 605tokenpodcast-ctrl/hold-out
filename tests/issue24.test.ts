@@ -32,6 +32,21 @@ describe('playthrough polish (#24)', () => {
     if (snowCover(g.day) > 0.2) expect(g.actionsHere().find((a) => a.id === 'boil')!.label).toMatch(/^Melt and boil snow/);
   });
 
+  it('6 L of clean water is the most you can have: boiling at 5 L tops you up, and leaves what lake water it didn\'t need', () => {
+    for (const [kit, carried] of [['pot', 0], ['pot', 3], ['pan', 0]] as const) {
+      const g = new Game(newGame('issue24', 0, STRATEGY_KITS.fisher)), inv = g.s.inv;
+      g.s.kit = [...g.s.kit.filter((k) => k !== 'pot' && k !== 'pan'), kit];
+      g.s.minute += 40 * 1440; inv.water = 5; inv.lakewater = carried; g.s.survivor.hydration = 100;
+      g.s.structures.push({ id: 1, type: 'campfire', x: g.tx, y: g.ty, progress: 15, built: true, fuel: 300, lastCheck: g.s.minute });
+      const boil = g.actionsHere().find((a) => a.id === 'boil')!;
+      expect(boil.disabled, kit).toBeUndefined();
+      expect(g.perform(boil.id, boil.label)).toBe(true);
+      expect(inv.water, `${kit}, ${carried} L carried`).toBe(6);
+      expect(inv.lakewater).toBe(Math.max(0, carried - 1));
+      expect(g.s.log[g.s.log.length - 1].text).toBe('+1 L of clean water.');
+    }
+  });
+
   it('a build you can\'t afford says what is missing', () => {
     const g = new Game(newGame('issue24', 0, STRATEGY_KITS.fisher));
     const r = recipe('aframe');

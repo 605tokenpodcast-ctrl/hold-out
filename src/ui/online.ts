@@ -1,4 +1,4 @@
-import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, DEADLINE_REASON, TWIST_INFO, decideWinners, isOut, rank, serverSave } from '../net/backend';
+import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, DEADLINE_REASON, TWIST_INFO, serverClock, decideWinners, isOut, rank, serverSave } from '../net/backend';
 import type { GameState, Input } from '../sim/state';
 import { Game } from '../sim/game';
 import { dayOf } from '../sim/climate';
@@ -63,7 +63,7 @@ function watchHtml(players: PlayerRow[], days: EventRow[], anonymous: boolean): 
  * (like the show) until a winner is decided; everyone else sees the full standings.
  */
 export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: EventRow[], meId: string | null, backend?: Backend, days: EventRow[] = []): string {
-  const now = Date.now();
+  const now = serverClock.now();
   const winners = decideWinners(players, now, info.startsAt, info.endsAt);
   const winner = winners.length > 0;
   const phase = now < info.startsAt ? `Starts in ${fmtLeft(info.startsAt - now)}`
@@ -84,7 +84,7 @@ export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: Eve
   const live = now < info.endsAt && !winner;
   const rows = rank(players).map((p, i) => `
     <tr class="${p.userId === meId ? 'me' : ''} st-${p.status}">
-      <td>${i + 1}</td><td>${esc(p.name)}${backend ? badge(checkRun(backend, info, p, () => window.dispatchEvent(new Event(VERIFIED_EVENT)))) : ''}</td>
+      <td>${i + 1}</td><td>${esc(p.name)}${backend && !p.uploading ? badge(checkRun(backend, info, p, () => window.dispatchEvent(new Event(VERIFIED_EVENT)))) : ''}</td>
       <td>${(p.survivedMin / 1440).toFixed(1)} days</td>
       <td>${p.status === 'won' ? 'Winner' : p.status === 'in' && isOut(p, now, info.startsAt) ? 'Gone quiet' : STATUS[p.status] ?? p.status}</td>
       <td>${p.status === 'in' && live ? '—' : `${p.weightLost.toFixed(1)} lb`}</td><td>${p.fish}</td>
@@ -93,11 +93,16 @@ export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: Eve
     <div class="board">${head}
       <table><thead><tr><th>#</th><th>Player</th><th>Survived</th><th>Status</th><th>Weight lost</th><th>Fish</th></tr></thead><tbody>${rows || '<tr><td colspan="6">Nobody has joined yet.</td></tr>'}</tbody></table>
       ${winner && winners.some((w) => w.status !== 'won') ? `<p class="small">${winners.map((w) => esc(w.name)).join(' and ')} ${winners.length > 1 ? 'share' : 'has'} the win. It's confirmed the next time anyone opens the challenge.</p>` : ''}
-      ${players.some((p) => p.status !== 'in') && backend ? '<p class="small">✓ means your browser replayed that finished run from its moves and it matches the board. ⚠ means it didn\'t. · means it was played on an older version of the game, so it can\'t be checked.</p>' : ''}
+      ${players.some((p) => p.status !== 'in') && backend ? '<p class="small">✓ means your browser replayed that finished run from its moves and it matches the board. ⚠ means it didn\'t, or that its moves never arrived. · means it was played on an older version of the game, so it can\'t be checked.</p>' : ''}
       ${me && me.status !== 'in' ? watchHtml(players, days, info.blind && !winner) : ''}
       ${feedHtml}
     </div>`;
 }
+
+/** How many inputs go up in one call: record_inputs takes 20,000 or 1 MB at most. */
+const PART = 5000;
+/** The log is stored in stretches of this many (6 KB), and the last one is sent whole each time: a row for every call would soon be more than the server hands out (1,000). */
+const STRETCH = 200;
 
 /** Keeps one player's run in sync with the challenge. */
 export class ChallengeSession {
@@ -115,9 +120,19 @@ export class ChallengeSession {
   private lastMilestone = 0;
   onChange: (() => void) | null = null;
   playerName: string;
+  /** The upload on its way, and the forced one waiting its turn behind it. */
+  private sending: Promise<boolean> | null = null;
+  private waiting: Promise<boolean> | null = null;
+  /** How the run stood when all of it (log, result, save) was last on the server. */
+  private sent = '';
+  /** The end of the run and the whole of its log are on the server. */
+  private landed = false;
+  /** The others have been told how the run ended. */
+  private told: boolean;
 
   constructor(public backend: Backend, public info: ChallengeInfo, public me: PlayerRow, public game: Game) {
     this.playerName = me.name;
+    this.told = !!game.s.exit && me.status !== 'in'; // only looking at the result again
     this.lastMilestone = Math.floor(dayOf(game.s.minute) / 5) * 5;
     game.onPublic = (text) => void this.post('brag', `${text}.`);
     this.lastSaveDay = -1; // the first report sends the log too, so a copy that is out of date shows up straight away (#26)
@@ -135,6 +150,8 @@ export class ChallengeSession {
       [this.players, this.events, this.days] = await Promise.all([this.backend.players(this.info.code), this.backend.events(this.info.code), this.game.s.exit ? this.backend.dayNotes(this.info.code).catch(() => []) : Promise.resolve([])]);
       this.checkWin();
       this.onChange?.();
+      // The end of the run may not have got through when it came. The server is answering, so try again.
+      if (this.game.s.exit && !this.landed) void this.report(true);
     } catch { /* offline: try again later */ }
   }
 
@@ -146,7 +163,7 @@ export class ChallengeSession {
   /** Real-time limits on how far the game clock may run. */
   applyLimits(): string | null {
     const g = this.game;
-    const now = Date.now();
+    const now = serverClock.now();
     if (this.refused) {
       g.maxMinute = g.s.minute;
       return 'Your run went on from another device, so this copy is out of date. Go back to the challenge page and press Continue your run to pick it up from there.';
@@ -169,34 +186,49 @@ export class ChallengeSession {
     return null;
   }
 
+  /** This player's line on the board, from the run itself: it is ahead of the server. Only a win comes from there. */
   myRow(): PlayerRow {
     const g = this.game, s = g.s;
+    const won = this.players.some((p) => p.userId === this.me.userId && p.status === 'won');
     return {
       ...this.me,
-      status: s.exit ? s.exit.kind : 'in',
+      status: won ? 'won' : s.exit ? s.exit.kind : 'in',
       exitReason: s.exit?.reason ?? null,
       survivedMin: g.survivedMinutes(),
-      weightLost: s.survivor.startWeight - s.survivor.weight,
+      weightLost: Math.round((s.survivor.startWeight - s.survivor.weight) * 10) / 10, // as the server keeps it, so ties read the same
       fish: s.stats.fishCaught,
-      updatedAt: Date.now(),
+      updatedAt: serverClock.now(),
+      uploading: !!s.exit && !this.landed,
     };
   }
 
   /**
    * Send progress when it changed (at most every 20 s), plus a heartbeat. Forced on exits and when the page hides.
    * Returns false if the progress report didn't reach the server (or was skipped).
+   * One at a time: two at once can land in the wrong order, and the older log then reads as a rewind.
+   * leaving: the page is hidden or going, so there may be no second turn to send anything in.
    */
-  async report(force = false): Promise<boolean> {
+  report(force = false, leaving = false): Promise<boolean> {
+    const no = Promise.resolve(false);
+    if (this.refused) return no; // nothing from this copy goes up (#26)
+    if (this.sending) {
+      if (!force) return no; // the game asks again in a moment
+      return (this.waiting ??= this.sending.then(() => { this.waiting = null; return this.report(true); }));
+    }
     const now = Date.now();
-    if (!force && now - this.lastReport < 20000) return false;
+    if (!force && now - this.lastReport < 20000) return no;
     const r = this.myRow();
     const sig = [r.status, Math.round(r.survivedMin), r.weightLost.toFixed(1), r.fish].join('|');
-    if (!force && sig === this.lastSent && now - this.lastReport < 10 * 60000) return false;
+    if (!force && sig === this.lastSent && now - this.lastReport < 10 * 60000) return no;
+    // Asked twice (a page is hidden, and then it goes): all of this is up there already.
+    const { minute, inputs } = this.game.s;
+    const mark = JSON.stringify([r.status, minute, inputs?.length, inputs?.at(-1)]);
+    if (mark === this.sent && now - this.lastReport < 10 * 60000) return Promise.resolve(true);
     this.lastReport = now;
     this.lastSent = sig;
     // A note for anyone watching each time a day ends (gameplay #8).
     const j = this.game.s.journal.at(-1);
-    if (j && j.day > this.postedDay && !this.game.s.exit && now >= this.info.startsAt) {
+    if (j && j.day > this.postedDay && !this.game.s.exit && serverClock.now() >= this.info.startsAt) {
       this.postedDay = j.day;
       void this.post('day', `Day ${j.day}: ${j.text}`);
     }
@@ -207,35 +239,51 @@ export class ChallengeSession {
       void this.post('milestone', `made it to day ${this.lastMilestone}.`);
     }
     // The full save only goes up on a new day, at the end, or when the page is hidden.
-    // The input log goes first, so a finished run can be replayed as soon as the board shows it.
     const saving = force || d !== this.lastSaveDay || !!this.game.s.exit;
+    // What the player did goes up with every report, and first. Another device can go on from there, and the board has
+    // the moves behind its days whoever ends the run: a rival's browser can settle a win. Time that only passed waits:
+    // a game left running on a desk must not take the run back from the phone it went on from.
+    const did = (inputs?.length ?? 0) > (this.game.s.inputsSent ?? 0);
     // Snapshot now: the game keeps running while we wait on the network, and the save
     // must line up with exactly the part of the log the server has.
-    const snap = saving ? this.snapshot() : null;
-    let logged = false;
-    if (snap) { try { await this.sendInputs(snap); logged = true; } catch { /* will retry */ } }
+    const snap = saving || did ? this.snapshot() : null;
+    return (this.sending = this.upload(r, snap, saving, d, mark, leaving && !this.game.s.exit).finally(() => { this.sending = null; }));
+  }
+
+  private async upload(r: PlayerRow, snap: ReturnType<ChallengeSession['snapshot']> | null, saving: boolean, day: number, mark: string, together: boolean): Promise<boolean> {
+    let logged = false, reported = false, saved = false;
+    const log = snap && this.sendInputs(snap).then(() => { logged = true; }, () => { /* will retry */ });
+    if (!together) await log;
     if (this.refused) return false; // nothing from this copy goes up (#26)
-    let reported = false;
     try {
       await this.backend.report(this.info.code, { status: r.status, exitReason: r.exitReason, survivedMin: r.survivedMin, weightLost: r.weightLost, fish: r.fish });
       reported = true;
     } catch { this.lastSent = ''; /* will retry */ }
-    if (snap) {
-      this.lastSaveDay = d;
-      if (!logged) { this.lastSaveDay = -1; if (snap.chunk) snap.state.inputsSent = -1; } // the server copy has no usable log
-      try { await this.backend.saveGame(this.info.code, snap.state); } catch { this.lastSaveDay = -1; /* will retry */ }
+    await log;
+    if (this.refused) return false;
+    const exit = snap?.state.exit;
+    if (exit && reported) {
+      if (!this.told) { this.told = true; this.tell(exit); }
+      if (logged) { this.landed = true; this.onChange?.(); }
     }
+    if (snap) {
+      this.lastSaveDay = day;
+      if (!logged) { this.lastSaveDay = -1; if (snap.chunk) snap.state.inputsSent = -1; } // the server copy has no usable log
+      if (saving) { try { await this.backend.saveGame(this.info.code, snap.state); saved = true; } catch { this.lastSaveDay = -1; /* will retry */ } }
+    }
+    if (logged && reported && saved) this.sent = mark;
     return reported;
   }
 
   /**
    * Sends the input log since last time, so anyone can replay the run once you're out.
-   * The last entry already sent may have grown since (standing still folds into one input), so it goes again.
+   * The last entry already sent may have grown since (standing still folds into one input), so it goes again,
+   * with the rest of its stretch.
    */
   private snapshot(): { state: GameState; chunk: Input[] | null; start: number; n: number } {
     const s = this.game.s;
     const n = s.inputs?.length ?? 0;
-    const start = Math.max(0, (s.inputsSent ?? 0) - 1);
+    const start = Math.floor(Math.max(0, (s.inputsSent ?? 0) - 1) / STRETCH) * STRETCH;
     const chunk = s.inputs ? (JSON.parse(JSON.stringify(s.inputs.slice(start, n))) as Input[]) : null;
     const state = JSON.parse(JSON.stringify(serverSave(s))) as GameState;
     if (s.inputs) state.inputsSent = n;
@@ -250,30 +298,41 @@ export class ChallengeSession {
   refused = false;
   private async sendInputs(snap: { chunk: Input[] | null; start: number; n: number }) {
     if (!snap.chunk) return;
-    if (this.refused) throw new Error('log refused');
-    try {
-      await this.backend.sendInputs(this.info.code, snap.start, snap.chunk, this.game.s.kit);
-    } catch (e) {
-      // This device's run went back behind the log the server already has (an older save).
-      if (/Rewind refused/.test(String((e as Error)?.message ?? e))) this.refused = true;
-      throw e;
-    }
-    this.game.s.inputsSent = snap.n;
+    // In parts the server takes: a long stretch without signal is more than it accepts at once.
+    let at = 0;
+    do {
+      const part = snap.chunk.slice(at, at + PART), end = snap.start + at + part.length;
+      try {
+        await this.backend.sendInputs(this.info.code, snap.start + at, part, this.game.s.kit);
+        at += part.length;
+      } catch (e) {
+        const why = String((e as Error)?.message ?? e);
+        // It has more than this part, but no more than this run: an answer got lost on the way back. Go on from there.
+        const has = Number(/already has (\d+) inputs/.exec(why)?.[1]);
+        if (has > end && has <= snap.n) { at = has - 1 - snap.start; continue; }
+        // This device's run went back behind the log the server already has (an older save).
+        if (/Rewind refused/.test(why)) this.refused = true;
+        // The server has less than this device thought (two uploads that crossed on the way could do that): go on from there next time.
+        if (/Gap in the log/.test(why)) this.game.s.inputsSent = (await this.backend.runLog(this.info.code, this.me.userId))?.inputs.length ?? 0;
+        throw e;
+      }
+      this.game.s.inputsSent = snap.start + at;
+    } while (at < snap.chunk.length);
   }
 
-  onExit() {
-    const s = this.game.s;
-    if (!s.exit || this.refused) return;
+  onExit() { if (this.game.s.exit) void this.report(true); }
+
+  /** The line everyone sees when the run is over. */
+  private tell(exit: NonNullable<GameState['exit']>) {
     const d = (this.game.survivedMinutes() / 1440).toFixed(1);
-    const what = s.exit.kind === 'medical' ? 'was medically pulled' : s.exit.kind === 'evac' ? 'was evacuated' : 'won the challenge';
-    void this.post(s.exit.kind === 'won' ? 'info' : 'exit', `${what} after ${d} days.${s.exit.kind === 'medical' || s.exit.kind === 'evac' ? ` ${s.exit.reason.replace(/^Medical pull: /, 'Reason: ')}` : ''}`);
-    void this.report(true);
+    const what = exit.kind === 'medical' ? 'was medically pulled' : exit.kind === 'evac' ? 'was evacuated' : 'won the challenge';
+    void this.post(exit.kind === 'won' ? 'info' : 'exit', `${what} after ${d} days.${exit.kind === 'medical' || exit.kind === 'evac' ? ` ${exit.reason.replace(/^Medical pull: /, 'Reason: ')}` : ''}`);
   }
 
   checkWin() {
     const g = this.game;
     if (this.claiming || this.settled || this.refused) return; // a copy that is out of date settles nothing (#27)
-    const now = Date.now();
+    const now = serverClock.now();
     if (now < this.info.startsAt) return;
     const me = this.myRow();
     const w = decideWinners(this.players.map((p) => (p.userId === me.userId ? me : p)), now, this.info.startsAt, this.info.endsAt);
@@ -286,18 +345,18 @@ export class ChallengeSession {
     void (async () => {
       try {
         // A claim against stale numbers would settle nothing (issue #15): wait for a report that got through.
-        if (!g.s.exit && !(await this.report(true)) && Date.now() < this.info.endsAt) { this.claiming = false; return; }
+        if (!g.s.exit && !(await this.report(true)) && serverClock.now() < this.info.endsAt) { this.claiming = false; return; }
         const mine = await this.backend.claimWin(this.info.code);
         if (mine && !g.s.exit) g.leave('won', w.length > 1
           ? 'Nobody lasted longer than you. You share the win!'
           : 'Nobody lasted longer than you. You win the challenge!');
-        else if (!mine && !g.s.exit && Date.now() >= this.info.endsAt) g.leave('evac', DEADLINE_REASON);
+        else if (!mine && !g.s.exit && serverClock.now() >= this.info.endsAt) g.leave('evac', DEADLINE_REASON);
         // Only stop asking once the server has actually settled it; otherwise the next refresh tries again.
         const rows = await this.backend.players(this.info.code).catch(() => null);
         if (rows) this.players = rows;
         if (mine || rows?.some((p) => p.status === 'won')) this.settled = true;
         // With no possible winner, one claim after the deadline is all it takes (it only tidies up).
-        if (!w.length || (rows && Date.now() >= this.info.endsAt && !rows.some((p) => p.status === 'in'))) this.settled = true;
+        if (!w.length || (rows && serverClock.now() >= this.info.endsAt && !rows.some((p) => p.status === 'in'))) this.settled = true;
         this.onChange?.();
       } catch { /* try again on the next refresh */ }
       this.claiming = false;

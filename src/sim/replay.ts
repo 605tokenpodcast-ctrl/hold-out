@@ -83,9 +83,7 @@ export function replay(setup: RunSetup, inputs: readonly Input[], onLog?: (e: Lo
       case 'a': {
         if (!here(inp[3], inp[4])) return fail('acted somewhere you never walked to');
         at(inp[3], inp[4]);
-        const a = [...g.actionsHere(), ...g.craftOptions()].find((o) => o.id === inp[1] && o.label === inp[2]);
-        if (!a || a.disabled) return fail(`action not available: ${inp[2]}`);
-        a.run();
+        if (!g.perform(inp[1], inp[2])) return fail(`action not available: ${inp[2]}`);
         break;
       }
       case 'b': {

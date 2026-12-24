@@ -21,6 +21,20 @@ describe('fur', () => {
     expect(ix.count / 3, 'triangles to a layer').toBeLessThan(6000); expect(wool.many()).toBeLessThanOrEqual(LAYERS);
     m.dispose();
   });
+  it('two animals share a shader only when theirs is the same code, so a bear stays matte by a cut moose, and an owl by a jay', async () => {
+    const birds = ['owl', 'grouse', 'jay', 'loon'] as const; await Promise.all(birds.map(loadModel)); const code = new Map<string, string>();
+    for (const kind of [...KINDS, ...birds, 'eagle', 'raven'] as const) {
+      const m = new Creature(kind); m.root.traverse((o) => {
+        const M = (o as THREE.Mesh).material as THREE.MeshLambertMaterial | undefined; if (!M?.isMeshLambertMaterial) return;
+        const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; M.onBeforeCompile(sh as never, null as never);
+        // What three.js itself keeps apart, as far as animals differ in it.
+        const key = [M.customProgramCacheKey(), !!M.map, !!M.normalMap, M.alphaTest > 0, M.vertexColors, M.side].join(), all = sh.vertexShader + sh.fragmentShader;
+        if (code.has(key)) expect(all === code.get(key), `${kind}: another animal's shader for ${key}`).toBe(true); else code.set(key, all);
+      });
+      m.dispose();
+    }
+    expect(code.size).toBeGreaterThan(8);
+  });
   it('owl, grouse, jay and loon: the face goes with the eyes when the head turns', async () => {
     for (const [kind, y] of [['owl', 0.46], ['grouse', 0.265], ['jay', 0.135], ['loon', 0.27]] as const) {
       await loadModel(kind); const m = new Creature(kind), hide = m.root.getObjectsByProperty('type', 'SkinnedMesh') as THREE.SkinnedMesh[], head = hide[0].skeleton.bones.findIndex((b) => b.name === 'head');

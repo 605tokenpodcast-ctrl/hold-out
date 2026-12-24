@@ -70,9 +70,12 @@ export function seasonLead(k: Sky | string): number { return typeof k === 'strin
 
 /** The climate of a day depends only on the challenge seed (and, #117, its kind of season), so every player gets the same storms. */
 const climateCache = new Map<string, DayClimate>();
+/** The last answer for each of a few days in a row: every game minute asks many times over for today and the days either side. */
+const lately: { seed: number; day: number; sky: string; c: DayClimate }[] = [];
 /** The weather for a day. Called every game minute, so it's cached (it never changes for a seed and day). */
 export function dayClimate(seed: number, day: number, sky: Sky = false): DayClimate {
-  const k = skyKey(sky);
+  const k = skyKey(sky), last = lately[day & 7];
+  if (last && last.day === day && last.seed === seed && last.sky === k) return last.c;
   const key = seed + ':' + day + k;
   let c = climateCache.get(key);
   if (!c) {
@@ -80,6 +83,7 @@ export function dayClimate(seed: number, day: number, sky: Sky = false): DayClim
     c = computeClimate(seed, day, k.includes('w'), seasonLead(k));
     climateCache.set(key, c);
   }
+  lately[day & 7] = { seed, day, sky: k, c };
   return c;
 }
 

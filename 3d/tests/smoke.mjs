@@ -45,7 +45,8 @@ async function play(v) {
   console.log(v.name);
   const page = await (await browser.newContext(v)).newPage(), errors = [], touch = !!v.hasTouch;
   page.on('pageerror', (e) => errors.push(String(e.stack).slice(0, 400)));
-  page.on('console', (m) => { if (m.type() === 'error' || /THREE|WebGL.*(error|INVALID)/i.test(m.text())) errors.push(m.text().slice(0, 300)); });
+  // What's said when the graphics are taken away on purpose, below, is no error.
+  page.on('console', (m) => { if (m.type() === 'error' || /THREE|WebGL.*(error|INVALID)/i.test(m.text()) && !/Context (Lost|Restored)|does not belong to this context/.test(m.text())) errors.push(m.text().slice(0, 300)); });
   const bins = new Set(); page.on('response', (r) => { const m = /\/(\w+)-[^/]*\.bin$/.exec(r.url()); if (m && r.ok()) bins.add(m[1]); });
   /** #162: before the first tap wakes the sound, its badge mustn't sit on Act at any size, and must still start it. */
   const badge = async () => {
@@ -88,9 +89,16 @@ async function play(v) {
     say(was && !was.made && now?.made && now.gone && !now.mixed && now.beyond && now.blaze && now.blaze !== was.blaze, 'a spruce that loads late takes over in the run, far trees and blazes too (#184)', { was, now });
     say(!wrong.length, 'with no page errors', wrong.slice(0, 3)); await p.context().close();
   };
+  /** A first visit on a slow connection: the wait runs out with none of the shapes in, and the run has to draw what's put together in code. */
+  const nothing = async () => {
+    const p = await (await browser.newContext(v)).newPage(), wrong = []; p.on('pageerror', (e) => wrong.push(String(e.stack).slice(0, 400)));
+    await p.route(/\.bin$/, (r) => r.abort()); await p.goto(URL3 + '?local=1'); await press(p, '#new'); await press(p, '#kpreset'); await press(p, '#go');
+    const drawn = await until(p, () => window.holdout.scene?.frames > 3 && window.holdout.scene.frames, null, 40000);
+    say(drawn && !wrong.length, 'a run starts and draws with none of its shapes in', { drawn, wrong: wrong.slice(0, 2) }); await p.context().close();
+  };
   await page.goto(URL3 + '?local=1');
   if (v.hasTouch) await page.touchscreen.tap(5, 5); else await page.mouse.click(5, 5); // a real one: the sound waits for it
-  if (touch) await badge(); else await slow();
+  if (touch) await badge(); else { await slow(); await nothing(); }
   say(/3D/.test(await page.textContent('.title h1')), 'the title says 3D');
   await press(page, '#new'); await press(page, '#kpreset'); await press(page, '#go');
   await until(page, () => document.querySelector('#ok'));
@@ -391,6 +399,15 @@ async function play(v) {
   say(await page.evaluate(() => !!window.holdout.scene.inside && !!window.holdout.scene.room), 'you can go into a cabin');
   await page.evaluate(() => window.holdout.scene.toggleInside());
   say(await until(page, () => !window.holdout.scene.inside), 'and come out again');
+  // Every shader is a stop of a frame or more: what has been drawn once in a run doesn't have its own made again. (They're numbered as they're made.)
+  const anew = await page.evaluate(() => {
+    const ui = window.holdout, sc = ui.scene, me = ui.game.s, host = ui.phaser, R = sc.rides, end = R.stop; let made = 0; host.hold = true;
+    const draw = () => { host.step(performance.now()); made = Math.max(made, ...host.renderer.info.programs.map((p) => p.id)); }, twice = (go) => { draw(); go(); const n = made; go(); return made - n; };
+    const room = () => { sc.toggleInside(); draw(); sc.toggleInside(); draw(); };
+    const visit = () => { R.start('boat'); R.stop = () => {}; R.people([{ x: me.x + 1, y: me.y, dx: 1, dy: 0, moving: false }], 0.03, 0); draw(); R.stop = end; R.stop(); draw(); };
+    try { return { room: twice(room), visit: twice(visit) }; } finally { R.stop = end; host.hold = false; }
+  });
+  say(!anew.room && !anew.visit, 'a second time indoors and a second visit have no shader made anew', anew);
   await page.evaluate(() => { const g = window.holdout.game; g.s.structures = g.s.structures.filter((s) => s.id !== 9901); g.onStructures?.(); window.holdout.save(); });
 
   // #131: leaving a run mid-job: the job's end never lands on the run that's gone.
@@ -415,6 +432,17 @@ async function play(v) {
   await page.goto(URL3 + '?local=1'); await press(page, '#continue');
   say(await until(page, () => window.holdout.scene?.camera && document.querySelector('#day')?.textContent === 'Day 1'), 'the run carries on after a reload');
   if (v.hasTouch) await page.touchscreen.tap(5, 5); else await page.mouse.click(5, 5); // wakes the sound again
+
+  // The graphics can be taken away (memory runs short, a driver restarts) and come back empty: the far trees, drawn once and kept, are drawn again.
+  if (!touch) {
+    const far = () => page.evaluate(() => { const r = window.holdout.phaser.renderer, t = window.holdout.scene.plants.kinds.get('spruce0').far.rt, px = new Uint16Array(t.width * t.height * 4); r.readRenderTargetPixels(t, 0, 0, t.width, t.height, px); return px.filter((q, i) => i % 4 === 3 && q > 0).length; });
+    await until(page, () => window.holdout.scene.ready); const was = await far();
+    const ran = await page.evaluate(async () => { const x = window.gpu = window.holdout.phaser.renderer.getContext().getExtension('WEBGL_lose_context'), rest = (ms) => new Promise((r) => setTimeout(r, ms)); x.loseContext(); await rest(200); const t = window.holdout.scene.now; await rest(600); return window.holdout.scene.now - t; });
+    say(ran === 0, 'with the graphics gone the world waits', ran);
+    await page.evaluate(() => window.gpu.restoreContext());
+    await until(page, () => !window.holdout.phaser.renderer.getContext().isContextLost() && window.holdout.scene.ready, null, 60000);
+    const now = await far(); say(was > 1000 && now === was, 'and once they are back so is the far forest', { was, now });
+  }
 
   // Deep winter, then the end of the run.
   await page.evaluate(() => { const g = window.holdout.game; g.s.minute = 41 * 1440 + 12 * 60; g.s.checkinAt = g.s.minute + 9999; g.onDay?.(); });

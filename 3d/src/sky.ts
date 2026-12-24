@@ -15,6 +15,7 @@ import { pace } from './pace';
 import { Falling } from './falling';
 import { GALAXY, NightLights } from './night';
 import { photo } from './photos';
+import { once } from './paint';
 import { airAt, emptyHour, plainAir, sunHeight, theAir, type Hour } from './air';
 import { shown, type RGB } from './tone';
 import { cloudsFor, cloudPicture, CLOUDS, dropClouds, NO_CLOUDS, type Clouds } from './clouds';
@@ -75,8 +76,8 @@ const TOP = 0.21, FAR = 46;
  * it is (b) and where spruces stand (a); and `lie`, how far each slope faces to the right (r) and toward you (g), and when in the day
  * the sun reaches it (b) and leaves it (a). In the file they're six bands one above another, the last of four smaller ones.
  */
-function rangePicture(): { look: THREE.DataTexture; lie: THREE.DataTexture; tops: Float32Array | null } {
-  const im = photo('range'), w = im?.naturalWidth ?? 1, h = (im?.naturalHeight ?? 6) / 6, look = new Uint8Array(w * h * 4).fill(128), lie = new Uint8Array(w * h * 4).fill(128);
+function rangePicture(im?: HTMLImageElement): { look: THREE.DataTexture; lie: THREE.DataTexture; tops: Float32Array | null } {
+  const w = im?.naturalWidth ?? 1, h = (im?.naturalHeight ?? 6) / 6, look = new Uint8Array(w * h * 4).fill(128), lie = new Uint8Array(w * h * 4).fill(128);
   let tops: Float32Array | null = null;
   if (im) {
     const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true })!;
@@ -145,6 +146,11 @@ interface Row { up: number; flat: number; q: number; v: number; step: number; th
 /** `n` of them, evenly by the root of the height. */
 export const rowsOf = (n: number): Row[] => Array.from({ length: n }, (_, j) => { const y = j / (n - 1), up = y * y, at = y * (AIR_H - 1), q = Math.min(AIR_H - 2, Math.floor(at)); return { up, flat: Math.sqrt(1 - up * up), q, v: at - q, step: (2 * j + 1) / (n - 1) ** 2, thin: 0.35 + 0.65 * ease(0, 0.1, up), low: Math.exp(-6 * up) }; });
 
+const noises = () => once('noise', noisePicture);
+const ranges = () => { const im = photo('range'), all = () => { const r = rangePicture(im); return { ...r, ridges: ridgePicture(r.tops) }; }; return im ? once('range', all) : all(); };
+/** What the sky works out at the start of a run, for `paintAhead` to do before one. */
+export const SKY_AHEAD = [noises, ranges];
+
 export class Sky {
   readonly group = new THREE.Group();
   /** Metres off at which falling snow or rain hides everything, even in its clearest moments. */
@@ -184,7 +190,7 @@ export class Sky {
   moonSheen = 0;
 
   constructor(private g: Game) {
-    this.du.fog3.value = noisePicture(); const far = rangePicture(); this.du.range.value = far.look; this.du.lie.value = far.lie; this.du.ridges.value = ridgePicture(far.tops);
+    const far = ranges(); this.du.fog3.value = noises(); this.du.range.value = far.look; this.du.lie.value = far.lie; this.du.ridges.value = far.ridges;
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(900, 40, 24), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: this.du,
       vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = (projectionMatrix * modelViewMatrix * vec4(position, 1.0)).xyww; }', // as far as can be, and drawn last: only where nothing stands before it

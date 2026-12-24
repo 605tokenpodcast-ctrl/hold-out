@@ -81,6 +81,14 @@ describe('saves and limits', () => {
     expect(m.gear.matches).toBe(30);
     expect(m.gear.hooks).toBe(10);
   });
+  it('a save with less than none of something is put right', () => {
+    const s = newGame('owed', 0, ['axe']);
+    Object.assign(s.inv, { tallow: -65, log: 3 });
+    const g = new Game(s);
+    expect(g.s.inv).toMatchObject({ tallow: 0, log: 3 });
+    g.gain('tallow', 100);
+    expect(g.count('tallow')).toBe(100);
+  });
   it('gives nothing for an action the pace limit cuts short', () => {
     const g = new Game(newGame('pace', 2, ['axe']));
     const tree = g.world.objects.find((o) => o.type === 'spruce')!;

@@ -16,10 +16,6 @@ def toes(m, x, z, r, y, n, w, l):
     return d
 def patchy(p, c, f, k): return np.clip(c * (1 - k + 2 * k * (0.5 + 0.5 * smooth_noise(p, f, 3)))[:, None], 0, 1)
 
-def prick(p, base, tip, w, thick, cup):
-    """An ear as `ear` in ../beasts.py makes one, but running to a point."""
-    m = mirror(p); a, b = A(base), A(tip); ax = b - a; l = np.linalg.norm(ax); ax = ax / l; f = A([0.35, 0, -1.0]); f = f - ax * f.dot(ax); f /= np.linalg.norm(f); s = np.cross(ax, f); o = m - a; t = np.clip(o @ ax / l, 0, 1.1); u, v = o @ s, o @ f
-    hw = w * np.clip(1 - t, 0, 1) ** 0.62 * (0.86 + 0.5 * t); v = v - cup * u * u / w; k = 0.45 + 0.55 * np.clip(1 - t, 0, 1); return smax(np.maximum(np.abs(v) - thick * k, np.abs(u) - hw), np.maximum(-(o @ ax) - 0.01, (t - 1) * l), thick * 0.8)
 
 # ---- The bear: a black one, fat for the winter, with a brown muzzle. No hump: its back rises to the rump. Flat broad forehead, straight nose line,
 # small eyes close together, a deep square-ended muzzle, and the whole sole on the ground, heel and all.
@@ -130,7 +126,6 @@ def deer(p):
     h += 0.0045 * bump(oy, -0.1 + 0.25 * (oz + 0.24), 0.004) * step(-0.15, -0.18, oz)                           # mouth
     d = smin(d, h, 0.026)
     return smin(d, sweep(p, [(0.565, 0.96, 0.03, 0.026), (0.62, 0.88, 0.046, 0.024), (0.64, 0.77, 0.04, 0.018), (0.645, 0.69, 0.012, 0.008)]), 0.02) + 0.0025 * smooth_noise(p, 12, 2) * step(0.5, 0.7, y) * step(-0.62, -0.5, z)
-def deer_ear_(p): return ear(p - DH, (0.036, 0.046, 0.022), (0.15, 0.148, 0.05), 0.043, 0.0052, 0.75)
 def col_deer(p, n):
     y, z = p[:, 1], p[:, 2]; o = p - DH; q = mirror(o); oy, oz = o[:, 1], o[:, 2]; w = 0.02 * smooth_noise(p, 9); y = y + w; c = np.tile(rgb('#6a5644'), (len(p), 1)); hd = step(-0.62, -0.7, z)
     c = lay(c, '#4a3a2d', step(0.5, 1.0, n[:, 1]) * (1 - hd) * 0.75); c = lay(c, '#7a6653', bump(y, 0.8, 0.08) * step(0.3, 0.0, np.abs(n[:, 1])) * (z < 0.5) * 0.4)
@@ -142,8 +137,6 @@ def col_deer(p, n):
     e = far(q, D_EYE); c = lay(c, '#c9bba8', hd * bump(e, 0.029, 0.006) * 0.5); c = lay(c, '#120d0a', step(0.0235, 0.018, e)); c = lay(c, '#241a14', step(0.013, 0.006, far(q, (0.043, -0.012, -0.112))) * 0.6)
     c = lay(c, '#e4dcd0', hd * bump(oz + 0.3 * (oy + 0.08), -0.225, 0.0125) * step(0.0, 0.5, np.abs(n[:, 0]) - n[:, 1] * 0.6) * 0.9); c = lay(c, '#ded5c8', hd * step(-0.088, -0.1, oy - 0.25 * (oz + 0.24)) * step(-0.09, -0.13, oz) * 0.9)
     c = lay(c, '#171210', step(-0.236, -0.244, oz + 0.35 * (oy + 0.075)) * step(-0.098, -0.092, oy)); return patchy(p, c, 16, 0.12)
-def col_deer_ear(p, n):
-    o = mirror(p - DH); a = A([0.036, 0.046, 0.022]); ax = A([0.15, 0.148, 0.05]) - a; t = (o - a) @ ax / ax.dot(ax); f = step(0.0, -0.45, n[:, 2]); c = np.tile(rgb('#5a4636'), (len(p), 1)); c = lay(c, '#d9cfc2', f * 0.85); c = lay(c, '#8b7263', f * step(0.55, 0.3, t) * 0.4); return lay(c, '#2a201a', step(0.86, 1.0, t) * 0.8)
 def coat_deer(V, N):
     y, z = V[:, 1], V[:, 2]; o = V - DH; L = np.full(len(V), 0.036); L += 0.012 * step(0.8, 0.68, y) * step(0.6, 0.66, y); L *= 1 - 0.55 * step(0.62, 0.46, y); L += 0.016 * step(0.57, 0.6, z); hd = step(-0.66, -0.74, z); L *= 1 - 0.5 * hd; L *= 1 - 0.4 * hd * step(-0.08, -0.14, o[:, 2])
     bare = np.maximum(hd * step(-0.17, -0.205, o[:, 2]), step(0.032, 0.024, far(mirror(o), D_EYE))); return L, 1 - np.maximum(bare, step(0.1, 0.06, y))

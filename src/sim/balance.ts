@@ -177,6 +177,7 @@ export const SNARE_BAIT = 1.6;
 export const SNARE_CROWD = 0.4;               // odds divided by 1 + this per snare within 3 tiles
 
 // Shelter and fire (issue #13)
+export const FIRE_FULL = 900;                 // minutes of burning a fire can hold: more wood than that has no room
 export const COAL_MIN = 90;                   // coals stay hot this long after the flames die
 export const COAL_COOK = 1.5;                 // cooking on coals takes this much longer
 export const SHELTER_FUEL = { aframe: 0.75, cabin: 0.6 } as Record<string, number>;

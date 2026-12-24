@@ -69,3 +69,32 @@ describe('a tab asks the site again when a log is on newer rules (#23)', () => {
     }
   });
 });
+
+/** A lobby left open until its challenge starts can be days old: a run it starts on retired rules would be marked as one that doesn't check out. */
+describe('an old page, before a run goes on', () => {
+  it('gets the newest game, once for each version, and never waits long to find out', async () => {
+    const { vi } = await import('vitest');
+    vi.resetModules();
+    vi.useFakeTimers();
+    const told = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', { getItem: (k: string) => told.get(k) ?? null, setItem: (k: string, v: string) => void told.set(k, v) });
+    let served: number | null = SIM_VERSION;
+    vi.stubGlobal('fetch', () => (served === null ? new Promise(() => {}) : Promise.resolve({ ok: true, json: async () => ({ sim: served }) })));
+    try {
+      const { newerGame, LIVE_RECHECK_MS } = await import('../src/ui/verify');
+      expect(await newerGame()).toBe(false);
+      served = SIM_VERSION + 1;
+      vi.advanceTimersByTime(LIVE_RECHECK_MS);
+      expect(await newerGame()).toBe(true);
+      expect(await newerGame()).toBe(false); // it came back with the same page: go on with that
+      served = null; // a line that never answers
+      vi.resetModules();
+      const again = (await import('../src/ui/verify')).newerGame();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(await again).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+});

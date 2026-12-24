@@ -1,5 +1,5 @@
 """MakeHuman's human (CC0): its corners, faces and shapes, in the game's space (metres, y up, looking toward -z)."""
-import numpy as np, gzip, os, glob
+import numpy as np, gzip, os
 ROOT = os.environ.get('MESHES', 'base-meshes') + '/'; DATA = ROOT + 'mpfb/mpfb2-master/src/mpfb/data/'; MH = ROOT + 'mh/'
 def load(path=None):
     """Corners, picture places, and for each group its faces (four corners each; a triangle repeats its last) and their picture places."""

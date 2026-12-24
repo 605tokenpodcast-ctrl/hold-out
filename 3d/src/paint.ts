@@ -13,7 +13,9 @@ function canvas(w: number, h: number, draw: (c: C, r: () => number) => void, see
   t.anisotropy = 4;
   return t;
 }
-const tile = (t: THREE.Texture) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
+const tile = <T extends THREE.Texture>(t: T): T => { t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
+/** One colour, for a picture that didn't come. */
+const flat = (...v: number[]) => { const t = new THREE.DataTexture(new Uint8Array(v), 1, 1); t.needsUpdate = true; return t; };
 /** Draws a thing at (x, y) and again across the edges, so the picture tiles. */
 function wrap(w: number, h: number, x: number, y: number, f: (x: number, y: number) => void) {
   for (const ox of [-w, 0, w]) for (const oy of [-h, 0, h]) if (x + ox > -60 && x + ox < w + 60 && y + oy > -60 && y + oy < h + 60) f(x + ox, y + oy);
@@ -24,18 +26,16 @@ function wrap(w: number, h: number, x: number, y: number, f: (x: number, y: numb
  * drifts lie (r), which way it all slopes, east and south (g, b), and the ripples (a). The heights are eased over a few dots and kept in finer
  * steps than a picture's 256: as they come, a low light or a fire on the snow picks out every dot, and the squares it was packed in, as a mosaic.
  */
-function snowed(im: HTMLImageElement | undefined): THREE.Texture | null {
-  if (!im) return null;
-  const n = im.naturalWidth, cv = document.createElement('canvas'); cv.width = n; cv.height = n * 2;
-  const c = cv.getContext('2d', { willReadFrequently: true })!; c.drawImage(im, 0, 0);
-  const px = c.getImageData(0, 0, n, n * 2).data, half = THREE.DataUtils.toHalfFloat, out = new Uint16Array(n * n * 4);
+export function eased(px: Uint8ClampedArray, n: number): Uint16Array<ArrayBuffer> {
+  const half = THREE.DataUtils.toHalfFloat, out = new Uint16Array(n * n * 4);
   // Twice along and twice down, a few dots at a time, round the edges so it still tiles.
   const [drift, crust] = [4, 1].map((reach, part) => {
-    let a = Float32Array.from({ length: n * n }, (_, i) => px[(part * n * n + i) * 4] / 255), b = new Float32Array(n * n);
+    let a = new Float32Array(n * n), b = new Float32Array(n * n); const wide = reach * 2 + 1;
+    for (let i = 0; i < a.length; i++) a[i] = px[(part * n * n + i) * 4] / 255;
     for (const [on, to] of [[n, 1], [n, 1], [1, n], [1, n]]) {
       for (let j = 0; j < n; j++) {
-        let sum = 0; for (let k = -reach; k <= reach; k++) sum += a[j * on + ((k + n) % n) * to];
-        for (let i = 0; i < n; i++) { b[j * on + i * to] = sum / (reach * 2 + 1); sum += a[j * on + ((i + reach + 1) % n) * to] - a[j * on + ((i - reach + n) % n) * to]; }
+        const from = j * on; let sum = 0; for (let k = -reach; k <= reach; k++) sum += a[from + ((k + n) % n) * to];
+        for (let i = 0; i < n; i++) { const into = i + reach + 1, last = i - reach; b[from + i * to] = sum / wide; sum += a[from + (into < n ? into : into - n) * to] - a[from + (last < 0 ? last + n : last) * to]; }
       }
       [a, b] = [b, a];
     }
@@ -45,8 +45,27 @@ function snowed(im: HTMLImageElement | undefined): THREE.Texture | null {
     const e = y * n + (x + 1) % n, w = y * n + (x + n - 1) % n, s = (y + 1) % n * n + x, o = (y + n - 1) % n * n + x;
     out[i * 4] = half(drift[i]); out[i * 4 + 1] = half((drift[e] - drift[w]) * 2.6 + (crust[e] - crust[w]) * 0.9); out[i * 4 + 2] = half((drift[s] - drift[o]) * 2.6 + (crust[s] - crust[o]) * 0.9); out[i * 4 + 3] = half(crust[i]);
   }
-  const t = new THREE.DataTexture(out, n, n, THREE.RGBAFormat, THREE.HalfFloatType); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
-  return t;
+  return out;
+}
+
+/**
+ * What takes longest to work out comes out the same every time, so it's kept from run to run (the graphics card lets go of it in
+ * between). `paintAhead` does it while the title screen's up, or a slow device spends a second of the wait for a run on it.
+ */
+const kept = new Map<string, unknown>();
+export const once = <T>(name: string, make: () => T): T => { if (!kept.has(name)) kept.set(name, make()); return kept.get(name) as T; };
+export async function paintAhead(more: (() => unknown)[] = []) { for (const f of [snowed, ripples, soil, puffs, pressed, leaning, ...more]) { await new Promise((r) => { setTimeout(r, 50); }); f(); } }
+
+/** The snow's picture; plain till its photo is in. */
+function snowed(): THREE.Texture {
+  const im = photo('snow');
+  if (!im) return tile(flat(150, 0, 0, 128));
+  return once('snow', () => {
+    const n = im.naturalWidth, cv = document.createElement('canvas'); cv.width = n; cv.height = n * 2;
+    const c = cv.getContext('2d', { willReadFrequently: true })!; c.drawImage(im, 0, 0);
+    const t = tile(new THREE.DataTexture(eased(c.getImageData(0, 0, n, n * 2).data, n), n, n, THREE.RGBAFormat, THREE.HalfFloatType)); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+    return t;
+  });
 }
 
 export interface PrintCell { at: [number, number, number, number]; long: number; deep: number; tell?: number }
@@ -65,7 +84,8 @@ export const PRINT_LEVEL = 189, PRINT_DEEP = 24, PRINT_WIDE = 512;
  * What light needs to know of the prints, from their heights. `lie`: which way each place leans (r, g) and how high it is (b).
  * `hide`: how high the snow stands between it and the sky toward the picture's right, left, top and bottom (tangents t, kept as t / (1 + t)).
  */
-function pressed(im: HTMLImageElement | undefined) {
+function pressed() { const im = photo('prints'); return im ? once('prints', () => press(im)) : press(); }
+function press(im?: HTMLImageElement) {
   const n = PRINT_WIDE, cv = document.createElement('canvas'); cv.width = cv.height = n;
   const c = cv.getContext('2d', { willReadFrequently: true })!; c.fillStyle = `rgb(${PRINT_LEVEL},${PRINT_LEVEL},${PRINT_LEVEL})`; c.fillRect(0, 0, n, n);
   // Without the picture: a plain dent for each, as long and as broad as it should be.
@@ -117,8 +137,9 @@ function risen(name: 'litter' | 'moss' | 'turf', row: number): THREE.Texture | n
  * Which way the photographed grounds lean, east (r) and south (g): a layer each for litter, moss and turf. It's worked out from the same heights, but
  * over a couple of centimetres, so close by the light goes by lumps and locks and not by single needles, which would only flicker. Flat without them.
  */
-function leaning(): THREE.DataArrayTexture {
-  const im = photo('lumps'), n = im ? 256 : 1, out = new Uint8Array(n * n * 3 * 2).fill(128);
+function leaning(): THREE.DataArrayTexture { const im = photo('lumps'); return im ? once('lean', () => lean(im)) : lean(); }
+function lean(im?: HTMLImageElement): THREE.DataArrayTexture {
+  const n = im ? 256 : 1, out = new Uint8Array(n * n * 3 * 2).fill(128);
   if (im) {
     const cv = document.createElement('canvas'); cv.width = n; cv.height = n * 3; const c = cv.getContext('2d', { willReadFrequently: true })!; c.imageSmoothingQuality = 'high'; c.drawImage(im, 0, 0, n, n * 3); const px = c.getImageData(0, 0, n, n * 3).data;
     for (let k = 0, i = 0; k < 3; k++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++, i += 2) {
@@ -132,8 +153,58 @@ function leaning(): THREE.DataArrayTexture {
 let weaves: THREE.Texture | null = null;
 /** Four weaves' heights, one a channel, round the middle: coat cloth, trouser and canvas cloth, knit, leather. Plain if the photo didn't come. */
 export function fabric(): THREE.Texture {
-  return weaves ??= tile(shot('fabric', () => { const t = new THREE.DataTexture(new Uint8Array([128, 128, 128, 128]), 1, 1); t.needsUpdate = true; return t; }, THREE.NoColorSpace));
+  return weaves ??= tile(shot('fabric', () => flat(128, 128, 128, 128), THREE.NoColorSpace));
 }
+
+/** Ground grain: needles, leaf litter and soil in greys round 50%, multiplied over the land's colour. */
+const soil = () => once('soil', () => {
+  const t = tile(canvas(512, 512, (c, r) => {
+    c.fillStyle = '#808080'; c.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 260; i++) { const x = r() * 512, y = r() * 512, s = 14 + r() * 44, d = r() < 0.5; wrap(512, 512, x, y, (a, b) => { const g = c.createRadialGradient(a, b, 0, a, b, s); g.addColorStop(0, d ? 'rgba(60,60,60,0.3)' : 'rgba(175,175,175,0.26)'); g.addColorStop(1, 'rgba(128,128,128,0)'); c.fillStyle = g; c.fillRect(a - s, b - s, s * 2, s * 2); }); }
+    for (let i = 0; i < 5200; i++) {
+      const x = r() * 512, y = r() * 512, a = r() * 7, l = 3 + r() * 9, v = 50 + r() * 170;
+      c.strokeStyle = `rgba(${v | 0},${v | 0},${v | 0},${0.35 + r() * 0.4})`; c.lineWidth = 0.7 + r() * 1.3;
+      wrap(512, 512, x, y, (p, q) => { c.beginPath(); c.moveTo(p, q); c.lineTo(p + Math.cos(a) * l, q + Math.sin(a) * l); c.stroke(); });
+    }
+  }, 23));
+  t.colorSpace = THREE.NoColorSpace; return t;
+});
+/** Ripples: the slopes (r east, g south) and height (b) of waves a wind from the east has raised, of many lengths at once, most of them running before it. */
+const ripples = () => once('ripples', () => {
+  const t = tile(canvas(256, 256, (c, r) => {
+    const n = 256, im = c.createImageData(n, n), sum = new Float32Array(n * n * 3), turn = Array.from({ length: n }, (_, i) => i / n * Math.PI * 2);
+    for (let w = 0; w < 84; w++) {
+      const k = 3 * 12 ** (w / 84) * (0.9 + r() * 0.2), way = (r() + r() + r() - 1.5) * 1.5, kx = Math.round(k * Math.cos(way)), ky = Math.round(k * Math.sin(way)), p = r() * 7, a = 1 / Math.max(1, Math.hypot(kx, ky)) ** 1.25;
+      const cx = turn.map((t) => Math.cos(t * kx)), sx = turn.map((t) => Math.sin(t * kx)), cy = turn.map((t) => Math.cos(t * ky + p)), sy = turn.map((t) => Math.sin(t * ky + p));
+      for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i += 3) { const s = (sx[x] * cy[y] + cx[x] * sy[y]) * a; sum[i] += s * kx; sum[i + 1] += s * ky; sum[i + 2] += (cx[x] * cy[y] - sx[x] * sy[y]) * a; }
+    }
+    let big = 0, high = 0; for (let i = 0; i < sum.length; i += 3) { big += sum[i] ** 2 + sum[i + 1] ** 2; high += sum[i + 2] ** 2; }
+    big = Math.sqrt(big / n / n); high = Math.sqrt(high / n / n);
+    for (let i = 0; i < n * n; i++) { im.data[i * 4] = 128 + sum[i * 3] / big * 50; im.data[i * 4 + 1] = 128 + sum[i * 3 + 1] / big * 50; im.data[i * 4 + 2] = 128 + sum[i * 3 + 2] / high * 42; im.data[i * 4 + 3] = 255; }
+    c.putImageData(im, 0, 0);
+  }, 29));
+  t.colorSpace = THREE.NoColorSpace; return t;
+});
+/** Four puffs in one picture (PUFF in fx.ts): a soft dot, thin wisps, and two billows. Alpha is how thick it is, red how lit. */
+const puffs = () => once('puffs', () => {
+  const t = canvas(256, 256, (c) => {
+    const im = c.createImageData(256, 256), r = rand(71), G = Float32Array.from({ length: 4096 }, r), g = (x: number, y: number) => G[(y & 63) * 64 + (x & 63)];
+    const noise = (x: number, y: number) => { const i = Math.floor(x), j = Math.floor(y), s = (f: number) => f * f * (3 - 2 * f), u = s(x - i), v = s(y - j); return (g(i, j) * (1 - u) + g(i + 1, j) * u) * (1 - v) + (g(i, j + 1) * (1 - u) + g(i + 1, j + 1) * u) * v; };
+    const thick = (k: number, x: number, y: number) => {
+      const d = Math.hypot(x, y) * 2, o = k * 17 + 3, edge = Math.max(0, 1 - d * d);
+      if (k === 1) { const w = noise(x * 3 + o, y * 3) - 0.5, v = 0.6 * noise((x + w * 0.5) * 5 + o, (y + w * 0.3) * 4) + 0.4 * noise((x + w * 0.4) * 11 + o, y * 9); return edge * Math.sqrt(edge) * (0.2 + 0.8 * v); } // breath: a soft cloud coming apart, not strands
+      const wx = noise(x * 4 + o, y * 4) - 0.5, wy = noise(x * 4, y * 4 + o) - 0.5; let n = 0, a = 0.5, f = 4.5; for (let q = 0; q < 4; q++) { n += a * Math.abs(noise((x + wx * 0.3) * f + o, (y + wy * 0.3) * f) * 2 - 1); a *= 0.5; f *= 2.1; }
+      return Math.pow(edge, 1.2) * clamp(1.1 - 1.15 * n); // rounded heads with sharp folds between them
+    };
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+      const k = (x >> 7) + (y >> 7) * 2, u = ((x & 127) + 0.5) / 128 - 0.5, v = ((y & 127) + 0.5) / 128 - 0.5, i = (y * 256 + x) * 4, d = Math.hypot(u, v) * 2;
+      const a = k ? thick(k, u, v) : d < 0.4 ? 0.9 - d * 1.125 : 0.45 * Math.max(0, 1 - (d - 0.4) / 0.6);
+      im.data[i] = im.data[i + 1] = im.data[i + 2] = k ? 255 * clamp(0.5 + 1.8 * (a - thick(k, u + 0.02, v - 0.05))) : 255; im.data[i + 3] = 255 * clamp(a);
+    }
+    c.putImageData(im, 0, 0);
+  });
+  t.colorSpace = THREE.NoColorSpace; return t;
+});
 
 export function makeTextures() {
   const bark = tile(shot('bark', () => canvas(128, 256, (c, r) => {
@@ -209,7 +280,7 @@ export function makeTextures() {
     for (let i = 0; i < 30; i++) { const x = r() * 256, y = r() * 256, s = 3 + r() * 9, k = r() < 0.6 ? '168,180,140' : r() < 0.6 ? '196,186,150' : '190,130,60'; wrap(256, 256, x, y, (p, q) => { for (let j = 0; j < 16; j++) { c.fillStyle = `rgba(${k},0.4)`; c.beginPath(); c.arc(p + Math.cos(j * 2.4) * s * (j / 16), q + Math.sin(j * 2.4) * s * (j / 16), 1.5 + s * 0.16, 0, 7); c.fill(); } }); }
   }), THREE.NoColorSpace));
   /** How open rock lies: slabs, ledges and growth (see art/bake.py). Without its picture, plain level rock. */
-  const bedrock = tile(shot('bedrock', () => { const t = new THREE.DataTexture(new Uint8Array([153, 153, 153, 255]), 1, 1); t.needsUpdate = true; return t; }, THREE.NoColorSpace));
+  const bedrock = tile(shot('bedrock', () => flat(153, 153, 153, 255), THREE.NoColorSpace));
   /** Shore: sand and gravel with a few bigger pebbles. */
   const gravel = tile(shot('gravel', () => cover(109, (c, h, r) => {
     fillAll(c, 'rgb(130,124,112)'); fillAll(h, 'rgb(50,50,50)'); soft(c, r, 40, 14, 40, [[112, 106, 94], [150, 142, 126]], 0.5);
@@ -296,53 +367,8 @@ export function makeTextures() {
       c.fillStyle = f; c.beginPath(); c.roundRect(x - w, y, w * 2, 74, w); c.fill();
     }
   }, 19);
-  // Ground grain: needles, leaf litter and soil in greys round 50%, multiplied over the land's colour.
-  const ground = tile(canvas(512, 512, (c, r) => {
-    c.fillStyle = '#808080'; c.fillRect(0, 0, 512, 512);
-    for (let i = 0; i < 260; i++) { const x = r() * 512, y = r() * 512, s = 14 + r() * 44, d = r() < 0.5; wrap(512, 512, x, y, (a, b) => { const g = c.createRadialGradient(a, b, 0, a, b, s); g.addColorStop(0, d ? 'rgba(60,60,60,0.3)' : 'rgba(175,175,175,0.26)'); g.addColorStop(1, 'rgba(128,128,128,0)'); c.fillStyle = g; c.fillRect(a - s, b - s, s * 2, s * 2); }); }
-    for (let i = 0; i < 5200; i++) {
-      const x = r() * 512, y = r() * 512, a = r() * 7, l = 3 + r() * 9, v = 50 + r() * 170;
-      c.strokeStyle = `rgba(${v | 0},${v | 0},${v | 0},${0.35 + r() * 0.4})`; c.lineWidth = 0.7 + r() * 1.3;
-      wrap(512, 512, x, y, (p, q) => { c.beginPath(); c.moveTo(p, q); c.lineTo(p + Math.cos(a) * l, q + Math.sin(a) * l); c.stroke(); });
-    }
-  }, 23));
-  ground.colorSpace = THREE.NoColorSpace;
-  // Ripples: the slopes (r east, g south) and height (b) of waves a wind from the east has raised, of many lengths at once, most of them running before it.
-  const ripple = tile(canvas(256, 256, (c, r) => {
-    const n = 256, im = c.createImageData(n, n), sum = new Float32Array(n * n * 3), turn = Array.from({ length: n }, (_, i) => i / n * Math.PI * 2);
-    for (let w = 0; w < 84; w++) {
-      const k = 3 * 12 ** (w / 84) * (0.9 + r() * 0.2), way = (r() + r() + r() - 1.5) * 1.5, kx = Math.round(k * Math.cos(way)), ky = Math.round(k * Math.sin(way)), p = r() * 7, a = 1 / Math.max(1, Math.hypot(kx, ky)) ** 1.25;
-      const cx = turn.map((t) => Math.cos(t * kx)), sx = turn.map((t) => Math.sin(t * kx)), cy = turn.map((t) => Math.cos(t * ky + p)), sy = turn.map((t) => Math.sin(t * ky + p));
-      for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i += 3) { const s = (sx[x] * cy[y] + cx[x] * sy[y]) * a; sum[i] += s * kx; sum[i + 1] += s * ky; sum[i + 2] += (cx[x] * cy[y] - sx[x] * sy[y]) * a; }
-    }
-    let big = 0, high = 0; for (let i = 0; i < sum.length; i += 3) { big += sum[i] ** 2 + sum[i + 1] ** 2; high += sum[i + 2] ** 2; }
-    big = Math.sqrt(big / n / n); high = Math.sqrt(high / n / n);
-    for (let i = 0; i < n * n; i++) { im.data[i * 4] = 128 + sum[i * 3] / big * 50; im.data[i * 4 + 1] = 128 + sum[i * 3 + 1] / big * 50; im.data[i * 4 + 2] = 128 + sum[i * 3 + 2] / high * 42; im.data[i * 4 + 3] = 255; }
-    c.putImageData(im, 0, 0);
-  }, 29));
-  ripple.colorSpace = THREE.NoColorSpace;
-  // Fractures (r) and bubbles (g) in the ice, and the snow (`snowed`). Without the pictures: plain.
-  const flat = (...v: number[]) => () => { const t = new THREE.DataTexture(new Uint8Array(v), 1, 1); t.needsUpdate = true; return t; };
-  const ice = tile(shot('ice', flat(0, 0, 0, 255), THREE.NoColorSpace)), snow = tile(snowed(photo('snow')) ?? flat(150, 0, 0, 128)());
-  // Four puffs in one picture (PUFF in fx.ts): a soft dot, thin wisps, and two billows. Alpha is how thick it is, red how lit.
-  const puff = canvas(256, 256, (c) => {
-    const im = c.createImageData(256, 256), r = rand(71), G = Float32Array.from({ length: 4096 }, r), g = (x: number, y: number) => G[(y & 63) * 64 + (x & 63)];
-    const noise = (x: number, y: number) => { const i = Math.floor(x), j = Math.floor(y), s = (f: number) => f * f * (3 - 2 * f), u = s(x - i), v = s(y - j); return (g(i, j) * (1 - u) + g(i + 1, j) * u) * (1 - v) + (g(i, j + 1) * (1 - u) + g(i + 1, j + 1) * u) * v; };
-    const thick = (k: number, x: number, y: number) => {
-      const d = Math.hypot(x, y) * 2, o = k * 17 + 3, edge = Math.max(0, 1 - d * d);
-      if (k === 1) { const w = noise(x * 3 + o, y * 3) - 0.5, v = 0.6 * noise((x + w * 0.5) * 5 + o, (y + w * 0.3) * 4) + 0.4 * noise((x + w * 0.4) * 11 + o, y * 9); return edge * Math.sqrt(edge) * (0.2 + 0.8 * v); } // breath: a soft cloud coming apart, not strands
-      const wx = noise(x * 4 + o, y * 4) - 0.5, wy = noise(x * 4, y * 4 + o) - 0.5; let n = 0, a = 0.5, f = 4.5; for (let q = 0; q < 4; q++) { n += a * Math.abs(noise((x + wx * 0.3) * f + o, (y + wy * 0.3) * f) * 2 - 1); a *= 0.5; f *= 2.1; }
-      return Math.pow(edge, 1.2) * clamp(1.1 - 1.15 * n); // rounded heads with sharp folds between them
-    };
-    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
-      const k = (x >> 7) + (y >> 7) * 2, u = ((x & 127) + 0.5) / 128 - 0.5, v = ((y & 127) + 0.5) / 128 - 0.5, i = (y * 256 + x) * 4, d = Math.hypot(u, v) * 2;
-      const a = k ? thick(k, u, v) : d < 0.4 ? 0.9 - d * 1.125 : 0.45 * Math.max(0, 1 - (d - 0.4) / 0.6);
-      im.data[i] = im.data[i + 1] = im.data[i + 2] = k ? 255 * clamp(0.5 + 1.8 * (a - thick(k, u + 0.02, v - 0.05))) : 255; im.data[i + 3] = 255 * clamp(a);
-    }
-    c.putImageData(im, 0, 0);
-  });
-  puff.colorSpace = THREE.NoColorSpace;
-  const prints = pressed(photo('prints'));
+  // Fractures (r) and bubbles (g) in the ice. Without the picture: plain.
+  const ice = tile(shot('ice', () => flat(0, 0, 0, 255), THREE.NoColorSpace));
   // The scans' picture: null if it didn't come, and then the shapes made in code are drawn instead.
   const scans = photo('scans') ? shot('scans', () => bark) : null;
   // The flames' film holds one number a place, so it takes a quarter of the room on the graphics card. Without it they're worked out as they're drawn (fx.ts).
@@ -359,8 +385,8 @@ export function makeTextures() {
   // Boughs on a roof, and the strip of tips for its edges; without them the forest floor's picture and a bough's do.
   const thatch = photo('thatch') ? tile(shot('thatch', () => new THREE.Texture())) : null, thatchN = photo('thatch_n') ? tile(shot('thatch_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, eaves = shot('eaves', () => bough.clone());
   eaves.wrapS = THREE.RepeatWrapping;
-  return { scans, flame, smoke, thatch, thatchN, eaves, litter, moss, turf, lean: leaning(), stone, bedrock, gravel, fern, bark, birch, timber, timberN: photo('timber_n') ? tile(shot('timber_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, bough, leaves, twigs, grass, cattail, ground, ripple, ice, snow, puff, prints };
+  return { scans, flame, smoke, thatch, thatchN, eaves, litter, moss, turf, lean: leaning(), stone, bedrock, gravel, fern, bark, birch, timber, timberN: photo('timber_n') ? tile(shot('timber_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, bough, leaves, twigs, grass, cattail, ground: soil(), ripple: ripples(), ice, snow: snowed(), puff: puffs(), prints: pressed() };
 }
 export type Textures = ReturnType<typeof makeTextures>;
-/** Frees a run's textures. All are made afresh each run (the photos behind them, and `fabric`, are kept, but let go of by the graphics card). */
+/** Frees a run's textures. All are made afresh each run but for `once`'s and `fabric`: those, and the photos behind the rest, are kept, but let go of by the graphics card. */
 export function freeTextures({ prints, ...rest }: Textures) { for (const t of [...Object.values(rest), ...Object.values(prints), weaves]) t?.dispose(); }

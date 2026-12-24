@@ -54,6 +54,8 @@ export interface PlayerRow {
   weightLost: number;
   fish: number;
   updatedAt: number;
+  /** This player's own finished run, while its log is still on the way up: there's nothing to check it against yet. */
+  uploading?: boolean;
 }
 
 export type EventKind = 'info' | 'join' | 'exit' | 'brag' | 'milestone' | 'day';
@@ -146,10 +148,6 @@ export interface Backend {
   userId(): Promise<string>;
   /** Always one real week long (owner rule, #28; the server enforces it too). */
   createChallenge(name: string, startsAt: number, blind: boolean, mode?: ChallengeMode, twist?: Twist | null): Promise<ChallengeInfo>;
-  /** #117: can this server store a wild challenge yet? (Until its database has the mode column, Wild stays hidden.) */
-  wildReady(): Promise<boolean>;
-  /** #117: can it store a challenge twist yet? (Until its database has the twist column, twists stay hidden.) */
-  twistReady(): Promise<boolean>;
   getChallenge(code: string): Promise<ChallengeInfo | null>;
   join(code: string, name: string): Promise<PlayerRow>;
   /** This player's save on the server (without its log) and the log the server has, as stored. */
@@ -225,6 +223,12 @@ export function rank(players: PlayerRow[]): PlayerRow[] {
   return [...players].sort((a, b) =>
     (b.status === 'won' ? 1 : 0) - (a.status === 'won' ? 1 : 0) || b.survivedMin - a.survivedMin || a.weightLost - b.weightLost);
 }
+
+/**
+ * What time it is by the server's clock, which starts and ends every challenge. A device's own can be hours off,
+ * set ahead for some other game or never set right after a journey. `ahead`: how far the server's is ahead of it, in ms.
+ */
+export const serverClock = { ahead: 0, now: () => Date.now() + serverClock.ahead };
 
 /** Why runs still going at the end of the week were stopped. */
 export const DEADLINE_REASON = 'The challenge week ended. Everyone still out there was evacuated at the deadline.';

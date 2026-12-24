@@ -47,7 +47,6 @@ export function carveAction(g: Game): Action[] {
   const label = p ? `Whittle ${p.name} by the fire (evening ${at + 1} of ${p.evenings})` : 'Whittle by the fire';
   return [g.act('carve', label, B.CARVE_MIN, 1.2, () => {
     g.spend({ stick: 1 });
-    g.s.dayFlags.used.push('carve');
     g.comfort('carve', B.CARVE_LIFT, B.CARVE_FADE);
     if (!p) { g.log('You whittle a stick down to a heap of curled shavings. Your hands are busy and your mind goes quiet.', 'good'); return; }
     const n = (g.s.carving?.evenings ?? 0) + 1;
@@ -61,17 +60,16 @@ export function carveAction(g: Game): Action[] {
     g.log(p.done, 'good');
     g.event(`carved ${p.name}`);
     g.onStructures?.();
-  }, g.s.dayFlags.used.includes('carve') ? 'You\'ve carved this evening already' : !light(g) ? 'Too dark to carve. Sit by the fire or light the lamp' : g.count('stick') < 1 ? 'Needs a stick to carve' : undefined)];
+  }, g.s.dayFlags.used.includes('carve') ? 'You\'ve carved this evening already' : !light(g) ? 'Too dark to carve. Sit by the fire or light the lamp' : g.count('stick') < 1 ? 'Needs a stick to carve' : undefined, 'carve')];
 }
 
 /** #90: talk things over with the little figure, once an evening. */
 export function talkAction(g: Game): Action[] {
   if (!companion(g) || g.hour < B.CARVE_FROM_HOUR || !atCamp(g) || g.s.dayFlags.used.includes('talk')) return [];
   return [g.act('talk', 'Talk the day over with your little wooden figure', 10, 1, () => {
-    g.s.dayFlags.used.push('talk');
     g.comfort('talk', B.TALK_LIFT, B.TALK_FADE);
     g.log('You tell the little figure about the day. It listens, as it always does. Saying it out loud helps.', 'good');
-  })];
+  }, undefined, 'talk')];
 }
 
 /** Evenings spent like this count as company against the long dark (#48) and the lonely nights (#10). */

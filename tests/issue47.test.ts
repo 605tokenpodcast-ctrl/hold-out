@@ -12,6 +12,12 @@ const KIT = ['axe', 'knife', 'pot', 'line', 'net', 'snare', 'tarp', 'paracord', 
 // The words the old readout used, and any grading word.
 const CATEGORY = /sheltered|some wind|open to the wind|exposed|damp|wet ground|\bdry\b|snag|⚠|rating|good spot|bad spot/i;
 
+it('a snag rocks in the wind only while it stands: its stump stays straight', () => {
+  const src = Object.values(import.meta.glob('../src/game/WorldScene.ts', { query: '?raw', import: 'default', eager: true }))[0] as string;
+  const sway = src.slice(src.indexOf('private swaySnags()'), src.indexOf('private animateWork()'));
+  expect(sway).toMatch(/for \(const sn of this\.snags\) \{\s*if \([^)]*g\.amountOf\(sn\.o\) <= 0\) continue;/);
+});
+
 const g0 = new Game(newGame('i47', 0, KIT));
 const land: { x: number; y: number }[] = [];
 for (let y = 4; y < g0.world.h - 4; y += 2) for (let x = 4; x < g0.world.w - 4; x += 2) {

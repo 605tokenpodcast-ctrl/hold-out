@@ -12,10 +12,11 @@ import { darkness, dayOf, hourOf, snowCover } from '../sim/climate';
 import { view } from './textures';
 import { OBJ_ART, FLAME_FRAMES, WALK_FRAMES, survTexture, radioTexture, type Facing, type Ctx, type Pt, make, rnd, shadow, poly, circle, ellipse, line, rrect, sideLit } from './art/sprites';
 import type { WorldScene } from './WorldScene';
+import { whenGone } from './gone';
 import { bodyLook, bodyKey, bodyMotion, limpRate } from './body';
 import { FIRE_SIZE, fireKey, fireLook, fireTier, coalStep, type FireLook, type FireTier } from './fire-look';
 import { Breath, type Mouth } from './breathLayer';
-import { VIEW_K, UP, lift, stand, roomY } from './view';
+import { VIEW_K, UP, lift, stand, roomY, roomZoom } from './view';
 import { frostLevel, frostRings, roomAir, roomTone, warmth, wetPatches, dripping, thawing, roomHeat, puddle, dripGap, smokeHaze, type Heat } from './room-look';
 
 export { hasInterior } from './interior-kinds';
@@ -193,7 +194,7 @@ export class InteriorScene extends Phaser.Scene {
     this.player = stand(this.add.image(this.pos.x, this.ry(this.pos.y), 'surv_up0').setOrigin(0.5, 1), 1 / OBJ_ART);
     this.fit();
     this.scale.on(Phaser.Scale.Events.RESIZE, this.fit, this);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.scale.off(Phaser.Scale.Events.RESIZE, this.fit, this));
+    whenGone(this, () => this.scale.off(Phaser.Scale.Events.RESIZE, this.fit, this));
   }
 
   /** The whole room fits the screen, a little smaller on phones to leave room for the buttons. */
@@ -205,7 +206,7 @@ export class InteriorScene extends Phaser.Scene {
     const padTop = (cssW < 700 ? 150 : 150) * view.dpr, padBottom = (cssW < 700 ? 150 : 135) * view.dpr;
     // #85: the same tilted camera as the world (zoomed VIEW_K as much up and down).
     const tall = this.ry(L.h);
-    const z = Math.min(W * 0.96 / L.w, (H - padTop - padBottom) / (tall * VIEW_K), 6 * view.dpr);
+    const z = roomZoom(W, H, view.dpr, { w: L.w, tall }, (padTop + padBottom) / view.dpr);
     cam.setSize(W, H);
     cam.setZoom(z, z * VIEW_K);
     this.center = { x: L.w / 2, y: tall / 2 - ((padTop - padBottom) / 2) / (z * VIEW_K) };

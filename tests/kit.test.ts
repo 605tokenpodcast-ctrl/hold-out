@@ -151,6 +151,7 @@ describe('kit: paracord or rope', () => {
     expect(craft(p, 'paracord')!.disabled).toBeUndefined();
     const r = game(['rope']);
     fairNoon(r);
+    r.advance(1, 1); // let the new day roll over first (it clears what was done once today)
     expect(r.s.gear.cord).toBe(40);
     const cut = craft(r, 'paracord')!;
     expect(cut.label).toMatch(/^Unlay 3 cordage from your rope/);

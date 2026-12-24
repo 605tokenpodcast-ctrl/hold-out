@@ -310,17 +310,16 @@ describe('#117 replays and the challenge row', () => {
     expect(withMode(structuredClone(appendix.game.s), undefined).mode).toBeUndefined();
   });
 
-  it('the backends keep the mode: local, and a Supabase row with or without the column', async () => {
+  it('the backends keep the mode: local, and a Supabase row', async () => {
     const m = new Map<string, string>();
     (globalThis as { localStorage?: unknown }).localStorage ??= { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k), clear: () => m.clear() };
     const b = new LocalBackend();
-    expect(await b.wildReady()).toBe(true);
     const w = await b.createChallenge('Wild week', Date.now(), true, 'wild');
     expect((await b.getChallenge(w.code))!.mode).toBe('wild');
     const s = await b.createChallenge('Week', Date.now(), true);
     expect((await b.getChallenge(s.code))!.mode).toBe('standard');
     const row = { code: 'x', name: 'x', seed_text: 'x~1', starts_at: new Date().toISOString(), ends_at: new Date().toISOString(), host_id: 'h', blind: true };
-    expect(toChallenge(row).mode).toBe('standard'); // before the migration: no column
+    expect(toChallenge(row).mode).toBe('standard');
     expect(toChallenge({ ...row, mode: 'wild' }).mode).toBe('wild');
     expect(toChallenge({ ...row, mode: 'chaos' }).mode).toBe('standard');
   });

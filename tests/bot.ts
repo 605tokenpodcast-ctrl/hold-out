@@ -391,7 +391,6 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
       }
     }
     // Food: fish.
-    const water = g.waterNear();
     // Without an axe or hatchet there's no getting through the ice: stay off it.
     const iceTool = g.has('axe') || g.has('hatchet');
     if (find('fish') || (g.lakeFrozen() && !g.iceHoleNear() && iceTool)) {
@@ -421,7 +420,6 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
       // Two hours out on the ice is cold work: only start warm.
       if (!g.lakeFrozen() || v.core >= 97) { find('fish')?.run(); continue; }
     }
-    void water;
     g.realTick(60, false);
   }
   const avg = (from: number, to: number) => { const xs = moraleByDay.slice(from, to + 1).flat(); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN; };
