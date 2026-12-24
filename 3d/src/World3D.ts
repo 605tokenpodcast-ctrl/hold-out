@@ -56,7 +56,7 @@ import { Marks, PUFF, Puffs } from './fx';
 import { Drips, dripGap, type Hang } from './drips';
 import { dripOutside } from './recordings';
 import { handWork, paced } from './handwork';
-import { RideShow, craft, lookOver } from './rides';
+import { RideShow, craft, lookOver, freeRides } from './rides';
 import { Room } from './room';
 import { Tracks } from './tracks';
 import { Contact, type Patch } from './contact';
@@ -239,7 +239,7 @@ export default class World3D implements World {
     this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.rides.stop(); this.high.stop();
     this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.drips.dispose(); this.shafts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose();
     for (const o of [this.mark, this.ring]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
-    freeTextures(this.tex); freeModels(); freeFur();
+    freeTextures(this.tex); freeModels(); freeFur(); freeRides();
   }
 
   // ---------- The map underfoot ----------

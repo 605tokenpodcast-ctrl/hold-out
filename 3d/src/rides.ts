@@ -15,6 +15,8 @@ const blur = new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, o
 type Made = 'plane' | 'plane_glass' | 'floats' | 'skis' | 'heli' | 'heli_glass' | 'rotor' | 'tailrotor' | 'boat';
 let paint: THREE.MeshLambertMaterial | null = null;
 const shapes = new Map<Made, THREE.BufferGeometry>();
+/** Lets go of what every craft is painted with when a run ends, as `freeModels` does of their shapes. */
+export function freeRides() { for (const m of [mat, glass, blur, paint]) m?.dispose(); }
 function made(name: Made): THREE.Mesh {
   if (!shapes.has(name)) shapes.set(name, groupShape(model('rides')!.groups.get(name)!));
   const m = new THREE.Mesh(shapes.get(name)!, name.endsWith('_glass') ? glass : paint ??= new THREE.MeshLambertMaterial({ map: picture('rides') }));

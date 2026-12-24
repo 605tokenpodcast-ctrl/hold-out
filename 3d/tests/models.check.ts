@@ -6,7 +6,8 @@ import { OWL_SIZE } from '../src/animals';
 import { unpack } from '../src/beasts';
 import { TIED } from '../src/bow';
 import { BONES } from '../src/figure';
-import { groupShape, ranged, seat, unpackModel, type Model } from '../src/models';
+import { groupShape, loadModel, ranged, seat, unpackModel, type Model } from '../src/models';
+import { craft, freeRides } from '../src/rides';
 
 const file = (name: string) => new Uint8Array(readFileSync(new URL(`../src/art/${name}.bin`, import.meta.url)));
 const BEASTS = ['moose', 'bear', 'deer', 'wolf', 'fox', 'hare', 'otter', 'owl', 'grouse', 'jay', 'loon'] as const, KILLS = ['moosecut', 'moosebare', 'deercut', 'deerbare'] as const, sculpted = unpack(file('beasts'));
@@ -70,6 +71,12 @@ describe('the Blender models', () => {
     for (const [n, [w, h, l]] of Object.entries({ plane: [11.6, 2.6, 8.5], heli: [2.2, 3.5, 8.7], rotor: [9.6, 0.2, 9.6], tailrotor: [0.2, 1.44, 0.1], boat: [1.8, 1.8, 5.6] })) size(n).forEach((v, i) => expect(Math.abs(v - [w, h, l][i]), `${n} ${'xyz'[i]}`).toBeLessThan(0.15));
     for (const n of ['rotor', 'tailrotor']) expect(Math.abs(box(n).getCenter(new THREE.Vector3()).y), `${n} turns about its middle`).toBeLessThan(0.05);
     expect(box('skis').min.y).toBeGreaterThan(-0.01); expect(box('heli').min.y).toBeGreaterThan(-0.01);
+  });
+  it('the boat, the plane and the helicopter share their paint, and let go of it as a run ends: kept, it held on to the whole of a finished run', async () => {
+    vi.stubGlobal('Image', class { src = ''; decode() { return Promise.resolve(); } }); const paints = new Set<THREE.Material>(); let gone = 0;
+    const look = () => { for (const kind of ['boat', 'plane', 'heli'] as const) { const c = craft(kind, true); c.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) paints.add((o as THREE.Mesh).material as THREE.Material); }); c.free(); } };
+    look(); await loadModel('rides'); look(); expect(paints.size).toBe(4); for (const m of paints) m.addEventListener('dispose', () => gone++);
+    freeRides(); expect(gone).toBe(4); vi.unstubAllGlobals();
   });
   it('the hand tools run forward from the fist with their edges down, and are light to send', () => {
     const b = file('tools'), s = unpackModel(b); expect(b.length).toBeLessThan(110e3);
