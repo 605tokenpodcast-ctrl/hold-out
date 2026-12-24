@@ -202,7 +202,14 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         vec3 gleam = uSkyC * up * (mix(0.015, 0.5, gMetal) + 0.3 * f) + uSunC * sunny * gGloss * pow(max(0.0, dot(n, normalize(to + uSunD))), mix(10.0, 90.0, gGloss)) + reflectedLight.directDiffuse * gMetal * 0.6;
         outgoingLight = mix(outgoingLight, outgoingLight * 0.55, gMetal * gGloss) + gleam * gGloss * mix(vec3(1.0), max(diffuseColor.rgb * 2.2, 0.4), gMetal);
       }` : '',
-      p.through ? `outgoingLight += diffuseColor.rgb * uSunC * pow(max(dot(normalize(vWP - uEye), uSunD), 0.0), 3.0) * ${p.through.toFixed(3)};` : '',
+      // Sun through leaves: only where it reaches them. The lights' own sums end with the sun, so its colour there already has the shade in it.
+      p.through ? `{
+        float reach = 1.0;
+        #if NUM_DIR_LIGHTS > 0
+          reach = mix(0.18, 1.0, clamp(dot(directLight.color, vec3(1.0)) / max(dot(directionalLights[0].color, vec3(1.0)), 1e-4), 0.0, 1.0));
+        #endif
+        outgoingLight += diffuseColor.rgb * uSunC * pow(max(dot(normalize(vWP - uEye), uSunD), 0.0), 3.0) * ${p.through.toFixed(3)} * reach;
+      }` : '',
       p.rim ? `{ float e = 1.0 - abs(dot(normalize(vWN), normalize(uEye - vWP))); outgoingLight += uSkyC * (0.15 + diffuseColor.rgb) * e * e * e * ${(p.rim * 0.45).toFixed(3)}; }` : '',
     ].join('');
     if (lit) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `${lit}\n#include <opaque_fragment>`);
