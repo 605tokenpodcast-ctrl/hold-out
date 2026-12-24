@@ -1,0 +1,35 @@
+/**
+ * How light becomes a picture: the film-like curve every lit material goes through on the way to the screen (AgX, with
+ * a little more contrast and colour than it comes with), and the same sums in code for the sky, whose colours are worked out ahead.
+ */
+import * as THREE from 'three';
+
+/** From linear colour to the curve's own, and back (each two of three.js's matrices in one), by row. */
+const IN = [[0.544812, 0.373797, 0.081381], [0.140419, 0.754108, 0.105397], [0.088817, 0.178860, 0.732315]];
+const TO_AGX = [[1.1271005818, -0.1106066431, -0.0164939387], [-0.1413297635, 1.1578237022, -0.0164939387], [-0.1413297635, -0.1106066431, 1.2519364066]];
+const TO_SRGB = [[1.6605, -0.5876, -0.0728], [-0.1246, 1.1329, -0.0083], [-0.0182, -0.1006, 1.1187]];
+/** Contrast (a power) and colour (a share), laid on after the curve. */
+const PUNCH = 1.18, COLOUR = 1.16;
+const MIN = -12.47393, SPAN = 16.5;
+const glsl = (m: number[][]) => `mat3(${[0, 1, 2].map((c) => m.map((r) => r[c].toFixed(8)).join(', ')).join(', ')})`;
+
+const chunk = THREE.ShaderChunk as Record<string, string>, was = chunk.tonemapping_pars_fragment;
+chunk.tonemapping_pars_fragment = was.replace(/vec3 AgXToneMapping\( vec3 color \) \{[^]*?\n\}/, `vec3 AgXToneMapping( vec3 color ) {
+  color = ${glsl(IN)} * color * toneMappingExposure;
+  color = agxDefaultContrastApprox( clamp( log2( max( color, 1e-10 ) ) / ${SPAN.toFixed(1)} + ${(-MIN / SPAN).toFixed(6)}, 0.0, 1.0 ) );
+  color = pow( max( color, 0.0 ), vec3( ${PUNCH.toFixed(3)} ) );
+  color = mix( vec3( dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ) ), color, ${COLOUR.toFixed(3)} );
+  color = pow( max( ${glsl(TO_AGX)} * color, 0.0 ), vec3( 2.2 ) );
+  return clamp( ${glsl(TO_SRGB)} * color, 0.0, 1.0 );
+}`);
+/** Whether the engine's own curve was found and changed (a new three.js may word it otherwise). */
+export const toned = chunk.tonemapping_pars_fragment !== was;
+
+export type RGB = [number, number, number];
+const by = (m: number[][], c: readonly number[]): RGB => m.map((r) => r[0] * c[0] + r[1] * c[1] + r[2] * c[2]) as RGB;
+const curve = (v: number) => { const x = Math.min(1, Math.max(0, (Math.log2(Math.max(v, 1e-10)) - MIN) / SPAN)), a = x * x, b = a * a; return 15.5 * b * a - 40.14 * b * x + 31.96 * b - 6.868 * a * x + 0.4298 * a + 0.1191 * x - 0.00232; };
+/** The colour on screen (0..1, as in CSS) of so much light. */
+export function shown(light: readonly number[], exposure: number): RGB {
+  const c = by(IN, light).map((v) => Math.max(0, curve(v * exposure)) ** PUNCH), l = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+  return by(TO_SRGB, by(TO_AGX, c.map((v) => l + (v - l) * COLOUR)).map((v) => Math.max(0, v) ** 2.2)).map((v) => { const x = Math.min(1, Math.max(0, v)); return x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055; }) as RGB;
+}
