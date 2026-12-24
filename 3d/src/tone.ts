@@ -15,15 +15,25 @@ const glsl = (m: number[][]) => `mat3(${[0, 1, 2].map((c) => m.map((r) => r[c].t
 
 const chunk = THREE.ShaderChunk as Record<string, string>, was = chunk.tonemapping_pars_fragment;
 chunk.tonemapping_pars_fragment = was.replace(/vec3 AgXToneMapping\( vec3 color \) \{[^]*?\n\}/, `vec3 AgXToneMapping( vec3 color ) {
-  color = ${glsl(IN)} * color * toneMappingExposure;
+  color = ${glsl(IN)} * color * mod( toneMappingExposure, 16.0 );
   color = agxDefaultContrastApprox( clamp( log2( max( color, 1e-10 ) ) / ${SPAN.toFixed(1)} + ${(-MIN / SPAN).toFixed(6)}, 0.0, 1.0 ) );
   color = pow( max( color, 0.0 ), vec3( ${PUNCH.toFixed(3)} ) );
-  color = mix( vec3( dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ) ), color, ${COLOUR.toFixed(3)} );
+  float dim = floor( toneMappingExposure / 16.0 ) / 32.0, bright = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
+  if ( dim > 0.0 ) {
+    dim *= 1.0 - smoothstep( 0.22, 0.60, bright );
+    color = mix( mix( vec3( bright ), color, ${COLOUR.toFixed(3)} ), dot( color, vec3( 0.06, 0.60, 0.34 ) ) * vec3( 0.86, 0.98, 1.16 ), dim * 0.72 );
+  } else color = mix( vec3( bright ), color, ${COLOUR.toFixed(3)} );
   color = pow( max( ${glsl(TO_AGX)} * color, 0.0 ), vec3( 2.2 ) );
   return clamp( ${glsl(TO_SRGB)} * color, 0.0, 1.0 );
 }`);
 /** Whether the engine's own curve was found and changed (a new three.js may word it otherwise). */
 export const toned = chunk.tonemapping_pars_fragment !== was;
+
+/**
+ * The number three.js hands every material for its exposure, with how dark it is out (0..1) tucked in above it, sixteen at a time.
+ * In the dark an eye sees little colour, what's red goes black first, and what's left looks bluish; what a lamp or a fire lights keeps its colours.
+ */
+export const exposed = (exposure: number, dark: number) => exposure + 16 * Math.round(32 * Math.min(1, Math.max(0, dark)));
 
 export type RGB = [number, number, number];
 const by = (m: number[][], c: readonly number[]): RGB => m.map((r) => r[0] * c[0] + r[1] * c[1] + r[2] * c[2]) as RGB;

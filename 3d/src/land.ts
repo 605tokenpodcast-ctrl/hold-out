@@ -322,7 +322,7 @@ export class Land {
   private waterMaterial(key: string, creek: number) {
     return patch(new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x000000, transparent: true }), {
       key, uniforms: { ...this.wu, uSkyWind: U.wind, uCreek: { value: creek } },
-      pars: `uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror; uniform vec2 uRes; vec3 wN; float wFres; float wOpen; vec3 wGlint; vec2 wTilt = vec2(0.0); ${BLOW}
+      pars: `uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror; uniform vec2 uRes; vec3 wN; float wFres; float wOpen; vec3 wGlint; vec2 wTilt = vec2(0.0); float wNet = 0.0; ${BLOW}
         // Rings where raindrops land: one drop at a time in each cell, each somewhere new.
         vec2 rings(vec2 p, float t) { vec2 c = floor(p); float h = h21(c), k = t + h, n = floor(k); k -= n;
           vec2 d = fract(p) - 0.5 - (vec2(h21(c + n * 7.1), h21(c - n * 3.7)) - 0.5) * 0.5; float r = length(d), w = (r - k * 0.42) * 26.0;
@@ -347,6 +347,11 @@ export class Land {
           float froth = t1.b;
           if (uFine > 0.5 && away < 30.0) { vec3 t3 = texture2D(uRipple, B * vWP.xz * 0.43 + uTime * flow * 2.3).rgb; r += (t3.rg - 0.5) * B * 0.9 * (1.0 - away / 30.0); froth = froth * 0.45 + t3.b * 0.55; }
           r *= rough;
+          // Over the shallows each ripple bends the sun into bright threads that wander on the stones.
+          if (uFine > 0.5 && depth < 1.0 && away < 26.0) {
+            vec2 q = vWP.xz * 0.5 + r * 0.05; float n1 = texture2D(uRipple, A * q + uTime * vec2(0.021, 0.013)).b, n2 = texture2D(uRipple, B * q * 0.83 - uTime * vec2(0.017, -0.019)).b;
+            wNet = pow(1.0 - min(1.0, abs(n1 + n2 - 1.0) * 3.2), 4.0) * smoothstep(0.02, 0.22, depth) * smoothstep(1.0, 0.4, depth) * (1.0 - away / 26.0);
+          }
           if (uRain > 0.02 && away < 26.0) r += (rings(vWP.xz * 1.7, uTime * 1.3) + (uFine > 0.5 ? rings(vWP.zx * 2.6 + 5.3, uTime * 1.7) : vec2(0.0))) * 0.32 * uRain * (1.0 - away / 26.0);
           wN = normalize(vec3(r.x, 1.0, r.y));
           wFres = 0.03 + 0.97 * pow(1.0 - max(0.0, dot(view, wN)), 5.0);
@@ -421,6 +426,7 @@ export class Land {
         vec3 refl = mix(uSky * vec3(0.30, 0.34, 0.31), mix(uSky, uZen, smoothstep(0.05, 0.6, up)), mix(1.0, smoothstep(0.05, 0.17, up), wOpen));
         // Shade hardly shows on water you see into: it's lit through and through.
         if (wOpen > 0.5) outgoingLight = reflectedLight.indirectDiffuse * 1.5 + reflectedLight.directDiffuse * 0.4;
+        if (wNet > 0.0) outgoingLight += reflectedLight.directDiffuse * vec3(1.0, 0.98, 0.86) * wNet * 6.5;
         outgoingLight = mix(outgoingLight, refl, clamp(wFres, 0.0, 1.0) * (1.0 - uMirrorK * step(uCreek, 0.5)));
         wGlint = uSunCol * pow(max(0.0, dot(wN, h)), mix(180.0, 420.0, wOpen)) * mix(0.8 * clamp(wFres * 3.0, 0.0, 1.0), 2.2, wOpen);
         outgoingLight += wGlint;
@@ -433,7 +439,8 @@ export class Land {
         vec2 q = gl_FragCoord.xy / uRes; float near = 1.0 / (1.0 + distance(vWP, uEye) * 0.03);
         q = vec2(1.0 - q.x, q.y) + vec2(wN.x, -abs(wN.z) * 1.6 - abs(wN.x) * 0.5) * 0.22 * near * mix(0.25, 1.0, wOpen);
         vec3 m = texture2D(uMirror, clamp(q, 0.002, 0.998)).rgb;
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, m * 0.94 + min(wGlint, vec3(1.0)) * 0.6, clamp(wFres, 0.0, 1.0) * uMirrorK);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, m * 0.94 + min(wGlint, vec3(1.0)) * 0.6 * smoothstep(0.22, 0.5, max(m.r, m.g)), // no sun comes off the water where the far trees stand before it
+          clamp(wFres, 0.0, 1.0) * uMirrorK);
       }`,
     });
   }
