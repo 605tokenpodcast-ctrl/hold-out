@@ -14,7 +14,7 @@ game's own files; run it from anywhere.
 | `wild_forms.py`, `wild.py` | loose stones, a moss cushion, mushrooms, a dead tree and a felled one's stump, sculpted and baked on to one picture |
 | `moose_form.py`, `moose1.py` | the moose's solids and a dense sculpt of them, painted |
 | `moose2.py` | the light moose: cut down, unwrapped, the sculpt baked on to it, hung on the game's joints, and its coat laid in locks |
-| `beast_forms.py` (the deer in `deer_form.py`), `beast1.py`, `beast2.py` | the bear, the deer and the wolf the same way, one name at a time: `python beast1.py wolf; python beast2.py wolf`, then `pictures.py <tex> <glb> wolf` and `../models.mjs <glb> wolf` |
+| `beast_forms.py` (the deer and the wolf in `deer_form.py`, `wolf_form.py`), `beast1.py`, `beast2.py` | the bear, the deer and the wolf the same way, one name at a time: `python beast1.py wolf; python beast2.py wolf`, then `pictures.py <tex> <glb> wolf` and `../models.mjs <glb> wolf` |
 | `camp_forms.py`, `camp1.py`, `camp2.py` | what lies about a camp: the fire's ring and coals, bedding (the blanket falls as real cloth), food hung up, a hide, laid stone and the snow shelter, all on one picture but the snow. The stone takes its look from a photo (`PHOTO`) |
 | `thatch.py` | spruce boughs laid on a roof like shingles, photographed as one skin that tiles (`thatch.webp`, `thatch_n.webp`) and a fringe for its edges (`eaves.webp`) |
 | `small_forms.py` | the fox, the hare and the otter, the same way as the bear |
