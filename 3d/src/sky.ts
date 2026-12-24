@@ -13,7 +13,7 @@ import { rimeAt } from '../../src/game/cold-look';
 import { U, clamp, ease, mix } from './kit';
 import { pace } from './pace';
 import { Falling } from './falling';
-import { NightLights } from './night';
+import { GALAXY, NightLights } from './night';
 import { photo } from './photos';
 import { airAt, emptyHour, plainAir, sunHeight, theAir, type Hour } from './air';
 import { shown, type RGB } from './tone';
@@ -111,8 +111,6 @@ function ridgePicture(tops: Float32Array | null): THREE.DataTexture {
 /** How fast the mist thins with height, per metre (kit.ts has the same sum for the land). */
 const THIN = 0.42;
 
-/** The galaxy's axes among the stars, as columns: to its heart, along its plane, and out of it. */
-const GALAXY = new THREE.Matrix3(-0.0549, 0.4941, -0.8677, -0.8734, -0.4448, -0.1981, -0.4838, 0.7470, 0.4560);
 const GREEN = new THREE.Color(0.10, 0.62, 0.34);
 
 /** How thick the mist lies on the low ground and the lake: most round sunrise after a still night, more on some days than others, and a little in rain. */
@@ -191,7 +189,7 @@ export class Sky {
           if (stars > 0.01) {
             vec3 g = v * milk; float b2 = g.z * g.z; // along the galaxy's own axes: z out of its plane, x to its heart
             float n = fbm(g.xy * 3.2 + g.z * 5.0 + 9.0), lane = smoothstep(0.42, 0.66, fbm(g.xy * 5.5 + vec2(g.z * 11.0, 4.0))) * exp(-b2 * 90.0);
-            c += stars * vec3(0.25, 0.265, 0.32) * exp(-b2 * 15.0) * (0.25 + 1.1 * n) * (0.75 + 0.35 * g.x) * (1.0 - 0.75 * lane) * smoothstep(0.03, 0.4, up);
+            c += stars * vec3(0.55, 0.54, 0.60) * (exp(-b2 * 40.0) * 0.75 + exp(-b2 * 9.0) * 0.25) * (0.12 + 1.5 * n * n) * (0.7 + 0.4 * g.x) * (1.0 - 0.85 * lane) * smoothstep(0.03, 0.4, up);
           }
           // The northern lights' glow on the air under their curtains.
           if (aurora > 0.01) c += aurora * vec3(0.03, 0.20, 0.11) * max(0.0, 0.35 - v.z) * exp(-pow((up - 0.24) * 3.2, 2.0));

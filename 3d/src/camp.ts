@@ -415,8 +415,7 @@ export function campfire(b: Build, M: CampMats, st: Structure) {
     if (burning || coals) b.add(G.hot, gear('coals'), 0xffffff, trs([0, 0.025, 0], [0, st.id, 0], [big, 0.6 + 0.4 * big, big]));
     for (let i = 0; i < n; i++) {
       const [p, q] = lie(i); p[1] += 0.03; q[1] += 0.03;
-      if (burning && i > 2) b.log(M.bark, p, q, 0.056, '#8a735c', 0.046, 8); // just put on
-      else b.add(burning || coals ? G.hot : G.cool, gear('brand'), burning || coals ? 0xffffff : new THREE.Color(0.4, 0.8, 1), between(new THREE.Vector3(...p), new THREE.Vector3(...q), 0.235, 1 - i * 0.05));
+      b.add(burning || coals ? G.hot : G.cool, gear('brand'), burning || coals ? 0xffffff : new THREE.Color(0.4, 0.8, 1), between(new THREE.Vector3(...p), new THREE.Vector3(...q), 0.235, 1 - i * 0.05));
     }
     return;
   }
