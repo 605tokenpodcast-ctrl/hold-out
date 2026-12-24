@@ -42,6 +42,8 @@ export default defineConfig(({ mode }) => ({
     // The artifact page can't fetch, so there the packed shapes and sounds go into the script (src/packed.ts reads either).
     assetsInlineLimit: (file: string) => mode === 'artifact' && file.endsWith('.bin') ? true : undefined,
     chunkSizeWarningLimit: 1500,
+    // three.js and Supabase ask that their licences go wherever they do.
+    license: { fileName: 'licenses.md' },
     rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three[\\/](?!.*fflate)/ }, { name: 'supabase', test: /node_modules[\\/]@supabase[\\/]/ }] } } },
   },
   plugins: [swapWorld(mode === 'artifact'), {
