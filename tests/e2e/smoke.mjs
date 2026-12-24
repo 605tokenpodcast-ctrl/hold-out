@@ -611,6 +611,23 @@ try {
           await ctx.setOffline(false);
         }
       }
+      // The run opened again in a second tab goes on there: the first one stops, and never puts its older copy back.
+      if (!vp.hasTouch) {
+        await page.evaluate(() => { window.holdout.closePanel?.(); window.holdout.save(); });
+        const two = await ctx.newPage();
+        await two.goto(page.url());
+        await two.click('#continue');
+        await two.waitForSelector('#day');
+        const later = await two.evaluate(() => { const ui = window.holdout; ui.closePanel?.(); ui.game.realTick(30, false); ui.save(); return ui.game.s.minute; });
+        await two.close();
+        const told = await until(page, () => { const l = document.getElementById('limit'); return l && !l.classList.contains('hidden') && /another tab/.test(l.textContent) ? l.textContent : null; }, null, 5000);
+        await page.reload();
+        await page.waitForSelector('#continue');
+        const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('holdout.save.v1')).minute);
+        if (told && kept >= later) pass('a run opened in a second tab goes on there, and the first tab leaves its save alone'); else fail(where, `two tabs: banner ${JSON.stringify(told)}, saved minute ${kept}, played to ${later}`);
+        await page.click('#continue');
+        await until(page, () => !!window.holdout.scene?.player || null, null, 15000);
+      }
       // After the run ends, the map takes no taps.
       if (await page.evaluate(() => !!window.holdout?.game && !window.holdout.game.s.exit)) {
         await page.evaluate(() => window.holdout.game.leave('medical', 'Smoke test: the medics take you out.'));

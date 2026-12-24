@@ -9,7 +9,7 @@ import { WorldScene } from '../game/WorldScene';
 import { objectName, mayAct, TAP_MS, TAP_SLOP, PLACE_LODGE, type TapKind, idleNote, inReach } from '../game/tap';
 import { view, setSharp } from '../game/textures';
 import { dragToWorld } from '../game/view';
-import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
+import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge, holdRun } from './save';
 import { introCards } from './intro';
 import { getBackend } from '../net';
 import { ChallengeInfo, PlayerRow, MAX_PLAYERS, type Backend, decideWinners, rank, practiceSeed, shownCode, lobbyClaim, pickSave, withMode, TWIST_INFO, type ChallengeMode, type Twist } from '../net/backend';
@@ -121,6 +121,8 @@ export class Ui {
   /** #124: walking round a finished player's camp (no saving, no session, the clock held). */
   touring: Tour | null = null;
   private limitMsg: string | null = null;
+  /** Another tab has opened this run since, so this one is out of date: it saves and sends nothing more. */
+  private elsewhere = false;
   private lobbyUnsub: (() => void) | null = null;
   private lastAction: { id: string; label: string } | null = null;
   private stopStick: () => void = () => {};
@@ -209,13 +211,14 @@ export class Ui {
         </div>
       </div>`);
     this.root.appendChild(t);
-    $('#continue', t)?.addEventListener('click', () => this.start(withMode(save!, undefined))); // practice is always standard (#117)
+    $('#continue', t)?.addEventListener('click', () => this.start(withMode(loadSave() ?? save!, undefined))); // practice is always standard (#117); read again: another tab may have played on
     $('#create', t)?.addEventListener('click', () => this.showCreate());
     $('#showjoin', t).addEventListener('click', () => { const j = $('#joinbox', t); j.hidden = !j.hidden; });
     this.offerInstall(t);
     // Starting over needs a second click when a run is in progress (no browser dialogs).
     const guard = (b: HTMLButtonElement, go: () => void) => b.addEventListener('click', () => {
-      if (save && !save.exit && b.dataset.sure !== '1') {
+      const now = loadSave();
+      if (now && !now.exit && b.dataset.sure !== '1') {
         b.dataset.sure = '1';
         b.textContent = 'Click again: this ends your current run';
         return;
@@ -497,8 +500,10 @@ export class Ui {
     this.session = null;
     this.touring = tour ?? null;
     this.game = new Game(state);
+    this.elsewhere = false;
     // #124: a camp tour holds the clock where it is. Walking round is free; nothing else happens.
     if (tour) this.game.maxMinute = state.minute;
+    else holdRun(state.challenge, () => { this.elsewhere = true; if (this.session) this.session.refused = true; this.refresh(); });
     this.lastAction = null;
     if (online) {
       this.session = new ChallengeSession(getBackend()!, online.info, online.me, this.game);
@@ -611,7 +616,7 @@ export class Ui {
   }
 
   save() {
-    if (this.game && !this.touring) writeSave(this.game.s);
+    if (this.game && !this.touring && !this.elsewhere) writeSave(this.game.s);
   }
 
   /** Owner, Dec 16: in the room view of a shelter, only indoor jobs (no felling trees from inside the A-frame). */
@@ -687,12 +692,13 @@ export class Ui {
     if (!g || !document.getElementById('day')) return;
     const s = g.s;
     const c = g.climate;
-    if (this.session) {
-      this.limitMsg = this.session.applyLimits();
+    if (this.elsewhere) g.maxMinute = s.minute;
+    if (this.session || this.elsewhere) {
+      this.limitMsg = this.elsewhere ? 'This run is open in another tab, and this copy is out of date. Go on there, or reload this page to pick it up here.' : this.session!.applyLimits();
       const lim = $('#limit');
       lim.textContent = this.limitMsg ?? '';
       lim.classList.toggle('hidden', !this.limitMsg || !!s.exit);
-      if (!s.exit) void this.session.report();
+      if (!s.exit) void this.session?.report();
     }
     $('#day').textContent = `Day ${g.day}`;
     // A clear night shows the moon, not the sun (#24).

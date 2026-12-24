@@ -30,6 +30,17 @@ export function clearSave(challenge?: string) {
   try { localStorage.removeItem(keyFor(challenge)); } catch { /* blocked */ }
 }
 
+let turn = 0;
+/**
+ * The run is saved by the tab that opened it last. One left open from before still shows it as it was then,
+ * and used to put that copy back over the progress made since: on its next save, or just by being closed or
+ * reloaded. `lost` is called in that older tab.
+ */
+export function holdRun(challenge: string | undefined, lost: () => void) {
+  const mine = ++turn;
+  navigator.locks?.request(keyFor(challenge), { steal: true }, () => new Promise(() => {})).catch(() => { if (mine === turn) lost(); });
+}
+
 export function myChallenges(): { code: string; name: string }[] {
   try { return JSON.parse(localStorage.getItem(LIST) ?? '[]'); } catch { return []; }
 }
