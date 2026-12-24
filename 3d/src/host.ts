@@ -74,7 +74,8 @@ class Game {
       w.create(this.renderer);
       w.resize(window.innerWidth, window.innerHeight);
       this.last = performance.now();
-      this.renderer.setAnimationLoop((t) => { if (this.hold || pace.skip(t - this.last) || this.backlog.behind(t)) return; this.step(t); this.mark(t); });
+      // With the graphics gone the world waits: nobody should freeze or walk onto thin ice behind a black screen.
+      this.renderer.setAnimationLoop((t) => { if (this.hold || this.gl.isContextLost() || pace.skip(t - this.last) || this.backlog.behind(t)) return; this.step(t); this.mark(t); });
     },
   };
 

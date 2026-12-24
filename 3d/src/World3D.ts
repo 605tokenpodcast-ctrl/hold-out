@@ -218,6 +218,8 @@ export default class World3D implements World {
     ride.free();
     for (const p of r.info.programs as unknown as Program[]) { p.getUniforms(); p.getAttributes(); } // of those not in the picture
   }
+  /** The graphics were lost and are back: the far trees' pictures are taken again, and the shaders made as at the start of a run. */
+  restored() { this.plants['baked'] = ''; this.ready = false; this.renderer.shadowMap.needsUpdate = this.lit; }
   private pxH = 900;
   private dead = false;
   private timers = new Set<number>();
@@ -226,8 +228,6 @@ export default class World3D implements World {
     const t = window.setTimeout(() => { this.timers.delete(t); if (!this.dead) fn(); }, ms);
     this.timers.add(t);
   }
-  /** The pictures of the trees far off are drawn once and kept (plants.ts), so without this the woods ended a stone's throw away till the snow on them changed. */
-  restored() { this.plants['baked'] = ''; }
   /** The More menu's "Graphics: fast". */
   private fast() { return view.canBeSharp && view.dpr === 1; }
 

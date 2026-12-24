@@ -45,7 +45,8 @@ async function play(v) {
   console.log(v.name);
   const page = await (await browser.newContext(v)).newPage(), errors = [], touch = !!v.hasTouch;
   page.on('pageerror', (e) => errors.push(String(e.stack).slice(0, 400)));
-  page.on('console', (m) => { if (m.type() === 'error' || /THREE|WebGL.*(error|INVALID)/i.test(m.text())) errors.push(m.text().slice(0, 300)); });
+  // What's said when the graphics are taken away on purpose, below, is no error.
+  page.on('console', (m) => { if (m.type() === 'error' || /THREE|WebGL.*(error|INVALID)/i.test(m.text()) && !/Context (Lost|Restored)|does not belong to this context/.test(m.text())) errors.push(m.text().slice(0, 300)); });
   const bins = new Set(); page.on('response', (r) => { const m = /\/(\w+)-[^/]*\.bin$/.exec(r.url()); if (m && r.ok()) bins.add(m[1]); });
   /** #162: before the first tap wakes the sound, its badge mustn't sit on Act at any size, and must still start it. */
   const badge = async () => {
@@ -415,6 +416,17 @@ async function play(v) {
   await page.goto(URL3 + '?local=1'); await press(page, '#continue');
   say(await until(page, () => window.holdout.scene?.camera && document.querySelector('#day')?.textContent === 'Day 1'), 'the run carries on after a reload');
   if (v.hasTouch) await page.touchscreen.tap(5, 5); else await page.mouse.click(5, 5); // wakes the sound again
+
+  // The graphics can be taken away (memory runs short, a driver restarts) and come back empty: the far trees, drawn once and kept, are drawn again.
+  if (!touch) {
+    const far = () => page.evaluate(() => { const r = window.holdout.phaser.renderer, t = window.holdout.scene.plants.kinds.get('spruce0').far.rt, px = new Uint16Array(t.width * t.height * 4); r.readRenderTargetPixels(t, 0, 0, t.width, t.height, px); return px.filter((q, i) => i % 4 === 3 && q > 0).length; });
+    await until(page, () => window.holdout.scene.ready); const was = await far();
+    const ran = await page.evaluate(async () => { const x = window.gpu = window.holdout.phaser.renderer.getContext().getExtension('WEBGL_lose_context'), rest = (ms) => new Promise((r) => setTimeout(r, ms)); x.loseContext(); await rest(200); const t = window.holdout.scene.now; await rest(600); return window.holdout.scene.now - t; });
+    say(ran === 0, 'with the graphics gone the world waits', ran);
+    await page.evaluate(() => window.gpu.restoreContext());
+    await until(page, () => !window.holdout.phaser.renderer.getContext().isContextLost() && window.holdout.scene.ready, null, 60000);
+    const now = await far(); say(was > 1000 && now === was, 'and once they are back so is the far forest', { was, now });
+  }
 
   // Deep winter, then the end of the run.
   await page.evaluate(() => { const g = window.holdout.game; g.s.minute = 41 * 1440 + 12 * 60; g.s.checkinAt = g.s.minute + 9999; g.onDay?.(); });
