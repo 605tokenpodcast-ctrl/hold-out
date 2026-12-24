@@ -221,8 +221,23 @@ async function play(v) {
     }
     return null;
   }, tried);
-  const tree = await findTree();
-  if (say(!!tree, 'a tree near by can be picked out')) {
+  // Deep in a thicket (nine trees or more within two steps, about one forest spot in 250) the nearest trunks take every tap,
+  // so none further off can be aimed at. Then it steps out to the clearest ground close by and looks again.
+  const stepOut = () => page.evaluate(() => {
+    const g = window.holdout.game, trees = g.world.objects.filter((o) => /spruce|birch|snag/.test(o.type) && g.amountOf(o) > 0), from = { x: g.s.x, y: g.s.y };
+    const close = (x, y) => trees.filter((o) => Math.hypot(o.x + 0.5 - x, o.y + 0.5 - y) < 2.5).length;
+    let best = { ...from, n: close(from.x, from.y) }; const was = best.n;
+    for (let dy = -8; dy <= 8; dy++) for (let dx = -8; dx <= 8; dx++) {
+      const x = Math.floor(from.x) + dx + 0.5, y = Math.floor(from.y) + dy + 0.5;
+      if (!g.inBounds(Math.floor(x), Math.floor(y)) || !g.canWalk(Math.floor(x), Math.floor(y))) continue;
+      const n = close(x, y); if (n < best.n) best = { x, y, n };
+    }
+    g.s.x = best.x; g.s.y = best.y;
+    return { from, was, to: best };
+  });
+  let tree = await findTree(), moved = null;
+  if (!tree) { moved = await stepOut(); await page.waitForTimeout(1500); tree = await findTree(); }
+  if (say(!!tree, 'a tree near by can be picked out', { moved, seed: await page.evaluate(() => window.holdout.game.world.seed) })) {
     // The practice map is new each run: a walk that gets stuck on trunks on the way gives up (as it should),
     // and some trees can't be walked to at all (over a creek), so then it taps another tree from where it stopped, up to three in all.
     let menu = null; const tries = [];
