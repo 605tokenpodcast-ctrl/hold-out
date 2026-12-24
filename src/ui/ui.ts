@@ -25,6 +25,13 @@ import { finishedRun } from './verify';
 import { storyLines, tourState } from './story';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
+/** Puts a fresh board in place, with the day notes that were open still open. */
+function redraw(box: Element, html: string) {
+  const who = (d: Element) => d.querySelector('b')?.textContent;
+  const open = [...box.querySelectorAll('details[open]')].map(who);
+  box.innerHTML = html;
+  for (const d of box.querySelectorAll('details')) if (open.includes(who(d))) d.open = true;
+}
 function el(html: string): HTMLElement {
   const t = document.createElement('template');
   t.innerHTML = html.trim();
@@ -126,7 +133,9 @@ export class Ui {
   private lobbyUnsub: (() => void) | null = null;
   private lastAction: { id: string; label: string } | null = null;
   private stopStick: () => void = () => {};
-  private stopLobby() { this.lobbyUnsub?.(); this.lobbyUnsub = null; }
+  /** Counts the screens shown: a lobby still waiting on the server knows by it that you've moved on. */
+  private visit = 0;
+  private stopLobby() { this.visit++; this.lobbyUnsub?.(); this.lobbyUnsub = null; }
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -351,27 +360,41 @@ export class Ui {
     });
   }
 
+  /** The title screen, with the challenge out of the address. */
+  private goHome() {
+    history.replaceState(null, '', location.pathname + (location.search.includes('local') ? '?local=1' : ''));
+    this.showTitle();
+  }
+
   async showLobby(code: string) {
     this.stopLobby();
+    const visit = this.visit;
     const b = getBackend()!;
+    const typed = $<HTMLInputElement>('#pname')?.value; // the lobby can redraw itself while a name is being typed
     this.root.innerHTML = '<div class="screen title"><div class="title-card"><p>Loading the challenge...</p></div></div>';
     let info: ChallengeInfo | null, players: PlayerRow[], uid: string;
     try {
       [info, uid] = await Promise.all([b.getChallenge(code), b.userId()]);
       players = info ? await b.players(code) : [];
+      if (visit !== this.visit) return;
     } catch (e) {
-      this.root.innerHTML = `<div class="screen title"><div class="title-card"><h2>Can't reach the server</h2><p>${esc((e as Error).message)}</p><button id="retry">Try again</button></div></div>`;
+      if (visit !== this.visit) return;
+      this.root.innerHTML = `<div class="screen title"><div class="title-card"><h2>Can't reach the server</h2><p>${esc((e as Error).message)}</p><button id="retry">Try again</button> <button id="home">Title screen</button></div></div>`;
       $('#retry').addEventListener('click', () => this.showLobby(code));
+      $('#home').addEventListener('click', () => this.goHome()); // a practice run needs no server
       return;
     }
     if (!info) {
       this.root.innerHTML = `<div class="screen title"><div class="title-card"><h2>Challenge not found</h2><p>Check the link and try again.</p><button id="home">Title screen</button></div></div>`;
-      $('#home').addEventListener('click', () => { history.replaceState(null, '', location.pathname + (location.search.includes('local') ? '?local=1' : '')); this.showTitle(); });
+      $('#home').addEventListener('click', () => this.goHome());
       return;
     }
     const ci = info;
-    const [events, days] = await Promise.all([b.events(code, 12).catch(() => []), b.dayNotes(code).catch(() => [])]);
     const me = players.find((p) => p.userId === uid) ?? null;
+    /** Everyone's day notes, for those whose own run is over: nobody else is shown them. */
+    const notes = async () => (me && me.status !== 'in' ? b.dayNotes(code).catch(() => []) : []);
+    const [events, days] = await Promise.all([b.events(code, 12).catch(() => []), notes()]);
+    if (visit !== this.visit) return;
     if (me) rememberChallenge(code, ci.name);
     const now = Date.now();
     const started = now >= ci.startsAt, closed = now >= ci.endsAt;
@@ -381,10 +404,18 @@ export class Ui {
     const claim = lobbyClaim(players, me, now, ci);
     if (claim && !lobbyClaims.has(code)) {
       if (claim === 'tidy') lobbyClaims.add(code); // once per visit: it only tidies up
-      void b.claimWin(code).then(() => { if (this.root.contains(t)) void this.showLobby(code); }).catch(() => {});
+      void b.claimWin(code).then(() => update()).catch(() => {});
     }
+    /** Play was pressed: nothing redraws the lobby under it. */
+    let leaving = false;
     // #120/#124: once everyone is out, the week's story (and each camp to walk round).
     const over = players.length > 0 && players.every((p) => p.status !== 'in');
+    /** What this page says besides the board: when it changes (it starts, it ends, someone wins), the page is drawn again. */
+    const stage = (ps: PlayerRow[]) => {
+      const t0 = Date.now(), w = decideWinners(ps, t0, ci.startsAt, ci.endsAt);
+      return JSON.stringify([t0 >= ci.startsAt, t0 >= ci.endsAt, w.length > 0 && w.every((p) => p.status === 'won'), ps.every((p) => p.status !== 'in'), ps.find((p) => p.userId === uid)?.status, ps.length >= MAX_PLAYERS]);
+    };
+    const drawn = stage(players);
     const myRun = me ? (loadSave(code) ?? null) : null;
     const canPlay = !!me && (me.status !== 'in' || !closed || me.survivedMin > 0 || (myRun !== null && myRun.minute > START_MINUTE));
     const link = shareLink(code);
@@ -399,7 +430,7 @@ export class Ui {
           ${settled && !(me && me.status === 'in') ? '<p>This challenge is finished. Final standings are above.</p>'
             : me && !canPlay ? '<p>The challenge ended before you started your run.</p>'
             : !me && closed ? '<p>This challenge has ended.</p>'
-            : me ? (started ? `<button class="big" id="play">${me.status === 'in' ? (loadSave(code) ? 'Continue your run' : 'Fly in') : 'See your result'}</button>`
+            : me ? (started ? `<button class="big" id="play">${me.status === 'in' ? (myRun || me.survivedMin > 0 ? 'Continue your run' : 'Fly in') : 'See your result'}</button>`
                             : `<p>You're in as <b>${esc(me.name)}</b> at drop point ${me.slot + 1}. Come back when it starts in ${fmtLeft(ci.startsAt - now)}.</p>`)
             : players.length >= MAX_PLAYERS ? '<p>This challenge is full.</p>'
             : `<div class="join-row"><input id="pname" maxlength="20" placeholder="Your name"><button class="big" id="join">Join the challenge</button></div>`}
@@ -415,47 +446,52 @@ export class Ui {
         </div>
       </div>`);
     this.root.appendChild(t);
+    if (typed && $('#pname', t)) $<HTMLInputElement>('#pname', t).value = typed;
     if (over) this.fillStory(t, b, ci, rank(players));
     $('#copy', t).addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(link); $('#copy', t).textContent = 'Copied'; }
       catch { ($('#link', t) as HTMLInputElement).select(); }
     });
-    $('#home', t).addEventListener('click', () => { history.replaceState(null, '', location.pathname + (location.search.includes('local') ? '?local=1' : '')); this.showTitle(); });
+    $('#home', t).addEventListener('click', () => this.goHome());
     $('#join', t)?.addEventListener('click', async () => {
       const name = ($('#pname', t) as HTMLInputElement).value.trim();
       if (!name) { $('#lerr', t).textContent = 'Type the name the others will see.'; return; }
-      try { await b.join(code, name); rememberChallenge(code, ci.name); this.showLobby(code); }
+      try { await b.join(code, name); rememberChallenge(code, ci.name); if (visit === this.visit) this.showLobby(code); }
       catch (e) { $('#lerr', t).textContent = (e as Error).message; }
     });
-    $('#play', t)?.addEventListener('click', async () => {
-      const m = me!;
+    $('#play', t)?.addEventListener('click', async (e) => {
+      const m = me!, btn = e.currentTarget as HTMLButtonElement;
+      const stay = (why: string) => { leaving = false; btn.disabled = false; $('#lerr', t).textContent = why; };
+      leaving = true; btn.disabled = true;
       const local = loadSave(code);
       // The run may have gone on from another device since this one saved it (#26): ask the server.
       const run = await b.myRun(code).catch(() => null);
-      if (!run && !local) { $('#lerr', t).textContent = 'Could not reach the server. Check your connection and try again.'; return; }
+      if (visit !== this.visit) return; // back to the title meanwhile
+      if (!run && !local) { stay('Could not reach the server. Check your connection and try again.'); return; }
       let save: GameState | null;
       try { save = run ? pickSave(local, migrateSave(run.save), run.log, ci.mode, ci.twist) : withMode(local, ci.mode, ci.twist); }
-      catch (e) { $('#lerr', t).textContent = (e as Error).message; return; } // can't catch up here (#27)
+      catch (err) { stay((err as Error).message); return; } // can't catch up here (#27)
       if (save && save !== local) writeSave(save);
       if (save) this.start(save, { info: ci, me: m });
       else this.showKit(ci.seedText, m.slot, { info: ci, me: m });
     });
     // Keep the board fresh in place: one subscription, debounced refetches.
     let timer = 0;
-    const refresh = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(async () => {
-        if (!this.root.contains(t)) return;
-        try {
-          const [ps, evs, ds] = await Promise.all([b.players(code), b.events(code, 12), b.dayNotes(code).catch(() => [])]);
-          const board = t.querySelector('#lboard');
-          if (board) board.innerHTML = boardHtml(ci, ps, evs, uid, b, ds);
-        } catch { /* try again next time */ }
-      }, 1200);
+    const update = async () => {
+      try {
+        const [ps, evs, ds] = await Promise.all([b.players(code), b.events(code, 12), notes()]);
+        if (visit !== this.visit || leaving) return;
+        if (stage(ps) !== drawn) { void this.showLobby(code); return; }
+        redraw($('#lboard', t), boardHtml(ci, ps, evs, uid, b, ds));
+      } catch { /* try again next time */ }
     };
+    const refresh = () => { window.clearTimeout(timer); timer = window.setTimeout(update, 1200); };
     const sub = b.subscribe(code, refresh);
     window.addEventListener(VERIFIED_EVENT, refresh);
-    this.lobbyUnsub = () => { window.clearTimeout(timer); sub(); window.removeEventListener(VERIFIED_EVENT, refresh); };
+    // On the dot when it starts or ends (a timer can't be set further than 24 days ahead).
+    const next = started ? ci.endsAt : ci.startsAt;
+    const bell = closed ? 0 : window.setTimeout(refresh, Math.min(next - now, 2 ** 31 - 1));
+    this.lobbyUnsub = () => { window.clearTimeout(timer); window.clearTimeout(bell); sub(); window.removeEventListener(VERIFIED_EVENT, refresh); };
   }
 
   /**
@@ -1263,7 +1299,7 @@ export class Ui {
       const r = await shareCard(card, `hold-out-${s.name.replace(/\W+/g, '-').toLowerCase()}-${(g.survivedMinutes() / 1440).toFixed(1)}-days`);
       $('#sharemsg', end).textContent = r === 'downloaded' ? 'Saved the image to your downloads.' : r === 'shared' ? 'Shared.' : 'An image of your run to send to friends.';
     });
-    if (ss) ss.onChange = () => { const b = document.getElementById('end-board'); if (b) b.innerHTML = boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId, ss.backend, ss.days); paintCard(); };
+    if (ss) ss.onChange = () => { const b = document.getElementById('end-board'); if (b) redraw(b, boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId, ss.backend, ss.days)); paintCard(); };
     sound.update(g, false);
     $('#again', end).addEventListener('click', () => {
       sound.silence();

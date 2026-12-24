@@ -72,6 +72,48 @@ async function wildCheck(page, where) {
   else fail(where, `wild lobby tag: ${JSON.stringify(tag)}`);
 }
 
+/** A lobby left open offers the run when the challenge starts, keeps the day notes being read open, and doesn't come back once you've left it. */
+async function lobbyCheck(page, where) {
+  await page.goto(new URL('?local=1', base).href);
+  await page.click('#create');
+  await page.click('#cgo');
+  await page.fill('#pname', 'Ann');
+  await page.click('#join');
+  await page.waitForSelector('#play');
+  /** Changes the pretend server's one challenge (this browser's newest) behind the page's back. */
+  const server = (f) => page.evaluate((src) => {
+    const code = new URLSearchParams(location.search).get('c'), db = JSON.parse(localStorage.getItem('holdout.localdb'));
+    (0, eval)(src)(db.challenges[code], db.players[code], (db.events[code] ??= []));
+    localStorage.setItem('holdout.localdb', JSON.stringify(db));
+  }, `(${f})`);
+  await server((c) => { c.startsAt = Date.now() + 2500; c.endsAt = c.startsAt + 7 * 864e5; c.blind = false; });
+  await page.reload();
+  await page.waitForSelector('#home');
+  const early = !(await page.$('#play'));
+  const play = await until(page, () => document.querySelector('#play')?.textContent ?? null, null, 9000);
+  if (early && play === 'Fly in') pass('a lobby left open offers to fly in when the challenge starts'); else fail(where, `lobby at the start: early ${early}, then ${JSON.stringify(play)}`);
+
+  await server((c, ps, evs) => {
+    ps[0].status = 'medical'; ps[0].survivedMin = 900;
+    ps.push({ ...ps[0], userId: 'bob', name: 'Bob', slot: 1, status: 'in', survivedMin: 2000 }, { ...ps[0], userId: 'cat', name: 'Cat', slot: 2, status: 'in', survivedMin: 2100 });
+    for (const [userId, name] of [['bob', 'Bob'], ['cat', 'Cat']]) evs.push({ id: evs.length + 90, name, text: 'Day 1: a quiet day.', at: Date.now(), kind: 'day', userId });
+  });
+  await page.reload();
+  await page.click('details.watch summary');
+  await page.evaluate(() => window.dispatchEvent(new Event('holdout:verified'))); // the board is drawn again
+  await page.waitForTimeout(1700);
+  const open = await page.$$eval('details.watch', (ds) => ds.map((d) => d.open));
+  if (open.length === 2 && open[0] && !open[1]) pass('day notes being read stay open when the board is drawn again'); else fail(where, `day notes after a redraw: ${JSON.stringify(open)}`);
+  const left = await page.evaluate(async () => {
+    const ui = window.holdout;
+    void ui.showLobby(new URLSearchParams(location.search).get('c'));
+    ui.showKit('somewhere', 0); // moved on before the server answered
+    await new Promise((d) => setTimeout(d, 400));
+    return !!document.querySelector('.kit-card');
+  });
+  if (left) pass('a lobby that loads too late stays away'); else fail(where, 'a lobby you had left came back over the next screen');
+}
+
 async function tapChecks(page, vp, where, key, clientOf, tapAt) {
   /** Waits till the camera has stopped: 3 or more frames that move it under 0.3 px (a slow frame can't pass for a still one). */
   const settled = async () => {
@@ -335,7 +377,7 @@ try {
     const key = (k) => vp.hasTouch ? page.evaluate((x) => window.holdout.press(x), k) : page.keyboard.press(k === 'escape' ? 'Escape' : k);
 
     try {
-      if (where === 'laptop') await wildCheck(page, where);
+      if (where === 'laptop') { await wildCheck(page, where); await lobbyCheck(page, where); }
       await page.goto(new URL('?local=1', base).href);
       await page.click('#new');
       // Recommended kits: each style chip fills a full kit and shows how to play it; the first (#kpreset) is the all-rounder.
