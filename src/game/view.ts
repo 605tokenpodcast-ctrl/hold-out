@@ -50,3 +50,12 @@ export const rowsCovered = (heightPx: number) => Math.ceil((heightPx * UP) / TS)
  * camera. This is where room point y lands in the stretched room.
  */
 export const roomY = (y: number, wall: number) => (y < wall ? y * UP : y + wall * (UP - 1));
+
+/**
+ * How big a shelter's room is drawn (screen px per room unit): all of it, clear of `pads` CSS px of HUD above
+ * and below. A phone on its side has little or nothing between them: never under 90 CSS px tall, or the room
+ * shrinks to a speck and, shorter still, turns upside down.
+ */
+export function roomZoom(W: number, H: number, dpr: number, room: { w: number; tall: number }, pads: number): number {
+  return Math.min(W * 0.96 / room.w, Math.max(90 * dpr, H - pads * dpr) / (room.tall * VIEW_K), 6 * dpr);
+}

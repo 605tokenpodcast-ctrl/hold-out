@@ -16,7 +16,7 @@ import { whenGone } from './gone';
 import { bodyLook, bodyKey, bodyMotion, limpRate } from './body';
 import { FIRE_SIZE, fireKey, fireLook, fireTier, coalStep, type FireLook, type FireTier } from './fire-look';
 import { Breath, type Mouth } from './breathLayer';
-import { VIEW_K, UP, lift, stand, roomY } from './view';
+import { VIEW_K, UP, lift, stand, roomY, roomZoom } from './view';
 import { frostLevel, frostRings, roomAir, roomTone, warmth, wetPatches, dripping, thawing, roomHeat, puddle, dripGap, smokeHaze, type Heat } from './room-look';
 
 export { hasInterior } from './interior-kinds';
@@ -206,7 +206,7 @@ export class InteriorScene extends Phaser.Scene {
     const padTop = (cssW < 700 ? 150 : 150) * view.dpr, padBottom = (cssW < 700 ? 150 : 135) * view.dpr;
     // #85: the same tilted camera as the world (zoomed VIEW_K as much up and down).
     const tall = this.ry(L.h);
-    const z = Math.min(W * 0.96 / L.w, (H - padTop - padBottom) / (tall * VIEW_K), 6 * view.dpr);
+    const z = roomZoom(W, H, view.dpr, { w: L.w, tall }, (padTop + padBottom) / view.dpr);
     cam.setSize(W, H);
     cam.setZoom(z, z * VIEW_K);
     this.center = { x: L.w / 2, y: tall / 2 - ((padTop - padBottom) / 2) / (z * VIEW_K) };

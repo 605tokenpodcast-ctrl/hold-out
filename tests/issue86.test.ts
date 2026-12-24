@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { VIEW_K, UP, lift, stand, dragToWorld, fallScaleY, rowsCovered, roomY } from '../src/game/view';
+import { VIEW_K, UP, lift, stand, dragToWorld, fallScaleY, rowsCovered, roomY, roomZoom } from '../src/game/view';
 import { FOOT, drawOrder, frontDepth, backDepth, inFoot, treeDepth, type Wide } from '../src/game/depth';
 
 /** Issues #85/#86: one projection for the tilted view. */
@@ -42,6 +42,12 @@ describe('#86 the tilted view: one projection', () => {
     expect(40 * 1.12).toBeLessThanOrEqual(46);
     expect(rowsCovered(46)).toBe(4);
     expect(rowsCovered(16 * VIEW_K)).toBe(1);
+  });
+
+  it('a room fits between the HUD\'s corners, and on a phone held sideways never shrinks to a speck or flips over', () => {
+    const cabin = { w: 200, tall: 134 }, was = (W: number, H: number, dpr: number) => Math.min(W * 0.96 / cabin.w, (H - 300 * dpr) / (cabin.tall * VIEW_K), 6 * dpr);
+    for (const [w, h] of [[390, 844], [320, 568], [844, 390], [1024, 600], [1280, 720], [1920, 1080]]) for (const dpr of [1, 2]) expect(roomZoom(w * dpr, h * dpr, dpr, cabin, 300)).toBe(was(w * dpr, h * dpr, dpr));
+    for (const [w, h] of [[740, 290], [667, 331], [568, 232]]) expect(roomZoom(w, h, 1, cabin, 300) * cabin.tall * VIEW_K).toBeCloseTo(90);
   });
 
   it('a room: its wall stands at full height, its floor is left to the camera, with no seam', () => {
