@@ -127,6 +127,35 @@ describe('the calls of a page on its way out', () => {
   });
 });
 
+describe('a tab left open', () => {
+  it('rests while nobody is looking at it, and catches up when somebody does', async () => {
+    vi.stubGlobal('WebSocket', class { close() {} send() {} }); // live updates never come: the poll has to do
+    const heard: (() => void)[] = [];
+    const doc = { hidden: false, visibilityState: 'visible', addEventListener: (_e: string, f: () => void) => void heard.push(f), removeEventListener: (_e: string, f: () => void) => void heard.splice(heard.indexOf(f), 1) };
+    (globalThis as Record<string, unknown>).document = doc;
+    const { SupabaseBackend } = await import('../src/net/supabase');
+    let asked = 0;
+    const stop = new SupabaseBackend(URL_, 'key').subscribe('frost-raven', () => { asked++; });
+    const look = (yes: boolean) => { doc.hidden = !yes; for (const f of [...heard]) f(); };
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(asked).toBe(10); // twice a minute
+    look(false);
+    asked = 0;
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(asked).toBe(6); // now and then
+    await vi.advanceTimersByTimeAsync(60_000);
+    asked = 0;
+    look(true);
+    expect(asked).toBe(1); // at once
+    look(false); look(true);
+    expect(asked).toBe(1); // nothing was missed in between
+    stop();
+    expect(heard).toEqual([]);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(asked).toBe(1);
+  });
+});
+
 describe('joining', () => {
   it("says why when the server's rules refuse it", async () => {
     store.set(KEY, JSON.stringify(session('me', 3600)));

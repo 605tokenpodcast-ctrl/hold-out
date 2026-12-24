@@ -188,12 +188,19 @@ export class SupabaseBackend implements Backend {
   }
 
   subscribe(code: string, onChange: () => void): () => void {
+    // Nobody is looking at a hidden tab. It catches up as soon as somebody does, and until then only asks now and
+    // then (a run that has ended may still have to get through): a forgotten lobby used to fetch 50 KB twice a minute.
+    let missed = false, polls = 0;
+    const tell = (now: boolean) => { missed = !now; if (now) onChange(); };
+    const changed = () => tell(!document.hidden);
+    const seen = () => { if (missed && !document.hidden) tell(true); };
+    document.addEventListener('visibilitychange', seen);
     const ch = this.sb.channel(`challenge-${code}-${++this.channelSeq}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'players', filter: `challenge_code=eq.${code}` }, onChange)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'events', filter: `challenge_code=eq.${code}` }, onChange)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'players', filter: `challenge_code=eq.${code}` }, changed)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'events', filter: `challenge_code=eq.${code}` }, changed)
       .subscribe();
     // Realtime can be blocked by networks, so also poll gently.
-    const t = window.setInterval(onChange, 30000);
-    return () => { window.clearInterval(t); void this.sb.removeChannel(ch); };
+    const t = window.setInterval(() => tell(!document.hidden || ++polls % 20 === 0), 30000);
+    return () => { window.clearInterval(t); document.removeEventListener('visibilitychange', seen); void this.sb.removeChannel(ch); };
   }
 }
