@@ -26,7 +26,21 @@ const packer = new LogPacker();
 export function writeSave(s: GameState) {
   const { inputs, ...rest } = s;
   const stored: Stored = inputs ? { ...rest, inputsPacked: packer.pack(inputs) } : rest;
-  try { localStorage.setItem(keyFor(s.challenge), JSON.stringify(stored)); } catch { /* storage full or blocked */ }
+  const key = keyFor(s.challenge), text = JSON.stringify(stored);
+  try { localStorage.setItem(key, text); } catch { makeRoom(key, text); /* storage full or blocked */ }
+}
+/** The device is full: finished challenge runs go, the longest ago first (the server has them), until this one fits. */
+function makeRoom(key: string, text: string) {
+  try {
+    const recent = myChallenges().map((c) => keyFor(c.code));
+    const age = (k: string) => { const i = recent.indexOf(k); return i < 0 ? recent.length : i; };
+    const kept = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '').filter((k) => k.startsWith(`${PRACTICE}.`) && k !== key);
+    for (const k of kept.sort((a, b) => age(b) - age(a))) {
+      if (!(JSON.parse(localStorage.getItem(k) ?? '{}') as Stored).exit) continue;
+      localStorage.removeItem(k);
+      try { localStorage.setItem(key, text); return; } catch { /* still full */ }
+    }
+  } catch { /* storage blocked */ }
 }
 export function clearSave(challenge?: string) {
   try { localStorage.removeItem(keyFor(challenge)); } catch { /* blocked */ }
