@@ -400,14 +400,15 @@ async function play(v) {
   await page.evaluate(() => window.holdout.scene.toggleInside());
   say(await until(page, () => !window.holdout.scene.inside), 'and come out again');
   // Every shader is a stop of a frame or more: what has been drawn once in a run doesn't have its own made again. (They're numbered as they're made.)
+  // Other things may turn up meanwhile, a bird say, or what's made ahead of its time (ahead.ts), so it's the fewest of three more times that counts.
   const anew = await page.evaluate(() => {
     const ui = window.holdout, sc = ui.scene, me = ui.game.s, host = ui.phaser, R = sc.rides, end = R.stop; let made = 0; host.hold = true;
-    const draw = () => { host.step(performance.now()); made = Math.max(made, ...host.renderer.info.programs.map((p) => p.id)); }, twice = (go) => { draw(); go(); const n = made; go(); return made - n; };
+    const draw = () => { host.step(performance.now()); made = Math.max(made, ...host.renderer.info.programs.map((p) => p.id)); }, again = (go) => { draw(); go(); return Math.min(...[1, 2, 3].map(() => { const n = made; go(); return made - n; })); };
     const room = () => { sc.toggleInside(); draw(); sc.toggleInside(); draw(); };
     const visit = () => { R.start('boat'); R.stop = () => {}; R.people([{ x: me.x + 1, y: me.y, dx: 1, dy: 0, moving: false }], 0.03, 0); draw(); R.stop = end; R.stop(); draw(); };
-    try { return { room: twice(room), visit: twice(visit) }; } finally { R.stop = end; host.hold = false; }
+    try { return { room: again(room), visit: again(visit) }; } finally { R.stop = end; host.hold = false; }
   });
-  say(!anew.room && !anew.visit, 'a second time indoors and a second visit have no shader made anew', anew);
+  say(!anew.room && !anew.visit, 'going indoors again and another visit have no shader made anew', anew);
   await page.evaluate(() => { const g = window.holdout.game; g.s.structures = g.s.structures.filter((s) => s.id !== 9901); g.onStructures?.(); window.holdout.save(); });
 
   // #131: leaving a run mid-job: the job's end never lands on the run that's gone.
