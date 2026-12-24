@@ -135,7 +135,7 @@ export class Plants {
       const tree = isTree(o.type), wide = o.type === 'spruce' ? s * (0.8 + (((h >>> 25) & 15) / 15) * 0.38) : s, v = tree ? 0.72 + sp.tint * 0.5 : 0.9 + sp.tint * 0.2, warm = ((h >>> 17) & 15) / 15 - 0.5;
       this.q.setFromAxisAngle(this.up, sp.r);
       this.m.compose(this.p.set(sp.x, sp.y, sp.z), this.q, this.sc.set(wide, s, wide)).toArray(sp.m);
-      sp.c = o.type === 'spruce' ? [v * 0.86 * (1 + warm * 0.28), v * 0.8, v * 0.8 * (1 - warm * 0.22)] : o.type === 'mushroom' ? [v * 1.25, v * 1.15, v * 0.95] : [v, v, v]; // caps bright enough to pick out of the brown leaves
+      sp.c = o.type === 'spruce' ? [v * 0.86 * (1 + warm * 0.28), v * 0.8, v * 0.8 * (1 - warm * 0.22)] : o.type === 'mushroom' ? [v * 2.3, v * 1.75, v * 1.1] : [v, v, v]; // caps bright enough to pick out of the brown leaves
       // A patch, not one clump: two smaller ones by it, so it shows among the leaves and grass.
       if (o.type === 'mushroom') sp.also = [1, 2].map((i) => {
         const a = sp.r + i * 2.3, ax = sp.x + Math.sin(a) * 0.62, az = sp.z + Math.cos(a) * 0.62, k = s * (0.8 - i * 0.12);
