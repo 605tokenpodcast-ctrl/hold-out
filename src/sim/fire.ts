@@ -88,7 +88,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
     const src = carried ? 'carried' : byLake ? 'lake' : snow ? 'snow' : 'lake';
     const label = src === 'carried' ? 'Boil the lake water you carried' : src === 'lake' ? 'Boil lake water (2 L)' : 'Melt and boil snow (2 L)';
     out.push(g.act('boil', label + on, Math.round((src === 'snow' ? 40 : 25) * slow), 1.2, () => {
-      const n = src === 'carried' ? Math.min(2, g.count('lakewater')) : 2;
+      const n = Math.min(2, 6 - g.count('water'), src === 'carried' ? g.count('lakewater') : 2);
       if (src === 'carried') g.s.inv.lakewater -= n;
       g.gain('water', n); g.log(`+${n} L of clean water.`);
     }, (carried || byLake || snow) ? (g.count('water') >= 6 ? 'You can only carry 6 L' : coalsShort(Math.round((src === 'snow' ? 40 : 25) * slow))) : 'Fill your pot at the lake first'));
