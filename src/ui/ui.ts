@@ -12,7 +12,7 @@ import { dragToWorld } from '../game/view';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge, holdRun } from './save';
 import { introCards } from './intro';
 import { getBackend } from '../net';
-import { ChallengeInfo, PlayerRow, MAX_PLAYERS, type Backend, decideWinners, rank, practiceSeed, shownCode, lobbyClaim, pickSave, withMode, TWIST_INFO, type ChallengeMode, type Twist } from '../net/backend';
+import { ChallengeInfo, PlayerRow, MAX_PLAYERS, type Backend, serverClock, decideWinners, rank, practiceSeed, shownCode, lobbyClaim, pickSave, withMode, TWIST_INFO, type ChallengeMode, type Twist } from '../net/backend';
 import { albumHtml, paintAlbum } from './photos';
 import { sound } from './sound';
 import { drawEndCard, shareCard, type CardExtras } from './endcard';
@@ -392,7 +392,7 @@ export class Ui {
     const [events, days] = await Promise.all([b.events(code, 12).catch(() => []), notes()]);
     if (visit !== this.visit) return;
     if (me) rememberChallenge(code, ci.name);
-    const now = Date.now();
+    const now = serverClock.now();
     const started = now >= ci.startsAt, closed = now >= ci.endsAt;
     // Anyone in the challenge can confirm a winner the rules have already decided.
     const winners = decideWinners(players, now, ci.startsAt, ci.endsAt);
@@ -408,7 +408,7 @@ export class Ui {
     const over = players.length > 0 && players.every((p) => p.status !== 'in');
     /** What this page says besides the board: when it changes (it starts, it ends, someone wins), the page is drawn again. */
     const stage = (ps: PlayerRow[]) => {
-      const t0 = Date.now(), w = decideWinners(ps, t0, ci.startsAt, ci.endsAt);
+      const t0 = serverClock.now(), w = decideWinners(ps, t0, ci.startsAt, ci.endsAt);
       return JSON.stringify([t0 >= ci.startsAt, t0 >= ci.endsAt, w.length > 0 && w.every((p) => p.status === 'won'), ps.every((p) => p.status !== 'in'), ps.find((p) => p.userId === uid)?.status, ps.length >= MAX_PLAYERS]);
     };
     const drawn = stage(players);

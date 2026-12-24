@@ -1,7 +1,7 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import type { GameState } from '../sim/game';
 import { isTwist, type Input, type Twist } from '../sim/state';
-import { Backend, ChallengeInfo, ChallengeMode, EventKind, EventRow, PlayerRow, Report, RunLog, freeSlot, joinChunks, makeCode, challengeSeed, MAX_PLAYERS, serverSave, CHALLENGE_DAYS } from './backend';
+import { Backend, ChallengeInfo, ChallengeMode, EventKind, EventRow, PlayerRow, Report, RunLog, serverClock, freeSlot, joinChunks, makeCode, challengeSeed, MAX_PLAYERS, serverSave, CHALLENGE_DAYS } from './backend';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const toChallenge = (r: any): ChallengeInfo => ({
@@ -20,11 +20,8 @@ const PLAYER_COLS = 'user_id,display_name,slot,status,exit_reason,survived_min,w
 const PATIENCE_MS = 90_000;
 /** What is sent as the tab closes only arrives if it may outlive the page. Browsers allow that for 64 KB at once, all calls together. */
 const OUTLIVES = 30_000;
-const patient: typeof fetch = (url, init) => fetch(url, {
-  ...init,
-  signal: init?.signal ?? AbortSignal.timeout?.(PATIENCE_MS),
-  keepalive: typeof init?.body === 'string' && init.body.length < OUTLIVES && !String(url).includes('/auth/'), // a renewed sign-in needs the page there to keep it
-});
+/** A device's clock this far from the server's is wrong. Less may just be the time an answer took to get here. */
+const CLOCK_OFF = 60_000;
 
 export class SupabaseBackend implements Backend {
   readonly kind = 'supabase' as const;
@@ -34,7 +31,35 @@ export class SupabaseBackend implements Backend {
 
   constructor(url: string, key: string) {
     // Nobody signs in by link here, so a sign-in found in the address is somebody else's: taking it would replace the player's own.
-    this.sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }, global: { fetch: patient } });
+    this.sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }, global: { fetch: (to, init) => this.ask(to, init) } });
+  }
+
+  /** Every call to the server goes through here. */
+  private async ask(url: RequestInfo | URL, init?: RequestInit, renewed = false): Promise<Response> {
+    const signIn = String(url).includes('/auth/');
+    const res = await fetch(url, {
+      ...init,
+      signal: init?.signal ?? AbortSignal.timeout?.(PATIENCE_MS),
+      keepalive: typeof init?.body === 'string' && init.body.length < OUTLIVES && !signIn, // a renewed sign-in needs the page there to keep it
+    });
+    // Browsers may read the date on the database's answers, not on the sign-in's.
+    const off = Date.parse(res.headers.get('date') ?? '') - Date.now();
+    if (!Number.isNaN(off)) serverClock.ahead = Math.abs(off) > CLOCK_OFF ? off : 0;
+    if (signIn) {
+      // A sign-in is good for an hour. The library holds the server's time for its end against this device's clock: hours ahead,
+      // it renewed it for every call; hours behind, it went on showing one long over. Without that time it counts the hour itself.
+      const d = res.ok && await res.clone().json().catch(() => null);
+      if (!d?.expires_at) return res;
+      delete d.expires_at;
+      return new Response(JSON.stringify(d), res);
+    }
+    if (res.status !== 401 || renewed) return res;
+    // The server says the hour is up, and this device didn't know: its clock was put right since, say.
+    const s = (await this.sb.auth.refreshSession().catch(() => null))?.data.session;
+    if (!s) return res;
+    const headers = new Headers(init?.headers);
+    headers.set('Authorization', `Bearer ${s.access_token}`);
+    return this.ask(url, { ...init, headers }, true);
   }
 
   userId(): Promise<string> {
@@ -59,7 +84,9 @@ export class SupabaseBackend implements Backend {
     await this.userId();
     for (let i = 0; i < 5; i++) {
       const code = makeCode();
-      const row = { code, name, seed_text: challengeSeed(code), starts_at: new Date(startsAt).toISOString(), ends_at: new Date(startsAt + CHALLENGE_DAYS * 86400000).toISOString(), pace_limit: 0, blind, mode, twist: twist ?? 'none' };
+      if (await this.getChallenge(code)) continue; // taken; and the answer tells how far off this device's clock is, which the start was picked by
+      const from = startsAt + serverClock.ahead;
+      const row = { code, name, seed_text: challengeSeed(code), starts_at: new Date(from).toISOString(), ends_at: new Date(from + CHALLENGE_DAYS * 86400000).toISOString(), pace_limit: 0, blind, mode, twist: twist ?? 'none' };
       const { data, error } = await this.sb.from('challenges').insert(row).select().single();
       if (!error) return toChallenge(data);
       if (error.code !== '23505') throw new Error(error.message);

@@ -224,6 +224,12 @@ export function rank(players: PlayerRow[]): PlayerRow[] {
     (b.status === 'won' ? 1 : 0) - (a.status === 'won' ? 1 : 0) || b.survivedMin - a.survivedMin || a.weightLost - b.weightLost);
 }
 
+/**
+ * What time it is by the server's clock, which starts and ends every challenge. A device's own can be hours off,
+ * set ahead for some other game or never set right after a journey. `ahead`: how far the server's is ahead of it, in ms.
+ */
+export const serverClock = { ahead: 0, now: () => Date.now() + serverClock.ahead };
+
 /** Why runs still going at the end of the week were stopped. */
 export const DEADLINE_REASON = 'The challenge week ended. Everyone still out there was evacuated at the deadline.';
 

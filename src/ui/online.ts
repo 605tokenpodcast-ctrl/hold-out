@@ -1,4 +1,4 @@
-import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, DEADLINE_REASON, TWIST_INFO, decideWinners, isOut, rank, serverSave } from '../net/backend';
+import { Backend, ChallengeInfo, EventKind, EventRow, PlayerRow, DEADLINE_REASON, TWIST_INFO, serverClock, decideWinners, isOut, rank, serverSave } from '../net/backend';
 import type { GameState, Input } from '../sim/state';
 import { Game } from '../sim/game';
 import { dayOf } from '../sim/climate';
@@ -63,7 +63,7 @@ function watchHtml(players: PlayerRow[], days: EventRow[], anonymous: boolean): 
  * (like the show) until a winner is decided; everyone else sees the full standings.
  */
 export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: EventRow[], meId: string | null, backend?: Backend, days: EventRow[] = []): string {
-  const now = Date.now();
+  const now = serverClock.now();
   const winners = decideWinners(players, now, info.startsAt, info.endsAt);
   const winner = winners.length > 0;
   const phase = now < info.startsAt ? `Starts in ${fmtLeft(info.startsAt - now)}`
@@ -163,7 +163,7 @@ export class ChallengeSession {
   /** Real-time limits on how far the game clock may run. */
   applyLimits(): string | null {
     const g = this.game;
-    const now = Date.now();
+    const now = serverClock.now();
     if (this.refused) {
       g.maxMinute = g.s.minute;
       return 'Your run went on from another device, so this copy is out of date. Go back to the challenge page and press Continue your run to pick it up from there.';
@@ -197,7 +197,7 @@ export class ChallengeSession {
       survivedMin: g.survivedMinutes(),
       weightLost: Math.round((s.survivor.startWeight - s.survivor.weight) * 10) / 10, // as the server keeps it, so ties read the same
       fish: s.stats.fishCaught,
-      updatedAt: Date.now(),
+      updatedAt: serverClock.now(),
       uploading: !!s.exit && !this.landed,
     };
   }
@@ -228,7 +228,7 @@ export class ChallengeSession {
     this.lastSent = sig;
     // A note for anyone watching each time a day ends (gameplay #8).
     const j = this.game.s.journal.at(-1);
-    if (j && j.day > this.postedDay && !this.game.s.exit && now >= this.info.startsAt) {
+    if (j && j.day > this.postedDay && !this.game.s.exit && serverClock.now() >= this.info.startsAt) {
       this.postedDay = j.day;
       void this.post('day', `Day ${j.day}: ${j.text}`);
     }
@@ -332,7 +332,7 @@ export class ChallengeSession {
   checkWin() {
     const g = this.game;
     if (this.claiming || this.settled || this.refused) return; // a copy that is out of date settles nothing (#27)
-    const now = Date.now();
+    const now = serverClock.now();
     if (now < this.info.startsAt) return;
     const me = this.myRow();
     const w = decideWinners(this.players.map((p) => (p.userId === me.userId ? me : p)), now, this.info.startsAt, this.info.endsAt);
@@ -345,18 +345,18 @@ export class ChallengeSession {
     void (async () => {
       try {
         // A claim against stale numbers would settle nothing (issue #15): wait for a report that got through.
-        if (!g.s.exit && !(await this.report(true)) && Date.now() < this.info.endsAt) { this.claiming = false; return; }
+        if (!g.s.exit && !(await this.report(true)) && serverClock.now() < this.info.endsAt) { this.claiming = false; return; }
         const mine = await this.backend.claimWin(this.info.code);
         if (mine && !g.s.exit) g.leave('won', w.length > 1
           ? 'Nobody lasted longer than you. You share the win!'
           : 'Nobody lasted longer than you. You win the challenge!');
-        else if (!mine && !g.s.exit && Date.now() >= this.info.endsAt) g.leave('evac', DEADLINE_REASON);
+        else if (!mine && !g.s.exit && serverClock.now() >= this.info.endsAt) g.leave('evac', DEADLINE_REASON);
         // Only stop asking once the server has actually settled it; otherwise the next refresh tries again.
         const rows = await this.backend.players(this.info.code).catch(() => null);
         if (rows) this.players = rows;
         if (mine || rows?.some((p) => p.status === 'won')) this.settled = true;
         // With no possible winner, one claim after the deadline is all it takes (it only tidies up).
-        if (!w.length || (rows && Date.now() >= this.info.endsAt && !rows.some((p) => p.status === 'in'))) this.settled = true;
+        if (!w.length || (rows && serverClock.now() >= this.info.endsAt && !rows.some((p) => p.status === 'in'))) this.settled = true;
         this.onChange?.();
       } catch { /* try again on the next refresh */ }
       this.claiming = false;
