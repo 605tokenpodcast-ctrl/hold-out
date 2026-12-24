@@ -263,6 +263,9 @@ export function fillDefaults(s: GameState) {
   if (!s.iceUsed) { s.iceUsed = {}; for (const h of s.iceHoles) s.iceUsed[h] = s.minute; }
   g.spray ??= s.kit.includes('spray') ? 1 : 0; // #58 bear spray: one can
   s.trail ??= {};
+  // Before v30 a job that ran over midnight could leave you with less than none. A load isn't in the run's log, so this is
+  // only right because no run since can (tests/fuzz.test.ts): on rules that can, it would part a run from its replay.
+  for (const k in s.inv) if (!(s.inv[k] >= 0)) s.inv[k] = 0;
 }
 /** Salt-cure batches in the bag of salt. */
 export const SALT_CURES = 8;
