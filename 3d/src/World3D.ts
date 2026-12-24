@@ -148,7 +148,7 @@ export default class World3D implements World {
     this.you = new Person('you');
     this.you.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     this.rides = new RideShow((x, y) => this.floor(x, y)); this.high = new RideShow((x, y) => this.floor(x, y));
-    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xff9a45, 0, 16, 1.7); this.fires.push(l); this.scene.add(l); }
+    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffae68, 0, 16, 1.7); this.fires.push(l); this.scene.add(l); }
     this.mark = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthTest: false, fog: false, toneMapped: false }));
     this.mark.visible = false; this.mark.renderOrder = 30;
     this.ring = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0.6 }));
@@ -932,7 +932,7 @@ export default class World3D implements World {
     this.breathIn -= dt;
     if (gap !== null && this.breathIn <= 0 && !this.room && !this.stalk) {
       this.breathIn = gap * (0.85 + Math.random() * 0.3);
-      const b = breathLook(air), fx = -Math.sin(R.rotation.y), fz = -Math.cos(R.rotation.y), c = mix(0.93, 0.3, this.sky.dark);
+      const b = breathLook(air), fx = -Math.sin(R.rotation.y), fz = -Math.cos(R.rotation.y), c = mix(0.93, this.lamp.visible && this.lamp.intensity > 0 ? 0.26 : 0.07, this.sky.dark);
       for (let i = 0; i < 3; i++) this.puffs.add(this.me.x + fx * 0.2, this.me.y + 1.6, this.me.z + fz * 0.2, fx * (0.5 + Math.random() * 0.3) - breathDrift(windHere(g.climate.weather, this.exposure())) * 0.02, 0.12 + Math.random() * 0.1, fz * (0.5 + Math.random() * 0.3), b.life, 0.08, 0.3 + b.size * 0.035, b.alpha * 0.45, [c, c, c * 1.03], 0, PUFF.wisp);
     }
   }
