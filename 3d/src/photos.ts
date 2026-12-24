@@ -1,8 +1,9 @@
 /**
- * Photo textures from Poly Haven (free, CC0; see ../art/CREDITS.md), made ready by ../art/bake.py. They're
+ * Photo textures from Poly Haven (free, CC0; see ../art/CREDITS.md), made ready by the scripts in ../art. They're
  * fetched while the title screen is up. A picture that can't be had is painted in code instead (paint.ts).
  */
 import bark from './art/bark.webp';
+import bedrock from './art/bedrock.webp';
 import birch from './art/birch.webp';
 import bough from './art/bough.webp';
 import eaves from './art/eaves.webp';
@@ -14,7 +15,9 @@ import gravel from './art/gravel.webp';
 import ice from './art/ice.webp';
 import leaves from './art/leaves.webp';
 import litter from './art/litter.webp';
+import lumps from './art/lumps.webp';
 import moss from './art/moss.webp';
+import prints from './art/prints.webp';
 import range from './art/range.webp';
 import scans from './art/scans.webp';
 import sky_broken from './art/sky_broken.webp';
@@ -22,6 +25,7 @@ import sky_grey from './art/sky_grey.webp';
 import sky_heaps from './art/sky_heaps.webp';
 import sky_puffs from './art/sky_puffs.webp';
 import sky_wisps from './art/sky_wisps.webp';
+import smoke from './art/smoke.webp';
 import snow from './art/snow.webp';
 import stone from './art/stone.webp';
 import thatch from './art/thatch.webp';
@@ -36,7 +40,7 @@ import { loadModel, model } from './models';
 import { loadScans } from './scans';
 import { loadStars } from './night';
 
-const FILES = { bark, birch, bough, eaves, fabric, flame, gravel, ice, litter, moss, range, scans, sky_broken, sky_grey, sky_heaps, sky_puffs, sky_wisps, snow, stone, thatch, thatch_n, timber, timber_n, turf };
+const FILES = { bark, bedrock, birch, bough, eaves, fabric, flame, gravel, ice, litter, lumps, moss, prints, range, scans, sky_broken, sky_grey, sky_heaps, sky_puffs, sky_wisps, smoke, snow, stone, thatch, thatch_n, timber, timber_n, turf };
 /** Only for the plants drawn in code, when the Blender ones can't be had. */
 const SPARE = { fern, grass, leaves };
 export type Photo = keyof typeof FILES | keyof typeof SPARE;
@@ -57,7 +61,7 @@ async function fetchOne(name: Photo) {
 /** Starts fetching (once); settles when every picture and shape is in, has failed, or has taken too long. Never rejects. */
 export function loadPhotos(): Promise<void> {
   return all ??= Promise.race([
-    Promise.all([loadFigure(), loadModel('survivor'), loadModel('spruce'), Promise.all([loadModel('flora'), loadModel('wild')]).then(() => model('flora') && model('wild') ? undefined : Promise.all((Object.keys(SPARE) as Photo[]).map(fetchOne))), loadModel('rides'), loadModel('tools'), ...(Object.keys(FILES) as Photo[]).map(fetchOne), loadScans(), loadStars(), loadAir()]).then(() => undefined),
+    Promise.all([loadFigure(), loadModel('survivor'), loadModel('spruce'), Promise.all([loadModel('flora'), loadModel('wild')]).then(() => model('flora') && model('wild') ? undefined : Promise.all((Object.keys(SPARE) as Photo[]).map(fetchOne))), loadModel('rides'), loadModel('tools'), loadModel('rocks'), ...(Object.keys(FILES) as Photo[]).map(fetchOne), loadScans(), loadStars(), loadAir()]).then(() => undefined),
     new Promise<void>((r) => { setTimeout(r, PATIENCE); }),
   ]).then(() => { done = true; });
 }

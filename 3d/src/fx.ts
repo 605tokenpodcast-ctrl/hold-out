@@ -1,7 +1,8 @@
 /** Things made of air and light: flames, smoke, sparks, breath and spray, and the prints left in the snow. */
 import * as THREE from 'three';
+import { hash2 } from '../../src/sim/rng';
 import { S, U } from './kit';
-import type { Textures } from './paint';
+import { PRINT_DEEP, PRINT_LEVEL, PRINT_WIDE, PRINTS, type PrintCell, type Textures } from './paint';
 
 /** What a puff looks like: a plain soft dot, thin wisps (steam, breath), or a billow of smoke. The cells of `puff` in paint.ts. */
 export const PUFF = { soft: 0, wisp: 1, smoke: 2 } as const;
@@ -92,6 +93,112 @@ export class Puffs {
   dispose() { this.points.geometry.dispose(); (this.points.material as THREE.Material).dispose(); }
 }
 
+/**
+ * How `smoke` is laid out (../art/fire/smokefilm.py): ages side by side, each so many points across; age n is `first * e^(n * step)` seconds. How tall it is in
+ * seconds: the fire's smoke goes up 2.9 times as fast as the film's did. Its curls grow as it rises, so older smoke takes the last age, slower and slower (`slow` times half as fast).
+ */
+const SMOKE = { ages: 8, across: 64, first: 0.05, step: 0.446, secs: 32 / 2.9, slow: 3 } as const;
+/**
+ * Somewhere smoke comes from. `thick`: 0..1; `wide`: beside a camp fire's; `last`: seconds before it's thinned to nothing; `fire`: how strongly
+ * flames below it light it, 0..1; `fresh`: just lit, so there's no column standing over it yet.
+ */
+export interface Vent { id: number; at: THREE.Vector3; thick: number; wide: number; last: number; fire: number; fresh?: boolean }
+/** The bits of air one column is drawn through, and how many columns there can be. */
+const BITS = 34, COLUMNS = 3;
+class Trail {
+  p = new Float32Array(BITS * 3); born = new Float64Array(BITS).fill(-1e9); k = new Float32Array(BITS);
+  /** The newest bit; when the next leaves; when the first did; and whether it still smokes. */
+  head = 0; next = 0; from = 0; seen = true;
+  constructor(public v: Vent) {}
+}
+/**
+ * The smoke over fires and chimneys. Each column is one ribbon through the bits of air that left the fire one after another, so it leans, winds
+ * and shears as the wind carries them apart, and never comes to pieces. What's on it is a film of smoke worked out from the air's own motion
+ * (../art/fire/): each bit keeps its place in it and grows older there. Its light is worked out as it's drawn: day falls on all of it, the
+ * fire's glow only on the lowest few metres, and above them at night it's as dark as the sky.
+ */
+export class Smoke {
+  readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private trails = new Map<number, Trail>(); private t = 0;
+  private pos = new THREE.BufferAttribute(new Float32Array(COLUMNS * (BITS + 1) * 6), 3); private data = new THREE.BufferAttribute(new Float32Array(COLUMNS * (BITS + 1) * 8), 4); private look = new THREE.BufferAttribute(new Float32Array(COLUMNS * (BITS + 1) * 6), 3);
+  private u = { fogC: { value: new THREE.Color() }, fogR: { value: new THREE.Vector2() }, lit: { value: new THREE.Vector3(1, 1, 1) }, dim: { value: new THREE.Vector3(1, 1, 1) } };
+  constructor(film: THREE.Texture, private fog: { near: number; far: number; color: THREE.Color }) {
+    const g = new THREE.BufferGeometry(), idx: number[] = [];
+    for (const a of [this.pos, this.data, this.look]) a.setUsage(THREE.DynamicDrawUsage);
+    for (let c = 0; c < COLUMNS; c++) for (let i = 0; i < BITS; i++) { const a = (c * (BITS + 1) + i) * 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+    g.setAttribute('position', this.pos); g.setAttribute('data', this.data); g.setAttribute('look', this.look); g.setIndex(idx);
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, uniforms: { film: { value: film }, ...this.u },
+      // data: which side of the ribbon times how wide it is there, how wide, its place in the film (rounds of its slowest), and how old. look: how thick, how much firelight, and which side the sun's on.
+      vertexShader: `attribute vec4 data; attribute vec3 look; varying vec4 d; varying vec3 l; varying float z;
+        void main() { vec4 v = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * v; d = data; l = look; z = -v.z; }`,
+      fragmentShader: `uniform sampler2D film; uniform vec3 fogC, lit, dim; uniform vec2 fogR; varying vec4 d; varying vec3 l; varying float z;
+        float at(float n, float u, vec2 ux, vec2 uy) { float fast = exp2(clamp(${SMOKE.ages - 1 + SMOKE.slow}.0 - n, 0.0, ${SMOKE.slow}.0)); return textureGrad(film, vec2((min(n, ${SMOKE.ages - 1}.0) + 0.5 + u * 0.484) / ${SMOKE.ages}.0, d.z * fast + 0.37 * n), ux * vec2(1.0, fast), uy * vec2(1.0, fast)).r; }
+        void main() {
+          float u = clamp(d.x / d.y, -1.0, 1.0), n = log(max(d.w, 0.01) / ${SMOKE.first}) / ${SMOKE.step}; n = clamp(min(n, ${SMOKE.ages - 1}.0 + (n - ${SMOKE.ages - 1}.0) * 0.6), 0.0, ${(SMOKE.ages - 1 + SMOKE.slow - 0.001).toFixed(3)}); float i = floor(n);
+          vec2 ux = vec2(dFdx(u) * ${(0.484 / SMOKE.ages).toFixed(4)}, dFdx(d.z)), uy = vec2(dFdy(u) * ${(0.484 / SMOKE.ages).toFixed(4)}, dFdy(d.z));
+          float s = mix(at(i, u, ux, uy), at(i + 1.0, u, ux, uy), n - i); s *= s * l.x * (1.0 - u * u * u * u);
+          float a = (1.0 - exp(-s)) * smoothstep(0.4, 2.0, z); if (a < 0.004) discard;
+          // Thin smoke is bluish, thick smoke whiter; near the flames both are the colour of the fire.
+          vec3 c = mix(dim, lit, 0.5 + 0.5 * l.z * u) * mix(vec3(0.90, 0.97, 1.05), vec3(1.0), min(s, 1.0)) + vec3(0.95, 0.44, 0.15) * l.y;
+          gl_FragColor = vec4(mix(min(c, vec3(1.0)), fogC, smoothstep(fogR.x, fogR.y, z)), a);
+        }`,
+    }));
+    this.mesh.frustumCulled = false; this.mesh.renderOrder = 12;
+  }
+  /** Moves every bit of a column on by `dt` seconds. `wind`: m/s toward the west. */
+  private step(q: Trail, dt: number, wind: number) {
+    const T = this.t, at = q.v.at;
+    for (; q.next <= T; q.next += 0.5) { q.head = (q.head + 1) % BITS; q.born[q.head] = q.next; q.k[q.head] = q.seen ? q.v.thick * Math.min(1, (q.next - q.from) / 1.5) : 0; q.p.set([at.x, at.y, at.z], q.head * 3); }
+    for (let i = 0; i < BITS; i++) {
+      const age = T - q.born[i]; if (age > 20) continue;
+      // Warm air slows as it draws in cold. The wind takes hold of it within a second or so, harder above the ground; and all of it winds from side to side.
+      const o = i * 3, h = q.p[o + 1] - at.y, w = Math.min(1, age * 0.8), sway = 0.34 * Math.min(1, age / 2.5);
+      q.p[o] += dt * (-wind * w * (0.55 + 0.45 * Math.min(1, h / 8)) + sway * (Math.sin(h * 0.42 - T * 0.55) + 0.6 * Math.sin(h * 0.95 - T * 1.15 + 2)));
+      q.p[o + 1] += dt * 2.05 * q.v.wide ** 0.35 * (age + 0.3) ** -0.25;
+      q.p[o + 2] += dt * sway * (Math.cos(h * 0.37 - T * 0.47 + 1) + 0.5 * Math.sin(h * 1.1 - T * 0.9));
+    }
+  }
+  /** `wind`: m/s toward the west. `light`: the smoke's colours where the sun falls on it and where it doesn't, how much of its light comes straight from the sun, which way that is, and how dark it is out. */
+  update(dt: number, wind: number, vents: Vent[], cam: THREE.Vector3, light: { lit: THREE.Vector3; dim: THREE.Vector3; sun: number; to: THREE.Vector3; dark: number }) {
+    this.t += dt; for (const q of this.trails.values()) q.seen = false;
+    for (const v of vents) {
+      let q = this.trails.get(v.id);
+      if (!q) {
+        if (this.trails.size >= COLUMNS) continue;
+        this.trails.set(v.id, q = new Trail(v)); const now = this.t; q.next = q.from = now;
+        // One that was burning before you came has its column up already.
+        if (!v.fresh) { this.t = q.next = q.from = now - v.last - 2; for (; this.t < now - 0.05; this.step(q, 0.1, wind)) this.t += 0.1; this.t = now; }
+      }
+      q.v = v; q.seen = true;
+    }
+    let n = 0; const P = this.pos.array as Float32Array, D = this.data.array as Float32Array, L = this.look.array as Float32Array;
+    for (const [id, q] of this.trails) {
+      this.step(q, dt, wind);
+      const { at, wide, last, fire, thick } = q.v, base = n * (BITS + 1), round = SMOKE.secs * 2 ** SMOKE.slow, loop = Math.floor(this.t / round) * round, born = (j: number) => j ? q.born[(q.head - j + 1 + BITS) % BITS] : this.t, spot = (j: number) => (q.head - j + 1 + BITS) % BITS * 3; let alive = q.seen;
+      const x = (j: number, k: number) => j ? q.p[spot(j) + k] : at.getComponent(k);
+      for (let j = 0; j <= BITS; j++) {
+        const i = base + j, age = this.t - born(j), a = Math.max(0, j - 1);
+        // Past the end of the column every bit lies on the last one, so there's nothing there to draw.
+        if (age > last) { for (let o = i * 2; o < i * 2 + 2; o++) { P.copyWithin(o * 3, o * 3 - 6, o * 3 - 3); D.copyWithin(o * 4, o * 4 - 8, o * 4 - 4); L[o * 3] = 0; } continue; }
+        const b = j < BITS && this.t - born(j + 1) <= last ? j + 1 : j, px = x(j, 0), py = x(j, 1), pz = x(j, 2), h = Math.max(0, py - at.y);
+        // Square to both the way it goes and the way you look at it.
+        const tx = x(a, 0) - x(b, 0), ty = x(a, 1) - x(b, 1) + 1e-4, tz = x(a, 2) - x(b, 2), vx = cam.x - px, vy = cam.y - py, vz = cam.z - pz;
+        let sx = ty * vz - tz * vy, sy = tz * vx - tx * vz, sz = tx * vy - ty * vx; const l = Math.hypot(sx, sy, sz) || 1; sx /= l; sy /= l; sz /= l;
+        const r = wide * (0.22 + 0.52 * age ** 0.68), long = Math.hypot(tx, ty, tz) / Math.max(0.05, born(a) - born(b)), gone = Math.min(1, Math.max(0, (last - age) / (last * 0.55)));
+        const k = (j ? q.k[spot(j) / 3] : q.seen ? thick : 0) * Math.min(1, age / 0.35) * gone * gone * (3 - 2 * gone) * 2.5 * (0.5 * wide / Math.max(r, 0.5 * wide)) ** 0.7 / Math.max(0.6, long / 1.6) ** 0.5; if (k > 0 && j) alive = true;
+        const glow = fire * light.dark * 0.8 / (1 + (h * h + (px - at.x) ** 2 + (pz - at.z) ** 2) * 1.6), side = light.sun * (sx * light.to.x + sy * light.to.y + sz * light.to.z);
+        for (const e of [-1, 1]) { const o = i * 2 + (e + 1) / 2; P[o * 3] = px + sx * r * e; P[o * 3 + 1] = py + sy * r * e; P[o * 3 + 2] = pz + sz * r * e; D[o * 4] = r * e; D[o * 4 + 1] = r; D[o * 4 + 2] = (born(j) - loop) / round; D[o * 4 + 3] = age; L[o * 3] = k; L[o * 3 + 1] = glow; L[o * 3 + 2] = side; }
+      }
+      if (alive) n++; else this.trails.delete(id);
+    }
+    this.mesh.visible = n > 0; if (!n) return;
+    this.mesh.geometry.setDrawRange(0, n * BITS * 6); this.pos.needsUpdate = this.data.needsUpdate = this.look.needsUpdate = true;
+    this.u.fogC.value.copy(this.fog.color).convertLinearToSRGB(); this.u.fogR.value.set(this.fog.near, this.fog.far); this.u.lit.value.copy(light.lit); this.u.dim.value.copy(light.dim);
+  }
+  dispose() { this.mesh.geometry.dispose(); this.mesh.material.dispose(); }
+}
+
 /** Light that also covers some of what's behind it. Only adding its light turns a flame to plain white in front of snow or a bright sky. */
 const GLOWING = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const;
 const flameGeo = new THREE.PlaneGeometry(1, 1, 1, 6).translate(0, 0.5, 0);
@@ -104,7 +211,7 @@ const FILM = { across: 8, down: 6, rate: 24 } as const;
  */
 export class Flame {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
-  constructor(seed: number, private film: THREE.Texture | null = null) {
+  constructor(seed: number, film: THREE.Texture | null = null) {
     this.mesh = new THREE.Mesh(flameGeo, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, ...GLOWING,
       uniforms: { uTime: U.time, uWind: U.wind, size: { value: new THREE.Vector2(1, 1) }, seed: { value: seed % 97 }, k: { value: 1 }, film: { value: film } },
@@ -148,48 +255,125 @@ export class Flame {
   dispose() { this.mesh.material.dispose(); this.mesh.removeFromParent(); }
 }
 
-export type PrintKind = keyof Textures['prints'];
-/** Marks pressed into the ground: they darken what's under them, so they sit in any light, and the wall of each that faces the sun or moon catches it. */
+export type PrintKind = keyof typeof PRINTS;
+/** The light on a print's place, and how it falls into it: worked out once a corner, and looked up in the two pictures of the prints' heights (paint.ts). */
+const PRINT_VERT = `
+  #include <common>
+  #include <lights_pars_begin>
+  #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+    struct DirectionalLightShadow { float shadowIntensity; float shadowBias; float shadowNormalBias; float shadowRadius; vec2 shadowMapSize; };
+    uniform DirectionalLightShadow directionalLightShadows[ NUM_DIR_LIGHT_SHADOWS ];
+    uniform sampler2DShadow directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];
+    uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];
+  #endif
+  attribute vec4 cell, how; uniform float expo;
+  varying vec2 u; varying float bare; varying vec3 c, eye, beam, shade, q; varying vec4 side, k;
+  vec3 most, rest, way; float top;
+  void take( vec3 light, vec3 dir, vec3 n ) { light *= max( dot( n, dir ), 0.0 ); float t = max( light.r, light.b ); if ( t > top ) { rest += most; most = light; way = dir; top = t; } else rest += light; }
+  void main() {
+    // The print's own right, heel and up, and its middle, as the camera has them.
+    vec3 r = normalize( mat3( viewMatrix ) * instanceMatrix[ 0 ].xyz ) * sign( cell.z ), d = normalize( mat3( viewMatrix ) * instanceMatrix[ 2 ].xyz ), n = normalize( mat3( viewMatrix ) * instanceMatrix[ 1 ].xyz ), mid = ( viewMatrix * instanceMatrix[ 3 ] ).xyz;
+    vec4 world = instanceMatrix * vec4( position, 1.0 ), at = viewMatrix * world;
+    float open = 1.0;
+    #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+      if ( directionalLightShadows[ 0 ].shadowIntensity > 0.0 ) {
+        vec3 s = ( directionalShadowMatrix[ 0 ] * vec4( world.xyz + normalize( instanceMatrix[ 1 ].xyz ) * directionalLightShadows[ 0 ].shadowNormalBias, 1.0 ) ).xyz;
+        if ( all( greaterThan( s, vec3( 0.0 ) ) ) && all( lessThan( s, vec3( 1.0 ) ) ) ) open = texture( directionalShadowMap[ 0 ], vec3( s.xy, s.z + directionalLightShadows[ 0 ].shadowBias ) );
+      }
+    #endif
+    // The strongest light throws the shadows (the sun, a fire, the headlamp); all the others are taken to come from everywhere, like the sky's.
+    most = vec3( 0.0 ); rest = ambientLightColor; way = n; top = 0.0; float soft = 0.08; // and how soft their edges are: a flame is wide
+    #if NUM_HEMI_LIGHTS > 0
+      rest += getHemisphereLightIrradiance( hemisphereLights[ 0 ], n );
+    #endif
+    #if NUM_DIR_LIGHTS > 0
+      take( directionalLights[ 0 ].color * open, directionalLights[ 0 ].direction, n );
+    #endif
+    #if NUM_POINT_LIGHTS > 0 || NUM_SPOT_LIGHTS > 0
+      IncidentLight b;
+    #endif
+    #if NUM_POINT_LIGHTS > 0
+      for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) { getPointLightInfo( pointLights[ i ], mid, b ); float t = top; take( b.color, b.direction, n ); if ( top > t ) soft = 0.2; }
+    #endif
+    #if NUM_SPOT_LIGHTS > 0
+      for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) { getSpotLightInfo( spotLights[ i ], mid, b ); take( b.color, b.direction, n ); }
+    #endif
+    vec3 all3 = max( most + rest, vec3( 1e-4 ) ), l = vec3( dot( way, r ), dot( way, d ), max( dot( way, n ), 0.05 ) );
+    beam = l / l.z; shade = rest / all3; q = 0.317 * pow( all3 * how.z * expo * RECIPROCAL_PI, vec3( -0.84 ) );
+    // Which of the four skylines the light comes over, and how high it stands there, on the pictures' scale.
+    vec2 s = l.xy * l.xy / max( dot( l.xy, l.xy ), 1e-6 ); side = vec4( step( 0.0, l.x ) * s.x, step( l.x, 0.0 ) * s.x, step( l.y, 0.0 ) * s.y, step( 0.0, l.y ) * s.y );
+    float t = l.z / max( length( l.xy ), 1e-4 ) / how.x;
+    k = vec4( how.x, how.y * smoothstep( 34.0, 14.0, -at.z ), t / ( 1.0 + t ), soft );
+    eye = vec3( dot( -at.xyz, r ), dot( -at.xyz, d ), dot( -at.xyz, n ) );
+    u = cell.xy + vec2( uv.x, 1.0 - uv.y ) * cell.zw; c = instanceColor; bare = how.w; gl_Position = projectionMatrix * at;
+  }`;
+const PRINT_FRAG = `
+  uniform sampler2D lie, hide; uniform float fine;
+  varying vec2 u; varying float bare; varying vec3 c, eye, beam, shade, q; varying vec4 side, k;
+  #define HIGH( p ) ( textureLod( lie, p, lod ).b * ${(255 / PRINT_LEVEL).toFixed(4)} - 1.0 )
+  void main() {
+    vec4 a, h;
+    if ( fine > 0.5 ) {
+      // Looking down into it: follow the line of sight to where it meets the snow, so the near wall hides the floor and the far wall stands up. Not quite as far as it
+      // would from low down, where a real print is all but lost: these have to be found and followed.
+      vec2 px = dFdx( u ) * ${PRINT_WIDE}.0, py = dFdy( u ) * ${PRINT_WIDE}.0, p = u; float lod = max( 0.0, 0.25 * log2( max( dot( px, px ) * dot( py, py ), 1e-6 ) ) - 0.3 );
+      if ( dot( eye, eye ) < 256.0 && HIGH( u ) < -0.02 ) {
+        float slant = length( eye.xy ) / max( eye.z, 0.02 ); vec2 run = -eye.xy / max( eye.z, 0.02 ) * min( 1.0, 0.9 / max( slant, 1e-3 ) ) * k.x * ${(PRINT_DEEP / PRINT_WIDE).toFixed(6)}; float dt = min( 0.1, 0.028 / max( length( run ), 1e-4 ) ), t = 0.0;
+        for ( int i = 0; i < 10; i ++ ) { t += dt; if ( HIGH( u + run * t ) > -t ) break; }
+        for ( int i = 0; i < 6; i ++ ) { dt *= 0.5; t += HIGH( u + run * t ) > -t ? -dt : dt; }
+        p = u + run * t;
+      }
+      a = textureLod( lie, p, lod ); h = textureLod( hide, p, lod + 0.7 );
+    } else { a = texture2D( lie, u ); h = texture2D( hide, u ); }
+    vec2 n = a.rg * 2.0 - 1.0039; float deep = a.b * ${(255 / PRINT_LEVEL).toFixed(4)} - 1.0;
+    n *= k.x / sqrt( max( 1.0 - dot( n, n ), 0.004 ) );                                    // the slope there, at this print's depth
+    vec4 t = h / ( 1.004 - h ) * k.x; float sky = dot( 1.0 / ( 1.0 + t * t ), vec4( 0.25 ) );  // how much of the sky it sees
+    float edge = dot( h, side ), sun = clamp( dot( vec3( n, 1.0 ), beam ) * inversesqrt( 1.0 + dot( n, n ) ), 0.0, 2.6 ) * smoothstep( edge - k.w, edge + k.w, k.z );
+    // Snow throws the light about inside, a little bluer the deeper it went.
+    vec3 lit = shade * ( sky / ( 1.0 - 0.3 * ( 1.0 - sky ) ) ) + ( 1.0 - shade ) * ( sun + 0.18 * ( 1.0 - sky ) );
+    lit *= 1.0 + ( fine > 0.5 ? vec3( 0.84, 0.71, 0.46 ) : vec3( 0.90, 0.77, 0.50 ) ) * clamp( deep, -0.85, 0.0 ) * ( 1.0 - 0.65 * bare );  // seen flat, on slow devices, its floor has to say how deep it is
+    lit += ( fine > 0.5 ? vec3( 0.12, 0.16, 0.24 ) : vec3( 0.20, 0.25, 0.34 ) ) * max( 1.0 - lit, 0.0 );            // but never black: light soaks through the snow round it, blue by the time it comes out
+    lit = ( 1.0 + q ) / ( 1.0 + q * pow( max( lit, 0.02 ), vec3( -0.84 ) ) );                // as the film shows it (tone.ts), against the snow round it
+    gl_FragColor = vec4( mix( vec3( 1.0 ), c, k.y * smoothstep( 0.04, 0.25 + 0.65 * bare, abs( deep ) ) ) * mix( vec3( 1.0 ), lit, k.y ) * 0.5, 1.0 );
+  }`;
+/** Prints on the ground, all in one draw: what's there is made darker or lighter by how the light falls into them. */
 export class Marks {
   readonly group = new THREE.Group();
-  private sets = new Map<PrintKind, THREE.InstancedMesh>();
+  private mesh: THREE.InstancedMesh; private cell: THREE.InstancedBufferAttribute; private how: THREE.InstancedBufferAttribute;
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private q2 = new THREE.Quaternion(); private up = new THREE.Vector3(0, 1, 0); private n = new THREE.Vector3(); private p = new THREE.Vector3(); private s = new THREE.Vector3(); private c = new THREE.Color();
 
-  constructor(tex: Textures, private height: (x: number, y: number) => number, max = 700) {
-    const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-    for (const k of Object.keys(tex.prints) as PrintKind[]) {
-      const mat = new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-        blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor, // twice the colour drawn times what's there: under half darkens, over half lightens
-        uniforms: { map: { value: tex.prints[k] }, sun: U.sun, light: U.sunCol },
-        vertexShader: 'varying vec2 u; varying vec3 c; varying float z; varying vec4 ax; void main() { u = uv; c = instanceColor; mat3 m = mat3(instanceMatrix); ax = vec4(normalize(m[0]).xz, -normalize(m[2]).xz); vec4 v = modelViewMatrix * instanceMatrix * vec4(position, 1.0); z = -v.z; gl_Position = projectionMatrix * v; }',
-        fragmentShader: `uniform sampler2D map; uniform vec3 sun, light; varying vec2 u; varying vec3 c; varying float z; varying vec4 ax;
-          void main() {
-            float a = texture2D(map, u).a, near = smoothstep(34.0, 14.0, z);
-            vec2 rise = vec2(texture2D(map, u + vec2(0.04, 0.0)).a - texture2D(map, u - vec2(0.04, 0.0)).a, texture2D(map, u + vec2(0.0, 0.04)).a - texture2D(map, u - vec2(0.0, 0.04)).a);
-            float wall = dot(ax.xy * rise.x + ax.zw * rise.y, normalize(sun.xz + 1e-5)) * min(1.0, 1.3 * max(light.r, light.b)) * (1.0 - c.r);
-            gl_FragColor = vec4(mix(vec3(1.0), c, a * near) * clamp(1.0 + wall * near, 0.5, 1.6) * 0.5, 1.0);
-          }`,
-      });
-      const m = new THREE.InstancedMesh(geo, mat, max);
-      m.setColorAt(0, this.c); m.count = 0; m.frustumCulled = false; m.renderOrder = 1;
-      this.sets.set(k, m); this.group.add(m);
-    }
+  constructor(tex: Textures, private height: (x: number, y: number) => number, max = 1500) {
+    const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), attr = () => new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4), expo = { value: 1 };
+    geo.setAttribute('cell', this.cell = attr()); geo.setAttribute('how', this.how = attr());
+    const mat = new THREE.ShaderMaterial({
+      lights: true, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor, // twice the colour drawn times what's there: under half darkens, over half lightens
+      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), lie: { value: tex.prints.lie }, hide: { value: tex.prints.hide }, fine: U.shine, expo }, vertexShader: PRINT_VERT, fragmentShader: PRINT_FRAG,
+    });
+    const m = this.mesh = new THREE.InstancedMesh(geo, mat, max);
+    m.setColorAt(0, this.c); m.count = 0; m.frustumCulled = false; m.renderOrder = 1;
+    m.onBeforeRender = (r) => { expo.value = r.toneMappingExposure % 16; };
+    this.group.add(m);
   }
-  clear() { for (const m of this.sets.values()) m.count = 0; }
-  /** A print at (x, y) tiles, `ang` the way it points (0 = east, clockwise over the map), `len` metres long, `dark` 0..1. */
-  add(kind: PrintKind, x: number, y: number, ang: number, len: number, dark: number, snow: boolean) {
-    const m = this.sets.get(kind)!;
-    if (m.count >= m.instanceMatrix.count) return;
-    const h = this.height(x, y), e = 0.12;
+  clear() { this.mesh.count = 0; }
+  /** A print at (x, y) tiles, `ang` the way it points (0 = east, clockwise over the map), `len` metres long, `dark` 0..1 how fresh; `left`: a left foot's. */
+  add(kind: PrintKind, x: number, y: number, ang: number, len: number, dark: number, snow: boolean, left = false) {
+    const m = this.mesh, i = m.count;
+    if (i >= m.instanceMatrix.count) return;
+    // No two steps are quite alike: another boot, a little turned, and in deep snow a hole with its walls fallen in.
+    const h = this.height(x, y), e = 0.12, odd = hash2(Math.round(x * 16), Math.round(y * 16)) / 4294967296, deep = snow ? U.snow.value : 0;
+    if (kind === 'boot') { ang += left ? -0.1 : 0.1; kind = odd * 1.6 < deep - 0.35 ? 'wade' : odd % 0.02 < 0.01 ? 'boot' : 'boot2'; } // toes out a little
+    const { at: [u, v, w, t], long, deep: goes, tell = 0 }: PrintCell = PRINTS[kind], dot = len / long, W = PRINT_WIDE;
     this.n.set((this.height(x - e, y) - this.height(x + e, y)) / (2 * e * S), 1, (this.height(x, y - e) - this.height(x, y + e)) / (2 * e * S)).normalize();
     // The picture's top (−z once laid flat) points along the track.
-    this.q.setFromUnitVectors(this.up, this.n).multiply(this.q2.setFromAxisAngle(this.up, -ang - Math.PI / 2));
-    this.m.compose(this.p.set(x * S, h + 0.012, y * S), this.q, this.s.set(len, 1, len));
-    m.setMatrixAt(m.count, this.m);
-    m.setColorAt(m.count, snow ? this.c.setRGB(1 - dark * 0.62, 1 - dark * 0.5, 1 - dark * 0.33) : this.c.setRGB(1 - dark * 0.6, 1 - dark * 0.62, 1 - dark * 0.65));
+    this.q.setFromUnitVectors(this.up, this.n).multiply(this.q2.setFromAxisAngle(this.up, -ang - Math.PI / 2 + (odd - 0.5) * 0.16));
+    this.m.compose(this.p.set(x * S, h + 0.012, y * S), this.q, this.s.set(w * dot, 1, t * dot));
+    m.setMatrixAt(i, this.m);
+    this.cell.setXYZW(i, (left ? u + w : u) / W, v / W, (left ? -w : w) / W, t / W);
+    this.how.setXYZW(i, goes * long / PRINT_DEEP * (kind === 'scat' ? 1 : (snow ? 0.4 + 0.6 * deep : 0.2) * (0.4 + 0.75 * dark)), Math.min(1, dark * 2.2), snow ? 0.8 : 0.12, snow || kind === 'scat' ? 0 : 1 - 2.4 * tell);
+    m.setColorAt(i, snow ? this.c.setRGB(1 - tell, 1 - tell * 0.8, 1 - tell * 0.45) : kind === 'scat' ? this.c.setRGB(1 - dark * 0.68, 1 - dark * 0.74, 1 - dark * 0.8) : this.c.setRGB(1 - dark * 0.48 - tell * 0.6, 1 - dark * 0.52 - tell * 0.6, 1 - dark * 0.6 - tell * 0.6)); // trodden wet, darkest where the foot went deepest
     m.count++;
   }
-  done() { for (const m of this.sets.values()) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; } }
-  dispose() { for (const m of this.sets.values()) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); m.dispose(); } }
+  done() { const m = this.mesh; m.visible = m.count > 0; for (const a of [m.instanceMatrix, m.instanceColor!, this.cell, this.how]) { a.clearUpdateRanges(); a.addUpdateRange(0, m.count * a.itemSize); a.needsUpdate = true; } }
+  dispose() { this.mesh.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); this.mesh.dispose(); }
 }

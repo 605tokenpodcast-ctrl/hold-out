@@ -75,7 +75,7 @@ describe('the animals', () => {
 describe('the scans', () => {
   it('unpack whole, with every corner on the picture', () => {
     const all = unpackScans(file('scans.bin'));
-    for (const name of ['log', 'pole', 'stump', 'stump2', 'branch1', 'branch2', 'branch3', 'bark1', 'bark2', 'pot', 'bowl', 'kit'] as const) {
+    for (const name of ['log', 'stump', 'stump2', 'branch1', 'branch2', 'branch3', 'bark1', 'bark2', 'pot', 'bowl', 'kit'] as const) {
       const t = all.get(name); expect(t, name).toBeTruthy();
       expect(Math.max(...t!.index)).toBeLessThan(t!.pos.length / 3); expect(t!.index.length % 3).toBe(0);
       expect(Math.min(...t!.uv)).toBeGreaterThanOrEqual(0); expect(Math.max(...t!.uv)).toBeLessThanOrEqual(1);

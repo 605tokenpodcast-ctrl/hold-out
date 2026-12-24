@@ -7,7 +7,7 @@ m/<model>/textures/..., a/<model>_Alpha.png, a/grass2k_{dry_diff,Alpha}.png, and
 branches drawn by sprays.js. Every picture is brought to the average colour of the painted one it stands
 in for (../src/paint.ts), so the land's and trees' colours by season keep working on top of it.
 """
-import math, os, random, sys
+import base64, math, os, random, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 from scipy import ndimage
@@ -48,61 +48,82 @@ def save(name, a, q=82, **kw):
     print(name, im.size, os.path.getsize(os.path.join(OUT, name + '.webp')) // 1024, 'KB')
 
 
-def cover(name, src, mean, height, size=512, **kw):
-    """Ground: colour round the painted cover's average, height in alpha (kept off zero, so colours survive)."""
-    c = match(arr(Image.open(f'{SRC}/t/{src}/Diffuse.jpg').convert('RGB').resize((size, size), Image.LANCZOS)), mean, **kw)
-    h = arr(Image.open(f'{SRC}/t/{src}/Displacement.jpg').convert('L').resize((size, size), Image.LANCZOS))
-    h = (h - h.mean()) / (h.std() + 1e-3)
-    save(name, np.dstack([c, np.clip(height + h * 42, 30, 255)]), 68)
+def soft(a, r): return ndimage.gaussian_filter(a, r, mode='wrap')
+def step(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 
 
-def floor(name, mean, height, size=640, sat=0.8, gamma=1.0, keep=0.5, q=50, gap=0.0):
-    """Ground laid in Blender (blender/floor.py). The land's shader squares it, so it's kept as a root: what's twice as light there comes out so here."""
-    im = Image.open(f'{SRC}/floor/{name}_floor.png').resize((size, size), Image.LANCZOS)
-    a = arr(im); light = (np.maximum(a[..., :3], 2) / 255) ** 2.2
-    low = np.stack([ndimage.gaussian_filter(light[..., k], size / 12, mode='wrap') for k in range(3)], -1); light = light / (low / low.mean((0, 1))) ** (1 - keep)
-    # Where nothing covers the ground it isn't black, but dim old growth and soil.
-    if gap: g = light.mean(2, keepdims=True); f = np.clip(1 - g / (gap * g.mean()), 0, 1); light = light + f * gap * g.mean() * np.array([1.1, 1.0, 0.8])
-    grey = light.mean(2, keepdims=True); light = np.maximum(grey + (light - grey) * sat, 1e-4)
-    c = (light / light.mean((0, 1))) ** (0.5 * gamma); c = c / c.mean((0, 1)) * np.array(mean, np.float32)
-    h = a[..., 3]; h = (h - h.mean()) / (h.std() + 1e-3)
-    save(name, np.dstack([np.clip(c, 0, 255), np.clip(height + h * 42, 30, 255)]), q, alpha_quality=25)
+def granite(size=768):
+    """Rock from close to, 3 m a picture: glacier-worn granite under its crust of lichen."""
+    n = size; c = arr(Image.open(f'{SRC}/t/mossy_rock/Diffuse.jpg').convert('RGB').resize((n, n), Image.LANCZOS))
+    # Its few deep cracks would show it repeating, so rock from elsewhere in the picture is laid over them.
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32) / n; over = np.zeros((n, n), np.float32)
+    for line in ([(0.47, 0.73), (0.56, 0.77), (0.64, 0.82), (0.70, 0.88), (0.80, 0.92), (0.87, 1.0), (1.02, 1.05)], [(0.61, 0.46), (0.70, 0.51), (0.81, 0.57)], [(0.02, 0.06), (0.10, 0.12), (0.17, 0.15)], [(0.0, 0.43), (0.12, 0.53), (0.25, 0.66)]):
+        for (x0, y0), (x1, y1) in zip(line, line[1:]):
+            for sx in (0, 1):
+                for sy in (0, 1):
+                    px, py = xx + sx - x0, yy + sy - y0; dx, dy = x1 - x0, y1 - y0; k = np.clip((px * dx + py * dy) / (dx * dx + dy * dy), 0, 1)
+                    over = np.maximum(over, 1 - step(0.022, 0.05, np.hypot(px - dx * k, py - dy * k)))
+    rag = soft(np.random.default_rng(3).normal(size=(n, n)), n / 160); over = step(0.35, 0.65, over + 0.22 * rag / rag.std() * (over > 0) * (over < 1))
+    at = (int(n * 0.29), int(n * -0.33)); c = c * (1 - over[..., None]) + np.roll(c, at, (0, 1)) * over[..., None]
+    r, g, b = c[..., 0], c[..., 1], c[..., 2]; lum = c.mean(2)
+    # The map lichen's yellow green is mostly let go to the pale grey green of its neighbours; rust and pink stay.
+    yellow = step(0.04, 0.22, (np.minimum(r, g) - b - 0.8 * np.maximum(r - g, 0)) / lum)
+    c = lum[..., None] + (c - lum[..., None]) * (1 - 0.7 * yellow - 0.12 * (1 - yellow))[..., None]
+    low = soft(lum, n / 9); c = c * (low.mean() / low)[..., None] ** 0.8
+    save('stone', c / c.mean((0, 1)) * np.array((130, 128, 122), np.float32), 42)
 
 
-def granite(size=640):
-    """Bedrock and boulders: weathered grey rock with a coarse grain, a few cracks, black streaks and crusts of pale lichen. Height in alpha."""
-    n, rng = size, np.random.default_rng(12)
-    def load(t, f, mode='RGB'): return arr(Image.open(f'{SRC}/t/{t}/{f}.jpg').convert(mode).resize((n, n), Image.LANCZOS))
-    def norm(h, r=0): h = h - ndimage.gaussian_filter(h, r, mode='wrap') if r else h - h.mean(); return h / (h.std() + 1e-3)
-    dry, face = load('rock_boulder_dry', 'Diffuse'), load('rock_face_03', 'Diffuse')
-    hd, hf, hg = norm(load('rock_boulder_dry', 'Displacement', 'L'), n / 8), norm(load('rock_face_03', 'Displacement', 'L'), n / 7), norm(load('worn_rock_natural_01', 'Displacement', 'L'), n / 24)
-    base = match(dry, (128, 126, 121), keep=0.35, sat=0.45, contrast=0.95) * 0.6 + match(face, (128, 126, 121), keep=0.3, sat=0.3, contrast=1.0) * 0.4
-    # Crystals: pale feldspar, clear grey quartz and black mica, a few millimetres across.
-    g = ndimage.gaussian_filter(rng.normal(size=(n, n)), 1.1, mode='wrap'); g /= g.std()
-    k = ndimage.gaussian_filter(rng.normal(size=(n, n)), 0.9, mode='wrap'); k /= k.std()
-    base *= (1 + 0.075 * np.clip(g, -2, 2) - 0.28 * np.clip(k - 1.35, 0, 1))[..., None]
-    base[..., 0] *= 1 + 0.018 * smooth_noise(n, n, 5, 5, rng); base[..., 2] *= 1 - 0.022 * smooth_noise(n, n, 5, 5, rng)
-    h = 0.55 * hd + 0.6 * hf + 0.4 * hg + 0.12 * g
-    base *= (1 + 0.10 * np.clip(h, -2.2, 1.6))[..., None]
-    # Lichen: ragged rounds of pale grey-green and a little mustard, and thin black crusts between them.
-    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32); rag, fine = smooth_noise(n, n, 34, 34, rng), smooth_noise(n, n, 110, 110, rng)
-    black = np.clip((smooth_noise(n, n, 6, 6, rng) + 0.55 * rag + 0.4 * fine - 1.05) * 1.6, 0, 1)
-    base *= (1 - 0.42 * black)[..., None]
-    pale, gold = np.zeros((n, n), np.float32), np.zeros((n, n), np.float32)
-    here = smooth_noise(n, n, 3, 3, rng)
-    for i in range(260):
-        x, y, r = rng.random() * n, rng.random() * n, 3 + 24 * rng.random() ** 2.4
-        if here[int(y), int(x)] < rng.normal() * 0.6: continue
-        d = np.hypot((xx - x + n / 2) % n - n / 2, (yy - y + n / 2) % n - n / 2) / r
-        spot = np.clip((1 - d + 0.24 * rag + 0.22 * fine) * 5, 0, 1) * (0.55 + 0.45 * np.clip(d, 0, 1))
-        if i % 9 == 0: gold = np.maximum(gold, spot * 0.6)
-        else: pale = np.maximum(pale, spot * (0.45 + 0.4 * rng.random()))
-    grain = (1 + 0.10 * fine + 0.05 * g)[..., None]
-    base = base * (1 - pale[..., None]) + np.array((158, 163, 148), np.float32) * grain * pale[..., None]
-    base = base * (1 - gold[..., None]) + np.array((150, 138, 84), np.float32) * grain * gold[..., None]
-    h = h + 0.35 * pale + 0.3 * gold; h = (h - h.mean()) / h.std()
-    base = base / base.mean((0, 1)) * np.array((130, 128, 122), np.float32)
-    save('stone', np.dstack([np.clip(base, 0, 255), np.clip(145 + h * 42, 30, 255)]), 58, alpha_quality=40)
+def shingle(size=768):
+    """The lake's shore, 2.16 m a picture: pebbles the waves have rounded, sunk here and there in finer gravel. The gaps between them are its shade, so it needs no height of its own."""
+    look = lambda name, kind: Image.open(f'{SRC}/t/{name}/{kind}.jpg').convert('RGB' if kind == 'Diffuse' else 'L').resize((size, size), Image.LANCZOS)
+    c, h, fine, f = arr(look('ganges_river_pebbles', 'Diffuse')), arr(look('ganges_river_pebbles', 'Displacement')), arr(look('low_tide_rocks', 'Diffuse')), arr(look('low_tide_rocks', 'Displacement'))
+    h = h - soft(h, size / 10); h /= h.std(); f = (f - soft(f, size / 30)); f /= f.std()
+    # How high the fine gravel lies: in some places only the bigger pebbles stand out of it.
+    rag = soft(np.random.default_rng(8).normal(size=(size, size)), size / 14); level = -0.55 + 0.85 * rag / rag.std()
+    over = step(-0.25, 0.25, h - level - 0.12 * f)
+    fine = fine / fine.mean((0, 1)) * np.array((104, 98, 90), np.float32); fine = 98 + (fine - 98) * 0.7; c = fine * (1 - over[..., None]) + c / c.mean((0, 1)) * np.array((122, 116, 108), np.float32) * over[..., None]
+    # Shut in between the pebbles it's darker, and their tops catch the sky.
+    top = np.maximum(h, level); shut = np.clip(soft(top, size / 110) - top, 0, 2); c = c * (1 - 0.30 * np.minimum(shut, 1.4) + 0.05 * np.clip(top - soft(top, size / 60), 0, 1))[..., None]
+    lum = c.mean(2, keepdims=True); c = lum + (c - lum) * 0.95; low = soft(lum[..., 0], size / 9); c = c * (low.mean() / low)[..., None] ** 0.55
+    c = (c / c.mean((0, 1))) ** 0.84; save('gravel', c / c.mean((0, 1)) * np.array((117, 115, 111), np.float32), 45) # the land's shader squares it
+
+
+def bedrock(size=768, metres=22):
+    """
+    Open rock from above, `metres` a picture: slabs, joints, ledges and the growth between them, from an air photo of glacier-worn
+    granite. Not a picture to look at: its light is the rock's light and dark, from 0.42 up, and below 0.36 there's growth; its two
+    colours are how the ledges slope, east and north. They're kept apart just as WebP keeps them, so neither spoils the other.
+    """
+    M = 1024; m = metres / M; rng = np.random.default_rng(8)
+    def load(f, mode='RGB'): return arr(Image.open(f'{SRC}/t/aerial_rocks_02/{f}.jpg').convert(mode))
+    c, h = load('Diffuse'), load('Displacement', 'L'); top, low, lum = c.max(2), c.min(2), c.mean(2)
+    # Growth is what's strong in colour and not bright (lichen is both). Specks of either are let go.
+    g = soft(step(0.42, 0.62, soft((top - low) / np.maximum(top, 20), 1.2)) * (1 - step(118, 150, soft(lum, 1.5))), 2.2) > 0.5
+    def clean(x, least): lab, _ = ndimage.label(np.tile(x, (3, 3))); keep = np.bincount(lab.ravel()) >= least; keep[0] = False; return keep[lab][M:2 * M, M:2 * M]
+    g = clean(g, 550); g = ~clean(~g, 400); t = np.tile(g, (3, 3))[M // 2:M // 2 + 2 * M, M // 2:M // 2 + 2 * M]
+    into = ((ndimage.distance_transform_edt(t) - ndimage.distance_transform_edt(~t))[M // 2:M // 2 + M, M // 2:M // 2 + M] * m).astype(np.float32)
+    rock = (into < -1.5 * m).astype(np.float32)
+    # The rock's tone, carried on under the growth's rim, which is drawn back a little and made ragged: here there's more rock.
+    y, got = lum * rock, rock.copy()
+    for r in (1.5, 4, 10, 25, 60): k = soft(rock, r); w = np.clip(k * 8, 0, 1) * (1 - got); y += soft(lum * rock, r) / np.maximum(k, 1e-4) * w; got += w
+    y /= soft(y, M / 12); own = step(0.2, 0.9, soft(rock, 2)); fine = np.clip(y / soft(y, 5), 0.4, 1.8); lay, have = np.zeros_like(y), np.zeros_like(y)
+    for dx, dy in ((300, -40), (-330, 90), (180, 420), (-150, -380), (420, 300), (90, 150)): k = step(0.6, 0.95, soft(np.roll(rock, (dy, dx), (0, 1)), 2.5)) * (1 - have); lay += np.roll(fine, (dy, dx), (0, 1)) * k; have += k
+    y *= own + (1 - own) * (lay + 1 - have)
+    into = soft(into, 0.8) - 0.16 + 0.10 * smooth_noise(M, M, 40, 40, rng) + 0.07 * smooth_noise(M, M, 110, 110, rng)
+    dark = np.clip(1 - y / soft(y, 7) - 0.06, 0, 1); y = np.clip(y, 0.2, 2) ** 0.6; y = y / y.mean() * (1 - 1.1 * dark)   # joints stay black
+    # Its height, in metres: ledges and joints, and the growth a low cushion on top.
+    hm = h / 255 * 3.4 * metres / 50; hp = hm - soft(hm, 60); under = step(-0.06, 0.14, into)
+    hp = soft(hp * (1 - under) + soft(hp, 6) * under, 0.8) + 0.06 * step(-0.08, 0.18, into) - 0.05 * soft(dark, 1) * (1 - under)
+    sx, sy = (np.roll(hp, -1, 1) - np.roll(hp, 1, 1)) / (2 * m), (np.roll(hp, 1, 0) - np.roll(hp, -1, 0)) / (2 * m)
+    k = np.hypot(sx, sy); k = np.tanh(k / 1.1) * 1.1 / np.maximum(k, 1e-4); sx, sy = sx * k / 1.1 * 0.16, sy * k / 1.1 * 0.16
+    y = np.clip(y * (1 - 0.2 * np.exp(-(into / 0.05) ** 2)) * 0.6, 0.33, 0.76); in_ = step(-0.02, 0.02, into); y = y * (1 - in_) + 0.26 * in_
+    y, u, v = [arr(Image.fromarray(q.astype(np.float32)).resize((size, size), f)) for q, f in ((y, Image.LANCZOS), (sx, Image.BOX), (sy, Image.BOX))]
+    save('bedrock', np.dstack([y + 1.402 * v, y - 0.344 * u - 0.714 * v, y + 1.772 * u]) * 255, 50)
+    # The same rock's broad shape, two heights a metre, for the land itself to follow: so slabs stand up where they're painted, and moss lies in the low places.
+    n = metres * 2; swell = soft(hm, 0.3 / m) - soft(hm, 5.5 / m); swell -= 0.10 * soft(step(-0.1, 0.3, into), 0.25 / m); swell = swell.reshape(M, M)[(np.arange(n) * M / n + M / n / 2).astype(int)][:, (np.arange(n) * M / n + M / n / 2).astype(int)]
+    lo, hi = float(swell.min()), float(swell.max()); q = np.round((swell - lo) / (hi - lo) * 255).astype(np.uint8)
+    open(os.path.join(OUT, 'bedrock.ts'), 'w').write(f"/** The broad shape of the open rock in bedrock.webp, by ../../art/bake.py: `n` heights each way over `metres`, from its top left, 0 to 255 for `low` to `high` metres. */\nexport const SWELL = {{ n: {n}, metres: {metres}, low: {lo:.3f}, high: {hi:.3f}, at: '{base64.b64encode(q.tobytes()).decode()}' }};\n")
+    print('bedrock.ts', n, 'x', n, round(lo, 2), 'to', round(hi, 2), 'm')
 
 
 def spruce_bark(w=448, h=576):
@@ -336,11 +357,7 @@ def timber():
 
 
 JOBS = {
-    'litter': lambda: floor('litter', (107, 103, 96), 85, gamma=0.8),
-    'turf': lambda: floor('turf', (120, 117, 94), 100),
-    'moss': lambda: floor('moss', (112, 114, 88), 110, gamma=0.72, gap=0.45),
-    'stone': granite,
-    'gravel': lambda: cover('gravel', 'ganges_river_pebbles', (131, 125, 113), 85, keep=0.6, sat=0.8, contrast=0.85),
+    'stone': granite, 'bedrock': bedrock, 'gravel': shingle,
     'bark': spruce_bark,
     'bough': bough, 'leaves': leaves, 'fern': fern, 'grass': grass, 'fabric': fabric, 'scans': scans, 'birch': birch, 'timber': timber,
 }

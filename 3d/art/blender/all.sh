@@ -1,10 +1,13 @@
 #!/bin/sh
 # Makes all the models from nothing, then the game's files. WORK is a scratch folder; tex/bark_Diffuse.jpg and tex/bark_nor_gl.jpg
-# (Poly Haven's pine_bark, 1k) must be in it for the .blend of the spruce, and rock_boulder_dry and hessian_230 (_diff.jpg and _disp.jpg, 1k) for the camp. About twenty minutes, a third of them the blanket falling.
+# (Poly Haven's pine_bark, 1k) must be in it for the .blend of the spruce, and rock_boulder_dry and hessian_230 (_diff.jpg and _disp.jpg, 1k) for the camp;
+# and SCANS is a folder with the stones' scans in it as m/<name>/<name>.gltf (which ones: ../CREDITS.md).
+# PHOTOS (WORK, unless told) holds what ../CREDITS.md lists for the ground, the bracken and the grass, laid out as ../ground.py says.
 set -e
-cd "$(dirname "$0")"; export WORK="${WORK:-/tmp/hold-out-models}"
+cd "$(dirname "$0")"; export WORK="${WORK:-/tmp/hold-out-models}"; SCANS="${SCANS:-$WORK/scans}"
+PHOTOS="${PHOTOS:-$WORK}"
 python tree.py; python tree2.py; python snowbough.py
-python flora.py; python flora2.py; python wild.py; python floor.py; ln -sfn tex "$WORK/floor"; python ../bake.py "$WORK" litter moss turf
+python withered.py "$PHOTOS"; python flora.py; python flora2.py; python wild.py; python rocks.py "$SCANS"; python ../ground.py "$PHOTOS"
 python moose1.py; python moose2.py
 for a in bear deer wolf fox hare otter; do python beast1.py $a; python beast2.py $a; done
 python lay.py; for a in moosecut moosebare deercut deerbare; do python beast1.py $a; python beast2.py $a; done

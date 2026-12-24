@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Game, newGame } from '../../src/sim/game';
 import { Relief } from '../src/land';
-import { Contact, LIFT, pressed, type Patch } from '../src/contact';
+import { Contact, LIFT, OVER, pressed, type Patch } from '../src/contact';
 import { WHOLE, patch, plainly } from '../src/kit';
 import { roots } from '../src/plants';
 
@@ -23,7 +23,7 @@ describe('shade where things meet the ground (#168)', () => {
       for (const q of p) {
         const l = o.worldToLocal(new THREE.Vector3(q.x, 0, q.z));
         expect(q.u * 0.5).toBeCloseTo(l.x, 4); expect(q.v).toBeCloseTo(l.z, 4);
-        expect(q.y - (q.x / 2 * 0.2 + q.z / 2 * 0.1)).toBeCloseTo(0.01, 3);
+        expect(q.y - (q.x / 2 * 0.2 + q.z / 2 * 0.1)).toBeCloseTo(OVER, 3);
       }
       // All of it is covered, to the edge.
       for (const k of ['x', 'z'] as const) { const at = k === 'x' ? x : z, r = k === 'x' ? Math.hypot(0.5 * Math.cos(turn), Math.sin(turn)) : Math.hypot(0.5 * Math.sin(turn), Math.cos(turn)); expect(Math.min(...p.map((q) => q[k]))).toBeLessThanOrEqual(at - r); expect(Math.max(...p.map((q) => q[k]))).toBeGreaterThanOrEqual(at + r); }
@@ -35,7 +35,7 @@ describe('shade where things meet the ground (#168)', () => {
     for (let k = 0; k < 40; k++) {
       c.move([one({ x: 60 + k * 3.7, z: 90 + k * 2.3, long: 1.6, wide: 1.4, turn: k })]);
       const p = laid(c, 1);
-      for (let i = 0; i < p.length; i += 3) { const m = (f: 'x' | 'y' | 'z') => p[i][f] * 0.5 + p[i + 1][f] * 0.3 + p[i + 2][f] * 0.2; expect(m('y') - R.at(m('x') / 2, m('z') / 2)).toBeCloseTo(0.01, 3); }
+      for (let i = 0; i < p.length; i += 3) { const m = (f: 'x' | 'y' | 'z') => p[i][f] * 0.5 + p[i + 1][f] * 0.3 + p[i + 2][f] * 0.2; expect(m('y') - R.at(m('x') / 2, m('z') / 2)).toBeCloseTo(OVER, 3); }
     }
     c.dispose();
   });

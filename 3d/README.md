@@ -18,10 +18,15 @@ turns the map's tiles and heights into ground and water, `plants.ts`, `camp.ts`,
 The sky's colours, the sun's and the shade's all come from one table of how air scatters light (`air.ts`, made by `art/air.py`), so change
 `openAt`, `SUN` and `FILL` in `sky.ts` rather than painting an hour by hand. The clouds (`clouds.ts`, `art/clouds.py`) are taken from photographed skies
 and turned so their sun is the game's. `tone.ts` is the film-like curve everything goes through; it changes three.js's own, and does the same sums in code for the sky.
-Far things fade into the dark of the wooded hills (`far` in `sky.ts`, also the fog's colour), not into the sky. Models are made in
-code. The ground, bark, boughs, leaves, ferns, grass, the shapes of the stones, and the fallen logs, stumps, branches, pot, bowl and first aid tin (`scans.ts`) come from free (CC0) photos and scans
+Far things fade into the dark of the wooded hills (`far` in `sky.ts`, also the fog's colour), not into the sky, and most toward their feet. The mountains
+(`range.webp`, `art/mountains.py`) are the slopes, bare ground and snow of real ones, lit as they're drawn. The woods beyond the trees you could walk up to are a card
+for each tree, turned to you (`makeBeyond` in `plants.ts`). On a clear day every tree on the map is drawn, so nothing has to be hidden: the far ones are picked a block at a time (`Stand`), which costs next to nothing.
+Mist is a low sheet in drifting banks (`kit.ts`; `sky.ts` has the same sums for the sky behind it). Camp smoke is one ribbon through the air the fire let go of (`Smoke` in `fx.ts`),
+wearing a film of a gas worked out by `art/fire/smoke.py` and `smokefilm.py`. The lake's finer half (`uFine` 2 in `land.ts`) is for the first two pace steps only. Where there's no time to draw the scene a second time for the lake
+to show (`mirror.ts`), it shows a small picture of the sky and the far woods that `shore.ts` paints as you move.
+Models are made in code. The ground, open rock, boulders and loose stones (`rockMat` in `scans.ts`), bark, boughs, leaves, ferns, grass, and the fallen logs, stumps, branches, pot, bowl and first aid tin (`scans.ts`) come from free (CC0) photos and scans
 (`art/CREDITS.md`), loaded by `photos.ts`; a photo that doesn't arrive is painted in code instead, as every other
-texture is (`paint.ts`). The title screen's two pictures are screenshots of the game. `pace.ts` watches frame times and trades sharpness, shadows, lake reflections (`mirror.ts`) and how far the forest is drawn for smoothness, a step at a time.
+texture is (`paint.ts`). Deep snow on boulders is a shape of its own (`rocks.ts`), worked out over the stones as they lie and drawn as part of the ground. The title screen's two pictures are screenshots of the game. `pace.ts` watches frame times and trades sharpness, shadows, lake reflections (`mirror.ts`) and how far the forest is drawn for smoothness, a step at a time.
 
 People are one skinned shape, sculpted in code by `art/figure.py` into `src/art/figure.bin` (its bones into `figure.json`) and dressed by `figure.ts`, which wears a plain body till the sculpted one arrives;
 `people.ts` moves it, and `handwork.ts` says when the knife is out. The walk and run come from motion capture (`gait.ts`, `art/gait.py`). What you need shows on you: `needs.ts` turns hunger, thirst, tiredness, spirits, cold, wet, injury, illness and snow blindness into strengths, `art/needs.json` says which face shapes, stains and stance each one uses, and `people.ts` acts them out while you stand (you turn to show your face by day). Feet are planted by the real speed (`footAt`, `cadence`), so a new way of moving must pass its
@@ -63,6 +68,10 @@ when in `due`, and has its own volume in the More menu. The three pieces are `sr
 
 The `.bin` files are fetched by `packed.ts`. The web build sends them out as gzipped files of their own; the artifact build
 (`npm run build:artifact`), whose page can't fetch, writes them into its script. Import a new one as `./art/name.bin?url`.
+
+Prints (`tracks.ts` says where, `Marks` in `fx.ts` draws them) are one picture of heights, `prints.webp` (`art/prints.py`). As it loads, `pressed` in `paint.ts` works out which way every
+place in it slopes and how much of the sky and of a low sun its walls hide, and each print is lit by whatever lights the snow there: sun, fire or headlamp. `Land.tone` says where a meadow is
+green, pale or brown, for the ground and for the grass on it alike, so change its colours there and in `block` in `plants.ts` together.
 
 `contact.ts` puts soft shade where feet, trunks, stones and walls meet the ground, whatever the light and with shadows off.
 A new thing that stands or walks there says so in its own `footing()`. What hides you from the camera fades by thinning out

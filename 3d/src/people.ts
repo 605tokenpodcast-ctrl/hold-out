@@ -97,8 +97,8 @@ const wave = (at: number, w: number, x: number) => Math.exp(-(((x - at) / w) ** 
 let medics = 0;
 export class Person {
   readonly root = new THREE.Group();
-  /** Where the headlamp shines from. */
-  readonly lamp = new THREE.Object3D();
+  /** Where the headlamp shines from, and where your breath comes out. */
+  readonly lamp = new THREE.Object3D(); readonly mouth = new THREE.Object3D();
   private body: Body;
   private j: Hold = { ...REST };
   private q: THREE.Quaternion[] = BONES.map(() => new Q4());
@@ -123,7 +123,7 @@ export class Person {
   constructor(readonly kind: 'you' | 'medic') {
     this.body = makeBody(kind);
     this.root.add(this.body.mesh);
-    this.lamp.position.set(0, 0.155, -0.16); this.body.bones[BONE.head].add(this.lamp);
+    this.lamp.position.set(0, 0.155, -0.16); this.mouth.position.set(0, 0.04, -0.15); this.body.bones[BONE.head].add(this.lamp, this.mouth);
     if (kind === 'you') this.makeTools(); else this.own = 5.3 * ++medics; // no two alike
   }
 

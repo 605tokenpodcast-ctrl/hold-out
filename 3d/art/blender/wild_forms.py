@@ -1,24 +1,8 @@
-"""What lies and stands about the woods, as solids and their colours, in game space (metres, y up): loose stones, a cushion of moss,
+"""What lies and stands about the woods, as solids and their colours, in game space (metres, y up): a cushion of moss,
 mushrooms, a tree long dead and the stump of one felled. See PARTS at the foot."""
 from camp_forms import *
 def bed(p, s=1.0): return p * A(1, 0, 1) * s
 def peak(q, i): return q[np.arange(len(q)), i]
-# ---- loose stones --------------------------------------------------------------------------------------------------------------------
-_r = np.random.default_rng(31); STONES = []
-for k, size in enumerate((0.17, 0.125, 0.105, 0.075, 0.06, 0.05, 0.04)):
-    a = k * 2.4 + _r.normal(0, 0.3); d = 0.14 + 0.36 * np.sqrt(k / 7) + _r.uniform(-0.05, 0.05); STONES.append((A(np.cos(a) * d, size * 0.3, np.sin(a) * d), A(size * _r.uniform(1.0, 1.3), size * _r.uniform(0.6, 0.8), size), _r.uniform(0, 6), boulder(300 + k)))
-def stones_(p):
-    out, who = np.full(len(p), 9.0), np.zeros(len(p), int)
-    for i, (c, s, a, f) in enumerate(STONES):
-        q = p - c; l = np.sqrt((q ** 2).sum(1)); d = l - s.max() * 1.1; near = d < 0.04
-        if near.any(): d[near] = f(turn(q[near], a) / s) * s.min()
-        who = np.where(d < out, i, who); out = np.minimum(out, d)
-    return out, who
-def stones(p): return stones_(p)[0] + 0.004 * fbm(p, 22) + 0.0012 * noise(p, 120)
-TINT = [rgb(c) for c in ('#8b867c', '#77726a', '#a09788', '#6a6a69', '#93806e', '#7f8078', '#a39d92')]
-def col_stones(p, n):
-    who = stones_(p)[1]; c = A(TINT)[who] * (1 + 0.22 * fbm(p, 16, 4, 2))[:, None]; band = step(0.55, 0.8, np.sin((p @ A(0.5, 1, 0.3)) * 150 + 3 * fbm(p, 9) + who)) * np.isin(who, [1, 4]); c = mix(c, rgb('#c9c2b3'), 0.35 * band); c = mix(c, rgb('#3e3c38'), 0.5 * step(0.3, 0.6, noise(p, 130, 9)))
-    c = mix(c, rgb('#a8ad8e'), 0.75 * step(0.35, 0.5, noise(p, 26, 5)) * step(0.1, 0.6, n[:, 1]) * np.isin(who, [0, 2])); c = mix(c, rgb('#58602c'), 0.5 * step(0.25, 0.5, fbm(p, 13, 3, 7)) * step(0.2, 0.8, n[:, 1]) * (who < 2)); return mix(c, rgb('#3b3226'), 0.6 * step(0.035, 0.0, p[:, 1]))
 # ---- moss ----------------------------------------------------------------------------------------------------------------------------
 _m = np.random.default_rng(5); LUMPS = [(A(np.cos(k * 2.4) * d, 0, np.sin(k * 2.4) * d), 0.26 - 0.13 * (k / 15) + _m.uniform(-0.03, 0.03), 0.16 - 0.08 * k / 15 + _m.uniform(-0.02, 0.03)) for k in range(16) for d in [0.5 * np.sqrt(k / 16)]]
 def mossbed(p):
@@ -74,7 +58,6 @@ def col_stump(p, n):
 PARTS = {
     'snag': (snag, (-1.05, -0.3, -1.05), (1.05, 6.85, 1.05), 0.0115, col_snag, 1500, (0, 0, 10), 0.03, (0.1, 0.03)),
     'stump': (stump, (-0.62, -0.18, -0.62), (0.62, 0.46, 0.62), 0.0062, col_stump, 640, (10, 0, 6), 0.035, (0.08, 0.02)),
-    'stones': (stones, (-0.75, -0.09, -0.75), (0.75, 0.26, 0.75), 0.0055, col_stones, 330, (10, 6, 6), 0.02, (0.06, 0.02)),
     'shrooms': (shrooms, (-0.32, -0.02, -0.3), (0.32, 0.27, 0.32), 0.0026, col_shrooms, 760, (0, 10, 6), 0.008, (0.05, 0.015)),
     'moss': (moss, (-0.8, -0.03, -0.8), (0.8, 0.3, 0.8), 0.0052, col_moss, 320, (6, 10, 4), 0.03, (0.07, 0.02)),
 }

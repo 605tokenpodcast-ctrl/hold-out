@@ -6,30 +6,53 @@
 import * as THREE from 'three';
 import type { Game } from '../../src/sim/game';
 import { Tile, dampOf, type WorldObject } from '../../src/sim/world';
-import { hashXY } from '../../src/game/art/noise';
+import { Noise, hashXY } from '../../src/game/art/noise';
 import { mossClump, mossShowing } from '../../src/game/art/moss';
 import { groundLookFor } from '../../src/game/art/ground';
-import { Build, CUT, S, U, clamp, dispose, patch, rand, trs, type Patch } from './kit';
+import { Build, CUT, S, U, clamp, dispose, ease, mix, patch, rand, trs, type Patch } from './kit';
 import type { Land } from './land';
 import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
 import { REED_SNOW, SQUARE, fallenLeaves, floraMats, floraReady, plant, wild } from './flora';
 import { DETAIL, model, picture, ranged, relief, tiered } from './models';
 import { deadfall } from './logs';
-import { rock, rockMat, scan, scanMat, type Scan } from './scans';
+import { BoulderSnow, heaped } from './rocks';
+import { heap, onGround, rockMat, scan, scanMat, scanned, type Lay, type Scan } from './scans';
 import type { Textures } from './paint';
 
 type V = [number, number, number];
 type Add = (kind: number, x: number, y: number, turn: number, sx: number, sy: number, sink: number, r: number, g: number, b: number, sz?: number) => void;
 /** One drawn thing: its place in metres, size and turn. */
 export interface Spot { o: WorldObject; x: number; y: number; z: number; s: number; r: number; tint: number; m: Float32Array; c: [number, number, number]; /** The rest of a patch (mushrooms), drawn with it. */ also?: Spot[] }
+/** Trees standing together far off, ready to be drawn: where the middle of them is and how far they reach from it (tiles), how far off that is now, and for each kind their places and colours. */
+interface Stand { x: number; y: number; r: number; d: number; lists: { mesh: THREE.InstancedMesh; m: Float32Array; c: Float32Array }[] }
+/** Puts them together from single trees. */
+function stand(x: number, y: number, r: number, trees: { mesh: THREE.InstancedMesh; m: ArrayLike<number>; c: ArrayLike<number> }[]): Stand {
+  const lists = [...new Set(trees.map((t) => t.mesh))].map((mesh) => { const own = trees.filter((t) => t.mesh === mesh), m = new Float32Array(own.length * 16), c = new Float32Array(own.length * 3); own.forEach((t, i) => { m.set(t.m, i * 16); c.set(t.c, i * 3); }); return { mesh, m, c }; });
+  return { x, y, r, d: 0, lists };
+}
 interface Kind { near: { geo: THREE.BufferGeometry; mat: THREE.Material; shadow: boolean }[]; far?: { mesh: THREE.InstancedMesh; w: number; h: number; rt: THREE.WebGLRenderTarget }; meshes: THREE.InstancedMesh[]; low?: THREE.InstancedMesh[] }
 /** Where the camera is (tiles) and what it takes in: `tan` of half its width with room to turn, `pad` tiles kept beside that, `shade` tiles kept all round for the shadows they throw. */
 export interface Eye { x: number; y: number; tan: number; pad: number; shade: number }
 
-/** Tiles drawn in full, and as far pictures. */
-export const REACH = { near: 17, far: 62 };
-const SMALL_REACH = 26;
+/** Tiles off at which everything but trees stops being drawn; and at which trees are picked by the block of 8 x 8 tiles instead of one by one. */
+const SMALL_REACH = 26, BLOCKS = SMALL_REACH + 6;
+/** A picture taken of a model for when it's far off: metres across and up, how much of that the card needs at the foot and at the top, how far up its lower corners are cut off, how many there can be, and its size in points if it isn't a tree's. */
+interface Shot { w: number; h: number; foot: number; top: number; cut: number; max: number; px?: [number, number] }
+const SPRUCE: Shot = { w: 4.6, h: 9.9, foot: 1.1, top: 0.22, cut: 0.11, max: 3400 }, BIRCH: Shot = { w: 4.4, h: 9, foot: 0.6, top: 1, cut: 0, max: 1400 }, SNAG: Shot = { w: 2.6, h: 6.8, foot: 0.75, top: 0.5, cut: 0, max: 200 }, BUSH: Shot = { w: 1.9, h: 1.3, foot: 0.85, top: 0.9, cut: 0.12, max: 260, px: [128, 88] };
+/** The card for such a picture, cut to the tree's own outline, so little of it is empty. BOARD turns it to face you and lights it as if it were round: `normal` is how much it looks to its right, up, and at you. */
+function board({ w, h, foot, top, cut }: Shot): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry(), pos: number[] = [], nor: number[] = [], uv: number[] = [];
+  for (const [y, k] of [[0, foot], [1, top]]) for (const u of [-1, 0, 1]) { const up = 0.32 + 0.3 * y, l = Math.hypot(1, up), v = y || Math.abs(u) * cut; pos.push(u * k * w / 2, v * h, 0); uv.push(0.5 + u * k / 2, v); nor.push(u / l, up / l, (1 - Math.abs(u)) / l); }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex([0, 1, 3, 1, 4, 3, 1, 2, 4, 2, 5, 4]);
+  return g;
+}
+/** Half of them are turned round, so two side by side aren't the same tree. */
+const BOARD = `vec2 spot = instanceMatrix[3].xz, to = normalize(uEye.xz - spot), aside = vec2(-to.y, to.x), ix = instanceMatrix[0].xz, iz = instanceMatrix[2].xz; float turned = fract(spot.x * 0.37 + spot.y * 0.61) > 0.5 ? 1.0 : -1.0;
+          transformed.xz = position.x * turned * vec2(dot(ix, aside), dot(iz, aside)) / length(ix); wpp = instanceMatrix * vec4(transformed, 1.0);
+          wnn = vec3(aside * normal.x * turned + to * normal.z, normal.y).xzy; vNormal = normalize((viewMatrix * vec4(wnn, 0.0)).xyz);`;
+/** The lower boughs of a wood stand in each other's shade. */
+const SHADED = 'diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(0.0, 0.55, vMapUv.y);';
 /** How far you go (tiles) and turn (radians) before what's in view is picked again. */
 const STEP = 1.6;
 export const TURN = 0.25;
@@ -38,6 +61,16 @@ export const isTree = (t: string) => t === 'spruce' || t === 'birch' || t === 's
 
 /** The shade at the foot of each thing: half its length and width (metres), and how dark. */
 const FOOTING: Record<string, [number, number, number]> = { spruce: [0.95, 0.95, 0.6], birch: [0.62, 0.62, 0.5], snag: [0.8, 0.8, 0.55], rocks: [1.5, 1.35, 0.6], deadfall: [0.65, 1.35, 0.5], bush: [0.75, 0.75, 0.45] };
+
+/** Boulders as they lie: a big one, one or two leaning on it, and bits that broke off (metres). You're kept 0.62 m from their middle, so the big ones stay about that wide. */
+export const BOULDERS: Lay[][] = [
+  [['big1', [0, 0, 0], 0.84, 0.4, '#827e77'], ['mid2', [-0.80, 0, 0.42], 0.60, 1.2, '#8a857c'], ['small1', [0.70, 0, 0.66], 0.62, 2, '#77736c'], ['small2', [-0.38, 0, -0.84], 0.55, 0.3, '#8a857d'], ['small3', [0.94, 0, -0.30], 0.42, 4, '#7d7973']],
+  [['big2', [0, 0, 0], 0.95, 0, '#858079'], ['mid1', [0.72, 0, 0.42], 0.62, 2.2, '#7b7771'], ['mid3', [-0.66, 0, -0.46], 0.62, 0.7, '#8a867e'], ['small3', [-0.62, 0, 0.60], 0.60, 3, '#76726b'], ['small1', [0.52, 0, -0.80], 0.44, 5, '#8c877f']],
+  [['big3', [0, 0, 0], 0.98, 0.9, '#807c75'], ['mid3', [0.62, 0.02, -0.50], 0.70, 2.4, '#868179'], ['mid2', [-0.66, 0, -0.34], 0.55, 4.2, '#7a766f'], ['small2', [0.30, 0, 0.80], 0.62, 1, '#8a857d'], ['small1', [-0.74, 0, 0.52], 0.50, 2.6, '#7d7972']],
+];
+/** Loose stones a stride across: broken ones on bare rock, and ones the water has rounded along the shore. */
+export const SHARDS: Lay[] = [['small1', [0, 0, 0], 0.62, 0.4, '#ffffff'], ['small3', [0.40, 0, 0.22], 0.42, 2, '#e8e4dc'], ['small2', [-0.34, 0, 0.30], 0.38, 4, '#f4f0ea'], ['small3', [0.10, 0, -0.44], 0.26, 1, '#dcd8d0'], ['small1', [-0.42, 0, -0.26], 0.22, 5, '#fff8f0']];
+export const COBBLES: Lay[] = [['cobble1', [0, 0, 0], 0.62, 0.4, '#ffffff'], ['cobble3', [0.42, 0, 0.20], 0.44, 2, '#e4dccf'], ['cobble2', [-0.36, 0, 0.28], 0.50, 4, '#f6efe4'], ['cobble1', [0.12, 0, -0.42], 0.34, 1, '#d8d2c8'], ['cobble3', [-0.44, 0, -0.24], 0.28, 5, '#fff4e4'], ['cobble2', [0.52, 0, -0.30], 0.22, 3, '#ece6dc']];
 
 /** An oval patch wrapped round a trunk of radius `r`: `half` radians to each side, `h` metres up and down. */
 function scar(r: number, half: number, h: number): THREE.BufferGeometry {
@@ -76,23 +109,26 @@ export class Plants {
   /** #141: how worn a tile is by your walking (0..1), and a number that changes when any of it does. Set by the world. */
   worn: (i: number) => number = () => 0;
   wornRev: () => number = () => 0;
-  /** Trees on the land past the edge of the map, as far pictures: the skyline is forest, not bare hills. */
-  private beyond!: THREE.InstancedMesh;
+  /** The woods past the edge of the map, as far pictures: the skyline is forest, not bare hills. */
+  private beyond: THREE.InstancedMesh[] = []; private edge: Stand[] = [];
+  /** The map's own trees by the block, put together as they come into view. */
+  private stands = new Map<number, Stand>();
   private falling: { g: THREE.Group; t: number; ax: number; az: number }[] = [];
   /** What stands near you with some weight to it, nearest first, and a number that changes when it's picked again. */
   readonly standing: Spot[] = []; picked = 0;
   /** The shade where each of those meets the ground (#168). */
   *footing(): Iterable<Contact> {
-    for (const sp of this.standing) { const [long, wide, dark] = FOOTING[sp.o.type], cut = isTree(sp.o.type) && this.g.amountOf(sp.o) <= 0 ? 0.75 : 1; yield { x: sp.x, z: sp.z, long: long * sp.s * cut, wide: wide * sp.s * cut, turn: sp.r, dark: sp.o.type === 'bush' && this.g.day > 15 ? dark * 0.5 : dark }; }
+    const deep = heaped(U.snow.value); // which throws light back into the shade, and is heaped against boulders
+    for (const sp of this.standing) { const [long, wide, dark] = FOOTING[sp.o.type], cut = isTree(sp.o.type) && this.g.amountOf(sp.o) <= 0 ? 0.75 : 1; yield { x: sp.x, z: sp.z, long: long * sp.s * cut, wide: wide * sp.s * cut, turn: sp.r, dark: sp.o.type === 'bush' && this.g.day > 15 ? dark * 0.5 : sp.o.type === 'rocks' ? dark * (1 - clamp(deep * 5)) : dark * (1 - 0.4 * deep) }; }
   }
-  reach = REACH.far;
   /** Tiles off at which the weather hides everything: nothing's drawn past it. */
   lost = 999;
-  full = REACH.near;
+  full = 17;
   /** Tiles within which logs, moss and berries are drawn with all their triangles. */
   fine = 9;
 
   constructor(private g: Game, private land: Land, tex: Textures) {
+    onGround(land.relief);
     this.mats = {
       bark: lam({ map: tex.bark }, { key: 'bark', sway: 0.0026, cut: true, shine: { wet: 0.7 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color}`, bump: CARVED }),
       fell: lam({ map: tex.bark }, { key: 'fell', cut: true, shine: { wet: 0.8 }, uniforms: { uMoss: { value: tex.moss } }, pars: 'uniform sampler2D uMoss; float gHigh = 0.5;', bump: CARVED, color: LYING }),
@@ -116,7 +152,7 @@ export class Plants {
       rock: rockMat(tex, 'rock', true), cushion: lam({}, { key: 'cushion', snow: true, fade: [20, 29], uniforms: { uMoss: { value: tex.moss } }, pars: 'uniform sampler2D uMoss;', color: `{
         vec3 an = abs(normalize(vWN)); vec4 t = texture2D(uMoss, (an.y > 0.55 ? vWP.xz : an.x > an.z ? vWP.zy : vWP.xy) * 1.1);
         diffuseColor.rgb *= t.rgb * t.rgb * (0.55 + 0.9 * t.a) * vec3(0.62, 0.60, 0.29) * (0.7 + 0.5 * vnoise(vWP.xz * 5.0));
-      }` }), cobble: rockMat(tex, 'cobble', true, [18, 28]),
+      }` }), shard: rockMat(tex, 'shard', true, [18, 28]), cobble: rockMat(tex, 'cobble', false, [18, 28]),
     };
     if (model('spruce')) this.addNeedles();
     if (floraReady()) Object.assign(this.mats, floraMats());
@@ -133,8 +169,15 @@ export class Plants {
       this.spots.set(o.id, sp);
       // Small trees are slim, big ones broad; and no two the same green.
       const tree = isTree(o.type), wide = o.type === 'spruce' ? s * (0.8 + (((h >>> 25) & 15) / 15) * 0.38) : s, v = tree ? 0.72 + sp.tint * 0.5 : 0.9 + sp.tint * 0.2, warm = ((h >>> 17) & 15) / 15 - 0.5;
-      this.q.setFromAxisAngle(this.up, sp.r);
-      this.m.compose(this.p.set(sp.x, sp.y, sp.z), this.q, this.sc.set(wide, s, wide)).toArray(sp.m);
+      this.q.setFromAxisAngle(this.up, sp.r); this.sc.set(wide, s, wide);
+      // A boulder has settled into the slope it's on till no side of it hangs clear, and is broader, lower or longer than the next.
+      if (o.type === 'rocks') {
+        const R = land.relief, e = 0.35, dx = (R.at(x + e, z) - R.at(x - e, z)) / (2 * e) * 0.8, dz = (R.at(x, z + e) - R.at(x, z - e)) / (2 * e) * 0.8;
+        let gap = 0; for (let a = 0; a < 6.2; a += Math.PI / 4) { const u = Math.cos(a) * 0.42, v = Math.sin(a) * 0.42; gap = Math.max(gap, dx * u + dz * v + R.at(x, z) - R.at(x + u, z + v)); }
+        sp.y -= clamp(gap - 0.04, 0, 0.35); this.q.premultiply(this.lean.setFromUnitVectors(this.up, this.p.set(-dx, S, -dz).normalize()));
+        this.sc.set(s * (0.9 + sp.tint * 0.22), s * (0.82 + ((h >>> 25) & 15) / 15 * 0.36), s * (1.1 - sp.tint * 0.2));
+      }
+      this.m.compose(this.p.set(sp.x, sp.y, sp.z), this.q, this.sc).toArray(sp.m);
       sp.c = o.type === 'spruce' ? [v * 0.86 * (1 + warm * 0.28), v * 0.8, v * 0.8 * (1 - warm * 0.22)] : o.type === 'mushroom' ? [v * 2.3, v * 1.75, v * 1.1] : [v, v, v]; // caps bright enough to pick out of the brown leaves
       // A patch, not one clump: two smaller ones by it, so it shows among the leaves and grass.
       if (o.type === 'mushroom') sp.also = [1, 2].map((i) => {
@@ -147,7 +190,9 @@ export class Plants {
     }
     this.makeSmall();
     this.makeBeyond();
+    this.boulders = [...this.spots.values()].filter((sp) => sp.o.type === 'rocks'); this.heaped = new BoulderSnow(land); this.group.add(this.heaped.mesh);
   }
+  private boulders: Spot[]; private heaped: BoulderSnow;
 
   /** The spruce built in Blender: needles rendered from modelled boughs, with their own relief (the further ones do without it). */
   private addNeedles() {
@@ -170,25 +215,26 @@ export class Plants {
 
   /** The kinds of thing built in Blender beside the spruce, by the name `modelOf` gives them. */
   private makeFlora() {
-    const Q = SQUARE, birch = { w: 4.4, h: 9, max: 1400 }, bush = (name: string, square: number, berries: boolean) => this.built(name, 260, [[plant('bush', [square]), 'spray'], ...(berries ? [[plant('berries'), 'plain']] as [THREE.BufferGeometry, string][] : [])]);
+    const Q = SQUARE, birch = BIRCH, bush = (name: string, square: number, berries: boolean) => this.built(name, 260, [[plant('bush', [square]), 'spray'], ...(berries ? [[plant('berries'), 'plain']] as [THREE.BufferGeometry, string][] : [])], BUSH);
     this.built('birch_full', 200, [[plant('birchwood'), 'birch'], [plant('birchcrown', [Q.leafy, Q.leafy2]), 'spray']], birch);
     this.built('birch_thin', 200, [[plant('birchwood'), 'birch'], [plant('birchcrown', [Q.thin]), 'spray']], birch);
     this.built('birch_bare', 200, [[plant('birchwood'), 'birch'], [plant('birchcrown', [Q.bare]), 'spray']], birch);
-    this.built('snag', 60, [[wild('snag'), 'dead']], { w: 2.6, h: 6.8, max: 200 });
+    this.built('snag', 60, [[wild('snag'), 'dead']], SNAG);
     this.built('stump', 400, [[wild('stump'), 'dead']]);
     bush('bush_autumn', Q.bushRed, true); bush('bush_berries', Q.bushThin, true); bush('bush_bare', Q.bushBare, false);
     this.built('mushroom', 360, [[wild('shrooms'), 'wild']]);
     this.built('cattail', 160, [[plant('cattail'), 'reed']]);
   }
-  /** Their small growth: takes the place of the first five kinds, and adds more after the rest (`more` is where those start). */
+  /** Their small growth: takes the place of the kinds made in code, if they were, and adds more after the rest (`more` is where those start). */
   private floraSmall() {
     const M = this.mats, small = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => this.inst(geo, mat, n, false, 1), far = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => ranged(small(geo, mat, n), () => 1);
-    for (const m of [...this.small.splice(0, 5), ...this.smallLow.splice(0, 5)]) if (m) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
-    const young = M.young ?? M.sapling, sapling = M.young ? plant('sapling') : null, grass = plant('grass'), moss = wild('moss'), fern = plant('fern'), stones = wild('stones');
-    this.small.unshift(small(upNormals(grass), M.turf, 2600), small(moss, M.cushion, 300), small(upNormals(fern), M.under, 700), small(sapling ?? domeNormals(this.youngSpruce()), young, 420), small(stones, M.cobble, 700));
+    for (const m of [...this.small.splice(0, this.plain), ...this.smallLow.splice(0, this.plain)]) if (m) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
+    const young = M.young ?? M.sapling, sapling = M.young ? plant('sapling') : null, grass = plant('grass'), moss = wild('moss'), fern = plant('fern'), stones = heap(COBBLES), shards = heap(SHARDS);
+    this.small.unshift(small(upNormals(grass), M.turf, 2600), small(moss, M.cushion, 300), small(fern, M.under, 700), small(sapling ?? domeNormals(this.youngSpruce()), young, 420), small(stones, M.cobble, 700));
     this.smallLow.unshift(far(grass, M.turf, 2600), far(moss, M.cushion, 300), far(fern, M.under, 700), sapling && far(sapling, young, 420), far(stones, M.cobble, 700));
     this.more = this.small.length;
     for (const [geo, mat, n] of [[plant('sedge'), M.turf, 900], [plant('fringe'), M.under, 300], [plant('lingon'), M.under, 700], [plant('fireweed'), M.under, 260], [fallenLeaves(), M.lying, 420]] as const) { this.small.push(small(upNormals(geo), mat, n)); this.smallLow.push(null); }
+    this.small.push(small(shards, M.shard, 500)); this.smallLow.push(far(shards, M.shard, 500));
   }
   private more = 0;
   /** Snow lying over what's buried in the woods, drawn as the ground itself is, so it runs into it without an edge: the last of the small kinds. */
@@ -207,22 +253,62 @@ export class Plants {
     this.baked = this.key = this.smallKey = this.blazeKey = '';
   }
 
+  /**
+   * The woods past the edge of the map, of the far trees' own pictures, so the seasons and the snow show on them too: old and young spruce, thick
+   * here and thin there, some with their tops broken off, birch in groves, and dead trunks. And the low brush on the map's own far shores, or every
+   * wood there would end in one straight row of trunks: it's too small to see from nearer than the small growth reaches.
+   */
   private makeBeyond() {
-    const { w, h } = this.g.world, k = this.kinds.get('spruce0')!.far!, r = rand(77), n = 2600, c = new THREE.Color();
-    const m = this.beyond = this.inst(k.mesh.geometry, k.mesh.material as THREE.Material, n, false, 6);
-    for (let i = 0; i < n; i++) {
+    const { w, h, tiles, seed } = this.g.world, R = this.land.relief, r = rand(77), lie = new Noise(seed ^ 0x51), far = (k: string) => this.kinds.get(k)!.far!.mesh, pic = (k: string) => (far(k).material as THREE.MeshLambertMaterial).map;
+    // A broken top: the picture cut off aslant.
+    const broken = far('spruce1').geometry.clone(), uv = broken.attributes.uv, at = broken.attributes.position; for (let i = 3; i < 6; i++) { const k = 0.62 + 0.04 * i, x = (1.1 - 0.88 * k) / 0.22; uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * x, k); at.setXY(i, at.getX(i) * x, at.getY(i) * k); }
+    const o = { alphaTest: 0.2, side: THREE.DoubleSide, alphaToCoverage: true }, wood = (k: string) => patch(new THREE.MeshLambertMaterial({ map: pic(k), ...o }), { key: 'beyond', soft: true, vpars: 'uniform vec3 uEye;', vmain: BOARD, color: SHADED });
+    const low = patch(new THREE.MeshLambertMaterial({ map: pic('bush_autumn'), ...o }), { key: 'thicket', soft: true, vpars: 'uniform vec3 uEye;', vmain: BOARD + ' transformed *= smoothstep(44.0, 66.0, distance(spot, uEye.xz));' });
+    this.beyond = ([[far('spruce0').geometry, wood('spruce0'), 1500], [far('spruce1').geometry, wood('spruce1'), 1300], [broken, wood('spruce1'), 150], [far('birch_full').geometry, wood('birch_full'), 620], [far('snag').geometry, wood('snag'), 130], [far('bush_autumn').geometry, low, 1900]] as [THREE.BufferGeometry, THREE.Material, number][]).map(([g, m, n]) => this.inst(g, m, n, false, 6));
+    const count = this.beyond.map(() => 0), by = new Map<number, Parameters<typeof stand>[3]>();
+    const grow = (k: number, x: number, y: number, up: number, wide: number, high: number, v: number, warm: number) => {
+      const mesh = this.beyond[k], at = (Math.floor(y / 16) + 9) * 64 + Math.floor(x / 16) + 9; if (count[k]++ >= mesh.instanceMatrix.count) return;
+      this.q.setFromAxisAngle(this.up, r() * 6.283); this.m.compose(this.p.set(x * S, up - 0.3, y * S), this.q, this.sc.set(wide, high, wide));
+      if (!by.has(at)) by.set(at, []);
+      by.get(at)!.push({ mesh, m: this.m.toArray(), c: k === 5 ? [v * (1.05 + warm), v * (1.2 + warm), v * 0.95] : k === 3 ? [v, v * (0.92 + warm), v * 0.9] : [v * 0.86 * (1 + warm), v * 0.8, v * 0.8 * (1 - warm)] });
+    };
+    for (let i = 0; i < 5200; i++) {
       // A spot on the edge, then some way out from it.
-      const side = i & 3, t = r(), out = 1 + (2 + 56 * r()) / (Math.min(w, h) / 2);
-      const x = w / 2 + (side < 2 ? t * 2 - 1 : side === 2 ? -1 : 1) * w / 2 * out, y = h / 2 + (side < 2 ? (side ? 1 : -1) : t * 2 - 1) * h / 2 * out, s = 0.9 + r() * 0.8, v = 0.62 + r() * 0.4;
-      this.q.setFromAxisAngle(this.up, r() * 6.283);
-      m.setMatrixAt(i, this.m.compose(this.p.set(x * S, this.land.beyond(x, y) - 0.4, y * S), this.q, this.sc.set(s, s * (0.9 + r() * 0.25), s)));
-      m.setColorAt(i, c.setRGB(v * 0.86, v * 0.8, v * 0.8));
+      const side = i & 3, t = r(), deep = 1.5 + 56 * r() ** 1.5, out = 1 + deep / (Math.min(w, h) / 2);
+      const x = w / 2 + (side < 2 ? t * 2 - 1 : side === 2 ? -1 : 1) * w / 2 * out, y = h / 2 + (side < 2 ? (side ? 1 : -1) : t * 2 - 1) * h / 2 * out, up = this.land.beyond(x, y);
+      if (r() > 0.25 + 1.5 * ease(0.3, 0.6, lie.at(x * 0.11 + 40, y * 0.11))) continue; // clearings
+      const old = 0.72 + 0.62 * lie.at(x * 0.05 + 9, y * 0.05 + 31), kind = r(), v = 0.55 + r() * 0.5, warm = (r() - 0.5) * 0.3;
+      if (kind < 0.05 + 0.75 * ease(0.52, 0.66, lie.at(x * 0.08 + 90, y * 0.08))) grow(3, x, y, up, old * (0.8 + r() * 0.5), old * (0.95 + r() * 0.4), 0.75 + r() * 0.45, (r() - 0.5) * 0.25);
+      else if (r() < 0.045) grow(4, x, y, up, 1, 0.9 + r() * 0.6, 0.8 + r() * 0.3, 0);
+      else if (r() < 0.05) grow(2, x, y, up, old * 1.1, old * (1.2 + r() * 0.4), v, warm);
+      else { const s = old * (r() < 0.24 ? 0.3 + 0.35 * r() : r() < 0.07 ? 1.5 : 0.92 + 0.42 * r()); grow(r() < 0.5 ? 0 : 1, x, y, up, s * (0.62 + r() * 0.42), s, v, warm); }
     }
-    m.count = n; m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true;
+    for (let i = 0; i < 9000; i++) {
+      const x = 2 + r() * (w - 4), y = 2 + r() * (h - 4), k = Math.floor(y) * w + Math.floor(x), t = tiles[k], wet = R.toLake[k];
+      if (t !== Tile.Forest && t !== Tile.Meadow || r() > Math.exp(-wet / 9) * (t === Tile.Forest ? 0.8 : 0.5)) continue;
+      const s = 0.9 + 1.3 * r() * r(); grow(5, x, y, R.at(x, y) + 0.15, s * (0.9 + r() * 0.6), s * (1 + r() * 0.5), 0.7 + r() * 0.7, r() * 0.7 - 0.25);
+    }
+    this.edge = [...by].map(([at, trees]) => stand((at % 64 - 9) * 16 + 8, (Math.floor(at / 64) - 9) * 16 + 8, 12, trees));
   }
 
   /** The small growth: tall grass, moss, dead ferns, young spruce, and loose stones. */
   private makeSmall() {
+    const M = this.mats; if (!M.spray) this.plainSmall();
+    const scans = !!M.bits, litter = (low: boolean) => {
+      const b = new Build();
+      for (const [n, x, z, a, k] of [['branch3', 0.1, 0, 0.4, 1], ['branch1', -0.45, 0.35, 2, 1], ['bark1', 0.4, 0.45, 1, 0.55], ['branch2', -0.2, -0.45, 2.7, 0.8]] as [Scan, number, number, number, number][]) b.add(M.bits, scan(n, low), 0xffffff, trs([x, -0.015, z], [0, a, 0], [k, k, k]));
+      return b.geo(M.bits);
+    }, old = (low: boolean) => new Build().add(M.bits, scan('stump2', low), '#e2d8c8', trs([0, -0.1, 0], [0, 0, 0], [0.8, 0.95, 0.8])).geo(M.bits);
+    if (scans) {
+      this.small.push(this.inst(litter(false), M.bits, 260, false, 1), this.inst(old(false), M.bits, 40, false, 1));
+      this.smallLow.push(this.inst(litter(true), M.bits, 260, false, 1), this.inst(old(true), M.bits, 40, false, 1));
+    }
+    if (M.spray) this.floraSmall();
+    this.addMounds();
+  }
+
+  /** The first five of the small kinds as made in code: grass, moss, dead ferns, young spruce and loose stones, for a run that starts before the ones built in Blender are in. */
+  private plainSmall() {
     const M = this.mats, r = rand(9), gb = new Build(), mb = new Build(), fb = new Build(), pb = new Build();
     for (let i = 0; i < 4; i++) gb.card(M.grass, [Math.cos(i * 2.1) * 0.2, -0.04, Math.sin(i * 2.1) * 0.2], 0.85, 0.5 + 0.08 * (i % 2), 0xffffff, [(r() - 0.5) * 0.3, i * 0.8, 0]);
     for (let i = 0; i < 7; i++) mb.ball(M.moss, [Math.cos(i * 2.4) * 0.5 * (i / 7), 0, Math.sin(i * 2.4) * 0.5 * (i / 7)], [0.3, 0.13 + 0.05 * (i % 3), 0.28], i % 2 ? '#4c6a2a' : '#5f7c34', [0, 0, 0], 8, 0.1, i);
@@ -232,20 +318,12 @@ export class Plants {
     const ml = new Build(), pl = new Build(), r2 = rand(9), lump = () => new THREE.SphereGeometry(1, 6, 3);
     for (let i = 0; i < 7; i++) ml.add(M.moss, lump(), i % 2 ? '#4c6a2a' : '#5f7c34', trs([Math.cos(i * 2.4) * 0.5 * (i / 7), 0, Math.sin(i * 2.4) * 0.5 * (i / 7)], [0, 0, 0], [0.3, 0.13 + 0.05 * (i % 3), 0.28]));
     for (let i = 0; i < 6; i++) { const a = r2() * 6.3, d = r2() * 0.55, k = 0.05 + r2() * r2() * 0.13; pl.add(M.pebble, lump(), new THREE.Color().setHSL(0.08 + r2() * 0.05, 0.1, 0.1 + r2() * 0.17), trs([Math.cos(a) * d, k * 0.25, Math.sin(a) * d], [0, r2() * 6, 0], [k * 1.2, k * 0.72, k])); }
-    const scans = !!M.bits, litter = (low: boolean) => {
-      const b = new Build();
-      for (const [n, x, z, a, k] of [['branch3', 0.1, 0, 0.4, 1], ['branch1', -0.45, 0.35, 2, 1], ['bark1', 0.4, 0.45, 1, 0.55], ['branch2', -0.2, -0.45, 2.7, 0.8]] as [Scan, number, number, number, number][]) b.add(M.bits, scan(n, low), 0xffffff, trs([x, -0.015, z], [0, a, 0], [k, k, k]));
-      return b.geo(M.bits);
-    }, old = (low: boolean) => new Build().add(M.bits, scan('stump2', low), '#e2d8c8', trs([0, -0.1, 0], [0, 0, 0], [0.8, 0.95, 0.8])).geo(M.bits);
     this.small = [this.inst(upNormals(gb.geo(M.grass)), M.grass, 2600, false, 1), this.inst(mb.geo(M.moss), M.moss, 300, false, 1), this.inst(upNormals(fb.geo(M.fern)), M.fern, 700, false, 1), this.inst(domeNormals(this.youngSpruce()), M.sapling, 420, false, 1), this.inst(pb.geo(M.pebble), M.pebble, 700, false, 1)];
     this.smallLow = [null, this.inst(ml.geo(M.moss), M.moss, 300, false, 1), null, null, this.inst(pl.geo(M.pebble), M.pebble, 700, false, 1)];
-    if (scans) {
-      this.small.push(this.inst(litter(false), M.bits, 260, false, 1), this.inst(old(false), M.bits, 40, false, 1));
-      this.smallLow.push(this.inst(litter(true), M.bits, 260, false, 1), this.inst(old(true), M.bits, 40, false, 1));
-    }
-    if (M.spray) this.floraSmall();
-    this.addMounds();
+    this.plain = 5;
   }
+  /** How many of the small kinds, from the first, are those. */
+  private plain = 0;
 
   /** A young spruce: boughs held up and out all the way up, each with needles hanging under it, so it's as full from the side as from above (#176). */
   private youngSpruce(): THREE.BufferGeometry {
@@ -266,21 +344,19 @@ export class Plants {
   }
 
   /** A kind of tree from shapes made ready: near ones whole, further ones (and all shadows) from its simpler run of triangles. */
-  private built(name: string, max: number, parts: [THREE.BufferGeometry, string][], far?: { w: number; h: number; max: number }) {
+  private built(name: string, max: number, parts: [THREE.BufferGeometry, string][], far?: Shot) {
     this.kind(name, max, parts.map(([g, m]) => [{ geo: () => g } as unknown as Build, m, m !== 'plain']), far);
     this.kinds.get(name)!.low = parts.map(([g, m]) => ranged(this.inst(g, this.mats[m === 'needles' ? 'sprigs' : m], max, m !== 'plain'), () => 1));
   }
 
-  private kind(name: string, max: number, parts: [Build, string, boolean?][], far?: { w: number; h: number; max: number }, low?: [Build, string, boolean?][]) {
+  private kind(name: string, max: number, parts: [Build, string, boolean?][], far?: Shot, low?: [Build, string, boolean?][]) {
     const near = parts.map(([b, m, shadow = true]) => ({ geo: b.geo(this.mats[m]), mat: this.mats[m], shadow }));
     for (const p of near) if (p.mat === this.mats.bough || p.mat === this.mats.leaves || p.mat === this.mats.twigs) { domeNormals(p.geo); if (p.mat === this.mats.bough) crownShade(p.geo); }
     const k: Kind = { near, meshes: near.map((p) => this.inst(p.geo, p.mat, max, p.shadow)) };
     if (low) k.low = low.map(([b, m, shadow = true]) => this.inst(b.geo(this.mats[m]), this.mats[m], max, shadow));
     if (far) {
-      const rt = new THREE.WebGLRenderTarget(192, 384, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: 4 });
-      const b = new Build(), mat = patch(new THREE.MeshLambertMaterial({ map: rt.texture, alphaTest: 0.2, side: THREE.DoubleSide }), { key: 'far', soft: true, cut: true });
-      for (let i = 0; i < 2; i++) b.card(mat, [0, 0, 0], far.w, far.h, 0xffffff, [0, i * Math.PI / 2, 0]);
-      k.far = { mesh: this.inst(domeNormals(b.geo(mat)), mat, far.max, false, 2), ...far, rt };
+      const rt = new THREE.WebGLRenderTarget(...far.px ?? [192, 384] as [number, number], { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: 4 });
+      k.far = { mesh: this.inst(board(far), patch(new THREE.MeshLambertMaterial({ map: rt.texture, alphaTest: 0.2, side: THREE.DoubleSide, alphaToCoverage: true }), { key: 'far', soft: true, cut: true, vpars: 'uniform vec3 uEye;', vmain: BOARD, color: SHADED }), far.max, false, 2), ...far, rt };
     }
     this.kinds.set(name, k);
   }
@@ -289,7 +365,7 @@ export class Plants {
   private make() {
     const M = this.mats, r = rand(41);
     for (let v = 0; v < 2; v++) {
-      if (M.needles) { this.built(`spruce${v}`, 420, spruceShapes(v), { w: 4.6, h: 9.9, max: 3400 }); continue; }
+      if (M.needles) { this.built(`spruce${v}`, 420, spruceShapes(v), SPRUCE); continue; }
       const wood = new Build(), leaf = new Build(), H = 9;
       wood.log(M.bark, [0, 0.5, 0], [0, H * 0.93, 0], 0.141, '#8a8076', 0.006, 8).add(M.bark, roots(0.141, 0.85, 5, 0.62, v + 1), '#8a8076');
       const tiers = v ? 15 : 17;
@@ -304,7 +380,7 @@ export class Plants {
       // The leader: a thin spike over a few short boughs held up round it.
       for (let k = 0; k < 6; k++) { const f = k / 5, l = 0.62 - 0.34 * f; leaf.bough(M.bough, [0, H * (0.86 + 0.11 * f), 0], l, l * 1.15, 0xffffff, [1.25 - 0.55 * f, k * 2.4, 0]); }
       leaf.card(M.bough, [0, H * 0.93, 0], 0.24, 0.85, 0xffffff, [0, 0, 0]).card(M.bough, [0, H * 0.93, 0], 0.24, 0.85, 0xffffff, [0, 1.57, 0]);
-      this.kind(`spruce${v}`, 420, [[wood, 'bark'], [leaf, 'bough']], { w: 4.6, h: 9.9, max: 3400 });
+      this.kind(`spruce${v}`, 420, [[wood, 'bark'], [leaf, 'bough']], SPRUCE);
     }
     this.makeLying();
     if (M.spray) { this.makeFlora(); return; }
@@ -326,7 +402,7 @@ export class Plants {
         for (const t of b) t.card(M.leaves, at, sz, sz, c, rot);
       }
     }
-    const f = { w: 4.4, h: 9, max: 1400 };
+    const f = BIRCH;
     this.kind('birch_full', 200, [[wood, 'birch'], [full, 'leaves']], f);
     this.kind('birch_thin', 200, [[wood, 'birch'], [twig, 'twigs'], [thin, 'leaves']], f);
     this.kind('birch_bare', 200, [[wood, 'birch'], [twig, 'twigs']], f);
@@ -335,7 +411,7 @@ export class Plants {
     for (let i = 0; i < 9; i++) { const y = 1.6 + i * 0.48, a = i * 2.4, l = 0.35 + r() * 0.9; snag.log(M.bark, [0.1, y, 0.06], [Math.sin(a) * l, y + 0.15 - r() * 0.35, Math.cos(a) * l], 0.035, '#a79d92', 0.01, 5); }
     const scans = !!M.scan, lay = (b: Build, name: Scan, at: V, turn: V, size: number, color = '#ffffff', low = false) => b.add(M.scan, scan(name, low), color, trs(at, turn, [size, size, size]));
     const foot = (low: boolean) => { const b = new Build(); lay(b, 'stump', [0.02, -0.12, 0], [0, 1, 0], 0.62, '#d8cfc4', low); lay(b, 'bark1', [0.55, 0, 0.3], [0, 0.6, 0], 0.7, '#ffffff', low); return lay(b, 'bark2', [-0.4, 0, 0.5], [0, 2, 0], 0.6, '#ffffff', low); };
-    this.kind('snag', 60, scans ? [[snag, 'bark'], [foot(false), 'scan']] : [[snag, 'bark']], { w: 2.6, h: 6.8, max: 200 }, scans ? [[snag, 'bark'], [foot(true), 'scan']] : undefined);
+    this.kind('snag', 60, scans ? [[snag, 'bark'], [foot(false), 'scan']] : [[snag, 'bark']], SNAG, scans ? [[snag, 'bark'], [foot(true), 'scan']] : undefined);
     const stump = new Build();
     stump.log(M.bark, [0, -0.2, 0], [0, 0.38, 0], 0.22, '#86715f', 0.18, 9).ball(M.bark, [0, 0.385, 0], [0.18, 0.012, 0.18], '#e0c79b', [0, 0, 0], 9);
     this.kind('stump', 400, [[stump, 'bark']]);
@@ -350,7 +426,7 @@ export class Plants {
         const a = r() * 6.283, h = 0.2 + r() * 0.5, d = (0.14 + 0.24 * r()) * (1.25 - h * 0.6), at: V = [Math.sin(a) * d, h, Math.cos(a) * d]; // among the sprays, not hanging in the air beside them
         red.ball(M.plain, at, [0.021, 0.021, 0.021], '#c4161c', [0, 0, 0], 5); dots.add(M.plain, new THREE.OctahedronGeometry(0.024), '#c4161c', trs(at));
       }
-      this.kind(name, 260, berries ? [[b, mat], [red, 'plain', false]] : [[b, mat]], undefined, berries ? [[b, mat], [dots, 'plain', false]] : undefined);
+      this.kind(name, 260, berries ? [[b, mat], [red, 'plain', false]] : [[b, mat]], BUSH, berries ? [[b, mat], [dots, 'plain', false]] : undefined);
     }
     const mush = new Build();
     for (let i = 0; i < 5; i++) { const x = (r() - 0.5) * 0.7, z = (r() - 0.5) * 0.7, h = 0.09 + r() * 0.12; mush.log(M.plain, [x, -0.03, z], [x, h, z], 0.022, '#e8dcc4', 0.018, 6).ball(M.plain, [x, h, z], [0.075 + r() * 0.04, 0.045, 0.085], i % 2 ? '#a9652e' : '#c08343', [0, 0, 0], 8); }
@@ -372,10 +448,25 @@ export class Plants {
     };
     const parts = (low: boolean): [Build, string][] => { const b = fallen(low); return scans ? [[b, 'fell'], [b, 'scan']] : [[b, 'fell']]; };
     this.kind('deadfall', 300, parts(false), undefined, parts(true));
-    const rocks = new Build();
-    // Scanned stones: a big one, two leaning on it and one by itself, sunk a little into the ground.
-    for (const [i, at, size, turn, color] of [[0, [0.05, 0.2, 0], 1.45, 0.4, '#827e77'], [2, [-0.62, 0.14, 0.36], 0.74, 1, '#8c877e'], [3, [0.6, 0.1, 0.5], 0.6, 2, '#76726c'], [1, [-0.25, 0.08, -0.6], 0.5, 0, '#8a857d']] as [number, V, number, number, string][]) rocks.add(M.rock, rock(i), color, trs(at, [0, turn, 0], [size, size, size]));
-    this.kind('rocks', 260, [[rocks, 'rock']]);
+    this.makeRocks();
+  }
+
+  /** Boulders with their broken pieces about them: three such heaps. */
+  private makeRocks() {
+    this.scanned = scanned();
+    BOULDERS.forEach((lay, i) => { this.built(`rocks${i}`, 160, [[heap(lay), 'rock']]); this.kinds.get(`rocks${i}`)!.low!.forEach((m) => ranged(m, () => (DETAIL.least ? 2 : 1))); });
+  }
+  private scanned = false;
+  /** The same for a slow connection as `lateSpruce`: rough lumps make way for the scanned stones. */
+  private lateRocks() {
+    if (this.scanned || !scanned()) return;
+    for (let i = 0; i < BOULDERS.length; i++) { const k = this.kinds.get(`rocks${i}`)!; for (const m of [...k.meshes, ...k.low!]) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); } }
+    this.makeRocks();
+    if (this.more) for (const [k, lay, mat] of [[4, COBBLES, 'cobble'], [this.more + 5, SHARDS, 'shard']] as const) {
+      for (const m of [this.small[k], this.smallLow[k]!]) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
+      const g = heap(lay), n = this.small[k].instanceMatrix.count; this.small[k] = this.inst(g, this.mats[mat], n, false, 1); this.smallLow[k] = ranged(this.inst(g, this.mats[mat], n, false, 1), () => 1);
+    }
+    this.key = this.smallKey = '';
   }
 
   /** Which model a thing shows now, or null for nothing (as the 2D game's objTexture and refreshObject). */
@@ -388,13 +479,14 @@ export class Plants {
       case 'bush': return day > 15 || left <= 0 ? 'bush_bare' : day > 7 ? 'bush_berries' : 'bush_autumn';
       case 'cattail': return left <= 0 ? null : 'cattail';
       case 'mushroom': return left <= 0 || runDay > 14 ? null : 'mushroom';
+      case 'rocks': return left <= 0 ? null : `rocks${sp.o.id % BOULDERS.length}`;
       default: return left <= 0 ? null : o.type;
     }
   }
 
   /** Bakes the far pictures again when the snow or frost on them has changed. */
   bake(renderer: THREE.WebGLRenderer) {
-    this.lateSpruce(); this.lateFlora();
+    this.lateSpruce(); this.lateFlora(); this.lateRocks();
     const key = `${Math.round(U.snow.value * 10)}|${Math.round(U.rime.value * 5)}`;
     if (key === this.baked) return;
     this.baked = key;
@@ -415,6 +507,15 @@ export class Plants {
     renderer.setRenderTarget(was); renderer.setClearColor(color, alpha);
     renderer.toneMapping = tone; renderer.shadowMap.enabled = shadows; U.cut.value = 1; U.wind.value = wind;
   }
+
+  /** The trees drawn as far pictures now, by kind, with how wide and high such a picture is; and which way they were picked: for the lake to show (shore.ts). */
+  *woods(): Iterable<[string, THREE.InstancedMesh, number, number]> {
+    for (const [name, k] of this.kinds) if (k.far && !name.startsWith('bush')) yield [name, k.far.mesh, k.far.w, k.far.h];
+    for (const [i, name, s] of [[0, 'spruce0', SPRUCE], [1, 'spruce1', SPRUCE], [3, this.leaves, BIRCH]] as const) yield [name, this.beyond[i], s.w, s.h];
+  }
+  get aim() { return this.at; }
+  /** How the birches are now. */
+  private leaves = 'birch_full';
 
   /** Something was picked, cut or built on: draw it all again next frame. */
   touch() { this.key = ''; }
@@ -483,7 +584,9 @@ export class Plants {
   /** Picks what to draw round the player (tiles), of what the camera can see. */
   update(px: number, py: number, yaw: number, dt: number, eye: Eye) {
     this.fallStep(dt);
-    const g = this.g, look = `${g.season}|${Math.round(U.snow.value * 20)}`, at = this.at, R = Math.min(this.reach, Math.ceil(Math.max(this.lost * Math.hypot(1, eye.tan) + Math.hypot(px - eye.x, py - eye.y), eye.shade) / 3) * 3); // haze goes by depth, so it hides less at the sides
+    const g = this.g, look = `${g.season}|${Math.round(U.snow.value * 20)}`, at = this.at;
+    // On a clear day every tree there is, however far off; in haze those it doesn't hide (it goes by depth, so it hides less at the sides).
+    const R = this.lost > 55 ? 999 : Math.ceil(Math.max(this.lost * Math.hypot(1, eye.tan) + Math.hypot(px - eye.x, py - eye.y), eye.shade) / 3) * 3;
     if (look !== this.lookKey) { this.lookKey = look; this.key = ''; }
     if (!this.key) this.drawBlazes();
     // Only when you've gone a way or turned: what's picked reaches past the edges of the view by as much.
@@ -492,17 +595,25 @@ export class Plants {
     const fx = Math.sin(yaw), fy = -Math.cos(yaw);
     this.at = { x: px, y: py, yaw, ex: eye.x, ey: eye.y, tan: eye.tan, pad: eye.pad + STEP, shade: eye.shade, fx, fy, R };
     this.scatter(px, py, true);
-    this.beyond.visible = this.reach > 44 && (R === this.reach || Math.min(px, py, g.world.w - px, g.world.h - py) < R + 4); // they stand past the map's edge
+    if (!this.key) this.stands.clear();
     this.key = 'drawn';
+    for (const m of this.beyond) m.count = 0;
     for (const k of this.kinds.values()) { for (const m of k.meshes) m.count = 0; for (const m of k.low ?? []) m.count = 0; if (k.far) k.far.mesh.count = 0; }
-    const day = g.season, runDay = g.day, list = this.picks;
+    const day = g.season, runDay = g.day, list = this.picks, now = (name: string) => this.kinds.get(name)!.far!.mesh.material as THREE.MeshLambertMaterial;
+    this.leaves = day > 9 ? 'birch_bare' : day > 4 ? 'birch_thin' : 'birch_full'; (this.beyond[3].material as THREE.MeshLambertMaterial).map = now(this.leaves).map; (this.beyond[5].material as THREE.MeshLambertMaterial).map = now(day > 15 ? 'bush_bare' : day > 7 ? 'bush_berries' : 'bush_autumn').map;
+    const far = this.edge.filter((q) => (q.d = Math.hypot(q.x - px, q.y - py)) < R + q.r && this.seen(q.x, q.y, q.r));
     list.length = 0;
-    const x0 = Math.floor((px - R) / 8), x1 = Math.floor((px + R) / 8), y0 = Math.floor((py - R) / 8), y1 = Math.floor((py + R) / 8);
-    for (let cy = Math.max(0, y0); cy <= y1; cy++) for (let cx = Math.max(0, x0); cx <= x1; cx++) {
-      const bx = cx * 8 + 4, by = cy * 8 + 4;
-      if (Math.hypot(bx - px, by - py) > eye.shade + 6 && !this.seen(bx, by, 7)) continue;
-      for (const sp of this.cells.get(cy * 64 + cx) ?? []) {
-        const x = sp.o.x + 0.5, y = sp.o.y + 0.5, d = Math.hypot(x - px, y - py), tree = isTree(sp.o.type);
+    const from = (v: number) => Math.max(0, Math.floor((v - R) / 8)), to = (v: number, end: number) => Math.min(end - 1, v + R) / 8, y1 = to(py, g.world.h), x1 = to(px, g.world.w);
+    for (let cy = from(py); cy <= y1; cy++) for (let cx = from(px); cx <= x1; cx++) {
+      const bx = cx * 8 + 4, by = cy * 8 + 4, off = Math.hypot(bx - px, by - py), c = cy * 64 + cx;
+      if (off > eye.shade + 6 && !this.seen(bx, by, 7) || off > R + 6) continue;
+      if (off > BLOCKS) {
+        let q = this.stands.get(c);
+        if (!q) this.stands.set(c, q = stand(bx, by, 7, (this.cells.get(c) ?? []).flatMap((sp) => { const name = isTree(sp.o.type) && !this.hidden.has(sp.o.id) && this.modelOf(sp, day, runDay), mesh = name && this.kinds.get(name)!.far?.mesh; return mesh ? [{ mesh, m: sp.m, c: sp.c }] : []; })));
+        q.d = off; far.push(q); continue;
+      }
+      for (const sp of this.cells.get(c) ?? []) {
+        const x = sp.x / S, y = sp.z / S, d = Math.hypot(x - px, y - py), tree = isTree(sp.o.type);
         if (d > (tree ? R : SMALL_REACH) || this.hidden.has(sp.o.id)) continue;
         // Out of view, a thing counts only for the shadow it throws into it.
         if (d > (tree ? eye.shade : eye.shade * 0.4) && !this.seen(x, y, tree ? 2 : 1)) continue;
@@ -518,6 +629,12 @@ export class Plants {
       if (k.far && d > this.full) put(k.far.mesh, sp); else for (const m of k.low && d > this.fine ? k.low : k.meshes) { put(m, sp); for (const e of sp.also ?? []) put(m, e); }
     }
     list.length = 0;
+    this.heaped.lay(heaped(U.snow.value) <= 0 ? [] : this.boulders.flatMap((sp) => { const n = Math.hypot(sp.o.x + 0.5 - px, sp.o.y + 0.5 - py) < this.fine * 1.6 && !this.hidden.has(sp.o.id) && this.modelOf(sp, day, runDay); return n ? [{ id: sp.o.id, geo: this.kinds.get(n)!.meshes[0].geometry, m: sp.m }] : []; }), U.snow.value, !DETAIL.least);
+    for (const q of far.sort((a, b) => a.d - b.d)) for (const { mesh, m, c } of q.lists) {
+      const n = Math.min(c.length / 3, mesh.instanceMatrix.count - mesh.count), all = n * 3 === c.length; if (n <= 0) continue;
+      (mesh.instanceMatrix.array as Float32Array).set(all ? m : m.subarray(0, n * 16), mesh.count * 16); (mesh.instanceColor!.array as Float32Array).set(all ? c : c.subarray(0, n * 3), mesh.count * 3); mesh.count += n;
+    }
+    for (const m of this.beyond) send(m);
     for (const k of this.kinds.values()) { for (const m of k.meshes) send(m); for (const m of k.low ?? []) send(m); if (k.far) send(k.far.mesh); }
   }
 
@@ -564,7 +681,7 @@ export class Plants {
     const add = (kind: number, x: number, y: number, turn: number, sx: number, sy: number, sink: number, r: number, gr: number, b: number, sz = sx) => {
       if (near.length && kind !== 4 &&  near.some((c) => Math.hypot(c.x - x * S, c.z - y * S) < c.r)) return;
       this.q.setFromAxisAngle(this.up, turn);
-      if (kind === this.mound || this.more && kind === this.more + 4) { const R = this.land.relief, e = 0.25; this.q.premultiply(this.lean.setFromUnitVectors(this.up, this.p.set(R.at(x - e, y) - R.at(x + e, y), 4 * e * S / 2, R.at(x, y - e) - R.at(x, y + e)).normalize())); }
+      if (kind === this.mound || kind === 4 || this.more && kind >= this.more + 4) { const R = this.land.relief, e = 0.25; this.q.premultiply(this.lean.setFromUnitVectors(this.up, this.p.set(R.at(x - e, y) - R.at(x + e, y), 4 * e * S / 2, R.at(x, y - e) - R.at(x, y + e)).normalize())); }
       this.m.compose(this.p.set(x * S, this.land.relief.at(x, y) - sink, y * S), this.q, this.sc.set(sx, sy, sz));
       mats[kind].push(...this.m.elements); cols[kind].push(r, gr, b);
     };
@@ -574,15 +691,20 @@ export class Plants {
       const t = g.tileAt(x, y), lush = 0.5 + 0.5 * Math.sin(x * 0.9 + 1.7 * Math.sin(y * 0.6)) * Math.cos(y * 0.8 + x * 0.3), shade = this.land.shade[g.idx(x, y)] / 255;
       const n0 = t === Tile.Meadow ? 4 + Math.round(lush * 7) : t === Tile.Bog ? 5 : t === Tile.Forest ? Math.round((1 - shade) * 3 * lush) : 0;
       const n = Math.round(n0 * (1 - 0.45 * snow) * (slow ? 0.62 : 1) * (1 - 0.85 * this.worn(g.idx(x, y)))); // #141: grass trodden flat where you walk most
+      // It stands in clumps with bare turf between, each clump of one height, all laid over by the same slow-turning wind, and coloured as the ground it grows from.
       for (let i = 0; i < n; i++) {
-        const h = hashXY(x, y, 900 + i), gx = x + (h & 255) / 255, gy = y + ((h >>> 8) & 255) / 255, s = (0.6 + ((h >>> 16) & 63) / 63 * 0.8) * (0.35 + tall * 0.65), v = (0.55 + ((h >>> 5) & 63) / 63 * 0.4) * (1 - shade * 0.45);
-        if (t === Tile.Bog) add(this.more || 0, gx, gy, (h >>> 22) / 163, s, s * 1.2, 0.02, v * 0.62, v * 0.42, v * 0.17);
-        else add(0, gx, gy, (h >>> 22) / 163, s, s * (1 + 0.5 * snow), 0.02 + 0.13 * snow, ...((h >>> 11) % 10 < 3 + 4 * straw ? [v * 0.6, v * 0.47, v * 0.24] as const : [v * (0.36 + 0.24 * straw), v * (0.385 + 0.05 * straw), v * 0.15] as const));
+        const h = hashXY(x, y, 900 + i), c = hashXY(x, y, 880 + i % 3), gx = x + clamp(0.1 + (c & 255) / 319 + ((h & 255) / 255 - 0.5) * 0.5), gy = y + clamp(0.1 + ((c >>> 8) & 255) / 319 + (((h >>> 8) & 255) / 255 - 0.5) * 0.5);
+        const s = (0.45 + ((h >>> 16) & 63) / 63 * 0.5 + ((c >>> 16) & 63) / 63 * 0.6) * (0.35 + tall * 0.65), v = (0.78 + ((h >>> 5) & 63) / 63 * 0.4) * (1 - shade * 0.45), turn = 1.6 * Math.sin(gx * 0.23 + 1.4 * Math.sin(gy * 0.17)) + ((h >>> 22) / 1024 - 0.5) * 1.8;
+        if (t === Tile.Bog) add(this.more || 0, gx, gy, turn, s, s * 1.2, 0.02, v * 0.46, v * 0.32, v * 0.14);
+        else {
+          const { green, pale, brown } = this.land.tone(gx, gy), k = green * (0.95 - 0.5 * straw), l = pale * 0.7, m = brown * 0.55, dye = (from: number, g: number, p: number, b: number) => v * mix(mix(mix(from, g, k), p, l), b, m);
+          add(this.more && (c >>> 22) % 3 === 0 ? this.more : 0, gx, gy, turn, s, s * (0.85 + ((h >>> 13) & 7) / 18 + 0.5 * snow), 0.02 + 0.16 * snow, dye(0.48, 0.33, 0.62, 0.38), dye(0.385, 0.375, 0.525, 0.255), dye(0.18, 0.135, 0.29, 0.12));
+        }
       }
       if (t === Tile.Forest || t === Tile.Bog) for (let i = 0; i < 3; i++) {
         const h = hashXY(x, y, 940 + i), a = (h & 255) / 255, gx = x + ((h >>> 8) & 255) / 255, gy = y + ((h >>> 16) & 255) / 255, k = 0.7 + (h >>> 24) / 255 * 0.7;
         // Ferns in drifts, gone under once the snow is deep; young spruce where there's light.
-        if (a < (slow ? 0.29 : 0.42) * lush && snow < 0.7 && t === Tile.Forest) { const v = 0.75 + ((h >>> 3) & 15) / 40; add(2, gx, gy, h % 63 / 10, k * (1 - snow * 0.4), k * (1 - snow * 0.6), 0.02, v * 0.57, v * (0.4 - 0.04 * straw), v * 0.215); }
+        if (a < (slow ? 0.29 : 0.42) * lush && snow < 0.7 && t === Tile.Forest) { const v = 0.75 + ((h >>> 3) & 15) / 40; add(2, gx, gy, h % 63 / 10, k * (1 - snow * 0.4), k * (1 - snow * 0.6), 0.02, v * 0.55, v * (0.405 - 0.03 * straw), v * 0.24); }
         else if (a > 0.86 + shade * 0.08 + (slow ? 0.055 : 0)) { const v = 0.8 + ((h >>> 3) & 15) / 30; add(3, gx, gy, h % 63 / 10, k, k * (0.8 + ((h >>> 5) & 15) / 15), 0.05, ...(this.more ? [v * 0.86, v * 0.76, v * 0.6] as const : [v, v, v * 0.95] as const)); }
       }
       // Dead branches under the trees, thickest in deep woods, and here and there the mossy stump of a tree long gone.
@@ -591,24 +713,24 @@ export class Plants {
         if (bare && (h & 255) < 34 + shade * 50 && snow < 0.8) { const v = 0.75 + ((h >>> 22) & 15) / 40; add(5, gx, gy, (h >>> 23) / 80, k, k, 0.01 + snow * 0.05, v, v * 0.97, v * 0.93); }
         else if (bare && (h & 255) > 251 && !g.objIndex.get(g.idx(x, y))?.length) add(6, x + 0.5, y + 0.5, (h >>> 23) / 80, k, k, 0.04, 0.95, 0.95, 0.9);
       }
-      const st = t === Tile.Sand || t === Tile.Creek ? 2 : t === Tile.Rock ? 2 : t === Tile.Water ? 1 : 0;
-      for (let i = 0; i < st; i++) { const h = hashXY(x, y, 970 + i); if ((h & 7) < 5) { const k = (0.6 + ((h >>> 4) & 15) / 11) * (this.more ? 0.62 : 1), v = ((h >>> 12) & 15) / 15; add(4, x + ((h >>> 8) & 255) / 255, y + ((h >>> 16) & 255) / 255, (h >>> 24) / 40, k, k * (0.75 + ((h >>> 3) & 7) / 14), 0.03 + 0.07 * snow, ...(this.more ? [0.15 + v * 0.13, 0.145 + v * 0.115, 0.135 + v * 0.085] as const : [1, 1, 1] as const)); } }
+      const st = heaped(snow) > 0.6 ? 0 : t === Tile.Sand || t === Tile.Creek ? 2 : t === Tile.Rock ? 2 : t === Tile.Water ? 1 : 0, broken = this.more && t === Tile.Rock ? this.more + 5 : 4;
+      for (let i = 0; i < st; i++) { const h = hashXY(x, y, 970 + i); if ((h & 7) < 5 && !(st > 1 && g.objIndex.get(g.idx(x, y))?.length)) { const k = (0.6 + ((h >>> 4) & 15) / 11) * (this.more ? 0.62 : 1), v = ((h >>> 12) & 15) / 15; add(broken, x + ((h >>> 8) & 255) / 255, y + ((h >>> 16) & 255) / 255, (h >>> 24) / 40, k, k * (0.75 + ((h >>> 3) & 7) / 14), 0.03 + 0.07 * snow + 0.13 * heaped(snow), ...(this.more ? (broken === 4 ? [0.3 + v * 0.22, 0.29 + v * 0.19, 0.27 + v * 0.14] as const : [0.18 + v * 0.13, 0.175 + v * 0.115, 0.165 + v * 0.085] as const) : [1, 1, 1] as const)); } }
       if (mossK > 0.15 && snow < 0.35) { const c = mossClump(w.tiles, w.w, w.h, w.seed, x, y, dampOf(at, x, y)); if (c) { add(1, c.x, c.y, c.x * 9, c.r * S * 1.4, mossK, 0.03, 1, 1, 1); if (this.more && snow < 0.6) add(this.more + 1, c.x, c.y, c.x * 9, c.r * S * 1.5, mossK, 0.03, 1, 1, 1); } }
       if (snow > 0.5 && (t === Tile.Forest || t === Tile.Bog)) for (let i = 0; i < 2; i++) {
         const h = hashXY(x, y, 1030 + i), long = (h & 15) < 4;
         if ((h >>> 4 & 255) / 255 > (0.16 + 0.42 * shade) * (DETAIL.least > 1 ? 0.55 : 1) * (1 - this.worn(g.idx(x, y)) * 3)) continue;
         const k = 0.45 + ((h >>> 12) & 31) / 31 * 0.6; add(this.mound, x + ((h >>> 17) & 31) / 31, y + ((h >>> 22) & 31) / 31, (h >>> 27) / 5, k * (long ? 1.9 : 1), (0.09 + ((h >>> 7) & 31) / 31 * 0.17) * clamp((snow - 0.5) / 0.4), 0.012, 1, 1, 1, k * (long ? 0.55 : 0.85));
       }
-      if (this.more) this.undergrowth(x, y, t, shade, lush, snow, add);
+      if (this.more) this.undergrowth(x, y, t, lush, snow, add);
     }
     return mats.map((m, i) => Float32Array.from([...m, ...cols[i]]));
   }
 
   /** What only the Blender plants have: lingonberry in the woods, fireweed in the open, and birch leaves lying about the birches. */
-  private undergrowth(x: number, y: number, t: Tile, shade: number, lush: number, snow: number, add: Add) {
+  private undergrowth(x: number, y: number, t: Tile, lush: number, snow: number, add: Add) {
     const g = this.g, h = hashXY(x, y, 1010), a = (h & 255) / 255, gx = x + ((h >>> 8) & 255) / 255, gy = y + ((h >>> 16) & 255) / 255, turn = (h >>> 22) / 163, size = 0.75 + ((h >>> 4) & 31) / 50, bare = (1 - this.worn(g.idx(x, y))) * (DETAIL.least > 1 ? 0.6 : 1);
     if (t === Tile.Forest && a < (0.5 - 0.28 * lush) * bare && snow < 0.5) { const v = 0.8 + ((h >>> 12) & 15) / 40; add(this.more + 2, gx, gy, turn, size, size * (1 - snow * 0.5), 0.02, v * 1.6, v * 1.2, v * 1.5); }
-    if ((t === Tile.Meadow || t === Tile.Bog) && lush < 0.45 && a < 0.2 * bare) add(this.more + 3, gx, gy, turn, size, size * (1 - snow * 0.35), 0.02, 1, 1, 1);
+    if ((t === Tile.Meadow || t === Tile.Bog) && lush < 0.45 && a < 0.2 * bare) add(this.more + 3, gx, gy, turn, size, size, 0.02 + 0.55 * size * snow, 1 - 0.3 * snow, 1 - 0.2 * snow, 1 - 0.1 * snow); // in deep snow only its dead stalks still stand out
     if (g.season < 2 || g.season > 16 || snow > 0.5 || t === Tile.Water || t === Tile.Deep) return;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) for (const o of g.objIndex.get(g.idx(x + dx, y + dy)) ?? []) {
       if (o.type !== 'birch' || !g.inBounds(x + dx, y + dy)) continue;
@@ -642,7 +764,8 @@ export class Plants {
   dispose() {
     for (const k of this.kinds.values()) { for (const m of [...k.meshes, ...k.low ?? []]) { m.geometry.dispose(); m.dispose(); } if (k.far) { k.far.mesh.geometry.dispose(); (k.far.mesh.material as THREE.Material).dispose(); k.far.mesh.dispose(); k.far.rt.dispose(); } }
     for (const m of [...this.small, ...this.smallLow]) if (m) { m.geometry.dispose(); m.dispose(); }
-    this.beyond.dispose(); // its shape and picture are the far spruce's, freed above
+    this.heaped.mesh.geometry.dispose(); onGround();
+    for (const m of this.beyond) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); m.dispose(); }
     for (const m of Object.values(this.mats)) m.dispose();
   }
 }

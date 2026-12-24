@@ -22,24 +22,28 @@ function wrap(w: number, h: number, x: number, y: number, f: (x: number, y: numb
 }
 
 /**
- * The snow's picture with its heights (red) and its grain (alpha) eased over a few dots, and kept in finer steps than a picture's
- * 256. As they come, a low light or a fire on the snow picks out every dot, and the squares it was packed in, as a mosaic.
+ * The snow's surface, from its two pictures of heights, the wind's long drifts above and the crust's ripples below (../art/sky.py): how high the
+ * drifts lie (r), which way it all slopes, east and south (g, b), and the ripples (a). The heights are eased over a few dots and kept in finer
+ * steps than a picture's 256: as they come, a low light or a fire on the snow picks out every dot, and the squares it was packed in, as a mosaic.
  */
-export function eased(px: Uint8ClampedArray, w: number, h: number): Uint16Array<ArrayBuffer> {
-  const n4 = w * h * 4, half = Uint16Array.from({ length: 256 }, (_, i) => THREE.DataUtils.toHalfFloat(i / 255)), out = new Uint16Array(n4);
-  for (let i = 0; i < n4; i++) out[i] = half[px[i]];
+export function eased(px: Uint8ClampedArray, n: number): Uint16Array<ArrayBuffer> {
+  const half = THREE.DataUtils.toHalfFloat, out = new Uint16Array(n * n * 4);
   // Twice along and twice down, a few dots at a time, round the edges so it still tiles.
-  for (const [ch, reach] of [[0, 4], [3, 1]]) {
-    let a = new Float32Array(w * h), b = new Float32Array(w * h); const over = reach * 2 + 1;
-    for (let i = 0; i < a.length; i++) a[i] = px[i * 4 + ch];
-    for (const [n, m, on, to] of [[h, w, w, 1], [h, w, w, 1], [w, h, 1, w], [w, h, 1, w]]) {
+  const [drift, crust] = [4, 1].map((reach, part) => {
+    let a = new Float32Array(n * n), b = new Float32Array(n * n); const wide = reach * 2 + 1;
+    for (let i = 0; i < a.length; i++) a[i] = px[(part * n * n + i) * 4] / 255;
+    for (const [on, to] of [[n, 1], [n, 1], [1, n], [1, n]]) {
       for (let j = 0; j < n; j++) {
-        const from = j * on; let sum = 0; for (let k = -reach; k <= reach; k++) sum += a[from + ((k + m) % m) * to];
-        for (let i = 0; i < m; i++) { const into = i + reach + 1, last = i - reach; b[from + i * to] = sum / over; sum += a[from + (into < m ? into : into - m) * to] - a[from + (last < 0 ? last + m : last) * to]; }
+        const from = j * on; let sum = 0; for (let k = -reach; k <= reach; k++) sum += a[from + ((k + n) % n) * to];
+        for (let i = 0; i < n; i++) { const into = i + reach + 1, last = i - reach; b[from + i * to] = sum / wide; sum += a[from + (into < n ? into : into - n) * to] - a[from + (last < 0 ? last + n : last) * to]; }
       }
       [a, b] = [b, a];
     }
-    for (let i = 0; i < a.length; i++) out[i * 4 + ch] = THREE.DataUtils.toHalfFloat(a[i] / 255);
+    return a;
+  });
+  for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i++) {
+    const e = y * n + (x + 1) % n, w = y * n + (x + n - 1) % n, s = (y + 1) % n * n + x, o = (y + n - 1) % n * n + x;
+    out[i * 4] = half(drift[i]); out[i * 4 + 1] = half((drift[e] - drift[w]) * 2.6 + (crust[e] - crust[w]) * 0.9); out[i * 4 + 2] = half((drift[s] - drift[o]) * 2.6 + (crust[s] - crust[o]) * 0.9); out[i * 4 + 3] = half(crust[i]);
   }
   return out;
 }
@@ -48,20 +52,64 @@ export function eased(px: Uint8ClampedArray, w: number, h: number): Uint16Array<
  * What takes longest to work out comes out the same every time, so it's kept from run to run (the graphics card lets go of it in
  * between). `paintAhead` does it while the title screen's up, or a slow device spends a second of the wait for a run on it.
  */
-const kept = new Map<string, THREE.Texture>();
-const once = (name: string, make: () => THREE.Texture) => { let t = kept.get(name); if (!t) kept.set(name, t = make()); return t; };
-export async function paintAhead() { for (const f of [snowed, ripples, soil, puffs]) { await new Promise((r) => { setTimeout(r, 50); }); f(); } }
+const kept = new Map<string, unknown>();
+export const once = <T>(name: string, make: () => T): T => { if (!kept.has(name)) kept.set(name, make()); return kept.get(name) as T; };
+export async function paintAhead(more: (() => unknown)[] = []) { for (const f of [snowed, ripples, soil, puffs, pressed, leaning, () => risen('litter', 0), () => risen('moss', 1), () => risen('turf', 2), ...more]) { await new Promise((r) => { setTimeout(r, 50); }); f(); } }
 
 /** The snow's picture; plain till its photo is in. */
 function snowed(): THREE.Texture {
   const im = photo('snow');
-  if (!im) return tile(flat(150, 150, 150, 128));
+  if (!im) return tile(flat(150, 0, 0, 128));
   return once('snow', () => {
-    const w = im.naturalWidth, h = im.naturalHeight, cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const n = im.naturalWidth, cv = document.createElement('canvas'); cv.width = n; cv.height = n * 2;
     const c = cv.getContext('2d', { willReadFrequently: true })!; c.drawImage(im, 0, 0);
-    const t = tile(new THREE.DataTexture(eased(c.getImageData(0, 0, w, h).data, w, h), w, h, THREE.RGBAFormat, THREE.HalfFloatType)); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+    const t = tile(new THREE.DataTexture(eased(c.getImageData(0, 0, n, n * 2).data, n), n, n, THREE.RGBAFormat, THREE.HalfFloatType)); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
     return t;
   });
+}
+
+export interface PrintCell { at: [number, number, number, number]; long: number; deep: number; tell?: number }
+/**
+ * Every print there is, in one picture of heights (../art/prints.py has the same table): where each lies in it, how many of its dots are
+ * the length it's laid at, and how deep it goes in good snow, as a share of that length. `tell`: how much darker than life a small one is drawn, so it can still be found.
+ */
+export const PRINTS = {
+  boot: { at: [0, 0, 128, 192], long: 150, deep: 0.25 }, boot2: { at: [128, 0, 128, 192], long: 150, deep: 0.25 }, wade: { at: [256, 0, 128, 192], long: 150, deep: 0.34 },
+  bear: { at: [384, 0, 128, 192], long: 170, deep: 0.24 }, snowshoe: { at: [384, 192, 128, 320], long: 311, deep: 0.055 }, hare: { at: [0, 192, 128, 160], long: 122, deep: 0.24, tell: 0.1 }, hoof: { at: [128, 192, 128, 160], long: 141, deep: 0.4 },
+  paw: { at: [256, 192, 128, 160], long: 113, deep: 0.33 }, lope: { at: [0, 352, 128, 160], long: 83, deep: 0.3, tell: 0.16 }, bird: { at: [128, 352, 128, 160], long: 104, deep: 0.3, tell: 0.3 }, scat: { at: [256, 352, 128, 160], long: 133, deep: 0.34 },
+} satisfies Record<string, PrintCell>;
+/** The snow's own level in that picture; how many dots deep the prints are taken to be, as their slopes are worked out; and how many dots across it is. */
+export const PRINT_LEVEL = 189, PRINT_DEEP = 24, PRINT_WIDE = 512;
+/**
+ * What light needs to know of the prints, from their heights. `lie`: which way each place leans (r, g) and how high it is (b).
+ * `hide`: how high the snow stands between it and the sky toward the picture's right, left, top and bottom (tangents t, kept as t / (1 + t)).
+ */
+function pressed() { const im = photo('prints'); return im ? once('prints', () => press(im)) : press(); }
+function press(im?: HTMLImageElement) {
+  const n = PRINT_WIDE, cv = document.createElement('canvas'); cv.width = cv.height = n;
+  const c = cv.getContext('2d', { willReadFrequently: true })!; c.fillStyle = `rgb(${PRINT_LEVEL},${PRINT_LEVEL},${PRINT_LEVEL})`; c.fillRect(0, 0, n, n);
+  // Without the picture: a plain dent for each, as long and as broad as it should be.
+  if (im) c.drawImage(im, 0, 0, n, n); else for (const { at: [x, y, w, h] } of Object.values(PRINTS)) for (let i = 0; i < 12; i++) { c.fillStyle = 'rgba(0,0,0,0.12)'; c.beginPath(); c.ellipse(x + w / 2, y + h / 2, w * 0.24 - i, h * 0.36 - i, 0, 0, 7); c.fill(); }
+  const px = c.getImageData(0, 0, n, n).data, high = Float32Array.from({ length: n * n }, (_, i) => (px[i * 4] / PRINT_LEVEL - 1) * PRINT_DEEP), lie = new Uint8Array(n * n * 4), hide = new Uint8Array(n * n * 4), far = new Int32Array(n), top = new Float32Array(n);
+  for (const { at: [x0, y0, w, h] } of Object.values(PRINTS)) {
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = (y0 + y) * n + x0 + x, a = (high[i + 1] - high[i - 1]) / 2, b = (high[i + n] - high[i - n]) / 2, k = 127 / Math.sqrt(1 + a * a + b * b);
+      lie[i * 4] = 128 - a * k; lie[i * 4 + 1] = 128 - b * k;
+    }
+    // Along every row and column from each end, keeping only what still stands on the skyline.
+    for (const [lines, m, on, to, from, ch] of [[h, w, n, 1, 0, 1], [h, w, n, -1, w - 1, 0], [w, h, 1, n, 0, 2], [w, h, 1, -n, (h - 1) * n, 3]]) for (let l = 0; l < lines; l++) {
+      let k = 0;
+      for (let i = 0, at = y0 * n + x0 + l * on + from; i < m; i++, at += to) {
+        const p = high[at];
+        while (k > 1 && (top[k - 2] - p) * (i - far[k - 1]) >= (top[k - 1] - p) * (i - far[k - 2])) k--;
+        const t = k ? Math.max(0, (top[k - 1] - p) / (i - far[k - 1])) : 0;
+        hide[at * 4 + ch] = 255 * t / (1 + t) * Math.min(1, i / 22, (m - 1 - i) / 22, l / 22, (lines - 1 - l) / 22); far[k] = i; top[k++] = p; // a rim's own shadow is gone by the picture's edge
+      }
+    }
+  }
+  for (let i = 0; i < n * n; i++) { lie[i * 4] ||= 128; lie[i * 4 + 1] ||= 128; lie[i * 4 + 2] = px[i * 4]; lie[i * 4 + 3] = 255; }
+  const map = (d: Uint8Array<ArrayBuffer>) => { const t = new THREE.DataTexture(d, n, n); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t; };
+  return { lie: map(lie), hide: map(hide) };
 }
 
 /** The photo of this name, or the painted picture that stands in for it. */
@@ -71,6 +119,37 @@ function shot(name: Photo, paint: () => THREE.Texture, color: THREE.ColorSpace =
   const t = new THREE.Texture(im);
   t.colorSpace = color; t.anisotropy = 4; t.needsUpdate = true;
   return t;
+}
+
+/**
+ * A photographed ground with its height in alpha (../art/ground.py). The heights come in a picture of their own, one ground under another: an alpha
+ * small enough to send has only seven steps, and a low sun shows every one of them.
+ */
+function risen(name: 'litter' | 'moss' | 'turf', row: number): THREE.Texture | null {
+  const im = photo(name), high = photo('lumps'); return im && high ? once(name, () => raise(im, high, row)) : null;
+}
+function raise(im: HTMLImageElement, high: HTMLImageElement, row: number): THREE.Texture {
+  const n = im.naturalWidth, m = high.naturalWidth, cv = document.createElement('canvas'); cv.width = cv.height = n;
+  const c = cv.getContext('2d', { willReadFrequently: true })!; c.drawImage(high, 0, row * m, m, m, 0, 0, n, n); const up = c.getImageData(0, 0, n, n).data;
+  c.drawImage(im, 0, 0); const px = c.getImageData(0, 0, n, n).data; for (let i = 0; i < px.length; i += 4) px[i + 3] = up[i];
+  const t = tile(new THREE.DataTexture(new Uint8Array(px.buffer), n, n)); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
+}
+
+/**
+ * Which way the photographed grounds lean, east (r) and south (g): a layer each for litter, moss and turf. It's worked out from the same heights, but
+ * over a couple of centimetres, so close by the light goes by lumps and locks and not by single needles, which would only flicker. Flat without them.
+ */
+function leaning(): THREE.DataArrayTexture { const im = photo('lumps'); return im ? once('lean', () => lean(im)) : lean(); }
+function lean(im?: HTMLImageElement): THREE.DataArrayTexture {
+  const n = im ? 256 : 1, out = new Uint8Array(n * n * 3 * 2).fill(128);
+  if (im) {
+    const cv = document.createElement('canvas'); cv.width = n; cv.height = n * 3; const c = cv.getContext('2d', { willReadFrequently: true })!; c.imageSmoothingQuality = 'high'; c.drawImage(im, 0, 0, n, n * 3); const px = c.getImageData(0, 0, n, n * 3).data;
+    for (let k = 0, i = 0; k < 3; k++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++, i += 2) {
+      const e = (x + 1) % n, w = (x + n - 1) % n, s = (y + 1) % n, o = (y + n - 1) % n, at = (a: number, b: number) => px[((k * n + b) * n + a) * 4];
+      out[i] = clamp(128 + (at(e, y) * 2 + at(e, o) + at(e, s) - at(w, y) * 2 - at(w, o) - at(w, s)) * 0.6, 0, 255); out[i + 1] = clamp(128 + (at(x, s) * 2 + at(w, s) + at(e, s) - at(x, o) * 2 - at(w, o) - at(e, o)) * 0.6, 0, 255);
+    }
+  }
+  const t = new THREE.DataArrayTexture(out, n, n, 3); t.format = THREE.RGFormat; t.unpackAlignment = 1; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
 }
 
 let weaves: THREE.Texture | null = null;
@@ -171,7 +250,7 @@ export function makeTextures() {
   const fillAll = (x: C, v: string) => { x.fillStyle = v; x.fillRect(0, 0, 256, 256); };
   const soft = (x: C, r: () => number, n: number, lo: number, hi: number, cols: [number, number, number][], alpha: number) => { for (let i = 0; i < n; i++) { const px = r() * 256, py = r() * 256, s = lo + r() * (hi - lo), k = cols[Math.floor(r() * cols.length)]; wrap(256, 256, px, py, (a, b) => { const g = x.createRadialGradient(a, b, 0, a, b, s); g.addColorStop(0, `rgba(${k},${alpha})`); g.addColorStop(1, `rgba(${k},0)`); x.fillStyle = g; x.fillRect(a - s, b - s, s * 2, s * 2); }); } };
   /** Forest floor: needles, fallen leaves, moss and twigs. */
-  const litter = tile(shot('litter', () => cover(101, (c, h, r) => {
+  const litter = risen('litter', 0) ?? cover(101, (c, h, r) => {
     fillAll(c, 'rgb(104,96,84)'); fillAll(h, 'rgb(70,70,70)');
     soft(c, r, 40, 18, 46, [[74, 66, 56], [138, 122, 98]], 0.5); soft(c, r, 16, 14, 34, [[96, 130, 62], [84, 116, 58]], 0.75);
     for (let i = 0; i < 2600; i++) {
@@ -184,17 +263,17 @@ export function makeTextures() {
       wrap(256, 256, x, y, (p, q) => { for (const [t, st] of [[c, `rgb(${k})`], [h, 'rgb(205,205,205)']] as [C, string][]) { t.save(); t.translate(p, q); t.rotate(a); t.fillStyle = st; t.beginPath(); t.moveTo(0, -s); t.quadraticCurveTo(s * 0.95, -s * 0.1, 0, s); t.quadraticCurveTo(-s * 0.95, -s * 0.1, 0, -s); t.fill(); if (t === c) { t.strokeStyle = 'rgba(60,40,20,0.5)'; t.lineWidth = 0.7; t.beginPath(); t.moveTo(0, -s); t.lineTo(0, s * 1.3); t.stroke(); } t.restore(); } });
     }
     for (let i = 0; i < 12; i++) { const x = r() * 256, y = r() * 256, a = r() * 7, l = 8 + r() * 14; wrap(256, 256, x, y, (p, q) => { for (const [t, s] of [[c, 'rgb(78,62,50)'], [h, 'rgb(230,230,230)']] as [C, string][]) { t.strokeStyle = s; t.lineWidth = 1.3; t.beginPath(); t.moveTo(p, q); t.quadraticCurveTo(p + Math.cos(a + 0.3) * l * 0.5, q + Math.sin(a + 0.3) * l * 0.5, p + Math.cos(a) * l, q + Math.sin(a) * l); t.stroke(); } }); }
-  }), THREE.NoColorSpace));
+  });
   /** The feather moss that carpets the woods between the trees; without its picture, the litter stands in for it. */
-  const moss = photo('moss') ? tile(shot('moss', () => new THREE.Texture(), THREE.NoColorSpace)) : litter;
+  const moss = risen('moss', 1) ?? litter;
   /** Meadow: a mat of short blades, lit at their tips. */
-  const turf = tile(shot('turf', () => cover(103, (c, h, r) => {
+  const turf = risen('turf', 2) ?? cover(103, (c, h, r) => {
     fillAll(c, 'rgb(92,92,76)'); fillAll(h, 'rgb(40,40,40)'); soft(c, r, 30, 16, 44, [[70, 72, 52], [122, 112, 84]], 0.5);
     for (let i = 0; i < 4200; i++) {
       const x = r() * 256, y = r() * 256, a = -1.57 + (r() - 0.5) * 2.4, l = 5 + r() * 9, f = 0.6 + (i / 4200) * 0.75, k = r() < 0.6 ? [128, 130, 92] : [158, 142, 100], hh = 50 + i / 4200 * 190 | 0;
       wrap(256, 256, x, y, (p, q) => { for (const [t, s] of [[c, `rgb(${k.map((n) => n * f | 0)})`], [h, `rgb(${hh},${hh},${hh})`]] as [C, string][]) { t.strokeStyle = s; t.lineWidth = 1.3; t.beginPath(); t.moveTo(p, q); t.quadraticCurveTo(p + Math.cos(a) * l * 0.5, q + Math.sin(a) * l * 0.6, p + Math.cos(a) * l + (r() - 0.5) * 3, q + Math.sin(a) * l); t.stroke(); } });
     }
-  }), THREE.NoColorSpace));
+  });
   /** Bedrock: broad slabs, cracks, and rings of lichen. */
   const stone = tile(shot('stone', () => cover(107, (c, h, r) => {
     fillAll(c, 'rgb(128,127,124)'); fillAll(h, 'rgb(150,150,150)'); soft(c, r, 50, 16, 52, [[104, 104, 104], [156, 152, 144]], 0.5); soft(h, r, 50, 20, 60, [[90, 90, 90], [205, 205, 205]], 0.6);
@@ -202,6 +281,8 @@ export function makeTextures() {
     for (let i = 0; i < 9; i++) { let x = r() * 256, y = r() * 256, a = r() * 7; for (let k = 0; k < 9; k++) { const nx = x + Math.cos(a) * 14, ny = y + Math.sin(a) * 14; wrap(256, 256, x, y, (p, q) => { for (const [t, s, w] of [[c, 'rgba(50,48,46,0.8)', 1.6], [h, 'rgb(15,15,15)', 3]] as [C, string, number][]) { t.strokeStyle = s; t.lineWidth = w; t.beginPath(); t.moveTo(p, q); t.lineTo(p + nx - x, q + ny - y); t.stroke(); } }); x = nx; y = ny; a += (r() - 0.5) * 0.9; } }
     for (let i = 0; i < 30; i++) { const x = r() * 256, y = r() * 256, s = 3 + r() * 9, k = r() < 0.6 ? '168,180,140' : r() < 0.6 ? '196,186,150' : '190,130,60'; wrap(256, 256, x, y, (p, q) => { for (let j = 0; j < 16; j++) { c.fillStyle = `rgba(${k},0.4)`; c.beginPath(); c.arc(p + Math.cos(j * 2.4) * s * (j / 16), q + Math.sin(j * 2.4) * s * (j / 16), 1.5 + s * 0.16, 0, 7); c.fill(); } }); }
   }), THREE.NoColorSpace));
+  /** How open rock lies: slabs, ledges and growth (see art/bake.py). Without its picture, plain level rock. */
+  const bedrock = tile(shot('bedrock', () => flat(153, 153, 153, 255), THREE.NoColorSpace));
   /** Shore: sand and gravel with a few bigger pebbles. */
   const gravel = tile(shot('gravel', () => cover(109, (c, h, r) => {
     fillAll(c, 'rgb(130,124,112)'); fillAll(h, 'rgb(50,50,50)'); soft(c, r, 40, 14, 40, [[112, 106, 94], [150, 142, 126]], 0.5);
@@ -288,37 +369,25 @@ export function makeTextures() {
       c.fillStyle = f; c.beginPath(); c.roundRect(x - w, y, w * 2, 74, w); c.fill();
     }
   }, 19);
-  // Fractures (r) and bubbles (g) in the ice; the height of wind-blown drifts (r) and the snow's grain (a) (../art/sky.py). Without the pictures: plain.
+  // Fractures (r) and bubbles (g) in the ice. Without the picture: plain.
   const ice = tile(shot('ice', () => flat(0, 0, 0, 255), THREE.NoColorSpace));
-  const print = (draw: (c: C) => void) => canvas(64, 64, (c) => { c.fillStyle = '#fff'; draw(c); });
-  const oval = (c: C, x: number, y: number, rx: number, ry: number, a = 0) => { c.beginPath(); c.ellipse(x, y, rx, ry, a, 0, 7); c.fill(); };
-  const prints = {
-    boot: print((c) => { oval(c, 32, 20, 11, 17); oval(c, 32, 50, 9, 11); }),
-    // #197: a snowshoe's: long, blunt before and running to a tail, the frame pressed deepest, two bars, and the lacing's weave.
-    snowshoe: canvas(128, 128, (c) => {
-      const edge = () => { c.beginPath(); c.moveTo(64, 126); c.bezierCurveTo(58, 96, 43, 78, 44, 48); c.bezierCurveTo(45, 22, 52, 5, 64, 4); c.bezierCurveTo(76, 5, 83, 22, 84, 48); c.bezierCurveTo(85, 78, 70, 96, 64, 126); };
-      c.fillStyle = 'rgba(255,255,255,0.42)'; edge(); c.fill(); c.save(); c.clip(); c.strokeStyle = 'rgba(255,255,255,0.5)'; c.lineWidth = 2;
-      for (let i = -130; i < 260; i += 9) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i + 128, 128); c.moveTo(i, 128); c.lineTo(i + 128, 0); c.stroke(); }
-      c.fillStyle = '#fff'; c.fillRect(40, 38, 48, 5); c.fillRect(40, 82, 48, 5); oval(c, 64, 54, 9, 13); c.restore();
-      c.strokeStyle = '#fff'; c.lineWidth = 5; edge(); c.stroke();
-    }),
-    hoof: print((c) => { oval(c, 24, 30, 7, 19, 0.12); oval(c, 40, 30, 7, 19, -0.12); oval(c, 24, 56, 3, 4); oval(c, 40, 56, 3, 4); }),
-    hare: print((c) => { oval(c, 20, 16, 6, 14, 0.1); oval(c, 44, 16, 6, 14, -0.1); oval(c, 30, 44, 4, 7); oval(c, 35, 57, 4, 6); }),
-    bird: print((c) => { c.strokeStyle = '#fff'; c.lineWidth = 5; for (const a of [-0.6, 0, 0.6]) { c.beginPath(); c.moveTo(32, 42); c.lineTo(32 + Math.sin(a) * 30, 42 - Math.cos(a) * 30); c.stroke(); } c.beginPath(); c.moveTo(32, 42); c.lineTo(32, 58); c.stroke(); }),
-    paw: print((c) => { oval(c, 32, 42, 15, 13); for (const [x, y] of [[13, 24], [25, 13], [39, 13], [51, 24]]) oval(c, x, y, 5.5, 8); }),
-    // #143: a raider's scat, twisted and tapered, a few pieces together.
-    scat: print((c) => { for (const [x, y, rx, ry, a] of [[26, 30, 6, 15, 0.5], [38, 36, 5, 12, -0.4], [30, 48, 4.5, 9, 1.2], [42, 22, 3.5, 7, -1]]) oval(c, x, y, rx, ry, a); }),
-    bear: print((c) => { oval(c, 32, 42, 21, 17); for (let i = 0; i < 5; i++) { oval(c, 11 + i * 10.5, 19 - Math.sin((i + 0.5) / 5 * Math.PI) * 7, 5, 6); oval(c, 11 + i * 10.5, 7 - Math.sin((i + 0.5) / 5 * Math.PI) * 5, 1.6, 4); } }),
-  };
   // The scans' picture: null if it didn't come, and then the shapes made in code are drawn instead.
   const scans = photo('scans') ? shot('scans', () => bark) : null;
   // The flames' film holds one number a place, so it takes a quarter of the room on the graphics card. Without it they're worked out as they're drawn (fx.ts).
   const flame = photo('flame') ? shot('flame', () => new THREE.Texture(), THREE.NoColorSpace) : null;
   if (flame) { flame.format = THREE.RedFormat; flame.anisotropy = 1; }
+  // Smoke's film likewise (Smoke in fx.ts). Without it: streaks of plain noise, finer in the young smoke.
+  const smoke = shot('smoke', () => canvas(512, 256, (c) => {
+    const im = c.createImageData(512, 256), r = rand(83), G = Float32Array.from({ length: 4096 }, r), at = (i: number, j: number) => G[(j & 63) * 64 + (i & 63)], f = (v: number) => v * v * (3 - 2 * v);
+    const n = (x: number, y: number, turn: number) => { const i = Math.floor(x), j = Math.floor(y), u = f(x - i), v = f(y - j), a = j % turn, b = (j + 1) % turn; return (at(i, a) * (1 - u) + at(i + 1, a) * u) * (1 - v) + (at(i, b) * (1 - u) + at(i + 1, b) * u) * v; };
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 512; x++) { const u = ((x & 63) + 0.5) / 32 - 1, k = x >> 6, w = n(k * 9 + u * 1.5, y / 32, 8) - 0.5, v = 0.6 * n(k * 9 + (u + w) * 2.5, y / 16, 16) + 0.4 * n(k * 9 + (u + w) * 6, y / 8, 32); const i = (y * 512 + x) * 4; im.data[i] = im.data[i + 1] = im.data[i + 2] = 255 * clamp(v * 1.5 * Math.max(0, 1 - (u + w * 0.6) ** 2)); im.data[i + 3] = 255; }
+    c.putImageData(im, 0, 0);
+  }), THREE.NoColorSpace);
+  smoke.format = THREE.RedFormat; smoke.anisotropy = 1; smoke.wrapT = THREE.RepeatWrapping;
   // Boughs on a roof, and the strip of tips for its edges; without them the forest floor's picture and a bough's do.
   const thatch = photo('thatch') ? tile(shot('thatch', () => new THREE.Texture())) : null, thatchN = photo('thatch_n') ? tile(shot('thatch_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, eaves = shot('eaves', () => bough.clone());
   eaves.wrapS = THREE.RepeatWrapping;
-  return { scans, flame, thatch, thatchN, eaves, litter, moss, turf, stone, gravel, fern, bark, birch, timber, timberN: photo('timber_n') ? tile(shot('timber_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, bough, leaves, twigs, grass, cattail, ground: soil(), ripple: ripples(), ice, snow: snowed(), puff: puffs(), prints };
+  return { scans, flame, smoke, thatch, thatchN, eaves, litter, moss, turf, lean: leaning(), stone, bedrock, gravel, fern, bark, birch, timber, timberN: photo('timber_n') ? tile(shot('timber_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, bough, leaves, twigs, grass, cattail, ground: soil(), ripple: ripples(), ice, snow: snowed(), puff: puffs(), prints: pressed() };
 }
 export type Textures = ReturnType<typeof makeTextures>;
 /** Frees a run's textures. All are made afresh each run but for `once`'s and `fabric`: those, and the photos behind the rest, are kept, but let go of by the graphics card. */

@@ -1,0 +1,68 @@
+/** Stone: the scanned boulders and loose stones, the rough lumps that stand in till they come, and the shape of open rock. */
+import { readFileSync } from 'node:fs';
+import * as THREE from 'three';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Tile, generateWorld } from '../../src/sim/world';
+import { SWELL } from '../src/art/bedrock';
+import { S } from '../src/kit';
+import type { Textures } from '../src/paint';
+import { BoulderSnow, heaped, settle } from '../src/rocks';
+
+const here = vi.hoisted(() => ({ yes: true }));
+vi.mock('../src/models', async (real) => {
+  const m = await real<typeof import('../src/models')>(), kept = m.unpackModel(new Uint8Array(readFileSync(new URL('../src/art/rocks.bin', import.meta.url))));
+  return { ...m, model: (n: string) => (here.yes && n === 'rocks' ? kept : null) };
+});
+const { LAID, heap, rock } = await import('../src/scans'), { BOULDERS, COBBLES, SHARDS } = await import('../src/plants'), { Land, Relief } = await import('../src/land');
+afterEach(() => { here.yes = true; });
+const runs = (g: THREE.BufferGeometry) => (g.userData.runs as [number, number][]).map((r) => r[1] / 3);
+
+describe('stone', () => {
+  it('is light to draw, and lighter the further off it is', () => {
+    for (const lay of BOULDERS) { const n = runs(heap(lay)); expect(n[0]).toBeLessThan(1500); expect(n[1]).toBeLessThan(560); expect(n[2]).toBeLessThan(240); }
+    for (const lay of [SHARDS, COBBLES]) { const n = runs(heap(lay)); expect(n[0]).toBeLessThan(360); expect(n[1]).toBeLessThan(n[0]); expect(n[2]).toBeLessThan(n[1]); }
+  });
+  it('to build with is a metre every way, on its middle, scanned or not', () => {
+    for (const yes of [true, false]) for (let i = 0; i < LAID.length; i++) {
+      here.yes = yes; const g = rock(i), b = new THREE.Box3().setFromBufferAttribute(g.attributes.position as THREE.BufferAttribute);
+      for (const k of ['x', 'y', 'z'] as const) { expect(b.min[k], `${LAID[i]} ${k}`).toBeCloseTo(-0.5, 5); expect(b.max[k], `${LAID[i]} ${k}`).toBeCloseTo(0.5, 5); }
+    }
+  });
+  it('has its relief lean square to the way each corner faces, however it is turned', () => {
+    for (const yes of [true, false]) {
+      here.yes = yes; const g = heap(BOULDERS[0]), n = g.attributes.normal, t = g.attributes.tangent, a = new THREE.Vector3(), b = new THREE.Vector3();
+      expect(t.count).toBe(n.count); for (let i = 0; i < n.count; i++) { a.fromBufferAttribute(n, i); b.fromBufferAttribute(t, i); if (a.y < -0.9) continue; expect(b.length()).toBeCloseTo(1, 1); expect(Math.abs(a.dot(b))).toBeLessThan(0.05); } // but right underneath
+    }
+  });
+  it('lies in the ground, not on it: a boulder reaches well under where it stands', () => {
+    for (const lay of BOULDERS) { const g = heap(lay); g.computeBoundingBox(); expect(g.boundingBox!.min.y).toBeLessThan(-0.1); expect(g.boundingBox!.max.y).toBeGreaterThan(0.5); }
+  });
+  it('open rock follows the shape of the picture painted on it', () => {
+    expect(atob(SWELL.at).length).toBe(SWELL.n ** 2); expect(SWELL.high - SWELL.low).toBeLessThan(1.5);
+    // Out on the open rock, slabs and steps, but nothing you couldn't walk up.
+    const w = generateWorld(12345), R = new Relief(w), up: number[] = [], around = [0, 1, w.w, w.w + 1, -1, -w.w, -w.w - 1];
+    for (let y = 2; y < w.h - 2; y++) for (let x = 2; x < w.w - 2; x++) if (around.every((d) => w.tiles[y * w.w + x + d] === Tile.Rock)) up.push(Math.abs(R.at(x + 0.5, y) - R.at(x, y)), Math.abs(R.at(x, y + 0.5) - R.at(x, y)));
+    up.sort((a, b) => a - b); expect(up.length).toBeGreaterThan(200); expect(up[Math.floor(up.length / 2)]).toBeGreaterThan(0.1); expect(up[Math.floor(up.length * 0.99)]).toBeLessThan(1.1);
+  });
+  it('wears snow that lies on it and runs out into the ground', () => {
+    const w = generateWorld(12345), land = new Land(w, {} as Textures), R = land.relief, ray = new THREE.Raycaster(), up = new THREE.Vector3(0, 1, 0);
+    land.setSeason(40);
+    for (const [i, o] of w.objects.filter((o) => o.type === 'rocks').slice(0, 24).entries()) {
+      here.yes = i % 6 > 0; const geo = heap(BOULDERS[i % 3]), x = (o.x + 0.5) * S, z = (o.y + 0.5) * S, m = new THREE.Matrix4().compose(new THREE.Vector3(x, R.at(x / S, z / S) - 0.05, z), new THREE.Quaternion().setFromAxisAngle(up, i), new THREE.Vector3(1, 1, 1).multiplyScalar(0.8 + (i % 5) * 0.12)), at = { id: o.id, geo, m: m.elements };
+      const stone = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })); geo.setDrawRange(0, (geo.userData.runs as number[][])[0][1]); stone.matrixWorld.copy(m); const high = new THREE.Vector3(x, R.at(x / S, z / S) + 9, z);
+      let before = 0; for (const deep of [0.3, 1]) for (const fine of [true, false]) {
+        const s = settle(land, at, deep, fine);
+        const n = s.pos.length / 3; expect(s.nor.length).toBe(n * 3); expect(s.color.length).toBe(n * 3); expect(s.cover.length).toBe(n * 4); expect(s.ix.length).toBeGreaterThan(300); expect(s.ix.length / 3).toBeLessThan(fine ? 1900 : 900); expect(Math.max(...s.ix)).toBeLessThan(n);
+        for (let k = 0; k < n; k++) {
+          const over = s.pos[k * 3 + 1] - R.at(s.pos[k * 3] / S, s.pos[k * 3 + 2] / S), sum = s.cover[k * 4] + s.cover[k * 4 + 1] + s.cover[k * 4 + 2] + s.cover[k * 4 + 3];
+          expect(over).toBeGreaterThan(-1e-4); expect(over).toBeLessThan(2.2); expect(s.nor[k * 3 + 1]).toBeGreaterThan(0.1); expect(Math.hypot(s.nor[k * 3], s.nor[k * 3 + 1], s.nor[k * 3 + 2])).toBeCloseTo(1, 4); expect(sum).toBeGreaterThan(1.99); expect(sum).toBeLessThan(3.01);
+        }
+        // From above, the middle of the big stone is under it (scanned or not), and it's thicker the more there is.
+        const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(s.pos, 3)); g.setIndex(s.ix); ray.set(high, up.clone().negate());
+        const lies = ray.intersectObject(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })))[0], under = ray.intersectObject(stone)[0];
+        if (lies && under && fine) { const thick = under.distance - lies.distance; expect(thick).toBeGreaterThan(0); expect(thick).toBeGreaterThan(before); before = thick; }
+      }
+    }
+    expect(heaped(0.5)).toBe(0); expect(heaped(1)).toBe(1);
+  });
+});

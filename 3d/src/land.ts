@@ -6,8 +6,10 @@
 import * as THREE from 'three';
 import { Tile, type World } from '../../src/sim/world';
 import { Noise } from '../../src/game/art/noise';
-import { S, U, patch, clamp, ease, mix, rand } from './kit';
+import { SWELL } from './art/bedrock';
+import { CUT, S, U, patch, clamp, ease, mix, rand } from './kit';
 import type { Textures } from './paint';
+import { CRYSTALS } from './scans';
 
 const CHUNK = 16;
 /** The ground is drawn after what stands on it, so what's hidden costs nothing. */
@@ -27,6 +29,15 @@ function distance(w: number, h: number, is: (i: number) => boolean, max: number)
   for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) { const i = y * w + x; relax(i, x, y, 1, 0, 1); relax(i, x, y, 0, 1, 1); relax(i, x, y, 1, 1, 1.41); relax(i, x, y, -1, 1, 1.41); }
   return d;
 }
+
+/** How open rock swells and steps at a place (metres), as the picture painted on it does (`uBed`, laid on the same way in the ground's shader). */
+const swell = (() => {
+  const { n, metres, low, high } = SWELL, h = Uint8Array.from(atob(SWELL.at), (c) => c.charCodeAt(0));
+  return (x: number, z: number): number => {
+    const u = ((0.8 * x - 0.6 * z) / metres % 1 + 2) * n - 0.5, v = ((-0.6 * x - 0.8 * z) / metres % 1 + 2) * n - 0.5, i = Math.floor(u), j = Math.floor(v), at = (a: number, b: number) => h[(j + b) % n * n + (i + a) % n];
+    return low + mix(mix(at(0, 0), at(1, 0), u - i), mix(at(0, 1), at(1, 1), u - i), v - j) / 255 * (high - low);
+  };
+})();
 
 /** Height of the land in metres, worked out once per map. Kept free of the renderer so tests can check it. */
 export class Relief {
@@ -49,13 +60,14 @@ export class Relief {
     const toLake = this.toLake = distance(w, h, (i) => isLake(tiles[i]), 40), toLand = distance(w, h, (i) => !isLake(tiles[i]), 12);
     const noise = new Noise(world.seed ^ 0x3d);
     this.bed = new Float32Array(w * h); this.bank = new Float32Array(w * h);
+    const rocky = new Float32Array(w * h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x, t = tiles[i];
       if (isLake(t)) { this.bed[i] = this.bank[i] = -0.3 - 0.42 * Math.min(toLand[i], 9); continue; }
       const inland = ease(0.5, 6, toLake[i]);
       const roll = (noise.at(x / 5, y / 5) - 0.5) * 1.5 * inland;
       let v = 0.3 + 0.16 * Math.min(toLake[i], 3) + a[i] * 2.3 * inland + roll;
-      if (t === Tile.Rock) v += 0.5 + noise.at(x / 1.7 + 9, y / 1.7) * 1.5;
+      if (t === Tile.Rock) { v += 0.75 + noise.at(x / 3.6 + 9, y / 3.6) * 0.9; rocky[i] = 1; }
       if (t === Tile.Bog) v -= 0.12;
       this.bank[i] = Math.max(0.25, v);
       this.bed[i] = t === Tile.Creek ? this.bank[i] - 0.85 : this.bank[i];
@@ -65,8 +77,8 @@ export class Relief {
     for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) {
       const x = i / 2, y = j / 2, k = j * n + i;
       const bump = (noise.at(x * 0.9 + 31, y * 0.9) - 0.5) * 0.28;
-      const v = this.sample(this.bed, x, y);
-      this.grid[k] = v + bump * (v > 0.15 ? 1 : 0.3);
+      const v = this.sample(this.bed, x, y), rock = this.sample(rocky, x, y);
+      this.grid[k] = v + bump * (v > 0.15 ? 1 : 0.3) * (1 - 0.7 * rock) + (rock && swell(x * S, y * S) * 1.25 * rock);
       this.creek[k] = this.sample(this.bank, x, y) - 0.38;
     }
   }
@@ -83,6 +95,12 @@ export class Relief {
     // The same two triangles the mesh draws, so feet stay on the ground.
     return u + v <= 1 ? g[k] + (g[k + 1] - g[k]) * u + (g[k + n] - g[k]) * v
       : g[k + n + 1] + (g[k + n] - g[k + n + 1]) * (1 - u) + (g[k + 1] - g[k + n + 1]) * (1 - v);
+  }
+  /** How it leans there as it's lit (its corners' own directions, carried across): metres up a metre, east and south. */
+  lean(x: number, y: number): [number, number] {
+    const fx = clamp(x * 2, 1, this.n - 2.001), fy = clamp(y * 2, 1, this.h * 2 - 1.001), i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, g = this.grid, n = this.n, k = j * n + i, low = u + v <= 1;
+    const [a, p, q] = low ? [1 - u - v, u, v] : [u + v - 1, 1 - v, 1 - u], o = low ? k : k + n + 1, up = (d: number) => (a * (g[o + d] - g[o - d]) + p * (g[k + 1 + d] - g[k + 1 - d]) + q * (g[k + n + d] - g[k + n - d])) / S;
+    return [up(1), up(n)];
   }
   creekAt(x: number, y: number): number {
     const i = clamp(Math.round(x * 2), 0, this.n - 1), j = clamp(Math.round(y * 2), 0, this.h * 2);
@@ -135,8 +153,8 @@ export function pressureRidges(R: Relief): { near: Float32Array; lines: [number,
 }
 
 const COL = {
-  sand: '#a39271', rock: '#7d7a74', bog: '#5a5230', forest: '#5d5136', creek: '#6b6452', bed: '#5c5a45', deep: '#1d2f33',
-  meadow: ['#666540', '#746842', '#80745a'],
+  sand: '#8a8172', rock: '#7d7a74', bog: '#5a5230', forest: '#5d5136', creek: '#6b6452', bed: '#5c5a45', deep: '#1d2f33',
+  meadow: ['#67644a', '#706750', '#7f7463'],
 };
 /** Which of the four painted covers a tile wears: litter, turf, stone, gravel. */
 const COVER: Record<number, 0 | 1 | 2 | 3> = { [Tile.Forest]: 0, [Tile.Meadow]: 1, [Tile.Bog]: 1, [Tile.Rock]: 2, [Tile.Sand]: 3, [Tile.Water]: 3, [Tile.Deep]: 3, [Tile.Creek]: 3 };
@@ -157,6 +175,7 @@ export class Land {
   private coarse: THREE.BufferGeometry[] = []; private fine: THREE.BufferGeometry[] = [];
   private marks: THREE.DataTexture;
   private seasonNow = -1;
+  private patches: Noise;
   readonly water: THREE.Mesh;
   creeks: THREE.Mesh | null = null;
   /** Slabs of ice stood on edge along the pressure ridges, there while the ice is solid. */
@@ -187,11 +206,13 @@ export class Land {
     /** The picture of the far shore in the water, how much it's used, and the screen's size in pixels. */
     uMirror: { value: null as THREE.Texture | null },
     uMirrorK: { value: 0 },
+    /** The same painted, where there's no time for that (shore.ts), and which way it lies. */
+    uShore: { value: null as THREE.Texture | null }, uAt: { value: new THREE.Vector3() },
     uRes: { value: new THREE.Vector2(1, 1) },
   };
 
   constructor(private world: World, tex: Textures) {
-    const { w, h } = world;
+    const { w, h } = world; this.patches = new Noise(world.seed ^ 0x77);
     const R = this.relief = new Relief(world);
     this.shade = new Uint8Array(w * h);
     this.marks = new THREE.DataTexture(new Uint8Array(w * h * 4), w, h);
@@ -199,64 +220,107 @@ export class Land {
     this.marks.needsUpdate = true;
     this.ground = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
       key: 'ground',
-      uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uStone: { value: tex.stone }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uSize: { value: new THREE.Vector2(w * S, h * S) } },
-      vpars: 'attribute vec4 cover; varying vec4 vCover;', vmain: 'vCover = cover;',
-      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uGravel, uDrift, uMarks; uniform vec2 uSize; uniform float uBlow; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; vec2 gDrift = vec2(0.0); vec2 gSunk = vec2(0.0); ${BLOW}
+      uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uLean: { value: tex.lean }, uStone: { value: tex.stone }, uBed: { value: tex.bedrock }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uSize: { value: new THREE.Vector2(w * S, h * S) } },
+      vpars: 'attribute vec4 cover; varying vec4 vCover; uniform vec3 uEye; uniform float uCut;', vmain: `vCover = cover;
+          // Snow heaped on a boulder (rocks.ts) sinks away where the camera looks through that.
+          if (uCut > 0.5 && dot(cover, vec4(1.0)) > 1.5) { vec3 at = wpp.xyz, ab = uMe - uEye; float t = clamp(dot(at - uEye, ab) / dot(ab, ab), 0.0, 1.0); wpp.y -= 2.0 * max(1.0 - smoothstep(${CUT.wood.eye[0].toFixed(2)}, ${CUT.wood.eye[1].toFixed(2)}, distance(at, uEye)), t < 0.985 ? 1.0 - smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(at, uEye + ab * t)) : 0.0); transformed = wpp.xyz; }`,
+      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS}
         vec4 cov(sampler2D t, vec2 p, float w) { return w > 0.01 ? texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
       color: `{
         float dist = distance(vWP, uEye), far = smoothstep(25.0, 80.0, dist);
         float g1 = texture2D(uGrain, vWP.xz * 0.19).r, g2 = texture2D(uGrain, vWP.zx * 0.047 + 0.3).r;
         vec3 n = normalize(vWN);
-        float steep = smoothstep(0.88, 0.7, n.y);
+        float sum = dot(vCover, vec4(1.0)), steep = sum > 1.5 ? sum - 2.0 : smoothstep(0.88, 0.7, n.y); // snow heaped on boulders stays snow however steep it is: it says how steep the ground under it is (rocks.ts)
         // Four covers, the one standing higher at each spot winning, so leaves lie on grass and pebbles poke through sand.
         vec2 p = vWP.xz * 0.52, turned = vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
-        vec4 w = vCover; w.z = max(w.z, steep); w.xyw *= 1.0 - steep;
+        vec4 w = vCover / sum; w.z = max(w.z, steep); w.xyw *= 1.0 - steep;
+        // The highest waves of the year leave a line of needles and twigs along the shore.
+        if (uSheen > 0.5 && w.w > 0.2) { float line = vWP.y - 0.36 - (g2 - 0.5) * 0.35, left = smoothstep(0.085, 0.02, abs(line)) * smoothstep(0.40, 0.55, g1 + (g2 - 0.5) * 0.4) * 0.62 * w.w; w.x += left; w.w -= left; }
         // The woods wear needles and litter, thickest under the trees, and between them a carpet of moss.
         vec4 mk = texture2D(uMarks, vWP.xz / uSize);
-        float mossy = w.x > 0.01 ? smoothstep(0.44, 0.60, g2 * 0.8 + (0.5 - abs(mk.a - 0.45)) * 0.34 + (g1 - 0.5) * 0.25 - mk.b * 0.5 - 0.045) * (1.0 - steep) : 0.0;
-        vec4 a = mossy > 0.99 ? vec4(0.0) : cov(uLitter, p, w.x);
-        if (mossy > 0.01) { vec4 mo = texture2D(uMoss, turned * 1.45); float over = clamp((mossy * 2.0 - 1.0 + (mo.a - a.a) * 0.9) * 3.0 + 0.5, 0.0, 1.0); a = mossy > 0.99 ? mo : mix(a, mo, over); mossy *= over; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.125, 0.118, 0.034), mossy * w.x); }
-        vec4 b = cov(uTurf, turned * 1.55, w.y), c = cov(uStone, turned * 1.05, w.z), d = cov(uGravel, p * 0.9, w.w);
-        // Rock too steep to be painted from above is painted from the side it faces.
-        if (w.z > 0.01 && n.y < 0.86) c = mix(c, texture2D(uStone, (abs(n.x) > abs(n.z) ? vWP.zy : vWP.xy) * 0.55), smoothstep(0.86, 0.72, n.y));
-        // Moss and thin soil fill the low places in open rock.
-        if (w.z > 0.3 && n.y > 0.8) { float pit = smoothstep(0.53, 0.65, (1.0 - c.a) * 0.45 + g1 * 0.25 + g2 * 0.42) * smoothstep(0.8, 0.9, n.y); if (pit > 0.01) { vec4 mo = texture2D(uMoss, p); c = mix(c, vec4(mo.rgb * vec3(0.80, 0.80, 0.62), mo.a * 0.7), pit * smoothstep(0.2, 0.5, mo.a + pit * 0.4)); } }
+        float mossy = w.x > 0.01 ? smoothstep(0.44, 0.60, g2 * 0.8 + (0.5 - abs(mk.a - 0.45)) * 0.34 + (g1 - 0.5) * 0.25 - mk.b * 0.5 - 0.045) * (1.0 - steep) : 0.0, thick = mossy;
+        vec2 onMoss = turned * 1.45, onTurf = turned * 1.55; vec4 a = mossy > 0.99 ? vec4(0.0) : cov(uLitter, p, w.x);
+        if (mossy > 0.01) { // it stands a few centimetres up from the litter, which lies in its shade along the edge
+          vec4 mo = texture2D(uMoss, onMoss); float over = clamp((mossy * 2.0 - 1.0 + (mo.a - a.a) * 0.9) * 3.0 + 0.5, 0.0, 1.0); a.rgb *= 1.0 - 0.22 * mossy;
+          a = mossy > 0.99 ? mo : mix(a, mo, over); mossy *= over; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.125, 0.118, 0.034), mossy * w.x);
+        }
+        vec4 b = cov(uTurf, onTurf, w.y), c = vec4(0.4, 0.4, 0.4, 0.0), d = cov(uGravel, p * 0.9, w.w);
+        d.a = w.w > 0.01 ? clamp(0.33 + (d.g - 0.46) * 1.3, 0.05, 1.0) : 0.0; // dark between the pebbles, and light on them
+        // Open rock. Its slabs, joints and ledges, and the growth between them, are from an air photo of glacier-worn granite (what's in it: art/bake.py), its crust of lichen from close to.
+        if (w.z > 0.01) {
+          vec3 bd = vCover.z > 0.01 ? texture2D(uBed, turned * 0.0874).rgb : vec3(0.58); float tone = dot(bd, vec3(0.299, 0.587, 0.114));
+          vec2 sl = vec2(0.0); float grow = smoothstep(0.42, 0.34, tone + (g1 - 0.5) * 0.08) * smoothstep(0.72, 0.84, n.y);
+          if (grow < 0.98) {
+            // Too steep to be painted from above, it's painted from the side it faces.
+            vec2 at = n.y > 0.72 ? turned * 0.641 : (abs(n.x) > abs(n.z) ? vWP.zy : vWP.xy) * 0.333; c.rgb = uSheen > 0.5 || dist < 20.0 ? texture2D(uStone, at).rgb : vec3(0.51, 0.502, 0.478); float grit = c.g; // which from afar is all one colour, so slow devices don't look it up
+            c = vec4(c.rgb * max(tone, 0.38) * 1.42, 0.3 + 0.3 * grit);
+            // Its grain and the lichen's crust stand up from it, close by, and at your feet it shows what it's made of.
+            if (uSheen > 0.5 && dist < 12.0 && n.y > 0.72) {
+              sl = (vec2(texture2D(uStone, at + vec2(0.0016, 0.0)).g, texture2D(uStone, at + vec2(0.0, 0.0016)).g) - grit) * 0.9 * (1.0 - smoothstep(5.0, 12.0, dist));
+              c.rgb *= crystals(vWP.xz, dist);
+            }
+          }
+          if (grow > 0.02) {
+            // Moss in some hollows, needles and heath in others.
+            float heath = smoothstep(0.46, 0.60, g2 * 0.75 + g1 * 0.35); vec4 mo = heath > 0.5 ? texture2D(uLitter, p) : texture2D(uMoss, onMoss);
+            c = mix(c, vec4(mo.rgb, mo.a * 0.6), grow); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.085, 0.083, 0.026), vec3(0.118, 0.078, 0.042), heath), grow * w.z);
+          }
+          sl = sl * (1.0 - grow) + (bd.br - tone) * vec2(3.88, 4.9); gSlab = vec2(0.8 * sl.x + 0.6 * sl.y, 0.8 * sl.y - 0.6 * sl.x) * w.z;
+        }
         vec4 hh = w * 1.6 + vec4(a.a, b.a, c.a, d.a) * 0.55 * step(0.01, w); float top = max(max(hh.x, hh.y), max(hh.z, hh.w)) - 0.22;
         w = max(hh - top, 0.0); w /= w.x + w.y + w.z + w.w;
         vec3 t = a.rgb * w.x + b.rgb * w.y + c.rgb * w.z + d.rgb * w.w;
-        gH = a.a * w.x + b.a * w.y * 0.8 + c.a * w.z * 1.5 + d.a * w.w;
+        gH = a.a * w.x + b.a * w.y * 0.8 + c.a * w.z * 1.5 + d.a * w.w; float lumps = gH + (0.3 - 0.6 * a.a) * w.x + (0.24 - 0.48 * b.a) * w.y; // fine relief comes out two dots square: less of it where it's this fine
+        // Close by, the light goes by the lumps and locks of needles, moss and grass, and the same ground seen larger over itself breaks up its repeats.
+        if (uSheen > 0.5 && dist < 40.0 && w.x + w.y > 0.01) {
+          const mat2 back = mat2(0.8, -0.6, 0.6, 0.8); vec2 lie = vec2(0.0); vec3 wide = vec3(1.0); lumps = c.a * w.z * 1.5 + d.a * w.w + 0.38 * (w.x + w.y);
+          if (w.x > 0.01) {
+            lie += ((thick < 0.99 ? texture(uLean, vec3(p, 0.0)).rg - 0.502 : vec2(0.0)) * (1.0 - thick) + (thick > 0.01 ? back * (texture(uLean, vec3(onMoss, 1.0)).rg - 0.502) : vec2(0.0)) * thick) * w.x;
+            wide += (texture2D(uLitter, turned.yx * 0.31).rgb * vec3(2.38, 2.5, 2.66) - 1.0) * w.x; lumps += 0.6 * thick * w.x;
+          }
+          if (w.y > 0.01) { lie += back * (texture(uLean, vec3(onTurf, 2.0)).rg - 0.502) * w.y; wide += (texture2D(uTurf, p.yx * 0.37 + 0.2).rgb * vec3(2.13, 2.17, 2.7) - 1.0) * w.y; }
+          gLie = lie * (1.2 - 0.35 * w.y) * (1.0 - smoothstep(14.0, 40.0, dist)); t *= mix(vec3(1.0), wide, 0.35);
+        }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.16, 0.145), steep * 0.8);
         // The covers are painted round mid grey; broad patches of light and dark keep them from looking tiled.
         diffuseColor.rgb *= mix(vec3(dot(t, vec3(0.33))), t, 0.85) * t * 5.2 * (0.55 + g2 * 0.95);
         // Wet at the water's edge, and dark under it.
         float wet = 1.0 - smoothstep(0.0, 0.3, vWP.y);
-        diffuseColor.rgb *= 1.0 - 0.5 * wet;
+        diffuseColor.rgb *= 1.0 - 0.56 * wet;
         // #171: how far up the small waves have just wetted it, for its shine.
         gWet = smoothstep(0.17 + 0.05 * sin(uTime * 0.6 + vWP.x * 0.35 + vWP.z * 0.28) + 0.05 * (g1 - 0.5), 0.03, vWP.y) * smoothstep(-0.10, 0.0, vWP.y);
+        diffuseColor.rgb *= 1.0 - 0.42 * gWet;
         gShade = mk.a * smoothstep(0.0, 0.3, vWP.y);
-        float cover = 0.0, fluff = 0.0; vec3 snow = vec3(0.0);
+        float cover = 0.0; vec3 snow = vec3(0.0);
         // Snow settles in the hollows first, last on steep and under-the-trees ground.
         if (uSnow >= 0.02) {
-        vec4 fr = texture2D(uDrift, vWP.xz * 0.075); // the wind's long drifts and the crust's grain
+        vec4 fr = texture2D(uDrift, vWP.xz * 0.075); // the wind's long drifts, how they slope, and the ripples on them
         float lie = smoothstep(0.62, 0.3, (1.0 - fr.r) * 0.55 + g1 * 0.45 - (n.y - 0.9) * 1.2);
         cover = smoothstep(0.02, 0.3, uSnow * 1.35 - (1.0 - lie) * 0.35 - gH * 0.18 * (1.0 - far) - gShade * 0.12 - 0.05) * (1.0 - steep * 0.75);
         cover *= smoothstep(-0.06, 0.1, vWP.y);
         cover *= 1.0 - mk.b * 0.55 * (1.0 - smoothstep(0.7, 1.0, uSnow) * 0.6);
-        snow = vec3(0.83, 0.885, 0.96) * (0.88 + 0.13 * g2 + 0.13 * (fr.a - 0.5) + 0.17 * (fr.r - 0.5)); fluff = fr.a * 0.9 + fr.r * 0.4;
-        // It lies in long low drifts out in the open and in soft swells under the trees, lit on one side.
-        if (uSheen > 0.5 && dist < 70.0) {
-          vec2 q = vWP.xz * 0.075, q2 = vec2(p.y, p.x) * 0.36;
-          float h2 = texture2D(uDrift, q2).r;
-          gDrift = (vec2(texture2D(uDrift, q + vec2(0.017, 0.0)).r, texture2D(uDrift, q + vec2(0.0, 0.017)).r) - fr.r) * mix(0.85, 0.7, gShade);
-          gDrift += (vec2(texture2D(uDrift, q2 + vec2(0.0, 0.03)).r, texture2D(uDrift, q2 + vec2(0.03, 0.0)).r) - h2) * mix(0.2, 0.42, gShade) * (1.0 - smoothstep(15.0, 40.0, dist));
-          gDrift *= cover * smoothstep(0.3, 0.8, uSnow) * (1.0 - smoothstep(40.0, 70.0, dist)); snow *= 0.94 + 0.12 * h2;
+        snow = vec3(0.92, 0.94, 0.975) * (0.90 + 0.10 * g2 + 0.12 * (fr.a - 0.5) + 0.12 * (fr.r - 0.5));
+        // The light falls on one side of the drifts and ripples and not the other: at their own size, again smaller and lying another way, and finest by
+        // your feet. Under the trees there are fewer ripples, but clods have dropped from the boughs.
+        gDrift = fr.gb * (1.0 - 0.3 * gShade);
+        if (uSheen > 0.5 && dist < 45.0) {
+          const mat2 turn = mat2(0.80, 0.60, -0.60, 0.80);
+          vec4 f2 = texture2D(uDrift, turn * vWP.xz * 0.31);
+          gDrift += f2.gb * turn * (0.7 + 1.5 * gShade) * (1.0 - smoothstep(18.0, 45.0, dist)); snow *= 0.94 + 0.12 * f2.a;
+          if (dist < 12.0) gDrift += texture2D(uDrift, vWP.zx * 1.07 + 0.37).bg * 0.6 * (1.0 - smoothstep(5.0, 12.0, dist));
+          if (gShade > 0.2 && dist < 14.0) { // small and soft, several together: anything bigger or crisper would be taken for a print
+            vec2 at = vWP.xz * 8.3 + (f2.a - 0.5) * 1.6, c = floor(at), k = vec2(c.x * 0.7317 + c.y * 0.1391, c.y * 0.6173 - c.x * 0.2171); float a = h21(k), b = h21(k + 19.7);
+            at = fract(at) - 0.5 - (vec2(a, b) - 0.5) * 0.5; float r = length(at), e = r / (0.10 + 0.2 * fract(a * 37.0)), lump = step(b, 0.9 * (gShade - 0.15) * smoothstep(0.5, 0.66, g1)) * (1.0 - smoothstep(6.0, 14.0, dist)) * smoothstep(1.3, 0.5, e);
+            gDrift -= at / max(r, 0.001) * lump * min(1.0, e) * 0.5; snow *= 1.0 + 0.05 * lump;
+          }
         }
+        gDrift *= smoothstep(0.3, 0.8, uSnow) * (1.0 - smoothstep(40.0, 70.0, dist));
         // Needles and bark dropped on it under the trees.
         snow = mix(snow, vec3(0.16, 0.13, 0.09), gShade * 0.55 * smoothstep(0.6, 0.85, a.a * step(0.01, vCover.x)) * (1.0 - far));
         // #172: a packed path is trodden down into it, with soft uneven edges for the light to catch.
         float lean = (g2 - 0.5) * 0.35, trod = smoothstep(0.25, 0.62, mk.r + lean);
-        if (mk.r > 0.01 && dist < 30.0) gSunk = (vec2(smoothstep(0.25, 0.62, texture2D(uMarks, (vWP.xz + vec2(0.25, 0.0)) / uSize).r + lean), smoothstep(0.25, 0.62, texture2D(uMarks, (vWP.xz + vec2(0.0, 0.25)) / uSize).r + lean)) - trod) * 0.75 * cover;
-        snow *= 1.0 - 0.17 * trod; fluff *= 1.0 - 0.45 * trod;
+        if (mk.r > 0.01 && dist < 30.0) gDrift = mix(gDrift, vec2(0.0), 0.6 * trod) - (vec2(smoothstep(0.25, 0.62, texture2D(uMarks, (vWP.xz + vec2(0.25, 0.0)) / uSize).r + lean), smoothstep(0.25, 0.62, texture2D(uMarks, (vWP.xz + vec2(0.0, 0.25)) / uSize).r + lean)) - trod) * 0.75 * (1.0 - smoothstep(7.0, 26.0, dist));
+        gDrift *= cover; snow *= 1.0 - 0.17 * trod;
         if (uBlow > 0.0) snow = mix(snow * (1.0 - 0.08 * uBlow), vec3(1.04, 1.08, 1.14), blown(vWP.xz) * 0.6 * (1.0 - gShade));
         }
         // #141: trodden ground (round camp, and the routes you walk most) is flattened to bare earth where no snow lies.
@@ -268,25 +332,26 @@ export class Land {
         diffuseColor.rgb *= 1.0 - 0.4 * uRained * (1.0 - cover) * (1.0 - wet);
         gWet = max(gWet, uRained * (0.25 + 0.6 * smoothstep(0.55, 0.3, g2)) * smoothstep(-0.05, 0.05, vWP.y));
         gCover = cover; gWet *= 1.0 - cover;
-        gH = mix(gH, fluff, cover); gK = (1.0 - smoothstep(7.0, 26.0, dist)) * mix(0.022, 0.03, cover);
+        gH = mix(lumps, 0.75, cover); gK = (1.0 - smoothstep(7.0, 26.0, dist)) * 0.024 * (1.0 - 0.9 * w.z * (1.0 - cover)); gLie = gLie * (1.0 - cover) + gDrift + gSlab * (1.0 - 0.7 * cover); // the snow's own edge stands up a little
       }`,
       // Relief from the covers' own heights, close by.
       bump: `if (gK > 0.001) {
         vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx);
         float det = dot(sx, r1); vec3 gr = sign(det) * (dFdx(gH) * r1 + dFdy(gH) * r2) * gK;
+        if (uSheen > 0.5) gr *= min(1.0, 0.7 * abs(det) / max(length(gr), 1e-12)); // no steeper than that, or single dots along the snow's edge catch the sun
         normal = normalize(abs(det) * normal - gr);
-        normal = normalize(normal + (viewMatrix * vec4(gSunk.x, 0.0, gSunk.y, 0.0)).xyz * min(1.0, gK * 60.0));
       }
-      if (gCover > 0.02) normal = normalize(normal - (viewMatrix * vec4(gDrift.x, 0.0, gDrift.y, 0.0)).xyz);`,
+      normal = normalize(normal - (viewMatrix * vec4(gLie.x, 0.0, gLie.y, 0.0)).xyz);`,
       // The sky is brightest round the sun, so even in the shade a hollow or a drift in the snow has a light side and a dark one.
       glow: `if (gCover > 0.02) outgoingLight *= 1.0 + 0.75 * gCover * dot((vec4(normal, 0.0) * viewMatrix).xz, uSunD.xz);
       if (gWet > 0.01 || gCover > 0.4) {
         vec3 to = uEye - vWP; float d = length(to); to /= d; vec3 halfway = normalize(to + uSunD);
         float sunny = smoothstep(0.0, 0.06, dot(reflectedLight.directDiffuse, vec3(0.33))); // none in the shade
+        outgoingLight *= 1.0 + gCover * sunny * (0.45 + 0.5 * pow(max(0.0, -dot(to.xz, uSunD.xz)), 3.0)); // snow in the sun is the brightest thing there is, most of all looking toward it
         // #171: wet stones and sand shine: the sky at a slant, and the sun.
         if (gWet > 0.01) {
           vec3 n = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
-          outgoingLight += gWet * (uSkyC * (0.015 + 0.22 * pow(1.0 - max(0.0, dot(n, to)), 4.0)) * (0.3 + 1.4 * gH) + uSunC * sunny * 0.8 * pow(max(0.0, dot(n, halfway)), 48.0));
+          outgoingLight += gWet * (mix(uSkyC, vec3(dot(uSkyC, vec3(0.33))), 0.5) * (0.006 + 0.2 * pow(1.0 - max(0.0, dot(n, to)), 4.0)) * (0.3 + 1.4 * gH) + uSunC * sunny * 0.8 * pow(max(0.0, dot(n, halfway)), 48.0));
         }
         // #172: crystals in the snow, each lying its own way: one flashes when it happens to throw the sun or moon at you.
         if (gCover > 0.4 && d < 20.0) {
@@ -322,7 +387,7 @@ export class Land {
   private waterMaterial(key: string, creek: number) {
     return patch(new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x000000, transparent: true }), {
       key, uniforms: { ...this.wu, uSkyWind: U.wind, uCreek: { value: creek } },
-      pars: `uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror; uniform vec2 uRes; vec3 wN; float wFres; float wOpen; vec3 wGlint; vec2 wTilt = vec2(0.0); float wNet = 0.0; ${BLOW}
+      pars: `uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror, uShore; uniform vec2 uRes; uniform vec3 uAt; vec3 wN; float wFres, wOpen, wBlur = 0.0; vec3 wGlint; vec2 wTilt = vec2(0.0); float wNet = 0.0; ${BLOW}
         // Rings where raindrops land: one drop at a time in each cell, each somewhere new.
         vec2 rings(vec2 p, float t) { vec2 c = floor(p); float h = h21(c), k = t + h, n = floor(k); k -= n;
           vec2 d = fract(p) - 0.5 - (vec2(h21(c + n * 7.1), h21(c - n * 3.7)) - 0.5) * 0.5; float r = length(d), w = (r - k * 0.42) * 26.0;
@@ -338,39 +403,59 @@ export class Land {
           vec2 flow = uCreek > 0.5 ? vec2(-0.06, -0.22) : vec2(0.05 + 0.05 * uSkyWind, 0.006);
           // Three sizes of wave, each lying a little across the last, all running before the wind (it blows from the east).
           const mat2 A = mat2(0.94, 0.342, -0.342, 0.94), B = mat2(0.87, -0.5, 0.5, 0.87);
-          vec3 t2 = texture2D(uRipple, A * vWP.xz * 0.031 + uTime * flow * 0.45).rgb, t1 = texture2D(uRipple, vWP.xz * vec2(0.127, 0.113) + uTime * flow).rgb;
-          vec2 r = (t1.rg - 0.5) * 0.9 + (t2.rg - 0.5) * A * 1.1;
-          // Gusts cross the lake in dark ruffled patches, with slicks between them.
+          // Gusts cross the lake in ruffled lanes, with slicks between them that hold the far shore like a glass.
           float gust = uCreek > 0.5 ? 0.5 : smoothstep(0.25, 0.75, texture2D(uDrift, vWP.xz * vec2(0.0045, 0.008) + vec2(uTime * (0.002 + 0.01 * uSkyWind), 0.0)).r);
-          float rough = (0.05 + 0.62 * uSkyWind) * (0.3 + 1.2 * gust) / (1.0 + away * 0.035); // far off, the ripples blend into a sheen instead of stripes
-          // Close by, small quick ripples ride on the big ones.
-          float froth = t1.b;
-          if (uFine > 0.5 && away < 30.0) { vec3 t3 = texture2D(uRipple, B * vWP.xz * 0.43 + uTime * flow * 2.3).rgb; r += (t3.rg - 0.5) * B * 0.9 * (1.0 - away / 30.0); froth = froth * 0.45 + t3.b * 0.55; }
-          r *= rough;
+          vec2 p1 = vWP.xz * vec2(0.127, 0.113), p2 = A * vWP.xz * 0.031, k = vec2(0.9, 1.1), pace = vec2(1.0, 0.45); bool plain = uCreek < 0.5 && uFine < 1.5;
+          if (plain) {
+            // On slower devices two sizes only: the smallest the eye can make out from here, each going over into one four times as long where it's the other that shows.
+            float o = log2(max(away * 120.0 / uRes.y, 1.0)) + 1.5 * uSkyWind; vec2 g = vec2(1.0, 0.707) * exp2(-floor(o * 0.5 + vec2(0.5, 0.0)));
+            k.x = abs(1.0 - mod(o, 2.0)); k.y = 1.0 - k.x; k *= 1.7 / length(k); p1 = vWP.xz * 0.8 * g.x * g.x; p2 = A * vWP.xz * 0.8 * g.y * g.y; pace = 3.1 * g;
+          }
+          vec3 t2 = texture2D(uRipple, p2 + uTime * flow * pace.y).rgb, t1 = texture2D(uRipple, p1 + uTime * flow * pace.x).rgb;
+          vec2 r = (t1.rg - 0.5) * k.x + (t2.rg - 0.5) * A * k.y; float froth = t1.b, cap, rough, slow = plain ? gust : t2.b;
+          if (uCreek > 0.5) { rough = (0.05 + 0.62 * uSkyWind) * 0.9 / (1.0 + away * 0.035); r *= rough; }
+          else {
+            if (plain) cap = 0.245 + dot(vec2(t1.b, t2.b) * 0.65 + vec2(t1.r, t2.r) * 0.73 - 0.69, k);
+            else {
+              // On quick ones: ripples of that size over the longer waves, so the lake never goes flat; and narrower lanes in the wide ones.
+              float o = log2(max(away, 6.0) / 6.0), f = 0.8 * exp2(-floor(o)), next = smoothstep(0.5, 0.95, fract(o)); vec2 p = B * vWP.xz, px = B * dFdx(vWP.xz), py = B * dFdy(vWP.xz);
+              vec3 t3 = textureGrad(uRipple, p * f + uTime * flow * 3.5 * sqrt(f), px * f, py * f).rgb;
+              if (next > 0.0) t3 = mix(t3, textureGrad(uRipple, p * f * 0.5 + uTime * flow * 3.5 * sqrt(f * 0.5), px * f * 0.5, py * f * 0.5).rgb, next);
+              r = r * 0.45 + (t3.rg - 0.5) * B * 1.35; froth = froth * 0.45 + t3.b * 0.55; cap = t2.b * 0.5 + t1.b * 0.3 + (t1.r - 0.5) * 0.35 + (t3.b - 0.5) * 0.5 + 0.1;
+              gust = clamp(gust * 0.6 + 0.9 * smoothstep(0.3, 0.8, texture2D(uDrift, vWP.xz * vec2(0.017, 0.041) + vec2(uTime * 0.006, 0.2)).r) - 0.1, 0.0, 1.0);
+            }
+            rough = (0.006 + 0.2 * uSkyWind * sqrt(uSkyWind)) * mix(0.12 + 1.75 * gust, 0.65 + 0.7 * gust, uSkyWind); r *= (4.2 - 1.8 * uSkyWind) * rough; wBlur = rough * (0.3 + 0.35 * uSkyWind + 0.6 * smoothstep(8.0, 110.0, away));
+          }
           // Over the shallows each ripple bends the sun into bright threads that wander on the stones.
           if (uFine > 0.5 && depth < 1.0 && away < 26.0) {
-            vec2 q = vWP.xz * 0.5 + r * 0.05; float n1 = texture2D(uRipple, A * q + uTime * vec2(0.021, 0.013)).b, n2 = texture2D(uRipple, B * q * 0.83 - uTime * vec2(0.017, -0.019)).b;
-            wNet = pow(1.0 - min(1.0, abs(n1 + n2 - 1.0) * 3.2), 4.0) * smoothstep(0.02, 0.22, depth) * smoothstep(1.0, 0.4, depth) * (1.0 - away / 26.0);
+            vec2 q = vWP.xz * 0.9 + r * 0.25; float n1 = texture2D(uRipple, A * q + uTime * vec2(0.037, 0.023)).b, n2 = texture2D(uRipple, B * q * 0.83 - uTime * vec2(0.031, -0.034)).b;
+            wNet = pow(1.0 - min(1.0, abs(n1 + n2 - 1.0) * 2.6), 3.0) * smoothstep(0.02, 0.25, depth) * smoothstep(1.0, 0.4, depth) * (1.0 - away / 26.0);
           }
-          if (uRain > 0.02 && away < 26.0) r += (rings(vWP.xz * 1.7, uTime * 1.3) + (uFine > 0.5 ? rings(vWP.zx * 2.6 + 5.3, uTime * 1.7) : vec2(0.0))) * 0.32 * uRain * (1.0 - away / 26.0);
+          if (uRain > 0.02) {
+            // Rain beats the small waves down and roughens what's left, so it shines less and shows less.
+            r *= 1.0 - 0.45 * uRain; wBlur += 0.05 * uRain;
+            if (away < 26.0) r += (rings(vWP.xz * 1.7, uTime * 1.3) + (uFine > 0.5 ? rings(vWP.zx * 2.6 + 5.3, uTime * 1.7) : vec2(0.0))) * 0.32 * uRain * (1.0 - away / 26.0);
+          }
           wN = normalize(vec3(r.x, 1.0, r.y));
-          wFres = 0.03 + 0.97 * pow(1.0 - max(0.0, dot(view, wN)), 5.0);
+          // Waves too small to see still turn some of the surface toward you, so rough water shines less at a slant than smooth.
+          wFres = 0.02 + 0.98 * pow(1.0 - max(0.0, dot(view, wN)), 5.0 * exp(-2.69 * wBlur)) / (1.0 + 22.7 * wBlur * sqrt(wBlur));
           // A forest lake: clear and tea-brown over the stones, near black where it's deep.
           vec3 water = mix(vec3(0.115, 0.095, 0.050), vec3(0.030, 0.042, 0.036), smoothstep(0.05, 0.9, depth));
-          water = mix(water, vec3(0.006, 0.014, 0.019), smoothstep(0.7, 2.6, depth));
-          float a = mix(0.34, 0.97, smoothstep(0.0, 1.25, depth));
+          water = mix(water, vec3(0.009, 0.0145, 0.0160), smoothstep(0.7, 2.6, depth));
+          // How much of the bed it hides goes by how far you look through it: at a slant half as far again as straight down.
+          float a = 1.0 - exp(-1.25 * max(depth, 0.0) / sqrt(0.435 + 0.565 * view.y * view.y));
           if (uCreek < 0.5) {
             // Small waves run up the shore: a broken line of foam, and another on its way in behind it.
-            float run = uTime * (0.5 + 0.35 * uSkyWind) + vWP.x * 0.35 + vWP.z * 0.28 + t2.b * 5.0, lap = 0.035 + 0.03 * sin(run);
+            float run = uTime * (0.5 + 0.35 * uSkyWind) + vWP.x * 0.35 + vWP.z * 0.28 + slow * 5.0, lap = 0.035 + 0.03 * sin(run);
             float foam = smoothstep(0.035, 0.0, abs(depth - lap)) * smoothstep(0.42, 0.68, froth) * (0.45 + 0.55 * uSkyWind);
             foam += smoothstep(0.05, 0.0, abs(depth - 0.34 + 0.13 * fract(run * 0.16))) * smoothstep(0.52, 0.72, froth) * (0.05 + uSkyWind);
             // Whitecaps, out where a hard wind has room to raise them: a few, along the crests of the big waves, trailing froth.
-            if (uSkyWind > 0.35) foam += smoothstep(0.70, 0.86, t2.b * 0.62 + t1.b * 0.38 + (gust - 0.5) * 0.12) * smoothstep(0.38, 0.62, froth) * smoothstep(0.35, 0.8, uSkyWind) * smoothstep(0.9, 2.2, depth) * 0.75;
+            if (uSkyWind > 0.35) foam += smoothstep(0.74, 0.85, cap + (gust - 0.5) * 0.12) * smoothstep(0.35, 0.8, uSkyWind) * smoothstep(0.9, 2.2, depth) * 0.75;
             foam = clamp(foam, 0.0, 1.0);
             water = mix(water, vec3(0.62, 0.66, 0.67), foam * 0.6); a = max(a, foam * 0.75); wFres *= 1.0 - foam * 0.7;
             // Skim ice, thin as a pane, creeping out from the shore in the cold days before the freeze.
             if (uSkim > 0.0) {
-              float edge = uSkim * 0.75 * (0.6 + 0.7 * t2.b), skim = smoothstep(edge, edge - 0.05, depth);
+              float edge = uSkim * 0.75 * (0.6 + 0.7 * slow), skim = smoothstep(edge, edge - 0.05, depth);
               vec4 f = texture2D(uFrost, vWP.xz * 0.14);
               water = mix(water, vec3(0.20, 0.25, 0.28) + (f.r * 0.5 + f.g * 0.3) * 0.5, skim * 0.75); a = max(a, skim * 0.72);
               wN = normalize(mix(wN, vec3(0.0, 1.0, 0.0), skim));
@@ -421,26 +506,30 @@ export class Land {
       bump: 'if (uIce > 1.5) normal = normalize((viewMatrix * vec4(-wTilt.x, 1.0, -wTilt.y, 0.0)).xyz);',
       glow: `{
         vec3 view = normalize(uEye - vWP), h = normalize(view + uSunDir);
-        // The far shore's trees stand in the water as a dark band.
-        vec3 back = reflect(-view, wN); float up = max(back.y, 0.0) + 0.05 * (vnoise(vWP.xz * 0.21) - 0.5);
-        vec3 refl = mix(uSky * vec3(0.30, 0.34, 0.31), mix(uSky, uZen, smoothstep(0.05, 0.6, up)), mix(1.0, smoothstep(0.05, 0.17, up), wOpen));
         // Shade hardly shows on water you see into: it's lit through and through.
         if (wOpen > 0.5) outgoingLight = reflectedLight.indirectDiffuse * 1.5 + reflectedLight.directDiffuse * 0.4;
-        if (wNet > 0.0) outgoingLight += reflectedLight.directDiffuse * vec3(1.0, 0.98, 0.86) * wNet * 6.5 * min(1.0, dot(uSunCol, vec3(0.9))); // the sun's, not a lamp's
-        outgoingLight = mix(outgoingLight, refl, clamp(wFres, 0.0, 1.0) * (1.0 - uMirrorK * step(uCreek, 0.5)));
-        wGlint = uSunCol * pow(max(0.0, dot(wN, h)), mix(180.0, 420.0, wOpen)) * mix(0.8 * clamp(wFres * 3.0, 0.0, 1.0), 2.2, wOpen);
+        if (wNet > 0.0) outgoingLight += uSunCol * vec3(0.20, 0.18, 0.13) * wNet * min(1.0, dot(reflectedLight.directDiffuse, vec3(0.33)) / max(dot(diffuseColor.rgb * uSunCol, vec3(0.33)), 0.002)); // where the sun gets to
+        // What a creek shows of the sky between its banks, and thick ice of all of it; the lake's own is laid on last.
+        if (uCreek > 0.5 || uIce > 1.5) { float up = max(reflect(-view, wN).y, 0.0); outgoingLight = mix(outgoingLight, mix(uSky * vec3(0.30, 0.34, 0.31), mix(uSky, uZen, smoothstep(0.05, 0.6, up)), max(smoothstep(0.05, 0.17, up), 1.0 - wOpen)), clamp(wFres, 0.0, 1.0)); }
+        float tight = mix(180.0, 1.0 / (0.0024 + 1.6 * wBlur * wBlur), wOpen); wGlint = uSunCol * pow(max(0.0, dot(wN, h)), tight) * mix(0.8 * clamp(wFres * 3.0, 0.0, 1.0), 0.0053 * tight, wOpen);
         outgoingLight += wGlint;
         // #140: on a moonlit night the open water keeps a faint broad sheen toward the moon, so the shore edge reads.
         if (uMoonK > 0.01) outgoingLight += vec3(0.26, 0.33, 0.46) * uMoonK * (0.22 * clamp(wFres, 0.0, 1.0) + 0.55 * pow(max(0.0, dot(wN, h)), 10.0)) * (uIce > 0.5 ? 0.45 : 1.0);
         diffuseColor.a = max(diffuseColor.a, wFres);
       }`,
-      // The real far shore, mirrored, broken up by the ripples.
-      last: `if (uMirrorK > 0.01 && uCreek < 0.5) {
-        vec2 q = gl_FragCoord.xy / uRes; float near = 1.0 / (1.0 + distance(vWP, uEye) * 0.03);
-        q = vec2(1.0 - q.x, q.y) + vec2(wN.x, -abs(wN.z) * 1.6 - abs(wN.x) * 0.5) * 0.22 * near * mix(0.25, 1.0, wOpen);
-        vec3 m = texture2D(uMirror, clamp(q, 0.002, 0.998)).rgb;
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, m * 0.94 + min(wGlint, vec3(1.0)) * 0.6 * smoothstep(0.22, 0.5, max(m.r, m.g)), // no sun comes off the water where the far trees stand before it
-          clamp(wFres, 0.0, 1.0) * uMirrorK);
+      // The sky and the far shore, broken up by the ripples: each shows what stands higher up, or to one side, by twice its own slope.
+      last: `if (uIce < 1.5 && uCreek < 0.5) {
+        vec3 v = normalize(uEye - vWP), back = reflect(-v, wN), m = vec3(0.0);
+        if (uMirrorK < 1.0) m = texture2D(uShore, vec2(sqrt(min(abs(back.y) + wBlur * 0.35, 1.0)) * 0.97917 + 0.01042, 0.5 + dot(back.xz, vec2(-uAt.y, uAt.x)) / max(dot(back.xz, uAt.xy), 0.001) * uAt.z)).rgb;
+        if (uMirrorK > 0.0) {
+          vec2 q = gl_FragCoord.xy / uRes, on = normalize(-v.xz); q.x = 1.0 - q.x; q += vec2(dot(back.xz, vec2(on.y, -on.x)) * uRes.y / uRes.x, v.y - abs(back.y)) * 0.94;
+          // Those too small to see draw it all out into streaks.
+          float soft = min(log2(1.0 + 150.0 * wBlur), 3.5);
+          vec3 n = textureLod(uMirror, clamp(q - vec2(0.0, wBlur * (uFine > 1.5 ? 0.15 : 0.5)), 0.002, 0.998), soft).rgb;
+          if (uFine > 1.5) n = n * 0.62 + textureLod(uMirror, clamp(q - vec2(0.0, wBlur * 1.2), 0.002, 0.998), soft + 0.6).rgb * 0.38;
+          m = mix(m, n, uMirrorK);
+        }
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, m * 0.94 + min(wGlint, vec3(1.0)) * 0.6 * smoothstep(0.22, 0.5, max(m.r, m.g)), clamp(wFres, 0.0, 1.0)); // no sun comes off the water where the far trees stand before it
       }`,
     });
   }
@@ -567,6 +656,18 @@ export class Land {
     return Math.max(0.6, this.relief.at(ex, ey)) + (k - 1) * l * 0.16 * (1.2 + Math.sin(ex * 0.13 + ey * 0.17));
   }
 
+  /** What the ground wears at its corner nearest a point in tiles: its four covers, then its colour. For what's drawn as the ground is, but lies on it. */
+  wears(x: number, y: number): number[] {
+    const { w, h } = this.world, m = CHUNK * 2 + 1, i = clamp(Math.round(x * 2), 0, w * 2), j = clamp(Math.round(y * 2), 0, h * 2), cx = Math.min(Math.floor(i / 2 / CHUNK), Math.ceil(w / CHUNK) - 1), cy = Math.min(Math.floor(j / 2 / CHUNK), Math.ceil(h / CHUNK) - 1);
+    const { cover, color } = this.fine[cy * Math.ceil(w / CHUNK) + cx].attributes, k = (j - cy * CHUNK * 2) * m + i - cx * CHUNK * 2;
+    return [...cover.array.slice(k * 4, k * 4 + 4), ...color.array.slice(k * 3, k * 3 + 3)];
+  }
+  /** A meadow isn't one colour: green where it stays damp, bleached where it's dry, brown where it has rotted down. How much of each at a point in tiles (its grass asks too). */
+  tone(x: number, y: number): { green: number; pale: number; brown: number } {
+    const n = this.patches, at = (k: number, seed: number) => n.at(x * k + seed, y * k + seed * 0.7);
+    return { green: ease(0.48, 0.70, at(0.33, 300)), pale: ease(0.50, 0.74, at(0.55, 410)), brown: ease(0.52, 0.76, at(0.47, 520)) };
+  }
+
   /** The land's colours for the season: meadows go green, gold, straw. Cheap to call; it works only on a change. */
   setSeason(day: number) {
     const s = day < 4 ? 0 : day < 12 ? 1 : 2;
@@ -578,7 +679,10 @@ export class Land {
       [Tile.Deep]: c(COL.deep), [Tile.Water]: c(COL.bed), [Tile.Sand]: c(COL.sand), [Tile.Meadow]: c(COL.meadow[s]),
       [Tile.Forest]: c(COL.forest), [Tile.Rock]: c(COL.rock), [Tile.Bog]: c(COL.bog), [Tile.Creek]: c(COL.creek),
     };
-    const noise = new Noise(this.world.seed ^ 0x77), m = CHUNK * 2 + 1, litter = c('#66492e');
+    const noise = this.patches, m = CHUNK * 2 + 1, litter = c('#66492e'), fresh = 1 - 0.3 * s;
+    // Needles and moss gather round a boulder, so one on bare rock lies in a patch of them.
+    const lee = new Map<number, number>();
+    for (const o of this.world.objects) if (o.type === 'rocks') for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const k = (o.y * 2 + 1 + j) * R.n + o.x * 2 + 1 + i; lee.set(k, Math.max(lee.get(k) ?? 0, ease(1.8, 0.5, Math.hypot(i, j)))); }
     for (const ch of this.chunks) {
       const { cx, cy } = ch.userData as { cx: number; cy: number }, a = ch.geometry.attributes.color as THREE.BufferAttribute, p = a.array as Float32Array, cv = ch.geometry.attributes.cover as THREE.BufferAttribute, q = cv.array as Float32Array;
       q.fill(0);
@@ -591,6 +695,10 @@ export class Land {
           q[(j * m + i) * 4 + COVER[t]] += 0.25;
           r += k.r / 4; g += k.g / 4; b += k.b / 4;
         }
+        const o = (j * m + i) * 4, z = q[o + 2] * (lee.get((cy * 2 + j) * R.n + cx * 2 + i) ?? 0), duff = by[Tile.Forest];
+        if (z) { q[o] += z; q[o + 2] -= z; r = mix(r, duff.r, z); g = mix(g, duff.g, z); b = mix(b, duff.b, z); }
+        const open = q[(j * m + i) * 4 + 1];
+        if (open > 0) { const { green, pale, brown } = this.tone(x, y), k = green * fresh * 0.75 * open, l = brown * 0.6 * open, u = 1 + pale * 0.35 * open; r *= u * (1 - 0.42 * k) * (1 - 0.34 * l); g *= u * (1 - 0.16 * k) * (1 - 0.46 * l); b *= u * (1 + 0.1 * pale * open) * (1 - 0.40 * k) * (1 - 0.55 * l); }
         const v = noise.at(x * 0.35 + 7, y * 0.35), f = 0.75 + v * 0.5, l = ease(0.52, 0.75, noise.at(x * 0.6 + 200, y * 0.6)) * (R.at(x, y) > 0.4 ? 0.45 : 0);
         const k = (j * m + i) * 3;
         p[k] = mix(r * f, litter.r, l); p[k + 1] = mix(g * f, litter.g, l); p[k + 2] = mix(b * f, litter.b, l);

@@ -3,35 +3,42 @@
 ## Photos and scans
 
 All from [Poly Haven](https://polyhaven.com), all [CC0](https://polyhaven.com/license): free for any use, no credit
-required. Taken December 2026 at 1k size (the grass at 2k).
+required. Taken December 2026 at 1k size (the grass, ferns, moss, boot prints and field of snow at 2k).
 
 | In the game (`src/art/`) | Made from | By |
 | --- | --- | --- |
-| `stone.webp` bedrock and stones | [rock_boulder_dry](https://polyhaven.com/a/rock_boulder_dry), [rock_face_03](https://polyhaven.com/a/rock_face_03), [worn_rock_natural_01](https://polyhaven.com/a/worn_rock_natural_01); its crystals and lichen are our own | `bake.py` |
-| `gravel.webp` shore | [ganges_river_pebbles](https://polyhaven.com/a/ganges_river_pebbles) | `bake.py` |
+| `stone.webp` the crust of lichen on bedrock and stones | [mossy_rock](https://polyhaven.com/a/mossy_rock) | `bake.py` |
+| `bedrock.webp`, `bedrock.ts` how open rock lies: slabs, joints, ledges and the growth between them | [aerial_rocks_02](https://polyhaven.com/a/aerial_rocks_02) | `bake.py` |
+| `gravel.webp` shore | [ganges_river_pebbles](https://polyhaven.com/a/ganges_river_pebbles), and [low_tide_rocks](https://polyhaven.com/a/low_tide_rocks) for the finer gravel between | `bake.py` |
 | `bark.webp` spruce trunks | [pine_bark](https://polyhaven.com/a/pine_bark), with lichen of our own | `bake.py` |
 | `timber.webp` everything built of wood: bark, peeled wood, sawn ends | [pine_bark](https://polyhaven.com/a/pine_bark), [rough_wood](https://polyhaven.com/a/rough_wood) (the rings are its grain, bent round) | `bake.py` |
 | `birch.webp` birch bark, its marks laid out in code | [japanese_sycamore](https://polyhaven.com/a/japanese_sycamore) for the pale skin, [pine_bark](https://polyhaven.com/a/pine_bark) for the scars | `bake.py` |
 | `bough.webp` spruce boughs | [fir_sapling_medium](https://polyhaven.com/a/fir_sapling_medium) | `sprays.js`, then `bake.py` |
 | `leaves.webp` birch and bush leaves | [shrub_03](https://polyhaven.com/a/shrub_03) | `bake.py` |
+| `litter.webp` forest floor | [forest_leaves_04](https://polyhaven.com/a/forest_leaves_04), [forrest_ground_03](https://polyhaven.com/a/forrest_ground_03) for its needles; the cones, twigs and loose leaves on top are our own | `ground.py` |
+| `moss.webp` | sprigs of [moss_01](https://polyhaven.com/a/moss_01), laid by the thousand | `ground.py` |
+| `turf.webp` meadow | [withered_grass](https://polyhaven.com/a/withered_grass) under grass of our own | `ground.py` |
+| `lumps.webp` how high those three stand | the same | `ground.py` |
+| the bracken and the tufts of grass in `flora.webp` | [fern_02](https://polyhaven.com/a/fern_02), [grass_medium_01](https://polyhaven.com/a/grass_medium_01), [grass_medium_02](https://polyhaven.com/a/grass_medium_02) | `blender/withered.py` |
+| your boots' prints in `prints.webp` (the animals' are our own) | [moon_footprints_02](https://polyhaven.com/a/moon_footprints_02) | `prints.py` |
+| `snow.webp` the crust the wind carves | [snow_field_aerial](https://polyhaven.com/a/snow_field_aerial) | `sky.py` |
 | `fern.webp` | [fern_02](https://polyhaven.com/a/fern_02) | `bake.py` |
 | `grass.webp` | [grass_medium_01](https://polyhaven.com/a/grass_medium_01), dry colours | `bake.py` |
-| `rocks.ts` stone shapes | [rock_moss_set_01](https://polyhaven.com/a/rock_moss_set_01), [rock_moss_set_02](https://polyhaven.com/a/rock_moss_set_02), [namaqualand_stones_01](https://polyhaven.com/a/namaqualand_stones_01), [stone_01](https://polyhaven.com/a/stone_01) | `rocks.mjs` |
+| `rocks.bin`, `rocks.webp` boulders and loose stones; the cushions of moss on them are our own | [namaqualand_boulder_03](https://polyhaven.com/a/namaqualand_boulder_03), [namaqualand_boulder_04](https://polyhaven.com/a/namaqualand_boulder_04), [namaqualand_boulders_01](https://polyhaven.com/a/namaqualand_boulders_01), [namaqualand_rocks_01](https://polyhaven.com/a/namaqualand_rocks_01), [namaqualand_stones_01](https://polyhaven.com/a/namaqualand_stones_01), [rock_moss_set_02](https://polyhaven.com/a/rock_moss_set_02) (the whole of each, in `m/`) | `blender/rocks.py`, then `blender/pictures.py` and `models.mjs` |
 | the stone of the fire ring, hearth and chimney, and the food sacks' weave, in `camp.webp` | [rock_boulder_dry](https://polyhaven.com/a/rock_boulder_dry), [hessian_230](https://polyhaven.com/a/hessian_230) | `blender/camp2.py` |
 | `fabric.webp` cloth, knit and leather on people | [caban](https://polyhaven.com/a/caban), [rough_linen](https://polyhaven.com/a/rough_linen), [waffle_pique_cotton](https://polyhaven.com/a/waffle_pique_cotton), [brown_leather](https://polyhaven.com/a/brown_leather) (in `fab/`) | `bake.py` |
 | the axe, hatchet and knife in `figure.bin` | [wooden_axe](https://polyhaven.com/a/wooden_axe), [hatchet](https://polyhaven.com/a/hatchet), [fish_knife](https://polyhaven.com/a/fish_knife) (in `tools/`) | `figure.py` |
-| `scans.bin`, `scans.webp` fallen logs and stumps | [dead_tree_trunk](https://polyhaven.com/a/dead_tree_trunk), [dead_tree_trunk_02](https://polyhaven.com/a/dead_tree_trunk_02), [tree_stump_01](https://polyhaven.com/a/tree_stump_01), [tree_stump_02](https://polyhaven.com/a/tree_stump_02) | `scans.mjs`, `bake.py` |
+| `scans.bin`, `scans.webp` fallen logs and stumps | [dead_tree_trunk_02](https://polyhaven.com/a/dead_tree_trunk_02), [tree_stump_01](https://polyhaven.com/a/tree_stump_01), [tree_stump_02](https://polyhaven.com/a/tree_stump_02) | `scans.mjs`, `bake.py` |
 | `scans.bin`, `scans.webp` dead branches and bark | [dry_branches_medium_01](https://polyhaven.com/a/dry_branches_medium_01), [bark_debris_01](https://polyhaven.com/a/bark_debris_01) | `scans.mjs`, `bake.py` |
 | `scans.bin`, `scans.webp` pot, bowl, first aid tin | [pot_enamel_01](https://polyhaven.com/a/pot_enamel_01), [wooden_bowl_01](https://polyhaven.com/a/wooden_bowl_01), [medical_box](https://polyhaven.com/a/medical_box) | `scans.mjs`, `bake.py` |
 | `sky_wisps.webp`, `sky_puffs.webp`, `sky_heaps.webp`, `sky_broken.webp`, `sky_grey.webp` clouds | [rocky_ridge_puresky](https://polyhaven.com/a/rocky_ridge_puresky), [kloppenheim_06_puresky](https://polyhaven.com/a/kloppenheim_06_puresky), [sunflowers_puresky](https://polyhaven.com/a/sunflowers_puresky), [table_mountain_1_puresky](https://polyhaven.com/a/table_mountain_1_puresky), [overcast_soil_puresky](https://polyhaven.com/a/overcast_soil_puresky) (4k HDR) | `clouds.py` |
 
 `air.bin`, the colours of a clear sky, is worked out by `air.py` after S. Hillaire's method (2020), from no one's data.
+So are the flames and the smoke (`flame.webp`, `smoke.webp`): films of gas worked out by our own sums in `fire/`.
 
 The survivor's head (`survivor.bin`, `face.webp`, `face_n.webp`): its shape, expressions, photographed skin and brows are from
 [MakeHuman](http://www.makehumancommunity.org) (its base mesh, targets and skins are CC0), fitted and painted by `blender/survivor/`.
 The beard, hair, eyes, clothes and gear are our own.
-
-The forest floor, moss and meadow (`litter.webp`, `moss.webp`, `turf.webp`) are our own, laid piece by piece by `blender/floor.py` and finished by `bake.py`.
 
 ## Walking and running
 
@@ -42,13 +49,15 @@ runs 09_01 to 03, 05 to 08 and 11. The data was created with funding from NSF EI
 
 ## Ice, snow and stars
 
-The mountains on the horizon (`range.webp`) are the real ones round Lake Clark, Alaska, a quarter taller than life. `sky.py` works
-them out from the U.S. Geological Survey's 3D Elevation Program heights (1 arc-second, tiles
-[n61w155](https://prd-tnm.s3.amazonaws.com/index.html?prefix=StagedProducts/Elevation/1/TIFF/current/n61w155/), n61w154, n60w155 and
-n60w154), which are in the public domain. Map data courtesy of the U.S. Geological Survey.
-The finest gullies, spurs and crags are our own, added by formula.
+The mountains on the horizon (`range.webp`) are the real ones round Lake Clark, Alaska, a quarter taller than life, worked out by
+`mountains.py`. Their shape is from the U.S. Geological Survey's 3D Elevation Program heights (1/3 arc-second, tiles
+[n61w155](https://prd-tnm.s3.amazonaws.com/index.html?prefix=StagedProducts/Elevation/13/TIFF/current/n61w155/), n61w156, n61w154, n60w156,
+n60w155 and n60w154), which are in the public domain: map data courtesy of the U.S. Geological Survey. How light the ground is in fall and
+under snow, and where the spruces stand, are from two pictures by the European Union's Sentinel-2 satellites (12 September 2020 and 1 April 2018,
+squares 5VLG, 5VLH, 5VMG and 5VMH, by way of the [Sentinel-2 COGs on AWS](https://registry.opendata.aws/sentinel-2-l2a-cogs/)), free for any
+use as long as this is said: contains modified Copernicus Sentinel data 2018 and 2020.
 
-The lake ice and wind-blown snow (`ice.webp`, `snow.webp`) are our own, drawn by `sky.py`. `stars.bin` is the
+The lake ice (`ice.webp`) and the long drifts in `snow.webp` are our own, drawn by `sky.py`. `stars.bin` is the
 Hipparcos catalogue's naked-eye stars, cut down by `sky.py` from `stars.6.json` in [d3-celestial](https://github.com/ofrohn/d3-celestial)
 0.7.35, used under its BSD 3-Clause licence:
 

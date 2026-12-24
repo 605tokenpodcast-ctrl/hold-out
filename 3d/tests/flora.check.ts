@@ -28,7 +28,7 @@ describe('the Blender plants', () => {
     expect(readFileSync(new URL('../src/plants.ts', import.meta.url), 'utf8')).toMatch(/cattail: lam\(.*\.\.\.REED_SNOW/); expect((floraMats().reed as THREE.Material).customProgramCacheKey()).toContain('reed');
   });
   it('each has fewer triangles the further off it is', () => {
-    for (const g of [plant('birchwood'), plant('birchcrown', [0, 1]), plant('sapling'), plant('fern'), wild('snag'), wild('stump'), wild('stones'), wild('moss')]) {
+    for (const g of [plant('birchwood'), plant('birchcrown', [0, 1]), plant('sapling'), plant('fern'), wild('snag'), wild('stump'), wild('moss')]) {
       const runs = g.userData.runs as [number, number][]; expect(runs.length).toBeGreaterThan(1);
       for (let i = 1; i < runs.length; i++) expect(runs[i][1]).toBeLessThan(runs[i - 1][1]);
       expect(runs.at(-1)![0] + runs.at(-1)![1]).toBe(g.index!.count);
