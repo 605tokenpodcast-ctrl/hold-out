@@ -943,7 +943,7 @@ export default class World3D implements World {
     C.setViewOffset(W, H, sway.x, (ins.bottom - ins.top) * (this.room ? 0.35 : 0.3) + sway.y, W, H);
     if (this.room) {
       this.room.update(dt, this.sky.dark > 0.3); this.room.camera(C, W / H); C.updateMatrixWorld();
-      U.eye.value.copy(C.position); U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.damp.value = 0; // no snow or rain indoors
+      U.eye.value.copy(C.position); U.zoom.value = 1; U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.damp.value = 0; // no snow or rain indoors
       r.toneMappingExposure = 2; r.render(this.room.scene, C); U.cut.value = 1;
       this.halo(this.room.burning ? 0.5 + this.sky.dark * 0.5 : 0, 0);
       return;
@@ -953,7 +953,7 @@ export default class World3D implements World {
     this.animals.group.visible = !this.stalk;
     this.sky.update(dt, this.me, C, open, this.plants.reach * S);
     const dark = this.sky.dark, wind = U.wind.value;
-    U.eye.value.copy(C.position); if (this.stalk) U.me.value.copy(C.position).addScaledVector(C.getWorldDirection(this.want), 0.4); else U.me.value.set(this.me.x, this.me.y + 1.1, this.me.z);
+    U.eye.value.copy(C.position); U.zoom.value = Math.min(1, Math.tan(C.fov * Math.PI / 360) / 0.53); if (this.stalk) U.me.value.copy(C.position).addScaledVector(C.getWorldDirection(this.want), 0.4); else U.me.value.set(this.me.x, this.me.y + 1.1, this.me.z);
     const season = `${g.day}|${Math.floor(g.hour)}|${Math.round(g.season)}`;
     if (season !== this.seasonKey) {
       this.seasonKey = season; this.land.setSeason(g.season); this.setMarks();

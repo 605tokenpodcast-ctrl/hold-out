@@ -8,7 +8,7 @@ import type { CritterKind } from '../../src/game/critter-spots';
 import file from './art/beasts.bin?url';
 import lie from './art/lie.json';
 import { furMat, furShape, layered } from './fur';
-import { U, clamp, patch } from './kit';
+import { apart, clamp, patch } from './kit';
 import { DETAIL, JOINTED, groupShape, loadModel, model, modelReady, picture, relief, ranged, seat, type AnimalModel } from './models';
 import { packed } from './packed';
 
@@ -151,7 +151,7 @@ function furOver(kind: Built, look: Look, away: () => number) {
  */
 export function remains(kind: 'moose' | 'deer', as: Left): { root: THREE.Group; fur: () => void; dispose: () => void } | null {
   const plain = { value: 0 }, look: Look = { show: { value: 1 }, shine: { value: 0 }, white: { value: 0 } }, made = builtParts(kind, null, true, as), root = new THREE.Group(); if (!made) return null;
-  const away = () => U.eye.value.distanceTo(root.position), far = () => { const d = away(); return Math.max(DETAIL.least, d < 9 ? 0 : d < 26 ? 1 : 2); }, mats: THREE.Material[] = []; let coat: THREE.Mesh | null = null;
+  const away = () => apart(root.position), far = () => { const d = away(); return Math.max(DETAIL.least, d < 9 ? 0 : d < 26 ? 1 : 2); }, mats: THREE.Material[] = []; let coat: THREE.Mesh | null = null;
   for (const [part, g] of made) {
     const m = builtMat(kind, part, look, part === 'hide' ? plain : undefined, as), o = ranged(new THREE.Mesh(g, m), far, 9, part === 'hide' ? plain : undefined);
     mats.push(m); root.add(o); o.receiveShadow = true; o.castShadow = part === 'hide'; if (part === 'coat') coat = o;
@@ -182,7 +182,7 @@ function feed(kind: Beast): number[] {
   const at = (n: string) => { const b = shapes.get(kind)!.head.bones.find((q) => q[0] === n)!; return [b[3], b[4], b[6], b[7]]; };
   const c = at('chest'), a = at('neck0'), b = at('neck1'), h = at('head'), low = GAIT[kind]!.feed, share = kind === 'deer' ? 0.86 : 0.56, chest = kind === 'hare' || kind === 'otter' ? -0.12 : kind === 'deer' ? -0.36 : -0.24, nose = angle(h[2] - h[0], h[3] - h[1]), long = Math.hypot(h[2] - h[0], h[3] - h[1]);
   // The face ends up steep, but not tucked under: nose down and a little ahead.
-  const face = wrap(-Math.PI + (kind === 'deer' ? 0.3 : 0.5) - nose), y = (n: number) => { const t0 = chest + n * share, t1 = chest + n; return c[0] + (a[0] - c[0]) * Math.cos(chest) - (a[1] - c[1]) * Math.sin(chest) + (b[0] - a[0]) * Math.cos(t0) - (b[1] - a[1]) * Math.sin(t0) + (h[0] - b[0]) * Math.cos(t1) - (h[1] - b[1]) * Math.sin(t1) + long * Math.cos(nose + face); };
+  const face = wrap(-Math.PI + (kind === 'deer' ? 0.3 : kind === 'fox' || kind === 'hare' ? 0.95 : 0.5) - nose), y = (n: number) => { const t0 = chest + n * share, t1 = chest + n; return c[0] + (a[0] - c[0]) * Math.cos(chest) - (a[1] - c[1]) * Math.sin(chest) + (b[0] - a[0]) * Math.cos(t0) - (b[1] - a[1]) * Math.sin(t0) + (h[0] - b[0]) * Math.cos(t1) - (h[1] - b[1]) * Math.sin(t1) + long * Math.cos(nose + face); };
   let n = 0; while (y(n) > low && (n > -0.8 || y(n - 0.02) < y(n))) n -= 0.02; // and no further than hanging straight down
   feeding.set(kind, f = [chest, n * share, n * (1 - share), face - chest - n]);
   return f;
@@ -215,9 +215,9 @@ export class Creature {
     body.frustumCulled = false; body.castShadow = body.receiveShadow = true;
     if (made) {
       // Half as detailed from where you'd watch one, less again further off, and never more than the pace allows (a bird is so light that up close it always keeps half).
-      const [close, mid] = BUILT[kind as Built].near ?? [9, 26], far = () => { const d = U.eye.value.distanceTo(this.root.position); const k = Math.max(DETAIL.least, d < close ? 0 : d < mid ? 1 : 2); return BUILT[kind as Built].bird && d < mid ? Math.min(k, 1) : k; };
+      const [close, mid] = BUILT[kind as Built].near ?? [9, 26], far = () => { const d = apart(this.root.position); const k = Math.max(DETAIL.least, d < close ? 0 : d < mid ? 1 : 2); return BUILT[kind as Built].bird && d < mid ? Math.min(k, 1) : k; };
       ranged(body, far, 9, plain);
-      const wool = furOver(kind as Built, this.look, () => U.eye.value.distanceTo(this.root.position)), thin = () => Math.max(far(), wool?.many() ? 1 : 0);
+      const wool = furOver(kind as Built, this.look, () => apart(this.root.position)), thin = () => Math.max(far(), wool?.many() ? 1 : 0);
       if (wool) { const o = more(wool.shape, wool.mat); wool.ready(o); o.receiveShadow = true; this.mats.push(wool.mat); this.wool = { mesh: o, many: wool.many }; }
       for (const [part, g] of made.slice(1)) {
         const hide = part === 'antler' || part === 'wing', m = hide ? skin : builtMat(kind as Built, part, this.look), own = part === 'tail' || part === 'spread', o = own ? more(g, m) : ranged(more(g, m), part === 'coat' ? thin : far, 9, hide ? plain : undefined);
@@ -246,8 +246,8 @@ export class Creature {
 
   /** Draws as many layers of its coat as the pace allows, spread over the same depth; none from far off, and none on folded wings while they're out. */
   fur() {
-    const near = U.eye.value.distanceTo(this.root.position) < 26, n = Math.min(FUR.layers, MOST);
-    for (const o of this.locks) o.visible = FUR.layers > 0 && U.eye.value.distanceTo(this.root.position) < BUILT[this.kind as Built].coat && (o !== this.down || !!this.folded?.visible);
+    const near = apart(this.root.position) < 26, n = Math.min(FUR.layers, MOST);
+    for (const o of this.locks) o.visible = FUR.layers > 0 && apart(this.root.position) < BUILT[this.kind as Built].coat && (o !== this.down || !!this.folded?.visible);
     if (this.wool) this.wool.mesh.visible = this.wool.many() > 0;
     for (const h of this.hair) { h.mesh.visible = near && h.layer <= n && (!h.folded || !!this.folded?.visible); h.out.value = h.layer / (n + 0.4); }
   }

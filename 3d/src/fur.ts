@@ -105,7 +105,8 @@ export function furMat(name: Picture, geo: THREE.BufferGeometry, w: FurLook, gle
       vec3 s = texture2D(uStrands, vMapUv * uFine).rgb; float high = s.r;
       diffuseColor.a = 0.5 + (high - vLayer * 0.86) * 3.0; if (diffuseColor.a < 0.2) discard;
       // Dark down among the roots, light at the tips.
-      gLight = s.g; diffuseColor.rgb *= (0.36 + 0.86 * vLayer) * (0.74 + 0.5 * s.g) * (0.84 + 0.32 * s.b); }`,
+      // (From further off no roots show between the strands, only their tips.)
+      float blur = clamp(length(fwidth(vMapUv * uFine)) * 26.0 - 0.6, 0.0, 1.0); gLight = s.g; diffuseColor.rgb *= mix(0.36 + 0.86 * vLayer, 1.04, blur) * (0.74 + 0.5 * s.g) * (0.84 + 0.32 * s.b); }`,
     light: '0.35 * max(ndl, 0.0) + 0.65 * smoothstep(-0.3, 1.0, ndl)',
     glow: `if (uSheen > 0.5) { float run = length(vAlong); if (run > 1e-5) { vec3 to = normalize(uEye - vWP), t = vAlong / run + normalize(vWN) * (0.25 + 0.3 * (gLight - 0.5)); t = normalize(t); vec3 h = normalize(to + uSunD); float s = dot(t, h);
         float lit = min(1.0, dot(reflectedLight.directDiffuse, vec3(0.33)) / max(dot(diffuseColor.rgb * uSunC, vec3(0.33)), 0.004)); s = max(0.0, 1.0 - s * s);

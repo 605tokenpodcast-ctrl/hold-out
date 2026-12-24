@@ -21,6 +21,8 @@ export const U = {
   /** The camera and the player's chest, for the cutaway. */
   eye: { value: new THREE.Vector3() },
   me: { value: new THREE.Vector3() },
+  /** How much smaller the view is than walking about: under 1 as you look hard at something, and it counts as that much nearer (`apart`). */
+  zoom: { value: 1 },
   /** The way to the sun or moon, its light, and the haze's colour (as shown on screen) and strength toward it. */
   sun: { value: new THREE.Vector3(0, 1, 0) },
   sunCol: { value: new THREE.Color(0, 0, 0) },
@@ -61,6 +63,8 @@ export const CUT = {
   wide: { path: [1.45, 2.35], eye: [2.0, 2.9] },
 } as const;
 export const cutMid = (k: keyof typeof CUT) => ({ path: (CUT[k].path[0] + CUT[k].path[1]) / 2, eye: (CUT[k].eye[0] + CUT[k].eye[1]) / 2 });
+/** How far off something looks, in metres. */
+export const apart = (at: THREE.Vector3) => U.eye.value.distanceTo(at) * U.zoom.value;
 
 export interface Patch {
   /** Sways in the wind: metres at the top per metre squared of height. */
