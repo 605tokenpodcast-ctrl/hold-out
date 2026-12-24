@@ -261,7 +261,13 @@ export function makeTextures() {
   };
   // The scans' picture: null if it didn't come, and then the shapes made in code are drawn instead.
   const scans = photo('scans') ? shot('scans', () => bark) : null;
-  return { scans, litter, moss, turf, stone, gravel, fern, bark, birch, timber, timberN: photo('timber_n') ? tile(shot('timber_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, bough, leaves, twigs, grass, cattail, ground, ripple, ice, snow, puff, prints };
+  // The flames' film holds one number a place, so it takes a quarter of the room on the graphics card. Without it they're worked out as they're drawn (fx.ts).
+  const flame = photo('flame') ? shot('flame', () => new THREE.Texture(), THREE.NoColorSpace) : null;
+  if (flame) { flame.format = THREE.RedFormat; flame.anisotropy = 1; }
+  // Boughs on a roof, and the strip of tips for its edges; without them the forest floor's picture and a bough's do.
+  const thatch = photo('thatch') ? tile(shot('thatch', () => new THREE.Texture())) : null, thatchN = photo('thatch_n') ? tile(shot('thatch_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, eaves = shot('eaves', () => bough.clone());
+  eaves.wrapS = THREE.RepeatWrapping;
+  return { scans, flame, thatch, thatchN, eaves, litter, moss, turf, stone, gravel, fern, bark, birch, timber, timberN: photo('timber_n') ? tile(shot('timber_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, bough, leaves, twigs, grass, cattail, ground, ripple, ice, snow, puff, prints };
 }
 export type Textures = ReturnType<typeof makeTextures>;
 /** Frees a run's textures. All are made afresh each run (the photos behind them, and `fabric`, are kept, but let go of by the graphics card). */
