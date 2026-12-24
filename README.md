@@ -118,6 +118,6 @@ Saves are kept in localStorage, with a separate key for each challenge, and also
 - `src/game/`: draws the world with [Phaser 4](https://phaser.io). All the art is generated in code (`src/game/art/`), at the screen density set in `textures.ts`; `tap.ts` is tap-to-walk and the tap menus.
 - `src/ui/`: the HTML interface: title, kit picker, lobby, HUD, touch controls, menus and the end screen. `online.ts` keeps a run in sync with its challenge.
 - `src/net/`: the Supabase backend and the local test backend.
-- `tests/`: unit tests, a regression test file for each GitHub issue (`issueN.test.ts`, the oldest in `issues*.test.ts`), the bots that play whole runs (`bot.ts` careless, `expert.ts` careful) and the browser smoke test (`e2e/smoke.mjs`, `npm run e2e`).
+- `tests/`: unit tests, a regression test file for each GitHub issue (`issueN.test.ts`, the oldest in `issues*.test.ts`), the bots that play whole runs (`bot.ts` careless, `expert.ts` careful, `fuzz.ts` anything on offer in any order, to check that a run holds together and replays) and the browser smoke test (`e2e/smoke.mjs`, `npm run e2e`).
 
 Bugs and requests go in GitHub issues. They're picked up, reproduced, fixed and closed with a note on how the fix was checked.
