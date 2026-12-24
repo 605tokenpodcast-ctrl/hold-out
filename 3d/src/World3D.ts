@@ -131,7 +131,8 @@ export default class World3D implements World {
     this.sky = new Sky(g); this.sky.floor = (x, z) => this.floor(x / S, z / S);
     this.mirror = new Mirror(this.land);
     this.scene.fog = this.sky.fog;
-    this.camp = new Camp(g, this.land, this.plants, this.tex);
+    const run = this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`; // whose trail, worn ground, mess and shelters these are on this device
+    this.camp = new Camp(g, this.land, this.plants, this.tex, run);
     this.marks = new Marks(this.tex, (x, y) => this.floor(x, y));
     this.contact = new Contact((x, y) => this.floor(x, y), this.sky.fog);
     this.puffs = new Puffs(420, this.tex.puff, this.sky.fog); this.sparks = new Puffs(160, null, this.sky.fog);
@@ -141,7 +142,6 @@ export default class World3D implements World {
       floor: (x, y) => this.floor(x, y), tree: (x, y) => this.treeOn(x, y),
       heard: (kind, x, y, level) => sound.call((SIGHT_CALL as Record<string, Parameters<typeof sound.call>[0]>)[kind] ?? (kind as Parameters<typeof sound.call>[0]), { x, y }, level),
     });
-    const run = this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`;
     this.tracks = new Tracks(g, this.marks, run, (x, y) => !!this.treeOn(x, y));
     this.mess = new Mess(g, (x, y) => this.floor(x, y), run, (x, y) => { const i = Math.floor(x), j = Math.floor(y); return !g.inBounds(i, j) || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(i, j)) || (g.objIndex.get(g.idx(i, j)) ?? []).some((o) => g.amountOf(o) > 0) || this.camp.solids.some((c) => Math.hypot(c.x - x * S, c.z - y * S) < c.r + 0.3); }, () => this.camp.mats.scan);
     this.plants.worn = (i) => this.tracks.wornAt(i); this.plants.wornRev = () => this.tracks.wearRev;

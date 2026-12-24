@@ -25,6 +25,7 @@ import { Flame, PUFF, type Puffs } from './fx';
 import { between, gear, gearMats, gearReady, loadGear, tool, toolMat, toolsReady } from './gear';
 import type { Land } from './land';
 import type { Patch } from './contact';
+import { shelf } from './tracks';
 import { PotUse, fireSteam, sootOf, sootyPot } from './pot';
 import { ROCK_HIGH, rock, rockMat, scan, scanMat, type Scan } from './scans';
 import { bent, carvedMan } from './things';
@@ -147,6 +148,7 @@ export class Camp {
   fires: Fire[] = [];
   readonly mats: CampMats;
   private film: THREE.Texture | null;
+  /** Which way each shelter's body lies, kept on this device like your trail: worked out afresh it would turn once you'd felled a tree or built something by it. */
   private dirs = new Map<number, number>();
   private lastFuel = new Map<number, number>();
   private key = '';
@@ -163,7 +165,11 @@ export class Camp {
   /** Where meltwater drips off each finished shelter's roof (#207). */
   lips: { x: number; z: number; at: THREE.Vector3[] }[] = [];
 
-  constructor(private g: Game, private land: Land, private plants: Plants, tex: Textures) { this.film = tex.flame; this.mats = new CampMats(tex); void loadGear(); }
+  /** `run`: whose shelters these are on this device ('' keeps nothing). */
+  constructor(private g: Game, private land: Land, private plants: Plants, tex: Textures, private run = '') {
+    this.film = tex.flame; this.mats = new CampMats(tex); void loadGear();
+    if (run) try { for (const [id, x, y, k] of JSON.parse(shelf.getItem(`dirs.${run}`) ?? '[]') as number[][]) if (DIRS[k] && g.s.structures.some((st) => st.id === id && st.x === x && st.y === y)) this.dirs.set(id, k); } catch { /* storage blocked or spoilt */ }
+  }
 
   /** The shade where what you've built meets the ground (#168); a fire lights its own. */
   *footing(): Iterable<Patch> { for (const c of this.solids) if (!this.fires.some((f) => Math.hypot(f.at.x - c.x, f.at.z - c.z) < 0.5)) yield { x: c.x, z: c.z, long: c.r * 1.5 + 0.2, wide: c.r * 1.5 + 0.2, turn: 0, dark: c.open ? 0.22 : 0.55 }; }
@@ -207,6 +213,7 @@ export class Camp {
         if (cost < best) { best = cost; k = i; }
       });
       this.dirs.set(st.id, k);
+      if (this.run) try { shelf.setItem(`dirs.${this.run}`, JSON.stringify(g.s.structures.filter((o) => this.dirs.has(o.id)).map((o) => [o.id, o.x, o.y, this.dirs.get(o.id)]))); } catch { /* storage full or blocked */ }
     }
     const [dx, dy] = DIRS[k], l = Math.hypot(dx, dy);
     return [dx / l, dy / l];

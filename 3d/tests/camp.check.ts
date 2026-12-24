@@ -53,4 +53,23 @@ describe('the camp', () => {
     expect(camp.refresh()).toBe(true); expect(camp.mats.tool).toBeTruthy(); expect(camp.mats.all).toContain(camp.mats.tool); expect(corners(camp.group, camp.mats.tool)).toBeGreaterThan(0);
     you.dispose(); camp.dispose();
   });
+
+  it('a shelter still faces the way it did when you come back to a run, whatever you felled or built by it since', () => {
+    const kept = new Map<string, string>(); vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } });
+    const load = (g: Game, run: string) => new Camp(g, { relief: { at: () => 0 }, floor: () => 0 } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, {} as Textures, run);
+    let turned = 0;
+    for (let seed = 0; seed < 8; seed++) {
+      const run = `camp${seed}|0`, g = new Game(newGame(`camp${seed}`, 0, [])), x = Math.floor(g.s.x), y = Math.floor(g.s.y), at = (id: number, type: Structure['type'], X: number, Y: number) => ({ id, type, x: X, y: Y, progress: 9999, built: true, fuel: 0, lastCheck: 0 }) as Structure;
+      g.s.structures = [at(1, 'cabin', x, y)]; const cabin = g.s.structures[0], was = load(g, run).dirOf(cabin);
+      expect(load(g, run).dirOf(cabin)).toEqual(was);
+      for (const o of g.world.objects) if (Math.hypot(o.x - x, o.y - y) < 4 && g.amountOf(o) > 0) g.deplete(o, g.amountOf(o));
+      g.s.structures.push(at(2, 'rack', Math.round(x + was[0] * 1.2), Math.round(y + was[1] * 1.2)));
+      expect(load(g, run).dirOf(cabin), `seed ${seed}`).toEqual(was);
+      const fresh = load(g, '').dirOf(cabin); if (fresh[0] !== was[0] || fresh[1] !== was[1]) turned++; // worked out from the ground as it is now
+      // Another run on the same map, with something else under that number.
+      const other = new Game(newGame(`camp${seed}`, 0, [])); other.s.structures = [at(1, 'aframe', x + 3, y)]; load(other, run).dirOf(other.s.structures[0]); expect(JSON.parse(kept.get(`3d.dirs.${run}`)!)).toEqual([[1, x + 3, y, expect.any(Number)]]);
+    }
+    expect(turned).toBeGreaterThan(4);
+    vi.unstubAllGlobals();
+  });
 });
