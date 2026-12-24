@@ -21,7 +21,7 @@ import { roughDuration, seasonLine, fireWords, nightWords, hungerWords, vitalsFl
 import { flavourStart, flavourStep, type FlavourMemo } from '../game/flavour';
 import { CueOverlay } from './cues';
 import { STYLE_KITS } from './kits';
-import { finishedRun } from './verify';
+import { finishedRun, newerGame } from './verify';
 import { storyLines, tourState } from './story';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
@@ -463,6 +463,13 @@ export class Ui {
       const m = me!, btn = e.currentTarget as HTMLButtonElement;
       const stay = (why: string) => { leaving = false; btn.disabled = false; $('#lerr', t).textContent = why; };
       leaving = true; btn.disabled = true;
+      // This page may have been open since before an update, and a run is checked by the rules of its day (#21): get the newest game first.
+      if (m.status === 'in' && await newerGame()) {
+        if (visit !== this.visit) return;
+        $('#lerr', t).textContent = 'The game has been updated. Loading the new version...';
+        location.assign(link);
+        return;
+      }
       const local = loadSave(code);
       // The run may have gone on from another device since this one saved it (#26): ask the server.
       const run = await b.myRun(code).catch(() => null);

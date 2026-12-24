@@ -1,6 +1,7 @@
 import { MAX_PLAYERS, type Backend, type ChallengeInfo, type PlayerRow, type RunLog } from '../net/backend';
 import { judge, liveRules, versionsIn, type Claim, type RunSetup, type Verdict } from '../sim/replay';
 import type { Input } from '../sim/state';
+import { SIM_VERSION } from '../sim/version';
 import { replayStory, type FinishedRun } from './story';
 
 /**
@@ -71,9 +72,23 @@ export async function liveVersion(need = 0): Promise<number | null> {
     const p = live ?? ask();
     const v = await p;
     if (p !== live) continue; // asked again meanwhile: use the newer answer
-    if (v !== null && need > v && Date.now() - askedAt >= LIVE_RECHECK_MS) { ask(); continue; }
+    if ((v === null || need > v) && Date.now() - askedAt >= LIVE_RECHECK_MS) { ask(); continue; }
     return v;
   }
+}
+
+/**
+ * Has the site a newer game than this page? Says so once for each version, in case the new one is still on its
+ * way and loading the page again brings back this one. No for want of a quick answer: a run can go on without.
+ */
+export async function newerGame(): Promise<boolean> {
+  const latest = await Promise.race([liveVersion(SIM_VERSION + 1), new Promise<null>((r) => setTimeout(r, 3000, null))]);
+  if (latest === null || latest <= SIM_VERSION) return false;
+  try {
+    if (sessionStorage.getItem('holdout.newest') === String(latest)) return false;
+    sessionStorage.setItem('holdout.newest', String(latest));
+    return true;
+  } catch { return false; }
 }
 
 async function run(id: string, setup: RunSetup, inputs: Input[], claim: Claim): Promise<Verdict> {
