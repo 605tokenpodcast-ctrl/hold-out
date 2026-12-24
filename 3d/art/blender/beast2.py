@@ -23,18 +23,24 @@ for n, o in low.items():
     only = [q[7] for q in Q['parts'] if q[0] == n and len(q) > 7]; m = skin
     if n in WET: m = surface(n, None, None, 0.08); m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (*lin(H[n][3]).max(0), 1)
     o.data.materials.clear(); o.data.materials.append(m); v, f = tris_of(o); W, J = beasts.bone_weights(S, n if n == 'ear' else 'body', g(v), f, only[0] if only else None); laid.append((o, W, J)); objs.append(o)
+hue = lambda c: c / np.maximum(c.max(1, keepdims=True), 1) if 'even' in Q else c     # too pale to hold: dimmer, not greener
 # ---- coat: locks laid on the dense sculpt, following the way the hair lies
 V, F, N, C = H['body']; lo_v, lo_f = tris_of(low['body']); lv = g(lo_v); W, J = beasts.bone_weights(S, 'body', lv, lo_f, None); tree = cKDTree(lv)
 ln = np.empty(len(lv) * 3, np.float32); low['body'].data.vertices.foreach_get('normal', ln); ln = g(ln.reshape(-1, 3)); lie = beasts.comb(S, 'body', lv, ln, J); lie = lie[tree.query(lv, 24)[1]].mean(1) if 'flow' not in Q else Q['flow'](lv)
 L, grows = Q['coat'](V, N)
 if down_: ly, lq = lay.lain(down_, S['bones'], lv, W, J, ln); grows = grows * ((ly[:, 1] > 0.02) & (lq[:, 1] > -0.75))[tree.query(V)[1]]      # none where it lies on it
-wt = (L.max() / L) ** 1.25 * grows; tri, B = tuft.sow(V, F, N, wt, Q['locks'], r); at = lambda q: (q[tri] * (B[..., None] if q.ndim == 2 else B)).sum(1)
+wt = (L.max() / L) ** 1.25 * grows; tri, B = tuft.sow(V, F, N, wt, Q['locks'] * (4 if 'even' in Q else 1), r); at = lambda q: (q[tri] * (B[..., None] if q.ndim == 2 else B)).sum(1)
+if 'even' in Q:                                                   # four times too many, and the crowded ones pulled out: no bald spots
+    q, w = at(V), np.sqrt(at(wt)); keep = np.arange(len(q))
+    while len(keep) > Q['locks']:
+        d, nn = cKDTree(q[keep]).query(q[keep], 2); s = d[:, 1] * w[keep]; m = nn[:, 1]; s[(m[m] == np.arange(len(m))) & (m > np.arange(len(m)))] = 9; keep = np.delete(keep, np.argsort(s)[:min(len(keep) - Q['locks'], max(1, len(keep) // 20))])
+    tri, B = tri[keep], B[keep]
 P, NN, CC, LL = at(V), at(N), at(C), at(L)
 if 'settle' in Q:                                                 # rooted on the light body, not the sculpt, which it can hide
     from mathutils.bvhtree import BVHTree
     bv = BVHTree.FromPolygons(lv.tolist(), lo_f.tolist()); P = np.array([(lambda h: list(h[0] + h[1] * Q['settle']) if h[0] else list(p))(bv.find_nearest(p)) for p in P.tolist()])
 NN /= np.linalg.norm(NN, axis=1)[:, None]; near = tree.query(P)[1]; LL = LL * r.uniform(0.7, 1.25, len(P)); NN = NN * 0.6 + ln[near] * 0.4; NN /= np.linalg.norm(NN, axis=1)[:, None]
-v, f, uv, n, c, own = tuft.cards(P, NN, lie[near], LL, LL * Q['wide'][0] + Q['wide'][1], lin(CC) * Q['curl'] * r.uniform(1 - vary, 1 + vary, len(P))[:, None], r, lift=Q['lift'], sink=0.003 * Q['scale'], seg=1)
+v, f, uv, n, c, own = tuft.cards(P, NN, lie[near], LL, LL * Q['wide'][0] + Q['wide'][1], hue(lin(CC) * Q['curl'] * r.uniform(1 - vary, 1 + vary, len(P))[:, None]), r, lift=Q['lift'], sink=0.003 * Q['scale'], seg=1)
 # the ears' own, short, from root to tip
 eV, eF, eN, eC = H['ear']; EL, count = Q['ears']; a, tip, _ = next((q[2], q[3], 0) for q in S['bones'] if q[0] == 'earR'); tri, B = tuft.sow(eV, eF, eN, step(-0.35, 0.1, eN[:, 2]) + Q.get('inner', 0.02) + Q.get('tufts', 0) * step(0.5, 0.62, eC.mean(1)), count, r); eP, eN, eC = at(eV), at(eN), at(eC); eN /= np.linalg.norm(eN, axis=1)[:, None]; side = np.sign(eP[:, :1]); up = (tip - a) * np.concatenate([side, side * 0 + 1, side * 0 + 1], 1); EL = EL * r.uniform(0.7, 1.25, count) * (1 + Q.get('tufts', 0) * step(0.5, 0.62, eC.mean(1)))        # `tufts`: pale hair inside
 q = tuft.cards(eP, eN, up / np.linalg.norm(up, axis=1)[:, None], EL, EL * Q['wide'][0] + Q['wide'][1] * 0.6, lin(eC) * Q['curl'] * r.uniform(0.85, 1.15, count)[:, None], r, lift=Q['lift'], sink=0.002 * Q['scale'], seg=1)
