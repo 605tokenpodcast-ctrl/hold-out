@@ -23,7 +23,8 @@ export class SupabaseBackend implements Backend {
   private channelSeq = 0;
 
   constructor(url: string, key: string) {
-    this.sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } });
+    // Nobody signs in by link here, so a sign-in found in the address is somebody else's: taking it would replace the player's own.
+    this.sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
   }
 
   userId(): Promise<string> {

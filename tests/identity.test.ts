@@ -36,6 +36,7 @@ beforeEach(() => {
     if (net === 'down') throw new TypeError('Failed to fetch');
     if (url.includes('grant_type=refresh_token')) return net === 'gone' ? json(400, { code: 'refresh_token_not_found', msg: 'Invalid Refresh Token: Refresh Token Not Found' }) : json(200, session('me', 3600));
     if (url.includes('/signup')) { signups++; return json(200, session('stranger', 3600)); }
+    if (url.endsWith('/user')) return json(200, session('rival', 3600).user);
     return json(404, {});
   });
 });
@@ -82,5 +83,18 @@ describe('coming back on a bad connection', () => {
   it('signs a first-time visitor in', async () => {
     const { SupabaseBackend } = await import('../src/net/supabase');
     expect(await ask(new SupabaseBackend(URL_, 'key'))).toEqual({ id: 'stranger' });
+  });
+});
+
+describe('opening a link', () => {
+  afterEach(() => { delete (globalThis as Record<string, unknown>).location; });
+
+  it('ignores a sign-in tucked into it: a rival could end your run with one', async () => {
+    store.set(KEY, JSON.stringify(session('me', 3600)));
+    const theirs = session('rival', 3600);
+    (globalThis as Record<string, unknown>).location = { href: `https://game.example/?c=frost-raven#access_token=${theirs.access_token}&refresh_token=x&expires_in=3600&token_type=bearer`, hash: '' };
+    const { SupabaseBackend } = await import('../src/net/supabase');
+    expect(await ask(new SupabaseBackend(URL_, 'key'))).toEqual({ id: 'me' });
+    expect(JSON.parse(store.get(KEY)!).user.id).toBe('me');
   });
 });
