@@ -135,7 +135,7 @@ export class Plants {
       const tree = isTree(o.type), wide = o.type === 'spruce' ? s * (0.8 + (((h >>> 25) & 15) / 15) * 0.38) : s, v = tree ? 0.72 + sp.tint * 0.5 : 0.9 + sp.tint * 0.2, warm = ((h >>> 17) & 15) / 15 - 0.5;
       this.q.setFromAxisAngle(this.up, sp.r);
       this.m.compose(this.p.set(sp.x, sp.y, sp.z), this.q, this.sc.set(wide, s, wide)).toArray(sp.m);
-      sp.c = o.type === 'spruce' ? [v * 0.86 * (1 + warm * 0.28), v * 0.8, v * 0.8 * (1 - warm * 0.22)] : o.type === 'mushroom' ? [v * 1.25, v * 1.15, v * 0.95] : [v, v, v]; // caps bright enough to pick out of the brown leaves
+      sp.c = o.type === 'spruce' ? [v * 0.86 * (1 + warm * 0.28), v * 0.8, v * 0.8 * (1 - warm * 0.22)] : o.type === 'mushroom' ? [v * 2.3, v * 1.75, v * 1.1] : [v, v, v]; // caps bright enough to pick out of the brown leaves
       // A patch, not one clump: two smaller ones by it, so it shows among the leaves and grass.
       if (o.type === 'mushroom') sp.also = [1, 2].map((i) => {
         const a = sp.r + i * 2.3, ax = sp.x + Math.sin(a) * 0.62, az = sp.z + Math.cos(a) * 0.62, k = s * (0.8 - i * 0.12);
@@ -701,6 +701,8 @@ const LYING = `{ gHigh = diffuseColor.a;
 const FOOT: Pick<Patch, 'vpars' | 'vmain' | 'pars' | 'color'> = {
   vpars: 'varying float vLow; varying vec3 vStem;', pars: 'varying float vLow; varying vec3 vStem; float gHigh = 0.5;',
   vmain: `vLow = transformed.y; vStem = vec3(0.0, 1.0, 0.0);
+          // Deep snow buries the spread of the roots.
+          transformed.xz *= 1.0 - 0.45 * smoothstep(0.4, 0.8, uSnow) * smoothstep(0.55, 0.0, transformed.y);
           #ifdef USE_INSTANCING
             vLow *= length(instanceMatrix[1].xyz); vStem = (instanceMatrix * vec4(vStem, 1.0)).xyz;
           #endif
@@ -777,7 +779,9 @@ function snowMound(): THREE.BufferGeometry {
   for (let i = 0; i < n; i++) { const b = (i + 1) % n; index.push(0, 1 + i, 1 + b); for (let j = 1; j < rows.length; j++) { const p = 1 + (j - 1) * n, q = p + n; index.push(p + i, q + i, q + b, p + i, q + b, p + b); } }
   const g = new THREE.BufferGeometry(), m = pos.length / 3;
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(index); g.computeVertexNormals();
-  for (let i = m - n; i < m; i++) g.attributes.normal.setXYZ(i, 0, 1, 0);
+  // Lit like the ground from well inside its edge, or the edge draws a line on the snow.
+  const N = g.attributes.normal, v = new THREE.Vector3();
+  for (let i = 1; i < m; i++) { const k = [0.15, 0.55, 1, 1][Math.floor((i - 1) / n)]; v.set(N.getX(i) * (1 - k), N.getY(i) + k, N.getZ(i) * (1 - k)).normalize(); N.setXYZ(i, v.x, v.y, v.z); }
   g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(m * 3).fill(0.12), 3));
   g.setAttribute('cover', new THREE.BufferAttribute(Float32Array.from({ length: m * 4 }, (_, i) => i % 4 ? 0 : 1), 4));
   return g;
