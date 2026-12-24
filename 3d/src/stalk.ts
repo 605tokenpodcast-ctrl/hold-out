@@ -26,6 +26,12 @@ const WANDER = 0.0034;
 /** How far a spruce's lower boughs reach (metres). */
 const BOUGHS = 2.3;
 const SEEN = 'holdout3d.hunts2';
+/** How many hunts there have been on this device before this one: the first few come with a hint. */
+export function huntsBefore(): number {
+  let n = 0;
+  try { n = Number(localStorage.getItem(SEEN) ?? 0); localStorage.setItem(SEEN, String(n + 1)); } catch { /* blocked, or full: the hint shows again */ }
+  return n;
+}
 
 /** Where you are when it shows (tiles), the way you look (radians, 0 north, clockwise), what's cleared from between, and where the grass is short (metres). */
 export interface Place { x: number; y: number; yaw: number; hidden: Set<number>; short: { x: number; z: number; r: number }[] }
@@ -127,9 +133,7 @@ export class Stalk {
     if (q.kind === 'ptarmigan') this.m.look.white.value = 0.82;
     this.hands = new Hands(q.weapon);
     this.group.add(this.m.root, this.hands.root);
-    const n = Number(localStorage.getItem(SEEN) ?? 0);
-    try { localStorage.setItem(SEEN, String(n + 1)); } catch { /* full, or not allowed: the hint shows again */ }
-    const hint = words(!!BUILD[q.kind].neck);
+    const n = huntsBefore(), hint = words(!!BUILD[q.kind].neck);
     this.el = document.createElement('div'); this.el.className = 'stalk';
     this.el.innerHTML = `<p class="st-say" role="status"></p><i class="st-heart"></i><i class="st-mark"></i><i class="st-dot"></i>${n < 6 ? `<p class="st-hint t">${hint.touch}</p><p class="st-hint m">${hint.mouse}</p>` : ''}<button class="st-leave">Let it go</button><button class="st-draw">Draw</button>`;
     host.append(this.el);
