@@ -40,6 +40,7 @@ const GOLDEN: Record<number, string> = {
   27: '4f82a714', // #145 blaze a tree, stack a cairn; #147 hauling back to camp takes longer the further it comes
   28: 'fb0db74a', // hands-on hunting: the 3D game's hunts log the shot you took; every hunt in the 2D game plays out as on v27 (its hash held before this bump)
   29: '2ea312cc', // #183: turning from an animal to do something else costs the rest of the hunt (bots never do, so only the marker changed)
+  30: '25dd14e0', // jobs that midnight or the night raid falls in work with what's left; one tarp, one lean-to; a full fire takes no more wood; creek nets worked through the ice (the bots play as on v29: its hash held before this bump)
 };
 
 function fnv(text: string): string {
@@ -56,7 +57,8 @@ describe('rules version', () => {
   it('the rules still play out the way SIM_VERSION says (bump it when they change)', () => {
     const parts = (['fisher', 'trapper', 'hunter', 'comfort'] as Strategy[]).map((st, i) => essence(playBot('rules-version', 2 + i * 3, STRATEGY_KITS[st], 20, st).game));
     const got = fnv(parts.join('|'));
-    expect(got, `The rules changed. Bump SIM_VERSION in src/sim/version.ts (now ${SIM_VERSION}) and add { ${SIM_VERSION + 1}: '${got}' } to GOLDEN in this file.`).toBe(GOLDEN[SIM_VERSION]);
+    expect(got, GOLDEN[SIM_VERSION] ? `The rules changed. Bump SIM_VERSION in src/sim/version.ts (now ${SIM_VERSION}), then run this again for its fingerprint.`
+      : `Add { ${SIM_VERSION}: '${got}' } to GOLDEN in this file.`).toBe(GOLDEN[SIM_VERSION]);
   }, 60_000);
 
   it('every new run starts with its rules version, and older runs count as version 1', () => {
