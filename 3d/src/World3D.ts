@@ -45,6 +45,7 @@ import { Sky } from './sky';
 import { Camp } from './camp';
 import { Animals, facing } from './animals';
 import { FUR, beastsReady } from './beasts';
+import { freeFur } from './fur';
 import { Stalk, findPlace } from './stalk';
 import { handsOn } from '../../src/sim/hunting';
 import { footAt, running } from './gait';
@@ -52,7 +53,7 @@ import { Person, strideRate, type PersonState } from './people';
 import { Marks, PUFF, Puffs } from './fx';
 import { Drips, dripGap, type Hang } from './drips';
 import { dripOutside } from './recordings';
-import { handWork } from './handwork';
+import { handWork, paced } from './handwork';
 import { RideShow, craft, lookOver } from './rides';
 import { Room } from './room';
 import { Tracks } from './tracks';
@@ -235,7 +236,7 @@ export default class World3D implements World {
     this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.rides.stop(); this.high.stop();
     this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.drips.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose();
     for (const o of [this.mark, this.ring]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
-    freeTextures(this.tex); freeModels();
+    freeTextures(this.tex); freeModels(); freeFur();
   }
 
   // ---------- The map underfoot ----------
@@ -566,7 +567,7 @@ export default class World3D implements World {
     const { work: w, tool } = handWork(a.id, a.tool, (k) => g.has(k)), at = a.target ? this.workSpot(a) : null, tree = w?.fall && a.target ? (g.objIndex.get(g.idx(a.target.x, a.target.y)) ?? []).find((o) => isTree(o.type) && g.amountOf(o) > 0) : undefined;
     if (a.id === 'smoke') { const n = (k: string) => g.count(k); this.camp.smoking = { fish: n('fish_raw') + n('fish_cooked'), meat: n('meat_raw') + n('meat_cooked') }; this.camp.refresh(); }
     if (steams(a.id)) { if (this.room) this.room.steaming = true; else this.camp.steaming = true; }
-    this.work = w ? { w, t0: performance.now(), last: -1, edge: g.s.gear.edge, tool, at } : null;
+    this.work = w ? { w: paced(w, tool, real), t0: performance.now(), last: -1, edge: g.s.gear.edge, tool, at } : null;
     const hunt = handsOn(a.id) && beastsReady();
     if (hunt) this.later(real - 260, () => { this.cam.fadeTo = 0; }); // hours in the woods, and not here
     const finish = () => {
@@ -942,7 +943,7 @@ export default class World3D implements World {
     C.setViewOffset(W, H, sway.x, (ins.bottom - ins.top) * (this.room ? 0.35 : 0.3) + sway.y, W, H);
     if (this.room) {
       this.room.update(dt, this.sky.dark > 0.3); this.room.camera(C, W / H); C.updateMatrixWorld();
-      U.eye.value.copy(C.position); U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.damp.value = 0; // no snow or rain indoors
+      U.eye.value.copy(C.position); U.zoom.value = 1; U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.damp.value = 0; // no snow or rain indoors
       r.toneMappingExposure = 2; r.render(this.room.scene, C); U.cut.value = 1;
       this.halo(this.room.burning ? 0.5 + this.sky.dark * 0.5 : 0, 0);
       return;
@@ -952,7 +953,7 @@ export default class World3D implements World {
     this.animals.group.visible = !this.stalk;
     this.sky.update(dt, this.me, C, open, this.plants.reach * S);
     const dark = this.sky.dark, wind = U.wind.value;
-    U.eye.value.copy(C.position); if (this.stalk) U.me.value.copy(C.position).addScaledVector(C.getWorldDirection(this.want), 0.4); else U.me.value.set(this.me.x, this.me.y + 1.1, this.me.z);
+    U.eye.value.copy(C.position); U.zoom.value = Math.min(1, Math.tan(C.fov * Math.PI / 360) / 0.53); if (this.stalk) U.me.value.copy(C.position).addScaledVector(C.getWorldDirection(this.want), 0.4); else U.me.value.set(this.me.x, this.me.y + 1.1, this.me.z);
     const season = `${g.day}|${Math.floor(g.hour)}|${Math.round(g.season)}`;
     if (season !== this.seasonKey) {
       this.seasonKey = season; this.land.setSeason(g.season); this.setMarks();

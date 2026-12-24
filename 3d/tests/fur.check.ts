@@ -1,0 +1,24 @@
+/** The hair on the animals: it lies back along them, no longer than fur is, none on eyes, nose, claws or hooves, and one draw's worth of triangles. */
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
+import { Creature, loadBeasts } from '../src/beasts';
+import { loadModel } from '../src/models';
+import { LAYERS, strandDots } from '../src/fur';
+
+const KINDS = ['moose', 'deer', 'bear', 'wolf', 'fox', 'hare', 'otter'] as const;
+type Inside = { wool: { mesh: THREE.SkinnedMesh; many: () => number } | null };
+describe('fur', () => {
+  beforeAll(async () => { vi.stubGlobal('Image', class { src = ''; decode() { return Promise.resolve(); } }); await loadBeasts(); await Promise.all(KINDS.map(loadModel)); });
+  it('has a picture of strands that meets itself at the edges, dense enough to cover and with gaps between', () => {
+    const d = strandDots(), n = Math.sqrt(d.length / 4), cover = Array.from({ length: n * n }, (_, i) => +(d[i * 4] > 60)).reduce((a, b) => a + b) / n / n;
+    expect(Number.isInteger(Math.log2(n))).toBe(true); expect(cover).toBeGreaterThan(0.35); expect(cover).toBeLessThan(0.95);
+  });
+  for (const kind of KINDS) it(`${kind}: grows back along it, and is bare where an animal is`, () => {
+    const m = new Creature(kind), wool = (m as unknown as Inside).wool!; expect(wool, 'fur').toBeTruthy();
+    const g = wool.mesh.geometry, lie = g.getAttribute('aLie'), v = new THREE.Vector3(), ix = g.index!; let back = 0, hairy = 0, bald = 0, most = 0;
+    for (let i = 0; i < lie.count; i++) { v.fromBufferAttribute(lie, i); const l = v.length(); expect(Number.isFinite(l)).toBe(true); if (l < 1e-6) { bald++; continue; } hairy++; most = Math.max(most, l); if (v.z > 0 || v.y < 0) back++; }
+    expect(back / hairy, 'lies back or down').toBeGreaterThan(0.8); expect(bald, 'bare skin').toBeGreaterThan(20); expect(hairy / lie.count).toBeGreaterThan(0.5); expect(most, 'longest').toBeLessThan(0.35);
+    expect(ix.count / 3, 'triangles to a layer').toBeLessThan(6000); expect(wool.many()).toBeLessThanOrEqual(LAYERS);
+    m.dispose();
+  });
+});

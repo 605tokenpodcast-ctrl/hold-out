@@ -31,6 +31,27 @@ describe('the survivor', () => {
     }
     p.dispose();
   });
+  it('stands on its own feet: they stay where they were put while it shifts, looks about, turns and stops, and are lifted to step', () => {
+    const p = new Person('you'), dt = 1 / 60, bones = (p.root.children[0] as THREE.SkinnedMesh).skeleton.bones, toe = [0, 1].map(() => new THREE.Vector3()), was = [0, 1].map(() => new THREE.Vector3()), q = bones.map(() => new THREE.Quaternion());
+    let ph = 0, steps = 0, up = [false, false];
+    for (const [what, secs, go] of [
+      ['standing', 30, () => ({ v: 0, turn: 0 })], ['turning', 4, (t: number) => ({ v: 0, turn: t < 2.5 ? 2 : 0 })], ['stopping', 5, (t: number) => ({ v: t < 2 ? 3.2 : 0, turn: 0 })], ['a quick look back', 3, (t: number) => ({ v: 0, turn: t < 0.4 ? -7 : 0 })],
+    ] as [string, number, (t: number) => { v: number; turn: number }][]) {
+      steps = 0;
+      for (let i = 0; i < secs / dt; i++) {
+        const { v, turn } = go(i * dt); ph = v ? ph + strideRate(v) * dt : 0; p.root.rotation.y += turn * dt; p.root.position.z -= Math.cos(p.root.rotation.y) * v * dt; p.root.position.x -= Math.sin(p.root.rotation.y) * v * dt;
+        p.update(dt, i * 1000 * dt, { stride: v ? ph : null, speed: v }); p.root.updateMatrixWorld(true);
+        [BONE.toeL, BONE.toeR].forEach((b, k) => {
+          bones[b].getWorldPosition(toe[k]); const slid = Math.hypot(toe[k].x - was[k].x, toe[k].z - was[k].z), high = toe[k].y > 0.045, still = !v && i > 2 && !high && was[k].y <= 0.045; was[k].copy(toe[k]);
+          if (still) expect(slid, `${what}: a foot slides at ${(i * dt).toFixed(2)} s`).toBeLessThan(what.startsWith('a quick') ? 0.04 : 0.012); if (high && !up[k]) steps++; up[k] = high;
+        });
+        if (what !== 'stopping') bones.forEach((b, k) => { if (i > 2) expect(q[k].angleTo(b.quaternion), `${what}: ${b.name || k} jumps at ${(i * dt).toFixed(2)} s`).toBeLessThan(what.startsWith('a quick') ? 0.5 : 0.33); });
+        bones.forEach((b, k) => q[k].copy(b.quaternion));
+      }
+      expect(steps, `${what}: steps`).toBeGreaterThan(what === 'turning' ? 4 : 1);
+    }
+    p.dispose();
+  });
   it('#197: snowshoes stay under your feet, flat on the snow as you stand on them and never down through it', () => {
     const p = new Person('you'), dt = 1 / 60, v = new THREE.Vector3(), bones = (p.root.children[0] as THREE.SkinnedMesh).skeleton.bones, slope = (x: number, z: number) => 0.12 * z - 0.05 * x, before = p.root.children.length;
     p.update(dt, 0, { stride: null, speed: 0 }); expect(p.root.children.length).toBe(before); // none till they're worn

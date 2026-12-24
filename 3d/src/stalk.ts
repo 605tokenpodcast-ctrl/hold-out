@@ -123,6 +123,7 @@ export class Stalk {
     this.y0 = at.floor(place.x, place.y); this.steady = unsteady(g);
     const R = reachOf(q); this.size = BUILD[q.kind].long / ((R.near + R.far) / 2);
     this.m = new Creature(q.kind === 'ptarmigan' ? 'grouse' : q.kind);
+    this.m.ground = (x, z) => this.at.floor(x / S, z / S);
     if (q.kind === 'ptarmigan') this.m.look.white.value = 0.82;
     this.hands = new Hands(q.weapon);
     this.group.add(this.m.root, this.hands.root);

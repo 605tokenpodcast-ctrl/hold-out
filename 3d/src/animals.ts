@@ -42,7 +42,7 @@ interface Wolf { m: Creature; x: number; y: number; yaw: number; dx: number; dy:
 const PACK = { far: 26, shy: 5.5, near: 8 }, STARE = 9, GONE = 7;
 /** The log's words when you walk in on them (country.ts). */
 const ROSE = 'Three wolves rose from the kill';
-interface Bird { m: Creature; x: number; y: number; h: number; tx: number; ty: number; fly: number; yaw: number; hop: number; next: number; gone: boolean; beat: number }
+interface Bird { m: Creature; x: number; y: number; h: number; tx: number; ty: number; fly: number; yaw: number; hop: number; next: number; gone: boolean; beat: number; /** The way it's turning to as it hops, and how it's pitched and banked in the air. */ to: number; pitch: number; bank: number }
 
 export interface Around {
   /** Height of the ground, ice or water (metres) at a point in tiles. */
@@ -68,9 +68,11 @@ export class Animals {
   private jayKey = '';
   private jayWait = 0;
   private ravens: { m: Creature; r: number; a: number; beat: number }[] = [];
-  private bear: { m: Creature; t: number; hold: number; from: number; x: number; y: number; flee: boolean } | null = null;
+  private bear: { m: Creature; t: number; hold: number; from: number; x: number; y: number; flee: boolean; v: number } | null = null;
   private pack: Wolf[] = []; private mood: 'feed' | 'stare' | 'go' = 'feed'; private moodFor = 0; private packDone = ''; private rose: unknown = null;
   private bearWaited = 0; private bearFor = -1; private bearDone = -1;
+
+  private ground = (x: number, z: number) => this.at.floor(x / S, z / S);
 
   constructor(private g: Game, private at: Around) {}
 
@@ -117,7 +119,7 @@ export class Animals {
       let best = 1e9;
       for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) { const l = Math.hypot(x, y); if (l && l < best && isWet(g.world, spot.x + x, spot.y + y)) { best = l; dx = x / l; dy = y / l; } }
     }
-    this.group.add(m.root);
+    this.group.add(m.root); if (HABITAT[kind] === 'land') m.ground = this.ground;
     this.list.push({ kind, m, x: hx, y: hy, hx, hy, dx, dy, phase: 'in', t: 0, next: 2, look: 0, perch, yaw: facing(-dx, -dy), head: 0, v: 0, probe: 0, doing: { for: 0, yaw: 0, nod: 0, down: 0 }, tilt: 0 });
     if (HABITAT[kind] !== 'water') m.look.show.value = 0;
   }
@@ -221,7 +223,7 @@ export class Animals {
         const spots = r.camp && r.jays ? jaySpots(r.camp, r.jays, slot, s.seed, (x, y) => g.inBounds(x, y) && g.canWalk(x, y) && ![Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(x, y)) && !g.objIndex.get(g.idx(x, y))?.length && !s.structures.some((st) => st.x === x && st.y === y), s.structures.find((st) => st.type === 'rack' && st.built)) : [];
         spots.forEach((p, i) => {
           let b = this.jays[i];
-          if (!b) { b = { m: new Creature('jay'), x: p.x + 6, y: p.y - 5, h: 7, tx: p.x, ty: p.y, fly: 1, yaw: 0, hop: 0, next: 1, gone: false, beat: Math.random() * 6 }; this.jays.push(b); this.group.add(b.m.root); }
+          if (!b) { b = { m: new Creature('jay'), x: p.x + 6, y: p.y - 5, h: 7, tx: p.x, ty: p.y, fly: 1, yaw: 0, hop: 0, next: 1, gone: false, beat: Math.random() * 6, to: 0, pitch: 0, bank: 0 }; this.jays.push(b); this.group.add(b.m.root); }
           b.tx = p.x; b.ty = p.y; b.fly = 1; b.gone = false;
         });
         for (let i = spots.length; i < this.jays.length; i++) { const b = this.jays[i]; b.gone = true; b.tx = b.x + 9; b.ty = b.y - 7; b.fly = 1; }
@@ -235,18 +237,21 @@ export class Animals {
       if (!b.gone && b.fly <= 0 && Math.hypot(s.x - b.x, s.y - b.y) < 1.1) { b.fly = 1; b.tx = b.x + (b.x - s.x) * 2.2; b.ty = b.y + (b.y - s.y) * 2.2; }
       if (b.fly > 0) {
         const dx = b.tx - b.x, dy = b.ty - b.y, d = Math.hypot(dx, dy), v = Math.min(d, dt * 4.2);
-        if (d > 0.01) { b.x += dx / d * v; b.y += dy / d * v; b.yaw = facing(dx, dy); }
+        if (d > 0.01) { b.x += dx / d * v; b.y += dy / d * v; const off = turnTo(0, facing(dx, dy) - b.yaw, 1); b.yaw += off * Math.min(1, dt * 9); b.bank += (clamp(off * 0.9, -0.7, 0.7) - b.bank) * Math.min(1, dt * 7); }
         const ground = b.gone ? 9 : 0, h = Math.min(b.gone ? 9 : 2.2, ground + d * 0.5);
         b.h += (h - b.h) * Math.min(1, dt * 3);
-        b.beat += dt * 30; b.m.fly(b.beat, 1.25, true); b.m.want.nod = 0;
+        // A few quick beats and then a glide, as jays go; and just before it lands it rears back and beats hard.
+        const flare = b.gone ? 0 : clamp(1 - d / 0.7), beats = Math.max(flare, b.gone ? 1 : ease(-0.35, 0.1, Math.sin(b.beat * 0.16)));
+        b.pitch += ((b.gone ? 0.35 : flare * 0.75) - b.pitch) * Math.min(1, dt * 9); b.beat += dt * 30; b.m.fly(b.beat, 1.25 * beats, true, 0.1 + 0.08 * (1 - beats)); b.m.want.nod = -b.pitch * 0.8; b.m.want.yaw = 0; b.to = b.yaw;
         if (d < 0.05 && b.h < 0.12) { b.fly = 0; b.h = 0; b.m.fly(0, 0, false); }
         if (b.gone && d < 0.3) { b.m.dispose(); this.jays.splice(this.jays.indexOf(b), 1); continue; }
       } else {
-        b.next -= dt; b.hop = Math.max(0, b.hop - dt * 4);
-        if (b.next <= 0) { b.next = 0.6 + Math.random() * 2; b.hop = Math.random() < 0.6 ? 1 : 0; if (b.hop) b.yaw += (Math.random() - 0.5) * 2; b.m.want.nod = b.hop ? 0 : -0.9; b.m.want.yaw = (Math.random() - 0.5) * 1.6; b.m.want.sway = (Math.random() - 0.5) * 1.4; }
+        b.next -= dt; b.hop = Math.max(0, b.hop - dt * 5); b.pitch += (0 - b.pitch) * Math.min(1, dt * 14); b.bank += (0 - b.bank) * Math.min(1, dt * 14);
+        if (b.hop > 0) { b.yaw = turnTo(b.yaw, b.to, Math.min(1, dt * 16)); b.x -= Math.sin(b.yaw) * dt * 0.3; b.y -= Math.cos(b.yaw) * dt * 0.3; }
+        if (b.next <= 0) { b.next = 0.6 + Math.random() * 2; b.hop = Math.random() < 0.6 ? 1 : 0; if (b.hop) b.to = Math.hypot(b.x - b.tx, b.y - b.ty) > 0.2 ? facing(b.tx - b.x, b.ty - b.y) : b.yaw + (Math.random() - 0.5) * 2; else b.to = b.yaw; b.m.want.nod = b.hop ? 0 : -0.9; b.m.want.yaw = (Math.random() - 0.5) * 1.6; b.m.want.sway = (Math.random() - 0.5) * 1.4; }
       }
       b.m.update(dt, 0);
-      b.m.root.position.set(b.x * S, this.at.floor(b.x, b.y) + b.h + Math.sin(b.hop * Math.PI) * 0.08, b.y * S); b.m.root.rotation.y = b.yaw;
+      b.m.root.position.set(b.x * S, this.at.floor(b.x, b.y) + b.h + Math.sin(b.hop * Math.PI) * 0.06, b.y * S); b.m.root.rotation.set(b.pitch, b.yaw, b.bank, 'YXZ');
     }
     const over = s.carcass ?? s.wolfKill;
     for (const r of this.ravens) if (over) {
@@ -265,7 +270,7 @@ export class Animals {
       b.t += dt;
       const x0 = b.x, y0 = b.y;
       if (Math.hypot(b.x - s.x, b.y - s.y) < b.from - BEAR_CLOSER * 2) b.flee = true;
-      if ((b.flee || b.t > b.hold) && b.t < b.hold + 90) { b.t = Math.max(b.t, b.hold); const l = Math.hypot(b.x - s.x, b.y - s.y) || 1, v = dt * (b.flee ? 2.6 : 0.9); b.x += (b.x - s.x) / l * v; b.y += (b.y - s.y) / l * v; b.m.root.rotation.y = turnTo(b.m.root.rotation.y, facing(b.x - s.x, b.y - s.y), dt * 3); }
+      if ((b.flee || b.t > b.hold) && b.t < b.hold + 90) { b.t = Math.max(b.t, b.hold); const l = Math.hypot(b.x - s.x, b.y - s.y) || 1, R = b.m.root.rotation, way = facing(b.x - s.x, b.y - s.y), off = Math.abs(turnTo(0, way - R.y, 1)); R.y = turnTo(R.y, way, Math.min(1, dt * 3)); b.v += ((b.flee ? 2.6 : 0.9) * (off > 1 ? 0.3 : 1) - b.v) * Math.min(1, dt * 2.2); b.x -= Math.sin(R.y) * b.v * dt; b.y -= Math.cos(R.y) * b.v * dt; } // it swings round and goes the way it faces
       const off = b.t >= b.hold; b.m.want.down = off ? 0 : 0.25 + 0.2 * Math.sin(b.t * 0.7); b.m.want.yaw = off ? 0 : Math.sin(b.t * 0.55) * 0.35; b.m.want.sway = off ? 0 : Math.sin(b.t * 0.9) * 0.5;
       b.m.root.position.set(b.x * S, this.at.floor(b.x, b.y), b.y * S);
       const end = b.hold + (b.flee ? 5 : 7); b.m.look.show.value = clamp(Math.min(b.t * 1.5, (end - b.t) * 1.5)); b.m.look.shine.value = off ? 0 : 1.6;
@@ -284,9 +289,9 @@ export class Animals {
     const f = camp.find((st) => st.type === 'campfire' && st.fuel > 0) ?? camp[0];
     const spot = bearSpot(g.world, f.x + 0.5, f.y + 0.5, 5.5, s.x, s.y, s.seed, night, { hasTree: (x, y) => !!this.at.tree(x, y), blocked: (x, y) => s.structures.some((st) => st.x === x && st.y === y) });
     if (!spot) return;
-    const m = new Creature('bear'), x = spot.x + 0.5, y = spot.y + 0.5;
+    const m = new Creature('bear'), x = spot.x + 0.5, y = spot.y + 0.5; m.ground = this.ground;
     m.look.show.value = 0; m.root.rotation.y = facing(s.x - x, s.y - y); this.group.add(m.root);
-    this.bear = { m, t: 0, hold: 2 + bearHold(s.seed, night), from: Math.hypot(x - s.x, y - s.y), x, y, flee: false };
+    this.bear = { m, t: 0, hold: 2 + bearHold(s.seed, night), from: Math.hypot(x - s.x, y - s.y), x, y, flee: false, v: 0 };
     this.at.heard('huff', x, y, 0.8);
   }
 
@@ -340,7 +345,7 @@ export class Animals {
       const x = k.x + 0.5 + (along[0] * a + back[0] * b) / S, y = k.y + 0.5 + (along[1] * a + back[1] * b) / S, tx = Math.floor(x), ty = Math.floor(y), dx = i === 2 ? along[0] : -back[0] * Math.sign(b), dy = i === 2 ? along[1] : -back[1] * Math.sign(b);
       if (!g.inBounds(tx, ty) || isWet(g.world, tx, ty) || Math.hypot(x - g.s.x, y - g.s.y) < 0.8) continue;
       const t = this.at.tree(tx, ty); if (t && Math.hypot(t.x - x * S, t.z - y * S) < 0.7) continue;
-      const m = new Creature('wolf'); m.look.show.value = 0; this.group.add(m.root);
+      const m = new Creature('wolf'); m.ground = this.ground; m.look.show.value = 0; this.group.add(m.root);
       this.pack.push({ m, x, y, yaw: facing(dx, dy), dx, dy, head: 0, probe: 0, v: 0, late: i * 0.35, next: 1 + i * 1.7, up: false, tilt: 0 });
     }
   }
