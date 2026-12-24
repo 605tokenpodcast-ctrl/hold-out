@@ -201,7 +201,7 @@ export class Land {
       key: 'ground',
       uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uStone: { value: tex.stone }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uSize: { value: new THREE.Vector2(w * S, h * S) } },
       vpars: 'attribute vec4 cover; varying vec4 vCover;', vmain: 'vCover = cover;',
-      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uGravel, uDrift, uMarks; uniform vec2 uSize; uniform float uBlow; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; vec2 gDrift = vec2(0.0); vec2 gSunk = vec2(0.0); ${BLOW}
+      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uGravel, uDrift, uMarks; uniform vec2 uSize; uniform float uBlow; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; vec2 gDrift = vec2(0.0); ${BLOW}
         vec4 cov(sampler2D t, vec2 p, float w) { return w > 0.01 ? texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
       color: `{
         float dist = distance(vWP, uEye), far = smoothstep(25.0, 80.0, dist);
@@ -234,29 +234,36 @@ export class Land {
         // #171: how far up the small waves have just wetted it, for its shine.
         gWet = smoothstep(0.17 + 0.05 * sin(uTime * 0.6 + vWP.x * 0.35 + vWP.z * 0.28) + 0.05 * (g1 - 0.5), 0.03, vWP.y) * smoothstep(-0.10, 0.0, vWP.y);
         gShade = mk.a * smoothstep(0.0, 0.3, vWP.y);
-        float cover = 0.0, fluff = 0.0; vec3 snow = vec3(0.0);
+        float cover = 0.0; vec3 snow = vec3(0.0);
         // Snow settles in the hollows first, last on steep and under-the-trees ground.
         if (uSnow >= 0.02) {
-        vec4 fr = texture2D(uDrift, vWP.xz * 0.075); // the wind's long drifts and the crust's grain
+        vec4 fr = texture2D(uDrift, vWP.xz * 0.075); // the wind's long drifts, how they slope, and the ripples on them
         float lie = smoothstep(0.62, 0.3, (1.0 - fr.r) * 0.55 + g1 * 0.45 - (n.y - 0.9) * 1.2);
         cover = smoothstep(0.02, 0.3, uSnow * 1.35 - (1.0 - lie) * 0.35 - gH * 0.18 * (1.0 - far) - gShade * 0.12 - 0.05) * (1.0 - steep * 0.75);
         cover *= smoothstep(-0.06, 0.1, vWP.y);
         cover *= 1.0 - mk.b * 0.55 * (1.0 - smoothstep(0.7, 1.0, uSnow) * 0.6);
-        snow = vec3(0.83, 0.885, 0.96) * (0.88 + 0.13 * g2 + 0.13 * (fr.a - 0.5) + 0.17 * (fr.r - 0.5)); fluff = fr.a * 0.9 + fr.r * 0.4;
-        // It lies in long low drifts out in the open and in soft swells under the trees, lit on one side.
-        if (uSheen > 0.5 && dist < 70.0) {
-          vec2 q = vWP.xz * 0.075, q2 = vec2(p.y, p.x) * 0.36;
-          float h2 = texture2D(uDrift, q2).r;
-          gDrift = (vec2(texture2D(uDrift, q + vec2(0.017, 0.0)).r, texture2D(uDrift, q + vec2(0.0, 0.017)).r) - fr.r) * mix(0.85, 0.7, gShade);
-          gDrift += (vec2(texture2D(uDrift, q2 + vec2(0.0, 0.03)).r, texture2D(uDrift, q2 + vec2(0.03, 0.0)).r) - h2) * mix(0.2, 0.42, gShade) * (1.0 - smoothstep(15.0, 40.0, dist));
-          gDrift *= cover * smoothstep(0.3, 0.8, uSnow) * (1.0 - smoothstep(40.0, 70.0, dist)); snow *= 0.94 + 0.12 * h2;
+        snow = vec3(0.92, 0.94, 0.975) * (0.90 + 0.10 * g2 + 0.12 * (fr.a - 0.5) + 0.12 * (fr.r - 0.5));
+        // The light falls on one side of the drifts and ripples and not the other: at their own size, again smaller and lying another way, and finest by
+        // your feet. Under the trees there are fewer ripples, but clods have dropped from the boughs.
+        gDrift = fr.gb * (1.0 - 0.3 * gShade);
+        if (uSheen > 0.5 && dist < 45.0) {
+          const mat2 turn = mat2(0.80, 0.60, -0.60, 0.80);
+          vec4 f2 = texture2D(uDrift, turn * vWP.xz * 0.31);
+          gDrift += f2.gb * turn * (0.7 + 1.5 * gShade) * (1.0 - smoothstep(18.0, 45.0, dist)); snow *= 0.94 + 0.12 * f2.a;
+          if (dist < 12.0) gDrift += texture2D(uDrift, vWP.zx * 1.07 + 0.37).bg * 0.6 * (1.0 - smoothstep(5.0, 12.0, dist));
+          if (gShade > 0.2 && dist < 14.0) { // lumps, not pits: a pit would look like a print
+            vec2 at = vWP.xz * 4.7 + (f2.a - 0.5) * 0.7, c = floor(at), k = vec2(c.x * 0.7317 + c.y * 0.1391, c.y * 0.6173 - c.x * 0.2171); float a = h21(k), b = h21(k + 19.7);
+            at = fract(at) - 0.5 - (vec2(a, b) - 0.5) * 0.5; float r = length(at), e = r / (0.08 + 0.2 * fract(a * 37.0)), lump = step(b, 0.6 * (gShade - 0.15) * smoothstep(0.42, 0.62, g1)) * (1.0 - smoothstep(6.0, 14.0, dist)) * smoothstep(1.15, 0.85, e);
+            gDrift -= at / max(r, 0.001) * lump * min(1.0, e) * 1.1; snow *= 1.0 + 0.08 * lump;
+          }
         }
+        gDrift *= smoothstep(0.3, 0.8, uSnow) * (1.0 - smoothstep(40.0, 70.0, dist));
         // Needles and bark dropped on it under the trees.
         snow = mix(snow, vec3(0.16, 0.13, 0.09), gShade * 0.55 * smoothstep(0.6, 0.85, a.a * step(0.01, vCover.x)) * (1.0 - far));
         // #172: a packed path is trodden down into it, with soft uneven edges for the light to catch.
         float lean = (g2 - 0.5) * 0.35, trod = smoothstep(0.25, 0.62, mk.r + lean);
-        if (mk.r > 0.01 && dist < 30.0) gSunk = (vec2(smoothstep(0.25, 0.62, texture2D(uMarks, (vWP.xz + vec2(0.25, 0.0)) / uSize).r + lean), smoothstep(0.25, 0.62, texture2D(uMarks, (vWP.xz + vec2(0.0, 0.25)) / uSize).r + lean)) - trod) * 0.75 * cover;
-        snow *= 1.0 - 0.17 * trod; fluff *= 1.0 - 0.45 * trod;
+        if (mk.r > 0.01 && dist < 30.0) gDrift = mix(gDrift, vec2(0.0), 0.6 * trod) - (vec2(smoothstep(0.25, 0.62, texture2D(uMarks, (vWP.xz + vec2(0.25, 0.0)) / uSize).r + lean), smoothstep(0.25, 0.62, texture2D(uMarks, (vWP.xz + vec2(0.0, 0.25)) / uSize).r + lean)) - trod) * 0.75 * (1.0 - smoothstep(7.0, 26.0, dist));
+        gDrift *= cover; snow *= 1.0 - 0.17 * trod;
         if (uBlow > 0.0) snow = mix(snow * (1.0 - 0.08 * uBlow), vec3(1.04, 1.08, 1.14), blown(vWP.xz) * 0.6 * (1.0 - gShade));
         }
         // #141: trodden ground (round camp, and the routes you walk most) is flattened to bare earth where no snow lies.
@@ -268,14 +275,13 @@ export class Land {
         diffuseColor.rgb *= 1.0 - 0.4 * uRained * (1.0 - cover) * (1.0 - wet);
         gWet = max(gWet, uRained * (0.25 + 0.6 * smoothstep(0.55, 0.3, g2)) * smoothstep(-0.05, 0.05, vWP.y));
         gCover = cover; gWet *= 1.0 - cover;
-        gH = mix(gH, fluff, cover); gK = (1.0 - smoothstep(7.0, 26.0, dist)) * mix(0.022, 0.03, cover);
+        gH = mix(gH, 0.75, cover); gK = (1.0 - smoothstep(7.0, 26.0, dist)) * 0.024; // the snow's own edge stands up a little
       }`,
       // Relief from the covers' own heights, close by.
       bump: `if (gK > 0.001) {
         vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx);
         float det = dot(sx, r1); vec3 gr = sign(det) * (dFdx(gH) * r1 + dFdy(gH) * r2) * gK;
         normal = normalize(abs(det) * normal - gr);
-        normal = normalize(normal + (viewMatrix * vec4(gSunk.x, 0.0, gSunk.y, 0.0)).xyz * min(1.0, gK * 60.0));
       }
       if (gCover > 0.02) normal = normalize(normal - (viewMatrix * vec4(gDrift.x, 0.0, gDrift.y, 0.0)).xyz);`,
       // The sky is brightest round the sun, so even in the shade a hollow or a drift in the snow has a light side and a dark one.
@@ -283,6 +289,7 @@ export class Land {
       if (gWet > 0.01 || gCover > 0.4) {
         vec3 to = uEye - vWP; float d = length(to); to /= d; vec3 halfway = normalize(to + uSunD);
         float sunny = smoothstep(0.0, 0.06, dot(reflectedLight.directDiffuse, vec3(0.33))); // none in the shade
+        outgoingLight *= 1.0 + gCover * sunny * (0.45 + 0.5 * pow(max(0.0, -dot(to.xz, uSunD.xz)), 3.0)); // snow in the sun is the brightest thing there is, most of all looking toward it
         // #171: wet stones and sand shine: the sky at a slant, and the sun.
         if (gWet > 0.01) {
           vec3 n = normalize((vec4(normal, 0.0) * viewMatrix).xyz);

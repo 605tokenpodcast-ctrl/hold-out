@@ -15,6 +15,7 @@ import ice from './art/ice.webp';
 import leaves from './art/leaves.webp';
 import litter from './art/litter.webp';
 import moss from './art/moss.webp';
+import prints from './art/prints.webp';
 import range from './art/range.webp';
 import scans from './art/scans.webp';
 import sky_broken from './art/sky_broken.webp';
@@ -36,7 +37,7 @@ import { loadModel, model } from './models';
 import { loadScans } from './scans';
 import { loadStars } from './night';
 
-const FILES = { bark, birch, bough, eaves, fabric, flame, gravel, ice, litter, moss, range, scans, sky_broken, sky_grey, sky_heaps, sky_puffs, sky_wisps, snow, stone, thatch, thatch_n, timber, timber_n, turf };
+const FILES = { bark, birch, bough, eaves, fabric, flame, gravel, ice, litter, moss, prints, range, scans, sky_broken, sky_grey, sky_heaps, sky_puffs, sky_wisps, snow, stone, thatch, thatch_n, timber, timber_n, turf };
 /** Only for the plants drawn in code, when the Blender ones can't be had. */
 const SPARE = { fern, grass, leaves };
 export type Photo = keyof typeof FILES | keyof typeof SPARE;

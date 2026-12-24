@@ -20,28 +20,76 @@ function wrap(w: number, h: number, x: number, y: number, f: (x: number, y: numb
 }
 
 /**
- * The snow's picture with its heights (red) and its grain (alpha) eased over a few dots, and kept in finer steps than a picture's
- * 256. As they come, a low light or a fire on the snow picks out every dot, and the squares it was packed in, as a mosaic.
+ * The snow's surface, from its two pictures of heights, the wind's long drifts above and the crust's ripples below (../art/sky.py): how high the
+ * drifts lie (r), which way it all slopes, east and south (g, b), and the ripples (a). The heights are eased over a few dots and kept in finer
+ * steps than a picture's 256: as they come, a low light or a fire on the snow picks out every dot, and the squares it was packed in, as a mosaic.
  */
-function eased(im: HTMLImageElement | undefined): THREE.Texture | null {
+function snowed(im: HTMLImageElement | undefined): THREE.Texture | null {
   if (!im) return null;
-  const w = im.naturalWidth, h = im.naturalHeight, cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const n = im.naturalWidth, cv = document.createElement('canvas'); cv.width = n; cv.height = n * 2;
   const c = cv.getContext('2d', { willReadFrequently: true })!; c.drawImage(im, 0, 0);
-  const px = c.getImageData(0, 0, w, h).data, half = Uint16Array.from({ length: 256 }, (_, i) => THREE.DataUtils.toHalfFloat(i / 255)), out = Uint16Array.from(px, (v) => half[v]);
+  const px = c.getImageData(0, 0, n, n * 2).data, half = THREE.DataUtils.toHalfFloat, out = new Uint16Array(n * n * 4);
   // Twice along and twice down, a few dots at a time, round the edges so it still tiles.
-  for (const [ch, reach] of [[0, 4], [3, 1]]) {
-    let a = Float32Array.from({ length: w * h }, (_, i) => px[i * 4 + ch]), b = new Float32Array(w * h);
-    for (const [n, m, on, to] of [[h, w, w, 1], [h, w, w, 1], [w, h, 1, w], [w, h, 1, w]]) {
+  const [drift, crust] = [4, 1].map((reach, part) => {
+    let a = Float32Array.from({ length: n * n }, (_, i) => px[(part * n * n + i) * 4] / 255), b = new Float32Array(n * n);
+    for (const [on, to] of [[n, 1], [n, 1], [1, n], [1, n]]) {
       for (let j = 0; j < n; j++) {
-        let sum = 0; for (let k = -reach; k <= reach; k++) sum += a[j * on + ((k + m) % m) * to];
-        for (let i = 0; i < m; i++) { b[j * on + i * to] = sum / (reach * 2 + 1); sum += a[j * on + ((i + reach + 1) % m) * to] - a[j * on + ((i - reach + m) % m) * to]; }
+        let sum = 0; for (let k = -reach; k <= reach; k++) sum += a[j * on + ((k + n) % n) * to];
+        for (let i = 0; i < n; i++) { b[j * on + i * to] = sum / (reach * 2 + 1); sum += a[j * on + ((i + reach + 1) % n) * to] - a[j * on + ((i - reach + n) % n) * to]; }
       }
       [a, b] = [b, a];
     }
-    for (let i = 0; i < w * h; i++) out[i * 4 + ch] = THREE.DataUtils.toHalfFloat(a[i] / 255);
+    return a;
+  });
+  for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i++) {
+    const e = y * n + (x + 1) % n, w = y * n + (x + n - 1) % n, s = (y + 1) % n * n + x, o = (y + n - 1) % n * n + x;
+    out[i * 4] = half(drift[i]); out[i * 4 + 1] = half((drift[e] - drift[w]) * 2.6 + (crust[e] - crust[w]) * 0.9); out[i * 4 + 2] = half((drift[s] - drift[o]) * 2.6 + (crust[s] - crust[o]) * 0.9); out[i * 4 + 3] = half(crust[i]);
   }
-  const t = new THREE.DataTexture(out, w, h, THREE.RGBAFormat, THREE.HalfFloatType); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+  const t = new THREE.DataTexture(out, n, n, THREE.RGBAFormat, THREE.HalfFloatType); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
   return t;
+}
+
+/**
+ * Every print there is, in one picture of heights (../art/prints.py has the same table): where each lies in it, how many of its dots are
+ * the length it's laid at, and how deep it goes in good snow, as a share of that length.
+ */
+export const PRINTS = {
+  boot: { at: [0, 0, 128, 192], long: 150, deep: 0.25 }, boot2: { at: [128, 0, 128, 192], long: 150, deep: 0.25 }, wade: { at: [256, 0, 128, 192], long: 150, deep: 0.34 },
+  bear: { at: [384, 0, 128, 192], long: 170, deep: 0.18 }, snowshoe: { at: [384, 192, 128, 320], long: 311, deep: 0.055 }, hare: { at: [0, 192, 128, 160], long: 122, deep: 0.15 }, hoof: { at: [128, 192, 128, 160], long: 141, deep: 0.4 },
+  paw: { at: [256, 192, 128, 160], long: 113, deep: 0.27 }, lope: { at: [0, 352, 128, 160], long: 83, deep: 0.3 }, bird: { at: [128, 352, 128, 160], long: 104, deep: 0.17 }, scat: { at: [256, 352, 128, 160], long: 133, deep: 0.34 },
+} as const;
+/** The snow's own level in that picture; how many dots deep the prints are taken to be, as their slopes are worked out; and how many dots across it is. */
+const LEVEL = 189;
+export const PRINT_DEEP = 24, PRINT_WIDE = 512;
+/**
+ * What light needs to know of the prints, from their heights. `lie`: which way each place leans (r, g) and how high it is (b).
+ * `hide`: how high the snow stands between it and the sky toward the picture's right, left, top and bottom (tangents t, kept as t / (1 + t)).
+ */
+function pressed(im: HTMLImageElement | undefined) {
+  const n = PRINT_WIDE, cv = document.createElement('canvas'); cv.width = cv.height = n;
+  const c = cv.getContext('2d', { willReadFrequently: true })!; c.fillStyle = `rgb(${LEVEL},${LEVEL},${LEVEL})`; c.fillRect(0, 0, n, n);
+  // Without the picture: a plain dent for each, as long and as broad as it should be.
+  if (im) c.drawImage(im, 0, 0, n, n); else for (const { at: [x, y, w, h] } of Object.values(PRINTS)) for (let i = 0; i < 12; i++) { c.fillStyle = 'rgba(0,0,0,0.12)'; c.beginPath(); c.ellipse(x + w / 2, y + h / 2, w * 0.24 - i, h * 0.36 - i, 0, 0, 7); c.fill(); }
+  const px = c.getImageData(0, 0, n, n).data, high = Float32Array.from({ length: n * n }, (_, i) => (px[i * 4] / LEVEL - 1) * PRINT_DEEP), lie = new Uint8Array(n * n * 4), hide = new Uint8Array(n * n * 4), far = new Int32Array(n), top = new Float32Array(n);
+  for (const { at: [x0, y0, w, h] } of Object.values(PRINTS)) {
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = (y0 + y) * n + x0 + x, a = (high[i + 1] - high[i - 1]) / 2, b = (high[i + n] - high[i - n]) / 2, k = 127 / Math.sqrt(1 + a * a + b * b);
+      lie[i * 4] = 128 - a * k; lie[i * 4 + 1] = 128 - b * k;
+    }
+    // Along every row and column from each end, keeping only what still stands on the skyline.
+    for (const [lines, m, on, to, from, ch] of [[h, w, n, 1, 0, 1], [h, w, n, -1, w - 1, 0], [w, h, 1, n, 0, 2], [w, h, 1, -n, (h - 1) * n, 3]]) for (let l = 0; l < lines; l++) {
+      let k = 0;
+      for (let i = 0, at = y0 * n + x0 + l * on + from; i < m; i++, at += to) {
+        const p = high[at];
+        while (k > 1 && (top[k - 2] - p) * (i - far[k - 1]) >= (top[k - 1] - p) * (i - far[k - 2])) k--;
+        const t = k ? Math.max(0, (top[k - 1] - p) / (i - far[k - 1])) : 0;
+        hide[at * 4 + ch] = 255 * t / (1 + t) * Math.min(1, i / 22, (m - 1 - i) / 22, l / 22, (lines - 1 - l) / 22); far[k] = i; top[k++] = p; // a rim's own shadow is gone by the picture's edge
+      }
+    }
+  }
+  for (let i = 0; i < n * n; i++) { lie[i * 4] ||= 128; lie[i * 4 + 1] ||= 128; lie[i * 4 + 2] = px[i * 4]; lie[i * 4 + 3] = 255; }
+  const map = (d: Uint8Array<ArrayBuffer>) => { const t = new THREE.DataTexture(d, n, n); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t; };
+  return { lie: map(lie), hide: map(hide) };
 }
 
 /** The photo of this name, or the painted picture that stands in for it. */
@@ -243,9 +291,9 @@ export function makeTextures() {
     c.putImageData(im, 0, 0);
   }, 29));
   ripple.colorSpace = THREE.NoColorSpace;
-  // Fractures (r) and bubbles (g) in the ice; the height of wind-blown drifts (r) and the snow's grain (a) (../art/sky.py). Without the pictures: plain.
+  // Fractures (r) and bubbles (g) in the ice, and the snow (`snowed`). Without the pictures: plain.
   const flat = (...v: number[]) => () => { const t = new THREE.DataTexture(new Uint8Array(v), 1, 1); t.needsUpdate = true; return t; };
-  const ice = tile(shot('ice', flat(0, 0, 0, 255), THREE.NoColorSpace)), snow = tile(eased(photo('snow')) ?? flat(150, 150, 150, 128)());
+  const ice = tile(shot('ice', flat(0, 0, 0, 255), THREE.NoColorSpace)), snow = tile(snowed(photo('snow')) ?? flat(150, 0, 0, 128)());
   // Four puffs in one picture (PUFF in fx.ts): a soft dot, thin wisps, and two billows. Alpha is how thick it is, red how lit.
   const puff = canvas(256, 256, (c) => {
     const im = c.createImageData(256, 256), r = rand(71), G = Float32Array.from({ length: 4096 }, r), g = (x: number, y: number) => G[(y & 63) * 64 + (x & 63)];
@@ -264,26 +312,7 @@ export function makeTextures() {
     c.putImageData(im, 0, 0);
   });
   puff.colorSpace = THREE.NoColorSpace;
-  const print = (draw: (c: C) => void) => canvas(64, 64, (c) => { c.fillStyle = '#fff'; draw(c); });
-  const oval = (c: C, x: number, y: number, rx: number, ry: number, a = 0) => { c.beginPath(); c.ellipse(x, y, rx, ry, a, 0, 7); c.fill(); };
-  const prints = {
-    boot: print((c) => { oval(c, 32, 20, 11, 17); oval(c, 32, 50, 9, 11); }),
-    // #197: a snowshoe's: long, blunt before and running to a tail, the frame pressed deepest, two bars, and the lacing's weave.
-    snowshoe: canvas(128, 128, (c) => {
-      const edge = () => { c.beginPath(); c.moveTo(64, 126); c.bezierCurveTo(58, 96, 43, 78, 44, 48); c.bezierCurveTo(45, 22, 52, 5, 64, 4); c.bezierCurveTo(76, 5, 83, 22, 84, 48); c.bezierCurveTo(85, 78, 70, 96, 64, 126); };
-      c.fillStyle = 'rgba(255,255,255,0.42)'; edge(); c.fill(); c.save(); c.clip(); c.strokeStyle = 'rgba(255,255,255,0.5)'; c.lineWidth = 2;
-      for (let i = -130; i < 260; i += 9) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i + 128, 128); c.moveTo(i, 128); c.lineTo(i + 128, 0); c.stroke(); }
-      c.fillStyle = '#fff'; c.fillRect(40, 38, 48, 5); c.fillRect(40, 82, 48, 5); oval(c, 64, 54, 9, 13); c.restore();
-      c.strokeStyle = '#fff'; c.lineWidth = 5; edge(); c.stroke();
-    }),
-    hoof: print((c) => { oval(c, 24, 30, 7, 19, 0.12); oval(c, 40, 30, 7, 19, -0.12); oval(c, 24, 56, 3, 4); oval(c, 40, 56, 3, 4); }),
-    hare: print((c) => { oval(c, 20, 16, 6, 14, 0.1); oval(c, 44, 16, 6, 14, -0.1); oval(c, 30, 44, 4, 7); oval(c, 35, 57, 4, 6); }),
-    bird: print((c) => { c.strokeStyle = '#fff'; c.lineWidth = 5; for (const a of [-0.6, 0, 0.6]) { c.beginPath(); c.moveTo(32, 42); c.lineTo(32 + Math.sin(a) * 30, 42 - Math.cos(a) * 30); c.stroke(); } c.beginPath(); c.moveTo(32, 42); c.lineTo(32, 58); c.stroke(); }),
-    paw: print((c) => { oval(c, 32, 42, 15, 13); for (const [x, y] of [[13, 24], [25, 13], [39, 13], [51, 24]]) oval(c, x, y, 5.5, 8); }),
-    // #143: a raider's scat, twisted and tapered, a few pieces together.
-    scat: print((c) => { for (const [x, y, rx, ry, a] of [[26, 30, 6, 15, 0.5], [38, 36, 5, 12, -0.4], [30, 48, 4.5, 9, 1.2], [42, 22, 3.5, 7, -1]]) oval(c, x, y, rx, ry, a); }),
-    bear: print((c) => { oval(c, 32, 42, 21, 17); for (let i = 0; i < 5; i++) { oval(c, 11 + i * 10.5, 19 - Math.sin((i + 0.5) / 5 * Math.PI) * 7, 5, 6); oval(c, 11 + i * 10.5, 7 - Math.sin((i + 0.5) / 5 * Math.PI) * 5, 1.6, 4); } }),
-  };
+  const prints = pressed(photo('prints'));
   // The scans' picture: null if it didn't come, and then the shapes made in code are drawn instead.
   const scans = photo('scans') ? shot('scans', () => bark) : null;
   // The flames' film holds one number a place, so it takes a quarter of the room on the graphics card. Without it they're worked out as they're drawn (fx.ts).
