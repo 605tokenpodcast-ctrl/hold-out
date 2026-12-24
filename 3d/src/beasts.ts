@@ -56,7 +56,7 @@ export function beastsReady(kind?: Beast, as?: Left | null): boolean {
 }
 /** How they lie (../art/blender/lay.py): each joint's turn, how high the middle of the body is off the ground, and how far up the standing body that middle is. */
 export const LIES: Record<'moose' | 'deer', { up: number; back: number; turn: Record<string, number[]> }> = lie;
-const _q = new THREE.Quaternion();
+const _q = new THREE.Quaternion(), _inv = new THREE.Matrix4();
 /** What's left of a moose or a deer that's been eaten from. */
 export type Left = 'moosecut' | 'moosebare' | 'deercut' | 'deerbare';
 
@@ -146,18 +146,33 @@ export function remains(kind: 'moose' | 'deer', as: Left): { root: THREE.Group; 
 }
 
 
-interface Leg { bones: THREE.Bone[]; hind: boolean; side: number; p: [number, number][]; len: number[]; ang: number[]; bend: number }
+interface Leg { bones: THREE.Bone[]; hind: boolean; side: number; p: [number, number][]; len: number[]; ang: number[]; bend: number; foot?: Foot; /** How far out it was sculpted. */ out0?: number }
+/** Where a foot is, metres from where it was sculpted, over the ground plane the animal stands on. While it's `down` it stays where it was put. */
+interface Foot { x: number; y: number; z: number; down: boolean; /** Ground under it (over the map's own zero), if known. */ ground: number | null; /** How far through a step it is, where that began, and whether it's only a shuffle to stand better. */ s: number; x0: number; z0: number; small: boolean; /** Where the shoulder or hip hangs on the body, and how far through the stride's own step it was lifted. */ hip: THREE.Vector3; out: number; /** How hard it pushed off. */ push: number }
 /** How each kind of four-footed animal goes: strides a second when slow and per m/s more, speeds (m/s) it breaks into a trot and a gallop, how high it lifts its feet, how much its back works. */
-interface Gait { f0: number; f1: number; trot: number; run: number; lift: number; flex: number; /** A hare: both hind feet together, flat on the ground from toe to heel. */ bound?: boolean }
+interface Gait { f0: number; f1: number; trot: number; run: number; lift: number; flex: number; /** A hare: both hind feet together, flat on the ground from toe to heel. */ bound?: boolean; /** How much it rolls its hips and shoulders, walking. */ roll: number; /** How low its nose comes to feed (metres), and how much of a trot's crossed pairs it has (a bear ambles, both feet of a side nearly together). */ feed: number; amble?: boolean }
 const GAIT: Partial<Record<Beast, Gait>> = {
-  moose: { f0: 0.5, f1: 0.2, trot: 2.4, run: 9, lift: 0.2, flex: 0.05 }, deer: { f0: 0.7, f1: 0.24, trot: 2, run: 5, lift: 0.13, flex: 0.14 }, bear: { f0: 0.5, f1: 0.3, trot: 3, run: 4.5, lift: 0.09, flex: 0.12 },
-  wolf: { f0: 0.9, f1: 0.34, trot: 1.5, run: 5.5, lift: 0.075, flex: 0.17 }, fox: { f0: 1.1, f1: 0.42, trot: 1.2, run: 4.6, lift: 0.055, flex: 0.2 }, hare: { f0: 1.5, f1: 0.24, trot: 0.2, run: 0.4, lift: 0.045, flex: 0.3, bound: true }, otter: { f0: 1.3, f1: 0.7, trot: 0.9, run: 2, lift: 0.03, flex: 0.26 },
+  moose: { f0: 0.5, f1: 0.2, trot: 2.4, run: 9, lift: 0.2, flex: 0.05, roll: 0.8, feed: 0.3 }, deer: { f0: 0.7, f1: 0.24, trot: 2, run: 5, lift: 0.13, flex: 0.14, roll: 0.8, feed: 0.05 }, bear: { f0: 0.5, f1: 0.3, trot: 3, run: 4.5, lift: 0.09, flex: 0.12, roll: 2, feed: 0.12, amble: true },
+  wolf: { f0: 0.9, f1: 0.34, trot: 1.5, run: 5.5, lift: 0.075, flex: 0.17, roll: 1.1, feed: 0.24 }, fox: { f0: 1.1, f1: 0.42, trot: 1.2, run: 4.6, lift: 0.055, flex: 0.2, roll: 1, feed: 0.05 }, hare: { f0: 1.5, f1: 0.24, trot: 0.2, run: 0.4, lift: 0.045, flex: 0.3, bound: true, roll: 0.6, feed: 0.03 }, otter: { f0: 1.3, f1: 0.7, trot: 0.9, run: 2, lift: 0.03, flex: 0.26, roll: 1.6, feed: 0.03 },
 };
 /** When each foot lands in the stride (hind left, hind right, fore left, fore right), and the share of it on the ground. */
-const WALK = [0, 0.5, 0.25, 0.75], TROT = [0, 0.5, 0.5, 1], RUN = [0, 0.13, 0.52, 0.66], BOUND = [0, 0.04, 0.5, 0.62];
+const WALK = [0, 0.5, 0.22, 0.72], TROT = [0, 0.5, 0.5, 1], AMBLE = [0, 0.5, 0.13, 0.63], RUN = [0, 0.13, 0.52, 0.66], BOUND = [0, 0.04, 0.5, 0.62];
 /** How far the head hangs from the way it was sculpted. */
 const HANG: Partial<Record<Beast, number>> = { moose: -0.32, deer: -0.3, fox: -0.12, wolf: -0.12, bear: -0.18 };
 const angle = (y: number, z: number) => Math.atan2(z, y);
+/** How each kind bends to feed, so that its nose comes to the ground: the turns of the chest, the neck's two joints and the head. Worked out once from its joints. */
+const feeding = new Map<Beast, number[]>();
+function feed(kind: Beast): number[] {
+  let f = feeding.get(kind);
+  if (f) return f;
+  const at = (n: string) => { const b = shapes.get(kind)!.head.bones.find((q) => q[0] === n)!; return [b[3], b[4], b[6], b[7]]; };
+  const c = at('chest'), a = at('neck0'), b = at('neck1'), h = at('head'), low = GAIT[kind]!.feed, share = kind === 'deer' ? 0.86 : 0.56, chest = kind === 'hare' || kind === 'otter' ? -0.12 : kind === 'deer' ? -0.36 : -0.24, nose = angle(h[2] - h[0], h[3] - h[1]), long = Math.hypot(h[2] - h[0], h[3] - h[1]);
+  // The face ends up steep, but not tucked under: nose down and a little ahead.
+  const face = wrap(-Math.PI + (kind === 'deer' ? 0.3 : 0.5) - nose), y = (n: number) => { const t0 = chest + n * share, t1 = chest + n; return c[0] + (a[0] - c[0]) * Math.cos(chest) - (a[1] - c[1]) * Math.sin(chest) + (b[0] - a[0]) * Math.cos(t0) - (b[1] - a[1]) * Math.sin(t0) + (h[0] - b[0]) * Math.cos(t1) - (h[1] - b[1]) * Math.sin(t1) + long * Math.cos(nose + face); };
+  let n = 0; while (y(n) > low && (n > -0.8 || y(n - 0.02) < y(n))) n -= 0.02; // and no further than hanging straight down
+  feeding.set(kind, f = [chest, n * share, n * (1 - share), face - chest - n]);
+  return f;
+}
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class Creature {
@@ -220,63 +235,146 @@ export class Creature {
     for (const h of this.hair) { h.mesh.visible = near && h.layer <= n && (!h.folded || !!this.folded?.visible); h.out.value = h.layer / (n + 0.4); }
   }
 
-  /** Moves its joints on. `went`: metres it has moved forward since last time. */
+  /** Height of the ground (metres) at a place in metres, if the one who has it cares to say: its feet find their own footing by it. */
+  ground: ((x: number, z: number) => number) | null = null;
+  private vel = { yaw: 0, nod: 0, down: 0, sway: 0 };
+  private was: { x: number; z: number; yaw: number } | null = null;
+  /** How fast it turns (radians a second), how hard it has been breathing (0..1), how alarmed its tail and ears are, and each tail joint's swing, one trailing the last. */
+  private turn = 0; private puff = 0; private alarm = 0; private trail = [0, 0, 0]; private rested = 0; private ears = [0, 0];
+
+  /** Moves its joints on. `went`: metres it has moved forward since last time (its `root` already moved and turned). */
   update(dt: number, went: number) {
     this.t += dt;
-    const n = this.now, w = this.want, B = this.bones, k = Math.min(1, dt * 4);
-    for (const q of Object.keys(n) as (keyof typeof n)[]) n[q] += (w[q] - n[q]) * (q === 'yaw' ? Math.min(1, dt * 5) : k);
+    const n = this.now, w = this.want, V = this.vel, B = this.bones, R = this.root, bird = !this.legs.length, h = Math.min(dt, 0.05);
+    // It moves its head as if it had weight: slow to start, slow to stop, quick to come up, and a bird's in snatches.
+    for (const q of Object.keys(n) as (keyof typeof n)[]) {
+      const f = bird ? (q === 'nod' ? 16 : 22) : q === 'down' ? (w.down < n.down ? 6.5 : 3.6) : q === 'yaw' ? 7 : 6;
+      for (let k = 0; k < 2; k++) { V[q] += ((w[q] - n[q]) * f * f - 2 * f * V[q]) * h / 2; n[q] += V[q] * h / 2; }
+    }
     this.speed += ((dt > 0 ? went / dt : 0) - this.speed) * Math.min(1, dt * 9);
+    // How far it has come and turned over the ground, in its own frame.
+    const yaw = R.rotation.y, o = this.was ??= { x: R.position.x, z: R.position.z, yaw }, s = Math.sin(yaw), c = Math.cos(yaw), gx = R.position.x - o.x, gz = R.position.z - o.z, round = wrap(yaw - o.yaw);
+    let dx = gx * c - gz * s, dz = gx * s + gz * c; if (Math.abs(gx) + Math.abs(gz) < 1e-7) { dx = 0; dz = -went; }
+    Object.assign(o, { x: R.position.x, z: R.position.z, yaw });
+    this.turn += (clamp(dt > 0 ? round / dt : 0, -4, 4) - this.turn) * Math.min(1, dt * 6);
     this.fur();
-    if (this.legs.length) this.step(went);
-    const breathe = Math.sin(this.t * 1.7) * 0.012, neck = this.legs.length ? 1 : 0;
-    if (neck) {
-      const pitch = B.pelvis.rotation.x + B.spine.rotation.x + B.chest.rotation.x, down = n.down;
-      B.neck0.rotation.set(-down * 0.62 + n.nod * 0.35 - pitch * 0.4 + breathe, n.yaw * 0.32, 0); B.neck1.rotation.set(-down * 0.5 + n.nod * 0.3 - pitch * 0.3, n.yaw * 0.3, 0); B.head.rotation.set((HANG[this.kind] ?? 0) + down * 0.28 + n.nod * 0.35 - pitch * 0.2, n.yaw * 0.38, n.sway * 0.25);
-      // Ears turn one at a time, a quick flick and back; the tail swings, or streams when it runs.
-      const f = this.flick;
-      for (const i of [0, 1]) { f[i + 2] -= dt; if (f[i + 2] < 0) { f[i] = 1; f[i + 2] = 1.2 + Math.random() * 4; } f[i] = Math.max(0, f[i] - dt * 3.4); const e = B[i ? 'earR' : 'earL'], a = Math.sin(f[i] * Math.PI) * 0.6; e.rotation.set(-0.35 * clamp(this.speed / 6), (i ? 1 : -1) * a, 0); }
-      for (let i = 0; B[`tail${i}`]; i++) B[`tail${i}`].rotation.set(clamp(this.speed / 5) * (i ? 0.02 : -0.32) * (this.kind === 'fox' ? 1 : this.kind === 'wolf' ? 0.7 : 0.3) + (this.kind === 'fox' && i ? 0.05 : 0), Math.sin(this.t * 1.6 - i * 0.7) * 0.14 + n.sway * 0.1, 0);
-    } else if (B.head) B.head.rotation.set(n.nod, n.yaw, n.sway * 0.3);
+    if (bird) { this.perched(went, n); return; }
+    const v = Math.abs(this.speed), G = GAIT[this.kind]!, H = this.legs[0].p[0][0], F = feed(this.kind), P = B.pelvis.rotation, flying = clamp((v - G.trot) / G.trot);
+    this.puff += ((v > G.trot ? 1 : 0) - this.puff) * Math.min(1, dt * (v > G.trot ? 0.5 : 0.09)); this.alarm += (Math.max(flying, n.nod > 0.08 && n.down < 0.3 ? 0.35 : 0) - this.alarm) * Math.min(1, dt * 5);
+    const beat = this.step(dt, dx, dz, round, v, n.down);
+    const breath = Math.sin(this.t * (1.7 + 6 * this.puff)) * (0.012 + 0.016 * this.puff), swing = P.y + B.spine.rotation.y + B.chest.rotation.y, lean = P.z + B.spine.rotation.z + B.chest.rotation.z, down = n.down, up = 1 - down;
+    // Feeding it pulls and chews; the head up, it chews what it has.
+    const bite = down * down * (0.035 * Math.sin(this.t * 5.3) + 0.045 * Math.max(0, Math.sin(this.t * 2.1)) ** 6), chew = this.kind === 'moose' || this.kind === 'deer' || this.kind === 'hare' ? Math.sin(this.t * (this.kind === 'hare' ? 24 : 8.5)) * 0.012 * (Math.sin(this.t * 0.31) > -0.2 ? 1 : 0) * clamp(1 - v) : 0;
+    // The neck goes into a turn first, and carries the head level over whatever the body does.
+    const into = clamp(this.turn * 0.16, -0.45, 0.45), look = clamp(n.yaw + into, -1.6, 1.6);
+    const carry = P.x + B.spine.rotation.x + B.chest.rotation.x - this.sag; // what the back does besides stooping
+    B.neck0.rotation.set(down * F[1] + n.nod * 0.35 * up - carry * 0.45 + breath + beat * 0.6, look * 0.32 - swing * 0.6, -lean * 0.5);
+    B.neck1.rotation.set(down * F[2] + n.nod * 0.3 * up - carry * 0.3 + bite * 0.4, look * 0.3 - swing * 0.4, -lean * 0.3);
+    B.head.rotation.set((HANG[this.kind] ?? 0) * up + down * F[3] + n.nod * 0.35 * up - carry * 0.25 - beat * 0.3 + bite + chew * 0.5, look * 0.38, n.sway * 0.25 - lean * 0.2 + chew);
+    // Ears turn one at a time to listen, with a quick flick now and then; forward when it's wary, and flat back when it runs.
+    const f = this.flick;
+    for (const i of [0, 1]) {
+      const out = i ? 1 : -1; f[i + 2] -= dt; if (f[i + 2] < 0) { f[i] = 1; f[i + 2] = 1.2 + Math.random() * 4; if (Math.random() < 0.6) this.ears[i] = Math.random() * (0.35 + 0.5 * down); }
+      f[i] = Math.max(0, f[i] - dt * 3.4); const e = B[i ? 'earR' : 'earL'], a = Math.sin(f[i] * Math.PI) * 0.5 + Math.sin(f[i] * Math.PI * 3) * 0.15, hear = this.ears[i] * (1 - this.alarm), to = -0.55 * flying - 0.12 * hear;
+      e.rotation.x += (to - e.rotation.x) * Math.min(1, dt * 9); e.rotation.y += (out * (hear - 0.12 * this.alarm) - e.rotation.y + out * a) * Math.min(1, dt * 14); e.rotation.z = -out * 0.35 * flying;
+    }
+    // The tail: up like a flag on a deer that's off, streaming on a wolf or a fox, each joint trailing the one before.
+    const T = this.trail, lift = this.kind === 'deer' ? -1.75 * flying - 0.25 * this.alarm : this.kind === 'moose' || this.kind === 'bear' ? -0.3 * flying : this.kind === 'fox' ? -0.32 * clamp(v / 5) : this.kind === 'wolf' ? -0.75 * clamp(v / 5) : this.kind === 'hare' ? -0.5 * flying : -0.1 * clamp(v), ph = this.phase * Math.PI * 2;
+    const swish = (Math.sin(this.t * 1.6) * 0.5 + Math.sin(this.t * 2.9 + 1) * 0.5) * 0.16 * (1 - 0.6 * flying) + n.sway * 0.1 - swing * 1.2 - this.turn * 0.22 + (this.kind === 'deer' ? Math.sin(this.t * 11) * 0.3 * flying : 0);
+    for (let i = 0; B[`tail${i}`]; i++) {
+      T[i] += ((i ? T[i - 1] : swish) - T[i]) * Math.min(1, dt * (9 - i * 2));
+      B[`tail${i}`].rotation.set((i ? lift * -0.06 : lift) - P.x * (i ? 0 : 0.8) + Math.sin(ph * 2 - 1 - i * 0.9) * 0.05 * clamp(v) + (this.kind === 'fox' && i ? 0.05 : 0), T[i], 0);
+    }
+  }
+  /** A bird on its feet: it carries its head still and then thrusts it on as it walks, and rocks from foot to foot. */
+  private perched(went: number, n: { yaw: number; nod: number; sway: number }) {
+    const B = this.bones, k = this.kind === 'grouse' ? clamp(Math.abs(this.speed) / 0.2) * clamp((1.2 - Math.abs(this.speed)) * 4) : 0;
+    this.phase = (this.phase + went / 0.16) % 1;
+    const u = (this.phase * 2) % 1, thrust = u < 0.35 ? u / 0.35 : 1 - (u - 0.35) / 0.65, head = B.head; if (!head) return;
+    this.rested ||= head.position.z;
+    head.position.z = this.rested + (0.018 - 0.036 * thrust) * k;
+    head.rotation.set(n.nod, n.yaw, n.sway * 0.3);
+    if (this.kind === 'grouse' || this.kind === 'jay') B.body.rotation.set(Math.min(0, n.nod) * 0.3 + Math.sin(this.phase * 12.57) * 0.02 * k, Math.sin(this.phase * 6.283) * 0.05 * k, Math.sin(this.phase * 6.283) * 0.045 * k);
+    if (B.tail) B.tail.rotation.x = Math.min(0, n.nod) * -0.25 + Math.sin(this.t * 1.7) * 0.02;
   }
 
-  private m = new THREE.Matrix4(); private q = new THREE.Matrix4(); private v = new THREE.Vector3();
-  private step(went: number) {
-    const G = GAIT[this.kind]!, v = Math.abs(this.speed), B = this.bones, moving = clamp(v / 0.35), f = G.f0 + G.f1 * v;
-    const stride = Math.max(0.02, v / f); this.phase = (this.phase + (v > 0.02 ? went / stride : 0)) % 1; if (this.phase < 0) this.phase += 1;
-    const trot = clamp((v - G.trot * 0.8) / (G.trot * 0.5)), run = clamp((v - G.run * 0.85) / (G.run * 0.35)), duty = (0.64 - 0.2 * trot) * (1 - run) + (G.bound ? 0.34 : 0.3) * run, fast = G.bound ? BOUND : RUN;
-    const ph = this.phase * Math.PI * 2, H = this.legs[0].p[0][0];
-    // The body: a rise and fall with the feet, and at a run the back bends and stretches.
-    const bob = moving * H * ((0.012 + 0.018 * trot) * Math.cos(ph * 2 + 0.6) * (1 - run) + run * (G.bound ? 0.34 * clamp(v / 4) : 0.09) * Math.sin(ph - 0.9)), rock = moving * run * G.flex;
-    B.pelvis.position.y = this.rest + bob - moving * run * H * 0.05;
-    B.pelvis.rotation.set(rock * 0.9 * Math.sin(ph + 0.5), moving * (1 - run) * 0.05 * Math.sin(ph), moving * (1 - run) * 0.035 * Math.sin(ph)); B.spine.rotation.set(-rock * 0.7 * Math.sin(ph + 0.9), -moving * (1 - run) * 0.05 * Math.sin(ph), this.now.sway * 0.04); B.chest.rotation.set(-rock * 0.7 * Math.sin(ph + 0.9), 0, 0);
+  private m = new THREE.Matrix4(); private q = new THREE.Matrix4(); private v = new THREE.Vector3(); private sag = 0;
+  /** The back and the legs. Feet that are down stay where they are on the ground, however it goes or turns. Gives back how the head nods with the forefeet. */
+  private step(dt: number, dx: number, dz: number, round: number, v: number, down: number): number {
+    const G = GAIT[this.kind]!, B = this.bones, L0 = this.legs[0], H = L0.p[0][0], going = v > 0.08, moving = clamp(v / (0.35 * Math.sqrt(H))), f = G.f0 * (0.6 + 0.4 * clamp(v / (H * 0.8))) + G.f1 * v;
+    const stride = Math.max(0.02, v / f); if (going) this.phase = (this.phase + Math.hypot(dx, dz) / stride) % 1;
+    const trot = clamp((v - G.trot * 0.8) / (G.trot * 0.5)), run = clamp((v - G.run * 0.85) / (G.run * 0.35)), cap = H * (G.bound ? 0.75 + 0.15 * run : 0.8 + 0.45 * run), duty = Math.min((0.64 - 0.2 * trot) * (1 - run) + (G.bound ? 0.34 : 0.3) * run, cap / stride), reach = stride * duty, fast = G.bound ? BOUND : RUN, cross = G.amble ? AMBLE : TROT;
+    const TAU = Math.PI * 2, ph = this.phase * TAU, land = (i: number) => (WALK[i] + (cross[i] - WALK[i]) * trot) * (1 - run) + fast[i] * run, pace = moving * (1 - run), mid = (i: number) => ph - (land(i) + duty / 2) * TAU;
+    // Walking, the body is highest over a straight leg, hips and shoulders each in their turn; trotting it bounces between the pairs.
+    const rise = H * (0.011 - 0.032 * trot) * pace, hips = Math.cos(2 * mid(0)) * rise, withers = Math.cos(2 * mid(2)) * rise, leap = moving * run * H * (G.bound ? 0.34 * clamp(v / 4) : 0.09) * Math.max(G.bound ? -0.3 : -1, Math.sin(ph - 1.1)), rock = moving * run * G.flex, roll = G.roll * pace * (1 - 0.4 * trot);
+    const long = L0.p[0][1] - this.legs[2].p[0][1], sway = Math.sin(this.t * 0.45 + Math.sin(this.t * 0.17) * 2) * (1 - moving), sink = clamp(this.turn * v * 0.018, -0.14, 0.14);
+    this.back ??= B.pelvis.position.z; B.pelvis.position.set(sway * H * 0.012 + Math.cos(mid(0)) * -0.008 * H * roll, this.rest + hips + leap - moving * run * H * 0.05 - this.give, this.back);
+    B.pelvis.rotation.set(rock * 0.9 * Math.sin(ph + 1.1) + (withers - hips) / long, -0.055 * roll * Math.cos(ph - land(0) * TAU), -0.035 * roll * Math.cos(mid(0)) - sway * 0.018 + sink);
+    const bend = clamp(this.turn * 0.07, -0.22, 0.22), yawF = -0.045 * roll * Math.cos(ph - land(2) * TAU), rollF = -0.035 * roll * Math.cos(mid(2)) + sink + sway * 0.012, P = B.pelvis.rotation;
+    this.sag += (down * feed(this.kind)[0] - this.sag) * Math.min(1, dt * 8);
+    B.spine.rotation.set(-rock * 0.75 * Math.sin(ph + 1.4), (yawF - P.y) * 0.5 + bend, (rollF - P.z) * 0.5 + this.now.sway * 0.03); B.chest.rotation.set(-rock * 0.6 * Math.sin(ph + 1.4) + this.sag, (yawF - P.y) * 0.5 + bend, (rollF - P.z) * 0.5);
     // Where the back's joints have got to, so the feet can be put on the ground from there.
     const { m, q, v: at } = this;
     for (const b of [B.pelvis, B.spine, B.chest]) b.updateMatrix();
     m.copy(B.pelvis.matrix); q.copy(m).multiply(B.spine.matrix).multiply(B.chest.matrix);
-    const turnH = B.pelvis.rotation.x, turnF = turnH + B.spine.rotation.x + B.chest.rotation.x;
+    const turnH = P.x, turnF = turnH + B.spine.rotation.x + B.chest.rotation.x, R = this.root, tilt = R.rotation.x, hang = Math.abs(R.rotation.z) < 0.3, s0 = Math.sin(R.rotation.y), c0 = Math.cos(R.rotation.y), cr = Math.cos(round), sr = Math.sin(round);
+    // On a slope the legs stand nearer upright than the back does.
+    const slope = H * Math.sin(clamp(tilt, -0.5, 0.5)) * 0.55; let lifted = 0, short = 0; for (const L of this.legs) if (L.foot && !L.foot.down) lifted++;
     this.legs.forEach((L, i) => {
-      const u0 = this.phase - (WALK[i] + (TROT[i] - WALK[i]) * trot) * (1 - run) - fast[i] * run, u = u0 - Math.floor(u0), down = u < duty, s = down ? u / duty : (u - duty) / (1 - duty);
-      const reach = Math.min(stride * duty, H * (0.75 + 0.45 * run)) * moving, z = down ? (s - 0.5) * reach : (0.5 - (s - Math.sin(s * 6.283) / 6.283 * 0.6)) * reach, up = down ? 0 : Math.sin(Math.PI * Math.pow(s, 0.85)) * G.lift * (1 + 0.6 * trot) * moving;
-      const [, , , p3] = L.p, M = L.hind ? m : q, turn = L.hind ? turnH : turnF;
-      at.copy(L.bones[0].position).applyMatrix4(M);
-      const y0 = at.y, z0 = at.z, tuck = down ? 0 : Math.sin(Math.PI * s) * moving, lean = Math.atan2(z, H), push = down ? Math.pow(clamp((s - 0.6) / 0.4), 2) * moving : 0;
-      // The lowest long bone leans with the leg, and folds under as the foot comes through.
-      const flat = L.hind && G.bound, k = flat ? -push * 0.9 - tuck * 0.35 : -lean * 0.8 - tuck * (L.hind ? 0.55 : 1.05) * (0.7 + 0.3 * trot) - push * (L.hind ? 0.12 : 0.2), c = L.ang[2] + k, fy = p3[0] + up + push * L.len[3] * 0.35, fz = p3[1] + z;
-      let wy = fy - Math.cos(c) * L.len[2], wz = fz - Math.sin(c) * L.len[2]; const dy = wy - y0, dz = wz - z0, d0 = Math.hypot(dy, dz), [a, b] = L.len, d = clamp(d0, Math.abs(a - b) * 1.05 + 1e-4, (a + b) * 0.998);
-      if (d !== d0) { wy = y0 + dy / d0 * d; wz = z0 + dz / d0 * d; }
-      const base = angle(dy, dz), t0 = base + L.bend * Math.acos(clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1)), ey = y0 + Math.cos(t0) * a, ez = z0 + Math.sin(t0) * a, t1 = angle(wy - ey, wz - ez);
-      const w0 = wrap(t0 - L.ang[0]), w1 = wrap(t1 - L.ang[1]), toe = -tuck * (L.hind ? 0.7 : 1.1) - push * 0.75;
-      L.bones[0].rotation.x = w0 - turn; L.bones[1].rotation.x = w1 - w0; L.bones[2].rotation.x = k - w1; L.bones[3].rotation.x = toe - k;
+      const toe0 = L.p[4], X = L.out0 ??= this.across(L), hx = L.bones[0].position;
+      const F = L.foot ??= { x: 0, y: 0, z: 0, down: true, ground: null, s: 0, x0: 0, z0: 0, small: false, hip: hx.clone(), out: 0, push: 0 }, u0 = this.phase - land(i), u = u0 - Math.floor(u0), sp = (u - duty) / (1 - duty);
+      // The ground goes by under it, and round.
+      if (F.down) { const ax = X + F.x - dx, az = toe0[1] + F.z - dz; F.x = ax * cr - az * sr - X; F.z = ax * sr + az * cr - toe0[1]; if (Math.hypot(F.x, F.z) > H * 2 || !hang) { F.x = 0; F.z = 0; F.ground = null; } }
+      const stand = slope + (L.hind ? 0 : L.side * H * 0.13 * down * (G.bound ? 0 : 1)), lead = going ? 0 : this.turn * 0.35, most0 = H * 0.32, ahead = going ? slope - reach * (G.bound && L.hind ? 0.3 : 0.5) : stand - clamp(X * lead, -most0, most0), side = going ? -X * 0.25 * trot * (1 - run) : clamp(toe0[1] * lead, -most0, most0); // turning where it stands, it steps on round
+      const lift = (small: boolean) => { F.down = false; F.x0 = F.x; F.z0 = F.z; F.s = 0; F.small = small; F.out = small ? 0 : Math.max(0, sp); lifted++; };
+      if (F.down) {
+        if (going && u >= duty && sp < 0.55) lift(false);
+        else if (going ? F.z > H * 0.85 || Math.abs(F.x) > H * 0.4 : lifted < 2 && Math.hypot(F.x - side, F.z - ahead) > H * (Math.abs(this.turn) > 0.1 ? 0.45 : lifted ? 0.24 : 0.07) && (!lifted || !this.legs[3 - i].foot?.down)) lift(true);
+      }
+      let tuck = 0, up = 0;
+      if (!F.down) {
+        F.s = F.small || !going ? F.s + dt * (1 + 0.5 * Math.abs(this.turn)) / (0.18 + 0.26 * Math.sqrt(H)) : Math.min(u < duty ? 1 : Math.max(F.s, (sp - F.out) / (1 - F.out)), F.s + dt * f / (1 - duty) * 2);
+        const s = Math.min(1, F.s), e = s - Math.sin(s * TAU) / TAU * (F.small ? 1 : 0.6); F.x = F.x0 + (side - F.x0) * e; F.z = F.z0 + (ahead - F.z0) * e;
+        const k = F.small ? 0.35 : Math.max(0.45, moving); tuck = Math.sin(Math.PI * s) * k; up = Math.sin(Math.PI * Math.pow(s, 0.85)) * G.lift * (1 + 0.6 * trot) * k;
+      }
+      const px = X + F.x, pz = toe0[1] + F.z;
+      if (this.ground && hang && (!F.down || F.ground === null)) F.ground = this.ground(R.position.x + px * c0 + pz * s0, R.position.z - px * s0 + pz * c0);
+      if (F.s >= 1 && !F.down) { F.down = true; F.s = 0; lifted--; }
+      F.y = F.ground === null || !hang ? 0 : clamp((F.ground - R.position.y) / Math.cos(tilt) + pz * Math.tan(tilt), -0.2 * H, 0.16 * H);
+      const M = L.hind ? m : q, turn = L.hind ? turnH : turnF, st = F.down && going ? clamp((G.bound && L.hind ? 0.3 : 0.5) + (F.z - slope) / Math.max(0.02, reach)) : 0, z = F.z - slope;
+      if (F.down) F.push = clamp((st - 0.6) / 0.4) ** 2 * moving; const push = F.down ? F.push : F.push * (1 - clamp(F.s / 0.4)) ** 2;
+      // The shoulder blade slides: up as the leg bears weight, down and forward as it reaches out.
+      const blade = L.hind ? 0 : pace + run; hx.copy(F.hip); hx.y += H * blade * (F.down ? 0.03 * Math.sin(Math.PI * st) : -0.012 * tuck); hx.z += clamp(z, -0.4 * H, 0.4 * H) * 0.1 * blade;
+      // The lowest long bone leans with the leg, and folds under as the foot comes through; the toe's tip stays put as the heel comes up.
+      const flat = L.hind && G.bound, k = flat ? -push * 1.1 - tuck * 0.35 : -Math.atan2(z, H) * 0.8 - tuck * (L.hind ? 0.55 : 1.05) * (0.7 + 0.3 * trot) - push * (L.hind ? 0.12 : 0.2), roll4 = -tuck * (L.hind ? 0.7 : 1.1) - push * 0.75;
+      // The toe, as the hip (or shoulder) sees it; the whole leg leans out or in to it from there, and the rest is worked out in the leg's own plane, down from the hip to the hock (or wrist).
+      at.set(px, toe0[0] + F.y + up, pz).applyMatrix4(_inv.copy(M).invert()).sub(hx);
+      const ox = X - F.hip.x, r = Math.max(Math.hypot(at.x, at.y), Math.abs(ox) + 1e-4), out = clamp(Math.atan2(at.x, -at.y) - Math.asin(ox / r), -0.6, 0.6), c = L.ang[2] + k - turn, a4 = L.ang[3] + roll4 - turn;
+      const hy = -Math.sqrt(r * r - ox * ox) - Math.cos(a4) * L.len[3] - Math.cos(c) * L.len[2];
+      const fold = clamp(Math.max(tuck * 3, flat ? push * 2 : 0)), dy = L.hind ? Math.min(hy, -0.34 * (L.len[0] + L.len[1]) * fold - 0.02 * H) : hy, dw = at.z - Math.sin(a4) * L.len[3] - Math.sin(c) * L.len[2], d0 = Math.hypot(dy, dw), [a, b] = L.len, most = (a + b) * 0.998, tight = Math.abs(a - b) * 1.05 + 1e-4, least = tight + (Math.max(tight, (a + b) * (flat ? 0.45 : 0.62)) - tight) * fold, d = clamp(d0, least, most);
+      if (F.down && hang) { const over = -dy - Math.sqrt(Math.max(0, most * most - dw * dw)); if (going && z > 0 && over > 0.025 * H) lift(u < duty); else short = Math.max(short, over); } // left too far behind, it comes up
+      let t0 = angle(dy, dw) + L.bend * Math.acos(clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1)); if (L.hind) { const over = wrap(t0 + 1.25); if (over > 0 && over < 2.2) t0 -= over; } // a thigh comes up level with the belly, no higher
+      const ey = Math.cos(t0) * a, ez = Math.sin(t0) * a, w0 = wrap(t0 - L.ang[0]), w1 = wrap(angle(dy / d0 * d - ey, dw / d0 * d - ez) - L.ang[1]), kk = k - turn;
+      L.bones[0].rotation.set(w0, 0, out, 'ZXY'); L.bones[1].rotation.x = w1 - w0; L.bones[2].rotation.x = kk - w1; L.bones[3].rotation.x = roll4 - k;
     });
+    // Where a leg that bears it would come up short, the body gives to it.
+    this.give = clamp(this.give + (short > 0 ? short : -this.give * Math.min(1, dt * 7)), 0, 0.11 * H);
+    return -0.05 * pace * (1 - 0.7 * trot) * Math.cos(ph * 2 - land(2) * 2 * TAU) * (this.kind === 'hare' ? 0.3 : 1);
   }
+  private back: number | undefined; private rest0: number | undefined; private give = 0;
+  /** How far out to the side a foot was sculpted. */
+  private across(L: Leg) { const b = shapes.get(this.kind)!.head.bones.find((q) => q[0] === L.bones[3].name)!; return b[5]; }
 
   /** Wings: `beat` (radians through the stroke), how far they go, and whether they're out at all. */
   fly(beat: number, k: number, out: boolean, lift = 0.1, pitch = 0) {
     if (this.wings) this.wings.visible = out;
     if (this.folded) this.folded.visible = !out;
     this.fur();
+    if (!out && this.rest0 !== undefined) this.bones.body.position.y = this.rest0;
     if (!this.wings || !out) return;
     const s = Math.sin(beat), lag = Math.sin(beat - 0.9), rise = Math.max(0, Math.cos(beat));
+    // Each downstroke heaves the body up a little.
+    const body = this.bones.body; this.rest0 ??= body.position.y; body.position.y = this.rest0 - s * k * 0.12 * Math.abs(this.bones.wingR1.position.x);
     for (const [n, side] of [['L', -1], ['R', 1]] as const) {
       const a = this.bones[`wing${n}0`], b = this.bones[`wing${n}1`], c = this.bones[`wing${n}2`];
       a.rotation.set(pitch, -side * rise * k * 0.25, side * (lift + s * k * 0.55)); b.rotation.set(0, side * rise * k * 0.35, side * (-lift * 0.5 + lag * k * 0.35)); c.rotation.set(0, -side * rise * k * 0.45, side * (lift * 0.4 + lag * k * 0.4));
