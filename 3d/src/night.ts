@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import file from './art/stars.bin?url';
 import { CLOUDS } from './clouds';
-import { U } from './kit';
+import { U, rand } from './kit';
 import { packed } from './packed';
 
 /** How far north the lake lies, radians: the pole star stands this high. */
@@ -41,6 +41,18 @@ function madeUp(): Star[] {
   });
 }
 
+/** The galaxy's axes among the stars, as columns: to its heart, along its plane, and out of it. */
+export const GALAXY = new THREE.Matrix3(-0.0549, 0.4941, -0.8677, -0.8734, -0.4448, -0.1981, -0.4838, 0.7470, 0.4560);
+/** The stars just past what the eye picks out one by one, thick along the Milky Way: what gives it its grain. */
+function dust(): Star[] {
+  const r = rand(23), v = new THREE.Vector3();
+  return Array.from({ length: 4200 }, (_, i) => {
+    const l = r() * Math.PI * 2, b = (r() + r() + r() - 1.5) * (i % 4 ? 0.24 : 1.1);
+    v.set(Math.cos(l) * Math.cos(b), Math.sin(l) * Math.cos(b), Math.sin(b)).applyMatrix3(GALAXY);
+    return { dir: [v.x, v.y, v.z], mag: 6.2 + r() * 1.1, bv: r() * 1.2 };
+  });
+}
+
 type Uniforms = Record<string, THREE.IUniform>;
 /** What the dome's shader and these share: where the hills' tops are, and how thick the cloud is somewhere. */
 const COVER = `
@@ -59,7 +71,7 @@ export class NightLights {
 
   /** `sky`: the dome's own uniforms. */
   constructor(private sky: Uniforms) {
-    const list = stars ?? madeUp(), g = new THREE.BufferGeometry(), look = new Float32Array(list.length * 4);
+    const list = [...stars ?? madeUp(), ...dust()], g = new THREE.BufferGeometry(), look = new Float32Array(list.length * 4);
     list.forEach((s, i) => {
       // Blue-white through white to orange, much paler than the figures say: that's how eyes see them.
       const t = Math.min(1, Math.max(0, (s.bv + 0.2) / 1.8));
@@ -79,7 +91,8 @@ export class NightLights {
             // The low ones flicker most.
             a *= 1.0 + 0.34 * (1.0 - 0.7 * v.y) * sin(uTime * (3.0 + fract(look.w * 7.7) * 5.0) + position.x * 900.0);
           }
-          float size = (2.3 + 4.2 * k * k * k) * px; a *= (0.75 + 2.6 * k) * min(1.0, size * size / 3.5);
+          // Each magnitude is two and a half times as much light; the eye squeezes that, but the bright ones still stand well out.
+          float size = (1.7 + 0.5 * k + 5.0 * k * k * k * k) * px; a *= 0.6 * exp2((6.0 - look.w) * 0.62) / (1.0 + 2.5 * k * k * k) * min(1.0, size * size / 3.0);
           c = look.rgb * a; gl_PointSize = max(size, 1.9);
           gl_Position = a > 0.01 ? (projectionMatrix * vec4(mat3(viewMatrix) * v * 100.0, 1.0)).xyww : vec4(2.0, 2.0, 2.0, 1.0);
         }`,
@@ -124,7 +137,7 @@ export class NightLights {
 
   /** `few`: leave out the faintest, on slower devices. */
   update(day: number, hour: number, px: number, few: boolean) {
-    skyTurn(day, hour, this.turn); this.px.value = px; this.points.geometry.setDrawRange(0, few ? 1700 : Infinity);
+    skyTurn(day, hour, this.turn); this.px.value = px; this.points.geometry.setDrawRange(0, few ? 2600 : Infinity);
     this.points.visible = this.sky.stars.value > 0.01; this.curtains.visible = this.sky.aurora.value > 0.01;
   }
   dispose() { for (const o of [this.points, this.curtains]) { o.geometry.dispose(); o.material.dispose(); } }
