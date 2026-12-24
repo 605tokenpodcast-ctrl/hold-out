@@ -1050,7 +1050,7 @@ export default class World3D implements World {
       l.position.set(f.x, f.y + 0.25, f.z); l.color.set(f.color); l.distance = f.reach * 1.5;
       l.intensity = f.power * mix(0.12, 1, dark) * (1 + (Math.sin(t / 90) * 0.05 + Math.sin(t / 37) * 0.04 + Math.random() * 0.03) * (1 + 2.4 * f.flicker));
     });
-    const on = ease(0.3, 0.55, dark) * (this.g.s.exit ? 0 : 1);
+    const on = ease(0.3, 0.55, dark) * ease(-2.5, -5.5, this.sky.deg) * (this.g.s.exit ? 0 : 1); // dusk and dawn are light enough to walk by
     this.you.lamp.getWorldPosition(this.lamp.position);
     // Through your own eyes the beam starts past your hands, or it would blaze on them.
     if (this.stalk) this.lamp.position.copy(this.camera.position).addScaledVector(this.camera.getWorldDirection(this.want), 1);
