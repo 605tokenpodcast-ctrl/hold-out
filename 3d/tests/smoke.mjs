@@ -392,6 +392,15 @@ async function play(v) {
   say(await page.evaluate(() => !!window.holdout.scene.inside && !!window.holdout.scene.room), 'you can go into a cabin');
   await page.evaluate(() => window.holdout.scene.toggleInside());
   say(await until(page, () => !window.holdout.scene.inside), 'and come out again');
+  // Every shader is a stop of a frame or more: what has been drawn once in a run doesn't have its own made again. (They're numbered as they're made.)
+  const anew = await page.evaluate(() => {
+    const ui = window.holdout, sc = ui.scene, me = ui.game.s, host = ui.phaser, R = sc.rides, end = R.stop; let made = 0; host.hold = true;
+    const draw = () => { host.step(performance.now()); made = Math.max(made, ...host.renderer.info.programs.map((p) => p.id)); }, twice = (go) => { draw(); go(); const n = made; go(); return made - n; };
+    const room = () => { sc.toggleInside(); draw(); sc.toggleInside(); draw(); };
+    const visit = () => { R.start('boat'); R.stop = () => {}; R.people([{ x: me.x + 1, y: me.y, dx: 1, dy: 0, moving: false }], 0.03, 0); draw(); R.stop = end; R.stop(); draw(); };
+    try { return { room: twice(room), visit: twice(visit) }; } finally { R.stop = end; host.hold = false; }
+  });
+  say(!anew.room && !anew.visit, 'a second time indoors and a second visit have no shader made anew', anew);
   await page.evaluate(() => { const g = window.holdout.game; g.s.structures = g.s.structures.filter((s) => s.id !== 9901); g.onStructures?.(); window.holdout.save(); });
 
   // #131: leaving a run mid-job: the job's end never lands on the run that's gone.
