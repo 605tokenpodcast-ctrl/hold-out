@@ -247,7 +247,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
             vec3 bank = smoothstep(-0.7, 1.9, a + 0.9 * b + 0.6 * c + 0.55 * sin(X * 0.55 + 2.1 * sin(Z * 0.9 + uTime * 0.11 + b)) * clamp(1.0 - mid / 45.0, 0.0, 1.0)), high = 0.5 + 1.9 * bank;
             float up = abs(to.y) < 0.001 ? 0.001 : to.y; vec3 y = uEye.y + up * (3.0 + run * vec3(0.0, 0.3, 0.75)), z = uEye.y + up * (3.0 + run * vec3(0.3, 0.75, 1.0));
             vec3 part = 0.36 / up * (log(1.0 + exp(min((high - y) / 0.36, 60.0))) - log(1.0 + exp(min((high - z) / 0.36, 60.0)))) * (0.12 + 2.0 * bank);
-            much = part.x + part.y + part.z; pale = 0.96 + 0.13 * dot(part, bank) / max(much, 1e-4); much += (exp(-max(uEye.y, 0.0) * 0.22) - exp(-max(z.z, 0.0) * 0.22)) / (0.22 * up) * 0.2;
+            much = part.x + part.y + part.z; pale = 0.92 + 0.13 * dot(part, bank) / max(much, 1e-4); much += (exp(-max(uEye.y, 0.0) * 0.22) - exp(-max(z.z, 0.0) * 0.22)) / (0.22 * up) * 0.2;
           } else { float a = exp(-max(uEye.y, 0.0) * 0.42), b = exp(-max(vWP.y, 0.0) * 0.42), up = 0.42 * (vWP.y - uEye.y); much = run * (abs(up) < 0.02 ? a : (a - b) / up) * 0.72; }
           gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(uAir * pale, uGlow, hazeK * 0.7), 1.0 - exp(-uMist * max(much, 0.0)));
         }
