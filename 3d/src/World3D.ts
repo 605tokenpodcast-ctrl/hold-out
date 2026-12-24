@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import type { Action, Game } from '../../src/sim/game';
 import type { LogEntry, Structure } from '../../src/sim/state';
+import { Ahead, type Coming } from './ahead';
 import { Shafts, shaftsShow } from './shafts';
 import { exposed } from './tone';
 import { START_MINUTE } from '../../src/sim/state';
@@ -42,7 +43,7 @@ import { freeTextures, makeTextures, type Textures } from './paint';
 import { Land } from './land';
 import { Plants, TURN, isTree, type Spot } from './plants';
 import { BODY } from './figure';
-import { DETAIL, freeModels } from './models';
+import { DETAIL, freeModels, modelReady } from './models';
 import { Sky } from './sky';
 import { Camp } from './camp';
 import { Animals, facing } from './animals';
@@ -56,7 +57,7 @@ import { Flame, Marks, PUFF, Puffs, Smoke } from './fx';
 import { Drips, dripGap, type Hang } from './drips';
 import { dripOutside } from './recordings';
 import { handWork, paced } from './handwork';
-import { RideShow, craft, lookOver, freeRides } from './rides';
+import { RideShow, craft, lookOver, freeRides, medic } from './rides';
 import { Room, RoomMats } from './room';
 import { Tracks } from './tracks';
 import { Contact, type Patch } from './contact';
@@ -112,7 +113,7 @@ export default class World3D implements World {
   private goal: Goal | null = null;
   private mark!: THREE.Mesh; private ring!: THREE.LineLoop; private ringKey = '';
   private lastTile = -1; private minuteAcc = 0; private saveAcc = 0; private stride = 0; private speed = 0; private gain = 0; private heading = { x: 0, y: 0 }; private lastStep = 0; private lastPrint = { x: 0, y: 0, left: false };
-  private mirror!: Mirror; private painted!: Shore; private frames = 0; private ready = false;
+  private mirror!: Mirror; private painted!: Shore; private frames = 0; private ready = false; private soon!: Ahead;
   private seasonKey = '';
 
   // ---------- Set-up ----------
@@ -153,6 +154,7 @@ export default class World3D implements World {
     this.you.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     this.rides = new RideShow((x, y) => this.floor(x, y)); this.high = new RideShow((x, y) => this.floor(x, y));
     for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffae68, 0, 16, 1.7); this.fires.push(l); this.scene.add(l); }
+    this.soon = new Ahead(renderer, this.scene, this.lamps(), () => this.coming());
     this.mark = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthTest: false, fog: false, toneMapped: false }));
     this.mark.visible = false; this.mark.renderOrder = 30;
     this.ring = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0.6 }));
@@ -225,7 +227,12 @@ export default class World3D implements World {
     for (const p of r.info.programs as unknown as Program[]) { p.getUniforms(); p.getAttributes(); } // of those not in the picture
   }
   /** The graphics were lost and are back: the far trees' pictures are taken again, and the shaders made as at the start of a run. */
-  restored() { this.plants['baked'] = ''; this.ready = false; this.renderer.shadowMap.needsUpdate = this.lit; }
+  restored() { this.plants['baked'] = ''; this.ready = false; this.soon.again(); this.renderer.shadowMap.needsUpdate = this.lit; }
+  /** What isn't there when a run starts, for `soon`, the likeliest first: camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
+  private coming(): Coming[] {
+    const c = this.camp.mats, { wall, pack, floor, bough } = this.walls ??= new RoomMats(this.tex), room = [wall, pack, floor, bough], camp = [...Object.values(c.gear ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
+    return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...(modelReady('medic') ? [medic] : [])];
+  }
   private pxH = 900;
   private dead = false;
   private timers = new Set<number>();
@@ -245,7 +252,7 @@ export default class World3D implements World {
     this.unbind?.();
     this.visitDrone?.stop(); this.decoy?.drone?.stop(); this.stalk?.dispose(); this.stalk = null; this.unhunt?.();
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
-    this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.walls?.dispose(); this.rides.stop(); this.high.stop();
+    this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.soon.dispose(); this.walls?.dispose(); this.rides.stop(); this.high.stop();
     this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.shafts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
     for (const o of [this.mark, this.ring, this.pilot.mesh]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
     freeTextures(this.tex); freeModels(); freeFur(); freeRides();
@@ -1008,11 +1015,12 @@ export default class World3D implements World {
       this.makeShaders();
       if (pace.fresh) { pace.guess(this.timeFrame()); return; } // the step may have changed: the next frame draws it
     }
-    r.render(this.scene, C); this.halo(this.sky.dark, U.glowK.value);
+    if (!this.stalk) this.soon.step(dt, C, this.want.copy(this.me).setY(this.me.y - 30), !this.walking && !this.intro);
+    r.render(this.scene, C); this.soon.out(); this.halo(this.sky.dark, U.glowK.value);
   }
-  /** The halo round what's bright, on a device with time to spare (#174). */
   /** How far your eyes have opened for the shade you're in: 1 out in the open. */
   private wide = 1;
+  /** The halo round what's bright, on a device with time to spare (#174). */
   private halo(dark: number, warm: number) { if (pace.step.glow && !this.fast()) this.glow.draw(this.renderer, dark, warm); }
 
   /** Everything with a pool of shade under it: what stands, and what moves. */
