@@ -115,7 +115,7 @@ export class Room {
       else b.box(this.packMat, [F[0], 1.05, F[2] - 0.62], [0.95, 2.1, 0.3], '#5f5243');
       if (!M.gear) for (let i = 0; i < 46; i++) { const y = (i % 12) * 0.17, k = Math.floor(i / 12), x = F[0] + [-0.55, 0.55, -0.25, 0.25][k], z = k > 1 ? F[2] - 0.52 : F[2] - 0.3; if (k < 2 && y > 1.0) continue; stone(b, M.rock, i, [x + (r() - 0.5) * 0.08, 0.08 + y, z], [0.46, 0.25, 0.44], ['#6a665f', '#7c766d', '#5a564f', '#77695a'][Math.floor(r() * 4)], [0, r() * 6, 0]); }
     } else {
-      b.add(this.floorMat, new THREE.PlaneGeometry(w, d, 12, 12).rotateX(-Math.PI / 2), '#6b5640');
+      b.add(this.floorMat, new THREE.PlaneGeometry(w, d, 12, 12).rotateX(-Math.PI / 2), '#5c5145');
       const tex = this.tex, top = h, frame = this.kind === 'aframe', back = frame ? top : 0.35, mat = tex.thatch ? this.boughMat : this.packMat, col = tex.thatch ? new THREE.Color(1.9, 1.25, 0.72) : '#a5834f';
       for (const s of [-1, 1]) {
         const lo: V[] = s < 0 ? [[-w / 2, 0, d / 2], [-w / 2, 0, -d / 2], [0, back, -d / 2], [0, top, d / 2]] : [[w / 2, 0, -d / 2], [w / 2, 0, d / 2], [0, top, d / 2], [0, back, -d / 2]];

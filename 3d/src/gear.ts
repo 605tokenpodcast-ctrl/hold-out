@@ -50,16 +50,19 @@ export function between(a: THREE.Vector3, b: THREE.Vector3, high: number, thick 
   const d = b.clone().sub(a), len = d.length();
   return new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()), new THREE.Vector3(thick, len / 2 / high, thick));
 }
-/** `cool`: everything as it is; `stone`: the same, with a rock's own pits and specks close to, from its photo; `hot`: charcoal, alight wherever its cracks are painted orange. */
+/** `cool`: everything as it is; `stone`: the same, with a rock's own pits and specks close to, from its photo; `ring`: that by a burning fire; `hot`: charcoal, alight wherever its cracks are painted orange. */
 export function gearMats(rock: THREE.Texture) {
   const mat = () => new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('camp'), ...relief('camp_n') });
-  return {
-    cool: patch(mat(), { key: 'gear', snow: true, lie: [0.5, 0.95], hold: 0.85, cut: true, shine: { wet: 0.7 } }),
-    stone: patch(mat(), { key: 'gear-stone', snow: true, lie: [0.5, 0.95], hold: 0.85, cut: true, shine: { wet: 0.8, grain: 0.007 }, uniforms: { uStone: { value: rock } }, pars: 'uniform sampler2D uStone;', color: `{
+  const pits = { uniforms: { uStone: { value: rock } }, pars: 'uniform sampler2D uStone;', color: `{
         vec3 an = abs(normalize(vWN)); an /= an.x + an.y + an.z;
         float t = dot(texture2D(uStone, vWP.zy * 1.7).rgb * an.x + texture2D(uStone, vWP.xz * 1.7).rgb * an.y + texture2D(uStone, vWP.xy * 1.7).rgb * an.z, vec3(0.333));
         diffuseColor.rgb *= 0.25 + t * t * 3.2;
-      }` }),
+      }` };
+  return {
+    cool: patch(mat(), { key: 'gear', snow: true, lie: [0.5, 0.95], hold: 0.85, cut: true, shine: { wet: 0.7 } }),
+    stone: patch(mat(), { key: 'gear-stone', snow: true, lie: [0.5, 0.95], hold: 0.85, cut: true, shine: { wet: 0.8, grain: 0.007 }, ...pits }),
+    /** Stones round a fire that's burning: the lit ground throws some of its light back at their dark sides. No snow lies on them. */
+    ring: patch(mat(), { key: 'gear-ring', cut: true, shine: { wet: 0.8, grain: 0.007 }, ...pits, glow: 'outgoingLight += diffuseColor.rgb * vec3(0.3, 0.12, 0.035);' }),
     hot: patch(mat(), { key: 'gear-hot', cut: true, color: 'float ember = smoothstep(0.03, 0.16, diffuseColor.r - diffuseColor.b * 1.6); diffuseColor.rgb *= 0.3;', glow: '{ float f = 0.35 + 0.65 * vnoise(vWP.xz * 13.0 + vec2(uTime * 0.5, vWP.y * 11.0 - uTime * 0.3)); outgoingLight += vec3(3.0, 0.62, 0.07) * ember * f; }' }),
   };
 }
