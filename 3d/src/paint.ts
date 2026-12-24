@@ -55,8 +55,8 @@ function snowed(im: HTMLImageElement | undefined): THREE.Texture | null {
  */
 export const PRINTS = {
   boot: { at: [0, 0, 128, 192], long: 150, deep: 0.25 }, boot2: { at: [128, 0, 128, 192], long: 150, deep: 0.25 }, wade: { at: [256, 0, 128, 192], long: 150, deep: 0.34 },
-  bear: { at: [384, 0, 128, 192], long: 170, deep: 0.18 }, snowshoe: { at: [384, 192, 128, 320], long: 311, deep: 0.055 }, hare: { at: [0, 192, 128, 160], long: 122, deep: 0.15 }, hoof: { at: [128, 192, 128, 160], long: 141, deep: 0.4 },
-  paw: { at: [256, 192, 128, 160], long: 113, deep: 0.27 }, lope: { at: [0, 352, 128, 160], long: 83, deep: 0.3 }, bird: { at: [128, 352, 128, 160], long: 104, deep: 0.17 }, scat: { at: [256, 352, 128, 160], long: 133, deep: 0.34 },
+  bear: { at: [384, 0, 128, 192], long: 170, deep: 0.24 }, snowshoe: { at: [384, 192, 128, 320], long: 311, deep: 0.055 }, hare: { at: [0, 192, 128, 160], long: 122, deep: 0.24 }, hoof: { at: [128, 192, 128, 160], long: 141, deep: 0.4 },
+  paw: { at: [256, 192, 128, 160], long: 113, deep: 0.33 }, lope: { at: [0, 352, 128, 160], long: 83, deep: 0.3 }, bird: { at: [128, 352, 128, 160], long: 104, deep: 0.26 }, scat: { at: [256, 352, 128, 160], long: 133, deep: 0.34 },
 } as const;
 /** The snow's own level in that picture; how many dots deep the prints are taken to be, as their slopes are worked out; and how many dots across it is. */
 const LEVEL = 189;

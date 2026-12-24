@@ -581,7 +581,7 @@ export class Plants {
         if (t === Tile.Bog) add(this.more || 0, gx, gy, turn, s, s * 1.2, 0.02, v * 0.46, v * 0.32, v * 0.14);
         else {
           const { green, pale, brown } = this.land.tone(gx, gy), k = green * (0.95 - 0.5 * straw), l = pale * 0.7, m = brown * 0.55, dye = (from: number, g: number, p: number, b: number) => v * mix(mix(mix(from, g, k), p, l), b, m);
-          add(this.more && (c >>> 22) % 3 === 0 ? this.more : 0, gx, gy, turn, s, s * (0.85 + ((h >>> 13) & 7) / 18 + 0.5 * snow), 0.02 + 0.13 * snow, dye(0.48, 0.33, 0.62, 0.38), dye(0.385, 0.375, 0.525, 0.255), dye(0.18, 0.135, 0.29, 0.12));
+          add(this.more && (c >>> 22) % 3 === 0 ? this.more : 0, gx, gy, turn, s, s * (0.85 + ((h >>> 13) & 7) / 18 + 0.5 * snow), 0.02 + 0.16 * snow, dye(0.48, 0.33, 0.62, 0.38), dye(0.385, 0.375, 0.525, 0.255), dye(0.18, 0.135, 0.29, 0.12));
         }
       }
       if (t === Tile.Forest || t === Tile.Bog) for (let i = 0; i < 3; i++) {
@@ -613,7 +613,7 @@ export class Plants {
   private undergrowth(x: number, y: number, t: Tile, shade: number, lush: number, snow: number, add: Add) {
     const g = this.g, h = hashXY(x, y, 1010), a = (h & 255) / 255, gx = x + ((h >>> 8) & 255) / 255, gy = y + ((h >>> 16) & 255) / 255, turn = (h >>> 22) / 163, size = 0.75 + ((h >>> 4) & 31) / 50, bare = (1 - this.worn(g.idx(x, y))) * (DETAIL.least > 1 ? 0.6 : 1);
     if (t === Tile.Forest && a < (0.5 - 0.28 * lush) * bare && snow < 0.5) { const v = 0.8 + ((h >>> 12) & 15) / 40; add(this.more + 2, gx, gy, turn, size, size * (1 - snow * 0.5), 0.02, v * 1.6, v * 1.2, v * 1.5); }
-    if ((t === Tile.Meadow || t === Tile.Bog) && lush < 0.45 && a < 0.2 * bare) add(this.more + 3, gx, gy, turn, size, size * (1 - snow * 0.35), 0.02, 1, 1, 1);
+    if ((t === Tile.Meadow || t === Tile.Bog) && lush < 0.45 && a < 0.2 * bare) add(this.more + 3, gx, gy, turn, size, size, 0.02 + 0.55 * size * snow, 1 - 0.3 * snow, 1 - 0.2 * snow, 1 - 0.1 * snow); // in deep snow only its dead stalks still stand out
     if (g.season < 2 || g.season > 16 || snow > 0.5 || t === Tile.Water || t === Tile.Deep) return;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) for (const o of g.objIndex.get(g.idx(x + dx, y + dy)) ?? []) {
       if (o.type !== 'birch' || !g.inBounds(x + dx, y + dy)) continue;

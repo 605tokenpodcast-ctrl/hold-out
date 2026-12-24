@@ -208,10 +208,11 @@ const PRINT_FRAG = `
   void main() {
     vec4 a, h;
     if ( fine > 0.5 ) {
-      // Looking down into it: follow the line of sight to where it meets the snow, so the near wall hides the floor and the far wall stands up.
+      // Looking down into it: follow the line of sight to where it meets the snow, so the near wall hides the floor and the far wall stands up. Not quite as far as it
+      // would from low down, where a real print is all but lost: these have to be found and followed.
       vec2 px = dFdx( u ) * ${PRINT_WIDE}.0, py = dFdy( u ) * ${PRINT_WIDE}.0, p = u; float lod = max( 0.0, 0.25 * log2( max( dot( px, px ) * dot( py, py ), 1e-6 ) ) - 0.3 );
       if ( dot( eye, eye ) < 256.0 && HIGH( u ) < -0.02 ) {
-        vec2 run = -eye.xy / max( eye.z, 0.02 ) * k.x * ${(PRINT_DEEP / PRINT_WIDE).toFixed(6)}; float dt = min( 0.1, 0.028 / max( length( run ), 1e-4 ) ), t = 0.0;
+        float slant = length( eye.xy ) / max( eye.z, 0.02 ); vec2 run = -eye.xy / max( eye.z, 0.02 ) * min( 1.0, 0.9 / max( slant, 1e-3 ) ) * k.x * ${(PRINT_DEEP / PRINT_WIDE).toFixed(6)}; float dt = min( 0.1, 0.028 / max( length( run ), 1e-4 ) ), t = 0.0;
         for ( int i = 0; i < 10; i ++ ) { t += dt; if ( HIGH( u + run * t ) > -t ) break; }
         for ( int i = 0; i < 6; i ++ ) { dt *= 0.5; t += HIGH( u + run * t ) > -t ? -dt : dt; }
         p = u + run * t;
@@ -223,8 +224,9 @@ const PRINT_FRAG = `
     vec4 t = h / ( 1.004 - h ) * k.x; float sky = dot( 1.0 / ( 1.0 + t * t ), vec4( 0.25 ) );  // how much of the sky it sees
     float edge = dot( h, side ), sun = clamp( dot( vec3( n, 1.0 ), beam ) * inversesqrt( 1.0 + dot( n, n ) ), 0.0, 2.6 ) * smoothstep( edge - k.w, edge + k.w, k.z );
     // Snow throws the light about inside, a little bluer the deeper it went.
-    vec3 lit = shade * ( sky / ( 1.0 - 0.52 * ( 1.0 - sky ) ) ) + ( 1.0 - shade ) * ( sun + 0.18 * ( 1.0 - sky ) );
-    lit *= 1.0 + vec3( 0.38, 0.28, 0.11 ) * min( deep, 0.0 );
+    vec3 lit = shade * ( sky / ( 1.0 - 0.3 * ( 1.0 - sky ) ) ) + ( 1.0 - shade ) * ( sun + 0.18 * ( 1.0 - sky ) );
+    lit *= 1.0 + ( fine > 0.5 ? vec3( 0.74, 0.62, 0.40 ) : vec3( 1.0, 0.88, 0.62 ) ) * clamp( deep, -0.85, 0.0 );   // seen flat, on slow devices, its floor has to say how deep it is
+    lit += vec3( 0.12, 0.16, 0.24 ) * max( 1.0 - lit, 0.0 );                                 // but never black: light soaks through the snow round it, blue by the time it comes out
     lit = ( 1.0 + q ) / ( 1.0 + q * pow( max( lit, 0.02 ), vec3( -0.84 ) ) );                // as the film shows it (tone.ts), against the snow round it
     gl_FragColor = vec4( mix( vec3( 1.0 ), c, k.y * smoothstep( 0.04, 0.25, abs( deep ) ) ) * mix( vec3( 1.0 ), lit, k.y ) * 0.5, 1.0 );
   }`;

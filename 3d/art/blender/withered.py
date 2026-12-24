@@ -29,19 +29,20 @@ def sweep(x, tilt, long, arch=0.0, kink=0.0, at=2.0, n=14, y=0.0):
 
 BLADES = [strip(scan('grass_medium_02', b, ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2), True), None, 9) for b in ((65, 34, 355, 1977), (302, 336, 618, 1993), (736, 474, 835, 1488), (922, 115, 1255, 1562), (1372, 350, 1698, 1831), (1759, 47, 2007, 2048))]
 HEADS = [scan('grass_medium_01', b, p, True) for b, p in (((1680, 14, 1880, 344), (1752, 320)), ((1885, 24, 2030, 420), (1897, 373)), ((976, 624, 1190, 1240), (1148, 1062)), ((1392, 572, 1460, 1150), (1420, 1087)), ((1910, 450, 2036, 1145), (1955, 1088)))]
-HEADS = [strip(h, max(np.ptp(np.nonzero(h[..., 3].max(0) > 0.4)[0]), 20) * 1.1, 64) for h in HEADS]
+HEADS = [[np.dstack([q[..., :3] * (0.45 + 0.55 * q[..., :3]), np.clip(q[..., 3:] * 1.5 - 0.5, 0, 1)]) for q in strip(h, max(np.ptp(np.nonzero(h[..., 3].max(0) > 0.4)[0]), 20) * 1.1, 64)] for h in HEADS]      # kept thin between their grains
 FRONDS = [strip(q[:len(q) * 3 // 5], 190, 72) for q in (scan('fern_02', b, p) for b, p in (((180, 228, 482, 1944), (372, 800)), ((641, 50, 933, 1540), (806, 800)), ((1040, 54, 1349, 960), (1232, 500)), ((1049, 1045, 1288, 1977), (1172, 1400)), ((1462, 222, 1714, 1835), (1620, 800))))]      # the outer part of each, whose leaflets come out big enough to tell apart
 
 
 def tuft(seed, blades, tall, thin, heads, lean, skirt):
     """A tuft as the autumn leaves it: a skirt of old leaves fallen round its foot, blades leaning mostly one way, some broken over, and stalks with their seed heads."""
-    r = np.random.default_rng(seed); s = Bed(np.zeros((N, N, 3), np.float32), np.zeros((N, N), np.float32), 0.0); tones = [rgb(c) for c in ('#b9a276', '#a68f62', '#cdbb92', '#8d7a56', '#9b9566', '#d6c7a2', '#7d6847')]; clump = r.normal(0, 0.075, 7)
-    def blade(P, w, tone, high): t = np.linspace(0, 1, len(P)); s.line(P, w * K * np.maximum(1 - t ** 2.4, 0.1), tone * r.uniform(0.75, 1.25), high, 0.35, BLADES[r.integers(len(BLADES))])
-    for i in range(skirt): e = r.choice((-1, 1)); P = sweep(r.normal(0, 0.10), e * r.uniform(0.7, 1.3), r.uniform(0.16, 0.42), e * r.uniform(0.3, 1.2)); P[:, 1] = np.minimum(P[:, 1], N - M + 8); blade(P, r.uniform(0.7, 1.2) * thin, tones[r.integers(7)] * 0.52, 0.2)
+    r, low = np.random.default_rng(seed), np.random.default_rng(seed + 90); s = Bed(np.zeros((N, N, 3), np.float32), np.zeros((N, N), np.float32), 0.0); tones = [rgb(c) for c in ('#b9a276', '#a68f62', '#cdbb92', '#8d7a56', '#9b9566', '#d6c7a2', '#7d6847')]; clump = r.normal(0, 0.075, 7)
+    def rest(P): P[:, 1] = np.minimum(P[:, 1], N - M - K * low.uniform(0.12, 1.0) * (np.abs(P[:, 0] - N / 2) / K) ** 1.5); return P      # away from the middle each blade lies at its own height, or the card would meet the ground in a ruled line
+    def blade(P, w, tone, high): t = np.linspace(0, 1, len(P)); P = rest(P); s.line(P, w * K * np.maximum(1 - t ** 2.4, 0.1), tone * r.uniform(0.75, 1.25), high, 0.35, BLADES[r.integers(len(BLADES))])
+    for i in range(skirt): e = r.choice((-1, 1)); P = sweep(r.normal(0, 0.10), e * r.uniform(0.7, 1.3), r.uniform(0.16, 0.42), e * r.uniform(0.3, 1.2)); blade(P, r.uniform(0.7, 1.2) * thin, tones[r.integers(7)] * 0.52, 0.2)
     for i in range(blades):
         f = i / blades; x = clump[r.integers(7)] + r.normal(0, 0.018); a = x * 1.7 + lean + r.normal(0, 0.24); e = np.sign(a + r.normal(0, 0.1)); broken = r.random() < 0.24; P = sweep(x, a, tall * r.uniform(0.35, 1.0) ** 0.8, e * r.uniform(0.1, 1.3), e * r.uniform(0.9, 2.2) if broken else 0, r.uniform(0.35, 0.75)); blade(P, r.uniform(0.6, 1.25) * thin, tones[r.integers(7)] * (0.6 + 0.5 * f), 0.4 + f)
     for i in range(heads):
-        x, l = r.normal(0, 0.07), tall * r.uniform(0.85, 1.08); a = x * 1.3 + lean * 0.8 + r.normal(0, 0.13); e = np.sign(a); P = sweep(x, a, l, e * r.uniform(0.15, 0.7)); c = tones[r.integers(3)] * r.uniform(0.9, 1.15); s.line(P, 0.0032 * K, c, 1.6, 0.3); top = P[-5:]; s.line(top, r.uniform(0.036, 0.056) * K, c * 1.05, 1.8, 0.35, HEADS[r.integers(5)])
+        x, l = r.normal(0, 0.07), tall * r.uniform(0.85, 1.08); a = x * 1.3 + lean * 0.8 + r.normal(0, 0.13); e = np.sign(a); P = sweep(x, a, l, e * r.uniform(0.15, 0.7)); c = tones[r.integers(3)] * r.uniform(0.9, 1.15); s.line(rest(P), 0.0032 * K, c, 1.6, 0.3); top = P[-4:]; s.line(top, r.uniform(0.036, 0.056) * K, c * 1.05, 1.8, 0.35, HEADS[r.integers(5)])
     y = np.arange(N)[:, None]; s.c *= (0.40 + 0.62 * np.clip((N - M - y) / K / 0.42, 0, 1) ** 0.8)[..., None]; return s
 
 

@@ -83,7 +83,7 @@ def tuft(name, seed, cells, leaf, high, wide, n):
     r = np.random.default_rng(seed); c = Leaf()
     for k in range(n):
         a = k * np.pi / n + r.normal(0, 0.2); s = A([np.cos(a), 0, np.sin(a)]); s = s * (np.sign(s[0]) or 1); q = 0 if k == 0 else r.uniform(0.10, 0.30); o = A([np.cos(k * 2.4), 0, np.sin(k * 2.4)]) * q; size = r.uniform(1.0, 1.12) if k == 0 else r.uniform(0.48, 0.92); d = UP + o * r.uniform(0.5, 1.3) + A([1, 0, 0]) * r.uniform(0.12, 0.42) + A([-s[2], 0, s[0]]) * r.uniform(-0.15, 0.15)
-        c.card(o - UP * 0.05, d, s, high * size, cell(cells[k % len(cells)]), wide=wide / high * r.uniform(0.85, 1.1), bend=r.uniform(0.1, 0.5), nl=2, tone=1, foot=0.62)
+        c.card(o - UP * 0.012, d, s, high * size, cell(cells[k % len(cells)]), wide=wide / high * r.uniform(0.85, 1.1), bend=r.uniform(0.1, 0.5), nl=2, tone=1, foot=0.62)
     return c.meshes(name, leaf, True)
 def bush(leaf, red):
     r = np.random.default_rng(12); c = Leaf(); light = lambda p, u: unit(unit(A([p[0], 0.3 + 0.4 * p[1], p[2]])) * 0.7 + u * 0.3); spots = []

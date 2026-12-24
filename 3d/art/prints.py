@@ -112,11 +112,12 @@ def boot(dust, cx, cy, w=128, h=192, mm=2.4, turn=0.0, deep=False):
 
 # ---------- the animals ----------
 def hoof(w=128, h=160):
-    """A moose's or a deer's: two halves with a ridge between, their tips drawn together, and the dew claws' two dents behind. The leg's hole round it is shallower."""
-    x, y = grid(w, h); parts = [(oval(x, y, 0, 4, 30, 50, 0, 0.12), 0.34, 0.5), (oval(x, y, 0, 47, 11, 22), 0.2, 0.7), (oval(x, y, 0, -42, 9, 20), 0.16, 0.7)]
+    """A moose's or a deer's: two halves spread apart by the snow, their tips drawn together, and the dew claws' two dents behind. The leg's hole
+    round it is much shallower, so that the ridge between the halves shows from where you stand: it's how you know the track."""
+    x, y = grid(w, h); parts = [(oval(x, y, 0, 4, 29, 48, 0, 0.12), 0.2, 0.6), (oval(x, y, 0, 47, 11, 22), 0.16, 0.7), (oval(x, y, 0, -42, 9, 20), 0.12, 0.7)]
     for s in (-1, 1):
-        parts += [(oval(x, y, s * 14, -8, 11, 34, s * 0.15, 0.30), 1.0, 0.25), (oval(x, y, s * 13, 41, 5.0, 7.5, s * -0.35), 0.72, 0.5)]
-    return down(press(parts, wall=2.4, rough=1.3, thrown=26, rim=0.15))
+        parts += [(oval(x, y, s * 16, -8, 11.5, 35, s * -0.14, 0.34), 1.0, 0.2), (oval(x, y, s * 17, 41, 5.5, 8, s * -0.35), 0.8, 0.5)]
+    return down(press(parts, wall=2.2, rough=1.2, thrown=26, rim=0.15))
 
 
 def hare(w=128, h=160):

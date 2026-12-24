@@ -265,10 +265,10 @@ export class Land {
           vec4 f2 = texture2D(uDrift, turn * vWP.xz * 0.31);
           gDrift += f2.gb * turn * (0.7 + 1.5 * gShade) * (1.0 - smoothstep(18.0, 45.0, dist)); snow *= 0.94 + 0.12 * f2.a;
           if (dist < 12.0) gDrift += texture2D(uDrift, vWP.zx * 1.07 + 0.37).bg * 0.6 * (1.0 - smoothstep(5.0, 12.0, dist));
-          if (gShade > 0.2 && dist < 14.0) { // lumps, not pits: a pit would look like a print
-            vec2 at = vWP.xz * 4.7 + (f2.a - 0.5) * 0.7, c = floor(at), k = vec2(c.x * 0.7317 + c.y * 0.1391, c.y * 0.6173 - c.x * 0.2171); float a = h21(k), b = h21(k + 19.7);
-            at = fract(at) - 0.5 - (vec2(a, b) - 0.5) * 0.5; float r = length(at), e = r / (0.08 + 0.2 * fract(a * 37.0)), lump = step(b, 0.6 * (gShade - 0.15) * smoothstep(0.42, 0.62, g1)) * (1.0 - smoothstep(6.0, 14.0, dist)) * smoothstep(1.15, 0.85, e);
-            gDrift -= at / max(r, 0.001) * lump * min(1.0, e) * 1.1; snow *= 1.0 + 0.08 * lump;
+          if (gShade > 0.2 && dist < 14.0) { // small and soft, several together: anything bigger or crisper would be taken for a print
+            vec2 at = vWP.xz * 8.3 + (f2.a - 0.5) * 1.6, c = floor(at), k = vec2(c.x * 0.7317 + c.y * 0.1391, c.y * 0.6173 - c.x * 0.2171); float a = h21(k), b = h21(k + 19.7);
+            at = fract(at) - 0.5 - (vec2(a, b) - 0.5) * 0.5; float r = length(at), e = r / (0.10 + 0.2 * fract(a * 37.0)), lump = step(b, 0.9 * (gShade - 0.15) * smoothstep(0.5, 0.66, g1)) * (1.0 - smoothstep(6.0, 14.0, dist)) * smoothstep(1.3, 0.5, e);
+            gDrift -= at / max(r, 0.001) * lump * min(1.0, e) * 0.5; snow *= 1.0 + 0.05 * lump;
           }
         }
         gDrift *= smoothstep(0.3, 0.8, uSnow) * (1.0 - smoothstep(40.0, 70.0, dist));

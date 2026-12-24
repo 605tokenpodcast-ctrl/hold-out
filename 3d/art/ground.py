@@ -90,12 +90,15 @@ def cone(bed, rng, x, y, long, col, high):
     light = (0.35 + 1.15 * s ** 1.5) * (0.45 + 0.65 * round_) * (1 - 0.3 * (np.abs(q) > 0.42)); cover = np.clip((half * (1 + 0.10 * np.sin(row * 6.283)) - np.abs(v)) * long * 0.8, 0, 1) * (u > 0) * (u < 1); bed.lay(x, y, np.dstack([np.asarray(col) * light[..., None] * cover[..., None], cover]), high + 0.8 * round_, shade=0.6, reach=3.0)
 
 
-def save(name, bed, mean, height, size=640, sat=0.8, gamma=1.0, q=56):
+def save(name, bed, mean, height, size=640, sat=0.8, gamma=1.0, q=56, gap=0.12):
     """The land's shader squares a picture, so it's kept as a root: what's twice as light there comes out so here. Then it's brought to `mean`,
     the colour the seasons' colours in land.ts expect of it, whatever the photographs were. The heights go in a picture of their own (heights())."""
     c = np.maximum(bed.c, 1e-5); grey = (c * LIFT).sum(-1, keepdims=True); c = np.maximum(grey + (c - grey) * sat, 1e-4)
     small = lambda a, n: np.asarray(Image.fromarray(a.astype(np.float32)).resize((n, n), Image.LANCZOS))
-    c = np.maximum(np.dstack([small(c[..., i], size) for i in range(3)]), 1e-4); c = (c / c.mean((0, 1))) ** (0.5 * gamma); c = c / c.mean((0, 1)) * np.array(mean, np.float32); f = os.path.join(OUT, name + '.webp')
+    c = np.maximum(np.dstack([small(c[..., i], size) for i in range(3)]), 1e-4)
+    # Where nothing covers the ground it isn't black, but dim old growth and soil: `gap` of what's usual there.
+    g = c.mean(-1, keepdims=True); low = gap * g.mean(); c = c + np.clip(low - g, 0, None) * np.array((1.1, 1.0, 0.8), np.float32)
+    c = (c / c.mean((0, 1))) ** (0.5 * gamma); c = c / c.mean((0, 1)) * np.array(mean, np.float32); f = os.path.join(OUT, name + '.webp')
     Image.fromarray(np.clip(c, 0, 255).round().astype(np.uint8)).save(f, quality=q, method=6); print(name, os.path.getsize(f), 'bytes', c.reshape(-1, 3).std(0).round(1))
     # The light works with slopes, dot against dot, so single blades and needles are eased away and the lumps they make stay.
     h = small(soft(bed.h, 2.0), HIGH); h = (h - h.mean()) / h.std(); np.save(f'{SRC}/{name}_high.npy', np.clip(height + h * 42, 30, 255))
@@ -156,7 +159,7 @@ def turf(per=1.24):
     bed.c = even(bed.c, 0.5); return bed
 
 
-JOBS = {'litter': lambda: save('litter', litter(), (107, 103, 96), 85, gamma=0.8), 'turf': lambda: save('turf', turf(), (120, 117, 94), 100), 'moss': lambda: save('moss', moss(), (112, 114, 88), 110)}
+JOBS = {'litter': lambda: save('litter', litter(), (107, 103, 96), 85, gamma=0.8), 'turf': lambda: save('turf', turf(), (120, 117, 94), 100), 'moss': lambda: save('moss', moss(), (112, 114, 88), 110, gap=0.27)}
 if __name__ == '__main__':
     for k in ONLY or JOBS: JOBS[k]()
     heights()
