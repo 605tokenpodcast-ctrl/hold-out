@@ -15,6 +15,13 @@ const KINDS = Object.keys(HABITAT) as CritterKind[];
 const spots: [number, number][] = [];
 for (let y = 8; y < world.h - 8; y += 9) for (let x = 8; x < world.w - 8; x += 9) if (LAND.includes(tile(x, y))) spots.push([x + 0.5, y + 0.5]);
 
+describe('while you walk', () => {
+  it('stops when you start work or open a menu, as in the 3D game (your breath, the animals and the ground signs go by it)', () => {
+    const src = Object.values(import.meta.glob('../src/game/WorldScene.ts', { query: '?raw', import: 'default', eager: true }))[0] as string;
+    expect(src).toMatch(/if \(g\.s\.exit \|\| this\.busy \|\| this\.ui\.paused\(\)\) \{ this\.walking = false;/);
+  });
+});
+
 describe('where spotted animals stand', () => {
   it('puts each animal on ground it could be on, within view of the player', () => {
     const trees = new Set(world.objects.filter((o) => o.type === 'spruce' || o.type === 'birch' || o.type === 'snag').map((o) => o.y * world.w + o.x));

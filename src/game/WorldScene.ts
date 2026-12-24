@@ -1176,7 +1176,7 @@ export class WorldScene extends Phaser.Scene {
     this.radioPose(g.s.exit || this.busy || this.ui.paused() ? null : this.walking);
     this.conditionLook();
     this.dripsFall(this.time.now);
-    if (g.s.exit || this.busy || this.ui.paused()) { this.walkDir.x = 0; this.walkDir.y = 0; this.syncGhost(); return; }
+    if (g.s.exit || this.busy || this.ui.paused()) { this.walking = false; this.walkDir.x = 0; this.walkDir.y = 0; this.syncGhost(); return; }
 
     const v = g.s.survivor, motion = bodyMotion(v, g.s.frostbite);
     // Movement (not while you're inside: then the stick walks you round the shelter instead).
