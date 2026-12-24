@@ -115,6 +115,11 @@ export class ChallengeSession {
   private lastMilestone = 0;
   onChange: (() => void) | null = null;
   playerName: string;
+  /** The upload on its way, and the forced one waiting its turn behind it. */
+  private sending: Promise<boolean> | null = null;
+  private waiting: Promise<boolean> | null = null;
+  /** How the run stood when all of it (log, result, save) was last on the server. */
+  private sent = '';
 
   constructor(public backend: Backend, public info: ChallengeInfo, public me: PlayerRow, public game: Game) {
     this.playerName = me.name;
@@ -185,13 +190,24 @@ export class ChallengeSession {
   /**
    * Send progress when it changed (at most every 20 s), plus a heartbeat. Forced on exits and when the page hides.
    * Returns false if the progress report didn't reach the server (or was skipped).
+   * One at a time: two at once can land in the wrong order, and the older log then reads as a rewind.
    */
-  async report(force = false): Promise<boolean> {
+  report(force = false): Promise<boolean> {
+    const no = Promise.resolve(false);
+    if (this.refused) return no; // nothing from this copy goes up (#26)
+    if (this.sending) {
+      if (!force) return no; // the game asks again in a moment
+      return (this.waiting ??= this.sending.then(() => { this.waiting = null; return this.report(true); }));
+    }
     const now = Date.now();
-    if (!force && now - this.lastReport < 20000) return false;
+    if (!force && now - this.lastReport < 20000) return no;
     const r = this.myRow();
     const sig = [r.status, Math.round(r.survivedMin), r.weightLost.toFixed(1), r.fish].join('|');
-    if (!force && sig === this.lastSent && now - this.lastReport < 10 * 60000) return false;
+    if (!force && sig === this.lastSent && now - this.lastReport < 10 * 60000) return no;
+    // Asked twice (a page is hidden, and then it goes): all of this is up there already.
+    const { minute, inputs } = this.game.s;
+    const mark = JSON.stringify([r.status, minute, inputs?.length, inputs?.at(-1)]);
+    if (mark === this.sent && now - this.lastReport < 10 * 60000) return Promise.resolve(true);
     this.lastReport = now;
     this.lastSent = sig;
     // A note for anyone watching each time a day ends (gameplay #8).
@@ -212,19 +228,23 @@ export class ChallengeSession {
     // Snapshot now: the game keeps running while we wait on the network, and the save
     // must line up with exactly the part of the log the server has.
     const snap = saving ? this.snapshot() : null;
-    let logged = false;
+    return (this.sending = this.upload(r, snap, d, mark).finally(() => { this.sending = null; }));
+  }
+
+  private async upload(r: PlayerRow, snap: ReturnType<ChallengeSession['snapshot']> | null, day: number, mark: string): Promise<boolean> {
+    let logged = false, reported = false, saved = false;
     if (snap) { try { await this.sendInputs(snap); logged = true; } catch { /* will retry */ } }
     if (this.refused) return false; // nothing from this copy goes up (#26)
-    let reported = false;
     try {
       await this.backend.report(this.info.code, { status: r.status, exitReason: r.exitReason, survivedMin: r.survivedMin, weightLost: r.weightLost, fish: r.fish });
       reported = true;
     } catch { this.lastSent = ''; /* will retry */ }
     if (snap) {
-      this.lastSaveDay = d;
+      this.lastSaveDay = day;
       if (!logged) { this.lastSaveDay = -1; if (snap.chunk) snap.state.inputsSent = -1; } // the server copy has no usable log
-      try { await this.backend.saveGame(this.info.code, snap.state); } catch { this.lastSaveDay = -1; /* will retry */ }
+      try { await this.backend.saveGame(this.info.code, snap.state); saved = true; } catch { this.lastSaveDay = -1; /* will retry */ }
     }
+    if (logged && reported && saved) this.sent = mark;
     return reported;
   }
 
