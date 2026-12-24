@@ -54,7 +54,7 @@ export function eased(px: Uint8ClampedArray, n: number): Uint16Array<ArrayBuffer
  */
 const kept = new Map<string, unknown>();
 export const once = <T>(name: string, make: () => T): T => { if (!kept.has(name)) kept.set(name, make()); return kept.get(name) as T; };
-export async function paintAhead(more: (() => unknown)[] = []) { for (const f of [snowed, ripples, soil, puffs, pressed, leaning, ...more]) { await new Promise((r) => { setTimeout(r, 50); }); f(); } }
+export async function paintAhead(more: (() => unknown)[] = []) { for (const f of [snowed, ripples, soil, puffs, pressed, leaning, () => risen('litter', 0), () => risen('moss', 1), () => risen('turf', 2), ...more]) { await new Promise((r) => { setTimeout(r, 50); }); f(); } }
 
 /** The snow's picture; plain till its photo is in. */
 function snowed(): THREE.Texture {
@@ -126,7 +126,9 @@ function shot(name: Photo, paint: () => THREE.Texture, color: THREE.ColorSpace =
  * small enough to send has only seven steps, and a low sun shows every one of them.
  */
 function risen(name: 'litter' | 'moss' | 'turf', row: number): THREE.Texture | null {
-  const im = photo(name), high = photo('lumps'); if (!im || !high) return null;
+  const im = photo(name), high = photo('lumps'); return im && high ? once(name, () => raise(im, high, row)) : null;
+}
+function raise(im: HTMLImageElement, high: HTMLImageElement, row: number): THREE.Texture {
   const n = im.naturalWidth, m = high.naturalWidth, cv = document.createElement('canvas'); cv.width = cv.height = n;
   const c = cv.getContext('2d', { willReadFrequently: true })!; c.drawImage(high, 0, row * m, m, m, 0, 0, n, n); const up = c.getImageData(0, 0, n, n).data;
   c.drawImage(im, 0, 0); const px = c.getImageData(0, 0, n, n).data; for (let i = 0; i < px.length; i += 4) px[i + 3] = up[i];

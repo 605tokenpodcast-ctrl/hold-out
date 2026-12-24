@@ -93,10 +93,10 @@ export function rock(i: number): THREE.BufferGeometry {
   const b = geo.boundingBox!, s = b.getSize(new THREE.Vector3()), m = b.getCenter(new THREE.Vector3());
   return geo.translate(-m.x, -m.y, -m.z).scale(1 / s.x, 1 / s.y, 1 / s.z);
 }
-/** The ground's height on its half-tile grid (land.ts), so a stone knows how far up out of it each part of it is. Level till there's a world, and again once it's gone. */
+/** The ground's height on its half-tile grid (land.ts), so a stone knows how far up out of it each part of it is. Level till there's a world, and again once it's gone: then nothing here holds on to that run's graphics either. */
 const GROUND = { value: new THREE.DataTexture(new Float32Array(1), 1, 1, THREE.RedFormat, THREE.FloatType) };
 export function onGround({ grid, n }: { grid: Float32Array; n: number } = { grid: new Float32Array(1), n: 1 }) {
-  GROUND.value.dispose(); GROUND.value = new THREE.DataTexture(grid as Float32Array<ArrayBuffer>, n, grid.length / n, THREE.RedFormat, THREE.FloatType); GROUND.value.needsUpdate = true;
+  PLAIN.dispose(); GROUND.value.dispose(); GROUND.value = new THREE.DataTexture(grid as Float32Array<ArrayBuffer>, n, grid.length / n, THREE.RedFormat, THREE.FloatType); GROUND.value.needsUpdate = true;
 }
 /** Granite from close to: crystals a few millimetres across, some pale, some black. How much lighter or darker they make it `far` metres off; `p` is metres along its face. */
 export const CRYSTALS = `float crystals(vec2 p, float far) {

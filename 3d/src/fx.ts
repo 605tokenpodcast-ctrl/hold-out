@@ -196,8 +196,6 @@ export class Smoke {
     this.mesh.geometry.setDrawRange(0, n * BITS * 6); this.pos.needsUpdate = this.data.needsUpdate = this.look.needsUpdate = true;
     this.u.fogC.value.copy(this.fog.color).convertLinearToSRGB(); this.u.fogR.value.set(this.fog.near, this.fog.far); this.u.lit.value.copy(light.lit); this.u.dim.value.copy(light.dim);
   }
-  /** Lets go of every column (a jump in time or place). */
-  clear() { this.trails.clear(); }
   dispose() { this.mesh.geometry.dispose(); this.mesh.material.dispose(); }
 }
 

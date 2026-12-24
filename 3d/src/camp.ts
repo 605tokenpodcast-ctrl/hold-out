@@ -152,6 +152,7 @@ export class Camp {
   private film: THREE.Texture | null;
   /** Which way each shelter's body lies, kept on this device like your trail: worked out afresh it would turn once you'd felled a tree or built something by it. */
   private dirs = new Map<number, number>();
+  /** Each fire's fuel when last seen: one that has none here, or had none, has only just been lit. */
   private lastFuel = new Map<number, number>();
   private key = '';
   smoking: { fish: number; meat: number } | null = null;
@@ -174,7 +175,7 @@ export class Camp {
 
   /** `run`: whose shelters these are on this device ('' keeps nothing). */
   constructor(private g: Game, private land: Land, private plants: Plants, tex: Textures, private run = '') {
-    this.film = tex.flame; this.mats = new CampMats(tex); void loadGear();
+    this.film = tex.flame; this.mats = new CampMats(tex); void loadGear(); for (const st of g.s.structures) if (st.type === 'campfire') this.lastFuel.set(st.id, st.fuel);
     if (run) try { for (const [id, x, y, k] of JSON.parse(shelf.getItem(`dirs.${run}`) ?? '[]') as number[][]) if (DIRS[k] && g.s.structures.some((st) => st.id === id && st.x === x && st.y === y)) this.dirs.set(id, k); } catch { /* storage blocked or spoilt */ }
   }
 
@@ -375,7 +376,7 @@ export class Camp {
       if (last !== undefined && f.st.fuel > last + 20) { for (let i = 0; i < 26; i++) spark(sparks, f.at); this.fed.set(f.st.id, performance.now()); }
       this.lastFuel.set(f.st.id, f.st.fuel);
       // #145: a burning fire's smoke climbs on up past the treetops as a thin column, so you can find your way back to camp by it; the wind lays it over.
-      if (L.smokeEvery) this.plumes.push({ id: f.st.id, at: f.smokes.set(f.at.x, f.at.y + (burning ? 0.7 : 0.25), f.at.z), thick: burning ? Math.min(1, 0.35 + L.smokeA * 1.9) : 0.3, wide: burning ? FIRE_SIZE[fireTier(f.st.fuel)] : 0.6, last: burning ? mix(8, 15, plumeFor(L, burning, w, dark).thick) * (w === 'wind' ? 0.7 : 1) : 5, fire: burning ? 1 : 0.12, fresh: last === 0 });
+      if (L.smokeEvery) this.plumes.push({ id: f.st.id, at: f.smokes.set(f.at.x, f.at.y + (burning ? 0.7 : 0.25), f.at.z), thick: burning ? Math.min(1, 0.35 + L.smokeA * 1.9) : 0.3, wide: burning ? FIRE_SIZE[fireTier(f.st.fuel)] : 0.6, last: burning ? mix(8, 15, plumeFor(L, burning, w, dark).thick) * (w === 'wind' ? 0.7 : 1) : 5, fire: burning ? 1 : 0.12, fresh: !last });
       // #160: wet wood just put on, and snow or rain falling in, go up as low pale wisps off the edge of the fire, apart from its smoke.
       const wet = burning ? Math.max(fireSteam(w, snowCover(g.season), g.air), performance.now() - (this.fed.get(f.st.id) ?? -1e9) < 5000 ? 0.8 : 0) : 0, tone = 0.90 - 0.24 * snowCover(g.season); // greyer over snow, or white on white hides it; and at night all the light it has is the fire's
       if (wet > 0.05 && Math.random() < dt * 24 * wet * this.steam) { const a = Math.random() * 6.283, r = 0.36 + Math.random() * 0.18; puffs.add(f.at.x + Math.cos(a) * r, f.at.y + 0.14, f.at.z + Math.sin(a) * r, Math.cos(a) * 0.1, 0.55 + Math.random() * 0.35, Math.sin(a) * 0.1, 1.6, 0.24, 0.9, 0.55 + 0.2 * snowCover(g.season), [mix(tone, 0.62, dark), mix(tone + 0.03, 0.45, dark), mix(tone + 0.07, 0.32, dark)], 0, PUFF.wisp); }
