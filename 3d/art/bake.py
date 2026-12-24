@@ -56,11 +56,13 @@ def cover(name, src, mean, height, size=512, **kw):
     save(name, np.dstack([c, np.clip(height + h * 42, 30, 255)]), 68)
 
 
-def floor(name, mean, height, size=640, sat=0.8, gamma=1.0, keep=0.5, q=50):
+def floor(name, mean, height, size=640, sat=0.8, gamma=1.0, keep=0.5, q=50, gap=0.0):
     """Ground laid in Blender (blender/floor.py). The land's shader squares it, so it's kept as a root: what's twice as light there comes out so here."""
     im = Image.open(f'{SRC}/floor/{name}_floor.png').resize((size, size), Image.LANCZOS)
     a = arr(im); light = (np.maximum(a[..., :3], 2) / 255) ** 2.2
     low = np.stack([ndimage.gaussian_filter(light[..., k], size / 12, mode='wrap') for k in range(3)], -1); light = light / (low / low.mean((0, 1))) ** (1 - keep)
+    # Where nothing covers the ground it isn't black, but dim old growth and soil.
+    if gap: g = light.mean(2, keepdims=True); f = np.clip(1 - g / (gap * g.mean()), 0, 1); light = light + f * gap * g.mean() * np.array([1.1, 1.0, 0.8])
     grey = light.mean(2, keepdims=True); light = np.maximum(grey + (light - grey) * sat, 1e-4)
     c = (light / light.mean((0, 1))) ** (0.5 * gamma); c = c / c.mean((0, 1)) * np.array(mean, np.float32)
     h = a[..., 3]; h = (h - h.mean()) / (h.std() + 1e-3)
@@ -336,7 +338,7 @@ def timber():
 JOBS = {
     'litter': lambda: floor('litter', (107, 103, 96), 85, gamma=0.8),
     'turf': lambda: floor('turf', (120, 117, 94), 100),
-    'moss': lambda: floor('moss', (112, 114, 88), 110, gamma=0.72),
+    'moss': lambda: floor('moss', (112, 114, 88), 110, gamma=0.72, gap=0.45),
     'stone': granite,
     'gravel': lambda: cover('gravel', 'ganges_river_pebbles', (131, 125, 113), 85, keep=0.6, sat=0.8, contrast=0.85),
     'bark': spruce_bark,
