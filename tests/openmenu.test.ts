@@ -56,8 +56,22 @@ describe('a job picked from a menu that stood open', () => {
     const n = g.s.inputs!.length;
     wait.run();
     expect(g.s.inputs!.length).toBe(n);
+    expect(g.s.log.at(-1)!.text).toMatch(/changed while you thought it over/); // not a tap that does nothing without a word
     g.actionsHere().find((a) => a.id === 'wait')!.run();
     expect(g.s.inputs!.at(-1)!.slice(0, 2)).toEqual(['a', 'wait']);
+  });
+
+  it('coals that died under the menu cook nothing, and it says so', () => {
+    const g = new Game(newGame('menu4', 1, STRATEGY_KITS.fisher));
+    g.s.structures.push({ id: 1, type: 'campfire', x: g.tx, y: g.ty, progress: 15, built: true, fuel: 0, coals: 12, lastCheck: 0 });
+    Object.assign(g.s.inv, { fish_raw: 100, stick: 5 });
+    const cook = g.actionsHere().find((a) => a.id === 'cook' && !a.disabled)!;
+    for (let i = 0; i < 15; i++) g.realTick(1, false);
+    const t = g.s.minute;
+    cook.run();
+    expect(g.s.minute).toBe(t);
+    expect(g.count('fish_raw')).toBe(100);
+    expect(g.s.log.at(-1)!.text).toMatch(/changed while you thought it over/);
   });
 
   it('a replay does the same jobs from the log', () => {

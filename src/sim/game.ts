@@ -1059,6 +1059,8 @@ export class Game {
     if (a) (a.go ?? a.run)();
     return !!a;
   }
+  /** Picked from a menu that stood open till it was no longer so: say it, rather than do nothing without a word. */
+  private tooLate() { if (!this.s.exit) this.log('Things changed while you thought it over. Have another look.', 'warn'); }
 
   /**
    * Wraps an action so time passes before its effect. `once` names a once-a-day thing, ticked off as it begins: it counts
@@ -1069,7 +1071,7 @@ export class Game {
     if (!disabled && minutes > this.timeLeft()) disabled = 'Not enough time left in the challenge';
     return {
       id, label, minutes, activity, disabled,
-      run: () => { if (!disabled && !this.atLimit()) this.perform(id, label); },
+      run: () => { if (!disabled && !this.atLimit() && !this.perform(id, label)) this.tooLate(); },
       go: () => {
         this.outside(['a', id, label, this.s.x, this.s.y], () => {
           if (once) this.s.dayFlags.used.push(once);
@@ -1388,12 +1390,12 @@ export class Game {
     const w = this.climate.weather;
     const label = `Wait out the ${w === 'wind' ? 'wind' : w} in your shelter`;
     const left = this.timeLeft();
-    return {
-      id: 'wait', label, minutes: B.WAIT_MIN, activity: 1,
-      disabled: !this.shelterHere() ? 'Step into your shelter first' : left < 1 ? 'Not enough time left in the challenge'
+    const disabled = !this.shelterHere() ? 'Step into your shelter first' : left < 1 ? 'Not enough time left in the challenge'
         : this.s.survivor.core < B.WAIT_COLD ? 'Too cold to sit still: warm up first'
-        : this.s.survivor.hydration < B.WAIT_THIRST ? 'Drink something first' : undefined,
-      run: () => { this.perform('wait', label); },
+        : this.s.survivor.hydration < B.WAIT_THIRST ? 'Drink something first' : undefined;
+    return {
+      id: 'wait', label, minutes: B.WAIT_MIN, activity: 1, disabled,
+      run: () => { if (!disabled && !this.atLimit() && !this.perform('wait', label)) this.tooLate(); },
       go: () => {
         this.outside(['a', 'wait', label, this.s.x, this.s.y], () => {
           const v = this.s.survivor;
@@ -1442,8 +1444,9 @@ export class Game {
 
   /** Hands-on hunting (the 3D game): sets out on the hunt this action offers. If an animal shows, `s.quarry` is set and the shot is yours. */
   stalk(a: Action): void {
-    const now = a.disabled || !HUNTING.handsOn(a.id) ? undefined : this.offered(a.id, a.label); // as it is now, not when the menu opened (perform)
-    if (!now) return;
+    if (a.disabled || !HUNTING.handsOn(a.id)) return;
+    const now = this.offered(a.id, a.label); // as it is now, not when the menu opened (perform)
+    if (!now) { this.tooLate(); return; }
     const odds = this.huntOdds(HUNTING.weaponOf(a.id)); // as on the label (#45)
     this.outside(['h', a.id, a.label, this.s.x, this.s.y], () => HUNTING.stalk(this, now, odds));
   }
