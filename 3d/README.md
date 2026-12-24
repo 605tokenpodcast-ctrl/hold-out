@@ -35,6 +35,17 @@ with a colour at each corner instead of its picture. `DETAIL.least` follows the 
 moose, the deer, the grouse and the jay come with the run; every other animal, and what's left of a kill (`kill.ts`), is sent for
 the first time it's wanted (`beastsReady`).
 
+The survivor's pictures hold folds, seams and soft shade only. Thread, leather grain, dirt, pores, and how cloth, skin and hair take light are added as it's drawn
+(`madeCloth`, `FLESH`, `madeHair` in `figure.ts`, `light` and `strands` in `kit.ts`), on the pace steps that have `U.shine`. `WORN` recolours your clothes over the picture's own;
+empty it when pictures come with the colours wanted. `own` in `MADE` is how light each part is on the picture, so measure it again with new ones.
+
+The seven furred animals built in Blender grow hair as they're drawn (`fur.ts`): the hide again in up to eight layers in one draw, cut to strands by a picture
+made in code, lying the way the coat's own locks lie. `HAIR` in `beasts.ts` says how fine, long and shiny, and from how near it's drawn; below pace step 3
+there's none, and the coat's locks do it alone. Distances for detail go through `apart` in `kit.ts`, which counts the hunting view's zoom (`U.zoom`).
+
+Standing still, turning or at work, each foot stays where it was put on the map until the stance wants it more than a few centimetres off, and is then lifted
+across (`Person.stand`). `handwork.ts` `paced` slows the 2D game's work frames to a person's strokes, whole ones to an action, and the sounds follow it.
+
 Animals are sculpted the same way by `art/beasts.py` into `src/art/beasts.bin`. `beasts.ts` gives them fur (a few thin
 layers, fewer at each pace step) and gaits that follow the distance covered; `animals.ts` decides what each one does.
 

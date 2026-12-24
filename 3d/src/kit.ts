@@ -21,6 +21,8 @@ export const U = {
   /** The camera and the player's chest, for the cutaway. */
   eye: { value: new THREE.Vector3() },
   me: { value: new THREE.Vector3() },
+  /** How much smaller the view is than walking about: under 1 as you look hard at something, and it counts as that much nearer (`apart`). */
+  zoom: { value: 1 },
   /** The way to the sun or moon, its light, and the haze's colour (as shown on screen) and strength toward it. */
   sun: { value: new THREE.Vector3(0, 1, 0) },
   sunCol: { value: new THREE.Color(0, 0, 0) },
@@ -63,6 +65,8 @@ export const CUT = {
   wide: { path: [1.45, 2.35], eye: [2.0, 2.9] },
 } as const;
 export const cutMid = (k: keyof typeof CUT) => ({ path: (CUT[k].path[0] + CUT[k].path[1]) / 2, eye: (CUT[k].eye[0] + CUT[k].eye[1]) / 2 });
+/** How far off something looks, in metres. */
+export const apart = (at: THREE.Vector3) => U.eye.value.distanceTo(at) * U.zoom.value;
 
 export interface Patch {
   /** Sways in the wind: metres at the top per metre squared of height. */
@@ -103,6 +107,8 @@ export interface Patch {
   uniforms?: Record<string, THREE.IUniform>;
   /** Extra light added at the end. */
   glow?: string;
+  /** How much of a light is taken in, for `ndl`, the light's slant (-1..1, below 0 from behind): `max(ndl, 0.0)` unless told. */
+  light?: string;
   /** Extra code on the finished colour (as shown on screen), before the haze. */
   last?: string;
   key: string;
@@ -187,6 +193,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
     if (p.soft) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
     }
+    if (p.light) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_lambert_pars_fragment>', THREE.ShaderChunk.lights_lambert_pars_fragment.replace('float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', 'float ndl = dot(geometryNormal, directLight.direction);').replace('dotNL * directLight.color', `(${p.light}) * directLight.color`));
     // A model's relief picture costs some sums and a look-up a pixel, so slow devices go without both.
     if ('normalMap' in mat && mat.normalMap) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace(/#if defined\( USE_NORMALMAP_TANGENTSPACE \)[^]*?(?=#ifdef USE_CLEARCOAT_NORMALMAP\s+#ifdef)/, ''))
       .replace('#include <normal_fragment_maps>', `if (uSheen > 0.5${p.plain ? ' && uPlain < 0.5' : ''}) {
@@ -230,6 +237,20 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   };
   return mat;
 }
+
+/**
+ * For `glow`: light sliding along strands of hair, which run up the picture on their cards (or down it): a tight pale gleam, and a wider one in the
+ * hair's own colour a little further back. `k`: how glossy. Both only where the sun gets to.
+ */
+export const strands = (k: number) => `if (uSheen > 0.5) {
+        vec2 su = dFdx(vMapUv), sv = dFdy(vMapUv); vec3 along = dFdx(vWP) * sv.x - dFdy(vWP) * su.x; float run = length(along);
+        if (run > 1e-9) {
+          along /= run; vec3 to = normalize(uEye - vWP), wide = normalize(vWN); float lit = min(1.0, dot(reflectedLight.directDiffuse, vec3(0.33)) / max(dot(diffuseColor.rgb * uSunC, vec3(0.33)), 0.004)), jag = (dot(diffuseColor.rgb, vec3(1.0)) - 0.25) * 0.25;
+          vec3 h = normalize(to + uSunD), a = normalize(along + wide * (0.08 + jag)), b = normalize(along - wide * (0.12 - jag)); float s = dot(a, h), t = dot(b, h);
+          s = pow(max(0.0, 1.0 - s * s), 45.0); t = pow(max(0.0, 1.0 - t * t), 9.0);
+          outgoingLight += uSunC * lit * ${k.toFixed(3)} * (s * 0.09 + t * diffuseColor.rgb * 0.9);
+        }
+      }`;
 
 const Y = new THREE.Vector3(0, 1, 0);
 /**
@@ -279,6 +300,7 @@ export class Build {
     const m = new THREE.Matrix4().compose(A.clone().add(B).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(Y, d.normalize()), new THREE.Vector3(1, 1, 1));
     if (grained(mat)) {
       const up = r >= 0.07 ? new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(Y, d).invert()) : null;
+      if (r >= 0.03 && r < 0.1 && len > 0.9 && mat.end === 0) for (let i = 0, n = Math.min(5, Math.round(len * (0.8 + from(a, 31)))); i < n; i++) this.add(mat, stub(mat, a, i, (i + 0.25 + 0.5 * from(a, 40 + i)) / n, r, r2, len, color), color, m);
       return this.add(mat, r >= 0.03 ? woodLog(mat, a, r, r2, len, color, up) : grainLog(mat, a, r, r2, len, sides, color), color, m);
     }
     const g = new THREE.CylinderGeometry(r2, r, len, sides, 1);
@@ -330,6 +352,11 @@ export class Build {
   geo(mat: THREE.Material): THREE.BufferGeometry { return mergeGeometries(this.parts.get(mat)!)!; }
 }
 
+/** What's left of a branch hacked off a pole, `t` of the way up it, leaning to its tip. */
+function stub(k: Grain, a: V, i: number, t: number, r: number, r2: number, len: number, color: THREE.ColorRepresentation): THREE.BufferGeometry {
+  const f = (j: number) => from(a, 50 + i * 7 + j), at = r + (r2 - r) * t, long = at * 0.75 + 0.012 + 0.02 * f(1), wide = Math.min(0.016, at * 0.32) * (0.7 + 0.6 * f(2)), th = i * 2.4 + f(3) * 6.283, g = grainLog(k, [a[0] + i, a[1], a[2]], wide * 1.5, wide, long, 5, color);
+  return g.applyMatrix4(new THREE.Matrix4().makeRotationY(th).multiply(new THREE.Matrix4().makeTranslation(0, (t - 0.5) * len, at * 0.8 + long * 0.35)).multiply(new THREE.Matrix4().makeRotationX(0.85 + 0.35 * f(4))));
+}
 /** A twig or thin pole of a grain. */
 function grainLog(k: Grain, a: V, r: number, r2: number, len: number, sides: number, color: THREE.ColorRepresentation): THREE.BufferGeometry {
   const g = new THREE.CylinderGeometry(r2, r, len, sides, 1), p = g.attributes.position, uv = g.attributes.uv, side = (sides + 1) * 2, v = from(a, 1), turn = from(a, 2) * 6.283, per = clamp(0.5 / (6.283 * r), 0.6, 2.4);
@@ -366,7 +393,9 @@ function woodLog(k: Grain, a: V, r: number, r2: number, len: number, color: THRE
     const s = Math.sin(th), w = Math.cos(th), x = R * wide * lump * s + bow * Math.cos(q[4]), z = R * wide * lump * w + bow * Math.sin(q[4]), end = Math.max(0, 1 - (h - Math.abs(y)) / edge), o = y < 0 ? 0 : 2, yy = y + (x * skew[o] + z * skew[o + 1]) * end;
     pos.push(x, yy, z); uv.push(u0 + i / n * (u1 - u0), v + (yy + h) * per);
     const dark = up ? 1 - 0.55 * flat * clamp((Math.abs(s * ux + w * uz) - 0.55) / 0.45) ** 1.5 : 1; // where its neighbours lie on it and under it
-    col.push(c.r * dark, c.g * dark, c.b * dark);
+    // Weather: worn and greyed in places along it, and never the same twice.
+    const age = 0.5 + 0.5 * Math.sin(y * 3.1 + q[0] + 0.8 * Math.sin(th + q[1])) * Math.sin(y * 7.3 + th * 2 + q[2]), tone = dark * (0.8 + 0.38 * age), grey = 0.32 * age * (c.r + c.g + c.b) / 3;
+    col.push((c.r * 0.72 + c.r * 0.28 * (1 - age) + grey * 0.9) * tone, (c.g * 0.78 + c.g * 0.22 * (1 - age) + grey * 0.92) * tone, (c.b * 0.86 + c.b * 0.14 * (1 - age) + grey) * tone);
   }
   const at = (row: number, i: number) => row * (n + 1) + i;
   for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < n; i++) index.push(at(j, i), at(j, i + 1), at(j + 1, i + 1), at(j, i), at(j + 1, i + 1), at(j + 1, i));
@@ -402,11 +431,11 @@ function woodBoard(k: Grain, at: V, size: V): THREE.BufferGeometry {
 
 /** Moss packed between two logs, from a to b, bulging toward `out`. Colours already in it. */
 export function mossRoll(a: V, b: V, out: V): THREE.BufferGeometry {
-  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), O = new THREE.Vector3(...out), n = Math.max(3, Math.round(A.distanceTo(B) / 0.16)), pos: number[] = [], uv: number[] = [], col: number[] = [], index: number[] = [], c = new THREE.Color('#8a8a50'), p = new THREE.Vector3();
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), O = new THREE.Vector3(...out), n = Math.max(3, Math.round(A.distanceTo(B) / 0.16)), pos: number[] = [], uv: number[] = [], col: number[] = [], index: number[] = [], c = new THREE.Color(), p = new THREE.Vector3();
   const r = (i: number, q: number, k: number) => from([a[0] + i, a[1] + q, a[2]], k), facing = new THREE.Vector3(0, 1, 0).cross(B.clone().sub(A)).dot(O) > 0;
   for (let i = 0; i <= n; i++) for (const q of [-1, 0, 1]) {
     p.lerpVectors(A, B, i / n).addScaledVector(O, q ? 0.062 : 0.08 + 0.03 * r(i, q, 6)); p.y += q ? q * 0.044 : (r(i, 0, 7) - 0.5) * 0.016; pos.push(p.x, p.y, p.z); uv.push(i / n, q);
-    const k = (0.75 + 0.5 * r(i, 0, 9)) * (q ? 0.55 : 1); col.push(c.r * k, c.g * k, c.b * k);
+    const k = (0.75 + 0.5 * r(i, 0, 9)) * (q ? 0.55 : 1); c.set('#75753f').lerp(new THREE.Color('#5f4c30'), r(i >> 1, 0, 10)); col.push(c.r * k, c.g * k, c.b * k);
   }
   for (let i = 0; i < n; i++) for (const q of [0, 1]) { const s = i * 3 + q; if (facing) index.push(s, s + 1, s + 4, s, s + 4, s + 3); else index.push(s, s + 4, s + 1, s, s + 3, s + 4); }
   const g = new THREE.BufferGeometry();
