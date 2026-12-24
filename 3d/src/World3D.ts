@@ -982,9 +982,9 @@ export default class World3D implements World {
     this.shelterRing();
     if (this.mark.visible) this.mark.scale.setScalar(1 + 0.08 * Math.sin(this.now / 160));
     // Night eyes: the darker it is, the longer the exposure, so a moonlit shore still reads.
-    // And under close trees by day they open up a little too, slowly.
+    // And under close trees they open up a little more, slowly.
     this.wide += (mix(1.35, 1, ease(0.2, 0.75, open)) - this.wide) * (this.frames ? Math.min(1, dt * 0.6) : 1);
-    r.toneMappingExposure = exposed(mix(1.95 * this.wide, 2.75, dark) * (1 - 0.24 * U.snow.value), dark);
+    r.toneMappingExposure = exposed(mix(1.95, 2.75, dark) * this.wide * (1 - 0.24 * U.snow.value), dark);
     this.frames++;
     // Under a storm's sky the sun throws next to no shadow, so there it's worked out only now and then.
     if (this.lit && this.frames % (this.sky.sun.intensity < 0.3 ? 8 : pace.step.shadows === 2 ? 1 : 2) === 0) r.shadowMap.needsUpdate = true;

@@ -19,6 +19,31 @@ function wrap(w: number, h: number, x: number, y: number, f: (x: number, y: numb
   for (const ox of [-w, 0, w]) for (const oy of [-h, 0, h]) if (x + ox > -60 && x + ox < w + 60 && y + oy > -60 && y + oy < h + 60) f(x + ox, y + oy);
 }
 
+/**
+ * The snow's picture with its heights (red) and its grain (alpha) eased over a few dots, and kept in finer steps than a picture's
+ * 256. As they come, a low light or a fire on the snow picks out every dot, and the squares it was packed in, as a mosaic.
+ */
+function eased(im: HTMLImageElement | undefined): THREE.Texture | null {
+  if (!im) return null;
+  const w = im.naturalWidth, h = im.naturalHeight, cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const c = cv.getContext('2d', { willReadFrequently: true })!; c.drawImage(im, 0, 0);
+  const px = c.getImageData(0, 0, w, h).data, half = Uint16Array.from({ length: 256 }, (_, i) => THREE.DataUtils.toHalfFloat(i / 255)), out = Uint16Array.from(px, (v) => half[v]);
+  // Twice along and twice down, a few dots at a time, round the edges so it still tiles.
+  for (const [ch, reach] of [[0, 4], [3, 1]]) {
+    let a = Float32Array.from({ length: w * h }, (_, i) => px[i * 4 + ch]), b = new Float32Array(w * h);
+    for (const [n, m, on, to] of [[h, w, w, 1], [h, w, w, 1], [w, h, 1, w], [w, h, 1, w]]) {
+      for (let j = 0; j < n; j++) {
+        let sum = 0; for (let k = -reach; k <= reach; k++) sum += a[j * on + ((k + m) % m) * to];
+        for (let i = 0; i < m; i++) { b[j * on + i * to] = sum / (reach * 2 + 1); sum += a[j * on + ((i + reach + 1) % m) * to] - a[j * on + ((i - reach + m) % m) * to]; }
+      }
+      [a, b] = [b, a];
+    }
+    for (let i = 0; i < w * h; i++) out[i * 4 + ch] = THREE.DataUtils.toHalfFloat(a[i] / 255);
+  }
+  const t = new THREE.DataTexture(out, w, h, THREE.RGBAFormat, THREE.HalfFloatType); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+  return t;
+}
+
 /** The photo of this name, or the painted picture that stands in for it. */
 function shot(name: Photo, paint: () => THREE.Texture, color: THREE.ColorSpace = THREE.SRGBColorSpace): THREE.Texture {
   const im = photo(name);
@@ -220,7 +245,7 @@ export function makeTextures() {
   ripple.colorSpace = THREE.NoColorSpace;
   // Fractures (r) and bubbles (g) in the ice; the height of wind-blown drifts (r) and the snow's grain (a) (../art/sky.py). Without the pictures: plain.
   const flat = (...v: number[]) => () => { const t = new THREE.DataTexture(new Uint8Array(v), 1, 1); t.needsUpdate = true; return t; };
-  const ice = tile(shot('ice', flat(0, 0, 0, 255), THREE.NoColorSpace)), snow = tile(shot('snow', flat(150, 150, 150, 128), THREE.NoColorSpace));
+  const ice = tile(shot('ice', flat(0, 0, 0, 255), THREE.NoColorSpace)), snow = tile(eased(photo('snow')) ?? flat(150, 150, 150, 128)());
   // Four puffs in one picture (PUFF in fx.ts): a soft dot, thin wisps, and two billows. Alpha is how thick it is, red how lit.
   const puff = canvas(256, 256, (c) => {
     const im = c.createImageData(256, 256), r = rand(71), G = Float32Array.from({ length: 4096 }, r), g = (x: number, y: number) => G[(y & 63) * 64 + (x & 63)];

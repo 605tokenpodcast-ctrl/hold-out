@@ -341,7 +341,7 @@ export class Sky {
     L.target.position.set(x, me.y, z); L.position.copy(L.target.position).addScaledVector(dir, 75);
     // The rest comes from the whole sky, and off the ground, which snow makes a second sky of.
     const blue = tint(H.sky, FILL), fill = lerp3(lerp3(blue, [lum(blue), lum(blue), lum(blue)], mix(0.48, 0.12, ease(3, -4, deg))), [0.86 * 2.1 * open1, 0.91 * 2.1 * open1, 1.0 * 2.1 * open1], w.grey * 0.95), fk = Math.max(...fill, 1e-6), nig3: RGB = [0.45, 0.55, 0.82];
-    const dayK = fk * mix(1, 0.85, winter) * (1 - ease(-7, -11, deg)), nightK = mix(0.16, 0.62, night) * k;
+    const dayK = fk * mix(1, 0.85, winter) * (1 - ease(-7, -11, deg)), nightK = mix(0.21, 0.62, night) * k;
     this.hemi.intensity = Math.max(dayK, nightK, 0.7 * (dayK + nightK)); this.hemi.color.setRGB(...lerp3([fill[0] / fk, fill[1] / fk, fill[2] / fk], nig3, nightK / (dayK + nightK)));
     const beam = sun && dark < 0.95 ? L.intensity * Math.max(0.05, Math.sin(sun.elev)) * 0.35 : 0, gr = lerp3([0.22, 0.20, 0.15], [0.72, 0.76, 0.84], U.snow.value), thrown = (i: number, sc: number) => gr[i] * (this.hemi.color.toArray()[i] + sc * beam / Math.max(this.hemi.intensity, 0.05));
     this.hemi.groundColor.setRGB(thrown(0, L.color.r) * mix(1, 0.8, k), thrown(1, L.color.g) * mix(1, 0.9, k), thrown(2, L.color.b));
