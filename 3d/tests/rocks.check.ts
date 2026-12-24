@@ -6,7 +6,7 @@ import { Tile, generateWorld } from '../../src/sim/world';
 import { SWELL } from '../src/art/bedrock';
 import { S } from '../src/kit';
 import type { Textures } from '../src/paint';
-import { BoulderSnow, heaped, settle } from '../src/rocks';
+import { heaped, settle } from '../src/rocks';
 
 const here = vi.hoisted(() => ({ yes: true }));
 vi.mock('../src/models', async (real) => {

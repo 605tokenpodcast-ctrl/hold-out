@@ -383,7 +383,7 @@ export function makeTextures() {
     for (let y = 0; y < 256; y++) for (let x = 0; x < 512; x++) { const u = ((x & 63) + 0.5) / 32 - 1, k = x >> 6, w = n(k * 9 + u * 1.5, y / 32, 8) - 0.5, v = 0.6 * n(k * 9 + (u + w) * 2.5, y / 16, 16) + 0.4 * n(k * 9 + (u + w) * 6, y / 8, 32); const i = (y * 512 + x) * 4; im.data[i] = im.data[i + 1] = im.data[i + 2] = 255 * clamp(v * 1.5 * Math.max(0, 1 - (u + w * 0.6) ** 2)); im.data[i + 3] = 255; }
     c.putImageData(im, 0, 0);
   }), THREE.NoColorSpace);
-  smoke.format = THREE.RedFormat; smoke.anisotropy = 1; smoke.wrapT = THREE.RepeatWrapping;
+  smoke.colorSpace = THREE.NoColorSpace; smoke.format = THREE.RedFormat; smoke.anisotropy = 1; smoke.wrapT = THREE.RepeatWrapping; // a painted one is numbers too, not colours
   // Boughs on a roof, and the strip of tips for its edges; without them the forest floor's picture and a bough's do.
   const thatch = photo('thatch') ? tile(shot('thatch', () => new THREE.Texture())) : null, thatchN = photo('thatch_n') ? tile(shot('thatch_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, eaves = shot('eaves', () => bough.clone());
   eaves.wrapS = THREE.RepeatWrapping;
