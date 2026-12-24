@@ -622,7 +622,7 @@ export class Ui {
     }
     this.phaser.scene.add('World', WorldScene, true, { game: this.game, ui: this });
     window.clearInterval(this.hudTimer);
-    this.lastVitals = ''; // the HUD was just rebuilt
+    this.lastVitals = this.promptHtml = ''; // the HUD was just rebuilt
     // The HUD redraws when the game changes (at most once a frame). A slow timer covers the
     // real-time parts: the challenge clock, reports, and the countdown before the start.
     this.game.onChange = () => this.queueRefresh();
@@ -779,10 +779,10 @@ export class Ui {
       if (night) parts.push(`<span data-k="z"><b>Z</b> sleep</span>`);
       const q = document.getElementById('ab-q') as HTMLButtonElement | null;
       if (q) { q.disabled = !rep; q.title = rep ? `Again: ${rep.label}` : 'Nothing to repeat here'; }
-      const html = parts.join('');
-      if (html !== this.promptHtml) { this.promptHtml = html; $('#prompt').innerHTML = html; }
-    }
+      this.prompt(parts.join(''));
+    } else if (s.exit) this.prompt(''); // they're coming for you: nothing left to press
   }
+  private prompt(html: string) { if (html !== this.promptHtml) { this.promptHtml = html; $('#prompt').innerHTML = html; } }
 
   /** The old bars and status line: only with the testing flag (#84). */
   private drawVitals(g: Game) {

@@ -690,6 +690,8 @@ try {
         vp.hasTouch ? await page.touchscreen.tap(vw.width * 0.5, vw.height * 0.3) : await page.mouse.click(vw.width * 0.5, vw.height * 0.3);
         await page.waitForTimeout(400);
         if (await page.evaluate(() => !window.holdout.scene.goal)) pass('after the run ends, a tap on the map does nothing'); else fail(where, 'a tap after the run ended set off a walk');
+        const hint = await page.evaluate(() => document.getElementById('prompt').textContent);
+        if (!hint) pass('and nothing is left on the hint bar to press'); else fail(where, `after the run ended the hint bar still says "${hint}"`);
         // Back at the title screen the run is let go: its ground workers stop (left running, they kept its whole world).
         const had = page.workers().length;
         await page.keyboard.press('x'); // skip the pickup
