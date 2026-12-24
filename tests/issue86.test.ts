@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { VIEW_K, UP, lift, stand, dragToWorld, fallScaleY, rowsCovered, roomY } from '../src/game/view';
-import { FOOT, frontDepth, backDepth, inFoot, treeDepth, type Wide } from '../src/game/depth';
+import { FOOT, drawOrder, frontDepth, backDepth, inFoot, treeDepth, type Wide } from '../src/game/depth';
 
 /** Issues #85/#86: one projection for the tilted view. */
 describe('#86 the tilted view: one projection', () => {
@@ -103,6 +103,18 @@ describe('#88 depth sorting in a camp', () => {
       expect(treeDepth(cabin.cx + 12, foot, wides)).toBeLessThan(frontDepth('cabin', cabin.front));
     }
     expect(treeDepth(cabin.cx + 12, cabin.front + 4, wides)).toBe(cabin.front + 4);
+  });
+
+  it('trees level with each other are drawn in map order, in whatever order they came into view', () => {
+    // As the map lists them (numbered below 0), then what's made after them (all 0), at five depths.
+    const trees = Array.from({ length: 40 }, (_, i) => ({ id: `tree ${i}`, depth: 100 + (i * 7) % 5, state: i - 40 }));
+    const later = Array.from({ length: 10 }, (_, i) => ({ id: `other ${i}`, depth: 100 + (i * 3) % 5, state: 0 }));
+    // Everything on the display list for good, in the order it was made: how it was drawn when the list held every tree.
+    const want = [...trees, ...later].sort((a, b) => a.depth - b.depth).map((x) => x.id);
+    for (const turn of [1, 3, 11, 17, 39]) {
+      const joined = [...later, ...trees.map((_, i) => trees[(i * turn) % 40])];
+      expect(joined.sort(drawOrder).map((x) => x.id)).toEqual(want);
+    }
   });
 
   it('only wide things have a footprint; the rest sort by their foot', () => {

@@ -62,7 +62,7 @@ import { applyGrade } from './grade';
 import { moodOf, NO_MOOD, lonelyOf, cheerOf, type Mood } from './mood';
 import { swayAt } from './condition';
 import { VIEW_K, UP, lift, stand, fallScaleY, rowsCovered } from './view';
-import { FOOT, frontDepth, treeDepth, type Wide } from './depth';
+import { FOOT, drawOrder, frontDepth, treeDepth, type Wide } from './depth';
 import { findPath, steer, standFor, pickSprite, inReach, sightNow, tapSees, tapWalk, PLACE_LODGE, PLACE_KILL, type Cand, type Pt, type TapKind } from './tap';
 import { mossClump, mossShowing, type Clump } from './art/moss';
 
@@ -213,13 +213,18 @@ export class WorldScene extends Phaser.Scene {
     this.ground = new GroundLayer(this, g.world);
     this.ground.setLook(this.groundLook());
 
+    // Only what's in view goes on Phaser's display list (refreshObject): it sorts and sifts the whole list every
+    // frame, and the thousands of trees out of sight were most of a frame's work. So a tree can join the list late,
+    // each carries its number, and level things are still drawn in the order they always were (depth.ts).
+    this.children.sortByDepth = (a, b) => drawOrder(a as Phaser.GameObjects.Image, b as Phaser.GameObjects.Image);
+    let nth = -g.world.objects.length;
     for (const o of g.world.objects) {
       // A little jitter in place and size, so the forest doesn't stand in rows.
       const h = hashXY(o.x, o.y, o.id);
       const jx = ((h & 15) - 7.5) * 0.36, jy = (((h >>> 4) & 15) - 7.5) * 0.16;
       const tree = o.type === 'spruce' || o.type === 'birch' || o.type === 'snag';
       this.objVariant.set(o.id, (h >>> 16) % TREE_VARIANTS);
-      const img = this.add.image(o.x * TS + TS / 2 + jx, o.y * TS + TS - 1 + jy, this.objTexture(o)).setOrigin(0.5, 1);
+      const img = new Phaser.GameObjects.Image(this, o.x * TS + TS / 2 + jx, o.y * TS + TS - 1 + jy, this.objTexture(o)).setOrigin(0.5, 1).setState(nth++);
       stand(img, (tree ? 0.86 + (((h >>> 8) & 15) / 15) * 0.26 : 0.9 + (((h >>> 8) & 15) / 15) * 0.2) / OBJ_ART);
       const foot = o.y * TS + TS + jy;
       img.setDepth(foot);
@@ -352,7 +357,9 @@ export class WorldScene extends Phaser.Scene {
     img.setTexture(this.objTexture(o));
     if (left <= 0 && img.rotation) img.setRotation(0); // a stump stands straight
     const hideWhenEmpty = o.type === 'deadfall' || o.type === 'mushroom' || o.type === 'rocks';
-    img.setVisible(!(hideWhenEmpty && left <= 0) && !(o.type === 'mushroom' && this.game2.day > 14) && this.inView(o));
+    const show = !(hideWhenEmpty && left <= 0) && !(o.type === 'mushroom' && this.game2.day > 14) && this.inView(o);
+    img.setVisible(show);
+    if (show && !img.displayList) img.addToDisplayList(); else if (!show && img.displayList) img.removeFromDisplayList();
   }
   /**
    * The big map has thousands of trees (#41): only the ones around the camera are drawn. The view
@@ -375,7 +382,7 @@ export class WorldScene extends Phaser.Scene {
     if (!force && key === this.view.key) return;
     const cx = (bx + 0.5) * block, cy = (by + 0.5) * block;
     this.view = { x0: cx - halfW - block, x1: cx + halfW + block, y0: cy - halfH - block, y1: cy + halfH + block + OCCLUDE_ROWS, key };
-    for (const o of g.world.objects) this.refreshObject(o);
+    for (const o of g.world.objects) if (this.inView(o) || this.objImages.get(o.id)?.visible) this.refreshObject(o);
   }
   private refreshAllObjects() {
     for (const o of this.game2.world.objects) this.refreshObject(o);

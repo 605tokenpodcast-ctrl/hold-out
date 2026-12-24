@@ -390,6 +390,10 @@ try {
       const shot = await page.screenshot({ path: `${OUT}/${where}-canvas.png`, style: HUD_OFF });
       if (shot.length > 50_000) pass(`scene drawn (${Math.round(shot.length / 1024)} KB without the HUD)`); else fail(where, `canvas looks blank: ${shot.length} bytes without the HUD`);
 
+      // Trees out of sight stay off the display list: Phaser sorts and filters the whole of it every frame.
+      const listed = await page.evaluate(() => ({ on: window.holdout.scene.children.length, all: window.holdout.game.world.objects.length }));
+      if (listed.on < listed.all / 2) pass(`${listed.on} things to draw, of a map of ${listed.all}`); else fail(where, `${listed.on} things on the display list for a map of ${listed.all}`);
+
       await key('b');
       const build = await until(page, () => { const p = document.querySelector('#panel'); return !!p && !p.classList.contains('hidden') && /Campfire/.test(p.textContent ?? '') ? p.textContent : null; }, null, 5000);
       if (build) pass('Build menu lists Campfire'); else fail(where, 'Build menu did not list Campfire');
