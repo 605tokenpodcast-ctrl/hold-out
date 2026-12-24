@@ -737,7 +737,15 @@ const BOUGH_SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * 0.34 * (0.4 + 0.6 * clump));
 }`;
 /** The same for the Blender boughs, on whose every twig snow was laid (`uLoad`: how light it is, and how deep): it builds up from the thickest places out, the more the more level a bough is, on the side that's up, and hangs over the needles' edges a little. */
-const NEEDLE_SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
+const NEEDLE_SNOW = `if (uSheen > 0.5) {
+  // Close by, its picture is too coarse for single needles: split each tuft along the two ways they grow, and ragged at the edge.
+  float d = distance(vWP, uEye);
+  if (d < 9.0) {
+    vec2 q = vMapUv * mat2(0.7071, -0.7071, 0.7071, 0.7071); float side = step(0.5, vnoise(vMapUv * 60.0)), s = vnoise(mix(q, q.yx, side) * vec2(620.0, 90.0)), near = 1.0 - smoothstep(0.9, 1.9, 620.0 * length(fwidth(q))); // gone before it's finer than a pixel, or it would shimmer
+    diffuseColor.a -= near * 0.75 * smoothstep(0.52, 0.30, s) * smoothstep(1.02, 0.55, diffuseColor.a); diffuseColor.rgb *= 1.0 + near * (s - 0.5) * 1.1;
+  }
+}
+if (uSnow > 0.25 || uRime > 0.0) {
   // Spruce goes a darker, bluer green in the cold.
   diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) * vec3(0.72, 0.98, 0.74), 0.62 * smoothstep(0.25, 0.8, uSnow));
   vec3 fn = normalize(cross(dFdx(vWP), dFdy(vWP)));
