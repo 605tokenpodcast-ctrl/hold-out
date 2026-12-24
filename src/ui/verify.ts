@@ -12,21 +12,32 @@ const KEY = 'holdout.verified';
 const cache: Record<string, Check> = (() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })();
 const busy = new Set<string>();
 let worker: Worker | null | undefined;
-/** Worker replies by job id: a verdict, or (#120) a finished run played out again. */
-interface Reply { id: string; verdict?: Verdict; run?: FinishedRun | null; why?: string }
-const waiting = new Map<string, (r: Reply) => void>();
+/** An answer: a verdict, or (#120) a finished run played out again. */
+interface Reply { verdict?: Verdict; run?: FinishedRun | null; why?: string }
+/** Jobs with the worker, by id: where the answer goes, and how to do the work here instead. */
+const waiting = new Map<string, { answer: (r: Reply) => void; here: () => Reply }>();
 
 function getWorker(): Worker | null {
   if (worker === undefined) {
     try {
       worker = new Worker(new URL('./replay.worker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = (e: MessageEvent<Reply>) => {
-        if (e.data.why) console.warn(`Replay ${e.data.id}: ${e.data.why}`);
-        waiting.get(e.data.id)?.(e.data); waiting.delete(e.data.id);
-      };
+      worker.onmessage = (e: MessageEvent<Reply & { id: string }>) => { waiting.get(e.data.id)?.answer(e.data); waiting.delete(e.data.id); };
+      // It couldn't load: this tab is older than the files the site has now. Its jobs are done on this page.
+      worker.onerror = () => { worker = null; for (const j of waiting.values()) setTimeout(() => j.answer(j.here()), 0); waiting.clear(); };
     } catch { worker = null; }
   }
   return worker;
+}
+
+/** Has a job done off the main thread, or here if this browser can't. */
+function work(id: string, job: object, replay: () => Reply): Promise<Reply> {
+  const here = () => { try { return replay(); } catch (e) { return { why: String(e) }; } };
+  return new Promise<Reply>((answer) => {
+    const w = getWorker();
+    if (!w) { setTimeout(() => answer(here()), 0); return; }
+    waiting.set(id, { answer, here });
+    w.postMessage({ id, ...job });
+  }).then((r) => { if (r.why) console.warn(`Replay ${id}: ${r.why}`); return r; });
 }
 
 function keyOf(code: string, p: PlayerRow) { return `${code}|${p.userId}|${p.status}|${p.survivedMin}|${p.weightLost}`; }
@@ -60,13 +71,7 @@ export async function liveVersion(need = 0): Promise<number | null> {
 
 async function run(id: string, setup: RunSetup, inputs: Input[], claim: Claim): Promise<Verdict> {
   const latest = await liveVersion(Math.max(0, ...versionsIn(inputs)));
-  const w = getWorker();
-  if (!w) return new Promise((res) => setTimeout(() => {
-    const j = judge(setup, inputs, claim, liveRules(latest));
-    if (j.why) console.warn(`Replay check ${id}: ${j.why}`);
-    res(j.verdict);
-  }, 0));
-  return new Promise((res) => { waiting.set(id, (r) => res(r.verdict ?? 'bad')); w.postMessage({ id, setup, inputs, claim, latest }); });
+  return (await work(id, { setup, inputs, claim, latest }, () => judge(setup, inputs, claim, liveRules(latest)))).verdict ?? 'bad';
 }
 
 /** The rules a finished run is replayed by: the challenge row's, never the player's own save. */
@@ -87,9 +92,8 @@ export function finishedRun(backend: Backend, info: ChallengeInfo, p: PlayerRow)
     got = (async () => {
       const log = await backend.runLog(info.code, p.userId);
       if (!log) return null;
-      const setup = setupFor(info, p, log.kit), w = getWorker();
-      if (!w) return new Promise<FinishedRun | null>((res) => setTimeout(() => res(replayStory(setup, log.inputs)), 0));
-      return new Promise<FinishedRun | null>((res) => { waiting.set(k, (r) => res(r.run ?? null)); w.postMessage({ kind: 'story', id: k, setup, inputs: log.inputs }); });
+      const setup = setupFor(info, p, log.kit);
+      return (await work(k, { kind: 'story', setup, inputs: log.inputs }, () => ({ run: replayStory(setup, log.inputs) }))).run ?? null;
     })();
     got.catch(() => runs.delete(k));
     runs.set(k, got);
