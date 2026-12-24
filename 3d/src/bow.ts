@@ -31,7 +31,7 @@ const made = (mat: THREE.Material, name: Made) => new THREE.Mesh(groupShape(mode
 const leather = () => patch(new THREE.MeshLambertMaterial({ map: picture('bow'), ...relief('bow_n') }), {
   key: 'bowhands', rim: 0.35, shine: { wet: 0.5 },
   // The sleeve was painted a bright red: down to the wool coat's worn rust, as on the figure (figure.ts WORN).
-  color: 'float red = smoothstep(0.25, 0.6, (diffuseColor.r - max(diffuseColor.g, diffuseColor.b)) / (diffuseColor.r + 0.02)) * smoothstep(0.03, 0.08, diffuseColor.r); diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3333)) * vec3(1.15, 0.55, 0.4), red * 0.9);',
+  color: 'float red = smoothstep(0.25, 0.6, (diffuseColor.r - max(diffuseColor.g, diffuseColor.b)) / (diffuseColor.r + 0.02)) * smoothstep(0.03, 0.08, diffuseColor.r); diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3333)) * vec3(0.62, 0.32, 0.24), red * 0.95);',
 });
 
 /** An arrow to loose: the made one, or one in `plain` if that hasn't come. */
