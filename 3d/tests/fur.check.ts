@@ -21,4 +21,12 @@ describe('fur', () => {
     expect(ix.count / 3, 'triangles to a layer').toBeLessThan(6000); expect(wool.many()).toBeLessThanOrEqual(LAYERS);
     m.dispose();
   });
+  it('owl, grouse, jay and loon: the face goes with the eyes when the head turns', async () => {
+    for (const [kind, y] of [['owl', 0.46], ['grouse', 0.265], ['jay', 0.135], ['loon', 0.27]] as const) {
+      await loadModel(kind); const m = new Creature(kind), hide = m.root.getObjectsByProperty('type', 'SkinnedMesh') as THREE.SkinnedMesh[], head = hide[0].skeleton.bones.findIndex((b) => b.name === 'head');
+      const g = hide[0].geometry, P = g.getAttribute('position'), J = g.getAttribute('skinIndex'), W = g.getAttribute('skinWeight'); let least = 1, seen = 0; const top = new THREE.Box3().setFromBufferAttribute(P as THREE.BufferAttribute);
+      for (let i = 0; i < P.count; i++) if (P.getY(i) > y && P.getZ(i) < (kind === 'jay' ? -0.04 : 9)) { let w = 0; for (let k = 0; k < 4; k++) if (J.getComponent(i, k) === head) w += W.getComponent(i, k); least = Math.min(least, w); seen++; }
+      expect(top.max.y, kind).toBeGreaterThan(y); expect(seen, kind).toBeGreaterThan(20); expect(least, `${kind}'s face`).toBeGreaterThan(0.95); m.dispose();
+    }
+  });
 });
