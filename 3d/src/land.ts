@@ -136,7 +136,7 @@ export function pressureRidges(R: Relief): { near: Float32Array; lines: [number,
 
 const COL = {
   sand: '#a39271', rock: '#7d7a74', bog: '#5a5230', forest: '#5d5136', creek: '#6b6452', bed: '#5c5a45', deep: '#1d2f33',
-  meadow: ['#666540', '#746842', '#80745a'],
+  meadow: ['#67644a', '#706750', '#7f7463'],
 };
 /** Which of the four painted covers a tile wears: litter, turf, stone, gravel. */
 const COVER: Record<number, 0 | 1 | 2 | 3> = { [Tile.Forest]: 0, [Tile.Meadow]: 1, [Tile.Bog]: 1, [Tile.Rock]: 2, [Tile.Sand]: 3, [Tile.Water]: 3, [Tile.Deep]: 3, [Tile.Creek]: 3 };
@@ -157,6 +157,7 @@ export class Land {
   private coarse: THREE.BufferGeometry[] = []; private fine: THREE.BufferGeometry[] = [];
   private marks: THREE.DataTexture;
   private seasonNow = -1;
+  private patches: Noise;
   readonly water: THREE.Mesh;
   creeks: THREE.Mesh | null = null;
   /** Slabs of ice stood on edge along the pressure ridges, there while the ice is solid. */
@@ -191,7 +192,7 @@ export class Land {
   };
 
   constructor(private world: World, tex: Textures) {
-    const { w, h } = world;
+    const { w, h } = world; this.patches = new Noise(world.seed ^ 0x77);
     const R = this.relief = new Relief(world);
     this.shade = new Uint8Array(w * h);
     this.marks = new THREE.DataTexture(new Uint8Array(w * h * 4), w, h);
@@ -199,9 +200,9 @@ export class Land {
     this.marks.needsUpdate = true;
     this.ground = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
       key: 'ground',
-      uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uStone: { value: tex.stone }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uSize: { value: new THREE.Vector2(w * S, h * S) } },
+      uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uLean: { value: tex.lean }, uStone: { value: tex.stone }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uSize: { value: new THREE.Vector2(w * S, h * S) } },
       vpars: 'attribute vec4 cover; varying vec4 vCover;', vmain: 'vCover = cover;',
-      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uGravel, uDrift, uMarks; uniform vec2 uSize; uniform float uBlow; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; vec2 gDrift = vec2(0.0); ${BLOW}
+      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); ${BLOW}
         vec4 cov(sampler2D t, vec2 p, float w) { return w > 0.01 ? texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
       color: `{
         float dist = distance(vWP, uEye), far = smoothstep(25.0, 80.0, dist);
@@ -213,10 +214,13 @@ export class Land {
         vec4 w = vCover; w.z = max(w.z, steep); w.xyw *= 1.0 - steep;
         // The woods wear needles and litter, thickest under the trees, and between them a carpet of moss.
         vec4 mk = texture2D(uMarks, vWP.xz / uSize);
-        float mossy = w.x > 0.01 ? smoothstep(0.44, 0.60, g2 * 0.8 + (0.5 - abs(mk.a - 0.45)) * 0.34 + (g1 - 0.5) * 0.25 - mk.b * 0.5 - 0.045) * (1.0 - steep) : 0.0;
-        vec4 a = mossy > 0.99 ? vec4(0.0) : cov(uLitter, p, w.x);
-        if (mossy > 0.01) { vec4 mo = texture2D(uMoss, turned * 1.45); float over = clamp((mossy * 2.0 - 1.0 + (mo.a - a.a) * 0.9) * 3.0 + 0.5, 0.0, 1.0); a = mossy > 0.99 ? mo : mix(a, mo, over); mossy *= over; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.125, 0.118, 0.034), mossy * w.x); }
-        vec4 b = cov(uTurf, turned * 1.55, w.y), c = cov(uStone, turned * 1.05, w.z), d = cov(uGravel, p * 0.9, w.w);
+        float mossy = w.x > 0.01 ? smoothstep(0.44, 0.60, g2 * 0.8 + (0.5 - abs(mk.a - 0.45)) * 0.34 + (g1 - 0.5) * 0.25 - mk.b * 0.5 - 0.045) * (1.0 - steep) : 0.0, thick = mossy;
+        vec2 onMoss = turned * 1.45, onTurf = turned * 1.55; vec4 a = mossy > 0.99 ? vec4(0.0) : cov(uLitter, p, w.x);
+        if (mossy > 0.01) { // it stands a few centimetres up from the litter, which lies in its shade along the edge
+          vec4 mo = texture2D(uMoss, onMoss); float over = clamp((mossy * 2.0 - 1.0 + (mo.a - a.a) * 0.9) * 3.0 + 0.5, 0.0, 1.0); a.rgb *= 1.0 - 0.22 * mossy;
+          a = mossy > 0.99 ? mo : mix(a, mo, over); mossy *= over; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.125, 0.118, 0.034), mossy * w.x);
+        }
+        vec4 b = cov(uTurf, onTurf, w.y), c = cov(uStone, turned * 1.05, w.z), d = cov(uGravel, p * 0.9, w.w);
         // Rock too steep to be painted from above is painted from the side it faces.
         if (w.z > 0.01 && n.y < 0.86) c = mix(c, texture2D(uStone, (abs(n.x) > abs(n.z) ? vWP.zy : vWP.xy) * 0.55), smoothstep(0.86, 0.72, n.y));
         // Moss and thin soil fill the low places in open rock.
@@ -224,7 +228,17 @@ export class Land {
         vec4 hh = w * 1.6 + vec4(a.a, b.a, c.a, d.a) * 0.55 * step(0.01, w); float top = max(max(hh.x, hh.y), max(hh.z, hh.w)) - 0.22;
         w = max(hh - top, 0.0); w /= w.x + w.y + w.z + w.w;
         vec3 t = a.rgb * w.x + b.rgb * w.y + c.rgb * w.z + d.rgb * w.w;
-        gH = a.a * w.x + b.a * w.y * 0.8 + c.a * w.z * 1.5 + d.a * w.w;
+        gH = a.a * w.x + b.a * w.y * 0.8 + c.a * w.z * 1.5 + d.a * w.w; float lumps = gH;
+        // Close by, the light goes by the lumps and locks of needles, moss and grass, and the same ground seen larger over itself breaks up its repeats.
+        if (uSheen > 0.5 && dist < 40.0 && w.x + w.y > 0.01) {
+          const mat2 back = mat2(0.8, -0.6, 0.6, 0.8); vec2 lie = vec2(0.0); vec3 wide = vec3(1.0); lumps = c.a * w.z * 1.5 + d.a * w.w;
+          if (w.x > 0.01) {
+            lie += ((thick < 0.99 ? texture(uLean, vec3(p, 0.0)).rg - 0.502 : vec2(0.0)) * (1.0 - thick) + (thick > 0.01 ? back * (texture(uLean, vec3(onMoss, 1.0)).rg - 0.502) : vec2(0.0)) * thick) * w.x;
+            wide += (texture2D(uLitter, turned.yx * 0.31).rgb * vec3(2.38, 2.5, 2.66) - 1.0) * w.x; lumps += thick * w.x;
+          }
+          if (w.y > 0.01) { lie += back * (texture(uLean, vec3(onTurf, 2.0)).rg - 0.502) * w.y; wide += (texture2D(uTurf, p.yx * 0.37 + 0.2).rgb * vec3(2.13, 2.17, 2.7) - 1.0) * w.y; }
+          gLie = lie * (1.2 - 0.35 * w.y) * (1.0 - smoothstep(14.0, 40.0, dist)); t *= mix(vec3(1.0), wide, 0.35);
+        }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.16, 0.145), steep * 0.8);
         // The covers are painted round mid grey; broad patches of light and dark keep them from looking tiled.
         diffuseColor.rgb *= mix(vec3(dot(t, vec3(0.33))), t, 0.85) * t * 5.2 * (0.55 + g2 * 0.95);
@@ -275,7 +289,7 @@ export class Land {
         diffuseColor.rgb *= 1.0 - 0.4 * uRained * (1.0 - cover) * (1.0 - wet);
         gWet = max(gWet, uRained * (0.25 + 0.6 * smoothstep(0.55, 0.3, g2)) * smoothstep(-0.05, 0.05, vWP.y));
         gCover = cover; gWet *= 1.0 - cover;
-        gH = mix(gH, 0.75, cover); gK = (1.0 - smoothstep(7.0, 26.0, dist)) * 0.024; // the snow's own edge stands up a little
+        gH = mix(lumps, 0.75, cover); gK = (1.0 - smoothstep(7.0, 26.0, dist)) * 0.024; gLie = gLie * (1.0 - cover) + gDrift; // the snow's own edge stands up a little
       }`,
       // Relief from the covers' own heights, close by.
       bump: `if (gK > 0.001) {
@@ -283,7 +297,7 @@ export class Land {
         float det = dot(sx, r1); vec3 gr = sign(det) * (dFdx(gH) * r1 + dFdy(gH) * r2) * gK;
         normal = normalize(abs(det) * normal - gr);
       }
-      if (gCover > 0.02) normal = normalize(normal - (viewMatrix * vec4(gDrift.x, 0.0, gDrift.y, 0.0)).xyz);`,
+      normal = normalize(normal - (viewMatrix * vec4(gLie.x, 0.0, gLie.y, 0.0)).xyz);`,
       // The sky is brightest round the sun, so even in the shade a hollow or a drift in the snow has a light side and a dark one.
       glow: `if (gCover > 0.02) outgoingLight *= 1.0 + 0.75 * gCover * dot((vec4(normal, 0.0) * viewMatrix).xz, uSunD.xz);
       if (gWet > 0.01 || gCover > 0.4) {
@@ -574,6 +588,12 @@ export class Land {
     return Math.max(0.6, this.relief.at(ex, ey)) + (k - 1) * l * 0.16 * (1.2 + Math.sin(ex * 0.13 + ey * 0.17));
   }
 
+  /** A meadow isn't one colour: green where it stays damp, bleached where it's dry, brown where it has rotted down. How much of each at a point in tiles (its grass asks too). */
+  tone(x: number, y: number): { green: number; pale: number; brown: number } {
+    const n = this.patches, at = (k: number, seed: number) => n.at(x * k + seed, y * k + seed * 0.7);
+    return { green: ease(0.48, 0.70, at(0.33, 300)), pale: ease(0.50, 0.74, at(0.55, 410)), brown: ease(0.52, 0.76, at(0.47, 520)) };
+  }
+
   /** The land's colours for the season: meadows go green, gold, straw. Cheap to call; it works only on a change. */
   setSeason(day: number) {
     const s = day < 4 ? 0 : day < 12 ? 1 : 2;
@@ -585,7 +605,7 @@ export class Land {
       [Tile.Deep]: c(COL.deep), [Tile.Water]: c(COL.bed), [Tile.Sand]: c(COL.sand), [Tile.Meadow]: c(COL.meadow[s]),
       [Tile.Forest]: c(COL.forest), [Tile.Rock]: c(COL.rock), [Tile.Bog]: c(COL.bog), [Tile.Creek]: c(COL.creek),
     };
-    const noise = new Noise(this.world.seed ^ 0x77), m = CHUNK * 2 + 1, litter = c('#66492e');
+    const noise = this.patches, m = CHUNK * 2 + 1, litter = c('#66492e'), fresh = 1 - 0.3 * s;
     for (const ch of this.chunks) {
       const { cx, cy } = ch.userData as { cx: number; cy: number }, a = ch.geometry.attributes.color as THREE.BufferAttribute, p = a.array as Float32Array, cv = ch.geometry.attributes.cover as THREE.BufferAttribute, q = cv.array as Float32Array;
       q.fill(0);
@@ -598,6 +618,8 @@ export class Land {
           q[(j * m + i) * 4 + COVER[t]] += 0.25;
           r += k.r / 4; g += k.g / 4; b += k.b / 4;
         }
+        const open = q[(j * m + i) * 4 + 1];
+        if (open > 0) { const { green, pale, brown } = this.tone(x, y), k = green * fresh * 0.75 * open, l = brown * 0.6 * open, u = 1 + pale * 0.35 * open; r *= u * (1 - 0.42 * k) * (1 - 0.34 * l); g *= u * (1 - 0.16 * k) * (1 - 0.46 * l); b *= u * (1 + 0.1 * pale * open) * (1 - 0.40 * k) * (1 - 0.55 * l); }
         const v = noise.at(x * 0.35 + 7, y * 0.35), f = 0.75 + v * 0.5, l = ease(0.52, 0.75, noise.at(x * 0.6 + 200, y * 0.6)) * (R.at(x, y) > 0.4 ? 0.45 : 0);
         const k = (j * m + i) * 3;
         p[k] = mix(r * f, litter.r, l); p[k + 1] = mix(g * f, litter.g, l); p[k + 2] = mix(b * f, litter.b, l);

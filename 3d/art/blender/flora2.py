@@ -73,14 +73,17 @@ def sapling(leaf):
     for a in (0.3, 1.87): c.card([0, 0.72, 0], UP, [np.cos(a), 0, np.sin(a)], 0.36, bough(2), x=(0.06, 0.94), wide=0.42, nl=1, tone=1.0, normal=light)
     print('sapling: cards', len(c.L)); return c.meshes('sapling', leaf, True)
 def bracken(leaf):
-    r = np.random.default_rng(6); c = Leaf()
-    for k in range(8): a = k * 2.4 + r.normal(0, 0.2); el = r.uniform(0.7, 1.2); d = A([np.sin(a) * np.cos(el), np.sin(el), np.cos(a) * np.cos(el)]); c.card(A([np.sin(a), 0, np.cos(a)]) * 0.05 - UP * 0.03, d, np.cross(UP, d) + UP * r.normal(0, 0.35), r.uniform(0.45, 0.78), cell(4 + (k % 3 == 1)), x=(0.03, 0.97), bend=r.uniform(0.7, 1.5), hollow=0.09, nl=4, na=1, tone=r.uniform(0.6, 1.15), foot=0.45, low=False); w = c.at - 10; c.L += [[w, w + 1, w + 5, w + 4], [w + 4, w + 5, w + 9, w + 8]]
+    """Eight fronds arching out of one root, each lit a little by the way it faces, so they stand apart."""
+    r = np.random.default_rng(6); c = Leaf(); light = lambda p, u: unit(UP * 0.55 + u * 0.75)
+    for k in range(8): a = k * 2.4 + r.normal(0, 0.2); el = r.uniform(0.7, 1.2); d = A([np.sin(a) * np.cos(el), np.sin(el), np.cos(a) * np.cos(el)]); c.card(A([np.sin(a), 0, np.cos(a)]) * 0.05 - UP * 0.03, d, np.cross(UP, d) + UP * r.normal(0, 0.35), r.uniform(0.45, 0.78), cell(4 + (k % 3 == 1)), x=(0.03, 0.97), bend=r.uniform(0.7, 1.5), hollow=0.09, nl=4, na=1, tone=r.uniform(0.62, 1.15), normal=light, foot=0.4, low=False); w = c.at - 10; c.L += [[w, w + 1, w + 5, w + 4], [w + 4, w + 5, w + 9, w + 8]]
     return c.meshes('fern', leaf, True)
-def tuft(name, i, leaf, high, wide, n, crop=1.0):
-    r = np.random.default_rng(i); c = Leaf()
-    for k in range(n):                                                           # uneven: one tall in the middle, the others lower, out from it and leaning away
-        a = k * np.pi / n + r.normal(0, 0.2); s = A([np.cos(a), 0, np.sin(a)]); q = 0 if k == 0 else r.uniform(0.12, 0.3); o = A([np.cos(k * 2.4), 0, np.sin(k * 2.4)]) * q; size = r.uniform(1.0, 1.15) if k == 0 else r.uniform(0.5, 0.9); d = UP + o * r.uniform(0.7, 1.5) + A([-s[2], 0, s[0]]) * r.uniform(-0.15, 0.15)
-        c.card(o - UP * 0.06, d, s, high * size, cell(i), top=crop, wide=wide / high * r.uniform(0.8, 1.05), bend=r.uniform(0.1, 0.5), nl=2, tone=1, foot=0.62)
+def tuft(name, seed, cells, leaf, high, wide, n):
+    """A tuft that has lain over to one side (along x: the game turns them, those near each other nearly alike): one tall card upright-ish in the middle,
+    the others lower, set out from it, each turned so that its picture's own lean goes the same way."""
+    r = np.random.default_rng(seed); c = Leaf()
+    for k in range(n):
+        a = k * np.pi / n + r.normal(0, 0.2); s = A([np.cos(a), 0, np.sin(a)]); s = s * (np.sign(s[0]) or 1); q = 0 if k == 0 else r.uniform(0.10, 0.30); o = A([np.cos(k * 2.4), 0, np.sin(k * 2.4)]) * q; size = r.uniform(1.0, 1.12) if k == 0 else r.uniform(0.48, 0.92); d = UP + o * r.uniform(0.5, 1.3) + A([1, 0, 0]) * r.uniform(0.12, 0.42) + A([-s[2], 0, s[0]]) * r.uniform(-0.15, 0.15)
+        c.card(o - UP * 0.05, d, s, high * size, cell(cells[k % len(cells)]), wide=wide / high * r.uniform(0.85, 1.1), bend=r.uniform(0.1, 0.5), nl=2, tone=1, foot=0.62)
     return c.meshes(name, leaf, True)
 def bush(leaf, red):
     r = np.random.default_rng(12); c = Leaf(); light = lambda p, u: unit(unit(A([p[0], 0.3 + 0.4 * p[1], p[2]])) * 0.7 + u * 0.3); spots = []
@@ -99,4 +102,4 @@ def mat_(name, i, leaf, high, n, crop, spread, lean):
     return c.meshes(name, leaf)
 if __name__ == '__main__':
     fresh(); T = f'{WORK}/tex/'; leaf = surface('flora', pic('flora_col', T + 'flora_col.png'), pic('flora_nor', T + 'flora_nor.png', True), 0.8, alpha=True); needle = surface('needles', pic('bough_col', T + 'bough_col2.png'), None, 0.75, alpha=True); bark = surface('birch', None); red = surface('red', None, rough=0.3)
-    save('flora', [*birch(bark, leaf), *sapling(needle), *bracken(leaf), *tuft('grass', 6, leaf, 0.62, 0.86, 4), *tuft('sedge', 7, leaf, 0.72, 0.86, 4, 0.86), *bush(leaf, red), *reeds(leaf), *mat_('lingon', 12, leaf, 0.5, 6, 0.46, 0.3, 0.5), *mat_('fireweed', 13, leaf, 1.05, 3, 1.0, 0.16, 0.12), *mat_('fringe', 14, leaf, 0.42, 7, 0.4, 0.34, 1.1)])
+    save('flora', [*birch(bark, leaf), *sapling(needle), *bracken(leaf), *tuft('grass', 6, (6, 7), leaf, 0.66, 0.84, 4), *tuft('sedge', 7, (7, 7, 6), leaf, 0.74, 0.9, 4), *bush(leaf, red), *reeds(leaf), *mat_('lingon', 12, leaf, 0.5, 6, 0.46, 0.3, 0.5), *mat_('fireweed', 13, leaf, 1.05, 3, 1.0, 0.16, 0.12), *mat_('fringe', 14, leaf, 0.42, 7, 0.4, 0.34, 1.1)])

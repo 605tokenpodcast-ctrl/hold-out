@@ -101,6 +101,34 @@ function shot(name: Photo, paint: () => THREE.Texture, color: THREE.ColorSpace =
   return t;
 }
 
+/**
+ * A photographed ground with its height in alpha (../art/ground.py). The heights come in a picture of their own, one ground under another: an alpha
+ * small enough to send has only seven steps, and a low sun shows every one of them.
+ */
+function risen(name: 'litter' | 'moss' | 'turf', row: number): THREE.Texture | null {
+  const im = photo(name), high = photo('lumps'); if (!im || !high) return null;
+  const n = im.naturalWidth, m = high.naturalWidth, cv = document.createElement('canvas'); cv.width = cv.height = n;
+  const c = cv.getContext('2d', { willReadFrequently: true })!; c.drawImage(high, 0, row * m, m, m, 0, 0, n, n); const up = c.getImageData(0, 0, n, n).data;
+  c.drawImage(im, 0, 0); const px = c.getImageData(0, 0, n, n).data; for (let i = 0; i < px.length; i += 4) px[i + 3] = up[i];
+  const t = tile(new THREE.DataTexture(new Uint8Array(px.buffer), n, n)); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
+}
+
+/**
+ * Which way the photographed grounds lean, east (r) and south (g): a layer each for litter, moss and turf. It's worked out from the same heights, but
+ * over a couple of centimetres, so close by the light goes by lumps and locks and not by single needles, which would only flicker. Flat without them.
+ */
+function leaning(): THREE.DataArrayTexture {
+  const im = photo('lumps'), n = im ? 256 : 1, out = new Uint8Array(n * n * 3 * 2).fill(128);
+  if (im) {
+    const cv = document.createElement('canvas'); cv.width = n; cv.height = n * 3; const c = cv.getContext('2d', { willReadFrequently: true })!; c.imageSmoothingQuality = 'high'; c.drawImage(im, 0, 0, n, n * 3); const px = c.getImageData(0, 0, n, n * 3).data;
+    for (let k = 0, i = 0; k < 3; k++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++, i += 2) {
+      const e = (x + 1) % n, w = (x + n - 1) % n, s = (y + 1) % n, o = (y + n - 1) % n, at = (a: number, b: number) => px[((k * n + b) * n + a) * 4];
+      out[i] = clamp(128 + (at(e, y) * 2 + at(e, o) + at(e, s) - at(w, y) * 2 - at(w, o) - at(w, s)) * 0.6, 0, 255); out[i + 1] = clamp(128 + (at(x, s) * 2 + at(w, s) + at(e, s) - at(x, o) * 2 - at(w, o) - at(e, o)) * 0.6, 0, 255);
+    }
+  }
+  const t = new THREE.DataArrayTexture(out, n, n, 3); t.format = THREE.RGFormat; t.unpackAlignment = 1; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+}
+
 let weaves: THREE.Texture | null = null;
 /** Four weaves' heights, one a channel, round the middle: coat cloth, trouser and canvas cloth, knit, leather. Plain if the photo didn't come. */
 export function fabric(): THREE.Texture {
@@ -149,7 +177,7 @@ export function makeTextures() {
   const fillAll = (x: C, v: string) => { x.fillStyle = v; x.fillRect(0, 0, 256, 256); };
   const soft = (x: C, r: () => number, n: number, lo: number, hi: number, cols: [number, number, number][], alpha: number) => { for (let i = 0; i < n; i++) { const px = r() * 256, py = r() * 256, s = lo + r() * (hi - lo), k = cols[Math.floor(r() * cols.length)]; wrap(256, 256, px, py, (a, b) => { const g = x.createRadialGradient(a, b, 0, a, b, s); g.addColorStop(0, `rgba(${k},${alpha})`); g.addColorStop(1, `rgba(${k},0)`); x.fillStyle = g; x.fillRect(a - s, b - s, s * 2, s * 2); }); } };
   /** Forest floor: needles, fallen leaves, moss and twigs. */
-  const litter = tile(shot('litter', () => cover(101, (c, h, r) => {
+  const litter = risen('litter', 0) ?? cover(101, (c, h, r) => {
     fillAll(c, 'rgb(104,96,84)'); fillAll(h, 'rgb(70,70,70)');
     soft(c, r, 40, 18, 46, [[74, 66, 56], [138, 122, 98]], 0.5); soft(c, r, 16, 14, 34, [[96, 130, 62], [84, 116, 58]], 0.75);
     for (let i = 0; i < 2600; i++) {
@@ -162,17 +190,17 @@ export function makeTextures() {
       wrap(256, 256, x, y, (p, q) => { for (const [t, st] of [[c, `rgb(${k})`], [h, 'rgb(205,205,205)']] as [C, string][]) { t.save(); t.translate(p, q); t.rotate(a); t.fillStyle = st; t.beginPath(); t.moveTo(0, -s); t.quadraticCurveTo(s * 0.95, -s * 0.1, 0, s); t.quadraticCurveTo(-s * 0.95, -s * 0.1, 0, -s); t.fill(); if (t === c) { t.strokeStyle = 'rgba(60,40,20,0.5)'; t.lineWidth = 0.7; t.beginPath(); t.moveTo(0, -s); t.lineTo(0, s * 1.3); t.stroke(); } t.restore(); } });
     }
     for (let i = 0; i < 12; i++) { const x = r() * 256, y = r() * 256, a = r() * 7, l = 8 + r() * 14; wrap(256, 256, x, y, (p, q) => { for (const [t, s] of [[c, 'rgb(78,62,50)'], [h, 'rgb(230,230,230)']] as [C, string][]) { t.strokeStyle = s; t.lineWidth = 1.3; t.beginPath(); t.moveTo(p, q); t.quadraticCurveTo(p + Math.cos(a + 0.3) * l * 0.5, q + Math.sin(a + 0.3) * l * 0.5, p + Math.cos(a) * l, q + Math.sin(a) * l); t.stroke(); } }); }
-  }), THREE.NoColorSpace));
+  });
   /** The feather moss that carpets the woods between the trees; without its picture, the litter stands in for it. */
-  const moss = photo('moss') ? tile(shot('moss', () => new THREE.Texture(), THREE.NoColorSpace)) : litter;
+  const moss = risen('moss', 1) ?? litter;
   /** Meadow: a mat of short blades, lit at their tips. */
-  const turf = tile(shot('turf', () => cover(103, (c, h, r) => {
+  const turf = risen('turf', 2) ?? cover(103, (c, h, r) => {
     fillAll(c, 'rgb(92,92,76)'); fillAll(h, 'rgb(40,40,40)'); soft(c, r, 30, 16, 44, [[70, 72, 52], [122, 112, 84]], 0.5);
     for (let i = 0; i < 4200; i++) {
       const x = r() * 256, y = r() * 256, a = -1.57 + (r() - 0.5) * 2.4, l = 5 + r() * 9, f = 0.6 + (i / 4200) * 0.75, k = r() < 0.6 ? [128, 130, 92] : [158, 142, 100], hh = 50 + i / 4200 * 190 | 0;
       wrap(256, 256, x, y, (p, q) => { for (const [t, s] of [[c, `rgb(${k.map((n) => n * f | 0)})`], [h, `rgb(${hh},${hh},${hh})`]] as [C, string][]) { t.strokeStyle = s; t.lineWidth = 1.3; t.beginPath(); t.moveTo(p, q); t.quadraticCurveTo(p + Math.cos(a) * l * 0.5, q + Math.sin(a) * l * 0.6, p + Math.cos(a) * l + (r() - 0.5) * 3, q + Math.sin(a) * l); t.stroke(); } });
     }
-  }), THREE.NoColorSpace));
+  });
   /** Bedrock: broad slabs, cracks, and rings of lichen. */
   const stone = tile(shot('stone', () => cover(107, (c, h, r) => {
     fillAll(c, 'rgb(128,127,124)'); fillAll(h, 'rgb(150,150,150)'); soft(c, r, 50, 16, 52, [[104, 104, 104], [156, 152, 144]], 0.5); soft(h, r, 50, 20, 60, [[90, 90, 90], [205, 205, 205]], 0.6);
@@ -321,7 +349,7 @@ export function makeTextures() {
   // Boughs on a roof, and the strip of tips for its edges; without them the forest floor's picture and a bough's do.
   const thatch = photo('thatch') ? tile(shot('thatch', () => new THREE.Texture())) : null, thatchN = photo('thatch_n') ? tile(shot('thatch_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, eaves = shot('eaves', () => bough.clone());
   eaves.wrapS = THREE.RepeatWrapping;
-  return { scans, flame, thatch, thatchN, eaves, litter, moss, turf, stone, gravel, fern, bark, birch, timber, timberN: photo('timber_n') ? tile(shot('timber_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, bough, leaves, twigs, grass, cattail, ground, ripple, ice, snow, puff, prints };
+  return { scans, flame, thatch, thatchN, eaves, litter, moss, turf, lean: leaning(), stone, gravel, fern, bark, birch, timber, timberN: photo('timber_n') ? tile(shot('timber_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, bough, leaves, twigs, grass, cattail, ground, ripple, ice, snow, puff, prints };
 }
 export type Textures = ReturnType<typeof makeTextures>;
 /** Frees a run's textures. All are made afresh each run (the photos behind them, and `fabric`, are kept, but let go of by the graphics card). */
