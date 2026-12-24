@@ -264,7 +264,8 @@ export function buildOptions(g: Game): Action[] {
     const inside = cover && (cover.type === 'aframe' || cover.type === 'cabin');
     const home = spot && !cover ? g.shelterHere() : null, qz = !!home && QZ.isQuinzhee(home);
     // #47: no site readout here. Study the spot, and read the trees and the ground, to judge it.
-    const site = r.type === 'tipup' && g.s.gear.hooks <= 0 && (g.s.gear.bonehooks ?? 0) > 0 ? ' (bone hook)' : '';
+    const site = r.type === 'tipup' && g.s.gear.hooks <= 0 && (g.s.gear.bonehooks ?? 0) > 0 ? ' (bone hook)'
+      : r.type === 'leanto' && g.s.structures.some((s) => s.type === 'leanto') ? ' (takes down the one you have)' : '';
     return {
       id: 'build-' + r.type,
       label: cover ? `${r.name} ${inside ? 'inside' : 'by'} your ${SHELTER_SHORT[cover.type]}${cover.type === 'cabin' ? ' (burns longer, warms it)' : inside ? ' (burns longer and warms it; mind the sparks)' : ' (out of the wind and rain; mind the sparks)'}`
@@ -283,6 +284,7 @@ export function buildOptions(g: Game): Action[] {
 function build(g: Game, r: Recipe, first: number, quick: boolean, pace = 1) {
         g.spend(g.costOf(r));
         if (r.type === 'snare') g.s.gear.snarewire--;
+        if (r.type === 'leanto') g.s.structures = g.s.structures.filter((s) => s.type !== 'leanto'); // one tarp: it comes down from the old one
         if (r.type === 'gillnet' && g.s.gear.nets > 0) g.s.gear.nets--;
         const st: Structure = { id: g.s.nextStructId++, type: r.type, x: g.tx, y: g.ty, progress: 0, built: false, fuel: 0, lastCheck: g.s.minute };
         // Owner, Dec 16: a fire built in an A-frame or cabin goes in it (on its floor), not on the ground outside where you stood;
