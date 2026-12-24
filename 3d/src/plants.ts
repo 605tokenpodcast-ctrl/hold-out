@@ -53,6 +53,16 @@ const BOARD = `vec2 spot = instanceMatrix[3].xz, to = normalize(uEye.xz - spot),
           wnn = vec3(aside * normal.x * turned + to * normal.z, normal.y).xzy; vNormal = normalize((viewMatrix * vec4(wnn, 0.0)).xyz);`;
 /** The lower boughs of a wood stand in each other's shade. */
 const SHADED = 'diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(0.0, 0.55, vMapUv.y);';
+/**
+ * How far pictures take the light, so that a tree doesn't change as you walk up to it (measured on the same ones drawn in full). They were taken under a sky already, so they're lightened again
+ * (`bare`, `snowy`). The sun comes in over and between the branches, so every side gets some of it (`any`), and what faces it more (`more`). But a spruce lets none through from right `behind` it.
+ */
+export const LEAFY = { bare: 2.1, snowy: 2.3, any: 0.1, more: 0.3 }, SPRUCED = { bare: 1.5, snowy: 0.95, any: 0.19, more: 0.06, behind: [-0.95, -0.25] };
+const distant = (key: string, kind: string, more?: Partial<Patch>): Patch => {
+  const spruce = kind.startsWith('spruce'), k = spruce ? SPRUCED : LEAFY, n = (v: number) => v.toFixed(2);
+  return { key: spruce ? `${key}-spruce` : key, soft: true, vpars: 'uniform vec3 uEye;', vmain: BOARD, color: `${SHADED} diffuseColor.rgb *= mix(${n(k.bare)}, ${n(k.snowy)}, clamp(uSnow, 0.0, 1.0));`,
+    light: `${n(k.any)}${spruce ? ` * smoothstep(${SPRUCED.behind.map(n)}, ndl)` : ''} + ${n(k.more)} * max(ndl, 0.0)`, ...more };
+};
 /** How far you go (tiles) and turn (radians) before what's in view is picked again. */
 const STEP = 1.6;
 export const TURN = 0.25;
@@ -194,12 +204,14 @@ export class Plants {
   }
   private boulders: Spot[]; private heaped: BoulderSnow;
 
-  /** The spruce built in Blender: needles rendered from modelled boughs, with their own relief (the further ones do without it). */
+  /** The spruce built in Blender: its boughs are laid from photographs of real shoots (art/boughs.py), with their own relief (the further ones do without it). */
   private addNeedles() {
+    // Needles shade each other: what lies deep in a bough gets little of the sun, and next to none comes through.
+    const light = 'max(ndl, 0.0) * clamp(0.25 + 5.0 * dot(material.diffuseColor, vec3(0.333)), 0.25, 1.0)', through = 0.2;
     const snow = { uniforms: { uLoad: { value: picture('needles_s') } }, pars: 'uniform sampler2D uLoad;', color: `diffuseColor.rgb *= vec3(1.95, 1.82, 1.46);\n${NEEDLE_SNOW}` };
     for (const [name, bumps] of [['needles', relief('needles_n')], ['sprigs', {}]] as const)
-      this.mats[name] = lam({ map: picture('needles'), ...bumps, ...card, alphaTest: 0.4 }, { key: name, wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, ...snow });
-    this.mats.young = lam({ map: picture('needles'), ...card, alphaTest: 0.4 }, { key: 'young', sway: 0.012, cut: true, soft: true, through: 0.5, fade: [21, 29], near: [1.5, 3.2], ...snow });
+      this.mats[name] = lam({ map: picture('needles'), ...bumps, ...card, alphaTest: 0.4 }, { key: name, wide: true, sway: 0.0026, cut: true, soft: true, through, light, ...snow });
+    this.mats.young = lam({ map: picture('needles'), ...card, alphaTest: 0.4 }, { key: 'young', sway: 0.012, cut: true, soft: true, through, light, fade: [21, 29], near: [1.5, 3.2], ...snow });
   }
   /** A run on a slow connection starts with the spruce made in code. Once the Blender one is in, it takes its place (#184): the far cards stay, and their picture is taken again. */
   private lateSpruce() {
@@ -262,8 +274,8 @@ export class Plants {
     const { w, h, tiles, seed } = this.g.world, R = this.land.relief, r = rand(77), lie = new Noise(seed ^ 0x51), far = (k: string) => this.kinds.get(k)!.far!.mesh, pic = (k: string) => (far(k).material as THREE.MeshLambertMaterial).map;
     // A broken top: the picture cut off aslant.
     const broken = far('spruce1').geometry.clone(), uv = broken.attributes.uv, at = broken.attributes.position; for (let i = 3; i < 6; i++) { const k = 0.62 + 0.04 * i, x = (1.1 - 0.88 * k) / 0.22; uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * x, k); at.setXY(i, at.getX(i) * x, at.getY(i) * k); }
-    const o = { alphaTest: 0.2, side: THREE.DoubleSide, alphaToCoverage: true }, wood = (k: string) => patch(new THREE.MeshLambertMaterial({ map: pic(k), ...o }), { key: 'beyond', soft: true, vpars: 'uniform vec3 uEye;', vmain: BOARD, color: SHADED });
-    const low = patch(new THREE.MeshLambertMaterial({ map: pic('bush_autumn'), ...o }), { key: 'thicket', soft: true, vpars: 'uniform vec3 uEye;', vmain: BOARD + ' transformed *= smoothstep(44.0, 66.0, distance(spot, uEye.xz));' });
+    const o = { alphaTest: 0.2, side: THREE.DoubleSide, alphaToCoverage: true }, wood = (k: string) => patch(new THREE.MeshLambertMaterial({ map: pic(k), ...o }), distant('beyond', k));
+    const low = patch(new THREE.MeshLambertMaterial({ map: pic('bush_autumn'), ...o }), distant('thicket', 'bush', { vmain: BOARD + ' transformed *= smoothstep(44.0, 66.0, distance(spot, uEye.xz));' }));
     this.beyond = ([[far('spruce0').geometry, wood('spruce0'), 1500], [far('spruce1').geometry, wood('spruce1'), 1300], [broken, wood('spruce1'), 150], [far('birch_full').geometry, wood('birch_full'), 620], [far('snag').geometry, wood('snag'), 130], [far('bush_autumn').geometry, low, 1900]] as [THREE.BufferGeometry, THREE.Material, number][]).map(([g, m, n]) => this.inst(g, m, n, false, 6));
     const count = this.beyond.map(() => 0), by = new Map<number, Parameters<typeof stand>[3]>();
     const grow = (k: number, x: number, y: number, up: number, wide: number, high: number, v: number, warm: number) => {
@@ -356,7 +368,7 @@ export class Plants {
     if (low) k.low = low.map(([b, m, shadow = true]) => this.inst(b.geo(this.mats[m]), this.mats[m], max, shadow));
     if (far) {
       const rt = new THREE.WebGLRenderTarget(...far.px ?? [192, 384] as [number, number], { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: 4 });
-      k.far = { mesh: this.inst(board(far), patch(new THREE.MeshLambertMaterial({ map: rt.texture, alphaTest: 0.2, side: THREE.DoubleSide, alphaToCoverage: true }), { key: 'far', soft: true, cut: true, vpars: 'uniform vec3 uEye;', vmain: BOARD, color: SHADED }), far.max, false, 2), ...far, rt };
+      k.far = { mesh: this.inst(board(far), patch(new THREE.MeshLambertMaterial({ map: rt.texture, alphaTest: 0.2, side: THREE.DoubleSide, alphaToCoverage: true }), distant('far', name, { cut: true })), far.max, false, 2), ...far, rt };
     }
     this.kinds.set(name, k);
   }
@@ -864,11 +876,11 @@ const BOUGH_SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
 }`;
 /** The same for the Blender boughs, on whose every twig snow was laid (`uLoad`: how light it is, and how deep): it builds up from the thickest places out, the more the more level a bough is, on the side that's up, and hangs over the needles' edges a little. */
 const NEEDLE_SNOW = `if (uSheen > 0.5) {
-  // Close by, its picture is too coarse for single needles: split each tuft along the two ways they grow, and ragged at the edge.
-  float d = distance(vWP, uEye);
-  if (d < 9.0) {
-    vec2 q = vMapUv * mat2(0.7071, -0.7071, 0.7071, 0.7071); float side = step(0.5, vnoise(vMapUv * 60.0)), s = vnoise(mix(q, q.yx, side) * vec2(620.0, 90.0)), near = 1.0 - smoothstep(0.9, 1.9, 620.0 * length(fwidth(q))); // gone before it's finer than a pixel, or it would shimmer
-    diffuseColor.a -= near * 0.75 * smoothstep(0.52, 0.30, s) * smoothstep(1.02, 0.55, diffuseColor.a); diffuseColor.rgb *= 1.0 + near * (s - 0.5) * 1.1;
+  // Right in front of you the picture is too coarse for single needles: split its tufts along the two ways they grow, and ragged at the edge.
+  vec2 q = vMapUv * mat2(0.7071, -0.7071, 0.7071, 0.7071); float near = 1.0 - smoothstep(0.35, 0.8, 620.0 * length(fwidth(q)));
+  if (near > 0.0) {
+    float side = step(0.5, vnoise(vMapUv * 60.0)), s = vnoise(mix(q, q.yx, side) * vec2(620.0, 90.0));
+    diffuseColor.a -= near * 0.6 * smoothstep(0.52, 0.30, s) * smoothstep(1.02, 0.55, diffuseColor.a); diffuseColor.rgb *= 1.0 + near * (s - 0.5) * 0.8;
   }
 }
 if (uSnow > 0.25 || uRime > 0.0) {
