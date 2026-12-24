@@ -1059,6 +1059,7 @@ export default class World3D implements World {
     const near = this.sky.near, hot = this.fires[0];
     near.lampAt.value.copy(this.lamp.position); near.lampTo.value.copy(this.lamp.target.position).sub(this.lamp.position).normalize(); near.lampK.value = on;
     near.fire.value.set(hot.position.x, hot.position.y, hot.position.z, Math.min(1, hot.intensity / 30) * dark);
+    const far = Math.hypot(hot.position.x - this.me.x, hot.position.z - this.me.z); U.bounce.value.copy(hot.color).multiplyScalar(Math.min(0.5, hot.intensity * dark * mix(0.10, 0.16, U.snow.value) / (far * far + 4)));
     // A light that's out still costs every pixel its sums: with none lit, leave them all out.
     const lit = this.lamps().some((l) => l.intensity > 0);
     for (const l of this.lamps()) l.visible = lit;

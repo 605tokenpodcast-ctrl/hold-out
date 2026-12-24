@@ -32,6 +32,8 @@ export const U = {
   air: { value: new THREE.Vector3(1, 1, 1) },
   /** Light from the open sky, for the edges of figures. */
   sky: { value: new THREE.Color(0, 0, 0) },
+  /** Firelight thrown back by the ground round you, on people and animals: it's what keeps a back turned to the fire from going black. */
+  bounce: { value: new THREE.Color(0, 0, 0) },
   /** The most the haze ever hides, 0..1; and how thick the mist lies at the lake's level, per metre. */
   haze: { value: 1 },
   mist: { value: 0 },
@@ -123,7 +125,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
     p = { ...p, uniforms: { ...p.uniforms, uPlain: p.plain }, vpars: ['attribute vec3 aTone; varying vec3 vTone;', p.vpars].join(' '), vmain: ['vTone = aTone;', p.vmain].join(' '), pars: ['uniform float uPlain; varying vec3 vTone;', p.pars].join(' ') };
   }
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine }, p.uniforms);
+    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine }, p.uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform vec3 uMe;' + (p.near ? ' uniform vec3 uEye;' : '') + (p.vpars ?? ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -153,7 +155,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform float uCut, uSoft; uniform vec3 uSunD, uSunC, uGlow, uSkyC, uAir; uniform float uGlowK, uHaze, uMist, uRained, uSheen; float gGloss = 0.0, gGrain = 0.0, gMetal = 0.0;
+        varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform float uCut, uSoft; uniform vec3 uSunD, uSunC, uGlow, uSkyC, uBounce, uAir; uniform float uGlowK, uHaze, uMist, uRained, uSheen; float gGloss = 0.0, gGrain = 0.0, gMetal = 0.0;
         float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
         float dither(vec2 p) { return fract(52.9829189 * fract(dot(floor(p), vec2(0.06711056, 0.00583715)))); }
@@ -222,7 +224,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         #endif
         outgoingLight += diffuseColor.rgb * uSunC * pow(max(dot(normalize(vWP - uEye), uSunD), 0.0), 3.0) * ${p.through.toFixed(3)} * reach;
       }` : '',
-      p.rim ? `{ float e = 1.0 - abs(dot(normalize(vWN), normalize(uEye - vWP))); outgoingLight += uSkyC * (0.15 + diffuseColor.rgb) * e * e * e * ${(p.rim * 0.45).toFixed(3)}; }` : '',
+      p.rim ? `{ float e = 1.0 - abs(dot(normalize(vWN), normalize(uEye - vWP))); outgoingLight += uBounce * diffuseColor.rgb + uSkyC * (0.15 + diffuseColor.rgb) * e * e * e * ${(p.rim * 0.45).toFixed(3)}; }` : '',
     ].join('');
     if (lit) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `${lit}\n#include <opaque_fragment>`);
     // The haze is lit where you look toward a low sun.
