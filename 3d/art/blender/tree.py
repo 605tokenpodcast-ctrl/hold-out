@@ -5,7 +5,7 @@ A = np.array; R = np.random.default_rng(5)
 def rgb(h): return (A([int(h[i:i + 2], 16) for i in (1, 3, 5)]) / 255.0) ** 2.2
 
 # ---- 1. A real bough: every needle a blade of its own. Lies in x-y, stem from (0,0) up +y, z toward the viewer.
-def bough(seed, L, spread, dense=1.0, hang=0.0):
+def bough(seed, L, spread, dense=1.0, hang=0.0, bones=False):
     r = np.random.default_rng(seed); segs = []                                     # (a, b, radius, age)
     def twig(a, d, l, rad, depth, curl):
         n = max(2, int(l / 0.03)); p = a.copy(); pts = [p.copy()]; d = d / np.linalg.norm(d)
@@ -21,6 +21,7 @@ def bough(seed, L, spread, dense=1.0, hang=0.0):
         q, _ = twig(pts[i], d, ln, 0.003, 1, 0.35); m = len(q); e = s
         for u in np.arange(0.16, 0.97, max(0.05, 0.034 / max(ln, 0.05))):
             e = -e; c = q[min(m - 1, int(u * m))]; l2 = (0.05 + 0.3 * ln * (1 - u) ** 0.8) * r.uniform(0.6, 1.15); a2 = np.arctan2(d[0], d[1]) + e * np.radians(r.uniform(34, 58)); twig(c, A([np.sin(a2), np.cos(a2), r.normal(-0.15, 0.25)]), l2, 0.0018, 2, 0.2)
+    if bones: return segs
     V, F, C = [], [], []; at = 0
     a, bb, rad, age = (A(q) for q in zip(*segs)); ln = np.linalg.norm(bb - a, axis=1); u = (bb - a) / ln[:, None]
     side = np.cross(u, [0, 0, 1.0]); side /= np.linalg.norm(side, axis=1)[:, None]; up = np.cross(side, u)

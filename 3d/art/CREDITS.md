@@ -7,8 +7,6 @@ required. Taken December 2026 at 1k size (the grass at 2k).
 
 | In the game (`src/art/`) | Made from | By |
 | --- | --- | --- |
-| `litter.webp` forest floor | [forest_leaves_04](https://polyhaven.com/a/forest_leaves_04) | `bake.py` |
-| `turf.webp` meadow | [sparse_grass](https://polyhaven.com/a/sparse_grass) | `bake.py` |
 | `stone.webp` bedrock and stones | [mossy_rock](https://polyhaven.com/a/mossy_rock) | `bake.py` |
 | `gravel.webp` shore | [ganges_river_pebbles](https://polyhaven.com/a/ganges_river_pebbles) | `bake.py` |
 | `bark.webp` spruce trunks | [pine_bark](https://polyhaven.com/a/pine_bark) | `bake.py` |
@@ -24,6 +22,8 @@ required. Taken December 2026 at 1k size (the grass at 2k).
 | `scans.bin`, `scans.webp` fallen logs and stumps | [dead_tree_trunk](https://polyhaven.com/a/dead_tree_trunk), [dead_tree_trunk_02](https://polyhaven.com/a/dead_tree_trunk_02), [tree_stump_01](https://polyhaven.com/a/tree_stump_01), [tree_stump_02](https://polyhaven.com/a/tree_stump_02) | `scans.mjs`, `bake.py` |
 | `scans.bin`, `scans.webp` dead branches and bark | [dry_branches_medium_01](https://polyhaven.com/a/dry_branches_medium_01), [bark_debris_01](https://polyhaven.com/a/bark_debris_01) | `scans.mjs`, `bake.py` |
 | `scans.bin`, `scans.webp` pot, bowl, first aid tin | [pot_enamel_01](https://polyhaven.com/a/pot_enamel_01), [wooden_bowl_01](https://polyhaven.com/a/wooden_bowl_01), [medical_box](https://polyhaven.com/a/medical_box) | `scans.mjs`, `bake.py` |
+
+The forest floor, moss and meadow (`litter.webp`, `moss.webp`, `turf.webp`) are our own, laid piece by piece by `blender/floor.py` and finished by `bake.py`.
 
 ## Walking and running
 

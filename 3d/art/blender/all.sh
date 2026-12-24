@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")"; export WORK="${WORK:-/tmp/hold-out-models}"
 python tree.py; python tree2.py; python snowbough.py
-python flora.py; python flora2.py; python wild.py
+python flora.py; python flora2.py; python wild.py; python floor.py; ln -sfn tex "$WORK/floor"; python ../bake.py "$WORK" litter moss turf
 python moose1.py; python moose2.py
 for a in bear deer wolf fox hare otter; do python beast1.py $a; python beast2.py $a; done
 python lay.py; for a in moosecut moosebare deercut deerbare; do python beast1.py $a; python beast2.py $a; done
