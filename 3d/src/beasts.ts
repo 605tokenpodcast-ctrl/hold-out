@@ -47,7 +47,7 @@ export function unpack(b: Uint8Array): Shape[] {
 
 /** Fetches the bodies (once they're in, never again), and the models of those you may meet at any time; the rest come when they're asked for. */
 export function loadBeasts(): Promise<void> {
-  return coming ??= Promise.all([packed(file), ...(['deer', 'moose', 'grouse', 'jay'] as const).map(loadModel)]).then(([b]) => { for (const s of unpack(b)) shapes.set(s.head.name, s); }).catch(() => { coming = null; }); // the next sighting tries again
+  return coming ??= Promise.all([packed(file), ...(['deer', 'moose', 'grouse', 'jay'] as const).map(loadModel)]).then(([b]) => { for (const s of unpack(b)) shapes.set(s.head.name, s); }).catch(() => { setTimeout(() => { coming = null; }, 15000); }); // tried again after a while: they're asked for with every frame
 }
 /** Whether the animals can be drawn: any of them, or one kind as well as it can be (`as`: what's left of it). Asking sends for what isn't there. */
 export function beastsReady(kind?: Beast, as?: Left | null): boolean {
