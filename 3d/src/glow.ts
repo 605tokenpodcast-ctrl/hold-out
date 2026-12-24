@@ -42,7 +42,7 @@ export class Glow {
     r.getDrawingBufferSize(this.size);
     const w = this.size.x, h = this.size.y, S = this.small;
     if (!this.seen || this.seen.image.width !== w || this.seen.image.height !== h) {
-      this.seen?.dispose(); this.seen = new THREE.FramebufferTexture(w, h); this.seen.minFilter = this.seen.magFilter = THREE.LinearFilter;
+      this.seen?.dispose(); this.seen = new THREE.FramebufferTexture(w, h); this.seen.format = THREE.RGBFormat; this.seen.internalFormat = 'RGB8'; this.seen.minFilter = this.seen.magFilter = THREE.LinearFilter;
       S.forEach((t, i) => t.setSize(Math.max(2, Math.round(w / (i < 2 ? 4 : 16))), Math.max(2, Math.round(h / (i < 2 ? 4 : 16)))));
     }
     r.copyFramebufferToTexture(this.seen);

@@ -33,7 +33,9 @@ class Game {
     this.canvas = document.createElement('canvas');
     this.canvas.id = 'view3d';
     document.getElementById(cfg.parent)!.appendChild(this.canvas);
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
+    // Nothing of the page behind may show through: leaves write how much of a pixel they cover, and three.js always asks for a see-through canvas, which left dark specks on every tree.
+    const context = this.canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, ...(context && { context }), antialias: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     const gl = this.renderer.getContext(); U.soft.value = gl.getParameter(gl.SAMPLES) >= 4 ? 1 : 0;
     this.gl = gl as WebGL2RenderingContext;

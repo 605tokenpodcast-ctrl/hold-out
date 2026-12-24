@@ -36,8 +36,8 @@ export class Falling {
     const look = { transparent: true, depthWrite: false, toneMapped: false, uniforms: this.u };
     // A card from `a` to `b` (view space), `hw` half as wide, never thinner than a pixel but fainter instead.
     const card = `uniform float px; varying vec2 q; varying float alpha;
-      vec4 card(vec3 a, vec3 b, float hw) {
-        float z = -a.z, thin = 0.7 * z / px; alpha *= min(1.0, hw / thin); hw = max(hw, thin);
+      vec4 card(vec3 a, vec3 b, float hw, float lines) {
+        float z = -a.z, thin = 0.7 * lines * z / px; alpha *= min(1.0, hw / thin); hw = max(hw, thin);
         vec2 d = (b - a).xy; float l = length(d); vec2 way = l > 1e-5 ? d / l : vec2(1.0, 0.0);
         q = position.xy; vec3 m = (a + b) * 0.5;
         m.xy += way * position.x * (l * 0.5 + hw) + vec2(-way.y, way.x) * position.y * hw;
@@ -47,10 +47,10 @@ export class Falling {
     this.air = new THREE.Mesh(cards(COUNT[0]), new THREE.ShaderMaterial({
       ...look,
       vertexShader: `attribute vec4 at; uniform float uTime, snow, rain, lampK; uniform vec3 eye, col, snowAt, rainAt, snowV, rainV, lampAt, lampTo; uniform vec4 fire;
-        varying float stretch, wet; varying vec3 c; ${card}
+        varying float stretch, wet, many, kind; varying vec3 c; ${card}
         void main() {
           float s = at.w, pick = fract(s * 7.31), other = fract(s * 31.7); wet = other * (snow + rain) < rain ? 1.0 : 0.0; alpha = 1.0;
-          gl_Position = vec4(2.0, 2.0, 2.0, 1.0); stretch = 0.0; q = vec2(0.0); c = col;
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0); stretch = 0.0; q = vec2(0.0); c = col; many = kind = 0.0;
           if (pick >= max(snow, rain)) return;
           float box = s < 0.42 ? ${NEAR}.0 : ${FAR}.0, k = 0.7 + 0.1 * floor(fract(s * 91.7) * 7.0);
           vec3 p = at.xyz * ${FAR}.0 + (wet > 0.5 ? rainAt : snowAt) * k;
@@ -59,17 +59,26 @@ export class Falling {
           vec3 v = (viewMatrix * vec4(p, 1.0)).xyz; float z = -v.z;
           if (z < 0.35) return;
           alpha = smoothstep(0.35, 1.3, z) * smoothstep(box * 0.5, box * 0.36, length(v));
-          vec3 b = (viewMatrix * vec4(p - (wet > 0.5 ? rainV * 0.030 : snowV * (0.003 + 0.0009 * length(snowV))) * k, 1.0)).xyz;
+          vec3 b = (viewMatrix * vec4(p - (wet > 0.5 ? rainV * 0.021 : snowV * (0.003 + 0.0009 * length(snowV))) * k, 1.0)).xyz;
           // Some flakes lit, some against the light: pale ones show on the trees, grey ones on the white.
-          c = col * (wet > 0.5 ? 1.0 : mix(0.80, 1.06, fract(s * 53.0)));
+          c = col * (wet > 0.5 ? 0.9 : mix(0.80, 1.06, fract(s * 53.0)));
           vec3 l = p - lampAt; float d = length(l);
           c += vec3(0.85, 0.92, 1.0) * lampK * smoothstep(0.80, 0.95, dot(l / d, lampTo)) / (1.0 + d * d * 0.07);
           vec3 f = p - fire.xyz; c += vec3(1.0, 0.55, 0.22) * fire.w / (1.0 + dot(f, f) * 0.35);
-          alpha *= wet > 0.5 ? 0.42 : 0.9;
-          gl_Position = card(v, b, wet > 0.5 ? 0.0032 : 0.0065 + 0.0135 * other * other);
+          alpha *= wet > 0.5 ? 0.34 : 0.9;
+          // Past an arm's length a card is several drops side by side, or it would take ten times the cards to look like more than a sprinkle.
+          many = wet > 0.5 && z > 3.0 ? 1.0 : 0.0; kind = fract(s * 211.7);
+          gl_Position = card(v, b, wet > 0.5 ? 0.0019 * (1.0 + 11.0 * many) : 0.0065 + 0.0135 * other * other, 1.0 + 11.0 * many);
         }`,
-      fragmentShader: `varying vec2 q; varying float alpha, stretch, wet; varying vec3 c;
+      fragmentShader: `varying vec2 q; varying float alpha, stretch, wet, many, kind; varying vec3 c;
         void main() {
+          if (wet > 0.5) {
+            float along = abs(q.x) / (stretch + 1.0), y = q.y * mix(1.0, 12.0, step(0.5, many)), t = q.x / (stretch + 1.0), a = 0.0;
+            if (many < 0.5) a = smoothstep(1.0, 0.25, abs(y)) * smoothstep(1.0, 0.5, along);
+            else for (int i = 0; i < 4; i++) { float k = fract(kind * 7.3 + float(i) * 0.618), l = (fract(k * 13.7) - 0.5) * 1.1; a += smoothstep(1.0, 0.2, abs(y - (k - 0.5) * 22.0)) * smoothstep(0.45, 0.2, abs(t - l)); }
+            a *= alpha; if (a < 0.004) discard;
+            gl_FragColor = vec4(c, a); return;
+          }
           vec2 p = vec2(max(abs(q.x) - stretch, 0.0) * sign(q.x), q.y);
           if (wet < 0.5) p += 0.24 * sin(p.yx * 4.6 + alpha * 40.0); // no two clumps the same shape
           float a = alpha * smoothstep(1.0, 0.25, length(p)) * (1.0 - 0.75 * min(1.0, stretch * 0.4) * smoothstep(0.0, stretch + 1.0, abs(q.x))) / (1.0 + stretch * (wet > 0.5 ? 0.0 : 0.14));
@@ -90,7 +99,7 @@ export class Falling {
           vec3 v = (viewMatrix * vec4(p, 1.0)).xyz; float z = -v.z;
           if (z < 0.6) return;
           alpha = sin(life * 3.14159) * smoothstep(0.6, 2.2, z) * smoothstep(${DBOX / 2}.0, 4.0, distance(g, me.xz)) * 0.34;
-          gl_Position = card(v, (viewMatrix * vec4(p + vec3((0.7 + 1.3 * at.y) * flow, 0.05 * sin(s * 50.0), 0.22 * sin(s * 17.0 + g.x)), 1.0)).xyz, 0.018 + 0.05 * at.y);
+          gl_Position = card(v, (viewMatrix * vec4(p + vec3((0.7 + 1.3 * at.y) * flow, 0.05 * sin(s * 50.0), 0.22 * sin(s * 17.0 + g.x)), 1.0)).xyz, 0.018 + 0.05 * at.y, 1.0);
         }`,
       fragmentShader: `uniform vec3 col; varying vec2 q; varying float alpha, stretch;
         void main() { float e = 1.0 - abs(q.x) / (stretch + 1.0), w = 1.0 - q.y * q.y; gl_FragColor = vec4(col, alpha * w * smoothstep(0.0, 0.5, e)); }`,
