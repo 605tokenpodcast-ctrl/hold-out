@@ -10,6 +10,7 @@ game's own files; run it from anywhere.
 | `snowbough.py` | snow settled on those same boughs, twig by twig: how light it is and how deep, so it can build up in the game |
 | `flora.py` | the birch's sprays in leaf, thin and bare, bracken, grass, sedge, bushes, bulrushes, lingonberry, fireweed, moss and fallen leaves, modelled leaf by leaf and photographed for cards, sixteen to a picture |
 | `flora2.py` | what stands on that picture: the birch's trunk, limbs and sprays, the undergrowth, and a young spruce on the spruce's needles |
+| `floor.py` | the ground from straight above, as squares that join edge to edge: needles, twigs and cones, a carpet of feather moss, and grass lying down. Then `../bake.py <folder with tex linked as floor> litter moss turf` |
 | `wild_forms.py`, `wild.py` | loose stones, a moss cushion, mushrooms, a dead tree and a felled one's stump, sculpted and baked on to one picture |
 | `moose_form.py`, `moose1.py` | the moose's solids and a dense sculpt of them, painted |
 | `moose2.py` | the light moose: cut down, unwrapped, the sculpt baked on to it, hung on the game's joints, and its coat laid in locks |

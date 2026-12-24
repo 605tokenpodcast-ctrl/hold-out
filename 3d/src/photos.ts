@@ -14,6 +14,7 @@ import gravel from './art/gravel.webp';
 import ice from './art/ice.webp';
 import leaves from './art/leaves.webp';
 import litter from './art/litter.webp';
+import moss from './art/moss.webp';
 import range from './art/range.webp';
 import scans from './art/scans.webp';
 import sky_broken from './art/sky_broken.webp';
@@ -31,12 +32,14 @@ import turf from './art/turf.webp';
 
 import { loadAir } from './air';
 import { loadFigure } from './figure';
-import { loadModel } from './models';
+import { loadModel, model } from './models';
 import { loadScans } from './scans';
 import { loadStars } from './night';
 
-const FILES = { bark, birch, bough, eaves, fabric, fern, flame, grass, gravel, ice, leaves, litter, range, scans, sky_broken, sky_grey, sky_heaps, sky_puffs, sky_wisps, snow, stone, thatch, thatch_n, timber, timber_n, turf };
-export type Photo = keyof typeof FILES;
+const FILES = { bark, birch, bough, eaves, fabric, flame, gravel, ice, litter, moss, range, scans, sky_broken, sky_grey, sky_heaps, sky_puffs, sky_wisps, snow, stone, thatch, thatch_n, timber, timber_n, turf };
+/** Only for the plants drawn in code, when the Blender ones can't be had. */
+const SPARE = { fern, grass, leaves };
+export type Photo = keyof typeof FILES | keyof typeof SPARE;
 
 const got = new Map<Photo, HTMLImageElement>();
 /** How long a slow connection may hold up the start of a run, ms. */
@@ -46,7 +49,7 @@ let all: Promise<void> | null = null, done = false;
 async function fetchOne(name: Photo) {
   for (let tries = 0; tries < 2; tries++) {
     const im = new Image();
-    im.src = FILES[name];
+    im.src = { ...FILES, ...SPARE }[name];
     try { await im.decode(); got.set(name, im); return; } catch { /* once more, then paint it */ }
   }
 }
@@ -54,7 +57,7 @@ async function fetchOne(name: Photo) {
 /** Starts fetching (once); settles when every picture and shape is in, has failed, or has taken too long. Never rejects. */
 export function loadPhotos(): Promise<void> {
   return all ??= Promise.race([
-    Promise.all([loadFigure(), loadModel('survivor'), loadModel('spruce'), loadModel('flora'), loadModel('wild'), loadModel('rides'), loadModel('tools'), ...(Object.keys(FILES) as Photo[]).map(fetchOne), loadScans(), loadStars(), loadAir()]).then(() => undefined),
+    Promise.all([loadFigure(), loadModel('survivor'), loadModel('spruce'), Promise.all([loadModel('flora'), loadModel('wild')]).then(() => model('flora') && model('wild') ? undefined : Promise.all((Object.keys(SPARE) as Photo[]).map(fetchOne))), loadModel('rides'), loadModel('tools'), ...(Object.keys(FILES) as Photo[]).map(fetchOne), loadScans(), loadStars(), loadAir()]).then(() => undefined),
     new Promise<void>((r) => { setTimeout(r, PATIENCE); }),
   ]).then(() => { done = true; });
 }
