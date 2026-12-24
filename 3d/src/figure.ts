@@ -202,10 +202,10 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }) {
     pars: 'varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave; uniform float uFrostK, uWet, uMitt; uniform sampler2D uWeave; float weaveH = 0.0, gDirt = 0.0;',
     color: `if (vDye.r >= 0.0) diffuseColor.rgb = min(vec3(0.9), mix(dot(diffuseColor.rgb, vec3(0.3333)) * vDye.rgb, diffuseColor.rgb, ${medic ? '0.0' : OWN.toFixed(2)}));
       if (uSheen > 0.5) {
-        float far = distance(vWP, uEye), any = min(1.0, dot(vWeave, vec4(1.6)));
-        // Threads, stitches and grain, laid on it from three sides as it was made.
-        vec3 w = pow(abs(normalize(vON)), vec3(4.0)); w /= w.x + w.y + w.z;
-        weaveH = dot(vWeave, (texture2D(uWeave, vOP.zy * 6.0) - 0.5) * w.x + (texture2D(uWeave, vOP.xz * 6.0) - 0.5) * w.y + (texture2D(uWeave, vOP.xy * 6.0) - 0.5) * w.z);
+        float any = min(1.0, dot(vWeave, vec4(1.6)));
+        // Threads, stitches and grain, laid on it from the side it most faces, as it was made.
+        vec3 w = abs(vON);
+        weaveH = dot(vWeave, texture2D(uWeave, 6.0 * (w.x > max(w.y, w.z) ? vOP.zy : w.y > w.z ? vOP.xz : vOP.xy)) - 0.5);
         // Uneven with wear and weather: blotches, and paler where the sun and the straps get at it.
         float blot = vnoise(vOP.xy * vec2(17.0, 12.0) + vOP.z * 13.0) * 0.6 + vnoise(vOP.yx * 41.0 + vOP.z * 37.0) * 0.4, top = smoothstep(0.35, 0.95, normalize(vON).y) * vWeave.x;
         diffuseColor.rgb *= 1.0 + weaveH * 0.8 + (blot - 0.5) * 0.42 * any;
@@ -286,6 +286,15 @@ const madeHair = (w: Wear, map: THREE.Texture, dark: number, frost: number, tint
       ${FROSTED('uTakes')} }`, light: '0.3 * max(ndl, 0.0) + 0.7 * smoothstep(-0.35, 1.0, ndl)', glow: strands(gleam),
 });
 
+/** A medic's hard hat, knocked about and dusty; goggles with the sky in them; tape and crosses of a coarse weave, gone a little grey. */
+const madeKit = () => patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
+  key: 'made-kit', rim: 0.4, shine: { gloss: 'vOP.y < 1.58 ? 0.0 : glass > 0.5 ? 0.95 : 0.42 - 0.3 * scuffed' }, vpars: 'varying vec3 vOP;', vmain: `vOP = position; ${JOINTED}`, pars: 'varying vec3 vOP; float glass = 0.0, scuffed = 0.0;',
+  color: `{ float l = dot(diffuseColor.rgb, vec3(0.3333)); glass = step(l, 0.06) * step(1.6, vOP.y) * step(vOP.z, -0.06);
+      if (glass > 0.5) diffuseColor.rgb = vec3(0.012, 0.011, 0.01);
+      else if (vOP.y > 1.58) { float fine = vnoise(vec2(vOP.x + vOP.z, vOP.y) * vec2(150.0, 120.0)), wide = vnoise(vOP.xz * 21.0 + vOP.y * 17.0); scuffed = smoothstep(0.55, 0.8, wide * 0.6 + fine * 0.5); diffuseColor.rgb *= mix(vec3(0.8), vec3(0.52, 0.49, 0.45), scuffed * 0.45) * (0.9 + 0.2 * wide); }
+      else { float thread = sin(vOP.x * 2600.0) * sin((vOP.y + vOP.z) * 2600.0) * (1.0 - smoothstep(1.0, 3.0, distance(vWP, uEye))); diffuseColor.rgb *= vec3(0.72, 0.72, 0.69) * (0.86 + 0.1 * thread + 0.28 * vnoise(vOP.xy * 60.0 + vOP.z * 40.0)); } }`,
+});
+
 /** Changes a body into the one built in Blender once that's in; till then (or without it) the sculpted one, as detailed as the pace allows. */
 export function wearBody(b: Body, kind: 'you' | 'medic') {
   const s = built('survivor');
@@ -294,7 +303,7 @@ export function wearBody(b: Body, kind: 'you' | 'medic') {
   if (s.bones[0] !== BONES[0].name || s.bones.some((n, i) => n !== BONES[i].name)) seat(s, BONES.map((q) => q.name));
   const medic = kind === 'medic', detail = () => DETAIL.least, plain = { value: 0 }, own = (m: THREE.Material) => { b.mats.push(m); return m; };
   const more = (g: THREE.BufferGeometry, m: THREE.Material, shade: boolean) => { const o = ranged(new THREE.SkinnedMesh(g, own(m)), detail); o.bind(b.mesh.skeleton, b.mesh.bindMatrix); o.castShadow = shade; o.receiveShadow = true; o.frustumCulled = false; b.mesh.add(o); b.more.push(o); };
-  if (medic && sculpted) more(kitShape(), b.mat, true); else b.mat.dispose();
+  b.mat.dispose(); if (medic && sculpted) more(kitShape(), madeKit(), true);
   b.mesh.geometry = madeShape(kind, 'cloth'); b.mesh.material = own(madeCloth(b.wear, medic, plain)); ranged(b.mesh, detail, 9, plain); b.mesh.updateMorphTargets();
   more(madeShape(kind, 'face'), medic ? madeShaved(plain) : madeNeeds(b.skin, plain), true); more(madeShape(kind, 'eyes'), madeEyes(b.skin), false);
   // A medic is shaven, and goggles hide the brows.
