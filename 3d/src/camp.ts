@@ -85,7 +85,7 @@ export class CampMats {
     this.void = new THREE.MeshBasicMaterial({ vertexColors: true });
     this.bough = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.bough, alphaTest: 0.42, side: THREE.DoubleSide }), { key: 'c-bough', snow: true, cut: true });
     // Boughs laid close on a roof, row over row: one skin with a picture that tiles, and a ragged strip of tips for its edges (../art/blender/thatch.py). Snow sits on what's uppermost first; none on the side seen from within.
-    const lodge = `if (gl_FrontFacing && uSnow > 0.2) { float up = normalize(vWN).y, l = dot(diffuseColor.rgb, vec3(3.0)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.97), smoothstep(0.0, 0.3, uSnow * (0.5 + up * 0.6) - 0.62 + min(l, 1.0) * 0.45 + (vnoise(vWP.xz * 2.6 + vWP.y * 2.0) - 0.5) * 0.5)); }`;
+    const lodge = `if (gl_FrontFacing && uSnow > 0.2) { float up = normalize(vWN).y, l = dot(diffuseColor.rgb, vec3(3.0)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.97) * (0.72 + 0.4 * min(l * 1.6, 1.0)), 0.96 * smoothstep(0.0, 0.42, uSnow * (0.42 + up * 0.5) - 0.7 + min(l * 1.3, 1.0) * 0.55 + (vnoise(vWP.xz * 2.6 + vWP.y * 2.0) - 0.5) * 0.45 + (vnoise(vWP.xz * 11.0 + vWP.y * 9.0) - 0.5) * 0.3)); }`;
     this.thatch = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.thatch, normalMap: tex.thatchN, side: THREE.DoubleSide }), { key: 'c-thatch', cut: true, color: lodge, shine: { wet: 0.5 } });
     this.eaves = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.eaves, alphaTest: 0.45, side: THREE.DoubleSide }), { key: 'c-eaves', cut: true, color: lodge });
     this.plain = lam({}, 'c-plain');
@@ -348,7 +348,7 @@ export class Camp {
   animate(dt: number, dark: number, puffs: Puffs, sparks: Puffs) {
     for (const k of this.kills) k.fur();
     const g = this.g, s = g.s, w = g.climate.weather, grey = 0.86 - dark * 0.62;
-    const smoke = (x: number, y: number, z: number, L: { smokeEnd: number; smokeA: number }, tall: number) => { if (this.steam < 1 && Math.random() < 0.4) return; puffs.add(x + (Math.random() - 0.5) * 0.15, y, z + (Math.random() - 0.5) * 0.15, (Math.random() - 0.5) * 0.12, 0.75 + Math.random() * 0.45, (Math.random() - 0.5) * 0.12, 5 + tall * 5, 0.3, 1.2 + L.smokeEnd * 3.2, L.smokeA * 1.9 / (0.4 + 0.6 * this.steam), [grey * 0.94, grey * 0.96, grey], 0, PUFF.smoke); };
+    const smoke = (x: number, y: number, z: number, L: { smokeEnd: number; smokeA: number }, tall: number) => { if (this.steam < 1 && Math.random() < 0.4) return; puffs.add(x + (Math.random() - 0.5) * 0.15, y, z + (Math.random() - 0.5) * 0.15, (Math.random() - 0.5) * 0.12, 0.75 + Math.random() * 0.45, (Math.random() - 0.5) * 0.12, 5 + tall * 5, 0.22, 0.9 + L.smokeEnd * 2.4, L.smokeA * 1.35 / (0.4 + 0.6 * this.steam), [grey * (0.9 + 0.3 * dark), grey * (0.95 + 0.05 * dark), grey * (1 - 0.1 * dark)], 0, PUFF.smoke); };
     for (const f of this.fires) {
       const L = fireLook(f.st.fuel, f.st.coals), burning = f.st.fuel > 0;
       if (burning) {
@@ -410,7 +410,7 @@ export function campfire(b: Build, M: CampMats, st: Structure) {
   const lie = (i: number): [V, V] => { const a = i * 2.2 + 0.4, l = 0.4; return [[Math.cos(a) * l, 0.05, Math.sin(a) * l], [Math.cos(a + 2.9) * l * 0.4, 0.13 + i * 0.045, Math.sin(a + 2.9) * l * 0.4]]; };
   if (G) {
     const big = burning ? 1 : 0.5 + coals * 0.14;
-    b.add(G.stone, gear('ring'), 0xffffff, trs([0, -0.005, 0], [0, st.id * 1.7, 0]));
+    b.add(burning ? G.ring : G.stone, gear('ring'), 0xffffff, trs([0, -0.005, 0], [0, st.id * 1.7, 0]));
     if (burning || coals) b.add(G.hot, gear('coals'), 0xffffff, trs([0, 0.025, 0], [0, st.id, 0], [big, 0.6 + 0.4 * big, big]));
     for (let i = 0; i < n; i++) {
       const [p, q] = lie(i); p[1] += 0.03; q[1] += 0.03;
@@ -532,7 +532,7 @@ function snowOn(b: Build, M: CampMats, o: V, u: V, v: V, up: V, depth: number, s
   for (let i = 0; i < p.count; i++) {
     const s = p.getX(i) + 0.5, t = 0.5 - p.getY(i), x = s * U, y = t * W, near = Math.min(x, U - x, W - y + 0.12, y + 0.4) - 0.09 - 0.1 * sway(x * 1.7, y * 1.7, seed), e = clamp(near / (0.12 + depth * 0.8));
     // Where it's gone, the patch dips under the boughs, so what shows is the snow's own ragged edge.
-    const h = e > 0 ? depth * Math.sqrt(e * (2 - e)) * (0.86 + 0.16 * sway(x, y, seed + 3) + 0.2 * t) : -0.07;
+    const h = e > 0 ? depth * Math.sqrt(e * (2 - e)) * (0.86 + 0.16 * sway(x, y, seed + 3) + 0.2 * t) + 0.035 * e * sway(x * 2.2, y * 1.6, seed + 6) : -0.07;
     p.setXYZ(i, o[0] + u[0] * s + v[0] * t + up[0] * h, o[1] + u[1] * s + v[1] * t + up[1] * h, o[2] + u[2] * s + v[2] * t + up[2] * h);
   }
   g.computeVertexNormals();
@@ -661,7 +661,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
         for (let i = 0; i < p.count; i++) {
           // Leaves and needles raked up into drifts, slumping out at the foot.
           const a = p.getX(i) + 0.5, t = 0.5 - p.getY(i), q = heap(a, t), foot = Math.abs(a - 0.5) * 2, n = sway(q[2] * 3.1, foot * 5 + a, seed) + 0.6 * sway(q[2] * 7.3, foot * 11 - a * 2, seed + 4), k = 1 + 0.045 * n + 0.13 * foot ** 6;
-          p.setXYZ(i, q[0] * k, q[1] * (1 + 0.03 * n), q[2] + 0.03 * n); c.set('#8d7048').lerp(new THREE.Color('#5f4a33'), clamp(0.5 + 0.5 * sway(q[2] * 4, a * 13, seed + 8))).multiplyScalar(0.9 + 0.14 * n); c.toArray(col, i * 3);
+          const X = q[0] * k, Z = q[2] + 0.03 * n, y = q[1] * (1 + 0.03 * n), low = clamp((foot - 0.86) / 0.14); p.setXYZ(i, X * (1 + 0.16 * low), y + (Math.min(y, ground(X, Z) - 0.12) - y) * low, Z); c.set('#77603f').lerp(new THREE.Color('#4d3d2b'), clamp(0.5 + 0.5 * sway(q[2] * 4, a * 13, seed + 8))).multiplyScalar(0.9 + 0.14 * n); c.toArray(col, i * 3);
         }
         g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); b.add(M.duff, g);
         // The way in, with a bed of boughs going back into the dark.
@@ -766,7 +766,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
   // Inside the doorway it falls away into the dark.
   b.tone((x, y, z) => (z < z0 - 0.14 && z > z1 + 0.14 && Math.abs(x) < w - 0.06 && y < 2.2 ? 0.3 * Math.exp((z - z0) * 0.9) : 0.6 + 0.4 * clamp(y / 0.4 + 0.1)));
   b.box(M.earth, [0, 0.03, z0 - 0.6], [w * 2 - 0.1, 0.06, 1.1], '#2a2016');
-  b.add(M.void, new THREE.PlaneGeometry(w * 2 - 0.1, 2.1), lit ? '#451b06' : '#080706', trs([0, 1.0, z0 - 1.05]));
+  if (lit) firelit(b, M, w * 2 - 0.1, 2.1, [0, 1.0, z0 - 1.05], 0.34, [0.75, -0.7], 1.5, 0.25); else b.add(M.void, new THREE.PlaneGeometry(w * 2 - 0.1, 2.1), '#080706', trs([0, 1.0, z0 - 1.05]));
   // A door of split boards standing ajar on leather hinges.
   b.at = trs([-door - 0.02, 0, z0 + 0.17], [0, 0.95 + Math.PI, 0]);
   for (let i = 0; i < 5; i++) b.plank(M.wood, [0.085 + i * 0.158, 0.92 + (r() - 0.5) * 0.04, 0], [0.15, 1.74 + r() * 0.05, 0.045], tint(), [0, 0, (r() - 0.5) * 0.01]);
@@ -776,7 +776,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
   b.at = null;
   // The window: a framed pane, a sill, and shutters folded back.
   const wx = 1.4, wy = 1.25, wz = z0 + 0.13;
-  b.box(lit ? M.ember : M.window, [wx, wy, wz], [0.62, 0.5, 0.03], lit ? '#ffb45c' : 0xffffff);
+  b.box(M.window, [wx, wy, wz], [0.62, 0.5, 0.03]); if (lit) firelit(b, M, 0.62, 0.5, [wx, wy, wz + 0.018], 0.62, [0.05, -0.12], 0.42, 0);
   b.plank(M.wood, [wx, wy, wz + 0.03], [0.045, 0.52, 0.035], '#a58f70').plank(M.wood, [wx, wy, wz + 0.03], [0.045, 0.64, 0.035], '#a58f70', [0, 0, 1.57]).plank(M.wood, [wx, 0.96, wz + 0.05], [0.09, 0.86, 0.17], '#b39c7a', [0, 0, 1.57]).plank(M.wood, [wx, 1.55, wz + 0.04], [0.1, 0.86, 0.1], '#a58f70', [0, 0, 1.57]);
   for (const s of [-1, 1]) { b.plank(M.wood, [wx + s * 0.35, wy, wz + 0.04], [0.08, 0.56, 0.08], '#a58f70'); if (wx + s * 0.6 < w - 0.1 || s < 0) for (let i = 0; i < 2; i++) b.plank(M.wood, [wx + s * (0.47 + i * 0.145), wy, wz + 0.05], [0.138, 0.56, 0.03], tint()); }
   // Roof poles side by side, boughs over them, and more poles to hold it all down.
@@ -800,6 +800,12 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
   if (!M.gear) for (let i = 9; i < 20; i++) { const y = i * 0.175 - 0.05; for (const [x, z] of [[-0.21, -0.17], [0.21, -0.17], [0.21, 0.17], [-0.21, 0.17]]) stone(b, M.rock, i + (x > 0 ? 1 : 0) + (z > 0 ? 2 : 0), [cx + x + (r() - 0.5) * 0.06, y, cz + z + (r() - 0.5) * 0.05], [0.44 + r() * 0.08, 0.25, 0.4], ['#6a665f', '#7c766d', '#5a564f', '#77695a'][Math.floor(r() * 4)], [0, r() * 6, 0]); }
   tarpOver(b, M, L, done, out * 0.95, wall + rise + 0.42, wall + 0.4, z0 + 0.2, z1 - 0.2, 1);
   lash(b, M, L, done, out, wall + rise + 0.32, z0, z1);
+}
+/** A room seen by the light of its fire: brightest near the hearth at `from`, falling off over `reach` metres, with the courses of a log wall in it every `course`. */
+function firelit(b: Build, M: CampMats, w: number, h: number, at: V, bright: number, from: [number, number], reach: number, course: number) {
+  const g = new THREE.PlaneGeometry(w, h, 12, course ? 32 : 10), p = g.attributes.position, col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), k = bright * Math.exp(-(((x - from[0]) / reach) ** 2) - ((y - from[1]) / reach) ** 2) * (course ? 0.35 + 0.65 * Math.abs(Math.sin((y + h / 2) / course * Math.PI)) : 0.82 + 0.18 * sway(x * 9, y * 8, 2)); col.set([k * 1.05, k * (0.3 + 0.2 * k), k * (0.05 + 0.1 * k)], i * 3); }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); b.add(M.void, g, 0xffffff, trs(at));
 }
 function tri(w: number, h: number, z: number) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-w, -0.05, z, w, -0.05, z, 0, h, z], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0.5, 1], 2)); g.setIndex([0, 1, 2, 0, 2, 1]); return g; }
 /** Your tarp stretched over the roof. */
