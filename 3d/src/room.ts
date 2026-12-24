@@ -11,7 +11,8 @@ import { darkness, dayOf, hourOf, snowCover } from '../../src/sim/climate';
 import { coalStep, fireKey, fireLook, FIRE_SIZE, fireTier } from '../../src/game/fire-look';
 import { frostLevel, roomAir, roomHeat, warmth, wetPatches } from '../../src/game/room-look';
 import { Build, TIMBER, clamp, dispose, patch, rand, trs, type Grain } from './kit';
-import { campfire, type CampMats, duffMat, placeScan, stone, WEATHERED } from './camp';
+import { boughBed, campfire, type CampMats, duffMat, placeScan, stone, WEATHERED } from './camp';
+import { bowAt, cards, cup, carvedMan, harmonica, journal, pan, rod, shovel, spear, spoon } from './things';
 import { view } from '../../src/game/textures';
 import { bowSaw, toolShape } from './figure';
 import { Flame, PUFF, Puffs } from './fx';
@@ -59,7 +60,7 @@ export class Room {
     this.scene.background = new THREE.Color(0x07080a);
     const rime = { uniforms: { uFrost: this.frost, uDamp: this.wet }, pars: 'uniform float uFrost; uniform float uDamp;' };
     const frosted = 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.86, 0.95), uFrost * smoothstep(0.42, 0.75, vnoise(vWP.xz * 5.0 + vWP.y * 6.0) * 0.6 + vnoise(vWP.zx * 19.0 + vWP.y * 17.0) * 0.5));';
-    this.wallMat = patch(new THREE.MeshLambertMaterial({ map: tex.timber, normalMap: tex.timberN, vertexColors: true, side: THREE.FrontSide }), { ...rime, key: 'room-wall', color: frosted });
+    this.wallMat = patch(new THREE.MeshLambertMaterial({ map: tex.timber, normalMap: tex.timberN, vertexColors: true, side: THREE.FrontSide }), { ...rime, key: 'room-wall', color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))) * vec3(1.04, 1.0, 0.94), 0.45);' + frosted }); // gone grey with smoke and age
     this.packMat = duffMat(tex, 'room-pack', { ...rime, snow: false, color: frosted }); this.packMat.side = THREE.FrontSide;
     // The boughs' undersides, dried brown by the fire.
     this.boughMat = patch(new THREE.MeshLambertMaterial({ map: tex.thatch, normalMap: tex.thatchN, vertexColors: true, side: THREE.FrontSide }), { ...rime, key: 'room-bough', color: frosted });
@@ -151,7 +152,8 @@ export class Room {
     // The bed: boughs, then whatever you brought to put on them.
     const L = 1.9, along = this.kind === 'aframe' ? 1.57 : 0;
     const bed = new Build();
-    for (let i = 0; i < 60; i++) { const c = 0.5 + r() * 0.35; bed.card(M.bough, [(r() - 0.5) * 0.75, 0.04 + r() * 0.05, (r() - 0.5) * L], 0.55, 0.55, new THREE.Color(c, c, c * 0.9), [1.35 + r() * 0.2, r() * 6, 0]); }
+    if (this.tex.thatch) boughBed(bed, M, 0.86, L + 0.12, this.st.id, 0.11);
+    else for (let i = 0; i < 60; i++) { const c = 0.5 + r() * 0.35; bed.card(M.bough, [(r() - 0.5) * 0.75, 0.04 + r() * 0.05, (r() - 0.5) * L], 0.55, 0.55, new THREE.Color(c, c, c * 0.9), [1.35 + r() * 0.2, r() * 6, 0]); }
     if (has('groundsheet')) bed.box(M.cloth, [0, 0.11, 0], [0.98, 0.015, L + 0.05], '#3d5a49');
     const lift = has('pad') ? 0.155 : 0.11;
     if (G) {
@@ -182,27 +184,27 @@ export class Room {
       b.add(M.tool ?? M.cut, M.tool ? tool(big ? 'axe' : 'hatchet') : toolShape(big ? 'axe' : 'hatchet', big ? 1.22 : 1.45, [0, 0, 0]), 0xffffff, new THREE.Matrix4().makeTranslation(tx + lean * 0.55, h * 0.5, z).multiply(new THREE.Matrix4().makeRotationZ(-lean * 1.4)).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)));
     }
     if (has('saw')) { const at = new THREE.Matrix4().makeTranslation(tx + lean, 0.72, slot()).multiply(new THREE.Matrix4().makeRotationZ(-lean * 1.4)).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)); if (M.tool) b.add(M.tool, tool('saw'), 0xffffff, at); else bowSaw(b, M.cut, at); } // on its nose against the wall
-    if (has('bow')) { const z = slot(); b.log(M.cut, [tx + lean, 0, z], [tx + lean * 0.2, 0.62, z - 0.04], 0.013, '#6b4526').log(M.cut, [tx + lean * 0.2, 0.62, z - 0.04], [tx, 1.24, z], 0.013, '#6b4526').log(M.cut, [tx + lean, 0, z], [tx, 1.24, z], 0.003, '#ddd'); }
-    if (has('line')) { const z = slot(); b.log(M.cut, [tx + lean, 0, z], [tx, 1.35, z], 0.01, '#6d5434', 0.004, 5); }
-    if (has('shovel')) { const z = slot(); b.log(M.cut, [tx + lean, 0.15, z], [tx, 0.68, z], 0.014, '#3b4046').box(M.cut, [tx + lean, 0.1, z], [0.02, 0.22, 0.16], '#59626a'); }
-    if (g.count('spear') > 0) { const z = slot(); b.log(M.cut, [tx + lean, 0, z], [tx, 1.5, z], 0.014, '#8a6f50', 0.006); }
+    if (has('bow')) { const z = slot(); bowAt(b, M, [tx + lean, 0.01, z], [tx + lean * 0.05, 1.24, z], [Math.sign(lean) * 0.96, 0, 0.28]); }
+    if (has('line')) { const z = slot(); rod(b, M, [tx + lean, 0, z], [tx, 1.5, z]); }
+    if (has('shovel')) { const z = slot(); shovel(b, M, [tx + lean, 0.02, z], [tx, 0.72, z], Math.sign(lean)); }
+    if (g.count('spear') > 0) { const z = slot(); spear(b, M, [tx + lean, 0, z], [tx, 1.6, z]); }
     if (g.count('snowshoes') > 0) { const z = slot() + 0.06; for (const q of [0, 0.05]) if (G) b.add(G, gear('snowshoe'), 0xffffff, new THREE.Matrix4().makeTranslation(tx + lean + q, 0, z).multiply(new THREE.Matrix4().makeRotationZ(lean > 0 ? 0.16 : -0.16)).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2))); else b.ball(M.cut, [tx + lean * 0.5 + q, 0.4, z], [0.012, 0.4, 0.13], '#a88452', [0, 0, lean > 0 ? 0.18 : -0.18], 12); }
     // Odds and ends within reach.
     const [cx, , cz] = P.comfort;
     if (has('pot') && M.indoors) b.add(M.indoors, sootyPot(this.soot()), 0xffffff, trs([P.fire[0] + 0.62, 0.02, P.fire[2] + 0.3], [0, 0.7, 0]));
     else if (has('pot')) b.log(M.cut, [P.fire[0] + 0.62, 0.02, P.fire[2] + 0.3], [P.fire[0] + 0.62, 0.19, P.fire[2] + 0.3], 0.11, new THREE.Color(0x6b7278).lerp(new THREE.Color(0x1c1a19), this.soot() * 0.8), 0.115, 14).log(M.cut, [P.fire[0] + 0.62, 0.185, P.fire[2] + 0.3], [P.fire[0] + 0.62, 0.19, P.fire[2] + 0.3], 0.1, g.count('water') > 0 ? '#24404d' : '#1b1e21', 0.1, 14);
-    if (has('pan')) b.log(M.cut, [P.fire[0] + 0.7, 0.02, P.fire[2] - 0.1], [P.fire[0] + 0.7, 0.06, P.fire[2] - 0.1], 0.12, '#24272a', 0.14, 14).log(M.cut, [P.fire[0] + 0.8, 0.05, P.fire[2] - 0.1], [P.fire[0] + 1.05, 0.07, P.fire[2] - 0.05], 0.012, '#24272a');
-    if (has('journal')) b.box(M.cut, [cx, 0.03, cz], [0.17, 0.035, 0.23], '#6e4a2a', [0, 0.4, 0]).log(M.cut, [cx + 0.1, 0.055, cz - 0.06], [cx + 0.02, 0.055, cz + 0.08], 0.005, '#e2b33a');
-    if (has('harmonica')) b.box(M.cut, [cx + 0.25, 0.025, cz + 0.12], [0.12, 0.03, 0.035], '#b9c1c7', [0, -0.5, 0]);
-    if (has('cards')) b.box(M.cut, [cx - 0.2, 0.02, cz + 0.14], [0.065, 0.025, 0.09], '#e9e5da', [0, 0.7, 0]);
+    if (has('pan')) pan(b, M, [P.fire[0] + 0.76, 0.012, P.fire[2] - 0.12], -0.35);
+    if (has('journal')) journal(b, M, [cx, 0.004, cz], 0.4);
+    if (has('harmonica')) harmonica(b, M, [cx + 0.27, 0.004, cz + 0.12], -0.5);
+    if (has('cards')) cards(b, M, [cx - 0.2, 0.004, cz + 0.14], 0.7);
     if (g.count('firstaid') > 0 && M.indoors) placeScan(b, M.indoors, 'kit', [cx + 0.1, 0, cz - 0.28], 0.2, 0.55);
     else if (g.count('firstaid') > 0) b.box(M.cut, [cx + 0.1, 0.06, cz - 0.28], [0.22, 0.1, 0.15], '#c1272d').box(M.cut, [cx + 0.1, 0.112, cz - 0.28], [0.09, 0.005, 0.025], '#fff').box(M.cut, [cx + 0.1, 0.112, cz - 0.28], [0.025, 0.005, 0.09], '#fff');
     ['trailmix', 'pemmican', 'bars', 'flour', 'bannock'].filter((q) => (inv[q] ?? 0) > 0).forEach((_, i) => { const c = ['#b89a5e', '#7b4a2c', '#486a86', '#e2dccb', '#c89a5a'][i]; if (G) b.add(G, gear('sack'), c, trs([bx - 0.62, 0, bz + 0.35 + i * 0.2], [0, i * 2.1, 0])); else b.ball(M.cloth, [bx - 0.62, 0.09, bz + 0.35 + i * 0.2], [0.08, 0.1, 0.075], c, [0, 0, 0], 9); });
-    if ((inv.berries ?? 0) + (inv.mushrooms ?? 0) + (inv.roots ?? 0) > 0) { if (M.indoors) placeScan(b, M.indoors, 'bowl', [cx - 0.3, 0, cz - 0.12], 1, 0.85); else b.log(M.cut, [cx - 0.3, 0.0, cz - 0.12], [cx - 0.3, 0.07, cz - 0.12], 0.09, '#a5814f', 0.12, 12); for (let i = 0; i < 9; i++) b.ball(M.cut, [cx - 0.3 + Math.cos(i * 2.4) * 0.05, 0.085, cz - 0.12 + Math.sin(i * 2.4) * 0.05], [0.02, 0.02, 0.02], '#b3161c', [0, 0, 0], 6); }
+    if ((inv.berries ?? 0) + (inv.mushrooms ?? 0) + (inv.roots ?? 0) > 0) { if (M.indoors) placeScan(b, M.indoors, 'bowl', [cx - 0.3, 0, cz - 0.12], 1, 0.85); else b.log(M.cut, [cx - 0.3, 0.0, cz - 0.12], [cx - 0.3, 0.07, cz - 0.12], 0.09, '#a5814f', 0.12, 12); for (let i = 0; i < 26; i++) { const d = 0.062 * Math.sqrt((i + 0.4) / 26), k = 0.0085 + r() * 0.004; b.ball(M.cut, [cx - 0.3 + Math.cos(i * 2.4) * d, 0.078 + 0.014 * (1 - d / 0.062) + r() * 0.004, cz - 0.12 + Math.sin(i * 2.4) * d], [k, k * 0.95, k], ['#7d1418', '#9c1b1d', '#5e1016', '#8a2a20'][i % 4], [0, 0, 0], 6); } }
     const carved = s.carved ?? [];
-    if (carved.includes('figure')) b.log(M.cut, [cx + 0.35, 0, cz - 0.1], [cx + 0.35, 0.16, cz - 0.1], 0.042, '#c9a77a', 0.032, 8).ball(M.cut, [cx + 0.35, 0.195, cz - 0.1], [0.034, 0.04, 0.034], '#d8bb90', [0, 0, 0], 8);
-    if (carved.includes('spoon')) b.log(M.cut, [cx - 0.05, 0.015, cz + 0.3], [cx + 0.14, 0.015, cz + 0.33], 0.009, '#c9a77a').ball(M.cut, [cx + 0.17, 0.018, cz + 0.335], [0.035, 0.012, 0.025], '#c9a77a', [0, 0, 0], 8);
-    if (carved.includes('cup')) b.log(M.cut, [cx + 0.42, 0, cz + 0.2], [cx + 0.42, 0.08, cz + 0.2], 0.04, '#b58d5c', 0.045, 10);
+    if (carved.includes('figure')) carvedMan(b, M, [cx + 0.35, 0, cz - 0.1], 0.5);
+    if (carved.includes('spoon')) spoon(b, M, [cx + 0.05, 0.002, cz + 0.32], -0.15);
+    if (carved.includes('cup')) cup(b, M, [cx + 0.42, 0, cz + 0.2], 0.8);
     if (carved.includes('pieces')) for (let i = 0; i < 6; i++) b.log(M.cut, [cx - 0.35 + (i % 3) * 0.05, 0, cz + 0.32 + (i > 2 ? 0.06 : 0)], [cx - 0.35 + (i % 3) * 0.05, 0.05, cz + 0.32 + (i > 2 ? 0.06 : 0)], 0.013, i % 2 ? '#c9a77a' : '#5b3d25', 0.009, 7);
     this.stuff.add(b.group());
   }
