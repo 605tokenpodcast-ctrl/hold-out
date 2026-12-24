@@ -51,6 +51,7 @@ export function lastBigGame(log: LogEntry[]): 'moose' | 'deer' | null {
   for (let i = log.length - 1; i >= 0; i--) {
     const m = /^You took down a (moose|deer)!/.exec(log[i].text);
     if (m) return m[1] as 'moose' | 'deer';
+    if (/^A bull answered/.test(log[i].text)) return 'moose'; // the horn (src/sim/country.ts)
   }
   return null;
 }
