@@ -563,6 +563,18 @@ try {
       if (!cmp.map && !cmp.start && cmp.open && cmp.letters === 'NESW' && !cmp.digits && /rotate\(0(\.0+)?rad\)/.test(cmp.north) && cmp.closed && cmp.button && !cmp.mapButton) pass('no minimap; the pocket compass starts stowed, opens and closes with C or its button, N at the top');
       else fail(where, `pocket compass: ${JSON.stringify(cmp)}`);
 
+      // The browser's own shortcuts aren't the game's keys: Ctrl+C is a copy, and Ctrl+1 with a menu open must not do its first job.
+      if (!vp.hasTouch) {
+        const now = () => page.evaluate(() => { const ui = window.holdout; return [!document.getElementById('compass').classList.contains('hidden'), ui.panel, ui.scene.isBusy(), ui.game.s.minute]; });
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('e');
+        const was = await now();
+        for (const k of ['Control+c', 'Control+1', 'Alt+1', 'Meta+h']) await page.keyboard.press(k);
+        const is = await now();
+        if (was[1] === 'actions' && !is[2] && is[0] === was[0] && is[1] === was[1]) pass('browser shortcuts (Ctrl+C, Ctrl+1) do nothing in the game'); else fail(where, `browser shortcuts acted in the game: ${JSON.stringify([was, is])}`);
+        await page.keyboard.press('Escape');
+      }
+
       // #105: with a full log and a long G/E/Q/Z prompt at night, the log, compass and prompt don't overlap,
       // no prompt chip runs off the end, and the key hints stay below the action bar.
       const lay = await page.evaluate(async () => {

@@ -898,6 +898,7 @@ export class Ui {
   private onKey(e: KeyboardEvent) {
     if (!this.game || !document.getElementById('panel')) return;
     if ((e.target as HTMLElement).tagName === 'INPUT') return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return; // the browser's own shortcuts: Ctrl+C copies, Ctrl+1 goes to a tab
     const k = e.key.toLowerCase();
     if (k === 'tab') e.preventDefault();
     this.press(k);
