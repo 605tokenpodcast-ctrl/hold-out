@@ -1134,13 +1134,14 @@ export class Ui {
       joy.classList.add('hidden');
       if (this.scene) this.scene.stick = { x: 0, y: 0 };
       // A quick press that hardly moved is a tap: act on what's under it (lostpointercapture isn't one).
-      if (e.type === 'pointerup' && far < TAP_SLOP && performance.now() - t0 < TAP_MS) this.scene?.tapAt(e.clientX, e.clientY);
+      // Timed by when the finger moved (the event's own clock), not when a slow phone got round to it.
+      if (e.type === 'pointerup' && far < TAP_SLOP && e.timeStamp - t0 < TAP_MS) this.scene?.tapAt(e.clientX, e.clientY);
     };
     host.addEventListener('pointerdown', (e) => {
       if (id !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
       if (this.panel && this.panel !== 'actions') return;
       if (this.panel === 'actions') this.closePanel();
-      id = e.pointerId; ox = e.clientX; oy = e.clientY; t0 = performance.now(); far = 0;
+      id = e.pointerId; ox = e.clientX; oy = e.clientY; t0 = e.timeStamp; far = 0;
       host.setPointerCapture?.(e.pointerId);
       joy.style.left = `${ox}px`; joy.style.top = `${oy}px`;
       set(ox, oy); // the stick shows once you drag (a tap shouldn't flash it)
