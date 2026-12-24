@@ -9,7 +9,7 @@ import { Build, clamp, dispose, ease, hide, mix, patch } from './kit';
 import { groupShape, loadModel, model, picture, relief } from './models';
 
 type V = [number, number, number];
-const V3 = THREE.Vector3, COAT = '#742a21', CUFF = '#43201b', GLOVE = '#3a2c20';
+const V3 = THREE.Vector3, COAT = '#543226', CUFF = '#382219', GLOVE = '#3a2c20';
 /** It's modelled for a view this many degrees high; `pose` keeps it the same size on screen in any other. */
 const MADE_FOR = 55;
 const tube = (p: V[], r: number, n = 20, sides = 7) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p.map((q) => new V3(...q))), n, r, sides);
@@ -30,8 +30,8 @@ const made = (mat: THREE.Material, name: Made) => new THREE.Mesh(groupShape(mode
 /** The picture they share. */
 const leather = () => patch(new THREE.MeshLambertMaterial({ map: picture('bow'), ...relief('bow_n') }), {
   key: 'bowhands', rim: 0.35, shine: { wet: 0.5 },
-  // The sleeve was painted a bright red: down to the wool coat's worn rust, as on the figure (figure.ts WORN).
-  color: 'float red = smoothstep(0.25, 0.6, (diffuseColor.r - max(diffuseColor.g, diffuseColor.b)) / (diffuseColor.r + 0.02)) * smoothstep(0.03, 0.08, diffuseColor.r); diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3333)) * vec3(0.62, 0.32, 0.24), red * 0.95);',
+  // The sleeve (a duller red than the bow's bindings) in the worn rust of the figure's coat: figure.ts WORN.
+  color: 'float red = (diffuseColor.r - max(diffuseColor.g, diffuseColor.b)) / (diffuseColor.r + 0.005); red = smoothstep(0.3, 0.45, red) * smoothstep(0.86, 0.78, red) * smoothstep(2.0, 1.6, diffuseColor.g / (diffuseColor.b + 0.002)); diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3333)) * vec3(0.62, 0.29, 0.2), red * 0.95);',
 });
 
 /** An arrow to loose: the made one, or one in `plain` if that hasn't come. */
