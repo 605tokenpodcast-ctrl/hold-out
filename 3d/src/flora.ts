@@ -70,13 +70,13 @@ export const REED_SNOW: Pick<Patch, 'vpars' | 'vmain' | 'pars' | 'color'> = {
 };
 /** What they're drawn with. `spray` is for things you see over and through (birches, bushes), so it clears a wide way to you; `under` for what grows round your feet. */
 /** Wood long dead and bare: silver, with fine grain and drying cracks running up it that its picture is too small to hold. */
-const WEATHERED: Partial<Patch> = { color: `if (distance(vWP, uEye) < 22.0) {
+const WEATHERED: Partial<Patch> = { color: `if (uSheen > 0.5 && distance(vWP, uEye) < 22.0) {
   float round_ = atan(vWN.x, vWN.z) * 1.9, grain = vnoise(vec2(round_ * 31.0, vWP.y * 2.6)) * 0.6 + vnoise(vec2(round_ * 74.0 + 9.0, vWP.y * 5.0)) * 0.4, split = smoothstep(0.70, 0.86, vnoise(vec2(round_ * 15.0 + 3.0, vWP.y * 0.9)));
   diffuseColor.rgb *= (0.70 + 0.56 * grain) * (1.0 - 0.55 * split * (1.0 - smoothstep(0.3, 0.7, uSnow) * smoothstep(0.3, 0.7, normalize(vWN).y)));
 }` };
 /** Birches don't turn together: one stand is still half green while the next has gone to amber, and a crown isn't one colour through. */
 const TURNING: Partial<Patch> = { color: `{
-  float turned = vnoise(vWP.xz * 0.16 + 7.0) * 0.75 + vnoise(vWP.xz * 0.9 + vWP.y * 0.7) * 0.25;
+  float turned = vnoise(vWP.xz * 0.16 + 7.0) * 0.75 + (uSheen > 0.5 ? vnoise(vWP.xz * 0.9 + vWP.y * 0.7) : 0.5) * 0.25;
   diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.62, 0.86, 0.95), vec3(1.05, 0.84, 0.8), smoothstep(0.25, 0.75, turned)), smoothstep(1.6, 2.6, diffuseColor.r / (diffuseColor.b + 0.01)));
 }
 ${DUSTED(0.6)}` };
