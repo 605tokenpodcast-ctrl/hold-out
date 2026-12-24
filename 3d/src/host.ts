@@ -12,6 +12,8 @@ export interface World {
   init(data: unknown): void;
   create(renderer: THREE.WebGLRenderer): void;
   resize(w: number, h: number): void;
+  /** The graphics card lost all it was given and is back: what's drawn only once has to be drawn again. */
+  restored(): void;
   frame(ms: number): void;
   destroy(): void;
 }
@@ -23,8 +25,8 @@ interface Config { parent: string }
  * with it, so the next moose to come by, or your next time indoors, stopped the picture while its shaders were made all over again.
  */
 export function shaderKeeper(r: THREE.WebGLRenderer): () => void {
-  let n = 0;
-  return () => { const all = r.info.programs!; for (; n < all.length; n++) all[n].usedTimes++; };
+  let n = 0, was: unknown = null;
+  return () => { const all = r.info.programs!; if (all !== was) { was = all; n = 0; } for (; n < all.length; n++) all[n].usedTimes++; }; // (a card that was lost comes back with a new list)
 }
 
 class Game {
@@ -52,10 +54,16 @@ class Game {
     this.backlog = new Backlog((m) => this.gl.getSyncParameter(m, this.gl.SYNC_STATUS) !== this.gl.UNSIGNALED, (m) => this.gl.deleteSync(m));
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    const shade = this.renderer.shadowMap as unknown as { render(...a: unknown[]): void }, cast = shade.render;
-    shade.render = (...a) => plainly(() => cast.apply(shade, a));
+    this.plainShadows();
+    // A phone may take the graphics card from a game left in the background. three.js sends everything again once it's back, but its shadows are made anew, and what was drawn once and kept is gone.
+    this.canvas.addEventListener('webglcontextrestored', () => { this.plainShadows(); this.world?.restored(); });
     this.fit();
     pace.changed = () => { this.fit(); this.world?.resize(window.innerWidth, window.innerHeight); };
+  }
+
+  private plainShadows() {
+    const shade = this.renderer.shadowMap as unknown as { render(...a: unknown[]): void }, cast = shade.render;
+    shade.render = (...a) => plainly(() => cast.apply(shade, a));
   }
 
   readonly scene = {

@@ -226,6 +226,8 @@ export default class World3D implements World {
     const t = window.setTimeout(() => { this.timers.delete(t); if (!this.dead) fn(); }, ms);
     this.timers.add(t);
   }
+  /** The pictures of the trees far off are drawn once and kept (plants.ts), so without this the woods ended a stone's throw away till the snow on them changed. */
+  restored() { this.plants['baked'] = ''; }
   /** The More menu's "Graphics: fast". */
   private fast() { return view.canBeSharp && view.dpr === 1; }
 
