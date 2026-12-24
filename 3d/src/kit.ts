@@ -159,6 +159,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         float dither(vec2 p) { return fract(52.9829189 * fract(dot(floor(p), vec2(0.06711056, 0.00583715)))); }
         ${p.pars ?? ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
+        ${mat.alphaTest ? '// The holes in its picture go first, before any more sums are done on them. (In winter snow can fill their edges.)\n        if (diffuseColor.a < (uSnow > 0.25 ? 0.02 : ' + (mat.alphaTest * 0.5).toFixed(3) + ')) discard;' : ''}
         ${p.cut ? `float keep = 1.0; if (uCut > 0.5) {
           vec3 ab = uMe - uEye; float L = length(ab); float t = clamp(dot(vWP - uEye, ab) / (L * L), 0.0, 1.0);
           float d = distance(vWP, uEye + ab * t);
