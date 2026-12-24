@@ -47,6 +47,18 @@ const DUSTED = (most: number) => `if (uSnow > 0.25 || uRime > 0.0) {
   float clump = smoothstep(0.3, 0.7, vnoise(vWP.xz * 5.0 + vWP.y * 6.0));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.91), max(smoothstep(0.3, 0.8, uSnow) * (0.25 + 0.75 * clump) * ${most.toFixed(2)}, uRime * 0.6));
 }`;
+/** Grass standing out of the snow keeps its straw colour: a collar of snow at its foot, and a little caught in it. */
+const COLLARED: Partial<Patch> = {
+  vpars: 'varying float vUp;', vmain: `vUp = transformed.y;
+          #ifdef USE_INSTANCING
+            vUp *= length(instanceMatrix[1].xyz);
+          #endif`, pars: 'varying float vUp;',
+  color: `if (uSnow > 0.25 || uRime > 0.0) {
+  float clump = vnoise(vec2((vWP.x + vWP.z) * 17.0, vWP.y * 11.0)), lies = smoothstep(0.3, 0.8, uSnow);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.45, 1.36, 1.5), lies);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.91), max(lies * max(0.8 * smoothstep(0.2, 0.12, vUp - clump * 0.07), 0.35 * smoothstep(0.7, 0.85, clump)), uRime * 0.5));
+}`,
+};
 /** Bulrushes stand up into the weather: rime all over, and snow plastered in clumps on the upper stalks and the heads, whose dark brown still shows between (#198). */
 export const REED_SNOW: Pick<Patch, 'vpars' | 'vmain' | 'pars' | 'color'> = {
   vpars: 'varying float vUp;', vmain: 'vUp = transformed.y;', pars: 'varying float vUp;',
@@ -64,7 +76,7 @@ export function floraMats(): Record<'spray' | 'reed' | 'under' | 'turf' | 'lying
   const solid = (key: string, fade?: [number, number]) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), ...relief('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 } });
   return {
     spray: leaf({ key: 'spray', sway: 0.0042, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true }), reed: leaf({ key: 'reed', sway: 0.03, through: 0.6, snow: 0, more: REED_SNOW }),
-    under: leaf({ key: 'under', sway: 0.05, through: 0.8, fade: [20, 29], snow: 0.8 }), turf: leaf({ key: 'turf', sway: 0.05, through: 0.9, fade: [20, 29], snow: 0.7 }), lying: leaf({ key: 'lying', sway: 0, through: 0, fade: [20, 29], snow: 1 }),
+    under: leaf({ key: 'under', sway: 0.05, through: 0.8, fade: [20, 29], snow: 0.8 }), turf: leaf({ key: 'turf', sway: 0.05, through: 0.9, fade: [20, 29], snow: 0.7, more: COLLARED }), lying: leaf({ key: 'lying', sway: 0, through: 0, fade: [20, 29], snow: 1 }),
     wild: solid('wild'), loose: solid('loose', [18, 28]),
   };
 }

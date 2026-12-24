@@ -53,26 +53,38 @@ def birch(seed, k, share):
     r = np.random.default_rng(seed); h = Heap(); p, d = twigs(r, h, 0.86, 0.42, rgb('#54402f'))
     if share:
         at, out, up, n = hang(r, p, d, k, share); stalk = at + unit(out) * 0.012; h.stems(at, stalk, 0.0007, 0.0007, rgb('#a88a35')); t = r.random(n)[:, None]
-        c = np.where(t < 0.6, rgb('#e0a91c'), np.where(t < 0.8, rgb('#edc23c'), np.where(t < 0.92, rgb('#b8a02a'), rgb('#c07a1e')))); h.leaves(stalk, out, up, r.uniform(0.036, 0.056, n), 0.62, spread(r, c, 0.22), OVAL, edge=(np.where(r.random(n) < 0.3, r.uniform(0.2, 0.8, n), 0), rgb('#8a4d17')), curl=r.uniform(0, 0.35, n))
+        c = np.where(t < 0.6, rgb('#d2a02a'), np.where(t < 0.78, rgb('#e2bd4a'), np.where(t < 0.92, rgb('#a3982f'), rgb('#c07a1e')))); h.leaves(stalk, out, up, r.uniform(0.026, 0.044, n), 0.62, spread(r, c, 0.3), OVAL, edge=(np.where(r.random(n) < 0.3, r.uniform(0.2, 0.8, n), 0), rgb('#8a4d17')), curl=r.uniform(0, 0.35, n))
     return h
 def fern(seed, dry):
-    """One bracken frond, feathered twice."""
-    r = np.random.default_rng(seed); h = Heap(); L = 0.93; main = wander(r, (0, 0, 0), (0, 1, 0), L, 30, 0.02); t = np.linspace(0, 1, 31); path(h, main, 0.006, 0.001, rgb('#8a6234')); P, D, S, C = [], [], [], []
-    for i in np.arange(4.5, 30, 1.22):
-        f = i / 30; j = int(i); c0 = main[j] + (main[min(30, j + 1)] - main[j]) * (i - j)
+    """One bracken frond gone brown: three-cornered, feathered three times over, its tips curling and some of it broken away (`dry`: more so)."""
+    r = np.random.default_rng(seed); h = Heap(); main = wander(r, (0, 0, 0), (0, 1, 0), 0.95, 30, 0.035); path(h, main, 0.0062, 0.0008, rgb('#7a5630')); P, D, S, C = [], [], [], []
+    f = 0.27
+    while f < 0.985:
+        i = f * 30; j = min(29, int(i)); at0 = main[j] + (main[j + 1] - main[j]) * (i - j)
         for e in (-1, 1):
-            l = 0.235 * np.sin(np.pi * np.clip((f - 0.06) * 1.02, 0, 1) ** 0.62) ** 0.9 * r.uniform(0.86, 1.1) + 0.008; a = e * np.radians(66 - 22 * f + r.normal(0, 4)); q = wander(r, c0, (np.sin(a), np.cos(a), r.normal(0, 0.12)), l, 10, 0.03 + 0.05 * dry, lift=0.12, fall=0.35 * dry * r.random()); path(h, q, 0.002, 0.0006, rgb('#8a6234')); n = max(4, int(l / 0.0115)); u = np.linspace(0.06, 0.98, n); k = u * 10; g_ = np.minimum(9, k.astype(int)); at = q[g_] + (q[g_ + 1] - q[g_]) * (k - g_)[:, None]; d = unit(q[g_ + 1] - q[g_]); hue = r.uniform(0.55, 1.3) * (0.8 + 0.4 * f)
-            for e2 in (-1, 1): b2 = np.arctan2(d[:, 0], d[:, 1]) + e2 * np.radians(68); P.append(at); D.append(np.stack([np.sin(b2), np.cos(b2), r.normal(0, 0.15 + 0.4 * dry, n)], 1)); S.append((0.029 * (1 - u) ** 0.7 + 0.005) * (0.45 + 0.55 * np.sin(np.pi * min(1, f + 0.2)))); C.append(np.full(n, hue))
-    P, D, S, C = (np.concatenate(q) for q in (P, D, S, C)); n = len(P); t = np.clip(r.normal(0.5, 0.3, n) + (C - 1), 0, 1)[:, None]; h.leaves(P, D, unit(np.stack([r.normal(0, 0.3, n), r.normal(0, 0.3, n), np.ones(n)], 1)), S, 0.24, (rgb('#d9a35c') * (1 - t) + rgb('#a5682f') * t) * C[:, None], [0.8, 1, 0.95, 0.7, 0.15], fold=-0.2, curl=0.1 + 0.5 * dry * r.random(n)); return h
+            l = 0.43 * (1 - (f - 0.27) / 0.75) ** 1.05 * r.uniform(0.82, 1.08) + 0.012
+            if r.random() < 0.05 + 0.13 * dry: l *= r.uniform(0.2, 0.6)
+            a = e * np.radians(74 - 30 * f + r.normal(0, 5)); q = wander(r, at0, (np.sin(a), np.cos(a), r.normal(0, 0.15)), l, 12, 0.05 + 0.05 * dry, lift=0.22 * (1 - f), fall=(0.25 + 0.6 * dry) * r.random()); path(h, q, 0.0021, 0.0005, rgb('#6e4c2a')); hue = r.uniform(0.6, 1.25)
+            n = max(3, int(l / 0.017))
+            for u in np.linspace(0.07, 0.97, n):                                 # the second feathering, and the lobes along it
+                k = min(11, int(u * 12)); o = q[k] + (q[k + 1] - q[k]) * (u * 12 - k); d = unit(q[k + 1] - q[k]); t0 = np.arctan2(d[0], d[1])
+                for e2 in (-1, 1):
+                    if r.random() < 0.05 + 0.1 * dry: continue
+                    m = l * 0.30 * (1 - u) ** 0.75 * r.uniform(0.75, 1.1) + 0.007; b2 = t0 + e2 * np.radians(62 + r.normal(0, 7)); w2 = unit(A([np.sin(b2), np.cos(b2), r.normal(-0.15, 0.25 + 0.3 * dry)])); v = np.arange(0.0, 1.0, max(0.09, 0.0048 / m)); s = o + w2 * (m * v)[:, None] - A([0, 0.35, 0]) * (m * v ** 2 * dry * r.random())[:, None]
+                    sd = np.cross(w2, Z); lobe = (0.0062 * (1 - v) ** 0.6 + 0.0022) * min(1, 0.45 + m / 0.05)
+                    for e3 in (-1, 1): P.append(s); D.append(w2 * 0.55 + sd * e3 + r.normal(0, 0.12 + 0.2 * dry, (len(v), 3))); S.append(lobe); C.append(np.full(len(v), hue * r.uniform(0.85, 1.15)))
+        f += 0.062 * (1 - 0.62 * f)
+    P, D, S, C = (np.concatenate(q) for q in (P, D, S, C)); n = len(P); t = np.clip(r.normal(0.45, 0.28, n) + (C - 1), 0, 1)[:, None]
+    h.leaves(P, D, unit(np.stack([r.normal(0, 0.35, n), r.normal(0, 0.35, n), np.ones(n)], 1)), S, 0.36, (rgb('#cf9a5a') * (1 - t) + rgb('#8f5a2a') * t) * C[:, None], [0.8, 1, 0.8, 0.2], fold=-0.2, curl=0.15 + 0.5 * dry * r.random(n)); return h
 def grass(seed, n, tall, wide, heads):
-    r = np.random.default_rng(seed); h = Heap(); x = r.normal(0, 0.075, n); lean = x * 3 + r.normal(0, 0.3, n); H = tall * r.uniform(0.4, 1, n) ** 0.8 * (1 - 0.5 * np.abs(x)); m = 9; t = np.linspace(0, 1, m); bend = r.uniform(0.2, 1.1, n) * np.sign(lean + 1e-6)
+    r = np.random.default_rng(seed); h = Heap(); x = r.normal(0, 0.1, n); lean = x * 2.6 + r.normal(0, 0.34, n); H = tall * r.uniform(0.22, 1, n) ** 0.9 * (1 - 0.5 * np.abs(x)); m = 9; t = np.linspace(0, 1, m); bend = r.uniform(0.2, 1.1, n) * np.sign(lean + 1e-6)
     X = x[:, None] + H[:, None] * (lean[:, None] * t * 0.55 + bend[:, None] * 0.42 * t ** 2.6); Y = H[:, None] * (t - 0.24 * np.abs(bend)[:, None] * t ** 3.2); X = 0.48 * np.tanh(X / 0.44); zz = r.uniform(-0.1, 0.1, n)[:, None] + 0 * t; P = np.stack([X, np.maximum(Y, 0), zz], -1)
     w = wide * r.uniform(0.6, 1.2, n)[:, None] * (1 - t ** 2.2) + 0.0006; d = unit(np.gradient(P, axis=1)); sd = unit(np.cross(d, Z)); V = np.stack([P - sd * w[..., None], P + Z * 0.002, P + sd * w[..., None]], 2).reshape(-1, 3); i = (np.arange(n)[:, None] * m + np.arange(m - 1)[None]).ravel() * 3; dead = r.random(n)[:, None, None]
-    c = np.where(dead < 0.3, rgb('#e6d6ae'), np.where(dead < 0.85, rgb('#bdbf95'), rgb('#cdb68a'))) * r.uniform(0.7, 1.15, n)[:, None, None] * (0.42 + 0.75 * t)[None, :, None]; C = (c[:, :, None] * A([0.85, 1.12, 0.95])[None, None, :, None]).reshape(-1, 3)
+    c = np.where(dead < 0.3, rgb('#dccba2'), np.where(dead < 0.8, rgb('#b3b388'), rgb('#a98d62'))) * r.uniform(0.7, 1.15, n)[:, None, None] * (0.42 + 0.75 * t)[None, :, None]; C = (c[:, :, None] * A([0.85, 1.12, 0.95])[None, None, :, None]).reshape(-1, 3)
     h.add(V, np.concatenate([np.stack([i, i + 1, i + 4, i + 3], 1), np.stack([i + 1, i + 2, i + 5, i + 4], 1)]), C)
     for k in range(heads):                                                       # seed heads on thin stalks, over the blades
         q = wander(r, (r.normal(0, 0.1), 0, 0.1), (r.normal(0, 0.22), 1, 0), tall * r.uniform(0.95, 1.12), 12, 0.03); q[:, 0] += np.linspace(0, 1, 13) ** 3 * r.normal(0, 0.12); q[:, 1] = np.minimum(q[:, 1], 0.97); path(h, q, 0.0018, 0.0009, rgb('#d8c79a')); n2 = 70; u = r.uniform(8.4, 11.9, n2); g_ = u.astype(int); at = q[g_] + (q[g_ + 1] - q[g_]) * (u - g_)[:, None]; e = r.choice([-1, 1], n2)
-        h.leaves(at, np.stack([e * r.uniform(0.3, 1.0, n2), np.ones(n2), r.normal(0, 0.3, n2)], 1), np.tile(Z, (n2, 1)), r.uniform(0.008, 0.021, n2) * (12.8 - u) / 3, 0.16, spread(r, np.tile(rgb('#d9bd86'), (n2, 1)), 0.25), [0.4, 1, 0.8, 0.1])
+        h.leaves(at, np.stack([e * r.uniform(0.3, 1.0, n2), np.ones(n2), r.normal(0, 0.3, n2)], 1), np.tile(Z, (n2, 1)), r.uniform(0.008, 0.021, n2) * (12.8 - u) / 4.2, 0.14, spread(r, np.tile(rgb('#d9bd86'), (n2, 1)), 0.25), [0.4, 1, 0.8, 0.1])
     return h
 def bush(seed, share, k=2, berries=0):
     r = np.random.default_rng(seed); h = Heap(); ps, ds = [], []
@@ -82,7 +94,7 @@ def bush(seed, share, k=2, berries=0):
         ps.append(p @ M.T + o); ds.append(d @ M.T)
     p, d = np.concatenate(ps), np.concatenate(ds); keep = np.abs(p[:, 0]) < 0.46; p, d = p[keep], d[keep]
     if share:
-        at, out, up, n = hang(r, p, d, k, share); t = np.clip(0.5 + 0.35 * np.sin(at[:, 0] * 9 + seed) + r.normal(0, 0.25, n), 0, 1)[:, None]; c = np.where(t < 0.45, rgb('#8c2a1e'), np.where(t < 0.72, rgb('#a8481f'), np.where(t < 0.9, rgb('#662024'), rgb('#b0803a')))); h.leaves(at, out, up, r.uniform(0.028, 0.046, n), 0.6, spread(r, c, 0.28), OVAL, curl=r.uniform(0, 0.3, n), fold=0.35)
+        at, out, up, n = hang(r, p, d, k, share); t = np.clip(0.5 + 0.35 * np.sin(at[:, 0] * 9 + seed) + r.normal(0, 0.25, n), 0, 1)[:, None]; c = np.where(t < 0.45, rgb('#7c2f22'), np.where(t < 0.72, rgb('#96502a'), np.where(t < 0.9, rgb('#5c2526'), rgb('#a5803f')))); h.leaves(at, out, up, r.uniform(0.028, 0.046, n), 0.6, spread(r, c, 0.28), OVAL, curl=r.uniform(0, 0.3, n), fold=0.35)
     if berries: i = r.choice(len(p), berries); at = p[i] + A([0, -0.014, 0.02]); h.stems(p[i], at, 0.0006, 0.0006, rgb('#5a3a2a')); h.ball(at, r.uniform(0.0085, 0.0115, berries), spread(r, np.tile(rgb('#b5121b'), (berries, 1)), 0.25))
     return h
 def bulrush(seed):
@@ -112,7 +124,7 @@ def moss(seed):
 def fallen(seed):
     """Birch leaves lying on the ground, from above, round the middle of the square."""
     r = np.random.default_rng(seed); h = Heap(); n = 62; a, q = r.uniform(0, 6.283, n), 0.43 * np.sqrt(r.random(n)); t = r.random(n)[:, None]; c = np.where(t < 0.5, rgb('#cf9a22'), np.where(t < 0.75, rgb('#a8702a'), np.where(t < 0.9, rgb('#7a4f28'), rgb('#d8b446')))); w = r.uniform(0, 6.283, n); h.leaves(np.stack([np.cos(a) * q, 0.5 + np.sin(a) * q, r.uniform(0, 0.03, n)], 1), np.stack([np.cos(w), np.sin(w), 0 * w], 1), unit(np.stack([r.normal(0, 0.25, n), r.normal(0, 0.25, n), np.ones(n)], 1)), r.uniform(0.045, 0.065, n), 0.62, spread(r, c, 0.25), OVAL, curl=r.uniform(-0.2, 0.3, n)); return h
-CELLS = [birch(1, 4, 0.8), birch(2, 4, 0.72), birch(3, 1, 0.2), birch(4, 0, 0), fern(5, 0), fern(6, 1), grass(7, 150, 0.86, 0.0036, 6), grass(8, 84, 0.94, 0.0075, 0), bush(9, 0.8, 2), bush(10, 0.1, 1, 26), bush(11, 0), bulrush(12), lingon(13), fireweed(14), moss(15), fallen(16)]
+if __name__ == '__main__': CELLS = [birch(1, 4, 0.6), birch(2, 4, 0.5), birch(3, 1, 0.2), birch(4, 0, 0), fern(5, 0), fern(6, 1), grass(7, 190, 0.9, 0.0021, 5), grass(8, 115, 0.94, 0.0042, 0), bush(9, 0.8, 2), bush(10, 0.1, 1, 26), bush(11, 0), bulrush(12), lingon(13), fireweed(14), moss(15), fallen(16)]
 TALL = {11: 0.5, 8: 0.84, 9: 0.84, 10: 0.84, 1: 0.93, 0: 0.96, 14: 0.93, 12: 0.93}                                                                  # drawn smaller, to fit their squares
 # How light each comes out on average (as the pictures the game's own tints were made for); the others are themselves.
 MEAN = {4: (0.49, 0.43, 0.28), 5: (0.44, 0.37, 0.25), 6: (0.39, 0.395, 0.335), 7: (0.37, 0.375, 0.31)}

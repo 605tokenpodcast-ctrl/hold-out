@@ -90,6 +90,8 @@ export function makeTextures() {
     }
     for (let i = 0; i < 12; i++) { const x = r() * 256, y = r() * 256, a = r() * 7, l = 8 + r() * 14; wrap(256, 256, x, y, (p, q) => { for (const [t, s] of [[c, 'rgb(78,62,50)'], [h, 'rgb(230,230,230)']] as [C, string][]) { t.strokeStyle = s; t.lineWidth = 1.3; t.beginPath(); t.moveTo(p, q); t.quadraticCurveTo(p + Math.cos(a + 0.3) * l * 0.5, q + Math.sin(a + 0.3) * l * 0.5, p + Math.cos(a) * l, q + Math.sin(a) * l); t.stroke(); } }); }
   }), THREE.NoColorSpace));
+  /** The feather moss that carpets the woods between the trees; without its picture, the litter stands in for it. */
+  const moss = photo('moss') ? tile(shot('moss', () => new THREE.Texture(), THREE.NoColorSpace)) : litter;
   /** Meadow: a mat of short blades, lit at their tips. */
   const turf = tile(shot('turf', () => cover(103, (c, h, r) => {
     fillAll(c, 'rgb(92,92,76)'); fillAll(h, 'rgb(40,40,40)'); soft(c, r, 30, 16, 44, [[70, 72, 52], [122, 112, 84]], 0.5);
@@ -262,7 +264,7 @@ export function makeTextures() {
   };
   // The scans' picture: null if it didn't come, and then the shapes made in code are drawn instead.
   const scans = photo('scans') ? shot('scans', () => bark) : null;
-  return { scans, litter, turf, stone, gravel, fern, bark, birch, timber, timberN: photo('timber_n') ? tile(shot('timber_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, bough, leaves, twigs, grass, cattail, ground, ripple, ice, snow, puff, prints };
+  return { scans, litter, moss, turf, stone, gravel, fern, bark, birch, timber, timberN: photo('timber_n') ? tile(shot('timber_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, bough, leaves, twigs, grass, cattail, ground, ripple, ice, snow, puff, prints };
 }
 export type Textures = ReturnType<typeof makeTextures>;
 /** Frees a run's textures. All are made afresh each run (the photos behind them, and `fabric`, are kept). */

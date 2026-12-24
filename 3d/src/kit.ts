@@ -135,7 +135,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         {
           vec4 wpp = vec4(transformed, 1.0); vec3 wnn = normal;
           #ifdef USE_INSTANCING
-            wpp = instanceMatrix * wpp; wnn = mat3(instanceMatrix) * wnn;
+            mat3 im3 = mat3(instanceMatrix); wpp = instanceMatrix * wpp; wnn = im3 * (wnn / vec3(dot(im3[0], im3[0]), dot(im3[1], im3[1]), dot(im3[2], im3[2])));
           #endif
           ${p.vmain ?? ''}
           vWP = (modelMatrix * wpp).xyz; vWN = normalize(mat3(modelMatrix) * wnn);
