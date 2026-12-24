@@ -233,7 +233,7 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }) {
       normal = normalize(abs(det) * normal - 0.0009 * (1.0 - smoothstep(3.0, 8.0, length(vViewPosition))) * sign(det) * (dFdx(weaveH) * r1 + dFdy(weaveH) * r2)); }`,
     // Cloth is rough, so it stays bright toward its edges, and its nap catches light there.
     light: 'mix(max(ndl, 0.0), smoothstep(-0.12, 1.0, ndl) * 0.96, min(1.0, dot(vWeave.xyz, vec3(1.0))))',
-    glow: `{ float e = 1.0 - abs(dot(normalize(vWN), normalize(uEye - vWP))), nap = dot(vWeave.xyz, vec3(1.0)); outgoingLight += (uSkyC * (0.05 + diffuseColor.rgb) * 0.4 + reflectedLight.directDiffuse * 0.5) * e * e * (0.35 + 0.65 * e) * (0.35 + nap) * (1.0 - 0.6 * uWet); }`,
+    glow: `{ float e = 1.0 - abs(dot(normalize(vWN), normalize(uEye - vWP))), nap = dot(vWeave.xyz, vec3(1.0)); outgoingLight += uBounce * (diffuseColor.rgb + 0.035) + (uSkyC * (0.05 + diffuseColor.rgb) * 0.4 + reflectedLight.directDiffuse * 0.5) * e * e * (0.35 + 0.65 * e) * (0.35 + nap) * (1.0 - 0.6 * uWet); }`,
   });
 }
 /**

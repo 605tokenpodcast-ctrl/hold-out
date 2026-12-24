@@ -224,7 +224,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         #endif
         outgoingLight += diffuseColor.rgb * uSunC * pow(max(dot(normalize(vWP - uEye), uSunD), 0.0), 3.0) * ${p.through.toFixed(3)} * reach;
       }` : '',
-      p.rim ? `{ float e = 1.0 - abs(dot(normalize(vWN), normalize(uEye - vWP))); outgoingLight += uBounce * diffuseColor.rgb + uSkyC * (0.15 + diffuseColor.rgb) * e * e * e * ${(p.rim * 0.45).toFixed(3)}; }` : '',
+      p.rim ? `{ float e = 1.0 - abs(dot(normalize(vWN), normalize(uEye - vWP))); outgoingLight += uBounce * (diffuseColor.rgb + 0.035) + uSkyC * (0.15 + diffuseColor.rgb) * e * e * e * ${(p.rim * 0.45).toFixed(3)}; }` : '',
     ].join('');
     if (lit) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `${lit}\n#include <opaque_fragment>`);
     // The haze is lit where you look toward a low sun.
