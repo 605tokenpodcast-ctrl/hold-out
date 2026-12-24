@@ -556,7 +556,7 @@ export class Ui {
     this.needle = 0; this.needleKey = '';
     this.pointCompass(this.northOnScreen());
     this.setupJoystick();
-    for (const e of state.log.slice(-6)) this.addLog(e);
+    for (const e of state.log.slice(-6)) this.addLog(e, true);
     this.phaser?.destroy(true);
     this.scene = null;
     // Drawn at the screen's real pixel density (up to 2x) and shown at CSS size, so the art is
@@ -660,8 +660,9 @@ export class Ui {
   }
 
   private logQuiet = 0;
-  addLog(e: LogEntry) {
-    if (this.game) sound.onLog(e.text, this.game);
+  /** `old`: a line from before, shown again as a run is opened. It isn't heard again. */
+  addLog(e: LogEntry, old = false) {
+    if (this.game && !old) sound.onLog(e.text, this.game);
     this.resultBuf?.push(e);
     const log = document.getElementById('log');
     if (!log) return;
