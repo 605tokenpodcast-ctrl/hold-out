@@ -144,7 +144,7 @@ const furShapes = new Map<string, THREE.InstancedBufferGeometry>();
 function furOver(kind: Built, look: Look, away: () => number) {
   const h = HAIR[kind], s = model(kind); if (!h || !s) return null;
   let g = furShapes.get(kind); if (!g) furShapes.set(kind, g = furShape(s, kind, h.fine, h.nap, h.most));
-  const w = { layers: { value: 1 }, show: look.show }, many = () => { const d = away(); return FUR.layers < 3 || d > h.near ? 0 : Math.round((FUR.layers + (h.most ? -1 : 2)) * clamp(1.3 - d / h.near, 0.35, 1)); };
+  const w = { layers: { value: 1 }, show: look.show }, many = () => { const d = away(); return FUR.layers < 3 || d > h.near ? 0 : Math.round((FUR.layers + (h.most ? -2 : 0)) * clamp(1.3 - d / h.near, 0.35, 1)); };
   return { shape: g, mat: furMat(kind, g, w, h.gleam), many, ready: (m: THREE.Mesh) => layered(m, w, many) };
 }
 /**
