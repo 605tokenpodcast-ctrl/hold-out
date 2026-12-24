@@ -149,7 +149,7 @@ export class Plants {
 
   /** The spruce built in Blender: needles rendered from modelled boughs, with their own relief (the further ones do without it). */
   private addNeedles() {
-    const snow = { uniforms: { uLoad: { value: picture('needles_s') } }, pars: 'uniform sampler2D uLoad;', color: `diffuseColor.rgb *= vec3(1.22, 1.14, 0.92);\n${NEEDLE_SNOW}` };
+    const snow = { uniforms: { uLoad: { value: picture('needles_s') } }, pars: 'uniform sampler2D uLoad;', color: `diffuseColor.rgb *= vec3(1.62, 1.50, 1.22);\n${NEEDLE_SNOW}` };
     for (const [name, bumps] of [['needles', relief('needles_n')], ['sprigs', {}]] as const)
       this.mats[name] = lam({ map: picture('needles'), ...bumps, ...card, alphaTest: 0.4 }, { key: name, wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, ...snow });
     this.mats.young = lam({ map: picture('needles'), ...card, alphaTest: 0.4 }, { key: 'young', sway: 0.012, cut: true, soft: true, through: 0.5, fade: [21, 29], ...snow });
@@ -581,7 +581,7 @@ export class Plants {
       if (t === Tile.Forest || t === Tile.Bog) for (let i = 0; i < 3; i++) {
         const h = hashXY(x, y, 940 + i), a = (h & 255) / 255, gx = x + ((h >>> 8) & 255) / 255, gy = y + ((h >>> 16) & 255) / 255, k = 0.7 + (h >>> 24) / 255 * 0.7;
         // Ferns in drifts, gone under once the snow is deep; young spruce where there's light.
-        if (a < 0.42 * lush && snow < 0.7 && t === Tile.Forest) { const v = 0.75 + ((h >>> 3) & 15) / 40; add(2, gx, gy, h % 63 / 10, k * (1 - snow * 0.4), k * (1 - snow * 0.6), 0.02, v * 0.31, v * (0.235 - 0.03 * straw), v * 0.13); }
+        if (a < 0.42 * lush && snow < 0.7 && t === Tile.Forest) { const v = 0.75 + ((h >>> 3) & 15) / 40; add(2, gx, gy, h % 63 / 10, k * (1 - snow * 0.4), k * (1 - snow * 0.6), 0.02, v * 0.41, v * (0.32 - 0.03 * straw), v * 0.19); }
         else if (a > 0.86 + shade * 0.08) { const v = 0.8 + ((h >>> 3) & 15) / 30; add(3, gx, gy, h % 63 / 10, k, k * (0.8 + ((h >>> 5) & 15) / 15), 0.05, ...(this.more ? [v * 0.86, v * 0.76, v * 0.6] as const : [v, v, v * 0.95] as const)); }
       }
       // Dead branches under the trees, thickest in deep woods, and here and there the mossy stump of a tree long gone.
