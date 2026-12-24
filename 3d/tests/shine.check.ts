@@ -24,8 +24,9 @@ describe('wet surfaces (#170)', () => {
 describe('the shared material code', () => {
   it('has no name that a material of its own declares again, which would stop it drawing', () => {
     const dir = new URL('../src/', import.meta.url), names = (code: string) => [...code.matchAll(/(?:uniform|varying) (?:lowp |mediump |highp )?(?:float|vec[234]|sampler2D|mat[34]) ([^;]+);/g)].flatMap((m) => m[1].split(',').map((n) => n.trim()));
-    const kit = readFileSync(new URL('kit.ts', dir), 'utf8'), shared = new Set(names(kit.slice(kit.indexOf(".replace('#include <common>', `"), kit.indexOf("p.pars ?? ''"))));
-    expect(shared.has('uRained') && shared.has('uEye')).toBe(true);
-    for (const f of readdirSync(dir).filter((n) => n.endsWith('.ts') && n !== 'kit.ts')) for (const m of readFileSync(new URL(f, dir), 'utf8').matchAll(/pars: [`']([^`']*)[`']/g)) for (const n of names(m[1])) expect(shared.has(n), `${n} in ${f}`).toBe(false);
+    const kit = readFileSync(new URL('kit.ts', dir), 'utf8'), shared = new Set(names(kit.slice(kit.indexOf(".replace('#include <common>', `"), kit.indexOf("p.pars ?? ''")))), at = kit.indexOf(".replace('#include <common>', '"), first = new Set(names(kit.slice(at, kit.indexOf('p.near ?', at))));
+    expect(shared.has('uRained') && shared.has('uEye')).toBe(true); expect(first.has('uTime') && first.has('vWP')).toBe(true);
+    // `pars` goes with the shared names of the pixels' half, `vpars` with those of the corners' half.
+    for (const f of readdirSync(dir).filter((n) => n.endsWith('.ts') && n !== 'kit.ts')) for (const m of readFileSync(new URL(f, dir), 'utf8').matchAll(/(v?)pars: [`']([^`']*)[`']/g)) for (const n of names(m[2])) expect((m[1] ? first : shared).has(n), `${n} in ${f}`).toBe(false);
   });
 });

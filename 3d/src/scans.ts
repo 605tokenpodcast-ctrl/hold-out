@@ -116,15 +116,7 @@ export function rockMat(tex: Textures, key: string, moss: boolean, small?: [numb
           vLean = mat3(modelMatrix) * vLean;
           // The same two triangles to a square of the grid that the ground is drawn with.
           vec3 at = (modelMatrix * wpp).xyz; ivec2 q = ivec2(floor(at.xz)); vec2 b = at.xz - vec2(q); bool far = b.x + b.y > 1.0; if (far) b = 1.0 - b.yx;
-          float g = texelFetch(uGround, far ? q + 1 : q, 0).r; vFoot = at.y - g - (texelFetch(uGround, q + ivec2(1, 0), 0).r - g) * b.x - (texelFetch(uGround, q + ivec2(0, 1), 0).r - g) * b.y;
-          // Deep snow makes a cushion of its top, and buries what's low.
-          float deep = smoothstep(0.45, 0.95, uSnow), low = smoothstep(0.22, 0.06, vFoot) * deep, cap = deep * smoothstep(0.5, 0.9, normalize(wnn).y) * ${small ? '0.03' : '0.12'} * (1.0 - low) - 0.22 * low;
-          wpp.y += cap; vFoot += cap;
-          #ifdef USE_INSTANCING
-            transformed += cap * vec3(im3[0].y, im3[1].y, im3[2].y) / vec3(dot(im3[0], im3[0]), dot(im3[1], im3[1]), dot(im3[2], im3[2])); // straight up, as the stone itself is turned
-          #else
-            transformed.y += cap;
-          #endif`,
+          float g = texelFetch(uGround, far ? q + 1 : q, 0).r; vFoot = at.y - g - (texelFetch(uGround, q + ivec2(1, 0), 0).r - g) * b.x - (texelFetch(uGround, q + ivec2(0, 1), 0).r - g) * b.y;`,
     pars: `uniform sampler2D uStone, uForm; varying vec3 vLean; varying vec2 vAt; varying float vFoot; vec3 gUp; ${moss ? 'uniform sampler2D uMoss, uLitter;' : ''}`,
     color: `{
         vec3 f = texture2D(uForm, vAt).rgb, up = normalize(vWN), an = abs(up), t = vec3(0.0); vec2 p = vWP.xz; float tone = dot(f, vec3(0.299, 0.587, 0.114));
@@ -156,9 +148,9 @@ export function rockMat(tex: Textures, key: string, moss: boolean, small?: [numb
         if (uSnow > 0.25 || uRime > 0.0) {
           float lie = smoothstep(0.56, 0.70, gUp.y * 0.35 + up.y * 0.65 + (t.g - 0.5) * 0.22 + 0.3 * (smoothstep(0.25, 0.9, uSnow) - 1.0)) * smoothstep(0.25, 0.6, uSnow);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * 0.45);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.885, 0.96), lie); gUp = normalize(mix(gUp, up, lie));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.79, 0.85), lie); gUp = normalize(mix(gUp, up, lie));
           // Blown up against its foot, and lying as the ground does.
-          float drift = smoothstep(${small ? '0.07, 0.03' : '0.15, 0.05'}, vFoot + (t.g - 0.45) * 0.1) * smoothstep(0.4, 0.8, uSnow); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.885, 0.96), drift); gUp = normalize(mix(gUp, vec3(0.0, 1.0, 0.0), drift * 0.8));
+          float drift = smoothstep(${small ? '0.07, 0.03' : '0.15, 0.05'}, vFoot + (t.g - 0.45) * 0.1) * smoothstep(0.4, 0.8, uSnow); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.79, 0.85), drift); gUp = normalize(mix(gUp, vec3(0.0, 1.0, 0.0), drift * 0.8));
           // Wind crust and soft hollows in it.
           if (uSheen > 0.5) { lie = max(lie, drift); vec2 q = vWP.xz * 3.1 + vWP.y * 1.7; float h = vnoise(q) + 0.35 * vnoise(q * 4.3); gUp = normalize(gUp - vec3(vnoise(q + vec2(0.3, 0.0)) + 0.35 * vnoise(q * 4.3 + vec2(1.3, 0.0)) - h, 0.0, vnoise(q + vec2(0.0, 0.3)) + 0.35 * vnoise(q * 4.3 + vec2(0.0, 1.3)) - h) * 0.55 * lie); }
         }

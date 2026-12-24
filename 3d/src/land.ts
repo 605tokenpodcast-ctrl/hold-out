@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { Tile, type World } from '../../src/sim/world';
 import { Noise } from '../../src/game/art/noise';
 import { SWELL } from './art/bedrock';
-import { S, U, patch, clamp, ease, mix, rand } from './kit';
+import { CUT, S, U, patch, clamp, ease, mix, rand } from './kit';
 import type { Textures } from './paint';
 
 const CHUNK = 16;
@@ -94,6 +94,12 @@ export class Relief {
     // The same two triangles the mesh draws, so feet stay on the ground.
     return u + v <= 1 ? g[k] + (g[k + 1] - g[k]) * u + (g[k + n] - g[k]) * v
       : g[k + n + 1] + (g[k + n] - g[k + n + 1]) * (1 - u) + (g[k + 1] - g[k + n + 1]) * (1 - v);
+  }
+  /** How it leans there as it's lit (its corners' own directions, carried across): metres up a metre, east and south. */
+  lean(x: number, y: number): [number, number] {
+    const fx = clamp(x * 2, 1, this.n - 2.001), fy = clamp(y * 2, 1, this.h * 2 - 1.001), i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, g = this.grid, n = this.n, k = j * n + i, low = u + v <= 1;
+    const [a, p, q] = low ? [1 - u - v, u, v] : [u + v - 1, 1 - v, 1 - u], o = low ? k : k + n + 1, up = (d: number) => (a * (g[o + d] - g[o - d]) + p * (g[k + 1 + d] - g[k + 1 - d]) + q * (g[k + n + d] - g[k + n - d])) / S;
+    return [up(1), up(n)];
   }
   creekAt(x: number, y: number): number {
     const i = clamp(Math.round(x * 2), 0, this.n - 1), j = clamp(Math.round(y * 2), 0, this.h * 2);
@@ -211,17 +217,19 @@ export class Land {
     this.ground = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
       key: 'ground',
       uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uStone: { value: tex.stone }, uBed: { value: tex.bedrock }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uSize: { value: new THREE.Vector2(w * S, h * S) } },
-      vpars: 'attribute vec4 cover; varying vec4 vCover;', vmain: 'vCover = cover;',
+      vpars: 'attribute vec4 cover; varying vec4 vCover; uniform vec3 uEye; uniform float uCut;', vmain: `vCover = cover;
+          // Snow heaped on a boulder (rocks.ts) sinks away where the camera looks through that.
+          if (uCut > 0.5 && dot(cover, vec4(1.0)) > 1.5) { vec3 at = wpp.xyz, ab = uMe - uEye; float t = clamp(dot(at - uEye, ab) / dot(ab, ab), 0.0, 1.0); wpp.y -= 2.0 * max(1.0 - smoothstep(${CUT.wood.eye[0].toFixed(2)}, ${CUT.wood.eye[1].toFixed(2)}, distance(at, uEye)), t < 0.985 ? 1.0 - smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(at, uEye + ab * t)) : 0.0); transformed = wpp.xyz; }`,
       pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform vec2 uSize; uniform float uBlow; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; vec2 gDrift = vec2(0.0); vec2 gSunk = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW}
         vec4 cov(sampler2D t, vec2 p, float w) { return w > 0.01 ? texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
       color: `{
         float dist = distance(vWP, uEye), far = smoothstep(25.0, 80.0, dist);
         float g1 = texture2D(uGrain, vWP.xz * 0.19).r, g2 = texture2D(uGrain, vWP.zx * 0.047 + 0.3).r;
         vec3 n = normalize(vWN);
-        float steep = smoothstep(0.88, 0.7, n.y);
+        float sum = dot(vCover, vec4(1.0)), steep = sum > 1.5 ? sum - 2.0 : smoothstep(0.88, 0.7, n.y); // snow heaped on boulders stays snow however steep it is: it says how steep the ground under it is (rocks.ts)
         // Four covers, the one standing higher at each spot winning, so leaves lie on grass and pebbles poke through sand.
         vec2 p = vWP.xz * 0.52, turned = vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
-        vec4 w = vCover; w.z = max(w.z, steep); w.xyw *= 1.0 - steep;
+        vec4 w = vCover / sum; w.z = max(w.z, steep); w.xyw *= 1.0 - steep;
         // The highest waves of the year leave a line of needles and twigs along the shore.
         if (uSheen > 0.5 && w.w > 0.2) { float line = vWP.y - 0.36 - (g2 - 0.5) * 0.35, left = smoothstep(0.085, 0.02, abs(line)) * smoothstep(0.40, 0.55, g1 + (g2 - 0.5) * 0.4) * 0.62 * w.w; w.x += left; w.w -= left; }
         // The woods wear needles and litter, thickest under the trees, and between them a carpet of moss.
@@ -594,6 +602,13 @@ export class Land {
     const { w, h } = this.world, dx = x - w / 2, dy = y - h / 2, k = Math.max(1, Math.abs(dx) / (w / 2), Math.abs(dy) / (h / 2));
     const ex = w / 2 + dx / k, ey = h / 2 + dy / k, l = Math.max(Math.abs(ex - w / 2), Math.abs(ey - h / 2));
     return Math.max(0.6, this.relief.at(ex, ey)) + (k - 1) * l * 0.16 * (1.2 + Math.sin(ex * 0.13 + ey * 0.17));
+  }
+
+  /** What the ground wears at its corner nearest a point in tiles: its four covers, then its colour. For what's drawn as the ground is, but lies on it. */
+  wears(x: number, y: number): number[] {
+    const { w, h } = this.world, m = CHUNK * 2 + 1, i = clamp(Math.round(x * 2), 0, w * 2), j = clamp(Math.round(y * 2), 0, h * 2), cx = Math.min(Math.floor(i / 2 / CHUNK), Math.ceil(w / CHUNK) - 1), cy = Math.min(Math.floor(j / 2 / CHUNK), Math.ceil(h / CHUNK) - 1);
+    const { cover, color } = this.fine[cy * Math.ceil(w / CHUNK) + cx].attributes, k = (j - cy * CHUNK * 2) * m + i - cx * CHUNK * 2;
+    return [...cover.array.slice(k * 4, k * 4 + 4), ...color.array.slice(k * 3, k * 3 + 3)];
   }
 
   /** The land's colours for the season: meadows go green, gold, straw. Cheap to call; it works only on a change. */

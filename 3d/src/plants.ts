@@ -16,6 +16,7 @@ import { boughTips, type Hang } from './drips';
 import { REED_SNOW, SQUARE, fallenLeaves, floraMats, floraReady, plant, wild } from './flora';
 import { DETAIL, model, picture, ranged, relief, tiered } from './models';
 import { deadfall } from './logs';
+import { BoulderSnow, heaped } from './rocks';
 import { heap, onGround, rockMat, scan, scanMat, scanned, type Lay, type Scan } from './scans';
 import type { Textures } from './paint';
 
@@ -93,7 +94,8 @@ export class Plants {
   readonly standing: Spot[] = []; picked = 0;
   /** The shade where each of those meets the ground (#168). */
   *footing(): Iterable<Contact> {
-    for (const sp of this.standing) { const [long, wide, dark] = FOOTING[sp.o.type], cut = isTree(sp.o.type) && this.g.amountOf(sp.o) <= 0 ? 0.75 : 1; yield { x: sp.x, z: sp.z, long: long * sp.s * cut, wide: wide * sp.s * cut, turn: sp.r, dark: sp.o.type === 'bush' && this.g.day > 15 ? dark * 0.5 : dark }; }
+    const deep = heaped(U.snow.value); // which throws light back into the shade, and is heaped against boulders
+    for (const sp of this.standing) { const [long, wide, dark] = FOOTING[sp.o.type], cut = isTree(sp.o.type) && this.g.amountOf(sp.o) <= 0 ? 0.75 : 1; yield { x: sp.x, z: sp.z, long: long * sp.s * cut, wide: wide * sp.s * cut, turn: sp.r, dark: sp.o.type === 'bush' && this.g.day > 15 ? dark * 0.5 : sp.o.type === 'rocks' ? dark * (1 - clamp(deep * 5)) : dark * (1 - 0.4 * deep) }; }
   }
   reach = REACH.far;
   /** Tiles off at which the weather hides everything: nothing's drawn past it. */
@@ -165,7 +167,9 @@ export class Plants {
     }
     this.makeSmall();
     this.makeBeyond();
+    this.boulders = [...this.spots.values()].filter((sp) => sp.o.type === 'rocks'); this.heaped = new BoulderSnow(land); this.group.add(this.heaped.mesh);
   }
+  private boulders: Spot[]; private heaped: BoulderSnow;
 
   /** The spruce built in Blender: needles rendered from modelled boughs, with their own relief (the further ones do without it). */
   private addNeedles() {
@@ -553,6 +557,7 @@ export class Plants {
       if (k.far && d > this.full) put(k.far.mesh, sp); else for (const m of k.low && d > this.fine ? k.low : k.meshes) { put(m, sp); for (const e of sp.also ?? []) put(m, e); }
     }
     list.length = 0;
+    this.heaped.lay(heaped(U.snow.value) <= 0 ? [] : this.boulders.flatMap((sp) => { const n = Math.hypot(sp.o.x + 0.5 - px, sp.o.y + 0.5 - py) < this.fine * 1.6 && !this.hidden.has(sp.o.id) && this.modelOf(sp, day, runDay); return n ? [{ id: sp.o.id, geo: this.kinds.get(n)!.meshes[0].geometry, m: sp.m }] : []; }), U.snow.value, !DETAIL.least);
     for (const k of this.kinds.values()) { for (const m of k.meshes) send(m); for (const m of k.low ?? []) send(m); if (k.far) send(k.far.mesh); }
   }
 
@@ -626,8 +631,8 @@ export class Plants {
         if (bare && (h & 255) < 34 + shade * 50 && snow < 0.8) { const v = 0.75 + ((h >>> 22) & 15) / 40; add(5, gx, gy, (h >>> 23) / 80, k, k, 0.01 + snow * 0.05, v, v * 0.97, v * 0.93); }
         else if (bare && (h & 255) > 251 && !g.objIndex.get(g.idx(x, y))?.length) add(6, x + 0.5, y + 0.5, (h >>> 23) / 80, k, k, 0.04, 0.95, 0.95, 0.9);
       }
-      const st = t === Tile.Sand || t === Tile.Creek ? 2 : t === Tile.Rock ? 2 : t === Tile.Water ? 1 : 0, broken = this.more && t === Tile.Rock ? this.more + 5 : 4;
-      for (let i = 0; i < st; i++) { const h = hashXY(x, y, 970 + i); if ((h & 7) < 5 && !(st > 1 && g.objIndex.get(g.idx(x, y))?.length)) { const k = (0.6 + ((h >>> 4) & 15) / 11) * (this.more ? 0.62 : 1), v = ((h >>> 12) & 15) / 15; add(broken, x + ((h >>> 8) & 255) / 255, y + ((h >>> 16) & 255) / 255, (h >>> 24) / 40, k, k * (0.75 + ((h >>> 3) & 7) / 14), 0.03 + 0.07 * snow, ...(this.more ? (broken === 4 ? [0.3 + v * 0.22, 0.29 + v * 0.19, 0.27 + v * 0.14] as const : [0.18 + v * 0.13, 0.175 + v * 0.115, 0.165 + v * 0.085] as const) : [1, 1, 1] as const)); } }
+      const st = heaped(snow) > 0.6 ? 0 : t === Tile.Sand || t === Tile.Creek ? 2 : t === Tile.Rock ? 2 : t === Tile.Water ? 1 : 0, broken = this.more && t === Tile.Rock ? this.more + 5 : 4;
+      for (let i = 0; i < st; i++) { const h = hashXY(x, y, 970 + i); if ((h & 7) < 5 && !(st > 1 && g.objIndex.get(g.idx(x, y))?.length)) { const k = (0.6 + ((h >>> 4) & 15) / 11) * (this.more ? 0.62 : 1), v = ((h >>> 12) & 15) / 15; add(broken, x + ((h >>> 8) & 255) / 255, y + ((h >>> 16) & 255) / 255, (h >>> 24) / 40, k, k * (0.75 + ((h >>> 3) & 7) / 14), 0.03 + 0.07 * snow + 0.13 * heaped(snow), ...(this.more ? (broken === 4 ? [0.3 + v * 0.22, 0.29 + v * 0.19, 0.27 + v * 0.14] as const : [0.18 + v * 0.13, 0.175 + v * 0.115, 0.165 + v * 0.085] as const) : [1, 1, 1] as const)); } }
       if (mossK > 0.15 && snow < 0.35) { const c = mossClump(w.tiles, w.w, w.h, w.seed, x, y, dampOf(at, x, y)); if (c) { add(1, c.x, c.y, c.x * 9, c.r * S * 1.4, mossK, 0.03, 1, 1, 1); if (this.more && snow < 0.6) add(this.more + 1, c.x, c.y, c.x * 9, c.r * S * 1.5, mossK, 0.03, 1, 1, 1); } }
       if (snow > 0.5 && (t === Tile.Forest || t === Tile.Bog)) for (let i = 0; i < 2; i++) {
         const h = hashXY(x, y, 1030 + i), long = (h & 15) < 4;
@@ -677,7 +682,7 @@ export class Plants {
   dispose() {
     for (const k of this.kinds.values()) { for (const m of [...k.meshes, ...k.low ?? []]) { m.geometry.dispose(); m.dispose(); } if (k.far) { k.far.mesh.geometry.dispose(); (k.far.mesh.material as THREE.Material).dispose(); k.far.mesh.dispose(); k.far.rt.dispose(); } }
     for (const m of [...this.small, ...this.smallLow]) if (m) { m.geometry.dispose(); m.dispose(); }
-    this.beyond.dispose(); // its shape and picture are the far spruce's, freed above
+    this.heaped.mesh.geometry.dispose(); this.beyond.dispose(); // its shape and picture are the far spruce's, freed above
     for (const m of Object.values(this.mats)) m.dispose();
   }
 }
