@@ -101,6 +101,8 @@ export interface Patch {
   uniforms?: Record<string, THREE.IUniform>;
   /** Extra light added at the end. */
   glow?: string;
+  /** How much of a light is taken in, for `ndl`, the light's slant (-1..1, below 0 from behind): `max(ndl, 0.0)` unless told. */
+  light?: string;
   /** Extra code on the finished colour (as shown on screen), before the haze. */
   last?: string;
   key: string;
@@ -185,6 +187,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
     if (p.soft) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
     }
+    if (p.light) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_lambert_pars_fragment>', THREE.ShaderChunk.lights_lambert_pars_fragment.replace('float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', 'float ndl = dot(geometryNormal, directLight.direction);').replace('dotNL * directLight.color', `(${p.light}) * directLight.color`));
     // A model's relief picture costs some sums and a look-up a pixel, so slow devices go without both.
     if ('normalMap' in mat && mat.normalMap) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace(/#if defined\( USE_NORMALMAP_TANGENTSPACE \)[^]*?(?=#ifdef USE_CLEARCOAT_NORMALMAP\s+#ifdef)/, ''))
       .replace('#include <normal_fragment_maps>', `if (uSheen > 0.5${p.plain ? ' && uPlain < 0.5' : ''}) {
@@ -221,6 +224,20 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   };
   return mat;
 }
+
+/**
+ * For `glow`: light sliding along strands of hair, which run up the picture on their cards (or down it): a tight pale gleam, and a wider one in the
+ * hair's own colour a little further back. `k`: how glossy. Both only where the sun gets to.
+ */
+export const strands = (k: number) => `if (uSheen > 0.5) {
+        vec2 su = dFdx(vMapUv), sv = dFdy(vMapUv); vec3 along = dFdx(vWP) * sv.x - dFdy(vWP) * su.x; float run = length(along);
+        if (run > 1e-9) {
+          along /= run; vec3 to = normalize(uEye - vWP), wide = normalize(vWN); float lit = min(1.0, dot(reflectedLight.directDiffuse, vec3(0.33)) / max(dot(diffuseColor.rgb * uSunC, vec3(0.33)), 0.004)), jag = (dot(diffuseColor.rgb, vec3(1.0)) - 0.25) * 0.25;
+          vec3 h = normalize(to + uSunD), a = normalize(along + wide * (0.08 + jag)), b = normalize(along - wide * (0.12 - jag)); float s = dot(a, h), t = dot(b, h);
+          s = pow(max(0.0, 1.0 - s * s), 45.0); t = pow(max(0.0, 1.0 - t * t), 9.0);
+          outgoingLight += uSunC * lit * ${k.toFixed(3)} * (s * 0.09 + t * diffuseColor.rgb * 0.9);
+        }
+      }`;
 
 const Y = new THREE.Vector3(0, 1, 0);
 /**

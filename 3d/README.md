@@ -31,6 +31,10 @@ with a colour at each corner instead of its picture. `DETAIL.least` follows the 
 moose, the deer, the grouse and the jay come with the run; every other animal, and what's left of a kill (`kill.ts`), is sent for
 the first time it's wanted (`beastsReady`).
 
+The survivor's pictures hold folds, seams and soft shade only. Thread, leather grain, dirt, pores, and how cloth, skin and hair take light are added as it's drawn
+(`madeCloth`, `FLESH`, `madeHair` in `figure.ts`, `light` and `strands` in `kit.ts`), on the pace steps that have `U.shine`. `WORN` recolours your clothes over the picture's own;
+empty it when pictures come with the colours wanted. `own` in `MADE` is how light each part is on the picture, so measure it again with new ones.
+
 Animals are sculpted the same way by `art/beasts.py` into `src/art/beasts.bin`. `beasts.ts` gives them fur (a few thin
 layers, fewer at each pace step) and gaits that follow the distance covered; `animals.ts` decides what each one does.
 

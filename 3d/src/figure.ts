@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import file from './art/figure.bin?url';
 import rig from './art/figure.json';
-import { patch, type Build } from './kit';
+import { patch, strands, type Build } from './kit';
 import { loadLods } from './lods';
 import { DETAIL, JOINTED, groupShape, model as built, picture, relief, ranged, seat } from './models';
 import { packed } from './packed';
@@ -153,12 +153,20 @@ function cloth(w: Wear): THREE.MeshLambertMaterial {
 
 // ---------- The one built in Blender (models.ts) ----------
 
-/** What each part of it does in the weather, how it gleams (leather 0.34, metal more), and its dye on a medic: a colour, and how light the part's own is. */
-const MADE: Record<string, { frost?: number; wet?: number; mitt?: boolean; gloss?: number; medic?: [string, number] }> = {
-  coat: { frost: 0.55, wet: 1, medic: ['#c2560f', 0.105] }, hood: { frost: 0.55, wet: 1, medic: ['#c2560f', 0.08] }, trousers: { frost: 0.15, wet: 1, medic: ['#1c2531', 0.07] },
-  boot: { wet: 0.5, gloss: 0.34, medic: ['#2a241f', 0.034] }, sole: { medic: ['#15120f', 0.012] }, sock: { frost: 0.4, medic: ['#6f6656', 0.17] }, laces: { medic: ['#a08a5e', 0.35] }, glove: { mitt: true, gloss: 0.24, medic: ['#1b1e22', 0.034] },
-  hat: { frost: 0.5 }, band: { frost: 0.4 }, headlamp: { gloss: 0.2 }, lens: { gloss: 0.9 }, harness: { gloss: 0.15 }, buckles: { gloss: 0.7 }, pack: { frost: 0.35, wet: 0.5 }, lid: { frost: 0.6, wet: 0.5 }, packstraps: {}, bedroll: { frost: 0.6, wet: 0.5 },
+/**
+ * What each part of it does in the weather, how it gleams (leather 0.34, metal more), its weave (`fabric` in paint.ts) and how strong, how much dirt
+ * it takes, how light it is on the model's picture (`own`), and its dye on a medic: a colour, and what lightness of the picture's comes out as that.
+ */
+interface Made { frost?: number; wet?: number; mitt?: boolean; gloss?: number; weave?: [(typeof WEAVES)[number], number]; dirt?: number; own?: number; medic?: [string, number] }
+const MADE: Record<string, Made> = {
+  coat: { frost: 0.55, wet: 1, weave: ['coat', 0.8], dirt: 0.8, own: 0.058, medic: ['#c2560f', 0.105] }, hood: { frost: 0.55, wet: 1, weave: ['coat', 0.7], own: 0.011, medic: ['#c2560f', 0.08] }, trousers: { frost: 0.15, wet: 1, weave: ['twill', 1], dirt: 1, own: 0.04, medic: ['#1c2531', 0.07] },
+  boot: { wet: 0.5, gloss: 0.34, weave: ['hide', 0.9], dirt: 1, own: 0.019, medic: ['#2a241f', 0.034] }, sole: { dirt: 1, own: 0.002, medic: ['#15120f', 0.012] }, sock: { frost: 0.4, weave: ['knit', 1], dirt: 0.7, own: 0.044, medic: ['#6f6656', 0.17] }, laces: { dirt: 0.8, own: 0.08, medic: ['#a08a5e', 0.35] }, glove: { mitt: true, gloss: 0.24, weave: ['hide', 0.9], dirt: 0.5, own: 0.011, medic: ['#1b1e22', 0.034] },
+  hat: { frost: 0.5, weave: ['knit', 0.5], own: 0.03 }, band: { frost: 0.4, weave: ['knit', 0.5], own: 0.015 }, headlamp: { gloss: 0.2 }, lens: { gloss: 0.9 }, harness: { gloss: 0.15, weave: ['twill', 0.7] }, buckles: { gloss: 0.7 }, pack: { frost: 0.35, wet: 0.5, weave: ['twill', 1], dirt: 0.6, own: 0.039 }, lid: { frost: 0.6, wet: 0.5, weave: ['twill', 1], dirt: 0.3, own: 0.019 }, packstraps: { weave: ['twill', 0.7] }, bedroll: { frost: 0.6, wet: 0.5, weave: ['twill', 0.8], dirt: 0.3, own: 0.029 },
 };
+/** Your clothes' colours, in place of the brighter ones painted on the model's picture. A part left out keeps its picture's own; so does everything, if this is empty. */
+const WORN: Record<string, string> = { coat: '#522c21', hood: '#2a1712', trousers: '#3c3d39', boot: '#3b2b20', sock: '#4d483e', glove: '#33271c', hat: '#1f272d', band: '#192025', pack: '#433c2c', lid: '#2f2a1f', bedroll: '#30372a' };
+/** How much of the picture's own colouring is left under a dye of yours. */
+const OWN = 0.12;
 const made = new Map<string, THREE.BufferGeometry>();
 function madeShape(kind: 'you' | 'medic', group: string): THREE.BufferGeometry {
   // A medic has no beard, hat or pack; the hard hat and the crosses are the sculpted ones.
@@ -167,12 +175,14 @@ function madeShape(kind: 'you' | 'medic', group: string): THREE.BufferGeometry {
   if (geo) return geo;
   geo = groupShape(g, only);
   if (group === 'cloth') {
-    const stuff = new Uint8Array(g.corners * 4), dye = new Float32Array(g.corners * 4), c = new THREE.Color();
+    const stuff = new Uint8Array(g.corners * 4), dye = new Float32Array(g.corners * 4), weave = new Uint8Array(g.corners * 4), c = new THREE.Color();
     for (const p of g.parts) {
-      const m = MADE[p.name], t = [m.frost ?? 0, m.wet ?? 0, 0, m.mitt ? 1 : 0].map((v) => v * 255); if (medic && m.medic) c.set(m.medic[0]).multiplyScalar(1 / m.medic[1]);
-      for (let i = p.at; i < p.at + p.corners; i++) { stuff.set(t, i * 4); dye.set([c.r, c.g, c.b, m.gloss ?? 0], i * 4); }
+      // A dye below 0 is none: the picture's own colour.
+      const m = MADE[p.name], t = [m.frost ?? 0, m.wet ?? 0, (m.dirt ?? 0) * (medic ? 0.3 : 1), m.mitt ? 1 : 0].map((v) => v * 255), worn = WORN[p.name], to = medic ? m.medic : worn && ([worn, m.own!] as const); if (to) c.set(to[0]).multiplyScalar(1 / to[1]); else c.setRGB(-1, -1, -1);
+      const w = WEAVES.map((n) => (m.weave?.[0] === n ? m.weave[1] * 255 : 0));
+      for (let i = p.at; i < p.at + p.corners; i++) { stuff.set(t, i * 4); dye.set([c.r, c.g, c.b, m.gloss ?? 0], i * 4); weave.set(w, i * 4); }
     }
-    geo.setAttribute('aStuff', new THREE.BufferAttribute(stuff, 4, true)); geo.setAttribute('aDye', new THREE.BufferAttribute(dye, 4));
+    geo.setAttribute('aStuff', new THREE.BufferAttribute(stuff, 4, true)); geo.setAttribute('aDye', new THREE.BufferAttribute(dye, 4)); geo.setAttribute('aWeave', new THREE.BufferAttribute(weave, 4, true));
   }
   made.set(key, geo);
   return geo;
@@ -185,30 +195,72 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }) {
   // Both sides: the coat's skirt is a sheet, and shows its lining when you crouch.
   return patch(new THREE.MeshLambertMaterial({ map: picture('survivor'), ...relief('survivor_n'), side: THREE.DoubleSide }), {
     plain,
-    key: medic ? 'made-medic' : 'made', rim: 0.7, shine: { gloss: 'vDye.a + uWet * vStuff.y * 0.4', metal: 'smoothstep(0.5, 0.7, vDye.a)' }, uniforms: { uFrostK: w.frost, uWet: w.wet, uMitt: w.mitt },
-    vpars: 'attribute vec4 aStuff; attribute vec4 aDye; varying vec3 vOP; varying vec4 vStuff; varying vec4 vDye;',
-    vmain: `vOP = position; vStuff = aStuff; vDye = aDye;
+    key: medic ? 'made-medic' : 'made', shine: { gloss: 'vDye.a * (1.0 - 0.8 * gDirt) * (1.0 + 0.35 * weaveH) + uWet * vStuff.y * 0.4', metal: 'smoothstep(0.5, 0.7, vDye.a)' }, uniforms: { uFrostK: w.frost, uWet: w.wet, uMitt: w.mitt, uWeave: { value: fabric() } },
+    vpars: 'attribute vec4 aStuff; attribute vec4 aDye; attribute vec4 aWeave; varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave;',
+    vmain: `vOP = position; vON = normal; vStuff = aStuff; vDye = aDye; vWeave = aWeave;
       ${JOINTED}`,
-    pars: 'varying vec3 vOP; varying vec4 vStuff; varying vec4 vDye; uniform float uFrostK, uWet, uMitt;',
-    color: `{ ${medic ? 'diffuseColor.rgb = min(vec3(0.9), dot(diffuseColor.rgb, vec3(0.3333)) * vDye.rgb);' : ''}
+    pars: 'varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave; uniform float uFrostK, uWet, uMitt; uniform sampler2D uWeave; float weaveH = 0.0, gDirt = 0.0;',
+    color: `if (vDye.r >= 0.0) diffuseColor.rgb = min(vec3(0.9), mix(dot(diffuseColor.rgb, vec3(0.3333)) * vDye.rgb, diffuseColor.rgb, ${medic ? '0.0' : OWN.toFixed(2)}));
+      if (uSheen > 0.5) {
+        float far = distance(vWP, uEye), any = min(1.0, dot(vWeave, vec4(1.6)));
+        // Threads, stitches and grain, laid on it from three sides as it was made.
+        vec3 w = pow(abs(normalize(vON)), vec3(4.0)); w /= w.x + w.y + w.z;
+        weaveH = dot(vWeave, (texture2D(uWeave, vOP.zy * 6.0) - 0.5) * w.x + (texture2D(uWeave, vOP.xz * 6.0) - 0.5) * w.y + (texture2D(uWeave, vOP.xy * 6.0) - 0.5) * w.z);
+        // Uneven with wear and weather: blotches, and paler where the sun and the straps get at it.
+        float blot = vnoise(vOP.xy * vec2(17.0, 12.0) + vOP.z * 13.0) * 0.6 + vnoise(vOP.yx * 41.0 + vOP.z * 37.0) * 0.4, top = smoothstep(0.35, 0.95, normalize(vON).y) * vWeave.x;
+        diffuseColor.rgb *= 1.0 + weaveH * 0.8 + (blot - 0.5) * 0.42 * any;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3333))) * vec3(1.55, 1.3, 1.1) + 0.006, top * (0.08 + 0.3 * blot));
+        // Dirt: splashed up the boots and shins, ground into the knees, the seat of the coat's hem and the cuffs.
+        float up = vOP.y, arm = abs(vOP.x), knee = exp(-pow((up - 0.5) / 0.075, 2.0)) * smoothstep(0.2, -0.5, normalize(vON).z), hem = smoothstep(0.86, 0.72, up) * step(0.6, up) * vWeave.x, cuff = smoothstep(0.44, 0.55, arm);
+        float much = max(max(smoothstep(0.45, 0.0, up) * 0.8, knee * 0.8), max(hem * 0.6, cuff * 0.6)) + 0.08;
+        if (vStuff.z > 0.0 && much > 0.12) gDirt = vStuff.z * smoothstep(0.62, 0.1, blot + (vnoise(vOP.xy * 130.0 + vOP.z * 90.0) - 0.5) * 0.3 + 0.55 - much) * min(1.0, much * 1.3);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.062, 0.047, 0.031) * (0.75 + 0.5 * blot), gDirt * 0.72);
+      }
       diffuseColor.rgb *= 1.0 - 0.5 * uWet * vStuff.y;
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.48, 0.55, 0.62), uMitt * vStuff.w * 0.85);
-      ${FROSTED('vStuff.x')} }`,
+      ${FROSTED('vStuff.x')}`,
+    bump: `if (uSheen > 0.5) { vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
+      normal = normalize(abs(det) * normal - 0.0009 * (1.0 - smoothstep(3.0, 8.0, length(vViewPosition))) * sign(det) * (dFdx(weaveH) * r1 + dFdy(weaveH) * r2)); }`,
+    // Cloth is rough, so it stays bright toward its edges, and its nap catches light there.
+    light: 'mix(max(ndl, 0.0), smoothstep(-0.12, 1.0, ndl) * 0.96, min(1.0, dot(vWeave.xyz, vec3(1.0))))',
+    glow: `{ float e = 1.0 - abs(dot(normalize(vWN), normalize(uEye - vWP))), nap = dot(vWeave.xyz, vec3(1.0)); outgoingLight += (uSkyC * (0.05 + diffuseColor.rgb) * 0.4 + reflectedLight.directDiffuse * 0.5) * e * e * (0.35 + 0.65 * e) * (0.35 + nap) * (1.0 - 0.6 * uWet); }`,
   });
 }
+/**
+ * Skin: pores, and weather in the colour of it (red nose, cheeks and ears, a browner brow), before the needs go on; and how it takes light, which soaks
+ * in and comes out red a little way round into the shade.
+ */
+const FLESH = {
+  vars: 'varying vec3 vOP; float poreH = 0.0;',
+  color: `diffuseColor.rgb *= vec3(0.86, 0.84, 0.82);
+      if (uSheen > 0.5) {
+        vec3 o = vec3(abs(vOP.x), vOP.yz);
+        float raw = exp(-dot(o - vec3(0.0, 1.622, -0.11), o - vec3(0.0, 1.622, -0.11)) * 2600.0) + 0.5 * exp(-dot(o - vec3(0.048, 1.622, -0.075), o - vec3(0.048, 1.622, -0.075)) * 2200.0) + 0.8 * smoothstep(0.08, 0.089, o.x);
+        float patchy = vnoise(vOP.xy * 95.0 + vOP.z * 70.0) * 0.6 + vnoise(vOP.yx * 260.0 + vOP.z * 190.0) * 0.4;
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.98, 0.7, 0.66), clamp(raw * (0.2 + 0.7 * patchy), 0.0, 1.0)) * (0.86 + 0.28 * patchy) * mix(vec3(1.0), vec3(0.93, 0.86, 0.78), smoothstep(1.655, 1.68, vOP.y));
+        float near = 1.0 - smoothstep(1.2, 3.0, distance(vWP, uEye));
+        poreH = near > 0.0 ? near * (vnoise(vOP.xy * 1500.0 + vOP.z * 900.0) * 0.6 + vnoise(vOP.yx * 800.0 + vOP.z * 1300.0) * 0.4 - 0.5) : 0.0; diffuseColor.rgb *= 1.0 + poreH * 0.22;
+      }`,
+  bump: `if (uSheen > 0.5) { vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
+      normal = normalize(abs(det) * normal - 0.00022 * sign(det) * (dFdx(poreH) * r1 + dFdy(poreH) * r2)); }`,
+  light: 'uSheen < 0.5 ? vec3(max(ndl, 0.0)) : pow(clamp((ndl + vec3(0.32, 0.12, 0.07)) / vec3(1.32, 1.12, 1.07), 0.0, 1.0), vec3(1.35, 1.12, 1.07))',
+  /** Skin's thin film of oil, more down the middle of the face. */
+  oil: '0.13 + 0.12 * exp(-vOP.x * vOP.x * 1500.0) - 0.16 * poreH',
+};
 /** The skin under the beard is painted dark; on a medic, who shaves, it's brought back to a shadow of stubble. */
 const madeShaved = (plain: { value: number }) => patch(new THREE.MeshLambertMaterial({ map: picture('face'), ...relief('face_n') }), {
-  plain, key: 'made-shaved', rim: 0.7, vpars: 'varying float vUp;', pars: 'varying float vUp;', vmain: `vUp = position.y; ${JOINTED}`,
-  color: '{ float l = dot(diffuseColor.rgb, vec3(0.3333)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.4, 0.2, 0.125) * (0.72 + 1.6 * l), smoothstep(0.17, 0.07, l) * smoothstep(1.665, 1.63, vUp) * 0.9); }',
+  plain, key: 'made-shaved', rim: 0.5, shine: { gloss: FLESH.oil }, light: FLESH.light, bump: FLESH.bump, vpars: 'varying vec3 vOP;', pars: FLESH.vars, vmain: `vOP = position; ${JOINTED}`,
+  color: `${FLESH.color} { float l = dot(diffuseColor.rgb, vec3(0.3333)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.4, 0.2, 0.125) * (0.72 + 1.6 * l), smoothstep(0.17, 0.07, l) * smoothstep(1.665, 1.63, vOP.y) * 0.9); }`,
 });
 /** Your own face, which shows what you need: shadowed or hollow, flushed, blue-lipped, cracked with thirst, beaded with sweat or rain, pale or green. */
 const madeNeeds = (k: Skin, plain: { value: number }) => patch(new THREE.MeshLambertMaterial({ map: picture('face'), ...relief('face_n') }), {
-  plain, key: 'made-needs', rim: 0.7, shine: { gloss: 'gBead' }, uniforms: { uStainA: { value: picture('needs_a') }, uStainB: { value: picture('needs_b') }, uSkinA: k.a, uSkinB: k.b, uPale: k.pale, uGreen: k.green },
-  vpars: 'attribute vec3 aStainA; attribute vec3 aStainB; varying vec3 vSA; varying vec3 vSB;', vmain: `vSA = aStainA; vSB = aStainB; ${JOINTED}`,
-  pars: 'varying vec3 vSA; varying vec3 vSB; uniform sampler2D uStainA, uStainB; uniform vec3 uSkinA, uSkinB; uniform float uPale, uGreen; float gBead = 0.0;',
-  color: `{ vec3 a = vSA, b = vSB, c = diffuseColor.rgb; float split = 0.0;
+  plain, key: 'made-needs', rim: 0.5, shine: { gloss: `gBead + ${FLESH.oil}` }, light: FLESH.light, bump: FLESH.bump, uniforms: { uStainA: { value: picture('needs_a') }, uStainB: { value: picture('needs_b') }, uSkinA: k.a, uSkinB: k.b, uPale: k.pale, uGreen: k.green },
+  vpars: 'attribute vec3 aStainA; attribute vec3 aStainB; varying vec3 vSA; varying vec3 vSB; varying vec3 vOP;', vmain: `vOP = position; vSA = aStainA; vSB = aStainB; ${JOINTED}`,
+  pars: FLESH.vars + 'varying vec3 vSA; varying vec3 vSB; uniform sampler2D uStainA, uStainB; uniform vec3 uSkinA, uSkinB; uniform float uPale, uGreen; float gBead = 0.0;',
+  color: `${FLESH.color} { vec3 a = vSA, b = vSB, c = diffuseColor.rgb; float split = 0.0;
       if (uPlain < 0.5) { a = texture2D(uStainA, vMapUv).rgb; b = texture2D(uStainB, vMapUv).rgb; split = smoothstep(0.7, 0.95, b.g) * smoothstep(0.3, 0.12, a.b); }
       float lip = smoothstep(0.6, 0.95, b.g); b.g *= 0.3 + 0.7 * lip; a.b *= 0.5 + 0.5 * lip; a *= uSkinA; b *= uSkinB;
+      c = mix(c, vec3(0.2, 0.082, 0.052), 0.55 * lip); // weathered lips, not painted ones
       float l = dot(c, vec3(0.3, 0.55, 0.15));
       c = mix(c, l * vec3(1.28, 1.12, 1.02) + 0.03, uPale * 0.6 * (1.0 - 0.7 * lip)); c = mix(c, l * vec3(1.0, 1.06, 0.6), uGreen * 0.6);
       c *= mix(vec3(1.0), vec3(0.5, 0.36, 0.44), a.r); c *= mix(vec3(1.0), vec3(0.46, 0.38, 0.38), b.r);
@@ -219,12 +271,16 @@ const madeNeeds = (k: Skin, plain: { value: number }) => patch(new THREE.MeshLam
 /** The eyes and the inside of the mouth, and the rag round a cut hand (all the way down at the wrist: `vOP.y`). */
 const madeEyes = (k: Skin) => patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
   key: 'made-eyes', shine: { gloss: 'vOP.y > 1.62 ? 0.95 : vOP.y > 1.4 ? 0.45 : 0.0' }, uniforms: { uRed: k.red, uRag: k.rag }, vpars: 'varying vec3 vOP;', vmain: `vOP = position; ${JOINTED}`, pars: 'varying vec3 vOP; uniform float uRed, uRag;',
-  color: 'if (vOP.y < 1.4 && uRag < 0.5) discard; if (vOP.y > 1.62) diffuseColor.rgb *= mix(vec3(1.0), vec3(1.0, 0.5, 0.46), uRed * smoothstep(0.25, 0.5, diffuseColor.r) * 0.8);',
+  color: `if (vOP.y < 1.4 && uRag < 0.5) discard; if (vOP.y > 1.62) diffuseColor.rgb *= vec3(0.78, 0.72, 0.68) * mix(0.3, 1.0, smoothstep(1.6595, 1.6525, vOP.y)) * mix(vec3(1.0), vec3(1.0, 0.5, 0.46), uRed * smoothstep(0.25, 0.5, diffuseColor.r) * 0.8);`,
+  // The sky in a wet eye, whichever way the sun is.
+  glow: 'if (vOP.y > 1.62 && uSheen > 0.5) { vec3 to = normalize(uEye - vWP), up = reflect(-to, normalize(vWN)); outgoingLight += (uSkyC + 0.03) * (0.12 * smoothstep(0.0, 0.6, up.y) + 1.3 * pow(max(0.0, dot(up, normalize(vec3(0.35, 0.75, 0.0) + to * 0.6))), 60.0)); }',
 });
 /** Locks of hair: `dark` how much of their colour is left, `frost` how much hoar they take. */
-const madeHair = (w: Wear, map: THREE.Texture, dark: number, frost: number) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map, side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), {
-  key: 'made-hair', soft: true, rim: 0.45, uniforms: { uFrostK: w.frost, uDark: { value: dark }, uTakes: { value: frost } }, vpars: 'varying vec3 vOP;', vmain: `vOP = position; ${JOINTED}`,
-  pars: 'varying vec3 vOP; uniform float uFrostK, uDark, uTakes;', color: `{ diffuseColor.rgb *= uDark; ${FROSTED('uTakes')} }`,
+const madeHair = (w: Wear, map: THREE.Texture, dark: number, frost: number, tint: string, gleam: number, brows = false) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map, side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), {
+  key: `made-hair${brows ? '-face' : ''}`, soft: true, rim: 0.3, uniforms: { uFrostK: w.frost, uDark: { value: dark }, uTakes: { value: frost } }, vpars: 'varying vec3 vOP;', vmain: `vOP = position; ${JOINTED}`,
+  pars: 'varying vec3 vOP; uniform float uFrostK, uDark, uTakes;', color: `{ diffuseColor.rgb *= uDark * ${tint}; if (uSheen > 0.5) diffuseColor.rgb *= mix(0.42, 1.12, smoothstep(1.0, 0.45, vMapUv.y));
+      ${brows ? 'if (vOP.y > 1.664 && vOP.z < -0.05 && abs(vOP.x) < 0.062) { diffuseColor.a *= smoothstep(0.1, 0.45, vnoise(vec2(vMapUv.x * 260.0, vMapUv.y * 5.0))); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.028, 0.018), 0.75); }' : ''}
+      ${FROSTED('uTakes')} }`, light: '0.3 * max(ndl, 0.0) + 0.7 * smoothstep(-0.35, 1.0, ndl)', glow: strands(gleam),
 });
 
 /** Changes a body into the one built in Blender once that's in; till then (or without it) the sculpted one, as detailed as the pace allows. */
@@ -238,7 +294,7 @@ export function wearBody(b: Body, kind: 'you' | 'medic') {
   if (medic && sculpted) more(kitShape(), b.mat, true); else b.mat.dispose();
   b.mesh.geometry = madeShape(kind, 'cloth'); b.mesh.material = own(madeCloth(b.wear, medic, plain)); ranged(b.mesh, detail, 9, plain); b.mesh.updateMorphTargets();
   more(madeShape(kind, 'face'), medic ? madeShaved(plain) : madeNeeds(b.skin, plain), true); more(madeShape(kind, 'eyes'), madeEyes(b.skin), false);
-  more(madeShape(kind, 'beard'), madeHair(b.wear, picture('beard'), 1, 0.55), false); more(madeShape(kind, 'fur'), madeHair(b.wear, picture('tuft'), medic ? 0.3 : 1, 0.85), true);
+  more(madeShape(kind, 'beard'), madeHair(b.wear, picture('beard'), 1, 0.55, 'vec3(0.6, 0.68, 0.76)', 0.16, true), false); more(madeShape(kind, 'fur'), madeHair(b.wear, picture('tuft'), medic ? 0.3 : 1, 0.85, 'vec3(0.62, 0.65, 0.7)', 0.35), true);
   b.made = true;
 }
 /** Pulls every part of a body that can be: `shapes` says how far, 0..1, by name. */
