@@ -1,13 +1,16 @@
-import type { Backend, ChallengeInfo, PlayerRow } from '../net/backend';
+import { MAX_PLAYERS, type Backend, type ChallengeInfo, type PlayerRow, type RunLog } from '../net/backend';
 import { judge, liveRules, versionsIn, type Claim, type RunSetup, type Verdict } from '../sim/replay';
 import type { Input } from '../sim/state';
 import { replayStory, type FinishedRun } from './story';
 
 /**
  * Checks finished runs by replaying them in this browser. Results are cached per run and result,
- * so each run is replayed once. 'none' means the run has no log (started before logs existed).
+ * so each run is replayed once. 'none' means the run has no log (started before logs existed);
+ * 'missing' that it has none and should have.
  */
-export type Check = Verdict | 'none' | 'pending';
+export type Check = Verdict | 'none' | 'missing' | 'pending';
+/** Every run has sent its moves since this day. A result in a later challenge without any can't be checked, and says so. */
+const LOGS_SINCE = Date.parse('2026-12-14T00:00:00Z');
 const KEY = 'holdout.verified';
 const cache: Record<string, Check> = (() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })();
 const busy = new Set<string>();
@@ -104,18 +107,16 @@ export function finishedRun(backend: Backend, info: ChallengeInfo, p: PlayerRow)
 /** The check for a player, starting one if needed. onDone fires when a pending check finishes. */
 export function checkRun(backend: Backend, info: ChallengeInfo, p: PlayerRow, onDone: () => void): Check | null {
   if (p.status === 'in') return null;
+  if (!(p.slot >= 0 && p.slot < MAX_PLAYERS)) return 'bad'; // the slot is part of the dice: a made-up one was picked for its luck
   const k = keyOf(info.code, p);
   if (cache[k]) return cache[k];
   if (!busy.has(k)) {
     busy.add(k);
     void (async () => {
-      let result: Check = 'none';
-      try {
-        const log = await backend.runLog(info.code, p.userId);
-        if (log) {
-          result = await run(k, setupFor(info, p, log.kit), log.inputs, { status: p.status, survivedMin: p.survivedMin, weightLost: p.weightLost });
-        }
-      } catch { busy.delete(k); return; } // offline: try again next time
+      let log: RunLog | null;
+      try { log = await backend.runLog(info.code, p.userId); } catch { busy.delete(k); return; } // offline: try again next time
+      const result: Check = log ? await run(k, setupFor(info, p, log.kit), log.inputs, { status: p.status, survivedMin: p.survivedMin, weightLost: p.weightLost }).catch(() => 'bad' as const) // moves that can't even be read
+        : p.survivedMin > 0 && info.startsAt >= LOGS_SINCE ? 'missing' : 'none';
       cache[k] = result;
       // Only a match is remembered across visits. A miss is checked again next time, in case the log was still uploading.
       if (result === 'ok') {
@@ -132,6 +133,7 @@ export function checkRun(backend: Backend, info: ChallengeInfo, p: PlayerRow, on
 export function badge(c: Check | null): string {
   if (c === 'ok') return ' <span class="vbadge ok" title="Replayed in your browser: the run checks out">✓</span>';
   if (c === 'bad') return ' <span class="vbadge bad" title="Replaying this run did not match the board">⚠</span>';
+  if (c === 'missing') return ' <span class="vbadge bad" title="This run\'s moves never reached the server, so nothing backs it up">⚠</span>';
   if (c === 'old') return ' <span class="vbadge old" title="Played on a different version of the game, so this one can\'t replay it to check it">·</span>';
   return '';
 }

@@ -222,3 +222,51 @@ describe('uploads', () => {
     ss.close();
   });
 });
+
+describe('a result with nothing to back it up', () => {
+  const claim = async (log: unknown[] | null) => {
+    const b = new FarBackend();
+    const c = await b.createChallenge('Week', Date.now() - D, false);
+    const me = await b.join(c.code, 'Mal');
+    if (log) await b.sendInputs(c.code, 0, log as never, STRATEGY_KITS.fisher);
+    await b.report(c.code, { status: 'medical', exitReason: 'x', survivedMin: 60 * 1440, weightLost: 1, fish: 9 });
+    const row = (await b.players(c.code))[0];
+    let asked = 0;
+    const runLog = b.runLog.bind(b);
+    b.runLog = (...a) => { asked++; return runLog(...a); };
+    const board = () => boardHtml(c, [row], [], me.userId, b);
+    board();
+    for (let i = 0; i < 5; i++) { await sleep(30); board(); }
+    return { html: board(), asked };
+  };
+  it('is marked: no moves were ever sent', async () => {
+    expect((await claim(null)).html).toContain('vbadge bad');
+  });
+  it('is marked, and asked for once: moves that make no sense', async () => {
+    const r = await claim([['v', 29], null, 7]);
+    expect(r.html).toContain('vbadge bad');
+    expect(r.asked).toBe(1);
+  });
+  it('is marked: a drop point the game doesn\'t have, which is a set of dice of one\'s own choosing', async () => {
+    const { c, me, b } = await setup();
+    const st = newGame(c.seedText, 4711, STRATEGY_KITS.fisher, 'Ann');
+    st.challenge = c.code;
+    const g = new Game(st);
+    g.realTick(300, false);
+    g.leave('medical', 'Medical pull: a test.');
+    await b.sendInputs(c.code, 0, g.s.inputs!, g.s.kit);
+    const row: PlayerRow = { ...me, slot: 4711, status: 'medical', survivedMin: 300, weightLost: Math.round((g.s.survivor.startWeight - g.s.survivor.weight) * 10) / 10 };
+    boardHtml(c, [row], [], me.userId, b);
+    await sleep(60);
+    expect(boardHtml(c, [row], [], me.userId, b)).toContain('vbadge bad');
+  });
+  it('is left alone for someone who never flew in', async () => {
+    const b = new FarBackend();
+    const c = await b.createChallenge('Week', Date.now() - D, false);
+    const me = await b.join(c.code, 'Late');
+    const row = { ...(await b.players(c.code))[0], status: 'evac' as const };
+    boardHtml(c, [row], [], me.userId, b);
+    await sleep(30);
+    expect(boardHtml(c, [row], [], me.userId, b)).not.toContain('vbadge');
+  });
+});

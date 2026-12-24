@@ -93,7 +93,7 @@ export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: Eve
     <div class="board">${head}
       <table><thead><tr><th>#</th><th>Player</th><th>Survived</th><th>Status</th><th>Weight lost</th><th>Fish</th></tr></thead><tbody>${rows || '<tr><td colspan="6">Nobody has joined yet.</td></tr>'}</tbody></table>
       ${winner && winners.some((w) => w.status !== 'won') ? `<p class="small">${winners.map((w) => esc(w.name)).join(' and ')} ${winners.length > 1 ? 'share' : 'has'} the win. It's confirmed the next time anyone opens the challenge.</p>` : ''}
-      ${players.some((p) => p.status !== 'in') && backend ? '<p class="small">✓ means your browser replayed that finished run from its moves and it matches the board. ⚠ means it didn\'t. · means it was played on an older version of the game, so it can\'t be checked.</p>' : ''}
+      ${players.some((p) => p.status !== 'in') && backend ? '<p class="small">✓ means your browser replayed that finished run from its moves and it matches the board. ⚠ means it didn\'t, or that its moves never arrived. · means it was played on an older version of the game, so it can\'t be checked.</p>' : ''}
       ${me && me.status !== 'in' ? watchHtml(players, days, info.blind && !winner) : ''}
       ${feedHtml}
     </div>`;
