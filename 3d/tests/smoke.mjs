@@ -256,7 +256,8 @@ async function play(v) {
   // Owner, Dec 24: on a phone the tap that opened a tree's menu also pressed the row that came up under the finger, and felled it.
   // A tap with a tree in reach only opens the menu, wherever on the forest it lands; a second press on the row does the job.
   if (touch) {
-    const tap = async (x, y) => { await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] }); await page.waitForTimeout(50); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); };
+    // The finger lifts after 50 ms whether or not the page has drawn a frame since: waiting for its answer made a slow machine's tap a long press.
+    const tap = async (x, y) => { const down = cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] }); await new Promise((r) => setTimeout(r, 50)); await Promise.all([down, cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })]); };
     const state = () => page.evaluate(() => { const s = window.holdout; return { panel: s.panel, busy: s.scene.isBusy(), felled: s.game.s.stats.treesFelled, title: document.querySelector('#panel h3')?.textContent }; });
     const by = await page.evaluate(() => {
       const ui = window.holdout, g = ui.game, sc = ui.scene; ui.closePanel();
@@ -266,12 +267,12 @@ async function play(v) {
     });
     const got = [];
     for (const [x, y] of [[0.65, 0.54], [0.65, 0.66], [0.3, 0.6]]) {
-      await tap(W * x, H * y); await until(page, () => window.holdout.panel === 'actions', null, 5000); await page.waitForTimeout(400);
+      await tap(W * x, H * y); await until(page, () => window.holdout.panel === 'actions', null, 15000); await page.waitForTimeout(400);
       const s = await state(); if (s.panel !== 'actions' || s.busy || s.felled !== by) got.push(s);
       await page.evaluate(() => window.holdout.closePanel());
     }
     say(!got.length, 'a tap on a tree in reach opens its menu and never fells it by itself', got);
-    await tap(W * 0.65, H * 0.54); await until(page, () => window.holdout.panel === 'actions', null, 5000); await page.waitForTimeout(500);
+    await tap(W * 0.65, H * 0.54); await until(page, () => window.holdout.panel === 'actions', null, 15000); await page.waitForTimeout(500);
     const row = await page.evaluate(() => { const r = [...document.querySelectorAll('#panel .mi')].find((m) => /^Fell/.test(m.querySelector('.l').textContent)).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
     await tap(row.x, row.y);
     say(await until(page, (n) => window.holdout.game.s.stats.treesFelled === n + 1, by), 'a second press, on its row, does');
