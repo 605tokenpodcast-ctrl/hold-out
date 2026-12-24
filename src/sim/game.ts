@@ -1282,7 +1282,7 @@ export class Game {
       out.push(this.act('shorehole', 'Chop a hole from the shore (risky: the shelf ice may give way)', tool || 90, 3, () => {
         if (this.rng.chance(B.SHORE_HOLE_FALL)) {
           this.wet(70);
-          this.s.survivor.core = Math.max(this.s.survivor.core - 1.5, 90);
+          this.s.survivor.core = Math.min(this.s.survivor.core, Math.max(this.s.survivor.core - 1.5, 90)); // never warmer than you went in
           this.morale(-6);
           this.log('The shelf ice gives way and you go in to the waist. You haul yourself out soaked. Get to a fire now.', 'bad');
           this.event('went through the shore ice');

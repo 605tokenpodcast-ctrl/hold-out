@@ -152,6 +152,23 @@ describe('#68 ice picks', () => {
     expect(g.s.exit?.kind).toBe('evac');
   });
 
+  it('ice water never warms you, however cold you went in', () => {
+    for (const [core, after] of [[86.5, 86.5], [89, 88], [96, 96 - B.ICE_FALL_CORE]]) {
+      const g = game('pick-cold'); g.s.inv.icepicks = 1; g.s.survivor.core = core; g.rng.chance = () => true;
+      W.fellThrough(g);
+      expect(g.s.survivor.core).toBe(after);
+    }
+    for (const [core, after] of [[87, 87], [91, 90], [97, 95.5]]) {
+      const g = game('shelf-cold'), { land } = shore(g);
+      g.s.minute = at(24, 12); g.s.lastDay = 24; g.s.x = land.x + 0.5; g.s.y = land.y + 0.5;
+      const hole = g.actionsHere().find((a) => a.id === 'shorehole')!;
+      g.rng.chance = () => true; g.advance = (n) => { g.s.survivor.core = core; return n; }; // just the fall
+      hole.run();
+      expect(g.s.log.at(-1)!.text).toMatch(/shelf ice gives way/);
+      expect(g.s.survivor.core).toBe(after);
+    }
+  });
+
   it('walking the thin ice with picks: a fall soaks you instead of ending the run', () => {
     let falls = 0, ends = 0;
     for (let i = 0; i < 60 && falls < 5; i++) {
