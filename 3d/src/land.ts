@@ -246,7 +246,7 @@ export class Land {
           vec2 sl = vec2(0.0); float grow = smoothstep(0.42, 0.34, tone + (g1 - 0.5) * 0.08) * smoothstep(0.72, 0.84, n.y);
           if (grow < 0.98) {
             // Too steep to be painted from above, it's painted from the side it faces.
-            vec2 at = n.y > 0.72 ? turned * 0.641 : (abs(n.x) > abs(n.z) ? vWP.zy : vWP.xy) * 0.333; c.rgb = texture2D(uStone, at).rgb; float grit = c.g;
+            vec2 at = n.y > 0.72 ? turned * 0.641 : (abs(n.x) > abs(n.z) ? vWP.zy : vWP.xy) * 0.333; c.rgb = uSheen > 0.5 || dist < 20.0 ? texture2D(uStone, at).rgb : vec3(0.51, 0.502, 0.478); float grit = c.g; // which from afar is all one colour, so slow devices don't look it up
             c = vec4(c.rgb * max(tone, 0.38) * 1.42, 0.3 + 0.3 * grit);
             // Its grain and the lichen's crust stand up from it, close by, and at your feet it shows what it's made of.
             if (uSheen > 0.5 && dist < 12.0 && n.y > 0.72) {

@@ -48,7 +48,7 @@ describe('stone', () => {
     const w = generateWorld(12345), land = new Land(w, {} as Textures), R = land.relief, ray = new THREE.Raycaster(), up = new THREE.Vector3(0, 1, 0);
     land.setSeason(40);
     for (const [i, o] of w.objects.filter((o) => o.type === 'rocks').slice(0, 24).entries()) {
-      const geo = heap(BOULDERS[i % 3]), x = (o.x + 0.5) * S, z = (o.y + 0.5) * S, m = new THREE.Matrix4().compose(new THREE.Vector3(x, R.at(x / S, z / S) - 0.05, z), new THREE.Quaternion().setFromAxisAngle(up, i), new THREE.Vector3(1, 1, 1).multiplyScalar(0.8 + (i % 5) * 0.12)), at = { id: o.id, geo, m: m.elements };
+      here.yes = i % 6 > 0; const geo = heap(BOULDERS[i % 3]), x = (o.x + 0.5) * S, z = (o.y + 0.5) * S, m = new THREE.Matrix4().compose(new THREE.Vector3(x, R.at(x / S, z / S) - 0.05, z), new THREE.Quaternion().setFromAxisAngle(up, i), new THREE.Vector3(1, 1, 1).multiplyScalar(0.8 + (i % 5) * 0.12)), at = { id: o.id, geo, m: m.elements };
       const stone = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })); geo.setDrawRange(0, (geo.userData.runs as number[][])[0][1]); stone.matrixWorld.copy(m); const high = new THREE.Vector3(x, R.at(x / S, z / S) + 9, z);
       let before = 0; for (const deep of [0.3, 1]) for (const fine of [true, false]) {
         const s = settle(land, at, deep, fine);
@@ -57,7 +57,7 @@ describe('stone', () => {
           const over = s.pos[k * 3 + 1] - R.at(s.pos[k * 3] / S, s.pos[k * 3 + 2] / S), sum = s.cover[k * 4] + s.cover[k * 4 + 1] + s.cover[k * 4 + 2] + s.cover[k * 4 + 3];
           expect(over).toBeGreaterThan(-1e-4); expect(over).toBeLessThan(2.2); expect(s.nor[k * 3 + 1]).toBeGreaterThan(0.1); expect(Math.hypot(s.nor[k * 3], s.nor[k * 3 + 1], s.nor[k * 3 + 2])).toBeCloseTo(1, 4); expect(sum).toBeGreaterThan(1.99); expect(sum).toBeLessThan(3.01);
         }
-        // From above, the middle of the big stone is under it, and it's thicker the more there is.
+        // From above, the middle of the big stone is under it (scanned or not), and it's thicker the more there is.
         const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(s.pos, 3)); g.setIndex(s.ix); ray.set(high, up.clone().negate());
         const lies = ray.intersectObject(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })))[0], under = ray.intersectObject(stone)[0];
         if (lies && under && fine) { const thick = under.distance - lies.distance; expect(thick).toBeGreaterThan(0); expect(thick).toBeGreaterThan(before); before = thick; }
