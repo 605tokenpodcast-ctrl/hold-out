@@ -590,12 +590,12 @@ function snowOn(b: Build, M: CampMats, o: V, u: V, v: V, up: V, depth: number, s
 const TILE = 1.5, ROW = 0.25;
 /**
  * A slope laid with boughs, tips down: `o` is the middle of its top edge, `u` runs along that edge and `v` down the slope, `up` is out of it, and `wide` is how much wider it is at its foot. Every row
- * stands a little proud of the one below. `within`: the side you see from inside, flat and gone brown.
+ * stands a little proud of the one below. `within`: the side you see from inside, flat and gone brown. `worn`: some have slipped, and it's thin and dark there, down to the poles.
  */
-function boughs(b: Build, M: CampMats, o: V, u: V, v: V, up: V, seed: number, within = false, wide = 1) {
+function boughs(b: Build, M: CampMats, o: V, u: V, v: V, up: V, seed: number, within = false, wide = 1, worn = false) {
   const U = Math.hypot(...u) * Math.max(1, wide), W = Math.hypot(...v), rows = Math.max(1, Math.round(W / ROW)), nu = within ? 6 : Math.max(4, Math.round(U / 0.24)), pos: number[] = [], uv: number[] = [], col: number[] = [], ix: number[] = [], w = nu + 1, turn = ((u[1] * v[2] - u[2] * v[1]) * up[0] + (u[2] * v[0] - u[0] * v[2]) * up[1] + (u[0] * v[1] - u[1] * v[0]) * up[2]) < 0;
   const line = (t: number, lift: number, dark: number) => { for (let i = 0; i < w; i++) {
-    const s = (i / nu - 0.5) * (1 + (wide - 1) * t), x = s * U / Math.max(1, wide), y = t * W, n = sway(x * 3, y * 2, seed), h = within ? 0 : lift + 0.022 * n, d = within ? 0 : 0.035 * sway(x * 5.3, y * 7, seed + 5), T = t + d / W, k = dark * (0.88 + 0.16 * sway(x * 1.1, y * 1.4, seed + 9));
+    const s = (i / nu - 0.5) * (1 + (wide - 1) * t), x = s * U / Math.max(1, wide), y = t * W, n = sway(x * 3, y * 2, seed), thin = worn ? clamp((sway(x * 2.1, y * 1.5, seed + 31) + 0.45 * sway(x * 5.7, y * 3.1, seed + 33) - 0.22) / 0.3) : 0, h = within ? 0 : lift + 0.022 * n - 0.17 * thin, d = within ? 0 : 0.035 * sway(x * 5.3, y * 7, seed + 5), T = t + d / W, k = dark * (0.88 + 0.16 * sway(x * 1.1, y * 1.4, seed + 9)) * (1 - 0.72 * thin);
     pos.push(o[0] + u[0] * s + v[0] * T + up[0] * h, o[1] + u[1] * s + v[1] * T + up[1] * h, o[2] + u[2] * s + v[2] * T + up[2] * h); uv.push((x + seed * 0.37) / TILE, -y / TILE);
     if (within) col.push(k * 1.5, k * 0.98, k * 0.55); else col.push(k * 1.22, k * 1.1, k * 0.86);
   } };
@@ -760,7 +760,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
       }
       for (const s of [-1, 1]) {
         const h = 0.1, q = 1 - f, at = (t: number, z: number): V => [s * (w * t + nx * h), top * (1 - t) + ny * h + 0.03, z], out: V = [s * nx, ny, 0]; // laid from the ground up
-        boughs(b, M, at(q, zm), [0, 0, -len - 0.24], [s * w * (f + 0.03), -top * (f + 0.03), 0], out, seed + s);
+        boughs(b, M, at(q, zm), [0, 0, -len - 0.24], [s * w * (f + 0.03), -top * (f + 0.03), 0], out, seed + s, false, 1, done && L.gaps);
         fringe(b, M, at(1, z0 + 0.1), at(1, z1 - 0.12), [s * 0.16, -0.24, 0], out, seed + s);
         if (!done) continue;
         boughs(b, M, [0, top, zm], [0, 0, -len + 0.04], [s * w, -top, 0], [-s * nx, -ny, 0], seed + s, true);

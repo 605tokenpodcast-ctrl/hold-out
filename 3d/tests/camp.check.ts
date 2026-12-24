@@ -103,6 +103,16 @@ describe('the camp', () => {
         expect(over, type).toBeGreaterThan(20); expect(under / over, `${type}: how much of the cord is under the roof`).toBeLessThan(0.03); expect(Math.min(...cords.map((p) => p.y))).toBeLessThan(0.02); plain.camp.dispose(); tied.camp.dispose();
       }
     });
+
+    it('shows its poles where the boughs have slipped, once an A-frame is worn past half', () => {
+      const look = (wear: number) => {
+        const { camp, of } = hut('aframe', { wear }), laid = of(camp.mats.thatch), poles = of(camp.mats.bark.mat), box = new THREE.Box3().setFromObject(laid[0]), ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), roof: number[] = []; let poking = 0;
+        for (let x = box.min.x; x < box.max.x; x += 0.1) for (let z = box.min.z; z < box.max.z; z += 0.1) { ray.set(new THREE.Vector3(x, 9, z), down); const y = ray.intersectObjects(laid)[0]?.point.y ?? 0; roof.push(y); if (y && (ray.intersectObjects(poles)[0]?.point.y ?? 0) > y) poking++; }
+        camp.dispose(); return { roof, poking };
+      };
+      const whole = look(40), worn = look(60), gone = whole.roof.filter((y, i) => y - worn.roof[i] > 0.1).length / whole.roof.length;
+      expect(gone, 'how much has slipped').toBeGreaterThan(0.08); expect(gone).toBeLessThan(0.4); expect(worn.poking).toBeGreaterThan(whole.poking * 1.3);
+    });
   });
 
   describe('makes again only what looks different', () => {
