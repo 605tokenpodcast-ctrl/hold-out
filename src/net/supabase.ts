@@ -6,8 +6,8 @@ import { Backend, ChallengeInfo, ChallengeMode, EventKind, EventRow, PlayerRow, 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export const toChallenge = (r: any): ChallengeInfo => ({
   code: r.code, name: r.name, seedText: r.seed_text, startsAt: Date.parse(r.starts_at), endsAt: Date.parse(r.ends_at), hostId: r.host_id, blind: r.blind === true,
-  mode: r.mode === 'wild' ? 'wild' : 'standard', // no column yet (#117 not migrated) reads as standard
-  ...(isTwist(r.twist) ? { twist: r.twist } : {}), // no column yet, or 'none': no twist
+  mode: r.mode === 'wild' ? 'wild' : 'standard',
+  ...(isTwist(r.twist) ? { twist: r.twist } : {}), // 'none' is no twist
 });
 const toPlayer = (r: any): PlayerRow => ({
   userId: r.user_id, name: r.display_name, slot: r.slot, status: r.status, exitReason: r.exit_reason,
@@ -59,33 +59,12 @@ export class SupabaseBackend implements Backend {
     await this.userId();
     for (let i = 0; i < 5; i++) {
       const code = makeCode();
-      // A standard challenge with no twist leaves mode and twist to the columns' defaults, so creating one works before the #117 migrations too.
-      const row = { code, name, seed_text: challengeSeed(code), starts_at: new Date(startsAt).toISOString(), ends_at: new Date(startsAt + CHALLENGE_DAYS * 86400000).toISOString(), pace_limit: 0, blind, ...(mode === 'wild' ? { mode } : {}), ...(isTwist(twist) ? { twist } : {}) };
+      const row = { code, name, seed_text: challengeSeed(code), starts_at: new Date(startsAt).toISOString(), ends_at: new Date(startsAt + CHALLENGE_DAYS * 86400000).toISOString(), pace_limit: 0, blind, mode, twist: twist ?? 'none' };
       const { data, error } = await this.sb.from('challenges').insert(row).select().single();
       if (!error) return toChallenge(data);
       if (error.code !== '23505') throw new Error(error.message);
     }
     throw new Error('Could not make a unique challenge code. Try again.');
-  }
-
-  private wild: Promise<boolean> | null = null;
-  wildReady(): Promise<boolean> {
-    this.wild ??= (async () => {
-      await this.userId();
-      const { error } = await this.sb.from('challenges').select('mode').limit(1);
-      return !error;
-    })().catch(() => { this.wild = null; return false; });
-    return this.wild;
-  }
-
-  private twists: Promise<boolean> | null = null;
-  twistReady(): Promise<boolean> {
-    this.twists ??= (async () => {
-      await this.userId();
-      const { error } = await this.sb.from('challenges').select('twist').limit(1);
-      return !error;
-    })().catch(() => { this.twists = null; return false; });
-    return this.twists;
   }
 
   async getChallenge(code: string): Promise<ChallengeInfo | null> {

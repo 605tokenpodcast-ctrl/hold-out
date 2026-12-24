@@ -320,12 +320,12 @@ export class Ui {
           <label>Name <input id="cname" maxlength="40" value="The Hold Out Challenge"></label>
           <label>Starts <input id="cstart" type="datetime-local" value="${now.toISOString().slice(0, 16)}"></label>
           <label class="check"><input id="cblind" type="checkbox" checked> Blind standings: players can't see how the others are doing until their run ends</label>
-          <fieldset class="cmode" id="cmode" hidden>
+          <fieldset class="cmode" id="cmode">
             <legend>What kind of challenge?</legend>
             <label class="check"><input type="radio" name="cmode" value="standard" checked> <span><b>Standard:</b> skill decides. Nothing can end your run unless you let it.</span></label>
             <label class="check"><input type="radio" name="cmode" value="wild"> <span><b>Wild:</b> bad luck can end a run. The same storms and animals hit everyone, and now and then something goes wrong that wasn't your fault.</span></label>
           </fieldset>
-          <fieldset class="cmode" id="ctwist" hidden>
+          <fieldset class="cmode" id="ctwist">
             <legend>Add a twist?</legend>
             <label class="check"><input type="radio" name="ctwist" value="" checked> <span><b>No twist</b></span></label>
             ${(Object.entries(TWIST_INFO) as [Twist, { name: string; what: string }][]).map(([id, w]) => `<label class="check"><input type="radio" name="ctwist" value="${id}"> <span><b>${esc(w.name)}:</b> ${esc(w.what)}</span></label>`).join('')}
@@ -336,9 +336,6 @@ export class Ui {
         </div>
       </div>`);
     this.root.appendChild(t);
-    // #117: offer Wild once the server can store it (a missing database column hides it, so creating still works).
-    void b.wildReady().then((ok) => { if (ok) ($('#cmode', t) as HTMLElement).hidden = false; });
-    void b.twistReady().then((ok) => { if (ok) ($('#ctwist', t) as HTMLElement).hidden = false; });
     $('#back', t).addEventListener('click', () => this.showTitle());
     $('#cgo', t).addEventListener('click', async () => {
       const btn = $('#cgo', t) as HTMLButtonElement;
@@ -346,10 +343,9 @@ export class Ui {
       try {
         const name = ($('#cname', t) as HTMLInputElement).value.trim() || 'The Hold Out Challenge';
         const start = new Date(($('#cstart', t) as HTMLInputElement).value).getTime() || Date.now();
-        const picked = t.querySelector<HTMLInputElement>('input[name=cmode]:checked');
-        const mode: ChallengeMode = picked?.value === 'wild' && !($('#cmode', t) as HTMLElement).hidden ? 'wild' : 'standard';
-        const tw = t.querySelector<HTMLInputElement>('input[name=ctwist]:checked')?.value;
-        const twist = tw && tw in TWIST_INFO && !($('#ctwist', t) as HTMLElement).hidden ? tw as Twist : null;
+        const picked = (field: string) => t.querySelector<HTMLInputElement>(`input[name=${field}]:checked`)?.value;
+        const mode: ChallengeMode = picked('cmode') === 'wild' ? 'wild' : 'standard', tw = picked('ctwist');
+        const twist = tw && tw in TWIST_INFO ? tw as Twist : null;
         const info = await b.createChallenge(name, Math.max(start, Date.now() - 60000), ($('#cblind', t) as HTMLInputElement).checked, mode, twist);
         history.replaceState(null, '', shareLink(info.code));
         this.showLobby(info.code);

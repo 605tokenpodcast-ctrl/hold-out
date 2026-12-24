@@ -43,8 +43,6 @@ export class LocalBackend implements Backend {
     return c;
   }
   async getChallenge(code: string) { const c = this.load().challenges[code]; return c ? { ...c, mode: c.mode ?? 'standard' } : null; }
-  async wildReady() { return true; }
-  async twistReady() { return true; }
 
   async join(code: string, name: string) {
     const db = this.load();

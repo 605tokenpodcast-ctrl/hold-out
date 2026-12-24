@@ -148,10 +148,6 @@ export interface Backend {
   userId(): Promise<string>;
   /** Always one real week long (owner rule, #28; the server enforces it too). */
   createChallenge(name: string, startsAt: number, blind: boolean, mode?: ChallengeMode, twist?: Twist | null): Promise<ChallengeInfo>;
-  /** #117: can this server store a wild challenge yet? (Until its database has the mode column, Wild stays hidden.) */
-  wildReady(): Promise<boolean>;
-  /** #117: can it store a challenge twist yet? (Until its database has the twist column, twists stay hidden.) */
-  twistReady(): Promise<boolean>;
   getChallenge(code: string): Promise<ChallengeInfo | null>;
   join(code: string, name: string): Promise<PlayerRow>;
   /** This player's save on the server (without its log) and the log the server has, as stored. */

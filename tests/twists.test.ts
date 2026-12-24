@@ -140,11 +140,10 @@ describe('#117 challenge twists', () => {
     }
   }, 120_000);
 
-  it('the backends keep the twist: local checks a light kit, and a Supabase row reads with or without the column', async () => {
+  it('the backends keep the twist: local checks a light kit, and a Supabase row reads the same', async () => {
     const m = new Map<string, string>();
     (globalThis as { localStorage?: unknown }).localStorage ??= { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k), clear: () => m.clear() };
     const b = new LocalBackend();
-    expect(await b.twistReady()).toBe(true);
     const light = await b.createChallenge('Light week', Date.now(), true, 'standard', 'light');
     expect((await b.getChallenge(light.code))!.twist).toBe('light');
     await b.join(light.code, 'Ann');
@@ -155,7 +154,6 @@ describe('#117 challenge twists', () => {
     await b.join(plain.code, 'Ann');
     await expect(b.sendInputs(plain.code, 0, [['v', SIM_VERSION]], LIGHT)).rejects.toThrow('Bad kit');
     const row = { code: 'x', name: 'x', seed_text: 'x~1', starts_at: new Date().toISOString(), ends_at: new Date().toISOString(), host_id: 'h', blind: true };
-    expect(toChallenge(row).twist).toBeUndefined(); // before the migration: no column
     expect(toChallenge({ ...row, twist: 'none' }).twist).toBeUndefined();
     expect(toChallenge({ ...row, twist: 'hard' }).twist).toBe('hard');
     expect(toChallenge({ ...row, twist: 'late' }).twist).toBeUndefined(); // not built
@@ -179,8 +177,6 @@ describe('#117 challenge twists', () => {
       expect(validKit(k.light, 'light'), k.id).toBe(true);
       for (const id of k.light) expect(k.items, `${k.id}: ${id}`).toContain(id); // a lighter version of the same kit
     }
-    // The create screen offers twists once the server can store them (#ctwist hidden until twistReady).
-    expect(ui).toMatch(/id="ctwist" hidden/);
-    expect(ui).toMatch(/twistReady\(\)\.then/);
+    expect(ui).toMatch(/id="ctwist">/); // the create screen offers them
   });
 });
