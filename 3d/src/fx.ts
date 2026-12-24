@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { hash2 } from '../../src/sim/rng';
 import { S, U } from './kit';
-import { PRINT_DEEP, PRINT_LEVEL, PRINT_WIDE, PRINTS, type Textures } from './paint';
+import { PRINT_DEEP, PRINT_LEVEL, PRINT_WIDE, PRINTS, type PrintCell, type Textures } from './paint';
 
 /** What a puff looks like: a plain soft dot, thin wisps (steam, breath), or a billow of smoke. The cells of `puff` in paint.ts. */
 export const PUFF = { soft: 0, wisp: 1, smoke: 2 } as const;
@@ -257,7 +257,7 @@ export class Marks {
     // No two steps are quite alike: another boot, a little turned, and in deep snow a hole with its walls fallen in.
     const h = this.height(x, y), e = 0.12, odd = hash2(Math.round(x * 16), Math.round(y * 16)) / 4294967296, deep = snow ? U.snow.value : 0;
     if (kind === 'boot') { ang += left ? -0.1 : 0.1; kind = odd * 1.6 < deep - 0.35 ? 'wade' : odd % 0.02 < 0.01 ? 'boot' : 'boot2'; } // toes out a little
-    const { at: [u, v, w, t], long, deep: goes } = PRINTS[kind], dot = len / long, W = PRINT_WIDE;
+    const { at: [u, v, w, t], long, deep: goes, tell = 0 }: PrintCell = PRINTS[kind], dot = len / long, W = PRINT_WIDE;
     this.n.set((this.height(x - e, y) - this.height(x + e, y)) / (2 * e * S), 1, (this.height(x, y - e) - this.height(x, y + e)) / (2 * e * S)).normalize();
     // The picture's top (−z once laid flat) points along the track.
     this.q.setFromUnitVectors(this.up, this.n).multiply(this.q2.setFromAxisAngle(this.up, -ang - Math.PI / 2 + (odd - 0.5) * 0.16));
@@ -265,7 +265,7 @@ export class Marks {
     m.setMatrixAt(i, this.m);
     this.cell.setXYZW(i, (left ? u + w : u) / W, v / W, (left ? -w : w) / W, t / W);
     this.how.setXYZW(i, goes * long / PRINT_DEEP * (kind === 'scat' ? 1 : (snow ? 0.4 + 0.6 * deep : 0.2) * (0.4 + 0.75 * dark)), Math.min(1, dark * 2.2), snow ? 0.8 : 0.12, 0);
-    m.setColorAt(i, snow ? this.c.setRGB(1, 1, 1) : kind === 'scat' ? this.c.setRGB(1 - dark * 0.68, 1 - dark * 0.74, 1 - dark * 0.8) : this.c.setRGB(1 - dark * 0.78, 1 - dark * 0.8, 1 - dark * 0.83)); // wet earth where the foot broke through
+    m.setColorAt(i, snow ? this.c.setRGB(1 - tell, 1 - tell * 0.8, 1 - tell * 0.45) : kind === 'scat' ? this.c.setRGB(1 - dark * 0.68, 1 - dark * 0.74, 1 - dark * 0.8) : this.c.setRGB(1 - dark * 0.78, 1 - dark * 0.8, 1 - dark * 0.83)); // wet earth where the foot broke through
     m.count++;
   }
   done() { const m = this.mesh; m.visible = m.count > 0; for (const a of [m.instanceMatrix, m.instanceColor!, this.cell, this.how]) { a.clearUpdateRanges(); a.addUpdateRange(0, m.count * a.itemSize); a.needsUpdate = true; } }

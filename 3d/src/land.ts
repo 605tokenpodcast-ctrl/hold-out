@@ -231,10 +231,10 @@ export class Land {
         gH = a.a * w.x + b.a * w.y * 0.8 + c.a * w.z * 1.5 + d.a * w.w; float lumps = gH;
         // Close by, the light goes by the lumps and locks of needles, moss and grass, and the same ground seen larger over itself breaks up its repeats.
         if (uSheen > 0.5 && dist < 40.0 && w.x + w.y > 0.01) {
-          const mat2 back = mat2(0.8, -0.6, 0.6, 0.8); vec2 lie = vec2(0.0); vec3 wide = vec3(1.0); lumps = c.a * w.z * 1.5 + d.a * w.w;
+          const mat2 back = mat2(0.8, -0.6, 0.6, 0.8); vec2 lie = vec2(0.0); vec3 wide = vec3(1.0); lumps = c.a * w.z * 1.5 + d.a * w.w + 0.38 * (w.x + w.y);
           if (w.x > 0.01) {
             lie += ((thick < 0.99 ? texture(uLean, vec3(p, 0.0)).rg - 0.502 : vec2(0.0)) * (1.0 - thick) + (thick > 0.01 ? back * (texture(uLean, vec3(onMoss, 1.0)).rg - 0.502) : vec2(0.0)) * thick) * w.x;
-            wide += (texture2D(uLitter, turned.yx * 0.31).rgb * vec3(2.38, 2.5, 2.66) - 1.0) * w.x; lumps += thick * w.x;
+            wide += (texture2D(uLitter, turned.yx * 0.31).rgb * vec3(2.38, 2.5, 2.66) - 1.0) * w.x; lumps += 0.6 * thick * w.x;
           }
           if (w.y > 0.01) { lie += back * (texture(uLean, vec3(onTurf, 2.0)).rg - 0.502) * w.y; wide += (texture2D(uTurf, p.yx * 0.37 + 0.2).rgb * vec3(2.13, 2.17, 2.7) - 1.0) * w.y; }
           gLie = lie * (1.2 - 0.35 * w.y) * (1.0 - smoothstep(14.0, 40.0, dist)); t *= mix(vec3(1.0), wide, 0.35);
@@ -295,6 +295,7 @@ export class Land {
       bump: `if (gK > 0.001) {
         vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx);
         float det = dot(sx, r1); vec3 gr = sign(det) * (dFdx(gH) * r1 + dFdy(gH) * r2) * gK;
+        if (uSheen > 0.5) gr *= min(1.0, 0.7 * abs(det) / max(length(gr), 1e-12)); // no steeper than that, or single dots along the snow's edge catch the sun
         normal = normalize(abs(det) * normal - gr);
       }
       normal = normalize(normal - (viewMatrix * vec4(gLie.x, 0.0, gLie.y, 0.0)).xyz);`,

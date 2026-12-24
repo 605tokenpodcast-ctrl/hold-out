@@ -49,15 +49,16 @@ function snowed(im: HTMLImageElement | undefined): THREE.Texture | null {
   return t;
 }
 
+export interface PrintCell { at: [number, number, number, number]; long: number; deep: number; tell?: number }
 /**
  * Every print there is, in one picture of heights (../art/prints.py has the same table): where each lies in it, how many of its dots are
- * the length it's laid at, and how deep it goes in good snow, as a share of that length.
+ * the length it's laid at, and how deep it goes in good snow, as a share of that length. `tell`: how much darker than life a small one is drawn, so it can still be found.
  */
 export const PRINTS = {
   boot: { at: [0, 0, 128, 192], long: 150, deep: 0.25 }, boot2: { at: [128, 0, 128, 192], long: 150, deep: 0.25 }, wade: { at: [256, 0, 128, 192], long: 150, deep: 0.34 },
-  bear: { at: [384, 0, 128, 192], long: 170, deep: 0.24 }, snowshoe: { at: [384, 192, 128, 320], long: 311, deep: 0.055 }, hare: { at: [0, 192, 128, 160], long: 122, deep: 0.24 }, hoof: { at: [128, 192, 128, 160], long: 141, deep: 0.4 },
-  paw: { at: [256, 192, 128, 160], long: 113, deep: 0.33 }, lope: { at: [0, 352, 128, 160], long: 83, deep: 0.3 }, bird: { at: [128, 352, 128, 160], long: 104, deep: 0.26 }, scat: { at: [256, 352, 128, 160], long: 133, deep: 0.34 },
-} as const;
+  bear: { at: [384, 0, 128, 192], long: 170, deep: 0.24 }, snowshoe: { at: [384, 192, 128, 320], long: 311, deep: 0.055 }, hare: { at: [0, 192, 128, 160], long: 122, deep: 0.24, tell: 0.1 }, hoof: { at: [128, 192, 128, 160], long: 141, deep: 0.4 },
+  paw: { at: [256, 192, 128, 160], long: 113, deep: 0.33 }, lope: { at: [0, 352, 128, 160], long: 83, deep: 0.3, tell: 0.16 }, bird: { at: [128, 352, 128, 160], long: 104, deep: 0.3, tell: 0.3 }, scat: { at: [256, 352, 128, 160], long: 133, deep: 0.34 },
+} satisfies Record<string, PrintCell>;
 /** The snow's own level in that picture; how many dots deep the prints are taken to be, as their slopes are worked out; and how many dots across it is. */
 export const PRINT_LEVEL = 189, PRINT_DEEP = 24, PRINT_WIDE = 512;
 /**
