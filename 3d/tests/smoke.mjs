@@ -89,9 +89,16 @@ async function play(v) {
     say(was && !was.made && now?.made && now.gone && !now.mixed && now.beyond && now.blaze && now.blaze !== was.blaze, 'a spruce that loads late takes over in the run, far trees and blazes too (#184)', { was, now });
     say(!wrong.length, 'with no page errors', wrong.slice(0, 3)); await p.context().close();
   };
+  /** A first visit on a slow connection: the wait runs out with none of the shapes in, and the run has to draw what's put together in code. */
+  const nothing = async () => {
+    const p = await (await browser.newContext(v)).newPage(), wrong = []; p.on('pageerror', (e) => wrong.push(String(e.stack).slice(0, 400)));
+    await p.route(/\.bin$/, (r) => r.abort()); await p.goto(URL3 + '?local=1'); await press(p, '#new'); await press(p, '#kpreset'); await press(p, '#go');
+    const drawn = await until(p, () => window.holdout.scene?.frames > 3 && window.holdout.scene.frames, null, 40000);
+    say(drawn && !wrong.length, 'a run starts and draws with none of its shapes in', { drawn, wrong: wrong.slice(0, 2) }); await p.context().close();
+  };
   await page.goto(URL3 + '?local=1');
   if (v.hasTouch) await page.touchscreen.tap(5, 5); else await page.mouse.click(5, 5); // a real one: the sound waits for it
-  if (touch) await badge(); else await slow();
+  if (touch) await badge(); else { await slow(); await nothing(); }
   say(/3D/.test(await page.textContent('.title h1')), 'the title says 3D');
   await press(page, '#new'); await press(page, '#kpreset'); await press(page, '#go');
   await until(page, () => document.querySelector('#ok'));
