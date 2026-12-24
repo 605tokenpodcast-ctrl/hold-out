@@ -1308,7 +1308,9 @@ export class Game {
     }
     // #37: standing over your net with another hole in reach, you can still chop the one the net needs.
     const here = this.idx(this.tx, this.ty);
-    if (this.onIce() && (hole || skinned !== null) && !this.s.iceHoles.includes(here) && this.s.structures.some((st) => st.type === 'gillnet' && this.idx(st.x, st.y) === here)) {
+    // The same for a net set in the creek, once that freezes too: nobody cuts a hole there for anything else.
+    const creekIce = t === Tile.Creek && ice === 'solid';
+    if ((creekIce || (this.onIce() && (hole || skinned !== null))) && !this.s.iceHoles.includes(here) && this.s.structures.some((st) => st.type === 'gillnet' && this.idx(st.x, st.y) === here)) {
       const tool = this.has('axe') ? 60 : this.has('hatchet') ? 100 : 0;
       out.push(this.act('icehole', 'Chop an ice hole above your net', tool || 60, 3, () => {
         this.openHole(here);
