@@ -164,7 +164,7 @@ const MADE: Record<string, Made> = {
   hat: { frost: 0.5, weave: ['knit', 0.5], own: 0.03 }, band: { frost: 0.4, weave: ['knit', 0.5], own: 0.015 }, headlamp: { gloss: 0.2 }, lens: { gloss: 0.9 }, harness: { gloss: 0.15, weave: ['twill', 0.7] }, buckles: { gloss: 0.7 }, pack: { frost: 0.35, wet: 0.5, weave: ['twill', 1], dirt: 0.6, own: 0.039 }, lid: { frost: 0.6, wet: 0.5, weave: ['twill', 1], dirt: 0.3, own: 0.019 }, packstraps: { weave: ['twill', 0.7] }, bedroll: { frost: 0.6, wet: 0.5, weave: ['twill', 0.8], dirt: 0.3, own: 0.029 },
 };
 /** Your clothes' colours, in place of the brighter ones painted on the model's picture. A part left out keeps its picture's own; so does everything, if this is empty. */
-const WORN: Record<string, string> = { coat: '#522c21', hood: '#2a1712', trousers: '#3c3d39', boot: '#3b2b20', sock: '#4d483e', glove: '#33271c', hat: '#1f272d', band: '#192025', pack: '#433c2c', lid: '#2f2a1f', bedroll: '#30372a' };
+const WORN: Record<string, string> = { coat: '#3e2820', hood: '#241812', trousers: '#3c3d39', boot: '#3b2b20', sock: '#4d483e', glove: '#33271c', hat: '#2b2725', band: '#211e1d', pack: '#433c2c', lid: '#2f2a1f', bedroll: '#2e3126' };
 /** How much of the picture's own colouring is left under a dye of yours. */
 const OWN = 0.12;
 const made = new Map<string, THREE.BufferGeometry>();
