@@ -700,7 +700,7 @@ export class Plants {
         else if (a > 0.86 + shade * 0.08 + (slow ? 0.055 : 0)) { const v = 0.8 + ((h >>> 3) & 15) / 30; add(3, gx, gy, h % 63 / 10, k, k * (0.8 + ((h >>> 5) & 15) / 15), 0.05, ...(this.more ? [v * 0.86, v * 0.76, v * 0.6] as const : [v, v, v * 0.95] as const)); }
       }
       // Dead branches under the trees, thickest in deep woods, and here and there the mossy stump of a tree long gone.
-      if (t === Tile.Forest && this.small.length > 5) {
+      if (t === Tile.Forest && this.mats.bits) {
         const h = hashXY(x, y, 985), k = 0.7 + ((h >>> 8) & 15) / 25, gx = x + ((h >>> 12) & 31) / 31, gy = y + ((h >>> 17) & 31) / 31, bare = this.worn(g.idx(x, y)) < 0.3 && !g.s.structures.some((q) => Math.hypot(q.x + 0.5 - gx, q.y + 0.5 - gy) < 2.6);
         if (bare && (h & 255) < 34 + shade * 50 && snow < 0.8) { const v = 0.75 + ((h >>> 22) & 15) / 40; add(5, gx, gy, (h >>> 23) / 80, k, k, 0.01 + snow * 0.05, v, v * 0.97, v * 0.93); }
         else if (bare && (h & 255) > 251 && !g.objIndex.get(g.idx(x, y))?.length) add(6, x + 0.5, y + 0.5, (h >>> 23) / 80, k, k, 0.04, 0.95, 0.95, 0.9);
@@ -713,13 +713,13 @@ export class Plants {
         if ((h >>> 4 & 255) / 255 > (0.16 + 0.42 * shade) * (DETAIL.least > 1 ? 0.55 : 1) * (1 - this.worn(g.idx(x, y)) * 3)) continue;
         const k = 0.45 + ((h >>> 12) & 31) / 31 * 0.6; add(this.mound, x + ((h >>> 17) & 31) / 31, y + ((h >>> 22) & 31) / 31, (h >>> 27) / 5, k * (long ? 1.9 : 1), (0.09 + ((h >>> 7) & 31) / 31 * 0.17) * clamp((snow - 0.5) / 0.4), 0.012, 1, 1, 1, k * (long ? 0.55 : 0.85));
       }
-      if (this.more) this.undergrowth(x, y, t, shade, lush, snow, add);
+      if (this.more) this.undergrowth(x, y, t, lush, snow, add);
     }
     return mats.map((m, i) => Float32Array.from([...m, ...cols[i]]));
   }
 
   /** What only the Blender plants have: lingonberry in the woods, fireweed in the open, and birch leaves lying about the birches. */
-  private undergrowth(x: number, y: number, t: Tile, shade: number, lush: number, snow: number, add: Add) {
+  private undergrowth(x: number, y: number, t: Tile, lush: number, snow: number, add: Add) {
     const g = this.g, h = hashXY(x, y, 1010), a = (h & 255) / 255, gx = x + ((h >>> 8) & 255) / 255, gy = y + ((h >>> 16) & 255) / 255, turn = (h >>> 22) / 163, size = 0.75 + ((h >>> 4) & 31) / 50, bare = (1 - this.worn(g.idx(x, y))) * (DETAIL.least > 1 ? 0.6 : 1);
     if (t === Tile.Forest && a < (0.5 - 0.28 * lush) * bare && snow < 0.5) { const v = 0.8 + ((h >>> 12) & 15) / 40; add(this.more + 2, gx, gy, turn, size, size * (1 - snow * 0.5), 0.02, v * 1.6, v * 1.2, v * 1.5); }
     if ((t === Tile.Meadow || t === Tile.Bog) && lush < 0.45 && a < 0.2 * bare) add(this.more + 3, gx, gy, turn, size, size, 0.02 + 0.55 * size * snow, 1 - 0.3 * snow, 1 - 0.2 * snow, 1 - 0.1 * snow); // in deep snow only its dead stalks still stand out

@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import file from './art/stars.bin?url';
 import { CLOUDS } from './clouds';
-import { U, rand } from './kit';
+import { rand } from './kit';
 import { packed } from './packed';
 
 /** How far north the lake lies, radians: the pole star stands this high. */

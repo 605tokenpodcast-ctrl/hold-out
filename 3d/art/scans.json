@@ -2,7 +2,6 @@
   "size": [2048, 1024],
   "things": [
     { "name": "log", "loose": true, "from": "dead_tree_trunk_02", "tris": 380, "cell": [0, 0, 512, 512] },
-    { "name": "pole", "from": "dead_tree_trunk", "tris": 190, "cell": [512, 0, 512, 512] },
     { "name": "stump", "from": "tree_stump_01", "tris": 360, "cell": [1024, 0, 512, 512] },
     { "name": "stump2", "from": "tree_stump_02", "tris": 240, "cell": [1536, 0, 512, 512] },
     { "name": "branch1", "loose": true, "from": "dry_branches_medium_01", "parts": [0], "flat": true, "tris": 64, "cell": [0, 512, 512, 512] },

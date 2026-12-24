@@ -12,7 +12,7 @@ import { model, picture, tiered } from './models';
 import { packed } from './packed';
 import type { Textures } from './paint';
 
-export type Scan = 'log' | 'pole' | 'stump' | 'stump2' | 'branch1' | 'branch2' | 'branch3' | 'bark1' | 'bark2' | 'pot' | 'bowl' | 'kit';
+export type Scan = 'log' | 'stump' | 'stump2' | 'branch1' | 'branch2' | 'branch3' | 'bark1' | 'bark2' | 'pot' | 'bowl' | 'kit';
 interface Thing { pos: Float32Array; uv: Float32Array; normal: Float32Array; index: Uint16Array; low?: Uint16Array }
 const things = new Map<Scan, Thing>();
 let coming: Promise<void> | null = null;

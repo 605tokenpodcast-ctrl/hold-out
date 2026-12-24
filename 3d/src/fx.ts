@@ -213,7 +213,7 @@ const FILM = { across: 8, down: 6, rate: 24 } as const;
  */
 export class Flame {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
-  constructor(seed: number, private film: THREE.Texture | null = null) {
+  constructor(seed: number, film: THREE.Texture | null = null) {
     this.mesh = new THREE.Mesh(flameGeo, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, ...GLOWING,
       uniforms: { uTime: U.time, uWind: U.wind, size: { value: new THREE.Vector2(1, 1) }, seed: { value: seed % 97 }, k: { value: 1 }, film: { value: film } },
