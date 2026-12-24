@@ -57,7 +57,7 @@ import { Drips, dripGap, type Hang } from './drips';
 import { dripOutside } from './recordings';
 import { handWork, paced } from './handwork';
 import { RideShow, craft, lookOver, freeRides } from './rides';
-import { Room } from './room';
+import { Room, RoomMats } from './room';
 import { Tracks } from './tracks';
 import { Contact, type Patch } from './contact';
 import { Glow } from './glow';
@@ -88,7 +88,7 @@ export default class World3D implements World {
   private marks!: Marks; private puffs!: Puffs; private sparks!: Puffs; private drips!: Drips; private shafts!: Shafts;
   private you!: Person;
   private rides!: RideShow; private high!: RideShow;
-  private room: Room | null = null;
+  private room: Room | null = null; private walls: RoomMats | null = null;
   private fires: THREE.PointLight[] = [];
   private lamp = new THREE.SpotLight(0xdfe8ff, 0, 30, 0.62, 0.7, 1.3);
   private expo!: Float32Array;
@@ -195,7 +195,7 @@ export default class World3D implements World {
     BODY.simple = pace.level > 3; DETAIL.least = this.fast() || pace.level > 3 ? 2 : pace.level > 1 ? 1 : 0; U.shine.value = pace.level < 4 && !this.fast() ? 1 : 0; if (this.camp) this.camp.steam = this.fast() || pace.level > 3 ? 0.5 : 1;
     FUR.layers = this.fast() ? 0 : [6, 5, 4, 3, 2, 0, 0][pace.level] ?? 0;
     const q = pace.step, small = Math.min(w, h) < 560;
-    this.lit = q.shadows > 0 && !this.fast(); this.shade(this.scene); if (this.room) this.shade(this.room.scene);
+    this.lit = q.shadows > 0 && !this.fast(); this.shade();
     this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.autoUpdate = false; this.renderer.shadowMap.needsUpdate = this.lit;
     if (this.plants) { this.plants.reach = Math.min(q.reach, small ? 54 : REACH.far, this.fast() ? 40 : 99); this.plants.full = q.near; this.plants.fine = q.fine; this.plants.touch(); }
     this.mirror?.resize(w, h);
@@ -203,7 +203,7 @@ export default class World3D implements World {
   }
   /** Whether the sun throws shadows. Taking them out of the shaders would mean making every one again, half a second's stop in mid-game, so they're left in and skipped. */
   private lit = true;
-  private shade(scene: THREE.Scene) { scene.traverse((o) => { const l = o as THREE.DirectionalLight; if (l.isLight && l.shadow) l.shadow.intensity = this.lit ? 1 : 0; }); }
+  private shade() { this.scene.traverse((o) => { const l = o as THREE.DirectionalLight; if (l.isLight && l.shadow) l.shadow.intensity = this.lit ? 1 : 0; }); }
   /**
    * Has every shader in the world made, with the lamps lit and without, and draws one picture with each, with all that's
    * hidden shown: a graphics driver finishes a shader only at its first use, and the first dusk or snowfall would stop for it.
@@ -239,7 +239,7 @@ export default class World3D implements World {
     this.unbind?.();
     this.visitDrone?.stop(); this.decoy?.drone?.stop(); this.stalk?.dispose(); this.stalk = null; this.unhunt?.();
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
-    this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.rides.stop(); this.high.stop();
+    this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.walls?.dispose(); this.rides.stop(); this.high.stop();
     this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.drips.dispose(); this.shafts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose();
     for (const o of [this.mark, this.ring]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
     freeTextures(this.tex); freeModels(); freeFur(); freeRides();
@@ -548,7 +548,7 @@ export default class World3D implements World {
     const st = this.enterable();
     if (!st || this.inside || this.g.s.exit) return;
     this.inside = st; this.push = { x: 0, y: 0 }; this.cancelGoal();
-    this.room = new Room(this.g, st, this.camp.mats, this.tex); this.room.setPx(this.pxH); this.shade(this.room.scene);
+    this.room = new Room(this.g, st, this.camp.mats, this.tex, this.walls ??= new RoomMats(this.tex)); this.room.setPx(this.pxH);
     this.room.scene.add(this.you.root);
     this.yaw = 0;
     this.ui.refresh();
@@ -951,7 +951,7 @@ export default class World3D implements World {
     C.setViewOffset(W, H, sway.x, (ins.bottom - ins.top) * (this.room ? 0.35 : 0.3) + sway.y, W, H);
     if (this.room) {
       this.room.update(dt); this.room.camera(C, W / H); C.updateMatrixWorld();
-      U.eye.value.copy(C.position); U.zoom.value = 1; U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.damp.value = 0; // no snow or rain indoors
+      U.eye.value.copy(C.position); U.zoom.value = 1; U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.damp.value = 0; U.mist.value = 0; // no snow, rain or mist indoors
       r.toneMappingExposure = 2; r.render(this.room.scene, C); U.cut.value = 1;
       this.halo(this.room.burning ? 0.5 + this.room.dark * 0.5 : 0, 0);
       return;
