@@ -11,7 +11,7 @@ for n, _, _, _, _, want, reach, *_ in Q['parts']:
 names = [q[0] for q in S['bones']]; W8 = {}
 for n, o in low.items(): only = next((q[7] for q in Q['parts'] if q[0] == n and len(q) > 7), None); v, f = tris_of(o); W8[n] = beasts.bone_weights(S, n if n == 'folded' else 'body', g(v), f, only)
 sheet = np.asarray(bpy.data.images.load(T + 'feather.png').pixels, np.float32).reshape(1024, 1024, 4); frames = {}
-def grown(P, N, D, X, L, W, up, sink, flip, C, cell, rows=18, cols=5):
+def grown(P, N, D, X, L, W, up, sink, flip, C, cell, rows=Q.get('drawn', (18, 5))[0], cols=Q.get('drawn', (18, 5))[1]):
     """The same feathers cut to their outlines, in triangles fine enough to carry the drawing in their corners."""
     edge = []; t = np.linspace(0.06, 0.985, rows); n = len(P)
     for c in range(8): a = sheet[(1 - c // 4) * 512:(2 - c // 4) * 512, c % 4 * 256:(c % 4 + 1) * 256, 3][(t * 511).astype(int)] > 0.55; edge.append([(q.argmax(), 255 - q[::-1].argmax()) if q.any() else (127, 129) for q in a])
@@ -29,15 +29,16 @@ def plumes(P, N, D, L, W, C, cell, lift, sink, wild, part=None, tips=None):
     i = np.arange(n)[:, None] * 4; return np.stack(V, 1).reshape(-1, 3), i + [2, 3, 1, 0], np.stack(U, 1).reshape(-1, 2), np.repeat(N, 4, 0), np.stack(K, 1).reshape(-1, 3), np.repeat(np.arange(n), 4)
 def laid(part, how, wide, gap):
     """Feathers spaced as they're long: none nearer another than `gap` of its length. With `most`, spaced as wide as it takes to need no more than that; with `rows`, a wing's own rows of coverts and flight feathers laid as well."""
-    V, F, N, C = H[part]; L, D, cell, grows = how(V, N); tri, B = tuft.sow(V, F, N, (grows + (0.2 if part in Q.get('rows', {}) else 0)) / L ** 2, 60000, r); at = lambda q: (q[tri] * (B[..., None] if q.ndim == 2 else B)).sum(1); P, l = at(V), at(L); tree = cKDTree(P); most = Q.get('most', {}).get(part, 10 ** 9); rows = Q.get('rows', {}).get(part, [])
+    V, F, N, C = H[part]; L, D, cell, grows = how(V, N); tri, B = tuft.sow(V, F, N, (grows + (0.2 if part in Q.get('rows', {}) or part in Q.get('set', {}) else 0)) / L ** 2, 60000, r); at = lambda q: (q[tri] * (B[..., None] if q.ndim == 2 else B)).sum(1); P, l = at(V), at(L); tree = cKDTree(P); most = Q.get('most', {}).get(part, 10 ** 9); rows = Q.get('rows', {}).get(part, []); own = Q.get('set', {}).get(part, [])      # `set`: single feathers, each at its own place
     while True:
         keep = []; gone = ~grows[tri].all(1)
         for i in range(len(P)):
             if gone[i]: continue
             keep.append(i); gone[tree.query_ball_point(P[i], l[i] * gap)] = True
-        if len(keep) + 2 * len(rows) <= most: break
+        if len(keep) + 2 * len(rows) + len(own) <= most: break
         gap *= 1.02
     few = len(keep)
+    if own: keep += tree.query(np.array([q[:3] for q in own], float))[1].tolist()
     if rows:
         out = at(N)[:, 0] * np.sign(P[:, 0]) > 0.25
         for sd in (-1, 1): ok = np.flatnonzero(out & (np.sign(P[:, 0]) == sd)); keep += [int(ok[np.argmin((P[ok, 2] - z) ** 2 + (P[ok, 1] - y) ** 2)]) for z, y, *_ in rows]
@@ -48,6 +49,8 @@ def laid(part, how, wide, gap):
     at_ = P[keep]; W_ = l * wd
     if rows:                                       # place along and up, length, width, kind, slope, how far out it lies, brightness, brightness of its tip
         R = np.array([q for _ in (0, 1) for q in rows], float); i = slice(few, None); l[i] = R[:, 2] * r.uniform(0.97, 1.03, len(R)); W_ = l * wd; W_[i] = R[:, 3]; ce[i] = R[:, 4].astype(int); dr[i] = np.stack([-0.08 * np.sign(at_[i, 0]), R[:, 5], 0 * R[:, 5] + 1], 1); mid = np.median(c, 0); c = np.maximum(c, mid * 0.6); c[i] = mid * R[:, 7:8] * r.uniform(1 - vary, 1 + vary, len(R))[:, None]; tips = np.ones(len(keep)); tips[i] = R[:, 8]; at_ = at_.copy(); at_[i] += n_[i] * R[:, 6:7]; wl = np.full(len(keep), 0.07); wl[i] = 0.015
+    if own:                                        # place (three), length, width, kind, the way it lies (three), brightness, and whether of the colour painted there (1) or white (0)
+        R = np.array([q[3:] for q in own], float); i = slice(few, None); l[i] = R[:, 0]; W_ = l * wd; W_[i] = R[:, 1]; ce[i] = R[:, 2].astype(int); dr[i] = R[:, 3:6]; c[i] = np.where(R[:, 7:8] > 0.5, c[i], [0.72, 0.75, 0.74]) * R[:, 6:7]; wl = np.full(len(keep), 0.07); wl[i] = 0.02
     q = plumes(at_, n_, dr, l, W_, c, ce, 0.045, 0.002 * k, wl, part, tips); return (*q[:5], W8[part][0][near][q[5]], W8[part][1][near][q[5]])
 A_ = np.array; sets = {p: laid(p, *a) for p, a in Q['plumage'].items()}
 # the tail: a closed fan, the middle feathers on top

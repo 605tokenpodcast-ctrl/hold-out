@@ -8,6 +8,8 @@ fine = {'body': rough_hi('fur', [along, down], Q.get('deep', 0.5), 0.0045 * Q['s
 WET = ('eye', 'nose'); vary = Q.get('vary', 0.15); pairs, low = [], {}
 for n, _, _, _, _, want, reach, *_ in Q['parts']:
     V, F, N, C = H[n]; lo = mesh(n, b(V), F); reduce(lo, want, Q['face'](V) * 0.5 if n == 'body' else None, Q['pull']); low[n] = lo
+    if 'tidy' in Q:                                                  # no triangles without a size: their share of the picture lands on others'
+        import bmesh; m_ = bmesh.new(); m_.from_mesh(lo.data); bmesh.ops.dissolve_degenerate(m_, dist=Q['tidy'], edges=m_.edges[:]); bmesh.ops.triangulate(m_, faces=m_.faces[:]); m_.to_mesh(lo.data); m_.free()
     if n in WET: continue                                           # one colour each: no need of the picture
     hi = mesh(n + '_hi', b(V), F, col=lin(C), attrs=dict(mixk=step(knee * 1.0, knee * 0.8, V[:, 1]))); pairs.append((hi, lo, {'EMIT': furc if n == 'body' and 'clumps' not in Q else colr, 'NORMAL': plain if 'clumps' in Q else fine.get(n, plain)}, reach))
 unwrap([lo for _, lo, *_ in pairs], margin=0.006, close=Q.get('close')); tick('unwrapped'); unwrap([low[n] for n in low if n in WET])

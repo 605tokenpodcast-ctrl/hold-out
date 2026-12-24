@@ -24,27 +24,8 @@ def fan3(at0, l, w, up, spread_, drop, thick):
     return f
 def lying(tilt, down=-0.15): return lambda V, N: np.tile(A([0, down, 1.0]), (len(V), 1))
 
-# ---- The owl: a great grey, all plumage, its face two wide dishes round small yellow eyes.
-def owl_(p):
-    d = ball(p, A([0, 0.265, 0.0]), [0.11, 0.185, 0.112]); d = smin(d, ball(p, A([0, 0.13, 0.022]), [0.08, 0.112, 0.08]), 0.05); d = smin(d, ball(p, A([0, 0.345, 0.004]), [0.118, 0.072, 0.1]), 0.05); d = d + 0.011 * bump(p[:, 1], 0.42, 0.024); o = p - OW; m = mirror(o)      # drawn in at the neck, under the ruff
-    h = ball(o, A([0, 0.024, 0.014]), [0.136, 0.108, 0.108]); f = np.maximum(ball(o, A([0, 0.006, -0.035]), [0.134, 0.103, 0.09]), -o[:, 2] - 0.107); h = smin(h, f, 0.02); front = step(-0.05, -0.08, o[:, 2]); r = np.hypot(m[:, 0] - 0.05, o[:, 1] - 0.01)
-    h += 0.012 * bump(r, 0.0, 0.034) * front - 0.0125 * bump(r, 0.073, 0.0105) * front * (m[:, 0] > 0.012); h -= 0.010 * bump(m[:, 0], 0.0, 0.009) * front * step(-0.055, -0.02, o[:, 1]) * step(0.075, 0.04, o[:, 1])   # the dishes, their rims, and the ridge between
-    h -= 0.003 * bump(r, 0.0185, 0.004) * front
-    return smin(d, h, 0.034)
-O_AT = OW + A([0, 0.01, -0.09])
-def col_owl(p, n):
-    y = p[:, 1]; o = p - OW; m = mirror(o); s = 0.5 + 0.5 * smooth_noise(p, 16, 3); c = np.tile(rgb('#77706a'), (len(p), 1)); c = lay(c, '#5b544e', (s > 0.55) * 0.5); fr = step(0.15, -0.45, n[:, 2]); c = lay(c, '#a19a91', fr * 0.75); c = lay(c, '#8b847b', step(0.12, 0.04, y) * 0.5)
-    r = np.hypot(m[:, 0] - 0.05, o[:, 1] - 0.01); f = step(-0.052, -0.072, o[:, 2]) * step(0.078, 0.07, r); c = lay(c, '#97908a', f); c = lay(c, '#57504a', f * step(0.05, 0.4, np.sin(r * 560 + 0.8 * noise(p, 30))) * step(0.014, 0.024, r) * 0.75)
-    c = lay(c, '#2d2723', f * bump(r, 0.0715, 0.0045) * 0.75); c = lay(c, '#c9c3b9', f * bump(m[:, 0], 0.021, 0.007) * step(0.045, 0.025, np.abs(o[:, 1] - 0.008)) * 0.95); c = lay(c, '#211c19', f * step(0.024, 0.017, r) * 0.75); low = step(-0.05, -0.07, o[:, 2]); c = lay(c, '#2b2420', low * bump(m[:, 0], 0.0, 0.0065) * step(-0.044, -0.05, o[:, 1]) * step(-0.078, -0.07, o[:, 1]) * 0.8)
-    return lay(c, '#ded9d0', low * bump(o[:, 1], -0.076, 0.0075) * step(0.009, 0.016, m[:, 0]) * step(0.06, 0.05, m[:, 0]))
-def feathers_of_owl(V, N):
-    o = V - OW; m = mirror(o); r = np.hypot(m[:, 0] - 0.05, o[:, 1] - 0.01); face = (o[:, 2] < -0.045) & (r < 0.08); hd = V[:, 1] > 0.44; L = np.where(hd, 0.034, 0.058); L = np.where((V[:, 1] > 0.36) & ~hd, 0.042, L); L = np.where(V[:, 1] < 0.12, 0.046, L); back = N[:, 2] > 0.1; cell = np.where(hd, P0['barred'], np.where(back, P0['flight_barred'], P0['streaked'])); D = np.stack([V[:, 0] * 0.0, -np.ones(len(V)), 0.12 * np.sign(V[:, 2])], 1); D = np.where(hd[:, None], np.stack([o[:, 0] * 3, -0.75 + 0 * L, o[:, 2] * 4 + 0.3], 1), D)
-    return L, D, cell, ~face & (V[:, 1] > 0.05)
-W_TOP, W_TIP = A([0.1, 0.372, -0.004]), A([0.056, 0.085, 0.108])
-def owl_wing(p):
-    """A folded wing: square and deep at the shoulder, drawn to a point over the tail."""
-    m = mirror(p); ax = W_TIP - W_TOP; l = np.linalg.norm(ax); ax = ax / l; out = np.cross(ax, A([0, 0.34, 0.94])); out /= np.linalg.norm(out); out *= np.sign(out[0]); wide = np.cross(ax, out); q = m - W_TOP; s = q @ ax; t = np.clip(s / l, 0, 1)
-    w = np.interp(t, [0, 0.1, 0.32, 0.65, 1], [0.062, 0.084, 0.086, 0.054, 0.008]); th = np.interp(t, [0, 0.12, 0.4, 0.75, 1], [0.034, 0.043, 0.034, 0.02, 0.006]); return (np.sqrt((q @ out / th) ** 2 + (q @ wide / w) ** 2 + ((s - t * l) / th) ** 2) - 1) * th
+# ---- The owl has its own file.
+import owl_form
 
 # ---- What the grouse and the jay share.
 def sat(head, near, look, r, out):
@@ -108,12 +89,26 @@ def col_grouse(p, n):
     c = lay(c, '#241c17', bump(y - 0.226 - 0.25 * (z + 0.1), 0, 0.0125) * step(0.4, 0.85, np.abs(n[:, 0])) * step(-0.055, -0.085, z) * 0.85); e = far(m, G_EYE); c = lay(c, '#b8a68a', bump(e, 0.0084, 0.0014) * hd * 0.5); c = lay(c, '#2a2019', step(0.0072, 0.0058, e) * 0.92)
     return lay(c, '#8d7c68', step(0.09, 0.07, y) * 0.7)
 def from_bill(V, at0, back): d = V - A(at0); return d / np.maximum(np.linalg.norm(d, axis=1), 1e-6)[:, None] + A(back)
+def bars_of_grouse():
+    """The breast and flanks: feathers with one dark bar each, in rows across from under the ruff to the vent, so the bars run on from one to the next; broader and bolder on the flanks."""
+    G = A([(-0.12, 0.236, 0.041, 0.044), (-0.105, 0.21, 0.052, 0.055), (-0.06, 0.175, 0.075, 0.077), (0.01, 0.15, 0.083, 0.081), (0.09, 0.135, 0.064, 0.058), (0.13, 0.129, 0.043, 0.039)]); u = np.linspace(0, 5, 501); G = np.stack([np.interp(u, np.arange(6), G[:, i]) for i in range(4)], 1); k = np.ones(41) / 41
+    G = np.stack([np.convolve(np.pad(G[:, i], 20, 'reflect', reflect_type='odd'), k, 'valid') for i in range(4)], 1); T = np.gradient(G[:, :2], axis=0); T /= np.linalg.norm(T, axis=1)[:, None]; low = G[:, :2] + G[:, 3:] * np.stack([T[:, 1], -T[:, 0]], 1); s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(low, axis=0), axis=1))]; r = np.random.default_rng(5); out = []
+    for j, a in enumerate(np.arange(0.004, s[-1], 0.0098)):
+        i = min(500, np.searchsorted(s, a)); z, y, w, h = G[i]; tz, ty = T[i]; n = int(np.ceil(1.9 * w / 0.0205))
+        for f in (np.arange(-n, n + 1) + 0.5 * (j % 2)) * 0.0205 / w:
+            if abs(f) > 1.9: continue
+            side = float(step(0.5, 1.1, abs(f))); q = i + r.normal(0, 5); q = int(np.clip(q, 0, 500)); z, y, w, h = G[q]; L = (0.0205 + 0.0055 * side) * r.uniform(0.95, 1.05)
+            if y - np.cos(f) * h * tz > 0.203 and abs(np.sin(f) * w) > 0.024: continue                       # that's the ruff's place
+            out.append((np.sin(f) * w, y - np.cos(f) * h * tz, z + np.cos(f) * h * ty, L, 0.0245 * r.uniform(0.95, 1.08), P0['banded'], 0.0, ty, tz, 1.0 - 0.06 * side, 1))
+    return out
+G_BARS = bars_of_grouse()
 def feathers_of_grouse(V, N):
     y, z = V[:, 1], V[:, 2]; m = mirror(V); R = np.random.default_rng(7).random(len(V)); hd = step(0.225, 0.262, y); L = np.full(len(V), 0.034); L = np.where(z > 0.05, 0.04, L); L = np.where(y > 0.19, 0.034 - 0.012 * step(0.19, 0.225, y), L); L = L * (1 - hd) + 0.0115 * hd; near = np.linalg.norm(V - A(G_BILL), axis=1); L = np.where(y > 0.262, np.minimum(L, 0.0045 + 0.16 * near), L)
     ruff = bump(y - 0.226 - 0.25 * (z + 0.1), 0, 0.0125) * step(0.4, 0.85, np.abs(N[:, 0])) * (z < -0.065) > 0.35; L = np.where(ruff, 0.023, L); crest = y > 0.306; L = np.where(crest, 0.0115, L)
     below = (N[:, 1] < 0.05) | (z < -0.06); flank = below & (np.abs(N[:, 0]) > 0.45) & (y < 0.19); cell = np.where(flank, np.where(R < 0.55, P0['banded'], P0['down']), np.where(below, np.where(R < 0.13, P0['banded'], P0['down']), np.where(R < 0.3, P0['barred'], np.where(R < 0.5, P0['streaked'], P0['down'])))); cell = np.where((y > 0.215) | ruff, P0['down'], cell)
     D = np.tile(A([0, -0.35, 1.0]), (len(V), 1)); D = np.where((z < -0.06)[:, None] & (y < 0.262)[:, None], A([0, -1.0, 0.35]), D); D = np.where((y > 0.255)[:, None], from_bill(V, G_BILL, [0, -0.25, 0.55]), D); D = np.where(crest[:, None], A([0, 0.32, 1.0]), D); leg = y < 0.088; D = np.where(leg[:, None], A([0, -1.0, 0.1]), D); cell = np.where(leg, P0['down'], cell); L = np.where(leg, 0.017, L)
-    return L, D, cell, ~((near < 0.0074) | (far(m, A(G_EYE) + A([0, 0, -0.0012])) < 0.0069))
+    from scipy.spatial import cKDTree
+    barred = cKDTree(A([q[:3] for q in G_BARS])).query(V)[0] < 0.0125; return L, D, cell, ~(barred & (y > 0.088) & (y < 0.212)) & ~((near < 0.0074) | (far(m, A(G_EYE) + A([0, 0, -0.0012])) < 0.0069))
 G_WING = ((0.069, 0.158, 0.02), (0.0235, 0.052, 0.122), -0.16); grouse_wing = beasts.folded(*G_WING, 0)
 def col_grouse_wing(p, n): s = 0.5 + 0.5 * smooth_noise(p, 34, 3); t = smooth_noise(p, 95, 2); c = np.tile(rgb('#6d5842'), (len(p), 1)); c = lay(c, '#48382a', step(0.45, 0.8, s) * 0.6); c = lay(c, '#9a876e', step(0.42, 0.15, s) * 0.55); return lay(c, '#33271d', step(0.3, 0.8, t) * step(0.03, -0.02, p[:, 2]) * 0.4)
 
@@ -135,17 +130,42 @@ def feathers_of_jay(V, N):
 J_WING = ((0.0375, 0.1, 0.03), (0.0115, 0.0285, 0.077), -0.17); jay_wing = beasts.folded(*J_WING, 0)
 
 # ---- The loon: in its summer black and white, low in the water, checked on the back, with a dagger of a bill.
+L_LOOK = (0.9, 0.1, -0.42)
+def loon_head(p):
+    """A flat crown, a forehead that drops steeply to the bill, and full cheeks on a thick neck."""
+    m = mirror(p); h = sweep(p, [(-0.262, 0.28, 0.034, 0.033), (-0.292, 0.2895, 0.0368, 0.0365), (-0.32, 0.291, 0.035, 0.0355), (-0.342, 0.287, 0.0285, 0.0295), (-0.356, 0.283, 0.0205, 0.0205)], 40)
+    h = smin(h, ball(p, A([0, 0.3065, -0.3285]), [0.0195, 0.0165, 0.0185]), 0.012); return smin(h, ball(m, A([0.0155, 0.277, -0.318]), [0.0185, 0.02, 0.029]), 0.012)
+L_AT = sat(loon_head, (0.008, 0.2965, -0.33), L_LOOK, 0.0066, 0.0016); L_EYE = tuple(A(L_AT) + 0.0066 * A(L_LOOK) / np.linalg.norm(L_LOOK))
 def loon_(p):
-    d = sweep(p, [(0.38, 0.052, 0.038, 0.028), (0.27, 0.042, 0.098, 0.07), (0.08, 0.03, 0.138, 0.108), (-0.1, 0.028, 0.122, 0.104), (-0.21, 0.045, 0.082, 0.076)]); d = smin(d, sweep(p, [(-0.17, 0.055, 0.068, 0.066), (-0.245, 0.115, 0.045, 0.05), (-0.275, 0.18, 0.0355, 0.039), (-0.292, 0.245, 0.033, 0.0355)]), 0.045)
-    h = sweep(p, [(-0.272, 0.288, 0.026, 0.026), (-0.305, 0.291, 0.0335, 0.0335), (-0.335, 0.289, 0.031, 0.0305), (-0.362, 0.284, 0.0205, 0.0195)]); return smin(d, h, 0.02)
-L_EYE = (0.0302, 0.2945, -0.338)
+    d = sweep(p, [(0.38, 0.052, 0.036, 0.026), (0.27, 0.042, 0.097, 0.068), (0.08, 0.03, 0.138, 0.107), (-0.07, 0.027, 0.129, 0.107), (-0.15, 0.035, 0.103, 0.094), (-0.205, 0.054, 0.077, 0.069), (-0.243, 0.077, 0.052, 0.047)], 60)
+    d = smin(d, sweep(p, [(-0.15, 0.062, 0.074, 0.076), (-0.213, 0.108, 0.057, 0.064), (-0.252, 0.165, 0.0455, 0.051), (-0.274, 0.228, 0.0405, 0.0435), (-0.28, 0.262, 0.0375, 0.039)], 60), 0.055); return smin(d, rimmed(loon_head(p), mirror(p), L_AT, 0.0066, L_LOOK), 0.018)
+def dagger(p):
+    """The bill, straight along the top, the lower half turning up to the point; and with it the pupils, as black as it is."""
+    a, b_ = A([0, 0.2835, -0.35]), A([0, 0.2775, -0.449]); ax = b_ - a; l = np.linalg.norm(ax); ax = ax / l; up = np.cross(ax, [1.0, 0, 0]); up *= np.sign(up[1]); o = p - a; s = o @ ax; t = np.clip(s / l, 0, 1); v = o @ up; w = 0.0108; e = 0.0007
+    kx = w * (1 - t) ** 0.85 + e; h = np.where(v > 0, 0.0128 * (1 - t ** 1.5), 0.0098 * (1 - t ** 1.8)) + e; d = (np.sqrt((o[:, 0] / kx) ** 2 + (v / h) ** 2) - 1) * np.minimum(kx, h); d = smax(d, np.abs(s - l / 2) - l / 2, 0.001)
+    d = d + 0.0013 * bump(v, -0.0008, 0.0009) * (t < 0.92); d = smax(d, -ball(np.stack([np.abs(o[:, 0]), v, s], 1), A([0.0078, 0.0045, 0.029]), A([0.0022, 0.0013, 0.006])), 0.0005)
+    k = A(L_LOOK) / np.linalg.norm(L_LOOK); q = mirror(p) - A(L_AT); along = q @ k; return np.minimum(d, np.maximum(np.maximum(np.linalg.norm(q, axis=1) - 0.00705, 0.004 - along), np.linalg.norm(q - along[:, None] * k, axis=1) - 0.0029))
+def water_line(z): return 0.03 + 0.088 * step(-0.1, -0.225, z)
 def col_loon(p, n):
-    y, z = p[:, 1], p[:, 2]; m = mirror(p); c = np.tile(rgb('#14181a'), (len(p), 1)); line = 0.035 + 0.075 * step(-0.12, -0.23, z); c = lay(c, '#cfd2d0', step(line + 0.012, line - 0.004, y + 0.004 * noise(p, 40)) * (z < 0.3)); neck = step(-0.2, -0.215, z) * step(0.112, 0.128, y); c = lay(c, '#0f1716', neck); ang = np.arctan2(p[:, 0], -(z + 0.26))
-    c = lay(c, '#cdd1cf', neck * bump(y, 0.183, 0.013) * step(-0.05, 0.4, np.sin(ang * 26)) * step(0.35, 0.6, np.abs(ang)) * step(2.6, 2.3, np.abs(ang))); c = lay(c, '#cdd1cf', neck * bump(y, 0.232, 0.006) * step(0.0, 0.4, np.sin(ang * 26)) * step(0.7, 0.5, np.abs(ang)) * 0.9); fl = step(line, line + 0.02, y) * step(line + 0.05, line + 0.03, y) * step(-0.22, -0.18, z); c = lay(c, '#b9bdbb', fl * (np.sin(z * 520 + p[:, 1] * 300) > 0.55) * 0.8)
-    return lay(c, '#060808', step(0.009, 0.0068, far(m, L_EYE)) * 0.9)
+    y, z = p[:, 1], p[:, 2]; m = mirror(p); c = np.tile(rgb('#14181a'), (len(p), 1)); line = water_line(z); ang = np.arctan2(p[:, 0], -(z + 0.25 - 0.12 * (y - 0.18))); a = np.abs(ang)
+    white = step(line + 0.003, line - 0.002, y + 0.0025 * noise(p, 40)) * step(0.3, 0.29, z); c = lay(c, '#cfd2d0', white); neck = step(-0.19, -0.205, z) * step(0.112, 0.122, y); c = lay(c, '#0f1716', neck)
+    side = step(0.55, 0.75, a) * step(2.65, 2.4, a); c = lay(c, '#17191a', step(line - 0.026, line - 0.004, y) * white * step(-0.15, -0.2, z) * step(0.0, 0.35, np.sin(ang * 34)) * side * 0.95)      # fine black lines run down from the neck into the white
+    mid = 0.186 - 0.01 * (a - 1.5); c = lay(c, '#d6d9d7', neck * step(0.0195, 0.0165, np.abs(y - mid)) * step(-0.1, 0.3, np.sin(ang * 34)) * step(0.42, 0.5, a) * step(2.72, 2.64, a))                       # the necklace
+    c = lay(c, '#d6d9d7', neck * step(0.0064, 0.0044, np.abs(y - 0.236)) * step(-0.05, 0.35, np.sin(ang * 30 + 1.57)) * step(0.86, 0.78, a)); c = lay(c, '#0c1413', step(0.245, 0.262, y) * 0.5)
+    fl = step(line + 0.004, line + 0.008, y) * step(line + 0.036, line + 0.03, y) * step(-0.17, -0.14, z) * step(0.3, 0.27, z); c = lay(c, '#c4c8c6', fl * step(0.5, 0.75, np.sin(z * 480) * np.sin((y - line) * 480 + 0.4)))
+    return lay(c, '#060808', step(0.0088, 0.0068, far(m, L_EYE)) * 0.9)
+L_WING = ((0.09, 0.066, 0.08), (0.05, 0.06, 0.25), -0.04); loon_wing = beasts.folded(*L_WING, 0)
+def checks():
+    """The back: single feathers, each with its two white squares, in rows straight across from the shoulders to the rump; and the wings the same, closing in toward both ends."""
+    c, r, _ = L_WING; body, wing = [], []; one = lambda x, y, z, k, dy: (x, y, z, 0.0305, 0.0275 * k, P0['spotted'], 0.0, dy, 1.0, 1.0, 0)
+    for z in np.arange(-0.115, 0.235, 0.0142): k = min(1, 0.72 + 2.6 * (z + 0.115), 0.6 + 3 * max(0, 0.245 - z)); body += [one(sd * x * k, 0.14, z, k, -0.06) for x in (0.0132, 0.0396, 0.066) for sd in (-1, 1)]
+    for s in np.arange(-0.86, 0.74, 0.0568): g = np.sqrt(1 - s * s); long = max(0, s); wing += [one(sd * (c[0] + r[0] * (np.cos(f) * g - 0.7 * long)), c[1] + r[1] * np.sin(f) * g / (1 + 0.9 * long) - 0.04 * s * r[2], c[2] + s * r[2], max(0.55, g), -0.1 - 0.12 * long) for f in np.radians([-14, 13, 40, 67, 94]) for sd in (-1, 1)]
+    return dict(body=body, folded=wing)
 def feathers_of_loon(V, N):
-    y, z = V[:, 1], V[:, 2]; L = np.full(len(V), 0.03); L = np.where(z < -0.19, 0.012, L); cell = np.full(len(V), P0['plain']); D = np.tile(A([0, -0.1, 1.0]), (len(V), 1)); D = np.where(((z < -0.2) & (y > 0.1))[:, None], A([0, -1.0, 0.5]), D); return L, D, cell, (z > -0.34) & (y > 0.0) & ~((z < -0.21) & (y > 0.16) & (y < 0.25))
-loon_wing = beasts.folded((0.09, 0.066, 0.08), (0.05, 0.06, 0.25), -0.04, 0)
+    y, z = V[:, 1], V[:, 2]; L = np.where(z > 0.2, 0.036, 0.026); checked = (z > -0.12) & (z < 0.225) & (np.abs(V[:, 0]) < 0.085) & (N[:, 1] > 0.3)
+    return L, np.tile(A([0, -0.1, 1.0]), (len(V), 1)), np.full(len(V), P0['plain']), (z > -0.165) & (y > water_line(z) + 0.036) & ~checked
+def loon_flight(V, N):
+    c, r, t = L_WING; s = (V[:, 2] - c[2]) / r[2]; return np.where(s > 0.4, 0.062, np.where(s < -0.7, 0.022, 0.03)), np.tile(A([0, -0.1, 1.0]), (len(V), 1)), np.where(s > 0.4, P0['flight'], P0['plain']), (s > 0.68) | (s < -0.88) | (V[:, 1] < c[1] - r[1] * 0.45)
 
 def grey(h, spread_, f): return lambda p, n: lay(np.tile(rgb(h), (len(p), 1)), spread_, step(0.45, 0.75, 0.5 + 0.5 * smooth_noise(p, f, 3)) * 0.7)
 def back(l0, l1, z0, z1, small, long, down=-0.12):
@@ -155,16 +175,13 @@ def back(l0, l1, z0, z1, small, long, down=-0.12):
 def down_wing(V, N): t = np.clip((0.42 - V[:, 1]) / 0.34, 0, 1); return 0.042 + 0.058 * t, np.tile(A([0, -1.0, 0.24]), (len(V), 1)), np.where(t < 0.3, P0['barred'], P0['flight_barred']), np.ones(len(V), bool)
 # parts: name, solid, box, how fine, colour, triangles, how far the bake looks, joint. plumage: per part, its feathers, how many tries, width for length, how far apart for their length.
 BIRDS = dict(
-    owl=dict(open='flight_barred', scale=0.45, curl=1.55, tail=((0, 0.115, 0.068), 9, 0.215, 0.03, (0, -1.0, 0.2), 'flight_barred', '#6f6860', 0.028), plumage=dict(body=(feathers_of_owl, 0.62, 0.36), folded=(down_wing, 0.42, 0.27)), parts=[
-        ('body', owl_, ((-0.17, 0.0, -0.16), (0.17, 0.66, 0.16)), 0.0036, col_owl, 3600, 0.01), ('folded', owl_wing, ((-0.17, -0.02, -0.14), (0.17, 0.45, 0.2)), 0.004, grey('#6c655e', '#4d4640', 20), 700, 0.01), ('feet', toe3(0.04, 0.07, -0.02, 0.012, 0.05), ((-0.11, -0.012, -0.1), (0.11, 0.09, 0.06)), 0.0024, '#7d766c', 420, 0.005, 'body'),
-        ('beak', bill(OW + A([0, 0.0, -0.112]), OW + A([0, -0.038, -0.142]), 0.0125, 0.55), ((-0.03, 0.42, -0.18), (0.03, 0.53, -0.09)), 0.0012, '#94803f', 160, 0.003, 'head'),
-        ('eye', eyes(OW + A([0.05, 0.01, -0.0865]), 0.0165), spots(OW + A([0, 0.01, -0.0865]), 0.05, 0.02, 0.02), 0.0013, '#d9a21c', 160, 0.003, 'head'), ('pupil', eyes(OW + A([0.0505, 0.01, -0.0968]), 0.0083), spots(OW + A([0, 0.01, -0.097]), 0.05, 0.012, 0.012), 0.0009, '#050403', 90, 0.002, 'head')]),
-    grouse=dict(open='flight_barred', scale=0.24, curl=1.5, even=(0.86, 1.0), vary=0.09, under=0.55, most=dict(body=1740, folded=380), rows=dict(folded=folded_rows(*G_WING, 'barred', 'flight_barred', great='streaked')), tail=((0, 0.128, 0.115), 13, 0.142, 0.038, (0, -0.13, 1.0), 'banded', '#7a6248', 0.031), plumage=dict(body=(feathers_of_grouse, 0.7, 0.33), folded=(lesser(*G_WING, 0.024, ('barred', 'down'), 0.4), 0.55, 0.3)), parts=[
-        ('body', grouse_, ((-0.1, 0.03, -0.19), (0.1, 0.335, 0.19)), 0.002, col_grouse, 3090, 0.006), ('folded', grouse_wing, ((-0.12, 0.05, -0.12), (0.12, 0.23, 0.2)), 0.0022, col_grouse_wing, 520, 0.006), ('feet', perching(0.034, 0.062, 0.012, 0.0048, 0.036), ((-0.08, -0.006, -0.05), (0.08, 0.085, 0.06)), 0.0009, scaled('#75685a', '#4a4037', 0.0048), 560, 0.003, 'body'),
+    owl=owl_form.make(toe3, bill),
+    grouse=dict(open='flight_barred', scale=0.24, curl=1.5, even=(0.86, 1.0), vary=0.09, under=0.55, drawn=(30, 9), set=dict(body=G_BARS), most=dict(body=1690, folded=380), rows=dict(folded=folded_rows(*G_WING, 'barred', 'flight_barred', great='streaked')), tail=((0, 0.128, 0.115), 13, 0.142, 0.038, (0, -0.13, 1.0), 'banded', '#7a6248', 0.031), plumage=dict(body=(feathers_of_grouse, 0.7, 0.33), folded=(lesser(*G_WING, 0.024, ('barred', 'down'), 0.4), 0.55, 0.3)), parts=[
+        ('body', grouse_, ((-0.1, 0.03, -0.19), (0.1, 0.335, 0.19)), 0.002, col_grouse, 3090, 0.006), ('folded', grouse_wing, ((-0.12, 0.05, -0.12), (0.12, 0.23, 0.2)), 0.0022, col_grouse_wing, 520, 0.014), ('feet', perching(0.034, 0.062, 0.012, 0.0048, 0.036), ((-0.08, -0.006, -0.05), (0.08, 0.085, 0.06)), 0.0009, scaled('#75685a', '#4a4037', 0.0048), 560, 0.003, 'body'),
         ('beak', nib((0, 0.283, -0.167), (0, 0.2765, -0.1905), 0.0064, 0.0064, 0.0042, 0.14), ((-0.018, 0.255, -0.205), (0.018, 0.3, -0.155)), 0.0005, horn('#2c2621', '#5a4e42', -0.18, -0.19), 220, 0.002, 'head'), ('eye', eyes(G_AT, 0.0056), spots(A([0, G_AT[1], G_AT[2]]), G_AT[0] + 0.0072, 0.007, 0.007), 0.0005, '#0a0706', 160, 0.001, 'head')]),
     jay=dict(open='flight', scale=0.13, curl=1.45, even=(0.88, 1.0), vary=0.06, under=0.62, most=dict(body=1230, folded=330), rows=dict(folded=folded_rows(*J_WING, 'plain', 'flight', 1.3)), tail=((0, 0.077, 0.085), 7, 0.125, 0.014, (0, -0.1, 1.0), 'flight', '#686d73', 0.021), plumage=dict(body=(feathers_of_jay, 0.74, 0.33), folded=(lesser(*J_WING, 0.015, ('plain', 'down'), 0.2), 0.55, 0.3)), parts=[
         ('body', jay_, ((-0.055, 0.025, -0.13), (0.055, 0.19, 0.14)), 0.0011, col_jay, 2100, 0.004), ('folded', jay_wing, ((-0.06, 0.03, -0.07), (0.06, 0.15, 0.14)), 0.0013, grey('#5d6268', '#4b5056', 40), 420, 0.004), ('feet', perching(0.017, 0.052, 0.008, 0.0021, 0.021), ((-0.045, -0.004, -0.035), (0.045, 0.075, 0.045)), 0.0005, scaled('#26272a', '#121315', 0.0021), 420, 0.0015, 'body'),
         ('beak', nib((0, 0.1438, -0.1035), (0, 0.1408, -0.1295), 0.0044, 0.0048, 0.0035, 0.05), ((-0.015, 0.125, -0.15), (0.015, 0.16, -0.095)), 0.0004, '#1a1b1d', 180, 0.0015, 'head'), ('eye', eyes(J_AT, 0.0048), spots(A([0, J_AT[1], J_AT[2]]), J_AT[0] + 0.0062, 0.006, 0.006), 0.0004, '#070505', 140, 0.001, 'head')]),
-    loon=dict(open='flight', scale=0.4, curl=1.5, tail=((0, 0.058, 0.32), 5, 0.1, 0.035, (0, -0.03, 1.0), 'plain', '#101416', 0.03), plumage=dict(body=(feathers_of_loon, 0.7, 0.42), folded=(back(0.034, 0.075, -0.15, 0.3, 'spotted', 'spotted', -0.02), 0.62, 0.4)), parts=[
-        ('body', loon_, ((-0.17, -0.11, -0.4), (0.17, 0.35, 0.43)), 0.0034, col_loon, 3200, 0.008), ('folded', loon_wing, ((-0.18, -0.03, -0.2), (0.18, 0.15, 0.4)), 0.004, grey('#101416', '#171d20', 20), 460, 0.008),
-        ('beak', bill((0, 0.2845, -0.365), (0, 0.279, -0.452), 0.0128, 0.04, 1.1, 0.8), ((-0.02, 0.255, -0.47), (0.02, 0.31, -0.34)), 0.0009, '#14181b', 160, 0.002, 'head'), ('eye', eyes((0.0262, 0.2945, -0.338), 0.0076), spots(A([0, 0.2945, -0.338]), 0.0295, 0.01, 0.01), 0.0006, '#9c1216', 110, 0.0015, 'head')]))
+    loon=dict(open='flight', scale=0.4, curl=1.5, even=(0.92, 1.0), vary=0.06, drawn=(42, 17), set=checks(), fine={0: [(-0.17, 1), (-0.06, 1), (-0.048, 2), (0.048, 2), (0.06, 1), (0.17, 1)], 1: [(-0.11, 1), (0.08, 1), (0.1, 1.8), (0.33, 1.8), (0.35, 1)], 2: [(-0.4, 2), (-0.21, 2), (-0.19, 1), (0.43, 1)]}, tail=((0, 0.058, 0.32), 5, 0.1, 0.035, (0, -0.03, 1.0), 'plain', '#101416', 0.03), plumage=dict(body=(feathers_of_loon, 0.75, 0.38), folded=(loon_flight, 0.5, 0.34)), parts=[
+        ('body', loon_, ((-0.17, -0.11, -0.4), (0.17, 0.35, 0.43)), 0.0034, col_loon, 5560, 0.008), ('folded', loon_wing, ((-0.18, -0.03, -0.2), (0.18, 0.15, 0.4)), 0.003, grey('#101416', '#171d20', 20), 900, 0.015),
+        ('beak', dagger, ((-0.045, 0.255, -0.47), (0.045, 0.31, -0.315)), 0.0007, '#14181b', 300, 0.002, 'head'), ('eye', eyes(L_AT, 0.0066), spots(A([0, L_AT[1], L_AT[2]]), L_AT[0] + 0.0085, 0.009, 0.009), 0.0006, '#9c1216', 180, 0.0015, 'head')]))
