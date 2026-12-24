@@ -204,20 +204,17 @@ export function makeTextures() {
     }
   }, 23));
   ground.colorSpace = THREE.NoColorSpace;
-  // Ripples: the water's slopes (r, g), and soft patches (b) for where gusts ruffle it and foam gathers.
+  // Ripples: the slopes (r east, g south) and height (b) of waves a wind from the east has raised, of many lengths at once, most of them running before it.
   const ripple = tile(canvas(256, 256, (c, r) => {
-    const im = c.createImageData(256, 256), w: number[][] = [];
-    for (let i = 0; i < 26; i++) w.push([Math.round((r() - 0.5) * 18), Math.round((r() - 0.5) * 18), r() * 7, 0.3 + r()]);
-    const soft = Array.from({ length: 22 }, () => [Math.round((r() - 0.5) * 9), Math.round((r() - 0.5) * 15), r() * 7, 0.4 + r()]);
-    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
-      let dx = 0, dy = 0;
-      for (const [kx, ky, p, a] of w) { const q = Math.cos((x * kx + y * ky) / 256 * Math.PI * 2 + p) * a; dx += q * kx; dy += q * ky; }
-      const i = (y * 256 + x) * 4;
-      im.data[i] = 128 + dx * 2.6; im.data[i + 1] = 128 + dy * 2.6; im.data[i + 3] = 255;
-      let b = 0;
-      for (const [kx, ky, p, a] of soft) b += Math.cos((x * kx + y * ky) / 256 * Math.PI * 2 + p) * a;
-      im.data[i + 2] = 128 + b * 21;
+    const n = 256, im = c.createImageData(n, n), sum = new Float32Array(n * n * 3), turn = Array.from({ length: n }, (_, i) => i / n * Math.PI * 2);
+    for (let w = 0; w < 84; w++) {
+      const k = 3 * 12 ** (w / 84) * (0.9 + r() * 0.2), way = (r() + r() + r() - 1.5) * 1.5, kx = Math.round(k * Math.cos(way)), ky = Math.round(k * Math.sin(way)), p = r() * 7, a = 1 / Math.max(1, Math.hypot(kx, ky)) ** 1.25;
+      const cx = turn.map((t) => Math.cos(t * kx)), sx = turn.map((t) => Math.sin(t * kx)), cy = turn.map((t) => Math.cos(t * ky + p)), sy = turn.map((t) => Math.sin(t * ky + p));
+      for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i += 3) { const s = (sx[x] * cy[y] + cx[x] * sy[y]) * a; sum[i] += s * kx; sum[i + 1] += s * ky; sum[i + 2] += (cx[x] * cy[y] - sx[x] * sy[y]) * a; }
     }
+    let big = 0, high = 0; for (let i = 0; i < sum.length; i += 3) { big += sum[i] ** 2 + sum[i + 1] ** 2; high += sum[i + 2] ** 2; }
+    big = Math.sqrt(big / n / n); high = Math.sqrt(high / n / n);
+    for (let i = 0; i < n * n; i++) { im.data[i * 4] = 128 + sum[i * 3] / big * 50; im.data[i * 4 + 1] = 128 + sum[i * 3 + 1] / big * 50; im.data[i * 4 + 2] = 128 + sum[i * 3 + 2] / high * 42; im.data[i * 4 + 3] = 255; }
     c.putImageData(im, 0, 0);
   }, 29));
   ripple.colorSpace = THREE.NoColorSpace;
@@ -267,5 +264,5 @@ export function makeTextures() {
   return { scans, litter, moss, turf, stone, gravel, fern, bark, birch, timber, timberN: photo('timber_n') ? tile(shot('timber_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, bough, leaves, twigs, grass, cattail, ground, ripple, ice, snow, puff, prints };
 }
 export type Textures = ReturnType<typeof makeTextures>;
-/** Frees a run's textures. All are made afresh each run (the photos behind them, and `fabric`, are kept). */
-export function freeTextures({ prints, ...rest }: Textures) { for (const t of [...Object.values(rest), ...Object.values(prints)]) t?.dispose(); }
+/** Frees a run's textures. All are made afresh each run (the photos behind them, and `fabric`, are kept, but let go of by the graphics card). */
+export function freeTextures({ prints, ...rest }: Textures) { for (const t of [...Object.values(rest), ...Object.values(prints), weaves]) t?.dispose(); }

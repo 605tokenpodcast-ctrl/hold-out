@@ -28,7 +28,11 @@ export const loadHands = () => loadModel('bow');
 export const TIED = { rest: [0.537, 0.1233], drawn: [0.4946, 0.229] } as const;
 const made = (mat: THREE.Material, name: Made) => new THREE.Mesh(groupShape(model('bow')!.groups.get(name)!), mat);
 /** The picture they share. */
-const leather = () => patch(new THREE.MeshLambertMaterial({ map: picture('bow'), ...relief('bow_n') }), { key: 'bowhands', rim: 0.35, shine: { wet: 0.5 } });
+const leather = () => patch(new THREE.MeshLambertMaterial({ map: picture('bow'), ...relief('bow_n') }), {
+  key: 'bowhands', rim: 0.35, shine: { wet: 0.5 },
+  // The sleeve was painted a bright red: down to the wool coat's worn rust, as on the figure (figure.ts WORN).
+  color: 'float red = smoothstep(0.25, 0.6, (diffuseColor.r - max(diffuseColor.g, diffuseColor.b)) / (diffuseColor.r + 0.02)) * smoothstep(0.03, 0.08, diffuseColor.r); diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3333)) * vec3(1.15, 0.55, 0.4), red * 0.9);',
+});
 
 /** An arrow to loose: the made one, or one in `plain` if that hasn't come. */
 export function arrow(plain: THREE.Material): THREE.Object3D {
