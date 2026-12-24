@@ -27,6 +27,10 @@ required. Taken December 2026 at 1k size (the grass at 2k).
 
 `air.bin`, the colours of a clear sky, is worked out by `air.py` after S. Hillaire's method (2020), from no one's data.
 
+The survivor's head (`survivor.bin`, `face.webp`, `face_n.webp`): its shape, expressions, photographed skin and brows are from
+[MakeHuman](http://www.makehumancommunity.org) (its base mesh, targets and skins are CC0), fitted and painted by `blender/survivor/`.
+The beard, hair, eyes, clothes and gear are our own.
+
 The forest floor, moss and meadow (`litter.webp`, `moss.webp`, `turf.webp`) are our own, laid piece by piece by `blender/floor.py` and finished by `bake.py`.
 
 ## Walking and running

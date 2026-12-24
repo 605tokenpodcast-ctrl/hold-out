@@ -31,8 +31,10 @@ game's own files; run it from anywhere.
 `common.py`, `sculpt.py`, `skin.py` and `tuft.py` are shared. The joints come from `../figure.py` and `../beasts.py`, so if those move,
 make these again. The deer's and the grouse's bodies must stay where `BUILD` in `../../../src/sim/hunting.ts` has it, since hunts aim at its heart. `man2.py`, `moose2.py`, `beast2.py`, `bird2.py` and `tree2.py` also leave a `.blend` to open in Blender.
 
-The survivor in the game now is a later one with a face that moves, made on the desktop PC from the `.blend` that `man2.py` leaves (`survivor-needs.blend`, with its own scripts, in the project's files).
-`../face.py` takes its pictures and tables out of the file it gives, then `../models.mjs <folder> survivor` packs it; `all.sh` alone would bring the old face back, and the tests would say so.
+The survivor in the game now is a later one, made on the desktop PC from the `.blend` that `man2.py` leaves: `survivor/` holds its scripts, run in the order of their numbers
+(`MESHES` = the folder with MakeHuman's files). It has MakeHuman's face, skin and expressions, clothes folded by a cloth simulation, and the same joints, parts and shapes as before.
+`../face.py` takes its pictures and tables out of the file they give, then `../models.mjs <folder> survivor` packs it; `all.sh` alone would bring the old one back, and the tests would say so.
+If the clothes' picture changes, measure again how light each part is on it (`own` in `MADE`, `../../src/figure.ts`).
 
 The bow, the slingshot, the arrow and your gloves (`bow.bin`, `bow.webp`, `bow_n.webp`, drawn by `../../src/bow.ts`) were made the same way on the desktop PC; `bow-hands.blend` and
 `bow-hands-game.zip` in the project's files hold them. `../models.mjs <folder with bow.glb> bow` packs them. The gloves already have their turn in their shape, and each limb bends by its `draw` shape.

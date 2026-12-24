@@ -77,7 +77,7 @@ for (const [file, groups] of Object.entries(PLAN)) {
       const [name, card] = Array.isArray(q) ? q : [q], mesh = g.meshes.find((m) => m.name.replace(/\.\d+$/, '') === name), p = mesh.primitives[0], at = P.length / 3, A = p.attributes, pos = get(A.POSITION), nor = get(A.NORMAL), count = pos.length / 3, uv = A.TEXCOORD_0 === undefined ? new Float64Array(count * 2) : get(A.TEXCOORD_0), index = Uint32Array.from(get(p.indices)), moves = pulls(mesh);
       for (const [n, d] of Object.entries(moves)) if (d.some((v) => Math.abs(v) > 1e-4)) (morphs[n] ??= []).push({ at, d, turn: G.turns && turning(pos, index, d) });
       // Under the coat's skirt the legs are drawn in a little, so they don't come through it when it's crouched in.
-      if (name === 'trousers') for (let i = 0; i < pos.length; i += 3) { const t = Math.min(1, Math.max(0, (pos[i + 1] - 0.68) / 0.12)), k = 0.022 * t * t * (3 - 2 * t); for (let c = 0; c < 3; c++) pos[i + c] -= nor[i + c] * k; }
+      if (name === 'trousers') for (let i = 0; i < pos.length; i += 3) { const t = Math.min(1, Math.max(0, (pos[i + 1] - 0.68) / 0.12)), k = 0.012 * t * t * (3 - 2 * t); for (let c = 0; c < 3; c++) pos[i + c] -= nor[i + c] * k; }
       for (const v of pos) P.push(v); for (const v of nor) N.push(v); for (const v of uv) UV.push(v);
       if (A.COLOR_0 !== undefined) { const c = get(A.COLOR_0); for (let i = 0; i < count; i++) C.push(c[i * c.wide], c[i * c.wide + 1], c[i * c.wide + 2]); }
       if (A.JOINTS_0 !== undefined) { for (const v of get(A.JOINTS_0)) J.push(v); for (const v of get(A.WEIGHTS_0)) W.push(v); }
