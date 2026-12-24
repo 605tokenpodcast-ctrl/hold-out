@@ -111,7 +111,10 @@ export class Plants {
       }` }),
       plain: lam({}, { key: 'plain', snow: true, cut: true }),
       blaze: lam({}, { key: 'blaze', cut: true }),
-      rock: rockMat(tex, 'rock', true),
+      rock: rockMat(tex, 'rock', true), cushion: lam({}, { key: 'cushion', snow: true, fade: [20, 29], uniforms: { uMoss: { value: tex.moss } }, pars: 'uniform sampler2D uMoss;', color: `{
+        vec3 an = abs(normalize(vWN)); vec4 t = texture2D(uMoss, (an.y > 0.55 ? vWP.xz : an.x > an.z ? vWP.zy : vWP.xy) * 1.1);
+        diffuseColor.rgb *= t.rgb * t.rgb * (0.55 + 0.9 * t.a) * vec3(0.62, 0.60, 0.29) * (0.7 + 0.5 * vnoise(vWP.xz * 5.0));
+      }` }), cobble: rockMat(tex, 'cobble', true, [18, 28]),
     };
     if (model('spruce')) this.addNeedles();
     if (floraReady()) Object.assign(this.mats, floraMats());
@@ -180,8 +183,8 @@ export class Plants {
     const M = this.mats, small = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => this.inst(geo, mat, n, false, 1), far = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => ranged(small(geo, mat, n), () => 1);
     for (const m of [...this.small.splice(0, 5), ...this.smallLow.splice(0, 5)]) if (m) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
     const young = M.young ?? M.sapling, sapling = M.young ? plant('sapling') : null, grass = plant('grass'), moss = wild('moss'), fern = plant('fern'), stones = wild('stones');
-    this.small.unshift(small(upNormals(grass), M.turf, 2600), small(moss, M.loose, 300), small(upNormals(fern), M.under, 700), small(sapling ?? domeNormals(this.youngSpruce()), young, 420), small(stones, M.loose, 700));
-    this.smallLow.unshift(far(grass, M.turf, 2600), far(moss, M.loose, 300), far(fern, M.under, 700), sapling && far(sapling, young, 420), far(stones, M.loose, 700));
+    this.small.unshift(small(upNormals(grass), M.turf, 2600), small(moss, M.cushion, 300), small(upNormals(fern), M.under, 700), small(sapling ?? domeNormals(this.youngSpruce()), young, 420), small(stones, M.cobble, 700));
+    this.smallLow.unshift(far(grass, M.turf, 2600), far(moss, M.cushion, 300), far(fern, M.under, 700), sapling && far(sapling, young, 420), far(stones, M.cobble, 700));
     this.more = this.small.length;
     for (const [geo, mat, n] of [[plant('sedge'), M.turf, 900], [plant('fringe'), M.under, 300], [plant('lingon'), M.under, 700], [plant('fireweed'), M.under, 260], [fallenLeaves(), M.lying, 420]] as const) { this.small.push(small(upNormals(geo), mat, n)); this.smallLow.push(null); }
   }
@@ -588,7 +591,7 @@ export class Plants {
         else if (bare && (h & 255) > 251 && !g.objIndex.get(g.idx(x, y))?.length) add(6, x + 0.5, y + 0.5, (h >>> 23) / 80, k, k, 0.04, 0.95, 0.95, 0.9);
       }
       const st = t === Tile.Sand || t === Tile.Creek ? 2 : t === Tile.Rock ? 2 : t === Tile.Water ? 1 : 0;
-      for (let i = 0; i < st; i++) { const h = hashXY(x, y, 970 + i); if ((h & 7) < 5) { const k = (0.6 + ((h >>> 4) & 15) / 11) * (this.more ? 0.62 : 1); add(4, x + ((h >>> 8) & 255) / 255, y + ((h >>> 16) & 255) / 255, (h >>> 24) / 40, k, k, 0.02, 1, 1, 1); } }
+      for (let i = 0; i < st; i++) { const h = hashXY(x, y, 970 + i); if ((h & 7) < 5) { const k = (0.6 + ((h >>> 4) & 15) / 11) * (this.more ? 0.62 : 1), v = ((h >>> 12) & 15) / 15; add(4, x + ((h >>> 8) & 255) / 255, y + ((h >>> 16) & 255) / 255, (h >>> 24) / 40, k, k * (0.75 + ((h >>> 3) & 7) / 14), 0.03, ...(this.more ? [0.15 + v * 0.13, 0.145 + v * 0.115, 0.135 + v * 0.085] as const : [1, 1, 1] as const)); } }
       if (mossK > 0.15) { const c = mossClump(w.tiles, w.w, w.h, w.seed, x, y, dampOf(at, x, y)); if (c) { add(1, c.x, c.y, c.x * 9, c.r * S * 1.4, mossK, 0.03, 1, 1, 1); if (this.more && snow < 0.6) add(this.more + 1, c.x, c.y, c.x * 9, c.r * S * 1.5, mossK, 0.03, 1, 1, 1); } }
       if (snow > 0.5 && (t === Tile.Forest || t === Tile.Bog)) for (let i = 0; i < 2; i++) {
         const h = hashXY(x, y, 1030 + i), long = (h & 15) < 4;

@@ -19,7 +19,7 @@ def bough(seed, L, spread, dense=1.0, hang=0.0, bones=False):
         s = -s; i = min(n - 1, int(y * n)); ln = spread * (np.sin(np.pi * min(1, (y + 0.12) ** 0.8 * 0.93)) ** 0.8 * 0.95 + 0.06) * r.uniform(0.65, 1.12)
         an = np.radians(r.uniform(48, 66) - 14 * y); d = A([s * np.sin(an), np.cos(an), r.normal(0, 0.16)])
         q, _ = twig(pts[i], d, ln, 0.003, 1, 0.35); m = len(q); e = s
-        for u in np.arange(0.16, 0.97, max(0.05, 0.034 / max(ln, 0.05))):
+        for u in np.arange(0.16, 0.97, max(0.055, 0.042 / max(ln, 0.05))):
             e = -e; c = q[min(m - 1, int(u * m))]; l2 = (0.05 + 0.3 * ln * (1 - u) ** 0.8) * r.uniform(0.6, 1.15); a2 = np.arctan2(d[0], d[1]) + e * np.radians(r.uniform(34, 58)); twig(c, A([np.sin(a2), np.cos(a2), r.normal(-0.15, 0.25)]), l2, 0.0018, 2, 0.2)
     if bones: return segs
     V, F, C = [], [], []; at = 0
@@ -29,13 +29,13 @@ def bough(seed, L, spread, dense=1.0, hang=0.0, bones=False):
     for sgn in (1,):
         v = np.stack([a - side * rad[:, None], a + side * rad[:, None], bb + side * rad[:, None], bb - side * rad[:, None], a + up * rad[:, None], bb + up * rad[:, None]], 1).reshape(-1, 3); i = np.arange(len(a))[:, None] * 6
         V.append(v); F += [i + [0, 4, 5, 3], i + [4, 1, 2, 5]]; tone = np.clip(age / 3, 0, 1)[:, None]; C.append(np.repeat(rgb('#2e261e') * (1 - tone) + rgb('#4d4530') * tone, 6, 0)); at = len(v)
-    per = np.maximum(1, (ln * 850 * np.where(age < 1, 0.55, 1.0)).astype(int)); ix = np.repeat(np.arange(len(a)), per); N = len(ix); t = r.random(N)
+    per = np.maximum(1, (ln * 1700 * np.where(age < 1, 0.55, 1.0)).astype(int)); ix = np.repeat(np.arange(len(a)), per); N = len(ix); t = r.random(N)
     ph = r.uniform(0, 2 * np.pi, N); keep = np.sin(ph) > r.uniform(-0.9, 0.5, N); ix, t, ph = ix[keep], t[keep], ph[keep]; N = len(ix)
-    base = a[ix] + (bb - a)[ix] * t[:, None]; out = side[ix] * np.cos(ph)[:, None] + up[ix] * np.sin(ph)[:, None]; lean = r.uniform(0.55, 1.1, N)[:, None]; d = u[ix] * lean + out; d /= np.linalg.norm(d, axis=1)[:, None]
-    nl = r.uniform(0.013, 0.021, N)[:, None]; w = np.cross(d, [0, 0, 1.0]); w /= np.maximum(np.linalg.norm(w, axis=1), 1e-6)[:, None]; w *= 0.00125; base = base + out * rad[ix][:, None]; mid = base + d * nl * 0.55; tip = base + d * nl + u[ix] * nl * 0.12; nz = np.cross(w, d); nz = nz / np.linalg.norm(nz, axis=1)[:, None] * 0.0006
+    base = a[ix] + (bb - a)[ix] * t[:, None]; out = side[ix] * np.cos(ph)[:, None] + up[ix] * np.sin(ph)[:, None]; lean = r.uniform(0.85, 1.7, N)[:, None]; d = u[ix] * lean + out; d /= np.linalg.norm(d, axis=1)[:, None]
+    nl = r.uniform(0.012, 0.019, N)[:, None]; w = np.cross(d, [0, 0, 1.0]); w /= np.maximum(np.linalg.norm(w, axis=1), 1e-6)[:, None]; w *= 0.00095; base = base + out * rad[ix][:, None]; mid = base + d * nl * 0.55; tip = base + d * nl + u[ix] * nl * 0.12; nz = np.cross(w, d); nz = nz / np.linalg.norm(nz, axis=1)[:, None] * 0.0006
     v = np.stack([base - w, base + w, mid + w * 1.1, mid - w * 1.1, tip + w * 0.3, tip - w * 0.3], 1).reshape(-1, 3); i = np.arange(N)[:, None] * 6 + at
     F += [i + [0, 1, 2, 3], i + [3, 2, 4, 5]]; V.append(v)
-    young = np.clip((age[ix] % 1 - 0.55) * 2.2, 0, 1)[:, None] * (age[ix] > 0.9)[:, None]; c = rgb('#2c4424') * (1 - young) + rgb('#5d7a35') * young; c = c * r.uniform(0.7, 1.3, N)[:, None]; dry = (r.random(N) < 0.012)[:, None]; c = np.where(dry, rgb('#7a5a30'), c)
+    young = np.clip((age[ix] % 1 - 0.55) * 2.2, 0, 1)[:, None] * (age[ix] > 0.9)[:, None]; c = rgb('#2b4027') * (1 - young) + rgb('#5a7340') * young; c = c * r.uniform(0.7, 1.3, N)[:, None]; dry = (r.random(N) < 0.012)[:, None]; c = np.where(dry, rgb('#7a5a30'), c)
     C.append(np.repeat(c, 6, 0) * np.tile([[0.75], [0.75], [1], [1], [1.18], [1.18]], (N, 1)))
     return np.concatenate(V), np.concatenate(F), np.concatenate(C)
 
@@ -44,7 +44,7 @@ if __name__ == '__main__':
     s = fresh(); PX = 2048
     s.render.resolution_x = s.render.resolution_y = PX; s.render.film_transparent = True; s.render.image_settings.file_format = 'PNG'; s.render.image_settings.color_mode = 'RGBA'; s.cycles.samples = 24
     cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); s.collection.objects.link(cam); s.camera = cam; cam.data.type = 'ORTHO'; cam.data.ortho_scale = 2.0; cam.location = (0, 0, 5)
-    Mc, Mn = emit('c', 'Col', 0.85, 0.09), emit('n', 'normal')
+    Mc, Mn = emit('c', 'Col', 0.95, 0.06), emit('n', 'normal')
     obs = []
     for i, c in enumerate(CELLS):
         V, F, C = bough(*c); V = V + CORNER[i]; obs.append(mesh(f'b{i}', V, F, col=C, mat=Mc, smooth=False)); print('needles etc', len(F))

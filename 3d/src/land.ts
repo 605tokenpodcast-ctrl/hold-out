@@ -216,7 +216,11 @@ export class Land {
         float mossy = w.x > 0.01 ? smoothstep(0.44, 0.60, g2 * 0.8 + (0.5 - abs(mk.a - 0.45)) * 0.34 + (g1 - 0.5) * 0.25 - mk.b * 0.5 - 0.045) * (1.0 - steep) : 0.0;
         vec4 a = mossy > 0.99 ? vec4(0.0) : cov(uLitter, p, w.x);
         if (mossy > 0.01) { vec4 mo = texture2D(uMoss, turned * 1.07); float over = clamp((mossy * 2.0 - 1.0 + (mo.a - a.a) * 0.9) * 3.0 + 0.5, 0.0, 1.0); a = mossy > 0.99 ? mo : mix(a, mo, over); mossy *= over; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.125, 0.118, 0.034), mossy * w.x); }
-        vec4 b = cov(uTurf, turned * 1.1, w.y), c = cov(uStone, turned * 0.62, w.z), d = cov(uGravel, p * 0.9, w.w);
+        vec4 b = cov(uTurf, turned * 1.1, w.y), c = cov(uStone, turned * 1.05, w.z), d = cov(uGravel, p * 0.9, w.w);
+        // Rock too steep to be painted from above is painted from the side it faces.
+        if (w.z > 0.01 && n.y < 0.86) c = mix(c, texture2D(uStone, (abs(n.x) > abs(n.z) ? vWP.zy : vWP.xy) * 0.55), smoothstep(0.86, 0.72, n.y));
+        // Moss and thin soil fill the low places in open rock.
+        if (w.z > 0.3 && n.y > 0.8) { float pit = smoothstep(0.53, 0.65, (1.0 - c.a) * 0.45 + g1 * 0.25 + g2 * 0.42) * smoothstep(0.8, 0.9, n.y); if (pit > 0.01) { vec4 mo = texture2D(uMoss, p); c = mix(c, vec4(mo.rgb * vec3(0.80, 0.80, 0.62), mo.a * 0.7), pit * smoothstep(0.2, 0.5, mo.a + pit * 0.4)); } }
         vec4 hh = w * 1.6 + vec4(a.a, b.a, c.a, d.a) * 0.55 * step(0.01, w); float top = max(max(hh.x, hh.y), max(hh.z, hh.w)) - 0.22;
         w = max(hh - top, 0.0); w /= w.x + w.y + w.z + w.w;
         vec3 t = a.rgb * w.x + b.rgb * w.y + c.rgb * w.z + d.rgb * w.w;

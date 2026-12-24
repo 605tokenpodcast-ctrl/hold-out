@@ -53,13 +53,38 @@ export function rock(i: number): THREE.BufferGeometry {
   g.setIndex(ix); g.computeVertexNormals();
   return g;
 }
-/** Rock: the photo of stone from three sides, with moss creeping up it out in the woods. */
-export function rockMat(tex: Textures, key: string, moss: boolean): THREE.MeshLambertMaterial {
-  return patch(new THREE.MeshLambertMaterial({ vertexColors: true }), { key, snow: true, cut: true, shine: { wet: moss || key === 'c-rock' ? 1 : 0, grain: 0.013 }, uniforms: { uStone: { value: tex.stone } }, pars: 'uniform sampler2D uStone;', color: `{
-        vec3 an = abs(normalize(vWN)); an /= an.x + an.y + an.z;
-        vec3 t = texture2D(uStone, vWP.zy * 0.6).rgb * an.x + texture2D(uStone, vWP.xz * 0.6).rgb * an.y + texture2D(uStone, vWP.xy * 0.6).rgb * an.z;
-        diffuseColor.rgb *= t * t * 4.6;
-        ${moss ? `float m = smoothstep(0.5, 0.75, vnoise(vWP.xz * 3.1 + vWP.y * 2.0) + 0.25 * normalize(vWN).y - 0.12);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.13, 0.035), m * 0.75);` : ''}
-      }` });
+/** `small`: loose stones, finer in the grain, gone between these distances.
+ * Rock: weathered granite from three sides, cut in by its own height, with moss in its hollows out in the woods, soil round its foot and snow on what faces the sky. */
+export function rockMat(tex: Textures, key: string, moss: boolean, small?: [number, number]): THREE.MeshLambertMaterial {
+  const fine = small ? '1.1' : '0.6', foot = small ? '0.045' : '0.16';
+  return patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
+    key, cut: !small, fade: small, shine: { wet: 1 }, uniforms: { uStone: { value: tex.stone }, ...(moss ? { uMoss: { value: tex.moss } } : {}) },
+    vpars: 'varying float vFoot;', vmain: 'vFoot = position.y;', pars: `uniform sampler2D uStone; varying float vFoot; float gHigh = 0.5; ${moss ? 'uniform sampler2D uMoss;' : ''}`,
+    color: `{
+        vec3 up = normalize(vWN), an = pow(abs(up), vec3(3.0)); an /= an.x + an.y + an.z;
+        vec4 t = vec4(0.0);
+        if (an.x > 0.02) t += texture2D(uStone, vWP.zy * ${fine} + 0.37) * an.x;
+        if (an.y > 0.02) t += texture2D(uStone, vWP.xz * ${fine}) * an.y;
+        if (an.z > 0.02) t += texture2D(uStone, vWP.xy * ${fine} + 0.71) * an.z;
+        t /= dot(step(0.02, an), an); gHigh = t.a;
+        float n1 = vnoise(vWP.xz * 2.1 + vWP.y * 1.7), n2 = vnoise(vWP.zx * 9.0 - vWP.y * 7.0);
+        diffuseColor.rgb *= t.rgb * t.rgb * 4.6 * (0.72 + 0.5 * n1);
+        ${moss ? `float m = smoothstep(0.52, 0.72, n1 * 0.62 + n2 * 0.2 + 0.3 * up.y + (0.5 - t.a) * 0.5 - 0.05);
+        if (m > 0.01) { vec4 c = texture2D(uMoss, (up.y > 0.6 ? vWP.xz : abs(up.x) > abs(up.z) ? vWP.zy : vWP.xy) * 0.9); m *= smoothstep(0.25, 0.6, c.a + m * 0.5); diffuseColor.rgb = mix(diffuseColor.rgb, c.rgb * c.rgb * vec3(0.5, 0.485, 0.26), m); gHigh = mix(gHigh, c.a + 0.3, m); }
+        // Earth splashed up round its foot.
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.056, 0.037), 0.7 * smoothstep(${foot}, 0.0, vFoot + (n2 - 0.5) * 0.7 * ${foot}) * (1.0 - m));` : ''}
+        if (uSnow > 0.25 || uRime > 0.0) {
+          float lie = smoothstep(0.42, 0.66, up.y + (n1 - 0.5) * 0.35 + (n2 - 0.5) * 0.16 + (0.5 - t.a) * 0.25 + 0.3 * (smoothstep(0.25, 0.9, uSnow) - 1.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * 0.45);
+          lie *= smoothstep(0.25, 0.6, uSnow); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.885, 0.96), lie); gHigh = mix(gHigh, 0.9 + 0.1 * n2, lie);
+        }
+      }`,
+    bump: `{
+        float deep = 0.05 * (1.0 - smoothstep(6.0, 18.0, length(vViewPosition)));
+        if (deep > 0.001) {
+          vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
+          normal = normalize(abs(det) * normal - sign(det) * deep * (dFdx(gHigh) * r1 + dFdy(gHigh) * r2));
+        }
+      }`,
+  });
 }

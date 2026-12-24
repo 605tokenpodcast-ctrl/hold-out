@@ -64,17 +64,17 @@ def birch(mat, leaf):
 def sapling(leaf):
     """A young spruce: whorls of boughs, the low ones level and sagging, the high ones held up, each with a shorter one turned down under it, round a thin stem."""
     r = np.random.default_rng(4); c = Leaf(); light = lambda p, u: unit(unit(A([p[0], 0.25 + 0.35 * p[1], p[2]])) * 0.55 + u * 0.45); az = 0.0
-    for h in (0.05, 0.13, 0.22, 0.32, 0.43, 0.55, 0.67, 0.78, 0.88):
-        n = 5 if h < 0.5 else 4; az += 0.7; reach = 0.56 * (1 - h) ** 0.8 + 0.07
+    for h in (0.04, 0.10, 0.17, 0.24, 0.31, 0.39, 0.47, 0.55, 0.64, 0.72, 0.80, 0.88):
+        n = 5 if h < 0.3 else 4; az += 0.7; reach = (0.56 * (1 - h) ** 0.8 + 0.07) * r.uniform(0.8, 1.08)
         for k in range(n):
             a = az + (k + r.uniform(-0.18, 0.18)) * 2 * np.pi / n; l = reach * r.uniform(0.82, 1.15); el = 0.12 + 0.75 * h + r.normal(0, 0.07); d = A([np.sin(a) * np.cos(el), np.sin(el), np.cos(a) * np.cos(el)]); at = A([0, h + r.uniform(-0.03, 0.03), 0]); flat = np.cross(UP, d); tone = (0.8 + 0.3 * h) * r.uniform(0.9, 1.1)
-            c.card(at - d * l * 0.05, d, flat + UP * r.normal(0, 0.16), l, bough(int(r.integers(0, 2)) if l > 0.3 else 3), x=(0.04, 0.96), top=1 if l > 0.3 else 0.66, bend=0.55 - 0.75 * h, hollow=0.16, nl=2, na=2, tone=tone, normal=light, foot=0.55)
+            c.card(at - d * l * 0.05, d, flat + UP * r.normal(0, 0.16), l, bough(int(r.integers(0, 2)) if l > 0.3 else 3), x=(0.04, 0.96), top=1 if l > 0.3 else 0.66, bend=0.6 - 0.75 * h, hollow=0.09, nl=2, na=2, tone=tone, normal=light, foot=0.55)
             if k % 2 == 0 and h < 0.8: c.card(at - UP * 0.015, d - UP * 0.16, flat + UP * r.choice([-1, 1]) * r.uniform(1.1, 1.9), l * 0.86, bough(2), x=(0.1, 0.9), wide=0.9, bend=0.4, nl=2, na=1, tone=tone * 0.72, normal=light, foot=0.6)
     for a in (0.3, 1.87): c.card([0, 0.72, 0], UP, [np.cos(a), 0, np.sin(a)], 0.36, bough(2), x=(0.06, 0.94), wide=0.42, nl=1, tone=1.0, normal=light)
     print('sapling: cards', len(c.L)); return c.meshes('sapling', leaf, True)
 def bracken(leaf):
     r = np.random.default_rng(6); c = Leaf()
-    for k in range(8): a = k * 2.4 + r.normal(0, 0.2); el = r.uniform(0.7, 1.2); d = A([np.sin(a) * np.cos(el), np.sin(el), np.cos(a) * np.cos(el)]); c.card(A([np.sin(a), 0, np.cos(a)]) * 0.05 - UP * 0.03, d, np.cross(UP, d) + UP * r.normal(0, 0.35), r.uniform(0.42, 0.8), cell(4 + (k % 3 == 1)), x=(0.24, 0.76), bend=r.uniform(0.7, 1.5), hollow=0.05, nl=4, na=1, tone=r.uniform(0.6, 1.15), foot=0.45, low=False); w = c.at - 10; c.L += [[w, w + 1, w + 5, w + 4], [w + 4, w + 5, w + 9, w + 8]]
+    for k in range(8): a = k * 2.4 + r.normal(0, 0.2); el = r.uniform(0.7, 1.2); d = A([np.sin(a) * np.cos(el), np.sin(el), np.cos(a) * np.cos(el)]); c.card(A([np.sin(a), 0, np.cos(a)]) * 0.05 - UP * 0.03, d, np.cross(UP, d) + UP * r.normal(0, 0.35), r.uniform(0.45, 0.78), cell(4 + (k % 3 == 1)), x=(0.03, 0.97), bend=r.uniform(0.7, 1.5), hollow=0.09, nl=4, na=1, tone=r.uniform(0.6, 1.15), foot=0.45, low=False); w = c.at - 10; c.L += [[w, w + 1, w + 5, w + 4], [w + 4, w + 5, w + 9, w + 8]]
     return c.meshes('fern', leaf, True)
 def tuft(name, i, leaf, high, wide, n, crop=1.0):
     r = np.random.default_rng(i); c = Leaf()
