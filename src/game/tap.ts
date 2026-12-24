@@ -240,7 +240,22 @@ export function mayAct(g: Game, kind: TapKind, id: number, list: Action[] = g.ac
   // Owner, Dec 16: a shelter's menu has its fire too (an A-frame's or cabin's is inside, where you can't tap it).
   const st = kind === 'st' ? g.s.structures.find((x) => x.id === id) : undefined;
   const inside = st && SHELTER_TYPES.includes(st.type) ? new Set(g.firesOf(st).map((f) => f.id)) : null;
-  return list.filter((a) => mine(a, kind, id) || (inside !== null && a.st !== undefined && inside.has(a.st)));
+  // Smoking is the fire's job, but the rack is where you look for it: its menu has it too.
+  const smokes = (a: Action) => st?.type === 'rack' && a.id === 'smoke' && g.s.structures.some((f) => f.id === a.st && Math.hypot(f.x - st.x, f.y - st.y) <= 3);
+  return list.filter((a) => mine(a, kind, id) || smokes(a) || (inside !== null && a.st !== undefined && inside.has(a.st)));
+}
+
+/** What a tapped thing's menu says when there's no job to do on it: never the jobs of whatever else is near (a tap on the rack once offered the tree beside it). */
+export function idleNote(g: Game, kind: TapKind, id: number): string {
+  const st = kind === 'st' ? g.s.structures.find((x) => x.id === id) : undefined;
+  if (st?.type === 'rack') {
+    if (!g.s.structures.some((f) => f.type === 'campfire' && f.built && f.fuel > 0 && Math.hypot(f.x - st.x, f.y - st.y) <= 3)) return 'Smoking needs a fire burning close beside the rack.';
+    if (!['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].some((k) => g.count(k) > 0)) return 'You have no fish or meat to smoke.';
+    return 'Step up to the fire beside it to smoke a batch.';
+  }
+  if (st?.type === 'cache') return 'Your food is safe up here while you sleep near by.';
+  if (st?.type === 'cairn') return 'Your mark, to find the way back by.';
+  return 'Nothing to do with this right now.';
 }
 
 /** Is this action about the tapped thing? */

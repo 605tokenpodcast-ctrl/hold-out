@@ -248,7 +248,7 @@ export class Camp {
         case 'rack': rack(b, M, this.rackNow()); h = 1.5; r = 0.75; this.solids.push({ x: cx, z: cz, r: 0.6, open: true }); break;
         case 'cache': cache(b, M, this.kept(), st.id); h = 3.4; r = 0.9; this.solids.push({ x: cx, z: cz, r: 0.85, open: true }); break;
         case 'cairn': cairn(b, M, cover, st.id); h = 1.15; r = 0.45; this.solids.push({ x: cx, z: cz, r: 0.38 }); break; // #145
-        case 'snare': snare(b, M, st); h = 0.7; r = 0.4; break;
+        case 'snare': snare(b, M, st); h = 1.9; r = 0.4; break;
         case 'tipup': tipup(b, M, g.tipupFlag(st)); h = 0.8; r = 0.45; break;
         case 'gillnet': gillnet(b, M, st, g.netFrozen(st)); h = 0.4; r = 1.1; break;
         default: break;
@@ -458,7 +458,16 @@ function cairn(b: Build, M: CampMats, cover: number, id: number) {
     y += h * 0.8; // settled into the one below
   }
 }
+const FLAG = '#ff3d00';
+/** A trapper's flag, tall and orange, to find the snare again by over brush and snow (the 2D game's has one too). */
+function snareFlag(b: Build, M: CampMats) {
+  b.log(M.bark, [-0.62, -0.1, -0.05], [-0.56, 1.95, -0.02], 0.026, WOOD, 0.016);
+  // Two tails of tape, knotted round the stick, one across the other so it shows from every side.
+  b.box(M.cloth, [-0.56, 1.8, -0.02], [0.09, 0.12, 0.09], FLAG);
+  b.box(M.cloth, [-0.28, 1.72, -0.02], [0.56, 0.24, 0.014], FLAG, [0, 0, -0.22]).box(M.cloth, [-0.57, 1.6, 0.16], [0.014, 0.44, 0.22], FLAG, [0.35, 0, 0]);
+}
 function snare(b: Build, M: CampMats, st: Structure) {
+  snareFlag(b, M);
   b.log(M.bark, [-0.4, -0.05, 0], [-0.36, 0.55, 0], 0.025, WOOD).log(M.bark, [0.4, -0.05, 0], [0.36, 0.5, 0], 0.025, WOOD).log(M.bark, [-0.45, 0.46, 0], [0.45, 0.44, 0], 0.022, WOOD);
   for (let i = 0; i < 7; i++) { const x = (i < 4 ? -0.75 : 0.45) + (i % 4) * 0.12; b.log(M.bark, [x, -0.02, 0.05], [x + 0.05, 0.3 + (i % 3) * 0.1, -0.02], 0.014, '#7d6650', 0.008, 5); }
   if (st.result === 'lost') { b.log(M.plain, [0, 0.44, 0], [0.06, 0.2, 0.05], 0.007, '#d6b26a'); return; }

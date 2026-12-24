@@ -253,6 +253,39 @@ async function play(v) {
     await page.evaluate(() => document.querySelector('#panel .px')?.click());
   }
 
+  // Owner, Dec 24: on a phone the tap that opened a tree's menu also pressed the row that came up under the finger, and felled it.
+  // A tap with a tree in reach only opens the menu, wherever on the forest it lands; a second press on the row does the job.
+  if (touch) {
+    const tap = async (x, y) => { await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] }); await page.waitForTimeout(50); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); };
+    const state = () => page.evaluate(() => { const s = window.holdout; return { panel: s.panel, busy: s.scene.isBusy(), felled: s.game.s.stats.treesFelled, title: document.querySelector('#panel h3')?.textContent }; });
+    const by = await page.evaluate(() => {
+      const ui = window.holdout, g = ui.game, sc = ui.scene; ui.closePanel();
+      const o = g.world.objects.find((o) => o.type === 'spruce' && g.amountOf(o) > 0 && g.canWalk(o.x, o.y + 1) && !g.s.structures.length); g.s.x = o.x + 0.5; g.s.y = o.y + 1.3;
+      sc.thingAt = () => ({ kind: 'obj', id: o.id, at: { x: o.x + 0.5, y: o.y + 0.5 } });
+      return g.s.stats.treesFelled;
+    });
+    const got = [];
+    for (const [x, y] of [[0.65, 0.54], [0.65, 0.66], [0.3, 0.6]]) {
+      await tap(W * x, H * y); await until(page, () => window.holdout.panel === 'actions', null, 5000); await page.waitForTimeout(400);
+      const s = await state(); if (s.panel !== 'actions' || s.busy || s.felled !== by) got.push(s);
+      await page.evaluate(() => window.holdout.closePanel());
+    }
+    say(!got.length, 'a tap on a tree in reach opens its menu and never fells it by itself', got);
+    await tap(W * 0.65, H * 0.54); await until(page, () => window.holdout.panel === 'actions', null, 5000); await page.waitForTimeout(500);
+    const row = await page.evaluate(() => { const r = [...document.querySelectorAll('#panel .mi')].find((m) => /^Fell/.test(m.querySelector('.l').textContent)).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    await tap(row.x, row.y);
+    say(await until(page, (n) => window.holdout.game.s.stats.treesFelled === n + 1, by), 'a second press, on its row, does');
+    // A rack with a tree beside it: its own menu, with no felling in it.
+    const rack = await page.evaluate(() => {
+      const ui = window.holdout, g = ui.game, sc = ui.scene; delete sc.thingAt; ui.closePanel();
+      const o = g.world.objects.find((o) => o.type === 'spruce' && g.amountOf(o) > 0 && g.canWalk(o.x, o.y + 1)); g.s.x = o.x + 0.5; g.s.y = o.y + 1.4;
+      g.s.structures.push({ id: 990, type: 'rack', x: o.x, y: o.y + 1, progress: 999, built: true, fuel: 0, lastCheck: 0 });
+      ui.openFor({ kind: 'st', id: 990 }); const p = document.querySelector('#panel'), out = { title: p.querySelector('h3').textContent, rows: [...p.querySelectorAll('.mi .l')].map((l) => l.textContent), text: p.textContent };
+      g.s.structures.pop(); ui.closePanel(); return out;
+    });
+    say(/rack/i.test(rack.title) && !rack.rows.some((l) => /^Fell/.test(l)) && /needs a fire/.test(rack.text), 'the smoking rack has its own menu, not the tree\'s beside it', rack);
+  }
+
   // #135: a tree that falls takes its shade off the ground in the same frame, not at the next hour.
   const shade = await page.evaluate(() => {
     const ui = window.holdout, sc = ui.scene, g = ui.game, host = ui.phaser;
