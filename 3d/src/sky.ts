@@ -153,6 +153,8 @@ export class Sky {
   readonly falling = this.coming.group;
   /** Where the headlamp and the nearest fire are, for what falls through their light. */
   readonly near = this.coming.u;
+  /** How high the ground is at a place (metres), for rain to splash on. */
+  set floor(f: (x: number, z: number) => number) { this.coming.floor = f; }
   private night: NightLights;
   private du = {
     uTime: U.time, hor: { value: new THREE.Vector3() }, glow: { value: new THREE.Vector3() },
