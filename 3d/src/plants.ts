@@ -154,7 +154,7 @@ export class Plants {
     const snow = { uniforms: { uLoad: { value: picture('needles_s') } }, pars: 'uniform sampler2D uLoad;', color: `diffuseColor.rgb *= vec3(1.95, 1.82, 1.46);\n${NEEDLE_SNOW}` };
     for (const [name, bumps] of [['needles', relief('needles_n')], ['sprigs', {}]] as const)
       this.mats[name] = lam({ map: picture('needles'), ...bumps, ...card, alphaTest: 0.4 }, { key: name, wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, ...snow });
-    this.mats.young = lam({ map: picture('needles'), ...card, alphaTest: 0.4 }, { key: 'young', sway: 0.012, cut: true, soft: true, through: 0.5, fade: [21, 29], ...snow });
+    this.mats.young = lam({ map: picture('needles'), ...card, alphaTest: 0.4 }, { key: 'young', sway: 0.012, cut: true, soft: true, through: 0.5, fade: [21, 29], near: [1.5, 3.2], ...snow });
   }
   /** A run on a slow connection starts with the spruce made in code. Once the Blender one is in, it takes its place (#184): the far cards stay, and their picture is taken again. */
   private lateSpruce() {
@@ -582,7 +582,7 @@ export class Plants {
         const h = hashXY(x, y, 940 + i), a = (h & 255) / 255, gx = x + ((h >>> 8) & 255) / 255, gy = y + ((h >>> 16) & 255) / 255, k = 0.7 + (h >>> 24) / 255 * 0.7;
         // Ferns in drifts, gone under once the snow is deep; young spruce where there's light.
         if (a < 0.42 * lush && snow < 0.7 && t === Tile.Forest) { const v = 0.75 + ((h >>> 3) & 15) / 40; add(2, gx, gy, h % 63 / 10, k * (1 - snow * 0.4), k * (1 - snow * 0.6), 0.02, v * 0.57, v * (0.4 - 0.04 * straw), v * 0.215); }
-        else if (a > 0.86 + shade * 0.08) { const v = 0.8 + ((h >>> 3) & 15) / 30; add(3, gx, gy, h % 63 / 10, k, k * (0.8 + ((h >>> 5) & 15) / 15), 0.05, ...(this.more ? [v * 0.86, v * 0.76, v * 0.6] as const : [v, v, v * 0.95] as const)); }
+        else if (a > 0.86 + shade * 0.08 + (this.more && DETAIL.least > 1 ? 0.03 : 0)) { const v = 0.8 + ((h >>> 3) & 15) / 30; add(3, gx, gy, h % 63 / 10, k, k * (0.8 + ((h >>> 5) & 15) / 15), 0.05, ...(this.more ? [v * 0.86, v * 0.76, v * 0.6] as const : [v, v, v * 0.95] as const)); }
       }
       // Dead branches under the trees, thickest in deep woods, and here and there the mossy stump of a tree long gone.
       if (t === Tile.Forest && this.small.length > 5) {
@@ -683,7 +683,7 @@ export function roots(r: number, h: number, n: number, out: number, seed: number
 }
 /** Bark's scales, cut in by the height its picture keeps (`gHigh`), close by. */
 const CARVED = `{ float deep = 0.022 * (1.0 - smoothstep(5.0, 13.0, length(vViewPosition)));
-  if (deep > 0.0005) {
+  if (uSheen > 0.5 && deep > 0.0005) {
     vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
     normal = normalize(abs(det) * normal - sign(det) * deep * faceDirection * (dFdx(gHigh) * r1 + dFdy(gHigh) * r2));
   } }`;
@@ -713,12 +713,12 @@ const FOOT: Pick<Patch, 'vpars' | 'vmain' | 'pars' | 'color'> = {
   if (uSnow > 0.25 || uRime > 0.0) {
     // Blown snow sticks to the weather side in ragged streaks; frost only whitens what stands out.
     vec2 q = vec2(vWP.x - vWP.z, vWP.y); float streak = vnoise(q * vec2(7.0, 2.2)) * 0.6 + vnoise(q * vec2(29.0, 11.0)) * 0.4, side = dot(normalize(vWN), vec3(-0.83, 0.35, 0.42));
-    float stuck = smoothstep(0.72, 0.84, streak * 0.95 + (vnoise(q * vec2(90.0, 46.0)) - 0.5) * 0.34 + side * 0.24 + (gHigh - 0.5) * 0.42 + 0.06 * smoothstep(1.4, 0.2, vLow)) * smoothstep(0.3, 0.8, uSnow);
+    float stuck = smoothstep(0.72, 0.84, streak * 0.95 + (uSheen > 0.5 ? (vnoise(q * vec2(90.0, 46.0)) - 0.5) * 0.34 : 0.0) + side * 0.24 + (gHigh - 0.5) * 0.42 + 0.06 * smoothstep(1.4, 0.2, vLow)) * smoothstep(0.3, 0.8, uSnow);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * (0.10 + 0.32 * smoothstep(0.4, 0.75, streak)));
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.80, 0.88) * (0.80 + 0.30 * vnoise(q * vec2(40.0, 26.0))), stuck);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.80, 0.88) * (0.80 + 0.30 * streak), stuck);
   }
   if (vLow < 0.9) {
-    vec2 q = abs(vWN.x) > abs(vWN.z) ? vWP.zy : vWP.xy; float n = vnoise(q * 9.0) * 0.6 + vnoise(q * 31.0) * 0.4, fuzz = vnoise(q * 120.0), lie = smoothstep(0.3, 0.75, uSnow);
+    vec2 q = abs(vWN.x) > abs(vWN.z) ? vWP.zy : vWP.xy; float n = vnoise(q * 9.0) * 0.6 + vnoise(q * 31.0) * 0.4, fuzz = uSheen > 0.5 ? vnoise(q * 120.0) : 0.5, lie = smoothstep(0.3, 0.75, uSnow);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.062, 0.078, 0.02) * (0.35 + 0.9 * n + 0.5 * fuzz), smoothstep(0.45, 0.0, vLow - n * 0.5) * smoothstep(0.47, 0.62, n + fuzz * 0.1) * 0.85 * (1.0 - lie));
     diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(-0.05, 0.4, vLow);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.73, 0.82) * (0.78 + 0.34 * n), smoothstep(0.10, 0.05, vLow - n * 0.16 - fuzz * 0.05) * lie);
@@ -744,7 +744,7 @@ const NEEDLE_SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
   float up = fn.y * sign(dot(fn, uEye - vWP)), top = smoothstep(0.3, 0.8, up);
   vec2 load = texture2D(uLoad, vMapUv).ra;
   // Its edges crumble, and single needles stand out through it.
-  float grit = 0.5; if (load.y > 0.02 && distance(vWP, uEye) < 16.0) { grit = vnoise(vMapUv * 170.0); load.y -= (0.34 * (grit - 0.35) + 0.5 * smoothstep(0.02, 0.10, diffuseColor.g) * smoothstep(0.8, 0.35, load.y) * diffuseColor.a * smoothstep(0.5, 0.75, grit)); }
+  float grit = 0.5; if (load.y > 0.02 && distance(vWP, uEye) < (uSheen > 0.5 ? 16.0 : 8.0)) { grit = vnoise(vMapUv * 170.0); load.y -= (0.34 * (grit - 0.35) + 0.5 * smoothstep(0.02, 0.10, diffuseColor.g) * smoothstep(0.8, 0.35, load.y) * diffuseColor.a * smoothstep(0.5, 0.75, grit)); }
   float most = smoothstep(0.25, 0.8, uSnow) * (0.7 + 0.3 * sin(vWP.x * 2.3 + vWP.y * 2.9 + 2.0 * sin(vWP.z * 2.1 - vWP.y))) * top, edge = mix(1.0, 0.3, clamp(most, 0.0, 1.0));
   float k = smoothstep(edge, edge + 0.1, load.y) * step(0.02, most);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * (0.10 + 0.34 * smoothstep(0.35, 0.7, grit) * smoothstep(-0.12, 0.62, up)));

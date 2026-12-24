@@ -62,11 +62,11 @@ export function rockMat(tex: Textures, key: string, moss: boolean, small?: [numb
     vpars: 'varying float vFoot;', vmain: 'vFoot = position.y;', pars: `uniform sampler2D uStone; varying float vFoot; float gHigh = 0.5; ${moss ? 'uniform sampler2D uMoss;' : ''}`,
     color: `{
         vec3 up = normalize(vWN), an = pow(abs(up), vec3(3.0)); an /= an.x + an.y + an.z;
-        vec4 t = vec4(0.0);
-        if (an.x > 0.02) t += texture2D(uStone, vWP.zy * ${fine} + 0.37) * an.x;
-        if (an.y > 0.02) t += texture2D(uStone, vWP.xz * ${fine}) * an.y;
-        if (an.z > 0.02) t += texture2D(uStone, vWP.xy * ${fine} + 0.71) * an.z;
-        t /= dot(step(0.02, an), an); gHigh = t.a;
+        vec4 t = vec4(0.0); float least = uSheen > 0.5 ? 0.02 : 0.3; // slow devices look it up from fewer sides
+        if (an.x > least) t += texture2D(uStone, vWP.zy * ${fine} + 0.37) * an.x;
+        if (an.y > least) t += texture2D(uStone, vWP.xz * ${fine}) * an.y;
+        if (an.z > least) t += texture2D(uStone, vWP.xy * ${fine} + 0.71) * an.z;
+        t /= dot(step(least, an), an); gHigh = t.a;
         float n1 = vnoise(vWP.xz * 2.1 + vWP.y * 1.7), n2 = vnoise(vWP.zx * 9.0 - vWP.y * 7.0);
         diffuseColor.rgb *= t.rgb * t.rgb * 4.6 * (0.72 + 0.5 * n1);
         ${moss ? `float m = smoothstep(0.52, 0.72, n1 * 0.62 + n2 * 0.2 + 0.3 * up.y + (0.5 - t.a) * 0.5 - 0.05);
@@ -81,7 +81,7 @@ export function rockMat(tex: Textures, key: string, moss: boolean, small?: [numb
       }`,
     bump: `{
         float deep = 0.05 * (1.0 - smoothstep(6.0, 18.0, length(vViewPosition)));
-        if (deep > 0.001) {
+        if (uSheen > 0.5 && deep > 0.001) {
           vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
           normal = normalize(abs(det) * normal - sign(det) * deep * (dFdx(gHigh) * r1 + dFdy(gHigh) * r2));
         }
