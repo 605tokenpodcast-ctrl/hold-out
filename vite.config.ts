@@ -38,9 +38,12 @@ export default defineConfig(({ mode }) => {
       name: 'service-worker',
       enforce: 'post',
       generateBundle(this: { emitFile: (f: { type: 'asset'; fileName: string; source: string }) => string }, _o: unknown, bundle: Record<string, unknown>) {
-        const files = ['./', ...Object.keys(bundle).filter((f) => f !== 'version.json' && f !== 'index.html' && !f.endsWith('.map')),
-          'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'].sort();
-        const cache = 'holdout-' + createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 12);
+        const still = ['manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+        const files = ['./', ...Object.keys(bundle).filter((f) => f !== 'version.json' && f !== 'index.html' && !f.endsWith('.map')), ...still].sort();
+        // The names of the built files say what is in them. The page and the files in public/ keep theirs, so those are read.
+        const hash = createHash('sha256').update(files.join('\n')).update((bundle['index.html'] as { source: string }).source);
+        for (const f of still) hash.update(readFileSync(fileURLToPath(new URL(`./public/${f}`, import.meta.url))));
+        const cache = 'holdout-' + hash.digest('hex').slice(0, 12);
         const body = readFileSync(fileURLToPath(new URL('./scripts/sw.js', import.meta.url)), 'utf8');
         this.emitFile({ type: 'asset', fileName: 'sw.js', source: `const CACHE = ${JSON.stringify(cache)};\nconst FILES = ${JSON.stringify(files)};\n${body}` });
       },
