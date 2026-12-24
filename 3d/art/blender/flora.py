@@ -52,8 +52,10 @@ def hang(r, p, d, k, share):
 def birch(seed, k, share):
     r = np.random.default_rng(seed); h = Heap(); p, d = twigs(r, h, 0.86, 0.42, rgb('#54402f'))
     if share:
+        # Some twigs have lost their leaves already, so light comes through the crown.
+        full = 0.5 + 0.5 * np.sin(p[:, 0] * 17 + seed) * np.sin(p[:, 1] * 13 + 2 * seed) + r.normal(0, 0.12, len(p)); on = full > 0.27; p, d = p[on], d[on]
         at, out, up, n = hang(r, p, d, k, share); stalk = at + unit(out) * 0.012; h.stems(at, stalk, 0.0007, 0.0007, rgb('#a88a35')); t = r.random(n)[:, None]
-        c = np.where(t < 0.6, rgb('#d2a02a'), np.where(t < 0.78, rgb('#e2bd4a'), np.where(t < 0.92, rgb('#a3982f'), rgb('#c07a1e')))); h.leaves(stalk, out, up, r.uniform(0.026, 0.044, n), 0.62, spread(r, c, 0.3), OVAL, edge=(np.where(r.random(n) < 0.3, r.uniform(0.2, 0.8, n), 0), rgb('#8a4d17')), curl=r.uniform(0, 0.35, n))
+        c = np.where(t < 0.46, rgb('#cf9f30'), np.where(t < 0.66, rgb('#dcbb55'), np.where(t < 0.88, rgb('#9c9636'), rgb('#b06c20')))); h.leaves(stalk, out, up, r.uniform(0.024, 0.040, n), 0.66, spread(r, c, 0.38), OVAL, edge=(np.where(r.random(n) < 0.3, r.uniform(0.2, 0.8, n), 0), rgb('#8a4d17')), curl=r.uniform(0, 0.35, n))
     return h
 def fern(seed, dry):
     """One bracken frond gone brown: three-cornered, feathered three times over, its tips curling and some of it broken away (`dry`: more so)."""
@@ -124,7 +126,7 @@ def moss(seed):
 def fallen(seed):
     """Birch leaves lying on the ground, from above, round the middle of the square."""
     r = np.random.default_rng(seed); h = Heap(); n = 62; a, q = r.uniform(0, 6.283, n), 0.43 * np.sqrt(r.random(n)); t = r.random(n)[:, None]; c = np.where(t < 0.5, rgb('#cf9a22'), np.where(t < 0.75, rgb('#a8702a'), np.where(t < 0.9, rgb('#7a4f28'), rgb('#d8b446')))); w = r.uniform(0, 6.283, n); h.leaves(np.stack([np.cos(a) * q, 0.5 + np.sin(a) * q, r.uniform(0, 0.03, n)], 1), np.stack([np.cos(w), np.sin(w), 0 * w], 1), unit(np.stack([r.normal(0, 0.25, n), r.normal(0, 0.25, n), np.ones(n)], 1)), r.uniform(0.045, 0.065, n), 0.62, spread(r, c, 0.25), OVAL, curl=r.uniform(-0.2, 0.3, n)); return h
-if __name__ == '__main__': CELLS = [birch(1, 4, 0.6), birch(2, 4, 0.5), birch(3, 1, 0.2), birch(4, 0, 0), fern(5, 0), fern(6, 1), grass(7, 190, 0.9, 0.0021, 5), grass(8, 115, 0.94, 0.0042, 0), bush(9, 0.8, 2), bush(10, 0.1, 1, 26), bush(11, 0), bulrush(12), lingon(13), fireweed(14), moss(15), fallen(16)]
+if __name__ == '__main__': CELLS = [birch(1, 4, 0.55), birch(2, 4, 0.46), birch(3, 1, 0.2), birch(4, 0, 0), fern(5, 0), fern(6, 1), grass(7, 190, 0.9, 0.0021, 5), grass(8, 115, 0.94, 0.0042, 0), bush(9, 0.8, 2), bush(10, 0.1, 1, 26), bush(11, 0), bulrush(12), lingon(13), fireweed(14), moss(15), fallen(16)]
 TALL = {11: 0.5, 8: 0.84, 9: 0.84, 10: 0.84, 1: 0.93, 0: 0.96, 14: 0.93, 12: 0.93}                                                                  # drawn smaller, to fit their squares
 # How light each comes out on average (as the pictures the game's own tints were made for); the others are themselves.
 MEAN = {4: (0.49, 0.43, 0.28), 5: (0.44, 0.37, 0.25), 6: (0.39, 0.395, 0.335), 7: (0.37, 0.375, 0.31)}
