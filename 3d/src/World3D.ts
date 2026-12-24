@@ -45,6 +45,7 @@ import { Sky } from './sky';
 import { Camp } from './camp';
 import { Animals, facing } from './animals';
 import { FUR, beastsReady } from './beasts';
+import { freeFur } from './fur';
 import { Stalk, findPlace } from './stalk';
 import { handsOn } from '../../src/sim/hunting';
 import { footAt, running } from './gait';
@@ -235,7 +236,7 @@ export default class World3D implements World {
     this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.rides.stop(); this.high.stop();
     this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.drips.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose();
     for (const o of [this.mark, this.ring]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
-    freeTextures(this.tex); freeModels();
+    freeTextures(this.tex); freeModels(); freeFur();
   }
 
   // ---------- The map underfoot ----------

@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { CritterKind } from '../../src/game/critter-spots';
 import file from './art/beasts.bin?url';
 import lie from './art/lie.json';
+import { furMat, furShape, layered } from './fur';
 import { U, clamp, patch } from './kit';
 import { DETAIL, JOINTED, groupShape, loadModel, model, modelReady, picture, relief, ranged, seat, type AnimalModel } from './models';
 import { packed } from './packed';
@@ -131,6 +132,19 @@ function builtMat(kind: Built, part: string, w: Look, plain?: { value: number },
   if (part === 'coat' || part === 'wingcoat' || part === 'tail' || part === 'spread') return patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture(B.bird ? 'feather' : 'tuft'), side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), { ...show, key: `moose-coat${sort}`, soft: true, rim: as ? 0.12 : B.matte ? 0.2 : B.bird ? 0.25 : 0.45 });
   return patch(new THREE.MeshLambertMaterial({ map: picture(name), ...relief(`${name}_n`) }), { ...show, plain, key: `moose${sort}`, rim: as ? 0.08 : B.matte ? 0.3 : 0.7, shine: as ? undefined : { wet: B.matte ? 0.12 : 0.4 } });
 }
+/** The hair on the hides built in Blender (./fur.ts): strands to the metre, how long it is where there are no locks (metres), how much it shines, and from how near (metres) it's drawn. */
+const HAIR: Partial<Record<Built, { fine: number; nap: number; gleam: number; near: number }>> = {
+  moose: { fine: 260, nap: 0.014, gleam: 0.5, near: 18 }, deer: { fine: 420, nap: 0.009, gleam: 0.55, near: 15 }, bear: { fine: 260, nap: 0.018, gleam: 0.3, near: 15 }, wolf: { fine: 360, nap: 0.011, gleam: 0.45, near: 13 },
+  fox: { fine: 520, nap: 0.007, gleam: 0.5, near: 10 }, hare: { fine: 640, nap: 0.007, gleam: 0.3, near: 8 }, otter: { fine: 640, nap: 0.005, gleam: 0.9, near: 8 },
+};
+const furShapes = new Map<string, THREE.InstancedBufferGeometry>();
+/** The fur to draw over a hide: its shape, its material, how many layers of it to draw just now (0 for none: too far off, or the pace is short), and what sets that as it's drawn. */
+function furOver(kind: Built, look: Look, away: () => number) {
+  const h = HAIR[kind], s = model(kind); if (!h || !s) return null;
+  let g = furShapes.get(kind); if (!g) furShapes.set(kind, g = furShape(s, kind, h.fine, h.nap));
+  const w = { layers: { value: 1 }, show: look.show }, many = () => { const d = away(); return FUR.layers < 3 || d > h.near ? 0 : Math.round((FUR.layers + 2) * clamp(1.3 - d / h.near, 0.35, 1)); };
+  return { shape: g, mat: furMat(kind, g, w, h.gleam), many, ready: (m: THREE.Mesh) => layered(m, w, many) };
+}
 /**
  * What's left of one that's down for good (#192), as it lies, with no joints, since nothing moves it: its trunk at the middle, the ground at y = 0.
  * `fur` draws its coat from near enough, if the pace allows.
@@ -182,7 +196,7 @@ export class Creature {
   private now = { yaw: 0, nod: 0, down: 0, sway: 0 };
   private bones: Record<string, THREE.Bone> = {}; private list: THREE.Bone[];
   private legs: Leg[] = []; private phase = Math.random(); private speed = 0; private t = Math.random() * 60; private flick = [0, 0, 1, 2];
-  private folded: THREE.SkinnedMesh | null = null; private wings: THREE.SkinnedMesh | null = null; private hair: Shell[] = []; private locks: THREE.SkinnedMesh[] = []; private down: THREE.SkinnedMesh | null = null;
+  private folded: THREE.SkinnedMesh | null = null; private wings: THREE.SkinnedMesh | null = null; private hair: Shell[] = []; private locks: THREE.SkinnedMesh[] = []; private down: THREE.SkinnedMesh | null = null; private wool: { mesh: THREE.SkinnedMesh; many: () => number } | null = null;
   private mats: THREE.Material[] = []; private skeleton: THREE.Skeleton;
   private rest: number;
   readonly look: Look = { show: { value: 1 }, shine: { value: 0 }, white: { value: 0 } };
@@ -203,8 +217,10 @@ export class Creature {
       // Half as detailed from where you'd watch one, less again further off, and never more than the pace allows (a bird is so light that up close it always keeps half).
       const [close, mid] = BUILT[kind as Built].near ?? [9, 26], far = () => { const d = U.eye.value.distanceTo(this.root.position); const k = Math.max(DETAIL.least, d < close ? 0 : d < mid ? 1 : 2); return BUILT[kind as Built].bird && d < mid ? Math.min(k, 1) : k; };
       ranged(body, far, 9, plain);
+      const wool = furOver(kind as Built, this.look, () => U.eye.value.distanceTo(this.root.position)), thin = () => Math.max(far(), wool?.many() ? 1 : 0);
+      if (wool) { const o = more(wool.shape, wool.mat); wool.ready(o); o.receiveShadow = true; this.mats.push(wool.mat); this.wool = { mesh: o, many: wool.many }; }
       for (const [part, g] of made.slice(1)) {
-        const hide = part === 'antler' || part === 'wing', m = hide ? skin : builtMat(kind as Built, part, this.look), own = part === 'tail' || part === 'spread', o = own ? more(g, m) : ranged(more(g, m), far, 9, hide ? plain : undefined);
+        const hide = part === 'antler' || part === 'wing', m = hide ? skin : builtMat(kind as Built, part, this.look), own = part === 'tail' || part === 'spread', o = own ? more(g, m) : ranged(more(g, m), part === 'coat' ? thin : far, 9, hide ? plain : undefined);
         if (!hide) this.mats.push(m);
         o.receiveShadow = true; o.castShadow = hide || own;
         if (part === 'coat' || part === 'wingcoat') this.locks.push(o);
@@ -232,6 +248,7 @@ export class Creature {
   fur() {
     const near = U.eye.value.distanceTo(this.root.position) < 26, n = Math.min(FUR.layers, MOST);
     for (const o of this.locks) o.visible = FUR.layers > 0 && U.eye.value.distanceTo(this.root.position) < BUILT[this.kind as Built].coat && (o !== this.down || !!this.folded?.visible);
+    if (this.wool) this.wool.mesh.visible = this.wool.many() > 0;
     for (const h of this.hair) { h.mesh.visible = near && h.layer <= n && (!h.folded || !!this.folded?.visible); h.out.value = h.layer / (n + 0.4); }
   }
 
