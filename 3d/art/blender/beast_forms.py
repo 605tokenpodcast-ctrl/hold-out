@@ -101,47 +101,8 @@ def coat_bear(V, N):
 # ---- The deer has a file of its own.
 from deer_form import DF, DHN, D_EYE, DEER, deer, deer_ear_, col_deer, col_deer_ear, coat_deer
 
-# ---- The wolf: a grey one, lean under a thick ruff.
-W_EYE, W_NOSE = (0.0455, 0.022, -0.0835), (0, -0.036, -0.258)
-def wolf_(p):
-    m = mirror(p); x, y, z = p.T; ax = m[:, 0]
-    d = sweep(p, [(0.43, 0.665, 0.075, 0.09), (0.32, 0.675, 0.122, 0.135), (0.1, 0.65, 0.13, 0.155), (-0.14, 0.635, 0.138, 0.185), (-0.33, 0.67, 0.122, 0.175), (-0.45, 0.72, 0.105, 0.145)])
-    d = smin(d, sweep(p, [(-0.36, 0.705, 0.115, 0.16), (-0.5, 0.76, 0.106, 0.128), (-0.63, 0.815, 0.08, 0.092)]), 0.05)
-    d = smin(d, ball(spin(m, A([0.085, 0.67, -0.27]), x=0.3), A([0.085, 0.67, -0.27]), [0.045, 0.15, 0.075]), 0.03)       # shoulder
-    d = smin(d, ball(spin(m, A([0.078, 0.6, 0.31]), x=-0.3), A([0.078, 0.6, 0.31]), [0.056, 0.17, 0.115]), 0.04)         # thigh
-    d = smin(d, chain(p, WOLF_F), 0.028); d = smin(d, chain(p, WOLF_H), 0.035); d = smin(d, ml(m, (0.084, 0.4, 0.33), (0.079, 0.275, 0.427), 0.022, 0.011), 0.016)
-    for fz in (-0.32, 0.316):                                                                                 # big paws
-        d = smin(d, ball(m, A([0.079, 0.034, fz]), [0.037, 0.03, 0.05]), 0.015); d = smin(d, toes(m, 0.079, fz - 0.045, 0.0125, 0.0185, 4, 0.0255, 0.023), 0.006)
-    o = p - WH; q = mirror(o); ox, oy, oz = o.T
-    h = sweep(o, [(0.07, 0.0, 0.072, 0.078), (0.0, 0.008, 0.082, 0.078), (-0.055, 0.004, 0.074, 0.069), (-0.1, -0.012, 0.055, 0.055), (-0.145, -0.026, 0.042, 0.045), (-0.2, -0.036, 0.036, 0.0385), (-0.24, -0.043, 0.028, 0.03)])
-    h = smin(h, ball(q, A([0.054, -0.024, -0.01]), [0.046, 0.054, 0.058]), 0.03)                               # cheeks
-    h = smin(h, ml(q, (0.03, -0.052, -0.07), (0.011, -0.072, -0.212), 0.025, 0.0155), 0.014)                   # lower jaw
-    h = smin(h, ml(q, (0.044, 0.044, -0.05), (0.034, 0.036, -0.092), 0.015, 0.009), 0.016)                     # brow
-    h = smax(h, -ball(q, A([0.053, 0.021, -0.098]), [0.0125, 0.0095, 0.014]), 0.007); h = smin(h, lids(q, (0.0435, 0.022, -0.0815), 0.0122, 0.0058, 0.45, 12.0), 0.003)
-    h += 0.0055 * bump(oy, -0.0585 + 0.05 * (oz + 0.2), 0.0045) * step(-0.1, -0.13, oz)                         # mouth
-    h = smin(h, ball(o, A([0, -0.037, -0.246]), [0.0165, 0.0145, 0.014]), 0.008); d = smin(d, h, 0.026)
-    tail = sweep(p, [(0.4, 0.71, 0.034, 0.034), (0.5, 0.6, 0.05, 0.05), (0.55, 0.44, 0.058, 0.058), (0.562, 0.31, 0.042, 0.042), (0.562, 0.25, 0.012, 0.012)]); return smin(d, tail, 0.03) + 0.003 * smooth_noise(p, 12, 2) * step(0.35, 0.55, y) * step(-0.62, -0.5, z)
-def wolf_ear_(p): return prick(p - WH, (0.048, 0.05, 0.022), (0.068, 0.157, 0.028), 0.042, 0.0065, 0.75)
-def wolf_nose(p):
-    q = mirror(p - WH - A(W_NOSE)); d = ball(q, A([0, 0, 0]), [0.0175, 0.0135, 0.0125]); return smax(d, -ball(q, A([0.009, -0.0005, -0.012]), [0.0043, 0.0038, 0.0075]), 0.002) + 0.0018 * bump(q[:, 0], 0, 0.0014) * step(0, -0.004, q[:, 1])
-def wolf_claw(p):
-    m = mirror(p); d = 1e9 * np.ones(len(p))
-    for fz in (-0.32, 0.316):
-        for k in range(4): u = (k - 1.5) / 1.5; a = A([0.079 + u * 0.0255, 0.02, fz - 0.062 + 0.0092 * u * u]); d = np.minimum(d, limb(m, a, a + A([0, -0.012, -0.018]), 0.0046, 0.0014))
-    return d
-def col_wolf(p, n):
-    y, z = p[:, 1], p[:, 2]; o = p - WH; q = mirror(o); oy, oz = o[:, 1], o[:, 2]; w = 0.03 * smooth_noise(p, 8, 3); hd = step(-0.6, -0.68, z); c = np.tile(rgb('#68615a'), (len(p), 1))
-    c = lay(c, '#2b2725', step(0.62, 0.75, y + w - 0.06 * step(-0.35, -0.6, z)) * (1 - hd) * 0.9); c = lay(c, '#3c3632', bump(z, -0.24, 0.07) * step(0.55, 0.7, y) * 0.5)      # saddle, with a darker line behind the shoulder
-    c = lay(c, '#8f8372', step(0.62, 0.5, y + w) * (z < 0.46) * 0.8); c = lay(c, '#b3a797', step(-0.2, -0.8, n[:, 1]) * (z < 0.46) * (1 - hd) * 0.8); leg = step(0.42, 0.32, y); c = lay(c, '#857868', leg * (z < 0.46) * 0.8); c = lay(c, '#8c7e6c', leg * step(0.2, 0.8, -n[:, 2]) * (z < 0.0) * 0.45)
-    t = step(0.44, 0.49, z) * step(0.68, 0.62, y); c = lay(c, '#575049', t * 0.7); c = lay(c, '#241f1d', t * step(0.38, 0.29, y)); c = lay(c, '#2e2926', t * bump(y, 0.58, 0.035) * step(0, 0.5, n[:, 2]) * 0.8)
-    c = lay(c, '#59514a', hd * 0.85); c = lay(c, '#37312d', hd * step(0.025, 0.06, oy) * 0.8); c = lay(c, '#6b5d50', hd * step(-0.09, -0.14, oz) * step(-0.045, -0.02, oy) * 0.8)
-    c = lay(c, '#d2c8ba', hd * step(-0.005, -0.03, oy + 0.35 * np.clip(-oz - 0.1, 0, 1)) * 0.92); c = lay(c, '#cfc4b4', hd * bump(far(q, (0.036, 0.05, -0.075)), 0, 0.012) * 0.6); c = lay(c, '#5d544c', hd * bump(oz, 0.01, 0.022) * step(-0.01, 0.02, oy) * 0.5)
-    c = lay(c, '#0f0b09', step(0.0185, 0.0125, far(q, W_EYE)) * 0.95); c = lay(c, '#2a221d', bump(np.abs(oy - 0.022 + 0.5 * (oz + 0.0835)), 0, 0.006) * step(0.034, 0.02, far(q, W_EYE)) * hd * 0.6)
-    c = lay(c, '#171210', step(0.027, 0.02, far(o, W_NOSE)) * 0.9); c = lay(c, '#1c1512', bump(oy, -0.0585 + 0.05 * (oz + 0.2), 0.0035) * step(-0.1, -0.13, oz) * 0.85); return patchy(p, c, 13, 0.2)
-def col_wolf_ear(p, n): c = np.tile(rgb('#4d4137'), (len(p), 1)); f = step(0.0, -0.5, n[:, 2]); c = lay(c, '#9c8f7e', f * 0.7); return lay(c, '#2b2522', step(0.12, 0.155, (p - WH)[:, 1]) * 0.6)
-def coat_wolf(V, N):
-    y, z = V[:, 1], V[:, 2]; o = V - WH; L = np.full(len(V), 0.072); L += 0.05 * bump(z, -0.48, 0.15) * step(0.5, 0.6, y); L += 0.012 * step(0.62, 0.5, y) * (z < 0.1); L *= 1 - 0.18 * step(0.12, 0.25, z) * step(0.62, 0.5, y) * (z < 0.45); L *= 1 - 0.72 * step(0.46, 0.34, y) * (z < 0.46); L += 0.02 * step(0.45, 0.5, z)
-    hd = step(-0.62, -0.72, z); L *= 1 - 0.5 * hd; L *= 1 - 0.55 * hd * step(-0.06, -0.11, o[:, 2]); bare = np.maximum(hd * step(-0.13, -0.165, o[:, 2]), step(0.034, 0.026, far(mirror(o), W_EYE))); return L, 1 - np.maximum(bare, step(0.045, 0.03, y) * (z < 0.46))
+# ---- The wolf too.
+from wolf_form import WOLF
 
 def at(c, x, y, z): return tuple(tuple(c * [0, 1, 1] + A([s * x, s * y, s * z])) for s in (-1, 1))
 # parts: name, solid, box, how fine, colour, triangles, how far the bake looks, joint. `locks`: how many, and how wide for their length. `lift`: how far they stand off; `vary`: how unlike in brightness; `deep`: how rough the skin under them is drawn.
@@ -150,6 +111,4 @@ FORM = dict(
         ('body', bear, ((-0.44, -0.02, -1.29), (0.44, 1.24, 0.96)), 0.0068, col_bear, 7000, 0.022), ('ear', bear_ear_, ((-0.24, 0.92, -0.94), (0.24, 1.1, -0.8)), 0.0027, col_bear_ear, 600, 0.012),
         ('eye', eyes(BH + A((0.0572, 0.038, -0.1697)), 0.0129), at(BH + A([0, 0.038, -0.1697]), 0.08, 0.02, 0.02), 0.0014, '#1b0f08', 160, 0.004, 'head'), ('nose', bear_nose, at(BH + A(B_NOSE), 0.042, 0.034, 0.036), 0.0014, '#0c0909', 480, 0.004, 'head'), ('claw', bear_claw, ((-0.28, -0.01, -0.68), (0.28, 0.07, 0.31)), 0.0022, '#29221e', 580, 0.004)]),
     deer=DEER,
-    wolf=dict(pull=0.025, ears=(0.022, 700), face=lambda V: step(-0.62, -0.7, V[:, 2]), scale=0.5, coat=coat_wolf, locks=5900, wide=(0.62, 0.0125), lift=0.12, curl=1.6, grain=((150, 28, 150), (150, 150, 28)), parts=[
-        ('body', wolf_, ((-0.2, -0.02, -0.98), (0.2, 0.98, 0.68)), 0.0045, col_wolf, 7200, 0.014), ('ear', wolf_ear_, ((-0.16, 0.85, -0.71), (0.16, 1.03, -0.59)), 0.0024, col_wolf_ear, 700, 0.01),
-        ('eye', eyes(WH + A((0.0435, 0.022, -0.0815)), 0.0115), at(WH + A([0, 0.022, -0.0815]), 0.062, 0.016, 0.016), 0.0011, '#8a5a1e', 160, 0.003, 'head'), ('nose', wolf_nose, at(WH + A(W_NOSE), 0.025, 0.02, 0.022), 0.001, '#0b0808', 260, 0.003, 'head'), ('claw', wolf_claw, ((-0.13, -0.005, -0.42), (0.13, 0.04, 0.25)), 0.0014, '#26201b', 420, 0.003)]))
+    wolf=WOLF)
