@@ -14,6 +14,10 @@ const LOGS_SINCE = Date.parse('2026-12-14T00:00:00Z');
 const KEY = 'holdout.verified';
 const cache: Record<string, Check> = (() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })();
 const busy = new Set<string>();
+/** Runs that didn't check out: when that was found, and how often. */
+const misses = new Map<string, { at: number; n: number }>();
+/** The result can be on the board before the last of its moves are, so a miss is looked at again, a minute apart. */
+const lookAgain = (k: string) => { const m = misses.get(k); return !!m && m.n < 4 && Date.now() - m.at > 60_000; };
 let worker: Worker | null | undefined;
 /** An answer: a verdict, or (#120) a finished run played out again. */
 interface Reply { verdict?: Verdict; run?: FinishedRun | null; why?: string }
@@ -109,7 +113,7 @@ export function checkRun(backend: Backend, info: ChallengeInfo, p: PlayerRow, on
   if (p.status === 'in') return null;
   if (!(p.slot >= 0 && p.slot < MAX_PLAYERS)) return 'bad'; // the slot is part of the dice: a made-up one was picked for its luck
   const k = keyOf(info.code, p);
-  if (cache[k]) return cache[k];
+  if (cache[k] && !lookAgain(k)) return cache[k];
   if (!busy.has(k)) {
     busy.add(k);
     void (async () => {
@@ -118,6 +122,7 @@ export function checkRun(backend: Backend, info: ChallengeInfo, p: PlayerRow, on
       const result: Check = log ? await run(k, setupFor(info, p, log.kit), log.inputs, { status: p.status, survivedMin: p.survivedMin, weightLost: p.weightLost }).catch(() => 'bad' as const) // moves that can't even be read
         : p.survivedMin > 0 && info.startsAt >= LOGS_SINCE ? 'missing' : 'none';
       cache[k] = result;
+      if (result === 'bad' || result === 'missing') misses.set(k, { at: Date.now(), n: (misses.get(k)?.n ?? 0) + 1 }); else misses.delete(k);
       // Only a match is remembered across visits. A miss is checked again next time, in case the log was still uploading.
       if (result === 'ok') {
         const keep = Object.fromEntries(Object.entries(cache).filter(([, v]) => v === 'ok'));
@@ -127,7 +132,7 @@ export function checkRun(backend: Backend, info: ChallengeInfo, p: PlayerRow, on
       onDone();
     })();
   }
-  return 'pending';
+  return cache[k] ?? 'pending';
 }
 
 export function badge(c: Check | null): string {

@@ -101,8 +101,8 @@ export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: Eve
 
 /** How many inputs go up in one call: record_inputs takes 20,000 or 1 MB at most. */
 const PART = 5000;
-/** More moves than this don't wait for the day's end to go up (some 12 KB, a minute and a half of walking). */
-const LEFT = 400;
+/** The log is stored in stretches of this many (6 KB), and the last one is sent whole each time: a row for every call would soon be more than the server hands out (1,000). */
+const STRETCH = 200;
 
 /** Keeps one player's run in sync with the challenge. */
 export class ChallengeSession {
@@ -239,13 +239,14 @@ export class ChallengeSession {
       void this.post('milestone', `made it to day ${this.lastMilestone}.`);
     }
     // The full save only goes up on a new day, at the end, or when the page is hidden.
-    // The input log goes first, so a finished run can be replayed as soon as the board shows it.
     const saving = force || d !== this.lastSaveDay || !!this.game.s.exit;
-    // On a long walk the log goes up on its own too, so that what is left always fits in the last call of a closing tab.
-    const logging = saving || (inputs?.length ?? 0) - (this.game.s.inputsSent ?? 0) > LEFT;
+    // What the player did goes up with every report, and first. Another device can go on from there, and the board has
+    // the moves behind its days whoever ends the run: a rival's browser can settle a win. Time that only passed waits:
+    // a game left running on a desk must not take the run back from the phone it went on from.
+    const did = (inputs?.length ?? 0) > (this.game.s.inputsSent ?? 0);
     // Snapshot now: the game keeps running while we wait on the network, and the save
     // must line up with exactly the part of the log the server has.
-    const snap = logging ? this.snapshot() : null;
+    const snap = saving || did ? this.snapshot() : null;
     return (this.sending = this.upload(r, snap, saving, d, mark, leaving && !this.game.s.exit).finally(() => { this.sending = null; }));
   }
 
@@ -276,12 +277,13 @@ export class ChallengeSession {
 
   /**
    * Sends the input log since last time, so anyone can replay the run once you're out.
-   * The last entry already sent may have grown since (standing still folds into one input), so it goes again.
+   * The last entry already sent may have grown since (standing still folds into one input), so it goes again,
+   * with the rest of its stretch.
    */
   private snapshot(): { state: GameState; chunk: Input[] | null; start: number; n: number } {
     const s = this.game.s;
     const n = s.inputs?.length ?? 0;
-    const start = Math.max(0, (s.inputsSent ?? 0) - 1);
+    const start = Math.floor(Math.max(0, (s.inputsSent ?? 0) - 1) / STRETCH) * STRETCH;
     const chunk = s.inputs ? (JSON.parse(JSON.stringify(s.inputs.slice(start, n))) as Input[]) : null;
     const state = JSON.parse(JSON.stringify(serverSave(s))) as GameState;
     if (s.inputs) state.inputsSent = n;

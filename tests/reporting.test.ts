@@ -6,7 +6,7 @@ import { Game } from '../src/sim/game';
 import { newGame } from '../src/sim/state';
 import { LocalBackend } from '../src/net/local';
 import { ChallengeSession, boardHtml } from '../src/ui/online';
-import type { PlayerRow } from '../src/net/backend';
+import { pickSave, type PlayerRow } from '../src/net/backend';
 import { STRATEGY_KITS } from './bot';
 
 const D = 86_400_000;
@@ -192,22 +192,54 @@ describe('uploads', () => {
     ss.close();
   });
 
-  it('of a long walk do not wait for the day to end: what a closing tab may still send is limited', async () => {
+  it('of what the player did go up with every report, so the board has the moves behind its days, in few rows', async () => {
     const { b, c, me, g, open } = await setup();
     const ss = open();
     await ss.report(true);
-    const walk = async (n: number) => {
-      for (let i = 0; i < n; i++) g.s.inputs!.push(['e', 80 + (i % 9), 90, 80.5 + (i % 9), 90.5]);
-      g.s.survivor.weight -= 0.1; // something the board shows, so there is a report to send
+    const starts = new Set<number>();
+    const send = b.sendInputs.bind(b);
+    b.sendInputs = (code, start, ...rest) => { starts.add(start); return send(code, start, ...rest); };
+    const later = async () => { // 20 seconds on
       b.log.length = 0;
-      (ss as unknown as { lastReport: number }).lastReport = 0; // 20 seconds on
+      (ss as unknown as { lastReport: number }).lastReport = 0;
       await ss.report();
       return b.log.filter((x) => x !== 'players');
     };
-    expect(await walk(300)).toEqual(['report']);
-    expect(await walk(300)).toEqual(['sendInputs', 'report']); // the save itself keeps for later
-    expect((await b.runLog(c.code, me.userId))!.inputs).toEqual(g.s.inputs);
+    for (let k = 0; k < 20; k++) {
+      for (let i = 0; i < 30; i++) g.s.inputs!.push(['e', 80 + (i % 9), 90, 80.5 + (i % 9), 90.5]);
+      g.s.survivor.weight -= 0.1; // something the board shows
+      expect(await later()).toEqual(['sendInputs', 'report']); // the save itself keeps for later
+      expect((await b.runLog(c.code, me.userId))!.inputs).toEqual(g.s.inputs);
+    }
+    expect([...starts]).toEqual([0, 200, 400]); // 601 moves in 20 calls: three rows
+    // Nobody at the keys: the days still count, but the log is left alone, for the run may have gone on elsewhere.
+    g.realTick(30, false);
+    await later();
+    g.realTick(30, false);
+    expect(await later()).toEqual(['report']);
     ss.close();
+  });
+
+  it('leave a run where the next device can pick it up, and the device in use keeps it', async () => {
+    const { b, c, me, g, open } = await setup();
+    const desk = open();
+    const soon = (ss: ChallengeSession) => { (ss as unknown as { lastReport: number }).lastReport = 0; return ss.report(); };
+    await desk.report();
+    g.realTick(200, true); g.realTick(300, false); // eight hours into the first day
+    await soon(desk);
+    const run = await b.myRun(c.code);
+    const phoneRun = new Game(pickSave(null, run.save, run.log)!);
+    expect(phoneRun.s.minute).toBe(g.s.minute); // not back at the start of the day
+    const phone = new ChallengeSession(b, c, me, phoneRun);
+    await sleep(20);
+    g.realTick(30, false); // the game on the desk is still running
+    await soon(desk);
+    phoneRun.realTick(20, true); phoneRun.realTick(20, false);
+    await soon(phone);
+    expect(phone.refused).toBe(false);
+    await desk.report(true);
+    expect(desk.refused).toBe(true);
+    desk.close(); phone.close();
   });
 
   it('of a long stretch without signal go in parts the server takes', async () => {
@@ -290,6 +322,32 @@ describe('a result with nothing to back it up', () => {
     boardHtml(c, [row], [], me.userId, b);
     await sleep(60);
     expect(boardHtml(c, [row], [], me.userId, b)).toContain('vbadge bad');
+  });
+  it('is looked at again a minute later, and not for ever: the last moves can land after the result', async () => {
+    const { b, c, me, g } = await setup();
+    const real = Date.now;
+    let ahead = 0;
+    Date.now = () => real() + ahead;
+    try {
+      g.realTick(300, false); g.realTick(60, true); g.realTick(30, false);
+      const inputs = g.s.inputs!;
+      await b.sendInputs(c.code, 0, inputs.slice(0, 2), g.s.kit);
+      const row: PlayerRow = { ...me, status: 'won', survivedMin: g.survivedMinutes(), weightLost: Math.round((g.s.survivor.startWeight - g.s.survivor.weight) * 10) / 10 };
+      let asked = 0;
+      const runLog = b.runLog.bind(b);
+      b.runLog = (...a) => { asked++; return runLog(...a); };
+      const look = async () => { boardHtml(c, [row], [], me.userId, b); await sleep(60); return boardHtml(c, [row], [], me.userId, b); };
+      expect(await look()).toContain('vbadge bad');
+      for (let i = 0; i < 9; i++) { ahead += 61_000; expect(await look()).toContain('vbadge bad'); }
+      expect(asked).toBe(4);
+      // The same with the rest of the moves on their way.
+      const late: PlayerRow = { ...row, weightLost: row.weightLost + 0.1 };
+      const see = async () => { boardHtml(c, [late], [], me.userId, b); await sleep(60); return boardHtml(c, [late], [], me.userId, b); };
+      expect(await see()).toContain('vbadge bad');
+      await b.sendInputs(c.code, 1, inputs.slice(1), g.s.kit);
+      ahead += 61_000;
+      expect(await see()).toContain('vbadge ok');
+    } finally { Date.now = real; }
   });
   it('is left alone for someone who never flew in', async () => {
     const b = new FarBackend();
