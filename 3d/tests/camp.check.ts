@@ -6,6 +6,7 @@ import type { Structure } from '../../src/sim/state';
 import { CACHE_BUNDLES } from '../../src/game/camp-stores';
 import { Camp } from '../src/camp';
 import { gearReady, loadGear, toolsReady } from '../src/gear';
+import { rand } from '../src/kit';
 import type { Land } from '../src/land';
 import { loadModel, model } from '../src/models';
 import type { Textures } from '../src/paint';
@@ -71,5 +72,41 @@ describe('the camp', () => {
     }
     expect(turned).toBeGreaterThan(4);
     vi.unstubAllGlobals();
+  });
+
+  describe('makes again only what looks different', () => {
+    const at = (id: number, type: Structure['type'], x: number, y: number, more: Partial<Structure> = {}) => ({ id, type, x, y, progress: 9999, built: true, fuel: 0, lastCheck: 0, ...more }) as Structure;
+    const stood = (g: Game) => new Camp(g, { relief: { at: (x: number, y: number) => 0.3 * Math.sin(x) * Math.cos(y * 0.7) + 0.5 }, floor: () => 0 } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, {} as Textures);
+    /** Every shape in the camp by where it stands, what it's made of and what's in it. */
+    const shapes = (camp: Camp) => { const out: string[] = []; camp.group.updateMatrixWorld(true); camp.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh || !m.visible) return; let sum = 0; for (const n of ['position', 'normal', 'color', 'uv']) { const a = m.geometry.attributes[n]?.array; if (a) for (let i = 0; i < a.length; i++) sum = (sum * 31 + Math.round(a[i] * 1e4)) | 0; } out.push(`${camp.mats.all.indexOf(m.material as THREE.Material)} ${m.geometry.attributes.position.count} ${sum} ${m.matrixWorld.elements.map((v) => v.toFixed(3))}`); }); return out.sort(); };
+
+    it('looks as if it were built afresh, whatever it has been through', () => {
+      const g = new Game(newGame('camp', 0, ['pot'])), s = g.s, x = Math.floor(s.x), y = Math.floor(s.y), camp = stood(g), r = rand(4), pick = <T,>(...of: T[]) => of[Math.floor(r() * of.length)], N = new Set<string>();
+      for (let i = 0; i < 40; i++) {
+        s.minute = pick(5, 25, 32, 60) * 1440 + pick(0, 700); const some = () => r() < 0.75, built = () => r() < 0.8;
+        s.structures = [
+          at(1, 'cabin', x, y, { built: built(), progress: r() * 3000, wear: pick(0, 40, 80), lashed: r() < 0.5 }), at(2, 'campfire', x, y, { fuel: pick(0, 200) }), at(3, 'campfire', x + 4, y, { fuel: pick(0, 20, 90, 400), coals: pick(0, 1, 60, 200) as never, built: built() }), at(4, 'rack', x + 7, y, { built: built() }), at(5, 'cache', x + 10, y, { built: built() }),
+          at(6, 'snare', x, y + 6, { baited: r() < 0.5, result: pick(undefined, 'lost' as never) }), at(7, 'gillnet', x + 4, y + 6, { foul: pick(0, 1, 2, 5) }), at(8, 'tipup', x + 8, y + 6), at(9, 'cairn', x + 11, y + 6), at(10, 'aframe', x, y + 14, { built: built(), progress: r() * 900, wear: pick(0, 80), tarped: r() < 0.5, lashed: r() < 0.5 }),
+          at(11, 'debris', x + 6, y + 14, { built: built(), progress: r() * 400, wear: pick(0, 80), tarped: r() < 0.5 }), at(12, 'leanto', x + 12, y + 14, { built: built(), progress: r() * 100 }), at(13, 'quinzhee', x + 18, y + 14, { built: built(), progress: r() * 300, vented: r() < 0.5 }),
+        ].filter(some);
+        s.inv = { log: pick(0, 4, 30), stick: pick(0, 5, 40), bone: pick(0, 2, 20), fish_dried: pick(0, 900, 9000), meat_dried: pick(0, 900, 9000), pemmican: pick(0, 4000) }; s.iceHoles = [1, 2].map((d) => g.idx(x + 8, y + 6 + d)).filter(some); s.log.push({ minute: 0, text: pick('You took down a moose!', 'You took down a deer!', 'Nothing.'), tone: 'good' } as never);
+        camp.refresh(r() < 0.5); const fresh = stood(g); (fresh as unknown as { dirs: unknown }).dirs = (camp as unknown as { dirs: unknown }).dirs; fresh.refresh(true);
+        const now = shapes(camp); expect(now, `state ${i}`).toEqual(shapes(fresh)); expect(camp.fires.length).toBe(fresh.fires.length); expect(camp.solids).toEqual(fresh.solids); fresh.dispose(); N.add(now.join());
+      }
+      expect(N.size).toBeGreaterThan(35); camp.dispose(); expect(camp.group.children).toHaveLength(0);
+    });
+
+    it('leaves the rest standing, and frees what goes', () => {
+      const g = new Game(newGame('camp', 0, ['pot'])), s = g.s, x = Math.floor(s.x), y = Math.floor(s.y), camp = stood(g); s.minute = 60 * 1440;
+      s.structures = [at(1, 'cabin', x, y), at(2, 'campfire', x + 4, y, { fuel: 300 }), at(3, 'rack', x + 7, y), at(4, 'snare', x + 9, y + 3)]; s.inv = { log: 30, stick: 30 }; camp.refresh();
+      const now = () => { const m = new Map<string, THREE.BufferGeometry>(); camp.group.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.parent !== camp.group) m.set((o as THREE.Mesh).geometry.uuid, (o as THREE.Mesh).geometry); }); return m; }; let was = now(); // all but the flames, which share one shape
+      const freed = new Set<string>(); for (const [k, q] of was) q.addEventListener('dispose', () => freed.add(k));
+      const changed = (forced: boolean) => { camp.refresh(forced); const is = now(), fresh = [...is.keys()].filter((k) => !was.has(k)), left = [...was.keys()].filter((k) => !is.has(k)); for (const k of fresh) is.get(k)!.addEventListener('dispose', () => freed.add(k)); was = is; expect(left.every((k) => freed.has(k))).toBe(true); expect([...is.keys()].some((k) => freed.has(k))).toBe(false); return [fresh.length, left.length]; };
+      expect(changed(true), 'nothing changed').toEqual([0, 0]);
+      const flame = camp.fires[0].flames[0]; s.structures[1].fuel = 20; let [fresh, left] = changed(false); expect(fresh).toBeGreaterThan(0); expect(fresh).toBeLessThan(5); expect(left).toBe(fresh); expect(camp.fires[0].flames[0], 'the same flame').toBe(flame);
+      s.structures[1].fuel = 0; changed(false); expect(flame.mesh.visible).toBe(false); s.structures[1].fuel = 300; changed(false); expect(camp.fires[0].flames[0]).toBe(flame); expect(flame.mesh.visible).toBe(true);
+      s.inv.log = 0; s.inv.stick = 0; [fresh, left] = changed(false); expect(fresh).toBe(0); expect(left).toBeGreaterThan(0);
+      s.structures.splice(1, 1); changed(true); expect(flame.mesh.parent, 'a cleared fire takes its flames with it').toBeNull(); camp.dispose();
+    });
   });
 });
