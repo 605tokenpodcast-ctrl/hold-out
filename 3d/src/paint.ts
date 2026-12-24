@@ -132,6 +132,8 @@ export function makeTextures() {
     for (let i = 0; i < 9; i++) { let x = r() * 256, y = r() * 256, a = r() * 7; for (let k = 0; k < 9; k++) { const nx = x + Math.cos(a) * 14, ny = y + Math.sin(a) * 14; wrap(256, 256, x, y, (p, q) => { for (const [t, s, w] of [[c, 'rgba(50,48,46,0.8)', 1.6], [h, 'rgb(15,15,15)', 3]] as [C, string, number][]) { t.strokeStyle = s; t.lineWidth = w; t.beginPath(); t.moveTo(p, q); t.lineTo(p + nx - x, q + ny - y); t.stroke(); } }); x = nx; y = ny; a += (r() - 0.5) * 0.9; } }
     for (let i = 0; i < 30; i++) { const x = r() * 256, y = r() * 256, s = 3 + r() * 9, k = r() < 0.6 ? '168,180,140' : r() < 0.6 ? '196,186,150' : '190,130,60'; wrap(256, 256, x, y, (p, q) => { for (let j = 0; j < 16; j++) { c.fillStyle = `rgba(${k},0.4)`; c.beginPath(); c.arc(p + Math.cos(j * 2.4) * s * (j / 16), q + Math.sin(j * 2.4) * s * (j / 16), 1.5 + s * 0.16, 0, 7); c.fill(); } }); }
   }), THREE.NoColorSpace));
+  /** How open rock lies: slabs, ledges and growth (see art/bake.py). Without its picture, plain level rock. */
+  const bedrock = tile(shot('bedrock', () => { const t = new THREE.DataTexture(new Uint8Array([153, 153, 153, 255]), 1, 1); t.needsUpdate = true; return t; }, THREE.NoColorSpace));
   /** Shore: sand and gravel with a few bigger pebbles. */
   const gravel = tile(shot('gravel', () => cover(109, (c, h, r) => {
     fillAll(c, 'rgb(130,124,112)'); fillAll(h, 'rgb(50,50,50)'); soft(c, r, 40, 14, 40, [[112, 106, 94], [150, 142, 126]], 0.5);
@@ -292,7 +294,7 @@ export function makeTextures() {
   // Boughs on a roof, and the strip of tips for its edges; without them the forest floor's picture and a bough's do.
   const thatch = photo('thatch') ? tile(shot('thatch', () => new THREE.Texture())) : null, thatchN = photo('thatch_n') ? tile(shot('thatch_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, eaves = shot('eaves', () => bough.clone());
   eaves.wrapS = THREE.RepeatWrapping;
-  return { scans, flame, thatch, thatchN, eaves, litter, moss, turf, stone, gravel, fern, bark, birch, timber, timberN: photo('timber_n') ? tile(shot('timber_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, bough, leaves, twigs, grass, cattail, ground, ripple, ice, snow, puff, prints };
+  return { scans, flame, thatch, thatchN, eaves, litter, moss, turf, stone, bedrock, gravel, fern, bark, birch, timber, timberN: photo('timber_n') ? tile(shot('timber_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, bough, leaves, twigs, grass, cattail, ground, ripple, ice, snow, puff, prints };
 }
 export type Textures = ReturnType<typeof makeTextures>;
 /** Frees a run's textures. All are made afresh each run (the photos behind them, and `fabric`, are kept, but let go of by the graphics card). */

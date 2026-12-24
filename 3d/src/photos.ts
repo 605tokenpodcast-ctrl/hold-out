@@ -3,6 +3,7 @@
  * fetched while the title screen is up. A picture that can't be had is painted in code instead (paint.ts).
  */
 import bark from './art/bark.webp';
+import bedrock from './art/bedrock.webp';
 import birch from './art/birch.webp';
 import bough from './art/bough.webp';
 import eaves from './art/eaves.webp';
@@ -36,7 +37,7 @@ import { loadModel, model } from './models';
 import { loadScans } from './scans';
 import { loadStars } from './night';
 
-const FILES = { bark, birch, bough, eaves, fabric, flame, gravel, ice, litter, moss, range, scans, sky_broken, sky_grey, sky_heaps, sky_puffs, sky_wisps, snow, stone, thatch, thatch_n, timber, timber_n, turf };
+const FILES = { bark, bedrock, birch, bough, eaves, fabric, flame, gravel, ice, litter, moss, range, scans, sky_broken, sky_grey, sky_heaps, sky_puffs, sky_wisps, snow, stone, thatch, thatch_n, timber, timber_n, turf };
 /** Only for the plants drawn in code, when the Blender ones can't be had. */
 const SPARE = { fern, grass, leaves };
 export type Photo = keyof typeof FILES | keyof typeof SPARE;
@@ -57,7 +58,7 @@ async function fetchOne(name: Photo) {
 /** Starts fetching (once); settles when every picture and shape is in, has failed, or has taken too long. Never rejects. */
 export function loadPhotos(): Promise<void> {
   return all ??= Promise.race([
-    Promise.all([loadFigure(), loadModel('survivor'), loadModel('spruce'), Promise.all([loadModel('flora'), loadModel('wild')]).then(() => model('flora') && model('wild') ? undefined : Promise.all((Object.keys(SPARE) as Photo[]).map(fetchOne))), loadModel('rides'), loadModel('tools'), ...(Object.keys(FILES) as Photo[]).map(fetchOne), loadScans(), loadStars(), loadAir()]).then(() => undefined),
+    Promise.all([loadFigure(), loadModel('survivor'), loadModel('spruce'), Promise.all([loadModel('flora'), loadModel('wild')]).then(() => model('flora') && model('wild') ? undefined : Promise.all((Object.keys(SPARE) as Photo[]).map(fetchOne))), loadModel('rides'), loadModel('tools'), loadModel('rocks'), ...(Object.keys(FILES) as Photo[]).map(fetchOne), loadScans(), loadStars(), loadAir()]).then(() => undefined),
     new Promise<void>((r) => { setTimeout(r, PATIENCE); }),
   ]).then(() => { done = true; });
 }

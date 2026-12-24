@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { Tile, type World } from '../../src/sim/world';
 import { Noise } from '../../src/game/art/noise';
+import { SWELL } from './art/bedrock';
 import { S, U, patch, clamp, ease, mix, rand } from './kit';
 import type { Textures } from './paint';
 
@@ -28,6 +29,15 @@ function distance(w: number, h: number, is: (i: number) => boolean, max: number)
   return d;
 }
 
+/** How open rock swells and steps at a place (metres), as the picture painted on it does (`uBed`, laid on the same way in the ground's shader). */
+const swell = (() => {
+  const { n, metres, low, high } = SWELL, h = Uint8Array.from(atob(SWELL.at), (c) => c.charCodeAt(0));
+  return (x: number, z: number): number => {
+    const u = ((0.8 * x - 0.6 * z) / metres % 1 + 2) * n - 0.5, v = ((-0.6 * x - 0.8 * z) / metres % 1 + 2) * n - 0.5, i = Math.floor(u), j = Math.floor(v), at = (a: number, b: number) => h[(j + b) % n * n + (i + a) % n];
+    return low + mix(mix(at(0, 0), at(1, 0), u - i), mix(at(0, 1), at(1, 1), u - i), v - j) / 255 * (high - low);
+  };
+})();
+
 /** Height of the land in metres, worked out once per map. Kept free of the renderer so tests can check it. */
 export class Relief {
   readonly w: number;
@@ -49,13 +59,14 @@ export class Relief {
     const toLake = this.toLake = distance(w, h, (i) => isLake(tiles[i]), 40), toLand = distance(w, h, (i) => !isLake(tiles[i]), 12);
     const noise = new Noise(world.seed ^ 0x3d);
     this.bed = new Float32Array(w * h); this.bank = new Float32Array(w * h);
+    const rocky = new Float32Array(w * h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x, t = tiles[i];
       if (isLake(t)) { this.bed[i] = this.bank[i] = -0.3 - 0.42 * Math.min(toLand[i], 9); continue; }
       const inland = ease(0.5, 6, toLake[i]);
       const roll = (noise.at(x / 5, y / 5) - 0.5) * 1.5 * inland;
       let v = 0.3 + 0.16 * Math.min(toLake[i], 3) + a[i] * 2.3 * inland + roll;
-      if (t === Tile.Rock) v += 0.5 + noise.at(x / 1.7 + 9, y / 1.7) * 1.5;
+      if (t === Tile.Rock) { v += 0.75 + noise.at(x / 3.6 + 9, y / 3.6) * 0.9; rocky[i] = 1; }
       if (t === Tile.Bog) v -= 0.12;
       this.bank[i] = Math.max(0.25, v);
       this.bed[i] = t === Tile.Creek ? this.bank[i] - 0.85 : this.bank[i];
@@ -65,8 +76,8 @@ export class Relief {
     for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) {
       const x = i / 2, y = j / 2, k = j * n + i;
       const bump = (noise.at(x * 0.9 + 31, y * 0.9) - 0.5) * 0.28;
-      const v = this.sample(this.bed, x, y);
-      this.grid[k] = v + bump * (v > 0.15 ? 1 : 0.3);
+      const v = this.sample(this.bed, x, y), rock = this.sample(rocky, x, y);
+      this.grid[k] = v + bump * (v > 0.15 ? 1 : 0.3) * (1 - 0.7 * rock) + (rock && swell(x * S, y * S) * 1.25 * rock);
       this.creek[k] = this.sample(this.bank, x, y) - 0.38;
     }
   }
@@ -135,7 +146,7 @@ export function pressureRidges(R: Relief): { near: Float32Array; lines: [number,
 }
 
 const COL = {
-  sand: '#a39271', rock: '#7d7a74', bog: '#5a5230', forest: '#5d5136', creek: '#6b6452', bed: '#5c5a45', deep: '#1d2f33',
+  sand: '#8a8172', rock: '#7d7a74', bog: '#5a5230', forest: '#5d5136', creek: '#6b6452', bed: '#5c5a45', deep: '#1d2f33',
   meadow: ['#666540', '#746842', '#80745a'],
 };
 /** Which of the four painted covers a tile wears: litter, turf, stone, gravel. */
@@ -199,9 +210,9 @@ export class Land {
     this.marks.needsUpdate = true;
     this.ground = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
       key: 'ground',
-      uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uStone: { value: tex.stone }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uSize: { value: new THREE.Vector2(w * S, h * S) } },
+      uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uStone: { value: tex.stone }, uBed: { value: tex.bedrock }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uSize: { value: new THREE.Vector2(w * S, h * S) } },
       vpars: 'attribute vec4 cover; varying vec4 vCover;', vmain: 'vCover = cover;',
-      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uGravel, uDrift, uMarks; uniform vec2 uSize; uniform float uBlow; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; vec2 gDrift = vec2(0.0); vec2 gSunk = vec2(0.0); ${BLOW}
+      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform vec2 uSize; uniform float uBlow; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; vec2 gDrift = vec2(0.0); vec2 gSunk = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW}
         vec4 cov(sampler2D t, vec2 p, float w) { return w > 0.01 ? texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
       color: `{
         float dist = distance(vWP, uEye), far = smoothstep(25.0, 80.0, dist);
@@ -211,16 +222,33 @@ export class Land {
         // Four covers, the one standing higher at each spot winning, so leaves lie on grass and pebbles poke through sand.
         vec2 p = vWP.xz * 0.52, turned = vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
         vec4 w = vCover; w.z = max(w.z, steep); w.xyw *= 1.0 - steep;
+        // The highest waves of the year leave a line of needles and twigs along the shore.
+        if (uSheen > 0.5 && w.w > 0.2) { float line = vWP.y - 0.36 - (g2 - 0.5) * 0.35, left = smoothstep(0.085, 0.02, abs(line)) * smoothstep(0.40, 0.55, g1 + (g2 - 0.5) * 0.4) * 0.62 * w.w; w.x += left; w.w -= left; }
         // The woods wear needles and litter, thickest under the trees, and between them a carpet of moss.
         vec4 mk = texture2D(uMarks, vWP.xz / uSize);
         float mossy = w.x > 0.01 ? smoothstep(0.44, 0.60, g2 * 0.8 + (0.5 - abs(mk.a - 0.45)) * 0.34 + (g1 - 0.5) * 0.25 - mk.b * 0.5 - 0.045) * (1.0 - steep) : 0.0;
         vec4 a = mossy > 0.99 ? vec4(0.0) : cov(uLitter, p, w.x);
         if (mossy > 0.01) { vec4 mo = texture2D(uMoss, turned * 1.45); float over = clamp((mossy * 2.0 - 1.0 + (mo.a - a.a) * 0.9) * 3.0 + 0.5, 0.0, 1.0); a = mossy > 0.99 ? mo : mix(a, mo, over); mossy *= over; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.125, 0.118, 0.034), mossy * w.x); }
-        vec4 b = cov(uTurf, turned * 1.55, w.y), c = cov(uStone, turned * 1.05, w.z), d = cov(uGravel, p * 0.9, w.w);
-        // Rock too steep to be painted from above is painted from the side it faces.
-        if (w.z > 0.01 && n.y < 0.86) c = mix(c, texture2D(uStone, (abs(n.x) > abs(n.z) ? vWP.zy : vWP.xy) * 0.55), smoothstep(0.86, 0.72, n.y));
-        // Moss and thin soil fill the low places in open rock.
-        if (w.z > 0.3 && n.y > 0.8) { float pit = smoothstep(0.53, 0.65, (1.0 - c.a) * 0.45 + g1 * 0.25 + g2 * 0.42) * smoothstep(0.8, 0.9, n.y); if (pit > 0.01) { vec4 mo = texture2D(uMoss, p); c = mix(c, vec4(mo.rgb * vec3(0.80, 0.80, 0.62), mo.a * 0.7), pit * smoothstep(0.2, 0.5, mo.a + pit * 0.4)); } }
+        vec4 b = cov(uTurf, turned * 1.55, w.y), c = vec4(0.4, 0.4, 0.4, 0.0), d = cov(uGravel, p * 0.9, w.w);
+        d.a = w.w > 0.01 ? clamp(0.33 + (d.g - 0.46) * 1.3, 0.05, 1.0) : 0.0; // dark between the pebbles, and light on them
+        // Open rock. Its slabs, joints and ledges, and the growth between them, are from an air photo of glacier-worn granite (what's in it: art/bake.py), its crust of lichen from close to.
+        if (w.z > 0.01) {
+          vec3 bd = vCover.z > 0.01 ? texture2D(uBed, turned * 0.0874).rgb : vec3(0.58); float tone = dot(bd, vec3(0.299, 0.587, 0.114));
+          vec2 sl = vec2(0.0); float grow = smoothstep(0.42, 0.34, tone + (g1 - 0.5) * 0.08) * smoothstep(0.72, 0.84, n.y);
+          if (grow < 0.98) {
+            // Too steep to be painted from above, it's painted from the side it faces.
+            vec2 at = n.y > 0.72 ? turned * 0.641 : (abs(n.x) > abs(n.z) ? vWP.zy : vWP.xy) * 0.333; c.rgb = texture2D(uStone, at).rgb; float grit = c.g;
+            c = vec4(c.rgb * max(tone, 0.38) * 1.42, 0.3 + 0.3 * grit);
+            // Its grain and the lichen's crust stand up from it, close by.
+            if (uSheen > 0.5 && dist < 12.0 && n.y > 0.72) sl = (vec2(texture2D(uStone, at + vec2(0.0016, 0.0)).g, texture2D(uStone, at + vec2(0.0, 0.0016)).g) - grit) * 0.9 * (1.0 - smoothstep(5.0, 12.0, dist));
+          }
+          if (grow > 0.02) {
+            // Moss in some hollows, needles and heath in others.
+            float heath = smoothstep(0.46, 0.60, g2 * 0.75 + g1 * 0.35); vec4 mo = heath > 0.5 ? texture2D(uLitter, p) : texture2D(uMoss, turned * 1.45);
+            c = mix(c, vec4(mo.rgb, mo.a * 0.6), grow); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.085, 0.083, 0.026), vec3(0.118, 0.078, 0.042), heath), grow * w.z);
+          }
+          sl = sl * (1.0 - grow) + (bd.br - tone) * vec2(3.88, 4.9); gSlab = vec2(0.8 * sl.x + 0.6 * sl.y, 0.8 * sl.y - 0.6 * sl.x) * w.z;
+        }
         vec4 hh = w * 1.6 + vec4(a.a, b.a, c.a, d.a) * 0.55 * step(0.01, w); float top = max(max(hh.x, hh.y), max(hh.z, hh.w)) - 0.22;
         w = max(hh - top, 0.0); w /= w.x + w.y + w.z + w.w;
         vec3 t = a.rgb * w.x + b.rgb * w.y + c.rgb * w.z + d.rgb * w.w;
@@ -230,7 +258,7 @@ export class Land {
         diffuseColor.rgb *= mix(vec3(dot(t, vec3(0.33))), t, 0.85) * t * 5.2 * (0.55 + g2 * 0.95);
         // Wet at the water's edge, and dark under it.
         float wet = 1.0 - smoothstep(0.0, 0.3, vWP.y);
-        diffuseColor.rgb *= 1.0 - 0.5 * wet;
+        diffuseColor.rgb *= 1.0 - 0.56 * wet;
         // #171: how far up the small waves have just wetted it, for its shine.
         gWet = smoothstep(0.17 + 0.05 * sin(uTime * 0.6 + vWP.x * 0.35 + vWP.z * 0.28) + 0.05 * (g1 - 0.5), 0.03, vWP.y) * smoothstep(-0.10, 0.0, vWP.y);
         gShade = mk.a * smoothstep(0.0, 0.3, vWP.y);
@@ -268,7 +296,7 @@ export class Land {
         diffuseColor.rgb *= 1.0 - 0.4 * uRained * (1.0 - cover) * (1.0 - wet);
         gWet = max(gWet, uRained * (0.25 + 0.6 * smoothstep(0.55, 0.3, g2)) * smoothstep(-0.05, 0.05, vWP.y));
         gCover = cover; gWet *= 1.0 - cover;
-        gH = mix(gH, fluff, cover); gK = (1.0 - smoothstep(7.0, 26.0, dist)) * mix(0.022, 0.03, cover);
+        gH = mix(gH, fluff, cover); gK = (1.0 - smoothstep(7.0, 26.0, dist)) * mix(0.022 * (1.0 - 0.9 * w.z), 0.03, cover);
       }`,
       // Relief from the covers' own heights, close by.
       bump: `if (gK > 0.001) {
@@ -277,7 +305,8 @@ export class Land {
         normal = normalize(abs(det) * normal - gr);
         normal = normalize(normal + (viewMatrix * vec4(gSunk.x, 0.0, gSunk.y, 0.0)).xyz * min(1.0, gK * 60.0));
       }
-      if (gCover > 0.02) normal = normalize(normal - (viewMatrix * vec4(gDrift.x, 0.0, gDrift.y, 0.0)).xyz);`,
+      gDrift += gSlab * (1.0 - 0.7 * gCover);
+      if (gCover > 0.02 || dot(gSlab, gSlab) > 0.0) normal = normalize(normal - (viewMatrix * vec4(gDrift.x, 0.0, gDrift.y, 0.0)).xyz);`,
       // The sky is brightest round the sun, so even in the shade a hollow or a drift in the snow has a light side and a dark one.
       glow: `if (gCover > 0.02) outgoingLight *= 1.0 + 0.75 * gCover * dot((vec4(normal, 0.0) * viewMatrix).xz, uSunD.xz);
       if (gWet > 0.01 || gCover > 0.4) {
@@ -579,6 +608,9 @@ export class Land {
       [Tile.Forest]: c(COL.forest), [Tile.Rock]: c(COL.rock), [Tile.Bog]: c(COL.bog), [Tile.Creek]: c(COL.creek),
     };
     const noise = new Noise(this.world.seed ^ 0x77), m = CHUNK * 2 + 1, litter = c('#66492e');
+    // Needles and moss gather round a boulder, so one on bare rock lies in a patch of them.
+    const lee = new Map<number, number>();
+    for (const o of this.world.objects) if (o.type === 'rocks') for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const k = (o.y * 2 + 1 + j) * R.n + o.x * 2 + 1 + i; lee.set(k, Math.max(lee.get(k) ?? 0, ease(1.8, 0.5, Math.hypot(i, j)))); }
     for (const ch of this.chunks) {
       const { cx, cy } = ch.userData as { cx: number; cy: number }, a = ch.geometry.attributes.color as THREE.BufferAttribute, p = a.array as Float32Array, cv = ch.geometry.attributes.cover as THREE.BufferAttribute, q = cv.array as Float32Array;
       q.fill(0);
@@ -591,6 +623,8 @@ export class Land {
           q[(j * m + i) * 4 + COVER[t]] += 0.25;
           r += k.r / 4; g += k.g / 4; b += k.b / 4;
         }
+        const o = (j * m + i) * 4, z = q[o + 2] * (lee.get((cy * 2 + j) * R.n + cx * 2 + i) ?? 0), duff = by[Tile.Forest];
+        if (z) { q[o] += z; q[o + 2] -= z; r = mix(r, duff.r, z); g = mix(g, duff.g, z); b = mix(b, duff.b, z); }
         const v = noise.at(x * 0.35 + 7, y * 0.35), f = 0.75 + v * 0.5, l = ease(0.52, 0.75, noise.at(x * 0.6 + 200, y * 0.6)) * (R.at(x, y) > 0.4 ? 0.45 : 0);
         const k = (j * m + i) * 3;
         p[k] = mix(r * f, litter.r, l); p[k + 1] = mix(g * f, litter.g, l); p[k + 2] = mix(b * f, litter.b, l);

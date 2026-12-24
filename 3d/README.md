@@ -19,7 +19,7 @@ The sky's colours, the sun's and the shade's all come from one table of how air 
 `openAt`, `SUN` and `FILL` in `sky.ts` rather than painting an hour by hand. The clouds (`clouds.ts`, `art/clouds.py`) are taken from photographed skies
 and turned so their sun is the game's. `tone.ts` is the film-like curve everything goes through; it changes three.js's own, and does the same sums in code for the sky.
 Far things fade into the dark of the wooded hills (`far` in `sky.ts`, also the fog's colour), not into the sky. Models are made in
-code. The ground, bark, boughs, leaves, ferns, grass, the shapes of the stones, and the fallen logs, stumps, branches, pot, bowl and first aid tin (`scans.ts`) come from free (CC0) photos and scans
+code. The ground, open rock, boulders and loose stones (`rockMat` in `scans.ts`), bark, boughs, leaves, ferns, grass, and the fallen logs, stumps, branches, pot, bowl and first aid tin (`scans.ts`) come from free (CC0) photos and scans
 (`art/CREDITS.md`), loaded by `photos.ts`; a photo that doesn't arrive is painted in code instead, as every other
 texture is (`paint.ts`). The title screen's two pictures are screenshots of the game. `pace.ts` watches frame times and trades sharpness, shadows, lake reflections (`mirror.ts`) and how far the forest is drawn for smoothness, a step at a time.
 

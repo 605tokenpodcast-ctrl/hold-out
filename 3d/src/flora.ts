@@ -26,7 +26,7 @@ export function plant(name: string, squares?: readonly number[]): THREE.BufferGe
   geo.computeBoundingBox();
   return tiered(geo, Uint16Array.from(all), runs);
 }
-/** One of the sculpted things: 'snag', 'stump', 'stones', 'shrooms' or 'moss'. */
+/** One of the sculpted things: 'snag', 'stump', 'shrooms' or 'moss'. */
 export function wild(name: string): THREE.BufferGeometry {
   const g = groupShape(model('wild')!.groups.get(name)!);
   g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));

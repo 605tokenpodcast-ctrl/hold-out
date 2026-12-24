@@ -15,6 +15,8 @@ export const pressed = (p: Patch) => p.dark * Math.max(0, 1 - Math.max(0, p.up ?
 
 /** Metres between the corners of the ground's triangles (land.ts, buildGround). */
 const CELL = S / 2;
+/** Metres it lies over the ground: any higher, and what's sunk into the ground wears it as a band round its foot. */
+export const OVER = 0.004;
 /** Patches laid over the ground, cut from the very triangles it's drawn with, so neither can poke through the other. */
 class Sheet {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
@@ -36,7 +38,7 @@ class Sheet {
       let o = this.n++ * 18;
       for (const [a, b] of CORNERS) {
         const x = (i + a) * CELL, z = (j + b) * CELL, dx = x - p.x, dz = z - p.z;
-        P[o] = x; P[o + 1] = floor(x, z) + 0.01; P[o + 2] = z; A[o] = (dx * c - dz * s) / p.wide; A[o + 1] = (dx * s + dz * c) / p.long; A[o + 2] = dark; o += 3;
+        P[o] = x; P[o + 1] = floor(x, z) + OVER; P[o + 2] = z; A[o] = (dx * c - dz * s) / p.wide; A[o + 1] = (dx * s + dz * c) / p.long; A[o + 2] = dark; o += 3;
       }
     }
   }
@@ -57,7 +59,7 @@ export class Contact {
   constructor(floor: (x: number, y: number) => number, private fog: THREE.Fog) {
     this.ground = (x, z) => floor(x / S, z / S);
     this.mat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, side: THREE.DoubleSide,
+      transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, uniforms: { fogR: { value: new THREE.Vector2(10, 200) }, uEye: U.eye, uMe: U.me, uCut: U.cut },
       vertexShader: 'attribute vec3 at; varying vec3 q; varying vec3 w; varying float z; void main() { q = at; w = position; vec4 v = viewMatrix * vec4(position, 1.0); z = -v.z; gl_Position = projectionMatrix * v; }',
       // What the camera looks through fades out (#138), and its shade goes with it.

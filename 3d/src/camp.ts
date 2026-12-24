@@ -26,7 +26,7 @@ import { between, gear, gearMats, gearReady, loadGear, tool, toolMat, toolsReady
 import type { Land } from './land';
 import type { Patch } from './contact';
 import { PotUse, fireSteam, sootOf, sootyPot } from './pot';
-import { ROCK_HIGH, rock, rockMat, scan, scanMat, type Scan } from './scans';
+import { LAID, rock, rockMat, scan, scanMat, type Scan } from './scans';
 import { bent, carvedMan } from './things';
 import type { Plants } from './plants';
 import type { Textures } from './paint';
@@ -130,8 +130,8 @@ const snowMat = (key: string) => patch(new THREE.MeshLambertMaterial({ vertexCol
       normal = normalize(normal - (viewMatrix * vec4(d + vec3(f.x * 0.8, f.y, f.x * 0.6), 0.0)).xyz * 1.1); }` });
 /** A scanned thing, `size` times its own size. */
 export const placeScan = (b: Build, m: THREE.Material, name: Scan, at: V, turn: number, size = 1, color = '#ffffff') => b.add(m, scan(name), color, trs(at, [0, turn, 0], [size, size, size]));
-/** A scanned stone, by its width, height and depth (metres). */
-export const stone = (b: Build, m: THREE.Material, i: number, at: V, size: V, color: string, turn: V) => { const n = ROCK_HIGH.length, k = ((i % n) + n) % n; return b.add(m, rock(k), color, trs(at, turn, [size[0], size[1] / ROCK_HIGH[k], size[2]])); };
+/** A scanned stone, by its width, height and depth (metres), on its middle. */
+export const stone = (b: Build, m: THREE.Material, i: number, at: V, size: V, color: string, turn: V) => { const n = LAID.length; return b.add(m, rock(((i % n) + n) % n), color, trs(at, turn, size)); };
 /** Wood that's stood in the weather loses its red. */
 const GREYED = 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))) * vec3(1.05, 1.0, 0.93), 0.35);';
 const WOOD = '#a89f93', PALE = '#c9a77a', SNOW = '#d7e2f0', DARK = '#0b0a09';
@@ -475,7 +475,7 @@ function cache(b: Build, M: CampMats, full: number, id: number) {
 }
 /** #145: stones stacked smaller to the top, about knee-high: a mark you can pick out across open ground, no two alike. */
 function cairn(b: Build, M: CampMats, cover: number, id: number) {
-  const r = rand(id * 7 + 3), n = 4 + Math.floor(r() * 3), FLAT = [6, 7, 0, 3], ROUND = [4, 5, 2];
+  const r = rand(id * 7 + 3), n = 4 + Math.floor(r() * 3), FLAT = [3, 1, 2, 0], ROUND = [4, 6, 5];
   let y = -0.06;
   for (let i = 0; i < n; i++) {
     // A blocky one at the foot, slabs over it, and a round one to finish.
