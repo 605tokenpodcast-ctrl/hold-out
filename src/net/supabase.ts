@@ -29,8 +29,12 @@ export class SupabaseBackend implements Backend {
   userId(): Promise<string> {
     if (!this.uid) {
       this.uid = (async () => {
-        const { data } = await this.sb.auth.getSession();
+        const { data, error: stuck } = await this.sb.auth.getSession();
         if (data.session) return data.session.user.id;
+        // There is a sign-in here, but it couldn't be renewed (an hour-old one needs the server first). Signing in
+        // afresh now would put a new player in its place for good, and the run would be nobody's. If the server says
+        // the old one is gone, the library clears it, and the next try gets a new one.
+        if (stuck) throw new Error("Your sign-in couldn't be renewed. Check your connection and try again in a minute.");
         const { data: d, error } = await this.sb.auth.signInAnonymously();
         if (error || !d.user) throw new Error(`Couldn't sign in: ${error?.message ?? 'unknown error'}. Is anonymous sign-in turned on in Supabase?`);
         return d.user.id;

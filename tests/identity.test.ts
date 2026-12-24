@@ -1,0 +1,86 @@
+/**
+ * An anonymous player's whole claim to their run is the sign-in kept in this browser: lose it and the
+ * run, its place on the board and the server's copy of the save belong to somebody nobody can be again.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const URL_ = 'https://project.example';
+const KEY = 'sb-project-auth-token';
+const store = new Map<string, string>();
+
+const jwt = (sub: string, exp: number) => {
+  const b = (o: unknown) => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return `${b({ alg: 'HS256', typ: 'JWT' })}.${b({ sub, exp, role: 'authenticated', is_anonymous: true })}.sig`;
+};
+const session = (id: string, expiresIn: number) => {
+  const expires_at = Math.floor(Date.now() / 1000) + expiresIn;
+  return { access_token: jwt(id, expires_at), refresh_token: `refresh-${id}`, token_type: 'bearer', expires_in: 3600, expires_at, user: { id, aud: 'authenticated', role: 'authenticated', is_anonymous: true } };
+};
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+/** 'down': nothing gets through. 'up': the server answers, and knows this player's refresh token. 'gone': it no longer does. */
+let net: 'down' | 'up' | 'gone';
+let signups: number;
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.parse('2026-12-20T12:00:00Z') });
+  store.clear();
+  net = 'up'; signups = 0;
+  const g = globalThis as Record<string, unknown>;
+  g.window ??= globalThis;
+  g.addEventListener ??= () => {}; g.removeEventListener ??= () => {};
+  g.document = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} };
+  g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+  vi.stubGlobal('fetch', async (u: RequestInfo | URL) => {
+    const url = String(u instanceof Request ? u.url : u);
+    if (net === 'down') throw new TypeError('Failed to fetch');
+    if (url.includes('grant_type=refresh_token')) return net === 'gone' ? json(400, { code: 'refresh_token_not_found', msg: 'Invalid Refresh Token: Refresh Token Not Found' }) : json(200, session('me', 3600));
+    if (url.includes('/signup')) { signups++; return json(200, session('stranger', 3600)); }
+    return json(404, {});
+  });
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); delete (globalThis as Record<string, unknown>).document; });
+
+/** Come back a day later: the saved sign-in's hour is long up, so it has to be renewed first. */
+async function comeBack() {
+  store.set(KEY, JSON.stringify(session('me', -86400)));
+  const { SupabaseBackend } = await import('../src/net/supabase');
+  return new SupabaseBackend(URL_, 'key');
+}
+/** The answer to "who am I", with every retry and wait in the library run through. */
+async function ask(b: { userId(): Promise<string> }) {
+  let out: { id?: string; error?: string } = {};
+  void b.userId().then((id) => { out = { id }; }, (e) => { out = { error: String(e.message) }; });
+  await vi.advanceTimersByTimeAsync(45_000);
+  return out;
+}
+
+describe('coming back on a bad connection', () => {
+  it('never swaps the player for a new one: the run is still theirs when the network is back', async () => {
+    net = 'down';
+    const b = await comeBack();
+    expect((await ask(b)).error).toBeTruthy(); // could not reach the server
+    net = 'up';
+    // "Try again", straight away, and again a minute on.
+    const again = await ask(b);
+    expect(again.id ?? 'me').toBe('me');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await ask(b)).toEqual({ id: 'me' });
+    expect(signups).toBe(0);
+    expect(JSON.parse(store.get(KEY)!).user.id).toBe('me');
+  });
+
+  it('still signs in afresh when the server says the old sign-in is gone for good', async () => {
+    net = 'gone';
+    const b = await comeBack();
+    const first = await ask(b);
+    const id = first.id ?? (await ask(b)).id;
+    expect(id).toBe('stranger');
+    expect(signups).toBe(1);
+  });
+
+  it('signs a first-time visitor in', async () => {
+    const { SupabaseBackend } = await import('../src/net/supabase');
+    expect(await ask(new SupabaseBackend(URL_, 'key'))).toEqual({ id: 'stranger' });
+  });
+});
