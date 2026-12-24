@@ -74,6 +74,28 @@ describe('the camp', () => {
     vi.unstubAllGlobals();
   });
 
+  describe('a shelter in bad weather', () => {
+    // With the pictures of real boughs, as in the game.
+    const hut = (type: 'debris' | 'aframe', more: Partial<Structure>) => {
+      const { g } = camped(type); Object.assign(g.s.structures[0], more); g.s.minute = 8 * 1440 + 700;
+      const camp = new Camp(g, { relief: { at: () => 0 }, floor: () => 0 } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, { thatch: new THREE.Texture(), eaves: new THREE.Texture() } as unknown as Textures);
+      camp.refresh(true); camp.group.updateMatrixWorld(true); const of = (...m: THREE.Material[]) => { const out: THREE.Mesh[] = []; camp.group.traverse((o) => { if (m.includes((o as THREE.Mesh).material as THREE.Material)) out.push(o as THREE.Mesh); }); return out; };
+      return { camp, of };
+    };
+    const points = (ms: THREE.Mesh[]) => ms.flatMap((m) => { const p = m.geometry.attributes.position; return Array.from({ length: p.count }, (_, i) => m.localToWorld(new THREE.Vector3().fromBufferAttribute(p, i))); });
+
+    it('has its tarp over the boughs, not in among them, and the wind lifts it off them', () => {
+      for (const type of ['debris', 'aframe'] as const) for (const wear of [0, 80]) {
+        const { camp, of } = hut(type, { tarped: true, wear }), [tarp] = of(camp.mats.tarp), ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0); let under = 0, through = 0;
+        for (const p of points(of(camp.mats.thatch, camp.mats.eaves))) { ray.set(new THREE.Vector3(p.x, 9, p.z), down); const hit = ray.intersectObject(tarp)[0]; if (!hit) continue; under++; if (p.y > hit.point.y + 0.005) through++; }
+        expect(under).toBeGreaterThan(300); expect(through / under, `${type}: how much of the boughs comes through`).toBeLessThan(0.005);
+        const { position: P, normal: N, uv } = tarp.geometry.attributes, box = new THREE.Box3().setFromObject(tarp), mid = tarp.worldToLocal(new THREE.Vector3((box.min.x + box.max.x) / 2, 0, (box.min.z + box.max.z) / 2)), way = new THREE.Vector3(), from = new THREE.Vector3();
+        for (let i = 0; i < P.count; i++) if (uv.getX(i) > 0.3) { way.fromBufferAttribute(N, i).multiplyScalar(uv.getY(i)); from.fromBufferAttribute(P, i).sub(mid); expect(way.x * from.x + way.y * from.y, type).toBeGreaterThan(0); }
+        camp.dispose();
+      }
+    });
+  });
+
   describe('makes again only what looks different', () => {
     const at = (id: number, type: Structure['type'], x: number, y: number, more: Partial<Structure> = {}) => ({ id, type, x, y, progress: 9999, built: true, fuel: 0, lastCheck: 0, ...more }) as Structure;
     const stood = (g: Game) => new Camp(g, { relief: { at: (x: number, y: number) => 0.3 * Math.sin(x) * Math.cos(y * 0.7) + 0.5 }, floor: () => 0 } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, {} as Textures);

@@ -705,10 +705,10 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     b.log(M.bark, [-0.4, -0.2, z0 + 0.05], [0.08, top + 0.15, z0 - 0.02], 0.05, WOOD).log(M.bark, [0.4, -0.2, z0 + 0.05], [-0.08, top + 0.15, z0 - 0.02], 0.05, WOOD).log(M.bark, [0, top, z0 + 0.25], [0, 0.15, z1], 0.07, WOOD, 0.05);
     const n = done ? 11 : 5 + stage * 3;
     for (let i = 0; i < n; i++) { const t = i / (n - 1), y = top - t * (top - 0.2), z = z0 - t * len * 0.96; for (const s of [-1, 1]) b.log(M.bark, [0, y, z], [s * (w * (1 - t * 0.45)), -0.05, z], 0.026, WOOD, 0.02, 5); }
+    /** The heap's surface: `a` 0..1 over it from side to side, `t` 0..1 back from the door. `even`: without its lumps, this much out from its middle. */
+    const heap = (a: number, t: number, even?: number): V => { const th = a * Math.PI, half = w * (1.08 - t * 0.38), h = (top + 0.16 - t * (top - 0.42)) * Math.pow(Math.max(0, 1 - Math.pow(Math.max(0, t - 0.8) / 0.2, 2) * 0.75), 0.5), lump = even ?? 1 + 0.05 * Math.sin(a * 23 + t * 17 + seed) + 0.04 * Math.sin(a * 11 - t * 29); return [-Math.cos(th) * half * lump, Math.pow(Math.sin(th), 0.8) * h * lump - 0.08, z0 - 0.12 - t * (len - 0.05)]; };
     if (stage > 0) {
       const f = done ? 1 : stage * 0.42;
-      /** The heap's surface: `a` 0..1 over it from side to side, `t` 0..1 back from the door. */
-      const heap = (a: number, t: number): V => { const th = a * Math.PI, half = w * (1.08 - t * 0.38), h = (top + 0.16 - t * (top - 0.42)) * Math.pow(Math.max(0, 1 - Math.pow(Math.max(0, t - 0.8) / 0.2, 2) * 0.75), 0.5), lump = 1 + 0.05 * Math.sin(a * 23 + t * 17 + seed) + 0.04 * Math.sin(a * 11 - t * 29); return [-Math.cos(th) * half * lump, Math.pow(Math.sin(th), 0.8) * h * lump - 0.08, z0 - 0.12 - t * (len - 0.05)]; };
       if (done) {
         const nu = 40, nv = 26, g = new THREE.PlaneGeometry(1, 1, nu, nv), p = g.attributes.position, col = new Float32Array(p.count * 3), c = new THREE.Color();
         for (let i = 0; i < p.count; i++) {
@@ -730,7 +730,9 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     }
     b.tone((_, y, z) => (0.55 + 0.45 * clamp(y / 0.35 + 0.1)) * (z < z0 - 0.02 && z > z0 - 0.5 && y < 0.7 && Math.abs(_) < 0.42 ? 0.35 : 1));
     if (depth) { const g = new THREE.PlaneGeometry(1, 1, 16, 12), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const s = p.getX(i) + 0.5, t = 0.5 - p.getY(i), a = 0.16 + s * 0.68, tt = 0.02 + t * 0.9, half = w * (1.08 - tt * 0.38), e = Math.min(1, Math.min(s, 1 - s) * 5, Math.min(t, 1 - t) * 6); p.setXYZ(i, -Math.cos(a * Math.PI) * half, Math.pow(Math.sin(a * Math.PI), 0.8) * (top + 0.16 - tt * (top - 0.42)) - 0.1 + Math.sqrt(e) * (0.12 + depth * (1 + 0.15 * Math.sin(s * 9 + t * 8))), z0 - 0.12 - tt * (len - 0.05)); } g.computeVertexNormals(); b.add(M.snow, g, SNOW); }
-    tarpOver(b, M, L, done, w * 0.98, top + 0.2, 0.05, z0 - 0.2, z1 + 0.7, 0.5);
+    /** Pulled tight over the heap and all that's laid on it, `up` from the leaves (metres). */
+    const over = (a: number, t: number, up: number): V => { const [x, y, z] = heap(a, t, 1.07), n = Math.hypot(x, y - 0.2) || 1; return [x + x / n * up, y + (y - 0.2) / n * up, z]; };
+    tarpOver(b, M, L, done, (u, v) => over(0.5 + u * 0.42, 0.84 * (1 - v), 0.155 + 0.02 * Math.sin(u * 9 + v * 7)));
     return;
   }
   if (type === 'aframe') {
@@ -767,8 +769,8 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     b.tone((x, y, z) => { const in_ = w * (1 - y / top) - Math.abs(x) > 0.02 && z < z0 + 0.02; return in_ ? (lit ? 0.5 : 0.42) * Math.exp((z - z0) * (lit ? 0.7 : 1.5)) : 0.6 + 0.4 * clamp(y / 0.5 + 0.1); });
     if (depth) for (const s of [-1, 1]) snowOn(b, M, [s * 0.08, top + 0.19, z0 + 0.08], [0, 0, -len - 0.16], [s * w * (0.84 + L.snow * 0.05), -top * (0.84 + L.snow * 0.05), 0], [s * 0.86, 0.5, 0], depth + 0.07, seed + s);
     if (depth) b.add(M.snow, new THREE.CapsuleGeometry(0.1 + depth * 0.6, len - 0.1, 4, 10).rotateX(Math.PI / 2), SNOW, trs([0, top + 0.18 + depth * 0.4, zm]));
-    tarpOver(b, M, L, done, w * 0.8, top + 0.3, 0.7, z0, z1, 1);
-    lash(b, M, L, done, w, top + 0.15, z0, z1);
+    tarpOver(b, M, L, done, (u, v) => [u * w * 0.8, top + 0.58 - 2 * Math.abs(u) + 0.03 * Math.sin(u * 9 + v * 7), z1 + v * (z0 - z1)]);
+    lash(b, M, L, done, w, top + (L.tarp ? 0.5 : 0.15), z0, z1);
     return;
   }
   if (type === 'quinzhee') {
@@ -851,8 +853,6 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
   if (M.gear) b.add(M.gear.stone, gear('chimney'), 0xffffff, trs([cx, 0, cz]));
   else b.box(M.duff, [cx, 1.65, cz], [0.62, 3.3, 0.56], '#54483a').box(M.void, [cx, 3.38, cz], [0.3, 0.02, 0.26], '#050505');
   if (!M.gear) for (let i = 9; i < 20; i++) { const y = i * 0.175 - 0.05; for (const [x, z] of [[-0.21, -0.17], [0.21, -0.17], [0.21, 0.17], [-0.21, 0.17]]) stone(b, M.rock, i + (x > 0 ? 1 : 0) + (z > 0 ? 2 : 0), [cx + x + (r() - 0.5) * 0.06, y, cz + z + (r() - 0.5) * 0.05], [0.44 + r() * 0.08, 0.25, 0.4], ['#6a665f', '#7c766d', '#5a564f', '#77695a'][Math.floor(r() * 4)], [0, r() * 6, 0]); }
-  tarpOver(b, M, L, done, out * 0.95, wall + rise + 0.42, wall + 0.4, z0 + 0.2, z1 - 0.2, 1);
-  lash(b, M, L, done, out, wall + rise + 0.32, z0, z1);
 }
 /** A room seen by the light of its fire: brightest near the hearth at `from`, falling off over `reach` metres, with the courses of a log wall in it every `course`. */
 function firelit(b: Build, M: CampMats, w: number, h: number, at: V, bright: number, from: [number, number], reach: number, course: number) {
@@ -861,11 +861,11 @@ function firelit(b: Build, M: CampMats, w: number, h: number, at: V, bright: num
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); b.add(M.void, g, 0xffffff, trs(at));
 }
 function tri(w: number, h: number, z: number) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-w, -0.05, z, w, -0.05, z, 0, h, z], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0.5, 1], 2)); g.setIndex([0, 1, 2, 0, 2, 1]); return g; }
-/** Your tarp stretched over the roof. */
-function tarpOver(b: Build, M: CampMats, L: ShelterLook, done: boolean, w: number, top: number, low: number, z0: number, z1: number, back: number) {
+/** Your tarp stretched over the roof (never a cabin's). `at`: where each part of it lies, `u` from side to side (-1..1) and `v` from the back (0) to the door (1). */
+function tarpOver(b: Build, M: CampMats, L: ShelterLook, done: boolean, at: (u: number, v: number) => V) {
   if (!done || !L.tarp) return;
-  const g = new THREE.PlaneGeometry(1, 1, 18, 10), p = g.attributes.position, free = L.snow ? 0.3 : 1; // snow lying on it holds it still
-  for (let i = 0; i < p.count; i++) { const u = p.getX(i) * 2, v = p.getY(i) + 0.5, drop = 1 - (1 - v) * (1 - back); p.setXYZ(i, u * w, (low + (top - low) * (1 - Math.abs(u))) * drop + 0.06 + 0.03 * Math.sin(u * 9 + v * 7), z1 + v * (z0 - z1)); g.attributes.uv.setXY(i, free * Math.pow(Math.abs(u), 0.8) * (1 - Math.pow(Math.abs(u), 6) * Math.pow(Math.abs(v * 2 - 1), 3)), 1); } // tied along the ridge and at its corners
+  const g = new THREE.PlaneGeometry(1, 1, 24, 12), p = g.attributes.position, free = L.snow ? 0.3 : 1; // snow lying on it holds it still
+  for (let i = 0; i < p.count; i++) { const u = p.getX(i) * 2, v = p.getY(i) + 0.5; p.setXYZ(i, ...at(u, v)); g.attributes.uv.setXY(i, free * Math.pow(Math.abs(u), 0.8) * (1 - Math.pow(Math.abs(u), 6) * Math.pow(Math.abs(v * 2 - 1), 3)), -1); } // tied along the ridge and at its corners; its faces look in, so the wind lifts it the other way
   g.computeVertexNormals(); b.add(M.tarp, g, '#3f617d');
 }
 function lash(b: Build, M: CampMats, L: ShelterLook, done: boolean, w: number, top: number, z0: number, z1: number) {
