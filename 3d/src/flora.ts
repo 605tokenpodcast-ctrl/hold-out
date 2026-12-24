@@ -75,13 +75,13 @@ const WEATHERED: Partial<Patch> = { color: `if (distance(vWP, uEye) < 22.0) {
   diffuseColor.rgb *= (0.70 + 0.56 * grain) * (1.0 - 0.55 * split * (1.0 - smoothstep(0.3, 0.7, uSnow) * smoothstep(0.3, 0.7, normalize(vWN).y)));
 }` };
 export function floraMats(): Record<'spray' | 'reed' | 'under' | 'turf' | 'lying' | 'wild' | 'dead' | 'loose', THREE.Material> {
-  const leaf = (p: { key: string; sway: number; through: number; wide?: boolean; cut?: boolean; fade?: [number, number]; snow: number; relief?: boolean; more?: Partial<Patch> }) => patch(
+  const leaf = (p: { key: string; sway: number; through: number; wide?: boolean; cut?: boolean; fade?: [number, number]; near?: [number, number]; snow: number; relief?: boolean; more?: Partial<Patch> }) => patch(
     new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('flora'), ...(p.relief ? relief('flora_n') : {}), alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }),
-    { key: `flora-${p.key}`, sway: p.sway, soft: true, wide: p.wide, cut: p.cut, through: p.through, fade: p.fade, color: DUSTED(p.snow), ...p.more });
+    { key: `flora-${p.key}`, sway: p.sway, soft: true, wide: p.wide, cut: p.cut, through: p.through, fade: p.fade, near: p.near, color: DUSTED(p.snow), ...p.more });
   const solid = (key: string, fade?: [number, number], more?: Partial<Patch>) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), ...relief('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 }, ...more });
   return {
     spray: leaf({ key: 'spray', sway: 0.0042, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true }), reed: leaf({ key: 'reed', sway: 0.03, through: 0.6, snow: 0, more: REED_SNOW }),
-    under: leaf({ key: 'under', sway: 0.05, through: 0.8, fade: [20, 29], snow: 0.8 }), turf: leaf({ key: 'turf', sway: 0.05, through: 0.9, fade: [20, 29], snow: 0.7, more: COLLARED }), lying: leaf({ key: 'lying', sway: 0, through: 0, fade: [20, 29], snow: 1 }),
+    under: leaf({ key: 'under', sway: 0.05, through: 0.8, fade: [20, 29], near: [1.3, 2.6], snow: 0.8 }), turf: leaf({ key: 'turf', sway: 0.05, through: 0.9, fade: [20, 29], snow: 0.7, more: COLLARED }), lying: leaf({ key: 'lying', sway: 0, through: 0, fade: [20, 29], snow: 1 }),
     wild: solid('wild'), dead: solid('dead', undefined, WEATHERED), loose: solid('loose', [18, 28]),
   };
 }
