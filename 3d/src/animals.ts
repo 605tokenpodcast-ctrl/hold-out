@@ -83,8 +83,6 @@ export class Animals {
     this.shape(dt, dark, busy);
     this.wolves(dt);
   }
-  /** Where the live sightings stand, for a tap or a check. */
-  seen() { return this.list.map((a) => ({ kind: a.kind, x: a.x, y: a.y, phase: a.phase })); }
 
   /** The shade each one throws straight down (#168). */
   *footing(): Iterable<Patch> {
@@ -270,7 +268,7 @@ export class Animals {
       b.t += dt;
       const x0 = b.x, y0 = b.y;
       if (Math.hypot(b.x - s.x, b.y - s.y) < b.from - BEAR_CLOSER * 2) b.flee = true;
-      if ((b.flee || b.t > b.hold) && b.t < b.hold + 90) { b.t = Math.max(b.t, b.hold); const l = Math.hypot(b.x - s.x, b.y - s.y) || 1, R = b.m.root.rotation, way = facing(b.x - s.x, b.y - s.y), off = Math.abs(turnTo(0, way - R.y, 1)); R.y = turnTo(R.y, way, Math.min(1, dt * 3)); b.v += ((b.flee ? 2.6 : 0.9) * (off > 1 ? 0.3 : 1) - b.v) * Math.min(1, dt * 2.2); b.x -= Math.sin(R.y) * b.v * dt; b.y -= Math.cos(R.y) * b.v * dt; } // it swings round and goes the way it faces
+      if ((b.flee || b.t > b.hold) && b.t < b.hold + 90) { b.t = Math.max(b.t, b.hold); const R = b.m.root.rotation, way = facing(b.x - s.x, b.y - s.y), off = Math.abs(turnTo(0, way - R.y, 1)); R.y = turnTo(R.y, way, Math.min(1, dt * 3)); b.v += ((b.flee ? 2.6 : 0.9) * (off > 1 ? 0.3 : 1) - b.v) * Math.min(1, dt * 2.2); b.x -= Math.sin(R.y) * b.v * dt; b.y -= Math.cos(R.y) * b.v * dt; } // it swings round and goes the way it faces
       const off = b.t >= b.hold; b.m.want.down = off ? 0 : 0.25 + 0.2 * Math.sin(b.t * 0.7); b.m.want.yaw = off ? 0 : Math.sin(b.t * 0.55) * 0.35; b.m.want.sway = off ? 0 : Math.sin(b.t * 0.9) * 0.5;
       b.m.root.position.set(b.x * S, this.at.floor(b.x, b.y), b.y * S);
       const end = b.hold + (b.flee ? 5 : 7); b.m.look.show.value = clamp(Math.min(b.t * 1.5, (end - b.t) * 1.5)); b.m.look.shine.value = off ? 0 : 1.6;

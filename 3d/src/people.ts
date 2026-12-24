@@ -13,7 +13,6 @@ import { bodyAt, cadence, footAt, running } from './gait';
 import { FACE, POSE, SKIN, mixed, shown, stance, type Need, type Needs } from './needs';
 import { Build, STEEL, clamp, dispose, mix, patch } from './kit';
 
-type V = [number, number, number];
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
 
 export type ToolKind = 'axe' | 'hatchet' | 'saw' | 'knife' | 'chisel' | 'rod' | 'stick' | 'radio';

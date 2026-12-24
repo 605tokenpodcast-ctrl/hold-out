@@ -453,19 +453,13 @@ export function mossRoll(a: V, b: V, out: V): THREE.BufferGeometry {
 }
 
 /** Cloth, hide and fur: a fine grain and soft creases fixed to the thing itself, and the sky's light along its edges. */
-export function hide(key: string, grain: V, k: number, crease: number, rim: number, base: THREE.MeshLambertMaterialParameters = {}, frost?: { uniform: { value: number }; k: number; up: number }): THREE.MeshLambertMaterial {
+export function hide(key: string, grain: V, k: number, crease: number, rim: number, base: THREE.MeshLambertMaterialParameters = {}): THREE.MeshLambertMaterial {
   return patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...base }), {
-    key: frost ? `${key}_frost` : key, rim, vpars: 'varying vec3 vOP;', vmain: 'vOP = position;', pars: `varying vec3 vOP;${frost ? ' uniform float uFrostK;' : ''}`,
-    uniforms: frost ? { uFrostK: frost.uniform } : undefined,
+    key, rim, vpars: 'varying vec3 vOP;', vmain: 'vOP = position;', pars: 'varying vec3 vOP;',
     color: `{ float near = 1.0 - smoothstep(5.0, 16.0, distance(vWP, uEye));
       vec3 g = vOP * vec3(${grain.map((n) => n.toFixed(1)).join(', ')});
       float a = vnoise(g.xy + g.z) * 0.5 + vnoise(g.zy * 1.1 + g.x + 9.0) * 0.5, c = vnoise(vOP.xy * vec2(9.0, 15.0) + vOP.z * 11.0);
-      diffuseColor.rgb *= 1.0 + (a - 0.5) * ${k.toFixed(2)} * near + (c - 0.5) * ${crease.toFixed(2)}; }
-      ${frost ? `if (uFrostK > 0.01) {
-        // #142: hoarfrost from your own breath and the bitter air, on the upward faces (hood, shoulders) in specks.
-        float up = smoothstep(${frost.up.toFixed(2)}, 0.95, normalize(vWN).y), sp = smoothstep(0.3, 0.7, vnoise(vOP.xy * 70.0 + vOP.z * 45.0));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.95), uFrostK * ${frost.k.toFixed(2)} * up * (0.35 + 0.65 * sp));
-      }` : ''}`,
+      diffuseColor.rgb *= 1.0 + (a - 0.5) * ${k.toFixed(2)} * near + (c - 0.5) * ${crease.toFixed(2)}; }`,
   });
 }
 

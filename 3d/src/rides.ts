@@ -88,7 +88,6 @@ export class RideShow {
   constructor(private floor: (x: number, y: number) => number) {}
 
   start(kind: Ride, floats = false) { this.stop(); this.c = craft(kind, floats); this.group.add(this.c.root); }
-  get running() { return !!this.c; }
   pose(p: RidePose | null, dt: number, bank = 0, high?: number) {
     const c = this.c;
     if (!c) return;

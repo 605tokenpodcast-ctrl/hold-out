@@ -278,7 +278,7 @@ export class Creature {
     this.turn += (clamp(dt > 0 ? round / dt : 0, -4, 4) - this.turn) * Math.min(1, dt * 6);
     this.fur();
     if (bird) { this.perched(went, n); return; }
-    const v = Math.abs(this.speed), G = GAIT[this.kind]!, H = this.legs[0].p[0][0], F = feed(this.kind), P = B.pelvis.rotation, flying = clamp((v - G.trot) / G.trot);
+    const v = Math.abs(this.speed), G = GAIT[this.kind]!, F = feed(this.kind), P = B.pelvis.rotation, flying = clamp((v - G.trot) / G.trot);
     this.puff += ((v > G.trot ? 1 : 0) - this.puff) * Math.min(1, dt * (v > G.trot ? 0.5 : 0.09)); this.alarm += (Math.max(flying, n.nod > 0.08 && n.down < 0.3 ? 0.35 : 0) - this.alarm) * Math.min(1, dt * 5);
     const beat = this.step(dt, dx, dz, round, v, n.down);
     const breath = Math.sin(this.t * (1.7 + 6 * this.puff)) * (0.012 + 0.016 * this.puff), swing = P.y + B.spine.rotation.y + B.chest.rotation.y, lean = P.z + B.spine.rotation.z + B.chest.rotation.z, down = n.down, up = 1 - down;

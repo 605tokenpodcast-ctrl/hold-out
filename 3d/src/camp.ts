@@ -135,7 +135,7 @@ export const placeScan = (b: Build, m: THREE.Material, name: Scan, at: V, turn: 
 export const stone = (b: Build, m: THREE.Material, i: number, at: V, size: V, color: string, turn: V) => { const n = ROCK_HIGH.length, k = ((i % n) + n) % n; return b.add(m, rock(k), color, trs(at, turn, [size[0], size[1] / ROCK_HIGH[k], size[2]])); };
 /** Wood that's stood in the weather loses its red. */
 const GREYED = 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))) * vec3(1.05, 1.0, 0.93), 0.35);';
-const WOOD = '#a89f93', PALE = '#c9a77a', SNOW = '#d7e2f0', DARK = '#0b0a09';
+const WOOD = '#a89f93', SNOW = '#d7e2f0', DARK = '#0b0a09';
 
 interface Fire { st: Structure; at: THREE.Vector3; flames: Flame[]; smoke: number; spark: number; high: number }
 /** Stands `name` in the camp. `look` says all that its shapes come from: `make` is called again only once that's different. */
@@ -741,7 +741,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     return;
   }
   if (type === 'aframe') {
-    const top = 2.35, slope = Math.atan2(w, top);
+    const top = 2.35;
     for (const z of [z0, zm, z1]) for (const s of [-1, 1]) b.log(M.bark, [s * w, -0.4, z], [-s * 0.14, top + 0.25, z], 0.07, WOOD, 0.05, 8);
     b.log(M.bark, [0, top, z0 + 0.4], [0, top - 0.02, z1 - 0.25], 0.075, WOOD, 0.065, 8);
     const rows = done ? 7 : 2 + stage * 2;
