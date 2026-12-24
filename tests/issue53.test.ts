@@ -10,7 +10,16 @@ import { bodyMix, LIMP_SOFT } from '../src/ui/sound-mix';
 const fresh = (): Survivor => ({ core: 98.6, stomach: 800, weight: 180, startWeight: 180, hydration: 90, morale: 70, fatigue: 20, wetness: 0, cut: -1, sprainMin: 0, illnessMin: 0, hypoMin: 0, dehydMin: 0, warned: {} });
 const at = (x: Partial<Survivor>) => ({ ...fresh(), ...x });
 
+const world = Object.values(import.meta.glob('../src/game/WorldScene.ts', { query: '?raw', import: 'default', eager: true }))[0] as string;
+
 describe('#53 a body you can read', () => {
+  it('a drop off a soaked parka falls every frame: at work, in a menu and once you are dry, none hangs in the air', () => {
+    const falls = world.indexOf('this.dripsFall(this.time.now)'), stops = world.indexOf('if (g.s.exit || this.busy || this.ui.paused()) {');
+    expect(falls).toBeGreaterThan(0);
+    expect(falls).toBeLessThan(stops);
+    expect(world).toMatch(/if \(v\.wetness > 40\) this\.drip\(now\)/); // only new drops need a soaked parka
+  });
+
   it('a fresh survivor is the plain figure (same textures as before)', () => {
     expect(bodyKey(bodyLook(fresh(), 0))).toBe(PLAIN);
     expect(survKey('down', 2, PLAIN)).toBe('surv_down2');

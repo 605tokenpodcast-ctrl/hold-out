@@ -1175,6 +1175,7 @@ export class WorldScene extends Phaser.Scene {
     this.visitWatch(vdt);
     this.radioPose(g.s.exit || this.busy || this.ui.paused() ? null : this.walking);
     this.conditionLook();
+    this.dripsFall(this.time.now);
     if (g.s.exit || this.busy || this.ui.paused()) { this.walkDir.x = 0; this.walkDir.y = 0; this.syncGhost(); return; }
 
     const v = g.s.survivor, motion = bodyMotion(v, g.s.frostbite);
@@ -1392,12 +1393,16 @@ export class WorldScene extends Phaser.Scene {
     for (const img of this.soft) this.restyle(img);
   }
 
-  /** #53: a soaked parka drips. */
-  private drip(now: number) {
+  /** The drops on their way down. Every frame, so none is left hanging when you start work, open a menu or dry off. */
+  private dripsFall(now: number) {
     for (const d of this.drips) {
+      if (!d.img.visible) continue;
       const k = (now - d.t) / 450;
       if (k >= 1) d.img.setVisible(false); else d.img.setPosition(d.img.x, d.img.getData('y0') + lift(k * 3)).setAlpha(0.8 * (1 - k));
     }
+  }
+  /** #53: a soaked parka drips. */
+  private drip(now: number) {
     if (now < this.nextDrip) return;
     this.nextDrip = now + 500 + Math.random() * 1100;
     let d = this.drips.find((x) => !x.img.visible);
