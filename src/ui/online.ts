@@ -181,14 +181,16 @@ export class ChallengeSession {
     return null;
   }
 
+  /** This player's line on the board, from the run itself: it is ahead of the server. Only a win comes from there. */
   myRow(): PlayerRow {
     const g = this.game, s = g.s;
+    const won = this.players.some((p) => p.userId === this.me.userId && p.status === 'won');
     return {
       ...this.me,
-      status: s.exit ? s.exit.kind : 'in',
+      status: won ? 'won' : s.exit ? s.exit.kind : 'in',
       exitReason: s.exit?.reason ?? null,
       survivedMin: g.survivedMinutes(),
-      weightLost: s.survivor.startWeight - s.survivor.weight,
+      weightLost: Math.round((s.survivor.startWeight - s.survivor.weight) * 10) / 10, // as the server keeps it, so ties read the same
       fish: s.stats.fishCaught,
       updatedAt: Date.now(),
       uploading: !!s.exit && !this.landed,

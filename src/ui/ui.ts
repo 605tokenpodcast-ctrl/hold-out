@@ -1248,13 +1248,16 @@ export class Ui {
       const place = all.findIndex((x) => x.userId === ss.me.userId) + 1;
       return { challenge: ss.info.name, place: place || undefined, of: all.length, won: s.exit?.kind === 'won' || all[place - 1]?.status === 'won' };
     };
-    drawEndCard(card, g, extras());
+    // Drawn again when the standings say something new: who won, or your place (not known yet when a result is opened again).
+    let drawn = '';
+    const paintCard = () => { const x = extras(), k = JSON.stringify(x); if (k !== drawn) { drawn = k; drawEndCard(card, g, x); } };
+    paintCard();
     $('#share', end).addEventListener('click', async () => {
-      drawEndCard(card, g, extras());
+      paintCard();
       const r = await shareCard(card, `hold-out-${s.name.replace(/\W+/g, '-').toLowerCase()}-${(g.survivedMinutes() / 1440).toFixed(1)}-days`);
       $('#sharemsg', end).textContent = r === 'downloaded' ? 'Saved the image to your downloads.' : r === 'shared' ? 'Shared.' : 'An image of your run to send to friends.';
     });
-    if (ss) ss.onChange = () => { const b = document.getElementById('end-board'); if (b) b.innerHTML = boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId, ss.backend, ss.days); };
+    if (ss) ss.onChange = () => { const b = document.getElementById('end-board'); if (b) b.innerHTML = boardHtml(ss.info, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), ss.events.slice(0, 8), ss.me.userId, ss.backend, ss.days); paintCard(); };
     sound.update(g, false);
     $('#again', end).addEventListener('click', () => {
       sound.silence();

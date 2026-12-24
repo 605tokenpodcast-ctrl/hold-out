@@ -110,6 +110,29 @@ describe('the end of a run', () => {
     expect((await b.events(c.code)).filter((e) => e.kind === 'exit').length).toBe(1);
   });
 
+  it('shows a pulled player who won as the winner on their own board', async () => {
+    const { b, c, g, open } = await setup();
+    const db = JSON.parse(localStorage.getItem('holdout.localdb')!);
+    db.players[c.code].push({ ...db.players[c.code][0], userId: 'bob', name: 'Bob', slot: 1, survivedMin: 10 });
+    localStorage.setItem('holdout.localdb', JSON.stringify(db));
+    const ss = open();
+    g.realTick(3000, false);
+    g.leave('medical', 'Medical pull: a test.');
+    ss.onExit();
+    await settle();
+    const db2 = JSON.parse(localStorage.getItem('holdout.localdb')!);
+    db2.players[c.code][1].status = 'medical'; // Bob is out too, with less: Ann has won
+    localStorage.setItem('holdout.localdb', JSON.stringify(db2));
+    await ss.refresh();
+    await settle();
+    expect((await b.players(c.code)).find((p) => p.name === 'Ann')!.status).toBe('won');
+    expect(ss.myRow().status).toBe('won');
+    const html = boardHtml(c, ss.players.map((x) => (x.userId === ss.me.userId ? ss.myRow() : x)), [], ss.me.userId);
+    expect(html).toContain('Winner');
+    expect(html).not.toContain('the next time anyone opens');
+    ss.close();
+  });
+
   it('waits for the log to land before checking the run on the end screen', async () => {
     const { b, c, g, open } = await setup();
     const ss = open();
