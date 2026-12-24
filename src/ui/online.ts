@@ -84,7 +84,7 @@ export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: Eve
   const live = now < info.endsAt && !winner;
   const rows = rank(players).map((p, i) => `
     <tr class="${p.userId === meId ? 'me' : ''} st-${p.status}">
-      <td>${i + 1}</td><td>${esc(p.name)}${backend ? badge(checkRun(backend, info, p, () => window.dispatchEvent(new Event(VERIFIED_EVENT)))) : ''}</td>
+      <td>${i + 1}</td><td>${esc(p.name)}${backend && !p.uploading ? badge(checkRun(backend, info, p, () => window.dispatchEvent(new Event(VERIFIED_EVENT)))) : ''}</td>
       <td>${(p.survivedMin / 1440).toFixed(1)} days</td>
       <td>${p.status === 'won' ? 'Winner' : p.status === 'in' && isOut(p, now, info.startsAt) ? 'Gone quiet' : STATUS[p.status] ?? p.status}</td>
       <td>${p.status === 'in' && live ? '—' : `${p.weightLost.toFixed(1)} lb`}</td><td>${p.fish}</td>
@@ -120,9 +120,14 @@ export class ChallengeSession {
   private waiting: Promise<boolean> | null = null;
   /** How the run stood when all of it (log, result, save) was last on the server. */
   private sent = '';
+  /** The end of the run and the whole of its log are on the server. */
+  private landed = false;
+  /** The others have been told how the run ended. */
+  private told: boolean;
 
   constructor(public backend: Backend, public info: ChallengeInfo, public me: PlayerRow, public game: Game) {
     this.playerName = me.name;
+    this.told = !!game.s.exit && me.status !== 'in'; // only looking at the result again
     this.lastMilestone = Math.floor(dayOf(game.s.minute) / 5) * 5;
     game.onPublic = (text) => void this.post('brag', `${text}.`);
     this.lastSaveDay = -1; // the first report sends the log too, so a copy that is out of date shows up straight away (#26)
@@ -140,6 +145,8 @@ export class ChallengeSession {
       [this.players, this.events, this.days] = await Promise.all([this.backend.players(this.info.code), this.backend.events(this.info.code), this.game.s.exit ? this.backend.dayNotes(this.info.code).catch(() => []) : Promise.resolve([])]);
       this.checkWin();
       this.onChange?.();
+      // The end of the run may not have got through when it came. The server is answering, so try again.
+      if (this.game.s.exit && !this.landed) void this.report(true);
     } catch { /* offline: try again later */ }
   }
 
@@ -184,6 +191,7 @@ export class ChallengeSession {
       weightLost: s.survivor.startWeight - s.survivor.weight,
       fish: s.stats.fishCaught,
       updatedAt: Date.now(),
+      uploading: !!s.exit && !this.landed,
     };
   }
 
@@ -239,6 +247,11 @@ export class ChallengeSession {
       await this.backend.report(this.info.code, { status: r.status, exitReason: r.exitReason, survivedMin: r.survivedMin, weightLost: r.weightLost, fish: r.fish });
       reported = true;
     } catch { this.lastSent = ''; /* will retry */ }
+    const exit = snap?.state.exit;
+    if (exit && reported) {
+      if (!this.told) { this.told = true; this.tell(exit); }
+      if (logged) { this.landed = true; this.onChange?.(); }
+    }
     if (snap) {
       this.lastSaveDay = day;
       if (!logged) { this.lastSaveDay = -1; if (snap.chunk) snap.state.inputsSent = -1; } // the server copy has no usable log
@@ -281,13 +294,13 @@ export class ChallengeSession {
     this.game.s.inputsSent = snap.n;
   }
 
-  onExit() {
-    const s = this.game.s;
-    if (!s.exit || this.refused) return;
+  onExit() { if (this.game.s.exit) void this.report(true); }
+
+  /** The line everyone sees when the run is over. */
+  private tell(exit: NonNullable<GameState['exit']>) {
     const d = (this.game.survivedMinutes() / 1440).toFixed(1);
-    const what = s.exit.kind === 'medical' ? 'was medically pulled' : s.exit.kind === 'evac' ? 'was evacuated' : 'won the challenge';
-    void this.post(s.exit.kind === 'won' ? 'info' : 'exit', `${what} after ${d} days.${s.exit.kind === 'medical' || s.exit.kind === 'evac' ? ` ${s.exit.reason.replace(/^Medical pull: /, 'Reason: ')}` : ''}`);
-    void this.report(true);
+    const what = exit.kind === 'medical' ? 'was medically pulled' : exit.kind === 'evac' ? 'was evacuated' : 'won the challenge';
+    void this.post(exit.kind === 'won' ? 'info' : 'exit', `${what} after ${d} days.${exit.kind === 'medical' || exit.kind === 'evac' ? ` ${exit.reason.replace(/^Medical pull: /, 'Reason: ')}` : ''}`);
   }
 
   checkWin() {

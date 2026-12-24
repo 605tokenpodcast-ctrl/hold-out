@@ -54,6 +54,8 @@ export interface PlayerRow {
   weightLost: number;
   fish: number;
   updatedAt: number;
+  /** This player's own finished run, while its log is still on the way up: there's nothing to check it against yet. */
+  uploading?: boolean;
 }
 
 export type EventKind = 'info' | 'join' | 'exit' | 'brag' | 'milestone' | 'day';

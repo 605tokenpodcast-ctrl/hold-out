@@ -5,7 +5,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Game } from '../src/sim/game';
 import { newGame } from '../src/sim/state';
 import { LocalBackend } from '../src/net/local';
-import { ChallengeSession } from '../src/ui/online';
+import { ChallengeSession, boardHtml } from '../src/ui/online';
 import type { PlayerRow } from '../src/net/backend';
 import { STRATEGY_KITS } from './bot';
 
@@ -53,6 +53,81 @@ async function setup() {
   const row = async () => (await b.players(c.code))[0];
   return { b, c, me, g, open, row };
 }
+const settle = () => sleep(60);
+
+describe('the end of a run', () => {
+  it('goes up once the network is back, while the end screen is still open', async () => {
+    const { b, c, me, g, open, row } = await setup();
+    const ss = open();
+    g.realTick(300, false);
+    await ss.report(true);
+    g.realTick(300, true);
+    b.down = true;
+    g.leave('medical', 'Medical pull: a test.');
+    ss.onExit();
+    await settle();
+    b.down = false;
+    expect((await row()).status).toBe('in');
+    await ss.refresh(); // the 30-second poll
+    await settle();
+    expect(await row()).toMatchObject({ status: 'medical', survivedMin: g.survivedMinutes() });
+    expect((await b.runLog(c.code, me.userId))!.inputs).toEqual(g.s.inputs);
+    ss.close();
+  });
+
+  it('sends the rest of the log again if only the result got through, or everyone would see a run that does not check out', async () => {
+    const { b, c, me, g, open, row } = await setup();
+    const ss = open();
+    g.realTick(300, false);
+    await ss.report(true);
+    g.realTick(300, true);
+    b.failing.add('sendInputs');
+    g.leave('medical', 'Medical pull: a test.');
+    ss.onExit();
+    await settle();
+    expect((await row()).status).toBe('medical');
+    b.failing.clear();
+    await ss.refresh();
+    await settle();
+    expect((await b.runLog(c.code, me.userId))!.inputs).toEqual(g.s.inputs);
+    // And that's that: with everything up, nothing more is sent.
+    b.log.length = 0;
+    await ss.refresh(); await ss.refresh(); await settle();
+    expect(b.log.filter((x) => x !== 'players')).toEqual([]);
+    ss.close();
+  });
+
+  it('is told to the others once, however often the result is opened again', async () => {
+    const { b, c, g, open, row } = await setup();
+    const ss = open();
+    await sleep(5);
+    g.realTick(300, false);
+    g.leave('medical', 'Medical pull: a test.');
+    ss.onExit();
+    await settle();
+    ss.close();
+    for (let i = 0; i < 2; i++) { const again = open(await row()); again.onExit(); await settle(); again.close(); }
+    expect((await b.events(c.code)).filter((e) => e.kind === 'exit').length).toBe(1);
+  });
+
+  it('waits for the log to land before checking the run on the end screen', async () => {
+    const { b, c, g, open } = await setup();
+    const ss = open();
+    g.realTick(300, false);
+    await ss.report(true);
+    g.realTick(300, true);
+    b.trips = [40];
+    g.leave('medical', 'Medical pull: a test.');
+    ss.onExit();
+    const board = () => boardHtml(c, [ss.myRow()], [], ss.me.userId, b);
+    const seen = [board()];
+    for (let i = 0; i < 12; i++) { await sleep(20); seen.push(board()); }
+    expect(seen.filter((h) => h.includes('vbadge bad'))).toEqual([]);
+    expect(seen.at(-1)).toContain('vbadge ok');
+    ss.close();
+  });
+});
+
 describe('uploads', () => {
   it('never overtake each other: a slow one followed by the one sent as the page is hidden', async () => {
     const { b, c, me, g, open } = await setup();
