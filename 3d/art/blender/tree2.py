@@ -1,4 +1,4 @@
-from where import WORK
+from where import WORK, ART
 from common import *
 A = np.array; r = np.random.default_rng(11); H = 9.0
 def unit(v): return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
@@ -62,7 +62,7 @@ for k in range(15):
 sv, sf = np.concatenate(sv), np.concatenate(sf)
 if __name__ == '__main__':
     fresh(); T = f'{WORK}/tex/'
-    leaf = surface('needles', pic('bough_col', T + 'bough_col2.png'), pic('bough_nor', T + 'bough_nor.png', True), 0.75, alpha=True); bark = surface('bark', pic('bark', T + 'bark_Diffuse.jpg'), pic('bark_nor', T + 'bark_nor_gl.jpg', True), 0.95, strength=1.3)
+    leaf = surface('needles', pic('needles', f'{ART}/needles.webp'), pic('needles_n', f'{ART}/needles_n.webp', True), 0.75, alpha=True); bark = surface('bark', pic('bark', T + 'bark_Diffuse.jpg'), pic('bark_nor', T + 'bark_nor_gl.jpg', True), 0.95, strength=1.3)
     tint = tc * [0.8, 0.86, 0.92]
     def used(F_, *per): u, k = np.unique(F_, return_inverse=True); return [k.reshape(np.shape(F_))] + [q[u] for q in per]
     lf, lv, lu, lc, ln = used(LOW, V, UV, C, N); sf2, sv2, su2, sc2, sn2 = used(SHADE, V, UV, C, N); kf, kv, ku, kc = used(tl, tv, tu, tint)

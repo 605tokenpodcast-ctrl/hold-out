@@ -13,7 +13,8 @@ required. Taken December 2026 at 1k size (the grass, ferns, moss, boot prints an
 | `bark.webp` spruce trunks | [pine_bark](https://polyhaven.com/a/pine_bark), with lichen of our own | `bake.py` |
 | `timber.webp` everything built of wood: bark, peeled wood, sawn ends | [pine_bark](https://polyhaven.com/a/pine_bark), [rough_wood](https://polyhaven.com/a/rough_wood) (the rings are its grain, bent round) | `bake.py` |
 | `birch.webp` birch bark, its marks laid out in code | [japanese_sycamore](https://polyhaven.com/a/japanese_sycamore) for the pale skin, [pine_bark](https://polyhaven.com/a/pine_bark) for the scars | `bake.py` |
-| `bough.webp` spruce boughs | [fir_sapling_medium](https://polyhaven.com/a/fir_sapling_medium) | `sprays.js`, then `bake.py` |
+| `needles.webp`, `needles_n.webp` spruce boughs, and `needles_s.webp` the snow on them | twigs of [fir_tree_01](https://polyhaven.com/a/fir_tree_01), laid along branches of our own | `boughs.py` |
+| `bough.webp` the same for a run that starts before those are in | [fir_sapling_medium](https://polyhaven.com/a/fir_sapling_medium) | `sprays.js`, then `bake.py` |
 | `leaves.webp` birch and bush leaves | [shrub_03](https://polyhaven.com/a/shrub_03) | `bake.py` |
 | `litter.webp` forest floor | [forest_leaves_04](https://polyhaven.com/a/forest_leaves_04), [forrest_ground_03](https://polyhaven.com/a/forrest_ground_03) for its needles; the cones, twigs and loose leaves on top are our own | `ground.py` |
 | `moss.webp` | sprigs of [moss_01](https://polyhaven.com/a/moss_01), laid by the thousand | `ground.py` |
@@ -81,7 +82,7 @@ Hipparcos catalogue's naked-eye stars, cut down by `sky.py` from `stars.6.json` 
 > WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 > OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-The survivor, moose, bear, deer, wolf, spruce and camp things (`survivor.bin`, `moose.bin`, `bear.bin`, `deer.bin`, `wolf.bin`, `spruce.bin`, `camp.bin` and their pictures) are our own, built in Blender by
+The survivor, moose, bear, deer, wolf, spruce and camp things (`survivor.bin`, `moose.bin`, `bear.bin`, `deer.bin`, `wolf.bin`, `spruce.bin`, `camp.bin` and their pictures, but for what's named above) are our own, built in Blender by
 `blender/`. The people (`figure.bin`) and the animals (`beasts.bin`) are our own too, sculpted in code by `figure.py` and `beasts.py`.
 
 ## The recordings

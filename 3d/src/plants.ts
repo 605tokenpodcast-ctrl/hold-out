@@ -196,10 +196,12 @@ export class Plants {
 
   /** The spruce built in Blender: needles rendered from modelled boughs, with their own relief (the further ones do without it). */
   private addNeedles() {
+    // Needles shade each other: what lies deep in a bough gets little of the sun, and next to none comes through.
+    const light = 'max(ndl, 0.0) * clamp(0.25 + 5.0 * dot(material.diffuseColor, vec3(0.333)), 0.25, 1.0)', through = 0.2;
     const snow = { uniforms: { uLoad: { value: picture('needles_s') } }, pars: 'uniform sampler2D uLoad;', color: `diffuseColor.rgb *= vec3(1.95, 1.82, 1.46);\n${NEEDLE_SNOW}` };
     for (const [name, bumps] of [['needles', relief('needles_n')], ['sprigs', {}]] as const)
-      this.mats[name] = lam({ map: picture('needles'), ...bumps, ...card, alphaTest: 0.4 }, { key: name, wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, ...snow });
-    this.mats.young = lam({ map: picture('needles'), ...card, alphaTest: 0.4 }, { key: 'young', sway: 0.012, cut: true, soft: true, through: 0.5, fade: [21, 29], near: [1.5, 3.2], ...snow });
+      this.mats[name] = lam({ map: picture('needles'), ...bumps, ...card, alphaTest: 0.4 }, { key: name, wide: true, sway: 0.0026, cut: true, soft: true, through, light, ...snow });
+    this.mats.young = lam({ map: picture('needles'), ...card, alphaTest: 0.4 }, { key: 'young', sway: 0.012, cut: true, soft: true, through, light, fade: [21, 29], near: [1.5, 3.2], ...snow });
   }
   /** A run on a slow connection starts with the spruce made in code. Once the Blender one is in, it takes its place (#184): the far cards stay, and their picture is taken again. */
   private lateSpruce() {
@@ -864,11 +866,11 @@ const BOUGH_SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
 }`;
 /** The same for the Blender boughs, on whose every twig snow was laid (`uLoad`: how light it is, and how deep): it builds up from the thickest places out, the more the more level a bough is, on the side that's up, and hangs over the needles' edges a little. */
 const NEEDLE_SNOW = `if (uSheen > 0.5) {
-  // Close by, its picture is too coarse for single needles: split each tuft along the two ways they grow, and ragged at the edge.
-  float d = distance(vWP, uEye);
-  if (d < 9.0) {
-    vec2 q = vMapUv * mat2(0.7071, -0.7071, 0.7071, 0.7071); float side = step(0.5, vnoise(vMapUv * 60.0)), s = vnoise(mix(q, q.yx, side) * vec2(620.0, 90.0)), near = 1.0 - smoothstep(0.9, 1.9, 620.0 * length(fwidth(q))); // gone before it's finer than a pixel, or it would shimmer
-    diffuseColor.a -= near * 0.75 * smoothstep(0.52, 0.30, s) * smoothstep(1.02, 0.55, diffuseColor.a); diffuseColor.rgb *= 1.0 + near * (s - 0.5) * 1.1;
+  // Right in front of you the picture is too coarse for single needles: split its tufts along the two ways they grow, and ragged at the edge.
+  vec2 q = vMapUv * mat2(0.7071, -0.7071, 0.7071, 0.7071); float near = 1.0 - smoothstep(0.35, 0.8, 620.0 * length(fwidth(q)));
+  if (near > 0.0) {
+    float side = step(0.5, vnoise(vMapUv * 60.0)), s = vnoise(mix(q, q.yx, side) * vec2(620.0, 90.0));
+    diffuseColor.a -= near * 0.6 * smoothstep(0.52, 0.30, s) * smoothstep(1.02, 0.55, diffuseColor.a); diffuseColor.rgb *= 1.0 + near * (s - 0.5) * 0.8;
   }
 }
 if (uSnow > 0.25 || uRime > 0.0) {

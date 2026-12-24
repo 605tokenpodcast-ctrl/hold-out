@@ -1,7 +1,7 @@
 """The plants that stand on flora.py's pictures, in game space: a birch (trunk, limbs and the places for its sprays of leaf), a young
 spruce on the spruce's own needles, bracken, grass, sedge, bush, bulrushes, lingonberry and fireweed. Things that change with the season
 (the birch's and the bush's sprays) are laid on one square, 0 to 1 (the birch's on two, side by side), for the game to move to the ones it wants; the rest know theirs."""
-from where import WORK
+from where import WORK, ART
 from common import *
 A = np.array; UP = A([0, 1.0, 0])
 def unit(v): return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
@@ -101,5 +101,5 @@ def mat_(name, i, leaf, high, n, crop, spread, lean):
     for k in range(n): a = k * 2.4; q = spread * np.sqrt((k + 0.4) / n); d = UP + A([np.sin(a), 0, np.cos(a)]) * lean * r.uniform(0.6, 1.2); c.card(A([np.sin(a), 0, np.cos(a)]) * q - UP * 0.02, d, [np.cos(a + r.normal(0, 0.5)), 0, -np.sin(a)], high * r.uniform(0.8, 1.15), cell(i), x=(0.02, 0.98), top=crop, bend=0.2, nl=1, tone=r.uniform(0.85, 1.1), foot=0.55)
     return c.meshes(name, leaf)
 if __name__ == '__main__':
-    fresh(); T = f'{WORK}/tex/'; leaf = surface('flora', pic('flora_col', T + 'flora_col.png'), pic('flora_nor', T + 'flora_nor.png', True), 0.8, alpha=True); needle = surface('needles', pic('bough_col', T + 'bough_col2.png'), None, 0.75, alpha=True); bark = surface('birch', None); red = surface('red', None, rough=0.3)
+    fresh(); T = f'{WORK}/tex/'; leaf = surface('flora', pic('flora_col', T + 'flora_col.png'), pic('flora_nor', T + 'flora_nor.png', True), 0.8, alpha=True); needle = surface('needles', pic('needles', f'{ART}/needles.webp'), None, 0.75, alpha=True); bark = surface('birch', None); red = surface('red', None, rough=0.3)
     save('flora', [*birch(bark, leaf), *sapling(needle), *bracken(leaf), *tuft('grass', 6, (6, 7), leaf, 0.66, 0.84, 4), *tuft('sedge', 7, (7, 7, 6), leaf, 0.74, 0.9, 4), *bush(leaf, red), *reeds(leaf), *mat_('lingon', 12, leaf, 0.5, 6, 0.46, 0.3, 0.5), *mat_('fireweed', 13, leaf, 1.05, 3, 1.0, 0.16, 0.12), *mat_('fringe', 14, leaf, 0.42, 7, 0.4, 0.34, 1.1)])

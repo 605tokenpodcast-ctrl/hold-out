@@ -5,9 +5,7 @@ game's own files; run it from anywhere.
 
 | Step | What it does |
 | --- | --- |
-| `tree.py` | models spruce boughs needle by needle and photographs them, colour and relief, for the boughs' cards |
-| `tree2.py` | the spruce: a trunk with roots and dead twigs, boughs of cards that sag, and its simpler versions |
-| `snowbough.py` | snow settled on those same boughs, twig by twig: how light it is and how deep, so it can build up in the game |
+| `tree2.py` | the spruce: a trunk with roots and dead twigs, boughs of cards that sag, and its simpler versions, on the boughs `../boughs.py` lays |
 | `withered.py` | dead bracken and tufts of dry grass, laid together from scans of real fronds, blades and seed heads: four of the squares of `flora.py`'s picture. No Blender needed |
 | `flora.py` | the birch's sprays in leaf, thin and bare, bushes, bulrushes, lingonberry, fireweed, moss and fallen leaves, modelled leaf by leaf and photographed for cards, sixteen to a picture with `withered.py`'s |
 | `flora2.py` | what stands on that picture: the birch's trunk, limbs and sprays, the undergrowth, and a young spruce on the spruce's needles |
@@ -17,7 +15,7 @@ game's own files; run it from anywhere.
 | `moose2.py` | the light moose: cut down, unwrapped, the sculpt baked on to it, hung on the game's joints, and its coat laid in locks |
 | `beast_forms.py` (the deer and the wolf in `deer_form.py`, `wolf_form.py`), `beast1.py`, `beast2.py` | the bear, the deer and the wolf the same way, one name at a time: `python beast1.py wolf; python beast2.py wolf`, then `pictures.py <tex> <glb> wolf` and `../models.mjs <glb> wolf` |
 | `camp_forms.py`, `camp1.py`, `camp2.py` | what lies about a camp: the fire's ring and coals, bedding (the blanket falls as real cloth), food hung up, a hide, laid stone and the snow shelter, all on one picture but the snow. The stone takes its look from a photo (`PHOTO`) |
-| `thatch.py` | spruce boughs laid on a roof like shingles, photographed as one skin that tiles (`thatch.webp`, `thatch_n.webp`) and a fringe for its edges (`eaves.webp`) |
+| `thatch.py` | spruce boughs, modelled needle by needle, laid on a roof like shingles and photographed as one skin that tiles (`thatch.webp`, `thatch_n.webp`) and a fringe for its edges (`eaves.webp`) |
 | `small_forms.py` | the fox, the hare and the otter, the same way as the bear |
 | `kill_forms.py` | what's left of a moose or a deer, cut into (`moosecut`, `deercut`) and nearly gone (`moosebare`, `deerbare`): the animal's own solid opened on the side that lies uppermost, with its ribs, spine and leg bones; same scripts, but baked already lying down, with no joints left in it |
 | `lay.py` | how a moose and a deer lie once they're down, every leg on the ground: worked out from their sculpts and kept in `../../src/art/lie.json`. Run it after `moose1.py` and `beast1.py deer`, and before the kills |
@@ -47,6 +45,8 @@ The axe, hatchet, knife, bow saw and rope lashing (`tools.bin`, `tools.webp`, `t
 `cabin-tools-game.zip` in the project's files holds them. `../models.mjs <folder with tools.glb> tools` packs them. `timber_n` is loaded the right way up like `timber`, so it doesn't go through `relief()`.
 
 The fire is not from Blender: `../fire/gas.py` works out the burning gas and `../fire/film.py` films it for `flame.webp`.
+
+Nor are the spruce's needles: `../boughs.py` lays four boughs from photographs of real twigs, and the snow on them, twig by twig: how light it is and how deep, so it can build up in the game.
 
 Nor is the ground: `../ground.py` lays the forest floor, the moss and the meadow from photographs and scans, `../prints.py` presses the prints in the snow, and `../sky.py snow` makes the snow's crust.
 
