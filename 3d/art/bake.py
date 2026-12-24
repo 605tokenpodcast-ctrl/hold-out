@@ -103,6 +103,21 @@ def granite(size=640):
     save('stone', np.dstack([np.clip(base, 0, 255), np.clip(145 + h * 42, 30, 255)]), 58, alpha_quality=40)
 
 
+def spruce_bark(w=448, h=576):
+    """Spruce bark: thin round scales, grey where the weather has had them and red-brown where one has dropped, with crusts of lichen. Height in alpha."""
+    rng = np.random.default_rng(31)
+    c = arr(Image.open(f'{SRC}/t/pine_bark/Diffuse.jpg').convert('RGB').resize((w, h), Image.LANCZOS)); d = arr(Image.open(f'{SRC}/t/pine_bark/Displacement.jpg').convert('L').resize((w, h), Image.LANCZOS))
+    d = d - ndimage.gaussian_filter(d, w / 14, mode='wrap'); d /= d.std(); red = np.clip((c[..., 0] - c.mean(2)) / 28 - 0.35, 0, 1)[..., None]
+    c = match(c, (121, 107, 94), keep=0.4, sat=0.35, contrast=1.25)
+    c = c * (1 - red * 0.55) + np.array((126, 88, 66), np.float32) * (c.mean(2, keepdims=True) / 105) * red * 0.55
+    fine, mid, big = smooth_noise(w, h, 90, 116, rng), smooth_noise(w, h, 26, 34, rng), smooth_noise(w, h, 3, 4, rng)
+    c *= (1 + 0.24 * np.clip(d, -2.4, 1.2) + 0.07 * fine)[..., None]
+    crust = np.clip((0.55 * mid + 0.5 * fine + 0.7 * big + 0.12 * d - 0.42) * 2.4, 0, 1)[..., None] * 0.62
+    c = c * (1 - crust) + np.array((143, 148, 128), np.float32) * (1 + 0.12 * d + 0.12 * fine)[..., None] * crust
+    c = c / c.mean((0, 1)) * np.array((121, 109, 97), np.float32)
+    save('bark', np.dstack([np.clip(c, 0, 255), np.clip(145 + 42 * d, 30, 255)]), 62, alpha_quality=40)
+
+
 def solid(name, path, mean, size, **kw):
     save(name, match(arr(Image.open(path).convert('RGB').resize(size, Image.LANCZOS)), mean, **kw))
 
@@ -277,7 +292,15 @@ def birch():
     # A grey-tan bruise round each scar.
     halo = np.clip(blur_wrap(np.dstack([dark * 255] * 3), 5) / 255 - dark[..., None], 0, 1)
     out *= 1 - halo * np.array((0.42, 0.5, 0.58), np.float32)
-    save('birch', arr(pic(out).resize((384, 768), Image.LANCZOS)), 78)
+    # The skin comes away in papery strips round the trunk: pink-tan where one has gone, a bright curled lip above and its shadow under it.
+    f = smooth_noise(W, H, 3, 20, rng) + 0.35 * smooth_noise(W, H, 9, 46, rng) + 0.10 * fine
+    gone = np.clip((f - 0.80) * 26, 0, 1); lip = np.clip(ndimage.gaussian_filter(gone, 2.0, mode='wrap') * 2, 0, 1) * (1 - gone); drop = gone * (1 - np.roll(gone, 5, 0))
+    streak = 1 + 0.06 * ndimage.gaussian_filter(rng.normal(size=(H, W)), (0.6, 7), mode='wrap') * 4
+    out = out * (1 - gone[..., None]) + (np.array((200, 172, 148), np.float32) * streak[..., None] * (0.72 + 0.28 * skin.mean(2, keepdims=True) / 204) * (1 - dark[..., None]) + pine * dark[..., None]) * gone[..., None]
+    out *= (1 + 0.10 * lip - 0.42 * drop)[..., None]
+    high = np.clip(0.62 + 0.05 * mid + 0.05 * fine + 0.16 * lip - 0.22 * gone - 0.34 * dark, 0.1, 1) * 255
+    small = lambda a: Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).resize((384, 768), Image.LANCZOS)
+    save('birch', np.dstack([arr(small(out)), arr(small(high))]), 74, alpha_quality=40)
 
 
 def timber():
@@ -316,7 +339,7 @@ JOBS = {
     'moss': lambda: floor('moss', (112, 114, 88), 110, gamma=0.72),
     'stone': granite,
     'gravel': lambda: cover('gravel', 'ganges_river_pebbles', (131, 125, 113), 85, keep=0.6, sat=0.8, contrast=0.85),
-    'bark': lambda: solid('bark', f'{SRC}/t/pine_bark/Diffuse.jpg', (121, 107, 94), (256, 512), keep=0.6, sat=0.45, contrast=1.3),
+    'bark': spruce_bark,
     'bough': bough, 'leaves': leaves, 'fern': fern, 'grass': grass, 'fabric': fabric, 'scans': scans, 'birch': birch, 'timber': timber,
 }
 if __name__ == '__main__':

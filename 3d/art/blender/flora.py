@@ -94,7 +94,7 @@ def bush(seed, share, k=2, berries=0):
         ps.append(p @ M.T + o); ds.append(d @ M.T)
     p, d = np.concatenate(ps), np.concatenate(ds); keep = np.abs(p[:, 0]) < 0.46; p, d = p[keep], d[keep]
     if share:
-        at, out, up, n = hang(r, p, d, k, share); t = np.clip(0.5 + 0.35 * np.sin(at[:, 0] * 9 + seed) + r.normal(0, 0.25, n), 0, 1)[:, None]; c = np.where(t < 0.45, rgb('#7c2f22'), np.where(t < 0.72, rgb('#96502a'), np.where(t < 0.9, rgb('#5c2526'), rgb('#a5803f')))); h.leaves(at, out, up, r.uniform(0.028, 0.046, n), 0.6, spread(r, c, 0.28), OVAL, curl=r.uniform(0, 0.3, n), fold=0.35)
+        at, out, up, n = hang(r, p, d, k, share); t = np.clip(0.5 + 0.35 * np.sin(at[:, 0] * 9 + seed) + r.normal(0, 0.25, n), 0, 1)[:, None]; c = np.where(t < 0.36, rgb('#74382a'), np.where(t < 0.62, rgb('#8c5a30'), np.where(t < 0.78, rgb('#54302a'), np.where(t < 0.92, rgb('#a3844a'), rgb('#69683a'))))); h.leaves(at, out, up, r.uniform(0.028, 0.046, n), 0.6, spread(r, c, 0.28), OVAL, curl=r.uniform(0, 0.3, n), fold=0.35)
     if berries: i = r.choice(len(p), berries); at = p[i] + A([0, -0.014, 0.02]); h.stems(p[i], at, 0.0006, 0.0006, rgb('#5a3a2a')); h.ball(at, r.uniform(0.0085, 0.0115, berries), spread(r, np.tile(rgb('#b5121b'), (berries, 1)), 0.25))
     return h
 def bulrush(seed):
