@@ -37,13 +37,13 @@ export class Room {
   private shell: THREE.Group;
   private stuff = new THREE.Group();
   private key = ''; private come = '';
-  private flames: Flame[] = [];
+  private flames: Flame[] = []; private film: THREE.Texture | null;
   private smoke: Puffs; private sparks: Puffs;
   private fireLight = new THREE.PointLight(0xff9440, 0, 9, 1.6);
   private lamp = new THREE.PointLight(0xdfe8ff, 0, 5, 1.6);
   private day = new THREE.DirectionalLight(0xdfe9f5, 0);
   private hemi = new THREE.HemisphereLight(0xc6d4e6, 0x54432f, 0.5);
-  private wallMat: THREE.Material; private packMat: THREE.Material; private floorMat: THREE.Material;
+  private wallMat: THREE.Material; private packMat: THREE.Material; private boughMat: THREE.Material; private floorMat: THREE.Material;
   private frost = { value: 0 }; private wet = { value: 0 };
   private puffT = 0;
   /** Something's boiling or cooking (#160), and how sooty the pot is by now. */
@@ -51,7 +51,8 @@ export class Room {
   private soot() { return this.g.s.kit.includes('pot') ? sootOf(this.use.count(this.g.s)) : 0; }
   readonly spin: { yaw: number; pitch: number; dist: number };
 
-  constructor(private g: Game, readonly st: Structure, private mats: CampMats, tex: Textures) {
+  constructor(private g: Game, readonly st: Structure, private mats: CampMats, private tex: Textures) {
+    this.film = tex.flame;
     this.kind = st.type as Kind; const P = this.plan = PLANS[this.kind];
     this.pos.z = P.d / 2 - 0.35;
     this.spin = { yaw: 0.45, pitch: 0.72, dist: this.kind === 'debris' ? 4.6 : 6.6 };
@@ -60,6 +61,8 @@ export class Room {
     const frosted = 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.86, 0.95), uFrost * smoothstep(0.42, 0.75, vnoise(vWP.xz * 5.0 + vWP.y * 6.0) * 0.6 + vnoise(vWP.zx * 19.0 + vWP.y * 17.0) * 0.5));';
     this.wallMat = patch(new THREE.MeshLambertMaterial({ map: tex.timber, normalMap: tex.timberN, vertexColors: true, side: THREE.FrontSide }), { ...rime, key: 'room-wall', color: frosted });
     this.packMat = duffMat(tex, 'room-pack', { ...rime, snow: false, color: frosted }); this.packMat.side = THREE.FrontSide;
+    // The boughs' undersides, dried brown by the fire.
+    this.boughMat = patch(new THREE.MeshLambertMaterial({ map: tex.thatch, normalMap: tex.thatchN, vertexColors: true, side: THREE.FrontSide }), { ...rime, key: 'room-bough', color: frosted });
     this.floorMat = duffMat(tex, 'room-floor', { ...rime, snow: false, color: 'diffuseColor.rgb *= 1.0 - 0.6 * uDamp * smoothstep(0.55, 0.75, vnoise(vWP.xz * 1.6 + 9.0));' });
     this.shell = this.build(); this.scene.add(this.shell, this.stuff);
     const fog = { near: 50, far: 60, color: new THREE.Color(0) };
@@ -75,19 +78,21 @@ export class Room {
     const b = new Build(), M = this.mats, { w, d, h } = this.plan, r = rand(this.st.id * 7 + 3);
     const W: Grain = { mat: this.wallMat, strip: TIMBER.wood, end: 1, ends: '#ffffff' }, K: Grain = { ...W, strip: TIMBER.bark, end: 0 }, tint = () => WEATHERED[Math.floor(r() * 5)];
     /** Packed duff over a four-cornered patch, lumpy by `lump` metres. */
-    const face = (pts: V[], col: string, lump = 0) => {
+    const face = (pts: V[], col: THREE.ColorRepresentation, lump = 0, mat = this.packMat) => {
       const [a, q, c, e] = pts.map((p) => new THREE.Vector3(...p)), g = new THREE.PlaneGeometry(1, 1, 18, 10), p = g.attributes.position, t = new THREE.Vector3(), s = new THREE.Vector3(), n = new THREE.Vector3().subVectors(q, a).cross(new THREE.Vector3().subVectors(e, a)).normalize();
       for (let i = 0; i < p.count; i++) { const x = p.getX(i) + 0.5, y = p.getY(i) + 0.5; t.lerpVectors(a, q, x); s.lerpVectors(e, c, x); t.lerp(s, y).addScaledVector(n, -lump * (0.5 + 0.5 * Math.sin(x * 19 + y * 7) * Math.cos(y * 13 + x * 5))); p.setXYZ(i, t.x, t.y, t.z); }
-      g.computeVertexNormals(); b.add(this.packMat, g, col);
+      g.computeVertexNormals();
+      if (mat !== this.packMat) { const uv = g.attributes.uv, wide = a.distanceTo(q), high = a.distanceTo(e); for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * wide / 1.5, uv.getY(i) * high / 1.5); }
+      b.add(mat, g, col);
     };
     if (this.kind === 'cabin') {
       const o = 0.12;
       // A floor of split logs, flat side up, with the dark showing between.
       b.add(this.floorMat, new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), '#2a2018', new THREE.Matrix4().makeTranslation(0, -0.03, 0));
-      for (let i = 0, n = 17; i < n; i++) { const pw = w / n; b.plank(W, [-w / 2 + (i + 0.5) * pw, -0.02, (r() - 0.5) * 0.02], [pw * (0.93 + r() * 0.05), d, 0.04], tint(), [Math.PI / 2 + (r() - 0.5) * 0.004, 0, 0]); }
+      for (let i = 0, n = 17; i < n; i++) { const pw = (w + 0.12) / n; b.plank(W, [-w / 2 - 0.06 + (i + 0.5) * pw, -0.02, -0.08 + (r() - 0.5) * 0.02], [pw * (0.93 + r() * 0.05), d + 0.16, 0.04], tint(), [Math.PI / 2 + (r() - 0.5) * 0.004, 0, 0]); }
       const course = (from: V, to: V) => { const t = 0.94 + r() * 0.12; b.log(W, from, to, 0.125 * t, tint(), 0.125 * (2 - t), 10); };
       for (let j = 0; j < 8; j++) course([-w / 2, 0.125 + j * 0.25, -d / 2 - o], [w / 2, 0.125 + j * 0.25, -d / 2 - o]);
-      face([[-w / 2, 0, -d / 2 - o], [w / 2, 0, -d / 2 - o], [w / 2, h, -d / 2 - o], [-w / 2, h, -d / 2 - o]], '#7d8048');
+      face([[-w / 2, 0, -d / 2 - o], [w / 2, 0, -d / 2 - o], [w / 2, h, -d / 2 - o], [-w / 2, h, -d / 2 - o]], '#5f5b38');
       const inward = (x: number, z: number, nx: number, nz: number, len: number) => {
         // Half-round courses: only the side toward the room, so the camera looks through from outside.
         const X = new THREE.Vector3(nx, 0, nz), Y = new THREE.Vector3(-nz, 0, nx), Z = new THREE.Vector3().crossVectors(X, Y);
@@ -95,31 +100,31 @@ export class Room {
           const g = new THREE.CylinderGeometry(0.125, 0.125, len, 7, 1, true, 0, Math.PI), uv = g.attributes.uv, v = r(); for (let i = 0; i < uv.count; i++) uv.setY(i, v + uv.getY(i) * len * 0.63);
           b.add(W, g, tint(), new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(x - nx * 0.06, 0.125 + j * 0.25, z - nz * 0.06));
         }
-        const m = new THREE.PlaneGeometry(len, h); b.add(this.packMat, m, '#7d8048', new THREE.Matrix4().makeBasis(Y.clone().negate(), new THREE.Vector3(0, 1, 0), X).setPosition(x - nx * 0.03, h / 2, z - nz * 0.03));
+        const m = new THREE.PlaneGeometry(len, h); b.add(this.packMat, m, '#5f5b38', new THREE.Matrix4().makeBasis(Y.clone().negate(), new THREE.Vector3(0, 1, 0), X).setPosition(x - nx * 0.03, h / 2, z - nz * 0.03));
       };
       inward(-w / 2, 0, 1, 0, d); inward(w / 2, 0, -1, 0, d);
       const dw = 0.5, side = (w - dw * 2) / 2;
       inward(-dw - side / 2, d / 2, 0, -1, side); inward(dw + side / 2, d / 2, 0, -1, side);
       for (const s of [-1, 1]) for (let i = 0; i < 5; i++) b.log(K, [s * w / 2, h + 0.05, -d / 2 + i * d / 4], [0, h + 1.0, -d / 2 + i * d / 4], 0.055, '#a08a72', 0.045, 7);
       for (let j = 0; j < 4; j++) { const t = 1 - (j + 0.4) / 4; course([-w / 2 * t, h + 0.125 + j * 0.25, -d / 2 - o], [w / 2 * t, h + 0.125 + j * 0.25, -d / 2 - o]); }
-      face([[-w / 2, h, -d / 2 - o], [w / 2, h, -d / 2 - o], [0.02, h + 1.05, -d / 2 - o], [-0.02, h + 1.05, -d / 2 - o]], '#7d8048');
+      face([[-w / 2, h, -d / 2 - o], [w / 2, h, -d / 2 - o], [0.02, h + 1.05, -d / 2 - o], [-0.02, h + 1.05, -d / 2 - o]], '#5f5b38');
       // The hearth: a stone bay and its chimney, laid in clay.
       const F = this.plan.fire;
-      if (M.gear) b.add(M.gear.cool, gear('hearth'), 0xffffff, trs([F[0], 0, F[2]]));
+      if (M.gear) b.add(M.gear.stone, gear('hearth'), 0xffffff, trs([F[0], 0, F[2]]));
       else b.box(this.packMat, [F[0], 1.05, F[2] - 0.62], [0.95, 2.1, 0.3], '#5f5243');
       if (!M.gear) for (let i = 0; i < 46; i++) { const y = (i % 12) * 0.17, k = Math.floor(i / 12), x = F[0] + [-0.55, 0.55, -0.25, 0.25][k], z = k > 1 ? F[2] - 0.52 : F[2] - 0.3; if (k < 2 && y > 1.0) continue; stone(b, M.rock, i, [x + (r() - 0.5) * 0.08, 0.08 + y, z], [0.46, 0.25, 0.44], ['#6a665f', '#7c766d', '#5a564f', '#77695a'][Math.floor(r() * 4)], [0, r() * 6, 0]); }
     } else {
       b.add(this.floorMat, new THREE.PlaneGeometry(w, d, 12, 12).rotateX(-Math.PI / 2), '#6b5640');
-      const top = h, frame = this.kind === 'aframe', back = frame ? top : 0.35, col = this.st.tarped ? '#4b86b4' : '#a5834f';
+      const tex = this.tex, top = h, frame = this.kind === 'aframe', back = frame ? top : 0.35, mat = tex.thatch ? this.boughMat : this.packMat, col = tex.thatch ? new THREE.Color(1.9, 1.25, 0.72) : '#a5834f';
       for (const s of [-1, 1]) {
         const lo: V[] = s < 0 ? [[-w / 2, 0, d / 2], [-w / 2, 0, -d / 2], [0, back, -d / 2], [0, top, d / 2]] : [[w / 2, 0, -d / 2], [w / 2, 0, d / 2], [0, top, d / 2], [0, back, -d / 2]];
-        face(lo, col, 0.06);
+        face(lo, col, 0.06, mat);
         for (let i = 0; i < 9; i++) { const t = i / 8, z = d / 2 - t * d, y = top + (back - top) * t; b.log(K, [s * w / 2 * 0.985, 0, z], [s * 0.02, y - 0.03, z + (r() - 0.5) * 0.08], 0.036, i % 3 ? '#a08a72' : '#b9a78f', 0.026, 6); }
         // Boughs poking through between the poles, tips down.
-        if (!this.st.tarped) for (let i = 0; i < (frame ? 46 : 22); i++) { const t = r(), u = 0.22 + r() * 0.7, y = (top + (back - top) * t) * u, x = s * w / 2 * (1 - u) * 1.0, c = 0.4 + r() * 0.35, brown = r() < 0.25; b.card(M.bough, [x, y, d / 2 - t * d], 0.42, 0.4, brown ? new THREE.Color(c * 1.4, c * 0.85, c * 0.45) : new THREE.Color(c, c, c * 0.85), [Math.PI - 0.12 - (frame ? 0.6 : 0.8), s * 1.57 + (r() - 0.5) * 0.7, 0]); }
+        if (!tex.thatch) for (let i = 0; i < (frame ? 46 : 22); i++) { const t = r(), u = 0.22 + r() * 0.7, y = (top + (back - top) * t) * u, x = s * w / 2 * (1 - u) * 1.0, c = 0.4 + r() * 0.35, brown = r() < 0.25; b.card(M.bough, [x, y, d / 2 - t * d], 0.42, 0.4, brown ? new THREE.Color(c * 1.4, c * 0.85, c * 0.45) : new THREE.Color(c, c, c * 0.85), [Math.PI - 0.12 - (frame ? 0.6 : 0.8), s * 1.57 + (r() - 0.5) * 0.7, 0]); }
       }
       b.log(K, [0, top - 0.02, d / 2], [0, back - 0.02, -d / 2], 0.05, '#a08a72', 0.045, 7);
-      if (frame) face([[-w / 2, 0, -d / 2], [w / 2, 0, -d / 2], [0.02, top, -d / 2], [-0.02, top, -d / 2]], '#8f7047', 0.05);
+      if (frame) face([[-w / 2, 0, -d / 2], [w / 2, 0, -d / 2], [0.02, top, -d / 2], [-0.02, top, -d / 2]], col, 0.05, mat);
     }
     // The corners keep some dark, and the smoke has browned the top.
     b.tone((x, y, z) => { const e = Math.min(w / 2 - Math.abs(x) + (this.kind === 'cabin' ? 0.1 : y * 0.5), d / 2 - Math.abs(z) + 0.1); return (0.55 + 0.45 * clamp(e / 0.35)) * (0.62 + 0.38 * clamp(1.6 - y * 0.55)); });
@@ -141,7 +146,7 @@ export class Room {
     const M = this.mats, P = this.plan, b = new Build(), r = rand(this.st.id + 11), [bx, , bz] = P.bed, G = M.gear?.cool;
     if (f) {
       const fb = new Build(); campfire(fb, M, f); const o = fb.group(); o.position.set(P.fire[0], 0.02, P.fire[2]); o.scale.setScalar(0.92); this.stuff.add(o);
-      if (f.fuel > 0) for (let i = 0; i < 3; i++) { const x = new Flame(i + 1); x.mesh.position.set(P.fire[0] + [0, 0.13, -0.12][i], 0.1, P.fire[2] + [0, 0.07, 0.05][i]); this.stuff.add(x.mesh); this.flames.push(x); }
+      if (f.fuel > 0) for (let i = 0; i < (this.film ? 2 : 3); i++) { const x = new Flame(i + 1, this.film); x.mesh.position.set(P.fire[0] + [0, 0.13, -0.12][i], this.film ? 0.02 : 0.1, P.fire[2] + [0, 0.07, 0.05][i]); this.stuff.add(x.mesh); this.flames.push(x); }
     }
     // The bed: boughs, then whatever you brought to put on them.
     const L = 1.9, along = this.kind === 'aframe' ? 1.57 : 0;
@@ -226,7 +231,7 @@ export class Room {
     this.air = roomAir(g.air, warm);
     const want = frostLevel(heat, g.air); this.frost.value += clamp(want - this.frost.value, -dt * 0.12, dt * 0.5); this.wet.value = this.kind === 'cabin' ? 0 : wetPatches(g.groundDamp(this.st)) / 3;
     const L = fireLook(f?.fuel ?? 0, f?.coals), burning = this.burning = !!f && f.fuel > 0;
-    if (burning) { const k = FIRE_SIZE[fireTier(f!.fuel)] * 0.8; this.flames[0]?.set(0.95 * k, 1.25 * k, 1); this.flames[1]?.set(0.65 * k, 0.9 * k, 0.9); this.flames[2]?.set(0.6 * k, 0.75 * k, 0.9); }
+    if (burning) { const k = FIRE_SIZE[fireTier(f!.fuel)] * 0.8; if (this.film) { this.flames[0]?.set(0.82 * k, 1.2 * k, 1); this.flames[1]?.set(0.62 * k, 0.85 * k, 0.85); } else { this.flames[0]?.set(0.95 * k, 1.25 * k, 1); this.flames[1]?.set(0.65 * k, 0.9 * k, 0.9); this.flames[2]?.set(0.6 * k, 0.75 * k, 0.9); } }
     const fl = 1 + (Math.sin(t / 90) * 0.05 + Math.sin(t / 37) * 0.03 + Math.random() * 0.03) * (1 + 2 * L.flicker);
     this.fireLight.color.set(burning ? 0xff9a48 : 0xff5a24); this.fireLight.intensity = (burning ? 17 * L.a : f && coalStep(f.coals) ? 2.2 * L.a : 0) * fl;
     this.fireLight.castShadow = burning;
@@ -248,6 +253,6 @@ export class Room {
   }
   setPx(px: number) { this.smoke.px.value = this.sparks.px.value = px; }
   dispose() {
-    for (const f of this.flames) f.dispose(); dispose(this.shell); dispose(this.stuff); this.smoke.dispose(); this.sparks.dispose(); this.wallMat.dispose(); this.packMat.dispose(); this.floorMat.dispose(); this.fireLight.dispose(); this.day.dispose();
+    for (const f of this.flames) f.dispose(); dispose(this.shell); dispose(this.stuff); this.smoke.dispose(); this.sparks.dispose(); this.wallMat.dispose(); this.packMat.dispose(); this.boughMat.dispose(); this.floorMat.dispose(); this.fireLight.dispose(); this.day.dispose();
   }
 }

@@ -63,30 +63,39 @@ export function lipOf(type: string): V[] {
 }
 
 export class CampMats {
-  readonly bark: Grain; readonly wood: Grain; readonly bough; readonly plain; readonly cloth; readonly tarp; readonly hide; readonly duff; readonly earth; readonly snow; readonly cut; readonly void; readonly ember; readonly char: Grain; readonly window; readonly rock; readonly scan; readonly indoors; readonly all: THREE.Material[];
+  readonly bark: Grain; readonly wood: Grain; readonly bough; readonly thatch; readonly eaves; readonly plain; readonly cloth; readonly tarp; readonly hide; readonly duff; readonly earth; readonly snow; readonly cut; readonly void; readonly ember; readonly char: Grain; readonly window; readonly rock; readonly scan; readonly indoors; readonly all: THREE.Material[];
   private made: ReturnType<typeof gearMats> | null = null;
   /** For the things built in Blender (gear.ts); null until they've come. */
-  get gear() { if (!this.made && gearReady()) { this.made = gearMats(); this.all.push(...Object.values(this.made)); } return this.made; }
+  get gear() { if (!this.made && gearReady()) { this.made = gearMats(this.pit); this.all.push(...Object.values(this.made)); } return this.made; }
   private edge: THREE.Material | null = null;
+  private pit: THREE.Texture;
   /** For the pole lashings and the tools about a shelter, the same way (#204). */
   get tool() { if (!this.edge && toolsReady()) { this.edge = toolMat('c-tools', true); this.all.push(this.edge); } return this.edge; }
   constructor(tex: Textures) {
+    this.pit = tex.stone;
     const lam = (o: THREE.MeshLambertMaterialParameters, key: string, snow = true, color?: string) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), { key, snow, cut: true, color });
     // Bark on and bark off are two strips of one picture, so all the wood in camp is one mesh. Snow only settles on what's nearly level.
     const timber = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.timber, normalMap: tex.timberN }), { key: 'c-timber', snow: true, lie: [0.62, 1], hold: 0.9, cut: true, shine: { wet: 0.6, grain: 0.009 } });
-    this.bark = { mat: timber, strip: TIMBER.bark, end: 0, ends: '#fff2dc' }; this.wood = { mat: timber, strip: TIMBER.wood, end: 1, ends: '#ffffff' };
+    this.bark = { mat: timber, strip: TIMBER.bark, end: 0, ends: '#a89880' }; this.wood = { mat: timber, strip: TIMBER.wood, end: 1, ends: '#ffffff' };
     // Burning wood: charred, with the fire showing in its cracks.
     const char = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.timber }), { key: 'c-char', cut: true, glow: '{ float k = vnoise(vWP.xz * 34.0 + vWP.y * 21.0) * vnoise(vWP.zx * 11.0 + vWP.y * 9.0 + uTime * 0.35); outgoingLight += vec3(2.6, 0.55, 0.06) * smoothstep(0.34, 0.62, k); }' });
     this.char = { mat: char, strip: TIMBER.wood, end: 1, ends: '#3a332e' };
     this.duff = duffMat(tex, 'c-duff'); this.earth = duffMat(tex, 'c-earth', { snow: false }); // earth: under a roof, where no snow falls
     this.void = new THREE.MeshBasicMaterial({ vertexColors: true });
     this.bough = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.bough, alphaTest: 0.42, side: THREE.DoubleSide }), { key: 'c-bough', snow: true, cut: true });
+    // Boughs laid close on a roof, row over row: one skin with a picture that tiles, and a ragged strip of tips for its edges (../art/blender/thatch.py). Snow sits on what's uppermost first; none on the side seen from within.
+    const lodge = `if (gl_FrontFacing && uSnow > 0.2) { float up = normalize(vWN).y, l = dot(diffuseColor.rgb, vec3(3.0)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.97), smoothstep(0.0, 0.3, uSnow * (0.5 + up * 0.6) - 0.62 + min(l, 1.0) * 0.45 + (vnoise(vWP.xz * 2.6 + vWP.y * 2.0) - 0.5) * 0.5)); }`;
+    this.thatch = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.thatch, normalMap: tex.thatchN, side: THREE.DoubleSide }), { key: 'c-thatch', cut: true, color: lodge, shine: { wet: 0.5 } });
+    this.eaves = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.eaves, alphaTest: 0.45, side: THREE.DoubleSide }), { key: 'c-eaves', cut: true, color: lodge });
     this.plain = lam({}, 'c-plain');
     // Tarp: a fine woven grid, scuffed.
     const weave = 'diffuseColor.rgb *= (0.84 + 0.26 * vnoise(vWP.xz * 5.0 + vWP.y * 6.0)) * (0.94 + 0.12 * vnoise(vec2(vWP.x + vWP.z, vWP.y) * 90.0));';
     this.cloth = lam({ side: THREE.DoubleSide }, 'c-cloth', true, weave);
     // A pitched tarp: the same cloth, lifted off its poles by the wind and running with ripples. uv.x says how free each part is (0: tied down), and uv.y which way is out (1 or -1).
-    this.tarp = patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { key: 'c-tarp', snow: true, cut: true, shine: { gloss: '0.16', wet: 0.9 }, color: weave, vmain: `if (uv.x > 0.0) {
+    this.tarp = patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { key: 'c-tarp', snow: true, cut: true, through: 0.4, shine: { gloss: '0.2', wet: 0.9 }, color: weave + 'diffuseColor.rgb *= 0.9 + 0.22 * crease(vWP);',
+      // Creased from being folded and stuffed away: sharp little ridges running every way.
+      pars: 'float crease(vec3 p) { vec2 q = vec2(p.x + p.z * 0.8, p.y * 1.2 + p.z * 0.45 - p.x * 0.3); q += 0.3 * vec2(vnoise(q * 2.0), vnoise(q * 2.0 + 7.0)); return pow(1.0 - abs(vnoise(q * 4.5) * 2.0 - 1.0), 3.0) * 0.7 + pow(1.0 - abs(vnoise(q * 11.0 + 3.0) * 2.0 - 1.0), 3.0) * 0.35; }',
+      bump: 'if (uSheen > 0.5 && distance(vWP, uEye) < 16.0) { float h = crease(vWP); vec3 g = vec3(crease(vWP + vec3(0.02, 0.0, 0.0)) - h, crease(vWP + vec3(0.0, 0.02, 0.0)) - h, crease(vWP + vec3(0.0, 0.0, 0.02)) - h); normal = normalize(normal - (viewMatrix * vec4(g, 0.0)).xyz * 0.55); }', vmain: `if (uv.x > 0.0) {
       vec3 along = vec3(2.1, 0.9, 3.3); float ph = dot(position, along), gust = 0.65 + 0.35 * sin(uTime * 0.9 + sin(uTime * 0.37) * 2.0), k = uv.x * uWind * gust;
       transformed += normal * uv.y * k * (0.11 + 0.09 * sin(ph - uTime * 7.0) + 0.03 * sin(ph * 2.7 - uTime * 13.0));
       vec3 slope = uv.y * along * k * (0.09 * cos(ph - uTime * 7.0) + 0.08 * cos(ph * 2.7 - uTime * 13.0)); wnn = normalize(normal - (slope - normal * dot(slope, normal)));
@@ -100,7 +109,7 @@ export class CampMats {
     this.rock = rockMat(tex, 'c-rock', false);
     /** Scanned things, outside and in a shelter; null when they didn't come. */
     this.scan = scanMat(tex, 'camp'); this.indoors = scanMat(tex, 'in');
-    this.all = [timber, char, this.bough, this.plain, this.cloth, this.tarp, this.hide, this.duff, this.earth, this.void, this.snow, this.cut, this.ember, this.window, this.rock, ...(this.scan && this.indoors ? [this.scan, this.indoors] : [])];
+    this.all = [timber, char, this.bough, this.thatch, this.eaves, this.plain, this.cloth, this.tarp, this.hide, this.duff, this.earth, this.void, this.snow, this.cut, this.ember, this.window, this.rock, ...(this.scan && this.indoors ? [this.scan, this.indoors] : [])];
   }
 }
 /** Packed leaves, needles and earth, from the forest floor's own picture, laid on from three sides. */
@@ -133,6 +142,7 @@ export class Camp {
   built = 0;
   fires: Fire[] = [];
   readonly mats: CampMats;
+  private film: THREE.Texture | null;
   private dirs = new Map<number, number>();
   private lastFuel = new Map<number, number>();
   private key = '';
@@ -149,7 +159,7 @@ export class Camp {
   /** Where meltwater drips off each finished shelter's roof (#207). */
   lips: { x: number; z: number; at: THREE.Vector3[] }[] = [];
 
-  constructor(private g: Game, private land: Land, private plants: Plants, tex: Textures) { this.mats = new CampMats(tex); void loadGear(); }
+  constructor(private g: Game, private land: Land, private plants: Plants, tex: Textures) { this.film = tex.flame; this.mats = new CampMats(tex); void loadGear(); }
 
   /** The shade where what you've built meets the ground (#168); a fire lights its own. */
   *footing(): Iterable<Patch> { for (const c of this.solids) if (!this.fires.some((f) => Math.hypot(f.at.x - c.x, f.at.z - c.z) < 0.5)) yield { x: c.x, z: c.z, long: c.r * 1.5 + 0.2, wide: c.r * 1.5 + 0.2, turn: 0, dark: c.open ? 0.22 : 0.55 }; }
@@ -237,7 +247,7 @@ export class Camp {
       if (st.type === 'campfire') {
         if (inHearth(g, st)) continue;
         const b = new Build(); campfire(b, M, st); put(b, cx, y, cz, st.id);
-        this.solids.push({ x: cx, z: cz, r: 0.62 }); clear.push({ x: cx, z: cz, r: 1.05 }); target(0.55, 0.7);
+        this.solids.push({ x: cx, z: cz, r: 0.62 }); clear.push({ x: cx, z: cz, r: 1.3 }); target(0.55, 0.7);
         if (st.built) this.fires.push(this.fire(st, new THREE.Vector3(cx, y, cz)));
         continue;
       }
@@ -293,8 +303,12 @@ export class Camp {
     const wood = woodStep(g.count('log')), sticks = stickStep(g.count('stick')), r = rand(9);
     if (spots.wood && (wood || sticks)) {
       const b = new Build(), rows = [0, 1, 2, 4][wood];
-      for (let j = 0; j < rows; j++) for (let i = 0; i < 6 - j * (wood === 1 ? 3 : 1); i++) b.log(M.bark, [-0.65 + i * 0.25 + j * 0.12, 0.12 + j * 0.21, -0.62 - r() * 0.08], [-0.65 + i * 0.25 + j * 0.12, 0.12 + j * 0.21, 0.6 + r() * 0.09], 0.105 + r() * 0.02, '#a08b75', 0.105 + r() * 0.02, 10);
-      for (let i = 0; i < sticks * 6; i++) { const x = 0.85 + r() * 0.35; b.log(M.bark, [x, 0.03 + r() * 0.12, -0.6 + r() * 0.2], [x + (r() - 0.5) * 0.3, 0.05 + r() * 0.15, 0.6], 0.022, '#7d6650', 0.014, 5); }
+      // No two the same length or thickness, laid in the hollows of the row below, their ends all in and out.
+      for (let j = 0; j < rows; j++) for (let i = 0; i < 6 - j * (wood === 1 ? 3 : 1); i++) {
+        const x = -0.65 + i * 0.25 + j * 0.12, y = 0.115 + j * 0.205, R = 0.085 + r() * 0.045, slip = (r() - 0.5) * 0.16, skew = (r() - 0.5) * 0.05;
+        b.log(M.bark, [x + skew, y + (r() - 0.5) * 0.02, -0.6 + slip - r() * 0.1], [x - skew, y + (r() - 0.5) * 0.02, 0.62 + slip + r() * 0.1], R, ['#8e8c86', '#77746c', '#a19c90', '#8d8069'][Math.floor(r() * 4)], R * (0.86 + r() * 0.12), 10);
+      }
+      for (let i = 0; i < sticks * 6; i++) { const x = 0.85 + r() * 0.35, thick = 0.011 + r() * 0.014; b.log(M.bark, [x, 0.03 + r() * 0.12, -0.62 + r() * 0.35], [x + (r() - 0.5) * 0.34, 0.04 + r() * 0.16, 0.35 + r() * 0.4], thick, ['#8d8a82', '#6f6a60', '#a0927c'][i % 3], thick * 0.6, 5); }
       if (M.scan) for (let i = 0; i < 3; i++) placeScan(b, M.scan, i % 2 ? 'bark2' : 'bark1', [0.5 + r() * 0.5 - i * 0.5, -0.01, 0.95 + r() * 0.2], r() * 6, 0.6);
       if (cover > 0.4 && rows) snowOn(b, M, [-0.78 + rows * 0.1, 0.06 + rows * 0.21, -0.68], [1.5 - rows * 0.12, 0, 0], [0, 0, 1.36], [0, 1, 0], 0.15, 3);
       put(b, ...at(spots.wood), 0.3);
@@ -318,7 +332,7 @@ export class Camp {
 
   private fire(st: Structure, at: THREE.Vector3): Fire {
     const f: Fire = { st, at, flames: [], ember: null, smoke: 0, spark: 0, hidden: false, high: 0 };
-    if (st.fuel > 0) for (let i = 0; i < 3; i++) { const x = new Flame(st.id * 3 + i); x.mesh.position.copy(at).add(new THREE.Vector3([0, 0.14, -0.13][i], 0.1, [0, 0.08, -0.06][i])); this.group.add(x.mesh); f.flames.push(x); }
+    if (st.fuel > 0) for (let i = 0; i < (this.film ? 2 : 3); i++) { const x = new Flame(st.id * 3 + i, this.film); x.mesh.position.copy(at).add(new THREE.Vector3([0, 0.14, -0.13][i], this.film ? 0.02 : 0.1, [0, 0.08, -0.06][i])); this.group.add(x.mesh); f.flames.push(x); }
     return f;
   }
 
@@ -331,7 +345,8 @@ export class Camp {
       const L = fireLook(f.st.fuel, f.st.coals), burning = f.st.fuel > 0;
       if (burning) {
         const k = FIRE_SIZE[fireTier(f.st.fuel)], n = 1 + Math.sin(performance.now() / 110 + f.st.id) * 0.05;
-        f.flames[0]?.set(1.15 * k, 1.5 * k * n, 1); f.flames[1]?.set(0.72 * k, 1.0 * k, 0.9); f.flames[2]?.set(0.74 * k, 0.85 * k, 0.9);
+        if (this.film) { f.flames[0]?.set(0.92 * k, 1.35 * k, 1); f.flames[1]?.set(0.7 * k, 0.95 * k, 0.85); } else {
+        f.flames[0]?.set(1.15 * k, 1.5 * k * n, 1); f.flames[1]?.set(0.72 * k, 1.0 * k, 0.9); f.flames[2]?.set(0.74 * k, 0.85 * k, 0.9); }
       }
       if (Math.hypot(f.at.x - s.x * S, f.at.z - s.y * S) > 70) continue;
       const last = this.lastFuel.get(f.st.id);
@@ -387,7 +402,7 @@ export function campfire(b: Build, M: CampMats, st: Structure) {
   const lie = (i: number): [V, V] => { const a = i * 2.2 + 0.4, l = 0.4; return [[Math.cos(a) * l, 0.05, Math.sin(a) * l], [Math.cos(a + 2.9) * l * 0.4, 0.13 + i * 0.045, Math.sin(a + 2.9) * l * 0.4]]; };
   if (G) {
     const big = burning ? 1 : 0.5 + coals * 0.14;
-    b.add(G.cool, gear('ring'), 0xffffff, trs([0, -0.005, 0], [0, st.id * 1.7, 0]));
+    b.add(G.stone, gear('ring'), 0xffffff, trs([0, -0.005, 0], [0, st.id * 1.7, 0]));
     if (burning || coals) b.add(G.hot, gear('coals'), 0xffffff, trs([0, 0.025, 0], [0, st.id, 0], [big, 0.6 + 0.4 * big, big]));
     for (let i = 0; i < n; i++) {
       const [p, q] = lie(i); p[1] += 0.03; q[1] += 0.03;
@@ -486,20 +501,45 @@ function gillnet(b: Build, M: CampMats, st: Structure, frozen: boolean) {
   for (let i = 0; i < Math.min(3, st.foul ?? 0) * 4; i++) b.ball(M.plain, [-1.5 + ((i * 0.77) % 3), 0.0, (i % 3) * 0.09 - 0.1], [0.14, 0.02, 0.07], '#4c5a2a', [0, i, 0], 7);
   for (const x of [-1.8, 1.8]) b.log(M.bark, [x, -1.2, 0], [x, 0.38, 0], 0.03, WOOD);
 }
-/** Snow lying on a sloping roof: a soft slab over the four-sided patch from `o` along `u` and `v`, thinning to its edges. */
+/** Gentle bumps, the same every time: about -1 to 1. */
+const sway = (x: number, y: number, k: number) => 0.5 * Math.sin(x * 2.1 + y * 1.3 + k) + 0.3 * Math.sin(x * 4.7 - y * 3.9 + k * 2.3) + 0.2 * Math.sin(x * 9.1 + y * 8.3 - k * 1.7);
+/** Snow lying on a sloping roof, over the four-sided patch from `o` along `u` and `v`: humped where it's lain, slumped toward the eaves, its edge wandering and thin. */
 function snowOn(b: Build, M: CampMats, o: V, u: V, v: V, up: V, depth: number, seed: number) {
-  const nu = 12, nv = 8, g = new THREE.PlaneGeometry(1, 1, nu, nv), p = g.attributes.position;
+  const nu = 24, nv = 14, g = new THREE.PlaneGeometry(1, 1, nu, nv), p = g.attributes.position, U = Math.hypot(...u), W = Math.hypot(...v);
   for (let i = 0; i < p.count; i++) {
-    const s = p.getX(i) + 0.5, t = 0.5 - p.getY(i), e = Math.min(1, Math.min(s, 1 - s) * 9, Math.min(t, 1 - t) * 7), h = depth * (Math.sqrt(e) * (1 + 0.16 * Math.sin(s * 11 + seed) * Math.cos(t * 7 + seed * 2)) - 0.12);
-    // The lower edge has crept and hangs in scallops.
-    const q = t + (t > 0.9 ? 0.035 * Math.sin(s * 17 + seed) : 0);
-    p.setXYZ(i, o[0] + u[0] * s + v[0] * q + up[0] * h, o[1] + u[1] * s + v[1] * q + up[1] * h, o[2] + u[2] * s + v[2] * q + up[2] * h);
+    const s = p.getX(i) + 0.5, t = 0.5 - p.getY(i), x = s * U, y = t * W, near = Math.min(x, U - x, W - y + 0.12, y + 0.4) - 0.09 - 0.1 * sway(x * 1.7, y * 1.7, seed), e = clamp(near / (0.12 + depth * 0.8));
+    // Where it's gone, the patch dips under the boughs, so what shows is the snow's own ragged edge.
+    const h = e > 0 ? depth * Math.sqrt(e * (2 - e)) * (0.86 + 0.16 * sway(x, y, seed + 3) + 0.2 * t) : -0.07;
+    p.setXYZ(i, o[0] + u[0] * s + v[0] * t + up[0] * h, o[1] + u[1] * s + v[1] * t + up[1] * h, o[2] + u[2] * s + v[2] * t + up[2] * h);
   }
   g.computeVertexNormals();
   if (g.attributes.normal.getY(Math.floor(p.count / 2)) < 0) { const ix = g.index!.array; for (let i = 0; i < ix.length; i += 3) { const k = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = k; } g.computeVertexNormals(); }
   b.add(M.snow, g, SNOW);
 }
-/** Cord wound round a crossing of poles. */
+/** How far a tile of the boughs' picture goes, and a row of them (metres), as in ../art/blender/thatch.py. */
+const TILE = 1.5, ROW = 0.25;
+/**
+ * A slope laid with boughs, tips down: `o` is the middle of its top edge, `u` runs along that edge and `v` down the slope, `up` is out of it, and `wide` is how much wider it is at its foot. Every row
+ * stands a little proud of the one below. `within`: the side you see from inside, flat and gone brown.
+ */
+function boughs(b: Build, M: CampMats, o: V, u: V, v: V, up: V, seed: number, within = false, wide = 1) {
+  const U = Math.hypot(...u) * Math.max(1, wide), W = Math.hypot(...v), rows = Math.max(1, Math.round(W / ROW)), nu = within ? 6 : Math.max(4, Math.round(U / 0.24)), pos: number[] = [], uv: number[] = [], col: number[] = [], ix: number[] = [], w = nu + 1, turn = ((u[1] * v[2] - u[2] * v[1]) * up[0] + (u[2] * v[0] - u[0] * v[2]) * up[1] + (u[0] * v[1] - u[1] * v[0]) * up[2]) < 0;
+  const line = (t: number, lift: number, dark: number) => { for (let i = 0; i < w; i++) {
+    const s = (i / nu - 0.5) * (1 + (wide - 1) * t), x = s * U / Math.max(1, wide), y = t * W, n = sway(x * 3, y * 2, seed), h = within ? 0 : lift + 0.022 * n, d = within ? 0 : 0.035 * sway(x * 5.3, y * 7, seed + 5), T = t + d / W, k = dark * (0.88 + 0.16 * sway(x * 1.1, y * 1.4, seed + 9));
+    pos.push(o[0] + u[0] * s + v[0] * T + up[0] * h, o[1] + u[1] * s + v[1] * T + up[1] * h, o[2] + u[2] * s + v[2] * T + up[2] * h); uv.push((x + seed * 0.37) / TILE, -y / TILE);
+    if (within) col.push(k * 1.5, k * 0.98, k * 0.55); else col.push(k, k * 0.98, k * 0.9);
+  } };
+  if (within) for (let j = 0; j <= 6; j++) line(j / 6, 0, 0.8); else for (let j = 0; j < rows; j++) { line(j / rows, 0.02, 0.78); line((j + 1.12) / rows, 0.075, 1.12); }
+  const lines = pos.length / 3 / w; for (let j = 0; j < lines - 1; j++) for (let i = 0; i < nu; i++) { const a = j * w + i, c = a + w; if (turn) ix.push(a, c, a + 1, a + 1, c, c + 1); else ix.push(a, a + 1, c, a + 1, c + 1, c); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(ix); g.computeVertexNormals(); b.add(M.thatch, g);
+}
+/** A fringe of bough tips along a line, `drop` its reach and the way it hangs; `out` is the way it faces. */
+function fringe(b: Build, M: CampMats, from: V, to: V, drop: V, out: V, seed: number, k = 1) {
+  const L = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]), n = Math.max(2, Math.round(L / 0.4)), pos: number[] = [], uv: number[] = [], nor: number[] = [], col: number[] = [], ix: number[] = [];
+  for (let i = 0; i <= n; i++) for (const e of [0, 1]) { const s = i / n, q = 0.03 * sway(s * L * 4, e, seed) * e, c = k * (e ? 1.1 : 0.7); for (let d = 0; d < 3; d++) pos.push(from[d] + (to[d] - from[d]) * s + drop[d] * e + out[d] * q); uv.push((s * L + seed * 0.61) / TILE, 1 - e); nor.push(...out); col.push(c, c * 0.98, c * 0.9); }
+  for (let i = 0; i < n; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 2, i * 2 + 1, i * 2 + 3);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(ix); b.add(M.eaves, g);
+}
 /** Cord round two poles where they cross: square on, or (`steep`) leaning together. */
 function cord(b: Build, M: CampMats, at: V, r: number, steep = false) {
   if (M.tool) { b.add(M.tool, tool('lash'), 0xffffff, steep ? trs(at, [0, 0, 0], [0.95, 1.4, 1.3]).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 4)) : trs(at)); return; }
@@ -580,22 +620,28 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     for (const z of [z0, z1]) cord(b, M, [0, top + 0.02, z], 0.13, true);
     if (stage > 0) {
       const f = done ? 1 : stage * 0.4;
+      const sl = Math.hypot(w, top), nx = top / sl, ny = w / sl;
       if (done) {
-        for (const s of [-1, 1]) b.box(M.duff, [s * w * 0.5, top * 0.5, zm], [0.08, Math.hypot(w, top) * 1.02, len - 0.05], '#7a5f3e', [0, 0, s * slope]);
-        b.add(M.duff, tri(w * 0.98, top * 0.98, z1 + 0.06), '#7a5f3e').add(M.earth, floor(w * 1.86, len - 0.1), '#5f4b34');
+        b.add(M.earth, floor(w * 1.86, len - 0.1), '#5f4b34');
         for (let i = 0; i < 12; i++) thatch([(r() - 0.5) * w, 0.12, z0 - 0.15 - r() * 0.9], 0.6, [1.4 + r() * 0.15, r() * 6, 0], 1);
+        // The back: boughs stood against the end poles.
+        for (const within of [false, true]) boughs(b, M, [0, top + 0.12, z1 + (within ? 0.05 : -0.04)], [0.02, 0, 0], [0, -top - 0.16, 0], [0, 0, within ? 1 : -1], seed + 7, within, w * 104);
       }
-      for (let j = 0; j < 8 * f; j++) for (let i = 0; i < 9; i++) for (const s of [-1, 1]) {
-        const t = 0.02 + j / 8, z = z0 + 0.05 - (i + r() * 0.8) / 9 * (len + 0.05);
-        thatch([s * (w * t + 0.09), top * (1 - t) + 0.12, z], 0.74 + r() * 0.28, [Math.PI - slope + (r() - 0.5) * 0.2, s * 1.57 + (r() - 0.5) * 0.5, 0]);
+      for (const s of [-1, 1]) {
+        const h = 0.1, q = 1 - f, at = (t: number, z: number): V => [s * (w * t + nx * h), top * (1 - t) + ny * h + 0.03, z], out: V = [s * nx, ny, 0]; // laid from the ground up
+        boughs(b, M, at(q, zm), [0, 0, -len - 0.24], [s * w * (f + 0.03), -top * (f + 0.03), 0], out, seed + s);
+        fringe(b, M, at(1, z0 + 0.1), at(1, z1 - 0.12), [s * 0.16, -0.24, 0], out, seed + s);
+        if (!done) continue;
+        boughs(b, M, [0, top, zm], [0, 0, -len + 0.04], [s * w, -top, 0], [-s * nx, -ny, 0], seed + s, true);
+        for (const [z, d] of [[z0 + 0.1, 1], [z1 - 0.1, -1]]) fringe(b, M, at(0, z), at(1, z), [s * 0.04, -0.16, d * 0.2], out, seed + s * 2 + d);
+        fringe(b, M, [-s * 0.05, top + 0.17, z0 + 0.16], [-s * 0.05, top + 0.17, z1 - 0.16], [s * 0.32, -0.36, 0], out, seed + s * 3); // over the ridge, from either side
       }
-      if (done) for (let i = 0; i < 20; i++) { const t = 0.1 + 0.9 * r(); thatch([(r() - 0.5) * w * 1.5 * t, top * (1 - t) + 0.2, z1 - 0.05], 0.7, [3.0, (r() - 0.5) * 0.6, 0]); }
       // Poles leant on over the boughs, so the wind can't lift them.
       if (done) for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { const z = z0 - 0.35 - i * (len - 0.6) / 3 + (r() - 0.5) * 0.2; b.log(M.bark, [-s * 0.12, top + 0.34, z], [s * (w + 0.2), -0.08, z + (r() - 0.5) * 0.4], 0.032, WOOD, 0.022, 6); }
     }
     // Dark inside, the more so the further back; and the damp ground's shade along the eaves.
     b.tone((x, y, z) => { const in_ = w * (1 - y / top) - Math.abs(x) > 0.02 && z < z0 + 0.02; return in_ ? (lit ? 0.5 : 0.42) * Math.exp((z - z0) * (lit ? 0.7 : 1.5)) : 0.6 + 0.4 * clamp(y / 0.5 + 0.1); });
-    if (depth) for (const s of [-1, 1]) snowOn(b, M, [s * 0.05, top + 0.2, z0 + 0.02], [0, 0, -len - 0.02], [s * w * (0.62 + L.snow * 0.08), -top * (0.62 + L.snow * 0.08), 0], [s * 0.82, 0.57, 0], depth + 0.1, seed + s);
+    if (depth) for (const s of [-1, 1]) snowOn(b, M, [s * 0.08, top + 0.19, z0 + 0.08], [0, 0, -len - 0.16], [s * w * (0.84 + L.snow * 0.05), -top * (0.84 + L.snow * 0.05), 0], [s * 0.86, 0.5, 0], depth + 0.07, seed + s);
     if (depth) b.add(M.snow, new THREE.CapsuleGeometry(0.1 + depth * 0.6, len - 0.1, 4, 10).rotateX(Math.PI / 2), SNOW, trs([0, top + 0.18 + depth * 0.4, zm]));
     tarpOver(b, M, L, done, w * 0.8, top + 0.3, 0.7, z0, z1, 1);
     lash(b, M, L, done, w, top + 0.15, z0, z1);
@@ -631,7 +677,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     beam([-w - stick(), y + 0.1, z1], [w + stick(), y + 0.1, z1]);
     if (j < 7 && j >= 0) { beam([-w - stick(), y + 0.1, z0], [-door, y + 0.1, z0]); beam([w + stick(), y + 0.1, z0], [door, y + 0.1, z0]); } else beam([-w - stick(), y + 0.1, z0], [w + stick(), y + 0.1, z0]);
   }
-  const hgt = rows * 0.25, chink = L.gaps && done ? '#1d1610' : '#7d8048';
+  const hgt = rows * 0.25, chink = L.gaps && done ? '#1d1610' : '#5f5b38';
   for (const x of [-w, w]) b.box(M.duff, [x, hgt / 2 - 0.2, zm], [0.13, hgt + 0.35, len], chink);
   b.box(M.duff, [0, hgt / 2 - 0.2, z1], [w * 2, hgt + 0.35, 0.13], chink);
   for (const s of [-1, 1]) b.box(M.duff, [s * (w + door) / 2, hgt / 2 - 0.2, z0], [w - door, hgt + 0.35, 0.13], chink);
@@ -667,14 +713,18 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
   for (const s of [-1, 1]) {
     for (let i = 0; i < 24; i++) { const z = z0 + 0.42 - i * (len + 0.84) / 23; b.log(M.bark, [s * 0.02, wall + rise + 0.05, z], [s * (out + r() * 0.08), wall + 0.02, z], 0.062, i % 3 ? WOOD : '#a18b70', 0.052, 6); }
     b.box(M.duff, [s * out / 2 + s * nx * 0.09, wall + 0.02 + rise / 2 + ny * 0.09, zm], [sLen, 0.07, len + 0.8], '#6d5636', [0, 0, -s * sl]);
-    for (let j = 0; j < 8; j++) for (let i = 0; i < 10; i++) { const t = 0.0 + j / 8, z = z0 + 0.44 - (i + r() * 0.7) / 10 * (len + 0.82); thatch([s * (out * t + nx * 0.13), wall + rise - t * rise + ny * 0.14, z], 0.72 + r() * 0.26, [Math.PI / 2 + sl * 0.86 + r() * 0.12, s * 1.57 + (r() - 0.5) * 0.6, 0]); }
+    const at = (t: number, z: number): V => [s * (out * t + nx * 0.13), wall + rise * (1 - t) + ny * 0.13, z], face: V = [s * nx, ny, 0];
+    boughs(b, M, at(0, zm), [0, 0, -len - 0.9], [s * out * 1.03, -rise * 1.03, 0], face, seed + s);
+    fringe(b, M, at(1, z0 + 0.45), at(1, z1 - 0.45), [s * 0.17, -0.2, 0], face, seed + s);
+    for (const [z, d] of [[z0 + 0.44, 1], [z1 - 0.44, -1]]) fringe(b, M, at(0, z), at(1.02, z), [s * 0.05, -0.15, d * 0.14], face, seed + s * 2 + d);
+    fringe(b, M, [-s * 0.05, wall + rise + 0.2, z0 + 0.46], [-s * 0.05, wall + rise + 0.2, z1 - 0.46], [s * 0.36, -0.24, 0], face, seed + s * 3);
     for (let i = 0; i < 5; i++) { const z = z0 + 0.25 - i * (len + 0.5) / 4 + (r() - 0.5) * 0.15; b.log(M.bark, [-s * 0.14, wall + rise + 0.36, z], [s * (out + 0.16), wall + 0.24, z + (r() - 0.5) * 0.25], 0.042, WOOD, 0.032, 7); }
     if (depth) snowOn(b, M, [s * nx * 0.12, wall + rise + ny * 0.16, z0 + 0.46], [0, 0, -len - 0.92], [s * (out + 0.12), -rise - 0.05, 0], [s * nx, ny, 0], depth + 0.14, seed + s);
   }
   if (depth) b.add(M.snow, new THREE.CapsuleGeometry(0.1 + depth * 0.7, len + 0.7, 4, 10).rotateX(Math.PI / 2), SNOW, trs([0, wall + rise + 0.22 + depth * 0.7, zm])); else b.log(M.bark, [0, wall + rise + 0.3, z0 + 0.52], [0, wall + rise + 0.3, z1 - 0.5], 0.08, WOOD, 0.07, 8);
   // The chimney: stones laid in clay round a flue.
   const cx = w * 0.76, cz = z1 + 1.35;
-  if (M.gear) b.add(M.gear.cool, gear('chimney'), 0xffffff, trs([cx, 0, cz]));
+  if (M.gear) b.add(M.gear.stone, gear('chimney'), 0xffffff, trs([cx, 0, cz]));
   else b.box(M.duff, [cx, 1.65, cz], [0.62, 3.3, 0.56], '#54483a').box(M.void, [cx, 3.38, cz], [0.3, 0.02, 0.26], '#050505');
   if (!M.gear) for (let i = 9; i < 20; i++) { const y = i * 0.175 - 0.05; for (const [x, z] of [[-0.21, -0.17], [0.21, -0.17], [0.21, 0.17], [-0.21, 0.17]]) stone(b, M.rock, i + (x > 0 ? 1 : 0) + (z > 0 ? 2 : 0), [cx + x + (r() - 0.5) * 0.06, y, cz + z + (r() - 0.5) * 0.05], [0.44 + r() * 0.08, 0.25, 0.4], ['#6a665f', '#7c766d', '#5a564f', '#77695a'][Math.floor(r() * 4)], [0, r() * 6, 0]); }
   tarpOver(b, M, L, done, out * 0.95, wall + rise + 0.42, wall + 0.4, z0 + 0.2, z1 - 0.2, 1);
