@@ -4,7 +4,7 @@
  * remembered. Kept free of the renderer so tests can check it.
  */
 export interface Step { px: number; shadows: 0 | 1 | 2; mirror: boolean; glow: boolean; reach: number; near: number; fine: number }
-/** Sharpness (of the most the screen has), shadows (2 every frame, 1 every other), reflections, the halo round a fire at night (glow.ts), how far trees stand, and how far they're drawn in full instead of as pictures, and small things with all their triangles (tiles). */
+/** Sharpness (of the most the screen has), shadows (2 every frame, 1 every other), reflections, the halo round a fire at night (glow.ts), and how far off the ground is drawn finely, trees in full instead of as pictures, and small things with all their triangles (tiles). */
 export const STEPS: Step[] = [
   { px: 1, shadows: 2, mirror: true, glow: true, reach: 62, near: 17, fine: 10 },
   { px: 0.86, shadows: 1, mirror: true, glow: true, reach: 54, near: 15, fine: 9 },

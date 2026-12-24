@@ -139,6 +139,12 @@ const EYES: [number, number][] = [[-14, 0.004], [-10, 0.04], [-8, 0.15], [-6, 0.
 export function openAt(deg: number): number { let i = 0; while (i < EYES.length - 2 && EYES[i + 1][0] < deg) i++; const [a, x] = EYES[i], [b, y] = EYES[i + 1]; return mix(x, y, clamp((deg - a) / (b - a))); }
 const lum = (c: readonly number[]) => c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
 
+interface Cloud { data: Uint8Array; width: number; height: number }
+/** A height in a strip of sky: the sine of its angle and the cosine, where that is in the air's picture, how far apart the rows are there, how much cloud and glow there is that low. */
+interface Row { up: number; flat: number; q: number; v: number; step: number; thin: number; low: number }
+/** `n` of them, evenly by the root of the height. */
+export const rowsOf = (n: number): Row[] => Array.from({ length: n }, (_, j) => { const y = j / (n - 1), up = y * y, at = y * (AIR_H - 1), q = Math.min(AIR_H - 2, Math.floor(at)); return { up, flat: Math.sqrt(1 - up * up), q, v: at - q, step: (2 * j + 1) / (n - 1) ** 2, thin: 0.35 + 0.65 * ease(0, 0.1, up), low: Math.exp(-6 * up) }; });
+
 export class Sky {
   readonly group = new THREE.Group();
   /** Metres off at which falling snow or rain hides everything, even in its clearest moments. */
@@ -280,8 +286,8 @@ export class Sky {
   private dirOf(az: number, elev: number, out: THREE.Vector3) { return out.set(-Math.sin(az) * Math.cos(elev), Math.sin(elev), Math.cos(az) * Math.cos(elev)); }
   private v = new THREE.Vector3(); private dampAt = -1e9; private damp = 0;
 
-  /** `me`: your feet. `open`: how open to the wind it is here, 0..1. `far`: metres the forest is drawn to. */
-  update(dt: number, me: THREE.Vector3, cam: THREE.PerspectiveCamera, open: number, far: number) {
+  /** `me`: your feet. `open`: how open to the wind it is here, 0..1. */
+  update(dt: number, me: THREE.Vector3, cam: THREE.PerspectiveCamera, open: number) {
     const g = this.g, day = dayOf(g.s.minute), hour = hourOf(g.s.minute), season = g.season, w = airNow(g);
     this.air = w;
     const dark = this.dark = darkness(day, hour), snow = snowCover(season);
@@ -310,7 +316,7 @@ export class Sky {
     this.horizon.setRGB(...hor, THREE.SRGBColorSpace); this.zenith.setRGB(...zen, THREE.SRGBColorSpace);
     // A blizzard comes in waves: a wall of white, then for a moment the trees again.
     const t = U.time.value, wave = w.white * (0.5 * Math.sin(t * 0.31) + 0.3 * Math.sin(t * 0.83 + 1) + 0.2 * Math.sin(t * 1.9));
-    const see = Math.min(far, w.see * (1 + 0.6 * ease(135, 190, w.see)) * (1 - 0.3 * (w.white > 0.5 ? open : 0)) * (1 + 0.38 * wave));
+    const see = Math.min(300, w.see * (1 + 0.6 * ease(135, 190, w.see)) * (1 - 0.3 * (w.white > 0.5 ? open : 0)) * (1 + 0.38 * wave));
     this.lost = w.see * (1 + 0.38 * w.white) + 4;
     this.fog.far = see; this.fog.near = w.white > 0.4 ? 2 : see * (see > 200 ? 0.2 : mix(0.22, 0.34, 1 - w.grey));
     // The far shore fades into the wooded hills behind it, not into the sky: dark and blue in clear air, paler under snow, gone when snow or rain hides them.
@@ -318,8 +324,8 @@ export class Sky {
     du.far.value.set(...dist); this.fog.color.setRGB(...dist, THREE.SRGBColorSpace); 
     // Mist takes its light from the whole sky, so at dawn and dusk it's paler and greyer than the air behind it.
     const top = this.low.top, whole = lerp3(hor, top, 0.45), pale = lum(whole) * 1.12, half = 0.55 * ease(9, 1, deg) * ease(-14, -7, deg); U.air.value.set(...lerp3(hor, [pale * 0.97, pale, pale * 1.05], half));
-    // In clear air the furthest trees keep a little of their own colour. Where trees stop short of the skyline, the haze has to hide that.
-    U.haze.value = far > 88 || this.lost < far ? mix(0.87, 1, clamp((110 - w.see) / 40)) : 0.97;
+    // In clear air the furthest trees keep a little of their own colour.
+    U.haze.value = mix(0.87, 1, clamp((110 - w.see) / 40));
     U.mist.value = mistAt(g, day, hour, w);
 
     du.hor.value.set(...hor); du.glow.value.set(...warm);
@@ -371,6 +377,7 @@ export class Sky {
     // The northern lights on the snow and the water.
     this.hemi.color.lerp(GREEN, green * 0.6); this.hemi.intensity += green * 0.3; this.horizon.lerp(GREEN, green * 0.02); this.zenith.lerp(GREEN, green * 0.05);
     U.sky.value.copy(this.hemi.color).multiplyScalar(this.hemi.intensity * 0.32);
+    this.peaks = shown(lerp3([0.11, 0.095, 0.07], [0.62, 0.65, 0.68], 0.12 + 0.88 * U.snow.value).map((v, i) => v * (U.sunCol.value.toArray()[i] * 0.45 + U.sky.value.toArray()[i] * 0.8)), SHOT);
 
     // What's falling.
     const blowK = w.wind * (0.6 + 0.6 * open), lots = 0.7 + 0.3 * open;
@@ -395,7 +402,7 @@ export class Sky {
   /** How little cloud there is, 0..1. */
   clear = 1;
   private air0 = theAir() ?? plainAir(); private hour: Hour = emptyHour(this.air0); private hour2: Hour = emptyHour(this.air0);
-  private airPic: THREE.DataTexture; private painted = '';
+  private airPic: THREE.DataTexture; private airNow = new Float32Array(AIR_W * AIR_H * 3); private painted = '';
   /** Colours on screen low in the sky away from the sun, low toward it, and high up. */
   private low = { away: [0, 0, 0] as RGB, toward: [0, 0, 0] as RGB, top: [0, 0, 0] as RGB };
   /** Works out the sky's colours on screen, when they've changed enough to see. */
@@ -411,12 +418,36 @@ export class Sky {
       // Round a sun on the skyline the colours are deep, not washed out: gold low down, rose above it.
       if (fire > 0 && side > 0) { const m = lum(from), f = fire * side; for (let k = 0; k < 3; k++) from[k] = Math.max(0, m + (from[k] - m) * (1 + 0.55 * f)) * mix(1, [1.22, 0.93, 0.72][k], f); }
       const c = lerp3(lerp3(grey < 1 ? shown(tint(from, 1), shot) : gz, lerp3(gh, gz, ease(0, 0.7, up)), grey), lerp3(nh, nz, ease(0, 0.6, up)), late), o = (j * AIR_W + i) * 4;
-      for (let k = 0; k < 3; k++) data[o + k] = half(c[k]);
+      for (let k = 0; k < 3; k++) { data[o + k] = half(c[k]); this.airNow[(j * AIR_W + i) * 3 + k] = c[k]; }
       const add = (to: RGB, w: number) => { for (let k = 0; k < 3; k++) to[k] += c[k] * w; };
       if (j === 6 && i >= AIR_W / 2) add(L.away, 2 / AIR_W); if (j === 5 && i < 3) add(L.toward, 1 / 3); if (j === 20) add(L.top, 1 / AIR_W);
     }
     this.airPic.needsUpdate = true;
   }
+
+  /**
+   * The sky one way (`at`, atan(z, x)) as the dome shows it, in as many colours (rgba) as there are `rows`, from the skyline up: for the lake to
+   * show (shore.ts). These are the dome's own sums, but for the finest of them.
+   */
+  strip(at: number, rows: Row[], out: Uint8Array, o: number) {
+    const du = this.du, air = this.airNow, TAU = Math.PI * 2, part = (v: number) => v - Math.floor(v), turn = part((at - du.sunAt.value) / TAU + 0.5), round = Math.abs(turn - 0.5) * 2 * (AIR_W - 1), i = Math.min(AIR_W - 2, Math.floor(round)), u = round - i;
+    const tops = du.ridges.value!.image as { data: Uint16Array; width: number }, r = Math.floor(part(at / TAU) * tops.width) * 4, hill = THREE.DataUtils.fromHalfFloat(tops.data[r]), peak = THREE.DataUtils.fromHalfFloat(tops.data[r + 1]);
+    const [hor, far, lit, dim, glow, haze] = [du.hor, du.far, du.lit, du.dim, du.glow, du.haze].map((q) => q.value.toArray()), sun = du.sunDir.value, side = Math.cos(at) * sun.x + Math.sin(at) * sun.z, hazy = U.glowK.value * 0.8, thick = du.veil.value;
+    const A = du.cloudA.value.image as Cloud, B = du.cloudB.value.image as Cloud, T = du.cloudT.value, ax = Math.floor(turn * A.width) * 2, bx = Math.floor(turn * B.width) * 2;
+    for (const { up, flat, q, v, step, thin, low } of rows) {
+      const a = Math.min(A.height - 1, Math.floor(up * A.height)) * A.width * 2 + ax; let much = A.data[a] / 255 * du.cloudK.value.x, light = A.data[a + 1] / 255;
+      if (T > 0) { const b = Math.min(B.height - 1, Math.floor(up * B.height)) * B.width * 2 + bx; much = mix(much, B.data[b] / 255 * du.cloudK.value.y, T); light = mix(light, B.data[b + 1] / 255, T); }
+      much *= thin; const s = Math.max(0, side * flat + sun.y * up), warm = s > 0.9 ? du.sunK.value * 0.12 * s ** 60 * (1 - much * 0.85) : 0, near = hazy > 0 ? s ** 5 * hazy * low : 0, veil = thick > 0.004 ? 1 - Math.exp(-thick / Math.max(up, 0.02)) : 0;
+      const on = clamp((peak - up) / step + 0.5) * du.hills.value, wood = clamp((hill - up) / step + 0.5) * du.hills.value, e = (q * AIR_W + i) * 3, f = e + AIR_W * 3;
+      for (let k = 0; k < 3; k++) {
+        const p = air[e + k], g = air[f + k], y = p + (air[e + k + 3] - p) * u, z = g + (air[f + k + 3] - g) * u; let c = y + (z - y) * v;
+        c += (dim[k] + (lit[k] - dim[k]) * light - c) * much; c += glow[k] * warm; c += (this.peaks[k] * 0.65 + hor[k] * 0.35 - c) * on; c += (far[k] - c) * wood; c += (hor[k] - c) * veil; out[o + k] = 255 * Math.min(1, c + (haze[k] - c) * near);
+      }
+      out[o + 3] = 255; o += 4;
+    }
+  }
+  /** The mountains' colour on screen, taken all together. */
+  private peaks: RGB = [0, 0, 0];
 
   /** Points are sized in device pixels. */
   setSize(h: number, dpr: number, metre: number) { this.px = Math.max(0.55, h * dpr / 900); this.near.px.value = metre; }

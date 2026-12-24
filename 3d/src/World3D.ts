@@ -40,7 +40,7 @@ import type { World } from './host';
 import { S, U, clamp, cutMid, ease, mix } from './kit';
 import { freeTextures, makeTextures, type Textures } from './paint';
 import { Land } from './land';
-import { Plants, REACH, TURN, isTree, type Spot } from './plants';
+import { Plants, TURN, isTree, type Spot } from './plants';
 import { BODY } from './figure';
 import { DETAIL, freeModels } from './models';
 import { Sky } from './sky';
@@ -65,6 +65,7 @@ import { Mess } from './mess';
 import { steams } from './pot';
 import { cam as look3d } from './view3d';
 import { Mirror } from './mirror';
+import { Shore } from './shore';
 import { pace, timeFrames } from './pace';
 
 type Goal = { kind: TapKind | 'spot'; id: number; path: Pt[]; at: Pt; last: Pt; still: number; near: number; slow: number };
@@ -109,7 +110,7 @@ export default class World3D implements World {
   private goal: Goal | null = null;
   private mark!: THREE.Mesh; private ring!: THREE.LineLoop; private ringKey = '';
   private lastTile = -1; private minuteAcc = 0; private saveAcc = 0; private stride = 0; private speed = 0; private gain = 0; private heading = { x: 0, y: 0 }; private lastStep = 0; private lastPrint = { x: 0, y: 0, left: false };
-  private mirror!: Mirror; private frames = 0; private ready = false;
+  private mirror!: Mirror; private painted!: Shore; private frames = 0; private ready = false;
   private seasonKey = '';
 
   // ---------- Set-up ----------
@@ -129,7 +130,7 @@ export default class World3D implements World {
     this.land = new Land(w, this.tex);
     this.plants = new Plants(g, this.land, this.tex);
     this.sky = new Sky(g); this.sky.floor = (x, z) => this.floor(x / S, z / S);
-    this.mirror = new Mirror(this.land);
+    this.mirror = new Mirror(this.land); this.painted = new Shore(); this.land.wu.uShore.value = this.painted.tex; this.land.wu.uAt.value = this.painted.aim;
     this.scene.fog = this.sky.fog;
     this.camp = new Camp(g, this.land, this.plants, this.tex);
     this.marks = new Marks(this.tex, (x, y) => this.floor(x, y));
@@ -196,10 +197,13 @@ export default class World3D implements World {
     const q = pace.step, small = Math.min(w, h) < 560;
     this.lit = q.shadows > 0 && !this.fast(); this.shade(this.scene); if (this.room) this.shade(this.room.scene);
     this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.autoUpdate = false; this.renderer.shadowMap.needsUpdate = this.lit;
-    if (this.plants) { this.plants.reach = Math.min(q.reach, small ? 54 : REACH.far, this.fast() ? 40 : 99); this.plants.full = q.near; this.plants.fine = q.fine; this.plants.touch(); }
+    this.fineTo = Math.min(q.reach, small ? 54 : 99, this.fast() ? 40 : 99) * S;
+    if (this.plants) { this.plants.full = q.near; this.plants.fine = q.fine; this.plants.touch(); }
     this.mirror?.resize(w, h);
     if (this.sky) { const s = Math.min(w, h) < 560 ? 1536 : 2048; if (this.sky.sun.shadow.mapSize.x !== s) { this.sky.sun.shadow.mapSize.set(s, s); this.sky.sun.shadow.map?.dispose(); this.sky.sun.shadow.map = null; } }
   }
+  /** Metres off at which the ground starts to be drawn coarsely. */
+  private fineTo = 0;
   /** Whether the sun throws shadows. Taking them out of the shaders would mean making every one again, half a second's stop in mid-game, so they're left in and skipped. */
   private lit = true;
   private shade(scene: THREE.Scene) { scene.traverse((o) => { const l = o as THREE.DirectionalLight; if (l.isLight && l.shadow) l.shadow.intensity = this.lit ? 1 : 0; }); }
@@ -958,7 +962,7 @@ export default class World3D implements World {
     const open = this.exposure();
     if (this.stalk) { this.stalk.camera(C, dt); this.you.root.visible = false; } else this.lookFrom(dt);
     this.animals.group.visible = !this.stalk;
-    this.sky.update(dt, this.me, C, open, this.plants.sight);
+    this.sky.update(dt, this.me, C, open);
     const dark = this.sky.dark, wind = U.wind.value;
     U.eye.value.copy(C.position); U.zoom.value = Math.min(1, Math.tan(C.fov * Math.PI / 360) / 0.53); if (this.stalk) U.me.value.copy(C.position).addScaledVector(C.getWorldDirection(this.want), 0.4); else U.me.value.set(this.me.x, this.me.y + 1.1, this.me.z);
     const season = `${g.day}|${Math.floor(g.hour)}|${Math.round(g.season)}`;
@@ -972,7 +976,7 @@ export default class World3D implements World {
     const half = Math.atan(Math.tan(C.fov * Math.PI / 360) * C.aspect) + TURN + 0.05, wide = !!this.pick || this.cam.ride > 0.01 || half > 1.45, tan = wide ? 99 : Math.tan(half);
     const up = Math.max(0, C.position.y - this.me.y) / S, q = pace.step;
     this.plants.update(this.me.x / S, this.me.z / S, this.cam.yaw, dt, { x: C.position.x / S, y: C.position.z / S, tan, pad: wide ? 99 : 1 + up * Math.min(tan, 2.5), shade: this.lit ? (q.shadows === 2 ? 15 : 11) : 0 });
-    this.land.detail(C.position.x, C.position.z, Math.min(this.sky.fog.far, this.plants.reach * S));
+    this.land.detail(C.position.x, C.position.z, Math.min(this.sky.fog.far, this.fineTo));
     this.camp.animate(dt, dark, this.puffs, this.sparks);
     this.animals.update(dt, dark, this.busy);
     this.tracks.update(dt); this.mess.update();
@@ -992,7 +996,8 @@ export default class World3D implements World {
     if (this.lit && this.frames % (this.sky.sun.intensity < 0.3 ? 8 : pace.step.shadows === 2 ? 1 : 2) === 0) r.shadowMap.needsUpdate = true;
     // The far shore in the water, while the lake is near enough to show it.
     const shore = this.land.relief.toLake[g.idx(g.tx, g.ty)], ice = this.land.wu.uIce.value > 1.5;
-    this.mirror.draw(r, this.scene, C, pace.step.mirror && !this.fast() && !ice ? 1 - ease(12, 18, shore) : 0, [this.sky.falling, this.marks.group, this.contact.group, this.smoke.mesh, this.puffs.points, this.sparks.points, this.drips.points, this.shafts.mesh, this.mark, this.ring]);
+    const real = pace.step.mirror && !this.fast() && !ice ? 1 - ease(12, 18, shore) : 0; if (real < 1 && !ice && shore < 40) this.painted.update(C.position, this.plants, this.sky, g.world, r.toneMappingExposure % 16);
+    this.mirror.draw(r, this.scene, C, real, [this.sky.falling, this.marks.group, this.contact.group, this.smoke.mesh, this.puffs.points, this.sparks.points, this.drips.points, this.shafts.mesh, this.mark, this.ring]);
     if (!this.ready) { // everything's shaders now, not at first sight of it: with the lamps lit and without
       this.ready = true;
       this.makeShaders();

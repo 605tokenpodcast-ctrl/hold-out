@@ -23,13 +23,19 @@ type V = [number, number, number];
 type Add = (kind: number, x: number, y: number, turn: number, sx: number, sy: number, sink: number, r: number, g: number, b: number, sz?: number) => void;
 /** One drawn thing: its place in metres, size and turn. */
 export interface Spot { o: WorldObject; x: number; y: number; z: number; s: number; r: number; tint: number; m: Float32Array; c: [number, number, number]; /** The rest of a patch (mushrooms), drawn with it. */ also?: Spot[] }
+/** Trees standing together far off, ready to be drawn: where the middle of them is and how far they reach from it (tiles), how far off that is now, and for each kind their places and colours. */
+interface Stand { x: number; y: number; r: number; d: number; lists: { mesh: THREE.InstancedMesh; m: Float32Array; c: Float32Array }[] }
+/** Puts them together from single trees. */
+function stand(x: number, y: number, r: number, trees: { mesh: THREE.InstancedMesh; m: ArrayLike<number>; c: ArrayLike<number> }[]): Stand {
+  const lists = [...new Set(trees.map((t) => t.mesh))].map((mesh) => { const own = trees.filter((t) => t.mesh === mesh), m = new Float32Array(own.length * 16), c = new Float32Array(own.length * 3); own.forEach((t, i) => { m.set(t.m, i * 16); c.set(t.c, i * 3); }); return { mesh, m, c }; });
+  return { x, y, r, d: 0, lists };
+}
 interface Kind { near: { geo: THREE.BufferGeometry; mat: THREE.Material; shadow: boolean }[]; far?: { mesh: THREE.InstancedMesh; w: number; h: number; rt: THREE.WebGLRenderTarget }; meshes: THREE.InstancedMesh[]; low?: THREE.InstancedMesh[] }
 /** Where the camera is (tiles) and what it takes in: `tan` of half its width with room to turn, `pad` tiles kept beside that, `shade` tiles kept all round for the shadows they throw. */
 export interface Eye { x: number; y: number; tan: number; pad: number; shade: number }
 
-/** Tiles drawn in full, and as far pictures. */
-export const REACH = { near: 17, far: 62 };
-const SMALL_REACH = 26;
+/** Tiles off at which everything but trees stops being drawn; and at which trees are picked by the block of 8 x 8 tiles instead of one by one. */
+const SMALL_REACH = 26, BLOCKS = SMALL_REACH + 6;
 /** A picture taken of a model for when it's far off: metres across and up, how much of that the card needs at the foot and at the top, how far up its lower corners are cut off, how many there can be, and its size in points if it isn't a tree's. */
 interface Shot { w: number; h: number; foot: number; top: number; cut: number; max: number; px?: [number, number] }
 const SPRUCE: Shot = { w: 4.6, h: 9.9, foot: 1.1, top: 0.22, cut: 0.11, max: 3400 }, BIRCH: Shot = { w: 4.4, h: 9, foot: 0.6, top: 1, cut: 0, max: 1400 }, SNAG: Shot = { w: 2.6, h: 6.8, foot: 0.75, top: 0.5, cut: 0, max: 200 }, BUSH: Shot = { w: 1.9, h: 1.3, foot: 0.85, top: 0.9, cut: 0.12, max: 260, px: [128, 88] };
@@ -92,9 +98,10 @@ export class Plants {
   /** #141: how worn a tile is by your walking (0..1), and a number that changes when any of it does. Set by the world. */
   worn: (i: number) => number = () => 0;
   wornRev: () => number = () => 0;
-  /** Trees on the land past the edge of the map, as far pictures: the skyline is forest, not bare hills. */
-  /** The woods past the map's edge; and the low brush and young trees on far shores, `thicket` (they're too small to see from nearer than the small growth reaches). */
-  private beyond: THREE.InstancedMesh[] = []; private thicket!: THREE.InstancedMesh; private groves!: THREE.InstancedMesh;
+  /** The woods past the edge of the map, as far pictures: the skyline is forest, not bare hills. */
+  private beyond: THREE.InstancedMesh[] = []; private edge: Stand[] = [];
+  /** The map's own trees by the block, put together as they come into view. */
+  private stands = new Map<number, Stand>();
   private falling: { g: THREE.Group; t: number; ax: number; az: number }[] = [];
   /** What stands near you with some weight to it, nearest first, and a number that changes when it's picked again. */
   readonly standing: Spot[] = []; picked = 0;
@@ -102,10 +109,9 @@ export class Plants {
   *footing(): Iterable<Contact> {
     for (const sp of this.standing) { const [long, wide, dark] = FOOTING[sp.o.type], cut = isTree(sp.o.type) && this.g.amountOf(sp.o) <= 0 ? 0.75 : 1; yield { x: sp.x, z: sp.z, long: long * sp.s * cut, wide: wide * sp.s * cut, turn: sp.r, dark: sp.o.type === 'bush' && this.g.day > 15 ? dark * 0.5 : dark }; }
   }
-  reach = REACH.far;
   /** Tiles off at which the weather hides everything: nothing's drawn past it. */
   lost = 999;
-  full = REACH.near;
+  full = 17;
   /** Tiles within which logs, moss and berries are drawn with all their triangles. */
   fine = 9;
 
@@ -226,23 +232,22 @@ export class Plants {
 
   /**
    * The woods past the edge of the map, of the far trees' own pictures, so the seasons and the snow show on them too: old and young spruce, thick
-   * here and thin there, some with their tops broken off, birch in groves, and dead trunks. After them in each list come the map's own trees: on
-   * quick devices those too far off to be picked are drawn from there, so a clear day needs no haze to hide where they stop. And on far shores brush
-   * stands among them, or every wood would end in one straight row of trunks.
+   * here and thin there, some with their tops broken off, birch in groves, and dead trunks. And the low brush on the map's own far shores, or every
+   * wood there would end in one straight row of trunks: it's too small to see from nearer than the small growth reaches.
    */
   private makeBeyond() {
-    const { w, h, tiles, seed } = this.g.world, R = this.land.relief, r = rand(77), lie = new Noise(seed ^ 0x51), far = (k: string) => this.kinds.get(k)!.far!.mesh, pic = (k: string) => (far(k).material as THREE.MeshLambertMaterial).map, c = new THREE.Color();
+    const { w, h, tiles, seed } = this.g.world, R = this.land.relief, r = rand(77), lie = new Noise(seed ^ 0x51), far = (k: string) => this.kinds.get(k)!.far!.mesh, pic = (k: string) => (far(k).material as THREE.MeshLambertMaterial).map;
     // A broken top: the picture cut off aslant.
     const broken = far('spruce1').geometry.clone(), uv = broken.attributes.uv, at = broken.attributes.position; for (let i = 3; i < 6; i++) { const k = 0.62 + 0.04 * i, x = (1.1 - 0.88 * k) / 0.22; uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * x, k); at.setXY(i, at.getX(i) * x, at.getY(i) * k); }
-    const o = { alphaTest: 0.2, side: THREE.DoubleSide, alphaToCoverage: true }, wood = (k: string) => patch(new THREE.MeshLambertMaterial({ map: pic(k), ...o }), { key: 'beyond', soft: true, uniforms: { uPicked: { value: this.picked3 }, uMap: { value: new THREE.Vector2(w * S, h * S) } }, vpars: 'uniform vec3 uEye, uPicked; uniform vec2 uMap;',
-      vmain: BOARD + ' if (distance(spot, uPicked.xy) < uPicked.z && spot.x > 0.0 && spot.y > 0.0 && spot.x < uMap.x && spot.y < uMap.y) transformed *= 0.0;', color: SHADED });
+    const o = { alphaTest: 0.2, side: THREE.DoubleSide, alphaToCoverage: true }, wood = (k: string) => patch(new THREE.MeshLambertMaterial({ map: pic(k), ...o }), { key: 'beyond', soft: true, vpars: 'uniform vec3 uEye;', vmain: BOARD, color: SHADED });
     const low = patch(new THREE.MeshLambertMaterial({ map: pic('bush_autumn'), ...o }), { key: 'thicket', soft: true, vpars: 'uniform vec3 uEye;', vmain: BOARD + ' transformed *= smoothstep(44.0, 66.0, distance(spot, uEye.xz));' });
-    const own: Spot[][] = [[], [], [], [], [], []]; for (const sp of this.spots.values()) if (isTree(sp.o.type)) own[sp.o.type === 'birch' ? 3 : sp.o.type === 'snag' ? 4 : sp.tint > 0.5 ? 1 : 0].push(sp);
-    const made = ([[far('spruce0').geometry, wood('spruce0'), 1500], [far('spruce1').geometry, wood('spruce1'), 1300], [broken, wood('spruce1'), 150], [far('birch_full').geometry, wood('birch_full'), 620], [far('snag').geometry, wood('snag'), 130], [far('bush_autumn').geometry, low, 1900]] as [THREE.BufferGeometry, THREE.Material, number][]).map(([g, m, n], k) => { const q = this.inst(g, m, n + own[k].length, false, 6); q.userData.most = n; return q; });
-    const put = (k: number, x: number, y: number, up: number, wide: number, high: number, v: number, warm: number) => {
-      const m = made[k]; if (m.count >= m.userData.most) return;
-      this.q.setFromAxisAngle(this.up, r() * 6.283); m.setMatrixAt(m.count, this.m.compose(this.p.set(x * S, up - 0.3, y * S), this.q, this.sc.set(wide, high, wide)));
-      m.setColorAt(m.count++, k === 5 ? c.setRGB(v * (1.05 + warm), v * (1.2 + warm), v * 0.95) : k === 3 ? c.setRGB(v, v * (0.92 + warm), v * 0.9) : c.setRGB(v * 0.86 * (1 + warm), v * 0.8, v * 0.8 * (1 - warm)));
+    this.beyond = ([[far('spruce0').geometry, wood('spruce0'), 1500], [far('spruce1').geometry, wood('spruce1'), 1300], [broken, wood('spruce1'), 150], [far('birch_full').geometry, wood('birch_full'), 620], [far('snag').geometry, wood('snag'), 130], [far('bush_autumn').geometry, low, 1900]] as [THREE.BufferGeometry, THREE.Material, number][]).map(([g, m, n]) => this.inst(g, m, n, false, 6));
+    const count = this.beyond.map(() => 0), by = new Map<number, Parameters<typeof stand>[3]>();
+    const grow = (k: number, x: number, y: number, up: number, wide: number, high: number, v: number, warm: number) => {
+      const mesh = this.beyond[k], at = (Math.floor(y / 16) + 9) * 64 + Math.floor(x / 16) + 9; if (count[k]++ >= mesh.instanceMatrix.count) return;
+      this.q.setFromAxisAngle(this.up, r() * 6.283); this.m.compose(this.p.set(x * S, up - 0.3, y * S), this.q, this.sc.set(wide, high, wide));
+      if (!by.has(at)) by.set(at, []);
+      by.get(at)!.push({ mesh, m: this.m.toArray(), c: k === 5 ? [v * (1.05 + warm), v * (1.2 + warm), v * 0.95] : k === 3 ? [v, v * (0.92 + warm), v * 0.9] : [v * 0.86 * (1 + warm), v * 0.8, v * 0.8 * (1 - warm)] });
     };
     for (let i = 0; i < 5200; i++) {
       // A spot on the edge, then some way out from it.
@@ -250,30 +255,17 @@ export class Plants {
       const x = w / 2 + (side < 2 ? t * 2 - 1 : side === 2 ? -1 : 1) * w / 2 * out, y = h / 2 + (side < 2 ? (side ? 1 : -1) : t * 2 - 1) * h / 2 * out, up = this.land.beyond(x, y);
       if (r() > 0.25 + 1.5 * ease(0.3, 0.6, lie.at(x * 0.11 + 40, y * 0.11))) continue; // clearings
       const old = 0.72 + 0.62 * lie.at(x * 0.05 + 9, y * 0.05 + 31), kind = r(), v = 0.55 + r() * 0.5, warm = (r() - 0.5) * 0.3;
-      if (kind < 0.05 + 0.75 * ease(0.52, 0.66, lie.at(x * 0.08 + 90, y * 0.08))) put(3, x, y, up, old * (0.8 + r() * 0.5), old * (0.95 + r() * 0.4), 0.75 + r() * 0.45, (r() - 0.5) * 0.25);
-      else if (r() < 0.045) put(4, x, y, up, 1, 0.9 + r() * 0.6, 0.8 + r() * 0.3, 0);
-      else if (r() < 0.05) put(2, x, y, up, old * 1.1, old * (1.2 + r() * 0.4), v, warm);
-      else { const s = old * (r() < 0.24 ? 0.3 + 0.35 * r() : r() < 0.07 ? 1.5 : 0.92 + 0.42 * r()); put(r() < 0.5 ? 0 : 1, x, y, up, s * (0.62 + r() * 0.42), s, v, warm); }
+      if (kind < 0.05 + 0.75 * ease(0.52, 0.66, lie.at(x * 0.08 + 90, y * 0.08))) grow(3, x, y, up, old * (0.8 + r() * 0.5), old * (0.95 + r() * 0.4), 0.75 + r() * 0.45, (r() - 0.5) * 0.25);
+      else if (r() < 0.045) grow(4, x, y, up, 1, 0.9 + r() * 0.6, 0.8 + r() * 0.3, 0);
+      else if (r() < 0.05) grow(2, x, y, up, old * 1.1, old * (1.2 + r() * 0.4), v, warm);
+      else { const s = old * (r() < 0.24 ? 0.3 + 0.35 * r() : r() < 0.07 ? 1.5 : 0.92 + 0.42 * r()); grow(r() < 0.5 ? 0 : 1, x, y, up, s * (0.62 + r() * 0.42), s, v, warm); }
     }
     for (let i = 0; i < 9000; i++) {
       const x = 2 + r() * (w - 4), y = 2 + r() * (h - 4), k = Math.floor(y) * w + Math.floor(x), t = tiles[k], wet = R.toLake[k];
       if (t !== Tile.Forest && t !== Tile.Meadow || r() > Math.exp(-wet / 9) * (t === Tile.Forest ? 0.8 : 0.5)) continue;
-      const s = 0.9 + 1.3 * r() * r(); put(5, x, y, R.at(x, y) + 0.15, s * (0.9 + r() * 0.6), s * (1 + r() * 0.5), 0.7 + r() * 0.7, r() * 0.7 - 0.25);
+      const s = 0.9 + 1.3 * r() * r(); grow(5, x, y, R.at(x, y) + 0.15, s * (0.9 + r() * 0.6), s * (1 + r() * 0.5), 0.7 + r() * 0.7, r() * 0.7 - 0.25);
     }
-    made.forEach((m, k) => { m.userData.most = m.count; m.userData.own = own[k]; for (const sp of own[k]) { m.setMatrixAt(m.count, this.m.fromArray(sp.m)); m.setColorAt(m.count++, c.setRGB(...sp.c)); } m.userData.all = m.count; m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true; });
-    this.beyond = made.slice(0, 5); this.thicket = made[5]; this.groves = made[3];
-  }
-  /** Where trees were last picked round, and how far (metres): the map's others are drawn by `beyond`. */
-  private picked3 = new THREE.Vector3();
-  /** Whether every tree on the map is drawn, however far off; and how far one can see then (metres). */
-  private get whole() { return this.reach >= 54; }
-  get sight() { return this.whole ? 300 : this.reach * S; }
-  /** Which of the woods past the reach show now: not those the weather hides, nor trees that have been cut. */
-  private showBeyond(edge: boolean, all: boolean) {
-    for (const m of this.beyond) {
-      const { most, own, all: every } = m.userData as { most: number; own: Spot[]; all: number }; m.visible = edge || all; m.count = all ? every : Math.floor(most * (this.reach > 48 ? 1 : 0.6));
-      if (all) own.forEach((sp, i) => { const down = this.g.amountOf(sp.o) <= 0, at = (most + i) * 16 + 13, y = down ? -999 : sp.m[13], a = m.instanceMatrix.array; if (a[at] !== Math.fround(y)) { a[at] = y; m.instanceMatrix.needsUpdate = true; } });
-    }
+    this.edge = [...by].map(([at, trees]) => stand((at % 64 - 9) * 16 + 8, (Math.floor(at / 64) - 9) * 16 + 8, 12, trees));
   }
 
   /** The small growth: tall grass, moss, dead ferns, young spruce, and loose stones. */
@@ -333,7 +325,7 @@ export class Plants {
     if (low) k.low = low.map(([b, m, shadow = true]) => this.inst(b.geo(this.mats[m]), this.mats[m], max, shadow));
     if (far) {
       const rt = new THREE.WebGLRenderTarget(...far.px ?? [192, 384] as [number, number], { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: 4 });
-      k.far = { mesh: this.inst(board(far), patch(new THREE.MeshLambertMaterial({ map: rt.texture, alphaTest: 0.2, side: THREE.DoubleSide }), { key: 'far', soft: true, cut: true, vpars: 'uniform vec3 uEye;', vmain: BOARD, color: SHADED }), far.max, false, 2), ...far, rt };
+      k.far = { mesh: this.inst(board(far), patch(new THREE.MeshLambertMaterial({ map: rt.texture, alphaTest: 0.2, side: THREE.DoubleSide, alphaToCoverage: true }), { key: 'far', soft: true, cut: true, vpars: 'uniform vec3 uEye;', vmain: BOARD, color: SHADED }), far.max, false, 2), ...far, rt };
     }
     this.kinds.set(name, k);
   }
@@ -469,6 +461,15 @@ export class Plants {
     renderer.toneMapping = tone; renderer.shadowMap.enabled = shadows; U.cut.value = 1; U.wind.value = wind;
   }
 
+  /** The trees drawn as far pictures now, by kind, with how wide and high such a picture is; and which way they were picked: for the lake to show (shore.ts). */
+  *woods(): Iterable<[string, THREE.InstancedMesh, number, number]> {
+    for (const [name, k] of this.kinds) if (k.far && !name.startsWith('bush')) yield [name, k.far.mesh, k.far.w, k.far.h];
+    for (const [i, name, s] of [[0, 'spruce0', SPRUCE], [1, 'spruce1', SPRUCE], [3, this.leaves, BIRCH]] as const) yield [name, this.beyond[i], s.w, s.h];
+  }
+  get aim() { return this.at; }
+  /** How the birches are now. */
+  private leaves = 'birch_full';
+
   /** Something was picked, cut or built on: draw it all again next frame. */
   touch() { this.key = ''; }
 
@@ -536,7 +537,9 @@ export class Plants {
   /** Picks what to draw round the player (tiles), of what the camera can see. */
   update(px: number, py: number, yaw: number, dt: number, eye: Eye) {
     this.fallStep(dt);
-    const g = this.g, look = `${g.season}|${Math.round(U.snow.value * 20)}`, at = this.at, R = Math.min(this.reach, Math.ceil(Math.max(this.lost * Math.hypot(1, eye.tan) + Math.hypot(px - eye.x, py - eye.y), eye.shade) / 3) * 3); // haze goes by depth, so it hides less at the sides
+    const g = this.g, look = `${g.season}|${Math.round(U.snow.value * 20)}`, at = this.at;
+    // On a clear day every tree there is, however far off; in haze those it doesn't hide (it goes by depth, so it hides less at the sides).
+    const R = this.lost > 55 ? 999 : Math.ceil(Math.max(this.lost * Math.hypot(1, eye.tan) + Math.hypot(px - eye.x, py - eye.y), eye.shade) / 3) * 3;
     if (look !== this.lookKey) { this.lookKey = look; this.key = ''; }
     if (!this.key) this.drawBlazes();
     // Only when you've gone a way or turned: what's picked reaches past the edges of the view by as much.
@@ -545,19 +548,24 @@ export class Plants {
     const fx = Math.sin(yaw), fy = -Math.cos(yaw);
     this.at = { x: px, y: py, yaw, ex: eye.x, ey: eye.y, tan: eye.tan, pad: eye.pad + STEP, shade: eye.shade, fx, fy, R };
     this.scatter(px, py, true);
-    const edge = this.reach > 44 && (R === this.reach || Math.min(px, py, g.world.w - px, g.world.h - py) < R + 4); // they stand past the map's edge
-    this.showBeyond(edge, this.whole && R === this.reach); this.picked3.set(px * S, py * S, R * S);
-    this.thicket.visible = this.reach > 48 && R > 26;
+    if (!this.key) this.stands.clear();
     this.key = 'drawn';
+    for (const m of this.beyond) m.count = 0;
     for (const k of this.kinds.values()) { for (const m of k.meshes) m.count = 0; for (const m of k.low ?? []) m.count = 0; if (k.far) k.far.mesh.count = 0; }
     const day = g.season, runDay = g.day, list = this.picks, now = (name: string) => this.kinds.get(name)!.far!.mesh.material as THREE.MeshLambertMaterial;
-    (this.groves.material as THREE.MeshLambertMaterial).map = now(day > 9 ? 'birch_bare' : day > 4 ? 'birch_thin' : 'birch_full').map; (this.thicket.material as THREE.MeshLambertMaterial).map = now(day > 15 ? 'bush_bare' : day > 7 ? 'bush_berries' : 'bush_autumn').map;
+    this.leaves = day > 9 ? 'birch_bare' : day > 4 ? 'birch_thin' : 'birch_full'; (this.beyond[3].material as THREE.MeshLambertMaterial).map = now(this.leaves).map; (this.beyond[5].material as THREE.MeshLambertMaterial).map = now(day > 15 ? 'bush_bare' : day > 7 ? 'bush_berries' : 'bush_autumn').map;
+    const far = this.edge.filter((q) => (q.d = Math.hypot(q.x - px, q.y - py)) < R + q.r && this.seen(q.x, q.y, q.r));
     list.length = 0;
-    const x0 = Math.floor((px - R) / 8), x1 = Math.floor((px + R) / 8), y0 = Math.floor((py - R) / 8), y1 = Math.floor((py + R) / 8);
-    for (let cy = Math.max(0, y0); cy <= y1; cy++) for (let cx = Math.max(0, x0); cx <= x1; cx++) {
-      const bx = cx * 8 + 4, by = cy * 8 + 4;
-      if (Math.hypot(bx - px, by - py) > eye.shade + 6 && !this.seen(bx, by, 7)) continue;
-      for (const sp of this.cells.get(cy * 64 + cx) ?? []) {
+    const from = (v: number) => Math.max(0, Math.floor((v - R) / 8)), to = (v: number, end: number) => Math.min(end - 1, v + R) / 8, y1 = to(py, g.world.h), x1 = to(px, g.world.w);
+    for (let cy = from(py); cy <= y1; cy++) for (let cx = from(px); cx <= x1; cx++) {
+      const bx = cx * 8 + 4, by = cy * 8 + 4, off = Math.hypot(bx - px, by - py), c = cy * 64 + cx;
+      if (off > eye.shade + 6 && !this.seen(bx, by, 7) || off > R + 6) continue;
+      if (off > BLOCKS) {
+        let q = this.stands.get(c);
+        if (!q) this.stands.set(c, q = stand(bx, by, 7, (this.cells.get(c) ?? []).flatMap((sp) => { const name = isTree(sp.o.type) && !this.hidden.has(sp.o.id) && this.modelOf(sp, day, runDay), mesh = name && this.kinds.get(name)!.far?.mesh; return mesh ? [{ mesh, m: sp.m, c: sp.c }] : []; })));
+        q.d = off; far.push(q); continue;
+      }
+      for (const sp of this.cells.get(c) ?? []) {
         const x = sp.x / S, y = sp.z / S, d = Math.hypot(x - px, y - py), tree = isTree(sp.o.type);
         if (d > (tree ? R : SMALL_REACH) || this.hidden.has(sp.o.id)) continue;
         // Out of view, a thing counts only for the shadow it throws into it.
@@ -574,6 +582,11 @@ export class Plants {
       if (k.far && d > this.full) put(k.far.mesh, sp); else for (const m of k.low && d > this.fine ? k.low : k.meshes) { put(m, sp); for (const e of sp.also ?? []) put(m, e); }
     }
     list.length = 0;
+    for (const q of far.sort((a, b) => a.d - b.d)) for (const { mesh, m, c } of q.lists) {
+      const n = Math.min(c.length / 3, mesh.instanceMatrix.count - mesh.count), all = n * 3 === c.length; if (n <= 0) continue;
+      (mesh.instanceMatrix.array as Float32Array).set(all ? m : m.subarray(0, n * 16), mesh.count * 16); (mesh.instanceColor!.array as Float32Array).set(all ? c : c.subarray(0, n * 3), mesh.count * 3); mesh.count += n;
+    }
+    for (const m of this.beyond) send(m);
     for (const k of this.kinds.values()) { for (const m of k.meshes) send(m); for (const m of k.low ?? []) send(m); if (k.far) send(k.far.mesh); }
   }
 
@@ -698,7 +711,7 @@ export class Plants {
   dispose() {
     for (const k of this.kinds.values()) { for (const m of [...k.meshes, ...k.low ?? []]) { m.geometry.dispose(); m.dispose(); } if (k.far) { k.far.mesh.geometry.dispose(); (k.far.mesh.material as THREE.Material).dispose(); k.far.mesh.dispose(); k.far.rt.dispose(); } }
     for (const m of [...this.small, ...this.smallLow]) if (m) { m.geometry.dispose(); m.dispose(); }
-    for (const m of [...this.beyond, this.thicket]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); m.dispose(); }
+    for (const m of this.beyond) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); m.dispose(); }
     for (const m of Object.values(this.mats)) m.dispose();
   }
 }
