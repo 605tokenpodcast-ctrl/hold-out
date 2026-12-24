@@ -733,6 +733,11 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     /** Pulled tight over the heap and all that's laid on it, `up` from the leaves (metres). */
     const over = (a: number, t: number, up: number): V => { const [x, y, z] = heap(a, t, 1.07), n = Math.hypot(x, y - 0.2) || 1; return [x + x / n * up, y + (y - 0.2) / n * up, z]; };
     tarpOver(b, M, L, done, (u, v) => over(0.5 + u * 0.42, 0.84 * (1 - v), 0.155 + 0.02 * Math.sin(u * 9 + v * 7)));
+    if (done && L.lashed) for (const t of [0.12, 0.52]) {
+      const pegs = [-1, 1].map((q): V => { const [x, , z] = heap(q < 0 ? 0 : 1, t); return [x * 1.12 + q * 0.3, ground(x + q * 0.4, z), z]; });
+      bent(b, M.plain, [pegs[0], ...Array.from({ length: 9 }, (_, i) => over(0.09 + i * 0.1025, t, L.tarp ? 0.195 : 0.14)), pegs[1]], [0.012, 0.012], '#d5bb86', undefined, 40, 5);
+      for (const [q, [x, y, z]] of pegs.entries()) b.log(M.bark, [x + (q ? 0.02 : -0.02), y + 0.2, z], [x - (q ? 0.04 : -0.04), y - 0.2, z], 0.025, WOOD);
+    }
     return;
   }
   if (type === 'aframe') {

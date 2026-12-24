@@ -94,6 +94,15 @@ describe('the camp', () => {
         camp.dispose();
       }
     });
+
+    it('shows its lashing, over everything and down to pegs in the ground', () => {
+      for (const type of ['debris', 'aframe'] as const) for (const tarped of [false, true]) {
+        const plain = hut(type, { tarped }), tied = hut(type, { tarped, lashed: true }), key = (p: THREE.Vector3) => p.toArray().map((v) => v.toFixed(4)).join(), had = new Set(points(plain.of(plain.camp.mats.plain)).map(key));
+        const cords = points(tied.of(tied.camp.mats.plain)).filter((p) => !had.has(key(p))), roof = tied.of(tied.camp.mats.thatch, ...(tarped ? [tied.camp.mats.tarp] : [])), ray = new THREE.Raycaster(); let over = 0, under = 0;
+        for (const p of cords) { ray.set(new THREE.Vector3(p.x, 9, p.z), new THREE.Vector3(0, -1, 0)); const hit = ray.intersectObjects(roof)[0]; if (hit) { if (p.y > hit.point.y - 0.025) over++; else under++; } }
+        expect(over, type).toBeGreaterThan(20); expect(under / over, `${type}: how much of the cord is under the roof`).toBeLessThan(0.03); expect(Math.min(...cords.map((p) => p.y))).toBeLessThan(0.02); plain.camp.dispose(); tied.camp.dispose();
+      }
+    });
   });
 
   describe('makes again only what looks different', () => {
