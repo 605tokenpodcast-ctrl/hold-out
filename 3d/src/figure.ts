@@ -73,7 +73,7 @@ export function loadFigure(): Promise<void> {
 /** What each thing is made of: its colour on you and on a medic, its weave (see `fabric` in paint.ts), and what the weather does to it. */
 interface Stuff { you: string; medic?: string; weave?: 'coat' | 'twill' | 'knit' | 'hide'; k?: number; frost?: number; wet?: number; thin?: number; mitt?: boolean }
 const STUFF: Record<string, Stuff> = {
-  coat: { you: '#742a21', medic: '#c2560f', weave: 'coat', k: 0.8, frost: 0.55, wet: 1, thin: 1 }, trim: { you: '#43201b', medic: '#7c340c', weave: 'coat', k: 0.8, frost: 0.4, wet: 1, thin: 1 },
+  coat: { you: '#543226', medic: '#c2560f', weave: 'coat', k: 0.8, frost: 0.55, wet: 1, thin: 1 }, trim: { you: '#382219', medic: '#7c340c', weave: 'coat', k: 0.8, frost: 0.4, wet: 1, thin: 1 },
   trousers: { you: '#33383a', medic: '#1c2531', weave: 'twill', k: 1, frost: 0.15, wet: 1, thin: 0.7 },
   boot: { you: '#33241a', medic: '#2a241f', weave: 'hide', k: 1, wet: 0.5 }, sole: { you: '#15120f' }, lace: { you: '#a08a5e' }, sock: { you: '#6f6656', weave: 'knit', k: 1, frost: 0.4 },
   glove: { you: '#3a2c20', medic: '#1b1e22', weave: 'hide', k: 0.7, mitt: true }, skin: { you: '#b67c5e' }, lip: { you: '#95584a' }, hair: { you: '#3d2a1d', frost: 0.55 }, eye: { you: '#cfc6bc' }, iris: { you: '#1b1411' },
@@ -159,18 +159,18 @@ function cloth(w: Wear): THREE.MeshLambertMaterial {
  */
 interface Made { frost?: number; wet?: number; mitt?: boolean; gloss?: number; weave?: [(typeof WEAVES)[number], number]; dirt?: number; own?: number; medic?: [string, number] }
 const MADE: Record<string, Made> = {
-  coat: { frost: 0.55, wet: 1, weave: ['coat', 0.8], dirt: 0.8, own: 0.058, medic: ['#c2560f', 0.105] }, hood: { frost: 0.55, wet: 1, weave: ['coat', 0.7], own: 0.011, medic: ['#c2560f', 0.08] }, trousers: { frost: 0.15, wet: 1, weave: ['twill', 1], dirt: 1, own: 0.04, medic: ['#1c2531', 0.07] },
-  boot: { wet: 0.5, gloss: 0.34, weave: ['hide', 0.9], dirt: 1, own: 0.019, medic: ['#2a241f', 0.034] }, sole: { dirt: 1, own: 0.002, medic: ['#15120f', 0.012] }, sock: { frost: 0.4, weave: ['knit', 1], dirt: 0.7, own: 0.044, medic: ['#6f6656', 0.17] }, laces: { dirt: 0.8, own: 0.08, medic: ['#a08a5e', 0.35] }, glove: { mitt: true, gloss: 0.24, weave: ['hide', 0.9], dirt: 0.5, own: 0.011, medic: ['#1b1e22', 0.034] },
-  hat: { frost: 0.5, weave: ['knit', 0.5], own: 0.03 }, band: { frost: 0.4, weave: ['knit', 0.5], own: 0.015 }, headlamp: { gloss: 0.2 }, lens: { gloss: 0.9 }, harness: { gloss: 0.15, weave: ['twill', 0.7] }, buckles: { gloss: 0.7 }, pack: { frost: 0.35, wet: 0.5, weave: ['twill', 1], dirt: 0.6, own: 0.039 }, lid: { frost: 0.6, wet: 0.5, weave: ['twill', 1], dirt: 0.3, own: 0.019 }, packstraps: { weave: ['twill', 0.7] }, bedroll: { frost: 0.6, wet: 0.5, weave: ['twill', 0.8], dirt: 0.3, own: 0.029 },
+  coat: { frost: 0.55, wet: 1, weave: ['coat', 0.8], dirt: 0.8, own: 0.076, medic: ['#c2560f', 0.138] }, hood: { frost: 0.55, wet: 1, weave: ['coat', 0.7], own: 0.032, medic: ['#c2560f', 0.233] }, trousers: { frost: 0.15, wet: 1, weave: ['twill', 1], dirt: 1, own: 0.066, medic: ['#1c2531', 0.116] },
+  boot: { wet: 0.5, gloss: 0.34, weave: ['hide', 0.9], dirt: 1, own: 0.034, medic: ['#2a241f', 0.061] }, sole: { dirt: 1, own: 0.013, medic: ['#15120f', 0.078] }, sock: { frost: 0.4, weave: ['knit', 1], dirt: 0.7, own: 0.087, medic: ['#6f6656', 0.336] }, laces: { dirt: 0.8, own: 0.089, medic: ['#a08a5e', 0.389] }, glove: { mitt: true, gloss: 0.24, weave: ['hide', 0.9], dirt: 0.5, own: 0.042, medic: ['#1b1e22', 0.13] },
+  hat: { frost: 0.5, weave: ['knit', 0.5], own: 0.04 }, band: { frost: 0.4, weave: ['knit', 0.5], own: 0.029 }, headlamp: { gloss: 0.2 }, lens: { gloss: 0.9 }, harness: { gloss: 0.15, weave: ['twill', 0.7] }, buckles: { gloss: 0.7 }, pack: { frost: 0.35, wet: 0.5, weave: ['twill', 1], dirt: 0.6, own: 0.057 }, lid: { frost: 0.6, wet: 0.5, weave: ['twill', 1], dirt: 0.3, own: 0.046 }, packstraps: { weave: ['twill', 0.7] }, bedroll: { frost: 0.6, wet: 0.5, weave: ['twill', 0.8], dirt: 0.3, own: 0.049 },
 };
 /** Your clothes' colours, in place of the brighter ones painted on the model's picture. A part left out keeps its picture's own; so does everything, if this is empty. */
-const WORN: Record<string, string> = { coat: '#3e2820', hood: '#241812', trousers: '#3c3d39', boot: '#3b2b20', sock: '#4d483e', glove: '#33271c', hat: '#2b2725', band: '#211e1d', pack: '#433c2c', lid: '#2f2a1f', bedroll: '#2e3126' };
+const WORN: Record<string, string> = { coat: '#3a251b', hood: '#241812', trousers: '#3c3d39', boot: '#3b2b20', sock: '#4d483e', glove: '#33271c', hat: '#2b2725', band: '#211e1d', pack: '#433c2c', lid: '#2f2a1f', bedroll: '#2e3126' };
 /** How much of the picture's own colouring is left under a dye of yours. */
-const OWN = 0.12;
+const OWN = 0.05;
 const made = new Map<string, THREE.BufferGeometry>();
 function madeShape(kind: 'you' | 'medic', group: string): THREE.BufferGeometry {
-  // A medic has no beard, hat or pack; the hard hat and the crosses are the sculpted ones.
-  const g = built('survivor')!.groups.get(group)!, medic = kind === 'medic', only = !medic ? undefined : group === 'cloth' ? g.parts.map((p) => p.name).filter((n) => MADE[n].medic) : group === 'beard' ? ['brows'] : group === 'fur' ? ['ruff'] : undefined, key = only ? kind + group : group;
+  // A medic has no beard, brows, hat or pack; the hard hat and the crosses are the sculpted ones.
+  const g = built('survivor')!.groups.get(group)!, medic = kind === 'medic', only = !medic ? undefined : group === 'cloth' ? g.parts.map((p) => p.name).filter((n) => MADE[n].medic) : group === 'fur' ? ['ruff'] : undefined, key = only ? kind + group : group;
   let geo = made.get(key);
   if (geo) return geo;
   geo = groupShape(g, only);
@@ -235,7 +235,7 @@ const FLESH = {
   color: `diffuseColor.rgb *= vec3(0.86, 0.84, 0.82);
       if (uSheen > 0.5) {
         vec3 o = vec3(abs(vOP.x), vOP.yz);
-        float raw = exp(-dot(o - vec3(0.0, 1.622, -0.11), o - vec3(0.0, 1.622, -0.11)) * 2600.0) + 0.5 * exp(-dot(o - vec3(0.048, 1.622, -0.075), o - vec3(0.048, 1.622, -0.075)) * 2200.0) + 0.8 * smoothstep(0.08, 0.089, o.x);
+        float raw = exp(-dot(o - vec3(0.0, 1.61, -0.118), o - vec3(0.0, 1.61, -0.118)) * 2600.0) + 0.5 * exp(-dot(o - vec3(0.048, 1.622, -0.075), o - vec3(0.048, 1.622, -0.075)) * 2200.0) + 0.8 * smoothstep(0.08, 0.089, o.x);
         float patchy = vnoise(vOP.xy * 95.0 + vOP.z * 70.0) * 0.6 + vnoise(vOP.yx * 260.0 + vOP.z * 190.0) * 0.4;
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.98, 0.7, 0.66), clamp(raw * (0.2 + 0.7 * patchy), 0.0, 1.0)) * (0.86 + 0.28 * patchy) * mix(vec3(1.0), vec3(0.93, 0.86, 0.78), smoothstep(1.655, 1.68, vOP.y));
         float near = 1.0 - smoothstep(1.2, 3.0, distance(vWP, uEye));
@@ -261,7 +261,7 @@ const madeNeeds = (k: Skin, plain: { value: number }) => patch(new THREE.MeshLam
       if (uPlain < 0.5) { a = texture2D(uStainA, vMapUv).rgb; b = texture2D(uStainB, vMapUv).rgb; split = smoothstep(0.7, 0.95, b.g) * smoothstep(0.3, 0.12, a.b); }
       float lip = smoothstep(0.6, 0.95, b.g); b.g *= 0.3 + 0.7 * lip; a.b *= 0.5 + 0.5 * lip; a *= uSkinA; b *= uSkinB;
       c = mix(c, vec3(0.2, 0.082, 0.052), 0.55 * lip); // weathered lips, not painted ones
-      float l = dot(c, vec3(0.3, 0.55, 0.15));
+      float l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(c, l * vec3(1.45, 0.95, 0.7), 0.8 * smoothstep(0.11, 0.04, l)); // the hair painted under the beard, as brown as the beard
       c = mix(c, l * vec3(1.28, 1.12, 1.02) + 0.03, uPale * 0.6 * (1.0 - 0.7 * lip)); c = mix(c, l * vec3(1.0, 1.06, 0.6), uGreen * 0.6);
       c *= mix(vec3(1.0), vec3(0.5, 0.36, 0.44), a.r); c *= mix(vec3(1.0), vec3(0.46, 0.38, 0.38), b.r);
       c = mix(c, l * vec3(2.0, 0.68, 0.6), a.g * 0.6); c = mix(c, l * vec3(0.72, 0.72, 1.35), b.g * 0.75);
@@ -279,7 +279,10 @@ const madeEyes = (k: Skin) => patch(new THREE.MeshLambertMaterial({ vertexColors
 const madeHair = (w: Wear, map: THREE.Texture, dark: number, frost: number, tint: string, gleam: number, brows = false) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map, side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), {
   key: `made-hair${brows ? '-face' : ''}`, soft: true, rim: 0.3, uniforms: { uFrostK: w.frost, uDark: { value: dark }, uTakes: { value: frost } }, vpars: 'varying vec3 vOP;', vmain: `vOP = position; ${JOINTED}`,
   pars: 'varying vec3 vOP; uniform float uFrostK, uDark, uTakes;', color: `{ diffuseColor.rgb *= uDark * ${tint}; if (uSheen > 0.5) diffuseColor.rgb *= mix(0.42, 1.12, smoothstep(1.0, 0.45, vMapUv.y));
-      ${brows ? 'if (vOP.y > 1.664 && vOP.z < -0.05 && abs(vOP.x) < 0.062) { diffuseColor.a *= smoothstep(0.1, 0.45, vnoise(vec2(vMapUv.x * 260.0, vMapUv.y * 5.0))); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.028, 0.018), 0.75); }' : ''}
+      ${brows ? `// A lock is far more hairs than its picture can hold from here: gaps between them, wider to the tip, and the brows darker and finer.
+      bool brow = vOP.y > 1.648 && vOP.z < -0.05 && abs(vOP.x) < 0.066; float part = vnoise(vec2(vMapUv.x * (brow ? 260.0 : 130.0), vMapUv.y * 4.0 + floor(vMapUv.x * 4.0) * 7.0));
+      diffuseColor.a *= brow ? smoothstep(0.1, 0.45, part) : smoothstep(-0.1, 0.35, part - 0.6 * smoothstep(0.6, 0.0, vMapUv.y));
+      diffuseColor.rgb = brow ? mix(diffuseColor.rgb, vec3(0.05, 0.028, 0.018), 0.75) : mix(diffuseColor.rgb, vec3(0.078, 0.046, 0.03), 0.68) * (0.7 + 0.6 * part);` : ''}
       ${FROSTED('uTakes')} }`, light: '0.3 * max(ndl, 0.0) + 0.7 * smoothstep(-0.35, 1.0, ndl)', glow: strands(gleam),
 });
 
@@ -294,7 +297,9 @@ export function wearBody(b: Body, kind: 'you' | 'medic') {
   if (medic && sculpted) more(kitShape(), b.mat, true); else b.mat.dispose();
   b.mesh.geometry = madeShape(kind, 'cloth'); b.mesh.material = own(madeCloth(b.wear, medic, plain)); ranged(b.mesh, detail, 9, plain); b.mesh.updateMorphTargets();
   more(madeShape(kind, 'face'), medic ? madeShaved(plain) : madeNeeds(b.skin, plain), true); more(madeShape(kind, 'eyes'), madeEyes(b.skin), false);
-  more(madeShape(kind, 'beard'), madeHair(b.wear, picture('beard'), 1, 0.55, 'vec3(0.6, 0.68, 0.76)', 0.16, true), false); more(madeShape(kind, 'fur'), madeHair(b.wear, picture('tuft'), medic ? 0.3 : 1, 0.85, 'vec3(0.62, 0.65, 0.7)', 0.35), true);
+  // A medic is shaven, and goggles hide the brows.
+  if (!medic) more(madeShape(kind, 'beard'), madeHair(b.wear, picture('beard'), 1, 0.55, 'vec3(0.6, 0.68, 0.76)', 0.16, true), false);
+  more(madeShape(kind, 'fur'), madeHair(b.wear, picture('tuft'), medic ? 0.3 : 1, 0.85, 'vec3(0.62, 0.65, 0.7)', 0.35), true);
   b.made = true;
 }
 /** Pulls every part of a body that can be: `shapes` says how far, 0..1, by name. */
