@@ -345,8 +345,9 @@ export class Land {
           float gust = uCreek > 0.5 ? 0.5 : smoothstep(0.25, 0.75, texture2D(uDrift, vWP.xz * vec2(0.0045, 0.008) + vec2(uTime * (0.002 + 0.01 * uSkyWind), 0.0)).r);
           if (uFine > 1.5 && uCreek < 0.5) {
             // On quick devices: ripples of a size the eye can just make out, however far off, so the lake never goes flat; and narrower lanes in the wide ones.
-            float o = log2(max(away, 6.0) / 6.0), f = 0.8 * exp2(-floor(o)); vec2 p = B * vWP.xz, px = B * dFdx(vWP.xz), py = B * dFdy(vWP.xz);
-            vec3 t3 = mix(textureGrad(uRipple, p * f + uTime * flow * 3.5 * sqrt(f), px * f, py * f).rgb, textureGrad(uRipple, p * f * 0.5 + uTime * flow * 3.5 * sqrt(f * 0.5), px * f * 0.5, py * f * 0.5).rgb, fract(o));
+            float o = log2(max(away, 6.0) / 6.0), f = 0.8 * exp2(-floor(o)), next = smoothstep(0.5, 0.95, fract(o)); vec2 p = B * vWP.xz, px = B * dFdx(vWP.xz), py = B * dFdy(vWP.xz);
+            vec3 t3 = textureGrad(uRipple, p * f + uTime * flow * 3.5 * sqrt(f), px * f, py * f).rgb;
+            if (next > 0.0) t3 = mix(t3, textureGrad(uRipple, p * f * 0.5 + uTime * flow * 3.5 * sqrt(f * 0.5), px * f * 0.5, py * f * 0.5).rgb, next);
             r = r * 0.45 + (t3.rg - 0.5) * B * 1.35; froth = froth * 0.45 + t3.b * 0.55; cap = t2.b * 0.5 + t1.b * 0.3 + (t1.r - 0.5) * 0.35 + (t3.b - 0.5) * 0.5 + 0.1;
             gust = clamp(gust * 0.6 + 0.9 * smoothstep(0.3, 0.8, texture2D(uDrift, vWP.xz * vec2(0.017, 0.041) + vec2(uTime * 0.006, 0.2)).r) - 0.1, 0.0, 1.0);
             rough = (0.006 + 0.2 * uSkyWind * sqrt(uSkyWind)) * mix(0.12 + 1.75 * gust, 0.65 + 0.7 * gust, uSkyWind); r *= (4.2 - 1.8 * uSkyWind) * rough; wBlur = rough * (0.3 + 0.35 * uSkyWind + 0.6 * smoothstep(8.0, 110.0, away));
@@ -368,7 +369,7 @@ export class Land {
           vec3 water = mix(vec3(0.115, 0.095, 0.050), vec3(0.030, 0.042, 0.036), smoothstep(0.05, 0.9, depth));
           water = mix(water, vec3(0.006, 0.014, 0.019), smoothstep(0.7, 2.6, depth));
           // How much of the bed it hides goes by how far you look through it: at a slant half as far again as straight down.
-          float a = 1.0 - exp(-1.9 * max(depth, 0.0) / sqrt(0.435 + 0.565 * view.y * view.y));
+          float a = 1.0 - exp(-1.25 * max(depth, 0.0) / sqrt(0.435 + 0.565 * view.y * view.y));
           if (uCreek < 0.5) {
             // Small waves run up the shore: a broken line of foam, and another on its way in behind it.
             float run = uTime * (0.5 + 0.35 * uSkyWind) + vWP.x * 0.35 + vWP.z * 0.28 + t2.b * 5.0, lap = 0.035 + 0.03 * sin(run);
@@ -452,7 +453,7 @@ export class Land {
           vec3 v = normalize(uEye - vWP), back = reflect(-v, wN); vec2 on = normalize(-v.xz);
           q += vec2(dot(back.xz, vec2(on.y, -on.x)) * uRes.y / uRes.x, v.y - abs(back.y)) * 0.94;
           float soft = min(log2(1.0 + 150.0 * wBlur), 3.5);
-          m = textureLod(uMirror, clamp(q, 0.002, 0.998), soft).rgb * 0.46 + textureLod(uMirror, clamp(q - vec2(0.0, wBlur * 0.6), 0.002, 0.998), soft).rgb * 0.32 + textureLod(uMirror, clamp(q - vec2(0.0, wBlur * 1.6), 0.002, 0.998), soft + 0.5).rgb * 0.22;
+          m = textureLod(uMirror, clamp(q - vec2(0.0, wBlur * 0.15), 0.002, 0.998), soft).rgb * 0.62 + textureLod(uMirror, clamp(q - vec2(0.0, wBlur * 1.2), 0.002, 0.998), soft + 0.6).rgb * 0.38;
         } else m = texture2D(uMirror, clamp(q + vec2(wN.x, -abs(wN.z) * 1.6 - abs(wN.x) * 0.5) * 0.22 / (1.0 + distance(vWP, uEye) * 0.03) * mix(0.25, 1.0, wOpen), 0.002, 0.998)).rgb;
         gl_FragColor.rgb = mix(gl_FragColor.rgb, m * 0.94 + min(wGlint, vec3(1.0)) * 0.6 * smoothstep(0.22, 0.5, max(m.r, m.g)), // no sun comes off the water where the far trees stand before it
           clamp(wFres, 0.0, 1.0) * uMirrorK);

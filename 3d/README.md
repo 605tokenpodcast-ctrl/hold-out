@@ -18,8 +18,12 @@ turns the map's tiles and heights into ground and water, `plants.ts`, `camp.ts`,
 The sky's colours, the sun's and the shade's all come from one table of how air scatters light (`air.ts`, made by `art/air.py`), so change
 `openAt`, `SUN` and `FILL` in `sky.ts` rather than painting an hour by hand. The clouds (`clouds.ts`, `art/clouds.py`) are taken from photographed skies
 and turned so their sun is the game's. `tone.ts` is the film-like curve everything goes through; it changes three.js's own, and does the same sums in code for the sky.
-Far things fade into the dark of the wooded hills (`far` in `sky.ts`, also the fog's colour), not into the sky. Models are made in
-code. The ground, bark, boughs, leaves, ferns, grass, the shapes of the stones, and the fallen logs, stumps, branches, pot, bowl and first aid tin (`scans.ts`) come from free (CC0) photos and scans
+Far things fade into the dark of the wooded hills (`far` in `sky.ts`, also the fog's colour), not into the sky, and most toward their feet. The mountains
+(`range.webp`, `art/mountains.py`) are the slopes, bare ground and snow of real ones, lit as they're drawn. The woods beyond the trees you could walk up to are a card
+for each tree, turned to you (`makeBeyond` in `plants.ts`); on the first two pace steps they take in every tree on the map, so nothing has to be hidden on a clear day.
+Mist is a low sheet in drifting banks (`kit.ts`; `sky.ts` has the same sums for the sky behind it). Camp smoke is one ribbon through the air the fire let go of (`Smoke` in `fx.ts`),
+wearing a film of a gas worked out by `art/fire/smoke.py` and `smokefilm.py`. The lake's finer half (`uFine` 2 in `land.ts`) is for the first two pace steps only.
+Models are made in code. The ground, bark, boughs, leaves, ferns, grass, the shapes of the stones, and the fallen logs, stumps, branches, pot, bowl and first aid tin (`scans.ts`) come from free (CC0) photos and scans
 (`art/CREDITS.md`), loaded by `photos.ts`; a photo that doesn't arrive is painted in code instead, as every other
 texture is (`paint.ts`). The title screen's two pictures are screenshots of the game. `pace.ts` watches frame times and trades sharpness, shadows, lake reflections (`mirror.ts`) and how far the forest is drawn for smoothness, a step at a time.
 
