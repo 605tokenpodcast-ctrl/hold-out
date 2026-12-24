@@ -290,8 +290,7 @@ export class Camp {
     }
     for (const h of s.iceHoles) {
       const t = g.tileXY(h), open = g.holeOpen(h), b = new Build();
-      b.ball(M.cut, [0, 0.0, 0], [0.24, 0.012, 0.24], open ? '#04090d' : '#8fa6b4', [0, 0, 0], 12);
-      for (let i = 0; i < 9; i++) b.ball(M.snow, [Math.cos(i * 0.7) * 0.31, 0.02, Math.sin(i * 0.7) * 0.31], [0.07, 0.04, 0.06], '#bcd0de', [0, i, 0], 6, 0.1, i + 1);
+      iceHole(b, M, open, h, 0.24);
       put(b, (t.x + 0.5) * S, 0.03, (t.y + 0.5) * S);
     }
     this.stores(put, cover);
@@ -482,7 +481,7 @@ function cairn(b: Build, M: CampMats, cover: number, id: number) {
   for (let i = 0; i < n; i++) {
     // A blocky one at the foot, slabs over it, and a round one to finish.
     const t = i / (n - 1), top = i === n - 1, w = 0.88 - 0.6 * Math.pow(t, 0.8) + (r() - 0.5) * 0.08, h = (1.2 / n) * (i ? 1.16 - 0.32 * t : 1.4), slip = i ? 0.07 : 0, set = i && !top ? FLAT : ROUND;
-    stone(b, M.rock, set[Math.floor(r() * set.length)], [(r() - 0.5) * slip, y + h / 2, (r() - 0.5) * slip], [w, h, w * (0.8 + r() * 0.2)], ['#827d74', '#6d6a63', '#8d8579', '#77756f'][Math.floor(r() * 4)], [(r() - 0.5) * 0.1, r() * 6.28, (r() - 0.5) * 0.1]);
+    stone(b, M.rock, set[Math.floor(r() * set.length)], [(r() - 0.5) * slip, y + h / 2, (r() - 0.5) * slip], [w, h, w * (0.8 + r() * 0.2)], ['#625e57', '#4f4d48', '#6b645b', '#575550'][Math.floor(r() * 4)], [(r() - 0.5) * 0.1, r() * 6.28, (r() - 0.5) * 0.1]);
     if (cover > 0.3) b.ball(M.snow, [0, y + h * 0.9, 0], [w * 0.36, h * 0.2 * Math.min(1, cover * 1.5), w * 0.32], '#eef3f8', [0, 0, 0], 8);
     y += h * 0.8; // settled into the one below
   }
@@ -515,16 +514,39 @@ function snare(b: Build, M: CampMats, st: Structure) {
   b.add(M.plain, new THREE.TorusGeometry(0.115, 0.0042, 5, 30), wire, trs([0, 0.2, 0.01], [0, 0.12, 0], [0.94, 1.05, 1]));
   if (st.baited) for (let i = 0; i < 3; i++) b.ball(M.plain, [0.05 * i - 0.05, 0.03, 0.12], [0.02, 0.018, 0.02], '#8d1a1c', [0, 0, 0], 7);
 }
+/** A hole cut in the ice: black water below a rim of wet blue ice, with the slush and chips that came out of it thrown round. `open`: or skinned over again. */
+function iceHole(b: Build, M: CampMats, open: boolean, seed: number, size = 0.2) {
+  const r = rand(seed * 11 + 3), rim = new THREE.TorusGeometry(size * 1.08, 0.028, 6, 32).rotateX(Math.PI / 2), p = rim.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), th = Math.atan2(z, x), k = 1 + 0.06 * sway(Math.cos(th) * 2, Math.sin(th) * 2, seed); p.setXYZ(i, x * k, p.getY(i) * 0.7, z * k); }
+  rim.computeVertexNormals(); b.add(M.cut, rim, '#8fb0c0', trs([0, 0.012, 0])).ball(M.cut, [0, 0.004, 0], [size * 1.05, 0.01, size * 1.05], open ? '#16262b' : '#7f98a8', [0, 0, 0], 32);
+  if (open) for (let i = 0; i < 5; i++) { const a = r() * 6.28, d = size * (0.55 + r() * 0.35); b.ball(M.cut, [Math.cos(a) * d, 0.013, Math.sin(a) * d], [0.02 + r() * 0.03, 0.006, 0.02 + r() * 0.02], '#9db4c0', [0, r() * 6, 0], 6, 0.15, i + 2); }
+  for (let i = 0; i < 26; i++) { const a = r() * 6.28, d = size * 1.25 + r() * r() * 0.3, k = 0.01 + r() * r() * 0.036; b.ball(M.snow, [Math.cos(a) * d, k * 0.25, Math.sin(a) * d], [k * 1.4, k * 0.8, k * 1.2], i % 4 ? '#e2eaf0' : '#b9ced9', [r(), r() * 6, r()], 6, 0.22, i + seed); }
+}
 function tipup(b: Build, M: CampMats, flag: boolean) {
-  b.ball(M.cut, [0, 0.01, 0], [0.2, 0.012, 0.2], '#04090d', [0, 0, 0], 12).log(M.bark, [-0.4, 0.05, 0], [0.4, 0.05, 0], 0.024, WOOD).log(M.bark, [0, 0.04, -0.3], [0, 0.08, 0.3], 0.022, WOOD);
-  if (flag) b.log(M.plain, [0, 0.06, 0], [0, 0.78, 0], 0.011, '#c9c2b2').box(M.cloth, [0.11, 0.69, 0], [0.22, 0.15, 0.01], '#e2541c'); else b.log(M.plain, [0, 0.06, 0], [0.62, 0.14, 0.05], 0.011, '#c9c2b2').box(M.cloth, [0.55, 0.12, 0.05], [0.18, 0.02, 0.12], '#a8421a');
+  iceHole(b, M, true, 5);
+  // Two sticks tied across the hole; a third one swings on them, its line down in the water and its flag out over the ice until something pulls.
+  b.log(M.bark, [-0.44, 0.045, 0.02], [0.42, 0.05, -0.02], 0.021, WOOD, 0.017).log(M.bark, [0.02, 0.08, -0.34], [-0.02, 0.085, 0.33], 0.019, WOOD, 0.015); cord(b, M, [0, 0.066, 0], 0.028);
+  const cloth = (mat: THREE.Material, at: V, rot: V) => { const g = new THREE.PlaneGeometry(1, 1, 8, 3), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const t = p.getX(i) + 0.5, v = p.getY(i); p.setXYZ(i, t * 0.24, v * 0.16 * (1 - 0.15 * t) - 0.05 * t * t, 0.022 * Math.sin(t * 7) * t); } g.computeVertexNormals(); b.add(mat, g, FLAG, trs(at, rot)); };
+  if (flag) { bent(b, M.wood, [[-0.02, 0.0, 0], [0, 0.3, 0.005], [0.015, 0.8, 0]], [0.011, 0.01, 0.006], '#c9b896', undefined, 6, 6); cloth(M.cloth, [0.015, 0.7, 0], [0, 0.4, 0]); b.log(M.plain, [-0.02, 0.01, 0], [-0.03, -0.1, 0], 0.0018, '#d8d5c8', 0.0018, 3); }
+  else { bent(b, M.wood, [[-0.16, 0.05, -0.01], [0.1, 0.115, 0.012], [0.62, 0.14, 0.05]], [0.011, 0.01, 0.006], '#c9b896', undefined, 6, 6); 
+    // Folded limp over the stick's end, both faces drawn.
+    for (const side of [1, -1]) { const g = new THREE.PlaneGeometry(1, 1, 8, 6), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const t = p.getX(i) + 0.5, v = p.getY(i) * -2 * side; p.setXYZ(i, 0.42 + t * 0.24, 0.147 - 0.075 * Math.pow(Math.abs(v), 1.4) + 0.008 * Math.sin(t * 9 + v * 2) * Math.abs(v), 0.045 + v * 0.085 * (1 + 0.12 * Math.sin(t * 6))); } g.computeVertexNormals(); b.add(M.cut, g, FLAG); }
+    b.log(M.plain, [-0.15, 0.052, -0.01], [-0.08, -0.1, 0], 0.0018, '#d8d5c8', 0.0018, 3); }
 }
 function gillnet(b: Build, M: CampMats, st: Structure, frozen: boolean) {
-  const n = 9;
-  for (let i = 0; i < n; i++) b.ball(M.plain, [-1.7 + i * 0.425, frozen ? 0.05 : 0.02, Math.sin(i) * 0.1], [0.06, 0.05, 0.05], i % 4 ? '#d6d0c0' : '#c2481f', [0, 0, 0], 7);
-  for (let i = 0; i < n - 1; i++) b.log(M.plain, [-1.7 + i * 0.425, 0.03, Math.sin(i) * 0.1], [-1.275 + i * 0.425, 0.03, Math.sin(i + 1) * 0.1], 0.01, '#6f7a70');
-  for (let i = 0; i < Math.min(3, st.foul ?? 0) * 4; i++) b.ball(M.plain, [-1.5 + ((i * 0.77) % 3), 0.0, (i % 3) * 0.09 - 0.1], [0.14, 0.02, 0.07], '#4c5a2a', [0, i, 0], 7);
-  for (const x of [-1.8, 1.8]) b.log(M.bark, [x, -1.2, 0], [x, 0.38, 0], 0.03, WOOD);
+  const n = 9, X = (i: number) => -1.7 + i * 0.425, Z = (x: number) => 0.13 * Math.sin((x + 1.7) * 2.35);
+  for (const s of [-1, 1]) { b.log(M.bark, [s * 1.82, -1.2, 0], [s * 1.8, 0.4, 0.02], 0.028, WOOD, 0.022); cord(b, M, [s * 1.81, 0.16, 0.015], 0.036); }
+  if (frozen) {
+    // Set under the ice: a hole at either end with its stake, and the line going down.
+    for (const s of [-1, 1]) { b.at = trs([s * 1.72, 0, 0]); iceHole(b, M, true, st.id + s, 0.23); b.at = null; bent(b, M.plain, [[s * 1.8, 0.16, 0.02], [s * 1.74, 0.1, 0.03], [s * 1.66, -0.04, 0]], [0.006, 0.006, 0.006], '#8a8a72', undefined, 6, 4); }
+    return;
+  }
+  // Floats of whittled wood along the head line, riding low; the meshes hang from it into the dark.
+  for (let i = 0; i < n; i++) b.ball(M.cut, [X(i), 0.018, Z(X(i))], [0.075, 0.032, 0.034], i % 4 ? '#8f8068' : '#9c3a1a', [0, 0.3 * Math.cos(i * 2), 0.05 * Math.sin(i * 3)], 9);
+  bent(b, M.plain, Array.from({ length: 14 }, (_, i): V => { const x = -1.8 + i * 3.6 / 13; return [x, i === 0 || i === 13 ? 0.16 : 0.012 + 0.012 * Math.sin(i * 2.1), Z(x)]; }), [0.006, 0.006], '#77806c', undefined, 40, 4);
+  const at = (i: number, j: number): V => { const x = -1.7 + i * 0.1; return [x, -0.01 - j * 0.09, Z(x) + 0.05 * Math.sin(j * 0.8 + x * 2)]; };
+  for (let j = 0; j < 6; j++) for (let i = j % 2; i < 34; i += 2) for (const s of [-1, 1]) if (i + s >= 0 && i + s <= 34) b.log(M.plain, at(i, j), at(i + s, j + 1), 0.0026, '#66705f', 0.0026, 3);
+  for (let i = 0; i < Math.min(3, st.foul ?? 0) * 7; i++) { const x = -1.6 + ((i * 0.77) % 3.2), g = new THREE.PlaneGeometry(0.05 + (i % 3) * 0.02, 0.32, 1, 5), p = g.attributes.position; for (let k = 0; k < p.count; k++) p.setZ(k, 0.05 * Math.sin(p.getY(k) * 14 + i)); g.computeVertexNormals(); b.add(M.cloth, g, i % 2 ? '#4c5a2a' : '#5e5a2c', trs([x, 0.012, Z(x) + 0.03 * Math.sin(i * 3)], [-1.45, i * 1.9, 0])); }
 }
 /** Gentle bumps, the same every time: about -1 to 1. */
 const sway = (x: number, y: number, k: number) => 0.5 * Math.sin(x * 2.1 + y * 1.3 + k) + 0.3 * Math.sin(x * 4.7 - y * 3.9 + k * 2.3) + 0.2 * Math.sin(x * 9.1 + y * 8.3 - k * 1.7);
