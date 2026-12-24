@@ -1,5 +1,6 @@
-"""Photographs, for flat cards, of plants modelled leaf by leaf: birch, fern, grass, sedge, bush, bulrush and ground cover. Sixteen
-squares, a metre across each unless told; stems start at the middle of the foot. Makes tex/flora_col.png and tex/flora_nor.png.
+"""Photographs, for flat cards, of plants modelled leaf by leaf: birch, bush, bulrush and ground cover; the fern and the grass are laid from
+scans by withered.py, run before this. Sixteen squares, a metre across each unless told; stems start at the middle of the foot. Makes
+tex/flora_col.png and tex/flora_nor.png.
 
 Row by row from the top: birch in leaf (two), birch nearly bare, birch bare; fern, dying fern, grass, sedge; bush in red leaf, bush with
 its last leaves, bush bare, bulrushes; lingonberry, dry fireweed, moss, fallen birch leaves."""
@@ -57,37 +58,6 @@ def birch(seed, k, share):
         at, out, up, n = hang(r, p, d, k, share); stalk = at + unit(out) * 0.012; h.stems(at, stalk, 0.0007, 0.0007, rgb('#a88a35')); t = r.random(n)[:, None]
         c = np.where(t < 0.46, rgb('#cf9f30'), np.where(t < 0.66, rgb('#dcbb55'), np.where(t < 0.88, rgb('#9c9636'), rgb('#b06c20')))); h.leaves(stalk, out, up, r.uniform(0.024, 0.040, n), 0.66, spread(r, c, 0.38), OVAL, edge=(np.where(r.random(n) < 0.3, r.uniform(0.2, 0.8, n), 0), rgb('#8a4d17')), curl=r.uniform(0, 0.35, n))
     return h
-def fern(seed, dry):
-    """One bracken frond gone brown: three-cornered, feathered three times over, its tips curling and some of it broken away (`dry`: more so)."""
-    r = np.random.default_rng(seed); h = Heap(); main = wander(r, (0, 0, 0), (0, 1, 0), 0.95, 30, 0.035); path(h, main, 0.0062, 0.0008, rgb('#7a5630')); P, D, S, C = [], [], [], []
-    f = 0.27
-    while f < 0.985:
-        i = f * 30; j = min(29, int(i)); at0 = main[j] + (main[j + 1] - main[j]) * (i - j)
-        for e in (-1, 1):
-            l = 0.43 * (1 - (f - 0.27) / 0.75) ** 1.05 * r.uniform(0.82, 1.08) + 0.012
-            if r.random() < 0.05 + 0.13 * dry: l *= r.uniform(0.2, 0.6)
-            a = e * np.radians(74 - 30 * f + r.normal(0, 5)); q = wander(r, at0, (np.sin(a), np.cos(a), r.normal(0, 0.15)), l, 12, 0.05 + 0.05 * dry, lift=0.22 * (1 - f), fall=(0.25 + 0.6 * dry) * r.random()); path(h, q, 0.0021, 0.0005, rgb('#6e4c2a')); hue = r.uniform(0.6, 1.25)
-            n = max(3, int(l / 0.017))
-            for u in np.linspace(0.07, 0.97, n):                                 # the second feathering, and the lobes along it
-                k = min(11, int(u * 12)); o = q[k] + (q[k + 1] - q[k]) * (u * 12 - k); d = unit(q[k + 1] - q[k]); t0 = np.arctan2(d[0], d[1])
-                for e2 in (-1, 1):
-                    if r.random() < 0.05 + 0.1 * dry: continue
-                    m = l * 0.30 * (1 - u) ** 0.75 * r.uniform(0.75, 1.1) + 0.007; b2 = t0 + e2 * np.radians(62 + r.normal(0, 7)); w2 = unit(A([np.sin(b2), np.cos(b2), r.normal(-0.15, 0.25 + 0.3 * dry)])); v = np.arange(0.0, 1.0, max(0.09, 0.0048 / m)); s = o + w2 * (m * v)[:, None] - A([0, 0.35, 0]) * (m * v ** 2 * dry * r.random())[:, None]
-                    sd = np.cross(w2, Z); lobe = (0.0062 * (1 - v) ** 0.6 + 0.0022) * min(1, 0.45 + m / 0.05)
-                    for e3 in (-1, 1): P.append(s); D.append(w2 * 0.55 + sd * e3 + r.normal(0, 0.12 + 0.2 * dry, (len(v), 3))); S.append(lobe); C.append(np.full(len(v), hue * r.uniform(0.85, 1.15)))
-        f += 0.062 * (1 - 0.62 * f)
-    P, D, S, C = (np.concatenate(q) for q in (P, D, S, C)); n = len(P); t = np.clip(r.normal(0.45, 0.28, n) + (C - 1), 0, 1)[:, None]
-    h.leaves(P, D, unit(np.stack([r.normal(0, 0.35, n), r.normal(0, 0.35, n), np.ones(n)], 1)), S, 0.36, (rgb('#cf9a5a') * (1 - t) + rgb('#8f5a2a') * t) * C[:, None], [0.8, 1, 0.8, 0.2], fold=-0.2, curl=0.15 + 0.5 * dry * r.random(n)); return h
-def grass(seed, n, tall, wide, heads):
-    r = np.random.default_rng(seed); h = Heap(); x = r.normal(0, 0.1, n); lean = x * 2.6 + r.normal(0, 0.34, n); H = tall * r.uniform(0.22, 1, n) ** 0.9 * (1 - 0.5 * np.abs(x)); m = 9; t = np.linspace(0, 1, m); bend = r.uniform(0.2, 1.1, n) * np.sign(lean + 1e-6)
-    X = x[:, None] + H[:, None] * (lean[:, None] * t * 0.55 + bend[:, None] * 0.42 * t ** 2.6); Y = H[:, None] * (t - 0.24 * np.abs(bend)[:, None] * t ** 3.2); X = 0.48 * np.tanh(X / 0.44); zz = r.uniform(-0.1, 0.1, n)[:, None] + 0 * t; P = np.stack([X, np.maximum(Y, 0), zz], -1)
-    w = wide * r.uniform(0.6, 1.2, n)[:, None] * (1 - t ** 2.2) + 0.0006; d = unit(np.gradient(P, axis=1)); sd = unit(np.cross(d, Z)); V = np.stack([P - sd * w[..., None], P + Z * 0.002, P + sd * w[..., None]], 2).reshape(-1, 3); i = (np.arange(n)[:, None] * m + np.arange(m - 1)[None]).ravel() * 3; dead = r.random(n)[:, None, None]
-    c = np.where(dead < 0.3, rgb('#dccba2'), np.where(dead < 0.8, rgb('#b3b388'), rgb('#a98d62'))) * r.uniform(0.7, 1.15, n)[:, None, None] * (0.42 + 0.75 * t)[None, :, None]; C = (c[:, :, None] * A([0.85, 1.12, 0.95])[None, None, :, None]).reshape(-1, 3)
-    h.add(V, np.concatenate([np.stack([i, i + 1, i + 4, i + 3], 1), np.stack([i + 1, i + 2, i + 5, i + 4], 1)]), C)
-    for k in range(heads):                                                       # seed heads on thin stalks, over the blades
-        q = wander(r, (r.normal(0, 0.1), 0, 0.1), (r.normal(0, 0.22), 1, 0), tall * r.uniform(0.95, 1.12), 12, 0.03); q[:, 0] += np.linspace(0, 1, 13) ** 3 * r.normal(0, 0.12); q[:, 1] = np.minimum(q[:, 1], 0.97); path(h, q, 0.0018, 0.0009, rgb('#d8c79a')); n2 = 70; u = r.uniform(8.4, 11.9, n2); g_ = u.astype(int); at = q[g_] + (q[g_ + 1] - q[g_]) * (u - g_)[:, None]; e = r.choice([-1, 1], n2)
-        h.leaves(at, np.stack([e * r.uniform(0.3, 1.0, n2), np.ones(n2), r.normal(0, 0.3, n2)], 1), np.tile(Z, (n2, 1)), r.uniform(0.008, 0.021, n2) * (12.8 - u) / 4.2, 0.14, spread(r, np.tile(rgb('#d9bd86'), (n2, 1)), 0.25), [0.4, 1, 0.8, 0.1])
-    return h
 def bush(seed, share, k=2, berries=0):
     r = np.random.default_rng(seed); h = Heap(); ps, ds = [], []
     for a in np.linspace(-0.62, 0.62, 5) + r.normal(0, 0.06, 5):                  # stems from the one root
@@ -126,21 +96,24 @@ def moss(seed):
 def fallen(seed):
     """Birch leaves lying on the ground, from above, round the middle of the square."""
     r = np.random.default_rng(seed); h = Heap(); n = 62; a, q = r.uniform(0, 6.283, n), 0.43 * np.sqrt(r.random(n)); t = r.random(n)[:, None]; c = np.where(t < 0.5, rgb('#cf9a22'), np.where(t < 0.75, rgb('#a8702a'), np.where(t < 0.9, rgb('#7a4f28'), rgb('#d8b446')))); w = r.uniform(0, 6.283, n); h.leaves(np.stack([np.cos(a) * q, 0.5 + np.sin(a) * q, r.uniform(0, 0.03, n)], 1), np.stack([np.cos(w), np.sin(w), 0 * w], 1), unit(np.stack([r.normal(0, 0.25, n), r.normal(0, 0.25, n), np.ones(n)], 1)), r.uniform(0.045, 0.065, n), 0.62, spread(r, c, 0.25), OVAL, curl=r.uniform(-0.2, 0.3, n)); return h
-if __name__ == '__main__': CELLS = [birch(1, 4, 0.55), birch(2, 4, 0.46), birch(3, 1, 0.2), birch(4, 0, 0), fern(5, 0), fern(6, 1), grass(7, 190, 0.9, 0.0021, 5), grass(8, 115, 0.94, 0.0042, 0), bush(9, 0.8, 2), bush(10, 0.1, 1, 26), bush(11, 0), bulrush(12), lingon(13), fireweed(14), moss(15), fallen(16)]
+if __name__ == '__main__': CELLS = [birch(1, 4, 0.55), birch(2, 4, 0.46), birch(3, 1, 0.2), birch(4, 0, 0), None, None, None, None, bush(9, 0.8, 2), bush(10, 0.1, 1, 26), bush(11, 0), bulrush(12), lingon(13), fireweed(14), moss(15), fallen(16)]
 TALL = {11: 0.5, 8: 0.84, 9: 0.84, 10: 0.84, 1: 0.93, 0: 0.96, 14: 0.93, 12: 0.93}                                                                  # drawn smaller, to fit their squares
 # How light each comes out on average (as the pictures the game's own tints were made for); the others are themselves.
 MEAN = {4: (0.49, 0.43, 0.28), 5: (0.44, 0.37, 0.25), 6: (0.39, 0.395, 0.335), 7: (0.37, 0.375, 0.31)}
 if __name__ == '__main__':
     s = fresh(); PX = 4096; s.render.resolution_x = s.render.resolution_y = PX; s.render.film_transparent = True; s.render.image_settings.file_format = 'PNG'; s.render.image_settings.color_mode = 'RGBA'; s.cycles.samples = 10
     cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); s.collection.objects.link(cam); s.camera = cam; cam.data.type = 'ORTHO'; cam.data.ortho_scale = 4.0; cam.location = (0, 0, 5); Mc, Mn = emit('c', 'Col', 0.8, 0.07), emit('n', 'normal'); obs = []
-    for i, h in enumerate(CELLS): V = np.concatenate(h.V) * TALL.get(i, 1) + [i % 4 - 1.5, 1.012 - i // 4, 0]; obs.append(mesh(f'p{i}', V, np.concatenate(h.F), col=np.concatenate(h.C), mat=Mc, smooth=False))
+    for i, h in enumerate(CELLS):
+        if h is None: continue
+        V = np.concatenate(h.V) * TALL.get(i, 1) + [i % 4 - 1.5, 1.012 - i // 4, 0]; obs.append(mesh(f'p{i}', V, np.concatenate(h.F), col=np.concatenate(h.C), mat=Mc, smooth=False))
     print('faces', sum(len(o.data.polygons) for o in obs)); s.render.filepath = f'{WORK}/tex/flora_c.png'; bpy.ops.render.render(write_still=True)
     for o in obs: o.data.materials[0] = Mn
     s.view_settings.view_transform = 'Raw'; s.cycles.samples = 4; s.render.resolution_x = s.render.resolution_y = PX // 2; s.render.filepath = f'{WORK}/tex/flora_n.png'; bpy.ops.render.render(write_still=True)
-    im = Image.open(f'{WORK}/tex/flora_c.png').convert('RGBA'); c = np.asarray(im.resize((PX // 2,) * 2, Image.BOX)).astype(np.float32); n = np.asarray(Image.open(f'{WORK}/tex/flora_n.png').convert('RGB')).astype(np.float32); al = c[..., 3] / 255
+    im, nor = Image.open(f'{WORK}/tex/flora_c.png').convert('RGBA'), Image.open(f'{WORK}/tex/flora_n.png').convert('RGB'); im.paste(Image.open(f'{WORK}/tex/withered_c.png'), (0, PX // 4)); nor.paste(Image.open(f'{WORK}/tex/withered_n.png'), (0, PX // 8))
+    c = np.asarray(im.resize((PX // 2,) * 2, Image.BOX)).astype(np.float32); n = np.asarray(nor).astype(np.float32); al = c[..., 3] / 255
     k = PX // 8
     for i in range(16):                                                          # colours bled outward so small copies don't pull in black; thin things a little fuller
         y, x = i // 4 * k, i % 4 * k; q = (slice(y, y + k), slice(x, x + k)); a = al[q]; ix = distance_transform_edt(a < 0.55, return_distances=False, return_indices=True); col = c[q][..., :3][tuple(ix)]; nn = n[q][tuple(ix)]; nn[..., 2] = np.maximum(nn[..., 2], 140)
         if i in MEAN: L = (col / 255) ** 2.2; m = L[a > 0.4].mean(0); col = np.clip(L * A(MEAN[i]) / m, 0, 1) ** (1 / 2.2) * 255
-        c[q] = np.dstack([col, np.clip(np.maximum(a, gaussian_filter(a, 0.8) * (1.9 if i in (3, 10, 2, 9, 13) else 1.45)), 0, 1) * 255]); n[q] = nn * 0.7 + A([128, 128, 255]) * 0.3; print(i, 'cover', round(float((c[q][..., 3] > 100).mean()), 2), 'mean', ((col[a > 0.4] / 255) ** 2.2).mean(0).round(2))
+        c[q] = np.dstack([col, np.clip(np.maximum(a, gaussian_filter(a, 0.8) * (1.9 if i in (3, 10, 2, 9, 13) else 1.05 if i in (4, 5) else 1.45)), 0, 1) * 255]); n[q] = nn * 0.7 + A([128, 128, 255]) * 0.3; print(i, 'cover', round(float((c[q][..., 3] > 100).mean()), 2), 'mean', ((col[a > 0.4] / 255) ** 2.2).mean(0).round(2))
     Image.fromarray(c.astype(np.uint8)).save(f'{WORK}/tex/flora_col.png'); Image.fromarray(n.astype(np.uint8)).save(f'{WORK}/tex/flora_nor.png')

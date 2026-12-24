@@ -9,7 +9,7 @@ two). They're kept apart just as WebP keeps them, so neither spoils the other. T
 from where import WORK
 import sys, os, json
 from common import *; from skin import reduce, unwrap
-from scipy import sparse; from scipy.ndimage import gaussian_filter, distance_transform_edt, binary_dilation
+from scipy import sparse; from scipy.ndimage import gaussian_filter, distance_transform_edt
 import mathutils
 from PIL import Image
 SRC = sys.argv[1]; PX = 2048; OUTPX = 1024

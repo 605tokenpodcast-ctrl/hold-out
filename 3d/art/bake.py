@@ -48,19 +48,6 @@ def save(name, a, q=82, **kw):
     print(name, im.size, os.path.getsize(os.path.join(OUT, name + '.webp')) // 1024, 'KB')
 
 
-def floor(name, mean, height, size=640, sat=0.8, gamma=1.0, keep=0.5, q=50, gap=0.0):
-    """Ground laid in Blender (blender/floor.py). The land's shader squares it, so it's kept as a root: what's twice as light there comes out so here."""
-    im = Image.open(f'{SRC}/floor/{name}_floor.png').resize((size, size), Image.LANCZOS)
-    a = arr(im); light = (np.maximum(a[..., :3], 2) / 255) ** 2.2
-    low = np.stack([ndimage.gaussian_filter(light[..., k], size / 12, mode='wrap') for k in range(3)], -1); light = light / (low / low.mean((0, 1))) ** (1 - keep)
-    # Where nothing covers the ground it isn't black, but dim old growth and soil.
-    if gap: g = light.mean(2, keepdims=True); f = np.clip(1 - g / (gap * g.mean()), 0, 1); light = light + f * gap * g.mean() * np.array([1.1, 1.0, 0.8])
-    grey = light.mean(2, keepdims=True); light = np.maximum(grey + (light - grey) * sat, 1e-4)
-    c = (light / light.mean((0, 1))) ** (0.5 * gamma); c = c / c.mean((0, 1)) * np.array(mean, np.float32)
-    h = a[..., 3]; h = (h - h.mean()) / (h.std() + 1e-3)
-    save(name, np.dstack([np.clip(c, 0, 255), np.clip(height + h * 42, 30, 255)]), q, alpha_quality=25)
-
-
 def soft(a, r): return ndimage.gaussian_filter(a, r, mode='wrap')
 def step(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 
@@ -93,7 +80,7 @@ def shingle(size=768):
     h = h - soft(h, size / 10); h /= h.std(); f = (f - soft(f, size / 30)); f /= f.std()
     # How high the fine gravel lies: in some places only the bigger pebbles stand out of it.
     rag = soft(np.random.default_rng(8).normal(size=(size, size)), size / 14); level = -0.55 + 0.85 * rag / rag.std()
-    over = step(-0.25, 0.25, h - level - 0.12 * f); up = np.where(over > 0.5, h - level, 0)
+    over = step(-0.25, 0.25, h - level - 0.12 * f)
     fine = fine / fine.mean((0, 1)) * np.array((104, 98, 90), np.float32); fine = 98 + (fine - 98) * 0.7; c = fine * (1 - over[..., None]) + c / c.mean((0, 1)) * np.array((122, 116, 108), np.float32) * over[..., None]
     # Shut in between the pebbles it's darker, and their tops catch the sky.
     top = np.maximum(h, level); shut = np.clip(soft(top, size / 110) - top, 0, 2); c = c * (1 - 0.30 * np.minimum(shut, 1.4) + 0.05 * np.clip(top - soft(top, size / 60), 0, 1))[..., None]
@@ -370,9 +357,6 @@ def timber():
 
 
 JOBS = {
-    'litter': lambda: floor('litter', (107, 103, 96), 85, gamma=0.8),
-    'turf': lambda: floor('turf', (120, 117, 94), 100),
-    'moss': lambda: floor('moss', (112, 114, 88), 110, gamma=0.72, gap=0.45),
     'stone': granite, 'bedrock': bedrock, 'gravel': shingle,
     'bark': spruce_bark,
     'bough': bough, 'leaves': leaves, 'fern': fern, 'grass': grass, 'fabric': fabric, 'scans': scans, 'birch': birch, 'timber': timber,

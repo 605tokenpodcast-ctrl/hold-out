@@ -12,6 +12,10 @@ export const PX = 16;
 /** Worn ground: trips onto a tile before it shows, trips more to wear it bare, minutes it keeps after you stop, minutes it takes to grow back, tiles kept. */
 const WEAR_START = 3, WEAR_FULL = 10, WEAR_KEEP = 2 * 1440, WEAR_FADE = 4 * 1440, WEAR_CAP = 900;
 const SEEN = 17 * PX;
+/** The most of your own prints drawn at once, the newest: the rest of the room is the animals'. */
+const OWN = 900;
+/** Whether a print is a left foot's: it fell to the left of the one before. */
+const isLeft = (was: { x: number; y: number } | undefined, p: { x: number; y: number }, ang: number) => !!was && (p.y - was.y) * Math.cos(ang) < (p.x - was.x) * Math.sin(ang);
 /** This game's trails, apart from the 2D game's. */
 export const shelf: Shelf = {
   getItem: (k) => localStorage.getItem(`3d.${k}`), setItem: (k, v) => localStorage.setItem(`3d.${k}`, v), removeItem: (k) => localStorage.removeItem(`3d.${k}`),
@@ -101,13 +105,13 @@ export class Tracks {
     this.findSign();
     const M = this.marks, snow = snowCover(this.g.season) > 0.25, px = s.x * PX, py = s.y * PX, near = (p: { x: number; y: number }) => Math.abs(p.x - px) < SEEN && Math.abs(p.y - py) < SEEN;
     M.clear();
-    for (let i = this.pts.length - 1; i >= 0; i--) {
+    for (let i = this.pts.length - 1, n = 0; i >= 0 && n < OWN; i--) {
       const p = this.pts[i];
       if (!near(p)) continue;
       const a = printAlpha(this.clock, p, s.minute);
-      if (a > 0.03) M.add(p.shoe ? 'snowshoe' : 'boot', p.x / PX, p.y / PX, p.ang, p.shoe ? 0.84 : 0.36, p.shoe ? a * 0.85 : a, !p.soft);
+      if (a > 0.03) { M.add(p.shoe ? 'snowshoe' : 'boot', p.x / PX, p.y / PX, p.ang, p.shoe ? 0.84 : 0.36, p.shoe ? a * 0.85 : a, !p.soft, isLeft(this.pts[i - 1], p, p.ang)); n++; }
     }
-    for (const q of this.sign) for (const p of q.prints) if (near(p)) M.add(q.kind, p.x / PX, p.y / PX, p.rot - Math.PI / 2, q.len, q.dark ?? (snow ? 0.75 : 0.45), snow && !q.mud);
+    for (const q of this.sign) for (let i = 0; i < q.prints.length; i++) { const p = q.prints[i], ang = p.rot - Math.PI / 2; if (near(p)) M.add(q.kind, p.x / PX, p.y / PX, ang, q.len, q.dark ?? (snow ? 0.75 : 0.45), snow && !q.mud, isLeft(q.prints[i - 1], p, ang)); }
     M.done();
   }
 
@@ -128,7 +132,7 @@ export class Tracks {
     if (raid) this.sign.push({ kind: raid.wolves ? 'paw' : 'bear', len: raid.wolves ? 0.17 : 0.34, prints: raidTrail(g.world, raid.x, raid.y, raid.minute) });
     if (rd) {
       const salt = hash2(s.seed ^ 0x7a1d, rd.foundDay * 4096 + rd.x * 64 + rd.y);
-      this.sign.push({ kind: 'paw', len: rd.kind === 'marten' ? 0.1 : 0.17, prints: raiderTrail(g.world, rd.x, rd.y, salt, rd.kind, day - rd.foundDay + 1) });
+      this.sign.push({ kind: rd.kind === 'marten' ? 'lope' : 'paw', len: rd.kind === 'marten' ? 0.1 : 0.17, prints: raiderTrail(g.world, rd.x, rd.y, salt, rd.kind, day - rd.foundDay + 1) });
       // #143: and its scat a step or two from what it found, on the same spot as in the 2D game.
       const sc = scatSpot(g.world, rd.x, rd.y, salt);
       if (sc) this.sign.push({ kind: 'scat', len: rd.kind === 'marten' ? 0.13 : 0.2, prints: [{ ...sc, rot: (salt % 628) / 100 }], dark: 0.95, mud: true });

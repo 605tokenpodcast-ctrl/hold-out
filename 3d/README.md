@@ -68,6 +68,10 @@ when in `due`, and has its own volume in the More menu. The three pieces are `sr
 The `.bin` files are fetched by `packed.ts`. The web build sends them out as gzipped files of their own; the artifact build
 (`npm run build:artifact`), whose page can't fetch, writes them into its script. Import a new one as `./art/name.bin?url`.
 
+Prints (`tracks.ts` says where, `Marks` in `fx.ts` draws them) are one picture of heights, `prints.webp` (`art/prints.py`). As it loads, `pressed` in `paint.ts` works out which way every
+place in it slopes and how much of the sky and of a low sun its walls hide, and each print is lit by whatever lights the snow there: sun, fire or headlamp. `Land.tone` says where a meadow is
+green, pale or brown, for the ground and for the grass on it alike, so change its colours there and in `block` in `plants.ts` together.
+
 `contact.ts` puts soft shade where feet, trunks, stones and walls meet the ground, whatever the light and with shadows off.
 A new thing that stands or walks there says so in its own `footing()`. What hides you from the camera fades by thinning out
 its edge samples (`cut` in `kit.ts`, `U.soft`), so any picture it's drawn into has to be multisampled, or it falls back to dots.

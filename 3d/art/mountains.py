@@ -55,7 +55,6 @@ def fetch(folder):
 
 def make(folder):
     import numba as nb
-    from PIL import Image
     from rasterio.warp import transform
     from scipy import ndimage as nd
     my, mx = 111420.0, 111554.0 * np.cos(np.radians(LAT))  # metres in a degree, here
@@ -141,7 +140,7 @@ def pack(folder, q=52, name='range.webp', quiet=False):
     from scipy import ndimage as nd
     b = np.load(os.path.join(folder, 'range.npz')); much = b['much']
     def fill(v):
-        o, w, m = v * (much > 0.02), (much > 0.02).astype(np.float32), None; out, done = np.where(much > 0.02, v, 0), much > 0.02
+        o, w = v * (much > 0.02), (much > 0.02).astype(np.float32); out, done = np.where(much > 0.02, v, 0), much > 0.02
         for s in (1, 2, 4, 8, 16, 32, 64):
             f = lambda q: nd.gaussian_filter(q, (s, s), mode=('constant', 'wrap')); ww = f(w); near = (ww > 0.02) & ~done; out = np.where(near, f(o) / np.maximum(ww, 1e-6), out); done |= near
         return np.where(done, out, np.median(v[much > 0.5]))

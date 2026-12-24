@@ -8,9 +8,9 @@ game's own files; run it from anywhere.
 | `tree.py` | models spruce boughs needle by needle and photographs them, colour and relief, for the boughs' cards |
 | `tree2.py` | the spruce: a trunk with roots and dead twigs, boughs of cards that sag, and its simpler versions |
 | `snowbough.py` | snow settled on those same boughs, twig by twig: how light it is and how deep, so it can build up in the game |
-| `flora.py` | the birch's sprays in leaf, thin and bare, bracken, grass, sedge, bushes, bulrushes, lingonberry, fireweed, moss and fallen leaves, modelled leaf by leaf and photographed for cards, sixteen to a picture |
+| `withered.py` | dead bracken and tufts of dry grass, laid together from scans of real fronds, blades and seed heads: four of the squares of `flora.py`'s picture. No Blender needed |
+| `flora.py` | the birch's sprays in leaf, thin and bare, bushes, bulrushes, lingonberry, fireweed, moss and fallen leaves, modelled leaf by leaf and photographed for cards, sixteen to a picture with `withered.py`'s |
 | `flora2.py` | what stands on that picture: the birch's trunk, limbs and sprays, the undergrowth, and a young spruce on the spruce's needles |
-| `floor.py` | the ground from straight above, as squares that join edge to edge: needles, twigs and cones, a carpet of feather moss, and grass lying down. Then `../bake.py <folder with tex linked as floor> litter moss turf` |
 | `rocks.py` | boulders and loose stones from Poly Haven's scans (`python rocks.py <folder with m/ in it>`; which ones: `../CREDITS.md`): stood up, sunk, given moss where it would gather, cut down, and their own light and dark, relief and moss baked on to one picture that only the game's stone reads (`rockMat` in `../../src/scans.ts`) |
 | `wild_forms.py`, `wild.py` | a moss cushion, mushrooms, a dead tree and a felled one's stump, sculpted and baked on to one picture |
 | `moose_form.py`, `moose1.py` | the moose's solids and a dense sculpt of them, painted |
@@ -47,5 +47,7 @@ The axe, hatchet, knife, bow saw and rope lashing (`tools.bin`, `tools.webp`, `t
 `cabin-tools-game.zip` in the project's files holds them. `../models.mjs <folder with tools.glb> tools` packs them. `timber_n` is loaded the right way up like `timber`, so it doesn't go through `relief()`.
 
 The fire is not from Blender: `../fire/gas.py` works out the burning gas and `../fire/film.py` films it for `flame.webp`.
+
+Nor is the ground: `../ground.py` lays the forest floor, the moss and the meadow from photographs and scans, `../prints.py` presses the prints in the snow, and `../sky.py snow` makes the snow's crust.
 
 Relief pictures (`_n`) have green leaning up the picture; use them through `relief()` in `../../src/models.ts`, or bumps are lit from below.
