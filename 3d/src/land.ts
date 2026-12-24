@@ -228,7 +228,7 @@ export class Land {
         vec4 hh = w * 1.6 + vec4(a.a, b.a, c.a, d.a) * 0.55 * step(0.01, w); float top = max(max(hh.x, hh.y), max(hh.z, hh.w)) - 0.22;
         w = max(hh - top, 0.0); w /= w.x + w.y + w.z + w.w;
         vec3 t = a.rgb * w.x + b.rgb * w.y + c.rgb * w.z + d.rgb * w.w;
-        gH = a.a * w.x + b.a * w.y * 0.8 + c.a * w.z * 1.5 + d.a * w.w; float lumps = gH;
+        gH = a.a * w.x + b.a * w.y * 0.8 + c.a * w.z * 1.5 + d.a * w.w; float lumps = gH + (0.3 - 0.6 * a.a) * w.x + (0.24 - 0.48 * b.a) * w.y; // fine relief comes out two dots square: less of it where it's this fine
         // Close by, the light goes by the lumps and locks of needles, moss and grass, and the same ground seen larger over itself breaks up its repeats.
         if (uSheen > 0.5 && dist < 40.0 && w.x + w.y > 0.01) {
           const mat2 back = mat2(0.8, -0.6, 0.6, 0.8); vec2 lie = vec2(0.0); vec3 wide = vec3(1.0); lumps = c.a * w.z * 1.5 + d.a * w.w + 0.38 * (w.x + w.y);

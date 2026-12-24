@@ -161,7 +161,7 @@ const PRINT_VERT = `
     uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];
   #endif
   attribute vec4 cell, how; uniform float expo;
-  varying vec2 u; varying vec3 c, eye, beam, shade, q; varying vec4 side, k;
+  varying vec2 u; varying float bare; varying vec3 c, eye, beam, shade, q; varying vec4 side, k;
   vec3 most, rest, way; float top;
   void take( vec3 light, vec3 dir, vec3 n ) { light *= max( dot( n, dir ), 0.0 ); float t = max( light.r, light.b ); if ( t > top ) { rest += most; most = light; way = dir; top = t; } else rest += light; }
   void main() {
@@ -199,11 +199,11 @@ const PRINT_VERT = `
     float t = l.z / max( length( l.xy ), 1e-4 ) / how.x;
     k = vec4( how.x, how.y * smoothstep( 34.0, 14.0, -at.z ), t / ( 1.0 + t ), soft );
     eye = vec3( dot( -at.xyz, r ), dot( -at.xyz, d ), dot( -at.xyz, n ) );
-    u = cell.xy + vec2( uv.x, 1.0 - uv.y ) * cell.zw; c = instanceColor; gl_Position = projectionMatrix * at;
+    u = cell.xy + vec2( uv.x, 1.0 - uv.y ) * cell.zw; c = instanceColor; bare = how.w; gl_Position = projectionMatrix * at;
   }`;
 const PRINT_FRAG = `
   uniform sampler2D lie, hide; uniform float fine;
-  varying vec2 u; varying vec3 c, eye, beam, shade, q; varying vec4 side, k;
+  varying vec2 u; varying float bare; varying vec3 c, eye, beam, shade, q; varying vec4 side, k;
   #define HIGH( p ) ( textureLod( lie, p, lod ).b * ${(255 / PRINT_LEVEL).toFixed(4)} - 1.0 )
   void main() {
     vec4 a, h;
@@ -225,10 +225,10 @@ const PRINT_FRAG = `
     float edge = dot( h, side ), sun = clamp( dot( vec3( n, 1.0 ), beam ) * inversesqrt( 1.0 + dot( n, n ) ), 0.0, 2.6 ) * smoothstep( edge - k.w, edge + k.w, k.z );
     // Snow throws the light about inside, a little bluer the deeper it went.
     vec3 lit = shade * ( sky / ( 1.0 - 0.3 * ( 1.0 - sky ) ) ) + ( 1.0 - shade ) * ( sun + 0.18 * ( 1.0 - sky ) );
-    lit *= 1.0 + ( fine > 0.5 ? vec3( 0.74, 0.62, 0.40 ) : vec3( 1.0, 0.88, 0.62 ) ) * clamp( deep, -0.85, 0.0 );   // seen flat, on slow devices, its floor has to say how deep it is
-    lit += vec3( 0.12, 0.16, 0.24 ) * max( 1.0 - lit, 0.0 );                                 // but never black: light soaks through the snow round it, blue by the time it comes out
+    lit *= 1.0 + ( fine > 0.5 ? vec3( 0.84, 0.71, 0.46 ) : vec3( 0.90, 0.77, 0.50 ) ) * clamp( deep, -0.85, 0.0 ) * ( 1.0 - 0.65 * bare );  // seen flat, on slow devices, its floor has to say how deep it is
+    lit += ( fine > 0.5 ? vec3( 0.12, 0.16, 0.24 ) : vec3( 0.20, 0.25, 0.34 ) ) * max( 1.0 - lit, 0.0 );            // but never black: light soaks through the snow round it, blue by the time it comes out
     lit = ( 1.0 + q ) / ( 1.0 + q * pow( max( lit, 0.02 ), vec3( -0.84 ) ) );                // as the film shows it (tone.ts), against the snow round it
-    gl_FragColor = vec4( mix( vec3( 1.0 ), c, k.y * smoothstep( 0.04, 0.25, abs( deep ) ) ) * mix( vec3( 1.0 ), lit, k.y ) * 0.5, 1.0 );
+    gl_FragColor = vec4( mix( vec3( 1.0 ), c, k.y * smoothstep( 0.04, 0.25 + 0.65 * bare, abs( deep ) ) ) * mix( vec3( 1.0 ), lit, k.y ) * 0.5, 1.0 );
   }`;
 /** Prints on the ground, all in one draw: what's there is made darker or lighter by how the light falls into them. */
 export class Marks {
@@ -264,8 +264,8 @@ export class Marks {
     this.m.compose(this.p.set(x * S, h + 0.012, y * S), this.q, this.s.set(w * dot, 1, t * dot));
     m.setMatrixAt(i, this.m);
     this.cell.setXYZW(i, (left ? u + w : u) / W, v / W, (left ? -w : w) / W, t / W);
-    this.how.setXYZW(i, goes * long / PRINT_DEEP * (kind === 'scat' ? 1 : (snow ? 0.4 + 0.6 * deep : 0.2) * (0.4 + 0.75 * dark)), Math.min(1, dark * 2.2), snow ? 0.8 : 0.12, 0);
-    m.setColorAt(i, snow ? this.c.setRGB(1 - tell, 1 - tell * 0.8, 1 - tell * 0.45) : kind === 'scat' ? this.c.setRGB(1 - dark * 0.68, 1 - dark * 0.74, 1 - dark * 0.8) : this.c.setRGB(1 - dark * 0.78, 1 - dark * 0.8, 1 - dark * 0.83)); // wet earth where the foot broke through
+    this.how.setXYZW(i, goes * long / PRINT_DEEP * (kind === 'scat' ? 1 : (snow ? 0.4 + 0.6 * deep : 0.2) * (0.4 + 0.75 * dark)), Math.min(1, dark * 2.2), snow ? 0.8 : 0.12, snow || kind === 'scat' ? 0 : 1 - 2.4 * tell);
+    m.setColorAt(i, snow ? this.c.setRGB(1 - tell, 1 - tell * 0.8, 1 - tell * 0.45) : kind === 'scat' ? this.c.setRGB(1 - dark * 0.68, 1 - dark * 0.74, 1 - dark * 0.8) : this.c.setRGB(1 - dark * 0.48 - tell * 0.6, 1 - dark * 0.52 - tell * 0.6, 1 - dark * 0.6 - tell * 0.6)); // trodden wet, darkest where the foot went deepest
     m.count++;
   }
   done() { const m = this.mesh; m.visible = m.count > 0; for (const a of [m.instanceMatrix, m.instanceColor!, this.cell, this.how]) { a.clearUpdateRanges(); a.addUpdateRange(0, m.count * a.itemSize); a.needsUpdate = true; } }

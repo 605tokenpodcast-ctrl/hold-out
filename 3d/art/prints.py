@@ -12,6 +12,7 @@ from scipy.ndimage import gaussian_filter, map_coordinates, distance_transform_e
 N, SS = 512, 4                      # the picture, and how much finer it's worked out
 HIGH = 0.35                         # the highest rim, where 1 is how deep the foot went
 GROUND = round(255 / (1 + HIGH))
+SINK = 0.5                          # how far the whole of your sole goes down: snow gives way under all of it, where the scan's dust lay on hard ground
 rng = np.random.default_rng(7)
 
 
@@ -98,7 +99,9 @@ def boot(dust, cx, cy, w=128, h=192, mm=2.4, turn=0.0, deep=False):
     far = np.minimum(np.minimum(x, w * SS - 1 - x), np.minimum(y, h * SS - 1 - y)) < 9 * SS
     A = np.c_[x[far], y[far], np.ones(far.sum())]; k = np.linalg.lstsq(A, H[far], rcond=None)[0]; H = H - (k[0] * x + k[1] * y + k[2])
     H = H / 0.072
-    hole = (gaussian_filter((H < -0.36).astype(float), 1.5 * SS) > 0.5) & (np.hypot((x / SS - w / 2) / 34, (y / SS - h / 2) / 82) < 1); out = distance_transform_edt(~hole) / SS; near = np.exp(-(out / 9.0) ** 2)
+    hole = (gaussian_filter((H < -0.36).astype(float), 1.5 * SS) > 0.5) & (np.hypot((x / SS - w / 2) / 34, (y / SS - h / 2) / 82) < 1)
+    wide = 24 * SS; hole |= distance_transform_edt(distance_transform_edt(~hole) <= wide) > wide                       # the whole sole, with the instep the dust was left standing under
+    out = distance_transform_edt(~hole) / SS; near = np.exp(-(out / 9.0) ** 2)
     floor = gaussian_filter(np.where(hole, H, -0.8), 5 * SS)
     H = np.where(hole, floor + (H - floor) * 0.62, H)      # half the tread: snow doesn't hold it as dust does
     H = np.where(H > 0, H * 0.24 * near, H * np.where(hole, 1, near * 0.4))
@@ -107,6 +110,7 @@ def boot(dust, cx, cy, w=128, h=192, mm=2.4, turn=0.0, deep=False):
         yy, xx = y / SS - h / 2, x / SS - w / 2
         drag = np.exp(-(xx / 14) ** 2) * np.clip((yy - 40) / 30, 0, 1) * np.clip((94 - yy) / 26, 0, 1) * 0.66; kick = np.exp(-(xx / 17) ** 2) * np.clip((-yy - 50) / 14, 0, 1) * np.clip((92 + yy) / 18, 0, 1) * 0.36
         soft = gaussian_filter(H, 1.6 * SS); H = np.where(hole, soft * 1.05 + 0.10 * noise(*H.shape, 2.6 * SS), H * 1.15 - (drag + kick) * (1 + 0.45 * noise(*H.shape, 2.0 * SS)))
+    k = np.clip(distance_transform_edt(hole) / SS / 3.2, 0, 1); k = SINK * k * k * (3 - 2 * k); H = np.where(hole, H - k * (1 + H), H)
     return down(H)
 
 
