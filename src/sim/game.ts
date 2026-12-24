@@ -809,6 +809,8 @@ export class Game {
 
   /** Calls from inside the sim (depth > 0) aren't inputs. */
   private depth = 0;
+  /** The day of the last tick logged. */
+  private tickDay = 0;
   /**
    * Runs an input from outside the sim and records it for replay. Inputs while time is frozen
    * (before a challenge starts, after it ends) or after the run is over are ignored.
@@ -821,9 +823,11 @@ export class Game {
     const turned = this.depth === 0 && !!this.s.quarry && entry[0] !== 'z';
     if (log && this.depth === 0) {
       const last = log[log.length - 1];
-      // Standing still: fold repeated ticks into one.
-      if (entry[0] === 't' && last && last[0] === 't' && last[2] === entry[2] && last[3] === entry[3] && last[4] === entry[4]) last[1] += entry[1];
+      // Standing still: fold repeated ticks into one. Walking on past midnight starts another: how hard the going is
+      // (WINTER.walkEffort) is worked out once for each, and the night's snow changes it.
+      if (entry[0] === 't' && last && last[0] === 't' && last[2] === entry[2] && last[3] === entry[3] && last[4] === entry[4] && (!entry[2] || this.tickDay === this.day)) last[1] += entry[1];
       else log.push(entry);
+      if (entry[0] === 't') this.tickDay = this.day;
     }
     this.depth++;
     try {
@@ -1556,13 +1560,12 @@ export class Game {
 
   /** Real time ticking while the player walks or stands around. */
   realTick(gameMinutes: number, walking: boolean) {
-    // Time passing while you stand or walk counts from the middle of your tile, so the
-    // replay only needs the tile and back-to-back ticks on one tile fold into one input.
+    // Time passing while you stand or walk counts from the middle of your tile (and so does the rest of a hunt it
+    // ends), so the replay only needs the tile and back-to-back ticks on one tile fold into one input.
     const { x, y } = this.s, tx = this.tx, ty = this.ty;
-    this.outside(['t', gameMinutes, walking ? 1 : 0, tx, ty], () => {
-      this.s.x = tx + 0.5; this.s.y = ty + 0.5;
-      try { this.advance(gameMinutes, walking ? WINTER.walkEffort(this) : 1.1); } finally { this.s.x = x; this.s.y = y; } // #104: breaking trail is hard work
-    });
+    this.s.x = tx + 0.5; this.s.y = ty + 0.5;
+    try { this.outside(['t', gameMinutes, walking ? 1 : 0, tx, ty], () => this.advance(gameMinutes, walking ? WINTER.walkEffort(this) : 1.1)); } // #104: breaking trail is hard work
+    finally { this.s.x = x; this.s.y = y; }
   }
 }
 

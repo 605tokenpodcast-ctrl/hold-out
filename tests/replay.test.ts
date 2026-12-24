@@ -2,8 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { playBot, STRATEGY_KITS } from './bot';
 import { replay, setupOf, verifySave, fingerprint } from '../src/sim/replay';
 import { Game } from '../src/sim/game';
-import { newGame } from '../src/sim/state';
+import { newGame, type GameState, type Input } from '../src/sim/state';
 import { SIM_VERSION } from '../src/sim/version';
+import { dayClimate } from '../src/sim/climate';
+import * as B from '../src/sim/balance';
 
 describe('run replay (code review #5: cheating limits)', () => {
   it('a whole bot run replays to the exact same state', () => {
@@ -39,6 +41,40 @@ describe('run replay (code review #5: cheating limits)', () => {
     for (let i = 0; i < 300; i++) g2.realTick(1, i % 2 === 0);
     g2.sleepAction().run();
     expect(verifySave(g2.s).ok).toBe(true);
+  });
+
+  /** Time as the log has it, put through a copy of where the run stood the way replay() does. */
+  const again = (from: GameState, log: readonly Input[]) => {
+    const g = new Game(structuredClone(from));
+    for (const e of log) if (e[0] === 't') { g.s.x = e[3] + 0.5; g.s.y = e[4] + 0.5; g.realTick(e[1], e[2] === 1); }
+    return { ...g.s, x: 0, y: 0, inputs: [], log: [] };
+  };
+  const now = (g: Game) => ({ ...g.s, x: 0, y: 0, inputs: [], log: [] });
+
+  it('walking on past midnight, the snow that fell on your path counts from the same minute', () => {
+    const s = newGame('mid1', 0, STRATEGY_KITS.fisher);
+    let day = 30;
+    while (dayClimate(s.seed, day).weather !== 'snow') day++;
+    s.minute = day * 1440 - 5; s.lastDay = day;
+    const g = new Game(s);
+    s.trail = { [g.idx(g.tx, g.ty)]: B.TRAIL_PACKED }; // a packed path, till the day's snow buries it
+    const from = structuredClone(g.s), n = s.inputs!.length;
+    for (let i = 0; i < 20; i++) g.realTick(1, true);
+    expect(again(from, s.inputs!.slice(n))).toEqual(now(g));
+    expect(s.inputs!.length - n).toBe(2); // still folded, but for midnight
+  });
+
+  it('a hunt cut short by closing the game ends the same, wherever on the tile you stood', () => {
+    const g = new Game(newGame('mid2', 0, STRATEGY_KITS.hunter));
+    // In the fire's warmth from the middle of the tile, just out of it from where you stand.
+    g.s.structures.push({ id: 99, type: 'campfire', x: g.tx + 3, y: g.ty + 1, progress: 15, built: true, fuel: 900, lastCheck: 0 });
+    g.s.x = g.tx + 0.05;
+    g.s.quarry = { kind: 'deer', weapon: 'bow', seed: 5, rest: 100, tries: 0 };
+    const from = structuredClone(g.s), n = g.s.inputs!.length, x = g.s.x;
+    g.realTick(1, false);
+    expect(g.s.quarry).toBeNull();
+    expect(g.s.x).toBe(x);
+    expect(again(from, g.s.inputs!.slice(n))).toEqual(now(g));
   });
 
   it('time while the challenge is frozen is not recorded', () => {
