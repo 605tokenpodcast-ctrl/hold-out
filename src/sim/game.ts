@@ -772,12 +772,13 @@ export class Game {
         this.onObjects?.(o.id);
       }
     }
-    // Phase changes.
-    if (day === 11) this.log('The first snow is in the air this morning. From now on it will start to stay on the ground, and the berries are nearly finished.', 'warn');
-    if (day === 19) this.log('Skim ice along the shore this morning. The lake will freeze over in a few days. Stock up on fish: under the ice you\'ll need a hole chopped right above your net to keep working it.', 'warn');
-    if (day === 22) this.log('Ice is forming on the lake. It is thin and dangerous for a few days. A net set in deep water may keep fishing for a day or two, and with an axe or hatchet you could chop a hole from the shore.', 'warn');
-    if (day === 27) this.log('The lake ice is thick enough to walk on now. Cut a hole to ice fish.', 'good');
-    if (day === 31) this.log('Deep winter has arrived.', 'warn');
+    // Phase changes, by the season: a hard winter (#117) has its thin ice a week before the calendar says.
+    const turn = this.seasonOf(day);
+    if (turn === 11) this.log('The first snow is in the air this morning. From now on it will start to stay on the ground, and the berries are nearly finished.', 'warn');
+    if (turn === 19) this.log('Skim ice along the shore this morning. The lake will freeze over in a few days. Stock up on fish: under the ice you\'ll need a hole chopped right above your net to keep working it.', 'warn');
+    if (turn === 22) this.log('Ice is forming on the lake. It is thin and dangerous for a few days. A net set in deep water may keep fishing for a day or two, and with an axe or hatchet you could chop a hole from the shore.', 'warn');
+    if (turn === 27) this.log('The lake ice is thick enough to walk on now. Cut a hole to ice fish.', 'good');
+    if (turn === 31) this.log('Deep winter has arrived.', 'warn');
     // Loneliness milestones.
     const beats: Record<number, string> = {
       7: 'One week alone. You catch yourself talking out loud to the jays.',

@@ -71,6 +71,19 @@ describe('#117 challenge twists', () => {
     expect(hard.climate).toEqual(dayClimate(seed, 16, 'h'));
   });
 
+  it('hard winter: the word of first snow, thin ice and solid ice comes the morning each begins, not a week after', () => {
+    for (const twist of [undefined, 'hard'] as const) {
+      const g = at('tw-words', 1, twist), said: Record<string, number> = {}, first = (is: (season: number) => boolean) => { for (let d = 1; ; d++) if (is(g.seasonOf(d))) return d; };
+      g.onLog = (e) => { for (const w of ['first snow is in the air', 'Skim ice', 'thin and dangerous', 'thick enough to walk on', 'Deep winter has arrived']) if (e.text.includes(w)) said[w] = g.day; };
+      for (let d = 2; d <= 40; d++) { g.s.minute = (d - 1) * 1440; g.newDay(d); }
+      expect(said).toEqual({
+        'first snow is in the air': first((s) => phaseOf(s) === 'First freeze'), 'Skim ice': first((s) => iceState(s + 3) === 'thin'), 'thin and dangerous': first((s) => iceState(s) === 'thin'),
+        'thick enough to walk on': first((s) => iceState(s) === 'solid'), 'Deep winter has arrived': first((s) => phaseOf(s) === 'Deep winter'),
+      });
+      expect(said['thin and dangerous']).toBe(twist ? 15 : 22);
+    }
+  });
+
   it('hard winter: the bear dens and the wolves come to a kill a week early', () => {
     const std = at('tw-c', 20), hard = at('tw-c', 20, 'hard');
     for (const g of [std, hard]) { g.s.inv.fish_raw = 3000; }
