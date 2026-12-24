@@ -18,6 +18,15 @@ export interface World {
 
 interface Config { parent: string }
 
+/**
+ * Keeps every shader `r` has made till the run is over, called after each frame. three.js throws a shader away with the last thing painted
+ * with it, so the next moose to come by, or your next time indoors, stopped the picture while its shaders were made all over again.
+ */
+export function shaderKeeper(r: THREE.WebGLRenderer): () => void {
+  let n = 0;
+  return () => { const all = r.info.programs!; for (; n < all.length; n++) all[n].usedTimes++; };
+}
+
 class Game {
   canvas: HTMLCanvasElement;
   renderer: THREE.WebGLRenderer;
@@ -28,6 +37,7 @@ class Game {
   hold = false;
   private gl: WebGL2RenderingContext;
   private backlog: Backlog<WebGLSync>;
+  private keepShaders: () => void;
 
   constructor(cfg: Config) {
     this.canvas = document.createElement('canvas');
@@ -36,7 +46,7 @@ class Game {
     // Nothing of the page behind may show through: leaves write how much of a pixel they cover, and three.js always asks for a see-through canvas, which left dark specks on every tree.
     const context = this.canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' });
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, ...(context && { context }), antialias: true, powerPreference: 'high-performance' });
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace; this.keepShaders = shaderKeeper(this.renderer);
     const gl = this.renderer.getContext(); U.soft.value = gl.getParameter(gl.SAMPLES) >= 4 ? 1 : 0;
     this.gl = gl as WebGL2RenderingContext;
     this.backlog = new Backlog((m) => this.gl.getSyncParameter(m, this.gl.SYNC_STATUS) !== this.gl.UNSIGNALED, (m) => this.gl.deleteSync(m));
@@ -83,7 +93,7 @@ class Game {
     const ms = Math.max(0, t - this.last);
     this.last = t;
     if (!this.hold) pace.tick(ms);
-    this.world.frame(ms);
+    this.world.frame(ms); this.keepShaders();
   }
 
   destroy(_removeCanvas?: boolean) {
