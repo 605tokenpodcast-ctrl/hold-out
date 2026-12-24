@@ -98,3 +98,17 @@ describe('opening a link', () => {
     expect(JSON.parse(store.get(KEY)!).user.id).toBe('me');
   });
 });
+
+describe('a call that is never answered', () => {
+  it('is given up on, so the next upload gets its turn', async () => {
+    store.set(KEY, JSON.stringify(session('me', 3600)));
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => { const c = new AbortController(); setTimeout(() => c.abort(new Error('timed out')), ms); return c.signal; }); // on the test's clock
+    vi.stubGlobal('fetch', (_u: RequestInfo | URL, init?: RequestInit) => new Promise((_ok, no) => { init?.signal?.addEventListener('abort', () => no(init.signal!.reason)); })); // a dead connection says nothing
+    const { SupabaseBackend } = await import('../src/net/supabase');
+    let failed = '';
+    new SupabaseBackend(URL_, 'key').report('frost-raven', { status: 'in', exitReason: null, survivedMin: 10, weightLost: 0, fish: 0 }).catch((e) => { failed = String(e.message); });
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(failed).toMatch(/timed out/);
+    vi.restoreAllMocks();
+  });
+});

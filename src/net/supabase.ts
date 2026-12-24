@@ -16,6 +16,10 @@ const toPlayer = (r: any): PlayerRow => ({
 const toEvent = (r: any): EventRow => ({ id: r.id, name: r.display_name, text: r.text, at: Date.parse(r.created_at), kind: (r.kind ?? 'info') as EventKind, userId: r.user_id });
 const PLAYER_COLS = 'user_id,display_name,slot,status,exit_reason,survived_min,weight_lost,fish,updated_at';
 
+/** A phone's connection can die without a word, and a call on it then waits for ever, with the run's next upload behind it. */
+const PATIENCE_MS = 90_000;
+const patient: typeof fetch = (url, init) => fetch(url, { ...init, signal: init?.signal ?? AbortSignal.timeout?.(PATIENCE_MS) });
+
 export class SupabaseBackend implements Backend {
   readonly kind = 'supabase' as const;
   private sb: SupabaseClient;
@@ -24,7 +28,7 @@ export class SupabaseBackend implements Backend {
 
   constructor(url: string, key: string) {
     // Nobody signs in by link here, so a sign-in found in the address is somebody else's: taking it would replace the player's own.
-    this.sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+    this.sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }, global: { fetch: patient } });
   }
 
   userId(): Promise<string> {
