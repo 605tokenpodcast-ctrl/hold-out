@@ -950,10 +950,10 @@ export default class World3D implements World {
     const ins = this.ui.touring || s.exit ? { top: 0, bottom: 0 } : this.ui.mapInsets();
     C.setViewOffset(W, H, sway.x, (ins.bottom - ins.top) * (this.room ? 0.35 : 0.3) + sway.y, W, H);
     if (this.room) {
-      this.room.update(dt, this.sky.dark > 0.3); this.room.camera(C, W / H); C.updateMatrixWorld();
+      this.room.update(dt); this.room.camera(C, W / H); C.updateMatrixWorld();
       U.eye.value.copy(C.position); U.zoom.value = 1; U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.damp.value = 0; // no snow or rain indoors
       r.toneMappingExposure = 2; r.render(this.room.scene, C); U.cut.value = 1;
-      this.halo(this.room.burning ? 0.5 + this.sky.dark * 0.5 : 0, 0);
+      this.halo(this.room.burning ? 0.5 + this.room.dark * 0.5 : 0, 0);
       return;
     }
     const open = this.exposure();
