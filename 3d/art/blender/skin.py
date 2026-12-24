@@ -25,10 +25,32 @@ def reduce(ob, tris, keep=None, pull=1.2):
         md.vertex_group = 'keep'; md.vertex_group_factor = pull
     bpy.context.view_layer.objects.active = ob; bpy.ops.object.modifier_apply(modifier='d')
     if keep is not None: ob.vertex_groups.clear()
-def unwrap(obs, angle=66, margin=0.003):
+def unwrap(obs, angle=66, margin=0.003, close=None):
+    """`close`: (which corners, how many times more of the picture they get), for a face you'll look at."""
     bpy.ops.object.select_all(action='DESELECT')
     for o in obs: o.select_set(True)
-    bpy.context.view_layer.objects.active = obs[0]; bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=np.radians(angle), island_margin=margin, area_weight=0.6, correct_aspect=True, scale_to_bounds=False); bpy.ops.object.mode_set(mode='OBJECT')
+    bpy.context.view_layer.objects.active = obs[0]; bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=np.radians(angle), island_margin=margin, area_weight=0.6, correct_aspect=True, scale_to_bounds=False)
+    if close:
+        import bmesh
+        near, times = close; which = [near(o.name, g(np.array([v.co for v in o.data.vertices]))) for o in obs]
+        def pick(want):
+            n = 0
+            for o, k in zip(obs, which):
+                bm = bmesh.from_edit_mesh(o.data); bm.verts.index_update()
+                for f in bm.faces: y = bool(k[[v.index for v in f.verts]].mean() > 0.5) == want; f.select_set(y); n += y
+                bmesh.update_edit_mesh(o.data)
+            return n
+        for want in (True, False):                                  # the face and the rest unwrapped apart, then packed as one
+            if pick(want): bpy.ops.uv.smart_project(angle_limit=np.radians(angle), island_margin=margin, area_weight=0.6, correct_aspect=True, scale_to_bounds=False)
+        bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale()
+        for o, k in zip(obs, which):
+            bm = bmesh.from_edit_mesh(o.data); bm.verts.index_update(); uv = bm.loops.layers.uv.active
+            for f in bm.faces:
+                if k[[v.index for v in f.verts]].mean() > 0.5:
+                    for l in f.loops: l[uv].uv *= times
+            bmesh.update_edit_mesh(o.data)
+        bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method='FRACTION', margin=margin)
+    bpy.ops.object.mode_set(mode='OBJECT')
 def bake(pairs, name, px, out, passes=('EMIT', 'NORMAL'), extrude=0.02, margin=12):
     """pairs: (dense sculpt, light mesh, {pass: material of the sculpt}). One picture for them all; `margin` (dots) must fit between islands, or one part's runs over another's."""
     s = bpy.context.scene; res = {}
