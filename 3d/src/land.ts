@@ -426,7 +426,7 @@ export class Land {
         vec3 refl = mix(uSky * vec3(0.30, 0.34, 0.31), mix(uSky, uZen, smoothstep(0.05, 0.6, up)), mix(1.0, smoothstep(0.05, 0.17, up), wOpen));
         // Shade hardly shows on water you see into: it's lit through and through.
         if (wOpen > 0.5) outgoingLight = reflectedLight.indirectDiffuse * 1.5 + reflectedLight.directDiffuse * 0.4;
-        if (wNet > 0.0) outgoingLight += reflectedLight.directDiffuse * vec3(1.0, 0.98, 0.86) * wNet * 6.5;
+        if (wNet > 0.0) outgoingLight += reflectedLight.directDiffuse * vec3(1.0, 0.98, 0.86) * wNet * 6.5 * min(1.0, dot(uSunCol, vec3(0.9))); // the sun's, not a lamp's
         outgoingLight = mix(outgoingLight, refl, clamp(wFres, 0.0, 1.0) * (1.0 - uMirrorK * step(uCreek, 0.5)));
         wGlint = uSunCol * pow(max(0.0, dot(wN, h)), mix(180.0, 420.0, wOpen)) * mix(0.8 * clamp(wFres * 3.0, 0.0, 1.0), 2.2, wOpen);
         outgoingLight += wGlint;

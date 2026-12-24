@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { U, rand } from './kit';
 
 /** Most flakes or drops at once, by pace step. */
-const COUNT = [12000, 12000, 10000, 8000, 6500, 5000, 4000], DRIFT = 420, DBOX = 22;
+const COUNT = [12000, 12000, 10000, 8000, 6500, 5000, 4000], DRIFT = 420, DBOX = 22, SPLASH = 1500, NEARBY = 8;
 /** Flakes live in two boxes round the eye, metres across: a near one, so the air close by is full, and a far one. Their speeds go in tenths, so the drift can wrap. */
 const NEAR = 11, FAR = 22, WRAP = FAR * 10;
 
@@ -24,6 +24,11 @@ export class Falling {
   };
   private air: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   private low: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
+
+  private hit: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
+  private hitKey = '';
+  /** How high the ground (or the water) is at a place, in metres: where drops land. None yet: no splashes. */
+  floor: ((x: number, z: number) => number) | null = null;
 
   constructor() {
     const r = rand(41);
@@ -104,7 +109,27 @@ export class Falling {
       fragmentShader: `uniform vec3 col; varying vec2 q; varying float alpha, stretch;
         void main() { float e = 1.0 - abs(q.x) / (stretch + 1.0), w = 1.0 - q.y * q.y; gl_FragColor = vec4(col, alpha * w * smoothstep(0.0, 0.5, e)); }`,
     }));
-    for (const o of [this.air, this.low]) { o.frustumCulled = false; o.renderOrder = 20; this.group.add(o); }
+    // Where drops land close by, each throws up a few beads for a moment, somewhere a little new every time.
+    this.hit = new THREE.Mesh(cards(SPLASH), new THREE.ShaderMaterial({
+      ...look,
+      vertexShader: `attribute vec4 at; uniform float uTime, rain, px; uniform vec3 me, col; varying vec2 q; varying float t, seed, k;
+        void main() {
+          float turn = uTime * 1.6 + at.w * 17.0, n = floor(turn); t = fract(turn) * 4.5; seed = fract(at.w * 91.7 + n * 0.377); q = position.xy; k = 0.0;
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          if (t > 1.0 || fract(at.w * 57.3) >= rain) return;
+          vec3 v = (viewMatrix * vec4(at.xyz + vec3(seed - 0.5, 0.0, fract(seed * 7.7) - 0.5) * 0.3, 1.0)).xyz; float far = distance(at.xz, me.xz);
+          k = (1.0 - smoothstep(${(NEARBY * 0.6).toFixed(1)}, ${NEARBY.toFixed(1)}, far)) * smoothstep(0.8, 1.6, -v.z) * min(1.0, 0.05 * px / -v.z / 5.0);
+          float w = 0.07 + 0.05 * seed; v.xy += vec2(position.x * w, (position.y * 0.5 + 0.5) * w * 1.3); gl_Position = projectionMatrix * vec4(v, 1.0);
+        }`,
+      fragmentShader: `uniform vec3 col; varying vec2 q; varying float t, seed, k;
+        void main() {
+          float a = 0.0, y = q.y * 0.5 + 0.5;
+          for (int i = 0; i < 5; i++) { float h = fract(seed * 13.1 + float(i) * 0.618), x = (h - 0.5) * 1.7 * t, up = 4.0 * t * (1.0 - t) * (0.35 + 0.55 * fract(h * 9.3)); a += (1.0 - smoothstep(0.02, 0.10, length(vec2(q.x - x, (y - up - 0.04) * 1.3)))); }
+          a += 0.6 * (1.0 - smoothstep(0.0, 0.3, abs(abs(q.x) - t * 0.8))) * (1.0 - smoothstep(0.0, 0.14, y)); // and a little crown spreading at its foot
+          a = min(1.0, a) * k * 0.42 * smoothstep(0.0, 0.18, t) * (1.0 - t * t); if (a < 0.01) discard; gl_FragColor = vec4(col, a);
+        }`,
+    }));
+    for (const o of [this.air, this.low, this.hit]) { o.frustumCulled = false; o.renderOrder = 20; this.group.add(o); }
   }
 
   /** `snow`, `rain`, `drift`: how much of each, 0..1. `blow`: how hard the wind drives it. `level`: the pace step. */
@@ -116,6 +141,15 @@ export class Falling {
     u.flowAt.value = (u.flowAt.value + dt * u.flow.value * 6) % (DBOX * 10);
     this.air.geometry.instanceCount = COUNT[level] ?? COUNT[6];
     this.air.visible = Math.max(snow, rain) > 0.02; this.low.visible = drift > 0.03;
+    if (this.hit.visible = rain > 0.05 && level <= 4 && !!this.floor) this.land();
   }
-  dispose() { for (const o of [this.air, this.low]) { o.geometry.dispose(); o.material.dispose(); } }
+  /** Lays the splashes' spots on the ground round you, again whenever you've gone a couple of steps. */
+  private land() {
+    const m = U.me.value, cx = Math.round(m.x / 2) * 2, cz = Math.round(m.z / 2) * 2, key = `${cx}|${cz}`; if (key === this.hitKey) return; this.hitKey = key;
+    const at = this.hit.geometry.attributes.at as THREE.InstancedBufferAttribute, wide = NEARBY * 2;
+    // A spot keeps its place on the map while it's near; only the ones left behind move to the other side.
+    for (let i = 0; i < SPLASH; i++) { const s = at.getW(i), px = (s * 7919) % 1 * wide, pz = (s * 104729) % 1 * wide, x = px + Math.round((cx - px) / wide) * wide, z = pz + Math.round((cz - pz) / wide) * wide; at.setXYZ(i, x, Math.max(0, this.floor!(x, z)) + 0.01, z); }
+    at.needsUpdate = true;
+  }
+  dispose() { for (const o of [this.air, this.low, this.hit]) { o.geometry.dispose(); o.material.dispose(); } }
 }

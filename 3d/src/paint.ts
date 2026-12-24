@@ -252,7 +252,7 @@ export function makeTextures() {
     const noise = (x: number, y: number) => { const i = Math.floor(x), j = Math.floor(y), s = (f: number) => f * f * (3 - 2 * f), u = s(x - i), v = s(y - j); return (g(i, j) * (1 - u) + g(i + 1, j) * u) * (1 - v) + (g(i, j + 1) * (1 - u) + g(i + 1, j + 1) * u) * v; };
     const thick = (k: number, x: number, y: number) => {
       const d = Math.hypot(x, y) * 2, o = k * 17 + 3, edge = Math.max(0, 1 - d * d);
-      if (k === 1) { const w = noise(x * 5 + o, y * 5) - 0.5, v = noise((x + w * 0.35) * 13 + o, (y + w * 0.2) * 4.5); return edge * edge * (0.45 + 0.7 * v * v * (3 - 2 * v)); }
+      if (k === 1) { const w = noise(x * 3 + o, y * 3) - 0.5, v = 0.6 * noise((x + w * 0.5) * 5 + o, (y + w * 0.3) * 4) + 0.4 * noise((x + w * 0.4) * 11 + o, y * 9); return edge * Math.sqrt(edge) * (0.12 + 1.1 * v * v * (3 - 2 * v)); } // breath: a soft cloud coming apart, not strands
       const wx = noise(x * 4 + o, y * 4) - 0.5, wy = noise(x * 4, y * 4 + o) - 0.5; let n = 0, a = 0.5, f = 4.5; for (let q = 0; q < 4; q++) { n += a * Math.abs(noise((x + wx * 0.3) * f + o, (y + wy * 0.3) * f) * 2 - 1); a *= 0.5; f *= 2.1; }
       return Math.pow(edge, 1.2) * clamp(1.1 - 1.15 * n); // rounded heads with sharp folds between them
     };

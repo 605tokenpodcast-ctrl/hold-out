@@ -128,7 +128,7 @@ export default class World3D implements World {
     for (let y = 0; y < w.h; y++) for (let x = 0; x < w.w; x++) this.expo[g.idx(x, y)] = exposureOf((a, b) => g.tileAt(a, b), x, y);
     this.land = new Land(w, this.tex);
     this.plants = new Plants(g, this.land, this.tex);
-    this.sky = new Sky(g);
+    this.sky = new Sky(g); this.sky.floor = (x, z) => this.floor(x / S, z / S);
     this.mirror = new Mirror(this.land);
     this.scene.fog = this.sky.fog;
     this.camp = new Camp(g, this.land, this.plants, this.tex);
@@ -933,7 +933,7 @@ export default class World3D implements World {
     if (gap !== null && this.breathIn <= 0 && !this.room && !this.stalk) {
       this.breathIn = gap * (0.85 + Math.random() * 0.3);
       const b = breathLook(air), fx = -Math.sin(R.rotation.y), fz = -Math.cos(R.rotation.y), c = mix(0.93, 0.3, this.sky.dark);
-      for (let i = 0; i < 3; i++) this.puffs.add(this.me.x + fx * 0.2, this.me.y + 1.6, this.me.z + fz * 0.2, fx * (0.5 + Math.random() * 0.3) - breathDrift(windHere(g.climate.weather, this.exposure())) * 0.02, 0.12 + Math.random() * 0.1, fz * (0.5 + Math.random() * 0.3), b.life, 0.08, 0.3 + b.size * 0.035, b.alpha * 0.6, [c, c, c * 1.03], 0, PUFF.wisp);
+      for (let i = 0; i < 3; i++) this.puffs.add(this.me.x + fx * 0.2, this.me.y + 1.6, this.me.z + fz * 0.2, fx * (0.5 + Math.random() * 0.3) - breathDrift(windHere(g.climate.weather, this.exposure())) * 0.02, 0.12 + Math.random() * 0.1, fz * (0.5 + Math.random() * 0.3), b.life, 0.08, 0.3 + b.size * 0.035, b.alpha * 0.45, [c, c, c * 1.03], 0, PUFF.wisp);
     }
   }
 
@@ -983,7 +983,7 @@ export default class World3D implements World {
     if (this.mark.visible) this.mark.scale.setScalar(1 + 0.08 * Math.sin(this.now / 160));
     // Night eyes: the darker it is, the longer the exposure, so a moonlit shore still reads.
     // And under close trees they open up a little more, slowly.
-    this.wide += (mix(1.35, 1, ease(0.2, 0.75, open)) - this.wide) * (this.frames ? Math.min(1, dt * 0.6) : 1);
+    this.wide += (mix(mix(1.14, 1.35, dark), 1, ease(0.2, 0.75, open)) - this.wide) * (this.frames ? Math.min(1, dt * 0.6) : 1);
     r.toneMappingExposure = exposed(mix(1.95, 2.75, dark) * this.wide * (1 - 0.24 * U.snow.value), dark);
     this.frames++;
     // Under a storm's sky the sun throws next to no shadow, so there it's worked out only now and then.
