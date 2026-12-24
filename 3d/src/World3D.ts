@@ -20,7 +20,7 @@ import { view } from '../../src/game/textures';
 import { needsOf, stateOf, type Needs } from './needs';
 import { bodyLook, bodyMotion, limpRate, thirstDip } from '../../src/game/body';
 import { breathGap, breathLook } from '../../src/game/cold-look';
-import { breathDrift, buffet, windHere } from '../../src/game/site-look';
+import { buffet, windHere } from '../../src/game/site-look';
 import { conditionMix, squelch, surfaceAt } from '../../src/ui/sound-mix';
 import { groundLookFor } from '../../src/game/art/ground';
 import { hasInterior } from '../../src/game/interior-kinds';
@@ -907,7 +907,7 @@ export default class World3D implements World {
     dripOutside({ x: x / S, y: z / S });
   }
   /** You: where you stand, how you hold yourself, your breath. */
-  private breathIn = 1;
+  private breath = { in: 1, out: 0, puffs: 0 }; private mouth = new THREE.Vector3(); private ahead = new THREE.Vector3();
   private figure(dt: number) {
     const g = this.g, s = g.s, v = s.survivor, cf = this.ui.cues, still = cf?.reducedMotion;
     this.place();
@@ -929,11 +929,13 @@ export default class World3D implements World {
     R.rotation.y = this.yaw + this.facingYou(dt, R.position);
     this.you.update(dt, this.now, st);
     const air = this.room ? this.room.air : g.air, gap = breathGap(air, W ? 'work' : this.walking ? 'walk' : 'rest');
-    this.breathIn -= dt;
-    if (gap !== null && this.breathIn <= 0 && !this.room && !this.stalk) {
-      this.breathIn = gap * (0.85 + Math.random() * 0.3);
-      const b = breathLook(air), fx = -Math.sin(R.rotation.y), fz = -Math.cos(R.rotation.y), c = mix(0.93, this.lamp.visible && this.lamp.intensity > 0 ? 0.26 : 0.07, this.sky.dark);
-      for (let i = 0; i < 3; i++) this.puffs.add(this.me.x + fx * 0.2, this.me.y + 1.6, this.me.z + fz * 0.2, fx * (0.5 + Math.random() * 0.3) - breathDrift(windHere(g.climate.weather, this.exposure())) * 0.02, 0.12 + Math.random() * 0.1, fz * (0.5 + Math.random() * 0.3), b.life, 0.08, 0.3 + b.size * 0.035, b.alpha * 0.45, [c, c, c * 1.03], 0, PUFF.wisp);
+    const B = this.breath; B.in -= dt; B.out -= dt;
+    if (gap !== null && B.in <= 0 && !this.room && !this.stalk) { B.in = gap * (0.85 + Math.random() * 0.3); B.out = Math.min(0.7, gap * 0.42); B.puffs = 1; }
+    // It streams from your mouth for as long as you breathe out, the first of it fastest, so it opens like a cone and hangs there coming apart.
+    if (B.out > 0) {
+      const b = breathLook(air), M = this.you.mouth.getWorldPosition(this.mouth), A = this.you.mouth.getWorldDirection(this.ahead).negate(), f = this.sky.near.fire.value, C = this.sky.near.col.value; // as light as falling snow is
+      const c = mix(0.95, 0.75, this.sky.dark), lamp = this.lamp.visible && this.lamp.intensity > 0 ? 0.24 * this.sky.dark : 0, glow = 0.7 * f.w / (1 + 0.3 * ((M.x - f.x) ** 2 + (M.z - f.z) ** 2)), any = () => (Math.random() - 0.5) * 0.18;
+      for (B.puffs += dt * 18; B.puffs > 1; B.puffs--) { const v = 0.2 + 0.75 * B.out; this.puffs.add(M.x, M.y, M.z, A.x * v + any(), A.y * v * 0.6 + 0.07 + any(), A.z * v + any(), b.life * (0.8 + Math.random() * 0.4), 0.06, 0.18 + b.size * 0.026, b.alpha * 0.95, [C.x * c + lamp + glow, C.y * c + lamp + glow * 0.66, C.z * c + lamp + glow * 0.4], 0, PUFF.wisp); }
     }
   }
 
@@ -956,7 +958,7 @@ export default class World3D implements World {
     const open = this.exposure();
     if (this.stalk) { this.stalk.camera(C, dt); this.you.root.visible = false; } else this.lookFrom(dt);
     this.animals.group.visible = !this.stalk;
-    this.sky.update(dt, this.me, C, open, this.plants.reach * S);
+    this.sky.update(dt, this.me, C, open, this.plants.sight);
     const dark = this.sky.dark, wind = U.wind.value;
     U.eye.value.copy(C.position); U.zoom.value = Math.min(1, Math.tan(C.fov * Math.PI / 360) / 0.53); if (this.stalk) U.me.value.copy(C.position).addScaledVector(C.getWorldDirection(this.want), 0.4); else U.me.value.set(this.me.x, this.me.y + 1.1, this.me.z);
     const season = `${g.day}|${Math.floor(g.hour)}|${Math.round(g.season)}`;
@@ -964,13 +966,13 @@ export default class World3D implements World {
       this.seasonKey = season; this.land.setSeason(g.season); this.setMarks();
       const ice = iceState(g.season); this.land.setIce(ice);
     }
-    const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol); wu.uMoonK.value = this.sky.moonSheen; wu.uFine.value = pace.level < 3 ? 1 : 0; wu.uRain.value = this.sky.air.rain; wu.uSkim.value = ease(17, 22, g.season); wu.uBlow.value = pace.level < 3 ? this.sky.blow : 0;
+    const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol); wu.uMoonK.value = this.sky.moonSheen; wu.uFine.value = pace.level < 2 ? 2 : pace.level < 3 ? 1 : 0; wu.uRain.value = this.sky.air.rain; wu.uSkim.value = ease(17, 22, g.season); wu.uBlow.value = pace.level < 3 ? this.sky.blow : 0;
     this.plants.bake(r); this.plants.lost = this.sky.lost / S;
     // What the camera takes in to each side, with room to turn before it's worked out again; and as much again round its feet as it stands high.
     const half = Math.atan(Math.tan(C.fov * Math.PI / 360) * C.aspect) + TURN + 0.05, wide = !!this.pick || this.cam.ride > 0.01 || half > 1.45, tan = wide ? 99 : Math.tan(half);
     const up = Math.max(0, C.position.y - this.me.y) / S, q = pace.step;
     this.plants.update(this.me.x / S, this.me.z / S, this.cam.yaw, dt, { x: C.position.x / S, y: C.position.z / S, tan, pad: wide ? 99 : 1 + up * Math.min(tan, 2.5), shade: this.lit ? (q.shadows === 2 ? 15 : 11) : 0 });
-    this.land.detail(C.position.x, C.position.z, this.sky.fog.far);
+    this.land.detail(C.position.x, C.position.z, Math.min(this.sky.fog.far, this.plants.reach * S));
     this.camp.animate(dt, dark, this.puffs, this.sparks);
     this.animals.update(dt, dark, this.busy);
     this.tracks.update(dt); this.mess.update();

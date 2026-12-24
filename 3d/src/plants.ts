@@ -6,10 +6,10 @@
 import * as THREE from 'three';
 import type { Game } from '../../src/sim/game';
 import { Tile, dampOf, type WorldObject } from '../../src/sim/world';
-import { hashXY } from '../../src/game/art/noise';
+import { Noise, hashXY } from '../../src/game/art/noise';
 import { mossClump, mossShowing } from '../../src/game/art/moss';
 import { groundLookFor } from '../../src/game/art/ground';
-import { Build, CUT, S, U, clamp, dispose, patch, rand, trs, type Patch } from './kit';
+import { Build, CUT, S, U, clamp, dispose, ease, patch, rand, trs, type Patch } from './kit';
 import type { Land } from './land';
 import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
@@ -30,6 +30,22 @@ export interface Eye { x: number; y: number; tan: number; pad: number; shade: nu
 /** Tiles drawn in full, and as far pictures. */
 export const REACH = { near: 17, far: 62 };
 const SMALL_REACH = 26;
+/** A picture taken of a model for when it's far off: metres across and up, how much of that the card needs at the foot and at the top, how far up its lower corners are cut off, how many there can be, and its size in points if it isn't a tree's. */
+interface Shot { w: number; h: number; foot: number; top: number; cut: number; max: number; px?: [number, number] }
+const SPRUCE: Shot = { w: 4.6, h: 9.9, foot: 1.1, top: 0.22, cut: 0.11, max: 3400 }, BIRCH: Shot = { w: 4.4, h: 9, foot: 0.6, top: 1, cut: 0, max: 1400 }, SNAG: Shot = { w: 2.6, h: 6.8, foot: 0.75, top: 0.5, cut: 0, max: 200 }, BUSH: Shot = { w: 1.9, h: 1.3, foot: 0.85, top: 0.9, cut: 0.12, max: 260, px: [128, 88] };
+/** The card for such a picture, cut to the tree's own outline, so little of it is empty. BOARD turns it to face you and lights it as if it were round: `normal` is how much it looks to its right, up, and at you. */
+function board({ w, h, foot, top, cut }: Shot): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry(), pos: number[] = [], nor: number[] = [], uv: number[] = [];
+  for (const [y, k] of [[0, foot], [1, top]]) for (const u of [-1, 0, 1]) { const up = 0.32 + 0.3 * y, l = Math.hypot(1, up), v = y || Math.abs(u) * cut; pos.push(u * k * w / 2, v * h, 0); uv.push(0.5 + u * k / 2, v); nor.push(u / l, up / l, (1 - Math.abs(u)) / l); }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex([0, 1, 3, 1, 4, 3, 1, 2, 4, 2, 5, 4]);
+  return g;
+}
+/** Half of them are turned round, so two side by side aren't the same tree. */
+const BOARD = `vec2 spot = instanceMatrix[3].xz, to = normalize(uEye.xz - spot), aside = vec2(-to.y, to.x), ix = instanceMatrix[0].xz, iz = instanceMatrix[2].xz; float turned = fract(spot.x * 0.37 + spot.y * 0.61) > 0.5 ? 1.0 : -1.0;
+          transformed.xz = position.x * turned * vec2(dot(ix, aside), dot(iz, aside)) / length(ix); wpp = instanceMatrix * vec4(transformed, 1.0);
+          wnn = vec3(aside * normal.x * turned + to * normal.z, normal.y).xzy; vNormal = normalize((viewMatrix * vec4(wnn, 0.0)).xyz);`;
+/** The lower boughs of a wood stand in each other's shade. */
+const SHADED = 'diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(0.0, 0.55, vMapUv.y);';
 /** How far you go (tiles) and turn (radians) before what's in view is picked again. */
 const STEP = 1.6;
 export const TURN = 0.25;
@@ -77,7 +93,8 @@ export class Plants {
   worn: (i: number) => number = () => 0;
   wornRev: () => number = () => 0;
   /** Trees on the land past the edge of the map, as far pictures: the skyline is forest, not bare hills. */
-  private beyond!: THREE.InstancedMesh;
+  /** The woods past the map's edge; and the low brush and young trees on far shores, `thicket` (they're too small to see from nearer than the small growth reaches). */
+  private beyond: THREE.InstancedMesh[] = []; private thicket!: THREE.InstancedMesh; private groves!: THREE.InstancedMesh;
   private falling: { g: THREE.Group; t: number; ax: number; az: number }[] = [];
   /** What stands near you with some weight to it, nearest first, and a number that changes when it's picked again. */
   readonly standing: Spot[] = []; picked = 0;
@@ -170,11 +187,11 @@ export class Plants {
 
   /** The kinds of thing built in Blender beside the spruce, by the name `modelOf` gives them. */
   private makeFlora() {
-    const Q = SQUARE, birch = { w: 4.4, h: 9, max: 1400 }, bush = (name: string, square: number, berries: boolean) => this.built(name, 260, [[plant('bush', [square]), 'spray'], ...(berries ? [[plant('berries'), 'plain']] as [THREE.BufferGeometry, string][] : [])]);
+    const Q = SQUARE, birch = BIRCH, bush = (name: string, square: number, berries: boolean) => this.built(name, 260, [[plant('bush', [square]), 'spray'], ...(berries ? [[plant('berries'), 'plain']] as [THREE.BufferGeometry, string][] : [])], BUSH);
     this.built('birch_full', 200, [[plant('birchwood'), 'birch'], [plant('birchcrown', [Q.leafy, Q.leafy2]), 'spray']], birch);
     this.built('birch_thin', 200, [[plant('birchwood'), 'birch'], [plant('birchcrown', [Q.thin]), 'spray']], birch);
     this.built('birch_bare', 200, [[plant('birchwood'), 'birch'], [plant('birchcrown', [Q.bare]), 'spray']], birch);
-    this.built('snag', 60, [[wild('snag'), 'dead']], { w: 2.6, h: 6.8, max: 200 });
+    this.built('snag', 60, [[wild('snag'), 'dead']], SNAG);
     this.built('stump', 400, [[wild('stump'), 'dead']]);
     bush('bush_autumn', Q.bushRed, true); bush('bush_berries', Q.bushThin, true); bush('bush_bare', Q.bushBare, false);
     this.built('mushroom', 360, [[wild('shrooms'), 'wild']]);
@@ -207,18 +224,56 @@ export class Plants {
     this.baked = this.key = this.smallKey = this.blazeKey = '';
   }
 
+  /**
+   * The woods past the edge of the map, of the far trees' own pictures, so the seasons and the snow show on them too: old and young spruce, thick
+   * here and thin there, some with their tops broken off, birch in groves, and dead trunks. After them in each list come the map's own trees: on
+   * quick devices those too far off to be picked are drawn from there, so a clear day needs no haze to hide where they stop. And on far shores brush
+   * stands among them, or every wood would end in one straight row of trunks.
+   */
   private makeBeyond() {
-    const { w, h } = this.g.world, k = this.kinds.get('spruce0')!.far!, r = rand(77), n = 2600, c = new THREE.Color();
-    const m = this.beyond = this.inst(k.mesh.geometry, k.mesh.material as THREE.Material, n, false, 6);
-    for (let i = 0; i < n; i++) {
+    const { w, h, tiles, seed } = this.g.world, R = this.land.relief, r = rand(77), lie = new Noise(seed ^ 0x51), far = (k: string) => this.kinds.get(k)!.far!.mesh, pic = (k: string) => (far(k).material as THREE.MeshLambertMaterial).map, c = new THREE.Color();
+    // A broken top: the picture cut off aslant.
+    const broken = far('spruce1').geometry.clone(), uv = broken.attributes.uv, at = broken.attributes.position; for (let i = 3; i < 6; i++) { const k = 0.62 + 0.04 * i, x = (1.1 - 0.88 * k) / 0.22; uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * x, k); at.setXY(i, at.getX(i) * x, at.getY(i) * k); }
+    const o = { alphaTest: 0.2, side: THREE.DoubleSide, alphaToCoverage: true }, wood = (k: string) => patch(new THREE.MeshLambertMaterial({ map: pic(k), ...o }), { key: 'beyond', soft: true, uniforms: { uPicked: { value: this.picked3 }, uMap: { value: new THREE.Vector2(w * S, h * S) } }, vpars: 'uniform vec3 uEye, uPicked; uniform vec2 uMap;',
+      vmain: BOARD + ' if (distance(spot, uPicked.xy) < uPicked.z && spot.x > 0.0 && spot.y > 0.0 && spot.x < uMap.x && spot.y < uMap.y) transformed *= 0.0;', color: SHADED });
+    const low = patch(new THREE.MeshLambertMaterial({ map: pic('bush_autumn'), ...o }), { key: 'thicket', soft: true, vpars: 'uniform vec3 uEye;', vmain: BOARD + ' transformed *= smoothstep(44.0, 66.0, distance(spot, uEye.xz));' });
+    const own: Spot[][] = [[], [], [], [], [], []]; for (const sp of this.spots.values()) if (isTree(sp.o.type)) own[sp.o.type === 'birch' ? 3 : sp.o.type === 'snag' ? 4 : sp.tint > 0.5 ? 1 : 0].push(sp);
+    const made = ([[far('spruce0').geometry, wood('spruce0'), 1500], [far('spruce1').geometry, wood('spruce1'), 1300], [broken, wood('spruce1'), 150], [far('birch_full').geometry, wood('birch_full'), 620], [far('snag').geometry, wood('snag'), 130], [far('bush_autumn').geometry, low, 1900]] as [THREE.BufferGeometry, THREE.Material, number][]).map(([g, m, n], k) => { const q = this.inst(g, m, n + own[k].length, false, 6); q.userData.most = n; return q; });
+    const put = (k: number, x: number, y: number, up: number, wide: number, high: number, v: number, warm: number) => {
+      const m = made[k]; if (m.count >= m.userData.most) return;
+      this.q.setFromAxisAngle(this.up, r() * 6.283); m.setMatrixAt(m.count, this.m.compose(this.p.set(x * S, up - 0.3, y * S), this.q, this.sc.set(wide, high, wide)));
+      m.setColorAt(m.count++, k === 5 ? c.setRGB(v * (1.05 + warm), v * (1.2 + warm), v * 0.95) : k === 3 ? c.setRGB(v, v * (0.92 + warm), v * 0.9) : c.setRGB(v * 0.86 * (1 + warm), v * 0.8, v * 0.8 * (1 - warm)));
+    };
+    for (let i = 0; i < 5200; i++) {
       // A spot on the edge, then some way out from it.
-      const side = i & 3, t = r(), out = 1 + (2 + 56 * r()) / (Math.min(w, h) / 2);
-      const x = w / 2 + (side < 2 ? t * 2 - 1 : side === 2 ? -1 : 1) * w / 2 * out, y = h / 2 + (side < 2 ? (side ? 1 : -1) : t * 2 - 1) * h / 2 * out, s = 0.9 + r() * 0.8, v = 0.62 + r() * 0.4;
-      this.q.setFromAxisAngle(this.up, r() * 6.283);
-      m.setMatrixAt(i, this.m.compose(this.p.set(x * S, this.land.beyond(x, y) - 0.4, y * S), this.q, this.sc.set(s, s * (0.9 + r() * 0.25), s)));
-      m.setColorAt(i, c.setRGB(v * 0.86, v * 0.8, v * 0.8));
+      const side = i & 3, t = r(), deep = 1.5 + 56 * r() ** 1.5, out = 1 + deep / (Math.min(w, h) / 2);
+      const x = w / 2 + (side < 2 ? t * 2 - 1 : side === 2 ? -1 : 1) * w / 2 * out, y = h / 2 + (side < 2 ? (side ? 1 : -1) : t * 2 - 1) * h / 2 * out, up = this.land.beyond(x, y);
+      if (r() > 0.25 + 1.5 * ease(0.3, 0.6, lie.at(x * 0.11 + 40, y * 0.11))) continue; // clearings
+      const old = 0.72 + 0.62 * lie.at(x * 0.05 + 9, y * 0.05 + 31), kind = r(), v = 0.55 + r() * 0.5, warm = (r() - 0.5) * 0.3;
+      if (kind < 0.05 + 0.75 * ease(0.52, 0.66, lie.at(x * 0.08 + 90, y * 0.08))) put(3, x, y, up, old * (0.8 + r() * 0.5), old * (0.95 + r() * 0.4), 0.75 + r() * 0.45, (r() - 0.5) * 0.25);
+      else if (r() < 0.045) put(4, x, y, up, 1, 0.9 + r() * 0.6, 0.8 + r() * 0.3, 0);
+      else if (r() < 0.05) put(2, x, y, up, old * 1.1, old * (1.2 + r() * 0.4), v, warm);
+      else { const s = old * (r() < 0.24 ? 0.3 + 0.35 * r() : r() < 0.07 ? 1.5 : 0.92 + 0.42 * r()); put(r() < 0.5 ? 0 : 1, x, y, up, s * (0.62 + r() * 0.42), s, v, warm); }
     }
-    m.count = n; m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true;
+    for (let i = 0; i < 9000; i++) {
+      const x = 2 + r() * (w - 4), y = 2 + r() * (h - 4), k = Math.floor(y) * w + Math.floor(x), t = tiles[k], wet = R.toLake[k];
+      if (t !== Tile.Forest && t !== Tile.Meadow || r() > Math.exp(-wet / 9) * (t === Tile.Forest ? 0.8 : 0.5)) continue;
+      const s = 0.9 + 1.3 * r() * r(); put(5, x, y, R.at(x, y) + 0.15, s * (0.9 + r() * 0.6), s * (1 + r() * 0.5), 0.7 + r() * 0.7, r() * 0.7 - 0.25);
+    }
+    made.forEach((m, k) => { m.userData.most = m.count; m.userData.own = own[k]; for (const sp of own[k]) { m.setMatrixAt(m.count, this.m.fromArray(sp.m)); m.setColorAt(m.count++, c.setRGB(...sp.c)); } m.userData.all = m.count; m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true; });
+    this.beyond = made.slice(0, 5); this.thicket = made[5]; this.groves = made[3];
+  }
+  /** Where trees were last picked round, and how far (metres): the map's others are drawn by `beyond`. */
+  private picked3 = new THREE.Vector3();
+  /** Whether every tree on the map is drawn, however far off; and how far one can see then (metres). */
+  private get whole() { return this.reach >= 54; }
+  get sight() { return this.whole ? 300 : this.reach * S; }
+  /** Which of the woods past the reach show now: not those the weather hides, nor trees that have been cut. */
+  private showBeyond(edge: boolean, all: boolean) {
+    for (const m of this.beyond) {
+      const { most, own, all: every } = m.userData as { most: number; own: Spot[]; all: number }; m.visible = edge || all; m.count = all ? every : Math.floor(most * (this.reach > 48 ? 1 : 0.6));
+      if (all) own.forEach((sp, i) => { const down = this.g.amountOf(sp.o) <= 0, at = (most + i) * 16 + 13, y = down ? -999 : sp.m[13], a = m.instanceMatrix.array; if (a[at] !== Math.fround(y)) { a[at] = y; m.instanceMatrix.needsUpdate = true; } });
+    }
   }
 
   /** The small growth: tall grass, moss, dead ferns, young spruce, and loose stones. */
@@ -266,21 +321,19 @@ export class Plants {
   }
 
   /** A kind of tree from shapes made ready: near ones whole, further ones (and all shadows) from its simpler run of triangles. */
-  private built(name: string, max: number, parts: [THREE.BufferGeometry, string][], far?: { w: number; h: number; max: number }) {
+  private built(name: string, max: number, parts: [THREE.BufferGeometry, string][], far?: Shot) {
     this.kind(name, max, parts.map(([g, m]) => [{ geo: () => g } as unknown as Build, m, m !== 'plain']), far);
     this.kinds.get(name)!.low = parts.map(([g, m]) => ranged(this.inst(g, this.mats[m === 'needles' ? 'sprigs' : m], max, m !== 'plain'), () => 1));
   }
 
-  private kind(name: string, max: number, parts: [Build, string, boolean?][], far?: { w: number; h: number; max: number }, low?: [Build, string, boolean?][]) {
+  private kind(name: string, max: number, parts: [Build, string, boolean?][], far?: Shot, low?: [Build, string, boolean?][]) {
     const near = parts.map(([b, m, shadow = true]) => ({ geo: b.geo(this.mats[m]), mat: this.mats[m], shadow }));
     for (const p of near) if (p.mat === this.mats.bough || p.mat === this.mats.leaves || p.mat === this.mats.twigs) { domeNormals(p.geo); if (p.mat === this.mats.bough) crownShade(p.geo); }
     const k: Kind = { near, meshes: near.map((p) => this.inst(p.geo, p.mat, max, p.shadow)) };
     if (low) k.low = low.map(([b, m, shadow = true]) => this.inst(b.geo(this.mats[m]), this.mats[m], max, shadow));
     if (far) {
-      const rt = new THREE.WebGLRenderTarget(192, 384, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: 4 });
-      const b = new Build(), mat = patch(new THREE.MeshLambertMaterial({ map: rt.texture, alphaTest: 0.2, side: THREE.DoubleSide }), { key: 'far', soft: true, cut: true });
-      for (let i = 0; i < 2; i++) b.card(mat, [0, 0, 0], far.w, far.h, 0xffffff, [0, i * Math.PI / 2, 0]);
-      k.far = { mesh: this.inst(domeNormals(b.geo(mat)), mat, far.max, false, 2), ...far, rt };
+      const rt = new THREE.WebGLRenderTarget(...far.px ?? [192, 384] as [number, number], { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: 4 });
+      k.far = { mesh: this.inst(board(far), patch(new THREE.MeshLambertMaterial({ map: rt.texture, alphaTest: 0.2, side: THREE.DoubleSide }), { key: 'far', soft: true, cut: true, vpars: 'uniform vec3 uEye;', vmain: BOARD, color: SHADED }), far.max, false, 2), ...far, rt };
     }
     this.kinds.set(name, k);
   }
@@ -289,7 +342,7 @@ export class Plants {
   private make() {
     const M = this.mats, r = rand(41);
     for (let v = 0; v < 2; v++) {
-      if (M.needles) { this.built(`spruce${v}`, 420, spruceShapes(v), { w: 4.6, h: 9.9, max: 3400 }); continue; }
+      if (M.needles) { this.built(`spruce${v}`, 420, spruceShapes(v), SPRUCE); continue; }
       const wood = new Build(), leaf = new Build(), H = 9;
       wood.log(M.bark, [0, 0.5, 0], [0, H * 0.93, 0], 0.141, '#8a8076', 0.006, 8).add(M.bark, roots(0.141, 0.85, 5, 0.62, v + 1), '#8a8076');
       const tiers = v ? 15 : 17;
@@ -304,7 +357,7 @@ export class Plants {
       // The leader: a thin spike over a few short boughs held up round it.
       for (let k = 0; k < 6; k++) { const f = k / 5, l = 0.62 - 0.34 * f; leaf.bough(M.bough, [0, H * (0.86 + 0.11 * f), 0], l, l * 1.15, 0xffffff, [1.25 - 0.55 * f, k * 2.4, 0]); }
       leaf.card(M.bough, [0, H * 0.93, 0], 0.24, 0.85, 0xffffff, [0, 0, 0]).card(M.bough, [0, H * 0.93, 0], 0.24, 0.85, 0xffffff, [0, 1.57, 0]);
-      this.kind(`spruce${v}`, 420, [[wood, 'bark'], [leaf, 'bough']], { w: 4.6, h: 9.9, max: 3400 });
+      this.kind(`spruce${v}`, 420, [[wood, 'bark'], [leaf, 'bough']], SPRUCE);
     }
     this.makeLying();
     if (M.spray) { this.makeFlora(); return; }
@@ -326,7 +379,7 @@ export class Plants {
         for (const t of b) t.card(M.leaves, at, sz, sz, c, rot);
       }
     }
-    const f = { w: 4.4, h: 9, max: 1400 };
+    const f = BIRCH;
     this.kind('birch_full', 200, [[wood, 'birch'], [full, 'leaves']], f);
     this.kind('birch_thin', 200, [[wood, 'birch'], [twig, 'twigs'], [thin, 'leaves']], f);
     this.kind('birch_bare', 200, [[wood, 'birch'], [twig, 'twigs']], f);
@@ -335,7 +388,7 @@ export class Plants {
     for (let i = 0; i < 9; i++) { const y = 1.6 + i * 0.48, a = i * 2.4, l = 0.35 + r() * 0.9; snag.log(M.bark, [0.1, y, 0.06], [Math.sin(a) * l, y + 0.15 - r() * 0.35, Math.cos(a) * l], 0.035, '#a79d92', 0.01, 5); }
     const scans = !!M.scan, lay = (b: Build, name: Scan, at: V, turn: V, size: number, color = '#ffffff', low = false) => b.add(M.scan, scan(name, low), color, trs(at, turn, [size, size, size]));
     const foot = (low: boolean) => { const b = new Build(); lay(b, 'stump', [0.02, -0.12, 0], [0, 1, 0], 0.62, '#d8cfc4', low); lay(b, 'bark1', [0.55, 0, 0.3], [0, 0.6, 0], 0.7, '#ffffff', low); return lay(b, 'bark2', [-0.4, 0, 0.5], [0, 2, 0], 0.6, '#ffffff', low); };
-    this.kind('snag', 60, scans ? [[snag, 'bark'], [foot(false), 'scan']] : [[snag, 'bark']], { w: 2.6, h: 6.8, max: 200 }, scans ? [[snag, 'bark'], [foot(true), 'scan']] : undefined);
+    this.kind('snag', 60, scans ? [[snag, 'bark'], [foot(false), 'scan']] : [[snag, 'bark']], SNAG, scans ? [[snag, 'bark'], [foot(true), 'scan']] : undefined);
     const stump = new Build();
     stump.log(M.bark, [0, -0.2, 0], [0, 0.38, 0], 0.22, '#86715f', 0.18, 9).ball(M.bark, [0, 0.385, 0], [0.18, 0.012, 0.18], '#e0c79b', [0, 0, 0], 9);
     this.kind('stump', 400, [[stump, 'bark']]);
@@ -350,7 +403,7 @@ export class Plants {
         const a = r() * 6.283, h = 0.2 + r() * 0.5, d = (0.14 + 0.24 * r()) * (1.25 - h * 0.6), at: V = [Math.sin(a) * d, h, Math.cos(a) * d]; // among the sprays, not hanging in the air beside them
         red.ball(M.plain, at, [0.021, 0.021, 0.021], '#c4161c', [0, 0, 0], 5); dots.add(M.plain, new THREE.OctahedronGeometry(0.024), '#c4161c', trs(at));
       }
-      this.kind(name, 260, berries ? [[b, mat], [red, 'plain', false]] : [[b, mat]], undefined, berries ? [[b, mat], [dots, 'plain', false]] : undefined);
+      this.kind(name, 260, berries ? [[b, mat], [red, 'plain', false]] : [[b, mat]], BUSH, berries ? [[b, mat], [dots, 'plain', false]] : undefined);
     }
     const mush = new Build();
     for (let i = 0; i < 5; i++) { const x = (r() - 0.5) * 0.7, z = (r() - 0.5) * 0.7, h = 0.09 + r() * 0.12; mush.log(M.plain, [x, -0.03, z], [x, h, z], 0.022, '#e8dcc4', 0.018, 6).ball(M.plain, [x, h, z], [0.075 + r() * 0.04, 0.045, 0.085], i % 2 ? '#a9652e' : '#c08343', [0, 0, 0], 8); }
@@ -492,17 +545,20 @@ export class Plants {
     const fx = Math.sin(yaw), fy = -Math.cos(yaw);
     this.at = { x: px, y: py, yaw, ex: eye.x, ey: eye.y, tan: eye.tan, pad: eye.pad + STEP, shade: eye.shade, fx, fy, R };
     this.scatter(px, py, true);
-    this.beyond.visible = this.reach > 44 && (R === this.reach || Math.min(px, py, g.world.w - px, g.world.h - py) < R + 4); // they stand past the map's edge
+    const edge = this.reach > 44 && (R === this.reach || Math.min(px, py, g.world.w - px, g.world.h - py) < R + 4); // they stand past the map's edge
+    this.showBeyond(edge, this.whole && R === this.reach); this.picked3.set(px * S, py * S, R * S);
+    this.thicket.visible = this.reach > 48 && R > 26;
     this.key = 'drawn';
     for (const k of this.kinds.values()) { for (const m of k.meshes) m.count = 0; for (const m of k.low ?? []) m.count = 0; if (k.far) k.far.mesh.count = 0; }
-    const day = g.season, runDay = g.day, list = this.picks;
+    const day = g.season, runDay = g.day, list = this.picks, now = (name: string) => this.kinds.get(name)!.far!.mesh.material as THREE.MeshLambertMaterial;
+    (this.groves.material as THREE.MeshLambertMaterial).map = now(day > 9 ? 'birch_bare' : day > 4 ? 'birch_thin' : 'birch_full').map; (this.thicket.material as THREE.MeshLambertMaterial).map = now(day > 15 ? 'bush_bare' : day > 7 ? 'bush_berries' : 'bush_autumn').map;
     list.length = 0;
     const x0 = Math.floor((px - R) / 8), x1 = Math.floor((px + R) / 8), y0 = Math.floor((py - R) / 8), y1 = Math.floor((py + R) / 8);
     for (let cy = Math.max(0, y0); cy <= y1; cy++) for (let cx = Math.max(0, x0); cx <= x1; cx++) {
       const bx = cx * 8 + 4, by = cy * 8 + 4;
       if (Math.hypot(bx - px, by - py) > eye.shade + 6 && !this.seen(bx, by, 7)) continue;
       for (const sp of this.cells.get(cy * 64 + cx) ?? []) {
-        const x = sp.o.x + 0.5, y = sp.o.y + 0.5, d = Math.hypot(x - px, y - py), tree = isTree(sp.o.type);
+        const x = sp.x / S, y = sp.z / S, d = Math.hypot(x - px, y - py), tree = isTree(sp.o.type);
         if (d > (tree ? R : SMALL_REACH) || this.hidden.has(sp.o.id)) continue;
         // Out of view, a thing counts only for the shadow it throws into it.
         if (d > (tree ? eye.shade : eye.shade * 0.4) && !this.seen(x, y, tree ? 2 : 1)) continue;
@@ -642,7 +698,7 @@ export class Plants {
   dispose() {
     for (const k of this.kinds.values()) { for (const m of [...k.meshes, ...k.low ?? []]) { m.geometry.dispose(); m.dispose(); } if (k.far) { k.far.mesh.geometry.dispose(); (k.far.mesh.material as THREE.Material).dispose(); k.far.mesh.dispose(); k.far.rt.dispose(); } }
     for (const m of [...this.small, ...this.smallLow]) if (m) { m.geometry.dispose(); m.dispose(); }
-    this.beyond.dispose(); // its shape and picture are the far spruce's, freed above
+    for (const m of [...this.beyond, this.thicket]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); m.dispose(); }
     for (const m of Object.values(this.mats)) m.dispose();
   }
 }

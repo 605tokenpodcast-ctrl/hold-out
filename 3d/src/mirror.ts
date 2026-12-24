@@ -15,7 +15,7 @@ export class Mirror {
   constructor(private land: Land) {
     // Has three draw into it as it draws to the screen: same tone mapping, same colours, same programs.
     (this.rt as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true;
-    this.rt.texture.colorSpace = THREE.SRGBColorSpace; this.rt.texture.generateMipmaps = false;
+    this.rt.texture.colorSpace = THREE.SRGBColorSpace; this.rt.texture.generateMipmaps = true; this.rt.texture.minFilter = THREE.LinearMipmapLinearFilter; // the smaller copies are what rough water shows
     land.wu.uMirror.value = this.rt.texture;
   }
   resize(w: number, h: number) { const k = Math.min(1, 620 / Math.max(w, h)); this.rt.setSize(Math.round(w * k), Math.round(h * k)); }

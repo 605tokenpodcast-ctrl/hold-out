@@ -310,9 +310,9 @@ export class Sky {
     this.horizon.setRGB(...hor, THREE.SRGBColorSpace); this.zenith.setRGB(...zen, THREE.SRGBColorSpace);
     // A blizzard comes in waves: a wall of white, then for a moment the trees again.
     const t = U.time.value, wave = w.white * (0.5 * Math.sin(t * 0.31) + 0.3 * Math.sin(t * 0.83 + 1) + 0.2 * Math.sin(t * 1.9));
-    const see = Math.min(far, w.see * (1 - 0.3 * (w.white > 0.5 ? open : 0)) * (1 + 0.38 * wave));
+    const see = Math.min(far, w.see * (1 + 0.6 * ease(135, 190, w.see)) * (1 - 0.3 * (w.white > 0.5 ? open : 0)) * (1 + 0.38 * wave));
     this.lost = w.see * (1 + 0.38 * w.white) + 4;
-    this.fog.far = see; this.fog.near = w.white > 0.4 ? 2 : see * mix(0.22, 0.34, 1 - w.grey);
+    this.fog.far = see; this.fog.near = w.white > 0.4 ? 2 : see * (see > 200 ? 0.2 : mix(0.22, 0.34, 1 - w.grey));
     // The far shore fades into the wooded hills behind it, not into the sky: dark and blue in clear air, paler under snow, gone when snow or rain hides them.
     const hills = clamp((w.see - 45) / 90), wood = lerp3(lerp3([0.34, 0.44, 0.47], [0.52, 0.60, 0.64], w.grey), [0.66, 0.73, 0.80], U.snow.value * 0.75), dist = lerp3(hor, [hor[0] * wood[0], hor[1] * wood[1], hor[2] * wood[2]], hills);
     du.far.value.set(...dist); this.fog.color.setRGB(...dist, THREE.SRGBColorSpace); 
