@@ -40,7 +40,7 @@ export class Room {
   private key = ''; private come = '';
   private flames: Flame[] = []; private film: THREE.Texture | null;
   private smoke: Puffs; private sparks: Puffs;
-  private fireLight = new THREE.PointLight(0xff9440, 0, 9, 1.6);
+  private fireLight = new THREE.PointLight(0xffb478, 0, 9, 1.6);
   private lamp = new THREE.PointLight(0xdfe8ff, 0, 5, 1.6);
   private day = new THREE.DirectionalLight(0xdfe9f5, 0);
   private hemi = new THREE.HemisphereLight(0xc6d4e6, 0x54432f, 0.5);
@@ -235,7 +235,7 @@ export class Room {
     const L = fireLook(f?.fuel ?? 0, f?.coals), burning = this.burning = !!f && f.fuel > 0;
     if (burning) { const k = FIRE_SIZE[fireTier(f!.fuel)] * 0.8; if (this.film) { this.flames[0]?.set(0.82 * k, 1.2 * k, 1); this.flames[1]?.set(0.62 * k, 0.85 * k, 0.85); } else { this.flames[0]?.set(0.95 * k, 1.25 * k, 1); this.flames[1]?.set(0.65 * k, 0.9 * k, 0.9); this.flames[2]?.set(0.6 * k, 0.75 * k, 0.9); } }
     const fl = 1 + (Math.sin(t / 90) * 0.05 + Math.sin(t / 37) * 0.03 + Math.random() * 0.03) * (1 + 2 * L.flicker);
-    this.fireLight.color.set(burning ? 0xff9a48 : 0xff5a24); this.fireLight.intensity = (burning ? 17 * L.a : f && coalStep(f.coals) ? 2.2 * L.a : 0) * fl;
+    this.fireLight.color.set(burning ? 0xffb478 : 0xff5a24); this.fireLight.intensity = (burning ? 17 * L.a : f && coalStep(f.coals) ? 2.2 * L.a : 0) * fl;
     this.fireLight.castShadow = burning;
     const snow = snowCover(g.season);
     this.day.intensity = (1 - dark) * (1.1 + 0.4 * snow); this.hemi.intensity = 0.34 + (1 - dark) * 0.6; this.hemi.color.set(this.frost.value > 0.3 ? 0xa9c2e6 : 0xc6d4e6);
