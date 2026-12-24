@@ -120,7 +120,8 @@ export interface Patch {
 
 export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   if (p.cut) { mat.alphaToCoverage = true; if (!mat.alphaTest) { WHOLE.add(mat); mat.addEventListener('dispose', () => WHOLE.delete(mat)); } }
-  mat.customProgramCacheKey = () => p.key + (p.sway ?? 0) + (p.fade ?? '') + (p.near ?? '');
+  // Materials with one key share one program, so what the code is made with has to be in it: an animal's matte coat came out glossy when another's was there first.
+  mat.customProgramCacheKey = () => p.key + (p.sway ?? 0) + (p.fade ?? '') + (p.near ?? '') + (p.rim ?? '') + (p.shine ? JSON.stringify(p.shine) : '');
   if (p.plain) {
     p = { ...p, uniforms: { ...p.uniforms, uPlain: p.plain }, vpars: ['attribute vec3 aTone; varying vec3 vTone;', p.vpars].join(' '), vmain: ['vTone = aTone;', p.vmain].join(' '), pars: ['uniform float uPlain; varying vec3 vTone;', p.pars].join(' ') };
   }
