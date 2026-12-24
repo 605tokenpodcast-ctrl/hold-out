@@ -101,6 +101,8 @@ export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: Eve
 
 /** How many inputs go up in one call: record_inputs takes 20,000 or 1 MB at most. */
 const PART = 5000;
+/** More moves than this don't wait for the day's end to go up (some 12 KB, a minute and a half of walking). */
+const LEFT = 400;
 
 /** Keeps one player's run in sync with the challenge. */
 export class ChallengeSession {
@@ -204,8 +206,9 @@ export class ChallengeSession {
    * Send progress when it changed (at most every 20 s), plus a heartbeat. Forced on exits and when the page hides.
    * Returns false if the progress report didn't reach the server (or was skipped).
    * One at a time: two at once can land in the wrong order, and the older log then reads as a rewind.
+   * leaving: the page is hidden or going, so there may be no second turn to send anything in.
    */
-  report(force = false): Promise<boolean> {
+  report(force = false, leaving = false): Promise<boolean> {
     const no = Promise.resolve(false);
     if (this.refused) return no; // nothing from this copy goes up (#26)
     if (this.sending) {
@@ -238,20 +241,25 @@ export class ChallengeSession {
     // The full save only goes up on a new day, at the end, or when the page is hidden.
     // The input log goes first, so a finished run can be replayed as soon as the board shows it.
     const saving = force || d !== this.lastSaveDay || !!this.game.s.exit;
+    // On a long walk the log goes up on its own too, so that what is left always fits in the last call of a closing tab.
+    const logging = saving || (inputs?.length ?? 0) - (this.game.s.inputsSent ?? 0) > LEFT;
     // Snapshot now: the game keeps running while we wait on the network, and the save
     // must line up with exactly the part of the log the server has.
-    const snap = saving ? this.snapshot() : null;
-    return (this.sending = this.upload(r, snap, d, mark).finally(() => { this.sending = null; }));
+    const snap = logging ? this.snapshot() : null;
+    return (this.sending = this.upload(r, snap, saving, d, mark, leaving && !this.game.s.exit).finally(() => { this.sending = null; }));
   }
 
-  private async upload(r: PlayerRow, snap: ReturnType<ChallengeSession['snapshot']> | null, day: number, mark: string): Promise<boolean> {
+  private async upload(r: PlayerRow, snap: ReturnType<ChallengeSession['snapshot']> | null, saving: boolean, day: number, mark: string, together: boolean): Promise<boolean> {
     let logged = false, reported = false, saved = false;
-    if (snap) { try { await this.sendInputs(snap); logged = true; } catch { /* will retry */ } }
+    const log = snap && this.sendInputs(snap).then(() => { logged = true; }, () => { /* will retry */ });
+    if (!together) await log;
     if (this.refused) return false; // nothing from this copy goes up (#26)
     try {
       await this.backend.report(this.info.code, { status: r.status, exitReason: r.exitReason, survivedMin: r.survivedMin, weightLost: r.weightLost, fish: r.fish });
       reported = true;
     } catch { this.lastSent = ''; /* will retry */ }
+    await log;
+    if (this.refused) return false;
     const exit = snap?.state.exit;
     if (exit && reported) {
       if (!this.told) { this.told = true; this.tell(exit); }
@@ -260,7 +268,7 @@ export class ChallengeSession {
     if (snap) {
       this.lastSaveDay = day;
       if (!logged) { this.lastSaveDay = -1; if (snap.chunk) snap.state.inputsSent = -1; } // the server copy has no usable log
-      try { await this.backend.saveGame(this.info.code, snap.state); saved = true; } catch { this.lastSaveDay = -1; /* will retry */ }
+      if (saving) { try { await this.backend.saveGame(this.info.code, snap.state); saved = true; } catch { this.lastSaveDay = -1; /* will retry */ } }
     }
     if (logged && reported && saved) this.sent = mark;
     return reported;

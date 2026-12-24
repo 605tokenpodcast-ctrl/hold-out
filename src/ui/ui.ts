@@ -148,7 +148,7 @@ export class Ui {
       else if (document.getElementById('end-board')) this.session?.onChange?.();
     });
     // Phones rarely fire beforeunload, so save whenever the tab is hidden too.
-    const flush = () => { this.save(); void this.session?.report(true); };
+    const flush = () => { this.save(); void this.session?.report(true, true); };
     window.addEventListener('pagehide', flush);
     document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
     // Touch mode follows what the player is actually using, so touchscreen laptops aren't stuck in it.

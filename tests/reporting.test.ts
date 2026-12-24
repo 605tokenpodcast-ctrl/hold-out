@@ -179,6 +179,37 @@ describe('uploads', () => {
     ss.close();
   });
 
+  it('all leave at once when the page is going: it gets no second turn, and a result without its moves reads as a cheat', async () => {
+    const { b, g, open } = await setup();
+    const ss = open();
+    await sleep(20);
+    g.realTick(300, false);
+    b.log.length = 0;
+    b.trips = [1e6]; // the answer comes after the tab is gone
+    void ss.report(true, true);
+    await Promise.resolve();
+    expect(b.log).toEqual(['sendInputs', 'report']);
+    ss.close();
+  });
+
+  it('of a long walk do not wait for the day to end: what a closing tab may still send is limited', async () => {
+    const { b, c, me, g, open } = await setup();
+    const ss = open();
+    await ss.report(true);
+    const walk = async (n: number) => {
+      for (let i = 0; i < n; i++) g.s.inputs!.push(['e', 80 + (i % 9), 90, 80.5 + (i % 9), 90.5]);
+      g.s.survivor.weight -= 0.1; // something the board shows, so there is a report to send
+      b.log.length = 0;
+      (ss as unknown as { lastReport: number }).lastReport = 0; // 20 seconds on
+      await ss.report();
+      return b.log.filter((x) => x !== 'players');
+    };
+    expect(await walk(300)).toEqual(['report']);
+    expect(await walk(300)).toEqual(['sendInputs', 'report']); // the save itself keeps for later
+    expect((await b.runLog(c.code, me.userId))!.inputs).toEqual(g.s.inputs);
+    ss.close();
+  });
+
   it('of a long stretch without signal go in parts the server takes', async () => {
     const { b, c, me, g, open } = await setup();
     const ss = open();

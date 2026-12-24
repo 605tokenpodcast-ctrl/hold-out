@@ -112,3 +112,17 @@ describe('a call that is never answered', () => {
     vi.restoreAllMocks();
   });
 });
+
+describe('the calls of a page on its way out', () => {
+  it('may outlive it, as far as browsers allow: 64 KB in all', async () => {
+    store.set(KEY, JSON.stringify(session('me', 3600)));
+    const sent: { url: string; keepalive?: boolean }[] = [];
+    vi.stubGlobal('fetch', async (u: RequestInfo | URL, init?: RequestInit) => { sent.push({ url: String(u), keepalive: init?.keepalive }); return new Response(null, { status: 204 }); });
+    const { SupabaseBackend } = await import('../src/net/supabase');
+    const b = new SupabaseBackend(URL_, 'key');
+    const step = ['e', 80, 90, 80.5, 90.5] as const;
+    await b.sendInputs('frost-raven', 0, Array.from({ length: 400 }, () => [...step]) as never, []);
+    await b.sendInputs('frost-raven', 0, Array.from({ length: 4000 }, () => [...step]) as never, []); // a bigger one would be refused by the browser
+    expect(sent.map((x) => [x.url.split('/').pop(), x.keepalive])).toEqual([['record_inputs', true], ['record_inputs', false]]);
+  });
+});

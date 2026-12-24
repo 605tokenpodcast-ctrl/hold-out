@@ -18,7 +18,13 @@ const PLAYER_COLS = 'user_id,display_name,slot,status,exit_reason,survived_min,w
 
 /** A phone's connection can die without a word, and a call on it then waits for ever, with the run's next upload behind it. */
 const PATIENCE_MS = 90_000;
-const patient: typeof fetch = (url, init) => fetch(url, { ...init, signal: init?.signal ?? AbortSignal.timeout?.(PATIENCE_MS) });
+/** What is sent as the tab closes only arrives if it may outlive the page. Browsers allow that for 64 KB at once, all calls together. */
+const OUTLIVES = 30_000;
+const patient: typeof fetch = (url, init) => fetch(url, {
+  ...init,
+  signal: init?.signal ?? AbortSignal.timeout?.(PATIENCE_MS),
+  keepalive: typeof init?.body === 'string' && init.body.length < OUTLIVES && !String(url).includes('/auth/'), // a renewed sign-in needs the page there to keep it
+});
 
 export class SupabaseBackend implements Backend {
   readonly kind = 'supabase' as const;
