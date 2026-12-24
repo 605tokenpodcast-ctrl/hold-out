@@ -557,6 +557,7 @@ export class Plants {
   }
   /** What stands in one block of 4 x 4 tiles: for each kind, its matrices, then its colours. */
   private block(x0: number, y0: number): Float32Array[] {
+    const slow = this.more > 0 && DETAIL.least > 1; // plants are most of what the woods cost to draw, so slow devices get fewer
     const g = this.g, w = g.world, snow = U.snow.value, mats: number[][] = this.small.map(() => []), cols: number[][] = this.small.map(() => []);
     const near = this.clear.filter((c) => Math.abs(c.x / S - x0 - 2) < 4 && Math.abs(c.z / S - y0 - 2) < 4);
     const tall = clamp(1 - snow * 0.75), straw = clamp((g.season - 1) / 12), mossK = mossShowing(groundLookFor(g.season).snow), at = (a: number, b: number) => g.tileAt(a, b);
@@ -572,7 +573,7 @@ export class Plants {
       // Thick in some places, thin in others, so it doesn't stand in squares.
       const t = g.tileAt(x, y), lush = 0.5 + 0.5 * Math.sin(x * 0.9 + 1.7 * Math.sin(y * 0.6)) * Math.cos(y * 0.8 + x * 0.3), shade = this.land.shade[g.idx(x, y)] / 255;
       const n0 = t === Tile.Meadow ? 4 + Math.round(lush * 7) : t === Tile.Bog ? 5 : t === Tile.Forest ? Math.round((1 - shade) * 3 * lush) : 0;
-      const n = Math.round(n0 * (1 - 0.45 * snow) * (this.more && DETAIL.least > 1 ? 0.75 : 1) * (1 - 0.85 * this.worn(g.idx(x, y)))); // #141: grass trodden flat where you walk most
+      const n = Math.round(n0 * (1 - 0.45 * snow) * (slow ? 0.62 : 1) * (1 - 0.85 * this.worn(g.idx(x, y)))); // #141: grass trodden flat where you walk most
       for (let i = 0; i < n; i++) {
         const h = hashXY(x, y, 900 + i), gx = x + (h & 255) / 255, gy = y + ((h >>> 8) & 255) / 255, s = (0.6 + ((h >>> 16) & 63) / 63 * 0.8) * (0.35 + tall * 0.65), v = (0.55 + ((h >>> 5) & 63) / 63 * 0.4) * (1 - shade * 0.45);
         if (t === Tile.Bog) add(this.more || 0, gx, gy, (h >>> 22) / 163, s, s * 1.2, 0.02, v * 0.62, v * 0.42, v * 0.17);
@@ -581,8 +582,8 @@ export class Plants {
       if (t === Tile.Forest || t === Tile.Bog) for (let i = 0; i < 3; i++) {
         const h = hashXY(x, y, 940 + i), a = (h & 255) / 255, gx = x + ((h >>> 8) & 255) / 255, gy = y + ((h >>> 16) & 255) / 255, k = 0.7 + (h >>> 24) / 255 * 0.7;
         // Ferns in drifts, gone under once the snow is deep; young spruce where there's light.
-        if (a < 0.42 * lush && snow < 0.7 && t === Tile.Forest) { const v = 0.75 + ((h >>> 3) & 15) / 40; add(2, gx, gy, h % 63 / 10, k * (1 - snow * 0.4), k * (1 - snow * 0.6), 0.02, v * 0.57, v * (0.4 - 0.04 * straw), v * 0.215); }
-        else if (a > 0.86 + shade * 0.08 + (this.more && DETAIL.least > 1 ? 0.03 : 0)) { const v = 0.8 + ((h >>> 3) & 15) / 30; add(3, gx, gy, h % 63 / 10, k, k * (0.8 + ((h >>> 5) & 15) / 15), 0.05, ...(this.more ? [v * 0.86, v * 0.76, v * 0.6] as const : [v, v, v * 0.95] as const)); }
+        if (a < (slow ? 0.29 : 0.42) * lush && snow < 0.7 && t === Tile.Forest) { const v = 0.75 + ((h >>> 3) & 15) / 40; add(2, gx, gy, h % 63 / 10, k * (1 - snow * 0.4), k * (1 - snow * 0.6), 0.02, v * 0.57, v * (0.4 - 0.04 * straw), v * 0.215); }
+        else if (a > 0.86 + shade * 0.08 + (slow ? 0.055 : 0)) { const v = 0.8 + ((h >>> 3) & 15) / 30; add(3, gx, gy, h % 63 / 10, k, k * (0.8 + ((h >>> 5) & 15) / 15), 0.05, ...(this.more ? [v * 0.86, v * 0.76, v * 0.6] as const : [v, v, v * 0.95] as const)); }
       }
       // Dead branches under the trees, thickest in deep woods, and here and there the mossy stump of a tree long gone.
       if (t === Tile.Forest && this.small.length > 5) {
@@ -720,7 +721,7 @@ const FOOT: Pick<Patch, 'vpars' | 'vmain' | 'pars' | 'color'> = {
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.80, 0.88) * (0.80 + 0.30 * streak), stuck);
   }
   if (vLow < 0.9) {
-    vec2 q = abs(vWN.x) > abs(vWN.z) ? vWP.zy : vWP.xy; float n = vnoise(q * 9.0) * 0.6 + vnoise(q * 31.0) * 0.4, fuzz = uSheen > 0.5 ? vnoise(q * 120.0) : 0.5, lie = smoothstep(0.3, 0.75, uSnow);
+    vec2 q = abs(vWN.x) > abs(vWN.z) ? vWP.zy : vWP.xy; float n = vnoise(q * 9.0) * 0.6 + (uSheen > 0.5 ? vnoise(q * 31.0) : 0.5) * 0.4, fuzz = uSheen > 0.5 ? vnoise(q * 120.0) : 0.5, lie = smoothstep(0.3, 0.75, uSnow);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.062, 0.078, 0.02) * (0.35 + 0.9 * n + 0.5 * fuzz), smoothstep(0.45, 0.0, vLow - n * 0.5) * smoothstep(0.47, 0.62, n + fuzz * 0.1) * 0.85 * (1.0 - lie));
     diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(-0.05, 0.4, vLow);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.73, 0.82) * (0.78 + 0.34 * n), smoothstep(0.10, 0.05, vLow - n * 0.16 - fuzz * 0.05) * lie);

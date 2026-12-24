@@ -67,10 +67,10 @@ export function rockMat(tex: Textures, key: string, moss: boolean, small?: [numb
         if (an.y > least) t += texture2D(uStone, vWP.xz * ${fine}) * an.y;
         if (an.z > least) t += texture2D(uStone, vWP.xy * ${fine} + 0.71) * an.z;
         t /= dot(step(least, an), an); gHigh = t.a;
-        float n1 = vnoise(vWP.xz * 2.1 + vWP.y * 1.7), n2 = vnoise(vWP.zx * 9.0 - vWP.y * 7.0);
+        float n1 = vnoise(vWP.xz * 2.1 + vWP.y * 1.7), n2 = uSheen > 0.5 ? vnoise(vWP.zx * 9.0 - vWP.y * 7.0) : 0.5;
         diffuseColor.rgb *= t.rgb * t.rgb * 4.6 * (0.72 + 0.5 * n1);
         ${moss ? `float m = smoothstep(0.52, 0.72, n1 * 0.62 + n2 * 0.2 + 0.3 * up.y + (0.5 - t.a) * 0.5 - 0.05);
-        if (m > 0.01) { vec4 c = texture2D(uMoss, (up.y > 0.6 ? vWP.xz : abs(up.x) > abs(up.z) ? vWP.zy : vWP.xy) * 0.9); m *= smoothstep(0.25, 0.6, c.a + m * 0.5); diffuseColor.rgb = mix(diffuseColor.rgb, c.rgb * c.rgb * vec3(0.5, 0.485, 0.26), m); gHigh = mix(gHigh, c.a + 0.3, m); }
+        if (m > 0.01) { vec4 c = uSheen < 0.5 ? vec4(0.44, 0.45, 0.35, 0.45) : texture2D(uMoss, (up.y > 0.6 ? vWP.xz : abs(up.x) > abs(up.z) ? vWP.zy : vWP.xy) * 0.9); m *= smoothstep(0.25, 0.6, c.a + m * 0.5); diffuseColor.rgb = mix(diffuseColor.rgb, c.rgb * c.rgb * vec3(0.5, 0.485, 0.26), m); gHigh = mix(gHigh, c.a + 0.3, m); }
         // Earth splashed up round its foot.
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.056, 0.037), 0.7 * smoothstep(${foot}, 0.0, vFoot + (n2 - 0.5) * 0.7 * ${foot}) * (1.0 - m));` : ''}
         if (uSnow > 0.25 || uRime > 0.0) {
