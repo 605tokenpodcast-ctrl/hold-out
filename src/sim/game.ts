@@ -31,6 +31,17 @@ export type Roll = () => number;
 /** A rule module's parameters after the Game. */
 type Rest<F> = F extends (g: Game, ...a: infer R) => unknown ? R : never;
 
+/**
+ * How far (dx, dy) reaches, or Infinity if that's more than `reach`. Asked for everything in camp several times a game
+ * minute, and Math.hypot is slow: nearly all of it is too far along one axis alone.
+ */
+function within(dx: number, dy: number, reach: number): number {
+  if (dx > reach || dx < -reach || dy > reach || dy < -reach) return Infinity;
+  const d = Math.hypot(dx, dy);
+  return d <= reach ? d : Infinity;
+}
+const burning = (st: Structure) => st.type === 'campfire' && st.built && st.fuel > 0;
+
 export { SAVE_VERSION, START_MINUTE, STOMACH_MAX, FOG_CHUNK, migrateSave, newGame, hashSeed, worldFor };
 export type { ExitKind, Exit, Survivor, Structure, LogEntry, Stats, GameState, Action, Activity };
 
@@ -125,7 +136,7 @@ export class Game {
   }
   structuresNear(radius = 1.6): Structure[] {
     return this.s.structures
-      .filter((st) => Math.hypot(st.x + 0.5 - this.s.x, st.y + 0.5 - this.s.y) <= radius)
+      .filter((st) => within(st.x + 0.5 - this.s.x, st.y + 0.5 - this.s.y, radius) <= radius)
       .sort((a, b) => Math.hypot(a.x + 0.5 - this.s.x, a.y + 0.5 - this.s.y) - Math.hypot(b.x + 0.5 - this.s.x, b.y + 0.5 - this.s.y));
   }
   /** Where a net goes from here: deep water if it's within reach. */
@@ -233,11 +244,16 @@ export class Game {
     return sp;
   }
 
+  /** The shelter you're in: the warmest kind in reach, and the nearest of those. */
   shelterHere(): Structure | null {
-    let best: Structure | null = null;
-    for (const st of this.structuresNear(2.3)) {
+    let best: Structure | null = null, warmth = 0, near = 0;
+    for (const st of this.s.structures) {
       if (!st.built || !SHELTER_TYPES.includes(st.type)) continue;
-      if (!best || (recipe(st.type).warmth ?? 0) > (recipe(best.type).warmth ?? 0)) best = st;
+      const d = within(st.x + 0.5 - this.s.x, st.y + 0.5 - this.s.y, 2.3);
+      if (d === Infinity) continue;
+      const w = recipe(st.type).warmth ?? 0;
+      if (best && (w < warmth || (w === warmth && d >= near))) continue;
+      best = st; warmth = w; near = d;
     }
     return best;
   }
@@ -249,9 +265,15 @@ export class Game {
   stormy(): boolean { return B.STORMY.includes(this.climate.weather); }
   /** How long chores take here: quicker in your shelter, slower out in bad weather. */
   craftPace(): number { return this.shelterHere() ? B.INDOOR_CRAFT : this.stormy() ? B.STORM_CRAFT : 1; }
+  /** The nearest fire burning in reach, or else the one of the shelter you're in. */
   fireNear(radius: number): Structure | null {
-    const burning = (st: Structure) => st.type === 'campfire' && st.built && st.fuel > 0;
-    return this.structuresNear(radius).find(burning) ?? this.firesInHere().find(burning) ?? null;
+    let best: Structure | null = null, near = Infinity;
+    for (const st of this.s.structures) {
+      if (!burning(st)) continue;
+      const d = within(st.x + 0.5 - this.s.x, st.y + 0.5 - this.s.y, radius);
+      if (d < near) { best = st; near = d; }
+    }
+    return best ?? this.firesInHere().find(burning) ?? null;
   }
   /** The A-frame or cabin a fire built here goes inside: the one over this spot, or the one you're in. */
   hearthHere(): Structure | null {
@@ -665,7 +687,7 @@ export class Game {
   coverAt(x: number, y: number): Structure | null {
     let best: Structure | null = null;
     for (const o of this.s.structures) {
-      if (!o.built || !SHELTER_TYPES.includes(o.type) || QZ.isQuinzhee(o) || Math.hypot(o.x - x, o.y - y) > 1.5) continue; // #13: a fire is never inside a quinzhee
+      if (!o.built || !SHELTER_TYPES.includes(o.type) || QZ.isQuinzhee(o) || within(o.x - x, o.y - y, 1.5) === Infinity) continue; // #13: a fire is never inside a quinzhee
       if (!best || (recipe(o.type).warmth ?? 0) > (recipe(best.type).warmth ?? 0)) best = o;
     }
     return best;
@@ -1022,7 +1044,8 @@ export class Game {
 
   /** The job by this id and label as it stands here right now, if it's on offer. The way a replay finds an 'a' or 'h' input. */
   private offered(id: string, label: string): Action | undefined {
-    const a = [...this.actionsHere(), ...this.craftOptions()].find((o) => o.id === id && o.label === label);
+    const it = (o: Action) => o.id === id && o.label === label;
+    const a = this.actionsHere().find(it) ?? this.craftOptions().find(it);
     return a && !a.disabled ? a : undefined;
   }
   /**
@@ -1522,7 +1545,7 @@ export class Game {
   /** How damp a shelter's ground is (#42), halved by a ground sheet. A cabin has a floor of poles. */
   groundDamp(shelter: Structure): number {
     if (shelter.type === 'cabin' || QZ.isQuinzhee(shelter)) return 0; // poles, or packed snow under the boughs
-    return CAMP.siteProfile(this, shelter.x, shelter.y).damp * (this.has('groundsheet') ? B.SHEET_SITE : 1);
+    return dampOf((a, b) => this.tileAt(a, b), shelter.x, shelter.y) * (this.has('groundsheet') ? B.SHEET_SITE : 1);
   }
 
   /** Starvation adaptation (#32): the share of normal burn after the weight you've lost. */

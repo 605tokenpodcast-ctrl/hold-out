@@ -79,8 +79,8 @@ export const lampLit = (g: Game) => (g.s.lampUntil ?? 0) > g.s.minute;
 export const lampHere = (g: Game) => lampLit(g) && !!g.shelterHere();
 /** In a small shelter the little flame warms the air a few degrees. */
 export function lampWarmth(g: Game): number {
-  const sh = g.shelterHere();
-  return lampLit(g) && sh && (sh.type === 'debris' || (sh.type as string) === 'quinzhee') ? B.LAMP_WARMTH : 0;
+  const sh = lampLit(g) ? g.shelterHere() : null;
+  return sh && (sh.type === 'debris' || (sh.type as string) === 'quinzhee') ? B.LAMP_WARMTH : 0;
 }
 
 // ---------- #56 Food boredom ----------

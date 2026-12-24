@@ -170,9 +170,8 @@ export const RECIPES: Recipe[] = [
   { type: 'gillnet', name: 'Gill net', desc: 'Catches fish while you do other things. Check it daily.', minutes: 60, cost: {}, needsAny: ['net'], nearWater: true },
 ];
 
-export function recipe(type: StructureType): Recipe {
-  return RECIPES.find((r) => r.type === type)!;
-}
+const BY_TYPE = new Map(RECIPES.map((r) => [r.type, r]));
+export function recipe(type: StructureType): Recipe { return BY_TYPE.get(type)!; }
 
 export const SHELTER_TYPES: StructureType[] = ['leanto', 'debris', 'aframe', 'quinzhee', 'cabin'];
 /** Shelters a fire goes inside (owner, Dec 16: the fire you build in one sits in it, and is in reach anywhere inside). */
