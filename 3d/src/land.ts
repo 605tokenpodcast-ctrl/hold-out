@@ -205,6 +205,8 @@ export class Land {
     /** The picture of the far shore in the water, how much it's used, and the screen's size in pixels. */
     uMirror: { value: null as THREE.Texture | null },
     uMirrorK: { value: 0 },
+    /** The same painted, where there's no time for that (shore.ts), and which way it lies. */
+    uShore: { value: null as THREE.Texture | null }, uAt: { value: new THREE.Vector3() },
     uRes: { value: new THREE.Vector2(1, 1) },
   };
 
@@ -273,6 +275,7 @@ export class Land {
         diffuseColor.rgb *= 1.0 - 0.56 * wet;
         // #171: how far up the small waves have just wetted it, for its shine.
         gWet = smoothstep(0.17 + 0.05 * sin(uTime * 0.6 + vWP.x * 0.35 + vWP.z * 0.28) + 0.05 * (g1 - 0.5), 0.03, vWP.y) * smoothstep(-0.10, 0.0, vWP.y);
+        diffuseColor.rgb *= 1.0 - 0.42 * gWet;
         gShade = mk.a * smoothstep(0.0, 0.3, vWP.y);
         float cover = 0.0, fluff = 0.0; vec3 snow = vec3(0.0);
         // Snow settles in the hollows first, last on steep and under-the-trees ground.
@@ -327,7 +330,7 @@ export class Land {
         // #171: wet stones and sand shine: the sky at a slant, and the sun.
         if (gWet > 0.01) {
           vec3 n = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
-          outgoingLight += gWet * (uSkyC * (0.015 + 0.22 * pow(1.0 - max(0.0, dot(n, to)), 4.0)) * (0.3 + 1.4 * gH) + uSunC * sunny * 0.8 * pow(max(0.0, dot(n, halfway)), 48.0));
+          outgoingLight += gWet * (mix(uSkyC, vec3(dot(uSkyC, vec3(0.33))), 0.5) * (0.006 + 0.2 * pow(1.0 - max(0.0, dot(n, to)), 4.0)) * (0.3 + 1.4 * gH) + uSunC * sunny * 0.8 * pow(max(0.0, dot(n, halfway)), 48.0));
         }
         // #172: crystals in the snow, each lying its own way: one flashes when it happens to throw the sun or moon at you.
         if (gCover > 0.4 && d < 20.0) {
@@ -363,7 +366,7 @@ export class Land {
   private waterMaterial(key: string, creek: number) {
     return patch(new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x000000, transparent: true }), {
       key, uniforms: { ...this.wu, uSkyWind: U.wind, uCreek: { value: creek } },
-      pars: `uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror; uniform vec2 uRes; vec3 wN; float wFres; float wOpen; vec3 wGlint; vec2 wTilt = vec2(0.0); float wNet = 0.0; ${BLOW}
+      pars: `uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror, uShore; uniform vec2 uRes; uniform vec3 uAt; vec3 wN; float wFres, wOpen, wBlur = 0.0; vec3 wGlint; vec2 wTilt = vec2(0.0); float wNet = 0.0; ${BLOW}
         // Rings where raindrops land: one drop at a time in each cell, each somewhere new.
         vec2 rings(vec2 p, float t) { vec2 c = floor(p); float h = h21(c), k = t + h, n = floor(k); k -= n;
           vec2 d = fract(p) - 0.5 - (vec2(h21(c + n * 7.1), h21(c - n * 3.7)) - 0.5) * 0.5; float r = length(d), w = (r - k * 0.42) * 26.0;
@@ -379,39 +382,59 @@ export class Land {
           vec2 flow = uCreek > 0.5 ? vec2(-0.06, -0.22) : vec2(0.05 + 0.05 * uSkyWind, 0.006);
           // Three sizes of wave, each lying a little across the last, all running before the wind (it blows from the east).
           const mat2 A = mat2(0.94, 0.342, -0.342, 0.94), B = mat2(0.87, -0.5, 0.5, 0.87);
-          vec3 t2 = texture2D(uRipple, A * vWP.xz * 0.031 + uTime * flow * 0.45).rgb, t1 = texture2D(uRipple, vWP.xz * vec2(0.127, 0.113) + uTime * flow).rgb;
-          vec2 r = (t1.rg - 0.5) * 0.9 + (t2.rg - 0.5) * A * 1.1;
-          // Gusts cross the lake in dark ruffled patches, with slicks between them.
+          // Gusts cross the lake in ruffled lanes, with slicks between them that hold the far shore like a glass.
           float gust = uCreek > 0.5 ? 0.5 : smoothstep(0.25, 0.75, texture2D(uDrift, vWP.xz * vec2(0.0045, 0.008) + vec2(uTime * (0.002 + 0.01 * uSkyWind), 0.0)).r);
-          float rough = (0.05 + 0.62 * uSkyWind) * (0.3 + 1.2 * gust) / (1.0 + away * 0.035); // far off, the ripples blend into a sheen instead of stripes
-          // Close by, small quick ripples ride on the big ones.
-          float froth = t1.b;
-          if (uFine > 0.5 && away < 30.0) { vec3 t3 = texture2D(uRipple, B * vWP.xz * 0.43 + uTime * flow * 2.3).rgb; r += (t3.rg - 0.5) * B * 0.9 * (1.0 - away / 30.0); froth = froth * 0.45 + t3.b * 0.55; }
-          r *= rough;
+          vec2 p1 = vWP.xz * vec2(0.127, 0.113), p2 = A * vWP.xz * 0.031, k = vec2(0.9, 1.1), pace = vec2(1.0, 0.45); bool plain = uCreek < 0.5 && uFine < 1.5;
+          if (plain) {
+            // On slower devices two sizes only: the smallest the eye can make out from here, each going over into one four times as long where it's the other that shows.
+            float o = log2(max(away * 120.0 / uRes.y, 1.0)) + 1.5 * uSkyWind; vec2 g = vec2(1.0, 0.707) * exp2(-floor(o * 0.5 + vec2(0.5, 0.0)));
+            k.x = abs(1.0 - mod(o, 2.0)); k.y = 1.0 - k.x; k *= 1.7 / length(k); p1 = vWP.xz * 0.8 * g.x * g.x; p2 = A * vWP.xz * 0.8 * g.y * g.y; pace = 3.1 * g;
+          }
+          vec3 t2 = texture2D(uRipple, p2 + uTime * flow * pace.y).rgb, t1 = texture2D(uRipple, p1 + uTime * flow * pace.x).rgb;
+          vec2 r = (t1.rg - 0.5) * k.x + (t2.rg - 0.5) * A * k.y; float froth = t1.b, cap, rough, slow = plain ? gust : t2.b;
+          if (uCreek > 0.5) { rough = (0.05 + 0.62 * uSkyWind) * 0.9 / (1.0 + away * 0.035); r *= rough; }
+          else {
+            if (plain) cap = 0.245 + dot(vec2(t1.b, t2.b) * 0.65 + vec2(t1.r, t2.r) * 0.73 - 0.69, k);
+            else {
+              // On quick ones: ripples of that size over the longer waves, so the lake never goes flat; and narrower lanes in the wide ones.
+              float o = log2(max(away, 6.0) / 6.0), f = 0.8 * exp2(-floor(o)), next = smoothstep(0.5, 0.95, fract(o)); vec2 p = B * vWP.xz, px = B * dFdx(vWP.xz), py = B * dFdy(vWP.xz);
+              vec3 t3 = textureGrad(uRipple, p * f + uTime * flow * 3.5 * sqrt(f), px * f, py * f).rgb;
+              if (next > 0.0) t3 = mix(t3, textureGrad(uRipple, p * f * 0.5 + uTime * flow * 3.5 * sqrt(f * 0.5), px * f * 0.5, py * f * 0.5).rgb, next);
+              r = r * 0.45 + (t3.rg - 0.5) * B * 1.35; froth = froth * 0.45 + t3.b * 0.55; cap = t2.b * 0.5 + t1.b * 0.3 + (t1.r - 0.5) * 0.35 + (t3.b - 0.5) * 0.5 + 0.1;
+              gust = clamp(gust * 0.6 + 0.9 * smoothstep(0.3, 0.8, texture2D(uDrift, vWP.xz * vec2(0.017, 0.041) + vec2(uTime * 0.006, 0.2)).r) - 0.1, 0.0, 1.0);
+            }
+            rough = (0.006 + 0.2 * uSkyWind * sqrt(uSkyWind)) * mix(0.12 + 1.75 * gust, 0.65 + 0.7 * gust, uSkyWind); r *= (4.2 - 1.8 * uSkyWind) * rough; wBlur = rough * (0.3 + 0.35 * uSkyWind + 0.6 * smoothstep(8.0, 110.0, away));
+          }
           // Over the shallows each ripple bends the sun into bright threads that wander on the stones.
           if (uFine > 0.5 && depth < 1.0 && away < 26.0) {
-            vec2 q = vWP.xz * 0.5 + r * 0.05; float n1 = texture2D(uRipple, A * q + uTime * vec2(0.021, 0.013)).b, n2 = texture2D(uRipple, B * q * 0.83 - uTime * vec2(0.017, -0.019)).b;
-            wNet = pow(1.0 - min(1.0, abs(n1 + n2 - 1.0) * 3.2), 4.0) * smoothstep(0.02, 0.22, depth) * smoothstep(1.0, 0.4, depth) * (1.0 - away / 26.0);
+            vec2 q = vWP.xz * 0.9 + r * 0.25; float n1 = texture2D(uRipple, A * q + uTime * vec2(0.037, 0.023)).b, n2 = texture2D(uRipple, B * q * 0.83 - uTime * vec2(0.031, -0.034)).b;
+            wNet = pow(1.0 - min(1.0, abs(n1 + n2 - 1.0) * 2.6), 3.0) * smoothstep(0.02, 0.25, depth) * smoothstep(1.0, 0.4, depth) * (1.0 - away / 26.0);
           }
-          if (uRain > 0.02 && away < 26.0) r += (rings(vWP.xz * 1.7, uTime * 1.3) + (uFine > 0.5 ? rings(vWP.zx * 2.6 + 5.3, uTime * 1.7) : vec2(0.0))) * 0.32 * uRain * (1.0 - away / 26.0);
+          if (uRain > 0.02) {
+            // Rain beats the small waves down and roughens what's left, so it shines less and shows less.
+            r *= 1.0 - 0.45 * uRain; wBlur += 0.05 * uRain;
+            if (away < 26.0) r += (rings(vWP.xz * 1.7, uTime * 1.3) + (uFine > 0.5 ? rings(vWP.zx * 2.6 + 5.3, uTime * 1.7) : vec2(0.0))) * 0.32 * uRain * (1.0 - away / 26.0);
+          }
           wN = normalize(vec3(r.x, 1.0, r.y));
-          wFres = 0.03 + 0.97 * pow(1.0 - max(0.0, dot(view, wN)), 5.0);
+          // Waves too small to see still turn some of the surface toward you, so rough water shines less at a slant than smooth.
+          wFres = 0.02 + 0.98 * pow(1.0 - max(0.0, dot(view, wN)), 5.0 * exp(-2.69 * wBlur)) / (1.0 + 22.7 * wBlur * sqrt(wBlur));
           // A forest lake: clear and tea-brown over the stones, near black where it's deep.
           vec3 water = mix(vec3(0.115, 0.095, 0.050), vec3(0.030, 0.042, 0.036), smoothstep(0.05, 0.9, depth));
-          water = mix(water, vec3(0.006, 0.014, 0.019), smoothstep(0.7, 2.6, depth));
-          float a = mix(0.34, 0.97, smoothstep(0.0, 1.25, depth));
+          water = mix(water, vec3(0.009, 0.0145, 0.0160), smoothstep(0.7, 2.6, depth));
+          // How much of the bed it hides goes by how far you look through it: at a slant half as far again as straight down.
+          float a = 1.0 - exp(-1.25 * max(depth, 0.0) / sqrt(0.435 + 0.565 * view.y * view.y));
           if (uCreek < 0.5) {
             // Small waves run up the shore: a broken line of foam, and another on its way in behind it.
-            float run = uTime * (0.5 + 0.35 * uSkyWind) + vWP.x * 0.35 + vWP.z * 0.28 + t2.b * 5.0, lap = 0.035 + 0.03 * sin(run);
+            float run = uTime * (0.5 + 0.35 * uSkyWind) + vWP.x * 0.35 + vWP.z * 0.28 + slow * 5.0, lap = 0.035 + 0.03 * sin(run);
             float foam = smoothstep(0.035, 0.0, abs(depth - lap)) * smoothstep(0.42, 0.68, froth) * (0.45 + 0.55 * uSkyWind);
             foam += smoothstep(0.05, 0.0, abs(depth - 0.34 + 0.13 * fract(run * 0.16))) * smoothstep(0.52, 0.72, froth) * (0.05 + uSkyWind);
             // Whitecaps, out where a hard wind has room to raise them: a few, along the crests of the big waves, trailing froth.
-            if (uSkyWind > 0.35) foam += smoothstep(0.70, 0.86, t2.b * 0.62 + t1.b * 0.38 + (gust - 0.5) * 0.12) * smoothstep(0.38, 0.62, froth) * smoothstep(0.35, 0.8, uSkyWind) * smoothstep(0.9, 2.2, depth) * 0.75;
+            if (uSkyWind > 0.35) foam += smoothstep(0.74, 0.85, cap + (gust - 0.5) * 0.12) * smoothstep(0.35, 0.8, uSkyWind) * smoothstep(0.9, 2.2, depth) * 0.75;
             foam = clamp(foam, 0.0, 1.0);
             water = mix(water, vec3(0.62, 0.66, 0.67), foam * 0.6); a = max(a, foam * 0.75); wFres *= 1.0 - foam * 0.7;
             // Skim ice, thin as a pane, creeping out from the shore in the cold days before the freeze.
             if (uSkim > 0.0) {
-              float edge = uSkim * 0.75 * (0.6 + 0.7 * t2.b), skim = smoothstep(edge, edge - 0.05, depth);
+              float edge = uSkim * 0.75 * (0.6 + 0.7 * slow), skim = smoothstep(edge, edge - 0.05, depth);
               vec4 f = texture2D(uFrost, vWP.xz * 0.14);
               water = mix(water, vec3(0.20, 0.25, 0.28) + (f.r * 0.5 + f.g * 0.3) * 0.5, skim * 0.75); a = max(a, skim * 0.72);
               wN = normalize(mix(wN, vec3(0.0, 1.0, 0.0), skim));
@@ -462,26 +485,30 @@ export class Land {
       bump: 'if (uIce > 1.5) normal = normalize((viewMatrix * vec4(-wTilt.x, 1.0, -wTilt.y, 0.0)).xyz);',
       glow: `{
         vec3 view = normalize(uEye - vWP), h = normalize(view + uSunDir);
-        // The far shore's trees stand in the water as a dark band.
-        vec3 back = reflect(-view, wN); float up = max(back.y, 0.0) + 0.05 * (vnoise(vWP.xz * 0.21) - 0.5);
-        vec3 refl = mix(uSky * vec3(0.30, 0.34, 0.31), mix(uSky, uZen, smoothstep(0.05, 0.6, up)), mix(1.0, smoothstep(0.05, 0.17, up), wOpen));
         // Shade hardly shows on water you see into: it's lit through and through.
         if (wOpen > 0.5) outgoingLight = reflectedLight.indirectDiffuse * 1.5 + reflectedLight.directDiffuse * 0.4;
-        if (wNet > 0.0) outgoingLight += reflectedLight.directDiffuse * vec3(1.0, 0.98, 0.86) * wNet * 6.5 * min(1.0, dot(uSunCol, vec3(0.9))); // the sun's, not a lamp's
-        outgoingLight = mix(outgoingLight, refl, clamp(wFres, 0.0, 1.0) * (1.0 - uMirrorK * step(uCreek, 0.5)));
-        wGlint = uSunCol * pow(max(0.0, dot(wN, h)), mix(180.0, 420.0, wOpen)) * mix(0.8 * clamp(wFres * 3.0, 0.0, 1.0), 2.2, wOpen);
+        if (wNet > 0.0) outgoingLight += uSunCol * vec3(0.20, 0.18, 0.13) * wNet * min(1.0, dot(reflectedLight.directDiffuse, vec3(0.33)) / max(dot(diffuseColor.rgb * uSunCol, vec3(0.33)), 0.002)); // where the sun gets to
+        // What a creek shows of the sky between its banks, and thick ice of all of it; the lake's own is laid on last.
+        if (uCreek > 0.5 || uIce > 1.5) { float up = max(reflect(-view, wN).y, 0.0); outgoingLight = mix(outgoingLight, mix(uSky * vec3(0.30, 0.34, 0.31), mix(uSky, uZen, smoothstep(0.05, 0.6, up)), max(smoothstep(0.05, 0.17, up), 1.0 - wOpen)), clamp(wFres, 0.0, 1.0)); }
+        float tight = mix(180.0, 1.0 / (0.0024 + 1.6 * wBlur * wBlur), wOpen); wGlint = uSunCol * pow(max(0.0, dot(wN, h)), tight) * mix(0.8 * clamp(wFres * 3.0, 0.0, 1.0), 0.0053 * tight, wOpen);
         outgoingLight += wGlint;
         // #140: on a moonlit night the open water keeps a faint broad sheen toward the moon, so the shore edge reads.
         if (uMoonK > 0.01) outgoingLight += vec3(0.26, 0.33, 0.46) * uMoonK * (0.22 * clamp(wFres, 0.0, 1.0) + 0.55 * pow(max(0.0, dot(wN, h)), 10.0)) * (uIce > 0.5 ? 0.45 : 1.0);
         diffuseColor.a = max(diffuseColor.a, wFres);
       }`,
-      // The real far shore, mirrored, broken up by the ripples.
-      last: `if (uMirrorK > 0.01 && uCreek < 0.5) {
-        vec2 q = gl_FragCoord.xy / uRes; float near = 1.0 / (1.0 + distance(vWP, uEye) * 0.03);
-        q = vec2(1.0 - q.x, q.y) + vec2(wN.x, -abs(wN.z) * 1.6 - abs(wN.x) * 0.5) * 0.22 * near * mix(0.25, 1.0, wOpen);
-        vec3 m = texture2D(uMirror, clamp(q, 0.002, 0.998)).rgb;
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, m * 0.94 + min(wGlint, vec3(1.0)) * 0.6 * smoothstep(0.22, 0.5, max(m.r, m.g)), // no sun comes off the water where the far trees stand before it
-          clamp(wFres, 0.0, 1.0) * uMirrorK);
+      // The sky and the far shore, broken up by the ripples: each shows what stands higher up, or to one side, by twice its own slope.
+      last: `if (uIce < 1.5 && uCreek < 0.5) {
+        vec3 v = normalize(uEye - vWP), back = reflect(-v, wN), m = vec3(0.0);
+        if (uMirrorK < 1.0) m = texture2D(uShore, vec2(sqrt(min(abs(back.y) + wBlur * 0.35, 1.0)) * 0.97917 + 0.01042, 0.5 + dot(back.xz, vec2(-uAt.y, uAt.x)) / max(dot(back.xz, uAt.xy), 0.001) * uAt.z)).rgb;
+        if (uMirrorK > 0.0) {
+          vec2 q = gl_FragCoord.xy / uRes, on = normalize(-v.xz); q.x = 1.0 - q.x; q += vec2(dot(back.xz, vec2(on.y, -on.x)) * uRes.y / uRes.x, v.y - abs(back.y)) * 0.94;
+          // Those too small to see draw it all out into streaks.
+          float soft = min(log2(1.0 + 150.0 * wBlur), 3.5);
+          vec3 n = textureLod(uMirror, clamp(q - vec2(0.0, wBlur * (uFine > 1.5 ? 0.15 : 0.5)), 0.002, 0.998), soft).rgb;
+          if (uFine > 1.5) n = n * 0.62 + textureLod(uMirror, clamp(q - vec2(0.0, wBlur * 1.2), 0.002, 0.998), soft + 0.6).rgb * 0.38;
+          m = mix(m, n, uMirrorK);
+        }
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, m * 0.94 + min(wGlint, vec3(1.0)) * 0.6 * smoothstep(0.22, 0.5, max(m.r, m.g)), clamp(wFres, 0.0, 1.0)); // no sun comes off the water where the far trees stand before it
       }`,
     });
   }
