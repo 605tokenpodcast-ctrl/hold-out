@@ -63,6 +63,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
       let room = kcal;
       const fishNow = Math.min(room, g.count('fish_raw')); room -= fishNow;
       const meatNow = Math.min(room, g.count('meat_raw'));
+      if (fishNow + meatNow <= 0) { g.log('There is nothing left to cook.', 'warn'); return; }
       g.s.inv.fish_raw = g.count('fish_raw') - fishNow; g.s.inv.meat_raw = g.count('meat_raw') - meatNow;
       g.gain('fish_cooked', Math.round(fishNow * bonus));
       g.gain('meat_cooked', Math.round(meatNow * bonus));
@@ -134,6 +135,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
         room -= n;
         if (k.startsWith('fish')) fish += n; else meat += n;
       }
+      if (fish + meat <= 0) { g.log('There is nothing left to smoke.', 'warn'); return; }
       g.s.inv.fish_dried = (g.s.inv.fish_dried ?? 0) + Math.round(fish * 0.9);
       g.s.inv.meat_dried = (g.s.inv.meat_dried ?? 0) + Math.round(meat * 0.9);
       const left = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + g.count(k), 0);

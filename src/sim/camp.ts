@@ -192,14 +192,19 @@ export function structureActions(g: Game, st: Structure): Action[] {
   if (st.type === 'gillnet') out.push(...g.netActions(st));
   if (st.type === 'tipup') out.push(...g.tipupActions(st));
   if (SHELTER_TYPES.includes(st.type)) {
+    // A midnight storm or a spark can bring it down in the middle of a job on it: then there's nothing to finish.
+    const down = () => { if (!st.built) g.log(`The ${r.name.toLowerCase()} came down before you were done.`, 'warn'); return !st.built; };
     if ((st.type === 'aframe' || st.type === 'cabin') && (st.wear ?? 0) >= 25) {
       out.push(g.act('upkeep', `Clear the snow and re-chink with moss (${Math.round(st.wear ?? 0)}% worn, 3 moss)`, 40, 2.5, () => {
+        if (down()) return;
         g.spend({ moss: 3 }); st.wear = 0; g.log(`Your ${r.name.toLowerCase()} is snug again.`, 'good');
       }, g.count('moss') < 3 ? 'Needs 3 moss' : undefined));
     }
     if ((st.type === 'aframe' || st.type === 'debris') && !st.tarped && g.has('tarp') && g.s.gear.tarp > 0) {
       const lean = g.s.structures.some((o) => o.type === 'leanto');
       out.push(g.act('tarproof', `Stretch your tarp over the roof${lean ? ' (takes down the lean-to)' : ''}`, B.TARP_ROOF_MIN, 1.5, () => {
+        if (down()) return;
+        if (g.s.gear.tarp <= 0) { g.log('The storm has shredded your tarp. There is nothing left to stretch.', 'bad'); return; }
         for (const o of g.s.structures) o.tarped = false; // one tarp
         g.s.structures = g.s.structures.filter((o) => o.type !== 'leanto');
         st.tarped = true;
@@ -210,6 +215,7 @@ export function structureActions(g: Game, st: Structure): Action[] {
     if (QZ.isQuinzhee(st)) out.push(...QZ.ventAction(g, st));
     if (!st.lashed && st.type !== 'cabin' && !QZ.isQuinzhee(st)) {
       out.push(g.act('lash', `Lash the ${r.name.toLowerCase()} down against storms (2 cordage)`, 30, 2, () => {
+        if (down()) return;
         g.spend({ cordage: 2 }); st.lashed = true; g.log('Lashed down tight. It should ride out the next storm better.', 'good');
       }, g.count('cordage') < 2 ? 'Needs 2 cordage' : undefined));
     }
@@ -449,6 +455,7 @@ export function saltOption(g: Game): Action[] {
       const n = Math.min(room, g.count(k));
       g.s.inv[k] = (g.s.inv[k] ?? 0) - n; room -= n; done += n;
     }
+    if (done <= 0) { g.log('There is nothing left to cure.', 'warn'); return; }
     g.s.inv.salted = (g.s.inv.salted ?? 0) + done;
     g.s.gear.salt--;
     g.log(`Salt-cured ${num(done)} calories. It will keep, and it's safe to eat cold.${g.s.gear.salt ? '' : ' That was the last of the salt.'}`, 'good');

@@ -15,7 +15,7 @@ export function eat(g: Game, res: string): void {
   const def = RESOURCES[res];
   if (res === 'flour') { g.log('Flour has to be baked into bannock at a fire.'); return; }
   if (g.s.exit || g.atLimit()) return;
-  const k = Math.min(have, 800, room);
+  const want = Math.min(have, 800, room);
   const warned = !!v.warned.hungry;
   g.eating = true;
   let done: number;
@@ -24,6 +24,9 @@ export function eat(g: Game, res: string): void {
   const lateWarning = !warned && !!v.warned.hungry;
   if (g.s.exit) return;
   if (done < 10) { g.log('You ran out of time before finishing.', 'warn'); if (lateWarning) g.log(HUNGRY_WARNING, 'warn'); return; }
+  // Over midnight or 2 AM some of it may have gone off, or gone to the mice or a bear: you eat what's left.
+  const k = Math.min(want, g.count(res));
+  if (k <= 0) { g.log(`There is no ${def.name.toLowerCase()} left to eat.`, 'warn'); if (lateWarning) g.log(HUNGRY_WARNING, 'warn'); return; }
   g.s.inv[res] -= k;
   v.stomach += k;
   g.s.stats.kcalEaten += k;

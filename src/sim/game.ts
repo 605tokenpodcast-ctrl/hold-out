@@ -1090,6 +1090,7 @@ export class Game {
           // #42: fell the dead snag before it falls on you. Dry, seasoned wood.
           const tool = this.has('axe') ? 'axe' : this.has('saw') ? 'saw' : null;
           out.push(Object.assign(this.act('snag', 'Fell the dead snag (dry firewood, and it can\'t fall on your camp)', B.SNAG_FELL_MIN + heavy, tool === 'axe' ? 3 : 2, () => {
+            if (this.amountOf(o) <= 0) { this.log('The storm brought the snag down before you did.', 'warn'); return; } // and its wood with it (camp.ts storm)
             this.deplete(o);
             this.gain('log', B.SNAG_LOGS); this.gain('stick', 2);
             this.s.stats.treesFelled++;

@@ -232,7 +232,10 @@ export function netActions(g: Game, st: Structure): Action[] {
   const out: Action[] = [];
   const wait = 720 - (g.s.minute - st.lastCheck);
   const deep = g.tileAt(st.x, st.y) === Tile.Deep;
+  // A midnight storm can rip it away in the middle of a job on it (the storm has said so).
+  const gone = () => { const g1 = !g.s.structures.includes(st); if (g1) g.log('There is only a cut line where the net was.', 'warn'); return g1; };
   out.push(g.act('check', `Check the gill net (${deep ? 'deep water' : 'shallows'}${netIced(g) ? ', under the ice' : ''}${(st.foul ?? 0) >= 2 ? ', fouled' : ''})`, 30, 1.5, () => {
+    if (gone()) return;
     st.lastCheck = g.s.minute;
     if (g.netFrozen(st)) { g.log('The net is frozen into the ice. Chop a hole right above it to work it from under the ice.', 'warn'); return; }
     if (netIced(g)) (g.s.iceUsed ??= {})[g.idx(st.x, st.y)] = g.s.minute; // working the net keeps its hole open
@@ -249,6 +252,7 @@ export function netActions(g: Game, st: Structure): Action[] {
   }, wait > 0 ? `Too soon. Check again ${laterWords(wait)}` : undefined));
   if ((st.foul ?? 0) >= 2 && !g.netFrozen(st)) {
     out.push(g.act('mend', 'Pull, clean and mend the net (1 cordage)', 40, 2, () => {
+      if (gone()) return;
       g.spend({ cordage: 1 }); st.foul = 0; g.wet(10); g.log('The net is clean and the holes are knotted shut.', 'good');
     }, g.count('cordage') < 1 ? 'Needs 1 cordage' : undefined));
   }
@@ -256,6 +260,7 @@ export function netActions(g: Game, st: Structure): Action[] {
   // until there's open water again (there won't be, this late). Its weed and slime come with it.
   const iced = netIced(g);
   out.push(g.act('netup', iced ? 'Pull the gill net up through the hole (it can\'t be set again under the ice)' : 'Pull up the gill net to set it somewhere else', B.NET_PULL_MIN, 2, () => {
+    if (gone()) return;
     if (iced) (g.s.iceUsed ??= {})[g.idx(st.x, st.y)] = g.s.minute;
     g.s.structures = g.s.structures.filter((x) => x !== st);
     g.s.gear.nets++;

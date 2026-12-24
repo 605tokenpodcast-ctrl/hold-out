@@ -42,6 +42,8 @@ export function pemmicanOption(g: Game, m: (n: number) => number): Action[] {
   if (g.count('tallow') <= 0 && g.count('meat_dried') <= 0) return [];
   const half = B.PEMMICAN_BATCH / 2;
   return [g.act('pound', `Pound pemmican (${num(half)} cal each of jerky and tallow)`, m(60), 1.8, () => {
+    // The mice may have been at it while you worked (2 AM).
+    if (!g.canAfford({ meat_dried: half, tallow: half })) { g.log('Mice have been into it. There isn\'t enough left to pound.', 'warn'); return; }
     g.spend({ meat_dried: half, tallow: half });
     g.gain('pemmican', B.PEMMICAN_BATCH);
     g.morale(B.PEMMICAN_MORALE);
@@ -64,6 +66,7 @@ export function lampAction(g: Game): Action[] {
   if (g.count('lamp') <= 0 || !g.shelterHere()) return [];
   if (lampLit(g)) return [];
   return [g.act('lamp', 'Light the fat lamp', 2, 1, () => {
+    if (g.count('tallow') < B.LAMP_TALLOW) { g.log('There isn\'t enough tallow left for the lamp.', 'warn'); return; } // the mice, at 2 AM
     g.spend({ tallow: B.LAMP_TALLOW });
     g.s.lampUntil = g.s.minute + B.LAMP_MIN;
     g.log('The little flame steadies and the shelter fills with a warm, smoky light.', 'good');
