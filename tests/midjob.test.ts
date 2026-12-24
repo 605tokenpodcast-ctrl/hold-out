@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Game, newGame, type Action } from '../src/sim/game';
 import type { Structure } from '../src/sim/state';
+import { dayClimate } from '../src/sim/climate';
 
 const KIT = ['axe', 'knife', 'pot', 'net', 'tarp', 'salt', 'paracord', 'line', 'bag', 'trailmix'];
 const put = (g: Game, type: Structure['type'], x = g.tx, y = g.ty, more: Partial<Structure> = {}): Structure => {
@@ -147,5 +148,29 @@ describe('an evening\'s pastime begun before midnight', () => {
       job(g, id).run();
       expect(used, id).toHaveLength(1);
     }
+  });
+});
+
+/** What wakes you isn't in the save, so none of it may outlast the sleep: the run and its replay would part over it. */
+describe('two things that would wake you in the same minute', () => {
+  it('are both over by the next sleep', () => {
+    const g = new Game(newGame('stroke-of-ten', 0, KIT));
+    let day = 10; while (dayClimate(g.s.seed, day).weather !== 'clear') day++;
+    put(g, 'aframe'); put(g, 'campfire', g.tx, g.ty, { fuel: 900 });
+    g.s.minute = (day - 1) * 1440 + 21 * 60 + 30; g.s.lastDay = day; g.s.dayFlags.day = day;
+    // On the stroke of ten: the northern lights, and a spark in the boughs.
+    const { shared } = g, chance = g.rng.chance.bind(g.rng);
+    g.shared = () => () => 0; g.rng.chance = (p) => p > 0;
+    g.sleepAction().run();
+    expect(g.hour).toBe(22);
+    expect(g.s.log.at(-1)!.text).toMatch(/smoke and crackling/);
+    g.shared = shared; g.rng.chance = chance;
+    // A nap at noon the next day.
+    g.s.minute = day * 1440 + 12 * 60 - 1; g.advance(1, 1);
+    Object.assign(g.s.survivor, { core: 98.6, hydration: 90, morale: 80, stomach: 2000 }); g.s.checkinAt = 0;
+    const from = g.s.minute;
+    g.sleepAction(60).run();
+    expect(g.s.minute - from).toBe(60);
+    expect(g.s.log.at(-1)!.text).not.toMatch(/green light/);
   });
 });

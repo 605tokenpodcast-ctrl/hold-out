@@ -1495,6 +1495,8 @@ export class Game {
         if (this.atLimit()) return;
         this.outside(['s', minutes ?? null, this.s.x, this.s.y], () => {
           this.wakeReason = null;
+          // Two things can come in the same minute and only one wakes you: the other is over by your next sleep.
+          this.stormWake = this.fireWake = this.medicWake = this.auroraWake = false;
           this.sleepingNow = true;
           this.s.coatOpen = false; // #77: you do your coat up for bed
           const evening = this.climate.weather;
