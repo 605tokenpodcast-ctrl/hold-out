@@ -231,8 +231,8 @@ export function structureActions(g: Game, st: Structure): Action[] {
     }
     if (g.has('journal') && !g.s.dayFlags.used.includes('journal') && g.hour >= 16) {
       out.push(g.act('write', 'Write in your journal', 30, 1, () => {
-        g.s.dayFlags.used.push('journal'); g.comfort('journal', 7, B.JOURNAL_FADE); g.log('You write about the day and about home. It helps.', 'good');
-      }));
+        g.comfort('journal', 7, B.JOURNAL_FADE); g.log('You write about the day and about home. It helps.', 'good');
+      }, undefined, 'journal'));
     }
   }
   return out;
@@ -420,10 +420,10 @@ export function craftOptions(g: Game): Action[] {
     g.act('cordage', 'Twist bark cordage (3 bark)', m(30), 1.2, () => { g.spend({ bark: 3 }); g.gain('cordage', 1); g.log('+1 cordage.'); }, g.count('bark') < 3 ? 'Needs 3 birch bark' : undefined),
     g.act('paracord', rope ? `Unlay 3 cordage from your rope (${g.s.gear.cord} left)` : `Cut cordage from your paracord (${g.s.gear.cord} left)`, rope ? m(B.ROPE_CUT_MIN) : 5, 1, () => {
       const n = Math.min(3, g.s.gear.cord);
-      g.s.gear.cord -= n; g.gain('cordage', n); g.s.dayFlags.used.push('cut-cord');
+      g.s.gear.cord -= n; g.gain('cordage', n);
       g.log(g.s.gear.cord ? `+${n} cordage.` : `+${n} cordage. That's the last of it.`);
     }, !(g.has('paracord') || g.has('rope')) ? 'Needs paracord or rope' : g.s.gear.cord <= 0 ? 'All used up. Twist bark cordage instead'
-      : rope && g.s.dayFlags.used.includes('cut-cord') ? 'Unlaying rope is slow work: once a day' : undefined),
+      : rope && g.s.dayFlags.used.includes('cut-cord') ? 'Unlaying rope is slow work: once a day' : undefined, 'cut-cord'),
     g.act('sharpen', `Sharpen your blade (${g.s.gear.edge}% sharp)`, m(g.has('stone') ? 15 : 30), 1.2, () => { g.s.gear.edge = 100; g.log('Your edge is keen again.', 'good'); },
       !(g.has('axe') || g.has('saw') || g.has('hatchet')) ? 'No blade to sharpen' : g.s.gear.edge >= 95 ? 'Already sharp' : !g.has('stone') && g.count('stone') < 1 ? 'Needs a stone (gather some from rocks)' : undefined),
     g.act('spear', 'Carve a fishing spear', m(g.has('knife') ? 40 : 60), 1.5, () => { g.spend({ stick: 1 }); g.gain('spear', 1); g.log('Carved a three-pronged fishing spear.'); },

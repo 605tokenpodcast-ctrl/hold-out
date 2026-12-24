@@ -148,7 +148,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
   // The harmonica needs a fire to play by. Its noise keeps the bear off tonight, and spooks the game nearby.
   if (g.has('harmonica') && !g.s.dayFlags.used.includes('harmonica')) {
     out.push(g.act('harmonica', 'Play the harmonica by the fire', 30, 1, () => {
-      g.s.dayFlags.used.push('harmonica'); g.comfort('harmonica', 8);
+      g.comfort('harmonica', 8);
       g.s.musicAt = g.s.minute;
       g.s.noiseUntil = Math.max(g.s.noiseUntil ?? 0, g.s.minute + B.MUSIC_NOISE);
       // The bear comes at 2 AM (nightEvents): say what the music does only if it still carries that far
@@ -156,7 +156,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
       const toNight = (120 - (g.s.minute % 1440) + 1440) % 1440;
       g.log(toNight > 0 && toNight < B.MUSIC_BEAR_MIN ? 'You play every song you know twice. No bear will come near camp tonight, but the game nearby has gone quiet.'
         : 'You play every song you know twice. It lifts your spirits, but the game nearby has gone quiet. Played in the evening, it would keep a bear off for the night.', 'good');
-    }));
+    }, undefined, 'harmonica'));
   }
   return out;
 }

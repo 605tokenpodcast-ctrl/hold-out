@@ -1037,8 +1037,11 @@ export class Game {
     return !!a;
   }
 
-  /** Wraps an action so time passes before its effect. */
-  act(id: string, label: string, base: number, activity: number, effect: () => void, disabled?: string): Action {
+  /**
+   * Wraps an action so time passes before its effect. `once` names a once-a-day thing, ticked off as it begins: it counts
+   * for the evening you're in, and one that runs on past midnight doesn't use up the next evening's.
+   */
+  act(id: string, label: string, base: number, activity: number, effect: () => void, disabled?: string, once?: string): Action {
     const minutes = this.dur(base);
     if (!disabled && minutes > this.timeLeft()) disabled = 'Not enough time left in the challenge';
     return {
@@ -1046,6 +1049,7 @@ export class Game {
       run: () => { if (!disabled && !this.atLimit()) this.perform(id, label); },
       go: () => {
         this.outside(['a', id, label, this.s.x, this.s.y], () => {
+          if (once) this.s.dayFlags.used.push(once);
           const done = this.advance(minutes, activity);
           if (this.s.exit) return;
           if (done < minutes) { this.log('You ran out of time before finishing.', 'warn'); this.s.rng = this.rng.state; return; }
@@ -1343,8 +1347,8 @@ export class Game {
     const fire = this.fireNear(3.2);
     if (this.has('cards') && !this.s.dayFlags.used.includes('cards') && (shelter || fire)) {
       out.push(this.act('cards', `Play solitaire ${shelter ? 'in your shelter' : 'by the fire'}`, 30, 1, () => {
-        this.s.dayFlags.used.push('cards'); this.comfort('cards', 8); this.log('You win a game of solitaire. Small victories.', 'good');
-      }));
+        this.comfort('cards', 8); this.log('You win a game of solitaire. Small victories.', 'good');
+      }, undefined, 'cards'));
     }
     out.push(...CARVE.carveAction(this), ...CARVE.talkAction(this)); // #89, #90
     out.push(...COUNTRY.lampAction(this)); // #72

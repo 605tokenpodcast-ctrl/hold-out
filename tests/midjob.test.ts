@@ -116,3 +116,36 @@ describe('a job that midnight or the night raid falls in the middle of', () => {
     throw new Error('no snag came down');
   });
 });
+
+/** Cards, the harmonica, the journal, carving and a talk come once a day. A late one belongs to the evening it was begun in. */
+describe('an evening\'s pastime begun before midnight', () => {
+  const evening = (mins: number) => {
+    const g = new Game(newGame('late', 0, ['cards', 'harmonica', 'journal', 'knife', 'rope', 'axe', 'pot', 'bag', 'line', 'tarp']));
+    put(g, 'debris'); put(g, 'campfire', g.tx + 1, g.ty, { fuel: 900 });
+    g.s.carved = ['figure']; g.s.inv.stick = 5;
+    g.s.minute = 10 * 1440 - mins; g.s.lastDay = 10; g.s.dayFlags.day = 10;
+    return g;
+  };
+  it('doesn\'t use up the next evening\'s', () => {
+    for (const id of ['cards', 'harmonica', 'write', 'carve', 'talk', 'paracord']) {
+      const g = evening(5);
+      job(g, id).run();
+      expect(g.day, id).toBe(11);
+      expect(g.s.dayFlags.used, id).toEqual([]);
+      g.s.minute = 10 * 1440 + 19 * 60;
+      expect(() => job(g, id), id).not.toThrow();
+      // And still only once an evening.
+      job(g, id).run();
+      expect(() => job(g, id), id).toThrow();
+    }
+  });
+  it('is company for the night it was begun in', () => {
+    for (const id of ['cards', 'harmonica', 'write', 'carve', 'talk']) {
+      const g = evening(5), longNight = g.longNight.bind(g);
+      let used: string[] = [];
+      g.longNight = (day) => { used = [...g.s.dayFlags.used]; longNight(day); };
+      job(g, id).run();
+      expect(used, id).toHaveLength(1);
+    }
+  });
+});
