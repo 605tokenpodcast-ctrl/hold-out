@@ -178,4 +178,47 @@ describe('uploads', () => {
     expect(b.log.filter((x) => x === 'saveGame').length).toBe(2);
     ss.close();
   });
+
+  it('of a long stretch without signal go in parts the server takes', async () => {
+    const { b, c, me, g, open } = await setup();
+    const ss = open();
+    g.realTick(300, false);
+    await ss.report(true);
+    // An hour and more of walking: 45,000 steps, and the server takes 20,000 inputs or 1 MB at a time.
+    for (let i = 0; i < 45_000; i++) g.s.inputs!.push(['e', 80 + (i % 9), 90, 80.5 + (i % 9), 90.50390625]);
+    await ss.report(true);
+    expect((await b.runLog(c.code, me.userId))!.inputs).toEqual(g.s.inputs);
+    expect(g.s.inputsSent).toBe(g.s.inputs!.length);
+    ss.close();
+  });
+
+  it('and carry on when the answer to one of them is lost: the server is further on than the device knows, but it is the same run', async () => {
+    const { b, c, me, g, open } = await setup();
+    const ss = open();
+    await sleep(20);
+    for (let i = 0; i < 18_000; i++) g.s.inputs!.push(['e', 80 + (i % 9), 90, 80.5 + (i % 9), 90.50390625]);
+    let n = 0;
+    const send = b.sendInputs.bind(b);
+    b.sendInputs = async (...a) => { await send(...a); if (++n === 2) throw new Error('Failed to fetch'); };
+    await ss.report(true);
+    for (let i = 0; i < 6; i++) g.s.inputs!.push(['e', 70 + i, 90, 70.5 + i, 90.5]);
+    await ss.report(true);
+    expect(ss.refused).toBe(false);
+    expect((await b.runLog(c.code, me.userId))!.inputs).toEqual(g.s.inputs);
+    ss.close();
+  });
+
+  it('go on from what the server has when it has less than this device thought', async () => {
+    const { b, c, me, g, open } = await setup();
+    const ss = open();
+    g.realTick(300, false); g.realTick(300, true); g.realTick(300, false);
+    await ss.report(true);
+    // Two uploads that crossed on the way (before they went one at a time) could leave the server the shorter one.
+    const db = JSON.parse(localStorage.getItem('holdout.localdb')!);
+    db.players[c.code][0].inputs.length = 2;
+    localStorage.setItem('holdout.localdb', JSON.stringify(db));
+    for (let i = 0; i < 2; i++) { g.realTick(300, i === 0); await ss.report(true); }
+    expect((await b.runLog(c.code, me.userId))!.inputs).toEqual(g.s.inputs);
+    ss.close();
+  });
 });

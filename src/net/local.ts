@@ -97,9 +97,11 @@ export class LocalBackend implements Backend {
     const me = db.players[code]?.find((p) => p.userId === db.uid);
     if (!me) throw new Error('You are not in this challenge');
     // Same limits as record_inputs on the server (issue #17).
+    if (data.length > 20000 || JSON.stringify(data).length > 1_000_000) throw new Error('Bad chunk');
     const want = kitSize(db.challenges[code]?.twist);
     if (kit.length !== want || new Set(kit).size !== want) throw new Error('Bad kit');
     if (start > (me.inputs?.length ?? 0)) throw new Error('Gap in the log');
+    if (start + data.length < (me.inputs?.length ?? 0)) throw new Error(`Rewind refused: the log already has ${me.inputs!.length} inputs`);
     const back = rewindAt(me.inputs ?? [], start, data);
     if (back !== null) throw new Error(`Rewind refused: input ${back} differs from the log already sent`);
     me.kit ??= [...kit];

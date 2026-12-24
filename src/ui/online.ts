@@ -99,6 +99,9 @@ export function boardHtml(info: ChallengeInfo, players: PlayerRow[], events: Eve
     </div>`;
 }
 
+/** How many inputs go up in one call: record_inputs takes 20,000 or 1 MB at most. */
+const PART = 5000;
+
 /** Keeps one player's run in sync with the challenge. */
 export class ChallengeSession {
   players: PlayerRow[] = [];
@@ -285,15 +288,26 @@ export class ChallengeSession {
   refused = false;
   private async sendInputs(snap: { chunk: Input[] | null; start: number; n: number }) {
     if (!snap.chunk) return;
-    if (this.refused) throw new Error('log refused');
-    try {
-      await this.backend.sendInputs(this.info.code, snap.start, snap.chunk, this.game.s.kit);
-    } catch (e) {
-      // This device's run went back behind the log the server already has (an older save).
-      if (/Rewind refused/.test(String((e as Error)?.message ?? e))) this.refused = true;
-      throw e;
-    }
-    this.game.s.inputsSent = snap.n;
+    // In parts the server takes: a long stretch without signal is more than it accepts at once.
+    let at = 0;
+    do {
+      const part = snap.chunk.slice(at, at + PART), end = snap.start + at + part.length;
+      try {
+        await this.backend.sendInputs(this.info.code, snap.start + at, part, this.game.s.kit);
+        at += part.length;
+      } catch (e) {
+        const why = String((e as Error)?.message ?? e);
+        // It has more than this part, but no more than this run: an answer got lost on the way back. Go on from there.
+        const has = Number(/already has (\d+) inputs/.exec(why)?.[1]);
+        if (has > end && has <= snap.n) { at = has - 1 - snap.start; continue; }
+        // This device's run went back behind the log the server already has (an older save).
+        if (/Rewind refused/.test(why)) this.refused = true;
+        // The server has less than this device thought (two uploads that crossed on the way could do that): go on from there next time.
+        if (/Gap in the log/.test(why)) this.game.s.inputsSent = (await this.backend.runLog(this.info.code, this.me.userId))?.inputs.length ?? 0;
+        throw e;
+      }
+      this.game.s.inputsSent = snap.start + at;
+    } while (at < snap.chunk.length);
   }
 
   onExit() { if (this.game.s.exit) void this.report(true); }
