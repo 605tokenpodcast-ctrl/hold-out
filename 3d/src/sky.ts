@@ -68,29 +68,38 @@ function noisePicture(): THREE.DataTexture {
   }
   return picture(Uint16Array.from(out, (v) => THREE.DataUtils.toHalfFloat(v)), n, n, THREE.RedFormat);
 }
-/** The sine of the angle the top edge of the mountains' picture stands at (../art/sky.py's TOP). */
-const TOP = 0.24;
-/** The mountains round the lake (../art/sky.py): which way each slope faces (r east, g south), its height (b, 1500 m) and how far off it is (a). Its five bands lie one above another in the file. */
-function rangePicture(): { look: THREE.DataTexture; tops: Float32Array | null } {
-  const im = photo('range'), w = im?.naturalWidth ?? 1, h = (im?.naturalHeight ?? 5) / 5, out = new Uint8Array(w * h * 4).fill(128);
+/** The mountains' picture (../art/mountains.py): the sine of the angle its top edge stands at, and how far off the furthest land in it is, in km. */
+const TOP = 0.21, FAR = 46;
+/**
+ * The mountains round the lake, in two pictures: `look`, how light the ground is in late fall (r) and under deep snow (g), how far off
+ * it is (b) and where spruces stand (a); and `lie`, how far each slope faces to the right (r) and toward you (g), and when in the day
+ * the sun reaches it (b) and leaves it (a). In the file they're six bands one above another, the last of four smaller ones.
+ */
+function rangePicture(): { look: THREE.DataTexture; lie: THREE.DataTexture; tops: Float32Array | null } {
+  const im = photo('range'), w = im?.naturalWidth ?? 1, h = (im?.naturalHeight ?? 6) / 6, look = new Uint8Array(w * h * 4).fill(128), lie = new Uint8Array(w * h * 4).fill(128);
   let tops: Float32Array | null = null;
   if (im) {
-    const c = document.createElement('canvas'); c.width = w; c.height = h * 5;
-    const x = c.getContext('2d', { willReadFrequently: true })!; x.drawImage(im, 0, 0);
-    const d = x.getImageData(0, 0, w, h * 5).data;
-    // Along the rows, as they lie in memory: down the columns takes several times as long. The fifth band is the skyline, finer than a pixel: how much of each column isn't sky.
-    const land = new Float32Array(w);
-    for (let k = 0; k < 5; k++) for (let j = 0; j < h; j++) {
-      let from = (k * h + j) * w * 4, to = (h - 1 - j) * w * 4 + k;
-      if (k < 4) for (let i = 0; i < w; i++, from += 4, to += 4) out[to] = d[from];
-      else for (let i = 0; i < w; i++, from += 4) land[i] += 1 - d[from] / 255;
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true })!;
+    const band = (sx: number, sy: number, sw: number, sh: number, to: Uint8Array, k: number) => {
+      x.drawImage(im, sx, sy, sw, sh, 0, 0, w, h); const d = x.getImageData(0, 0, w, h).data;
+      for (let j = 0, from = 0; j < h; j++) for (let i = 0, o = (h - 1 - j) * w * 4 + k; i < w; i++, from += 4, o += 4) to[o] = d[from];
+    };
+    [[look, 0], [look, 1], [lie, 0], [lie, 1], [look, 2]].forEach(([to, k], n) => band(0, n * h, w, h, to as Uint8Array, k as number));
+    ([[look, 3], [lie, 2], [lie, 3]] as const).forEach(([to, k], n) => band(n % 2 * w / 2, 5 * h + (n >> 1) * h / 2, w / 2, h / 2, to, k));
+    // The sky is white in the band of distances. Where it starts, finer than a pixel, is the skyline; the land's own distance is then carried on up past it.
+    tops = new Float32Array(w);
+    for (let i = 0; i < w; i++) {
+      let j = h - 1; while (j > 2 && look[(j * w + i) * 4 + 2] > 226) j--;
+      const land = look[(Math.max(0, j - 2) * w + i) * 4 + 2]; tops[i] = (j + 1 - (look[(j * w + i) * 4 + 2] - land) / (255 - land)) / h * TOP;
+      for (let k = Math.max(0, j - 1); k < h; k++) look[(k * w + i) * 4 + 2] = land;
     }
-    tops = land.map((v) => v / h * TOP);
   }
-  const look = new THREE.DataTexture(out, w, h); look.wrapS = THREE.RepeatWrapping; look.magFilter = THREE.LinearFilter; look.needsUpdate = true;
-  // Smaller copies for soft screens, or the gullies flicker as you turn; and squeezed ones, since the picture is finer up and down than along.
-  look.minFilter = THREE.LinearMipmapLinearFilter; look.generateMipmaps = true; look.anisotropy = 4;
-  return { look, tops };
+  const made = (d: Uint8Array<ArrayBuffer>) => {
+    const t = new THREE.DataTexture(d, w, h); t.wrapS = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
+    // Smaller copies for soft screens, or the gullies flicker as you turn.
+    t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; return t;
+  };
+  return { look: made(look), lie: made(lie), tops };
 }
 /** How high the near wooded hills (r) and the mountains behind them (g) stand, all the way round. */
 function ridgePicture(tops: Float32Array | null): THREE.DataTexture {
@@ -159,7 +168,9 @@ export class Sky {
     sunDir: { value: new THREE.Vector3(0, -1, 0) }, sunK: { value: 0 }, moonDir: { value: new THREE.Vector3(0, -1, 0) }, moonAge: { value: 0 }, moonLit: { value: 0 }, moonK: { value: 0 },
     stars: { value: 0 }, aurora: { value: 0 }, halo: { value: 0 },
     /** The clear sky's colours, by how far round from the sun and how high; the bearing of the sun; and two pictures of cloud, the share of the second, how much of each shows, and how the clouds look lit and unlit. */
-    air: { value: null as THREE.Texture | null }, sunAt: { value: 0 }, cloudA: { value: NO_CLOUDS as THREE.Texture }, cloudB: { value: NO_CLOUDS as THREE.Texture }, cloudT: { value: 0 }, cloudK: { value: new THREE.Vector2() }, lit: { value: new THREE.Vector3() }, dim: { value: new THREE.Vector3() }, far: { value: new THREE.Vector3() }, haze: U.glow, hazeK: U.glowK, hills: { value: 1 }, crisp: { value: 0 }, veil: { value: 0 }, mist: U.mist, eye: U.eye, milk: { value: new THREE.Matrix3() }, white: { value: 0 }, fog3: { value: null as THREE.Texture | null }, ridges: { value: null as THREE.Texture | null }, range: { value: null as THREE.Texture | null }, light: U.sun, lightCol: U.sunCol,
+    air: { value: null as THREE.Texture | null }, sunAt: { value: 0 }, cloudA: { value: NO_CLOUDS as THREE.Texture }, cloudB: { value: NO_CLOUDS as THREE.Texture }, cloudT: { value: 0 }, cloudK: { value: new THREE.Vector2() }, lit: { value: new THREE.Vector3() }, dim: { value: new THREE.Vector3() }, far: { value: new THREE.Vector3() }, haze: U.glow, hazeK: U.glowK, hills: { value: 1 }, crisp: { value: 0 }, veil: { value: 0 }, mist: U.mist, eye: U.eye, milk: { value: new THREE.Matrix3() }, white: { value: 0 }, fog3: { value: null as THREE.Texture | null }, ridges: { value: null as THREE.Texture | null }, range: { value: null as THREE.Texture | null }, lie: { value: null as THREE.Texture | null }, light: U.sun, lightCol: U.sunCol, sky: U.sky, shine: U.shine,
+    /** For the mountains: how far through its daily way the sun is (and whether it's the sun), how thick the haze is a km, how high the clouds hang (metres), and how much of the sun broken cloud keeps off here and there. */
+    going: { value: new THREE.Vector2() }, thick: { value: 0.03 }, base: { value: 4000 }, patchy: { value: 0 },
   };
   private auroraNow = 0;
   /** Snow blowing low along the ground, 0..1. */
@@ -168,23 +179,24 @@ export class Sky {
   moonSheen = 0;
 
   constructor(private g: Game) {
-    this.du.fog3.value = noisePicture(); const far = rangePicture(); this.du.range.value = far.look; this.du.ridges.value = ridgePicture(far.tops);
+    this.du.fog3.value = noisePicture(); const far = rangePicture(); this.du.range.value = far.look; this.du.lie.value = far.lie; this.du.ridges.value = ridgePicture(far.tops);
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(900, 40, 24), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: this.du,
       vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = (projectionMatrix * modelViewMatrix * vec4(position, 1.0)).xyww; }', // as far as can be, and drawn last: only where nothing stands before it
       fragmentShader: `
-        varying vec3 d; uniform float uTime, sunK, moonAge, moonLit, moonK, stars, aurora, halo, hazeK, hills, crisp, white, veil, mist;
-        uniform vec3 hor, glow, sunDir, moonDir, lit, dim, far, haze, eye, light, lightCol; uniform mat3 milk;
+        varying vec3 d; uniform float uTime, sunK, moonAge, moonLit, moonK, stars, aurora, halo, hazeK, hills, crisp, white, veil, mist, shine, thick, base, patchy;
+        uniform vec3 hor, glow, sunDir, moonDir, lit, dim, far, haze, eye, light, lightCol, sky; uniform vec2 going; uniform mat3 milk;
+        #include <tonemapping_pars_fragment>
         float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
         // Five layers of noise out of a picture of three.
-        uniform sampler2D fog3, ridges, range, air; ${CLOUDS}
+        uniform sampler2D fog3, ridges, range, lie, air; ${CLOUDS}
         float fbm(vec2 p) { return texture2D(fog3, p / 32.0).r + texture2D(fog3, p * 0.2505 + 0.37).r * 0.125; }
         void main() {
           vec3 v = normalize(d), vx = dFdx(v), vy = dFdy(v); float up = max(v.y, 0.0), s = max(dot(v, sunDir), 0.0);
           vec2 dir = normalize(v.xz + 1e-5); float at = atan(dir.y, dir.x);
           // The colours of the air (air.ts), kept from the picture's outer half-pixels.
-          vec3 c = texture2D(air, vec2(abs(mod(at - sunAt + 3.14159265, 6.2831853) - 3.14159265) * ${((AIR_W - 1) / AIR_W / Math.PI).toFixed(6)} + ${(0.5 / AIR_W).toFixed(6)}, sqrt(up) * ${((AIR_H - 1) / AIR_H).toFixed(6)} + ${(0.5 / AIR_H).toFixed(6)})).rgb;
+          vec3 c = texture2D(air, vec2(abs(mod(at - sunAt + 3.14159265, 6.2831853) - 3.14159265) * ${((AIR_W - 1) / AIR_W / Math.PI).toFixed(6)} + ${(0.5 / AIR_W).toFixed(6)}, sqrt(up) * ${((AIR_H - 1) / AIR_H).toFixed(6)} + ${(0.5 / AIR_H).toFixed(6)})).rgb, clear = c;
           // The Milky Way, with its dark lanes; the stars themselves are points (night.ts).
           if (stars > 0.01) {
             vec3 g = v * milk; float b2 = g.z * g.z; // along the galaxy's own axes: z out of its plane, x to its heart
@@ -213,25 +225,31 @@ export class Sky {
             c += vec3(0.8, 0.85, 1.0) * halo * moonK * moonLit * 0.12 * exp(-pow((acos(min(m, 1.0)) - 0.384) * 40.0, 2.0));
           }
           float hz = hazeK > 0.0 ? pow(s, 5.0) * hazeK * exp(-up * 6.0) : 0.0;
-          // Real mountains (../art/sky.py) behind a near row of wooded hills, lit by whatever lights the land.
-          if (v.y < 0.25) {
+          // Real mountains (../art/mountains.py) behind a near row of wooded hills, in the light the land has, through as much air as lies between.
+          if (v.y < ${(TOP + 0.01).toFixed(2)}) {
             at /= 6.2831853; vec2 tops = texture2D(ridges, vec2(at, 0.5)).rg;
-            float on = smoothstep(0.0012, -0.0012, v.y - tops.y);
-            if (on > 0.0) {
+            float on = smoothstep(0.0008, -0.0008, v.y - tops.y) * hills;
+            if (on > 0.0 && v.y > tops.x - 0.002) {
               // How far a pixel reaches in the picture, worked out from the turn itself: 'at' jumps where the circle closes, which would draw a line up the peaks.
-              float turn = 6.2831853 * length(v.xz);
-              vec4 q = textureGrad(range, vec2(at, max(v.y, 0.0) / ${TOP}), vec2((dir.x * vx.z - dir.y * vx.x) / turn, vx.y / ${TOP}), vec2((dir.x * vy.z - dir.y * vy.x) / turn, vy.y / ${TOP})); vec2 e = (q.rg - 0.5) * 2.0;
-              float face = max(dot(vec3(e.x, sqrt(max(0.0, 1.0 - dot(e, e))), e.y), light), 0.0), high = q.b, off = q.a * q.a, steep = smoothstep(0.56, 0.74, length(e));
-              // In clear air (crisp) they stand out as landmarks: light from the side the sun is on rakes across them, and steep faces are bare, dark rock that sheds its snow.
-              vec2 aside = vec2(-dir.y, dir.x); float rake = dot(e, aside) * clamp(dot(light.xz, aside) * 2.5, -1.0, 1.0);
-              float sunny = mix(smoothstep(0.0, 0.75, face), smoothstep(-0.4, 0.25, face - 0.45 * light.y - 0.58 + 0.8 * rake), crisp);
-              // Trees to 500 m or so, then bare rock; snow lies on the tops from the start and comes down as winter does.
-              vec3 hill = mix(vec3(0.36, 0.46, 0.46), vec3(0.60, 0.62, 0.64), smoothstep(0.26, 0.44, high)) * mix(vec3(1.0), vec3(0.88, 0.90, 0.94) - 0.22 * steep, crisp);
-              float line = mix(0.70, 0.02, smoothstep(0.0, 0.55, white)), snow = smoothstep(line, line + 0.14, high + 0.10 * (0.5 - face)) * (1.0 - 0.7 * crisp * steep);
-              hill = mix(hill, vec3(0.98, 1.01, 1.04), snow * mix(0.62, 1.0, smoothstep(0.24, 0.42, high)));
-              float bright = max(lightCol.r, max(lightCol.g, lightCol.b));
-              hill *= mix(hor, mix(mix(hor * vec3(0.66, 0.71, 0.80), dim * vec3(0.84, 0.94, 1.10), crisp), lit * 1.02, sunny), min(1.0, bright * 1.6));
-              c = mix(c, mix(hill, hor, 1.0 - mix(0.80 * exp(-off * 1.5), 0.88 * exp(-off), crisp)), on * hills);
+              float turn = 6.2831853 * length(v.xz); vec2 uv = vec2(at, max(v.y, 0.0) / ${TOP}), ux = vec2((dir.x * vx.z - dir.y * vx.x) / turn, vx.y / ${TOP}), uy = vec2((dir.x * vy.z - dir.y * vy.x) / turn, vy.y / ${TOP});
+              vec4 q = textureGrad(range, uv, ux, uy), p = textureGrad(lie, uv, ux, uy);
+              float km = q.b * q.b * ${(FAR / 0.64).toFixed(3)}, high = (v.y / sqrt(1.0 - v.y * v.y) * km * 1000.0 + 6.0 + km * km * 0.0676) / 1.25;
+              float side = p.r * 2.0 - 1.0, upright = sqrt(max(0.0, 1.0 - side * side - p.g * p.g));
+              float face = max(dot(vec3(-dir.y * side - dir.x * p.g, upright, dir.x * side - dir.y * p.g), light), 0.0);
+              float sunny = mix(1.0, smoothstep(p.b - 0.035, p.b + 0.035, going.x) * smoothstep(p.a + 0.035, p.a - 0.035, going.x), going.y);
+              // Late fall: dark spruce, brown brush, russet tundra, pale rock. Then snow, on the tops from the start, lying longest where the sun is least, coming down as winter does.
+              float g = q.r * q.r * 0.24; vec3 land = g * 1.7 * mix(mix(vec3(1.32, 0.97, 0.45), vec3(1.13, 0.98, 0.74), smoothstep(0.04, 0.11, g)), vec3(0.88, 1.17, 0.52), q.a);
+              float line = mix(1080.0, -150.0, sqrt(white)), deep = q.g * q.g, snow = smoothstep(line - 160.0, line + 260.0, high + 420.0 * (0.5 - max(p.a - p.b, 0.0)) + 350.0 * (deep - 0.75));
+              land = mix(land, deep * mix(vec3(0.95, 1.0, 0.86), vec3(0.96, 0.98, 1.0), smoothstep(0.15, 0.6, deep)), snow);
+              if (shine > 0.5) {
+                land *= 0.76 + 0.55 * texture2D(fog3, vec2(at * 45.0, v.y * 13.0)).r; // too far off to see what it's made of, but not that it's rough
+                if (patchy > 0.0) sunny *= 1.0 - patchy * smoothstep(0.36, 0.52, texture2D(fog3, dir * km * 0.017 + uTime * 0.00025).r); // the shadows of the clouds
+              }
+              land *= (lightCol * 0.955 * face * sunny + sky * (0.6 + 0.4 * upright)) * (0.55 + 0.45 * going.y);
+              // The haze is thickest low down, takes blue out of what's behind it soonest, and shines with the light of the sky there.
+              float x = max(high, 20.0) / 900.0; vec3 through = exp(-km * (1.0 - exp(-x)) / x * (thick + vec3(0.0058, 0.0135, 0.0331)));
+              vec3 shown = mix(pow(clear, vec3(2.2)), AgXToneMapping(land), through);
+              c = mix(c, pow(shown, vec3(0.4545)), on * smoothstep(170.0, -170.0, high - base + (shine > 0.5 && base < 2000.0 ? 700.0 * (texture2D(fog3, vec2(at * 5.0, v.y * 1.3) + uTime * 0.0002).r - 0.44) : 0.0)));
             }
             on = smoothstep(0.0016, -0.0016, v.y - tops.x);
             if (on > 0.0) {
@@ -308,7 +326,9 @@ export class Sky {
     du.hor.value.set(...hor); du.glow.value.set(...warm);
     U.glow.value.copy(du.glow.value); U.glowK.value = 0.7 * (1 - w.grey) * ease(-7, -2, deg) * (1 - ease(4, 10, deg)); // none by day, when it would cost every pixel a sum
     du.veil.value = 560 / (w.see * w.see) * (1 + 0.5 * wave) - 0.0155; du.hills.value = hills; du.white.value = U.snow.value; du.crisp.value = crispAt(w.grey, dark);
+    du.thick.value = 0.03 * (190 / w.see) ** 3.2; du.base.value = mix(4000, 900, ease(0.7, 0.95, w.grey)); du.patchy.value = 0.75 * ease(0.12, 0.3, w.grey);
     this.dirOf(at.az, deg * Math.PI / 180, du.sunDir.value); du.sunAt.value = Math.atan2(Math.cos(at.az), -Math.sin(at.az)); du.sunK.value = sun ? (1 - w.grey * 0.93) * ease(0, 0.05, sun.elev) : 0;
+    du.going.value.set(0.5 + at.az / (78 - 30 * turn) * 90 / Math.PI, sun && dark < 0.95 ? 1 : 0);
     const age = moonAge(g.s.seed, day, hour), high = moonHigh(age, hour), full = 0.5 - 0.5 * Math.cos(age / LUNAR * Math.PI * 2), transit = (12 + age / LUNAR * 24) % 24, off = ((hour - transit + 36) % 24) - 12;
     this.dirOf(off / 12 * Math.PI, high * 0.95 - 0.02, du.moonDir.value);
     this.moonSheen = high > 0 ? clamp(k * moonL * (1 - w.grey * 0.95) * ease(0, 0.25, high) * 1.6) : 0;
@@ -404,6 +424,6 @@ export class Sky {
 
   dispose() {
     this.dome.geometry.dispose(); this.dome.material.dispose(); this.night.dispose(); this.coming.dispose();
-    this.sun.dispose(); this.du.fog3.value?.dispose(); this.du.ridges.value?.dispose(); this.du.range.value?.dispose(); this.airPic.dispose(); dropClouds();
+    this.sun.dispose(); this.du.fog3.value?.dispose(); this.du.ridges.value?.dispose(); this.du.range.value?.dispose(); this.du.lie.value?.dispose(); this.airPic.dispose(); dropClouds();
   }
 }
