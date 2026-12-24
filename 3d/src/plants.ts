@@ -96,7 +96,7 @@ export class Plants {
     this.mats = {
       bark: lam({ map: tex.bark }, { key: 'bark', sway: 0.0026, cut: true, shine: { wet: 0.7 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color}`, bump: CARVED }),
       fell: lam({ map: tex.bark }, { key: 'fell', cut: true, shine: { wet: 0.8 }, uniforms: { uMoss: { value: tex.moss } }, pars: 'uniform sampler2D uMoss; float gHigh = 0.5;', bump: CARVED, color: LYING }),
-      birch: lam({ map: tex.birch }, { key: 'birch', sway: 0.0034, cut: true, shine: { wet: 0.5 }, ...FOOT }),
+      birch: lam({ map: tex.birch }, { key: 'birch', sway: 0.0034, cut: true, shine: { wet: 0.5 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color}`, bump: CARVED }),
       // #137: snow lies on the tops of boughs you look down on, in clumps; undersides and the inner crown stay dark green.
       bough: lam({ map: tex.bough, ...card }, { key: 'bough', wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, color: BOUGH_SNOW }),
       leaves: lam({ map: tex.leaves, ...card }, { key: 'leaves', wide: true, sway: 0.0042, cut: true, soft: true, through: 1.6 }),
@@ -174,8 +174,8 @@ export class Plants {
     this.built('birch_full', 200, [[plant('birchwood'), 'birch'], [plant('birchcrown', [Q.leafy, Q.leafy2]), 'spray']], birch);
     this.built('birch_thin', 200, [[plant('birchwood'), 'birch'], [plant('birchcrown', [Q.thin]), 'spray']], birch);
     this.built('birch_bare', 200, [[plant('birchwood'), 'birch'], [plant('birchcrown', [Q.bare]), 'spray']], birch);
-    this.built('snag', 60, [[wild('snag'), 'wild']], { w: 2.6, h: 6.8, max: 200 });
-    this.built('stump', 400, [[wild('stump'), 'wild']]);
+    this.built('snag', 60, [[wild('snag'), 'dead']], { w: 2.6, h: 6.8, max: 200 });
+    this.built('stump', 400, [[wild('stump'), 'dead']]);
     bush('bush_autumn', Q.bushRed, true); bush('bush_berries', Q.bushThin, true); bush('bush_bare', Q.bushBare, false);
     this.built('mushroom', 360, [[wild('shrooms'), 'wild']]);
     this.built('cattail', 160, [[plant('cattail'), 'reed']]);
@@ -592,7 +592,7 @@ export class Plants {
       }
       const st = t === Tile.Sand || t === Tile.Creek ? 2 : t === Tile.Rock ? 2 : t === Tile.Water ? 1 : 0;
       for (let i = 0; i < st; i++) { const h = hashXY(x, y, 970 + i); if ((h & 7) < 5) { const k = (0.6 + ((h >>> 4) & 15) / 11) * (this.more ? 0.62 : 1), v = ((h >>> 12) & 15) / 15; add(4, x + ((h >>> 8) & 255) / 255, y + ((h >>> 16) & 255) / 255, (h >>> 24) / 40, k, k * (0.75 + ((h >>> 3) & 7) / 14), 0.03 + 0.07 * snow, ...(this.more ? [0.15 + v * 0.13, 0.145 + v * 0.115, 0.135 + v * 0.085] as const : [1, 1, 1] as const)); } }
-      if (mossK > 0.15 && snow < 0.65) { const c = mossClump(w.tiles, w.w, w.h, w.seed, x, y, dampOf(at, x, y)); if (c) { add(1, c.x, c.y, c.x * 9, c.r * S * 1.4, mossK, 0.03, 1, 1, 1); if (this.more && snow < 0.6) add(this.more + 1, c.x, c.y, c.x * 9, c.r * S * 1.5, mossK, 0.03, 1, 1, 1); } }
+      if (mossK > 0.15 && snow < 0.35) { const c = mossClump(w.tiles, w.w, w.h, w.seed, x, y, dampOf(at, x, y)); if (c) { add(1, c.x, c.y, c.x * 9, c.r * S * 1.4, mossK, 0.03, 1, 1, 1); if (this.more && snow < 0.6) add(this.more + 1, c.x, c.y, c.x * 9, c.r * S * 1.5, mossK, 0.03, 1, 1, 1); } }
       if (snow > 0.5 && (t === Tile.Forest || t === Tile.Bog)) for (let i = 0; i < 2; i++) {
         const h = hashXY(x, y, 1030 + i), long = (h & 15) < 4;
         if ((h >>> 4 & 255) / 255 > (0.16 + 0.42 * shade) * (DETAIL.least > 1 ? 0.55 : 1) * (1 - this.worn(g.idx(x, y)) * 3)) continue;
@@ -606,7 +606,7 @@ export class Plants {
   /** What only the Blender plants have: lingonberry in the woods, fireweed in the open, and birch leaves lying about the birches. */
   private undergrowth(x: number, y: number, t: Tile, shade: number, lush: number, snow: number, add: Add) {
     const g = this.g, h = hashXY(x, y, 1010), a = (h & 255) / 255, gx = x + ((h >>> 8) & 255) / 255, gy = y + ((h >>> 16) & 255) / 255, turn = (h >>> 22) / 163, size = 0.75 + ((h >>> 4) & 31) / 50, bare = (1 - this.worn(g.idx(x, y))) * (DETAIL.least > 1 ? 0.6 : 1);
-    if (t === Tile.Forest && a < (0.5 - 0.28 * lush) * bare && snow < 0.75) { const v = 0.8 + ((h >>> 12) & 15) / 40; add(this.more + 2, gx, gy, turn, size, size * (1 - snow * 0.5), 0.02, v * 0.8, v * 0.68, v * 0.62); }
+    if (t === Tile.Forest && a < (0.5 - 0.28 * lush) * bare && snow < 0.5) { const v = 0.8 + ((h >>> 12) & 15) / 40; add(this.more + 2, gx, gy, turn, size, size * (1 - snow * 0.5), 0.02, v * 0.8, v * 0.68, v * 0.62); }
     if ((t === Tile.Meadow || t === Tile.Bog) && lush < 0.45 && a < 0.2 * bare) add(this.more + 3, gx, gy, turn, size, size * (1 - snow * 0.35), 0.02, 1, 1, 1);
     if (g.season < 2 || g.season > 16 || snow > 0.5 || t === Tile.Water || t === Tile.Deep) return;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) for (const o of g.objIndex.get(g.idx(x + dx, y + dy)) ?? []) {

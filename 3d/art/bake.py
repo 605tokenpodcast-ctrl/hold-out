@@ -292,7 +292,15 @@ def birch():
     # A grey-tan bruise round each scar.
     halo = np.clip(blur_wrap(np.dstack([dark * 255] * 3), 5) / 255 - dark[..., None], 0, 1)
     out *= 1 - halo * np.array((0.42, 0.5, 0.58), np.float32)
-    save('birch', arr(pic(out).resize((384, 768), Image.LANCZOS)), 78)
+    # The skin comes away in papery strips round the trunk: pink-tan where one has gone, a bright curled lip above and its shadow under it.
+    f = smooth_noise(W, H, 3, 20, rng) + 0.35 * smooth_noise(W, H, 9, 46, rng) + 0.10 * fine
+    gone = np.clip((f - 0.80) * 26, 0, 1); lip = np.clip(ndimage.gaussian_filter(gone, 2.0, mode='wrap') * 2, 0, 1) * (1 - gone); drop = gone * (1 - np.roll(gone, 5, 0))
+    streak = 1 + 0.06 * ndimage.gaussian_filter(rng.normal(size=(H, W)), (0.6, 7), mode='wrap') * 4
+    out = out * (1 - gone[..., None]) + (np.array((200, 172, 148), np.float32) * streak[..., None] * (0.72 + 0.28 * skin.mean(2, keepdims=True) / 204) * (1 - dark[..., None]) + pine * dark[..., None]) * gone[..., None]
+    out *= (1 + 0.10 * lip - 0.42 * drop)[..., None]
+    high = np.clip(0.62 + 0.05 * mid + 0.05 * fine + 0.16 * lip - 0.22 * gone - 0.34 * dark, 0.1, 1) * 255
+    small = lambda a: Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).resize((384, 768), Image.LANCZOS)
+    save('birch', np.dstack([arr(small(out)), arr(small(high))]), 74, alpha_quality=40)
 
 
 def timber():

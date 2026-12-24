@@ -78,7 +78,9 @@ def bracken(leaf):
     return c.meshes('fern', leaf, True)
 def tuft(name, i, leaf, high, wide, n, crop=1.0):
     r = np.random.default_rng(i); c = Leaf()
-    for k in range(n): a = k * np.pi / n + r.normal(0, 0.1); s = A([np.cos(a), 0, np.sin(a)]); o = A([np.cos(k * 2.4), 0, np.sin(k * 2.4)]) * 0.15; d = UP + A([-s[2], 0, s[0]]) * r.uniform(-0.25, 0.25); c.card(o - UP * 0.06, d, s, high * r.uniform(0.85, 1.1), cell(i), top=crop, wide=wide / high, bend=r.uniform(0.1, 0.4), nl=2, tone=1, foot=0.7)
+    for k in range(n):                                                           # uneven: one tall in the middle, the others lower, out from it and leaning away
+        a = k * np.pi / n + r.normal(0, 0.2); s = A([np.cos(a), 0, np.sin(a)]); q = 0 if k == 0 else r.uniform(0.12, 0.3); o = A([np.cos(k * 2.4), 0, np.sin(k * 2.4)]) * q; size = r.uniform(1.0, 1.15) if k == 0 else r.uniform(0.5, 0.9); d = UP + o * r.uniform(0.7, 1.5) + A([-s[2], 0, s[0]]) * r.uniform(-0.15, 0.15)
+        c.card(o - UP * 0.06, d, s, high * size, cell(i), top=crop, wide=wide / high * r.uniform(0.8, 1.05), bend=r.uniform(0.1, 0.5), nl=2, tone=1, foot=0.62)
     return c.meshes(name, leaf, True)
 def bush(leaf, red):
     r = np.random.default_rng(12); c = Leaf(); light = lambda p, u: unit(unit(A([p[0], 0.3 + 0.4 * p[1], p[2]])) * 0.7 + u * 0.3); spots = []
