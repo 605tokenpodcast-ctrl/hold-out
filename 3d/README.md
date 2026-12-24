@@ -29,7 +29,7 @@ speed on, and both hands follow whatever handle a pose holds out.
 
 The survivor, the spruce, the things about camp (`src/gear.ts`) and all the animals but the eagle and the raven are built in Blender by script (`art/blender/README.md`), packed by `art/models.mjs` and
 loaded by `models.ts`; the shapes sculpted or put together in code are what's drawn until they arrive, or if they don't. They hang on the same
-joints, so nothing about movement changes. A medic wears the survivor's body dyed, with the sculpted hard hat and crosses. Each has
+joints, so nothing about movement changes. A medic wears the survivor's body dyed, with a helmet and goggles of its own (`medic.bin`). Each has
 three amounts of detail in one list of triangles (`ranged` picks as it's drawn; shadows take the simplest), and the last draws
 with a colour at each corner instead of its picture. `DETAIL.least` follows the pace steps. The
 moose, the deer, the grouse and the jay come with the run; every other animal, and what's left of a kill (`kill.ts`), is sent for

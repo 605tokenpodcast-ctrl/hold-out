@@ -33,6 +33,7 @@ make these again. The deer's and the grouse's bodies must stay where `BUILD` in 
 
 The survivor in the game now is a later one, made on the desktop PC from the `.blend` that `man2.py` leaves: `survivor/` holds its scripts, run in the order of their numbers
 (`MESHES` = the folder with MakeHuman's files). It has MakeHuman's face, skin and expressions, clothes folded by a cloth simulation, and the same joints, parts and shapes as before.
+`8_medic.py` makes the medic's helmet, goggles and chin strap (`medic.bin`, `medic.webp`), packed by `../models.mjs <folder> medic`.
 `../face.py` takes its pictures and tables out of the file they give, then `../models.mjs <folder> survivor` packs it; `all.sh` alone would bring the old one back, and the tests would say so.
 If the clothes' picture changes, measure again how light each part is on it (`own` in `MADE`, `../../src/figure.ts`).
 

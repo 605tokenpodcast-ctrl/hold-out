@@ -2,12 +2,13 @@ import '../../src/style.css';
 import './style3d.css';
 import { loadBeasts } from './beasts';
 import { loadHands } from './bow';
+import { loadModel } from './models';
 import { loadPhotos } from './photos';
 import { useMusic } from './music';
 import { useRecordings } from './recordings';
 import { Ui3D } from './ui3d';
 
-void loadPhotos().then(loadBeasts).then(loadHands); // the animals after, then what you hunt them with: none shows itself in the first minutes
+void loadPhotos().then(loadBeasts).then(loadHands).then(() => loadModel('medic')); // the animals after, then what you hunt them with: none shows itself in the first minutes
 useRecordings();
 useMusic();
 const ui = new Ui3D(document.getElementById('app')!);

@@ -1,4 +1,4 @@
-// Makes src/art/survivor.bin, spruce.bin, flora.bin, wild.bin, camp.bin, bow.bin, rides.bin, tools.bin (at one detail) and the animals' (moose, bear, deer, wolf) from the models built in Blender (./blender/README.md), each part at three
+// Makes src/art/survivor.bin, spruce.bin, flora.bin, wild.bin, camp.bin, bow.bin, rides.bin, medic.bin, tools.bin (at one detail) and the animals' (moose, bear, deer, wolf) from the models built in Blender (./blender/README.md), each part at three
 // amounts of detail over the same corners. Needs the meshoptimizer package.
 //
 //   node art/models.mjs <folder with survivor.glb, moose.glb and so on, and what pictures.py puts there> [names...]        (names: only those)
@@ -32,9 +32,12 @@ const PLAN = {
   wild: [['snag', 0.4, 0.14], ['stump', 0.45, 0.2], ['stones', 0.5, 0.3], ['shrooms', 0.45, 0.2], ['moss', 0.5, 0.25]].map(([name, ...keep]) => ({ name, tone: 'wild', keep, parts: [name] })),
   bow: ['riser', 'limb_up', 'limb_low', 'arrow', 'fork', 'pouch', 'glove_left', 'glove_right'].map((name) => ({ name, turns: name.startsWith('limb'), parts: [name] })),
   rides: ['plane', 'plane_glass', 'floats', 'skis', 'heli', 'heli_glass', 'rotor', 'tailrotor', 'boat'].map((name) => ({ name, parts: [name] })),
+  medic: [{ name: 'headgear', tone: 'medic', keep: [0.5, 0.2], parts: ['helmet', 'goggles', 'chinstrap'] }],
   tools: ['axe', 'hatchet', 'knife', 'saw', 'lash'].map((name) => ({ name, parts: [name] })),
   spruce: [{ name: 'boughs', parts: ['boughs', 'boughs_shade', 'boughs_low'] }, { name: 'trunk', parts: ['trunk', 'twigs', 'trunk_shade'] }],
 };
+/** A bird's whole skull goes with its head, or the eyes and the beak, which do, leave the face when it looks round: from what height up it's all head, and how far back. */
+const SKULL = { owl: [0.4, 0.45, 9], grouse: [0.235, 0.262, 0], jay: [0.112, 0.13, -0.03], loon: [0.2, 0.262, 0] };
 const pad = (b) => Buffer.concat([b, Buffer.alloc((4 - b.length % 4) % 4)]), raw = (a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
 let seed = 5; const random = () => { seed = seed + 0x6d2b79f5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
@@ -80,7 +83,15 @@ for (const [file, groups] of Object.entries(PLAN)) {
       if (name === 'trousers') for (let i = 0; i < pos.length; i += 3) { const t = Math.min(1, Math.max(0, (pos[i + 1] - 0.68) / 0.12)), k = 0.012 * t * t * (3 - 2 * t); for (let c = 0; c < 3; c++) pos[i + c] -= nor[i + c] * k; }
       for (const v of pos) P.push(v); for (const v of nor) N.push(v); for (const v of uv) UV.push(v);
       if (A.COLOR_0 !== undefined) { const c = get(A.COLOR_0); for (let i = 0; i < count; i++) C.push(c[i * c.wide], c[i * c.wide + 1], c[i * c.wide + 2]); }
-      if (A.JOINTS_0 !== undefined) { for (const v of get(A.JOINTS_0)) J.push(v); for (const v of get(A.WEIGHTS_0)) W.push(v); }
+      if (A.JOINTS_0 !== undefined) {
+        const jo = get(A.JOINTS_0), we = get(A.WEIGHTS_0), S = ['body', 'coat'].includes(name) && SKULL[file], top = joints.indexOf('head');
+        if (S) for (let i = 0; i < count; i++) {
+          let t = pos[i * 3 + 2] < S[2] ? Math.min(1, Math.max(0, (pos[i * 3 + 1] - S[0]) / (S[1] - S[0]))) : 0; t *= t * (3 - 2 * t); if (!t) continue;
+          const by = new Map([[top, t]]); for (let k = i * 4; k < i * 4 + 4; k++) by.set(jo[k], (by.get(jo[k]) ?? 0) + we[k] * (1 - t));
+          const best = [...by].sort((a, b) => b[1] - a[1]).slice(0, 4), sum = best.reduce((a, q) => a + q[1], 0); for (let k = 0; k < 4; k++) { jo[i * 4 + k] = best[k]?.[0] ?? 0; we[i * 4 + k] = (best[k]?.[1] ?? 0) / sum; }
+        }
+        for (const v of jo) J.push(v); for (const v of we) W.push(v);
+      }
       let steps = [index];
       if (card) {
         // Locks in no order, so any first few of them cover it all, only thinner.
