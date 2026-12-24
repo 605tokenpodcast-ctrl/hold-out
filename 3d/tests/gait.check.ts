@@ -1,0 +1,38 @@
+/** How the animals go: a foot that's down stays where it was put, whatever the speed or the turn, and no joint jumps. */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
+import { Creature, loadBeasts, type Beast } from '../src/beasts';
+
+const KINDS: Beast[] = ['moose', 'deer', 'bear', 'wolf', 'fox', 'hare', 'otter'], LEGS = ['HL', 'HR', 'FL', 'FR'];
+type Inside = { bones: Record<string, THREE.Bone>; legs: { foot: { down: boolean; z: number }; p: [number, number][]; out0: number }[] };
+/** Runs one along a course; gives back the furthest a planted toe slid (as a share of its leg), and the most any joint turned in a frame. */
+function run(kind: Beast, secs: number, course: (t: number) => { v: number; turn?: number; down?: number }) {
+  const m = new Creature(kind), me = m as unknown as Inside, dt = 1 / 240, at = LEGS.map(() => new THREE.Vector3()), put: (THREE.Vector3 | null)[] = [null, null, null, null], was = new Map<string, THREE.Quaternion>();
+  let slid = 0, jump = 0, who = '', joint = '', yaw = 0, steps = 0; const leg = me.bones.FL0.getWorldPosition(new THREE.Vector3()).y || 1;
+  for (let i = 0; i < secs / dt; i++) {
+    const c = course(i * dt); yaw += (c.turn ?? 0) * dt; m.root.rotation.y = yaw; m.root.position.x -= Math.sin(yaw) * c.v * dt; m.root.position.z -= Math.cos(yaw) * c.v * dt; m.want.down = c.down ?? 0;
+    m.update(dt, c.v * dt); m.root.updateMatrixWorld(true);
+    LEGS.forEach((n, k) => {
+      // The tip of the toe: the end of the last bone.
+      const L = me.legs[k], b = me.bones[`${n}3`]; at[k].set(0, L.p[4][0] - L.p[3][0], L.p[4][1] - L.p[3][1]); b.localToWorld(at[k]);
+      if (!L.foot.down) { put[k] = null; steps++; } else if (!put[k]) put[k] = at[k].clone(); else { const d = Math.hypot(at[k].x - put[k]!.x, at[k].z - put[k]!.z) / leg; if (d > slid) { slid = d; who = `${n} at ${(i * dt).toFixed(2)} s`; } }
+    });
+    for (const [n, b] of Object.entries(me.bones)) if (/^[HF]|pelvis|spine|chest|neck|head/.test(n)) { const q = was.get(n); if (q) { const a = q.angleTo(b.quaternion); if (a > jump) { jump = a; joint = `${n} at ${(i * dt).toFixed(2)} s`; } q.copy(b.quaternion); } else was.set(n, b.quaternion.clone()); }
+  }
+  m.dispose(); return { slid, jump, who, joint, steps };
+}
+describe('how the animals go', () => {
+  // The same chances every time.
+  let r = 7; beforeAll(async () => { await loadBeasts(); vi.spyOn(Math, 'random').mockImplementation(() => (r = (r * 16807) % 2147483647) / 2147483647); }); afterAll(() => { vi.restoreAllMocks(); });
+  for (const kind of KINDS) it(`${kind}: planted feet stay put, going, turning, stopping and feeding`, () => {
+    const top = { moose: 4.2, deer: 9, bear: 5.2, wolf: 5.8, fox: 7.4, hare: 6.8, otter: 2.4 }[kind as 'moose'], ease = (a: number, b: number, t: number) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
+    for (const [what, secs, course] of [
+      ['walk', 5, () => ({ v: 0.9 })], ['top speed', 4, (t: number) => ({ v: top * ease(0, 1.5, t) })], ['turning on the move', 4, (t: number) => ({ v: 1.2, turn: Math.sin(t * 2) * 0.9 })],
+      ['turning where it stands', 5, (t: number) => ({ v: 0, turn: t < 3 ? 0.6 : 0 })], ['stopping', 5, (t: number) => ({ v: 1.5 * (1 - ease(1, 2, t)) })], ['feeding', 5, (t: number) => ({ v: 0, down: t < 3 ? 1 : 0 })],
+    ] as [string, number, (t: number) => { v: number; turn?: number; down?: number }][]) {
+      const r = run(kind, secs, course), hare = kind === 'hare'; if (process.env.SAY) { process.stderr.write(`\n@@ ${kind} ${what}: ${r.slid.toFixed(3)} ${r.who} | ${r.jump.toFixed(2)} ${r.joint} | ${r.steps}`); continue; }
+      // A hare's leap has its feet down for a twentieth of a second: a centimetre or two there is nothing.
+      expect(r.slid, `${kind} ${what}: ${r.who}`).toBeLessThan(hare ? 0.18 : 0.09); expect(r.jump, `${kind} ${what}: ${r.joint} jumps`).toBeLessThan(hare ? 1.2 : 0.85);
+    }
+  });
+});
