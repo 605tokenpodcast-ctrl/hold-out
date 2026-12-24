@@ -12,6 +12,7 @@ import { groundLookFor } from '../../src/game/art/ground';
 import { Build, S, U, clamp, dispose, patch, rand, trs, type Patch } from './kit';
 import type { Land } from './land';
 import type { Patch as Contact } from './contact';
+import { boughTips, type Hang } from './drips';
 import { REED_SNOW, SQUARE, fallenLeaves, floraMats, floraReady, plant, wild } from './flora';
 import { DETAIL, model, picture, ranged, relief, tiered } from './models';
 import { rock, rockMat, scan, scanMat, type Scan } from './scans';
@@ -435,6 +436,18 @@ export class Plants {
     }
     if (n) this.blazes.add(b.group());
   }
+
+  /** Somewhere on a spruce's lowest boughs that meltwater gathers (#207): the tips on the side toward `eye` (metres), where a drop falls in plain sight, `u` 0..1 to pick between them. */
+  dripFrom(sp: Spot, eye: { x: number; z: number }, u: number): Hang | null {
+    const k = this.kinds.get(`spruce${sp.tint > 0.5 ? 1 : 0}`), geo = k?.near[k.near.length - 1].geo;
+    if (sp.o.type !== 'spruce' || !geo || this.hidden.has(sp.o.id)) return null;
+    let tips = this.tips.get(geo);
+    if (!tips) this.tips.set(geo, tips = boughTips(geo.attributes.position));
+    const ex = eye.x - sp.x, ez = eye.z - sp.z, l = Math.hypot(ex, ez) || 1, m = this.m.fromArray(sp.m);
+    const seen = tips.map((t) => new THREE.Vector3(t.x, t.y, t.z).applyMatrix4(m)).filter((v) => ((v.x - sp.x) * ex + (v.z - sp.z) * ez) / l > 0.55 * Math.hypot(v.x - sp.x, v.z - sp.z));
+    return seen[Math.floor(u * seen.length)] ?? null;
+  }
+  private tips = new WeakMap<THREE.BufferGeometry, Hang[]>();
 
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();

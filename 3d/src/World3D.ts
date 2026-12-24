@@ -38,7 +38,7 @@ import type { World } from './host';
 import { S, U, clamp, cutMid, ease, mix } from './kit';
 import { freeTextures, makeTextures, type Textures } from './paint';
 import { Land } from './land';
-import { Plants, REACH, TURN, isTree } from './plants';
+import { Plants, REACH, TURN, isTree, type Spot } from './plants';
 import { BODY } from './figure';
 import { DETAIL, freeModels } from './models';
 import { Sky } from './sky';
@@ -50,6 +50,8 @@ import { handsOn } from '../../src/sim/hunting';
 import { footAt, running } from './gait';
 import { Person, strideRate, type PersonState } from './people';
 import { Marks, PUFF, Puffs } from './fx';
+import { Drips, dripGap, type Hang } from './drips';
+import { dripOutside } from './recordings';
 import { handWork } from './handwork';
 import { RideShow, craft, lookOver } from './rides';
 import { Room } from './room';
@@ -80,7 +82,7 @@ export default class World3D implements World {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(58, 1, 0.12, 1200);
   private tex!: Textures; land!: Land; plants!: Plants; sky!: Sky; camp!: Camp; animals!: Animals; tracks!: Tracks; private mess!: Mess; private contact!: Contact; private glow = new Glow();
-  private marks!: Marks; private puffs!: Puffs; private sparks!: Puffs;
+  private marks!: Marks; private puffs!: Puffs; private sparks!: Puffs; private drips!: Drips;
   private you!: Person;
   private rides!: RideShow; private high!: RideShow;
   private room: Room | null = null;
@@ -130,6 +132,7 @@ export default class World3D implements World {
     this.marks = new Marks(this.tex, (x, y) => this.floor(x, y));
     this.contact = new Contact((x, y) => this.floor(x, y), this.sky.fog);
     this.puffs = new Puffs(420, this.tex.puff, this.sky.fog); this.sparks = new Puffs(160, null, this.sky.fog);
+    this.drips = new Drips((x, z) => this.floor(x / S, z / S), (x, y, z) => this.dripped(x, y, z));
     this.animals = new Animals(g, {
       floor: (x, y) => this.floor(x, y), tree: (x, y) => this.treeOn(x, y),
       heard: (kind, x, y, level) => sound.call((SIGHT_CALL as Record<string, Parameters<typeof sound.call>[0]>)[kind] ?? (kind as Parameters<typeof sound.call>[0]), { x, y }, level),
@@ -146,7 +149,7 @@ export default class World3D implements World {
     this.mark.visible = false; this.mark.renderOrder = 30;
     this.ring = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0.6 }));
     this.ring.visible = false;
-    this.scene.add(this.land.group, this.plants.group, this.sky.group, this.camp.group, this.camp.beasts, this.mess.group, this.animals.group, this.marks.group, this.contact.group, this.you.root, this.rides.group, this.high.group, this.puffs.points, this.sparks.points, this.lamp, this.lamp.target, this.mark, this.ring);
+    this.scene.add(this.land.group, this.plants.group, this.sky.group, this.camp.group, this.camp.beasts, this.mess.group, this.animals.group, this.marks.group, this.contact.group, this.you.root, this.rides.group, this.high.group, this.puffs.points, this.sparks.points, this.drips.points, this.lamp, this.lamp.target, this.mark, this.ring);
 
     // You start looking the way you'd look: over the open water, if there's any near.
     let best = 0;
@@ -181,7 +184,7 @@ export default class World3D implements World {
     const dpr = this.renderer.getPixelRatio();
     const px = h * dpr / (2 * Math.tan(this.camera.fov * Math.PI / 360));
     this.sky?.setSize(h, dpr, px);
-    if (this.puffs) this.puffs.px.value = this.sparks.px.value = px;
+    if (this.puffs) this.puffs.px.value = this.sparks.px.value = this.drips.u.px.value = px;
     this.room?.setPx(px);
     this.pxH = px;
     BODY.simple = pace.level > 3; DETAIL.least = this.fast() || pace.level > 3 ? 2 : pace.level > 1 ? 1 : 0; U.shine.value = pace.level < 4 && !this.fast() ? 1 : 0; if (this.camp) this.camp.steam = this.fast() || pace.level > 3 ? 0.5 : 1;
@@ -230,7 +233,7 @@ export default class World3D implements World {
     this.visitDrone?.stop(); this.decoy?.drone?.stop(); this.stalk?.dispose(); this.stalk = null; this.unhunt?.();
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
     this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.rides.stop(); this.high.stop();
-    this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose();
+    this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.drips.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose();
     for (const o of [this.mark, this.ring]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
     freeTextures(this.tex); freeModels();
   }
@@ -872,6 +875,28 @@ export default class World3D implements World {
     const step = turnBy(this.turnedBy, want) * Math.min(1, dt * (show ? 2.4 : 9)), most = dt * (show ? 1.9 : 12);
     return this.turnedBy += clamp(step, -most, most);
   }
+  /** #207: somewhere near you that's dripping in a thaw: a shelter's roof if you're by one, or a spruce's low boughs, mostly in front of the camera. */
+  private wet = (): Hang | null => {
+    const lip = this.camp.lips.find((l) => Math.hypot(l.x - this.me.x, l.z - this.me.z) < 9);
+    if (lip && Math.random() < 0.55) return lip.at[Math.floor(Math.random() * lip.at.length)];
+    const g = this.g, ahead = this.camera.getWorldDirection(new THREE.Vector3()), from = this.camera.position, front: Spot[] = [], rest: Spot[] = [];
+    for (let y = g.ty - 5; y <= g.ty + 5; y++) for (let x = g.tx - 5; x <= g.tx + 5; x++) {
+      if (!g.inBounds(x, y) || !this.treeOn(x, y)) continue;
+      for (const o of g.objIndex.get(g.idx(x, y)) ?? []) {
+        if (o.type !== 'spruce' || g.amountOf(o) <= 0) continue;
+        const sp = this.plants.spots.get(o.id)!, dx = sp.x - from.x, dz = sp.z - from.z, d = Math.hypot(dx, dz);
+        (d > 3 && dx * ahead.x + dz * ahead.z > d * 0.75 ? front : rest).push(sp);
+      }
+    }
+    const of = front.length && (Math.random() < 0.7 || !rest.length) ? front : rest;
+    return of.length ? this.plants.dripFrom(of[Math.floor(Math.random() * of.length)], from, Math.random()) : null;
+  };
+  /** A drop has come down: a speck of spray, and a tick you hear if you're near. */
+  private dripped(x: number, y: number, z: number) {
+    const c = mix(0.95, 0.25, this.sky.dark);
+    for (let i = 0; i < 3; i++) this.puffs.add(x, y + 0.03, z, (Math.random() - 0.5) * 0.7, 0.5 + Math.random() * 0.4, (Math.random() - 0.5) * 0.7, 0.28, 0.02, 0.045, 0.6, [c, c, c], 5);
+    dripOutside({ x: x / S, y: z / S });
+  }
   /** You: where you stand, how you hold yourself, your breath. */
   private breathIn = 1;
   private figure(dt: number) {
@@ -942,6 +967,7 @@ export default class World3D implements World {
     this.tracks.update(dt); this.mess.update();
     this.contact.stand(`${this.plants.picked}|${this.camp.built}|${g.lakeFrozen()}`, () => this.still()); this.contact.move(this.moving());
     this.puffs.update(dt, wind * 3.4 + 0.15); this.sparks.update(dt, wind * 2.5);
+    this.drips.u.light.value = mix(1, 0.22, dark); this.drips.update(dt, s.exit || this.ui.paused() ? null : dripGap(g.air, snowCover(g.season)), this.wet);
     this.lights(dark);
     this.shelterRing();
     if (this.mark.visible) this.mark.scale.setScalar(1 + 0.08 * Math.sin(this.now / 160));
@@ -952,7 +978,7 @@ export default class World3D implements World {
     if (this.lit && this.frames % (this.sky.sun.intensity < 0.3 ? 8 : pace.step.shadows === 2 ? 1 : 2) === 0) r.shadowMap.needsUpdate = true;
     // The far shore in the water, while the lake is near enough to show it.
     const shore = this.land.relief.toLake[g.idx(g.tx, g.ty)], ice = this.land.wu.uIce.value > 1.5;
-    this.mirror.draw(r, this.scene, C, pace.step.mirror && !this.fast() && !ice ? 1 - ease(12, 18, shore) : 0, [this.sky.falling, this.marks.group, this.contact.group, this.puffs.points, this.sparks.points, this.mark, this.ring]);
+    this.mirror.draw(r, this.scene, C, pace.step.mirror && !this.fast() && !ice ? 1 - ease(12, 18, shore) : 0, [this.sky.falling, this.marks.group, this.contact.group, this.puffs.points, this.sparks.points, this.drips.points, this.mark, this.ring]);
     if (!this.ready) { // everything's shaders now, not at first sight of it: with the lamps lit and without
       this.ready = true;
       this.makeShaders();

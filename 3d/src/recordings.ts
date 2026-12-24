@@ -101,6 +101,19 @@ const SNOW: Partial<Record<Surface, { gain: number; rate: number; top: number }>
 };
 const STEPS = Array.from({ length: 10 }, (_, i) => `snow${i + 1}`);
 
+/** The loudest a drop outside gets, right beside you: well under half of the drip through a roof (sound.ts dripIn). */
+export const DRIP = 0.035;
+/** #207: a drop of meltwater coming down outside, at `at` in tiles: a small light tick, higher and shorter than the drip through a roof. */
+export function dripOutside(at: At) {
+  const s = sound as unknown as Inside, ctx = s.ctx;
+  if (!ctx || !s.enabled || ctx.state !== 'running' || !s.claim(150)) return;
+  const out = s.place(at, 3), t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(), f = 1300 + Math.random() * 800;
+  s.mark('drip-out');
+  o.type = 'sine'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 1.5, t + 0.03);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(DRIP * (0.5 + Math.random() * 0.5), t + 0.004); g.gain.exponentialRampToValueAtTime(0.0003, t + 0.08);
+  o.connect(g).connect(out); o.start(t); o.stop(t + 0.1);
+}
+
 let done = false;
 /** Hand the shared sound its recordings. Called once, before the first tap wakes the sound. */
 export function useRecordings() {

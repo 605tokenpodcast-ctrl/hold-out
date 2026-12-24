@@ -50,6 +50,18 @@ const BODY: Record<string, { half: number; near: number; far: number }> = {
   quinzhee: { half: 1.9, near: 0.7, far: 4.3 }, cabin: { half: 2.3, near: 0.8, far: 5.0 },
 };
 
+/** The lower edge of a finished shelter's roof, as points along it that water drips from, in the shelter's own metres (see `shelter`). */
+export function lipOf(type: string): V[] {
+  const { half: w, near, far } = BODY[type] ?? BODY.aframe, z = -near, along = (n: number, at: (t: number) => V) => Array.from({ length: n }, (_, i) => at(i / (n - 1)));
+  switch (type) {
+    case 'leanto': return along(9, (t) => [w * (t * 2 - 1), 1.7, z - 0.07]); // the hem over its open side
+    case 'debris': return along(6, (t) => [0.45 * (t * 2 - 1), 1.24, z - 0.05]);
+    case 'quinzhee': return along(5, (t) => [0.3 * (t * 2 - 1), 0.82, z + 0.55]); // over the crawl-way in
+    case 'cabin': return [-1, 1].flatMap((s) => along(12, (t): V => [s * (w + 0.48), 1.98, z + 0.42 - t * (far - near + 0.84)])); // the ends of its roof poles
+    default: return [-1, 1].flatMap((s) => along(5, (t): V => { const k = (1 + t * 4) / 8; return [s * w * k, 2.35 * (1 - k) - 0.03, z + 0.17]; })); // the poles down each side of its mouth
+  }
+}
+
 export class CampMats {
   readonly bark: Grain; readonly wood: Grain; readonly bough; readonly plain; readonly cloth; readonly tarp; readonly hide; readonly duff; readonly earth; readonly snow; readonly cut; readonly void; readonly ember; readonly char: Grain; readonly window; readonly rock; readonly scan; readonly indoors; readonly all: THREE.Material[];
   private made: ReturnType<typeof gearMats> | null = null;
@@ -134,6 +146,8 @@ export class Camp {
   readonly beasts = new THREE.Group();
   /** Chimneys and smoke holes with a fire under them. */
   private vents: THREE.Vector3[] = [];
+  /** Where meltwater drips off each finished shelter's roof (#207). */
+  lips: { x: number; z: number; at: THREE.Vector3[] }[] = [];
 
   constructor(private g: Game, private land: Land, private plants: Plants, tex: Textures) { this.mats = new CampMats(tex); void loadGear(); }
 
@@ -188,7 +202,7 @@ export class Camp {
     const g = this.g, s = g.s, cover = snowCover(g.season), M = this.mats;
     for (const f of this.fires) for (const x of f.flames) x.dispose();
     for (const c of [...this.group.children]) dispose(c);
-    this.fires = []; this.pot = null; this.targets = []; this.solids = []; this.vents = [];
+    this.fires = []; this.pot = null; this.targets = []; this.solids = []; this.vents = []; this.lips = [];
     const hidden = new Set<number>(), clear: Solid[] = [];
     const put = (b: Build, x: number, y: number, z: number, rot = 0, scale = 1) => { const o = b.group(); o.position.set(x, y, z); o.rotation.y = rot; o.scale.setScalar(scale); this.group.add(o); return o; };
     for (const st of s.structures) {
@@ -204,7 +218,8 @@ export class Camp {
         // Local x runs across the body and -z back along it.
         shelter(b, M, st.type, stage, look, lit, st.id, (lx, lz) => this.land.relief.at((cx - dx * lz - dy * lx) / S, (cz - dy * lz + dx * lx) / S) - ground);
         if (st.type === 'quinzhee' && st.built && st.vented) b.ball(M.cut, [0.3, 1.86, -2.4], [0.09, 0.03, 0.09], DARK, [0, 0, 0], 8);
-        put(b, cx, ground, cz, facing(dx, dy));
+        const o = put(b, cx, ground, cz, facing(dx, dy)); o.updateMatrixWorld();
+        if (st.built) this.lips.push({ x: bx, z: bz, at: lipOf(st.type).map((p) => o.localToWorld(new THREE.Vector3(...p))) });
         for (let d = body.near + body.half * 0.7; d <= body.far - body.half * 0.4; d += body.half * 0.8) if (st.type !== 'leanto' || d > 1.2) this.solids.push({ x: cx + dx * d, z: cz + dy * d, r: body.half * 0.92 });
         for (let d = 0.1; d <= body.far - body.half * 0.5; d += 0.8) clear.push({ x: cx + dx * d, z: cz + dy * d, r: d < body.near ? 0.8 : body.half + 0.1 });
         target(body.half * 0.95, st.type === 'cabin' ? 2.9 : st.type === 'debris' ? 1.3 : 2, bx, bz);

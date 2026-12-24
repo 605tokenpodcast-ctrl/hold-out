@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 // Sound asks the page a few things as it is made; there is no page here.
 const page = globalThis as unknown as Record<string, unknown>;
 page.window ??= { innerWidth: 800, innerHeight: 600, addEventListener() {} };
 page.document ??= { addEventListener() {} };
 page.matchMedia ??= () => ({ matches: false });
-const { AMB, CALLS, FIELDS, METHODS, unpack } = await import('../src/recordings');
+const { AMB, CALLS, DRIP, FIELDS, METHODS, dripOutside, unpack } = await import('../src/recordings');
 const { sound } = await import('../../src/ui/sound');
 
 const file = (p: string) => readFileSync(new URL(p, import.meta.url));
@@ -37,5 +37,14 @@ describe('the recorded sounds', () => {
     for (const m of METHODS) expect(typeof s[m], m).toBe('function');
     for (const f of FIELDS) expect(f in s, f).toBe(true);
     for (const n of ['fx', 'amb', 'gust', 'fireOut', 'fxWorld', 'windFilter', 'windGain', 'rainGain', 'roarGain']) expect(src).toMatch(new RegExp(`this\\.${n} = `));
+  });
+  it('#207: ticks for a drop outside more softly than the drip through a roof, and only with the sound on', () => {
+    const peaks: number[] = [], node = () => ({ connect: (n: unknown) => n, start() {}, stop() {}, type: '', frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, gain: { setValueAtTime() {}, linearRampToValueAtTime: (v: number) => peaks.push(v), exponentialRampToValueAtTime() {} } });
+    vi.stubGlobal('window', { setTimeout() {} });
+    const s = sound as unknown as Record<string, unknown>, was = { ctx: s.ctx, enabled: s.enabled, place: s.place };
+    Object.assign(s, { ctx: { state: 'running', currentTime: 0, createOscillator: node, createGain: node }, enabled: true, place: () => node() });
+    dripOutside({ x: 0, y: 0 }); expect(peaks).toHaveLength(1); expect(peaks[0]).toBeLessThanOrEqual(DRIP); expect(DRIP).toBeLessThan(0.09 / 2);
+    s.enabled = false; dripOutside({ x: 0, y: 0 }); expect(peaks).toHaveLength(1);
+    Object.assign(s, was); vi.unstubAllGlobals();
   });
 });
