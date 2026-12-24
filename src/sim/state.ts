@@ -316,6 +316,8 @@ export interface Action {
   activity: number;
   disabled?: string;
   run: () => void;
+  /** The job itself, as it was when this list was made. Only Game.perform() calls it, on a list made that moment. */
+  go?: () => void;
   /** Looks only (#66): the tool in hand and the object worked on. Never part of a replay. */
   tool?: string;
   target?: { x: number; y: number };

@@ -1016,23 +1016,31 @@ export class Game {
     return this.maxMinute === null ? Infinity : Math.max(0, this.maxMinute - this.s.minute);
   }
 
-  /** Wraps an action so time passes before its effect. */
-  /** Is this action (by id and label) on offer here right now and not disabled? What replay() checks for an 'a' input. */
-  onOffer(id: string, label: string): boolean {
+  /** The job by this id and label as it stands here right now, if it's on offer. The way a replay finds an 'a' or 'h' input. */
+  private offered(id: string, label: string): Action | undefined {
     const a = [...this.actionsHere(), ...this.craftOptions()].find((o) => o.id === id && o.label === label);
-    return !!a && !a.disabled;
+    return a && !a.disabled ? a : undefined;
+  }
+  /**
+   * Does that job; false if it isn't on offer. The clock runs under an open menu, so an action picked from one can be
+   * out of date: gone (the coals died), or slower than it says (dark has fallen, spirits have sunk). The log only has
+   * the id and the label, and a replay does the job as it is at that minute, so that's the one to do here too, or an
+   * honest run fails the replay check.
+   */
+  perform(id: string, label: string): boolean {
+    const a = this.offered(id, label);
+    if (a) (a.go ?? a.run)();
+    return !!a;
   }
 
+  /** Wraps an action so time passes before its effect. */
   act(id: string, label: string, base: number, activity: number, effect: () => void, disabled?: string): Action {
     const minutes = this.dur(base);
     if (!disabled && minutes > this.timeLeft()) disabled = 'Not enough time left in the challenge';
     return {
       id, label, minutes, activity, disabled,
-      run: () => {
-        if (disabled || this.atLimit()) return;
-        // A list of actions can go stale (the coals died while the menu was open): only what is still on
-        // offer here runs, found the way a replay finds it, or the replay check would call the run bad.
-        if (this.depth === 0 && !this.onOffer(id, label)) return;
+      run: () => { if (!disabled && !this.atLimit()) this.perform(id, label); },
+      go: () => {
         this.outside(['a', id, label, this.s.x, this.s.y], () => {
           const done = this.advance(minutes, activity);
           if (this.s.exit) return;
@@ -1351,8 +1359,8 @@ export class Game {
       disabled: !this.shelterHere() ? 'Step into your shelter first' : left < 1 ? 'Not enough time left in the challenge'
         : this.s.survivor.core < B.WAIT_COLD ? 'Too cold to sit still: warm up first'
         : this.s.survivor.hydration < B.WAIT_THIRST ? 'Drink something first' : undefined,
-      run: () => {
-        if (!this.shelterHere() || this.atLimit()) return;
+      run: () => { this.perform('wait', label); },
+      go: () => {
         this.outside(['a', 'wait', label, this.s.x, this.s.y], () => {
           const v = this.s.survivor;
           let done = 0, why = '';
@@ -1400,9 +1408,10 @@ export class Game {
 
   /** Hands-on hunting (the 3D game): sets out on the hunt this action offers. If an animal shows, `s.quarry` is set and the shot is yours. */
   stalk(a: Action): void {
-    if (a.disabled || !HUNTING.handsOn(a.id) || !this.onOffer(a.id, a.label)) return;
+    const now = a.disabled || !HUNTING.handsOn(a.id) ? undefined : this.offered(a.id, a.label); // as it is now, not when the menu opened (perform)
+    if (!now) return;
     const odds = this.huntOdds(HUNTING.weaponOf(a.id)); // as on the label (#45)
-    this.outside(['h', a.id, a.label, this.s.x, this.s.y], () => HUNTING.stalk(this, a, odds));
+    this.outside(['h', a.id, a.label, this.s.x, this.s.y], () => HUNTING.stalk(this, now, odds));
   }
   /** Looses at the animal in front of you, or (null) lets it go. Says what came of it. */
   loose(shot: HUNTING.Shot | null): HUNTING.Outcome | undefined {
