@@ -98,6 +98,12 @@ const GROUND = { value: new THREE.DataTexture(new Float32Array(1), 1, 1, THREE.R
 export function onGround(R: { grid: Float32Array; n: number }) {
   GROUND.value.dispose(); GROUND.value = new THREE.DataTexture(R.grid as Float32Array<ArrayBuffer>, R.n, R.grid.length / R.n, THREE.RedFormat, THREE.FloatType); GROUND.value.needsUpdate = true;
 }
+/** Granite from close to: crystals a few millimetres across, some pale, some black. How much lighter or darker they make it `far` metres off; `p` is metres along its face. */
+export const CRYSTALS = `float crystals(vec2 p, float far) {
+    if (far > 7.0) return 1.0;
+    p = fract(p / 3.0) * 3.0; float a = vnoise(p * 110.0) - 0.5; // kept small, or the noise turns to stripes
+    return 1.0 + (1.0 - smoothstep(2.5, 7.0, far)) * (0.30 * a + 0.20 * (vnoise(p * 253.0) - 0.5) - 0.35 * smoothstep(0.76, 0.95, vnoise(p * 173.0 + 7.0) + 0.3 * a));
+  }`;
 /**
  * Stone. A stone's own light and dark, its lie of the land and where moss sits on it are from its scan (rocks.webp: what's in it is told in ../art/blender/rocks.py); its colour and
  * its crust of lichen are laid on from the side it faces, by where it stands, so no two are alike. Where it comes out of the ground, needles, earth and moss
@@ -117,7 +123,7 @@ export function rockMat(tex: Textures, key: string, moss: boolean, small?: [numb
           // The same two triangles to a square of the grid that the ground is drawn with.
           vec3 at = (modelMatrix * wpp).xyz; ivec2 q = ivec2(floor(at.xz)); vec2 b = at.xz - vec2(q); bool far = b.x + b.y > 1.0; if (far) b = 1.0 - b.yx;
           float g = texelFetch(uGround, far ? q + 1 : q, 0).r; vFoot = at.y - g - (texelFetch(uGround, q + ivec2(1, 0), 0).r - g) * b.x - (texelFetch(uGround, q + ivec2(0, 1), 0).r - g) * b.y;`,
-    pars: `uniform sampler2D uStone, uForm; varying vec3 vLean; varying vec2 vAt; varying float vFoot; vec3 gUp; ${moss ? 'uniform sampler2D uMoss, uLitter;' : ''}`,
+    pars: `uniform sampler2D uStone, uForm; varying vec3 vLean; varying vec2 vAt; varying float vFoot; vec3 gUp; ${moss ? 'uniform sampler2D uMoss, uLitter;' : ''} ${CRYSTALS}`,
     color: `{
         vec3 f = texture2D(uForm, vAt).rgb, up = normalize(vWN), an = abs(up), t = vec3(0.0); vec2 p = vWP.xz; float tone = dot(f, vec3(0.299, 0.587, 0.114));
         gUp = up + normalize(vLean) * (f.b - tone) * 4.316 + normalize(cross(vLean, up)) * (f.r - tone) * 5.454;
@@ -128,8 +134,8 @@ export function rockMat(tex: Textures, key: string, moss: boolean, small?: [numb
           vec2 px = vec2(dot(dFdx(vWP), U), dot(dFdx(vWP), V)) * ${fine}, py = vec2(dot(dFdy(vWP), U), dot(dFdy(vWP), V)) * ${fine};
           p = vec2(dot(vWP, U), dot(vWP, V)) * ${fine} + turn * 0.37; t = textureGrad(uStone, p, px, py).rgb;
           // Close by, that crust has its own ups and downs.
-          float near = 1.0 - smoothstep(5.0, 11.0, distance(vWP, uEye));
-          if (near > 0.0) { vec2 s = (vec2(textureGrad(uStone, p + vec2(0.0016, 0.0), px, py).g, textureGrad(uStone, p + vec2(0.0, 0.0016), px, py).g) - t.g) * 1.7 * near; gUp -= U * s.x + V * s.y; }
+          float dist = distance(vWP, uEye), near = 1.0 - smoothstep(5.0, 11.0, dist);
+          if (near > 0.0) { vec2 s = (vec2(textureGrad(uStone, p + vec2(0.0016, 0.0), px, py).g, textureGrad(uStone, p + vec2(0.0, 0.0016), px, py).g) - t.g) * 1.7 * near; gUp -= U * s.x + V * s.y; t *= crystals(p / ${fine}, dist); }
         } else t = texture2D(uStone, an.y > 0.6 ? vWP.xz * ${fine} : an.x > an.z ? vWP.zy * ${fine} + 0.37 : vWP.xy * ${fine} + 0.71).rgb; // slow devices look it up from one of three sides
         ${small && !moss ? 't = mix(vec3(0.46), t, 0.4); gUp = mix(gUp, up, 0.4); // the waves have washed these smooth' : ''}
         gUp = normalize(gUp);

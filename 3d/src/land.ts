@@ -9,6 +9,7 @@ import { Noise } from '../../src/game/art/noise';
 import { SWELL } from './art/bedrock';
 import { CUT, S, U, patch, clamp, ease, mix, rand } from './kit';
 import type { Textures } from './paint';
+import { CRYSTALS } from './scans';
 
 const CHUNK = 16;
 /** The ground is drawn after what stands on it, so what's hidden costs nothing. */
@@ -220,7 +221,7 @@ export class Land {
       vpars: 'attribute vec4 cover; varying vec4 vCover; uniform vec3 uEye; uniform float uCut;', vmain: `vCover = cover;
           // Snow heaped on a boulder (rocks.ts) sinks away where the camera looks through that.
           if (uCut > 0.5 && dot(cover, vec4(1.0)) > 1.5) { vec3 at = wpp.xyz, ab = uMe - uEye; float t = clamp(dot(at - uEye, ab) / dot(ab, ab), 0.0, 1.0); wpp.y -= 2.0 * max(1.0 - smoothstep(${CUT.wood.eye[0].toFixed(2)}, ${CUT.wood.eye[1].toFixed(2)}, distance(at, uEye)), t < 0.985 ? 1.0 - smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(at, uEye + ab * t)) : 0.0); transformed = wpp.xyz; }`,
-      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform vec2 uSize; uniform float uBlow; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; vec2 gDrift = vec2(0.0); vec2 gSunk = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW}
+      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform vec2 uSize; uniform float uBlow; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; vec2 gDrift = vec2(0.0); vec2 gSunk = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS}
         vec4 cov(sampler2D t, vec2 p, float w) { return w > 0.01 ? texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
       color: `{
         float dist = distance(vWP, uEye), far = smoothstep(25.0, 80.0, dist);
@@ -247,8 +248,11 @@ export class Land {
             // Too steep to be painted from above, it's painted from the side it faces.
             vec2 at = n.y > 0.72 ? turned * 0.641 : (abs(n.x) > abs(n.z) ? vWP.zy : vWP.xy) * 0.333; c.rgb = texture2D(uStone, at).rgb; float grit = c.g;
             c = vec4(c.rgb * max(tone, 0.38) * 1.42, 0.3 + 0.3 * grit);
-            // Its grain and the lichen's crust stand up from it, close by.
-            if (uSheen > 0.5 && dist < 12.0 && n.y > 0.72) sl = (vec2(texture2D(uStone, at + vec2(0.0016, 0.0)).g, texture2D(uStone, at + vec2(0.0, 0.0016)).g) - grit) * 0.9 * (1.0 - smoothstep(5.0, 12.0, dist));
+            // Its grain and the lichen's crust stand up from it, close by, and at your feet it shows what it's made of.
+            if (uSheen > 0.5 && dist < 12.0 && n.y > 0.72) {
+              sl = (vec2(texture2D(uStone, at + vec2(0.0016, 0.0)).g, texture2D(uStone, at + vec2(0.0, 0.0016)).g) - grit) * 0.9 * (1.0 - smoothstep(5.0, 12.0, dist));
+              c.rgb *= crystals(vWP.xz, dist);
+            }
           }
           if (grow > 0.02) {
             // Moss in some hollows, needles and heath in others.
