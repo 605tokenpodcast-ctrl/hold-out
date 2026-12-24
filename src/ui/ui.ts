@@ -6,7 +6,7 @@ import { dayOf, hourOf, phaseOf, iceState, darkness } from '../sim/climate';
 import { stampVersion } from '../sim/replay';
 import { WEIGHT_PULL, WEIGHT_FLAG, VITC_WARN, LEAN_WARN } from '../sim/balance';
 import { WorldScene } from '../game/WorldScene';
-import { objectName, mayAct, TAP_MS, TAP_SLOP, PLACE_LODGE, type TapKind } from '../game/tap';
+import { objectName, mayAct, TAP_MS, TAP_SLOP, PLACE_LODGE, type TapKind, idleNote, inReach } from '../game/tap';
 import { view, setSharp } from '../game/textures';
 import { dragToWorld } from '../game/view';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge } from './save';
@@ -92,6 +92,9 @@ let onInstallable: (() => void) | null = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e as Event & { prompt(): Promise<void> }; onInstallable?.(); });
 window.addEventListener('appinstalled', () => { installPrompt = null; onInstallable?.(); });
 
+/** How long a menu has to have been up before a press on it counts (ms): less than anyone takes to read it. */
+const MENU_SETTLE = 300;
+
 export class Ui {
   root: HTMLElement;
   game: Game | null = null;
@@ -126,6 +129,7 @@ export class Ui {
   constructor(root: HTMLElement) {
     this.root = root;
     window.addEventListener('keydown', (e) => this.onKey(e));
+    this.guardMenus();
     window.addEventListener('beforeunload', () => this.save());
     // A replay check finished: redraw whichever board is showing.
     window.addEventListener(VERIFIED_EVENT, () => {
@@ -540,7 +544,7 @@ export class Ui {
     this.root.appendChild(hud);
     this.cues = new CueOverlay($('#cond', hud) as HTMLCanvasElement, $('#blink', hud));
     this.flavour = null;
-    hud.querySelectorAll<HTMLButtonElement>('.ab').forEach((b) => b.addEventListener('click', () => { this.press(b.dataset.k!); b.blur(); }));
+    hud.querySelectorAll<HTMLButtonElement>('.ab').forEach((b) => b.addEventListener('click', () => { if (b.dataset.k !== 'q' || !this.treeAgain()) this.press(b.dataset.k!); b.blur(); }));
     if (tour) $('#tourback', hud).addEventListener('click', () => this.endTour());
     $('#sndbadge', hud).addEventListener('click', (e) => { sound.unlock(); (e.currentTarget as HTMLElement).blur(); });
     $('.top-left', hud).addEventListener('click', () => $('.top-left', hud).classList.toggle('open'));
@@ -831,6 +835,23 @@ export class Ui {
 
   // ---------- Panels ----------
 
+  /**
+   * A menu row counts only when the press began on the menu, a moment after it came up. On a phone the tap that
+   * opens a menu also sends a click to whatever is under the finger once it's there, so one tap on a tree both
+   * opened its menu and felled it; and a menu that opens as you arrive could catch a tap meant for the forest.
+   * Keyboard and scripted clicks (detail 0) have no press and always count.
+   */
+  private shownAt = -1e9;
+  private pressAt = -1e9;
+  private guardMenus() {
+    const inMenu = (e: Event) => !!(e.target as Element | null)?.closest?.('#panel');
+    window.addEventListener('pointerdown', (e) => { this.pressAt = inMenu(e) ? e.timeStamp : -1e9; }, { capture: true, passive: true });
+    window.addEventListener('click', (e) => {
+      if (e.detail === 0 || !inMenu(e) || this.pressAt >= this.shownAt + MENU_SETTLE) return;
+      e.stopPropagation(); e.preventDefault();
+    }, { capture: true });
+  }
+
   private onKey(e: KeyboardEvent) {
     if (!this.game || !document.getElementById('panel')) return;
     if ((e.target as HTMLElement).tagName === 'INPUT') return;
@@ -885,6 +906,16 @@ export class Ui {
     });
   }
 
+  /** The Again button sits by the walking thumb, so for a tree it opens that tree's menu instead of felling it. True if it did. */
+  private treeAgain(): boolean {
+    if (this.panel || !this.game || this.game.s.exit || this.scene?.isBusy()) return false;
+    const a = this.repeatable();
+    if (!a || a.obj === undefined || !(a.id === 'fell' || a.id === 'snag')) return false;
+    this.scene?.cancelGoal();
+    this.openFor({ kind: 'obj', id: a.obj });
+    return true;
+  }
+
   /** The last chore, if it can be done again right here. */
   private repeatable(): Action | null {
     const g = this.game;
@@ -929,6 +960,7 @@ export class Ui {
     // A different panel starts at the top (it used to open at the last one's scroll); a refresh of
     // the same panel after a job keeps your place. Set below, once the panel is showing.
     const fresh = this.panel !== p;
+    if (fresh || p === 'actions') this.shownAt = performance.now();
     this.panel = p;
     panel.classList.remove('hidden');
     panel.className = `panel panel-${p}`;
@@ -942,14 +974,16 @@ export class Ui {
       // Your shelter: going in and sleeping are on its menu too (they aren't jobs, so they sit apart).
       const home = f?.kind === 'st' ? g.s.structures.find((x) => x.id === f.id && x.built && SHELTER_TYPES.includes(x.type)) : undefined;
       const homeHere = !!home && g.structuresNear().some((x) => x.id === home.id);
-      if (f && (mine.length || homeHere)) list = mine; else this.focus = null;
+      // Nothing to do on it just now: say so, rather than list the jobs of whatever stands beside it.
+      const idle = !!f && !mine.length && !homeHere && inReach(g, f.kind, f.id);
+      if (f && (mine.length || homeHere || idle)) list = mine; else this.focus = null;
       const homeHtml = homeHere && this.focus ? `${this.scene?.canEnter(home!.id) ? '<button class="mi" data-ui="in"><span class="k"></span><span class="l">Go inside</span><span class="m"></span></button>' : ''}<button class="mi" data-ui="sleep"><span class="k"></span><span class="l">Sleep or nap here</span><span class="m"></span></button>` : '';
       this.menuActions = list;
       const title = p === 'actions' ? (this.focus ? esc(this.focusName()) : 'What do you do?') : 'Build and craft here';
       const pace = g.craftPace();
       const where = pace < 1 ? '<p class="small good">In your shelter: crafting goes 20% quicker.</p>' : pace > 1 ? '<p class="small warnc">Wet, cold hands: crafting is slower out here. It\'s quicker in your shelter.</p>' : '';
       const indoors = this.scene?.inside ? '<p class="small">You\'re inside: outdoor jobs wait until you go out (G).</p>' : '';
-      const extra = (p === 'build' ? `<p class="small">You have: ${this.materials()}</p>${where}` : '') + indoors;
+      const extra = (p === 'build' ? `<p class="small">You have: ${this.materials()}</p>${where}` : '') + indoors + (idle ? `<p class="small">${esc(idleNote(g, f!.kind, f!.id))}</p>` : '');
       const said = this.result.length ? `<div class="result" aria-live="polite">${this.result.map((e) => `<div class="entry ${e.tone ?? ''}">${esc(e.text)}</div>`).join('')}</div>` : '';
       panel.innerHTML = `<h3>${title}</h3>${said}${extra}<div class="menu">${homeHtml}${list.map((a, i) => `
         <button class="mi" data-i="${i}" ${a.disabled ? 'disabled' : ''}>

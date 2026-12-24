@@ -432,14 +432,16 @@ export default class World3D implements World {
     const finger = 20 * 2 * Math.tan(this.camera.fov * Math.PI / 360) / h;
     const me = World3D.pass(o, d, this.me.x, this.me.y, this.me.y + 1.75, this.me.z);
     if (me.gap < 0.3 + finger * me.t * 0.3) return { kind: 'me', id: 0, at: { x: g.s.x, y: g.s.y } };
-    let best: { hit: Hit; score: number } | null = null;
+    let best: { hit: Hit; score: number } | null = null, trunk = false, own: { hit: Hit; score: number } | null = null;
     const offer = (hit: Hit, p: { gap: number; t: number }, r: number, loose: number) => {
       if (p.t > far + r || p.t < 0.4) return;
       const slack = finger * p.t, off = p.gap - r;
       if (off > slack) return;
       // Nearest first; a near miss counts as further off, and so does a tap on a crown.
       const score = p.t + Math.max(0, off) / slack * 3 + loose;
-      if (!best || score < best.score) best = { hit, score };
+      if (!best || score < best.score) { best = { hit, score }; trunk = off <= 0 && loose <= 0; }
+      // Your own things under the finger, and not just near it.
+      if (hit.kind === 'st' && off <= 0 && (!own || score < (own as { score: number }).score)) own = { hit, score };
     };
     const R = 24, eyeFront = 1.2;
     // Wood close to the eye, or between it and the player, is cut away on screen (kit.ts, `cut`): taps go through it too.
@@ -461,11 +463,12 @@ export default class World3D implements World {
         if (p.gap > 3 || p.t < eyeFront || (tree && cutAway(p.t)) || !this.canSee(x, y)) continue;
         const hit: Hit = { kind: 'obj', id: ob.id, at: { x: ob.x + 0.5, y: ob.y + 0.5 } };
         if (tree) { offer(hit, p, 0.22, 0); if (p.y > sp.y + 1.2 && (ob.type === 'snag' || !cutAway(p.t, true))) offer(hit, p, (ob.type === 'snag' ? 0.4 : 1.3) * (1 - (p.y - sp.y) / tall * 0.75), 2.5); }
-        else offer(hit, p, ob.type === 'rocks' ? 0.62 : ob.type === 'deadfall' ? 0.8 : 0.4, 0);
+        else offer(hit, p, ob.type === 'rocks' ? 0.62 : ob.type === 'deadfall' ? 0.8 : ob.type === 'mushroom' ? 0.55 : 0.4, 0);
       }
     }
     for (const t of this.camp.targets) if (t.kind === 'st' || this.canSee(Math.floor(t.at.x), Math.floor(t.at.y))) offer({ kind: t.kind, id: t.id, at: t.at }, World3D.pass(o, d, t.x, t.y0, t.y1, t.z), t.r, -0.4);
-    if (best) return (best as { hit: Hit }).hit;
+    // A tree in front takes the tap from the rack behind it only by its trunk: not by its boughs, nor by standing close to the finger.
+    if (best) return (!trunk && own ? own : best as { hit: Hit }).hit;
     if (!ground) return null;
     const moss = this.mossAt(ground.at, finger * ground.t / S);
     return moss ?? { kind: 'spot', id: 0, at: ground.at };

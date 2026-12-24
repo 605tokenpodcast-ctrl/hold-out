@@ -1,6 +1,6 @@
 // Tap (or click) a thing in the world to walk over and act on it.
 import { describe, it, expect } from 'vitest';
-import { findPath, steer, standFor, pickSprite, objectName, type Pt } from '../src/game/tap';
+import { findPath, idleNote, inReach, mayAct, steer, standFor, pickSprite, objectName, type Pt } from '../src/game/tap';
 import { Game } from '../src/sim/game';
 import { newGame } from '../src/sim/state';
 import { walkFrame, GAME_MIN_PER_SEC } from '../src/sim/move';
@@ -161,5 +161,30 @@ describe('tap to act: the walk and the menu', () => {
     const acts = g.actionsHere().filter((a) => a.st === 77);
     expect(acts.length).toBeGreaterThan(0);
     for (const a of g.actionsHere()) if (a.st !== undefined) expect(a.obj).toBeUndefined();
+  });
+});
+
+describe("the smoking rack's own menu (owner, Dec 24)", () => {
+  const camp = () => {
+    const g = new Game(newGame('rack', 0, ['axe']));
+    const tree = g.world.objects.find((o) => o.type === 'spruce' && g.canWalk(o.x, o.y + 1) && g.canWalk(o.x + 1, o.y + 1))!;
+    g.s.x = tree.x + 0.5; g.s.y = tree.y + 1.5;
+    const st = (id: number, type: 'rack' | 'campfire', x: number, fuel: number) => ({ id, type, x, y: tree.y + 1, progress: 999, built: true, fuel, lastCheck: 0 });
+    g.s.structures = [st(900, 'rack', tree.x, 0), st(901, 'campfire', tree.x + 1, 300)];
+    g.s.inv.fish_raw = 0; g.s.inv.meat_raw = 0;
+    return g;
+  };
+  it('never offers the tree beside it, and says why when there is nothing to smoke', () => {
+    const g = camp();
+    expect(g.actionsHere().some((a) => a.id === 'fell')).toBe(true);
+    expect(inReach(g, 'st', 900)).toBe(true);
+    expect(mayAct(g, 'st', 900)).toEqual([]);
+    expect(idleNote(g, 'st', 900)).toMatch(/no fish or meat/);
+    g.s.structures[1].fuel = 0;
+    expect(idleNote(g, 'st', 900)).toMatch(/needs a fire/);
+  });
+  it('offers smoking a batch once there is fish and a fire', () => {
+    const g = camp(); g.s.inv.fish_raw = 900;
+    expect(mayAct(g, 'st', 900).map((a) => a.id)).toEqual(['smoke']);
   });
 });

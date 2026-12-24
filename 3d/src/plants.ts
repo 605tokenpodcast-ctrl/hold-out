@@ -20,7 +20,7 @@ import type { Textures } from './paint';
 
 type V = [number, number, number];
 /** One drawn thing: its place in metres, size and turn. */
-export interface Spot { o: WorldObject; x: number; y: number; z: number; s: number; r: number; tint: number; m: Float32Array; c: [number, number, number] }
+export interface Spot { o: WorldObject; x: number; y: number; z: number; s: number; r: number; tint: number; m: Float32Array; c: [number, number, number]; /** The rest of a patch (mushrooms), drawn with it. */ also?: Spot[] }
 interface Kind { near: { geo: THREE.BufferGeometry; mat: THREE.Material; shadow: boolean }[]; far?: { mesh: THREE.InstancedMesh; w: number; h: number; rt: THREE.WebGLRenderTarget }; meshes: THREE.InstancedMesh[]; low?: THREE.InstancedMesh[] }
 /** Where the camera is (tiles) and what it takes in: `tan` of half its width with room to turn, `pad` tiles kept beside that, `shade` tiles kept all round for the shadows they throw. */
 export interface Eye { x: number; y: number; tan: number; pad: number; shade: number }
@@ -121,7 +121,7 @@ export class Plants {
     for (const o of w.objects) {
       const h = hashXY(o.x, o.y, o.id), k = 0.27;
       const x = o.x + 0.5 + ((h & 15) / 15 - 0.5) * 2 * k, z = o.y + 0.5 + (((h >>> 4) & 15) / 15 - 0.5) * 2 * k;
-      const v0 = ((h >>> 8) & 31) / 31, s = o.type === 'spruce' ? 0.58 + Math.pow(v0, 1.4) * 0.92 : isTree(o.type) ? 0.74 + v0 * 0.52 : 0.85 + (((h >>> 8) & 31) / 31) * 0.35;
+      const v0 = ((h >>> 8) & 31) / 31, s = o.type === 'spruce' ? 0.58 + Math.pow(v0, 1.4) * 0.92 : isTree(o.type) ? 0.74 + v0 * 0.52 : (0.85 + (((h >>> 8) & 31) / 31) * 0.35) * (o.type === 'mushroom' ? 1.6 : 1);
       const sp: Spot = { o, x: x * S, z: z * S, y: land.relief.at(x, z) - 0.05, s, r: ((h >>> 13) & 63) / 63 * 6.283, tint: ((h >>> 20) & 31) / 31, m: new Float32Array(16), c: [1, 1, 1] };
       if (o.type === 'cattail') sp.y = Math.max(sp.y, -0.35);
       this.spots.set(o.id, sp);
@@ -129,7 +129,13 @@ export class Plants {
       const tree = isTree(o.type), wide = o.type === 'spruce' ? s * (0.8 + (((h >>> 25) & 15) / 15) * 0.38) : s, v = tree ? 0.72 + sp.tint * 0.5 : 0.9 + sp.tint * 0.2, warm = ((h >>> 17) & 15) / 15 - 0.5;
       this.q.setFromAxisAngle(this.up, sp.r);
       this.m.compose(this.p.set(sp.x, sp.y, sp.z), this.q, this.sc.set(wide, s, wide)).toArray(sp.m);
-      sp.c = o.type === 'spruce' ? [v * 0.86 * (1 + warm * 0.28), v * 0.8, v * 0.8 * (1 - warm * 0.22)] : [v, v, v];
+      sp.c = o.type === 'spruce' ? [v * 0.86 * (1 + warm * 0.28), v * 0.8, v * 0.8 * (1 - warm * 0.22)] : o.type === 'mushroom' ? [v * 2.3, v * 1.75, v * 1.1] : [v, v, v]; // caps bright enough to pick out of the brown leaves
+      // A patch, not one clump: two smaller ones by it, so it shows among the leaves and grass.
+      if (o.type === 'mushroom') sp.also = [1, 2].map((i) => {
+        const a = sp.r + i * 2.3, ax = sp.x + Math.sin(a) * 0.62, az = sp.z + Math.cos(a) * 0.62, k = s * (0.8 - i * 0.12);
+        this.q.setFromAxisAngle(this.up, a * 1.7);
+        return { ...sp, m: this.m.compose(this.p.set(ax, land.relief.at(ax / S, az / S) - 0.05, az), this.q, this.sc.set(k, k, k)).toArray(new Float32Array(16)) as Float32Array };
+      });
       const c = this.cell(o.x, o.y), list = this.cells.get(c);
       if (list) list.push(sp); else this.cells.set(c, [sp]);
     }
@@ -165,7 +171,7 @@ export class Plants {
     this.built('snag', 60, [[wild('snag'), 'wild']], { w: 2.6, h: 6.8, max: 200 });
     this.built('stump', 400, [[wild('stump'), 'wild']]);
     bush('bush_autumn', Q.bushRed, true); bush('bush_berries', Q.bushThin, true); bush('bush_bare', Q.bushBare, false);
-    this.built('mushroom', 120, [[wild('shrooms'), 'wild']]);
+    this.built('mushroom', 360, [[wild('shrooms'), 'wild']]);
     this.built('cattail', 160, [[plant('cattail'), 'reed']]);
   }
   /** Their small growth: takes the place of the first five kinds, and adds more after the rest (`more` is where those start). */
@@ -337,7 +343,7 @@ export class Plants {
     }
     const mush = new Build();
     for (let i = 0; i < 5; i++) { const x = (r() - 0.5) * 0.7, z = (r() - 0.5) * 0.7, h = 0.09 + r() * 0.12; mush.log(M.plain, [x, -0.03, z], [x, h, z], 0.022, '#e8dcc4', 0.018, 6).ball(M.plain, [x, h, z], [0.075 + r() * 0.04, 0.045, 0.085], i % 2 ? '#a9652e' : '#c08343', [0, 0, 0], 8); }
-    this.kind('mushroom', 120, [[mush, 'plain', false]]);
+    this.kind('mushroom', 360, [[mush, 'plain', false]]);
     const cat = new Build();
     for (let i = 0; i < 4; i++) cat.card(M.cattail, [(r() - 0.5) * 0.7, -0.1, (r() - 0.5) * 0.7], 0.95, 1.75 + r() * 0.3, 0xffffff, [0, i * 0.8, 0]);
     this.kind('cattail', 160, [[{ geo: () => upNormals(cat.geo(M.cattail)) } as unknown as Build, 'cattail']]);
@@ -500,7 +506,7 @@ export class Plants {
     this.picked++; this.standing.length = 0;
     for (const { sp, d } of list) { if (d > 22) break; if (sp.o.type in FOOTING) this.standing.push(sp); }
     for (const { sp, k, d } of list) {
-      if (k.far && d > this.full) put(k.far.mesh, sp); else for (const m of k.low && d > this.fine ? k.low : k.meshes) put(m, sp);
+      if (k.far && d > this.full) put(k.far.mesh, sp); else for (const m of k.low && d > this.fine ? k.low : k.meshes) { put(m, sp); for (const e of sp.also ?? []) put(m, e); }
     }
     list.length = 0;
     for (const k of this.kinds.values()) { for (const m of k.meshes) send(m); for (const m of k.low ?? []) send(m); if (k.far) send(k.far.mesh); }
