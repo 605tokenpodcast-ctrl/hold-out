@@ -7,9 +7,9 @@ required. Taken December 2026 at 1k size (the grass at 2k).
 
 | In the game (`src/art/`) | Made from | By |
 | --- | --- | --- |
-| `stone.webp` bedrock and stones | [mossy_rock](https://polyhaven.com/a/mossy_rock) | `bake.py` |
+| `stone.webp` bedrock and stones | [rock_boulder_dry](https://polyhaven.com/a/rock_boulder_dry), [rock_face_03](https://polyhaven.com/a/rock_face_03), [worn_rock_natural_01](https://polyhaven.com/a/worn_rock_natural_01); its crystals and lichen are our own | `bake.py` |
 | `gravel.webp` shore | [ganges_river_pebbles](https://polyhaven.com/a/ganges_river_pebbles) | `bake.py` |
-| `bark.webp` spruce trunks | [pine_bark](https://polyhaven.com/a/pine_bark) | `bake.py` |
+| `bark.webp` spruce trunks | [pine_bark](https://polyhaven.com/a/pine_bark), with lichen of our own | `bake.py` |
 | `timber.webp` everything built of wood: bark, peeled wood, sawn ends | [pine_bark](https://polyhaven.com/a/pine_bark), [rough_wood](https://polyhaven.com/a/rough_wood) (the rings are its grain, bent round) | `bake.py` |
 | `birch.webp` birch bark, its marks laid out in code | [japanese_sycamore](https://polyhaven.com/a/japanese_sycamore) for the pale skin, [pine_bark](https://polyhaven.com/a/pine_bark) for the scars | `bake.py` |
 | `bough.webp` spruce boughs | [fir_sapling_medium](https://polyhaven.com/a/fir_sapling_medium) | `sprays.js`, then `bake.py` |

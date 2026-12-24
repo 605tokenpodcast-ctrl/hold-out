@@ -15,6 +15,7 @@ import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
 import { REED_SNOW, SQUARE, fallenLeaves, floraMats, floraReady, plant, wild } from './flora';
 import { DETAIL, model, picture, ranged, relief, tiered } from './models';
+import { deadfall } from './logs';
 import { rock, rockMat, scan, scanMat, type Scan } from './scans';
 import type { Textures } from './paint';
 
@@ -93,7 +94,8 @@ export class Plants {
 
   constructor(private g: Game, private land: Land, tex: Textures) {
     this.mats = {
-      bark: lam({ map: tex.bark }, { key: 'bark', sway: 0.0026, snow: true, cut: true, shine: { wet: 0.7, grain: 0.02 }, ...FOOT }),
+      bark: lam({ map: tex.bark }, { key: 'bark', sway: 0.0026, cut: true, shine: { wet: 0.7 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color}`, bump: CARVED }),
+      fell: lam({ map: tex.bark }, { key: 'fell', cut: true, shine: { wet: 0.8 }, uniforms: { uMoss: { value: tex.moss } }, pars: 'uniform sampler2D uMoss; float gHigh = 0.5;', bump: CARVED, color: LYING }),
       birch: lam({ map: tex.birch }, { key: 'birch', sway: 0.0034, cut: true, shine: { wet: 0.5 }, ...FOOT }),
       // #137: snow lies on the tops of boughs you look down on, in clumps; undersides and the inner crown stay dark green.
       bough: lam({ map: tex.bough, ...card }, { key: 'bough', wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, color: BOUGH_SNOW }),
@@ -149,7 +151,7 @@ export class Plants {
 
   /** The spruce built in Blender: needles rendered from modelled boughs, with their own relief (the further ones do without it). */
   private addNeedles() {
-    const snow = { uniforms: { uLoad: { value: picture('needles_s') } }, pars: 'uniform sampler2D uLoad;', color: `diffuseColor.rgb *= vec3(1.62, 1.50, 1.22);\n${NEEDLE_SNOW}` };
+    const snow = { uniforms: { uLoad: { value: picture('needles_s') } }, pars: 'uniform sampler2D uLoad;', color: `diffuseColor.rgb *= vec3(1.95, 1.82, 1.46);\n${NEEDLE_SNOW}` };
     for (const [name, bumps] of [['needles', relief('needles_n')], ['sprigs', {}]] as const)
       this.mats[name] = lam({ map: picture('needles'), ...bumps, ...card, alphaTest: 0.4 }, { key: name, wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, ...snow });
     this.mats.young = lam({ map: picture('needles'), ...card, alphaTest: 0.4 }, { key: 'young', sway: 0.012, cut: true, soft: true, through: 0.5, fade: [21, 29], ...snow });
@@ -362,16 +364,14 @@ export class Plants {
   private makeLying() {
     const M = this.mats;
     const scans = !!M.scan, lay = (b: Build, name: Scan, at: V, turn: V, size: number, color = '#ffffff', low = false) => b.add(M.scan, scan(name, low), color, trs(at, turn, [size, size, size]));
-    const dead = new Build();
-    dead.log(M.bark, [-1.15, 0.13, 0.1], [1.2, 0.2, -0.18], 0.15, '#93836f', 0.1).log(M.bark, [-0.7, 0.32, -0.45], [0.75, 0.14, 0.62], 0.1, '#a08f7a', 0.06).log(M.bark, [-0.2, 0.1, 0.5], [1.0, 0.1, 0.55], 0.06, '#8a7a68', 0.04)
-      .log(M.bark, [0.3, 0.2, 0], [0.75, 0.8, -0.35], 0.035, '#85745f', 0.01, 5).log(M.bark, [-0.6, 0.2, 0.1], [-0.85, 0.75, 0.3], 0.03, '#85745f', 0.01, 5);
+    // The trunks are built in logs.ts; scanned branches lie about them.
     const fallen = (low: boolean) => {
-      const b = new Build(), w = '#ffffff';
-      lay(b, 'log', [0, -0.03, 0], [0, 0.12, 0], 0.68, '#c9bfb2', low); lay(b, 'pole', [0.1, 0.06, 0.25], [0, 0.95, 0.06], 0.6, w, low);
-      lay(b, 'branch3', [0.55, 0.16, -0.35], [0, 1.9, 0.35], 0.85, w, low); lay(b, 'branch2', [-0.6, 0.02, 0.45], [0, 0.5, 0], 0.9, w, low);
-      return lay(b, 'bark2', [0.2, 0, 0.7], [0, 1.2, 0], 0.6, w, low);
+      const b = deadfall(M.fell, low), w = '#ffffff';
+      if (scans) { lay(b, 'branch3', [0.55, 0.05, 0.5], [0, 1.9, 0.05], 0.85, w, low); lay(b, 'branch2', [-0.6, 0.02, 0.55], [0, 0.5, 0], 0.9, w, low); lay(b, 'bark2', [0.2, 0, 0.8], [0, 1.2, 0], 0.6, w, low); }
+      return b;
     };
-    this.kind('deadfall', 300, scans ? [[fallen(false), 'scan']] : [[dead, 'bark']], undefined, scans ? [[fallen(true), 'scan']] : undefined);
+    const parts = (low: boolean): [Build, string][] => { const b = fallen(low); return scans ? [[b, 'fell'], [b, 'scan']] : [[b, 'fell']]; };
+    this.kind('deadfall', 300, parts(false), undefined, parts(true));
     const rocks = new Build();
     // Scanned stones: a big one, two leaning on it and one by itself, sunk a little into the ground.
     for (const [i, at, size, turn, color] of [[0, [0.05, 0.2, 0], 1.45, 0.4, '#827e77'], [2, [-0.62, 0.14, 0.36], 0.74, 1, '#8c877e'], [3, [0.6, 0.1, 0.5], 0.6, 2, '#76726c'], [1, [-0.25, 0.08, -0.6], 0.5, 0, '#8a857d']] as [number, V, number, number, string][]) rocks.add(M.rock, rock(i), color, trs(at, [0, turn, 0], [size, size, size]));
@@ -581,7 +581,7 @@ export class Plants {
       if (t === Tile.Forest || t === Tile.Bog) for (let i = 0; i < 3; i++) {
         const h = hashXY(x, y, 940 + i), a = (h & 255) / 255, gx = x + ((h >>> 8) & 255) / 255, gy = y + ((h >>> 16) & 255) / 255, k = 0.7 + (h >>> 24) / 255 * 0.7;
         // Ferns in drifts, gone under once the snow is deep; young spruce where there's light.
-        if (a < 0.42 * lush && snow < 0.7 && t === Tile.Forest) { const v = 0.75 + ((h >>> 3) & 15) / 40; add(2, gx, gy, h % 63 / 10, k * (1 - snow * 0.4), k * (1 - snow * 0.6), 0.02, v * 0.41, v * (0.32 - 0.03 * straw), v * 0.19); }
+        if (a < 0.42 * lush && snow < 0.7 && t === Tile.Forest) { const v = 0.75 + ((h >>> 3) & 15) / 40; add(2, gx, gy, h % 63 / 10, k * (1 - snow * 0.4), k * (1 - snow * 0.6), 0.02, v * 0.54, v * (0.42 - 0.04 * straw), v * 0.25); }
         else if (a > 0.86 + shade * 0.08) { const v = 0.8 + ((h >>> 3) & 15) / 30; add(3, gx, gy, h % 63 / 10, k, k * (0.8 + ((h >>> 5) & 15) / 15), 0.05, ...(this.more ? [v * 0.86, v * 0.76, v * 0.6] as const : [v, v, v * 0.95] as const)); }
       }
       // Dead branches under the trees, thickest in deep woods, and here and there the mossy stump of a tree long gone.
@@ -591,11 +591,11 @@ export class Plants {
         else if (bare && (h & 255) > 251 && !g.objIndex.get(g.idx(x, y))?.length) add(6, x + 0.5, y + 0.5, (h >>> 23) / 80, k, k, 0.04, 0.95, 0.95, 0.9);
       }
       const st = t === Tile.Sand || t === Tile.Creek ? 2 : t === Tile.Rock ? 2 : t === Tile.Water ? 1 : 0;
-      for (let i = 0; i < st; i++) { const h = hashXY(x, y, 970 + i); if ((h & 7) < 5) { const k = (0.6 + ((h >>> 4) & 15) / 11) * (this.more ? 0.62 : 1), v = ((h >>> 12) & 15) / 15; add(4, x + ((h >>> 8) & 255) / 255, y + ((h >>> 16) & 255) / 255, (h >>> 24) / 40, k, k * (0.75 + ((h >>> 3) & 7) / 14), 0.03, ...(this.more ? [0.15 + v * 0.13, 0.145 + v * 0.115, 0.135 + v * 0.085] as const : [1, 1, 1] as const)); } }
-      if (mossK > 0.15) { const c = mossClump(w.tiles, w.w, w.h, w.seed, x, y, dampOf(at, x, y)); if (c) { add(1, c.x, c.y, c.x * 9, c.r * S * 1.4, mossK, 0.03, 1, 1, 1); if (this.more && snow < 0.6) add(this.more + 1, c.x, c.y, c.x * 9, c.r * S * 1.5, mossK, 0.03, 1, 1, 1); } }
+      for (let i = 0; i < st; i++) { const h = hashXY(x, y, 970 + i); if ((h & 7) < 5) { const k = (0.6 + ((h >>> 4) & 15) / 11) * (this.more ? 0.62 : 1), v = ((h >>> 12) & 15) / 15; add(4, x + ((h >>> 8) & 255) / 255, y + ((h >>> 16) & 255) / 255, (h >>> 24) / 40, k, k * (0.75 + ((h >>> 3) & 7) / 14), 0.03 + 0.07 * snow, ...(this.more ? [0.15 + v * 0.13, 0.145 + v * 0.115, 0.135 + v * 0.085] as const : [1, 1, 1] as const)); } }
+      if (mossK > 0.15 && snow < 0.65) { const c = mossClump(w.tiles, w.w, w.h, w.seed, x, y, dampOf(at, x, y)); if (c) { add(1, c.x, c.y, c.x * 9, c.r * S * 1.4, mossK, 0.03, 1, 1, 1); if (this.more && snow < 0.6) add(this.more + 1, c.x, c.y, c.x * 9, c.r * S * 1.5, mossK, 0.03, 1, 1, 1); } }
       if (snow > 0.5 && (t === Tile.Forest || t === Tile.Bog)) for (let i = 0; i < 2; i++) {
         const h = hashXY(x, y, 1030 + i), long = (h & 15) < 4;
-        if ((h >>> 4 & 255) / 255 > (0.16 + 0.42 * shade) * (1 - this.worn(g.idx(x, y)) * 3)) continue;
+        if ((h >>> 4 & 255) / 255 > (0.16 + 0.42 * shade) * (DETAIL.least > 1 ? 0.55 : 1) * (1 - this.worn(g.idx(x, y)) * 3)) continue;
         const k = 0.45 + ((h >>> 12) & 31) / 31 * 0.6; add(this.mound, x + ((h >>> 17) & 31) / 31, y + ((h >>> 22) & 31) / 31, (h >>> 27) / 5, k * (long ? 1.9 : 1), (0.09 + ((h >>> 7) & 31) / 31 * 0.17) * clamp((snow - 0.5) / 0.4), 0.012, 1, 1, 1, k * (long ? 0.55 : 0.85));
       }
       if (this.more) this.undergrowth(x, y, t, shade, lush, snow, add);
@@ -681,14 +681,37 @@ export function roots(r: number, h: number, n: number, out: number, seed: number
   g.computeVertexNormals();
   return g;
 }
+/** Bark's scales, cut in by the height its picture keeps (`gHigh`), close by. */
+const CARVED = `{ float deep = 0.022 * (1.0 - smoothstep(5.0, 13.0, length(vViewPosition)));
+  if (deep > 0.0005) {
+    vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
+    normal = normalize(abs(det) * normal - sign(det) * deep * faceDirection * (dFdx(gHigh) * r1 + dFdy(gHigh) * r2));
+  } }`;
+/** A log long down: moss and rot on top of it where it's damp, snow lying along it in winter. */
+const LYING = `{ gHigh = diffuseColor.a;
+  float up = normalize(vWN).y, n = vnoise(vWP.xz * 3.1) * 0.65 + vnoise(vWP.xz * 13.0) * 0.35, m = smoothstep(0.50, 0.66, up * 0.34 + n * 0.62 - 0.06);
+  if (m > 0.01) { vec4 c = texture2D(uMoss, vWP.xz * 1.2 + vWP.y * 0.5); m *= smoothstep(0.2, 0.5, c.a + m * 0.35); diffuseColor.rgb = mix(diffuseColor.rgb, c.rgb * c.rgb * vec3(0.50, 0.485, 0.26), m); gHigh = mix(gHigh, c.a + 0.4, m); }
+  if (uSnow > 0.25 || uRime > 0.0) {
+    float lie = smoothstep(0.34, 0.52, up + (n - 0.5) * 0.5) * smoothstep(0.25, 0.6, uSnow);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * 0.3);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.885, 0.96), lie); gHigh = mix(gHigh, 1.6, lie);
+  }
+}`;
 /** Round a trunk's foot: moss in the damp months, snow drifted against it in winter, and shade where it meets the ground. */
 const FOOT: Pick<Patch, 'vpars' | 'vmain' | 'pars' | 'color'> = {
-  vpars: 'varying float vLow;', pars: 'varying float vLow;',
+  vpars: 'varying float vLow;', pars: 'varying float vLow; float gHigh = 0.5;',
   vmain: `vLow = transformed.y;
           #ifdef USE_INSTANCING
             vLow *= length(instanceMatrix[1].xyz);
           #endif`,
-  color: `if (vLow < 0.9) {
+  color: `if (uSnow > 0.25 || uRime > 0.0) {
+    // Blown snow sticks to the weather side in ragged streaks; frost only whitens what stands out.
+    vec2 q = vec2(vWP.x - vWP.z, vWP.y); float streak = vnoise(q * vec2(7.0, 2.2)) * 0.6 + vnoise(q * vec2(29.0, 11.0)) * 0.4, side = dot(normalize(vWN), vec3(-0.83, 0.35, 0.42));
+    float stuck = smoothstep(0.70, 0.86, streak * 1.05 + side * 0.24 + (gHigh - 0.5) * 0.25 + 0.10 * smoothstep(1.4, 0.2, vLow)) * smoothstep(0.3, 0.8, uSnow);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * (0.10 + 0.32 * smoothstep(0.4, 0.75, streak)));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.86, 0.93), stuck);
+  }
+  if (vLow < 0.9) {
     vec2 q = abs(vWN.x) > abs(vWN.z) ? vWP.zy : vWP.xy; float n = vnoise(q * 9.0) * 0.6 + vnoise(q * 31.0) * 0.4, fuzz = vnoise(q * 120.0), lie = smoothstep(0.3, 0.75, uSnow);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.062, 0.078, 0.02) * (0.35 + 0.9 * n + 0.5 * fuzz), smoothstep(0.45, 0.0, vLow - n * 0.5) * smoothstep(0.47, 0.62, n + fuzz * 0.1) * 0.85 * (1.0 - lie));
     diffuseColor.rgb *= 0.55 + 0.45 * smoothstep(-0.05, 0.4, vLow);
@@ -712,16 +735,18 @@ const NEEDLE_SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
   vec3 fn = normalize(cross(dFdx(vWP), dFdy(vWP)));
   float up = fn.y * sign(dot(fn, uEye - vWP)), top = smoothstep(0.3, 0.8, up);
   vec2 load = texture2D(uLoad, vMapUv).ra;
+  // Its edges crumble, and single needles stand out through it.
+  float grit = 0.5; if (load.y > 0.02 && distance(vWP, uEye) < 16.0) { grit = vnoise(vMapUv * 170.0); load.y -= (0.34 * (grit - 0.35) + 0.5 * smoothstep(0.02, 0.10, diffuseColor.g) * smoothstep(0.8, 0.35, load.y) * diffuseColor.a * smoothstep(0.5, 0.75, grit)); }
   float most = smoothstep(0.25, 0.8, uSnow) * (0.7 + 0.3 * sin(vWP.x * 2.3 + vWP.y * 2.9 + 2.0 * sin(vWP.z * 2.1 - vWP.y))) * top, edge = mix(1.0, 0.3, clamp(most, 0.0, 1.0));
   float k = smoothstep(edge, edge + 0.1, load.y) * step(0.02, most);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * 0.4 * (0.5 + 0.5 * smoothstep(-0.12, 0.62, up)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * (0.10 + 0.34 * smoothstep(0.35, 0.7, grit) * smoothstep(-0.12, 0.62, up)));
   float deep = 1.0;
   #ifdef USE_COLOR
     deep = smoothstep(0.3, 1.0, dot(vColor.rgb, vec3(0.333)));
   #endif
   // Each pad is rounded: blue where it turns under at the edge and between the twigs, white on top.
   float round_ = smoothstep(edge, edge + 0.42, load.y) * smoothstep(0.45, 0.92, load.x);
-  diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.30, 0.38, 0.50), vec3(0.90, 0.935, 0.975), round_ * (0.35 + 0.65 * deep)), k);
+  diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.30, 0.38, 0.50), vec3(0.90, 0.935, 0.975), round_ * (0.35 + 0.65 * deep)) * (0.93 + 0.14 * grit), k);
   diffuseColor.a = max(diffuseColor.a, k);
 }`;
 /** Boughs darken toward the trunk and pale at their tips, so a crown looks deep instead of flat. */
@@ -731,7 +756,7 @@ function crownShade(g: THREE.BufferGeometry) {
 }
 /** A mound of snow a metre from its middle to its edge and as high, a little uneven, that levels out where it meets the ground. `cover` is what the ground under it wears (./land.ts): litter. */
 function snowMound(): THREE.BufferGeometry {
-  const n = 14, rows = [0.2, 0.42, 0.62, 0.8, 0.92, 1], pos: number[] = [0, 1, 0], index: number[] = [];
+  const n = 11, rows = [0.28, 0.58, 0.84, 1], pos: number[] = [0, 1, 0], index: number[] = [];
   rows.forEach((q, j) => { for (let i = 0; i < n; i++) { const a = i / n * 6.2832, w = q * (1 + 0.13 * Math.sin(a * 2 + 1) + 0.08 * Math.sin(a * 3)); pos.push(Math.sin(a) * w, Math.pow(Math.cos(q * Math.PI / 2), 2) * (1 + 0.12 * Math.sin(a * 2 + q * 5)) - (j === rows.length - 1 ? 0.06 : 0), Math.cos(a) * w); } });
   for (let i = 0; i < n; i++) { const b = (i + 1) % n; index.push(0, 1 + i, 1 + b); for (let j = 1; j < rows.length; j++) { const p = 1 + (j - 1) * n, q = p + n; index.push(p + i, q + i, q + b, p + i, q + b, p + b); } }
   const g = new THREE.BufferGeometry(), m = pos.length / 3;
