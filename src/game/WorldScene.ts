@@ -1692,7 +1692,8 @@ export class WorldScene extends Phaser.Scene {
       this.work = null;
       this.smoking = null;
       a.run();
-      if (tree && fallKey && a.target) this.fallTree(a.target.x, a.target.y, fallKey, this.player.x > tree.x);
+      // It comes down only if the work got done: a run that ended half way (a medical pull) leaves it standing.
+      if (tree && fallKey && a.target && this.treeAt(a.target.x, a.target.y) !== tree) this.fallTree(a.target.x, a.target.y, fallKey, this.player.x > tree.x);
       if (this.campLook() !== was) this.drawStructures();
       if (a.id === 'sleep') cam().fadeIn(900, 0, 0, 0);
       this.busy = false;
