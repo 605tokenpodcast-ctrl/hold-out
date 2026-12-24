@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import type { Game } from '../../src/sim/game';
-import type { Structure } from '../../src/sim/state';
+import type { LogEntry, Structure } from '../../src/sim/state';
 import { HEARTHS, SHELTER_TYPES } from '../../src/sim/data';
 import { snowCover } from '../../src/sim/climate';
 import { LATE_GAME_DAY } from '../../src/sim/balance';
@@ -159,7 +159,7 @@ export class Camp {
   steaming = false; steam = 1;
   private pot: THREE.Vector3 | null = null; private use = new PotUse(); private boil = 0; private fed = new Map<number, number>();
   private soot() { return this.g.s.kit.includes('pot') ? sootOf(this.use.count(this.g.s)) : 0; }
-  private trophyMemo = { n: -1, v: null as 'moose' | 'deer' | null };
+  private trophyMemo = { e: undefined as LogEntry | undefined, v: null as 'moose' | 'deer' | null };
   /** What stands in the camp, and how each thing looked when its shapes were made. */
   private parts = new Map<string, { look: string; o: THREE.Object3D }>();
   private flames = new Map<number, Flame[]>();
@@ -196,7 +196,7 @@ export class Camp {
   rackNow() { const inv = this.g.s.inv; return rackLoad(inv.fish_dried ?? 0, inv.meat_dried ?? 0, this.smoking); }
   /** How full a finished food cache is (#206), 0 with no cache to put it in. */
   private kept() { return this.g.s.structures.some((st) => st.type === 'cache' && st.built) ? cacheStep(keptFood(this.g.s.inv)) : 0; }
-  private trophy() { const l = this.g.s.log; if (l.length !== this.trophyMemo.n) this.trophyMemo = { n: l.length, v: lastBigGame(l) }; return this.trophyMemo.v; }
+  private trophy() { const l = this.g.s.log, e = l[l.length - 1]; if (e !== this.trophyMemo.e) this.trophyMemo = { e, v: lastBigGame(l) }; return this.trophyMemo.v; } // (a long log stops getting longer)
 
   /** Which way a shelter's body lies from its doorstep: the way with the least in its way, the same every time. */
   dirOf(st: Structure): [number, number] {

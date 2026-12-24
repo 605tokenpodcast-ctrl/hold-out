@@ -74,6 +74,15 @@ describe('the camp', () => {
     vi.unstubAllGlobals();
   });
 
+  it('hangs up the hide of the last big kill, however long the log has got', () => {
+    const { g, camp } = camped('leanto'), hung = () => { camp.refresh(); return (camp as unknown as { parts: Map<string, { look: string }> }).parts.get('hide')?.look.split('|')[0]; };
+    expect(hung()).toBeUndefined(); for (let i = 0; i < 230; i++) g.log(`A quiet hour, ${i}.`);
+    expect(g.s.log.length, 'the log keeps only so many lines').toBeLessThan(230); expect(hung()).toBeUndefined();
+    g.log('You took down a deer! You pack out 9,000 calories of meat.', 'good'); expect(hung()).toBe('deer');
+    g.log('You took down a moose! You pack out 90,000 calories of meat.', 'good'); expect(hung()).toBe('moose');
+    for (let i = 0; i < 230; i++) g.log(`Another quiet hour, ${i}.`); expect(hung(), 'till the log has forgotten it').toBeUndefined(); camp.dispose();
+  });
+
   describe('a shelter in bad weather', () => {
     // With the pictures of real boughs, as in the game.
     const hut = (type: 'debris' | 'aframe', more: Partial<Structure>) => {
