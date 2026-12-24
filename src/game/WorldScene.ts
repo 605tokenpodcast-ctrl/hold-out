@@ -893,7 +893,7 @@ export class WorldScene extends Phaser.Scene {
     const k = wx === 'blizzard' ? 1 : wx === 'wind' ? 0.75 : wx === 'snow' || wx === 'rain' ? 0.25 : 0;
     const t = this.time.now / 1000;
     for (const sn of this.snags) {
-      if (!sn.img.visible) continue;
+      if (!sn.img.visible || g.amountOf(sn.o) <= 0) continue; // (a stump stands straight)
       const gust = Math.sin(t * 0.7 + sn.ph) * 0.5 + 0.5;
       sn.img.setRotation(k ? -0.035 * k + Math.sin(t * 1.9 + sn.ph) * 0.03 * k * gust : 0);
     }
