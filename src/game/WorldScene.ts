@@ -1085,7 +1085,8 @@ export class WorldScene extends Phaser.Scene {
   leaveShelter() {
     if (!this.inside) return;
     this.inside = null;
-    if (this.scene.isActive('Interior')) this.scene.stop('Interior');
+    // Even if the room hasn't opened yet: a quick in and out within one frame queues its start, and this goes in behind it.
+    this.scene.stop('Interior');
     this.cameras.main.setVisible(true);
     this.ui.refresh();
   }

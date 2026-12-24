@@ -432,6 +432,14 @@ try {
       await key('g');
       const out = await until(page, () => !window.holdout.scene.inside && window.holdout.scene.cameras.main.visible, null, 5000);
       if (out) pass('came back out'); else fail(where, 'could not leave the cabin');
+      // In and out within one frame (a double tap on a slow phone): you're outside, with no room left drawn over the world.
+      const twice = await page.evaluate(async () => {
+        const sc = window.holdout.scene, f0 = sc.game.loop.frame;
+        window.holdout.press('g'); window.holdout.press('g');
+        for (let i = 0; i < 100 && sc.game.loop.frame < f0 + 3; i++) await new Promise((d) => setTimeout(d, 50));
+        return { inside: !!sc.inside, room: sc.scene.isActive('Interior'), world: sc.cameras.main.visible };
+      });
+      if (!twice.inside && !twice.room && twice.world) pass('in and out in one frame leaves you outside'); else fail(where, `in and out in one frame: ${JSON.stringify(twice)}`);
 
       // Tap to act: tap the cabin for its own menu, and yourself for everything you can do here.
       await key('escape');
