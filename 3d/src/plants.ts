@@ -54,13 +54,14 @@ const BOARD = `vec2 spot = instanceMatrix[3].xz, to = normalize(uEye.xz - spot),
 /** The lower boughs of a wood stand in each other's shade. */
 const SHADED = 'diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(0.0, 0.55, vMapUv.y);';
 /**
- * How a spruce's card takes the light, so a tree doesn't change as you walk up to it (measured on the same trees drawn in full). Its picture was taken under a sky already,
- * so it's lightened again (`bare`, `snowy`). The sun comes in over and between the boughs, so all sides get about as much (`any`, and `more` from the front), but for a low sun right behind it.
+ * How far pictures take the light, so that a tree doesn't change as you walk up to it (measured on the same ones drawn in full). They were taken under a sky already, so they're lightened again
+ * (`bare`, `snowy`). The sun comes in over and between the branches, so every side gets some of it (`any`), and what faces it more (`more`). But a spruce lets none through from right `behind` it.
  */
-export const SPRUCED = { bare: 1.5, snowy: 1.2, any: 0.19, more: 0.06, behind: [-0.95, -0.25] };
+export const LEAFY = { bare: 2.1, snowy: 2.3, any: 0.1, more: 0.3 }, SPRUCED = { bare: 1.5, snowy: 0.95, any: 0.19, more: 0.06, behind: [-0.95, -0.25] };
 const distant = (key: string, kind: string, more?: Partial<Patch>): Patch => {
-  const o = { key, soft: true, vpars: 'uniform vec3 uEye;', vmain: BOARD, color: SHADED, ...more }, k = SPRUCED;
-  return !kind.startsWith('spruce') ? o : { ...o, key: `${key}-spruce`, color: `${SHADED} diffuseColor.rgb *= mix(${k.bare}, ${k.snowy}, clamp(uSnow, 0.0, 1.0));`, light: `${k.any} * smoothstep(${k.behind.map((v) => v.toFixed(2))}, ndl) + ${k.more} * max(ndl, 0.0)` };
+  const spruce = kind.startsWith('spruce'), k = spruce ? SPRUCED : LEAFY, n = (v: number) => v.toFixed(2);
+  return { key: spruce ? `${key}-spruce` : key, soft: true, vpars: 'uniform vec3 uEye;', vmain: BOARD, color: `${SHADED} diffuseColor.rgb *= mix(${n(k.bare)}, ${n(k.snowy)}, clamp(uSnow, 0.0, 1.0));`,
+    light: `${n(k.any)}${spruce ? ` * smoothstep(${SPRUCED.behind.map(n)}, ndl)` : ''} + ${n(k.more)} * max(ndl, 0.0)`, ...more };
 };
 /** How far you go (tiles) and turn (radians) before what's in view is picked again. */
 const STEP = 1.6;
@@ -203,7 +204,7 @@ export class Plants {
   }
   private boulders: Spot[]; private heaped: BoulderSnow;
 
-  /** The spruce built in Blender: needles rendered from modelled boughs, with their own relief (the further ones do without it). */
+  /** The spruce built in Blender: its boughs are laid from photographs of real shoots (art/boughs.py), with their own relief (the further ones do without it). */
   private addNeedles() {
     // Needles shade each other: what lies deep in a bough gets little of the sun, and next to none comes through.
     const light = 'max(ndl, 0.0) * clamp(0.25 + 5.0 * dot(material.diffuseColor, vec3(0.333)), 0.25, 1.0)', through = 0.2;
@@ -274,7 +275,7 @@ export class Plants {
     // A broken top: the picture cut off aslant.
     const broken = far('spruce1').geometry.clone(), uv = broken.attributes.uv, at = broken.attributes.position; for (let i = 3; i < 6; i++) { const k = 0.62 + 0.04 * i, x = (1.1 - 0.88 * k) / 0.22; uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * x, k); at.setXY(i, at.getX(i) * x, at.getY(i) * k); }
     const o = { alphaTest: 0.2, side: THREE.DoubleSide, alphaToCoverage: true }, wood = (k: string) => patch(new THREE.MeshLambertMaterial({ map: pic(k), ...o }), distant('beyond', k));
-    const low = patch(new THREE.MeshLambertMaterial({ map: pic('bush_autumn'), ...o }), { key: 'thicket', soft: true, vpars: 'uniform vec3 uEye;', vmain: BOARD + ' transformed *= smoothstep(44.0, 66.0, distance(spot, uEye.xz));' });
+    const low = patch(new THREE.MeshLambertMaterial({ map: pic('bush_autumn'), ...o }), distant('thicket', 'bush', { vmain: BOARD + ' transformed *= smoothstep(44.0, 66.0, distance(spot, uEye.xz));' }));
     this.beyond = ([[far('spruce0').geometry, wood('spruce0'), 1500], [far('spruce1').geometry, wood('spruce1'), 1300], [broken, wood('spruce1'), 150], [far('birch_full').geometry, wood('birch_full'), 620], [far('snag').geometry, wood('snag'), 130], [far('bush_autumn').geometry, low, 1900]] as [THREE.BufferGeometry, THREE.Material, number][]).map(([g, m, n]) => this.inst(g, m, n, false, 6));
     const count = this.beyond.map(() => 0), by = new Map<number, Parameters<typeof stand>[3]>();
     const grow = (k: number, x: number, y: number, up: number, wide: number, high: number, v: number, warm: number) => {

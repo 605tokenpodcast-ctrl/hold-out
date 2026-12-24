@@ -1,4 +1,4 @@
-"""The spruce's four boughs, laid twig by twig from photographs of real ones (Poly Haven's fir_tree_01, CC0), and the snow that lies on them.
+"""The spruce's four boughs, laid shoot by shoot from photographs of real ones (Poly Haven's fir_tree_01, CC0), and the snow that lies on them.
 
     python boughs.py <folder with fir_tree_01_twig_diff_2k.jpg, _twig_alpha_2k.png and _twig_nor_gl_2k.jpg> [folder to look at it in]
 
