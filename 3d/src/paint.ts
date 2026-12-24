@@ -59,18 +59,17 @@ export const PRINTS = {
   paw: { at: [256, 192, 128, 160], long: 113, deep: 0.33 }, lope: { at: [0, 352, 128, 160], long: 83, deep: 0.3 }, bird: { at: [128, 352, 128, 160], long: 104, deep: 0.26 }, scat: { at: [256, 352, 128, 160], long: 133, deep: 0.34 },
 } as const;
 /** The snow's own level in that picture; how many dots deep the prints are taken to be, as their slopes are worked out; and how many dots across it is. */
-const LEVEL = 189;
-export const PRINT_DEEP = 24, PRINT_WIDE = 512;
+export const PRINT_LEVEL = 189, PRINT_DEEP = 24, PRINT_WIDE = 512;
 /**
  * What light needs to know of the prints, from their heights. `lie`: which way each place leans (r, g) and how high it is (b).
  * `hide`: how high the snow stands between it and the sky toward the picture's right, left, top and bottom (tangents t, kept as t / (1 + t)).
  */
 function pressed(im: HTMLImageElement | undefined) {
   const n = PRINT_WIDE, cv = document.createElement('canvas'); cv.width = cv.height = n;
-  const c = cv.getContext('2d', { willReadFrequently: true })!; c.fillStyle = `rgb(${LEVEL},${LEVEL},${LEVEL})`; c.fillRect(0, 0, n, n);
+  const c = cv.getContext('2d', { willReadFrequently: true })!; c.fillStyle = `rgb(${PRINT_LEVEL},${PRINT_LEVEL},${PRINT_LEVEL})`; c.fillRect(0, 0, n, n);
   // Without the picture: a plain dent for each, as long and as broad as it should be.
   if (im) c.drawImage(im, 0, 0, n, n); else for (const { at: [x, y, w, h] } of Object.values(PRINTS)) for (let i = 0; i < 12; i++) { c.fillStyle = 'rgba(0,0,0,0.12)'; c.beginPath(); c.ellipse(x + w / 2, y + h / 2, w * 0.24 - i, h * 0.36 - i, 0, 0, 7); c.fill(); }
-  const px = c.getImageData(0, 0, n, n).data, high = Float32Array.from({ length: n * n }, (_, i) => (px[i * 4] / LEVEL - 1) * PRINT_DEEP), lie = new Uint8Array(n * n * 4), hide = new Uint8Array(n * n * 4), far = new Int32Array(n), top = new Float32Array(n);
+  const px = c.getImageData(0, 0, n, n).data, high = Float32Array.from({ length: n * n }, (_, i) => (px[i * 4] / PRINT_LEVEL - 1) * PRINT_DEEP), lie = new Uint8Array(n * n * 4), hide = new Uint8Array(n * n * 4), far = new Int32Array(n), top = new Float32Array(n);
   for (const { at: [x0, y0, w, h] } of Object.values(PRINTS)) {
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
       const i = (y0 + y) * n + x0 + x, a = (high[i + 1] - high[i - 1]) / 2, b = (high[i + n] - high[i - n]) / 2, k = 127 / Math.sqrt(1 + a * a + b * b);

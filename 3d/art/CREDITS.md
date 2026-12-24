@@ -3,7 +3,7 @@
 ## Photos and scans
 
 All from [Poly Haven](https://polyhaven.com), all [CC0](https://polyhaven.com/license): free for any use, no credit
-required. Taken December 2026 at 1k size (the grass at 2k).
+required. Taken December 2026 at 1k size (the grass, ferns, moss, boot prints and field of snow at 2k).
 
 | In the game (`src/art/`) | Made from | By |
 | --- | --- | --- |
@@ -14,6 +14,13 @@ required. Taken December 2026 at 1k size (the grass at 2k).
 | `birch.webp` birch bark, its marks laid out in code | [japanese_sycamore](https://polyhaven.com/a/japanese_sycamore) for the pale skin, [pine_bark](https://polyhaven.com/a/pine_bark) for the scars | `bake.py` |
 | `bough.webp` spruce boughs | [fir_sapling_medium](https://polyhaven.com/a/fir_sapling_medium) | `sprays.js`, then `bake.py` |
 | `leaves.webp` birch and bush leaves | [shrub_03](https://polyhaven.com/a/shrub_03) | `bake.py` |
+| `litter.webp` forest floor | [forest_leaves_04](https://polyhaven.com/a/forest_leaves_04), [forrest_ground_03](https://polyhaven.com/a/forrest_ground_03) for its needles; the cones, twigs and loose leaves on top are our own | `ground.py` |
+| `moss.webp` | sprigs of [moss_01](https://polyhaven.com/a/moss_01), laid by the thousand | `ground.py` |
+| `turf.webp` meadow | [withered_grass](https://polyhaven.com/a/withered_grass) under grass of our own | `ground.py` |
+| `lumps.webp` how high those three stand | the same | `ground.py` |
+| the bracken and the tufts of grass in `flora.webp` | [fern_02](https://polyhaven.com/a/fern_02), [grass_medium_01](https://polyhaven.com/a/grass_medium_01), [grass_medium_02](https://polyhaven.com/a/grass_medium_02) | `blender/withered.py` |
+| your boots' prints in `prints.webp` (the animals' are our own) | [moon_footprints_02](https://polyhaven.com/a/moon_footprints_02) | `prints.py` |
+| `snow.webp` the crust the wind carves | [snow_field_aerial](https://polyhaven.com/a/snow_field_aerial) | `sky.py` |
 | `fern.webp` | [fern_02](https://polyhaven.com/a/fern_02) | `bake.py` |
 | `grass.webp` | [grass_medium_01](https://polyhaven.com/a/grass_medium_01), dry colours | `bake.py` |
 | `rocks.ts` stone shapes | [rock_moss_set_01](https://polyhaven.com/a/rock_moss_set_01), [rock_moss_set_02](https://polyhaven.com/a/rock_moss_set_02), [namaqualand_stones_01](https://polyhaven.com/a/namaqualand_stones_01), [stone_01](https://polyhaven.com/a/stone_01) | `rocks.mjs` |
@@ -31,8 +38,6 @@ The survivor's head (`survivor.bin`, `face.webp`, `face_n.webp`): its shape, exp
 [MakeHuman](http://www.makehumancommunity.org) (its base mesh, targets and skins are CC0), fitted and painted by `blender/survivor/`.
 The beard, hair, eyes, clothes and gear are our own.
 
-The forest floor, moss and meadow (`litter.webp`, `moss.webp`, `turf.webp`) are our own, laid piece by piece by `blender/floor.py` and finished by `bake.py`.
-
 ## Walking and running
 
 `gait.json`, how the survivor walks and runs, is worked out by `gait.py` from recordings of real people in the
@@ -48,7 +53,7 @@ them out from the U.S. Geological Survey's 3D Elevation Program heights (1 arc-s
 n60w154), which are in the public domain. Map data courtesy of the U.S. Geological Survey.
 The finest gullies, spurs and crags are our own, added by formula.
 
-The lake ice and wind-blown snow (`ice.webp`, `snow.webp`) are our own, drawn by `sky.py`. `stars.bin` is the
+The lake ice (`ice.webp`) and the long drifts in `snow.webp` are our own, drawn by `sky.py`. `stars.bin` is the
 Hipparcos catalogue's naked-eye stars, cut down by `sky.py` from `stars.6.json` in [d3-celestial](https://github.com/ofrohn/d3-celestial)
 0.7.35, used under its BSD 3-Clause licence:
 

@@ -1,5 +1,5 @@
 /**
- * Photo textures from Poly Haven (free, CC0; see ../art/CREDITS.md), made ready by ../art/bake.py. They're
+ * Photo textures from Poly Haven (free, CC0; see ../art/CREDITS.md), made ready by the scripts in ../art. They're
  * fetched while the title screen is up. A picture that can't be had is painted in code instead (paint.ts).
  */
 import bark from './art/bark.webp';

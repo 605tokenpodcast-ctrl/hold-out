@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { hash2 } from '../../src/sim/rng';
 import { S, U } from './kit';
-import { PRINT_DEEP, PRINT_WIDE, PRINTS, type Textures } from './paint';
+import { PRINT_DEEP, PRINT_LEVEL, PRINT_WIDE, PRINTS, type Textures } from './paint';
 
 /** What a puff looks like: a plain soft dot, thin wisps (steam, breath), or a billow of smoke. The cells of `puff` in paint.ts. */
 export const PUFF = { soft: 0, wisp: 1, smoke: 2 } as const;
@@ -204,7 +204,7 @@ const PRINT_VERT = `
 const PRINT_FRAG = `
   uniform sampler2D lie, hide; uniform float fine;
   varying vec2 u; varying vec3 c, eye, beam, shade, q; varying vec4 side, k;
-  #define HIGH( p ) ( textureLod( lie, p, lod ).b * ${(255 / 189).toFixed(4)} - 1.0 )
+  #define HIGH( p ) ( textureLod( lie, p, lod ).b * ${(255 / PRINT_LEVEL).toFixed(4)} - 1.0 )
   void main() {
     vec4 a, h;
     if ( fine > 0.5 ) {
@@ -219,7 +219,7 @@ const PRINT_FRAG = `
       }
       a = textureLod( lie, p, lod ); h = textureLod( hide, p, lod + 0.7 );
     } else { a = texture2D( lie, u ); h = texture2D( hide, u ); }
-    vec2 n = a.rg * 2.0 - 1.0039; float deep = a.b * ${(255 / 189).toFixed(4)} - 1.0;
+    vec2 n = a.rg * 2.0 - 1.0039; float deep = a.b * ${(255 / PRINT_LEVEL).toFixed(4)} - 1.0;
     n *= k.x / sqrt( max( 1.0 - dot( n, n ), 0.004 ) );                                    // the slope there, at this print's depth
     vec4 t = h / ( 1.004 - h ) * k.x; float sky = dot( 1.0 / ( 1.0 + t * t ), vec4( 0.25 ) );  // how much of the sky it sees
     float edge = dot( h, side ), sun = clamp( dot( vec3( n, 1.0 ), beam ) * inversesqrt( 1.0 + dot( n, n ) ), 0.0, 2.6 ) * smoothstep( edge - k.w, edge + k.w, k.z );
