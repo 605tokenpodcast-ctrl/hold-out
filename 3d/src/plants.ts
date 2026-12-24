@@ -9,7 +9,7 @@ import { Tile, dampOf, type WorldObject } from '../../src/sim/world';
 import { hashXY } from '../../src/game/art/noise';
 import { mossClump, mossShowing } from '../../src/game/art/moss';
 import { groundLookFor } from '../../src/game/art/ground';
-import { Build, S, U, clamp, dispose, patch, rand, trs, type Patch } from './kit';
+import { Build, CUT, S, U, clamp, dispose, patch, rand, trs, type Patch } from './kit';
 import type { Land } from './land';
 import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
@@ -135,7 +135,7 @@ export class Plants {
       const tree = isTree(o.type), wide = o.type === 'spruce' ? s * (0.8 + (((h >>> 25) & 15) / 15) * 0.38) : s, v = tree ? 0.72 + sp.tint * 0.5 : 0.9 + sp.tint * 0.2, warm = ((h >>> 17) & 15) / 15 - 0.5;
       this.q.setFromAxisAngle(this.up, sp.r);
       this.m.compose(this.p.set(sp.x, sp.y, sp.z), this.q, this.sc.set(wide, s, wide)).toArray(sp.m);
-      sp.c = o.type === 'spruce' ? [v * 0.86 * (1 + warm * 0.28), v * 0.8, v * 0.8 * (1 - warm * 0.22)] : o.type === 'mushroom' ? [v * 2.3, v * 1.75, v * 1.1] : [v, v, v]; // caps bright enough to pick out of the brown leaves
+      sp.c = o.type === 'spruce' ? [v * 0.86 * (1 + warm * 0.28), v * 0.8, v * 0.8 * (1 - warm * 0.22)] : o.type === 'mushroom' ? [v * 1.7, v * 1.35, v * 0.95] : [v, v, v]; // caps bright enough to pick out of the brown leaves
       // A patch, not one clump: two smaller ones by it, so it shows among the leaves and grass.
       if (o.type === 'mushroom') sp.also = [1, 2].map((i) => {
         const a = sp.r + i * 2.3, ax = sp.x + Math.sin(a) * 0.62, az = sp.z + Math.cos(a) * 0.62, k = s * (0.8 - i * 0.12);
@@ -581,7 +581,7 @@ export class Plants {
       if (t === Tile.Forest || t === Tile.Bog) for (let i = 0; i < 3; i++) {
         const h = hashXY(x, y, 940 + i), a = (h & 255) / 255, gx = x + ((h >>> 8) & 255) / 255, gy = y + ((h >>> 16) & 255) / 255, k = 0.7 + (h >>> 24) / 255 * 0.7;
         // Ferns in drifts, gone under once the snow is deep; young spruce where there's light.
-        if (a < 0.42 * lush && snow < 0.7 && t === Tile.Forest) { const v = 0.75 + ((h >>> 3) & 15) / 40; add(2, gx, gy, h % 63 / 10, k * (1 - snow * 0.4), k * (1 - snow * 0.6), 0.02, v * 0.54, v * (0.42 - 0.04 * straw), v * 0.25); }
+        if (a < 0.42 * lush && snow < 0.7 && t === Tile.Forest) { const v = 0.75 + ((h >>> 3) & 15) / 40; add(2, gx, gy, h % 63 / 10, k * (1 - snow * 0.4), k * (1 - snow * 0.6), 0.02, v * 0.57, v * (0.4 - 0.04 * straw), v * 0.215); }
         else if (a > 0.86 + shade * 0.08) { const v = 0.8 + ((h >>> 3) & 15) / 30; add(3, gx, gy, h % 63 / 10, k, k * (0.8 + ((h >>> 5) & 15) / 15), 0.05, ...(this.more ? [v * 0.86, v * 0.76, v * 0.6] as const : [v, v, v * 0.95] as const)); }
       }
       // Dead branches under the trees, thickest in deep woods, and here and there the mossy stump of a tree long gone.
@@ -606,7 +606,7 @@ export class Plants {
   /** What only the Blender plants have: lingonberry in the woods, fireweed in the open, and birch leaves lying about the birches. */
   private undergrowth(x: number, y: number, t: Tile, shade: number, lush: number, snow: number, add: Add) {
     const g = this.g, h = hashXY(x, y, 1010), a = (h & 255) / 255, gx = x + ((h >>> 8) & 255) / 255, gy = y + ((h >>> 16) & 255) / 255, turn = (h >>> 22) / 163, size = 0.75 + ((h >>> 4) & 31) / 50, bare = (1 - this.worn(g.idx(x, y))) * (DETAIL.least > 1 ? 0.6 : 1);
-    if (t === Tile.Forest && a < (0.5 - 0.28 * lush) * bare && snow < 0.5) { const v = 0.8 + ((h >>> 12) & 15) / 40; add(this.more + 2, gx, gy, turn, size, size * (1 - snow * 0.5), 0.02, v * 0.8, v * 0.68, v * 0.62); }
+    if (t === Tile.Forest && a < (0.5 - 0.28 * lush) * bare && snow < 0.5) { const v = 0.8 + ((h >>> 12) & 15) / 40; add(this.more + 2, gx, gy, turn, size, size * (1 - snow * 0.5), 0.02, v * 1.6, v * 1.2, v * 1.5); }
     if ((t === Tile.Meadow || t === Tile.Bog) && lush < 0.45 && a < 0.2 * bare) add(this.more + 3, gx, gy, turn, size, size * (1 - snow * 0.35), 0.02, 1, 1, 1);
     if (g.season < 2 || g.season > 16 || snow > 0.5 || t === Tile.Water || t === Tile.Deep) return;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) for (const o of g.objIndex.get(g.idx(x + dx, y + dy)) ?? []) {
@@ -648,11 +648,11 @@ export class Plants {
 
 /** The Blender spruce's boughs and trunk, in two builds: the second turned and slimmer. Each whole, simpler for further off, and simplest for its shadow. */
 function spruceShapes(v: number): [THREE.BufferGeometry, string][] {
-  const s = model('spruce')!, bark = new THREE.Color('#8a8076');
+  const s = model('spruce')!, bark = new THREE.Color('#d2d2c6');
   return [['trunk', 'bark'], ['boughs', 'needles']].map(([name, mat]) => {
     const g = s.groups.get(name)!, of = (end: string) => g.parts.filter((p) => p.name.endsWith(end)), shade = of('_shade'), low = of('_low'), whole = g.parts.filter((p) => !p.name.includes('_')), geo = new THREE.BufferGeometry(), n = (l: typeof whole) => l.reduce((a, p) => a + p.index[0].length, 0);
     for (const [k, a] of Object.entries(g.attributes)) geo.setAttribute(k, k === 'normal' ? new THREE.BufferAttribute(Float32Array.from(a.array, (q) => q / 127), 3) : a.clone());
-    if (mat === 'bark') { const c = geo.attributes.color; for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * bark.r, c.getY(i) * bark.g, c.getZ(i) * bark.b); }
+    if (mat === 'bark') { const c = geo.attributes.color; for (let i = 0; i < c.count; i++) { const lit = (v: number) => 0.18 + 0.82 * v; c.setXYZ(i, lit(c.getX(i)) * bark.r, lit(c.getY(i)) * bark.g, lit(c.getZ(i)) * bark.b); } }
     if (v) geo.rotateY(2.1).scale(0.92, 0.97, 0.92);
     geo.computeBoundingBox();
     return [tiered(geo, Uint16Array.from([...whole, ...shade, ...low].flatMap((p) => [...p.index[0]])), [[0, n(whole)], [n(whole), n(shade) + n(low)], [n(whole), n(shade)]]), mat];
@@ -699,12 +699,18 @@ const LYING = `{ gHigh = diffuseColor.a;
 }`;
 /** Round a trunk's foot: moss in the damp months, snow drifted against it in winter, and shade where it meets the ground. */
 const FOOT: Pick<Patch, 'vpars' | 'vmain' | 'pars' | 'color'> = {
-  vpars: 'varying float vLow;', pars: 'varying float vLow; float gHigh = 0.5;',
-  vmain: `vLow = transformed.y;
+  vpars: 'varying float vLow; varying vec3 vStem;', pars: 'varying float vLow; varying vec3 vStem; float gHigh = 0.5;',
+  vmain: `vLow = transformed.y; vStem = vec3(0.0, 1.0, 0.0);
           #ifdef USE_INSTANCING
-            vLow *= length(instanceMatrix[1].xyz);
-          #endif`,
-  color: `if (uSnow > 0.25 || uRime > 0.0) {
+            vLow *= length(instanceMatrix[1].xyz); vStem = (instanceMatrix * vec4(vStem, 1.0)).xyz;
+          #endif
+          vStem = (modelMatrix * vec4(vStem, 1.0)).xyz;`,
+  // Where the trunk above is cut away, its foot goes with it, or a star of roots is left lying there.
+  color: `if (uCut > 0.5 && vLow < 1.0) {
+    vec3 ab = uMe - uEye; float t = clamp(dot(vStem - uEye, ab) / dot(ab, ab), 0.0, 1.0), stay = t < 0.985 ? smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(vStem, uEye + ab * t)) : 1.0;
+    keep = min(keep, mix(stay, 1.0, smoothstep(0.6, 1.0, vLow))); if (keep < 0.06 || uSoft < 0.5 && keep < dither(gl_FragCoord.xy)) discard;
+  }
+  if (uSnow > 0.25 || uRime > 0.0) {
     // Blown snow sticks to the weather side in ragged streaks; frost only whitens what stands out.
     vec2 q = vec2(vWP.x - vWP.z, vWP.y); float streak = vnoise(q * vec2(7.0, 2.2)) * 0.6 + vnoise(q * vec2(29.0, 11.0)) * 0.4, side = dot(normalize(vWN), vec3(-0.83, 0.35, 0.42));
     float stuck = smoothstep(0.70, 0.86, streak * 1.05 + side * 0.24 + (gHigh - 0.5) * 0.25 + 0.10 * smoothstep(1.4, 0.2, vLow)) * smoothstep(0.3, 0.8, uSnow);
@@ -714,7 +720,7 @@ const FOOT: Pick<Patch, 'vpars' | 'vmain' | 'pars' | 'color'> = {
   if (vLow < 0.9) {
     vec2 q = abs(vWN.x) > abs(vWN.z) ? vWP.zy : vWP.xy; float n = vnoise(q * 9.0) * 0.6 + vnoise(q * 31.0) * 0.4, fuzz = vnoise(q * 120.0), lie = smoothstep(0.3, 0.75, uSnow);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.062, 0.078, 0.02) * (0.35 + 0.9 * n + 0.5 * fuzz), smoothstep(0.45, 0.0, vLow - n * 0.5) * smoothstep(0.47, 0.62, n + fuzz * 0.1) * 0.85 * (1.0 - lie));
-    diffuseColor.rgb *= 0.55 + 0.45 * smoothstep(-0.05, 0.4, vLow);
+    diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(-0.05, 0.4, vLow);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.84, 0.91), smoothstep(0.2, 0.13, vLow - n * 0.22) * lie);
   }`,
 };

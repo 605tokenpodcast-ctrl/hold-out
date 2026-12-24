@@ -101,6 +101,8 @@ export interface Patch {
   bump?: string;
   /** Shrinks away with distance from you, over these metres, so small things don't pop in and out. */
   fade?: [number, number];
+  /** Shrinks away right in front of the eye too, over these metres, or it covers the picture. */
+  near?: [number, number];
   /** Extra vertex attributes to hand on. */
   vpars?: string; vmain?: string;
   pars?: string;
@@ -116,17 +118,20 @@ export interface Patch {
 
 export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   if (p.cut) { mat.alphaToCoverage = true; if (!mat.alphaTest) { WHOLE.add(mat); mat.addEventListener('dispose', () => WHOLE.delete(mat)); } }
-  mat.customProgramCacheKey = () => p.key + (p.sway ?? 0) + (p.fade ?? '');
+  mat.customProgramCacheKey = () => p.key + (p.sway ?? 0) + (p.fade ?? '') + (p.near ?? '');
   if (p.plain) {
     p = { ...p, uniforms: { ...p.uniforms, uPlain: p.plain }, vpars: ['attribute vec3 aTone; varying vec3 vTone;', p.vpars].join(' '), vmain: ['vTone = aTone;', p.vmain].join(' '), pars: ['uniform float uPlain; varying vec3 vTone;', p.pars].join(' ') };
   }
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine }, p.uniforms);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform vec3 uMe;' + (p.vpars ?? ''))
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform vec3 uMe;' + (p.near ? ' uniform vec3 uEye;' : '') + (p.vpars ?? ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${p.fade ? `#ifdef USE_INSTANCING
           transformed *= 1.0 - smoothstep(${p.fade[0].toFixed(1)}, ${p.fade[1].toFixed(1)}, distance(instanceMatrix[3].xz, uMe.xz));
+        #endif` : ''}
+        ${p.near ? `#ifdef USE_INSTANCING
+          transformed *= smoothstep(${p.near[0].toFixed(1)}, ${p.near[1].toFixed(1)}, distance((instanceMatrix * vec4(0.0, 0.4, 0.0, 1.0)).xyz, uEye));
         #endif` : ''}
         ${p.sway ? `{
           float ph = 0.0;
