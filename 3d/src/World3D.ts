@@ -61,7 +61,7 @@ import { Room } from './room';
 import { Tracks } from './tracks';
 import { Contact, type Patch } from './contact';
 import { Glow } from './glow';
-import { Mess } from './mess';
+import { Mess, tidyUp } from './mess';
 import { steams } from './pot';
 import { cam as look3d } from './view3d';
 import { Mirror } from './mirror';
@@ -132,6 +132,7 @@ export default class World3D implements World {
     this.mirror = new Mirror(this.land);
     this.scene.fog = this.sky.fog;
     const run = this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`; // whose trail, worn ground, mess and shelters these are on this device
+    if (run) tidyUp(run);
     this.camp = new Camp(g, this.land, this.plants, this.tex, run);
     this.marks = new Marks(this.tex, (x, y) => this.floor(x, y));
     this.contact = new Contact((x, y) => this.floor(x, y), this.sky.fog);

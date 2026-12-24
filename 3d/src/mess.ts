@@ -8,7 +8,7 @@ import type { Game } from '../../src/sim/game';
 import type { LogEntry } from '../../src/sim/state';
 import { hash2 } from '../../src/sim/rng';
 import { snowCover } from '../../src/sim/climate';
-import { FillClock } from '../../src/game/trail';
+import { FillClock, TRAIL_LIST } from '../../src/game/trail';
 import { Build, S, clamp, dispose, patch, rand, trs } from './kit';
 import { scan } from './scans';
 import { campBy, shelf } from './tracks';
@@ -28,6 +28,14 @@ const WORDS: [RegExp, Who, Where][] = [
 const DAY = 1440;
 /** The last of it is gone after this many days. */
 export const MESS_DAYS = 4;
+
+/** Clears this device of the worn ground, mess and doorways of runs whose trail has gone (../../src/game/trail.ts keeps the last few), as `run` starts. */
+export function tidyUp(run: string) {
+  try {
+    const kept = new Set([run, ...JSON.parse(shelf.getItem(TRAIL_LIST) ?? '[]') as string[]]), all = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!);
+    for (const k of all) { const m = /^3d\.(?:wear|mess|dirs)\.([^]*)$/.exec(k); if (m && !kept.has(m[1])) localStorage.removeItem(k); }
+  } catch { /* storage blocked */ }
+}
 
 /** Raids in the log in the last few days, oldest first. */
 export function raidsIn(log: LogEntry[], now: number): Raid[] {
