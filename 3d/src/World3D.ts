@@ -1050,7 +1050,7 @@ export default class World3D implements World {
       l.position.set(f.x, f.y + 0.25, f.z); l.color.set(f.color); l.distance = f.reach * 1.5;
       l.intensity = f.power * mix(0.12, 1, dark) * (1 + (Math.sin(t / 90) * 0.05 + Math.sin(t / 37) * 0.04 + Math.random() * 0.03) * (1 + 2.4 * f.flicker));
     });
-    const on = ease(0.3, 0.55, dark) * (this.g.s.exit ? 0 : 1);
+    const on = ease(0.3, 0.55, dark) * ease(-2.5, -5.5, this.sky.deg) * (this.g.s.exit ? 0 : 1); // dusk and dawn are light enough to walk by
     this.you.lamp.getWorldPosition(this.lamp.position);
     // Through your own eyes the beam starts past your hands, or it would blaze on them.
     if (this.stalk) this.lamp.position.copy(this.camera.position).addScaledVector(this.camera.getWorldDirection(this.want), 1);
@@ -1059,6 +1059,8 @@ export default class World3D implements World {
     const near = this.sky.near, hot = this.fires[0];
     near.lampAt.value.copy(this.lamp.position); near.lampTo.value.copy(this.lamp.target.position).sub(this.lamp.position).normalize(); near.lampK.value = on;
     near.fire.value.set(hot.position.x, hot.position.y, hot.position.z, Math.min(1, hot.intensity / 30) * dark);
+    const far = Math.hypot(hot.position.x - this.me.x, hot.position.z - this.me.z); U.bounce.value.copy(hot.color).multiplyScalar(Math.min(0.25, hot.intensity * dark * mix(0.11, 0.18, U.snow.value) / (far * far + 10)));
+    U.bounce.value.r += 0.024 * dark; U.bounce.value.g += 0.029 * dark; U.bounce.value.b += 0.040 * dark; // and a little starlight, so you can always make yourself out
     // A light that's out still costs every pixel its sums: with none lit, leave them all out.
     const lit = this.lamps().some((l) => l.intensity > 0);
     for (const l of this.lamps()) l.visible = lit;

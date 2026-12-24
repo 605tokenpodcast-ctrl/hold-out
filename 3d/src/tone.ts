@@ -15,12 +15,13 @@ const glsl = (m: number[][]) => `mat3(${[0, 1, 2].map((c) => m.map((r) => r[c].t
 
 const chunk = THREE.ShaderChunk as Record<string, string>, was = chunk.tonemapping_pars_fragment;
 chunk.tonemapping_pars_fragment = was.replace(/vec3 AgXToneMapping\( vec3 color \) \{[^]*?\n\}/, `vec3 AgXToneMapping( vec3 color ) {
+  float fire = smoothstep( 3.0, 8.0, color.r / max( color.b, 1e-6 ) ); // light this warm comes from a flame
   color = ${glsl(IN)} * color * mod( toneMappingExposure, 16.0 );
   color = agxDefaultContrastApprox( clamp( log2( max( color, 1e-10 ) ) / ${SPAN.toFixed(1)} + ${(-MIN / SPAN).toFixed(6)}, 0.0, 1.0 ) );
   color = pow( max( color, 0.0 ), vec3( ${PUNCH.toFixed(3)} ) );
   float dim = floor( toneMappingExposure / 16.0 ) / 32.0, bright = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
   if ( dim > 0.0 ) {
-    dim *= 1.0 - smoothstep( 0.22, 0.60, bright );
+    dim *= ( 1.0 - smoothstep( 0.22, 0.60, bright ) ) * ( 1.0 - 0.75 * fire );
     color = mix( mix( vec3( bright ), color, ${COLOUR.toFixed(3)} ), dot( color, vec3( 0.06, 0.60, 0.34 ) ) * vec3( 0.86, 0.98, 1.16 ), dim * 0.72 );
   } else color = mix( vec3( bright ), color, ${COLOUR.toFixed(3)} );
   color = pow( max( ${glsl(TO_AGX)} * color, 0.0 ), vec3( 2.2 ) );

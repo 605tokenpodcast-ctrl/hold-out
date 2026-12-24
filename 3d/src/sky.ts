@@ -129,7 +129,7 @@ const AIR_W = 24, AIR_H = 24;
 /** The sun's full light, as the scene's lamps count it; how much of the sky's gets in among the trees beside what level ground gets; and the exposure the sky's drawn for (World3D sets the land's). */
 const SUN = 4.6, FILL = 3.3, SHOT = 1.95;
 /** How bright the open sky's light reads beside noon's, by the sun's height in degrees: eyes and cameras open up as it sinks, but not all the way. */
-const EYES: [number, number][] = [[-14, 0.004], [-10, 0.04], [-8, 0.11], [-6, 0.24], [-3, 0.46], [0, 0.66], [3, 0.82], [8, 1], [30, 1]];
+const EYES: [number, number][] = [[-14, 0.004], [-10, 0.04], [-8, 0.15], [-6, 0.38], [-3, 0.74], [0, 0.86], [3, 0.92], [8, 1], [30, 1]];
 export function openAt(deg: number): number { let i = 0; while (i < EYES.length - 2 && EYES[i + 1][0] < deg) i++; const [a, x] = EYES[i], [b, y] = EYES[i + 1]; return mix(x, y, clamp((deg - a) / (b - a))); }
 const lum = (c: readonly number[]) => c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
 
@@ -156,7 +156,7 @@ export class Sky {
   private night: NightLights;
   private du = {
     uTime: U.time, hor: { value: new THREE.Vector3() }, glow: { value: new THREE.Vector3() },
-    sunDir: { value: new THREE.Vector3(0, -1, 0) }, sunK: { value: 0 }, moonDir: { value: new THREE.Vector3(0, -1, 0) }, moonAge: { value: 0 }, moonK: { value: 0 },
+    sunDir: { value: new THREE.Vector3(0, -1, 0) }, sunK: { value: 0 }, moonDir: { value: new THREE.Vector3(0, -1, 0) }, moonAge: { value: 0 }, moonLit: { value: 0 }, moonK: { value: 0 },
     stars: { value: 0 }, aurora: { value: 0 }, halo: { value: 0 },
     /** The clear sky's colours, by how far round from the sun and how high; the bearing of the sun; and two pictures of cloud, the share of the second, how much of each shows, and how the clouds look lit and unlit. */
     air: { value: null as THREE.Texture | null }, sunAt: { value: 0 }, cloudA: { value: NO_CLOUDS as THREE.Texture }, cloudB: { value: NO_CLOUDS as THREE.Texture }, cloudT: { value: 0 }, cloudK: { value: new THREE.Vector2() }, lit: { value: new THREE.Vector3() }, dim: { value: new THREE.Vector3() }, far: { value: new THREE.Vector3() }, haze: U.glow, hazeK: U.glowK, hills: { value: 1 }, crisp: { value: 0 }, veil: { value: 0 }, mist: U.mist, eye: U.eye, milk: { value: new THREE.Matrix3() }, white: { value: 0 }, fog3: { value: null as THREE.Texture | null }, ridges: { value: null as THREE.Texture | null }, range: { value: null as THREE.Texture | null }, light: U.sun, lightCol: U.sunCol,
@@ -173,7 +173,7 @@ export class Sky {
       side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: this.du,
       vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = (projectionMatrix * modelViewMatrix * vec4(position, 1.0)).xyww; }', // as far as can be, and drawn last: only where nothing stands before it
       fragmentShader: `
-        varying vec3 d; uniform float uTime, sunK, moonAge, moonK, stars, aurora, halo, hazeK, hills, crisp, white, veil, mist;
+        varying vec3 d; uniform float uTime, sunK, moonAge, moonLit, moonK, stars, aurora, halo, hazeK, hills, crisp, white, veil, mist;
         uniform vec3 hor, glow, sunDir, moonDir, lit, dim, far, haze, eye, light, lightCol; uniform mat3 milk;
         float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
@@ -196,7 +196,7 @@ export class Sky {
           float m = dot(v, moonDir); vec2 cloud = clouds(at, up); float cl = cloud.x;
           if (cl > 0.004) {
             // Light coming through the thin of the cloud, round the sun and the moon.
-            float through = pow(s, 9.0) * sunK * 0.55 * (1.0 - cloudT * cloudK.y) + pow(max(m, 0.0), 22.0) * moonK * 0.32;
+            float through = pow(s, 9.0) * sunK * 0.55 * (1.0 - cloudT * cloudK.y) + pow(max(m, 0.0), 22.0) * moonK * moonLit * 0.32;
             c = mix(c, mix(dim, lit, cloud.y) + glow * through * (0.35 + 0.65 * cloud.y), cl);
           }
           c += glow * sunK * (smoothstep(0.99955, 0.9998, s) * 1.6 + pow(s, 900.0) * 0.6 + pow(s, 60.0) * 0.12) * (1.0 - cl * 0.85);
@@ -207,9 +207,10 @@ export class Sky {
             float ph = moonAge * 6.28318, zz = sqrt(max(0.0, 1.0 - r * r));
             float shine = smoothstep(-0.05, 0.12, dot(vec3(p, zz), vec3(sin(ph), 0.0, -cos(ph))));
             float disc = smoothstep(1.0, 0.94, r);
-            c = mix(c, vec3(0.93, 0.95, 0.98) * (0.8 + 0.25 * n2(p * 2.4)) * shine + c * 0.8 * (1.0 - shine), disc * moonK * (1.0 - cl * 0.8));
-            c += vec3(0.5, 0.6, 0.8) * moonK * pow(max(m, 0.0), 260.0) * 0.35;
-            c += vec3(0.8, 0.85, 1.0) * halo * moonK * 0.12 * exp(-pow((acos(min(m, 1.0)) - 0.384) * 40.0, 2.0));
+            // Its dark side is the sky's own colour, but for a little light off the earth when it's thin and the night is dark.
+            c = mix(c, max(c, vec3(0.93, 0.95, 0.98) * (0.8 + 0.25 * n2(p * 2.4))), shine * disc * moonK * (1.0 - cl * 0.8));
+            c += vec3(0.5, 0.6, 0.8) * moonK * (moonLit * 0.35 * pow(max(m, 0.0), 260.0) + 0.05 * (1.0 - moonLit) * stars * disc * (1.0 - shine));
+            c += vec3(0.8, 0.85, 1.0) * halo * moonK * moonLit * 0.12 * exp(-pow((acos(min(m, 1.0)) - 0.384) * 40.0, 2.0));
           }
           float hz = hazeK > 0.0 ? pow(s, 5.0) * hazeK * exp(-up * 6.0) : 0.0;
           // Real mountains (../art/sky.py) behind a near row of wooded hills, lit by whatever lights the land.
@@ -297,7 +298,9 @@ export class Sky {
     this.fog.far = see; this.fog.near = w.white > 0.4 ? 2 : see * mix(0.22, 0.34, 1 - w.grey);
     // The far shore fades into the wooded hills behind it, not into the sky: dark and blue in clear air, paler under snow, gone when snow or rain hides them.
     const hills = clamp((w.see - 45) / 90), wood = lerp3(lerp3([0.34, 0.44, 0.47], [0.52, 0.60, 0.64], w.grey), [0.66, 0.73, 0.80], U.snow.value * 0.75), dist = lerp3(hor, [hor[0] * wood[0], hor[1] * wood[1], hor[2] * wood[2]], hills);
-    du.far.value.set(...dist); this.fog.color.setRGB(...dist, THREE.SRGBColorSpace); U.air.value.set(...hor);
+    du.far.value.set(...dist); this.fog.color.setRGB(...dist, THREE.SRGBColorSpace); 
+    // Mist takes its light from the whole sky, so at dawn and dusk it's paler and greyer than the air behind it.
+    const top = this.low.top, whole = lerp3(hor, top, 0.45), pale = lum(whole) * 1.12, half = 0.55 * ease(9, 1, deg) * ease(-14, -7, deg); U.air.value.set(...lerp3(hor, [pale * 0.97, pale, pale * 1.05], half));
     // In clear air the furthest trees keep a little of their own colour. Where trees stop short of the skyline, the haze has to hide that.
     U.haze.value = far > 88 || this.lost < far ? mix(0.87, 1, clamp((110 - w.see) / 40)) : 0.97;
     U.mist.value = mistAt(g, day, hour, w);
@@ -306,10 +309,10 @@ export class Sky {
     U.glow.value.copy(du.glow.value); U.glowK.value = 0.7 * (1 - w.grey) * ease(-7, -2, deg) * (1 - ease(4, 10, deg)); // none by day, when it would cost every pixel a sum
     du.veil.value = 560 / (w.see * w.see) * (1 + 0.5 * wave) - 0.0155; du.hills.value = hills; du.white.value = U.snow.value; du.crisp.value = crispAt(w.grey, dark);
     this.dirOf(at.az, deg * Math.PI / 180, du.sunDir.value); du.sunAt.value = Math.atan2(Math.cos(at.az), -Math.sin(at.az)); du.sunK.value = sun ? (1 - w.grey * 0.93) * ease(0, 0.05, sun.elev) : 0;
-    const age = moonAge(g.s.seed, day, hour), high = moonHigh(age, hour), transit = (12 + age / LUNAR * 24) % 24, off = ((hour - transit + 36) % 24) - 12;
+    const age = moonAge(g.s.seed, day, hour), high = moonHigh(age, hour), full = 0.5 - 0.5 * Math.cos(age / LUNAR * Math.PI * 2), transit = (12 + age / LUNAR * 24) % 24, off = ((hour - transit + 36) % 24) - 12;
     this.dirOf(off / 12 * Math.PI, high * 0.95 - 0.02, du.moonDir.value);
     this.moonSheen = high > 0 ? clamp(k * moonL * (1 - w.grey * 0.95) * ease(0, 0.25, high) * 1.6) : 0;
-    du.moonAge.value = age / LUNAR; du.moonK.value = high > 0 ? k * (1 - w.grey * 0.9) + (1 - k) * 0.25 * (1 - w.grey) : 0;
+    du.moonAge.value = age / LUNAR; du.moonLit.value = full; du.moonK.value = high > 0 ? k * (1 - w.grey * 0.9) + (1 - k) * 0.25 * (1 - w.grey) : 0;
     du.stars.value = ease(0.6, 1, dark) * ease(-4.5, -9, deg) * (1 - w.grey) * (1 - 0.6 * moonL);
     const au = g.s.sighting?.kind === 'aurora' && g.s.minute < g.s.sighting.until ? 1 : 0;
     this.auroraNow += (au - this.auroraNow) * Math.min(1, dt * 0.5);
@@ -378,13 +381,15 @@ export class Sky {
   /** Works out the sky's colours on screen, when they've changed enough to see. */
   private paint(H: Hour, tint: (c: readonly number[], k: number) => RGB, shot: number, grey: number, gz: RGB, gh: RGB, late: number, nz: RGB, nh: RGB, omen: number[], omenK: number, flare: number) {
     const key = [this.deg * 12, grey * 60, late * 80, gz[0] * 150, gh[0] * 150, nz[2] * 300, nh[2] * 300, omenK * 40, flare * 40].map(Math.round).join(); if (key === this.painted) return; this.painted = key;
-    const A = this.air0, data = this.airPic.image.data as Uint16Array, half = THREE.DataUtils.toHalfFloat, from = [0, 0, 0], at = (i: number, j: number, k: number) => H.look[(j * A.turns + i) * 3 + k], L = this.low;
+    const A = this.air0, data = this.airPic.image.data as Uint16Array, half = THREE.DataUtils.toHalfFloat, from = [0, 0, 0], at = (i: number, j: number, k: number) => H.look[(j * A.turns + i) * 3 + k], L = this.low, fire = ease(7, 1, this.deg) * ease(-8, -3, this.deg);
     for (const c of [L.away, L.toward, L.top]) c.fill(0);
     for (let j = 0; j < AIR_H; j++) for (let i = 0; i < AIR_W; i++) {
       const x = i / (AIR_W - 1) * (A.turns - 1), y = j / (AIR_H - 1) * (A.ups - 1), p = Math.min(A.turns - 2, Math.floor(x)), q = Math.min(A.ups - 2, Math.floor(y)), u = x - p, v = y - q, up = (j / (AIR_H - 1)) ** 2, side = Math.max(0, 1 - i / (AIR_W - 1) * 1.6) * Math.exp(-up * 5), pale = 0.4 * Math.exp(-up * 7) * (1 - side) * ease(0, 5, this.deg), blue = ease(4, -4, this.deg) * (1 - 0.75 * side);
       for (let k = 0; k < 3; k++) from[k] = mix(mix(at(p, q, k), at(p + 1, q, k), u), mix(at(p, q + 1, k), at(p + 1, q + 1, k), u), v) * mix(1, omen[k], side * omenK) * mix(1, flare, side);
       // Haze takes some colour out of the air low down; and at dusk the sky overhead is bluer to the eye than the sums say.
       const l = lum(from); for (let k = 0; k < 3; k++) from[k] = mix(from[k], l * [0.90, 0.99, 1.16][k], pale) * mix(1, [0.62, 0.92, 1.35][k], blue);
+      // Round a sun on the skyline the colours are deep, not washed out: gold low down, rose above it.
+      if (fire > 0 && side > 0) { const m = lum(from), f = fire * side; for (let k = 0; k < 3; k++) from[k] = Math.max(0, m + (from[k] - m) * (1 + 0.55 * f)) * mix(1, [1.22, 0.93, 0.72][k], f); }
       const c = lerp3(lerp3(grey < 1 ? shown(tint(from, 1), shot) : gz, lerp3(gh, gz, ease(0, 0.7, up)), grey), lerp3(nh, nz, ease(0, 0.6, up)), late), o = (j * AIR_W + i) * 4;
       for (let k = 0; k < 3; k++) data[o + k] = half(c[k]);
       const add = (to: RGB, w: number) => { for (let k = 0; k < 3; k++) to[k] += c[k] * w; };
