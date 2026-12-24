@@ -76,7 +76,7 @@ export class CampMats {
     this.pit = tex.stone;
     const lam = (o: THREE.MeshLambertMaterialParameters, key: string, snow = true, color?: string) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), { key, snow, cut: true, color });
     // Bark on and bark off are two strips of one picture, so all the wood in camp is one mesh. Snow only settles on what's nearly level.
-    const timber = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.timber, normalMap: tex.timberN }), { key: 'c-timber', snow: true, lie: [0.62, 1], hold: 0.9, cut: true, shine: { wet: 0.6, grain: 0.009 } });
+    const timber = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.timber, normalMap: tex.timberN }), { key: 'c-timber', snow: true, color: GREYED, lie: [0.62, 1], hold: 0.9, cut: true, shine: { wet: 0.6, grain: 0.009 } });
     this.bark = { mat: timber, strip: TIMBER.bark, end: 0, ends: '#a89880' }; this.wood = { mat: timber, strip: TIMBER.wood, end: 1, ends: '#ffffff' };
     // Burning wood: charred, with the fire showing in its cracks.
     const char = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.timber }), { key: 'c-char', cut: true, glow: '{ float k = vnoise(vWP.xz * 34.0 + vWP.y * 21.0) * vnoise(vWP.zx * 11.0 + vWP.y * 9.0 + uTime * 0.35); outgoingLight += vec3(2.6, 0.55, 0.06) * smoothstep(0.34, 0.62, k); }' });
@@ -132,7 +132,9 @@ const snowMat = (key: string) => patch(new THREE.MeshLambertMaterial({ vertexCol
 export const placeScan = (b: Build, m: THREE.Material, name: Scan, at: V, turn: number, size = 1, color = '#ffffff') => b.add(m, scan(name), color, trs(at, [0, turn, 0], [size, size, size]));
 /** A scanned stone, by its width, height and depth (metres). */
 export const stone = (b: Build, m: THREE.Material, i: number, at: V, size: V, color: string, turn: V) => { const n = ROCK_HIGH.length, k = ((i % n) + n) % n; return b.add(m, rock(k), color, trs(at, turn, [size[0], size[1] / ROCK_HIGH[k], size[2]])); };
-const WOOD = '#8b8175', PALE = '#c9a77a', SNOW = '#d7e2f0', DARK = '#0b0a09';
+/** Wood that's stood in the weather loses its red. */
+const GREYED = 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))) * vec3(1.05, 1.0, 0.93), 0.35);';
+const WOOD = '#a89f93', PALE = '#c9a77a', SNOW = '#d7e2f0', DARK = '#0b0a09';
 
 interface Fire { st: Structure; at: THREE.Vector3; flames: Flame[]; ember: THREE.Mesh | null; smoke: number; spark: number; hidden: boolean; high: number }
 
@@ -313,7 +315,7 @@ export class Camp {
       // No two the same length or thickness, laid in the hollows of the row below, their ends all in and out.
       for (let j = 0; j < rows; j++) for (let i = 0; i < 6 - j * (wood === 1 ? 3 : 1); i++) {
         const x = -0.65 + i * 0.25 + j * 0.12, y = 0.115 + j * 0.205, R = 0.085 + r() * 0.045, slip = (r() - 0.5) * 0.16, skew = (r() - 0.5) * 0.05;
-        b.log(M.bark, [x + skew, y + (r() - 0.5) * 0.02, -0.6 + slip - r() * 0.1], [x - skew, y + (r() - 0.5) * 0.02, 0.62 + slip + r() * 0.1], R, ['#8e8c86', '#77746c', '#a19c90', '#8d8069'][Math.floor(r() * 4)], R * (0.86 + r() * 0.12), 10);
+        b.log(M.bark, [x + skew, y + (r() - 0.5) * 0.02, -0.6 + slip - r() * 0.1], [x - skew, y + (r() - 0.5) * 0.02, 0.62 + slip + r() * 0.1], R, ['#aaa69e', '#8f8a80', '#bab3a5', '#a6977c'][Math.floor(r() * 4)], R * (0.86 + r() * 0.12), 10);
       }
       for (let i = 0; i < sticks * 6; i++) { const x = 0.85 + r() * 0.35, thick = 0.011 + r() * 0.014; b.log(M.bark, [x, 0.03 + r() * 0.12, -0.62 + r() * 0.35], [x + (r() - 0.5) * 0.34, 0.04 + r() * 0.16, 0.35 + r() * 0.4], thick, ['#8d8a82', '#6f6a60', '#a0927c'][i % 3], thick * 0.6, 5); }
       if (M.scan) for (let i = 0; i < 3; i++) placeScan(b, M.scan, i % 2 ? 'bark2' : 'bark1', [0.5 + r() * 0.5 - i * 0.5, -0.01, 0.95 + r() * 0.2], r() * 6, 0.6);
@@ -443,7 +445,7 @@ function rack(b: Build, M: CampMats, load: { fish: number; meat: number }) {
   for (const [y, z] of [[1.36, 0], [0.92, 0.16], [0.92, -0.16]] as const) b.log(M.bark, [-0.85, y, z], [0.85, y, z], 0.024, WOOD, 0.02);
   for (let i = 0; i < load.fish + load.meat; i++) {
     const x = -0.6 + i * 0.235, fish = i < load.fish;
-    if (M.gear) { b.add(M.gear.cool, gear(fish ? 'fishdry' : i % 2 ? 'strip' : 'strip2'), 0xffffff, trs([x, 1.36, 0], [0, i % 3 ? 0 : Math.PI, 0], [1 + 0.1 * Math.sin(i * 3), 1 + 0.12 * Math.sin(i * 5), 1])); continue; }
+    if (M.gear) { b.add(M.gear.cool, gear(fish ? 'fishdry' : i % 2 ? 'strip' : 'strip2'), fish ? '#a9a49c' : '#a88c84', trs([x, 1.36, 0], [0, i % 3 ? 0 : Math.PI, 0], [1 + 0.1 * Math.sin(i * 3), 1 + 0.12 * Math.sin(i * 5), 1])); continue; }
     // A split fish hung by its tail with the two sides either side of the pole, or a long strip of meat folded over it.
     const y = 1.385, l = fish ? 0.3 + 0.03 * Math.sin(i * 5) : 0.36 + 0.05 * Math.sin(i * 3);
     for (const s of [-1, 1]) {
