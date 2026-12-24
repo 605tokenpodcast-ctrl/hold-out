@@ -117,9 +117,6 @@ function ridgePicture(tops: Float32Array | null): THREE.DataTexture {
   return picture(out, n, 1, THREE.RGBAFormat);
 }
 
-/** How fast the mist thins with height, per metre (kit.ts has the same sum for the land). */
-const THIN = 0.42;
-
 const GREEN = new THREE.Color(0.10, 0.62, 0.34);
 
 /** How thick the mist lies on the low ground and the lake: most round sunrise after a still night, more on some days than others, and a little in rain. */
@@ -160,6 +157,8 @@ export class Sky {
   readonly falling = this.coming.group;
   /** Where the headlamp and the nearest fire are, for what falls through their light. */
   readonly near = this.coming.u;
+  /** The colours smoke has where the sun falls on it and where it doesn't, how much of its light comes straight from the sun, which way that is, and how dark it is out. */
+  readonly smoke = { lit: new THREE.Vector3(), dim: new THREE.Vector3(), sun: 0, to: new THREE.Vector3(), dark: 0 };
   /** How high the ground is at a place (metres), for rain to splash on. */
   set floor(f: (x: number, z: number) => number) { this.coming.floor = f; }
   private night: NightLights;
@@ -260,7 +259,7 @@ export class Sky {
           }
           // Falling snow and rain hide the sky as they hide the land; so does mist, looking along it.
           if (veil > 0.004) c = mix(c, hor, 1.0 - exp(-veil / max(up, 0.02)));
-          if (mist > 0.0) c = mix(c, hor * 1.05, 1.0 - exp(-mist * exp(-eye.y * ${THIN}) / (${THIN} * max(up, 0.004))));
+          if (mist > 0.0) c = mix(c, hor * 1.02, 1.0 - exp(-mist * (shine > 0.5 ? 0.3 * log(1.0 + exp(min((1.2 - eye.y) / 0.3, 60.0))) + exp(-eye.y * 0.22) * 0.9 : exp(-eye.y * 0.42) * 1.7) / max(up, 0.004)));
           c = mix(c, haze, hz * 0.8);
           gl_FragColor = vec4(c, 1.0);
         }`,
@@ -346,6 +345,7 @@ export class Sky {
     const nc = lerp3([0.03, 0.035, 0.055], [0.13, 0.16, 0.22], night), thick = clamp(w.grey * 1.6 - 0.75);
     du.lit.value.set(...lerp3(lerp3(body(0.48, 1.4), lerp3(gh, gz, 0.3).map((v) => Math.min(1, v * 1.12)) as RGB, thick), nc, late)); du.dim.value.set(...lerp3(lerp3(body(0.10, 1.7), lerp3(gz, gh, 0.3).map((v) => v * 0.60) as RGB, thick), nc.map((v) => v * 0.6) as RGB, late));
     this.dome.position.copy(cam.position);
+    const sm = this.smoke; sm.lit.copy(du.lit.value).multiplyScalar(0.96); sm.dim.copy(du.dim.value).lerp(U.air.value, 0.5); sm.sun = du.sunK.value; sm.to.copy(du.sunDir.value); sm.dark = dark;
     const green = du.aurora.value * (0.75 + 0.25 * Math.sin(t * 0.13) * Math.sin(t * 0.31));
 
     // Light on the land: the sun by day, the moon by night.

@@ -18,10 +18,10 @@ import { CACHE_BUNDLES, boneStep, cacheStep, keptFood, lastBigGame, rackLoad, st
 import { CAMP_SEEN, carcassStage } from '../../src/game/camp-birds';
 import { PLACE_KILL, PLACE_LODGE, type TapKind } from '../../src/game/tap';
 import { plumeFor } from '../../src/game/plume';
-import { Build, S, TIMBER, clamp, dispose, hide, patch, rand, trs, type Grain, mossRoll } from './kit';
+import { Build, S, TIMBER, clamp, dispose, hide, mix, patch, rand, trs, type Grain, mossRoll } from './kit';
 import { facing } from './animals';
 import { Kill, killReady } from './kill';
-import { Flame, PUFF, type Puffs } from './fx';
+import { Flame, PUFF, type Puffs, type Vent } from './fx';
 import { between, gear, gearMats, gearReady, loadGear, tool, toolMat, toolsReady } from './gear';
 import type { Land } from './land';
 import type { Patch } from './contact';
@@ -136,7 +136,7 @@ export const stone = (b: Build, m: THREE.Material, i: number, at: V, size: V, co
 const GREYED = 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))) * vec3(1.05, 1.0, 0.93), 0.35);';
 const WOOD = '#a89f93', PALE = '#c9a77a', SNOW = '#d7e2f0', DARK = '#0b0a09';
 
-interface Fire { st: Structure; at: THREE.Vector3; flames: Flame[]; ember: THREE.Mesh | null; smoke: number; spark: number; hidden: boolean; high: number }
+interface Fire { st: Structure; at: THREE.Vector3; flames: Flame[]; ember: THREE.Mesh | null; /** where its smoke starts */ smokes: THREE.Vector3; spark: number; hidden: boolean }
 
 export class Camp {
   readonly group = new THREE.Group();
@@ -160,6 +160,8 @@ export class Camp {
   readonly beasts = new THREE.Group();
   /** Chimneys and smoke holes with a fire under them. */
   private vents: THREE.Vector3[] = [];
+  /** Everything that smokes, nearest first (Smoke in fx.ts draws it). */
+  readonly plumes: Vent[] = [];
   /** Where meltwater drips off each finished shelter's roof (#207). */
   lips: { x: number; z: number; at: THREE.Vector3[] }[] = [];
 
@@ -340,7 +342,7 @@ export class Camp {
   }
 
   private fire(st: Structure, at: THREE.Vector3): Fire {
-    const f: Fire = { st, at, flames: [], ember: null, smoke: 0, spark: 0, hidden: false, high: 0 };
+    const f: Fire = { st, at, flames: [], ember: null, smokes: new THREE.Vector3(), spark: 0, hidden: false };
     if (st.fuel > 0) for (let i = 0; i < (this.film ? 2 : 3); i++) { const x = new Flame(st.id * 3 + i, this.film); x.mesh.position.copy(at).add(new THREE.Vector3([0, 0.14, -0.13][i], this.film ? 0.02 : 0.1, [0, 0.08, -0.06][i])); this.group.add(x.mesh); f.flames.push(x); }
     return f;
   }
@@ -348,8 +350,7 @@ export class Camp {
   /** Flames, smoke and sparks. `far`: too far off to matter. */
   animate(dt: number, dark: number, puffs: Puffs, sparks: Puffs) {
     for (const k of this.kills) k.fur();
-    const g = this.g, s = g.s, w = g.climate.weather, grey = 0.86 - dark * 0.62;
-    const smoke = (x: number, y: number, z: number, L: { smokeEnd: number; smokeA: number }, tall: number) => { if (this.steam < 1 && Math.random() < 0.4) return; puffs.add(x + (Math.random() - 0.5) * 0.15, y, z + (Math.random() - 0.5) * 0.15, (Math.random() - 0.5) * 0.12, 0.75 + Math.random() * 0.45, (Math.random() - 0.5) * 0.12, 5 + tall * 5, 0.22, 0.9 + L.smokeEnd * 2.4, L.smokeA * 1.35 / (0.4 + 0.6 * this.steam), [grey * (0.9 + 0.3 * dark), grey * (0.95 + 0.05 * dark), grey * (1 - 0.1 * dark)], 0, PUFF.smoke); };
+    const g = this.g, s = g.s, w = g.climate.weather; this.plumes.length = 0;
     for (const f of this.fires) {
       const L = fireLook(f.st.fuel, f.st.coals), burning = f.st.fuel > 0;
       if (burning) {
@@ -361,29 +362,21 @@ export class Camp {
       const last = this.lastFuel.get(f.st.id);
       if (last !== undefined && f.st.fuel > last + 20) { for (let i = 0; i < 26; i++) spark(sparks, f.at); this.fed.set(f.st.id, performance.now()); }
       this.lastFuel.set(f.st.id, f.st.fuel);
-      const plume = plumeFor(L, burning, w, dark);
-      if (L.smokeEvery) { f.smoke += dt * 1000; while (f.smoke > L.smokeEvery) { f.smoke -= L.smokeEvery; smoke(f.at.x, f.at.y + (burning ? 0.9 : 0.3), f.at.z, L, plume.thick); } }
-      // #145: in calm or middling wind a burning fire's smoke climbs on up past the treetops as a thin
-      // column, so you can find your way back to camp by it (the wind lays it over, see Puffs.update).
-      if (burning && plume.thick > 0 && w !== 'wind') {
-        f.high += dt;
-        while (f.high > 0.45) {
-          f.high -= 0.45;
-          puffs.add(f.at.x + (Math.random() - 0.5) * 0.3, f.at.y + 2.2, f.at.z + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.1, 1.55 + Math.random() * 0.35, (Math.random() - 0.5) * 0.1, 13 + Math.random() * 3, 0.9, 4.6, 0.55 * plume.thick, [grey * 0.95, grey * 0.97, grey], 0, PUFF.smoke);
-        }
-      }
+      // #145: a burning fire's smoke climbs on up past the treetops as a thin column, so you can find your way back to camp by it; the wind lays it over.
+      if (L.smokeEvery) this.plumes.push({ id: f.st.id, at: f.smokes.set(f.at.x, f.at.y + (burning ? 0.7 : 0.25), f.at.z), thick: burning ? Math.min(1, 0.35 + L.smokeA * 1.9) : 0.3, wide: burning ? FIRE_SIZE[fireTier(f.st.fuel)] : 0.6, last: burning ? mix(8, 15, plumeFor(L, burning, w, dark).thick) * (w === 'wind' ? 0.7 : 1) : 5, fire: burning ? 1 : 0.12, fresh: last === 0 });
       // #160: wet wood just put on, and snow or rain falling in, go up as low pale wisps off the edge of the fire, apart from its smoke.
-      const wet = burning ? Math.max(fireSteam(w, snowCover(g.season), g.air), performance.now() - (this.fed.get(f.st.id) ?? -1e9) < 5000 ? 0.8 : 0) : 0, pale = 0.97 - dark * 0.5, tone = 0.93 - 0.24 * snowCover(g.season); // greyer over snow, or white on white hides it
-      if (wet > 0.05 && Math.random() < dt * 24 * wet * this.steam) { const a = Math.random() * 6.283, r = 0.36 + Math.random() * 0.18; puffs.add(f.at.x + Math.cos(a) * r, f.at.y + 0.14, f.at.z + Math.sin(a) * r, Math.cos(a) * 0.1, 0.55 + Math.random() * 0.35, Math.sin(a) * 0.1, 1.6, 0.24, 0.9, 0.55 + 0.2 * snowCover(g.season), [pale * tone, pale * (tone + 0.03), pale * (tone + 0.07)], 0, PUFF.wisp); }
+      const wet = burning ? Math.max(fireSteam(w, snowCover(g.season), g.air), performance.now() - (this.fed.get(f.st.id) ?? -1e9) < 5000 ? 0.8 : 0) : 0, tone = 0.90 - 0.24 * snowCover(g.season); // greyer over snow, or white on white hides it; and at night all the light it has is the fire's
+      if (wet > 0.05 && Math.random() < dt * 24 * wet * this.steam) { const a = Math.random() * 6.283, r = 0.36 + Math.random() * 0.18; puffs.add(f.at.x + Math.cos(a) * r, f.at.y + 0.14, f.at.z + Math.sin(a) * r, Math.cos(a) * 0.1, 0.55 + Math.random() * 0.35, Math.sin(a) * 0.1, 1.6, 0.24, 0.9, 0.55 + 0.2 * snowCover(g.season), [mix(tone, 0.36, dark), mix(tone + 0.03, 0.22, dark), mix(tone + 0.07, 0.14, dark)], 0, PUFF.wisp); }
       if (L.sparkEvery) { f.spark += dt * 1000; while (f.spark > L.sparkEvery) { f.spark -= L.sparkEvery; spark(sparks, f.at); } }
     }
     // The pot (or pan) you're cooking in.
     if (this.steaming) {
-      const f = [...this.fires].filter((q) => q.st.fuel > 0 || q.st.coals).sort((a, b) => Math.hypot(a.at.x - s.x * S, a.at.z - s.y * S) - Math.hypot(b.at.x - s.x * S, b.at.z - s.y * S))[0], p = f && this.pot && this.pot.distanceTo(f.at) < 1.5 ? this.pot : f?.at, pale = 0.98 - dark * 0.5;
+      const f = [...this.fires].filter((q) => q.st.fuel > 0 || q.st.coals).sort((a, b) => Math.hypot(a.at.x - s.x * S, a.at.z - s.y * S) - Math.hypot(b.at.x - s.x * S, b.at.z - s.y * S))[0], p = f && this.pot && this.pot.distanceTo(f.at) < 1.5 ? this.pot : f?.at; const pale: [number, number, number] = [mix(0.98, 0.42, dark), mix(0.98, 0.29, dark), mix(0.98, 0.20, dark)];
       this.boil += dt * 13 * this.steam;
-      for (; this.boil > 1; this.boil--) if (p) puffs.add(p.x + (Math.random() - 0.5) * 0.12, p.y + (p === this.pot ? 0.24 : 0.5), p.z + (Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.08, 0.42 + Math.random() * 0.3, (Math.random() - 0.5) * 0.08, 1.9, 0.1, 0.62, 0.75, [pale, pale, pale], 0, PUFF.wisp);
+      for (; this.boil > 1; this.boil--) if (p) puffs.add(p.x + (Math.random() - 0.5) * 0.12, p.y + (p === this.pot ? 0.24 : 0.5), p.z + (Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.08, 0.42 + Math.random() * 0.3, (Math.random() - 0.5) * 0.08, 1.9, 0.1, 0.62, 0.75, pale, 0, PUFF.wisp);
     }
-    for (const v of this.vents) if (Math.random() < dt * 5) smoke(v.x, v.y, v.z, { smokeEnd: 0.8, smokeA: 0.3 }, 0.8);
+    this.vents.forEach((at, i) => this.plumes.push({ id: -1 - i, at, thick: 0.6, wide: 0.5, last: 11, fire: 0 }));
+    this.plumes.sort((a, b) => Math.hypot(a.at.x - s.x * S, a.at.z - s.y * S) - Math.hypot(b.at.x - s.x * S, b.at.z - s.y * S));
   }
 
   /** The lights your camp gives off, brightest first round you. */

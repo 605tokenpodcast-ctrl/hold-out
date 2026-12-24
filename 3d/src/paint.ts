@@ -289,10 +289,18 @@ export function makeTextures() {
   // The flames' film holds one number a place, so it takes a quarter of the room on the graphics card. Without it they're worked out as they're drawn (fx.ts).
   const flame = photo('flame') ? shot('flame', () => new THREE.Texture(), THREE.NoColorSpace) : null;
   if (flame) { flame.format = THREE.RedFormat; flame.anisotropy = 1; }
+  // Smoke's film likewise (Smoke in fx.ts). Without it: streaks of plain noise, finer in the young smoke.
+  const smoke = shot('smoke', () => canvas(512, 256, (c) => {
+    const im = c.createImageData(512, 256), r = rand(83), G = Float32Array.from({ length: 4096 }, r), at = (i: number, j: number) => G[(j & 63) * 64 + (i & 63)], f = (v: number) => v * v * (3 - 2 * v);
+    const n = (x: number, y: number, turn: number) => { const i = Math.floor(x), j = Math.floor(y), u = f(x - i), v = f(y - j), a = j % turn, b = (j + 1) % turn; return (at(i, a) * (1 - u) + at(i + 1, a) * u) * (1 - v) + (at(i, b) * (1 - u) + at(i + 1, b) * u) * v; };
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 512; x++) { const u = ((x & 63) + 0.5) / 32 - 1, k = x >> 6, w = n(k * 9 + u * 1.5, y / 32, 8) - 0.5, v = 0.6 * n(k * 9 + (u + w) * 2.5, y / 16, 16) + 0.4 * n(k * 9 + (u + w) * 6, y / 8, 32); const i = (y * 512 + x) * 4; im.data[i] = im.data[i + 1] = im.data[i + 2] = 255 * clamp(v * 1.5 * Math.max(0, 1 - (u + w * 0.6) ** 2)); im.data[i + 3] = 255; }
+    c.putImageData(im, 0, 0);
+  }), THREE.NoColorSpace);
+  smoke.format = THREE.RedFormat; smoke.anisotropy = 1; smoke.wrapT = THREE.RepeatWrapping;
   // Boughs on a roof, and the strip of tips for its edges; without them the forest floor's picture and a bough's do.
   const thatch = photo('thatch') ? tile(shot('thatch', () => new THREE.Texture())) : null, thatchN = photo('thatch_n') ? tile(shot('thatch_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, eaves = shot('eaves', () => bough.clone());
   eaves.wrapS = THREE.RepeatWrapping;
-  return { scans, flame, thatch, thatchN, eaves, litter, moss, turf, stone, gravel, fern, bark, birch, timber, timberN: photo('timber_n') ? tile(shot('timber_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, bough, leaves, twigs, grass, cattail, ground, ripple, ice, snow, puff, prints };
+  return { scans, flame, smoke, thatch, thatchN, eaves, litter, moss, turf, stone, gravel, fern, bark, birch, timber, timberN: photo('timber_n') ? tile(shot('timber_n', () => new THREE.Texture(), THREE.NoColorSpace)) : null, bough, leaves, twigs, grass, cattail, ground, ripple, ice, snow, puff, prints };
 }
 export type Textures = ReturnType<typeof makeTextures>;
 /** Frees a run's textures. All are made afresh each run (the photos behind them, and `fabric`, are kept, but let go of by the graphics card). */

@@ -92,6 +92,114 @@ export class Puffs {
   dispose() { this.points.geometry.dispose(); (this.points.material as THREE.Material).dispose(); }
 }
 
+/**
+ * How `smoke` is laid out (../art/fire/smokefilm.py): ages side by side, each so many points across; age n is `first * e^(n * step)` seconds. How tall it is in
+ * seconds: the fire's smoke goes up 2.9 times as fast as the film's did. Its curls grow as it rises, so older smoke takes the last age, slower and slower (`slow` times half as fast).
+ */
+const SMOKE = { ages: 8, across: 64, first: 0.05, step: 0.446, secs: 32 / 2.9, slow: 3 } as const;
+/**
+ * Somewhere smoke comes from. `thick`: 0..1; `wide`: beside a camp fire's; `last`: seconds before it's thinned to nothing; `fire`: how strongly
+ * flames below it light it, 0..1; `fresh`: just lit, so there's no column standing over it yet.
+ */
+export interface Vent { id: number; at: THREE.Vector3; thick: number; wide: number; last: number; fire: number; fresh?: boolean }
+/** The bits of air one column is drawn through, and how many columns there can be. */
+const BITS = 34, COLUMNS = 3;
+class Trail {
+  p = new Float32Array(BITS * 3); born = new Float64Array(BITS).fill(-1e9); k = new Float32Array(BITS);
+  /** The newest bit; when the next leaves; when the first did; and whether it still smokes. */
+  head = 0; next = 0; from = 0; seen = true;
+  constructor(public v: Vent) {}
+}
+/**
+ * The smoke over fires and chimneys. Each column is one ribbon through the bits of air that left the fire one after another, so it leans, winds
+ * and shears as the wind carries them apart, and never comes to pieces. What's on it is a film of smoke worked out from the air's own motion
+ * (../art/fire/): each bit keeps its place in it and grows older there. Its light is worked out as it's drawn: day falls on all of it, the
+ * fire's glow only on the lowest few metres, and above them at night it's as dark as the sky.
+ */
+export class Smoke {
+  readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private trails = new Map<number, Trail>(); private t = 0;
+  private pos = new THREE.BufferAttribute(new Float32Array(COLUMNS * (BITS + 1) * 6), 3); private data = new THREE.BufferAttribute(new Float32Array(COLUMNS * (BITS + 1) * 8), 4); private look = new THREE.BufferAttribute(new Float32Array(COLUMNS * (BITS + 1) * 6), 3);
+  private u = { fogC: { value: new THREE.Color() }, fogR: { value: new THREE.Vector2() }, lit: { value: new THREE.Vector3(1, 1, 1) }, dim: { value: new THREE.Vector3(1, 1, 1) } };
+  constructor(film: THREE.Texture, private fog: { near: number; far: number; color: THREE.Color }) {
+    const g = new THREE.BufferGeometry(), idx: number[] = [];
+    for (const a of [this.pos, this.data, this.look]) a.setUsage(THREE.DynamicDrawUsage);
+    for (let c = 0; c < COLUMNS; c++) for (let i = 0; i < BITS; i++) { const a = (c * (BITS + 1) + i) * 2; idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+    g.setAttribute('position', this.pos); g.setAttribute('data', this.data); g.setAttribute('look', this.look); g.setIndex(idx);
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, uniforms: { film: { value: film }, ...this.u },
+      // data: which side of the ribbon times how wide it is there, how wide, its place in the film (rounds of its slowest), and how old. look: how thick, how much firelight, and which side the sun's on.
+      vertexShader: `attribute vec4 data; attribute vec3 look; varying vec4 d; varying vec3 l; varying float z;
+        void main() { vec4 v = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * v; d = data; l = look; z = -v.z; }`,
+      fragmentShader: `uniform sampler2D film; uniform vec3 fogC, lit, dim; uniform vec2 fogR; varying vec4 d; varying vec3 l; varying float z;
+        float at(float n, float u, vec2 ux, vec2 uy) { float fast = exp2(clamp(${SMOKE.ages - 1 + SMOKE.slow}.0 - n, 0.0, ${SMOKE.slow}.0)); return textureGrad(film, vec2((min(n, ${SMOKE.ages - 1}.0) + 0.5 + u * 0.484) / ${SMOKE.ages}.0, d.z * fast + 0.37 * n), ux * vec2(1.0, fast), uy * vec2(1.0, fast)).r; }
+        void main() {
+          float u = clamp(d.x / d.y, -1.0, 1.0), n = log(max(d.w, 0.01) / ${SMOKE.first}) / ${SMOKE.step}; n = clamp(min(n, ${SMOKE.ages - 1}.0 + (n - ${SMOKE.ages - 1}.0) * 0.6), 0.0, ${(SMOKE.ages - 1 + SMOKE.slow - 0.001).toFixed(3)}); float i = floor(n);
+          vec2 ux = vec2(dFdx(u) * ${(0.484 / SMOKE.ages).toFixed(4)}, dFdx(d.z)), uy = vec2(dFdy(u) * ${(0.484 / SMOKE.ages).toFixed(4)}, dFdy(d.z));
+          float s = mix(at(i, u, ux, uy), at(i + 1.0, u, ux, uy), n - i); s *= s * l.x * (1.0 - u * u * u * u);
+          float a = (1.0 - exp(-s)) * smoothstep(0.4, 2.0, z); if (a < 0.004) discard;
+          // Thin smoke is bluish, thick smoke whiter; near the flames both are the colour of the fire.
+          vec3 c = mix(dim, lit, 0.5 + 0.5 * l.z * u) * mix(vec3(0.90, 0.97, 1.05), vec3(1.0), min(s, 1.0)) + vec3(0.95, 0.44, 0.15) * l.y;
+          gl_FragColor = vec4(mix(min(c, vec3(1.0)), fogC, smoothstep(fogR.x, fogR.y, z)), a);
+        }`,
+    }));
+    this.mesh.frustumCulled = false; this.mesh.renderOrder = 12;
+  }
+  /** Moves every bit of a column on by `dt` seconds. `wind`: m/s toward the west. */
+  private step(q: Trail, dt: number, wind: number) {
+    const T = this.t, at = q.v.at;
+    for (; q.next <= T; q.next += 0.5) { q.head = (q.head + 1) % BITS; q.born[q.head] = q.next; q.k[q.head] = q.seen ? q.v.thick * Math.min(1, (q.next - q.from) / 1.5) : 0; q.p.set([at.x, at.y, at.z], q.head * 3); }
+    for (let i = 0; i < BITS; i++) {
+      const age = T - q.born[i]; if (age > 20) continue;
+      // Warm air slows as it draws in cold. The wind takes hold of it within a second or so, harder above the ground; and all of it winds from side to side.
+      const o = i * 3, h = q.p[o + 1] - at.y, w = Math.min(1, age * 0.8), sway = 0.34 * Math.min(1, age / 2.5);
+      q.p[o] += dt * (-wind * w * (0.55 + 0.45 * Math.min(1, h / 8)) + sway * (Math.sin(h * 0.42 - T * 0.55) + 0.6 * Math.sin(h * 0.95 - T * 1.15 + 2)));
+      q.p[o + 1] += dt * 2.05 * q.v.wide ** 0.35 * (age + 0.3) ** -0.25;
+      q.p[o + 2] += dt * sway * (Math.cos(h * 0.37 - T * 0.47 + 1) + 0.5 * Math.sin(h * 1.1 - T * 0.9));
+    }
+  }
+  /** `wind`: m/s toward the west. `light`: the smoke's colours where the sun falls on it and where it doesn't, how much of its light comes straight from the sun, which way that is, and how dark it is out. */
+  update(dt: number, wind: number, vents: Vent[], cam: THREE.Vector3, light: { lit: THREE.Vector3; dim: THREE.Vector3; sun: number; to: THREE.Vector3; dark: number }) {
+    this.t += dt; for (const q of this.trails.values()) q.seen = false;
+    for (const v of vents) {
+      let q = this.trails.get(v.id);
+      if (!q) {
+        if (this.trails.size >= COLUMNS) continue;
+        this.trails.set(v.id, q = new Trail(v)); const now = this.t; q.next = q.from = now;
+        // One that was burning before you came has its column up already.
+        if (!v.fresh) { this.t = q.next = q.from = now - v.last - 2; for (; this.t < now - 0.05; this.step(q, 0.1, wind)) this.t += 0.1; this.t = now; }
+      }
+      q.v = v; q.seen = true;
+    }
+    let n = 0; const P = this.pos.array as Float32Array, D = this.data.array as Float32Array, L = this.look.array as Float32Array;
+    for (const [id, q] of this.trails) {
+      this.step(q, dt, wind);
+      const { at, wide, last, fire, thick } = q.v, base = n * (BITS + 1), round = SMOKE.secs * 2 ** SMOKE.slow, loop = Math.floor(this.t / round) * round, born = (j: number) => j ? q.born[(q.head - j + 1 + BITS) % BITS] : this.t, spot = (j: number) => (q.head - j + 1 + BITS) % BITS * 3; let alive = q.seen;
+      const x = (j: number, k: number) => j ? q.p[spot(j) + k] : at.getComponent(k);
+      for (let j = 0; j <= BITS; j++) {
+        const i = base + j, age = this.t - born(j), a = Math.max(0, j - 1);
+        // Past the end of the column every bit lies on the last one, so there's nothing there to draw.
+        if (age > last) { for (let o = i * 2; o < i * 2 + 2; o++) { P.copyWithin(o * 3, o * 3 - 6, o * 3 - 3); D.copyWithin(o * 4, o * 4 - 8, o * 4 - 4); L[o * 3] = 0; } continue; }
+        const b = j < BITS && this.t - born(j + 1) <= last ? j + 1 : j, px = x(j, 0), py = x(j, 1), pz = x(j, 2), h = Math.max(0, py - at.y);
+        // Square to both the way it goes and the way you look at it.
+        const tx = x(a, 0) - x(b, 0), ty = x(a, 1) - x(b, 1) + 1e-4, tz = x(a, 2) - x(b, 2), vx = cam.x - px, vy = cam.y - py, vz = cam.z - pz;
+        let sx = ty * vz - tz * vy, sy = tz * vx - tx * vz, sz = tx * vy - ty * vx; const l = Math.hypot(sx, sy, sz) || 1; sx /= l; sy /= l; sz /= l;
+        const r = wide * (0.22 + 0.52 * age ** 0.68), long = Math.hypot(tx, ty, tz) / Math.max(0.05, born(a) - born(b)), gone = Math.min(1, Math.max(0, (last - age) / (last * 0.55)));
+        const k = (j ? q.k[spot(j) / 3] : q.seen ? thick : 0) * Math.min(1, age / 0.35) * gone * gone * (3 - 2 * gone) * 2.5 * (0.5 * wide / Math.max(r, 0.5 * wide)) ** 0.7 / Math.max(0.6, long / 1.6) ** 0.5; if (k > 0 && j) alive = true;
+        const glow = fire * light.dark * 0.8 / (1 + (h * h + (px - at.x) ** 2 + (pz - at.z) ** 2) * 1.6), side = light.sun * (sx * light.to.x + sy * light.to.y + sz * light.to.z);
+        for (const e of [-1, 1]) { const o = i * 2 + (e + 1) / 2; P[o * 3] = px + sx * r * e; P[o * 3 + 1] = py + sy * r * e; P[o * 3 + 2] = pz + sz * r * e; D[o * 4] = r * e; D[o * 4 + 1] = r; D[o * 4 + 2] = (born(j) - loop) / round; D[o * 4 + 3] = age; L[o * 3] = k; L[o * 3 + 1] = glow; L[o * 3 + 2] = side; }
+      }
+      if (alive) n++; else this.trails.delete(id);
+    }
+    this.mesh.visible = n > 0; if (!n) return;
+    this.mesh.geometry.setDrawRange(0, n * BITS * 6); this.pos.needsUpdate = this.data.needsUpdate = this.look.needsUpdate = true;
+    this.u.fogC.value.copy(this.fog.color).convertLinearToSRGB(); this.u.fogR.value.set(this.fog.near, this.fog.far); this.u.lit.value.copy(light.lit); this.u.dim.value.copy(light.dim);
+  }
+  /** Lets go of every column (a jump in time or place). */
+  clear() { this.trails.clear(); }
+  dispose() { this.mesh.geometry.dispose(); this.mesh.material.dispose(); }
+}
+
 /** Light that also covers some of what's behind it. Only adding its light turns a flame to plain white in front of snow or a bright sky. */
 const GLOWING = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const;
 const flameGeo = new THREE.PlaneGeometry(1, 1, 1, 6).translate(0, 0.5, 0);

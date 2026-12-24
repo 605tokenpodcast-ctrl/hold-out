@@ -233,12 +233,23 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
       #ifdef USE_FOG
         ${p.last ?? ''}
         float hazeK = uGlowK > 0.0 ? pow(max(dot(normalize(vWP - uEye), uSunD), 0.0), 5.0) * uGlowK : 0.0;
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uGlow, hazeK), smoothstep(fogNear, fogFar, vFogDepth) * uHaze);
-        // Mist lies low and thins with height: as much of it as the eye looks through (sky.ts has the same sum).
-        if (uMist > 0.0) {
-          float a = exp(-max(uEye.y, 0.0) * 0.42), b = exp(-max(vWP.y, 0.0) * 0.42), up = 0.42 * (vWP.y - uEye.y);
-          float thick = abs(up) < 0.02 ? a : (a - b) / up, drift = 0.72 + 0.28 * sin(vWP.x * 0.05 + uTime * 0.05 + 2.0 * sin(vWP.z * 0.037 - uTime * 0.03));
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, uAir * 1.05, 1.0 - exp(-uMist * max(vFogDepth - 3.0, 0.0) * max(thick, 0.0) * drift));
+        // Thicker low down, so a far wood pales toward its foot.
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uGlow, hazeK), smoothstep(fogNear, fogFar, vFogDepth * (uSheen > 0.5 ? 1.0 + 0.3 * exp(-max(vWP.y, 0.0) * 0.2) : 1.0)) * uHaze);
+        // Mist lies low: as much of it as the eye looks through (sky.ts has the same sums).
+        float run = uMist > 0.0 ? distance(vWP, uEye) - 3.0 : 0.0;
+        if (run > 0.0) {
+          float much = 0.0, pale = 1.05;
+          if (uSheen > 0.5) {
+            // A flat sheet a metre or two deep over the water, in banks that drift, with gaps between them. The way through it is taken in three
+            // parts, each in the bank it's halfway into; and over that lies a wide thin haze.
+            vec3 to = (vWP - uEye) / (run + 3.0), mid = 3.0 + run * vec3(0.16, 0.55, 0.94), X = uEye.x + to.x * mid + uTime * 0.25, Z = uEye.z + to.z * mid;
+            vec3 a = sin(Z * 0.13 + 1.7 * sin(X * 0.031 + uTime * 0.021)), b = sin(X * 0.052 + 1.9 * sin(Z * 0.057 + uTime * 0.017)), c = sin(Z * 0.47 + X * 0.06 + 2.4 * sin(X * 0.11 - uTime * 0.05 + a));
+            vec3 bank = smoothstep(-0.7, 1.9, a + 0.9 * b + 0.6 * c + 0.55 * sin(X * 0.55 + 2.1 * sin(Z * 0.9 + uTime * 0.11 + b)) * clamp(1.0 - mid / 45.0, 0.0, 1.0)), high = 0.5 + 1.9 * bank;
+            float up = abs(to.y) < 0.001 ? 0.001 : to.y; vec3 y = uEye.y + up * (3.0 + run * vec3(0.0, 0.3, 0.75)), z = uEye.y + up * (3.0 + run * vec3(0.3, 0.75, 1.0));
+            vec3 part = 0.36 / up * (log(1.0 + exp(min((high - y) / 0.36, 60.0))) - log(1.0 + exp(min((high - z) / 0.36, 60.0)))) * (0.12 + 2.0 * bank);
+            much = part.x + part.y + part.z; pale = 0.96 + 0.13 * dot(part, bank) / max(much, 1e-4); much += (exp(-max(uEye.y, 0.0) * 0.22) - exp(-max(z.z, 0.0) * 0.22)) / (0.22 * up) * 0.2;
+          } else { float a = exp(-max(uEye.y, 0.0) * 0.42), b = exp(-max(vWP.y, 0.0) * 0.42), up = 0.42 * (vWP.y - uEye.y); much = run * (abs(up) < 0.02 ? a : (a - b) / up) * 0.72; }
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(uAir * pale, uGlow, hazeK * 0.7), 1.0 - exp(-uMist * max(much, 0.0)));
         }
       #endif`);
     if (p.glow) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `${p.glow}\n#include <opaque_fragment>`);

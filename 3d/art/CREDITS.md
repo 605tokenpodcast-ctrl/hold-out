@@ -26,6 +26,7 @@ required. Taken December 2026 at 1k size (the grass at 2k).
 | `sky_wisps.webp`, `sky_puffs.webp`, `sky_heaps.webp`, `sky_broken.webp`, `sky_grey.webp` clouds | [rocky_ridge_puresky](https://polyhaven.com/a/rocky_ridge_puresky), [kloppenheim_06_puresky](https://polyhaven.com/a/kloppenheim_06_puresky), [sunflowers_puresky](https://polyhaven.com/a/sunflowers_puresky), [table_mountain_1_puresky](https://polyhaven.com/a/table_mountain_1_puresky), [overcast_soil_puresky](https://polyhaven.com/a/overcast_soil_puresky) (4k HDR) | `clouds.py` |
 
 `air.bin`, the colours of a clear sky, is worked out by `air.py` after S. Hillaire's method (2020), from no one's data.
+So are the flames and the smoke (`flame.webp`, `smoke.webp`): films of gas worked out by our own sums in `fire/`.
 
 The survivor's head (`survivor.bin`, `face.webp`, `face_n.webp`): its shape, expressions, photographed skin and brows are from
 [MakeHuman](http://www.makehumancommunity.org) (its base mesh, targets and skins are CC0), fitted and painted by `blender/survivor/`.
