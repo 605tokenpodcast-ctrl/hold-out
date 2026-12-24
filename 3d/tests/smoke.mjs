@@ -82,7 +82,7 @@ async function play(v) {
       const w = window.holdout.scene, P = w?.plants, k = P?.kinds.get('spruce0'); if (!k || !P.baked) return null;
       const g = window.holdout.game; if (!g.s.blazed?.length) { g.s.blazed = [g.world.objects.find((o) => o.type === 'spruce').id]; P.touch(); }
       const near = [...k.meshes, ...k.low ?? []]; window.trees ??= near;
-      return { made: near.some((m) => m.material === P.mats.needles), mixed: window.trees !== near && window.trees.some((m) => near.includes(m)), gone: window.trees.every((m) => !m.parent), beyond: P.beyond.geometry === k.far.mesh.geometry && P.beyond.material.map === k.far.rt.texture, blaze: P.blazes.children[0]?.uuid };
+      return { made: near.some((m) => m.material === P.mats.needles), mixed: window.trees !== near && window.trees.some((m) => near.includes(m)), gone: window.trees.every((m) => !m.parent), beyond: P.beyond[0].geometry === k.far.mesh.geometry && P.beyond[0].material.map === k.far.rt.texture, blaze: P.blazes.children[0]?.uuid };
     });
     let was = null; for (let i = 0; i < 200 && !was?.blaze; i++) { was = await look(); await p.waitForTimeout(100); }
     release(); let now = null; for (let i = 0; i < 200 && !(now?.made && now.blaze && now.blaze !== was?.blaze); i++) { now = await look(); await p.waitForTimeout(100); }

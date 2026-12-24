@@ -225,10 +225,10 @@ export class Plants {
     this.built('mushroom', 360, [[wild('shrooms'), 'wild']]);
     this.built('cattail', 160, [[plant('cattail'), 'reed']]);
   }
-  /** Their small growth: takes the place of the first five kinds, and adds more after the rest (`more` is where those start). */
+  /** Their small growth: takes the place of the kinds made in code, if they were, and adds more after the rest (`more` is where those start). */
   private floraSmall() {
     const M = this.mats, small = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => this.inst(geo, mat, n, false, 1), far = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => ranged(small(geo, mat, n), () => 1);
-    for (const m of [...this.small.splice(0, 5), ...this.smallLow.splice(0, 5)]) if (m) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
+    for (const m of [...this.small.splice(0, this.plain), ...this.smallLow.splice(0, this.plain)]) if (m) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
     const young = M.young ?? M.sapling, sapling = M.young ? plant('sapling') : null, grass = plant('grass'), moss = wild('moss'), fern = plant('fern'), stones = heap(COBBLES), shards = heap(SHARDS);
     this.small.unshift(small(upNormals(grass), M.turf, 2600), small(moss, M.cushion, 300), small(fern, M.under, 700), small(sapling ?? domeNormals(this.youngSpruce()), young, 420), small(stones, M.cobble, 700));
     this.smallLow.unshift(far(grass, M.turf, 2600), far(moss, M.cushion, 300), far(fern, M.under, 700), sapling && far(sapling, young, 420), far(stones, M.cobble, 700));
@@ -293,6 +293,22 @@ export class Plants {
 
   /** The small growth: tall grass, moss, dead ferns, young spruce, and loose stones. */
   private makeSmall() {
+    const M = this.mats; if (!M.spray) this.plainSmall();
+    const scans = !!M.bits, litter = (low: boolean) => {
+      const b = new Build();
+      for (const [n, x, z, a, k] of [['branch3', 0.1, 0, 0.4, 1], ['branch1', -0.45, 0.35, 2, 1], ['bark1', 0.4, 0.45, 1, 0.55], ['branch2', -0.2, -0.45, 2.7, 0.8]] as [Scan, number, number, number, number][]) b.add(M.bits, scan(n, low), 0xffffff, trs([x, -0.015, z], [0, a, 0], [k, k, k]));
+      return b.geo(M.bits);
+    }, old = (low: boolean) => new Build().add(M.bits, scan('stump2', low), '#e2d8c8', trs([0, -0.1, 0], [0, 0, 0], [0.8, 0.95, 0.8])).geo(M.bits);
+    if (scans) {
+      this.small.push(this.inst(litter(false), M.bits, 260, false, 1), this.inst(old(false), M.bits, 40, false, 1));
+      this.smallLow.push(this.inst(litter(true), M.bits, 260, false, 1), this.inst(old(true), M.bits, 40, false, 1));
+    }
+    if (M.spray) this.floraSmall();
+    this.addMounds();
+  }
+
+  /** The first five of the small kinds as made in code: grass, moss, dead ferns, young spruce and loose stones, for a run that starts before the ones built in Blender are in. */
+  private plainSmall() {
     const M = this.mats, r = rand(9), gb = new Build(), mb = new Build(), fb = new Build(), pb = new Build();
     for (let i = 0; i < 4; i++) gb.card(M.grass, [Math.cos(i * 2.1) * 0.2, -0.04, Math.sin(i * 2.1) * 0.2], 0.85, 0.5 + 0.08 * (i % 2), 0xffffff, [(r() - 0.5) * 0.3, i * 0.8, 0]);
     for (let i = 0; i < 7; i++) mb.ball(M.moss, [Math.cos(i * 2.4) * 0.5 * (i / 7), 0, Math.sin(i * 2.4) * 0.5 * (i / 7)], [0.3, 0.13 + 0.05 * (i % 3), 0.28], i % 2 ? '#4c6a2a' : '#5f7c34', [0, 0, 0], 8, 0.1, i);
@@ -302,20 +318,12 @@ export class Plants {
     const ml = new Build(), pl = new Build(), r2 = rand(9), lump = () => new THREE.SphereGeometry(1, 6, 3);
     for (let i = 0; i < 7; i++) ml.add(M.moss, lump(), i % 2 ? '#4c6a2a' : '#5f7c34', trs([Math.cos(i * 2.4) * 0.5 * (i / 7), 0, Math.sin(i * 2.4) * 0.5 * (i / 7)], [0, 0, 0], [0.3, 0.13 + 0.05 * (i % 3), 0.28]));
     for (let i = 0; i < 6; i++) { const a = r2() * 6.3, d = r2() * 0.55, k = 0.05 + r2() * r2() * 0.13; pl.add(M.pebble, lump(), new THREE.Color().setHSL(0.08 + r2() * 0.05, 0.1, 0.1 + r2() * 0.17), trs([Math.cos(a) * d, k * 0.25, Math.sin(a) * d], [0, r2() * 6, 0], [k * 1.2, k * 0.72, k])); }
-    const scans = !!M.bits, litter = (low: boolean) => {
-      const b = new Build();
-      for (const [n, x, z, a, k] of [['branch3', 0.1, 0, 0.4, 1], ['branch1', -0.45, 0.35, 2, 1], ['bark1', 0.4, 0.45, 1, 0.55], ['branch2', -0.2, -0.45, 2.7, 0.8]] as [Scan, number, number, number, number][]) b.add(M.bits, scan(n, low), 0xffffff, trs([x, -0.015, z], [0, a, 0], [k, k, k]));
-      return b.geo(M.bits);
-    }, old = (low: boolean) => new Build().add(M.bits, scan('stump2', low), '#e2d8c8', trs([0, -0.1, 0], [0, 0, 0], [0.8, 0.95, 0.8])).geo(M.bits);
     this.small = [this.inst(upNormals(gb.geo(M.grass)), M.grass, 2600, false, 1), this.inst(mb.geo(M.moss), M.moss, 300, false, 1), this.inst(upNormals(fb.geo(M.fern)), M.fern, 700, false, 1), this.inst(domeNormals(this.youngSpruce()), M.sapling, 420, false, 1), this.inst(pb.geo(M.pebble), M.pebble, 700, false, 1)];
     this.smallLow = [null, this.inst(ml.geo(M.moss), M.moss, 300, false, 1), null, null, this.inst(pl.geo(M.pebble), M.pebble, 700, false, 1)];
-    if (scans) {
-      this.small.push(this.inst(litter(false), M.bits, 260, false, 1), this.inst(old(false), M.bits, 40, false, 1));
-      this.smallLow.push(this.inst(litter(true), M.bits, 260, false, 1), this.inst(old(true), M.bits, 40, false, 1));
-    }
-    if (M.spray) this.floraSmall();
-    this.addMounds();
+    this.plain = 5;
   }
+  /** How many of the small kinds, from the first, are those. */
+  private plain = 0;
 
   /** A young spruce: boughs held up and out all the way up, each with needles hanging under it, so it's as full from the side as from above (#176). */
   private youngSpruce(): THREE.BufferGeometry {
