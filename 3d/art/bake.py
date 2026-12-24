@@ -42,9 +42,9 @@ def match(a, mean, keep=1.0, sat=1.0, contrast=1.0, mask=None):
     return lum + (a - lum) * contrast
 
 
-def save(name, a, q=82):
+def save(name, a, q=82, **kw):
     im = pic(a)
-    im.save(os.path.join(OUT, name + '.webp'), quality=q, method=6, exact=True)
+    im.save(os.path.join(OUT, name + '.webp'), quality=q, method=6, exact=True, **kw)
     print(name, im.size, os.path.getsize(os.path.join(OUT, name + '.webp')) // 1024, 'KB')
 
 
@@ -54,6 +54,53 @@ def cover(name, src, mean, height, size=512, **kw):
     h = arr(Image.open(f'{SRC}/t/{src}/Displacement.jpg').convert('L').resize((size, size), Image.LANCZOS))
     h = (h - h.mean()) / (h.std() + 1e-3)
     save(name, np.dstack([c, np.clip(height + h * 42, 30, 255)]), 68)
+
+
+def floor(name, mean, height, size=640, sat=0.8, gamma=1.0, keep=0.5, q=50):
+    """Ground laid in Blender (blender/floor.py). The land's shader squares it, so it's kept as a root: what's twice as light there comes out so here."""
+    im = Image.open(f'{SRC}/floor/{name}_floor.png').resize((size, size), Image.LANCZOS)
+    a = arr(im); light = (np.maximum(a[..., :3], 2) / 255) ** 2.2
+    low = np.stack([ndimage.gaussian_filter(light[..., k], size / 12, mode='wrap') for k in range(3)], -1); light = light / (low / low.mean((0, 1))) ** (1 - keep)
+    grey = light.mean(2, keepdims=True); light = np.maximum(grey + (light - grey) * sat, 1e-4)
+    c = (light / light.mean((0, 1))) ** (0.5 * gamma); c = c / c.mean((0, 1)) * np.array(mean, np.float32)
+    h = a[..., 3]; h = (h - h.mean()) / (h.std() + 1e-3)
+    save(name, np.dstack([np.clip(c, 0, 255), np.clip(height + h * 42, 30, 255)]), q, alpha_quality=25)
+
+
+def granite(size=640):
+    """Bedrock and boulders: weathered grey rock with a coarse grain, a few cracks, black streaks and crusts of pale lichen. Height in alpha."""
+    n, rng = size, np.random.default_rng(12)
+    def load(t, f, mode='RGB'): return arr(Image.open(f'{SRC}/t/{t}/{f}.jpg').convert(mode).resize((n, n), Image.LANCZOS))
+    def norm(h, r=0): h = h - ndimage.gaussian_filter(h, r, mode='wrap') if r else h - h.mean(); return h / (h.std() + 1e-3)
+    dry, face = load('rock_boulder_dry', 'Diffuse'), load('rock_face_03', 'Diffuse')
+    hd, hf, hg = norm(load('rock_boulder_dry', 'Displacement', 'L'), n / 8), norm(load('rock_face_03', 'Displacement', 'L'), n / 7), norm(load('worn_rock_natural_01', 'Displacement', 'L'), n / 24)
+    base = match(dry, (128, 126, 121), keep=0.35, sat=0.45, contrast=0.95) * 0.6 + match(face, (128, 126, 121), keep=0.3, sat=0.3, contrast=1.0) * 0.4
+    # Crystals: pale feldspar, clear grey quartz and black mica, a few millimetres across.
+    g = ndimage.gaussian_filter(rng.normal(size=(n, n)), 1.1, mode='wrap'); g /= g.std()
+    k = ndimage.gaussian_filter(rng.normal(size=(n, n)), 0.9, mode='wrap'); k /= k.std()
+    base *= (1 + 0.075 * np.clip(g, -2, 2) - 0.28 * np.clip(k - 1.35, 0, 1))[..., None]
+    base[..., 0] *= 1 + 0.018 * smooth_noise(n, n, 5, 5, rng); base[..., 2] *= 1 - 0.022 * smooth_noise(n, n, 5, 5, rng)
+    h = 0.55 * hd + 0.6 * hf + 0.4 * hg + 0.12 * g
+    base *= (1 + 0.10 * np.clip(h, -2.2, 1.6))[..., None]
+    # Lichen: ragged rounds of pale grey-green and a little mustard, and thin black crusts between them.
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32); rag, fine = smooth_noise(n, n, 34, 34, rng), smooth_noise(n, n, 110, 110, rng)
+    black = np.clip((smooth_noise(n, n, 6, 6, rng) + 0.55 * rag + 0.4 * fine - 1.05) * 1.6, 0, 1)
+    base *= (1 - 0.42 * black)[..., None]
+    pale, gold = np.zeros((n, n), np.float32), np.zeros((n, n), np.float32)
+    here = smooth_noise(n, n, 3, 3, rng)
+    for i in range(260):
+        x, y, r = rng.random() * n, rng.random() * n, 3 + 24 * rng.random() ** 2.4
+        if here[int(y), int(x)] < rng.normal() * 0.6: continue
+        d = np.hypot((xx - x + n / 2) % n - n / 2, (yy - y + n / 2) % n - n / 2) / r
+        spot = np.clip((1 - d + 0.24 * rag + 0.22 * fine) * 5, 0, 1) * (0.55 + 0.45 * np.clip(d, 0, 1))
+        if i % 9 == 0: gold = np.maximum(gold, spot * 0.6)
+        else: pale = np.maximum(pale, spot * (0.45 + 0.4 * rng.random()))
+    grain = (1 + 0.10 * fine + 0.05 * g)[..., None]
+    base = base * (1 - pale[..., None]) + np.array((158, 163, 148), np.float32) * grain * pale[..., None]
+    base = base * (1 - gold[..., None]) + np.array((150, 138, 84), np.float32) * grain * gold[..., None]
+    h = h + 0.35 * pale + 0.3 * gold; h = (h - h.mean()) / h.std()
+    base = base / base.mean((0, 1)) * np.array((130, 128, 122), np.float32)
+    save('stone', np.dstack([np.clip(base, 0, 255), np.clip(145 + h * 42, 30, 255)]), 58, alpha_quality=40)
 
 
 def solid(name, path, mean, size, **kw):
@@ -264,9 +311,10 @@ def timber():
 
 
 JOBS = {
-    'litter': lambda: cover('litter', 'forest_leaves_04', (111, 102, 79), 85, keep=0.12, sat=0.75, contrast=1.15),
-    'turf': lambda: cover('turf', 'sparse_grass', (120, 117, 86), 100, keep=0.3, sat=0.5, contrast=1.2),
-    'stone': lambda: cover('stone', 'mossy_rock', (130, 128, 122), 145, keep=0.6, sat=0.75, contrast=0.8),
+    'litter': lambda: floor('litter', (107, 103, 96), 85, gamma=0.8),
+    'turf': lambda: floor('turf', (120, 117, 94), 100),
+    'moss': lambda: floor('moss', (112, 114, 88), 110, gamma=0.72),
+    'stone': granite,
     'gravel': lambda: cover('gravel', 'ganges_river_pebbles', (131, 125, 113), 85, keep=0.6, sat=0.8, contrast=0.85),
     'bark': lambda: solid('bark', f'{SRC}/t/pine_bark/Diffuse.jpg', (121, 107, 94), (256, 512), keep=0.6, sat=0.45, contrast=1.3),
     'bough': bough, 'leaves': leaves, 'fern': fern, 'grass': grass, 'fabric': fabric, 'scans': scans, 'birch': birch, 'timber': timber,

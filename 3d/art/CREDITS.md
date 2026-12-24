@@ -7,8 +7,6 @@ required. Taken December 2026 at 1k size (the grass at 2k).
 
 | In the game (`src/art/`) | Made from | By |
 | --- | --- | --- |
-| `litter.webp` forest floor | [forest_leaves_04](https://polyhaven.com/a/forest_leaves_04) | `bake.py` |
-| `turf.webp` meadow | [sparse_grass](https://polyhaven.com/a/sparse_grass) | `bake.py` |
 | `stone.webp` bedrock and stones | [mossy_rock](https://polyhaven.com/a/mossy_rock) | `bake.py` |
 | `gravel.webp` shore | [ganges_river_pebbles](https://polyhaven.com/a/ganges_river_pebbles) | `bake.py` |
 | `bark.webp` spruce trunks | [pine_bark](https://polyhaven.com/a/pine_bark) | `bake.py` |
@@ -27,6 +25,8 @@ required. Taken December 2026 at 1k size (the grass at 2k).
 | `sky_wisps.webp`, `sky_puffs.webp`, `sky_heaps.webp`, `sky_broken.webp`, `sky_grey.webp` clouds | [rocky_ridge_puresky](https://polyhaven.com/a/rocky_ridge_puresky), [kloppenheim_06_puresky](https://polyhaven.com/a/kloppenheim_06_puresky), [sunflowers_puresky](https://polyhaven.com/a/sunflowers_puresky), [table_mountain_1_puresky](https://polyhaven.com/a/table_mountain_1_puresky), [overcast_soil_puresky](https://polyhaven.com/a/overcast_soil_puresky) (4k HDR) | `clouds.py` |
 
 `air.bin`, the colours of a clear sky, is worked out by `air.py` after S. Hillaire's method (2020), from no one's data.
+
+The forest floor, moss and meadow (`litter.webp`, `moss.webp`, `turf.webp`) are our own, laid piece by piece by `blender/floor.py` and finished by `bake.py`.
 
 ## Walking and running
 
