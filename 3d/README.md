@@ -39,6 +39,9 @@ The seven furred animals built in Blender grow hair as they're drawn (`fur.ts`):
 made in code, lying the way the coat's own locks lie. `HAIR` in `beasts.ts` says how fine, long and shiny, and from how near it's drawn; below pace step 3
 there's none, and the coat's locks do it alone. Distances for detail go through `apart` in `kit.ts`, which counts the hunting view's zoom (`U.zoom`).
 
+Standing still, turning or at work, each foot stays where it was put on the map until the stance wants it more than a few centimetres off, and is then lifted
+across (`Person.stand`). `handwork.ts` `paced` slows the 2D game's work frames to a person's strokes, whole ones to an action, and the sounds follow it.
+
 Animals are sculpted the same way by `art/beasts.py` into `src/art/beasts.bin`. `beasts.ts` gives them fur (a few thin
 layers, fewer at each pace step) and gaits that follow the distance covered; `animals.ts` decides what each one does.
 
