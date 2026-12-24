@@ -135,7 +135,7 @@ export class Plants {
       const tree = isTree(o.type), wide = o.type === 'spruce' ? s * (0.8 + (((h >>> 25) & 15) / 15) * 0.38) : s, v = tree ? 0.72 + sp.tint * 0.5 : 0.9 + sp.tint * 0.2, warm = ((h >>> 17) & 15) / 15 - 0.5;
       this.q.setFromAxisAngle(this.up, sp.r);
       this.m.compose(this.p.set(sp.x, sp.y, sp.z), this.q, this.sc.set(wide, s, wide)).toArray(sp.m);
-      sp.c = o.type === 'spruce' ? [v * 0.86 * (1 + warm * 0.28), v * 0.8, v * 0.8 * (1 - warm * 0.22)] : o.type === 'mushroom' ? [v * 1.7, v * 1.35, v * 0.95] : [v, v, v]; // caps bright enough to pick out of the brown leaves
+      sp.c = o.type === 'spruce' ? [v * 0.86 * (1 + warm * 0.28), v * 0.8, v * 0.8 * (1 - warm * 0.22)] : o.type === 'mushroom' ? [v * 1.25, v * 1.15, v * 0.95] : [v, v, v]; // caps bright enough to pick out of the brown leaves
       // A patch, not one clump: two smaller ones by it, so it shows among the leaves and grass.
       if (o.type === 'mushroom') sp.also = [1, 2].map((i) => {
         const a = sp.r + i * 2.3, ax = sp.x + Math.sin(a) * 0.62, az = sp.z + Math.cos(a) * 0.62, k = s * (0.8 - i * 0.12);
@@ -713,15 +713,15 @@ const FOOT: Pick<Patch, 'vpars' | 'vmain' | 'pars' | 'color'> = {
   if (uSnow > 0.25 || uRime > 0.0) {
     // Blown snow sticks to the weather side in ragged streaks; frost only whitens what stands out.
     vec2 q = vec2(vWP.x - vWP.z, vWP.y); float streak = vnoise(q * vec2(7.0, 2.2)) * 0.6 + vnoise(q * vec2(29.0, 11.0)) * 0.4, side = dot(normalize(vWN), vec3(-0.83, 0.35, 0.42));
-    float stuck = smoothstep(0.70, 0.86, streak * 1.05 + side * 0.24 + (gHigh - 0.5) * 0.25 + 0.10 * smoothstep(1.4, 0.2, vLow)) * smoothstep(0.3, 0.8, uSnow);
+    float stuck = smoothstep(0.72, 0.84, streak * 0.95 + (vnoise(q * vec2(90.0, 46.0)) - 0.5) * 0.34 + side * 0.24 + (gHigh - 0.5) * 0.42 + 0.06 * smoothstep(1.4, 0.2, vLow)) * smoothstep(0.3, 0.8, uSnow);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * (0.10 + 0.32 * smoothstep(0.4, 0.75, streak)));
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.86, 0.93), stuck);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.80, 0.88) * (0.80 + 0.30 * vnoise(q * vec2(40.0, 26.0))), stuck);
   }
   if (vLow < 0.9) {
     vec2 q = abs(vWN.x) > abs(vWN.z) ? vWP.zy : vWP.xy; float n = vnoise(q * 9.0) * 0.6 + vnoise(q * 31.0) * 0.4, fuzz = vnoise(q * 120.0), lie = smoothstep(0.3, 0.75, uSnow);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.062, 0.078, 0.02) * (0.35 + 0.9 * n + 0.5 * fuzz), smoothstep(0.45, 0.0, vLow - n * 0.5) * smoothstep(0.47, 0.62, n + fuzz * 0.1) * 0.85 * (1.0 - lie));
     diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(-0.05, 0.4, vLow);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.84, 0.91), smoothstep(0.2, 0.13, vLow - n * 0.22) * lie);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.73, 0.82) * (0.78 + 0.34 * n), smoothstep(0.10, 0.05, vLow - n * 0.16 - fuzz * 0.05) * lie);
   }`,
 };
 /** Snow and frost on spruce boughs (#137): a face you see from above takes snow, broken into clumps, less toward the trunk. */
@@ -738,6 +738,8 @@ const BOUGH_SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
 }`;
 /** The same for the Blender boughs, on whose every twig snow was laid (`uLoad`: how light it is, and how deep): it builds up from the thickest places out, the more the more level a bough is, on the side that's up, and hangs over the needles' edges a little. */
 const NEEDLE_SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
+  // Spruce goes a darker, bluer green in the cold.
+  diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) * vec3(0.72, 0.98, 0.74), 0.62 * smoothstep(0.25, 0.8, uSnow));
   vec3 fn = normalize(cross(dFdx(vWP), dFdy(vWP)));
   float up = fn.y * sign(dot(fn, uEye - vWP)), top = smoothstep(0.3, 0.8, up);
   vec2 load = texture2D(uLoad, vMapUv).ra;
