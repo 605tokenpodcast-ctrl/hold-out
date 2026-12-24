@@ -38,6 +38,18 @@ export function storm(g: Game, p: number) {
   g.onStructures?.();
 }
 
+/**
+ * What a wrecked shelter's tarp loses, if it had one up. True when that was the last of a lean-to: with no tarp to hang,
+ * its frame could never be finished or cleared, and would keep other shelters off the spot for good, so it goes too.
+ */
+export function tearTarp(g: Game, st: Structure): boolean {
+  if (st.type === 'leanto' || st.tarped) g.s.gear.tarp = Math.max(0, g.s.gear.tarp - B.TARP_PER_STORM);
+  st.tarped = false;
+  if (st.type !== 'leanto' || g.s.gear.tarp > 0) return false;
+  g.s.structures = g.s.structures.filter((x) => x !== st);
+  return true;
+}
+
 /** A shelter knocked down: half its work kept (three quarters for a neglected big one), a morale hit, never an injury. */
 function wreck(g: Game, st: Structure, neglected: boolean, text: string) {
   const over = g.shelterHere() === st; // the one you're sleeping in (not the lean-to beside your quinzhee or cabin)
@@ -45,9 +57,7 @@ function wreck(g: Game, st: Structure, neglected: boolean, text: string) {
   st.lashed = false;
   st.progress = Math.floor(recipe(st.type).minutes * (neglected ? 0.75 : 0.5));
   st.wear = 0;
-  if (st.type === 'leanto' || st.tarped) g.s.gear.tarp = Math.max(0, g.s.gear.tarp - B.TARP_PER_STORM);
-  st.tarped = false;
-  g.log(st.type === 'leanto' && g.s.gear.tarp <= 0 ? 'The storm shredded your tarp. The lean-to is finished.' : text, 'bad');
+  g.log(tearTarp(g, st) ? 'The storm shredded your tarp. The lean-to is finished.' : text, 'bad');
   g.morale(-8);
   g.event(`a storm wrecked the ${recipe(st.type).name.toLowerCase()}`);
   if (g.sleepingNow && over) g.stormWake = true;
@@ -439,6 +449,7 @@ function patchOption(g: Game): Action[] {
   const pace = g.craftPace();
   const best = Math.max(0, (gear.tarpMax ?? 100) - B.TARP_PATCH_WEAR);
   return [g.act('patch', `Patch your tarp with the multi-tool (${gear.tarp}% whole, up to ${best}%, 1 cordage)`, Math.round(40 * pace), 1.2, () => {
+    if (gear.tarp <= 0) { g.log('The storm has shredded your tarp. It is past patching.', 'bad'); return; } // a midnight storm got to it first
     g.spend({ cordage: 1 });
     gear.tarpMax = best;
     gear.tarp = Math.min(best, gear.tarp + B.TARP_PATCH);

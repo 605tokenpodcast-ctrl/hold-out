@@ -621,11 +621,10 @@ export class Game {
       cover.lashed = false;
       cover.progress = Math.floor(recipe(cover.type).minutes * 0.5);
       cover.wear = 0;
-      if (cover.type === 'leanto' || cover.tarped) s.gear.tarp = Math.max(0, s.gear.tarp - B.TARP_PER_STORM);
-      cover.tarped = false;
+      const last = CAMP.tearTarp(this, cover);
       this.morale(B.SHELTER_FIRE_MORALE);
       if (this.sleepingNow && inside) { this.fireWake = true; this.maybeBurn(0.3); }
-      this.log(`Sparks from the fire caught your ${name}. ${watched || inside ? 'You beat the flames out' : 'By the time you get to it the flames are out'}, but half of it is burnt and needs rebuilding. A log cabin's chimney would carry the sparks away.`, 'bad');
+      this.log(`Sparks from the fire caught your ${name}. ${watched || inside ? 'You beat the flames out' : 'By the time you get to it the flames are out'}, but ${last ? 'the tarp is burnt through and the lean-to is finished' : 'half of it is burnt and needs rebuilding'}. A log cabin's chimney would carry the sparks away.`, 'bad');
       this.event(`a stray spark burned the ${name}`);
       this.setback();
       this.onStructures?.();
