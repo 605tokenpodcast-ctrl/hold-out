@@ -108,6 +108,7 @@ export class SupabaseBackend implements Backend {
         await this.postEvent(code, 'join', 'joined the challenge.').catch(() => {}); // the join itself worked
         return toPlayer(data);
       }
+      if (error.code === '42501') throw new Error("This challenge can't take you: it's full or already over."); // the server's own rules for joining
       if (error.code !== '23505') throw new Error(error.message);
     }
     throw new Error('Could not get a drop point. Try again.');

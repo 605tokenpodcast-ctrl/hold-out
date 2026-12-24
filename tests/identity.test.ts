@@ -126,3 +126,13 @@ describe('the calls of a page on its way out', () => {
     expect(sent.map((x) => [x.url.split('/').pop(), x.keepalive])).toEqual([['record_inputs', true], ['record_inputs', false]]);
   });
 });
+
+describe('joining', () => {
+  it("says why when the server's rules refuse it", async () => {
+    store.set(KEY, JSON.stringify(session('me', 3600)));
+    vi.stubGlobal('fetch', async (_u: RequestInfo | URL, init?: RequestInit) => (init?.method === 'POST'
+      ? json(403, { code: '42501', message: 'new row violates row-level security policy for table "players"' }) : json(200, [])));
+    const { SupabaseBackend } = await import('../src/net/supabase');
+    await expect(new SupabaseBackend(URL_, 'key').join('frost-raven', 'Ann')).rejects.toThrow("it's full or already over");
+  });
+});
