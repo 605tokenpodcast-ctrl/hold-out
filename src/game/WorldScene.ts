@@ -10,6 +10,7 @@ import { makeSprites, ensureStructTexture, ensureBlazeTexture, ensureRackTexture
 import { structKey, shelterLook, WEATHERED } from './struct-look';
 import { hashXY } from './art/noise';
 import { GroundLayer } from './groundLayer';
+import { whenGone } from './gone';
 import { groundLookFor } from './art/ground';
 import { fireKey, fireLook, fireTier, coalStep, type FireLook, type FireTier } from './fire-look';
 import { Sky, type Light } from './sky';
@@ -247,22 +248,22 @@ export class WorldScene extends Phaser.Scene {
     this.breath = new Breath(this, UP);
     this.pickup = new PickupLayer(this);
     this.radioFx = new RadioFx(this, UP);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+    whenGone(this, () => {
       this.pickup.destroy(); this.radioFx.destroy(); this.pickupPlan = null;
       this.visitDrone?.stop(); this.visitDrone = null; this.decoy?.drone?.stop(); this.decoy = null;
-      for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
+      this.medicWords = []; // the log on screen by now is the next run's
     });
     // #72: day 1, the floatplane that dropped you banks away (once the opening notes are read).
     this.introDue = !this.ui.touring && g.day === 1 && g.s.minute < START_MINUTE + 30 && !g.s.exit && g.s.log.some((e) => /floatplane drops you/.test(e.text));
     this.water = new WaterFx(this, g, () => this.exposureHere());
     this.trail = new TrailLayer(this, g.s.seed, this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`, g.s.minute, g.sky); // a tour keeps no trail
     this.snowMarks = new SnowMarks(this);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.critters.destroy(); this.robbers.destroy(); this.songbirds.destroy(); this.breath.destroy(); this.cues.destroy(); this.water.destroy(); this.trail.destroy(); this.snowMarks.destroy(); });
+    whenGone(this, () => { this.critters.destroy(); this.robbers.destroy(); this.songbirds.destroy(); this.breath.destroy(); this.cues.destroy(); this.water.destroy(); this.trail.destroy(); this.snowMarks.destroy(); });
 
     this.player = stand(this.add.image(g.s.x * TS, g.s.y * TS, 'surv_down0').setOrigin(0.5, 1), 1 / OBJ_ART);
     this.ghost = stand(this.add.image(0, 0, 'surv_down0').setOrigin(0.5, 1), 1 / OBJ_ART).setAlpha(0.5).setDepth(4e5).setVisible(false);
     this.shadows = new Shadows(this, () => this.castersNear(), this.player);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.shadows.destroy());
+    whenGone(this, () => this.shadows.destroy());
     const cam = this.cameras.main;
     cam.setBounds(0, 0, g.world.w * TS, g.world.h * TS);
     cam.setBackgroundColor('#1b2430');
@@ -278,7 +279,7 @@ export class WorldScene extends Phaser.Scene {
     this.fitZoom();
     cam.startFollow(this.player, false, 0.15, 0.15);
     this.scale.on(Phaser.Scale.Events.RESIZE, this.onResize, this);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.scale.off(Phaser.Scale.Events.RESIZE, this.onResize, this); });
+    whenGone(this, () => { this.scale.off(Phaser.Scale.Events.RESIZE, this.onResize, this); });
 
     const kb = this.input.keyboard!;
     this.keys = kb.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT,SHIFT') as Record<string, Phaser.Input.Keyboard.Key>;

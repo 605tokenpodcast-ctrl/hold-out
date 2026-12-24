@@ -1261,11 +1261,9 @@ export class Ui {
       const code = ss?.info.code;
       ss?.close();
       this.session = null;
-      if (code) { this.phaser?.destroy(true); this.phaser = null; this.game = null; this.showLobby(code); return; }
       this.phaser?.destroy(true);
-      this.phaser = null;
-      this.game = null;
-      this.showTitle();
+      this.phaser = null; this.scene = null; this.game = null;
+      if (code) void this.showLobby(code); else this.showTitle();
     });
   }
 }

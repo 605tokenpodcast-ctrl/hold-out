@@ -12,6 +12,7 @@ import { darkness, dayOf, hourOf, snowCover } from '../sim/climate';
 import { view } from './textures';
 import { OBJ_ART, FLAME_FRAMES, WALK_FRAMES, survTexture, radioTexture, type Facing, type Ctx, type Pt, make, rnd, shadow, poly, circle, ellipse, line, rrect, sideLit } from './art/sprites';
 import type { WorldScene } from './WorldScene';
+import { whenGone } from './gone';
 import { bodyLook, bodyKey, bodyMotion, limpRate } from './body';
 import { FIRE_SIZE, fireKey, fireLook, fireTier, coalStep, type FireLook, type FireTier } from './fire-look';
 import { Breath, type Mouth } from './breathLayer';
@@ -193,7 +194,7 @@ export class InteriorScene extends Phaser.Scene {
     this.player = stand(this.add.image(this.pos.x, this.ry(this.pos.y), 'surv_up0').setOrigin(0.5, 1), 1 / OBJ_ART);
     this.fit();
     this.scale.on(Phaser.Scale.Events.RESIZE, this.fit, this);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.scale.off(Phaser.Scale.Events.RESIZE, this.fit, this));
+    whenGone(this, () => this.scale.off(Phaser.Scale.Events.RESIZE, this.fit, this));
   }
 
   /** The whole room fits the screen, a little smaller on phones to leave room for the buttons. */

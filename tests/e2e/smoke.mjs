@@ -607,6 +607,14 @@ try {
         vp.hasTouch ? await page.touchscreen.tap(vw.width * 0.5, vw.height * 0.3) : await page.mouse.click(vw.width * 0.5, vw.height * 0.3);
         await page.waitForTimeout(400);
         if (await page.evaluate(() => !window.holdout.scene.goal)) pass('after the run ends, a tap on the map does nothing'); else fail(where, 'a tap after the run ended set off a walk');
+        // Back at the title screen the run is let go: its ground workers stop (left running, they kept its whole world).
+        const had = page.workers().length;
+        await page.keyboard.press('x'); // skip the pickup
+        await page.waitForSelector('#again', { timeout: 20000 });
+        await page.click('#again');
+        await page.waitForSelector('#new', { timeout: 15000 });
+        for (let i = 0; i < 50 && page.workers().length; i++) await page.waitForTimeout(100);
+        if (had && !page.workers().length) pass(`leaving a run stops its ground workers (${had})`); else fail(where, `ground workers: ${had} in the run, ${page.workers().length} after leaving it`);
       }
     } catch (e) {
       fail(where, `stopped early: ${String(e?.message ?? e).split('\n')[0]}`);
