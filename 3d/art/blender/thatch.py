@@ -3,7 +3,7 @@ whole slope is one skin. The picture tiles both ways. Also a strip of tips to ha
 
     python thatch.py        (thatch_c, thatch_n: 1.5 m square; eaves_c: 1.5 m by 0.5 m)"""
 from where import WORK
-from common import *; from tree import bough, rgb; from mathutils import Matrix, Euler; from PIL import Image; from scipy.ndimage import distance_transform_edt
+from common import *; from tree import bough, rgb; from mathutils import Matrix; from PIL import Image; from scipy.ndimage import distance_transform_edt
 A = np.array; W = 1.5; r = np.random.default_rng(11); s = fresh(); PX = 1536
 s.render.image_settings.file_format = 'PNG'; s.render.image_settings.color_mode = 'RGBA'; s.render.film_transparent = True
 cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); s.collection.objects.link(cam); s.camera = cam; cam.data.type = 'ORTHO'; cam.location = (0, 0, 5)

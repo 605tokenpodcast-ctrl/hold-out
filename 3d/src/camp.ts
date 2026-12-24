@@ -697,7 +697,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
       if (M.thatch.map) boughBed(b, M, w * 1.5, back - z0 < -1.4 ? 1.25 : 1.1, seed, 0.16, [0, 0.02, z0 - 0.95], (x, z) => Math.max(0, ground(x, z)));
       else for (let i = 0; i < 40; i++) thatch([(r() - 0.5) * w * 1.7, 0.06 + r() * 0.08, z0 - 0.4 - r() * 1.25], 0.75, [1.38 + r() * 0.24, r() * 6, 0], 1.0);
     }
-    b.tone((x, y, z) => (z < z0 - 0.3 && y < 0.4 ? 0.62 : 1));
+    b.tone((_, y, z) => (z < z0 - 0.3 && y < 0.4 ? 0.62 : 1));
     return;
   }
   if (type === 'debris') {

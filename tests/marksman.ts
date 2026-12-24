@@ -1,6 +1,6 @@
 import type { Action, Game } from '../src/sim/game';
 import { Rng, hash2 } from '../src/sim/rng';
-import { course, dropAt, flight, frightens, goneAt, speedOf, standAt, BUILD, EYE, type Quarry, type Shot } from '../src/sim/hunting';
+import { course, dropAt, flight, frightens, speedOf, standAt, BUILD, EYE, type Quarry, type Shot } from '../src/sim/hunting';
 
 /** How a player shoots: hand error (radians, one standard deviation), how far out they judge the range (share), whether they wait for the right moment. */
 export interface Hand { shake: number; range: number; patient: boolean; lead: number }
@@ -25,8 +25,9 @@ export function shootAs(q: Quarry, h: Hand, roll: () => number): Shot | null {
     from = Math.max(s.from + 200, from);
   }
   const t = Math.round(from + DRAW + (h.patient ? 300 : 0)), fright = frightens(q, from);
-  if (goneAt(q, t, fright)) return null;
-  const now = standAt(q, t, fright), b = BUILD[q.kind], v = speedOf(q.weapon, 100), then = standAt(q, t + now.r / v * 1000, fright), judged = now.r * (1 + gauss() * h.range);
+  const now = standAt(q, t, fright);
+  if (now.does === 'gone') return null;
+  const b = BUILD[q.kind], v = speedOf(q.weapon, 100), then = standAt(q, t + now.r / v * 1000, fright), judged = now.r * (1 + gauss() * h.range);
   const u = now.u + (then.u - now.u) * h.lead + then.way * b.vf * then.side, ax = u / then.r + gauss() * h.shake, ay = (b.vy - EYE - dropAt(q.weapon, 100, judged)) / then.r + gauss() * h.shake;
   return [t, 100, Math.round(ax * 10000), Math.round(ay * 10000), fright];
 }

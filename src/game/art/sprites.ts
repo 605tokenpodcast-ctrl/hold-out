@@ -526,10 +526,6 @@ function cabin(c: Ctx, v: boolean | ShelterLook) {
   for (let k = 0; k < 13; k++) { const x = 1.5 + k * 3.2; line(c, [[x + 0.2, 18.2], [6 + (x - 1.5) * (30 / 39), 4.4]], 'rgba(20,14,8,0.35)', 0.35); }
   line(c, [[0, 18.6], [42, 18.6]], '#2a1e13', 0.9);
   line(c, [[6, 4], [36, 4]], '#7a6048', 0.9);
-  if (look.tarp) {
-    poly(c, [[1.6, 17.4], [6.6, 4.6], [35.4, 4.6], [40.4, 17.4]], tarpColor(c, 1.6, 40.4));
-    for (let k = 1; k < 4; k++) line(c, [[1.6 + k * 1.25, 17.4 - k * 3.2], [40.4 - k * 1.25, 17.4 - k * 3.2]], 'rgba(255,255,255,0.08)', 0.4);
-  }
   if (look.snow) {
     // Thicker snow on the roof, hanging over the eave, with icicles when it's heavy.
     const d = (look.snow - 1) * 1.3;
@@ -538,7 +534,6 @@ function cabin(c: Ctx, v: boolean | ShelterLook) {
     c.closePath(); c.fillStyle = sideLit(c, 0, 42, '#f7fafd', '#c2d0e2'); c.fill();
     if (look.snow === 3) for (let k = 0; k < 9; k++) { const x = 3 + k * 4.3; poly(c, [[x - 0.5, 18.6 + d], [x + 0.5, 18.6 + d], [x, 20.6 + d + (k % 3) * 0.8]], 'rgba(214,232,244,0.9)'); }
   }
-  if (look.lashed) { lash(c, 1.4, 17.6); lash(c, 40.6, 17.6); }
   // Stone chimney.
   rrect(c, 31, 0, 4.6, 9, 0.5, sideLit(c, 31, 35.6, '#9a958c', '#56524c'));
   for (let k = 0; k < 4; k++) line(c, [[31, 2 + k * 2], [35.6, 2 + k * 2]], 'rgba(40,38,34,0.5)', 0.3);

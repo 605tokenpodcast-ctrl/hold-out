@@ -16,13 +16,6 @@ def bill(at0, tip, r, hook, high=1.15, deep=0.55):
         o = p - A(at0); ax = A(tip) - A(at0); l = np.linalg.norm(ax); ax = ax / l; up = np.cross([1.0, 0, 0], ax); up *= np.sign(up[1]) or 1; t = np.clip(o @ ax / l, 0, 1); v = o @ up + hook * np.clip(t - 0.45, 0, 1) ** 2 * l; k = (1 - t) ** 0.7 * r + r * 0.09
         d = (np.sqrt((o[:, 0] / k) ** 2 + (v / (k * np.where(v > 0, high, deep + 0.2))) ** 2) - 1) * k; d = np.maximum(d, np.abs(o @ ax - l / 2) - l / 2); return d + 0.13 * r * bump(v / r, -0.22, 0.09) * (t < 0.9)
     return f
-def fan3(at0, l, w, up, spread_, drop, thick):
-    """A closed tail as one thin wedge."""
-    def f(p):
-        o = p - A(at0); d = A([0, drop, 1.0]); d /= np.linalg.norm(d); n = np.cross(d, [1.0, 0, 0]); n *= np.sign(n @ A(up)) or 1; t = o @ d; hw = w + spread_ * np.clip(t, 0, l); r = np.sqrt(np.clip(1 - np.clip((t - l * 0.82) / (l * 0.18), 0, 1) ** 2 * (o[:, 0] / hw) ** 2, 0.2, 1)); v = o @ n + 0.3 * o[:, 0] ** 2 / (w + 1e-6) * 0.3
-        return smax(smax(np.abs(v) - thick, np.abs(o[:, 0]) - hw, thick), np.maximum(-t, t - l * (1 - 0.08 * (o[:, 0] / hw) ** 2)), thick)
-    return f
-def lying(tilt, down=-0.15): return lambda V, N: np.tile(A([0, down, 1.0]), (len(V), 1))
 
 # ---- The owl has its own file.
 import owl_form
