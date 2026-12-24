@@ -8,7 +8,7 @@ import file from './art/figure.bin?url';
 import rig from './art/figure.json';
 import { patch, strands, type Build } from './kit';
 import { loadLods } from './lods';
-import { DETAIL, JOINTED, groupShape, model as built, picture, relief, ranged, seat } from './models';
+import { DETAIL, JOINTED, groupShape, model as built, modelReady, picture, relief, ranged, seat } from './models';
 import { packed } from './packed';
 import { fabric } from './paint';
 
@@ -169,8 +169,8 @@ const WORN: Record<string, string> = { coat: '#3a251b', hood: '#241812', trouser
 const OWN = 0.05;
 const made = new Map<string, THREE.BufferGeometry>();
 function madeShape(kind: 'you' | 'medic', group: string): THREE.BufferGeometry {
-  // A medic has no beard, brows, hat or pack; the hard hat and the crosses are the sculpted ones.
-  const g = built('survivor')!.groups.get(group)!, medic = kind === 'medic', only = !medic ? undefined : group === 'cloth' ? g.parts.map((p) => p.name).filter((n) => MADE[n].medic) : group === 'fur' ? ['ruff'] : undefined, key = only ? kind + group : group;
+  // A medic has no beard, hat or pack; the hard hat and the crosses are the sculpted ones.
+  const g = built('survivor')!.groups.get(group)!, medic = kind === 'medic', only = !medic ? undefined : group === 'cloth' ? g.parts.map((p) => p.name).filter((n) => MADE[n].medic) : group === 'beard' ? ['brows', 'locks'] : group === 'fur' ? ['ruff'] : undefined, key = only ? kind + group : group;
   let geo = made.get(key);
   if (geo) return geo;
   geo = groupShape(g, only);
@@ -187,6 +187,15 @@ function madeShape(kind: 'you' | 'medic', group: string): THREE.BufferGeometry {
   made.set(key, geo);
   return geo;
 }
+/** A medic's reflecting tape round the chest and arms, and the crosses front and back, sewn on the coat where it lay at rest: they fold as it does. */
+const SEWN = `if (vWeave.x > 0.7) {
+        float side = abs(vOP.x), arm = (side - 0.182) * 0.66 - (vOP.y - 1.405) * 0.752, tape = side < 0.24 ? abs(vOP.y - 1.105) : abs(arm - 0.17);
+        vec2 q = vOP.z > 0.0 ? vec2(side, abs(vOP.y - 1.25)) : vec2(abs(vOP.x - 0.09), abs(vOP.y - 1.3)) * 2.1; float big = max(q.x, q.y), thin = min(q.x, q.y), px = max(fwidth(vOP.y), 1e-4);
+        float cross = side < 0.24 ? 1.0 - smoothstep(-px, px, max(big - 0.078, thin - 0.026)) : 0.0, band = (1.0 - smoothstep(-px, px, tape - 0.02)) * (1.0 - cross);
+        float shade = clamp(dot(diffuseColor.rgb, vec3(0.3333)) * 7.0, 0.55, 1.15), soiled = vnoise(vOP.xy * 60.0 + vOP.z * 40.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.5, 0.47) * shade * (0.8 + 0.3 * soiled), max(cross, band));
+        diffuseColor.rgb *= 1.0 - 0.45 * band * (1.0 - smoothstep(0.002, 0.004, abs(tape - 0.0165)));
+      }`;
 const FROSTED = (k: string) => `if (uFrostK > 0.01) {
         float up = smoothstep(-0.1, 0.95, normalize(vWN).y), sp = smoothstep(0.35, 0.65, vnoise(mat2(0.8, 0.6, -0.6, 0.8) * vOP.xy * 95.0 + vOP.z * 60.0) * 0.45 + vnoise(vOP.yx * 260.0 + vOP.z * 210.0) * 0.55);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.95), uFrostK * ${k} * up * (0.35 + 0.65 * sp));
@@ -216,6 +225,7 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }) {
         if (vStuff.z > 0.0 && much > 0.12) gDirt = vStuff.z * smoothstep(0.62, 0.1, blot + (vnoise(vOP.xy * 130.0 + vOP.z * 90.0) - 0.5) * 0.3 + 0.55 - much) * min(1.0, much * 1.3);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.062, 0.047, 0.031) * (0.75 + 0.5 * blot), gDirt * 0.72);
       }
+      ${medic ? SEWN : ''}
       diffuseColor.rgb *= 1.0 - 0.5 * uWet * vStuff.y;
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.48, 0.55, 0.62), uMitt * vStuff.w * 0.85);
       ${FROSTED('vStuff.x')}`,
@@ -250,7 +260,7 @@ const FLESH = {
 /** The skin under the beard is painted dark; on a medic, who shaves, it's brought back to a shadow of stubble. */
 const madeShaved = (plain: { value: number }) => patch(new THREE.MeshLambertMaterial({ map: picture('face'), ...relief('face_n') }), {
   plain, key: 'made-shaved', rim: 0.5, shine: { gloss: FLESH.oil }, light: FLESH.light, bump: FLESH.bump, vpars: 'varying vec3 vOP;', pars: FLESH.vars, vmain: `vOP = position; ${JOINTED}`,
-  color: `${FLESH.color} { float l = dot(diffuseColor.rgb, vec3(0.3333)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.4, 0.2, 0.125) * (0.72 + 1.6 * l), smoothstep(0.17, 0.07, l) * smoothstep(1.665, 1.63, vOP.y) * 0.9); }`,
+  color: `${FLESH.color} { float l = dot(diffuseColor.rgb, vec3(0.3333)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.4, 0.2, 0.125) * (0.72 + 1.6 * l), smoothstep(0.17, 0.07, l) * smoothstep(1.665, 1.63, vOP.y) * smoothstep(0.03, 0.005, vOP.z) * 0.9); }`,
 });
 /** Your own face, which shows what you need: shadowed or hollow, flushed, blue-lipped, cracked with thirst, beaded with sweat or rain, pale or green. */
 const madeNeeds = (k: Skin, plain: { value: number }) => patch(new THREE.MeshLambertMaterial({ map: picture('face'), ...relief('face_n') }), {
@@ -286,28 +296,27 @@ const madeHair = (w: Wear, map: THREE.Texture, dark: number, frost: number, tint
       ${FROSTED('uTakes')} }`, light: '0.3 * max(ndl, 0.0) + 0.7 * smoothstep(-0.35, 1.0, ndl)', glow: strands(gleam),
 });
 
-/** A medic's hard hat, knocked about and dusty; goggles with the sky in them; tape and crosses of a coarse weave, gone a little grey. */
-const madeKit = () => patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
-  key: 'made-kit', rim: 0.4, shine: { gloss: 'vOP.y < 1.58 ? 0.0 : glass > 0.5 ? 0.95 : 0.42 - 0.3 * scuffed' }, vpars: 'varying vec3 vOP;', vmain: `vOP = position; ${JOINTED}`, pars: 'varying vec3 vOP; float glass = 0.0, scuffed = 0.0;',
-  color: `{ float l = dot(diffuseColor.rgb, vec3(0.3333)); glass = step(l, 0.06) * step(1.6, vOP.y) * step(vOP.z, -0.06);
-      if (glass > 0.5) diffuseColor.rgb = vec3(0.012, 0.011, 0.01);
-      else if (vOP.y > 1.58) { float fine = vnoise(vec2(vOP.x + vOP.z, vOP.y) * vec2(150.0, 120.0)), wide = vnoise(vOP.xz * 21.0 + vOP.y * 17.0); scuffed = smoothstep(0.55, 0.8, wide * 0.6 + fine * 0.5); diffuseColor.rgb *= mix(vec3(0.8), vec3(0.52, 0.49, 0.45), scuffed * 0.45) * (0.9 + 0.2 * wide); }
-      else { float thread = sin(vOP.x * 2600.0) * sin((vOP.y + vOP.z) * 2600.0) * (1.0 - smoothstep(1.0, 3.0, distance(vWP, uEye))); diffuseColor.rgb *= vec3(0.72, 0.72, 0.69) * (0.86 + 0.1 * thread + 0.28 * vnoise(vOP.xy * 60.0 + vOP.z * 40.0)); } }`,
+/** A medic's helmet, its strap, and the goggles pushed up on it: scuffed plastic, and the sky in the lens (the smooth brown front of them). */
+const madeHelmet = (plain: { value: number }) => patch(new THREE.MeshLambertMaterial({ map: picture('medic'), ...relief('medic_n'), side: THREE.DoubleSide }), {
+  plain, key: 'made-helmet', rim: 0.5, vpars: 'varying vec3 vOP;', vmain: `vOP = position; ${JOINTED}`, pars: 'varying vec3 vOP; float slick = 0.35;', shine: { gloss: 'slick' },
+  color: `{ float worn = vnoise(vOP.xy * 60.0 + vOP.z * 45.0) * 0.6 + vnoise(vOP.yx * 190.0 + vOP.z * 150.0) * 0.4; bool lens = vOP.z < -0.11 && vOP.y > 1.7 && diffuseColor.r > diffuseColor.b * 1.35 && diffuseColor.r < 0.16;
+      slick = lens ? 0.95 : 0.42 - 0.3 * worn; if (!lens) diffuseColor.rgb *= 0.78 + 0.3 * worn; }`,
 });
 
 /** Changes a body into the one built in Blender once that's in; till then (or without it) the sculpted one, as detailed as the pace allows. */
 export function wearBody(b: Body, kind: 'you' | 'medic') {
   const s = built('survivor');
-  if (b.made) return;
+  if (b.made || (kind === 'medic' && s && !modelReady('medic'))) return;
   if (!s) { b.mesh.geometry = bodyShape(kind); return; }
   if (s.bones[0] !== BONES[0].name || s.bones.some((n, i) => n !== BONES[i].name)) seat(s, BONES.map((q) => q.name));
   const medic = kind === 'medic', detail = () => DETAIL.least, plain = { value: 0 }, own = (m: THREE.Material) => { b.mats.push(m); return m; };
-  const more = (g: THREE.BufferGeometry, m: THREE.Material, shade: boolean) => { const o = ranged(new THREE.SkinnedMesh(g, own(m)), detail); o.bind(b.mesh.skeleton, b.mesh.bindMatrix); o.castShadow = shade; o.receiveShadow = true; o.frustumCulled = false; b.mesh.add(o); b.more.push(o); };
-  b.mat.dispose(); if (medic && sculpted) more(kitShape(), madeKit(), true);
+  const more = (g: THREE.BufferGeometry, m: THREE.Material, shade: boolean, plain?: { value: number }) => { const o = ranged(new THREE.SkinnedMesh(g, own(m)), detail, 9, plain); o.bind(b.mesh.skeleton, b.mesh.bindMatrix); o.castShadow = shade; o.receiveShadow = true; o.frustumCulled = false; b.mesh.add(o); b.more.push(o); };
+  const hat = medic && built('medic');
+  if (hat) { seat(hat, BONES.map((q) => q.name)); const far = { value: 0 }, g = made.get('headgear') ?? groupShape(hat.groups.get('headgear')!); made.set('headgear', g); more(g, madeHelmet(far), true, far); }
+  if (medic && !hat && sculpted) more(kitShape(), b.mat, true); else b.mat.dispose();
   b.mesh.geometry = madeShape(kind, 'cloth'); b.mesh.material = own(madeCloth(b.wear, medic, plain)); ranged(b.mesh, detail, 9, plain); b.mesh.updateMorphTargets();
   more(madeShape(kind, 'face'), medic ? madeShaved(plain) : madeNeeds(b.skin, plain), true); more(madeShape(kind, 'eyes'), madeEyes(b.skin), false);
-  // A medic is shaven, and goggles hide the brows.
-  if (!medic) more(madeShape(kind, 'beard'), madeHair(b.wear, picture('beard'), 1, 0.55, 'vec3(0.6, 0.68, 0.76)', 0.16, true), false);
+  more(madeShape(kind, 'beard'), madeHair(b.wear, picture('beard'), 1, 0.55, 'vec3(0.6, 0.68, 0.76)', 0.16, true), false);
   more(madeShape(kind, 'fur'), madeHair(b.wear, picture('tuft'), medic ? 0.3 : 1, 0.85, 'vec3(0.62, 0.65, 0.7)', 0.35), true);
   b.made = true;
 }
@@ -316,7 +325,7 @@ export function pull(b: Body, shapes: Record<string, number>) {
   if (!b.made) return;
   for (const m of [b.mesh, ...b.more]) { const to = m.morphTargetInfluences, by = m.morphTargetDictionary; if (to && by) for (const n in by) to[by[n]] = shapes[n] ?? 0; }
 }
-/** What only a medic wears: the hard hat, its visor and strap, the crosses and the tape. */
+/** What a medic wears without the helmet built in Blender: the sculpted one, crosses and tape. */
 function kitShape(): THREE.BufferGeometry {
   let g = made.get('kit');
   if (!g) {
