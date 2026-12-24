@@ -1,5 +1,5 @@
-/** Saves on this device when its storage fills up: a browser gives a site about 5 MB, for good. */
-import { beforeEach, describe, expect, it } from 'vitest';
+/** Saves on this device: when its storage fills up (a browser gives a site about 5 MB, for good), and with a run open in two tabs. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { newGame, type GameState } from '../src/sim/state';
 import { STRATEGY_KITS } from './bot';
 
@@ -28,7 +28,9 @@ const run = (challenge: string | undefined, over: boolean, steps = 6000): GameSt
   return s;
 };
 
-describe.each([['2D', () => import('../src/ui/save'), 'holdout'], ['3D', () => import('../3d/src/save3d'), 'holdout3d']] as const)('%s saves on a full device', (_n, load, prefix) => {
+const GAMES = [['2D', () => import('../src/ui/save'), 'holdout'], ['3D', () => import('../3d/src/save3d'), 'holdout3d']] as const;
+
+describe.each(GAMES)('%s saves on a full device', (_n, load, prefix) => {
   it('let go of finished challenges, the longest ago first, never of one still going', async () => {
     const { writeSave, loadSave, rememberChallenge } = await load();
     const left = () => [...store.keys()].filter((k) => k.startsWith(`${prefix}.save.v1.`)).map((k) => k.slice(prefix.length + 9));
@@ -45,5 +47,37 @@ describe.each([['2D', () => import('../src/ui/save'), 'holdout'], ['3D', () => i
     expect(left()).toContain('still-going');
     expect(left()).toContain(`week-${weeks - 1}`);
     expect(left()).not.toContain('week-0');
+  });
+});
+
+describe.each(GAMES)('%s: a run belongs to the tab that opened it last', (_n, load, prefix) => {
+  afterEach(() => vi.unstubAllGlobals());
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  /** Locks as browsers have them: taking one over turns down whoever held it. Or, where storage is blocked, turning everyone down. */
+  const locks = (blocked = false) => {
+    const held = new Map<string, (e: DOMException) => void>();
+    vi.stubGlobal('navigator', { locks: { request: (name: string) => new Promise((_, no) => {
+      if (blocked) { no(new DOMException('Access to the Locks API is denied in this context.', 'SecurityError')); return; }
+      held.get(name)?.(new DOMException('stolen', 'AbortError')); held.set(name, no);
+    }) } });
+    return { another: (name: string) => held.get(name)?.(new DOMException('stolen', 'AbortError')), names: () => [...held.keys()] };
+  };
+  it('and the older tab is told, for the run it has open', async () => {
+    const { holdRun } = await load(), l = locks(), lost = vi.fn();
+    holdRun('week-1', () => lost('first')); holdRun('week-1', () => lost('again')); // opened twice in this same tab: still ours
+    await settle();
+    expect(lost).not.toHaveBeenCalled();
+    expect(l.names()).toEqual([`${prefix}.save.v1.week-1`]);
+    l.another(`${prefix}.save.v1.week-1`);
+    await settle();
+    expect(lost.mock.calls).toEqual([['again']]);
+  });
+  it('but a browser with storage blocked, or without locks, plays on', async () => {
+    const { holdRun } = await load(), lost = vi.fn();
+    locks(true);
+    holdRun(undefined, lost); await settle();
+    vi.stubGlobal('navigator', {});
+    holdRun(undefined, lost); await settle();
+    expect(lost).not.toHaveBeenCalled();
   });
 });
