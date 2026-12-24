@@ -122,7 +122,7 @@ export class Flame {
         void main() {
           float t = mod(uTime * ${FILM.rate}.0 + seed * 17.0, N.x * N.y), n = floor(t), e = mix(cell(n), cell(mod(n + 1.0, N.x * N.y)), t - n); e *= e * 3.2 * smoothstep(0.0, 0.05, q.y);
           if (e < 0.004) discard;
-          vec3 c = 1.0 - exp(-e * vec3(3.4, 1.12, 0.2)); float a = 0.75 - 0.75 * exp(-e * 1.3);
+          vec3 c = 1.0 - exp(-e * vec3(3.4, 1.02, 0.22)); float a = 0.85 - 0.85 * exp(-e * 2.0);
           gl_FragColor = vec4(c * k, a * k);
         }` : `varying vec2 q; uniform float uTime, seed, k;
         float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -142,7 +142,7 @@ export class Flame {
           gl_FragColor = vec4(c * a, a * 0.8);
         }`,
     }));
-    this.mesh.renderOrder = 11; this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 13; this.mesh.frustumCulled = false;
   }
   set(w: number, h: number, k: number) { const u = this.mesh.material.uniforms; (u.size.value as THREE.Vector2).set(w, h); u.k.value = k; this.mesh.visible = k > 0.01; }
   dispose() { this.mesh.material.dispose(); this.mesh.removeFromParent(); }
