@@ -88,8 +88,14 @@ const smooth = (t: number) => { const k = clamp(t); return k * k * (3 - 2 * k); 
 const heave = (u: number, hit: number, free: number) => { const fall = 0.12, w = (u - free + 1) % 1, up = 1 - free + hit - fall; return w < up ? smooth(w / up) : w < up + fall ? 1 - ((w - up) / fall) ** 2 : 0; };
 /** Which feet a stance moves, so they're lifted there. */
 const STEPS = Object.fromEntries(Object.entries(POSE).map(([n, p]) => [n, SIDES.map((s) => ['fx', 'fz'].some((k) => k + s in p))])) as Record<Need, [boolean, boolean]>;
+/** A chance that's always the same for the same `n` and `k`, 0..1. */
+const luck = (n: number, k: number) => { const v = Math.sin(n * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
+const turnBetween = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+/** A foot standing somewhere (over the map, and which way it points), as it stands from the body, and the step it's taking: how far through (-1: none) and from where. */
+interface Foot { x: number; z: number; a: number; lx: number; lz: number; la: number; y: number; heel: number; wait: number; u: number; secs: number; sx: number; sz: number; sa: number; sy: number }
 const wave = (at: number, w: number, x: number) => Math.exp(-(((x - at) / w) ** 2));
 
+let medics = 0;
 export class Person {
   readonly root = new THREE.Group();
   /** Where the headlamp shines from. */
@@ -110,13 +116,16 @@ export class Person {
   private shoes: { pair: ReturnType<typeof snowshoes>; made: boolean } | null = null;
   /** How far into walking you are (0 standing, 1 in full stride), the speed shown, and what the body feels of it. */
   private go = 0; private ph = 0; private v = 0; private push = 0; private bank = 0; private yaw: number | null = null;
-  private feet = [new V3(), new V3()]; private off = [0, 0]; private heel = [0, 0]; private load = { y: 0, v: 0, x: 0, vx: 0 };
+  private stood: Foot[] | null = null; private at = new V3(); private spin = 0;
+  /** How long you've been on this spot (seconds), what of your own you bring to it, how out of breath you are, where you are in a breath, how full your chest is, and the slope ahead. */
+  private idle = 0; private own = 0; private winded = 0; private air = 0; private chest = 0; private hill = 0;
+  private feet = [new V3(), new V3()]; private off = [0, 0]; private toes = [0, 0]; private heel = [0, 0]; private load = { y: 0, v: 0, x: 0, vx: 0 };
 
   constructor(readonly kind: 'you' | 'medic') {
     this.body = makeBody(kind);
     this.root.add(this.body.mesh);
     this.lamp.position.set(0, 0.155, -0.16); this.body.bones[BONE.head].add(this.lamp);
-    if (kind === 'you') this.makeTools();
+    if (kind === 'you') this.makeTools(); else this.own = 5.3 * ++medics; // no two alike
   }
 
   /** What's in your hands: the handle runs forward (-z) from where the right hand holds it, and an edge looks down. */
@@ -161,24 +170,47 @@ export class Person {
     this.push += (clamp((this.v - was) / Math.max(dt, 0.004) / 14, -1, 1) - this.push) * ez(9);
     this.bank += (clamp(turned * Math.min(this.v, 5) * 0.022, -0.26, 0.26) - this.bank) * ez(7);
     this.go += ((moving ? 1 : 0) - this.go) * ez(moving ? 14 : 9);
+    this.spin += (clamp(turned, -8, 8) - this.spin) * ez(18);
     const v = Math.max(0.5, this.v), run = running(v), limp = M?.limp ? 1 : 0;
     // Stopping, the legs finish the step they're in.
     this.ph = st.stride ?? this.ph + strideRate(v) * dt * this.go;
     const ph = this.ph, p = ph / (Math.PI * 2) - 0.25; // the left foot lands as `ph` passes a quarter turn
+
+    // Breath comes faster and deeper for a while after running or hard work.
+    this.winded += ((moving ? run : st.work ? 0.35 : 0) - this.winded) * (1 - Math.exp(-dt * (moving || st.work ? 0.25 : 0.12)));
+    this.air += dt * (1.5 + 3.4 * this.winded); this.chest = Math.sin(this.air) * (0.35 + 0.65 * this.winded) * (st.lying ? 0.6 : 1);
+    if (moving || st.work) { if (this.idle) this.own += 13.37; this.idle = 0; } else this.idle += dt;
+    const ahead = st.ground && !st.lying ? clamp((st.ground(-Math.sin(yaw) * 0.5, -Math.cos(yaw) * 0.5) - st.ground(Math.sin(yaw) * 0.5, Math.cos(yaw) * 0.5)), -0.5, 0.5) : 0;
+    this.hill += (ahead - this.hill) * ez(6);
 
     if (moving) {
       const g = bodyAt(p, v, M?.cadence ?? 1), { L: l, R: r } = g;
       t.sL = l.s; t.oL = l.o; t.eL = l.e; t.iL = l.i; t.sR = r.s; t.oR = r.o; t.eR = r.e; t.iR = r.i;
       t.px = g.px; t.py = g.py; t.pyaw = g.pyaw; t.proll = g.proll; t.ppitch = g.ppitch; t.twist = g.twist;
       t.lean = g.lean + this.push * 0.14 + (st.deep ?? 0) * 0.08; t.roll = g.roll + limp * Math.max(0, Math.sin(ph)) * 0.07; t.turn = clamp(turned * 0.06, -0.4, 0.4);
+      // Into the hill going up, the back held off it and the knees soft coming down.
+      t.lean += this.hill * (this.hill > 0 ? 0.42 : 0.3); t.nod -= this.hill * 0.18; t.py -= Math.max(0, -this.hill) * 0.07;
       rate = 14;
     } else {
-      // Standing: the weight goes slowly from one leg to the other, and the breath and a look round.
-      const br = Math.sin(now / 900) * 0.012, w = Math.tanh(2.2 * Math.sin(now / 3900 + Math.sin(now / 9100)));
-      t.sL += br; t.sR += br; t.lean += br * 0.5 + this.push * 0.12; t.px = w * 0.028; t.proll = -w * 0.045; t.roll = w * 0.045; t.pyaw = w * 0.05; t.py -= 0.008 + Math.abs(w) * 0.004;
-      if (w > 0) { t.kL = 0.12 + w * 0.1; t.fzL -= w * 0.045; t.faL += w * 0.12; } else { t.kR = 0.12 - w * 0.1; t.fzR += w * 0.045; t.faR -= w * 0.12; }
-      t.turn = Math.sin(now / 5200) * Math.sin(now / 2100) * 0.42; t.nod = 0.03 + Math.sin(now / 3300) * 0.04;
-      rate = 6;
+      // Standing: the weight on one leg, the other eased; every few seconds you shift, and look about in between.
+      const T = this.idle, slot = T < 1.6 ? 0 : 1 + Math.floor((T - 1.6) / 6.3), n = slot + Math.floor(this.own), quiet = st.calm ? 0.5 : 1, br = this.chest;
+      const w = (slot % 2 ? 1 : -1) * (slot ? 0.65 + 0.35 * luck(n, 1) : 0.4), drift = Math.sin(now / 1700 + this.own) * 0.006 + Math.sin(now / 2900) * 0.005;
+      t.px = w * 0.042 + drift; t.proll = -w * 0.062; t.roll = w * 0.05 + drift * 0.8; t.pyaw = w * 0.09; t.twist = -w * 0.035; t.py -= 0.01; t.pz = Math.sin(now / 2300) * 0.004;
+      t.lean += br * 0.012 + this.push * 0.12 + this.winded * 0.12 + this.hill * 0.15;
+      // The eased leg: a little forward and out, its knee soft; the other straight under you.
+      const free = w > 0 ? 'L' : 'R', bears = w > 0 ? 'R' : 'L', out = w > 0 ? -1 : 1, k = Math.abs(w);
+      t[`fx${free}`] = out * (0.125 + 0.03 * luck(n, 2)); t[`fz${free}`] = -0.03 - 0.06 * k * luck(n, 3); t[`fa${free}`] = 0.2 + 0.25 * luck(n, 4); t[`k${free}`] = 0.2 + 0.1 * k;
+      t[`fx${bears}`] = -out * 0.1; t[`fz${bears}`] = 0.015; t[`fa${bears}`] = 0.12;
+      // Arms hang with a bend in them, a little ahead of the coat, and not both alike.
+      t.sL = 0.1 + br * 0.012 + 0.05 * w; t.sR = 0.1 + br * 0.012 - 0.05 * w; t.oL = 0.15 + 0.02 * w; t.oR = 0.15 - 0.02 * w; t.eL = 0.42 + 0.12 * luck(n, 5); t.eR = 0.42 + 0.12 * luck(n, 6); t.iL = t.iR = 0.4;
+      // A glance somewhere: the head goes first and the shoulders follow a little.
+      const g = Math.floor(T / 2.3 + this.own), way = luck(g, 7), look = T < 1 || way < 0.3 ? 0 : (way > 0.65 ? 1 : -1) * (0.25 + 0.5 * luck(g, 8)) * quiet;
+      t.turn = look; t.twist += look * 0.16; t.nod = 0.03 + (luck(g, 9) - 0.35) * 0.16 * quiet;
+      // Thumbs through the pack straps, one or both, some of the time.
+      const hold = luck(n, 10), idle = this.kind === 'you' && slot > 0 && !st.radio && !st.lying && !L?.hunch && !(st.needs && shown(st.needs).length);
+      if (idle && hold < 0.5) { t.gL = 1; t.lx = -0.125; t.ly = 1.3 + br * 0.006; t.lz = -0.155; t.lu = 0.1; t.lv = 1; t.lw = -0.1; }
+      if (idle && (hold < 0.3 || hold > 0.82)) { t.gR = 1; t.rx = 0.125; t.ry = 1.3 + br * 0.006; t.rz = -0.155; t.ru = -0.1; t.rv = 1; t.rw = -0.1; }
+      rate = T < 0.8 ? 6 : 3.6;
       if (M?.sway) t.roll += Math.sin(now / 700) * 0.05 * M.sway;
       t.roll += (st.sway ?? 0) * 0.05;
       if (st.tend) {
@@ -191,7 +223,6 @@ export class Person {
     this.still = moving || st.work || st.radio || st.lying || st.tend ? 0 : this.still + dt;
     const act = st.needs && !moving && !st.work && !st.radio && !st.lying ? stance(st.needs, this.still) : null;
     this.telling = !!st.needs && this.still > 1.2 && shown(st.needs).length > 0; this.yawn = 0;
-    if (!moving && !st.work && !st.lying && Math.abs(turned) > 0.35) { const w = Math.sin(now / 95) * 0.09; t.fyL += Math.max(0, w); t.fyR += Math.max(0, -w); } // steps round, rather than spins
     if (act && act.need !== 'cold') this.act(t, act.need, act.k, act.t, st.calm ? 0 : 1);
     if (L) {
       if (L.hunch) {
@@ -208,57 +239,65 @@ export class Person {
     t.nod += (st.dip ?? 0) * 6;
     if (st.radio && !st.work && !moving) { t.gR = 1; t.rx = 0.075; t.ry = 1.55; t.rz = -0.2; t.tx = t.rx; t.ty = t.ry; t.tz = t.rz; t.tu = 0.12; t.tv = 1; t.tw = 0.1; t.bu = -0.35; t.bv = 0.1; t.bw = 1; t.nod += 0.1; t.turn = -0.12; tool = 'radio'; held = [NaN, 0]; }
     if (st.work) {
-      const w = st.work, u = (w.ms / (w.frameMs * POSE_FRAMES)) % 1, b = Math.sin(u * 6.283);
-      rate = 38;
+      const w = st.work, beat = w.ms / (w.frameMs * POSE_FRAMES), u = beat % 1, b = Math.sin(u * 6.283), n = Math.floor(beat);
+      rate = mix(9, 38, smooth(w.ms / 500)); // down into it, or up to it, and not all at once
+      // No two strokes quite alike.
+      const vary = (k: number) => (mix(luck(n, k), luck(n + 1, k), smooth(u)) - 0.5) * 2;
       Object.assign(t, { px: 0, proll: 0, pyaw: 0, roll: 0, turn: 0, nod: 0.12, fzL: 0.02, fzR: 0.02, faL: 0.12, faR: 0.12, kL: 0.12, kR: 0.12 });
       switch (w.pose) {
         case 'chop': {
           // Wrenched free, round and back over the right shoulder in one long sweep, then hard into the trunk on the sound (frame 2).
-          const up = heave(u, 0.51, 0.64), bite = wave(0.53, 0.05, u);
-          const small = w.tool === 'hatchet', m = (a: number, c: number) => mix(a, c, up);
+          // The legs and hips start each way first, and the back and the arms come after.
+          const up = heave(u, 0.51, 0.64), hips = heave((u + 0.045) % 1, 0.51, 0.62), bite = wave(0.53, 0.05, u), work = u > 0.53 && u < 0.66 ? Math.sin((u - 0.53) / 0.13 * 12.57) : 0;
+          const small = w.tool === 'hatchet', m = (a: number, c: number) => mix(a, c, up), q = (a: number, c: number) => mix(a, c, hips), far = 1 + vary(1) * 0.12;
           tool = small ? 'hatchet' : 'axe';
-          Object.assign(t, { fxL: -0.17, fzL: -0.2, fxR: 0.17, fzR: 0.2, faL: 0.05, faR: 0.55, py: m(0.835, 0.905) - bite * 0.015, px: m(-0.03, 0.05), pz: m(-0.05, 0.05), pyaw: m(0.12, -0.3), twist: m(0.22, -0.42), lean: m(0.34, 0.02) + bite * 0.03, roll: m(0, -0.05), nod: m(0.1, 0.06) });
-          if (small) { Object.assign(t, { tx: m(0.02, 0.3), ty: m(1.0, 1.52), tz: m(-0.52, -0.04), tu: m(-0.1, 0.25), tv: m(-0.05, 0.8), tw: m(-1, 0.5), bu: m(-0.6, -0.5), bv: m(-0.8, 0.3), bw: m(0, -0.8), gL: 0, sL: m(0.5, 0.25), eL: 0.9, oL: 0.3 }); held = [NaN, 0]; } else { Object.assign(t, { tx: m(0.0, 0.24), ty: m(0.98, 1.5), tz: m(-0.5, -0.12), tu: m(-0.12, 0.42), tv: m(-0.12, 0.5), tw: m(-1, 0.62), bu: m(-0.75, -0.55), bv: m(-0.65, 0.35), bw: m(0.05, -0.7) }); held = [0.17, m(0.0, -0.1)]; }
+          Object.assign(t, { fxL: -0.17, fzL: -0.24, fxR: 0.18, fzR: 0.22, faL: 0.05, faR: 0.6, kL: q(0.2, 0.1), fpR: q(0.42, 0.02), py: q(0.82, 0.9) - bite * 0.02, px: q(-0.05, 0.06), pz: q(-0.1, 0.07), pyaw: q(0.2, -0.38) * far, twist: m(0.26, -0.55) * far, lean: m(0.42, -0.02) + bite * 0.04, roll: m(0.03, -0.09), nod: m(0.2, 0.12), turn: m(0.02, 0.1) });
+          if (small) { Object.assign(t, { tx: m(0.02, 0.3), ty: m(1.0, 1.52), tz: m(-0.52, -0.04), tu: m(-0.1, 0.25), tv: m(-0.05, 0.8), tw: m(-1, 0.5), bu: m(-0.6, -0.5), bv: m(-0.8, 0.3), bw: m(0, -0.8), gL: 0, sL: m(0.35, 0.6), eL: m(0.7, 1.1), oL: m(0.42, 0.28) }); held = [NaN, 0]; } else { Object.assign(t, { tx: m(0.0, 0.24), ty: m(0.98 + vary(2) * 0.012, 1.5 + vary(3) * 0.03), tz: m(-0.5, -0.12), tu: m(-0.12, 0.42) + work * 0.03, tv: m(-0.12, 0.5) + work * 0.06, tw: m(-1, 0.62), bu: m(-0.75, -0.55), bv: m(-0.65, 0.35), bw: m(0.05, -0.7) }); held = [0.17, m(0.0, -0.1)]; }
           break;
         }
-        case 'saw':
-          // Down on the right knee by the trunk, the left hand steadying it, long level strokes across.
-          Object.assign(t, { py: 0.56, pz: 0.06, fxL: -0.16, fzL: -0.3, fxR: 0.16, fzR: 0.5, fyR: 0.03, fpR: 1.25, kR: 0.05, kL: 0.25, lean: 0.34 + b * 0.03, twist: 0.1 + b * 0.14, nod: 0.22, tx: 0.42 + b * 0.15, ty: 0.62, tz: -0.42 + b * 0.02, tu: -1, tv: 0, tw: -0.22, bu: -0.2, bv: -0.12, bw: -1, gL: 1, lx: -0.3, ly: 0.96, lz: -0.52, lu: 0.1, lv: 1, lw: 0.1 });
+        case 'saw': {
+          // Down on the right knee by the trunk, the left hand steadying it, long level strokes across, driven from the hips; the pull home is the quicker.
+          const c = Math.sin(u * 6.283 + 0.35 * Math.sin(u * 6.283)), long = 0.19 * (1 + vary(1) * 0.12);
+          Object.assign(t, { py: 0.56 - Math.abs(c) * 0.008, px: c * 0.035, pz: 0.06, pyaw: c * -0.1, fxL: -0.16, fzL: -0.3, fxR: 0.16, fzR: 0.5, fyR: 0.03, fpR: 1.25, kR: 0.05, kL: 0.25 + c * 0.05, lean: 0.4 - c * 0.05, roll: c * -0.05, twist: 0.06 - c * 0.24, nod: 0.36, turn: -0.22 - c * 0.04, tx: 0.42 + c * long, ty: 0.62 + Math.cos(u * 6.283) * 0.008, tz: -0.42 + c * 0.03, tu: -1, tv: c * 0.03, tw: -0.22, bu: -0.2, bv: -0.12, bw: -1, gL: 1, lx: -0.3, ly: 0.96, lz: -0.52, lu: 0.1, lv: 1, lw: 0.1 });
           tool = 'saw'; held = [NaN, 0]; break;
+        }
         case 'chip': {
-          const up = heave(u, 0.52, 0.62);
-          Object.assign(t, { py: 0.875 + up * 0.03, fxL: -0.16, fxR: 0.17, fzL: -0.1, fzR: 0.12, faL: 0.2, faR: 0.3, lean: 0.36 - up * 0.2, nod: 0.3, tx: 0.03, ty: 1.02 + up * 0.24, tz: -0.4, tu: -0.03, tv: -1, tw: -0.12, bu: 0, bv: -0.12, bw: 1, twist: -0.08 });
+          // Lifted from the knees, up onto the toes, and the whole body dropped in behind it.
+          const up = heave(u, 0.52, 0.62), hips = heave((u + 0.04) % 1, 0.52, 0.6), h = 0.27 + vary(1) * 0.05, aim = vary(2) * 0.035;
+          Object.assign(t, { py: mix(0.845, 0.935, hips), pz: mix(-0.03, 0.02, hips), fxL: -0.16, fxR: 0.17, fzL: -0.1, fzR: 0.12, faL: 0.2, faR: 0.3, fpL: 0.16 * hips, fpR: 0.24 * hips, kL: 0.2, kR: 0.22, lean: mix(0.46, 0.13, up), nod: mix(0.34, 0.5, up), tx: 0.03 + aim * 0.4, ty: 1.0 + up * h, tz: -0.47, tu: -0.03 + aim, tv: -1, tw: -0.12, bu: 0, bv: -0.12, bw: 1, twist: -0.08 - up * 0.06 });
           tool = 'chisel'; held = [0.34, 0]; break;
         }
         case 'cast': {
           const f = w.ms / 640, back = f < 1 ? wave(0.42, 0.2, f) : 0, thrown = f < 1 ? wave(0.78, 0.13, f) : 0;
-          Object.assign(t, { fxL: -0.13, fzL: -0.12, fzR: 0.12, faR: 0.35, py: 0.915, lean: 0.06 - back * 0.1 + thrown * 0.12, twist: -back * 0.3 + thrown * 0.1, tx: 0.13 + back * 0.08, ty: 1.12 + back * 0.32 + thrown * 0.05, tz: -0.36 + back * 0.2 - thrown * 0.12, tu: -0.03 + back * 0.1, tv: 0.5 + back * 0.9 - thrown * 0.35, tw: -1 + back * 1.45 - thrown * 0.1, bu: 0, bv: -1, bw: -0.4, nod: 0.06, gL: 1, turn: -0.05 });
+          Object.assign(t, { fxL: -0.13, fzL: -0.12, fzR: 0.12, faR: 0.35, kL: 0.2, py: 0.915 - thrown * 0.02, pz: back * 0.05 - thrown * 0.06, pyaw: -back * 0.16 + thrown * 0.08, fpR: thrown * 0.3, lean: 0.08 - back * 0.13 + thrown * 0.16 + this.chest * 0.008, twist: -back * 0.4 + thrown * 0.18 - (f > 1 ? Math.sin(now / 1300) * 0.03 : 0), tx: 0.13 + back * 0.08, ty: 1.12 + back * 0.32 + thrown * 0.05, tz: -0.36 + back * 0.2 - thrown * 0.12, tu: -0.03 + back * 0.1, tv: 0.5 + back * 0.9 - thrown * 0.35, tw: -1 + back * 1.45 - thrown * 0.1, bu: 0, bv: -1, bw: -0.4, nod: 0.1, gL: 1, turn: back * 0.25 });
           tool = 'rod'; held = [0.13, 0]; break;
         }
         case 'kneel': {
-          const poke = w.tool === 'stick';
-          Object.assign(t, { py: 0.52, pz: 0.05, fxL: -0.15, fzL: -0.31, fxR: 0.14, fzR: 0.47, fyR: 0.03, fpR: 1.25, kR: 0.04, kL: 0.2, lean: 0.36, twist: b * 0.04, nod: 0.3, gL: 1, gR: 1, rx: 0.12, ry: 0.42 + b * 0.05, rz: -0.55, ru: -0.8, rv: 0.1, rw: -0.7, lx: -0.12, ly: 0.44 - b * 0.03, lz: -0.52, lu: 0.8, lv: 0.1, lw: -0.7 });
-          if (poke) { Object.assign(t, { tx: 0.14, ty: 0.5 + b * 0.03, tz: -0.5 - b * 0.05, tu: -0.12 + b * 0.06, tv: -0.45, tw: -1, bu: 0, bv: -1, bw: 0.4, lx: -0.13, ly: 0.64, lz: -0.3, lu: 0.7, lv: 0.2, lw: -0.7 }); tool = 'stick'; held = [NaN, 0]; }
+          const poke = w.tool === 'stick', c = Math.sin(u * 6.283 + 1.1);
+          Object.assign(t, { py: 0.52, pz: 0.05, fxL: -0.15, fzL: -0.31, fxR: 0.14, fzR: 0.47, fyR: 0.03, fpR: 1.25, kR: 0.04, kL: 0.2, lean: 0.5 + c * 0.09, twist: b * 0.1 + vary(1) * 0.05, roll: b * 0.03, nod: 0.36, turn: vary(2) * 0.1, gL: 1, gR: 1, rx: 0.1 + b * 0.05, ry: 0.4 - c * 0.1, rz: -0.56 - c * 0.06, ru: -0.8, rv: 0.1, rw: -0.7, lx: -0.12 + b * 0.04, ly: 0.42 + c * 0.07, lz: -0.53 + c * 0.05, lu: 0.8, lv: 0.1, lw: -0.7 });
+          if (poke) { Object.assign(t, { tx: 0.14, ty: 0.5 + b * 0.04, tz: -0.5 - c * 0.08, tu: -0.12 + b * 0.12, tv: -0.45, tw: -1, bu: 0, bv: -1, bw: 0.4, lx: -0.13, ly: 0.64, lz: -0.3, lu: 0.7, lv: 0.2, lw: -0.7 }); tool = 'stick'; held = [NaN, 0]; }
           break;
         }
         case 'bend': {
           // Down on the haunches, one hand and then the other to the ground and back to the lap.
-          const a = 0.5 + 0.5 * b, c = 1 - a;
-          Object.assign(t, { py: 0.55, pz: 0.12, fxL: -0.17, fzL: -0.07, fxR: 0.17, fzR: 0.08, fpL: 0.22, fpR: 0.45, faL: 0.3, faR: 0.35, kL: 0.35, kR: 0.4, lean: 0.62 + 0.04 * Math.cos(u * 12.57), twist: b * 0.12, nod: 0.18, gL: 1, gR: 1, rx: mix(0.1, 0.15, a), ry: mix(0.36, 0.12, a), rz: mix(-0.42, -0.6, a), ru: -0.8, rv: 0.1, rw: -0.6, lx: -mix(0.1, 0.15, c), ly: mix(0.36, 0.12, c), lz: mix(-0.42, -0.6, c), lu: 0.8, lv: 0.1, lw: -0.6 });
+          // The back goes down with each reach and comes up between, and the weight goes over to that side.
+          const a = smooth(0.5 + 0.62 * b), c = 1 - a, dip = 0.5 - 0.5 * Math.cos(u * 12.57 - 3.1416 + 0.6), at = 0.13 + vary(1) * 0.05;
+          Object.assign(t, { py: 0.55 - dip * 0.02, px: b * 0.035, pz: 0.12, fxL: -0.17, fzL: -0.07, fxR: 0.17, fzR: 0.08, fpL: 0.22, fpR: 0.45, faL: 0.3, faR: 0.35, kL: 0.35, kR: 0.4, lean: 0.66 + 0.24 * dip, twist: b * 0.3, roll: b * -0.06, nod: 0.2 - dip * 0.08, turn: b * -0.12, gL: 1, gR: 1, rx: mix(0.08, at, a), ry: mix(0.44, 0.1, a), rz: mix(-0.36, -0.6 - vary(2) * 0.05, a), ru: -0.8, rv: 0.1, rw: -0.6, lx: -mix(0.08, at, c), ly: mix(0.44, 0.1, c), lz: mix(-0.36, -0.6 - vary(3) * 0.05, c), lu: 0.8, lv: 0.1, lw: -0.6 });
           // Butchering: the left hand holds the hide back while the knife draws long cuts.
-          if (w.tool === 'knife') { Object.assign(t, { lx: -0.13, ly: 0.36, lz: -0.5, twist: b * 0.08, tx: 0.08 + b * 0.05, ty: 0.44 + c * 0.04, tz: -0.43 - b * 0.06, tu: -0.25, tv: -0.5, tw: -1, bu: 0, bv: -1, bw: 0.4 }); tool = 'knife'; held = [NaN, 0]; }
+          if (w.tool === 'knife') { Object.assign(t, { lx: -0.13, ly: 0.36, lz: -0.5, lean: 0.68 + b * 0.04, roll: 0, turn: 0, twist: b * 0.14, tx: 0.08 + b * 0.08, ty: 0.43 + c * 0.05, tz: -0.43 - b * 0.1, tu: -0.25, tv: -0.5, tw: -1, bu: 0, bv: -1, bw: 0.4 }); tool = 'knife'; held = [NaN, 0]; }
           break;
         }
         case 'lash': {
           if (w.tool === 'knife') {
             // Down on the haunches with the stick held out in the left fist, the knife pushed along it and away.
-            const cut = u < 0.55 ? smooth(u / 0.55) : 1 - smooth((u - 0.55) / 0.45), off = u < 0.55 ? 0 : Math.sin((u - 0.55) / 0.45 * Math.PI) * 0.03;
-            Object.assign(t, { py: 0.55, pz: 0.12, fxL: -0.17, fzL: -0.07, fxR: 0.17, fzR: 0.08, fpL: 0.22, fpR: 0.45, faL: 0.3, faR: 0.35, kL: 0.35, kR: 0.4, lean: 0.36 + cut * 0.03, twist: cut * 0.06, nod: 0.34, gL: 1, lx: -0.06, ly: 0.71, lz: -0.36, lu: 0.18, lv: 0.12, lw: -1, tx: 0.045 + cut * 0.02, ty: 0.735 + off, tz: -0.46 - cut * 0.13, tu: -1, tv: 0.02, tw: -0.12 - cut * 0.2, bu: 0, bv: -0.45, bw: -1 });
+            const cut = u < 0.55 ? smooth(u / 0.55) : 1 - smooth((u - 0.55) / 0.45), off = u < 0.55 ? 0 : Math.sin((u - 0.55) / 0.45 * Math.PI) * 0.03, long = 1 + vary(1) * 0.25;
+            Object.assign(t, { py: 0.55, pz: 0.12, fxL: -0.17, fzL: -0.07, fxR: 0.17, fzR: 0.08, fpL: 0.22, fpR: 0.45, faL: 0.3, faR: 0.35, kL: 0.35, kR: 0.4, lean: 0.36 + cut * 0.06, twist: cut * 0.12, roll: cut * -0.02, nod: 0.44, turn: 0.03, gL: 1, lx: -0.06, ly: 0.71, lz: -0.36, lu: 0.18, lv: 0.12, lw: -1, tx: 0.045 + cut * 0.02, ty: 0.735 + off, tz: -0.46 - cut * 0.13 * long, tu: -1, tv: 0.02, tw: -0.12 - cut * 0.2, bu: 0, bv: -0.45, bw: -1 });
             tool = 'knife'; held = [NaN, 0]; break;
           }
           // Winding cord round a pole and hauling it tight.
-          const a = u * 6.283, pull = wave(0.62, 0.12, u);
-          Object.assign(t, { fxL: -0.14, fzL: -0.12, fzR: 0.1, faR: 0.3, py: 0.905, lean: 0.2 - pull * 0.08, nod: 0.24, twist: -pull * 0.1, gL: 1, gR: 1, lx: -0.09 - pull * 0.07, ly: 1.12, lz: -0.42, lu: 0.15, lv: 1, lw: -0.1, rx: 0.06 + Math.sin(a) * 0.07 + pull * 0.16, ry: 1.14 + pull * 0.02, rz: -0.42 - Math.cos(a) * 0.07 + pull * 0.08, ru: -0.7, rv: 0.6, rw: -0.4 });
+          // Round it goes, the arms and shoulders with it, then the weight goes back onto the heels to draw it tight.
+          const a = Math.min(1, u / 0.5) * 6.283, pull = smooth((u - 0.46) / 0.14) * smooth((1 - u) / 0.22), wind = 1 - pull, big = 0.1 + vary(1) * 0.015, s = Math.sin(a), c = Math.cos(a);
+          Object.assign(t, { fxL: -0.15, fzL: -0.14, fzR: 0.13, faR: 0.4, kL: 0.2, py: 0.915 - pull * 0.035, pz: mix(-0.03, 0.05, pull), px: s * 0.012 * wind, lean: 0.27 - pull * 0.17 + c * 0.02 * wind, nod: 0.4, turn: s * 0.05, twist: s * 0.09 * wind - pull * 0.16, roll: pull * -0.03, gL: 1, gR: 1, lx: -0.08 - pull * 0.12, ly: 1.12 - s * 0.02 * wind, lz: -0.44 + pull * 0.06, lu: 0.15, lv: 1, lw: -0.1, rx: 0.05 + s * big * wind + pull * 0.2, ry: 1.13 - c * 0.035 * wind + pull * 0.03, rz: -0.44 - c * big * wind + pull * 0.12, ru: -0.7, rv: 0.6, rw: -0.4 });
           break;
         }
       }
@@ -348,25 +387,34 @@ export class Person {
     // Feet: planted, swinging, or at rest where the pose has them.
     const pace = st.motion?.cadence ?? 1;
     let low = 0;
+    const F = this.stand(dt, st, shod);
     LIMB.forEach((l, i) => {
-      const p = ((g.ph - Math.PI / 2 - i * Math.PI) / (Math.PI * 2) % 1 + 1) % 1, f = footAt(p, v, st.deep ?? 0, pace), bad = limp && !i ? 0.7 : 1;
-      const rx = i ? J.fxR : J.fxL, rz = i ? J.fzR : J.fzL, ry = i ? J.fyR : J.fyL, rp = i ? J.fpR : J.fpL;
-      // Coming to a stop or setting off, the foot is lifted across to its new place, not dragged.
+      const p = ((g.ph - Math.PI / 2 - i * Math.PI) / (Math.PI * 2) % 1 + 1) % 1, f = footAt(p, v, st.deep ?? 0, pace), bad = limp && !i ? 0.7 : 1, me = F[i];
+      const ry = i ? J.fyR : J.fyL, rp = i ? J.fpR : J.fpL;
+      if (st.stride === null) { // standing where it was put, or on its way to somewhere better
+        const h = land(me.lx, me.lz); this.heel[i] = rp + me.heel + clamp((me.lz - 0.2) * 1.8, 0, 0.7) * (st.work ? 0 : 1); // (a foot left behind is up on its toes)
+         this.off[i] = ry + me.y; this.feet[i].set(me.lx, h + this.off[i], me.lz); this.toes[i] = me.la; low = i ? Math.min(low, h) : h; return;
+      }
+      // Setting off, the foot is lifted across to its new place, not dragged.
       const hop = Math.sin(Math.PI * clamp(go)) * 0.05 * (i ? 1 : 0.4);
-      const x = mix(rx + (shod ? l.sign * 0.03 : 0), l.sign * (shod ? mix(0.125, 0.115, run) : mix(0.07, 0.04, run)), go), z = mix(rz, f.z * bad, go), h = land(x, z), heel = mix(rp, f.heel * bad, go);
-      this.heel[i] = heel;
+      const x = mix(me.lx, l.sign * (shod ? mix(0.125, 0.115, run) : mix(0.07, 0.04, run)), go), z = mix(me.lz, f.z * bad, go), h = land(x, z), heel = mix(rp, f.heel * bad, go);
+      this.heel[i] = heel; this.toes[i] = mix(me.la, -0.06 * l.sign, go);
       this.feet[i].set(x, h + mix(ry, f.y * bad, go) + hop, z); this.off[i] = mix(ry, f.y * bad, go) + hop;
       low = i ? Math.min(low, h) : h;
+      // Where it is, should you stop now.
+      me.x = this.root.position.x + x * cy + z * sy; me.z = this.root.position.z + z * cy - x * sy; me.a = this.root.rotation.y + this.toes[i]; me.y = this.off[i]; me.heel = heel;
     });
     // Hips: never further from a foot that bears you than the leg is long.
     const hips = P[B.pelvis].set(J.px, J.py - (st.deep ?? 0) * 0.02 * go + Math.max(-0.3, low), J.pz);
-    Q[B.pelvis].setFromEuler(_e.set(-J.ppitch - J.lean * 0.3, J.pyaw, J.proll - this.bank * 0.7, 'YXZ'));
+    // Turning where you stand, the hips are between the feet and the shoulders.
+    const behind = [0, 1].map((i) => (1 - go) * clamp(this.toes[i] + (i ? J.faR : J.faL) * LIMB[i].sign, -0.8, 0.8));
+    Q[B.pelvis].setFromEuler(_e.set(-J.ppitch - J.lean * 0.3, J.pyaw + clamp((behind[0] + behind[1]) * 0.25, -0.35, 0.35), J.proll - this.bank * 0.7, 'YXZ'));
     const target = LIMB.map((l, i) => {
       // The ankle over the ball of the foot, which stays down as the heel comes up.
-      const a = i ? J.faR : J.faL, out = mix(a, 0.06, go) * -l.sign, q = new Q4().setFromEuler(_e.set(-this.heel[i], out, 0, 'YXZ')), flat = _a.copy(l.toBall).applyAxisAngle(UP, out);
-      const y = Math.max(0, this.heel[i]) > 0 ? 1 : 0, ankle = this.feet[i].clone(); ankle.y += l.ankle;
-      if (y) ankle.add(flat).sub(_b.copy(l.toBall).applyQuaternion(q)); else ankle.y -= this.heel[i] * 0.035; // up on the back of the heel
-      Q[l.bones[5]].copy(q); Q[l.bones[6]].setFromEuler(_e.set(-Math.max(-0.1, this.heel[i] * (this.feet[i].y - land(this.feet[i].x, this.feet[i].z) < 0.03 ? 0.12 : 0.75)), out, 0, 'YXZ'));
+      const out = this.toes[i], F = this.feet[i], tip = this.lay(F.x, F.z, land, 1 - smooth((F.y - land(F.x, F.z) - 0.02) / 0.16)), q = tip.clone().multiply(new Q4().setFromEuler(_e.set(-this.heel[i], out, 0, 'YXZ'))), flat = _a.copy(l.toBall).applyAxisAngle(UP, out).applyQuaternion(tip);
+      const ankle = _t.set(0, l.ankle, 0).applyQuaternion(tip).add(F).clone();
+      if (this.heel[i] > 0) ankle.add(flat).sub(_b.copy(l.toBall).applyQuaternion(q)); else ankle.y -= this.heel[i] * 0.035; // up on the back of the heel
+      Q[l.bones[5]].copy(q); Q[l.bones[6]].copy(tip).multiply(_q.setFromEuler(_e.set(-Math.max(-0.1, this.heel[i] * (F.y - land(F.x, F.z) < 0.03 ? 0.12 : 0.75)), out, 0, 'YXZ')));
       if (shod) this.strapOn(i, _b.copy(l.toBall).applyQuaternion(q).add(ankle), l.toBall.y + l.ankle, out, (x, z) => land(x, z) - sole);
       return ankle;
     });
@@ -378,12 +426,12 @@ export class Person {
     });
     LIMB.forEach((l, i) => {
       const hip = P[l.bones[3]].copy(l.hip).applyQuaternion(Q[B.pelvis]).add(hips), out = mix(i ? J.kR : J.kL, 0.05, go) * l.sign;
-      const low2 = clamp((0.62 - hips.y) * 4) * (this.heel[i] > 0.8 ? 1 : 0), kneeAt = this.bend(hip, target[i], l.thigh, l.shin, _pole.set(out, -low2 * 0.9, -1), P[l.bones[4]]);
+      const low2 = clamp((0.62 - hips.y) * 4) * (this.heel[i] > 0.8 ? 1 : 0), kneeAt = this.bend(hip, target[i], l.thigh, l.shin, _pole.set(out, -low2 * 0.9, -1).applyAxisAngle(UP, behind[i] * 0.75), P[l.bones[4]]);
       Q[l.bones[3]].copy(turnTo(_a.copy(kneeAt).sub(hip), _hinge, l.qThigh)); Q[l.bones[4]].copy(turnTo(_a.copy(P[l.bones[5]].copy(this.end)).sub(kneeAt), _hinge, l.qShin));
     });
     // Back: the lean and twist shared out up the spine; the pack rides on it a beat behind.
     const lean = J.lean, tw = J.twist, spine = Q[B.spine].setFromEuler(_e.set(-lean * 0.62, mix(J.pyaw, tw, 0.5), J.roll * 0.5 - this.bank * 0.85, 'YXZ')), shake = this.shiver(now, st);
-    const chest = Q[B.chest].setFromEuler(_e.set(-lean + shake * 0.012, tw + shake * 0.03, J.roll - this.bank + shake * 0.014, 'YXZ'));
+    const chest = Q[B.chest].setFromEuler(_e.set(-lean + shake * 0.012 + this.chest * 0.014, tw + shake * 0.03, J.roll - this.bank + shake * 0.014, 'YXZ'));
     this.joint('spine', hips, Q[B.pelvis]); this.joint('chest', P[B.spine], spine); this.joint('neck', P[B.chest], chest);
     // The head keeps level and looks where you're going, whatever the shoulders do.
     const head = Q[B.head].setFromEuler(_e.set(-J.nod - lean * 0.22, J.turn + tw * 0.15 + shake * 0.02, J.roll * 0.25 - this.bank * 0.35, 'YXZ'));
@@ -398,7 +446,7 @@ export class Person {
     if (this.piece && (this.piece.visible = tool === 'knife' && st.work?.pose === 'lash')) { this.piece.position.set(J.lx, J.ly, J.lz); this.piece.quaternion.setFromUnitVectors(_a.set(0, 0, -1), _b.set(J.lu, J.lv, J.lw).normalize()); }
     if (T) { T.position.set(J.tx, J.ty, J.tz); _x.copy(dir).negate(); _y.set(-J.bu, -J.bv, -J.bw).addScaledVector(_x, -_y.dot(_x)).normalize(); _z.crossVectors(_y, _x); T.quaternion.setFromRotationMatrix(_m.makeBasis(_z, _y, _x)); }
     LIMB.forEach((l, i) => {
-      const [bu, bf, bh] = l.bones, sh = P[bu].copy(l.shoulder).applyQuaternion(chest).add(P[B.chest]), s = l.sign;
+      const [bu, bf, bh] = l.bones, sh = P[bu].copy(l.shoulder).setY(l.shoulder.y + this.chest * 0.011).applyQuaternion(chest).add(P[B.chest]), s = l.sign;
       const S0 = i ? J.sR : J.sL, O = i ? J.oR : J.oL, E = i ? J.eR : J.eL, I = i ? J.iR : J.iL, on = held && !Number.isNaN(held[i]), w = on ? 1 : i ? J.gR : J.gL;
       const free = _q.copy(chest).multiply(_q2.setFromEuler(_e.set(S0 + lean * 0.75 * (1 - go) + shake * 0.04 * s, I * s, O * s, 'ZXY'))), hinge = _hinge.set(1, 0, 0).applyQuaternion(free), el = Math.max(0.06, E);
       const u = _a.set(0, -1, 0).applyQuaternion(free), f = _b.set(0, -Math.cos(el), -Math.sin(el)).applyQuaternion(free);
@@ -420,9 +468,43 @@ export class Person {
     const bones = this.body.bones;
     BONES.forEach((b, i) => {
       if (b.parent < 0) { bones[i].position.copy(P[i]); bones[i].quaternion.copy(Q[i]); } else bones[i].quaternion.copy(_q.copy(Q[b.parent]).invert()).multiply(Q[i]);
+      if (i === B.upperL || i === B.upperR) bones[i].position.y = b.at.y - BONES[b.parent].at.y + this.chest * 0.011; // shoulders up and down with the breath
       if (i === B.pack) bones[i].position.y = b.at.y - BONES[b.parent].at.y + clamp((W.y - drive) * 0.35, -0.018, 0.018);
     });
     const m = this.body.mesh, a = this.lie * 1.5; wearBody(this.body, this.kind); m.position.y = this.lie * 0.16; m.rotation.x = a;
+  }
+
+  /** How a foot lies on the ground under it, `k` of the way down to it. */
+  private lay(x: number, z: number, land: (x: number, z: number) => number, k: number): THREE.Quaternion {
+    const h = land(x, z), n = _t.set((h - land(x + 0.08, z)) / 0.08 * k, 1, (h - land(x, z + 0.08)) / 0.08 * k); n.x = clamp(n.x, -0.6, 0.6); n.z = clamp(n.z, -0.6, 0.6);
+    return new Q4().setFromUnitVectors(UP, n.normalize());
+  }
+
+  /**
+   * The feet when you aren't going anywhere: each stays where it was put, over the map, while the body moves and turns above it. When that's too
+   * far from where the stance wants it, it's lifted across, one foot at a time.
+   */
+  private stand(dt: number, st: PersonState, shod: boolean): Foot[] {
+    const J = this.j, R = this.root.position, yaw = this.root.rotation.y, s = Math.sin(yaw), c = Math.cos(yaw), lead = yaw + clamp(this.spin * 0.13, -0.6, 0.6), ls = Math.sin(lead), lc = Math.cos(lead);
+    const want = LIMB.map((l, i) => { const x = (i ? J.fxR : J.fxL) + (shod ? l.sign * 0.03 : 0), z = i ? J.fzR : J.fzL; return { x: R.x + x * lc + z * ls, z: R.z + z * lc - x * ls, a: lead - (i ? J.faR : J.faL) * l.sign }; });
+    const fresh = !this.stood; this.stood ??= want.map((w, i) => ({ ...w, lx: i ? J.fxR : J.fxL, lz: i ? J.fzR : J.fzL, la: w.a - yaw, y: 0, heel: 0, wait: 0, u: -1, secs: 0.3, sx: 0, sz: 0, sa: 0, sy: 0 }));
+    const F = this.stood, dx = R.x - this.at.x, dz = R.z - this.at.z; this.at.copy(R);
+    if (st.stride !== null) { for (const f of F) f.u = -1; return F; }
+    if (!fresh && Math.hypot(dx, dz) > dt * 1 + 1e-6) for (const f of F) { f.x += dx; f.z += dz; f.sx += dx; f.sz += dz; } // carried, or put somewhere else
+    const off = F.map((f, i) => ({ d: Math.hypot(f.x - want[i].x, f.z - want[i].z), a: turnBetween(f.a, want[i].a) })), score = off.map((o, i) => o.d + Math.abs(o.a) * 0.22 + (o.a * LIMB[i].sign < -0.05 ? 0.03 : 0));
+    F.forEach((f, i) => {
+      if (off[i].d > 1.2 || st.lying) { Object.assign(f, want[i], { u: -1, y: 0 }); return; }
+      f.wait = off[i].d > 0.02 || Math.abs(off[i].a) > 0.1 ? f.wait + dt : 0;
+      const other = F[1 - i], due = off[i].d > 0.07 || Math.abs(off[i].a) > 0.42 || f.wait > 0.45;
+      if (f.u < 0 && (f.y > 0.012 || due && other.u < 0 && other.y <= 0.012 && (score[i] >= score[1 - i] || other.wait === 0))) Object.assign(f, { u: 0, sx: f.x, sz: f.z, sa: f.a, sy: f.y, wait: 0, secs: clamp(0.36 - off[i].d * 0.25 - Math.abs(this.spin) * 0.05, 0.17, 0.36) });
+      if (f.u >= 0) {
+        f.u = Math.min(1, f.u + dt / f.secs); const k = smooth((f.u - 0.2) / 0.72), w = want[i], far = Math.hypot(w.x - f.sx, w.z - f.sz);
+        f.x = mix(f.sx, w.x, k); f.z = mix(f.sz, w.z, k); f.a = f.sa + turnBetween(f.sa, w.a) * k; f.y = f.sy * (1 - k) + Math.sin(Math.PI * f.u) ** 1.35 * (0.02 + 0.1 * Math.min(0.4, far) + 0.03 * Math.min(1, Math.abs(turnBetween(f.sa, w.a)))); f.heel += (Math.sin(Math.PI * Math.min(1, f.u * 1.5)) * (0.06 + Math.min(0.4, far)) - f.heel) * Math.min(1, dt * 16);
+        if (f.u >= 1) { f.u = -1; f.y = 0; }
+      } else { f.heel *= Math.exp(-dt * 16); const wrung = turnBetween(f.a, yaw); f.a += Math.sign(wrung) * Math.max(0, Math.abs(wrung) - 1.2); } // no further round than a leg goes
+    });
+    F.forEach((f) => { const x = f.x - R.x, z = f.z - R.z; f.lx = x * c - z * s; f.lz = x * s + z * c; f.la = turnBetween(yaw, f.a); });
+    return F;
   }
 
   /** Puts a snowshoe under the ball of a foot, `high` over its sole: flat on the snow, or tail down behind it as it's lifted. */

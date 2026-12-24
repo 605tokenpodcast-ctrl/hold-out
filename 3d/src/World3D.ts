@@ -53,7 +53,7 @@ import { Person, strideRate, type PersonState } from './people';
 import { Marks, PUFF, Puffs } from './fx';
 import { Drips, dripGap, type Hang } from './drips';
 import { dripOutside } from './recordings';
-import { handWork } from './handwork';
+import { handWork, paced } from './handwork';
 import { RideShow, craft, lookOver } from './rides';
 import { Room } from './room';
 import { Tracks } from './tracks';
@@ -567,7 +567,7 @@ export default class World3D implements World {
     const { work: w, tool } = handWork(a.id, a.tool, (k) => g.has(k)), at = a.target ? this.workSpot(a) : null, tree = w?.fall && a.target ? (g.objIndex.get(g.idx(a.target.x, a.target.y)) ?? []).find((o) => isTree(o.type) && g.amountOf(o) > 0) : undefined;
     if (a.id === 'smoke') { const n = (k: string) => g.count(k); this.camp.smoking = { fish: n('fish_raw') + n('fish_cooked'), meat: n('meat_raw') + n('meat_cooked') }; this.camp.refresh(); }
     if (steams(a.id)) { if (this.room) this.room.steaming = true; else this.camp.steaming = true; }
-    this.work = w ? { w, t0: performance.now(), last: -1, edge: g.s.gear.edge, tool, at } : null;
+    this.work = w ? { w: paced(w, tool, real), t0: performance.now(), last: -1, edge: g.s.gear.edge, tool, at } : null;
     const hunt = handsOn(a.id) && beastsReady();
     if (hunt) this.later(real - 260, () => { this.cam.fadeTo = 0; }); // hours in the woods, and not here
     const finish = () => {
