@@ -148,7 +148,7 @@ export default class World3D implements World {
     this.you = new Person('you');
     this.you.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     this.rides = new RideShow((x, y) => this.floor(x, y)); this.high = new RideShow((x, y) => this.floor(x, y));
-    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xff9a45, 0, 16, 1.7); this.fires.push(l); this.scene.add(l); }
+    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffae68, 0, 16, 1.7); this.fires.push(l); this.scene.add(l); }
     this.mark = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthTest: false, fog: false, toneMapped: false }));
     this.mark.visible = false; this.mark.renderOrder = 30;
     this.ring = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0.6 }));

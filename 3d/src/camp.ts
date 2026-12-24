@@ -391,7 +391,7 @@ export class Camp {
     const g = this.g, out: Glow[] = [];
     for (const f of this.fires) {
       const L = fireLook(f.st.fuel, f.st.coals);
-      if (L.r > 0) out.push({ x: f.at.x, y: f.at.y + (f.st.fuel > 0 ? 0.9 : 0.35), z: f.at.z, color: f.st.fuel > 0 ? 0xff9a45 : 0xff5a24, power: L.a * (f.st.fuel > 0 ? 34 : 7) * (L.r / 90), reach: 8 + L.r / 6, flicker: L.flicker });
+      if (L.r > 0) out.push({ x: f.at.x, y: f.at.y + (f.st.fuel > 0 ? 0.9 : 0.35), z: f.at.z, color: f.st.fuel > 0 ? 0xffae68 : 0xff5a24, power: L.a * (f.st.fuel > 0 ? 34 : 7) * (L.r / 90), reach: 8 + L.r / 6, flicker: L.flicker });
     }
     for (const st of g.s.structures) {
       if (!st.built || !SHELTER_TYPES.includes(st.type) || !g.fireInside(st) || !HEARTHS.includes(st.type)) continue;
