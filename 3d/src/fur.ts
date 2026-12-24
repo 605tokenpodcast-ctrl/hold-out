@@ -87,10 +87,12 @@ export function furShape(s: Shape, name: string, fine: number, nap: number, most
 }
 
 export interface FurLook { layers: { value: number }; show: { value: number }; white?: { value: number } }
+/** Turns a brown grouse into a ptarmigan in winter white, all but what's nearly black. Needs `uWhite`. */
+export const PALE = 'float l = dot(diffuseColor.rgb, vec3(0.33)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.76, 0.78) * (0.8 + 0.2 * smoothstep(0.004, 0.12, l)), uWhite * smoothstep(0.002, 0.012, l));';
 /** `gleam`: how the strands shine, 0..1. */
 export function furMat(name: Picture, geo: THREE.BufferGeometry, w: FurLook, gleam: number): THREE.Material {
   return patch(new THREE.MeshLambertMaterial({ map: picture(name), alphaTest: 0.5, alphaToCoverage: true }), {
-    key: 'fur', rim: 0.3, uniforms: { uLayers: w.layers, uShow: w.show, uFine: { value: geo.userData.fine }, uStrands: { value: strandPic() }, uGleam: { value: gleam } },
+    key: w.white ? 'fur-pale' : 'fur', rim: 0.3, uniforms: { ...(w.white && { uWhite: w.white }), uLayers: w.layers, uShow: w.show, uFine: { value: geo.userData.fine }, uStrands: { value: strandPic() }, uGleam: { value: gleam } },
     vpars: 'attribute vec3 aLie; uniform float uLayers; varying float vLayer; varying vec3 vAlong;',
     // Each layer lies over further than the one below, the way real hair bends.
     vmain: `vLayer = (float(gl_InstanceID) + 0.7) / uLayers;
@@ -101,10 +103,11 @@ export function furMat(name: Picture, geo: THREE.BufferGeometry, w: FurLook, gle
         vAlong = mat3(bindMatrixInverse) * mat3(boneMatX * skinWeight.x + boneMatY * skinWeight.y + boneMatZ * skinWeight.z + boneMatW * skinWeight.w) * mat3(bindMatrix) * vAlong;
       #endif
       vAlong = mat3(modelMatrix) * vAlong;`,
-    pars: 'varying float vLayer; varying vec3 vAlong; uniform float uShow, uFine, uGleam; uniform sampler2D uStrands; float gLight = 1.0;',
+    pars: `${w.white ? 'uniform float uWhite; ' : ''}varying float vLayer; varying vec3 vAlong; uniform float uShow, uFine, uGleam; uniform sampler2D uStrands; float gLight = 1.0;`,
     color: `{ if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard;
       vec3 s = texture2D(uStrands, vMapUv * uFine).rgb; float high = s.r;
       diffuseColor.a = 0.5 + (high - vLayer * 0.86) * 3.0; if (diffuseColor.a < 0.2) discard;
+      ${w.white ? PALE : ''}
       // Dark down among the roots, light at the tips.
       // (From further off no roots show between the strands, only their tips.)
       float blur = clamp(length(fwidth(vMapUv * uFine)) * 26.0 - 0.6, 0.0, 1.0); gLight = s.g; diffuseColor.rgb *= mix(0.36 + 0.86 * vLayer, 1.04, blur) * (0.74 + 0.5 * s.g) * (0.84 + 0.32 * s.b); }`,
