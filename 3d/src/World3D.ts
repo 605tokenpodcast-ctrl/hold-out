@@ -295,7 +295,7 @@ export default class World3D implements World {
       // #132: behind an open menu the view stays put (the menu's own buttons get the press).
       if (ui.panel && ui.panel !== 'actions') return;
       const touch = e.pointerType !== 'mouse', look = !touch || e.clientX > window.innerWidth * 0.5;
-      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now(), far: 0, look });
+      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: e.timeStamp, far: 0, look });
       // Two fingers on the looking side are a pinch, and so are two still ones on the walking side. A walking
       // thumb and a looking thumb never are, whichever went down first (#129, #134).
       const list = [...this.touches.values()];
@@ -329,7 +329,7 @@ export default class World3D implements World {
       if (this.touches.size < 2) this.pinch = 0;
       if (!t.look) return;
       e.stopPropagation();
-      if (e.type === 'pointerup' && !pinched && t.far < SLOP && performance.now() - t.t0 < TAP_MS && (e.pointerType !== 'mouse' || e.button === 0)) this.tapAt(e.clientX, e.clientY);
+      if (e.type === 'pointerup' && !pinched && t.far < SLOP && e.timeStamp - t.t0 < TAP_MS && (e.pointerType !== 'mouse' || e.button === 0)) this.tapAt(e.clientX, e.clientY);
     };
     // The page itself never scrolls behind the game; with a menu open the view doesn't zoom either (#132).
     const wheel = (e: WheelEvent) => { e.preventDefault(); if (!this.ui.paused()) this.zoom(Math.exp(clamp(e.deltaY, -120, 120) * 0.0016)); };
