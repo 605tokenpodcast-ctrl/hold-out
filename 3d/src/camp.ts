@@ -598,6 +598,12 @@ function laidOver(b: Build, M: CampMats, on: (u: number, t: number) => V, mid: V
     if (i && bareAt(T, top) < 0.75) K.push(base - 2, base - 1, base, base, base - 1, base + 1);
   }
   const f = new THREE.BufferGeometry(); f.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); f.setAttribute('uv', new THREE.Float32BufferAttribute(Q, 2)); f.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); f.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); f.setIndex(K); b.add(M.eaves, f);
+  // The heap is a hand deep, and shows it round the door: a lumpy roll of packed boughs along the cut edge.
+  const lip = 22, ring = 7, L: number[] = [], M2: number[] = [], D: number[] = [], I: number[] = [];
+  for (let i = 0; i <= lip; i++) { const u = i / lip * 0.97, p = on(u, 0.012), x0 = p[0] - mid[0], y0 = p[1] - mid[1], n = Math.hypot(x0, y0) || 1, fat = 0.1 + 0.035 * sway(u * 11, 2, seed + 21) + 0.05 * u;
+    for (let k = 0; k <= ring; k++) { const a = k / ring * 6.283, r = fat * (1 + 0.28 * sway(u * 17, (k % ring) * 1.9, seed + 23)), o = 0.035 + Math.cos(a) * r * 0.75, f = Math.sin(a) * r, t = 0.5 + 0.28 * Math.cos(a) + 0.2 * sway(u * 13, (k % ring) * 2.3, seed + 25); L.push(p[0] + x0 / n * o, p[1] + y0 / n * o, p[2] + f); M2.push(u * down / TILE, a * 0.13 / TILE + seed * 0.3); D.push(t * 1.12, t, t * 0.78); } }
+  for (let i = 0; i < lip; i++) for (let k = 0; k < ring; k++) { const a = i * (ring + 1) + k, c = a + ring + 1; if (s > 0) I.push(a, c, a + 1, a + 1, c, c + 1); else I.push(a, a + 1, c, a + 1, c + 1, c); }
+  const roll = new THREE.BufferGeometry(); roll.setAttribute('position', new THREE.Float32BufferAttribute(L, 3)); roll.setAttribute('uv', new THREE.Float32BufferAttribute(M2, 2)); roll.setAttribute('color', new THREE.Float32BufferAttribute(D, 3)); roll.setIndex(I); roll.computeVertexNormals(); b.add(M.thatch, roll);
   // Loose tips over the brow of the door, and along the lowest row.
   for (let i = 0; i < 5; i++) { const at = (k: number): V => { const p = on(0.02 + k * 0.17, 0); return [p[0] * 1.05, p[1] * 1.05 + 0.02, p[2] + 0.1]; }, p = at(i), q = at(i + 1); fringe(b, M, p, q, [s * 0.05, -0.16, 0.1], [s * 0.3, 0.3, 0.9], seed + i, 0.95); }
   for (let i = 0; i < 6; i++) { const at = (k: number): V => { const p = on(reach * 0.93 + 0.04 * sway(k * 2, 1, seed), k / 6 * 0.92); return [p[0] * 1.05, p[1] + 0.05, p[2]]; }, p = at(i), q = at(i + 1); if (sway(i * 1.7, 3, seed) < 0.35) fringe(b, M, p, q, [s * 0.09, -0.2, 0], [s * 0.8, 0.6, 0], seed + i + 9, 0.95); }
