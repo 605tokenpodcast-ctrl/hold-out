@@ -1,0 +1,53 @@
+/** The colours of the sky and the light: a table of how air scatters light, the curve that puts it on screen, and the clouds of each day. */
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { sunPos } from '../../src/game/sun-shadow';
+import { sunTimes } from '../../src/sim/climate';
+import { airAt, emptyHour, plainAir, sunHeight, unpackAir, type Air } from '../src/air';
+import { cloudsFor } from '../src/clouds';
+import { openAt } from '../src/sky';
+import { shown, toned } from '../src/tone';
+
+const real = unpackAir(new Uint8Array(readFileSync(new URL('../src/art/air.bin', import.meta.url))));
+const at = (a: Air, deg: number) => airAt(a, deg, emptyHour(a));
+
+describe('the light of the sky', () => {
+  it('is blue overhead by day, and the sun goes from near white to deep orange as it sinks', () => {
+    for (const a of [real, plainAir()]) {
+      const noon = at(a, 30), low = at(a, 2), top = (a.ups - 1) * a.turns * 3;
+      expect(noon.look[top + 2]).toBeGreaterThan(noon.look[top] * 3);
+      expect(noon.sun[2] / noon.sun[0]).toBeGreaterThan(0.6); expect(low.sun[2] / low.sun[0]).toBeLessThan(0.25);
+      expect(at(a, -6).sun).toEqual([0, 0, 0]);
+    }
+  });
+  it('fades steadily after sunset, without a step', () => {
+    let was = Infinity;
+    for (let d = 30; d >= -14; d -= 0.25) { const s = at(real, d).sky.reduce((x, y) => x + y); expect(s).toBeLessThanOrEqual(was); if (d < 25) expect(s).toBeGreaterThan(was * 0.6); was = s; }
+    for (let d = 8; d > -14; d--) expect(openAt(d - 1)).toBeLessThanOrEqual(openAt(d));
+  });
+  it('follows the sun down past the horizon and up again, all through the run', () => {
+    for (const day of [1, 20, 60]) {
+      const { rise, set } = sunTimes(day), t = Math.min(1, (day - 1) / 34), h = (hour: number) => sunHeight(sunPos(day, hour), hour, rise, set, 30 - 18 * t, 1);
+      for (let q = 0; q < 24; q += 0.05) if (Math.abs(q - (set + rise + 24) / 2 % 24) > 0.1) expect(Math.abs(h(q + 0.05).deg - h(q).deg)).toBeLessThan(0.6);
+      expect(h(set - 0.05).deg).toBeGreaterThan(0); expect(h(set + 0.05).deg).toBeLessThan(0); expect(h(set + 1).az).toBeGreaterThan(0); expect(h(rise - 1).az).toBeLessThan(0); expect(h(0).deg).toBeLessThan(-14);
+    }
+  });
+});
+describe('the picture', () => {
+  it("still finds the engine's own curve to change, and runs from black to white through a mid grey", () => {
+    expect(toned).toBe(true);
+    const g = [0, 0.02, 0.09, 0.18, 0.5, 2, 20].map((v) => shown([v, v, v], 1)[1]);
+    for (let i = 1; i < g.length; i++) expect(g[i]).toBeGreaterThan(g[i - 1]);
+    expect(g[0]).toBeLessThan(0.02); expect(g[3]).toBeGreaterThan(0.3); expect(g[3]).toBeLessThan(0.55); expect(g[6]).toBeGreaterThan(0.95);
+    const [r, , b] = shown([0.3, 0.3, 0.3], 1); expect(Math.abs(r - b)).toBeLessThan(0.02);
+  });
+});
+describe('the clouds', () => {
+  it('suit the weather, and are the same all day', () => {
+    for (let d = 1; d < 40; d++) {
+      expect(cloudsFor(5, d, 'clear').name).toMatch(/wisps|puffs/); expect(cloudsFor(5, d, 'wind').name).toMatch(/heaps|broken/);
+      for (const w of ['overcast', 'rain', 'snow', 'blizzard'] as const) expect(cloudsFor(5, d, w)).toEqual({ name: 'grey', much: 1 });
+      expect(cloudsFor(5, d, 'clear')).toEqual(cloudsFor(5, d, 'clear'));
+    }
+  });
+});

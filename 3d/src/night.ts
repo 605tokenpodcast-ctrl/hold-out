@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import file from './art/stars.bin?url';
+import { CLOUDS } from './clouds';
 import { U } from './kit';
 import { packed } from './packed';
 
@@ -43,13 +44,10 @@ function madeUp(): Star[] {
 type Uniforms = Record<string, THREE.IUniform>;
 /** What the dome's shader and these share: where the hills' tops are, and how thick the cloud is somewhere. */
 const COVER = `
-  uniform sampler2D ridges, fog3; uniform float uTime, wind, cloud, veil;
+  uniform sampler2D ridges, fog3; uniform float uTime, veil; ${CLOUDS}
   float ridge(vec3 v) { vec2 d = normalize(v.xz + 1e-5); vec2 t = texture2D(ridges, vec2(atan(d.y, d.x) / 6.2831853, 0.5)).rg; return max(t.x, t.y); }
-  // The dome's own low clouds (sky.ts), and what's falling between.
-  float clear(vec3 v) {
-    vec2 p = v.xz / (0.12 + v.y) * 0.75 + vec2(uTime * (0.004 + 0.02 * wind), 0.0);
-    float f = texture2D(fog3, p / 32.0).r + texture2D(fog3, p * 0.2505 + 0.37).r * 0.125;
-    return (1.0 - 0.95 * smoothstep(0.78 - cloud * 0.62, 1.02 - cloud * 0.5, f)) * exp(-max(veil, 0.0) / max(v.y, 0.02));
+  // The dome's own clouds (clouds.ts), and what's falling between.
+  float clear(vec3 v) { return (1.0 - 0.95 * clouds(atan(v.z, v.x), max(v.y, 0.0)).x) * exp(-max(veil, 0.0) / max(v.y, 0.02));
   }`;
 
 export class NightLights {

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { view } from '../../src/game/textures';
 import { Backlog, pace } from './pace';
 import { U, plainly } from './kit';
+import './tone';
 
 export interface World {
   init(data: unknown): void;
