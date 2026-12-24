@@ -31,6 +31,17 @@ export type Roll = () => number;
 /** A rule module's parameters after the Game. */
 type Rest<F> = F extends (g: Game, ...a: infer R) => unknown ? R : never;
 
+/**
+ * How far (dx, dy) reaches, or Infinity if that's more than `reach`. Asked for everything in camp several times a game
+ * minute, and Math.hypot is slow: nearly all of it is too far along one axis alone.
+ */
+function within(dx: number, dy: number, reach: number): number {
+  if (dx > reach || dx < -reach || dy > reach || dy < -reach) return Infinity;
+  const d = Math.hypot(dx, dy);
+  return d <= reach ? d : Infinity;
+}
+const burning = (st: Structure) => st.type === 'campfire' && st.built && st.fuel > 0;
+
 export { SAVE_VERSION, START_MINUTE, STOMACH_MAX, FOG_CHUNK, migrateSave, newGame, hashSeed, worldFor };
 export type { ExitKind, Exit, Survivor, Structure, LogEntry, Stats, GameState, Action, Activity };
 
@@ -125,7 +136,7 @@ export class Game {
   }
   structuresNear(radius = 1.6): Structure[] {
     return this.s.structures
-      .filter((st) => Math.hypot(st.x + 0.5 - this.s.x, st.y + 0.5 - this.s.y) <= radius)
+      .filter((st) => within(st.x + 0.5 - this.s.x, st.y + 0.5 - this.s.y, radius) <= radius)
       .sort((a, b) => Math.hypot(a.x + 0.5 - this.s.x, a.y + 0.5 - this.s.y) - Math.hypot(b.x + 0.5 - this.s.x, b.y + 0.5 - this.s.y));
   }
   /** Where a net goes from here: deep water if it's within reach. */
@@ -233,11 +244,16 @@ export class Game {
     return sp;
   }
 
+  /** The shelter you're in: the warmest kind in reach, and the nearest of those. */
   shelterHere(): Structure | null {
-    let best: Structure | null = null;
-    for (const st of this.structuresNear(2.3)) {
+    let best: Structure | null = null, warmth = 0, near = 0;
+    for (const st of this.s.structures) {
       if (!st.built || !SHELTER_TYPES.includes(st.type)) continue;
-      if (!best || (recipe(st.type).warmth ?? 0) > (recipe(best.type).warmth ?? 0)) best = st;
+      const d = within(st.x + 0.5 - this.s.x, st.y + 0.5 - this.s.y, 2.3);
+      if (d === Infinity) continue;
+      const w = recipe(st.type).warmth ?? 0;
+      if (best && (w < warmth || (w === warmth && d >= near))) continue;
+      best = st; warmth = w; near = d;
     }
     return best;
   }
@@ -249,9 +265,15 @@ export class Game {
   stormy(): boolean { return B.STORMY.includes(this.climate.weather); }
   /** How long chores take here: quicker in your shelter, slower out in bad weather. */
   craftPace(): number { return this.shelterHere() ? B.INDOOR_CRAFT : this.stormy() ? B.STORM_CRAFT : 1; }
+  /** The nearest fire burning in reach, or else the one of the shelter you're in. */
   fireNear(radius: number): Structure | null {
-    const burning = (st: Structure) => st.type === 'campfire' && st.built && st.fuel > 0;
-    return this.structuresNear(radius).find(burning) ?? this.firesInHere().find(burning) ?? null;
+    let best: Structure | null = null, near = Infinity;
+    for (const st of this.s.structures) {
+      if (!burning(st)) continue;
+      const d = within(st.x + 0.5 - this.s.x, st.y + 0.5 - this.s.y, radius);
+      if (d < near) { best = st; near = d; }
+    }
+    return best ?? this.firesInHere().find(burning) ?? null;
   }
   /** The A-frame or cabin a fire built here goes inside: the one over this spot, or the one you're in. */
   hearthHere(): Structure | null {
@@ -621,11 +643,10 @@ export class Game {
       cover.lashed = false;
       cover.progress = Math.floor(recipe(cover.type).minutes * 0.5);
       cover.wear = 0;
-      if (cover.type === 'leanto' || cover.tarped) s.gear.tarp = Math.max(0, s.gear.tarp - B.TARP_PER_STORM);
-      cover.tarped = false;
+      const last = CAMP.tearTarp(this, cover);
       this.morale(B.SHELTER_FIRE_MORALE);
       if (this.sleepingNow && inside) { this.fireWake = true; this.maybeBurn(0.3); }
-      this.log(`Sparks from the fire caught your ${name}. ${watched || inside ? 'You beat the flames out' : 'By the time you get to it the flames are out'}, but half of it is burnt and needs rebuilding. A log cabin's chimney would carry the sparks away.`, 'bad');
+      this.log(`Sparks from the fire caught your ${name}. ${watched || inside ? 'You beat the flames out' : 'By the time you get to it the flames are out'}, but ${last ? 'the tarp is burnt through and the lean-to is finished' : 'half of it is burnt and needs rebuilding'}. A log cabin's chimney would carry the sparks away.`, 'bad');
       this.event(`a stray spark burned the ${name}`);
       this.setback();
       this.onStructures?.();
@@ -666,7 +687,7 @@ export class Game {
   coverAt(x: number, y: number): Structure | null {
     let best: Structure | null = null;
     for (const o of this.s.structures) {
-      if (!o.built || !SHELTER_TYPES.includes(o.type) || QZ.isQuinzhee(o) || Math.hypot(o.x - x, o.y - y) > 1.5) continue; // #13: a fire is never inside a quinzhee
+      if (!o.built || !SHELTER_TYPES.includes(o.type) || QZ.isQuinzhee(o) || within(o.x - x, o.y - y, 1.5) === Infinity) continue; // #13: a fire is never inside a quinzhee
       if (!best || (recipe(o.type).warmth ?? 0) > (recipe(best.type).warmth ?? 0)) best = o;
     }
     return best;
@@ -772,12 +793,13 @@ export class Game {
         this.onObjects?.(o.id);
       }
     }
-    // Phase changes.
-    if (day === 11) this.log('The first snow is in the air this morning. From now on it will start to stay on the ground, and the berries are nearly finished.', 'warn');
-    if (day === 19) this.log('Skim ice along the shore this morning. The lake will freeze over in a few days. Stock up on fish: under the ice you\'ll need a hole chopped right above your net to keep working it.', 'warn');
-    if (day === 22) this.log('Ice is forming on the lake. It is thin and dangerous for a few days. A net set in deep water may keep fishing for a day or two, and with an axe or hatchet you could chop a hole from the shore.', 'warn');
-    if (day === 27) this.log('The lake ice is thick enough to walk on now. Cut a hole to ice fish.', 'good');
-    if (day === 31) this.log('Deep winter has arrived.', 'warn');
+    // Phase changes, by the season: a hard winter (#117) has its thin ice a week before the calendar says.
+    const turn = this.seasonOf(day);
+    if (turn === 11) this.log('The first snow is in the air this morning. From now on it will start to stay on the ground, and the berries are nearly finished.', 'warn');
+    if (turn === 19) this.log('Skim ice along the shore this morning. The lake will freeze over in a few days. Stock up on fish: under the ice you\'ll need a hole chopped right above your net to keep working it.', 'warn');
+    if (turn === 22) this.log('Ice is forming on the lake. It is thin and dangerous for a few days. A net set in deep water may keep fishing for a day or two, and with an axe or hatchet you could chop a hole from the shore.', 'warn');
+    if (turn === 27) this.log('The lake ice is thick enough to walk on now. Cut a hole to ice fish.', 'good');
+    if (turn === 31) this.log('Deep winter has arrived.', 'warn');
     // Loneliness milestones.
     const beats: Record<number, string> = {
       7: 'One week alone. You catch yourself talking out loud to the jays.',
@@ -809,6 +831,8 @@ export class Game {
 
   /** Calls from inside the sim (depth > 0) aren't inputs. */
   private depth = 0;
+  /** The day of the last tick logged. */
+  private tickDay = 0;
   /**
    * Runs an input from outside the sim and records it for replay. Inputs while time is frozen
    * (before a challenge starts, after it ends) or after the run is over are ignored.
@@ -821,9 +845,11 @@ export class Game {
     const turned = this.depth === 0 && !!this.s.quarry && entry[0] !== 'z';
     if (log && this.depth === 0) {
       const last = log[log.length - 1];
-      // Standing still: fold repeated ticks into one.
-      if (entry[0] === 't' && last && last[0] === 't' && last[2] === entry[2] && last[3] === entry[3] && last[4] === entry[4]) last[1] += entry[1];
+      // Standing still: fold repeated ticks into one. Walking on past midnight starts another: how hard the going is
+      // (WINTER.walkEffort) is worked out once for each, and the night's snow changes it.
+      if (entry[0] === 't' && last && last[0] === 't' && last[2] === entry[2] && last[3] === entry[3] && last[4] === entry[4] && (!entry[2] || this.tickDay === this.day)) last[1] += entry[1];
       else log.push(entry);
+      if (entry[0] === 't') this.tickDay = this.day;
     }
     this.depth++;
     try {
@@ -1016,24 +1042,39 @@ export class Game {
     return this.maxMinute === null ? Infinity : Math.max(0, this.maxMinute - this.s.minute);
   }
 
-  /** Wraps an action so time passes before its effect. */
-  /** Is this action (by id and label) on offer here right now and not disabled? What replay() checks for an 'a' input. */
-  onOffer(id: string, label: string): boolean {
-    const a = [...this.actionsHere(), ...this.craftOptions()].find((o) => o.id === id && o.label === label);
-    return !!a && !a.disabled;
+  /** The job by this id and label as it stands here right now, if it's on offer. The way a replay finds an 'a' or 'h' input. */
+  private offered(id: string, label: string): Action | undefined {
+    const it = (o: Action) => o.id === id && o.label === label;
+    const a = this.actionsHere().find(it) ?? this.craftOptions().find(it);
+    return a && !a.disabled ? a : undefined;
   }
+  /**
+   * Does that job; false if it isn't on offer. The clock runs under an open menu, so an action picked from one can be
+   * out of date: gone (the coals died), or slower than it says (dark has fallen, spirits have sunk). The log only has
+   * the id and the label, and a replay does the job as it is at that minute, so that's the one to do here too, or an
+   * honest run fails the replay check.
+   */
+  perform(id: string, label: string): boolean {
+    const a = this.offered(id, label);
+    if (a) (a.go ?? a.run)();
+    return !!a;
+  }
+  /** Picked from a menu that stood open till it was no longer so: say it, rather than do nothing without a word. */
+  private tooLate() { if (!this.s.exit) this.log('Things changed while you thought it over. Have another look.', 'warn'); }
 
-  act(id: string, label: string, base: number, activity: number, effect: () => void, disabled?: string): Action {
+  /**
+   * Wraps an action so time passes before its effect. `once` names a once-a-day thing, ticked off as it begins: it counts
+   * for the evening you're in, and one that runs on past midnight doesn't use up the next evening's.
+   */
+  act(id: string, label: string, base: number, activity: number, effect: () => void, disabled?: string, once?: string): Action {
     const minutes = this.dur(base);
     if (!disabled && minutes > this.timeLeft()) disabled = 'Not enough time left in the challenge';
     return {
       id, label, minutes, activity, disabled,
-      run: () => {
-        if (disabled || this.atLimit()) return;
-        // A list of actions can go stale (the coals died while the menu was open): only what is still on
-        // offer here runs, found the way a replay finds it, or the replay check would call the run bad.
-        if (this.depth === 0 && !this.onOffer(id, label)) return;
+      run: () => { if (!disabled && !this.atLimit() && !this.perform(id, label)) this.tooLate(); },
+      go: () => {
         this.outside(['a', id, label, this.s.x, this.s.y], () => {
+          if (once) this.s.dayFlags.used.push(once);
           const done = this.advance(minutes, activity);
           if (this.s.exit) return;
           if (done < minutes) { this.log('You ran out of time before finishing.', 'warn'); this.s.rng = this.rng.state; return; }
@@ -1077,6 +1118,7 @@ export class Game {
           // #42: fell the dead snag before it falls on you. Dry, seasoned wood.
           const tool = this.has('axe') ? 'axe' : this.has('saw') ? 'saw' : null;
           out.push(Object.assign(this.act('snag', 'Fell the dead snag (dry firewood, and it can\'t fall on your camp)', B.SNAG_FELL_MIN + heavy, tool === 'axe' ? 3 : 2, () => {
+            if (this.amountOf(o) <= 0) { this.log('The storm brought the snag down before you did.', 'warn'); return; } // and its wood with it (camp.ts storm)
             this.deplete(o);
             this.gain('log', B.SNAG_LOGS); this.gain('stick', 2);
             this.s.stats.treesFelled++;
@@ -1268,7 +1310,7 @@ export class Game {
       out.push(this.act('shorehole', 'Chop a hole from the shore (risky: the shelf ice may give way)', tool || 90, 3, () => {
         if (this.rng.chance(B.SHORE_HOLE_FALL)) {
           this.wet(70);
-          this.s.survivor.core = Math.max(this.s.survivor.core - 1.5, 90);
+          this.s.survivor.core = Math.min(this.s.survivor.core, Math.max(this.s.survivor.core - 1.5, 90)); // never warmer than you went in
           this.morale(-6);
           this.log('The shelf ice gives way and you go in to the waist. You haul yourself out soaked. Get to a fire now.', 'bad');
           this.event('went through the shore ice');
@@ -1294,7 +1336,9 @@ export class Game {
     }
     // #37: standing over your net with another hole in reach, you can still chop the one the net needs.
     const here = this.idx(this.tx, this.ty);
-    if (this.onIce() && (hole || skinned !== null) && !this.s.iceHoles.includes(here) && this.s.structures.some((st) => st.type === 'gillnet' && this.idx(st.x, st.y) === here)) {
+    // The same for a net set in the creek, once that freezes too: nobody cuts a hole there for anything else.
+    const creekIce = t === Tile.Creek && ice === 'solid';
+    if ((creekIce || (this.onIce() && (hole || skinned !== null))) && !this.s.iceHoles.includes(here) && this.s.structures.some((st) => st.type === 'gillnet' && this.idx(st.x, st.y) === here)) {
       const tool = this.has('axe') ? 60 : this.has('hatchet') ? 100 : 0;
       out.push(this.act('icehole', 'Chop an ice hole above your net', tool || 60, 3, () => {
         this.openHole(here);
@@ -1328,8 +1372,8 @@ export class Game {
     const fire = this.fireNear(3.2);
     if (this.has('cards') && !this.s.dayFlags.used.includes('cards') && (shelter || fire)) {
       out.push(this.act('cards', `Play solitaire ${shelter ? 'in your shelter' : 'by the fire'}`, 30, 1, () => {
-        this.s.dayFlags.used.push('cards'); this.comfort('cards', 8); this.log('You win a game of solitaire. Small victories.', 'good');
-      }));
+        this.comfort('cards', 8); this.log('You win a game of solitaire. Small victories.', 'good');
+      }, undefined, 'cards'));
     }
     out.push(...CARVE.carveAction(this), ...CARVE.talkAction(this)); // #89, #90
     out.push(...COUNTRY.lampAction(this)); // #72
@@ -1346,13 +1390,13 @@ export class Game {
     const w = this.climate.weather;
     const label = `Wait out the ${w === 'wind' ? 'wind' : w} in your shelter`;
     const left = this.timeLeft();
-    return {
-      id: 'wait', label, minutes: B.WAIT_MIN, activity: 1,
-      disabled: !this.shelterHere() ? 'Step into your shelter first' : left < 1 ? 'Not enough time left in the challenge'
+    const disabled = !this.shelterHere() ? 'Step into your shelter first' : left < 1 ? 'Not enough time left in the challenge'
         : this.s.survivor.core < B.WAIT_COLD ? 'Too cold to sit still: warm up first'
-        : this.s.survivor.hydration < B.WAIT_THIRST ? 'Drink something first' : undefined,
-      run: () => {
-        if (!this.shelterHere() || this.atLimit()) return;
+        : this.s.survivor.hydration < B.WAIT_THIRST ? 'Drink something first' : undefined;
+    return {
+      id: 'wait', label, minutes: B.WAIT_MIN, activity: 1, disabled,
+      run: () => { if (!disabled && !this.atLimit() && !this.perform('wait', label)) this.tooLate(); },
+      go: () => {
         this.outside(['a', 'wait', label, this.s.x, this.s.y], () => {
           const v = this.s.survivor;
           let done = 0, why = '';
@@ -1400,9 +1444,11 @@ export class Game {
 
   /** Hands-on hunting (the 3D game): sets out on the hunt this action offers. If an animal shows, `s.quarry` is set and the shot is yours. */
   stalk(a: Action): void {
-    if (a.disabled || !HUNTING.handsOn(a.id) || !this.onOffer(a.id, a.label)) return;
+    if (a.disabled || !HUNTING.handsOn(a.id)) return;
+    const now = this.offered(a.id, a.label); // as it is now, not when the menu opened (perform)
+    if (!now) { this.tooLate(); return; }
     const odds = this.huntOdds(HUNTING.weaponOf(a.id)); // as on the label (#45)
-    this.outside(['h', a.id, a.label, this.s.x, this.s.y], () => HUNTING.stalk(this, a, odds));
+    this.outside(['h', a.id, a.label, this.s.x, this.s.y], () => HUNTING.stalk(this, now, odds));
   }
   /** Looses at the animal in front of you, or (null) lets it go. Says what came of it. */
   loose(shot: HUNTING.Shot | null): HUNTING.Outcome | undefined {
@@ -1452,6 +1498,8 @@ export class Game {
         if (this.atLimit()) return;
         this.outside(['s', minutes ?? null, this.s.x, this.s.y], () => {
           this.wakeReason = null;
+          // Two things can come in the same minute and only one wakes you: the other is over by your next sleep.
+          this.stormWake = this.fireWake = this.medicWake = this.auroraWake = false;
           this.sleepingNow = true;
           this.s.coatOpen = false; // #77: you do your coat up for bed
           const evening = this.climate.weather;
@@ -1502,7 +1550,7 @@ export class Game {
   /** How damp a shelter's ground is (#42), halved by a ground sheet. A cabin has a floor of poles. */
   groundDamp(shelter: Structure): number {
     if (shelter.type === 'cabin' || QZ.isQuinzhee(shelter)) return 0; // poles, or packed snow under the boughs
-    return CAMP.siteProfile(this, shelter.x, shelter.y).damp * (this.has('groundsheet') ? B.SHEET_SITE : 1);
+    return dampOf((a, b) => this.tileAt(a, b), shelter.x, shelter.y) * (this.has('groundsheet') ? B.SHEET_SITE : 1);
   }
 
   /** Starvation adaptation (#32): the share of normal burn after the weight you've lost. */
@@ -1547,13 +1595,12 @@ export class Game {
 
   /** Real time ticking while the player walks or stands around. */
   realTick(gameMinutes: number, walking: boolean) {
-    // Time passing while you stand or walk counts from the middle of your tile, so the
-    // replay only needs the tile and back-to-back ticks on one tile fold into one input.
+    // Time passing while you stand or walk counts from the middle of your tile (and so does the rest of a hunt it
+    // ends), so the replay only needs the tile and back-to-back ticks on one tile fold into one input.
     const { x, y } = this.s, tx = this.tx, ty = this.ty;
-    this.outside(['t', gameMinutes, walking ? 1 : 0, tx, ty], () => {
-      this.s.x = tx + 0.5; this.s.y = ty + 0.5;
-      try { this.advance(gameMinutes, walking ? WINTER.walkEffort(this) : 1.1); } finally { this.s.x = x; this.s.y = y; } // #104: breaking trail is hard work
-    });
+    this.s.x = tx + 0.5; this.s.y = ty + 0.5;
+    try { this.outside(['t', gameMinutes, walking ? 1 : 0, tx, ty], () => this.advance(gameMinutes, walking ? WINTER.walkEffort(this) : 1.1)); } // #104: breaking trail is hard work
+    finally { this.s.x = x; this.s.y = y; }
   }
 }
 

@@ -59,6 +59,22 @@ describe('#66 work you can watch', () => {
     }
     expect(found).toBe(true);
   });
+
+  it('a run that ends half way through the job leaves the tree standing, and nothing falls on screen', () => {
+    const g = new Game(newGame('fell-target', 0, ['axe', 'saw']));
+    const o = g.world.objects.find((t) => {
+      if (t.type !== 'spruce' && t.type !== 'birch') return false;
+      g.s.x = t.x + 1.5; g.s.y = t.y + 0.5;
+      return g.actionsHere().some((a) => a.id === 'fell' && a.target?.x === t.x && a.target.y === t.y);
+    })!;
+    g.s.survivor.core = 85.5; // the rescue team comes in
+    g.actionsHere().find((a) => a.id === 'fell' && a.target?.x === o.x && a.target.y === o.y)!.run();
+    expect(g.s.exit?.kind).toBe('evac');
+    expect(g.amountOf(o)).toBeGreaterThan(0);
+    // So the picture asks the tree, not the job.
+    const src = Object.values(import.meta.glob('../src/game/WorldScene.ts', { query: '?raw', import: 'default', eager: true }))[0] as string;
+    expect(src).toMatch(/if \([^)]*this\.treeAt\(a\.target\.x, a\.target\.y\) !== tree\) this\.fallTree\(/);
+  });
 });
 
 describe('#78 work you can hear', () => {

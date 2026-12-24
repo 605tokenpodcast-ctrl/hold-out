@@ -45,3 +45,9 @@ describe('footsteps', () => {
     for (const v of Object.values(STEP)) expect(v.gain).toBeLessThanOrEqual(0.1);
   });
 });
+
+it('opening a saved run (or a friend\'s camp) shows its last lines without sounding them again', () => {
+  const ui = Object.values(import.meta.glob('../src/ui/ui.ts', { query: '?raw', import: 'default', eager: true }))[0] as string;
+  expect(ui).toMatch(/for \(const e of state\.log\.slice\(-6\)\) this\.addLog\(e, true\);/);
+  expect(ui).toMatch(/if \(this\.game && !old\) sound\.onLog\(e\.text, this\.game\);/);
+});

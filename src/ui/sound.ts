@@ -139,6 +139,12 @@ export class Sound {
     try { localStorage.setItem(KEY, JSON.stringify(this.prefs)); } catch { /* ignore */ }
   }
 
+  /**
+   * A hidden tab, or a browser still waiting for a tap, holds the audio clock still: a sound started
+   * now would sit and wait for it, and an hour's worth of raindrops and pops would all go off at once.
+   */
+  private get asleep(): boolean { return this.ctx?.state !== 'running'; }
+
   private stopTimers() {
     window.clearTimeout(this.dropTimer); this.dropTimer = 0;
     window.clearTimeout(this.crackleTimer); this.crackleTimer = 0;
@@ -321,6 +327,7 @@ export class Sound {
 
   /** A fat drip off the roof onto the floor: deeper and slower than rain. */
   private dripIn() {
+    if (this.asleep) return;
     const ctx = this.ctx!, t = ctx.currentTime + 0.02;
     const o = ctx.createOscillator(); o.type = 'sine';
     const f = rnd(700, 1000);
@@ -961,7 +968,7 @@ export class Sound {
   /** Single raindrops on leaves, or pattering on the roof over you. */
   private drops() {
     const ctx = this.ctx!;
-    if (!this.rainLevel || !this.enabled) { this.dropTimer = 0; return; }
+    if (!this.rainLevel || !this.enabled || this.asleep) { this.dropTimer = 0; return; }
     const t = ctx.currentTime;
     const n = this.roof ? 3 : 2;
     for (let i = 0; i < n; i++) {
@@ -980,6 +987,7 @@ export class Sound {
 
   /** A creak: wood or ice under strain. A low sawtooth that slides down and wavers, with a little grit. */
   private creak(level: number, pitch = 1, at: At | null = null) {
+    if (this.asleep) return;
     const ctx = this.ctx!, t = ctx.currentTime + 0.05;
     const out = at ? this.place(at, 6) : this.fx;
     const o = ctx.createOscillator(); o.type = 'sawtooth';
@@ -1030,7 +1038,7 @@ export class Sound {
 
   private crackle() {
     const ctx = this.ctx!;
-    if (!this.fireLevel || !this.enabled) { this.crackleTimer = 0; return; }
+    if (!this.fireLevel || !this.enabled || this.asleep) { this.crackleTimer = 0; return; }
     const t = ctx.currentTime;
     const m = this.fire;
     // A big fire crackles in bursts; a dying one gives single sharp pops.
@@ -1082,7 +1090,7 @@ export class Sound {
   /** A log catching (#75): a soft rush of air that rises and falls. */
   private whoosh(level: number, at: At | null = null) {
     const ctx = this.ctx;
-    if (!ctx || !this.enabled || level <= 0) return;
+    if (!ctx || !this.enabled || this.asleep || level <= 0) return;
     const t = ctx.currentTime;
     const src = ctx.createBufferSource(); src.buffer = this.noise;
     const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.8;
@@ -1095,6 +1103,7 @@ export class Sound {
 
   /** The long tremolo wail of a loon. */
   private loon(at: At | null = null) {
+    if (this.asleep) return;
     const ctx = this.ctx!, t = ctx.currentTime + 0.1;
     const out = this.place(at, 22);
     this.mark('loon');
@@ -1113,6 +1122,7 @@ export class Sound {
 
   /** A few wolves howling, a little out of step. */
   private wolves(level: number, at: At | null = null) {
+    if (this.asleep) return;
     const ctx = this.ctx!;
     const out = this.place(at, Infinity);
     this.mark('wolves');
@@ -1131,6 +1141,7 @@ export class Sound {
   }
 
   private splash(ice: boolean, at: At | null = null) {
+    if (this.asleep) return;
     const ctx = this.ctx!, t = ctx.currentTime;
     const src = ctx.createBufferSource(); src.buffer = this.noise;
     const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.setValueAtTime(ice ? 1800 : 900, t); f.frequency.exponentialRampToValueAtTime(300, t + 0.4);

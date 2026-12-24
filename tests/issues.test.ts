@@ -117,6 +117,33 @@ describe('issue #5: survival texture', () => {
     expect(g.buildBlocker(RECIPES.find((r) => r.type === 'leanto')!)).toMatch(/shredded/);
   });
 
+  it('a lean-to whose tarp is gone leaves no frame behind to keep other shelters off the spot', () => {
+    const camp = (tarp: number) => {
+      const g = new Game(newGame('tarp', 0, ['tarp', 'multitool']));
+      const at = { x: g.tx, y: g.ty, progress: 45, built: true, lastCheck: 0 };
+      g.s.structures.push({ ...at, id: 1, type: 'leanto', fuel: 0 }, { ...at, id: 2, type: 'campfire', x: g.tx + 1, fuel: 300 });
+      Object.assign(g.s.inv, { stick: 40, log: 40, bough: 40, moss: 40, cordage: 4 }); g.s.gear.tarp = tarp;
+      g.rng.chance = () => true; // the storm and the spark always land
+      return g;
+    };
+    const wrecks: ((g: Game) => void)[] = [(g) => g.storm(1), (g) => g.sparks(g.s.structures[1], g.s.structures[0])];
+    for (const hit of wrecks) {
+      const torn = camp(100); hit(torn);
+      expect(torn.s.structures[0]).toMatchObject({ type: 'leanto', built: false }); // some tarp left: half the work stands
+      expect(torn.actionsHere().find((a) => a.id === 'work')!.disabled).toBeUndefined();
+      const g = camp(30); hit(g);
+      expect(g.s.structures.map((s) => s.type)).toEqual(['campfire']);
+      expect(g.s.log.at(-1)!.text).toMatch(/lean-to is finished/);
+      expect(g.buildBlocker(RECIPES.find((r) => r.type === 'debris')!)).toBeNull();
+    }
+    // Nor does a patch begun before the storm bring a shredded tarp back.
+    const g = camp(30); g.s.minute = 1440 - 10; g.s.lastDay = 1;
+    const newDay = g.newDay.bind(g); g.newDay = (day) => { newDay(day); g.storm(1); };
+    g.craftOptions().find((a) => a.id === 'patch')!.run();
+    expect(g.s.gear.tarp).toBe(0);
+    expect(g.s.inv.cordage).toBe(4);
+  });
+
   it('marks loneliness milestones in the journal', () => {
     const g = new Game(newGame('lonely', 0, ['bag']));
     for (let i = 0; i < 7 * 24 && !g.s.exit; i++) { g.s.survivor.stomach = 2000; g.s.survivor.hydration = 90; g.s.survivor.core = 98.6; g.advance(60, 1); }

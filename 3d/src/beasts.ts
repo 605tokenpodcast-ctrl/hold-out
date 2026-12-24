@@ -47,7 +47,7 @@ export function unpack(b: Uint8Array): Shape[] {
 
 /** Fetches the bodies (once they're in, never again), and the models of those you may meet at any time; the rest come when they're asked for. */
 export function loadBeasts(): Promise<void> {
-  return coming ??= Promise.all([packed(file), ...(['deer', 'moose', 'grouse', 'jay'] as const).map(loadModel)]).then(([b]) => { for (const s of unpack(b)) shapes.set(s.head.name, s); }).catch(() => { coming = null; }); // the next sighting tries again
+  return coming ??= Promise.all([packed(file), ...(['deer', 'moose', 'grouse', 'jay'] as const).map(loadModel)]).then(([b]) => { for (const s of unpack(b)) shapes.set(s.head.name, s); }).catch(() => { setTimeout(() => { coming = null; }, 15000); }); // tried again after a while: they're asked for with every frame
 }
 /** Whether the animals can be drawn: any of them, or one kind as well as it can be (`as`: what's left of it). Asking sends for what isn't there. */
 export function beastsReady(kind?: Beast, as?: Left | null): boolean {
@@ -278,7 +278,7 @@ export class Creature {
     this.turn += (clamp(dt > 0 ? round / dt : 0, -4, 4) - this.turn) * Math.min(1, dt * 6);
     this.fur();
     if (bird) { this.perched(went, n); return; }
-    const v = Math.abs(this.speed), G = GAIT[this.kind]!, H = this.legs[0].p[0][0], F = feed(this.kind), P = B.pelvis.rotation, flying = clamp((v - G.trot) / G.trot);
+    const v = Math.abs(this.speed), G = GAIT[this.kind]!, F = feed(this.kind), P = B.pelvis.rotation, flying = clamp((v - G.trot) / G.trot);
     this.puff += ((v > G.trot ? 1 : 0) - this.puff) * Math.min(1, dt * (v > G.trot ? 0.5 : 0.09)); this.alarm += (Math.max(flying, n.nod > 0.08 && n.down < 0.3 ? 0.35 : 0) - this.alarm) * Math.min(1, dt * 5);
     const beat = this.step(dt, dx, dz, round, v, n.down);
     const breath = Math.sin(this.t * (1.7 + 6 * this.puff)) * (0.012 + 0.016 * this.puff), swing = P.y + B.spine.rotation.y + B.chest.rotation.y, lean = P.z + B.spine.rotation.z + B.chest.rotation.z, down = n.down, up = 1 - down;

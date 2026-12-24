@@ -2,7 +2,7 @@
 // and place. Audio only: these are the pure rules behind it; nothing here changes the sim.
 import { describe, it, expect } from 'vitest';
 import {
-  placeAt, PAN_MAX, placeFrom, ambienceMix, pickAmb, ambWait, SMALL_BIRDS, SIGHT_CALL, trackCall, tracksAround, tracksAudible,
+  placeAt, PAN_MAX, placeFrom, ambienceMix, pickAmb, ambWait, SIGHT_CALL, trackCall, tracksAround, tracksAudible,
   type AmbIn, type Amb,
 } from '../src/ui/ambience';
 import { AMB_VOICE, CALL_VOICE } from '../src/ui/voices';
@@ -121,7 +121,7 @@ describe('#80 a soundscape by season and place', () => {
 
   it('a loud noise hushes the small birds; a blizzard silences birds; night has no songbirds', () => {
     const hushed = at({ hushed: true });
-    for (const k of Object.keys(hushed) as Amb[]) expect(SMALL_BIRDS).not.toContain(k);
+    for (const k of ['song', 'chickadee', 'woodpecker', 'squirrel', 'jay', 'grouse', 'ptarmigan'] as Amb[]) expect(hushed).not.toHaveProperty(k);
     expect(Object.keys(at({ weather: 'blizzard' }))).toEqual([]);
     expect(has(at({ dark: 1, hour: 23 }), 'song')).toBe(false);
   });

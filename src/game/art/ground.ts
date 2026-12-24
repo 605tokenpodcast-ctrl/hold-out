@@ -151,10 +151,11 @@ export function wellAt(f: GroundField, wx: number, wy: number, tx: number, ty: n
   let best = 0;
   for (let y = ty - 1; y <= ty + 1; y++) for (let x = tx - 1; x <= tx + 1; x++) {
     if (x < 0 || y < 0 || x >= f.w || y >= f.h || f.spruce[y * f.w + x] !== 1) continue;
+    const dx = wx - (x + 0.5), dy = (wy - (y + 0.78)) * 1.15, d2 = dx * dx + dy * dy;
+    if (d2 >= 1) continue; // past the widest skirt (0.98)
     const hh = hashXY(x, y, 0x5e11);
     const r = 0.72 + (hh & 15) / 15 * 0.26;
-    const dx = wx - (x + 0.5), dy = (wy - (y + 0.78)) * 1.15;
-    const k = 1 - Math.sqrt(dx * dx + dy * dy) / r;
+    const k = 1 - Math.sqrt(d2) / r;
     if (k > best) best = k;
   }
   return best <= 0 ? 0 : Math.min(1, best * 1.6);
@@ -201,6 +202,8 @@ export function leeAt(f: GroundField, wx: number, tx: number, ty: number): numbe
 type RGB = [number, number, number];
 const mixInto = (o: RGB, c: RGB, t: number) => { o[0] += (c[0] - o[0]) * t; o[1] += (c[1] - o[1]) * t; o[2] += (c[2] - o[2]) * t; };
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+/** Tiles from the shore past which its wandering edge can't reach (0.27) nor its wet rim show (0.4). */
+const INLAND = 0.68;
 
 const C = {
   shallow: [74, 128, 138] as RGB, deep: [26, 58, 86] as RGB, foam: [214, 230, 232] as RGB,
@@ -251,13 +254,11 @@ export class GroundPainter {
         const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
         // World position in tiles, for noise.
         const wx = tx + 0.5, wy = ty + 0.5;
-        const ns = (n1.at(wx * 1.6, wy * 1.6) - 0.5) * 0.42 + (n2.at(wx * 5.1, wy * 5.1) - 0.5) * 0.12;
-        const s = sd[i00] * w00 + sd[i10] * w10 + sd[i01] * w01 + sd[i11] * w11 + ns;
+        // How far from the shore, which wanders by up to 0.27 of a tile. Well inland nothing asks for more than "far".
+        let s = sd[i00] * w00 + sd[i10] * w10 + sd[i01] * w01 + sd[i11] * w11;
+        if (s < INLAND) s += (n1.at(wx * 1.6, wy * 1.6) - 0.5) * 0.42 + (n2.at(wx * 5.1, wy * 5.1) - 0.5) * 0.12;
         const ev = expo[i00] * w00 + expo[i10] * w10 + expo[i01] * w01 + expo[i11] * w11;
         const dv = damp[i00] * w00 + damp[i10] * w10 + damp[i01] * w01 + damp[i11] * w11;
-        const low = n3.atR(wx * 0.35, wy * 0.35); // big soft patches
-        const mid = n2.atR(wx * 1.3, wy * 1.3);
-        const fine = n1.at(wx * 9, wy * 9);
         const gx = (px + cx * CHUNK_PX), gy = (py + cy * CHUNK_PX); // global texel
         if (s < 0) {
           // ---- Water (or ice). ----
@@ -268,7 +269,7 @@ export class GroundPainter {
             // Long, thin wave lines that wander, brighter in some patches than others.
             const wave = Math.sin(wy * 10 + wx * 1.3 + n1.atR(wx * 0.7, wy * 0.7) * 9);
             const dash = n1.at(wx * 0.9, wy * 2.6);
-            if (wave > 0.88 && dash > 0.5) { const k = (wave - 0.88) * 8.3 * (dash - 0.5) * 2 * (24 + mid * 30); c[0] += k * 0.8; c[1] += k; c[2] += k; }
+            if (wave > 0.88 && dash > 0.5) { const k = (wave - 0.88) * 8.3 * (dash - 0.5) * 2 * (24 + n2.atR(wx * 1.3, wy * 1.3) * 30); c[0] += k * 0.8; c[1] += k; c[2] += k; }
             const sw = (n3.atR(wx * 0.6, wy * 0.6) - 0.5) * 18; c[0] += sw * 0.5; c[1] += sw * 0.8; c[2] += sw;
             if (s > -0.14) mixInto(c, C.foam, (1 - -s / 0.14) * 0.55);
             if ((hashXY(gx >> 1, gy >> 1, 7) & 4095) < 3 && depth > 0.2) { c[0] += 60; c[1] += 60; c[2] += 60; } // glints
@@ -291,7 +292,7 @@ export class GroundPainter {
               const dk = dw * dw * (3 - 2 * dw);
               const r0 = c[0], g0 = c[1], b0 = c[2];
               // Milky: cloudy white-grey, a little uneven.
-              mixInto(c, C.iceMilky, 0.72 + (mid - 0.5) * 0.2);
+              mixInto(c, C.iceMilky, 0.72 + (n2.atR(wx * 1.3, wy * 1.3) - 0.5) * 0.2);
               const mr = c[0], mg = c[1], mb = c[2];
               // Black: dark and glassy, a faint sheen across it.
               c[0] = r0; c[1] = g0; c[2] = b0;
@@ -318,20 +319,25 @@ export class GroundPainter {
           }
         } else {
           // ---- Land: the kind of ground with the most weight here, nudged by noise. ----
-          wts.fill(0);
-          let any = false;
-          if (!isWater(tiles[i00])) { wts[tiles[i00]] += w00; any = true; }
-          if (!isWater(tiles[i10])) { wts[tiles[i10]] += w10; any = true; }
-          if (!isWater(tiles[i01])) { wts[tiles[i01]] += w01; any = true; }
-          if (!isWater(tiles[i11])) { wts[tiles[i11]] += w11; any = true; }
           let best = SAND, bw = -9, second = -9;
-          if (any) {
-            for (let t = 2; t < 7; t++) {
+          const t0 = tiles[i00];
+          if (t0 === tiles[i10] && t0 === tiles[i01] && t0 === tiles[i11] && !isWater(t0)) { best = t0; bw = 1; } // one kind all round: nothing to weigh
+          else {
+            wts.fill(0);
+            let any = false;
+            if (!isWater(tiles[i00])) { wts[tiles[i00]] += w00; any = true; }
+            if (!isWater(tiles[i10])) { wts[tiles[i10]] += w10; any = true; }
+            if (!isWater(tiles[i01])) { wts[tiles[i01]] += w01; any = true; }
+            if (!isWater(tiles[i11])) { wts[tiles[i11]] += w11; any = true; }
+            if (any) for (let t = 2; t < 7; t++) {
               if (wts[t] <= 0) continue;
               const v = wts[t] + (jit[t].at(wx * 1.9, wy * 1.9) - 0.5) * 0.55;
               if (v > bw) { second = bw; bw = v; best = t; } else if (v > second) second = v;
             }
           }
+          const low = n3.atR(wx * 0.35, wy * 0.35); // big soft patches
+          const mid = n2.atR(wx * 1.3, wy * 1.3);
+          const fine = n1.at(wx * 9, wy * 9);
           switch (best) {
             case MEADOW: {
               c[0] = C.grassA[0]; c[1] = C.grassA[1]; c[2] = C.grassA[2];
@@ -428,7 +434,7 @@ export class GroundPainter {
           if (well > 0) mixInto(c, C.duff, well * (0.32 + 0.16 * fine));
           // #47 Damp ground (not bog or rock, which show it already): dark soil, moss and sedge tufts.
           const soggy = best !== BOG && best !== ROCK && dv > 0.1 ? Math.min(1, dv * 1.6) : 0;
-          const tuft = n2.at(wx * 15, wy * 2.6) - 0.5;
+          const tuft = soggy > 0 ? n2.at(wx * 15, wy * 2.6) - 0.5 : 0;
           if (soggy > 0) {
             mixInto(c, C.soilDamp, soggy * (0.22 + 0.18 * low));
             const mossy = n3.at(wx * 2.3, wy * 2.3);
@@ -437,8 +443,8 @@ export class GroundPainter {
           }
           // #47 Wind: grass on open ground is pale and combed flat in long streaks.
           const windy = clamp01((ev - 0.5) * 2.2);
-          const comb = n1.at(wx * 0.7, wy * 7.5) - 0.5; // streaks along the wind (east-west)
           if (windy > 0 && (best === MEADOW || best === SAND)) {
+            const comb = n1.at(wx * 0.7, wy * 7.5) - 0.5; // streaks along the wind (east-west)
             mixInto(c, C.windburnt, windy * (0.18 + 0.2 * Math.max(0, comb)));
             c[0] += comb * windy * 18; c[1] += comb * windy * 16; c[2] += comb * windy * 8;
           }
@@ -452,8 +458,7 @@ export class GroundPainter {
           // Snow lies in drifts first, then covers everything.
           if (snow > 0) {
             // #47 Out in the wind the snow is scoured away in streaks; deep in the timber it lies thick and calm.
-            const streak = n2.at(wx * 0.45, wy * 4.2);
-            const scour = windy * (0.35 + 0.55 * streak) * clamp01(snow * 1.6);
+            const scour = windy > 0 ? windy * (0.35 + 0.55 * n2.at(wx * 0.45, wy * 4.2)) * clamp01(snow * 1.6) : 0;
             const calm = clamp01((0.3 - ev) * 3) * 0.25;
             let k = clamp01((snow * 1.3 + calm - scour - (0.5 * low + 0.4 * mid + 0.1 * fine)) * 4);
             // #94 Drifts pile up in the lee of rock; a spruce's skirt keeps most of the snow off the ground under it.

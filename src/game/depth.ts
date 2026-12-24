@@ -59,3 +59,13 @@ export function treeDepth(x: number, foot: number, wides: readonly Wide[]): numb
   for (const w of wides) if (inFoot(w.type, w.cx, w.front, x, foot)) d = Math.min(d, backDepth(w.type, w.front) - 0.5);
   return d;
 }
+
+/**
+ * The world's draw order: by depth, and things level with each other in the order they were made. The
+ * map's trees join and leave the display list as they come into view and go, so when they joined says
+ * nothing: each carries its number as `state` (below 0, so ahead of everything made after the trees,
+ * which has Phaser's 0 and keeps the order it joined in).
+ */
+export function drawOrder(a: { depth: number; state: number | string }, b: { depth: number; state: number | string }): number {
+  return a.depth - b.depth || (a.state as number) - (b.state as number);
+}

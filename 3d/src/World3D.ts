@@ -52,16 +52,16 @@ import { Stalk, findPlace } from './stalk';
 import { handsOn } from '../../src/sim/hunting';
 import { footAt, running } from './gait';
 import { Person, strideRate, type PersonState } from './people';
-import { Marks, PUFF, Puffs } from './fx';
+import { Flame, Marks, PUFF, Puffs } from './fx';
 import { Drips, dripGap, type Hang } from './drips';
 import { dripOutside } from './recordings';
 import { handWork, paced } from './handwork';
-import { RideShow, craft, lookOver } from './rides';
-import { Room } from './room';
+import { RideShow, craft, lookOver, freeRides } from './rides';
+import { Room, RoomMats } from './room';
 import { Tracks } from './tracks';
 import { Contact, type Patch } from './contact';
 import { Glow } from './glow';
-import { Mess } from './mess';
+import { Mess, tidyUp } from './mess';
 import { steams } from './pot';
 import { cam as look3d } from './view3d';
 import { Mirror } from './mirror';
@@ -86,9 +86,11 @@ export default class World3D implements World {
   readonly camera = new THREE.PerspectiveCamera(58, 1, 0.12, 1200);
   private tex!: Textures; land!: Land; plants!: Plants; sky!: Sky; camp!: Camp; animals!: Animals; tracks!: Tracks; private mess!: Mess; private contact!: Contact; private glow = new Glow();
   private marks!: Marks; private puffs!: Puffs; private sparks!: Puffs; private drips!: Drips; private shafts!: Shafts;
+  /** A flame that's never lit. three.js throws the flames' shader out with the last of them, so without this each new fire had it made again. */
+  private pilot!: Flame;
   private you!: Person;
   private rides!: RideShow; private high!: RideShow;
-  private room: Room | null = null;
+  private room: Room | null = null; private walls: RoomMats | null = null;
   private fires: THREE.PointLight[] = [];
   private lamp = new THREE.SpotLight(0xdfe8ff, 0, 30, 0.62, 0.7, 1.3);
   private expo!: Float32Array;
@@ -131,17 +133,18 @@ export default class World3D implements World {
     this.sky = new Sky(g); this.sky.floor = (x, z) => this.floor(x / S, z / S);
     this.mirror = new Mirror(this.land);
     this.scene.fog = this.sky.fog;
-    this.camp = new Camp(g, this.land, this.plants, this.tex);
+    const run = this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`; // whose trail, worn ground, mess and shelters these are on this device
+    if (run) tidyUp(run);
+    this.camp = new Camp(g, this.land, this.plants, this.tex, run);
     this.marks = new Marks(this.tex, (x, y) => this.floor(x, y));
     this.contact = new Contact((x, y) => this.floor(x, y), this.sky.fog);
-    this.puffs = new Puffs(420, this.tex.puff, this.sky.fog); this.sparks = new Puffs(160, null, this.sky.fog);
+    this.puffs = new Puffs(420, this.tex.puff, this.sky.fog); this.sparks = new Puffs(160, null, this.sky.fog); this.pilot = new Flame(0, this.tex.flame); this.pilot.mesh.visible = false;
     this.drips = new Drips((x, z) => this.floor(x / S, z / S), (x, y, z) => this.dripped(x, y, z));
     this.shafts = new Shafts(() => this.crowns(), (x, z) => this.floor(x / S, z / S));
     this.animals = new Animals(g, {
       floor: (x, y) => this.floor(x, y), tree: (x, y) => this.treeOn(x, y),
       heard: (kind, x, y, level) => sound.call((SIGHT_CALL as Record<string, Parameters<typeof sound.call>[0]>)[kind] ?? (kind as Parameters<typeof sound.call>[0]), { x, y }, level),
     });
-    const run = this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`;
     this.tracks = new Tracks(g, this.marks, run, (x, y) => !!this.treeOn(x, y));
     this.mess = new Mess(g, (x, y) => this.floor(x, y), run, (x, y) => { const i = Math.floor(x), j = Math.floor(y); return !g.inBounds(i, j) || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(i, j)) || (g.objIndex.get(g.idx(i, j)) ?? []).some((o) => g.amountOf(o) > 0) || this.camp.solids.some((c) => Math.hypot(c.x - x * S, c.z - y * S) < c.r + 0.3); }, () => this.camp.mats.scan);
     this.plants.worn = (i) => this.tracks.wornAt(i); this.plants.wornRev = () => this.tracks.wearRev;
@@ -153,7 +156,7 @@ export default class World3D implements World {
     this.mark.visible = false; this.mark.renderOrder = 30;
     this.ring = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0.6 }));
     this.ring.visible = false;
-    this.scene.add(this.land.group, this.plants.group, this.sky.group, this.camp.group, this.camp.beasts, this.mess.group, this.animals.group, this.marks.group, this.contact.group, this.you.root, this.rides.group, this.high.group, this.puffs.points, this.sparks.points, this.drips.points, this.shafts.mesh, this.lamp, this.lamp.target, this.mark, this.ring);
+    this.scene.add(this.land.group, this.plants.group, this.sky.group, this.camp.group, this.camp.beasts, this.mess.group, this.animals.group, this.marks.group, this.contact.group, this.you.root, this.rides.group, this.high.group, this.puffs.points, this.sparks.points, this.drips.points, this.shafts.mesh, this.pilot.mesh, this.lamp, this.lamp.target, this.mark, this.ring);
 
     // You start looking the way you'd look: over the open water, if there's any near.
     let best = 0;
@@ -194,7 +197,7 @@ export default class World3D implements World {
     BODY.simple = pace.level > 3; DETAIL.least = this.fast() || pace.level > 3 ? 2 : pace.level > 1 ? 1 : 0; U.shine.value = pace.level < 4 && !this.fast() ? 1 : 0; if (this.camp) this.camp.steam = this.fast() || pace.level > 3 ? 0.5 : 1;
     FUR.layers = this.fast() ? 0 : [6, 5, 4, 3, 2, 0, 0][pace.level] ?? 0;
     const q = pace.step, small = Math.min(w, h) < 560;
-    this.lit = q.shadows > 0 && !this.fast(); this.shade(this.scene); if (this.room) this.shade(this.room.scene);
+    this.lit = q.shadows > 0 && !this.fast(); this.shade();
     this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.autoUpdate = false; this.renderer.shadowMap.needsUpdate = this.lit;
     if (this.plants) { this.plants.reach = Math.min(q.reach, small ? 54 : REACH.far, this.fast() ? 40 : 99); this.plants.full = q.near; this.plants.fine = q.fine; this.plants.touch(); }
     this.mirror?.resize(w, h);
@@ -202,7 +205,7 @@ export default class World3D implements World {
   }
   /** Whether the sun throws shadows. Taking them out of the shaders would mean making every one again, half a second's stop in mid-game, so they're left in and skipped. */
   private lit = true;
-  private shade(scene: THREE.Scene) { scene.traverse((o) => { const l = o as THREE.DirectionalLight; if (l.isLight && l.shadow) l.shadow.intensity = this.lit ? 1 : 0; }); }
+  private shade() { this.scene.traverse((o) => { const l = o as THREE.DirectionalLight; if (l.isLight && l.shadow) l.shadow.intensity = this.lit ? 1 : 0; }); }
   /**
    * Has every shader in the world made, with the lamps lit and without, and draws one picture with each, with all that's
    * hidden shown: a graphics driver finishes a shader only at its first use, and the first dusk or snowfall would stop for it.
@@ -217,6 +220,8 @@ export default class World3D implements World {
     ride.free();
     for (const p of r.info.programs as unknown as Program[]) { p.getUniforms(); p.getAttributes(); } // of those not in the picture
   }
+  /** The graphics were lost and are back: the far trees' pictures are taken again, and the shaders made as at the start of a run. */
+  restored() { this.plants['baked'] = ''; this.ready = false; this.renderer.shadowMap.needsUpdate = this.lit; }
   private pxH = 900;
   private dead = false;
   private timers = new Set<number>();
@@ -236,10 +241,10 @@ export default class World3D implements World {
     this.unbind?.();
     this.visitDrone?.stop(); this.decoy?.drone?.stop(); this.stalk?.dispose(); this.stalk = null; this.unhunt?.();
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
-    this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.rides.stop(); this.high.stop();
-    this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.drips.dispose(); this.shafts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose();
+    this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.walls?.dispose(); this.rides.stop(); this.high.stop();
+    this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.drips.dispose(); this.shafts.dispose(); this.pilot.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose();
     for (const o of [this.mark, this.ring]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
-    freeTextures(this.tex); freeModels(); freeFur();
+    freeTextures(this.tex); freeModels(); freeFur(); freeRides();
   }
 
   // ---------- The map underfoot ----------
@@ -545,7 +550,7 @@ export default class World3D implements World {
     const st = this.enterable();
     if (!st || this.inside || this.g.s.exit) return;
     this.inside = st; this.push = { x: 0, y: 0 }; this.cancelGoal();
-    this.room = new Room(this.g, st, this.camp.mats, this.tex); this.room.setPx(this.pxH); this.shade(this.room.scene);
+    this.room = new Room(this.g, st, this.camp.mats, this.tex, this.walls ??= new RoomMats(this.tex)); this.room.setPx(this.pxH);
     this.room.scene.add(this.you.root);
     this.yaw = 0;
     this.ui.refresh();
@@ -947,10 +952,10 @@ export default class World3D implements World {
     const ins = this.ui.touring || s.exit ? { top: 0, bottom: 0 } : this.ui.mapInsets();
     C.setViewOffset(W, H, sway.x, (ins.bottom - ins.top) * (this.room ? 0.35 : 0.3) + sway.y, W, H);
     if (this.room) {
-      this.room.update(dt, this.sky.dark > 0.3); this.room.camera(C, W / H); C.updateMatrixWorld();
-      U.eye.value.copy(C.position); U.zoom.value = 1; U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.damp.value = 0; // no snow or rain indoors
+      this.room.update(dt); this.room.camera(C, W / H); C.updateMatrixWorld();
+      U.eye.value.copy(C.position); U.zoom.value = 1; U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.damp.value = 0; U.mist.value = 0; // no snow, rain or mist indoors
       r.toneMappingExposure = 2; r.render(this.room.scene, C); U.cut.value = 1;
-      this.halo(this.room.burning ? 0.5 + this.sky.dark * 0.5 : 0, 0);
+      this.halo(this.room.burning ? 0.5 + this.room.dark * 0.5 : 0, 0);
       return;
     }
     const open = this.exposure();

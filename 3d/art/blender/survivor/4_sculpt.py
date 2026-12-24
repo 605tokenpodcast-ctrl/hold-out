@@ -9,8 +9,6 @@ dash = lambda u, every=.0052: step(-.35, .05, np.sin(u * 2 * np.pi / every))
 def hatspace(p):
     o = p - A([0, 1.700, .002]); c, s = np.cos(-.11), np.sin(-.11); y = o[:, 1] * c - o[:, 2] * s; z = o[:, 1] * s + o[:, 2] * c; return np.stack([o[:, 0], y, z], 1)
 RX, RZ = .0865, .1105
-def shell(q, grow=0.):
-    y = q[:, 1]; t = np.clip(y / .098, 0, 1); r = np.clip(1 - t ** 2.5, 0, 1) ** .5; back = .010 * step(.02, .09, y); k = np.hypot(q[:, 0] / (RX + grow), (q[:, 2] - back) / (RZ + grow)); return k, r
 def hat3(p):
     q = hatspace(p); x, y, z = q.T; w = .006 * smooth_noise(p, 15, 2) + .0042 * folds(y * 70 + 1.2 * np.sin(np.arctan2(x, -z) * 2), noise(p, 11) * 2) * step(.035, .07, y)
     d = ball(q * [1, 1, 1], A([0, .0, .006]), [RX + .0035, .1015, RZ + .003]); d = smax(d, -y - .001, .003) + w * step(.02, .05, y); a = np.arctan2(x / RX, -z / RZ); return d - .0011 * np.abs(np.sin(a * 30)) ** .8 * step(.1, .08, y)

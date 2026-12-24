@@ -169,8 +169,8 @@ describe('#33 the moose rut', () => {
 
   it('calling is for the timber at dawn or dusk; a bull answers now and then, and some come in angry', () => {
     let bulls = 0, charges = 0, n = 0;
-    for (let i = 0; i < 160; i++) {
-      const g = game('rut-' + i, HUNT);
+    for (let i = 0; i < 300; i++) {
+      const g = game('rut-' + Math.floor(i / 10), HUNT); // ten days on each map: every day has its own luck
       g.s.inv.mcall = 1;
       const w = woods(g); place(g, w.x, w.y);
       const day = 2 + (i % 10), h = golden(day);

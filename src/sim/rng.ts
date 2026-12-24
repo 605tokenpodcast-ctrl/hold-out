@@ -39,9 +39,6 @@ export class Rng {
   chance(p: number): boolean {
     return this.next() < p;
   }
-  pick<T>(arr: readonly T[]): T {
-    return arr[Math.floor(this.next() * arr.length)];
-  }
   weighted<T extends string>(weights: Record<T, number>): T {
     const entries = Object.entries(weights) as [T, number][];
     const total = entries.reduce((s, [, w]) => s + w, 0);

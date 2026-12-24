@@ -1,10 +1,12 @@
 /** What raids, cooking and medics leave to see (#158, #159, #160). */
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Game, newGame } from '../../src/sim/game';
 import type { Weather } from '../../src/sim/climate';
 import { BACK_AT, MEET_AT } from '../../src/game/pickup';
-import { MESS_DAYS, Mess, piecesOf, raidsIn, type Raid } from '../src/mess';
+import { MESS_DAYS, Mess, piecesOf, raidsIn, tidyUp, type Raid } from '../src/mess';
+import { TRAIL_RUNS, saveTrail } from '../../src/game/trail';
+import { shelf } from '../src/tracks';
 import { PotUse, fireSteam, sootOf, sootyPot, steams } from '../src/pot';
 import { loadScans } from '../src/scans';
 import { lookOver } from '../src/rides';
@@ -46,6 +48,17 @@ describe('#159: what a raid leaves', () => {
     s.minute += (MESS_DAYS - 2.5) * 1440; m.update(); expect(n()).toBe(0);
     expect(JSON.stringify(s.inputs)).toBe(before); // looks only
     m.dispose();
+  });
+  it('is kept on the device for as long as the trail is, and no longer, with the worn ground and the doorways', () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal('localStorage', { get length() { return kept.size; }, key: (i: number) => [...kept.keys()][i] ?? null, getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } });
+    kept.set('holdout3d.save.v1', 'a run'); kept.set('holdout3d.pace3', '2');
+    const whose = (what: string) => [...kept.keys()].filter((k) => k.startsWith(`3d.${what}.`)).map((k) => k.slice(what.length + 4));
+    for (let i = 0; i < 9; i++) { const run = `woods ${i}|0`; tidyUp(run); for (const w of ['wear', 'mess', 'dirs']) shelf.setItem(`${w}.${run}`, '[]'); saveTrail(shelf, run, []); }
+    tidyUp('woods 9|0'); const last = Array.from({ length: TRAIL_RUNS }, (_, i) => `woods ${9 - TRAIL_RUNS + i}|0`);
+    for (const w of ['holdout.trail', 'wear', 'mess', 'dirs']) expect(whose(w), w).toEqual(last);
+    expect(kept.get('holdout3d.save.v1')).toBe('a run'); expect(kept.get('holdout3d.pace3')).toBe('2');
+    vi.unstubAllGlobals();
   });
 });
 

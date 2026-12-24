@@ -526,10 +526,6 @@ function cabin(c: Ctx, v: boolean | ShelterLook) {
   for (let k = 0; k < 13; k++) { const x = 1.5 + k * 3.2; line(c, [[x + 0.2, 18.2], [6 + (x - 1.5) * (30 / 39), 4.4]], 'rgba(20,14,8,0.35)', 0.35); }
   line(c, [[0, 18.6], [42, 18.6]], '#2a1e13', 0.9);
   line(c, [[6, 4], [36, 4]], '#7a6048', 0.9);
-  if (look.tarp) {
-    poly(c, [[1.6, 17.4], [6.6, 4.6], [35.4, 4.6], [40.4, 17.4]], tarpColor(c, 1.6, 40.4));
-    for (let k = 1; k < 4; k++) line(c, [[1.6 + k * 1.25, 17.4 - k * 3.2], [40.4 - k * 1.25, 17.4 - k * 3.2]], 'rgba(255,255,255,0.08)', 0.4);
-  }
   if (look.snow) {
     // Thicker snow on the roof, hanging over the eave, with icicles when it's heavy.
     const d = (look.snow - 1) * 1.3;
@@ -538,13 +534,10 @@ function cabin(c: Ctx, v: boolean | ShelterLook) {
     c.closePath(); c.fillStyle = sideLit(c, 0, 42, '#f7fafd', '#c2d0e2'); c.fill();
     if (look.snow === 3) for (let k = 0; k < 9; k++) { const x = 3 + k * 4.3; poly(c, [[x - 0.5, 18.6 + d], [x + 0.5, 18.6 + d], [x, 20.6 + d + (k % 3) * 0.8]], 'rgba(214,232,244,0.9)'); }
   }
-  if (look.lashed) { lash(c, 1.4, 17.6); lash(c, 40.6, 17.6); }
   // Stone chimney.
   rrect(c, 31, 0, 4.6, 9, 0.5, sideLit(c, 31, 35.6, '#9a958c', '#56524c'));
   for (let k = 0; k < 4; k++) line(c, [[31, 2 + k * 2], [35.6, 2 + k * 2]], 'rgba(40,38,34,0.5)', 0.3);
 }
-
-function rack(c: Ctx) { rackHung(c, 6, 0, true); }
 
 /** The rack's strips, top bar left to right, then the lower bar. */
 const RACK_AT: Pt[] = [[5.5, 5], [8, 5], [10.5, 5], [6.5, 9.5], [9.5, 9.5], [12, 9.5]];
@@ -552,13 +545,12 @@ const RACK_AT: Pt[] = [[5.5, 5], [8, 5], [10.5, 5], [6.5, 9.5], [9.5, 9.5], [12,
  * #69 the smoking rack: two pole tripods and cross bars, hung with split fish (pale orange flesh,
  * dark skin edges, a tail) and darker strips of meat, or bare.
  */
-function rackHung(c: Ctx, fish: number, meat: number, plain = false) {
+function rackHung(c: Ctx, fish: number, meat: number) {
   shadow(c, 9, 17, 8, 2, 0.28);
   line(c, [[2, 17], [4, 3]], '#6a4a2e', 0.9); line(c, [[6, 17], [4, 3]], '#5a3d25', 0.9);
   line(c, [[12, 17], [14, 3]], '#6a4a2e', 0.9); line(c, [[16, 17], [14, 3]], '#5a3d25', 0.9);
   line(c, [[3, 5], [15, 5]], '#7a5636', 0.8); line(c, [[3.4, 9.5], [14.6, 9.5]], '#7a5636', 0.7);
   RACK_AT.slice(0, fish + meat).forEach(([x, y], i) => {
-    if (plain) { poly(c, [[x - 0.8, y + 0.3], [x + 0.8, y + 0.3], [x + 0.5, y + 3.6], [x - 0.5, y + 3.6]], sideLit(c, x - 0.8, x + 0.8, '#e09060', '#9a4a2a')); return; }
     if (i < fish) {
       // A fish split down the back and spread: two flanks of smoked flesh, the tail hanging below.
       poly(c, [[x - 1.1, y + 0.3], [x + 1.1, y + 0.3], [x + 0.7, y + 3.4], [x, y + 3.8], [x - 0.7, y + 3.4]], sideLit(c, x - 1.1, x + 1.1, '#d98a4e', '#8a4422'));
@@ -1171,13 +1163,9 @@ export function makeSprites(scene: Phaser.Scene) {
   for (let k = 1; k <= 4; k++) make(scene, `coals${k}`, 20, 24, (c) => campfire(c, 'coals', 0, 1, 20, [3, 6, 10, 14][k - 1]));
   make(scene, 'campfire_out', 20, 18, (c) => campfire(c, 'out'));
   make(scene, 'leanto', 30, 24, leanto);
-  make(scene, 'debris', 28, 20, (c) => debris(c, false));
-  make(scene, 'aframe', 32, 30, (c) => aframe(c, false));
-  make(scene, 'cabin', 42, 38, (c) => cabin(c, false));
   make(scene, 'quinzhee', 30, 22, (c) => quinzhee(c, false));
   make(scene, 'quinzhee_vent', 30, 22, (c) => quinzhee(c, true));
   make(scene, 'figurine', 6, 8, figurine);
-  make(scene, 'rack', 18, 18, rack);
   make(scene, 'fishbones', 8, 4, fishbones);
   make(scene, 'hide_deer', 20, 22, (c) => hideFrame(c, false));
   make(scene, 'hide_moose', 20, 22, (c) => hideFrame(c, true));

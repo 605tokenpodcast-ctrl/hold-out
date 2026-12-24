@@ -53,6 +53,7 @@ describe('#69 a hide after a big kill', () => {
     expect(lastBigGame(log(['Got a spruce grouse (380 cal).', 'The snare caught a snowshoe hare! (900 cal)']))).toBeNull();
     expect(lastBigGame(log(['You took down a deer! You pack out 9,000 calories of meat.', 'Got a ruffed grouse (400 cal).']))).toBe('deer');
     expect(lastBigGame(log(['You took down a deer! ...', 'You took down a moose! ...']))).toBe('moose');
+    expect(lastBigGame(log(['You took down a deer! ...', 'A bull answered, grunting, and came crashing through the willows straight to you. One arrow.']))).toBe('moose'); // called in with the horn
   });
 });
 

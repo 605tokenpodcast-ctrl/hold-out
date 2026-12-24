@@ -35,10 +35,10 @@ function texture(data: Uint8Array<ArrayBuffer>, w: number, h: number): THREE.Dat
 }
 export const NO_CLOUDS = texture(new Uint8Array([0, 0]), 1, 1);
 const made = new Map<CloudName, THREE.Texture>();
-/** The picture as a texture, made the first day it's wanted; the last two are kept. Without the photo, a clear sky or a plain grey one. */
+/** The picture as a texture, made the first day it's wanted; the last two used are kept. Without the photo, a clear sky or a plain grey one. */
 export function cloudPicture(name: CloudName): THREE.Texture {
   let t = made.get(name);
-  if (t) return t;
+  if (t) { made.delete(name); made.set(name, t); return t; } // the one in the sky now is the last to go
   const im = photo(`sky_${name}`);
   if (im) {
     const w = im.naturalWidth, h = im.naturalHeight / 2, c = document.createElement('canvas'); c.width = w; c.height = h * 2;

@@ -481,7 +481,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       if (sn && okToWork()) {
         const side = RING1.map(([dx, dy]) => [sn.x + dx, sn.y + dy]).find(([x, y]) => g.canWalk(x, y) && !isLake(g.tileAt(x, y)) && goTo(x + 0.5, y + 0.5));
         const a = side ? find('snag') : undefined;
-        if (a) { if (a.id === 'hunt') HUNTER.take(g, a); else a.run(); goHome(); continue; }
+        if (a) { a.run(); goHome(); continue; }
         unreachable.add(sn); goHome();
       }
     }

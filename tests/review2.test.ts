@@ -151,6 +151,22 @@ describe('review #3: kit that earns its slot', () => {
     expect(g.buildOptions().find((b) => b.id === 'build-leanto')!.disabled).toMatch(/roof/);
   });
 
+  it('one tarp, one lean-to: putting it up somewhere else takes it down here', () => {
+    const g = at(10, ['axe', 'tarp'], false);
+    g.s.inv.stick = 12;
+    const lean = () => g.buildOptions().find((b) => b.id === 'build-leanto')!;
+    expect(lean().label).toBe('Tarp lean-to');
+    lean().run();
+    const first = g.s.structures.find((s) => s.type === 'leanto')!;
+    expect(first.built).toBe(true);
+    for (let n = 0; n < 6 || g.tileAt(Math.floor(g.s.x), Math.floor(g.s.y)) < 2; n++) g.s.x += g.s.x < 80 ? 1 : -1;
+    expect(lean().disabled).toBeUndefined();
+    expect(lean().label).toMatch(/takes down the one you have/);
+    lean().run();
+    expect(g.s.structures.filter((s) => s.type === 'leanto')).toHaveLength(1);
+    expect(g.s.structures).not.toContain(first);
+  });
+
   it('the kit list says what these items do', () => {
     const d = (id: string) => KIT.find((k) => k.id === id)!.desc;
     expect(d('knife')).toMatch(/15% more calories/);

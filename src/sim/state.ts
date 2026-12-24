@@ -263,6 +263,9 @@ export function fillDefaults(s: GameState) {
   if (!s.iceUsed) { s.iceUsed = {}; for (const h of s.iceHoles) s.iceUsed[h] = s.minute; }
   g.spray ??= s.kit.includes('spray') ? 1 : 0; // #58 bear spray: one can
   s.trail ??= {};
+  // Before v30 a job that ran over midnight could leave you with less than none. A load isn't in the run's log, so this is
+  // only right because no run since can (tests/fuzz.test.ts): on rules that can, it would part a run from its replay.
+  for (const k in s.inv) if (!(s.inv[k] >= 0)) s.inv[k] = 0;
 }
 /** Salt-cure batches in the bag of salt. */
 export const SALT_CURES = 8;
@@ -316,6 +319,8 @@ export interface Action {
   activity: number;
   disabled?: string;
   run: () => void;
+  /** The job itself, as it was when this list was made. Only Game.perform() calls it, on a list made that moment. */
+  go?: () => void;
   /** Looks only (#66): the tool in hand and the object worked on. Never part of a replay. */
   tool?: string;
   target?: { x: number; y: number };

@@ -6,6 +6,7 @@ import type { Structure } from '../../src/sim/state';
 import { CACHE_BUNDLES } from '../../src/game/camp-stores';
 import { Camp } from '../src/camp';
 import { gearReady, loadGear, toolsReady } from '../src/gear';
+import { rand } from '../src/kit';
 import type { Land } from '../src/land';
 import { loadModel, model } from '../src/models';
 import type { Textures } from '../src/paint';
@@ -52,5 +53,110 @@ describe('the camp', () => {
     const [same] = held(); you.update(1 / 60, 352, chop(352)); expect(held()[0]).toBe(same); // once is enough
     expect(camp.refresh()).toBe(true); expect(camp.mats.tool).toBeTruthy(); expect(camp.mats.all).toContain(camp.mats.tool); expect(corners(camp.group, camp.mats.tool)).toBeGreaterThan(0);
     you.dispose(); camp.dispose();
+  });
+
+  it('a shelter still faces the way it did when you come back to a run, whatever you felled or built by it since', () => {
+    const kept = new Map<string, string>(); vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } });
+    const load = (g: Game, run: string) => new Camp(g, { relief: { at: () => 0 }, floor: () => 0 } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, {} as Textures, run);
+    let turned = 0;
+    for (let seed = 0; seed < 8; seed++) {
+      const run = `camp${seed}|0`, g = new Game(newGame(`camp${seed}`, 0, [])), x = Math.floor(g.s.x), y = Math.floor(g.s.y), at = (id: number, type: Structure['type'], X: number, Y: number) => ({ id, type, x: X, y: Y, progress: 9999, built: true, fuel: 0, lastCheck: 0 }) as Structure;
+      g.s.structures = [at(1, 'cabin', x, y)]; const cabin = g.s.structures[0], was = load(g, run).dirOf(cabin);
+      expect(load(g, run).dirOf(cabin)).toEqual(was);
+      for (const o of g.world.objects) if (Math.hypot(o.x - x, o.y - y) < 4 && g.amountOf(o) > 0) g.deplete(o, g.amountOf(o));
+      g.s.structures.push(at(2, 'rack', Math.round(x + was[0] * 1.2), Math.round(y + was[1] * 1.2)));
+      expect(load(g, run).dirOf(cabin), `seed ${seed}`).toEqual(was);
+      const fresh = load(g, '').dirOf(cabin); if (fresh[0] !== was[0] || fresh[1] !== was[1]) turned++; // worked out from the ground as it is now
+      // Another run on the same map, with something else under that number.
+      const other = new Game(newGame(`camp${seed}`, 0, [])); other.s.structures = [at(1, 'aframe', x + 3, y)]; load(other, run).dirOf(other.s.structures[0]); expect(JSON.parse(kept.get(`3d.dirs.${run}`)!)).toEqual([[1, x + 3, y, expect.any(Number)]]);
+    }
+    expect(turned).toBeGreaterThan(4);
+    vi.unstubAllGlobals();
+  });
+
+  it('hangs up the hide of the last big kill, however long the log has got', () => {
+    const { g, camp } = camped('leanto'), hung = () => { camp.refresh(); return (camp as unknown as { parts: Map<string, { look: string }> }).parts.get('hide')?.look.split('|')[0]; };
+    expect(hung()).toBeUndefined(); for (let i = 0; i < 230; i++) g.log(`A quiet hour, ${i}.`);
+    expect(g.s.log.length, 'the log keeps only so many lines').toBeLessThan(230); expect(hung()).toBeUndefined();
+    g.log('You took down a deer! You pack out 9,000 calories of meat.', 'good'); expect(hung()).toBe('deer');
+    g.log('You took down a moose! You pack out 90,000 calories of meat.', 'good'); expect(hung()).toBe('moose');
+    for (let i = 0; i < 230; i++) g.log(`Another quiet hour, ${i}.`); expect(hung(), 'till the log has forgotten it').toBeUndefined(); camp.dispose();
+  });
+
+  describe('a shelter in bad weather', () => {
+    // With the pictures of real boughs, as in the game.
+    const hut = (type: 'debris' | 'aframe', more: Partial<Structure>) => {
+      const { g } = camped(type); Object.assign(g.s.structures[0], more); g.s.minute = 8 * 1440 + 700;
+      const camp = new Camp(g, { relief: { at: () => 0 }, floor: () => 0 } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, { thatch: new THREE.Texture(), eaves: new THREE.Texture() } as unknown as Textures);
+      camp.refresh(true); camp.group.updateMatrixWorld(true); const of = (...m: THREE.Material[]) => { const out: THREE.Mesh[] = []; camp.group.traverse((o) => { if (m.includes((o as THREE.Mesh).material as THREE.Material)) out.push(o as THREE.Mesh); }); return out; };
+      return { camp, of };
+    };
+    const points = (ms: THREE.Mesh[]) => ms.flatMap((m) => { const p = m.geometry.attributes.position; return Array.from({ length: p.count }, (_, i) => m.localToWorld(new THREE.Vector3().fromBufferAttribute(p, i))); });
+
+    it('has its tarp over the boughs, not in among them, and the wind lifts it off them', () => {
+      for (const type of ['debris', 'aframe'] as const) for (const wear of [0, 80]) {
+        const { camp, of } = hut(type, { tarped: true, wear }), [tarp] = of(camp.mats.tarp), ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0); let under = 0, through = 0;
+        for (const p of points(of(camp.mats.thatch, camp.mats.eaves))) { ray.set(new THREE.Vector3(p.x, 9, p.z), down); const hit = ray.intersectObject(tarp)[0]; if (!hit) continue; under++; if (p.y > hit.point.y + 0.005) through++; }
+        expect(under).toBeGreaterThan(300); expect(through / under, `${type}: how much of the boughs comes through`).toBeLessThan(0.005);
+        const { position: P, normal: N, uv } = tarp.geometry.attributes, box = new THREE.Box3().setFromObject(tarp), mid = tarp.worldToLocal(new THREE.Vector3((box.min.x + box.max.x) / 2, 0, (box.min.z + box.max.z) / 2)), way = new THREE.Vector3(), from = new THREE.Vector3();
+        for (let i = 0; i < P.count; i++) if (uv.getX(i) > 0.3) { way.fromBufferAttribute(N, i).multiplyScalar(uv.getY(i)); from.fromBufferAttribute(P, i).sub(mid); expect(way.x * from.x + way.y * from.y, type).toBeGreaterThan(0); }
+        camp.dispose();
+      }
+    });
+
+    it('shows its lashing, over everything and down to pegs in the ground', () => {
+      for (const type of ['debris', 'aframe'] as const) for (const tarped of [false, true]) {
+        const plain = hut(type, { tarped }), tied = hut(type, { tarped, lashed: true }), key = (p: THREE.Vector3) => p.toArray().map((v) => v.toFixed(4)).join(), had = new Set(points(plain.of(plain.camp.mats.plain)).map(key));
+        const cords = points(tied.of(tied.camp.mats.plain)).filter((p) => !had.has(key(p))), roof = tied.of(tied.camp.mats.thatch, ...(tarped ? [tied.camp.mats.tarp] : [])), ray = new THREE.Raycaster(); let over = 0, under = 0;
+        for (const p of cords) { ray.set(new THREE.Vector3(p.x, 9, p.z), new THREE.Vector3(0, -1, 0)); const hit = ray.intersectObjects(roof)[0]; if (hit) { if (p.y > hit.point.y - 0.025) over++; else under++; } }
+        expect(over, type).toBeGreaterThan(20); expect(under / over, `${type}: how much of the cord is under the roof`).toBeLessThan(0.03); expect(Math.min(...cords.map((p) => p.y))).toBeLessThan(0.02); plain.camp.dispose(); tied.camp.dispose();
+      }
+    });
+
+    it('shows its poles where the boughs have slipped, once an A-frame is worn past half', () => {
+      const look = (wear: number) => {
+        const { camp, of } = hut('aframe', { wear }), laid = of(camp.mats.thatch), poles = of(camp.mats.bark.mat), box = new THREE.Box3().setFromObject(laid[0]), ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), roof: number[] = []; let poking = 0;
+        for (let x = box.min.x; x < box.max.x; x += 0.1) for (let z = box.min.z; z < box.max.z; z += 0.1) { ray.set(new THREE.Vector3(x, 9, z), down); const y = ray.intersectObjects(laid)[0]?.point.y ?? 0; roof.push(y); if (y && (ray.intersectObjects(poles)[0]?.point.y ?? 0) > y) poking++; }
+        camp.dispose(); return { roof, poking };
+      };
+      const whole = look(40), worn = look(60), gone = whole.roof.filter((y, i) => y - worn.roof[i] > 0.1).length / whole.roof.length;
+      expect(gone, 'how much has slipped').toBeGreaterThan(0.08); expect(gone).toBeLessThan(0.4); expect(worn.poking).toBeGreaterThan(whole.poking * 1.3);
+    });
+  });
+
+  describe('makes again only what looks different', () => {
+    const at = (id: number, type: Structure['type'], x: number, y: number, more: Partial<Structure> = {}) => ({ id, type, x, y, progress: 9999, built: true, fuel: 0, lastCheck: 0, ...more }) as Structure;
+    const stood = (g: Game) => new Camp(g, { relief: { at: (x: number, y: number) => 0.3 * Math.sin(x) * Math.cos(y * 0.7) + 0.5 }, floor: () => 0 } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, {} as Textures);
+    /** Every shape in the camp by where it stands, what it's made of and what's in it. */
+    const shapes = (camp: Camp) => { const out: string[] = []; camp.group.updateMatrixWorld(true); camp.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh || !m.visible) return; let sum = 0; for (const n of ['position', 'normal', 'color', 'uv']) { const a = m.geometry.attributes[n]?.array; if (a) for (let i = 0; i < a.length; i++) sum = (sum * 31 + Math.round(a[i] * 1e4)) | 0; } out.push(`${camp.mats.all.indexOf(m.material as THREE.Material)} ${m.geometry.attributes.position.count} ${sum} ${m.matrixWorld.elements.map((v) => v.toFixed(3))}`); }); return out.sort(); };
+
+    it('looks as if it were built afresh, whatever it has been through', () => {
+      const g = new Game(newGame('camp', 0, ['pot'])), s = g.s, x = Math.floor(s.x), y = Math.floor(s.y), camp = stood(g), r = rand(4), pick = <T,>(...of: T[]) => of[Math.floor(r() * of.length)], N = new Set<string>();
+      for (let i = 0; i < 40; i++) {
+        s.minute = pick(5, 25, 32, 60) * 1440 + pick(0, 700); const some = () => r() < 0.75, built = () => r() < 0.8;
+        s.structures = [
+          at(1, 'cabin', x, y, { built: built(), progress: r() * 3000, wear: pick(0, 40, 80), lashed: r() < 0.5 }), at(2, 'campfire', x, y, { fuel: pick(0, 200) }), at(3, 'campfire', x + 4, y, { fuel: pick(0, 20, 90, 400), coals: pick(0, 1, 60, 200) as never, built: built() }), at(4, 'rack', x + 7, y, { built: built() }), at(5, 'cache', x + 10, y, { built: built() }),
+          at(6, 'snare', x, y + 6, { baited: r() < 0.5, result: pick(undefined, 'lost' as never) }), at(7, 'gillnet', x + 4, y + 6, { foul: pick(0, 1, 2, 5) }), at(8, 'tipup', x + 8, y + 6), at(9, 'cairn', x + 11, y + 6), at(10, 'aframe', x, y + 14, { built: built(), progress: r() * 900, wear: pick(0, 80), tarped: r() < 0.5, lashed: r() < 0.5 }),
+          at(11, 'debris', x + 6, y + 14, { built: built(), progress: r() * 400, wear: pick(0, 80), tarped: r() < 0.5 }), at(12, 'leanto', x + 12, y + 14, { built: built(), progress: r() * 100 }), at(13, 'quinzhee', x + 18, y + 14, { built: built(), progress: r() * 300, vented: r() < 0.5 }),
+        ].filter(some);
+        s.inv = { log: pick(0, 4, 30), stick: pick(0, 5, 40), bone: pick(0, 2, 20), fish_dried: pick(0, 900, 9000), meat_dried: pick(0, 900, 9000), pemmican: pick(0, 4000) }; s.iceHoles = [1, 2].map((d) => g.idx(x + 8, y + 6 + d)).filter(some); s.log.push({ minute: 0, text: pick('You took down a moose!', 'You took down a deer!', 'Nothing.'), tone: 'good' } as never);
+        camp.refresh(r() < 0.5); const fresh = stood(g); (fresh as unknown as { dirs: unknown }).dirs = (camp as unknown as { dirs: unknown }).dirs; fresh.refresh(true);
+        const now = shapes(camp); expect(now, `state ${i}`).toEqual(shapes(fresh)); expect(camp.fires.length).toBe(fresh.fires.length); expect(camp.solids).toEqual(fresh.solids); fresh.dispose(); N.add(now.join());
+      }
+      expect(N.size).toBeGreaterThan(35); camp.dispose(); expect(camp.group.children).toHaveLength(0);
+    });
+
+    it('leaves the rest standing, and frees what goes', () => {
+      const g = new Game(newGame('camp', 0, ['pot'])), s = g.s, x = Math.floor(s.x), y = Math.floor(s.y), camp = stood(g); s.minute = 60 * 1440;
+      s.structures = [at(1, 'cabin', x, y), at(2, 'campfire', x + 4, y, { fuel: 300 }), at(3, 'rack', x + 7, y), at(4, 'snare', x + 9, y + 3)]; s.inv = { log: 30, stick: 30 }; camp.refresh();
+      const now = () => { const m = new Map<string, THREE.BufferGeometry>(); camp.group.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.parent !== camp.group) m.set((o as THREE.Mesh).geometry.uuid, (o as THREE.Mesh).geometry); }); return m; }; let was = now(); // all but the flames, which share one shape
+      const freed = new Set<string>(); for (const [k, q] of was) q.addEventListener('dispose', () => freed.add(k));
+      const changed = (forced: boolean) => { camp.refresh(forced); const is = now(), fresh = [...is.keys()].filter((k) => !was.has(k)), left = [...was.keys()].filter((k) => !is.has(k)); for (const k of fresh) is.get(k)!.addEventListener('dispose', () => freed.add(k)); was = is; expect(left.every((k) => freed.has(k))).toBe(true); expect([...is.keys()].some((k) => freed.has(k))).toBe(false); return [fresh.length, left.length]; };
+      expect(changed(true), 'nothing changed').toEqual([0, 0]);
+      const flame = camp.fires[0].flames[0]; s.structures[1].fuel = 20; let [fresh, left] = changed(false); expect(fresh).toBeGreaterThan(0); expect(fresh).toBeLessThan(5); expect(left).toBe(fresh); expect(camp.fires[0].flames[0], 'the same flame').toBe(flame);
+      s.structures[1].fuel = 0; changed(false); expect(flame.mesh.visible).toBe(false); s.structures[1].fuel = 300; changed(false); expect(camp.fires[0].flames[0]).toBe(flame); expect(flame.mesh.visible).toBe(true);
+      s.inv.log = 0; s.inv.stick = 0; [fresh, left] = changed(false); expect(fresh).toBe(0); expect(left).toBeGreaterThan(0);
+      s.structures.splice(1, 1); changed(true); expect(flame.mesh.parent, 'a cleared fire takes its flames with it').toBeNull(); camp.dispose();
+    });
   });
 });

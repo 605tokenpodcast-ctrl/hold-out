@@ -466,8 +466,4 @@ export class Sky {
     c.fillStyle = g; c.fillRect(-x, -y / sq, w, h / sq);
     c.restore();
   }
-
-  destroy() {
-    this.lightImg?.destroy(); this.wxImg?.destroy(); this.glowImg?.destroy();
-  }
 }

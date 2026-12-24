@@ -71,6 +71,19 @@ describe('#117 challenge twists', () => {
     expect(hard.climate).toEqual(dayClimate(seed, 16, 'h'));
   });
 
+  it('hard winter: the word of first snow, thin ice and solid ice comes the morning each begins, not a week after', () => {
+    for (const twist of [undefined, 'hard'] as const) {
+      const g = at('tw-words', 1, twist), said: Record<string, number> = {}, first = (is: (season: number) => boolean) => { for (let d = 1; ; d++) if (is(g.seasonOf(d))) return d; };
+      g.onLog = (e) => { for (const w of ['first snow is in the air', 'Skim ice', 'thin and dangerous', 'thick enough to walk on', 'Deep winter has arrived']) if (e.text.includes(w)) said[w] = g.day; };
+      for (let d = 2; d <= 40; d++) { g.s.minute = (d - 1) * 1440; g.newDay(d); }
+      expect(said).toEqual({
+        'first snow is in the air': first((s) => phaseOf(s) === 'First freeze'), 'Skim ice': first((s) => iceState(s + 3) === 'thin'), 'thin and dangerous': first((s) => iceState(s) === 'thin'),
+        'thick enough to walk on': first((s) => iceState(s) === 'solid'), 'Deep winter has arrived': first((s) => phaseOf(s) === 'Deep winter'),
+      });
+      expect(said['thin and dangerous']).toBe(twist ? 15 : 22);
+    }
+  });
+
   it('hard winter: the bear dens and the wolves come to a kill a week early', () => {
     const std = at('tw-c', 20), hard = at('tw-c', 20, 'hard');
     for (const g of [std, hard]) { g.s.inv.fish_raw = 3000; }
@@ -140,11 +153,10 @@ describe('#117 challenge twists', () => {
     }
   }, 120_000);
 
-  it('the backends keep the twist: local checks a light kit, and a Supabase row reads with or without the column', async () => {
+  it('the backends keep the twist: local checks a light kit, and a Supabase row reads the same', async () => {
     const m = new Map<string, string>();
     (globalThis as { localStorage?: unknown }).localStorage ??= { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k), clear: () => m.clear() };
     const b = new LocalBackend();
-    expect(await b.twistReady()).toBe(true);
     const light = await b.createChallenge('Light week', Date.now(), true, 'standard', 'light');
     expect((await b.getChallenge(light.code))!.twist).toBe('light');
     await b.join(light.code, 'Ann');
@@ -155,7 +167,6 @@ describe('#117 challenge twists', () => {
     await b.join(plain.code, 'Ann');
     await expect(b.sendInputs(plain.code, 0, [['v', SIM_VERSION]], LIGHT)).rejects.toThrow('Bad kit');
     const row = { code: 'x', name: 'x', seed_text: 'x~1', starts_at: new Date().toISOString(), ends_at: new Date().toISOString(), host_id: 'h', blind: true };
-    expect(toChallenge(row).twist).toBeUndefined(); // before the migration: no column
     expect(toChallenge({ ...row, twist: 'none' }).twist).toBeUndefined();
     expect(toChallenge({ ...row, twist: 'hard' }).twist).toBe('hard');
     expect(toChallenge({ ...row, twist: 'late' }).twist).toBeUndefined(); // not built
@@ -179,8 +190,6 @@ describe('#117 challenge twists', () => {
       expect(validKit(k.light, 'light'), k.id).toBe(true);
       for (const id of k.light) expect(k.items, `${k.id}: ${id}`).toContain(id); // a lighter version of the same kit
     }
-    // The create screen offers twists once the server can store them (#ctwist hidden until twistReady).
-    expect(ui).toMatch(/id="ctwist" hidden/);
-    expect(ui).toMatch(/twistReady\(\)\.then/);
+    expect(ui).toMatch(/id="ctwist">/); // the create screen offers them
   });
 });

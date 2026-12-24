@@ -28,9 +28,12 @@ export function fireActions(g: Game, st: Structure): Action[] {
   const out: Action[] = [];
   const live = st.fuel > 0;
   const coals = !live && (st.coals ?? 0) > 0;
-  if ((live || coals) && g.count('log') > 0) out.push(g.act('fuel-log', `Add a log to the ${live ? 'fire' : 'coals'}`, 2, 1, () => { g.spend({ log: 1 }); g.maybeBurn(0.01); st.fuel = Math.min(900, st.fuel + 120); st.coals = 0; g.onStructures?.(); }));
-  if (live && g.count('log') >= 3) out.push(g.act('bank', 'Bank the fire with 3 logs for the night', 5, 1, () => { g.spend({ log: 3 }); st.fuel = Math.min(900, st.fuel + 480); g.log('You bank the fire with three big logs. It will smoulder for hours.'); g.onStructures?.(); }));
-  if (live && g.count('stick') > 0) out.push(g.act('fuel-stick', 'Add sticks to the fire', 1, 1, () => { g.spend({ stick: 1 }); st.fuel = Math.min(900, st.fuel + 35); g.onStructures?.(); }));
+  // A fire holds so much and no more. With no room for even a stick, wood put on it would be gone for nothing.
+  const full = st.fuel > B.FIRE_FULL - 35 ? 'The fire is heaped as high as it will go' : undefined;
+  const feed = (mins: number) => { st.fuel = Math.min(B.FIRE_FULL, st.fuel + mins); };
+  if ((live || coals) && g.count('log') > 0) out.push(g.act('fuel-log', `Add a log to the ${live ? 'fire' : 'coals'}`, 2, 1, () => { g.spend({ log: 1 }); g.maybeBurn(0.01); feed(120); st.coals = 0; g.onStructures?.(); }, full));
+  if (live && g.count('log') >= 3) out.push(g.act('bank', 'Bank the fire with 3 logs for the night', 5, 1, () => { g.spend({ log: 3 }); feed(480); g.log('You bank the fire with three big logs. It will smoulder for hours.'); g.onStructures?.(); }, full));
+  if (live && g.count('stick') > 0) out.push(g.act('fuel-stick', 'Add sticks to the fire', 1, 1, () => { g.spend({ stick: 1 }); feed(35); g.onStructures?.(); }, full));
   if (coals) {
     out.push(g.act('relight', 'Blow the coals back to life (1 stick)', 2, 1, () => {
       g.spend({ stick: 1 }); st.fuel = 45; st.coals = 0; g.onStructures?.(); g.log('The coals glow and the sticks catch.', 'good');
@@ -63,6 +66,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
       let room = kcal;
       const fishNow = Math.min(room, g.count('fish_raw')); room -= fishNow;
       const meatNow = Math.min(room, g.count('meat_raw'));
+      if (fishNow + meatNow <= 0) { g.log('There is nothing left to cook.', 'warn'); return; }
       g.s.inv.fish_raw = g.count('fish_raw') - fishNow; g.s.inv.meat_raw = g.count('meat_raw') - meatNow;
       g.gain('fish_cooked', Math.round(fishNow * bonus));
       g.gain('meat_cooked', Math.round(meatNow * bonus));
@@ -84,7 +88,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
     const src = carried ? 'carried' : byLake ? 'lake' : snow ? 'snow' : 'lake';
     const label = src === 'carried' ? 'Boil the lake water you carried' : src === 'lake' ? 'Boil lake water (2 L)' : 'Melt and boil snow (2 L)';
     out.push(g.act('boil', label + on, Math.round((src === 'snow' ? 40 : 25) * slow), 1.2, () => {
-      const n = src === 'carried' ? Math.min(2, g.count('lakewater')) : 2;
+      const n = Math.min(2, 6 - g.count('water'), src === 'carried' ? g.count('lakewater') : 2);
       if (src === 'carried') g.s.inv.lakewater -= n;
       g.gain('water', n); g.log(`+${n} L of clean water.`);
     }, (carried || byLake || snow) ? (g.count('water') >= 6 ? 'You can only carry 6 L' : coalsShort(Math.round((src === 'snow' ? 40 : 25) * slow))) : 'Fill your pot at the lake first'));
@@ -134,6 +138,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
         room -= n;
         if (k.startsWith('fish')) fish += n; else meat += n;
       }
+      if (fish + meat <= 0) { g.log('There is nothing left to smoke.', 'warn'); return; }
       g.s.inv.fish_dried = (g.s.inv.fish_dried ?? 0) + Math.round(fish * 0.9);
       g.s.inv.meat_dried = (g.s.inv.meat_dried ?? 0) + Math.round(meat * 0.9);
       const left = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + g.count(k), 0);
@@ -143,7 +148,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
   // The harmonica needs a fire to play by. Its noise keeps the bear off tonight, and spooks the game nearby.
   if (g.has('harmonica') && !g.s.dayFlags.used.includes('harmonica')) {
     out.push(g.act('harmonica', 'Play the harmonica by the fire', 30, 1, () => {
-      g.s.dayFlags.used.push('harmonica'); g.comfort('harmonica', 8);
+      g.comfort('harmonica', 8);
       g.s.musicAt = g.s.minute;
       g.s.noiseUntil = Math.max(g.s.noiseUntil ?? 0, g.s.minute + B.MUSIC_NOISE);
       // The bear comes at 2 AM (nightEvents): say what the music does only if it still carries that far
@@ -151,7 +156,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
       const toNight = (120 - (g.s.minute % 1440) + 1440) % 1440;
       g.log(toNight > 0 && toNight < B.MUSIC_BEAR_MIN ? 'You play every song you know twice. No bear will come near camp tonight, but the game nearby has gone quiet.'
         : 'You play every song you know twice. It lifts your spirits, but the game nearby has gone quiet. Played in the evening, it would keep a bear off for the night.', 'good');
-    }));
+    }, undefined, 'harmonica'));
   }
   return out;
 }

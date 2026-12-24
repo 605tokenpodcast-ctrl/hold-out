@@ -8,6 +8,7 @@ import Phaser from 'phaser';
 import type { World } from '../sim/world';
 import { CHUNK, CHUNK_PX, GROUND_ART, GroundPainter, groundField, spruceMask, underlay, chunkBudget, axisChunks, MIN_CHUNKS, MARGIN, type GroundLook } from './art/ground';
 import { TS } from './textures';
+import { whenGone } from './gone';
 
 interface Chunk { cx: number; cy: number; img: Phaser.GameObjects.Image; tex: string; tag: string }
 interface Reply { key: string; cx: number; cy: number; tag: string; buf: Uint8ClampedArray }
@@ -43,7 +44,7 @@ export class GroundLayer {
         this.workers.push(wk); this.busy.push(0);
       }
     } catch { this.dropWorkers(); }
-    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.destroy());
+    whenGone(scene, () => this.destroy());
   }
 
   private dropWorkers() {

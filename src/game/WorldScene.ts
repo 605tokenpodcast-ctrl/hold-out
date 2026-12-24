@@ -10,6 +10,7 @@ import { makeSprites, ensureStructTexture, ensureBlazeTexture, ensureRackTexture
 import { structKey, shelterLook, WEATHERED } from './struct-look';
 import { hashXY } from './art/noise';
 import { GroundLayer } from './groundLayer';
+import { whenGone } from './gone';
 import { groundLookFor } from './art/ground';
 import { fireKey, fireLook, fireTier, coalStep, type FireLook, type FireTier } from './fire-look';
 import { Sky, type Light } from './sky';
@@ -61,7 +62,7 @@ import { applyGrade } from './grade';
 import { moodOf, NO_MOOD, lonelyOf, cheerOf, type Mood } from './mood';
 import { swayAt } from './condition';
 import { VIEW_K, UP, lift, stand, fallScaleY, rowsCovered } from './view';
-import { FOOT, frontDepth, treeDepth, type Wide } from './depth';
+import { FOOT, drawOrder, frontDepth, treeDepth, type Wide } from './depth';
 import { findPath, steer, standFor, pickSprite, inReach, sightNow, tapSees, tapWalk, PLACE_LODGE, PLACE_KILL, type Cand, type Pt, type TapKind } from './tap';
 import { mossClump, mossShowing, type Clump } from './art/moss';
 
@@ -212,13 +213,18 @@ export class WorldScene extends Phaser.Scene {
     this.ground = new GroundLayer(this, g.world);
     this.ground.setLook(this.groundLook());
 
+    // Only what's in view goes on Phaser's display list (refreshObject): it sorts and sifts the whole list every
+    // frame, and the thousands of trees out of sight were most of a frame's work. So a tree can join the list late,
+    // each carries its number, and level things are still drawn in the order they always were (depth.ts).
+    this.children.sortByDepth = (a, b) => drawOrder(a as Phaser.GameObjects.Image, b as Phaser.GameObjects.Image);
+    let nth = -g.world.objects.length;
     for (const o of g.world.objects) {
       // A little jitter in place and size, so the forest doesn't stand in rows.
       const h = hashXY(o.x, o.y, o.id);
       const jx = ((h & 15) - 7.5) * 0.36, jy = (((h >>> 4) & 15) - 7.5) * 0.16;
       const tree = o.type === 'spruce' || o.type === 'birch' || o.type === 'snag';
       this.objVariant.set(o.id, (h >>> 16) % TREE_VARIANTS);
-      const img = this.add.image(o.x * TS + TS / 2 + jx, o.y * TS + TS - 1 + jy, this.objTexture(o)).setOrigin(0.5, 1);
+      const img = new Phaser.GameObjects.Image(this, o.x * TS + TS / 2 + jx, o.y * TS + TS - 1 + jy, this.objTexture(o)).setOrigin(0.5, 1).setState(nth++);
       stand(img, (tree ? 0.86 + (((h >>> 8) & 15) / 15) * 0.26 : 0.9 + (((h >>> 8) & 15) / 15) * 0.2) / OBJ_ART);
       const foot = o.y * TS + TS + jy;
       img.setDepth(foot);
@@ -247,22 +253,22 @@ export class WorldScene extends Phaser.Scene {
     this.breath = new Breath(this, UP);
     this.pickup = new PickupLayer(this);
     this.radioFx = new RadioFx(this, UP);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+    whenGone(this, () => {
       this.pickup.destroy(); this.radioFx.destroy(); this.pickupPlan = null;
       this.visitDrone?.stop(); this.visitDrone = null; this.decoy?.drone?.stop(); this.decoy = null;
-      for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
+      this.medicWords = []; // the log on screen by now is the next run's
     });
     // #72: day 1, the floatplane that dropped you banks away (once the opening notes are read).
     this.introDue = !this.ui.touring && g.day === 1 && g.s.minute < START_MINUTE + 30 && !g.s.exit && g.s.log.some((e) => /floatplane drops you/.test(e.text));
     this.water = new WaterFx(this, g, () => this.exposureHere());
     this.trail = new TrailLayer(this, g.s.seed, this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`, g.s.minute, g.sky); // a tour keeps no trail
     this.snowMarks = new SnowMarks(this);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.critters.destroy(); this.robbers.destroy(); this.songbirds.destroy(); this.breath.destroy(); this.cues.destroy(); this.water.destroy(); this.trail.destroy(); this.snowMarks.destroy(); });
+    whenGone(this, () => { this.critters.destroy(); this.robbers.destroy(); this.songbirds.destroy(); this.breath.destroy(); this.cues.destroy(); this.water.destroy(); this.trail.destroy(); this.snowMarks.destroy(); });
 
     this.player = stand(this.add.image(g.s.x * TS, g.s.y * TS, 'surv_down0').setOrigin(0.5, 1), 1 / OBJ_ART);
     this.ghost = stand(this.add.image(0, 0, 'surv_down0').setOrigin(0.5, 1), 1 / OBJ_ART).setAlpha(0.5).setDepth(4e5).setVisible(false);
     this.shadows = new Shadows(this, () => this.castersNear(), this.player);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.shadows.destroy());
+    whenGone(this, () => this.shadows.destroy());
     const cam = this.cameras.main;
     cam.setBounds(0, 0, g.world.w * TS, g.world.h * TS);
     cam.setBackgroundColor('#1b2430');
@@ -278,7 +284,7 @@ export class WorldScene extends Phaser.Scene {
     this.fitZoom();
     cam.startFollow(this.player, false, 0.15, 0.15);
     this.scale.on(Phaser.Scale.Events.RESIZE, this.onResize, this);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { this.scale.off(Phaser.Scale.Events.RESIZE, this.onResize, this); });
+    whenGone(this, () => { this.scale.off(Phaser.Scale.Events.RESIZE, this.onResize, this); });
 
     const kb = this.input.keyboard!;
     this.keys = kb.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT,SHIFT') as Record<string, Phaser.Input.Keyboard.Key>;
@@ -351,7 +357,9 @@ export class WorldScene extends Phaser.Scene {
     img.setTexture(this.objTexture(o));
     if (left <= 0 && img.rotation) img.setRotation(0); // a stump stands straight
     const hideWhenEmpty = o.type === 'deadfall' || o.type === 'mushroom' || o.type === 'rocks';
-    img.setVisible(!(hideWhenEmpty && left <= 0) && !(o.type === 'mushroom' && this.game2.day > 14) && this.inView(o));
+    const show = !(hideWhenEmpty && left <= 0) && !(o.type === 'mushroom' && this.game2.day > 14) && this.inView(o);
+    img.setVisible(show);
+    if (show && !img.displayList) img.addToDisplayList(); else if (!show && img.displayList) img.removeFromDisplayList();
   }
   /**
    * The big map has thousands of trees (#41): only the ones around the camera are drawn. The view
@@ -374,7 +382,7 @@ export class WorldScene extends Phaser.Scene {
     if (!force && key === this.view.key) return;
     const cx = (bx + 0.5) * block, cy = (by + 0.5) * block;
     this.view = { x0: cx - halfW - block, x1: cx + halfW + block, y0: cy - halfH - block, y1: cy + halfH + block + OCCLUDE_ROWS, key };
-    for (const o of g.world.objects) this.refreshObject(o);
+    for (const o of g.world.objects) if (this.inView(o) || this.objImages.get(o.id)?.visible) this.refreshObject(o);
   }
   private refreshAllObjects() {
     for (const o of this.game2.world.objects) this.refreshObject(o);
@@ -892,7 +900,7 @@ export class WorldScene extends Phaser.Scene {
     const k = wx === 'blizzard' ? 1 : wx === 'wind' ? 0.75 : wx === 'snow' || wx === 'rain' ? 0.25 : 0;
     const t = this.time.now / 1000;
     for (const sn of this.snags) {
-      if (!sn.img.visible) continue;
+      if (!sn.img.visible || g.amountOf(sn.o) <= 0) continue; // (a stump stands straight)
       const gust = Math.sin(t * 0.7 + sn.ph) * 0.5 + 0.5;
       sn.img.setRotation(k ? -0.035 * k + Math.sin(t * 1.9 + sn.ph) * 0.03 * k * gust : 0);
     }
@@ -1084,7 +1092,8 @@ export class WorldScene extends Phaser.Scene {
   leaveShelter() {
     if (!this.inside) return;
     this.inside = null;
-    if (this.scene.isActive('Interior')) this.scene.stop('Interior');
+    // Even if the room hasn't opened yet: a quick in and out within one frame queues its start, and this goes in behind it.
+    this.scene.stop('Interior');
     this.cameras.main.setVisible(true);
     this.ui.refresh();
   }
@@ -1173,7 +1182,8 @@ export class WorldScene extends Phaser.Scene {
     this.visitWatch(vdt);
     this.radioPose(g.s.exit || this.busy || this.ui.paused() ? null : this.walking);
     this.conditionLook();
-    if (g.s.exit || this.busy || this.ui.paused()) { this.walkDir.x = 0; this.walkDir.y = 0; this.syncGhost(); return; }
+    this.dripsFall(this.time.now);
+    if (g.s.exit || this.busy || this.ui.paused()) { this.walking = false; this.walkDir.x = 0; this.walkDir.y = 0; this.syncGhost(); return; }
 
     const v = g.s.survivor, motion = bodyMotion(v, g.s.frostbite);
     // Movement (not while you're inside: then the stick walks you round the shelter instead).
@@ -1390,12 +1400,16 @@ export class WorldScene extends Phaser.Scene {
     for (const img of this.soft) this.restyle(img);
   }
 
-  /** #53: a soaked parka drips. */
-  private drip(now: number) {
+  /** The drops on their way down. Every frame, so none is left hanging when you start work, open a menu or dry off. */
+  private dripsFall(now: number) {
     for (const d of this.drips) {
+      if (!d.img.visible) continue;
       const k = (now - d.t) / 450;
       if (k >= 1) d.img.setVisible(false); else d.img.setPosition(d.img.x, d.img.getData('y0') + lift(k * 3)).setAlpha(0.8 * (1 - k));
     }
+  }
+  /** #53: a soaked parka drips. */
+  private drip(now: number) {
     if (now < this.nextDrip) return;
     this.nextDrip = now + 500 + Math.random() * 1100;
     let d = this.drips.find((x) => !x.img.visible);
@@ -1678,7 +1692,8 @@ export class WorldScene extends Phaser.Scene {
       this.work = null;
       this.smoking = null;
       a.run();
-      if (tree && fallKey && a.target) this.fallTree(a.target.x, a.target.y, fallKey, this.player.x > tree.x);
+      // It comes down only if the work got done: a run that ended half way (a medical pull) leaves it standing.
+      if (tree && fallKey && a.target && this.treeAt(a.target.x, a.target.y) !== tree) this.fallTree(a.target.x, a.target.y, fallKey, this.player.x > tree.x);
       if (this.campLook() !== was) this.drawStructures();
       if (a.id === 'sleep') cam().fadeIn(900, 0, 0, 0);
       this.busy = false;

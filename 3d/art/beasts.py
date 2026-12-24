@@ -199,7 +199,6 @@ def claws(front, hind, r, l):
             for k in range(5): u = (k - 2) / 2; a = A([x + u * w * 0.85, y * 0.9, z - w * (0.9 - 0.2 * u * u)]); d = np.minimum(d, limb(m, a, a + A([0, -y * 0.75, -l]), r, r * 0.25))
         return d
     return f
-FL = ('F', 'H')
 def bones4(front, hind, spine, neck, head, tail, ears):
     """name, parent, joint, where it ends, and how thick it is there."""
     pel, sp, ch = (A([0, y, z]) for z, y in spine); r = [front[0][3] * 1.5] * 3
@@ -215,7 +214,6 @@ def bones4(front, hind, spine, neck, head, tail, ears):
             par = 'chest' if k == 'F' else 'pelvis'; q = [A(j[:3]) * [s, 1, 1] for j in leg]
             for i in range(4): out.append((f'{k}{n}{i}', par, q[i], q[i + 1], (leg[i][3] + leg[i + 1][3]) / 2)); par = f'{k}{n}{i}'
     return out
-def box4(b): return A(b[0], float), A(b[1], float)
 
 animal('moose', hair=0.03, cell=0.0145, bones=bones4(MOOSE_F, MOOSE_H, [(0.62, 1.45), (0.2, 1.42), (-0.3, 1.45)], [(-0.68, 1.6, 0.25), (-1.0, 1.76, 0.17)], (MH, (0, -0.27, -0.7), 0.13), [(0.98, 1.5, 0.05), (1.1, 1.32, 0.04)], ((0.075, 0.1, 0.03), (0.25, 0.24, 0.07), 0.04)), parts=[
     ('body', moose, paint_moose, ((-0.45, -0.02, -2.1), (0.45, 2.15, 1.16)), 1, 4800), ('ear', moose_ear, paint_moose, ((-0.32, 1.95, -1.4), (0.32, 2.2, -1.15)), 0.36, 260), ('antler', moose_antler, '#a58c66', ((-1.12, 1.9, -1.8), (1.12, 2.75, -0.7)), 0.8, 1300, 'head'), ('eye', eyes(MH + A([0.1, 0.034, -0.155]), 0.021), '#0d0806', ((-0.13, 1.92, -1.51), (0.13, 1.99, -1.44)), 0.25, 80, 'head'), ('hoof', hooves(MOOSE_F, MOOSE_H, 0.062), '#1b1512', ((-0.27, -0.01, -0.72), (0.27, 0.12, 0.78)), 0.5, 320)])
@@ -313,7 +311,6 @@ def jay_body(p):
     d = sweep(p, [(0.11, 0.075, 0.018, 0.016), (0.05, 0.082, 0.038, 0.037), (-0.015, 0.098, 0.043, 0.044), (-0.055, 0.122, 0.036, 0.036)]); d = smin(d, ball(p, A([0, 0.146, -0.078]), [0.0325, 0.032, 0.037]), 0.014); return d + 0.0014 * noise(p, 90)
 def paint_jay(p, n):
     c = np.tile(rgb('#7f858b'), (len(p), 1)); c = lay(c, '#b7b5b0', step(0.15, -0.5, n[:, 1])); h = p[:, 2] < -0.045; c = lay(c, '#e6e4df', h * step(0.12, 0.13, p[:, 1])); return lay(c, '#2f3236', step(-0.07, -0.05, p[:, 2]) * step(0.148, 0.158, p[:, 1]) * (p[:, 2] < -0.02))
-LO = A([0, 0.2, -0.29])
 def loon_body(p):
     d = sweep(p, [(0.38, 0.05, 0.04, 0.03), (0.26, 0.035, 0.105, 0.075), (0.05, 0.02, 0.14, 0.11), (-0.14, 0.02, 0.115, 0.1), (-0.24, 0.05, 0.075, 0.07)]); d = smin(d, sweep(p, [(-0.19, 0.06, 0.065, 0.065), (-0.265, 0.13, 0.042, 0.046), (-0.29, 0.21, 0.036, 0.038), (-0.3, 0.27, 0.036, 0.036)]), 0.04)
     return smin(d, ball(p, A([0, 0.29, -0.325]), [0.036, 0.035, 0.055]), 0.02)
@@ -411,7 +408,7 @@ def one(name):
         v, i, N, C = solid(name, k); only = q[6] if len(q) > 6 else None; w, j = bone_weights(s, q[0], v, i, only)
         out.append((q[0], v, i, N, C, w, j, comb(s, q[0], v, N, j)))
     if s.get('bird'):
-        up = np.array([0, 1.0, 0]); vs, fs, cs, at = [], [], [], 0
+        vs, fs, cs, at = [], [], [], 0
         for V, F, C in s['tail']: vs.append(V); fs.append(F + at); cs.append(C); at += len(V)
         V, F, C = (np.concatenate(q) for q in (vs, fs, cs)); one4 = lambda b: (np.tile([1.0, 0, 0, 0], (len(b), 1)), np.stack([b, b * 0, b * 0, b * 0], 1))
         flat = A([0, 1.0, 0]) if name != 'owl' else A([0, 0.37, 0.93]); w, j = one4(np.full(len(V), names.index('tail'))); out.append(('tail', V, F, np.tile(flat, (len(V), 1)), C, w, j, V * 0))

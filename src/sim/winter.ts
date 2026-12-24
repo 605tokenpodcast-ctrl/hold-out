@@ -99,7 +99,7 @@ export function fellThrough(g: Game) {
   const v = g.s.survivor;
   if (g.count('icepicks') > 0 && g.rng.chance(B.ICEPICK_SAVE)) {
     v.wetness = 100;
-    v.core = Math.max(88, v.core - B.ICE_FALL_CORE);
+    v.core = Math.min(v.core, Math.max(88, v.core - B.ICE_FALL_CORE)); // never warmer than you went in
     g.morale(B.ICE_FALL_MORALE);
     g.log('The ice gives way and you plunge into black water. You drive the ice picks in and claw yourself out onto the ice, soaked and gasping. Get to a fire, now.', 'bad');
     g.event('fell through the ice and clawed out');

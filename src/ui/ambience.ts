@@ -95,9 +95,6 @@ export function branchWind(w: Weather): number {
 /** #144: how loud a rustle or rattle plays: soft on a calm day, fuller in wind. */
 export const branchLevel = (w: Weather) => 0.45 + 0.55 * branchWind(w);
 
-/** Birds that sing and call by day (not the ravens and geese, which carry over the open). */
-export const SMALL_BIRDS: Amb[] = ['song', 'chickadee', 'woodpecker', 'squirrel', 'jay', 'grouse', 'ptarmigan'];
-
 /**
  * How often each voice is heard right now, in calls per real minute (0 = never). Late fall is busy
  * (songbirds, chickadees, a woodpecker, geese going south); the geese thin out and stop before

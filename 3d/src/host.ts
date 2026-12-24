@@ -12,11 +12,22 @@ export interface World {
   init(data: unknown): void;
   create(renderer: THREE.WebGLRenderer): void;
   resize(w: number, h: number): void;
+  /** The graphics card lost all it was given and is back: what's drawn only once has to be drawn again. */
+  restored(): void;
   frame(ms: number): void;
   destroy(): void;
 }
 
 interface Config { parent: string }
+
+/**
+ * Keeps every shader `r` has made till the run is over, called after each frame. three.js throws a shader away with the last thing painted
+ * with it, so the next moose to come by, or your next time indoors, stopped the picture while its shaders were made all over again.
+ */
+export function shaderKeeper(r: THREE.WebGLRenderer): () => void {
+  let n = 0, was: unknown = null;
+  return () => { const all = r.info.programs!; if (all !== was) { was = all; n = 0; } for (; n < all.length; n++) all[n].usedTimes++; }; // (a card that was lost comes back with a new list)
+}
 
 class Game {
   canvas: HTMLCanvasElement;
@@ -28,6 +39,7 @@ class Game {
   hold = false;
   private gl: WebGL2RenderingContext;
   private backlog: Backlog<WebGLSync>;
+  private keepShaders: () => void;
 
   constructor(cfg: Config) {
     this.canvas = document.createElement('canvas');
@@ -36,16 +48,22 @@ class Game {
     // Nothing of the page behind may show through: leaves write how much of a pixel they cover, and three.js always asks for a see-through canvas, which left dark specks on every tree.
     const context = this.canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' });
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, ...(context && { context }), antialias: true, powerPreference: 'high-performance' });
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace; this.keepShaders = shaderKeeper(this.renderer);
     const gl = this.renderer.getContext(); U.soft.value = gl.getParameter(gl.SAMPLES) >= 4 ? 1 : 0;
     this.gl = gl as WebGL2RenderingContext;
     this.backlog = new Backlog((m) => this.gl.getSyncParameter(m, this.gl.SYNC_STATUS) !== this.gl.UNSIGNALED, (m) => this.gl.deleteSync(m));
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    const shade = this.renderer.shadowMap as unknown as { render(...a: unknown[]): void }, cast = shade.render;
-    shade.render = (...a) => plainly(() => cast.apply(shade, a));
+    this.plainShadows();
+    // A phone may take the graphics card from a game left in the background. three.js sends everything again once it's back, but its shadows are made anew, and what was drawn once and kept is gone.
+    this.canvas.addEventListener('webglcontextrestored', () => { this.plainShadows(); this.world?.restored(); });
     this.fit();
     pace.changed = () => { this.fit(); this.world?.resize(window.innerWidth, window.innerHeight); };
+  }
+
+  private plainShadows() {
+    const shade = this.renderer.shadowMap as unknown as { render(...a: unknown[]): void }, cast = shade.render;
+    shade.render = (...a) => plainly(() => cast.apply(shade, a));
   }
 
   readonly scene = {
@@ -56,7 +74,8 @@ class Game {
       w.create(this.renderer);
       w.resize(window.innerWidth, window.innerHeight);
       this.last = performance.now();
-      this.renderer.setAnimationLoop((t) => { if (this.hold || pace.skip(t - this.last) || this.backlog.behind(t)) return; this.step(t); this.mark(t); });
+      // With the graphics gone the world waits: nobody should freeze or walk onto thin ice behind a black screen.
+      this.renderer.setAnimationLoop((t) => { if (this.hold || this.gl.isContextLost() || pace.skip(t - this.last) || this.backlog.behind(t)) return; this.step(t); this.mark(t); });
     },
   };
 
@@ -83,7 +102,7 @@ class Game {
     const ms = Math.max(0, t - this.last);
     this.last = t;
     if (!this.hold) pace.tick(ms);
-    this.world.frame(ms);
+    this.world.frame(ms); this.keepShaders();
   }
 
   destroy(_removeCanvas?: boolean) {
