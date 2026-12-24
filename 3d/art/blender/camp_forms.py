@@ -55,25 +55,31 @@ def col_ring(p, n):
     c = mix(c, rgb('#17130f'), np.clip(step(-0.1, 0.7, face + 0.35 * fbm(p, 11)) * step(0.6, 0.46, r) * 1.05, 0, 0.93))
     a = mix(rgb('#8b867e'), rgb('#26221f'), np.clip(step(0.16, 0.46, d + 0.12 * fbm(p, 8)), 0, 1)); a = a * (1 + 0.2 * noise(p, 55))[:, None]; a = mix(a, rgb('#0a0908'), np.clip(chip * 160, 0, 1))
     return np.where((s < 0.014)[:, None], c, a)
-CHAR = Cells((-0.1, -0.3, -0.1), (0.1, 0.3, 0.1), (0.034, 0.042, 0.034), 5, 0.42)
+CHAR = Cells((-0.1, -0.3, -0.1), (0.1, 0.3, 0.1), (0.021, 0.034, 0.021), 5, 0.3)
 def brand(p):
-    """A log burnt through, checked like an alligator's back, lying up the y axis; its cracks are painted the colour of embers."""
-    t = np.clip(p[:, 1] / 0.24, -1, 1); q = p.copy(); q[:, 0] -= 0.012 * np.sin(t * 2.4); a = np.arctan2(q[:, 2], q[:, 0]); e, _, v = CHAR(p)
-    r = 0.052 * (1 - 0.3 * step(0.45, 1, t) - 0.06 * t) * (1 + 0.09 * np.sin(a * 2 + 1) + 0.05 * np.sin(a * 5 + t * 6))
-    return np.maximum(np.hypot(q[:, 0], q[:, 2]) - r, np.abs(p[:, 1]) - 0.24 + 0.05 * v[:, 0] * step(0.1, 0.24, np.abs(p[:, 1]))) * 0.8 - 0.0085 * np.sqrt(np.clip(e, 0, 0.6)) + 0.0035
-def col_brand(p, n): e, _, v = CHAR(p); c = mix(rgb('#1a1715'), rgb('#6d6862'), np.clip(step(0.25, 0.8, e) * step(0.1, 0.8, v[:, 1] + 0.4 * noise(p, 26)), 0, 1) * 0.75); return mix(c, rgb('#8a3208'), step(0.14, 0.03, e))
-LUMP = [(A(np.cos(i * 2.4) * d, 0.028 + 0.05 * (1 - d / 0.24) * (i % 3) / 2, np.sin(i * 2.4) * d), 0.034 + 0.018 * ((i * 7) % 5) / 4, boulder(90 + i)) for i in range(30) for d in [0.235 * np.sqrt((i + 0.5) / 30)]]
-COALC = Cells((-0.3, 0, -0.3), (0.3, 0.12, 0.3), (0.026,) * 3, 6, 0.42)
+    """A log burnt through, checked across and along like an alligator's back, lying up the y axis; the fire still in its deepest cracks is painted orange."""
+    t = np.clip(p[:, 1] / 0.24, -1, 1); q = p.copy(); q[:, 0] -= 0.012 * np.sin(t * 2.4); a = np.arctan2(q[:, 2], q[:, 0]); e, _, v = CHAR(p + 0.004 * noise(p, 30)[:, None])
+    r = 0.052 * (1 - 0.3 * step(0.45, 1, t) - 0.06 * t) * (1 + 0.09 * np.sin(a * 2 + 1) + 0.05 * np.sin(a * 5 + t * 6)) - 0.004 * step(0.4, 0.9, v[:, 0])  # some blocks have fallen away
+    return np.maximum(np.hypot(q[:, 0], q[:, 2]) - r, np.abs(p[:, 1]) - 0.24 + 0.05 * v[:, 0] * step(0.1, 0.24, np.abs(p[:, 1]))) * 0.8 + 0.0062 * (np.exp(-np.clip(e, 0, 1) * 9) - 0.25) + 0.0012 * noise(p * [1, 0.25, 1], 160)
+def embers(e, p, f, bias): return step(0.1, 0.02, e) * step(0.0, 0.3, fbm(p, f, 3, 17) + bias)
+def col_brand(p, n):
+    e, _, v = CHAR(p + 0.004 * noise(p, 30)[:, None]); c = mix(rgb('#15120f'), rgb('#2c2826'), step(-0.5, 0.6, noise(p * [1, 0.2, 1], 130) + 0.6 * v[:, 2] - 0.3)); ash = step(0.1, 0.75, fbm(p, 13, 4, 6) + 0.55 * n[:, 2] + 0.3 * (v[:, 1] - 0.5))  # ash lies in films over the side that's burnt longest
+    c = mix(c, rgb('#8d877f') * (1 + 0.2 * noise(p, 150))[:, None], 0.62 * ash * step(0.03, 0.2, e)); return mix(c, rgb('#a83c08'), embers(e, p, 9, 0.16 - 0.25 * n[:, 2]))
+LUMP = [(A(np.cos(i * 2.4) * d, 0.022 + 0.045 * (1 - d / 0.27) * (i % 3) / 2, np.sin(i * 2.4) * d), 0.017 + 0.021 * ((i * 7) % 11) / 10, boulder(90 + i)) for i in range(64) for d in [0.265 * np.sqrt((i + 0.5) / 64)]]
+COALC = Cells((-0.3, 0, -0.3), (0.3, 0.12, 0.3), (0.017, 0.021, 0.017), 6, 0.36)
 def coals(p):
     out = np.full(len(p), 9.0)
     for c, s, f in LUMP: q = p - c; l = np.sqrt((q ** 2).sum(1)); near = l < s * 2; d = l - s * 1.15; d[near] = f(q[near] / s) * s; out = np.minimum(out, d)
-    return out - 0.004 * np.sqrt(np.clip(COALC(p)[0], 0, 0.5)) + 0.0015
-def col_coals(p, n): e, _, v = COALC(p); c = mix(rgb('#1b1613'), rgb('#7b746c'), 0.7 * step(0.55, 1, n[:, 1]) * step(0.2, 0.7, v[:, 0])); return mix(c, rgb('#9a3a0a'), np.clip(step(0.22, 0.04, e) + step(0.4, -0.5, n[:, 1]) * 0.8, 0, 1))
+    bed = p[:, 1] - 0.016 * step(0.3, 0.2, np.hypot(p[:, 0], p[:, 2])) - 0.004 * noise(p, 70)
+    return np.minimum(out, np.maximum(bed, np.hypot(p[:, 0], p[:, 2]) - 0.3) * 0.7) + 0.0035 * (np.exp(-np.clip(COALC(p)[0], 0, 1) * 8) - 0.3)
+def col_coals(p, n):
+    e, _, v = COALC(p); d = np.hypot(p[:, 0], p[:, 2]); low = step(0.05, 0.012, p[:, 1]); c = mix(rgb('#14110f'), rgb('#312c29'), step(-0.5, 0.6, noise(p, 120))); c = mix(c, rgb('#9a938a') * (1 + 0.2 * noise(p, 140))[:, None], np.clip(0.75 * step(0.45, 1, n[:, 1]) * step(0.0, 0.5, fbm(p, 15, 4, 3) + 0.35 * v[:, 0]) + 0.4 * low * step(0.12, 0.28, d), 0, 0.9))
+    return mix(c, rgb('#b8440a'), np.clip(embers(e, p, 11, 0.12 + 0.3 * low - 1.6 * np.maximum(d - 0.14, 0)) + 0.9 * step(0.35, -0.3, n[:, 1]) * step(0.3, 0.12, d), 0, 1))
 CLAY = rgb('#6a5a45')
 def onto(p, base):
     """Each place moved on to the wall's face, so a stone is the same stone all the way through and leaves no caves behind it."""
     d = base(p); e = 0.012; G = np.stack([base(p + e * a) - base(p - e * a) for a in np.eye(3)], 1); return p - G / np.maximum(np.linalg.norm(G, axis=1, keepdims=True), 1e-6) * d[:, None], d
-def masonry(p, base, C, deep=0.075): q, d = onto(p, base); e, c, v = C(q); return d - deep * (1 - np.exp(-np.clip(e, 0, 1) * 5.5)) * (0.75 + 0.5 * v[:, 0]) + 0.012 + 0.006 * fbm(p, 13) + 0.0018 * noise(p, 60)
+def masonry(p, base, C, deep=0.055): q, d = onto(p, base); e, c, v = C(q); return d - deep * (1 - np.exp(-np.clip(e, 0, 1) * 5.5)) * (0.75 + 0.5 * v[:, 0]) + 0.012 + 0.006 * fbm(p, 13) + 0.0018 * noise(p, 60)
 def laid(p, base, C): e, c, v = C(onto(p, base)[0]); s = rock_paint(p, GREYS[(v[:, 1] * 5).astype(int)] * (0.82 + 0.36 * v[:, 2])[:, None]); return mix(s, CLAY * (1 + 0.2 * noise(p, 40))[:, None], step(0.13, 0.05, e))
 HC = Cells((-1, -0.3, -1.1), (1, 3.2, 0.1), (0.27, 0.165, 0.27), 21, 0.27, True)
 def hearthbase(p):
@@ -180,6 +186,15 @@ def quinzhee(p):
     for c0, r, a in BLOCKS: s = turn(p - A(c0), a); d = np.minimum(d, box(s + 0.012 * noise(p, 13)[:, None], (0, 0, 0), r, 0.035))
     return d * 0.85
 def col_quinzhee(p, n): deep = step(-0.25, -1.55, p[:, 2]) * (np.sqrt((p[:, 0] / 0.44) ** 2 + ((p[:, 1] + 0.06) / 0.62) ** 2) < 1.08); return np.ones((len(p), 3)) * mix(np.ones(3), A(0.05, 0.08, 0.14), deep)
+
+# ---- photos ---------------------------------------------------------------------------------------------------------------------------
+# Real stone, laid on from three sides, each stone its own piece of the photo turned its own way: where on the photo a place is (metres), and how much of it shows.
+def scatter(p, ids, n):
+    r = np.random.default_rng(77); q = r.normal(size=(n, 4)); q /= np.linalg.norm(q, axis=1)[:, None]; w, x, y, z = q[ids % n].T; o = r.uniform(0, 5, (n, 3))[ids % n]
+    R = np.stack([np.stack([1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)], 1), np.stack([2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)], 1), np.stack([2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)], 1)], 1); return np.einsum('nij,nj->ni', R, p) + o
+def on_ring(p): s, who = ringstones(p); return scatter(p, who, 12), np.where(s < 0.014, 1.0, 0.25)
+def on_laid(base, C): return lambda p: (lambda q: (scatter(p, C.t.query(onto(p, base)[0] / C.size)[1], 4000), step(0.02, 0.12, C(q)[0]) * 0.75 + 0.25))(onto(p, base)[0])
+PHOTO = {'ring': ('rock_boulder_dry', 2.6, on_ring), 'hearth': ('rock_boulder_dry', 1.7, on_laid(hearthbase, HC)), 'chimney': ('rock_boulder_dry', 1.7, on_laid(chimneybase, CC)), 'sack': ('hessian_230', 5.0, lambda p: (p, np.ones(len(p))))}
 
 # name: solid, corners of its box, fineness, colour, triangles in the game, its place on the picture (left, top, size: sixteenths), depth of the bake, shade reaches; `under`: faces below this height are left out
 PARTS = {

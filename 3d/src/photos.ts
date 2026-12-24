@@ -5,8 +5,10 @@
 import bark from './art/bark.webp';
 import birch from './art/birch.webp';
 import bough from './art/bough.webp';
+import eaves from './art/eaves.webp';
 import fabric from './art/fabric.webp';
 import fern from './art/fern.webp';
+import flame from './art/flame.webp';
 import grass from './art/grass.webp';
 import gravel from './art/gravel.webp';
 import ice from './art/ice.webp';
@@ -21,6 +23,8 @@ import sky_puffs from './art/sky_puffs.webp';
 import sky_wisps from './art/sky_wisps.webp';
 import snow from './art/snow.webp';
 import stone from './art/stone.webp';
+import thatch from './art/thatch.webp';
+import thatch_n from './art/thatch_n.webp';
 import timber from './art/timber.webp';
 import timber_n from './art/timber_n.webp';
 import turf from './art/turf.webp';
@@ -31,7 +35,7 @@ import { loadModel } from './models';
 import { loadScans } from './scans';
 import { loadStars } from './night';
 
-const FILES = { bark, birch, bough, fabric, fern, grass, gravel, ice, leaves, litter, range, scans, sky_broken, sky_grey, sky_heaps, sky_puffs, sky_wisps, snow, stone, timber, timber_n, turf };
+const FILES = { bark, birch, bough, eaves, fabric, fern, flame, grass, gravel, ice, leaves, litter, range, scans, sky_broken, sky_grey, sky_heaps, sky_puffs, sky_wisps, snow, stone, thatch, thatch_n, timber, timber_n, turf };
 export type Photo = keyof typeof FILES;
 
 const got = new Map<Photo, HTMLImageElement>();

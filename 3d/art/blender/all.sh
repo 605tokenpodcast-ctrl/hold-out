@@ -1,6 +1,6 @@
 #!/bin/sh
 # Makes all the models from nothing, then the game's files. WORK is a scratch folder; tex/bark_Diffuse.jpg and tex/bark_nor_gl.jpg
-# (Poly Haven's pine_bark, 1k) must be in it for the .blend of the spruce. About twenty minutes, a third of them the blanket falling.
+# (Poly Haven's pine_bark, 1k) must be in it for the .blend of the spruce, and rock_boulder_dry and hessian_230 (_diff.jpg and _disp.jpg, 1k) for the camp. About twenty minutes, a third of them the blanket falling.
 set -e
 cd "$(dirname "$0")"; export WORK="${WORK:-/tmp/hold-out-models}"
 python tree.py; python tree2.py; python snowbough.py
@@ -9,7 +9,7 @@ python moose1.py; python moose2.py
 for a in bear deer wolf fox hare otter; do python beast1.py $a; python beast2.py $a; done
 python lay.py; for a in moosecut moosebare deercut deerbare; do python beast1.py $a; python beast2.py $a; done
 python feather.py; for a in owl grouse jay loon; do python beast1.py $a; python bird2.py $a; done
-python camp1.py; python camp2.py
+python thatch.py; python camp1.py; python camp2.py
 python cloth.py coat & python cloth.py trousers & wait
 for i in 0 1 2; do python man1.py $i & done; wait
 python man2.py bake

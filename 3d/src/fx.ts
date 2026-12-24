@@ -95,13 +95,19 @@ export class Puffs {
 /** Light that also covers some of what's behind it. Only adding its light turns a flame to plain white in front of snow or a bright sky. */
 const GLOWING = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const;
 const flameGeo = new THREE.PlaneGeometry(1, 1, 1, 6).translate(0, 0.5, 0);
-/** A fire's flames: cards that turn to face you, torn into tongues by noise that climbs faster than it changes. */
+/** How `flame` is laid out (../art/fire/film.py): cells across and down, and frames a second. */
+const FILM = { across: 8, down: 6, rate: 24 } as const;
+/**
+ * A fire's flames: a film of burning gas worked out from the air's own motion (../art/fire/), on cards that turn to face you. Each card
+ * starts at its own place in the film, some the other way round. The picture holds how much light comes off, and a thin flame is
+ * orange and a deep one yellow, as soot glows. Without the picture: tongues torn by noise that climbs faster than it changes.
+ */
 export class Flame {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
-  constructor(seed: number) {
+  constructor(seed: number, private film: THREE.Texture | null = null) {
     this.mesh = new THREE.Mesh(flameGeo, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, ...GLOWING,
-      uniforms: { uTime: U.time, uWind: U.wind, size: { value: new THREE.Vector2(1, 1) }, seed: { value: seed % 97 }, k: { value: 1 } },
+      uniforms: { uTime: U.time, uWind: U.wind, size: { value: new THREE.Vector2(1, 1) }, seed: { value: seed % 97 }, k: { value: 1 }, film: { value: film } },
       vertexShader: `uniform vec2 size; uniform float uWind, uTime, seed; varying vec2 q;
         void main() {
           q = vec2(uv.x * 2.0 - 1.0, uv.y);
@@ -110,7 +116,15 @@ export class Flame {
           p.x -= position.y * position.y * size.y * uWind * (0.5 + 0.2 * sin(uTime * 6.0 + seed));
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
-      fragmentShader: `varying vec2 q; uniform float uTime, seed, k;
+      fragmentShader: film ? `varying vec2 q; uniform sampler2D film; uniform float uTime, seed, k;
+        const vec2 N = vec2(${FILM.across}.0, ${FILM.down}.0);
+        float cell(float n) { vec2 c = vec2(mod(n, N.x), N.y - 1.0 - floor(n / N.x)); return texture2D(film, (c + clamp(vec2(q.x * (mod(floor(seed), 2.0) * 2.0 - 1.0) * 0.5 + 0.5, q.y), vec2(0.01), vec2(0.99))) / N).r; }
+        void main() {
+          float t = mod(uTime * ${FILM.rate}.0 + seed * 17.0, N.x * N.y), n = floor(t), e = mix(cell(n), cell(mod(n + 1.0, N.x * N.y)), t - n); e *= e * 3.2 * smoothstep(0.0, 0.05, q.y);
+          if (e < 0.004) discard;
+          vec3 c = 1.0 - exp(-e * vec3(3.4, 1.12, 0.2)); float a = 0.75 - 0.75 * exp(-e * 1.3);
+          gl_FragColor = vec4(c * k, a * k);
+        }` : `varying vec2 q; uniform float uTime, seed, k;
         float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
         void main() {
