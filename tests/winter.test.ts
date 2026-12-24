@@ -5,6 +5,7 @@ import { dayClimate, airTemp, darkness, snowCover } from '../src/sim/climate';
 import { Tile } from '../src/sim/world';
 import { verifySave } from '../src/sim/replay';
 import { nightEvents } from '../src/sim/wildlife';
+import { hash2 } from '../src/sim/rng';
 import { sightIn } from '../src/sim/sight';
 import * as W from '../src/sim/winter';
 import * as B from '../src/sim/balance';
@@ -17,6 +18,8 @@ import { KIT } from '../src/sim/data';
 const KIT10 = ['axe', 'saw', 'knife', 'pot', 'line', 'net', 'tarp', 'paracord', 'bag', 'trailmix'];
 const at = (day: number, hour: number) => START_MINUTE - 8 * 60 + (day - 1) * 1440 + hour * 60;
 const game = (seed: string, kit = KIT10) => new Game(newGame(seed, 0, kit));
+/** The `i`th go with other dice on a map there is already: making a map is most of what a go costs. */
+const roll = (i: number, g: Game) => { g.rng.state = hash2(i, 77); return g; };
 /** A lake tile and a land tile next to it. */
 function shore(g: Game) {
   for (let y = 1; y < g.world.h - 1; y++) for (let x = 1; x < g.world.w - 1; x++) {
@@ -142,7 +145,7 @@ describe('#68 ice picks', () => {
   it('through the thin ice: picks get you out most of the time; without them it is the SOS button', () => {
     let saved = 0, n = 200;
     for (let i = 0; i < n; i++) {
-      const g = game('pick-' + i); g.s.inv.icepicks = 1;
+      const g = roll(i, game('pick')); g.s.inv.icepicks = 1;
       W.fellThrough(g);
       if (!g.s.exit) { saved++; expect(g.s.survivor.wetness).toBe(100); }
     }
@@ -255,7 +258,7 @@ describe('#58 bear spray', () => {
   it('in the deep cold a can that slept out often sputters; one kept in the bag works', () => {
     let fails = 0, bagFails = 0, n = 0;
     for (let i = 0; i < 150; i++) {
-      const noBag = game('cold-' + i, ['axe', 'saw', 'knife', 'pot', 'line', 'net', 'tarp', 'paracord', 'spray', 'trailmix']);
+      const seed = 'cold-' + i % 15, noBag = roll(i, game(seed, ['axe', 'saw', 'knife', 'pot', 'line', 'net', 'tarp', 'paracord', 'spray', 'trailmix']));
       // A bitter night.
       let m = at(30, 2);
       for (let d = 30; d < 80 && airTemp(noBag.s.seed, m) >= B.SPRAY_COLD; d++) m = at(d, 2);
@@ -263,7 +266,7 @@ describe('#58 bear spray', () => {
       n++;
       noBag.s.minute = m;
       if (!W.sprayOff(noBag, true)) fails++;
-      const bag = game('cold-' + i, ['axe', 'saw', 'knife', 'pot', 'line', 'net', 'tarp', 'bag', 'spray', 'trailmix']);
+      const bag = roll(i, game(seed, ['axe', 'saw', 'knife', 'pot', 'line', 'net', 'tarp', 'bag', 'spray', 'trailmix']));
       bag.s.minute = m;
       if (!W.sprayOff(bag, true)) bagFails++;
     }
