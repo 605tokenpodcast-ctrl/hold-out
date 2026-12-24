@@ -316,17 +316,17 @@ export class Land {
         vec3 view = normalize(uEye - vWP);
         wOpen = 1.0 - ice;
         if (ice < 0.5) {
-          vec2 flow = uCreek > 0.5 ? vec2(0.06, 0.22) : vec2(0.02, 0.012);
-          // #171: each layer lies at its own slant and the big one bends the next, so they never line up into stripes.
-          const mat2 A = mat2(0.80, 0.60, -0.60, 0.80), B = mat2(0.33, 0.944, -0.944, 0.33);
-          vec3 t2 = texture2D(uRipple, A * vWP.xz * 0.043 - uTime * flow.yx * 0.6).rgb, t1 = texture2D(uRipple, vWP.xz * 0.113 + (t2.rg - 0.5) * 0.35 + uTime * flow).rgb;
-          vec2 r = t1.rg - 0.5 + (t2.rg - 0.5) * A;
+          vec2 flow = uCreek > 0.5 ? vec2(-0.06, -0.22) : vec2(0.05 + 0.05 * uSkyWind, 0.006);
+          // Three sizes of wave, each lying a little across the last, all running before the wind (it blows from the east).
+          const mat2 A = mat2(0.94, 0.342, -0.342, 0.94), B = mat2(0.87, -0.5, 0.5, 0.87);
+          vec3 t2 = texture2D(uRipple, A * vWP.xz * 0.031 + uTime * flow * 0.45).rgb, t1 = texture2D(uRipple, vWP.xz * vec2(0.127, 0.113) + uTime * flow).rgb;
+          vec2 r = (t1.rg - 0.5) * 0.9 + (t2.rg - 0.5) * A * 1.1;
           // Gusts cross the lake in dark ruffled patches, with slicks between them.
-          float gust = uCreek > 0.5 ? 0.5 : smoothstep(0.25, 0.75, texture2D(uRipple, vWP.xz * vec2(0.006, 0.011) + vec2(uTime * (0.004 + 0.02 * uSkyWind), 0.0)).b);
-          float rough = (0.10 + 0.5 * uSkyWind) * (0.35 + 1.3 * gust) / (1.0 + away * 0.05); // far off, the ripples blend into a sheen instead of stripes
+          float gust = uCreek > 0.5 ? 0.5 : smoothstep(0.25, 0.75, texture2D(uDrift, vWP.xz * vec2(0.0045, 0.008) + vec2(uTime * (0.002 + 0.01 * uSkyWind), 0.0)).r);
+          float rough = (0.05 + 0.62 * uSkyWind) * (0.3 + 1.2 * gust) / (1.0 + away * 0.035); // far off, the ripples blend into a sheen instead of stripes
           // Close by, small quick ripples ride on the big ones.
           float froth = t1.b;
-          if (uFine > 0.5) { vec3 t3 = texture2D(uRipple, B * vWP.xz * 0.47 - uTime * flow * 2.3).rgb; r += (t3.rg - 0.5) * B * 0.7 * max(0.0, 1.0 - away / 24.0); froth = froth * 0.45 + t3.b * 0.55; }
+          if (uFine > 0.5 && away < 30.0) { vec3 t3 = texture2D(uRipple, B * vWP.xz * 0.43 + uTime * flow * 2.3).rgb; r += (t3.rg - 0.5) * B * 0.9 * (1.0 - away / 30.0); froth = froth * 0.45 + t3.b * 0.55; }
           r *= rough;
           if (uRain > 0.02 && away < 26.0) r += (rings(vWP.xz * 1.7, uTime * 1.3) + (uFine > 0.5 ? rings(vWP.zx * 2.6 + 5.3, uTime * 1.7) : vec2(0.0))) * 0.32 * uRain * (1.0 - away / 26.0);
           wN = normalize(vec3(r.x, 1.0, r.y));
@@ -340,8 +340,8 @@ export class Land {
             float run = uTime * (0.5 + 0.35 * uSkyWind) + vWP.x * 0.35 + vWP.z * 0.28 + t2.b * 5.0, lap = 0.035 + 0.03 * sin(run);
             float foam = smoothstep(0.035, 0.0, abs(depth - lap)) * smoothstep(0.42, 0.68, froth) * (0.45 + 0.55 * uSkyWind);
             foam += smoothstep(0.05, 0.0, abs(depth - 0.34 + 0.13 * fract(run * 0.16))) * smoothstep(0.52, 0.72, froth) * (0.05 + uSkyWind);
-            // Whitecaps, out where a hard wind has room to raise them.
-            if (uSkyWind > 0.35) foam += smoothstep(0.66, 0.80, t1.b * 0.45 + texture2D(uRipple, vWP.zx * vec2(0.42, 1.25) + uTime * vec2(0.02, 0.09)).b * 0.55 + (gust - 0.5) * 0.1) * smoothstep(0.35, 0.8, uSkyWind) * smoothstep(0.8, 1.8, depth) * 0.4;
+            // Whitecaps, out where a hard wind has room to raise them: a few, along the crests of the big waves, trailing froth.
+            if (uSkyWind > 0.35) foam += smoothstep(0.70, 0.86, t2.b * 0.62 + t1.b * 0.38 + (gust - 0.5) * 0.12) * smoothstep(0.38, 0.62, froth) * smoothstep(0.35, 0.8, uSkyWind) * smoothstep(0.9, 2.2, depth) * 0.75;
             foam = clamp(foam, 0.0, 1.0);
             water = mix(water, vec3(0.62, 0.66, 0.67), foam * 0.6); a = max(a, foam * 0.75); wFres *= 1.0 - foam * 0.7;
             // Skim ice, thin as a pane, creeping out from the shore in the cold days before the freeze.
@@ -400,6 +400,8 @@ export class Land {
         // The far shore's trees stand in the water as a dark band.
         vec3 back = reflect(-view, wN); float up = max(back.y, 0.0) + 0.05 * (vnoise(vWP.xz * 0.21) - 0.5);
         vec3 refl = mix(uSky * vec3(0.30, 0.34, 0.31), mix(uSky, uZen, smoothstep(0.05, 0.6, up)), mix(1.0, smoothstep(0.05, 0.17, up), wOpen));
+        // Shade hardly shows on water you see into: it's lit through and through.
+        if (wOpen > 0.5) outgoingLight = reflectedLight.indirectDiffuse * 1.5 + reflectedLight.directDiffuse * 0.4;
         outgoingLight = mix(outgoingLight, refl, clamp(wFres, 0.0, 1.0) * (1.0 - uMirrorK * step(uCreek, 0.5)));
         wGlint = uSunCol * pow(max(0.0, dot(wN, h)), mix(180.0, 420.0, wOpen)) * mix(0.8 * clamp(wFres * 3.0, 0.0, 1.0), 2.2, wOpen);
         outgoingLight += wGlint;
