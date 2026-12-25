@@ -58,7 +58,7 @@ import { Drips, dripGap, type Hang } from './drips';
 import { dripOutside } from './recordings';
 import { handWork, paced } from './handwork';
 import { RideShow, craft, lookOver, freeRides, medic } from './rides';
-import { Room, RoomMats } from './room';
+import { Room, RoomMats, OUTLOOK } from './room';
 import { Tracks } from './tracks';
 import { Contact, type Patch } from './contact';
 import { Glow } from './glow';
@@ -228,10 +228,10 @@ export default class World3D implements World {
     for (const p of r.info.programs as unknown as Program[]) { p.getUniforms(); p.getAttributes(); } // of those not in the picture
   }
   /** The graphics were lost and are back: the far trees' pictures are taken again, and the shaders made as at the start of a run. */
-  restored() { this.plants['baked'] = ''; this.ready = false; this.soon.again(); this.renderer.shadowMap.needsUpdate = this.lit; }
+  restored() { this.plants['baked'] = ''; this.ready = false; this.soon.again(); this.renderer.shadowMap.needsUpdate = this.lit; this.room?.stale(); }
   /** What isn't there when a run starts, for `soon`, the likeliest first: camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
   private coming(): Coming[] {
-    const c = this.camp.mats, { wall, pack, floor, bough } = this.walls ??= new RoomMats(this.tex), room = [wall, pack, floor, bough], camp = [...Object.values(c.gear ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
+    const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain } = this.walls ??= new RoomMats(this.tex), room = [wall, pack, floor, bough, view, glint, rain], camp = [...Object.values(c.gear ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
     return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...(modelReady('medic') ? [medic] : [])];
   }
   private pxH = 900;
@@ -368,10 +368,10 @@ export default class World3D implements World {
   }
   private turn(dx: number, dy: number) {
     this.cam.lookAt = this.now;
-    if (this.room) { this.room.spin.yaw += dx; this.room.spin.pitch = clamp(this.room.spin.pitch + dy, 0.3, 1.35); return; }
+    if (this.room) { this.room.turn(dx, dy); return; }
     this.cam.yaw += dx; this.cam.pitch = clamp(this.cam.pitch + dy, -0.35, 1.25);
   }
-  private zoom(k: number) { if (this.room) this.room.spin.dist = clamp(this.room.spin.dist * k, 3, 10); else this.cam.dist = clamp(this.cam.dist * k, 2.4, 15); }
+  private zoom(k: number) { if (this.room) this.room.zoom(k); else this.cam.dist = clamp(this.cam.dist * k, 2.4, 15); }
 
   /** Which way you're pushing, over the map, and how hard. */
   private moveInput(): { mx: number; my: number; throttle: number } {
@@ -574,6 +574,7 @@ export default class World3D implements World {
     const st = this.inside;
     this.inside = null;
     this.scene.add(this.you.root); this.room?.dispose(); this.room = null;
+    this.camera.fov = this.camera.aspect < 1 ? 68 : 56; this.camera.updateProjectionMatrix(); // as resize() has it; a room you stand in takes in more
     // Out you come, with the door behind you.
     const [dx, dy] = this.camp.dirOf(st); this.yaw = facing(-dx, -dy); this.cam.yaw = Math.atan2(-dx, dy);
     // The eye would be indoors there: it stands off to the nearest side with a clear view of you in the doorway.
@@ -784,7 +785,7 @@ export default class World3D implements World {
     const free = !(s.exit || this.busy || paused);
     if (free) this.play(dt, ms); else { this.walking = false; this.stride = 0; this.speed = 0; this.gain = 0; }
     // #130: the compass needle turns with the view (busy or not), not with the HUD's slow redraw.
-    look3d.yaw = this.room ? this.room.spin.yaw : this.cam.yaw;
+    this.bearings();
     (this.ui as Ui & { compass?: () => void }).compass?.();
     this.radioCall(free);
     this.figure(real);
@@ -792,10 +793,16 @@ export default class World3D implements World {
     this.draw(real);
   }
 
+  /** The stick steers by the view. In a room you stand in that's the room's own floor, and the compass still has to know where its door faces. */
+  private bearings() {
+    look3d.yaw = this.room ? this.room.spin.yaw : this.cam.yaw; look3d.room = 0;
+    if (this.room?.walled) { const [dx, dy] = this.camp.dirOf(this.inside!); look3d.room = Math.atan2(dx, -dy); } // yaw 0 in there looks at the back wall
+  }
+
   /** You're up and about: walking, and time going by. */
   private play(dt: number, ms: number) {
     const g = this.g, s = g.s, hold = this.medicHold();
-    look3d.yaw = this.room ? this.room.spin.yaw : this.cam.yaw;
+    this.bearings();
     if (this.keys.has('arrowleft')) this.turn(-dt * 2.1, 0);
     if (this.keys.has('arrowright')) this.turn(dt * 2.1, 0);
     let { mx, my, throttle } = hold ? { mx: 0, my: 0, throttle: 0 } : this.moveInput();
@@ -971,18 +978,65 @@ export default class World3D implements World {
     const ins = this.ui.touring || s.exit ? { top: 0, bottom: 0 } : this.ui.mapInsets();
     C.setViewOffset(W, H, sway.x, (ins.bottom - ins.top) * (this.room ? 0.35 : 0.3) + sway.y, W, H);
     if (this.room) {
-      this.room.update(dt); this.room.camera(C, W / H); C.updateMatrixWorld();
+      if (this.room.outlookDue(s.minute, this.now)) this.lookOut(this.room, this.inside!);
+      this.room.update(dt); this.room.camera(C, W / H, dt); C.updateMatrixWorld(); this.you.root.visible = this.room.showsYou;
       U.eye.value.copy(C.position); U.zoom.value = 1; U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.damp.value = 0; U.mist.value = 0; // no snow, rain or mist indoors
       r.toneMappingExposure = 2; r.render(this.room.scene, C); U.cut.value = 1;
       this.halo(this.room.burning ? 0.5 + this.room.dark * 0.5 : 0, 0);
       return;
     }
-    const open = this.exposure();
     if (this.stalk) { this.stalk.camera(C, dt); this.you.root.visible = false; U.home.value = 0; } else this.lookFrom(dt); // through your own eyes on a hunt, whatever is at your nose gives way
+    this.outdoors(dt, C, this.cam.yaw, !!this.stalk);
+    // The far shore in the water, while the lake is near enough to show it.
+    const shore = this.land.relief.toLake[g.idx(g.tx, g.ty)], ice = this.land.wu.uIce.value > 1.5;
+    const real = pace.step.mirror && !this.fast() && !ice ? 1 - ease(12, 18, shore) : 0; if (real < 1 && !ice && shore < 40) this.painted.update(C.position, this.plants, this.sky, g.world, r.toneMappingExposure % 16);
+    this.mirror.draw(r, this.scene, C, real, [this.sky.falling, this.marks.group, this.contact.group, this.smoke.mesh, this.puffs.points, this.sparks.points, this.drips.points, this.shafts.mesh, this.mark, this.ring]);
+    if (!this.ready) { // everything's shaders now, not at first sight of it: with the lamps lit and without
+      this.ready = true;
+      this.makeShaders();
+      if (pace.fresh) { pace.guess(this.timeFrame()); return; } // the step may have changed: the next frame draws it
+    }
+    if (!this.stalk) this.soon.step(dt, C, this.want.copy(this.me).setY(this.me.y - 30), !this.walking && !this.intro);
+    r.render(this.scene, C); this.soon.out(); this.halo(this.sky.dark, U.glowK.value);
+  }
+  /**
+   * The country seen from a cabin's door, for the room to show at its door and window (room.ts): when you come in, and then only as the light or
+   * the weather changes, so being indoors costs next to nothing more than it did. It's drawn on the screen itself, under the room that's
+   * about to be drawn there, and copied off it: a picture of another kind has every shader got ready again for it (a stop of seconds, the first time in).
+   */
+  private lookOut(room: Room, st: Structure) {
+    const r = this.renderer, own = this.walls!, E = own.eye, [dx, dy] = this.camp.dirOf(st), l = Math.hypot(dx, dy), was = this.lookedOut, wu = this.land.wu;
+    // From the doorstep, with the cabin behind.
+    E.position.set((st.x + 0.5) * S - dx / l * 0.25, this.me.y + 1.5, (st.y + 0.5) * S - dy / l * 0.25); E.lookAt(E.position.x - dx, E.position.y, E.position.z - dy); E.updateMatrixWorld();
+    this.lookedOut = this.now; this.outdoors(was ? Math.min(2, (this.now - was) / 1000) : 0.05, E, Math.atan2(-dx, dy), true);
+    // As many dots as the screen has room for: across it, or on an upright one as two halves, the left under the right.
+    const dots = r.getDrawingBufferSize(this.dots), k = r.getPixelRatio(), shape = OUTLOOK.across / OUTLOOK.up;
+    const fit = (n: number) => Math.floor(Math.min(OUTLOOK.w / n, dots.x, dots.y / n * shape / n)), n = fit(2) * 2 > fit(1) ? 2 : 1, w = fit(n), h = Math.floor(w * n / shape);
+    if (w < 8 || h < 8) return;
+    const hide = [this.sky.falling, this.mark, this.ring].filter((o) => o.visible), mirror = wu.uMirrorK.value, whole = r.getViewport(this.whole);
+    for (const o of hide) o.visible = false;
+    wu.uMirrorK.value = 0; // the lake's mirror is laid out for the whole screen: the painted shore does here
+    U.cut.value = 0; if (this.lit) r.shadowMap.needsUpdate = true;
+    E.aspect = w * n / h; r.setScissorTest(true);
+    for (let i = 0; i < n; i++) {
+      // (A quarter of a dot over: three.js rounds these one way here and another way later.)
+      const box = [0, (h * i + 0.25) / k, (w + 0.25) / k, (h + 0.25) / k] as const;
+      E.setViewOffset(w * n, h, w * i, 0, w, h); r.setViewport(...box); r.setScissor(...box); r.render(this.scene, E);
+    }
+    E.clearViewOffset(); r.setScissorTest(false); r.setViewport(whole);
+    r.copyFramebufferToTexture(own.sight(w, h, n));
+    wu.uMirrorK.value = mirror; for (const o of hide) o.visible = true;
+    room.sky.copy(this.sky.hemi.color); room.bright = this.sky.hemi.intensity; room.weather = this.sky.air;
+  }
+  private dots = new THREE.Vector2(); private whole = new THREE.Vector4();
+  private lookedOut = 0;
+  /** A frame's worth of everything out of doors, for a picture from `C`, which looks the way `yaw` over the map. `eyes`: there's nobody in front of the camera to keep in sight. */
+  private outdoors(dt: number, C: THREE.PerspectiveCamera, yaw: number, eyes: boolean) {
+    const g = this.g, s = g.s, r = this.renderer, open = this.exposure();
     this.animals.group.visible = !this.stalk;
     this.sky.update(dt, this.me, C, open);
     const dark = this.sky.dark, wind = U.wind.value;
-    U.eye.value.copy(C.position); U.zoom.value = Math.min(1, Math.tan(C.fov * Math.PI / 360) / 0.53); if (this.stalk) U.me.value.copy(C.position).addScaledVector(C.getWorldDirection(this.want), 0.4); else U.me.value.set(this.me.x, this.me.y + 1.1, this.me.z);
+    U.eye.value.copy(C.position); U.zoom.value = Math.min(1, Math.tan(C.fov * Math.PI / 360) / 0.53); if (eyes) U.me.value.copy(C.position).addScaledVector(C.getWorldDirection(this.want), 0.4); else U.me.value.set(this.me.x, this.me.y + 1.1, this.me.z);
     const season = `${g.day}|${Math.floor(g.hour)}|${Math.round(g.season)}`;
     if (season !== this.seasonKey) {
       this.seasonKey = season; this.land.setSeason(g.season); this.setMarks();
@@ -993,7 +1047,7 @@ export default class World3D implements World {
     // What the camera takes in to each side, with room to turn before it's worked out again; and as much again round its feet as it stands high.
     const half = Math.atan(Math.tan(C.fov * Math.PI / 360) * C.aspect) + TURN + 0.05, wide = !!this.pick || this.cam.ride > 0.01 || half > 1.45, tan = wide ? 99 : Math.tan(half);
     const up = Math.max(0, C.position.y - this.me.y) / S, q = pace.step;
-    this.plants.update(this.me.x / S, this.me.z / S, this.cam.yaw, dt, { x: C.position.x / S, y: C.position.z / S, tan, pad: wide ? 99 : 1 + up * Math.min(tan, 2.5), shade: this.lit ? (q.shadows === 2 ? 15 : 11) : 0 });
+    this.plants.update(this.me.x / S, this.me.z / S, yaw, dt, { x: C.position.x / S, y: C.position.z / S, tan, pad: wide ? 99 : 1 + up * Math.min(tan, 2.5), shade: this.lit ? (q.shadows === 2 ? 15 : 11) : 0 });
     this.land.detail(C.position.x, C.position.z, Math.min(this.sky.fog.far, this.fineTo));
     this.camp.animate(dt, dark, this.puffs, this.sparks);
     this.animals.update(dt, dark, this.busy);
@@ -1012,17 +1066,6 @@ export default class World3D implements World {
     this.frames++;
     // Under a storm's sky the sun throws next to no shadow, so there it's worked out only now and then.
     if (this.lit && this.frames % (this.sky.sun.intensity < 0.3 ? 8 : pace.step.shadows === 2 ? 1 : 2) === 0) r.shadowMap.needsUpdate = true;
-    // The far shore in the water, while the lake is near enough to show it.
-    const shore = this.land.relief.toLake[g.idx(g.tx, g.ty)], ice = this.land.wu.uIce.value > 1.5;
-    const real = pace.step.mirror && !this.fast() && !ice ? 1 - ease(12, 18, shore) : 0; if (real < 1 && !ice && shore < 40) this.painted.update(C.position, this.plants, this.sky, g.world, r.toneMappingExposure % 16);
-    this.mirror.draw(r, this.scene, C, real, [this.sky.falling, this.marks.group, this.contact.group, this.smoke.mesh, this.puffs.points, this.sparks.points, this.drips.points, this.shafts.mesh, this.mark, this.ring]);
-    if (!this.ready) { // everything's shaders now, not at first sight of it: with the lamps lit and without
-      this.ready = true;
-      this.makeShaders();
-      if (pace.fresh) { pace.guess(this.timeFrame()); return; } // the step may have changed: the next frame draws it
-    }
-    if (!this.stalk) this.soon.step(dt, C, this.want.copy(this.me).setY(this.me.y - 30), !this.walking && !this.intro);
-    r.render(this.scene, C); this.soon.out(); this.halo(this.sky.dark, U.glowK.value);
   }
   /** How far your eyes have opened for the shade you're in: 1 out in the open. */
   private wide = 1;
@@ -1031,7 +1074,7 @@ export default class World3D implements World {
 
   /** Everything with a pool of shade under it: what stands, and what moves. */
   private *still(): Iterable<Patch> { yield* this.camp.footing(); yield* this.plants.footing(); }
-  private *moving(): Iterable<Patch> { if (this.you.root.visible && !this.lying) yield* this.you.footing(); yield* this.animals.footing(); yield* this.rides.footing(); }
+  private *moving(): Iterable<Patch> { if (this.you.root.visible && !this.lying && !this.room) yield* this.you.footing(); yield* this.animals.footing(); yield* this.rides.footing(); }
 
   /** How long the whole picture takes to draw, in milliseconds, waiting each time till it's really done. */
   private timeFrame(): number {

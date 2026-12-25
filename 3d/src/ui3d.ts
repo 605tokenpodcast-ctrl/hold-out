@@ -57,8 +57,8 @@ export class Ui3D extends Ui {
   private waiting = false;
 
   refresh() { super.refresh(); this.compass(); }
-  /** #146: the camera turns, so north on screen is wherever the view says it is. */
-  protected northOnScreen() { return -cam.yaw; }
+  /** #146: the camera turns, so north on screen is wherever the view says it is (in a cabin too: its door shows the country). */
+  protected northOnScreen() { return -(cam.yaw + cam.room); }
   /**
    * #146: the pocket compass card turns with the view, so its red needle and N always point to world
    * north. Called every frame by the 3D world (#130); it only writes the page when the angle moves.
