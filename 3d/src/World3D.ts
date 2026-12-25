@@ -8,7 +8,7 @@ import type { Action, Game } from '../../src/sim/game';
 import type { LogEntry, Structure } from '../../src/sim/state';
 import { Ahead, type Coming } from './ahead';
 import { Shafts, shaftsShow } from './shafts';
-import { exposed } from './tone';
+import { exposed, LAMP_DECAY } from './tone';
 import { START_MINUTE } from '../../src/sim/state';
 import { SHELTER_TYPES } from '../../src/sim/data';
 import { dampOf, exposureOf, Tile } from '../../src/sim/world';
@@ -94,7 +94,7 @@ export default class World3D implements World {
   private rides!: RideShow; private high!: RideShow;
   private room: Room | null = null; private walls: RoomMats | null = null;
   private fires: THREE.PointLight[] = [];
-  private lamp = new THREE.SpotLight(0xdfe8ff, 0, 30, 0.62, 0.7, 1.3);
+  private lamp = new THREE.SpotLight(0xdfe8ff, 0, 30, 0.62, 0.7, LAMP_DECAY);
   private expo!: Float32Array;
   private me = new THREE.Vector3();
   private yaw = 0; // your own facing (three.js turn about up)
