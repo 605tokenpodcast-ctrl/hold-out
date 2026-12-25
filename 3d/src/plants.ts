@@ -21,8 +21,8 @@ import { heap, onGround, rockMat, scan, scanMat, scanned, type Lay, type Scan } 
 import type { Textures } from './paint';
 
 type V = [number, number, number];
-/** How many handfuls of fallen leaves lie on a tile, by how far it is from a birch (0: its own tile, 1: beside it, 2: cornerwise; further, none), and how many can be drawn at once. */
-export const leafLots = (off: number, slow: boolean): number => (off > 2 ? 0 : slow ? (off > 1 ? 1 : 2) : 4 - off);
+/** How many handfuls of fallen leaves lie on a tile, by how far it is from a birch (0: its own tile, 1: beside it, 2: cornerwise; further, none), one fewer on slow devices; and how many can be drawn at once. */
+export const leafLots = (off: number, slow: boolean): number => (off > 2 ? 0 : (slow ? 3 : 4) - off);
 const LEAF_LOTS = 2000;
 type Add = (kind: number, x: number, y: number, turn: number, sx: number, sy: number, sink: number, r: number, g: number, b: number, sz?: number) => void;
 /** One drawn thing: its place in metres, size and turn. */
