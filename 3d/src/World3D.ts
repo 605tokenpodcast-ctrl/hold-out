@@ -65,6 +65,7 @@ import { Glow } from './glow';
 import { Mess, tidyUp } from './mess';
 import { steams } from './pot';
 import { cam as look3d } from './view3d';
+import { NONE, TOP, about, clearTo, clearView, openSide, standOff, wallBy } from './eye';
 import { Mirror } from './mirror';
 import { Shore } from './shore';
 import { pace, timeFrames } from './pace';
@@ -396,6 +397,8 @@ export default class World3D implements World {
       }
     }
     for (const c of this.camp.solids) if (Math.hypot(c.x - this.me.x, c.z - this.me.z) < c.r + 2) out.push(c);
+    // A shelter's walls, square at the corners: they're drawn whole now (./eye.ts), so there's no walking through them.
+    for (const c of this.camp.hulls) { const w = wallBy(c, this.me.x, this.me.z, this.me.y - c.y); if (Math.hypot(w.x - this.me.x, w.z - this.me.z) < w.r + 2) out.push(w); }
   }
   private near: { x: number; z: number; r: number }[] = [];
   private avoid(mx: number, my: number): { x: number; y: number } {
@@ -525,7 +528,7 @@ export default class World3D implements World {
     if (t.kind === 'spot' && (!g.inBounds(fx, fy) || !(g.isExplored(fx, fy) || see(fx, fy)))) return;
     const walk = tapWalk(g, false, see), from = { x: g.s.x, y: g.s.y };
     // Round the trees and the camp, not through them.
-    const dear = (x: number, y: number) => (g.tileAt(x, y) === Tile.Bog ? 0.6 : 0) + (this.treeOn(x, y) ? 1.6 : 0) + (this.camp.solids.some((c) => Math.hypot(c.x - (x + 0.5) * S, c.z - (y + 0.5) * S) < c.r + 0.7) ? 6 : 0);
+    const dear = (x: number, y: number) => (g.tileAt(x, y) === Tile.Bog ? 0.6 : 0) + (this.treeOn(x, y) ? 1.6 : 0) + (this.camp.solids.some((c) => Math.hypot(c.x - (x + 0.5) * S, c.z - (y + 0.5) * S) < c.r + 0.7) || this.camp.hulls.some((c) => { const w = wallBy(c, (x + 0.5) * S, (y + 0.5) * S, this.floor(x + 0.5, y + 0.5) - c.y); return Math.hypot(w.x - (x + 0.5) * S, w.z - (y + 0.5) * S) < w.r + 0.7; }) ? 6 : 0);
     const to = t.kind === 'spot' ? (walk(fx, fy) ? t.at : null) : standFor(walk, from, t.at);
     const path = to ? findPath(walk, g.world.w, g.world.h, from, to, undefined, dear) : null;
     if (!path) {
@@ -573,6 +576,9 @@ export default class World3D implements World {
     this.scene.add(this.you.root); this.room?.dispose(); this.room = null;
     // Out you come, with the door behind you.
     const [dx, dy] = this.camp.dirOf(st); this.yaw = facing(-dx, -dy); this.cam.yaw = Math.atan2(-dx, dy);
+    // The eye would be indoors there: it stands off to the nearest side with a clear view of you in the doorway.
+    const at = [this.g.s.x * S, this.floor(this.g.s.x, this.g.s.y) + 1.5, this.g.s.y * S] as const;
+    this.cam.yaw += openSide(about(this.camp.hulls, at, this.cam.dist), at, this.cam.yaw, this.cam.pitch, this.cam.dist); this.eye.fresh = true;
     this.ui.refresh();
   }
   toggleInside() { if (this.inside) this.leaveShelter(); else this.enterShelter(); }
@@ -817,7 +823,7 @@ export default class World3D implements World {
       this.step(dt, Math.hypot(s.x - x, s.y - y) * S / Math.max(dt, 0.001));
       // The view swings round behind you as you go, unless you've just looked about.
       const way = Math.atan2(s.x - x, -(s.y - y)), off = turnBy(this.cam.yaw, way);
-      if (Math.hypot(s.x - x, s.y - y) > 1e-4 && this.now - this.cam.lookAt > 1400 && Math.abs(off) < 2.2) this.cam.yaw += off * Math.min(1, dt * 0.75 * throttle);
+      if (Math.hypot(s.x - x, s.y - y) > 1e-4 && this.now - this.cam.lookAt > 1400 && Math.abs(off) < 2.2) { const by = off * Math.min(1, dt * 0.75 * throttle); if (this.openTo(this.cam.yaw + by)) this.cam.yaw += by; }
       this.print();
     } else { this.stride = 0; this.speed = 0; }
     this.walking = moving;
@@ -972,7 +978,7 @@ export default class World3D implements World {
       return;
     }
     const open = this.exposure();
-    if (this.stalk) { this.stalk.camera(C, dt); this.you.root.visible = false; } else this.lookFrom(dt);
+    if (this.stalk) { this.stalk.camera(C, dt); this.you.root.visible = false; U.home.value = 0; } else this.lookFrom(dt); // through your own eyes on a hunt, whatever is at your nose gives way
     this.animals.group.visible = !this.stalk;
     this.sky.update(dt, this.me, C, open);
     const dark = this.sky.dark, wind = U.wind.value;
@@ -1039,6 +1045,19 @@ export default class World3D implements World {
 
   /** The camera: behind and above you, never under the ground; or out wide to take in the ride. */
   private pivot = new THREE.Vector3(); private want = new THREE.Vector3();
+  /**
+   * What the eye is doing about your shelters: how far it's lifted, how far back it stands, which way it's swinging round, and whether
+   * it's held in; how long it has rested at that lift, and waited to draw back; and where you were a frame ago, for where you'll be soon.
+   * `fresh`: it has only just come here, and goes straight to its place.
+   */
+  private eye = { lift: 0, arm: 6, side: 0, tight: false, fresh: true, rest: 0, wait: 0, x: 0, z: 0 };
+  /** Whether the eye could go round to `yaw` without one of your shelters coming between it and you, or more of one than does now: it doesn't follow you round behind a wall. */
+  private openTo(yaw: number): boolean {
+    const c = this.cam, at = [this.pivot.x, this.pivot.y, this.pivot.z] as const, hulls = about(this.camp.hulls, at, c.dist);
+    if (!hulls.length) return true;
+    const to = standOff(hulls, at, yaw, c.pitch, c.dist);
+    return to >= c.dist || to >= standOff(hulls, at, c.yaw, c.pitch, c.dist);
+  }
   private lookFrom(dt: number) {
     const c = this.cam, C = this.camera, k = Math.min(1, dt * 10);
     c.y += (this.me.y - c.y) * k;
@@ -1049,10 +1068,47 @@ export default class World3D implements World {
       tx = mix(tx, f.x * S, e); tz = mix(tz, f.y * S, e); dist = mix(dist, want, e); pitch = mix(pitch, 0.42, e);
     } else if (this.g.s.exit) c.yaw += dt * 0.03;
     this.pivot.set(tx, ty, tz);
+    // Your own shelters are never drawn see-through: the eye lifts to see you over the roof, or comes in close behind you (./eye.ts).
+    // (Not while it's drawn back to watch you fetched out: then it's looking at more than you, and they give way as they did.)
+    const e = this.eye, at = [tx, ty, tz] as const, exit = !!this.g.s.exit, riding = c.ride > 0.01, own = this.now - c.lookAt > 1400; let hulls = riding ? NONE : about(this.camp.hulls, at, dist);
+    let best = clearView(hulls, at, c.yaw, pitch, dist), off = 0, lead = false;
+    if (best.poor) off = openSide(hulls, at, c.yaw, pitch, dist, e.side) || (e.side ? openSide(hulls, at, c.yaw, pitch, dist) : 0);
+    else if (hulls.length && own && !e.fresh && !exit) {
+      // Walking, it looks to where you'll be in half a second as well: if a corner would have come between by then, it starts round now.
+      const vx = (tx - e.x) / Math.max(dt, 0.001), vz = (tz - e.z) / Math.max(dt, 0.001), v = Math.hypot(vx, vz);
+      if (v > 0.4 && v < 8) { const soon = [tx + vx * 0.5, ty, tz + vz * 0.5] as const; if (clearView(hulls, soon, c.yaw, pitch, dist).poor) { off = openSide(hulls, soon, c.yaw, pitch, dist, e.side) || (e.side ? openSide(hulls, soon, c.yaw, pitch, dist) : 0); lead = !!off; } }
+    }
+    e.x = tx; e.z = tz;
+    // Nowhere to see you from at all (you're wedged in among them): then they give way after all, as trees do.
+    const wedged = best.poor && best.dist < 0.9 && !off; U.home.value = wedged || riding ? 0 : 1;
+    if (wedged) { hulls = NONE; best = clearView(hulls, at, c.yaw, pitch, dist); }
+    // Left alone with a wall in the way, it swings round to the nearest side that's open (at once, if it has only just come here); at a run's end it keeps its slow turn, and hurries past.
+    if (best.poor && exit) { e.side = 1; c.yaw += Math.min(1, dt * 1.7); best = clearView(hulls, at, c.yaw, pitch, dist); }
+    else if (off && (e.fresh || own)) {
+      // The quicker, the nearer it's been crowded in on you. Going round ahead of time, it gives up nothing of the view it has.
+      const turn = dt * (1.7 + 3 * Math.max(0, 1 - best.dist / Math.min(dist, 3))), by = e.fresh ? off : Math.sign(off) * Math.min(Math.abs(off), turn);
+      e.side = Math.sign(off);
+      if (!lead || standOff(hulls, at, c.yaw + by, pitch, dist) >= best.dist - 0.05) { c.yaw += by; best = clearView(hulls, at, c.yaw, pitch, dist); }
+    } else e.side = 0;
+    // It rises as soon as it must; and it sinks gently, when the way has been clear a moment (or, with a roof's edge just in the
+    // way and then just not, it would never be still).
+    const need = best.pitch - pitch;
+    if (e.fresh) e.lift = need;
+    else if (need >= e.lift) { e.lift = Math.min(need, e.lift + dt * 6); e.rest = 0; }
+    else if (need > 0 && need > e.lift - 0.02) e.rest = 0;
+    else if ((e.rest += dt) > 0.4) { e.lift += (need - e.lift) * Math.min(1, dt * 3); if (e.lift - need < 0.002) e.lift = need; }
+    pitch = Math.min(Math.max(pitch, TOP), pitch + e.lift);
     const cp = Math.cos(pitch), dir = this.want.set(-Math.sin(c.yaw) * cp, Math.sin(pitch), Math.cos(c.yaw) * cp);
+    // To see all of you it comes in quickly, and it goes out again gently: from a little way off, only when the way has been clear a
+    // moment. And wherever that leaves it, it's never without room about it or a sight of your head: it comes in at once for those.
+    const whole = standOff(hulls, at, c.yaw, pitch, dist, true);
+    if (e.fresh || (!e.tight && whole >= dist)) { e.arm = whole; e.wait = 0; }
+    else if (whole <= e.arm) { e.arm += (whole - e.arm) * Math.min(1, dt * 9); e.wait = 0; }
+    else if ((e.wait += dt) > (e.arm < 2 ? 0 : 0.3)) e.arm = Math.min(whole, e.arm + (whole - e.arm) * Math.min(1, dt * 4) + dt * 0.4);
+    e.arm = clearTo(hulls, at, [dir.x, dir.y, dir.z], e.arm); e.tight = e.arm < dist - 0.01; e.fresh = false;
     // Pull in where a rise would come between you and the camera.
-    let d = dist;
-    for (let i = 1; i <= 8; i++) { const q = dist * i / 8, x = (tx + dir.x * q) / S, y = (tz + dir.z * q) / S; if (ty + dir.y * q < Math.max(0, this.floor(x, y)) + 0.35) { d = Math.max(1.2, dist * (i - 1) / 8); break; } }
+    let d = e.arm;
+    for (let i = 1; i <= 8; i++) { const q = e.arm * i / 8, x = (tx + dir.x * q) / S, y = (tz + dir.z * q) / S; if (ty + dir.y * q < Math.max(0, this.floor(x, y)) + 0.35) { d = Math.min(e.arm, Math.max(1.2, e.arm * (i - 1) / 8)); break; } }
     C.position.copy(this.pivot).addScaledVector(dir, d);
     const low = Math.max(0, this.floor(C.position.x / S, C.position.z / S)) + 0.35;
     if (C.position.y < low) C.position.y = low;

@@ -42,6 +42,8 @@ export const U = {
   shine: { value: 1 },
   /** 1 while the cutaway is on (off for baked pictures and inside). */
   cut: { value: 1 },
+  /** 1 while your own shelters are left whole by the cutaway (./eye.ts keeps the eye out of them instead); 0 when it can't, and they give way like trees. */
+  home: { value: 1 },
   /** 1 when the screen is drawn with four samples a pixel, so things can thin out smoothly (set by the host); 0 thins them out in dots. */
   soft: { value: 0 },
 };
@@ -67,6 +69,12 @@ export const CUT = {
   wide: { path: [1.45, 2.35], eye: [2.0, 2.9] },
 } as const;
 export const cutMid = (k: keyof typeof CUT) => ({ path: (CUT[k].path[0] + CUT[k].path[1]) / 2, eye: (CUT[k].eye[0] + CUT[k].eye[1]) / 2 });
+/**
+ * What your shelters are built of. Whatever is built of these with `Build.home` set is left whole by the cutaway; the rest of what they draw
+ * (a rack, a woodpile) gives way as ever. They're the only shaders that know of it, so trees and the rest cost what they did.
+ */
+const HOME = new WeakSet<THREE.Material>();
+export function homely<M extends THREE.Material>(mat: M): M { HOME.add(mat); return mat; }
 /** How far off something looks, in metres. */
 export const apart = (at: THREE.Vector3) => U.eye.value.distanceTo(at) * U.zoom.value;
 
@@ -121,14 +129,17 @@ export interface Patch {
 export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   if (p.cut) { mat.alphaToCoverage = true; if (!mat.alphaTest) { WHOLE.add(mat); mat.addEventListener('dispose', () => WHOLE.delete(mat)); } }
   // Materials with one key share one program, so what the code is made with has to be in it: an animal's matte coat came out glossy when another's was there first.
-  mat.customProgramCacheKey = () => p.key + (p.sway ?? 0) + (p.fade ?? '') + (p.near ?? '') + (p.rim ?? '') + (p.shine ? JSON.stringify(p.shine) : '');
+  mat.customProgramCacheKey = () => p.key + (p.sway ?? 0) + (p.fade ?? '') + (p.near ?? '') + (p.rim ?? '') + (p.shine ? JSON.stringify(p.shine) : '') + (HOME.has(mat) ? 'home' : '');
   if (p.plain) {
     p = { ...p, uniforms: { ...p.uniforms, uPlain: p.plain }, vpars: ['attribute vec3 aTone; varying vec3 vTone;', p.vpars].join(' '), vmain: ['vTone = aTone;', p.vmain].join(' '), pars: ['uniform float uPlain; varying vec3 vTone;', p.pars].join(' ') };
   }
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine }, p.uniforms);
+    const home = !!p.cut && HOME.has(mat);
+    // What isn't marked reads as nought; and the first slot stays with the corners themselves (an empty first slot is slow on some cards).
+    if (home) { Object.assign(mat, { defaultAttributeValues: { aHome: [0] } }); Object.assign(sh, { index0AttributeName: 'position' }); }
+    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine }, home ? { uHome: U.home } : null, p.uniforms);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform float uSnow; uniform vec3 uMe;' + (p.near ? ' uniform vec3 uEye;' : '') + (p.vpars ?? ''))
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform float uSnow; uniform vec3 uMe;' + (p.near ? ' uniform vec3 uEye;' : '') + (home ? ' attribute float aHome; varying float vHome;' : '') + (p.vpars ?? ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${p.fade ? `#ifdef USE_INSTANCING
           transformed *= 1.0 - smoothstep(${p.fade[0].toFixed(1)}, ${p.fade[1].toFixed(1)}, distance(instanceMatrix[3].xz, uMe.xz));
@@ -152,6 +163,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
             mat3 im3 = mat3(instanceMatrix); wpp = instanceMatrix * wpp; wnn = im3 * (wnn / vec3(dot(im3[0], im3[0]), dot(im3[1], im3[1]), dot(im3[2], im3[2])));
           #endif
           ${p.vmain ?? ''}
+          ${home ? 'vHome = aHome;' : ''}
           vWP = (modelMatrix * wpp).xyz; vWN = normalize(mat3(modelMatrix) * wnn);
         }`);
     sh.fragmentShader = sh.fragmentShader
@@ -160,6 +172,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
         float dither(vec2 p) { return fract(52.9829189 * fract(dot(floor(p), vec2(0.06711056, 0.00583715)))); }
+        ${home ? 'varying float vHome; uniform float uHome;' : ''}
         ${p.pars ?? ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         ${mat.alphaTest ? '// The holes in its picture go first, before any more sums are done on them. (In winter snow can fill their edges.)\n        if (diffuseColor.a < (uSnow > 0.25 ? 0.02 : ' + (mat.alphaTest * 0.5).toFixed(3) + ')) discard;' : ''}
@@ -168,6 +181,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
           float d = distance(vWP, uEye + ab * t);
           float open = t < 0.985 ? 1.0 - smoothstep(${(p.wide ? CUT.wide : CUT.wood).path[0].toFixed(2)}, ${(p.wide ? CUT.wide : CUT.wood).path[1].toFixed(2)}, d) : 0.0;
           open = max(open, 1.0 - smoothstep(${(p.wide ? CUT.wide : CUT.wood).eye[0].toFixed(2)}, ${(p.wide ? CUT.wide : CUT.wood).eye[1].toFixed(2)}, distance(vWP, uEye)));
+          ${home ? '// Your own shelters stay whole: the eye keeps out of them.\n          if (vHome * uHome > 0.5) open = 0.0;' : ''}
           keep = 1.0 - open;
           ${p.wide ? `// A card seen nearly edge-on smears into a solid blade: it goes too.
           vec3 across = cross(dFdx(vWP), dFdy(vWP));
@@ -294,6 +308,8 @@ export class Build {
   private parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
   /** While set, everything added is moved by this too (a door on its hinges). */
   at: THREE.Matrix4 | null = null;
+  /** It's one of your shelters: the cutaway leaves it whole (see `homely`). */
+  home = false;
 
   add(stuff: Stuff, geo: THREE.BufferGeometry, color: THREE.ColorRepresentation = 0xffffff, m?: THREE.Matrix4): this {
     const g = geo.index ? geo : geo.clone();
@@ -363,6 +379,7 @@ export class Build {
     const out = new THREE.Group();
     for (const [mat, list] of this.parts) {
       const mesh = new THREE.Mesh(mergeGeometries(list)!, mat);
+      if (this.home && HOME.has(mat)) mesh.geometry.setAttribute('aHome', new THREE.BufferAttribute(new Uint8Array(mesh.geometry.attributes.position.count).fill(255), 1, true));
       mesh.castShadow = cast; mesh.receiveShadow = receive;
       out.add(mesh);
     }
