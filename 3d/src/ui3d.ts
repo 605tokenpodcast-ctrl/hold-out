@@ -1,5 +1,10 @@
 /** The shared interface with this game's name and controls on it. */
+import { START_MINUTE } from '../../src/sim/state';
 import { Ui } from '../../src/ui/ui';
+import { beastsReady, loadBeasts } from './beasts';
+import { loadHands } from './bow';
+import { loadGear } from './gear';
+import { loadModel } from './models';
 import { music } from './music';
 import { loadPhotos, photosReady } from './photos';
 import { cam } from './view3d';
@@ -13,6 +18,9 @@ const WORDS: [selector: string, from: RegExp, to: string][] = [
   ['#panel li', /sounds come from where they are\.$/, 'sounds come from where they are. Wildlife, wind and fire recordings: U.S. National Park Service. Snow steps: Joseph Sardin, BigSoundBank.com.'],
   ['.title h1', /^HOLD OUT$/, 'HOLD OUT <span class="d3">3D</span>'],
 ];
+
+/** How long a run that's been going waits for what may be lying about its camp, ms. */
+const MOMENT = 3000;
 
 export class Ui3D extends Ui {
   constructor(root: HTMLElement) {
@@ -44,15 +52,21 @@ export class Ui3D extends Ui {
   }
   save() { if (!this.practising) super.save(); }
 
-  /** A run starts once the forest's pictures are in: nearly always already, as they load behind the title screen. */
+  /**
+   * A run starts once the forest's pictures are in: nearly always already, as they load behind the title screen. The animals, what you hunt
+   * them with and the medics are sent for only now (#243): they're 3 MB, and none shows itself in a new run's first minutes. A run that's
+   * been going may open on a kill by its camp, so for that the camp's things and the animals get a moment to come first.
+   */
   start(...run: Parameters<Ui['start']>) {
-    if (photosReady()) { super.start(...run); return; }
     if (this.waiting) return;
+    const isNew = run[0].minute <= START_MINUTE, go = () => { super.start(...run); void loadBeasts().then(loadHands).then(() => loadModel('medic')); };
+    if (photosReady() && (isNew || beastsReady())) { go(); return; }
     this.waiting = true;
     const note = document.createElement('div');
     note.className = 'fetching'; note.setAttribute('role', 'status'); note.textContent = 'Getting the forest ready…';
     document.body.append(note);
-    void loadPhotos().then(() => { note.remove(); this.waiting = false; super.start(...run); });
+    const seen = isNew ? loadPhotos() : loadPhotos().then(() => Promise.race([loadGear().then(loadBeasts), new Promise<void>((r) => { setTimeout(r, MOMENT); })]));
+    void seen.then(() => { note.remove(); this.waiting = false; go(); });
   }
   private waiting = false;
 

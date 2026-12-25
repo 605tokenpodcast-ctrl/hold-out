@@ -21,6 +21,9 @@ const VIEWS = [
   { name: 'phone', viewport: { width: 360, height: 740 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true },
 ].filter((v) => !only || v.name === only);
 
+/** What only a run needs, and a new one not in its first minutes (#243). */
+const LATER = ['beasts', 'moose', 'deer', 'grouse', 'jay', 'bow', 'medic'];
+
 let failed = 0;
 const T0 = Date.now();
 const say = (ok, msg, more) => { if (!ok) failed++; console.log(`  ${((Date.now() - T0) / 1000).toFixed(0).padStart(3)}s  ${ok ? '✓' : '✗'} ${msg}${ok || more === undefined ? '' : `: ${JSON.stringify(more)}`}`); return ok; };
@@ -48,6 +51,7 @@ async function play(v) {
   // What's said when the graphics are taken away on purpose, below, is no error.
   page.on('console', (m) => { if (m.type() === 'error' || /THREE|WebGL.*(error|INVALID)/i.test(m.text()) && !/Context (Lost|Restored)|does not belong to this context/.test(m.text())) errors.push(m.text().slice(0, 300)); });
   const bins = new Set(); page.on('response', (r) => { const m = /\/(\w+)-[^/]*\.bin$/.exec(r.url()); if (m && r.ok()) bins.add(m[1]); });
+  const asked = new Set(); page.on('request', (r) => { const m = /\/([\w-]+)-[\w-]{8}\.\w+$/.exec(r.url()); if (m) asked.add(m[1]); });
   /** #162: before the first tap wakes the sound, its badge mustn't sit on Act at any size, and must still start it. */
   const badge = async () => {
     const p = await (await browser.newContext({ ...v, viewport: { width: 390, height: 844 } })).newPage();
@@ -100,7 +104,12 @@ async function play(v) {
   if (v.hasTouch) await page.touchscreen.tap(5, 5); else await page.mouse.click(5, 5); // a real one: the sound waits for it
   if (touch) await badge(); else { await slow(); await nothing(); }
   say(/3D/.test(await page.textContent('.title h1')), 'the title says 3D');
-  await press(page, '#new'); await press(page, '#kpreset'); await press(page, '#go');
+  await press(page, '#new'); await press(page, '#kpreset');
+  // A phone on a slow line pays for everything the title sends for. By now that's all in.
+  const early = [...asked].filter((n) => LATER.includes(n.replace(/_n$/, ''))), pictures = [...asked].filter((n) => n.startsWith('title-'));
+  say(asked.has('survivor') && !early.length, 'the title and the kit send for no animals, bow or medics (#243)', early);
+  say(pictures.join() === (touch ? 'title-tall' : 'title-wide'), 'and for the one title picture that suits the screen (#243)', pictures);
+  await press(page, '#go');
   await until(page, () => document.querySelector('#ok'));
   const card = await page.evaluate(() => { document.querySelector('#intro-next').click(); return document.querySelector('#panel').textContent; });
   say(touch ? /Right thumb/.test(card) : /WASD/.test(card), 'the opening cards explain the 3D controls', card);
@@ -442,12 +451,20 @@ async function play(v) {
   say(!late.ran, "leaving a run in the middle of a job cancels the job's end (#131)");
   // Kept for the next run: the shapes everyone shares and the cloth's weave.
   say(late.left?.textures <= 1 && late.left.geometries <= 4, 'a run that ends frees its pictures and shapes (#157)', late);
-  say(['figure', 'scans', 'beasts', 'sounds'].every((n) => bins.has(n)), 'the shapes and sounds come as files of their own (#156)', [...bins]);
+  say(['figure', 'scans', 'sounds', ...LATER].every((n) => bins.has(n)), 'the shapes and sounds come as files of their own (#156)', [...bins]);
 
   // The save is this game's own, and opens again.
   const keys = await page.evaluate(() => Object.keys(localStorage));
   say(keys.some((k) => k.startsWith('holdout3d.save')) && !keys.some((k) => k.startsWith('holdout.save')), 'the save has its own slot, apart from the 2D game', keys);
-  await page.goto(URL3 + '?local=1'); await press(page, '#continue');
+  await page.evaluate(() => { const ui = window.holdout, g = ui.game; g.s.carcass = { x: g.tx + 1, y: g.ty, kcal: 160000, kind: 'moose' }; ui.save(); });
+  await page.goto(URL3 + '?local=1'); await page.waitForSelector('#continue', { state: 'attached' });
+  // How it looks as the world is made, and not after a while.
+  const kill = await page.evaluate(() => new Promise((r) => {
+    const end = Date.now() + 15000, look = () => { const k = window.holdout.scene?.camp?.kills[0]; if (k || Date.now() > end) r(k?.look ?? 'no kill'); else setTimeout(look, 10); };
+    document.querySelector('#continue').click(); look();
+  }));
+  say(/true/.test(kill), 'a run you come back to opens with the kill by its camp in place (#243)', kill);
+  await page.evaluate(() => { window.holdout.game.s.carcass = null; });
   say(await until(page, () => window.holdout.scene?.camera && document.querySelector('#day')?.textContent === 'Day 1'), 'the run carries on after a reload');
   if (v.hasTouch) await page.touchscreen.tap(5, 5); else await page.mouse.click(5, 5); // wakes the sound again
 
