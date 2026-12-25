@@ -18,6 +18,7 @@ button.big:hover:not(:disabled) { background: #f09c56; }
 .online, .join, .kit-cat, .kit-foot { background: rgba(12, 17, 19, 0.72); border-radius: 14px; }
 .kit-foot { background: #10171a; }
 @media (max-aspect-ratio: 1/1) {
+  .screen.title, .screen:has(.kit-card) { background: linear-gradient(rgba(9, 13, 15, 0.78), rgba(9, 13, 15, 0.9)), url("./title-tall.jpg") center top / cover no-repeat #10151a; }
   .screen.title:has(#new) { background: linear-gradient(0deg, rgba(8, 13, 16, 0.94) 8%, rgba(8, 13, 16, 0.62) 46%, rgba(8, 13, 16, 0.05) 74%, rgba(8, 13, 16, 0.35)), url("./title-tall.jpg") center top / cover no-repeat #10151a; }
   .title-card:has(#new) { margin: auto auto 0; }
   .title-card:has(#new) h1 { font-size: min(12.4vw, 5.6rem); white-space: nowrap; }
