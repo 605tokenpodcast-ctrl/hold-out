@@ -1,12 +1,13 @@
 /** The colours of the sky and the light: a table of how air scatters light, the curve that puts it on screen, and the clouds of each day. */
 import { readFileSync } from 'node:fs';
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { sunPos } from '../../src/game/sun-shadow';
 import { sunTimes } from '../../src/sim/climate';
 import { airAt, emptyHour, plainAir, sunHeight, unpackAir, type Air } from '../src/air';
 import { cloudsFor } from '../src/clouds';
 import { openAt } from '../src/sky';
-import { shown, toned } from '../src/tone';
+import { LAMP_BACK, lampSpread, shown, toned } from '../src/tone';
 
 const real = unpackAir(new Uint8Array(readFileSync(new URL('../src/art/air.bin', import.meta.url))));
 const at = (a: Air, deg: number) => airAt(a, deg, emptyHour(a));
@@ -40,6 +41,13 @@ describe('the picture', () => {
     for (let i = 1; i < g.length; i++) expect(g[i]).toBeGreaterThan(g[i - 1]);
     expect(g[0]).toBeLessThan(0.02); expect(g[3]).toBeGreaterThan(0.3); expect(g[3]).toBeLessThan(0.55); expect(g[6]).toBeGreaterThan(0.95);
     const [r, , b] = shown([0.3, 0.3, 0.3], 1); expect(Math.abs(r - b)).toBeLessThan(0.02);
+  });
+  it("still finds the engine's spotlight, so the headlamp lights a stone a stride ahead no more than three times as much as the ground six metres on", () => {
+    expect(lampSpread).toBe(true);
+    expect(THREE.ShaderChunk.lights_pars_begin.split(`length( vec2( lightDistance, ${LAMP_BACK.toFixed(1)} ) )`).length).toBe(2);
+    // As the engine has it (decay 1.3, as the lamp in World3D), with the lamp that far aside. By the bare rule it was five times.
+    const lit = (d: number) => Math.hypot(d, LAMP_BACK) ** -1.3;
+    expect(lit(1.7) / lit(6)).toBeLessThan(3); expect(lit(1.7) / lit(6)).toBeGreaterThan(1.5); expect(lit(6) / 6 ** -1.3).toBeGreaterThan(0.9);
   });
 });
 describe('the clouds', () => {

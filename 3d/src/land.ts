@@ -166,6 +166,8 @@ const BLOW = `
     return uBlow * smoothstep(0.42, 0.72, s) * smoothstep(0.2, 0.7, f);
   }`;
 
+/** How worn the ground is at a spot by the ring trodden round your shelter (`uRing`), 0..1: a path a stride wide that wanders a little, ragged at the edges (`rag`: how far it wanders here, and how much narrower it is). */
+const RING = 'float ringAt(vec2 at, vec2 rag) { return uRing.w * smoothstep(0.42, 0.12, abs(distance(at, uRing.xy) - uRing.z + rag.x) + rag.y); }';
 export class Land {
   readonly group = new THREE.Group();
   readonly relief: Relief;
@@ -202,6 +204,8 @@ export class Land {
     /** #140: how much a moon is lighting the water tonight, 0..1 (none by day, at new moon or under cloud). */
     uMoonK: { value: 0 },
     uMarks: { value: null as THREE.Texture | null },
+    /** The ring trodden round the shelter near you, as far out as its cover reaches: its middle (x, z) and how far out it runs, in metres, and how worn it is (0: none). */
+    uRing: { value: new THREE.Vector4() },
     uCreek: { value: 0 },
     /** The picture of the far shore in the water, how much it's used, and the screen's size in pixels. */
     uMirror: { value: null as THREE.Texture | null },
@@ -210,6 +214,9 @@ export class Land {
     uShore: { value: null as THREE.Texture | null }, uAt: { value: new THREE.Vector3() },
     uRes: { value: new THREE.Vector2(1, 1) },
   };
+
+  /** The ring trodden round the shelter near you (`uRing`): World3D says where and how worn. */
+  get ring(): THREE.Vector4 { return this.wu.uRing.value; }
 
   constructor(private world: World, tex: Textures) {
     const { w, h } = world; this.patches = new Noise(world.seed ^ 0x77);
@@ -220,11 +227,11 @@ export class Land {
     this.marks.needsUpdate = true;
     this.ground = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
       key: 'ground',
-      uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uLean: { value: tex.lean }, uStone: { value: tex.stone }, uBed: { value: tex.bedrock }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uSize: { value: new THREE.Vector2(w * S, h * S) } },
+      uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uLean: { value: tex.lean }, uStone: { value: tex.stone }, uBed: { value: tex.bedrock }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uRing: this.wu.uRing, uSize: { value: new THREE.Vector2(w * S, h * S) } },
       vpars: 'attribute vec4 cover; varying vec4 vCover; uniform vec3 uEye; uniform float uCut;', vmain: `vCover = cover;
           // Snow heaped on a boulder (rocks.ts) sinks away where the camera looks through that.
           if (uCut > 0.5 && dot(cover, vec4(1.0)) > 1.5) { vec3 at = wpp.xyz, ab = uMe - uEye; float t = clamp(dot(at - uEye, ab) / dot(ab, ab), 0.0, 1.0); wpp.y -= 2.0 * max(1.0 - smoothstep(${CUT.wood.eye[0].toFixed(2)}, ${CUT.wood.eye[1].toFixed(2)}, distance(at, uEye)), t < 0.985 ? 1.0 - smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(at, uEye + ab * t)) : 0.0); transformed = wpp.xyz; }`,
-      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS}
+      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; uniform vec4 uRing; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING}
         vec4 cov(sampler2D t, vec2 p, float w) { return w > 0.01 ? texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
       color: `{
         float dist = distance(vWP, uEye), far = smoothstep(25.0, 80.0, dist);
@@ -238,6 +245,9 @@ export class Land {
         if (uSheen > 0.5 && w.w > 0.2) { float line = vWP.y - 0.36 - (g2 - 0.5) * 0.35, left = smoothstep(0.085, 0.02, abs(line)) * smoothstep(0.40, 0.55, g1 + (g2 - 0.5) * 0.4) * 0.62 * w.w; w.x += left; w.w -= left; }
         // The woods wear needles and litter, thickest under the trees, and between them a carpet of moss.
         vec4 mk = texture2D(uMarks, vWP.xz / uSize);
+        // Round your shelter, as far out as its cover reaches, you've trodden a ring: worn like the camp's own ground, and packed like a path once snow lies.
+        vec2 rag = vec2((g2 - 0.5) * 0.3, (g1 - 0.5) * 0.34); float ring = uRing.w > 0.0 ? ringAt(vWP.xz, rag) : 0.0;
+        mk.b = max(mk.b, ring * 0.85);
         float mossy = w.x > 0.01 ? smoothstep(0.44, 0.60, g2 * 0.8 + (0.5 - abs(mk.a - 0.45)) * 0.34 + (g1 - 0.5) * 0.25 - mk.b * 0.5 - 0.045) * (1.0 - steep) : 0.0, thick = mossy;
         vec2 onMoss = turned * 1.45, onTurf = turned * 1.55; vec4 a = mossy > 0.99 ? vec4(0.0) : cov(uLitter, p, w.x);
         if (mossy > 0.01) { // it stands a few centimetres up from the litter, which lies in its shade along the edge
@@ -248,16 +258,19 @@ export class Land {
         d.a = w.w > 0.01 ? clamp(0.33 + (d.g - 0.46) * 1.3, 0.05, 1.0) : 0.0; // dark between the pebbles, and light on them
         // Open rock. Its slabs, joints and ledges, and the growth between them, are from an air photo of glacier-worn granite (what's in it: art/bake.py), its crust of lichen from close to.
         if (w.z > 0.01) {
-          vec3 bd = vCover.z > 0.01 ? texture2D(uBed, turned * 0.0874).rgb : vec3(0.58); float tone = dot(bd, vec3(0.299, 0.587, 0.114));
+          // Ground too steep to hold its soil is the same rock, with the same slabs and joints: left one flat grey, it lay over a hilltop as a smooth pale band.
+          vec3 bd = texture2D(uBed, turned * 0.0874).rgb; float tone = dot(bd, vec3(0.299, 0.587, 0.114));
           vec2 sl = vec2(0.0); float grow = smoothstep(0.42, 0.34, tone + (g1 - 0.5) * 0.08) * smoothstep(0.72, 0.84, n.y);
           if (grow < 0.98) {
             // Too steep to be painted from above, it's painted from the side it faces.
-            vec2 at = n.y > 0.72 ? turned * 0.641 : (abs(n.x) > abs(n.z) ? vWP.zy : vWP.xy) * 0.333; c.rgb = uSheen > 0.5 || dist < 20.0 ? texture2D(uStone, at).rgb : vec3(0.51, 0.502, 0.478); float grit = c.g; // which from afar is all one colour, so slow devices don't look it up
-            c = vec4(c.rgb * max(tone, 0.38) * 1.42, 0.3 + 0.3 * grit);
-            // Its grain and the lichen's crust stand up from it, close by, and at your feet it shows what it's made of.
-            if (uSheen > 0.5 && dist < 12.0 && n.y > 0.72) {
+            bool up = n.y > 0.72, east = abs(n.x) > abs(n.z); vec2 by = east ? vWP.zy : vWP.xy, at = up ? turned * 0.641 : by * 0.333;
+            c.rgb = uSheen > 0.5 || dist < 20.0 ? texture2D(uStone, at).rgb : vec3(0.51, 0.502, 0.478); float grit = c.g; // which from afar is all one colour, so slow devices don't look it up
+            c = vec4(c.rgb * max(tone, up ? 0.38 : 0.46) * 1.42, 0.3 + 0.3 * grit); // nothing grows in the hollows of a steep face to hide how dark they'd be
+            // Its grain and the lichen's crust stand up from it, close by, and at your feet it shows what it's made of: on a steep face as on a flat one.
+            if (uSheen > 0.5 && dist < 12.0) {
               sl = (vec2(texture2D(uStone, at + vec2(0.0016, 0.0)).g, texture2D(uStone, at + vec2(0.0, 0.0016)).g) - grit) * 0.9 * (1.0 - smoothstep(5.0, 12.0, dist));
-              c.rgb *= crystals(vWP.xz, dist);
+              if (!up) { vec2 down = n.xz / max(length(n.xz), 0.001), along = east ? vec2(0.0, 1.0) : vec2(1.0, 0.0); sl = mat2(0.8, 0.6, -0.6, 0.8) * (along * sl.x - down * sl.y); } // across the face, and up it (turned as the rest is, to be turned back below)
+              c.rgb *= crystals(up ? vWP.xz : by, dist);
             }
           }
           if (grow > 0.02) {
@@ -318,8 +331,12 @@ export class Land {
         // Needles and bark dropped on it under the trees.
         snow = mix(snow, vec3(0.16, 0.13, 0.09), gShade * 0.55 * smoothstep(0.6, 0.85, a.a * step(0.01, vCover.x)) * (1.0 - far));
         // #172: a packed path is trodden down into it, with soft uneven edges for the light to catch.
-        float lean = (g2 - 0.5) * 0.35, trod = smoothstep(0.25, 0.62, mk.r + lean);
-        if (mk.r > 0.01 && dist < 30.0) gDrift = mix(gDrift, vec2(0.0), 0.6 * trod) - (vec2(smoothstep(0.25, 0.62, texture2D(uMarks, (vWP.xz + vec2(0.25, 0.0)) / uSize).r + lean), smoothstep(0.25, 0.62, texture2D(uMarks, (vWP.xz + vec2(0.0, 0.25)) / uSize).r + lean)) - trod) * 0.75 * (1.0 - smoothstep(7.0, 26.0, dist));
+        float lean = (g2 - 0.5) * 0.35, packed = max(mk.r, ring), trod = smoothstep(0.25, 0.62, packed + lean);
+        if (packed > 0.01 && dist < 30.0) {
+          vec2 by = vec2(texture2D(uMarks, (vWP.xz + vec2(0.25, 0.0)) / uSize).r, texture2D(uMarks, (vWP.xz + vec2(0.0, 0.25)) / uSize).r);
+          if (ring > 0.0) by = max(by, vec2(ringAt(vWP.xz + vec2(0.25, 0.0), rag), ringAt(vWP.xz + vec2(0.0, 0.25), rag)));
+          gDrift = mix(gDrift, vec2(0.0), 0.6 * trod) - (smoothstep(0.25, 0.62, by + lean) - trod) * 0.75 * (1.0 - smoothstep(7.0, 26.0, dist));
+        }
         gDrift *= cover; snow *= 1.0 - 0.17 * trod;
         if (uBlow > 0.0) snow = mix(snow * (1.0 - 0.08 * uBlow), vec3(1.04, 1.08, 1.14), blown(vWP.xz) * 0.6 * (1.0 - gShade));
         }
@@ -347,6 +364,10 @@ export class Land {
       if (gWet > 0.01 || gCover > 0.4) {
         vec3 to = uEye - vWP; float d = length(to); to /= d; vec3 halfway = normalize(to + uSunD);
         float sunny = smoothstep(0.0, 0.06, dot(reflectedLight.directDiffuse, vec3(0.33))); // none in the shade
+        // Nor in your headlamp's light, which is no sun: lit up like one, snow a stride in front of you burned out to a blank white disc.
+        #if NUM_SPOT_LIGHTS > 0
+        { IncidentLight lamp; getSpotLightInfo(spotLights[0], geometryPosition, lamp); sunny *= 1.0 - clamp(dot(lamp.color * diffuseColor.rgb, vec3(0.33)) * saturate(dot(geometryNormal, lamp.direction)) * RECIPROCAL_PI / max(dot(reflectedLight.directDiffuse, vec3(0.33)), 1e-5), 0.0, 1.0); }
+        #endif
         outgoingLight *= 1.0 + gCover * sunny * (0.45 + 0.5 * pow(max(0.0, -dot(to.xz, uSunD.xz)), 3.0)); // snow in the sun is the brightest thing there is, most of all looking toward it
         // #171: wet stones and sand shine: the sky at a slant, and the sun.
         if (gWet > 0.01) {
@@ -387,7 +408,7 @@ export class Land {
   private waterMaterial(key: string, creek: number) {
     return patch(new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x000000, transparent: true }), {
       key, uniforms: { ...this.wu, uSkyWind: U.wind, uCreek: { value: creek } },
-      pars: `uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror, uShore; uniform vec2 uRes; uniform vec3 uAt; vec3 wN; float wFres, wOpen, wBlur = 0.0; vec3 wGlint; vec2 wTilt = vec2(0.0); float wNet = 0.0; ${BLOW}
+      pars: `uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror, uShore; uniform vec2 uRes; uniform vec3 uAt; uniform vec4 uRing; vec3 wN; float wFres, wOpen, wBlur = 0.0; vec3 wGlint; vec2 wTilt = vec2(0.0); float wNet = 0.0; ${BLOW} ${RING}
         // Rings where raindrops land: one drop at a time in each cell, each somewhere new.
         vec2 rings(vec2 p, float t) { vec2 c = floor(p); float h = h21(c), k = t + h, n = floor(k); k -= n;
           vec2 d = fract(p) - 0.5 - (vec2(h21(c + n * 7.1), h21(c - n * 3.7)) - 0.5) * 0.5; float r = length(d), w = (r - k * 0.42) * 26.0;
@@ -494,6 +515,7 @@ export class Land {
               c *= 1.0 - 0.6 * smoothstep(0.34, 0.12, d);
             }
             vec4 mk = texture2D(uMarks, uv);
+            if (uRing.w > 0.0) mk.r = max(mk.r, ringAt(vWP.xz, vec2((b.a - 0.5) * 0.3, (s.a - 0.5) * 0.34))); // the ring trodden round your shelter runs out over the snow on the ice
             c = mix(c, vec3(0.13, 0.165, 0.15) * (0.85 + 0.4 * s.r), mk.g * 0.9); // #101: water lying under the snow soaks it dark and shines
             c *= 1.0 - 0.22 * mk.r;
             if (uBlow > 0.0) { float b2 = blown(vWP.xz); c = mix(c * (1.0 - 0.14 * uBlow), vec3(1.06, 1.10, 1.16), b2 * 0.85); wTilt *= 1.0 - b2; }
