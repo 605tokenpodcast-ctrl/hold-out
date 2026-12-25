@@ -1,6 +1,7 @@
 /** The eye and your own shelters: it keeps out of them, and finds a place to see you from (../src/eye.ts). */
 import { describe, expect, it } from 'vitest';
 import { BODY, NONE, TOP, about, clearTo, clearView, hullOf, openSide, standOff, wallBy, type Hull } from '../src/eye';
+import { SHELTER_TYPES } from '../../src/sim/data';
 
 type V = readonly [number, number, number];
 // A cabin with its doorstep at (0, 0) and its body running north (-z), and a lean-to nine metres east of it.
@@ -10,7 +11,9 @@ const inside = (c: Hull, q: V, e: number) => { const x = q[0] - c.x, z = q[2] - 
 
 describe('the eye and your shelters', () => {
   it('knows every shelter there is to build, and how much of each is up', () => {
-    for (const type of Object.keys(BODY)) expect(hullOf(type, 3, 0, 0, 0, 1, 0), type).toBeTruthy();
+    // Every shelter the rules know has a shape here, a footprint to walk round and nothing else does.
+    expect(Object.keys(BODY).sort()).toEqual([...SHELTER_TYPES].sort());
+    for (const type of SHELTER_TYPES) { const c = hullOf(type, 3, 0, 0, 0, 1, 0); expect(c, type).toBeTruthy(); expect(c!.foot, type).toHaveLength(4); }
     for (const type of ['leanto', 'debris', 'aframe']) { expect(hullOf(type, 0, 0, 0, 0, 1, 0), `${type}: only poles yet`).toBeNull(); expect(hullOf(type, 1, 0, 0, 0, 1, 0), `${type}: part covered`).toBeTruthy(); }
     expect(hullOf('rack', 3, 0, 0, 0, 1, 0)).toBeNull();
     // A cabin's walls go up a few logs at a time, and a snow heap grows.
