@@ -74,6 +74,7 @@ describe('the camp', () => {
       camp.refresh(); camp.animate(1 / 60, 1, puffs, puffs);
       expect(g.fireInside(home), 'the rules have it under the roof').toBe(fire); expect(inHearth(g, fire), `${type} ${dx},${dy}`).toBe(hearth);
       expect(camp.fires.length, 'drawn out of doors').toBe(hearth ? 0 : 1); expect(camp.targets.some((t) => t.id === 2)).toBe(!hearth);
+      expect(camp.fireAt(2), 'somewhere to turn to as you feed it, out of doors').toEqual(hearth ? null : { x: camp.fires[0].at.x / S, y: camp.fires[0].at.z / S });
       // One column of smoke: from the chimney or the smoke hole, or from the flames.
       expect(camp.plumes.map((p) => p.id)).toEqual(hearth ? [-1] : [2]); if (!hearth) expect(camp.plumes[0].at.distanceTo(camp.fires[0].at)).toBeLessThan(1);
       expect(camp.glows().length).toBe(1);
@@ -142,6 +143,10 @@ describe('the camp', () => {
     const at = camp.fires[1].at.clone(); expect(at.x).toBeCloseTo(to.x * S, 5); expect(at.z).toBeCloseTo(to.y * S, 5); expect(at.distanceTo(me()), 'not under your boots').toBeGreaterThan(0.7);
     expect(Math.max(Math.abs(at.x - (x + 0.5) * S), Math.abs(at.z - (y + 0.5) * S)), 'on its own tile, or just over the edge').toBeLessThanOrEqual(0.9);
     expect(camp.solids.some((c) => c.x === at.x && c.z === at.z)).toBe(true); expect(camp.targets.some((t) => t.id === 2 && t.x === at.x && t.z === at.z && Math.floor(t.at.x) === x)).toBe(true);
+    // Feeding it, you turn to where it burns, not to the middle of its tile.
+    expect(camp.fireAt(2)).toEqual({ x: at.x / S, y: at.z / S }); expect(camp.fireAt(1)).toEqual({ x: x + 5.5, y: y + 0.5 }); expect(camp.fireAt(9)).toBeNull(); expect(camp.fireAt(undefined)).toBeNull();
+    // One whose tinder didn't catch is turned to as well, as you try it again.
+    g.s.structures.push({ ...fire(4, x + 9, y), built: false, fuel: 0 }); expect(camp.fireAt(4), 'not seen yet').toBeNull(); camp.refresh(); expect(camp.fires.some((f) => f.st.id === 4)).toBe(false); expect(camp.fireAt(4)).toEqual({ x: x + 9.5, y: y + 0.5 }); g.s.structures.pop(); camp.refresh();
     // One that's simply there (laid while the world wasn't looking) is clear of you too; and it stays put when you walk off.
     g.s.structures.push(fire(3, x, y + 1)); g.s.y += 1; camp.refresh(); const third = camp.fires[2].at.clone(); expect(third.distanceTo(me())).toBeGreaterThan(0.7);
     g.s.x += 3; camp.refresh(true); expect(camp.fires[2].at).toEqual(third); expect(camp.fires[1].at).toEqual(at);

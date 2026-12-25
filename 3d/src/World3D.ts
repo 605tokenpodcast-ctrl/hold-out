@@ -584,7 +584,7 @@ export default class World3D implements World {
     const g = this.g, real = a.id === 'sleep' ? 2600 : clamp(a.minutes * 22, 500, 3200);
     this.ui.showProgress(a.label, a.minutes, real);
     if (a.id === 'sleep') { this.cam.fadeTo = 0; this.lying = true; }
-    const { work: w, tool } = handWork(a.id, a.tool, (k) => g.has(k)), at = a.target ? this.workSpot(a) : a.id === 'build-campfire' ? this.camp.layFire(this.yaw) : null, tree = w?.fall && a.target ? (g.objIndex.get(g.idx(a.target.x, a.target.y)) ?? []).find((o) => isTree(o.type) && g.amountOf(o) > 0) : undefined;
+    const { work: w, tool } = handWork(a.id, a.tool, (k) => g.has(k)), at = a.target ? this.workSpot(a) : a.id === 'build-campfire' ? this.camp.layFire(this.yaw) : this.camp.fireAt(a.st), tree = w?.fall && a.target ? (g.objIndex.get(g.idx(a.target.x, a.target.y)) ?? []).find((o) => isTree(o.type) && g.amountOf(o) > 0) : undefined;
     if (a.id === 'smoke') { const n = (k: string) => g.count(k); this.camp.smoking = { fish: n('fish_raw') + n('fish_cooked'), meat: n('meat_raw') + n('meat_cooked') }; this.camp.refresh(); }
     if (steams(a.id)) { if (this.room) this.room.steaming = true; else this.camp.steaming = true; }
     this.work = w ? { w: paced(w, tool, real), t0: performance.now(), last: -1, edge: g.s.gear.edge, tool, at } : null;

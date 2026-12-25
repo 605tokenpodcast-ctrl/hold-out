@@ -232,6 +232,11 @@ export class Camp {
     const at = this.lay(t.x, t.y, yaw); this.laying = { x: t.x, y: t.y, at };
     return { x: t.x + 0.5 + at[0] / S, y: t.y + 0.5 + at[1] / S };
   }
+  /** Where a fire of yours lies out of doors (in tiles), lit or not yet, to turn to as you tend it; null for one in a hearth, or none. */
+  fireAt(id: number | undefined): { x: number; y: number } | null {
+    const st = id === undefined ? undefined : this.g.s.structures.find((o) => o.id === id && o.type === 'campfire'), at = st && !inHearth(this.g, st) ? this.lays.get(st.id) : undefined;
+    return st && at ? { x: ((st.x + 0.5) * S + at[0]) / S, y: ((st.y + 0.5) * S + at[1]) / S } : null;
+  }
   private lay(x: number, y: number, yaw: number): [number, number] {
     const g = this.g, cx = (x + 0.5) * S, cz = (y + 0.5) * S, OK = [Tile.Meadow, Tile.Forest, Tile.Sand, Tile.Bog, Tile.Rock];
     const free = (dx: number, dy: number) => g.inBounds(x + dx, y + dy) && OK.includes(g.tileAt(x + dx, y + dy)) && !g.objIndex.get(g.idx(x + dx, y + dy))?.some((o) => g.amountOf(o) > 0) && !g.s.structures.some((st) => st.x === x + dx && st.y === y + dy);
