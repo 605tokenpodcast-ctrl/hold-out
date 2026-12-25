@@ -672,7 +672,7 @@ export class Plants {
     this.smallKey = key;
     if (look !== this.blockKey) { this.blockKey = look; this.blocks.clear(); }
     if (this.blocks.size > 400) this.blocks.clear();
-    const R = 15, out = this.small, low = this.smallLow;
+    const R = 15, out = this.small, low = this.smallLow, leaves = this.more > 0 && DETAIL.least > 1 ? this.more + 4 : -1; // slow devices leave out the fallen leaves too far off to tell one from the next
     for (const m of [...out, ...low]) if (m) m.count = 0;
     for (let by = Math.floor((py - R) / 4); by <= (py + R) / 4; by++) for (let bx = Math.floor((px - R) / 4); bx <= (px + R) / 4; bx++) {
       const d = Math.hypot(bx * 4 + 2 - px, by * 4 + 2 - py);
@@ -681,7 +681,7 @@ export class Plants {
       if (!b) this.blocks.set(k, b = this.block(bx * 4, by * 4));
       b.forEach((a, i) => {
         const m = d > this.fine && low[i] || out[i], n = Math.min(a.length / 19, m.instanceMatrix.count - m.count);
-        if (n <= 0) return;
+        if (n <= 0 || (i === leaves && m !== out[i])) return;
         const e = m.instanceMatrix.array as Float32Array, c = m.instanceColor!.array as Float32Array, all = a.length / 19;
         e.set(a.subarray(0, n * 16), m.count * 16); c.set(a.subarray(all * 16, all * 16 + n * 3), m.count * 3); m.count += n;
       });
@@ -834,14 +834,19 @@ const CARVED = `{ float deep = 0.022 * (1.0 - smoothstep(5.0, 13.0, length(vView
  * camera came out in blocks.)
  */
 const LYING = `{ gHigh = diffuseColor.a;
-  float up = normalize(vWN).y, slow = vnoise(vWP.xz * 3.1), n = slow * 0.65 + vnoise(vWP.xz * 13.0) * 0.35, m = smoothstep(0.50, 0.66, up * 0.34 + n * 0.62 - 0.06);
+  // A log has few sides, and across the last of them its smoothed normal turns on past the edge you see, down the far side: bark showed there, a dotted
+  // line along the far edge of the snow. What lies on it goes by the side that's there to see.
+  vec3 wn = normalize(vWN), eye = normalize(uEye - vWP); wn = normalize(wn - eye * min(0.0, dot(wn, eye)));
+  float up = wn.y, slow = vnoise(vWP.xz * 3.1), n = slow * 0.65 + vnoise(vWP.xz * 13.0) * 0.35, m = smoothstep(0.50, 0.66, up * 0.34 + n * 0.62 - 0.06);
   if (m > 0.01) { vec4 c = texture2D(uMoss, vWP.xz * 1.2 + vWP.y * 0.5); m *= smoothstep(0.2, 0.5, c.a + m * 0.35); diffuseColor.rgb = mix(diffuseColor.rgb, c.rgb * c.rgb * vec3(0.50, 0.485, 0.26), m); gHigh = mix(gHigh, c.a + 0.4, m); }
   if (uSnow > 0.25 || uRime > 0.0) {
     // Its edge is never a harder line than the screen can draw: on one drawn coarsely, as most phones' are, a hard line comes out in steps.
     float deep = smoothstep(0.25, 0.6, uSnow), lie = smoothstep(0.26, 0.66, up + (slow - 0.5) * 0.36) * deep, soft = clamp(fwidth(lie) * 1.5, 0.13, 0.45), cap = smoothstep(0.5 - soft, 0.5 + soft, lie);
+    // The first snow is a dusting the bark shows through; it's a cap, with shade under its edge, once there's enough of it.
+    float set = smoothstep(0.4, 0.62, deep);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * 0.3);
-    diffuseColor.rgb *= 1.0 - 0.38 * smoothstep(0.04, 0.42, lie) * (1.0 - cap);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.885, 0.96), cap);
+    diffuseColor.rgb *= 1.0 - 0.38 * smoothstep(0.04, 0.42, lie) * (1.0 - cap) * set;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.885, 0.96), max(cap, lie * (1.0 - set)));
     // Smooth where the bark was rough, but for the soft lumps snow lies in (close by, on devices with time for it).
     gHigh = mix(gHigh, uSheen > 0.5 && length(vViewPosition) < 13.0 ? 0.5 + 0.9 * (vnoise(vWP.xz * 6.0 + 11.0) - 0.5) : 0.5, cap); gRim = cap * smoothstep(1.0, 0.5, lie) * deep;
   }
