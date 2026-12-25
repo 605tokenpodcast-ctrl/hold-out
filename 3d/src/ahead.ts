@@ -2,13 +2,16 @@
  * Shaders made before they're needed. What isn't there yet when a run starts (a campfire, a roof, the inside of a cabin) used to stop the
  * picture when it first showed, while the graphics card made its shaders and took in its pictures: for a second and more at a cabin's door.
  * So a speck of everything camp is made of is asked for early on, one thing at a time, and the card gets it ready while the game goes on.
- * A little later the speck is drawn once, deep under the ground, because a driver finishes a shader only at its first use.
+ * Once it's ready the speck is drawn, deep under the ground, because a driver finishes a shader only at its first use.
+ * Only where the browser says it makes shaders on the side: nearly all on Windows, Macs and iPhones. Most on Android don't, nor Firefox, nor
+ * a computer without a graphics card; there, asking early would stop the picture just the same, for things that may never come.
  */
 import * as THREE from 'three';
 import { Build } from './kit';
 
 /** Seconds from one thing to the next: far enough apart that a slow device keeps its pace (pace.ts) while they're made. */
 export const EVERY = 1;
+const ASIDE = 'KHR_parallel_shader_compile';
 /** Something to draw once. */
 interface Speck { root: THREE.Object3D; dispose(): void }
 /** A material to make a speck of, or how to make something whose shape matters to its shaders. */
@@ -25,7 +28,7 @@ export class Ahead {
   constructor(private r: THREE.WebGLRenderer, private scene: THREE.Scene, private lamps: THREE.Light[], private all: () => Iterable<Coming>) { }
 
   /** Just before a picture of the world is drawn, `dt` seconds after the last. `under`: a place that the ground hides. `still`: nothing moves that would show a late picture. */
-  step(dt: number, eye: THREE.Camera, under: THREE.Vector3, still: boolean) { this.eye = eye; this.under = under; this.still = still; this.work.next(dt); }
+  step(dt: number, eye: THREE.Camera, under: THREE.Vector3, still: boolean) { this.eye = eye; this.under = under; this.still = still; if (this.r.extensions.has(ASIDE)) this.work.next(dt); }
   /** Just after it: the speck was there for that picture alone, not for the lake's (mirror.ts). */
   out() { this.speck?.root.removeFromParent(); }
 
@@ -36,7 +39,7 @@ export class Ahead {
       for (let m = this.next(); m; m = this.next()) {
         const { root } = this.speck = typeof m === 'function' ? m() : speckOf(m);
         for (const part of partsOf(root)) {
-          this.ask(part); yield* this.rest();
+          this.ask(part); do yield* this.rest(); while (!this.ready());
           part.layers.enable(0); this.put(root); yield;
           if (!this.lamps[0].visible) { this.light(true); this.put(root); yield; } // lamps that are out add nothing to the picture
           part.layers.disableAll();
@@ -49,6 +52,7 @@ export class Ahead {
   private next(): Coming | null { for (const m of this.all()) if (!this.done.has(m)) { this.done.add(m); return m; } return null; }
   private light(on: boolean) { for (const l of this.lamps) l.visible = on; }
   private ask(part: THREE.Object3D) { const lit = this.lamps[0].visible; for (const on of [!lit, lit]) { this.light(on); this.r.compile(part, this.eye, this.scene); } }
+  private ready() { return (this.r.info.programs as unknown as { isReady(): boolean }[]).every((p) => p.isReady()); }
   private put(root: THREE.Object3D) { root.position.copy(this.under); this.scene.add(root); }
   /** The graphics card was taken away and is back, without the shaders it had. */
   again() { this.done.clear(); }
