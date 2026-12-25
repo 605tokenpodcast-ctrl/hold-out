@@ -397,6 +397,23 @@ async function play(v) {
   await page.waitForTimeout(500);
   await page.screenshot({ path: `${OUT}${v.name}-cabin.png` });
   say(await page.evaluate(() => !!window.holdout.scene.inside && !!window.holdout.scene.room), 'you can go into a cabin');
+  // A cabin is a room you stand in: the camera is in there with you, the country outside has been looked at for its door, and the compass still knows north.
+  const room = await page.evaluate(() => {
+    const ui = window.holdout, sc = ui.scene, host = ui.phaser, r = sc.room, u = sc.walls.view.uniforms, [dx, dy] = sc.camp.dirOf(sc.inside), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    const c = document.querySelector('#compass'), shown = () => !!c && !c.classList.contains('hidden'), key = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c' })), was = shown();
+    const turn = () => Number(/rotate\(([-\d.e]+)rad\)/.exec(document.querySelector('#dial')?.style.transform ?? '')?.[1]);
+    host.hold = true;
+    try {
+      if (!was) key();
+      r.spin.yaw = 2.5; host.step(performance.now());
+      const p = sc.camera.position, north = turn();
+      if (!was) key();
+      return { walled: r.walled, cam: [p.x, p.y, p.z].map((n) => +n.toFixed(2)), picture: [u.seen.value.image.width, u.seen.value.image.height], light: +r.bright.toFixed(2), north: +wrap(north + 2.5 + Math.atan2(dx, -dy)).toFixed(3) };
+    } finally { host.hold = false; }
+  });
+  say(room.walled && Math.abs(room.cam[0]) < 2.2 && Math.abs(room.cam[2]) < 2 && room.cam[1] > 0.8 && room.cam[1] < 2, 'the camera is in the room with you, at head height', room);
+  say(room.picture[0] >= 64 && room.light >= 0, 'the country outside has been looked at for its door and window', room);
+  say(Math.abs(room.north) < 0.05, 'and the compass still points north in there', room);
   await page.evaluate(() => window.holdout.scene.toggleInside());
   say(await until(page, () => !window.holdout.scene.inside), 'and come out again');
   // Every shader is a stop of a frame or more: what has been drawn once in a run doesn't have its own made again. (They're numbered as they're made.)
