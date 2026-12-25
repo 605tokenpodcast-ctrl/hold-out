@@ -79,6 +79,9 @@ export const lookOver = (t: number) => ease(MEET_AT, MEET_AT + 0.9, t) * (1 - ea
 /** Tiles between you and a medic looking you over. */
 const CLOSE = 0.38;
 
+/** A medic standing there in full kit (it goes on at the first move). */
+export function medic(): Person { const p = new Person('medic'); p.update(0, 0, { stride: null, speed: 0 }); return p; }
+
 /** One craft and its two medics on stage at a time. */
 export class RideShow {
   readonly group = new THREE.Group();
