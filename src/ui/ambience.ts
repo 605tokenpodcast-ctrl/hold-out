@@ -80,6 +80,8 @@ export interface AmbIn {
   robbers?: number;
   /** #144: birches standing within a few tiles of you (Sound counts them). */
   birches?: number;
+  /** Deep winter (owner, Dec 25; game/winter-look.ts): the hard still air of a cold spell and its eve, and the thaw, 0..1 each. */
+  hard?: number; melt?: number;
 }
 
 /** #144: the birches' leaves as both games draw them: full to day 4, thin to day 9 (fewer each day), bare from day 10. */
@@ -134,13 +136,15 @@ export function ambienceMix(i: AmbIn): Partial<Record<Amb, number>> {
   // #48: the long nights of deep winter are emptier: fewer sounds, more silence, now and then a
   // tree cracking in the cold.
   const deep = Math.min(1, (i.longNight ?? 0) / 5) * Math.min(1, i.dark);
-  r.pop = ((cold > 0 ? 0.4 + 2.2 * cold : 0) + 0.5 * deep) * (forest ? 1 : ice ? 0.15 : 0.5);
+  r.pop = (Math.max(cold > 0 ? 0.4 + 2.2 * cold : 0, 1.8 * (i.hard ?? 0)) + 0.5 * deep) * (forest ? 1 : ice ? 0.15 : 0.5);
   // The shore: lapping water and gulls while it's open, a plop now and then early on.
   r.lap = shore && !i.frozen ? (i.weather === 'wind' ? 5 : 3.2) : 0;
   r.gull = shore && !i.frozen && day <= 15 ? 0.5 * daylight * weather : 0;
   r.plop = (shore || bog) && !i.frozen && day <= 8 ? 0.45 : 0;
   // The bog drips until it freezes.
   r.drip = bog && i.air > 30 && day <= 20 ? 2 : 0;
+  // In deep winter's thaw every bough lets go of its water, by day and by night.
+  r.drip = Math.max(r.drip, 9 * (i.melt ?? 0) * trees);
   // #144: birches near you rustle while they still have leaves, then their bare twigs rattle: rare
   // in calm air, steady in wind. Only where birches really stand, and not out on the ice.
   const stand = ice ? 0 : Math.min(1, (i.birches ?? 0) / 4), breeze = branchWind(i.weather), leaves = birchLeaves(day);

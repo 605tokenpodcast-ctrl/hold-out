@@ -13,6 +13,7 @@ import { AMB_VOICE, CALL_VOICE, type Kit } from './voices';
 import { robbers, campSmell } from '../game/camp-birds';
 import { longNightHours } from '../sim/nights';
 import { dripping, thawing, roomHeat, warmth } from '../game/room-look';
+import { hardSky, meltNow } from '../game/winter-look';
 
 type At = { x: number; y: number };
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -286,7 +287,8 @@ export class Sound {
       // #76: the loon calls from out on the water, the wolves from somewhere off in the night.
       const lake = dark > 0.3 && g.season <= 20 ? this.lakeToward(g, 24, 6) : null;
       if (lake && Math.random() < 0.5) this.loon(lake);
-      else if (dark > 0.6 && g.day >= 15 && Math.random() < 0.12) this.wolves(0.5, this.wolfSide(g));
+      // Deep winter: the crust carries the wolves anywhere too, and you hear them oftener.
+      else if (dark > 0.6 && g.day >= 15 && Math.random() < (g.crust() ? 0.3 : 0.12)) this.wolves(0.5, this.wolfSide(g));
       // #84: owls call from the woods as the light goes and on into the night.
       else if (dark > 0.35 && w !== 'blizzard' && w !== 'rain' && Math.random() < (dark < 0.75 ? 0.55 : 0.3)) this.call('owl', this.around(9, 22), 0.55);
     }
@@ -499,6 +501,7 @@ export class Sound {
       day: g.season, hour: g.hour, dark: darkness(g.day, g.hour), place: placeFrom(tiles, frozen), weather: g.climate.weather,
       air: g.air, frozen, hushed: g.s.minute < (g.s.noiseUntil ?? 0), golden: goldenWindow(g.day, g.hour),
       carrion: kill ? 1 : 0, robbers: camp ? rb.jays : 0, longNight: longNightHours(g.day), birches: birch.length,
+      hard: hardSky(g.s.seed, g.day, g.hour, g.sky), melt: meltNow(g.s.seed, g.day, g.hour, g.sky),
     });
     this.nextAmb = now + ambWait(mix, Math.random()) * 1000 * this.cond.ambWait; // #84: low spirits, a thinner world
     const v = pickAmb(mix, Math.random());

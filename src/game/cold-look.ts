@@ -29,9 +29,12 @@ export function breathLook(air: number): { alpha: number; size: number; life: nu
  * there at dawn, then the sun takes it off by midday. Deeper cold, thicker frost.
  */
 export function rimeAt(seed: number, day: number, hour: number, wild: Sky = false): number {
-  const c = dayClimate(seed, day, wild);
+  const c = dayClimate(seed, day, wild), thick = (low: number) => clamp(-low / 15, 0.35, 1);
+  // Deep winter's cold spells (owner, Dec 25): that sun has no warmth in it, so the frost stays till the cold breaks.
+  if (c.mark === 'cold') return thick(c.low) * (dayClimate(seed, day - 1, wild).mark === 'cold' ? 1 : clamp(hour / 6, 0, 1));
+  if (c.mark === 'breaks') return thick(dayClimate(seed, day - 1, wild).low) * clamp(1 - hour / RIME_GONE, 0, 1);
   if (c.weather !== 'clear' || c.low >= 0 || hour >= RIME_GONE) return 0;
-  const strength = clamp(-c.low / 15, 0.35, 1);
+  const strength = thick(c.low);
   const full = sunTimes(day).rise + 1;
   return hour <= full ? strength : (strength * (RIME_GONE - hour)) / (RIME_GONE - full);
 }

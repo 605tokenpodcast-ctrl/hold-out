@@ -836,12 +836,16 @@ function lodge(c: Ctx, snow: boolean) {
 
 /**
  * #13: a quinzhee: a smooth dome of packed snow with a low dark doorway, and (once poked) the air hole
- * near the top. `heap` 0..1 is how much of the mound is up while it's built (no door until it's hollowed).
+ * near the top, and what the thaw makes of its roof (`sag`). `heap` 0..1 is how much of the mound is up while it's built (no door until it's hollowed).
  */
-function quinzhee(c: Ctx, vent: boolean, heap = 1, door = 1) {
-  const h = 4 + 15.5 * heap, base = 20.5, half = 7 + 7 * heap;
+function quinzhee(c: Ctx, vent: boolean, heap = 1, door = 1, sag = false) {
+  const h = (4 + 15.5 * heap) * (sag ? 0.82 : 1), base = 20.5, half = 7 + 7 * heap;
   shadow(c, 15, base, half + 0.5, 3, 0.26);
-  c.beginPath(); c.moveTo(15 - half, base); c.bezierCurveTo(15 - half, base - h * 1.25, 15 + half, base - h * 1.25, 15 + half, base); c.closePath();
+  c.beginPath(); c.moveTo(15 - half, base);
+  // The thaw has let the roof down: a dip in the crown, and it sits lower.
+  if (sag) { c.bezierCurveTo(15 - half, base - h * 1.05, 15 - half * 0.45, base - h * 1.12, 15 - 1, base - h * 0.8); c.bezierCurveTo(15 + half * 0.4, base - h * 1.1, 15 + half, base - h * 1.1, 15 + half, base); }
+  else c.bezierCurveTo(15 - half, base - h * 1.25, 15 + half, base - h * 1.25, 15 + half, base);
+  c.closePath();
   c.fillStyle = sideLit(c, 15 - half, 15 + half, '#f8fbfe', '#aebfd2', '#dfe8f1'); c.fill();
   // Shovel marks and settled snow round the bottom.
   const r = rnd(13);
@@ -853,6 +857,10 @@ function quinzhee(c: Ctx, vent: boolean, heap = 1, door = 1) {
     ellipse(c, 15, base + 0.2, dw + 1.4, 1.1, 'rgba(120,140,165,0.55)');
     c.beginPath(); c.moveTo(15 - dw, base); c.quadraticCurveTo(15, base - dh * 2, 15 + dw, base); c.closePath(); c.fillStyle = door >= 1 ? '#1a2633' : '#3a4b5e'; c.fill();
     line(c, [[15 - dw, base], [15 - dw * 0.4, base - dh * 0.9], [15 + dw * 0.4, base - dh * 0.9], [15 + dw, base]], 'rgba(255,255,255,0.35)', 0.35);
+  }
+  if (sag) { // wet, grey and icicled where it has run
+    ellipse(c, 14.5, base - h * 0.62, half * 0.5, h * 0.12, 'rgba(120,140,162,0.4)');
+    for (const [x, l] of [[11.4, 1.6], [13, 2.4], [16.8, 2], [18.4, 1.3]]) line(c, [[x, base - 5.6], [x, base - 5.6 + l]], 'rgba(214,232,246,0.9)', 0.45);
   }
   if (vent) { ellipse(c, 17.5, base - h * 0.88, 0.9, 0.55, '#33424f'); line(c, [[17.3, base - h * 0.88 - 0.5], [17.9, base - h * 0.88 - 1.6]], 'rgba(230,236,244,0.6)', 0.3); }
 }
@@ -1165,6 +1173,8 @@ export function makeSprites(scene: Phaser.Scene) {
   make(scene, 'leanto', 30, 24, leanto);
   make(scene, 'quinzhee', 30, 22, (c) => quinzhee(c, false));
   make(scene, 'quinzhee_vent', 30, 22, (c) => quinzhee(c, true));
+  make(scene, 'quinzhee_sag', 30, 22, (c) => quinzhee(c, false, 1, 1, true));
+  make(scene, 'quinzhee_vent_sag', 30, 22, (c) => quinzhee(c, true, 1, 1, true));
   make(scene, 'figurine', 6, 8, figurine);
   make(scene, 'fishbones', 8, 4, fishbones);
   make(scene, 'hide_deer', 20, 22, (c) => hideFrame(c, false));

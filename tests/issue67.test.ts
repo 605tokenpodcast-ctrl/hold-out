@@ -39,7 +39,7 @@ describe('#67 hoarfrost', () => {
     let found = 0;
     for (const seed of seeds) for (let day = 20; day <= 70; day++) {
       const c = dayClimate(seed, day);
-      if (c.weather !== 'clear' || c.low > -10) continue;
+      if (c.weather !== 'clear' || c.low > -10 || c.mark === 'cold') continue; // (in deep winter's cold spells it stays: deep-winter-look.test.ts)
       found++;
       const rise = sunTimes(day).rise;
       const dawn = rimeAt(seed, day, rise), late = rimeAt(seed, day, 11.5);
@@ -56,7 +56,7 @@ describe('#67 hoarfrost', () => {
     for (const seed of seeds) for (let day = 1; day <= 70; day++) {
       const c = dayClimate(seed, day);
       const r = rimeAt(seed, day, sunTimes(day).rise);
-      if (c.weather !== 'clear' || c.low >= 0) expect(r).toBe(0);
+      if ((c.weather !== 'clear' || c.low >= 0) && c.mark !== 'breaks') expect(r).toBe(0);
     }
     // The early fall never has it.
     for (const seed of seeds) for (let day = 1; day <= 15; day++) expect(rimeAt(seed, day, 7)).toBe(0);

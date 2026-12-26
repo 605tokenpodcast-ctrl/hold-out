@@ -6,6 +6,7 @@
 import type { Structure } from '../sim/state';
 import type { StructureType } from '../sim/data';
 import { recipe } from '../sim/data';
+import { SAG_MEND_FROM } from '../sim/balance';
 
 export interface ShelterLook {
   /** Snow on the roof: 0 none, 1 a cap, 2 thick, 3 heavy and sagging. */
@@ -67,6 +68,7 @@ export function trapKey(st: Structure, frozen: boolean): string | null {
 export function structKey(st: Structure, snowCover: number, frozen: boolean): string | null {
   if (!st.built) return STAGED.includes(st.type) ? `${st.type}_stage${buildStage(st)}` : 'frame';
   if (WEATHERED.includes(st.type)) return shelterKey(st.type, shelterLook(st, snowCover));
-  if (st.type === 'quinzhee') return st.vented ? 'quinzhee_vent' : 'quinzhee'; // #13: the air hole shows
+  // #13: the air hole shows; and so does a roof the thaw has let down, till fresh snow is heaped on it.
+  if (st.type === 'quinzhee') return `quinzhee${st.vented ? '_vent' : ''}${(st.wear ?? 0) >= SAG_MEND_FROM ? '_sag' : ''}`;
   return trapKey(st, frozen);
 }

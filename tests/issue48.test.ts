@@ -20,12 +20,12 @@ function lateOn(day: number, flags: Partial<{ fireEve: number; workMin: number; 
 }
 
 describe('#48 long dark nights wear on morale', () => {
-  it('the extra hours of night are nothing in early fall and grow steadily to deep winter', () => {
+  it('the extra hours of night are nothing in early fall, grow steadily to midwinter and then ease as the light comes back', () => {
     expect(longNightHours(1)).toBe(0);
     let last = -1;
     for (let d = 1; d <= 35; d++) { expect(longNightHours(d)).toBeGreaterThanOrEqual(last); last = longNightHours(d); }
     expect(longNightHours(35)).toBeCloseTo(5, 5);
-    expect(longNightHours(50)).toBeCloseTo(5, 5);
+    expect(longNightHours(50)).toBeGreaterThan(4.4); expect(longNightHours(50)).toBeLessThan(5); // deep winter, step 1
     expect(longNightDrain(35, NONE)).toBeCloseTo(B.LONG_NIGHT_MORALE * 5, 5);
   });
 
