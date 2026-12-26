@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { Game, GameState, LogEntry, Action, Structure, newGame, STOMACH_MAX, START_MINUTE, migrateSave } from '../sim/game';
 import { KIT, kitSize, ISSUED, RECIPES, RESOURCES, KitCategory, SHELTER_TYPES, recipe, StructureType } from '../sim/data';
 import { SHELTER_SHORT, indoorJob } from '../sim/camp';
-import { dayOf, hourOf, phaseOf, iceState, darkness } from '../sim/climate';
+import { dayOf, hourOf, phaseOf, iceState, darkness, winterNow } from '../sim/climate';
 import { stampVersion } from '../sim/replay';
 import { WEIGHT_PULL, WEIGHT_FLAG, VITC_WARN, LEAN_WARN } from '../sim/balance';
 import { WorldScene } from '../game/WorldScene';
@@ -774,7 +774,7 @@ export class Ui {
     const whose = this.touring ? `${this.touring.name}'s` : 'your'; // #124: on a tour it's their camp
     sb.textContent = inside ? `⛺ In ${whose} ${nb(inside.type)}${SHOW_VITALS ? ` · +${g.shelterWarmth(inside)}°` : ''}${g.fireInside(inside) ? ' · 🔥 fire inside' : ''}`
       : nearShelter ? `⛺ Outside ${whose} ${nb(nearShelter.type)}` : '';
-    $('#phase').textContent = seasonLine(phaseOf(g.season), iceState(g.season), 22 - g.season);
+    $('#phase').textContent = seasonLine(phaseOf(g.season), iceState(g.season), 22 - g.season, winterNow(s.seed, g.day, g.sky));
     // #84: a line now and then about how you feel, when something gets worse. Words only, never the sim log.
     if (!s.exit && !this.touring) {
       const fl = this.flavour ??= flavourStart(g);

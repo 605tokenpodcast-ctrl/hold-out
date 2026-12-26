@@ -49,7 +49,7 @@ function dusk(g: Game) {
 export function minute(g: Game, sleeping: boolean) {
   const s = g.s, m = s.minute % 1440, seen = s.survivor.warned;
   if (g.climate.mark && m === Math.round(sunTimes(g.day).set * 60)) dusk(g);
-  if (m === NOON) seen.moon = false; // a new night, and you'll see it afresh
+  if (m === NOON && seen.moon) seen.moon = false; // a new night, and you'll see it afresh
   if (sleeping) return;
   if (!seen.moon && byMoonlight(g)) {
     seen.moon = true;

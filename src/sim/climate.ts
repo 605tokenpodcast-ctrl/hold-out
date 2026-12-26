@@ -147,6 +147,13 @@ export function crustOn(seed: number, day: number, sky: Sky = false): boolean {
   return day >= from && day < to;
 }
 
+/** What deep winter is doing today, in both games' words and looks: a cold spell, the thaw, or the crust it left. Never what's coming. */
+export type WinterNow = 'cold' | 'thaw' | 'crust';
+export function winterNow(seed: number, day: number, sky: Sky = false): WinterNow | undefined {
+  const { mark } = dayClimate(seed, day, sky);
+  return mark === 'cold' || mark === 'thaw' ? mark : crustOn(seed, day, sky) ? 'crust' : undefined;
+}
+
 /** Air temperature at a minute: low near dawn, high at 3 PM. Evenings cool toward the next day's low, so there's no jump at midnight. */
 export function airTemp(seed: number, minute: number, sky: Sky = false): number {
   const day = dayOf(minute);

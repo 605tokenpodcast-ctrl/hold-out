@@ -23,7 +23,7 @@ describe('#59 reading tomorrow in tonight\'s sky', () => {
         expect(s.tintA).toBeGreaterThan(0.1);
         expect(s.dusk).toBeLessThan(1); // the sunset glow is muted by the veil
       }
-      if (next === 'clear') {
+      if (next === 'clear' && dayClimate(seed, day).mark !== 'eve') { // (the evening before a cold spell goes pale instead)
         clear++;
         expect(s.dusk).toBeGreaterThan(1.1);
         expect(s.duskCol[1]).toBeLessThan(140); // redder than the ordinary dusk (255,168,120)
@@ -39,7 +39,7 @@ describe('#59 reading tomorrow in tonight\'s sky', () => {
       const s = skySigns(seed, day, dusk(day));
       const next = wx(seed, day + 1);
       const snowy = next === 'snow' || next === 'blizzard';
-      if (s.halo > 0) expect(snowy).toBe(true);
+      if (s.halo > 0) expect(snowy || dayClimate(seed, day + 1).mark === 'thaw').toBe(true); // or the winter's one thaw
       if (s.race > 0) expect(['wind', 'blizzard', 'rain']).toContain(next);
       if (s.dusk > 1) expect(['clear', 'wind']).toContain(next);
       if (s.windAhead > 0) expect(['wind', 'blizzard', 'snow', 'rain']).toContain(next);

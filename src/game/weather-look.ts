@@ -42,7 +42,7 @@ export interface SkySigns {
   dusk: number; duskCol: RGB;
   /** The night colour leans toward this by nightA: crisp and blue before a clear day, dull grey before snow. */
   nightCol: RGB; nightA: number;
-  /** 0..1 a halo round the sun (sundogs at sunset), then a ring round the moon: snow coming. */
+  /** 0..1 a halo round the sun (sundogs at sunset), then a ring round the moon: snow coming, or deep winter's one thaw. */
   halo: number;
   /** 0..1 cloud shadows racing over the ground: wind coming. */
   race: number;
@@ -71,8 +71,11 @@ const NONE: Omit<SkySigns, 'k'> = { tint: [255, 255, 255], tintA: 0, dusk: 1, du
 
 /** `wild`: the run's kind of season (Game.sky): a #117 wild challenge's long storms and cold snaps show the evening before like any weather. */
 export function skySigns(seed: number, day: number, hour: number, wild: Sky = false): SkySigns {
-  const k = signRamp(day, hour) * signStrength(seed, day) * SKY_SEEN[dayClimate(seed, day, wild).weather];
+  const { weather, mark } = dayClimate(seed, day, wild), k = signRamp(day, hour) * signStrength(seed, day) * SKY_SEEN[weather];
   if (k <= 0) return { k: 0, ...NONE };
+  // Deep winter's own evenings (owner, Dec 25): hard, pale and dead still before a cold spell; before the thaw a soft veil and a ring round the moon.
+  if (mark === 'eve') return { k, ...NONE, tint: [220, 232, 242], tintA: 0.24 * k, dusk: 1 - 0.3 * k, duskCol: [250, 218, 204], nightCol: [40, 62, 118], nightA: 0.4 * k };
+  if (mark === 'warming') return { k, ...NONE, tint: [230, 224, 206], tintA: 0.22 * k, dusk: 1 - 0.3 * k, duskCol: [244, 200, 158], halo: k, windAhead: 0.45 * k };
   const next = dayClimate(seed, day + 1, wild).weather;
   switch (next) {
     case 'blizzard': return { k, tint: [226, 220, 186], tintA: 0.4 * k, dusk: 1 - 0.5 * k, duskCol: [240, 190, 140], nightCol: [58, 62, 78], nightA: 0.45 * k, halo: k, race: 0.35 * k, windAhead: 0.5 * k };
