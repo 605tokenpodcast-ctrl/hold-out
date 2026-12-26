@@ -293,7 +293,7 @@ async function play(v) {
         const p = document.querySelector('#panel');
         if (p && !p.classList.contains('hidden') && /tree/i.test(p.querySelector('h3')?.textContent ?? '')) return [...p.querySelectorAll('.mi .l')].map((l) => l.textContent);
         return !window.holdout.scene.goal && 'stopped';
-      }, null, 30000);
+      }, null, 90000); // (GitHub's slowest machines take two seconds over a frame, and a walk like this is 10 to 20 frames, or 35 more if a trunk is in the way.)
       menu = Array.isArray(end) ? end : null;
       tries.push({ id: t.id, far: +t.d.toFixed(1), goal, end: menu ? 'menu' : end });
       // The view settles a little between the aim and the tap, so in a thicket it can be the next tree that's tapped: from here on it's the one whose menu this is.
