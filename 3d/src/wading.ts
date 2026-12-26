@@ -10,8 +10,6 @@ import { PX } from './tracks';
 
 /** How far down you go wading to the full (metres): in boots to over the knee, and on snowshoes, which wade a third as deep, over the ankles. */
 const DOWN = 0.43;
-/** How deep you wade on snowshoes, of 1 without. */
-export const SHOD = 0.35;
 /** Kneeling or at work you've trodden yourself a place first. */
 export const sunkBy = (depth: number, busy: boolean) => Math.min(busy ? 0.08 : 1, depth * DOWN);
 /** How high the feet have to come (PersonState's `deep`). */

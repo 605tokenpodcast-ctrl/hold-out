@@ -194,7 +194,7 @@ export function trailNewDay(g: Game, weather: string) {
 /** The snow lies deep: slow, hard going off your own paths, till a thaw leaves a crust on it that bears you. */
 export const deepSnow = (g: Game): boolean => g.season >= B.DEEP_SNOW_DAY && !g.crust();
 /** Ground the wind keeps packed or bare: the lake, the creek, open rock. */
-const SWEPT = new Set<Tile>([Tile.Deep, Tile.Water, Tile.Creek, Tile.Rock]);
+export const SWEPT = new Set<Tile>([Tile.Deep, Tile.Water, Tile.Creek, Tile.Rock]);
 /** Would you wade here? Not on a path you've packed, a trail the moose keep, or the lake. */
 export const deepAt = (g: Game, x: number, y: number): boolean => deepSnow(g) && !SWEPT.has(g.tileAt(x, y)) && !packed(g, x, y);
 

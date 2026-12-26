@@ -3,19 +3,18 @@ import type { Game } from '../../src/sim/game';
 import { FOG_CHUNK } from '../../src/sim/state';
 import { hash2 } from '../../src/sim/rng';
 import { snowCover } from '../../src/sim/climate';
+import { wadedAt } from '../../src/game/far-look';
 import { FillClock, PRINT_ALPHA, loadTrail, printAlpha, saveTrail, TRAIL_CAP, type TrailPoint } from '../../src/game/trail';
 import { trackKind } from '../../src/sim/wildlife';
-import { DEEP_SNOW_DAY } from '../../src/sim/balance';
 import { runsWorn } from '../../src/sim/trapline';
-import { packed } from '../../src/sim/winter';
-import { Tile } from '../../src/sim/world';
+import { SWEPT, packed } from '../../src/sim/winter';
 import { birdSign, birdSignChunk, hareChunk, hareRun, raiderTrail, raidTrail, scatSpot, trackTrail, type Print } from '../../src/game/critter-spots';
 import { DRAG, Drag, type Scuff } from './drag';
 import type { Marks, PrintKind } from './fx';
 import { CUTS, type Bed, type Groove, type Grooves } from './grooves';
 import { S, clamp } from './kit';
 import { shelf } from './shelf';
-import { SHOD, furrows, type Sunk } from './wading';
+import { furrows, type Sunk } from './wading';
 
 /** The shared helpers work in the 2D game's world pixels, 16 to a tile. */
 export const PX = 16;
@@ -26,8 +25,6 @@ const SEEN = 17 * PX;
 const OWN = 900;
 /** Your toboggan's track: metres between the points kept of it, how many, and how far down it goes in snow you've packed and in snow you haven't (metres). */
 const SLED = { step: 0.4, cap: 700, packed: 0.022, loose: 0.07 };
-/** Ground the wind keeps bare or packed (../../src/sim/winter.ts, deepAt). */
-const SWEPT = new Set<Tile>([Tile.Deep, Tile.Water, Tile.Creek, Tile.Rock]);
 /** And of the pieces of the groove a load of meat leaves (#255). */
 const DRAWN = 300;
 /** Whether a print is a left foot's: it fell to the left of the one before. */
@@ -154,7 +151,7 @@ export class Tracks {
     for (let i = this.pts.length - 1, n = 0; i >= 0 && n < OWN; i--) {
       const p = this.pts[i];
       if (!near(p)) continue;
-      const a = printAlpha(this.clock, p, s.minute), deep = this.waded(p);
+      const a = printAlpha(this.clock, p, s.minute), deep = wadedAt(this.g, p);
       if (a <= 0.03) continue;
       steps.push({ p, deep, left: a / PRINT_ALPHA.snow, far: this.far.get(p)!, born: this.born.get(p) ?? -9, i });
       // Wading in boots you plough a furrow, with no print to be seen in it; and the toboggan smooths over what it's drawn across.
@@ -166,12 +163,6 @@ export class Tracks {
     M.done();
   }
 
-  /** How deep you waded where you left a print, 0..1: not where it has been packed since. */
-  private waded(p: TrailPoint): number {
-    const g = this.g, x = Math.floor(p.x / PX), y = Math.floor(p.y / PX);
-    if (p.soft || p.crust || g.seasonOf(Math.floor(p.minute / 1440) + 1) < DEEP_SNOW_DAY || !g.inBounds(x, y) || SWEPT.has(g.tileAt(x, y)) || packed(g, x, y)) return 0;
-    return p.shoe ? SHOD : 1;
-  }
   /** Your toboggan's track near you, and which prints it has gone over since. */
   private slide() {
     const g = this.g, s = g.s, R = SEEN / PX * S, cell = (x: number, z: number) => Math.floor(z * 4) * 65536 + Math.floor(x * 4), at = new Map<number, number>(), track: Groove[] = []; let run: Bed[] = [];

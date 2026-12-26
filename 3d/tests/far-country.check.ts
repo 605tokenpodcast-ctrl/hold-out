@@ -7,7 +7,7 @@ import { sunTimes } from '../../src/sim/climate';
 import { runways } from '../../src/sim/trapline';
 import { Tile } from '../../src/sim/world';
 import { yardOf } from '../../src/sim/yard';
-import { mooseAbout, ravensOver, runwayPrints, wadeDepth, yardSigns } from '../../src/game/far-look';
+import { SHOD, mooseAbout, ravensOver, runwayPrints, wadeDepth, yardSigns } from '../../src/game/far-look';
 import { at, campOn, ground, pack, plainDay, put, step, when } from '../../tests/winter-camp';
 import type { Animals } from '../src/animals';
 import { Creature, loadBeasts } from '../src/beasts';
@@ -24,7 +24,7 @@ import type { Plants } from '../src/plants';
 import { Ravens, larger } from '../src/ravens3d';
 import { Sled, type Puller, type Yours } from '../src/sled3d';
 import { PX, Tracks } from '../src/tracks';
-import { SHOD, sunkBy } from '../src/wading';
+import { sunkBy } from '../src/wading';
 import { Way, type Post } from '../src/ways';
 import { TROD, Trodden, heaps, hoofprints, troddenShape } from '../src/yard3d';
 

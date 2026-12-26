@@ -55,7 +55,7 @@ export function buildStage(st: Structure): 0 | 1 | 2 {
 
 /** Snares and nets: lost, baited, fouled or locked in the ice. */
 export function trapKey(st: Structure, frozen: boolean): string | null {
-  if (st.type === 'snare') return st.result === 'lost' ? 'snare_lost' : st.baited ? 'snare_bait' : 'snare';
+  if (st.type === 'snare') return `snare${st.cord ? '_cord' : ''}${st.result === 'lost' ? '_lost' : st.baited ? '_bait' : ''}`;
   if (st.type === 'gillnet') {
     if (frozen) return 'gillnet_ice';
     const f = st.foul ?? 0;

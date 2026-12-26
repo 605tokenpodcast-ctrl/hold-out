@@ -9,6 +9,7 @@ import { WorldScene } from '../game/WorldScene';
 import { objectName, mayAct, TAP_MS, TAP_SLOP, PLACE_LODGE, type TapKind, idleNote, inReach } from '../game/tap';
 import { view, setSharp } from '../game/textures';
 import { dragToWorld } from '../game/view';
+import { pickNearest } from '../game/pick-texture';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge, holdRun } from './save';
 import { introCards } from './intro';
 import { getBackend } from '../net';
@@ -625,6 +626,7 @@ export class Ui {
     this.scene = null;
     // Drawn at the screen's real pixel density (up to 2x) and shown at CSS size, so the art is
     // sharp on phones. Smooth filtering: the art is painted, not pixel art.
+    pickNearest(Phaser.Renderer.WebGL.WebGLRenderer);
     this.phaser = new Phaser.Game({
       type: Phaser.AUTO,
       parent: 'game-host',

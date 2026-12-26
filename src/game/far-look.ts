@@ -6,11 +6,12 @@
 import type { Game } from '../sim/game';
 import * as B from '../sim/balance';
 import { hash2 } from '../sim/rng';
-import { deepAt } from '../sim/winter';
+import { SWEPT, deepAt, packed } from '../sim/winter';
 import { hasToboggan } from '../sim/toboggan';
 import { ravensUp, yardFor, yardHerd, yardMood, yardOf, type Spot } from '../sim/yard';
 import type { World } from '../sim/world';
 import type { Print } from './critter-spots';
+import type { TrailPoint } from './trail';
 
 /** World pixels to a tile, as in textures.ts (which only a browser can load). */
 const TS = 16;
@@ -95,12 +96,29 @@ export function ravensOver(g: Game): Spot | null {
   return y && { x: y.x + 0.5, y: y.y + 0.5 };
 }
 
+/** How deep you wade on snowshoes, of 1 without. */
+export const SHOD = 0.35;
 /** How deep you're wading in the deep snow of late winter, 0 (not at all) to 1 (to the thighs); snowshoes keep you up. */
-export const wadeDepth = (g: Game): number => (deepAt(g, g.tx, g.ty) ? (g.count('snowshoes') > 0 ? 0.35 : 1) : 0);
+export const wadeDepth = (g: Game): number => (deepAt(g, g.tx, g.ty) ? (g.count('snowshoes') > 0 ? SHOD : 1) : 0);
+/** How deep you waded where you left a print, 0 to 1: not where it has been packed since. */
+export function wadedAt(g: Game, p: TrailPoint): number {
+  const x = Math.floor(p.x / TS), y = Math.floor(p.y / TS);
+  if (p.soft || p.crust || g.seasonOf(Math.floor(p.minute / 1440) + 1) < B.DEEP_SNOW_DAY || !g.inBounds(x, y) || SWEPT.has(g.tileAt(x, y)) || packed(g, x, y)) return 0;
+  return p.shoe ? SHOD : 1;
+}
 
 /** Your toboggan: standing at camp while you're about there, else on its line behind you. */
 export function sledPlace(g: Game): 'camp' | 'behind' | null {
   if (!hasToboggan(g)) return null;
   const c = g.haulAnchor();
   return c && Math.hypot(c.x + 0.5 - g.s.x, c.y + 0.5 - g.s.y) <= B.HAUL_FREE_TILES ? 'camp' : 'behind';
+}
+
+/** Minutes after you loaded meat on it that it still lies there, if you haven't been back at camp. */
+export const LADEN = 480;
+/** When you last packed meat out, if it wasn't long ago (the log says). */
+export function packedAt(g: Game): number | null {
+  const L = g.s.log;
+  for (let i = L.length - 1; i >= 0 && g.s.minute - L[i].minute < LADEN; i--) if (/^Packed .*calories/.test(L[i].text)) return L[i].minute;
+  return null;
 }

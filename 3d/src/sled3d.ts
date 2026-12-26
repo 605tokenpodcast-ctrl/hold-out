@@ -5,7 +5,7 @@
  * It never comes or goes where you can see it: only out of the picture does it change places, and then it slides up behind you.
  */
 import * as THREE from 'three';
-import { sledPlace } from '../../src/game/far-look';
+import { LADEN, packedAt, sledPlace } from '../../src/game/far-look';
 import type { Game } from '../../src/sim/game';
 import type { LogEntry } from '../../src/sim/state';
 import type { CampMats, Solid } from './camp';
@@ -21,8 +21,6 @@ const BARS = [0.92, 0.36, -0.2, -0.76];
 const LINE = 1.75, HAUL = 1.9, BEHIND = 3.6;
 /** Seconds you stand still by your shelter before you let go of the line. */
 const LET_GO = 1.2;
-/** Minutes after you loaded meat on it that it still lies there, if you haven't been back at camp. */
-const LADEN = 480;
 
 /** The three boards, bent up and over in front. */
 function boards(k: Grain): THREE.BufferGeometry {
@@ -210,7 +208,7 @@ export class Sled {
   /** Whether you loaded it just lately: the log says when you packed meat out. */
   private pack() {
     const L = this.g.s.log, last = L[L.length - 1]; if (last === this.loaded.log) return; this.loaded.log = last;
-    for (let i = L.length - 1; i >= 0 && this.g.s.minute - L[i].minute < LADEN; i--) if (/^Packed .*calories/.test(L[i].text)) { this.loaded.at = L[i].minute; return; }
+    this.loaded.at = packedAt(this.g) ?? this.loaded.at;
   }
   private p = new THREE.Vector3();
   /** Whether any of it would be in the picture there. */

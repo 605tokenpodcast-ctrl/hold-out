@@ -925,8 +925,8 @@ try {
         const ui = window.holdout, g = ui.game, m0 = g.s.minute, d0 = g.s.lastDay, t0 = g.s.trail;
         g.s.minute = 39 * 1440 + 12 * 60; g.s.lastDay = 40;
         g.s.trail = {}; for (let i = 0; i < 6; i++) g.s.trail[g.idx(g.tx + i, g.ty)] = 4;
-        await new Promise((d) => setTimeout(d, 600));
-        const drawn = { ...ui.scene.snowMarks.drawn };
+        for (let i = 0; i < 50 && ui.scene.paths.drawn.packed < 4; i++) await new Promise((d) => setTimeout(d, 100));
+        const drawn = { ...ui.scene.paths.drawn };
         g.s.minute = m0; g.s.lastDay = d0; g.s.trail = t0;
         return drawn;
       });

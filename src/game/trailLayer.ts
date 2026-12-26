@@ -5,7 +5,7 @@
  */
 import Phaser from 'phaser';
 import { OBJ_ART } from './art/sprites';
-import { FillClock, printAlpha, loadTrail, saveTrail, TRAIL_CAP, type TrailPoint } from './trail';
+import { FillClock, PRINT_ALPHA, printAlpha, loadTrail, saveTrail, TRAIL_CAP, type TrailPoint } from './trail';
 import type { Sky } from '../sim/climate';
 
 const BLOCK = 128; // world px (8 tiles)
@@ -21,7 +21,8 @@ export class TrailLayer {
   private unsaved = 0;
   private lastSave = 0;
 
-  constructor(private scene: Phaser.Scene, seed: number, private run: string, now: number, wild: Sky = false) {
+  constructor(private scene: Phaser.Scene, seed: number, private run: string, now: number, wild: Sky = false,
+    /** How deep you waded where a print is, 0 to 1 (deep winter): there's a furrow, not a print. */ private waded: (p: TrailPoint) => number = () => 0) {
     this.clock = new FillClock(seed, wild);
     // #98: each run keeps its own trail, so switching runs on one device doesn't wipe it.
     let pts: TrailPoint[] = [];
@@ -84,7 +85,10 @@ export class TrailLayer {
   private place(i: number, p: TrailPoint, a: number) {
     let img = this.pool[i];
     if (!img) this.pool[i] = img = this.scene.add.image(0, 0, 'print').setScale(0.7 / OBJ_ART).setDepth(-3);
-    img.setPosition(p.x, p.y).setRotation(p.ang).setAlpha(a).setVisible(true);
+    const deep = this.waded(p), tex = deep ? 'furrow' : 'print';
+    if (img.texture.key !== tex) img.setTexture(tex);
+    // On snowshoes it's a trough, wider and shallow.
+    img.setScale(deep ? (deep < 1 ? 1.1 : 1) / OBJ_ART : 0.7 / OBJ_ART).setPosition(p.x, p.y).setRotation(p.ang).setAlpha(deep ? Math.min(1, a / PRINT_ALPHA.snow) * (0.45 + 0.55 * deep) : a).setVisible(true);
   }
 
   private bucket(x: number, y: number): number[] {
