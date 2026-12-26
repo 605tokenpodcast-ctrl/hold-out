@@ -1239,8 +1239,7 @@ export class WorldScene extends Phaser.Scene {
     this.dripsFall(this.time.now);
     // At work you've trodden yourself a place in the snow.
     if (this.far.sunk && (g.s.exit || this.busy)) this.player.y = this.footY + lift(this.far.wade(dt, 0, this.player, { x: this.player.x, y: this.footY }, false));
-    if (g.s.exit || this.busy || this.ui.paused()) {
-      this.walking = false; this.walkDir.x = 0; this.walkDir.y = 0;
+    if (g.s.exit || this.busy || this.ui.paused()) { this.walking = false; this.walkDir.x = 0; this.walkDir.y = 0;
       // Not left with a foot in the air behind a menu, if you were just turning about.
       if (this.stood && !this.work) this.player.setTexture(survTexture(this, this.facing, 0, bodyKey(bodyLook(g.s.survivor, g.s.frostbite))));
       this.stood = 0;
