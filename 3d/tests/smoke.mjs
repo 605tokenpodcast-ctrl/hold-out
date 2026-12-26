@@ -5,6 +5,7 @@
 // It starts a practice run (?local=1, so no network), then walks, looks round, taps a tree to fell it, hunts a deer by hand,
 // goes in and out of a cabin, reloads into the saved run, and ends the run to see the pickup and the end card.
 // Any page error fails it. Screenshots go to test-results/. `node tests/smoke.mjs phone` runs one of the two.
+// Each of the two plays a new practice map and says which, as "(map loon-cove-15:5)"; E2E_MAP=loon-cove-15:5 plays that one again.
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -104,7 +105,9 @@ async function play(v) {
   if (v.hasTouch) await page.touchscreen.tap(5, 5); else await page.mouse.click(5, 5); // a real one: the sound waits for it
   if (touch) await badge(); else { await slow(); await nothing(); }
   say(/3D/.test(await page.textContent('.title h1')), 'the title says 3D');
-  await press(page, '#new'); await press(page, '#kpreset');
+  const map = process.env.E2E_MAP?.split(':'); await page.waitForSelector('#new', { state: 'attached' });
+  if (map) await page.evaluate(([code, drop]) => window.holdout.showKit(code, Number(drop ?? 0)), map); else await press(page, '#new');
+  await press(page, '#kpreset');
   // A phone on a slow line pays for everything the title sends for. By now that's all in.
   const early = [...asked].filter((n) => LATER.includes(n.replace(/_n$/, ''))), pictures = [...asked].filter((n) => n.startsWith('title-'));
   say(asked.has('survivor') && !early.length, 'the title and the kit send for no animals, bow or medics (#243)', early);
@@ -116,6 +119,7 @@ async function play(v) {
   while (await page.$('#intro-next')) await press(page, '#intro-next');
   await press(page, '#ok');
   say((await page.textContent('#day')).trim() === 'Day 1', 'the run starts on Day 1');
+  console.log(`        (map ${await page.evaluate(() => { const s = window.holdout.game.s; return `${s.seedText.replace(/^practice~/, '')}:${s.slot}`; })})`);
   say(await until(page, () => window.holdout.scene.rides.group.children.length > 0), 'the floatplane flies off');
   say(await until(page, () => window.holdout.sound.recorded() > 40, null, 20000), 'the recorded sounds load and decode', await page.evaluate(() => window.holdout.sound.recorded()));
   // It comes about five game minutes in. A frame counts for 0.1 s at most, so where one takes over a second the clock crawls: 4 minutes in 45 s on GitHub.
@@ -479,13 +483,16 @@ async function play(v) {
     // A tap on open water: you walk to the bank, and the menu there is the water's. (It used to say "You can't get there from here.")
     // It stands a few steps back from the lake first, where nothing grows between you and the water. The map is new each run,
     // so it tries a few such places, and at each the view is turned until some water shows with nothing over it.
+    // The best of them have nothing growing within a step of the way down. In thick forest there may be none (at 1 start in 60, #253),
+    // so after those come the ones with only the way itself clear.
     const shores = await page.evaluate(() => {
       const g = window.holdout.game, x0 = g.tx, y0 = g.ty, out = [];
       if (g.lakeFrozen()) return out;
       const wet = (x, y) => g.inBounds(x, y) && [0, 1].includes(g.tileAt(x, y));
       const land = (x, y) => g.inBounds(x, y) && g.canWalk(x, y) && ![0, 1, 7].includes(g.tileAt(x, y));
-      const open = (x, y) => { for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if ((g.objIndex.get(g.idx(x + a, y + b)) ?? []).some((o) => g.amountOf(o) > 0)) return false; return true; };
-      for (let r = 0; r < 70 && out.length < 5; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const bare = (x, y) => !(g.objIndex.get(g.idx(x, y)) ?? []).some((o) => g.amountOf(o) > 0);
+      const wide = (x, y) => { for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if (!bare(x + a, y + b)) return false; return true; };
+      for (const open of [wide, bare]) for (let r = 0; r < 70 && out.length < 5; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
         const x = x0 + dx, y = y0 + dy; let near = null;
         if (!land(x, y) || !open(x, y) || out.some((o) => Math.hypot(o.x - x, o.y - y) < 6)) continue;
@@ -493,7 +500,7 @@ async function play(v) {
         if (!near || near.d < 3 || near.d > 5) continue;
         let clear = true;
         for (let i = 1; i < 10 && clear; i++) { const px = Math.floor(x + 0.5 + near.a * i / 10), py = Math.floor(y + 0.5 + near.b * i / 10); clear = wet(px, py) || (land(px, py) && open(px, py)); }
-        if (clear) out.push({ x, y, w: near.d });
+        if (clear) out.push({ x, y, w: near.d, wide: open === wide });
       }
       return out;
     });
@@ -640,6 +647,15 @@ async function play(v) {
   await page.evaluate(() => { const sc = window.holdout.scene; sc.room.pos.x = 0; sc.room.pos.z = 1.4; sc.keys.add('w'); }); // (the view is still out of the door)
   const gone = await until(page, () => !window.holdout.scene.inside, null, 30000); await page.evaluate(() => window.holdout.scene.keys.delete('w')); const left = await doorIs(); say(gone && left.shut, 'you can walk out of a shut cabin, and it stays shut behind you', left);
   await page.evaluate(() => { const ui = window.holdout; delete ui.game.s.structures.find((o) => o.id === 9901).doorShut; ui.game.onStructures?.(); });
+  // How worn a shelter is shows on its walls, never as a number: not on the menu, nor on the bar while you work at it (#252). (The job here does nothing.)
+  const chink = await page.evaluate(() => {
+    const ui = window.holdout, g = ui.game, st = g.s.structures.find((o) => o.id === 9901), had = g.s.inv.moss; st.wear = 55; g.s.inv.moss = 3; ui.press('e');
+    const menu = document.querySelector('#panel').textContent, row = [...document.querySelectorAll('#panel .mi .l')].map((l) => l.textContent).find((l) => /re-chink/.test(l)) ?? null;
+    ui.closePanel(); ui.scene.runAction({ ...g.actionsHere().find((a) => a.id === 'upkeep'), run() {} }); const bar = document.querySelector('#pl').textContent;
+    st.wear = 0; if (had === undefined) delete g.s.inv.moss; else g.s.inv.moss = had; return { row, bar, number: /% worn/.test(menu) };
+  });
+  say(chink.row === 'Clear the snow and re-chink with moss (3 moss)' && chink.bar.startsWith(chink.row) && !chink.number, 'a worn cabin is offered new chinking with no number for how worn it is (#252)', chink);
+  await until(page, () => !window.holdout.scene.isBusy());
   // Every shader is a stop of a frame or more: what has been drawn once in a run doesn't have its own made again. (They're numbered as they're made.)
   // Other things may turn up meanwhile, a bird say, or what's made ahead of its time (ahead.ts), so it's the fewest of three more times that counts.
   const anew = await page.evaluate(() => {

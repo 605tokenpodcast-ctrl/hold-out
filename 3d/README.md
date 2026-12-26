@@ -10,6 +10,9 @@ The two games keep separate saves.
     npm run check --prefix 3d        # types, tests, build
     npm run build --prefix 3d && npm run e2e --prefix 3d    # plays it in headless Chromium, laptop and phone
 
+Each pass of the browser test plays a new practice map and prints which, as `(map loon-cove-15:5)`;
+`E2E_MAP=loon-cove-15:5 npm run e2e --prefix 3d` plays that map again.
+
 How it fits together: `vite.config.ts` hands the shared interface this folder's world, saves, opening cards and
 engine wherever it asks for the 2D ones (`swapWorld`). `World3D.ts` runs the frame and the controls, `land.ts`
 turns the map's tiles and heights into ground and water, `plants.ts`, `camp.ts`, `animals.ts`, `people.ts`,

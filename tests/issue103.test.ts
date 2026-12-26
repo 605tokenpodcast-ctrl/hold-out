@@ -3,14 +3,16 @@ import { describe, it, expect } from 'vitest';
 import { Game } from '../src/sim/game';
 import { newGame } from '../src/sim/state';
 import { Tile } from '../src/sim/world';
+import { menuRows } from '../src/ui/menu';
 
 const RATING = /\b(good|fair|slow|poor)\b(?! light)/i;
-const RISK = /\d+\s?%/; // gear wear and progress (% sharp, % worn, % done) are the only percentages left (#84)
-const GEAR_PCT = /\d+\s?% (sharp|worn|done)/g;
+const RISK = /\d+\s?%/; // your blade's edge and work under way (% sharp, % done) are the only percentages left (#84); a shelter's wear shows on its walls (#252)
+const GEAR_PCT = /\d+\s?% (sharp|done)/g;
 
+/** The jobs as the menu words them. */
 function labels(g: Game): string[] {
   const out: string[] = [];
-  for (const a of [...g.actionsHere(), ...g.craftOptions(), ...g.buildOptions()]) out.push(a.label, a.disabled ?? '');
+  for (const r of menuRows(g, [...g.actionsHere(), ...g.craftOptions(), ...g.buildOptions()])) out.push(r.label, r.disabled ?? '');
   return out.filter(Boolean);
 }
 
@@ -42,6 +44,8 @@ function sweep(seed: string, kit: string[]): string[] {
     ];
     const w = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => [x + dx, y + dy]).find(([wx, wy]) => g.tileAt(wx, wy) <= Tile.Water);
     if (w) g.s.structures.push({ id: 4, type: 'gillnet', x: w[0], y: w[1], progress: 99, built: true, fuel: 0, lastCheck: g.s.minute - 900, foul: 2 });
+    // And a shelter whose chinking is going, by a different amount each day.
+    g.s.structures.push({ id: 5, type: day > 24 ? 'cabin' : 'aframe', x, y, progress: 9999, built: true, fuel: 0, lastCheck: 0, wear: 24 + day });
     out.push(...labels(g));
     for (const k of ['fish_raw', 'meat_raw']) out.push(g.rawEatWarning(k) ?? '');
   }
@@ -56,7 +60,7 @@ describe('#103: labels say what you can see, never your odds', () => {
 
   it('looked at plenty of labels, fishing, hunting, snares and the net among them', () => {
     expect(all.length).toBeGreaterThan(500);
-    for (const want of [/^Fish with/, /^Hunt with the bow/, /^Hunt small game/, /^Check the snare/, /^Check the gill net/]) expect(all.some((l) => want.test(l))).toBe(true);
+    for (const want of [/^Fish with/, /^Hunt with the bow/, /^Hunt small game/, /^Check the snare/, /^Check the gill net/, /re-chink with moss/]) expect(all.some((l) => want.test(l))).toBe(true);
   });
 
   it('no rating words and no risk percentages', () => {

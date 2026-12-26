@@ -9,6 +9,7 @@ import { STOMACH_MAX, type Action, type LogEntry, type Structure } from '../sim/
 import { RESOURCES, num } from '../sim/data';
 import { TIPUP_WINDOW } from '../sim/balance';
 import { WATER_JOBS } from '../game/tap';
+import { jobWords } from './words';
 
 export type GroupId = 'now' | 'fire' | 'food' | 'water' | 'lines' | 'land' | 'hunt' | 'camp' | 'packup';
 /** The groups, in the order they are always shown. */
@@ -113,7 +114,7 @@ export function menuRows(g: Game, list: Action[], opts: MenuOptions = {}): Row[]
     const rank = urgent.get(a);
     rows.push({
       rank: rank ?? 0,
-      row: { key: keyFor([a.id, kind, a.tool ?? ''].join(':')), group: rank !== undefined ? 'now' : groupOf(a, st), label: a.label, minutes: a.minutes, disabled: a.disabled, action: a, ask: UNDO[a.id]?.(a), vain: a.id === 'check' && frozenIn(g, st) },
+      row: { key: keyFor([a.id, kind, a.tool ?? ''].join(':')), group: rank !== undefined ? 'now' : groupOf(a, st), label: jobWords(a.label), minutes: a.minutes, disabled: a.disabled, action: a, ask: UNDO[a.id]?.(a), vain: a.id === 'check' && frozenIn(g, st) },
     });
     // One tap for a row of logs: offered beside "Add a log" whenever a second log is there to follow the first.
     if (a.id === 'fuel-log' && !a.disabled && st && g.count('log') >= 2) {

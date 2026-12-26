@@ -904,6 +904,13 @@ try {
       if (cabinMenu && /cabin/i.test(cabinMenu.t ?? '') && cabinMenu.inside) pass(`tapping the cabin opens its menu ("${cabinMenu.t}", with Go inside)`); else fail(where, `tapping the cabin opened ${JSON.stringify(cabinMenu)}`);
       if (cabinMenu && !cabinMenu.door) pass("a cabin's door isn't offered here, where it can't be seen (#245)"); else fail(where, 'the cabin menu offers its door, which only the 3D game shows');
       await key('escape');
+      // #252: how worn a shelter is shows on its walls, never as a number on its menu.
+      const chink = await page.evaluate(() => {
+        const ui = window.holdout, st = ui.game.s.structures.find((o) => o.id === 9901); st.wear = 55; ui.press('e');
+        const p = document.querySelector('#panel'), row = [...p.querySelectorAll('.mi .l')].map((l) => l.textContent).find((l) => /re-chink/.test(l)) ?? null, number = /% worn/.test(p.textContent);
+        ui.closePanel(); st.wear = 0; return { row, number };
+      });
+      if (chink.row === 'Clear the snow and re-chink with moss (3 moss)' && !chink.number) pass('a worn cabin is offered new chinking with no number for how worn it is (#252)'); else fail(where, `the worn cabin's menu reads ${JSON.stringify(chink)}`);
       await page.waitForTimeout(1200); // let the camera settle after the walk out of the cabin
       const meAt = await page.evaluate(() => { const b = window.holdout.scene.player.getBounds(); return { x: b.centerX, y: b.centerY }; });
       await tapAt(await clientOf(meAt.x, meAt.y));

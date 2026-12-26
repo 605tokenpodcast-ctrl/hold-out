@@ -348,6 +348,21 @@ describe('what can\'t be done now is folded away at the bottom', () => {
   });
 });
 
+describe('a shelter whose chinking is going (#252)', () => {
+  it('the row says what the job takes, not how worn the walls are: you see that', () => {
+    const g = fresh('menu-worn');
+    const cabin = put(g, 'cabin', { wear: 55 });
+    g.s.inv.moss = 3;
+    const row = rowsHere(g).find((r) => r.action?.id === 'upkeep')!;
+    expect(row.label).toBe('Clear the snow and re-chink with moss (3 moss)');
+    // The job itself goes in the log in the game's own words, as it always has: a replay finds it by them.
+    row.action!.run();
+    expect(g.s.inputs!.at(-1)!.slice(0, 3)).toEqual(['a', 'upkeep', 'Clear the snow and re-chink with moss (55% worn, 3 moss)']);
+    expect(cabin.wear).toBe(0);
+    expect(rowsHere(g).some((r) => r.action?.id === 'upkeep')).toBe(false);
+  });
+});
+
 describe('jobs that undo work ask once before they act', () => {
   it('putting the fire out, pulling a snare or the net, and taking a tip-up down', () => {
     const g = fresh('menu-ask');

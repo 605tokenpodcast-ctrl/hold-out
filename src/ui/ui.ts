@@ -17,7 +17,7 @@ import { albumHtml, paintAlbum } from './photos';
 import { sound } from './sound';
 import { drawEndCard, shareCard, type CardExtras } from './endcard';
 import { ChallengeSession, VERIFIED_EVENT, boardHtml, fmtLeft, fmtWhen, shareLink } from './online';
-import { roughDuration, seasonLine, fireWords, fireSays, nightWords, hungerWords, vitalsFlag } from './words';
+import { roughDuration, seasonLine, jobWords, fireWords, fireSays, nightWords, hungerWords, vitalsFlag } from './words';
 import { menuRows, suggest, holdKeys, digitOf, layout, feedNext, feedStops, eatJob, drinkJob, roundStops, roundJob, roundSees, roundHalts, roundTells, asksFirst, isTrap, type Row, type MenuOptions, type Layout } from './menu';
 import { flavourStart, flavourStep, type FlavourMemo } from '../game/flavour';
 import { CueOverlay } from './cues';
@@ -802,10 +802,10 @@ export class Ui {
       else if (sc?.enterable()) parts.push(`<span data-k="g"><b>G</b> go inside</span>`);
       if (first) parts.push(`<span data-k="e"><b>E</b> ${esc(first.label)}${others > 0 ? ` <span class="more">+${others} more</span>` : ''}</span>`);
       else if (others > 0) parts.push(`<span data-k="e"><b>E</b> What you can do here <span class="more">(${others})</span></span>`);
-      if (rep) parts.push(`<span data-k="q"><b>Q</b> again: ${esc(rep.label)}</span>`);
+      if (rep) parts.push(`<span data-k="q"><b>Q</b> again: ${esc(jobWords(rep.label))}</span>`);
       if (night) parts.push(`<span data-k="z"><b>Z</b> sleep</span>`);
       const q = document.getElementById('ab-q') as HTMLButtonElement | null;
-      if (q) { q.disabled = !rep; q.title = rep ? `Again: ${rep.label}` : 'Nothing to repeat here'; }
+      if (q) { q.disabled = !rep; q.title = rep ? `Again: ${jobWords(rep.label)}` : 'Nothing to repeat here'; }
       this.prompt(parts.join(''));
     } else if (s.exit) this.prompt(''); // they're coming for you: nothing left to press
   }
@@ -894,7 +894,7 @@ export class Ui {
     this.closePanel();
     const p = $('#progress');
     p.classList.remove('hidden');
-    $('#pl').textContent = `${label} · ${howLong(minutes)}`;
+    $('#pl').textContent = `${jobWords(label)} · ${howLong(minutes)}`;
     const bar = $('#pbar');
     bar.style.transition = 'none';
     bar.style.width = '0%';

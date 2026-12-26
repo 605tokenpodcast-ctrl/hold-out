@@ -21,6 +21,14 @@ export function roughDuration(min: number, untilMorning = false): string {
   return 'days of work';
 }
 
+/**
+ * A job as it reads on the screen. How worn a shelter is shows on its walls, never as a number (#252). The game's own label
+ * keeps the number, since a replay finds a job by its label: whatever draws a label puts it through here.
+ */
+export function jobWords(label: string): string {
+  return label.replace(/\d+% worn, /, '');
+}
+
 /** Deep winter's own days, for the season line. Short: it has to fit beside the clock on a phone. */
 const WINTER_NOW: Record<WinterNow, string> = { cold: 'hard cold', thaw: 'thaw, lake frozen', crust: 'crust on the snow' };
 /** The season line under the weather: words for the lake, never a countdown. In deep winter, what today is, never what's coming. */
