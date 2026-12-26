@@ -76,10 +76,23 @@ export interface PrintCell { at: [number, number, number, number]; long: number;
 export const PRINTS = {
   boot: { at: [0, 0, 128, 192], long: 150, deep: 0.25 }, boot2: { at: [128, 0, 128, 192], long: 150, deep: 0.25 }, wade: { at: [256, 0, 128, 192], long: 150, deep: 0.34 },
   bear: { at: [384, 0, 128, 192], long: 170, deep: 0.24 }, snowshoe: { at: [384, 192, 128, 320], long: 311, deep: 0.055 }, hare: { at: [0, 192, 128, 160], long: 122, deep: 0.24, tell: 0.1 }, hoof: { at: [128, 192, 128, 160], long: 141, deep: 0.4 },
+  /** Not a print but a piece of the groove a load leaves as it's dragged (#255), worked out in `groove`. */
+  drag: { at: [512, 0, 128, 192], long: 192, deep: 0.065 },
   paw: { at: [256, 192, 128, 160], long: 113, deep: 0.33 }, lope: { at: [0, 352, 128, 160], long: 83, deep: 0.3, tell: 0.16 }, bird: { at: [128, 352, 128, 160], long: 104, deep: 0.3, tell: 0.3 }, scat: { at: [256, 352, 128, 160], long: 133, deep: 0.34 },
 } satisfies Record<string, PrintCell>;
 /** The snow's own level in that picture; how many dots deep the prints are taken to be, as their slopes are worked out; and how many dots across it is. */
-export const PRINT_LEVEL = 189, PRINT_DEEP = 24, PRINT_WIDE = 512;
+export const PRINT_LEVEL = 189, PRINT_DEEP = 24, PRINT_WIDE = 640;
+/** How many of those dots the picture that's sent has; the rest are for what's worked out here. */
+const PRINT_SENT = 512;
+/**
+ * How high the snow lies in a piece of a dragged load's groove, in dots (minus: down), `x` and `y` of the way across and along its cell: a broad smooth trough, scored
+ * along by what trailed, with a low soft bank shouldered up on either side. It thins out toward both ends just so that pieces laid half over each other add up to an even one.
+ */
+export function groove(x: number, y: number): number {
+  const u = (x - 0.5) * 2 + 0.03 * Math.sin(y * 12.566 + 1) , w = Math.abs(u), side = u < 0 ? 0.8 : 1, k = Math.min(1, Math.max(0, (0.66 - w) / 0.24)), trough = k * k * (3 - 2 * k);
+  const scored = 1 + 0.055 * Math.sin(u * 13 + 0.6) + 0.035 * Math.sin(u * 37 + 2), bank = 0.2 * side * Math.exp(-(((w - 0.74) / 0.085) ** 2));
+  return (0.5 - 0.5 * Math.cos(y * 6.283185)) * PRINT_DEEP * (bank - 0.82 * trough * scored);
+}
 /**
  * What light needs to know of the prints, from their heights. `lie`: which way each place leans (r, g) and how high it is (b).
  * `hide`: how high the snow stands between it and the sky toward the picture's right, left, top and bottom (tangents t, kept as t / (1 + t)).
@@ -89,8 +102,9 @@ function press(im?: HTMLImageElement) {
   const n = PRINT_WIDE, cv = document.createElement('canvas'); cv.width = cv.height = n;
   const c = cv.getContext('2d', { willReadFrequently: true })!; c.fillStyle = `rgb(${PRINT_LEVEL},${PRINT_LEVEL},${PRINT_LEVEL})`; c.fillRect(0, 0, n, n);
   // Without the picture: a plain dent for each, as long and as broad as it should be.
-  if (im) c.drawImage(im, 0, 0, n, n); else for (const { at: [x, y, w, h] } of Object.values(PRINTS)) for (let i = 0; i < 12; i++) { c.fillStyle = 'rgba(0,0,0,0.12)'; c.beginPath(); c.ellipse(x + w / 2, y + h / 2, w * 0.24 - i, h * 0.36 - i, 0, 0, 7); c.fill(); }
-  const px = c.getImageData(0, 0, n, n).data, high = Float32Array.from({ length: n * n }, (_, i) => (px[i * 4] / PRINT_LEVEL - 1) * PRINT_DEEP), lie = new Uint8Array(n * n * 4), hide = new Uint8Array(n * n * 4), far = new Int32Array(n), top = new Float32Array(n);
+  if (im) c.drawImage(im, 0, 0, PRINT_SENT, PRINT_SENT); else for (const { at: [x, y, w, h] } of Object.values(PRINTS)) for (let i = 0; i < 12; i++) { c.fillStyle = 'rgba(0,0,0,0.12)'; c.beginPath(); c.ellipse(x + w / 2, y + h / 2, w * 0.24 - i, h * 0.36 - i, 0, 0, 7); c.fill(); }
+  const px = c.getImageData(0, 0, n, n).data, high = Float32Array.from({ length: n * n }, (_, i) => (px[i * 4] / PRINT_LEVEL - 1) * PRINT_DEEP), [gx, gy, gw, gh] = PRINTS.drag.at, lie = new Uint8Array(n * n * 4), hide = new Uint8Array(n * n * 4), far = new Int32Array(n), top = new Float32Array(n);
+  for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { const i = (gy + y) * n + gx + x; high[i] = groove((x + 0.5) / gw, (y + 0.5) / gh); px[i * 4] = Math.min(255, PRINT_LEVEL * (1 + high[i] / PRINT_DEEP)); }
   for (const { at: [x0, y0, w, h] } of Object.values(PRINTS)) {
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
       const i = (y0 + y) * n + x0 + x, a = (high[i + 1] - high[i - 1]) / 2, b = (high[i + n] - high[i - n]) / 2, k = 127 / Math.sqrt(1 + a * a + b * b);

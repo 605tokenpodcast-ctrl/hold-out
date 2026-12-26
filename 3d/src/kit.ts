@@ -89,8 +89,8 @@ export interface Patch {
   sway?: number;
   /** Takes snow on its upper faces. */
   snow?: boolean;
-  /** How much of it holds, 0..1 (boughs shed some and show green). */
-  hold?: number;
+  /** How much of it holds, 0..1 (boughs shed some and show green), or code for that. */
+  hold?: number | string;
   /** How level a face must be for snow to lie on it: from none to full (1 is flat). */
   lie?: [number, number];
   /** Goes see-through between the camera and the player. */
@@ -139,6 +139,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   if (p.plain) {
     p = { ...p, uniforms: { ...p.uniforms, uPlain: p.plain }, vpars: ['attribute vec3 aTone; varying vec3 vTone;', p.vpars].join(' '), vmain: ['vTone = aTone;', p.vmain].join(' '), pars: ['uniform float uPlain; varying vec3 vTone;', p.pars].join(' ') };
   }
+  const held = (most: number) => (typeof p.hold === 'string' ? `${most.toFixed(3)} * (${p.hold})` : (most * (p.hold ?? 1)).toFixed(3));
   mat.onBeforeCompile = (sh) => {
     const home = !!p.cut && HOME.has(mat);
     Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw }, home ? { uHome: U.home } : null, p.uniforms);
@@ -198,8 +199,8 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${p.snow ? `if (uSnow > 0.25 || uRime > 0.0) {
           float up = smoothstep(${(p.lie?.[0] ?? 0.15).toFixed(2)}, ${(p.lie?.[1] ?? 0.75).toFixed(2)}, normalize(vWN).y + (vnoise(vWP.xz * 2.3 + vWP.y) - 0.5) * 0.5);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.97) * (1.0 - 0.12 * uThaw), up * smoothstep(0.25, 0.75, uSnow) * ${(0.95 * (p.hold ?? 1)).toFixed(3)});
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * ${((p.lie ? 0.34 : 0.55) * (p.hold ?? 1)).toFixed(3)}); // less on what's built, or in a cold spell a cabin stands there white from top to toe
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.97) * (1.0 - 0.12 * uThaw), up * smoothstep(0.25, 0.75, uSnow) * ${held(0.95)});
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * ${held(p.lie ? 0.34 : 0.55)}); // less on what's built, or in a cold spell a cabin stands there white from top to toe
         }` : ''}
         ${p.color ?? ''}
         ${p.through ? 'diffuseColor.rgb *= 1.0 - 0.25 * uRained;' : ''}

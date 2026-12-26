@@ -39,7 +39,7 @@ import {
 } from '../../src/game/pickup';
 import type { Ui } from '../../src/ui/ui';
 import type { World } from './host';
-import { S, U, clamp, cutMid, ease, mix } from './kit';
+import { Build, S, U, clamp, cutMid, dispose, ease, mix } from './kit';
 import { freeTextures, makeTextures, type Textures } from './paint';
 import { Land } from './land';
 import { Plants, TURN, isTree, type Spot } from './plants';
@@ -224,11 +224,12 @@ export default class World3D implements World {
   private makeShaders() {
     const r = this.renderer, lamps = this.lamps(), was = lamps[0].visible, hidden: THREE.Object3D[] = [];
     const ride = craft('heli'); ride.root.position.copy(this.me); this.scene.add(ride.root); // its paint and glass too, for a visit later on
+    const { seam } = this.camp.mats, speck = new Build().box(seam, [0, 0, 0], [0.02, 0.02, 0.02]).group(); this.scene.add(speck); seam.visible = true; // and the light through a cabin's walls, for the evening it has worn enough (#254)
     this.scene.traverse((o) => { if (!o.visible && !(o as THREE.Light).isLight) hidden.push(o); });
     for (const o of hidden) o.visible = true;
     for (const on of [!was, was]) { for (const l of lamps) l.visible = on; r.compile(this.scene, this.camera); r.render(this.scene, this.camera); }
     for (const o of hidden) o.visible = false;
-    ride.free();
+    ride.free(); dispose(speck);
     for (const p of r.info.programs as unknown as Program[]) { p.getUniforms(); p.getAttributes(); } // of those not in the picture
   }
   /** The graphics were lost and are back: the far trees' pictures are taken again, and the shaders made as at the start of a run. */
@@ -600,7 +601,7 @@ export default class World3D implements World {
     const st = this.enterable();
     if (!st || this.inside || this.g.s.exit) return;
     this.inside = st; this.push = { x: 0, y: 0 }; this.cancelGoal();
-    this.room = new Room(this.g, st, this.camp.mats, this.tex, this.walls ??= new RoomMats(this.tex), this.camp.dirOf(st)); this.room.setPx(this.pxH);
+    this.room = new Room(this.g, st, this.camp.mats, this.tex, this.walls ??= new RoomMats(this.tex), this.camp.dirOf(st), () => this.camp.hearths.of(st.id)); this.room.setPx(this.pxH);
     this.room.scene.add(this.you.root);
     this.yaw = 0;
     this.ui.refresh();
@@ -634,15 +635,16 @@ export default class World3D implements World {
     this.work = w ? { w: paced(w, tool, real), t0: performance.now(), last: -1, edge: g.s.gear.edge, tool, at } : null;
     const hunt = handsOn(a.id) && beastsReady();
     if (hunt) this.later(real - 260, () => { this.cam.fadeTo = 0; }); // hours in the woods, and not here
+    let lay: ReturnType<Tracks['drag']['before']>;
     const finish = () => {
-      this.plants.touch(); this.camp.refresh();
+      this.tracks.drag.after(a.id, lay); this.plants.touch(); this.camp.refresh();
       this.cam.fadeTo = 1; this.busy = false;
       this.ui.hideProgress(); this.ui.save(); this.ui.refresh(); this.room?.refresh();
       after?.();
     };
     this.later(real, () => {
       this.work = null; this.camp.smoking = null; this.camp.steaming = false; if (this.room) this.room.steaming = false; this.lying = false;
-      const had = tree ? g.amountOf(tree) : 0;
+      const had = tree ? g.amountOf(tree) : 0; lay = this.tracks.drag.before();
       if (hunt) { g.stalk(a); if (g.s.quarry && !g.s.exit) { this.ui.save(); this.meet(finish); return; } } else a.run();
       if (a.id === 'door' && !this.room) sound.work('knock', 100); // (from inside you hear it as it meets its frame)
       if (tree && had > 0 && g.amountOf(tree) <= 0) { this.plants.fell(tree, this.me.x, this.me.z); sound.fall({ x: tree.x + 0.5, y: tree.y + 0.5 }); }

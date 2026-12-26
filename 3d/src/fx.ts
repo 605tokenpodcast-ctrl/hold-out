@@ -309,12 +309,12 @@ export const LIGHT_IN = {
 };
 /** A print's place, right way round, with the light on it worked out once a corner; how it falls in is looked up in the two pictures of the prints' heights (paint.ts). */
 const PRINT_VERT = `${LIGHT_IN.pars}
-  attribute vec4 cell, how;
+  attribute vec4 cell, how; attribute vec2 lift;
   varying vec2 u; varying float bare; varying vec3 c, eye; varying vec4 side, k;
   void main() {
     // The print's own right, heel and up, and its middle, as the camera has them.
     vec3 r = normalize( mat3( viewMatrix ) * instanceMatrix[ 0 ].xyz ) * sign( cell.z ), d = normalize( mat3( viewMatrix ) * instanceMatrix[ 2 ].xyz ), n = normalize( mat3( viewMatrix ) * instanceMatrix[ 1 ].xyz ), mid = ( viewMatrix * instanceMatrix[ 3 ] ).xyz, up = normalize( instanceMatrix[ 1 ].xyz );
-    vec4 world = instanceMatrix * vec4( position, 1.0 ), at = viewMatrix * world;
+    vec4 world = instanceMatrix * vec4( position + vec3( 0.0, dot( lift, max( vec2( - position.z, position.z ), 0.0 ) ) * 2.0, 0.0 ), 1.0 ), at = viewMatrix * world;
     ${LIGHT_IN.main('how.z')}
     // Which of the four skylines the light comes over, and how high it stands there, on the pictures' scale.
     vec2 s = l.xy * l.xy / max( dot( l.xy, l.xy ), 1e-6 ); side = vec4( step( 0.0, l.x ) * s.x, step( l.x, 0.0 ) * s.x, step( l.y, 0.0 ) * s.y, step( 0.0, l.y ) * s.y );
@@ -352,12 +352,14 @@ ${LIGHT_IN.shown('deep', 'bare')}
 export class Marks {
   readonly group = new THREE.Group();
   private mesh: THREE.InstancedMesh; private cell: THREE.InstancedBufferAttribute; private how: THREE.InstancedBufferAttribute;
+  /** How much higher the ground is at a long print's tip and heel than its own plane there (metres); a small one lies flat. */
+  private lift: THREE.InstancedBufferAttribute;
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private q2 = new THREE.Quaternion(); private up = new THREE.Vector3(0, 1, 0); private n = new THREE.Vector3(); private p = new THREE.Vector3(); private s = new THREE.Vector3(); private c = new THREE.Color();
 
   /** `lumpy`: where the ground is trodden rough (yard3d.ts), and a print lies on the highest of what's under it. */
   constructor(tex: Textures, private height: (x: number, y: number) => number, max = 1500, private lumpy: (x: number, y: number) => boolean = () => false) {
-    const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), attr = () => new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4), expo = { value: 1 };
-    geo.setAttribute('cell', this.cell = attr()); geo.setAttribute('how', this.how = attr());
+    const geo = new THREE.PlaneGeometry(1, 1, 1, 2).rotateX(-Math.PI / 2), attr = (n = 4) => new THREE.InstancedBufferAttribute(new Float32Array(max * n), n), expo = { value: 1 };
+    geo.setAttribute('cell', this.cell = attr()); geo.setAttribute('how', this.how = attr()); geo.setAttribute('lift', this.lift = attr(2));
     const mat = new THREE.ShaderMaterial({
       lights: true, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
       blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor, // twice the colour drawn times what's there: under half darkens, over half lightens
@@ -379,15 +381,16 @@ export class Marks {
     const { at: [u, v, w, t], long, deep: goes, tell = 0 }: PrintCell = PRINTS[kind], dot = len / long, W = PRINT_WIDE;
     this.n.set((this.height(x - e, y) - this.height(x + e, y)) / (2 * e * S), 1, (this.height(x, y - e) - this.height(x, y + e)) / (2 * e * S)).normalize();
     // The picture's top (−z once laid flat) points along the track.
-    this.q.setFromUnitVectors(this.up, this.n).multiply(this.q2.setFromAxisAngle(this.up, -ang - Math.PI / 2 + (odd - 0.5) * 0.16));
+    this.q.setFromUnitVectors(this.up, this.n).multiply(this.q2.setFromAxisAngle(this.up, -ang - Math.PI / 2 + (kind === 'drag' ? 0 : (odd - 0.5) * 0.16)));
     if (this.lumpy(x, y)) { const n = this.n, r = len * 0.36, at = h; for (let k = 0; k < 6; k++) { const dx = Math.cos(k * 1.047) * r, dz = Math.sin(k * 1.047) * r; h = Math.max(h, Math.min(at + 0.05, this.height(x + dx / S, y + dz / S) + (n.x * dx + n.z * dz) / n.y)); } }
-    this.m.compose(this.p.set(x * S, h + 0.012, y * S), this.q, this.s.set(w * dot, 1, t * dot));
+    const N = this.n, end = (k: number) => { const dx = Math.cos(ang) * k, dz = Math.sin(ang) * k; return kind === 'drag' ? (this.height(x + dx / S, y + dz / S) - h + (N.x * dx + N.z * dz) / N.y) * N.y : 0; }; this.lift.setXY(i, end(t * dot / 2), end(-t * dot / 2));
+    this.m.compose(this.p.set(x * S, h + (kind === 'drag' ? 0.03 : 0.012), y * S), this.q, this.s.set(w * dot, 1, t * dot));
     m.setMatrixAt(i, this.m);
     this.cell.setXYZW(i, (left ? u + w : u) / W, v / W, (left ? -w : w) / W, t / W);
     this.how.setXYZW(i, goes * long / PRINT_DEEP * (kind === 'scat' ? 1 : (snow ? 0.4 + 0.6 * deep : 0.2) * (0.4 + 0.75 * dark)), Math.min(1, dark * 2.2), snow ? 0.8 : 0.12, snow || kind === 'scat' ? 0 : 1 - 2.4 * tell);
     m.setColorAt(i, snow ? this.c.setRGB(1 - tell, 1 - tell * 0.8, 1 - tell * 0.45) : kind === 'scat' ? this.c.setRGB(1 - dark * 0.68, 1 - dark * 0.74, 1 - dark * 0.8) : this.c.setRGB(1 - dark * 0.48 - tell * 0.6, 1 - dark * 0.52 - tell * 0.6, 1 - dark * 0.6 - tell * 0.6)); // trodden wet, darkest where the foot went deepest
     m.count++;
   }
-  done() { const m = this.mesh; m.visible = m.count > 0; for (const a of [m.instanceMatrix, m.instanceColor!, this.cell, this.how]) { a.clearUpdateRanges(); a.addUpdateRange(0, m.count * a.itemSize); a.needsUpdate = true; } }
+  done() { const m = this.mesh; m.visible = m.count > 0; for (const a of [m.instanceMatrix, m.instanceColor!, this.cell, this.how, this.lift]) { a.clearUpdateRanges(); a.addUpdateRange(0, m.count * a.itemSize); a.needsUpdate = true; } }
   dispose() { this.mesh.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); this.mesh.dispose(); }
 }

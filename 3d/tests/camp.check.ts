@@ -281,7 +281,7 @@ describe('the camp', () => {
           at(11, 'debris', x + 6, y + 14, { built: built(), progress: r() * 400, wear: pick(0, 80), tarped: r() < 0.5 }), at(12, 'leanto', x + 12, y + 14, { built: built(), progress: r() * 100 }), at(13, 'quinzhee', x + 18, y + 14, { built: built(), progress: r() * 300, vented: r() < 0.5 }),
         ].filter(some);
         s.inv = { log: pick(0, 4, 30), stick: pick(0, 5, 40), bone: pick(0, 2, 20), fish_dried: pick(0, 900, 9000), meat_dried: pick(0, 900, 9000), pemmican: pick(0, 4000) }; s.iceHoles = [1, 2].map((d) => g.idx(x + 8, y + 6 + d)).filter(some); s.log.push({ minute: 0, text: pick('You took down a moose!', 'You took down a deer!', 'Nothing.'), tone: 'good' } as never);
-        camp.refresh(r() < 0.5); const fresh = stood(g); for (const kept of ['dirs', 'lays'] as const) (fresh as unknown as Record<string, unknown>)[kept] = (camp as unknown as Record<string, unknown>)[kept]; fresh.refresh(true);
+        camp.refresh(r() < 0.5); const fresh = stood(g); for (const kept of ['dirs', 'lays', 'hearths'] as const) (fresh as unknown as Record<string, unknown>)[kept] = (camp as unknown as Record<string, unknown>)[kept]; fresh.refresh(true);
         const now = shapes(camp); expect(now, `state ${i}`).toEqual(shapes(fresh)); expect(camp.fires.length).toBe(fresh.fires.length); expect(camp.solids).toEqual(fresh.solids); fresh.dispose(); N.add(now.join());
       }
       expect(N.size).toBeGreaterThan(35); camp.dispose(); expect(camp.group.children).toHaveLength(0);
