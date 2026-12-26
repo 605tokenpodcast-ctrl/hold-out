@@ -41,6 +41,7 @@ const GOLDEN: Record<number, string> = {
   28: 'fb0db74a', // hands-on hunting: the 3D game's hunts log the shot you took; every hunt in the 2D game plays out as on v27 (its hash held before this bump)
   29: '2ea312cc', // #183: turning from an animal to do something else costs the rest of the hunt (bots never do, so only the marker changed)
   30: '25dd14e0', // jobs that midnight or the night raid falls in work with what's left; one tarp, one lean-to; a full fire takes no more wood; creek nets worked through the ice (the bots play as on v29: its hash held before this bump)
+  31: '0a73bd86', // #245: a cabin's door can be shut (the bots leave it open, so only the marker changed: v30's hash held before this bump)
 };
 
 function fnv(text: string): string {

@@ -169,7 +169,8 @@ export const placeScan = (b: Build, m: THREE.Material, name: Scan, at: V, turn: 
 export const stone = (b: Build, m: THREE.Material, i: number, at: V, size: V, color: string, turn: V) => { const n = LAID.length; return b.add(m, rock(((i % n) + n) % n), color, trs(at, turn, size)); };
 /** Wood that's stood in the weather loses its red. */
 const GREYED = 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))) * vec3(1.05, 1.0, 0.93), 0.35);';
-const WOOD = '#a89f93', SNOW = '#d7e2f0', DARK = '#0b0a09';
+export const SNOW = '#d7e2f0';
+const WOOD = '#a89f93', DARK = '#0b0a09';
 
 interface Fire { st: Structure; at: THREE.Vector3; flames: Flame[]; /** where its smoke starts */ smokes: THREE.Vector3; spark: number }
 /** Stands `name` in the camp. `look` says all that its shapes come from: `make` is called again only once that's different. */
@@ -257,7 +258,7 @@ export class Camp {
   /** What the camp looks like, so it's only built again when something shows differently. */
   look(): string {
     const g = this.g, s = g.s, cover = snowCover(g.season), load = this.rackNow(), home = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, () => false).home;
-    return s.structures.map((st) => `${st.id}${st.type === 'campfire' ? (st.built ? fireKey(st.fuel, st.coals) : 'n') : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-'}${st.built && SHELTER_TYPES.includes(st.type) && g.fireInside(st) ? 'L' : ''}`).join()
+    return s.structures.map((st) => `${st.id}${st.type === 'campfire' ? (st.built ? fireKey(st.fuel, st.coals) : 'n') : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-'}${st.built && SHELTER_TYPES.includes(st.type) && g.fireInside(st) ? 'L' : ''}${st.doorShut ? 'D' : ''}`).join()
       + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY)}` : '') + (s.carcass ? `b${killReady(s.carcass.kind, carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY))}` : '') + (s.wolfKill ? `w${carcassStage(s.wolfKill.kcal, 'moose', true)}${killReady('moose', carcassStage(s.wolfKill.kcal, 'moose', true))}` : '')
       + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}${gearReady() ? 'm' : ''}${toolsReady() ? 't' : ''}|${this.kept()}`;
   }
@@ -318,10 +319,10 @@ export class Camp {
         const ground = (this.land.relief.at(bx / S, bz / S) + y) / 2;
         const lit = st.built && !!g.fireInside(st), look = shelterLook(st, cover), stage = st.built ? 3 : STAGED.includes(st.type) ? buildStage(st) : 0;
         const vent = st.type === 'quinzhee' && st.built && !!st.vented;
-        const o = put(`st${st.id}`, `${st.type}${st.x},${st.y},${stage}${lit}${vent}${JSON.stringify(look)}`, (b) => {
+        const o = put(`st${st.id}`, `${st.type}${st.x},${st.y},${stage}${lit}${vent}${!!st.doorShut}${JSON.stringify(look)}`, (b) => {
           b.home = true; // drawn whole: the eye keeps out of it (./eye.ts)
           // Local x runs across the body and -z back along it.
-          shelter(b, M, st.type, stage, look, lit, st.id, (lx, lz) => this.land.relief.at((cx - dx * lz - dy * lx) / S, (cz - dy * lz + dx * lx) / S) - ground);
+          shelter(b, M, st.type, stage, look, lit, st.id, (lx, lz) => this.land.relief.at((cx - dx * lz - dy * lx) / S, (cz - dy * lz + dx * lx) / S) - ground, !!st.doorShut);
           if (vent) b.ball(M.cut, [0.3, 1.86, -2.4], [0.09, 0.03, 0.09], DARK, [0, 0, 0], 8);
         }, cx, ground, cz, facing(dx, dy)); o.updateMatrixWorld();
         const hull = hullOf(st.type, stage, cx, ground, cz, dx, dy); if (hull) this.hulls.push(hull);
@@ -477,8 +478,9 @@ export class Camp {
     }
     for (const st of g.s.structures) {
       if (!st.built || !SHELTER_TYPES.includes(st.type) || !g.fireInside(st) || !HEARTHS.includes(st.type)) continue;
-      const [dx, dy] = this.dirOf(st);
-      out.push({ x: (st.x + 0.5) * S - dx * 0.1, y: this.land.relief.at(st.x + 0.5, st.y + 0.5) + 1.1, z: (st.y + 0.5) * S - dy * 0.1, color: 0xffb060, power: 11, reach: 10, flicker: 0.12 });
+      // Out at the doorway; from behind a shut door, at the window beside it.
+      const [dx, dy] = this.dirOf(st), shut = !!st.doorShut, side = shut ? 1.4 : 0;
+      out.push({ x: (st.x + 0.5) * S - dx * 0.1 - dy * side, y: this.land.relief.at(st.x + 0.5, st.y + 0.5) + (shut ? 1.3 : 1.1), z: (st.y + 0.5) * S - dy * 0.1 + dx * side, color: 0xffb060, power: shut ? 4.5 : 11, reach: shut ? 7 : 10, flicker: 0.12 });
     }
     return out;
   }
@@ -733,8 +735,8 @@ function cord(b: Build, M: CampMats, at: V, r: number, steep = false) {
 }
 export const WEATHERED = ['#c9b79c', '#b8a588', '#d3bf9e', '#ab997f', '#c2ab88'];
 
-/** A shelter in its own space: doorstep at the origin, its body running back along -z. `stage` 3 is finished. */
-export function shelter(b: Build, M: CampMats, type: string, stage: number, L: ShelterLook, lit: boolean, seed: number, ground: (x: number, z: number) => number = () => 0) {
+/** A shelter in its own space: doorstep at the origin, its body running back along -z. `stage` 3 is finished; `shut`: a cabin's door is (#245). */
+export function shelter(b: Build, M: CampMats, type: string, stage: number, L: ShelterLook, lit: boolean, seed: number, ground: (x: number, z: number) => number = () => 0, shut = false) {
   const r = rand(seed * 31 + 5), done = stage === 3, B = BODY[type], w = B.half, z0 = -B.near, z1 = -B.far, len = z0 - z1, zm = (z0 + z1) / 2;
   /** A bough laid on, its tip away from `at`: dark where the next row covers it, some of them gone brown. */
   const thatch = (at: V, size: number, rot: V, k = 1) => {
@@ -897,12 +899,12 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
   b.tone((x, y, z) => (z < z0 - 0.14 && z > z1 + 0.14 && Math.abs(x) < w - 0.06 && y < 2.2 ? 0.3 * Math.exp((z - z0) * 0.9) : 0.6 + 0.4 * clamp(y / 0.4 + 0.1)));
   b.box(M.earth, [0, 0.03, z0 - 0.6], [w * 2 - 0.1, 0.06, 1.1], '#2a2016');
   if (lit) firelit(b, M, w * 2 - 0.1, 2.1, [0, 1.0, z0 - 1.05], 0.34, [0.75, -0.7], 1.5, 0.25); else b.add(M.void, new THREE.PlaneGeometry(w * 2 - 0.1, 2.1), '#080706', trs([0, 1.0, z0 - 1.05]));
-  // A door of split boards standing ajar on leather hinges.
-  b.at = trs([-door - 0.02, 0, z0 + 0.17], [0, 0.95 + Math.PI, 0]);
-  for (let i = 0; i < 5; i++) b.plank(M.wood, [0.085 + i * 0.158, 0.92 + (r() - 0.5) * 0.04, 0], [0.15, 1.74 + r() * 0.05, 0.045], tint(), [0, 0, (r() - 0.5) * 0.01]);
-  for (const y of [0.38, 1.45]) b.plank(M.wood, [0.4, y, 0.04], [0.11, 0.76, 0.035], '#a58f70', [0, 0, 1.57]).plank(M.wood, [0.4, y, -0.04], [0.11, 0.76, 0.035], '#a58f70', [0, 0, 1.57]);
+  // A door of split boards on leather hinges, wide and high enough to lap over its frame: standing ajar, or shut.
+  b.at = trs([-door - 0.02, 0, z0 + 0.19], [0, shut ? 0 : 0.95 + Math.PI, 0]);
+  for (let i = 0; i < 6; i++) b.plank(M.wood, [0.085 + i * 0.163, 0.94 + (r() - 0.5) * 0.03, 0], [0.158, 1.84 + r() * 0.04, 0.045], tint(), [0, 0, (r() - 0.5) * 0.006]);
+  for (const y of [0.38, 1.45]) b.plank(M.wood, [0.49, y, 0.04], [0.11, 0.9, 0.035], '#a58f70', [0, 0, 1.57]).plank(M.wood, [0.5, y, -0.04], [0.11, 0.8, 0.035], '#a58f70', [0, 0, 1.57]);
   for (const y of [0.4, 1.47]) b.box(M.plain, [0.03, y, 0.065], [0.22, 0.09, 0.015], '#4a3020');
-  b.log(M.plain, [0.7, 0.86, 0.06], [0.7, 1.08, 0.06], 0.014, '#b8a67c').log(M.plain, [0.7, 0.86, -0.06], [0.7, 1.08, -0.06], 0.014, '#b8a67c');
+  b.log(M.plain, [0.86, 0.86, 0.06], [0.86, 1.08, 0.06], 0.014, '#b8a67c').log(M.plain, [0.86, 0.86, -0.06], [0.86, 1.08, -0.06], 0.014, '#b8a67c');
   b.at = null;
   // The window: a framed pane, a sill, and shutters folded back.
   const wx = 1.4, wy = 1.25, wz = z0 + 0.13;

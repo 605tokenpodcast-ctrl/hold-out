@@ -425,6 +425,33 @@ async function play(v) {
   say(Math.abs(room.north) < 0.05, 'and the compass still points north in there', room);
   await page.evaluate(() => window.holdout.scene.toggleInside());
   say(await until(page, () => !window.holdout.scene.inside), 'and come out again');
+  // A menu lists the jobs of where you opened it. Go in or out, by G or otherwise, and it's gone: no felling trees from indoors (#244).
+  const stale = await page.evaluate(() => {
+    const ui = window.holdout, sc = ui.scene, up = () => !document.querySelector('#panel').classList.contains('hidden'), left = [];
+    for (const menu of ['e', 'b', 'z']) for (const inside of [true, false]) { ui.press(menu); const opened = up(); ui.press('g'); if (!opened || up() || !!sc.inside !== inside) left.push(`${menu}, going ${inside ? 'in' : 'out'}`); ui.closePanel(); }
+    sc.toggleInside(); ui.press('e'); sc.leaveShelter(); if (up()) left.push('e, fetched out'); ui.closePanel(); // by the medics, or on foot by the door
+    return left;
+  });
+  say(!stale.length, 'going in or out closes the Act, Build and Sleep menus (#244)', stale);
+  // The door (#245): it's on the cabin's menu in there, or you tap the door itself. You see it close, and it never shuts you in.
+  const doorway = () => page.evaluate(() => { // from a few strides inside, looking out: the middle of the doorway on the screen, and the logs beside it
+    const sc = window.holdout.scene, r = sc.room, V = sc.me.constructor, H = innerHeight, W = innerWidth; r.pos.x = 0.1; r.pos.z = 0.4; r.spin.yaw = Math.PI; r.spin.pitch = 0.1; sc.draw(0);
+    const on = (x, y) => { const p = new V(x, y, 2).project(sc.camera); return { x: (p.x + 1) / 2 * W, y: (1 - p.y) / 2 * H }; }, door = on(0, 1), wall = on(0.8, 1);
+    return { door, wall, hover: [sc.hoverAt(door.x, door.y), sc.hoverAt(wall.x, wall.y)], over: document.elementFromPoint(door.x, door.y)?.closest('button')?.id ?? null };
+  });
+  const doorIs = () => page.evaluate(() => { const ui = window.holdout, sc = ui.scene, st = ui.game.s.structures.find((o) => o.id === 9901); return { shut: !!st.doorShut, closed: sc.room?.closed ?? null, inside: !!sc.inside, busy: sc.isBusy(), panel: ui.panel, again: ui.lastAction?.id ?? null }; });
+  const nowIs = (shut) => until(page, (shut) => { const ui = window.holdout, sc = ui.scene; return !sc.isBusy() && !!ui.game.s.structures.find((o) => o.id === 9901).doorShut === shut && sc.room?.closed === (shut ? 1 : 0); }, shut, 20000);
+  const menuRow = (words) => page.evaluate((words) => { const ui = window.holdout; if (!ui.panel) ui.press('e'); const b = [...document.querySelectorAll('#panel .mi')].find((e) => e.querySelector('.l')?.textContent === words); if (b) b.click(); return !!b; }, words);
+  await page.evaluate(() => { const ui = window.holdout; ui.lastAction = null; ui.scene.toggleInside(); });
+  const way = await doorway(); say(way.hover[0] && !way.hover[1] && !way.over, "the door is a thing to tap, and the wall isn't", way);
+  await tapAt(way.wall); await page.waitForTimeout(500); const idle = await doorIs(); say(!idle.busy && !idle.panel && !idle.shut, 'a tap on the wall does nothing', idle);
+  await tapAt((await doorway()).door); say(await nowIs(true), 'a tap on the door shuts it', await doorIs());
+  await page.screenshot({ path: `${OUT}${v.name}-door.png` });
+  say(await menuRow('Open the door') && await nowIs(false), 'and the menu opens it again', await doorIs()); const seen = await doorIs(); say(!seen.panel && seen.again === null, "with no menu in the way of seeing it, and it isn't the chore that Again repeats", seen);
+  await menuRow('Shut the door'); await nowIs(true);
+  await page.evaluate(() => { const sc = window.holdout.scene; sc.room.pos.x = 0; sc.room.pos.z = 1.4; sc.keys.add('w'); }); // (the view is still out of the door)
+  const gone = await until(page, () => !window.holdout.scene.inside, null, 30000); await page.evaluate(() => window.holdout.scene.keys.delete('w')); const left = await doorIs(); say(gone && left.shut, 'you can walk out of a shut cabin, and it stays shut behind you', left);
+  await page.evaluate(() => { const ui = window.holdout; delete ui.game.s.structures.find((o) => o.id === 9901).doorShut; ui.game.onStructures?.(); });
   // Every shader is a stop of a frame or more: what has been drawn once in a run doesn't have its own made again. (They're numbered as they're made.)
   // Other things may turn up meanwhile, a bird say, or what's made ahead of its time (ahead.ts), so it's the fewest of three more times that counts.
   const anew = await page.evaluate(() => {

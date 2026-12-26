@@ -118,6 +118,8 @@ export class Ui {
   private menuActions: Action[] = [];
   /** Tap to act: the thing the actions menu is about (null = everything here). */
   private focus: { kind: TapKind; id: number } | null = null;
+  /** The shelter you were in when the panel was opened (none: you were outside). A menu's jobs are for there. */
+  private openedIn: number | undefined;
   /** Owner, Dec 16: the opening instructions are a few short cards you tap through. Which one is showing. */
   private introAt = 0;
   /** #114: what the last job did, shown at the top of the menu it reopens (the menu covers the log). */
@@ -658,10 +660,12 @@ export class Ui {
     if (this.game && !this.touring && !this.elsewhere) writeSave(this.game.s);
   }
 
+  /** #245: whether a cabin's door can be seen to open and shut here. Not in this game, so its job isn't on the menu; the 3D game shows it. */
+  protected readonly doors: boolean = false;
   /** Owner, Dec 16: in the room view of a shelter, only indoor jobs (no felling trees from inside the A-frame). */
   private indoorOnly(list: Action[]): Action[] {
     const home = this.scene?.inside, g = this.game;
-    return home && g ? list.filter((a) => indoorJob(g, a, home)) : list;
+    return list.filter((a) => (this.doors || a.id !== 'door') && (!home || !g || indoorJob(g, a, home)));
   }
 
   /** #124: back from a camp tour to the challenge it belongs to. */
@@ -729,6 +733,8 @@ export class Ui {
   refresh() {
     const g = this.game;
     if (!g || !document.getElementById('day')) return;
+    // #244: you've gone in or out since the menu was made, by G, on foot or with the medics. Its jobs aren't the ones you can do here.
+    if ((this.panel === 'actions' || this.panel === 'build' || this.panel === 'sleep') && this.scene?.inside?.id !== this.openedIn) this.closePanel();
     const s = g.s;
     const c = g.climate;
     if (this.elsewhere) g.maxMinute = s.minute;
@@ -766,8 +772,8 @@ export class Ui {
     if (!this.scene?.isBusy() && !s.exit) {
       const tour = !!this.touring; // #124: a visitor only looks round
       const acts = tour ? [] : this.indoorOnly(g.actionsHere()).filter((a) => a.id !== 'sleep');
-      // The E hint never suggests packing up: pulling the net or scattering the fire is in the menu, not the nudge.
-      const first = acts.find((a) => !a.disabled && a.id !== 'netup' && a.id !== 'snareup' && a.id !== 'putout');
+      // The E hint never suggests packing up: pulling the net or scattering the fire is in the menu, not the nudge. Nor the cabin door (#245).
+      const first = acts.find((a) => !a.disabled && a.id !== 'netup' && a.id !== 'snareup' && a.id !== 'putout' && a.id !== 'door');
       const rep = tour ? null : this.repeatable();
       const night = !tour && (g.hour >= 20 || g.hour < 5);
       const parts: string[] = [];
@@ -943,14 +949,23 @@ export class Ui {
 
   private run(a: Action, reopen: Panel = null) {
     const focus = this.focus; // the menu comes back on the same thing after the job
+    const door = a.id === 'door'; // #245: you watch it swing, with no menu over it; and Again is still for the last chore
     this.closePanel();
-    if (a.id !== 'sleep') this.lastAction = { id: a.id, label: a.label };
+    if (a.id !== 'sleep' && !door) this.lastAction = { id: a.id, label: a.label };
     this.resultBuf = [];
     this.scene?.runAction(a, () => {
       const said = this.resultBuf ?? [];
       this.resultBuf = null;
-      if (reopen && this.game && !this.game.s.exit && this.panel === null) { this.focus = focus; this.carry = said.slice(-3); this.openPanel(reopen); }
+      if (reopen && !door && this.game && !this.game.s.exit && this.panel === null) { this.focus = focus; this.carry = said.slice(-3); this.openPanel(reopen); }
     });
+  }
+
+  /** Does a job on something you tapped in the room itself (#245: the cabin's door), if it can be done just now. */
+  doHere(id: string) {
+    const g = this.game;
+    if (!g || g.s.exit || this.touring || this.panel || this.scene?.isBusy()) return;
+    const a = this.indoorOnly(g.actionsHere()).find((x) => x.id === id && !x.disabled);
+    if (a) this.run(a);
   }
 
   /** The Again button sits by the walking thumb, so for a tree it opens that tree's menu instead of felling it. True if it did. */
@@ -1009,6 +1024,7 @@ export class Ui {
     const fresh = this.panel !== p;
     if (fresh || p === 'actions') this.shownAt = performance.now();
     this.panel = p;
+    this.openedIn = this.scene?.inside?.id;
     panel.classList.remove('hidden');
     panel.className = `panel panel-${p}`;
     if (p === 'actions' || p === 'build') {

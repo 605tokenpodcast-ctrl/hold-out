@@ -8,7 +8,7 @@
  * Runs saved before versions existed have no marker and count as version 1. A run carried across an
  * update gets a second marker where it went on under the new rules (stampVersion in replay.ts).
  */
-export const SIM_VERSION = 30;
+export const SIM_VERSION = 31;
 
 /** #117/#121: wild challenges began with these rules. An older client plays them luck-free, so a wild challenge can't hold its run. */
 export const WILD_SINCE = 16;
@@ -54,4 +54,5 @@ export const SERVED_UNTIL: Record<number, number> = {
   27: Date.parse('2026-12-22T23:45:00Z') + GRACE, // v28 (hands-on hunting in the 3D game: hunts there are logged with the shot you took) goes live
   28: Date.parse('2026-12-23T06:00:00Z') + GRACE, // v29 (#183: turning from an animal to do something else costs the rest of the hunt) goes live
   29: Date.parse('2026-12-25T00:00:00Z') + GRACE, // v30 (jobs work with what midnight and the night raid left of things; one tarp, one lean-to; a full fire takes no more wood; a net in the creek can be worked through the ice) goes live
+  30: Date.parse('2026-12-26T06:30:00Z') + GRACE, // v31 (#245: a cabin's door can be shut, a little warmer when it blows) goes live
 };

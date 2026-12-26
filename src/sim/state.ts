@@ -51,6 +51,8 @@ export interface Structure {
   coals?: number;
   /** A-frame/cabin: snow load and gaps in the chinking, 0..100. */
   wear?: number;
+  /** Cabin: its door is shut (#245). Left alone, it stands open. */
+  doorShut?: boolean;
   /** Shelter lashed down with cordage against storms. */
   lashed?: boolean;
   /** A-frame/debris hut: your tarp is stretched over the roof (review #3). */

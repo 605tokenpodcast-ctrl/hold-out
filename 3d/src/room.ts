@@ -12,8 +12,9 @@ import { darkness, dayOf, hourOf, snowCover } from '../../src/sim/climate';
 import { shelterLook } from '../../src/game/struct-look';
 import { coalStep, fireKey, fireLook, FIRE_SIZE, fireTier } from '../../src/game/fire-look';
 import { frostLevel, roomAir, roomHeat, warmth, wetPatches } from '../../src/game/room-look';
-import { Build, TIMBER, clamp, dispose, mix, patch, rand, trs, type Grain } from './kit';
-import { boughBed, campfire, type CampMats, duffMat, placeScan, stone, WEATHERED } from './camp';
+import { Build, TIMBER, U, clamp, dispose, ease, mix, patch, rand, trs, type Grain } from './kit';
+import { boughBed, campfire, type CampMats, duffMat, placeScan, SNOW, stone, WEATHERED } from './camp';
+import { leaks, sifted, windIn } from './drafts';
 import { bowAt, cards, cup, carvedMan, harmonica, journal, pan, rod, shovel, spear, spoon } from './things';
 import { view } from '../../src/game/textures';
 import { bowSaw, toolShape } from './figure';
@@ -32,6 +33,8 @@ const PLANS: Record<Kind, Plan> = {
 };
 /** A cabin's door and window in its front wall: half the door's width; the window's middle and half its width and height. */
 const DOOR = 0.5, PANE = { x: 1.4, y: 1.25, w: 0.31, h: 0.25 };
+/** The turn of a cabin's door on its hinges: standing ajar outside, and shut across the doorway. */
+const AJAR = 0.95 + Math.PI, SHUT = 2 * Math.PI;
 /** How high your eyes are, and the furthest the camera stands behind you. */
 const HEAD = 1.52, BACK = 3.2;
 /** How the country outside is looked at for a room (World3D.lookOut): straight out of the door, this wide (the tangent of half the angle, across and up), in no more dots across than `w`. */
@@ -73,6 +76,8 @@ export class RoomMats {
   /** Daylight between the logs, and rain past the door. */
   readonly glint = new THREE.MeshBasicMaterial({ color: 0, toneMapped: false, fog: false });
   readonly rain = new THREE.LineBasicMaterial({ color: 0, transparent: true, opacity: 0.4, depthWrite: false, toneMapped: false, fog: false });
+  /** How hard the air blows on the flames in here, and which way over x and z. */
+  readonly draft = { value: 0 }; readonly blow = new THREE.Vector2(-1, 0);
   constructor(private tex: Textures) {
     const rime = { uniforms: { uFrost: this.frost, uDamp: this.wet }, pars: 'uniform float uFrost; uniform float uDamp;' };
     // Hoarfrost: a thin bloom over everything, thicker in patches and grainy close to, as it is on cold wood. (In wide blotches it looked like snow blown in.)
@@ -83,7 +88,7 @@ export class RoomMats {
     this.bough = patch(new THREE.MeshLambertMaterial({ map: tex.thatch, normalMap: tex.thatchN, vertexColors: true, side: THREE.FrontSide }), { ...rime, key: 'room-bough', color: frosted });
     this.floor = duffMat(tex, 'room-floor', { ...rime, snow: false, color: 'diffuseColor.rgb *= 1.0 - 0.6 * uDamp * smoothstep(0.55, 0.75, vnoise(vWP.xz * 1.6 + 9.0));' });
   }
-  flame(i: number) { return this.flames[i] ??= new Flame(i + 1, this.tex.flame); }
+  flame(i: number) { return this.flames[i] ??= new Flame(i + 1, this.tex.flame, this.draft, this.blow); }
   dispose() { this.wall.dispose(); this.pack.dispose(); this.bough.dispose(); this.floor.dispose(); this.view.dispose(); this.glint.dispose(); this.rain.dispose(); this.seen.dispose(); for (const f of this.flames) f.dispose(); }
 }
 
@@ -115,19 +120,28 @@ export class Room {
   /** The minute of the run and the moment the country outside was last looked at. */
   private lookedAt = { minute: -1e9, real: -1e9 };
   private flakes: Puffs | null = null; private streaks: THREE.LineSegments | null = null; private fallT = 0;
+  /** Which way the wind outside blows, over x and z in here. */
+  private blows: [number, number];
+  /** The thin places in a cabin's walls: `n` points into the room, and `on` is how squarely the wind blows on that wall. */
+  private slits: { x: number; y: number; z: number; nx: number; nz: number; len: number; on: number }[] = [];
+  /** A cabin's door (#245), how far shut it is, 0..1, and how long you'll have held it open yet, in seconds. */
+  private leaf: THREE.Object3D | null = null; private closed = 0; private held = 0.35; private met = false;
+  /** Snow that has sifted in at them (#246): what's drawn of it, how deep that is, and the last few minutes' worth by the clock. */
+  private drift = new THREE.Group(); private deep = 0; private fell = { at: -1, k: 0 }; private airT = 0; private siftT = 0;
   /** Something's boiling or cooking (#160), and how sooty the pot is by now. */
   steaming = false; private boil = 0; private use = new PotUse();
   private soot() { return this.g.s.kit.includes('pot') ? sootOf(this.use.count(this.g.s)) : 0; }
   readonly spin: { yaw: number; pitch: number; dist: number };
 
-  constructor(private g: Game, readonly st: Structure, private mats: CampMats, private tex: Textures, private own: RoomMats) {
+  /** `into`: the way the shelter lies from its doorstep (Camp.dirOf). */
+  constructor(private g: Game, readonly st: Structure, private mats: CampMats, private tex: Textures, private own: RoomMats, into: readonly [number, number] = [0, -1]) {
     this.film = tex.flame; own.frost.value = 0;
     this.kind = st.type as Kind; const P = this.plan = PLANS[this.kind];
     this.pos.z = P.d / 2 - 0.35;
-    this.walled = this.kind === 'cabin';
+    this.walled = this.kind === 'cabin'; this.blows = this.walled ? windIn(into) : [-1, 0]; own.blow.set(...this.blows);
     this.spin = this.walled ? { yaw: 0, pitch: 0.1, dist: BACK } : { yaw: 0.45, pitch: 0.72, dist: this.kind === 'debris' ? 4.6 : 6.6 };
     this.scene.background = new THREE.Color(0x07080a);
-    this.shell = this.build(); this.scene.add(this.shell, this.stuff);
+    this.shell = this.build(); this.scene.add(this.shell, this.stuff, this.drift);
     const fog = { near: 50, far: 60, color: new THREE.Color(0) };
     this.smoke = new Puffs(90, tex.puff, fog); this.sparks = new Puffs(40, null, fog);
     this.fireLight.position.set(P.fire[0], 0.6, P.fire[2]);
@@ -178,21 +192,28 @@ export class Room {
         flat(this.own.pack, x, 0.125 + j * 0.25, z, nx, nz, len, 0.25, '#5f5b38');
       };
       const worn = shelterLook(this.st, 0).gaps, zf = d / 2, P = PANE;
+      /** A seam between two logs where the moss has shrunk or dropped out: a thin line of daylight, and a way in for the wind. */
+      const slit = (x: number, y: number, z: number, nx: number, nz: number, len: number, out = 0.024) => { flat(this.own.glint, x, y, z, nx, nz, len, 0.012, 0xffffff, out); this.slits.push({ x, y, z, nx, nz, len, on: Math.max(0, this.blows[0] * nx + this.blows[1] * nz) }); };
+      this.slits = [];
       for (let j = 0; j < 8; j++) {
         for (const s of [-1, 1]) half(s * w / 2, j, 0, -s, 0, d + 0.12);
         // The front wall: a doorway seven courses high, and a window in two of them.
         const runs: [number, number][] = j === 7 ? [[-e, e]] : j === 4 || j === 5 ? [[-e, -DOOR], [DOOR, P.x - P.w], [P.x + P.w, e]] : [[-e, -DOOR], [DOOR, e]];
         for (const [from, to] of runs) half((from + to) / 2, j, zf, 0, -1, to - from);
       }
-      // Daylight between the logs where the moss has shrunk or dropped out: a few thin lines, more in a cabin that wants seeing to.
-      for (const s of [-1, 1]) for (let i = 0, n = worn ? 10 : 3; i < n; i++) { const len = 0.06 + r() * r() * (worn ? 0.5 : 0.3); flat(this.own.glint, s * w / 2, (1 + Math.floor(r() * 7)) * 0.25, -d / 2 + 0.3 + r() * (d - 0.6), -s, 0, len, 0.012, 0xffffff, 0.024); }
-      for (let i = 0, n = worn ? 5 : 2; i < n; i++) { const left = r() < 0.6; flat(this.own.glint, left ? -1.9 + r() * 1.2 : 1.85 + r() * 0.25, (1 + Math.floor(r() * 6)) * 0.25, zf, 0, -1, 0.06 + r() * 0.2, 0.012, 0xffffff, 0.024); }
-      // Door posts, and the door of split boards standing ajar outside them.
+      // A few of them in any cabin, more in one that wants seeing to.
+      for (const s of [-1, 1]) for (let i = 0, n = worn ? 10 : 3; i < n; i++) { const len = 0.06 + r() * r() * (worn ? 0.5 : 0.3); slit(s * w / 2, (1 + Math.floor(r() * 7)) * 0.25, -d / 2 + 0.3 + r() * (d - 0.6), -s, 0, len); }
+      for (let i = 0, n = worn ? 5 : 2; i < n; i++) { const left = r() < 0.6; slit(left ? -1.9 + r() * 1.2 : 1.85 + r() * 0.25, (1 + Math.floor(r() * 6)) * 0.25, zf, 0, -1, 0.06 + r() * 0.2); }
+      // The back wall is of whole logs, so its seams lie deeper; clear of the hearth.
+      const q = rand(this.st.id * 7 + 5); for (let i = 0, n = worn ? 6 : 1; i < n; i++) slit(-0.5 + q() * 2.4, (1 + Math.floor(q() * 7)) * 0.25, -d / 2, 0, 1, 0.08 + q() * 0.25, 0.07);
+      // Door posts, and the door of split boards hung on the outside of them, high and wide enough to cover the doorway when it's shut.
       for (const x of [-DOOR, DOOR]) b.plank(W, [x, 0.92, zf + 0.06], [0.1, 1.88, 0.3], '#a58f70');
-      b.at = trs([-DOOR - 0.02, 0, zf + 0.23], [0, 0.95 + Math.PI, 0]);
-      for (let i = 0; i < 5; i++) b.plank(W, [0.085 + i * 0.158, 0.92 + (r() - 0.5) * 0.04, 0], [0.15, 1.74 + r() * 0.05, 0.045], tint(), [0, 0, (r() - 0.5) * 0.01]);
-      for (const y of [0.38, 1.45]) b.plank(W, [0.4, y, -0.04], [0.11, 0.76, 0.035], '#a58f70', [0, 0, 1.57]);
-      b.at = null;
+      const D = new Build();
+      for (let i = 0; i < 6; i++) D.plank(W, [0.085 + i * 0.165, 0.99 + (r() - 0.5) * 0.03, 0], [0.16, 1.97 + r() * 0.03, 0.045], tint(), [0, 0, (r() - 0.5) * 0.005]);
+      for (const y of [0.38, 1.45]) D.plank(W, [0.497, y, -0.04], [0.11, 0.92, 0.035], '#a58f70', [0, 0, 1.57]);
+      D.log(K, [0.86, 0.84, -0.085], [0.86, 1.1, -0.085], 0.016, '#b8a67c', 0.014, 6).log(K, [0.86, 0.87, -0.02], [0.86, 0.87, -0.085], 0.012, '#b8a67c', 0.012, 5).log(K, [0.86, 1.07, -0.02], [0.86, 1.07, -0.085], 0.012, '#b8a67c', 0.012, 5); // a pull of bent wood
+      D.tone((x, y) => (0.6 + 0.35 * clamp(Math.min(x, 0.99 - x) / 0.2)) * (0.62 + 0.38 * clamp(1.6 - y * 0.55)));
+      this.leaf = D.group(); this.leaf.position.set(-DOOR - 0.02, 0, zf + 0.23); this.leaf.rotation.y = mix(AJAR, SHUT, ease(0, 1, this.closed));
       // The window: its frame set in the wall, and a cross of sticks.
       for (const s of [-1, 1]) b.plank(W, [P.x + s * (P.w + 0.01), P.y, zf + 0.06], [0.05, P.h * 2 + 0.1, 0.27], '#a58f70').plank(W, [P.x, P.y + s * (P.h + 0.01), zf + 0.06], [0.05, P.w * 2 + 0.12, s < 0 ? 0.36 : 0.27], '#b39c7a', [0, 0, 1.57]);
       b.plank(W, [P.x, P.y, zf + 0.1], [0.03, P.h * 2, 0.03], '#a58f70').plank(W, [P.x, P.y, zf + 0.1], [0.03, P.w * 2, 0.03], '#a58f70', [0, 0, 1.57]);
@@ -230,7 +251,7 @@ export class Room {
     }
     // The corners keep some dark, and the smoke has browned the top.
     b.tone((x, y, z) => { const e = Math.min(w / 2 - Math.abs(x) + (this.kind === 'cabin' ? 0.1 : y * 0.5), d / 2 - Math.abs(z) + 0.1); return (0.55 + 0.45 * clamp(e / 0.35)) * (0.62 + 0.38 * clamp(1.6 - y * 0.55)); });
-    const g = b.group(); g.traverse((o) => { o.castShadow = false; });
+    const g = b.group(); if (this.leaf) g.add(this.leaf); g.traverse((o) => { o.castShadow = false; });
     if (this.walled) for (const far of [new THREE.PlaneGeometry(40, 10).rotateY(Math.PI).translate(0, 3, d / 2 + 1.8), new THREE.PlaneGeometry(40, 1.8).rotateX(-Math.PI / 2).translate(0, -0.08, d / 2 + 0.9)]) g.add(new THREE.Mesh(far, this.own.view));
     return g;
   }
@@ -239,10 +260,10 @@ export class Room {
   refresh() {
     const g = this.g, s = g.s, inv = s.inv, f = this.fireOf(), has = (k: string) => s.kit.includes(k), n = (k: string) => Math.min(6, Math.ceil(inv[k] ?? 0));
     const food = ['fish_raw', 'fish_cooked', 'fish_dried', 'meat_raw', 'meat_cooked', 'meat_dried', 'salted', 'fat', 'berries', 'mushrooms', 'roots', 'bannock', 'flour', 'trailmix', 'pemmican', 'bars'].map((k) => Math.min(3, Math.ceil(inv[k] ?? 0)));
-    const key = [f ? fireKey(f.fuel, f.coals) : '-', Math.min(12, g.count('log')), Math.min(8, g.count('stick')), food.join(''), g.count('water') > 0, g.count('spear') > 0, g.count('snowshoes') > 0, g.count('cordage') > 0, g.count('firstaid') > 0, (s.carved ?? []).join(), this.soot(), gearReady() ? 'm' : '', toolsReady() ? 't' : ''].join('|');
+    const come = `${gearReady()}${toolsReady()}${this.walled && shelterLook(this.st, 0).gaps}`;
+    const key = [f ? fireKey(f.fuel, f.coals) : '-', Math.min(12, g.count('log')), Math.min(8, g.count('stick')), food.join(''), g.count('water') > 0, g.count('spear') > 0, g.count('snowshoes') > 0, g.count('cordage') > 0, g.count('firstaid') > 0, (s.carved ?? []).join(), this.soot(), come].join('|');
     if (key === this.key) return;
-    const come = `${gearReady()}${toolsReady()}`;
-    if (this.come !== come && this.key) { dispose(this.shell); this.shell = this.build(); this.scene.add(this.shell); } // they came while you were in here
+    if (this.come !== come && this.key) { dispose(this.shell); this.shell = this.build(); this.scene.add(this.shell); } // the shapes came, or the chinking went or was seen to, while you were in here
     this.key = key; this.come = come;
     for (const x of this.flames) x.mesh.removeFromParent(); this.flames = [];
     for (const c of [...this.stuff.children]) dispose(c);
@@ -317,7 +338,10 @@ export class Room {
     if (!l) return false;
     const P = this.plan, v = 1.35 * k * dt / l; let x = this.pos.x + mx * v, z = this.pos.z + mz * v;
     const door = Math.abs(x) < 0.5;
-    if (z > P.d / 2 - 0.25 && door && !(this.kind === 'debris' && this.fireOf() && z > P.d / 2 + 0.05)) { if (z > P.d / 2 + 0.1) return true; } else z = Math.min(z, P.d / 2 - 0.25);
+    if (z > P.d / 2 - 0.25 && door && !(this.kind === 'debris' && this.fireOf() && z > P.d / 2 + 0.05)) {
+      if (this.st.doorShut) this.held = 0.5; // a shut door swings open before you, and stays so while you're in it
+      if (this.closed > 0.35) z = Math.min(z, Math.max(this.pos.z, P.d / 2 - 0.25)); else if (z > P.d / 2 + 0.1) return true;
+    } else z = Math.min(z, P.d / 2 - 0.25);
     if (this.kind === 'debris' && z > P.d / 2 - 0.02) return true;
     z = Math.max(z, -P.d / 2 + (this.kind === 'debris' ? 0.9 : 0.3));
     const hw = P.w / 2 - (this.kind === 'cabin' ? 0.32 : this.kind === 'aframe' ? 0.85 : 0.7); x = clamp(x, -hw, hw);
@@ -325,6 +349,20 @@ export class Room {
     if (this.fireOf() && d < 0.62) { x = fx + (x - fx) / (d || 1) * 0.62; z = fz + (z - fz) / (d || 1) * 0.62; }
     this.pos.x = x; this.pos.z = z;
     return false;
+  }
+  /** Moves the door toward where it's been put: shut, but for when somebody is going through it. */
+  private swing(dt: number) {
+    this.held = Math.max(0, this.held - dt); const was = this.closed, want = this.st.doorShut && !this.held ? 1 : 0;
+    this.closed = clamp(was + clamp(want - was, -dt / 0.4, dt / 0.55)); if (this.closed === 1 && was < 1) this.met = true;
+    this.leaf!.rotation.y = mix(AJAR, SHUT, ease(0, 1, this.closed));
+  }
+  /** Whether the door has met its frame since this was last asked, for the sound of it. */
+  knock(): boolean { const k = this.met; this.met = false; return k; }
+  /** Whether a place on the screen (-1..1, across and up) is the doorway, or the door in it. */
+  doorAt(x: number, y: number, cam: THREE.Camera): boolean {
+    if (!this.leaf) return false;
+    const a = cam.position, d = new THREE.Vector3(x, y, 0.5).unproject(cam).sub(a), t = (this.plan.d / 2 - a.z) / d.z, across = a.x + d.x * t, up = a.y + d.y * t;
+    return t > 0 && Math.abs(across) < DOOR + 0.05 && up > -0.05 && up < 1.85;
   }
   /** Fills in the air (°F) you breathe in here, for your breath. */
   air = 40;
@@ -336,46 +374,102 @@ export class Room {
     this.refresh();
     this.air = roomAir(g.air, warm);
     const want = frostLevel(heat, g.air); this.own.frost.value += clamp(want - this.own.frost.value, -dt * 0.12, dt * 0.5); this.own.wet.value = this.kind === 'cabin' ? 0 : wetPatches(g.groundDamp(this.st)) / 3;
-    const L = fireLook(f?.fuel ?? 0, f?.coals), burning = this.burning = !!f && f.fuel > 0;
-    if (burning) { const k = FIRE_SIZE[fireTier(f!.fuel)] * 0.8; if (this.film) { this.flames[0]?.set(0.82 * k, 1.2 * k, 1); this.flames[1]?.set(0.62 * k, 0.85 * k, 0.85); } else { this.flames[0]?.set(0.95 * k, 1.25 * k, 1); this.flames[1]?.set(0.65 * k, 0.9 * k, 0.9); this.flames[2]?.set(0.6 * k, 0.75 * k, 0.9); } }
-    const fl = 1 + (Math.sin(t / 90) * 0.05 + Math.sin(t / 37) * 0.03 + Math.random() * 0.03) * (1 + 2 * L.flicker);
+    const L = fireLook(f?.fuel ?? 0, f?.coals), burning = this.burning = !!f && f.fuel > 0, glow = burning ? L.a : f && coalStep(f.coals) ? 0.12 * L.a : 0;
+    if (this.walled) { this.swing(dt); this.drafts(dt, dark, glow); } else this.own.draft.value = U.wind.value;
+    const gutter = this.walled ? this.own.draft.value : 0;
+    if (burning) { const k = FIRE_SIZE[fireTier(f!.fuel)] * 0.8 * (1 - 0.15 * gutter); if (this.film) { this.flames[0]?.set(0.82 * k, 1.2 * k, 1); this.flames[1]?.set(0.62 * k, 0.85 * k, 0.85); } else { this.flames[0]?.set(0.95 * k, 1.25 * k, 1); this.flames[1]?.set(0.65 * k, 0.9 * k, 0.9); this.flames[2]?.set(0.6 * k, 0.75 * k, 0.9); } }
+    const fl = 1 + (Math.sin(t / 90) * 0.05 + Math.sin(t / 37) * 0.03 + Math.random() * 0.03) * (1 + 2 * L.flicker + 3 * gutter);
     this.fireLight.color.set(burning ? 0xffb478 : 0xff5a24); this.fireLight.intensity = (burning ? 17 * L.a : f && coalStep(f.coals) ? 2.2 * L.a : 0) * fl;
     const snow = snowCover(g.season);
-    if (this.walled) this.daylight(dt, dark, burning ? L.a : f && coalStep(f.coals) ? 0.12 * L.a : 0);
+    if (this.walled) this.daylight(dt, dark, glow);
     else { this.day.intensity = (1 - dark) * (1.1 + 0.4 * snow); this.hemi.intensity = 0.34 + (1 - dark) * 0.6; this.hemi.color.set(this.own.frost.value > 0.3 ? 0xa9c2e6 : 0xc6d4e6); }
     this.lamp.intensity = dark > 0.3 && !burning ? dark * 5 : 0; this.lamp.position.set(this.pos.x, 1.6, this.pos.z);
     if (L.smokeEvery && this.kind !== 'cabin') { this.puffT += dt * 1000; if (this.puffT > L.smokeEvery) { this.puffT = 0; const [x, , z] = this.plan.fire; this.smoke.add(x, 0.6, z, (Math.random() - 0.5) * 0.1, 0.5, (Math.random() - 0.5) * 0.1, 3, 0.2, 1.1, L.smokeA * 0.8, [0.5, 0.48, 0.46], 0, PUFF.smoke); if (burning && Math.random() < 0.4) this.sparks.add(x, 0.4, z, (Math.random() - 0.5) * 0.5, 1.2, (Math.random() - 0.5) * 0.5, 0.8, 0.03, 0.01, 1, [1, 0.6, 0.2], 0.4); } }
     if (this.steaming) { // off the pot, or off the fire if that's all there is
       const [x, , z] = this.plan.fire, pot = this.g.s.kit.includes('pot');
       this.boil += dt * 11 * (view.dpr === 1 && view.canBeSharp ? 0.5 : 1);
-      for (; this.boil > 1; this.boil--) this.smoke.add(x + (pot ? 0.62 : 0) + (Math.random() - 0.5) * 0.1, pot ? 0.24 : 0.5, z + (pot ? 0.3 : 0) + (Math.random() - 0.5) * 0.1, (Math.random() - 0.5) * 0.06, 0.4 + Math.random() * 0.2, (Math.random() - 0.5) * 0.06, 1.7, 0.08, 0.5, 0.6, [0.9, 0.9, 0.88], 0, PUFF.wisp);
+      for (; this.boil > 1; this.boil--) this.smoke.add(x + (pot ? 0.62 : 0) + (Math.random() - 0.5) * 0.1, pot ? 0.24 : 0.5, z + (pot ? 0.3 : 0) + (Math.random() - 0.5) * 0.1, (Math.random() - 0.5) * 0.06 + this.blows[0] * gutter * 0.6, 0.4 + Math.random() * 0.2, (Math.random() - 0.5) * 0.06 + this.blows[1] * gutter * 0.6, 1.7, 0.08, 0.5, 0.6, [0.9, 0.9, 0.88], 0, PUFF.wisp);
     }
     this.smoke.update(dt, 0); this.sparks.update(dt, 0);
   }
   /**
+   * The weather that gets in where the chinking has worn out (#246), on the side the wind blows on: a draft that leans the flames, cold air that
+   * steams a little as it comes in and sinks along the wall, and in a snowstorm fine snow, that lies there after. Nothing of it while the chinking is sound.
+   */
+  private drafts(dt: number, dark: number, fire: number) {
+    const w = this.weather, leak = leaks(this.st.wear), hard = leak * w.wind, t = performance.now() / 1000, any = Math.random;
+    this.own.draft.value = hard * (0.8 + 0.2 * Math.sin(t * 1.1 + 2 * Math.sin(t * 0.37)));
+    const tick = Math.floor(this.g.s.minute / 10); if (leak && this.fell.at !== tick) this.fell = { at: tick, k: sifted(this.g) };
+    const deep = Math.round(leak * this.fell.k * 8) / 8; if (deep !== this.deep) this.settle(deep);
+    const ways = hard > 0.01 ? this.slits.filter((s) => s.on > 0.2) : []; if (!ways.length) return;
+    const k = this.bright < 0 ? 1 - dark : this.bright, c = this.sky, few = view.dpr === 1 && view.canBeSharp ? 0.5 : 1, day = Math.min(0.8, 0.05 + k * 0.5), lit: [number, number, number] = [mix(c.r, 1, 0.5) * day + 0.34 * fire, mix(c.g, 1, 0.5) * day + 0.26 * fire, mix(c.b, 1, 0.5) * day + 0.19 * fire];
+    /** Somewhere along one of the thin places, just inside it. */
+    const at = () => { let s = ways[Math.floor(any() * ways.length)]; if (any() > s.on) s = ways[Math.floor(any() * ways.length)]; const u = (any() - 0.5) * s.len; return { s, x: s.x + s.nx * 0.05 + s.nz * u, z: s.z + s.nz * 0.05 - s.nx * u }; };
+    const cold = 0.35 + 0.65 * ease(45, 10, this.g.air); // the colder it is, the more the air steams
+    for (this.airT += dt * 9 * hard * few; this.airT > 1; this.airT--) { const { s, x, z } = at(), v = 0.25 + any() * 0.35 + hard * 0.3; this.smoke.add(x, s.y, z, s.nx * v, -0.06 - any() * 0.12, s.nz * v, 1.7 + any() * 0.9, 0.07, 0.55 + any() * 0.25, (0.16 + 0.14 * hard) * cold, lit, 0.05, PUFF.wisp); }
+    for (this.siftT += dt * 110 * hard * Math.pow(w.snow, 0.7) * few; this.siftT > 1; this.siftT--) {
+      const { s, x, z } = at(), v = 0.4 + any() * 0.9, fall = 1.6 + any() * 1.4, secs = Math.min(1.25, Math.sqrt(2 * s.y / fall)), size = 0.013 + any() * any() * 0.02;
+      this.flakes!.add(x, s.y, z, s.nx * v + (any() - 0.5) * 0.25, -0.02, s.nz * v + (any() - 0.5) * 0.25, secs, size, size, 0.95, [lit[0] + 0.12, lit[1] + 0.12, lit[2] + 0.13], fall);
+    }
+  }
+  /** Lays the snow that has sifted in, `deep` of 1: a low bank along the foot of each wall the wind blows on, deepest under the thin places, and a little on the logs below those. */
+  private settle(deep: number) {
+    this.deep = deep; for (const c of [...this.drift.children]) dispose(c);
+    if (!deep) return;
+    const b = new Build(), M = this.mats.snow, { w, d, fire } = this.plan, r = rand(this.st.id + 29), wave = r() * 6;
+    // What's caught on the round of the log below a thin place: over its shoulder from the seam, further here than there, and run out toward the ends.
+    for (const s of this.slits) if (s.on > 0.3) {
+      const long = s.len * 1.2 + 0.07, back = s.nz > 0 ? -0.12 : -0.06, g = new THREE.PlaneGeometry(1, 1, Math.ceil(long * 60), 4), p = g.attributes.position, k = r() * 9;
+      for (let i = 0; i < p.count; i++) {
+        const t = p.getX(i), q = 0.5 - p.getY(i), much = deep * s.on * (1 - 4 * t * t) * (0.68 + 0.22 * Math.sin(t * long * 26 + k) + 0.1 * Math.sin(t * long * 71 + k * 2)), turn = 0.16 + q * (0.08 + 0.62 * much), up = 0.125 + (q < 1 ? 0.0015 + 0.009 * much * Math.sin(Math.PI * (0.35 + 0.65 * q)) : -0.002), out = back + up * Math.sin(turn);
+        p.setXYZ(i, s.x + s.nx * out + s.nz * t * long, s.y - 0.125 + up * Math.cos(turn), s.z + s.nz * out - s.nx * t * long);
+      }
+      g.computeVertexNormals(); b.add(M, g, SNOW);
+    }
+    /** Along a wall from one end to the other, `n` pointing into the room. */
+    const bank = (a: [number, number], e: [number, number], nx: number, nz: number) => {
+      const on = Math.max(0, this.blows[0] * nx + this.blows[1] * nz), long = Math.hypot(e[0] - a[0], e[1] - a[1]); if (on < 0.3) return;
+      const g = new THREE.PlaneGeometry(1, 1, Math.round(long * 20), 9), p = g.attributes.position, mine = this.slits.filter((s) => s.nx === nx && s.nz === nz).map((s) => ({ t: ((s.x - a[0]) * (e[0] - a[0]) + (s.z - a[1]) * (e[1] - a[1])) / long, len: s.len }));
+      for (let i = 0; i < p.count; i++) {
+        const t = (p.getX(i) + 0.5) * long, q = 0.5 - p.getY(i); let much = 0.05; for (const s of mine) much += (0.25 + s.len) * Math.exp(-Math.pow((t - s.t) / (0.16 + s.len * 0.6), 2));
+        const amount = deep * on * Math.min(1, much) * ease(0, 0.25, Math.min(t, long - t)), wide = (0.05 + 0.43 * Math.sqrt(amount)) * (1 + 0.16 * Math.sin(t * 5.3 + wave) + 0.1 * Math.sin(t * 12.7 + wave * 2) + 0.05 * Math.sin(t * 31 + wave * 3)), out = -0.07 + wide * q, k = amount > 0.015 ? 1 - q : 0; // each row of it follows the edge
+        p.setXYZ(i, a[0] + (e[0] - a[0]) * t / long + nx * out, k > 0.001 ? -0.008 + (0.012 + 0.09 * Math.sqrt(amount)) * k * (1.6 - 0.6 * k) * (1 + 0.12 * Math.sin(t * 21 + q * 17)) : -0.06, a[1] + (e[1] - a[1]) * t / long + nz * out);
+      }
+      if (nx * (e[1] - a[1]) - nz * (e[0] - a[0]) > 0) { const at = g.index!; for (let i = 0; i < at.count; i += 3) { const v = at.getX(i); at.setX(i, at.getX(i + 1)); at.setX(i + 1, v); } } // its top side up
+      g.computeVertexNormals(); b.add(M, g, SNOW);
+    };
+    for (const s of [-1, 1]) bank([s * w / 2, -d / 2], [s * w / 2, d / 2], -s, 0);
+    for (const s of [-1, 1]) bank([s * (DOOR + 0.08), d / 2], [s * w / 2, d / 2], 0, -1);
+    bank([fire[0] + 0.72, -d / 2], [w / 2, -d / 2], 0, 1);
+    const g = b.group(false); this.drift.add(...g.children);
+  }
+  /**
    * A room you stand in is lit from outside only by what comes in at the door, the window and the chinks: a pool of daylight on the floor inside
-   * the door, a little thrown about from it, and next to nothing at night, when the fire is all there is. `fire`: how bright that is, 0..1.
+   * the door, a little thrown about from it, and next to nothing at night, when the fire is all there is. With the door shut it's the window's
+   * small pool, and the fire counts for more. `fire`: how bright that is, 0..1.
    */
   private daylight(dt: number, dark: number, fire: number) {
-    const k = this.bright < 0 ? 1 - dark : this.bright, c = this.sky, lit = Math.min(k, 1.3), P = this.plan;
-    this.door.color.copy(c); this.door.intensity = 13 * lit;
-    this.day.color.copy(c); this.day.intensity = 0.2 * lit;
+    const k = this.bright < 0 ? 1 - dark : this.bright, c = this.sky, lit = Math.min(k, 1.3), P = this.plan, shut = ease(0, 1, this.closed);
+    this.door.color.copy(c); this.door.intensity = mix(13, 6, shut) * lit; this.door.angle = mix(0.66, 0.42, shut);
+    this.door.position.set(mix(0.05, PANE.x + 0.1, shut), mix(1.45, 1.75, shut), P.d / 2 + mix(0.75, 0.6, shut)); this.door.target.position.set(mix(0, PANE.x - 0.25, shut), mix(0.1, 0, shut), mix(-0.2, 0.7, shut));
+    this.day.color.copy(c); this.day.intensity = mix(0.2, 0.09, shut) * lit;
     // What the walls throw back: the sky's cool light by day, the fire's warm light whenever it burns.
-    const cool = 0.24 * lit, warm = 0.03 + 0.11 * fire; this.hemi.intensity = cool + warm; this.hemi.color.setRGB(mix(1, c.r, cool / (cool + warm)), mix(0.72, c.g, cool / (cool + warm)), mix(0.5, c.b, cool / (cool + warm)));
+    const cool = mix(0.24, 0.14, shut) * lit, warm = 0.03 + 0.11 * fire; this.hemi.intensity = cool + warm; this.hemi.color.setRGB(mix(1, c.r, cool / (cool + warm)), mix(0.72, c.g, cool / (cool + warm)), mix(0.5, c.b, cool / (cool + warm)));
     this.own.glint.color.copy(c).multiplyScalar(Math.min(0.8, k * 0.55)); this.own.rain.color.copy(c).multiplyScalar(Math.min(1, 0.25 + k * 0.5));
     this.own.view.uniforms.gain.value = mix(1.18, 0.55, dark); // from a lit room the night outside is darker than it is to eyes used to it
     // Snow and rain past the door and the window.
     const w = this.weather, F = this.flakes!, z0 = P.d / 2 + 0.3, any = Math.random, pale = Math.min(0.86, 0.08 + k * 0.6); // a shade under the snow on the ground, or they'd not show against it
     for (this.fallT += dt * 150 * Math.pow(w.snow, 0.7); this.fallT > 1; this.fallT--) {
       // Only where they'll cross the doorway or the window, started upwind of it.
-      const vx = w.wind * (0.8 + any() * 2.4), vy = 0.9 + any() * 0.8 + w.wind * 0.6, secs = 2.3 / vy, size = 0.035 + any() * any() * 0.06;
-      F.add((any() < 0.72 ? -0.85 + any() * 1.7 : PANE.x - 0.6 + any() * 1.2) - vx * secs * 0.45, 2.25, z0 + any() * 1.2, vx, -vy, (any() - 0.5) * 0.3, secs, size, size, 0.95, [c.r * pale + 0.1 * fire, c.g * pale + 0.07 * fire, c.b * pale + 0.04 * fire]);
+      const way = any() < 0.72; if (way && shut > 0.5) continue; // the door's shut
+      const vx = w.wind * (this.blows[0] * (0.8 + any() * 2.4) + (any() - 0.5) * 0.8), vy = 0.9 + any() * 0.8 + w.wind * 0.6, secs = 2.3 / vy, size = 0.035 + any() * any() * 0.06;
+      F.add((way ? -0.85 + any() * 1.7 : PANE.x - 0.6 + any() * 1.2) - vx * secs * 0.45, 2.25, z0 + any() * 1.2, vx, -vy, (any() - 0.5) * 0.3, secs, size, size, 0.95, [c.r * pale + 0.1 * fire, c.g * pale + 0.07 * fire, c.b * pale + 0.04 * fire]);
     }
     F.update(dt, 0);
     const R = this.streaks!; R.visible = w.rain > 0.05;
     if (R.visible) {
-      const at = R.geometry.attributes.position as THREE.BufferAttribute, n = at.count / 2, t = performance.now() / 1000, lean = w.wind * 0.35;
-      for (let i = 0; i < n; i++) { const a = i * 12.9898, x = -1.2 + ((a * 7.31) % 1) * 3.4, z = z0 + ((a * 3.17) % 1) * 1.2, y = 2.7 - ((t * (8 + (i % 5)) + a) % 3.1), len = 0.22 + (i % 3) * 0.07; at.setXYZ(i * 2, x + lean * y, y, z); at.setXYZ(i * 2 + 1, x + lean * (y + len), y + len, z); }
+      const at = R.geometry.attributes.position as THREE.BufferAttribute, n = at.count / 2, t = performance.now() / 1000, lean = -this.blows[0] * w.wind * 0.35;
+      for (let i = 0; i < n; i++) { const a = i * 12.9898, x = shut > 0.5 ? 0.6 + ((a * 7.31) % 1) * 1.6 : -1.2 + ((a * 7.31) % 1) * 3.4, z = z0 + ((a * 3.17) % 1) * 1.2, y = 2.7 - ((t * (8 + (i % 5)) + a) % 3.1), len = 0.22 + (i % 3) * 0.07; at.setXYZ(i * 2, x + lean * y, y, z); at.setXYZ(i * 2 + 1, x + lean * (y + len), y + len, z); }
       at.needsUpdate = true; R.geometry.setDrawRange(0, Math.round(n * clamp(w.rain)) * 2);
     }
   }
@@ -418,7 +512,7 @@ export class Room {
   }
   setPx(px: number) { this.smoke.px.value = this.sparks.px.value = px; if (this.flakes) this.flakes.px.value = px; }
   dispose() {
-    for (const f of this.flames) f.mesh.removeFromParent(); dispose(this.shell); dispose(this.stuff); this.smoke.dispose(); this.sparks.dispose(); this.fireLight.dispose(); this.day.dispose(); this.door.dispose();
+    for (const f of this.flames) f.mesh.removeFromParent(); dispose(this.shell); dispose(this.stuff); dispose(this.drift); this.smoke.dispose(); this.sparks.dispose(); this.fireLight.dispose(); this.day.dispose(); this.door.dispose();
     this.flakes?.dispose(); this.streaks?.geometry.dispose();
   }
 }

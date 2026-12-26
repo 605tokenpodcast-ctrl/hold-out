@@ -351,10 +351,11 @@ export class Game {
     return { temp: t, parts };
   }
 
-  /** Shelter warmth, less for snow load and gaps in the chinking. */
+  /** Shelter warmth, less for snow load and gaps in the chinking. A cabin's shut door adds a little when it blows (#245). */
   shelterWarmth(st: Structure): number {
     if (QZ.isQuinzhee(st)) return QZ.warmth(this); // #13: near freezing inside on body heat
-    return Math.round((recipe(st.type).warmth ?? 0) * (1 - (st.wear ?? 0) / 250));
+    const door = st.doorShut ? -windChill(this.climate.weather) * B.DOOR_WIND : 0;
+    return Math.round(((recipe(st.type).warmth ?? 0) + door) * (1 - (st.wear ?? 0) / 250));
   }
 
   lostPct(): number {

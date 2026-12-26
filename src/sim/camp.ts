@@ -55,6 +55,7 @@ function wreck(g: Game, st: Structure, neglected: boolean, text: string) {
   const over = g.shelterHere() === st; // the one you're sleeping in (not the lean-to beside your quinzhee or cabin)
   st.built = false;
   st.lashed = false;
+  delete st.doorShut;
   st.progress = Math.floor(recipe(st.type).minutes * (neglected ? 0.75 : 0.5));
   st.wear = 0;
   g.log(tearTarp(g, st) ? 'The storm shredded your tarp. The lean-to is finished.' : text, 'bad');
@@ -233,6 +234,14 @@ export function structureActions(g: Game, st: Structure): Action[] {
       out.push(g.act('write', 'Write in your journal', 30, 1, () => {
         g.comfort('journal', 7, B.JOURNAL_FADE); g.log('You write about the day and about home. It helps.', 'good');
       }, undefined, 'journal'));
+    }
+    // #245: the 3D game shows it, so only there is it on the menu (ui.ts). Last, so no other job changes its number key.
+    if (st.type === 'cabin') {
+      const shut = !st.doorShut;
+      out.push(g.act('door', shut ? 'Shut the door' : 'Open the door', 1, 1, () => {
+        if (down()) return;
+        st.doorShut = shut; g.onStructures?.();
+      }));
     }
   }
   return out;

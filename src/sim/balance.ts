@@ -258,6 +258,7 @@ export const SITE_STORM = 0.5;                  // storm wreck odds × (1 + this
 /** #113: a site still matters once the cabin is up. A sheltered site (study: still air) and seeping ground cost nothing more. */
 export const SITE_STILL = 0.3;                  // exposure below this is still air; above it the site is open by (e - this) / (1 - this)
 export const SITE_WIND_CABIN = 0.6;             // share of the open site's draft that still finds the gaps in a chinked cabin
+export const DOOR_WIND = 0.2;                   // #245: share of the day's wind chill that a cabin's door keeps out when it's shut
 export const SITE_FUEL = 0.8;                   // a sheltered fire on a fully open site burns this much faster in a blizzard (less in lighter wind, a quarter of it when calm)
 export const SITE_DAMP_WEAR = 1.5;              // soaked ground wears an A-frame's or cabin's chinking this much faster
 export const SITE_DAMP_DRY = 0.8;               // damp ground slows drying out in a shelter by up to this share
