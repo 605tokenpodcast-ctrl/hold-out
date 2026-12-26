@@ -223,6 +223,10 @@ async function play(v) {
   }
 
   // Tap a tree: walk to it, its menu opens, fell it. Only where the forest itself takes the tap, not the map or a button over it.
+  // Put down somewhere new, you're drawn there by the next frame the game makes itself, and till then every view is still from the old
+  // place. A slow machine can take longer over that frame than any fixed wait, so this waits for it, and for the view to come to your
+  // height there. (A tile is two metres across.)
+  const drawnHere = () => until(page, () => { const { me, cam } = window.holdout.scene, { x, y } = window.holdout.game.s; return Math.hypot(me.x - x * 2, me.z - y * 2) < 0.01 && Math.abs(cam.y - me.y) < 0.02; }, null, 60000);
   const tapAt = (p) => (touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
   // Only a tree on your side of any creek: a tap never wades one (#107), it says you'd have to. So a refusal here is a fault.
   const findTree = (tried = []) => page.evaluate((tried) => {
@@ -276,7 +280,7 @@ async function play(v) {
     return { from, was, to: best };
   });
   let tree = await findTree(), moved = null;
-  if (!tree) { moved = await stepOut(); await page.waitForTimeout(1500); tree = await findTree(); }
+  if (!tree) { moved = await stepOut(); await drawnHere(); tree = await findTree(); }
   if (say(!!tree, 'a tree near by can be picked out', { moved, seed: await page.evaluate(() => window.holdout.game.world.seed) })) {
     // The practice map is new each run: a walk that gets stuck on trunks on the way gives up (as it should),
     // so then it taps another tree from where it stopped, up to three in all.
@@ -509,7 +513,8 @@ async function play(v) {
       let menu = null, from = null; const tries = [];
       for (const shore of shores) {
         await page.evaluate((p) => { const ui = window.holdout, g = ui.game; ui.closePanel(); ui.scene.cancelGoal(); g.s.x = p.x + 0.5; g.s.y = p.y + 0.5; g.explore(); }, shore);
-        await page.waitForTimeout(1500); from = await at();
+        if (!await drawnHere()) { tries.push('never drawn there'); continue; }
+        from = await at();
         // (A walk can end at a trunk in the way, as it should: then it taps the water again from where it stopped, up to three times.)
         for (let go = 0; go < 3 && !menu?.title; go++) {
           const lake = await onScreen(await lakeTiles(), true);
