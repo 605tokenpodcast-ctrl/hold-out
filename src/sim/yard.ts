@@ -107,14 +107,14 @@ export const trodden = (g: Game, x: number, y: number): boolean => yardOn(g) && 
 
 const off = (g: Game, y: Spot) => Math.hypot(y.x + 0.5 - g.s.x, y.y + 0.5 - g.s.y);
 /** Are there moose in it on this day: not in the days after a kill, nor once it has given what it can. */
-function herd(g: Game, day = g.day): boolean {
+export function yardHerd(g: Game, day = g.day): boolean {
   const y = g.s.yard;
   return yardOn(g, day) && (y?.taken ?? 0) < B.YARD_MOOSE && !(y?.shy !== undefined && day < y.shy);
 }
 /** The yard, if you're standing in it and the moose are too. */
 export function yardHere(g: Game): Yard | null {
   const y = yardOf(g);
-  return y && herd(g) && off(g, y) <= B.YARD_R ? y : null;
+  return y && yardHerd(g) && off(g, y) <= B.YARD_R ? y : null;
 }
 /** Have they got used to you: `wary` until you've stayed near and quiet for a night. */
 export function yardMood(g: Game): 'settled' | 'wary' {
@@ -126,7 +126,7 @@ export function yardTracks(g: Game, chunk: number, day: number): boolean | null 
   if (!yardOn(g, day)) return null;
   const y = yardOf(g);
   if (!y) return null;
-  for (const [dx, dy] of [[0, 0], [-3, 0], [3, 0], [0, -3], [0, 3]]) if (g.chunkOf(y.x + dx, y.y + dy) === chunk) return herd(g, day);
+  for (const [dx, dy] of [[0, 0], [-3, 0], [3, 0], [0, -3], [0, 3]]) if (g.chunkOf(y.x + dx, y.y + dy) === chunk) return yardHerd(g, day);
   return null;
 }
 
@@ -140,7 +140,7 @@ export function yardStep(g: Game, x: number, y: number) {
   else if (!g.s.yard?.near) g.s.yard = { taken: 0, ...g.s.yard, near: true, heard: g.s.minute };
   if (d <= B.YARD_R - 1 && g.s.yard && g.s.yard.found === undefined) {
     g.s.yard.found = g.day; seen.mtrail = true;
-    g.log(herd(g) ? 'You push in under the thick spruce and stop. The snow is trodden flat in here, with beds melted into it and every twig bitten off as high as a moose can reach. This is where they are wintering. Something heavy moves off through the timber: they have heard you. Keep still somewhere near for a night, and they will settle.'
+    g.log(yardHerd(g) ? 'You push in under the thick spruce and stop. The snow is trodden flat in here, with beds melted into it and every twig bitten off as high as a moose can reach. This is where they are wintering. Something heavy moves off through the timber: they have heard you. Keep still somewhere near for a night, and they will settle.'
       : 'You push in under the thick spruce. The snow is trodden flat in here, and every twig is bitten off as high as a moose can reach. This is where they have been wintering.', 'good');
     g.event('found where the moose are wintering');
     g.morale(B.YARD_FOUND_MORALE);
@@ -164,7 +164,7 @@ export function yardStirred(g: Game) { if (g.s.yard) g.s.yard.heard = g.s.minute
 const OPEN = new Set<Tile>([Tile.Deep, Tile.Water, Tile.Sand, Tile.Meadow, Tile.Rock]);
 /** Ravens are up over the yard at first light: you see them from open ground, on a day with any sky to it. Drawn by both games. */
 export function ravensUp(g: Game): boolean {
-  if (!yardOn(g) || !herd(g) || !['clear', 'overcast'].includes(g.climate.weather)) return false;
+  if (!yardOn(g) || !yardHerd(g) || !['clear', 'overcast'].includes(g.climate.weather)) return false;
   const { rise } = sunTimes(g.day), h = g.hour;
   return h >= rise - 0.2 && h < rise + 1.2;
 }
