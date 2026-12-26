@@ -62,7 +62,7 @@ export function fallenLeaves(n = 16, few = 8): THREE.BufferGeometry {
 /** Snow caught in twigs, stalks and leaves: more on what faces the sky, in clumps. */
 const DUSTED = (most: number) => `if (uSnow > 0.25 || uRime > 0.0) {
   float clump = smoothstep(0.3, 0.7, vnoise(vWP.xz * 5.0 + vWP.y * 6.0));
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 1.0, 1.05), max(smoothstep(0.3, 0.8, uSnow) * (0.25 + 0.75 * clump) * ${most.toFixed(2)}, uRime * 0.6));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 1.0, 1.05), max(smoothstep(0.3, 0.8, uSnow) * (0.25 + 0.75 * clump) * ${most.toFixed(2)} * (1.0 - 0.75 * uShed), uRime * 0.6));
 }`;
 /** Grass standing out of the snow keeps its straw colour: a collar of snow at its foot, and a little caught in it. */
 const COLLARED: Partial<Patch> = {

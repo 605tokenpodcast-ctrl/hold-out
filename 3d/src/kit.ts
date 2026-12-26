@@ -39,6 +39,10 @@ export const U = {
   mist: { value: 0 },
   /** How wet the open country is from rain, 0..1 (sky.ts); and 1 while surfaces show their gleam and grain (#170), 0 on devices short of time. */
   damp: { value: 0 },
+  /** Deep winter (src/game/winter-look.ts), 0..1 each: how much of their snow the boughs have dropped, how glazed the crust on it is, and how wet the thaw has left it. */
+  shed: { value: 0 },
+  glaze: { value: 0 },
+  thaw: { value: 0 },
   shine: { value: 1 },
   /** 1 while the cutaway is on (off for baked pictures and inside). */
   cut: { value: 1 },
@@ -137,7 +141,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   }
   mat.onBeforeCompile = (sh) => {
     const home = !!p.cut && HOME.has(mat);
-    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine }, home ? { uHome: U.home } : null, p.uniforms);
+    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw }, home ? { uHome: U.home } : null, p.uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform float uSnow; uniform vec3 uMe;' + (p.near ? ' uniform vec3 uEye;' : '') + (home ? ' attribute float aHome; varying float vHome;' : '') + (p.vpars ?? ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -168,7 +172,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform float uCut, uSoft; uniform vec3 uSunD, uSunC, uGlow, uSkyC, uBounce, uAir; uniform float uGlowK, uHaze, uMist, uRained, uSheen; float gGloss = 0.0, gGrain = 0.0, gMetal = 0.0;
+        varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform float uCut, uSoft; uniform vec3 uSunD, uSunC, uGlow, uSkyC, uBounce, uAir; uniform float uGlowK, uHaze, uMist, uRained, uSheen, uShed, uGlaze, uThaw; float gGloss = 0.0, gGrain = 0.0, gMetal = 0.0;
         float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
         float dither(vec2 p) { return fract(52.9829189 * fract(dot(floor(p), vec2(0.06711056, 0.00583715)))); }
@@ -194,8 +198,8 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${p.snow ? `if (uSnow > 0.25 || uRime > 0.0) {
           float up = smoothstep(${(p.lie?.[0] ?? 0.15).toFixed(2)}, ${(p.lie?.[1] ?? 0.75).toFixed(2)}, normalize(vWN).y + (vnoise(vWP.xz * 2.3 + vWP.y) - 0.5) * 0.5);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.97), up * smoothstep(0.25, 0.75, uSnow) * ${(0.95 * (p.hold ?? 1)).toFixed(3)});
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * ${(0.55 * (p.hold ?? 1)).toFixed(3)});
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.97) * (1.0 - 0.12 * uThaw), up * smoothstep(0.25, 0.75, uSnow) * ${(0.95 * (p.hold ?? 1)).toFixed(3)});
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * ${((p.lie ? 0.34 : 0.55) * (p.hold ?? 1)).toFixed(3)}); // less on what's built, or in a cold spell a cabin stands there white from top to toe
         }` : ''}
         ${p.color ?? ''}
         ${p.through ? 'diffuseColor.rgb *= 1.0 - 0.25 * uRained;' : ''}

@@ -95,9 +95,10 @@ const voice = (take: Take, made: Voice): Voice => (k, out, t) => {
 /** An outboard, a helicopter or a bush plane: each a loop, with how loud it is at its closest. */
 const RIDE: Record<Ride, number> = { boat: 0.4, heli: 0.47, plane: 0.7 };
 
-/** Snow underfoot: higher and brighter in hard cold, dull and heavy near the thaw. */
-const SNOW: Partial<Record<Surface, { gain: number; rate: number; top: number }>> = {
+/** Snow underfoot: higher and brighter in hard cold, dull and heavy near the thaw, and loud and sharp where a crust breaks at the edges. */
+export const SNOW: Partial<Record<Surface, { gain: number; rate: number; top: number }>> = {
   squeak: { gain: 0.075, rate: 1.16, top: 14000 }, snow: { gain: 0.085, rate: 1, top: 12000 }, slush: { gain: 0.1, rate: 0.82, top: 2600 },
+  crust: { gain: 0.125, rate: 1.3, top: 16000 },
 };
 const STEPS = Array.from({ length: 10 }, (_, i) => `snow${i + 1}`);
 

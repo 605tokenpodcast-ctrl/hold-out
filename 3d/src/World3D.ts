@@ -59,7 +59,7 @@ import { dripOutside } from './recordings';
 import { handWork, paced } from './handwork';
 import { RideShow, craft, lookOver, freeRides, medic } from './rides';
 import { Room, RoomMats, OUTLOOK } from './room';
-import { Tracks } from './tracks';
+import { Tracks, wade } from './tracks';
 import { Contact, type Patch } from './contact';
 import { Glow } from './glow';
 import { Mess, tidyUp } from './mess';
@@ -897,7 +897,7 @@ export default class World3D implements World {
     this.speed += (speed - this.speed) * Math.min(1, dt * 14);
     this.stride += dt * strideRate(Math.max(0.5, this.speed)) * m.cadence * (m.limp ? limpRate(f) : 1);
     const n = Math.floor(this.stride / Math.PI + 0.5);
-    if (n !== this.lastStep) sound.step(this.room ? surfaceAt(Tile.Forest, 0, 'open', 50) : surfaceAt(g.tileAt(g.tx, g.ty), snowCover(g.season), iceState(g.season), g.air), m.limp && n % 2 === 1, squelch(g.s.survivor.wetness));
+    if (n !== this.lastStep) sound.step(this.room ? surfaceAt(Tile.Forest, 0, 'open', 50) : surfaceAt(g.tileAt(g.tx, g.ty), snowCover(g.season), iceState(g.season), g.air, g.crust()), m.limp && n % 2 === 1, squelch(g.s.survivor.wetness));
     if (n !== this.lastStep) this.landed = n;
     this.lastStep = n;
   }
@@ -913,7 +913,7 @@ export default class World3D implements World {
     const kind = printKind(snowCover(g.season), g.tileAt(g.tx, g.ty), Tile.Sand, Tile.Bog, g.tileAt(g.tx, g.ty) !== Tile.Rock ? dampOf((a, b) => g.tileAt(a, b), g.tx, g.ty) : 0);
     if (!kind || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(g.tx, g.ty)) && snowCover(g.season) < 0.4) return;
     const shoe = this.shod(), k = (left ? -1 : 1) * (shoe ? 0.06 : mix(0.036, 0.022, running(go)));
-    this.tracks.add(s.x - Math.sin(ang) * k + Math.cos(ang) * ahead, s.y + Math.cos(ang) * k + Math.sin(ang) * ahead, ang, kind === 'soft', shoe);
+    this.tracks.add(s.x - Math.sin(ang) * k + Math.cos(ang) * ahead, s.y + Math.cos(ang) * k + Math.sin(ang) * ahead, ang, kind === 'soft', shoe, kind !== 'soft' && g.crust());
   }
 
   private radioCall(free: boolean) {
@@ -928,8 +928,8 @@ export default class World3D implements World {
   private under = (dx: number, dz: number) => this.floor((this.me.x + dx) / S, (this.me.z + dz) / S) - this.me.y;
   /** Whether you're on your snowshoes (#197): out of doors, with snow to walk on. */
   private shod() { return !this.room && this.g.count('snowshoes') > 0 && snowCover(this.g.season) > 0.25; }
-  /** How deep the snow is you're lifting your feet through, 0..1 (none on a packed trail or on snowshoes). */
-  private wading() { const g = this.g, snow = snowCover(g.season); return snow > 0.3 && g.count('snowshoes') < 1 && !packed(g, g.tx, g.ty) ? clamp((snow - 0.3) * 1.4) : 0; }
+  /** How deep the snow is you're lifting your feet through, 0..1 (none on a packed trail, on snowshoes or on a crust). */
+  private wading() { const g = this.g; return wade(snowCover(g.season), g.count('snowshoes') > 0 || packed(g, g.tx, g.ty), g.crust()); }
 
   /**
    * How far you've turned from where you were going, to show your face: standing with nothing to do and something the matter, you come
@@ -1010,7 +1010,7 @@ export default class World3D implements World {
     if (this.room) {
       if (this.room.outlookDue(s.minute, this.now)) this.lookOut(this.room, this.inside!);
       this.room.update(dt); if (this.room.knock()) sound.work('knock', 100); this.room.camera(C, W / H, dt); C.updateMatrixWorld(); this.you.root.visible = this.room.showsYou;
-      U.eye.value.copy(C.position); U.zoom.value = 1; U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.damp.value = 0; U.mist.value = 0; // no snow, rain or mist indoors
+      U.eye.value.copy(C.position); U.zoom.value = 1; U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.shed.value = 0; U.glaze.value = 0; U.thaw.value = 0; U.damp.value = 0; U.mist.value = 0; // no snow, rain or mist indoors
       r.toneMappingExposure = 2; r.render(this.room.scene, C); U.cut.value = 1;
       this.halo(this.room.burning ? 0.5 + this.room.dark * 0.5 : 0, 0);
       return;

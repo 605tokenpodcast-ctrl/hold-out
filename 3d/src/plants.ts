@@ -63,7 +63,7 @@ const SHADED = 'diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(0.0, 0.55, vMapUv.y);
 export const LEAFY = { bare: 2.1, snowy: 2.3, any: 0.1, more: 0.3 }, SPRUCED = { bare: 1.5, snowy: 0.95, any: 0.19, more: 0.06, behind: [-0.95, -0.25] };
 const distant = (key: string, kind: string, more?: Partial<Patch>): Patch => {
   const spruce = kind.startsWith('spruce'), k = spruce ? SPRUCED : LEAFY, n = (v: number) => v.toFixed(2);
-  return { key: spruce ? `${key}-spruce` : key, soft: true, vpars: 'uniform vec3 uEye;', vmain: BOARD, color: `${SHADED} diffuseColor.rgb *= mix(${n(k.bare)}, ${n(k.snowy)}, clamp(uSnow, 0.0, 1.0));`,
+  return { key: spruce ? `${key}-spruce` : key, soft: true, vpars: 'uniform vec3 uEye;', vmain: BOARD, color: `${SHADED} diffuseColor.rgb *= mix(${n(k.bare)}, ${n(k.snowy)}, clamp(uSnow, 0.0, 1.0)${spruce ? ' * (1.0 - uShed * (1.0 - 0.7 * uRime))' : ''});`,
     light: `${n(k.any)}${spruce ? ` * smoothstep(${SPRUCED.behind.map(n)}, ndl)` : ''} + ${n(k.more)} * max(ndl, 0.0)`, ...more };
 };
 /** How far you go (tiles) and turn (radians) before what's in view is picked again. */
@@ -149,7 +149,7 @@ export class Plants {
       // #137: snow lies on the tops of boughs you look down on, in clumps; undersides and the inner crown stay dark green.
       bough: lam({ map: tex.bough, ...card }, { key: 'bough', wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, color: BOUGH_SNOW }),
       leaves: lam({ map: tex.leaves, ...card }, { key: 'leaves', wide: true, sway: 0.0042, cut: true, soft: true, through: 1.6 }),
-      twigs: lam({ map: tex.twigs, ...card }, { key: 'twigs', wide: true, sway: 0.0038, cut: true, soft: true, color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.8, 0.86), max(uRime * 0.7, smoothstep(0.4, 1.0, uSnow) * 0.35));' }),
+      twigs: lam({ map: tex.twigs, ...card }, { key: 'twigs', wide: true, sway: 0.0038, cut: true, soft: true, color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.8, 0.86), max(uRime * 0.7, smoothstep(0.4, 1.0, uSnow) * 0.35 * (1.0 - uShed)));' }),
       grass: lam({ map: tex.grass, ...card }, { key: 'grass', sway: 0.05, soft: true, through: 0.9, fade: [20, 29], color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.9), clamp(uSnow * 0.5 + uRime * 0.5, 0.0, 0.8));' }),
       cattail: lam({ map: tex.cattail, ...card }, { key: 'cattail', sway: 0.03, soft: true, ...REED_SNOW }),
       fern: lam({ map: tex.fern, ...card }, { key: 'fern', sway: 0.04, soft: true, through: 0.8, fade: [20, 29], color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.9), clamp(uSnow * 0.6 + uRime * 0.5, 0.0, 0.8));' }),
@@ -503,7 +503,7 @@ export class Plants {
   /** Bakes the far pictures again when the snow or frost on them has changed. */
   bake(renderer: THREE.WebGLRenderer) {
     this.lateSpruce(); this.lateFlora(); this.lateRocks();
-    const key = `${Math.round(U.snow.value * 10)}|${Math.round(U.rime.value * 5)}`;
+    const key = `${Math.round(U.snow.value * 10)}|${Math.round(U.rime.value * 5)}|${Math.round(U.shed.value * 5)}`;
     if (key === this.baked) return;
     this.baked = key;
     const scene = new THREE.Scene(), was = renderer.getRenderTarget(), tone = renderer.toneMapping, shadows = renderer.shadowMap.enabled, wind = U.wind.value;
@@ -517,7 +517,7 @@ export class Plants {
       for (const p of k.near) scene.add(ranged(new THREE.Mesh(p.geo, p.mat), () => 0));
       const cam = new THREE.OrthographicCamera(-k.far.w / 2, k.far.w / 2, k.far.h, 0, 0.1, 30);
       cam.position.set(0, 0, 12);
-      renderer.setClearColor(name.startsWith('spruce') ? (U.snow.value > 0.5 ? 0x8a98a0 : 0x1c2a16) : name === 'birch_full' ? 0x9a6a12 : 0x6a6058, 0);
+      renderer.setClearColor(name.startsWith('spruce') ? (U.snow.value > 0.5 && U.shed.value < 0.5 ? 0x8a98a0 : 0x1c2a16) : name === 'birch_full' ? 0x9a6a12 : 0x6a6058, 0);
       renderer.setRenderTarget(k.far.rt); renderer.clear(); renderer.render(scene, cam);
     }
     renderer.setRenderTarget(was); renderer.setClearColor(color, alpha);
@@ -871,7 +871,7 @@ const FOOT: Pick<Patch, 'vpars' | 'vmain' | 'pars' | 'color'> = {
   if (uSnow > 0.25 || uRime > 0.0) {
     // Blown snow sticks to the weather side in ragged streaks; frost only whitens what stands out.
     vec2 q = vec2(vWP.x - vWP.z, vWP.y); float streak = vnoise(q * vec2(7.0, 2.2)) * 0.6 + vnoise(q * vec2(29.0, 11.0)) * 0.4, side = dot(normalize(vWN), vec3(-0.83, 0.35, 0.42));
-    float stuck = smoothstep(0.72, 0.84, streak * 0.95 + (uSheen > 0.5 ? (vnoise(q * vec2(90.0, 46.0)) - 0.5) * 0.34 : 0.0) + side * 0.24 + (gHigh - 0.5) * 0.42 + 0.06 * smoothstep(1.4, 0.2, vLow)) * smoothstep(0.3, 0.8, uSnow);
+    float stuck = smoothstep(0.72, 0.84, streak * 0.95 + (uSheen > 0.5 ? (vnoise(q * vec2(90.0, 46.0)) - 0.5) * 0.34 : 0.0) + side * 0.24 + (gHigh - 0.5) * 0.42 + 0.06 * smoothstep(1.4, 0.2, vLow)) * smoothstep(0.3, 0.8, uSnow) * (1.0 - 0.75 * uShed);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * (0.10 + 0.32 * smoothstep(0.4, 0.75, streak)));
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.80, 0.88) * (0.80 + 0.30 * streak), stuck);
   }
@@ -887,7 +887,7 @@ const BOUGH_SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
   vec3 fn = normalize(cross(dFdx(vWP), dFdy(vWP)));
   float top = fn.y * sign(dot(fn, uEye - vWP));
   float clump = smoothstep(0.32, 0.72, vnoise(vWP.xz * 2.6 + vWP.y * 1.9));
-  float k = smoothstep(0.25, 0.75, uSnow) * smoothstep(0.0, 0.45, top) * (0.3 + 0.7 * clump);
+  float k = smoothstep(0.25, 0.75, uSnow) * (1.0 - uShed) * smoothstep(0.0, 0.45, top) * (0.3 + 0.7 * clump);
   #ifdef USE_COLOR
     k *= smoothstep(0.3, 0.9, dot(vColor.rgb, vec3(0.333)));
   #endif
@@ -911,7 +911,7 @@ if (uSnow > 0.25 || uRime > 0.0) {
   vec2 load = texture2D(uLoad, vMapUv).ra;
   // Its edges crumble, and single needles stand out through it.
   float grit = 0.5; if (load.y > 0.02 && distance(vWP, uEye) < (uSheen > 0.5 ? 16.0 : 8.0)) { grit = vnoise(vMapUv * 170.0); load.y -= (0.34 * (grit - 0.35) + 0.5 * smoothstep(0.02, 0.10, diffuseColor.g) * smoothstep(0.8, 0.35, load.y) * diffuseColor.a * smoothstep(0.5, 0.75, grit)); }
-  float most = smoothstep(0.25, 0.8, uSnow) * (0.7 + 0.3 * sin(vWP.x * 2.3 + vWP.y * 2.9 + 2.0 * sin(vWP.z * 2.1 - vWP.y))) * top, edge = mix(1.0, 0.3, clamp(most, 0.0, 1.0));
+  float most = smoothstep(0.25, 0.8, uSnow) * (1.0 - uShed) * (0.7 + 0.3 * sin(vWP.x * 2.3 + vWP.y * 2.9 + 2.0 * sin(vWP.z * 2.1 - vWP.y))) * top, edge = mix(1.0, 0.3, clamp(most, 0.0, 1.0));
   float k = smoothstep(edge, edge + 0.1, load.y) * step(0.02, most);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * (0.10 + 0.34 * smoothstep(0.35, 0.7, grit) * smoothstep(-0.12, 0.62, up)));
   float deep = 1.0;

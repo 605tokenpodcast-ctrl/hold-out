@@ -10,9 +10,10 @@ import { sunPos } from '../../src/game/sun-shadow';
 import { moonAge, moonHigh, moonlight, nightLevel, LUNAR } from '../../src/game/night-sky';
 import { skySigns, weatherBlend } from '../../src/game/weather-look';
 import { rimeAt } from '../../src/game/cold-look';
+import { glazeNow, hardSky, meltNow, shedNow } from '../../src/game/winter-look';
 import { U, clamp, ease, mix } from './kit';
 import { pace } from './pace';
-import { Falling } from './falling';
+import { Falling, glitterAt } from './falling';
 import { GALAXY, NightLights } from './night';
 import { photo } from './photos';
 import { once } from './paint';
@@ -33,16 +34,16 @@ export const AIR: Record<Weather, Air> = {
   blizzard: { grey: 1, white: 1, see: 21, snow: 1, rain: 0, wind: 1 },
 };
 export function airNow(g: Game, minute = g.s.minute): Air {
-  const day = dayOf(minute), b = weatherBlend(g.s.seed, day, hourOf(minute), g.sky), p = AIR[b.a], q = AIR[b.b];
-  return { grey: mix(p.grey, q.grey, b.t), white: mix(p.white, q.white, b.t), see: mix(p.see, q.see, b.t), snow: mix(p.snow, q.snow, b.t), rain: mix(p.rain, q.rain, b.t), wind: mix(p.wind, q.wind, b.t) };
+  const day = dayOf(minute), b = weatherBlend(g.s.seed, day, hourOf(minute), g.sky), p = AIR[b.a], q = AIR[b.b], still = 1 - 0.9 * hardSky(g.s.seed, day, hourOf(minute), g.sky); // not a breath of air in a cold spell
+  return { grey: mix(p.grey, q.grey, b.t), white: mix(p.white, q.white, b.t), see: mix(p.see, q.see, b.t), snow: mix(p.snow, q.snow, b.t), rain: mix(p.rain, q.rain, b.t), wind: mix(p.wind, q.wind, b.t) * still };
 }
 
 /** How sharply the far mountains stand out, 0..1: on clear and windy days, not under a grey sky or at night. */
 export const crispAt = (grey: number, dark: number) => clamp((0.88 - grey) / 0.5) * (1 - clamp(dark));
 
-/** How wet rain has left things, 0..1: soaked within the hour, dry some five hours after it stops, sooner in wind. Worked out from the clock, so it's the same after a reload. */
+/** How wet rain has left things, 0..1: soaked within the hour, dry some five hours after it stops, sooner in wind; and in deep winter's thaw everything runs with water. Worked out from the clock, so it's the same after a reload. */
 export function dampNow(g: Game): number {
-  const dry = 300 - 140 * airNow(g).wind; let wet = 0;
+  const dry = 300 - 140 * airNow(g).wind; let wet = 0.8 * meltNow(g.s.seed, dayOf(g.s.minute), hourOf(g.s.minute), g.sky);
   for (let ago = 0; ago < dry; ago += 20) if (g.s.minute >= ago) wet = Math.max(wet, ease(0.05, 0.6, airNow(g, g.s.minute - ago).rain) * (1 - ago / dry));
   return wet;
 }
@@ -120,13 +121,16 @@ function ridgePicture(tops: Float32Array | null): THREE.DataTexture {
 
 const GREEN = new THREE.Color(0.10, 0.62, 0.34);
 
-/** How thick the mist lies on the low ground and the lake: most round sunrise after a still night, more on some days than others, and a little in rain. */
-export function mistAt(g: Pick<Game, 's' | 'season'>, day: number, hour: number, w: Air): number {
+/** How thick the mist lies on the low ground and the lake: most round sunrise after a still night, more on some days than others, and a little in rain; and all day in deep winter's thaw, off the cold snow. */
+export function mistAt(g: Pick<Game, 's' | 'season' | 'sky'>, day: number, hour: number, w: Air): number {
   const { rise } = sunTimes(day), some = fr(Math.sin((g.s.seed % 9973) * 0.37 + day * 12.9898) * 43758.5453);
   const morning = ease(rise - 3, rise - 0.3, hour) * (1 - ease(rise + 1, rise + 3.2, hour)) * (1 - ease(0.2, 0.5, w.wind)) * (1 - clamp(w.snow * 3 + w.rain));
-  const m = morning * ease(0.25, 0.85, some) * (iceState(g.season) === 'solid' ? 0.35 : 1) + w.rain * 0.16;
+  const m = morning * ease(0.25, 0.85, some) * (iceState(g.season) === 'solid' ? 0.35 : 1) + w.rain * 0.16 + 0.2 * meltNow(g.s.seed, day, hour, g.sky);
   return m < 0.01 ? 0 : m * 0.05;
 }
+
+/** Mock suns either side of the sun, 0..1, in the ice hanging in the air of a cold spell: brightest while it's low, and only in a clear sky. */
+export const dogsAt = (hard: number, grey: number, deg: number) => clamp(hard * (1 - ease(0.15, 0.6, grey)) * ease(-0.3, 2, deg) * (1 - 0.8 * ease(16, 36, deg)));
 
 /** #165: how much of the northern lights, and of the light they give, comes through the weather. */
 export const lightsShow = (w: Pick<Air, 'grey'>) => 1 - ease(0.2, 0.85, w.grey);
@@ -178,6 +182,8 @@ export class Sky {
     uTime: U.time, hor: { value: new THREE.Vector3() }, glow: { value: new THREE.Vector3() },
     sunDir: { value: new THREE.Vector3(0, -1, 0) }, sunK: { value: 0 }, moonDir: { value: new THREE.Vector3(0, -1, 0) }, moonAge: { value: 0 }, moonLit: { value: 0 }, moonK: { value: 0 },
     stars: { value: 0 }, aurora: { value: 0 }, halo: { value: 0 },
+    /** Mock suns: how bright, and where the left one and the right one stand. */
+    dogs: { value: 0 }, dogA: { value: new THREE.Vector3(0, -1, 0) }, dogB: { value: new THREE.Vector3(0, -1, 0) },
     /** The clear sky's colours, by how far round from the sun and how high; the bearing of the sun; and two pictures of cloud, the share of the second, how much of each shows, and how the clouds look lit and unlit. */
     air: { value: null as THREE.Texture | null }, sunAt: { value: 0 }, cloudA: { value: NO_CLOUDS as THREE.Texture }, cloudB: { value: NO_CLOUDS as THREE.Texture }, cloudT: { value: 0 }, cloudK: { value: new THREE.Vector2() }, lit: { value: new THREE.Vector3() }, dim: { value: new THREE.Vector3() }, far: { value: new THREE.Vector3() }, haze: U.glow, hazeK: U.glowK, hills: { value: 1 }, crisp: { value: 0 }, veil: { value: 0 }, mist: U.mist, eye: U.eye, milk: { value: new THREE.Matrix3() }, white: { value: 0 }, fog3: { value: null as THREE.Texture | null }, ridges: { value: null as THREE.Texture | null }, range: { value: null as THREE.Texture | null }, lie: { value: null as THREE.Texture | null }, light: U.sun, lightCol: U.sunCol, sky: U.sky, shine: U.shine,
     /** For the mountains: how far through its daily way the sun is (and whether it's the sun), how thick the haze is a km, how high the clouds hang (metres), and how much of the sun broken cloud keeps off here and there. */
@@ -195,8 +201,8 @@ export class Sky {
       side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: this.du,
       vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = (projectionMatrix * modelViewMatrix * vec4(position, 1.0)).xyww; }', // as far as can be, and drawn last: only where nothing stands before it
       fragmentShader: `
-        varying vec3 d; uniform float uTime, sunK, moonAge, moonLit, moonK, stars, aurora, halo, hazeK, hills, crisp, white, veil, mist, shine, thick, base, patchy;
-        uniform vec3 hor, glow, sunDir, moonDir, lit, dim, far, haze, eye, light, lightCol, sky; uniform vec2 going; uniform mat3 milk;
+        varying vec3 d; uniform float uTime, sunK, moonAge, moonLit, moonK, stars, aurora, halo, dogs, hazeK, hills, crisp, white, veil, mist, shine, thick, base, patchy;
+        uniform vec3 hor, glow, sunDir, moonDir, lit, dim, far, haze, eye, light, lightCol, sky, dogA, dogB; uniform vec2 going; uniform mat3 milk;
         #include <tonemapping_pars_fragment>
         float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
@@ -224,6 +230,14 @@ export class Sky {
           }
           c += glow * sunK * (smoothstep(0.99955, 0.9998, s) * 1.6 + pow(s, 900.0) * 0.6 + pow(s, 60.0) * 0.12) * (1.0 - cl * 0.85);
           if (halo > 0.01) c += vec3(1.0, 0.95, 0.85) * halo * sunK * 0.4 * exp(-pow((acos(min(s, 1.0)) - 0.384) * 40.0, 2.0));
+          // Mock suns: red on the side toward the sun, white and drawn out beyond it; the ring they stand on; and a pillar of light over the sun.
+          if (dogs > 0.01 && s > 0.8) {
+            float ring = acos(min(s, 1.0)) - 0.384, o = 0.0;
+            vec3 a = v - dogA, b = v - dogB; float at2 = min(dot(a, a), dot(b, b)), tall = v.y - dogA.y, q = exp(-tall * tall * 900.0);
+            o = q * (ring < 0.0 ? exp(-ring * ring * 9000.0) : exp(-ring * 15.0)) * smoothstep(0.05, 0.0, at2);
+            float flank = length(v.xz - sunDir.xz * dot(v.xz, sunDir.xz) / max(dot(sunDir.xz, sunDir.xz), 1e-4)), over = v.y - sunDir.y;
+            c += sunK * dogs * (mix(vec3(1.0, 0.46, 0.22), vec3(1.0, 0.97, 0.90), smoothstep(-0.012, 0.016, ring)) * (o * 0.62 + 0.10 * exp(-ring * ring * 5000.0)) + glow * 0.30 * exp(-flank * flank * 6000.0) * exp(-abs(over) * (over > 0.0 ? 9.0 : 16.0))) * (1.0 - cl * 0.8);
+          }
           if (moonK > 0.01 && m > 0.9) {
             vec3 mx = normalize(cross(moonDir, vec3(0.0, 1.0, 0.0))), my = cross(mx, moonDir);
             vec2 p = vec2(dot(v, mx), dot(v, my)) / 0.026; float r = length(p);
@@ -299,6 +313,8 @@ export class Sky {
     const dark = this.dark = darkness(day, hour), snow = snowCover(season);
     U.snow.value = clamp(snow + (w.snow > 0.3 && snow < 0.15 ? 0.12 : 0)); if (Math.abs(g.s.minute - this.dampAt) >= 5) { this.dampAt = g.s.minute; this.damp = dampNow(g); }
     U.damp.value = this.damp;
+    const hard = hardSky(g.s.seed, day, hour, g.sky);
+    U.thaw.value = meltNow(g.s.seed, day, hour, g.sky); U.glaze.value = glazeNow(g.s.seed, day, hour, g.sky); U.shed.value = shedNow(g.s.seed, day, hour, g.sky);
     U.rime.value = rimeAt(g.s.seed, day, hour, g.sky);
     U.wind.value = w.wind * (0.45 + 0.75 * open);
     const signs = skySigns(g.s.seed, day, hour, g.sky);
@@ -317,7 +333,7 @@ export class Sky {
     const k = ease(0, 1, dark), late = 1 - ease(-12, -4, deg), grey = ease(0.35, 0.95, w.grey);
     // #59: what tomorrow brings shows in the colour of the sunset.
     const omen = signs.duskCol.map((v, i) => v / [255, 168, 120][i]), omenK = ease(12, 0, deg) * ease(0, 0.4, signs.k), flare = mix(1, clamp(signs.dusk, 0.3, 1.4), omenK);
-    this.paint(H, tint, SHOT * 1.25, grey, gz, gh, late, nz, nh, omen, omenK, flare);
+    this.paint(H, tint, SHOT * 1.25, grey, gz, gh, late, nz, nh, omen, omenK, flare, hard);
     const hor = this.low.away, zen = this.low.top, warm = this.low.toward, du = this.du;
     this.horizon.setRGB(...hor, THREE.SRGBColorSpace); this.zenith.setRGB(...zen, THREE.SRGBColorSpace);
     // A blizzard comes in waves: a wall of white, then for a moment the trees again.
@@ -326,7 +342,7 @@ export class Sky {
     this.lost = w.see * (1 + 0.38 * w.white) + 4;
     this.fog.far = see; this.fog.near = w.white > 0.4 ? 2 : see * (see > 200 ? 0.2 : mix(0.22, 0.34, 1 - w.grey));
     // The far shore fades into the wooded hills behind it, not into the sky: dark and blue in clear air, paler under snow, gone when snow or rain hides them.
-    const hills = clamp((w.see - 45) / 90), wood = lerp3(lerp3([0.34, 0.44, 0.47], [0.52, 0.60, 0.64], w.grey), [0.66, 0.73, 0.80], U.snow.value * 0.75), dist = lerp3(hor, [hor[0] * wood[0], hor[1] * wood[1], hor[2] * wood[2]], hills);
+    const hills = clamp((w.see - 45) / 90), wood = lerp3(lerp3([0.34, 0.44, 0.47], [0.52, 0.60, 0.64], w.grey), [0.66, 0.73, 0.80], U.snow.value * 0.75 * (1 - 0.5 * U.shed.value)), dist = lerp3(hor, [hor[0] * wood[0], hor[1] * wood[1], hor[2] * wood[2]], hills);
     du.far.value.set(...dist); this.fog.color.setRGB(...dist, THREE.SRGBColorSpace); 
     // Mist takes its light from the whole sky, so at dawn and dusk it's paler and greyer than the air behind it.
     const top = this.low.top, whole = lerp3(hor, top, 0.45), pale = lum(whole) * 1.12, half = 0.55 * ease(9, 1, deg) * ease(-14, -7, deg); U.air.value.set(...lerp3(hor, [pale * 0.97, pale, pale * 1.05], half));
@@ -350,6 +366,11 @@ export class Sky {
     du.aurora.value = this.auroraNow * 0.75 * k * lightsShow(w);
     this.night.update(day, hour, this.px, pace.level > 3); du.milk.value.copy(this.night.turn).multiply(GALAXY);
     du.halo.value = signs.halo;
+    const dogs = du.dogs.value = sun ? dogsAt(hard, w.grey, deg) : 0;
+    if (dogs > 0) { // 22 degrees off, as high as the sun is: further round the higher that is
+      const D = du.sunDir.value, f = Math.max(0.05, D.x * D.x + D.z * D.z), by = Math.acos(clamp((Math.cos(0.384) - D.y * D.y) / f, -1, 1)), c = Math.cos(by), n = Math.sin(by);
+      du.dogA.value.set(D.x * c - D.z * n, D.y, D.x * n + D.z * c); du.dogB.value.set(D.x * c + D.z * n, D.y, D.z * c - D.x * n);
+    }
     // The clouds: today's picture and, round midnight, tomorrow's. High up they catch the sun a while before and after the land does.
     const b2 = weatherBlend(g.s.seed, day, hour, g.sky), ca = cloudsFor(g.s.seed, b2.a === b2.b ? day : hour >= 23 ? day : day - 1, b2.a), cb = b2.a === b2.b ? ca : cloudsFor(g.s.seed, hour >= 23 ? day + 1 : day, b2.b);
     this.hang(ca, cb, b2.a === b2.b ? 0 : b2.t);
@@ -390,7 +411,7 @@ export class Sky {
     // Low blowing snow: wind over lying snow (or a blizzard), out in the open, not on the lowest detail steps.
     const gust = clamp((blowK - 0.45) / 0.6) * ease(0.3, 0.6, snow) + ease(0.5, 1, w.white) * 0.7 * open;
     this.blow = clamp(gust) * (pace.level <= 4 ? 1 : 0);
-    this.coming.update(dt, Math.pow(w.snow, 0.7) * lots, w.rain * 0.8 * lots, this.blow, blowK, pace.level);
+    this.coming.update(dt, Math.pow(w.snow, 0.7) * lots, w.rain * 0.8 * lots, this.blow, blowK, pace.level, glitterAt(hard * (1 - w.grey), k, moonL));
     const bright = mix(0.97, mix(0.14, 0.45, night), k); this.near.col.value.set(bright * mix(1, 0.72, k), bright * mix(1, 0.92, k), bright * mix(1.03, 1.22, k));
   }
   /** Direction and colour of the main light, for the water's glitter. */
@@ -412,8 +433,8 @@ export class Sky {
   /** Colours on screen low in the sky away from the sun, low toward it, and high up. */
   private low = { away: [0, 0, 0] as RGB, toward: [0, 0, 0] as RGB, top: [0, 0, 0] as RGB };
   /** Works out the sky's colours on screen, when they've changed enough to see. */
-  private paint(H: Hour, tint: (c: readonly number[], k: number) => RGB, shot: number, grey: number, gz: RGB, gh: RGB, late: number, nz: RGB, nh: RGB, omen: number[], omenK: number, flare: number) {
-    const key = [this.deg * 12, grey * 60, late * 80, gz[0] * 150, gh[0] * 150, nz[2] * 300, nh[2] * 300, omenK * 40, flare * 40].map(Math.round).join(); if (key === this.painted) return; this.painted = key;
+  private paint(H: Hour, tint: (c: readonly number[], k: number) => RGB, shot: number, grey: number, gz: RGB, gh: RGB, late: number, nz: RGB, nh: RGB, omen: number[], omenK: number, flare: number, hard: number) {
+    const key = [this.deg * 12, grey * 60, late * 80, gz[0] * 150, gh[0] * 150, nz[2] * 300, nh[2] * 300, omenK * 40, flare * 40, hard * 25].map(Math.round).join(); if (key === this.painted) return; this.painted = key;
     const A = this.air0, data = this.airPic.image.data as Uint16Array, half = THREE.DataUtils.toHalfFloat, from = [0, 0, 0], at = (i: number, j: number, k: number) => H.look[(j * A.turns + i) * 3 + k], L = this.low, fire = ease(7, 1, this.deg) * ease(-8, -3, this.deg);
     for (const c of [L.away, L.toward, L.top]) c.fill(0);
     for (let j = 0; j < AIR_H; j++) for (let i = 0; i < AIR_W; i++) {
@@ -421,6 +442,8 @@ export class Sky {
       for (let k = 0; k < 3; k++) from[k] = mix(mix(at(p, q, k), at(p + 1, q, k), u), mix(at(p, q + 1, k), at(p + 1, q + 1, k), u), v) * mix(1, omen[k], side * omenK) * mix(1, flare, side);
       // Haze takes some colour out of the air low down; and at dusk the sky overhead is bluer to the eye than the sums say.
       const l = lum(from); for (let k = 0; k < 3; k++) from[k] = mix(from[k], l * [0.90, 0.99, 1.16][k], pale) * mix(1, [0.62, 0.92, 1.35][k], blue);
+      // In a cold spell it's hard and pale: the ice in the air takes the depth out of the blue, most of all low down.
+      if (hard > 0) { const h2 = hard * (0.34 + 0.34 * Math.exp(-up * 3)) * (1 - 0.7 * side), l2 = lum(from) * (1 + 0.35 * hard * up); for (let k = 0; k < 3; k++) from[k] = mix(from[k], l2 * [0.86, 1.0, 1.2][k], h2); }
       // Round a sun on the skyline the colours are deep, not washed out: gold low down, rose above it.
       if (fire > 0 && side > 0) { const m = lum(from), f = fire * side; for (let k = 0; k < 3; k++) from[k] = Math.max(0, m + (from[k] - m) * (1 + 0.55 * f)) * mix(1, [1.22, 0.93, 0.72][k], f); }
       const c = lerp3(lerp3(grey < 1 ? shown(tint(from, 1), shot) : gz, lerp3(gh, gz, ease(0, 0.7, up)), grey), lerp3(nh, nz, ease(0, 0.6, up)), late), o = (j * AIR_W + i) * 4;

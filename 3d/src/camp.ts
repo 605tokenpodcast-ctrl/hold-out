@@ -8,7 +8,7 @@ import type { Game } from '../../src/sim/game';
 import type { LogEntry, Structure } from '../../src/sim/state';
 import { HEARTHS, SHELTER_TYPES } from '../../src/sim/data';
 import { snowCover } from '../../src/sim/climate';
-import { LATE_GAME_DAY } from '../../src/sim/balance';
+import { LATE_GAME_DAY, SAG_MEND_FROM } from '../../src/sim/balance';
 import { Tile } from '../../src/sim/world';
 import { lodgeOf } from '../../src/sim/country';
 import { fireSpot } from '../../src/sim/camp';
@@ -258,7 +258,7 @@ export class Camp {
   /** What the camp looks like, so it's only built again when something shows differently. */
   look(): string {
     const g = this.g, s = g.s, cover = snowCover(g.season), load = this.rackNow(), home = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, () => false).home;
-    return s.structures.map((st) => `${st.id}${st.type === 'campfire' ? (st.built ? fireKey(st.fuel, st.coals) : 'n') : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-'}${st.built && SHELTER_TYPES.includes(st.type) && g.fireInside(st) ? 'L' : ''}${st.doorShut ? 'D' : ''}`).join()
+    return s.structures.map((st) => `${st.id}${st.type === 'campfire' ? (st.built ? fireKey(st.fuel, st.coals) : 'n') : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-'}${st.built && SHELTER_TYPES.includes(st.type) && g.fireInside(st) ? 'L' : ''}${st.doorShut ? 'D' : ''}${st.type === 'quinzhee' ? sagOf(st.wear ?? 0) : ''}`).join()
       + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY)}` : '') + (s.carcass ? `b${killReady(s.carcass.kind, carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY))}` : '') + (s.wolfKill ? `w${carcassStage(s.wolfKill.kcal, 'moose', true)}${killReady('moose', carcassStage(s.wolfKill.kcal, 'moose', true))}` : '')
       + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}${gearReady() ? 'm' : ''}${toolsReady() ? 't' : ''}|${this.kept()}`;
   }
@@ -318,12 +318,12 @@ export class Camp {
         // Built level, at the middle of the ground it covers; its walls run down past the low side.
         const ground = (this.land.relief.at(bx / S, bz / S) + y) / 2;
         const lit = st.built && !!g.fireInside(st), look = shelterLook(st, cover), stage = st.built ? 3 : STAGED.includes(st.type) ? buildStage(st) : 0;
-        const vent = st.type === 'quinzhee' && st.built && !!st.vented;
-        const o = put(`st${st.id}`, `${st.type}${st.x},${st.y},${stage}${lit}${vent}${!!st.doorShut}${JSON.stringify(look)}`, (b) => {
+        const vent = st.type === 'quinzhee' && st.built && !!st.vented, sag = st.type === 'quinzhee' && st.built ? sagOf(st.wear ?? 0) : 0;
+        const o = put(`st${st.id}`, `${st.type}${st.x},${st.y},${stage}${lit}${vent}${sag}${!!st.doorShut}${JSON.stringify(look)}`, (b) => {
           b.home = true; // drawn whole: the eye keeps out of it (./eye.ts)
           // Local x runs across the body and -z back along it.
-          shelter(b, M, st.type, stage, look, lit, st.id, (lx, lz) => this.land.relief.at((cx - dx * lz - dy * lx) / S, (cz - dy * lz + dx * lx) / S) - ground, !!st.doorShut);
-          if (vent) b.ball(M.cut, [0.3, 1.86, -2.4], [0.09, 0.03, 0.09], DARK, [0, 0, 0], 8);
+          shelter(b, M, st.type, stage, look, lit, st.id, (lx, lz) => this.land.relief.at((cx - dx * lz - dy * lx) / S, (cz - dy * lz + dx * lx) / S) - ground, !!st.doorShut, sag);
+          if (vent) b.ball(M.cut, [0.3, 1.86 - sag * 0.92, -2.4], [0.09, 0.03, 0.09], DARK, [0, 0, 0], 8);
         }, cx, ground, cz, facing(dx, dy)); o.updateMatrixWorld();
         const hull = hullOf(st.type, stage, cx, ground, cz, dx, dy, !!st.doorShut); if (hull) this.hulls.push(hull);
         if (st.built) this.lips.push({ x: bx, z: bz, at: lipOf(st.type).map((p) => o.localToWorld(new THREE.Vector3(...p))) });
@@ -735,8 +735,18 @@ function cord(b: Build, M: CampMats, at: V, r: number, steep = false) {
 }
 export const WEATHERED = ['#c9b79c', '#b8a588', '#d3bf9e', '#ab997f', '#c2ab88'];
 
-/** A shelter in its own space: doorstep at the origin, its body running back along -z. `stage` 3 is finished; `shut`: a cabin's door is (#245). */
-export function shelter(b: Build, M: CampMats, type: string, stage: number, L: ShelterLook, lit: boolean, seed: number, ground: (x: number, z: number) => number = () => 0, shut = false) {
+/** How far the thaw has let the roof of a snow shelter down (metres), in a few steps, by its wear: none till it's worn enough for you to heap fresh snow on it. */
+export const sagOf = (wear: number) => (wear < SAG_MEND_FROM ? 0 : 0.2 + 0.15 * Math.min(3, Math.floor((wear - SAG_MEND_FROM) / 19)));
+/** Lets the top of a mound of snow (its middle at z = `zm`) sink by up to `by` metres: a dip with a soft rim, its sides and its way in left standing. */
+export function sagIn<G extends THREE.BufferGeometry>(g: G, zm: number, by: number): G {
+  if (!by) return g;
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i) - zm + 0.25, k = Math.exp(-(x * x * 0.9 + z * z * 0.75)); if (y > 1) p.setY(i, y - by * ease(1, 1.65, y) * (0.35 + 0.65 * k) * (1 + 0.12 * Math.sin(x * 5 + z * 3))); }
+  p.needsUpdate = true; g.computeVertexNormals(); return g;
+}
+
+/** A shelter in its own space: doorstep at the origin, its body running back along -z. `stage` 3 is finished; `shut`: a cabin's door is (#245); `sag`: how far a snow shelter's roof has sunk (sagOf). */
+export function shelter(b: Build, M: CampMats, type: string, stage: number, L: ShelterLook, lit: boolean, seed: number, ground: (x: number, z: number) => number = () => 0, shut = false, sag = 0) {
   const r = rand(seed * 31 + 5), done = stage === 3, B = BODY[type], w = B.half, z0 = -B.near, z1 = -B.far, len = z0 - z1, zm = (z0 + z1) / 2;
   /** A bough laid on, its tip away from `at`: dark where the next row covers it, some of them gone brown. */
   const thatch = (at: V, size: number, rot: V, k = 1) => {
@@ -852,14 +862,14 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
   }
   if (type === 'quinzhee') {
     if (done && M.gear) {
-      const heap = gear('quinzhee'), c = heap.attributes.color, snow = new THREE.Color(SNOW); for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * snow.r, c.getY(i) * snow.g, c.getZ(i) * snow.b);
+      const heap = sagIn(gear('quinzhee'), zm, sag), c = heap.attributes.color, snow = new THREE.Color(SNOW); for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * snow.r, c.getY(i) * snow.g, c.getZ(i) * snow.b);
       b.add(M.snow, heap); b.add(M.void, new THREE.CircleGeometry(0.5, 20, 0, Math.PI).scale(1, 1.2, 1), lit ? '#5a2c10' : '#0a1018', trs([0, -0.05, z0 - (lit ? 0.9 : 0.6)]));
       return;
     }
     const k = done ? 1 : 0.45 + stage * 0.22, g = new THREE.SphereGeometry(1, 34, 22), p = g.attributes.position;
     // Heaped with a snowshoe or shovel and patted down: broad slumps, and the flats the blade left.
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), f = 1 + 0.05 * Math.sin(x * 2.6 + seed) * Math.cos(z * 3.1) + 0.022 * Math.sin(x * 9 + y * 7 + seed) + 0.018 * Math.sin(z * 11 - y * 8), skirt = 1 + 0.16 * Math.pow(clamp(1 - Math.max(0, y) * 3.2), 2); p.setXYZ(i, x * w * k * f * skirt, -0.15 + Math.sign(y) * Math.pow(Math.abs(y), 0.94) * 2.0 * k * f, zm + z * len / 2 * k * f * skirt); }
-    g.computeVertexNormals(); b.add(M.snow, g, SNOW);
+    g.computeVertexNormals(); b.add(M.snow, sagIn(g, zm, sag), SNOW);
     if (done) {
       const arch = new THREE.TorusGeometry(0.58, 0.2, 9, 20, Math.PI), q = arch.attributes.position;
       for (let i = 0; i < q.count; i++) { const x = q.getX(i), y = q.getY(i), z = q.getZ(i), f = 1 + 0.06 * Math.sin(x * 9 + y * 5 + seed) + 0.05 * Math.sin(y * 13 + z * 9); q.setXYZ(i, x * f, y * 1.12 * f - 0.05, z * 2.3 * f); }

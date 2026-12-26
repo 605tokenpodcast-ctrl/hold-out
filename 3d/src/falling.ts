@@ -1,10 +1,10 @@
 /**
  * What comes down or blows past: snowflakes, rain, and snow driven low along the ground. Each is a small
  * card stretched along the way it moved while the "shutter" was open, so calm snow falls as flakes, a
- * blizzard as streaks and rain as threads. All of it is worked out on the graphics chip from one list of points.
+ * blizzard as streaks and rain as threads. In the hard cold of deep winter there's ice hanging in the still air, that glints. All of it is worked out on the graphics chip from one list of points.
  */
 import * as THREE from 'three';
-import { U, rand } from './kit';
+import { U, clamp, rand } from './kit';
 
 /** Most flakes or drops at once, by pace step. */
 const COUNT = [14000, 12000, 9000, 6500, 4500, 3500, 2500], DRIFT = 420, DBOX = 22, SPLASH = 1500, NEARBY = 8;
@@ -13,6 +13,10 @@ const COUNT = [14000, 12000, 9000, 6500, 4500, 3500, 2500], DRIFT = 420, DBOX = 
  * boxes can stand before the eye instead of round it, and nearly half of them are in sight. Their speeds go in tenths, so the drift can wrap.
  */
 const NEAR = 6.5, FAR = 26, WRAP = FAR * 10;
+/** Bits of ice in the air of a cold spell, and the box round you they hang in, metres across. */
+const GLINTS = 2400, GBOX = 13;
+/** How much they glitter, 0..1: the hard cold's own, lit by the sun or a little by the moon. */
+export const glitterAt = (hard: number, dark: number, moon: number) => clamp(hard) * (1 - clamp(dark) + 0.4 * clamp(dark) * clamp(moon));
 
 export class Falling {
   readonly group = new THREE.Group();
@@ -23,11 +27,13 @@ export class Falling {
     px: { value: 900 },
     /** The headlamp (its place, its way, its strength) and the nearest fire (its place, its strength): they light what falls near them. */
     lampAt: { value: new THREE.Vector3() }, lampTo: { value: new THREE.Vector3(0, 0, -1) }, lampK: { value: 0 }, fire: { value: new THREE.Vector4() },
+    glint: { value: 0 }, sunD: U.sun, sunC: U.sunCol,
     drift: { value: 0 }, flow: { value: 0 }, flowAt: { value: 0 },
   };
   private air: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   private low: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
 
+  private ice: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   private hit: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   private hitKey = '';
   /** How high the ground (or the water) is at a place, in metres: where drops land. None yet: no splashes. */
@@ -114,6 +120,26 @@ export class Falling {
       fragmentShader: `uniform vec3 col; varying vec2 q; varying float alpha, stretch;
         void main() { float e = 1.0 - abs(q.x) / (stretch + 1.0), w = 1.0 - q.y * q.y; gl_FragColor = vec4(col, alpha * w * smoothstep(0.0, 0.5, e)); }`,
     }));
+    // Flat crystals sinking slowly and turning over: each is lost to sight until, for an instant, it throws the light at you. They flash most toward the sun.
+    this.ice = new THREE.Mesh(cards(GLINTS), new THREE.ShaderMaterial({
+      ...look, blending: THREE.AdditiveBlending,
+      vertexShader: `attribute vec4 at; uniform float uTime, glint, lampK; uniform vec3 eye, sunD, sunC, lampAt, lampTo; varying float stretch; varying vec3 c; ${card}
+        void main() {
+          float s = at.w; alpha = 0.0; stretch = 0.0; q = vec2(0.0); c = vec3(0.0); gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          vec3 mid = eye - vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) * ${(GBOX * 0.4).toFixed(1)}, p = at.xyz * ${GBOX.toFixed(1)};
+          p += vec3(0.25 * sin(uTime * 0.21 + s * 40.0), -uTime * (0.10 + 0.10 * fract(s * 7.0)), 0.25 * cos(uTime * 0.17 + s * 60.0));
+          p = mod(p - mid, ${GBOX.toFixed(1)}) - ${(GBOX / 2).toFixed(2)} + mid;
+          vec3 v = (viewMatrix * vec4(p, 1.0)).xyz, e = abs(p - mid) / ${GBOX.toFixed(1)}; float z = -v.z; if (z < 0.5) return;
+          float turn = sin(uTime * (1.4 + 2.6 * fract(s * 31.7)) + s * 170.0), flash = pow(max(0.0, turn), 26.0), to = max(0.0, dot(normalize(p - eye), sunD));
+          alpha = flash * glint * smoothstep(0.5, 0.9, z) * smoothstep(0.5, 0.42, max(e.x, max(e.y, e.z))) * (0.4 + 0.6 * to * to);
+          vec3 l = p - lampAt; float d = length(l), lamp = lampK * smoothstep(0.80, 0.95, dot(l / d, lampTo)) / (1.0 + d * d * 0.07);
+          alpha = min(1.0, alpha + flash * lamp * 0.6); if (alpha < 0.01) return;
+          // Some split the light, as a prism does.
+          c = mix(vec3(1.0), 0.6 + 0.6 * cos(6.2832 * (fract(s * 91.7) + vec3(0.0, 0.33, 0.67))), 0.35) * min(vec3(1.0), sunC * 0.9 + 0.25 + lamp);
+          gl_Position = card(v, v, 0.0048, 1.6);
+        }`,
+      fragmentShader: `varying vec2 q; varying float alpha; varying vec3 c; void main() { float r = length(q); if (r > 1.0) discard; gl_FragColor = vec4(c, alpha * (1.0 - r * r)); }`,
+    }));
     // Where drops land close by, each throws up a few beads for a moment, somewhere a little new every time.
     this.hit = new THREE.Mesh(cards(SPLASH), new THREE.ShaderMaterial({
       ...look,
@@ -134,12 +160,12 @@ export class Falling {
           a = min(1.0, a) * k * 0.42 * smoothstep(0.0, 0.18, t) * (1.0 - t * t); if (a < 0.01) discard; gl_FragColor = vec4(col, a);
         }`,
     }));
-    for (const o of [this.air, this.low, this.hit]) { o.frustumCulled = false; o.renderOrder = 20; this.group.add(o); }
+    for (const o of [this.air, this.low, this.hit, this.ice]) { o.frustumCulled = false; o.renderOrder = 20; this.group.add(o); }
   }
 
-  /** `snow`, `rain`, `drift`: how much of each, 0..1. `blow`: how hard the wind drives it. `level`: the pace step. */
-  update(dt: number, snow: number, rain: number, drift: number, blow: number, level: number) {
-    const u = this.u;
+  /** `snow`, `rain`, `drift`: how much of each, 0..1. `blow`: how hard the wind drives it. `level`: the pace step. `glint`: how much the air glitters with ice. */
+  update(dt: number, snow: number, rain: number, drift: number, blow: number, level: number, glint = 0) {
+    const u = this.u; u.glint.value = glint; this.ice.visible = glint > 0.02 && level <= 4;
     u.snow.value = snow; u.rain.value = rain; u.drift.value = drift; u.flow.value = 0.6 + blow * 0.9;
     u.snowV.value.set(-(0.45 + blow * 11), -(1.0 + blow * 1.6), blow * 1.6); u.rainV.value.set(-1.5 - blow * 5, -13, 0.8);
     for (const [at, v] of [[u.snowAt, u.snowV], [u.rainAt, u.rainV]] as const) { const p = at.value.addScaledVector(v.value, dt); p.set(p.x % WRAP, p.y % WRAP, p.z % WRAP); }
@@ -156,5 +182,5 @@ export class Falling {
     for (let i = 0; i < SPLASH; i++) { const s = at.getW(i), px = (s * 7919) % 1 * wide, pz = (s * 104729) % 1 * wide, x = px + Math.round((cx - px) / wide) * wide, z = pz + Math.round((cz - pz) / wide) * wide; at.setXYZ(i, x, Math.max(0, this.floor!(x, z)) + 0.01, z); }
     at.needsUpdate = true;
   }
-  dispose() { for (const o of [this.air, this.low, this.hit]) { o.geometry.dispose(); o.material.dispose(); } }
+  dispose() { for (const o of [this.air, this.low, this.hit, this.ice]) { o.geometry.dispose(); o.material.dispose(); } }
 }
