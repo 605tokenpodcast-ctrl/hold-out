@@ -11,7 +11,8 @@
 // It is kept out of vitest so `npm test` stays fast and needs no browser. Chrome comes from
 // CHROME_PATH (default /usr/bin/google-chrome, which GitHub's ubuntu-latest has). Practice runs
 // use the ?local=1 backend, so no network or Supabase keys are needed. E2E_SLOW=100 throttles the
-// CPU for the timing checks, to try them at CI's speed.
+// CPU for the timing checks, to try them at CI's speed. Each pass plays a new practice map and says
+// which; E2E_MAP=<code>:<drop> plays that one again.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -197,10 +198,21 @@ async function tapChecks(page, vp, where, key, clientOf, tapAt) {
   await page.waitForTimeout(300);
 
   // 1. Tap a trunk: walk over, its menu, fell it, and that tree is the stump.
-  const tree = await findTree();
-  if (!tree) { fail(where, 'tap checks: no tree in sight to tap'); return; }
-  await tapAt(tree);
-  const menu = await until(page, () => { const p = document.querySelector('#panel'); return p && !p.classList.contains('hidden') && /tree/i.test(p.querySelector('h3')?.textContent ?? '') ? [...p.querySelectorAll('.mi')].map((b) => b.querySelector('.l')?.textContent) : null; }, null, 8000);
+  // The map is a new one every run, and now and then the nearest tree stands across a creek (a tap never wades one, #107: it
+  // says so and you stay) or round a bay. So it's the nearest one a tap sets you walking to, and the wait is as long as its way:
+  // 4 s a tile, for CI's laptop pass draws 2 to 4 frames a second and each frame walks you a tenth of a second's worth at most.
+  let tree = null, way = 0;
+  for (const not = []; !tree && not.length < 8;) {
+    const t = await findTree(not);
+    if (!t) break;
+    const f0 = await page.evaluate(() => window.holdout.scene.game.loop.frame);
+    await tapAt(t);
+    const set = await until(page, (f0) => { const sc = window.holdout.scene; return sc.game.loop.frame < f0 + 3 ? null : { tiles: sc.goal?.kind === 'obj' ? sc.goal.path.length : -1, open: !document.querySelector('#panel').classList.contains('hidden') }; }, f0, 6000);
+    if (set && (set.open || set.tiles >= 0)) { tree = t; way = Math.max(0, set.tiles); }
+    else { not.push(t.id); await page.evaluate(() => window.holdout.scene.cancelGoal()); } // (a tap that missed the trunk walks you to the spot)
+  }
+  if (!tree) { fail(where, 'tap checks: no tree in sight that a tap walks you to'); return; }
+  const menu = await until(page, () => { const p = document.querySelector('#panel'); return p && !p.classList.contains('hidden') && /tree/i.test(p.querySelector('h3')?.textContent ?? '') ? [...p.querySelectorAll('.mi')].map((b) => b.querySelector('.l')?.textContent) : null; }, null, Math.max(8000, 4000 + 4000 * way));
   if (!menu) { fail(where, `tapping a ${tree.type} didn't open its menu: ${JSON.stringify(await panelOf())}`); return; }
   // The view settles a little between the aim and the tap, so in a thicket it can be the next tree that's tapped: from here on it's the one whose menu this is.
   Object.assign(tree, await page.evaluate(() => { const ui = window.holdout, o = ui.game.world.objects.find((x) => ui.focus?.kind === 'obj' && x.id === ui.focus.id); return { id: o?.id ?? -1, type: o?.type ?? 'nothing' }; }));
@@ -750,7 +762,8 @@ try {
     try {
       if (where === 'laptop') { await wildCheck(page, where); await lobbyCheck(page, where); }
       await page.goto(new URL('?local=1', base).href);
-      await page.click('#new');
+      const map = process.env.E2E_MAP ? process.env.E2E_MAP.split(':') : null;
+      if (map) await page.evaluate(([code, drop]) => window.holdout.showKit(code, Number(drop ?? 0)), map); else await page.click('#new');
       // Recommended kits: each style chip fills a full kit and shows how to play it; the first (#kpreset) is the all-rounder.
       const styles = await page.$$eval('.kit-styles button', (bs) => bs.map((b) => b.dataset.style));
       for (const st of styles) {
@@ -766,6 +779,7 @@ try {
 
       const day = await until(page, () => { const t = document.querySelector('#day')?.textContent?.trim(); return t && t.length ? t : null; }, null);
       if (day === 'Day 1') pass('HUD shows Day 1'); else fail(where, `#day reads ${JSON.stringify(day)}, wanted "Day 1"`);
+      console.log(`  (map ${await page.evaluate(() => { const s = window.holdout.game?.s; return s ? `${s.seedText.replace(/^practice~/, '')}:${s.slot}` : '?'; })})`);
 
       const helpOpen = await until(page, () => { const p = document.querySelector('#panel'); return !!p && !p.classList.contains('hidden') && !!p.querySelector('#ok'); }, null, 8000);
       if (helpOpen) pass('intro cards open on the first run'); else fail(where, 'intro cards (#panel with Skip) did not open');
@@ -1020,11 +1034,12 @@ try {
       // A fox sighting puts a fox in the world, and it leaves when the sighting ends. Generous waits:
       // CI's software GL runs a few frames a second, and the animals animate in game frames.
       await page.evaluate(() => { const g = window.holdout.game; g.s.sighting = { kind: 'fox', until: g.s.minute + 600 }; });
-      const fox = await until(page, () => window.holdout.scene.critters?.animals?.some((a) => a.kind === 'fox' && a.img.active && a.img.alpha > 0.3) || null, null, 20000);
+      const fox = await until(page, () => (window.__fox = window.holdout.scene.critters?.animals?.find((a) => a.kind === 'fox' && a.img.active && a.img.alpha > 0.3)) ? true : null, null, 20000);
       const zoo = () => page.evaluate(() => JSON.stringify(window.holdout.scene.critters?.animals?.map((a) => ({ k: a.kind, p: a.phase, a: +a.img.alpha.toFixed(2) })) ?? null));
       if (fox) pass('a spotted fox shows up in the world'); else fail(where, `the spotted fox never showed up: ${await zoo()}`);
       await page.evaluate(() => { window.holdout.game.s.sighting = null; });
-      const gone = await until(page, () => window.holdout.scene.critters?.animals?.length === 0, null, 20000);
+      // (That fox, not every animal: with its sighting over, the hour's own luck may send an eagle over while it trots off.)
+      const gone = await until(page, () => !window.holdout.scene.critters.animals.includes(window.__fox), null, 20000);
       if (gone) pass('and trots off when the sighting ends'); else fail(where, `the fox never left: ${await zoo()}`);
       // Install like an app: a manifest with icons, and a service worker that makes a practice run
       // work with the network off.
