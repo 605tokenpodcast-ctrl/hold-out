@@ -455,3 +455,48 @@ export const SAG_MEND_MIN = 45;               // (a shovel is quicker, as it is 
 export const CRUST_RAIDERS = 0.6;             // RAIDER_FIND on the crust
 export const CRUST_WOLVES = 0.6;              // RAIDER_WOLVES
 export const CRUST_LOUD = 0.7;                // x the odds of a hunt
+
+// ---------- Deep winter, step 2: the far country (owner, Dec 26) ----------
+/** The snow keeps building: from this season day it's deep, and off your own packed paths it's slow and hard even on snowshoes. */
+export const DEEP_SNOW_DAY = 48;
+export const DEEP_SHOES = 0.7;                // walking speed off a path: on snowshoes, and wading without them
+export const DEEP_WADE = 0.4;
+export const DEEP_SHOES_EFFORT = 2.2;
+export const DEEP_WADE_EFFORT = 2.9;
+export const HAUL_DEEPER = 2;                 // x the time of a load brought home off a path (HAUL_DEEP before that)
+export const HAUL_DEEPER_CAP = 1.5;           // and x the most it can take
+export const ROAD_GAPS = 4;                   // tiles of loose snow a way home may still have in it
+/** The moose yard: one for each drop, this far off (tiles, nearest and furthest). */
+export const YARD_DAY = 50;
+export const YARD_FAR: [number, number] = [36, 54];
+export const YARD_R = 6;                      // the trodden ground itself: hunt it from in here
+export const YARD_NEAR = 14;                  // and how near you have to stay for them to get used to you
+export const YARD_SETTLE = 600;               // minutes till they do: a night out
+export const YARD_WARY = 0.5;                 // x the odds until then
+export const YARD_ODDS = 1;                   // x BIG_GAME_TRACKS, all winter (LATE_GAME is for the rest of the country)
+export const YARD_CRUST = 1.4;                // a moose breaks through the crust, you don't (elsewhere CRUST_LOUD)
+export const YARD_MOOSE = 2;                  // all it can spare
+export const YARD_SHY_DAYS = 8;               // after a kill the rest keep away this long
+export const YARD_HOME = 0.3;                 // x the fresh tracks and the big game everywhere else
+export const YARD_FOUND_MORALE = 8;
+export const RAVENS_EVERY = 3;                // days between the mornings you notice the ravens
+/** The toboggan. */
+export const SLED_PACKS = 2;                  // walks' worth of packing in one, with it behind you
+export const SLED_DAY = 40;                   // from this season day you can start on it, of an evening
+export const SLED_EVENINGS = 4;
+export const SLED_MIN = 90;
+export const SLED_LOADS = 3;                  // loads it brings home in one, on a hard way
+export const SLED_BUTCHER = 45;               // minutes more to cut and lash on the other two
+export const SLED_LIFT = 4;                   // an evening's work with your hands
+export const SLED_DONE_MORALE = 12;
+/** The trapline: runs worn deep in the snow, and ground that thins out where you catch. */
+export const RUN_CLEAR = 12;                  // tiles round the drop that hares keep out of
+export const RUN_CELL = 12;                   // about one runway in each square this wide
+export const RUN_SHARE = 0.75;
+export const RUN_LENGTH: [number, number] = [7, 12];
+export const RUN_ODDS = 1.35;                 // x a snare's odds on a runway (SNARE_TOP still holds)
+export const SNARE_TOP = 0.75;
+export const THIN = 0.7;                      // x a snare's odds for each hare caught close by lately
+export const THIN_R = 8;
+export const THIN_DAYS = 14;
+export const THIN_FLOOR = 0.25;

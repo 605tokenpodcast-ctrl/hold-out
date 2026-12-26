@@ -304,6 +304,11 @@ export function wolfKillPlan(g: Game): { day: number; x: number; y: number } | n
 }
 const DIRS = ['east', 'southeast', 'south', 'southwest', 'west', 'northwest', 'north', 'northeast'];
 
+/** Which way that is from here, in words. */
+export function heading(from: { x: number; y: number }, to: { x: number; y: number }): string {
+  return DIRS[((Math.round(Math.atan2(to.y - from.y, to.x - from.x) / (Math.PI / 4)) % 8) + 8) % 8];
+}
+
 /** At the turn of a day: the kill appears, the wolves eat at it, and it's gone in the end. */
 export function wolfKillNewDay(g: Game, day: number) {
   const s = g.s;
@@ -317,8 +322,7 @@ export function wolfKillNewDay(g: Game, day: number) {
   if (!plan || day !== plan.day || s.survivor.warned.wolfkill) return;
   s.survivor.warned.wolfkill = true;
   s.wolfKill = { x: plan.x, y: plan.y, kcal: B.WOLFKILL_KCAL, day };
-  const ang = Math.atan2(plan.y - s.y, plan.x - s.x);
-  const dir = DIRS[((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8];
+  const dir = heading(s, plan);
   g.log(`Ravens are calling and circling over the timber to the ${dir}. Something big has died out there.`, 'warn');
   g.onStructures?.();
 }

@@ -14,6 +14,8 @@ import * as B from './balance';
 import { Tile } from './world';
 import { snowCover, darkness, iceState } from './climate';
 import { hash2 } from './rng';
+import { trodden } from './yard';
+import { hasToboggan } from './toboggan';
 
 // ---------- #77 Sweat and layers ----------
 
@@ -167,12 +169,12 @@ export function packTrail(g: Game, x: number, y: number) {
   if (snowCover(g.season) < B.TRAIL_SNOW) return;
   const t = (g.s.trail ??= {});
   const k = g.idx(x, y);
-  t[k] = Math.min(B.TRAIL_MAX, (t[k] ?? 0) + 1);
+  t[k] = Math.min(B.TRAIL_MAX, (t[k] ?? 0) + (hasToboggan(g) ? B.SLED_PACKS : 1)); // the toboggan irons the path flat behind you
 }
 
-/** A path walked often enough to be packed hard. */
+/** A path walked often enough to be packed hard, or one the moose keep trodden. */
 export function packed(g: Game, x: number, y: number): boolean {
-  return (g.s.trail?.[g.idx(x, y)] ?? 0) >= B.TRAIL_PACKED;
+  return (g.s.trail?.[g.idx(x, y)] ?? 0) >= B.TRAIL_PACKED || trodden(g, x, y);
 }
 
 /** Overnight, the day's snow buries some of the packing (a blizzard more). */
@@ -187,8 +189,59 @@ export function trailNewDay(g: Game, weather: string) {
   }
 }
 
+// ---------- Deep winter, step 2: deep snow (owner, Dec 26) ----------
+
+/** The snow lies deep: slow, hard going off your own paths, till a thaw leaves a crust on it that bears you. */
+export const deepSnow = (g: Game): boolean => g.season >= B.DEEP_SNOW_DAY && !g.crust();
+/** Ground the wind keeps packed or bare: the lake, the creek, open rock. */
+const SWEPT = new Set<Tile>([Tile.Deep, Tile.Water, Tile.Creek, Tile.Rock]);
+/** Would you wade here? Not on a path you've packed, a trail the moose keep, or the lake. */
+export const deepAt = (g: Game, x: number, y: number): boolean => deepSnow(g) && !SWEPT.has(g.tileAt(x, y)) && !packed(g, x, y);
+
+/** The way home last worked out for each run: it's asked for many times a minute, and only moves when you or the clock do. */
+const ways = new WeakMap<Game, { key: string; road: boolean }>();
+/**
+ * Is there a hard way home from here for a load: packed path, moose trail or lake ice all the way to camp, but for
+ * a few tiles you can heave it over? On a crust, or before the snow lies, everywhere is one.
+ */
+export function roadHome(g: Game): boolean {
+  if (g.crust() || snowCover(g.season) <= 0.6) return true;
+  const to = g.haulAnchor();
+  if (!to) return false;
+  const key = `${g.s.minute}|${g.tx}|${g.ty}|${to.x}|${to.y}`, had = ways.get(g);
+  if (had?.key === key) return had.road;
+  const road = findRoad(g, to);
+  ways.set(g, { key, road });
+  return road;
+}
+function findRoad(g: Game, to: { x: number; y: number }): boolean {
+  // Out from you, the tiles with the fewest gaps on the way first, never far round.
+  const x0 = Math.max(0, Math.min(g.tx, to.x) - 14), y0 = Math.max(0, Math.min(g.ty, to.y) - 14);
+  const w = Math.min(g.world.w - 1, Math.max(g.tx, to.x) + 14) - x0 + 1, h = Math.min(g.world.h - 1, Math.max(g.ty, to.y) + 14) - y0 + 1;
+  const frozen = iceState(g.season) === 'solid', gaps = new Uint8Array(w * h).fill(255);
+  const hard = (x: number, y: number) => { const t = g.tileAt(x, y); return (frozen && (t === Tile.Water || t === Tile.Deep || t === Tile.Creek)) || packed(g, x, y); };
+  let ring = [(g.ty - y0) * w + g.tx - x0];
+  gaps[ring[0]] = 0;
+  for (let n = 0; n <= B.ROAD_GAPS; n++) {
+    const next: number[] = [];
+    for (let i = 0; i < ring.length; i++) {
+      const c = ring[i], cx = c % w, cy = (c - cx) / w;
+      if (gaps[c] !== n) continue; // reached more easily since
+      if (Math.hypot(cx + x0 - to.x, cy + y0 - to.y) <= B.HAUL_FREE_TILES) return true;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx, ny = cy + dy, k = ny * w + nx;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h || gaps[k] <= n) continue;
+        if (hard(nx + x0, ny + y0)) { gaps[k] = n; ring.push(k); } else if (gaps[k] > n + 1) { gaps[k] = n + 1; next.push(k); }
+      }
+    }
+    ring = next;
+  }
+  return false;
+}
+
 /** How hard walking is here: breaking trail through deep unpacked snow is hard work. */
 export function walkEffort(g: Game): number {
+  if (deepAt(g, g.tx, g.ty)) return g.count('snowshoes') > 0 ? B.DEEP_SHOES_EFFORT : B.DEEP_WADE_EFFORT;
   if (snowCover(g.season) < B.TRAIL_DEEP || packed(g, g.tx, g.ty) || g.crust()) return 1.5;
   const t = g.tileAt(g.tx, g.ty);
   if (t === Tile.Creek) return 1.5;

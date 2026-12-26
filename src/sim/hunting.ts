@@ -14,7 +14,8 @@ import type { Game } from './game';
 import * as B from './balance';
 import { Rng, clamp, hash2 } from './rng';
 import { darkness, dayOf, hourOf } from './climate';
-import { ANYWHERE, birdOf, huntedForNothing, takeBig, takeBird, type HuntOdds } from './wildlife';
+import { ANYWHERE, bigKind, birdOf, huntedForNothing, takeBig, takeBird, type HuntOdds } from './wildlife';
+import { yardStirred } from './yard';
 import type { Action } from './state';
 
 export type Weapon = 'bow' | 'sling';
@@ -181,7 +182,8 @@ const CAME: Record<Prey, [walking: string, sitting: string]> = {
 /** Sets out on a hunt. The time and the odds are those of the action it was offered as. */
 export function stalk(g: Game, a: Action, odds: HuntOdds) {
   const weapon = weaponOf(a.id), roll = g.shared('hunt', ANYWHERE);
-  const big = roll() < odds.big, kind: Prey | null = big ? (roll() < 0.25 ? 'moose' : 'deer') : roll() < odds.small ? birdOf(g) : null;
+  const big = roll() < odds.big, kind: Prey | null = big ? bigKind(odds, roll) : roll() < odds.small ? birdOf(g) : null;
+  if (odds.yard) yardStirred(g);
   if (!kind) {
     const done = g.advance(a.minutes, a.activity);
     if (g.s.exit) return;

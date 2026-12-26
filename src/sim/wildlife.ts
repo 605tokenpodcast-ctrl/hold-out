@@ -6,6 +6,8 @@ import * as RAIDERS from './raiders';
 import * as WILD from './wild';
 import * as WINTER from './winter';
 import * as DEEP from './deep-winter';
+import * as YARD from './yard';
+import * as TRAPLINE from './trapline';
 import { iceState, darkness, dayClimate, goldenWindow } from './climate';
 import { Tile } from './world';
 import { FISH, FISH_KCAL_PER_LB, RESOURCES, num, laterWords, agoWords } from './data';
@@ -67,7 +69,7 @@ export function landFish(g: Game, roll: Roll, fromNet = false) {
 }
 
   /** Hunting odds right here, right now (issue #11): tracks, light, weather and noise. */
-export type HuntOdds = { big: number; small: number; tracks: boolean; light: string; noisy: boolean; /** On a crust, loud underfoot: they hear you coming. */ crust?: boolean };
+export type HuntOdds = { big: number; small: number; tracks: boolean; light: string; noisy: boolean; /** On a crust, loud underfoot: they hear you coming. */ crust?: boolean; /** In the moose yard: have they settled since you came? */ yard?: 'settled' | 'wary' };
 export function huntOdds(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : 'sling'): HuntOdds {
   const day = g.day;
   const chunk = g.chunkOf(g.tx, g.ty);
@@ -82,22 +84,28 @@ export function huntOdds(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow'
   const quiet = noisy ? 0.5 : 1;
   const bow = weapon === 'bow';
   const sday = g.season; // #117: a hard winter brings the animals' winter early
-  const late = sday >= B.LATE_GAME_DAY ? B.LATE_GAME : 1; // #37: deep winter thins the herds out, it doesn't empty the woods
+  // Deep snow: the big animals are all in their yard, where winter doesn't thin them out; anywhere else there's next to nothing.
+  const yard = bow && YARD.yardHere(g) ? YARD.yardMood(g) : undefined;
+  const late = yard ? B.YARD_ODDS * (yard === 'wary' ? B.YARD_WARY : 1) : (sday >= B.LATE_GAME_DAY ? B.LATE_GAME : 1) * (YARD.yardOn(g) ? B.YARD_HOME : 1); // #37: deep winter thins the herds out, it doesn't empty the woods
   const big = bow ? (tracks ? B.BIG_GAME_TRACKS : B.BIG_GAME_NO_TRACKS) * time * weather * quiet * late : 0;
   const winterBirds = sday >= 26 ? 0.05 : 0;
   const small = ((bow ? B.SMALL_GAME_BOW : B.SMALL_GAME_SLING) + winterBirds) * Math.sqrt(time * weather * quiet);
   const crust = g.crust();
-  const lean = WILD.lean(g) * g.gameLuck * DEEP.moving(g) * (crust ? B.CRUST_LOUD : 1); // #117 wild: a lean spell; twist: a lean year. And the day a cold spell breaks
-  return { big: big * lean, small: small * lean, tracks, light: dark ? (DEEP.byMoonlight(g) ? 'only the moon to aim by' : 'too dark') : golden ? 'good light' : '', noisy, crust };
+  const lean = WILD.lean(g) * g.gameLuck * DEEP.moving(g); // #117 wild: a lean spell; twist: a lean year. And the day a cold spell breaks
+  const loud = crust ? B.CRUST_LOUD : 1; // but a moose breaks through where you don't
+  return { ...(yard ? { yard } : {}), big: big * lean * (crust && yard ? B.YARD_CRUST : loud), small: small * lean * loud, tracks, light: dark ? (DEEP.byMoonlight(g) ? 'only the moon to aim by' : 'too dark') : golden ? 'good light' : '', noisy, crust };
 }
 
 /** `shown`: the odds the action's label showed when you set out (#45). Without it, the odds right now. */
 export function hunt(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : 'sling', shown?: HuntOdds) {
   const odds = shown ?? g.huntOdds(weapon);
   const roll = g.shared('hunt', ANYWHERE);
-  if (roll() < odds.big) { takeBig(g, roll() < 0.25 ? 'moose' : 'deer'); return; }
+  if (odds.yard) YARD.yardStirred(g);
+  if (roll() < odds.big) { const kind = bigKind(odds, roll); takeBig(g, kind); return; }
   if (roll() < odds.small) takeBird(g, roll); else huntedForNothing(g, weapon);
 }
+/** What a hunt turned up: in the yard they're all moose. */
+export const bigKind = (odds: HuntOdds, roll: Roll): 'moose' | 'deer' => (roll() < 0.25 || odds.yard ? 'moose' : 'deer');
 
 /** A deer or moose is down: what you can carry, and the rest left lying where you stand. */
 export function takeBig(g: Game, kind: 'deer' | 'moose') {
@@ -112,6 +120,7 @@ export function takeBig(g: Game, kind: 'deer' | 'moose') {
   g.lift(3 * 1440);
   g.log(`You took down a ${kind}! You pack out ${num(now)} calories of meat. About ${num(kcal - now)} more are still on the carcass: come back for it before the scavengers do, and smoke or salt it fast.`, 'good');
   g.event(`shot a ${kind}`);
+  if (YARD.yardHere(g)) YARD.yardKill(g);
   g.onPublic?.(`took down a ${kind} on day ${g.day}`);
   g.onStructures?.();
 }
@@ -144,7 +153,7 @@ export function snareOdds(g: Game, st: Structure): number {
   const cover = t === Tile.Forest || t === Tile.Bog ? 1 : 0.75;
   const crowd = g.s.structures.filter((o) => o !== st && o.type === 'snare' && o.result !== 'lost' && Math.hypot(o.x - st.x, o.y - st.y) <= 3).length;
   const winter = g.season >= 26 ? 1.15 : 1; // hare tracks in the snow show you the runs
-  return Math.min(0.75, B.SNARE_RATE * cover * winter * (st.baited ? B.SNARE_BAIT : 1) * DEEP.moving(g) / (1 + B.SNARE_CROWD * crowd)) * WILD.lean(g) * g.gameLuck;
+  return Math.min(B.SNARE_TOP, B.SNARE_RATE * cover * winter * (st.baited ? B.SNARE_BAIT : 1) * DEEP.moving(g) * TRAPLINE.snareGround(g, st.x, st.y) / (1 + B.SNARE_CROWD * crowd)) * WILD.lean(g) * g.gameLuck;
 }
 
 export function snareActions(g: Game, st: Structure): Action[] {
@@ -157,7 +166,7 @@ export function snareActions(g: Game, st: Structure): Action[] {
   }
   const wait = 720 - (g.s.minute - st.lastCheck);
   const last = st.result === 'caught' ? 'last time: a catch' : st.result === 'empty' ? 'last time: empty' : 'not checked yet';
-  out.push(g.act('check', `Check the snare (${st.baited ? 'baited; ' : ''}${last})`, 10, 1.5, () => {
+  out.push(g.act('check', `Check the snare (${TRAPLINE.onRunway(g, st.x, st.y) ? 'on a runway; ' : ''}${st.baited ? 'baited; ' : ''}${last})`, 10, 1.5, () => {
     // #126: torn up by a raider while you walked over: nothing to check (clear it away).
     if (st.result === 'lost') { g.onStructures?.(); g.log('The snare is torn apart. Nothing left worth saving.', 'bad'); return; }
     const p = g.snareOdds(st);
@@ -189,7 +198,8 @@ export function snareActions(g: Game, st: Structure): Action[] {
       g.gain('meat_raw', k); g.s.stats.gameCaught++; g.morale(6);
       st.result = 'caught';
       g.log(`The snare caught a ${name}! (${k} cal)`, 'good'); g.event(`snared a ${name}`);
-    } else { st.result = 'empty'; g.log('The snare is empty.'); }
+      if (big) TRAPLINE.tookHare(g, st.x, st.y);
+    } else { st.result = 'empty'; g.log('The snare is empty.'); TRAPLINE.wornOut(g, st.x, st.y); }
     g.onStructures?.();
   }, wait > 0 ? `Too soon. Check again ${laterWords(wait)}` : undefined));
   if (!st.baited) {
@@ -333,13 +343,16 @@ export function lookForTracks(g: Game, x: number, y: number) {
   if (seen && seen.chunk === chunk && seen.day === g.day) return;
   if (!g.tracksIn(chunk)) return;
   g.s.tracks = { chunk, day: g.day };
+  if (YARD.yardTracks(g, chunk, g.day)) return; // you know what made these
   const kind = hash2(g.s.seed, chunk) % 4 === 0 ? 'moose' : 'deer';
   g.log(`Fresh ${kind} tracks cross the ground here.${g.has('bow') ? ' A good place to hunt at dawn or dusk, if you keep quiet.' : ''}`, 'good');
 }
 
   /** Are there fresh big-game tracks in this chunk today (same for everyone on the seed)? */
 export function tracksIn(g: Game, chunk: number, day = g.day): boolean {
-  const density = B.TRACK_DENSITY * (g.seasonOf(day) >= B.LATE_GAME_DAY ? B.LATE_GAME : 1) * (dayClimate(g.s.seed, day, g.sky).mark === 'breaks' ? B.MOVING_TRACKS : 1);
+  const yard = YARD.yardTracks(g, chunk, day);
+  if (yard !== null) return yard;
+  const density = B.TRACK_DENSITY * (YARD.yardOn(g, day) ? B.YARD_HOME : 1) * (g.seasonOf(day) >= B.LATE_GAME_DAY ? B.LATE_GAME : 1) * (dayClimate(g.s.seed, day, g.sky).mark === 'breaks' ? B.MOVING_TRACKS : 1);
   return hash2(hash2(g.s.seed, 0x7a11c), chunk * 64 + Math.floor(day / 2)) / 4294967296 < density;
 }
 

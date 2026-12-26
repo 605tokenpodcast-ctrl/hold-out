@@ -111,6 +111,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
   firstaid: { name: 'First-aid uses' },
   pitch: { name: 'Spruce pitch' },
   goggles: { name: 'Snow goggles' },
+  toboggan: { name: 'Toboggan' },
   lamp: { name: 'Fat lamp' },
   mcall: { name: 'Birch-bark moose call' },
   icepicks: { name: 'Ice picks' },
