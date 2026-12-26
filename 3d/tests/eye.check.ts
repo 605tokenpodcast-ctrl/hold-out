@@ -73,10 +73,14 @@ describe('the eye and your shelters', () => {
   it('finds the open side from the doorstep', () => {
     const p: V = [0, 1.5, 0], yaw = Math.PI; // the eye indoors, as you come out
     expect(standOff([cabin], p, yaw, 0.2, 6)).toBeLessThan(1);
+    // Straight out to the side its window is on...
     const off = openSide([cabin], p, yaw, 0.2, 6);
-    expect(Math.abs(off)).toBeGreaterThan(1.2); expect(Math.abs(off)).toBeLessThan(2);
+    expect(off).toBeCloseTo(Math.PI / 2); expect(openSide([cabin], p, yaw, 0.2, 6, 1)).toBeCloseTo(off);
     expect(standOff([cabin], p, yaw + off, 0.2, 6)).toBe(6);
-    expect(openSide([cabin], p, yaw, 0.2, 6, -1)).toBeCloseTo(-off); expect(openSide([cabin], p, yaw, 0.2, 6, 1)).toBeCloseTo(off);
+    // ...and further round on the other, where its door stands ajar: straight out that way the eye would be behind the door.
+    const past = openSide([cabin], p, yaw, 0.2, 6, -1);
+    expect(past).toBeLessThan(-off - 0.2); expect(past).toBeGreaterThan(-2.4); expect(standOff([cabin], p, yaw + past, 0.2, 6)).toBe(6);
+    expect(standOff([cabin], p, yaw - off, 0.2, 6, true), 'behind the door').toBeLessThan(1.5);
   });
 
   it('settles for the best side when none is quite open', () => {
@@ -112,11 +116,17 @@ describe('the eye and your shelters', () => {
     // The wall stands where the eye meets it (all but the ends of its logs, which you may brush).
     for (let i = 0; i < 40; i++) { const x = -4 + (i % 8) * 1.1, z = 1 - Math.floor(i / 8) * 1.8; if (inside(cabin, [x, 0.9, z], 0)) expect(gap(cabin, x, z), `${x}, ${z}`).toBeLessThan(0.2); }
     // And a walker hard against it (0.27 for their own width, and the little way off at which their steps turn aside) is clear of it all: head, and both sides.
+    // (All but the door standing ajar, which is no wall: you brush past it, as you always did.)
     for (let i = 0; i < 80; i++) { const a = i * 0.0785, x = Math.sin(a) * 6, z = mid + Math.cos(a) * 6, w = wallBy(cabin, x, z), l = Math.hypot(w.x - x, w.z - z), k = (w.r + 0.4) / l, at: V = [w.x + (x - w.x) * k, 1.5, w.z + (z - w.z) * k];
+      if (at[0] > -1.5 && at[0] < -0.2 && at[2] > -0.8 && at[2] < 0.4) continue;
       for (const [ox, oz] of [[0, 0], [0.14, 0], [-0.14, 0], [0, 0.14], [0, -0.14]]) for (const h of [1.5, 0.8]) expect(inside(cabin, [at[0] + ox, h, at[2] + oz], 0.06), `at ${at[0].toFixed(2)}, ${at[2].toFixed(2)}`).toBe(false); }
     // Up the hill from a cabin its eaves are at your waist: no walking under them there. (None yet on one that's still going up.)
-    expect(wallBy(cabin, half + 1, mid, 1).x).toBeCloseTo(2.8 - 0.12); expect(wallBy(cabin, half + 1, mid, 2.6).x).toBeCloseTo(half - round);
-    expect(wallBy(cabin, half + 1, mid, 0.2).x).toBeGreaterThan(half - round + 0.05); expect(wallBy(cabin, half + 1, mid, 0.2).x).toBeLessThan(2.8 - 0.12 - 0.05);
+    const eaves = cabin.eaves!;
+    expect(wallBy(cabin, half + 2, mid, 1).x).toBeCloseTo(eaves[0] - eaves[3]); expect(wallBy(cabin, half + 2, mid, 2.6).x).toBeCloseTo(half - round);
+    expect(wallBy(cabin, half + 2, mid, 0.12).x).toBeGreaterThan(half - round + 0.05); expect(wallBy(cabin, half + 2, mid, 0.12).x).toBeLessThan(eaves[0] - eaves[3] - 0.05);
+    // That keeps their shoulders clear of the roof's edge, all round it.
+    for (let i = 0; i < 80; i++) { const a = i * 0.0785, x = Math.sin(a) * 7, z = mid + Math.cos(a) * 7, w = wallBy(cabin, x, z, 1), l = Math.hypot(w.x - x, w.z - z), k = w.r / l, at: V = [w.x + (x - w.x) * k, 0, w.z + (z - w.z) * k];
+      for (const [ox, oz] of [[0, 0], [0.14, 0], [-0.14, 0], [0, 0.14], [0, -0.14]]) for (const h of [1.92, 2.1]) expect(inside(cabin, [at[0] + ox, h, at[2] + oz], 0), `under the roof at ${at[0].toFixed(2)}, ${at[2].toFixed(2)}`).toBe(false); }
     expect(wallBy(hullOf('cabin', 2, 0, 0, 0, 0, -1)!, half + 1, mid, 1).x).toBeCloseTo(half - round);
     for (let i = 0; i < 60; i++) { const x = -4 + (i % 10) * 0.9, z = 1 - Math.floor(i / 10) * 1.5; if ([1.0, 1.9, 2.2].some((h) => inside(cabin, [x, h, z], 0))) expect(gap(cabin, x, z, 1), `under the eaves at ${x}, ${z}`).toBeLessThan(0.1); }
     const heap = hullOf('quinzhee', 3, 0, 0, 0, 0, -1)!, out = (a: number) => { let r = 0; while (gap(heap, Math.sin(a) * r, -2.5 + Math.cos(a) * r) < 0) r += 0.02; return r; };

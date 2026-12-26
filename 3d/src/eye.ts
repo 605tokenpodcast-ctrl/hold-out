@@ -23,9 +23,10 @@ const FOOT: Record<string, Foot> = {
 };
 /**
  * And under a cabin's eaves, for someone on ground higher than its floor (it's built level, into the hillside): up the hill from it the
- * eaves are at their waist. From `LOW` above its floor to `HIGH`, where the roof's edge is underfoot.
+ * eaves are at their waist, so they keep a shoulder's width clear of the roof's edge. From `LOW` above its floor to `HIGH`, where the
+ * roof's edge is underfoot.
  */
-const EAVES: Foot = [2.8, 0.26, 5.54, 0.12], LOW = 0.05, HIGH = 2.3;
+const EAVES: Foot = [3.2, 0, 5.8, 0.12], LOW = 0.05, HIGH = 2.3;
 
 /** Whether a place is in a shelter, or within `e` metres of it: across it (`a`), back along it from its doorstep (`b`) and up from its ground (`h`). */
 type Shape = (a: number, b: number, h: number, e: number) => boolean;
@@ -46,8 +47,9 @@ function shape(type: string, stage: number): Shape | null {
   const B = BODY[type]; if (!B) return null;
   const w = B.half, done = stage === 3, on = done ? 1 : stage * 0.4, long = B.far - B.near;
   if (type === 'cabin') {
-    // Log walls; and over them a roof that overhangs all round, with snow and a pole on its ridge, and the chimney. Under the eaves is open air.
-    const out = w + 0.45, wall = done ? 2.2 : [0.8, 1.3, 2.0][stage] ?? 0.8, END = 0.36;
+    // Log walls; and over them a roof that overhangs all round, out to the tips of its boughs, with snow and a pole on its ridge; the
+    // chimney; and the door, standing ajar. Under the eaves is open air.
+    const out = w + 0.7, wall = done ? 2.2 : [0.8, 1.3, 2.0][stage] ?? 0.8, END = 0.36, hinge = [-0.5, B.near - 0.17], swing = [-0.582, -0.813];
     return (a, b, h, e) => {
       const x = Math.abs(a);
       if (h < wall + e) {
@@ -58,7 +60,8 @@ function shape(type: string, stage: number): Shape | null {
       }
       if (!done) return false;
       if (Math.abs(a - w * 0.76) < 0.4 + e && Math.abs(b - (B.far - 1.35)) < 0.4 + e && h < 3.6 + e) return true;
-      return x < out + e && b > B.near - 0.5 - e && b < B.far + 0.5 + e && h > 1.9 - e && h < 2.2 + 1.9 * Math.max(0, 1 - x / out) + e;
+      if (h < 1.82 + e) { const pa = a - hinge[0], pb = b - hinge[1], along = pa * swing[0] + pb * swing[1]; if (along > -e && along < 0.8 + e && Math.abs(pa * swing[1] - pb * swing[0]) < 0.05 + e) return true; }
+      return x < out + e && b > B.near - 0.6 - e && b < B.far + 0.6 + e && h > 1.9 - e && h < 2.2 + 1.9 * Math.max(0, 1 - x / out) + e;
     };
   }
   if (type === 'quinzhee') {
@@ -89,7 +92,7 @@ export function hullOf(type: string, stage: number, x: number, y: number, z: num
  */
 export function wallBy(c: Hull, x: number, z: number, up = 0): { x: number; z: number; r: number } {
   let [half, near, far, round] = c.foot; const qx = x - c.x, qz = z - c.z, a = -qx * c.dz + qz * c.dx, b = qx * c.dx + qz * c.dz;
-  if (c.eaves) { const k = Math.max(0, Math.min(1, (up - LOW) / 0.3, (HIGH - up) / 0.3)); half += (c.eaves[0] - half) * k; near += (c.eaves[1] - near) * k; far += (c.eaves[2] - far) * k; round += (c.eaves[3] - round) * k; }
+  if (c.eaves) { const k = Math.max(0, Math.min(1, (up - LOW) / 0.15, (HIGH - up) / 0.3)); half += (c.eaves[0] - half) * k; near += (c.eaves[1] - near) * k; far += (c.eaves[2] - far) * k; round += (c.eaves[3] - round) * k; }
   const w = half - round, b0 = near + round, b1 = far - round;
   let na = Math.min(w, Math.max(-w, a)), nb = Math.min(b1, Math.max(b0, b)), r = round;
   if (na === a && nb === b) {

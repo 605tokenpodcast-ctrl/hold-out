@@ -72,9 +72,11 @@ export const cutMid = (k: keyof typeof CUT) => ({ path: (CUT[k].path[0] + CUT[k]
 /**
  * What your shelters are built of. Whatever is built of these with `Build.home` set is left whole by the cutaway; the rest of what they draw
  * (a rack, a woodpile) gives way as ever. They're the only shaders that know of it, so trees and the rest cost what they did.
+ * Each corner says which it is (`aHome`), and `Build.group` sees that every one does: draw these with a shape made some other way and it must say too.
  */
 const HOME = new WeakSet<THREE.Material>();
 export function homely<M extends THREE.Material>(mat: M): M { HOME.add(mat); return mat; }
+export const isHomely = (mat: THREE.Material) => HOME.has(mat);
 /** How far off something looks, in metres. */
 export const apart = (at: THREE.Vector3) => U.eye.value.distanceTo(at) * U.zoom.value;
 
@@ -135,8 +137,6 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   }
   mat.onBeforeCompile = (sh) => {
     const home = !!p.cut && HOME.has(mat);
-    // What isn't marked reads as nought; and the first slot stays with the corners themselves (an empty first slot is slow on some cards).
-    if (home) { Object.assign(mat, { defaultAttributeValues: { aHome: [0] } }); Object.assign(sh, { index0AttributeName: 'position' }); }
     Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine }, home ? { uHome: U.home } : null, p.uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform float uSnow; uniform vec3 uMe;' + (p.near ? ' uniform vec3 uEye;' : '') + (home ? ' attribute float aHome; varying float vHome;' : '') + (p.vpars ?? ''))
@@ -379,7 +379,8 @@ export class Build {
     const out = new THREE.Group();
     for (const [mat, list] of this.parts) {
       const mesh = new THREE.Mesh(mergeGeometries(list)!, mat);
-      if (this.home && HOME.has(mat)) mesh.geometry.setAttribute('aHome', new THREE.BufferAttribute(new Uint8Array(mesh.geometry.attributes.position.count).fill(255), 1, true));
+      // Every corner of it says whether it's a shelter's, the rest of a camp's too: a corner that didn't say would be read as whatever was last said in that slot.
+      if (HOME.has(mat)) mesh.geometry.setAttribute('aHome', new THREE.BufferAttribute(new Uint8Array(mesh.geometry.attributes.position.count).fill(this.home ? 255 : 0), 1, true));
       mesh.castShadow = cast; mesh.receiveShadow = receive;
       out.add(mesh);
     }
