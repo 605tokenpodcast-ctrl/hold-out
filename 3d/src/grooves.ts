@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { LIGHT_IN } from './fx';
 import { S, U } from './kit';
 
-/** A point on the middle of a groove (metres), how deep it is there (metres), how much of it the weather has left (0..1), when it was made (seconds of play; it sinks in over half a second), and how far along it is (metres: what's broken about it goes by that, so it has to stay the same as more is added; else it's counted from its start). */
+/** A point on the middle of a groove (metres), how deep it is there (metres), how much of it the weather has left (0..1), when it was made (seconds of play; it sinks in, not all at once), and how far along it is (metres: what's broken about it goes by that, so it has to stay the same as more is added; else it's counted from its start). */
 export interface Bed { x: number; z: number; deep: number; left?: number; born?: number; far?: number }
 /** What kind of groove: half its width, the snow thrown up along it (metres), and how broken it is, 0 (smooth as a board) to 1 (ploughed by a pair of legs), and how much darker its floor is than fresh snow, packed hard and dirtied by many feet. */
 export interface Cut { half: number; rim: number; rough: number; worn: number }
@@ -18,7 +18,7 @@ export const CUTS = {
 /** Metres between two rows of a strip's corners at the most, corners to a row, and how far it reaches past the groove's edge. */
 const ROW = 0.34, ACROSS = 5, PAST = 0.24;
 /** Seconds it takes to sink in under you. */
-const SINKS = 0.5;
+const SINKS = 0.22;
 
 const VERT = `${LIGHT_IN.pars}
   attribute vec4 place, cut; attribute vec2 along; attribute vec2 state; uniform float now;
