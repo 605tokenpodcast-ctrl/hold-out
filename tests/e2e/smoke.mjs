@@ -28,10 +28,11 @@ const IGNORE = [/GPU stall due to ReadPixels/i];
 // Hides everything but the game canvas for the blank-screen checks.
 const HUD_OFF = '* { visibility: hidden !important; } #game-host, #game-host * { visibility: visible !important; }';
 
+// `node tests/e2e/smoke.mjs phone` (or laptop) plays just that one.
 const VIEWPORTS = [
   { name: 'laptop', viewport: { width: 1280, height: 800 } },
   { name: 'phone', viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
-];
+].filter((v) => !process.argv[2] || v.name === process.argv[2]);
 
 mkdirSync(OUT, { recursive: true });
 const failures = [];
@@ -114,20 +115,22 @@ async function lobbyCheck(page, where) {
   if (left) pass('a lobby that loads too late stays away'); else fail(where, 'a lobby you had left came back over the next screen');
 }
 
+/** Waits till the camera has stopped: 3 or more frames that move it under 0.3 px (a slow frame can't pass for a still one). */
+async function camSettled(page) {
+  const read = () => page.evaluate(() => { const sc = window.holdout.scene, w = sc.cameras.main.worldView; return { x: w.x, y: w.y, f: sc.game.loop.frame }; });
+  let last = await read();
+  for (let i = 0; i < 80; i++) {
+    await page.waitForTimeout(100);
+    const v = await read();
+    if (v.f - last.f < 3) continue;
+    if (Math.abs(v.x - last.x) < 0.3 && Math.abs(v.y - last.y) < 0.3) return true;
+    last = v;
+  }
+  return false;
+}
+
 async function tapChecks(page, vp, where, key, clientOf, tapAt) {
-  /** Waits till the camera has stopped: 3 or more frames that move it under 0.3 px (a slow frame can't pass for a still one). */
-  const settled = async () => {
-    const read = () => page.evaluate(() => { const sc = window.holdout.scene, w = sc.cameras.main.worldView; return { x: w.x, y: w.y, f: sc.game.loop.frame }; });
-    let last = await read();
-    for (let i = 0; i < 80; i++) {
-      await page.waitForTimeout(100);
-      const v = await read();
-      if (v.f - last.f < 3) continue;
-      if (Math.abs(v.x - last.x) < 0.3 && Math.abs(v.y - last.y) < 0.3) return true;
-      last = v;
-    }
-    return false;
-  };
+  const settled = () => camSettled(page);
   const panelOf = () => page.evaluate(() => { const p = document.querySelector('#panel'); return p && !p.classList.contains('hidden') ? { cls: p.className, t: p.querySelector('h3')?.textContent ?? '', items: [...p.querySelectorAll('.mi .l')].map((x) => x.textContent) } : null; });
   await page.evaluate(() => { const g = window.holdout.game; g.s.minute = Math.floor(g.s.minute / 1440) * 1440 + 11 * 60; });
   await page.waitForTimeout(300);
@@ -334,6 +337,374 @@ async function tapChecks(page, vp, where, key, clientOf, tapAt) {
     if (!st.goal && !st.panel) pass('at night, a tap on a tree out of sight does nothing'); else fail(where, `night tap on an unseen tree: ${JSON.stringify(st)}`);
   } else console.log('  (no unseen tree on screen at night to try)');
   await page.evaluate(() => { const g = window.holdout.game; g.s.minute = Math.floor(g.s.minute / 1440) * 1440 + 12 * 60; });
+  await page.waitForTimeout(300);
+}
+
+/**
+ * Owner, Dec 25: the Act list in groups with what can't be done folded away, rows of its own that save taps
+ * (a meal, a row of logs, the round of your traps), a question before a job that undoes work, and a tap on
+ * the water. It makes its own camp (a low fire beside you, wood, food, water) and puts yours back at the end.
+ */
+async function menuChecks(page, vp, where, key, tapAt) {
+  const ORDER = ['Right now', 'Fire', 'Food and drink', 'Water', 'Traps and lines', 'Trees and ground', 'Hunting', 'Camp and comfort', 'Pack up'];
+  const WATER = ['drink-raw', 'fill', 'fish', 'icetest', 'shorehole', 'rechip', 'icehole'];
+  const idle = (ms = 15000) => until(page, () => !window.holdout.scene.isBusy() && window.holdout.panel === 'actions', null, ms);
+  const state = () => page.evaluate(() => { const s = window.holdout.game.s; return { inv: { ...s.inv }, fires: s.structures.filter((x) => x.type === 'campfire').map((x) => Math.round(x.fuel)) }; });
+  const openList = async () => { await key('escape'); await page.waitForTimeout(200); await key('e'); await page.waitForTimeout(400); };
+  /** A row of the open list, by how its label starts: where to press it, where it sits in the menu, and its number. `lift` scrolls it to the middle of the menu, or to its bottom edge ('low'). */
+  const rowAt = (start, lift = true) => page.evaluate(([start, lift]) => {
+    const p = document.querySelector('#panel'), b = [...p.querySelectorAll('.mi')].find((x) => (x.querySelector('.l')?.textContent ?? '').startsWith(start));
+    if (!b) return null;
+    if (lift === 'low') p.scrollTop += b.getBoundingClientRect().bottom - p.getBoundingClientRect().top - p.clientHeight + 2;
+    else if (lift) p.scrollTop += b.getBoundingClientRect().top - p.getBoundingClientRect().top - p.clientHeight * 0.45;
+    const r = b.getBoundingClientRect(), pr = p.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top - pr.top, shown: r.top >= pr.top && r.bottom <= pr.bottom, room: p.scrollHeight - p.clientHeight, k: b.querySelector('.k')?.textContent ?? '', label: b.querySelector('.l').textContent, off: b.disabled };
+  }, [start, lift]);
+  /** Press it as a player would: the menu has to have been up a moment first (see guardMenus). */
+  const pressRow = async (start, lift) => { const r = await rowAt(start, lift); if (!r) return null; await page.waitForTimeout(350); await tapAt(r); return r; };
+  const pressIn = async (sel) => { const c = await page.evaluate((q) => { const r = document.querySelector(q)?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; }, sel); if (c) await tapAt(c); return !!c; };
+  const done = async (ms) => { await page.waitForTimeout(250); const ok = await idle(ms); await page.waitForTimeout(300); return ok; };
+  /** Dry ground you know and can walk to, by steps from where you stand (up to 8), nearest first; `free`: nothing grows on it. */
+  const ground = () => page.evaluate(() => {
+    const g = window.holdout.game, x0 = Math.floor(g.s.x), y0 = Math.floor(g.s.y);
+    const ok = (x, y) => g.inBounds(x, y) && g.canWalk(x, y) && ![0, 1, 7].includes(g.tileAt(x, y)) && g.isExplored(x, y);
+    const steps = new Map([[`${x0},${y0}`, 0]]), todo = [[x0, y0]], out = [];
+    while (todo.length) {
+      const [x, y] = todo.shift(), d = steps.get(`${x},${y}`);
+      if (d >= 8) continue;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (steps.has(`${nx},${ny}`) || !ok(nx, ny)) continue;
+        steps.set(`${nx},${ny}`, d + 1);
+        todo.push([nx, ny]);
+        out.push({ x: nx, y: ny, d: d + 1, free: !(g.objIndex.get(g.idx(nx, ny)) ?? []).some((o) => g.amountOf(o) > 0) && !g.s.structures.some((st) => st.x === nx && st.y === ny) });
+      }
+    }
+    return out;
+  });
+
+  await key('escape');
+  await page.evaluate(() => {
+    const ui = window.holdout, g = ui.game, s = g.s, x = Math.floor(s.x), y = Math.floor(s.y);
+    ui.keptForMenu = { structures: s.structures, inv: { ...s.inv }, stomach: s.survivor.stomach, holes: [...s.iceHoles] };
+    const [dx, dy] = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([a, b]) => g.canWalk(x + a, y + b)) ?? [1, 0];
+    s.structures = [{ id: 9931, type: 'campfire', x: x + dx, y: y + dy, progress: 99, built: true, fuel: 200, lastCheck: s.minute }];
+    Object.assign(s.inv, { log: 8, water: 3, fish_cooked: 1200, berries: 300 });
+    s.survivor.stomach = Math.min(s.survivor.stomach, 300);
+    ui.scene.drawStructures();
+  });
+
+  // 1. One list, in groups, always in the same order; the fire's own group says how the fire is doing.
+  await openList();
+  const list = await page.evaluate(() => {
+    const p = document.querySelector('#panel');
+    return { heads: [...p.querySelectorAll('.gh')].map((h) => h.textContent), says: p.querySelector('.says')?.textContent ?? '', rows: [...p.querySelectorAll('.mi[data-key]')].map((b) => b.dataset.key) };
+  });
+  const inOrder = list.heads.every((h, i) => ORDER.includes(h) && (i === 0 || ORDER.indexOf(h) > ORDER.indexOf(list.heads[i - 1])));
+  if (inOrder && ['Fire', 'Food and drink', 'Pack up'].every((h) => list.heads.includes(h)) && list.heads.at(-1) === 'Pack up') pass(`the Act list is in groups, in their fixed order (${list.heads.join(', ')})`);
+  else fail(where, `the Act list's groups: ${JSON.stringify(list)}`);
+  if (list.says.length > 8 && !/\d/.test(list.says)) pass(`the fire's group says how the fire is doing, in words ("${list.says}")`); else fail(where, `the fire's line in the list: ${JSON.stringify(list.says)}`);
+
+  // 2. A meal from the list: what it did shows at the top, and the row is still where your finger is.
+  const had = await state();
+  const eat = await pressRow('Eat cooked fish');
+  await done();
+  const eat2 = await rowAt('Eat cooked fish', false);
+  const said = await page.evaluate(() => {
+    const p = document.querySelector('#panel'), r = p.querySelector('.result'), x = p.querySelector('.px');
+    if (!r) return null;
+    const a = r.getBoundingClientRect(), b = x.getBoundingClientRect(), pr = p.getBoundingClientRect();
+    return { text: r.textContent, shown: a.top >= pr.top - 1 && a.bottom <= pr.bottom + 1, covered: !(b.bottom <= a.top || b.top >= a.bottom || b.right <= a.left || b.left >= a.right) };
+  });
+  const ate = had.inv.fish_cooked - (await state()).inv.fish_cooked;
+  if (eat && ate > 0 && said && /^Ate /.test(said.text) && said.shown && !said.covered) pass(`a meal from the list: "${said.text}" shows at the top of the menu, clear of the close button`);
+  else fail(where, `a meal from the list: ${JSON.stringify({ eat, ate, said })}`);
+  const scrolls = !!eat && eat.room >= 80;
+  if (eat && eat2 && eat2.shown && eat2.k === eat.k && (!scrolls || Math.abs(eat2.top - eat.top) <= 3)) pass(scrolls ? `the list comes back with the row where it was (${Math.abs(eat2.top - eat.top).toFixed(1)} px off) and its number unchanged` : 'the list comes back with the row in sight and its number unchanged');
+  else fail(where, `the list lost its place after a job: ${JSON.stringify({ before: eat, after: eat2 })}`);
+  // Its number key still means that row after the job (the numbers used to move as rows came and went).
+  if (!vp.hasTouch) {
+    const drink = await rowAt('Drink clean water', false), w0 = (await state()).inv.water;
+    if (drink?.k) {
+      await page.keyboard.press(drink.k);
+      await done();
+      const w1 = (await state()).inv.water, k1 = (await rowAt('Drink clean water', false))?.k;
+      if (w1 === w0 - 1 && k1 === drink.k) pass(`number key ${drink.k} drinks, and is still that row's key afterwards`); else fail(where, `number key ${drink.k} on "Drink clean water": water ${w0} → ${w1}, key now ${JSON.stringify(k1)}`);
+    } else fail(where, `"Drink clean water" has no number key: ${JSON.stringify(drink)}`);
+  }
+
+  // The close button stays on top with a result showing, wherever the list is scrolled to (at its top the menu's
+  // title once lay over the button and took its presses), and one press of it shuts the menu.
+  {
+    const x = await page.evaluate(() => {
+      const p = document.querySelector('#panel');
+      const on = () => { const b = p.querySelector('.px').getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2, e = document.elementFromPoint(x, y); return { x, y, on: e?.closest('.px') ? 'the close button' : `${e?.tagName}.${e?.className}` }; };
+      const scrolled = { ...on(), by: p.scrollTop };
+      p.scrollTop = 0;
+      return { scrolled, ...on(), result: !!p.querySelector('.result') };
+    });
+    await page.waitForTimeout(350);
+    await tapAt(x);
+    const shut = await until(page, () => window.holdout.panel === null, null, 2000);
+    if (x.result && x.on === 'the close button' && x.scrolled.on === 'the close button' && shut) pass('with a result showing, the close button is on top of the list and of its title, and one press of it shuts the menu');
+    else fail(where, `the close button after a job: ${JSON.stringify({ ...x, shut: !!shut })}`);
+    if (!shut) await key('escape');
+  }
+
+  // 3. A touchscreen laptop: the list is laid out for the mouse until a finger comes down, and then its rows
+  // grow under that finger. The tap must do the row it was pressed on or nothing, never a neighbour.
+  if (vp.hasTouch) {
+    await page.evaluate(() => { window.holdout.game.s.survivor.stomach = 300; });
+    await openList();
+    const h3 = await page.evaluate(() => { const r = document.querySelector('#panel h3').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; });
+    await page.mouse.click(h3.x, h3.y);
+    await page.waitForTimeout(150);
+    const b0 = await state(), row = await rowAt('Eat berries');
+    await page.waitForTimeout(350);
+    if (row) await page.touchscreen.tap(row.x, row.y);
+    await page.waitForTimeout(500);
+    await idle();
+    await page.waitForTimeout(300);
+    const b1 = await state();
+    const changed = (a, b) => Object.keys({ ...a.inv, ...b.inv }).filter((k) => (a.inv[k] ?? 0) !== (b.inv[k] ?? 0));
+    const diff = changed(b0, b1);
+    if (row && !diff.length) {
+      // Nothing happened: the row had moved from under the finger. The next tap finds it.
+      const b = await pressRow('Eat berries');
+      await done();
+      const d2 = changed(b1, await state());
+      if (b && d2.length === 1 && d2[0] === 'berries') pass('a first touch after the mouse does nothing when the rows shift under it, and the next tap does that row');
+      else fail(where, `after a touch that did nothing, the next tap on "Eat berries" changed ${JSON.stringify(d2)}`);
+    } else if (row && diff.length === 1 && diff[0] === 'berries') pass('a first touch after the mouse does the row it was pressed on');
+    else fail(where, `a first touch after the mouse on "Eat berries" changed ${JSON.stringify(diff)} (another row's job)`);
+  }
+
+  // 4. "Build the fire up": one tap for a row of logs, each one the game's own "Add a log".
+  await openList();
+  const f0 = await state();
+  const feed = await pressRow('Build the fire up');
+  await done(45000);
+  const f1 = await state(), fed = await page.evaluate(() => [...document.querySelectorAll('#panel .result .entry')].map((e) => e.textContent));
+  const used = f0.inv.log - f1.inv.log, m = /^You put (a log|\d+ logs) on\. (\D+)$/.exec(fed.at(-1) ?? ''), told = m ? (m[1] === 'a log' ? 1 : parseInt(m[1], 10)) : -1;
+  // (One log in a hundred rolls and burns your hand, and the row of logs rightly stops there.)
+  const burned = fed.some((t) => /burned your hand/.test(t));
+  // (Heaped is past 865. It is read a moment after the last log went on, and the fire has burned a little by then.)
+  if (feed && told === used && (burned ? used >= 1 : used >= 2 && (f1.fires[0] > 825 || f1.inv.log === 0))) pass(`"Build the fire up" put ${used} log${used === 1 ? '' : 's'} on in one tap${burned ? ' (and stopped at a burned hand)' : ''}, and says how the fire is now ("${m[2]}")`);
+  else fail(where, `"Build the fire up": ${JSON.stringify({ feed, used, fed, fire: f1.fires, logs: f1.inv.log })}`);
+
+  // 5. Opened afresh, what can't be done now is folded into one line at the bottom, each row with why.
+  // (A fire heaped full, with logs and sticks in hand: three rows that can't be done, whatever else there is.)
+  await key('escape');
+  await page.evaluate(() => { const s = window.holdout.game.s; s.structures.find((x) => x.id === 9931).fuel = 900; Object.assign(s.inv, { log: 5, stick: 2 }); });
+  await openList();
+  const fold = await page.evaluate(() => {
+    const p = document.querySelector('#panel'), d = p.querySelector('details.cant');
+    return { greyInSight: [...p.querySelectorAll('.mi:disabled')].filter((b) => !b.closest('details')).length, n: d?.querySelectorAll('.mi:disabled').length ?? 0, live: d?.querySelectorAll('.mi:not(:disabled)').length ?? 0,
+      title: d?.querySelector('summary')?.textContent ?? null, open: !!d?.open, last: !!d && !d.nextElementSibling?.matches('.menu, details'), why: [...(d?.querySelectorAll('.mi .m') ?? [])].map((x) => x.textContent.trim()) };
+  });
+  if (fold.n >= 3 && !fold.greyInSight && !fold.live && fold.title === `Can't be done now (${fold.n})` && !fold.open && fold.last && fold.why.every((w) => w.length > 5)) pass(`what can't be done is folded away at the bottom ("${fold.title}"), each row with why`);
+  else fail(where, `the fold of rows that can't be done: ${JSON.stringify(fold)}`);
+
+  // 6. A job that undoes work asks first, under its own row. No leaves everything as it was; yes does it.
+  const fires = async () => (await state()).fires.length;
+  const answer = async (yes) => { await page.waitForTimeout(400); if (vp.hasTouch) await pressIn(yes ? '#panel [data-yes]' : '#panel [data-no]'); else await page.keyboard.press(yes ? 'y' : 'n'); await page.waitForTimeout(400); };
+  // (Pressed right at the bottom edge of the menu: the question comes up under the row, and has to be brought into sight.)
+  const out = await pressRow('Put the fire out', 'low');
+  await page.waitForTimeout(400);
+  const q1 = await page.evaluate(() => {
+    const p = document.querySelector('#panel'), q = p.querySelector('.confirm.ask'), r = q?.getBoundingClientRect(), pr = p.getBoundingClientRect(), on = document.activeElement, said = document.getElementById(on?.getAttribute('aria-describedby') ?? '');
+    return { text: q?.querySelector('p')?.textContent ?? null, yes: q?.querySelector('[data-yes]')?.innerText ?? null, no: q?.querySelector('[data-no]')?.innerText ?? null, busy: window.holdout.scene.isBusy(),
+      inSight: !!r && r.top >= pr.top - 1 && r.bottom <= pr.top + p.clientHeight + 1, focus: on?.matches('#panel [data-no]') ?? false, readOut: said?.textContent ?? null };
+  });
+  const n1 = await fires();
+  await answer(false);
+  const q2 = await page.evaluate(() => ({ asking: !!document.querySelector('#panel .confirm.ask'), panel: window.holdout.panel, focus: document.activeElement?.closest('#panel .mi')?.querySelector('.l')?.textContent ?? null }));
+  const n2 = await fires(), hint = (k) => (vp.hasTouch ? '' : ` (${k})`); // the keys that answer, where there are keys
+  if (out && /^Put this fire out\?/.test(q1.text ?? '') && q1.yes === `Yes, put it out${hint('Y')}` && q1.no === `Leave it burning${hint('N')}` && !q1.busy && n1 === 1 && !q2.asking && q2.panel === 'actions' && n2 === 1) pass(`"Put the fire out" asks first, and "Leave it burning${hint('N')}" leaves it burning`);
+  else fail(where, `"Put the fire out" should ask first: ${JSON.stringify({ out, q1, n1, q2, n2 })}`);
+  if (q1.inSight && q1.focus && q1.readOut === q1.text && /^Put the fire out/.test(q2.focus ?? '')) pass('the question comes into sight below the last row, a screen reader or the Tab key starts on its "no", and its row has the focus again after');
+  else fail(where, `the question's place: ${JSON.stringify({ q1, q2 })}`);
+  await pressRow('Put the fire out');
+  await answer(true);
+  await done();
+  const n3 = await fires();
+  if (n3 === 0) pass('and its "Yes, put it out" puts it out'); else fail(where, `"Yes, put it out" left ${n3} fire(s)`);
+
+  // 7. The round: two snares due a look, one a few steps off (torn apart, which the list doesn't know) and one beyond it. One
+  // tap walks to the first, says what is left of it, and goes on to check the second.
+  await key('escape');
+  const spots = (await ground()).filter((t) => t.free);
+  const first = spots.find((t) => t.d >= 3), second = first && spots.filter((t) => t.d >= 6 && Math.hypot(t.x - first.x, t.y - first.y) >= 3).at(-1);
+  const laid = !second ? null : await page.evaluate(([a, b]) => {
+    const ui = window.holdout, g = ui.game, s = g.s, x = Math.floor(s.x), y = Math.floor(s.y);
+    const [dx, dy] = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([i, j]) => g.canWalk(x + i, y + j)) ?? [1, 0];
+    s.structures = [{ id: 9941, type: 'snare', x: a.x, y: a.y, progress: 99, built: true, fuel: 0, lastCheck: s.minute - 800, result: 'lost' }, { id: 9942, type: 'snare', x: b.x, y: b.y, progress: 99, built: true, fuel: 0, lastCheck: s.minute - 800 },
+      { id: 9943, type: 'campfire', x: x + dx, y: y + dy, progress: 99, built: true, fuel: 400, lastCheck: s.minute }];
+    ui.scene.drawStructures();
+    return { a, b, minute: s.minute };
+  }, [first, second]);
+  if (laid) {
+    // Due a look, the round is offered with the traps' own rows in the whole list, and in the fire's own menu too (the day starts there).
+    const offered = () => page.evaluate(() => {
+      const p = document.querySelector('#panel'), row = [...p.querySelectorAll('.mi')].find((b) => /^Walk your round/.test(b.querySelector('.l')?.textContent ?? ''));
+      let h = row ?? null;
+      while (h && !h.matches('.gh')) h = h.previousElementSibling; // the heading its row comes under
+      return { title: p.querySelector('h3')?.textContent, row: row?.querySelector('.l').textContent ?? null, off: row?.disabled ?? null, group: h?.textContent ?? null };
+    });
+    await page.evaluate(() => window.holdout.openFor({ kind: 'st', id: 9943 }));
+    await page.waitForTimeout(300);
+    const atFire = await offered();
+    await openList();
+    const inList = await offered();
+    if ([atFire, inList].every((h) => h.row === 'Walk your round: 2 snares' && h.off === false && h.group === 'Traps and lines') && atFire.title === 'Campfire' && inList.title !== 'Campfire') pass('due a look, the round is offered under "Traps and lines", in the list and in the fire\'s own menu');
+    else fail(where, `where the round is offered: ${JSON.stringify({ atFire, inList })}`);
+    const round = await pressRow('Walk your round');
+    await page.waitForTimeout(400);
+    const end = await until(page, () => {
+      const ui = window.holdout, g = ui.game;
+      if (ui.round || ui.panel !== 'actions' || ui.scene.isBusy()) return null;
+      const st = (id) => g.s.structures.find((x) => x.id === id);
+      return { title: document.querySelector('#panel h3')?.textContent, said: [...document.querySelectorAll('#panel .result .entry')].map((e) => ({ text: e.textContent, tone: e.className.replace('entry', '').trim() })), a: st(9941)?.lastCheck ?? null, b: st(9942)?.lastCheck ?? null, x: g.s.x, y: g.s.y };
+    }, null, 60000);
+    const looked = (t) => t === null || t >= laid.minute; // looked at (or gone: a snare can be carried off)
+    const wreck = !!end && end.said.findIndex((e) => /^The snare is torn apart/.test(e.text));
+    if (round?.label === 'Walk your round: 2 snares' && end && wreck === 0 && looked(end.b) && end.said.length >= 2) pass(`"${round.label}": one tap walked to the first ("${end.said[0].text.slice(0, 27)}...") and on to the next, and checked it ("${end.said[1].text.slice(0, 50)}")`);
+    else fail(where, `the round of your traps: ${JSON.stringify({ round, end, laid })}`);
+
+    // The round is off, without a word, as soon as you do something else: go to bed, or into your shelter. And while the
+    // medics have hold of you it doesn't set off, nor call a snare out of reach.
+    await key('escape');
+    const off = (await ground()).filter((t) => t.free && t.d >= 4).at(-1);
+    const start = () => page.evaluate((at) => {
+      const ui = window.holdout, g = ui.game, s = g.s;
+      ui.closePanel();
+      s.structures = [{ id: 9944, type: 'aframe', x: Math.floor(s.x), y: Math.floor(s.y), progress: 999, built: true, fuel: 0, lastCheck: s.minute, wear: 0 }, { id: 9945, type: 'snare', x: at.x, y: at.y, progress: 99, built: true, fuel: 0, lastCheck: s.minute - 800 }];
+      ui.scene.drawStructures();
+      const said = document.querySelectorAll('#log .entry').length;
+      ui.startRound();
+      return { going: !!ui.round && !!ui.scene.goal, said };
+    }, off);
+    const now = () => page.evaluate(() => { const ui = window.holdout, g = ui.game; return { round: !!ui.round, goal: !!ui.scene.goal, panel: ui.panel, inside: !!ui.scene.inside, x: g.s.x, y: g.s.y, cant: [...document.querySelectorAll('#log .entry')].some((e) => /^You can't get to/.test(e.textContent)), looked: g.s.structures.find((x) => x.id === 9945).lastCheck }; });
+    if (off) {
+      const s1 = await start();
+      await key('z');
+      const z = await now();
+      await key('escape');
+      await page.waitForTimeout(700);
+      const z2 = await now();
+      if (s1.going && z.panel === 'sleep' && !z.round && !z.goal && !z2.goal && Math.hypot(z2.x - z.x, z2.y - z.y) < 0.05) pass('going to bed ends the round: you don\'t walk on when you close the card'); else fail(where, `the round and the Sleep card: ${JSON.stringify({ s1, z, z2 })}`);
+      const s2 = await start();
+      await key('g');
+      const in1 = await now();
+      await page.waitForTimeout(1500);
+      await key('g');
+      await page.waitForTimeout(700);
+      const in2 = await now();
+      if (s2.going && in1.inside && !in1.round && !in1.goal && !in2.inside && !in2.goal && !in2.cant) pass('going into your shelter ends the round: nothing is out of reach, and you don\'t walk on when you come out'); else fail(where, `the round and your shelter: ${JSON.stringify({ s2, in1, in2 })}`);
+      const held = await page.evaluate(() => { const ui = window.holdout, sc = ui.scene; sc.medicHold = () => true; ui.startRound(); const r = { round: !!ui.round, goal: !!sc.goal, panel: ui.panel }; delete sc.medicHold; return r; });
+      const h2 = await now();
+      if (!held.round && !held.goal && held.panel === 'actions' && !h2.cant) pass('while the medics have hold of you the round doesn\'t set off, and nothing is called out of reach'); else fail(where, `the round while the medics hold you: ${JSON.stringify({ held, h2 })}`);
+    } else fail(where, 'no free ground 4 steps off to set a snare on');
+  } else fail(where, `no ground near by to set two snares on for the round (${spots.length} free tiles in reach)`);
+  await key('escape');
+  await page.evaluate(() => { const ui = window.holdout; ui.game.s.structures = []; ui.scene.drawStructures(); });
+
+  // 8. In winter the water is at your ice holes: a tap on one walks you to its edge and opens the water's own
+  // menu. (The lake is open this early, so the hole is cut in dry ground: the walk and the menu are the same.)
+  await page.waitForTimeout(300);
+  await camSettled(page);
+  // Where a tile is on the screen, or null if there's anything but it to tap there. The view goes on easing by a few
+  // pixels after you stop, so there has to be clear ground all round the middle too, or a tree's edge gets the tap.
+  await page.evaluate(() => {
+    const TS = 16;
+    window.clearTile = (x, y) => {
+      const sc = window.holdout.scene, cam = sc.cameras.main, cv = sc.game.canvas, r = cv.getBoundingClientRect(), v = cam.worldView;
+      const c = { x: r.left + ((x + 0.5) * TS - v.x) * cam.zoomX * (r.width / cv.width), y: r.top + ((y + 0.5) * TS - v.y) * cam.zoomY * (r.height / cv.height) };
+      if (c.x < 30 || c.x > r.width - 30 || c.y < 140 || c.y > r.height - 220) return null;
+      const spot = (dx, dy) => { const h = sc.thingAt(c.x + dx, c.y + dy); return h.kind === 'spot' ? h.at : null; };
+      const at = spot(0, 0);
+      return at && Math.floor(at.x) === x && Math.floor(at.y) === y && [[-6, 0], [6, 0], [0, -6], [0, 6]].every(([a, b]) => spot(a, b)) ? c : null;
+    };
+  });
+  const hole = await page.evaluate((tiles) => {
+    const ui = window.holdout, g = ui.game;
+    // In thick woods there may be no such spot: then what stands over one comes down first.
+    const cleared = (t) => {
+      for (const o of g.world.objects) if (Math.abs(o.x - t.x) <= 3 && o.y >= t.y - 1 && o.y <= t.y + 6 && g.amountOf(o) > 0) { g.s.objAmount[o.id] = 0; g.onObjects?.(o.id); }
+      return window.clearTile(t.x, t.y);
+    };
+    const t = tiles.find((t) => window.clearTile(t.x, t.y)) ?? tiles.find(cleared);
+    if (!t) return null;
+    g.s.iceHoles.push(g.idx(t.x, t.y));
+    ui.scene.drawStructures();
+    return t;
+  }, (await ground()).filter((t) => t.free && t.d >= 3 && t.d <= 6));
+  if (hole) {
+    // (A tap on bare ground only walks: a menu at the end of the walk is the hole's doing.)
+    hole.c = await page.evaluate(([x, y]) => window.clearTile(x, y), [hole.x, hole.y]);
+    if (hole.c) await tapAt(hole.c);
+    const menu = await until(page, () => { const p = document.querySelector('#panel'); return p && !p.classList.contains('hidden') ? { title: p.querySelector('h3')?.textContent, keys: [...p.querySelectorAll('.mi[data-key]')].map((b) => b.dataset.key) } : null; }, null, 20000);
+    const off = await page.evaluate(([x, y]) => Math.hypot(window.holdout.game.s.x - x - 0.5, window.holdout.game.s.y - y - 0.5), [hole.x, hole.y]);
+    const waters = !!menu && menu.keys.length > 0 && menu.keys.every((k) => k === 'ui:drink' || WATER.includes(k.split(':')[0]));
+    if (menu?.title === 'Ice hole' && waters && off <= 1.6 && off >= 0.4) pass(`a tap on an ice hole ${hole.d} steps off walks you to its edge (${off.toFixed(1)} tiles from its middle) and opens the water's own menu`);
+    else fail(where, `a tap on an ice hole: ${JSON.stringify({ menu, off, hole })}`);
+  } else fail(where, 'no open ground in sight to cut a test ice hole in');
+  await key('escape');
+  await page.evaluate(() => { const ui = window.holdout; ui.game.s.iceHoles = [...ui.keptForMenu.holes]; ui.scene.drawStructures(); });
+
+  // 9. A tap on open water: you walk to the bank, and the menu there is the water's. (It used to say "You can't get there from here.")
+  await page.waitForTimeout(300);
+  const water = async () => page.evaluate(() => {
+    const g = window.holdout.game, out = [];
+    for (let y = Math.floor(g.s.y) - 14; y <= Math.floor(g.s.y) + 14; y++) for (let x = Math.floor(g.s.x) - 14; x <= Math.floor(g.s.x) + 14; x++) {
+      if (!g.inBounds(x, y) || ![0, 1].includes(g.tileAt(x, y))) continue;
+      const d = Math.hypot(x + 0.5 - g.s.x, y + 0.5 - g.s.y);
+      if (d < 3 || d > 12) continue;
+      const c = window.clearTile(x, y);
+      if (c) out.push({ x, y, d, c });
+    }
+    return out.sort((a, b) => a.d - b.d)[0] ?? null;
+  });
+  const frozen = await page.evaluate(() => window.holdout.game.lakeFrozen());
+  // Stand a few steps back from the shore first (3 to 5 tiles from the lake), so that there is a walk to make.
+  const back = frozen ? null : await page.evaluate(() => {
+    const g = window.holdout.game, x0 = Math.floor(g.s.x), y0 = Math.floor(g.s.y);
+    const land = (x, y) => g.inBounds(x, y) && g.canWalk(x, y) && ![0, 1, 7].includes(g.tileAt(x, y));
+    const lakeBy = (x, y) => { let w = 1e9; for (let b = -6; b <= 6; b++) for (let a = -6; a <= 6; a++) if (g.inBounds(x + a, y + b) && [0, 1].includes(g.tileAt(x + a, y + b))) w = Math.min(w, Math.hypot(a, b)); return w; };
+    for (let r = 0; r < 70; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+      const x = x0 + dx, y = y0 + dy, w = land(x, y) ? lakeBy(x, y) : 0;
+      if (w >= 3 && w <= 5) { g.s.x = x + 0.5; g.s.y = y + 0.5; return { x, y, w }; }
+    }
+    return null;
+  });
+  if (back) { await page.waitForTimeout(600); await camSettled(page); }
+  const lake = back ? await water() : null;
+  if (lake) {
+    const from = await page.evaluate(() => ({ x: window.holdout.game.s.x, y: window.holdout.game.s.y }));
+    await tapAt(lake.c);
+    const menu = await until(page, () => { const p = document.querySelector('#panel'), g = window.holdout.game; return p && !p.classList.contains('hidden') ? { title: p.querySelector('h3')?.textContent, keys: [...p.querySelectorAll('.mi[data-key]')].map((b) => b.dataset.key), near: !!g.waterNear(), x: g.s.x, y: g.s.y } : null; }, null, 30000);
+    const waters = !!menu && menu.keys.some((k) => k.startsWith('drink-raw')) && menu.keys.every((k) => k === 'ui:drink' || WATER.includes(k.split(':')[0]));
+    const said = await page.evaluate(() => [...document.querySelectorAll('#log .entry')].slice(-2).map((e) => e.textContent).join(' | '));
+    const walked = menu ? Math.hypot(menu.x - from.x, menu.y - from.y) : 0;
+    if (menu?.title === 'Lake' && menu.near && waters && walked >= 1 && !/can't get there/i.test(said)) pass(`a tap on the lake ${lake.d.toFixed(0)} tiles off walks you ${walked.toFixed(1)} tiles to the bank and opens the water's own menu`);
+    else fail(where, `a tap on the lake: ${JSON.stringify({ menu, walked, said, lake, back })}`);
+    // And the one-tap hint, standing at the water, never names a drink of unboiled water.
+    await key('escape');
+    const hint = await until(page, () => { const t = document.querySelector('#prompt')?.textContent ?? ''; return t.length ? t : null; }, null, 5000);
+    if (hint && !/Drink straight/i.test(hint)) pass(`at the water the one-tap hint is not the raw drink ("${hint.trim().slice(0, 60)}")`); else fail(where, `the one-tap hint at the water: ${JSON.stringify(hint)}`);
+  } else if (frozen) console.log('  (the lake is frozen: the open-water tap not tried)');
+  else fail(where, `no lake water in sight to tap from a few steps back from the shore: ${JSON.stringify(back)}`);
+
+  await key('escape');
+  await page.evaluate(() => {
+    const ui = window.holdout, s = ui.game.s, k = ui.keptForMenu;
+    s.structures = k.structures; s.survivor.stomach = k.stomach; s.iceHoles = k.holes;
+    for (const key of Object.keys(s.inv)) delete s.inv[key];
+    Object.assign(s.inv, k.inv);
+    delete ui.keptForMenu;
+    ui.scene.drawStructures();
+  });
   await page.waitForTimeout(300);
 }
 
@@ -562,6 +933,7 @@ try {
       if (snowy.key === 'quinzhee_vent' && (snowy.fig || !snowy.fires)) pass('a quinzhee shows its dome and air hole, and the carved figure sits by the fire');
       else fail(where, `quinzhee/figure not drawn: ${JSON.stringify(snowy)}`);
       await tapChecks(page, vp, where, key, clientOf, tapAt);
+      await menuChecks(page, vp, where, key, tapAt);
 
       // #146: no live map any more; the issued pocket compass starts stowed and C (or its button) takes it out.
       const cmp = await page.evaluate(async () => {

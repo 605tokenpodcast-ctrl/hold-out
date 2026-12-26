@@ -220,14 +220,23 @@ async function play(v) {
 
   // Tap a tree: walk to it, its menu opens, fell it. Only where the forest itself takes the tap, not the map or a button over it.
   const tapAt = (p) => (touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
+  // Only a tree on your side of any creek: a tap never wades one (#107), it says you'd have to. So a refusal here is a fault.
   const findTree = (tried = []) => page.evaluate((tried) => {
     const sc = window.holdout.scene, g = window.holdout.game, W = innerWidth, H = innerHeight, keep = sc.cam.yaw;
+    const x0 = Math.floor(g.s.x), y0 = Math.floor(g.s.y), dry = new Set([g.idx(x0, y0)]), todo = [[x0, y0]];
+    while (todo.length) {
+      const [x, y] = todo.shift();
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        if (Math.hypot(nx - x0, ny - y0) > 16 || !g.inBounds(nx, ny) || dry.has(g.idx(nx, ny)) || !g.canWalk(nx, ny) || g.tileAt(nx, ny) === 7 || !sc.canSee(nx, ny)) continue;
+        dry.add(g.idx(nx, ny)); todo.push([nx, ny]);
+      }
+    }
     for (let turn = 0; turn < 12; turn++) {
       sc.cam.yaw = keep + turn * Math.PI / 6; sc.cam.lookAt = performance.now() + 1e6; sc.draw(0);
       const out = [];
       for (const sp of sc.plants.spots.values()) {
         const o = sp.o, d = Math.hypot(o.x + 0.5 - g.s.x, o.y + 0.5 - g.s.y);
-        if (tried.includes(o.id) || !/spruce|birch/.test(o.type) || g.amountOf(o) <= 0 || d < 2.5 || d > 14) continue;
+        if (tried.includes(o.id) || !/spruce|birch/.test(o.type) || g.amountOf(o) <= 0 || d < 2.5 || d > 14 || !dry.has(g.idx(o.x, o.y))) continue;
         for (const up of [1.2, 0.6, 2.2]) {
           const p = sc.camera.position.clone().set(sp.x, sp.y + up, sp.z).project(sc.camera), x = (p.x + 1) / 2 * W, y = (1 - p.y) / 2 * H;
           if (p.z > 1 || x < 20 || x > W - 20 || y < 20 || y > H - 20 || document.elementFromPoint(x, y) !== sc.renderer.domElement) continue;
@@ -239,24 +248,34 @@ async function play(v) {
     return null;
   }, tried);
   // Deep in a thicket (nine trees or more within two steps, about one forest spot in 250) the nearest trunks take every tap,
-  // so none further off can be aimed at. Then it steps out to the clearest ground close by and looks again.
+  // so none further off can be aimed at; and on a spit between creeks every tree near by can be over the water. Then it goes to the
+  // clearest ground close by with a few trees round it and nothing wet on the way to them, and looks again.
   const stepOut = () => page.evaluate(() => {
-    const g = window.holdout.game, trees = g.world.objects.filter((o) => /spruce|birch|snag/.test(o.type) && g.amountOf(o) > 0), from = { x: g.s.x, y: g.s.y };
-    const close = (x, y) => trees.filter((o) => Math.hypot(o.x + 0.5 - x, o.y + 0.5 - y) < 2.5).length;
-    let best = { ...from, n: close(from.x, from.y) }; const was = best.n;
-    for (let dy = -8; dy <= 8; dy++) for (let dx = -8; dx <= 8; dx++) {
-      const x = Math.floor(from.x) + dx + 0.5, y = Math.floor(from.y) + dy + 0.5;
-      if (!g.inBounds(Math.floor(x), Math.floor(y)) || !g.canWalk(Math.floor(x), Math.floor(y))) continue;
-      const n = close(x, y); if (n < best.n) best = { x, y, n };
+    const g = window.holdout.game, from = { x: g.s.x, y: g.s.y }, x0 = Math.floor(from.x), y0 = Math.floor(from.y);
+    const tree = (x, y) => (g.objIndex.get(g.idx(x, y)) ?? []).some((o) => /spruce|birch|snag/.test(o.type) && g.amountOf(o) > 0);
+    const land = (x, y) => g.inBounds(x, y) && g.canWalk(x, y) && ![0, 1, 7].includes(g.tileAt(x, y));
+    const round = (x, y) => {
+      let close = 0, off = 0;
+      for (let b = -7; b <= 7; b++) for (let a = -7; a <= 7; a++) {
+        const d = Math.hypot(a, b); if (d > 7 || !g.inBounds(x + a, y + b) || !tree(x + a, y + b)) continue;
+        if (d < 2.5) close++; else if (Array.from({ length: 14 }, (_, i) => i / 14).every((k) => land(Math.floor(x + 0.5 + a * k), Math.floor(y + 0.5 + b * k)))) off++;
+      }
+      return { close, off };
+    };
+    const was = round(x0, y0); let best = null;
+    for (let r = 0; r <= 40 && !(best && best.score < r / 4); r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || !land(x0 + dx, y0 + dy)) continue;
+      const at = round(x0 + dx, y0 + dy), score = at.close + r / 4;
+      if (at.off >= 4 && (!best || score < best.score)) best = { x: x0 + dx + 0.5, y: y0 + dy + 0.5, ...at, score };
     }
-    g.s.x = best.x; g.s.y = best.y;
+    if (best) { g.s.x = best.x; g.s.y = best.y; g.explore(); }
     return { from, was, to: best };
   });
   let tree = await findTree(), moved = null;
   if (!tree) { moved = await stepOut(); await page.waitForTimeout(1500); tree = await findTree(); }
   if (say(!!tree, 'a tree near by can be picked out', { moved, seed: await page.evaluate(() => window.holdout.game.world.seed) })) {
     // The practice map is new each run: a walk that gets stuck on trunks on the way gives up (as it should),
-    // and some trees can't be walked to at all (over a creek), so then it taps another tree from where it stopped, up to three in all.
+    // so then it taps another tree from where it stopped, up to three in all.
     let menu = null; const tries = [];
     for (let go = 0, t = tree; go < 3 && t && !menu; go++) {
       await tapAt(t);
@@ -284,6 +303,10 @@ async function play(v) {
     }
     await page.evaluate(() => document.querySelector('#panel .px')?.click());
   }
+
+  // The run so far, for checking outside the browser that its recorded steps replay (tests/shared.check.ts). Written out here, since
+  // from here on the checks set things up by hand (they stand you beside a tree, and put a camp down), which no replay knows of.
+  if (process.env.E2E_DUMP) writeFileSync(process.env.E2E_DUMP + v.name + '.json', await page.evaluate(() => JSON.stringify(window.holdout.game.s)));
 
   // Owner, Dec 24: on a phone the tap that opened a tree's menu also pressed the row that came up under the finger, and felled it.
   // A tap with a tree in reach only opens the menu, wherever on the forest it lands; a second press on the row does the job.
@@ -341,8 +364,173 @@ async function play(v) {
   await page.screenshot({ path: `${OUT}${v.name}-volumes.png` });
   await page.evaluate(() => { window.holdout.music.setVolume(1); window.holdout.closePanel(); });
 
-  // The run so far, for checking outside the browser that its recorded steps replay (tests/rules.check.ts).
-  if (process.env.E2E_DUMP) writeFileSync(process.env.E2E_DUMP + v.name + '.json', await page.evaluate(() => JSON.stringify(window.holdout.game.s)));
+  // Owner, Dec 25: the Act list in groups, a question before a job that undoes work, the round of your traps, and a tap on the water.
+  // (The camp for it is put down by hand here, and yours is put back at the end.)
+  {
+    const ORDER = ['Right now', 'Fire', 'Food and drink', 'Water', 'Traps and lines', 'Trees and ground', 'Hunting', 'Camp and comfort', 'Pack up'];
+    const list = await page.evaluate(() => {
+      const ui = window.holdout, g = ui.game, s = g.s, x = Math.floor(s.x), y = Math.floor(s.y); ui.closePanel();
+      ui.keptForMenu = { structures: s.structures, inv: { ...s.inv }, holes: [...s.iceHoles] };
+      const [dx, dy] = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([a, b]) => g.canWalk(x + a, y + b)) ?? [1, 0];
+      s.structures = [{ id: 9931, type: 'campfire', x: x + dx, y: y + dy, progress: 99, built: true, fuel: 200, lastCheck: s.minute }];
+      Object.assign(s.inv, { log: 8, water: 3, fish_cooked: 1200 }); g.onStructures?.();
+      ui.press('e');
+      const p = document.querySelector('#panel'), row = (re) => [...p.querySelectorAll('.mi')].find((m) => re.test(m.querySelector('.l')?.textContent ?? ''));
+      const out = { heads: [...p.querySelectorAll('.gh')].map((h) => h.textContent), says: p.querySelector('.says')?.textContent ?? '', own: [...p.querySelectorAll('.mi.own .l')].map((l) => l.textContent) };
+      row(/^Put the fire out/)?.click();
+      out.asks = document.querySelector('#panel .confirm.ask p')?.textContent ?? null; out.fires = s.structures.length;
+      document.querySelector('#panel [data-no]')?.click();
+      out.after = { asking: !!document.querySelector('#panel .confirm.ask'), fires: s.structures.length, panel: ui.panel };
+      ui.closePanel(); s.structures = []; g.onStructures?.();
+      return out;
+    });
+    say(list.heads.every((h, i) => ORDER.includes(h) && (i === 0 || ORDER.indexOf(h) > ORDER.indexOf(list.heads[i - 1]))) && ['Fire', 'Food and drink', 'Pack up'].every((h) => list.heads.includes(h))
+      && list.says.length > 8 && !/\d/.test(list.says) && ['Build the fire up', 'Drink clean water', 'Eat cooked fish'].every((l) => list.own.some((o) => o.startsWith(l))),
+    'the Act list is in groups, with the fire\'s state in words and rows of its own for a meal, a drink and a row of logs', list);
+    say(/^Put this fire out\?/.test(list.asks ?? '') && list.fires === 1 && !list.after.asking && list.after.fires === 1 && list.after.panel === 'actions', '"Put the fire out" asks first, and "Leave it burning" leaves it burning', list);
+
+    /** Dry ground you know and can walk to, by steps from where you stand, nearest first, with nothing growing on it. */
+    const ground = (far) => page.evaluate((far) => {
+      const g = window.holdout.game, x0 = Math.floor(g.s.x), y0 = Math.floor(g.s.y);
+      const ok = (x, y) => g.inBounds(x, y) && g.canWalk(x, y) && ![0, 1, 7].includes(g.tileAt(x, y)) && g.isExplored(x, y);
+      const steps = new Map([[`${x0},${y0}`, 0]]), todo = [[x0, y0]], out = [];
+      while (todo.length) {
+        const [x, y] = todo.shift(), d = steps.get(`${x},${y}`);
+        if (d >= far) continue;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx, ny = y + dy;
+          if (steps.has(`${nx},${ny}`) || !ok(nx, ny)) continue;
+          steps.set(`${nx},${ny}`, d + 1); todo.push([nx, ny]);
+          if (!(g.objIndex.get(g.idx(nx, ny)) ?? []).some((o) => g.amountOf(o) > 0)) out.push({ x: nx, y: ny, d: d + 1 });
+        }
+      }
+      return out;
+    }, far);
+    // The round: a snare two steps off and one beyond it, both due a look. One press walks to each and checks it.
+    // (The map is new each run: a walk can end at a trunk in the way, and then the round says so and goes on to the next.)
+    const pair = (spots) => { const a = spots.find((t) => t.d >= 2), b = a && spots.filter((t) => t.d >= 4 && Math.hypot(t.x - a.x, t.y - a.y) >= 3).at(-1); return b ? [a, b] : null; };
+    await page.evaluate(() => window.holdout.game.explore());
+    let spots = await ground(6);
+    // (The walks and moves above can leave you in thick forest, or on a spit of rock: then it goes to the nearest open country first.)
+    if (!pair(spots) || spots.length < 25) {
+      await page.evaluate(() => {
+        const ui = window.holdout, g = ui.game, x0 = g.tx, y0 = g.ty;
+        const free = (x, y) => g.inBounds(x, y) && g.canWalk(x, y) && ![0, 1, 7].includes(g.tileAt(x, y)) && !(g.objIndex.get(g.idx(x, y)) ?? []).some((o) => g.amountOf(o) > 0);
+        let best = null;
+        for (let y = y0 - 45; y <= y0 + 45; y++) for (let x = x0 - 45; x <= x0 + 45; x++) {
+          if (!free(x, y)) continue;
+          let n = 0; for (let b = -4; b <= 4; b++) for (let a = -4; a <= 4; a++) if (free(x + a, y + b)) n++;
+          const score = Math.min(n, 60) * 3 - Math.hypot(x - x0, y - y0); if (!best || score > best.score) best = { x, y, score };
+        }
+        if (best) { ui.closePanel(); ui.scene.cancelGoal(); g.s.x = best.x + 0.5; g.s.y = best.y + 0.5; g.explore(); }
+      });
+      await page.waitForTimeout(1500); spots = await ground(6);
+    }
+    const [first, second] = pair(spots) ?? [];
+    if (say(!!second, 'there is open ground near by to set two snares on', { free: spots.length })) {
+      const laid = await page.evaluate(([a, b]) => {
+        const ui = window.holdout, g = ui.game, s = g.s;
+        s.structures = [{ id: 9941, type: 'snare', x: a.x, y: a.y, progress: 99, built: true, fuel: 0, lastCheck: s.minute - 800 }, { id: 9942, type: 'snare', x: b.x, y: b.y, progress: 99, built: true, fuel: 0, lastCheck: s.minute - 800 }];
+        g.onStructures?.(); ui.press('e');
+        const row = [...document.querySelectorAll('#panel .mi')].find((m) => /^Walk your round/.test(m.querySelector('.l')?.textContent ?? ''));
+        const label = row?.querySelector('.l').textContent ?? null; row?.click();
+        return { label, minute: s.minute, walking: !!ui.round };
+      }, [first, second]);
+      const end = await until(page, () => {
+        const ui = window.holdout, g = ui.game;
+        if (ui.round || ui.panel !== 'actions' || ui.scene.isBusy()) return null;
+        const st = (id) => g.s.structures.find((x) => x.id === id);
+        return { title: document.querySelector('#panel h3')?.textContent, said: [...document.querySelectorAll('#panel .result .entry')].map((e) => e.textContent), a: st(9941)?.lastCheck ?? null, b: st(9942)?.lastCheck ?? null };
+      }, null, 150000);
+      const looked = (t) => t === null || t >= laid.minute, blocked = !!end && end.said.some((t) => /^You can't get to the snare/.test(t));
+      say(laid.label === 'Walk your round: 2 snares' && laid.walking && !!end && end.said.length > 0 && (looked(end.a) || blocked), `the round of your traps walks to them and checks them (${end ? end.said.at(-1)?.slice(0, 44) : 'never ended'})`, { laid, end, first, second });
+    }
+    await page.evaluate(() => { const ui = window.holdout; ui.closePanel(); ui.game.s.structures = []; ui.game.onStructures?.(); });
+
+    /** Where on the screen a tile's middle is, from a view that shows it with nothing over it: a tap there lands on that tile. */
+    const onScreen = (tiles, wet) => page.evaluate(([tiles, wet]) => {
+      const sc = window.holdout.scene, g = window.holdout.game, W = innerWidth, H = innerHeight, keep = sc.cam.yaw, S = Math.round(sc.me.x / g.s.x * 100) / 100 || 2;
+      for (let turn = 0; turn < 12; turn++) {
+        sc.cam.yaw = keep + turn * Math.PI / 6; sc.cam.lookAt = performance.now() + 1e6; sc.draw(0);
+        for (const t of tiles) {
+          const p = sc.camera.position.clone().set((t.x + 0.5) * S, wet ? 0 : sc.floor(t.x + 0.5, t.y + 0.5), (t.y + 0.5) * S).project(sc.camera), x = (p.x + 1) / 2 * W, y = (1 - p.y) / 2 * H;
+          if (p.z > 1 || x < 20 || x > W - 20 || y < 20 || y > H - 20 || document.elementFromPoint(x, y) !== sc.renderer.domElement) continue;
+          const h = sc.thingAt(x, y);
+          if (h?.kind === 'spot' && (wet ? [0, 1].includes(g.tileAt(Math.floor(h.at.x), Math.floor(h.at.y))) : Math.floor(h.at.x) === t.x && Math.floor(h.at.y) === t.y)) return { ...t, x, y, tile: [t.x, t.y] };
+        }
+      }
+      return null;
+    }, [tiles, wet]);
+    const menuOrStop = () => until(page, () => { const p = document.querySelector('#panel'), g = window.holdout.game; return p && !p.classList.contains('hidden') ? { title: p.querySelector('h3')?.textContent, keys: [...p.querySelectorAll('.mi[data-key]')].map((b) => b.dataset.key), near: !!g.waterNear(), x: g.s.x, y: g.s.y } : !window.holdout.scene.goal && 'stopped'; }, null, 90000);
+    const WATER = ['drink-raw', 'fill', 'fish', 'icetest', 'shorehole', 'rechip', 'icehole'], waters = (m) => !!m?.keys?.length && m.keys.every((k) => k === 'ui:drink' || WATER.includes(k.split(':')[0]));
+
+    // In winter the water is at your ice holes: a tap on one walks you to its edge and opens the water's own menu.
+    // (The lake is open this early, so the hole is cut in dry ground: the walk and the menu are the same.)
+    const hole = await onScreen((await ground(5)).filter((t) => t.d >= 3), false);
+    if (say(!!hole, 'there is open ground in sight to cut a test ice hole in')) {
+      await page.evaluate(([x, y]) => { const g = window.holdout.game; g.s.iceHoles.push(g.idx(x, y)); g.onStructures?.(); }, hole.tile);
+      await tapAt(hole); await page.waitForTimeout(400);
+      const menu = await menuOrStop(), off = await page.evaluate(([x, y]) => Math.hypot(window.holdout.game.s.x - x - 0.5, window.holdout.game.s.y - y - 0.5), hole.tile);
+      // (A walk that a trunk stops is no fault of the hole's: then only that it set off for the water is checked.)
+      say(menu === 'stopped' ? off < hole.d : menu?.title === 'Ice hole' && waters(menu) && off <= 1.6, 'a tap on an ice hole walks you to it and opens the water\'s own menu', { menu, off, hole });
+    }
+    await page.evaluate(() => { const ui = window.holdout; ui.closePanel(); ui.game.s.iceHoles = [...ui.keptForMenu.holes]; ui.game.onStructures?.(); });
+
+    // A tap on open water: you walk to the bank, and the menu there is the water's. (It used to say "You can't get there from here.")
+    // It stands a few steps back from the lake first, where nothing grows between you and the water. The map is new each run,
+    // so it tries a few such places, and at each the view is turned until some water shows with nothing over it.
+    const shores = await page.evaluate(() => {
+      const g = window.holdout.game, x0 = g.tx, y0 = g.ty, out = [];
+      if (g.lakeFrozen()) return out;
+      const wet = (x, y) => g.inBounds(x, y) && [0, 1].includes(g.tileAt(x, y));
+      const land = (x, y) => g.inBounds(x, y) && g.canWalk(x, y) && ![0, 1, 7].includes(g.tileAt(x, y));
+      const open = (x, y) => { for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if ((g.objIndex.get(g.idx(x + a, y + b)) ?? []).some((o) => g.amountOf(o) > 0)) return false; return true; };
+      for (let r = 0; r < 70 && out.length < 5; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const x = x0 + dx, y = y0 + dy; let near = null;
+        if (!land(x, y) || !open(x, y) || out.some((o) => Math.hypot(o.x - x, o.y - y) < 6)) continue;
+        for (let b = -5; b <= 5; b++) for (let a = -5; a <= 5; a++) { const d = Math.hypot(a, b); if (wet(x + a, y + b) && (!near || d < near.d)) near = { a, b, d }; }
+        if (!near || near.d < 3 || near.d > 5) continue;
+        let clear = true;
+        for (let i = 1; i < 10 && clear; i++) { const px = Math.floor(x + 0.5 + near.a * i / 10), py = Math.floor(y + 0.5 + near.b * i / 10); clear = wet(px, py) || (land(px, py) && open(px, py)); }
+        if (clear) out.push({ x, y, w: near.d });
+      }
+      return out;
+    });
+    if (say(shores.length > 0, 'there is a lake shore to stand a few steps back from, with open ground down to the water')) {
+      const lakeTiles = () => page.evaluate(() => { const g = window.holdout.game, out = []; for (let y = g.ty - 10; y <= g.ty + 10; y++) for (let x = g.tx - 10; x <= g.tx + 10; x++) { const d = Math.hypot(x + 0.5 - g.s.x, y + 0.5 - g.s.y); if (g.inBounds(x, y) && [0, 1].includes(g.tileAt(x, y)) && d >= 3 && d <= 10) out.push({ x, y, d }); } return out.sort((a, b) => a.d - b.d); });
+      let menu = null, from = null; const tries = [];
+      for (const shore of shores) {
+        await page.evaluate((p) => { const ui = window.holdout, g = ui.game; ui.closePanel(); ui.scene.cancelGoal(); g.s.x = p.x + 0.5; g.s.y = p.y + 0.5; g.explore(); }, shore);
+        await page.waitForTimeout(1500); from = await at();
+        // (A walk can end at a trunk in the way, as it should: then it taps the water again from where it stopped, up to three times.)
+        for (let go = 0; go < 3 && !menu?.title; go++) {
+          const lake = await onScreen(await lakeTiles(), true);
+          if (!lake) { tries.push('no water in sight'); break; }
+          await tapAt(lake); await page.waitForTimeout(400);
+          menu = await menuOrStop(); tries.push(menu?.title ?? menu);
+        }
+        if (menu?.title) break;
+      }
+      const said = await page.evaluate(() => [...document.querySelectorAll('#log .entry')].slice(-2).map((e) => e.textContent).join(' | '));
+      say(menu?.title === 'Lake' && menu.near && waters(menu) && menu.keys.some((k) => k.startsWith('drink-raw')) && Math.hypot(menu.x - from.x, menu.y - from.y) >= 1 && !/can't get there/i.test(said), 'a tap on the lake walks you to the bank and opens the water\'s own menu', { menu, tries, said, shores });
+      await page.screenshot({ path: `${OUT}${v.name}-lake-menu.png` });
+      await page.evaluate(() => window.holdout.closePanel());
+      if (menu?.near) {
+        const hint = await until(page, () => document.querySelector('#prompt')?.textContent || null, null, 6000);
+        say(!!hint && !/Drink straight/i.test(hint), 'at the water the one-tap hint is not the raw drink', hint);
+        // Up against a trunk on the bank, short of where the walk was going, but with the water in reach.
+        await page.evaluate(() => { const sc = window.holdout.scene, { x, y } = window.holdout.game.s; sc.goal = { kind: 'water', id: 0, path: [{ x: x + 3, y }], at: { x: x + 3, y }, last: { x, y }, still: 0, near: 0, slow: 9 }; });
+        const stuck = await until(page, () => (window.holdout.panel === 'actions' ? document.querySelector('#panel h3')?.textContent : null), null, 6000);
+        say(stuck === 'Lake', 'a walk to the water that something on the bank stops still opens the water\'s menu once it is in reach', stuck);
+        await page.evaluate(() => window.holdout.closePanel());
+      }
+    }
+    await page.evaluate(() => {
+      const ui = window.holdout, g = ui.game, s = g.s, k = ui.keptForMenu; ui.closePanel();
+      s.structures = k.structures; s.iceHoles = k.holes; for (const key of Object.keys(s.inv)) delete s.inv[key]; Object.assign(s.inv, k.inv); delete ui.keptForMenu; g.onStructures?.();
+    });
+  }
 
   // Hunting by hand: a hunt that's sure to find a deer, drawn and loosed with a real thumb or mouse button.
   const hunt = (big) => page.evaluate((big) => {
