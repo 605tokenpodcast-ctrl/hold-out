@@ -46,6 +46,18 @@ describe('soot on a cabin (#256)', () => {
     const was = JSON.stringify(o.s); use.watch(); expect(JSON.stringify(o.s), 'the run knows nothing of it').toBe(was);
   });
 
+  it('a cabin finished while you play starts clean, and is still clean after a reload before its first fire has burned long (#258)', () => {
+    for (const other of [false, true]) {
+      const o = cabined(20), run = `new${other}`; if (other) o.s.structures.push({ ...o.cabin, id: 902, x: o.cabin.x + 9, built: true }); // with an older cabin by it, too
+      const use = new HearthUse(o.g, run); use.watch(); o.cabin.built = true; use.watch(); expect(new HearthUse(o.g, run).minutes(900), 'as soon as it is up').toBe(0);
+      pass(use, o, 15, true, 5); expect(new HearthUse(o.g, run).of(900)).toBe(0); if (other) expect(new HearthUse(o.g, run).of(902), 'the older one keeps its guess').toBeGreaterThan(0.2);
+    }
+  });
+  it('the last few minutes are kept as you leave the game', () => {
+    const o = cabined(20), camp = new Camp(o.g, { relief: { at: () => 0 }, floor: () => 0 } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, {} as Textures, 'left'); camp.refresh(); o.cabin.built = true; camp.refresh();
+    pass(camp.hearths, o, 20, true, 5); camp.dispose(); expect(new HearthUse(o.g, 'left').minutes(900)).toBe(20);
+  });
+
   it('a cabin this device has not seen before has had fires for about half the days of the run', () => {
     const young = cabined(8), old = cabined(70); young.cabin.built = old.cabin.built = true; kept.set('3d.soot.bad', 'nonsense');
     const a = new HearthUse(young.g, ''), b = new HearthUse(old.g, 'bad'); expect(a.of(900)).toBeLessThanOrEqual(0.25); expect(b.of(900)).toBeGreaterThan(0.6);

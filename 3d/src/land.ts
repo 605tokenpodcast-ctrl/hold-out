@@ -10,6 +10,7 @@ import { SWELL } from './art/bedrock';
 import { CUT, S, U, patch, clamp, ease, mix, rand } from './kit';
 import type { Textures } from './paint';
 import { CRYSTALS } from './scans';
+import { FIRES, FIRE_GROUND } from './firemarks';
 
 const CHUNK = 16;
 /** The ground is drawn after what stands on it, so what's hidden costs nothing. */
@@ -227,11 +228,11 @@ export class Land {
     this.marks.needsUpdate = true;
     this.ground = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
       key: 'ground',
-      uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uLean: { value: tex.lean }, uStone: { value: tex.stone }, uBed: { value: tex.bedrock }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uRing: this.wu.uRing, uSize: { value: new THREE.Vector2(w * S, h * S) } },
+      uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uLean: { value: tex.lean }, uStone: { value: tex.stone }, uBed: { value: tex.bedrock }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uRing: this.wu.uRing, uMelt: FIRES.melt, uAsh: FIRES.ash, uFireNight: FIRES.night, uSize: { value: new THREE.Vector2(w * S, h * S) } },
       vpars: 'attribute vec4 cover; varying vec4 vCover; uniform vec3 uEye; uniform float uCut;', vmain: `vCover = cover;
           // Snow heaped on a boulder (rocks.ts) sinks away where the camera looks through that.
           if (uCut > 0.5 && dot(cover, vec4(1.0)) > 1.5) { vec3 at = wpp.xyz, ab = uMe - uEye; float t = clamp(dot(at - uEye, ab) / dot(ab, ab), 0.0, 1.0); wpp.y -= 2.0 * max(1.0 - smoothstep(${CUT.wood.eye[0].toFixed(2)}, ${CUT.wood.eye[1].toFixed(2)}, distance(at, uEye)), t < 0.985 ? 1.0 - smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(at, uEye + ab * t)) : 0.0); transformed = wpp.xyz; }`,
-      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; uniform vec4 uRing; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; float gIced = 0.0; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING}
+      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; uniform vec4 uRing; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; float gIced = 0.0; float gMelt = 0.0; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING} ${FIRE_GROUND}
         vec4 cov(sampler2D t, vec2 p, float w) { return w > 0.01 ? texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
       color: `{
         float dist = distance(vWP, uEye), far = smoothstep(25.0, 80.0, dist);
@@ -337,6 +338,15 @@ export class Land {
           if (ring > 0.0) by = max(by, vec2(ringAt(vWP.xz + vec2(0.25, 0.0), rag), ringAt(vWP.xz + vec2(0.0, 0.25), rag)));
           gDrift = mix(gDrift, vec2(0.0), 0.6 * trod) - (smoothstep(0.25, 0.62, by + lean) - trod) * 0.75 * (1.0 - smoothstep(7.0, 26.0, dist));
         }
+        // #261: what a campfire has melted: bare wet ground by its stones, then grey slush, out to a ragged edge the snow slopes down to.
+        if (dist < 45.0) {
+          vec3 ml = meltAt(vWP.xz, (g1 - 0.5) * 1.5 + (gH - 0.7) * 0.6);
+          if (ml.x > 0.0) {
+            float bare = smoothstep(0.68, 1.0, ml.x + (g1 - 0.5) * 0.25), slush = smoothstep(0.0, 0.6, ml.x);
+            snow = mix(snow, mix(vec3(0.50, 0.525, 0.55), vec3(0.24, 0.235, 0.23), smoothstep(0.35, 0.9, ml.x + (g1 - 0.5) * 0.5)) * (0.8 + 0.4 * g1), 0.9 * slush); gDrift = gDrift * (1.0 - 0.6 * slush) + ml.yz * 0.22;
+            gMelt = slush * cover; cover *= 1.0 - bare;
+          }
+        }
         gDrift *= cover; snow *= 1.0 - 0.17 * trod;
         // Deep winter's thaw: heavy grey snow, water standing dark in its low places, and pocked under the trees. Then it all freezes: a smooth crust in broad plates, a skin of ice on it.
         if (uThaw + uGlaze > 0.0) {
@@ -354,13 +364,17 @@ export class Land {
         }
         // #141: trodden ground (round camp, and the routes you walk most) is flattened to bare earth where no snow lies.
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.105, 0.065) * (0.8 + 0.35 * g2), smoothstep(0.3, 0.75, mk.b + 0.3 * (g1 - 0.5)) * 0.8 * (1.0 - wet));
+        if (gMelt > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.050, 0.041, 0.033) * (0.6 + 0.8 * g1), 0.7 * gMelt) * (1.0 - (0.3 + 0.5 * uFireNight) * gMelt); // wet, and darker by night, when so close to the fire its light would bleach it
         diffuseColor.rgb = mix(diffuseColor.rgb, snow, cover);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7, 0.75, 0.8), uRime * 0.35 * (1.0 - cover));
+        // #264: ash the wind has carried off a cold fire, over the snow or the ground beside it.
+        float ash = dist < 30.0 ? smearAt(vWP.xz, uGrain) : 0.0;
+        if (ash > 0.0) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.167, 0.162), ash * mix(0.4, 0.92, cover)); gDrift *= 1.0 - 0.4 * ash; }
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7, 0.75, 0.8), uRime * 0.35 * (1.0 - cover) * (1.0 - gMelt));
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.84, 0.84, 0.84), gShade * (1.0 - 0.35 * cover));
         // #170: rain darkens the open ground and stands in its low spots.
         diffuseColor.rgb *= 1.0 - 0.4 * uRained * (1.0 - cover) * (1.0 - wet);
         gWet = max(gWet, uRained * (0.25 + 0.6 * smoothstep(0.55, 0.3, g2)) * smoothstep(-0.05, 0.05, vWP.y));
-        gCover = cover; gWet *= 1.0 - cover;
+        gCover = cover * (1.0 - 0.6 * ash); gWet = max(gWet, 0.35 * gMelt) * (1.0 - cover);
         gH = mix(lumps, 0.75, cover); gK = (1.0 - smoothstep(7.0, 26.0, dist)) * 0.024 * (1.0 - 0.9 * w.z * (1.0 - cover)); gLie = gLie * (1.0 - cover) + gDrift + gSlab * (1.0 - 0.7 * cover); // the snow's own edge stands up a little
       }`,
       // Relief from the covers' own heights, close by.

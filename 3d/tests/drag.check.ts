@@ -84,6 +84,12 @@ describe('the trail a load of meat leaves (#255)', () => {
     o.s.minute = 10; expect(new Drag(o.g, 'r1').list.length, 'a run begun again').toBe(0);
   });
 
+  it('leaves nothing on the device once the load is down and the snow has filled it all (#259)', () => {
+    const o = out(20, 60, 'r4'); o.drag.start('deer', 60, 40); walk(o, 50, 40.5); o.drag.save(); expect(kept.has('3d.drag.r4')).toBe(true);
+    walk(o, 40.5, 40.5); expect(o.drag.on).toBe(false); o.drag.keep(() => false); o.drag.save(); expect(kept.has('3d.drag.r4')).toBe(false);
+    const back = new Drag(o.g, 'r4'); expect(back.on).toBe(false); expect(back.list.length).toBe(0);
+  });
+
   it("is drawn with your own prints still showing, and fades with them: gone after a while, sooner in fresh snow", () => {
     const g = out(20).g; g.crust = () => false; const s = g.s, drawn: { kind: string; dark: number; len: number }[] = [], marks = { clear() { drawn.length = 0; }, add(kind: string, _x: number, _y: number, _a: number, len: number, dark: number) { drawn.push({ kind, dark, len }); }, done() {} } as unknown as Marks;
     const t = new Tracks(g, marks, '', () => false); t.drag.start('deer', 60, 40);

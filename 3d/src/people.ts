@@ -127,6 +127,20 @@ export class Person {
     if (kind === 'you') this.makeTools(); else this.own = 5.3 * ++medics; // no two alike
   }
 
+  /**
+   * Somewhere on your clothes for steam to come off as they dry (#260), as the body stands now: a shoulder, the chest or back, a thigh, or the hood.
+   * `k` (0..1) is which of them, `turn` which side of it. Where in the world it is goes in `out`.
+   */
+  damp(k: number, turn: number, out: THREE.Vector3): THREE.Vector3 {
+    const b = this.body.bones, side = Math.floor(k * 100) % 2 ? 'L' : 'R'; let r = 0.09;
+    if (k < 0.36) b[BONE['upper' + side]].getWorldPosition(out).y += 0.07;
+    else if (k < 0.66) { b[BONE.chest].getWorldPosition(out).y += 0.12 * (k - 0.5) / 0.16; r = 0.19; }
+    else if (k < 0.92) { b[BONE['thigh' + side]].getWorldPosition(out).lerp(b[BONE['shin' + side]].getWorldPosition(_a), 0.3 + 0.4 * ((k * 37) % 1)); r = 0.11; }
+    else { b[BONE.head].getWorldPosition(out).y += 0.16; r = 0.08; }
+    out.x += Math.cos(turn) * r; out.z += Math.sin(turn) * r;
+    return out;
+  }
+
   /** What's in your hands: the handle runs forward (-z) from where the right hand holds it, and an edge looks down. */
   private makeTools() {
     const P = this.kit, T = (k: ToolKind, b: Build) => this.hold(k, b);

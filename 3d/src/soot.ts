@@ -28,14 +28,15 @@ export class HearthUse {
 
   /** Looks in as the clock moves on. */
   watch() {
-    const now = this.g.s.minute; let sum = 0;
+    const now = this.g.s.minute; let sum = 0, fresh = false;
     for (const c of this.cabins()) {
       const fuel = this.wood(c), was = this.all.get(c.id) ?? { burned: 0, at: now, fuel }, gone = Math.max(0, now - was.at);
       // Burning still, it has burned all the while; gone out since, for as long as there was wood on it. One that wasn't lit has only just been.
       if (was.fuel > 0) was.burned += fuel > 0 ? gone : Math.min(gone, was.fuel);
-      was.at = now; was.fuel = fuel; this.all.set(c.id, was); sum += was.burned;
+      fresh ||= !this.all.has(c.id); was.at = now; was.fuel = fuel; this.all.set(c.id, was); sum += was.burned;
     }
-    if (Math.abs(sum - this.saved) >= 30) { this.saved = sum; this.save(); }
+    // A new one is written down at once: after a reload, one with nothing written is taken to have been there all along.
+    if (fresh || Math.abs(sum - this.saved) >= 30) { this.saved = sum; this.save(); }
   }
   minutes(id: number) { return this.all.get(id)?.burned ?? 0; }
   /** How stained this cabin's stones are, 0..1. */

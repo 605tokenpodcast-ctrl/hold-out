@@ -64,6 +64,10 @@ import { Contact, type Patch } from './contact';
 import { Glow } from './glow';
 import { Mess, tidyUp } from './mess';
 import { steams } from './pot';
+import { Drying, dryingSteam, steamTone } from './drying';
+import { Clumps, clumpGap } from './clumps';
+import { shedNow } from '../../src/game/winter-look';
+import { Rubs } from './rubs';
 import { cam as look3d } from './view3d';
 import { NONE, TOP, about, clearTo, clearView, openSide, standOff, wallBy } from './eye';
 import { Mirror } from './mirror';
@@ -88,7 +92,7 @@ export default class World3D implements World {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(58, 1, 0.12, 1200);
   private tex!: Textures; land!: Land; plants!: Plants; sky!: Sky; camp!: Camp; animals!: Animals; tracks!: Tracks; private mess!: Mess; private contact!: Contact; private glow = new Glow();
-  private marks!: Marks; private puffs!: Puffs; private sparks!: Puffs; private smoke!: Smoke; private drips!: Drips; private shafts!: Shafts;
+  private marks!: Marks; private puffs!: Puffs; private sparks!: Puffs; private smoke!: Smoke; private drips!: Drips; private clumps!: Clumps; private rubs!: Rubs; private shafts!: Shafts;
   /** A flame that's never lit. three.js throws the flames' shader out with the last of them, so without this each new fire had it made again. */
   private pilot!: Flame;
   private you!: Person;
@@ -142,13 +146,14 @@ export default class World3D implements World {
     this.marks = new Marks(this.tex, (x, y) => this.floor(x, y));
     this.contact = new Contact((x, y) => this.floor(x, y), this.sky.fog);
     this.puffs = new Puffs(200, this.tex.puff, this.sky.fog); this.sparks = new Puffs(160, null, this.sky.fog); this.smoke = new Smoke(this.tex.smoke, this.sky.fog); this.pilot = new Flame(0, this.tex.flame); this.pilot.mesh.visible = false;
+    this.clumps = new Clumps((x, z) => this.floor(x / S, z / S), (x, y, z, big) => this.powder(x, y, z, big));
     this.drips = new Drips((x, z) => this.floor(x / S, z / S), (x, y, z) => this.dripped(x, y, z));
     this.shafts = new Shafts(() => this.crowns(), (x, z) => this.floor(x / S, z / S));
     this.animals = new Animals(g, {
       floor: (x, y) => this.floor(x, y), tree: (x, y) => this.treeOn(x, y),
       heard: (kind, x, y, level) => sound.call((SIGHT_CALL as Record<string, Parameters<typeof sound.call>[0]>)[kind] ?? (kind as Parameters<typeof sound.call>[0]), { x, y }, level),
     });
-    this.tracks = new Tracks(g, this.marks, run, (x, y) => !!this.treeOn(x, y));
+    this.tracks = new Tracks(g, this.marks, run, (x, y) => !!this.treeOn(x, y)); this.rubs = new Rubs(g, this.camp.mats, (x, y) => this.floor(x, y));
     this.mess = new Mess(g, (x, y) => this.floor(x, y), run, (x, y) => { const i = Math.floor(x), j = Math.floor(y); return !g.inBounds(i, j) || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(i, j)) || (g.objIndex.get(g.idx(i, j)) ?? []).some((o) => g.amountOf(o) > 0) || this.camp.solids.some((c) => Math.hypot(c.x - x * S, c.z - y * S) < c.r + 0.3); }, () => this.camp.mats.scan);
     this.plants.worn = (i) => this.tracks.wornAt(i); this.plants.wornRev = () => this.tracks.wearRev;
     this.you = new Person('you');
@@ -158,7 +163,7 @@ export default class World3D implements World {
     this.soon = new Ahead(renderer, this.scene, this.lamps(), () => this.coming());
     this.mark = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthTest: false, fog: false, toneMapped: false }));
     this.mark.visible = false; this.mark.renderOrder = 30;
-    this.scene.add(this.land.group, this.plants.group, this.sky.group, this.camp.group, this.camp.beasts, this.mess.group, this.animals.group, this.marks.group, this.contact.group, this.you.root, this.rides.group, this.high.group, this.smoke.mesh, this.puffs.points, this.sparks.points, this.drips.points, this.shafts.mesh, this.pilot.mesh, this.lamp, this.lamp.target, this.mark);
+    this.scene.add(this.land.group, this.plants.group, this.sky.group, this.camp.group, this.camp.beasts, this.mess.group, this.animals.group, this.marks.group, this.contact.group, this.you.root, this.rides.group, this.high.group, this.smoke.mesh, this.puffs.points, this.sparks.points, this.drips.points, this.clumps.mesh, this.rubs.group, this.shafts.mesh, this.pilot.mesh, this.lamp, this.lamp.target, this.mark);
 
     // You start looking the way you'd look: over the open water, if there's any near.
     let best = 0;
@@ -253,7 +258,7 @@ export default class World3D implements World {
     this.visitDrone?.stop(); this.decoy?.drone?.stop(); this.stalk?.dispose(); this.stalk = null; this.unhunt?.();
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
     this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.soon.dispose(); this.walls?.dispose(); this.rides.stop(); this.high.stop();
-    this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.shafts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
+    this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.clumps.dispose(); this.rubs.dispose(); this.shafts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
     for (const o of [this.mark, this.pilot.mesh]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
     freeTextures(this.tex); freeModels(); freeFur(); freeRides();
   }
@@ -949,8 +954,12 @@ export default class World3D implements World {
   private wet = (): Hang | null => {
     const lip = this.camp.lips.find((l) => Math.hypot(l.x - this.me.x, l.z - this.me.z) < 9);
     if (lip && Math.random() < 0.55) return lip.at[Math.floor(Math.random() * lip.at.length)];
+    return this.bough(5, false);
+  };
+  /** The tip of a bough on a spruce near you, mostly in front of the camera, or null if none are: a low one, or (`any`) any with snow on it. `reach`: how many tiles off. */
+  private bough(reach: number, any: boolean): Hang | null {
     const g = this.g, ahead = this.camera.getWorldDirection(new THREE.Vector3()), from = this.camera.position, front: Spot[] = [], rest: Spot[] = [];
-    for (let y = g.ty - 5; y <= g.ty + 5; y++) for (let x = g.tx - 5; x <= g.tx + 5; x++) {
+    for (let y = g.ty - reach; y <= g.ty + reach; y++) for (let x = g.tx - reach; x <= g.tx + reach; x++) {
       if (!g.inBounds(x, y) || !this.treeOn(x, y)) continue;
       for (const o of g.objIndex.get(g.idx(x, y)) ?? []) {
         if (o.type !== 'spruce' || g.amountOf(o) <= 0) continue;
@@ -959,14 +968,21 @@ export default class World3D implements World {
       }
     }
     const of = front.length && (Math.random() < 0.7 || !rest.length) ? front : rest;
-    return of.length ? this.plants.dripFrom(of[Math.floor(Math.random() * of.length)], from, Math.random()) : null;
-  };
+    return of.length ? this.plants.dripFrom(of[Math.floor(Math.random() * of.length)], from, Math.random(), any) : null;
+  }
+  private snowy = () => this.bough(6, true);
+  /** Powder off a clump of snow that has let go of a bough, hit one or come down (#262), hanging a moment and drifting off. */
+  private powder(x: number, y: number, z: number, big: number) {
+    const c = mix(0.97, 0.52, this.sky.dark), any = (k: number) => (Math.random() - 0.5) * k;
+    for (let i = 0; i < 2 + big * 6; i++) this.puffs.add(x + any(0.16), y + 0.04, z + any(0.16), any(1.1 * big), 0.1 + Math.random() * 0.55 * big, any(1.1 * big), 0.8 + Math.random() * 0.8, 0.09, 0.26 + 0.4 * big, 0.4 + 0.35 * big, [c * 0.97, c * 0.985, c], 0.4, i % 2 ? PUFF.wisp : PUFF.soft);
+  }
   /** A drop has come down: a speck of spray, and a tick you hear if you're near. */
   private dripped(x: number, y: number, z: number) {
     const c = mix(0.95, 0.25, this.sky.dark);
     for (let i = 0; i < 3; i++) this.puffs.add(x, y + 0.03, z, (Math.random() - 0.5) * 0.7, 0.5 + Math.random() * 0.4, (Math.random() - 0.5) * 0.7, 0.28, 0.02, 0.045, 0.6, [c, c, c], 5);
     dripOutside({ x: x / S, y: z / S });
   }
+  private drying = new Drying();
   /** You: where you stand, how you hold yourself, your breath. */
   private breath = { in: 1, out: 0, puffs: 0 }; private mouth = new THREE.Vector3(); private ahead = new THREE.Vector3();
   private figure(dt: number) {
@@ -989,6 +1005,9 @@ export default class World3D implements World {
     if (this.room) R.position.set(this.room.pos.x, 0.02, this.room.pos.z); else R.position.copy(this.me);
     R.rotation.y = this.yaw + this.facingYou(dt, R.position);
     this.you.update(dt, this.now, st);
+    // #260: wet clothes steam as a fire dries them, while you're there to be seen and at nothing else.
+    if (this.walking || W || this.lying || this.stalk || (this.room && !this.room.showsYou) || this.fast() || pace.level > 3) this.drying.stop();
+    else this.drying.update(dt, s.exit ? 0 : dryingSteam(g), this.you, this.room?.smoke ?? this.puffs, this.room ? steamTone(this.room.dark, 0) : steamTone(this.sky.dark, U.snow.value * 0.4), pace.level > 1 ? 0.35 : 0);
     const air = this.room ? this.room.air : g.air, gap = breathGap(air, W ? 'work' : this.walking ? 'walk' : 'rest');
     const B = this.breath; B.in -= dt; B.out -= dt;
     if (gap !== null && B.in <= 0 && !this.room && !this.stalk) { B.in = gap * (0.85 + Math.random() * 0.3); B.out = Math.min(0.7, gap * 0.42); B.puffs = 1; }
@@ -1083,10 +1102,12 @@ export default class World3D implements World {
     this.land.detail(C.position.x, C.position.z, Math.min(this.sky.fog.far, this.fineTo));
     this.camp.animate(dt, dark, this.puffs, this.sparks);
     this.animals.update(dt, dark, this.busy);
-    this.tracks.update(dt); this.mess.update();
+    this.tracks.update(dt); this.rubs.update(); this.mess.update();
     this.contact.stand(`${this.plants.picked}|${this.camp.built}|${g.lakeFrozen()}`, () => this.still()); this.contact.move(this.moving());
     this.puffs.update(dt, wind * 3.4 + 0.15); this.sparks.update(dt, wind * 2.5); this.smoke.update(dt, wind * 3.4 + 0.15, this.camp.plumes, C.position, this.sky.smoke);
     this.drips.u.light.value = mix(1, 0.22, dark); this.drips.update(dt, s.exit || this.ui.paused() ? null : dripGap(g.air, snowCover(g.season)), this.wet);
+    const day = g.day, hour = g.hour, shed = U.shed.value, going = shedNow(s.seed, day, hour + 1, g.sky) - shedNow(s.seed, day, hour, g.sky); // a day and a half to slide off: this is what an hour takes
+    this.clumps.update(dt, s.exit || this.ui.paused() || this.fast() || pace.level > 3 ? null : clumpGap(U.snow.value, shed, U.wind.value, going * 24), this.snowy);
     this.shafts.update(pace.level <= 5 ? shaftsShow(this.sky.deg, this.sky.clear, open, U.mist.value, U.damp.value) : 0, U.glow.value);
     this.lights(dark);
     this.shelterRing(dt);
