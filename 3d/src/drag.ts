@@ -84,8 +84,11 @@ export class Drag {
     return laid;
   }
   save() {
-    if (!this.run || !this.list.length && !this.load) return;
-    try { shelf.setItem(`drag.${this.run}`, JSON.stringify({ list: this.list.map((p) => [Math.round(p.x * 100), Math.round(p.y * 100), Math.round(p.ang * 100), p.minute, (p.crust ? 1 : 0) + (p.big ? 2 : 0)]), load: this.load, way: this.way, next: this.next })); } catch { /* storage full or blocked */ }
+    if (!this.run) return;
+    try {
+      if (!this.list.length && !this.load) shelf.removeItem(`drag.${this.run}`); // or the last one would be back after a reload
+      else shelf.setItem(`drag.${this.run}`, JSON.stringify({ list: this.list.map((p) => [Math.round(p.x * 100), Math.round(p.y * 100), Math.round(p.ang * 100), p.minute, (p.crust ? 1 : 0) + (p.big ? 2 : 0)]), load: this.load, way: this.way, next: this.next }));
+    } catch { /* storage full or blocked */ }
   }
   /** Lets go of what the weather has filled in. */
   keep(shows: (p: Scuff) => boolean) { this.list = this.list.filter(shows); }

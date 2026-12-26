@@ -4,6 +4,7 @@
  * can't, callers draw their own.
  */
 import * as THREE from 'three';
+import { FIRE_COLD } from './firemarks';
 import { Build, STEEL, patch } from './kit';
 import { loadModel, model, picture, relief } from './models';
 
@@ -62,6 +63,8 @@ export function gearMats(rock: THREE.Texture) {
     cool: patch(mat(), { key: 'gear', snow: true, lie: [0.5, 0.95], hold: 0.85, cut: true, shine: { wet: 0.7 } }),
     // Only the cabin's: no snow stays where the smoke comes out and has blackened it.
     stone: patch(mat(), { key: 'gear-stone', snow: true, lie: [0.5, 0.95], hold: '0.85 * smoothstep(0.3, 0.85, vColor.r)', cut: true, shine: { wet: 0.8, grain: 0.007 }, ...pits }),
+    /** The ring of a fire that's out, and its ash. */
+    cold: patch(mat(), { key: 'gear-cold', cut: true, shine: { wet: 0.8, grain: 0.007 }, uniforms: { ...pits.uniforms, ...FIRE_COLD.uniforms }, pars: pits.pars + FIRE_COLD.pars, color: pits.color + FIRE_COLD.color }),
     /** Stones round a fire that's burning: the lit ground throws some of its light back at their dark sides. No snow lies on them. */
     ring: patch(mat(), { key: 'gear-ring', cut: true, shine: { wet: 0.8, grain: 0.007 }, ...pits, glow: 'outgoingLight += diffuseColor.rgb * vec3(0.3, 0.12, 0.035);' }),
     hot: patch(mat(), { key: 'gear-hot', cut: true, color: 'float ember = smoothstep(0.03, 0.16, diffuseColor.r - diffuseColor.b * 1.6); diffuseColor.rgb *= 0.3;', glow: '{ float f = 0.35 + 0.65 * vnoise(vWP.xz * 13.0 + vec2(uTime * 0.5, vWP.y * 11.0 - uTime * 0.3)); outgoingLight += vec3(3.0, 0.62, 0.07) * ember * f; }' }),

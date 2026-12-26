@@ -103,7 +103,7 @@ export class Room {
   private stuff = new THREE.Group();
   private key = ''; private come = '';
   private flames: Flame[] = []; private film: THREE.Texture | null;
-  private smoke: Puffs; private sparks: Puffs;
+  readonly smoke: Puffs; private sparks: Puffs;
   private fireLight = new THREE.PointLight(0xffb478, 0, 9, 1.6);
   private lamp = new THREE.PointLight(0xdfe8ff, 0, 5, 1.6);
   private day = new THREE.DirectionalLight(0xdfe9f5, 0);

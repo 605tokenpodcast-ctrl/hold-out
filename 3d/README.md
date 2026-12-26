@@ -80,6 +80,7 @@ place in it slopes and how much of the sky and of a low sun its walls hide, and 
 green, pale or brown, for the ground and for the grass on it alike, so change its colours there and in `block` in `plants.ts` together.
 A load of meat leaves a groove from the kill to camp (`drag.ts`): it's laid along the way you walk once you've packed a load, in pieces half over
 each other (`groove` in `paint.ts` is their picture), fades as your prints do and is kept on the device with the run (`3d.drag.<run>`).
+`rubs.ts` stands a few saplings rubbed bare beside a moose's trail: fresh while its tracks are, then grey, then gone after some days.
 
 `contact.ts` puts soft shade where feet, trunks, stones and walls meet the ground, whatever the light and with shadows off.
 A new thing that stands or walks there says so in its own `footing()`. What hides you from the camera fades by thinning out
@@ -105,6 +106,8 @@ Some things are worked out from the run's own record, for looks only: `mess.ts` 
 wording, so a reworded raid line needs its pattern there; a test checks them), and `pot.ts` blackens the pot by how often
 it has been over a fire and says when things steam. `soot.ts` blackens a cabin's chimney and hearth by how long fires have
 burned in it. The rules don't record that, so it's counted as you play and kept on the device with the run (`3d.soot.<run>`).
+`firemarks.ts` keeps the ring each outdoor fire melts in the snow, how much new snow has covered it since, and how far the wind has
+spread a dead one's ash (`3d.melt.<run>`); the ground's shader draws the three nearest. `drying.ts` is the steam off wet clothes by a fire.
 
 The rules know a campfire's tile and no more. It's drawn where you laid it: a step in front of where you stood, on its own
 tile or a little over its edge (`fireLay` in `camp.ts`), and that spot is kept on the device with the run
