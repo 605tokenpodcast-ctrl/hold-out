@@ -211,16 +211,17 @@ const FILM = { across: 8, down: 6, rate: 24 } as const;
  */
 export class Flame {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
-  constructor(seed: number, film: THREE.Texture | null = null) {
+  /** `wind`: how hard the air blows on it, and `blow`: which way that goes, over x and z. Left out, it stands out of doors. */
+  constructor(seed: number, film: THREE.Texture | null = null, wind: { value: number } = U.wind, blow = new THREE.Vector2(-1, 0)) {
     this.mesh = new THREE.Mesh(flameGeo, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, ...GLOWING,
-      uniforms: { uTime: U.time, uWind: U.wind, size: { value: new THREE.Vector2(1, 1) }, seed: { value: seed % 97 }, k: { value: 1 }, film: { value: film } },
-      vertexShader: `uniform vec2 size; uniform float uWind, uTime, seed; varying vec2 q;
+      uniforms: { uTime: U.time, uWind: wind, blow: { value: blow }, size: { value: new THREE.Vector2(1, 1) }, seed: { value: seed % 97 }, k: { value: 1 }, film: { value: film } },
+      vertexShader: `uniform vec2 size, blow; uniform float uWind, uTime, seed; varying vec2 q;
         void main() {
           q = vec2(uv.x * 2.0 - 1.0, uv.y);
           vec4 o = modelMatrix * vec4(0.0, 0.0, 0.0, 1.0); vec3 f = cameraPosition - o.xyz; f.y = 0.0; f = normalize(f); vec3 r = vec3(f.z, 0.0, -f.x);
           vec3 p = o.xyz + r * position.x * size.x + vec3(0.0, position.y * size.y, 0.0) + f * 0.12;
-          p.x -= position.y * position.y * size.y * uWind * (0.5 + 0.2 * sin(uTime * 6.0 + seed));
+          p.xz += blow * (position.y * position.y * size.y * uWind * (0.5 + 0.2 * sin(uTime * 6.0 + seed)));
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
       fragmentShader: film ? `varying vec2 q; uniform sampler2D film; uniform float uTime, seed, k;

@@ -83,6 +83,21 @@ describe('the camp', () => {
     }
   });
 
+  it("#245: a cabin's door stands ajar; shut, its boards fill the doorway, and the firelight shows at the window alone", () => {
+    const { g, camp } = camped('cabin'), [home] = g.s.structures; g.s.structures.push({ ...home, id: 950, type: 'campfire', fuel: 200 });
+    /** How far past the face of the wall you see in at the doorway (metres), at the least and the most over all of it; and how high the light by the cabin is, how strong, and how far along the wall from the middle of the doorway. */
+    const seen = () => {
+      camp.refresh(); const o = (camp as unknown as { parts: Map<string, { o: THREE.Object3D }> }).parts.get(`st${home.id}`)!.o, wall = -0.8, far: number[] = []; o.updateMatrixWorld(true);
+      for (const x of [-0.4, -0.25, 0.05, 0.2, 0.4]) for (const y of [0.15, 0.7, 1.2, 1.8]) far.push(new THREE.Raycaster(o.localToWorld(new THREE.Vector3(x, y, wall + 3)), new THREE.Vector3(0, 0, -1).transformDirection(o.matrixWorld)).intersectObject(o, true)[0].distance - 3);
+      const [glow, ...more] = camp.glows(); expect(more).toEqual([]); const at = o.worldToLocal(new THREE.Vector3(glow.x, glow.y, glow.z));
+      return { near: Math.min(...far), deep: Math.max(...far), power: glow.power, along: at.x, out: at.z - wall };
+    };
+    const open = seen(), built = camp.built; expect(open.near).toBeGreaterThan(0.5); expect(open.along).toBeCloseTo(0, 5); expect(open.out).toBeGreaterThan(0.3);
+    home.doorShut = true; const shut = seen(); expect(camp.built).toBe(built + 1); expect(shut.deep, 'boards all over the doorway').toBeLessThan(0); expect(shut.near, 'and close up against its posts').toBeGreaterThan(-0.3);
+    expect(shut.power).toBeLessThan(open.power * 0.6); expect(shut.power).toBeGreaterThan(open.power * 0.15); expect(shut.along, 'by the window').toBeCloseTo(1.4, 1); expect(shut.out).toBeGreaterThan(0.3);
+    delete home.doorShut; expect(seen()).toEqual(open); camp.dispose();
+  });
+
   it("the trodden ring is round the shelter whose cover you're in, or else the nearest near you, and fades as you walk off", () => {
     const g = new Game(newGame('camp', 0, [])), x = Math.floor(g.s.x), y = Math.floor(g.s.y), stand = (X: number, Y: number) => { g.s.x = X; g.s.y = Y; return ringOf(g); };
     const at = (id: number, type: Structure['type'], X: number, Y: number, built = true) => ({ id, type, x: X, y: Y, progress: 9999, built, fuel: 0, lastCheck: 0 }) as Structure;

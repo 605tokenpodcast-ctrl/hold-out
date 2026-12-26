@@ -33,6 +33,7 @@ export class Ui3D extends Ui {
     if (vols && !vols.querySelector('[data-music]')) this.musicVolume(vols);
   }
   readonly music = music;
+  protected readonly doors = true;
   /** The music's own volume, under the shared three. */
   private musicVolume(vols: Element) {
     const row = document.createElement('label'); row.className = 'vol';

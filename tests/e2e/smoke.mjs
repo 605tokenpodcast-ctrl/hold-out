@@ -486,6 +486,21 @@ try {
         return { inside: !!sc.inside, room: sc.scene.isActive('Interior'), world: sc.cameras.main.visible };
       });
       if (!twice.inside && !twice.room && twice.world) pass('in and out in one frame leaves you outside'); else fail(where, `in and out in one frame: ${JSON.stringify(twice)}`);
+      // #244: a menu lists the jobs of where you opened it. Go in or out, by G or otherwise, and it's gone: no felling trees from indoors.
+      const stale = await page.evaluate(() => {
+        const ui = window.holdout, sc = ui.scene, up = () => !document.querySelector('#panel').classList.contains('hidden'), left = [];
+        for (const menu of ['e', 'b', 'z']) for (const inside of [true, false]) {
+          ui.press(menu); const opened = up();
+          ui.press('g');
+          if (!opened || up() || !!sc.inside !== inside) left.push(`${menu}, going ${inside ? 'in' : 'out'}`);
+          ui.closePanel();
+        }
+        sc.toggleInside(); ui.press('e'); sc.leaveShelter(); // the medics fetch you out, or you walk out by the door
+        if (up()) left.push('e, fetched out');
+        ui.closePanel();
+        return left;
+      });
+      if (!stale.length) pass('going in or out closes the Act, Build and Sleep menus'); else fail(where, `a menu stayed open: ${stale.join('; ')}`);
 
       // Tap to act: tap the cabin for its own menu, and yourself for everything you can do here.
       await key('escape');
@@ -499,8 +514,9 @@ try {
       // (Aim at the roof, well clear of you standing at its door.)
       const cabinAt = await page.evaluate(() => { const sc = window.holdout.scene, img = sc.structById.get(9901), b = img.getBounds(); return { x: b.centerX, y: b.y + b.height * 0.3 }; });
       await tapAt(await clientOf(cabinAt.x, cabinAt.y));
-      const cabinMenu = await until(page, () => { const p = document.querySelector('#panel'); return p && !p.classList.contains('hidden') ? { t: p.querySelector('h3')?.textContent, inside: !!p.querySelector('[data-ui="in"]') } : null; }, null, 4000);
+      const cabinMenu = await until(page, () => { const p = document.querySelector('#panel'); return p && !p.classList.contains('hidden') ? { t: p.querySelector('h3')?.textContent, inside: !!p.querySelector('[data-ui="in"]'), door: /the door/.test(p.textContent ?? '') } : null; }, null, 4000);
       if (cabinMenu && /cabin/i.test(cabinMenu.t ?? '') && cabinMenu.inside) pass(`tapping the cabin opens its menu ("${cabinMenu.t}", with Go inside)`); else fail(where, `tapping the cabin opened ${JSON.stringify(cabinMenu)}`);
+      if (cabinMenu && !cabinMenu.door) pass("a cabin's door isn't offered here, where it can't be seen (#245)"); else fail(where, 'the cabin menu offers its door, which only the 3D game shows');
       await key('escape');
       await page.waitForTimeout(1200); // let the camera settle after the walk out of the cabin
       const meAt = await page.evaluate(() => { const b = window.holdout.scene.player.getBounds(); return { x: b.centerX, y: b.centerY }; });

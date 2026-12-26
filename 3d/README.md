@@ -96,4 +96,9 @@ tile or a little over its edge (`fireLay` in `camp.ts`), and that spot is kept o
 trodden round a shelter, as far out as its cover reaches, is drawn by the ground itself (`ringOf` in `camp.ts` says whose,
 `uRing` in `land.ts` draws it): worn earth, and a packed trail once snow lies.
 
+A cabin is a room you stand in (`room.ts`). Its door is a job of the rules (`door` in `../src/sim/camp.ts`, `doorShut` on the cabin) that only
+this game puts on the menu (`doors` in `ui3d.ts`), and you can tap the door itself. Shut, the room has the light of its window and its fire. Walking
+out swings it open for a moment and changes nothing in the rules. The drafts of a worn cabin (`drafts.ts`) are looks only: how far the chinking has
+gone, the wind and the snow say how the flames lean, where the cold air steams in and how deep the snow lies along the wall.
+
 A rules change in `../src/sim` reaches both games. A new structure, animal or work pose there needs a model here.

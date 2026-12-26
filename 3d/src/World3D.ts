@@ -506,14 +506,18 @@ export default class World3D implements World {
     }
     return best?.hit ?? null;
   }
+  /** Whether that's the door of the cabin you're in (#245), the one thing you can tap in there. */
+  private doorAt(cx: number, cy: number): boolean { return !!this.room?.doorAt(cx / window.innerWidth * 2 - 1, 1 - cy / window.innerHeight * 2, this.camera); }
   hoverAt(cx: number, cy: number): boolean {
-    if (this.inside || this.busy || this.g.s.exit || this.touches.size) return false;
+    if (this.busy || this.g.s.exit || this.touches.size) return false;
+    if (this.inside) return !this.ui.touring && this.doorAt(cx, cy);
     const t = this.thingAt(cx, cy);
     return !!t && t.kind !== 'spot';
   }
   tapAt(cx: number, cy: number) {
     const g = this.g;
-    if (this.inside || this.busy || g.s.exit || this.ui.paused() || (g.atLimit() && !this.ui.touring) || this.medicHold()) return;
+    if (this.busy || g.s.exit || this.ui.paused() || (g.atLimit() && !this.ui.touring) || this.medicHold()) return;
+    if (this.inside) { if (this.doorAt(cx, cy)) this.ui.doHere('door'); return; }
     const t = this.thingAt(cx, cy);
     this.cancelGoal();
     if (!t) return;
@@ -559,7 +563,7 @@ export default class World3D implements World {
     const st = this.enterable();
     if (!st || this.inside || this.g.s.exit) return;
     this.inside = st; this.push = { x: 0, y: 0 }; this.cancelGoal();
-    this.room = new Room(this.g, st, this.camp.mats, this.tex, this.walls ??= new RoomMats(this.tex)); this.room.setPx(this.pxH);
+    this.room = new Room(this.g, st, this.camp.mats, this.tex, this.walls ??= new RoomMats(this.tex), this.camp.dirOf(st)); this.room.setPx(this.pxH);
     this.room.scene.add(this.you.root);
     this.yaw = 0;
     this.ui.refresh();
@@ -567,7 +571,7 @@ export default class World3D implements World {
   leaveShelter() {
     if (!this.inside) return;
     const st = this.inside;
-    this.inside = null;
+    this.inside = null; if (st.doorShut) sound.work('knock', 100); // it falls to behind you
     this.scene.add(this.you.root); this.room?.dispose(); this.room = null;
     this.camera.fov = this.camera.aspect < 1 ? 68 : 56; this.camera.updateProjectionMatrix(); // as resize() has it; a room you stand in takes in more
     // Out you come, with the door behind you.
@@ -600,6 +604,7 @@ export default class World3D implements World {
       this.work = null; this.camp.smoking = null; this.camp.steaming = false; if (this.room) this.room.steaming = false; this.lying = false;
       const had = tree ? g.amountOf(tree) : 0;
       if (hunt) { g.stalk(a); if (g.s.quarry && !g.s.exit) { this.ui.save(); this.meet(finish); return; } } else a.run();
+      if (a.id === 'door' && !this.room) sound.work('knock', 100); // (from inside you hear it as it meets its frame)
       if (tree && had > 0 && g.amountOf(tree) <= 0) { this.plants.fell(tree, this.me.x, this.me.z); sound.fall({ x: tree.x + 0.5, y: tree.y + 0.5 }); }
       finish();
     });
@@ -971,7 +976,7 @@ export default class World3D implements World {
     C.setViewOffset(W, H, sway.x, (ins.bottom - ins.top) * (this.room ? 0.35 : 0.3) + sway.y, W, H);
     if (this.room) {
       if (this.room.outlookDue(s.minute, this.now)) this.lookOut(this.room, this.inside!);
-      this.room.update(dt); this.room.camera(C, W / H, dt); C.updateMatrixWorld(); this.you.root.visible = this.room.showsYou;
+      this.room.update(dt); if (this.room.knock()) sound.work('knock', 100); this.room.camera(C, W / H, dt); C.updateMatrixWorld(); this.you.root.visible = this.room.showsYou;
       U.eye.value.copy(C.position); U.zoom.value = 1; U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.damp.value = 0; U.mist.value = 0; // no snow, rain or mist indoors
       r.toneMappingExposure = 2; r.render(this.room.scene, C); U.cut.value = 1;
       this.halo(this.room.burning ? 0.5 + this.room.dark * 0.5 : 0, 0);
