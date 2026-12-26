@@ -25,6 +25,7 @@ import * as COUNTRY from './country';
 import * as HUNTING from './hunting';
 import * as QZ from './quinzhee';
 import * as CARVE from './carving';
+import * as DEEP from './deep-winter';
 
 /** A stream of random numbers in [0,1). */
 export type Roll = () => number;
@@ -369,9 +370,9 @@ export class Game {
     const fed = Math.max(this.s.dayFlags.kcalEaten, this.s.yesterdayKcal ?? 0) >= B.REFEED_KCAL;
     return 1 + step * (fed ? 0.5 : 1);
   }
-  /** Working in the dark with no fire to see by. */
+  /** Working in the dark with no fire to see by, nor a bright moon on the snow. */
   inDark(): boolean {
-    return darkness(this.day, this.hour) > 0.5 && !this.fireNear(3.2) && !COUNTRY.lampHere(this); // #72: the lamp lights your shelter
+    return darkness(this.day, this.hour) > 0.5 && !this.fireNear(3.2) && !COUNTRY.lampHere(this) && !DEEP.byMoonlight(this); // #72: the lamp lights your shelter
   }
   /** Fog chunk index for a tile. */
   chunkOf(x: number, y: number): number {
@@ -459,6 +460,7 @@ export class Game {
     const day = this.day;
     if (day !== s.lastDay) this.newDay(day);
     WILD.minute(this);
+    DEEP.minute(this, sleeping);
     if (s.iceHoles.length && iceState(this.season) === 'solid') this.skinCheck();
     const c = this.climate;
     const feels = this.feelsLike(sleeping).temp;
@@ -483,6 +485,7 @@ export class Game {
         if (s.minute % 60 === 0) this.sparks(st, cover);
       }
       if (this.has('shovel')) mult *= B.PIT_BURN; // the fire sits in a dug pit
+      if (c.mark === 'cold') mult *= B.COLD_FUEL; // a cold spell's dry, heavy air draws it hard
       st.fuel = Math.max(0, st.fuel - mult);
       if (st.fuel === 0) {
         st.coals = B.COAL_MIN;
@@ -559,7 +562,7 @@ export class Game {
     dm -= leanMorale + this.scurvy()[1]; // #39, #40
     if (v.illnessMin > 0) dm -= 0.006;
     if (v.cut > 1440) dm -= 0.006;
-    if (!sleeping && darkness(day, this.hour) > 0.8 && !fire) dm -= 0.004;
+    if (!sleeping && darkness(day, this.hour) > 0.8 && !fire && !DEEP.byMoonlight(this)) dm -= 0.004;
     if (c.weather === 'blizzard' && !shelter) dm -= 0.004;
     if ((s.snowBlindMin ?? 0) > 0) dm -= B.SNOW_BLIND_MORALE; // #81
     if (lamp && !sleeping && !fire) dm += B.LAMP_MORALE; // #72
@@ -576,7 +579,8 @@ export class Game {
     if (v.morale < B.LOW_MORALE_WARN && !v.warned.low) { v.warned.low = true; this.log('Everything feels heavy. Home has never felt so far away. If this doesn\'t lift, the medics will notice.', 'warn'); }
     if (v.morale > 35) v.warned.low = false;
     // Frostbite: out in deep cold, unsheltered and chilled.
-    if (!this.s.frostbite && v.core < 95 && this.air < 5 && !shelter && !fire && this.rng.chance(B.FROSTBITE_CHANCE)) {
+    const bitter = c.mark === 'cold'; // in a cold spell it comes sooner
+    if (!this.s.frostbite && v.core < (bitter ? B.COLD_FROSTBITE_CORE : 95) && this.air < 5 && !shelter && !fire && this.rng.chance(B.FROSTBITE_CHANCE * (bitter ? B.COLD_FROSTBITE : 1))) {
       this.s.frostbite = B.FROSTBITE_HEAL_MIN;
       this.log('Your toes have gone white and numb. Frostbite. Keep them warm by the fire and treat them with the first-aid kit.', 'bad');
       this.event('got frostbite');
@@ -809,6 +813,7 @@ export class Game {
       30: 'A month out here. Some days you forget why you came. Some days you remember.',
     };
     if (beats[day]) { this.log(beats[day], 'warn'); this.morale(B.MILESTONE_MORALE); s.journal.push({ day, text: beats[day] }); }
+    DEEP.newDay(this, day);
     // Cabin fever: days stuck inside by snow and blizzards.
     s.stormDays = c.weather === 'snow' || c.weather === 'blizzard' ? (s.stormDays ?? 0) + 1 : 0;
     if (s.stormDays >= 2) { this.morale(B.CABIN_FEVER_MORALE); this.log('Another day pinned down by the snow. Cabin fever is setting in.', 'warn'); }
@@ -1002,7 +1007,8 @@ export class Game {
   /** What you can see by right now (#52): the light, the weather and your burning fires. */
   sightCond() {
     const fires = this.s.structures.filter((st) => st.type === 'campfire' && st.built && st.fuel > 0);
-    return { dark: darkness(this.day, this.hour), weather: this.climate.weather, fires, blind: (this.s.snowBlindMin ?? 0) > 0 };
+    const dark = darkness(this.day, this.hour);
+    return { dark: DEEP.brightMoon(this) ? Math.min(dark, B.MOON_SIGHT) : dark, weather: this.climate.weather, fires, blind: (this.s.snowBlindMin ?? 0) > 0 };
   }
   isExplored(tx: number, ty: number): boolean {
     const n = Math.ceil(this.world.w / FOG_CHUNK);

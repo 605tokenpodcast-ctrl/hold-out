@@ -7,7 +7,7 @@ import { siteProfile, type Site } from '../src/sim/camp';
 import { GAME_MIN_PER_SEC } from '../src/sim/move';
 import type { Strategy } from './bot';
 import { HUNTER } from './marksman';
-import { overflowAt } from '../src/sim/winter';
+import { slushAt } from '../src/sim/winter';
 import { SWEAT_ACTIVITY, SWEAT_MARGIN, COAT_OPEN_WARMTH, WORK_HEAT, WORK_COMFORT_FLOOR } from '../src/sim/balance';
 import { snowCover } from '../src/sim/climate';
 import * as COUNTRY from '../src/sim/country';
@@ -87,7 +87,7 @@ function expertWalker(g: Game, iceOk: () => boolean) {
         if (seen[k] === stamp) continue;
         const nx = lx + fx - R, ny = ly + fy - R;
         if (!g.canWalk(nx, ny) || (!ice && isLake(g.tileAt(nx, ny)))) continue; // never onto ice you haven't tested
-        if (k !== goal && overflowAt(g.s.seed, g.tileAt(nx, ny), nx, ny, g.season)) continue;
+        if (k !== goal && slushAt(g, nx, ny)) continue;
         seen[k] = stamp; prev[k] = c;
         if (k === goal) {
           const out: [number, number][] = [];
@@ -577,7 +577,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       const due = wire ? g.s.minute - wire.lastCheck >= 720 : g.s.gear.snarewire > 0 && once('beaver');
       if (due) {
         const frozen = g.lakeFrozen();
-        const ok = (x: number, y: number) => g.canWalk(x, y) && (frozen ? isLake(g.tileAt(x, y)) && !overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season) : isLand(g.tileAt(x, y)));
+        const ok = (x: number, y: number) => g.canWalk(x, y) && (frozen ? isLake(g.tileAt(x, y)) && !slushAt(g, x, y) : isLand(g.tileAt(x, y)));
         const side = RING1.map(([dx, dy]) => [lodge.x + dx, lodge.y + dy]).find(([x, y]) => ok(x, y) && goTo(x + 0.5, y + 0.5));
         let did = false;
         if (side) {
@@ -671,7 +671,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
         let placed = false;
         for (const [dx, dy] of [...RING1, ...RING2]) {
           const x = hx + dx, y = hy + dy;
-          if (!isLake(g.tileAt(x, y)) || !g.canWalk(x, y) || tips.some((t) => t.x === x && t.y === y) || overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season)) continue;
+          if (!isLake(g.tileAt(x, y)) || !g.canWalk(x, y) || tips.some((t) => t.x === x && t.y === y) || slushAt(g, x, y)) continue;
           if (!goTo(x + 0.5, y + 0.5)) continue;
           const tb = () => g.buildOptions().find((b) => b.id === 'build-tipup' && !b.disabled);
           if (!tb()) (find('icehole') ?? find('rechip'))?.run();
@@ -693,7 +693,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       if (g.lakeFrozen() && iceSafe && iceBlade && once('hole')) {
         for (const [dx, dy] of RING1) {
           const x = hx + dx, y = hy + dy;
-          if (!isLake(g.tileAt(x, y)) || !g.canWalk(x, y) || overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season)) continue;
+          if (!isLake(g.tileAt(x, y)) || !g.canWalk(x, y) || slushAt(g, x, y)) continue;
           if (goTo(x + 0.5, y + 0.5)) { (find('icehole') ?? find('rechip'))?.run(); break; }
         }
         goHome();

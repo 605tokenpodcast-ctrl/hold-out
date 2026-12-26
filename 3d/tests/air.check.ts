@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { sunPos } from '../../src/game/sun-shadow';
-import { sunTimes } from '../../src/sim/climate';
+import { sunSunk, sunTimes } from '../../src/sim/climate';
 import { airAt, emptyHour, plainAir, sunHeight, unpackAir, type Air } from '../src/air';
 import { cloudsFor } from '../src/clouds';
 import { openAt } from '../src/sky';
@@ -27,8 +27,8 @@ describe('the light of the sky', () => {
     for (let d = 8; d > -14; d--) expect(openAt(d - 1)).toBeLessThanOrEqual(openAt(d));
   });
   it('follows the sun down past the horizon and up again, all through the run', () => {
-    for (const day of [1, 20, 60]) {
-      const { rise, set } = sunTimes(day), t = Math.min(1, (day - 1) / 34), h = (hour: number) => sunHeight(sunPos(day, hour), hour, rise, set, 30 - 18 * t, 1);
+    for (const day of [1, 20, 35, 60, 100]) {
+      const { rise, set } = sunTimes(day), t = sunSunk(day), h = (hour: number) => sunHeight(sunPos(day, hour), hour, rise, set, 30 - 18 * t, 1);
       for (let q = 0; q < 24; q += 0.05) if (Math.abs(q - (set + rise + 24) / 2 % 24) > 0.1) expect(Math.abs(h(q + 0.05).deg - h(q).deg)).toBeLessThan(0.6);
       expect(h(set - 0.05).deg).toBeGreaterThan(0); expect(h(set + 0.05).deg).toBeLessThan(0); expect(h(set + 1).az).toBeGreaterThan(0); expect(h(rise - 1).az).toBeLessThan(0); expect(h(0).deg).toBeLessThan(-14);
     }

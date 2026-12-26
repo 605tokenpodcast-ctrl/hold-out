@@ -37,9 +37,15 @@ export function baseHigh(day: number): number {
   return HIGHS[HIGHS.length - 1][1];
 }
 
+/** The shortest day of the run. The days draw in till then, and after it they grow, slowly at first (owner, Dec 25). */
+export const MIDWINTER = 35;
 export function daylightHours(day: number): number {
-  return lerp(11, 6, clamp((day - 1) / 34, 0, 1));
+  if (day <= MIDWINTER) return lerp(11, 6, clamp((day - 1) / (MIDWINTER - 1), 0, 1));
+  const x = day - MIDWINTER;
+  return Math.min(B.LIGHT_MOST, 6 + x * (B.LIGHT_BACK + x * B.LIGHT_FASTER));
 }
+/** How far the sun has sunk toward its winter low: 0 on the first day, 1 at midwinter, and up again as the days grow. The noon sun and the shadows of both games go by it. */
+export function sunSunk(day: number): number { return clamp((11 - daylightHours(day)) / 5, 0, 1); }
 
 export function sunTimes(day: number): { rise: number; set: number } {
   const d = daylightHours(day);

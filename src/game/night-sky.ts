@@ -1,45 +1,19 @@
 /**
- * #70 the night sky, the rules behind the look: the moon's phase (a 29.5-day cycle from a seed-based
- * start) and where it is in the sky, how much light it and the stars put on the ground, and the
- * colour of the night that makes. Kept free of Phaser so tests can check them. Looks only: never
- * touches the sim or its random numbers.
+ * #70 the night sky, the rules behind the look: how much light the moon and the stars put on the
+ * ground, and the colour of the night that makes. Kept free of Phaser so tests can check them. Looks
+ * only: never touches the sim or its random numbers. (The moon itself, its phase and its height, is in
+ * ../sim/moon.ts: on a bright night the rules go by it too.)
  */
 import { hash2 } from '../sim/rng';
+export { LUNAR, moonAge, moonHigh, moonLit, moonlight } from '../sim/moon';
 
-export const LUNAR = 29.53;
 type RGB = [number, number, number];
 /** An overcast, moonless night: black beyond the headlamp. */
 export const DARKEST: RGB = [22, 26, 44];
 /** A full moon on fresh snow: bright, blue, you can see the treeline. */
 export const MOONLIT: RGB = [104, 120, 166];
 
-const mod = (a: number, n: number) => ((a % n) + n) % n;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-
-/** The moon's age in days (0 new, ~14.8 full) at a day and hour, from where this seed's cycle starts. */
-export function moonAge(seed: number, day: number, hour: number): number {
-  const start = (hash2(seed ^ 0x3007, 29) / 4294967296) * LUNAR;
-  return mod(day - 1 + hour / 24 + start, LUNAR);
-}
-
-/** How much of the moon is lit, 0 (new) to 1 (full). */
-export const moonLit = (age: number) => (1 - Math.cos((2 * Math.PI * age) / LUNAR)) / 2;
-
-/**
- * How high the moon is, 0 (below the horizon) to 1 (overhead). It crosses the sky about twelve hours
- * after the sun at full, with the sun at new, so a full moon is up all night and a new one not at all.
- */
-export function moonHigh(age: number, hour: number): number {
-  const transit = mod(12 + (age / LUNAR) * 24, 24);
-  const off = mod(hour - transit + 12, 24) - 12;
-  return Math.max(0, Math.cos((off * Math.PI) / 12));
-}
-
-/** Moonlight on the ground (0..1) before the clouds: phase times height. */
-export function moonlight(seed: number, day: number, hour: number): number {
-  const age = moonAge(seed, day, hour);
-  return moonLit(age) * Math.min(1, moonHigh(age, hour) * 1.6);
-}
 
 /**
  * How light the night is (0..1): a little from the stars on a clear night, a lot from a high, full

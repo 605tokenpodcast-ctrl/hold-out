@@ -5,7 +5,8 @@ import { hash2 } from './rng';
 import * as RAIDERS from './raiders';
 import * as WILD from './wild';
 import * as WINTER from './winter';
-import { iceState, darkness, goldenWindow } from './climate';
+import * as DEEP from './deep-winter';
+import { iceState, darkness, dayClimate, goldenWindow } from './climate';
 import { Tile } from './world';
 import { FISH, FISH_KCAL_PER_LB, RESOURCES, num, laterWords, agoWords } from './data';
 import type { Structure, Action } from './state';
@@ -85,7 +86,7 @@ export function huntOdds(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow'
   const big = bow ? (tracks ? B.BIG_GAME_TRACKS : B.BIG_GAME_NO_TRACKS) * time * weather * quiet * late : 0;
   const winterBirds = sday >= 26 ? 0.05 : 0;
   const small = ((bow ? B.SMALL_GAME_BOW : B.SMALL_GAME_SLING) + winterBirds) * Math.sqrt(time * weather * quiet);
-  const lean = WILD.lean(g) * g.gameLuck; // #117 wild: a lean spell; twist: a lean year
+  const lean = WILD.lean(g) * g.gameLuck * DEEP.moving(g); // #117 wild: a lean spell; twist: a lean year. And the day a cold spell breaks
   return { big: big * lean, small: small * lean, tracks, light: dark ? 'too dark' : golden ? 'good light' : '', noisy };
 }
 
@@ -142,7 +143,7 @@ export function snareOdds(g: Game, st: Structure): number {
   const cover = t === Tile.Forest || t === Tile.Bog ? 1 : 0.75;
   const crowd = g.s.structures.filter((o) => o !== st && o.type === 'snare' && o.result !== 'lost' && Math.hypot(o.x - st.x, o.y - st.y) <= 3).length;
   const winter = g.season >= 26 ? 1.15 : 1; // hare tracks in the snow show you the runs
-  return Math.min(0.75, B.SNARE_RATE * cover * winter * (st.baited ? B.SNARE_BAIT : 1) / (1 + B.SNARE_CROWD * crowd)) * WILD.lean(g) * g.gameLuck;
+  return Math.min(0.75, B.SNARE_RATE * cover * winter * (st.baited ? B.SNARE_BAIT : 1) * DEEP.moving(g) / (1 + B.SNARE_CROWD * crowd)) * WILD.lean(g) * g.gameLuck;
 }
 
 export function snareActions(g: Game, st: Structure): Action[] {
@@ -337,7 +338,7 @@ export function lookForTracks(g: Game, x: number, y: number) {
 
   /** Are there fresh big-game tracks in this chunk today (same for everyone on the seed)? */
 export function tracksIn(g: Game, chunk: number, day = g.day): boolean {
-  const density = B.TRACK_DENSITY * (g.seasonOf(day) >= B.LATE_GAME_DAY ? B.LATE_GAME : 1);
+  const density = B.TRACK_DENSITY * (g.seasonOf(day) >= B.LATE_GAME_DAY ? B.LATE_GAME : 1) * (dayClimate(g.s.seed, day, g.sky).mark === 'breaks' ? B.MOVING_TRACKS : 1);
   return hash2(hash2(g.s.seed, 0x7a11c), chunk * 64 + Math.floor(day / 2)) / 4294967296 < density;
 }
 

@@ -12,7 +12,7 @@ import type { Action } from '../sim/state';
 import type { Game } from '../sim/game';
 import { SHELTER_TYPES } from '../sim/data';
 import { nearLodge, nearWolfKill } from '../sim/country';
-import { overflowAt } from '../sim/winter';
+import { slushAt } from '../sim/winter';
 
 export interface Pt { x: number; y: number }
 /** A yes or no for a tile, and a price for one. */
@@ -237,7 +237,7 @@ const SLUSH_TOLL = 8;
  */
 export function tapCost(g: Game): Toll {
   const solid = iceState(g.season) === 'solid';
-  return (x, y) => { const t = g.tileAt(x, y); return t === Tile.Bog ? 0.6 : solid && overflowAt(g.s.seed, t, x, y, g.season) ? SLUSH_TOLL : 0; };
+  return (x, y) => { const t = g.tileAt(x, y); return t === Tile.Bog ? 0.6 : solid && slushAt(g, x, y) ? SLUSH_TOLL : 0; };
 }
 
 /**

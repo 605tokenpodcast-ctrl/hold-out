@@ -424,3 +424,22 @@ export const WINTER_MARK_HIGH = { eve: 0, cold: -12, breaks: 8, warming: 14, tha
 export const THAW_HIGH = 37;                  // give or take a degree or two
 export const THAW_NIGHT = 8;                  // and the night between is only this much colder
 export const CRUST_DAYS = 3;                  // the snow holds off at least this long after a thaw, so its crust lasts
+/** The light comes back: hours of day gained since midwinter = days x (LIGHT_BACK + days x LIGHT_FASTER): about 7 hours of day by day 60, 9 by day 90. */
+export const LIGHT_BACK = 0.02788;
+export const LIGHT_FASTER = 0.000485;
+export const LIGHT_MOST = 12;                 // and never more daylight than this
+/** A bright moon (0..1: how much of it is lit, by how high it stands) under a clear sky, over snow this deep, is light enough to walk and work by. */
+export const MOON_BRIGHT = 0.65;              // three or four nights a month have a couple of waking hours of it
+export const MOON_SNOW = 0.5;
+export const MOON_SIGHT = 0.5;                // by it you see about as far as at sunset (0 day .. 1 full dark)
+export const MIDWINTER_MORALE = 2;            // the shortest day is behind you
+export const SUN_DOOR_DAY = 70;               // from about here the noon sun clears the trees and reaches your door
+export const SUN_DOOR_MORALE = 3;
+/** A cold spell: the fire eats more, frostbite comes sooner, the slush on the lake freezes solid, clear nights bring the northern lights oftener. */
+export const COLD_FUEL = 1.25;                // x how fast every fire burns
+export const COLD_FROSTBITE = 3;              // x FROSTBITE_CHANCE, and from
+export const COLD_FROSTBITE_CORE = 96;        // ... this body heat down (else 95)
+export const COLD_AURORA = 2;                 // x AURORA_CHANCE
+/** The day it breaks, everything that lay low is about: snares and hunts pay this much oftener, and there are more tracks. */
+export const MOVING_FOOD = 1.5;
+export const MOVING_TRACKS = 2;

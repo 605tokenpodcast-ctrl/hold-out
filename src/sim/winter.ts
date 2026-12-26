@@ -121,8 +121,16 @@ export function overflowAt(seed: number, tile: Tile, x: number, y: number, day: 
   return hash2(hash2(seed, 0x0f10), x * 4099 + y) % 1000 < B.OVERFLOW_PER_MIL;
 }
 
+/**
+ * Slush on this lake tile today: the winter's patches, frozen solid while a cold spell lasts. The rules, both games'
+ * pictures and the way a tapped walk goes round it all ask this.
+ */
+export function slushAt(g: Game, x: number, y: number): boolean {
+  return g.climate.mark !== 'cold' && overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season);
+}
+
 export function steppedOverflow(g: Game, x: number, y: number) {
-  if (!overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season)) return;
+  if (!slushAt(g, x, y)) return;
   const v = g.s.survivor;
   const shoes = g.count('snowshoes') > 0;
   v.wetness = Math.min(100, v.wetness + B.OVERFLOW_WET * (shoes ? 0.5 : 1));

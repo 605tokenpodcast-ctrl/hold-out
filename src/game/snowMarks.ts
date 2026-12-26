@@ -6,7 +6,7 @@
  */
 import Phaser from 'phaser';
 import type { Game } from '../sim/game';
-import { overflowAt } from '../sim/winter';
+import { slushAt } from '../sim/winter';
 import { snowCover, iceState } from '../sim/climate';
 import { TRAIL_PACKED, TRAIL_SNOW, OVERFLOW_SNOW } from '../sim/balance';
 import { hash2 } from '../sim/rng';
@@ -41,7 +41,7 @@ export class SnowMarks {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const k = g.idx(x, y);
       const cx = x * TS + TS / 2, cy = y * TS + TS / 2;
-      if (ice && overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season)) {
+      if (ice && slushAt(g, x, y)) {
         // Slush under the snow: an irregular, sunken, wet-looking grey patch with a faint yellow-green cast, never round.
         const h = hash2(k, 0x51);
         const blobs = 3 + (h % 2);

@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import type { Game } from '../../src/sim/game';
-import { darkness, dayOf, hourOf, iceState, snowCover, sunTimes, type Weather } from '../../src/sim/climate';
+import { darkness, dayOf, hourOf, iceState, snowCover, sunSunk, sunTimes, type Weather } from '../../src/sim/climate';
 import { sunPos } from '../../src/game/sun-shadow';
 import { moonAge, moonHigh, moonlight, nightLevel, LUNAR } from '../../src/game/night-sky';
 import { skySigns, weatherBlend } from '../../src/game/weather-look';
@@ -307,7 +307,7 @@ export class Sky {
 
     // #136: a low sun on a clear day means long shadows and warm light, noon whiter and cooler: that comes of the air it shines through.
     // The sun's height, day and night, and the light of a clear sky then; the eye takes some of the colour of the light for white.
-    const sun = sunPos(day, hour), winter = clamp((season - 10) / 25), turn = clamp((day - 1) / 34), at = sunHeight(sun, hour, r0, s0, 30 - 18 * turn, (78 - 30 * turn) * Math.PI / 180), deg = this.deg = at.deg; this.clear = 1 - w.grey;
+    const sun = sunPos(day, hour), winter = clamp((season - 10) / 25), turn = sunSunk(day), at = sunHeight(sun, hour, r0, s0, 30 - 18 * turn, (78 - 30 * turn) * Math.PI / 180), deg = this.deg = at.deg; this.clear = 1 - w.grey;
     const A = this.air0, H = airAt(A, deg, this.hour), open1 = openAt(deg), all = [0, 1, 2].map((i) => H.sun[i] * Math.max(0, Math.sin(deg * Math.PI / 180)) + H.sky[i]), wb = all.map((v) => mix(1, lum(all) / Math.max(v, 1e-9), 0.45)) as RGB;
     const gain = SUN * open1 * 0.0553 / Math.max(lum(H.sky), 1e-9), tint = (c: readonly number[], k: number): RGB => [c[0] * wb[0] * gain * k, c[1] * wb[1] * gain * k, c[2] * wb[2] * gain * k];
     // Under cloud: a plain pale grey, as bright as the hour allows; and the night's own colours.

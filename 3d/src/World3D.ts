@@ -16,7 +16,7 @@ import { GAME_MIN_PER_SEC, walkFrame } from '../../src/sim/move';
 import { iceState, snowCover } from '../../src/sim/climate';
 import { medicsGrounded } from '../../src/sim/medical';
 import { OVERFLOW_SNOW, TRAIL_PACKED } from '../../src/sim/balance';
-import { overflowAt, packed } from '../../src/sim/winter';
+import { packed, slushAt } from '../../src/sim/winter';
 import { view } from '../../src/game/textures';
 import { needsOf, stateOf, type Needs } from './needs';
 import { bodyLook, bodyMotion, limpRate, thirstDip } from '../../src/game/body';
@@ -282,7 +282,7 @@ export default class World3D implements World {
     const snow = snowCover(g.season), slush = iceState(g.season) === 'solid' && snow >= OVERFLOW_SNOW;
     this.land.setMarks((put) => {
       for (const [k, n] of Object.entries(g.s.trail ?? {})) if (n >= TRAIL_PACKED) { const t = g.tileXY(Number(k)); put(t.x, t.y, 0, 0.7 + 0.1 * (n - TRAIL_PACKED)); }
-      if (slush) for (let y = 0; y < g.world.h; y++) for (let x = 0; x < g.world.w; x++) if (overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season)) put(x, y, 1, 1);
+      if (slush) for (let y = 0; y < g.world.h; y++) for (let x = 0; x < g.world.w; x++) if (slushAt(g, x, y)) put(x, y, 1, 1);
       for (const st of g.s.structures) if (st.built && (st.type === 'campfire' || SHELTER_TYPES.includes(st.type))) for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) put(st.x + x, st.y + y, 2, x || y ? 0.45 : 1);
       // #141: the routes you walk again and again, worn to bare earth (and packed snow) by your own feet.
       this.tracks.eachWorn((x, y, v) => put(x, y, 2, v * 0.8));
