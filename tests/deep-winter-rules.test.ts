@@ -139,6 +139,12 @@ describe('moonlit nights', () => {
     const late = cabin(on(seed, bright, 17)); pass(late, 5 * 60); late.s.structures = []; late.onStructures?.(); pass(late, 60); expect(said(late, line)).toBe(1);
   });
 
+  it('is no light to shoot by: a hunt has night\'s odds, and says what light there is', () => {
+    const g = on(seed, bright, 22), dark = on(seed, thin, 22);
+    expect(huntOdds(g, 'bow').light).toBe('only the moon to aim by'); expect(huntOdds(dark, 'bow').light).toBe('too dark');
+    expect(huntOdds(g, 'bow').small).toBeCloseTo(huntOdds(dark, 'bow').small, 5);
+  });
+
   it('comes on a few nights a month', () => {
     let nights = 0, all = 0;
     for (let i = 0; i < 40; i++) {
@@ -168,6 +174,17 @@ describe('a cold spell', () => {
       pass(g, 11 * 60); expect(said(g, eve)).toBe(1); expect(said(g, dawn)).toBe(0);
       pass(g, 7 * 1440); expect(said(g, eve)).toBe(1); expect(said(g, dawn)).toBe(1); expect(said(g, over)).toBe(1);
       for (const e of g.s.log) if (eve.test(e.text) || dawn.test(e.text) || over.test(e.text)) expect(e.text).not.toMatch(/\d/);
+    }
+  });
+
+  it('and that day is never called bitterly or brutally cold in the same breath as the cold breaking', () => {
+    for (let i = 0; i < 12; i++) {
+      const w = winter('breaks' + i);
+      for (const day of [w.breaks, w.breaks2].filter(Boolean) as number[]) {
+        const g = on('breaks' + i, day - 1, 23.9); pass(g, 20);
+        const line = g.s.log.map((e) => e.text).find((t) => t.startsWith(`Day ${day}.`))!;
+        expect(line).toMatch(/milder than it has been/); expect(line).not.toMatch(/cold/);
+      }
     }
   });
 
@@ -278,6 +295,28 @@ describe('the thaw', () => {
   });
 });
 
+describe('snow work in the thaw', () => {
+  const seed = 'thaw-a', w = winter(seed);
+  it('waits till the thaw is over: heaped on a cold evening of it, the roof would only sag again by morning', () => {
+    const g = on(seed, w.thaw, 11), st = quinzhee(g), mend = () => g.structureActions(st).find((a) => a.id === 'upkeep'); pass(g, 14 * 60);
+    for (const [day, hour] of [[w.thaw + 1, 1], [w.thaw + 1, 19], [w.thaw + 1, 23]]) { g.s.minute = at(day, hour); expect(mend()!.disabled, `${day} ${hour}`).toMatch(/too wet/); }
+    g.s.minute = at(w.thaw + 1, 23.9); pass(g, 20); expect(mend()!.disabled).toBeUndefined();
+    g.perform('upkeep', mend()!.label); pass(g, 1440); expect(st.wear).toBe(0);
+  });
+
+  it('and so does a new snow shelter, or the rest of its heap', () => {
+    const g = on(seed, w.thaw - 1, 12), option = () => g.buildOptions().find((o) => /quinzhee/i.test(o.label))!;
+    expect(option().disabled ?? '').not.toMatch(/wet/);
+    const st = quinzhee(g); Object.assign(st, { built: false, progress: 10 });
+    const heap = () => g.structureActions(st).find((a) => a.id === 'work')!; expect(heap().disabled).toBeUndefined();
+    for (const hour of [12, 21]) { g.s.minute = at(w.thaw, hour); expect(heap().disabled).toMatch(/too wet/); }
+    // A heap that has settled can still be dug out: that's no job for dry snow.
+    Object.assign(st, { progress: B.QUINZHEE_HEAP, settleAt: g.s.minute - 1 }); expect(heap().disabled).toBeUndefined();
+    g.s.structures.length = 0; expect(option().disabled).toMatch(/too wet/);
+    g.s.minute = at(w.set, 12); expect(option().disabled ?? '').not.toMatch(/wet/);
+  });
+});
+
 describe('the crust', () => {
   const seed = 'crust-a', w = winter(seed), n = hashString(seed), { to } = crustDays(n);
 
@@ -296,6 +335,15 @@ describe('the crust', () => {
     expect(crust.speed).toBeGreaterThan(deep.speed * 1.5); expect(crust.effort).toBe(1.5); expect(deep.effort).toBe(B.TRAIL_BREAK_EFFORT);
     expect(deep.haul / crust.haul).toBeCloseTo(B.HAUL_DEEP, 1);
     expect(last).toEqual(crust); expect(buried).toEqual(deep);
+  });
+
+  it('a haul begun on it is told as one, even if the snow that buries it comes before you are back', () => {
+    const g = on(seed, to - 1, 23.5);
+    let x = g.tx, y = g.ty; while (g.inBounds(x, y) && g.tileAt(x, y) !== Tile.Forest) y--; g.s.x = x + 0.5; g.s.y = y + 0.5;
+    g.s.structures.push({ id: 76, type: 'cabin', x, y: Math.max(1, y - 60), progress: 999, built: true, fuel: 0, lastCheck: 0 });
+    const job = g.actionsHere().find((a) => ['boughs', 'moss', 'stones', 'fell'].includes(a.id) && !a.disabled)!; expect(job).toBeDefined();
+    g.perform(job.id, job.label); expect(g.day).toBe(to);
+    expect(said(g, /slides along on top of the crust/)).toBe(1); expect(said(g, /through the deep snow/)).toBe(0);
   });
 
   it('has no slush under it', () => {

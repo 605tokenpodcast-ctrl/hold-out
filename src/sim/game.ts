@@ -825,7 +825,7 @@ export class Game {
     s.stormDays = c.weather === 'snow' || c.weather === 'blizzard' ? (s.stormDays ?? 0) + 1 : 0;
     if (s.stormDays >= 2) { this.morale(B.CABIN_FEVER_MORALE); this.log('Another day pinned down by the snow. Cabin fever is setting in.', 'warn'); }
     const w = c.weather;
-    this.log(`Day ${day}. ${capitalize(weatherWord(w))} and ${coldWord(c.high)}.`);
+    this.log(`Day ${day}. ${capitalize(weatherWord(w))} and ${c.mark === 'breaks' ? 'milder than it has been' : coldWord(c.high)}.`);
     if (w === 'blizzard' || w === 'wind') this.storm(w === 'blizzard' ? 0.35 : 0.15);
     // #99: a check-in day: the medics come at a daylight minute (step() runs it), not at midnight.
     if (day >= (s.nextCheckinDay ?? s.lastCheckinDay + 4)) { s.pendingCheckinDay = 0; MEDICAL.bookCheckin(this); }
@@ -985,10 +985,10 @@ export class Game {
     const per = kind === 'heavy' ? B.HAUL_HEAVY_MIN : B.HAUL_BULKY_MIN, cap = kind === 'heavy' ? B.HAUL_HEAVY_CAP : B.HAUL_BULKY_CAP;
     return Math.round(Math.min(cap, extra * per * deep));
   }
-  /** #147: a long haul gets a line in the log (in words: never the minutes). */
-  hauled(extra: number) {
+  /** #147: a long haul gets a line in the log (in words: never the minutes). `crust`: whether you set out over one. */
+  hauled(extra: number, crust: boolean) {
     if (extra < B.HAUL_NOTE) return;
-    this.log(this.crust() ? 'A long way back to camp, but the load slides along on top of the crust.' : snowCover(this.season) > 0.6 ? 'A heavy haul back to camp through the deep snow.' : 'A long drag getting it back to camp.');
+    this.log(crust ? 'A long way back to camp, but the load slides along on top of the crust.' : snowCover(this.season) > 0.6 ? 'A heavy haul back to camp through the deep snow.' : 'A long drag getting it back to camp.');
   }
   /** Comforts lift morale less each time you lean on them. */
   comfort(key: string, base: number, fade = 0.88) {
@@ -1121,7 +1121,7 @@ export class Game {
     const FELL_WHY: Record<B.FellTool, string> = { saw: 'quiet', axe: 'faster', hatchet: 'quieter' };
     const seen = new Set<string>();
     // #147: heavy and bulky loads take longer the further they have to come back to camp.
-    const heavy = this.haulMinutes('heavy'), bulky = this.haulMinutes('bulky');
+    const heavy = this.haulMinutes('heavy'), bulky = this.haulMinutes('bulky'), crust = this.crust();
 
     for (const o of this.objectsNear()) {
       if (seen.has(o.type)) continue;
@@ -1137,7 +1137,7 @@ export class Game {
             this.gain('log', B.SNAG_LOGS); this.gain('stick', 2);
             this.s.stats.treesFelled++;
             this.log(`You drop the dead snag where you want it: +${B.SNAG_LOGS} dry logs, +2 sticks.`, 'good');
-            this.hauled(heavy);
+            this.hauled(heavy, crust);
             WILD.felled(this);
           }, tool ? undefined : 'Needs an axe or saw'), { tool: tool ?? undefined, target: { x: o.x, y: o.y } }));
           break;
@@ -1159,14 +1159,14 @@ export class Game {
               this.maybeCut(B.FELL_CUT[tool] * (this.s.gear.edge < 40 ? 2 : 1));
               this.s.noiseUntil = Math.max(this.s.noiseUntil ?? 0, this.s.minute + B.FELL_NOISE[tool]);
               this.log(`Felled a ${nm}${tool === 'saw' ? ' and sawed it into clean rounds' : ''}: +${logs} logs, +3 sticks${o.type === 'birch' ? ', +2 bark' : ', +6 boughs'}.`);
-              this.hauled(heavy);
+              this.hauled(heavy, crust);
               WILD.felled(this);
             }), { tool, target: { x: o.x, y: o.y } });
           };
           if (tools.length) for (const tool of tools) out.push(fell(tool));
           else out.push(this.act('fell', `Fell ${nm} tree`, fellBase('axe') + heavy, B.FELL_WORK.axe, () => {}, 'Needs an axe, saw or hatchet'));
           if (o.type === 'spruce') {
-            out.push(this.act('boughs', 'Cut spruce boughs', 20 + bulky, 2, () => { this.gain('bough', 4); this.log('+4 spruce boughs.'); this.hauled(bulky); }));
+            out.push(this.act('boughs', 'Cut spruce boughs', 20 + bulky, 2, () => { this.gain('bough', 4); this.log('+4 spruce boughs.'); this.hauled(bulky, crust); }));
             // #39: no pot needed. Chewing the tips is slow vitamin C, but it's something.
             out.push(this.act('chew', 'Chew fresh spruce tips (vitamin C)', 5, 1, () => {
               MEDICAL.usedRemedy(this, 'chew');
@@ -1196,7 +1196,7 @@ export class Game {
             const log = hatchet || this.rng.chance(0.35);
             if (log) this.gain('log', 1);
             this.log(`+${sticks} sticks${log ? ', +1 log' : ''}.`);
-            this.hauled(bulky);
+            this.hauled(bulky, crust);
           }), { tool: this.has('hatchet') ? 'hatchet' : undefined, target: { x: o.x, y: o.y } }));
           break;
         case 'bush':
@@ -1226,7 +1226,7 @@ export class Game {
           }, day > 21 ? 'The ground is frozen' : undefined));
           break;
         case 'rocks':
-          out.push(this.act('stones', 'Gather stones', 20 + bulky, 2.5, () => { this.deplete(o); this.gain('stone', 3); this.log('+3 stones.'); this.hauled(bulky); }));
+          out.push(this.act('stones', 'Gather stones', 20 + bulky, 2.5, () => { this.deplete(o); this.gain('stone', 3); this.log('+3 stones.'); this.hauled(bulky, crust); }));
           break;
       }
       // Tapping a thing in the world opens its own actions (looks only, never replayed).
@@ -1236,7 +1236,7 @@ export class Game {
     const t = this.tileAt(this.tx, this.ty);
     if (t === Tile.Forest || t === Tile.Bog) {
       const deep = snowCover(day) > 0.6;
-      out.push({ ...this.act('moss', 'Gather moss', (deep ? 40 : 20) + bulky, 2, () => { this.gain('moss', 4); this.log('+4 moss for chinking and bedding.'); this.hauled(bulky); }), ground: true });
+      out.push({ ...this.act('moss', 'Gather moss', (deep ? 40 : 20) + bulky, 2, () => { this.gain('moss', 4); this.log('+4 moss for chinking and bedding.'); this.hauled(bulky, crust); }), ground: true });
     }
     if (t === Tile.Forest || t === Tile.Meadow || t === Tile.Bog) {
       const blizzard = this.climate.weather === 'blizzard' ? 'Nothing moves in a blizzard' : undefined;
@@ -1265,7 +1265,7 @@ export class Game {
         c2.kcal -= k;
         this.gainGame(c2.kind, k);
         this.log(c2.kcal > 0 ? `Packed ${num(k)} calories of meat. About ${num(c2.kcal)} are still out here.` : `Packed the last ${num(k)} calories of the ${c2.kind}.`, 'good');
-        this.hauled(heavy);
+        this.hauled(heavy, crust);
         if (c2.kcal <= 0) this.s.carcass = null;
         this.onStructures?.();
       }));

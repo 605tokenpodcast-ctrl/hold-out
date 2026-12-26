@@ -17,9 +17,13 @@ export const isQuinzhee = (st: Structure | null | undefined): boolean => st?.typ
 /** Share of the time the snow work takes: a shovel moves it quicker. */
 export function pace(g: Game): number { return g.has('shovel') ? B.QUINZHEE_SHOVEL : 1; }
 
+/** Snow you can't heap: all through the thaw, the cold evenings of it too, for a roof heaped then has sagged again by morning. */
+const tooWet = (g: Game) => (g.thawing() || g.climate.mark === 'thaw' ? 'The snow is too wet to hold its shape' : null);
+
 /** Why you can't start one here, or null. */
 export function blocker(g: Game): string | null {
   if (snowCover(g.season) < B.QUINZHEE_SNOW) return 'Needs deep snow';
+  const wet = tooWet(g); if (wet) return wet;
   if (g.s.structures.some((s) => s.type === 'campfire' && s.x === g.tx && s.y === g.ty)) return 'Not on top of your fire';
   return null;
 }
@@ -46,7 +50,7 @@ export function workActions(g: Game, st: Structure): Action[] {
     st.progress += session;
     if (st.progress >= total) g.finishBuild(st);
     else { worked(g, st); g.onStructures?.(); }
-  }, !heaping && wait > 0 ? `The snow is still settling. Dig it out ${laterWords(wait)}` : undefined)];
+  }, heaping ? tooWet(g) ?? undefined : wait > 0 ? `The snow is still settling. Dig it out ${laterWords(wait)}` : undefined)];
 }
 
 /** Your body heat holds the inside near freezing; in mild weather it's no better than a debris hut. Less under a roof the thaw has let down. */
@@ -54,14 +58,14 @@ export function warmth(g: Game, st: Structure): number {
   return Math.round(Math.max(B.QUINZHEE_MIN_WARMTH, Math.round(B.QUINZHEE_INSIDE - g.air)) * (1 - (st.wear ?? 0) / 250));
 }
 
-/** A roof that has sagged: fresh snow heaped on and packed down. Not while it's thawing: it wouldn't hold. */
+/** A roof that has sagged: fresh snow heaped on and packed down, once the thaw is over. */
 export function mendAction(g: Game, st: Structure): Action[] {
   if ((st.wear ?? 0) < B.SAG_MEND_FROM) return [];
   return [g.act('upkeep', 'Heap fresh snow on the sagging roof', Math.round(B.SAG_MEND_MIN * pace(g)), 3, () => {
     if (!st.built) { g.log('The quinzhee came down before you were done.', 'warn'); return; }
     st.wear = 0;
     g.log('You heap fresh snow over the sag, pat it down and leave it to set. The roof is thick again, and dry inside.', 'good');
-  }, g.thawing() ? 'The snow is too wet to hold its shape' : undefined)];
+  }, tooWet(g) ?? undefined)];
 }
 
 /** The air hole: a stick poked up through the roof. */

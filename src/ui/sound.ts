@@ -2,7 +2,7 @@ import type { Game } from '../sim/game';
 import { darkness, iceState, dayClimate, goldenWindow, snowCover } from '../sim/climate';
 import { weatherBlend, skySigns } from '../game/weather-look';
 import { chopVoice, type WorkSound } from '../game/work-look';
-import { weatherMix, blendMix, windAhead, bodyMix, LIMP_SOFT, fireMix, fireFall, iceBooms, FIRE_HEAR, STEP, readPrefs, WALLS_HZ, gustDepth, roofGroanEvery, dripInsideEvery, prowlRate, conditionMix, meltHiss, unease, uneaseGap, uneaseLevel, uneasePick, type FireMix, type Surface, type Where, type SoundPrefs, type CondMix } from './sound-mix';
+import { weatherMix, blendMix, windAhead, bodyMix, LIMP_SOFT, fireMix, fireFall, iceBooms, wolvesIn, FIRE_HEAR, STEP, readPrefs, WALLS_HZ, gustDepth, roofGroanEvery, dripInsideEvery, prowlRate, conditionMix, meltHiss, unease, uneaseGap, uneaseLevel, uneasePick, type FireMix, type Surface, type Where, type SoundPrefs, type CondMix } from './sound-mix';
 import { NO_CUES, type Cues } from '../game/condition';
 import { Tile } from '../sim/world';
 import type { Structure } from '../sim/state';
@@ -1034,7 +1034,7 @@ export class Sound {
   onLog(text: string, g: Game) {
     if (!this.ctx || !this.enabled) return;
     if (/^The ice creaks/.test(text)) this.creak(1);
-    else if (/wolves|wolf/i.test(text)) this.wolves(1, this.wolfSide(g));
+    else if (wolvesIn(text)) this.wolves(1, this.wolfSide(g));
     else if (/loon/i.test(text)) this.loon(this.lakeToward(g, 24, 6));
     else if (/^(Caught a|In the net)/.test(text)) { const w = g.netSpot() ?? g.waterNear(); this.splash(iceState(g.season) === 'solid', w ? { x: w.x + 0.5, y: w.y + 0.5 } : null); }
   }

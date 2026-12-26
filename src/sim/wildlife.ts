@@ -88,7 +88,7 @@ export function huntOdds(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow'
   const small = ((bow ? B.SMALL_GAME_BOW : B.SMALL_GAME_SLING) + winterBirds) * Math.sqrt(time * weather * quiet);
   const crust = g.crust();
   const lean = WILD.lean(g) * g.gameLuck * DEEP.moving(g) * (crust ? B.CRUST_LOUD : 1); // #117 wild: a lean spell; twist: a lean year. And the day a cold spell breaks
-  return { big: big * lean, small: small * lean, tracks, light: dark ? 'too dark' : golden ? 'good light' : '', noisy, crust };
+  return { big: big * lean, small: small * lean, tracks, light: dark ? (DEEP.byMoonlight(g) ? 'only the moon to aim by' : 'too dark') : golden ? 'good light' : '', noisy, crust };
 }
 
 /** `shown`: the odds the action's label showed when you set out (#45). Without it, the odds right now. */

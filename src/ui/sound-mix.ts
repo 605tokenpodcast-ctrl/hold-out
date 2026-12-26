@@ -193,6 +193,9 @@ export function iceBooms(ice: 'open' | 'thin' | 'solid', airF: number, dark: num
   return ice === 'solid' && airF < 0 && dark > 0.6 && (weather === 'clear' || weather === 'overcast');
 }
 
+/** Is this line of the log about wolves you'd hear? Not the morning the crust sets, which only says where they can walk. */
+export const wolvesIn = (line: string): boolean => /wolves|wolf/i.test(line) && !/crust/.test(line);
+
 // ---------- #83 levels ----------
 
 /** Player sound settings: on/off and three volumes (0..1). Not game information. */

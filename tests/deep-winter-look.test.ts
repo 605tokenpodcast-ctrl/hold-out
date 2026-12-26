@@ -12,7 +12,7 @@ import { moodOf } from '../src/game/mood';
 import { FillClock, packTrail, printAlpha, unpackTrail } from '../src/game/trail';
 import { structKey } from '../src/game/struct-look';
 import { ambienceMix } from '../src/ui/ambience';
-import { STEP, surfaceAt } from '../src/ui/sound-mix';
+import { STEP, surfaceAt, wolvesIn } from '../src/ui/sound-mix';
 import { Tile } from '../src/sim/world';
 
 /** Deep winter, step 1 (owner, Dec 25): how you can tell. Words and sky only, the same in both games, and nothing here touches the rules. */
@@ -138,5 +138,13 @@ describe('how deep winter sounds', () => {
     for (const air of [-20, 5, 28]) { expect(surfaceAt(Tile.Forest, 1, 'solid', air, true)).toBe('crust'); expect(surfaceAt(Tile.Deep, 1, 'solid', air, true)).toBe('crust'); }
     expect(surfaceAt(Tile.Forest, 1, 'solid', -20)).toBe('squeak');
     expect(STEP.crust.gain).toBeGreaterThan(STEP.snow.gain); // it's loud: the hunt says so too
+  });
+});
+
+describe('the wolves you hear', () => {
+  it('answer lines about wolves, and not the morning the snow bears them', () => {
+    for (const t of ['Wolves are working over the carcass.', 'A wolf howls across the lake, and is answered.']) expect(wolvesIn(t)).toBe(true);
+    expect(wolvesIn('The cold came back in the night, and the wet snow has frozen into a crust that carries your weight. You can walk anywhere. So can the wolves.')).toBe(false);
+    expect(wolvesIn('Caught a 1.5 lb trout!')).toBe(false);
   });
 });
