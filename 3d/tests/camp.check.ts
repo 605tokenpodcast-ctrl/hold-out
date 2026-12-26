@@ -5,7 +5,7 @@ import { Game, newGame } from '../../src/sim/game';
 import type { Structure } from '../../src/sim/state';
 import { SHELTER_TYPES } from '../../src/sim/data';
 import { CACHE_BUNDLES } from '../../src/game/camp-stores';
-import { Camp } from '../src/camp';
+import { Camp, fireLay, inHearth, ringOf } from '../src/camp';
 import { gearReady, loadGear, toolsReady } from '../src/gear';
 import { S, isHomely, rand } from '../src/kit';
 import type { Land } from '../src/land';
@@ -52,6 +52,54 @@ describe('the camp', () => {
     camp.dispose();
   });
 
+  it('lays a new fire a step in front of you, not under your boots', () => {
+    const open = () => true, shut = () => false, r = rand(11), ahead = (yaw: number) => [-Math.sin(yaw), -Math.cos(yaw)];
+    for (let i = 0; i < 400; i++) {
+      const p = { x: r() * 2 - 1, z: r() * 2 - 1 }, yaw = r() * 7, [fx, fz] = ahead(yaw);
+      // With clear ground all round it's straight ahead, unless that's well off its own tile.
+      const [x, z] = fireLay(p, yaw, open), gap = Math.hypot(x - p.x, z - p.z); expect(Math.max(Math.abs(x), Math.abs(z))).toBeLessThanOrEqual(0.9); expect(gap, 'clear of your boots').toBeGreaterThan(0.8);
+      if (Math.max(Math.abs(p.x + fx * 0.95), Math.abs(p.z + fz * 0.95)) <= 0.9) { expect(x).toBeCloseTo(p.x + fx * 0.95, 1); expect(z).toBeCloseTo(p.z + fz * 0.95, 1); }
+      // Hemmed in, it stays on its own tile, and as far from you as that allows or nearly.
+      const [u, v] = fireLay(p, yaw, shut); expect(Math.max(Math.abs(u), Math.abs(v))).toBeLessThanOrEqual(0.55); expect(Math.hypot(u - p.x, v - p.z), `hemmed in at ${p.x},${p.z} facing ${yaw}`).toBeGreaterThan(0.7);
+      // Round what's standing there already, if it can be.
+      const [a, b] = fireLay(p, yaw, open, (q, w) => Math.hypot(q - x, w - z) < 0.3); expect(Math.hypot(a - x, b - z)).toBeGreaterThanOrEqual(0.3);
+    }
+    expect(fireLay({ x: 2.4, z: 0.3 }, 1, open), 'laid from a tile away, as before a lean-to').toEqual([0, 0]);
+  });
+
+  it("a fire under an A-frame's or a cabin's roof is its hearth's, wherever under it the rules have it; a lean-to's burns out in front and smokes there", () => {
+    const g = new Game(newGame('camp', 0, [])), x = Math.floor(g.s.x), y = Math.floor(g.s.y), puffs = { add() {} } as unknown as Puffs;
+    const at = (id: number, type: Structure['type'], X: number, Y: number, fuel = 0) => ({ id, type, x: X, y: Y, progress: 9999, built: true, fuel, lastCheck: 0 }) as Structure;
+    for (const type of ['cabin', 'aframe', 'leanto', 'debris'] as const) for (const [dx, dy] of [[0, 0], [1, 0], [0, -1], [1, 1]]) {
+      g.s.structures = [at(1, type, x + 20, y), at(2, 'campfire', x + 20 + dx, y + dy, 200)]; const camp = over(g), [home, fire] = g.s.structures, hearth = type === 'cabin' || type === 'aframe';
+      camp.refresh(); camp.animate(1 / 60, 1, puffs, puffs);
+      expect(g.fireInside(home), 'the rules have it under the roof').toBe(fire); expect(inHearth(g, fire), `${type} ${dx},${dy}`).toBe(hearth);
+      expect(camp.fires.length, 'drawn out of doors').toBe(hearth ? 0 : 1); expect(camp.targets.some((t) => t.id === 2)).toBe(!hearth);
+      expect(camp.fireAt(2), 'somewhere to turn to as you feed it, out of doors').toEqual(hearth ? null : { x: camp.fires[0].at.x / S, y: camp.fires[0].at.z / S });
+      // One column of smoke: from the chimney or the smoke hole, or from the flames.
+      expect(camp.plumes.map((p) => p.id)).toEqual(hearth ? [-1] : [2]); if (!hearth) expect(camp.plumes[0].at.distanceTo(camp.fires[0].at)).toBeLessThan(1);
+      expect(camp.glows().length).toBe(1);
+      // Before the walls are up it burns where it was lit.
+      home.built = false; camp.refresh(); expect(camp.fires.length).toBe(1); camp.dispose();
+    }
+  });
+
+  it("the trodden ring is round the shelter whose cover you're in, or else the nearest near you, and fades as you walk off", () => {
+    const g = new Game(newGame('camp', 0, [])), x = Math.floor(g.s.x), y = Math.floor(g.s.y), stand = (X: number, Y: number) => { g.s.x = X; g.s.y = Y; return ringOf(g); };
+    const at = (id: number, type: Structure['type'], X: number, Y: number, built = true) => ({ id, type, x: X, y: Y, progress: 9999, built, fuel: 0, lastCheck: 0 }) as Structure;
+    expect(ringOf(g), 'no shelter, no ring').toBeNull();
+    g.s.structures = [at(1, 'leanto', x + 20, y), at(2, 'cabin', x + 26, y), at(3, 'aframe', x + 22, y, false), at(4, 'campfire', x + 21, y + 4)];
+    // As far out as its cover reaches by the rules, and all of it while you're in that cover.
+    const mine = stand(x + 20.5 + 2.2, y + 0.5)!; expect(g.shelterHere()?.id).toBe(1); expect(mine).toEqual({ x: (x + 20.5) * S, z: (y + 0.5) * S, r: 2.3 * S, show: 1 });
+    expect(stand(x + 20.5 + 2.4, y + 0.5), 'a stride outside it').toEqual(mine); expect(g.shelterHere()).toBeNull();
+    // The one whose cover you're in; between two, the nearer one's (built ones only: the A-frame's frame between them counts for nothing).
+    expect(stand(x + 24.5, y + 0.5)!.x).toBe((x + 26.5) * S); expect(stand(x + 23.2, y + 0.5)!.x).toBe((x + 20.5) * S); expect(stand(x + 23.6, y + 0.5)!.x).toBe((x + 26.5) * S);
+    // Out of sight a few tiles off: all of it at five, none by seven.
+    expect(stand(x + 15.6, y + 0.5)!.show).toBe(1); const far = stand(x + 14.5, y + 0.5)!.show; expect(far).toBeGreaterThan(0.2); expect(far).toBeLessThan(0.8); expect(stand(x + 13.4, y + 0.5)).toBeNull();
+    // And gone when the run is over.
+    g.s.x = x + 20.5; g.s.exit = { kind: 'evac' } as never; expect(ringOf(g)).toBeNull();
+  });
+
   it('#204: changes to the tools and lashings built in Blender when they come after the run has begun', async () => {
     expect(toolsReady()).toBe(false);
     const { camp } = camped('leanto'), you = new Person('you'), stand = { stride: null, speed: 0 }, chop = (ms: number) => ({ ...stand, work: { pose: 'chop' as const, frameMs: 100, ms, tool: 'axe' } });
@@ -84,6 +132,28 @@ describe('the camp', () => {
     }
     expect(turned).toBeGreaterThan(4);
     vi.unstubAllGlobals();
+  });
+
+  it("a fire you build is where you laid it when you come back to the run, and one that was there before is where it always was", () => {
+    const kept = new Map<string, string>(); vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } });
+    const g = new Game(newGame('camp', 0, [])), x = Math.floor(g.s.x), y = Math.floor(g.s.y), fire = (id: number, X: number, Y: number) => ({ id, type: 'campfire', x: X, y: Y, progress: 9999, built: true, fuel: 80, lastCheck: 0 }) as Structure;
+    g.s.structures = [fire(1, x + 5, y)]; const camp = over(g, 'camp|0'), me = () => new THREE.Vector3(g.s.x * S, 0, g.s.y * S); camp.facing = () => 2.2; camp.refresh();
+    expect(camp.fires[0].at.toArray(), 'the old one').toEqual([(x + 5.5) * S, 0, (y + 0.5) * S]);
+    // The world asks where it will go, to turn you to it; then the rules put it on your tile.
+    const to = camp.layFire(2.2)!; g.s.structures.push(fire(2, x, y)); camp.refresh();
+    const at = camp.fires[1].at.clone(); expect(at.x).toBeCloseTo(to.x * S, 5); expect(at.z).toBeCloseTo(to.y * S, 5); expect(at.distanceTo(me()), 'not under your boots').toBeGreaterThan(0.7);
+    expect(Math.max(Math.abs(at.x - (x + 0.5) * S), Math.abs(at.z - (y + 0.5) * S)), 'on its own tile, or just over the edge').toBeLessThanOrEqual(0.9);
+    expect(camp.solids.some((c) => c.x === at.x && c.z === at.z)).toBe(true); expect(camp.targets.some((t) => t.id === 2 && t.x === at.x && t.z === at.z && Math.floor(t.at.x) === x)).toBe(true);
+    // Feeding it, you turn to where it burns, not to the middle of its tile.
+    expect(camp.fireAt(2)).toEqual({ x: at.x / S, y: at.z / S }); expect(camp.fireAt(1)).toEqual({ x: x + 5.5, y: y + 0.5 }); expect(camp.fireAt(9)).toBeNull(); expect(camp.fireAt(undefined)).toBeNull();
+    // One whose tinder didn't catch is turned to as well, as you try it again.
+    g.s.structures.push({ ...fire(4, x + 9, y), built: false, fuel: 0 }); expect(camp.fireAt(4), 'not seen yet').toBeNull(); camp.refresh(); expect(camp.fires.some((f) => f.st.id === 4)).toBe(false); expect(camp.fireAt(4)).toEqual({ x: x + 9.5, y: y + 0.5 }); g.s.structures.pop(); camp.refresh();
+    // One that's simply there (laid while the world wasn't looking) is clear of you too; and it stays put when you walk off.
+    g.s.structures.push(fire(3, x, y + 1)); g.s.y += 1; camp.refresh(); const third = camp.fires[2].at.clone(); expect(third.distanceTo(me())).toBeGreaterThan(0.7);
+    g.s.x += 3; camp.refresh(true); expect(camp.fires[2].at).toEqual(third); expect(camp.fires[1].at).toEqual(at);
+    const back = over(g, 'camp|0'); back.refresh(); expect(back.fires.map((f) => f.at.toArray())).toEqual(camp.fires.map((f) => f.at.toArray()));
+    const elsewhere = over(g, 'camp|1'); elsewhere.refresh(); expect(elsewhere.fires[1].at.toArray(), 'on a device that never saw it laid').toEqual([(x + 0.5) * S, 0, (y + 0.5) * S]);
+    for (const c of [camp, back, elsewhere]) c.dispose(); vi.unstubAllGlobals();
   });
 
   it('hangs up the hide of the last big kill, however long the log has got', () => {
@@ -192,7 +262,7 @@ describe('the camp', () => {
           at(11, 'debris', x + 6, y + 14, { built: built(), progress: r() * 400, wear: pick(0, 80), tarped: r() < 0.5 }), at(12, 'leanto', x + 12, y + 14, { built: built(), progress: r() * 100 }), at(13, 'quinzhee', x + 18, y + 14, { built: built(), progress: r() * 300, vented: r() < 0.5 }),
         ].filter(some);
         s.inv = { log: pick(0, 4, 30), stick: pick(0, 5, 40), bone: pick(0, 2, 20), fish_dried: pick(0, 900, 9000), meat_dried: pick(0, 900, 9000), pemmican: pick(0, 4000) }; s.iceHoles = [1, 2].map((d) => g.idx(x + 8, y + 6 + d)).filter(some); s.log.push({ minute: 0, text: pick('You took down a moose!', 'You took down a deer!', 'Nothing.'), tone: 'good' } as never);
-        camp.refresh(r() < 0.5); const fresh = stood(g); (fresh as unknown as { dirs: unknown }).dirs = (camp as unknown as { dirs: unknown }).dirs; fresh.refresh(true);
+        camp.refresh(r() < 0.5); const fresh = stood(g); for (const kept of ['dirs', 'lays'] as const) (fresh as unknown as Record<string, unknown>)[kept] = (camp as unknown as Record<string, unknown>)[kept]; fresh.refresh(true);
         const now = shapes(camp); expect(now, `state ${i}`).toEqual(shapes(fresh)); expect(camp.fires.length).toBe(fresh.fires.length); expect(camp.solids).toEqual(fresh.solids); fresh.dispose(); N.add(now.join());
       }
       expect(N.size).toBeGreaterThan(35); camp.dispose(); expect(camp.group.children).toHaveLength(0);

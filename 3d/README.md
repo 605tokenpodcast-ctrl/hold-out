@@ -95,4 +95,11 @@ Some things are worked out from the run's own record, for looks only: `mess.ts` 
 wording, so a reworded raid line needs its pattern there; a test checks them), and `pot.ts` blackens the pot by how often
 it has been over a fire and says when things steam.
 
+The rules know a campfire's tile and no more. It's drawn where you laid it: a step in front of where you stood, on its own
+tile or a little over its edge (`fireLay` in `camp.ts`), and that spot is kept on the device with the run
+(`3d.fires.<run>`); a fire with none kept burns in the middle of its tile, and you turn to where it burns as you feed it
+(`fireAt`). Under an A-frame's or a cabin's roof a fire is the hearth's, wherever the rules have it (`inHearth`). The ring
+trodden round a shelter, as far out as its cover reaches, is drawn by the ground itself (`ringOf` in `camp.ts` says whose,
+`uRing` in `land.ts` draws it): worn earth, and a packed trail once snow lies.
+
 A rules change in `../src/sim` reaches both games. A new structure, animal or work pose there needs a model here.
