@@ -9,11 +9,11 @@ import { S, U } from './kit';
 
 /** A point on the middle of a groove (metres), how deep it is there (metres), how much of it the weather has left (0..1), when it was made (seconds of play; it sinks in over half a second), and how far along it is (metres: what's broken about it goes by that, so it has to stay the same as more is added; else it's counted from its start). */
 export interface Bed { x: number; z: number; deep: number; left?: number; born?: number; far?: number }
-/** What kind of groove: half its width, the snow thrown up along it (metres), and how broken it is, 0 (smooth as a board) to 1 (ploughed by a pair of legs). */
-export interface Cut { half: number; rim: number; rough: number }
+/** What kind of groove: half its width, the snow thrown up along it (metres), and how broken it is, 0 (smooth as a board) to 1 (ploughed by a pair of legs), and how much darker its floor is than fresh snow, packed hard and dirtied by many feet. */
+export interface Cut { half: number; rim: number; rough: number; worn: number }
 export interface Groove extends Cut { at: Bed[] }
 export const CUTS = {
-  plough: { half: 0.27, rim: 0.075, rough: 1 }, trough: { half: 0.33, rim: 0.05, rough: 0.6 }, sled: { half: 0.2, rim: 0.016, rough: 0 }, hare: { half: 0.09, rim: 0.02, rough: 0.35 },
+  plough: { half: 0.27, rim: 0.075, rough: 1, worn: 0 }, trough: { half: 0.33, rim: 0.05, rough: 0.6, worn: 0 }, sled: { half: 0.2, rim: 0.016, rough: 0, worn: 0 }, hare: { half: 0.09, rim: 0.022, rough: 0.5, worn: 0.2 },
 } satisfies Record<string, Cut>;
 /** Metres between two rows of a strip's corners at the most, corners to a row, and how far it reaches past the groove's edge. */
 const ROW = 0.34, ACROSS = 5, PAST = 0.24;
@@ -22,18 +22,18 @@ const SINKS = 0.5;
 
 const VERT = `${LIGHT_IN.pars}
   attribute vec4 place, cut; attribute vec2 along; attribute vec2 state; uniform float now;
-  varying vec2 p; varying vec4 g; varying vec3 eye; varying float left;
+  varying vec2 p; varying vec4 g; varying vec3 eye; varying float left, worn;
   void main() {
     // Its own right, back and up, as the camera has them.
     vec3 up = normal, f = vec3( along.x, 0.0, along.y ); f = normalize( f - up * dot( f, up ) );
     vec3 n = normalize( mat3( viewMatrix ) * up ), d = -normalize( mat3( viewMatrix ) * f ), r = cross( n, d );
     vec4 world = vec4( position, 1.0 ), at = viewMatrix * world; vec3 mid = at.xyz;
     ${LIGHT_IN.main('0.8')}
-    p = place.xy; g = vec4( place.z * smoothstep( 0.0, ${SINKS.toFixed(2)}, now - state.y ), cut.xyz ); left = state.x * smoothstep( 44.0, 26.0, -at.z );
+    p = place.xy; g = vec4( place.z * smoothstep( 0.0, ${SINKS.toFixed(2)}, now - state.y ), cut.xyz ); worn = place.w; left = state.x * smoothstep( 44.0, 26.0, -at.z );
     eye = vec3( dot( -at.xyz, r ), dot( -at.xyz, d ), dot( -at.xyz, n ) ); gl_Position = projectionMatrix * at;
   }`;
 const FRAG = `
-  uniform float fine; varying vec2 p; varying vec4 g; varying vec3 eye, beam, shade, q; varying float left;
+  uniform float fine; varying vec2 p; varying vec4 g; varying vec3 eye, beam, shade, q; varying float left, worn;
   float h21( vec2 v ) { v = fract( v * vec2( 123.34, 456.21 ) ); v += dot( v, v + 45.32 ); return fract( v.x * v.y ); }
   float vn( vec2 v ) { vec2 i = floor( v ), f = fract( v ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( h21( i ), h21( i + vec2( 1.0, 0.0 ) ), f.x ), mix( h21( i + vec2( 0.0, 1.0 ) ), h21( i + vec2( 1.0, 1.0 ) ), f.x ), f.y ); }
   // How far out each side of it is, and how steep that is, here along it; and its bare shape across, 0 at the top and 1 on its floor.
@@ -50,7 +50,7 @@ const FRAG = `
   }
   void main() {
     if ( left < 0.01 || g.x < 0.002 ) discard;
-    float wob = g.y * g.w * 0.55; edge = vec2( g.y ) + wob * ( vec2( vn( vec2( p.x * 1.7, 2.0 ) ), vn( vec2( p.x * 1.6, 31.0 ) ) ) - 0.5 ) * 2.0 * 0.6; bank = mix( 0.035, 0.4 * g.y, min( 1.0, g.w * 2.0 ) );
+    float wob = max( g.y * 0.33, 0.07 ) * g.w; edge = vec2( g.y ) + wob * ( vec2( vn( vec2( p.x * 1.7, 2.0 ) ), vn( vec2( p.x * 1.6, 31.0 ) ) ) + 0.5 * vec2( vn( vec2( p.x * 5.3, 7.0 ) ), vn( vec2( p.x * 5.9, 19.0 ) ) ) - 0.75 ) * 2.0; bank = mix( 0.035, max( 0.4 * g.y, 0.07 ), min( 1.0, g.w * 2.0 ) );
     vec2 v = p;
     if ( fine > 0.5 && dot( eye, eye ) < 700.0 ) {
       // Down along the line of sight to where it meets the snow, so the near side hides the floor and the far side stands up.
@@ -66,7 +66,7 @@ const FRAG = `
     vec2 far = vec2( edge.x + v.y, edge.y - v.y ); vec2 rise = down / max( far, 0.03 ); float sky = 0.5 + 0.25 * dot( vec2( 1.0 ), 1.0 / ( 1.0 + rise * rise ) );
     float out_ = beam.x > 0.0 ? far.y : far.x, over = max( out_, 0.0 ) / max( abs( beam.x ), 1e-3 ) - down, sun = clamp( dot( vec3( lean, 1.0 ), beam ) * inversesqrt( 1.0 + dot( lean, lean ) ), 0.0, 2.6 ) * smoothstep( -0.05, 0.06, over + 0.02 );
     ${LIGHT_IN.shown('-down * 1.9', '0.0')}
-    gl_FragColor = vec4( mix( vec3( 1.0 ), lit, left ) * 0.5, 1.0 );
+    gl_FragColor = vec4( mix( vec3( 1.0 ), lit * ( 1.0 - worn * bowl( v.y ) * vec3( 0.93, 1.0, 1.09 ) ), left ) * 0.5, 1.0 );
   }`;
 
 export class Grooves {
@@ -106,7 +106,7 @@ export class Grooves {
         for (let j = 0; j < ACROSS; j++) {
           const side = (j / (ACROSS - 1) * 2 - 1) * wide, X = p.x - dz * side, Z = p.z + dx * side, k = n * ACROSS + j;
           D.position.setXYZ(k, X, this.floor(X / S, Z / S) + 0.012, Z); D.normal.setXYZ(k, nx / nl, 1 / nl, nz / nl);
-          D.place.setXYZW(k, far, side, p.deep, 0); D.cut.setXYZW(k, G.half * narrow, G.rim * narrow, G.rough, 0); D.along.setXY(k, dx, dz); D.state.setXY(k, p.left ?? 1, p.born ?? -9);
+          D.place.setXYZW(k, far, side, p.deep, G.worn); D.cut.setXYZW(k, G.half * narrow, G.rim * narrow, G.rough, 0); D.along.setXY(k, dx, dz); D.state.setXY(k, p.left ?? 1, p.born ?? -9);
           if (i && j) for (const v of [k - ACROSS - 1, k - ACROSS, k - 1, k - 1, k - ACROSS, k]) I.setX(tris++, v);
         }
         n++;

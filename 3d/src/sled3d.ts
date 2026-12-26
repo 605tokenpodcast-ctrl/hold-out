@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { sledPlace } from '../../src/game/far-look';
 import type { Game } from '../../src/sim/game';
+import type { LogEntry } from '../../src/sim/state';
 import type { CampMats, Solid } from './camp';
 import type { Patch } from './contact';
 import { Build, S, clamp, mix, patch, trs, type Grain } from './kit';
@@ -103,17 +104,19 @@ export class Sled {
   readonly group = new THREE.Group();
   /** On its line behind you; let go of where it is; or stood up at camp. */
   private how: 'behind' | 'left' | 'camp' | null = null;
-  private made: { sled: THREE.Group; load: THREE.Group; line: Line; mat: THREE.Material } | null = null;
+  private made: { sled: THREE.Group; load: THREE.Group; line: Line } | null = null;
   /** Its front and its back end on the ground (metres), and how much line is out. */
-  private front = { x: 0, z: 0 }; private back = { x: 0, z: 0 }; private out = LINE; private still = 0; private was = { x: NaN, z: NaN }; private low = 0; private stood: { x: number; z: number; yaw: number } | null = null; private loaded = { at: -1, log: -1 }; private home = -1;
+  private front = { x: 0, z: 0 }; private back = { x: 0, z: 0 }; private out = LINE; private still = 0; private was = { x: NaN, z: NaN }; private low = 0; private stood: { x: number; z: number; yaw: number } | null = null; private loaded: { at: number; log?: LogEntry } = { at: -1 }; private home = -1;
 
   constructor(private g: Game, private w: Yours) {}
 
+  /** What it's drawn with. */
+  wood(): Grain { return this.own ??= Sled.birch(this.w.mats()); } private own: Grain | null = null;
   /** Its own wood: as the camp's, but shaved white; no snow settles on it, and what's printed in the snow under it doesn't show through (fx.ts, Marks). */
-  static wood(M: CampMats): Grain { const t = M.wood.mat as THREE.MeshLambertMaterial; return { ...M.wood, mat: patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: t.map, normalMap: t.normalMap, normalScale: new THREE.Vector2(0.45, 0.45), polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }), { key: 'sled', shine: { wet: 0.6, grain: 0.009 }, color: 'diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.35, 0.45, 0.2))) * vec3(1.06, 1.0, 0.86), diffuseColor.rgb, 0.7); diffuseColor.rgb = pow(diffuseColor.rgb, vec3(0.62)) * 0.94;' }) }; }
+  private static birch(M: CampMats): Grain { const t = M.wood.mat as THREE.MeshLambertMaterial; return { ...M.wood, mat: patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: t.map, normalMap: t.normalMap, normalScale: new THREE.Vector2(0.45, 0.45), polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }), { key: 'sled', shine: { wet: 0.6, grain: 0.009 }, color: 'diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.35, 0.45, 0.2))) * vec3(1.06, 1.0, 0.86), diffuseColor.rgb, 0.7); diffuseColor.rgb = pow(diffuseColor.rgb, vec3(0.62)) * 0.94;' }) }; }
   private make() {
-    const M = this.w.mats(), k = Sled.wood(M), { sled, load } = toboggan(k, M.hide), line = new Line(k.mat, (k.strip[0] + k.strip[1]) / 2);
-    sled.add(load); this.group.add(sled, line.mesh); this.made = { sled, load, line, mat: k.mat };
+    const M = this.w.mats(), k = this.wood(), { sled, load } = toboggan(k, M.hide), line = new Line(k.mat, (k.strip[0] + k.strip[1]) / 2);
+    sled.add(load); this.group.add(sled, line.mesh); this.made = { sled, load, line };
   }
 
   update(dt: number, me: Puller, cam: THREE.PerspectiveCamera) {
@@ -206,7 +209,7 @@ export class Sled {
 
   /** Whether you loaded it just lately: the log says when you packed meat out. */
   private pack() {
-    const L = this.g.s.log; if (L.length === this.loaded.log) return; this.loaded.log = L.length;
+    const L = this.g.s.log, last = L[L.length - 1]; if (last === this.loaded.log) return; this.loaded.log = last;
     for (let i = L.length - 1; i >= 0 && this.g.s.minute - L[i].minute < LADEN; i--) if (/^Packed .*calories/.test(L[i].text)) { this.loaded.at = L[i].minute; return; }
   }
   private p = new THREE.Vector3();
@@ -216,5 +219,5 @@ export class Sled {
     p.applyMatrix4(cam.matrixWorldInverse); const t = Math.tan(cam.fov * Math.PI / 360), room = 1.4;
     return -p.z > -room && Math.abs(p.x) < Math.max(0, -p.z) * t * cam.aspect + room * 1.3 && Math.abs(p.y) < Math.max(0, -p.z) * t + room * 1.3;
   }
-  dispose() { if (!this.made) return; this.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); }); this.made.mat.dispose(); this.made = null; }
+  dispose() { this.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); }); this.own?.mat.dispose(); }
 }

@@ -14,7 +14,7 @@ const ROUND = 46, DROP = [0.74, 0.80, 0.90, 0.97];
 /** The least they stand over the skyline (as a slope), and how far down the camera looks when you walk (World3D's `cam.pitch`): they fly over the trees in between, but not out of the top of that picture. */
 const OVER = 0.13, LOOKS = 0.2;
 /** How much larger than life they look from `far` off (metres): what's left of a raven at a hundred metres is a dot. */
-export const larger = (far: number) => mix(1, 2.1, ease(30, 90, far));
+export const larger = (far: number) => mix(1, 2.4, ease(30, 90, far));
 
 /** A raven with its wings out, a metre and a quarter across: how far along a wing each corner is (`wing`, 0 at the body, 1 at the tip, less than 0 on the left). */
 function shape(): THREE.BufferGeometry {
@@ -74,17 +74,19 @@ export class Ravens {
       this.high = 0;
     }
     if (at) this.over = at;
+    const P = cam.projectionMatrix.elements; // (the picture is shifted up a little over what's at the bottom of the screen)
     const O = this.over!, ox = O.x * S, oz = O.y * S, far = Math.hypot(ox - me.x, oz - me.z);
-    this.looked -= dt; if (this.looked <= 0) { this.looked = 1.5; this.want = this.height(ox, oz, far, me, Math.tan(cam.fov * Math.PI / 360 - LOOKS) - 0.07); this.high ||= this.want; }
+    this.looked -= dt; if (this.looked <= 0) { this.looked = 1.5; this.want = this.height(ox, oz, far, me, Math.tan(Math.atan((1 + P[9]) / P[5]) - LOOKS) - 0.045); this.high ||= this.want; }
     this.high += (this.want - this.high) * Math.min(1, dt * 0.35);
-    const low = this.floor(O.x, O.y) + 6, big = larger(far), M = this.mesh, F = this.flap.array as Float32Array;
+    // From afar their round looks flat, so that none of it is hidden behind the trees or out of the top of the picture: they fly it a little lower on the near side.
+    const even = 0.85 * ease(35, 70, far), low = this.floor(O.x, O.y) + 6, big = larger(far), M = this.mesh, F = this.flap.array as Float32Array;
     this.all.forEach((b, i) => {
       // Now and then one folds its wings and drops in among the trees, and comes up again further round.
       const p = (this.t / ROUND + i * 0.27) % 1, in_ = ease(DROP[0], DROP[1], p) * (1 - ease(DROP[2], DROP[3], p)), stays = at ? 1 : 0;
       b.up += clamp(stays - b.up, -dt / 4, dt / (3 + i * 2.5));
       const up = ease(0, 1, b.up) * (1 - in_), r = b.r * (0.8 + 0.2 * up) * (1 + 0.18 * Math.sin(this.t * 0.21 + i * 1.7)), v = 7.5 + 1.5 * Math.sin(this.t * 0.33 + i);
       b.a += b.way * v / r * dt * (0.6 + 0.4 * up);
-      const cx = ox + Math.sin(i * 2.4 + this.t * 0.04) * 6, cz = oz + Math.cos(i * 1.9 + this.t * 0.05) * 6, x = cx + Math.cos(b.a) * r, z = cz + Math.sin(b.a) * r, y = mix(low, this.high + (i - (this.all.length - 1) / 2) * 1.4 + Math.sin(this.t * 0.4 + i * 2) * 1.1, up);
+      const cx = ox + Math.sin(i * 2.4 + this.t * 0.04) * 6, cz = oz + Math.cos(i * 1.9 + this.t * 0.05) * 6, x = cx + Math.cos(b.a) * r, z = cz + Math.sin(b.a) * r, y = mix(low, me.y + (this.high - me.y) * mix(1, Math.hypot(x - me.x, z - me.z) / Math.max(far, 1), even) + (i - (this.all.length - 1) / 2) * 1.2 + Math.sin(this.t * 0.4 + i * 2) * 0.9, up);
       const vx = x - b.at.x, vy = y - b.at.y, vz = z - b.at.z, flat = Math.hypot(vx, vz); b.at.set(x, y, z);
       if (flat > 1e-4 && flat < 5) b.yaw = facing(vx, vz);
       const climb = flat > 1e-4 && flat < 5 ? clamp(vy / flat, -1.2, 0.8) : 0; b.bank += (-b.way * 0.45 * up - b.bank) * Math.min(1, dt * 3);
@@ -100,9 +102,12 @@ export class Ravens {
   private want = 0; private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(0, 0, 0, 'YXZ'); private s = new THREE.Vector3();
   /** How high they circle (metres over the map's zero): over the trees below them, and over those in between as the eye sees them, as far as that leaves them in the picture. */
   private height(x: number, z: number, far: number, me: THREE.Vector3, top: number): number {
-    const dx = (x - me.x) / far, dz = (z - me.z) / far; let line = 0;
-    for (const c of this.crowns()) { const along = (c.x - me.x) * dx + (c.z - me.z) * dz; if (along < 12 || along > far + 12 || Math.abs((c.z - me.z) * dx - (c.x - me.x) * dz) > 5 + along * 0.07) continue; const up = (this.floor(c.x / S, c.z / S) + c.h - me.y) / along; if (up < top) line = Math.max(line, up); }
-    return Math.max(this.floor(x / S, z / S) + 17, me.y + far * clamp(line + 0.05, OVER, top));
+    const dx = (x - me.x) / far, dz = (z - me.z) / far; let line = 0, under = this.floor(x / S, z / S) + 10;
+    for (const c of this.crowns()) {
+      if (Math.hypot(c.x - x, c.z - z) < 18) under = Math.max(under, this.floor(c.x / S, c.z / S) + c.h + 1.5);
+      const along = (c.x - me.x) * dx + (c.z - me.z) * dz; if (along < 12 || along > far + 12 || Math.abs((c.z - me.z) * dx - (c.x - me.x) * dz) > 5 + along * 0.07) continue; const up = (this.floor(c.x / S, c.z / S) + c.h - me.y) / along; if (up < top) line = Math.max(line, up);
+    }
+    return Math.max(under, me.y + far * clamp(line + 0.05, OVER, top));
   }
   /** Where each is (metres), for a check. */
   where() { return this.all.map((b) => b.at.clone()); }

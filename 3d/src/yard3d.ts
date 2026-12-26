@@ -137,7 +137,7 @@ export function heaps(T: Trodden): Pellet[] {
 export function pills(way: Way, seed: number): Pellet[] {
   const r = rand(hash2(seed, 0x9111)), out: Pellet[] = [];
   for (let i = 4 + Math.floor(r() * 8); i < way.at.length - 3; i += 7 + Math.floor(r() * 14)) for (let k = 0, n = 3 + Math.floor(r() * 7), { dx, dz } = way.way(i); k < n; k++) {
-    const on = (r() - 0.5) * 0.5, side = (r() - 0.5) * 0.13; out.push({ x: way.at[i].x + dx * on - dz * side, z: way.at[i].z + dz * on + dx * side, size: 0.012 + r() * 0.003, turn: r() * 6.283 });
+    const on = (r() - 0.5) * 0.5, side = (r() - 0.5) * 0.13; out.push({ x: way.at[i].x + dx * on - dz * side, z: way.at[i].z + dz * on + dx * side, size: 0.014 + r() * 0.004, turn: r() * 6.283 });
   }
   return out;
 }
@@ -158,15 +158,29 @@ export class Droppings {
       if (n >= this.most || Math.abs(d.x - x) > reach || Math.abs(d.z - z) > reach) continue;
       const v = d.turn * 7 % 1, moose = d.size > 0.02;
       this.m.compose(this.p.set(d.x, this.floor(d.x / S, d.z / S) + d.size * (0.16 + 0.3 * v), d.z), this.q.setFromEuler(this.e.set((v - 0.5) * 0.8, d.turn, 0)), this.s.setScalar(d.size));
-      M.setMatrixAt(n, this.m); M.setColorAt(n++, moose ? this.c.setRGB(0.07 + 0.045 * v, 0.047 + 0.03 * v, 0.027 + 0.016 * v) : this.c.setRGB(0.16 + 0.07 * v, 0.105 + 0.045 * v, 0.052 + 0.02 * v));
+      M.setMatrixAt(n, this.m); M.setColorAt(n++, moose ? this.c.setRGB(0.045 + 0.03 * v, 0.036 + 0.022 * v, 0.026 + 0.014 * v) : this.c.setRGB(0.16 + 0.07 * v, 0.105 + 0.045 * v, 0.052 + 0.02 * v));
     }
     M.count = n; M.visible = n > 0; M.instanceMatrix.needsUpdate = true; M.instanceColor!.needsUpdate = true;
   }
   dispose() { this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.mesh.dispose(); }
 }
 
+/** What the ice in their beds is drawn with: it's clear in places, and there's hair caught in it. */
+export const iceMat = () => patch(new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), {
+  key: 'bed-ice', shine: { gloss: '0.75 * diffuseColor.a' }, vpars: 'varying vec2 vAt;', vmain: 'vAt = uv;', pars: 'varying vec2 vAt;',
+  color: `{
+    float n = vnoise(vWP.xz * 5.0), f = vnoise(vWP.xz * 21.0), r = length(vAt) + (n - 0.5) * 0.35, ice = smoothstep(0.98, 0.62, r);
+    diffuseColor.rgb = mix(vec3(0.25, 0.28, 0.295), vec3(0.31, 0.27, 0.205), smoothstep(0.3, 0.8, vnoise(vWP.zx * 7.0 + 3.0))) * (0.7 + 0.5 * f); diffuseColor.a = ice * (0.45 + 0.4 * f);
+    // Hair, as long as a finger, lying mostly the way it was slept on.
+    if (distance(vWP, uEye) < 16.0) for (int i = 0; i < 3; i++) {
+      vec2 p = vWP.xz * (7.0 + 3.0 * float(i)) + float(i) * 5.3, c = floor(p); float a = h21(c), b = h21(c + 31.7), t = (a - 0.5) * 2.2 + vWP.x; vec2 q = fract(p) - 0.5 - (vec2(b, fract(a * 41.0)) - 0.5) * 0.3, d = vec2(cos(t), sin(t));
+      float along = dot(q, d), off = abs(dot(q, vec2(-d.y, d.x)) - 1.6 * along * along * (b - 0.3)), w = 0.012 + 1.1 * fwidth(q.x), hair = step(b, 0.6) * smoothstep(0.42, 0.3, abs(along)) * smoothstep(w, w * 0.3, off) * smoothstep(1.1, 0.75, r) * min(1.0, 0.055 / w);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.04, 0.027, 0.016), vec3(0.40, 0.29, 0.17), smoothstep(0.3, 0.7, fract(b * 17.0))), hair); diffuseColor.a = max(diffuseColor.a, hair);
+    }
+  }`,
+});
 /** Ice in the bottom of their beds, where the snow has melted under them and frozen again night after night, with hair caught in it. */
-export function bedIce(T: Trodden, floor: (x: number, y: number) => number): THREE.Mesh<THREE.BufferGeometry, THREE.Material> {
+export function bedIce(T: Trodden, floor: (x: number, y: number) => number, mat: THREE.Material): THREE.Mesh<THREE.BufferGeometry, THREE.Material> {
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = [], [L, W] = BED, N = 10, M = 7, e = 0.06;
   for (const b of T.signs.beds) {
     const c = Math.cos(b.a), s = Math.sin(b.a), from = pos.length / 3;
@@ -177,25 +191,13 @@ export function bedIce(T: Trodden, floor: (x: number, y: number) => number): THR
     }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeBoundingSphere();
-  const mat = patch(new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), {
-    key: 'bed-ice', shine: { gloss: '0.75 * diffuseColor.a' }, vpars: 'varying vec2 vAt;', vmain: 'vAt = uv;', pars: 'varying vec2 vAt;',
-    color: `{
-      float n = vnoise(vWP.xz * 5.0), f = vnoise(vWP.xz * 21.0), r = length(vAt) + (n - 0.5) * 0.35, ice = smoothstep(0.98, 0.62, r);
-      diffuseColor.rgb = mix(vec3(0.25, 0.28, 0.295), vec3(0.31, 0.27, 0.205), smoothstep(0.3, 0.8, vnoise(vWP.zx * 7.0 + 3.0))) * (0.7 + 0.5 * f); diffuseColor.a = ice * (0.45 + 0.4 * f);
-      // Hair, as long as a finger, lying mostly the way it was slept on.
-      if (distance(vWP, uEye) < 16.0) for (int i = 0; i < 3; i++) {
-        vec2 p = vWP.xz * (7.0 + 3.0 * float(i)) + float(i) * 5.3, c = floor(p); float a = h21(c), b = h21(c + 31.7), t = (a - 0.5) * 2.2 + vWP.x; vec2 q = fract(p) - 0.5 - (vec2(b, fract(a * 41.0)) - 0.5) * 0.3, d = vec2(cos(t), sin(t));
-        float along = dot(q, d), off = abs(dot(q, vec2(-d.y, d.x)) - 1.6 * along * along * (b - 0.3)), w = 0.012 + 1.1 * fwidth(q.x), hair = step(b, 0.6) * smoothstep(0.42, 0.3, abs(along)) * smoothstep(w, w * 0.3, off) * smoothstep(1.1, 0.75, r) * min(1.0, 0.055 / w);
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.04, 0.027, 0.016), vec3(0.40, 0.29, 0.17), smoothstep(0.3, 0.7, fract(b * 17.0))), hair); diffuseColor.a = max(diffuseColor.a, hair);
-      }
-    }`,
-  });
   const m = new THREE.Mesh(g, mat); m.receiveShadow = true; return m;
 }
 
+export const stubMat = () => patch(new THREE.MeshLambertMaterial({ vertexColors: true }), { key: 'stubs', cut: true, snow: true, lie: [0.7, 1] });
 /** What's left of the lower boughs and twigs on the trees they've browsed: stubs bitten and broken off short, pale at the end. `trees`: where each stands (metres), how stout it is, and its turn. */
-export function stubs(trees: { x: number; y: number; z: number; s: number; r: number }[]): THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material> {
-  const mat = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), { key: 'stubs', cut: true, snow: true, lie: [0.7, 1] }), r = rand(61), parts: THREE.BufferGeometry[] = [];
+export function stubs(trees: { x: number; y: number; z: number; s: number; r: number }[], mat: THREE.Material): THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material> {
+  const r = rand(61), parts: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 26; i++) {
     const a = i * 2.4 + r(), y = 0.55 + 2 * r() ** 0.8, long = 0.12 + 0.5 * r() ** 2, up = (r() - 0.6) * 0.5, k = 0.008 + 0.011 * r(), bark = new THREE.Color(['#4d4238', '#5d5146', '#6b6054'][i % 3]), end = new THREE.Color('#b99c74');
     // Three sides and the bitten end are enough for something as thick as a finger.
