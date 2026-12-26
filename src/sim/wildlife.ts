@@ -73,7 +73,7 @@ export type HuntOdds = { big: number; small: number; tracks: boolean; light: str
 export function huntOdds(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : 'sling'): HuntOdds {
   const day = g.day;
   const chunk = g.chunkOf(g.tx, g.ty);
-  const tracks = g.tracksIn(chunk) || g.tracksIn(chunk, day - 1);
+  const inYard = !!YARD.yardHere(g), tracks = inYard || g.tracksIn(chunk) || g.tracksIn(chunk, day - 1);
   const h = g.hour;
   const golden = goldenWindow(day, h);
   const dark = darkness(day, h) > 0.8;
@@ -85,7 +85,7 @@ export function huntOdds(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow'
   const bow = weapon === 'bow';
   const sday = g.season; // #117: a hard winter brings the animals' winter early
   // Deep snow: the big animals are all in their yard, where winter doesn't thin them out; anywhere else there's next to nothing.
-  const yard = bow && YARD.yardHere(g) ? YARD.yardMood(g) : undefined;
+  const yard = bow && inYard ? YARD.yardMood(g) : undefined;
   const late = yard ? B.YARD_ODDS * (yard === 'wary' ? B.YARD_WARY : 1) : (sday >= B.LATE_GAME_DAY ? B.LATE_GAME : 1) * (YARD.yardOn(g) ? B.YARD_HOME : 1); // #37: deep winter thins the herds out, it doesn't empty the woods
   const big = bow ? (tracks ? B.BIG_GAME_TRACKS : B.BIG_GAME_NO_TRACKS) * time * weather * quiet * late : 0;
   const winterBirds = sday >= 26 ? 0.05 : 0;
@@ -143,7 +143,7 @@ export function huntedForNothing(g: Game, weapon: 'bow' | 'sling') {
     g.log('An hour with the slingshot and nothing to show for it.');
   } else {
     g.morale(-2);
-    g.log('Three hours stalking the woods and nothing to show for it.');
+    g.log(YARD.yardHere(g) ? 'Two hours among their beds and trails and nothing to show for it. The moose kept the timber between you and them.' : 'Three hours stalking the woods and nothing to show for it.');
   }
 }
 

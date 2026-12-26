@@ -34,6 +34,7 @@ import { bodyLook, bodyKey, bodyMotion, limpRate, thirstDip } from './body';
 import { workFor, POSE_FRAMES, type Work } from './work-look';
 import type { Ui } from '../ui/ui';
 import { sound } from '../ui/sound';
+import { pickNearest } from './pick-texture';
 import { conditionMix } from '../ui/sound-mix';
 import { SIGHT_CALL } from '../ui/ambience';
 import { CampRobbers } from './scavengers';
@@ -69,6 +70,8 @@ import { VIEW_K, UP, lift, stand, fallScaleY, rowsCovered } from './view';
 import { FOOT, drawOrder, frontDepth, treeDepth, type Wide } from './depth';
 import { steer, leadTo, pickSprite, inReach, sightNow, tapSees, PLACE_LODGE, PLACE_KILL, type Cand, type Pt, type SetOff, type TapKind, type WalkEnd } from './tap';
 import { mossClump, mossShowing, type Clump } from './art/moss';
+
+pickNearest(Phaser.Renderer.WebGL.WebGLRenderer); // before any game is made, so before any shader is
 
 /** Game minutes that pass per real second while walking around. */
 export { GAME_MIN_PER_SEC };
@@ -1253,7 +1256,7 @@ export class WorldScene extends Phaser.Scene {
     // #74: with a sprain, the bad foot (frame 1) lands soft.
     const stride = Math.floor((this.walkT + 1) / 2);
     if (moving && stride !== this.lastStride) {
-      sound.walk(g, motion.limp && stride % 2 === 1);
+      sound.walk(g, motion.limp && stride % 2 === 1, this.far.drags);
     }
     this.lastStride = stride;
     this.player.setTexture(survTexture(this, this.facing, frame, bodyKey(bodyLook(v, g.s.frostbite))));

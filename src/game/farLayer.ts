@@ -8,6 +8,7 @@ import type { Game } from '../sim/game';
 import { hash2 } from '../sim/rng';
 import { isLand } from './critter-spots';
 import { mooseAbout, packedAt, sledPlace, type Stander } from './far-look';
+import { yardOf } from '../sim/yard';
 import { LINE, LONG, drawAlong, standBy, type Lying, type Px } from './sled-look';
 import { OBJ_ART } from './art/sprites';
 import { CRITTER_FRAMES } from './art/critters';
@@ -126,20 +127,24 @@ export class FarLayer {
     this.still = me.walking ? 0 : this.still + dt;
     const at = place === 'camp' ? this.spot() : null;
     // Just begun, or carried off somewhere else altogether: it's there already.
-    if (!this.how || !(jump < 3 * TS)) { this.how = at ? 'camp' : 'behind'; this.take(me); s.img.setAlpha(at ? 0 : 1); s.up.setAlpha(at ? 1 : 0); }
+    if (!this.how || !(jump < 3 * TS)) { this.how = at ? 'camp' : 'behind'; if (at) this.home = this.g.s.minute; this.take(me); s.img.setAlpha(at ? 0 : 1); s.up.setAlpha(at ? 1 : 0); }
     if (at && this.how === 'behind' && (me.away || (this.still > LET_GO && Math.hypot(at.x - me.x, at.y - me.y) < HOME * TS))) { this.how = 'camp'; this.home = this.g.s.minute; }
     if (!at && this.how === 'camp') { this.how = 'behind'; this.take(me); }
     if (this.how === 'behind') drawAlong(this.lying, me);
     const { front: F, back: B } = this.lying, k = Math.min(1, dt * 3.5), to = (img: Phaser.GameObjects.Image, on: boolean) => { img.setAlpha(img.alpha + ((on ? 1 : 0) - img.alpha) * k).setVisible(img.alpha > 0.02 || on); };
     to(s.img, this.how === 'behind' && !me.away); to(s.up, this.how === 'camp');
     if (s.img.visible) {
-      const laden = (packedAt(this.g) ?? -1) > this.home, tex = laden ? 'toboggan_load' : 'toboggan';
+      const tex = this.laden() ? 'toboggan_load' : 'toboggan';
       if (s.img.texture.key !== tex) s.img.setTexture(tex);
       s.img.setPosition((F.x + B.x) / 2, (F.y + B.y) / 2).setRotation(Math.atan2(F.y - B.y, F.x - B.x) + Math.PI / 2);
     }
     if (at) s.up.setPosition(at.x, at.y).setDepth(at.y);
     this.rope(s.line, me, this.how === 'behind' && !me.away ? s.img.alpha : 0);
   }
+  /** Whether what you last packed out is still on it: not once you've been back at camp. */
+  private laden() { return (packedAt(this.g) ?? -1) > this.home; }
+  /** What's sliding along behind you, for its sound. */
+  get drags(): 'empty' | 'loaded' | null { return this.how !== 'behind' ? null : this.laden() ? 'loaded' : 'empty'; }
   /** The line from both ends of its front bar to a knot, and from there up to your hands, hanging when it's slack. */
   private rope(gx: Phaser.GameObjects.Graphics, me: Me, a: number) {
     gx.clear();
@@ -168,7 +173,8 @@ export class FarLayer {
   /** How far down in the snow you are now (world px). */
   get sunk() { return this.down; }
   /** For checks. */
-  about() { return { moose: this.herd.map((m) => m.img.texture.key), sled: this.how, down: this.down, lying: this.lying }; }
+  /** For the browser checks: what's shown, and where the yard is. */
+  about() { return { yard: yardOf(this.g), moose: this.herd.map((m) => m.img.texture.key), sled: this.how, down: this.down, lying: this.lying }; }
 
   // ---------- Wading ----------
 

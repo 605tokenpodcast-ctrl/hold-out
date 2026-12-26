@@ -6,6 +6,7 @@ import { iceState, snowCover } from './climate';
 import type { Structure, Action } from './state';
 import { num } from './data';
 import * as COUNTRY from './country';
+import { yardNoise } from './yard';
 
   /** Light a fire: matches almost never fail; the ferro rod struggles in wet and wind (issue #12). */
 export function strike(g: Game): boolean {
@@ -150,7 +151,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
     out.push(g.act('harmonica', 'Play the harmonica by the fire', 30, 1, () => {
       g.comfort('harmonica', 8);
       g.s.musicAt = g.s.minute;
-      g.s.noiseUntil = Math.max(g.s.noiseUntil ?? 0, g.s.minute + B.MUSIC_NOISE);
+      g.s.noiseUntil = Math.max(g.s.noiseUntil ?? 0, g.s.minute + B.MUSIC_NOISE); yardNoise(g);
       // The bear comes at 2 AM (nightEvents): say what the music does only if it still carries that far
       // (at 2 AM itself tonight's check has just gone by while you played).
       const toNight = (120 - (g.s.minute % 1440) + 1440) % 1440;

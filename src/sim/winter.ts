@@ -170,6 +170,7 @@ export function packTrail(g: Game, x: number, y: number) {
   const t = (g.s.trail ??= {});
   const k = g.idx(x, y);
   t[k] = Math.min(B.TRAIL_MAX, (t[k] ?? 0) + (hasToboggan(g) ? B.SLED_PACKS : 1)); // the toboggan irons the path flat behind you
+  ways.delete(g);
 }
 
 /** A path walked often enough to be packed hard, or one the moose keep trodden. */

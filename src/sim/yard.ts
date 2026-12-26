@@ -12,6 +12,7 @@ import type { Game } from './game';
 import * as B from './balance';
 import { Tile, type World } from './world';
 import { hash2 } from './rng';
+import { FOG_CHUNK } from './state';
 import { sunTimes } from './climate';
 import { heading } from './country';
 
@@ -126,8 +127,9 @@ export function yardTracks(g: Game, chunk: number, day: number): boolean | null 
   if (!yardOn(g, day)) return null;
   const y = yardOf(g);
   if (!y) return null;
-  for (const [dx, dy] of [[0, 0], [-3, 0], [3, 0], [0, -3], [0, 3]]) if (g.chunkOf(y.x + dx, y.y + dy) === chunk) return yardHerd(g, day);
-  return null;
+  // Any patch that reaches into their ground.
+  const wide = Math.ceil(g.world.w / FOG_CHUNK), x0 = chunk % wide * FOG_CHUNK, y0 = Math.floor(chunk / wide) * FOG_CHUNK, gap = (v: number, from: number) => Math.max(from - v, 0, v - from - FOG_CHUNK);
+  return Math.hypot(gap(y.x + 0.5, x0), gap(y.y + 0.5, y0)) <= B.YARD_R ? yardHerd(g, day) : null;
 }
 
 /** Called on every new tile: the trail, the yard, and whether they hear you come in. */
@@ -159,6 +161,11 @@ export function yardKill(g: Game) {
 }
 /** A hunt through it: they know you are about. */
 export function yardStirred(g: Game) { if (g.s.yard) g.s.yard.heard = g.s.minute; }
+/** An axe, a falling tree or a tune carries: near enough, it puts them on their guard again. */
+export function yardNoise(g: Game) {
+  const y = yardOn(g) ? yardOf(g) : null;
+  if (y && off(g, y) <= B.YARD_NEAR) yardStirred(g);
+}
 
 /** Ground you can see the sky from. */
 const OPEN = new Set<Tile>([Tile.Deep, Tile.Water, Tile.Sand, Tile.Meadow, Tile.Rock]);
@@ -175,11 +182,12 @@ export function yardMinute(g: Game) {
   g.s.dayFlags.used.push('ravens');
   const y = yardOf(g);
   if (!y || (g.day - (g.s.yard?.ravens ?? -9)) < B.RAVENS_EVERY) return;
+  const before = g.s.yard?.ravens !== undefined;
   g.s.yard = { taken: 0, near: false, heard: g.s.minute, ...g.s.yard, ravens: g.day };
   const way = heading(g.s, y);
   // Most of a winter's first light is spent at your own door.
   g.log(g.shelterHere() ? `First light, and from the door you can see ravens up over the far timber to the ${way}, croaking and circling low. Something feeds or beds down there every night.`
-    : hash2(g.s.seed, g.day) % 2 ? `First light, and ravens are up over the far timber to the ${way}, croaking and circling low. Something feeds or beds down there every night.`
+    : !before || hash2(g.s.seed, g.day) % 2 ? `First light, and ravens are up over the far timber to the ${way}, croaking and circling low. Something feeds or beds down there every night.`
     : `Ravens again at first light, a long way off to the ${way}, dropping into the thick spruce and rising out of it. They keep near big animals in snow like this.`, 'good');
 }
 

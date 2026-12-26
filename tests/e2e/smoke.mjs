@@ -1093,6 +1093,18 @@ try {
         await page.click('#continue');
         await until(page, () => !!window.holdout.scene?.player || null, null, 15000);
       }
+      // Deep winter's far country: the moose in their yard, seen from where they don't hear you yet, and the toboggan on its line behind you.
+      await page.evaluate(() => {
+        const ui = window.holdout, g = ui.game, y = ui.scene.far.about().yard, W = g.world;
+        ui.closePanel?.(); g.s.minute = 56 * 1440 + 12 * 60; g.s.lastDay = 57; g.s.checkinAt = 0; g.s.nextCheckinDay = 999; g.s.inv.toboggan = 1; g.s.survivor.core = 98.6;
+        let at = null; for (let j = -17; j <= 17; j++) for (let i = -17; i <= 17; i++) { const d = Math.hypot(i, j), a = y.x + i, b = y.y + j; if (d > 15 && d < 17 && a > 0 && b > 0 && a < W.w && b < W.h && g.canWalk(a, b) && !(g.objIndex.get(g.idx(a, b)) ?? []).length) at ??= [a, b]; }
+        [g.s.x, g.s.y] = [at[0] + 0.5, at[1] + 0.5];
+      });
+      const far = await until(page, () => { const a = window.holdout.scene.far.about(); return a.moose.length && a.sled === 'behind' && window.holdout.scene.paths.drawn.trod > 0 ? a : null; }, null, 20000);
+      if (far) pass(`in deep winter there are moose in their yard (${far.moose.length}), trails trodden in the snow, and a toboggan behind you`);
+      else fail(where, `the far country: ${await page.evaluate(() => { const h = window.holdout; return JSON.stringify([h.scene.far.about().moose, h.scene.far.about().sled, h.scene.paths.drawn, h.game.day, h.game.s.x, h.game.s.y]); })}`);
+      // Phaser's own shader asks for its pictures by the nearest number (src/game/pick-texture.ts).
+      if (await page.evaluate(() => Object.getPrototypeOf(window.holdout.phaser.renderer).nearest === true)) pass('turned pictures are drawn whole'); else fail(where, 'the texture fix is not in Phaser\'s renderer');
       // After the run ends, the map takes no taps.
       if (await page.evaluate(() => !!window.holdout?.game && !window.holdout.game.s.exit)) {
         await page.evaluate(() => window.holdout.game.leave('medical', 'Smoke test: the medics take you out.'));

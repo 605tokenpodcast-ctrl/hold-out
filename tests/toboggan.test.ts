@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Tile } from '../src/sim/world';
 import { crustDays } from '../src/sim/climate';
-import { roadHome } from '../src/sim/winter';
+import { packTrail, roadHome } from '../src/sim/winter';
 import { hasToboggan, tobogganRuns } from '../src/sim/toboggan';
 import * as B from '../src/sim/balance';
 import { at, campOn, ground, job, pack, plainDay, put, said, when } from './winter-camp';
@@ -38,8 +38,10 @@ describe('building a toboggan', () => {
   it('says what is missing, and a raid or a burnt woodpile in the middle leaves nothing below nothing', () => {
     const g = campOn(B.SLED_DAY, 17.5); g.s.inv.log = 0;
     expect(job(g, 'toboggan')!.disabled).toMatch(/log/);
-    Object.assign(g.s.inv, wood); const a = job(g, 'toboggan')!;
-    a.run(); expect(Object.values(g.s.inv).every((n) => n >= 0)).toBe(true); expect(g.s.sled).toBe(1);
+    Object.assign(g.s.inv, wood); const a = job(g, 'toboggan')!, before = g.s.log.length;
+    g.s.inv.log = 1; a.go!(); // taken while you sat at it
+    expect(g.s.inv.log).toBe(1); expect(g.s.inv.bark).toBe(wood.bark); expect(g.s.sled ?? 0).toBe(0); expect(said(g, before).some((t) => /isn't the wood/.test(t))).toBe(true);
+    when(g, B.SLED_DAY + 1, 17.5); Object.assign(g.s.inv, wood); job(g, 'toboggan')!.run(); expect(Object.values(g.s.inv).every((n) => n >= 0)).toBe(true); expect(g.s.sled).toBe(1);
   });
 });
 
@@ -57,6 +59,13 @@ describe('hauling with it', () => {
     a.run();
     expect(got()).toBe(3 * B.CARRY_KCAL); expect(g.s.carcass!.kcal).toBe(40000 - 3 * B.CARRY_KCAL);
     expect(said(g, n).some((t) => /toboggan/i.test(t))).toBe(true);
+  });
+
+  it('never makes the last of it slower to fetch: one load is one load', () => {
+    g.s.trail = {}; pack(g, home, woods); stand(); kill(B.CARRY_KCAL - 1000);
+    g.s.inv.toboggan = 0; const without = job(g, 'haul')!; g.s.inv.toboggan = 1; const withIt = job(g, 'haul')!;
+    expect(withIt.minutes).toBe(without.minutes); expect(withIt.label).toBe(without.label);
+    withIt.run(); expect(got()).toBe(B.CARRY_KCAL - 1000);
   });
 
   it('is no use off the path in deep snow, and says why', () => {
@@ -88,6 +97,12 @@ describe('hauling with it', () => {
   it('wolves have been at it since you looked: only what is left', () => {
     g.s.trail = {}; pack(g, home, woods); g.s.inv.toboggan = 1; stand(); kill(9000);
     const a = job(g, 'haul')!; g.s.carcass!.kcal = 3000; a.go!(); expect(got()).toBe(3000); expect(g.s.carcass).toBeNull();
+  });
+
+  it('knows of a path the moment it is packed, though no time has gone by', () => {
+    g.s.trail = {}; stand(); expect(roadHome(g)).toBe(false);
+    for (let i = 0; i < B.TRAIL_PACKED; i++) { const x = home.x, y = home.y, n = Math.max(Math.abs(woods.x - x), Math.abs(woods.y - y)); for (let k = 0; k <= n; k++) packTrail(g, Math.round(x + (woods.x - x) * k / n), Math.round(y + (woods.y - y) * k / n)); }
+    expect(roadHome(g)).toBe(true);
   });
 
   it('packs the path in fewer walks', () => {

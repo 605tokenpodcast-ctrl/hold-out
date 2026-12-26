@@ -1008,7 +1008,7 @@ export class Game {
     if (extra < B.HAUL_NOTE) return;
     this.log(way === 'crust' ? 'A long way back to camp, but the load slides along on top of the crust.'
       : way === 'toboggan' ? 'A long way back to camp, but the toboggan comes along behind you and hardly tugs.'
-        : way === 'path' ? 'A long way back to camp, but the path you have packed bears you and the load.'
+        : way === 'path' ? 'A long way back to camp, but it is trodden or frozen hard, and bears you and the load.'
           : way === 'deep' ? `You wade home under the load, in to your thighs at every step.${SLED.hasToboggan(this) ? ' The toboggan only ploughs in and sticks: it wants a packed path.' : ''}`
             : snowCover(this.season) > 0.6 ? 'A heavy haul back to camp through the deep snow.' : 'A long drag getting it back to camp.');
   }
@@ -1179,7 +1179,7 @@ export class Game {
               this.s.gear.edge = Math.max(0, this.s.gear.edge - wear);
               if (this.s.gear.edge <= 40 && this.s.gear.edge + wear > 40) this.log(`Your ${tool === 'saw' ? 'saw blade' : tool} is getting dull. Sharpen it on a stone.`, 'warn');
               this.maybeCut(B.FELL_CUT[tool] * (this.s.gear.edge < 40 ? 2 : 1));
-              this.s.noiseUntil = Math.max(this.s.noiseUntil ?? 0, this.s.minute + B.FELL_NOISE[tool]);
+              this.s.noiseUntil = Math.max(this.s.noiseUntil ?? 0, this.s.minute + B.FELL_NOISE[tool]); YARD.yardNoise(this);
               this.log(`Felled a ${nm}${tool === 'saw' ? ' and sawed it into clean rounds' : ''}: +${logs} logs, +3 sticks${o.type === 'birch' ? ', +2 bark' : ', +6 boughs'}.`);
               this.hauled(heavy, way);
               WILD.felled(this);
@@ -1280,7 +1280,8 @@ export class Game {
     // A kill too big to carry in one go.
     const cc = this.s.carcass;
     if (cc && Math.hypot(cc.x + 0.5 - this.s.x, cc.y + 0.5 - this.s.y) <= 2) {
-      const sled = way === 'toboggan', trip = sled ? this.haulMinutes('heavy', true) + B.SLED_BUTCHER : heavy;
+      // What's left goes on the toboggan if it's more than you'd carry; one load is one trip, with it or without.
+      const sled = way === 'toboggan' && cc.kcal > B.CARRY_KCAL, trip = way === 'toboggan' ? this.haulMinutes('heavy', true) + (sled ? B.SLED_BUTCHER : 0) : heavy;
       out.push(this.act('haul', `${sled ? 'Butcher and load the toboggan with' : 'Butcher and pack out'} meat from the ${cc.kind} (${num(cc.kcal)} cal left)`, 60 + trip, 3, () => {
         const c2 = this.s.carcass;
         if (!c2) return;

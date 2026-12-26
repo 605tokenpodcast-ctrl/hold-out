@@ -15,7 +15,7 @@ import * as B from './balance';
 import { Rng, clamp, hash2 } from './rng';
 import { darkness, dayOf, hourOf } from './climate';
 import { ANYWHERE, bigKind, birdOf, huntedForNothing, takeBig, takeBird, type HuntOdds } from './wildlife';
-import { yardStirred } from './yard';
+import { yardHere, yardStirred } from './yard';
 import type { Action } from './state';
 
 export type Weapon = 'bow' | 'sling';
@@ -183,11 +183,11 @@ const CAME: Record<Prey, [walking: string, sitting: string]> = {
 export function stalk(g: Game, a: Action, odds: HuntOdds) {
   const weapon = weaponOf(a.id), roll = g.shared('hunt', ANYWHERE);
   const big = roll() < odds.big, kind: Prey | null = big ? bigKind(odds, roll) : roll() < odds.small ? birdOf(g) : null;
-  if (odds.yard) yardStirred(g);
   if (!kind) {
     const done = g.advance(a.minutes, a.activity);
     if (g.s.exit) return;
     if (done < a.minutes) { g.log('You ran out of time before finishing.', 'warn'); return; }
+    if (odds.yard) yardStirred(g);
     huntedForNothing(g, weapon);
     return;
   }
@@ -195,6 +195,7 @@ export function stalk(g: Game, a: Action, odds: HuntOdds) {
   const done = g.advance(to, a.activity);
   if (g.s.exit) return;
   if (done < to) { g.log('You ran out of time before finishing.', 'warn'); return; }
+  if (odds.yard) yardStirred(g);
   g.s.quarry = { kind, weapon, seed, rest: a.minutes - to, tries: 0 };
   g.log(CAME[kind][own.next() < 0.6 ? 0 : 1]);
 }
@@ -210,7 +211,7 @@ function showsAt(g: Game, weapon: Weapon, k: number): number {
 /** What comes of a shot, or of letting it go. */
 export function loose(g: Game, shot: Shot | null): Outcome {
   const q = g.s.quarry!, big = BUILD[q.kind].neck !== null, bow = q.weapon === 'bow';
-  const after = (more: number, busy = 1.5) => { g.advance(q.rest + more, busy); };
+  const after = (more: number, busy = 1.5) => { g.advance(q.rest + more, busy); if (yardHere(g)) yardStirred(g); };
   g.s.quarry = null;
   if (!shot) { g.log(big ? `The ${q.kind} drifts back into the timber, and that was your chance.` : `The ${q.kind} is gone into the brush.`); if (bow) g.morale(-2); after(0); return 'left'; }
   const flown = flight(q, shot), hit = flown.where, luck = luckOf(q), roll = () => luck.next();

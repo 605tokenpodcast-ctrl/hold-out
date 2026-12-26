@@ -25,6 +25,8 @@ const SEEN = 17 * PX;
 const OWN = 900;
 /** Your toboggan's track: metres between the points kept of it, how many, and how far down it goes in snow you've packed and in snow you haven't (metres). */
 const SLED = { step: 0.4, cap: 700, packed: 0.022, loose: 0.07 };
+/** `dirty`, when all that's new is a bit of that track: it's still under the toboggan, and can go in with your next step. */
+const CAN_WAIT = 0.5;
 /** And of the pieces of the groove a load of meat leaves (#255). */
 const DRAWN = 300;
 /** Whether a print is a left foot's: it fell to the left of the one before. */
@@ -76,7 +78,7 @@ export class Tracks {
       const got = JSON.parse(shelf.getItem(`wear.${run}`) ?? '[]') as [number, number, number][];
       if (!got.some((e) => e[2] > g.s.minute)) for (const [i, n, last] of got) this.wear.set(i, { n, last });
       const slid = JSON.parse(shelf.getItem(`sled.${run}`) ?? '[]') as number[][];
-      if (!slid.some((e) => e[3] > g.s.minute)) this.sled = slid.map(([x, z, far, minute]) => ({ x, z, far, minute }));
+      if (!slid.some((e) => e[3] > g.s.minute)) { this.sled = slid.map(([x, z, far, minute]) => ({ x, z, far, minute })); for (const p of this.sled) this.smooth(p); }
     } catch { /* storage blocked or spoilt */ }
     this.pts.forEach((p, i) => this.walked(p, this.pts[i - 1]));
   }
@@ -85,7 +87,14 @@ export class Tracks {
   slid(x: number, z: number) {
     const L = this.sled, was = L[L.length - 1], d = was ? Math.hypot(x - was.x, z - was.z) : Infinity; if (d < SLED.step) return;
     L.push({ x, z, far: was ? was.far + Math.min(d, 9) : 0, minute: this.g.s.minute }); if (L.length > SLED.cap) L.shift();
-    this.dirty = 1;
+    this.smooth(L[L.length - 1]); this.dirty ||= CAN_WAIT;
+  }
+  /** When your toboggan last went over each quarter metre of the map or so. */
+  private over = new Map<number, number>();
+  private cell(x: number, z: number) { return Math.floor(z * 4) * 65536 + Math.floor(x * 4); }
+  private smooth(p: { x: number; z: number; minute: number }) {
+    if (this.over.size > SLED.cap * 40) { this.over.clear(); for (const q of this.sled) this.smooth(q); }
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) this.over.set(this.cell(p.x + i * 0.2, p.z + j * 0.2), p.minute);
   }
 
   // ---------- #141: ground worn by your own feet ----------
@@ -129,7 +138,10 @@ export class Tracks {
     if (!this.run) return;
     try { saveTrail(shelf, this.run, this.pts); } catch { /* storage full or blocked */ }
     try { shelf.setItem(`wear.${this.run}`, JSON.stringify([...this.wear].map(([i, w]) => [i, Math.round(w.n * 10) / 10, w.last]))); } catch { /* storage full or blocked */ }
-    if (this.sled.length) try { shelf.setItem(`sled.${this.run}`, JSON.stringify(this.sled.map((p) => [...[p.x, p.z, p.far].map((v) => Math.round(v * 100) / 100), p.minute]))); } catch { /* storage full or blocked */ }
+    try {
+      if (!this.sled.length) shelf.removeItem(`sled.${this.run}`); // or one from another go at this place would be back after a reload
+      else shelf.setItem(`sled.${this.run}`, JSON.stringify(this.sled.map((p) => [...[p.x, p.z, p.far].map((v) => Math.round(v * 100) / 100), p.minute])));
+    } catch { /* storage full or blocked */ }
   }
 
   private t = 0;
@@ -138,7 +150,7 @@ export class Tracks {
     this.t += dt; this.now += dt; this.grooves?.tick(this.now); if (this.drag.step()) this.dirty = 1;
     const key = `${Math.round(s.x / 3)},${Math.round(s.y / 3)},${Math.floor(s.minute / 10)}`;
     if (key === this.key && !this.dirty) return;
-    if (key === this.key && this.t < 0.12) return;
+    if (key === this.key && this.t < (this.dirty === CAN_WAIT ? 0.6 : 0.12)) return;
     this.t = 0; this.key = key; this.dirty = 0;
     this.findSign();
     const M = this.marks, snow = snowCover(this.g.season) > 0.25, px = s.x * PX, py = s.y * PX, near = (p: { x: number; y: number }) => Math.abs(p.x - px) < SEEN && Math.abs(p.y - py) < SEEN;
@@ -165,18 +177,18 @@ export class Tracks {
 
   /** Your toboggan's track near you, and which prints it has gone over since. */
   private slide() {
-    const g = this.g, s = g.s, R = SEEN / PX * S, cell = (x: number, z: number) => Math.floor(z * 4) * 65536 + Math.floor(x * 4), at = new Map<number, number>(), track: Groove[] = []; let run: Bed[] = [];
+    const g = this.g, s = g.s, R = SEEN / PX * S, crust = g.crust(), track: Groove[] = []; let run: Bed[] = [], tile = -1, hard = false;
     const end = () => { if (run.length > 1) { run[0].deep = run[run.length - 1].deep = 0.002; track.push({ ...CUTS.sled, at: run }); } run = []; };
     if (snowCover(g.season) > 0.25) for (const p of this.sled) {
+      if (Math.abs(p.x - s.x * S) > R || Math.abs(p.z - s.y * S) > R) { end(); continue; }
       const left = clamp(1 - this.clock.fill(p.minute, s.minute, false)), was = run[run.length - 1];
-      if (left <= 0.02 || Math.abs(p.x - s.x * S) > R || Math.abs(p.z - s.y * S) > R) { end(); continue; }
+      if (left <= 0.02) { end(); continue; }
       if (was && Math.hypot(was.x - p.x, was.z - p.z) > 1.6) end();
-      const x = Math.floor(p.x / S), y = Math.floor(p.z / S), hard = !g.inBounds(x, y) || SWEPT.has(g.tileAt(x, y)) || packed(g, x, y) || g.crust();
+      const x = Math.floor(p.x / S), y = Math.floor(p.z / S), at = g.idx(x, y); if (at !== tile) { tile = at; hard = crust || !g.inBounds(x, y) || SWEPT.has(g.tileAt(x, y)) || packed(g, x, y); }
       run.push({ x: p.x, z: p.z, deep: (hard ? SLED.packed : SLED.loose) * (0.4 + 0.6 * left), left: clamp(left * 1.5), far: p.far });
-      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) at.set(cell(p.x + i * 0.2, p.z + j * 0.2), p.minute);
     }
     end();
-    return { track, over: (p: TrailPoint) => (at.get(cell(p.x / PX * S, p.y / PX * S)) ?? -1) >= p.minute };
+    return { track, over: (p: TrailPoint) => (this.over.get(this.cell(p.x / PX * S, p.y / PX * S)) ?? -1) >= p.minute };
   }
 
   /** Fresh tracks in the chunks round you, a bear's or wolves' prints after a raid, a raider's round what it found. */

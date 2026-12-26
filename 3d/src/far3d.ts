@@ -60,6 +60,10 @@ export class FarCountry {
     camp.runway = (x, y) => this.over(x, y);
     this.wake();
   }
+  /** For the browser checks: what's shown, and where the yard is. */
+  about() { return { yard: yardOf(this.g), moose: this.herd?.about() ?? [], sled: this.sled.about() }; }
+  /** What's sliding along behind you, for its sound. */
+  get drags() { return this.sled.drags; }
   /** Out of season there's none of it in the world at all. */
   private wake() { if (this.awake || this.g.season < SOON) return; this.awake = true; this.group.add(this.droppings.mesh, this.ravens.mesh, this.worn.mesh, this.sled.group); }
   private ahead: Coming[] | null = null; private cow: Creature | null = null;

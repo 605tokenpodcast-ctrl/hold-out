@@ -25,7 +25,7 @@ export interface Sunk { p: TrailPoint; deep: number; left: number; far: number; 
 /** The furrows of your steps, given the newest first. `me`: where you stand in the end of the newest (metres). */
 export function furrows(steps: Iterable<Sunk>, me: { x: number; z: number }): Groove[] {
   const out: Groove[] = [], taken = new Map<number, number>(), cell = (x: number, z: number) => Math.floor(z / UNDER) * 16384 + Math.floor(x / UNDER);
-  let run: Bed[] = [], last: Sunk | null = null, n = 0;
+  let run: Bed[] = [], last: Sunk | null = null, n = 0, marked = -1;
   const end = () => { if (run.length > 1) { for (const b of [run[0], run[run.length - 1]]) b.deep *= 0.15; out.push({ ...(last!.p.shoe ? CUTS.trough : CUTS.plough), at: run.reverse() }); } run = []; last = null; };
   for (const q of steps) {
     const x = q.p.x / PX * S, z = q.p.y / PX * S, ahead = (x - me.x) * Math.cos(q.p.ang) + (z - me.z) * Math.sin(q.p.ang); n++;
@@ -38,7 +38,9 @@ export function furrows(steps: Iterable<Sunk>, me: { x: number; z: number }): Gr
     const to = last as Sunk | null, X = to ? (x + to.p.x / PX * S) / 2 : x, Z = to ? (z + to.p.y / PX * S) / 2 : z, left = clamp(q.left * 1.5), near = Math.hypot(me.x - x, me.z - z);
     if (!to && n < 4 && near < 1.6) run.push({ x: me.x, z: me.z, deep: 0.03, left, far: q.far + near });
     run.push({ x: X, z: Z, deep: q.deep * DOWN * (0.3 + 0.55 * q.left), left, born: (to ?? q).born, far: to ? (q.far + to.far) / 2 : q.far }); last = q;
-    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const k = cell(x + i * UNDER, z + j * UNDER); if (!taken.has(k)) taken.set(k, n); }
+    if (cell(x, z) === marked) continue; // (all of these have it already)
+    marked = cell(x, z);
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const k = marked + j * 16384 + i; if (!taken.has(k)) taken.set(k, n); }
   }
   end();
   return out;

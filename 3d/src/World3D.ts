@@ -911,7 +911,7 @@ export default class World3D implements World {
     this.speed += (speed - this.speed) * Math.min(1, dt * 14);
     this.stride += dt * strideRate(Math.max(0.5, this.speed)) * m.cadence * (m.limp ? limpRate(f) : 1);
     const n = Math.floor(this.stride / Math.PI + 0.5);
-    if (n !== this.lastStep) { if (this.room) sound.step(surfaceAt(Tile.Forest, 0, 'open', 50), m.limp && n % 2 === 1, squelch(g.s.survivor.wetness)); else sound.walk(g, m.limp && n % 2 === 1); }
+    if (n !== this.lastStep) { if (this.room) sound.step(surfaceAt(Tile.Forest, 0, 'open', 50), m.limp && n % 2 === 1, squelch(g.s.survivor.wetness)); else sound.walk(g, m.limp && n % 2 === 1, this.far.drags); }
     if (n !== this.lastStep) this.landed = n;
     this.lastStep = n;
   }

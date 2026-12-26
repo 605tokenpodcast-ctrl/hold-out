@@ -9,7 +9,7 @@ import { WORLD_GEN } from '../src/sim/world';
 import { hunt, huntOdds, trackKind, tracksIn } from '../src/sim/wildlife';
 import { stalk } from '../src/sim/hunting';
 import { packed } from '../src/sim/winter';
-import { yardFor, yardOf, yardOn, yardHere } from '../src/sim/yard';
+import { yardFor, yardMood, yardOf, yardOn, yardHere } from '../src/sim/yard';
 import * as B from '../src/sim/balance';
 import { at, campOn, job, plainDay, said, step, when, ground } from './winter-camp';
 
@@ -66,8 +66,10 @@ describe('big game in deep snow', () => {
 
   it('makes a hunt near camp a long shot', () => {
     at(g, g.world.drops[0].x, g.world.drops[0].y);
-    when(g, 44, 12); const before = huntOdds(g, 'bow'); when(g, day, 12); const now = huntOdds(g, 'bow');
-    if (!before.tracks && !now.tracks && g.climate.weather === 'clear') expect(now.big).toBeLessThan(before.big * 0.6);
+    // From early in the winter to deep in it, on days alike for a hunt: calm, clear or grey, with no tracks about.
+    const alike = (from: number) => { for (let d = from; ; d++) { when(g, d, 12); const o = huntOdds(g, 'bow'); if (!o.tracks && !g.crust() && g.climate.mark === undefined && ['clear', 'overcast'].includes(g.climate.weather)) return o; } };
+    const before = alike(38), now = alike(day);
+    expect(g.day).toBeLessThan(70); expect(now.big).toBeCloseTo(before.big * B.YARD_HOME, 6);
     expect(now.small).toBeGreaterThan(0.2); // the ptarmigan stay
   });
 });
@@ -80,6 +82,31 @@ describe('hunting the yard', () => {
     const o = inYard(DAWN(day), 700);
     expect(o.tracks).toBe(true); expect(o.yard).toBe('settled');
     expect(o.big).toBeCloseTo(B.BIG_GAME_TRACKS * B.YARD_ODDS * 1.5, 4);
+  });
+  it('is as good anywhere in it as in the middle, and every track in it is a moose track', () => {
+    const middle = inYard(DAWN(day), 700).big;
+    for (let dy = -B.YARD_R; dy <= B.YARD_R; dy++) for (let dx = -B.YARD_R; dx <= B.YARD_R; dx++) {
+      at(g, y.x + dx, y.y + dy); if (!yardHere(g)) continue;
+      const o = huntOdds(g, 'bow'), c = g.chunkOf(g.tx, g.ty);
+      expect(o.big, `${dx},${dy}`).toBeCloseTo(middle, 6); expect(o.tracks).toBe(true); expect(trackKind(g, c)).toBe('moose'); expect(tracksIn(g, c, day)).toBe(true);
+    }
+  });
+  it('a tree coming down near them is heard: they are wary again', () => {
+    const h = campOn(55, 12), d = plainDay(h, 55), z = yardOf(h)!;
+    const fell = (far: number) => {
+      const o = h.world.objects.find((q) => q.type === 'spruce' && h.amountOf(q) > 0 && Math.abs(Math.hypot(q.x - z.x, q.y - z.y) - far) < 2 && h.canWalk(q.x, q.y + 1))!;
+      when(h, d, 12); at(h, o.x, o.y + 1); h.s.yard = { found: d, heard: h.s.minute - 900, taken: 0, near: true };
+      expect(yardMood(h)).toBe('settled'); job(h, 'fell')!.run(); return yardMood(h);
+    };
+    expect(fell(5)).toBe('wary'); expect(fell(B.YARD_NEAR + 12)).toBe('settled');
+  });
+  it('a hunt in it that comes to nothing is told as what it was, and leaves them wary from when it ended', () => {
+    for (const how of ['roll', 'stalk'] as const) {
+      inYard(DAWN(day), 700); g.s.luck = {}; const a = job(g, 'hunt')!, n = g.s.log.length, none = { ...huntOdds(g, 'bow'), big: 0, small: 0 };
+      if (how === 'roll') { g.advance(a.minutes, 2); hunt(g, 'bow', none); } else stalk(g, a, none);
+      const line = said(g, n).find((t) => /nothing to show/.test(t))!; expect(line).toMatch(/moose/); expect(line).not.toMatch(/[Tt]hree hours/);
+      expect(g.s.yard!.heard).toBe(g.s.minute);
+    }
   });
   it('they hear you come in: half as good till you have kept still a night', () => {
     const now = inYard(DAWN(day), 60), later = inYard(DAWN(day), B.YARD_SETTLE);
@@ -154,8 +181,8 @@ describe('finding it', () => {
   });
 
   it('on open ground at first light you see ravens over it, from your own door too; asleep or in the trees you do not', () => {
-    const dawn = (where: Tile, roof = false, asleep = false) => {
-      const g = campOn(55, 12, { bare: true }), y = yardOf(g)!, d = plainDay(g, 55);
+    const dawn = (where: Tile, roof = false, asleep = false, seed = 'far') => {
+      const g = campOn(55, 12, { bare: true, seed }), y = yardOf(g)!, d = plainDay(g, 55);
       let spot = { x: g.tx, y: g.ty }, best = 99;
       for (let ty = 0; ty < g.world.h; ty++) for (let tx = 0; tx < g.world.w; tx++) { const q = Math.hypot(tx - g.world.drops[0].x, ty - g.world.drops[0].y); if (g.tileAt(tx, ty) === where && q < best) { best = q; spot = { x: tx, y: ty }; } }
       when(g, d, sunTimes(d).rise - 0.6); at(g, spot.x, spot.y);
@@ -167,6 +194,7 @@ describe('finding it', () => {
       return line;
     };
     expect(dawn(Tile.Water)).toBeTruthy(); expect(dawn(Tile.Water)).not.toMatch(/door/);
+    for (const seed of ['r1', 'r2', 'r3', 'r4']) expect(dawn(Tile.Water, false, false, seed)).not.toMatch(/again/); // the first time you see them
     expect(dawn(Tile.Sand, true)).toMatch(/door/); // a camp on the shore: most of a winter's first light is spent there
     expect(dawn(Tile.Sand, true, true)).toBeFalsy();
     expect(dawn(Tile.Forest)).toBeFalsy();

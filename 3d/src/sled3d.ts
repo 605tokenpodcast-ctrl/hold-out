@@ -134,7 +134,7 @@ export class Sled {
     this.group.visible = !me.away;
     if (this.how === 'behind') this.follow(dt, me);
     this.pack();
-    d.load.visible = this.how !== 'camp' && this.loaded.at > this.home && this.g.s.minute - this.loaded.at < LADEN;
+    d.load.visible = this.how !== 'camp' && this.laden();
     if (this.how === 'camp') this.upright(); else this.lie(dt, me);
   }
   /** The shade under it. */
@@ -205,6 +205,9 @@ export class Sled {
     line.done();
   }
 
+  private laden() { return this.loaded.at > this.home && this.g.s.minute - this.loaded.at < LADEN; }
+  /** What's sliding along behind you, for its sound. */
+  get drags(): 'empty' | 'loaded' | null { return this.how !== 'behind' ? null : this.laden() ? 'loaded' : 'empty'; }
   /** Whether you loaded it just lately: the log says when you packed meat out. */
   private pack() {
     const L = this.g.s.log, last = L[L.length - 1]; if (last === this.loaded.log) return; this.loaded.log = last;

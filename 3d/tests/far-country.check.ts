@@ -195,14 +195,23 @@ describe('the toboggan', () => {
   it('is loaded after meat has been packed out, till you are back; and there is none without one', () => {
     const { h, home, sled, go } = rig(); at(h, home.x + 20, home.y); go(0.2); expect(sled.about().loaded).toBe(false);
     for (let i = 0; i < 210; i++) h.log(`Day ${i}.`); go(0.1); // (the log keeps its last 200 lines)
-    h.log('Packed the last 40,000 calories of the moose.', 'good'); go(0.1); expect(sled.about().loaded).toBe(true);
-    h.s.minute += 3000; go(0.1); expect(sled.about().loaded).toBe(false); expect(sled.group.visible).toBe(true); delete h.s.inv.toboggan; go(0.1); expect(sled.group.visible).toBe(false); expect([...sled.footing()]).toEqual([]); sled.dispose();
+    h.log('Packed the last 40,000 calories of the moose.', 'good'); go(0.1); expect(sled.about().loaded).toBe(true); expect(sled.drags).toBe('loaded');
+    h.s.minute += 3000; go(0.1); expect(sled.about().loaded).toBe(false); expect(sled.drags).toBe('empty'); expect(sled.group.visible).toBe(true); delete h.s.inv.toboggan; go(0.1); expect(sled.group.visible).toBe(false); expect(sled.drags).toBeNull(); expect([...sled.footing()]).toEqual([]); sled.dispose();
   });
   it('leaves a flat track, which smooths over the prints it has gone across and not the ones after', () => {
     const p = ground(g, Tile.Forest); when(g, day, 12); g.s.trail = {}; pack(g, { x: p.x - 1, y: p.y }, { x: p.x + 5, y: p.y }); const a = trailOf(g); a.walk(p.x, p.y + 0.5, 12); const fresh = Math.max(...a.prints.filter((m) => m.kind === 'boot').map((m) => m.dark));
     g.s.minute += 1; for (let i = 0; i < 12; i++) a.t.slid((p.x + i * 0.2) * S, (p.y + 0.5) * S); a.t.update(1);
     const over = a.prints.filter((m) => m.kind === 'boot' && m.x < p.x + 2), past = a.prints.filter((m) => m.kind === 'boot' && m.x > p.x + 2.5); for (const m of over) expect(m.dark).toBeLessThan(fresh * 0.5); expect(past.length).toBeGreaterThan(0); for (const m of past) expect(m.dark).toBeGreaterThan(fresh * 0.9);
     expect(a.grooves().filter((q) => q.half === CUTS.sled.half)).toHaveLength(1);
+  });
+});
+
+describe('its track, kept on the device', () => {
+  it('goes with the run: one begun again at the same place without a toboggan has none left of the last', () => {
+    const kept = new Map<string, string>(); vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+    const h = campOn(day, 12), marks = { clear() {}, add() {}, done() {} } as unknown as Marks, of = (k: Game) => new Tracks(k, marks, 'again', () => false), a = of(h);
+    for (let i = 0; i < 9; i++) a.slid(h.s.x * S + i * 0.5, h.s.y * S); a.save(); expect(kept.has('3d.sled.again')).toBe(true);
+    of(campOn(3, 9)).save(); expect(kept.has('3d.sled.again')).toBe(false); vi.unstubAllGlobals(); vi.stubGlobal('Image', class { src = ''; decode() { return Promise.resolve(); } });
   });
 });
 

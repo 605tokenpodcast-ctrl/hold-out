@@ -51,7 +51,7 @@ const GOLDEN: Record<number, string> = {
 /** The same for deep winter's own rules: they begin after the twenty days above. */
 const GOLDEN_WINTER: Record<number, string> = {
   32: '605ac527',
-  33: '06e5619d', // (and the far country's table with it, tests/far-table.ts)
+  33: '174e9d52', // (and the far country's table with it, tests/far-table.ts)
 };
 
 function fnv(text: string): string {

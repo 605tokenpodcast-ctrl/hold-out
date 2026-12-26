@@ -9,7 +9,6 @@ import { WorldScene } from '../game/WorldScene';
 import { objectName, mayAct, TAP_MS, TAP_SLOP, PLACE_LODGE, type TapKind, idleNote, inReach } from '../game/tap';
 import { view, setSharp } from '../game/textures';
 import { dragToWorld } from '../game/view';
-import { pickNearest } from '../game/pick-texture';
 import { loadSave, writeSave, clearSave, myChallenges, rememberChallenge, holdRun } from './save';
 import { introCards } from './intro';
 import { getBackend } from '../net';
@@ -626,7 +625,6 @@ export class Ui {
     this.scene = null;
     // Drawn at the screen's real pixel density (up to 2x) and shown at CSS size, so the art is
     // sharp on phones. Smooth filtering: the art is painted, not pixel art.
-    pickNearest(Phaser.Renderer.WebGL.WebGLRenderer);
     this.phaser = new Phaser.Game({
       type: Phaser.AUTO,
       parent: 'game-host',
@@ -1569,7 +1567,7 @@ export class Ui {
 /** What each build needs besides its materials (every structure has a line, so a new one can't be left out). */
 const RECIPE_NEEDS: Record<StructureType, string> = {
   campfire: '', leanto: 'your tarp', debris: '', aframe: 'a long day of work', quinzhee: 'deep snow',
-  cabin: 'an axe or saw, days of work', rack: 'a fire beside it to smoke food', cache: '', snare: 'a length of snare wire, in cover',
+  cabin: 'an axe or saw, days of work', rack: 'a fire beside it to smoke food', cache: '', snare: 'a length of snare wire, in cover (or a noose of twisted cordage, over a hare runway in deep snow)',
   tipup: 'a hook, at an ice hole', cairn: 'open ground', gillnet: 'your net, at open water',
 };
 const RECIPE_HELP = `<ul class="small">${RECIPES.map((r) => `<li>${r.name}: ${[

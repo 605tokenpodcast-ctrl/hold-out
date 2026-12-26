@@ -14,7 +14,7 @@ import { robbers, campSmell } from '../game/camp-birds';
 import { longNightHours } from '../sim/nights';
 import { dripping, thawing, roomHeat, warmth } from '../game/room-look';
 import { hardSky, meltNow } from '../game/winter-look';
-import { dragging, ravensOver, wadeDepth } from '../game/far-look';
+import { ravensOver, wadeDepth } from '../game/far-look';
 
 type At = { x: number; y: number };
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -931,10 +931,9 @@ export class Sound {
     this.rainLevel = 0;
   }
 
-  /** A foot lands where you are now, in the walk cycle of either game. `soft`: the bad foot of a sprain. */
-  walk(g: Game, soft: boolean) {
+  /** A foot lands where you are now, in the walk cycle of either game. `soft`: the bad foot of a sprain. `drags`: the toboggan behind you, as it's drawn. */
+  walk(g: Game, soft: boolean, drags: keyof typeof SLIDE | null) {
     this.step(surfaceAt(g.tileAt(g.tx, g.ty), snowCover(g.season), iceState(g.season), g.air, g.crust(), wadeDepth(g)), soft, squelch(g.s.survivor.wetness));
-    const drags = dragging(g);
     if (drags) this.slide(drags);
   }
   /** The toboggan sliding along behind you, a beat after your step. */
