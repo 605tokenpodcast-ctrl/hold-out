@@ -78,6 +78,8 @@ The `.bin` files are fetched by `packed.ts`. The web build sends them out as gzi
 Prints (`tracks.ts` says where, `Marks` in `fx.ts` draws them) are one picture of heights, `prints.webp` (`art/prints.py`). As it loads, `pressed` in `paint.ts` works out which way every
 place in it slopes and how much of the sky and of a low sun its walls hide, and each print is lit by whatever lights the snow there: sun, fire or headlamp. `Land.tone` says where a meadow is
 green, pale or brown, for the ground and for the grass on it alike, so change its colours there and in `block` in `plants.ts` together.
+A load of meat leaves a groove from the kill to camp (`drag.ts`): it's laid along the way you walk once you've packed a load, in pieces half over
+each other (`groove` in `paint.ts` is their picture), fades as your prints do and is kept on the device with the run (`3d.drag.<run>`).
 
 `contact.ts` puts soft shade where feet, trunks, stones and walls meet the ground, whatever the light and with shadows off.
 A new thing that stands or walks there says so in its own `footing()`. What hides you from the camera fades by thinning out
@@ -101,7 +103,8 @@ sawn ends, so a whole camp's wood is one mesh. `CampMats.bark` and `.wood` go wh
 
 Some things are worked out from the run's own record, for looks only: `mess.ts` lays out what a raid leaves (from the log's
 wording, so a reworded raid line needs its pattern there; a test checks them), and `pot.ts` blackens the pot by how often
-it has been over a fire and says when things steam.
+it has been over a fire and says when things steam. `soot.ts` blackens a cabin's chimney and hearth by how long fires have
+burned in it. The rules don't record that, so it's counted as you play and kept on the device with the run (`3d.soot.<run>`).
 
 The rules know a campfire's tile and no more. It's drawn where you laid it: a step in front of where you stood, on its own
 tile or a little over its edge (`fireLay` in `camp.ts`), and that spot is kept on the device with the run
@@ -113,6 +116,7 @@ trodden round a shelter, as far out as its cover reaches, is drawn by the ground
 A cabin is a room you stand in (`room.ts`). Its door is a job of the rules (`door` in `../src/sim/camp.ts`, `doorShut` on the cabin) that only
 this game puts on the menu (`doors` in `ui3d.ts`), and you can tap the door itself. Shut, the room has the light of its window and its fire. Walking
 out swings it open for a moment and changes nothing in the rules. The drafts of a worn cabin (`drafts.ts`) are looks only: how far the chinking has
-gone, the wind and the snow say how the flames lean, where the cold air steams in and how deep the snow lies along the wall.
+gone, the wind and the snow say how the flames lean, where the cold air steams in and how deep the snow lies along the wall. From outside at night,
+with a fire in, its light shows in the same gaps (`seams.ts`).
 
 A rules change in `../src/sim` reaches both games. A new structure, animal or work pose there needs a model here.

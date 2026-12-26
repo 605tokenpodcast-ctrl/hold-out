@@ -20,6 +20,7 @@ import { view } from '../../src/game/textures';
 import { bowSaw, toolShape } from './figure';
 import { Flame, PUFF, Puffs } from './fx';
 import { gear, gearReady, type Gear, tool, toolsReady } from './gear';
+import { hearthStain, sootyHearth } from './soot';
 import { PotUse, sootOf, sootyPot } from './pot';
 import type { Textures } from './paint';
 
@@ -133,8 +134,8 @@ export class Room {
   private soot() { return this.g.s.kit.includes('pot') ? sootOf(this.use.count(this.g.s)) : 0; }
   readonly spin: { yaw: number; pitch: number; dist: number };
 
-  /** `into`: the way the shelter lies from its doorstep (Camp.dirOf). */
-  constructor(private g: Game, readonly st: Structure, private mats: CampMats, private tex: Textures, private own: RoomMats, into: readonly [number, number] = [0, -1]) {
+  /** `into`: the way the shelter lies from its doorstep (Camp.dirOf). `stain`: how sooty its hearth is by now, 0..1 (Camp.hearths). */
+  constructor(private g: Game, readonly st: Structure, private mats: CampMats, private tex: Textures, private own: RoomMats, into: readonly [number, number] = [0, -1], private stain: () => number = () => 0) {
     this.film = tex.flame; own.frost.value = 0;
     this.kind = st.type as Kind; const P = this.plan = PLANS[this.kind];
     this.pos.z = P.d / 2 - 0.35;
@@ -233,9 +234,9 @@ export class Room {
       }
       // The hearth: a stone bay and its chimney, laid in clay.
       const F = this.plan.fire;
-      if (M.gear) b.add(M.gear.stone, gear('hearth'), 0xffffff, trs([F[0], 0, F[2]]));
+      if (M.gear) b.add(M.gear.stone, sootyHearth(this.stain()), 0xffffff, trs([F[0], 0, F[2]]));
       else b.box(this.own.pack, [F[0], 1.05, F[2] - 0.62], [0.95, 2.1, 0.3], '#5f5243');
-      if (!M.gear) for (let i = 0; i < 46; i++) { const y = (i % 12) * 0.17, k = Math.floor(i / 12), x = F[0] + [-0.55, 0.55, -0.25, 0.25][k], z = k > 1 ? F[2] - 0.52 : F[2] - 0.3; if (k < 2 && y > 1.0) continue; stone(b, M.rock, i, [x + (r() - 0.5) * 0.08, 0.08 + y, z], [0.46, 0.25, 0.44], ['#6a665f', '#7c766d', '#5a564f', '#77695a'][Math.floor(r() * 4)], [0, r() * 6, 0]); }
+      if (!M.gear) for (let i = 0; i < 46; i++) { const y = (i % 12) * 0.17, k = Math.floor(i / 12), x = F[0] + [-0.55, 0.55, -0.25, 0.25][k], z = k > 1 ? F[2] - 0.52 : F[2] - 0.3; if (k < 2 && y > 1.0) continue; stone(b, M.rock, i, [x + (r() - 0.5) * 0.08, 0.08 + y, z], [0.46, 0.25, 0.44], new THREE.Color(['#6a665f', '#7c766d', '#5a564f', '#77695a'][Math.floor(r() * 4)]).multiplyScalar(1 - hearthStain(this.stain(), x - F[0], y, z - F[2])), [0, r() * 6, 0]); }
     } else {
       b.add(this.own.floor, new THREE.PlaneGeometry(w, d, 12, 12).rotateX(-Math.PI / 2), '#5c5145');
       const tex = this.tex, top = h, frame = this.kind === 'aframe', back = frame ? top : 0.35, mat = tex.thatch ? this.own.bough : this.own.pack, col = tex.thatch ? new THREE.Color(1.9, 1.25, 0.72) : '#a5834f';
@@ -260,10 +261,10 @@ export class Room {
   refresh() {
     const g = this.g, s = g.s, inv = s.inv, f = this.fireOf(), has = (k: string) => s.kit.includes(k), n = (k: string) => Math.min(6, Math.ceil(inv[k] ?? 0));
     const food = ['fish_raw', 'fish_cooked', 'fish_dried', 'meat_raw', 'meat_cooked', 'meat_dried', 'salted', 'fat', 'berries', 'mushrooms', 'roots', 'bannock', 'flour', 'trailmix', 'pemmican', 'bars'].map((k) => Math.min(3, Math.ceil(inv[k] ?? 0)));
-    const come = `${gearReady()}${toolsReady()}${this.walled && shelterLook(this.st, 0).gaps}`;
+    const come = `${gearReady()}${toolsReady()}${this.walled && `${shelterLook(this.st, 0).gaps}${this.stain()}`}`;
     const key = [f ? fireKey(f.fuel, f.coals) : '-', Math.min(12, g.count('log')), Math.min(8, g.count('stick')), food.join(''), g.count('water') > 0, g.count('spear') > 0, g.count('snowshoes') > 0, g.count('cordage') > 0, g.count('firstaid') > 0, (s.carved ?? []).join(), this.soot(), come].join('|');
     if (key === this.key) return;
-    if (this.come !== come && this.key) { dispose(this.shell); this.shell = this.build(); this.scene.add(this.shell); } // the shapes came, or the chinking went or was seen to, while you were in here
+    if (this.come !== come && this.key) { dispose(this.shell); this.shell = this.build(); this.scene.add(this.shell); } // the shapes came, the chinking went or was seen to, or the hearth got sootier, while you were in here
     this.key = key; this.come = come;
     for (const x of this.flames) x.mesh.removeFromParent(); this.flames = [];
     for (const c of [...this.stuff.children]) dispose(c);

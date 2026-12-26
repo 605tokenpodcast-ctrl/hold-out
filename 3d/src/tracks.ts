@@ -3,9 +3,11 @@ import type { Game } from '../../src/sim/game';
 import { FOG_CHUNK } from '../../src/sim/state';
 import { hash2 } from '../../src/sim/rng';
 import { snowCover } from '../../src/sim/climate';
-import { FillClock, loadTrail, printAlpha, saveTrail, TRAIL_CAP, type Shelf, type TrailPoint } from '../../src/game/trail';
+import { FillClock, loadTrail, printAlpha, saveTrail, TRAIL_CAP, type TrailPoint } from '../../src/game/trail';
 import { birdSign, birdSignChunk, hareChunk, hareRun, raiderTrail, raidTrail, scatSpot, trackKind, trackTrail, type Print } from '../../src/game/critter-spots';
+import { DRAG, Drag, type Scuff } from './drag';
 import type { Marks, PrintKind } from './fx';
+import { shelf } from './shelf';
 
 /** The shared helpers work in the 2D game's world pixels, 16 to a tile. */
 export const PX = 16;
@@ -14,12 +16,10 @@ const WEAR_START = 3, WEAR_FULL = 10, WEAR_KEEP = 2 * 1440, WEAR_FADE = 4 * 1440
 const SEEN = 17 * PX;
 /** The most of your own prints drawn at once, the newest: the rest of the room is the animals'. */
 const OWN = 900;
+/** And of the pieces of the groove a load of meat leaves (#255). */
+const DRAWN = 300;
 /** Whether a print is a left foot's: it fell to the left of the one before. */
 const isLeft = (was: { x: number; y: number } | undefined, p: { x: number; y: number }, ang: number) => !!was && (p.y - was.y) * Math.cos(ang) < (p.x - was.x) * Math.sin(ang);
-/** This game's trails, apart from the 2D game's. */
-export const shelf: Shelf = {
-  getItem: (k) => localStorage.getItem(`3d.${k}`), setItem: (k, v) => localStorage.setItem(`3d.${k}`, v), removeItem: (k) => localStorage.removeItem(`3d.${k}`),
-};
 
 /** Your camp: the nearest shelter or fire to you, within 40 tiles. */
 export function campBy(g: Game): { x: number; y: number } | null {
@@ -45,9 +45,11 @@ export class Tracks {
   /** `dark`/`mud`: a mark of its own colour (scat stays dark brown on snow), not a print pressed into the ground. */
   private sign: { kind: PrintKind; len: number; prints: Print[]; dark?: number; mud?: boolean }[] = [];
   private signKey = '';
+  /** The trail your meat leaves on its way home from a kill (#255). */
+  readonly drag: Drag;
 
   constructor(private g: Game, private marks: Marks, private run: string, private tree: (x: number, y: number) => boolean) {
-    this.clock = new FillClock(g.s.seed, g.sky);
+    this.clock = new FillClock(g.s.seed, g.sky); this.drag = new Drag(g, run);
     let pts: TrailPoint[] = [];
     if (run) try { pts = loadTrail(shelf, run); } catch { /* storage blocked */ }
     this.pts = pts.some((p) => p.minute > g.s.minute) ? [] : pts;
@@ -90,8 +92,10 @@ export class Tracks {
     this.dirty = 1;
     if (++this.unsaved >= 60) this.save();
   }
+  /** How plain a piece of the groove still is: it fills as a footprint does. */
+  private plain = (p: Scuff) => printAlpha(this.clock, { ...p, soft: false }, this.g.s.minute);
   save() {
-    this.unsaved = 0;
+    this.unsaved = 0; this.drag.keep((p) => this.plain(p) > 0.03); this.drag.save();
     if (!this.run) return;
     try { saveTrail(shelf, this.run, this.pts); } catch { /* storage full or blocked */ }
     try { shelf.setItem(`wear.${this.run}`, JSON.stringify([...this.wear].map(([i, w]) => [i, Math.round(w.n * 10) / 10, w.last]))); } catch { /* storage full or blocked */ }
@@ -100,7 +104,7 @@ export class Tracks {
   private t = 0;
   update(dt: number) {
     const s = this.g.s;
-    this.t += dt;
+    this.t += dt; if (this.drag.step()) this.dirty = 1;
     const key = `${Math.round(s.x / 3)},${Math.round(s.y / 3)},${Math.floor(s.minute / 10)}`;
     if (key === this.key && !this.dirty) return;
     if (key === this.key && this.t < 0.12) return;
@@ -108,6 +112,10 @@ export class Tracks {
     this.findSign();
     const M = this.marks, snow = snowCover(this.g.season) > 0.25, px = s.x * PX, py = s.y * PX, near = (p: { x: number; y: number }) => Math.abs(p.x - px) < SEEN && Math.abs(p.y - py) < SEEN;
     M.clear();
+    for (let L = this.drag.list, i = L.length - 1, n = 0; i >= 0 && n < DRAWN; i--) {
+      const p = L[i], a = Math.abs(p.x - s.x) < SEEN / PX && Math.abs(p.y - s.y) < SEEN / PX ? this.plain(p) : 0;
+      if (a > 0.03) { M.add('drag', p.x, p.y, p.ang, p.big ? DRAG.moose : DRAG.deer, a, true, i % 2 === 1); n++; }
+    }
     for (let i = this.pts.length - 1, n = 0; i >= 0 && n < OWN; i--) {
       const p = this.pts[i];
       if (!near(p)) continue;
