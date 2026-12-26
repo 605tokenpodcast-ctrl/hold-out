@@ -81,7 +81,10 @@ Your own shelters don't thin out: what `Build` makes with `home` set stays whole
 of them instead. `eye.ts` knows each shelter's solid shape at each stage of building (`shape`) and what it takes to see you past
 it: lift over the roof, come in closer, or swing round to the open side (`clearView`, `openSide`, used by `lookFrom` in
 `World3D.ts`). The same shapes give the footprint you walk round (`wallBy`). A new shelter in `../src/sim` needs a `BODY`,
-a `FOOT` and a shape there, and `tests/eye.check.ts` fails until it has them. Only when you're wedged where no view is clear,
+a `FOOT` and a shape there, and `tests/eye.check.ts` fails until it has them. `tests/camp.check.ts` builds each finished shelter
+and fails if any of it that could hide you lies outside its shape (draw a shelter bigger and its shape must follow), or if any
+mesh of a camp doesn't say whether it's a shelter's: `Build.group` sees that each does, and a shape drawn with a camp's material
+that's made some other way must say so too (`aHome` on every corner, 1 or 0). Only when you're wedged where no view is clear,
 on a ride or on a hunt do shelters give way like trees (`U.home` at 0).
 `glow.ts` lays the halo round fires, embers, northern lights and a low sun over the finished picture, on the first three pace
 steps only and never by day. It is not for showing how the survivor is doing.
