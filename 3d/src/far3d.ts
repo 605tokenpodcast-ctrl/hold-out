@@ -3,25 +3,36 @@
  * near it and drawn while it's near. Looks only: nothing here changes a run.
  */
 import * as THREE from 'three';
-import { ravensOver, yardSigns } from '../../src/game/far-look';
+import { ravensOver, runwayPrints, yardSigns } from '../../src/game/far-look';
 import type { Print } from '../../src/game/critter-spots';
 import { YARD_R } from '../../src/sim/balance';
 import type { Game } from '../../src/sim/game';
+import { hash2 } from '../../src/sim/rng';
+import { onRunway, runsWorn, runways } from '../../src/sim/trapline';
+import { Tile } from '../../src/sim/world';
 import { yardOf, yardOn } from '../../src/sim/yard';
 import type { Animals } from './animals';
+import type { Camp } from './camp';
 import type { Patch } from './contact';
+import { BODY } from './eye';
 import { YARD } from './flora';
+import { CUTS, Grooves } from './grooves';
 import { Herd } from './herd';
-import { S } from './kit';
+import { S, rand } from './kit';
 import type { Land } from './land';
 import { isTree, type Plants } from './plants';
 import { Ravens } from './ravens3d';
+import { Sled, type Puller } from './sled3d';
 import type { Tracks } from './tracks';
-import type { Post } from './ways';
-import { Droppings, Trodden, bedIce, heaps, hoofprints, stubs, type Pellet } from './yard3d';
+import { Way, type Post } from './ways';
+import { Droppings, Trodden, bedIce, heaps, hoofprints, pills, stubs, type Pellet } from './yard3d';
 
 /** Tiles from any of its ground at which the yard is laid into the land: well past where you'd see it. */
 const LAID = 60;
+/** Tiles from you to the nearest of a hare's runway within which it's drawn, and how deep it's worn (metres). */
+const NEAR = 20, WORN = 0.12;
+/** How far a runway strays from its tiles' middles and keeps from a trunk (metres). */
+const RUNS = { wander: 0.3, room: 0.16 };
 /** How far round itself each thing keeps a trail (metres). */
 const ROUND: Record<string, number> = { spruce: 0.18, birch: 0.16, snag: 0.18, rocks: 0.75, deadfall: 0.8, bush: 0.3 };
 
@@ -29,11 +40,26 @@ export class FarCountry {
   readonly group = new THREE.Group();
   private yard: { T: Trodden; prints: Print[]; heaps: Pellet[]; parts: THREE.Mesh<THREE.BufferGeometry, THREE.Material>[] } | null = null;
   private droppings: Droppings; private ravens: Ravens; private herd: Herd | null = null; private key = '';
+  /** The hares' runways as they lie, each worked out when you first come near it. */
+  private runs = new Map<number, { way: Way; prints: Print[]; heaps: Pellet[] }>(); private runsOn = false; private worn: Grooves; private sled: Sled;
 
-  constructor(private g: Game, private land: Land, private plants: Plants, private tracks: Tracks, private animals: Animals, private floor: (x: number, y: number) => number, crowns: () => Iterable<{ x: number; z: number; h: number }>, fog: THREE.Fog) {
-    this.droppings = new Droppings(floor); this.ravens = new Ravens(floor, crowns, fog); this.group.add(this.droppings.mesh, this.ravens.mesh);
+  constructor(private g: Game, private land: Land, private plants: Plants, private tracks: Tracks, private animals: Animals, camp: Camp, private floor: (x: number, y: number) => number, crowns: () => Iterable<{ x: number; z: number; h: number }>, fog: THREE.Fog) {
+    this.droppings = new Droppings(floor); this.ravens = new Ravens(floor, crowns, fog); this.worn = new Grooves(floor, 700);
+    this.sled = new Sled(g, {
+      floor, posts: (x, z) => this.postsBy(x, z), solids: () => camp.solids, mats: () => camp.mats, slid: (x, z) => tracks.slid(x, z),
+      dry: (x, z) => ![Tile.Deep, Tile.Water, Tile.Creek].includes(g.tileAt(Math.floor(x / S), Math.floor(z / S))),
+      shelter: (x, y) => { const st = g.s.structures.find((o) => o.x === x && o.y === y && BODY[o.type]), [dx, dz] = st ? camp.dirOf(st) : [0, 0]; return st ? { dx, dz, ...BODY[st.type] } : null; },
+    });
+    camp.runway = (x, y) => this.over(x, y);
+    this.group.add(this.droppings.mesh, this.ravens.mesh, this.worn.mesh, this.sled.group);
   }
   private *posts(): Iterable<Post> { for (const p of this.plants.spots.values()) { const r = ROUND[p.o.type]; if (r) yield { x: p.x, z: p.z, r: r * p.s }; } }
+  /** Those on the tiles round a place (metres). */
+  private postsBy(x: number, z: number): Post[] {
+    const g = this.g, out: Post[] = [], tx = Math.floor(x / S), ty = Math.floor(z / S);
+    for (let y = ty - 1; y <= ty + 1; y++) for (let X = tx - 1; X <= tx + 1; X++) if (g.inBounds(X, y)) for (const o of g.objIndex.get(g.idx(X, y)) ?? []) { const r = ROUND[o.type], p = r && this.plants.spots.get(o.id); if (r && p) out.push({ x: p.x, z: p.z, r: r * p.s }); }
+    return out;
+  }
   /** Trodden ground (tiles), for the paths painted on it. */
   *trod(): Iterable<number> { if (this.yard) yield* this.yard.T.yard.trod; }
 
@@ -42,27 +68,50 @@ export class FarCountry {
     const g = this.g, yd = !this.yard && yardOn(g) && yardOf(g); if (!yd) return false;
     let off = Infinity; for (const t of yd.trod) off = Math.min(off, Math.hypot(t % g.world.w - g.s.x, Math.floor(t / g.world.w) - g.s.y)); if (off > LAID) return false;
     const posts = [...this.posts()], T = new Trodden(g.world, yd, yardSigns(g.world, g.s.slot), this.land.relief, posts);
-    this.land.tread(T); this.plants.tread(T.yard.trod);
+    this.land.tread(T); this.clear(T.yard.trod);
     const trees = [...this.plants.spots.values()].filter((p) => T.signs.bitten.has(p.o.id) && isTree(p.o.type)), parts = [bedIce(T, this.floor), stubs(trees)];
     YARD.value.set((yd.x + 0.5) * S, (yd.y + 0.5) * S, (YARD_R + 2.5) * S); this.group.add(...parts);
     this.herd = new Herd(g, this.animals, this.floor, posts); this.group.add(this.herd.group);
     this.yard = { T, prints: hoofprints(T), heaps: heaps(T), parts };
     return true;
   }
-  /** `cam`: what the picture's taken from. `hunting`: you've an animal in front of you, and what you see of any is what you can shoot. */
-  update(dt: number, cam: THREE.PerspectiveCamera, hunting: boolean) {
-    this.herd?.update(dt, hunting, cam); this.ravens.update(dt, ravensOver(this.g), this.g.day, cam);
-    const s = this.g.s, key = `${Math.round(s.x / 2)},${Math.round(s.y / 2)},${!!this.yard}`;
+  /** Ground they've trodden: nothing small stands on it, and no snow lies heaped. */
+  private bare = new Set<number>(); private clear(more: Iterable<number>) { for (const t of more) this.bare.add(t); this.plants.tread(this.bare); }
+  /** The hares' runways near you. */
+  private near() {
+    const g = this.g, s = g.s; if (!this.runsOn) return [];
+    return runways(g.world, s.slot).lines.map((line, i) => ({ i, off: Math.min(...line.map((p) => Math.hypot(p.x + 0.5 - s.x, p.y + 0.5 - s.y))) })).filter((q) => q.off < NEAR).sort((a, b) => a.off - b.off).map((q) => this.run(q.i));
+  }
+  /** One of them, as it lies. */
+  private run(i: number) {
+    const w = this.g.world, line = runways(w, this.g.s.slot).lines[i], had = this.runs.get(i); if (had) return had;
+    const seed = hash2(w.seed ^ 0x4a4e, i), about = line.flatMap((p) => this.postsBy((p.x + 0.5) * S, (p.y + 0.5) * S)), way = new Way(line, [...new Map(about.map((p) => [`${p.x},${p.z}`, p])).values()], RUNS, seed), run = { way, prints: runwayPrints(line).map((p) => way.carry(p, 0.2)), heaps: pills(way, seed) };
+    this.runs.set(i, run); return run;
+  }
+  /** Where one goes over a tile, for a snare to stand across it. */
+  private over(x: number, y: number) {
+    if (!onRunway(this.g, x, y)) return null;
+    const { way } = this.run(runways(this.g.world, this.g.s.slot).lines.findIndex((l) => l.some((p) => p.x === x && p.y === y))), X = (x + 0.5) * S, Z = (y + 0.5) * S; let best = 0, d = Infinity;
+    way.at.forEach((p, i) => { const q = Math.hypot(p.x - X, p.z - Z); if (q < d) { d = q; best = i; } }); const { dx, dz } = way.way(best);
+    return { ...way.at[best], turn: Math.atan2(dx, dz) };
+  }
+  /** `cam`: what the picture's taken from. `me`: you, on the end of a line. `hunting`: you've an animal in front of you, and what you see of any is what you can shoot. */
+  update(dt: number, cam: THREE.PerspectiveCamera, me: Puller, hunting: boolean) {
+    this.herd?.update(dt, hunting, cam); this.ravens.update(dt, ravensOver(this.g), this.g.day, cam); this.sled.update(dt, me, cam);
+    if (!this.runsOn && runsWorn(this.g)) { this.runsOn = true; this.clear(runways(this.g.world, this.g.s.slot).on); }
+    const s = this.g.s, key = `${Math.round(s.x / 2)},${Math.round(s.y / 2)},${!!this.yard},${this.runsOn}`;
     if (key !== this.key) {
       this.key = key;
-      this.tracks.tread(this.yard ? [{ kind: 'hoof', len: 0.3, prints: this.yard.prints }] : []);
-      this.droppings.lay(this.yard?.heaps ?? [], s.x * S, s.y * S);
+      const runs = this.near();
+      this.tracks.tread([...(this.yard ? [{ kind: 'hoof' as const, len: 0.3, prints: this.yard.prints }] : []), ...runs.map((r) => ({ kind: 'hare' as const, len: 0.3, prints: r.prints }))]);
+      this.droppings.lay([...(this.yard?.heaps ?? []), ...runs.flatMap((r) => r.heaps)], s.x * S, s.y * S);
+      this.worn.lay(runs.map((r) => ({ ...CUTS.hare, at: r.way.at.map((p, i, all) => ({ ...p, deep: WORN * Math.min(1, i / 5, (all.length - 1 - i) / 5) })) })));
     }
   }
   /** The shade under what moves out there. */
-  *footing(): Iterable<Patch> { if (this.herd) yield* this.herd.footing(); }
+  *footing(): Iterable<Patch> { if (this.herd) yield* this.herd.footing(); yield* this.sled.footing(); }
   dispose() {
-    this.droppings.dispose(); this.ravens.dispose(); this.herd?.dispose();
+    this.droppings.dispose(); this.ravens.dispose(); this.herd?.dispose(); this.worn.dispose(); this.sled.dispose();
     for (const m of this.yard?.parts ?? []) { m.geometry.dispose(); m.material.dispose(); }
     YARD.value.set(0, 0, 0);
   }

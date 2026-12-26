@@ -133,6 +133,14 @@ export function heaps(T: Trodden): Pellet[] {
   for (let i = 0; i < 12; i++) put((yard.x + 0.5 + (r() - 0.5) * 6.5) * S, (yard.y + 0.5 + (r() - 0.5) * 6.5) * S);
   return out;
 }
+/** Round ones hares have left along a runway, a few at a time. */
+export function pills(way: Way, seed: number): Pellet[] {
+  const r = rand(hash2(seed, 0x9111)), out: Pellet[] = [];
+  for (let i = 4 + Math.floor(r() * 8); i < way.at.length - 3; i += 7 + Math.floor(r() * 14)) for (let k = 0, n = 3 + Math.floor(r() * 7), { dx, dz } = way.way(i); k < n; k++) {
+    const on = (r() - 0.5) * 0.5, side = (r() - 0.5) * 0.13; out.push({ x: way.at[i].x + dx * on - dz * side, z: way.at[i].z + dz * on + dx * side, size: 0.012 + r() * 0.003, turn: r() * 6.283 });
+  }
+  return out;
+}
 /** All the droppings near you, in one draw. */
 export class Droppings {
   readonly mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>;

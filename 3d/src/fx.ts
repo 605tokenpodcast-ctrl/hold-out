@@ -257,8 +257,9 @@ export class Flame {
 }
 
 export type PrintKind = keyof typeof PRINTS;
-/** The light on a print's place, and how it falls into it: worked out once a corner, and looked up in the two pictures of the prints' heights (paint.ts). */
-const PRINT_VERT = `
+/** The light on a place on the ground and the way it falls in there, for what's pressed into it. Wants `world` and `at` (the corner, over the map and as the camera has it), the ground's own `up` over the map, and `r`, `d`, `n` (right, back and up) and `mid` as the camera has them; gives `beam`, `shade` and `q`, and `l` and `soft`. */
+export const LIGHT_IN = {
+  pars: `
   #include <common>
   #include <lights_pars_begin>
   #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
@@ -267,18 +268,15 @@ const PRINT_VERT = `
     uniform sampler2DShadow directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];
     uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];
   #endif
-  attribute vec4 cell, how; uniform float expo;
-  varying vec2 u; varying float bare; varying vec3 c, eye, beam, shade, q; varying vec4 side, k;
+  uniform float expo; varying vec3 beam, shade, q;
   vec3 most, rest, way; float top;
-  void take( vec3 light, vec3 dir, vec3 n ) { light *= max( dot( n, dir ), 0.0 ); float t = max( light.r, light.b ); if ( t > top ) { rest += most; most = light; way = dir; top = t; } else rest += light; }
-  void main() {
-    // The print's own right, heel and up, and its middle, as the camera has them.
-    vec3 r = normalize( mat3( viewMatrix ) * instanceMatrix[ 0 ].xyz ) * sign( cell.z ), d = normalize( mat3( viewMatrix ) * instanceMatrix[ 2 ].xyz ), n = normalize( mat3( viewMatrix ) * instanceMatrix[ 1 ].xyz ), mid = ( viewMatrix * instanceMatrix[ 3 ] ).xyz;
-    vec4 world = instanceMatrix * vec4( position, 1.0 ), at = viewMatrix * world;
+  void take( vec3 light, vec3 dir, vec3 n ) { light *= max( dot( n, dir ), 0.0 ); float t = max( light.r, light.b ); if ( t > top ) { rest += most; most = light; way = dir; top = t; } else rest += light; }`,
+  /** `white`: how light the ground is, 0..1. */
+  main: (white: string) => `
     float open = 1.0;
     #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
       if ( directionalLightShadows[ 0 ].shadowIntensity > 0.0 ) {
-        vec3 s = ( directionalShadowMatrix[ 0 ] * vec4( world.xyz + normalize( instanceMatrix[ 1 ].xyz ) * directionalLightShadows[ 0 ].shadowNormalBias, 1.0 ) ).xyz;
+        vec3 s = ( directionalShadowMatrix[ 0 ] * vec4( world.xyz + up * directionalLightShadows[ 0 ].shadowNormalBias, 1.0 ) ).xyz;
         if ( all( greaterThan( s, vec3( 0.0 ) ) ) && all( lessThan( s, vec3( 1.0 ) ) ) ) open = texture( directionalShadowMap[ 0 ], vec3( s.xy, s.z + directionalLightShadows[ 0 ].shadowBias ) );
       }
     #endif
@@ -300,7 +298,24 @@ const PRINT_VERT = `
       for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) { getSpotLightInfo( spotLights[ i ], mid, b ); take( b.color, b.direction, n ); }
     #endif
     vec3 all3 = max( most + rest, vec3( 1e-4 ) ), l = vec3( dot( way, r ), dot( way, d ), max( dot( way, n ), 0.05 ) );
-    beam = l / l.z; shade = rest / all3; q = 0.317 * pow( all3 * how.z * expo * RECIPROCAL_PI, vec3( -0.84 ) );
+    beam = l / l.z; shade = rest / all3; q = 0.317 * pow( all3 * ${white} * expo * RECIPROCAL_PI, vec3( -0.84 ) );`,
+  /** In the fragment: how light it is down in there against the snow round it (`lit`), from how much of the sky (`sky`) and the light (`sun`) falls there, and how `deep` it is, 0 down to -1. `bare`: it's not snow, 0..1. */
+  shown: (deep: string, bare: string) => `
+    // Snow throws the light about inside, a little bluer the deeper it went.
+    vec3 lit = shade * ( sky / ( 1.0 - 0.3 * ( 1.0 - sky ) ) ) + ( 1.0 - shade ) * ( sun + 0.18 * ( 1.0 - sky ) );
+    lit *= 1.0 + ( fine > 0.5 ? vec3( 0.84, 0.71, 0.46 ) : vec3( 0.90, 0.77, 0.50 ) ) * clamp( ${deep}, -0.85, 0.0 ) * ( 1.0 - 0.65 * ${bare} );  // seen flat, on slow devices, its floor has to say how deep it is
+    lit += ( fine > 0.5 ? vec3( 0.12, 0.16, 0.24 ) : vec3( 0.20, 0.25, 0.34 ) ) * max( 1.0 - lit, 0.0 );            // but never black: light soaks through the snow round it, blue by the time it comes out
+    lit = ( 1.0 + q ) / ( 1.0 + q * pow( max( lit, 0.02 ), vec3( -0.84 ) ) );                // as the film shows it (tone.ts), against the snow round it`,
+};
+/** A print's place, right way round, with the light on it worked out once a corner; how it falls in is looked up in the two pictures of the prints' heights (paint.ts). */
+const PRINT_VERT = `${LIGHT_IN.pars}
+  attribute vec4 cell, how;
+  varying vec2 u; varying float bare; varying vec3 c, eye; varying vec4 side, k;
+  void main() {
+    // The print's own right, heel and up, and its middle, as the camera has them.
+    vec3 r = normalize( mat3( viewMatrix ) * instanceMatrix[ 0 ].xyz ) * sign( cell.z ), d = normalize( mat3( viewMatrix ) * instanceMatrix[ 2 ].xyz ), n = normalize( mat3( viewMatrix ) * instanceMatrix[ 1 ].xyz ), mid = ( viewMatrix * instanceMatrix[ 3 ] ).xyz, up = normalize( instanceMatrix[ 1 ].xyz );
+    vec4 world = instanceMatrix * vec4( position, 1.0 ), at = viewMatrix * world;
+    ${LIGHT_IN.main('how.z')}
     // Which of the four skylines the light comes over, and how high it stands there, on the pictures' scale.
     vec2 s = l.xy * l.xy / max( dot( l.xy, l.xy ), 1e-6 ); side = vec4( step( 0.0, l.x ) * s.x, step( l.x, 0.0 ) * s.x, step( l.y, 0.0 ) * s.y, step( 0.0, l.y ) * s.y );
     float t = l.z / max( length( l.xy ), 1e-4 ) / how.x;
@@ -330,11 +345,7 @@ const PRINT_FRAG = `
     n *= k.x / sqrt( max( 1.0 - dot( n, n ), 0.004 ) );                                    // the slope there, at this print's depth
     vec4 t = h / ( 1.004 - h ) * k.x; float sky = dot( 1.0 / ( 1.0 + t * t ), vec4( 0.25 ) );  // how much of the sky it sees
     float edge = dot( h, side ), sun = clamp( dot( vec3( n, 1.0 ), beam ) * inversesqrt( 1.0 + dot( n, n ) ), 0.0, 2.6 ) * smoothstep( edge - k.w, edge + k.w, k.z );
-    // Snow throws the light about inside, a little bluer the deeper it went.
-    vec3 lit = shade * ( sky / ( 1.0 - 0.3 * ( 1.0 - sky ) ) ) + ( 1.0 - shade ) * ( sun + 0.18 * ( 1.0 - sky ) );
-    lit *= 1.0 + ( fine > 0.5 ? vec3( 0.84, 0.71, 0.46 ) : vec3( 0.90, 0.77, 0.50 ) ) * clamp( deep, -0.85, 0.0 ) * ( 1.0 - 0.65 * bare );  // seen flat, on slow devices, its floor has to say how deep it is
-    lit += ( fine > 0.5 ? vec3( 0.12, 0.16, 0.24 ) : vec3( 0.20, 0.25, 0.34 ) ) * max( 1.0 - lit, 0.0 );            // but never black: light soaks through the snow round it, blue by the time it comes out
-    lit = ( 1.0 + q ) / ( 1.0 + q * pow( max( lit, 0.02 ), vec3( -0.84 ) ) );                // as the film shows it (tone.ts), against the snow round it
+${LIGHT_IN.shown('deep', 'bare')}
     gl_FragColor = vec4( mix( vec3( 1.0 ), c, k.y * smoothstep( 0.04, 0.25 + 0.65 * bare, abs( deep ) ) ) * mix( vec3( 1.0 ), lit, k.y ) * 0.5, 1.0 );
   }`;
 /** Prints on the ground, all in one draw: what's there is made darker or lighter by how the light falls into them. */

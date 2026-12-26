@@ -39,14 +39,14 @@ export class Way {
   }
   /** Which way it goes at its point `i`: a metre along it. */
   way(i: number) { const A = this.at, a = A[Math.max(0, i - 1)], b = A[Math.min(A.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return { dx: (b.x - a.x) / l, dz: (b.z - a.z) / l }; }
-  /** A print the rules' side has set by the tiles (world pixels), moved to where the way itself goes. */
-  carry(p: Print): Print {
+  /** A print the rules' side has set by the tiles (world pixels), moved to where the way itself goes; `near`: how far off its middle it stays, of 1. */
+  carry(p: Print, near = 1): Print {
     const L = this.tiles, x = p.x / PX * S, z = p.y / PX * S; let best = Infinity, far = 0;
     for (let i = 1; i < L.length; i++) {
       const a = L[i - 1], b = L[i], long = this.upTo[i] - this.upTo[i - 1], t = clamp(((x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z)) / long ** 2), d = Math.hypot(a.x + (b.x - a.x) * t - x, a.z + (b.z - a.z) * t - z);
       if (d < best) { best = d; far = this.upTo[i - 1] + long * t; }
     }
-    const from = this.on(far), i = Math.min(this.at.length - 1, Math.round(far / STEP)), to = this.at[i], w = this.way(i), side = (x - from.x) * -from.dz + (z - from.z) * from.dx;
+    const from = this.on(far), i = Math.min(this.at.length - 1, Math.round(far / STEP)), to = this.at[i], w = this.way(i), side = ((x - from.x) * -from.dz + (z - from.z) * from.dx) * near;
     return { ...p, x: (to.x - w.dz * side) / S * PX, y: (to.z + w.dx * side) / S * PX, rot: p.rot + Math.atan2(w.dz, w.dx) - Math.atan2(from.dz, from.dx) };
   }
 }

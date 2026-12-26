@@ -3,11 +3,17 @@ import type { Game } from '../../src/sim/game';
 import { FOG_CHUNK } from '../../src/sim/state';
 import { hash2 } from '../../src/sim/rng';
 import { snowCover } from '../../src/sim/climate';
-import { FillClock, loadTrail, printAlpha, saveTrail, TRAIL_CAP, type Shelf, type TrailPoint } from '../../src/game/trail';
+import { FillClock, PRINT_ALPHA, loadTrail, printAlpha, saveTrail, TRAIL_CAP, type Shelf, type TrailPoint } from '../../src/game/trail';
 import { trackKind } from '../../src/sim/wildlife';
+import { DEEP_SNOW_DAY } from '../../src/sim/balance';
 import { runsWorn } from '../../src/sim/trapline';
+import { packed } from '../../src/sim/winter';
+import { Tile } from '../../src/sim/world';
 import { birdSign, birdSignChunk, hareChunk, hareRun, raiderTrail, raidTrail, scatSpot, trackTrail, type Print } from '../../src/game/critter-spots';
 import type { Marks, PrintKind } from './fx';
+import { CUTS, type Bed, type Groove, type Grooves } from './grooves';
+import { S, clamp } from './kit';
+import { SHOD, furrows, type Sunk } from './wading';
 
 /** The shared helpers work in the 2D game's world pixels, 16 to a tile. */
 export const PX = 16;
@@ -16,6 +22,10 @@ const WEAR_START = 3, WEAR_FULL = 10, WEAR_KEEP = 2 * 1440, WEAR_FADE = 4 * 1440
 const SEEN = 17 * PX;
 /** The most of your own prints drawn at once, the newest: the rest of the room is the animals'. */
 const OWN = 900;
+/** Your toboggan's track: metres between the points kept of it, how many, and how far down it goes in snow you've packed and in snow you haven't (metres). */
+const SLED = { step: 0.4, cap: 700, packed: 0.022, loose: 0.07 };
+/** Ground the wind keeps bare or packed (../../src/sim/winter.ts, deepAt). */
+const SWEPT = new Set<Tile>([Tile.Deep, Tile.Water, Tile.Creek, Tile.Rock]);
 /** Whether a print is a left foot's: it fell to the left of the one before. */
 const isLeft = (was: { x: number; y: number } | undefined, p: { x: number; y: number }, ang: number) => !!was && (p.y - was.y) * Math.cos(ang) < (p.x - was.x) * Math.sin(ang);
 /** This game's trails, apart from the 2D game's. */
@@ -48,10 +58,16 @@ export class Tracks {
   private sign: { kind: PrintKind; len: number; prints: Print[]; dark?: number; mud?: boolean }[] = [];
   private signKey = '';
   /** What moose and hares have trodden in deep winter's snow, near you (far3d.ts), and that it has changed. */
-  private far: { kind: PrintKind; len: number; prints: Print[] }[] = [];
-  tread(far: Tracks['far']) { this.far = far; this.dirty = 1; }
+  private trod: { kind: PrintKind; len: number; prints: Print[] }[] = [];
+  tread(trod: Tracks['trod']) { this.trod = trod; this.dirty = 1; }
 
-  constructor(private g: Game, private marks: Marks, private run: string, private tree: (x: number, y: number) => boolean) {
+  /** When each step was made (seconds of play), of those made since you sat down to it, and how far along your trail each is (metres). */
+  private born = new WeakMap<TrailPoint, number>(); private far = new WeakMap<TrailPoint, number>(); private now = 0;
+  /** Where your toboggan has gone: metres over the map, how far along its track, and the game's minute. */
+  private sled: { x: number; z: number; far: number; minute: number }[] = [];
+
+  /** `grooves`: draws what you've ploughed through deep snow, and your toboggan's track. */
+  constructor(private g: Game, private marks: Marks, private run: string, private tree: (x: number, y: number) => boolean, private grooves?: Grooves) {
     this.clock = new FillClock(g.s.seed, g.sky);
     let pts: TrailPoint[] = [];
     if (run) try { pts = loadTrail(shelf, run); } catch { /* storage blocked */ }
@@ -59,7 +75,17 @@ export class Tracks {
     if (run) try {
       const got = JSON.parse(shelf.getItem(`wear.${run}`) ?? '[]') as [number, number, number][];
       if (!got.some((e) => e[2] > g.s.minute)) for (const [i, n, last] of got) this.wear.set(i, { n, last });
+      const slid = JSON.parse(shelf.getItem(`sled.${run}`) ?? '[]') as number[][];
+      if (!slid.some((e) => e[3] > g.s.minute)) this.sled = slid.map(([x, z, far, minute]) => ({ x, z, far, minute }));
     } catch { /* storage blocked or spoilt */ }
+    this.pts.forEach((p, i) => this.walked(p, this.pts[i - 1]));
+  }
+  private walked(p: TrailPoint, was: TrailPoint | undefined) { this.far.set(p, was ? this.far.get(was)! + Math.min(9, Math.hypot(p.x - was.x, p.y - was.y) / PX * S) : 0); }
+  /** Your toboggan's middle has come to a place (metres), drawn along. */
+  slid(x: number, z: number) {
+    const L = this.sled, was = L[L.length - 1], d = was ? Math.hypot(x - was.x, z - was.z) : Infinity; if (d < SLED.step) return;
+    L.push({ x, z, far: was ? was.far + Math.min(d, 9) : 0, minute: this.g.s.minute }); if (L.length > SLED.cap) L.shift();
+    this.dirty = 1;
   }
 
   // ---------- #141: ground worn by your own feet ----------
@@ -91,6 +117,7 @@ export class Tracks {
 
   add(x: number, y: number, ang: number, soft: boolean, shoe = false, crust = false) {
     this.pts.push({ x: x * PX, y: y * PX, ang, minute: this.g.s.minute, soft, ...(shoe ? { shoe } : {}), ...(crust ? { crust } : {}) });
+    const p = this.pts[this.pts.length - 1]; this.walked(p, this.pts[this.pts.length - 2]); this.born.set(p, this.now);
     if (this.pts.length > TRAIL_CAP + 400) this.pts.splice(0, this.pts.length - TRAIL_CAP);
     this.dirty = 1;
     if (++this.unsaved >= 60) this.save();
@@ -100,12 +127,13 @@ export class Tracks {
     if (!this.run) return;
     try { saveTrail(shelf, this.run, this.pts); } catch { /* storage full or blocked */ }
     try { shelf.setItem(`wear.${this.run}`, JSON.stringify([...this.wear].map(([i, w]) => [i, Math.round(w.n * 10) / 10, w.last]))); } catch { /* storage full or blocked */ }
+    if (this.sled.length) try { shelf.setItem(`sled.${this.run}`, JSON.stringify(this.sled.map((p) => [...[p.x, p.z, p.far].map((v) => Math.round(v * 100) / 100), p.minute]))); } catch { /* storage full or blocked */ }
   }
 
   private t = 0;
   update(dt: number) {
     const s = this.g.s;
-    this.t += dt;
+    this.t += dt; this.now += dt; this.grooves?.tick(this.now);
     const key = `${Math.round(s.x / 3)},${Math.round(s.y / 3)},${Math.floor(s.minute / 10)}`;
     if (key === this.key && !this.dirty) return;
     if (key === this.key && this.t < 0.12) return;
@@ -113,14 +141,42 @@ export class Tracks {
     this.findSign();
     const M = this.marks, snow = snowCover(this.g.season) > 0.25, px = s.x * PX, py = s.y * PX, near = (p: { x: number; y: number }) => Math.abs(p.x - px) < SEEN && Math.abs(p.y - py) < SEEN;
     M.clear();
+    const slid = this.slide(), steps: Sunk[] = [];
     for (let i = this.pts.length - 1, n = 0; i >= 0 && n < OWN; i--) {
       const p = this.pts[i];
       if (!near(p)) continue;
-      const a = printAlpha(this.clock, p, s.minute);
-      if (a > 0.03) { M.add(p.shoe ? 'snowshoe' : 'boot', p.x / PX, p.y / PX, p.ang, p.shoe ? 0.84 : 0.36, p.shoe ? a * 0.85 : a, !p.soft, isLeft(this.pts[i - 1], p, p.ang)); n++; }
+      const a = printAlpha(this.clock, p, s.minute), deep = this.waded(p);
+      if (a <= 0.03) continue;
+      steps.push({ p, deep, left: a / PRINT_ALPHA.snow, far: this.far.get(p)!, born: this.born.get(p) ?? -9, i });
+      // Wading in boots you plough a furrow, with no print to be seen in it; and the toboggan smooths over what it's drawn across.
+      if (deep < 1) M.add(p.shoe ? 'snowshoe' : 'boot', p.x / PX, p.y / PX, p.ang, p.shoe ? 0.84 : 0.36, (p.shoe ? a * 0.85 : a) * (slid.over(p) ? 0.3 : 1), !p.soft, isLeft(this.pts[i - 1], p, p.ang));
+      n++;
     }
-    for (const q of [...this.far, ...this.sign] as Tracks['sign']) for (let i = 0; i < q.prints.length; i++) { const p = q.prints[i], ang = p.rot - Math.PI / 2; if (near(p)) M.add(q.kind, p.x / PX, p.y / PX, ang, q.len, q.dark ?? (snow ? 0.75 : 0.45), snow && !q.mud, isLeft(q.prints[i - 1], p, ang)); }
+    this.grooves?.lay([...furrows(steps, { x: s.x * S, z: s.y * S }), ...slid.track]);
+    for (const q of [...this.trod, ...this.sign] as Tracks['sign']) for (let i = 0; i < q.prints.length; i++) { const p = q.prints[i], ang = p.rot - Math.PI / 2; if (near(p)) M.add(q.kind, p.x / PX, p.y / PX, ang, q.len, q.dark ?? (snow ? 0.75 : 0.45), snow && !q.mud, isLeft(q.prints[i - 1], p, ang)); }
     M.done();
+  }
+
+  /** How deep you waded where you left a print, 0..1: not where it has been packed since. */
+  private waded(p: TrailPoint): number {
+    const g = this.g, x = Math.floor(p.x / PX), y = Math.floor(p.y / PX);
+    if (p.soft || p.crust || g.seasonOf(Math.floor(p.minute / 1440) + 1) < DEEP_SNOW_DAY || !g.inBounds(x, y) || SWEPT.has(g.tileAt(x, y)) || packed(g, x, y)) return 0;
+    return p.shoe ? SHOD : 1;
+  }
+  /** Your toboggan's track near you, and which prints it has gone over since. */
+  private slide() {
+    const g = this.g, s = g.s, R = SEEN / PX * S, cell = (x: number, z: number) => Math.floor(z * 4) * 65536 + Math.floor(x * 4), at = new Map<number, number>(), track: Groove[] = []; let run: Bed[] = [];
+    const end = () => { if (run.length > 1) { run[0].deep = run[run.length - 1].deep = 0.002; track.push({ ...CUTS.sled, at: run }); } run = []; };
+    if (snowCover(g.season) > 0.25) for (const p of this.sled) {
+      const left = clamp(1 - this.clock.fill(p.minute, s.minute, false)), was = run[run.length - 1];
+      if (left <= 0.02 || Math.abs(p.x - s.x * S) > R || Math.abs(p.z - s.y * S) > R) { end(); continue; }
+      if (was && Math.hypot(was.x - p.x, was.z - p.z) > 1.6) end();
+      const x = Math.floor(p.x / S), y = Math.floor(p.z / S), hard = !g.inBounds(x, y) || SWEPT.has(g.tileAt(x, y)) || packed(g, x, y) || g.crust();
+      run.push({ x: p.x, z: p.z, deep: (hard ? SLED.packed : SLED.loose) * (0.4 + 0.6 * left), left: clamp(left * 1.5), far: p.far });
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) at.set(cell(p.x + i * 0.2, p.z + j * 0.2), p.minute);
+    }
+    end();
+    return { track, over: (p: TrailPoint) => (at.get(cell(p.x / PX * S, p.y / PX * S)) ?? -1) >= p.minute };
   }
 
   /** Fresh tracks in the chunks round you, a bear's or wolves' prints after a raid, a raider's round what it found. */

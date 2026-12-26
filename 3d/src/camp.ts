@@ -179,6 +179,8 @@ type Put = (name: string, look: string | number, make: (b: Build) => void, x: nu
 export class Camp {
   readonly group = new THREE.Group();
   targets: Target[] = [];
+  /** Where a hare's runway goes over a tile (metres), and the way it runs there (far3d.ts). */
+  runway: ((x: number, y: number) => { x: number; z: number; turn: number } | null) | null = null;
   solids: Solid[] = [];
   /** Your shelters as the eye meets them (./eye.ts). */
   hulls: Hull[] = [];
@@ -356,13 +358,15 @@ export class Camp {
         case 'rack': { const load = this.rackNow(); look = `${load.fish},${load.meat}`; make = (b) => rack(b, M, load); h = 1.5; r = 0.75; this.solids.push({ x: cx, z: cz, r: 0.6, open: true }); break; }
         case 'cache': { const full = look = this.kept(); make = (b) => cache(b, M, full, st.id); h = 3.4; r = 0.9; this.solids.push({ x: cx, z: cz, r: 0.85, open: true }); break; }
         case 'cairn': look = cover > 0.3 ? Math.min(1, cover * 1.5) : 0; make = (b) => cairn(b, M, cover, st.id); h = 1.15; r = 0.45; this.solids.push({ x: cx, z: cz, r: 0.38 }); break; // #145
-        case 'snare': look = st.result === 'lost' ? 'lost' : st.baited ? 'baited' : ''; make = (b) => snare(b, M, st); h = 1.9; r = 0.4; break;
+        case 'snare': look = `${st.cord ? 'cord' : ''}${st.result === 'lost' ? 'lost' : st.baited ? 'baited' : ''}`; make = (b) => snare(b, M, st); h = 1.9; r = 0.4; break;
         case 'tipup': { const flag = g.tipupFlag(st); look = `${flag}`; make = (b) => tipup(b, M, flag); h = 0.8; r = 0.45; break; }
         case 'gillnet': { const ice = g.netFrozen(st); look = ice ? 'ice' : Math.min(3, st.foul ?? 0); make = (b) => gillnet(b, M, st, ice); h = 0.4; r = 1.1; break; }
         default: break;
       }
-      const turn = st.type === 'gillnet' ? 0.5 : st.type === 'rack' ? this.rackTurn(st) : ((st.id * 37) % 62) / 10;
-      put(`st${st.id}`, `${st.type}${look}`, make, cx, st.type === 'gillnet' && !g.netFrozen(st) ? 0 : y, cz, turn); target(r, h);
+      // A snare over a hare's runway stands across it, where it really goes.
+      const on = st.type === 'snare' ? this.runway?.(st.x, st.y) : null, X = on?.x ?? cx, Z = on?.z ?? cz;
+      const turn = on?.turn ?? (st.type === 'gillnet' ? 0.5 : st.type === 'rack' ? this.rackTurn(st) : ((st.id * 37) % 62) / 10);
+      put(`st${st.id}`, `${st.type}${look}`, make, X, st.type === 'gillnet' && !g.netFrozen(st) ? 0 : on ? this.land.relief.at(X / S, Z / S) : y, Z, turn); target(r, h, X, Z);
     }
     // A kill too big to carry in one trip, and the moose the wolves pulled down.
     const old = this.kills; this.kills = [];
@@ -601,13 +605,42 @@ function snare(b: Build, M: CampMats, st: Structure) {
   // Brush stuck in to either side, so the only way through is by the wire.
   for (let i = 0; i < 16; i++) { const s = i % 2 ? 1 : -1, x = s * (0.2 + r() * 0.62), z = (r() - 0.5) * 0.16 * (1 + Math.abs(x)), h = 0.22 + r() * 0.36; bent(b, M.bark, [[x, -0.05, z], [x + s * 0.03, h * 0.5, z + (r() - 0.5) * 0.05], [x + s * (0.03 + r() * 0.12), h, z + (r() - 0.5) * 0.16]], [0.009, 0.006, 0.002], ['#8b8175', '#7a6c5c', '#968a78'][i % 3], undefined, 4, 4); }
   for (let i = 0; i < 7; i++) { const s = i % 2 ? 1 : -1; b.card(M.bough, [s * (0.27 + r() * 0.42), -0.02, (r() - 0.5) * 0.12], 0.3, 0.34 + r() * 0.12, new THREE.Color(0.85, 0.8, 0.6).multiplyScalar(0.6 + r() * 0.4), [-0.2 + r() * 0.4, r() * 6, s * -(0.1 + r() * 0.35)]); }
+  if (st.baited && st.result !== 'lost') for (let i = 0; i < 3; i++) b.ball(M.plain, [0.05 * i - 0.05, 0.03, 0.12], [0.02, 0.018, 0.02], '#8d1a1c', [0, 0, 0], 7);
+  if (st.cord) { noose(b, M, st.result === 'lost'); return; }
   const wire = '#a98a4c';
   if (st.result === 'lost') { bent(b, M.plain, [[0, 0.45, 0.02], [0.01, 0.36, 0.03], [0.07, 0.27, 0.05], [0.05, 0.2, 0.09]], [0.0035, 0.003, 0.0028, 0.002], wire); return; }
   // Snare wire: wound on the pole, twisted down to its eye, and the loop a hand above the ground.
   b.add(M.plain, new THREE.TorusGeometry(0.021, 0.0035, 4, 10).rotateY(Math.PI / 2), wire, trs([-0.004, 0.455, 0.026])).add(M.plain, new THREE.TorusGeometry(0.021, 0.0035, 4, 10).rotateY(Math.PI / 2), wire, trs([0.005, 0.455, 0.026]));
   bent(b, M.plain, [[0, 0.435, 0.026], [0.004, 0.38, 0.02], [0, 0.318, 0.012]], [0.0045, 0.0042, 0.0045], wire, undefined, 5, 5);
   b.add(M.plain, new THREE.TorusGeometry(0.115, 0.0042, 5, 30), wire, trs([0, 0.2, 0.01], [0, 0.12, 0], [0.94, 1.05, 1]));
-  if (st.baited) for (let i = 0; i < 3; i++) b.ball(M.plain, [0.05 * i - 0.05, 0.03, 0.12], [0.02, 0.018, 0.02], '#8d1a1c', [0, 0, 0], 7);
+}
+/** One strand of a twisted cord: round and round a line, `off` from the middle of it. */
+class Strand extends THREE.CatmullRomCurve3 {
+  private t = new THREE.Vector3(); private n = new THREE.Vector3();
+  constructor(private along: THREE.Curve<THREE.Vector3>, private turns: number, private off: number, private from: number) { super(); }
+  override getPoint(u: number, to = new THREE.Vector3()) {
+    const { t, n } = this, a = u * this.turns * Math.PI * 2 + this.from; this.along.getPointAt(u, to); this.along.getTangentAt(u, t); n.crossVectors(t, OUT).normalize();
+    return to.addScaledVector(n, Math.cos(a) * this.off).addScaledVector(t.cross(n).normalize(), Math.sin(a) * this.off);
+  }
+}
+/** Never quite the way a noose's cord runs. */
+const OUT = new THREE.Vector3(0.12, 0, 1);
+/** A noose of bark cord in place of the wire, two strands twisted hard: tied round the pole, down to a slip knot with its end hanging out, and the loop, which two twigs hold open. `bitten`: a hare has gone off with the rest of it. */
+function noose(b: Build, M: CampMats, bitten: boolean) {
+  const twine = (at: V[], turns: number, closed = false, thick = 0.0042) => {
+    const path = new THREE.CatmullRomCurve3(at.map((p) => new THREE.Vector3(...p)), closed);
+    for (const half of [0, Math.PI]) {
+      const strand = new Strand(path, turns, thick * 0.85, half);
+      b.add(M.plain, new THREE.TubeGeometry(strand, Math.round(turns * 5.5), thick, 4, closed), half ? '#8f7b55' : '#b09a70');
+    }
+  };
+  for (const x of [-0.009, 0.004]) b.add(M.plain, new THREE.TorusGeometry(0.0235, 0.006, 4, 10).rotateY(Math.PI / 2), '#a18c63', trs([x, 0.455, 0.026], [0, 0.12, 0]));
+  if (bitten) { twine([[0, 0.435, 0.03], [0.006, 0.38, 0.034], [0.024, 0.335, 0.03], [0.02, 0.29, 0.036]], 5); for (let i = 0; i < 4; i++) b.log(M.plain, [0.02, 0.292, 0.036], [0.008 + i * 0.008, 0.268, 0.03 + (i % 2) * 0.012], 0.0016, '#b09a70', 0.0008, 3); return; }
+  twine([[0, 0.435, 0.03], [0.004, 0.38, 0.024], [0, 0.322, 0.014]], 4);
+  b.ball(M.plain, [0, 0.314, 0.014], [0.0125, 0.0145, 0.0125], '#a18c63', [0.3, 0.4, 0.2], 7, 0.2, 3); twine([[0.006, 0.312, 0.018], [0.03, 0.3, 0.03], [0.041, 0.266, 0.032]], 2, false, 0.0036);
+  // It's heavier than wire and hangs a little out of round.
+  twine(Array.from({ length: 12 }, (_, i): V => { const a = i / 12 * 6.2832; return [Math.sin(a) * (0.108 - 0.022 * Math.cos(a)), 0.196 + 0.118 * Math.cos(a), 0.012 + 0.012 * Math.sin(a * 2)]; }), 20, true);
+  for (const s of [-1, 1]) bent(b, M.bark, [[s * 0.17, -0.03, 0.03], [s * 0.15, 0.1, 0.028], [s * 0.112, 0.19 + s * 0.02, 0.014]], [0.0055, 0.0045, 0.003], '#7a6c5c', undefined, 4, 4);
 }
 /** A hole cut in the ice: black water below a rim of wet blue ice, with the slush and chips that came out of it thrown round. `open`: or skinned over again. */
 function iceHole(b: Build, M: CampMats, open: boolean, seed: number, size = 0.2) {
