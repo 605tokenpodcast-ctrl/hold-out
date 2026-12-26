@@ -4,7 +4,8 @@ import { FOG_CHUNK } from '../../src/sim/state';
 import { hash2 } from '../../src/sim/rng';
 import { snowCover } from '../../src/sim/climate';
 import { FillClock, loadTrail, printAlpha, saveTrail, TRAIL_CAP, type Shelf, type TrailPoint } from '../../src/game/trail';
-import { birdSign, birdSignChunk, hareChunk, hareRun, raiderTrail, raidTrail, scatSpot, trackKind, trackTrail, type Print } from '../../src/game/critter-spots';
+import { trackKind } from '../../src/sim/wildlife';
+import { birdSign, birdSignChunk, hareChunk, hareRun, raiderTrail, raidTrail, scatSpot, trackTrail, type Print } from '../../src/game/critter-spots';
 import type { Marks, PrintKind } from './fx';
 
 /** The shared helpers work in the 2D game's world pixels, 16 to a tile. */
@@ -127,7 +128,7 @@ export class Tracks {
     const R = 4, cw = Math.ceil(g.world.w / FOG_CHUNK), ch = Math.ceil(g.world.h / FOG_CHUNK), pair = Math.floor(day / 2);
     for (let cy = Math.max(0, cy0 - R); cy <= Math.min(ch - 1, cy0 + R); cy++) for (let cx = Math.max(0, cx0 - R); cx <= Math.min(cw - 1, cx0 + R); cx++) {
       const chunk = cy * cw + cx, x = cx * FOG_CHUNK, y = cy * FOG_CHUNK;
-      if (g.tracksIn(chunk)) { const k = trackKind(s.seed, chunk); this.sign.push({ kind: 'hoof', len: k === 'moose' ? 0.3 : 0.17, prints: trackTrail(g.world, x, y, FOG_CHUNK, hash2(hash2(s.seed, chunk), pair), k) }); }
+      if (g.tracksIn(chunk)) { const k = trackKind(g, chunk); this.sign.push({ kind: 'hoof', len: k === 'moose' ? 0.3 : 0.17, prints: trackTrail(g.world, x, y, FOG_CHUNK, hash2(hash2(s.seed, chunk), pair), k) }); }
       if (!snow) continue;
       if (hareChunk(g.world, s.seed, chunk, x, y, FOG_CHUNK)) this.sign.push({ kind: 'hare', len: 0.34, prints: hareRun(g.world, x, y, FOG_CHUNK, hash2(s.seed ^ 0x4a3e, chunk)) });
       if (g.season >= 26 && birdSignChunk(s.seed, chunk)) this.sign.push({ kind: 'bird', len: 0.13, prints: birdSign(g.world, x, y, FOG_CHUNK, hash2(s.seed ^ 0xb12d, chunk), (a, b) => !this.tree(a, b)).filter((p) => !p.roost) });

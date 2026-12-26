@@ -185,7 +185,7 @@ export function yardMinute(g: Game) {
 
 /** At the turn of a day: the day they stop roaming. */
 export function yardNewDay(g: Game, day: number) {
-  if (g.seasonOf(day) !== B.YARD_DAY || g.s.survivor.warned.yard) return;
+  if (!yardOn(g, day) || g.s.survivor.warned.yard) return;
   g.s.survivor.warned.yard = true;
   g.log('No fresh tracks anywhere near camp for days now. In snow this deep the moose and deer have stopped roaming. They will be yarded up in thick timber somewhere far out, on trails they keep trodden. Watch the sky at first light from open ground.', 'warn');
 }

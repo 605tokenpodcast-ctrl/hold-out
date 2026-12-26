@@ -7,7 +7,7 @@ import { NO_CUES, type Cues } from '../game/condition';
 import { Tile } from '../sim/world';
 import type { Structure } from '../sim/state';
 import { hash2 } from '../sim/rng';
-import { trackKind } from '../game/critter-spots';
+import { trackKind } from '../sim/wildlife';
 import { placeAt, placeFrom, ambienceMix, branchLevel, pickAmb, ambWait, trackCall, tracksAround, tracksAudible, TRACK_EVERY, type Amb, type Call } from './ambience';
 import { AMB_VOICE, CALL_VOICE, type Kit } from './voices';
 import { robbers, campSmell } from '../game/camp-birds';
@@ -478,7 +478,7 @@ export class Sound {
     const far = f ? Math.min(1, Math.hypot(f.x - g.s.x, f.y - g.s.y) / 14) : 1;
     this.nextTrack = now + (TRACK_EVERY[0] + (TRACK_EVERY[1] - TRACK_EVERY[0]) * (0.5 * far + 0.5 * Math.random())) * 1000;
     if (!f) return;
-    const kind = trackKind(g.s.seed, f.chunk);
+    const kind = trackKind(g, f.chunk);
     this.call(trackCall(kind, g.day, Math.random()), { x: f.x + rnd(-1.5, 1.5), y: f.y + rnd(-1.5, 1.5) }, 0.8);
   }
 

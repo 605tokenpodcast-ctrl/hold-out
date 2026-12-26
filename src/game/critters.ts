@@ -12,7 +12,8 @@ import { TS } from './textures';
 import { OBJ_ART } from './art/sprites';
 import { CRITTER_FRAMES } from './art/critters';
 import { UP, lift } from './view';
-import { HABITAT, spotFor, trackTrail, trackKind, raidTrail, raiderTrail, scatSpot, isWet, hareChunk, hareRun, birdSignChunk, birdSign, type CritterKind, type Print } from './critter-spots';
+import { HABITAT, spotFor, trackTrail, raidTrail, raiderTrail, scatSpot, isWet, hareChunk, hareRun, birdSignChunk, birdSign, type CritterKind, type Print } from './critter-spots';
+import { trackKind } from '../sim/wildlife';
 
 /** #100: whose prints a raider leaves. */
 const RAIDER_PAW = { marten: 'paw_marten', wolverine: 'paw_wolverine', wolves: 'paw_wolf' } as const;
@@ -337,7 +338,7 @@ export class Critters {
       if (!g.tracksIn(chunk)) continue;
       const pair = Math.floor(day / 2);
       want.set(`t${chunk}|${pair}`, () => {
-        const kind = trackKind(s.seed, chunk);
+        const kind = trackKind(g, chunk);
         return { tex: kind === 'moose' ? 'hoof_big' : 'hoof', prints: trackTrail(g.world, cx * FOG_CHUNK, cy * FOG_CHUNK, FOG_CHUNK, hash2(hash2(s.seed, chunk), pair), kind) };
       });
     }

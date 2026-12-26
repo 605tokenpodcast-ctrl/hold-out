@@ -84,11 +84,6 @@ export function spotFor(w: World, kind: CritterKind, px: number, py: number, sal
   return pick[hash2(salt, pick.length) % pick.length];
 }
 
-/** Which animal left the tracks in a chunk: the same rule the sim uses for its log line. */
-export function trackKind(seed: number, chunk: number): 'moose' | 'deer' {
-  return hash2(seed, chunk) % 4 === 0 ? 'moose' : 'deer';
-}
-
 /**
  * Fresh tracks crossing a fog chunk (size tiles square, top-left at cx0, cy0): a walking line of
  * prints at a seeded angle, only on ground that holds them. Same line for the two days the

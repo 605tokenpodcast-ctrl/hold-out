@@ -166,7 +166,7 @@ export function farCountry(g: Game, my: Lent) {
     trapping,
     /** By day: true if it took any time. */
     day(): boolean {
-      if (!runsWorn(g) || !my.okToWork() || g.hour < 8 || g.climate.weather === 'blizzard') return false;
+      if (!runsWorn(g) || !my.okToWork() || g.hour < 8 || g.air < -25 || g.climate.weather === 'blizzard') return false; // not worth your fingers
       on = true;
       return round();
     },
@@ -192,7 +192,7 @@ export function farCountry(g: Game, my: Lent) {
     evening(): boolean {
       // A noose or two of cord for the runways, once the wire is gone.
       const noose = g.craftOptions().find((a) => a.id === 'cordsnare');
-      if (noose && g.s.gear.snarewire <= 0 && g.s.structures.filter((s) => s.type === 'snare' && s.result !== 'lost').length + (g.s.gear.cordsnares ?? 0) < 6) {
+      if (noose && g.s.gear.snarewire <= 0 && (g.s.gear.cordsnares ?? 0) < 4 && g.s.structures.filter((s) => s.type === 'snare' && s.result !== 'lost').length + (g.s.gear.cordsnares ?? 0) < 6) {
         const was = g.s.minute;
         if (!noose.disabled) noose.run(); else if (g.hour < 19) my.cordage(CORD_SNARE_COST);
         if (g.s.minute > was) return true;

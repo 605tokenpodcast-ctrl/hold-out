@@ -5,6 +5,7 @@ import { judge, setupOf, versionOf } from '../src/sim/replay';
 import { newGame } from '../src/sim/state';
 import type { Game } from '../src/sim/game';
 import { winterTable } from './winter-table';
+import { farTable, yardPlaces } from './far-table';
 
 /**
  * A fingerprint of how a few fixed bot runs play out under the current rules. Message wording isn't
@@ -44,11 +45,13 @@ const GOLDEN: Record<number, string> = {
   30: '25dd14e0', // jobs that midnight or the night raid falls in work with what's left; one tarp, one lean-to; a full fire takes no more wood; creek nets worked through the ice (the bots play as on v29: its hash held before this bump)
   31: '0a73bd86', // #245: a cabin's door can be shut (the bots leave it open, so only the marker changed: v30's hash held before this bump)
   32: '83ab2608', // deep winter, step 1: the light, the moon, two cold spells, a thaw and its crust (all after day 35, so these twenty days play as on v31: its hash held before this bump)
+  33: '5de7f1e2', // deep winter, step 2: deep snow, the moose yard, the trapline and the toboggan (all after day 40, so these twenty days play as on v32: its hash held before this bump)
 };
 
 /** The same for deep winter's own rules: they begin after the twenty days above. */
 const GOLDEN_WINTER: Record<number, string> = {
   32: '605ac527',
+  33: '06e5619d', // (and the far country's table with it, tests/far-table.ts)
 };
 
 function fnv(text: string): string {
@@ -70,7 +73,7 @@ describe('rules version', () => {
   }, 60_000);
 
   it('and so does a whole deep winter', () => {
-    const got = fnv([winterTable('winter-a'), winterTable('winter-b'), winterTable('winter-c', 'hard')].join('|'));
+    const got = fnv([winterTable('winter-a'), winterTable('winter-b'), winterTable('winter-c', 'hard'), farTable('winter-a'), farTable('winter-c', 'hard'), yardPlaces()].join('|'));
     expect(got, GOLDEN_WINTER[SIM_VERSION] ? `Deep winter's rules changed. Bump SIM_VERSION in src/sim/version.ts (now ${SIM_VERSION}), then run this again for its fingerprint.`
       : `Add { ${SIM_VERSION}: '${got}' } to GOLDEN_WINTER in this file.`).toBe(GOLDEN_WINTER[SIM_VERSION]);
   }, 60_000);

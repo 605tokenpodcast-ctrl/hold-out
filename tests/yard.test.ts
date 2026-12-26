@@ -6,7 +6,7 @@ import { crustDays, sunTimes } from '../src/sim/climate';
 import { hashString } from '../src/sim/rng';
 import { worldFor } from '../src/sim/state';
 import { WORLD_GEN } from '../src/sim/world';
-import { hunt, huntOdds, tracksIn } from '../src/sim/wildlife';
+import { hunt, huntOdds, trackKind, tracksIn } from '../src/sim/wildlife';
 import { stalk } from '../src/sim/hunting';
 import { packed } from '../src/sim/winter';
 import { yardFor, yardOf, yardOn, yardHere } from '../src/sim/yard';
@@ -135,6 +135,17 @@ describe('hunting in it', () => {
 });
 
 describe('finding it', () => {
+  it('the tracks round it are always moose tracks, for both games to draw', () => {
+    for (let i = 0; i < 8; i++) {
+      const g = campOn(55, 12, { seed: 'mt' + i }), y = yardOf(g)!; plainDay(g, 55);
+      expect(trackKind(g, g.chunkOf(y.x, y.y))).toBe('moose');
+    }
+    const g = campOn(40, 12); expect(new Set(Array.from({ length: 60 }, (_, c) => trackKind(g, c)))).toEqual(new Set(['moose', 'deer']));
+  });
+  it('a run that comes over from the old rules later in the winter is told too, once', () => {
+    const g = campOn(B.YARD_DAY + 9, 22); for (let i = 0; i < 1600; i++) { g.step(1, true); g.s.survivor.core = 98.6; g.s.survivor.hydration = 90; }
+    expect(said(g).filter((t) => /stopped roaming/.test(t)).length).toBe(1);
+  });
   it('the snow says they have stopped roaming, and nothing says where', () => {
     const g = campOn(B.YARD_DAY - 1, 22);
     for (let i = 0; i < 200; i++) g.step(1, true);

@@ -349,8 +349,13 @@ export function lookForTracks(g: Game, x: number, y: number) {
   if (!g.tracksIn(chunk)) return;
   g.s.tracks = { chunk, day: g.day };
   if (YARD.yardTracks(g, chunk, g.day)) return; // you know what made these
-  const kind = hash2(g.s.seed, chunk) % 4 === 0 ? 'moose' : 'deer';
+  const kind = trackKind(g, chunk);
   g.log(`Fresh ${kind} tracks cross the ground here.${g.has('bow') ? ' A good place to hunt at dawn or dusk, if you keep quiet.' : ''}`, 'good');
+}
+
+/** Which animal left the tracks in a patch of ground: moose, always, where they yard. Told in the log, and drawn and heard in both games. */
+export function trackKind(g: Game, chunk: number): 'moose' | 'deer' {
+  return YARD.yardTracks(g, chunk, g.day) !== null || hash2(g.s.seed, chunk) % 4 === 0 ? 'moose' : 'deer';
 }
 
   /** Are there fresh big-game tracks in this chunk today (same for everyone on the seed)? */
