@@ -1,12 +1,13 @@
 /** The colours of the sky and the light: a table of how air scatters light, the curve that puts it on screen, and the clouds of each day. */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { sunPos } from '../../src/game/sun-shadow';
 import { sunTimes } from '../../src/sim/climate';
 import { airAt, emptyHour, plainAir, sunHeight, unpackAir, type Air } from '../src/air';
 import { cloudsFor } from '../src/clouds';
 import { openAt } from '../src/sky';
-import { shown, toned } from '../src/tone';
+import { LAMP_BACK, LAMP_DECAY, LAMP_FROM, lampSpread, shown, toned } from '../src/tone';
 
 const real = unpackAir(new Uint8Array(readFileSync(new URL('../src/art/air.bin', import.meta.url))));
 const at = (a: Air, deg: number) => airAt(a, deg, emptyHour(a));
@@ -40,6 +41,19 @@ describe('the picture', () => {
     for (let i = 1; i < g.length; i++) expect(g[i]).toBeGreaterThan(g[i - 1]);
     expect(g[0]).toBeLessThan(0.02); expect(g[3]).toBeGreaterThan(0.3); expect(g[3]).toBeLessThan(0.55); expect(g[6]).toBeGreaterThan(0.95);
     const [r, , b] = shown([0.3, 0.3, 0.3], 1); expect(Math.abs(r - b)).toBeLessThan(0.02);
+  });
+  it("still finds the engine's spotlight, so the headlamp lights a stone a stride ahead no more than three times as much as the ground six metres on", () => {
+    expect(lampSpread).toBe(true);
+    expect(THREE.ShaderChunk.lights_pars_begin.split(`spotLight.decay > ${LAMP_FROM.toFixed(2)} ? length( vec2( lightDistance, ${LAMP_BACK.toFixed(1)} ) ) : lightDistance`).length).toBe(2);
+    // As the engine has it, with the lamp that far aside. By the bare rule it was five times.
+    const lit = (d: number) => Math.hypot(d, LAMP_BACK) ** -LAMP_DECAY;
+    expect(lit(1.7) / lit(6)).toBeLessThan(3); expect(lit(1.7) / lit(6)).toBeGreaterThan(1.5); expect(lit(6) / 6 ** -LAMP_DECAY).toBeGreaterThan(0.9);
+  });
+  it("only the headlamp's: the daylight in at a room's door is a spotlight too, and thins out by the bare rule", () => {
+    // Every spotlight there is, by how fast its light thins out (the last thing it's made with): the lamp's own, or well short of it.
+    const made = readdirSync(new URL('../src/', import.meta.url)).filter((f) => f.endsWith('.ts')).flatMap((f) => [...readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8').matchAll(/new THREE\.SpotLight\(([^)]*)\)/g)].map((m) => [f, m[1].split(',').pop()!.trim()]));
+    expect(made.map(([f]) => f).sort()).toEqual(['World3D.ts', 'room.ts']);
+    for (const [f, decay] of made) { if (f === 'World3D.ts') expect(decay).toBe('LAMP_DECAY'); else expect(+decay).toBeLessThan(LAMP_FROM - 0.1); }
   });
 });
 describe('the clouds', () => {

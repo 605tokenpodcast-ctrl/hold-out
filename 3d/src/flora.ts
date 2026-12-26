@@ -4,7 +4,7 @@
  * it draws its own.
  */
 import * as THREE from 'three';
-import { patch, type Patch } from './kit';
+import { patch, rand, type Patch } from './kit';
 import { groupShape, model, picture, relief, tiered } from './models';
 
 /** Squares on the `flora` picture, left to right and top to bottom. */
@@ -34,12 +34,29 @@ export function wild(name: string): THREE.BufferGeometry {
   g.computeBoundingBox();
   return g;
 }
-/** Birch leaves lying in a patch a metre wide, an inch over the ground they're turned to. */
-export function fallenLeaves(): THREE.BufferGeometry {
-  const g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0.03, 0), uv = g.attributes.uv, n = SQUARE.fallen;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, (n % 4 + uv.getX(i)) / 4, (Math.floor(n / 4) + 1 - uv.getY(i)) / 4);
-  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(uv.count * 3).fill(1), 3));
-  return g;
+/** Where single birch leaves lie in the picture's `fallen` square, in its dots (it's 512 of them across): from the left, from the top, wide, high. Found by ../art/leaves.py. */
+const LEAVES: readonly (readonly [number, number, number, number])[] = [[187, 103, 22, 28], [212, 106, 24, 29], [368, 107, 26, 31], [337, 114, 23, 20], [411, 118, 20, 25], [181, 144, 26, 22], [223, 184, 23, 23], [182, 206, 29, 23], [106, 213, 21, 26], [33, 258, 20, 24], [190, 269, 23, 27], [351, 276, 25, 22], [447, 278, 27, 27], [95, 297, 22, 24], [419, 305, 26, 22], [52, 315, 23, 21], [149, 352, 20, 22], [188, 359, 28, 22], [237, 366, 31, 23], [127, 382, 20, 25], [311, 396, 27, 22], [276, 399, 29, 24], [211, 405, 30, 25], [230, 440, 29, 22]];
+/**
+ * A handful of fallen birch leaves, each lying by itself where it came down: thickest in the middle and thinning out to a stride from it, an inch
+ * over the ground they're turned to. (The picture's whole ring of sixty was laid down once to a tile before, and the same oval showed again and
+ * again.) In two runs of triangles: all `n` of them, and the first `few` for slow devices and far off.
+ */
+export function fallenLeaves(n = 16, few = 8): THREE.BufferGeometry {
+  const r = rand(15), pos: number[] = [], uv: number[] = [], col: number[] = [], ix: number[] = [], left = SQUARE.fallen % 4 * 512, top = Math.floor(SQUARE.fallen / 4) * 512;
+  for (let i = 0; i < n; i++) {
+    const [x, y, w, h] = LEAVES[Math.floor(r() * LEAVES.length)], k = (1.2 + 0.45 * r()) / 512, a = r() * 6.2832, d = 0.66 * r() ** 0.7, turn = r() * 6.2832, lean = 0.3 * (r() - 0.5), c = 0.8 + 0.3 * r(), red = 0.85 + 0.15 * r();
+    for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      // Its box and a dot more all round, turned where it lies, one edge a little off the ground; each a hair higher than the last, so that where two overlap one is on top.
+      const px = u * (w + 2) / 2 * k, pz = v * (h + 2) / 2 * k;
+      pos.push(d * Math.cos(a) + px * Math.cos(turn) - pz * Math.sin(turn), 0.025 + 0.0016 * i + px * lean, d * Math.sin(a) + px * Math.sin(turn) + pz * Math.cos(turn));
+      uv.push((left + x + w / 2 + u * (w + 2) / 2) / 2048, (top + y + h / 2 + v * (h + 2) / 2) / 2048); col.push(c, c * (0.92 + 0.08 * red), c * red);
+    }
+    ix.push(i * 4, i * 4 + 2, i * 4 + 1, i * 4, i * 4 + 3, i * 4 + 2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(n * 12), 3));
+  return tiered(g, Uint16Array.from(ix), [[0, n * 6], [0, few * 6]]);
 }
 
 /** Snow caught in twigs, stalks and leaves: more on what faces the sky, in clumps. */

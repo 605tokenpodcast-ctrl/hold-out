@@ -29,11 +29,11 @@ const DAY = 1440;
 /** The last of it is gone after this many days. */
 export const MESS_DAYS = 4;
 
-/** Clears this device of the worn ground, mess and doorways of runs whose trail has gone (../../src/game/trail.ts keeps the last few), as `run` starts. */
+/** Clears this device of the worn ground, mess, doorways and fires' places of runs whose trail has gone (../../src/game/trail.ts keeps the last few), as `run` starts. */
 export function tidyUp(run: string) {
   try {
     const kept = new Set([run, ...JSON.parse(shelf.getItem(TRAIL_LIST) ?? '[]') as string[]]), all = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!);
-    for (const k of all) { const m = /^3d\.(?:wear|mess|dirs)\.([^]*)$/.exec(k); if (m && !kept.has(m[1])) localStorage.removeItem(k); }
+    for (const k of all) { const m = /^3d\.(?:wear|mess|dirs|fires)\.([^]*)$/.exec(k); if (m && !kept.has(m[1])) localStorage.removeItem(k); }
   } catch { /* storage blocked */ }
 }
 

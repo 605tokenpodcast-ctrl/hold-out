@@ -11,6 +11,7 @@ import { snowCover } from '../../src/sim/climate';
 import { LATE_GAME_DAY } from '../../src/sim/balance';
 import { Tile } from '../../src/sim/world';
 import { lodgeOf } from '../../src/sim/country';
+import { fireSpot } from '../../src/sim/camp';
 import { companion } from '../../src/sim/carving';
 import { buildStage, shelterLook, structKey, STAGED, type ShelterLook } from '../../src/game/struct-look';
 import { coalStep, fireKey, fireLook, FIRE_SIZE, fireTier } from '../../src/game/fire-look';
@@ -18,7 +19,7 @@ import { CACHE_BUNDLES, boneStep, cacheStep, keptFood, lastBigGame, rackLoad, st
 import { CAMP_SEEN, carcassStage } from '../../src/game/camp-birds';
 import { PLACE_KILL, PLACE_LODGE, type TapKind } from '../../src/game/tap';
 import { plumeFor } from '../../src/game/plume';
-import { Build, S, TIMBER, clamp, dispose, hide, mix, patch, rand, trs, type Grain, mossRoll } from './kit';
+import { Build, S, TIMBER, clamp, dispose, ease, hide, mix, patch, rand, trs, type Grain, mossRoll } from './kit';
 import { facing } from './animals';
 import { Kill, killReady } from './kill';
 import { Flame, PUFF, type Puffs, type Vent } from './fx';
@@ -40,10 +41,47 @@ export interface Target { kind: TapKind; id: number; at: { x: number; y: number 
 export interface Solid { x: number; z: number; r: number; open?: boolean }
 export interface Glow { x: number; y: number; z: number; color: number; power: number; reach: number; flicker: number }
 
-/** A fire on the floor of the A-frame or cabin over it: drawn inside, not on the ground out here. */
+/**
+ * A fire the rules have in an A-frame or cabin: drawn inside (room.ts), not on the ground out here. That's one laid on its floor, and one
+ * that burned beside the spot before the walls went up, which the roof now covers: it's the hearth's fire from then on.
+ */
 export function inHearth(g: Game, st: Structure): boolean {
   const c = g.coverFor(st);
-  return !!c && HEARTHS.includes(c.type) && c.x === st.x && c.y === st.y;
+  return !!c && HEARTHS.includes(c.type);
+}
+/** How near a shelter (tiles) its ring shows in full when you're not in its cover; it's gone two tiles further off. */
+const RING_SEEN = 5;
+/**
+ * Whose ring shows on the ground (#9e): the shelter whose cover you're in, or else the nearest one built, while it's near. Where its middle is and
+ * how far out the ring runs (metres: as far as its cover reaches, 2.3 tiles by the rules), and how plainly it shows (1 down to 0 as you walk off).
+ */
+export function ringOf(g: Game): { x: number; z: number; r: number; show: number } | null {
+  const s = g.s; let st = s.exit ? null : g.shelterHere(), away = 0;
+  if (!st && !s.exit) { away = RING_SEEN + 2; for (const o of s.structures) { if (!o.built || !SHELTER_TYPES.includes(o.type)) continue; const d = Math.hypot(o.x + 0.5 - s.x, o.y + 0.5 - s.y); if (d < away) { away = d; st = o; } } }
+  return st ? { x: (st.x + 0.5) * S, z: (st.y + 0.5) * S, r: 2.3 * S, show: 1 - ease(RING_SEEN, RING_SEEN + 2, away) } : null;
+}
+
+/** A new fire: how far in front of you it's laid and the least that will do (metres), and how far from the middle of its tile it may lie: by rights, and where the next tile is clear ground. */
+const LAY = { step: 0.95, least: 0.85, own: 0.55, over: 0.9 };
+/**
+ * Where on its tile a new fire is laid (metres from the middle): a step in front of you, not under your boots. The rules say only which
+ * tile it's on, and that's the one you stand on. `p`: where you stand from the tile's middle; `yaw`: which way you face; `free(dx, dy)`:
+ * whether the next tile that way is clear ground, which the stones may then lap over; `taken(x, z)`: something stands there already.
+ * Straight ahead if there's room, or else as nearly ahead as leaves you clear of it.
+ */
+export function fireLay(p: { x: number; z: number }, yaw: number, free: (dx: number, dy: number) => boolean, taken: (x: number, z: number) => boolean = () => false): [number, number] {
+  if (Math.max(Math.abs(p.x), Math.abs(p.z)) > S / 2 + 0.6) return [0, 0]; // you're not at it: the middle will do
+  const edge = (dx: number, dy: number) => (free(dx, dy) ? LAY.over : LAY.own);
+  let best: [number, number] = [0, 0], least = Infinity;
+  for (let i = 0; i <= 12 && least > 0; i++) for (const side of i % 12 ? [1, -1] : [1]) {
+    const a = yaw + side * i * Math.PI / 12;
+    let x = clamp(p.x - Math.sin(a) * LAY.step, -edge(-1, 0), edge(1, 0)), z = clamp(p.z - Math.cos(a) * LAY.step, -edge(0, -1), edge(0, 1));
+    // Over a corner it would lie on the tile across it as well.
+    if (Math.abs(x) > LAY.own && Math.abs(z) > LAY.own && !free(Math.sign(x), Math.sign(z))) { if (Math.abs(x) < Math.abs(z)) x = Math.sign(x) * LAY.own; else z = Math.sign(z) * LAY.own; }
+    const cost = Math.max(0, LAY.least - Math.hypot(x - p.x, z - p.z)) * 6 + i / 12 + (taken(x, z) ? 4 : 0);
+    if (cost < least) { least = cost; best = [Math.round(x * 100) / 100, Math.round(z * 100) / 100]; }
+  }
+  return best;
 }
 const DIRS: [number, number][] = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
 /** Each shelter's body behind its doorstep: half its width, how far back it starts and ends (metres). */
@@ -154,6 +192,12 @@ export class Camp {
   private dirs = new Map<number, number>();
   /** Each fire's fuel when last seen: one that has none here, or had none, has only just been lit. */
   private lastFuel = new Map<number, number>();
+  /** Where each fire out of doors lies on its tile (metres from the middle), kept on this device as the shelters' ways are: a new one is laid a step in front of you (`fireLay`). */
+  private lays = new Map<number, [number, number]>();
+  /** The fire you're about to lay: its tile, and where on it. */
+  private laying: { x: number; y: number; at: [number, number] } | null = null;
+  /** Which way you face (the world tells it), for a fire that's there without your having been seen to lay it. */
+  facing: () => number = () => 0;
   private key = '';
   smoking: { fish: number; meat: number } | null = null;
   /** Something's boiling or cooking on the fire you're at; where the pot stands; and how thick the steam may be on this device. */
@@ -175,8 +219,38 @@ export class Camp {
 
   /** `run`: whose shelters these are on this device ('' keeps nothing). */
   constructor(private g: Game, private land: Land, private plants: Plants, tex: Textures, private run = '') {
-    this.film = tex.flame; this.mats = new CampMats(tex); void loadGear(); for (const st of g.s.structures) if (st.type === 'campfire') this.lastFuel.set(st.id, st.fuel);
+    this.film = tex.flame; this.mats = new CampMats(tex); void loadGear(); for (const st of g.s.structures) if (st.type === 'campfire') { this.lastFuel.set(st.id, st.fuel); this.lays.set(st.id, [0, 0]); } // (one from before this device knew it: in the middle of its tile)
     if (run) try { for (const [id, x, y, k] of JSON.parse(shelf.getItem(`dirs.${run}`) ?? '[]') as number[][]) if (DIRS[k] && g.s.structures.some((st) => st.id === id && st.x === x && st.y === y)) this.dirs.set(id, k); } catch { /* storage blocked or spoilt */ }
+    if (run) try { for (const [id, x, y, ox, oz] of JSON.parse(shelf.getItem(`fires.${run}`) ?? '[]') as number[][]) if (Math.abs(ox) <= 1 && Math.abs(oz) <= 1 && this.lays.has(id) && g.s.structures.some((st) => st.id === id && st.x === x && st.y === y)) this.lays.set(id, [ox, oz]); } catch { /* storage blocked or spoilt */ }
+  }
+
+  /** You're about to lay a fire: where it will lie (in tiles), to turn to; null if it goes on a floor indoors. */
+  layFire(yaw: number): { x: number; y: number } | null {
+    const g = this.g, t = fireSpot(g), c = g.hearthHere() ?? g.coverAt(t.x, t.y);
+    this.laying = null;
+    if (c && HEARTHS.includes(c.type)) return null;
+    const at = this.lay(t.x, t.y, yaw); this.laying = { x: t.x, y: t.y, at };
+    return { x: t.x + 0.5 + at[0] / S, y: t.y + 0.5 + at[1] / S };
+  }
+  /** Where a fire of yours lies out of doors (in tiles), lit or not yet, to turn to as you tend it; null for one in a hearth, or none. */
+  fireAt(id: number | undefined): { x: number; y: number } | null {
+    const st = id === undefined ? undefined : this.g.s.structures.find((o) => o.id === id && o.type === 'campfire'), at = st && !inHearth(this.g, st) ? this.lays.get(st.id) : undefined;
+    return st && at ? { x: ((st.x + 0.5) * S + at[0]) / S, y: ((st.y + 0.5) * S + at[1]) / S } : null;
+  }
+  private lay(x: number, y: number, yaw: number): [number, number] {
+    const g = this.g, cx = (x + 0.5) * S, cz = (y + 0.5) * S, OK = [Tile.Meadow, Tile.Forest, Tile.Sand, Tile.Bog, Tile.Rock];
+    const free = (dx: number, dy: number) => g.inBounds(x + dx, y + dy) && OK.includes(g.tileAt(x + dx, y + dy)) && !g.objIndex.get(g.idx(x + dx, y + dy))?.some((o) => g.amountOf(o) > 0) && !g.s.structures.some((st) => st.x === x + dx && st.y === y + dy);
+    return fireLay({ x: g.s.x * S - cx, z: g.s.y * S - cz }, yaw, free, (ox, oz) => this.solids.some((c) => Math.hypot(c.x - cx - ox, c.z - cz - oz) < c.r + 0.75));
+  }
+  /** Where a fire lies on its tile: as it was laid; and one that's new, where you meant to lay it, or would now. */
+  private laid(st: Structure): [number, number] {
+    let at = this.lays.get(st.id);
+    if (!at) {
+      const L = this.laying; this.laying = null;
+      this.lays.set(st.id, at = L && L.x === st.x && L.y === st.y ? L.at : this.lay(st.x, st.y, this.facing()));
+      if (this.run) try { shelf.setItem(`fires.${this.run}`, JSON.stringify(this.g.s.structures.filter((o) => this.lays.has(o.id)).map((o) => [o.id, o.x, o.y, ...this.lays.get(o.id)!]))); } catch { /* storage full or blocked */ }
+    }
+    return at;
   }
 
   /** The shade where what you've built meets the ground (#168); a fire lights its own. */
@@ -260,17 +334,19 @@ export class Camp {
           const f = rx * dx + rz * dy, w = Math.abs(-rx * dy + rz * dx);
           if (f > body.near - 0.4 && f < body.far + 0.4 && w < body.half + 0.45) hidden.add(sp.o.id);
         }
-        if (lit) {
-          const v = st.type === 'cabin' ? new THREE.Vector3(1.75, 3.5, -3.6) : st.type === 'aframe' ? new THREE.Vector3(0, 2.3, -1.3) : new THREE.Vector3(0, 1.2, -1.2);
+        // A chimney or a smoke hole smokes; a lean-to's or a debris hut's fire burns out in front, and its smoke is its own.
+        if (lit && HEARTHS.includes(st.type)) {
+          const v = st.type === 'cabin' ? new THREE.Vector3(1.75, 3.5, -3.6) : new THREE.Vector3(0, 2.3, -1.3);
           this.vents.push(v.applyAxisAngle(new THREE.Vector3(0, 1, 0), facing(dx, dy)).add(new THREE.Vector3(cx, ground, cz)));
         }
         continue;
       }
       if (st.type === 'campfire') {
         if (inHearth(g, st)) continue;
-        put(`st${st.id}`, `campfire${!st.built ? '' : st.fuel > 0 ? `lit${fireTier(st.fuel)}` : coalStep(st.coals)}`, (b) => campfire(b, M, st), cx, y, cz, st.id);
-        this.solids.push({ x: cx, z: cz, r: 0.62 }); clear.push({ x: cx, z: cz, r: 1.3 }); target(0.55, 0.7);
-        if (st.built) this.fires.push(this.fire(st, new THREE.Vector3(cx, y, cz)));
+        const [ox, oz] = this.laid(st), fx = cx + ox, fz = cz + oz, fy = ox || oz ? this.land.relief.at(fx / S, fz / S) : y;
+        put(`st${st.id}`, `campfire${!st.built ? '' : st.fuel > 0 ? `lit${fireTier(st.fuel)}` : coalStep(st.coals)}`, (b) => campfire(b, M, st), fx, fy, fz, st.id);
+        this.solids.push({ x: fx, z: fz, r: 0.62 }); clear.push({ x: fx, z: fz, r: 1.3 }); target(0.55, 0.7, fx, fz);
+        if (st.built) this.fires.push(this.fire(st, new THREE.Vector3(fx, fy, fz)));
         continue;
       }
       let h = 0.6, r = 0.5, look: string | number = '', make = (_b: Build): void => {};

@@ -31,6 +31,22 @@ chunk.tonemapping_pars_fragment = was.replace(/vec3 AgXToneMapping\( vec3 color 
 export const toned = chunk.tonemapping_pars_fragment !== was;
 
 /**
+ * The headlamp sits a hand's breadth above your eyes. By the bare rule a stone a stride ahead takes many times the light of the pool on the ground
+ * beyond it, and the snow on it burns out to a blank white disc, where an eye would still see its shape. So the lamp's light thins out as if the
+ * lamp stood LAMP_BACK metres off to one side as well: what's near is still the brightest, but keeps its form, and what's far is lit as it was
+ * (a tenth less at six metres).
+ * Only the lamp: every spotlight goes through the same shaders, and the daylight in at a room's door (room.ts) is one too. So a spotlight is taken
+ * for the lamp by how fast its light thins out, which each light tells the shaders for itself: the lamp's is LAMP_DECAY, and no other's may come near it.
+ */
+export const LAMP_BACK = 2.4, LAMP_DECAY = 1.3;
+/** The slowest a spotlight's light may thin out and still be taken for the headlamp. */
+export const LAMP_FROM = LAMP_DECAY - 0.05;
+const lampWas = chunk.lights_pars_begin;
+chunk.lights_pars_begin = lampWas.replace('getDistanceAttenuation( lightDistance, spotLight.distance, spotLight.decay )', `getDistanceAttenuation( spotLight.decay > ${LAMP_FROM.toFixed(2)} ? length( vec2( lightDistance, ${LAMP_BACK.toFixed(1)} ) ) : lightDistance, spotLight.distance, spotLight.decay )`);
+/** Whether the engine's spotlight was found and changed. */
+export const lampSpread = chunk.lights_pars_begin !== lampWas;
+
+/**
  * The number three.js hands every material for its exposure, with how dark it is out (0..1) tucked in above it, sixteen at a time.
  * In the dark an eye sees little colour, what's red goes black first, and what's left looks bluish; what a lamp or a fire lights keeps its colours.
  */

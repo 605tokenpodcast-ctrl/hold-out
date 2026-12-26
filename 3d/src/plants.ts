@@ -21,6 +21,9 @@ import { heap, onGround, rockMat, scan, scanMat, scanned, type Lay, type Scan } 
 import type { Textures } from './paint';
 
 type V = [number, number, number];
+/** How many handfuls of fallen leaves lie on a tile, by how far it is from a birch (0: its own tile, 1: beside it, 2: cornerwise; further, none), one fewer on slow devices; and how many can be drawn at once. */
+export const leafLots = (off: number, slow: boolean): number => (off > 2 ? 0 : (slow ? 3 : 4) - off);
+const LEAF_LOTS = 2000;
 type Add = (kind: number, x: number, y: number, turn: number, sx: number, sy: number, sink: number, r: number, g: number, b: number, sz?: number) => void;
 /** One drawn thing: its place in metres, size and turn. */
 export interface Spot { o: WorldObject; x: number; y: number; z: number; s: number; r: number; tint: number; m: Float32Array; c: [number, number, number]; /** The rest of a patch (mushrooms), drawn with it. */ also?: Spot[] }
@@ -141,7 +144,7 @@ export class Plants {
     onGround(land.relief);
     this.mats = {
       bark: lam({ map: tex.bark }, { key: 'bark', sway: 0.0026, cut: true, shine: { wet: 0.7 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color}`, bump: CARVED }),
-      fell: lam({ map: tex.bark }, { key: 'fell', cut: true, shine: { wet: 0.8 }, uniforms: { uMoss: { value: tex.moss } }, pars: 'uniform sampler2D uMoss; float gHigh = 0.5;', bump: CARVED, color: LYING }),
+      fell: lam({ map: tex.bark }, { key: 'fell', cut: true, shine: { wet: 0.8 }, uniforms: { uMoss: { value: tex.moss } }, pars: 'uniform sampler2D uMoss; float gHigh = 0.5, gRim = 0.0;', bump: `${CARVED}\n${CAPPED}`, color: LYING }),
       birch: lam({ map: tex.birch }, { key: 'birch', sway: 0.0034, cut: true, shine: { wet: 0.5 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color}`, bump: CARVED }),
       // #137: snow lies on the tops of boughs you look down on, in clumps; undersides and the inner crown stay dark green.
       bough: lam({ map: tex.bough, ...card }, { key: 'bough', wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, color: BOUGH_SNOW }),
@@ -245,7 +248,8 @@ export class Plants {
     this.small.unshift(small(upNormals(grass), M.turf, 2600), small(moss, M.cushion, 300), small(fern, M.under, 700), small(sapling ?? domeNormals(this.youngSpruce()), young, 420), small(stones, M.cobble, 700));
     this.smallLow.unshift(far(grass, M.turf, 2600), far(moss, M.cushion, 300), far(fern, M.under, 700), sapling && far(sapling, young, 420), far(stones, M.cobble, 700));
     this.more = this.small.length;
-    for (const [geo, mat, n] of [[plant('sedge'), M.turf, 900], [plant('fringe'), M.under, 300], [plant('lingon'), M.under, 700], [plant('fireweed'), M.under, 260], [fallenLeaves(), M.lying, 420]] as const) { this.small.push(small(upNormals(geo), mat, n)); this.smallLow.push(null); }
+    for (const [geo, mat, n] of [[plant('sedge'), M.turf, 900], [plant('fringe'), M.under, 300], [plant('lingon'), M.under, 700], [plant('fireweed'), M.under, 260]] as const) { this.small.push(small(upNormals(geo), mat, n)); this.smallLow.push(null); }
+    const leaves = upNormals(fallenLeaves()); this.small.push(small(leaves, M.lying, LEAF_LOTS)); this.smallLow.push(far(leaves, M.lying, LEAF_LOTS));
     this.small.push(small(shards, M.shard, 500)); this.smallLow.push(far(shards, M.shard, 500));
   }
   private more = 0;
@@ -668,7 +672,7 @@ export class Plants {
     this.smallKey = key;
     if (look !== this.blockKey) { this.blockKey = look; this.blocks.clear(); }
     if (this.blocks.size > 400) this.blocks.clear();
-    const R = 15, out = this.small, low = this.smallLow;
+    const R = 15, out = this.small, low = this.smallLow, leaves = this.more > 0 && DETAIL.least > 1 ? this.more + 4 : -1; // slow devices leave out the fallen leaves too far off to tell one from the next
     for (const m of [...out, ...low]) if (m) m.count = 0;
     for (let by = Math.floor((py - R) / 4); by <= (py + R) / 4; by++) for (let bx = Math.floor((px - R) / 4); bx <= (px + R) / 4; bx++) {
       const d = Math.hypot(bx * 4 + 2 - px, by * 4 + 2 - py);
@@ -677,7 +681,7 @@ export class Plants {
       if (!b) this.blocks.set(k, b = this.block(bx * 4, by * 4));
       b.forEach((a, i) => {
         const m = d > this.fine && low[i] || out[i], n = Math.min(a.length / 19, m.instanceMatrix.count - m.count);
-        if (n <= 0) return;
+        if (n <= 0 || (i === leaves && m !== out[i])) return;
         const e = m.instanceMatrix.array as Float32Array, c = m.instanceColor!.array as Float32Array, all = a.length / 19;
         e.set(a.subarray(0, n * 16), m.count * 16); c.set(a.subarray(all * 16, all * 16 + n * 3), m.count * 3); m.count += n;
       });
@@ -744,11 +748,11 @@ export class Plants {
     if (t === Tile.Forest && a < (0.5 - 0.28 * lush) * bare && snow < 0.5) { const v = 0.8 + ((h >>> 12) & 15) / 40; add(this.more + 2, gx, gy, turn, size, size * (1 - snow * 0.5), 0.02, v * 1.6, v * 1.2, v * 1.5); }
     if ((t === Tile.Meadow || t === Tile.Bog) && lush < 0.45 && a < 0.2 * bare) add(this.more + 3, gx, gy, turn, size, size, 0.02 + 0.55 * size * snow, 1 - 0.3 * snow, 1 - 0.2 * snow, 1 - 0.1 * snow); // in deep snow only its dead stalks still stand out
     if (g.season < 2 || g.season > 16 || snow > 0.5 || t === Tile.Water || t === Tile.Deep) return;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) for (const o of g.objIndex.get(g.idx(x + dx, y + dy)) ?? []) {
-      if (o.type !== 'birch' || !g.inBounds(x + dx, y + dy)) continue;
-      const v = 0.95 - 0.03 * g.season; add(this.more + 4, gx, gy, turn, 0.9 + size * 0.5, 1, 0, v, v * 0.96, v * 0.9);
-      return;
-    }
+    // Thickest under the birch itself, thinner a tile away: a few loose handfuls to a tile, each where chance has it, so no two tiles are alike.
+    let off = 3;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) for (const o of g.objIndex.get(g.idx(x + dx, y + dy)) ?? []) if (o.type === 'birch' && g.inBounds(x + dx, y + dy)) off = Math.min(off, Math.abs(dx) + Math.abs(dy));
+    const v = 0.95 - 0.03 * g.season, lots = leafLots(off, DETAIL.least > 1);
+    for (let i = 0; i < lots; i++) { const q = i ? hashXY(x, y, 1010 + 77 * i) : h; add(this.more + 4, x + ((q >>> 8) & 255) / 255, y + ((q >>> 16) & 255) / 255, (q >>> 22) / 163, 0.85 + ((q >>> 4) & 31) / 78, 1, 0, v, v * 0.96, v * 0.9); }
   }
 
   /** The felled tree goes over, away from you, and settles into the brush. */
@@ -823,16 +827,32 @@ const CARVED = `{ float deep = 0.022 * (1.0 - smoothstep(5.0, 13.0, length(vView
     vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
     normal = normalize(abs(det) * normal - sign(det) * deep * faceDirection * (dFdx(gHigh) * r1 + dFdy(gHigh) * r2));
   } }`;
-/** A log long down: moss and rot on top of it where it's damp, snow lying along it in winter. */
+/**
+ * A log long down: moss and rot on top of it where it's damp, snow lying along it in winter.
+ * The snow is a cap: it ends along a line that wanders slowly down the log's side, rounds over there (`gRim`: how far its face is turned down the
+ * side, for CAPPED), and the bark just under it is in its shade. (Its edge was broken up by fine noise and stood up as one step, which close to the
+ * camera came out in blocks.)
+ */
 const LYING = `{ gHigh = diffuseColor.a;
-  float up = normalize(vWN).y, n = vnoise(vWP.xz * 3.1) * 0.65 + vnoise(vWP.xz * 13.0) * 0.35, m = smoothstep(0.50, 0.66, up * 0.34 + n * 0.62 - 0.06);
+  // A log has few sides, and across the last of them its smoothed normal turns on past the edge you see, down the far side: bark showed there, a dotted
+  // line along the far edge of the snow. What lies on it goes by the side that's there to see.
+  vec3 wn = normalize(vWN), eye = normalize(uEye - vWP); wn = normalize(wn - eye * min(0.0, dot(wn, eye)));
+  float up = wn.y, slow = vnoise(vWP.xz * 3.1), n = slow * 0.65 + vnoise(vWP.xz * 13.0) * 0.35, m = smoothstep(0.50, 0.66, up * 0.34 + n * 0.62 - 0.06);
   if (m > 0.01) { vec4 c = texture2D(uMoss, vWP.xz * 1.2 + vWP.y * 0.5); m *= smoothstep(0.2, 0.5, c.a + m * 0.35); diffuseColor.rgb = mix(diffuseColor.rgb, c.rgb * c.rgb * vec3(0.50, 0.485, 0.26), m); gHigh = mix(gHigh, c.a + 0.4, m); }
   if (uSnow > 0.25 || uRime > 0.0) {
-    float lie = smoothstep(0.34, 0.52, up + (n - 0.5) * 0.5) * smoothstep(0.25, 0.6, uSnow);
+    // Its edge is never a harder line than the screen can draw: on one drawn coarsely, as most phones' are, a hard line comes out in steps.
+    float deep = smoothstep(0.25, 0.6, uSnow), lie = smoothstep(0.26, 0.66, up + (slow - 0.5) * 0.36) * deep, soft = clamp(fwidth(lie) * 1.5, 0.13, 0.45), cap = smoothstep(0.5 - soft, 0.5 + soft, lie);
+    // The first snow is a dusting the bark shows through; it's a cap, with shade under its edge, once there's enough of it.
+    float set = smoothstep(0.4, 0.62, deep);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * 0.3);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.885, 0.96), lie); gHigh = mix(gHigh, 1.6, lie);
+    diffuseColor.rgb *= 1.0 - 0.38 * smoothstep(0.04, 0.42, lie) * (1.0 - cap) * set;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.885, 0.96), max(cap, lie * (1.0 - set)));
+    // Smooth where the bark was rough, but for the soft lumps snow lies in (close by, on devices with time for it).
+    gHigh = mix(gHigh, uSheen > 0.5 && length(vViewPosition) < 13.0 ? 0.5 + 0.9 * (vnoise(vWP.xz * 6.0 + 11.0) - 0.5) : 0.5, cap); gRim = cap * smoothstep(1.0, 0.5, lie) * deep;
   }
 }`;
+/** The edge of the snow on a log, turned down the log's side as a cap's edge is: it takes the light on the sunny side and is dull on the other. */
+const CAPPED = `if (gRim > 0.005) { vec3 wn = normalize(vWN), down = vec3(0.0, -1.0, 0.0) + wn * wn.y; normal = normalize(normal + (viewMatrix * vec4(down, 0.0)).xyz * (faceDirection * 0.85 * gRim)); }`;
 /** Round a trunk's foot: moss in the damp months, snow drifted against it in winter, and shade where it meets the ground. */
 const FOOT: Pick<Patch, 'vpars' | 'vmain' | 'pars' | 'color'> = {
   vpars: 'varying float vLow; varying vec3 vStem;', pars: 'varying float vLow; varying vec3 vStem; float gHigh = 0.5;',
