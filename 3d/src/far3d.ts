@@ -10,7 +10,7 @@ import type { Game } from '../../src/sim/game';
 import { hash2 } from '../../src/sim/rng';
 import { onRunway, runsWorn, runways } from '../../src/sim/trapline';
 import { Tile } from '../../src/sim/world';
-import { yardOf, yardOn } from '../../src/sim/yard';
+import { yardOf, yardOn, type Yard } from '../../src/sim/yard';
 import type { Coming } from './ahead';
 import type { Animals } from './animals';
 import { Creature, beastsReady } from './beasts';
@@ -27,7 +27,7 @@ import { Ravens } from './ravens3d';
 import { Sled, type Puller } from './sled3d';
 import type { Tracks } from './tracks';
 import { Way, type Post } from './ways';
-import { Droppings, Trodden, bedIce, heaps, hoofprints, iceMat, pills, stubMat, stubs, type Pellet } from './yard3d';
+import { Droppings, Trodden, bedIce, heaps, hoofprints, iceMat, pills, stubMat, stubs, trails, type Pellet } from './yard3d';
 
 /** The season's day from which it's all got ready: no one meets any of it for some days yet. */
 const SOON = DEEP_SNOW_DAY - 10;
@@ -81,17 +81,26 @@ export class FarCountry {
   /** Trodden ground (tiles), for the paths painted on it. */
   *trod(): Iterable<number> { if (this.yard) yield* this.yard.T.yard.trod; }
 
-  /** The ground itself, once it has its colours. True if there's more of it than there was. */
+  /** The ground itself, once it has its colours: a part of the work each time it's asked, so you don't feel it as you walk, or all of it if you begin there. True when there's more of it than there was. */
   lay(): boolean {
-    const g = this.g, yd = !this.yard && yardOn(g) && yardOf(g); if (!yd) return false;
-    let off = Infinity; for (const t of yd.trod) off = Math.min(off, Math.hypot(t % g.world.w - g.s.x, Math.floor(t / g.world.w) - g.s.y)); if (off > LAID) return false;
-    const posts = [...this.posts()], T = new Trodden(g.world, yd, yardSigns(g.world, g.s.slot), this.land.relief, posts);
+    const g = this.g, first = !this.asked, yd = !this.yard && yardOn(g) && yardOf(g); this.asked = true; if (!yd) return false;
+    if (!this.laying) {
+      let off = Infinity; for (const t of yd.trod) off = Math.min(off, Math.hypot(t % g.world.w - g.s.x, Math.floor(t / g.world.w) - g.s.y)); if (off > LAID) return false;
+      this.laying = this.parts(yd);
+    }
+    while (!this.laying.next().done) if (!first) return false;
+    this.laying = null; return true;
+  }
+  private asked = false; private laying: Generator<void> | null = null;
+  private *parts(yd: Yard): Generator<void> {
+    const g = this.g, posts = [...this.posts()], ways = trails(g.world, yd, posts); yield;
+    const T = new Trodden(g.world, yd, yardSigns(g.world, g.s.slot), this.land.relief, posts, ways); yield;
+    const prints = hoofprints(T), dung = heaps(T); yield;
     this.land.tread(T); this.clear(T.yard.trod);
     const trees = [...this.plants.spots.values()].filter((p) => T.signs.bitten.has(p.o.id) && isTree(p.o.type)), parts = [bedIce(T, this.floor, this.ice), stubs(trees, this.bitten)];
     YARD.value.set((yd.x + 0.5) * S, (yd.y + 0.5) * S, (YARD_R + 2.5) * S); this.group.add(...parts);
     this.herd = new Herd(g, this.animals, this.floor, posts); this.group.add(this.herd.group);
-    this.yard = { T, prints: hoofprints(T), heaps: heaps(T), parts };
-    return true;
+    this.yard = { T, prints, heaps: dung, parts };
   }
   /** Ground they've trodden: nothing small stands on it, and no snow lies heaped. */
   private bare = new Set<number>(); private clear(more: Iterable<number>) { for (const t of more) this.bare.add(t); this.plants.tread(this.bare); }

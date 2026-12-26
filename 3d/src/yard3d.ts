@@ -10,7 +10,7 @@ import { Noise } from '../../src/game/art/noise';
 import { yardSigns, type YardSigns } from '../../src/game/far-look';
 import { hash2 } from '../../src/sim/rng';
 import { Tile, type World } from '../../src/sim/world';
-import { yardFor, type Yard } from '../../src/sim/yard';
+import type { Yard } from '../../src/sim/yard';
 import type { Print } from '../../src/game/critter-spots';
 import { S, clamp, ease, mix, patch, rand } from './kit';
 import type { Land, Relief } from './land';
@@ -28,29 +28,32 @@ export const BED = [0.82, 0.52];
 /** How far a trail's middle strays from its tiles' and keeps from a trunk (metres). */
 const TRAIL = { wander: 0.24, room: 0.62 };
 
+/** A yard's trails as they lie. */
+export const trails = (w: World, yard: Yard, posts: Post[]) => yard.trails.map((t, i) => new Way([yard, ...t], posts, TRAIL, hash2(yardSeed(w, yard), i)));
+const yardSeed = (w: World, yard: Yard) => hash2(w.seed ^ 0x3dd1, yard.y * w.w + yard.x);
+
 /** How far down the snow is trodden, by the quarter metre, over all the ground they use. Kept free of the renderer so tests can check it. */
 export class Trodden {
-  readonly ways: Way[];
   /** Half-tile squares of the ground (as Relief's grid has them) that any of it lies in. */
   readonly squares = new Set<number>();
   private down: Float32Array; private x0: number; private y0: number; private n: number; private m: number;
 
-  constructor(readonly world: World, readonly yard: Yard, readonly signs: YardSigns, relief: Relief, posts: Post[]) {
-    const w = world, seed = hash2(w.seed ^ 0x3dd1, yard.y * w.w + yard.x), noise = new Noise(seed);
-    this.ways = yard.trails.map((t, i) => new Way([yard, ...t], posts, TRAIL, hash2(seed, i)));
+  constructor(readonly world: World, readonly yard: Yard, readonly signs: YardSigns, relief: Relief, posts: Post[], readonly ways = trails(world, yard, posts)) {
+    const w = world, noise = new Noise(yardSeed(w, yard));
     let [x0, y0, x1, y1] = [w.w, w.h, 0, 0]; for (const t of yard.trod) { const x = t % w.w, y = Math.floor(t / w.w); x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1); }
     x0 = this.x0 = Math.max(0, x0 - 1); y0 = this.y0 = Math.max(0, y0 - 1); x1 = Math.min(w.w, x1 + 1); y1 = Math.min(w.h, y1 + 1);
-    const n = this.n = (x1 - x0) * FINE + 1, m = this.m = (y1 - y0) * FINE + 1, D = this.down = new Float32Array(n * m), off = new Float32Array(n * m).fill(9), cell = S / FINE;
-    // How far each point is from the middle of a trail.
-    const reach = Math.ceil(1.6 / cell);
-    for (const way of this.ways) for (const p of way.at) {
-      const u = p.x / cell - x0 * FINE, v = p.z / cell - y0 * FINE;
-      for (let j = Math.max(0, Math.floor(v) - reach); j <= Math.min(m - 1, v + reach); j++) for (let i = Math.max(0, Math.floor(u) - reach); i <= Math.min(n - 1, u + reach); i++) { const d = Math.hypot(i - u, j - v) * cell; if (d < off[j * n + i]) off[j * n + i] = d; }
-    }
+    const n = this.n = (x1 - x0) * FINE + 1, m = this.m = (y1 - y0) * FINE + 1, D = this.down = new Float32Array(n * m), off = new Float32Array(n * m).fill(9), heaped = new Float32Array(n * m).fill(1), cell = S / FINE;
+    // Every point within `reach` metres of a place, and how far it is from it.
+    const round = (p: { x: number; z: number }, reach: number, each: (k: number, d: number) => void) => {
+      const u = p.x / cell - x0 * FINE, v = p.z / cell - y0 * FINE, q = reach / cell;
+      for (let j = Math.max(0, Math.ceil(v - q)); j <= Math.min(m - 1, v + q); j++) for (let i = Math.max(0, Math.ceil(u - q)); i <= Math.min(n - 1, u + q); i++) { const d = Math.sqrt((i - u) * (i - u) + (j - v) * (j - v)); if (d < q) each(j * n + i, d * cell); }
+    };
+    // How far each is from the middle of a trail; and round a trunk snow stays heaped.
+    for (const way of this.ways) for (const p of way.at) round(p, 1.6, (k, d) => { if (d < off[k]) off[k] = d; });
+    for (const p of posts) round(p, p.r + 0.7, (k, d) => { heaped[k] *= mix(0.12, 1, ease(p.r + 0.08, p.r + 0.7, d)); });
     // The floor they stand about on: its own tiles, run into one another.
     const stood = (x: number, y: number) => yard.trod.has(y * w.w + x) && Math.hypot(x - yard.x, y - yard.y) < 4.8, is = (t: Tile) => (x: number, y: number) => x >= 0 && y >= 0 && x < w.w && y < w.h && w.tiles[y * w.w + x] === t;
     const share = (x: number, y: number, on: (x: number, y: number) => boolean) => { const a = Math.floor(x - 0.5), b = Math.floor(y - 0.5), u = x - 0.5 - a, v = y - 0.5 - b, q = (i: number, j: number) => +on(a + i, b + j); return mix(mix(q(0, 0), q(1, 0), u), mix(q(0, 1), q(1, 1), u), v); };
-    const near = posts.filter((p) => p.x > x0 * S && p.x < x1 * S && p.z > y0 * S && p.z < y1 * S);
     for (let j = 1; j < m - 1; j++) for (let i = 1; i < n - 1; i++) {
       const x = x0 + i / FINE, y = y0 + j / FINE, X = x * S, Z = y * S, k = j * n + i, yards = Math.hypot(x - yard.x - 0.5, y - yard.y - 0.5) < 7;
       if (off[k] > 1.5 && !yards) continue;
@@ -63,9 +66,8 @@ export class Trodden {
         const lain = ease(1.18, 0.78, q), level = clamp((relief.at(x, y) - relief.at(b.x, b.y)) * 0.8, -TROD.yard, 0.5); rough *= 1 - ease(1.6, 1.1, q); deep = mix(deep, TROD.yard + level + TROD.bed * (1 - 0.25 * q * q), lain);
       }
       deep += rough * (lump * 0.13 + clod * 0.08) - rim * (1 - floor) * TROD.rim * (0.6 + rag);
-      // Snow stays heaped round a trunk; on rock and by the water there's little of it to tread.
-      for (const p of near) { const q = Math.hypot(p.x - X, p.z - Z); if (q < p.r + 0.75) deep *= mix(0.12, 1, ease(p.r + 0.08, p.r + 0.7, q)); }
-      deep *= (1 - 0.8 * share(x, y, is(Tile.Rock))) * (1 - ease(0, 0.4, share(x, y, is(Tile.Creek))));
+      // On rock and by the water there's little of it to tread.
+      deep *= heaped[k] * (1 - 0.8 * share(x, y, is(Tile.Rock))) * (1 - ease(0, 0.4, share(x, y, is(Tile.Creek))));
       deep = Math.min(deep, Math.max(0, relief.at(x, y) - 0.12));
       if (Math.abs(deep) > 0.004) D[k] = deep;
     }

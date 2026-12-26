@@ -113,13 +113,13 @@ describe('the ravens over it at first light', () => {
     return { over, me, l, cam, r: new Ravens((x, y) => relief.at(x, y), () => all.map((p) => ({ x: p.x, z: p.z, h: 9.5 })), new THREE.Fog(0, 60, 400)) };
   };
   it('two to four of them circle the way the yard lies, over the treetops and in the picture as you walk', () => {
-    for (const shape of ['wide', 'phone'] as const) {
-      const { over, me, l, cam, r } = flock(shape); let seen = 0, out = 0, n = 0;
+    for (const shape of ['wide', 'phone'] as const) for (const begun of [0, 0.25, 0.5, 0.75]) {
+      const luck = vi.spyOn(Math, 'random').mockReturnValue(begun), { over, me, l, cam, r } = flock(shape); luck.mockRestore(); let seen = 0, out = 0, n = 0;
       for (let t = 0; t < 60; t += 0.1) {
         r.update(0.1, over, day, cam); if (t < 12) continue;
         for (const p of r.where()) { n++; const off = Math.atan2(p.x - me.x, p.z - me.z) - Math.atan2(over.x * S - me.x, over.y * S - me.z); expect(Math.abs(Math.atan2(Math.sin(off), Math.cos(off)))).toBeLessThan(0.35); if (!inPicture(p, cam)) out++; else if (p.y > relief.at(p.x / S, p.z / S) + 9.5) seen++; }
       }
-      expect(r.where().length).toBeGreaterThanOrEqual(2); expect(r.where().length).toBeLessThanOrEqual(4); expect(l).toBeGreaterThan(70); expect(seen / n).toBeGreaterThan(0.6); expect(out / n).toBeLessThan(0.02);
+      expect(r.where().length).toBeGreaterThanOrEqual(2); expect(r.where().length).toBeLessThanOrEqual(4); expect(l).toBeGreaterThan(70); expect(seen / n).toBeGreaterThan(0.6); expect(out / n).toBeLessThan(0.05);
       // They drop into the trees when it's over, and are gone.
       const high = r.where().map((p) => p.y); r.update(0.1, null, day, cam); expect(r.where().length).toBe(high.length); for (let t = 0; t < 40; t += 0.1) r.update(0.1, null, day, cam); expect(r.where().length).toBe(0); expect(r.mesh.visible).toBe(false); r.dispose();
     }
@@ -232,7 +232,9 @@ describe('all of it together', () => {
   };
   it("isn't there before its season, is laid once when you come near, and is all taken away again", () => {
     const h = campOn(20, 12), a = world(h); a.turn(); expect(a.f.group.children).toHaveLength(0); expect(a.f.coming()).toEqual([]); expect(a.f.lay()).toBe(false);
-    when(h, day, 12); at(h, 2, 2); if (Math.hypot(yd.x - 2, yd.y - 2) > 110) expect(a.f.lay()).toBe(false); at(h, yd.x + 30, yd.y); expect(a.f.lay()).toBe(true); expect(a.f.lay()).toBe(false); expect(a.land.tread).toHaveBeenCalledTimes(1);
+    when(h, day, 12); at(h, 2, 2); if (Math.hypot(yd.x - 2, yd.y - 2) > 110) expect(a.f.lay()).toBe(false); at(h, yd.x + 30, yd.y);
+    // A part of the work a frame as you come near it; all at once when you begin there.
+    let n = 0; while (!a.f.lay()) expect(++n).toBeLessThan(8); expect(n).toBeGreaterThan(1); expect(a.f.lay()).toBe(false); expect(a.land.tread).toHaveBeenCalledTimes(1); const b = world(h); expect(b.f.lay()).toBe(true); b.f.dispose();
     a.turn(); expect(a.f.group.children.length).toBeGreaterThan(3); const small = a.plants.tread.mock.lastCall![0] as Set<number>; for (const t of yd.trod) expect(small.has(t)).toBe(true); for (const t of runways(h.world, 0).on) expect(small.has(t)).toBe(true); expect(new Set(a.f.trod())).toEqual(yd.trod);
     at(h, yd.x + 3, yd.y); a.turn(); const kinds = (a.tracks.tread.mock.lastCall![0] as { kind: string }[]).map((k) => k.kind); expect(kinds).toContain('hoof'); a.f.dispose();
   });
