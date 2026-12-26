@@ -25,15 +25,15 @@ export interface Plume {
   lean: number;
 }
 
-/** The plume for a fire this size, in this weather and light. */
-export function plumeFor(look: FireLook, burning: boolean, weather: Weather, dark: number): Plume {
+/** The plume for a fire this size, in this weather and light. `hard`: the still air of a cold spell (winter-look.ts), when it stands straight up. */
+export function plumeFor(look: FireLook, burning: boolean, weather: Weather, dark: number, hard = 0): Plume {
   if (!look.smokeA || weather === 'blizzard') return { thick: 0, high: 0, lean: 0 };
   // Seen against the sky: fades out as the light goes (a dark column on a dark sky is nothing).
   const light = Math.max(0, Math.min(1, (0.62 - dark) / 0.32));
   const base = burning ? look.smokeA / 0.34 : 0.35; // smokeA: 0.18 (low) .. 0.34 (fresh logs); coals a wisp
   const thick = Math.round(Math.min(1, base) * light * 20) / 20;
-  const wind = weather === 'wind' ? 0.9 : weather === 'snow' || weather === 'rain' ? 0.45 : 0.22;
-  return { thick, high: PLUME_HIGH * (burning ? 0.7 + 0.3 * Math.min(1, look.smokeEnd / 0.8) : 0.55), lean: -wind };
+  const wind = (weather === 'wind' ? 0.9 : weather === 'snow' || weather === 'rain' ? 0.45 : 0.22) * (1 - 0.85 * hard);
+  return { thick, high: PLUME_HIGH * (burning ? 0.7 + 0.3 * Math.min(1, look.smokeEnd / 0.8) : 0.55) * (1 + 0.35 * hard), lean: -wind };
 }
 
 /** Puff i of a plume at time t (s): its climb 0..1, offset from the fire (world px, up is -y before lift), size and alpha. */

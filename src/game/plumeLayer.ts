@@ -10,6 +10,7 @@ import { OBJ_ART } from './art/sprites';
 import { TS } from './textures';
 import { UP, lift } from './view';
 import { fireLook } from './fire-look';
+import { hardSky } from './winter-look';
 import { PLUME_PUFFS, plumeFor, plumePuff, plumeSeen, type Plume } from './plume';
 
 /** Above every upright, under the night light map (1e6) and the ghost (4e5). */
@@ -74,12 +75,12 @@ export class Plumes {
 
   /** Which fires put up smoke, and how much. */
   private read(dark: number) {
-    const g = this.g, weather = g.climate.weather;
+    const g = this.g, weather = g.climate.weather, hard = hardSky(g.s.seed, g.day, g.hour, g.sky);
     const keep = new Set<number>();
     for (const st of g.s.structures) {
       if (st.type !== 'campfire' || !st.built) continue;
       const burning = st.fuel > 0;
-      const plume = plumeFor(fireLook(st.fuel, st.coals), burning, weather, dark);
+      const plume = plumeFor(fireLook(st.fuel, st.coals), burning, weather, dark, hard);
       if (plume.thick <= 0) continue;
       keep.add(st.id);
       const at = this.baseOf(st);

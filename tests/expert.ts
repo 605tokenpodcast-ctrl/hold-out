@@ -3,11 +3,12 @@ import type { Structure, Twist } from '../src/sim/state';
 import { Tile, type WorldObject } from '../src/sim/world';
 import { goldenWindow, darkness } from '../src/sim/climate';
 import { remedyWait } from '../src/sim/medical';
+import { brightMoon } from '../src/sim/deep-winter';
 import { siteProfile, type Site } from '../src/sim/camp';
 import { GAME_MIN_PER_SEC } from '../src/sim/move';
 import type { Strategy } from './bot';
 import { HUNTER } from './marksman';
-import { overflowAt } from '../src/sim/winter';
+import { slushAt } from '../src/sim/winter';
 import { SWEAT_ACTIVITY, SWEAT_MARGIN, COAT_OPEN_WARMTH, WORK_HEAT, WORK_COMFORT_FLOOR } from '../src/sim/balance';
 import { snowCover } from '../src/sim/climate';
 import * as COUNTRY from '../src/sim/country';
@@ -87,7 +88,7 @@ function expertWalker(g: Game, iceOk: () => boolean) {
         if (seen[k] === stamp) continue;
         const nx = lx + fx - R, ny = ly + fy - R;
         if (!g.canWalk(nx, ny) || (!ice && isLake(g.tileAt(nx, ny)))) continue; // never onto ice you haven't tested
-        if (k !== goal && overflowAt(g.s.seed, g.tileAt(nx, ny), nx, ny, g.season)) continue;
+        if (k !== goal && slushAt(g, nx, ny)) continue;
         seen[k] = stamp; prev[k] = c;
         if (k === goal) {
           const out: [number, number][] = [];
@@ -125,13 +126,21 @@ export interface ExpertResult {
 /**
  * `site`: 'best' scouts for a good camp (the default); 'worst' camps on the most open, soakedest spot in reach (#113 checks).
  * `twist`: plays it as a run in a #117 challenge with that twist (code 't-' + seed).
+ * `habit`: how they spend deep winter (owner, Dec 25: nothing it brings may pay for staying in). 'stays' goes no further than
+ * the wood, the hole and the snares by camp; 'goes' takes what it offers: work and hunts by moonlight, and far hunts on the day
+ * a cold spell breaks and while the crust carries. Neither knows more than a player: the sky, the snow and the log say it all.
+ * (Hunting on in the bitter cold as well was tried: it costs a hunter about four days.)
  */
-export function playExpert(seed: string, slot: number, kit: string[], maxDays = 120, strategy: Strategy = 'fisher', site: 'best' | 'worst' = 'best', twist?: Twist): ExpertResult {
+export type Habit = 'stays' | 'goes';
+export function playExpert(seed: string, slot: number, kit: string[], maxDays = 120, strategy: Strategy = 'fisher', site: 'best' | 'worst' = 'best', twist?: Twist, habit?: Habit): ExpertResult {
   const st0 = newGame(seed, slot, kit, 'You', undefined, twist);
   if (twist) st0.challenge = 't-' + seed;
   const g = new Game(st0);
   coatWise(g);
   const v = g.s.survivor;
+  const stays = () => habit === 'stays' && g.season >= 36, goes = () => habit === 'goes' && g.season >= 36;
+  /** A day to go far: the animals are moving, or the snow carries you. */
+  const farDay = () => goes() && (g.climate.mark === 'breaks' || g.crust());
   const axe = g.has('axe') || g.has('saw');
   const iceBlade = g.has('axe') || g.has('hatchet');
   let iceSafe = false, frozenSeen = -1, iceTested = -1;
@@ -188,7 +197,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
   const stock = () => FOODS.reduce((a, k) => a + g.count(k), 0);
   const fresh = () => ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + g.count(k), 0);
   // An empty stomach doesn't stop work (the body burns weight); cold, thirst, exhaustion and the night do.
-  const okToWork = () => !g.s.exit && v.core >= 96.5 && v.hydration >= 35 && v.fatigue < 85 && g.hour >= 7 && g.hour < 19;
+  const okToWork = () => !g.s.exit && v.core >= 96.5 && v.hydration >= 35 && v.fatigue < 85 && g.hour >= 7 && (g.hour < 19 || (goes() && g.hour < 21 && brightMoon(g)));
 
   const unreachable = new Set<WorldObject>();
   // Everything within 95 tiles of camp, by kind, nearest first (the map doesn't move).
@@ -572,12 +581,12 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
     }
     // #24: a wire on the beaver run by the lodge (or under the ice beside it), checked twice a day: the first wire goes there.
     const lodge = COUNTRY.lodgeOf(g);
-    if (lodge && g.has('snare') && (g.s.beaver?.taken ?? 0) < BEAVER_MAX && okToWork() && h < 16 && (!g.lakeFrozen() || (iceSafe && iceBlade))) {
+    if (lodge && !stays() && g.has('snare') && (g.s.beaver?.taken ?? 0) < BEAVER_MAX && okToWork() && h < 16 && (!g.lakeFrozen() || (iceSafe && iceBlade))) {
       const wire = g.s.beaver?.wire;
       const due = wire ? g.s.minute - wire.lastCheck >= 720 : g.s.gear.snarewire > 0 && once('beaver');
       if (due) {
         const frozen = g.lakeFrozen();
-        const ok = (x: number, y: number) => g.canWalk(x, y) && (frozen ? isLake(g.tileAt(x, y)) && !overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season) : isLand(g.tileAt(x, y)));
+        const ok = (x: number, y: number) => g.canWalk(x, y) && (frozen ? isLake(g.tileAt(x, y)) && !slushAt(g, x, y) : isLand(g.tileAt(x, y)));
         const side = RING1.map(([dx, dy]) => [lodge.x + dx, lodge.y + dy]).find(([x, y]) => ok(x, y) && goTo(x + 0.5, y + 0.5));
         let did = false;
         if (side) {
@@ -620,7 +629,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
     }
     // #41: ravens over a wolf kill: go in the full daylight, cut what you can carry, and come away.
     const wk = g.s.wolfKill;
-    if (wk && okToWork() && h >= 9 && h < 14 && darkness(g.day, g.hour) <= 0.3 && stock() < 30000 && once('wolfkill')) {
+    if (wk && !stays() && okToWork() && h >= 9 && h < 14 && darkness(g.day, g.hour) <= 0.3 && stock() < 30000 && once('wolfkill')) {
       const side = [[0, 0], ...RING1].map(([dx, dy]) => [wk.x + dx, wk.y + dy]).find(([x, y]) => g.canWalk(x, y) && isLand(g.tileAt(x, y)) && goTo(x + 0.5, y + 0.5));
       let did = false;
       for (let n = 0; n < 2 && side && g.s.wolfKill && !g.s.exit; n++) { const a = find('wolfkill'); if (!a) break; const before = g.count('meat_raw'); a.run(); did = true; if (g.count('meat_raw') === before) break; }
@@ -636,7 +645,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
     // The slingshot is a quick hour near camp: in the good light first, otherwise between other jobs (below).
     const bow = g.has('bow'), sling = g.has('slingshot');
     const slingNow = (golden: boolean) => {
-      if (!sling || stock() >= 15000 || g.air < -15 || v.core < 97 || v.fatigue >= 80 || darkness(g.day, g.hour) > 0.5 || golden !== goldenWindow(g.day, g.hour)) return false;
+      if (!sling || stays() || stock() >= 15000 || g.air < -15 || v.core < 97 || v.fatigue >= 80 || darkness(g.day, g.hour) > 0.5 || golden !== goldenWindow(g.day, g.hour)) return false;
       const p = huntPatches(g, hx, hy, 2)[0];
       if (!p || !goTo(p[0] + 0.5, p[1] + 0.5)) { goHome(); return false; }
       const a = find('sling');
@@ -644,15 +653,16 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       return !!a;
     };
     if (!bow && slingNow(true)) continue;
-    if (bow && goldenWindow(g.day, h) && g.air >= 0 && stock() < 40000 && v.core >= 97 && v.fatigue < 80) {
+    const light = goldenWindow(g.day, h) || (farDay() && h >= 9 && h < 15) || (goes() && h >= 17 && brightMoon(g));
+    if (bow && !stays() && light && g.air >= 0 && stock() < 40000 && v.core >= 97 && v.fatigue < 80) {
       const seen = () => (g.s.tracks && g.s.tracks.day >= g.day - 1 ? g.s.tracks.chunk : null);
       let spot: number[] | null = null;
-      const patches = huntPatches(g, hx, hy);
-      if (seen() === null) for (const p of patches.slice(0, 5)) { if (!goldenWindow(g.day, g.hour) || !goTo(p[0] + 0.5, p[1] + 0.5) || g.s.exit) continue; if (seen() !== null) break; }
+      const patches = huntPatches(g, hx, hy, 4, farDay() ? 34 : 14), good = () => goldenWindow(g.day, g.hour) || goes();
+      if (seen() === null) for (const p of patches.slice(0, farDay() ? 14 : 5)) { if (!good() || !goTo(p[0] + 0.5, p[1] + 0.5) || g.s.exit) continue; if (seen() !== null) break; }
       const c = seen();
       if (c !== null) spot = patches.find((p) => g.chunkOf(p[0], p[1]) === c) ?? null;
       spot ??= patches[0] ?? null;
-      if (spot && goldenWindow(g.day, g.hour) && goTo(spot[0] + 0.5, spot[1] + 0.5)) {
+      if (spot && good() && goTo(spot[0] + 0.5, spot[1] + 0.5)) {
         const a = (g.hour < 12 ? find('call') : undefined) ?? find('hunt');
         if (a) { if (a.id === 'hunt') HUNTER.take(g, a); else a.run(); goHome(); continue; }
       }
@@ -671,7 +681,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
         let placed = false;
         for (const [dx, dy] of [...RING1, ...RING2]) {
           const x = hx + dx, y = hy + dy;
-          if (!isLake(g.tileAt(x, y)) || !g.canWalk(x, y) || tips.some((t) => t.x === x && t.y === y) || overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season)) continue;
+          if (!isLake(g.tileAt(x, y)) || !g.canWalk(x, y) || tips.some((t) => t.x === x && t.y === y) || slushAt(g, x, y)) continue;
           if (!goTo(x + 0.5, y + 0.5)) continue;
           const tb = () => g.buildOptions().find((b) => b.id === 'build-tipup' && !b.disabled);
           if (!tb()) (find('icehole') ?? find('rechip'))?.run();
@@ -693,7 +703,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       if (g.lakeFrozen() && iceSafe && iceBlade && once('hole')) {
         for (const [dx, dy] of RING1) {
           const x = hx + dx, y = hy + dy;
-          if (!isLake(g.tileAt(x, y)) || !g.canWalk(x, y) || overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season)) continue;
+          if (!isLake(g.tileAt(x, y)) || !g.canWalk(x, y) || slushAt(g, x, y)) continue;
           if (goTo(x + 0.5, y + 0.5)) { (find('icehole') ?? find('rechip'))?.run(); break; }
         }
         goHome();
@@ -714,9 +724,9 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
 }
 
 /** One spot of woods, meadow or bog in each patch near home, nearest first. */
-function huntPatches(g: Game, hx: number, hy: number, minD = 4): number[][] {
+function huntPatches(g: Game, hx: number, hy: number, minD = 4, R = 14): number[][] {
   const best = new Map<number, { p: number[]; d: number }>();
-  for (let y = hy - 14; y < hy + 14; y++) for (let x = hx - 14; x < hx + 14; x++) {
+  for (let y = hy - R; y < hy + R; y++) for (let x = hx - R; x < hx + R; x++) {
     const t = g.tileAt(x, y), d = Math.hypot(x - hx, y - hy);
     if ((t !== Tile.Forest && t !== Tile.Meadow && t !== Tile.Bog) || d < minD || !g.canWalk(x, y)) continue;
     const c = g.chunkOf(x, y), b = best.get(c);

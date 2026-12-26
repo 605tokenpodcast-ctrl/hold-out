@@ -78,7 +78,7 @@ export function bodyMix(v: BodyState, moving: boolean, working: boolean, hurt = 
 /** The bad foot with a sprain lands this much softer. */
 export const LIMP_SOFT = 0.5;
 
-export type Surface = 'grass' | 'forest' | 'sand' | 'rock' | 'bog' | 'snow' | 'squeak' | 'slush' | 'ice' | 'thinice' | 'thindeep';
+export type Surface = 'grass' | 'forest' | 'sand' | 'rock' | 'bog' | 'snow' | 'squeak' | 'slush' | 'crust' | 'ice' | 'thinice' | 'thindeep';
 
 /**
  * #84: snow underfoot by how cold the air is: it squeaks when it's well below freezing, crunches
@@ -90,15 +90,15 @@ export function snowStep(airF: number): Surface {
   return airF < SQUEAK_BELOW ? 'squeak' : airF > SLUSH_ABOVE ? 'slush' : 'snow';
 }
 
-/** What a foot lands on: snow over everything once it lies deep enough, ice out on the frozen lake. */
-export function surfaceAt(tile: number, snow: number, ice: 'open' | 'thin' | 'solid', airF = 20): Surface {
+/** What a foot lands on: snow over everything once it lies deep enough, ice out on the frozen lake. `crust`: the snow carries you (Game.crust). */
+export function surfaceAt(tile: number, snow: number, ice: 'open' | 'thin' | 'solid', airF = 20, crust = false): Surface {
   if (tile === Tile.Water || tile === Tile.Deep || tile === Tile.Creek) {
     if (ice === 'open') return 'bog';
     // #79: thin ice sounds hollow, and hollower still over deep water.
     if (ice === 'thin') return tile === Tile.Deep ? 'thindeep' : 'thinice';
-    return snow > 0.5 ? snowStep(airF) : 'ice';
+    return snow > 0.5 ? crust ? 'crust' : snowStep(airF) : 'ice';
   }
-  if (snow > 0.35) return snowStep(airF);
+  if (snow > 0.35) return crust ? 'crust' : snowStep(airF);
   if (tile === Tile.Rock) return 'rock';
   if (tile === Tile.Sand) return 'sand';
   if (tile === Tile.Bog) return 'bog';
@@ -124,6 +124,7 @@ export const STEP: Record<Surface, StepVoice> = {
   snow: { kind: 'noise', hz: 3800, sweep: 2600, q: 1.6, gain: 0.07, ms: 90, grains: 4 }, // crunch: several little grains
   squeak: { kind: 'noise', hz: 1500, sweep: 2500, q: 12, gain: 0.08, ms: 120, grains: 2 }, // #84 hard cold: a resonant squeal rising
   slush: { kind: 'noise', hz: 950, sweep: 280, q: 1.3, gain: 0.07, ms: 160, grains: 2 }, // #84 near the thaw: wet and heavy
+  crust: { kind: 'noise', hz: 3000, sweep: 1300, q: 2.2, gain: 0.1, ms: 130, grains: 6 }, // the thaw's crust: it breaks under every step like thin glass
   ice: { kind: 'thump', hz: 140, sweep: 70, q: 1, gain: 0.1, ms: 110, grains: 1 }, // a dull knock
   thinice: { kind: 'thump', hz: 330, sweep: 190, q: 6, gain: 0.09, ms: 95, grains: 3, zing: 0.25 }, // hollow, with tinkling cracks
   thindeep: { kind: 'thump', hz: 250, sweep: 120, q: 9, gain: 0.1, ms: 160, grains: 3, zing: 0.5 }, // hollower still, zings that run off
@@ -191,6 +192,9 @@ export function fireMix(fuel: number, coals: number, dist: number, inside = fals
 export function iceBooms(ice: 'open' | 'thin' | 'solid', airF: number, dark: number, weather: Weather): boolean {
   return ice === 'solid' && airF < 0 && dark > 0.6 && (weather === 'clear' || weather === 'overcast');
 }
+
+/** Is this line of the log about wolves you'd hear? Not the morning the crust sets, which only says where they can walk. */
+export const wolvesIn = (line: string): boolean => /wolves|wolf/i.test(line) && !/crust/.test(line);
 
 // ---------- #83 levels ----------
 

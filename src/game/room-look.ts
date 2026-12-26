@@ -7,7 +7,7 @@
  * Looks only, and free of Phaser so tests can check the rules. Nothing here touches the sim or its
  * random numbers.
  */
-import { COAL_MIN } from '../sim/balance';
+import { COAL_MIN, THAW_DRIPS } from '../sim/balance';
 import type { Structure } from '../sim/state';
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -75,7 +75,7 @@ export function wetPatches(damp: number): number {
 }
 
 /** #98: snow lying on the roof is melting: a thaw day with snow on the ground. */
-export const thawing = (airF: number, snowCover: number) => airF > 33 && snowCover > 0.1;
+export const thawing = (airF: number, snowCover: number) => airF > THAW_DRIPS && snowCover > 0.1;
 
 /**
  * The roof drips on a damp site (0.5 and up): in the rain, in a thaw, and in snow once the room is

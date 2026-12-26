@@ -231,7 +231,7 @@ export class Land {
       vpars: 'attribute vec4 cover; varying vec4 vCover; uniform vec3 uEye; uniform float uCut;', vmain: `vCover = cover;
           // Snow heaped on a boulder (rocks.ts) sinks away where the camera looks through that.
           if (uCut > 0.5 && dot(cover, vec4(1.0)) > 1.5) { vec3 at = wpp.xyz, ab = uMe - uEye; float t = clamp(dot(at - uEye, ab) / dot(ab, ab), 0.0, 1.0); wpp.y -= 2.0 * max(1.0 - smoothstep(${CUT.wood.eye[0].toFixed(2)}, ${CUT.wood.eye[1].toFixed(2)}, distance(at, uEye)), t < 0.985 ? 1.0 - smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(at, uEye + ab * t)) : 0.0); transformed = wpp.xyz; }`,
-      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; uniform vec4 uRing; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING}
+      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; uniform vec4 uRing; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; float gIced = 0.0; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING}
         vec4 cov(sampler2D t, vec2 p, float w) { return w > 0.01 ? texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
       color: `{
         float dist = distance(vWP, uEye), far = smoothstep(25.0, 80.0, dist);
@@ -338,6 +338,18 @@ export class Land {
           gDrift = mix(gDrift, vec2(0.0), 0.6 * trod) - (smoothstep(0.25, 0.62, by + lean) - trod) * 0.75 * (1.0 - smoothstep(7.0, 26.0, dist));
         }
         gDrift *= cover; snow *= 1.0 - 0.17 * trod;
+        // Deep winter's thaw: heavy grey snow, water standing dark in its low places, and pocked under the trees. Then it all freezes: a smooth crust in broad plates, a skin of ice on it.
+        if (uThaw + uGlaze > 0.0) {
+          float low = smoothstep(0.54, 0.32, fr.r * 0.5 + g1 * 0.32 + g2 * 0.18), skin = 0.35 + 0.65 * smoothstep(0.36, 0.58, g2 * 0.55 + (1.0 - fr.r) * 0.45);
+          snow *= 1.0 - uThaw * (0.16 + 0.10 * gShade + 0.10 * (g1 - 0.5)); snow = mix(snow, vec3(0.40, 0.47, 0.53), uThaw * low * 0.72);
+          if (gShade > 0.1 && dist < 14.0) { // where drops have come down, each somewhere in its own cell, few cells with any
+            vec2 at = vWP.xz * 3.7 + (vec2(g1, g2) - 0.5) * 2.4, c = floor(at); float a = h21(c), b2 = h21(c + 7.3), r = length(fract(at) - 0.5 - (vec2(fract(a * 17.3), b2) - 0.5) * 0.8) / (0.05 + 0.11 * fract(b2 * 11.7));
+            snow *= 1.0 - 0.26 * step(0.62, a) * smoothstep(1.0, 0.3, r) * max(uThaw, uGlaze * 0.6) * smoothstep(0.1, 0.5, gShade) * (1.0 - smoothstep(6.0, 14.0, dist));
+          }
+          snow = mix(snow, snow * vec3(0.93, 0.97, 1.0), uGlaze * skin);
+          gIced = cover * max(uThaw * (0.2 + 0.8 * low), uGlaze * skin * (1.0 - 0.75 * trod) * (1.0 - 0.45 * gShade));
+          gDrift *= 1.0 - 0.45 * max(uGlaze, uThaw);
+        }
         if (uBlow > 0.0) snow = mix(snow * (1.0 - 0.08 * uBlow), vec3(1.04, 1.08, 1.14), blown(vWP.xz) * 0.6 * (1.0 - gShade));
         }
         // #141: trodden ground (round camp, and the routes you walk most) is flattened to bare earth where no snow lies.
@@ -361,7 +373,7 @@ export class Land {
       normal = normalize(normal - (viewMatrix * vec4(gLie.x, 0.0, gLie.y, 0.0)).xyz);`,
       // The sky is brightest round the sun, so even in the shade a hollow or a drift in the snow has a light side and a dark one.
       glow: `if (gCover > 0.02) outgoingLight *= 1.0 + 0.75 * gCover * dot((vec4(normal, 0.0) * viewMatrix).xz, uSunD.xz);
-      if (gWet > 0.01 || gCover > 0.4) {
+      if (gWet > 0.01 || gCover > 0.4 || gIced > 0.01) {
         vec3 to = uEye - vWP; float d = length(to); to /= d; vec3 halfway = normalize(to + uSunD);
         float sunny = smoothstep(0.0, 0.06, dot(reflectedLight.directDiffuse, vec3(0.33))); // none in the shade
         // Nor in your headlamp's light, which is no sun: lit up like one, snow a stride in front of you burned out to a blank white disc.
@@ -373,6 +385,11 @@ export class Land {
         if (gWet > 0.01) {
           vec3 n = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
           outgoingLight += gWet * (mix(uSkyC, vec3(dot(uSkyC, vec3(0.33))), 0.5) * (0.006 + 0.2 * pow(1.0 - max(0.0, dot(n, to)), 4.0)) * (0.3 + 1.4 * gH) + uSunC * sunny * 0.8 * pow(max(0.0, dot(n, halfway)), 48.0));
+        }
+        // Ice on the snow: the sky at a slant, and a broad road of light toward the sun or the moon.
+        if (gIced > 0.01) {
+          vec3 n = normalize((vec4(normal, 0.0) * viewMatrix).xyz + vec3(0.0, 0.6, 0.0)); float f = 1.0 - max(0.0, dot(n, to)), hit = max(0.0, dot(n, halfway)); f *= f; f *= f;
+          outgoingLight = mix(outgoingLight, outgoingLight * 0.86, gIced) + gIced * (uSkyC * (0.03 + 0.75 * f) + uSunC * sunny * (0.75 * pow(hit, 36.0) + 1.5 * pow(hit, 260.0)));
         }
         // #172: crystals in the snow, each lying its own way: one flashes when it happens to throw the sun or moon at you.
         if (gCover > 0.4 && d < 20.0) {
@@ -408,7 +425,7 @@ export class Land {
   private waterMaterial(key: string, creek: number) {
     return patch(new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x000000, transparent: true }), {
       key, uniforms: { ...this.wu, uSkyWind: U.wind, uCreek: { value: creek } },
-      pars: `uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror, uShore; uniform vec2 uRes; uniform vec3 uAt; uniform vec4 uRing; vec3 wN; float wFres, wOpen, wBlur = 0.0; vec3 wGlint; vec2 wTilt = vec2(0.0); float wNet = 0.0; ${BLOW} ${RING}
+      pars: `uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror, uShore; uniform vec2 uRes; uniform vec3 uAt; uniform vec4 uRing; vec3 wN; float wFres, wOpen, wBlur = 0.0, wIced = 0.0; vec3 wGlint; vec2 wTilt = vec2(0.0); float wNet = 0.0; ${BLOW} ${RING}
         // Rings where raindrops land: one drop at a time in each cell, each somewhere new.
         vec2 rings(vec2 p, float t) { vec2 c = floor(p); float h = h21(c), k = t + h, n = floor(k); k -= n;
           vec2 d = fract(p) - 0.5 - (vec2(h21(c + n * 7.1), h21(c - n * 3.7)) - 0.5) * 0.5; float r = length(d), w = (r - k * 0.42) * 26.0;
@@ -518,10 +535,14 @@ export class Land {
             if (uRing.w > 0.0) mk.r = max(mk.r, ringAt(vWP.xz, vec2((b.a - 0.5) * 0.3, (s.a - 0.5) * 0.34))); // the ring trodden round your shelter runs out over the snow on the ice
             c = mix(c, vec3(0.13, 0.165, 0.15) * (0.85 + 0.4 * s.r), mk.g * 0.9); // #101: water lying under the snow soaks it dark and shines
             c *= 1.0 - 0.22 * mk.r;
+            if (uThaw + uGlaze > 0.0) { // the thaw's water lying grey on the ice and in the snow over it; then a glaze on it all
+              float pool = smoothstep(0.62, 0.34, h * 0.6 + b.a * 0.4); c = mix(c * (1.0 - 0.13 * uThaw), vec3(0.24, 0.31, 0.35), uThaw * pool * 0.7);
+              wIced = max(uThaw * (0.15 + 0.8 * pool), uGlaze * (0.4 + 0.6 * s.a) * (1.0 - 0.6 * mk.r)); wTilt *= 1.0 - 0.6 * max(uThaw, uGlaze);
+            }
             if (uBlow > 0.0) { float b2 = blown(vWP.xz); c = mix(c * (1.0 - 0.14 * uBlow), vec3(1.06, 1.10, 1.16), b2 * 0.85); wTilt *= 1.0 - b2; }
             diffuseColor.rgb = c; diffuseColor.a = 1.0;
             wTilt *= 1.0 - mk.g * 0.8;
-            wFres *= mix(0.6 * (1.0 - drift), 0.9, mk.g);
+            wFres *= mix(0.6 * (1.0 - drift), 0.9, max(mk.g, wIced * 0.55));
           }
         }
       }`,

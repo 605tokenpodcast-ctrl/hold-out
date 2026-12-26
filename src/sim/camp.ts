@@ -223,7 +223,7 @@ export function structureActions(g: Game, st: Structure): Action[] {
         g.onStructures?.();
       }));
     }
-    if (QZ.isQuinzhee(st)) out.push(...QZ.ventAction(g, st));
+    if (QZ.isQuinzhee(st)) out.push(...QZ.mendAction(g, st), ...QZ.ventAction(g, st));
     if (!st.lashed && st.type !== 'cabin' && !QZ.isQuinzhee(st)) {
       out.push(g.act('lash', `Lash the ${r.name.toLowerCase()} down against storms (2 cordage)`, 30, 2, () => {
         if (down()) return;

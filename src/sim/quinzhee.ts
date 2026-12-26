@@ -9,7 +9,7 @@
 import type { Game } from './game';
 import type { Structure, Action } from './state';
 import * as B from './balance';
-import { snowCover, type Weather } from './climate';
+import { snowCover, type Weather, type WinterMark } from './climate';
 import { laterWords, recipe } from './data';
 
 export const isQuinzhee = (st: Structure | null | undefined): boolean => st?.type === 'quinzhee';
@@ -17,9 +17,13 @@ export const isQuinzhee = (st: Structure | null | undefined): boolean => st?.typ
 /** Share of the time the snow work takes: a shovel moves it quicker. */
 export function pace(g: Game): number { return g.has('shovel') ? B.QUINZHEE_SHOVEL : 1; }
 
+/** Snow you can't heap: all through the thaw, the cold evenings of it too, for a roof heaped then has sagged again by morning. */
+const tooWet = (g: Game) => (g.thawing() || g.climate.mark === 'thaw' ? 'The snow is too wet to hold its shape' : null);
+
 /** Why you can't start one here, or null. */
 export function blocker(g: Game): string | null {
   if (snowCover(g.season) < B.QUINZHEE_SNOW) return 'Needs deep snow';
+  const wet = tooWet(g); if (wet) return wet;
   if (g.s.structures.some((s) => s.type === 'campfire' && s.x === g.tx && s.y === g.ty)) return 'Not on top of your fire';
   return null;
 }
@@ -46,12 +50,22 @@ export function workActions(g: Game, st: Structure): Action[] {
     st.progress += session;
     if (st.progress >= total) g.finishBuild(st);
     else { worked(g, st); g.onStructures?.(); }
-  }, !heaping && wait > 0 ? `The snow is still settling. Dig it out ${laterWords(wait)}` : undefined)];
+  }, heaping ? tooWet(g) ?? undefined : wait > 0 ? `The snow is still settling. Dig it out ${laterWords(wait)}` : undefined)];
 }
 
-/** Your body heat holds the inside near freezing; in mild weather it's no better than a debris hut. */
-export function warmth(g: Game): number {
-  return Math.max(B.QUINZHEE_MIN_WARMTH, Math.round(B.QUINZHEE_INSIDE - g.air));
+/** Your body heat holds the inside near freezing; in mild weather it's no better than a debris hut. Less under a roof the thaw has let down. */
+export function warmth(g: Game, st: Structure): number {
+  return Math.round(Math.max(B.QUINZHEE_MIN_WARMTH, Math.round(B.QUINZHEE_INSIDE - g.air)) * (1 - (st.wear ?? 0) / 250));
+}
+
+/** A roof that has sagged: fresh snow heaped on and packed down, once the thaw is over. */
+export function mendAction(g: Game, st: Structure): Action[] {
+  if ((st.wear ?? 0) < B.SAG_MEND_FROM) return [];
+  return [g.act('upkeep', 'Heap fresh snow on the sagging roof', Math.round(B.SAG_MEND_MIN * pace(g)), 3, () => {
+    if (!st.built) { g.log('The quinzhee came down before you were done.', 'warn'); return; }
+    st.wear = 0;
+    g.log('You heap fresh snow over the sag, pat it down and leave it to set. The roof is thick again, and dry inside.', 'good');
+  }, tooWet(g) ?? undefined)];
 }
 
 /** The air hole: a stick poked up through the roof. */
@@ -64,13 +78,20 @@ export function ventAction(g: Game, st: Structure): Action[] {
   }, g.count('stick') < 1 ? 'Needs a stick' : undefined)];
 }
 
-/** At the turn of a day: a snowy day drifts the air hole shut. */
-export function newDay(g: Game, weather: Weather) {
-  if (weather !== 'snow' && weather !== 'blizzard') return;
+/** At the turn of a day, from the one that ended: a snowy day drifts the air hole shut, a day of thaw makes the roof sag. */
+export function newDay(g: Game, weather: Weather, mark?: WinterMark) {
+  const snowed = weather === 'snow' || weather === 'blizzard';
+  if (!snowed && mark !== 'thaw') return;
   for (const st of g.s.structures) {
-    if (!isQuinzhee(st) || !st.built || !st.vented) continue;
-    st.vented = false;
-    g.log('Yesterday\'s snow will have drifted over the quinzhee\'s air hole.', 'warn');
+    if (!isQuinzhee(st) || !st.built) continue;
+    if (snowed && st.vented) {
+      st.vented = false;
+      g.log('Yesterday\'s snow will have drifted over the quinzhee\'s air hole.', 'warn');
+    }
+    if (mark !== 'thaw') continue;
+    const before = st.wear ?? 0;
+    st.wear = Math.min(100, before + B.THAW_SAG);
+    if (before < B.SAG_MEND_FROM && st.wear >= B.SAG_MEND_FROM) g.log('The roof of the quinzhee has sagged in the thaw, and it drips on your bedding. Once it freezes again, heap fresh snow on it.', 'warn');
   }
 }
 

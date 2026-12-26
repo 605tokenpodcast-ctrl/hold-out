@@ -3,6 +3,7 @@
  * turn what the sim knows into the rough words a person out there would use. Phaser-free, so
  * tests can check them; UI only (nothing here touches the sim or the replay).
  */
+import type { WinterNow } from '../sim/climate';
 
 /** `?vitals` in the address, or localStorage holdout.vitals = '1': the old bars, clock and °F, for testing. Not in any menu. */
 export function vitalsFlag(search: string, stored: string | null): boolean {
@@ -20,8 +21,11 @@ export function roughDuration(min: number, untilMorning = false): string {
   return 'days of work';
 }
 
-/** The season line under the weather: words for the lake, never a countdown. */
-export function seasonLine(phase: string, ice: 'open' | 'thin' | 'solid', daysToFreeze: number): string {
+/** Deep winter's own days, for the season line. Short: it has to fit beside the clock on a phone. */
+const WINTER_NOW: Record<WinterNow, string> = { cold: 'hard cold', thaw: 'thaw, lake frozen', crust: 'crust on the snow' };
+/** The season line under the weather: words for the lake, never a countdown. In deep winter, what today is, never what's coming. */
+export function seasonLine(phase: string, ice: 'open' | 'thin' | 'solid', daysToFreeze: number, now?: WinterNow): string {
+  if (now) return `${phase} · ${WINTER_NOW[now]}`;
   const lake = ice === 'thin' ? 'thin ice!' : ice === 'solid' ? 'lake frozen'
     : daysToFreeze <= 1 ? 'ice creeping out from the shore' : daysToFreeze <= 3 ? 'skim ice in the shallows' : '';
   return lake ? `${phase} · ${lake}` : phase;

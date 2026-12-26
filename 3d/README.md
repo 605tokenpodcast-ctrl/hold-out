@@ -21,6 +21,8 @@ and turned so their sun is the game's. `tone.ts` is the film-like curve everythi
 Far things fade into the dark of the wooded hills (`far` in `sky.ts`, also the fog's colour), not into the sky, and most toward their feet. The mountains
 (`range.webp`, `art/mountains.py`) are the slopes, bare ground and snow of real ones, lit as they're drawn. The woods beyond the trees you could walk up to are a card
 for each tree, turned to you (`makeBeyond` in `plants.ts`). On a clear day every tree on the map is drawn, so nothing has to be hidden: the far ones are picked a block at a time (`Stand`), which costs next to nothing.
+Deep winter's looks all come from `../src/game/winter-look.ts` (how hard the sky is, how wet or glazed the snow, how bare the trees), for both games: here `sky.ts` pales the sky and
+puts mock suns by the sun, `falling.ts` has the ice that glitters in the air, `land.ts` the wet snow, its drip marks and the crust's sheen, `plants.ts` the boughs that let go of their snow, and `camp.ts` the sagging snow shelter.
 Mist is a low sheet in drifting banks (`kit.ts`; `sky.ts` has the same sums for the sky behind it). Camp smoke is one ribbon through the air the fire let go of (`Smoke` in `fx.ts`),
 wearing a film of a gas worked out by `art/fire/smoke.py` and `smokefilm.py`. The lake's finer half (`uFine` 2 in `land.ts`) is for the first two pace steps only. Where there's no time to draw the scene a second time for the lake
 to show (`mirror.ts`), it shows a small picture of the sky and the far woods that `shore.ts` paints as you move.

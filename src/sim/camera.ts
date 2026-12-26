@@ -47,7 +47,7 @@ export function sightings(g: Game) {
 export function aurora(g: Game): boolean {
   if (g.day < B.AURORA_FROM || g.climate.weather !== 'clear') return false;
   const roll = g.shared('aurora', 0);
-  if (roll() >= B.AURORA_CHANCE) return false;
+  if (roll() >= B.AURORA_CHANCE * (g.climate.mark === 'cold' ? B.COLD_AURORA : 1)) return false;
   spot(g, 'aurora', 150);
   g.morale(B.AURORA_MORALE);
   return true;

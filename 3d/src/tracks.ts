@@ -33,6 +33,9 @@ export function campBy(g: Game): { x: number; y: number } | null {
   return best;
 }
 
+/** How deep the snow is you're lifting your feet through, 0..1, by how much lies: none where you go `easy` (on snowshoes, or a path you've packed), and none on a crust that bears you. */
+export const wade = (snow: number, easy: boolean, crust: boolean) => (snow > 0.3 && !easy && !crust ? Math.min(1, (snow - 0.3) * 1.4) : 0);
+
 export class Tracks {
   private pts: TrailPoint[] = [];
   private clock: FillClock;
@@ -81,8 +84,8 @@ export class Tracks {
     for (const [i, w] of this.wear) { const v = this.worn(w, m); if (v > 0.04) put(i % g.world.w, Math.floor(i / g.world.w), v); }
   }
 
-  add(x: number, y: number, ang: number, soft: boolean, shoe = false) {
-    this.pts.push({ x: x * PX, y: y * PX, ang, minute: this.g.s.minute, soft, ...(shoe ? { shoe } : {}) });
+  add(x: number, y: number, ang: number, soft: boolean, shoe = false, crust = false) {
+    this.pts.push({ x: x * PX, y: y * PX, ang, minute: this.g.s.minute, soft, ...(shoe ? { shoe } : {}), ...(crust ? { crust } : {}) });
     if (this.pts.length > TRAIL_CAP + 400) this.pts.splice(0, this.pts.length - TRAIL_CAP);
     this.dirty = 1;
     if (++this.unsaved >= 60) this.save();

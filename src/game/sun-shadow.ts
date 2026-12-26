@@ -5,7 +5,7 @@
  * the sun is low and longest in deep winter, faint under cloud and gone at night. Kept free of Phaser
  * so tests can check it. Looks only.
  */
-import { sunTimes, type Weather } from '../sim/climate';
+import { sunSunk, sunTimes, type Weather } from '../sim/climate';
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const DEG = Math.PI / 180;
@@ -19,9 +19,9 @@ export function sunPos(day: number, hour: number): { az: number; elev: number } 
   const { rise, set } = sunTimes(day);
   if (hour <= rise || hour >= set) return null;
   const f = (hour - rise) / (set - rise);
-  const season = clamp((day - 1) / 34, 0, 1);
-  const azRise = (78 - 30 * season) * DEG; // ESE in the fall, SE in deep winter
-  const top = (30 - 18 * season) * DEG; // the noon sun: 30° in the fall, 12° in deep winter
+  const sunk = sunSunk(day);
+  const azRise = (78 - 30 * sunk) * DEG; // ESE in the fall, SE at midwinter
+  const top = (30 - 18 * sunk) * DEG; // the noon sun: 30° in the fall, 12° at midwinter, higher again after
   return { az: -azRise + 2 * azRise * f, elev: top * Math.sin(Math.PI * f) };
 }
 

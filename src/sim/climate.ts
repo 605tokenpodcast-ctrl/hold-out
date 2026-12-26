@@ -1,6 +1,8 @@
 import { Rng, hash2, clamp, lerp } from './rng';
 import { wildEventOn } from './wild-days';
-import { WILD_SNAP, HARD_LEAD } from './balance';
+import { seasonLead, skyKey, winterBlocks, winterMark, type Sky, type WinterMark } from './winter-days';
+import * as B from './balance';
+export { seasonLead, type Sky, type WinterMark };
 
 export type Weather = 'clear' | 'overcast' | 'rain' | 'wind' | 'snow' | 'blizzard';
 export type Phase = 'Late fall' | 'First freeze' | 'Freeze-up' | 'Deep winter';
@@ -35,9 +37,15 @@ export function baseHigh(day: number): number {
   return HIGHS[HIGHS.length - 1][1];
 }
 
+/** The shortest day of the run. The days draw in till then, and after it they grow, slowly at first (owner, Dec 25). */
+export const MIDWINTER = 35;
 export function daylightHours(day: number): number {
-  return lerp(11, 6, clamp((day - 1) / 34, 0, 1));
+  if (day <= MIDWINTER) return lerp(11, 6, clamp((day - 1) / (MIDWINTER - 1), 0, 1));
+  const x = day - MIDWINTER;
+  return Math.min(B.LIGHT_MOST, 6 + x * (B.LIGHT_BACK + x * B.LIGHT_FASTER));
 }
+/** How far the sun has sunk toward its winter low: 0 on the first day, 1 at midwinter, and up again as the days grow. The noon sun and the shadows of both games go by it. */
+export function sunSunk(day: number): number { return clamp((11 - daylightHours(day)) / 5, 0, 1); }
 
 export function sunTimes(day: number): { rise: number; set: number } {
   const d = daylightHours(day);
@@ -57,16 +65,9 @@ export interface DayClimate {
   weather: Weather;
   high: number;
   low: number;
+  /** Deep winter's own weather (owner, Dec 25): a cold spell or the thaw, or the day either side of one. */
+  mark?: WinterMark;
 }
-
-/**
- * What kind of season a challenge has (#117): false or '' standard, true or 'w' wild (its shared long
- * storms and cold snap), 'h' a hard winter (twist: the season runs HARD_LEAD days early), 'wh' both.
- */
-export type Sky = boolean | '' | 'w' | 'h' | 'wh';
-function skyKey(k: Sky): string { return k === true ? 'w' : k === false ? '' : k; }
-/** How many days ahead of the calendar the season runs: HARD_LEAD in a hard winter, else 0. */
-export function seasonLead(k: Sky | string): number { return typeof k === 'string' && k.includes('h') ? HARD_LEAD : 0; }
 
 /** The climate of a day depends only on the challenge seed (and, #117, its kind of season), so every player gets the same storms. */
 const climateCache = new Map<string, DayClimate>();
@@ -80,28 +81,77 @@ export function dayClimate(seed: number, day: number, sky: Sky = false): DayClim
   let c = climateCache.get(key);
   if (!c) {
     if (climateCache.size > 5000) climateCache.clear();
-    c = computeClimate(seed, day, k.includes('w'), seasonLead(k));
+    c = computeClimate(seed, day, k as Sky);
     climateCache.set(key, c);
   }
   lately[day & 7] = { seed, day, sky: k, c };
   return c;
 }
 
-function computeClimate(seed: number, day: number, wild: boolean, lead: number): DayClimate {
+/** Snow in the air: it buries a crust, and packed paths. */
+const snows = (w: Weather) => w === 'snow' || w === 'blizzard';
+
+function computeClimate(seed: number, day: number, sky: Sky): DayClimate {
+  const wild = skyKey(sky).includes('w'), season = day + seasonLead(sky);
   const rng = new Rng(hash2(seed ^ 0x5eed, day));
   // A hard winter: the weather and the cold of HARD_LEAD days later (the dice stay the day's own).
-  const phase = phaseOf(day + lead);
+  const phase = phaseOf(season);
   let weather = rng.weighted(WEATHER_WEIGHTS[phase]);
-  let high = baseHigh(day + lead) + rng.range(-6, 6);
+  const swing = rng.range(-6, 6);
+  let high = baseHigh(season) + swing;
   // #117 wild: the long storm (a blizzard, in season or not) and the cold snap (clear, still, bitter).
   const ev = wild ? wildEventOn(seed, day) : null;
   if (ev?.kind === 'storm') weather = 'blizzard';
-  if (ev?.kind === 'snap') { weather = 'clear'; high -= WILD_SNAP; }
+  if (ev?.kind === 'snap') { weather = 'clear'; high -= B.WILD_SNAP; }
+  // Deep winter (owner, Dec 25): the cold spells come clear and still, the thaw on a warm wind.
+  const mark = winterMark(seed, day, sky), thaw = winterBlocks(seed, sky)[1];
+  if (mark === 'eve' || mark === 'cold' || mark === 'warming' || mark === 'set') weather = 'clear';
+  if (mark === 'breaks') weather = 'overcast';
+  if (mark === 'thaw') weather = day === thaw.start ? 'wind' : 'overcast';
+  // The snow holds off a few days after the thaw, so its crust is worth something.
+  if (snows(weather) && day >= thaw.start + thaw.days && day < thaw.start + thaw.days + B.CRUST_DAYS) weather = weather === 'snow' ? 'overcast' : 'wind';
+  high += mark ? B.WINTER_MARK_HIGH[mark] : 0;
   if (weather === 'clear') high += 3;
   if (weather === 'blizzard') high -= 8;
   if (weather === 'snow') high -= 3;
-  const nightDrop = weather === 'clear' ? 20 : weather === 'overcast' || weather === 'snow' ? 11 : 15;
-  return { day, phase, weather, high: Math.round(high), low: Math.round(high - nightDrop) };
+  let nightDrop = weather === 'clear' ? 20 : weather === 'overcast' || weather === 'snow' ? 11 : 15;
+  if (mark === 'thaw') { high = B.THAW_HIGH + swing / 4; nightDrop = B.THAW_NIGHT; }
+  return { day, phase, weather, high: Math.round(high), low: Math.round(high - nightDrop), ...(mark && { mark }) };
+}
+
+const crusts = new Map<string, { from: number; to: number }>();
+/** The last winter asked about: a walk asks for every step. */
+let lastCrust: { seed: number; sky: string; c: { from: number; to: number } } | null = null;
+/**
+ * The days the snow carries you: from the day after the thaw, when the cold comes back and the wet snow sets, to
+ * the next snowfall, which buries it (`to` is that day). No save holds it: like the weather, it is the seed's.
+ */
+export function crustDays(seed: number, sky: Sky = false): { from: number; to: number } {
+  const kind = skyKey(sky);
+  if (lastCrust && lastCrust.seed === seed && lastCrust.sky === kind) return lastCrust.c;
+  const key = seed + ':' + kind;
+  let c = crusts.get(key);
+  if (!c) {
+    const thaw = winterBlocks(seed, sky)[1], from = thaw.start + thaw.days;
+    let to = from + B.CRUST_DAYS;
+    while (!snows(dayClimate(seed, to, sky).weather)) to++;
+    if (crusts.size > 200) crusts.clear();
+    crusts.set(key, c = { from, to });
+  }
+  lastCrust = { seed, sky: kind, c };
+  return c;
+}
+/** Does the snow carry you today? */
+export function crustOn(seed: number, day: number, sky: Sky = false): boolean {
+  const { from, to } = crustDays(seed, sky);
+  return day >= from && day < to;
+}
+
+/** What deep winter is doing today, in both games' words and looks: a cold spell, the thaw, or the crust it left. Never what's coming. */
+export type WinterNow = 'cold' | 'thaw' | 'crust';
+export function winterNow(seed: number, day: number, sky: Sky = false): WinterNow | undefined {
+  const { mark } = dayClimate(seed, day, sky);
+  return mark === 'cold' || mark === 'thaw' ? mark : crustOn(seed, day, sky) ? 'crust' : undefined;
 }
 
 /** Air temperature at a minute: low near dawn, high at 3 PM. Evenings cool toward the next day's low, so there's no jump at midnight. */

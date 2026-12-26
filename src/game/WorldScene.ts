@@ -37,6 +37,7 @@ import { CampRobbers } from './scavengers';
 import { Songbirds } from './songbirdLayer';
 import { Breath, type Mouth } from './breathLayer';
 import { rimeAt, rimeTint } from './cold-look';
+import { hardSky, meltNow, shedNow } from './winter-look';
 import { moonlight } from './night-sky';
 import { shadowCast, shadowTint, cloudShadows } from './sun-shadow';
 import { Shadows } from './shadowLayer';
@@ -114,10 +115,13 @@ export class WorldScene extends Phaser.Scene {
   private lastStride = 0;
   /** Walking this frame (for the breathing, #74). */
   walking = false;
-  private drips: { img: Phaser.GameObjects.Image; t: number }[] = [];
+  private drips: { img: Phaser.GameObjects.Image; t: number; ms: number; fall: number }[] = [];
   /** #66: the work under way, if the action has a pose. */
   private work: { w: Work; t0: number; last: number; left: boolean; edge: number; tool?: string } | null = null;
   private nextDrip = 0;
+  /** Drops off the trees in deep winter's thaw: when the next is due, and how much is melting (0..1). */
+  private nextBough = 0;
+  private melt = 0;
   private lookHour = -1;
   /** Fuel each fire had last frame, to throw sparks when a log goes on (#54). */
   private lastFuel = new Map<number, number>();
@@ -337,18 +341,26 @@ export class WorldScene extends Phaser.Scene {
     switch (o.type) {
       case 'spruce': {
         if (left <= 0) return snowy ? 'stump_snow' : 'stump';
+        if (this.boughsBare()) return `spruce${this.windswept(o.x, o.y) ? '_flag' : ''}${v}`;
         const flag = this.windswept(o.x, o.y) ? '_flag' : '';
         return snowy ? `spruce${flag}_snow${v}` : `spruce${flag}${v}`;
       }
       // Owner, Dec 17 (make the scene fit the text): it's "Late fall" from day 1, so the birches are
       // already gold, thin out, and stand bare by the first freeze; bushes turn red, then hold only berries.
-      case 'birch': return left <= 0 ? (snowy ? 'stump_snow' : 'stump') : snowy ? `birch_snow${v}` : day > 9 ? `birch_bare${v}` : day > 4 ? `birch_thin${v}` : `birch_autumn${v}`;
+      case 'birch': return left <= 0 ? (snowy ? 'stump_snow' : 'stump') : snowy && !this.boughsBare() ? `birch_snow${v}` : day > 9 ? `birch_bare${v}` : day > 4 ? `birch_thin${v}` : `birch_autumn${v}`;
       case 'snag': return left <= 0 ? (snowy ? 'stump_snow' : 'stump') : 'snag';
       case 'bush': return day > 15 || left <= 0 ? 'bush_bare' : day > 7 ? 'bush_berries' : 'bush_autumn';
       case 'cattail': return day > 21 || left <= 0 ? 'cattail_dead' : 'cattail';
       case 'rocks': return snowy ? 'rocks_snow' : 'rocks';
       default: return o.type;
     }
+  }
+  /** Has the thaw had the snow off the trees, and none fallen since? (Worked out once a day.) */
+  private bare = { day: -1, on: false };
+  private boughsBare(): boolean {
+    const g = this.game2;
+    if (g.day !== this.bare.day) this.bare = { day: g.day, on: shedNow(g.s.seed, g.day, 12, g.sky) > 0.5 };
+    return this.bare.on;
   }
   private refreshObject(o: WorldObject) {
     const img = this.objImages.get(o.id);
@@ -1026,7 +1038,8 @@ export class WorldScene extends Phaser.Scene {
     if (key !== this.moodKey) {
       this.moodKey = key;
       const day = dayOf(g.s.minute), hour = hourOf(g.s.minute);
-      this.mood = moodOf(day, hour, w, darkness(day, hour), cheer, g.seasonOf(day));
+      this.melt = meltNow(g.s.seed, day, hour, g.sky);
+      this.mood = moodOf(day, hour, w, darkness(day, hour), cheer, g.seasonOf(day), { hard: hardSky(g.s.seed, day, hour, g.sky), melt: this.melt });
     }
     return this.mood;
   }
@@ -1183,6 +1196,7 @@ export class WorldScene extends Phaser.Scene {
     this.visitWatch(vdt);
     this.radioPose(g.s.exit || this.busy || this.ui.paused() ? null : this.walking);
     this.conditionLook();
+    this.boughsDrip(this.time.now);
     this.dripsFall(this.time.now);
     if (g.s.exit || this.busy || this.ui.paused()) { this.walking = false; this.walkDir.x = 0; this.walkDir.y = 0; this.syncGhost(); return; }
 
@@ -1217,7 +1231,7 @@ export class WorldScene extends Phaser.Scene {
     // #74: with a sprain, the bad foot (frame 1) lands soft.
     const stride = Math.floor((this.walkT + 1) / 2);
     if (moving && stride !== this.lastStride) {
-      sound.step(surfaceAt(g.tileAt(Math.floor(g.s.x), Math.floor(g.s.y)), snowCover(g.season), iceState(g.season), g.air), motion.limp && stride % 2 === 1, squelch(v.wetness));
+      sound.step(surfaceAt(g.tileAt(Math.floor(g.s.x), Math.floor(g.s.y)), snowCover(g.season), iceState(g.season), g.air, g.crust()), motion.limp && stride % 2 === 1, squelch(v.wetness));
     }
     this.lastStride = stride;
     this.player.setTexture(survTexture(this, this.facing, frame, bodyKey(bodyLook(v, g.s.frostbite))));
@@ -1405,19 +1419,34 @@ export class WorldScene extends Phaser.Scene {
   private dripsFall(now: number) {
     for (const d of this.drips) {
       if (!d.img.visible) continue;
-      const k = (now - d.t) / 450;
-      if (k >= 1) d.img.setVisible(false); else d.img.setPosition(d.img.x, d.img.getData('y0') + lift(k * 3)).setAlpha(0.8 * (1 - k));
+      const k = (now - d.t) / d.ms;
+      if (k >= 1) d.img.setVisible(false); else d.img.setPosition(d.img.x, d.img.getData('y0') + d.fall * k).setAlpha(0.8 * (1 - k));
     }
+  }
+  /** Lets one drop go from (x, y0) in world pixels, down `fall` of them in `ms`, unless `most` are on their way already. */
+  private dropAt(x: number, y0: number, fall: number, ms: number, depth: number, now: number, most: number) {
+    let d = this.drips.find((q) => !q.img.visible);
+    if (!d) { if (this.drips.length >= most) return; d = { img: stand(this.add.image(0, 0, 'drip'), 1 / OBJ_ART), t: 0, ms, fall }; this.drips.push(d); }
+    d.img.setPosition(x, y0).setData('y0', y0).setDepth(depth).setAlpha(0.8).setVisible(true);
+    d.t = now; d.ms = ms; d.fall = fall;
+  }
+  /** Deep winter's thaw: the snow on the boughs round you runs off them in drops. */
+  private boughsDrip(now: number) {
+    if (now < this.nextBough || this.inside) return;
+    const melt = this.melt;
+    this.nextBough = now + (melt > 0.05 ? (90 + Math.random() * 160) / melt : 2000);
+    if (melt <= 0.05) return;
+    const p = this.player, near = this.treesIn(p.x - 7 * TS, p.y - 6 * TS, p.x + 7 * TS, p.y + 8 * TS).filter((q) => q.texture.key.startsWith('spruce'));
+    const t = near[Math.floor(Math.random() * near.length)]; if (!t) return;
+    // Wide and low, or narrow and high: a drop leaves the edge of the tree, not the air beside it.
+    const up = 0.12 + 0.5 * Math.random(), side = (Math.random() * 2 - 1) * (0.72 - up) * 0.6, fall = up * t.displayHeight;
+    this.dropAt(t.x + side * t.displayWidth, t.y - fall, fall, 260 + 90 * Math.sqrt(fall), t.depth + 0.5, now, 24);
   }
   /** #53: a soaked parka drips. */
   private drip(now: number) {
     if (now < this.nextDrip) return;
     this.nextDrip = now + 500 + Math.random() * 1100;
-    let d = this.drips.find((x) => !x.img.visible);
-    if (!d) { if (this.drips.length >= 4) return; d = { img: stand(this.add.image(0, 0, 'drip'), 1 / OBJ_ART), t: 0 }; this.drips.push(d); }
-    const x = this.player.x + (Math.random() * 3 - 1.5), y0 = this.player.y - lift(1.6);
-    d.img.setPosition(x, y0).setData('y0', y0).setDepth(this.player.depth + 1).setAlpha(0.8).setVisible(true);
-    d.t = now;
+    this.dropAt(this.player.x + (Math.random() * 3 - 1.5), this.player.y - lift(1.6), lift(3), 450, this.player.depth + 1, now, 24);
   }
 
   /**
@@ -1439,7 +1468,7 @@ export class WorldScene extends Phaser.Scene {
     if (!kind) return;
     const side = lp.left ? -1.3 : 1.3;
     const px = x + Math.cos(ang + Math.PI / 2) * side, py = y + Math.sin(ang + Math.PI / 2) * side;
-    this.trail.add({ x: px, y: py, ang: ang + Math.PI / 2, minute: g.s.minute, soft: kind === 'soft' });
+    this.trail.add({ x: px, y: py, ang: ang + Math.PI / 2, minute: g.s.minute, soft: kind === 'soft', ...(kind === 'snow' && g.crust() ? { crust: true } : {}) });
   }
 
   /** A ring round your shelter when you're near it: warm and filled when you're in it, faint when not. */

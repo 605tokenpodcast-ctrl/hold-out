@@ -23,8 +23,8 @@ export const NO_MOOD: Mood = { sat: 1, r: 1, g: 1, b: 1, con: 1, lift: 0 };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const q = (v: number, step = 0.01) => Math.round(v / step) * step;
 
-/** The look of a moment: `dark` is the sky's darkness 0..1 (climate.darkness); `cheer` 0..1 (cheerOf). */
-export function moodOf(day: number, hour: number, weather: Weather, dark: number, cheer = 0, season = day): Mood {
+/** The look of a moment: `dark` is the sky's darkness 0..1 (climate.darkness); `cheer` 0..1 (cheerOf); `winter`: a cold spell's hard air and the thaw (winter-look.ts). */
+export function moodOf(day: number, hour: number, weather: Weather, dark: number, cheer = 0, season = day, winter: { hard?: number; melt?: number } = {}): Mood {
   // Season (by the season day, Game.season): rich, warm late fall (snow 0) to a thin, blue deep winter (snow 1).
   const w = snowCover(season);
   let sat = lerp(1.08, 0.86, w), r = lerp(1.02, 0.96, w), g = 1, b = lerp(0.97, 1.05, w), con = lerp(1.02, 1.05, w), lift = 0;
@@ -43,6 +43,9 @@ export function moodOf(day: number, hour: number, weather: Weather, dark: number
   else if (weather === 'rain') { sat -= 0.08; con -= 0.06; b += 0.01; }
   else if (weather === 'snow') { sat -= 0.12; con -= 0.06; lift += 0.015; }
   else if (weather === 'blizzard') { sat -= 0.32; con -= 0.14; lift += 0.04; b += 0.02; }
+  // Deep winter's own days: thin, hard and blue in a cold spell; grey and sodden in the thaw.
+  const { hard = 0, melt = 0 } = winter;
+  sat -= 0.12 * hard + 0.08 * melt; r -= 0.03 * hard; b += 0.03 * hard - 0.03 * melt; con += 0.05 * hard - 0.04 * melt;
   return { sat: q(sat), r: q(r), g: q(g), b: q(b), con: q(con), lift: q(lift, 0.005) };
 }
 

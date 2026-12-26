@@ -100,11 +100,11 @@ export function raiderNight(g: Game, cached: boolean) {
     return;
   }
   if (g.seasonOf(day) < B.RAIDER_DAY) return; // the hungry late season (a hard winter, #117, brings it early)
-  const baits = attractors(g, cached);
-  if (!baits.length || u(0) >= B.RAIDER_FIND) return;
+  const baits = attractors(g, cached), crust = g.crust(); // a crust carries them anywhere too, and the wolves most of all
+  if (!baits.length || u(0) >= (crust ? B.CRUST_RAIDERS : B.RAIDER_FIND)) return;
   const pick = baits[Math.floor(u(1) * baits.length)];
   const k = u(3);
-  const kind: RaiderKind = k < B.RAIDER_WOLVERINE ? 'wolverine' : k < B.RAIDER_WOLVERINE + B.RAIDER_WOLVES ? 'wolves' : 'marten';
+  const kind: RaiderKind = k < B.RAIDER_WOLVERINE ? 'wolverine' : k < B.RAIDER_WOLVERINE + (crust ? B.CRUST_WOLVES : B.RAIDER_WOLVES) ? 'wolves' : 'marten';
   s.raider = { kind, ...pick, foundDay: day, raids: 0 };
   g.log(signLine(g, s.raider, true), 'warn');
 }

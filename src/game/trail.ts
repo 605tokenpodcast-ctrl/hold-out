@@ -16,6 +16,8 @@ export interface TrailPoint {
   soft: boolean;
   /** A snowshoe's, not a boot's (the 3D game draws them apart, #197). */
   shoe?: boolean;
+  /** On the crust the thaw left, which carries you: a scuff, no more. */
+  crust?: boolean;
 }
 
 /** Per game minute, how much of a print the day's weather fills or wipes (1 = gone). */
@@ -36,7 +38,7 @@ export const FILL_SOFT: Record<Weather, number> = {
   blizzard: 1 / 200,
 };
 /** How dark a fresh print is. */
-export const PRINT_ALPHA = { snow: 0.8, soft: 0.45 };
+export const PRINT_ALPHA = { snow: 0.8, soft: 0.45, crust: 0.26 };
 /** The most prints kept (the oldest go first). */
 export const TRAIL_CAP = 4000;
 
@@ -72,7 +74,7 @@ export class FillClock {
 /** How dark a print is now: fresh prints dark, softening as weather fills them, gone at 1. */
 export function printAlpha(clock: FillClock, p: TrailPoint, now: number): number {
   const f = clock.fill(p.minute, now, p.soft);
-  return f >= 1 ? 0 : (p.soft ? PRINT_ALPHA.soft : PRINT_ALPHA.snow) * (1 - f) * (1 - 0.35 * f);
+  return f >= 1 ? 0 : (p.crust ? PRINT_ALPHA.crust : p.soft ? PRINT_ALPHA.soft : PRINT_ALPHA.snow) * (1 - f) * (1 - 0.35 * f);
 }
 
 /**
@@ -89,7 +91,7 @@ export interface TrailStore { run: string; pts: number[] }
 
 export function packTrail(run: string, pts: TrailPoint[]): TrailStore {
   const out: number[] = [];
-  for (const p of pts) out.push(Math.round(p.x), Math.round(p.y), Math.round(p.ang * 100), p.minute, (p.soft ? 1 : 0) + (p.shoe ? 2 : 0));
+  for (const p of pts) out.push(Math.round(p.x), Math.round(p.y), Math.round(p.ang * 100), p.minute, (p.soft ? 1 : 0) + (p.shoe ? 2 : 0) + (p.crust ? 4 : 0));
   return { run, pts: out };
 }
 
@@ -97,7 +99,7 @@ export function unpackTrail(run: string, st: TrailStore | null | undefined): Tra
   if (!st || st.run !== run || !Array.isArray(st.pts)) return [];
   const out: TrailPoint[] = [];
   for (let i = 0; i + 4 < st.pts.length; i += 5) {
-    out.push({ x: st.pts[i], y: st.pts[i + 1], ang: st.pts[i + 2] / 100, minute: st.pts[i + 3], soft: (st.pts[i + 4] & 1) === 1, ...(st.pts[i + 4] & 2 ? { shoe: true } : {}) });
+    out.push({ x: st.pts[i], y: st.pts[i + 1], ang: st.pts[i + 2] / 100, minute: st.pts[i + 3], soft: (st.pts[i + 4] & 1) === 1, ...(st.pts[i + 4] & 2 ? { shoe: true } : {}), ...(st.pts[i + 4] & 4 ? { crust: true } : {}) });
   }
   return out.slice(-TRAIL_CAP);
 }
