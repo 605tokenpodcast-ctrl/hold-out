@@ -389,7 +389,25 @@ async function play(v) {
     }, far);
     // The round: a snare two steps off and one beyond it, both due a look. One press walks to each and checks it.
     // (The map is new each run: a walk can end at a trunk in the way, and then the round says so and goes on to the next.)
-    const spots = await ground(6), first = spots.find((t) => t.d >= 2), second = first && spots.filter((t) => t.d >= 4 && Math.hypot(t.x - first.x, t.y - first.y) >= 3).at(-1);
+    const pair = (spots) => { const a = spots.find((t) => t.d >= 2), b = a && spots.filter((t) => t.d >= 4 && Math.hypot(t.x - a.x, t.y - a.y) >= 3).at(-1); return b ? [a, b] : null; };
+    await page.evaluate(() => window.holdout.game.explore());
+    let spots = await ground(6);
+    // (The walks and moves above can leave you in thick forest, or on a spit of rock: then it goes to the nearest open country first.)
+    if (!pair(spots) || spots.length < 25) {
+      await page.evaluate(() => {
+        const ui = window.holdout, g = ui.game, x0 = g.tx, y0 = g.ty;
+        const free = (x, y) => g.inBounds(x, y) && g.canWalk(x, y) && ![0, 1, 7].includes(g.tileAt(x, y)) && !(g.objIndex.get(g.idx(x, y)) ?? []).some((o) => g.amountOf(o) > 0);
+        let best = null;
+        for (let y = y0 - 45; y <= y0 + 45; y++) for (let x = x0 - 45; x <= x0 + 45; x++) {
+          if (!free(x, y)) continue;
+          let n = 0; for (let b = -4; b <= 4; b++) for (let a = -4; a <= 4; a++) if (free(x + a, y + b)) n++;
+          const score = Math.min(n, 60) * 3 - Math.hypot(x - x0, y - y0); if (!best || score > best.score) best = { x, y, score };
+        }
+        if (best) { ui.closePanel(); ui.scene.cancelGoal(); g.s.x = best.x + 0.5; g.s.y = best.y + 0.5; g.explore(); }
+      });
+      await page.waitForTimeout(1500); spots = await ground(6);
+    }
+    const [first, second] = pair(spots) ?? [];
     if (say(!!second, 'there is open ground near by to set two snares on', { free: spots.length })) {
       const laid = await page.evaluate(([a, b]) => {
         const ui = window.holdout, g = ui.game, s = g.s;
@@ -482,6 +500,11 @@ async function play(v) {
       if (menu?.near) {
         const hint = await until(page, () => document.querySelector('#prompt')?.textContent || null, null, 6000);
         say(!!hint && !/Drink straight/i.test(hint), 'at the water the one-tap hint is not the raw drink', hint);
+        // Up against a trunk on the bank, short of where the walk was going, but with the water in reach.
+        await page.evaluate(() => { const sc = window.holdout.scene, { x, y } = window.holdout.game.s; sc.goal = { kind: 'water', id: 0, path: [{ x: x + 3, y }], at: { x: x + 3, y }, last: { x, y }, still: 0, near: 0, slow: 9 }; });
+        const stuck = await until(page, () => (window.holdout.panel === 'actions' ? document.querySelector('#panel h3')?.textContent : null), null, 6000);
+        say(stuck === 'Lake', 'a walk to the water that something on the bank stops still opens the water\'s menu once it is in reach', stuck);
+        await page.evaluate(() => window.holdout.closePanel());
       }
     }
     await page.evaluate(() => {

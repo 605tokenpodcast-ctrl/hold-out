@@ -4,7 +4,7 @@
  * same stick steering as a drag, so every step is an ordinary step (replays don't change).
  * Phaser-free, so tests can check the paths.
  */
-import { Tile, type ObjectType } from '../sim/world';
+import { Tile, isWater, type ObjectType } from '../sim/world';
 import { FOG_CHUNK } from '../sim/state';
 import { revealChunks } from '../sim/sight';
 import { iceState } from '../sim/climate';
@@ -12,8 +12,12 @@ import type { Action } from '../sim/state';
 import type { Game } from '../sim/game';
 import { SHELTER_TYPES } from '../sim/data';
 import { nearLodge, nearWolfKill } from '../sim/country';
+import { overflowAt } from '../sim/winter';
 
 export interface Pt { x: number; y: number }
+/** A yes or no for a tile, and a price for one. */
+type Ground = (x: number, y: number) => boolean;
+type Toll = (x: number, y: number) => number;
 
 /** How far round you go to reach a tapped spot (tiles of path), at most. */
 export const TAP_PATH_MAX = 90;
@@ -21,23 +25,24 @@ export const TAP_PATH_MAX = 90;
 export const TAP_MS = 350;
 export const TAP_SLOP = 10;
 
+/** Steps a search may take before it gives up. */
+const SEARCH_BUDGET = 6000;
+/** The least steps from one tile to another, eight ways. */
+const steps = (dx: number, dy: number) => { const a = Math.abs(dx), b = Math.abs(dy); return Math.max(a, b) + 0.414 * Math.min(a, b); };
+
 /**
- * Shortest 8-way path of tile centres from `from` to `to` over tiles you can walk (A*), not cutting
- * a corner past water (the walk moves across, then down, so it would stick). `extra` makes a tile
- * dearer to cross (a creek that soaks you), so the path goes round it if it reasonably can.
- * Excludes the start tile; null if there's no way within `max` steps.
+ * The cheapest 8-way walk from where you are (A*), not cutting a corner past water (the walk moves across,
+ * then down, so it would stick). `stop`: what it costs to end the walk on a tile, on top of the way there, or
+ * null where it can't end. `least`: the least that is still to pay from a tile (never more than it can be).
+ * `extra` makes a tile dearer to cross. The tile centres after your own; null if there's no way within `max`.
  */
-export function findPath(walk: (x: number, y: number) => boolean, w: number, h: number, from: Pt, to: Pt, max = TAP_PATH_MAX,
-  extra: (x: number, y: number) => number = () => 0): Pt[] | null {
-  const sx = Math.floor(from.x), sy = Math.floor(from.y), tx = Math.floor(to.x), ty = Math.floor(to.y);
-  if (sx === tx && sy === ty) return [];
-  if (!walk(tx, ty)) return null;
+function search(walk: Ground, w: number, h: number, from: Pt, stop: (x: number, y: number) => number | null, least: Toll, max: number, extra: Toll): Pt[] | null {
+  const sx = Math.floor(from.x), sy = Math.floor(from.y);
   const key = (x: number, y: number) => y * w + x;
-  const est = (x: number, y: number) => { const dx = Math.abs(x - tx), dy = Math.abs(y - ty); return Math.max(dx, dy) + 0.414 * Math.min(dx, dy); };
   const cost = new Map<number, number>([[key(sx, sy), 0]]);
   const back = new Map<number, number>();
   // A small binary heap of [f, x, y].
-  const heap: [number, number, number][] = [[est(sx, sy), sx, sy]];
+  const heap: [number, number, number][] = [[least(sx, sy), sx, sy]];
   const push = (n: [number, number, number]) => {
     heap.push(n);
     for (let i = heap.length - 1; i > 0;) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; }
@@ -56,15 +61,12 @@ export function findPath(walk: (x: number, y: number) => boolean, w: number, h: 
     }
     return top;
   };
-  let budget = 6000;
-  while (heap.length && budget-- > 0) {
-    const [, x, y] = pop();
-    const k = key(x, y), g0 = cost.get(k)!;
-    if (x === tx && y === ty) {
-      const out: Pt[] = [];
-      for (let c = k; c !== key(sx, sy); c = back.get(c)!) out.push({ x: (c % w) + 0.5, y: Math.floor(c / w) + 0.5 });
-      return out.reverse();
-    }
+  let best = -1, price = Infinity; // the tile to end on, so far, and the whole cost of ending there
+  for (let n = SEARCH_BUDGET; heap.length && n > 0; n--) {
+    const [f, x, y] = pop();
+    if (f >= price) break; // nothing left can beat it
+    const k = key(x, y), g0 = cost.get(k)!, end = stop(x, y);
+    if (end !== null && g0 + end < price) { best = k; price = g0 + end; }
     if (g0 >= max) continue;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       if (!dx && !dy) continue;
@@ -72,10 +74,25 @@ export function findPath(walk: (x: number, y: number) => boolean, w: number, h: 
       if (nx < 0 || ny < 0 || nx >= w || ny >= h || !walk(nx, ny)) continue;
       if (dx && dy && (!walk(x + dx, y) || !walk(x, y + dy))) continue;
       const nk = key(nx, ny), ng = g0 + (dx && dy ? 1.414 : 1) + extra(nx, ny);
-      if (ng < (cost.get(nk) ?? Infinity)) { cost.set(nk, ng); back.set(nk, k); push([ng + est(nx, ny), nx, ny]); }
+      if (ng < (cost.get(nk) ?? Infinity)) { cost.set(nk, ng); back.set(nk, k); push([ng + least(nx, ny), nx, ny]); }
     }
   }
-  return null;
+  if (best < 0) return null;
+  const out: Pt[] = [];
+  for (let c = best; c !== key(sx, sy); c = back.get(c)!) out.push({ x: (c % w) + 0.5, y: Math.floor(c / w) + 0.5 });
+  return out.reverse();
+}
+
+/**
+ * Shortest path of tile centres from `from` to `to` over tiles you can walk. `extra` makes a tile dearer to
+ * cross (a creek that soaks you), so the path goes round it if it reasonably can. Excludes the start tile;
+ * null if there's no way within `max` steps.
+ */
+export function findPath(walk: Ground, w: number, h: number, from: Pt, to: Pt, max = TAP_PATH_MAX, extra: Toll = () => 0): Pt[] | null {
+  const tx = Math.floor(to.x), ty = Math.floor(to.y);
+  if (Math.floor(from.x) === tx && Math.floor(from.y) === ty) return [];
+  if (!walk(tx, ty)) return null;
+  return search(walk, w, h, from, (x, y) => (x === tx && y === ty ? 0 : null), (x, y) => steps(x - tx, y - ty), max, extra);
 }
 
 /**
@@ -211,45 +228,50 @@ export function tapWalk(g: Game, wade = false, see?: (x: number, y: number) => b
   };
 }
 
-/** How far from the tapped water a bank may lie (tiles), and how many banks are tried for a way there. */
-const SHORE_REACH = 14, SHORE_TRIES = 6;
-/** Standing at the water, a tap on it this close (tiles) opens its menu where you stand: no shuffle along the bank. */
-export const WATER_CLOSE = 4;
-/** How a walk that was asked for (the round of your traps) ended: there, the way was blocked, or you took the walk back. */
-export type WalkEnd = 'there' | 'blocked' | 'dropped';
+/** Slush on the ice (overflow) costs a tapped walk as much as this many steps more: it goes round the dark patches, as you would. */
+const SLUSH_TOLL = 8;
+/**
+ * What the ground costs a tapped walk on top of its length. Bog is slow going; slush soaks your boots, and (as
+ * with an open creek, #107) that is the stick's choice, not the tap's. Unlike the creek it's no wall: with no
+ * other way, through it you go.
+ */
+export function tapCost(g: Game): Toll {
+  const solid = iceState(g.season) === 'solid';
+  return (x, y) => { const t = g.tileAt(x, y); return t === Tile.Bog ? 0.6 : solid && overflowAt(g.s.seed, t, x, y, g.season) ? SLUSH_TOLL : 0; };
+}
 
 /**
- * Owner, Dec 25: a tap on open water means the water, so it leads to the bank. The ground nearest the
- * tapped spot that you can stand on with water beside it, leaning toward your own side of the lake, and
- * the way there; null when no bank near the tap can be reached. `walk` is where a tap may lead you
- * (tapWalk), `wet` is lake or creek. Where you end up, the game's own waterNear() holds.
+ * A bank a tile nearer the tapped water is worth this many steps more. (Round a round lake is 1.57 times as far
+ * as straight across it, so a tap by the far bank never leads there.) Past SHORE_FAR tiles from the tap one bank
+ * is as good as another.
  */
-export function shoreFor(walk: (x: number, y: number) => boolean, wet: (x: number, y: number) => boolean, w: number, h: number,
-  from: Pt, at: Pt, extra: (x: number, y: number) => number = () => 0): { to: Pt; path: Pt[] } | null {
-  const ax = Math.floor(at.x), ay = Math.floor(at.y);
-  const banks: { x: number; y: number; score: number }[] = [];
-  for (let y = Math.max(0, ay - SHORE_REACH); y <= Math.min(h - 1, ay + SHORE_REACH); y++)
-    for (let x = Math.max(0, ax - SHORE_REACH); x <= Math.min(w - 1, ax + SHORE_REACH); x++) {
-      if (wet(x, y) || !walk(x, y)) continue;
-      const d = Math.hypot(x + 0.5 - at.x, y + 0.5 - at.y);
-      if (d > SHORE_REACH) continue;
-      let beside = false;
-      for (let dy = -1; dy <= 1 && !beside; dy++) for (let dx = -1; dx <= 1 && !beside; dx++) beside = wet(x + dx, y + dy);
-      if (beside) banks.push({ x, y, score: d + 0.35 * Math.hypot(x + 0.5 - from.x, y + 0.5 - from.y) });
-    }
-  banks.sort((a, b) => a.score - b.score);
-  for (const b of banks.slice(0, SHORE_TRIES)) {
-    const to = { x: b.x + 0.5, y: b.y + 0.5 };
-    const path = findPath(walk, w, h, from, to, TAP_PATH_MAX, extra);
-    if (path) return { to, path };
-  }
-  return null;
+const SHORE_PULL = 1.5, SHORE_FAR = 14;
+/** How a walk that was asked for (the round of your traps) ended: there, the way was blocked, or you took the walk back. */
+export type WalkEnd = 'there' | 'blocked' | 'dropped';
+/** And how asking for one went: you're off, there's no way from here, or it's no time to set off (the medics have hold of you). */
+export type SetOff = 'off' | 'no way' | 'not now';
+
+/**
+ * Owner, Dec 25: a tap on open water means the water, so it leads to the bank: along your own shore to where
+ * you tapped, but never round the lake.
+ * `walk` is where a tap may lead you (tapWalk), `wet` is any water (you stop beside it, not in it), and `meant`
+ * the kind you tapped, lake or creek. No steps when you're on that bank; null when no bank can be reached.
+ * Where you end up, the game's own waterNear() holds.
+ */
+export function shoreFor(walk: Ground, wet: Ground, w: number, h: number, from: Pt, at: Pt, extra: Toll = () => 0, meant: Ground = wet): { to: Pt; path: Pt[] } | null {
+  const off = (x: number, y: number) => Math.hypot(x + 0.5 - at.x, y + 0.5 - at.y);
+  const beside = (x: number, y: number) => {
+    for (let b = Math.max(0, y - 1); b <= Math.min(h - 1, y + 1); b++) for (let a = Math.max(0, x - 1); a <= Math.min(w - 1, x + 1); a++) if (meant(a, b)) return true;
+    return false;
+  };
+  // (A tree or your fire on the bank costs double there: beside it is the better place to stand.)
+  const stop = (x: number, y: number) => (wet(x, y) || !walk(x, y) || !beside(x, y) ? null : SHORE_PULL * Math.min(off(x, y), SHORE_FAR) + extra(x, y));
+  const path = search(walk, w, h, from, stop, (x, y) => Math.min(off(x, y), SHORE_PULL * SHORE_FAR), TAP_PATH_MAX, extra);
+  return path && { to: path[path.length - 1] ?? { x: Math.floor(from.x) + 0.5, y: Math.floor(from.y) + 0.5 }, path };
 }
 
 /** How near its middle a tap must fall to mean an ice hole (tiles): the hole, and a fingertip's grace round it. */
 const HOLE_TAP = 0.9;
-/** How far short of a hole's middle you stop (tiles): at its edge, on the side you came from. */
-const HOLE_EDGE = 0.7;
 /** The game's own reach for the jobs at an ice hole (tiles from its middle; holesInReach in game.ts). */
 export const HOLE_REACH = 1.6;
 
@@ -266,12 +288,19 @@ export function holeAt(g: Game, at: Pt): Pt | null {
   return best;
 }
 
-/** Where a walk to a tapped ice hole ends: at its edge on your side, or at the hole where that is no place to stand. */
-export function holeStand(walk: (x: number, y: number) => boolean, from: Pt, hole: Pt): Pt {
-  const dx = from.x - hole.x, dy = from.y - hole.y, d = Math.hypot(dx, dy);
-  if (d < HOLE_EDGE) return hole;
-  const p = { x: hole.x + (dx / d) * HOLE_EDGE, y: hole.y + (dy / d) * HOLE_EDGE };
-  return walk(Math.floor(p.x), Math.floor(p.y)) ? p : hole;
+/** From the middle of the tile you stop on, you step this much nearer the hole (tiles): to its edge. */
+const HOLE_LEAN = 0.3;
+/**
+ * The way to a tapped ice hole: to its edge on the side you came from, never onto it. While the ice is too
+ * thin to carry you that is a place on the bank, still within the game's reach of the hole. Null if none.
+ */
+export function wayToHole(walk: Ground, w: number, h: number, from: Pt, hole: Pt, extra: Toll = () => 0): Pt[] | null {
+  const hx = Math.floor(hole.x), hy = Math.floor(hole.y);
+  const stop = (x: number, y: number) => { const a = Math.abs(x - hx), b = Math.abs(y - hy); return Math.max(a, b) !== 1 || !walk(x, y) ? null : a && b ? 0.5 : 0; };
+  const path = search(walk, w, h, from, stop, (x, y) => Math.max(0, steps(x - hx, y - hy) - 1.414), TAP_PATH_MAX, extra);
+  if (!path) return null;
+  const end = path.pop() ?? { x: Math.floor(from.x) + 0.5, y: Math.floor(from.y) + 0.5 }, d = Math.hypot(hole.x - end.x, hole.y - end.y);
+  return [...path, { x: end.x + ((hole.x - end.x) / d) * HOLE_LEAN, y: end.y + ((hole.y - end.y) / d) * HOLE_LEAN }];
 }
 
 /**
@@ -298,6 +327,43 @@ export function inReach(g: Game, kind: TapKind | 'spot', id: number): boolean {
     return !!o && g.objectsNear().find((x) => x.type === o.type)?.id === id;
   }
   return false;
+}
+
+/** Where a tap leads. `there`: you're at it already. `mark`: where the ring goes. `word`: said as you set off. */
+export interface Lead { kind: TapKind | 'spot'; id: number; there: boolean; path: Pt[]; mark: Pt; word?: string }
+/**
+ * What a tap on a thing or a spot comes to, the same in both games: the way there (or that you're there), or
+ * why there's no way, or null when nothing should happen at all. `see` is what you can see (tapSees); `extra`
+ * what the ground costs besides its length. Never out onto thin ice, never wading an open creek, only over
+ * ground you've seen (#107, #109).
+ */
+export function leadTo(g: Game, t: { kind: TapKind | 'spot'; id: number; at: Pt }, see: Ground, extra: Toll = tapCost(g)): Lead | string | null {
+  const { w, h } = g.world, from = { x: g.s.x, y: g.s.y }, fx = Math.floor(t.at.x), fy = Math.floor(t.at.y), spot = t.kind === 'spot';
+  if (!spot && inReach(g, t.kind, t.id)) return { kind: t.kind, id: t.id, there: true, path: [], mark: t.at };
+  // #109: ground you've never seen is no place to lead you. Nothing happens (and nothing is given away).
+  if (spot && (!g.inBounds(fx, fy) || !(g.isExplored(fx, fy) || see(fx, fy)))) return null;
+  const walk = tapWalk(g, false, see), ice = iceState(g.season), tile = g.tileAt(fx, fy), creek = tile === Tile.Creek;
+  const thin = ice === 'thin' && isWater(tile) && !creek ? 'The ice out there is too thin to walk on.' : undefined;
+  if (spot) {
+    const water = (path: Pt[], mark: Pt, word?: string): Lead => ({ kind: 'water', id: 0, there: !path.length, path, mark, ...(word && { word }) });
+    // Once the lake is frozen the water is at the holes you chopped, so a tap on one means that hole. (First of
+    // all: a hole chopped from the bank lies in ice that is still too thin to walk on.)
+    const hole = holeAt(g, t.at);
+    const way = hole && (Math.hypot(hole.x - from.x, hole.y - from.y) <= HOLE_REACH ? [] : wayToHole(walk, w, h, from, hole, extra));
+    if (hole && way) return water(way, hole);
+    // Owner, Dec 25: a tap on open water (or on ice too thin to walk on) means the water. You walk to the bank,
+    // and the menu there is what you can do at the water. (It used to say "You can't get there from here.")
+    // The creek runs till the lake is frozen hard, so till then a tap on it means its water too.
+    if (isWater(tile) && (!walk(fx, fy) || (creek && ice !== 'solid'))) {
+      if (creek ? g.creekNear() : g.lakeNear()) return water([], t.at, thin); // you're at it: no shuffle along the bank
+      const wet = (x: number, y: number) => isWater(g.tileAt(x, y)), bank = shoreFor(walk, wet, w, h, from, t.at, extra, (x, y) => wet(x, y) && (g.tileAt(x, y) === Tile.Creek) === creek);
+      if (bank) return water(bank.path, t.at, thin);
+    }
+  }
+  const way = (ok: Ground) => { const to = spot ? (ok(fx, fy) ? t.at : null) : standFor(ok, from, t.at); return to && findPath(ok, w, h, from, to, undefined, extra); };
+  const path = way(walk);
+  if (path) return spot && !path.length ? null : { kind: t.kind, id: t.id, there: false, path, mark: t.at };
+  return thin ?? (way(tapWalk(g, true, see)) ? 'You\'d have to wade the creek to get there.' : 'You can\'t get there from here.');
 }
 
 /** The tapped thing's own actions (out of `list`, what you can do here), or none until it's the one in reach. The tap menu's rule. */

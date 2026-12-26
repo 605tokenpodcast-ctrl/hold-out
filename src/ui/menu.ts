@@ -34,6 +34,8 @@ export interface Row {
   ui?: UiJob;
   /** Asked once, under the row, before it acts. */
   ask?: { text: string; yes: string; no: string };
+  /** The game offers it, but nothing can come of it just now: it stays in the list and is never the one job named. */
+  vain?: boolean;
 }
 
 const HUNT = new Set(['hunt', 'sling', 'call', 'haul', 'photo']);
@@ -59,9 +61,13 @@ function groupOf(a: Action, st: Structure | undefined): GroupId {
   return 'camp'; // your shelter, yourself, and any job nobody has sorted yet
 }
 
+/** A net locked in the ice. The game lets you look at it, but that takes half an hour and brings nothing till there's a hole right above it. */
+const frozenIn = (g: Game, st: Structure | undefined): boolean => st?.type === 'gillnet' && g.netFrozen(st);
+
 /**
  * What won't wait, and how soon: a flag that is up, an animal in front of the camera, a fire about to die
- * (the one job that keeps it), a snare or a net that is due a look. Never a job that can't be done.
+ * (the one job that keeps it), a snare or a net that is due a look. Never a job that can't be done, or that
+ * nothing can come of.
  */
 function pressing(g: Game, list: Action[], structs: Map<number, Structure>): Map<Action, number> {
   const out = new Map<Action, number>();
@@ -70,7 +76,7 @@ function pressing(g: Game, list: Action[], structs: Map<number, Structure>): Map
     const st = a.st != null ? structs.get(a.st) : undefined;
     if (a.id === 'tipup' && st && g.tipupFlag(st)) out.set(a, 0);
     else if (a.id === 'photo') out.set(a, 1);
-    else if (a.id === 'check' && st && (st.type === 'snare' || st.type === 'gillnet')) out.set(a, 3);
+    else if (a.id === 'check' && st && (st.type === 'snare' || st.type === 'gillnet') && !frozenIn(g, st)) out.set(a, 3);
   }
   for (const st of structs.values()) {
     if (st.type !== 'campfire' || !st.built) continue;
@@ -107,7 +113,7 @@ export function menuRows(g: Game, list: Action[], opts: MenuOptions = {}): Row[]
     const rank = urgent.get(a);
     rows.push({
       rank: rank ?? 0,
-      row: { key: keyFor([a.id, kind, a.tool ?? ''].join(':')), group: rank !== undefined ? 'now' : groupOf(a, st), label: a.label, minutes: a.minutes, disabled: a.disabled, action: a, ask: UNDO[a.id]?.(a) },
+      row: { key: keyFor([a.id, kind, a.tool ?? ''].join(':')), group: rank !== undefined ? 'now' : groupOf(a, st), label: a.label, minutes: a.minutes, disabled: a.disabled, action: a, ask: UNDO[a.id]?.(a), vain: a.id === 'check' && frozenIn(g, st) },
     });
     // One tap for a row of logs: offered beside "Add a log" whenever a second log is there to follow the first.
     if (a.id === 'fuel-log' && !a.disabled && st && g.count('log') >= 2) {
@@ -125,10 +131,11 @@ export function menuRows(g: Game, list: Action[], opts: MenuOptions = {}): Row[]
 
 /**
  * The one job the main screen names. The pressing one when there is one; otherwise the first you could do.
- * Never a drink of unboiled water, never a job that packs something up, never a row of the menu's own.
+ * Never a drink of unboiled water, never a job that packs something up or that nothing can come of, never a
+ * row of the menu's own.
  */
 export function suggest(rows: Row[]): Row | null {
-  return rows.find((r) => !r.disabled && r.action && r.group !== 'packup' && r.group !== 'food' && !NO_NUDGE.has(r.action.id)) ?? null;
+  return rows.find((r) => !r.disabled && !r.vain && r.action && r.group !== 'packup' && r.group !== 'food' && !NO_NUDGE.has(r.action.id)) ?? null;
 }
 /** Unboiled water can lay you up for two days; and your coat, and a cabin's door (#245), are always there to open or close. */
 const NO_NUDGE = new Set(['drink-raw', 'coat', 'door']);
@@ -217,15 +224,16 @@ function foodRows(g: Game, which: 'all' | 'drink'): Row[] {
 /** A snare or a net can be looked at again half a day after the last look (wildlife.ts). */
 const LOOK_EVERY = 720;
 
+/** Due a look by the clock alone. A tip-up is due once any fish that was going to take it has had its time. */
+const due = (g: Game, st: Structure): boolean => st.built && LINES.has(st.type) && g.s.minute - st.lastCheck >= (st.type === 'tipup' ? TIPUP_WINDOW : LOOK_EVERY);
+
 /**
  * The round: every snare, net and tip-up that is due a look by the clock alone, so the list gives away
- * nothing you'd have to walk out and see (a flag that is up, a snare torn apart). A tip-up is due once any
- * fish that was going to take it has had its time. Each stop is the nearest to the one before.
+ * nothing you'd have to walk out and see (a flag that is up, a snare torn apart). Not a net that is frozen
+ * into the ice: that wants a hole chopped first. Each stop is the nearest to the one before.
  */
 export function roundStops(g: Game): Structure[] {
-  const since = (st: Structure) => g.s.minute - st.lastCheck;
-  const left = g.s.structures.filter((st) => st.built
-    && (st.type === 'tipup' ? since(st) >= TIPUP_WINDOW : (st.type === 'snare' || st.type === 'gillnet') && since(st) >= LOOK_EVERY));
+  const left = g.s.structures.filter((st) => due(g, st) && !frozenIn(g, st));
   const out: Structure[] = [];
   let x = g.s.x, y = g.s.y;
   while (left.length) {
@@ -243,6 +251,20 @@ export function roundJob(list: Action[], st: number): Action | null {
   return list.find((a) => a.st === st && (a.id === 'check' || a.id === 'tipup') && !a.disabled) ?? null;
 }
 
+/** At a stop with nothing to check: what you see there, in the game's own words for it, or null when it is as you left it. */
+export function roundSees(g: Game, st: Structure): LogEntry | null {
+  return st.type === 'snare' && st.result === 'lost' ? { minute: g.s.minute, text: 'The snare is torn apart. Nothing left worth saving.', tone: 'bad' } : null;
+}
+
+/** What the menu says when the round is over: the news before the empty traps, three lines at most, in the order they came. */
+export function roundTells(said: LogEntry[], room = 3): LogEntry[] {
+  const news = said.filter((e) => e.tone);
+  // (The first news and the last: what ended the round, and what you passed on the way there.)
+  const kept = new Set(news.length > room ? [...news.slice(0, room - 1), news[news.length - 1]] : news);
+  for (let i = said.length - 1; i >= 0 && kept.size < room; i--) kept.add(said[i]);
+  return said.filter((e) => kept.has(e));
+}
+
 /** Does what a check said end the round there? Any news does, good or bad: a catch, a loss, a warning. "Nothing yet" walks on. */
 export function roundHalts(said: LogEntry[]): boolean {
   return said.some((e) => !!e.tone);
@@ -254,7 +276,10 @@ function roundRow(g: Game): Row | null {
   if (!g.s.structures.some((st) => st.built && LINES.has(st.type))) return null;
   const stops = roundStops(g);
   const row = { key: 'ui:round', group: 'lines' as const, minutes: 0, ui: { kind: 'round' as const } };
-  if (!stops.length) return { ...row, label: 'Walk your round of traps and lines', disabled: 'Nothing is due a look yet' };
+  if (!stops.length) {
+    const stuck = g.s.structures.some((st) => due(g, st) && frozenIn(g, st));
+    return { ...row, label: 'Walk your round of traps and lines', disabled: stuck ? 'The net is frozen into the ice. Chop a hole right above it first' : 'Nothing is due a look yet' };
+  }
   const count = (type: string) => stops.filter((st) => st.type === type).length;
   const parts = [[count('gillnet'), 'the net', 'nets'], [count('tipup'), 'a tip-up', 'tip-ups'], [count('snare'), 'a snare', 'snares']] as const;
   const names = parts.filter(([n]) => n > 0).map(([n, one, many]) => some(n, one, many));

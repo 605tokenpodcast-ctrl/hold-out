@@ -1,11 +1,12 @@
 // Tap (or click) a thing in the world to walk over and act on it.
 import { describe, it, expect } from 'vitest';
-import { findPath, holeAt, holeStand, HOLE_REACH, idleNote, inReach, mayAct, shoreFor, steer, standFor, pickSprite, objectName, type Pt } from '../src/game/tap';
+import { findPath, holeAt, wayToHole, HOLE_REACH, idleNote, inReach, leadTo, mayAct, shoreFor, steer, standFor, pickSprite, objectName, tapCost, tapWalk, type Lead, type Pt } from '../src/game/tap';
 import { Game } from '../src/sim/game';
-import { newGame } from '../src/sim/state';
+import { newGame, START_MINUTE } from '../src/sim/state';
 import { walkFrame, GAME_MIN_PER_SEC } from '../src/sim/move';
 import { Tile, isWater } from '../src/sim/world';
 import { verifySave } from '../src/sim/replay';
+import { overflowAt } from '../src/sim/winter';
 
 /** A 20×20 test map from rows of '.' (land) and '~' (water). */
 function grid(rows: string[]) {
@@ -206,11 +207,49 @@ describe('a tap on open water takes you to the bank (owner, Dec 25)', () => {
     expect(r.path).toEqual([{ x: 2.5, y: 2.5 }, { x: 3.5, y: 2.5 }]);
   });
 
-  it('takes you round to the far bank when that is the water you tapped', () => {
-    const r = shoreFor(lake.walk, wet(lake), lake.w, lake.h, { x: 1.5, y: 2.5 }, { x: 7.5, y: 2.5 })!;
-    expect(r.to).toEqual({ x: 8.5, y: 2.5 });
-    expect(r.path.at(-1)).toEqual({ x: 8.5, y: 2.5 });
-    for (const s of r.path) expect(lake.walk(Math.floor(s.x), Math.floor(s.y))).toBe(true); // round the lake, never through it
+  it('never marches you round the lake: a tap by the far bank leads to your own', () => {
+    const wide = grid([
+      '..............',
+      '..~~~~~~~~~~..',
+      '..~~~~~~~~~~..',
+      '..~~~~~~~~~~..',
+      '..~~~~~~~~~~..',
+      '..~~~~~~~~~~..',
+      '..............',
+    ]);
+    const r = shoreFor(wide.walk, wet(wide), wide.w, wide.h, { x: 0.5, y: 3.5 }, { x: 11.5, y: 3.5 })!;
+    expect(r.path).toEqual([{ x: 1.5, y: 3.5 }]); // one step to your own bank, not fifteen round to the other
+  });
+
+  it('but goes along your own shore to where you tapped', () => {
+    const shore = grid([
+      '................',
+      '................',
+      '~~~~~~~~~~~~~~~~',
+      '~~~~~~~~~~~~~~~~',
+    ]);
+    const r = shoreFor(shore.walk, wet(shore), shore.w, shore.h, { x: 1.5, y: 1.5 }, { x: 12.5, y: 2.5 })!;
+    expect(Math.abs(r.to.x - 12.5)).toBeLessThanOrEqual(1); expect(r.to.y).toBe(1.5);
+  });
+
+  it('water far out on a big lake leads to the bank nearest you', () => {
+    const big = grid(['.'.repeat(60), ...Array(39).fill('.' + '~'.repeat(58) + '.'), '.'.repeat(60)]);
+    const r = shoreFor(big.walk, wet(big), big.w, big.h, { x: 0.5, y: 20.5 }, { x: 40.5, y: 20.5 })!; // 40 tiles out
+    expect(r).toEqual({ to: { x: 0.5, y: 20.5 }, path: [] });
+  });
+
+  it('would sooner stand beside a tree or your fire than on it', () => {
+    const shore = grid(['.......', '.......', '~~~~~~~']);
+    const fire = (x: number, y: number) => (x === 3 && y === 1 ? 6 : 0);
+    const r = shoreFor(shore.walk, wet(shore), shore.w, shore.h, { x: 3.5, y: 0.5 }, { x: 3.5, y: 2.5 }, fire)!;
+    expect(r.to.y).toBe(1.5); expect(r.to.x).not.toBe(3.5);
+  });
+
+  it('the creek is not the lake: a tap on one doesn\'t lead to a bank of the other', () => {
+    const both = grid(['.......', '~......', '~.....=', '~.....=']);
+    const water = (x: number, y: number) => '~='.includes(both.at(x, y)), creek = (x: number, y: number) => both.at(x, y) === '=', walk = (x: number, y: number) => both.at(x, y) === '.';
+    const from = { x: 1.5, y: 2.5 }; // on the lake's bank already
+    expect(shoreFor(walk, water, both.w, both.h, from, { x: 6.5, y: 2.5 }, undefined, creek)!.to.x).toBe(5.5);
   });
 
   it('asks no walk of you when you already stand on that bank', () => {
@@ -226,9 +265,10 @@ describe('a tap on open water takes you to the bank (owner, Dec 25)', () => {
       '..~~~~~~~~~...',
       '..............',
     ]);
-    // The island is one tile from the tap; the nearest bank you can walk to is on the north shore.
+    // The island is one tile from the tap, and nothing else is within two.
     const r = shoreFor(isle.walk, wet(isle), isle.w, isle.h, { x: 0.5, y: 2.5 }, { x: 6.5, y: 2.5 })!;
-    expect(r.to).toEqual({ x: 5.5, y: 0.5 });
+    expect(r.to).not.toEqual({ x: 7.5, y: 2.5 }); expect(r.path.at(-1)).toEqual(r.to);
+    for (const s of r.path) expect(isle.at(Math.floor(s.x), Math.floor(s.y))).toBe('.');
   });
 
   it('says no when no bank near the tap can be reached', () => {
@@ -308,23 +348,147 @@ describe('in winter the water is at your ice holes: a tap on one leads to it (ow
     expect(g.iceHoleNear()).toBe(false);
   });
 
+  const off = (p: Pt, h: Pt) => Math.hypot(p.x - h.x, p.y - h.y);
+
   it('you stop at the hole\'s edge on the side you came from, not in the middle of it', () => {
-    const ice = () => true;
+    const ice = () => true, hole = { x: 10.5, y: 10.5 };
     // From due west, 6 tiles off: 0.7 of a tile short of the hole's middle.
-    const p = holeStand(ice, { x: 4.5, y: 10.5 }, { x: 10.5, y: 10.5 });
-    expect(p.x).toBeCloseTo(9.8, 9);
-    expect(p.y).toBeCloseTo(10.5, 9);
-    // From the north-east (a 3-4-5 triangle): 0.7 back along that line.
-    const q = holeStand(ice, { x: 13.5, y: 6.5 }, { x: 10.5, y: 10.5 });
-    expect(q.x).toBeCloseTo(10.5 + 0.7 * 0.6, 9);
-    expect(q.y).toBeCloseTo(10.5 - 0.7 * 0.8, 9);
+    const p = wayToHole(ice, 30, 30, { x: 4.5, y: 10.5 }, hole)!.at(-1)!;
+    expect(p.x).toBeCloseTo(9.8, 9); expect(p.y).toBeCloseTo(10.5, 9);
+    // From any side: beside it, well within the game's reach, and never on it.
+    for (const from of [{ x: 14.5, y: 6.5 }, { x: 13.5, y: 6.5 }, { x: 10.5, y: 2.5 }, { x: 5.2, y: 14.9 }, { x: 11.9, y: 12.1 }]) {
+      const way = wayToHole(ice, 30, 30, from, hole)!, end = way.at(-1)!;
+      expect(off(end, hole)).toBeLessThanOrEqual(HOLE_REACH - 0.25); expect(off(end, hole)).toBeGreaterThanOrEqual(0.6);
+      for (const s of way) expect(Math.floor(s.x) === 10 && Math.floor(s.y) === 10).toBe(false);
+      expect(off(end, from)).toBeLessThan(off(hole, from)); // on your side of it
+    }
   });
 
-  it('where the edge on your side is no place to stand, you stand at the hole itself', () => {
-    // The tile west of the hole (x 9) can't be walked: from the west you'd stop on it, so the hole's own tile it is.
-    const walk = (x: number, _y: number) => x !== 9;
-    expect(holeStand(walk, { x: 4.5, y: 10.5 }, { x: 10.1, y: 10.5 })).toEqual({ x: 10.1, y: 10.5 });
-    // Already on its middle: nowhere to come from, so there.
-    expect(holeStand(() => true, { x: 10.5, y: 10.5 }, { x: 10.5, y: 10.5 })).toEqual({ x: 10.5, y: 10.5 });
+  it('a hole chopped from the bank while the ice is thin: you stand on the bank, within reach of it', () => {
+    // The hole is a corner off the bank; the ice (x 10 and on, y 10 and on) won't carry you.
+    const land = (x: number, y: number) => x < 10 || y < 10, hole = { x: 10.5, y: 10.5 };
+    const end = wayToHole(land, 30, 30, { x: 4.5, y: 6.5 }, hole)!.at(-1)!;
+    expect(land(Math.floor(end.x), Math.floor(end.y))).toBe(true);
+    expect(off(end, hole)).toBeLessThanOrEqual(HOLE_REACH - 0.25);
+    const corner = (x: number, y: number) => x < 10 && y < 10; // only the one tile, corner to corner with it
+    const last = wayToHole(corner, 30, 30, { x: 4.5, y: 6.5 }, hole)!.at(-1)!;
+    expect([Math.floor(last.x), Math.floor(last.y)]).toEqual([9, 9]);
+    expect(off(last, hole)).toBeLessThanOrEqual(HOLE_REACH - 0.25);
+  });
+
+  it('says no when nothing beside the hole can be reached', () => {
+    expect(wayToHole((x) => x < 8, 30, 30, { x: 4.5, y: 10.5 }, { x: 10.5, y: 10.5 })).toBeNull();
+  });
+});
+
+describe('where a tap leads, the same in both games (owner, Dec 25)', () => {
+  const KIT = ['pot', 'line', 'axe', 'knife'], all = () => true;
+  /** A game on a day of the season, stood at a spot (looking only). */
+  function on(seed: string, slot: number, day: number, at?: Pt): Game {
+    const g = new Game(newGame(seed, slot, KIT));
+    g.s.minute = START_MINUTE + (day - 1) * 1440; g.s.lastDay = day;
+    if (at) { g.s.x = at.x; g.s.y = at.y; }
+    return g;
+  }
+  const lead = (g: Game, at: Pt, kind: 'spot' | 'st' = 'spot', id = 0) => leadTo(g, { kind, id, at }, all) as Lead;
+  const tile = (p: Pt) => ({ x: Math.floor(p.x), y: Math.floor(p.y) });
+  const nearest = (g: Game, ok: (x: number, y: number) => boolean) => {
+    let best: Pt | null = null, d = 1e9;
+    for (let y = 1; y < g.world.h - 1; y++) for (let x = 1; x < g.world.w - 1; x++) { const n = Math.hypot(x + 0.5 - g.s.x, y + 0.5 - g.s.y); if (n < d && ok(x, y)) { d = n; best = { x: x + 0.5, y: y + 0.5 }; } }
+    return best!;
+  };
+
+  it('ground you have never seen leads nowhere, and nothing is said', () => {
+    const g = on('shore-7', 3, 2);
+    expect(leadTo(g, { kind: 'spot', id: 0, at: { x: 5.5, y: 150.5 } }, () => false)).toBeNull();
+  });
+
+  it('standing at the lake, a tap on its water opens the water\'s jobs where you stand, however far out it falls', () => {
+    const g = on('shore-7', 3, 2, { x: 101.5, y: 18.5 });
+    expect(g.lakeNear()).not.toBeNull();
+    for (const at of [{ x: 102.5, y: 18.5 }, { x: 107.5, y: 18.5 }, { x: 110.5, y: 10.5 }]) { // (the second one was 58 tiles round the lake)
+      expect(isWater(g.tileAt(Math.floor(at.x), Math.floor(at.y)))).toBe(true);
+      expect(lead(g, at)).toMatchObject({ kind: 'water', there: true, path: [], mark: at });
+    }
+  });
+
+  it('from the woods, a tap on the lake walks you to the bank', () => {
+    const g = on('shore-7', 3, 2, { x: 95.5, y: 15.5 });
+    expect(g.waterNear()).toBeNull();
+    const to = lead(g, { x: 104.5, y: 15.5 });
+    expect(to).toMatchObject({ kind: 'water', there: false, mark: { x: 104.5, y: 15.5 } }); expect(to.word).toBeUndefined();
+    const end = tile(to.path.at(-1)!);
+    g.s.x = end.x + 0.5; g.s.y = end.y + 0.5;
+    expect(isWater(g.tileAt(end.x, end.y))).toBe(false); expect(g.lakeNear()).not.toBeNull();
+    expect(to.path.length).toBeLessThan(15);
+  });
+
+  it('while the ice is thin: never out on it, and it says why', () => {
+    const g = on('shore-7', 3, 24, { x: 95.5, y: 15.5 });
+    const to = lead(g, { x: 104.5, y: 15.5 });
+    expect(to).toMatchObject({ kind: 'water', there: false, word: 'The ice out there is too thin to walk on.' });
+    for (const s of to.path) expect([Tile.Water, Tile.Deep]).not.toContain(g.tileAt(Math.floor(s.x), Math.floor(s.y)));
+  });
+
+  it('while the ice is thin, a tap on your hole by the bank means the hole, not the nearest bank', () => {
+    const g = on('shore-7', 3, 24, { x: 101.5, y: 18.5 });
+    const h = g.lakeNear()!, hole = { x: h.x + 0.5, y: h.y + 0.5 };
+    g.s.iceHoles = [g.idx(h.x, h.y)];
+    expect(lead(g, hole)).toMatchObject({ kind: 'water', there: true, mark: hole }); // at it already
+    g.s.x = 95.5; g.s.y = 15.5;
+    const to = lead(g, hole), end = to.path.at(-1)!;
+    expect(to).toMatchObject({ kind: 'water', there: false, mark: hole }); expect(to.word).toBeUndefined(); // the ice is no news at a hole you cut yourself
+    g.s.x = end.x; g.s.y = end.y;
+    expect(g.iceHoleNear()).toBe(true); expect(isWater(g.tileAt(...(Object.values(tile(end)) as [number, number])))).toBe(false);
+    expect(g.actionsHere().some((a) => a.id === 'fill')).toBe(true); // so there is water to be had
+  });
+
+  it('while the lake\'s ice is thin the creek still runs: a tap on it leads to its bank, not out onto it', () => {
+    const g = on('tap-hole', 0, 24), c = nearest(g, (x, y) => g.tileAt(x, y) === Tile.Creek);
+    const to = lead(g, c), end = tile(to.path.at(-1)!);
+    expect(to).toMatchObject({ kind: 'water', there: false }); expect(to.word).toBeUndefined();
+    expect(isWater(g.tileAt(end.x, end.y))).toBe(false);
+    g.s.x = end.x + 0.5; g.s.y = end.y + 0.5;
+    expect(g.creekNear()).toBe(true); expect(g.actionsHere().some((a) => a.id === 'fill')).toBe(true);
+    // Frozen hard, it is ground like any other.
+    const w = on('tap-hole', 0, 40);
+    expect(lead(w, c)).toMatchObject({ kind: 'spot', there: false }); expect(tile(lead(w, c).path.at(-1)!)).toEqual(tile(c));
+  });
+
+  it('over the frozen lake it goes round the dark patches of slush, or through them when there is no other way', () => {
+    const g = on('shore-7', 3, 40), slush = (x: number, y: number) => overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season), ice = (x: number, y: number) => [Tile.Water, Tile.Deep].includes(g.tileAt(x, y));
+    // A patch with ice all round it, tapped across from its west side to its east.
+    const p = nearest(g, (x, y) => slush(x, y) && [-3, -2, -1, 0, 1, 2, 3].every((a) => [-1, 0, 1].every((b) => ice(x + a, y + b))) && !slush(x - 3, y) && !slush(x + 3, y));
+    g.s.x = p.x - 3; g.s.y = p.y;
+    const to = lead(g, { x: p.x + 3, y: p.y });
+    expect(to).toMatchObject({ kind: 'spot', there: false }); expect(tile(to.path.at(-1)!)).toEqual(tile({ x: p.x + 3, y: p.y }));
+    expect(to.path.filter((s) => slush(Math.floor(s.x), Math.floor(s.y)))).toEqual([]);
+    const straight = findPath(tapWalk(g, false, all), g.world.w, g.world.h, { x: g.s.x, y: g.s.y }, { x: p.x + 3, y: p.y })!;
+    expect(straight.some((s) => slush(Math.floor(s.x), Math.floor(s.y)))).toBe(true); // as the crow flies it's right through
+    expect(tile(lead(g, p).path.at(-1)!)).toEqual(tile(p)); // tapped itself, that's where you go
+    // It costs nothing before the lake is solid, and bog is only slow.
+    expect(tapCost(on('shore-7', 3, 24))(Math.floor(p.x), Math.floor(p.y))).toBe(0);
+    const bog = nearest(g, (x, y) => g.tileAt(x, y) === Tile.Bog);
+    expect(tapCost(g)(Math.floor(bog.x), Math.floor(bog.y))).toBeCloseTo(0.6, 9);
+  });
+
+  it('a thing in reach: you\'re there. A thing further off: the way to it', () => {
+    const g = on('shore-7', 3, 2);
+    const put = (x: number, y: number) => { const st = { id: g.s.nextStructId++, type: 'snare' as const, x, y, progress: 9, built: true, fuel: 0, lastCheck: 0 }; g.s.structures.push(st); return st; };
+    const near = put(g.tx, g.ty), far = put(g.tx - 6, g.ty + 1), at = (st: { x: number; y: number }) => ({ x: st.x + 0.5, y: st.y + 0.5 });
+    expect(lead(g, at(near), 'st', near.id)).toEqual({ kind: 'st', id: near.id, there: true, path: [], mark: at(near) });
+    const to = lead(g, at(far), 'st', far.id);
+    expect(to).toMatchObject({ kind: 'st', id: far.id, there: false, mark: at(far) });
+    const end = to.path.at(-1)!; expect(Math.hypot(end.x - at(far).x, end.y - at(far).y)).toBeLessThanOrEqual(1.5);
+  });
+
+  it('says why when there is no way: only over the creek, or none at all', () => {
+    const g = on('tap-hole', 0, 2), dry = (x: number, y: number) => !isWater(g.tileAt(x, y)) && !g.isExplored(x, y);
+    const c = tile(nearest(g, (x, y) => g.tileAt(x, y) === Tile.Creek && !g.isExplored(x, y) && dry(x - 1, y) && dry(x + 1, y)));
+    g.s.x = c.x - 0.5; g.s.y = c.y + 0.5;
+    const across = { x: c.x + 1.5, y: c.y + 0.5 }, lane = (x: number, y: number) => y === c.y && Math.abs(x - c.x) <= 1; // all you have seen: one lane over it
+    expect(leadTo(g, { kind: 'spot', id: 0, at: across }, lane)).toBe('You\'d have to wade the creek to get there.');
+    expect(leadTo(g, { kind: 'st', id: 1, at: across }, (x, y) => lane(x, y) && x < c.x)).toBe('You can\'t get there from here.');
+    expect(leadTo(g, { kind: 'spot', id: 0, at: { x: g.s.x, y: g.s.y } }, all)).toBeNull(); // the ground under you: nothing to do, nothing to say
   });
 });

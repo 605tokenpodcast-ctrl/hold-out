@@ -2,11 +2,11 @@
 // (owner, Dec 25: "Yes, both together"). Screen only: every row runs one of the game's own jobs.
 import { describe, it, expect } from 'vitest';
 import { Game } from '../src/sim/game';
-import { newGame, STOMACH_MAX, type Action, type Structure } from '../src/sim/state';
+import { newGame, STOMACH_MAX, START_MINUTE, type Action, type LogEntry, type Structure } from '../src/sim/state';
 import { verifySave } from '../src/sim/replay';
 import { isWater } from '../src/sim/world';
 import { STRATEGY_KITS, walker } from './bot';
-import { GROUPS, menuRows, suggest, holdKeys, digitOf, layout, feedNext, feedStops, eatJob, drinkJob, roundStops, roundJob, roundHalts, asksFirst, type Row } from '../src/ui/menu';
+import { GROUPS, menuRows, suggest, holdKeys, digitOf, layout, feedNext, feedStops, eatJob, drinkJob, roundStops, roundJob, roundSees, roundHalts, roundTells, asksFirst, type Row } from '../src/ui/menu';
 import { fireSays } from '../src/ui/words';
 
 const KIT = ['axe', 'knife', 'pot', 'line', 'net', 'snare', 'tarp', 'paracord', 'bag', 'pemmican'];
@@ -18,6 +18,16 @@ function put(g: Game, type: Structure['type'], more: Partial<Structure> = {}, at
   const st: Structure = { id: nextId++, type, x: at.x, y: at.y, progress: 999, built: true, fuel: 0, lastCheck: g.s.minute, ...more };
   g.s.structures.push(st);
   return st;
+}
+/** Sets the clock to deep winter, the lake frozen solid. For looks at the menu only, like put(). */
+function winter(g: Game, day = 40): Game {
+  g.s.minute = START_MINUTE + (day - 1) * 1440; g.s.lastDay = day;
+  return g;
+}
+/** Chops a hole right above a thing (used just now, so it stands open). */
+function holeOver(g: Game, st: Structure) {
+  const h = g.idx(st.x, st.y);
+  g.s.iceHoles.push(h); (g.s.iceUsed ??= {})[h] = g.s.minute;
 }
 const rowsHere = (g: Game, opts: Parameters<typeof menuRows>[2] = {}) => menuRows(g, g.actionsHere(), opts);
 const groupOf = (rows: Row[], id: string) => rows.find((r) => r.action?.id === id)?.group;
@@ -141,6 +151,22 @@ describe('Right now: what won\'t wait comes first', () => {
     expect(groupOf(rowsHere(g), 'check')).toBe('now');
   });
 
+  it('but not a net that is frozen into the ice: a look at it takes half an hour and brings nothing till there is a hole above it', () => {
+    const g = winter(fresh('menu-frozen-net'));
+    const net = put(g, 'gillnet', { lastCheck: g.s.minute - 800 });
+    expect(g.netFrozen(net)).toBe(true);
+    expect(groupOf(rowsHere(g), 'check')).toBe('lines'); // the game still offers it, so the list still has it
+    holeOver(g, net);
+    expect(groupOf(rowsHere(g), 'check')).toBe('now');
+    // The game's own word for it, and what it costs.
+    g.s.iceHoles = [];
+    const t0 = g.s.minute;
+    g.actionsHere().find((a) => a.id === 'check')!.run();
+    expect(g.s.log.at(-1)!.text).toMatch(/^The net is frozen into the ice\./);
+    expect(g.s.minute - t0).toBeGreaterThanOrEqual(30);
+    expect(net.lastCheck).toBeGreaterThanOrEqual(t0); // and the net's clock starts again
+  });
+
   it('a fire that is nearly out: the one job that keeps it', () => {
     const g = fresh('menu-dying');
     const fire = put(g, 'campfire', { fuel: 30 });
@@ -207,6 +233,16 @@ describe('the one job the main screen offers', () => {
     const round = rowsHere(g, { round: true }).find((r) => r.ui?.kind === 'round')!;
     expect(round.disabled).toBeUndefined();
     expect(suggest([round])).toBeNull();
+  });
+
+  it('is never a look at a net that is frozen into the ice', () => {
+    const g = winter(fresh('hint-frozen-net'));
+    const net = put(g, 'gillnet', { lastCheck: g.s.minute - 800 });
+    const about = () => menuRows(g, g.actionsHere().filter((a) => a.st === net.id));
+    expect(about().find((r) => r.action?.id === 'check')?.disabled).toBeUndefined(); // you may, if you like
+    expect(suggest(about())).toBeNull();
+    holeOver(g, net);
+    expect(suggest(about())?.action?.id).toBe('check');
   });
 
   it('is never your coat, which is there to open or close wherever you stand', () => {
@@ -536,6 +572,27 @@ describe('the round of your net, tip-ups and snares', () => {
     expect(roundStops(g).map((s) => s.id)).toEqual([st.id]);
   });
 
+  it('leaves out a net that is frozen into the ice, until there is a hole above it', () => {
+    const g = winter(fresh('round-frozen'));
+    const net = put(g, 'gillnet', { lastCheck: g.s.minute - 800 }, { x: g.tx + 3, y: g.ty });
+    const snare = put(g, 'snare', { lastCheck: g.s.minute - 800 }, { x: g.tx + 6, y: g.ty });
+    const round = () => rowsHere(g, { round: true }).find((r) => r.ui?.kind === 'round')!;
+    expect(roundStops(g).map((s) => s.id)).toEqual([snare.id]);
+    expect(round().label).toBe('Walk your round: a snare');
+    // With nothing else due, the row says what the net is waiting for.
+    snare.lastCheck = g.s.minute;
+    expect(roundStops(g)).toEqual([]);
+    expect(round()).toMatchObject({ label: 'Walk your round of traps and lines', disabled: 'The net is frozen into the ice. Chop a hole right above it first' });
+    expect(rowsHere(g, { round: 'due' }).some((r) => r.ui?.kind === 'round')).toBe(false); // nor is it a reason to offer the round at the fire
+    net.lastCheck = g.s.minute - 100; // looked at a short while ago: that comes first
+    expect(round().disabled).toBe('Nothing is due a look yet');
+    net.lastCheck = g.s.minute - 800;
+    holeOver(g, net);
+    expect(roundStops(g).map((s) => s.id)).toEqual([net.id]);
+    expect(round()).toMatchObject({ label: 'Walk your round: the net' });
+    expect(round().disabled).toBeUndefined();
+  });
+
   it('goes from each stop to the one nearest it, not back and forth past where you stand', () => {
     const g = fresh('round-order');
     const a = put(g, 'snare', { lastCheck: 0 }, { x: g.tx + 3, y: g.ty });
@@ -582,6 +639,16 @@ describe('the round of your net, tip-ups and snares', () => {
     expect(roundJob(g.actionsHere(), snare.id)).toBeNull();
     expect(roundJob(g.actionsHere(), 424242)).toBeNull(); // gone
   });
+
+  it('at a wrecked snare there is nothing to check, so it says what you see there', () => {
+    const g = fresh('round-wreck');
+    const wreck = put(g, 'snare', { result: 'lost', lastCheck: g.s.minute - 800 });
+    expect(roundStops(g).map((s) => s.id)).toEqual([wreck.id]); // the list can't know it's wrecked till you've walked there
+    expect(roundJob(g.actionsHere(), wreck.id)).toBeNull();
+    expect(roundSees(g, wreck)).toEqual({ minute: g.s.minute, text: 'The snare is torn apart. Nothing left worth saving.', tone: 'bad' });
+    // A trap that is as you left it has nothing to say.
+    expect(roundSees(g, put(g, 'snare', { lastCheck: g.s.minute }))).toBeNull();
+  });
 });
 
 describe('what stops a row of logs, or the round, part way', () => {
@@ -607,5 +674,16 @@ describe('what stops a row of logs, or the round, part way', () => {
     expect(roundHalts([{ minute: 1, text: 'The snare caught a squirrel! (345 cal)', tone: 'good' }])).toBe(true);
     expect(roundHalts([{ minute: 1, text: 'The line is slack. Whatever took it is gone.', tone: 'warn' }])).toBe(true);
     expect(roundHalts([{ minute: 1, text: 'Nothing yet.' }, { minute: 2, text: 'The snare is gone, wire and all.', tone: 'bad' }])).toBe(true);
+  });
+
+  it('at the end the menu tells the news before the empty traps, three lines at most, in the order they came', () => {
+    const say = (text: string, tone?: LogEntry['tone']): LogEntry => ({ minute: 1, text, tone });
+    const wreck = say('The snare is torn apart. Nothing left worth saving.', 'bad'), empty = say('The snare is empty.'), net = say('The net is empty.'), nothing = say('Nothing yet.'), hare = say('The snare caught a snowshoe hare! (900 cal)', 'good');
+    expect(roundTells([])).toEqual([]);
+    expect(roundTells([empty, net])).toEqual([empty, net]);
+    expect(roundTells([wreck, empty, net, nothing])).toEqual([wreck, net, nothing]);
+    expect(roundTells([wreck, empty, net, nothing, hare])).toEqual([wreck, nothing, hare]);
+    const lost = say('You can\'t get to the snare from here.', 'warn'), robbed = say('Fur and a twist of wire: something got to your catch before you did.', 'bad');
+    expect(roundTells([wreck, lost, robbed, hare])).toEqual([wreck, lost, hare]); // too much news for the room: what you passed first, and what ended it
   });
 });

@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { Game, GameState, LogEntry, Action, newGame, STOMACH_MAX, START_MINUTE, migrateSave } from '../sim/game';
+import { Game, GameState, LogEntry, Action, Structure, newGame, STOMACH_MAX, START_MINUTE, migrateSave } from '../sim/game';
 import { KIT, kitSize, ISSUED, RECIPES, RESOURCES, KitCategory, SHELTER_TYPES, recipe, StructureType } from '../sim/data';
 import { SHELTER_SHORT, indoorJob } from '../sim/camp';
 import { dayOf, hourOf, phaseOf, iceState, darkness } from '../sim/climate';
@@ -18,7 +18,7 @@ import { sound } from './sound';
 import { drawEndCard, shareCard, type CardExtras } from './endcard';
 import { ChallengeSession, VERIFIED_EVENT, boardHtml, fmtLeft, fmtWhen, shareLink } from './online';
 import { roughDuration, seasonLine, fireWords, fireSays, nightWords, hungerWords, vitalsFlag } from './words';
-import { menuRows, suggest, holdKeys, digitOf, layout, feedNext, feedStops, eatJob, drinkJob, roundStops, roundJob, roundHalts, asksFirst, isTrap, type Row, type MenuOptions, type Layout } from './menu';
+import { menuRows, suggest, holdKeys, digitOf, layout, feedNext, feedStops, eatJob, drinkJob, roundStops, roundJob, roundSees, roundHalts, roundTells, asksFirst, isTrap, type Row, type MenuOptions, type Layout } from './menu';
 import { flavourStart, flavourStep, type FlavourMemo } from '../game/flavour';
 import { CueOverlay } from './cues';
 import { STYLE_KITS } from './kits';
@@ -132,7 +132,7 @@ export class Ui {
   /** Where the row you tapped sat, so the menu comes back with it under your finger. */
   private place: Place | null = null;
   /** The round of your traps, while you walk it: the stops still to come, and what was said on the way. */
-  private round: { left: number[]; said: LogEntry[] } | null = null;
+  private round: { left: number[]; said: LogEntry[]; again: boolean } | null = null;
   /** Tap to act: the thing the actions menu is about (null = everything here). */
   private focus: { kind: TapKind; id: number } | null = null;
   /** The shelter you were in when the panel was opened (none: you were outside). A menu's jobs are for there. */
@@ -971,7 +971,7 @@ export class Ui {
     if (k === 'c') { this.toggleCompass(); if (this.panel === 'more') this.closePanel(); return; }
     const map: Record<string, Panel> = { e: 'actions', b: 'build', i: 'pack', tab: 'pack', j: 'journal', h: 'help', ...(this.session ? { l: 'board' as Panel } : {}) };
     if (k === 'q' && !this.panel) { const a = this.repeatable(); if (a) this.run(a); return; }
-    if (k === 'z') { if (this.panel === 'sleep') this.closePanel(); else this.openPanel('sleep'); return; }
+    if (k === 'z') { this.scene?.cancelGoal(); if (this.panel === 'sleep') this.closePanel(); else this.openPanel('sleep'); return; }
     if (map[k] !== undefined) {
       this.focus = null; // the Act button: everything you can do here
       this.scene?.cancelGoal();
@@ -982,6 +982,7 @@ export class Ui {
   /** `place`: where the row sat, to bring the menu back with it there. `repeat` off: not a job Again (Q) can do. */
   private run(a: Action, reopen: Panel = null, place: Place | null = null, repeat = true) {
     const focus = this.focus; // the menu comes back on the same thing after the job
+    this.scene?.cancelGoal(); // (Again and the Sleep card can be pressed on the way somewhere: that walk, and the round, are over)
     const door = a.id === 'door'; // #245: you watch it swing, with no menu over it; and Again is still for the last chore
     this.closePanel();
     if (a.id !== 'sleep' && repeat && !door) this.lastAction = { id: a.id, label: a.label };
@@ -1007,10 +1008,13 @@ export class Ui {
     this.openPanel(p);
   }
 
+  /** A row of the open menu that you can see (one in a closed fold you can't). */
+  private rowOf(key: string): HTMLElement | undefined {
+    return [...$('#panel').querySelectorAll<HTMLElement>('.mi[data-key]')].find((b) => b.dataset.key === key && b.offsetParent !== null);
+  }
   /** Where a row sits in the open menu, measured from the menu's top edge. */
   private placeOf(key: string): Place | null {
-    const panel = $('#panel');
-    const row = [...panel.querySelectorAll<HTMLElement>('.mi[data-key]')].find((b) => b.dataset.key === key);
+    const panel = $('#panel'), row = this.rowOf(key);
     return row ? { key, top: row.getBoundingClientRect().top - panel.getBoundingClientRect().top, scroll: panel.scrollTop } : null;
   }
 
@@ -1021,7 +1025,12 @@ export class Ui {
   private pick(r: Row, p: Panel, yes = false) {
     const g = this.game;
     if (!g || r.disabled || g.s.exit || this.scene?.isBusy()) return;
-    if (r.ask && !yes) { this.asking = this.asking === r.key ? null : r.key; this.again = true; this.openPanel(p); return; }
+    if (r.ask && !yes) {
+      this.asking = this.asking === r.key ? null : r.key; this.again = true;
+      this.openPanel(p);
+      if (!this.asking) this.rowOf(r.key)?.focus({ preventScroll: true }); // answered: back to the row it was about
+      return;
+    }
     this.asking = null;
     const place = this.placeOf(r.key);
     if (r.action) { this.run(r.action, p, place); return; }
@@ -1068,13 +1077,13 @@ export class Ui {
 
   /**
    * The round (owner, Dec 25): walk to each snare, net and tip-up that is due a look, nearest first, and do
-   * its own check there. It stops the moment a check has news (a catch, a loss, a warning), at a trap with
-   * nothing to check, and whenever you take the walk back into your own hands.
+   * its own check there. It stops the moment a check has news (a catch, a loss, a warning), and whenever you
+   * take the walk back into your own hands. A trap with nothing to check, or no way to it, is told and passed.
    */
   private startRound() {
     const g = this.game!;
     this.closePanel();
-    this.round = { left: roundStops(g).map((st) => st.id), said: [] };
+    this.round = { left: roundStops(g).map((st) => st.id), said: [], again: false };
     this.roundOn();
   }
   private roundOn() {
@@ -1082,22 +1091,36 @@ export class Ui {
     if (!g || !r || !this.scene) { this.round = null; return; }
     while (r.left.length) {
       const id = r.left[0], st = g.s.structures.find((x) => x.id === id);
-      const noWay = () => { r.left.shift(); if (st) { const line: LogEntry = { minute: g.s.minute, text: `You can't get to the ${recipeName(st.type)} from here.` }; this.addLog(line); r.said.push(line); } };
-      if (st && this.scene.goTo('st', id, { x: st.x + 0.5, y: st.y + 0.5 }, (how) => {
+      const how = !st ? 'no way' : this.scene.goTo('st', id, { x: st.x + 0.5, y: st.y + 0.5 }, (end) => {
         if (this.round !== r) return;
-        if (how === 'there') this.roundAt(id);
-        else if (how === 'blocked') { noWay(); this.roundOn(); }
-        else this.round = null; // you took the walk back into your own hands
-      })) return;
-      noWay();
+        if (end === 'there') this.roundAt(id);
+        else if (end === 'dropped') this.round = null; // you took the walk back into your own hands
+        else if (!r.again) { r.again = true; this.roundOn(); } // something stood in the way: once more, from where you are now
+        else { this.noWay(st); this.roundOn(); }
+      });
+      if (how === 'off') return;
+      if (how === 'not now') break; // the medics have hold of you, say: nothing is out of reach, but the round is over
+      this.noWay(st);
     }
     this.roundEnd(null);
   }
+  /** On with the round, past the trap you were bound for: there's no way to it from here (or it's gone). */
+  private noWay(st: Structure | undefined) {
+    this.round!.left.shift(); this.round!.again = false;
+    if (st) this.roundSay({ minute: this.game!.s.minute, text: `You can't get to the ${recipeName(st.type)} from here.`, tone: 'warn' });
+  }
+  /** The screen's own word on the round, in the log and in what the menu tells at the end. */
+  private roundSay(line: LogEntry) { this.addLog(line); this.round!.said.push(line); }
   private roundAt(id: number) {
     const g = this.game!, r = this.round!;
-    r.left.shift();
+    r.left.shift(); r.again = false;
     const job = roundJob(this.indoorOnly(g.actionsHere()), id);
-    if (!job || !this.scene) { this.roundEnd(id); return; }
+    if (!job || !this.scene) {
+      const st = g.s.structures.find((x) => x.id === id), seen = st && roundSees(g, st);
+      if (seen) this.roundSay(seen);
+      if (r.left.length) this.roundOn(); else this.roundEnd(id);
+      return;
+    }
     this.resultBuf = [];
     this.scene.runAction(job, () => {
       const lines = this.resultBuf ?? [];
@@ -1113,7 +1136,7 @@ export class Ui {
     this.round = null;
     if (!g || !r || g.s.exit || this.panel !== null) return;
     const all = !r.left.length && !roundStops(g).length;
-    this.carry = [...r.said.slice(-3), ...(all ? [{ minute: g.s.minute, text: 'That\'s your round done.' }] : [])];
+    this.carry = [...roundTells(r.said), ...(all ? [{ minute: g.s.minute, text: 'That\'s your round done.' }] : [])];
     this.focus = at !== null && inReach(g, 'st', at) ? { kind: 'st', id: at } : null;
     this.openPanel('actions');
   }
@@ -1228,7 +1251,7 @@ export class Ui {
         <button class="mi${r.ui ? ' own' : ''}" data-i="${nth.get(r)}" data-key="${esc(r.key)}" ${r.disabled ? 'disabled' : ''}>
           <span class="k">${digitOf(this.held, r) ?? ''}</span><span class="l">${esc(r.label)}</span>
           <span class="m">${r.disabled ? esc(r.disabled) : r.note ? esc(r.note) : howLong(r.minutes)}</span>
-        </button>${r.ask && this.asking === r.key ? `<div class="confirm ask" role="group" aria-label="${esc(r.label)}"><p class="warnc">${esc(r.ask.text)}</p><button data-yes="${nth.get(r)}">${esc(r.ask.yes)}</button> <button data-no="${nth.get(r)}">${esc(r.ask.no)}</button></div>` : ''}`;
+        </button>${r.ask && this.asking === r.key ? `<div class="confirm ask" role="group" aria-label="${esc(r.label)}"><p class="warnc" id="asked">${esc(r.ask.text)}</p><button data-yes="${nth.get(r)}">${esc(r.ask.yes)}${kbd(' (Y)')}</button> <button data-no="${nth.get(r)}" aria-describedby="asked">${esc(r.ask.no)}${kbd(' (N)')}</button></div>` : ''}`;
       // The fire's own menu says how the fire is doing, in the Sleep card's words.
       const says = p === 'actions' && fire ? fireSays(fire, list) : null;
       const saysHtml = says ? `<p class="says${says.warn ? ' warnc' : ''}">${esc(says.text)}</p>` : '';
@@ -1352,10 +1375,17 @@ export class Ui {
     // A menu that comes back after a job puts the row you tapped back where it was (it used to jump to the top).
     const place = p === 'actions' || p === 'build' ? this.place : null;
     this.place = null;
-    const row = place ? [...panel.querySelectorAll<HTMLElement>('.mi[data-key]')].find((b) => b.dataset.key === place.key && b.offsetParent !== null) : undefined;
+    const row = place ? this.rowOf(place.key) : undefined;
     if (place && row) panel.scrollTop += row.getBoundingClientRect().top - panel.getBoundingClientRect().top - place.top;
     else if (place) panel.scrollTop = place.scroll;
     else if (fresh) panel.scrollTop = 0;
+    // A question comes up under its row, which may be the last one in sight: bring it up into view, with the
+    // focus on its "no", so the Tab key and a screen reader start there (and read the question out).
+    const ask = panel.querySelector<HTMLElement>('.confirm.ask');
+    if (ask) {
+      panel.scrollTop += Math.max(0, ask.getBoundingClientRect().bottom + 8 - panel.getBoundingClientRect().top - panel.clientHeight);
+      ask.querySelector<HTMLElement>('[data-no]')!.focus({ preventScroll: true });
+    }
   }
 
   /** Next or previous intro card; past the last one, into the game. */

@@ -11,7 +11,7 @@ import { Shafts, shaftsShow } from './shafts';
 import { exposed, LAMP_DECAY } from './tone';
 import { START_MINUTE } from '../../src/sim/state';
 import { SHELTER_TYPES } from '../../src/sim/data';
-import { dampOf, exposureOf, isWater, Tile } from '../../src/sim/world';
+import { dampOf, exposureOf, Tile } from '../../src/sim/world';
 import { GAME_MIN_PER_SEC, walkFrame } from '../../src/sim/move';
 import { iceState, snowCover } from '../../src/sim/climate';
 import { medicsGrounded } from '../../src/sim/medical';
@@ -31,7 +31,7 @@ import { printKind } from '../../src/game/trail';
 import { sound, type Drone } from '../../src/ui/sound';
 import { SIGHT_CALL } from '../../src/ui/ambience';
 import { swayAt } from '../../src/game/condition';
-import { findPath, holeAt, holeStand, inReach, shoreFor, sightNow, standFor, steer, tapSees, tapWalk, HOLE_REACH, WATER_CLOSE, type Pt, type TapKind, type WalkEnd } from '../../src/game/tap';
+import { inReach, leadTo, sightNow, steer, tapCost, tapSees, type Pt, type SetOff, type TapKind, type WalkEnd } from '../../src/game/tap';
 import {
   ARRIVE, BACK_AT, DECOY_SECS, HEAR, INTRO, LANDED_AT, LEAD, MEET_AT, TOTAL, VISIT_TOTAL, WALK, decoyAt, decoyOn, decoySound, flightAt, framing, introFlight, medicsAt,
   meetAt, planPickup, planVisit, rideAt, toneFor, visitMedicsAt, visitRideAt, visitSound, type Decoy, type Flight, type Ground, type Pickup,
@@ -533,63 +533,27 @@ export default class World3D implements World {
   }
   /**
    * The round of your traps (owner, Dec 25): walk to a thing you know of, as a tap on it would, and tell
-   * `then` how the walk ended instead of opening its menu. False (and no word to `then`) when there is no
-   * way to it from here.
+   * `then` how the walk ended instead of opening its menu. (`then` hears nothing unless you're off.)
    */
-  goTo(kind: TapKind, id: number, at: Pt, then: (how: WalkEnd) => void): boolean {
-    if (this.inside || !this.idle()) return false;
+  goTo(kind: TapKind, id: number, at: Pt, then: (how: WalkEnd) => void): SetOff {
+    if (this.inside || !this.idle()) return 'not now';
     this.cancelGoal();
-    return this.head({ kind, id, at }, false, then);
+    return this.head({ kind, id, at }, false, then) ? 'off' : 'no way';
   }
-  /** Sets off for a thing or a spot. True once you're on your way, or there already. `say`: tell the player why not. */
+  /** Sets off for a thing or a spot (leadTo). True once you're on your way, or there already. `say`: tell the player why not. */
   private head(t: { kind: TapKind | 'spot'; id: number; at: Pt }, say: boolean, then?: (how: WalkEnd) => void): boolean {
-    const g = this.g;
-    if (t.kind !== 'spot' && inReach(g, t.kind, t.id)) { if (then) then('there'); else this.ui.openFor({ kind: t.kind, id: t.id }); return true; }
-    const fx = Math.floor(t.at.x), fy = Math.floor(t.at.y), see = (x: number, y: number) => this.canSee(x, y);
-    if (t.kind === 'spot' && (!g.inBounds(fx, fy) || !(g.isExplored(fx, fy) || see(fx, fy)))) return false;
-    const walk = tapWalk(g, false, see), from = { x: g.s.x, y: g.s.y };
+    const g = this.g, toll = tapCost(g);
     // Round the trees and the camp, not through them.
-    const dear = (x: number, y: number) => (g.tileAt(x, y) === Tile.Bog ? 0.6 : 0) + (this.treeOn(x, y) ? 1.6 : 0) + (this.camp.solids.some((c) => Math.hypot(c.x - (x + 0.5) * S, c.z - (y + 0.5) * S) < c.r + 0.7) || this.camp.hulls.some((c) => { const w = wallBy(c, (x + 0.5) * S, (y + 0.5) * S, this.floor(x + 0.5, y + 0.5) - c.y); return Math.hypot(w.x - (x + 0.5) * S, w.z - (y + 0.5) * S) < w.r + 0.7; }) ? 6 : 0);
-    const mark = (p: Pt = t.at) => { this.mark.visible = true; this.mark.position.set(p.x * S, this.floor(p.x, p.y) + 0.06, p.y * S); };
-    // Owner, Dec 25: a tap on open water (or on ice too thin to walk on) means the water. You walk to the
-    // bank, and the menu there is what you can do at the water. (It used to say "You can't get there from here.")
-    if (t.kind === 'spot' && isWater(g.tileAt(fx, fy)) && !walk(fx, fy)) {
-      const close = inReach(g, 'water', 0) && Math.hypot(t.at.x - g.s.x, t.at.y - g.s.y) <= WATER_CLOSE;
-      const bank = close ? null : shoreFor(walk, (x, y) => isWater(g.tileAt(x, y)), g.world.w, g.world.h, from, t.at, dear);
-      if (close || bank) {
-        if (say && iceState(g.season) === 'thin' && g.tileAt(fx, fy) !== Tile.Creek) this.ui.addLog({ minute: g.s.minute, text: 'The ice out there is too thin to walk on.' });
-        if (!bank || !bank.path.length) { this.ui.openFor({ kind: 'water', id: 0 }); return true; }
-        this.goal = { kind: 'water', id: 0, path: bank.path, at: t.at, last: from, still: 0, near: 1e9, slow: 0 };
-        mark();
-        return true;
-      }
-    }
-    // Once the lake is solid the water is at the holes you chopped: a tap on one leads to its edge, and the
-    // menu there is the water's too.
-    const hole = t.kind === 'spot' ? holeAt(g, t.at) : null;
-    if (hole) {
-      if (Math.hypot(hole.x - g.s.x, hole.y - g.s.y) <= HOLE_REACH) { this.ui.openFor({ kind: 'water', id: 0 }); return true; }
-      const way = findPath(walk, g.world.w, g.world.h, from, holeStand(walk, from, hole), undefined, dear);
-      if (way) {
-        this.goal = { kind: 'water', id: 0, path: way, at: hole, last: from, still: 0, near: 1e9, slow: 0 };
-        mark(hole);
-        return true;
-      }
-    }
-    const to = t.kind === 'spot' ? (walk(fx, fy) ? t.at : null) : standFor(walk, from, t.at);
-    const path = to ? findPath(walk, g.world.w, g.world.h, from, to, undefined, dear) : null;
-    if (!path) {
-      if (!say) return false;
-      const lake = [Tile.Water, Tile.Deep].includes(g.tileAt(fx, fy)), wade = tapWalk(g, true, see), to2 = t.kind === 'spot' ? (wade(fx, fy) ? t.at : null) : standFor(wade, from, t.at);
-      const creek = !!to2 && !!findPath(wade, g.world.w, g.world.h, from, to2, undefined, dear);
-      this.ui.addLog({ minute: g.s.minute, text: iceState(g.season) === 'thin' && lake ? 'The ice out there is too thin to walk on.' : creek ? 'You\'d have to wade the creek to get there.' : 'You can\'t get there from here.' });
-      return false;
-    }
-    if (t.kind === 'spot' && !path.length) return false;
-    this.goal = { kind: t.kind, id: t.id, path, at: t.at, last: from, still: 0, near: 1e9, slow: 0, then };
-    mark();
+    const dear = (x: number, y: number) => toll(x, y) + (this.treeOn(x, y) ? 1.6 : 0) + (this.camp.solids.some((c) => Math.hypot(c.x - (x + 0.5) * S, c.z - (y + 0.5) * S) < c.r + 0.7) || this.camp.hulls.some((c) => { const w = wallBy(c, (x + 0.5) * S, (y + 0.5) * S, this.floor(x + 0.5, y + 0.5) - c.y); return Math.hypot(w.x - (x + 0.5) * S, w.z - (y + 0.5) * S) < w.r + 0.7; }) ? 6 : 0);
+    const to = leadTo(g, t, (x, y) => this.canSee(x, y), dear), word = typeof to === 'string' ? to : to?.word;
+    if (say && word) this.ui.addLog({ minute: g.s.minute, text: word });
+    if (!to || typeof to === 'string') return false;
+    if (to.there) { if (then) then('there'); else this.openAt(to.kind, to.id); return true; }
+    this.goal = { kind: to.kind, id: to.id, path: to.path, at: to.mark, last: { x: g.s.x, y: g.s.y }, still: 0, near: 1e9, slow: 0, then };
+    this.mark.visible = true; this.mark.position.set(to.mark.x * S, this.floor(to.mark.x, to.mark.y) + 0.06, to.mark.y * S);
     return true;
   }
+  private openAt(kind: TapKind | 'spot', id: number) { if (kind !== 'spot') this.ui.openFor({ kind, id }); }
   /** `how`: for whoever asked for the walk (goTo). You took the stick back, or the way was blocked. */
   cancelGoal(how: WalkEnd = 'dropped') {
     if (!this.goal) return;
@@ -598,27 +562,26 @@ export default class World3D implements World {
     then?.(how);
   }
   private followGoal(dt: number) {
-    const g = this.g, q = this.goal!;
+    const g = this.g, q = this.goal!, { kind, id, then } = q;
     // (The water you tapped is reached at the bank the walk ends on, not at the first water you pass.)
-    if (q.kind !== 'spot' && q.kind !== 'water' && inReach(g, q.kind, q.id)) {
-      const { kind, id, then } = q;
+    if (kind !== 'spot' && kind !== 'water' && inReach(g, kind, id)) {
       q.then = undefined; this.cancelGoal();
-      if (then) then('there'); else this.ui.openFor({ kind, id });
+      if (then) then('there'); else this.openAt(kind, id);
       return;
     }
-    if (!q.path.length) {
-      const asked = !!q.then, water = q.kind === 'water' && inReach(g, 'water', 0);
-      this.cancelGoal('blocked');
-      if (q.kind !== 'spot' && !asked) this.ui.openFor(water ? { kind: 'water', id: 0 } : null);
-      return;
+    const over = !q.path.length, held = this.medicHold();
+    if (!over) {
+      const moved = Math.hypot(g.s.x - q.last.x, g.s.y - q.last.y);
+      q.last = { x: g.s.x, y: g.s.y };
+      q.still = moved < 0.002 && !held ? q.still + dt : 0;
+      // Going round and round without getting nearer the next step: it's blocked.
+      const d = Math.hypot(q.path[0].x - g.s.x, q.path[0].y - g.s.y) + q.path.length * 2;
+      if (d < q.near - 0.05) { q.near = d; q.slow = 0; } else if (!held) q.slow += dt;
+      if (q.still <= 0.8 && q.slow <= 3.5) return;
     }
-    const moved = Math.hypot(g.s.x - q.last.x, g.s.y - q.last.y);
-    q.last = { x: g.s.x, y: g.s.y };
-    q.still = moved < 0.002 && !this.medicHold() ? q.still + dt : 0;
-    // Going round and round without getting nearer the next step: it's blocked.
-    const d = Math.hypot(q.path[0].x - g.s.x, q.path[0].y - g.s.y) + q.path.length * 2;
-    if (d < q.near - 0.05) { q.near = d; q.slow = 0; } else if (!this.medicHold()) q.slow += dt;
-    if (q.still > 0.8 || q.slow > 3.5) this.cancelGoal('blocked');
+    this.cancelGoal('blocked');
+    if (kind === 'water' && inReach(g, 'water', 0)) this.openAt('water', 0); // up against a trunk on the bank, say, with the water in reach all the same
+    else if (over && kind !== 'spot' && !then) this.ui.openFor(null);
   }
 
   // ---------- Shelters ----------
