@@ -5,6 +5,7 @@ import { isWater } from '../src/sim/world';
 import { verifySave } from '../src/sim/replay';
 import * as B from '../src/sim/balance';
 import { STRATEGY_KITS, walker } from './bot';
+import { menuRows, suggest } from '../src/ui/menu';
 
 /**
  * Owner, Dec 16: "Is there a way to destroy a campfire you no longer want? Is there a way to move the
@@ -123,7 +124,18 @@ describe('moving the gill net', () => {
   });
 
   it('the E hint never suggests pulling the net or scattering the fire', () => {
-    const ui = Object.values(import.meta.glob('../src/ui/ui.ts', { query: '?raw', import: 'default', eager: true }))[0] as string;
-    expect(ui).toMatch(/!a\.disabled && a\.id !== 'netup' && a\.id !== 'snareup' && a\.id !== 'putout'/); // #125: nor pulling a snare
+    // Standing over your net by your fire, both could be packed up; the hint names some other job. (#125: nor pulling a snare.)
+    const g = fresh('packup-hint');
+    toShore(g);
+    g.s.inv.stick = 10; g.s.inv.bark = 2;
+    g.buildOptions().find((o) => o.id === 'build-campfire')!.run();
+    setNet(g);
+    const rows = menuRows(g, g.actionsHere());
+    const packing = rows.filter((r) => r.group === 'packup' && !r.disabled).map((r) => r.action!.id);
+    expect(packing).toEqual(expect.arrayContaining(['putout', 'netup']));
+    expect(packing).not.toContain(suggest(rows)?.action?.id);
+    expect(suggest(rows)).not.toBeNull();
+    // And when packing up is all there is to do, it names nothing.
+    expect(suggest(rows.filter((r) => r.group === 'packup'))).toBeNull();
   });
 });

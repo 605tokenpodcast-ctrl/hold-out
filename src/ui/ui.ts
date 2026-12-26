@@ -17,7 +17,8 @@ import { albumHtml, paintAlbum } from './photos';
 import { sound } from './sound';
 import { drawEndCard, shareCard, type CardExtras } from './endcard';
 import { ChallengeSession, VERIFIED_EVENT, boardHtml, fmtLeft, fmtWhen, shareLink } from './online';
-import { roughDuration, seasonLine, fireWords, nightWords, hungerWords, vitalsFlag } from './words';
+import { roughDuration, seasonLine, fireWords, fireSays, nightWords, hungerWords, vitalsFlag } from './words';
+import { menuRows, suggest, holdKeys, digitOf, layout, feedNext, feedStops, eatJob, drinkJob, roundStops, roundJob, roundHalts, asksFirst, isTrap, type Row, type MenuOptions, type Layout } from './menu';
 import { flavourStart, flavourStep, type FlavourMemo } from '../game/flavour';
 import { CueOverlay } from './cues';
 import { STYLE_KITS } from './kits';
@@ -88,6 +89,8 @@ const WEATHER_ICON: Record<string, string> = { clear: '☀', overcast: '☁', ra
 export interface Tour { name: string; line: string; code: string }
 
 type Panel = null | 'actions' | 'build' | 'pack' | 'journal' | 'help' | 'board' | 'sleep' | 'more' | 'intro';
+/** A row of a menu (by its key) and how far down the menu it sat (px), with the menu's scroll as a fallback. */
+interface Place { key: string; top: number; scroll: number }
 
 /** True on phones and tablets (or once the player touches the screen). */
 export function isTouch(): boolean { return document.body.classList.contains('touch'); }
@@ -116,6 +119,20 @@ export class Ui {
   panel: Panel = null;
   private hudTimer = 0;
   private menuActions: Action[] = [];
+  /** The Act and Build lists as they are on screen (owner, Dec 25): rows top to bottom, the fold last. */
+  private menuRows: Row[] = [];
+  /** The numbers the rows of the menu that's up hold, and which menu that is: kept over the jobs done from it. */
+  private held = new Map<string, number>();
+  private heldFor = '';
+  /** The next menu to open is the one that was up, coming back after a job or a question. */
+  private again = false;
+  /** The row (by key) whose question is showing: "Put this fire out?" */
+  private asking: string | null = null;
+  private cantOpen = false;
+  /** Where the row you tapped sat, so the menu comes back with it under your finger. */
+  private place: Place | null = null;
+  /** The round of your traps, while you walk it: the stops still to come, and what was said on the way. */
+  private round: { left: number[]; said: LogEntry[] } | null = null;
   /** Tap to act: the thing the actions menu is about (null = everything here). */
   private focus: { kind: TapKind; id: number } | null = null;
   /** The shelter you were in when the panel was opened (none: you were outside). A menu's jobs are for there. */
@@ -762,7 +779,7 @@ export class Ui {
     if (!s.exit && !this.touring) {
       const fl = this.flavour ??= flavourStart(g);
       const line = flavourStep(g, fl);
-      if (line) this.addLog({ minute: s.minute, text: line, tone: 'warn' });
+      if (line) { const e: LogEntry = { minute: s.minute, text: line, tone: 'warn' }; this.feelings.add(e); this.addLog(e); }
     }
     if (SHOW_VITALS) this.drawVitals(g);
     this.cues?.update(g, !!s.exit || !!this.touring);
@@ -772,15 +789,19 @@ export class Ui {
     if (!this.scene?.isBusy() && !s.exit) {
       const tour = !!this.touring; // #124: a visitor only looks round
       const acts = tour ? [] : this.indoorOnly(g.actionsHere()).filter((a) => a.id !== 'sleep');
-      // The E hint never suggests packing up: pulling the net or scattering the fire is in the menu, not the nudge. Nor the cabin door (#245).
-      const first = acts.find((a) => !a.disabled && a.id !== 'netup' && a.id !== 'snareup' && a.id !== 'putout' && a.id !== 'door');
+      // The E hint names the pressing job when there is one (a flag up, a fire about to die), else the first you
+      // could do. Never packing up, never a drink of unboiled water (owner, Dec 25), nor the cabin's door (#245): those are in the menu.
+      const rows = menuRows(g, acts, tour ? {} : { food: 'all', round: !this.scene?.inside });
+      const first = suggest(rows);
+      const others = rows.filter((r) => !r.disabled).length - (first ? 1 : 0);
       const rep = tour ? null : this.repeatable();
       const night = !tour && (g.hour >= 20 || g.hour < 5);
       const parts: string[] = [];
       const sc = this.scene;
       if (sc?.inside) parts.push(`<span data-k="g"><b>G</b> go outside</span>`);
       else if (sc?.enterable()) parts.push(`<span data-k="g"><b>G</b> go inside</span>`);
-      if (first) parts.push(`<span data-k="e"><b>E</b> ${esc(first.label)}${acts.length > 1 ? ` <span class="more">+${acts.length - 1} more</span>` : ''}</span>`);
+      if (first) parts.push(`<span data-k="e"><b>E</b> ${esc(first.label)}${others > 0 ? ` <span class="more">+${others} more</span>` : ''}</span>`);
+      else if (others > 0) parts.push(`<span data-k="e"><b>E</b> What you can do here <span class="more">(${others})</span></span>`);
       if (rep) parts.push(`<span data-k="q"><b>Q</b> again: ${esc(rep.label)}</span>`);
       if (night) parts.push(`<span data-k="z"><b>Z</b> sleep</span>`);
       const q = document.getElementById('ab-q') as HTMLButtonElement | null;
@@ -891,15 +912,22 @@ export class Ui {
    * A menu row counts only when the press began on the menu, a moment after it came up. On a phone the tap that
    * opens a menu also sends a click to whatever is under the finger once it's there, so one tap on a tree both
    * opened its menu and felled it; and a menu that opens as you arrive could catch a tap meant for the forest.
+   * And it counts only for the button the press began on (owner, Dec 25): a finger's click is aimed afresh when
+   * the finger lifts, so when the rows move under it in between (a touchscreen laptop's first touch after the
+   * mouse makes them all taller) the click fell on a neighbour and did its job. Now that tap does nothing.
    * Keyboard and scripted clicks (detail 0) have no press and always count.
    */
   private shownAt = -1e9;
   private pressAt = -1e9;
+  private pressOn: HTMLElement | null = null;
   private guardMenus() {
     const inMenu = (e: Event) => !!(e.target as Element | null)?.closest?.('#panel');
-    window.addEventListener('pointerdown', (e) => { this.pressAt = inMenu(e) ? e.timeStamp : -1e9; }, { capture: true, passive: true });
+    const button = (e: Event) => (e.target as Element | null)?.closest?.<HTMLElement>('button, summary') ?? null;
+    // (A menu drawn again between the press and the click has new buttons: a row is the same row by its key.)
+    const same = (a: HTMLElement | null, b: HTMLElement | null) => a === b || (!!a?.dataset.key && a.dataset.key === b?.dataset.key);
+    window.addEventListener('pointerdown', (e) => { this.pressAt = inMenu(e) ? e.timeStamp : -1e9; this.pressOn = button(e); }, { capture: true, passive: true });
     window.addEventListener('click', (e) => {
-      if (e.detail === 0 || !inMenu(e) || this.pressAt >= this.shownAt + MENU_SETTLE) return;
+      if (e.detail === 0 || !inMenu(e) || (this.pressAt >= this.shownAt + MENU_SETTLE && same(this.pressOn, button(e)))) return;
       e.stopPropagation(); e.preventDefault();
     }, { capture: true });
   }
@@ -932,8 +960,12 @@ export class Ui {
       if (n >= 1 && n <= 9) { const a = this.menuActions[n - 1]; if (a && !a.disabled) this.run(a); return; }
     }
     if (this.panel === 'actions' || this.panel === 'build') {
+      // A question under a row ("Put this fire out?"): Y answers yes, N leaves it.
+      const asked = this.asking === null ? undefined : this.menuRows.find((r) => r.key === this.asking);
+      if (asked && k === 'y') { this.pick(asked, this.panel, true); return; }
+      if (asked && k === 'n') { this.pick(asked, this.panel); return; }
       const n = Number(k);
-      if (n >= 1 && n <= 9) { const a = this.menuActions[n - 1]; if (a && !a.disabled) this.run(a, this.panel); return; }
+      if (n >= 1 && n <= 9) { const r = this.menuRows.find((x) => digitOf(this.held, x) === n); if (r) this.pick(r, this.panel); return; }
     }
     if (k === 'n') { const on = sound.toggle(); this.addLog({ minute: this.game.s.minute, text: `Sound ${on ? 'on' : 'off'}.` }); if (this.panel === 'more') this.openPanel('more'); return; }
     if (k === 'c') { this.toggleCompass(); if (this.panel === 'more') this.closePanel(); return; }
@@ -947,16 +979,17 @@ export class Ui {
     }
   }
 
-  private run(a: Action, reopen: Panel = null) {
+  /** `place`: where the row sat, to bring the menu back with it there. `repeat` off: not a job Again (Q) can do. */
+  private run(a: Action, reopen: Panel = null, place: Place | null = null, repeat = true) {
     const focus = this.focus; // the menu comes back on the same thing after the job
     const door = a.id === 'door'; // #245: you watch it swing, with no menu over it; and Again is still for the last chore
     this.closePanel();
-    if (a.id !== 'sleep' && !door) this.lastAction = { id: a.id, label: a.label };
+    if (a.id !== 'sleep' && repeat && !door) this.lastAction = { id: a.id, label: a.label };
     this.resultBuf = [];
     this.scene?.runAction(a, () => {
       const said = this.resultBuf ?? [];
       this.resultBuf = null;
-      if (reopen && !door && this.game && !this.game.s.exit && this.panel === null) { this.focus = focus; this.carry = said.slice(-3); this.openPanel(reopen); }
+      if (reopen && !door && this.game && !this.game.s.exit && this.panel === null) this.comeBack(reopen, focus, said.slice(-3), place);
     });
   }
 
@@ -966,6 +999,123 @@ export class Ui {
     if (!g || g.s.exit || this.touring || this.panel || this.scene?.isBusy()) return;
     const a = this.indoorOnly(g.actionsHere()).find((x) => x.id === id && !x.disabled);
     if (a) this.run(a);
+  }
+
+  /** The menu a job was picked from, back up with what the job said, your place in it and its numbers as they were. */
+  private comeBack(p: Panel, focus: { kind: TapKind; id: number } | null, said: LogEntry[], place: Place | null) {
+    this.focus = focus; this.carry = said; this.place = place; this.again = true;
+    this.openPanel(p);
+  }
+
+  /** Where a row sits in the open menu, measured from the menu's top edge. */
+  private placeOf(key: string): Place | null {
+    const panel = $('#panel');
+    const row = [...panel.querySelectorAll<HTMLElement>('.mi[data-key]')].find((b) => b.dataset.key === key);
+    return row ? { key, top: row.getBoundingClientRect().top - panel.getBoundingClientRect().top, scroll: panel.scrollTop } : null;
+  }
+
+  /**
+   * A tap (or a number key) on a row of the Act or Build list. A row that undoes work asks first, under the
+   * row, and only its "Yes" goes on (`yes`); a second tap on the row itself takes the question away again.
+   */
+  private pick(r: Row, p: Panel, yes = false) {
+    const g = this.game;
+    if (!g || r.disabled || g.s.exit || this.scene?.isBusy()) return;
+    if (r.ask && !yes) { this.asking = this.asking === r.key ? null : r.key; this.again = true; this.openPanel(p); return; }
+    this.asking = null;
+    const place = this.placeOf(r.key);
+    if (r.action) { this.run(r.action, p, place); return; }
+    if (r.ui?.kind === 'eat') this.run(eatJob(g, r.ui.res), p, place, false);
+    else if (r.ui?.kind === 'drink') this.run(drinkJob(g), p, place, false);
+    else if (r.ui?.kind === 'feed') this.feed(r.ui.st, p, place);
+    else if (r.ui?.kind === 'round') this.startRound();
+  }
+
+  /**
+   * "Build the fire up": the game's own "Add a log", one after another, until the fire will take no more or
+   * the logs are gone. Every log costs what a tap on "Add a log" costs. It stops at once if a log burns you.
+   */
+  private feed(st: number, p: Panel, place: Place | null) {
+    const g = this.game!, focus = this.focus;
+    const said: LogEntry[] = [];
+    let n = 0;
+    this.closePanel();
+    const done = () => {
+      if (g.s.exit || this.panel !== null) return;
+      const fire = g.s.structures.find((x) => x.id === st);
+      const how = fire ? fireSays(fire, this.indoorOnly(g.actionsHere())) : null;
+      const line: LogEntry = { minute: g.s.minute, text: `You put ${n === 1 ? 'a log' : `${n} logs`} on.${how ? ' ' + how.text : ''}` };
+      if (n > 0) this.addLog(line);
+      this.comeBack(p, focus, n > 0 ? [...said.slice(-2), line] : said.slice(-3), place);
+    };
+    const next = () => {
+      const a = g.s.exit ? null : feedNext(this.indoorOnly(g.actionsHere()), st);
+      if (!a || !this.scene) { done(); return; }
+      this.lastAction = { id: a.id, label: a.label };
+      this.resultBuf = [];
+      this.scene.runAction(a, () => {
+        const lines = this.resultBuf ?? [];
+        this.resultBuf = null;
+        said.push(...lines); n++;
+        if (feedStops(lines)) done(); else next();
+      });
+    };
+    next();
+  }
+
+  /** Lines about how you feel (#84), which the screen writes of its own: they are no news from a trap. */
+  private feelings = new WeakSet<LogEntry>();
+
+  /**
+   * The round (owner, Dec 25): walk to each snare, net and tip-up that is due a look, nearest first, and do
+   * its own check there. It stops the moment a check has news (a catch, a loss, a warning), at a trap with
+   * nothing to check, and whenever you take the walk back into your own hands.
+   */
+  private startRound() {
+    const g = this.game!;
+    this.closePanel();
+    this.round = { left: roundStops(g).map((st) => st.id), said: [] };
+    this.roundOn();
+  }
+  private roundOn() {
+    const g = this.game, r = this.round;
+    if (!g || !r || !this.scene) { this.round = null; return; }
+    while (r.left.length) {
+      const id = r.left[0], st = g.s.structures.find((x) => x.id === id);
+      const noWay = () => { r.left.shift(); if (st) { const line: LogEntry = { minute: g.s.minute, text: `You can't get to the ${recipeName(st.type)} from here.` }; this.addLog(line); r.said.push(line); } };
+      if (st && this.scene.goTo('st', id, { x: st.x + 0.5, y: st.y + 0.5 }, (how) => {
+        if (this.round !== r) return;
+        if (how === 'there') this.roundAt(id);
+        else if (how === 'blocked') { noWay(); this.roundOn(); }
+        else this.round = null; // you took the walk back into your own hands
+      })) return;
+      noWay();
+    }
+    this.roundEnd(null);
+  }
+  private roundAt(id: number) {
+    const g = this.game!, r = this.round!;
+    r.left.shift();
+    const job = roundJob(this.indoorOnly(g.actionsHere()), id);
+    if (!job || !this.scene) { this.roundEnd(id); return; }
+    this.resultBuf = [];
+    this.scene.runAction(job, () => {
+      const lines = this.resultBuf ?? [];
+      this.resultBuf = null;
+      r.said.push(...lines);
+      if (this.round !== r) return;
+      if (roundHalts(lines.filter((e) => !this.feelings.has(e))) || g.s.exit || !r.left.length) this.roundEnd(id); else this.roundOn();
+    });
+  }
+  /** The round is over, or has stopped: the menu of the trap you're at (or of where you stand), with what was found. */
+  private roundEnd(at: number | null) {
+    const g = this.game, r = this.round;
+    this.round = null;
+    if (!g || !r || g.s.exit || this.panel !== null) return;
+    const all = !r.left.length && !roundStops(g).length;
+    this.carry = [...r.said.slice(-3), ...(all ? [{ minute: g.s.minute, text: 'That\'s your round done.' }] : [])];
+    this.focus = at !== null && inReach(g, 'st', at) ? { kind: 'st', id: at } : null;
+    this.openPanel('actions');
   }
 
   /** The Again button sits by the walking thumb, so for a tree it opens that tree's menu instead of felling it. True if it did. */
@@ -984,6 +1134,8 @@ export class Ui {
     if (!g || !this.lastAction) return null;
     // Never repeat building: Q shouldn't drop a new snare or shelter on whatever tile you're standing on.
     if (this.lastAction.id.startsWith('build-')) return null;
+    // Nor a job that undoes work: those ask first, and the question is in the menu.
+    if (asksFirst(this.lastAction)) return null;
     const acts = this.indoorOnly([...g.actionsHere(), ...g.craftOptions()]);
     return acts.find((a) => a.label === this.lastAction!.label && !a.disabled)
       ?? acts.find((a) => a.id === this.lastAction!.id && !a.disabled) ?? null;
@@ -1007,6 +1159,7 @@ export class Ui {
     const g = this.game!, f = this.focus!;
     if (f.kind === 'moss') return 'Moss';
     if (f.kind === 'place') return f.id === PLACE_LODGE ? 'Beaver lodge' : 'Wolf kill';
+    if (f.kind === 'water') return g.iceHoleNear() || g.skinnedHoleNear() !== null ? 'Ice hole' : g.lakeNear() ? 'Lake' : 'Creek';
     if (f.kind === 'obj') { const o = g.world.objects.find((x) => x.id === f.id); return o ? objectName(o.type) : 'What do you do?'; }
     const st = g.s.structures.find((x) => x.id === f.id);
     return st ? recipe(st.type).name : 'What do you do?';
@@ -1042,18 +1195,57 @@ export class Ui {
       if (f && (mine.length || homeHere || idle)) list = mine; else this.focus = null;
       const homeHtml = homeHere && this.focus ? `${this.scene?.canEnter(home!.id) ? '<button class="mi" data-ui="in"><span class="k"></span><span class="l">Go inside</span><span class="m"></span></button>' : ''}<button class="mi" data-ui="sleep"><span class="k"></span><span class="l">Sleep or nap here</span><span class="m"></span></button>` : '';
       this.menuActions = list;
+      // Owner, Dec 25: the Act list in groups by what you're standing at, the pressing job first, what can't be
+      // done folded away at the bottom, and a few rows of the menu's own that save taps (menu.ts). A tapped
+      // thing's own short menu folds nothing: its greyed rows stay in sight, with why. Build is one plain list.
+      const at = this.focus?.kind === 'st' ? g.s.structures.find((x) => x.id === this.focus!.id) : undefined;
+      const fire = list.map((a) => g.s.structures.find((x) => x.id === a.st && x.type === 'campfire')).find((x) => x);
+      const out = !this.scene?.inside;
+      const opts: MenuOptions = p !== 'actions' ? {}
+        : !this.focus ? { food: 'all', round: out }
+          : this.focus.kind === 'water' ? { food: 'drink' }
+            : at && isTrap(at.type) ? { round: out }
+              : fire ? { food: 'all', round: out && 'due' } : {}; // (the day starts at the fire: once a trap is due, the round is offered there too, below the meal)
+      // The same menu coming back after a job or a question keeps its numbers, its open fold and its rows' places.
+      const scope = `${p}|${this.focus ? this.focus.kind + this.focus.id : ''}`;
+      if (!this.again || scope !== this.heldFor) { this.held.clear(); this.heldFor = scope; this.asking = null; this.cantOpen = false; }
+      this.again = false;
+      let shown: Layout;
+      if (p === 'actions') {
+        const rows = menuRows(g, list, opts);
+        holdKeys(rows, this.held);
+        shown = layout(rows, this.held, !this.focus);
+      } else {
+        const n = new Map<string, number>();
+        const rows = list.map((a): Row => { const k = (n.get(a.id) ?? 0) + 1; n.set(a.id, k); return { key: k > 1 ? `${a.id}#${k}` : a.id, group: 'camp', label: a.label, minutes: a.minutes, disabled: a.disabled, action: a }; });
+        this.held.clear();
+        rows.forEach((r, i) => this.held.set(r.key, i + 1)); // Build's numbers go by the row, as they always have
+        shown = { groups: [{ id: 'camp', title: '', rows }], cant: [] };
+      }
+      const all = this.menuRows = [...shown.groups.flatMap((gr) => gr.rows), ...shown.cant];
+      const nth = new Map(all.map((r, i) => [r, i]));
+      const rowHtml = (r: Row) => `
+        <button class="mi${r.ui ? ' own' : ''}" data-i="${nth.get(r)}" data-key="${esc(r.key)}" ${r.disabled ? 'disabled' : ''}>
+          <span class="k">${digitOf(this.held, r) ?? ''}</span><span class="l">${esc(r.label)}</span>
+          <span class="m">${r.disabled ? esc(r.disabled) : r.note ? esc(r.note) : howLong(r.minutes)}</span>
+        </button>${r.ask && this.asking === r.key ? `<div class="confirm ask" role="group" aria-label="${esc(r.label)}"><p class="warnc">${esc(r.ask.text)}</p><button data-yes="${nth.get(r)}">${esc(r.ask.yes)}</button> <button data-no="${nth.get(r)}">${esc(r.ask.no)}</button></div>` : ''}`;
+      // The fire's own menu says how the fire is doing, in the Sleep card's words.
+      const says = p === 'actions' && fire ? fireSays(fire, list) : null;
+      const saysHtml = says ? `<p class="says${says.warn ? ' warnc' : ''}">${esc(says.text)}</p>` : '';
+      const heads = p === 'actions' && (shown.groups.length > 1 || shown.cant.length > 0);
+      const groupsHtml = shown.groups.map((gr) => `${heads || (p === 'actions' && (gr.id === 'now' || gr.id === 'packup')) ? `<h4 class="gh gh-${gr.id}">${gr.title}</h4>` : ''}${gr.id === 'fire' ? saysHtml : ''}${gr.rows.map(rowHtml).join('')}`).join('');
+      const cantHtml = shown.cant.length ? `<details class="cant"${this.cantOpen ? ' open' : ''}><summary>Can't be done now (${shown.cant.length})</summary><div class="menu">${shown.cant.map(rowHtml).join('')}</div></details>` : '';
       const title = p === 'actions' ? (this.focus ? esc(this.focusName()) : 'What do you do?') : 'Build and craft here';
       const pace = g.craftPace();
       const where = pace < 1 ? '<p class="small good">In your shelter: crafting goes 20% quicker.</p>' : pace > 1 ? '<p class="small warnc">Wet, cold hands: crafting is slower out here. It\'s quicker in your shelter.</p>' : '';
       const indoors = this.scene?.inside ? '<p class="small">You\'re inside: outdoor jobs wait until you go out (G).</p>' : '';
       const extra = (p === 'build' ? `<p class="small">You have: ${this.materials()}</p>${where}` : '') + indoors + (idle ? `<p class="small">${esc(idleNote(g, f!.kind, f!.id))}</p>` : '');
       const said = this.result.length ? `<div class="result" aria-live="polite">${this.result.map((e) => `<div class="entry ${e.tone ?? ''}">${esc(e.text)}</div>`).join('')}</div>` : '';
-      panel.innerHTML = `<h3>${title}</h3>${said}${extra}<div class="menu">${homeHtml}${list.map((a, i) => `
-        <button class="mi" data-i="${i}" ${a.disabled ? 'disabled' : ''}>
-          <span class="k">${i < 9 ? i + 1 : ''}</span><span class="l">${esc(a.label)}</span>
-          <span class="m">${a.disabled ? esc(a.disabled) : howLong(a.minutes)}</span>
-        </button>`).join('')}${this.focus ? '<button class="mi all-here" data-all="1"><span class="k"></span><span class="l">Everything you can do here</span><span class="m"></span></button>' : ''}</div>${p === 'build' ? this.recipeHelp() : ''}<p class="small">The menu stays open after each job. Use Again${kbd(' (Q)')} later to repeat the last one.</p>`;
-      panel.querySelectorAll<HTMLButtonElement>('.mi[data-i]').forEach((b) => b.addEventListener('click', () => this.run(list[Number(b.dataset.i)], p)));
+      panel.innerHTML = `<h3>${title}</h3>${said}${extra}${shown.groups.some((gr) => gr.id === 'fire') ? '' : saysHtml}<div class="menu">${homeHtml}${groupsHtml}${this.focus ? '<button class="mi all-here" data-all="1"><span class="k"></span><span class="l">Everything you can do here</span><span class="m"></span></button>' : ''}</div>${cantHtml}${p === 'build' ? this.recipeHelp() : ''}<p class="small">The menu stays open after each job. Use Again${kbd(' (Q)')} later to repeat the last one.</p>`;
+      panel.querySelectorAll<HTMLButtonElement>('.mi[data-i]').forEach((b) => b.addEventListener('click', () => this.pick(all[Number(b.dataset.i)], p)));
+      panel.querySelector<HTMLButtonElement>('[data-yes]')?.addEventListener('click', (e) => this.pick(all[Number((e.currentTarget as HTMLElement).dataset.yes)], p, true));
+      panel.querySelector<HTMLButtonElement>('[data-no]')?.addEventListener('click', (e) => this.pick(all[Number((e.currentTarget as HTMLElement).dataset.no)], p));
+      panel.querySelector<HTMLDetailsElement>('details.cant')?.addEventListener('toggle', (e) => { this.cantOpen = (e.currentTarget as HTMLDetailsElement).open; });
       panel.querySelector<HTMLButtonElement>('[data-all]')?.addEventListener('click', () => this.openFor(null));
       panel.querySelector<HTMLButtonElement>('[data-ui="in"]')?.addEventListener('click', () => { this.closePanel(); this.scene?.enterShelter(); });
       panel.querySelector<HTMLButtonElement>('[data-ui="sleep"]')?.addEventListener('click', () => this.openPanel('sleep'));
@@ -1157,7 +1349,13 @@ export class Ui {
       $('#ok', panel).addEventListener('click', () => this.closePanel());
     }
     this.addCloser(panel);
-    if (fresh) panel.scrollTop = 0;
+    // A menu that comes back after a job puts the row you tapped back where it was (it used to jump to the top).
+    const place = p === 'actions' || p === 'build' ? this.place : null;
+    this.place = null;
+    const row = place ? [...panel.querySelectorAll<HTMLElement>('.mi[data-key]')].find((b) => b.dataset.key === place.key && b.offsetParent !== null) : undefined;
+    if (place && row) panel.scrollTop += row.getBoundingClientRect().top - panel.getBoundingClientRect().top - place.top;
+    else if (place) panel.scrollTop = place.scroll;
+    else if (fresh) panel.scrollTop = 0;
   }
 
   /** Next or previous intro card; past the last one, into the game. */

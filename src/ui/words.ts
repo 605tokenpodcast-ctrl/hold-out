@@ -35,6 +35,17 @@ export function fireWords(fuel: number | null): { text: string; warn: boolean } 
   return { text: 'The fire is nearly out.', warn: true };
 }
 
+/**
+ * A fire's own menu: how it is doing, in the Sleep card's words. `jobs` are the jobs on offer just now:
+ * a fire that will take no more wood says so in the words its greyed-out rows give as their reason.
+ */
+export function fireSays(st: { id?: number; fuel: number; coals?: number; built: boolean }, jobs: { st?: number; disabled?: string }[]): { text: string; warn: boolean } | null {
+  if (!st.built) return null;
+  if (st.fuel <= 0) return { text: (st.coals ?? 0) > 0 ? 'The fire has burned down to coals.' : 'The fire is out.', warn: true };
+  const full = jobs.find((a) => a.st === st.id && a.disabled?.startsWith('The fire is heaped'));
+  return full ? { text: full.disabled + '.', warn: false } : fireWords(st.fuel);
+}
+
 /** Sleep panel: how the night (or a nap) will feel, from the felt temperature asleep (°F, never shown). */
 export function nightWords(feels: number, shelter: boolean, night = true): { text: string; warn: boolean } {
   const there = shelter ? 'in there' : 'out here';

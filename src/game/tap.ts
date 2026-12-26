@@ -211,17 +211,83 @@ export function tapWalk(g: Game, wade = false, see?: (x: number, y: number) => b
   };
 }
 
+/** How far from the tapped water a bank may lie (tiles), and how many banks are tried for a way there. */
+const SHORE_REACH = 14, SHORE_TRIES = 6;
+/** Standing at the water, a tap on it this close (tiles) opens its menu where you stand: no shuffle along the bank. */
+export const WATER_CLOSE = 4;
+/** How a walk that was asked for (the round of your traps) ended: there, the way was blocked, or you took the walk back. */
+export type WalkEnd = 'there' | 'blocked' | 'dropped';
+
+/**
+ * Owner, Dec 25: a tap on open water means the water, so it leads to the bank. The ground nearest the
+ * tapped spot that you can stand on with water beside it, leaning toward your own side of the lake, and
+ * the way there; null when no bank near the tap can be reached. `walk` is where a tap may lead you
+ * (tapWalk), `wet` is lake or creek. Where you end up, the game's own waterNear() holds.
+ */
+export function shoreFor(walk: (x: number, y: number) => boolean, wet: (x: number, y: number) => boolean, w: number, h: number,
+  from: Pt, at: Pt, extra: (x: number, y: number) => number = () => 0): { to: Pt; path: Pt[] } | null {
+  const ax = Math.floor(at.x), ay = Math.floor(at.y);
+  const banks: { x: number; y: number; score: number }[] = [];
+  for (let y = Math.max(0, ay - SHORE_REACH); y <= Math.min(h - 1, ay + SHORE_REACH); y++)
+    for (let x = Math.max(0, ax - SHORE_REACH); x <= Math.min(w - 1, ax + SHORE_REACH); x++) {
+      if (wet(x, y) || !walk(x, y)) continue;
+      const d = Math.hypot(x + 0.5 - at.x, y + 0.5 - at.y);
+      if (d > SHORE_REACH) continue;
+      let beside = false;
+      for (let dy = -1; dy <= 1 && !beside; dy++) for (let dx = -1; dx <= 1 && !beside; dx++) beside = wet(x + dx, y + dy);
+      if (beside) banks.push({ x, y, score: d + 0.35 * Math.hypot(x + 0.5 - from.x, y + 0.5 - from.y) });
+    }
+  banks.sort((a, b) => a.score - b.score);
+  for (const b of banks.slice(0, SHORE_TRIES)) {
+    const to = { x: b.x + 0.5, y: b.y + 0.5 };
+    const path = findPath(walk, w, h, from, to, TAP_PATH_MAX, extra);
+    if (path) return { to, path };
+  }
+  return null;
+}
+
+/** How near its middle a tap must fall to mean an ice hole (tiles): the hole, and a fingertip's grace round it. */
+const HOLE_TAP = 0.9;
+/** How far short of a hole's middle you stop (tiles): at its edge, on the side you came from. */
+const HOLE_EDGE = 0.7;
+/** The game's own reach for the jobs at an ice hole (tiles from its middle; holesInReach in game.ts). */
+export const HOLE_REACH = 1.6;
+
+/**
+ * Owner, Dec 25: once the lake is solid, the water is at the holes you chopped, so a tap on one means the
+ * water too. The middle of the ice hole under (or a fingertip beside) a tapped spot, the nearer of two; or null.
+ */
+export function holeAt(g: Game, at: Pt): Pt | null {
+  let best: Pt | null = null, near = HOLE_TAP;
+  for (const h of g.s.iceHoles) {
+    const t = g.tileXY(h), c = { x: t.x + 0.5, y: t.y + 0.5 }, d = Math.hypot(c.x - at.x, c.y - at.y);
+    if (d <= near) { best = c; near = d; }
+  }
+  return best;
+}
+
+/** Where a walk to a tapped ice hole ends: at its edge on your side, or at the hole where that is no place to stand. */
+export function holeStand(walk: (x: number, y: number) => boolean, from: Pt, hole: Pt): Pt {
+  const dx = from.x - hole.x, dy = from.y - hole.y, d = Math.hypot(dx, dy);
+  if (d < HOLE_EDGE) return hole;
+  const p = { x: hole.x + (dx / d) * HOLE_EDGE, y: hole.y + (dy / d) * HOLE_EDGE };
+  return walk(Math.floor(p.x), Math.floor(p.y)) ? p : hole;
+}
+
 /**
  * Close enough to work on it, so that what you pick is what a replay runs: an object or a structure
  * has to be the nearest of its kind in reach, because the game offers (and a replay finds) only the
  * nearest one's actions (#108).
  */
-export type TapKind = 'obj' | 'st' | 'moss' | 'place';
+export type TapKind = 'obj' | 'st' | 'moss' | 'place' | 'water';
 /** Ids for kind 'place': the beaver lodge (#24) and the wolf kill (#41). */
 export const PLACE_LODGE = 1, PLACE_KILL = 2;
+/** Kind 'water' (owner, Dec 25): the lake or the creek you tapped, once you stand at it. These are its jobs. */
+export const WATER_JOBS: ReadonlySet<string> = new Set(['drink-raw', 'fill', 'fish', 'icetest', 'shorehole', 'rechip', 'icehole']);
 
 export function inReach(g: Game, kind: TapKind | 'spot', id: number): boolean {
   if (kind === 'moss') return g.idx(g.tx, g.ty) === id; // standing on the clump's tile
+  if (kind === 'water') return g.waterNear() !== null || g.iceHoleNear() || g.skinnedHoleNear() !== null; // the game's own reach for water jobs
   if (kind === 'place') return id === PLACE_LODGE ? nearLodge(g) : id === PLACE_KILL && nearWolfKill(g); // there's only one of each
   if (kind === 'st') {
     const st = g.s.structures.find((x) => x.id === id);
@@ -253,6 +319,7 @@ export function idleNote(g: Game, kind: TapKind, id: number): string {
     if (!['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].some((k) => g.count(k) > 0)) return 'You have no fish or meat to smoke.';
     return 'Step up to the fire beside it to smoke a batch.';
   }
+  if (kind === 'water') return 'Nothing to do at the water just now.';
   if (st?.type === 'cache') return 'Your food is safe up here while you sleep near by.';
   if (st?.type === 'cairn') return 'Your mark, to find the way back by.';
   return 'Nothing to do with this right now.';
@@ -261,5 +328,6 @@ export function idleNote(g: Game, kind: TapKind, id: number): string {
 /** Is this action about the tapped thing? */
 export function mine(a: Action, kind: TapKind, id: number): boolean {
   if (kind === 'place') return a.place === (id === PLACE_LODGE ? 'lodge' : 'kill');
+  if (kind === 'water') return WATER_JOBS.has(a.id);
   return kind === 'moss' ? !!a.ground : (kind === 'obj' ? a.obj : a.st) === id;
 }

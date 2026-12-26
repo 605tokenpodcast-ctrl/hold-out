@@ -7,6 +7,7 @@ import { fingerprint, replay, setupOf, verifySave } from '../src/sim/replay';
 import * as B from '../src/sim/balance';
 import { STRATEGY_KITS, walker } from './bot';
 import { playExpert } from './expert';
+import { menuRows, suggest } from '../src/ui/menu';
 
 /**
  * #245: a cabin's door can be shut, for a little warmth when it blows, against the look of the country and the light.
@@ -70,7 +71,7 @@ describe('#245 the cabin door', () => {
   });
 
   it('nothing nudges you to it: the E hint never offers it', () => {
-    const ui = Object.values(import.meta.glob('../src/ui/ui.ts', { query: '?raw', import: 'default', eager: true }))[0] as string;
-    expect(ui.match(/const first = acts\.find\([^;]*;/)?.[0]).toContain("'door'");
+    const { g } = cabinIn('blizzard'), rows = menuRows(g, door(g));
+    expect(rows.map((r) => r.action!.id)).toEqual(['door']); expect(suggest(rows)).toBeNull();
   });
 });
