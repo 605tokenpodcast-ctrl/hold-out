@@ -1,0 +1,214 @@
+/**
+ * Keeping the eye out of what you've built. A shelter that came between the eye and you used to be worn away on screen like a tree
+ * (kit.ts, `cut`), and a cabin wall or a tarp makes a poor ghost. So near your own shelters the eye moves instead: it lifts till it
+ * sees you over the roof, or comes in close behind you, and left alone it swings round to a side where the view is open. The
+ * shelters themselves are drawn whole (`Build.home`). Trees, and the small things about camp, still give way as before.
+ *
+ * Nothing here draws anything: it's sums on shapes, so it can be tried without a screen (../tests/eye.check.ts).
+ */
+
+/** Each shelter's body behind its doorstep: half its width, how far back it starts and ends (metres). */
+export const BODY: Record<string, { half: number; near: number; far: number }> = {
+  leanto: { half: 1.4, near: 0.2, far: 2.3 }, debris: { half: 1.15, near: 0.5, far: 3.3 }, aframe: { half: 1.6, near: 0.6, far: 4.1 },
+  quinzhee: { half: 1.9, near: 0.7, far: 4.3 }, cabin: { half: 2.3, near: 0.8, far: 5.0 },
+};
+
+/**
+ * Where there's no standing in each, now that its walls don't fade: half as wide as that is, from where to where back from the
+ * doorstep, and how round at its corners (metres). The doorstep itself is always free.
+ */
+type Foot = readonly [half: number, near: number, far: number, round: number];
+const FOOT: Record<string, Foot> = {
+  leanto: [1.5, 0.6, 2.3, 0.2], debris: [1.1, 0.45, 3.3, 0.5], aframe: [1.5, 0.45, 4.3, 0.3], quinzhee: [1.85, 0.5, 4.5, 1.8], cabin: [2.5, 0.6, 5.2, 0.12],
+};
+/**
+ * And under a cabin's eaves, for someone on ground higher than its floor (it's built level, into the hillside): up the hill from it the
+ * eaves are at their waist, so they keep a shoulder's width clear of the roof's edge. From `LOW` above its floor to `HIGH`, where the
+ * roof's edge is underfoot.
+ */
+const EAVES: Foot = [3.2, 0, 5.8, 0.12], LOW = 0.05, HIGH = 2.3;
+
+/** Whether a place is in a shelter, or within `e` metres of it: across it (`a`), back along it from its doorstep (`b`) and up from its ground (`h`). */
+type Shape = (a: number, b: number, h: number, e: number) => boolean;
+/**
+ * A shelter as the eye meets it. `x`, `z`: its doorstep, `y`: the ground it's built on, `dx`, `dz`: the way its body runs back.
+ * `reach`: none of it is further than this from its doorstep.
+ */
+export interface Hull { type: string; x: number; y: number; z: number; dx: number; dz: number; solid: Shape; reach: number; foot: Foot; eaves?: Foot }
+
+/** Room kept between the eye and a wall, so nothing of it is nearer than the nearest thing the eye can draw. */
+const PAD = 0.32;
+
+/**
+ * A shelter's shape, in its own metres (see `shelter` in camp.ts, which draws it). `stage` 3 is finished; before that it's as much as
+ * has been built: a cabin's walls so far, a snow heap part grown, boughs or a tarp part on. Bare poles are nothing to the eye.
+ * `shut`: a cabin's door is shut across its doorway, not standing ajar.
+ */
+function shape(type: string, stage: number, shut = false): Shape | null {
+  const B = BODY[type]; if (!B) return null;
+  const w = B.half, done = stage === 3, on = done ? 1 : stage * 0.4, long = B.far - B.near;
+  if (type === 'cabin') {
+    // Log walls; and over them a roof that overhangs all round, out to the tips of its boughs, with snow and a pole on its ridge; the
+    // chimney; and the door, where it stands ajar (shut, it lies against the wall). Under the eaves is open air.
+    const out = w + 0.7, wall = done ? 2.2 : [0.8, 1.3, 2.0][stage] ?? 0.8, END = 0.36, hinge = [-0.5, B.near - 0.19], swing = [-0.582, -0.813];
+    return (a, b, h, e) => {
+      const x = Math.abs(a);
+      if (h < wall + e) {
+        if (x < w + 0.14 + e && b > B.near - 0.14 - e && b < B.far + 0.14 + e) return true;
+        // The ends of its logs, standing out past each corner both ways.
+        if (Math.abs(x - w) < 0.14 + e && b > B.near - END - e && b < B.far + END + e) return true;
+        if (x < w + END + e && (Math.abs(b - B.near) < 0.14 + e || Math.abs(b - B.far) < 0.14 + e)) return true;
+      }
+      if (!done) return false;
+      if (Math.abs(a - w * 0.76) < 0.4 + e && Math.abs(b - (B.far - 1.35)) < 0.4 + e && h < 3.6 + e) return true;
+      if (!shut && h < 1.9 + e) { const pa = a - hinge[0], pb = b - hinge[1], along = pa * swing[0] + pb * swing[1]; if (along > -e && along < 0.98 + e && Math.abs(pa * swing[1] - pb * swing[0]) < 0.07 + e) return true; }
+      return x < out + e && b > B.near - 0.6 - e && b < B.far + 0.6 + e && h > 1.9 - e && h < 2.2 + 1.9 * Math.max(0, 1 - x / out) + e;
+    };
+  }
+  if (type === 'quinzhee') {
+    // A heap of snow from the first shovelful, with the way in dug out of its front once it's done.
+    const k = done ? 1 : 0.45 + stage * 0.22, mid = (B.near + B.far) / 2;
+    return (a, b, h, e) => { const u = a / (w * 1.16 * k + e), v = (b - mid) / (long * 0.58 * k + (done ? 0.3 : 0) + e), r = u * u + v * v; return r < 1 && h < 1.95 * k * Math.sqrt(1 - r) + e; };
+  }
+  if (!on) return null;
+  // Two slopes of boughs leant together, laid from the ground up.
+  if (type === 'aframe') return (a, b, h, e) => b > B.near - 0.45 - e && b < B.far + 0.3 + e && h < Math.min(3.0 * (1 - Math.abs(a) / (w + 0.3)), done ? 9 : 2.35 * on + 0.3) + e * 1.6;
+  // A long low heap over a ridge pole, lower and narrower toward its foot, covered from the door back.
+  if (type === 'debris') return (a, b, h, e) => { const t = (b - B.near) / long, half = w * (1.2 - 0.38 * t) + e; return b > B.near - 0.25 - e && t < Math.min(1, on + 0.12) + (0.2 + e) / long && Math.abs(a) < half && h < (1.6 - 0.83 * Math.min(1, Math.max(0, t))) * Math.sqrt(1 - (a / half) ** 2) + e; };
+  // The lean-to: a sheet from its ridge pole down to the ground behind, open in front and at the sides. Only the sheet is in the way.
+  if (type === 'leanto') return (a, b, h, e) => { const v = (b - B.near - 0.1) / (long - 0.25); return Math.abs(a) < w + 0.2 + e && b > B.near - 0.1 && v < on + e / (long - 0.25) && Math.abs(h - 1.84 * (1 - v)) < 0.05 + e; };
+  return null;
+}
+
+/**
+ * The hull of a shelter standing at (x, y, z) with its body running (dx, dz) from there, or null while there's nothing of it but poles.
+ * `shut`: its door is (a cabin's).
+ */
+export function hullOf(type: string, stage: number, x: number, y: number, z: number, dx: number, dz: number, shut = false): Hull | null {
+  const solid = shape(type, stage, shut), B = BODY[type];
+  return solid && { type, x, y, z, dx, dz, solid, reach: Math.hypot(B.half + 0.8, B.far + 0.9), foot: FOOT[type], eaves: type === 'cabin' && stage === 3 ? EAVES : undefined };
+}
+
+/**
+ * A shelter's wall as someone at (x, z) comes to it, standing `up` above its own ground: a ring with the curve of the wall where
+ * they're nearest it, since rings are what a walker's way bends round (World3D's `avoid`). In among its walls, it's a ring that puts
+ * them out by the nearest side.
+ */
+export function wallBy(c: Hull, x: number, z: number, up = 0): { x: number; z: number; r: number } {
+  let [half, near, far, round] = c.foot; const qx = x - c.x, qz = z - c.z, a = -qx * c.dz + qz * c.dx, b = qx * c.dx + qz * c.dz;
+  if (c.eaves) { const k = Math.max(0, Math.min(1, (up - LOW) / 0.15, (HIGH - up) / 0.3)); half += (c.eaves[0] - half) * k; near += (c.eaves[1] - near) * k; far += (c.eaves[2] - far) * k; round += (c.eaves[3] - round) * k; }
+  const w = half - round, b0 = near + round, b1 = far - round;
+  let na = Math.min(w, Math.max(-w, a)), nb = Math.min(b1, Math.max(b0, b)), r = round;
+  if (na === a && nb === b) {
+    const side = w - Math.abs(a), front = b - b0, back = b1 - b, m = Math.min(side, front, back);
+    if (m === side) na -= a < 0 ? -1 : 1; else nb += m === front ? 1 : -1; // a metre further in, straight across from the way out
+    r = 1 + m + round;
+  }
+  return { x: c.x + c.dx * nb - c.dz * na, z: c.z + c.dz * nb + c.dx * na, r };
+}
+
+type V = readonly [number, number, number];
+const STEP = 0.12;
+/** No shelters at all: the eye goes where it likes. */
+export const NONE: readonly Hull[] = [];
+const inside = (c: Hull, p: V, e: number) => { const qx = p[0] - c.x, qz = p[2] - c.z; return c.solid(-qx * c.dz + qz * c.dx, qx * c.dx + qz * c.dz, p[1] - c.y, e); };
+/** Those an eye within `far` of `p` could meet. */
+export function about(hulls: readonly Hull[], p: V, far: number): readonly Hull[] {
+  let out: Hull[] | null = null;
+  for (const c of hulls) if (Math.hypot(c.x - p[0], c.z - p[2]) < far + c.reach) (out ??= []).push(c);
+  return out ?? NONE;
+}
+
+/** Whether a place is in any of them, or within `e` of one. */
+const among = (hulls: readonly Hull[], x: number, y: number, z: number, e: number) => {
+  for (const c of hulls) { const qx = x - c.x, qz = z - c.z; if (c.solid(-qx * c.dz + qz * c.dx, qx * c.dx + qz * c.dz, y - c.y, e)) return true; }
+  return false;
+};
+/** Your head may be a little way into one (the eaves, where the ground rises beside a cabin): the eye comes out the near side of it, and no further than this. */
+const POKE = 0.5;
+/** The room the eye keeps, as it can: all of it, or half where there isn't that much (you're hard by a wall yourself). */
+const ROOM = [PAD, PAD / 2];
+/** Its line of sight is this much thicker than a line, so that feeling along it a step at a time can't pass through a tarp. */
+const SLIM = 0.06;
+/**
+ * How far the eye can stand off from `p` the way `d` points (a unit), up to `dist`: as far as it has a straight sight of `p`, and
+ * then back from there till it has room about it. It's the eye that needs the room and not its line of sight, which may run along
+ * a wall or past the edge of a roof; asking room all the way had the eye shut in whenever you stood beside the eaves.
+ * Without `room`, only how far the sight is clear: for whether the rest of you can be seen from there.
+ */
+export function clearTo(hulls: readonly Hull[], p: V, d: V, dist: number, room = true): number {
+  if (!hulls.length) return dist;
+  const at = (t: number, e: number) => among(hulls, p[0] + d[0] * t, p[1] + d[1] * t, p[2] + d[2] * t, e);
+  let t = 0;
+  if (at(0, SLIM)) { do t += STEP; while (t <= POKE && at(t, SLIM)); if (t > POKE) return 0; }
+  let far = dist;
+  for (let u = t; u < dist;) {
+    const v = Math.min(u + STEP, dist); // as far as where it would stand, and that place too
+    if (at(v, SLIM)) { let lo = u, hi = v; for (let i = 0; i < 6; i++) { const m = (lo + hi) / 2; if (at(m, SLIM)) hi = m; else lo = m; } far = lo; break; }
+    u = v;
+  }
+  if (!room) return far;
+  for (const e of ROOM) {
+    if (!at(far, e)) return far;
+    for (let hi = far; hi > t;) {
+      let lo = Math.max(t, hi - STEP);
+      if (!at(lo, e)) { for (let i = 0; i < 5; i++) { const m = (lo + hi) / 2; if (at(m, e)) hi = m; else lo = m; } return lo; }
+      hi = lo;
+    }
+  }
+  return Math.max(0, far - 0.15); // no room anywhere along it: just short of the thing
+}
+
+const way = (yaw: number, pitch: number): V => { const cp = Math.cos(pitch); return [-Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp]; };
+/** `p` is your head, and the eye should see the rest of you too: your sides, this far down from it and this far out each way. */
+const CHEST = 0.7, HALF = 0.14;
+/** How far back the sight of both your sides is clear, up to `far`, from the eye that looks the way `d` points from `yaw`. */
+function sides(hulls: readonly Hull[], p: V, yaw: number, d: V, far: number): number {
+  const ox = Math.cos(yaw) * HALF, oz = Math.sin(yaw) * HALF;
+  for (let s = -1; s <= 1 && far > 0; s += 2) far = clearTo(hulls, [p[0] + s * ox, p[1] - CHEST, p[2] + s * oz], d, far, false);
+  return far;
+}
+/**
+ * How far back the eye can stand, looking at `p` from `yaw` (0 north, clockwise) and `pitch` down, with you in plain view.
+ * `sight`: never mind room for the eye, only how far back all of you can be seen from.
+ */
+export function standOff(hulls: readonly Hull[], p: V, yaw: number, pitch: number, dist: number, sight = false): number {
+  if (!hulls.length) return dist;
+  const d = way(yaw, pitch), far = clearTo(hulls, p, d, dist, !sight), all = sides(hulls, p, yaw, d, far);
+  // Nearer in to see your sides, it wants its room again there.
+  return all < far && !sight ? clearTo(hulls, p, d, all) : all;
+}
+/** A radian of lift costs as much as this many metres of standing closer; and closer than `CLOSE` costs more again, so the eye would sooner look down on you than sit on your shoulder. */
+const LIFT = 4, CLOSE = 2.2;
+/** As steep as the eye looks down (World3D lets you tip it this far yourself). */
+export const TOP = 1.25;
+
+/**
+ * Where the eye would best be, looking at `p` from `yaw` and `pitch`, `dist` back: lifted as little as shows you whole, or nearer,
+ * whichever changes the view least. `poor`: it had to give up a lot, and another side would be better.
+ */
+export function clearView(hulls: readonly Hull[], p: V, yaw: number, pitch: number, dist: number): { pitch: number; dist: number; poor: boolean } {
+  const d0 = standOff(hulls, p, yaw, pitch, dist);
+  if (d0 >= dist) return { pitch, dist, poor: false };
+  const cost = (q: number, d: number) => (q - pitch) * LIFT + (dist - d) + Math.max(0, Math.min(CLOSE, dist) - d) * 1.5;
+  let best = { pitch, dist: d0 }, least = cost(pitch, d0);
+  for (let q = pitch + 0.05; q <= Math.max(TOP, pitch) + 1e-6 && (q - pitch) * LIFT < least; q += 0.05) { const d = standOff(hulls, p, yaw, q, dist), k = cost(q, d); if (k < least - 1e-6) { least = k; best = { pitch: q, dist: d }; } }
+  // Hanging low over a roof it sees more roof than anything.
+  const d = way(yaw, best.pitch), eye: V = [p[0] + d[0] * best.dist, p[1] + d[1] * best.dist, p[2] + d[2] * best.dist];
+  return { ...best, poor: best.pitch - pitch > 0.3 || best.dist < Math.min(dist, Math.max(CLOSE, dist * 0.6)) || hulls.some((c) => inside(c, eye, 1.5)) };
+}
+
+/**
+ * How far round the eye should go for a better view of you (0: no side is better): to the nearest side with nothing in the way, right
+ * before left, or only the way `side` says (1 or -1). With no side quite open, to the one where it can stand furthest back, if that's a good deal further than here.
+ */
+export function openSide(hulls: readonly Hull[], p: V, yaw: number, pitch: number, dist: number, side = 0): number {
+  const now = standOff(hulls, p, yaw, pitch, dist); if (now >= dist) return 0;
+  let best = 0, most = now + 1;
+  for (let i = 1; i <= 12; i++) for (const s of side ? [side] : [1, -1]) {
+    const off = s * i * Math.PI / 12, d = standOff(hulls, p, yaw + off, pitch, dist);
+    if (d >= dist) return off;
+    if (d > most) { most = d; best = off; }
+  }
+  return best;
+}

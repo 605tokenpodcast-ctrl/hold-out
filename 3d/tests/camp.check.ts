@@ -3,10 +3,11 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { Game, newGame } from '../../src/sim/game';
 import type { Structure } from '../../src/sim/state';
+import { SHELTER_TYPES } from '../../src/sim/data';
 import { CACHE_BUNDLES } from '../../src/game/camp-stores';
 import { Camp, fireLay, inHearth, ringOf } from '../src/camp';
 import { gearReady, loadGear, toolsReady } from '../src/gear';
-import { S, rand } from '../src/kit';
+import { S, isHomely, rand } from '../src/kit';
 import type { Land } from '../src/land';
 import { loadModel, model } from '../src/models';
 import type { Textures } from '../src/paint';
@@ -177,6 +178,50 @@ describe('the camp', () => {
     g.log('You took down a deer! You pack out 9,000 calories of meat.', 'good'); expect(hung()).toBe('deer');
     g.log('You took down a moose! You pack out 90,000 calories of meat.', 'good'); expect(hung()).toBe('moose');
     for (let i = 0; i < 230; i++) g.log(`Another quiet hour, ${i}.`); expect(hung(), 'till the log has forgotten it').toBeUndefined(); camp.dispose();
+  });
+
+  it("says of every corner whether it's a shelter's, so that the cutaway leaves your shelters whole and nothing else", () => {
+    // Six tiles apart in a row: each shape belongs to whatever stands within a few metres of it, or to the country (a beaver lodge).
+    const types = ['leanto', 'debris', 'aframe', 'quinzhee', 'cabin', 'rack', 'cache', 'campfire'] as const, { g, camp } = camped(...types);
+    camp.refresh(true); camp.group.updateMatrixWorld(true);
+    const said = types.map(() => new Set<number>()); let shapes = 0;
+    camp.group.traverse((o) => {
+      const m = o as THREE.Mesh; if (!m.isMesh || !isHomely(m.material as THREE.Material)) return;
+      const a = m.geometry.attributes.aHome; expect(a, 'a shape that says nothing').toBeTruthy(); expect(a.count).toBe(m.geometry.attributes.position.count);
+      const mid = new THREE.Box3().setFromObject(m).getCenter(new THREE.Vector3()), i = g.s.structures.findIndex((st) => Math.hypot((st.x + 0.5) * S - mid.x, (st.y + 0.5) * S - mid.z) < 6);
+      for (let k = 0; k < a.count; k++) if (i < 0) expect(a.getX(k), 'out in the country').toBe(0); else said[i].add(a.getX(k));
+      shapes++;
+    });
+    expect(shapes).toBeGreaterThan(types.length);
+    types.forEach((type, i) => expect([...said[i]], type).toEqual([(SHELTER_TYPES as string[]).includes(type) ? 1 : 0]));
+  });
+
+  it('is no bigger than the eye takes it to be: all of a finished shelter that could hide you is in the shape the eye keeps out of', () => {
+    // With the pictures of real boughs, as in the game. What lies about its foot (the snow dug out of a snow shelter), and a lean-to's poles and lines, hide nobody.
+    // A cabin twice: with its door standing ajar, and with it shut (#245).
+    const g = new Game(newGame('camp', 0, [])); g.s.inv = {};
+    g.s.structures = [...SHELTER_TYPES, 'cabin' as const].map((type, i) => ({ id: 900 + i, type, x: Math.floor(g.s.x) + i * 6, y: Math.floor(g.s.y), progress: 9999, built: true, fuel: 0, lastCheck: 0, ...(i === SHELTER_TYPES.length ? { doorShut: true } : {}) }) as Structure);
+    const camp = new Camp(g, { relief: { at: () => 0 }, floor: () => 0 } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, { thatch: new THREE.Texture(), eaves: new THREE.Texture() } as unknown as Textures);
+    camp.refresh(true); camp.group.updateMatrixWorld(true);
+    expect(camp.hulls.map((c) => c.type)).toEqual([...SHELTER_TYPES, 'cabin']);
+    // The door ajar is in the one cabin's shape and not the other's: half way along the leaf, a metre up.
+    const leaf = (c: typeof camp.hulls[0]) => c.solid(-0.79, 0.2, 1, 0), cabins = camp.hulls.filter((c) => c.type === 'cabin');
+    expect(cabins.map(leaf)).toEqual([true, false]);
+    const v = new THREE.Vector3();
+    for (const c of camp.hulls) {
+      let seen = 0, out = 0, worst = '';
+      camp.group.traverse((o) => {
+        const m = o as THREE.Mesh; if (!m.isMesh || !m.geometry.attributes.aHome?.getX(0) || (c.type === 'leanto' && m.material !== camp.mats.tarp)) return;
+        const mid = new THREE.Box3().setFromObject(m).getCenter(v); if (Math.hypot(mid.x - c.x, mid.z - c.z) > 6) return;
+        const p = m.geometry.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); const qx = v.x - c.x, qz = v.z - c.z, a = -qx * c.dz + qz * c.dx, b = qx * c.dx + qz * c.dz, h = v.y - c.y;
+          if (h < 0.6) continue; // below the knee
+          seen++; if (!c.solid(a, b, h, 0.2)) { out++; worst ||= `${a.toFixed(2)} across, ${b.toFixed(2)} back, ${h.toFixed(2)} up`; }
+        }
+      });
+      expect(seen, c.type).toBeGreaterThan(100); expect(`${c.type}: ${out} outside it${worst && ', such as ' + worst}`).toBe(`${c.type}: 0 outside it`);
+    }
   });
 
   describe('a shelter in bad weather', () => {

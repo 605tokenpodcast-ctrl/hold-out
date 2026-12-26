@@ -77,6 +77,15 @@ green, pale or brown, for the ground and for the grass on it alike, so change it
 `contact.ts` puts soft shade where feet, trunks, stones and walls meet the ground, whatever the light and with shadows off.
 A new thing that stands or walks there says so in its own `footing()`. What hides you from the camera fades by thinning out
 its edge samples (`cut` in `kit.ts`, `U.soft`), so any picture it's drawn into has to be multisampled, or it falls back to dots.
+Your own shelters don't thin out: what `Build` makes with `home` set stays whole (`aHome`, `U.home`), and the camera keeps out
+of them instead. `eye.ts` knows each shelter's solid shape at each stage of building (`shape`) and what it takes to see you past
+it: lift over the roof, come in closer, or swing round to the open side (`clearView`, `openSide`, used by `lookFrom` in
+`World3D.ts`). The same shapes give the footprint you walk round (`wallBy`). A new shelter in `../src/sim` needs a `BODY`,
+a `FOOT` and a shape there, and `tests/eye.check.ts` fails until it has them. `tests/camp.check.ts` builds each finished shelter
+and fails if any of it that could hide you lies outside its shape (draw a shelter bigger and its shape must follow), or if any
+mesh of a camp doesn't say whether it's a shelter's: `Build.group` sees that each does, and a shape drawn with a camp's material
+that's made some other way must say so too (`aHome` on every corner, 1 or 0). Only when you're wedged where no view is clear,
+on a ride or on a hunt do shelters give way like trees (`U.home` at 0).
 `glow.ts` lays the halo round fires, embers, northern lights and a low sun over the finished picture, on the first three pace
 steps only and never by day. It is not for showing how the survivor is doing.
 `shine` in a material's `patch()` gives it a gleam, wetness from rain (`dampNow` in `sky.ts`) and relief read from its own photo;
