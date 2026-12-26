@@ -538,8 +538,8 @@ async function menuChecks(page, vp, where, key, tapAt) {
     // Due a look, the round is offered with the traps' own rows in the whole list, and in the fire's own menu too (the day starts there).
     const offered = () => page.evaluate(() => {
       const p = document.querySelector('#panel'), row = [...p.querySelectorAll('.mi')].find((b) => /^Walk your round/.test(b.querySelector('.l')?.textContent ?? ''));
-      let h = row?.closest('.menu')?.previousElementSibling ?? null;
-      while (h && !h.matches('.gh')) h = h.previousElementSibling;
+      let h = row ?? null;
+      while (h && !h.matches('.gh')) h = h.previousElementSibling; // the heading its row comes under
       return { title: p.querySelector('h3')?.textContent, row: row?.querySelector('.l').textContent ?? null, off: row?.disabled ?? null, group: h?.textContent ?? null };
     });
     await page.evaluate(() => window.holdout.openFor({ kind: 'st', id: 9943 }));

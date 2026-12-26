@@ -285,6 +285,10 @@ async function play(v) {
     await page.evaluate(() => document.querySelector('#panel .px')?.click());
   }
 
+  // The run so far, for checking outside the browser that its recorded steps replay (tests/shared.check.ts). Written out here, since
+  // from here on the checks set things up by hand (they stand you beside a tree, and put a camp down), which no replay knows of.
+  if (process.env.E2E_DUMP) writeFileSync(process.env.E2E_DUMP + v.name + '.json', await page.evaluate(() => JSON.stringify(window.holdout.game.s)));
+
   // Owner, Dec 24: on a phone the tap that opened a tree's menu also pressed the row that came up under the finger, and felled it.
   // A tap with a tree in reach only opens the menu, wherever on the forest it lands; a second press on the row does the job.
   if (touch) {
@@ -341,11 +345,8 @@ async function play(v) {
   await page.screenshot({ path: `${OUT}${v.name}-volumes.png` });
   await page.evaluate(() => { window.holdout.music.setVolume(1); window.holdout.closePanel(); });
 
-  // The run so far, for checking outside the browser that its recorded steps replay (tests/rules.check.ts).
-  if (process.env.E2E_DUMP) writeFileSync(process.env.E2E_DUMP + v.name + '.json', await page.evaluate(() => JSON.stringify(window.holdout.game.s)));
-
   // Owner, Dec 25: the Act list in groups, a question before a job that undoes work, the round of your traps, and a tap on the water.
-  // (After the run is written out above: the camp for it is put down by hand here, which no replay knows of. Yours is put back at the end.)
+  // (The camp for it is put down by hand here, and yours is put back at the end.)
   {
     const ORDER = ['Right now', 'Fire', 'Food and drink', 'Water', 'Traps and lines', 'Trees and ground', 'Hunting', 'Camp and comfort', 'Pack up'];
     const list = await page.evaluate(() => {
