@@ -415,3 +415,12 @@ export const HAUL_HEAVY_CAP = 90;              // at most this much extra, howev
 export const HAUL_BULKY_CAP = 45;
 export const HAUL_DEEP = 1.4;                  // in deep snow (snow cover over 0.6)
 export const HAUL_NOTE = 15;                   // a long haul gets a line in the log from this many extra minutes
+
+// ---- Deep winter, step 1: the sky and the weather (owner, Dec 25). Nothing in it makes camp warmer or better fed ----
+/** [what, earliest first day, latest, shortest, longest, days clear of the one before], by the season's day (a hard winter: a week early). */
+export const DEEP_WINTER = [['cold', 40, 50, 3, 3, 0], ['thaw', 56, 65, 2, 2, 2], ['cold', 66, 76, 4, 5, 3]] as const;
+/** What each of those days does to the season's high (°F); the thaw has its own, THAW_HIGH. */
+export const WINTER_MARK_HIGH = { eve: 0, cold: -12, breaks: 8, warming: 14, thaw: 0, set: 18 };
+export const THAW_HIGH = 37;                  // give or take a degree or two
+export const THAW_NIGHT = 8;                  // and the night between is only this much colder
+export const CRUST_DAYS = 3;                  // the snow holds off at least this long after a thaw, so its crust lasts
