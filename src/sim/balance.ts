@@ -17,7 +17,7 @@ export const HUNGER_MORALE = 0.0015;          // with an empty stomach
 export const FIRE_MORALE = 0.0025;            // awake by a fire
 export const FIRE_EVENING_MORALE = 0.006;     // awake by a fire, sheltered, 6-11 PM
 export const FROSTBITE_MORALE = 0.0015;
-export const MILESTONE_MORALE = -2;           // days 7, 14, 21, 30
+export const MILESTONE_MORALE = -2;           // each marker of the weeks alone (game.ts)
 export const CABIN_FEVER_MORALE = -2;         // per extra day of snow or blizzard
 export const LOW_MORALE_WARN = 20;
 export const FISH_MORALE = 4;                 // first fish of the day (later ones +1)
@@ -504,3 +504,21 @@ export const THIN_FLOOR = 0.25;
 export const CORD_SNARE_COST = 1;             // cordage in a snare of twisted cord: for a runway only, for when the wire is gone or you never had any
 export const CORD_SNARE_MIN = 40;
 export const CORD_BITE = 0.3;                 // a hare caught in one bites through it this often
+
+// ---------- Deep winter, step 3: the mind (owner, Dec 26) ----------
+/** From this day of the run, days in a row that never leave camp wear on you: nothing for the first few, then a step more each day. */
+export const MIND_FROM = 40;
+export const MIND_FREE = 3;
+export const MIND_STEP = 2;                   // spirits a day, taken at midnight
+export const MIND_MOST = 20;
+export const MIND_GONE = 8;                   // days past those till it shows and sounds as bad as it gets
+/** What counts as getting out: this long, awake, this many tiles from where you last lay down for the night. */
+export const MIND_TRIP = 60;
+export const MIND_FAR = 14;
+/** New country: this many squares of this many tiles in a day, that you had never walked into. */
+export const MIND_CELL = 8;
+export const MIND_NEW = 3;
+export const MIND_NEW_MORALE = 6;
+/** Work big enough that finishing it counts (minutes: a shelter or a food cache, not a rack or a snare). */
+export const MIND_WORK = 180;
+export const MIND_SEEN = 5;                   // days in a row from which the medics see it on you

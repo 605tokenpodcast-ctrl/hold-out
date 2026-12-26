@@ -29,6 +29,7 @@ import * as YARD from './yard';
 import * as TRAPLINE from './trapline';
 import * as SLED from './toboggan';
 import * as DEEP from './deep-winter';
+import * as MIND from './mind';
 
 /** A stream of random numbers in [0,1). */
 export type Roll = () => number;
@@ -470,7 +471,7 @@ export class Game {
     if (day !== s.lastDay) this.newDay(day);
     WILD.minute(this);
     DEEP.minute(this, sleeping);
-    if (!sleeping) YARD.yardMinute(this);
+    if (!sleeping) { YARD.yardMinute(this); MIND.minute(this); }
     if (s.iceHoles.length && iceState(this.season) === 'solid') this.skinCheck();
     const c = this.climate;
     const feels = this.feelsLike(sleeping).temp;
@@ -767,6 +768,7 @@ export class Game {
     v.vitC = Math.max(0, (v.vitC ?? 100) - B.VITC_DRAIN);
     if (v.vitC < B.VITC_WARN && !v.warned.vitc) { v.warned.vitc = true; this.log('Your gums are sore and old scrapes ache. Spruce-needle tea would help.', 'warn'); }
     this.longNight(prev);
+    MIND.dayEnds(this, prev);
     COUNTRY.dietNewDay(this); // #56: reads the day that ended
     s.dayFlags = { day, used: [], kcalEaten: 0, events: [], reps: {} };
     s.luck = {};
@@ -823,6 +825,9 @@ export class Game {
       14: 'Two weeks. You can\'t quite remember the sound of a car.',
       21: 'Three weeks. The quiet is getting louder.',
       30: 'A month out here. Some days you forget why you came. Some days you remember.',
+      42: 'Six weeks alone. You know every tree you can see from the door, and which of them will talk in a wind.',
+      60: 'Two months. You try to call up the faces of the people at home, and they come slowly, one at a time.',
+      90: 'Three months alone. You are not the person they flew in here. You wonder who gets off the plane.',
     };
     if (beats[day]) { this.log(beats[day], 'warn'); this.morale(B.MILESTONE_MORALE); s.journal.push({ day, text: beats[day] }); }
     DEEP.newDay(this, day);
@@ -900,6 +905,7 @@ export class Game {
   }
   private enterTileNow(x: number, y: number) {
     this.explore();
+    MIND.step(this, x, y);
     this.lookForTracks(x, y);
     const t = this.tileAt(x, y);
     const v = this.s.survivor;
@@ -1542,6 +1548,7 @@ export class Game {
           this.sleepingNow = true;
           this.s.coatOpen = false; // #77: you do your coat up for bed
           const evening = this.climate.weather;
+          MIND.lieDown(this);
           const bed = this.shelterHere(), aired = !!bed?.vented; // #13: was the quinzhee's air hole open when you lay down?
           const done = this.advance(mins, 1, true);
           this.sleepingNow = false;

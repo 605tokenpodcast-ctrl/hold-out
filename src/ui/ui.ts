@@ -572,6 +572,7 @@ export class Ui {
       <div class="hud${tour ? ' touring' : ''}">
         <div id="game-host"></div>
         <canvas class="cond" id="cond" aria-hidden="true"></canvas>
+        <div class="walls" id="walls" aria-hidden="true"></div>
         <div class="blink" id="blink" aria-hidden="true"></div>
         <div class="top-left">
           <div class="when"><b id="day"></b>${SHOW_VITALS ? ' <span id="time"></span>' : ''}</div>
@@ -606,7 +607,7 @@ export class Ui {
         <div class="panel hidden" id="panel"></div>
       </div>`);
     this.root.appendChild(hud);
-    this.cues = new CueOverlay($('#cond', hud) as HTMLCanvasElement, $('#blink', hud));
+    this.cues = new CueOverlay($('#cond', hud) as HTMLCanvasElement, $('#blink', hud), $('#walls', hud));
     this.flavour = null;
     hud.querySelectorAll<HTMLButtonElement>('.ab').forEach((b) => b.addEventListener('click', () => { if (b.dataset.k !== 'q' || !this.treeAgain()) this.press(b.dataset.k!); b.blur(); }));
     if (tour) $('#tourback', hud).addEventListener('click', () => this.endTour());
@@ -783,7 +784,7 @@ export class Ui {
       if (line) { const e: LogEntry = { minute: s.minute, text: line, tone: 'warn' }; this.feelings.add(e); this.addLog(e); }
     }
     if (SHOW_VITALS) this.drawVitals(g);
-    this.cues?.update(g, !!s.exit || !!this.touring);
+    this.cues?.update(g, !!s.exit || !!this.touring, !!this.scene?.inside);
     sound.update(g, !s.exit, { inside: !!this.scene?.inside, open: this.scene?.exposureHere(), moving: !!this.scene?.walking, working: !!this.scene?.isBusy(), cues: this.cues?.now });
     document.getElementById('sndbadge')?.classList.toggle('hidden', !sound.waiting); // #83
     // Prompt.
@@ -1358,7 +1359,7 @@ export class Ui {
           <li>Standing at your debris hut, A-frame or cabin, <b>${t ? 'tap "go inside"' : 'G'}</b> to step in and look round: your bed, the fire, the woodpile and your catch. You can cook, craft, eat and sleep in there; outdoor jobs wait until you step out.</li>
           <li><b>${t ? 'Again' : 'Q'}</b> repeats your last job, <b>${t ? 'Compass' : 'C'}</b> takes out your pocket compass: it only tells you which way is north.</li>
           <li>There's no map, so learn the land. With a knife, hatchet, axe or saw you can blaze a tree. In the open, stack a cairn of stones. A burning fire sends smoke up over the treetops. Wood, boughs, moss, stones and meat take longer to bring in the further you are from camp.</li>
-          <li>Morale matters: low morale slows work and ruins sleep, and too long at rock bottom gets you pulled.</li>
+          <li>Morale matters: low morale slows work and ruins sleep, and too long at rock bottom gets you pulled. Late in the winter, days on end around camp close in on you. Get out of sight of it for a while, stand somewhere you have never been, or finish something you're building or carving.</li>
           <li>You carry a camera with 36 shots. When wildlife or the northern lights show up, a photo appears in your actions for a little while. New sights lift your spirits.</li>
           <li>Once the lake freezes, chop a hole and set tip-ups: baited lines with a flag that pops up when a fish bites. Pull them soon or the fish may get away.</li>
           <li>Winter has its own dangers. Open your coat for hard work, or you'll sweat and then chill. On bright days, glare off the snow can blind you for a day or two: carve slit goggles. Ice picks round your neck can get you out if the ice gives way. Walk round the dark, sunken patches on the lake ice. Deep fresh snow is slow going, but a path you walk often packs down.</li>
@@ -1368,7 +1369,7 @@ export class Ui {
           <li>With a knife, hatchet or multi-tool and a stick, whittle by the fire of an evening. It keeps the long dark at bay. The first thing you carve, a little figure, keeps you company after that.</li>
           <li>Sound is on by default: ${t ? '<b>More</b> turns it off' : '<b>N</b> turns it on or off'}, and <b>More</b> has the volumes. Headphones help: sounds come from where they are.</li>
         </ul>
-        <p>There are no meters out here: you read yourself. Frost creeping in at the edges of your sight, shivering and chattering teeth, a world gone grey, swaying on your feet, heavy eyelids, a pounding heart: each one means something. Your snow squeaks louder the colder it gets, and the light and the birds tell the time.</p>
+        <p>There are no meters out here: you read yourself. Frost creeping in at the edges of your sight, shivering and chattering teeth, a world gone grey, swaying on your feet, heavy eyelids, a pounding heart, walls closing in from both sides: each one means something. Your snow squeaks louder the colder it gets, and the light and the birds tell the time.</p>
         <p>First day: gather deadfall and birch bark, light a campfire by the water, then start a shelter before dark. Every day is colder than the last. A few weeks in, the lake starts to freeze.</p>
         <button id="ok">Let's go</button>`;
       $('#ok', panel).addEventListener('click', () => this.closePanel());

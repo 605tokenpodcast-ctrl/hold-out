@@ -73,6 +73,7 @@ import { Clumps, clumpGap } from './clumps';
 import { shedNow } from '../../src/game/winter-look';
 import { Rubs } from './rubs';
 import { cam as look3d } from './view3d';
+import { Opening, OPEN_BACK } from '../../src/game/mind-look';
 import { NONE, TOP, about, clearTo, clearView, openSide, standOff, wallBy } from './eye';
 import { Mirror } from './mirror';
 import { Shore } from './shore';
@@ -815,7 +816,7 @@ export default class World3D implements World {
     const m = this.g.s.survivor.morale, G = this.glad;
     if (G.was >= 0 && m - G.was > 2.4) G.till = this.now + 5000; // a meal, a catch, a clear morning
     G.was = m;
-    return needsOf(stateOf(this.g), this.now < G.till ? 1 : 0);
+    return needsOf(stateOf(this.g), this.now < G.till || this.open > 0.5 ? 1 : 0);
   }
   private thirst = { next: 0, at: -1e9, rasp: false };
 
@@ -1170,10 +1171,13 @@ export default class World3D implements World {
     const to = standOff(hulls, at, yaw, c.pitch, c.dist);
     return to >= c.dist || to >= standOff(hulls, at, c.yaw, c.pitch, c.dist);
   }
+  private readonly opening = new Opening(); private open = 0;
   private lookFrom(dt: number) {
     const c = this.cam, C = this.camera, k = Math.min(1, dt * 10);
     c.y += (this.me.y - c.y) * k;
-    let dist = c.dist, pitch = c.pitch, tx = this.me.x, ty = c.y + 1.5, tz = this.me.z;
+    // Deep winter: out of camp at last, or somewhere you've never been, the eye stands back for a few seconds and lets the country in.
+    this.open = this.opening.step(this.g, this.now);
+    let dist = Math.max(c.dist, Math.min(17, c.dist * (1 + (this.ui.cues?.reducedMotion ? 0 : OPEN_BACK * this.open)))), pitch = c.pitch, tx = this.me.x, ty = c.y + 1.5, tz = this.me.z;
     c.ride += ((this.pick ? 1 : 0) - c.ride) * Math.min(1, dt * 1.5);
     if (this.pick) {
       const f = framing(this.pick.plan), e = c.ride, want = Math.max(11, Math.max(f.w / Math.min(1.4, C.aspect * 1.1), f.h) * S * 0.62);

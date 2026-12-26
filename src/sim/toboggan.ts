@@ -9,6 +9,7 @@ import type { Action } from './state';
 import * as B from './balance';
 import { lampHere } from './country';
 import { roadHome } from './winter';
+import { finished } from './mind';
 
 export const hasToboggan = (g: Game): boolean => g.count('toboggan') > 0;
 
@@ -37,6 +38,7 @@ export function tobogganAction(g: Game): Action[] {
     g.gain('toboggan', 1);
     g.morale(B.SLED_DONE_MORALE);
     g.event('finished a toboggan');
+    finished(g);
     g.onPublic?.(`finished a toboggan on day ${g.day}`);
     g.onStructures?.();
   }, g.s.dayFlags.used.includes('toboggan') ? 'You have done what you can on it this evening' : g.inDark() ? 'Too dark for it. Sit by the fire or light the lamp'

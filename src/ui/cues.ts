@@ -4,7 +4,8 @@
  * dark uneven edge when you're weak, and a warm washed-out haze with bright edges when you're
  * parched. Blinks are a black sheet that dims for a moment. The colour grade (cold and low spirits
  * draining the colour) is a camera filter in each scene (see game/grade.ts); without WebGL a
- * grey-blue wash stands in for it here.
+ * grey-blue wash stands in for it here. The walls that lean in after too many days at camp are two
+ * dark bands of their own (style.css .walls), which draw in and let go slowly by themselves.
  *
  * Shapes differ, not just colours: crystals, a closing ring, uneven dark edges, bright edges and
  * a blink each read on their own. With reduced motion there's no pulse, sway or blink: a still,
@@ -15,6 +16,9 @@ import type { Game } from '../sim/game';
 
 interface Crystal { side: 0 | 1 | 2 | 3; along: number; depth: number; size: number; ang: number; arms: number; ph: number }
 
+/** Real ms the walls take to let go (style.css .walls), and a little over. */
+const WALLS_GO = 5500;
+
 export class CueOverlay {
   /** The cues right now (all 0 once a run has ended). */
   now: Cues = NO_CUES;
@@ -24,22 +28,32 @@ export class CueOverlay {
   private crystals: Crystal[] = [];
   private nextBlink = 0;
   private blinkUntil = 0;
+  private walls = 0;
+  private wallsGone = 0;
   private readonly still: boolean;
   /** Without WebGL the scenes can't grade the colour: wash it here instead. */
   gradeHere = false;
 
-  constructor(private cv: HTMLCanvasElement, private blinkEl: HTMLElement) {
+  constructor(private cv: HTMLCanvasElement, private blinkEl: HTMLElement, private wallsEl: HTMLElement) {
     this.still = !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   }
 
   get reducedMotion(): boolean { return this.still; }
 
   /** Called with the HUD refresh (a few times a second, and on every change). */
-  update(g: Game | null, ended: boolean) {
+  update(g: Game | null, ended: boolean, inside = false) {
     const c = !g || ended ? NO_CUES : conditionCues(bodyOf(g));
     this.now = c;
+    this.wallsEl.classList.toggle('in', inside);
+    if (c.walls !== this.walls) {
+      this.walls = c.walls;
+      this.wallsEl.style.setProperty('--walls', String(c.walls));
+      // They're gone from the page only when they've finished letting go.
+      window.clearTimeout(this.wallsGone);
+      if (c.walls > 0) this.wallsEl.classList.add('on'); else this.wallsGone = window.setTimeout(() => this.wallsEl.classList.remove('on'), WALLS_GO);
+    }
     const W = this.cv.clientWidth, H = this.cv.clientHeight;
-    const key = `${cueKey(c)}|${W}x${H}|${this.gradeHere ? 1 : 0}`;
+    const key = `${cueKey({ ...c, walls: 0 })}|${W}x${H}|${this.gradeHere ? 1 : 0}`;
     if (key === this.key) return;
     this.key = key;
     this.draw(c, W, H);
@@ -78,7 +92,7 @@ export class CueOverlay {
     const x = cv.getContext('2d');
     if (!x) return;
     x.clearRect(0, 0, W, H);
-    const any = Object.values(c).some((v) => v > 0);
+    const any = Object.entries(c).some(([k, v]) => v > 0 && k !== 'walls');
     cv.style.display = any ? 'block' : 'none';
     if (!any) return;
     const cx = W / 2, cy = H / 2, R = Math.hypot(W, H) / 2;

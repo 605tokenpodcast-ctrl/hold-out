@@ -4,6 +4,7 @@
  */
 import { GLARE_BLIND, GLARE_WARN } from '../../src/sim/balance';
 import type { Game } from '../../src/sim/game';
+import { shutIn } from '../../src/sim/mind';
 import file from './art/needs.json';
 import { clamp } from './kit';
 
@@ -19,10 +20,12 @@ export type Table = Record<string, Partial<Record<string, number>>>;
 export const FACE = file.face as Table, SKIN = file.skin as Table, POSE = file.pose as unknown as Record<Need, Record<string, number>>;
 
 /** What's read of a run: plain numbers, so tests don't need a Game. */
-export interface State { stomach: number; slow: number; lost: number; hydration: number; fatigue: number; morale: number; core: number; wetness: number; cut: number; sprain: number; ill: number; blind: number; glare: number }
+export interface State { stomach: number; slow: number; lost: number; hydration: number; fatigue: number; morale: number; core: number; wetness: number; cut: number; sprain: number; ill: number; blind: number; glare: number;
+  /** Deep winter: how far gone you are from days shut in at camp (0..1). */
+  shut?: number }
 export function stateOf(g: Game): State {
   const v = g.s.survivor;
-  return { stomach: v.stomach, slow: g.hungerSlow(), lost: g.lostPct(), hydration: v.hydration, fatigue: v.fatigue, morale: v.morale, core: v.core, wetness: v.wetness, cut: v.cut, sprain: v.sprainMin, ill: v.illnessMin, blind: g.s.snowBlindMin ?? 0, glare: g.s.glare ?? 0 };
+  return { stomach: v.stomach, slow: g.hungerSlow(), lost: g.lostPct(), hydration: v.hydration, fatigue: v.fatigue, morale: v.morale, core: v.core, wetness: v.wetness, cut: v.cut, sprain: v.sprainMin, ill: v.illnessMin, blind: g.s.snowBlindMin ?? 0, glare: g.s.glare ?? 0, shut: shutIn(g) };
 }
 /** `lift`: how much something has just cheered you, 0..1. Each one starts about when the game first speaks of it (src/game/flavour.ts), and is all there by its last word. */
 export function needsOf(s: State, lift = 0): Needs {
@@ -33,7 +36,8 @@ export function needsOf(s: State, lift = 0): Needs {
     tired: clamp((s.fatigue - 58) / 34),
     low: clamp((36 - s.morale) / 24),
     // Moody before you're low: it comes as the spirits slip, and goes as they sink.
-    fedup: clamp((54 - s.morale) / 14) * clamp((s.morale - 18) / 16),
+    // Days shut in at camp do it too, however well you eat: the heel drums, the head shakes at nothing.
+    fedup: Math.max(clamp((54 - s.morale) / 14) * clamp((s.morale - 18) / 16), s.shut ? 0.2 + 0.8 * s.shut : 0),
     cold: clamp((97.6 - s.core) / 3),
     soaked: clamp((s.wetness - 25) / 40),
     hurt: s.cut >= 0 ? (s.cut > 1440 ? 1 : 0.7) : s.sprain > 0 ? 0.65 : 0,

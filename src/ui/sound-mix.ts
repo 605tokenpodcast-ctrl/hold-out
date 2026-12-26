@@ -317,7 +317,8 @@ export function conditionMix(c: Cues): CondMix {
     rasp: c.haze >= RASP_FROM,
     // #48: at rock bottom the wind drops back a little, so the quiet is something you notice.
     wind: (1 + 0.6 * chill) * (1 - 0.25 * Math.max(0, Math.min(1, (c.gloom - 0.6) / 0.4))), windHz: 1 + 0.45 * chill,
-    ambWait: 1 + 1.6 * c.gloom, ambLevel: 1 - 0.45 * c.gloom,
+    // Deep winter: shut in for days, it all draws off a little too.
+    ambWait: 1 + 1.6 * Math.max(c.gloom, 0.5 * c.walls), ambLevel: 1 - 0.45 * Math.max(c.gloom, 0.5 * c.walls),
   };
 }
 
@@ -328,9 +329,13 @@ export const UNEASE_FROM = 35;
 /** Real seconds between them: never more often than once a minute. */
 export const UNEASE_GAP: [number, number] = [60, 120];
 
-/** How strongly (0 = not at all .. 1 at rock bottom) the dark gets to you right now. */
-export function unease(morale: number, dark: number, inside: boolean): number {
-  if (inside || dark <= 0.5 || morale >= UNEASE_FROM) return 0;
+/** Deep winter: with the walls this close (Cues.walls), your own shelter begins to play tricks too. */
+export const WALLS_FROM = 0.25;
+
+/** How strongly (0 = not at all .. 1 at rock bottom) the dark gets to you right now, or, inside, the walls. */
+export function unease(morale: number, dark: number, inside: boolean, walls = 0): number {
+  if (inside) return walls < WALLS_FROM ? 0 : walls;
+  if (dark <= 0.5 || morale >= UNEASE_FROM) return 0;
   return Math.max(0.05, Math.min(1, (UNEASE_FROM - morale) / UNEASE_FROM));
 }
 /** Seconds to the next one (`u` 0..1 random): sooner the lower you are, never under a minute. */
@@ -346,3 +351,5 @@ export function uneaseLevel(strength: number): number {
 export function uneasePick(u: number): 'crack' | 'snap' | 'murmur' {
   return u < 0.45 ? 'crack' : u < 0.75 ? 'snap' : 'murmur';
 }
+/** And inside: the walls easing in the cold, or the murmur. */
+export const wallsPick = (u: number): 'creak' | 'murmur' => (u < 0.6 ? 'creak' : 'murmur');

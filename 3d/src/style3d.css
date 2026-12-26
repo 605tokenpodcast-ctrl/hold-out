@@ -90,7 +90,9 @@ body.touch .log, body.touch .compass { bottom: calc(146px + env(safe-area-inset-
 /* While the forest's pictures come in on a slow connection. */
 .fetching { position: fixed; inset: 0; z-index: 99; display: grid; place-items: center; background: rgba(9, 13, 15, 0.82); color: #e8e2d4; font-size: 1.1rem; }
 /* ---------- An animal in front of you (stalk.ts): nothing on screen but the forest, a dot to aim by and two buttons ---------- */
-.hud.stalking > :not(#game-host):not(.cond):not(.blink):not(.stalk) { visibility: hidden; }
+/* The room fills the screen here, however wide. */
+.walls.in { --wide: 34%; }
+.hud.stalking > :not(#game-host):not(.cond):not(.walls):not(.blink):not(.stalk) { visibility: hidden; }
 .stalk { position: absolute; inset: 0; z-index: 30; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: none; opacity: 0; transition: opacity 260ms; }
 .stalk.on { opacity: 1; }
 .stalk.gone { opacity: 0; pointer-events: none; }

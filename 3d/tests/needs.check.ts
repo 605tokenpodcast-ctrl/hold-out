@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { BONE } from '../src/figure';
 import { unpackModel } from '../src/models';
-import { FACE, NEEDS, POSE, SKIN, TURN, mixed, needsOf, stance, type Need, type State } from '../src/needs';
+import { FACE, NEEDS, POSE, SKIN, TURN, mixed, needsOf, shown, stance, type Need, type State } from '../src/needs';
 import { Person, strideRate, type PersonState } from '../src/people';
 
 const fine: State = { stomach: 1500, slow: 1, lost: 0, hydration: 85, fatigue: 10, morale: 60, core: 98.6, wetness: 0, cut: -1, sprain: 0, ill: 0, blind: 0, glare: 0 };
@@ -20,6 +20,12 @@ describe('what the survivor needs', () => {
   it('cheers up at good news, but not at death\'s door', () => {
     expect(stance(needsOf(fine, 1), 0)?.need).toBe('cheer');
     expect(stance(needsOf({ ...fine, hydration: 5 }, 1), 4)?.need).toBe('thirsty');
+  });
+  it('is fed up with camp after days shut in there, well fed or not, and not a day sooner', () => {
+    expect(needsOf({ ...fine, shut: 0 }).fedup).toBe(needsOf(fine).fedup); expect(shown(needsOf({ ...fine, shut: 0.125 }))).toEqual([]);
+    for (const shut of [0.25, 0.6, 1]) expect(shown(needsOf({ ...fine, shut })), String(shut)).toEqual(['fedup']);
+    expect(needsOf({ ...fine, shut: 1 }).fedup).toBeGreaterThan(needsOf({ ...fine, shut: 0.25 }).fedup); expect(needsOf({ ...fine, shut: 1 }).cheer).toBe(0);
+    expect(shown(needsOf({ ...fine, shut: 1, hydration: 5 }))).toContain('thirsty'); // a dry throat still shows
   });
   it('takes them in turn, the worst first, easing in and out', () => {
     const n = needsOf({ ...fine, hydration: 9, fatigue: 82 }), each = TURN.hold + TURN.gap;
