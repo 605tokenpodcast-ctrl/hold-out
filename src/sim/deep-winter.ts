@@ -6,7 +6,7 @@
  */
 import type { Game } from './game';
 import { SHELTER_TYPES } from './data';
-import { MIDWINTER, darkness, snowCover, sunTimes } from './climate';
+import { MIDWINTER, crustDays, darkness, snowCover, sunTimes } from './climate';
 import { winterBlocks } from './winter-days';
 import { moonlight } from './moon';
 import { hash2 } from './rng';
@@ -38,8 +38,11 @@ const firstSpell = (g: Game, day: number) => day <= winterBlocks(g.s.seed, g.sky
 
 /** The evening before: the sign you get, asleep or awake, as the sun goes. Words only, never a day or a number. */
 function dusk(g: Game) {
-  if (g.climate.mark === 'eve') g.log(firstSpell(g, g.day) ? 'The wind has died and the sky has gone hard and pale. The trees are starting to crack in the cold.'
+  const { mark } = g.climate;
+  if (mark === 'eve') g.log(firstSpell(g, g.day) ? 'The wind has died and the sky has gone hard and pale. The trees are starting to crack in the cold.'
     : 'Not a breath of wind this evening, and a sky the colour of old ice. Out in the timber a trunk splits with a crack like a rifle.', 'warn');
+  // The ring both skies draw before the thaw (weather-look.ts): round the moon if there is one, else you saw it round the sun.
+  if (mark === 'warming') g.log(`The air has gone soft, and ${moonlight(g.s.seed, g.day, sunTimes(g.day).set + 1) > 0.15 ? 'there is a ring round the moon' : 'the sun went down with a ring round it'}. Something is changing.`, 'warn');
 }
 
 /** Called every game minute: the sign at dusk, and what you notice when you're awake for it. */
@@ -69,6 +72,9 @@ export function newDay(g: Game, day: number) {
   const { mark } = g.climate, first = firstSpell(g, day), begins = winterBlocks(g.s.seed, g.sky).some((b) => b.start === day);
   if (mark === 'cold' && begins) g.log(first ? 'A hard cold came down in the night, worse than anything yet. The snow squeaks underfoot, your eyelashes freeze together, and the fire eats wood as fast as you bring it.'
     : 'The deep cold is back. The smoke goes straight up and stands there, and your breath crackles as it leaves you. Keep wood by the fire and your hands in your coat.', 'warn');
+  if (mark === 'thaw' && begins) g.log('A warm wind came up in the night, and water is running off every branch. Fresh meat and fish won\'t keep in this, and slush is spreading on the lake.', 'warn');
+  if (mark === 'set') g.log('The cold came back in the night, and the wet snow has frozen into a crust that carries your weight. You can walk anywhere. So can the wolves.', 'good');
+  if (day === crustDays(g.s.seed, g.sky).to) g.log('Fresh snow has buried the crust. It is heavy going again off your own paths.');
   if (mark === 'breaks') g.log(first ? 'The cold has broken. Cloud came over in the night and the air has lost its teeth. Everything that lay low will be on the move today, for the snares and for a hunt.'
     : 'The cold has let go at last, under a low grey sky. There are fresh tracks everywhere this morning: whatever sat it out is hungry.', 'good');
 }

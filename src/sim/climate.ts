@@ -120,12 +120,16 @@ function computeClimate(seed: number, day: number, sky: Sky): DayClimate {
 }
 
 const crusts = new Map<string, { from: number; to: number }>();
+/** The last winter asked about: a walk asks for every step. */
+let lastCrust: { seed: number; sky: string; c: { from: number; to: number } } | null = null;
 /**
  * The days the snow carries you: from the day after the thaw, when the cold comes back and the wet snow sets, to
  * the next snowfall, which buries it (`to` is that day). No save holds it: like the weather, it is the seed's.
  */
 export function crustDays(seed: number, sky: Sky = false): { from: number; to: number } {
-  const key = seed + ':' + skyKey(sky);
+  const kind = skyKey(sky);
+  if (lastCrust && lastCrust.seed === seed && lastCrust.sky === kind) return lastCrust.c;
+  const key = seed + ':' + kind;
   let c = crusts.get(key);
   if (!c) {
     const thaw = winterBlocks(seed, sky)[1], from = thaw.start + thaw.days;
@@ -134,6 +138,7 @@ export function crustDays(seed: number, sky: Sky = false): { from: number; to: n
     if (crusts.size > 200) crusts.clear();
     crusts.set(key, c = { from, to });
   }
+  lastCrust = { seed, sky: kind, c };
   return c;
 }
 /** Does the snow carry you today? */

@@ -115,18 +115,19 @@ export function fellThrough(g: Game) {
  * Overflow on this lake tile now: on solid ice under deep enough snow, the same few patches for the
  * whole winter (fixed by the seed). Pure: the renderer draws them as darker, sunken snow. `day` is the season day (Game.season).
  */
-export function overflowAt(seed: number, tile: Tile, x: number, y: number, day: number): boolean {
+export function overflowAt(seed: number, tile: Tile, x: number, y: number, day: number, perMil = B.OVERFLOW_PER_MIL): boolean {
   if (tile !== Tile.Water && tile !== Tile.Deep) return false;
   if (iceState(day) !== 'solid' || snowCover(day) < B.OVERFLOW_SNOW) return false;
-  return hash2(hash2(seed, 0x0f10), x * 4099 + y) % 1000 < B.OVERFLOW_PER_MIL;
+  return hash2(hash2(seed, 0x0f10), x * 4099 + y) % 1000 < perMil;
 }
 
 /**
- * Slush on this lake tile today: the winter's patches, frozen solid while a cold spell lasts. The rules, both games'
- * pictures and the way a tapped walk goes round it all ask this.
+ * Slush on this lake tile today: the winter's patches, wider in the thaw, and frozen solid through a cold spell and
+ * under a crust. The rules, both games' pictures and the way a tapped walk goes round it all ask this.
  */
 export function slushAt(g: Game, x: number, y: number): boolean {
-  return g.climate.mark !== 'cold' && overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season);
+  const { mark } = g.climate;
+  return mark !== 'cold' && !g.crust() && overflowAt(g.s.seed, g.tileAt(x, y), x, y, g.season, mark === 'thaw' ? B.THAW_SLUSH : undefined);
 }
 
 export function steppedOverflow(g: Game, x: number, y: number) {
@@ -188,7 +189,7 @@ export function trailNewDay(g: Game, weather: string) {
 
 /** How hard walking is here: breaking trail through deep unpacked snow is hard work. */
 export function walkEffort(g: Game): number {
-  if (snowCover(g.season) < B.TRAIL_DEEP || packed(g, g.tx, g.ty)) return 1.5;
+  if (snowCover(g.season) < B.TRAIL_DEEP || packed(g, g.tx, g.ty) || g.crust()) return 1.5;
   const t = g.tileAt(g.tx, g.ty);
   if (t === Tile.Creek) return 1.5;
   return g.count('snowshoes') > 0 ? 1.9 : B.TRAIL_BREAK_EFFORT;

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Game } from '../src/sim/game';
 import { newGame, START_MINUTE } from '../src/sim/state';
-import { daylightHours, sunSunk, sunTimes, dayClimate, darkness } from '../src/sim/climate';
+import { crustDays, daylightHours, sunSunk, sunTimes, dayClimate, darkness } from '../src/sim/climate';
 import { longNightHours } from '../src/sim/nights';
 import { sunPos } from '../src/game/sun-shadow';
 import { moonlight } from '../src/sim/moon';
@@ -9,8 +9,9 @@ import * as LOOK from '../src/game/night-sky';
 import { brightMoon } from '../src/sim/deep-winter';
 import { hashString } from '../src/sim/rng';
 import { winterBlocks } from '../src/sim/winter-days';
-import { slushAt } from '../src/sim/winter';
 import { aurora } from '../src/sim/camera';
+import { slushAt, walkEffort } from '../src/sim/winter';
+import { raiderNight } from '../src/sim/raiders';
 import { snareOdds, huntOdds, tracksIn } from '../src/sim/wildlife';
 import { Tile } from '../src/sim/world';
 import * as B from '../src/sim/balance';
@@ -211,5 +212,116 @@ describe('a cold spell', () => {
     expect(today.snare / snareOdds(g, snare)).toBeCloseTo(B.MOVING_FOOD, 2);
     expect(today.hunt / huntOdds(g).small).toBeCloseTo(B.MOVING_FOOD, 2);
     expect(today.tracks / count(d)).toBeGreaterThan(1.5);
+  });
+});
+
+const quinzhee = (g: Game) => { const st = { id: 75, type: 'quinzhee' as const, x: g.tx, y: g.ty, progress: 999, built: true, fuel: 0, lastCheck: g.s.minute, vented: true, wear: 0 }; g.s.structures.push(st); g.onStructures?.(); return st; };
+/** Your clothes after so many minutes of it, begun dry (or as wet as said). */
+const soaked = (g: Game, minutes: number, wet = 0, sleeping = false) => { g.s.survivor.wetness = wet; for (let i = 0; i < minutes; i++) { g.s.survivor.core = 98.6; g.step(1, sleeping); } return g.s.survivor.wetness; };
+
+describe('the thaw', () => {
+  const seed = 'thaw-a', w = winter(seed);
+
+  it('gives a sign the evening before, a ring round the moon if there is one, and says when it comes', () => {
+    const eves = new Set<string>();
+    for (let i = 0; i < 14; i++) {
+      const at0 = winter('thaw' + i).thaw - 1, g = on('thaw' + i, at0, 12);
+      pass(g, 11 * 60);
+      const eve = g.s.log.filter((e) => /air has gone soft/.test(e.text)); expect(eve).toHaveLength(1);
+      const up = moonlight(g.s.seed, at0, sunTimes(at0).set + 1) > 0.15;
+      expect(/moon/.test(eve[0].text)).toBe(up); eves.add(eve[0].text);
+      if (i > 2) continue;
+      pass(g, 4 * 1440);
+      expect(said(g, /air has gone soft/)).toBe(1); expect(said(g, /running off every branch/)).toBe(1);
+      for (const e of g.s.log) if (/gone soft|every branch/.test(e.text)) expect(e.text).not.toMatch(/\d/);
+    }
+    expect(eves.size).toBe(2);
+  });
+
+  it('wets you out of doors, unless you have a fire or a roof', () => {
+    expect(soaked(on(seed, w.thaw, 11), 120)).toBeCloseTo(120 * B.THAW_WET, 5);
+    const byFire = on(seed, w.thaw, 11); fire(byFire); expect(soaked(byFire, 60, 50)).toBeLessThan(20);
+    expect(soaked(cabin(on(seed, w.thaw, 11)), 120, 50)).toBeLessThan(45);
+    expect(soaked(on(seed, w.thaw - 1, 11), 120)).toBe(0);
+    // The cold is back by the last night of it: nothing drips any more.
+    expect(soaked(on(seed, w.set - 1, 22), 60, 10)).toBeLessThan(10);
+  });
+
+  it('spreads the slush on the lake', () => {
+    const g = on(seed, w.plain, 12), tiles = lake(g), wet = (day: number) => { g.s.minute = at(day, 12); return tiles.filter(([x, y]) => slushAt(g, x, y)); };
+    const usual = wet(w.plain), thaw = wet(w.thaw);
+    expect(thaw.length / usual.length).toBeGreaterThan(3);
+    // It spreads from the patches you know.
+    const now = new Set(thaw.map(String)); for (const t of usual) expect(now.has(String(t))).toBe(true);
+    expect(wet(w.set + crustDays(g.s.seed).to - crustDays(g.s.seed).from)).toEqual(usual);
+  });
+
+  it('spoils fresh fish and meat, as days above freezing always have', () => {
+    const left = (day: number) => { const g = on(seed, day - 1, 23.9); g.s.inv.fish_raw = 1000; pass(g, 10); return g.s.inv.fish_raw; };
+    expect(left(w.thaw)).toBe(800); expect(left(w.thaw + 1)).toBe(800); expect(left(w.thaw - 1)).toBe(1000); expect(left(w.set)).toBe(1000);
+  });
+
+  it('makes a snow shelter sag and drip, and it is colder till you mend it with fresh snow', () => {
+    const g = on(seed, w.thaw, 11), st = quinzhee(g), mend = () => g.structureActions(st).find((a) => a.id === 'upkeep');
+    expect(mend()).toBeUndefined();
+    expect(soaked(g, 120, 0, true)).toBeCloseTo(120 * B.THAW_DRIP_IN, 5); // on your bedding
+    pass(g, 14 * 60); expect(st.wear).toBe(B.THAW_SAG);
+    expect(said(g, /roof of the quinzhee has sagged/)).toBe(1);
+    g.s.minute = at(w.thaw + 1, 13); expect(mend()!.disabled).toMatch(/too wet/);
+    pass(g, 1440); expect(st.wear).toBe(2 * B.THAW_SAG); expect(said(g, /roof of the quinzhee has sagged/)).toBe(1);
+    g.s.minute = at(w.set, 12);
+    const cold = g.shelterWarmth(st); expect(mend()!.disabled).toBeUndefined(); expect(mend()!.label).not.toMatch(/\d/);
+    g.perform('upkeep', mend()!.label);
+    expect(st.wear).toBe(0); expect(g.shelterWarmth(st)).toBeGreaterThan(cold * 1.3); expect(mend()).toBeUndefined();
+    // Any other winter day leaves it alone, and so does a thaw with nobody's quinzhee standing.
+    const dry = on(seed, w.plain, 12), other = quinzhee(dry); pass(dry, 1440); expect(other.wear).toBe(0);
+  });
+});
+
+describe('the crust', () => {
+  const seed = 'crust-a', w = winter(seed), n = hashString(seed), { to } = crustDays(n);
+
+  it('says so the morning it sets, and when fresh snow buries it', () => {
+    const g = on(seed, w.set - 1, 20);
+    pass(g, 5 * 60); expect(said(g, /frozen into a crust/)).toBe(1); expect(said(g, /buried the crust/)).toBe(0);
+    pass(g, (to - w.set) * 1440); expect(g.day).toBe(to); expect(said(g, /frozen into a crust/)).toBe(1); expect(said(g, /buried the crust/)).toBe(1);
+    for (const e of g.s.log) if (/crust/.test(e.text)) expect(e.text).not.toMatch(/\d/);
+  });
+
+  it('carries you anywhere, without snowshoes, and a load drags as easily as on bare ground', () => {
+    const g = on(seed, w.plain, 12), on1 = (day: number) => { g.s.minute = at(day, 12); return { speed: g.walkSpeed(), effort: walkEffort(g), haul: g.haulMinutes('heavy') }; };
+    let far = 0; while (g.tileAt(g.tx + far + 1, g.ty) !== Tile.Water && far < 5) far++;
+    g.s.structures.push({ id: 76, type: 'cabin', x: g.tx, y: Math.max(1, g.ty - 25), progress: 999, built: true, fuel: 0, lastCheck: 0 });
+    const deep = on1(w.plain), crust = on1(w.set), last = on1(to - 1), buried = on1(to);
+    expect(crust.speed).toBeGreaterThan(deep.speed * 1.5); expect(crust.effort).toBe(1.5); expect(deep.effort).toBe(B.TRAIL_BREAK_EFFORT);
+    expect(deep.haul / crust.haul).toBeCloseTo(B.HAUL_DEEP, 1);
+    expect(last).toEqual(crust); expect(buried).toEqual(deep);
+  });
+
+  it('has no slush under it', () => {
+    const g = on(seed, w.set, 12); expect(lake(g).filter(([x, y]) => slushAt(g, x, y))).toHaveLength(0);
+  });
+
+  it('carries the wolves too: what you leave out is found oftener, and by them', () => {
+    const g = on(seed, w.plain, 2), nights = (day: (k: number) => number) => {
+      let found = 0, wolves = 0; const all = 1500;
+      for (let i = 0; i < all; i++) { g.s.seed = hashString('raid' + i); g.s.minute = at(day(g.s.seed), 2); g.s.raider = null; g.s.inv.fish_raw = 2000; raiderNight(g, false); const r = g.s.raider as { kind: string } | null; if (r) { found++; if (r.kind === 'wolves') wolves++; } }
+      g.s.log.length = 0; return { found: found / all, wolves: wolves / found };
+    };
+    const usual = nights(() => 48), crust = nights((k) => crustDays(k).from + 1);
+    expect(usual.found).toBeCloseTo(B.RAIDER_FIND, 1); expect(crust.found).toBeGreaterThan(usual.found + 0.12);
+    expect(crust.wolves).toBeGreaterThan(usual.wolves + 0.2);
+  });
+
+  it('is loud underfoot: a hunt does worse, and the label says why', () => {
+    const g = on(seed, w.set, 12, { kit: ['bow', 'slingshot', ...KIT10.slice(0, 8)] }), hunts = () => { const h = huntOdds(g, 'bow'), s = huntOdds(g, 'sling'); return [h.small, s.small]; };
+    const loud = hunts(), labels = () => g.actionsHere().filter((a) => a.id === 'hunt' || a.id === 'sling').map((a) => a.label);
+    const [x, y] = (() => { for (let r = 0; r < 40; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (g.inBounds(g.tx + dx, g.ty + dy) && g.tileAt(g.tx + dx, g.ty + dy) === Tile.Forest) return [g.tx + dx, g.ty + dy]; throw new Error('no forest'); })();
+    g.s.x = x + 0.5; g.s.y = y + 0.5;
+    expect(labels()).toHaveLength(2); for (const l of labels()) expect(l).toMatch(/crust is loud underfoot/);
+    let d = to + 1; while (!['overcast', 'clear'].includes(dayClimate(n, d).weather) || dayClimate(n, d).mark) d++;
+    g.s.minute = at(d, 12); const quiet = hunts();
+    for (const i of [0, 1]) expect(loud[i] / quiet[i]).toBeCloseTo(B.CRUST_LOUD, 2);
+    for (const l of labels()) expect(l).not.toMatch(/crust/);
   });
 });

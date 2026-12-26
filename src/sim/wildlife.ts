@@ -67,7 +67,7 @@ export function landFish(g: Game, roll: Roll, fromNet = false) {
 }
 
   /** Hunting odds right here, right now (issue #11): tracks, light, weather and noise. */
-export type HuntOdds = { big: number; small: number; tracks: boolean; light: string; noisy: boolean };
+export type HuntOdds = { big: number; small: number; tracks: boolean; light: string; noisy: boolean; /** On a crust, loud underfoot: they hear you coming. */ crust?: boolean };
 export function huntOdds(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : 'sling'): HuntOdds {
   const day = g.day;
   const chunk = g.chunkOf(g.tx, g.ty);
@@ -86,8 +86,9 @@ export function huntOdds(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow'
   const big = bow ? (tracks ? B.BIG_GAME_TRACKS : B.BIG_GAME_NO_TRACKS) * time * weather * quiet * late : 0;
   const winterBirds = sday >= 26 ? 0.05 : 0;
   const small = ((bow ? B.SMALL_GAME_BOW : B.SMALL_GAME_SLING) + winterBirds) * Math.sqrt(time * weather * quiet);
-  const lean = WILD.lean(g) * g.gameLuck * DEEP.moving(g); // #117 wild: a lean spell; twist: a lean year. And the day a cold spell breaks
-  return { big: big * lean, small: small * lean, tracks, light: dark ? 'too dark' : golden ? 'good light' : '', noisy };
+  const crust = g.crust();
+  const lean = WILD.lean(g) * g.gameLuck * DEEP.moving(g) * (crust ? B.CRUST_LOUD : 1); // #117 wild: a lean spell; twist: a lean year. And the day a cold spell breaks
+  return { big: big * lean, small: small * lean, tracks, light: dark ? 'too dark' : golden ? 'good light' : '', noisy, crust };
 }
 
 /** `shown`: the odds the action's label showed when you set out (#45). Without it, the odds right now. */

@@ -422,7 +422,7 @@ export const DEEP_WINTER = [['cold', 40, 50, 3, 3, 0], ['thaw', 56, 65, 2, 2, 2]
 /** What each of those days does to the season's high (°F); the thaw has its own, THAW_HIGH. */
 export const WINTER_MARK_HIGH = { eve: 0, cold: -12, breaks: 8, warming: 14, thaw: 0, set: 18 };
 export const THAW_HIGH = 37;                  // give or take a degree or two
-export const THAW_NIGHT = 8;                  // and the night between is only this much colder
+export const THAW_NIGHT = 4;                  // and the nights are hardly colder: the warm wind blows through them
 export const CRUST_DAYS = 3;                  // the snow holds off at least this long after a thaw, so its crust lasts
 /** The light comes back: hours of day gained since midwinter = days x (LIGHT_BACK + days x LIGHT_FASTER): about 7 hours of day by day 60, 9 by day 90. */
 export const LIGHT_BACK = 0.02788;
@@ -443,3 +443,15 @@ export const COLD_AURORA = 2;                 // x AURORA_CHANCE
 /** The day it breaks, everything that lay low is about: snares and hunts pay this much oftener, and there are more tracks. */
 export const MOVING_FOOD = 1.5;
 export const MOVING_TRACKS = 2;
+/** The thaw: from this air on (°F) the snow lets go of its water. Out of doors with no fire you get wet, the slush spreads, and a snow shelter sags and drips. */
+export const THAW_DRIPS = 33;
+export const THAW_WET = 0.1;                  // wetness a minute out of doors, away from a fire (rain: 0.25)
+export const THAW_SLUSH = 120;                // per mil of lake tiles (else OVERFLOW_PER_MIL)
+export const THAW_SAG = 40;                   // a quinzhee's wear for each day of it
+export const THAW_DRIP_IN = 0.04;             // wetness a minute inside one
+export const SAG_MEND_FROM = 25;              // the wear from which you can heap fresh snow on it
+export const SAG_MEND_MIN = 45;               // (a shovel is quicker, as it is for building one)
+/** The crust it leaves, till the next snowfall: you walk anywhere as on a packed path. So do the wolves, and it's loud underfoot. */
+export const CRUST_RAIDERS = 0.6;             // RAIDER_FIND on the crust
+export const CRUST_WOLVES = 0.6;              // RAIDER_WOLVES
+export const CRUST_LOUD = 0.7;                // x the odds of a hunt
