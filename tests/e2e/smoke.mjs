@@ -135,7 +135,7 @@ async function tapChecks(page, vp, where, key, clientOf, tapAt) {
   const panelOf = () => page.evaluate(() => { const p = document.querySelector('#panel'); return p && !p.classList.contains('hidden') ? { cls: p.className, t: p.querySelector('h3')?.textContent ?? '', items: [...p.querySelectorAll('.mi .l')].map((x) => x.textContent) } : null; });
   await page.evaluate(() => { const g = window.holdout.game; g.s.minute = Math.floor(g.s.minute / 1440) * 1440 + 11 * 60; });
   await page.waitForTimeout(300);
-  /** A tree in sight 2.5-7 tiles off whose trunk a tap lands on, as a client point (or null). */
+  /** A tree in sight 2.5-7 tiles off whose trunk a tap lands on, a few pixels to any side of it too (something may lie at its foot), as a client point (or null). */
   const findTree = (skip = [], far = 7) => page.evaluate(([skip, far]) => {
     const sc = window.holdout.scene, g = window.holdout.game, cam = sc.cameras.main, cv = sc.game.canvas, r = cv.getBoundingClientRect(), v = cam.worldView;
     const client = (wx, wy) => ({ x: r.left + (wx - v.x) * cam.zoomX * (r.width / cv.width), y: r.top + (wy - v.y) * cam.zoomY * (r.height / cv.height) });
@@ -149,8 +149,8 @@ async function tapChecks(page, vp, where, key, clientOf, tapAt) {
       const b = img.getBounds();
       const c = client(b.centerX, b.bottom - b.height * 0.1);
       if (c.x < 30 || c.x > r.width - 30 || c.y < 140 || c.y > r.height - 220) continue;
-      const hit = sc.thingAt(c.x, c.y);
-      if (hit.kind === 'obj' && hit.id === o.id) out.push({ id: o.id, type: o.type, d, ...c });
+      const on = [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5]].every(([x, y]) => { const hit = sc.thingAt(c.x + x, c.y + y); return hit.kind === 'obj' && hit.id === o.id; });
+      if (on) out.push({ id: o.id, type: o.type, d, ...c });
     }
     out.sort((a, b) => a.d - b.d);
     return out[0] ?? null;
@@ -203,6 +203,7 @@ async function tapChecks(page, vp, where, key, clientOf, tapAt) {
   // 4 s a tile, for CI's laptop pass draws 2 to 4 frames a second and each frame walks you a tenth of a second's worth at most.
   let tree = null, way = 0;
   for (const not = []; !tree && not.length < 8;) {
+    await settled(); // or the picture has moved on by the time the tap lands: on the deadfall beside the trunk (map wolf-bay-31:11)
     const t = await findTree(not);
     if (!t) break;
     const f0 = await page.evaluate(() => window.holdout.scene.game.loop.frame);
