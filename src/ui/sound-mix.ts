@@ -78,7 +78,7 @@ export function bodyMix(v: BodyState, moving: boolean, working: boolean, hurt = 
 /** The bad foot with a sprain lands this much softer. */
 export const LIMP_SOFT = 0.5;
 
-export type Surface = 'grass' | 'forest' | 'sand' | 'rock' | 'bog' | 'snow' | 'squeak' | 'slush' | 'crust' | 'ice' | 'thinice' | 'thindeep';
+export type Surface = 'grass' | 'forest' | 'sand' | 'rock' | 'bog' | 'snow' | 'squeak' | 'slush' | 'crust' | 'ice' | 'thinice' | 'thindeep' | 'wade' | 'shoes';
 
 /**
  * #84: snow underfoot by how cold the air is: it squeaks when it's well below freezing, crunches
@@ -90,14 +90,18 @@ export function snowStep(airF: number): Surface {
   return airF < SQUEAK_BELOW ? 'squeak' : airF > SLUSH_ABOVE ? 'slush' : 'snow';
 }
 
-/** What a foot lands on: snow over everything once it lies deep enough, ice out on the frozen lake. `crust`: the snow carries you (Game.crust). */
-export function surfaceAt(tile: number, snow: number, ice: 'open' | 'thin' | 'solid', airF = 20, crust = false): Surface {
+/**
+ * What a foot lands on: snow over everything once it lies deep enough, ice out on the frozen lake. `crust`: the snow carries you
+ * (Game.crust). `deep`: how far you wade in the deep snow of late winter, 0 to 1 (wadeDepth in ../game/far-look.ts).
+ */
+export function surfaceAt(tile: number, snow: number, ice: 'open' | 'thin' | 'solid', airF = 20, crust = false, deep = 0): Surface {
   if (tile === Tile.Water || tile === Tile.Deep || tile === Tile.Creek) {
     if (ice === 'open') return 'bog';
     // #79: thin ice sounds hollow, and hollower still over deep water.
     if (ice === 'thin') return tile === Tile.Deep ? 'thindeep' : 'thinice';
     return snow > 0.5 ? crust ? 'crust' : snowStep(airF) : 'ice';
   }
+  if (snow > 0.35 && deep > 0 && !crust && airF <= SLUSH_ABOVE) return deep > 0.5 ? 'wade' : 'shoes';
   if (snow > 0.35) return crust ? 'crust' : snowStep(airF);
   if (tile === Tile.Rock) return 'rock';
   if (tile === Tile.Sand) return 'sand';
@@ -125,10 +129,24 @@ export const STEP: Record<Surface, StepVoice> = {
   squeak: { kind: 'noise', hz: 1500, sweep: 2500, q: 12, gain: 0.08, ms: 120, grains: 2 }, // #84 hard cold: a resonant squeal rising
   slush: { kind: 'noise', hz: 950, sweep: 280, q: 1.3, gain: 0.07, ms: 160, grains: 2 }, // #84 near the thaw: wet and heavy
   crust: { kind: 'noise', hz: 3000, sweep: 1300, q: 2.2, gain: 0.1, ms: 130, grains: 6 }, // the thaw's crust: it breaks under every step like thin glass
+  wade: { kind: 'noise', hz: 1100, sweep: 420, q: 0.7, gain: 0.085, ms: 340, grains: 3 }, // to the thighs: a long soft shove, no crunch in it
+  shoes: { kind: 'noise', hz: 1900, sweep: 1000, q: 0.9, gain: 0.07, ms: 170, grains: 3 }, // snowshoes: the web pats down and sinks a little
   ice: { kind: 'thump', hz: 140, sweep: 70, q: 1, gain: 0.1, ms: 110, grains: 1 }, // a dull knock
   thinice: { kind: 'thump', hz: 330, sweep: 190, q: 6, gain: 0.09, ms: 95, grains: 3, zing: 0.25 }, // hollow, with tinkling cracks
   thindeep: { kind: 'thump', hz: 250, sweep: 120, q: 9, gain: 0.1, ms: 160, grains: 3, zing: 0.5 }, // hollower still, zings that run off
 };
+
+/** The toboggan coming along behind you, once a step: boards hissing over snow, and lower and louder with meat on them. */
+export const SLIDE: Record<'empty' | 'loaded', { hz: number; sweep: number; q: number; gain: number; ms: number }> = {
+  empty: { hz: 2600, sweep: 1900, q: 0.8, gain: 0.018, ms: 420 },
+  loaded: { hz: 1300, sweep: 850, q: 0.8, gain: 0.034, ms: 520 },
+};
+
+/** Where to put a sound that comes from further off than you could hear it: on its own side of you, `within` tiles away. */
+export function towards(me: { x: number; y: number }, at: { x: number; y: number }, within: number): { x: number; y: number } {
+  const dx = at.x - me.x, dy = at.y - me.y, k = Math.min(1, within / (Math.hypot(dx, dy) || 1));
+  return { x: me.x + dx * k, y: me.y + dy * k };
+}
 
 /**
  * The campfire by ear (#75): a roar under fresh logs, crackle that thins as the fuel burns down,

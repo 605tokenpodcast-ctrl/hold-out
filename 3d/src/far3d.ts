@@ -49,7 +49,8 @@ export class FarCountry {
   /** The hares' runways as they lie, each worked out when you first come near it. */
   private runs = new Map<number, { way: Way; prints: Print[]; heaps: Pellet[] }>(); private runsOn = false; private worn: Grooves; private sled: Sled;
 
-  constructor(private g: Game, private land: Land, private plants: Plants, private tracks: Tracks, private animals: Animals, camp: Camp, private floor: (x: number, y: number) => number, crowns: () => Iterable<{ x: number; z: number; h: number }>, fog: THREE.Fog) {
+  constructor(private g: Game, private land: Land, private plants: Plants, private tracks: Tracks, private animals: Animals, camp: Camp, private floor: (x: number, y: number) => number, crowns: () => Iterable<{ x: number; z: number; h: number }>, fog: THREE.Fog,
+    private heard?: (x: number, y: number, off: boolean) => void) {
     this.droppings = new Droppings(floor); this.ravens = new Ravens(floor, crowns, fog); this.worn = new Grooves(floor, 700);
     this.sled = new Sled(g, {
       floor, posts: (x, z) => this.postsBy(x, z), solids: () => camp.solids, mats: () => camp.mats, slid: (x, z) => tracks.slid(x, z),
@@ -99,7 +100,7 @@ export class FarCountry {
     this.land.tread(T); this.clear(T.yard.trod);
     const trees = [...this.plants.spots.values()].filter((p) => T.signs.bitten.has(p.o.id) && isTree(p.o.type)), parts = [bedIce(T, this.floor, this.ice), stubs(trees, this.bitten)];
     YARD.value.set((yd.x + 0.5) * S, (yd.y + 0.5) * S, (YARD_R + 2.5) * S); this.group.add(...parts);
-    this.herd = new Herd(g, this.animals, this.floor, posts); this.group.add(this.herd.group);
+    this.herd = new Herd(g, this.animals, this.floor, posts, this.heard); this.group.add(this.herd.group);
     this.yard = { T, prints, heaps: dung, parts };
   }
   /** Ground they've trodden: nothing small stands on it, and no snow lies heaped. */

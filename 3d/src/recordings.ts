@@ -99,6 +99,8 @@ const RIDE: Record<Ride, number> = { boat: 0.4, heli: 0.47, plane: 0.7 };
 export const SNOW: Partial<Record<Surface, { gain: number; rate: number; top: number }>> = {
   squeak: { gain: 0.075, rate: 1.16, top: 14000 }, snow: { gain: 0.085, rate: 1, top: 12000 }, slush: { gain: 0.1, rate: 0.82, top: 2600 },
   crust: { gain: 0.125, rate: 1.3, top: 16000 },
+  // Slowed down, a crunch is a long shove: to the thighs in deep snow, and less of one under a snowshoe.
+  wade: { gain: 0.13, rate: 0.55, top: 1700 }, shoes: { gain: 0.105, rate: 0.78, top: 5200 },
 };
 const STEPS = Array.from({ length: 10 }, (_, i) => `snow${i + 1}`);
 

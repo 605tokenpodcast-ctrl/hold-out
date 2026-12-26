@@ -93,7 +93,7 @@ export class FarLayer {
     } else {
       const lie = m.at.pose === 'lie';
       m.next -= dt;
-      if (m.next <= 0) { m.next = 3 + Math.random() * 5; if (!lie && Math.random() < 0.3) this.heard?.(x / TS, y / TS, false); }
+      if (m.next <= 0) { m.next = 3 + Math.random() * 5; if (!lie && Math.random() < 0.2) this.heard?.(x / TS, y / TS, false); }
       // Browsing, it chews with its head down between twigs.
       const tex = lie ? 'moose_lie' : m.at.pose === 'feed' && m.next > 1.6 ? 'moose_feed' : 'moose_stand';
       if (img.texture.key !== tex) img.setTexture(tex);

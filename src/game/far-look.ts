@@ -114,6 +114,9 @@ export function sledPlace(g: Game): 'camp' | 'behind' | null {
   return c && Math.hypot(c.x + 0.5 - g.s.x, c.y + 0.5 - g.s.y) <= B.HAUL_FREE_TILES ? 'camp' : 'behind';
 }
 
+/** What it does behind you as you walk, if it's on its line: runs along empty, or drags with meat on it. */
+export const dragging = (g: Game): 'empty' | 'loaded' | null => (sledPlace(g) !== 'behind' ? null : packedAt(g) === null ? 'empty' : 'loaded');
+
 /** Minutes after you loaded meat on it that it still lies there, if you haven't been back at camp. */
 export const LADEN = 480;
 /** When you last packed meat out, if it wasn't long ago (the log says). */

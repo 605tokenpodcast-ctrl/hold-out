@@ -25,7 +25,8 @@ export class Herd {
   readonly group = new THREE.Group();
   private all: Moose[] = []; private key = ''; private asked = 0; private ray = new THREE.Vector3();
 
-  constructor(private g: Game, private animals: Animals, private floor: (x: number, y: number) => number, private posts: Post[]) {}
+  constructor(private g: Game, private animals: Animals, private floor: (x: number, y: number) => number, private posts: Post[],
+    /** Brush moving as one of them shifts about, or makes off (tiles). */ private heard?: (x: number, y: number, off: boolean) => void) {}
 
   /** `hunting`: you've an animal in front of you, and none but that may be there. */
   update(dt: number, hunting: boolean, cam: THREE.Camera) {
@@ -44,7 +45,7 @@ export class Herd {
     this.key = key;
     // Whoever is nearest goes to each new place; whoever's left over goes off, and whoever's missing comes in.
     const free = this.all.filter((a) => a.to || Math.hypot(a.x - this.g.s.x, a.y - this.g.s.y) < LOST - 6), s = this.g.s;
-    for (const a of this.all) a.to = null;
+    const had = new Set(this.all.filter((a) => a.to)); for (const a of this.all) a.to = null;
     for (const p of now) {
       const a = free.sort((q, r) => Math.hypot(q.x - p.x, q.y - p.y) - Math.hypot(r.x - p.x, r.y - p.y)).shift(), to = { ...p, a: this.roomy(p) };
       if (a) { a.to = to; a.gone = 0; continue; }
@@ -52,6 +53,7 @@ export class Herd {
       const m = new Creature('moose', true), x = p.x + Math.cos(way) * back, y = p.y + Math.sin(way) * back; m.look.show.value = 0; m.ground = (X, Z) => this.floor(X / S, Z / S); this.group.add(m.root);
       this.all.push({ m, to, x, y, yaw: far ? facing(Math.cos(to.a), Math.sin(to.a)) : facing(-Math.cos(way), -Math.sin(way)), v: 0, head: way + Math.PI, probe: 0, tilt: 0, lain: far && p.pose === 'lie' ? 1 : 0, for: 0, doing: { yaw: 0, nod: 0, down: 0 }, step: 0, gone: 0 });
     }
+    for (const a of had) if (!a.to) this.heard?.(a.x, a.y, true);
   }
   /** The way it stands there (radians over the map), as near as may be to the one it's given, with no trunk through its shoulders or in its face. One lying down lies along its bed, one way or the other. */
   private roomy(p: Stander): number {
@@ -85,6 +87,7 @@ export class Herd {
     if (a.for <= 0) {
       const at = clamp(turnTo(a.yaw, facing(s.x - a.x, s.y - a.y)), -1.4, 1.4), r = Math.random(), p = a.to?.pose; a.for = 3 + Math.random() * 6;
       a.doing = p === 'feed' ? (r < 0.4 ? { yaw: (Math.random() - 0.5) * 1.1, nod: 0.42, down: 0 } : r < 0.75 ? { yaw: 0, nod: 0, down: 0.9 } : { yaw: at, nod: 0.05, down: 0 }) : p === 'lie' ? (r < 0.3 ? { yaw: at * 0.8, nod: 0.05, down: 0 } : { yaw: (Math.random() - 0.5) * 0.8, nod: -0.08, down: 0.12 }) : r < 0.45 ? { yaw: at, nod: 0.05, down: 0 } : { yaw: (Math.random() - 0.5) * 1.2, nod: 0, down: r < 0.6 ? 0.35 : 0 };
+      if (p && p !== 'lie' && Math.random() < 0.2) this.heard?.(a.x, a.y, false);
       if (p === 'feed' && r > 0.6 && a.to && !walks) { const k = 0.28 * (Math.random() < 0.5 ? 1 : -0.6); a.to.x += Math.cos(a.to.a) * k; a.to.y += Math.sin(a.to.a) * k; a.step = 1; }
     }
     const w = m.want, D = a.doing, still = a.v < 0.1; w.yaw = still ? D.yaw : 0; w.nod = still ? D.nod : 0; w.down = still ? D.down : 0; w.sway = still ? Math.sin(a.for * 0.6) * 0.25 : 0;

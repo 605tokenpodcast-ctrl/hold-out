@@ -80,7 +80,8 @@ describe('the moose yard, trodden into the ground', () => {
 
 describe('the moose in it', () => {
   const calm = () => { when(g, day, 12); at(g, yd.x + YARD_NEAR + 3, yd.y); g.s.yard = undefined; };
-  const herd = () => new Herd(g, { clearest: (_x: number, _y: number, dx: number, dy: number) => Math.atan2(dy, dx) } as unknown as Animals, (x, y) => relief.at(x, y) - T.at(x, y), all);
+  const heard: { x: number; y: number; off: boolean }[] = [];
+  const herd = () => new Herd(g, { clearest: (_x: number, _y: number, dx: number, dy: number) => Math.atan2(dy, dx) } as unknown as Animals, (x, y) => relief.at(x, y) - T.at(x, y), all, (x, y, off) => heard.push({ x, y, off }));
   const cam = looking([(yd.x + YARD_NEAR + 5) * S, 14, yd.y * S], [yd.x * S, 8, yd.y * S]), run = (h: Herd, secs: number, hunting = false) => { for (let t = 0; t < secs; t += 0.1) h.update(0.1, hunting, cam); };
   it('stand, feed and lie where the rules have them, and none is there while you hunt', () => {
     calm(); const h = herd(), now = mooseAbout(g); expect(now.length).toBe(3); run(h, 40);
@@ -90,8 +91,10 @@ describe('the moose in it', () => {
     run(h, 0.1, true); expect(h.about()).toEqual([]); expect(h.group.children.length).toBe(0); expect([...h.footing()].length).toBe(0); h.dispose();
   });
   it('go off on foot when they have heard you, thinning out only a long way off, and come back in on foot', () => {
-    calm(); const h = herd(); run(h, 40);
+    calm(); const h = herd(); heard.length = 0; run(h, 40); expect(heard.some((q) => q.off)).toBe(false);
     step(g, yd.x + YARD_NEAR - 2, yd.y); expect(mooseAbout(g)).toEqual([]); run(h, 0.5); expect(h.about().length).toBe(3);
+    // Each is heard once as it makes off, from where it stood.
+    const left = heard.filter((q) => q.off); expect(left.length).toBe(3); for (const q of left) expect(h.about().some((a) => Math.hypot(a.x - q.x, a.y - q.y) < 1)).toBe(true);
     let last = h.about();
     for (let t = 0; t < 60 && last.length; t += 0.1) { h.update(0.1, false, cam); const now = h.about(); for (const a of now) { const b = last.reduce((p, q) => (Math.hypot(p.x - a.x, p.y - a.y) < Math.hypot(q.x - a.x, q.y - a.y) ? p : q)); expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(0.25); if (a.show < 1 && t < 15) expect(Math.hypot(a.x - g.s.x, a.y - g.s.y)).toBeGreaterThan(24); } last = now; }
     expect(last).toEqual([]);

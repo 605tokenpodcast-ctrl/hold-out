@@ -35,7 +35,6 @@ import { workFor, POSE_FRAMES, type Work } from './work-look';
 import type { Ui } from '../ui/ui';
 import { sound } from '../ui/sound';
 import { conditionMix } from '../ui/sound-mix';
-import { surfaceAt, squelch } from '../ui/sound-mix';
 import { SIGHT_CALL } from '../ui/ambience';
 import { CampRobbers } from './scavengers';
 import { Songbirds } from './songbirdLayer';
@@ -1254,7 +1253,7 @@ export class WorldScene extends Phaser.Scene {
     // #74: with a sprain, the bad foot (frame 1) lands soft.
     const stride = Math.floor((this.walkT + 1) / 2);
     if (moving && stride !== this.lastStride) {
-      sound.step(surfaceAt(g.tileAt(Math.floor(g.s.x), Math.floor(g.s.y)), snowCover(g.season), iceState(g.season), g.air, g.crust()), motion.limp && stride % 2 === 1, squelch(v.wetness));
+      sound.walk(g, motion.limp && stride % 2 === 1);
     }
     this.lastStride = stride;
     this.player.setTexture(survTexture(this, this.facing, frame, bodyKey(bodyLook(v, g.s.frostbite))));
