@@ -42,14 +42,15 @@ const PAD = 0.32;
 /**
  * A shelter's shape, in its own metres (see `shelter` in camp.ts, which draws it). `stage` 3 is finished; before that it's as much as
  * has been built: a cabin's walls so far, a snow heap part grown, boughs or a tarp part on. Bare poles are nothing to the eye.
+ * `shut`: a cabin's door is shut across its doorway, not standing ajar.
  */
-function shape(type: string, stage: number): Shape | null {
+function shape(type: string, stage: number, shut = false): Shape | null {
   const B = BODY[type]; if (!B) return null;
   const w = B.half, done = stage === 3, on = done ? 1 : stage * 0.4, long = B.far - B.near;
   if (type === 'cabin') {
     // Log walls; and over them a roof that overhangs all round, out to the tips of its boughs, with snow and a pole on its ridge; the
-    // chimney; and the door, standing ajar. Under the eaves is open air.
-    const out = w + 0.7, wall = done ? 2.2 : [0.8, 1.3, 2.0][stage] ?? 0.8, END = 0.36, hinge = [-0.5, B.near - 0.17], swing = [-0.582, -0.813];
+    // chimney; and the door, where it stands ajar (shut, it lies against the wall). Under the eaves is open air.
+    const out = w + 0.7, wall = done ? 2.2 : [0.8, 1.3, 2.0][stage] ?? 0.8, END = 0.36, hinge = [-0.5, B.near - 0.19], swing = [-0.582, -0.813];
     return (a, b, h, e) => {
       const x = Math.abs(a);
       if (h < wall + e) {
@@ -60,7 +61,7 @@ function shape(type: string, stage: number): Shape | null {
       }
       if (!done) return false;
       if (Math.abs(a - w * 0.76) < 0.4 + e && Math.abs(b - (B.far - 1.35)) < 0.4 + e && h < 3.6 + e) return true;
-      if (h < 1.82 + e) { const pa = a - hinge[0], pb = b - hinge[1], along = pa * swing[0] + pb * swing[1]; if (along > -e && along < 0.8 + e && Math.abs(pa * swing[1] - pb * swing[0]) < 0.05 + e) return true; }
+      if (!shut && h < 1.9 + e) { const pa = a - hinge[0], pb = b - hinge[1], along = pa * swing[0] + pb * swing[1]; if (along > -e && along < 0.98 + e && Math.abs(pa * swing[1] - pb * swing[0]) < 0.07 + e) return true; }
       return x < out + e && b > B.near - 0.6 - e && b < B.far + 0.6 + e && h > 1.9 - e && h < 2.2 + 1.9 * Math.max(0, 1 - x / out) + e;
     };
   }
@@ -79,9 +80,12 @@ function shape(type: string, stage: number): Shape | null {
   return null;
 }
 
-/** The hull of a shelter standing at (x, y, z) with its body running (dx, dz) from there, or null while there's nothing of it but poles. */
-export function hullOf(type: string, stage: number, x: number, y: number, z: number, dx: number, dz: number): Hull | null {
-  const solid = shape(type, stage), B = BODY[type];
+/**
+ * The hull of a shelter standing at (x, y, z) with its body running (dx, dz) from there, or null while there's nothing of it but poles.
+ * `shut`: its door is (a cabin's).
+ */
+export function hullOf(type: string, stage: number, x: number, y: number, z: number, dx: number, dz: number, shut = false): Hull | null {
+  const solid = shape(type, stage, shut), B = BODY[type];
   return solid && { type, x, y, z, dx, dz, solid, reach: Math.hypot(B.half + 0.8, B.far + 0.9), foot: FOOT[type], eaves: type === 'cabin' && stage === 3 ? EAVES : undefined };
 }
 

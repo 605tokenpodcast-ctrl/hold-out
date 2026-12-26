@@ -4,8 +4,9 @@ import { BODY, NONE, TOP, about, clearTo, clearView, hullOf, openSide, standOff,
 import { SHELTER_TYPES } from '../../src/sim/data';
 
 type V = readonly [number, number, number];
-// A cabin with its doorstep at (0, 0) and its body running north (-z), and a lean-to nine metres east of it.
-const cabin = hullOf('cabin', 3, 0, 0, 0, 0, -1)!, lean = hullOf('leanto', 3, 9, 0, 0, 0, -1)!;
+// A cabin with its doorstep at (0, 0) and its body running north (-z), its door standing ajar, and a lean-to nine metres east of it.
+// And the same cabin with its door shut.
+const cabin = hullOf('cabin', 3, 0, 0, 0, 0, -1)!, lean = hullOf('leanto', 3, 9, 0, 0, 0, -1)!, shut = hullOf('cabin', 3, 0, 0, 0, 0, -1, true)!;
 const eyeAt = (p: V, yaw: number, pitch: number, d: number): V => [p[0] - Math.sin(yaw) * Math.cos(pitch) * d, p[1] + Math.sin(pitch) * d, p[2] + Math.cos(yaw) * Math.cos(pitch) * d];
 const inside = (c: Hull, q: V, e: number) => { const x = q[0] - c.x, z = q[2] - c.z; return c.solid(-x * c.dz + z * c.dx, x * c.dx + z * c.dz, q[1] - c.y, e); };
 
@@ -81,6 +82,9 @@ describe('the eye and your shelters', () => {
     const past = openSide([cabin], p, yaw, 0.2, 6, -1);
     expect(past).toBeLessThan(-off - 0.2); expect(past).toBeGreaterThan(-2.4); expect(standOff([cabin], p, yaw + past, 0.2, 6)).toBe(6);
     expect(standOff([cabin], p, yaw - off, 0.2, 6, true), 'behind the door').toBeLessThan(1.5);
+    // With the door shut there's nothing standing out there, and one side is as open as the other.
+    expect(inside(cabin, [-0.79, 1, -0.2], 0), 'the middle of the leaf, ajar').toBe(true); expect(inside(shut, [-0.79, 1, -0.2], 0.06)).toBe(false);
+    expect(openSide([shut], p, yaw, 0.2, 6, 1)).toBeCloseTo(off); expect(openSide([shut], p, yaw, 0.2, 6, -1)).toBeCloseTo(-off); expect(standOff([shut], p, yaw - off, 0.2, 6)).toBe(6);
   });
 
   it('settles for the best side when none is quite open', () => {
@@ -116,10 +120,10 @@ describe('the eye and your shelters', () => {
     // The wall stands where the eye meets it (all but the ends of its logs, which you may brush).
     for (let i = 0; i < 40; i++) { const x = -4 + (i % 8) * 1.1, z = 1 - Math.floor(i / 8) * 1.8; if (inside(cabin, [x, 0.9, z], 0)) expect(gap(cabin, x, z), `${x}, ${z}`).toBeLessThan(0.2); }
     // And a walker hard against it (0.27 for their own width, and the little way off at which their steps turn aside) is clear of it all: head, and both sides.
-    // (All but the door standing ajar, which is no wall: you brush past it, as you always did.)
-    for (let i = 0; i < 80; i++) { const a = i * 0.0785, x = Math.sin(a) * 6, z = mid + Math.cos(a) * 6, w = wallBy(cabin, x, z), l = Math.hypot(w.x - x, w.z - z), k = (w.r + 0.4) / l, at: V = [w.x + (x - w.x) * k, 1.5, w.z + (z - w.z) * k];
-      if (at[0] > -1.5 && at[0] < -0.2 && at[2] > -0.8 && at[2] < 0.4) continue;
-      for (const [ox, oz] of [[0, 0], [0.14, 0], [-0.14, 0], [0, 0.14], [0, -0.14]]) for (const h of [1.5, 0.8]) expect(inside(cabin, [at[0] + ox, h, at[2] + oz], 0.06), `at ${at[0].toFixed(2)}, ${at[2].toFixed(2)}`).toBe(false); }
+    // (All but the door standing ajar, which is no wall: you brush past it, as you always did. Shut, it's out of the way.)
+    for (const c of [cabin, shut]) for (let i = 0; i < 80; i++) { const a = i * 0.0785, x = Math.sin(a) * 6, z = mid + Math.cos(a) * 6, w = wallBy(c, x, z), l = Math.hypot(w.x - x, w.z - z), k = (w.r + 0.4) / l, at: V = [w.x + (x - w.x) * k, 1.5, w.z + (z - w.z) * k];
+      if (c === cabin && at[0] > -1.5 && at[0] < -0.2 && at[2] > -0.9 && at[2] < 0.5) continue;
+      for (const [ox, oz] of [[0, 0], [0.14, 0], [-0.14, 0], [0, 0.14], [0, -0.14]]) for (const h of [1.5, 0.8]) expect(inside(c, [at[0] + ox, h, at[2] + oz], 0.06), `at ${at[0].toFixed(2)}, ${at[2].toFixed(2)}`).toBe(false); }
     // Up the hill from a cabin its eaves are at your waist: no walking under them there. (None yet on one that's still going up.)
     const eaves = cabin.eaves!;
     expect(wallBy(cabin, half + 2, mid, 1).x).toBeCloseTo(eaves[0] - eaves[3]); expect(wallBy(cabin, half + 2, mid, 2.6).x).toBeCloseTo(half - round);

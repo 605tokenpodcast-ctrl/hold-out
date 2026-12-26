@@ -198,11 +198,15 @@ describe('the camp', () => {
 
   it('is no bigger than the eye takes it to be: all of a finished shelter that could hide you is in the shape the eye keeps out of', () => {
     // With the pictures of real boughs, as in the game. What lies about its foot (the snow dug out of a snow shelter), and a lean-to's poles and lines, hide nobody.
+    // A cabin twice: with its door standing ajar, and with it shut (#245).
     const g = new Game(newGame('camp', 0, [])); g.s.inv = {};
-    g.s.structures = SHELTER_TYPES.map((type, i) => ({ id: 900 + i, type, x: Math.floor(g.s.x) + i * 6, y: Math.floor(g.s.y), progress: 9999, built: true, fuel: 0, lastCheck: 0 }) as Structure);
+    g.s.structures = [...SHELTER_TYPES, 'cabin' as const].map((type, i) => ({ id: 900 + i, type, x: Math.floor(g.s.x) + i * 6, y: Math.floor(g.s.y), progress: 9999, built: true, fuel: 0, lastCheck: 0, ...(i === SHELTER_TYPES.length ? { doorShut: true } : {}) }) as Structure);
     const camp = new Camp(g, { relief: { at: () => 0 }, floor: () => 0 } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, { thatch: new THREE.Texture(), eaves: new THREE.Texture() } as unknown as Textures);
     camp.refresh(true); camp.group.updateMatrixWorld(true);
-    expect(camp.hulls.map((c) => c.type)).toEqual(SHELTER_TYPES);
+    expect(camp.hulls.map((c) => c.type)).toEqual([...SHELTER_TYPES, 'cabin']);
+    // The door ajar is in the one cabin's shape and not the other's: half way along the leaf, a metre up.
+    const leaf = (c: typeof camp.hulls[0]) => c.solid(-0.79, 0.2, 1, 0), cabins = camp.hulls.filter((c) => c.type === 'cabin');
+    expect(cabins.map(leaf)).toEqual([true, false]);
     const v = new THREE.Vector3();
     for (const c of camp.hulls) {
       let seen = 0, out = 0, worst = '';
