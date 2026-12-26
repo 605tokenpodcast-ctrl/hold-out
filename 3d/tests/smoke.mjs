@@ -220,14 +220,23 @@ async function play(v) {
 
   // Tap a tree: walk to it, its menu opens, fell it. Only where the forest itself takes the tap, not the map or a button over it.
   const tapAt = (p) => (touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
+  // Only a tree on your side of any creek: a tap never wades one (#107), it says you'd have to. So a refusal here is a fault.
   const findTree = (tried = []) => page.evaluate((tried) => {
     const sc = window.holdout.scene, g = window.holdout.game, W = innerWidth, H = innerHeight, keep = sc.cam.yaw;
+    const x0 = Math.floor(g.s.x), y0 = Math.floor(g.s.y), dry = new Set([g.idx(x0, y0)]), todo = [[x0, y0]];
+    while (todo.length) {
+      const [x, y] = todo.shift();
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        if (Math.hypot(nx - x0, ny - y0) > 16 || !g.inBounds(nx, ny) || dry.has(g.idx(nx, ny)) || !g.canWalk(nx, ny) || g.tileAt(nx, ny) === 7 || !sc.canSee(nx, ny)) continue;
+        dry.add(g.idx(nx, ny)); todo.push([nx, ny]);
+      }
+    }
     for (let turn = 0; turn < 12; turn++) {
       sc.cam.yaw = keep + turn * Math.PI / 6; sc.cam.lookAt = performance.now() + 1e6; sc.draw(0);
       const out = [];
       for (const sp of sc.plants.spots.values()) {
         const o = sp.o, d = Math.hypot(o.x + 0.5 - g.s.x, o.y + 0.5 - g.s.y);
-        if (tried.includes(o.id) || !/spruce|birch/.test(o.type) || g.amountOf(o) <= 0 || d < 2.5 || d > 14) continue;
+        if (tried.includes(o.id) || !/spruce|birch/.test(o.type) || g.amountOf(o) <= 0 || d < 2.5 || d > 14 || !dry.has(g.idx(o.x, o.y))) continue;
         for (const up of [1.2, 0.6, 2.2]) {
           const p = sc.camera.position.clone().set(sp.x, sp.y + up, sp.z).project(sc.camera), x = (p.x + 1) / 2 * W, y = (1 - p.y) / 2 * H;
           if (p.z > 1 || x < 20 || x > W - 20 || y < 20 || y > H - 20 || document.elementFromPoint(x, y) !== sc.renderer.domElement) continue;
@@ -239,24 +248,34 @@ async function play(v) {
     return null;
   }, tried);
   // Deep in a thicket (nine trees or more within two steps, about one forest spot in 250) the nearest trunks take every tap,
-  // so none further off can be aimed at. Then it steps out to the clearest ground close by and looks again.
+  // so none further off can be aimed at; and on a spit between creeks every tree near by can be over the water. Then it goes to the
+  // clearest ground close by with a few trees round it and nothing wet on the way to them, and looks again.
   const stepOut = () => page.evaluate(() => {
-    const g = window.holdout.game, trees = g.world.objects.filter((o) => /spruce|birch|snag/.test(o.type) && g.amountOf(o) > 0), from = { x: g.s.x, y: g.s.y };
-    const close = (x, y) => trees.filter((o) => Math.hypot(o.x + 0.5 - x, o.y + 0.5 - y) < 2.5).length;
-    let best = { ...from, n: close(from.x, from.y) }; const was = best.n;
-    for (let dy = -8; dy <= 8; dy++) for (let dx = -8; dx <= 8; dx++) {
-      const x = Math.floor(from.x) + dx + 0.5, y = Math.floor(from.y) + dy + 0.5;
-      if (!g.inBounds(Math.floor(x), Math.floor(y)) || !g.canWalk(Math.floor(x), Math.floor(y))) continue;
-      const n = close(x, y); if (n < best.n) best = { x, y, n };
+    const g = window.holdout.game, from = { x: g.s.x, y: g.s.y }, x0 = Math.floor(from.x), y0 = Math.floor(from.y);
+    const tree = (x, y) => (g.objIndex.get(g.idx(x, y)) ?? []).some((o) => /spruce|birch|snag/.test(o.type) && g.amountOf(o) > 0);
+    const land = (x, y) => g.inBounds(x, y) && g.canWalk(x, y) && ![0, 1, 7].includes(g.tileAt(x, y));
+    const round = (x, y) => {
+      let close = 0, off = 0;
+      for (let b = -7; b <= 7; b++) for (let a = -7; a <= 7; a++) {
+        const d = Math.hypot(a, b); if (d > 7 || !g.inBounds(x + a, y + b) || !tree(x + a, y + b)) continue;
+        if (d < 2.5) close++; else if (Array.from({ length: 14 }, (_, i) => i / 14).every((k) => land(Math.floor(x + 0.5 + a * k), Math.floor(y + 0.5 + b * k)))) off++;
+      }
+      return { close, off };
+    };
+    const was = round(x0, y0); let best = null;
+    for (let r = 0; r <= 40 && !(best && best.score < r / 4); r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || !land(x0 + dx, y0 + dy)) continue;
+      const at = round(x0 + dx, y0 + dy), score = at.close + r / 4;
+      if (at.off >= 4 && (!best || score < best.score)) best = { x: x0 + dx + 0.5, y: y0 + dy + 0.5, ...at, score };
     }
-    g.s.x = best.x; g.s.y = best.y;
+    if (best) { g.s.x = best.x; g.s.y = best.y; g.explore(); }
     return { from, was, to: best };
   });
   let tree = await findTree(), moved = null;
   if (!tree) { moved = await stepOut(); await page.waitForTimeout(1500); tree = await findTree(); }
   if (say(!!tree, 'a tree near by can be picked out', { moved, seed: await page.evaluate(() => window.holdout.game.world.seed) })) {
     // The practice map is new each run: a walk that gets stuck on trunks on the way gives up (as it should),
-    // and some trees can't be walked to at all (over a creek), so then it taps another tree from where it stopped, up to three in all.
+    // so then it taps another tree from where it stopped, up to three in all.
     let menu = null; const tries = [];
     for (let go = 0, t = tree; go < 3 && t && !menu; go++) {
       await tapAt(t);

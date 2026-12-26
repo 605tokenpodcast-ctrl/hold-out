@@ -613,22 +613,36 @@ async function menuChecks(page, vp, where, key, tapAt) {
   // menu. (The lake is open this early, so the hole is cut in dry ground: the walk and the menu are the same.)
   await page.waitForTimeout(300);
   await camSettled(page);
+  // Where a tile is on the screen, or null if there's anything but it to tap there. The view goes on easing by a few
+  // pixels after you stop, so there has to be clear ground all round the middle too, or a tree's edge gets the tap.
+  await page.evaluate(() => {
+    const TS = 16;
+    window.clearTile = (x, y) => {
+      const sc = window.holdout.scene, cam = sc.cameras.main, cv = sc.game.canvas, r = cv.getBoundingClientRect(), v = cam.worldView;
+      const c = { x: r.left + ((x + 0.5) * TS - v.x) * cam.zoomX * (r.width / cv.width), y: r.top + ((y + 0.5) * TS - v.y) * cam.zoomY * (r.height / cv.height) };
+      if (c.x < 30 || c.x > r.width - 30 || c.y < 140 || c.y > r.height - 220) return null;
+      const spot = (dx, dy) => { const h = sc.thingAt(c.x + dx, c.y + dy); return h.kind === 'spot' ? h.at : null; };
+      const at = spot(0, 0);
+      return at && Math.floor(at.x) === x && Math.floor(at.y) === y && [[-6, 0], [6, 0], [0, -6], [0, 6]].every(([a, b]) => spot(a, b)) ? c : null;
+    };
+  });
   const hole = await page.evaluate((tiles) => {
-    const ui = window.holdout, sc = ui.scene, g = ui.game, cam = sc.cameras.main, cv = sc.game.canvas, r = cv.getBoundingClientRect(), v = cam.worldView, TS = 16;
-    for (const t of tiles) {
-      const c = { x: r.left + ((t.x + 0.5) * TS - v.x) * cam.zoomX * (r.width / cv.width), y: r.top + ((t.y + 0.5) * TS - v.y) * cam.zoomY * (r.height / cv.height) };
-      if (c.x < 30 || c.x > r.width - 30 || c.y < 140 || c.y > r.height - 220) continue;
-      const hit = sc.thingAt(c.x, c.y);
-      if (hit.kind !== 'spot' || Math.floor(hit.at.x) !== t.x || Math.floor(hit.at.y) !== t.y) continue;
-      g.s.iceHoles.push(g.idx(t.x, t.y));
-      sc.drawStructures();
-      return { ...t, c };
-    }
-    return null;
+    const ui = window.holdout, g = ui.game;
+    // In thick woods there may be no such spot: then what stands over one comes down first.
+    const cleared = (t) => {
+      for (const o of g.world.objects) if (Math.abs(o.x - t.x) <= 3 && o.y >= t.y - 1 && o.y <= t.y + 6 && g.amountOf(o) > 0) { g.s.objAmount[o.id] = 0; g.onObjects?.(o.id); }
+      return window.clearTile(t.x, t.y);
+    };
+    const t = tiles.find((t) => window.clearTile(t.x, t.y)) ?? tiles.find(cleared);
+    if (!t) return null;
+    g.s.iceHoles.push(g.idx(t.x, t.y));
+    ui.scene.drawStructures();
+    return t;
   }, (await ground()).filter((t) => t.free && t.d >= 3 && t.d <= 6));
   if (hole) {
     // (A tap on bare ground only walks: a menu at the end of the walk is the hole's doing.)
-    await tapAt(hole.c);
+    hole.c = await page.evaluate(([x, y]) => window.clearTile(x, y), [hole.x, hole.y]);
+    if (hole.c) await tapAt(hole.c);
     const menu = await until(page, () => { const p = document.querySelector('#panel'); return p && !p.classList.contains('hidden') ? { title: p.querySelector('h3')?.textContent, keys: [...p.querySelectorAll('.mi[data-key]')].map((b) => b.dataset.key) } : null; }, null, 20000);
     const off = await page.evaluate(([x, y]) => Math.hypot(window.holdout.game.s.x - x - 0.5, window.holdout.game.s.y - y - 0.5), [hole.x, hole.y]);
     const waters = !!menu && menu.keys.length > 0 && menu.keys.every((k) => k === 'ui:drink' || WATER.includes(k.split(':')[0]));
@@ -641,16 +655,13 @@ async function menuChecks(page, vp, where, key, tapAt) {
   // 9. A tap on open water: you walk to the bank, and the menu there is the water's. (It used to say "You can't get there from here.")
   await page.waitForTimeout(300);
   const water = async () => page.evaluate(() => {
-    const sc = window.holdout.scene, g = window.holdout.game, cam = sc.cameras.main, cv = sc.game.canvas, r = cv.getBoundingClientRect(), v = cam.worldView, TS = 16;
-    const out = [];
+    const g = window.holdout.game, out = [];
     for (let y = Math.floor(g.s.y) - 14; y <= Math.floor(g.s.y) + 14; y++) for (let x = Math.floor(g.s.x) - 14; x <= Math.floor(g.s.x) + 14; x++) {
       if (!g.inBounds(x, y) || ![0, 1].includes(g.tileAt(x, y))) continue;
       const d = Math.hypot(x + 0.5 - g.s.x, y + 0.5 - g.s.y);
       if (d < 3 || d > 12) continue;
-      const c = { x: r.left + ((x + 0.5) * TS - v.x) * cam.zoomX * (r.width / cv.width), y: r.top + ((y + 0.5) * TS - v.y) * cam.zoomY * (r.height / cv.height) };
-      if (c.x < 30 || c.x > r.width - 30 || c.y < 140 || c.y > r.height - 220) continue;
-      const hit = sc.thingAt(c.x, c.y);
-      if (hit.kind === 'spot' && Math.floor(hit.at.x) === x && Math.floor(hit.at.y) === y) out.push({ x, y, d, c });
+      const c = window.clearTile(x, y);
+      if (c) out.push({ x, y, d, c });
     }
     return out.sort((a, b) => a.d - b.d)[0] ?? null;
   });
