@@ -121,6 +121,7 @@ export class Sound {
   toggle(): boolean {
     this.enabled = !this.enabled;
     this.save();
+    this.opening = new Opening(); this.opened = 0; // what you did unheard is past
     if (this.enabled) { this.init(); void this.ctx?.resume(); } else { void this.ctx?.suspend(); this.stopTimers(); }
     return this.enabled;
   }
@@ -678,7 +679,7 @@ export class Sound {
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime, inn = every * 0.32, out = every * 0.45;
     for (const [at, len, hz, gain] of [[0, inn, 1300, level * 0.8], [inn + 0.05, out, 750, level]] as const) {
-      const src = ctx.createBufferSource(); src.buffer = this.white;
+      const src = ctx.createBufferSource(); src.buffer = this.white; src.loop = true; // the noise is two seconds long, and a slow breath longer
       const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.9;
       f.frequency.setValueAtTime(hz * 0.85, t + at); f.frequency.linearRampToValueAtTime(hz * 1.1, t + at + len);
       const gn = ctx.createGain();
@@ -941,6 +942,7 @@ export class Sound {
 
   /** Fade everything out (back at the title screen). */
   silence() {
+    this.opening = new Opening(); this.opened = 0; // and nothing of the run is kept
     if (!this.ctx) return;
     for (const gn of [this.windGain, this.rainGain, this.hushGain, this.roarGain, this.hissGain, this.ringGain, this.thrumGain]) gn?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.5);
     this.fireLevel = 0;

@@ -67,7 +67,7 @@ export function medicalCheckin(g: Game, unscheduled = false) {
   const advice: string[] = [];
   if ((v.vitC ?? 100) < B.VITC_WARN) advice.push('brew some spruce-needle tea for those gums');
   if ((g.s.leanDays ?? 0) >= B.LEAN_WARN) advice.push('get some fat in you: fish, marrow, the fat off a kill');
-  if (daysShut(g) >= B.MIND_SEEN) advice.push('get out of sight of camp for an hour or two, you have been looking at the same walls too long');
+  if (daysShut(g) >= B.MIND_SEEN) advice.push('get out of sight of camp for a while, you have been looking at the same few trees too long');
   const tip = advice.length ? ` And ${advice.join(', and ')}.` : '';
   if (flags.length) {
     v.warned.checkin = true;

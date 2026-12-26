@@ -58,6 +58,7 @@ button.big:hover:not(:disabled) { background: #ea8650; }
 /* (A room drawn in the middle of a wide screen: they reach in over it.) */
 @media (min-aspect-ratio: 1/1) { .walls.in { --wide: 45%; } }
 @media (prefers-reduced-motion: no-preference) { .walls.on { animation: walls 12s ease-in-out infinite; } }
+@media (prefers-reduced-motion: reduce) { .walls::before, .walls::after { transform: skewX(calc(-1 * var(--lean))); transition: opacity 5s ease-in-out; } }
 @keyframes walls { 50% { transform: scaleX(1.05); } }
 .blink { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 110ms ease-in-out; }
 .top-left { position: absolute; top: 12px; left: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; min-width: 210px; }

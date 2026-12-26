@@ -192,7 +192,7 @@ export class InteriorScene extends Phaser.Scene {
     this.add.image(0, 0, 'int_light').setOrigin(0, 0).setScale(2).setDepth(5000).setBlendMode(Phaser.BlendModes.MULTIPLY);
     // You come in through the door.
     this.pos = { x: (L.door.x0 + L.door.x1) / 2, y: L.floor.y1 - 2 };
-    this.facing = 'up';
+    this.facing = 'up'; this.stood = 0;
     this.player = stand(this.add.image(this.pos.x, this.ry(this.pos.y), 'surv_up0').setOrigin(0.5, 1), 1 / OBJ_ART);
     this.fit();
     this.scale.on(Phaser.Scale.Events.RESIZE, this.fit, this);

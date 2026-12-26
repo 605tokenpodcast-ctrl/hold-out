@@ -27,7 +27,7 @@ describe('restless', () => {
   it('you stand as you always did till the days begin to tell, and for a moment after you stop', () => {
     expect(restless(0, 20000)).toBeNull(); expect(restless(RESTLESS_FROM - 0.05, 20000)).toBeNull(); expect(restless(1, 500)).toBeNull();
   });
-  it('then you cannot stand still: you turn about, oftener the longer it goes on, and never to the way you already face', () => {
+  it('then you cannot stand still: you turn about, oftener the longer it goes on, and never the same way twice running', () => {
     expect(turns(RESTLESS_FROM)).toBeGreaterThan(5); expect(turns(1)).toBeGreaterThan(turns(RESTLESS_FROM) * 1.3);
     expect(turns(1)).toBeLessThan(45); // but it isn't a dance
   });

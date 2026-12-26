@@ -4,7 +4,8 @@ import { finishBuild } from '../src/sim/camp';
 import { medicalCheckin } from '../src/sim/medical';
 import { countryNew, dayEnds, daysShut, shutIn, wear } from '../src/sim/mind';
 import * as B from '../src/sim/balance';
-import { at, campOn, job, put, said, step, when } from './winter-camp';
+import { Tile } from '../src/sim/world';
+import { at, campOn, ground, job, put, said, step, when } from './winter-camp';
 
 /** Deep winter, step 3 (owner, Dec 26): days that never leave camp wear on you, and going out is what cures it. */
 
@@ -33,21 +34,37 @@ const fresh = (day = B.MIND_FROM) => campOn(day, 0.1);
 
 describe('days that never leave camp', () => {
   it('wear on you a little more each day, after the first few in a row, and only so far', () => {
-    for (let n = 0; n <= B.MIND_FREE; n++) expect(wear(n)).toBe(0);
-    for (let n = B.MIND_FREE + 1; n < 40; n++) { expect(wear(n)).toBeGreaterThan(0); expect(wear(n)).toBeGreaterThanOrEqual(wear(n - 1)); expect(wear(n)).toBeLessThanOrEqual(B.MIND_MOST); }
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 12, 13, 14, 40].map(wear)).toEqual([0, 0, 0, 0, 2, 4, 6, 8, 18, 20, 20, 20]);
     const g = fresh();
-    expect(taken(g, 6)).toEqual([1, 2, 3, 4, 5, 6].map(wear)); expect(daysShut(g)).toBe(6);
+    expect(taken(g, 6)).toEqual([0, 0, 0, 2, 4, 6]); expect(daysShut(g)).toBe(6);
     const k = fresh(); days(k, 6); expect(daysShut(k)).toBe(6); // the days themselves count it
   });
   it('do nothing before then: autumn and the freeze-up have troubles of their own', () => {
-    const g = fresh(B.MIND_FROM - 8);
-    expect(taken(g, 1)).toEqual([0]); days(g, 7); expect(daysShut(g)).toBe(0); expect(said(g).some((t) => /walls/.test(t))).toBe(false);
+    const g = fresh(32); expect(B.MIND_FROM).toBe(40);
+    expect(taken(g, 1)).toEqual([0]); days(g, 7); expect(daysShut(g)).toBe(0); expect(said(g).some((t) => /out of sight/.test(t))).toBe(false);
+    // Nor do new country and finished work lift or count.
+    const k = campOn(20, 12); k.s.survivor.morale = 40; const x = k.tx, w = k.inBounds(x + 60, k.ty) ? 1 : -1; for (let n = 0; n < 58; n++) step(k, x + n * w, k.ty);
+    expect(k.s.survivor.morale).toBeCloseTo(40, 0); expect(k.s.mind!.been).toMatch(/1/); finishBuild(k, put(k, 'cache', x - 1, k.ty, { built: false })); expect(k.s.dayFlags.got).toBeUndefined();
   });
-  it('say so, in words, with what would help, and not every night', () => {
-    const g = fresh(); g.s.survivor.morale = 100; days(g, 14);
-    const lines = said(g).filter((t) => /walls|camp|out there|kettle|pacing/i.test(t) && !/^Day/.test(t));
-    expect(lines.length).toBeGreaterThanOrEqual(3); expect(lines.length).toBeLessThanOrEqual(7);
-    expect(new Set(lines).size).toBe(lines.length); expect(lines.join(' ')).not.toMatch(/\d/); expect(lines[0]).toMatch(/out of sight/i);
+  it('wear you thin, but it takes more than walls to break anyone', () => {
+    const g = fresh(); g.s.mind!.shut = 20; g.s.survivor.morale = 30; dayEnds(g, g.day); expect(g.s.survivor.morale).toBe(25); dayEnds(g, g.day); expect(g.s.survivor.morale).toBe(25);
+    g.s.survivor.morale = 9; dayEnds(g, g.day); expect(g.s.survivor.morale).toBe(9);
+  });
+  it('say so at four, seven and eleven days in a row and every five after that, in words, with what would help', () => {
+    const g = fresh(), at0: number[] = [], lines: string[] = [];
+    for (let n = 1; n <= 27; n++) { const from = g.s.log.length; dayEnds(g, g.day + n); const l = said(g, from); if (l.length) { at0.push(n); lines.push(...l); } }
+    expect(at0).toEqual([4, 7, 11, 16, 21, 26]); expect(lines).toHaveLength(6); expect(new Set(lines).size).toBe(6); expect(lines.join(' ')).not.toMatch(/\d/);
+    expect(lines[0]).toMatch(/out of sight/); expect(lines.slice(0, 3).join(' ')).toMatch(/walls?/);
+  });
+  it('begin in other words when it comes round again', () => {
+    const g = fresh(), first = new Set<string>(); for (let k = 0; k < 12; k++) { g.s.mind!.shut = 3; const n = g.s.log.length; dayEnds(g, B.MIND_FROM + k * 7); first.add(said(g, n)[0]); } expect(first.size).toBe(3);
+  });
+  it('never talk of walls, a door, a bed or a fire to someone who has none', () => {
+    for (const roof of [null, 'leanto', 'quinzhee', 'debris', 'aframe'] as const) {
+      const g = campOn(B.MIND_FROM, 12, { bare: true }); if (roof) put(g, roof, g.tx, g.ty); g.s.mind!.bed = [g.tx, g.ty]; const n = g.s.log.length;
+      for (let k = 1; k < 45; k++) dayEnds(g, g.day + k);
+      expect(said(g, n).length, String(roof)).toBeGreaterThan(6); expect(said(g, n).join(' '), String(roof)).not.toMatch(/wall|door|\bbed\b|kettle|\bfire\b|log\b/);
+    }
   });
   it('count for a player who has the fire, the cards and the harmonica: nothing at camp makes up for it', () => {
     const g = fresh(); days(g, 5, (k) => { for (const id of ['harmonica', 'cards', 'write', 'carve']) job(k, id)?.run(); });
@@ -56,28 +73,42 @@ describe('days that never leave camp', () => {
 });
 
 describe('a day out', () => {
-  it('breaks the run: an hour out of sight of camp', () => {
+  it('breaks the run: half an hour out of sight of camp, there and back over the day', () => {
     const g = fresh(); days(g, 5); const n = g.s.log.length;
-    days(g, 1, out(B.MIND_FAR + 3, B.MIND_TRIP + 1));
-    expect(daysShut(g)).toBe(0); expect(said(g, n).some((t) => /camp/.test(t) && /head|breathe|chest|sky/.test(t))).toBe(true);
+    days(g, 1, out(17, 31));
+    expect(daysShut(g)).toBe(0); expect(said(g, n).some((t) => /camp/i.test(t) && /head|breathe|chest|sky/.test(t))).toBe(true);
     expect(taken(g, 2)).toEqual([0, 0]); // and you have days in hand again
   });
   it('is no stroll round the woodpile, and no quick dash there and back', () => {
-    const near = fresh(); days(near, 4, out(B.MIND_FAR - 2, 200)); expect(daysShut(near)).toBe(4);
-    const dash = fresh(); days(dash, 4, out(B.MIND_FAR + 3, B.MIND_TRIP / 2)); expect(daysShut(dash)).toBe(4);
+    const near = fresh(); days(near, 4, out(12, 200)); expect(daysShut(near)).toBe(4);
+    const dash = fresh(); days(dash, 4, out(17, 15)); expect(daysShut(dash)).toBe(4);
+  });
+  it('is a round of far traps, or a hunt, from wherever you set out', () => {
+    // Snares over 14 tiles off, 35 minutes of it out there: a day out, every day.
+    const g = fresh(); days(g, 8, out(24, 35)); expect(daysShut(g)).toBe(0); expect(said(g).some((t) => /out of sight of camp for days/.test(t))).toBe(false);
+    const h = campOn(B.MIND_FROM + 4, 10); h.s.mind!.shut = 5; const spot = ground(h, Tile.Forest, 2); at(h, spot.x, spot.y); Object.assign(h.s, { sky: undefined });
+    const a = h.actionsHere().find((x) => x.id === 'hunt')!; expect(a.disabled).toBeUndefined(); const n = h.s.log.length; a.run(); expect(h.s.dayFlags.got).toBe('trip'); expect(daysShut(h)).toBe(0); expect(said(h, n).join(' ')).toMatch(/not one thought of camp/);
   });
   it('adds up over the day, but not from one day to the next, and never in your sleep', () => {
-    const g = fresh(); const half = out(B.MIND_FAR + 3, B.MIND_TRIP / 2 + 1);
+    const g = fresh(); const half = out(17, 16);
     days(g, 1, (k) => { const x = k.tx, y = k.ty; half(k); at(k, x, y); k.realTick(30, false); half(k); }); expect(daysShut(g)).toBe(0);
     days(g, 2, half); expect(daysShut(g)).toBe(2);
     const z = fresh(); days(z, 1, (k) => { at(k, k.tx + (k.inBounds(k.tx + 20, k.ty) ? 20 : -20), k.ty); when(k, B.MIND_FROM, 12); k.advance(240, 1, true); }); expect(daysShut(z)).toBe(1);
   });
-  it('is measured from where you slept: a night out by the yard, and the way home from it, are both days out', () => {
+  it('counts if you are still out there at midnight', () => {
+    const g = campOn(B.MIND_FROM + 6, 23.8); g.s.mind!.shut = 6; g.s.mind!.bed = [g.tx, g.ty]; out(20, 30)(g); expect(g.day).toBe(B.MIND_FROM + 7); expect(daysShut(g)).toBe(0); expect(said(g).some((t) => /hardly been out of sight/.test(t))).toBe(false);
+  });
+  it('is a night somewhere else too, but home is home when you are back, and a nap moves nothing', () => {
     const g = fresh(), home = { x: g.tx, y: g.ty }, x = g.inBounds(home.x + 30, home.y) ? home.x + 30 : home.x - 30;
-    when(g, B.MIND_FROM, 15); at(g, x, home.y); g.realTick(B.MIND_TRIP + 5, false); put(g, 'quinzhee', x, home.y, { vented: true });
-    expect(g.s.dayFlags.got).toBe('trip'); g.s.minute += 180; Object.assign(g.s.survivor, { core: 98.6, fatigue: 60 }); g.sleepAction().run(); expect(g.day).toBe(B.MIND_FROM + 1); expect(daysShut(g)).toBe(0);
-    at(g, x, home.y); g.realTick(200, false); expect(g.s.dayFlags.got).toBeUndefined(); // still by the snow shelter
-    at(g, home.x, home.y); g.realTick(B.MIND_TRIP + 1, false); expect(g.s.dayFlags.got).toBe('trip');
+    const rested = () => Object.assign(g.s.survivor, { core: 98.6, fatigue: 60, stomach: 3000, hydration: 90 });
+    g.s.mind!.bed = [home.x, home.y]; g.s.mind!.shut = 3; put(g, 'quinzhee', x, home.y, { vented: true });
+    when(g, B.MIND_FROM, 17); at(g, x, home.y); rested(); g.sleepAction(60).run(); expect(g.s.mind!.bed).toEqual([home.x, home.y]); expect(g.s.dayFlags.got).toBeUndefined();
+    when(g, B.MIND_FROM, 21); rested(); g.sleepAction().run(); expect(g.day).toBe(B.MIND_FROM + 1); expect(g.s.mind!.bed).toEqual([x, home.y]); expect(daysShut(g)).toBe(0);
+    // By the snow shelter, and then by your own cabin: neither is anywhere new.
+    when(g, B.MIND_FROM + 1, 9); g.realTick(120, false); at(g, home.x, home.y + 4); g.realTick(120, false); expect(g.s.dayFlags.got).toBeUndefined();
+  });
+  it('says nothing of sky or view in the dark or in thick snow', () => {
+    const day = Array.from({ length: 20 }, (_, k) => B.MIND_FROM + k).find((d) => { const q = campOn(d, 1); out(20, 0)(q); return q.inDark(); })!; const g = campOn(day, 1); g.s.mind!.shut = 6; g.s.mind!.bed = [g.tx, g.ty]; const n = g.s.log.length; out(20, 31)(g); const l = said(g, n).filter((t) => /out of sight/.test(t)); expect(l).toHaveLength(1); expect(l[0]).toMatch(/hardly see your own feet/);
   });
 });
 
@@ -127,8 +158,8 @@ describe('finished work', () => {
 describe('the medics', () => {
   const visit = (shut: number, morale = 60) => { const g = campOn(B.MIND_FROM + 10, 12); g.s.mind!.shut = shut; g.s.survivor.morale = morale; const n = g.s.log.length; medicalCheckin(g); return { g, words: said(g, n).join(' ') }; };
   it('see it on you and tell you to get out, and it is only advice', () => {
-    const { g, words } = visit(B.MIND_SEEN); expect(words).toMatch(/Vitals look okay/); expect(words).toMatch(/out of sight of camp/); expect(g.s.survivor.warned.checkin).toBe(false);
-    expect(visit(B.MIND_SEEN - 1).words).not.toMatch(/out of sight/);
+    const { g, words } = visit(5); expect(words).toMatch(/Vitals look okay/); expect(words).toMatch(/out of sight of camp/); expect(g.s.survivor.warned.checkin).toBe(false);
+    expect(visit(4).words).not.toMatch(/out of sight/);
   });
   it('and spirits it has worn down to nothing are the flag they always were', () => { expect(visit(12, 10).words).toMatch(/don't (seem|sound) like yourself/); });
 });

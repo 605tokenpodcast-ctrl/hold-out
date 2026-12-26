@@ -99,7 +99,7 @@ export function tourState(s: GameState, canWalk: (x: number, y: number) => boole
     core: 98.6, stomach: 1500, weight: t.survivor.startWeight, hydration: 85, morale: 80, fatigue: 10, wetness: 0,
     cut: -1, sprainMin: 0, illnessMin: 0, hypoMin: 0, dehydMin: 0, vitC: 100,
   });
-  t.frostbite = 0; t.glare = 0; t.snowBlindMin = 0; t.coatOpen = false;
+  t.frostbite = 0; t.glare = 0; t.snowBlindMin = 0; t.coatOpen = false; if (t.mind) t.mind.shut = 0;
   const day = dayOf(t.minute);
   if (darkness(day, hourOf(t.minute)) > 0.3) t.minute = (day - 1) * MIN_PER_DAY + 12 * 60;
   const built = t.structures.filter((x) => x.built);

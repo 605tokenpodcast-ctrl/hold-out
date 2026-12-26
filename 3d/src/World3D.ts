@@ -816,7 +816,7 @@ export default class World3D implements World {
     const m = this.g.s.survivor.morale, G = this.glad;
     if (G.was >= 0 && m - G.was > 2.4) G.till = this.now + 5000; // a meal, a catch, a clear morning
     G.was = m;
-    return needsOf(stateOf(this.g), this.now < G.till || this.open > 0.5 ? 1 : 0);
+    return needsOf(stateOf(this.g), this.now < G.till || (this.open > 0.5 && !this.room) ? 1 : 0);
   }
   private thirst = { next: 0, at: -1e9, rasp: false };
 

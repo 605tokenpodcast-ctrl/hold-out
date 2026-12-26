@@ -156,6 +156,7 @@ export const DEER_KCAL = 24000;
 export const MOOSE_KCAL = 55000;
 export const SMALL_GAME_BOW = 0.34;           // grouse/ptarmigan per hunt with a bow, before light and weather (was 0.28, review #2)
 export const SMALL_GAME_SLING = 0.28;          // per 1 h slingshot hunt near camp: small game only, but quick to fit in (0.2 before #112)
+export const HUNT_MIN = 180;
 export const SLING_MIN = 60;
 /**
  * Hands-on hunting (the 3D game). An animal shows itself exactly as often as a hunt pays off on the odds above,
@@ -511,9 +512,10 @@ export const MIND_FROM = 40;
 export const MIND_FREE = 3;
 export const MIND_STEP = 2;                   // spirits a day, taken at midnight
 export const MIND_MOST = 20;
+export const MIND_FLOOR = 25;                 // and never below this: walls alone don't break anyone
 export const MIND_GONE = 8;                   // days past those till it shows and sounds as bad as it gets
-/** What counts as getting out: this long, awake, this many tiles from where you last lay down for the night. */
-export const MIND_TRIP = 60;
+/** What counts as getting out: this long in a day, awake, this many tiles from where you last slept and from any roof of yours. A hunt counts for as long as it takes. */
+export const MIND_TRIP = 30;
 export const MIND_FAR = 14;
 /** New country: this many squares of this many tiles in a day, that you had never walked into. */
 export const MIND_CELL = 8;

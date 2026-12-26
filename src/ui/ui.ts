@@ -571,8 +571,8 @@ export class Ui {
     const hud = el(`
       <div class="hud${tour ? ' touring' : ''}">
         <div id="game-host"></div>
-        <canvas class="cond" id="cond" aria-hidden="true"></canvas>
         <div class="walls" id="walls" aria-hidden="true"></div>
+        <canvas class="cond" id="cond" aria-hidden="true"></canvas>
         <div class="blink" id="blink" aria-hidden="true"></div>
         <div class="top-left">
           <div class="when"><b id="day"></b>${SHOW_VITALS ? ' <span id="time"></span>' : ''}</div>

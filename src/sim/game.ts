@@ -825,7 +825,7 @@ export class Game {
       14: 'Two weeks. You can\'t quite remember the sound of a car.',
       21: 'Three weeks. The quiet is getting louder.',
       30: 'A month out here. Some days you forget why you came. Some days you remember.',
-      42: 'Six weeks alone. You know every tree you can see from the door, and which of them will talk in a wind.',
+      42: 'Six weeks alone. You know every tree you can see from camp, and which of them will talk in a wind.',
       60: 'Two months. You try to call up the faces of the people at home, and they come slowly, one at a time.',
       90: 'Three months alone. You are not the person they flew in here. You wonder who gets off the plane.',
     };
@@ -1273,14 +1273,14 @@ export class Game {
         const loud = h.crust ? (h.yard ? 'they break through the crust, you don\'t' : 'the crust is loud underfoot') : '';
         const notes = [h.yard ? 'the moose yard' : h.tracks ? 'fresh tracks' : '', h.light, h.noisy ? 'you\'ve been noisy' : '', h.yard === 'wary' ? 'they have heard you' : '', loud].filter(Boolean).join(', ');
         // #45: the roll uses the odds on the label (the light you set out in), not the light three hours later.
-        out.push(this.act('hunt', `Hunt with the bow${notes ? ` (${notes})` : ''}`, h.yard ? B.YARD_HUNT_MIN : 180, 2, () => this.hunt('bow', h), blizzard));
+        out.push(this.act('hunt', `Hunt with the bow${notes ? ` (${notes})` : ''}`, h.yard ? B.YARD_HUNT_MIN : B.HUNT_MIN, 2, () => { this.hunt('bow', h); MIND.ranged(this, B.HUNT_MIN); }, blizzard));
       }
       out.push(...COUNTRY.callAction(this)); // #33
       // The slingshot: a quick hour after grouse (ptarmigan in winter), easy to fit between chores.
       if (this.has('slingshot')) {
         const h = this.huntOdds('sling');
         const notes = [h.light, h.noisy ? 'you\'ve been noisy' : '', h.crust ? 'the crust is loud underfoot' : ''].filter(Boolean).join(', ');
-        out.push(this.act('sling', `Hunt small game with the slingshot${notes ? ` (${notes})` : ''}`, B.SLING_MIN, 1.5, () => this.hunt('sling', h), blizzard));
+        out.push(this.act('sling', `Hunt small game with the slingshot${notes ? ` (${notes})` : ''}`, B.SLING_MIN, 1.5, () => { this.hunt('sling', h); MIND.ranged(this, B.SLING_MIN); }, blizzard));
       }
     }
     // A kill too big to carry in one go.
@@ -1548,7 +1548,7 @@ export class Game {
           this.sleepingNow = true;
           this.s.coatOpen = false; // #77: you do your coat up for bed
           const evening = this.climate.weather;
-          MIND.lieDown(this);
+          if (night) MIND.lieDown(this);
           const bed = this.shelterHere(), aired = !!bed?.vented; // #13: was the quinzhee's air hole open when you lay down?
           const done = this.advance(mins, 1, true);
           this.sleepingNow = false;

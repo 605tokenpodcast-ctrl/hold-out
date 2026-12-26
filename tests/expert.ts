@@ -370,9 +370,9 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
    */
   let bearing = 0, ring = 19, told = 0;
   const walkOut = (): boolean => {
-    for (let i = g.s.log.length - 1; i >= 0 && g.s.log[i].minute >= g.s.minute - 1440; i--) if (g.s.log[i].tone === 'warn' && /walls have started to lean in|arguing with the kettle|been pacing|staring at one log|snap at the fire|out of this camp|listening for a voice/.test(g.s.log[i].text)) told = g.day;
+    for (let i = g.s.log.length - 1; i >= 0 && g.s.log[i].minute >= g.s.minute - 1440; i--) if (g.s.log[i].tone === 'warn' && /hardly been out of sight|out of sight of this place|arguing out loud|been pacing|staring at one log|snap at a twig|out of this camp|listening for a voice/.test(g.s.log[i].text)) told = g.day;
     if (!told || g.hour < 9 || g.hour > 14 || !okToWork() || v.core < 97.5 || g.air < -20 || ['blizzard', 'snow'].includes(g.climate.weather)) return false;
-    const from = g.s.minute, spirits = () => g.s.log.some((e) => e.minute >= from && e.tone === 'good' && /never (stood|walked|crossed|been)|no camp|sight of camp|Camp can wait/.test(e.text));
+    const from = g.s.minute, spirits = () => g.s.log.some((e) => e.minute >= from && e.tone === 'good' && /never (stood|walked|crossed|been|seen)|no camp|sight of camp|Camp (can wait|is out of sight)|thought of camp/.test(e.text));
     feed(400);
     for (let n = 0; n < 9 && !spirits() && okToWork() && v.core >= 96.8; n++) {
       const x = Math.floor(home.x + Math.cos(bearing) * ring), y = Math.floor(home.y + Math.sin(bearing) * ring);
