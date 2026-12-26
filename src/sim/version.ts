@@ -55,5 +55,5 @@ export const SERVED_UNTIL: Record<number, number> = {
   28: Date.parse('2026-12-23T06:00:00Z') + GRACE, // v29 (#183: turning from an animal to do something else costs the rest of the hunt) goes live
   29: Date.parse('2026-12-25T00:00:00Z') + GRACE, // v30 (jobs work with what midnight and the night raid left of things; one tarp, one lean-to; a full fire takes no more wood; a net in the creek can be worked through the ice) goes live
   30: Date.parse('2026-12-26T06:30:00Z') + GRACE, // v31 (#245: a cabin's door can be shut, a little warmer when it blows) goes live
-  31: Date.parse('2026-12-28T06:00:00Z') + GRACE, // v32 (deep winter, step 1: the light comes back, moonlit nights, two cold spells, a thaw and its crust) goes live
+  31: Date.parse('2026-12-26T15:45:00Z') + GRACE, // v32 (deep winter, step 1: the light comes back, moonlit nights, two cold spells, a thaw and its crust) goes live
 };
