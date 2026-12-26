@@ -130,13 +130,13 @@ export class Falling {
           p += vec3(0.25 * sin(uTime * 0.21 + s * 40.0), -uTime * (0.10 + 0.10 * fract(s * 7.0)), 0.25 * cos(uTime * 0.17 + s * 60.0));
           p = mod(p - mid, ${GBOX.toFixed(1)}) - ${(GBOX / 2).toFixed(2)} + mid;
           vec3 v = (viewMatrix * vec4(p, 1.0)).xyz, e = abs(p - mid) / ${GBOX.toFixed(1)}; float z = -v.z; if (z < 0.5) return;
-          float turn = sin(uTime * (1.4 + 2.6 * fract(s * 31.7)) + s * 170.0), flash = pow(max(0.0, turn), 26.0), to = max(0.0, dot(normalize(p - eye), sunD));
-          alpha = flash * glint * smoothstep(0.5, 0.9, z) * smoothstep(0.5, 0.42, max(e.x, max(e.y, e.z))) * (0.4 + 0.6 * to * to);
+          float turn = sin(uTime * (1.4 + 2.6 * fract(s * 31.7)) + s * 170.0), flash = min(1.0, 1.7 * pow(max(0.0, turn), 12.0)), to = max(0.0, dot(normalize(p - eye), sunD));
+          alpha = flash * glint * smoothstep(0.5, 0.9, z) * smoothstep(0.5, 0.42, max(e.x, max(e.y, e.z))) * (0.55 + 0.45 * to * to);
           vec3 l = p - lampAt; float d = length(l), lamp = lampK * smoothstep(0.80, 0.95, dot(l / d, lampTo)) / (1.0 + d * d * 0.07);
           alpha = min(1.0, alpha + flash * lamp * 0.6); if (alpha < 0.01) return;
           // Some split the light, as a prism does.
           c = mix(vec3(1.0), 0.6 + 0.6 * cos(6.2832 * (fract(s * 91.7) + vec3(0.0, 0.33, 0.67))), 0.35) * min(vec3(1.0), sunC * 0.9 + 0.25 + lamp);
-          gl_Position = card(v, v, 0.0048, 1.6);
+          gl_Position = card(v, v, 0.0062, 1.8);
         }`,
       fragmentShader: `varying vec2 q; varying float alpha; varying vec3 c; void main() { float r = length(q); if (r > 1.0) discard; gl_FragColor = vec4(c, alpha * (1.0 - r * r)); }`,
     }));
