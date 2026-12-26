@@ -22,6 +22,10 @@ import { SiteCues } from './siteCues';
 import { WaterFx } from './waterFx';
 import { TrailLayer } from './trailLayer';
 import { SnowMarks } from './snowMarks';
+import { PathLayer } from './pathLayer';
+import { FarLayer, cropFeet, type Me } from './farLayer';
+import { wadeDepth, wadedAt, yardSigns } from './far-look';
+import { yardOn } from '../sim/yard';
 import { lodgeOf } from '../sim/country';
 import { companion } from '../sim/carving';
 import { printKind } from './trail';
@@ -30,8 +34,8 @@ import { bodyLook, bodyKey, bodyMotion, limpRate, thirstDip } from './body';
 import { workFor, POSE_FRAMES, type Work } from './work-look';
 import type { Ui } from '../ui/ui';
 import { sound } from '../ui/sound';
+import { pickNearest } from './pick-texture';
 import { conditionMix } from '../ui/sound-mix';
-import { surfaceAt, squelch } from '../ui/sound-mix';
 import { SIGHT_CALL } from '../ui/ambience';
 import { CampRobbers } from './scavengers';
 import { Songbirds } from './songbirdLayer';
@@ -66,6 +70,8 @@ import { VIEW_K, UP, lift, stand, fallScaleY, rowsCovered } from './view';
 import { FOOT, drawOrder, frontDepth, treeDepth, type Wide } from './depth';
 import { steer, leadTo, pickSprite, inReach, sightNow, tapSees, PLACE_LODGE, PLACE_KILL, type Cand, type Pt, type SetOff, type TapKind, type WalkEnd } from './tap';
 import { mossClump, mossShowing, type Clump } from './art/moss';
+
+pickNearest(Phaser.Renderer.WebGL.WebGLRenderer); // before any game is made, so before any shader is
 
 /** Game minutes that pass per real second while walking around. */
 export { GAME_MIN_PER_SEC };
@@ -157,6 +163,12 @@ export class WorldScene extends Phaser.Scene {
   private trail!: TrailLayer;
   /** #101 overflow patches and #104 packed paths. */
   snowMarks!: SnowMarks;
+  /** Your packed paths, the moose's and the hares'. */
+  paths!: PathLayer;
+  /** Deep winter: the moose in their yard, the toboggan, and you wading. */
+  far!: FarLayer;
+  /** The ground you stand on (world px): where your feet are drawn, but for the deep snow you're down in. */
+  private footY = 0;
   private lastPrint = { x: 0, y: 0, left: false };
   /** The ring round the shelter nearby: how close you have to be to be in it (owner, Dec 13). */
   private ring!: Phaser.GameObjects.Graphics;
@@ -265,13 +277,16 @@ export class WorldScene extends Phaser.Scene {
     // #72: day 1, the floatplane that dropped you banks away (once the opening notes are read).
     this.introDue = !this.ui.touring && g.day === 1 && g.s.minute < START_MINUTE + 30 && !g.s.exit && g.s.log.some((e) => /floatplane drops you/.test(e.text));
     this.water = new WaterFx(this, g, () => this.exposureHere());
-    this.trail = new TrailLayer(this, g.s.seed, this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`, g.s.minute, g.sky); // a tour keeps no trail
+    this.trail = new TrailLayer(this, g.s.seed, this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`, g.s.minute, g.sky, (p) => wadedAt(g, p)); // a tour keeps no trail
     this.snowMarks = new SnowMarks(this);
-    whenGone(this, () => { this.critters.destroy(); this.robbers.destroy(); this.songbirds.destroy(); this.breath.destroy(); this.cues.destroy(); this.water.destroy(); this.trail.destroy(); this.snowMarks.destroy(); });
+    this.paths = new PathLayer(this);
+    this.far = new FarLayer(this, g, (x, y) => this.treeAt(x, y), (x, y, off) => sound.call(off ? 'brush' : 'snap', { x, y }, off ? 0.8 : 0.4));
+    whenGone(this, () => { this.far.destroy(); this.paths.destroy(); this.critters.destroy(); this.robbers.destroy(); this.songbirds.destroy(); this.breath.destroy(); this.cues.destroy(); this.water.destroy(); this.trail.destroy(); this.snowMarks.destroy(); });
 
     this.player = stand(this.add.image(g.s.x * TS, g.s.y * TS, 'surv_down0').setOrigin(0.5, 1), 1 / OBJ_ART);
     this.ghost = stand(this.add.image(0, 0, 'surv_down0').setOrigin(0.5, 1), 1 / OBJ_ART).setAlpha(0.5).setDepth(4e5).setVisible(false);
-    this.shadows = new Shadows(this, () => this.castersNear(), this.player);
+    this.footY = g.s.y * TS + this.playerShadowY;
+    this.shadows = new Shadows(this, () => this.castersNear(), this.player, () => this.footY);
     whenGone(this, () => this.shadows.destroy());
     const cam = this.cameras.main;
     cam.setBounds(0, 0, g.world.w * TS, g.world.h * TS);
@@ -341,9 +356,9 @@ export class WorldScene extends Phaser.Scene {
     switch (o.type) {
       case 'spruce': {
         if (left <= 0) return snowy ? 'stump_snow' : 'stump';
-        if (this.boughsBare()) return `spruce${this.windswept(o.x, o.y) ? '_flag' : ''}${v}`;
-        const flag = this.windswept(o.x, o.y) ? '_flag' : '';
-        return snowy ? `spruce${flag}_snow${v}` : `spruce${flag}${v}`;
+        // Deep winter: bitten bare as high as a moose reaches, where they're yarded.
+        const flag = yardOn(g) && yardSigns(g.world, g.s.slot).bitten.has(o.id) ? '_bitten' : this.windswept(o.x, o.y) ? '_flag' : '';
+        return snowy && !this.boughsBare() ? `spruce${flag}_snow${v}` : `spruce${flag}${v}`;
       }
       // Owner, Dec 17 (make the scene fit the text): it's "Late fall" from day 1, so the birches are
       // already gold, thin out, and stand bare by the first freeze; bushes turn red, then hold only berries.
@@ -978,6 +993,12 @@ export class WorldScene extends Phaser.Scene {
     return out;
   }
 
+  /** You, as the toboggan on its line sees you. */
+  private me(): Me {
+    const g = this.game2, side = this.facing === 'side';
+    return { x: g.s.x * TS, y: g.s.y * TS + this.playerShadowY, depth: this.player.depth, walking: this.walking, away: !!this.inside || !!g.s.exit, dx: side ? (this.player.flipX ? -1 : 1) : 0, dy: side ? 0 : this.facing === 'up' ? -1 : 1 };
+  }
+
   /** #67: where your breath comes from: your face, by the way you're facing (or turned to your work). */
   private myMouth(): Mouth {
     const p = this.player, d = p.depth;
@@ -1169,10 +1190,12 @@ export class WorldScene extends Phaser.Scene {
       this.ground.update(this.cameras.main.worldView);
       this.trail.update(this.cameras.main.worldView, g.s.minute);
       this.snowMarks.update(g, this.cameras.main.worldView);
+      this.paths.update(g, this.cameras.main.worldView);
       // Looks-only layers keep real time even on a slow device (dt above is capped for the walk).
       const real = Math.min(deltaMs, 500) / 1000;
       this.critters.update(real, this.walking);
       this.robbers.update(real);
+      this.far.update(real, this.me());
       this.songbirds.update(real, dark);
       this.plumes.update(real, dark);
       this.bear.update(real, this.busy);
@@ -1180,12 +1203,12 @@ export class WorldScene extends Phaser.Scene {
       const fast = view.canBeSharp && view.dpr === 1;
       this.shadows.update(real, fast ? null : shadowCast(day, hour, g.climate.weather), shadowTint(snowCover(g.season)), this.view.key);
       // #67: breath in the cold, and hoarfrost on the trees after a bitter clear night.
-      this.breath.update(real, g.air, this.work ? 'work' : this.walking ? 'walk' : 'rest', g.s.exit ? this.critters.mouths() : [this.myMouth(), ...this.critters.mouths()], breathDrift(this.windNow()));
+      this.breath.update(real, g.air, this.work ? 'work' : this.walking ? 'walk' : 'rest', [...(g.s.exit ? [] : [this.myMouth()]), ...this.critters.mouths(), ...this.far.mouths()], breathDrift(this.windNow()));
       this.frostTrees();
       this.swaySnags();
       this.cues.update(real, g.s.exit ? null : { x: g.s.x * TS, y: g.s.y * TS + this.playerShadowY, still: !this.walking });
       this.water.update(real);
-    } else { this.songbirds.watch(); this.plumes.hide(); this.bear.update(Math.min(deltaMs, 500) / 1000, true); }
+    } else { this.far.update(Math.min(deltaMs, 500) / 1000, this.me()); this.songbirds.watch(); this.plumes.hide(); this.bear.update(Math.min(deltaMs, 500) / 1000, true); }
     if (this.inside && (!this.enterable() || this.enterable()!.id !== this.inside.id)) this.leaveShelter();
     if (this.busy && this.work && !this.inside) this.animateWork();
     // #72: the pickup, the day-1 floatplane, and the radio at a check-in.
@@ -1198,6 +1221,8 @@ export class WorldScene extends Phaser.Scene {
     this.conditionLook();
     this.boughsDrip(this.time.now);
     this.dripsFall(this.time.now);
+    // At work you've trodden yourself a place in the snow.
+    if (this.far.sunk && (g.s.exit || this.busy)) this.player.y = this.footY + lift(this.far.wade(dt, 0, this.player, { x: this.player.x, y: this.footY }, false));
     if (g.s.exit || this.busy || this.ui.paused()) { this.walking = false; this.walkDir.x = 0; this.walkDir.y = 0; this.syncGhost(); return; }
 
     const v = g.s.survivor, motion = bodyMotion(v, g.s.frostbite);
@@ -1231,7 +1256,7 @@ export class WorldScene extends Phaser.Scene {
     // #74: with a sprain, the bad foot (frame 1) lands soft.
     const stride = Math.floor((this.walkT + 1) / 2);
     if (moving && stride !== this.lastStride) {
-      sound.step(surfaceAt(g.tileAt(Math.floor(g.s.x), Math.floor(g.s.y)), snowCover(g.season), iceState(g.season), g.air, g.crust()), motion.limp && stride % 2 === 1, squelch(v.wetness));
+      sound.walk(g, motion.limp && stride % 2 === 1, this.far.drags);
     }
     this.lastStride = stride;
     this.player.setTexture(survTexture(this, this.facing, frame, bodyKey(bodyLook(v, g.s.frostbite))));
@@ -1244,8 +1269,11 @@ export class WorldScene extends Phaser.Scene {
       + (this.ui.cues?.reducedMotion || this.inside ? 0 : buffet(this.windNow(), now)); // Dec 18: gusts tug at you in the open
     if (v.wetness > 40) this.drip(now);
     this.thirstTick(now);
-    this.player.setPosition(g.s.x * TS + shake, g.s.y * TS + this.playerShadowY + this.thirstDy(moving));
+    const footX = g.s.x * TS + shake;
+    this.footY = g.s.y * TS + this.playerShadowY;
     this.player.setDepth(g.s.y * TS + 6);
+    const sunk = this.far.wade(dt, this.inside ? 0 : wadeDepth(g), this.player, { x: footX, y: this.footY }, moving);
+    this.player.setPosition(footX, this.footY + this.thirstDy(moving) + lift(sunk));
     if (this.goal) this.followGoal(dt);
     if (moving) this.footprint();
     this.updateView();
@@ -1324,7 +1352,7 @@ export class WorldScene extends Phaser.Scene {
     }
     for (const img of this.structImgs) this.occludes(img, p.x, p.y, p.depth, mid);
     // #92: the cutaway is for you: a tree that also hides an animal more than two tiles off stays solid.
-    const far = want.size ? this.critters.grounded().filter((a) => Math.hypot(a.x - p.x, a.y - p.y) > 2 * TS) : [];
+    const far = want.size ? [...this.critters.grounded(), ...this.far.grounded()].filter((a) => Math.hypot(a.x - p.x, a.y - p.y) > 2 * TS) : [];
     for (const a of far) for (const img of [...want.keys()]) if (img.y > a.y && Math.abs(img.x - a.x) < img.displayWidth * 0.42 && a.y > img.y - img.displayHeight * 0.92) want.delete(img);
     for (const img of this.iceFade) if (img.visible) want.set(img, Math.min(want.get(img) ?? 1, 0.45));
     for (const img of this.faded) if (!want.has(img)) { this.faded.delete(img); this.fadeA.delete(img); this.restyle(img); }
@@ -1337,6 +1365,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.covered >= 2 && !this.inside) {
       if (gh.texture.key !== p.texture.key) gh.setTexture(p.texture.key);
       gh.setVisible(true).setPosition(p.x, p.y).setFlipX(p.flipX).setScale(p.scaleX, p.scaleY).setAngle(p.angle);
+    cropFeet(gh, this.far.sunk);
     } else if (gh.visible) gh.setVisible(false);
   }
   /**
@@ -1349,6 +1378,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.game2.s.exit || this.inside) { gh.setVisible(false); return; }
     if (gh.texture.key !== p.texture.key) gh.setTexture(p.texture.key);
     gh.setPosition(p.x, p.y).setFlipX(p.flipX).setScale(p.scaleX, p.scaleY).setAngle(p.angle);
+    cropFeet(gh, this.far.sunk);
   }
   /** #87: if `img` stands in front of a figure at (x, y), how see-through it should be (into fadeWant). */
   private occludes(img: Phaser.GameObjects.Image, x: number, y: number, depth: number, mid: number) {
@@ -1455,7 +1485,7 @@ export class WorldScene extends Phaser.Scene {
    */
   private footprint() {
     const g = this.game2;
-    const x = this.player.x, y = this.player.y - 1;
+    const x = this.player.x, y = this.footY - 1;
     const lp = this.lastPrint;
     const d = Math.hypot(x - lp.x, y - lp.y);
     if (d < 5) return;
@@ -1468,7 +1498,7 @@ export class WorldScene extends Phaser.Scene {
     if (!kind) return;
     const side = lp.left ? -1.3 : 1.3;
     const px = x + Math.cos(ang + Math.PI / 2) * side, py = y + Math.sin(ang + Math.PI / 2) * side;
-    this.trail.add({ x: px, y: py, ang: ang + Math.PI / 2, minute: g.s.minute, soft: kind === 'soft', ...(kind === 'snow' && g.crust() ? { crust: true } : {}) });
+    this.trail.add({ x: px, y: py, ang: ang + Math.PI / 2, minute: g.s.minute, soft: kind === 'soft', ...(kind === 'snow' && g.crust() ? { crust: true } : {}), ...(kind === 'snow' && g.count('snowshoes') > 0 ? { shoe: true } : {}) });
   }
 
   /** A ring round your shelter when you're near it: warm and filled when you're in it, faint when not. */

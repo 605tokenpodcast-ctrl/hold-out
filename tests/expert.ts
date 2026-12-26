@@ -8,7 +8,8 @@ import { siteProfile, type Site } from '../src/sim/camp';
 import { GAME_MIN_PER_SEC } from '../src/sim/move';
 import type { Strategy } from './bot';
 import { HUNTER } from './marksman';
-import { slushAt } from '../src/sim/winter';
+import { farCountry } from './far-country';
+import { deepAt, deepSnow, slushAt } from '../src/sim/winter';
 import { SWEAT_ACTIVITY, SWEAT_MARGIN, COAT_OPEN_WARMTH, WORK_HEAT, WORK_COMFORT_FLOOR } from '../src/sim/balance';
 import { snowCover } from '../src/sim/climate';
 import * as COUNTRY from '../src/sim/country';
@@ -52,6 +53,8 @@ function coatWise(g: Game) {
 const SHELTERS = ['leanto', 'debris', 'aframe', 'cabin'];
 const RING1 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]];
 const RING2 = [[2, 0], [-2, 0], [0, 2], [0, -2], [2, 1], [2, -1], [-2, 1], [-2, -1], [1, 2], [-1, 2], [1, -2], [-1, -2], [2, 2], [-2, 2], [2, -2], [-2, -2]];
+/** How far off a walk may lead at most (the moose yard is up to 54 tiles from the drop). */
+const FAR = 80;
 const isLake = (t: number) => t === Tile.Water || t === Tile.Deep;
 const isLand = (t: number) => !isLake(t) && t !== Tile.Creek;
 const FRESH = ['fish_cooked', 'meat_cooked', 'berries', 'roots', 'mushrooms'];
@@ -73,6 +76,7 @@ function expertWalker(g: Game, iceOk: () => boolean) {
   const path = (fx: number, fy: number, tx: number, ty: number, R: number): [number, number][] | null => {
     if (fx === tx && fy === ty) return [];
     if (Math.abs(tx - fx) > R || Math.abs(ty - fy) > R) return null;
+    if (deepSnow(g)) return overDeep(fx, fy, tx, ty, R);
     const W = 2 * R + 1, N = W * W;
     if (seen.length < N) { prev = new Int32Array(N); seen = new Uint32Array(N); queue = new Int32Array(N); stamp = 0; }
     stamp++;
@@ -96,6 +100,23 @@ function expertWalker(g: Game, iceOk: () => boolean) {
           return out.reverse();
         }
         queue[n++] = k;
+      }
+    }
+    return null;
+  };
+  // Once the snow lies deep, by the packed paths, the moose trails and the ice, as far as they're worth it (as a tap does).
+  const overDeep = (fx: number, fy: number, tx: number, ty: number, R: number): [number, number][] | null => {
+    const W = 2 * R + 1, cost = new Int32Array(W * W).fill(1e9), from = new Int32Array(W * W).fill(-1), rings: number[][] = [[R * W + R]], goal = (ty - fy + R) * W + (tx - fx + R), ice = iceOk();
+    cost[R * W + R] = 0;
+    for (let c = 0; c < rings.length; c++) for (const k of rings[c] ?? []) {
+      if (cost[k] !== c) continue;
+      if (k === goal) { const out: [number, number][] = []; for (let p = k; from[p] >= 0; p = from[p]) out.push([p % W + fx - R, Math.floor(p / W) + fy - R]); return out.reverse(); }
+      const cx = k % W, cy = (k - cx) / W;
+      for (const [dx, dy] of RING1) {
+        const lx = cx + dx, ly = cy + dy, n = ly * W + lx, nx = lx + fx - R, ny = ly + fy - R;
+        if (lx < 0 || ly < 0 || lx >= W || ly >= W || !g.canWalk(nx, ny) || (!ice && isLake(g.tileAt(nx, ny))) || (n !== goal && slushAt(g, nx, ny))) continue;
+        const to = c + (dx && dy ? 14 : 10) + (deepAt(g, nx, ny) ? 8 : 0);
+        if (to < cost[n]) { cost[n] = to; from[n] = k; (rings[to] ??= []).push(n); }
       }
     }
     return null;
@@ -128,7 +149,8 @@ export interface ExpertResult {
  * `twist`: plays it as a run in a #117 challenge with that twist (code 't-' + seed).
  * `habit`: how they spend deep winter (owner, Dec 25: nothing it brings may pay for staying in). 'stays' goes no further than
  * the wood, the hole and the snares by camp; 'goes' takes what it offers: work and hunts by moonlight, and far hunts on the day
- * a cold spell breaks and while the crust carries. Neither knows more than a player: the sky, the snow and the log say it all.
+ * a cold spell breaks and while the crust carries; and, since step 2, the moose yard, a trapline on the hares' runways and a
+ * toboggan (far-country.ts). Neither knows more than a player: the sky, the snow and the log say it all.
  * (Hunting on in the bitter cold as well was tried: it costs a hunter about four days.)
  */
 export type Habit = 'stays' | 'goes';
@@ -180,7 +202,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
   const cabinSpot = ranked[0];
   const leantoSpots = ranked.slice(1).filter(([x, y]) => dist(x, y, cabinSpot[0], cabinSpot[1]) > 1.01);
 
-  const goHome = () => goTo(home.x, home.y);
+  const goHome = () => goTo(home.x, home.y, FAR);
   if (!goHome()) home = { x: drop.x, y: drop.y };
   // Study the cabin spot in person (the same words the score used).
   if (goTo(cabinSpot[0] + 0.5, cabinSpot[1] + 0.5)) g.craftOptions().find((a) => a.id === 'study' && !a.disabled)?.run();
@@ -193,7 +215,9 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
   const harsh = () => g.climate.weather === 'blizzard' || g.air < -15;
   const tooLong = (a: Action) => a.minutes > (harsh() ? 150 : g.hour >= 15 ? 240 : Infinity);
   const built = (type: string) => g.s.structures.find((st) => st.type === type && st.built);
-  const fire = () => g.s.structures.find((s) => s.type === 'campfire' && Math.floor(s.x) === hx && Math.floor(s.y) === hy) ?? g.s.structures.find((s) => s.type === 'campfire');
+  /** Not the snow shelter or the fire out by the moose yard (far-country.ts). */
+  const atHome = (s: Structure) => dist(s.x, s.y, home.x, home.y) < 20;
+  const fire = () => g.s.structures.find((s) => s.type === 'campfire' && Math.floor(s.x) === hx && Math.floor(s.y) === hy) ?? g.s.structures.find((s) => s.type === 'campfire' && atHome(s));
   const stock = () => FOODS.reduce((a, k) => a + g.count(k), 0);
   const fresh = () => ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + g.count(k), 0);
   // An empty stomach doesn't stop work (the body burns weight); cold, thirst, exhaustion and the night do.
@@ -339,6 +363,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
     }
   };
 
+  const far = farCountry(g, { home, goTo, goHome, find, feed, drinkUp, eatMeal, cordage, gather, okToWork, stock, iceSafe: () => iceSafe, cabined: () => !!built('cabin') || !!built('aframe') || !!built('quinzhee') });
   const noRoom = new Set<string>();
   const tried = new Map<string, number>();
   const once = (what: string) => { if (tried.get(what) === g.day) return false; tried.set(what, g.day); return true; };
@@ -419,7 +444,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       if (g.count('log') < 4 && g.count('stick') < 6) { if (gather(['spruce', 'birch'], 'fell', () => g.count('log') >= 8, 20, 2)) continue; }
       const snowed = g.s.structures.find((st) => st.built && (st.type === 'cabin' || st.type === 'aframe') && (st.wear ?? 0) >= 25);
       if (snowed && g.count('moss') >= 3 && atStructure(snowed, 'upkeep')) { goHome(); continue; }
-      const qv = g.s.structures.find((s) => s.type === 'quinzhee' && s.built && !s.vented);
+      const qv = g.s.structures.find((s) => atHome(s) && s.type === 'quinzhee' && s.built && !s.vented);
       if (qv && g.count('stick') >= 1 && atStructure(qv, 'vent')) { goHome(); continue; } // #13: a minute's job, storm or not
       if (g.s.gear.edge < 60 && craft('sharpen')) continue;
       if (comforts()) continue;
@@ -432,7 +457,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
     // A kill out in the woods: pack it all out before the scavengers get it, into the evening if need be.
     const cc = g.s.carcass;
     if (cc && v.core >= 96 && v.fatigue < 90 && h >= 7 && h < 20) {
-      if (goTo(cc.x + 0.5, cc.y + 0.5)) find('haul')?.run();
+      if (goTo(cc.x + 0.5, cc.y + 0.5, FAR)) find('haul')?.run();
       goHome();
       continue;
     }
@@ -451,6 +476,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
         if (g.day - frozenSeen >= 7) iceSafe = true;
       }
     }
+    if (goes() && far.yard()) continue;
     // Smoke or salt surplus fresh food so it keeps and doesn't draw the bear.
     if (fresh() >= 3000 || (h >= 17 && fresh() >= 1000)) {
       const a = (built('rack') ? find('smoke') : undefined) ?? find('salt');
@@ -521,14 +547,14 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       else if (build('aframe', [cabinSpot, ...ranked.slice(1), ...ringSpots(RING2)])) continue;
     }
     // #13: no cabin to be had: once the snow is deep, a quinzhee by the fire for the deep-winter nights, its air hole kept open.
-    if (!axe && snowCover(g.season) >= QUINZHEE_SNOW && !g.s.structures.some((s) => s.type === 'quinzhee') && okToWork() && h < 14 && !noRoom.has('quinzhee')) {
+    if (!axe && snowCover(g.season) >= QUINZHEE_SNOW && !g.s.structures.some((s) => atHome(s) && s.type === 'quinzhee') && okToWork() && h < 14 && !noRoom.has('quinzhee')) {
       if (build('quinzhee', [...ringSpots(RING1), ...ringSpots(RING2)])) continue;
       noRoom.add('quinzhee');
     }
-    const qz = g.s.structures.find((s) => s.type === 'quinzhee');
+    const qz = g.s.structures.find((s) => atHome(s) && s.type === 'quinzhee');
     if (qz && !qz.built && (qz.settleAt === undefined || g.s.minute >= qz.settleAt) && okToWork()) { if (workOn(qz)) continue; }
     if (qz?.built && !qz.vented && g.count('stick') >= 1 && atStructure(qz, 'vent')) { goHome(); continue; }
-    const unfinished = g.s.structures.find((s) => !s.built && s.type !== 'campfire' && s.type !== 'cabin' && s.type !== 'quinzhee');
+    const unfinished = g.s.structures.find((s) => !s.built && atHome(s) && s.type !== 'campfire' && s.type !== 'cabin' && s.type !== 'quinzhee');
     if (unfinished && okToWork()) { if (workOn(unfinished)) continue; }
 
     // Wood: 10 logs at hand, 36 from day 20 for deep winter; in bitter cold a smaller stock, topped up early in the day.
@@ -598,8 +624,10 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
         if (did) continue;
       }
     }
+    // Deep winter, step 2: out to the runways and the moose yard, and evenings on a toboggan.
+    if (goes() && far.day()) continue;
     // Snares: six, baited, checked every 10 hours.
-    if (g.has('snare')) {
+    if (g.has('snare') && !far.trapping()) {
       const snares = g.s.structures.filter((st) => st.type === 'snare');
       const lost = snares.find((st) => st.result === 'lost');
       if (lost && okToWork() && atStructure(lost, 'clear')) { goHome(); continue; }
@@ -693,6 +721,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       }
     }
     // Evenings: comforts.
+    if (goes() && far.evening()) continue;
     if (h >= 17 && comforts()) continue;
     // Fish whenever nothing else is due, dusk included: from the shore in open water, at a hole on solid ice.
     // (Not with a full larder: blank sessions wear on you.)

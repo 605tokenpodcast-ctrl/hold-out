@@ -25,6 +25,9 @@ import * as COUNTRY from './country';
 import * as HUNTING from './hunting';
 import * as QZ from './quinzhee';
 import * as CARVE from './carving';
+import * as YARD from './yard';
+import * as TRAPLINE from './trapline';
+import * as SLED from './toboggan';
 import * as DEEP from './deep-winter';
 
 /** A stream of random numbers in [0,1). */
@@ -242,7 +245,8 @@ export class Game {
     if (t === Tile.Bog || t === Tile.Creek) sp *= 0.6;
     if (t === Tile.Rock) sp *= 0.8;
     const snow = snowCover(this.season);
-    if (snow > 0.3 && this.count('snowshoes') < 1 && !WINTER.packed(this, this.tx, this.ty) && !this.crust()) sp *= 1 - (snow - 0.3) * 0.6; // #104: a packed path is easy going, and so is a crust
+    if (WINTER.deepAt(this, this.tx, this.ty)) sp *= this.count('snowshoes') > 0 ? B.DEEP_SHOES : B.DEEP_WADE;
+    else if (snow > 0.3 && this.count('snowshoes') < 1 && !WINTER.packed(this, this.tx, this.ty) && !this.crust()) sp *= 1 - (snow - 0.3) * 0.6; // #104: a packed path is easy going, and so is a crust
     if (this.s.survivor.sprainMin > 0) sp *= 0.55;
     if (this.s.survivor.fatigue > 85) sp *= 0.75;
     if (this.s.survivor.core < 95) sp *= 0.8;
@@ -466,6 +470,7 @@ export class Game {
     if (day !== s.lastDay) this.newDay(day);
     WILD.minute(this);
     DEEP.minute(this, sleeping);
+    if (!sleeping) YARD.yardMinute(this);
     if (s.iceHoles.length && iceState(this.season) === 'solid') this.skinCheck();
     const c = this.climate;
     const feels = this.feelsLike(sleeping).temp;
@@ -821,6 +826,7 @@ export class Game {
     };
     if (beats[day]) { this.log(beats[day], 'warn'); this.morale(B.MILESTONE_MORALE); s.journal.push({ day, text: beats[day] }); }
     DEEP.newDay(this, day);
+    YARD.yardNewDay(this, day);
     // Cabin fever: days stuck inside by snow and blizzards.
     s.stormDays = c.weather === 'snow' || c.weather === 'blizzard' ? (s.stormDays ?? 0) + 1 : 0;
     if (s.stormDays >= 2) { this.morale(B.CABIN_FEVER_MORALE); this.log('Another day pinned down by the snow. Cabin fever is setting in.', 'warn'); }
@@ -916,6 +922,8 @@ export class Game {
     this.s.iceOuting = lake; // only for the "groans again" note: it never skips a roll
     WINTER.steppedOverflow(this, x, y); // #101
     WINTER.packTrail(this, x, y); // #104
+    YARD.yardStep(this, x, y);
+    TRAPLINE.runwayStep(this, x, y);
     if ((t === Tile.Rock || (t !== Tile.Bog && snowCover(this.season) > 0.5)) && this.rng.chance(0.0015) && v.sprainMin === 0) {
       v.sprainMin = 2 * 1440;
       this.log('You rolled your ankle. Walking will be slow for a couple of days.', 'bad');
@@ -975,20 +983,34 @@ export class Game {
   /**
    * #147: extra minutes to get a heavy or bulky load from here back to camp: none within
    * HAUL_FREE_TILES, then so much a tile (more for heavy loads), more through deep snow, capped.
+   * Once the snow is deep it's slower still, but not with a packed way home. A toboggan brings three loads in one,
+   * so each costs a third (`trip`: the whole of the way there and back all the same).
    */
-  haulMinutes(kind: 'heavy' | 'bulky'): number {
+  haulMinutes(kind: 'heavy' | 'bulky', trip = false): number {
     const a = this.haulAnchor();
     if (!a) return 0;
     const extra = Math.hypot(a.x + 0.5 - this.s.x, a.y + 0.5 - this.s.y) - B.HAUL_FREE_TILES;
     if (extra <= 0) return 0;
-    const deep = snowCover(this.season) > 0.6 && !this.crust() ? B.HAUL_DEEP : 1;
-    const per = kind === 'heavy' ? B.HAUL_HEAVY_MIN : B.HAUL_BULKY_MIN, cap = kind === 'heavy' ? B.HAUL_HEAVY_CAP : B.HAUL_BULKY_CAP;
-    return Math.round(Math.min(cap, extra * per * deep));
+    // In the deep snow of late winter a load needs a road: without one it's worse than it was, with one the same.
+    const wade = WINTER.deepSnow(this) && !WINTER.roadHome(this);
+    const deep = wade ? B.HAUL_DEEPER : snowCover(this.season) > 0.6 && !this.crust() ? B.HAUL_DEEP : 1;
+    const per = kind === 'heavy' ? B.HAUL_HEAVY_MIN : B.HAUL_BULKY_MIN, cap = (kind === 'heavy' ? B.HAUL_HEAVY_CAP : B.HAUL_BULKY_CAP) * (wade ? B.HAUL_DEEPER_CAP : 1);
+    const min = Math.min(cap, extra * per * deep);
+    return Math.round(!trip && SLED.tobogganRuns(this) ? min / B.SLED_LOADS : min);
   }
-  /** #147: a long haul gets a line in the log (in words: never the minutes). `crust`: whether you set out over one. */
-  hauled(extra: number, crust: boolean) {
+  /** How a load set out for home: what the way there is like now, for the telling. */
+  wayHome(): 'crust' | 'toboggan' | 'path' | 'deep' | 'far' {
+    if (!this.haulAnchor()) return 'far';
+    return SLED.tobogganRuns(this) ? 'toboggan' : this.crust() ? 'crust' : WINTER.deepSnow(this) ? (WINTER.roadHome(this) ? 'path' : 'deep') : 'far';
+  }
+  /** #147: a long haul gets a line in the log (in words: never the minutes). `way`: what it was like when you set out. */
+  hauled(extra: number, way: ReturnType<Game['wayHome']>) {
     if (extra < B.HAUL_NOTE) return;
-    this.log(crust ? 'A long way back to camp, but the load slides along on top of the crust.' : snowCover(this.season) > 0.6 ? 'A heavy haul back to camp through the deep snow.' : 'A long drag getting it back to camp.');
+    this.log(way === 'crust' ? 'A long way back to camp, but the load slides along on top of the crust.'
+      : way === 'toboggan' ? 'A long way back to camp, but the toboggan comes along behind you and hardly tugs.'
+        : way === 'path' ? 'A long way back to camp, but it is trodden or frozen hard, and bears you and the load.'
+          : way === 'deep' ? `You wade home under the load, in to your thighs at every step.${SLED.hasToboggan(this) ? ' The toboggan only ploughs in and sticks: it wants a packed path.' : ''}`
+            : snowCover(this.season) > 0.6 ? 'A heavy haul back to camp through the deep snow.' : 'A long drag getting it back to camp.');
   }
   /** Comforts lift morale less each time you lean on them. */
   comfort(key: string, base: number, fade = 0.88) {
@@ -1121,7 +1143,7 @@ export class Game {
     const FELL_WHY: Record<B.FellTool, string> = { saw: 'quiet', axe: 'faster', hatchet: 'quieter' };
     const seen = new Set<string>();
     // #147: heavy and bulky loads take longer the further they have to come back to camp.
-    const heavy = this.haulMinutes('heavy'), bulky = this.haulMinutes('bulky'), crust = this.crust();
+    const heavy = this.haulMinutes('heavy'), bulky = this.haulMinutes('bulky'), way = this.wayHome();
 
     for (const o of this.objectsNear()) {
       if (seen.has(o.type)) continue;
@@ -1137,7 +1159,7 @@ export class Game {
             this.gain('log', B.SNAG_LOGS); this.gain('stick', 2);
             this.s.stats.treesFelled++;
             this.log(`You drop the dead snag where you want it: +${B.SNAG_LOGS} dry logs, +2 sticks.`, 'good');
-            this.hauled(heavy, crust);
+            this.hauled(heavy, way);
             WILD.felled(this);
           }, tool ? undefined : 'Needs an axe or saw'), { tool: tool ?? undefined, target: { x: o.x, y: o.y } }));
           break;
@@ -1157,16 +1179,16 @@ export class Game {
               this.s.gear.edge = Math.max(0, this.s.gear.edge - wear);
               if (this.s.gear.edge <= 40 && this.s.gear.edge + wear > 40) this.log(`Your ${tool === 'saw' ? 'saw blade' : tool} is getting dull. Sharpen it on a stone.`, 'warn');
               this.maybeCut(B.FELL_CUT[tool] * (this.s.gear.edge < 40 ? 2 : 1));
-              this.s.noiseUntil = Math.max(this.s.noiseUntil ?? 0, this.s.minute + B.FELL_NOISE[tool]);
+              this.s.noiseUntil = Math.max(this.s.noiseUntil ?? 0, this.s.minute + B.FELL_NOISE[tool]); YARD.yardNoise(this);
               this.log(`Felled a ${nm}${tool === 'saw' ? ' and sawed it into clean rounds' : ''}: +${logs} logs, +3 sticks${o.type === 'birch' ? ', +2 bark' : ', +6 boughs'}.`);
-              this.hauled(heavy, crust);
+              this.hauled(heavy, way);
               WILD.felled(this);
             }), { tool, target: { x: o.x, y: o.y } });
           };
           if (tools.length) for (const tool of tools) out.push(fell(tool));
           else out.push(this.act('fell', `Fell ${nm} tree`, fellBase('axe') + heavy, B.FELL_WORK.axe, () => {}, 'Needs an axe, saw or hatchet'));
           if (o.type === 'spruce') {
-            out.push(this.act('boughs', 'Cut spruce boughs', 20 + bulky, 2, () => { this.gain('bough', 4); this.log('+4 spruce boughs.'); this.hauled(bulky, crust); }));
+            out.push(this.act('boughs', 'Cut spruce boughs', 20 + bulky, 2, () => { this.gain('bough', 4); this.log('+4 spruce boughs.'); this.hauled(bulky, way); }));
             // #39: no pot needed. Chewing the tips is slow vitamin C, but it's something.
             out.push(this.act('chew', 'Chew fresh spruce tips (vitamin C)', 5, 1, () => {
               MEDICAL.usedRemedy(this, 'chew');
@@ -1196,7 +1218,7 @@ export class Game {
             const log = hatchet || this.rng.chance(0.35);
             if (log) this.gain('log', 1);
             this.log(`+${sticks} sticks${log ? ', +1 log' : ''}.`);
-            this.hauled(bulky, crust);
+            this.hauled(bulky, way);
           }), { tool: this.has('hatchet') ? 'hatchet' : undefined, target: { x: o.x, y: o.y } }));
           break;
         case 'bush':
@@ -1226,7 +1248,7 @@ export class Game {
           }, day > 21 ? 'The ground is frozen' : undefined));
           break;
         case 'rocks':
-          out.push(this.act('stones', 'Gather stones', 20 + bulky, 2.5, () => { this.deplete(o); this.gain('stone', 3); this.log('+3 stones.'); this.hauled(bulky, crust); }));
+          out.push(this.act('stones', 'Gather stones', 20 + bulky, 2.5, () => { this.deplete(o); this.gain('stone', 3); this.log('+3 stones.'); this.hauled(bulky, way); }));
           break;
       }
       // Tapping a thing in the world opens its own actions (looks only, never replayed).
@@ -1236,16 +1258,16 @@ export class Game {
     const t = this.tileAt(this.tx, this.ty);
     if (t === Tile.Forest || t === Tile.Bog) {
       const deep = snowCover(day) > 0.6;
-      out.push({ ...this.act('moss', 'Gather moss', (deep ? 40 : 20) + bulky, 2, () => { this.gain('moss', 4); this.log('+4 moss for chinking and bedding.'); this.hauled(bulky, crust); }), ground: true });
+      out.push({ ...this.act('moss', 'Gather moss', (deep ? 40 : 20) + bulky, 2, () => { this.gain('moss', 4); this.log('+4 moss for chinking and bedding.'); this.hauled(bulky, way); }), ground: true });
     }
     if (t === Tile.Forest || t === Tile.Meadow || t === Tile.Bog) {
       const blizzard = this.climate.weather === 'blizzard' ? 'Nothing moves in a blizzard' : undefined;
       if (this.has('bow')) {
         const h = this.huntOdds('bow');
-        const loud = h.crust ? 'the crust is loud underfoot' : '';
-        const notes = [h.tracks ? 'fresh tracks' : '', h.light, h.noisy ? 'you\'ve been noisy' : '', loud].filter(Boolean).join(', ');
+        const loud = h.crust ? (h.yard ? 'they break through the crust, you don\'t' : 'the crust is loud underfoot') : '';
+        const notes = [h.yard ? 'the moose yard' : h.tracks ? 'fresh tracks' : '', h.light, h.noisy ? 'you\'ve been noisy' : '', h.yard === 'wary' ? 'they have heard you' : '', loud].filter(Boolean).join(', ');
         // #45: the roll uses the odds on the label (the light you set out in), not the light three hours later.
-        out.push(this.act('hunt', `Hunt with the bow${notes ? ` (${notes})` : ''}`, 180, 2, () => this.hunt('bow', h), blizzard));
+        out.push(this.act('hunt', `Hunt with the bow${notes ? ` (${notes})` : ''}`, h.yard ? B.YARD_HUNT_MIN : 180, 2, () => this.hunt('bow', h), blizzard));
       }
       out.push(...COUNTRY.callAction(this)); // #33
       // The slingshot: a quick hour after grouse (ptarmigan in winter), easy to fit between chores.
@@ -1258,14 +1280,16 @@ export class Game {
     // A kill too big to carry in one go.
     const cc = this.s.carcass;
     if (cc && Math.hypot(cc.x + 0.5 - this.s.x, cc.y + 0.5 - this.s.y) <= 2) {
-      out.push(this.act('haul', `Butcher and pack out meat from the ${cc.kind} (${num(cc.kcal)} cal left)`, 60 + heavy, 3, () => {
+      // What's left goes on the toboggan if it's more than you'd carry; one load is one trip, with it or without.
+      const sled = way === 'toboggan' && cc.kcal > B.CARRY_KCAL, trip = way === 'toboggan' ? this.haulMinutes('heavy', true) + (sled ? B.SLED_BUTCHER : 0) : heavy;
+      out.push(this.act('haul', `${sled ? 'Butcher and load the toboggan with' : 'Butcher and pack out'} meat from the ${cc.kind} (${num(cc.kcal)} cal left)`, 60 + trip, 3, () => {
         const c2 = this.s.carcass;
         if (!c2) return;
-        const k = Math.min(B.CARRY_KCAL, c2.kcal);
+        const k = Math.min(B.CARRY_KCAL * (sled ? B.SLED_LOADS : 1), c2.kcal);
         c2.kcal -= k;
         this.gainGame(c2.kind, k);
         this.log(c2.kcal > 0 ? `Packed ${num(k)} calories of meat. About ${num(c2.kcal)} are still out here.` : `Packed the last ${num(k)} calories of the ${c2.kind}.`, 'good');
-        this.hauled(heavy, crust);
+        this.hauled(trip, way);
         if (c2.kcal <= 0) this.s.carcass = null;
         this.onStructures?.();
       }));
@@ -1391,7 +1415,7 @@ export class Game {
       }, undefined, 'cards'));
     }
     out.push(...CARVE.carveAction(this), ...CARVE.talkAction(this)); // #89, #90
-    out.push(...COUNTRY.lampAction(this)); // #72
+    out.push(...SLED.tobogganAction(this), ...COUNTRY.lampAction(this)); // #72
     out.push(WINTER.coatAction(this)); // #77
 
     return out;

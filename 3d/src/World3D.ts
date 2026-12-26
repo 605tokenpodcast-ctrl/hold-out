@@ -17,6 +17,7 @@ import { iceState, snowCover } from '../../src/sim/climate';
 import { medicsGrounded } from '../../src/sim/medical';
 import { OVERFLOW_SNOW, TRAIL_PACKED } from '../../src/sim/balance';
 import { packed, slushAt } from '../../src/sim/winter';
+import { wadeDepth } from '../../src/game/far-look';
 import { view } from '../../src/game/textures';
 import { needsOf, stateOf, type Needs } from './needs';
 import { bodyLook, bodyMotion, limpRate, thirstDip } from '../../src/game/body';
@@ -61,6 +62,9 @@ import { RideShow, craft, lookOver, freeRides, medic } from './rides';
 import { Room, RoomMats, OUTLOOK } from './room';
 import { Tracks, wade } from './tracks';
 import { Contact, type Patch } from './contact';
+import { FarCountry } from './far3d';
+import { Grooves } from './grooves';
+import { highStep, looseSnow, sunkBy } from './wading';
 import { Glow } from './glow';
 import { Mess, tidyUp } from './mess';
 import { steams } from './pot';
@@ -91,7 +95,7 @@ export default class World3D implements World {
   private renderer!: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(58, 1, 0.12, 1200);
-  private tex!: Textures; land!: Land; plants!: Plants; sky!: Sky; camp!: Camp; animals!: Animals; tracks!: Tracks; private mess!: Mess; private contact!: Contact; private glow = new Glow();
+  private tex!: Textures; land!: Land; plants!: Plants; sky!: Sky; camp!: Camp; animals!: Animals; tracks!: Tracks; private mess!: Mess; private far!: FarCountry; private grooves!: Grooves; private contact!: Contact; private glow = new Glow();
   private marks!: Marks; private puffs!: Puffs; private sparks!: Puffs; private smoke!: Smoke; private drips!: Drips; private clumps!: Clumps; private rubs!: Rubs; private shafts!: Shafts;
   /** A flame that's never lit. three.js throws the flames' shader out with the last of them, so without this each new fire had it made again. */
   private pilot!: Flame;
@@ -143,8 +147,8 @@ export default class World3D implements World {
     const run = this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`; // whose trail, worn ground, mess and shelters these are on this device
     if (run) tidyUp(run);
     this.camp = new Camp(g, this.land, this.plants, this.tex, run); this.camp.facing = () => this.yaw;
-    this.marks = new Marks(this.tex, (x, y) => this.floor(x, y));
-    this.contact = new Contact((x, y) => this.floor(x, y), this.sky.fog);
+    this.marks = new Marks(this.tex, (x, y) => this.floor(x, y), undefined, this.land.finer);
+    this.contact = new Contact((x, y) => this.floor(x, y), this.sky.fog, this.land.finer);
     this.puffs = new Puffs(200, this.tex.puff, this.sky.fog); this.sparks = new Puffs(160, null, this.sky.fog); this.smoke = new Smoke(this.tex.smoke, this.sky.fog); this.pilot = new Flame(0, this.tex.flame); this.pilot.mesh.visible = false;
     this.clumps = new Clumps((x, z) => this.floor(x / S, z / S), (x, y, z, big) => this.powder(x, y, z, big));
     this.drips = new Drips((x, z) => this.floor(x / S, z / S), (x, y, z) => this.dripped(x, y, z));
@@ -153,8 +157,10 @@ export default class World3D implements World {
       floor: (x, y) => this.floor(x, y), tree: (x, y) => this.treeOn(x, y),
       heard: (kind, x, y, level) => sound.call((SIGHT_CALL as Record<string, Parameters<typeof sound.call>[0]>)[kind] ?? (kind as Parameters<typeof sound.call>[0]), { x, y }, level),
     });
-    this.tracks = new Tracks(g, this.marks, run, (x, y) => !!this.treeOn(x, y)); this.rubs = new Rubs(g, this.camp.mats, (x, y) => this.floor(x, y));
+    this.grooves = new Grooves((x, y) => this.floor(x, y)); this.marks.group.add(this.grooves.mesh);
+    this.tracks = new Tracks(g, this.marks, run, (x, y) => !!this.treeOn(x, y), this.grooves); this.rubs = new Rubs(g, this.camp.mats, (x, y) => this.floor(x, y));
     this.mess = new Mess(g, (x, y) => this.floor(x, y), run, (x, y) => { const i = Math.floor(x), j = Math.floor(y); return !g.inBounds(i, j) || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(i, j)) || (g.objIndex.get(g.idx(i, j)) ?? []).some((o) => g.amountOf(o) > 0) || this.camp.solids.some((c) => Math.hypot(c.x - x * S, c.z - y * S) < c.r + 0.3); }, () => this.camp.mats.scan);
+    this.far = new FarCountry(g, this.land, this.plants, this.tracks, this.animals, this.camp, (x, y) => this.floor(x, y), () => this.crowns(), this.sky.fog, (x, y, off) => sound.call(off ? 'brush' : 'snap', { x, y }, off ? 0.8 : 0.4));
     this.plants.worn = (i) => this.tracks.wornAt(i); this.plants.wornRev = () => this.tracks.wearRev;
     this.you = new Person('you');
     this.you.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -163,7 +169,7 @@ export default class World3D implements World {
     this.soon = new Ahead(renderer, this.scene, this.lamps(), () => this.coming());
     this.mark = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthTest: false, fog: false, toneMapped: false }));
     this.mark.visible = false; this.mark.renderOrder = 30;
-    this.scene.add(this.land.group, this.plants.group, this.sky.group, this.camp.group, this.camp.beasts, this.mess.group, this.animals.group, this.marks.group, this.contact.group, this.you.root, this.rides.group, this.high.group, this.smoke.mesh, this.puffs.points, this.sparks.points, this.drips.points, this.clumps.mesh, this.rubs.group, this.shafts.mesh, this.pilot.mesh, this.lamp, this.lamp.target, this.mark);
+    this.scene.add(this.land.group, this.plants.group, this.sky.group, this.camp.group, this.camp.beasts, this.mess.group, this.animals.group, this.far.group, this.marks.group, this.contact.group, this.you.root, this.rides.group, this.high.group, this.smoke.mesh, this.puffs.points, this.sparks.points, this.drips.points, this.clumps.mesh, this.rubs.group, this.shafts.mesh, this.pilot.mesh, this.lamp, this.lamp.target, this.mark);
 
     // You start looking the way you'd look: over the open water, if there's any near.
     let best = 0;
@@ -236,7 +242,7 @@ export default class World3D implements World {
   /** What isn't there when a run starts, for `soon`, the likeliest first: camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
   private coming(): Coming[] {
     const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain } = this.walls ??= new RoomMats(this.tex), room = [wall, pack, floor, bough, view, glint, rain], camp = [...Object.values(c.gear ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
-    return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...(modelReady('medic') ? [medic] : [])];
+    return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...this.far.coming(), ...(modelReady('medic') ? [medic] : [])];
   }
   private pxH = 900;
   private dead = false;
@@ -258,7 +264,7 @@ export default class World3D implements World {
     this.visitDrone?.stop(); this.decoy?.drone?.stop(); this.stalk?.dispose(); this.stalk = null; this.unhunt?.();
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
     this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.soon.dispose(); this.walls?.dispose(); this.rides.stop(); this.high.stop();
-    this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.clumps.dispose(); this.rubs.dispose(); this.shafts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
+    this.land.dispose(); this.plants.dispose(); this.camp.dispose(); this.animals.dispose(); this.far.dispose(); this.grooves.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.clumps.dispose(); this.rubs.dispose(); this.shafts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
     for (const o of [this.mark, this.pilot.mesh]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
     freeTextures(this.tex); freeModels(); freeFur(); freeRides();
   }
@@ -288,6 +294,7 @@ export default class World3D implements World {
     const snow = snowCover(g.season), slush = iceState(g.season) === 'solid' && snow >= OVERFLOW_SNOW;
     this.land.setMarks((put) => {
       for (const [k, n] of Object.entries(g.s.trail ?? {})) if (n >= TRAIL_PACKED) { const t = g.tileXY(Number(k)); put(t.x, t.y, 0, 0.7 + 0.1 * (n - TRAIL_PACKED)); }
+      for (const k of this.far.trod()) { const t = g.tileXY(k); put(t.x, t.y, 0, 0.9); }
       if (slush) for (let y = 0; y < g.world.h; y++) for (let x = 0; x < g.world.w; x++) if (slushAt(g, x, y)) put(x, y, 1, 1);
       for (const st of g.s.structures) if (st.built && (st.type === 'campfire' || SHELTER_TYPES.includes(st.type))) for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) put(st.x + x, st.y + y, 2, x || y ? 0.45 : 1);
       // #141: the routes you walk again and again, worn to bare earth (and packed snow) by your own feet.
@@ -904,7 +911,7 @@ export default class World3D implements World {
     this.speed += (speed - this.speed) * Math.min(1, dt * 14);
     this.stride += dt * strideRate(Math.max(0.5, this.speed)) * m.cadence * (m.limp ? limpRate(f) : 1);
     const n = Math.floor(this.stride / Math.PI + 0.5);
-    if (n !== this.lastStep) sound.step(this.room ? surfaceAt(Tile.Forest, 0, 'open', 50) : surfaceAt(g.tileAt(g.tx, g.ty), snowCover(g.season), iceState(g.season), g.air, g.crust()), m.limp && n % 2 === 1, squelch(g.s.survivor.wetness));
+    if (n !== this.lastStep) { if (this.room) sound.step(surfaceAt(Tile.Forest, 0, 'open', 50), m.limp && n % 2 === 1, squelch(g.s.survivor.wetness)); else sound.walk(g, m.limp && n % 2 === 1, this.far.drags); }
     if (n !== this.lastStep) this.landed = n;
     this.lastStep = n;
   }
@@ -985,6 +992,8 @@ export default class World3D implements World {
   private drying = new Drying();
   /** You: where you stand, how you hold yourself, your breath. */
   private breath = { in: 1, out: 0, puffs: 0 }; private mouth = new THREE.Vector3(); private ahead = new THREE.Vector3();
+  /** How far down in deep snow you stand (metres), and the last step that shook snow off your legs. */
+  private sunk = 0; private shaken = 0;
   private figure(dt: number) {
     const g = this.g, s = g.s, v = s.survivor, cf = this.ui.cues, still = cf?.reducedMotion;
     this.place();
@@ -994,17 +1003,23 @@ export default class World3D implements World {
       if (this.now > this.thirst.next && !this.busy && !s.exit) { this.thirst = { next: this.now + (feel.dry[0] + Math.random() * (feel.dry[1] - feel.dry[0])) * 1000, at: this.now, rasp: feel.rasp }; sound.thirst(feel.rasp); }
       if (!still) dip = thirstDip(this.now - this.thirst.at, this.thirst.rasp, !this.walking && feel.rasp, this.now) * 0.03;
     } else this.thirst.next = Math.max(this.thirst.next, this.now + 15000);
-    const W = this.work, st: PersonState = {
-      stride: this.walking ? this.stride : null, speed: this.speed, deep: this.walking && !this.room ? this.wading() : 0, shoes: this.shod(), ground: this.room ? undefined : this.under, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now, lying: this.lying,
+    // In deep winter's snow you go down in it, as far as the rules have you wade.
+    const W = this.work, depth = this.room || this.lying || s.exit ? 0 : wadeDepth(g); this.sunk += (sunkBy(depth, !!W) - this.sunk) * Math.min(1, dt * 6);
+    const st: PersonState = {
+      stride: this.walking ? this.stride : null, speed: this.speed, deep: this.walking && !this.room ? Math.max(this.wading(), highStep(depth)) : 0, shoes: this.shod(), ground: this.room ? undefined : this.under, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now, lying: this.lying,
       work: W ? { pose: W.w.pose, frameMs: W.w.frameMs, ms: this.now - W.t0, tool: W.tool } : null, sway: still || this.inside ? 0 : buffet(windHere(g.climate.weather, this.exposure()), this.now),
       // #142: frost gathers on the hood and shoulders in bitter air (°F), and melts off inside.
       rime: this.room ? 0 : clamp((8 - g.air) / 30),
     };
     if (W?.at && !this.room) { const dx = W.at.x - s.x, dy = W.at.y - s.y; if (Math.hypot(dx, dy) > 0.12) this.yaw += turnBy(this.yaw, facing(dx, dy)) * Math.min(1, dt * 12); }
     const R = this.you.root;
-    if (this.room) R.position.set(this.room.pos.x, 0.02, this.room.pos.z); else R.position.copy(this.me);
+    if (this.room) R.position.set(this.room.pos.x, 0.02, this.room.pos.z); else { R.position.copy(this.me); R.position.y -= this.sunk; }
     R.rotation.y = this.yaw + this.facingYou(dt, R.position);
     this.you.update(dt, this.now, st);
+    if (this.lastStep !== this.shaken) {
+      this.shaken = this.lastStep;
+      if (depth && this.walking && !this.stalk) { const C = this.sky.near.col.value, c = mix(0.95, 0.75, this.sky.dark), l = this.lastStep % 2 ? -0.09 : 0.09; looseSnow(this.puffs, this.me.x + Math.cos(this.yaw) * l, this.me.y, this.me.z - Math.sin(this.yaw) * l, this.yaw, depth, [C.x * c, C.y * c, C.z * c]); }
+    }
     // #260: wet clothes steam as a fire dries them, while you're there to be seen and at nothing else.
     if (this.walking || W || this.lying || this.stalk || (this.room && !this.room.showsYou) || this.fast() || pace.level > 3) this.drying.stop();
     else this.drying.update(dt, s.exit ? 0 : dryingSteam(g), this.you, this.room?.smoke ?? this.puffs, this.room ? steamTone(this.room.dark, 0) : steamTone(this.sky.dark, U.snow.value * 0.4), pace.level > 1 ? 0.35 : 0);
@@ -1102,7 +1117,8 @@ export default class World3D implements World {
     this.land.detail(C.position.x, C.position.z, Math.min(this.sky.fog.far, this.fineTo));
     this.camp.animate(dt, dark, this.puffs, this.sparks);
     this.animals.update(dt, dark, this.busy);
-    this.tracks.update(dt); this.rubs.update(); this.mess.update();
+    if (this.far.lay()) { this.marksKey = ''; this.setMarks(); }
+    this.far.update(dt, C, { x: this.me.x, y: this.me.y - this.sunk, z: this.me.z, yaw: this.yaw, hip: 0.98, walking: this.walking, away: !!this.stalk || !!this.room }, !!this.stalk || !!g.s.quarry); this.tracks.update(dt); this.rubs.update(); this.mess.update();
     this.contact.stand(`${this.plants.picked}|${this.camp.built}|${g.lakeFrozen()}`, () => this.still()); this.contact.move(this.moving());
     this.puffs.update(dt, wind * 3.4 + 0.15); this.sparks.update(dt, wind * 2.5); this.smoke.update(dt, wind * 3.4 + 0.15, this.camp.plumes, C.position, this.sky.smoke);
     this.drips.u.light.value = mix(1, 0.22, dark); this.drips.update(dt, s.exit || this.ui.paused() ? null : dripGap(g.air, snowCover(g.season)), this.wet);
@@ -1127,7 +1143,7 @@ export default class World3D implements World {
 
   /** Everything with a pool of shade under it: what stands, and what moves. */
   private *still(): Iterable<Patch> { yield* this.camp.footing(); yield* this.plants.footing(); }
-  private *moving(): Iterable<Patch> { if (this.you.root.visible && !this.lying && !this.room) yield* this.you.footing(); yield* this.animals.footing(); yield* this.rides.footing(); }
+  private *moving(): Iterable<Patch> { if (this.you.root.visible && !this.lying && !this.room) yield* this.you.footing(); yield* this.animals.footing(); yield* this.far.footing(); yield* this.rides.footing(); }
 
   /** How long the whole picture takes to draw, in milliseconds, waiting each time till it's really done. */
   private timeFrame(): number {

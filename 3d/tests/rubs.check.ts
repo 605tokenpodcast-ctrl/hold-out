@@ -4,7 +4,9 @@ import * as THREE from 'three';
 import { FOG_CHUNK, Game, newGame } from '../../src/sim/game';
 import { Tile } from '../../src/sim/world';
 import { hash2 } from '../../src/sim/rng';
-import { trackKind, trackTrail } from '../../src/game/critter-spots';
+import { trackKind } from '../../src/sim/wildlife';
+import { yardOf } from '../../src/sim/yard';
+import { trackTrail } from '../../src/game/critter-spots';
 import { CampMats } from '../src/camp';
 import type { Textures } from '../src/paint';
 import { OLD_DAYS, Rubs, rubbed, rubsIn } from '../src/rubs';
@@ -19,7 +21,7 @@ describe('rubbed saplings', () => {
     let fresh = 0, moose = 0;
     for (const day of [6, 21, 40]) { const g = at('rubs', day);
       for (let c = 0; c < chunks(g); c++) {
-        const now = rubsIn(g, c).filter((r) => r.age === 0), isMoose = trackKind(g.s.seed, c) === 'moose';
+        const now = rubsIn(g, c).filter((r) => r.age === 0), isMoose = trackKind(g, c) === 'moose';
         if (!g.tracksIn(c) || !isMoose) { expect(now, `chunk ${c}, day ${day}`).toHaveLength(0); if (!isMoose) expect(rubsIn(g, c)).toHaveLength(0); continue; }
         moose++; fresh += now.length; expect(now.length).toBeLessThanOrEqual(3);
         const x = c % wide(g) * FOG_CHUNK, y = Math.floor(c / wide(g)) * FOG_CHUNK, trail = trackTrail(g.world, x, y, FOG_CHUNK, hash2(hash2(g.s.seed, c), Math.floor(g.day / 2)), 'moose');
@@ -42,6 +44,10 @@ describe('rubbed saplings', () => {
       for (const r of now) { expect(next.get(spot(r)), 'as fresh as the tracks').toBe(0); expect(after.get(spot(r))).toBeGreaterThan(0); expect(gone.has(spot(r))).toBe(false); }
     }
     expect(seen).toBeGreaterThan(2);
+  });
+
+  it('are none of them in the ground where the moose winter, whose antlers are off by then', () => {
+    const g = at('rubs', 60), y = yardOf(g)!; expect(trackKind(g, g.chunkOf(y.x, y.y))).toBe('moose'); expect(rubsIn(g, g.chunkOf(y.x, y.y))).toEqual([]);
   });
 
   it('are thin saplings with a band of pale wood at a moose\'s height, greyer once old, all of one stuff', () => {

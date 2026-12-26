@@ -51,6 +51,10 @@ describe('the trail a load of meat leaves (#255)', () => {
     const bare = out(20, 5); bare.drag.start('deer', 60, 40); walk(bare, 45, 40.5); expect(bare.drag.list.length).toBe(0);
   });
 
+  it('leaves no groove when the load comes home on a toboggan: that has a track of its own', () => {
+    const o = out(), { s, drag } = o; s.inv.toboggan = 1; drag.start('moose', 61, 40); walk(o, 50, 40.5); expect(drag.on).toBe(false); expect(drag.list.length).toBe(0);
+  });
+
   it('sets off once you have packed a load, and after nothing else you do there', () => {
     const o = out(), { g, s, drag } = o; s.carcass = { x: 60, y: 40, kcal: 20000, kind: 'moose' };
     const job = (haul: boolean) => { const a = g.actionsHere().find((q) => (q.id === 'haul') === haul && !q.disabled)!; expect(a).toBeTruthy(); const was = drag.before(); a.run(); drag.after(a.id, was); };
@@ -91,7 +95,7 @@ describe('the trail a load of meat leaves (#255)', () => {
   });
 
   it("is drawn with your own prints still showing, and fades with them: gone after a while, sooner in fresh snow", () => {
-    const g = out(20).g; g.crust = () => false; const s = g.s, drawn: { kind: string; dark: number; len: number }[] = [], marks = { clear() { drawn.length = 0; }, add(kind: string, _x: number, _y: number, _a: number, len: number, dark: number) { drawn.push({ kind, dark, len }); }, done() {} } as unknown as Marks;
+    const g = out(20, 40).g; g.crust = () => false; const s = g.s, drawn: { kind: string; dark: number; len: number }[] = [], marks = { clear() { drawn.length = 0; }, add(kind: string, _x: number, _y: number, _a: number, len: number, dark: number) { drawn.push({ kind, dark, len }); }, done() {} } as unknown as Marks;
     const t = new Tracks(g, marks, '', () => false); t.drag.start('deer', 60, 40);
     for (let i = 0; i < 160; i++) { s.x -= 0.06; if (i % 6 === 0) t.add(s.x, s.y, Math.PI, false); t.update(0.2); }
     const own = drawn.filter((d) => d.kind === 'boot').length, drag = () => drawn.filter((d) => d.kind === 'drag'); expect(own).toBeGreaterThan(20); expect(drag().length).toBeGreaterThan(8); expect(drag()[0].len).toBe(DRAG.deer);

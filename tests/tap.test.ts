@@ -472,6 +472,19 @@ describe('where a tap leads, the same in both games (owner, Dec 25)', () => {
     expect(tapCost(g)(Math.floor(bog.x), Math.floor(bog.y))).toBeCloseTo(0.6, 9);
   });
 
+  it('in the deep snow of late winter it keeps to a path you have packed, when that is not far round', () => {
+    const g = on('tap-hole', 0, 53), open = (x: number, y: number) => ![Tile.Water, Tile.Deep, Tile.Creek, Tile.Rock, Tile.Bog].includes(g.tileAt(x, y));
+    const p = nearest(g, (x, y) => Array.from({ length: 13 * 5 }, (_, i) => [x + (i % 13), y - 1 + Math.floor(i / 13)]).every(([a, b]) => open(Math.floor(a), Math.floor(b)))), x = Math.floor(p.x), y = Math.floor(p.y);
+    // Twelve tiles east, with a packed path that bows two tiles south.
+    const bow = Array.from({ length: 13 }, (_, i) => ({ x: x + i, y: y + Math.min(2, i, 12 - i) }));
+    g.s.x = p.x; g.s.y = p.y;
+    const off = () => lead(g, { x: p.x + 12, y: p.y }).path.filter((s) => !bow.some((b) => b.x === Math.floor(s.x) && b.y === Math.floor(s.y))).length;
+    expect(off()).toBeGreaterThan(5);
+    for (const b of bow) (g.s.trail ??= {})[g.idx(b.x, b.y)] = 9;
+    expect(off()).toBe(0);
+    expect(tapCost(g)(x + 4, y)).toBeGreaterThan(tapCost(on('tap-hole', 0, 40))(x + 4, y));
+  });
+
   it('a thing in reach: you\'re there. A thing further off: the way to it', () => {
     const g = on('shore-7', 3, 2);
     const put = (x: number, y: number) => { const st = { id: g.s.nextStructId++, type: 'snare' as const, x, y, progress: 9, built: true, fuel: 0, lastCheck: 0 }; g.s.structures.push(st); return st; };

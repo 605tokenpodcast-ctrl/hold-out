@@ -718,6 +718,15 @@ async function play(v) {
   // Deep winter, then the end of the run.
   await page.evaluate(() => { const g = window.holdout.game; g.s.minute = 41 * 1440 + 12 * 60; g.s.checkinAt = g.s.minute + 9999; g.onDay?.(); });
   await page.waitForTimeout(900); await page.screenshot({ path: `${OUT}${v.name}-winter.png` });
+  // Its far country: the moose in their yard, seen from where they don't hear you yet, and the toboggan on its line behind you.
+  await page.evaluate(() => {
+    const g = window.holdout.game, y = window.holdout.scene.far.about().yard, W = g.world; g.s.minute = 56 * 1440 + 12 * 60; g.s.lastDay = 57; g.s.checkinAt = g.s.minute + 9999; g.s.inv.toboggan = 1; g.s.survivor.core = 98.6;
+    let at = null; for (let j = -17; j <= 17; j++) for (let i = -17; i <= 17; i++) { const d = Math.hypot(i, j), a = y.x + i, b = y.y + j; if (d > 15 && d < 17 && a > 0 && b > 0 && a < W.w && b < W.h && g.canWalk(a, b) && !(g.objIndex.get(g.idx(a, b)) ?? []).length) at ??= [a, b]; }
+    [g.s.x, g.s.y] = [at[0] + 0.5, at[1] + 0.5];
+  });
+  const country = await until(page, () => { const a = window.holdout.scene.far.about(); return a.moose.length && a.sled.how === 'behind' ? { moose: a.moose.length } : null; }, null, 60000);
+  say(country, 'in deep winter there are moose in their yard and a toboggan behind you', await page.evaluate(() => { const h = window.holdout, a = h.scene.far.about(); return [a.moose.length, a.sled.how, h.game.day, h.game.s.x, h.game.s.y]; }));
+  await page.screenshot({ path: `${OUT}${v.name}-yard.png` });
   await page.evaluate(() => { const g = window.holdout.game; g.s.survivor.warmth = 0; g.s.survivor.health = 0; g.s.survivor.bodyTemp = 80; for (let i = 0; i < 600 && !g.s.exit; i++) g.realTick(5, false); });
   const pick = await until(page, () => !!window.holdout.scene?.pick, null, 5000);
   if (say(pick, 'the medics come when your run ends', await page.evaluate(() => window.holdout.game?.s.survivor))) {

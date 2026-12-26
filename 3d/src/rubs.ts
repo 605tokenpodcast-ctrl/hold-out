@@ -5,9 +5,10 @@
 import * as THREE from 'three';
 import { FOG_CHUNK, type Game } from '../../src/sim/game';
 import { hash2 } from '../../src/sim/rng';
-import { tracksIn } from '../../src/sim/wildlife';
+import { trackKind, tracksIn } from '../../src/sim/wildlife';
+import { yardTracks } from '../../src/sim/yard';
 import { Tile } from '../../src/sim/world';
-import { trackKind, trackTrail } from '../../src/game/critter-spots';
+import { trackTrail } from '../../src/game/critter-spots';
 import type { CampMats } from './camp';
 import { isTree } from './plants';
 import { Build, S, ease, mix, rand, type Grain } from './kit';
@@ -21,7 +22,8 @@ const SEEN = 32, MOST = 8, GROUND: number[] = [Tile.Forest, Tile.Meadow, Tile.Bo
 /** The rubbed saplings in a chunk of the map today: the same for as long as they stand, and the same after a reload. */
 export function rubsIn(g: Game, chunk: number): Rub[] {
   const seed = g.s.seed, day = g.day, now = Math.floor(day / 2), out: Rub[] = [];
-  if (trackKind(seed, chunk) !== 'moose') return out;
+  // None where they winter: by then their antlers are off.
+  if (trackKind(g, chunk) !== 'moose' || yardTracks(g, chunk, day) !== null) return out;
   const wide = Math.ceil(g.world.w / FOG_CHUNK), cx = chunk % wide * FOG_CHUNK, cy = Math.floor(chunk / wide) * FOG_CHUNK;
   for (let pair = now; pair >= Math.max(0, now - OLD_DAYS / 2); pair--) {
     const fresh = pair === now && tracksIn(g, chunk, day);

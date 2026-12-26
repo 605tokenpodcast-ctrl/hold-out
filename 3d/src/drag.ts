@@ -5,6 +5,7 @@
 import type { Game } from '../../src/sim/game';
 import { Tile } from '../../src/sim/world';
 import { snowCover } from '../../src/sim/climate';
+import { hasToboggan } from '../../src/sim/toboggan';
 import { S } from './kit';
 import { shelf } from './shelf';
 
@@ -45,6 +46,7 @@ export class Drag {
   }
   /** You've packed a load of meat from the kill on this tile, and set off with it. */
   start(kind: string, x: number, y: number) {
+    if (hasToboggan(this.g)) return; // it rides on that (sled3d.ts)
     const far = this.home(); this.load = { big: kind === 'moose', since: this.g.s.minute, gone: 0, most: far === null ? 40 : Math.max(20, far * 1.7 + 8), near: far ?? 1e9 };
     this.way = [{ x: x + 0.5, y: y + 0.5, at: 0 }]; this.next = 0.1;
   }

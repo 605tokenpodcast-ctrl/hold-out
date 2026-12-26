@@ -116,7 +116,7 @@ export function radial(c: Ctx, x: number, y: number, r: number, inner: string, o
  * flag (#47): a spruce on a windswept spot, flagged by the prevailing wind from the east: short,
  * bare stubs on the windward (right) side, its boughs streaming west, the top leaning with them.
  */
-function spruce(c: Ctx, v: number, snow: boolean, flag = false) {
+function spruce(c: Ctx, v: number, snow: boolean, flag = false, bitten = false) {
   const r = rnd(11 + v * 7);
   const W = 24, base = 38, cx = W / 2;
   shadow(c, cx + 1.5, base - 1, 10, 3.4, 0.38);
@@ -139,6 +139,12 @@ function spruce(c: Ctx, v: number, snow: boolean, flag = false) {
       const x = tx + hr - ((hr + hl) * k) / n;
       const droop = k % 2 === 0 ? 0 : -1.4 - r() * 0.6;
       pts.push([x, yb + droop + (Math.abs(x - tx) / (x > tx ? hr : hl)) * 0.8]);
+    }
+    // Deep winter: where the moose are yarded, every twig is bitten off as high as they reach.
+    if (bitten && i < 2) {
+      for (const s of [-1, 1]) for (let k = 0; k < 2; k++) line(c, [[tx + s * 0.9, yb - 1 - k * 2], [tx + s * (2.4 + r() * 2.2), yb - 1.9 - k * 2.1]], '#5a4532', 0.55);
+      if (i) line(c, [[tx, yb + 1], [tx, yb - step - 2]], '#4a3424', 2);
+      continue;
     }
     if (flag) for (let k = 0; k < 2; k++) line(c, [[tx + hr * 0.6, yb - 1.5 - k * 1.6], [tx + hr + 1.6 + r(), yb - 2 - k * 1.6]], '#4a3626', 0.45); // dead stubs
     poly(c, pts, sideLit(c, tx - hl, tx + hr, hue, '#132a1c', '#21452f'));
@@ -708,7 +714,9 @@ export function ensureStructTexture(scene: Phaser.Scene, key: string) {
 }
 
 /** #57: 'set' (as before), 'bait' (a scrap at the loop), 'lost' (wire snapped, stick knocked flat, scuffed ground and fur). */
-function snare(c: Ctx, look: 'set' | 'bait' | 'lost' = 'set') {
+/** `cord`: one of twisted cord, not wire (deep winter): a thicker, brown loop held open on two twigs, that a hare can bite through. */
+function snare(c: Ctx, look: 'set' | 'bait' | 'lost' = 'set', cord = false) {
+  const wire = cord ? '#8a6a42' : '#dcdcdc', thick = cord ? 0.75 : 0.4;
   if (look === 'lost') {
     // Scuffed, churned ground, a tuft of fur, the stick down and the wire snapped and kinked.
     ellipse(c, 7.5, 12, 5.6, 2.6, 'rgba(70,52,34,0.45)');
@@ -717,7 +725,7 @@ function snare(c: Ctx, look: 'set' | 'bait' | 'lost' = 'set') {
     rrect(c, -0.7, -5.8, 1.4, 11.5, 0.5, sideLit(c, -0.7, 0.7, '#5a4230', '#2a1e14'));
     c.restore();
     poly(c, [[2.6, 13.6], [6.2, 14.6], [5.4, 15.4], [2.2, 14.6]], sideLit(c, 2.2, 6.2, '#ff9a3a', '#b84616'));
-    c.strokeStyle = '#cfcfcf'; c.lineWidth = 0.4;
+    c.strokeStyle = cord ? wire : '#cfcfcf'; c.lineWidth = thick;
     c.beginPath(); c.moveTo(9.2, 12.2); c.lineTo(10.6, 11.1); c.lineTo(10.2, 10.2); c.lineTo(11.6, 9.4); c.stroke();
     c.beginPath(); c.moveTo(12.6, 13.6); c.lineTo(11.8, 12.6); c.stroke();
     for (let k = 0; k < 5; k++) line(c, [[11 + k * 0.4, 14.6], [11.4 + k * 0.5, 13.4 - (k % 2) * 0.4]], k % 2 ? '#b9a58a' : '#8c7660', 0.35);
@@ -726,13 +734,64 @@ function snare(c: Ctx, look: 'set' | 'bait' | 'lost' = 'set') {
   shadow(c, 6, 15, 4, 1.2, 0.25);
   rrect(c, 4.2, 3, 1.4, 12.5, 0.5, sideLit(c, 4.2, 5.6, '#5a4230', '#2a1e14'));
   poly(c, [[5.5, 3], [12, 3.6], [11, 5.2], [12.4, 6.6], [5.5, 6]], sideLit(c, 5.5, 12, '#ff9a3a', '#d4551a'));
-  c.strokeStyle = '#dcdcdc'; c.lineWidth = 0.4; c.beginPath(); c.ellipse(9.5, 12.5, 2.4, 1.9, 0, 0, Math.PI * 2); c.stroke();
-  line(c, [[5.5, 12], [7.2, 12.4]], '#dcdcdc', 0.4);
+  if (cord) for (const x of [7.4, 11.7]) line(c, [[x, 15.2], [x, 11.4]], '#4e3a28', 0.55);
+  c.strokeStyle = wire; c.lineWidth = thick; c.beginPath(); c.ellipse(9.5, 12.5, 2.4, 1.9, 0, 0, Math.PI * 2); c.stroke();
+  line(c, [[5.5, 12], [7.2, 12.4]], wire, thick);
+  if (cord) { for (let k = 0; k < 7; k++) { const a = k * 0.9; line(c, [[9.5 + Math.cos(a) * 2.1, 12.5 + Math.sin(a) * 1.6], [9.5 + Math.cos(a + 0.18) * 2.7, 12.5 + Math.sin(a + 0.18) * 2.2]], 'rgba(60,42,24,0.7)', 0.2); } line(c, [[5.5, 11.4], [5.5, 12.6]], wire, 1); }
   if (look === 'bait') {
     // A scrap of bait pegged just past the loop.
     ellipse(c, 12.6, 13.4, 1.2, 0.8, sideLit(c, 11.4, 13.8, '#c0584a', '#7a2a22'));
     ellipse(c, 12.3, 13.1, 0.45, 0.25, 'rgba(255,220,200,0.6)');
   }
+}
+
+// ---------------------------------------------------------------- Deep winter: the toboggan and the deep snow (owner, Dec 26)
+
+const BIRCH = ['#e0cda8', '#cdb68d', '#d8c49c'];
+/** The toboggan lying on the snow, its bent-up front at the top: seen from above, like a print. `load`: meat wrapped in its hide and tied down. */
+function tobogganFlat(c: Ctx, load: boolean) {
+  ellipse(c, 4.6, 11.6, 3.7, 10.6, 'rgba(60,76,104,0.4)');
+  for (let b = 0; b < 3; b++) rrect(c, 1.5 + b * 1.72, 2.2, 1.6, 18.6, 0.35, BIRCH[b]);
+  for (const x of [3.16, 4.88]) line(c, [[x, 3], [x, 20.6]], 'rgba(70,48,26,0.55)', 0.22);
+  // The bend: the boards come up and over toward you, catching the light on top and dark under.
+  rrect(c, 1.4, 0.9, 5.2, 2.7, 1.1, '#efe0c0'); rrect(c, 1.4, 2.8, 5.2, 0.9, 0.4, 'rgba(90,64,38,0.6)');
+  for (const y of [5.6, 10, 14.4, 18.8]) { rrect(c, 1, y, 6, 0.95, 0.4, '#a98a5e'); line(c, [[1.1, y + 1], [6.9, y + 1]], 'rgba(60,40,20,0.45)', 0.25); for (const x of [2.3, 4, 5.7]) line(c, [[x - 0.35, y + 0.1], [x + 0.35, y + 0.9]], '#6e5638', 0.35); }
+  for (const x of [1.5, 6.5]) line(c, [[x, 3], [x, 19.4]], '#b8a988', 0.3);
+  if (!load) return;
+  for (const [x, y, w, h] of [[4.1, 7.4, 2.9, 2.7], [3.8, 12.2, 3.1, 3], [4.2, 17, 2.7, 2.6]] as const) {
+    ellipse(c, x + 0.3, y + 0.5, w, h, 'rgba(24,18,14,0.5)');
+    ellipse(c, x, y, w, h, radial(c, x, y, Math.max(w, h), '#75604e', '#3c2f25'));
+    line(c, [[x - w * 0.95, y - 0.8], [x + w * 0.95, y - 0.6]], '#c8b894', 0.35); line(c, [[x - w * 0.9, y + 1], [x + w * 0.9, y + 1.1]], '#c8b894', 0.35);
+  }
+}
+/** Stood up in the snow at camp so it won't freeze down: its bent front at the top, its line hung over it. */
+function tobogganUp(c: Ctx) {
+  shadow(c, 6, 25, 5, 1.4, 0.35);
+  for (let b = 0; b < 3; b++) rrect(c, 3.2 + b * 1.85, 3, 1.75, 21.6, 0.3, sideLit(c, 3, 9, '#ecdcb8', '#a88a60'));
+  for (const x of [5, 6.85]) line(c, [[x, 4], [x, 24]], 'rgba(70,48,26,0.6)', 0.25);
+  // The bend toward you, seen end on.
+  rrect(c, 2.9, 1.2, 6, 3.4, 1.5, sideLit(c, 3, 9, '#f6e9ca', '#b99a6c')); line(c, [[3.4, 4.5], [8.4, 4.5]], 'rgba(60,40,20,0.7)', 0.5);
+  for (const y of [8, 13, 18]) { rrect(c, 2.5, y, 6.9, 1, 0.4, sideLit(c, 2.5, 9.4, '#c9a874', '#7c6040')); line(c, [[2.7, y + 1.1], [9.2, y + 1.1]], 'rgba(50,34,18,0.5)', 0.25); }
+  // The hauling line, looped over the front.
+  c.strokeStyle = '#b8a988'; c.lineWidth = 0.4; c.beginPath(); c.moveTo(4, 3.4); c.bezierCurveTo(3.4, 10, 5.4, 15.4, 6.6, 15.2); c.bezierCurveTo(8, 14.8, 8.4, 9, 7.8, 3.6); c.stroke();
+  // Set down in the snow.
+  ellipse(c, 6, 24.6, 5, 1.5, '#e4ecf5'); ellipse(c, 5.2, 24.2, 3.2, 0.8, '#f8fbfe');
+}
+/** The hole you stand in wading: the snow behind your legs, in shade. */
+function wadeHole(c: Ctx) { ellipse(c, 8, 4, 6.6, 3.2, 'rgba(92,114,150,0.5)'); ellipse(c, 8, 4.3, 5, 2.4, 'rgba(66,86,122,0.55)'); }
+/** And the snow broken up in front of them. */
+function wadeLip(c: Ctx) {
+  const r = rnd(91);
+  for (let k = 0; k < 13; k++) { const a = Math.PI * (0.06 + 0.88 * (k / 12)), x = 8 + Math.cos(a) * 5.6, y = 2.4 + Math.sin(a) * 2.7, s = 0.9 + r() * 0.8; ellipse(c, x + 0.2, y + 0.55, s * 1.1, s * 0.62, 'rgba(96,118,154,0.6)'); ellipse(c, x, y, s, s * 0.6, r() < 0.4 ? '#ffffff' : '#e6eef7'); }
+}
+/** A piece of the furrow your legs plough, the way you went up; it fades at both ends, so pieces laid along your steps run into one. */
+function furrow(c: Ctx) {
+  for (let y = 0; y < 48; y++) {
+    const f = Math.sin(((y + 0.5) / 48) * Math.PI) ** 2, band = (x: number, w: number, color: string, a: number) => { c.globalAlpha = a * f; c.fillStyle = color; c.fillRect(x, y / 4, w, 0.25); };
+    band(0.6, 0.9, '#ffffff', 0.55); band(7.5, 0.9, '#ffffff', 0.55); // snow thrown up along each side
+    band(1.4, 6.2, '#8ea3c0', 0.34); band(2.1, 4.8, '#6f87aa', 0.36); band(3, 3, '#5a7196', 0.2);
+  }
+  c.globalAlpha = 1;
 }
 
 /**
@@ -1145,6 +1204,8 @@ export function makeSprites(scene: Phaser.Scene) {
   for (let v = 0; v < TREE_VARIANTS; v++) {
     make(scene, `spruce${v}`, 24, 40, (c) => spruce(c, v, false));
     make(scene, `spruce_snow${v}`, 24, 40, (c) => spruce(c, v, true));
+    make(scene, `spruce_bitten${v}`, 24, 40, (c) => spruce(c, v, false, false, true));
+    make(scene, `spruce_bitten_snow${v}`, 24, 40, (c) => spruce(c, v, true, false, true));
     make(scene, `spruce_flag${v}`, 24, 40, (c) => spruce(c, v, false, true));
     make(scene, `spruce_flag_snow${v}`, 24, 40, (c) => spruce(c, v, true, true));
     make(scene, `birch_autumn${v}`, 22, 36, (c) => birch(c, v, 'autumn'));
@@ -1185,6 +1246,16 @@ export function makeSprites(scene: Phaser.Scene) {
   make(scene, 'snare', 14, 16, (c) => snare(c));
   make(scene, 'snare_bait', 14, 16, (c) => snare(c, 'bait'));
   make(scene, 'snare_lost', 14, 16, (c) => snare(c, 'lost'));
+  make(scene, 'snare_cord', 14, 16, (c) => snare(c, 'set', true));
+  make(scene, 'snare_cord_bait', 14, 16, (c) => snare(c, 'bait', true));
+  make(scene, 'snare_cord_lost', 14, 16, (c) => snare(c, 'lost', true));
+  make(scene, 'toboggan', 9, 23, (c) => tobogganFlat(c, false));
+  make(scene, 'toboggan_load', 9, 23, (c) => tobogganFlat(c, true));
+  make(scene, 'toboggan_up', 12, 27, tobogganUp);
+  make(scene, 'wade_hole', 16, 8, wadeHole);
+  make(scene, 'wade_lip', 16, 8, wadeLip);
+  make(scene, 'furrow', 9, 12, furrow);
+  make(scene, 'fleck', 2, 2, (c) => { ellipse(c, 1.1, 1.2, 0.75, 0.7, 'rgba(110,132,168,0.7)'); ellipse(c, 1, 0.95, 0.72, 0.62, '#ffffff'); });
   make(scene, 'gillnet', 20, 10, (c) => gillnet(c));
   make(scene, 'gillnet_foul1', 20, 10, (c) => gillnet(c, 1));
   make(scene, 'gillnet_foul2', 20, 10, (c) => gillnet(c, 2));
@@ -1271,8 +1342,8 @@ export function makeSprites(scene: Phaser.Scene) {
     for (const [x, y, r] of [[3, 3.4, 0.7], [1.6, 2.2, 0.45], [4.5, 2, 0.45], [2.4, 1, 0.35], [3.8, 0.8, 0.35]] as const) circle(c, x, y, r, 'rgba(240,248,250,0.9)');
   });
   // A boot print pressed into snow (#60): sole and heel, darker at the bottom of the dent.
-  make(scene, 'print', 5, 3, (c) => {
-    ellipse(c, 1.5, 1.5, 1.1, 1.25, 'rgba(84,104,138,0.55)'); ellipse(c, 3.7, 1.5, 0.85, 1.05, 'rgba(84,104,138,0.55)');
-    ellipse(c, 1.6, 1.75, 0.7, 0.8, 'rgba(60,78,108,0.35)'); ellipse(c, 3.75, 1.7, 0.55, 0.65, 'rgba(60,78,108,0.35)');
+  make(scene, 'print', 3, 5, (c) => {
+    ellipse(c, 1.5, 1.5, 1.2, 1.25, 'rgba(84,104,138,0.55)'); ellipse(c, 1.5, 3.75, 0.95, 0.9, 'rgba(84,104,138,0.55)');
+    ellipse(c, 1.7, 1.65, 0.75, 0.8, 'rgba(60,78,108,0.35)'); ellipse(c, 1.65, 3.85, 0.6, 0.55, 'rgba(60,78,108,0.35)');
   });
 }

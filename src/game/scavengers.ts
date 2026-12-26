@@ -1,7 +1,8 @@
 /**
  * #58 camp robbers in the world: grey jays hopping round camp when fresh food lies about, a raven
  * pair circling high over a kill left in the woods, and scavengers' prints round it. Rules in
- * camp-birds.ts; this only draws them. Looks only, never touches the sim.
+ * camp-birds.ts; this only draws them. Deep winter: ravens up over the moose's yard at first light too, or crossing
+ * overhead on their way to it when it's too far off to see. Looks only, never touches the sim.
  */
 import Phaser from 'phaser';
 import type { Game } from '../sim/game';
@@ -13,6 +14,7 @@ import { OBJ_ART } from './art/sprites';
 import { CRITTER_FRAMES } from './art/critters';
 import { lift, stand } from './view';
 import { robbers, jaySpots, scavenged } from './camp-birds';
+import { ravensOver } from './far-look';
 import type { Print } from './critter-spots';
 
 interface Jay {
@@ -29,6 +31,8 @@ const JAY_SC = 1 / OBJ_ART;
 const RAVEN_AIR = 40; // world px above the ground
 const RAVEN_R = 2.8 * TS;
 const RAVEN_SC = 0.8 / OBJ_ART; // a raven spans about two-thirds of an eagle
+/** Further off than this (tiles) you see them only going over; how far they fly from edge to edge, how fast (world px a second), and seconds between. */
+const RAVEN_FAR = 24, PASS = 34 * TS, PASS_SPEED = 62, PASS_EVERY = [14, 26] as const;
 
 export class CampRobbers {
   private jays: Jay[] = [];
@@ -36,6 +40,10 @@ export class CampRobbers {
   private ravenAlpha = 0;
   private ravenAt: { x: number; y: number } | null = null;
   private ravenWant = 0;
+  /** A pair on their way over to the yard: where from, the way they fly (unit), and seconds since. */
+  private pass: { x: number; y: number; dx: number; dy: number; t: number; birds: Phaser.GameObjects.Image[] } | null = null;
+  private toYard: { x: number; y: number } | null = null;
+  private nextPass = 1.5;
   private prints: Phaser.GameObjects.Image[] = [];
   private printKey = '';
   private check = 0;
@@ -53,6 +61,7 @@ export class CampRobbers {
     if (this.check <= 0) { this.check = 1.5; this.plan(); }
     for (const j of [...this.jays]) this.animateJay(j, dt);
     this.animateRavens(dt);
+    this.passOver(dt);
   }
 
   /** Every second and a half: how many jays, where they sit; whether the ravens are up. */
@@ -72,9 +81,11 @@ export class CampRobbers {
     });
     this.slot = slot;
     // Ravens.
-    this.ravenAt = r.ravens ? { x: r.ravens.x * TS, y: r.ravens.y * TS } : this.ravenAt;
-    if (r.ravens && !this.ravens.length) this.spawnRavens();
-    this.ravenWant = r.ravens ? 1 : 0;
+    const yard = r.ravens ? null : ravensOver(g), far = !!yard && Math.hypot(yard.x - s.x, yard.y - s.y) > RAVEN_FAR, up = r.ravens ?? (far ? null : yard);
+    this.toYard = far ? yard : null;
+    this.ravenAt = up ? { x: up.x * TS, y: up.y * TS } : this.ravenAt;
+    if (up && !this.ravens.length) this.spawnRavens();
+    this.ravenWant = up ? 1 : 0;
     // Prints round the kill once scavengers have been at it.
     const cc = s.carcass;
     const snow = snowCover(g.season) > 0.25;
@@ -196,7 +207,29 @@ export class CampRobbers {
     }
   }
 
+  /** First light, and the moose's yard is far off: a pair goes over now and then, straight toward it. */
+  private passOver(dt: number) {
+    const s = this.g.s, p = this.pass;
+    if (p) {
+      p.t += dt;
+      const on = p.t * PASS_SPEED, head = Math.atan2(p.dy, p.dx), a = Math.min(1, p.t / 0.8, Math.max(0, (PASS - on) / 60));
+      p.birds.forEach((b, i) => {
+        const shadow = i > 1, k = i % 2, back = k * 22, side = (k ? 13 : -4) + Math.sin(p.t * 0.9 + k * 2) * 3, x = p.x + p.dx * (on - back) - p.dy * side, y = p.y + p.dy * (on - back) + p.dx * side;
+        const beat = (p.t * 1.1 + k * 0.37) % 1.9, frame = beat < 1.1 ? Math.floor(beat * 8) % CRITTER_FRAMES : 0;
+        b.setTexture(`raven_fly${frame}`).setRotation(head).setPosition(shadow ? x + 12 : x, shadow ? y + 8 : y - lift(RAVEN_AIR)).setAlpha(a * (shadow ? 0.16 : 1));
+      });
+      if (on >= PASS) { for (const b of p.birds) b.destroy(); this.pass = null; this.nextPass = PASS_EVERY[0] + Math.random() * (PASS_EVERY[1] - PASS_EVERY[0]); }
+      return;
+    }
+    if (!this.toYard || (this.nextPass -= dt) > 0) return;
+    const dx = this.toYard.x - s.x, dy = this.toYard.y - s.y, d = Math.hypot(dx, dy) || 1, off = (Math.random() - 0.5) * 7 * TS, ux = dx / d, uy = dy / d;
+    const bird = (shadow: boolean) => { const b = this.scene.add.image(0, 0, 'raven_fly0').setScale(RAVEN_SC).setAlpha(0).setDepth(shadow ? -2 : 5e5); return shadow ? b.setTint(0x000000) : b; };
+    this.pass = { x: s.x * TS - ux * PASS / 2 - uy * off, y: s.y * TS - uy * PASS / 2 + ux * off, dx: ux, dy: uy, t: 0, birds: [bird(false), bird(false), bird(true), bird(true)] };
+  }
+
   destroy() {
+    for (const b of this.pass?.birds ?? []) b.destroy();
+    this.pass = null;
     for (const j of this.jays) j.img.destroy();
     for (const r of this.ravens) { r.img.destroy(); r.shadow.destroy(); }
     for (const p of this.prints) p.destroy();

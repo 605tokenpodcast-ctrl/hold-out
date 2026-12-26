@@ -7,6 +7,17 @@ import * as THREE from 'three';
 import { patch, rand, type Patch } from './kit';
 import { groupShape, model, picture, relief, tiered } from './models';
 
+/** The moose's yard in deep winter (yard3d.ts): its middle and how far it reaches (metres; 0: there's none yet). */
+export const YARD = { value: new THREE.Vector3() };
+/** For `vmain`: trees standing in it have lost every twig as high as a moose reaches. What hung there draws in to `least` of its length, and the boughs over it are bitten off short. */
+export const bitten = (least: number): Pick<Patch, 'uniforms' | 'vpars' | 'vmain'> => ({ uniforms: { uYard: YARD }, vpars: 'uniform vec3 uYard;', vmain: `
+          #ifdef USE_INSTANCING
+            if (uYard.z > 0.0 && distance(instanceMatrix[3].xz, uYard.xy) < uYard.z) {
+              float line = 2.15 + 0.5 * fract(instanceMatrix[3].x * 0.71 + instanceMatrix[3].z * 0.37);
+              transformed.xz *= mix(${least.toFixed(2)}, 1.0, smoothstep(line - 0.1, line + 0.55, transformed.y * length(instanceMatrix[1].xyz))); wpp = instanceMatrix * vec4(transformed, 1.0);
+            }
+          #endif` });
+
 /** Squares on the `flora` picture, left to right and top to bottom. */
 export const SQUARE = { leafy: 0, leafy2: 1, thin: 2, bare: 3, bushRed: 8, bushThin: 9, bushBare: 10, fallen: 15 } as const;
 export const floraReady = () => !!model('flora') && !!model('wild');
@@ -103,7 +114,7 @@ export function floraMats(): Record<'spray' | 'reed' | 'under' | 'turf' | 'lying
     { key: `flora-${p.key}`, sway: p.sway, soft: true, wide: p.wide, cut: p.cut, through: p.through, fade: p.fade, near: p.near, color: DUSTED(p.snow), ...p.more });
   const solid = (key: string, fade?: [number, number], more?: Partial<Patch>) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), ...relief('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 }, ...more });
   return {
-    spray: leaf({ key: 'spray', sway: 0.0042, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true, more: TURNING }), reed: leaf({ key: 'reed', sway: 0.03, through: 0.6, snow: 0, more: REED_SNOW }),
+    spray: leaf({ key: 'spray', sway: 0.0042, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true, more: { ...TURNING, ...bitten(0.5) } }), reed: leaf({ key: 'reed', sway: 0.03, through: 0.6, snow: 0, more: REED_SNOW }),
     under: leaf({ key: 'under', sway: 0.05, through: 0.8, fade: [20, 29], near: [1.3, 2.6], snow: 0.4 }), turf: leaf({ key: 'turf', sway: 0.05, through: 0.9, fade: [20, 29], snow: 0.7, more: COLLARED }), lying: leaf({ key: 'lying', sway: 0, through: 0, fade: [20, 29], snow: 1 }),
     wild: solid('wild'), dead: solid('dead', undefined, WEATHERED), loose: solid('loose', [18, 28]),
   };

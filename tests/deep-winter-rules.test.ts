@@ -331,10 +331,12 @@ describe('the crust', () => {
     const g = on(seed, w.plain, 12), on1 = (day: number) => { g.s.minute = at(day, 12); return { speed: g.walkSpeed(), effort: walkEffort(g), haul: g.haulMinutes('heavy') }; };
     let far = 0; while (g.tileAt(g.tx + far + 1, g.ty) !== Tile.Water && far < 5) far++;
     g.s.structures.push({ id: 76, type: 'cabin', x: g.tx, y: Math.max(1, g.ty - 25), progress: 999, built: true, fuel: 0, lastCheck: 0 });
-    const deep = on1(w.plain), crust = on1(w.set), last = on1(to - 1), buried = on1(to);
-    expect(crust.speed).toBeGreaterThan(deep.speed * 1.5); expect(crust.effort).toBe(1.5); expect(deep.effort).toBe(B.TRAIL_BREAK_EFFORT);
-    expect(deep.haul / crust.haul).toBeCloseTo(B.HAUL_DEEP, 1);
-    expect(last).toEqual(crust); expect(buried).toEqual(deep);
+    const before = on1(B.DEEP_SNOW_DAY - 1), crust = on1(w.set), last = on1(to - 1), buried = on1(to);
+    expect(crust.speed).toBeGreaterThan(before.speed * 1.5); expect(crust.effort).toBe(1.5); expect(before.effort).toBe(B.TRAIL_BREAK_EFFORT);
+    expect(before.haul / crust.haul).toBeCloseTo(B.HAUL_DEEP, 1);
+    expect(last).toEqual(crust);
+    // And then it's the deep snow of late winter again (step 2).
+    expect(buried.effort).toBe(B.DEEP_WADE_EFFORT); expect(buried.speed / crust.speed).toBeCloseTo(B.DEEP_WADE, 5); expect(buried.haul).toBeGreaterThanOrEqual(before.haul);
   });
 
   it('a haul begun on it is told as one, even if the snow that buries it comes before you are back', () => {

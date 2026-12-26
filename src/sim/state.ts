@@ -10,6 +10,7 @@ import { RATION_KCAL, StructureType } from './data';
 import { FILM } from './balance';
 import type { Sighting, Photo } from './camera';
 import { SIM_VERSION } from './version';
+import type { YardState } from './yard';
 
 export const SAVE_VERSION = 3;
 export const START_MINUTE = 8 * 60; // Day 1, 8:00 AM
@@ -65,6 +66,8 @@ export interface Structure {
   foul?: number;
   /** Snare: baited for the next check. */
   baited?: boolean;
+  /** Snare: twisted cord, not wire (deep winter, step 2). */
+  cord?: boolean;
   /** Snare: a marten got to the catch (#100): fur and wire at the next check. */
   robbed?: boolean;
   /** Tip-up: set with a bone hook (#46). */
@@ -215,6 +218,12 @@ export interface GameState {
   /** #89: pieces carved on long evenings, in the order finished, and the one under the knife. */
   carved?: string[];
   carving?: { piece: string; evenings: number } | null;
+  /** Deep winter: what you've seen of the moose yard, and what they know of you. */
+  yard?: YardState;
+  /** Deep winter: where hares were caught lately (tile and day): that ground is thinned out for a while. */
+  caught?: [x: number, y: number, day: number][];
+  /** Deep winter: evenings of work in the toboggan so far. */
+  sled?: number;
   /** Hands-on hunting: the animal in front of you, till you shoot or it goes. */
   quarry?: Quarry | null;
 }

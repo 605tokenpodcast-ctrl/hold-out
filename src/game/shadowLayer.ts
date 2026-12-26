@@ -21,6 +21,8 @@ export class Shadows {
     /** What casts a shadow round the camera now (trees, shelters). */
     private casters: () => Phaser.GameObjects.Image[],
     private player: Phaser.GameObjects.Image,
+    /** Where you stand (world px down the map): lower than your feet are drawn when you're down in deep snow. */
+    private foot: () => number = () => player.y,
   ) {}
 
   /** `viewKey` changes as the camera moves; casters are re-gathered then and every quarter second. */
@@ -38,6 +40,7 @@ export class Shadows {
       const p = this.player;
       this.mine ??= this.make();
       this.shape(this.mine, p, cast, tint);
+      this.mine.y = this.foot();
     } else if (this.mine) { this.mine.destroy(); this.mine = null; }
   }
   private lastView = '';

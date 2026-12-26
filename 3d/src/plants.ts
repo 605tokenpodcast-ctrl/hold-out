@@ -14,7 +14,7 @@ import type { Land } from './land';
 import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
-import { REED_SNOW, SQUARE, fallenLeaves, floraMats, floraReady, plant, wild } from './flora';
+import { REED_SNOW, SQUARE, YARD, bitten, fallenLeaves, floraMats, floraReady, plant, wild } from './flora';
 import { DETAIL, model, picture, ranged, relief, tiered } from './models';
 import { deadfall } from './logs';
 import { BoulderSnow, heaped } from './rocks';
@@ -123,6 +123,9 @@ export class Plants {
   /** #141: how worn a tile is by your walking (0..1), and a number that changes when any of it does. Set by the world. */
   worn: (i: number) => number = () => 0;
   wornRev: () => number = () => 0;
+  /** The tiles moose keep trodden: nothing small is left standing on them, and no snow lies heaped. */
+  private trod: ReadonlySet<number> = new Set();
+  tread(tiles: ReadonlySet<number>) { this.trod = tiles; this.blocks.clear(); this.smallKey = ''; }
   /** The woods past the edge of the map, as far pictures: the skyline is forest, not bare hills. */
   private beyond: THREE.InstancedMesh[] = []; private edge: Stand[] = [];
   /** The map's own trees by the block, put together as they come into view. */
@@ -148,9 +151,9 @@ export class Plants {
       fell: lam({ map: tex.bark }, { key: 'fell', cut: true, shine: { wet: 0.8 }, uniforms: { uMoss: { value: tex.moss } }, pars: 'uniform sampler2D uMoss; float gHigh = 0.5, gRim = 0.0;', bump: `${CARVED}\n${CAPPED}`, color: LYING }),
       birch: lam({ map: tex.birch }, { key: 'birch', sway: 0.0034, cut: true, shine: { wet: 0.5 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color}`, bump: CARVED }),
       // #137: snow lies on the tops of boughs you look down on, in clumps; undersides and the inner crown stay dark green.
-      bough: lam({ map: tex.bough, ...card }, { key: 'bough', wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, color: BOUGH_SNOW }),
+      bough: lam({ map: tex.bough, ...card }, { key: 'bough', wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, color: BOUGH_SNOW, ...bitten(0) }),
       leaves: lam({ map: tex.leaves, ...card }, { key: 'leaves', wide: true, sway: 0.0042, cut: true, soft: true, through: 1.6 }),
-      twigs: lam({ map: tex.twigs, ...card }, { key: 'twigs', wide: true, sway: 0.0038, cut: true, soft: true, color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.8, 0.86), max(uRime * 0.7, smoothstep(0.4, 1.0, uSnow) * 0.35 * (1.0 - uShed)));' }),
+      twigs: lam({ map: tex.twigs, ...card }, { key: 'twigs', wide: true, sway: 0.0038, cut: true, soft: true, color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.8, 0.86), max(uRime * 0.7, smoothstep(0.4, 1.0, uSnow) * 0.35 * (1.0 - uShed)));', ...bitten(0.5) }),
       grass: lam({ map: tex.grass, ...card }, { key: 'grass', sway: 0.05, soft: true, through: 0.9, fade: [20, 29], color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.9), clamp(uSnow * 0.5 + uRime * 0.5, 0.0, 0.8));' }),
       cattail: lam({ map: tex.cattail, ...card }, { key: 'cattail', sway: 0.03, soft: true, ...REED_SNOW }),
       fern: lam({ map: tex.fern, ...card }, { key: 'fern', sway: 0.04, soft: true, through: 0.8, fade: [20, 29], color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.9), clamp(uSnow * 0.6 + uRime * 0.5, 0.0, 0.8));' }),
@@ -214,7 +217,7 @@ export class Plants {
     const light = 'max(ndl, 0.0) * clamp(0.25 + 5.0 * dot(material.diffuseColor, vec3(0.333)), 0.25, 1.0)', through = 0.2;
     const snow = { uniforms: { uLoad: { value: picture('needles_s') } }, pars: 'uniform sampler2D uLoad;', color: `diffuseColor.rgb *= vec3(1.95, 1.82, 1.46);\n${NEEDLE_SNOW}` };
     for (const [name, bumps] of [['needles', relief('needles_n')], ['sprigs', {}]] as const)
-      this.mats[name] = lam({ map: picture('needles'), ...bumps, ...card, alphaTest: 0.4 }, { key: name, wide: true, sway: 0.0026, cut: true, soft: true, through, light, ...snow });
+      this.mats[name] = lam({ map: picture('needles'), ...bumps, ...card, alphaTest: 0.4 }, { key: name, wide: true, sway: 0.0026, cut: true, soft: true, through, light, ...snow, ...bitten(0), uniforms: { ...snow.uniforms, ...bitten(0).uniforms } });
     this.mats.young = lam({ map: picture('needles'), ...card, alphaTest: 0.4 }, { key: 'young', sway: 0.012, cut: true, soft: true, through, light, fade: [21, 29], near: [1.5, 3.2], ...snow });
   }
   /** A run on a slow connection starts with the spruce made in code. Once the Blender one is in, it takes its place (#184): the far cards stay, and their picture is taken again. */
@@ -703,7 +706,7 @@ export class Plants {
       mats[kind].push(...this.m.elements); cols[kind].push(r, gr, b);
     };
     for (let y = y0; y < y0 + 4; y++) for (let x = x0; x < x0 + 4; x++) {
-      if (!g.inBounds(x, y)) continue;
+      if (!g.inBounds(x, y) || this.trod.has(g.idx(x, y))) continue;
       // Thick in some places, thin in others, so it doesn't stand in squares.
       const t = g.tileAt(x, y), lush = 0.5 + 0.5 * Math.sin(x * 0.9 + 1.7 * Math.sin(y * 0.6)) * Math.cos(y * 0.8 + x * 0.3), shade = this.land.shade[g.idx(x, y)] / 255;
       const n0 = t === Tile.Meadow ? 4 + Math.round(lush * 7) : t === Tile.Bog ? 5 : t === Tile.Forest ? Math.round((1 - shade) * 3 * lush) : 0;
@@ -855,11 +858,15 @@ const LYING = `{ gHigh = diffuseColor.a;
 /** The edge of the snow on a log, turned down the log's side as a cap's edge is: it takes the light on the sunny side and is dull on the other. */
 const CAPPED = `if (gRim > 0.005) { vec3 wn = normalize(vWN), down = vec3(0.0, -1.0, 0.0) + wn * wn.y; normal = normalize(normal + (viewMatrix * vec4(down, 0.0)).xyz * (faceDirection * 0.85 * gRim)); }`;
 /** Round a trunk's foot: moss in the damp months, snow drifted against it in winter, and shade where it meets the ground. */
-const FOOT: Pick<Patch, 'vpars' | 'vmain' | 'pars' | 'color'> = {
-  vpars: 'varying float vLow; varying vec3 vStem;', pars: 'varying float vLow; varying vec3 vStem; float gHigh = 0.5;',
+const FOOT: Pick<Patch, 'uniforms' | 'vpars' | 'vmain' | 'pars' | 'color'> = {
+  uniforms: { uYard: YARD }, vpars: 'uniform vec3 uYard; varying float vLow; varying vec3 vStem;', pars: 'uniform vec3 uYard; varying float vLow; varying vec3 vStem; float gHigh = 0.5;',
   vmain: `vLow = transformed.y; vStem = vec3(0.0, 1.0, 0.0);
           // Deep snow buries the spread of the roots.
-          transformed.xz *= 1.0 - 0.45 * smoothstep(0.4, 0.8, uSnow) * smoothstep(0.55, 0.0, transformed.y);
+          float under = 0.45;
+          #ifdef USE_INSTANCING
+            if (distance(instanceMatrix[3].xz, uYard.xy) < uYard.z) under = 0.72; // and where moose have trodden it away, what's left is heaped close round the trunk
+          #endif
+          transformed.xz *= 1.0 - under * smoothstep(0.4, 0.8, uSnow) * smoothstep(0.55, 0.0, transformed.y);
           #ifdef USE_INSTANCING
             vLow *= length(instanceMatrix[1].xyz); vStem = (instanceMatrix * vec4(vStem, 1.0)).xyz;
           #endif
@@ -875,6 +882,11 @@ const FOOT: Pick<Patch, 'vpars' | 'vmain' | 'pars' | 'color'> = {
     float stuck = smoothstep(0.72, 0.84, streak * 0.95 + (uSheen > 0.5 ? (vnoise(q * vec2(90.0, 46.0)) - 0.5) * 0.34 : 0.0) + side * 0.24 + (gHigh - 0.5) * 0.42 + 0.06 * smoothstep(1.4, 0.2, vLow)) * smoothstep(0.3, 0.8, uSnow) * (1.0 - 0.75 * uShed);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * (0.10 + 0.32 * smoothstep(0.4, 0.75, streak)));
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.80, 0.88) * (0.80 + 0.30 * streak), stuck);
+  }
+  // In the moose's yard the bark has gone too from some, as high as they can get their front teeth in: pale wood, in grooves running up it.
+  if (uYard.z > 0.0 && vLow > 0.7 && vLow < 2.7 && distance(vStem.xz, uYard.xy) < uYard.z && h21(floor(vStem.xz * 3.0)) < 0.36) {
+    float round_ = atan(vWN.x, vWN.z) + h21(floor(vStem.xz * 3.0) + 9.0) * 6.28, at = round_ * 1.3 + vnoise(vec2(round_ * 2.0, vWP.y * 1.3)) * 1.4, gnawed = smoothstep(0.48, 0.60, vnoise(vec2(at, vWP.y * 1.1)) + 0.25 * vnoise(vec2(round_ * 9.0, vWP.y * 3.0)) - 0.12) * smoothstep(0.75, 1.1, vLow) * smoothstep(2.55, 2.1, vLow);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.40, 0.285, 0.17) * (0.62 + 0.6 * vnoise(vec2(round_ * 26.0, vWP.y * 6.0))), gnawed * 0.85);
   }
   if (vLow < 0.9) {
     vec2 q = abs(vWN.x) > abs(vWN.z) ? vWP.zy : vWP.xy; float n = vnoise(q * 9.0) * 0.6 + (uSheen > 0.5 ? vnoise(q * 31.0) : 0.5) * 0.4, fuzz = uSheen > 0.5 ? vnoise(q * 120.0) : 0.5, lie = smoothstep(0.3, 0.75, uSnow);

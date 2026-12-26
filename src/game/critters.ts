@@ -12,7 +12,11 @@ import { TS } from './textures';
 import { OBJ_ART } from './art/sprites';
 import { CRITTER_FRAMES } from './art/critters';
 import { UP, lift } from './view';
-import { HABITAT, spotFor, trackTrail, trackKind, raidTrail, raiderTrail, scatSpot, isWet, hareChunk, hareRun, birdSignChunk, birdSign, type CritterKind, type Print } from './critter-spots';
+import { HABITAT, spotFor, trackTrail, raidTrail, raiderTrail, scatSpot, isWet, hareChunk, hareRun, birdSignChunk, birdSign, type CritterKind, type Print } from './critter-spots';
+import { trackKind } from '../sim/wildlife';
+import { runsWorn, runways } from '../sim/trapline';
+import { yardOn } from '../sim/yard';
+import { runwayPrints, yardSigns } from './far-look';
 
 /** #100: whose prints a raider leaves. */
 const RAIDER_PAW = { marten: 'paw_marten', wolverine: 'paw_wolverine', wolves: 'paw_wolf' } as const;
@@ -326,6 +330,7 @@ export class Critters {
     // #100: a raider's tracks and scat round what it found, a fresh round of tracks each night it comes.
     const rd = s.raider;
     const rkey = rd ? `r${rd.kind}${rd.foundDay}:${rd.x},${rd.y}:${Math.min(3, day - rd.foundDay + 1)}` : '';
+    const worn = runsWorn(g);
     const check = `${ccx},${ccy},${day},${raid?.key ?? ''},${deep ? 1 : 0},${rkey}`;
     if (check === this.trailCheck) return;
     this.trailCheck = check;
@@ -337,7 +342,7 @@ export class Critters {
       if (!g.tracksIn(chunk)) continue;
       const pair = Math.floor(day / 2);
       want.set(`t${chunk}|${pair}`, () => {
-        const kind = trackKind(s.seed, chunk);
+        const kind = trackKind(g, chunk);
         return { tex: kind === 'moose' ? 'hoof_big' : 'hoof', prints: trackTrail(g.world, cx * FOG_CHUNK, cy * FOG_CHUNK, FOG_CHUNK, hash2(hash2(s.seed, chunk), pair), kind) };
       });
     }
@@ -348,8 +353,15 @@ export class Critters {
     if (deep) for (let cy = ccy - R; cy <= ccy + R; cy++) for (let cx = ccx - R; cx <= ccx + R; cx++) {
       if (cx < 0 || cy < 0 || cx >= cw || cy >= chh) continue;
       const chunk = cy * cw + cx, x0 = cx * FOG_CHUNK, y0 = cy * FOG_CHUNK;
-      if (hareChunk(g.world, s.seed, chunk, x0, y0, FOG_CHUNK)) want.set(`h${chunk}`, () => ({ tex: 'hare_print', prints: hareRun(g.world, x0, y0, FOG_CHUNK, hash2(s.seed ^ 0x4a3e, chunk)) }));
+      if (!worn && hareChunk(g.world, s.seed, chunk, x0, y0, FOG_CHUNK)) want.set(`h${chunk}`, () => ({ tex: 'hare_print', prints: hareRun(g.world, x0, y0, FOG_CHUNK, hash2(s.seed ^ 0x4a3e, chunk)) }));
       if (winter && birdSignChunk(s.seed, chunk)) want.set(`b${chunk}`, () => ({ tex: 'bird_print', prints: birdSign(g.world, x0, y0, FOG_CHUNK, hash2(s.seed ^ 0xb12d, chunk), open) }));
+    }
+    // Deep winter: the hares keep to their runways, and the moose to the trails of their yard.
+    const near = (p: { x: number; y: number }, pad = 0) => Math.abs(p.x - (ccx + 0.5) * FOG_CHUNK) < (R + 0.5) * FOG_CHUNK + pad && Math.abs(p.y - (ccy + 0.5) * FOG_CHUNK) < (R + 0.5) * FOG_CHUNK + pad;
+    if (worn) runways(g.world, s.slot).lines.forEach((line, i) => { if (line.some((p) => near(p))) want.set(`w${i}`, () => ({ tex: 'hare_print', prints: runwayPrints(line) })); });
+    if (yardOn(g)) {
+      const all = yardSigns(g.world, s.slot).prints, part = all.filter((p) => near({ x: p.x / TS, y: p.y / TS }, 4));
+      if (part.length) want.set(`y${ccx},${ccy}`, () => ({ tex: 'hoof_big', prints: part }));
     }
     if (raid) want.set(raid.key, () => ({ tex: 'paw_bear', prints: raidTrail(g.world, raid.x, raid.y, raid.minute) }));
     if (rd) want.set(rkey, () => {

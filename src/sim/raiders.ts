@@ -122,7 +122,7 @@ function raid(g: Game, r: Raider) {
       g.log('Out on the trapline in the night, a marten got to something in your snare.', 'bad');
     } else {
       st.result = 'lost';
-      g.log(r.kind === 'wolves' ? 'Wolves tore up your snare in the night.' : 'A wolverine tore your snare apart in the night: wire twisted, stake pulled.', 'bad');
+      g.log(r.kind === 'wolves' ? 'Wolves tore up your snare in the night.' : `A wolverine tore your snare apart in the night: ${st.cord ? 'cord bitten through' : 'wire twisted'}, stake pulled.`, 'bad');
       s.raider = null; // nothing left there for it
     }
     g.onStructures?.();
@@ -149,7 +149,7 @@ function raid(g: Game, r: Raider) {
 export function snareSign(g: Game, st: Structure): string | null {
   const r = g.s.raider;
   if (!r || r.target !== 'snare' || r.id !== st.id) return null;
-  return r.kind === 'marten' ? "Something's been at the bait. Small tracks all round the wire."
+  return r.kind === 'marten' ? "Something's been at the bait. Small tracks all round the noose."
     : r.kind === 'wolves' ? 'Big tracks circle the snare. Something has been nosing at it.'
       : 'Wide, heavy tracks round the snare, and the stake has been dug at.';
 }

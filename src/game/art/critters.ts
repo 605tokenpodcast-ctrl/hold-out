@@ -12,8 +12,10 @@ export const CRITTER_FRAMES = 4;
 
 // ---------------------------------------------------------------- Moose (a cow: no antlers)
 
-function moose(c: Ctx, f: number, stand: boolean) {
+/** `feed`: reaching up for a twig. `lie`: down in its bed in the snow, legs folded under it. */
+function moose(c: Ctx, f: number, stand: boolean, pose: 'stand' | 'feed' | 'lie' = 'stand') {
   const feet = 27;
+  if (pose === 'lie') { mooseDown(c); return; }
   shadow(c, 16, feet - 0.4, 12.5, 2.4, 0.36);
   // Legs: long and pale below the knee. Walking swings each pair the opposite way.
   const sw = stand ? [0, 0, 0, 0] : [[1.6, -1.6, -1.2, 1.2], [0.6, -0.6, -0.4, 0.4], [-1.6, 1.6, 1.2, -1.2], [-0.6, 0.6, 0.4, -0.4]][f];
@@ -29,6 +31,12 @@ function moose(c: Ctx, f: number, stand: boolean) {
   ellipse(c, 14, 10.2, 7, 1.4, 'rgba(255,235,210,0.08)');
   // Short tail.
   ellipse(c, 6.2, 12.2, 0.7, 1.2, '#2a1d15', 0.3);
+  if (pose === 'feed') {
+    // Neck stretched up and out, nose to the twigs.
+    poly(c, [[19.6, 8.4], [24.4, 3.8], [27.4, 6.2], [23.8, 13.4], [20.4, 13.6]], sideLit(c, 19, 28, '#4e3a2c', '#2a1d15'));
+    mooseHead(c, 27.4, 4.8, -0.35);
+    return;
+  }
   // Neck down to the long head and its heavy nose, the bell hanging under the throat.
   poly(c, [[21, 8.6], [25.6, 10], [27.4, 13.6], [23.2, 16.4], [20.6, 14]], sideLit(c, 20, 28, '#4e3a2c', '#2a1d15'));
   c.save(); c.translate(27.6, 14.4); c.rotate(0.55);
@@ -41,6 +49,31 @@ function moose(c: Ctx, f: number, stand: boolean) {
   // Ears.
   ellipse(c, 24.6, 9.2, 1.8, 0.8, '#3e2e22', -0.7);
   ellipse(c, 23.6, 9.6, 1.6, 0.7, '#2e2018', -0.9);
+}
+
+/** Its long head and heavy nose from the side, the nose toward `rot`, the bell hanging under the throat. */
+function mooseHead(c: Ctx, x: number, y: number, rot: number) {
+  c.save(); c.translate(x, y); c.rotate(rot);
+  ellipse(c, 0, 0, 3.6, 1.9, sideLit(c, -3.6, 3.6, '#5a4434', '#2e2018'));
+  ellipse(c, 2.8, 0.2, 1.9, 1.7, '#3a2a20'); circle(c, 3.9, 0.2, 0.35, '#120c08');
+  circle(c, -1, -0.7, 0.4, '#0e0a08');
+  line(c, [[-1.6, 1.5], [-2.2, 4.4]], '#2a1d15', 0.9);
+  ellipse(c, -3, -2, 1.8, 0.8, '#3e2e22', -0.7); ellipse(c, -3.8, -1.5, 1.6, 0.7, '#2e2018', -0.9);
+  c.restore();
+}
+function mooseDown(c: Ctx) {
+  // The bed it has melted into the snow, and the rim round it.
+  ellipse(c, 15, 24, 13.6, 3.2, 'rgba(88,108,142,0.5)'); ellipse(c, 15, 24.4, 12, 2.4, 'rgba(50,60,80,0.45)');
+  ellipse(c, 14.4, 19.6, 10.4, 5, sideLit(c, 4, 26, '#5c4434', '#22180f', '#3e2c20'));
+  ellipse(c, 20, 16.6, 4.8, 3.6, sideLit(c, 16, 25, '#5a4232', '#2a1d15'));
+  ellipse(c, 13.4, 15.8, 7, 1.3, 'rgba(255,235,210,0.09)');
+  // Its legs folded under it: a pale shin in front, a hock behind.
+  line(c, [[21.6, 23.4], [25.6, 24.2]], '#9a8c78', 1.5); line(c, [[8, 23.8], [12.4, 24.4]], '#8a7c68', 1.4);
+  poly(c, [[20.4, 15], [23.6, 10.8], [26.4, 12.4], [24, 19], [20.8, 19.4]], sideLit(c, 20, 27, '#4e3a2c', '#2a1d15'));
+  mooseHead(c, 26.6, 12.2, 0.3);
+  // Snow over its near side, and lying on its back.
+  for (const [x, y, w] of [[5, 25.4, 3.4], [11, 26, 4], [18, 26, 4.2], [24.6, 25.4, 3.4]] as const) { ellipse(c, x, y + 0.4, w, 1, 'rgba(120,140,172,0.6)'); ellipse(c, x, y, w, 0.9, '#edf3f9'); }
+  ellipse(c, 12, 15.2, 4.6, 0.6, 'rgba(240,246,252,0.75)'); ellipse(c, 17.4, 14, 2.4, 0.45, 'rgba(240,246,252,0.65)');
 }
 
 // ---------------------------------------------------------------- Red fox
@@ -351,6 +384,8 @@ export function makeCritterSprites(scene: Phaser.Scene) {
   make(scene, 'bird_print', 3.2, 3.6, birdPrint);
   make(scene, 'roost', 8, 4.4, roost);
   make(scene, 'moose_stand', 32, 28, (c) => moose(c, 0, true));
+  make(scene, 'moose_feed', 32, 28, (c) => moose(c, 0, true, 'feed'));
+  make(scene, 'moose_lie', 32, 28, (c) => moose(c, 0, true, 'lie'));
   make(scene, 'bear_shape', 30, 20, bearShape);
   make(scene, 'eyeshine', 2, 2, eyeshine);
   make(scene, 'fox_stand', 20, 13, (c) => fox(c, 0, 'stand'));

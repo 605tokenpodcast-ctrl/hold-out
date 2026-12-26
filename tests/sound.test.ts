@@ -1,6 +1,6 @@
 // #50: the weather and the ground sound different. The mix is pure, so it's checked here without audio.
 import { describe, it, expect } from 'vitest';
-import { weatherMix, surfaceAt, STEP, type Where } from '../src/ui/sound-mix';
+import { weatherMix, surfaceAt, towards, STEP, SLIDE, type Where } from '../src/ui/sound-mix';
 import { Tile } from '../src/sim/world';
 
 const out: Where = { playing: true, sheltered: false, inside: false, open: 0.5 };
@@ -42,7 +42,29 @@ describe('footsteps', () => {
     expect(STEP.ice.kind).toBe('thump');
   });
   it('steps stay quiet: under a tenth of full volume', () => {
-    for (const v of Object.values(STEP)) expect(v.gain).toBeLessThanOrEqual(0.1);
+    for (const v of [...Object.values(STEP), ...Object.values(SLIDE)]) expect(v.gain).toBeLessThanOrEqual(0.1);
+  });
+  it('wading through deep snow is a long, low push, and on snowshoes a shorter, lighter one', () => {
+    expect(surfaceAt(Tile.Forest, 1, 'solid', -5, false, 1)).toBe('wade');
+    expect(surfaceAt(Tile.Forest, 1, 'solid', -5, false, 0.35)).toBe('shoes');
+    expect(surfaceAt(Tile.Forest, 1, 'solid', 34, false, 1)).toBe('slush'); // wet snow is wet snow, however deep
+    expect(surfaceAt(Tile.Forest, 1, 'solid', -5, true, 0)).toBe('crust');
+    expect(surfaceAt(Tile.Forest, 1, 'solid', 10)).toBe('snow');
+    expect(STEP.wade.ms).toBeGreaterThan(STEP.shoes.ms); expect(STEP.shoes.ms).toBeGreaterThan(STEP.snow.ms);
+    expect(STEP.wade.hz).toBeLessThan(STEP.snow.hz);
+  });
+  it('a loaded toboggan drags lower and louder than an empty one', () => {
+    expect(SLIDE.loaded.hz).toBeLessThan(SLIDE.empty.hz);
+    expect(SLIDE.loaded.gain).toBeGreaterThan(SLIDE.empty.gain);
+  });
+});
+
+describe('something a long way off', () => {
+  it('is heard from its own side, no further off than you could hear it', () => {
+    const at = towards({ x: 100, y: 100 }, { x: 130, y: 60 }, 15);
+    expect(Math.hypot(at.x - 100, at.y - 100)).toBeCloseTo(15);
+    expect((at.x - 100) / (at.y - 100)).toBeCloseTo(30 / -40);
+    expect(towards({ x: 100, y: 100 }, { x: 104, y: 103 }, 15)).toEqual({ x: 104, y: 103 });
   });
 });
 

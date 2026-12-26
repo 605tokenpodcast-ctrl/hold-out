@@ -2,18 +2,19 @@ import type { Game } from '../sim/game';
 import { darkness, iceState, dayClimate, goldenWindow, snowCover } from '../sim/climate';
 import { weatherBlend, skySigns } from '../game/weather-look';
 import { chopVoice, type WorkSound } from '../game/work-look';
-import { weatherMix, blendMix, windAhead, bodyMix, LIMP_SOFT, fireMix, fireFall, iceBooms, wolvesIn, FIRE_HEAR, STEP, readPrefs, WALLS_HZ, gustDepth, roofGroanEvery, dripInsideEvery, prowlRate, conditionMix, meltHiss, unease, uneaseGap, uneaseLevel, uneasePick, type FireMix, type Surface, type Where, type SoundPrefs, type CondMix } from './sound-mix';
+import { weatherMix, blendMix, windAhead, bodyMix, LIMP_SOFT, fireMix, fireFall, iceBooms, wolvesIn, FIRE_HEAR, STEP, SLIDE, squelch, surfaceAt, towards, readPrefs, WALLS_HZ, gustDepth, roofGroanEvery, dripInsideEvery, prowlRate, conditionMix, meltHiss, unease, uneaseGap, uneaseLevel, uneasePick, type FireMix, type Surface, type Where, type SoundPrefs, type CondMix } from './sound-mix';
 import { NO_CUES, type Cues } from '../game/condition';
 import { Tile } from '../sim/world';
 import type { Structure } from '../sim/state';
 import { hash2 } from '../sim/rng';
-import { trackKind } from '../game/critter-spots';
+import { trackKind } from '../sim/wildlife';
 import { placeAt, placeFrom, ambienceMix, branchLevel, pickAmb, ambWait, trackCall, tracksAround, tracksAudible, TRACK_EVERY, type Amb, type Call } from './ambience';
 import { AMB_VOICE, CALL_VOICE, type Kit } from './voices';
 import { robbers, campSmell } from '../game/camp-birds';
 import { longNightHours } from '../sim/nights';
 import { dripping, thawing, roomHeat, warmth } from '../game/room-look';
 import { hardSky, meltNow } from '../game/winter-look';
+import { ravensOver, wadeDepth } from '../game/far-look';
 
 type At = { x: number; y: number };
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -26,6 +27,8 @@ const pickOne = <T>(a: T[]): T | null => (a.length ? a[Math.floor(Math.random() 
 const KEY = 'holdout.sound';
 /** #83: at most this many short one-shot grains sounding at once (rain drops, crackle, steps, calls). */
 const VOICE_CAP = 24;
+/** How far off (tiles) ravens over the moose yard are put, at the most: at the edge of what carries. */
+const YARD_HEARD = 17;
 
 /** #99: an engine you steer each frame: level 0..1, pan -1..1, brightness 0 (far) to 1 (close). */
 export interface Drone { set(gain: number, pan: number, bright: number): void; stop(): void }
@@ -478,7 +481,7 @@ export class Sound {
     const far = f ? Math.min(1, Math.hypot(f.x - g.s.x, f.y - g.s.y) / 14) : 1;
     this.nextTrack = now + (TRACK_EVERY[0] + (TRACK_EVERY[1] - TRACK_EVERY[0]) * (0.5 * far + 0.5 * Math.random())) * 1000;
     if (!f) return;
-    const kind = trackKind(g.s.seed, f.chunk);
+    const kind = trackKind(g, f.chunk);
     this.call(trackCall(kind, g.day, Math.random()), { x: f.x + rnd(-1.5, 1.5), y: f.y + rnd(-1.5, 1.5) }, 0.8);
   }
 
@@ -494,7 +497,8 @@ export class Sound {
     const frozen = g.lakeFrozen();
     // #58: ravens over a kill and jays round camp are heard from where they are.
     const rb = robbers(g);
-    const kill = rb.ravens && Math.hypot(rb.ravens.x - g.s.x, rb.ravens.y - g.s.y) < 30 ? rb.ravens : null;
+    const yard = ravensOver(g); // over the moose yard at first light they carry a long way: heard from its side of you
+    const kill = rb.ravens && Math.hypot(rb.ravens.x - g.s.x, rb.ravens.y - g.s.y) < 30 ? rb.ravens : yard && towards(g.s, yard, YARD_HEARD);
     const camp = rb.camp && rb.jays && Math.hypot(rb.camp.x + 0.5 - g.s.x, rb.camp.y + 0.5 - g.s.y) < 12 ? rb.camp : null;
     const birch = this.birchesNear(g);
     const mix = ambienceMix({
@@ -927,7 +931,24 @@ export class Sound {
     this.rainLevel = 0;
   }
 
-  /** One footstep on this kind of ground (#50), called as a foot lands in the walk cycle. */
+  /** A foot lands where you are now, in the walk cycle of either game. `soft`: the bad foot of a sprain. `drags`: the toboggan behind you, as it's drawn. */
+  walk(g: Game, soft: boolean, drags: keyof typeof SLIDE | null) {
+    this.step(surfaceAt(g.tileAt(g.tx, g.ty), snowCover(g.season), iceState(g.season), g.air, g.crust(), wadeDepth(g)), soft, squelch(g.s.survivor.wetness));
+    if (drags) this.slide(drags);
+  }
+  /** The toboggan sliding along behind you, a beat after your step. */
+  private slide(how: keyof typeof SLIDE) {
+    const ctx = this.ctx;
+    if (!ctx || !this.enabled || ctx.state !== 'running' || !this.claim(550)) return;
+    const v = SLIDE[how], t = ctx.currentTime + 0.12, dur = v.ms / 1000;
+    const src = ctx.createBufferSource(); src.buffer = this.white;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = v.q;
+    f.frequency.setValueAtTime(v.hz * (0.9 + Math.random() * 0.2), t); f.frequency.exponentialRampToValueAtTime(v.sweep, t + dur);
+    const gn = ctx.createGain();
+    gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(v.gain * (0.8 + Math.random() * 0.4), t + dur * 0.35); gn.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    src.connect(f).connect(gn).connect(this.fx); src.start(t, Math.random() * 1.4, dur + 0.02);
+  }
+  /** One footstep on this kind of ground (#50). */
   step(surface: Surface, soft = false, wet = 0) {
     const ctx = this.ctx;
     if (!ctx || !this.enabled || ctx.state !== 'running' || !this.claim(150)) return;

@@ -191,6 +191,9 @@ function feed(kind: Beast): number[] {
 }
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
+/** How a moose lies in its bed: how far its trunk comes down (metres), and which way each long bone of a leg then lies, from the hip or shoulder down (`angle`): the hind foot forward along the ground, the fore one folded back under the brisket. */
+const BEDDED = { down: 0.86, hind: [-2.21, 1.95, -1.65, -1.6], fore: [2.53, -1.99, 1.64, 1.6] };
+
 export class Creature {
   readonly root = new THREE.Group();
   /** The way it holds itself; ../src/animals.ts sets these and `update` eases into them. */
@@ -405,6 +408,16 @@ export class Creature {
     for (const [n, [x, y, z, w]] of Object.entries(LIES[this.kind as 'moose' | 'deer'].turn)) {
       const bone = this.bones[side > 0 ? n : n.replace(/(?<=^[FH])[LR]|(?<=^ear)[LR]/, (k) => (k === 'L' ? 'R' : 'L'))];
       bone.quaternion.slerp(side > 0 ? q.set(x, y, z, w) : q.set(x, -y, -z, w), much);
+    }
+  }
+  /** A moose down in its bed, on its brisket with its legs folded under it: `k` of the way there, once it has been moved on. Its trunk comes down till the belly's on the ground its feet stood on. */
+  bed(k: number) {
+    if (k <= 0) return;
+    this.bones.pelvis.position.y -= BEDDED.down * k; this.bones.pelvis.rotation.z += 0.09 * k;
+    for (const L of this.legs) {
+      const to = L.hind ? BEDDED.hind : BEDDED.fore; let above = 0;
+      L.bones.forEach((b, i) => { const w = wrap(to[i] - L.ang[i]); b.rotation.x += wrap(w - above - b.rotation.x) * k; above = w; });
+      L.bones[0].rotation.z += (L.side * (L.hind ? 0.3 : 0.22) - L.bones[0].rotation.z) * k;
     }
   }
   /** The shapes are shared, so they stay. */

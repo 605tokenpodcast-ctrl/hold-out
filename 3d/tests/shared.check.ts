@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { newGame } from '../../src/sim/game';
 import { verifySave } from '../../src/sim/replay';
 import { swapWorld } from '../vite.config';
+import Host from '../src/host';
 
 const root = new URL('../../', import.meta.url);
 
@@ -16,6 +17,14 @@ describe('what the 3D game shares with the 2D one', () => {
       expect(existsSync(plug.resolveId(id, ui)!)).toBe(true);
     }
     expect(plug.resolveId('phaser', new URL('src/game/WorldScene.ts', root).pathname)).toBeNull();
+  });
+  it('stands in for all of Phaser that the shared screens use', () => {
+    let used = 0;
+    for (const f of readdirSync(new URL('src/ui/', root)).filter((n) => n.endsWith('.ts'))) {
+      const t = readFileSync(new URL(`src/ui/${f}`, root), 'utf8'); if (!/from 'phaser'/.test(t)) continue;
+      for (const [, what] of t.matchAll(/\bPhaser\.(\w+)/g)) { used++; expect(Object.keys(Host), `Phaser.${what} in ${f}`).toContain(what); }
+    }
+    expect(used).toBeGreaterThan(2);
   });
   it('has no rules of its own: only the shared Game changes a run', () => {
     for (const f of readdirSync(new URL('3d/src/', root)).filter((n) => n.endsWith('.ts'))) {

@@ -123,7 +123,7 @@ export class Animals {
   }
 
   /** The heading (radians, over the map) nearest the one wanted with the fewest trees, stones, camp and water along it. */
-  private clearest(x: number, y: number, dx: number, dy: number, far: number, turns: number[]): number {
+  clearest(x: number, y: number, dx: number, dy: number, far: number, turns: number[]): number {
     const g = this.g, base = Math.atan2(dy, dx);
     let best = base, least = Infinity;
     for (const turn of turns) {
