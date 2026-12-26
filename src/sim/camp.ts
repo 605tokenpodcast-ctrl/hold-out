@@ -10,6 +10,7 @@ import type { Recipe } from './data';
 import * as WINTER from './winter';
 import * as COUNTRY from './country';
 import * as QZ from './quinzhee';
+import * as TRAPLINE from './trapline';
 
 export function storm(g: Game, p: number) {
   for (const st of [...g.s.structures]) {
@@ -302,10 +303,11 @@ export function buildOptions(g: Game): Action[] {
 
 function build(g: Game, r: Recipe, first: number, quick: boolean, pace = 1) {
         g.spend(g.costOf(r));
-        if (r.type === 'snare') g.s.gear.snarewire--;
+        const cord = r.type === 'snare' && g.s.gear.snarewire <= 0;
+        if (r.type === 'snare') { if (cord) g.s.gear.cordsnares!--; else g.s.gear.snarewire--; }
         if (r.type === 'leanto') g.s.structures = g.s.structures.filter((s) => s.type !== 'leanto'); // one tarp: it comes down from the old one
         if (r.type === 'gillnet' && g.s.gear.nets > 0) g.s.gear.nets--;
-        const st: Structure = { id: g.s.nextStructId++, type: r.type, x: g.tx, y: g.ty, progress: 0, built: false, fuel: 0, lastCheck: g.s.minute };
+        const st: Structure = { id: g.s.nextStructId++, type: r.type, x: g.tx, y: g.ty, progress: 0, built: false, fuel: 0, lastCheck: g.s.minute, ...(cord ? { cord } : {}) };
         // Owner, Dec 16: a fire built in an A-frame or cabin goes in it (on its floor), not on the ground outside where you stood;
         // built from in any other shelter, it goes just in front of it.
         if (r.type === 'campfire') { const at = fireSpot(g); st.x = at.x; st.y = at.y; }
@@ -356,7 +358,8 @@ export function shortfall(g: Game, cost: Record<string, number>): string {
 }
 
 export function buildBlocker(g: Game, r: Recipe): string | null {
-  if (r.needsAny && !r.needsAny.some((k) => g.has(k))) return `Needs: ${r.needsAny.join(' or ')}`;
+  if (r.type === 'snare') { const none = TRAPLINE.snareBlocker(g); if (none?.startsWith('Needs')) return none; }
+  else if (r.needsAny && !r.needsAny.some((k) => g.has(k))) return `Needs: ${r.needsAny.join(' or ')}`;
   if (r.type === 'leanto' && g.s.gear.tarp <= 0) return 'Your tarp is shredded';
   if (r.type === 'leanto' && g.s.structures.some((s) => s.tarped)) return 'Your tarp is on your shelter roof';
   if (r.type === 'gillnet' && g.s.structures.some((s) => s.type === 'gillnet')) return 'Your net is already set'; // before the cost: a set net isn't a lost one
@@ -386,7 +389,7 @@ export function buildBlocker(g: Game, r: Recipe): string | null {
   if (r.type === 'campfire' && g.structuresNear(1).some((s) => s.type === 'campfire')) return 'There is a fire here already';
   if (r.type === 'snare' && g.s.structures.filter((s) => s.type === 'snare' && s.result !== 'lost').length >= 6) return 'All 6 snares are set';
   if (r.type === 'snare' && !g.snareCover()) return 'Snares need cover: set them in the forest, a bog, or beside brush';
-  if (r.type === 'snare' && g.s.gear.snarewire <= 0) return 'Out of snare wire';
+  if (r.type === 'snare') { const none = TRAPLINE.snareBlocker(g); if (none) return none; }
   if (SHELTER_TYPES.includes(r.type) && g.structuresNear(1).some((s) => SHELTER_TYPES.includes(s.type))) return 'Too close to another shelter';
   const ws = g.s.structures.find((s) => s.x === g.tx && s.y === g.ty && r.type !== 'campfire');
   if (ws && r.type !== 'gillnet') return `Your ${recipe(ws.type).name.toLowerCase()} is on this spot. Step to an open one`;
@@ -438,6 +441,7 @@ export function craftOptions(g: Game): Action[] {
     g.act('spear', 'Carve a fishing spear', m(g.has('knife') ? 40 : 60), 1.5, () => { g.spend({ stick: 1 }); g.gain('spear', 1); g.log('Carved a three-pronged fishing spear.'); },
       !knife ? 'Needs a knife, multi-tool or hatchet' : g.count('stick') < 1 ? 'Needs 1 stick' : g.count('spear') > 0 ? 'You already have one' : undefined),
     ...boneHookOption(g, m),
+    ...TRAPLINE.cordSnareOption(g, m),
     ...WINTER.gogglesOption(g, m), // #81
     ...WINTER.icePicksOption(g, m), // #68
     ...COUNTRY.pemmicanOption(g, m), // #53

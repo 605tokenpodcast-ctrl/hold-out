@@ -166,7 +166,7 @@ export function snareActions(g: Game, st: Structure): Action[] {
   }
   const wait = 720 - (g.s.minute - st.lastCheck);
   const last = st.result === 'caught' ? 'last time: a catch' : st.result === 'empty' ? 'last time: empty' : 'not checked yet';
-  out.push(g.act('check', `Check the snare (${TRAPLINE.onRunway(g, st.x, st.y) ? 'on a runway; ' : ''}${st.baited ? 'baited; ' : ''}${last})`, 10, 1.5, () => {
+  out.push(g.act('check', `Check the snare (${st.cord ? 'twisted cord; ' : ''}${TRAPLINE.onRunway(g, st.x, st.y) ? 'on a runway; ' : ''}${st.baited ? 'baited; ' : ''}${last})`, 10, 1.5, () => {
     // #126: torn up by a raider while you walked over: nothing to check (clear it away).
     if (st.result === 'lost') { g.onStructures?.(); g.log('The snare is torn apart. Nothing left worth saving.', 'bad'); return; }
     const p = g.snareOdds(st);
@@ -180,19 +180,24 @@ export function snareActions(g: Game, st: Structure): Action[] {
       st.result = 'lost';
       st.robbed = false;
       g.onStructures?.();
-      g.log('The snare is gone, wire and all. Something big pulled it loose.', 'bad');
+      g.log(`The snare is gone, ${st.cord ? 'cord' : 'wire'} and all. Something big pulled it loose.`, 'bad');
       return;
     }
     if (st.robbed) {
       st.robbed = false;
       st.result = 'empty';
       g.onStructures?.();
-      g.log('Fur and a twist of wire: something got to your catch before you did. You reset the snare.', 'bad');
+      g.log(`Fur and a twist of ${st.cord ? 'cord' : 'wire'}: something got to your catch before you did. You reset the snare.`, 'bad');
       return;
     }
     if (roll() < p) {
+      if (st.cord && roll() < B.CORD_BITE) {
+        st.result = 'lost'; g.onStructures?.();
+        g.log('Tufts of fur, kicked snow and a bitten end of cord. A hare was in it, and chewed itself free.', 'bad');
+        return;
+      }
       const winter = g.season >= 26;
-      const big = roll() < 0.7;
+      const big = roll() < 0.7 || TRAPLINE.onRunway(g, st.x, st.y); // hares wear the runways, so it's hares that come down them
       const name = big ? (winter ? 'snowshoe hare' : 'rabbit') : 'squirrel';
       const k = g.dressed(big ? (winter ? 1100 : 900) : 300);
       g.gain('meat_raw', k); g.s.stats.gameCaught++; g.morale(6);
@@ -215,9 +220,9 @@ export function snareActions(g: Game, st: Structure): Action[] {
     g.s.structures = g.s.structures.filter((x) => x !== st);
     // #126: a raider tore it up while you worked: nothing left worth saving.
     if (st.result === 'lost') { g.onStructures?.(); g.log('Nothing left worth saving.'); return; }
-    g.s.gear.snarewire++;
+    if (st.cord) g.s.gear.cordsnares = (g.s.gear.cordsnares ?? 0) + 1; else g.s.gear.snarewire++;
     g.onStructures?.();
-    g.log('You unfasten the snare and coil the wire. Set it again from the Build menu.');
+    g.log(`You unfasten the snare and coil the ${st.cord ? 'cord' : 'wire'}. Set it again from the Build menu.`);
   }));
   return out;
 }

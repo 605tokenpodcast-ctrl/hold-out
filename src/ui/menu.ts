@@ -47,7 +47,7 @@ const UNDO: Record<string, (a: Action) => NonNullable<Row['ask']>> = {
   putout: (a) => a.label.startsWith('Put the fire out')
     ? { text: 'Put this fire out? It will be gone for good: a new fire has to be built and lit from scratch.', yes: 'Yes, put it out', no: 'Leave it burning' }
     : { text: 'Clear this fire pit away? It will be gone for good: a new fire has to be built and lit from scratch.', yes: 'Yes, clear it away', no: 'Leave it' },
-  snareup: () => ({ text: 'Pull this snare up? You keep the wire, any bait on it is lost, and it catches nothing until you set it again.', yes: 'Yes, pull it up', no: 'Leave it set' }),
+  snareup: () => ({ text: 'Pull this snare up? You keep it, any bait on it is lost, and it catches nothing until you set it again.', yes: 'Yes, pull it up', no: 'Leave it set' }),
   netup: () => ({ text: 'Pull the gill net up? It catches nothing until you set it again.', yes: 'Yes, pull it up', no: 'Leave it set' }),
   'tipup-pull': () => ({ text: 'Take this tip-up down? You keep the hook, and it catches nothing until you set one again.', yes: 'Yes, take it down', no: 'Leave it set' }),
 };

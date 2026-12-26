@@ -11,7 +11,7 @@ import { stalk } from '../src/sim/hunting';
 import { packed } from '../src/sim/winter';
 import { yardFor, yardOf, yardOn, yardHere } from '../src/sim/yard';
 import * as B from '../src/sim/balance';
-import { at, campOn, job, plainDay, said, step, when } from './winter-camp';
+import { at, campOn, job, plainDay, said, step, when, ground } from './winter-camp';
 
 /** Deep winter, step 2 (owner, Dec 26): in deep snow the moose stop roaming and winter in one far stand of thick spruce. */
 const DAWN = (day: number) => sunTimes(day).rise + 0.2;
@@ -125,6 +125,15 @@ describe('hunting the yard', () => {
   });
 });
 
+describe('hunting in it', () => {
+  it('takes less time than going out to look for something', () => {
+    const g = campOn(55, 12), day = plainDay(g, 55), y = yardOf(g)!;
+    at(g, y.x, y.y); const there = job(g, 'hunt')!;
+    const w = ground(g, Tile.Forest); at(g, w.x, w.y); const woods = job(g, 'hunt')!;
+    expect(day).toBeGreaterThan(50); expect(there.minutes / woods.minutes).toBeCloseTo(B.YARD_HUNT_MIN / 180, 1);
+  });
+});
+
 describe('finding it', () => {
   it('the snow says they have stopped roaming, and nothing says where', () => {
     const g = campOn(B.YARD_DAY - 1, 22);
@@ -133,22 +142,23 @@ describe('finding it', () => {
     expect(line).toBeTruthy(); expect(line).not.toMatch(/north|south|east|west/);
   });
 
-  it('out in the open at first light you see ravens over it; indoors or in the trees you do not', () => {
-    const dawn = (where: Tile, roof: boolean, weather = true) => {
-      const g = campOn(55, 12, { bare: true }), y = yardOf(g)!, d = plainDay(g, 55 + (weather ? 0 : 0));
+  it('on open ground at first light you see ravens over it, from your own door too; asleep or in the trees you do not', () => {
+    const dawn = (where: Tile, roof = false, asleep = false) => {
+      const g = campOn(55, 12, { bare: true }), y = yardOf(g)!, d = plainDay(g, 55);
       let spot = { x: g.tx, y: g.ty }, best = 99;
       for (let ty = 0; ty < g.world.h; ty++) for (let tx = 0; tx < g.world.w; tx++) { const q = Math.hypot(tx - g.world.drops[0].x, ty - g.world.drops[0].y); if (g.tileAt(tx, ty) === where && q < best) { best = q; spot = { x: tx, y: ty }; } }
       when(g, d, sunTimes(d).rise - 0.6); at(g, spot.x, spot.y);
       if (roof) g.s.structures.push({ id: 9, type: 'cabin', x: spot.x, y: spot.y, progress: 9999, built: true, fuel: 0, lastCheck: 0 });
       const n = g.s.log.length;
-      for (let i = 0; i < 120; i++) { g.s.survivor.core = 98; g.step(1, false); }
+      for (let i = 0; i < 120; i++) { g.s.survivor.core = 98; g.step(1, asleep); }
       const line = said(g, n).find((t) => /[Rr]avens/.test(t));
       if (line) { const dx = y.x - spot.x, dy = y.y - spot.y; if (Math.abs(dx) > 2 * Math.abs(dy)) expect(line).toMatch(dx > 0 ? /east/ : /west/); }
       return line;
     };
-    expect(dawn(Tile.Water, false)).toBeTruthy();
-    expect(dawn(Tile.Water, true)).toBeFalsy();
-    expect(dawn(Tile.Forest, false)).toBeFalsy();
+    expect(dawn(Tile.Water)).toBeTruthy(); expect(dawn(Tile.Water)).not.toMatch(/door/);
+    expect(dawn(Tile.Sand, true)).toMatch(/door/); // a camp on the shore: most of a winter's first light is spent there
+    expect(dawn(Tile.Sand, true, true)).toBeFalsy();
+    expect(dawn(Tile.Forest)).toBeFalsy();
   });
 
   it('a trodden trail is easy going, and is told once; so is the yard when you come to it', () => {

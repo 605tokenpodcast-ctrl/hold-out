@@ -66,6 +66,8 @@ export interface Structure {
   foul?: number;
   /** Snare: baited for the next check. */
   baited?: boolean;
+  /** Snare: twisted cord, not wire (deep winter, step 2). */
+  cord?: boolean;
   /** Snare: a marten got to the catch (#100): fur and wire at the next check. */
   robbed?: boolean;
   /** Tip-up: set with a bone hook (#46). */

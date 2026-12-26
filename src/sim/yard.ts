@@ -171,13 +171,15 @@ export function ravensUp(g: Game): boolean {
 /** Called every game minute you're awake. */
 export function yardMinute(g: Game) {
   if (g.s.minute % 10 || g.s.yard?.found !== undefined || g.season < B.YARD_DAY + 1) return;
-  if (!OPEN.has(g.tileAt(g.tx, g.ty)) || g.s.dayFlags.used.includes('ravens') || !ravensUp(g) || g.shelterHere()) return;
+  if (!OPEN.has(g.tileAt(g.tx, g.ty)) || g.s.dayFlags.used.includes('ravens') || !ravensUp(g)) return;
   g.s.dayFlags.used.push('ravens');
   const y = yardOf(g);
   if (!y || (g.day - (g.s.yard?.ravens ?? -9)) < B.RAVENS_EVERY) return;
   g.s.yard = { taken: 0, near: false, heard: g.s.minute, ...g.s.yard, ravens: g.day };
   const way = heading(g.s, y);
-  g.log(hash2(g.s.seed, g.day) % 2 ? `First light, and ravens are up over the far timber to the ${way}, croaking and circling low. Something feeds or beds down there every night.`
+  // Most of a winter's first light is spent at your own door.
+  g.log(g.shelterHere() ? `First light, and from the door you can see ravens up over the far timber to the ${way}, croaking and circling low. Something feeds or beds down there every night.`
+    : hash2(g.s.seed, g.day) % 2 ? `First light, and ravens are up over the far timber to the ${way}, croaking and circling low. Something feeds or beds down there every night.`
     : `Ravens again at first light, a long way off to the ${way}, dropping into the thick spruce and rising out of it. They keep near big animals in snow like this.`, 'good');
 }
 

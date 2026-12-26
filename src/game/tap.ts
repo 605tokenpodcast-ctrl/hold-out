@@ -12,7 +12,7 @@ import type { Action } from '../sim/state';
 import type { Game } from '../sim/game';
 import { SHELTER_TYPES } from '../sim/data';
 import { nearLodge, nearWolfKill } from '../sim/country';
-import { slushAt } from '../sim/winter';
+import { deepAt, slushAt } from '../sim/winter';
 
 export interface Pt { x: number; y: number }
 /** A yes or no for a tile, and a price for one. */
@@ -230,6 +230,8 @@ export function tapWalk(g: Game, wade = false, see?: (x: number, y: number) => b
 
 /** Slush on the ice (overflow) costs a tapped walk as much as this many steps more: it goes round the dark patches, as you would. */
 const SLUSH_TOLL = 8;
+/** Late winter's deep snow is worth going a little out of your way for, to a path you've packed or a trail the moose keep. */
+const DEEP_TOLL = 0.8;
 /**
  * What the ground costs a tapped walk on top of its length. Bog is slow going; slush soaks your boots, and (as
  * with an open creek, #107) that is the stick's choice, not the tap's. Unlike the creek it's no wall: with no
@@ -237,7 +239,7 @@ const SLUSH_TOLL = 8;
  */
 export function tapCost(g: Game): Toll {
   const solid = iceState(g.season) === 'solid';
-  return (x, y) => { const t = g.tileAt(x, y); return t === Tile.Bog ? 0.6 : solid && slushAt(g, x, y) ? SLUSH_TOLL : 0; };
+  return (x, y) => { const t = g.tileAt(x, y); return solid && slushAt(g, x, y) ? SLUSH_TOLL : (t === Tile.Bog ? 0.6 : 0) + (deepAt(g, x, y) ? DEEP_TOLL : 0); };
 }
 
 /**

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import type { Game } from '../src/sim/game';
 import { Tile } from '../src/sim/world';
 import { WORLD_GEN } from '../src/sim/world';
 import { worldFor } from '../src/sim/state';
@@ -77,8 +78,49 @@ describe('a snare in deep snow', () => {
     expect(s2.result).toBe('caught'); expect(early.s.caught).toBeUndefined();
   });
 
+  it('on a runway it is hares that come, never a squirrel', () => {
+    const count = (p: { x: number; y: number }) => { const c = { hare: 0, squirrel: 0 }; for (let i = 0; i < 80; i++) { fresh(); g.s.luck = {}; g.s.seed += 7; when(g, day, 12); at(g, p.x, p.y); const n = g.s.log.length; snare(p); job(g, 'check')!.run(); const t = said(g, n).join(); if (/caught a snowshoe hare/.test(t)) c.hare++; if (/caught a squirrel/.test(t)) c.squirrel++; } return c; };
+    const a = count(on), b = count(off); expect(a.hare).toBeGreaterThan(15); expect(a.squirrel).toBe(0); expect(b.squirrel).toBeGreaterThan(3);
+  });
+
   it('says in its name that it is on a runway', () => {
     fresh(); snare(on); at(g, on.x, on.y); expect(job(g, 'check')!.label).toMatch(/on a runway/);
     fresh(); snare(off); at(g, off.x, off.y); expect(job(g, 'check')!.label).not.toMatch(/runway/);
+  });
+});
+
+describe('a snare of twisted cord', () => {
+  const NONE = ['axe', 'saw', 'knife', 'pot', 'line', 'net', 'tarp', 'paracord', 'bag', 'trailmix'];
+  const camp = (kit = NONE) => { const g = campOn(55, 12, { kit }), day = plainDay(g, 55), run = runways(g.world, 0).lines[3][2]; when(g, day, 12); return { g, day, run, off: ground(g, Tile.Forest, 14) }; };
+  const craft = (g: Game) => g.craftOptions().find((a) => a.id === 'cordsnare');
+  const row = (g: Game) => g.buildOptions().find((a) => a.id === 'build-snare')!;
+
+  it('can be made by anyone who has seen a runway, once the snow is deep', () => {
+    const { g, run } = camp(); g.s.inv.cordage = 4;
+    expect(craft(g)).toBeUndefined();
+    let n = g.s.log.length; step(g, run.x, run.y); expect(said(g, n).join()).toMatch(/runway.*cord/);
+    craft(g)!.run(); expect(g.s.gear.cordsnares).toBe(1); expect(g.count('cordage')).toBe(4 - B.CORD_SNARE_COST);
+    g.s.inv.cordage = 0; expect(craft(g)!.disabled).toBeTruthy();
+    n = 46; when(g, n, 12); expect(craft(g)).toBeUndefined();
+  });
+
+  it('goes over a runway and nowhere else, after your wire is used up, and comes up again as cord', () => {
+    const { g, run, off } = camp(['axe', 'snare', ...NONE.slice(1, 9)]); g.s.gear.cordsnares = 1; g.s.gear.snarewire = 1; g.s.survivor.warned.runway = true;
+    at(g, run.x, run.y); row(g).run(); expect(g.s.gear).toMatchObject({ snarewire: 0, cordsnares: 1 });
+    at(g, off.x, off.y); expect(row(g).disabled).toMatch(/runway/);
+    const next = runways(g.world, 0).lines[4][2]; at(g, next.x, next.y); expect(row(g).disabled).toBeUndefined(); row(g).run();
+    const st = g.s.structures.at(-1)!; expect(st).toMatchObject({ type: 'snare', cord: true, built: true }); expect(g.s.gear.cordsnares).toBe(0);
+    expect(g.structureActions(st).find((a) => a.id === 'check')!.label).toMatch(/cord/);
+    g.structureActions(st).find((a) => a.id === 'snareup')!.run(); expect(g.s.gear).toMatchObject({ snarewire: 0, cordsnares: 1 });
+  });
+
+  it('holds only some of the hares: the others bite through it', () => {
+    const { g, day, run } = camp(); let held = 0, bitten = 0;
+    for (let i = 0; i < 300; i++) {
+      g.s.structures = g.s.structures.filter((x) => x.type !== 'snare'); g.s.caught = undefined; g.s.luck = {}; g.s.seed += 7; when(g, day, 12); at(g, run.x, run.y);
+      const st = put(g, 'snare', run.x, run.y, { baited: true, cord: true, lastCheck: g.s.minute - 800 }), n = g.s.log.length;
+      job(g, 'check')!.run(); if (st.result === 'caught') held++; else if (said(g, n).some((t) => /bit|chewed/.test(t))) { bitten++; expect(st.result).toBe('lost'); }
+    }
+    expect(held).toBeGreaterThan(40); expect(bitten).toBeGreaterThan(40); expect(held / (held + bitten)).toBeCloseTo(1 - B.CORD_BITE, 0);
   });
 });

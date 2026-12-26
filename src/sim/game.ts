@@ -1267,7 +1267,7 @@ export class Game {
         const loud = h.crust ? (h.yard ? 'they break through the crust, you don\'t' : 'the crust is loud underfoot') : '';
         const notes = [h.yard ? 'the moose yard' : h.tracks ? 'fresh tracks' : '', h.light, h.noisy ? 'you\'ve been noisy' : '', h.yard === 'wary' ? 'they have heard you' : '', loud].filter(Boolean).join(', ');
         // #45: the roll uses the odds on the label (the light you set out in), not the light three hours later.
-        out.push(this.act('hunt', `Hunt with the bow${notes ? ` (${notes})` : ''}`, 180, 2, () => this.hunt('bow', h), blizzard));
+        out.push(this.act('hunt', `Hunt with the bow${notes ? ` (${notes})` : ''}`, h.yard ? B.YARD_HUNT_MIN : 180, 2, () => this.hunt('bow', h), blizzard));
       }
       out.push(...COUNTRY.callAction(this)); // #33
       // The slingshot: a quick hour after grouse (ptarmigan in winter), easy to fit between chores.

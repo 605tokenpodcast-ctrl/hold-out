@@ -7,6 +7,7 @@
  * The runways come from the map and the drop point alone, and there are none close round the drop.
  */
 import type { Game } from './game';
+import type { Action } from './state';
 import * as B from './balance';
 import { Tile, type World } from './world';
 import { hash2 } from './rng';
@@ -81,5 +82,23 @@ export function wornOut(g: Game, x: number, y: number) {
 export function runwayStep(g: Game, x: number, y: number) {
   if (g.s.survivor.warned.runway || !onRunway(g, x, y)) return;
   g.s.survivor.warned.runway = true;
-  g.log(`A hare runway: a groove worn deep and hard in the snow, from one thicket to the next, with fresh droppings in it. They use the same one night after night.${g.has('snare') ? ' A snare over it would stand a better chance than any you have set.' : ''}`, 'good');
+  g.log(`A hare runway: a groove worn deep and hard in the snow, from one thicket to the next, with fresh droppings in it. They use the same one night after night.${g.s.gear.snarewire > 0 ? ' A snare over it would stand a better chance than any you have set.' : ' You have no wire to set over it, but a noose of twisted cord might do.'}`, 'good');
+}
+
+/** Twist one from cordage, once you know what it's for: for when the wire is gone, or you never had any. */
+export function cordSnareOption(g: Game, m: (n: number) => number): Action[] {
+  if (!runsWorn(g) || !g.s.survivor.warned.runway) return [];
+  const cost = { cordage: B.CORD_SNARE_COST };
+  return [g.act('cordsnare', `Twist a snare from cordage (${B.CORD_SNARE_COST} cordage; only good over a hare runway)`, m(B.CORD_SNARE_MIN), 1.2, () => {
+    if (!g.canAfford(cost)) { g.log('There isn\'t the cordage for it any more.', 'warn'); return; }
+    g.spend(cost);
+    g.s.gear.cordsnares = (g.s.gear.cordsnares ?? 0) + 1;
+    g.log('You twist a noose thin and hard and rub it with fat so it slides. A hare can bite through cord, so it has to hang where it takes them by surprise: over a runway.', 'good');
+  }, g.canAfford(cost) ? undefined : `Needs ${B.CORD_SNARE_COST} cordage`)];
+}
+/** Why no snare can go here for want of one, or null: wire goes anywhere there is cover, cord over a runway only. */
+export function snareBlocker(g: Game): string | null {
+  if (g.s.gear.snarewire > 0) return null;
+  if ((g.s.gear.cordsnares ?? 0) > 0) return onRunway(g, g.tx, g.ty) ? null : 'A cord snare is only good over a hare runway';
+  return runsWorn(g) && g.s.survivor.warned.runway ? 'No snare left. Twist one from cordage' : g.has('snare') ? 'Out of snare wire' : 'Needs: snare';
 }
