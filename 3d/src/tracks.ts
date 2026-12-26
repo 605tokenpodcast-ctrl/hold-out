@@ -5,6 +5,7 @@ import { hash2 } from '../../src/sim/rng';
 import { snowCover } from '../../src/sim/climate';
 import { FillClock, loadTrail, printAlpha, saveTrail, TRAIL_CAP, type Shelf, type TrailPoint } from '../../src/game/trail';
 import { trackKind } from '../../src/sim/wildlife';
+import { runsWorn } from '../../src/sim/trapline';
 import { birdSign, birdSignChunk, hareChunk, hareRun, raiderTrail, raidTrail, scatSpot, trackTrail, type Print } from '../../src/game/critter-spots';
 import type { Marks, PrintKind } from './fx';
 
@@ -46,6 +47,9 @@ export class Tracks {
   /** `dark`/`mud`: a mark of its own colour (scat stays dark brown on snow), not a print pressed into the ground. */
   private sign: { kind: PrintKind; len: number; prints: Print[]; dark?: number; mud?: boolean }[] = [];
   private signKey = '';
+  /** What moose and hares have trodden in deep winter's snow, near you (far3d.ts), and that it has changed. */
+  private far: { kind: PrintKind; len: number; prints: Print[] }[] = [];
+  tread(far: Tracks['far']) { this.far = far; this.dirty = 1; }
 
   constructor(private g: Game, private marks: Marks, private run: string, private tree: (x: number, y: number) => boolean) {
     this.clock = new FillClock(g.s.seed, g.sky);
@@ -115,7 +119,7 @@ export class Tracks {
       const a = printAlpha(this.clock, p, s.minute);
       if (a > 0.03) { M.add(p.shoe ? 'snowshoe' : 'boot', p.x / PX, p.y / PX, p.ang, p.shoe ? 0.84 : 0.36, p.shoe ? a * 0.85 : a, !p.soft, isLeft(this.pts[i - 1], p, p.ang)); n++; }
     }
-    for (const q of this.sign) for (let i = 0; i < q.prints.length; i++) { const p = q.prints[i], ang = p.rot - Math.PI / 2; if (near(p)) M.add(q.kind, p.x / PX, p.y / PX, ang, q.len, q.dark ?? (snow ? 0.75 : 0.45), snow && !q.mud, isLeft(q.prints[i - 1], p, ang)); }
+    for (const q of [...this.far, ...this.sign] as Tracks['sign']) for (let i = 0; i < q.prints.length; i++) { const p = q.prints[i], ang = p.rot - Math.PI / 2; if (near(p)) M.add(q.kind, p.x / PX, p.y / PX, ang, q.len, q.dark ?? (snow ? 0.75 : 0.45), snow && !q.mud, isLeft(q.prints[i - 1], p, ang)); }
     M.done();
   }
 
@@ -130,7 +134,7 @@ export class Tracks {
       const chunk = cy * cw + cx, x = cx * FOG_CHUNK, y = cy * FOG_CHUNK;
       if (g.tracksIn(chunk)) { const k = trackKind(g, chunk); this.sign.push({ kind: 'hoof', len: k === 'moose' ? 0.3 : 0.17, prints: trackTrail(g.world, x, y, FOG_CHUNK, hash2(hash2(s.seed, chunk), pair), k) }); }
       if (!snow) continue;
-      if (hareChunk(g.world, s.seed, chunk, x, y, FOG_CHUNK)) this.sign.push({ kind: 'hare', len: 0.34, prints: hareRun(g.world, x, y, FOG_CHUNK, hash2(s.seed ^ 0x4a3e, chunk)) });
+      if (!runsWorn(g) && hareChunk(g.world, s.seed, chunk, x, y, FOG_CHUNK)) this.sign.push({ kind: 'hare', len: 0.34, prints: hareRun(g.world, x, y, FOG_CHUNK, hash2(s.seed ^ 0x4a3e, chunk)) });
       if (g.season >= 26 && birdSignChunk(s.seed, chunk)) this.sign.push({ kind: 'bird', len: 0.13, prints: birdSign(g.world, x, y, FOG_CHUNK, hash2(s.seed ^ 0xb12d, chunk), (a, b) => !this.tree(a, b)).filter((p) => !p.roost) });
     }
     if (raid) this.sign.push({ kind: raid.wolves ? 'paw' : 'bear', len: raid.wolves ? 0.17 : 0.34, prints: raidTrail(g.world, raid.x, raid.y, raid.minute) });

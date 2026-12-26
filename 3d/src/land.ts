@@ -10,6 +10,7 @@ import { SWELL } from './art/bedrock';
 import { CUT, S, U, patch, clamp, ease, mix, rand } from './kit';
 import type { Textures } from './paint';
 import { CRYSTALS } from './scans';
+import { troddenShape, type Trodden } from './yard3d';
 
 const CHUNK = 16;
 /** The ground is drawn after what stands on it, so what's hidden costs nothing. */
@@ -237,7 +238,7 @@ export class Land {
         float dist = distance(vWP, uEye), far = smoothstep(25.0, 80.0, dist);
         float g1 = texture2D(uGrain, vWP.xz * 0.19).r, g2 = texture2D(uGrain, vWP.zx * 0.047 + 0.3).r;
         vec3 n = normalize(vWN);
-        float sum = dot(vCover, vec4(1.0)), steep = sum > 1.5 ? sum - 2.0 : smoothstep(0.88, 0.7, n.y); // snow heaped on boulders stays snow however steep it is: it says how steep the ground under it is (rocks.ts)
+        float sum = dot(vCover, vec4(1.0)), sunk = sum < 1.5 ? clamp((sum - 1.0) * 2.5, 0.0, 1.0) : 0.0, steep = sum > 1.5 ? sum - 2.0 : smoothstep(0.88, 0.7, n.y) * smoothstep(0.1, 0.0, sunk); // snow heaped on boulders stays snow however steep it is: it says how steep the ground under it is (rocks.ts); and where moose have trodden it down (yard3d.ts) the sides of that are snow
         // Four covers, the one standing higher at each spot winning, so leaves lie on grass and pebbles poke through sand.
         vec2 p = vWP.xz * 0.52, turned = vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
         vec4 w = vCover / sum; w.z = max(w.z, steep); w.xyw *= 1.0 - steep;
@@ -337,7 +338,12 @@ export class Land {
           if (ring > 0.0) by = max(by, vec2(ringAt(vWP.xz + vec2(0.25, 0.0), rag), ringAt(vWP.xz + vec2(0.0, 0.25), rag)));
           gDrift = mix(gDrift, vec2(0.0), 0.6 * trod) - (smoothstep(0.25, 0.62, by + lean) - trod) * 0.75 * (1.0 - smoothstep(7.0, 26.0, dist));
         }
-        gDrift *= cover; snow *= 1.0 - 0.17 * trod;
+        // Trodden down by moose: broken up small, less of the sky gets into it, and it's soiled.
+        if (sunk > 0.01) {
+          if (dist < 30.0) gDrift += (texture2D(uDrift, vWP.zx * 0.83 + 0.21).bg * 1.5 + (dist < 14.0 ? texture2D(uDrift, vWP.xz * 2.7).gb * 1.1 : vec2(0.0))) * sunk * (1.0 - smoothstep(12.0, 30.0, dist));
+          snow *= mix(vec3(1.0), mix(vec3(0.66, 0.69, 0.75), vec3(0.60, 0.55, 0.46), smoothstep(0.42, 0.68, g2 * 0.6 + g1 * 0.4) * 0.75), smoothstep(0.1, 0.9, sunk));
+        }
+        gDrift *= cover; snow *= 1.0 - 0.17 * max(trod - sunk, 0.0);
         // Deep winter's thaw: heavy grey snow, water standing dark in its low places, and pocked under the trees. Then it all freezes: a smooth crust in broad plates, a skin of ice on it.
         if (uThaw + uGlaze > 0.0) {
           float low = smoothstep(0.54, 0.32, fr.r * 0.5 + g1 * 0.32 + g2 * 0.18), skin = 0.35 + 0.65 * smoothstep(0.36, 0.58, g2 * 0.55 + (1.0 - fr.r) * 0.45);
@@ -758,11 +764,28 @@ export class Land {
     this.marks.needsUpdate = true;
   }
 
+  /** The moose's yard and its trails, once they've been laid into the ground. */
+  private trodden: Trodden | null = null;
+  /** Lays them in: the squares they lie in are drawn finer, by themselves. */
+  tread(T: Trodden) {
+    this.trodden = T;
+    const m = CHUNK * 2, wide = this.world.w * 2, across = Math.ceil(this.world.w / CHUNK);
+    for (const s of T.squares) {
+      const i = s % wide, j = Math.floor(s / wide), at = this.fine[Math.floor(j / m) * across + Math.floor(i / m)].index!, k = (j % m * m + i % m) * 6;
+      for (let q = 0; q < 6; q++) at.setX(k + q, 0);
+      at.needsUpdate = true;
+    }
+    const mesh = new THREE.Mesh(troddenShape(T, this), this.ground); mesh.receiveShadow = true; mesh.renderOrder = GROUND;
+    this.group.add(mesh);
+  }
+  /** Whether the ground at a point (tiles) is some of that. */
+  finer = (x: number, y: number) => !!this.trodden?.squares.has(Math.floor(y * 2) * this.world.w * 2 + Math.floor(x * 2));
+
   setIce(state: 'open' | 'thin' | 'solid') { this.wu.uIce.value = state === 'open' ? 0 : state === 'thin' ? 1 : 2; this.slabs.visible = state === 'solid' && this.slabs.count > 0; }
 
   /** Where feet go at a point (tiles): the ground, or the ice once the lake has frozen. */
   floor(x: number, y: number, frozen: boolean): number {
-    const v = this.relief.at(x, y);
+    const v = this.relief.at(x, y) - (this.trodden?.at(x, y) ?? 0);
     if (!frozen) return v;
     const t = this.world.tiles[clamp(Math.floor(y), 0, this.world.h - 1) * this.world.w + clamp(Math.floor(x), 0, this.world.w - 1)];
     return t === Tile.Creek ? Math.max(v, this.relief.creekAt(x, y)) : Math.max(v, 0.01);

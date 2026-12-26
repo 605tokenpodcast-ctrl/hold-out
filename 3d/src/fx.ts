@@ -343,7 +343,8 @@ export class Marks {
   private mesh: THREE.InstancedMesh; private cell: THREE.InstancedBufferAttribute; private how: THREE.InstancedBufferAttribute;
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private q2 = new THREE.Quaternion(); private up = new THREE.Vector3(0, 1, 0); private n = new THREE.Vector3(); private p = new THREE.Vector3(); private s = new THREE.Vector3(); private c = new THREE.Color();
 
-  constructor(tex: Textures, private height: (x: number, y: number) => number, max = 1500) {
+  /** `lumpy`: where the ground is trodden rough (yard3d.ts), and a print lies on the highest of what's under it. */
+  constructor(tex: Textures, private height: (x: number, y: number) => number, max = 1500, private lumpy: (x: number, y: number) => boolean = () => false) {
     const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), attr = () => new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4), expo = { value: 1 };
     geo.setAttribute('cell', this.cell = attr()); geo.setAttribute('how', this.how = attr());
     const mat = new THREE.ShaderMaterial({
@@ -362,12 +363,13 @@ export class Marks {
     const m = this.mesh, i = m.count;
     if (i >= m.instanceMatrix.count) return;
     // No two steps are quite alike: another boot, a little turned, and in deep snow a hole with its walls fallen in.
-    const h = this.height(x, y), e = 0.12, odd = hash2(Math.round(x * 16), Math.round(y * 16)) / 4294967296, deep = snow ? U.snow.value : 0;
+    let h = this.height(x, y); const e = 0.12, odd = hash2(Math.round(x * 16), Math.round(y * 16)) / 4294967296, deep = snow ? U.snow.value : 0;
     if (kind === 'boot') { ang += left ? -0.1 : 0.1; kind = odd * 1.6 < deep - 0.35 ? 'wade' : odd % 0.02 < 0.01 ? 'boot' : 'boot2'; } // toes out a little
     const { at: [u, v, w, t], long, deep: goes, tell = 0 }: PrintCell = PRINTS[kind], dot = len / long, W = PRINT_WIDE;
     this.n.set((this.height(x - e, y) - this.height(x + e, y)) / (2 * e * S), 1, (this.height(x, y - e) - this.height(x, y + e)) / (2 * e * S)).normalize();
     // The picture's top (−z once laid flat) points along the track.
     this.q.setFromUnitVectors(this.up, this.n).multiply(this.q2.setFromAxisAngle(this.up, -ang - Math.PI / 2 + (odd - 0.5) * 0.16));
+    if (this.lumpy(x, y)) { const n = this.n, r = len * 0.36, at = h; for (let k = 0; k < 6; k++) { const dx = Math.cos(k * 1.047) * r, dz = Math.sin(k * 1.047) * r; h = Math.max(h, Math.min(at + 0.05, this.height(x + dx / S, y + dz / S) + (n.x * dx + n.z * dz) / n.y)); } }
     this.m.compose(this.p.set(x * S, h + 0.012, y * S), this.q, this.s.set(w * dot, 1, t * dot));
     m.setMatrixAt(i, this.m);
     this.cell.setXYZW(i, (left ? u + w : u) / W, v / W, (left ? -w : w) / W, t / W);
