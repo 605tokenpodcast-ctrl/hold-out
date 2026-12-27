@@ -548,6 +548,7 @@ async function play(v) {
   const hunt = (big) => page.evaluate((big) => {
     const ui = window.holdout, g = ui.game, sc = ui.scene;
     if (!g.s.kit.includes('bow')) g.s.kit.push('bow');
+    g.s.gear.arrows = 9; g.s.gear.rough = 0; // #290: a quiverful, however the last hunt went
     // The map is new each run and the walk above can end on rock or shore, where nobody hunts: go to the nearest forest, meadow or bog.
     const on = (x, y) => [3, 4, 6].includes(g.tileAt(x, y)) && g.canWalk(x, y); // Tile.Meadow, Forest, Bog
     if (!on(g.tx, g.ty)) {

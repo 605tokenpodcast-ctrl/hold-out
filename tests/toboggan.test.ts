@@ -1,3 +1,4 @@
+import { owned, stores } from '../src/sim/load';
 import { describe, it, expect } from 'vitest';
 import { Tile } from '../src/sim/world';
 import { crustDays } from '../src/sim/climate';
@@ -47,10 +48,10 @@ describe('building a toboggan', () => {
 
 describe('hauling with it', () => {
   const g = campOn(51, 12), day = plainDay(g), home = { x: g.tx, y: g.ty }, woods = ground(g, Tile.Forest, 24);
-  const kill = (kcal = 40000) => { g.s.carcass = { x: woods.x, y: woods.y, kcal, kind: 'moose' }; g.s.inv.meat_raw = 0; g.s.inv.fat = 0; };
+  const kill = (kcal = 40000) => { g.s.carcass = { x: woods.x, y: woods.y, kcal, kind: 'moose' }; for (const inv of stores(g)) { inv.meat_raw = 0; inv.fat = 0; } };
   let hour = 9;
   const stand = (d = day) => { when(g, d, hour += 0.1); at(g, woods.x, woods.y); }; // (never the same minute twice, as in a run)
-  const got = () => g.count('meat_raw') + g.count('fat');
+  const got = () => owned(g, 'meat_raw') + owned(g, 'fat'); // hauled home, wherever you stand (#293)
 
   it('brings three loads at once over a packed path', () => {
     g.s.trail = {}; pack(g, home, woods); g.s.inv.toboggan = 1; stand(); kill();

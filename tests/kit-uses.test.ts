@@ -66,7 +66,7 @@ describe('#272 the sharpening stone and the knife', () => {
     expect(yields('knife', 'stone')).toBeGreaterThan(yields('knife')); expect(yields('knife', 'stone')).toBeLessThan(yields('knife') * 1.05); expect(yields('stone')).toBe(yields());
   });
   it('and you notice it once, the first time there is something worth dressing', () => {
-    const dress = (g: Game) => { const n = g.s.log.length; takeBig(g, 'deer'); takeBig(g, 'deer'); return said(g, n).filter((t) => /keen/.test(t)).length; };
+    const dress = (g: Game) => { const n = g.s.log.length; for (let i = 0; i < 2; i++) { takeBig(g, 'deer'); job(g, 'dress')!.run(); } return said(g, n).filter((t) => /keen/.test(t)).length; };
     expect(dress(campOn(20, 12, { kit: withKit('knife', 'stone') }))).toBe(1); expect(dress(campOn(20, 12, { kit: withKit('knife') }))).toBe(0);
   });
 });

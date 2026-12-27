@@ -65,10 +65,24 @@ Hunting is by hand here. `World3D.runAction` sets out with `g.stalk` in place of
 and the shot goes back through `g.loose`. Where the animal is and what an arrow hits is all in `../src/sim/hunting.ts`,
 worked out from the log, so a replay agrees; never decide it here. The ring on the heart shows for a player's first six hunts. `range.ts` is a practice button for the artifact page only.
 
+What a hunt leaves is put together in `hunt3d.ts`. `quiver.ts` has the arrows: as many shafts on your pack as you have, your own rough ones, the way one flies (`track`, the
+same sums as `flight`; it wobbles about that line and never leaves it) and where a lost one stands (`strayPlaces`). An arrow breaks aloud only if the log says so (`brokeOn`).
+`guts.ts` has the heap where a kill was dressed, its steam, and the ravens that come down to it once you've gone off; `skinned.ts` repaints a carcass whose hide is off.
+`hides3d.ts` has the hides: on their frame (`frameState`), hung up in camp, in a doorway (`DOORWAY`) and on the bed, all of one stuff (`rawMat`: each corner's `uv` says how wet it is
+and which side of the skin). `huntnoises.ts` makes the snap, the knife at each of its jobs, and has the wolves call nearer a kill at night.
+
+What you carry shows (`carry.ts`, from `burden` in `../src/sim/load.ts`): how full the pack is, logs on your shoulder with a hand to them, hides and a food bag tied on; and `people.ts` bends you
+under it, with shorter steps, deeper prints and harder breath (`Labour` in `gearsounds.ts`). What you set down or left somewhere is a small heap, by what's in it (`heapsSeen`); by a fire of yours the wood
+is on the woodpile instead. `worn.ts` wears your coat, boots and mittens in the bodies' own shaders: scuffed, split, scorched, patched with hide or fur, off your feet while they dry. `hung.ts` hangs them on
+a pole by the fire, close in or well back as the rules have it, browning as they're about to scorch. `rime.ts` is one number for how frozen your food looks, shared by whatever is drawn as food; it knocks
+like stone when it's moved. Nothing here shows a number.
+
 Sounds are the shared code's (`../src/ui/sound.ts`), which decides what is heard, when and from where. `recordings.ts` gives
 many of its voices real recordings (`src/art/sounds.bin`, made by `art/sounds.mjs`), loaded when the sound first starts;
 the rest, and all of them if the recordings don't load, are made in code. `noises.ts` makes the ones only this game has: the pot
-on the boil, fat in the pan, the cabin door's thud, the wind in its chimney, and the chip and slosh of a hole in the ice.
+on the boil, fat in the pan, the cabin door's thud, the wind in its chimney, and the chip and slosh of a hole in the ice. `firenoise.ts`
+makes those of a fire that burns badly or is being struck: the hiss and pops of green wood, a ferro rod's scrape, a bow drill, and a chimney's roar and howl.
+It goes in before the recordings (`main.ts`), so that the recorded crackle is thinned along with the made one.
 
 `music.ts` plays a little quiet music now and then: some mornings, as a storm sets in, and when a run is over. It decides
 when in `due`, and has its own volume in the More menu. The three pieces are `src/art/music.bin`, written and made by `art/music.py`.
@@ -111,6 +125,12 @@ it has been over a fire and says when things steam. `soot.ts` blackens a cabin's
 burned in it. The rules don't record that, so it's counted as you play and kept on the device with the run (`3d.soot.<run>`).
 With it goes how much of the chimney's ash lies on the snow downwind (`flecks.ts`): it gathers while the hearth burns, new snow buries it, and the ground's
 shader draws it for the two nearest chimneys.
+
+How a fire burns comes from the rules alone. `burning.ts` turns the share of green wood on it into flames, smoke, steam and spitting sparks, for the camp and for
+rooms alike. `chimney.ts` does the tar in a cabin's chimney: how the smoke leaves it, what comes down it, and the fire in it. `deeds.ts` shows the jobs at a fire
+that are worth watching (striking a light, sweeping, smothering, damping) stroke by stroke, longer than the clock would give them (`LASTS`), with the poses and
+tools of `firepose.ts`; sparks off a ferro rod come from how much of it is left (`shower`).
+
 `firemarks.ts` keeps the ring each outdoor fire melts in the snow, how much new snow has covered it since, and how far the wind has
 spread a dead one's ash (`3d.melt.<run>`); the ground's shader draws the three nearest. `drying.ts` is the steam off wet clothes by a fire:
 fewer and larger wisps at the lower pace steps, but never none.

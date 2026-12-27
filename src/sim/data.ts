@@ -28,12 +28,12 @@ const ITEMS: KitEntry[] = [
 
   { id: 'pot', name: 'Cooking pot', category: 'Fire and cooking', pro: 'Boils 2 L of water at a time, carries lake water back to camp, and makes stews (+10% calories) and spruce-needle tea.', con: 'Slow cooking: 15 min per 1,000 calories.' },
   { id: 'pan', name: 'Frying pan', category: 'Fire and cooking', pro: 'Cooks fish and meat twice as fast, and a fried meal lifts morale more. Boils water 1 L at a time.', con: 'No stews or tea, and it can\'t carry water: boil only at a fire by open water, or on snow.' },
-  { id: 'ferro2', name: 'Spare ferro rod', category: 'Fire and cooking', pro: 'Sparks catch far more often in wet or windy weather.', con: 'No help in fair weather: you already get one ferro rod.' },
-  { id: 'matches', name: 'Waterproof matches', category: 'Fire and cooking', pro: 'A box of 30. Fast fire starts (5 min instead of 15) that almost never fail in rain, snow or wind.', con: 'Once they\'re gone, they\'re gone.' },
+  { id: 'ferro2', name: 'Spare ferro rod', category: 'Fire and cooking', pro: 'A second, thicker rod. Its fat sparks catch far more often in wet or windy weather, and there is still metal on it when the first has worn away.', con: 'No quicker than the rod you already get, and no help in fair weather till that one is gone.' },
+  { id: 'matches', name: 'Waterproof matches', category: 'Fire and cooking', pro: 'A box of 30. Fast fire starts (5 min instead of 15) that almost never fail in rain, snow or wind, and every one saves wear on your ferro rod.', con: 'Once they\'re gone, they\'re gone.' },
 
   { id: 'line', name: 'Fishing line and hooks', category: 'Food getting', pro: 'Comes with 10 hooks. Fish from shore or through an ice hole, and set tip-ups in winter. When the steel runs out, carve bone hooks from your catch.', con: 'Snags will take some hooks, and bone ones catch less and break more. You have to sit there fishing.' },
   { id: 'net', name: 'Gill net', category: 'Food getting', pro: 'Set it in open water and it fishes while you do other things. Check it daily.', con: 'A storm can rip it away. Under the ice it fishes half as well, and only through a hole you chop right above it.' },
-  { id: 'bow', name: 'Bow and arrows', category: 'Food getting', pro: 'The only way to take a deer or moose: follow fresh tracks at dawn or dusk. Grouse and ptarmigan too.', con: 'Long, tiring 3 h stalks, and big game is rare.' },
+  { id: 'bow', name: 'Bow and arrows', category: 'Food getting', pro: 'The only way to take a deer or moose: follow fresh tracks at dawn or dusk. Grouse and ptarmigan too.', con: 'Long, tiring 3 h stalks, and big game is rare. Nine arrows, and every miss can lose or snap one.' },
   { id: 'snare', name: 'Snare wire', category: 'Food getting', pro: 'Wire for 8 snares (up to 6 set at once) for rabbits, squirrels and, in winter, snowshoe hares. Set them in cover, bait them, and they catch while you do other things.', con: 'A round of checks every day, and a wolf or something big can wreck a snare, wire and all.' },
   { id: 'slingshot', name: 'Slingshot', category: 'Food getting', pro: 'Quick 1 h hunts for grouse (ptarmigan in winter) near camp, easy to fit between chores.', con: 'Small game only, and a poorer shot than the bow.' },
 
@@ -96,7 +96,9 @@ export interface ResourceDef {
 }
 
 export const RESOURCES: Record<string, ResourceDef> = {
-  log: { name: 'Logs' },
+  log: { name: 'Dry logs' },
+  green_spruce: { name: 'Green spruce logs' },
+  green_birch: { name: 'Green birch logs' },
   stick: { name: 'Sticks' },
   bark: { name: 'Birch bark' },
   bough: { name: 'Spruce boughs' },
@@ -115,6 +117,14 @@ export const RESOURCES: Record<string, ResourceDef> = {
   lamp: { name: 'Fat lamp' },
   mcall: { name: 'Birch-bark moose call' },
   icepicks: { name: 'Ice picks' },
+  bowdrill: { name: 'Bow drill' },
+  feather: { name: 'Feathers' },
+  hide_raw: { name: 'Raw hide' },
+  pelt_raw: { name: 'Raw pelts' },
+  hide: { name: 'Cured hide' },
+  pelt: { name: 'Cured pelts' },
+  rawhide: { name: 'Rawhide strips' },
+  robe: { name: 'Sleeping robe' },
 
   fish_raw: { name: 'Raw fish', food: { raw: true, spoils: true, risky: 0.15 } },
   fish_cooked: { name: 'Cooked fish', food: { spoils: true } },
@@ -122,6 +132,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
   meat_raw: { name: 'Raw meat', food: { raw: true, spoils: true, risky: 0.25 } },
   meat_cooked: { name: 'Cooked meat', food: { spoils: true } },
   meat_dried: { name: 'Jerky', food: {} },
+  organ: { name: 'Liver and heart', food: { raw: true, spoils: true, risky: 0.12 } },
   fat: { name: 'Fat and marrow', food: {} },
   tallow: { name: 'Tallow', food: {} },
   fish_salted: { name: 'Salt-cured fish', food: {} },

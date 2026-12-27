@@ -11,18 +11,18 @@ import { clack, type Inside } from './recordings';
  */
 const s = sound as unknown as Inside & { nextGust: number; white: AudioBuffer; noise: AudioBuffer };
 /** The audio clock, if a sound started now would be heard now: not muted, not in a hidden tab, not still waiting for a tap. */
-const on = () => (s.ctx && s.enabled && s.ctx.state === 'running' ? s.ctx : null);
-const any = (a: number, b: number) => a + Math.random() * (b - a);
+export const on = () => (s.ctx && s.enabled && s.ctx.state === 'running' ? s.ctx : null);
+export const any = (a: number, b: number) => a + Math.random() * (b - a);
 
 /** A note that slides from `hz` to `to` as it dies away. */
-function tone(ctx: AudioContext, out: AudioNode, t: number, hz: number, to: number, len: number, gain: number) {
+export function tone(ctx: AudioContext, out: AudioNode, t: number, hz: number, to: number, len: number, gain: number) {
   const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine';
   o.frequency.setValueAtTime(hz, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0004, t + len);
   o.connect(g).connect(out); o.start(t); o.stop(t + len + 0.02);
 }
 /** A burst of noise through one filter, `rise` seconds in coming. */
-function burst(ctx: AudioContext, out: AudioNode, t: number, len: number, type: BiquadFilterType, hz: number, to: number, q: number, gain: number, rise = 0.003, buf = s.white) {
+export function burst(ctx: AudioContext, out: AudioNode, t: number, len: number, type: BiquadFilterType, hz: number, to: number, q: number, gain: number, rise = 0.003, buf = s.white) {
   const n = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); n.buffer = buf; f.type = type; f.Q.value = q;
   f.frequency.setValueAtTime(hz, t); f.frequency.exponentialRampToValueAtTime(to, t + len);
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + rise); g.gain.exponentialRampToValueAtTime(0.0004, t + len);

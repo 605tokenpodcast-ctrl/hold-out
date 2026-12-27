@@ -32,6 +32,15 @@ import * as TRAPLINE from './trapline';
 import * as SLED from './toboggan';
 import * as DEEP from './deep-winter';
 import * as MIND from './mind';
+import * as WOOD from './wood';
+import * as TINDER from './tinder';
+import * as FLUE from './flue';
+import * as ARROWS from './arrows';
+import * as CARCASS from './carcass';
+import * as HIDES from './hides';
+import * as LOAD from './load';
+import * as WEAR from './wear';
+import * as FROZEN from './frozen';
 
 /** A stream of random numbers in [0,1). */
 export type Roll = () => number;
@@ -248,12 +257,13 @@ export class Game {
     if (t === Tile.Bog || t === Tile.Creek) sp *= 0.6;
     if (t === Tile.Rock) sp *= 0.8;
     const snow = snowCover(this.season);
-    if (WINTER.deepAt(this, this.tx, this.ty)) sp *= this.count('snowshoes') > 0 ? B.DEEP_SHOES : B.DEEP_WADE;
-    else if (snow > 0.3 && this.count('snowshoes') < 1 && !WINTER.packed(this, this.tx, this.ty) && !this.crust()) sp *= 1 - (snow - 0.3) * 0.6; // #104: a packed path is easy going, and so is a crust
+    if (WINTER.deepAt(this, this.tx, this.ty)) sp *= HIDES.shod(this) ? B.DEEP_SHOES : B.DEEP_WADE;
+    else if (snow > 0.3 && !HIDES.shod(this) && !WINTER.packed(this, this.tx, this.ty) && !this.crust()) sp *= 1 - (snow - 0.3) * 0.6; // #104: a packed path is easy going, and so is a crust
     if (this.s.survivor.sprainMin > 0) sp *= 0.55;
     if (this.s.survivor.fatigue > 85) sp *= 0.75;
     if (this.s.survivor.core < 95) sp *= 0.8;
     sp /= 1 + (this.hungerSlow() - 1) * 0.5;
+    sp *= LOAD.pace(this); // #293
     return sp;
   }
 
@@ -319,8 +329,9 @@ export class Game {
       // #42: on an open site some of the wind gets in. A cabin's chinked walls keep most of it out (#113: not all).
       // #13: a quinzhee's snow walls let no wind in, and they are already all snow.
       const qz = QZ.isQuinzhee(shelter);
-      const draft = qz ? 0 : Math.round(windChill(c.weather) * B.SITE_WIND * (shelter.type === 'cabin' ? B.SITE_WIND_CABIN * this.openness(shelter.x, shelter.y) : this.exposureAt(shelter.x, shelter.y)));
+      const draft = qz ? 0 : Math.round(windChill(c.weather) * B.SITE_WIND * (shelter.type === 'cabin' ? B.SITE_WIND_CABIN * this.openness(shelter.x, shelter.y) : this.exposureAt(shelter.x, shelter.y)) * (shelter.curtain ? B.CURTAIN_DRAFT : 1));
       if (draft) { t += draft; parts.push(`draft ${draft}`); }
+      if (shelter.curtain) { t += B.CURTAIN_WARMTH; parts.push(`hide curtain +${B.CURTAIN_WARMTH}`); } // #296
       if (!qz && this.has('shovel') && snowCover(this.season) > 0.4) { t += 5; parts.push('snow banking +5'); }
       // #72: a lamp warms a small shelter a few degrees.
       const lw = COUNTRY.lampWarmth(this);
@@ -335,7 +346,7 @@ export class Game {
     const fire = sleeping && QZ.isQuinzhee(shelter) ? null : this.fireNear(3.2);
     if (fire) {
       const d = Math.hypot(fire.x + 0.5 - this.s.x, fire.y + 0.5 - this.s.y);
-      const near = d <= 1.6 ? 35 : 16;
+      const near = Math.round((d <= 1.6 ? 35 : 16) * WOOD.heatOf(fire)); // #291: less off green wood
       const bonus = sleeping ? Math.min(B.SLEEP_FIRE, near) : near; // #38: nobody tends it while you sleep
       t += bonus;
       parts.push(`fire +${bonus}`);
@@ -345,6 +356,8 @@ export class Game {
     }
     const clothes = WINTER.clothingWarmth(this, sleeping); // #77: less with the coat open
     t += clothes;
+    const cold = FROZEN.tuckCold(this); // #294
+    if (cold) { t -= cold; parts.push(`frozen food in your coat -${cold}`); }
     parts.push(`clothing +${clothes}${clothes < 15 ? ' (coat open)' : ''}`);
     if (!shelter && !fire && darkness(this.day, this.hour) > 0.5) { t -= 6; parts.push('open sky -6'); }
     const wetPenalty = Math.round(this.s.survivor.wetness * 0.2);
@@ -357,6 +370,7 @@ export class Game {
       if (this.has('pad')) s += 8;
       else if (!shelter) { s -= 6; } // cold ground
       if (this.has('groundsheet')) s += 4;
+      if (this.count('robe') > 0) s += B.ROBE_WARMTH; // #296
       if (shelter) s += 6; // bough bedding
       t += s;
       if (s) parts.push(`bedding +${s}`);
@@ -452,6 +466,8 @@ export class Game {
   wakeReason: string | null = null;
   stormWake = false;
   fireWake = false;
+  roarWake = false;
+  scorchWake = false;
   auroraWake = false;
   medicWake = false;
   sleepingNow = false;
@@ -460,6 +476,8 @@ export class Game {
     const v = this.s.survivor;
     if (this.stormWake) { this.stormWake = false; this.wakeReason = 'The wind tears your shelter apart around you. You are out in the open.'; return true; }
     if (this.fireWake) { this.fireWake = false; this.wakeReason = 'You wake to smoke and crackling: your shelter is on fire.'; return true; }
+    if (this.roarWake) { this.roarWake = false; this.wakeReason = 'A roaring in the chimney wakes you, low and steady, like a train a long way off.'; return true; } // #298
+    if (this.scorchWake) { this.scorchWake = false; this.wakeReason = 'The stink of burning leather wakes you.'; return true; } // #292
     if (this.medicWake) { this.medicWake = false; this.wakeReason = null; return true; } // #99: step() already said why
     if (this.auroraWake) { this.auroraWake = false; this.wakeReason = 'A strange green light through the trees wakes you.'; return true; }
     if (v.core < 94.5) { this.wakeReason = 'You wake up shivering. Too cold to sleep.'; return true; }
@@ -499,24 +517,31 @@ export class Game {
         const hold = this.heatHold(cover);
         if (hold) cover.warmUntil = s.minute + hold[0];
         if (s.minute % 60 === 0) this.sparks(st, cover);
+        if (cover.type === 'cabin') FLUE.smoked(cover, st); // #298
       }
+      if (s.minute % 60 === 0) WOOD.spits(this, st, cover); // #291
       if (this.has('shovel')) mult *= B.PIT_BURN; // the fire sits in a dug pit
       if (c.mark === 'cold') mult *= B.COLD_FUEL; // a cold spell's dry, heavy air draws it hard
-      st.fuel = Math.max(0, st.fuel - mult);
+      const was = st.fuel, [gs, gb] = WOOD.greenOf(st);
+      st.fuel = Math.max(0, was - mult);
+      WOOD.burned(st, was);
       if (st.fuel === 0) {
-        st.coals = B.COAL_MIN;
+        st.coals = Math.round(B.COAL_MIN * (1 - (gs + gb) * B.GREEN_COALS));
         if (Math.hypot(st.x - this.s.x, st.y - this.s.y) < 6) this.log('Your fire has burned down to coals. You can still cook on them for a while, or blow them back to life.', 'warn');
       }
     }
     for (const st of s.structures) if (st.doorShut || st.stale) CABIN.airMinute(this, st, shelter, sleeping); // #268
+    for (const st of s.structures) if (st.tar) FLUE.minute(this, st, shelter, sleeping); // #298
     if (sleeping) CABIN.asleep(this, shelter, feels, this.bedtime);
 
     // Wetness.
     const sheet = this.has('groundsheet');
-    const damp = sleeping && sheet ? B.SHEET_WET : 1; // sleeping out, the ground sheet doubles as a cover
+    const damp = (sleeping && sheet ? B.SHEET_WET : 1) * WEAR.leaky(this); // sleeping out, the ground sheet doubles as a cover; a worn coat lets more in (#292)
+    WEAR.dryMinute(this, sleeping);
+    FROZEN.minute(this, shelter); // #294
     if (!shelter && (c.weather === 'rain')) v.wetness = Math.min(100, v.wetness + 0.25 * damp);
     else if (!shelter && (c.weather === 'snow' || c.weather === 'blizzard')) v.wetness = Math.min(100, v.wetness + 0.08 * damp);
-    else if (fire) v.wetness = Math.max(0, v.wetness - 0.6);
+    else if (fire) v.wetness = Math.max(0, v.wetness - 0.6 * WEAR.drying(this));
     else if (this.thawing() && (!shelter || QZ.isQuinzhee(shelter))) v.wetness = Math.min(100, v.wetness + (shelter ? B.THAW_DRIP_IN : B.THAW_WET * damp)); // off every branch, and through a snow roof
     else if (shelter) v.wetness = Math.max(0, v.wetness - 0.12 * (sheet ? B.SHEET_DRY : 1) * (1 - B.SITE_DAMP_DRY * this.groundDamp(shelter)));
     else v.wetness = Math.max(0, v.wetness - 0.04);
@@ -582,6 +607,7 @@ export class Game {
     if (v.morale > B.LEAN_FLOOR) dm -= leanMorale; // #40, #271: it never breaks you by itself
     dm -= this.scurvy()[1]; // #39
     if (v.illnessMin > 0) dm -= 0.006;
+    if ((s.toothMin ?? 0) > 0) dm -= B.TOOTH_MORALE; // #294
     if (v.cut > 1440) dm -= 0.006;
     if (!sleeping && darkness(day, this.hour) > 0.8 && !fire && !DEEP.byMoonlight(this)) dm -= 0.004;
     if (c.weather === 'blizzard' && !shelter) dm -= 0.004;
@@ -601,7 +627,7 @@ export class Game {
     if (v.morale > 35) v.warned.low = false;
     // Frostbite: out in deep cold, unsheltered and chilled.
     const bitter = c.mark === 'cold'; // in a cold spell it comes sooner
-    if (!this.s.frostbite && v.core < (bitter ? B.COLD_FROSTBITE_CORE : 95) && this.air < 5 && !shelter && !fire && this.rng.chance(B.FROSTBITE_CHANCE * (bitter ? B.COLD_FROSTBITE : 1))) {
+    if (!this.s.frostbite && v.core < (bitter ? B.COLD_FROSTBITE_CORE : 95) && this.air < 5 && !shelter && !fire && this.rng.chance(B.FROSTBITE_CHANCE * (bitter ? B.COLD_FROSTBITE : 1) * WEAR.bare(this))) {
       this.s.frostbite = B.FROSTBITE_HEAL_MIN;
       this.log('Your toes have gone white and numb. Frostbite. Keep them warm by the fire and treat them with the first-aid kit.', 'bad');
       this.event('got frostbite');
@@ -609,6 +635,7 @@ export class Game {
 
     // Ailments.
     if (v.illnessMin > 0) { v.illnessMin--; if (v.illnessMin === 0) this.log('Your stomach has settled.', 'good'); }
+    if ((s.toothMin ?? 0) > 0) { s.toothMin!--; if (s.toothMin === 0) this.log('The tooth has gone quiet at last.', 'good'); }
     if ((s.burnMin ?? 0) > 0) { s.burnMin!--; if (s.burnMin === 0) this.log('The burn on your hand has healed.', 'good'); }
     if (v.sprainMin > 0) { v.sprainMin--; if (v.sprainMin === 0) this.log('Your ankle feels strong again.', 'good'); }
     if (v.cut >= 0) {
@@ -667,6 +694,7 @@ export class Game {
     if (risk && this.rng.chance(risk * (watched ? B.FIRE_WATCHED : 1))) {
       cover.built = false;
       cover.lashed = false;
+      delete cover.curtain;
       cover.progress = Math.floor(recipe(cover.type).minutes * 0.5);
       cover.wear = 0;
       const last = CAMP.tearTarp(this, cover);
@@ -679,7 +707,7 @@ export class Game {
       return;
     }
     const smoke = B.SMOKE_CHANCE[cover.type] ?? 0;
-    if (smoke && inside && !s.dayFlags.used.includes('smoke') && this.rng.chance(smoke)) {
+    if (smoke && inside && !s.dayFlags.used.includes('smoke') && this.rng.chance(smoke * WOOD.smokeOf(fire))) {
       s.dayFlags.used.push('smoke');
       this.morale(B.SMOKE_MORALE);
       this.log(`Smoke fills the ${name} and stings your eyes.`, 'warn');
@@ -790,6 +818,10 @@ export class Game {
     s.glare = 0; // #81: a night's rest for your eyes
     const was = dayClimate(s.seed, prev, this.sky);
     WINTER.trailNewDay(this, was.weather); // #104: the day's snow buries the packing
+    WOOD.newDay(this, day); // #291
+    ARROWS.newDay(this, was.weather); // #290
+    CARCASS.newDay(this, day); // #295
+    HIDES.newDay(this, day); // #296
     QZ.newDay(this, was.weather, was.mark); // #13: and drifts over the air hole; a thaw makes the roof sag
     COUNTRY.wolfKillNewDay(this, day); // #41
     WILD.newDay(this, day);
@@ -797,11 +829,13 @@ export class Game {
     const c = this.climate;
     if (c.high > 32) {
       const rate = this.s.gear.salt > 0 ? 0.1 : 0.2; // salt only helps while there's some left (issue #16)
-      for (const [k, def] of Object.entries(RESOURCES)) {
-        if (def.food?.spoils && (s.inv[k] ?? 0) > 0) s.inv[k] = Math.floor(s.inv[k] * (1 - rate * (k === 'meat_raw' ? 1.5 : 1)));
+      for (const inv of LOAD.stores(this)) for (const [k, def] of Object.entries(RESOURCES)) { // #293: wherever it lies
+        if (def.food?.spoils && k !== 'organ' && (inv[k] ?? 0) > 0) inv[k] = Math.floor(inv[k] * (1 - rate * (k === 'meat_raw' ? 1.5 : 1)));
       }
-      if (s.carcass) s.carcass.kcal = Math.floor(s.carcass.kcal * 0.85);
+      if (s.carcass && !s.carcass.whole) s.carcass.kcal = Math.floor(s.carcass.kcal * 0.85); // whole, it sours from the inside instead (#295)
     }
+    // #295: liver and heart go before anything else does, and even a cool day tells on them.
+    for (const inv of LOAD.stores(this)) if (inv.organ > 0) inv.organ = Math.floor(inv.organ * (1 - B.ORGAN_SPOILS[c.high > 32 ? 0 : 1] * (this.s.gear.salt > 0 && c.high > 32 ? 0.7 : 1)));
     // Snow load and gaps in the chinking on big shelters.
     for (const st of s.structures) {
       if (!st.built || (st.type !== 'aframe' && st.type !== 'cabin')) continue;
@@ -897,7 +931,9 @@ export class Game {
         // Hours have gone by. You can still stand or step somewhere, but what you were about to do may not be there any more.
         if (this.s.exit || this.atLimit() || (entry[0] !== 't' && entry[0] !== 'e')) return undefined;
       }
-      return fn();
+      const out = fn();
+      if (this.depth === 1 && entry[0] !== 't') LOAD.settle(this); // #293
+      return out;
     } finally {
       this.depth--;
       // Keep the saved dice in step with the live ones, so a reload rolls what a replay rolls.
@@ -925,7 +961,7 @@ export class Game {
     const t = this.tileAt(x, y);
     const v = this.s.survivor;
     if (t === Tile.Creek && !this.lakeFrozen()) {
-      v.wetness = Math.min(100, v.wetness + 25);
+      v.wetness = Math.min(100, v.wetness + 25 * WEAR.leaky(this, 'boots'));
     }
     const lake = t === Tile.Water || t === Tile.Deep;
     if (lake && iceState(this.season) === 'thin') {
@@ -945,9 +981,13 @@ export class Game {
     WINTER.packTrail(this, x, y); // #104
     YARD.yardStep(this, x, y);
     TRAPLINE.runwayStep(this, x, y);
-    if ((t === Tile.Rock || (t !== Tile.Bog && snowCover(this.season) > 0.5)) && this.rng.chance(0.0015) && v.sprainMin === 0) {
+    CARCASS.stepped(this); // #295
+    HIDES.laceStep(this, WINTER.deepAt(this, x, y)); // #296
+    WEAR.step(this, t, !!this.shelterHere()); // #292
+    LOAD.trudge(this); // #293
+    if ((t === Tile.Rock || (t !== Tile.Bog && snowCover(this.season) > 0.5) || (this.onIce() && LOAD.loaded(this) > 0.3)) && this.rng.chance(0.0015 * LOAD.footing(this)) && v.sprainMin === 0) {
       v.sprainMin = 2 * 1440;
-      this.log('You rolled your ankle. Walking will be slow for a couple of days.', 'bad');
+      this.log(LOAD.loaded(this) > 0.3 ? 'Your foot goes out from under you, and the whole load comes down on one ankle. Walking will be slow for a couple of days.' : 'You rolled your ankle. Walking will be slow for a couple of days.', 'bad');
     }
     WILD.stepped(this, t);
     this.s.rng = this.rng.state;
@@ -975,11 +1015,12 @@ export class Game {
     if (RESOURCES[res]?.food) this.s.stats.kcalGathered += n;
   }
   /** Meat from a big-game kill: the fat and marrow go to their own stack (#40). Same calories in all. */
-  gainGame(kind: string, kcal: number) {
+  gainGame(kind: string, kcal: number, far = false) {
     const fat = Math.round(kcal * (B.GAME_FAT[kind] ?? 0));
-    this.gain('meat_raw', kcal - fat);
-    if (fat) this.gain('fat', fat);
+    LOAD.bring(this, far, { meat_raw: kcal - fat, ...(fat ? { fat } : {}) });
   }
+  /** Everything of this you own, at hand or lying somewhere else (#293). */
+  owned(res: string): number { return LOAD.owned(this, res); }
   spend(cost: Record<string, number>) {
     for (const [k, n] of Object.entries(cost)) this.s.inv[k] = (this.s.inv[k] ?? 0) - n;
   }
@@ -1132,11 +1173,13 @@ export class Game {
       go: () => {
         this.outside(['a', id, label, this.s.x, this.s.y], () => {
           if (once) this.s.dayFlags.used.push(once);
+          this.s.busyTill = this.s.minute + minutes;
           const done = this.advance(minutes, activity);
           if (this.s.exit) return;
           if (done < minutes) { this.log('You ran out of time before finishing.', 'warn'); this.s.rng = this.rng.state; return; }
           effect();
           this.boredom(id);
+          WEAR.worked(this, id); // #292
           this.s.rng = this.rng.state;
         });
       },
@@ -1177,7 +1220,7 @@ export class Game {
           out.push(Object.assign(this.act('snag', 'Fell the dead snag (dry firewood, and it can\'t fall on your camp)', B.SNAG_FELL_MIN + heavy, tool === 'axe' ? 3 : 2, () => {
             if (this.amountOf(o) <= 0) { this.log('The storm brought the snag down before you did.', 'warn'); return; } // and its wood with it (camp.ts storm)
             this.deplete(o);
-            this.gain('log', B.SNAG_LOGS); this.gain('stick', 2);
+            LOAD.bring(this, true, { log: B.SNAG_LOGS, stick: 2 });
             this.s.stats.treesFelled++;
             this.log(`You drop the dead snag where you want it: +${B.SNAG_LOGS} dry logs, +2 sticks.`, 'good');
             this.hauled(heavy, way);
@@ -1193,15 +1236,15 @@ export class Game {
             const label = tools.length > 1 ? `Fell ${nm} tree with the ${tool} (${logs} logs, ${FELL_WHY[tool]})` : `Fell ${nm} tree`;
             return Object.assign(this.act('fell', label, fellBase(tool) + heavy, B.FELL_WORK[tool], () => {
               this.deplete(o);
-              this.gain('log', logs); this.gain('stick', 3);
-              if (o.type === 'birch') this.gain('bark', 2); else this.gain('bough', 6);
+              const green = o.type === 'spruce' ? 'green_spruce' : 'green_birch'; // #291
+              LOAD.bring(this, true, { [green]: logs, stick: 3, ...(o.type === 'birch' ? { bark: 2 } : { bough: 6 }) }); WOOD.stack(this, green, logs);
               this.s.stats.treesFelled++;
               const wear = B.FELL_DULL[tool];
               this.s.gear.edge = Math.max(0, this.s.gear.edge - wear);
               if (this.s.gear.edge <= 40 && this.s.gear.edge + wear > 40) this.log(`Your ${tool === 'saw' ? 'saw blade' : tool} is getting dull. Sharpen it on a stone.`, 'warn');
               this.maybeCut(B.FELL_CUT[tool] * (this.s.gear.edge < 40 ? 2 : 1));
               this.s.noiseUntil = Math.max(this.s.noiseUntil ?? 0, this.s.minute + B.FELL_NOISE[tool]); YARD.yardNoise(this);
-              this.log(`Felled a ${nm}${tool === 'saw' ? ' and sawed it into clean rounds' : ''}: +${logs} logs, +3 sticks${o.type === 'birch' ? ', +2 bark' : ', +6 boughs'}.`);
+              this.log(`Felled a ${nm}${tool === 'saw' ? ' and sawed it into clean rounds' : ''}: +${logs} green logs, +3 sticks${o.type === 'birch' ? ', +2 bark' : ', +6 boughs'}.`);
               this.hauled(heavy, way);
               WILD.felled(this);
             }), { tool, target: { x: o.x, y: o.y } });
@@ -1209,7 +1252,7 @@ export class Game {
           if (tools.length) for (const tool of tools) out.push(fell(tool));
           else out.push(this.act('fell', `Fell ${nm} tree`, fellBase('axe') + heavy, B.FELL_WORK.axe, () => {}, 'Needs an axe, saw or hatchet'));
           if (o.type === 'spruce') {
-            out.push(this.act('boughs', 'Cut spruce boughs', 20 + bulky, 2, () => { this.gain('bough', 4); this.log('+4 spruce boughs.'); this.hauled(bulky, way); }));
+            out.push(this.act('boughs', 'Cut spruce boughs', 20 + bulky, 2, () => { LOAD.bring(this, true, { bough: 4 }); this.log('+4 spruce boughs.'); this.hauled(bulky, way); }));
             // #39: no pot needed. Chewing the tips is slow vitamin C, but it's something.
             out.push(this.act('chew', 'Chew fresh spruce tips (vitamin C)', 5, 1, () => {
               MEDICAL.usedRemedy(this, 'chew');
@@ -1235,10 +1278,9 @@ export class Game {
             // A hatchet limbs and bucks the fallen trunk: always a log, and more sticks.
             const hatchet = this.has('hatchet');
             const sticks = hatchet ? 6 : 4;
-            this.gain('stick', sticks);
             const log = hatchet || this.rng.chance(0.35);
-            if (log) this.gain('log', 1);
-            this.log(`+${sticks} sticks${log ? ', +1 log' : ''}.`);
+            LOAD.bring(this, true, { stick: sticks, ...(log ? { log: 1 } : {}) });
+            this.log(`+${sticks} sticks${log ? ', +1 dry log' : ''}.`);
             this.hauled(bulky, way);
           }), { tool: this.has('hatchet') ? 'hatchet' : undefined, target: { x: o.x, y: o.y } }));
           break;
@@ -1269,7 +1311,7 @@ export class Game {
           }, day > 21 ? 'The ground is frozen' : undefined));
           break;
         case 'rocks':
-          out.push(this.act('stones', 'Gather stones', 20 + bulky, 2.5, () => { this.deplete(o); this.gain('stone', 3); this.log('+3 stones.'); this.hauled(bulky, way); }));
+          out.push(this.act('stones', 'Gather stones', 20 + bulky, 2.5, () => { this.deplete(o); LOAD.bring(this, true, { stone: 3 }); this.log('+3 stones.'); this.hauled(bulky, way); }));
           break;
       }
       // Tapping a thing in the world opens its own actions (looks only, never replayed).
@@ -1279,7 +1321,7 @@ export class Game {
     const t = this.tileAt(this.tx, this.ty);
     if (t === Tile.Forest || t === Tile.Bog) {
       const deep = snowCover(day) > 0.6;
-      out.push({ ...this.act('moss', 'Gather moss', (deep ? 40 : 20) + bulky, 2, () => { this.gain('moss', 4); this.log('+4 moss for chinking and bedding.'); this.hauled(bulky, way); }), ground: true });
+      out.push({ ...this.act('moss', 'Gather moss', (deep ? 40 : 20) + bulky, 2, () => { LOAD.bring(this, true, { moss: 4 }); this.log('+4 moss for chinking and bedding.'); this.hauled(bulky, way); }), ground: true });
     }
     if (t === Tile.Forest || t === Tile.Meadow || t === Tile.Bog) {
       const blizzard = this.climate.weather === 'blizzard' ? 'Nothing moves in a blizzard' : undefined;
@@ -1288,7 +1330,7 @@ export class Game {
         const loud = h.crust ? (h.yard ? 'they break through the crust, you don\'t' : 'the crust is loud underfoot') : '';
         const notes = [h.yard ? 'the moose yard' : h.tracks ? 'fresh tracks' : '', h.light, h.noisy ? 'you\'ve been noisy' : '', h.yard === 'wary' ? 'they have heard you' : '', loud].filter(Boolean).join(', ');
         // #45: the roll uses the odds on the label (the light you set out in), not the light three hours later.
-        out.push(this.act('hunt', `Hunt with the bow${notes ? ` (${notes})` : ''}`, h.yard ? B.YARD_HUNT_MIN : B.HUNT_MIN, 2, () => { this.hunt('bow', h); MIND.ranged(this, B.HUNT_MIN); }, blizzard));
+        out.push(this.act('hunt', `Hunt with the bow${notes ? ` (${notes})` : ''}`, h.yard ? B.YARD_HUNT_MIN : B.HUNT_MIN, 2, () => { this.hunt('bow', h); MIND.ranged(this, B.HUNT_MIN); }, blizzard ?? (ARROWS.quiver(this) ? undefined : ARROWS.NO_ARROWS)));
       }
       out.push(...COUNTRY.callAction(this)); // #33
       // The slingshot: a quick hour after grouse (ptarmigan in winter), easy to fit between chores.
@@ -1298,20 +1340,27 @@ export class Game {
         out.push(this.act('sling', `Hunt small game with the slingshot${notes ? ` (${notes})` : ''}`, B.SLING_MIN, 1.5, () => { this.hunt('sling', h); MIND.ranged(this, B.SLING_MIN); }, blizzard));
       }
     }
+    out.push(...ARROWS.seekAction(this), ...CARCASS.carcassActions(this), ...WEAR.wearActions(this), ...FROZEN.tuckActions(this), ...LOAD.loadActions(this)); // #290, #295, #296, #292, #294, #293
     // A kill too big to carry in one go.
     const cc = this.s.carcass;
-    if (cc && Math.hypot(cc.x + 0.5 - this.s.x, cc.y + 0.5 - this.s.y) <= 2) {
+    if (cc && !cc.whole && cc.kcal > 0 && Math.hypot(cc.x + 0.5 - this.s.x, cc.y + 0.5 - this.s.y) <= 2) {
       // What's left goes on the toboggan if it's more than you'd carry; one load is one trip, with it or without.
       const sled = way === 'toboggan' && cc.kcal > B.CARRY_KCAL, trip = way === 'toboggan' ? this.haulMinutes('heavy', true) + (sled ? B.SLED_BUTCHER : 0) : heavy;
-      out.push(this.act('haul', `${sled ? 'Butcher and load the toboggan with' : 'Butcher and pack out'} meat from the ${cc.kind} (${num(cc.kcal)} cal left)`, 60 + trip, 3, () => {
+      out.push(this.act('haul', `${sled ? 'Butcher and load the toboggan with' : 'Butcher and pack out'} meat from the ${cc.kind} (${num(cc.kcal)} cal left)`, Math.round(60 * CARCASS.stiff(this, cc)) + trip, 3, () => {
         const c2 = this.s.carcass;
         if (!c2) return;
+        if (CARCASS.held(this, c2)) {
+          this.morale(B.WOLFKILL_SCARE); this.event('was kept off a kill');
+          this.log(this.s.raider!.kind === 'wolves' ? `The wolves are on the ${c2.kind}. They lift their heads and look at you, and not one of them moves. You go home the way you came, with nothing.` : `The wolverine is on the ${c2.kind}, flat over it, and the noise that comes out of it is not one you want to walk towards. You go home with nothing.`, 'bad');
+          return;
+        }
         const k = Math.min(B.CARRY_KCAL * (sled ? B.SLED_LOADS : 1), c2.kcal);
         c2.kcal -= k;
-        this.gainGame(c2.kind, k);
+        this.gainGame(c2.kind, k, trip > 0);
         this.log(c2.kcal > 0 ? `Packed ${num(k)} calories of meat. About ${num(c2.kcal)} are still out here.` : `Packed the last ${num(k)} calories of the ${c2.kind}.`, 'good');
         this.hauled(trip, way);
-        if (c2.kcal <= 0) this.s.carcass = null;
+        if (sled) HIDES.sledHauled(this); // #296
+        if (c2.kcal <= 0 && !c2.hide) this.s.carcass = null;
         this.onStructures?.();
       }));
     }
@@ -1469,7 +1518,9 @@ export class Game {
             if (v.core < B.WAIT_COLD) { why = 'You are getting too cold to sit still.'; break; }
             if (v.hydration < B.WAIT_THIRST) { why = 'You need a drink.'; break; }
             if (!this.shelterHere()) { why = 'Your shelter is gone.'; break; }
+            const quiet = !this.shelterHere()!.rumble;
             this.step(1, false);
+            if (quiet && this.shelterHere()?.rumble) { why = 'You are on your feet, listening to the chimney.'; done++; break; } // #298
           }
           this.s.rng = this.rng.state;
           if (this.s.exit) return;
@@ -1522,7 +1573,7 @@ export class Game {
 
   structureActions(...a: Rest<typeof CAMP.structureActions>): Action[] { return CAMP.structureActions(this, ...a); }
 
-  strike(...a: Rest<typeof FIRE.strike>): boolean { return FIRE.strike(this, ...a); }
+  strike(): boolean { return TINDER.strike(this); }
 
   fireActions(...a: Rest<typeof FIRE.fireActions>): Action[] { return FIRE.fireActions(this, ...a); }
 
@@ -1563,7 +1614,7 @@ export class Game {
         this.outside(['s', minutes ?? null, this.s.x, this.s.y], () => {
           this.wakeReason = null;
           // Two things can come in the same minute and only one wakes you: the other is over by your next sleep.
-          this.stormWake = this.fireWake = this.medicWake = this.auroraWake = false;
+          this.stormWake = this.fireWake = this.roarWake = this.scorchWake = this.medicWake = this.auroraWake = false;
           this.sleepingNow = true;
           this.bedtime = CABIN.fallAsleep();
           this.s.coatOpen = false; // #77: you do your coat up for bed

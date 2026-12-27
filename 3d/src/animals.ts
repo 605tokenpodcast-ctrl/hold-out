@@ -13,9 +13,10 @@ import { bearDrawn } from '../../src/sim/wildlife';
 import { HABITAT, isWet, spotFor, type CritterKind } from '../../src/game/critter-spots';
 import { jaySpots, robbers } from '../../src/game/camp-birds';
 import { BEAR_CAMP, BEAR_CLOSER, BEAR_DARK, bearHold, bearNight, bearSpot, bearWait, nightOf } from '../../src/game/bear-look';
+import { comeDown, gutsAt, gutsKind, perch, poseRaven, ravenLegs, settled, type Down } from './guts';
 import { Creature, beastsReady } from './beasts';
 import type { Patch } from './contact';
-import { S, clamp, ease, mix } from './kit';
+import { S, clamp, dispose, ease, mix } from './kit';
 
 /** Seconds each takes to come into view, and to go. */
 const ARRIVE: Record<CritterKind, number> = { moose: 5, fox: 2.6, hare: 1.6, loon: 0.9, otter: 1.8, eagle: 3, owl: 2.2 };
@@ -49,6 +50,8 @@ export interface Around {
   floor(x: number, y: number): number;
   /** A standing tree on a tile, and how tall it is (metres). */
   tree(x: number, y: number): { x: number; z: number; h: number } | null;
+  /** The stuff of wet things (CampMats.raw), for a raven's legs. */
+  raw?: THREE.Material;
   /** A call from where it is (tiles). */
   heard(kind: string, x: number, y: number, level?: number): void;
 }
@@ -67,7 +70,7 @@ export class Animals {
   private jays: Bird[] = [];
   private jayKey = '';
   private jayWait = 0;
-  private ravens: { m: Creature; r: number; a: number; beat: number }[] = [];
+  private ravens: { m: Creature; r: number; a: number; beat: number; down: Down; legs?: THREE.Object3D }[] = []; private legs: THREE.Object3D | null = null;
   private bear: { m: Creature; t: number; hold: number; from: number; x: number; y: number; flee: boolean; v: number } | null = null;
   private pack: Wolf[] = []; private mood: 'feed' | 'stare' | 'go' = 'feed'; private moodFor = 0; private packDone = ''; private rose: unknown = null;
   private bearWaited = 0; private bearFor = -1; private bearDone = -1;
@@ -226,9 +229,9 @@ export class Animals {
         });
         for (let i = spots.length; i < this.jays.length; i++) { const b = this.jays[i]; b.gone = true; b.tx = b.x + 9; b.ty = b.y - 7; b.fly = 1; }
       }
-      const want = r.ravens ? 2 : 0;
+      const want = r.ravens ? (s.guts || (s.carcass && !s.carcass.whole) ? 3 : 2) : 0;
       while (this.ravens.length > want) this.ravens.pop()!.m.dispose();
-      while (this.ravens.length < want && beastsReady('raven')) { const m = new Creature('raven'); this.group.add(m.root); this.ravens.push({ m, r: 3.2 + this.ravens.length * 1.3, a: this.ravens.length * 2.4, beat: this.ravens.length * 2 }); }
+      while (this.ravens.length < want && beastsReady('raven')) { const m = new Creature('raven'), legs = this.at.raw && (this.legs ??= ravenLegs(this.at.raw)).clone(); if (legs) m.root.add(legs); this.group.add(m.root); this.ravens.push({ m, legs, r: 3.2 + this.ravens.length * 1.3, a: this.ravens.length * 2.4, beat: this.ravens.length * 2, down: settled(this.ravens.length) }); }
     }
     for (const b of [...this.jays]) {
       // They go up when you come close.
@@ -251,12 +254,13 @@ export class Animals {
       b.m.update(dt, 0);
       b.m.root.position.set(b.x * S, this.at.floor(b.x, b.y) + b.h + Math.sin(b.hop * Math.PI) * 0.06, b.y * S); b.m.root.rotation.set(b.pitch, b.yaw, b.bank, 'YXZ');
     }
-    const over = s.carcass ?? s.wolfKill;
-    for (const r of this.ravens) if (over) {
-      r.a += dt * 0.5;
-      const x = over.x + 0.5 + Math.cos(r.a) * r.r, y = over.y + 0.5 + Math.sin(r.a) * r.r;
-      r.m.root.position.set(x * S, this.at.floor(over.x + 0.5, over.y + 0.5) + 9 + r.r, y * S); r.m.root.rotation.y = facing(-Math.sin(r.a), Math.cos(r.a)); r.m.root.scale.setScalar(1.3); r.m.root.rotation.z = -0.2;
-      r.beat += dt * 11; r.m.fly(r.beat, ease(-0.1, 0.25, Math.sin(r.a * 3)), true, 0.08); r.m.update(dt, 0);
+    const over = s.carcass ?? s.guts ?? s.wolfKill;
+    // Round and round over it, and down to what's been opened once you've gone off (#295).
+    const open = s.guts ?? (s.carcass && !s.carcass.whole ? s.carcass : null), at = s.guts ? gutsAt(s.guts, gutsKind(g)) : over ? { x: over.x + 0.5, y: over.y + 0.5 } : null, away = at ? Math.hypot(at.x - s.x, at.y - s.y) : 0, wide = (s.guts ? (gutsKind(g) === 'moose' ? 1.15 : 0.78) : 0.95) / S;
+    for (const r of this.ravens) if (over && at) {
+      if (open) comeDown(r.down, dt, away, Math.random); else r.down.low = Math.max(0, r.down.low - dt * 0.42);
+      r.a += dt * 0.5; r.beat += dt * 11; const p = perch(r.down, r.a, r.r, 0, wide);
+      poseRaven(r.m, r.down, at, r.a, r.r, wide, this.at.floor(at.x + p.dx * r.down.low, at.y + p.dy * r.down.low), dt, r.beat, facing, r.legs);
     }
   }
 
@@ -350,5 +354,5 @@ export class Animals {
   private scatter() { for (const w of this.pack.splice(0)) w.m.dispose(); }
   /** Where the wolves are and what they're about, for a check. */
   wolfPack() { return { mood: this.mood, at: this.pack.map((w) => ({ x: w.x, y: w.y, show: w.m.look.show.value })) }; }
-  dispose() { for (const a of this.list) a.m.dispose(); for (const b of this.jays) b.m.dispose(); for (const r of this.ravens) r.m.dispose(); this.bear?.m.dispose(); for (const w of this.pack) w.m.dispose(); }
+  dispose() { for (const a of this.list) a.m.dispose(); for (const b of this.jays) b.m.dispose(); for (const r of this.ravens) r.m.dispose(); if (this.legs) dispose(this.legs); this.bear?.m.dispose(); for (const w of this.pack) w.m.dispose(); }
 }

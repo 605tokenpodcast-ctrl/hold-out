@@ -10,8 +10,11 @@ import * as B from './balance';
 import { lampHere } from './country';
 import { roadHome } from './winter';
 import { finished } from './mind';
+import * as WOOD from './wood';
 
 export const hasToboggan = (g: Game): boolean => g.count('toboggan') > 0;
+/** What this evening takes: rawhide does for cord, and holds better (#296). */
+const costOf = (g: Game, e: Evening) => (e.cost.cordage && g.count('rawhide') >= e.cost.cordage ? { ...e.cost, cordage: 0, rawhide: e.cost.cordage } : e.cost);
 
 interface Evening { what: string; cost: Record<string, number>; needs: string; done: string }
 const EVENINGS: Evening[] = [
@@ -28,8 +31,9 @@ export function tobogganAction(g: Game): Action[] {
   if (!g.fireNear(3.2) && !g.shelterHere() && !lampHere(g)) return [];
   const n = Math.min(g.s.sled ?? 0, B.SLED_EVENINGS - 1), e = EVENINGS[n];
   return [g.act('toboggan', `Work on a toboggan: ${e.what} (evening ${n + 1} of ${B.SLED_EVENINGS})`, B.SLED_MIN, 1.5, () => {
-    if (!g.canAfford(e.cost)) { g.log('There isn\'t the wood for it any more.', 'warn'); return; }
-    g.spend(e.cost);
+    const cost = costOf(g, e);
+    if (!WOOD.affords(g, cost)) { g.log('There isn\'t the wood for it any more.', 'warn'); return; }
+    WOOD.pay(g, cost); if (cost.rawhide) g.s.gear.sledlace = 1;
     g.comfort('toboggan', B.SLED_LIFT, 1);
     g.s.sled = n + 1;
     g.log(e.done, 'good');
@@ -42,12 +46,12 @@ export function tobogganAction(g: Game): Action[] {
     g.onPublic?.(`finished a toboggan on day ${g.day}`);
     g.onStructures?.();
   }, g.s.dayFlags.used.includes('toboggan') ? 'You have done what you can on it this evening' : g.inDark() ? 'Too dark for it. Sit by the fire or light the lamp'
-    : !g.canAfford(e.cost) ? e.needs : undefined, 'toboggan')];
+    : !WOOD.affords(g, costOf(g, e)) ? e.needs : undefined, 'toboggan')];
 }
 
 /** Would it run from here back to camp? (Close to camp it makes no odds: you carry.) */
 export function tobogganRuns(g: Game): boolean {
-  if (!hasToboggan(g)) return false;
+  if (!hasToboggan(g) || g.s.gear.sledbroke) return false;
   const to = g.haulAnchor();
   return !!to && Math.hypot(to.x + 0.5 - g.s.x, to.y + 0.5 - g.s.y) > B.HAUL_FREE_TILES && roadHome(g);
 }

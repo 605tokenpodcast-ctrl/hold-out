@@ -17,12 +17,13 @@ import { darkness, dayOf, hourOf } from './climate';
 import { ANYWHERE, bigKind, birdOf, huntedForNothing, takeBig, takeBird, type HuntOdds } from './wildlife';
 import { yardHere, yardStirred } from './yard';
 import { ranged } from './mind';
+import * as ARROWS from './arrows';
 import type { Action } from './state';
 
 export type Weapon = 'bow' | 'sling';
 export type Prey = 'deer' | 'moose' | 'grouse' | 'ptarmigan';
 /** The animal in front of you. `rest`: minutes of the hunt still to go once it's settled. `tries`: shots it has already sat through; `from`: where it sat then (centimetres right and ahead, and which way it faced). */
-export interface Quarry { kind: Prey; weapon: Weapon; seed: number; rest: number; tries: number; from?: [u: number, r: number, way: number] }
+export interface Quarry { kind: Prey; weapon: Weapon; seed: number; rest: number; tries: number; from?: [u: number, r: number, way: number]; /** The arrow on the string is one of your own (#290). */ rough?: true }
 /**
  * A shot: milliseconds after the animal showed that the string was let go, how far it was drawn (percent), where
  * it pointed (ten-thousandths of a metre right and up, a metre out), and when the animal took fright (-1: it hadn't).
@@ -121,20 +122,30 @@ export const LEAST_PULL = 45;
 const TRUE_AT: Record<Weapon, number> = { bow: 17, sling: 9 };
 const G = 9.81;
 /** Speed for a draw: half drawn, the arrow is a good deal slower and drops that much more. */
-export const speedOf = (w: Weapon, pull: number) => SPEED[w] * (0.4 + 0.6 * pull / 100);
+export const speedOf = (w: Weapon, pull: number, rough = false) => SPEED[w] * (0.4 + 0.6 * pull / 100) * (rough ? B.ROUGH_SPEED : 1);
+/** #290: how far an arrow of your own making wanders from where you pointed it, for each metre it flies: [right, up]. The same for the same shot, whoever looks. */
+export function wander(q: Quarry): [number, number] {
+  if (!q.rough) return [0, 0];
+  const roll = new Rng(hash2(q.seed, 700 + q.tries)), far = B.ROUGH_DRIFT / 20 * roll.next();
+  // A direction without sines: a point in a square, brought to the ring.
+  let a = 0, b = 0, d = 0;
+  while (d < 0.05 || d > 1) { a = roll.next() * 2 - 1; b = roll.next() * 2 - 1; d = a * a + b * b; }
+  d = Math.sqrt(d);
+  return [far * a / d, far * b / d];
+}
 /** Height of the arrow over the line you aimed along, `d` metres out. */
-export function dropAt(w: Weapon, pull: number, d: number): number {
-  const v = speedOf(w, pull), full = SPEED[w];
+export function dropAt(w: Weapon, pull: number, d: number, rough = false): number {
+  const v = speedOf(w, pull, rough), full = SPEED[w];
   return d * TRUE_AT[w] * G / (2 * full * full) - G * d * d / (2 * v * v);
 }
 
 export interface Hit { where: 'vitals' | 'body' | 'miss'; /** When it gets there (ms after it was let go), and where (metres from your eye). */ ms: number; u: number; y: number; r: number; /** Which way it went wide of the heart, for the telling. */ wide: string }
 /** Follows a shot to where the animal is by the time it arrives. */
 export function flight(q: Quarry, shot: Shot): Hit {
-  const [t, pull, ax, ay, fright] = shot, v = speedOf(q.weapon, pull), b = BUILD[q.kind];
+  const [t, pull, ax, ay, fright] = shot, v = speedOf(q.weapon, pull, q.rough), b = BUILD[q.kind], [wu, wy] = wander(q);
   let r = standAt(q, t, fright).r, a = standAt(q, t, fright);
   for (let i = 0; i < 3; i++) { a = standAt(q, t + r / v * 1000, fright); r = a.r; }
-  const ms = r / v * 1000, u = ax / 10000 * r, y = EYE + ay / 10000 * r + dropAt(q.weapon, pull, r), hit = (where: Hit['where']): Hit => {
+  const ms = r / v * 1000, u = (ax / 10000 + wu) * r, y = EYE + (ay / 10000 + wy) * r + dropAt(q.weapon, pull, r, q.rough), hit = (where: Hit['where']): Hit => {
     // Of up and down and to and fro, whichever was further out: what to do differently next time.
     const up = (y - a.lift - b.vy) / b.vr, fore = (u - a.u - a.way * b.vf * a.side) * a.way / Math.max(b.vr, b.long * a.side);
     const wide = Math.abs(up) > Math.abs(fore) ? (up > 0 ? 'over its back' : 'low, under it') : fore > 0 ? 'ahead of it' : 'behind it';
@@ -168,6 +179,8 @@ export function unsteady(g: Game): number {
 
 /** Does a bird that was missed sit tight for another try? Only one you hadn't frightened, and only once. */
 export const sits = (q: Quarry, shot: Shot) => !BUILD[q.kind].neck && shot[4] < 0 && !q.tries && luckOf(q).next() < B.BIRD_SITS;
+/** Is there anything left to try again with, once the shot in hand is gone? */
+export const another = (g: Game, q: Quarry) => q.weapon !== 'bow' || ARROWS.quiver(g) > 0;
 /** What's left to chance once the shot is away. */
 const luckOf = (q: Quarry) => new Rng(hash2(q.seed, 900 + q.tries));
 
@@ -198,7 +211,7 @@ export function stalk(g: Game, a: Action, odds: HuntOdds) {
   if (g.s.exit) return;
   if (done < to) { g.log('You ran out of time before finishing.', 'warn'); return; }
   if (odds.yard) yardStirred(g);
-  g.s.quarry = { kind, weapon, seed, rest: a.minutes - to, tries: 0 };
+  g.s.quarry = { kind, weapon, seed, rest: a.minutes - to, tries: 0, ...(weapon === 'bow' && ARROWS.nextRough(g) ? { rough: true as const } : {}) };
   g.log(CAME[kind][own.next() < 0.6 ? 0 : 1]);
 }
 
@@ -216,27 +229,33 @@ export function loose(g: Game, shot: Shot | null): Outcome {
   const after = (more: number, busy = 1.5) => { g.advance(q.rest + more, busy); ranged(g, bow ? B.HUNT_MIN : B.SLING_MIN); if (yardHere(g)) yardStirred(g); };
   g.s.quarry = null;
   if (!shot) { g.log(big ? `The ${q.kind} drifts back into the timber, and that was your chance.` : `The ${q.kind} is gone into the brush.`); if (bow) g.morale(-2); after(0); return 'left'; }
-  const flown = flight(q, shot), hit = flown.where, luck = luckOf(q), roll = () => luck.next();
+  const flown = flight(q, shot), hit = flown.where, luck = luckOf(q), roll = () => luck.next(), rough = bow && ARROWS.nock(g); // #290
   if (hit === 'vitals') {
-    if (q.kind === 'deer' || q.kind === 'moose') { takeBig(g, q.kind); after(0); } else { takeBird(g, roll, q.kind); after(0); }
+    if (q.kind === 'deer' || q.kind === 'moose') takeBig(g, q.kind); else takeBird(g, roll, q.kind);
+    if (bow) ARROWS.struck(g, roll, rough, big);
+    after(0);
     return 'kill';
   }
   if (hit === 'body') {
     // Hit, but not where it counts: an hour on the blood trail, and most of the time it just peters out.
     g.log(`You hit the ${q.kind}, but not cleanly. It crashes off through the brush. You follow the blood.`, 'warn');
     if (g.advance(B.TRAIL_MIN, 2) < B.TRAIL_MIN || g.s.exit) return 'lost';
-    if (roll() < B.TRAIL_FOUND) { takeBig(g, q.kind as 'deer' | 'moose'); after(0); return 'kill'; }
+    if (roll() < B.TRAIL_FOUND) { takeBig(g, q.kind as 'deer' | 'moose'); if (bow) ARROWS.struck(g, roll, rough, true); after(0); return 'kill'; }
     g.morale(B.TRAIL_LOST_MORALE); g.log(`The blood thins to a drop here and there, and then nothing. The ${q.kind} is gone, and it's on your mind.`, 'bad');
+    if (bow) ARROWS.carriedOff(g, roll, rough);
     after(0); return 'lost';
   }
-  if (sits(q, shot)) {
+  if (sits(q, shot) && another(g, q)) {
     const at = standAt(q, shot[0]);
-    g.s.quarry = { ...q, tries: 1, from: [Math.round(at.u * 100), Math.round(at.r * 100), at.way] };
     g.log(`A miss, ${flown.wide}. The ${q.kind} only stretches its neck and sits tight. You can try again.`);
+    if (bow) ARROWS.missed(g, roll, rough);
+    const { rough: _, ...same } = q;
+    g.s.quarry = { ...same, tries: 1, from: [Math.round(at.u * 100), Math.round(at.r * 100), at.way], ...(bow && ARROWS.nextRough(g) ? { rough: true as const } : {}) };
     return 'again';
   }
-  g.log(big ? `A miss, ${flown.wide}. The ${q.kind} is gone before the arrow stops shaking.${bow ? ' You find the arrow in the end.' : ''}` : `A miss, ${flown.wide}. The ${q.kind} goes up in a clatter of wings.${bow ? ' It takes a while to find the arrow.' : ''}`, 'warn');
+  g.log(big ? `A miss, ${flown.wide}. The ${q.kind} is gone before the arrow stops shaking.` : `A miss, ${flown.wide}. The ${q.kind} goes up in a clatter of wings.`, 'warn');
+  if (bow) ARROWS.missed(g, roll, rough);
   if (big) g.morale(B.BIG_MISS_MORALE); else if (bow) g.morale(-2);
-  after(bow ? B.ARROW_SEARCH_MIN : 0);
+  after(0);
   return 'miss';
 }

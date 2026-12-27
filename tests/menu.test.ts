@@ -1,5 +1,6 @@
 // The action list, grouped by what you're standing at, and the few rows the menu adds of its own
 // (owner, Dec 25: "Yes, both together"). Screen only: every row runs one of the game's own jobs.
+import { timber } from '../src/sim/wood';
 import { describe, it, expect } from 'vitest';
 import { Game } from '../src/sim/game';
 import { newGame, STOMACH_MAX, START_MINUTE, type Action, type LogEntry, type Structure } from '../src/sim/state';
@@ -284,6 +285,24 @@ describe('number keys stay with their rows while the menu is up', () => {
     expect(layout(later, held).cant).toEqual([]);
   });
 
+  it('gives green wood a key only after the rest, while there is dry wood to do the same with (#291)', () => {
+    const g = fresh('menu-green'), fire = put(g, 'campfire', { fuel: 60 });
+    g.s.survivor.stomach = 300; Object.assign(g.s.inv, { log: 8, green_spruce: 5, green_birch: 4, stick: 6, bough: 6, water: 3, fish_cooked: 1200 });
+    const keyOf = (log: number) => {
+      g.s.inv.log = log;
+      const rows = menuRows(g, g.actionsHere().filter((x) => x.st === fire.id), { food: 'all' }), held = new Map<string, number>(); holdKeys(rows, held);
+      return (id: string) => { const r = rows.find((x) => x.action?.id === id || (id === 'drink' && x.ui?.kind === 'drink'))!; expect(r, id).toBeDefined(); expect(r.disabled, id).toBeUndefined(); return digitOf(held, r); };
+    };
+    const dry = keyOf(8);
+    expect(dry('fuel-log')).toBe(1);
+    expect(dry('drink')).not.toBeNull();
+    expect(dry('fuel-gspruce') ?? 10).toBeGreaterThan(dry('drink')!);
+    expect(dry('bank-green') ?? 10).toBeGreaterThan(dry('drink')!);
+    const green = keyOf(0); // all you have: then it comes first
+    expect(green('fuel-gbirch')).toBe(1);
+    expect(green('bank-green')).toBeLessThan(green('drink')!);
+  });
+
   it('has no key for a row that could not be done when the menu came up', () => {
     const held = new Map<string, number>();
     const rows = [row('a'), row('b', { disabled: 'no' })];
@@ -432,8 +451,8 @@ describe('Build the fire up: one tap for a row of logs', () => {
     const coals = put(g, 'campfire', { fuel: 0, coals: 40 });
     const live = put(g, 'campfire', { fuel: 300 }, { x: g.tx + 1, y: g.ty });
     g.s.inv.log = 4;
-    expect(feedNext(g.actionsHere(), live.id)).toMatchObject({ label: 'Add a log to the fire', st: live.id });
-    expect(feedNext(g.actionsHere(), coals.id)).toMatchObject({ label: 'Add a log to the coals', st: coals.id });
+    expect(feedNext(g.actionsHere(), live.id)).toMatchObject({ label: 'Add a dry log to the fire', st: live.id });
+    expect(feedNext(g.actionsHere(), coals.id)).toMatchObject({ label: 'Add a dry log to the coals', st: coals.id });
   });
 
   it('stops when the logs run out', () => {
@@ -460,18 +479,19 @@ describe('Build the fire up: one tap for a row of logs', () => {
       }
       const tree = toTree(g, 'spruce');
       g.actionsHere().find((a) => a.id === 'fell' && !a.disabled)!.run();
-      expect(g.count('log')).toBeGreaterThanOrEqual(2);
+      expect(timber(g)).toBeGreaterThanOrEqual(2);
       void tree;
       g.buildOptions().find((o) => o.id === 'build-campfire')!.run();
       for (let k = 0; k < 6; k++) { const w = g.actionsHere().find((a) => a.id === 'work' && !a.disabled); if (!w) break; w.run(); }
       const fire = g.s.structures.find((s) => s.type === 'campfire')!;
       expect(fire.built).toBe(true);
+      g.actionsHere().find((a) => a.id === 'fuel-stick' && !a.disabled)?.run(); g.realTick(30, false); // a bed of coals, for the green wood
       if (oneTap) for (let a = feedNext(g.actionsHere(), fire.id); a; a = feedNext(g.actionsHere(), fire.id)) a.run();
-      else for (;;) { const a = g.actionsHere().find((x) => x.id === 'fuel-log' && !x.disabled); if (!a) break; a.run(); }
+      else for (;;) { const a = g.actionsHere().find((x) => (x.id === 'fuel-log' || x.id === 'fuel-gspruce') && !x.disabled); if (!a) break; a.run(); }
       return g;
     };
     const one = play(true), each = play(false);
-    expect(one.count('log')).toBe(each.count('log'));
+    expect(timber(one)).toBe(timber(each)); expect(timber(one)).toBeLessThan(4);
     expect(one.s.minute).toBe(each.s.minute);
     expect(one.s.structures.find((s) => s.type === 'campfire')!.fuel).toBe(each.s.structures.find((s) => s.type === 'campfire')!.fuel);
     expect(verifySave(one.s)).toMatchObject({ ok: true });

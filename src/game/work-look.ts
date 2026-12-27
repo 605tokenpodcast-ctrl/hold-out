@@ -27,12 +27,12 @@ export interface Work {
 
 export const POSE_FRAMES = 4;
 
-const FIRE = new Set(['fuel-log', 'fuel-stick', 'bank', 'relight']);
-const COOK = new Set(['boil', 'cook', 'tea', 'tea-c', 'smoke', 'salt', 'salt-fish', 'bannock', 'broth', 'drink-raw']);
-const BUILD = new Set(['work', 'lash', 'upkeep', 'mend', 'patch', 'tarproof']);
-const CRAFT = new Set(['cordage', 'paracord', 'snowshoes', 'spear', 'sling', 'bonehook', 'pitch-dress']);
+const FIRE = new Set(['fuel-log', 'fuel-gbirch', 'fuel-gspruce', 'fuel-stick', 'bank', 'bank-green', 'relight', 'damp']);
+const COOK = new Set(['boil', 'cook', 'tea', 'tea-c', 'smoke', 'salt', 'salt-fish', 'bannock', 'broth', 'drink-raw', 'fry', 'cure']);
+const BUILD = new Set(['work', 'lash', 'upkeep', 'mend', 'patch', 'tarproof', 'curtain']);
+const CRAFT = new Set(['cordage', 'paracord', 'snowshoes', 'spear', 'sling', 'bonehook', 'pitch-dress', 'fletch', 'bowdrill', 'mendwear', 'rawhide', 'robe', 'relace', 'relash', 'shoulder', 'shoulder-wood']);
 const ICE = new Set(['icehole', 'shorehole', 'rechip', 'icetest']);
-const GATHER = new Set(['berries', 'roots', 'mushrooms', 'moss', 'boughs', 'bark', 'stones', 'pitch', 'clear', 'bait', 'fill', 'wash', 'haul', 'check', 'tipup', 'tipup-pull', 'chew', 'netup', 'snareup', 'putout']);
+const GATHER = new Set(['berries', 'roots', 'mushrooms', 'moss', 'boughs', 'bark', 'stones', 'pitch', 'clear', 'bait', 'fill', 'wash', 'haul', 'check', 'tipup', 'tipup-pull', 'chew', 'netup', 'snareup', 'putout', 'dress', 'skin', 'skin-small', 'flesh', 'drag', 'seek', 'back', 'choke', 'sweep', 'setdown', 'unshoulder']);
 
 /** The work for an action id (and the felling tool, when there is one), or null to stand. */
 export function workFor(id: string, tool?: string): Work | null {

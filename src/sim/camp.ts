@@ -13,6 +13,13 @@ import * as QZ from './quinzhee';
 import * as CABIN from './cabin';
 import * as TRAPLINE from './trapline';
 import * as MIND from './mind';
+import * as WOOD from './wood';
+import * as TINDER from './tinder';
+import * as FLUE from './flue';
+import * as HIDES from './hides';
+import { fletchOption } from './arrows';
+import { mendOption } from './wear';
+import { owned } from './load';
 
 export function storm(g: Game, p: number) {
   for (const st of [...g.s.structures]) {
@@ -23,7 +30,7 @@ export function storm(g: Game, p: number) {
     const site = shelter ? siteProfile(g, st.x, st.y) : null;
     // #42: an open site catches more of the storm, and a dead snag beside a shelter can come down on it.
     const exposed = 1 + B.SITE_STORM * (site?.exposure ?? 0);
-    if ((weak || neglected) && g.rng.chance(p * (neglected ? 0.6 : 1) * (st.lashed ? 0.4 : 1) * exposed)) {
+    if ((weak || neglected) && g.rng.chance(p * (neglected ? 0.6 : 1) * (st.lashed ? st.rawhide ? B.LASH_RAWHIDE : 0.4 : 1) * exposed)) {
       wreck(g, st, neglected, `The storm tore up your ${recipe(st.type).name.toLowerCase()}. It needs repairs.`);
     } else if (site?.snag && g.rng.chance(B.SNAG_FALL)) {
       g.deplete(site.snag);
@@ -58,7 +65,7 @@ function wreck(g: Game, st: Structure, neglected: boolean, text: string) {
   const over = g.shelterHere() === st; // the one you're sleeping in (not the lean-to beside your quinzhee or cabin)
   st.built = false;
   st.lashed = false;
-  delete st.doorShut; delete st.stale;
+  delete st.doorShut; delete st.stale; delete st.curtain; FLUE.forget(st);
   st.progress = Math.floor(recipe(st.type).minutes * (neglected ? 0.75 : 0.5));
   st.wear = 0;
   g.log(tearTarp(g, st) ? 'The storm shredded your tarp. The lean-to is finished.' : text, 'bad');
@@ -190,14 +197,14 @@ export function structureActions(g: Game, st: Structure): Action[] {
   if (!st.built && QZ.isQuinzhee(st)) return QZ.workActions(g, st); // #13: heap, settle, hollow
   if (!st.built) {
     const left = r.minutes - st.progress;
-    const session = Math.min(left, r.session ?? left);
-    const shredded = st.type === 'leanto' && g.s.gear.tarp <= 0;
     const lighting = st.type === 'campfire' && left <= 5;
+    const session = lighting && TINDER.lighter(g) === 'bow drill' ? B.DRILL_MIN : Math.min(left, r.session ?? left); // #297
+    const shredded = st.type === 'leanto' && g.s.gear.tarp <= 0;
     out.push(g.act('work', lighting ? 'Try lighting the fire again' : `Keep building the ${r.name.toLowerCase()} (${Math.round((st.progress / r.minutes) * 100)}% done)`, session, 3, () => {
       st.progress += session;
       if (st.progress >= r.minutes) g.finishBuild(st);
       else g.log(`${r.name}: ${Math.round((st.progress / r.minutes) * 100)}% done.`);
-    }, shredded ? 'Your tarp is shredded' : undefined));
+    }, shredded ? 'Your tarp is shredded' : lighting && !TINDER.lighter(g) ? TINDER.NO_LIGHT : undefined));
     if (st.type === 'campfire') out.push(clearFire(g, st)); // a fire you never got going can go too
     return out;
   }
@@ -211,7 +218,7 @@ export function structureActions(g: Game, st: Structure): Action[] {
     if ((st.type === 'aframe' || st.type === 'cabin') && (st.wear ?? 0) >= 25) {
       out.push(g.act('upkeep', `Clear the snow and re-chink with moss (${Math.round(st.wear ?? 0)}% worn, 3 moss)`, 40, 2.5, () => {
         if (down()) return;
-        g.spend({ moss: 3 }); st.wear = 0; g.log(`Your ${r.name.toLowerCase()} is snug again.`, 'good');
+        g.spend({ moss: 3 }); st.wear = 0; delete st.scorched; g.log(`Your ${r.name.toLowerCase()} is snug again.`, 'good');
       }, g.count('moss') < 3 ? 'Needs 3 moss' : undefined));
     }
     if ((st.type === 'aframe' || st.type === 'debris') && !st.tarped && g.has('tarp') && g.s.gear.tarp > 0) {
@@ -228,16 +235,20 @@ export function structureActions(g: Game, st: Structure): Action[] {
     }
     if (QZ.isQuinzhee(st)) out.push(...QZ.mendAction(g, st), ...QZ.ventAction(g, st));
     if (!st.lashed && st.type !== 'cabin' && !QZ.isQuinzhee(st)) {
-      out.push(g.act('lash', `Lash the ${r.name.toLowerCase()} down against storms (2 cordage)`, 30, 2, () => {
+      const hide = g.count('rawhide') >= 2; // #296
+      out.push(g.act('lash', `Lash the ${r.name.toLowerCase()} down against storms (2 ${hide ? 'rawhide strips' : 'cordage'})`, 30, 2, () => {
         if (down()) return;
-        g.spend({ cordage: 2 }); st.lashed = true; g.log('Lashed down tight. It should ride out the next storm better.', 'good');
-      }, g.count('cordage') < 2 ? 'Needs 2 cordage' : undefined));
+        g.spend(hide ? { rawhide: 2 } : { cordage: 2 }); st.lashed = true; if (hide) st.rawhide = true; else delete st.rawhide;
+        g.log(hide ? 'You lash it down with wet rawhide. By morning it will have dried as tight as wire.' : 'Lashed down tight. It should ride out the next storm better.', 'good');
+      }, !hide && g.count('cordage') < 2 ? 'Needs 2 cordage' : undefined));
     }
     if (g.has('journal') && !g.s.dayFlags.used.includes('journal') && g.hour >= 16) {
       out.push(g.act('write', 'Write in your journal', 30, 1, () => {
         g.comfort('journal', 7, B.JOURNAL_FADE); g.log('You write about the day and about home. It helps.', 'good');
       }, undefined, 'journal'));
     }
+    out.push(...HIDES.curtainAction(g, st)); // #296
+    if (st.type === 'cabin') out.push(...FLUE.actions(g, st)); // #298
     // #245: the 3D game shows it, so only there is it on the menu (ui.ts). Last, so no other job changes its number key.
     if (st.type === 'cabin') {
       const shut = !st.doorShut;
@@ -259,7 +270,7 @@ export function finishBuild(g: Game, st: Structure) {
     return;
   }
   st.built = true;
-  if (st.type === 'campfire') st.fuel = 60;
+  if (st.type === 'campfire') { st.fuel = 60; st.lit = g.s.minute; }
   st.lastCheck = g.s.minute;
   if (st.type === 'tipup') g.setTipup(st);
   if (st.type !== 'cairn') g.morale(SHELTER_TYPES.includes(st.type) ? 10 : 3); // #145: a cairn is a waymark, not a comfort
@@ -279,8 +290,8 @@ export function buildOptions(g: Game): Action[] {
   return RECIPES.map((r) => {
     const why = g.buildBlocker(r);
     // A match lights a new campfire in 5 minutes instead of 15 with the ferro rod.
-    const quick = r.type === 'campfire' && g.s.gear.matches > 0;
-    const first = quick ? 5 : r.session ? Math.min(r.session, r.minutes) : r.minutes;
+    const by = r.type === 'campfire' ? TINDER.lighter(g) : null, quick = by === 'match' || by === 'bow drill'; // done in one go, or not at all
+    const first = by === 'match' ? 5 : by === 'bow drill' ? r.minutes - 5 + B.DRILL_MIN : r.session ? Math.min(r.session, r.minutes) : r.minutes;
     const pace = r.type === 'quinzhee' ? QZ.pace(g) : 1; // #13: a shovel moves the snow quicker
     // Say when a new fire would sit in your shelter (owner, Dec 13). Builds replay by id, so the label is free to change.
     const spot = r.type === 'campfire' ? fireSpot(g) : null;
@@ -306,7 +317,7 @@ export function buildOptions(g: Game): Action[] {
 }
 
 function build(g: Game, r: Recipe, first: number, quick: boolean, pace = 1) {
-        g.spend(g.costOf(r));
+        WOOD.pay(g, g.costOf(r));
         const cord = r.type === 'snare' && g.s.gear.snarewire <= 0;
         if (r.type === 'snare') { if (cord) g.s.gear.cordsnares!--; else g.s.gear.snarewire--; }
         if (r.type === 'leanto') g.s.structures = g.s.structures.filter((s) => s.type !== 'leanto'); // one tarp: it comes down from the old one
@@ -356,8 +367,12 @@ export function fireSpot(g: Game): { x: number; y: number } {
 
 /** What a build is still short of, e.g. "Needs 4 more logs, 2 more bark cordage" (#24). */
 export function shortfall(g: Game, cost: Record<string, number>): string {
-  const short = Object.entries(cost).filter(([k, n]) => g.count(k) < n)
-    .map(([k, n]) => `${n - g.count(k)} more ${(RESOURCES[k]?.name ?? k).toLowerCase()}`);
+  const have = (k: string) => (k === 'log' ? WOOD.timber(g) : g.count(k)); // #291: any log will do to build with
+  const short = Object.entries(cost).filter(([k, n]) => have(k) < n)
+    .map(([k, n]) => `${n - have(k)} more ${k === 'log' ? 'logs' : (RESOURCES[k]?.name ?? k).toLowerCase()}`);
+  // #293: you have it, but it lies somewhere else.
+  const all = (k: string) => (k === 'log' ? ['log', ...WOOD.GREEN] : [k]).reduce((a, x) => a + owned(g, x), 0);
+  if (short.length && Object.entries(cost).every(([k, n]) => all(k) >= n)) return 'What it takes is lying at your camp';
   return short.length ? `Needs ${short.join(', ')}` : 'Not enough materials';
 }
 
@@ -367,7 +382,7 @@ export function buildBlocker(g: Game, r: Recipe): string | null {
   if (r.type === 'leanto' && g.s.gear.tarp <= 0) return 'Your tarp is shredded';
   if (r.type === 'leanto' && g.s.structures.some((s) => s.tarped)) return 'Your tarp is on your shelter roof';
   if (r.type === 'gillnet' && g.s.structures.some((s) => s.type === 'gillnet')) return 'Your net is already set'; // before the cost: a set net isn't a lost one
-  if (!g.canAfford(g.costOf(r))) return r.type === 'gillnet' && g.s.gear.nets <= 0 ? 'Your net is gone. Knotting a new one takes 6 cordage' : shortfall(g, g.costOf(r));
+  if (!WOOD.affords(g, g.costOf(r))) return r.type === 'gillnet' && g.s.gear.nets <= 0 ? 'Your net is gone. Knotting a new one takes 6 cordage' : shortfall(g, g.costOf(r));
   if (r.nearWater && (!g.waterNear() || g.lakeFrozen())) return 'Stand next to open water';
   if (r.type === 'tipup') {
     if (!g.lakeFrozen() || !g.iceHoleNear()) return 'Stand at an ice hole';
@@ -386,6 +401,7 @@ export function buildBlocker(g: Game, r: Recipe): string | null {
     if (g.s.structures.filter((s) => s.type === 'cairn').length >= B.CAIRN_MAX) return `All ${B.CAIRN_MAX} of your cairns are standing`;
   }
   if (r.type === 'campfire') { const q = QZ.fireBlocker(g, fireSpot(g)); if (q) return q; }
+  if (r.type === 'campfire' && !TINDER.lighter(g)) return TINDER.NO_LIGHT; // #297
   if (r.type === 'campfire') {
     const h = g.hearthHere() ?? g.shelterHere();
     if (h && g.firesOf(h).length) return `There is a fire ${HEARTHS.includes(h.type) ? 'in' : 'by'} your ${SHELTER_SHORT[h.type]} already`;
@@ -425,6 +441,15 @@ function boneHookOption(g: Game, m: (n: number) => number): Action[] {
   }, !blade ? 'Needs a knife, multi-tool or hatchet' : g.count('bone') < 1 ? 'Needs a bone: keep them from fish and game' : undefined)];
 }
 
+/** Snowshoes, laced with cord or, better, with rawhide (#296). */
+function snowshoeOption(g: Game, m: (n: number) => number): Action[] {
+  const hide = g.count('rawhide') >= 2, cost: Record<string, number> = hide ? { stick: 6, rawhide: 2 } : { stick: 6, cordage: 2 };
+  return [g.act('snowshoes', `Make snowshoes (6 sticks, 2 ${hide ? 'rawhide strips' : 'cordage'})`, m(180), 1.5, () => {
+    g.spend(cost); g.gain('snowshoes', 1); if (hide) g.s.gear.shoelace = 1;
+    g.log(hide ? 'Made a pair of snowshoes, laced with rawhide that dries as tight as a drum. Deep snow is easier now.' : 'Made a pair of snowshoes. Deep snow is easier now.', 'good');
+  }, g.count('snowshoes') > 0 ? 'You already have a pair' : !g.canAfford(cost) ? 'Needs 6 sticks and 2 cordage' : undefined)];
+}
+
 export function craftOptions(g: Game): Action[] {
   // Anything with a small, sharp edge can carve: the knife quickest, then the multi-tool or the hatchet.
   const knife = g.has('knife') || g.has('multitool') || g.has('hatchet');
@@ -445,14 +470,15 @@ export function craftOptions(g: Game): Action[] {
     g.act('spear', 'Carve a fishing spear', m(g.has('knife') ? 40 : 60), 1.5, () => { g.spend({ stick: 1 }); g.gain('spear', 1); g.log('Carved a three-pronged fishing spear.'); },
       !knife ? 'Needs a knife, multi-tool or hatchet' : g.count('stick') < 1 ? 'Needs 1 stick' : g.count('spear') > 0 ? 'You already have one' : undefined),
     ...boneHookOption(g, m),
+    ...TINDER.drillCraft(g, m), // #297
     ...TRAPLINE.cordSnareOption(g, m),
     ...WINTER.gogglesOption(g, m), // #81
     ...WINTER.icePicksOption(g, m), // #68
     ...COUNTRY.pemmicanOption(g, m), // #53
     ...COUNTRY.lampCraft(g, m), // #72
     ...COUNTRY.callCraft(g, m), // #33
-    g.act('snowshoes', 'Make snowshoes (6 sticks, 2 cordage)', m(180), 1.5, () => { g.spend({ stick: 6, cordage: 2 }); g.gain('snowshoes', 1); g.log('Made a pair of snowshoes. Deep snow is easier now.', 'good'); },
-      g.count('snowshoes') > 0 ? 'You already have a pair' : !g.canAfford({ stick: 6, cordage: 2 }) ? 'Needs 6 sticks and 2 cordage' : undefined),
+    ...snowshoeOption(g, m),
+    ...HIDES.lashUp(g, m), ...HIDES.hideOptions(g, m), ...fletchOption(g, m), ...mendOption(g, m), // #296, #290, #292
     ...g.remedyOptions(),
     ...g.saltOption(),
     ...patchOption(g),
@@ -504,7 +530,7 @@ export function saltOption(g: Game): Action[] {
  */
 export const OUTDOOR_JOBS = new Set([
   'bark', 'berries', 'boughs', 'chew', 'deadfall', 'fell', 'moss', 'mushrooms', 'pitch', 'roots', 'stones', 'snag',
-  'drink-raw', 'fill', 'fish', 'hunt', 'haul', 'call', 'bbow', 'bwire', 'bcheck', 'lodge', 'wolfkill',
+  'drink-raw', 'fill', 'fish', 'hunt', 'haul', 'dress', 'skin', 'drag', 'seek', 'call', 'bbow', 'bwire', 'bcheck', 'lodge', 'wolfkill',
   'icehole', 'icetest', 'rechip', 'shorehole', 'tipup', 'tipup-pull', 'check', 'bait', 'clear', 'mend', 'netup', 'snareup', 'smoke',
   'study', 'photo', 'lash', 'tarproof', 'upkeep',
 ]);

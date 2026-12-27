@@ -31,7 +31,7 @@ describe('#31 choose the felling tool', () => {
       const cuts: number[] = [];
       g.maybeCut = (p: number) => { cuts.push(p); };
       a.run();
-      expect(g.count('log')).toBe(B.FELL_LOGS[tool]);
+      expect(g.count('green_spruce')).toBe(B.FELL_LOGS[tool]);
       expect(g.s.gear.edge).toBe(100 - B.FELL_DULL[tool]);
       expect(cuts).toEqual([B.FELL_CUT[tool]]);
       expect(g.s.noiseUntil! - g.s.minute).toBe(B.FELL_NOISE[tool]);

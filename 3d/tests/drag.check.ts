@@ -61,8 +61,8 @@ describe('the trail a load of meat leaves (#255)', () => {
     job(false); expect(drag.on).toBe(false); job(true); expect(s.carcass!.kcal).toBeLessThan(20000); expect(drag.on).toBe(true); walk(o, 55, 40.5); expect(drag.list.length).toBeGreaterThan(5); expect(drag.list[0].big).toBe(true);
     // The last of it, that leaves nothing lying there.
     drag.list = []; s.inv = {}; s.x = 60.5; s.carcass = { x: 60, y: 40, kcal: 900, kind: 'deer' }; job(true); expect(s.carcass).toBeNull(); walk(o, 55, 40.5); expect(drag.list.length).toBeGreaterThan(5); expect(drag.list[0].big).toBe(false);
-    // The first load of a kill goes home with you as you leave it.
-    const k = out(), was = k.drag.before(); k.s.carcass = { x: 60, y: 40, kcal: 50000, kind: 'moose' }; k.drag.after('hunt', was); expect(k.drag.on).toBe(true);
+    // A kill lies where it fell till you dress it (#295), and the first load goes home with you then.
+    const k = out(), was = k.drag.before(); k.s.carcass = { x: 60, y: 40, kcal: 50000, kind: 'moose' }; k.drag.after('hunt', was); expect(k.drag.on).toBe(false); const whole = k.drag.before(); k.s.carcass!.kcal -= 8000; k.drag.after('dress', whole); expect(k.drag.on).toBe(true);
     const n = k.drag.before(); k.s.carcass!.kcal *= 0.8; k.drag.after('sleep', n); const l = out(); l.s.carcass = { x: 60, y: 40, kcal: 50000, kind: 'moose' }; const m = l.drag.before(); l.s.carcass.kcal *= 0.8; l.drag.after('sleep', m); expect(l.drag.on, 'only scavengers').toBe(false);
   });
 

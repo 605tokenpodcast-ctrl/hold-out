@@ -7,6 +7,7 @@ import { replay, setupOf } from '../src/sim/replay';
 import { handsOn, LEAST_PULL } from '../src/sim/hunting';
 import { LogPacker, unpackInputs } from '../src/sim/pack';
 import { lodgeOf } from '../src/sim/country';
+import { owned } from '../src/sim/load';
 import { walker } from './bot';
 
 /**
@@ -64,6 +65,13 @@ function check(g: Game, fault: (s: string) => void) {
     within(`${st.type} fuel`, st.fuel, 0, 900); within(`${st.type} coals`, st.coals ?? 0, 0, 1000); within(`${st.type} wear`, st.wear ?? 0, 0, 100); within(`${st.type} progress`, st.progress, 0, 1e5);
     if (!st.built && (st.lashed || st.tarped)) fault(`a ${st.type} that isn't standing is ${st.lashed ? 'lashed' : 'tarped'}`);
   }
+  // What lies about the camp and the woods is things too, and no log is drying that you haven't got.
+  for (const h of s.heaps ?? []) for (const [k, n] of Object.entries(h.inv)) if (!Number.isInteger(n) || n < 0 || !(k in RESOURCES)) fault(`a pile at ${h.x},${h.y} holds ${n} ${k}`);
+  for (const k of ['green_spruce', 'green_birch'] as const) {
+    const n = (s.drying ?? []).reduce((t, b) => t + (b[0] === k ? b[2] : 0), 0);
+    if (n > owned(g, k)) fault(`${n} ${k} are drying, of ${owned(g, k)}`);
+  }
+  for (const k of ['coat', 'boots', 'mitts', 'rod', 'rod2'] as const) within(k, s.gear[k] ?? 0, 0, 100);
   // One net and one tarp, wherever they are.
   if (s.gear.nets + s.structures.filter((x) => x.type === 'gillnet').length > 1) fault('two nets');
   if (s.structures.filter((x) => x.tarped || (x.type === 'leanto' && x.built)).length > 1) fault('one tarp in two places');
@@ -92,7 +100,7 @@ export function romp(o: Romp) {
   /** Off to something you know of: your camp, the lodge, a kill, the lake. */
   const goTo = () => {
     const to: { x: number; y: number }[] = g.s.structures.map((x) => ({ x: x.x, y: x.y }));
-    for (const p of [lodgeOf(g), g.s.wolfKill, g.s.carcass, g.waterNear()]) if (p) to.push(p, p);
+    for (const p of [lodgeOf(g), g.s.wolfKill, g.s.carcass, g.waterNear(), g.s.guts, g.s.frame, ...(g.s.heaps ?? []), ...(g.s.strays ?? [])]) if (p) to.push(p, p);
     if (!to.length) return;
     const t = to[r.int(0, to.length - 1)], x = t.x + r.int(-1, 1), y = t.y + r.int(-1, 1);
     if (Math.hypot(x - g.s.x, y - g.s.y) < 36 && g.canWalk(x, y) && trek(x + 0.5, y + 0.5)) tile = g.idx(g.tx, g.ty);
@@ -184,20 +192,25 @@ export function romp(o: Romp) {
 
 /**
  * Someone this careless is home within the week. So while `fn` runs there's a kindly hand about: every two hours it keeps
- * you from the worst, and every midnight it leaves food, wood, a live fire and a fouled net. With `trouble` there's an unkind one too:
+ * you from the worst, and every midnight it leaves food, wood, a live fire and a few things to put right. With `trouble` there's an unkind one too:
  * food goes, storms strike, fires die, snares and kills vanish, all in the middle of whatever you were doing. Both only
  * go by the seed and the clock, so a replay under the same hand comes out the same.
  */
 export function withHelp<T>(fn: () => T, trouble = false): T {
   const P = Game.prototype, { newDay, step } = P;
   const FOOD = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked', 'fat', 'fish_dried', 'meat_dried', 'tallow', 'berries', 'roots', 'mushrooms', 'bannock', 'trailmix', 'pemmican'];
-  const GIFTS = { log: 16, stick: 12, bark: 6, bough: 16, moss: 8, stone: 6, cordage: 6, water: 2, bone: 1, fish_raw: 500, meat_raw: 700, fat: 300, berries: 120, meat_dried: 1100, tallow: 1100, firstaid: 1 };
+  const GIFTS = { log: 16, stick: 12, bark: 6, bough: 16, moss: 8, stone: 6, cordage: 6, water: 2, bone: 1, fish_raw: 500, meat_raw: 700, fat: 300, berries: 120, meat_dried: 1100, tallow: 1100, firstaid: 1, feather: 4, hide_raw: 1, pelt_raw: 2, pelt: 1, hide: 2, organ: 400 };
   P.newDay = function (this: Game, day: number) {
     newDay.call(this, day);
     const i = this.s.inv, q = new Rng(hash2(day, this.s.seed));
     for (const [k, n] of Object.entries(GIFTS)) if (q.next() < 0.6) i[k] = Math.max(i[k] ?? 0, n);
-    for (const st of this.s.structures) if (st.type === 'campfire' && st.built) st.fuel = Math.max(st.fuel, 600); else if (st.type === 'gillnet') st.foul = 2;
+    for (const st of this.s.structures) if (st.type === 'campfire' && st.built) st.fuel = Math.max(st.fuel, 600); else if (st.type === 'gillnet') st.foul = 2; else if (st.type === 'cabin' && st.built && q.next() < 0.3) st.tar = 90;
     if (this.has('snare')) this.s.gear.snarewire = Math.max(this.s.gear.snarewire, 2);
+    // Things wear out: the rod, the lacing, the coat on your back.
+    const gear = this.s.gear;
+    if (q.next() < 0.1) gear.rod = 0;
+    if (i.toboggan && q.next() < 0.2) gear.sledbroke = 1;
+    if (q.next() < 0.2) gear.coat = Math.min(gear.coat, 30);
   };
   P.step = function (this: Game, ...a: Parameters<typeof step>) {
     const s = this.s, v = s.survivor, i = s.inv;
@@ -209,6 +222,8 @@ export function withHelp<T>(fn: () => T, trouble = false): T {
       if (q.next() < 0.02 && v.cut < 0) v.cut = 0; else if (v.cut > 3 * 1440) v.cut = -1;
       if (q.next() < 0.02) v.illnessMin = Math.max(v.illnessMin, 900); else if (v.illnessMin && q.next() < 0.1) v.illnessMin = 1;
       if (s.frostbite && q.next() < 0.1) s.frostbite = 1;
+      const cabin = s.structures.find((x) => x.type === 'cabin' && x.built && x.flue === undefined);
+      if (cabin && q.next() < 0.1) { cabin.tar = 90; if (q.next() < 0.6) cabin.flue = s.minute; else cabin.sooty = 3; }
     }
     if (trouble) {
       const h = hash2(s.minute, s.seed ^ 0xbad);

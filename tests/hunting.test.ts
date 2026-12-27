@@ -1,7 +1,9 @@
+import { quiver } from '../src/sim/arrows';
 import { describe, expect, it } from 'vitest';
 import { newGame, Game } from '../src/sim/game';
 import { replay, setupOf, verifySave } from '../src/sim/replay';
 import { Rng } from '../src/sim/rng';
+import * as B from '../src/sim/balance';
 import { BUILD, NOTICE, course, fair, flight, frightens, sits, standAt, type Prey, type Quarry, type Shot } from '../src/sim/hunting';
 import { HANDS, byHand, lands, shootAs } from './marksman';
 
@@ -52,7 +54,8 @@ describe('hunting by hand', () => {
     }
   });
   it('a changed shot in the log no longer matches the run', () => {
-    const g = met(big); g.loose(shootAs(g.s.quarry!, HANDS.perfect, () => 0.5));
+    const g = met(big); g.loose(shootAs(g.s.quarry!, HANDS.perfect, () => 0.5)); g.actionsHere().find((a) => a.id === 'dress')!.run();
+    expect(verifySave(g.s).ok).toBe(true);
     const s = structuredClone(g.s), z = s.inputs!.find((e) => e[0] === 'z')!; (z as unknown as [string, Shot])[1][3] += 5000;
     expect(verifySave(s).ok).toBe(false);
   });
@@ -84,10 +87,10 @@ describe('hunting by hand', () => {
     const b = met(), m1 = b.s.minute, rest = b.s.quarry!.rest;
     expect(b.loose(null)).toBe('left'); expect(b.s.minute).toBeGreaterThanOrEqual(m1 + rest); expect(b.s.stats.gameCaught).toBe(0);
   });
-  it('a miss costs a big animal, and the time to find the arrow', () => {
+  it('a miss costs a big animal, and the arrow is out there to be looked for', () => {
     const g = met(big), m = g.s.minute, rest = g.s.quarry!.rest;
     expect(g.loose([2000, 100, 0, 9000, -1])).toBe('miss');
-    expect(g.s.minute).toBeGreaterThanOrEqual(m + rest + 20); expect(g.s.quarry).toBeNull();
+    expect(g.s.minute).toBeGreaterThanOrEqual(m + rest); expect(g.s.quarry).toBeNull(); expect(quiver(g)).toBe(B.QUIVER - 1); // #290
   });
   it('drawing while its head is up frightens it, after a moment', () => {
     const q = quarry('deer', 99), look = course(q).spells.find((s) => s.does === 'look')!, feed = course(q).spells.find((s) => s.does === 'feed')!;

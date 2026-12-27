@@ -8,12 +8,15 @@
 import * as THREE from 'three';
 import type { Game } from '../../src/sim/game';
 import type { Structure } from '../../src/sim/state';
+import { greenLogs, timber } from '../../src/sim/wood';
 import { darkness, dayOf, hourOf, snowCover } from '../../src/sim/climate';
 import { shelterLook } from '../../src/game/struct-look';
 import { coalStep, fireKey, fireLook, FIRE_SIZE, fireTier } from '../../src/game/fire-look';
 import { frostLevel, roomAir, roomHeat, warmth, wetPatches } from '../../src/game/room-look';
 import { Build, TIMBER, U, clamp, dispose, ease, mix, patch, rand, trs, type Grain } from './kit';
 import { boughBed, campfire, type CampMats, duffMat, placeScan, SNOW, stone, WEATHERED } from './camp';
+import { Sap, burnOf, gutter as dance, woodKey } from './burning';
+import { HearthMouth, blackened, crust, fallenSoot, tarStep, type Doing } from './chimney';
 import { leaks, sifted, windIn } from './drafts';
 import { bowAt, cards, cup, carvedMan, harmonica, journal, pan, rod, shovel, spear, spoon } from './things';
 import { view } from '../../src/game/textures';
@@ -22,6 +25,9 @@ import { fatLamp, LAMP, LAMP_AT, lampBurns, LampFlame, lampOwned, steady, wickAt
 import { cabinFloor } from './floor';
 import { Flame, PUFF, Puffs } from './fx';
 import { gear, gearReady, type Gear, tool, toolsReady } from './gear';
+import { hungClothes, hungFar, hungKey, hungNow, hungSteam, hungWisps } from './hung';
+import { steamTone } from './drying';
+import { DOORWAY, curtain, robe, swayOf } from './hides3d';
 import { hearthStain, sootyHearth } from './soot';
 import { Haze, staleMat } from './stale';
 import { PotUse, sootOf, sootyPot } from './pot';
@@ -43,6 +49,8 @@ const AJAR = 0.95 + Math.PI, SHUT = 2 * Math.PI;
 const HEAD = 1.52, BACK = 3.2;
 /** The fat lamp's light as a hut's boughs throw it back. */
 const GOLD = new THREE.Color(0xffc98a);
+/** The light of a ferro rod's sparks. */
+const WINK = new THREE.Color(0xffe6c0);
 /** How the country outside is looked at for a room (World3D.lookOut): straight out of the door, this wide (the tangent of half the angle, across and up), in no more dots across than `w`. */
 export const OUTLOOK = { across: 4 / 3, up: 1, w: 1024 };
 
@@ -149,7 +157,7 @@ export class Room {
   private stuff = new THREE.Group();
   private key = ''; private come = '';
   private flames: Flame[] = []; private film: THREE.Texture | null;
-  readonly smoke: Puffs; private sparks: Puffs;
+  readonly smoke: Puffs; readonly sparks: Puffs;
   private fireLight = new THREE.PointLight(0xffb478, 0, 9, 1.6);
   /** Your headlamp, or the fat lamp while that burns (`lamplight`). */
   private lamp = new THREE.PointLight(0xdfe8ff, 0, 5, 1.6);
@@ -162,6 +170,11 @@ export class Room {
   /** Daylight in at the door of a room you stand in. */
   private door = new THREE.SpotLight(0xffffff, 0, 8, 0.66, 0.9, 1.1);
   private puffT = 0;
+  /** Green wood on the fire in here (#291); and in a cabin what the chimney lets down, or coughs up (#298). What's being done to it (deeds.ts); a flash of sparks; and who's told what there is to hear. */
+  private sap = new Sap(); private mouth: HearthMouth | null = null; doing: Doing = { sweep: 0, snow: 0, ash: 0 }; flash = 0;
+  heard: { spat(k: number): void; coughs(): void } = { spat() {}, coughs() {} };
+  /** How black the hearth is, 0..1: by its fires, or by the tar in its chimney. */
+  private black() { return blackened(this.stain(), this.st); }
   /** You're in here with the camera (a cabin), not looking in from above. */
   readonly walled: boolean;
   /** Whether the camera is far enough off to have you in the picture. */
@@ -181,7 +194,7 @@ export class Room {
   /** Snow that has sifted in at them (#246): what's drawn of it, how deep that is, and the last few minutes' worth by the clock. */
   private drift = new THREE.Group(); private deep = 0; private fell = { at: -1, k: 0 }; private airT = 0; private siftT = 0;
   /** Something's boiling or cooking (#160), and how sooty the pot is by now. */
-  steaming = false; private boil = 0; private use = new PotUse();
+  steaming = false; private hung: { x: number; y: number; z: number; turn: number } | null = null; private hungDue = 0; private boil = 0; private use = new PotUse();
   private soot() { return this.g.s.kit.includes('pot') ? sootOf(this.use.count(this.g.s)) : 0; }
   readonly spin: { yaw: number; pitch: number; dist: number };
 
@@ -196,7 +209,7 @@ export class Room {
     this.scene.background = new THREE.Color(0x07080a);
     this.shell = this.build(); this.scene.add(this.shell, this.stuff, this.drift);
     const fog = { near: 50, far: 60, color: new THREE.Color(0) };
-    this.smoke = new Puffs(90, tex.puff, fog); this.sparks = new Puffs(40, null, fog);
+    this.smoke = new Puffs(220, tex.puff, fog); this.sparks = new Puffs(170, null, fog); if (this.walled) this.mouth = new HearthMouth();
     this.fireLight.position.set(P.fire[0], 0.6, P.fire[2]);
     this.wick = new LampFlame(own.wick, wickAt(LAMP_AT[this.kind])); this.lit = lampBurns(g) ? 1 : 0; this.scene.add(this.wick.mesh); // burning already as you come in
     // three.js makes every shader again for another number of lights or shadows, or no haze: a second's stop on a slow laptop, the first time in. So a
@@ -287,9 +300,9 @@ export class Room {
       }
       // The hearth: a stone bay and its chimney, laid in clay.
       const F = this.plan.fire;
-      if (M.gear) b.add(M.gear.stone, sootyHearth(this.stain()), 0xffffff, trs([F[0], 0, F[2]]));
+      if (M.gear) b.add(M.gear.stone, sootyHearth(this.black(), tarStep(this.st) > 2), 0xffffff, trs([F[0], 0, F[2]]));
       else b.box(this.own.pack, [F[0], 1.05, F[2] - 0.62], [0.95, 2.1, 0.3], '#5f5243');
-      if (!M.gear) for (let i = 0; i < 46; i++) { const y = (i % 12) * 0.17, k = Math.floor(i / 12), x = F[0] + [-0.55, 0.55, -0.25, 0.25][k], z = k > 1 ? F[2] - 0.52 : F[2] - 0.3; if (k < 2 && y > 1.0) continue; stone(b, M.rock, i, [x + (r() - 0.5) * 0.08, 0.08 + y, z], [0.46, 0.25, 0.44], new THREE.Color(['#6a665f', '#7c766d', '#5a564f', '#77695a'][Math.floor(r() * 4)]).multiplyScalar(1 - hearthStain(this.stain(), x - F[0], y, z - F[2])), [0, r() * 6, 0]); }
+      if (!M.gear) for (let i = 0; i < 46; i++) { const y = (i % 12) * 0.17, k = Math.floor(i / 12), x = F[0] + [-0.55, 0.55, -0.25, 0.25][k], z = k > 1 ? F[2] - 0.52 : F[2] - 0.3; if (k < 2 && y > 1.0) continue; stone(b, M.rock, i, [x + (r() - 0.5) * 0.08, 0.08 + y, z], [0.46, 0.25, 0.44], new THREE.Color(['#6a665f', '#7c766d', '#5a564f', '#77695a'][Math.floor(r() * 4)]).multiplyScalar(1 - hearthStain(this.black(), x - F[0], y, z - F[2])), [0, r() * 6, 0]); }
     } else {
       b.add(this.own.floor, new THREE.PlaneGeometry(w, d, 12, 12).rotateX(-Math.PI / 2), '#5c5145');
       const tex = this.tex, top = h, frame = this.kind === 'aframe', back = frame ? top : 0.35, mat = tex.thatch ? this.own.bough : this.own.pack, col = tex.thatch ? new THREE.Color(1.9, 1.25, 0.72) : '#a5834f';
@@ -314,8 +327,8 @@ export class Room {
   refresh() {
     const g = this.g, s = g.s, inv = s.inv, f = this.fireOf(), has = (k: string) => s.kit.includes(k);
     const food = ['berries', 'mushrooms', 'roots', 'bannock', 'flour', 'trailmix', 'pemmican', 'bars'].map((k) => Math.min(3, Math.ceil(inv[k] ?? 0)));
-    const come = `${gearReady()}${toolsReady()}${this.walled && `${shelterLook(this.st, 0).gaps}${this.stain()}`}`;
-    const key = [f ? fireKey(f.fuel, f.coals) : '-', Math.min(12, g.count('log')), Math.min(8, g.count('stick')), food.join(''), hung(inv).map((x) => x.what).join(), g.count('water') > 0, g.count('spear') > 0, g.count('snowshoes') > 0, g.count('cordage') > 0, g.count('firstaid') > 0, lampOwned(g), (s.carved ?? []).join(), this.soot(), come].join('|');
+    const come = `${gearReady()}${toolsReady()}${this.walled && `${shelterLook(this.st, 0).gaps}${this.black()},${tarStep(this.st)}`}`, green = Math.min(12, greenLogs(g)), birch = Math.min(green, Math.round(green * g.count('green_birch') / Math.max(1, greenLogs(g))));
+    const key = [f ? fireKey(f.fuel, f.coals) + woodKey(f) : '-', Math.min(12, timber(g)), green, birch, Math.min(8, g.count('stick')), food.join(''), hung(inv).map((x) => x.what).join(), g.count('water') > 0, g.count('spear') > 0, g.count('snowshoes') > 0, g.count('robe') > 0, !!this.st.curtain, g.count('cordage') > 0, g.count('firstaid') > 0, lampOwned(g), (s.carved ?? []).join(), this.soot(), come, hungKey(f && hungNow(g))].join('|');
     if (key === this.key) return;
     if (this.come !== come && this.key) { dispose(this.shell); this.shell = this.build(); this.scene.add(this.shell); } // the shapes came, the chinking went or was seen to, or the hearth got sootier, while you were in here
     this.key = key; this.come = come;
@@ -323,8 +336,17 @@ export class Room {
     for (const c of [...this.stuff.children]) dispose(c);
     const M = this.mats, P = this.plan, b = new Build(), r = rand(this.st.id + 11), [bx, , bz] = P.bed, G = M.gear?.cool;
     if (f) {
-      const fb = new Build(); campfire(fb, M, f); const o = fb.group(); o.position.set(P.fire[0], 0.02, P.fire[2]); o.scale.setScalar(0.92); this.stuff.add(o);
+      const fb = new Build(); campfire(fb, M, f, true); const o = fb.group(); o.position.set(P.fire[0], 0.02, P.fire[2]); o.scale.setScalar(0.92); this.stuff.add(o);
       if (f.fuel > 0) for (let i = 0; i < (this.film ? 2 : 3); i++) { const x = this.own.flame(i); x.mesh.position.set(P.fire[0] + [0, 0.13, -0.12][i], this.film ? 0.02 : 0.1, P.fire[2] + [0, 0.07, 0.05][i]); this.stuff.add(x.mesh); this.flames.push(x); }
+    }
+    // #292: your wet things on sticks by the hearth, on the side of it that's clear.
+    const wet = f && hungNow(g); this.hung = null;
+    if (wet) { const [fx, , fz] = P.fire, a = this.kind === 'cabin' ? -0.05 : fz > 0 ? 2.5 : 0.6, far = hungFar(wet) * 0.94, at = { x: clamp(fx + Math.sin(a) * far, 0.45 - P.w / 2, P.w / 2 - 0.45), y: 0.02, z: fz + Math.cos(a) * far, turn: a }, hb = new Build(); hungClothes(hb, M.cut, wet); const o = hb.group(); o.position.set(at.x, at.y, at.z); o.rotation.y = a; this.stuff.add(o); this.hung = at; }
+    // Tar (#298): baked on in black runs under the stone over the hearth, and flakes of soot lying about on the floor round it.
+    if (this.walled) {
+      const step = tarStep(this.st), q = rand(this.st.id + 298), [X, , Z] = P.fire;
+      for (const c of crust(step, q)) b.ball(M.cut, [X + c.at[0], c.at[1], Z + c.at[2]], c.size, '#070605', [0, 0, 0], 7, 0.12, c.at[0] * 99);
+      for (const c of fallenSoot(step, q)) b.add(M.cut, new THREE.CircleGeometry(c.r, 5).rotateX(-Math.PI / 2), '#0b0a09', trs([X + c.x, 0.014, Z + c.z], [0, c.turn, 0], [1, 1, 0.7]));
     }
     // The bed: boughs, then whatever you brought to put on them.
     const L = 1.9, along = this.kind === 'aframe' ? 1.57 : 0;
@@ -342,14 +364,16 @@ export class Room {
       if (has('bag')) bed.ball(M.cloth, [0, 0.23, 0.08], [0.36, 0.12, 0.86], '#27496d', [0, 0, 0], 16).ball(M.cloth, [0, 0.24, -0.78], [0.25, 0.1, 0.2], '#3c6a96', [0, 0, 0], 12);
       if (has('blanket')) bed.box(M.cloth, [0.02, has('bag') ? 0.33 : 0.17, 0.35], [0.86, 0.05, 1.05], '#8f2f2a').box(M.cloth, [0.02, has('bag') ? 0.337 : 0.177, 0.6], [0.87, 0.045, 0.1], '#e4d9c2');
     }
+    if (g.count('robe') > 0) robe(bed, M.raw, M.plain, L, lift, has('bag') || has('blanket')); // #296
+    this.hang();
     const bo = bed.group(); bo.position.set(bx, 0, bz); bo.rotation.y = along; this.stuff.add(bo);
     // Wood, stacked against the wall.
-    const logs = Math.min(12, g.count('log')), [wx, , wz] = P.wood;
-    for (let i = 0; i < logs; i++) { const row = i < 5 ? 0 : i < 9 ? 1 : 2, k = i - [0, 5, 9][row]; b.log(M.bark, [wx - 0.18, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], [wx + 0.28, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], 0.085, '#a08b75', 0.08, 9); }
+    const logs = Math.min(12, timber(g)), [wx, , wz] = P.wood;
+    for (let i = 0; i < logs; i++) { const row = i < 5 ? 0 : i < 9 ? 1 : 2, k = i - [0, 5, 9][row], left = logs - 1 - i, kind = left < Math.min(green, logs) ? (left < birch ? M.birch : M.spruce) : null; b.log(kind ?? M.bark, [wx - 0.18, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], [wx + 0.28, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], 0.085, kind ? (kind === M.birch ? '#c9c2b6' : ['#5c4637', '#6a5140', '#513e32'][i % 3]) : '#a08b75', 0.08, 9); }
     for (let i = 0; i < Math.min(8, g.count('stick')); i++) b.log(M.bark, [wx - 0.1 + i * 0.03, 0.02, wz + 0.62 + (i % 3) * 0.04], [wx + 0.05 + i * 0.03, 0.55 + (i % 4) * 0.08, wz + 0.5], 0.014, '#7d6650', 0.01, 5);
     // Food on a line under the roof.
     const [fx, fy, fz] = P.food, items = hung(inv);
-    if (items.length) { b.log(M.plain, [fx - 0.75, fy, fz], [fx + 0.75, fy, fz], 0.006, '#d5bb86', 0.006, 4); items.forEach(({ color, size, what }, i, a) => G ? b.add(G, gear(what), 0xffffff, trs([fx - 0.62 + (i + 0.5) * 1.24 / a.length, fy, fz], [0, what === 'joint' || what === 'fishraw' ? i * 1.3 : 0, 0])) : b.ball(M.plain, [fx - 0.62 + (i + 0.5) * 1.24 / a.length, fy - 0.17, fz], size, color, [0, i, 0], 8)); }
+    if (items.length) { b.log(M.plain, [fx - 0.75, fy, fz], [fx + 0.75, fy, fz], 0.006, '#d5bb86', 0.006, 4); items.forEach(({ color, size, what }, i, a) => G ? b.add(M.gear!.food, gear(what), 0xffffff, trs([fx - 0.62 + (i + 0.5) * 1.24 / a.length, fy, fz], [0, what === 'joint' || what === 'fishraw' ? i * 1.3 : 0, 0])) : b.ball(M.plain, [fx - 0.62 + (i + 0.5) * 1.24 / a.length, fy - 0.17, fz], size, color, [0, i, 0], 8)); }
     // Tools lean by the wall.
     const [tx, , tz] = P.tools, lean = -Math.sign(tx) * 0.14; let k = 0;
     const slot = () => tz - 0.45 + k++ * 0.17;
@@ -404,6 +428,22 @@ export class Room {
     this.pos.x = x; this.pos.z = z;
     return false;
   }
+  /** #296: the hide curtain, hung inside the door by its pole. You push it aside, toward the hinges, as you go through. */
+  private hide: THREE.Group | null = null; private aside = 0;
+  private hang() {
+    if (this.hide) { dispose(this.hide); this.hide = null; }
+    if (!this.walled || !this.st.curtain) return;
+    const M = this.mats, b = new Build(); b.at = trs([DOOR, 0, 0]);
+    curtain(b, { bark: { mat: this.own.wall, strip: TIMBER.bark, end: 0, ends: '#8a7860' }, cord: M.plain, raw: M.raw, pole: '#a08a72' }, 'cabin', this.st.id);
+    this.hide = b.group(false); this.hide.position.set(-DOOR, DOORWAY.cabin.high, this.plan.d / 2 - 0.13); this.hide.rotation.order = 'YXZ'; this.scene.add(this.hide);
+  }
+  private drape(dt: number) {
+    const h = this.hide; if (!h) { this.aside = 0; return; }
+    const near = Math.abs(this.pos.x) < 0.75 ? ease(0.75, 0.3, this.plan.d / 2 - this.pos.z) : 0; this.aside += (near - this.aside) * Math.min(1, dt * 5);
+    h.scale.set(1 - 0.7 * this.aside, 1, 1 + 2.2 * this.aside); h.rotation.set(swayOf(performance.now() / 1000, this.weather.wind, this.closed > 0.5), -0.25 * this.aside, 0);
+  }
+  /** How much of the doorway is stopped, 0..1: by the door, or by the hide in it. */
+  private get barred() { return Math.max(ease(0, 1, this.closed), this.hide ? 0.92 * (1 - this.aside) : 0); }
   /** Moves the door toward where it's been put: shut, but for when somebody is going through it. */
   private swing(dt: number) {
     this.held = Math.max(0, this.held - dt); const was = this.closed, want = this.st.doorShut && !this.held ? 1 : 0;
@@ -421,7 +461,11 @@ export class Room {
   /** Fills in the air (°F) you breathe in here, for your breath. */
   air = 40;
   /** How dark it is outside, 0..1, by the clock: the sky itself isn't kept up while you're in here. */
-  dark = 0;
+  dark = 0; private at = new THREE.Vector3();
+  /** Where you kneel to see to the fire in here, `away` metres off, and which way you face (yaw). */
+  fireside(away: number): { x: number; z: number; yaw: number } { const [x, , z] = this.plan.fire; return this.kind === 'debris' ? { x, z: z - away, yaw: Math.PI } : { x, z: z + away, yaw: 0 }; }
+  /** Snow, or wet earth, has landed on the fire (#298). */
+  douse(k: number) { const dark = this.dark, day = Math.min(1, this.bright < 0 ? 1 - dark : this.bright) * (1 - 0.85 * dark); this.mouth?.douse(this.plan.fire, this.smoke, k, day, this.burning || this.st.flue !== undefined ? 0.7 : 0.1); }
 
   update(dt: number) {
     const g = this.g, f = this.fireOf(), heat = roomHeat(g, this.st), warm = warmth(heat), dark = this.dark = darkness(dayOf(g.s.minute), hourOf(g.s.minute)), t = performance.now();
@@ -429,16 +473,28 @@ export class Room {
     this.air = roomAir(g.air, warm);
     const want = frostLevel(heat, g.air); this.own.frost.value += clamp(want - this.own.frost.value, -dt * 0.12, dt * 0.15); this.own.wet.value = this.kind === 'cabin' ? 0 : wetPatches(g.groundDamp(this.st)) / 3;
     const L = fireLook(f?.fuel ?? 0, f?.coals), burning = this.burning = !!f && f.fuel > 0, glow = burning ? L.a : f && coalStep(f.coals) ? 0.12 * L.a : 0;
-    if (this.walled) { this.swing(dt); this.drafts(dt, dark, glow); } else this.own.draft.value = U.wind.value;
+    if (this.walled) { this.swing(dt); this.drape(dt); this.drafts(dt, dark, glow); } else this.own.draft.value = U.wind.value;
     const gutter = this.walled ? this.own.draft.value : 0;
-    if (burning) { const k = FIRE_SIZE[fireTier(f!.fuel)] * 0.8 * (1 - 0.15 * gutter); if (this.film) { this.flames[0]?.set(0.82 * k, 1.2 * k, 1); this.flames[1]?.set(0.62 * k, 0.85 * k, 0.85); } else { this.flames[0]?.set(0.95 * k, 1.25 * k, 1); this.flames[1]?.set(0.65 * k, 0.9 * k, 0.9); this.flames[2]?.set(0.6 * k, 0.75 * k, 0.9); } }
+    const B = burning ? burnOf(f!) : null, flue = this.st.flue !== undefined, few = view.dpr === 1 && view.canBeSharp ? 0.55 : 1;
+    if (B) {
+      const k = FIRE_SIZE[fireTier(f!.fuel)] * 0.8 * (1 - 0.15 * gutter), W = this.film ? [0.82, 0.62] : [0.95, 0.65, 0.6], H = this.film ? [1.2, 0.85] : [1.25, 0.9, 0.75], on = this.film ? [1, 0.85] : [1, 0.9, 0.9];
+      this.flames.forEach((x, i) => { const a = dance(B.dull, i + this.st.id, t / 1000); x.set(W[i] * k * B.wide, H[i] * k * B.tall * (0.55 + 0.45 * a) * (flue ? 1.3 : 1), on[i] * B.bright * (0.35 + 0.65 * a), B.dull); }); // (a chimney on fire drags them up it)
+    }
     const fl = 1 + (Math.sin(t / 90) * 0.05 + Math.sin(t / 37) * 0.03 + Math.random() * 0.03) * (1 + 2 * L.flicker + 3 * gutter);
-    this.fireLight.color.set(burning ? 0xffb478 : 0xff5a24); this.fireLight.intensity = (burning ? 17 * L.a : f && coalStep(f.coals) ? 2.2 * L.a : 0) * fl;
+    this.fireLight.color.set(burning ? 0xffb478 : 0xff5a24); this.fireLight.intensity = (burning ? 17 * L.a * B!.bright ** 1.6 * (1 - 0.3 * B!.dull * (1 - dance(1, this.st.id, t / 1000))) : f && coalStep(f.coals) ? 2.2 * L.a : 0) * fl;
+    // The chimney burning over it throws a hard uneasy light down on the stones; and sparks off a rod, a white wink.
+    if (flue) { this.fireLight.color.set(0xff9a4e); this.fireLight.intensity += 13 * (0.72 + 0.28 * Math.sin(t / 61) * Math.sin(t / 143)) * (0.85 + 0.15 * Math.random()); }
+    if (this.flash > 0.01) { const I = this.fireLight.intensity, add = 6 * this.flash; this.fireLight.color.lerp(WINK, add / (add + I + 0.01)); this.fireLight.intensity = I + add; this.flash *= Math.exp(-dt * 11); }
     const snow = snowCover(g.season);
     if (this.walled) this.daylight(dt, dark, glow);
     else { this.day.intensity = (1 - dark) * (1.1 + 0.4 * snow); this.hemi.intensity = 0.34 + (1 - dark) * 0.6; this.hemi.color.set(this.own.frost.value > 0.3 ? 0xa9c2e6 : 0xc6d4e6); }
     this.lamplight(dt, dark, burning); this.staleness(dt, dark, glow);
-    if (L.smokeEvery && this.kind !== 'cabin') { this.puffT += dt * 1000; if (this.puffT > L.smokeEvery) { this.puffT = 0; const [x, , z] = this.plan.fire; this.smoke.add(x, 0.6, z, (Math.random() - 0.5) * 0.1, 0.5, (Math.random() - 0.5) * 0.1, 3, 0.2, 1.1, L.smokeA * 0.8, [0.5, 0.48, 0.46], 0, PUFF.smoke); if (burning && Math.random() < 0.4) this.sparks.add(x, 0.4, z, (Math.random() - 0.5) * 0.5, 1.2, (Math.random() - 0.5) * 0.5, 0.8, 0.03, 0.01, 1, [1, 0.6, 0.2], 0.4); } }
+    if (L.smokeEvery && this.kind !== 'cabin') { this.puffT += dt * 1000 * (1 + 1.6 * (B?.dull ?? 0)); if (this.puffT > L.smokeEvery) { this.puffT = 0; const [x, , z] = this.plan.fire; this.smoke.add(x, 0.6, z, (Math.random() - 0.5) * 0.1, 0.5, (Math.random() - 0.5) * 0.1, 3, 0.2, 1.1 * (B?.plume ?? 1), Math.min(0.8, L.smokeA * 0.8 * (B ? B.smoke / 0.85 : 1)), [0.5, 0.48, 0.46], 0, PUFF.smoke); if (burning && Math.random() < 0.4) this.sparks.add(x, 0.4, z, (Math.random() - 0.5) * 0.5, 1.2, (Math.random() - 0.5) * 0.5, 0.8, 0.03, 0.01, 1, [1, 0.6, 0.2], 0.4); } }
+    this.hungDue = this.hung ? hungWisps(this.smoke, this.hung, hungSteam(g) * 0.6, this.hungDue, dt, 0, steamTone(dark, 0)) : 0;
+    // Wet wood spitting and steaming, and what the chimney lets down.
+    const day = Math.min(1, this.bright < 0 ? 1 - dark : this.bright) * (1 - 0.85 * dark), k = 0.16 + 0.5 * day, F = this.plan.fire;
+    if (B) this.sap.update(dt, f!, B, this.at.set(F[0], 0.02, F[2]), 0, this.walled ? 0.8 : 0.92, this.smoke, this.sparks, [k + 0.42 * glow, k + 0.29 * glow, k + 0.2 * glow], few, this.heard.spat);
+    this.mouth?.update(dt, this.st, f, F, this.smoke, this.sparks, day, glow, few, this.doing, this.heard.coughs);
     if (this.steaming) { // off the pot, or off the fire if that's all there is
       const [x, , z] = this.plan.fire, pot = this.g.s.kit.includes('pot');
       this.boil += dt * 11 * (view.dpr === 1 && view.canBeSharp ? 0.5 : 1);
@@ -462,7 +518,7 @@ export class Room {
   /** Stale air (#268): how thick it hangs, by the rules, and what lights it; and with the door open what's going out at the top of the doorway, as warm air does. `fire`: how bright that is, 0..1. */
   private staleness(dt: number, dark: number, fire: number) {
     const H = this.haze; if (!H) return;
-    const few = view.dpr === 1 && view.canBeSharp, open = 1 - ease(0, 1, this.closed), day = Math.min(1, this.bright < 0 ? 1 - dark : this.bright) * (1 - 0.85 * dark), any = Math.random;
+    const few = view.dpr === 1 && view.canBeSharp, open = 1 - this.barred, day = Math.min(1, this.bright < 0 ? 1 - dark : this.bright) * (1 - 0.85 * dark), any = Math.random;
     H.update(dt, this.st.stale ?? 0, { sky: this.sky, day, open, fire, lamp: this.lit }, this.door, this.wick.mesh.position, this.pos, few, this.scene.fog as THREE.Fog);
     if (open < 0.4 || H.thick < 0.03) { this.outT = 0; return; }
     const c = this.sky, k = 0.2 + 0.46 * day, tone: [number, number, number] = [mix(c.r, 0.8, 0.5) * k + 0.1 * fire, mix(c.g, 0.86, 0.5) * k + 0.055 * fire, mix(c.b, 1, 0.5) * k + 0.03 * fire];
@@ -525,7 +581,7 @@ export class Room {
    * small pool, and the fire counts for more. `fire`: how bright that is, 0..1.
    */
   private daylight(dt: number, dark: number, fire: number) {
-    const k = this.bright < 0 ? 1 - dark : this.bright, c = this.sky, lit = Math.min(k, 1.3), P = this.plan, shut = ease(0, 1, this.closed);
+    const k = this.bright < 0 ? 1 - dark : this.bright, c = this.sky, lit = Math.min(k, 1.3), P = this.plan, shut = this.barred;
     this.door.color.copy(c); this.door.intensity = mix(13, 6, shut) * lit; this.door.angle = mix(0.66, 0.42, shut);
     this.door.position.set(mix(0.05, PANE.x + 0.1, shut), mix(1.45, 1.75, shut), P.d / 2 + mix(0.75, 0.6, shut)); this.door.target.position.set(mix(0, PANE.x - 0.25, shut), mix(0.1, 0, shut), mix(-0.2, 0.7, shut));
     this.day.color.copy(c); this.day.intensity = mix(0.2, 0.09, shut) * lit;

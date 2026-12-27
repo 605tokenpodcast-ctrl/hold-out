@@ -7,6 +7,8 @@ import type { Game } from './game';
 import type { Structure } from './state';
 import * as B from './balance';
 import { clamp, hash2 } from './rng';
+import { smokeOf } from './wood';
+import { choked } from './flue';
 
 /** The fire burning in it, if there is one. */
 const hearth = (g: Game, st: Structure) => g.s.structures.find((f) => f.type === 'campfire' && f.built && f.fuel > 0 && g.coverFor(f) === st);
@@ -32,7 +34,9 @@ const AIRED = [
 /** Called every game minute for a cabin whose door is shut, or whose air hasn't cleared. */
 export function airMinute(g: Game, st: Structure, home: Structure | null, sleeping: boolean) {
   const was = st.stale ?? 0, v = g.s.survivor;
-  const change = !st.doorShut ? -1 / B.STALE_CLEAR : hearth(g, st) ? (1 - B.STALE_GAPS * (st.wear ?? 0) / 100) / B.STALE_FULL : -1 / B.STALE_SETTLE;
+  const f = hearth(g, st);
+  // Green wood fills it faster (#291), and so does a chimney thick with tar (#298).
+  const change = !st.doorShut ? -1 / B.STALE_CLEAR : f ? (1 - B.STALE_GAPS * (st.wear ?? 0) / 100) * smokeOf(f) * (1 + choked(st)) / B.STALE_FULL : -1 / B.STALE_SETTLE;
   const now = clamp(was + change, 0, 1);
   if (now > 0) st.stale = now; else delete st.stale;
   if (home !== st || sleeping) return;

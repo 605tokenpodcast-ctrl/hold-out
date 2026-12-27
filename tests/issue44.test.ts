@@ -124,6 +124,7 @@ describe('#46 bone hooks', () => {
     g.s.minute = midnight(40) + Math.round(sunTimes(40).set * 60); g.s.lastDay = g.day;
     g.hunt('bow', { big: 1, small: 0, tracks: true, light: 'good light', noisy: false });
     expect(g.s.stats.gameCaught).toBe(1);
+    g.actionsHere().find((a) => a.id === 'dress')!.run(); // #295
     expect(g.count('bone')).toBe(B.BONES_FISH + B.BONES_BIG_GAME);
     for (let i = 0; i < 30; i++) g.landFish(() => 0.5);
     expect(g.count('bone')).toBe(B.BONE_MAX);

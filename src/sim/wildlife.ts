@@ -8,6 +8,10 @@ import * as WINTER from './winter';
 import * as DEEP from './deep-winter';
 import * as YARD from './yard';
 import * as TRAPLINE from './trapline';
+import * as ARROWS from './arrows';
+import * as CARCASS from './carcass';
+import * as HIDES from './hides';
+import * as LOAD from './load';
 import { iceState, darkness, dayClimate, goldenWindow } from './climate';
 import { Tile } from './world';
 import { FISH, FISH_KCAL_PER_LB, RESOURCES, num, laterWords, agoWords } from './data';
@@ -128,29 +132,28 @@ export function hunt(g: Game, weapon: 'bow' | 'sling' = g.has('bow') ? 'bow' : '
   const odds = shown ?? g.huntOdds(weapon);
   const roll = g.shared('hunt', ANYWHERE);
   if (odds.yard) YARD.yardStirred(g);
-  if (roll() < odds.big) { const kind = bigKind(odds, roll); takeBig(g, kind); return; }
-  if (roll() < odds.small) takeBird(g, roll); else huntedForNothing(g, weapon);
+  const bow = weapon === 'bow', big = roll() < odds.big, kind = big ? bigKind(odds, roll) : null;
+  if (!big && !(roll() < odds.small)) {
+    huntedForNothing(g, weapon);
+    // #290: some of those hunts you never got a shot, and some you did.
+    if (bow && roll() < B.HUNT_WILD) { g.log('You had one shot, too far, and took it.'); ARROWS.missed(g, roll, ARROWS.nock(g)); }
+    return;
+  }
+  const rough = bow && ARROWS.nock(g);
+  if (rough && roll() < B.ROUGH_MISS) {
+    g.log(`You had a ${kind ?? birdOf(g)} in front of you, and the arrow wandered off wide of it.`, 'warn'); g.morale(kind ? B.BIG_MISS_MORALE : -2);
+    ARROWS.missed(g, roll, rough); return;
+  }
+  if (kind) takeBig(g, kind); else takeBird(g, roll);
+  if (bow) ARROWS.struck(g, roll, rough, !!kind);
 }
 /** What a hunt turned up: in the yard they're all moose. */
 export const bigKind = (odds: HuntOdds, roll: Roll): 'moose' | 'deer' => (roll() < 0.25 || odds.yard ? 'moose' : 'deer');
 
-/** A deer or moose is down: what you can carry, and the rest left lying where you stand. */
+/** A deer or moose is down, and lies where you stand till you dress it (#295). */
 export function takeBig(g: Game, kind: 'deer' | 'moose') {
-  // In deep winter nothing spoils (#37), so all of it keeps if you pack it out before the wolves do.
-  const kcal = g.dressed(kind === 'moose' ? B.MOOSE_KCAL : B.DEER_KCAL);
-  const now = Math.min(B.CARRY_KCAL, kcal);
-  g.gainGame(kind, now);
-  keepBones(g, B.BONES_BIG_GAME);
-  g.s.carcass = { x: g.tx, y: g.ty, kcal: kcal - now, kind };
-  g.s.stats.gameCaught++;
-  g.morale(30);
-  g.lift(3 * 1440);
-  g.log(`You took down a ${kind}! You pack out ${num(now)} calories of meat. About ${num(kcal - now)} more are still on the carcass: come back for it before the scavengers do, and smoke or salt it fast.`, 'good');
-  keen(g);
-  g.event(`shot a ${kind}`);
-  if (YARD.yardHere(g)) YARD.yardKill(g);
-  g.onPublic?.(`took down a ${kind} on day ${g.day}`);
-  g.onStructures?.();
+  CARCASS.downed(g, kind, g.air < 32 ? `You took down a ${kind}! It lies steaming in the cold. All that meat is still on the bone, and the heat is still in it.`
+    : `You took down a ${kind}! It lies there warm and heavy, and there is a long, bloody job ahead of you.`, `shot a ${kind}`, `took down a ${kind}`);
 }
 
 /** The bird the season has: grouse, or ptarmigan once they come down in winter. */
@@ -158,6 +161,7 @@ export const birdOf = (g: Game) => (g.season >= 26 ? 'ptarmigan' : 'grouse');
 export function takeBird(g: Game, roll: Roll, bird = birdOf(g)) {
   const k = g.dressed(bird === 'ptarmigan' ? 450 + 200 * roll() : 350 + 200 * roll());
   g.gain('meat_raw', k);
+  ARROWS.plucked(g); // #290
   g.s.stats.gameCaught++;
   g.morale(5);
   g.log(`Got a ${bird} (${k} cal).`, 'good');
@@ -239,7 +243,7 @@ export function snareActions(g: Game, st: Structure): Action[] {
       g.gain('meat_raw', k); g.s.stats.gameCaught++; g.morale(6);
       st.result = 'caught';
       g.log(`The snare caught a ${name}! (${k} cal)`, 'good'); g.event(`snared a ${name}`);
-      if (big) TRAPLINE.tookHare(g, st.x, st.y);
+      if (big) { TRAPLINE.tookHare(g, st.x, st.y); HIDES.furred(g, 'hare'); }
     } else { st.result = 'empty'; g.log('The snare is empty.'); TRAPLINE.wornOut(g, st.x, st.y); }
     g.onStructures?.();
   }, wait > 0 ? `Too soon. Check again ${laterWords(wait)}` : undefined));
@@ -403,15 +407,16 @@ export function tracksIn(g: Game, chunk: number, day = g.day): boolean {
 }
 
 /** Fresh meat and fish (and fat): what a bear smells, and what draws the camp robbers (#58). */
-export const PERISHABLE = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked', 'fat'];
+export const PERISHABLE = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked', 'organ', 'fat'];
 export function perishableKcal(inv: Record<string, number>): number {
   return PERISHABLE.reduce((a, k) => a + (inv[k] ?? 0), 0);
 }
 
-/** What a bear smells round you: fresh food you hold, and half a kill left within 10 tiles. */
+/** What a bear smells round you: fresh food you hold, hides still wet (#296), and within 10 tiles half a kill left lying, and the guts of one (#295). */
 export function bearSmell(g: Game, cc = g.s.carcass): number {
   const nearKill = cc && Math.hypot(cc.x - g.s.x, cc.y - g.s.y) < 10 ? cc.kcal * 0.5 : 0;
-  return perishableKcal(g.s.inv) + nearKill;
+  const p = g.s.guts, nearGuts = p && Math.hypot(p.x - g.s.x, p.y - g.s.y) < 10 ? B.GUTS_BEAR : 0;
+  return perishableKcal(g.s.inv) + HIDES.reek(g) + nearKill + nearGuts;
 }
 
 /**
@@ -433,6 +438,7 @@ export function musicTonight(g: Game): boolean {
 
 export function nightEvents(g: Game) {
   const day = g.day;
+  LOAD.night(g); // #293: what lies where you aren't
   // A cache only guards the food if it's near where you spend the night.
   const cache = g.s.structures.find((st) => st.type === 'cache' && st.built && Math.hypot(st.x + 0.5 - g.s.x, st.y + 0.5 - g.s.y) <= B.CACHE_REACH);
   // Energy bars are sealed in foil: the mice can't get at them.
@@ -447,7 +453,7 @@ export function nightEvents(g: Game) {
   if (cc) {
     const wolves = g.seasonOf(day) >= 28;
     const take = wolves ? 0.4 : 0.25;
-    cc.kcal = Math.floor(cc.kcal * (1 - take));
+    cc.kcal = Math.floor(cc.kcal * (1 - take * CARCASS.nightTake(g, cc))); // #295: the guts bring more of them
     if (cc.kcal < 500) { g.s.carcass = null; g.log(`Scavengers finished off what was left of the ${cc.kind}.`, 'warn'); }
     else g.log(`${wolves ? 'Wolves' : 'Scavengers'} worked on the ${cc.kind} in the night. About ${num(cc.kcal)} calories are left out there.`, 'warn');
     g.onStructures?.();

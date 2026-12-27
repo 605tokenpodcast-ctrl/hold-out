@@ -22,8 +22,8 @@ const SEAT = 0.1, LEAST = 0.27, OVER = 0.39, KNOTS = 0.47;
 const CREST = 0.2, RIDGE = 0.5;
 const wave = (x: number, y: number, k: number) => 0.55 * Math.sin(x * 1.9 + y * 1.1 + k) + 0.3 * Math.sin(x * 4.3 - y * 3.1 + k * 2.3) + 0.15 * Math.sin(x * 8.7 + y * 7.9 - k * 1.7);
 
-/** `depth`: metres of it half way down the slope. `warm`: a fire is burning inside. `worn`: it lies unevenly on a roof that's going. */
-export function roofSnow(R: Roof, depth: number, load: Load, warm: boolean, worn: boolean, seed: number): THREE.BufferGeometry {
+/** `depth`: metres of it half way down the slope. `warm`: a fire is burning inside. `worn`: it lies unevenly on a roof that's going. `burnt`: the chimney has been on fire, and cleared a wide place round it. */
+export function roofSnow(R: Roof, depth: number, load: Load, warm: boolean, worn: boolean, seed: number, burnt = false): THREE.BufferGeometry {
   const D = depth * mix(0.5, 1, load.full) * (1 - 0.4 * load.shed), slope = Math.atan2(R.rise, R.out), sn = Math.sin(slope), cs = Math.cos(slope), bare = load.shed * 0.5 * R.out;
   // Across: from the ridge out to near the eave, and then round the lip and in under it.
   const xs = [0, 0.13, 0.3, 0.52, 0.8, 1.05, 1.32, 1.6, 1.88, 2.18, 2.48, R.out - 0.03], lip = [72, 50, 25, -5, -45, -95].map((a) => a * Math.PI / 180), cols = (xs.length - 1 + lip.length) * 2 + 1, half = xs.length - 1 + lip.length;
@@ -42,7 +42,7 @@ export function roofSnow(R: Roof, depth: number, load: Load, warm: boolean, worn
     for (let i = 0; i < cols; i++) {
       const c = i - half, side = c < 0 ? 0 : 1, sg = c < 0 ? -1 : 1, n = Math.abs(c), flat = Math.min(n, xs.length - 1), x = xs[flat], t = x / R.out, z = row.at(side, t);
       // How far the stones of a warm chimney have melted it back, further down the slope from them, where the water runs.
-      const off = Math.hypot(Math.max(0, Math.abs(sg * x - CHIMNEY.x) - CHIMNEY.half[0] - (x > Math.abs(CHIMNEY.x) && sg === Math.sign(CHIMNEY.x) ? 0.22 : 0)), Math.max(0, Math.abs(z - CHIMNEY.z) - CHIMNEY.half[1])), melt = warm ? ease(0.1, 0.42, off + 0.07 * wave(x * 3, z * 3, seed)) : 1;
+      const off = Math.hypot(Math.max(0, Math.abs(sg * x - CHIMNEY.x) - CHIMNEY.half[0] - (x > Math.abs(CHIMNEY.x) && sg === Math.sign(CHIMNEY.x) ? 0.22 : 0)), Math.max(0, Math.abs(z - CHIMNEY.z) - CHIMNEY.half[1])), melt = burnt ? ease(0.4, 0.95, off + 0.14 * wave(x * 3, z * 3, seed)) : warm ? ease(0.1, 0.42, off + 0.07 * wave(x * 3, z * 3, seed)) : 1;
       // Thin at the ridge and thick at the eaves, humped here and there; over a pole it's never less than covers it.
       const lump = D * (worn ? 0.34 : 0.16) * wave(x * 1.3 * sg, z * 1.2, seed + side), thick = Math.max(LEAST + 0.05 * t, 0.24 + D * mix(0.45, 1.2, ease(0, 1, t)) + lump, mix(LEAST, OVER, row.pole * (1 - 0.6 * load.shed)));
       const kept = melt * (bare ? ease(bare - 0.18, bare + 0.3, x + 0.22 * wave(z * 1.1, 2, seed + 7)) : 1), up = SEAT + (thick - SEAT) * kept * row.k - (row.k * kept < 0.02 ? 0.05 : 0);

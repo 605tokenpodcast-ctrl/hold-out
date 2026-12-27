@@ -76,7 +76,7 @@ describe('big game in deep snow', () => {
 
 describe('hunting the yard', () => {
   const g = campOn(55, 12), day = plainDay(g, 55), y = yardOf(g)!;
-  const inYard = (hour: number, waited: number, d = day) => { when(g, d, hour); at(g, y.x, y.y); g.s.yard = { found: d, heard: g.s.minute - waited, taken: 0, near: true }; return huntOdds(g, 'bow'); };
+  const inYard = (hour: number, waited: number, d = day) => { when(g, d, hour); at(g, y.x, y.y); g.s.gear.arrows = 9; g.s.yard = { found: d, heard: g.s.minute - waited, taken: 0, near: true }; return huntOdds(g, 'bow'); };
 
   it('at first light, once they have settled, is as good as an autumn hunt on fresh tracks', () => {
     const o = inYard(DAWN(day), 700);

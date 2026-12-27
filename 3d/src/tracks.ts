@@ -126,9 +126,11 @@ export class Tracks {
     for (const [i, w] of this.wear) { const v = this.worn(w, m); if (v > 0.04) put(i % g.world.w, Math.floor(i / g.world.w), v); }
   }
 
-  add(x: number, y: number, ang: number, soft: boolean, shoe = false, crust = false) {
+  /** How loaded down you were as you left a step (#293), of those made since you sat down to it. */
+  private laden = new WeakMap<TrailPoint, number>();
+  add(x: number, y: number, ang: number, soft: boolean, shoe = false, crust = false, load = 0) {
     this.pts.push({ x: x * PX, y: y * PX, ang, minute: this.g.s.minute, soft, ...(shoe ? { shoe } : {}), ...(crust ? { crust } : {}) });
-    const p = this.pts[this.pts.length - 1]; this.walked(p, this.pts[this.pts.length - 2]); this.born.set(p, this.now);
+    const p = this.pts[this.pts.length - 1]; this.walked(p, this.pts[this.pts.length - 2]); this.born.set(p, this.now); if (load > 0.05) this.laden.set(p, Math.min(1.1, load));
     if (this.pts.length > TRAIL_CAP + 400) this.pts.splice(0, this.pts.length - TRAIL_CAP);
     this.dirty = 1;
     if (++this.unsaved >= 60) this.save();
@@ -169,7 +171,8 @@ export class Tracks {
       if (a <= 0.03) continue;
       steps.push({ p, deep, left: a / PRINT_ALPHA.snow, far: this.far.get(p)!, born: this.born.get(p) ?? -9, i });
       // Wading in boots you plough a furrow, with no print to be seen in it; and the toboggan smooths over what it's drawn across.
-      if (deep < 1) M.add(p.shoe ? 'snowshoe' : 'boot', p.x / PX, p.y / PX, p.ang, p.shoe ? 0.84 : 0.36, (p.shoe ? a * 0.85 : a) * (slid.over(p) ? 0.3 : 1), !p.soft, isLeft(this.pts[i - 1], p, p.ang));
+      const under = this.laden.get(p) ?? 0; // a load treads each one deeper, and its edges break
+      if (deep < 1) M.add(p.shoe ? 'snowshoe' : 'boot', p.x / PX, p.y / PX, p.ang, (p.shoe ? 0.84 : 0.36) * (1 + 0.08 * under), (p.shoe ? a * 0.85 : a) * (slid.over(p) ? 0.3 : 1) * (1 + 0.6 * under), !p.soft, isLeft(this.pts[i - 1], p, p.ang));
       n++;
     }
     this.grooves?.lay([...furrows(steps, { x: s.x * S, z: s.y * S }), ...slid.track]);

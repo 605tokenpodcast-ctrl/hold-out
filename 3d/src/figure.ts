@@ -11,6 +11,7 @@ import { loadLods } from './lods';
 import { DETAIL, JOINTED, groupShape, model as built, modelReady, picture, relief, ranged, seat } from './models';
 import { packed } from './packed';
 import { fabric } from './paint';
+import { WORN_COLOR, WORN_PARS, WORN_VMAIN, WORN_VPARS, garbU, type GarbU } from './worn';
 
 type V = [number, number, number];
 interface Head { corners: number; runs: number[]; slots: string[]; tools: [number, number][] }
@@ -118,26 +119,27 @@ function shape(kind: 'you' | 'medic'): THREE.BufferGeometry {
 }
 
 /** What the weather and the weeks do to the look of a figure. */
-export interface Wear { frost: { value: number }; wet: { value: number }; thin: { value: number }; mitt: { value: number } }
+export interface Wear { frost: { value: number }; wet: { value: number }; thin: { value: number }; mitt: { value: number }; /** Coat, boots and mittens worn, holed or mended (./worn.ts). */ garb: GarbU }
 /** What your needs do to your skin (./needs.ts): stains under the eyes and so on where the two pictures have them, tints all over, red eyes, and the rag on a cut hand. */
 export interface Skin { a: { value: THREE.Vector3 }; b: { value: THREE.Vector3 }; pale: { value: number }; green: { value: number }; red: { value: number }; rag: { value: number } }
 
 function cloth(w: Wear): THREE.MeshLambertMaterial {
   return patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
     // Boots and mitts have a leather's gleam, and soaked cloth a dull one.
-    key: 'figure', rim: 0.9, shine: { gloss: 'vWeave.w * 0.34 + uWet * vStuff.y * 0.4' }, uniforms: { uFrostK: w.frost, uWet: w.wet, uThin: w.thin, uMitt: w.mitt, uWeave: { value: fabric() } },
-    vpars: 'attribute vec4 aWeave; attribute vec4 aStuff; uniform float uThin; varying vec3 vOP; varying vec3 vON; varying vec4 vWeave; varying vec4 vStuff;',
+    key: 'figure', rim: 0.9, shine: { gloss: 'vWeave.w * 0.34 + uWet * vStuff.y * 0.4' }, uniforms: { uFrostK: w.frost, uWet: w.wet, uThin: w.thin, uMitt: w.mitt, uWeave: { value: fabric() }, ...w.garb },
+    vpars: WORN_VPARS + 'attribute vec4 aWeave; attribute vec4 aStuff; uniform float uThin; varying vec3 vOP; varying vec3 vON; varying vec4 vWeave; varying vec4 vStuff;',
     // Worked out after the joints have moved it, since the light, haze and frost need where it really is.
-    vmain: `transformed -= normal * aStuff.z * uThin * 0.011;
+    vmain: `transformed -= normal * aStuff.z * uThin * 0.011; ${WORN_VMAIN}
       vOP = position; vON = normal; vWeave = aWeave; vStuff = aStuff;
       ${JOINTED}`,
-    pars: `varying vec3 vOP; varying vec3 vON; varying vec4 vWeave; varying vec4 vStuff; uniform float uFrostK, uWet, uMitt; uniform sampler2D uWeave; float weaveH = 0.0;`,
+    pars: `varying vec3 vOP; varying vec3 vON; varying vec4 vWeave; varying vec4 vStuff; uniform float uFrostK, uWet, uMitt; uniform sampler2D uWeave; float weaveH = 0.0; ${WORN_PARS}`,
     color: `{ float near = 1.0 - smoothstep(6.0, 14.0, distance(vWP, uEye));
       vec3 w = pow(abs(normalize(vON)), vec3(4.0)); w /= w.x + w.y + w.z;
       vec4 t = texture2D(uWeave, vOP.zy * 5.0) * w.x + texture2D(uWeave, vOP.xz * 5.0) * w.y + texture2D(uWeave, vOP.xy * 5.0) * w.z;
       weaveH = dot(t - 0.5, vWeave) * near;
       float worn = vnoise(vOP.xy * vec2(9.0, 13.0) + vOP.z * 11.0) - 0.5, any = clamp(dot(vWeave, vec4(1.3)), 0.0, 1.0);
       diffuseColor.rgb *= 1.0 + weaveH * 0.75 + worn * 0.2 * any;
+      ${WORN_COLOR}
       diffuseColor.rgb *= 1.0 - 0.5 * uWet * vStuff.y;
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.48, 0.55, 0.62), uMitt * vStuff.w * 0.85);
       if (uFrostK > 0.01) {
@@ -204,11 +206,11 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }) {
   // Both sides: the coat's skirt is a sheet, and shows its lining when you crouch.
   return patch(new THREE.MeshLambertMaterial({ map: picture('survivor'), ...relief('survivor_n'), side: THREE.DoubleSide }), {
     plain,
-    key: medic ? 'made-medic' : 'made', shine: { gloss: 'vDye.a * (1.0 - 0.8 * gDirt) * (1.0 + 0.35 * weaveH) + uWet * vStuff.y * 0.4', metal: 'smoothstep(0.5, 0.7, vDye.a)' }, uniforms: { uFrostK: w.frost, uWet: w.wet, uMitt: w.mitt, uWeave: { value: fabric() } },
-    vpars: 'attribute vec4 aStuff; attribute vec4 aDye; attribute vec4 aWeave; varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave;',
-    vmain: `vOP = position; vON = normal; vStuff = aStuff; vDye = aDye; vWeave = aWeave;
+    key: medic ? 'made-medic' : 'made', shine: { gloss: 'vDye.a * (1.0 - 0.8 * gDirt) * (1.0 + 0.35 * weaveH) + uWet * vStuff.y * 0.4', metal: 'smoothstep(0.5, 0.7, vDye.a)' }, uniforms: { uFrostK: w.frost, uWet: w.wet, uMitt: w.mitt, uWeave: { value: fabric() }, ...(medic ? {} : w.garb) },
+    vpars: (medic ? '' : WORN_VPARS) + 'attribute vec4 aStuff; attribute vec4 aDye; attribute vec4 aWeave; varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave;',
+    vmain: `vOP = position; vON = normal; vStuff = aStuff; vDye = aDye; vWeave = aWeave; ${medic ? '' : WORN_VMAIN}
       ${JOINTED}`,
-    pars: 'varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave; uniform float uFrostK, uWet, uMitt; uniform sampler2D uWeave; float weaveH = 0.0, gDirt = 0.0;',
+    pars: 'varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave; uniform float uFrostK, uWet, uMitt; uniform sampler2D uWeave; float weaveH = 0.0, gDirt = 0.0;' + (medic ? '' : WORN_PARS),
     color: `if (vDye.r >= 0.0) diffuseColor.rgb = min(vec3(0.9), mix(dot(diffuseColor.rgb, vec3(0.3333)) * vDye.rgb, diffuseColor.rgb, ${medic ? '0.0' : OWN.toFixed(2)}));
       if (uSheen > 0.5) {
         float any = min(1.0, dot(vWeave, vec4(1.6)));
@@ -225,7 +227,7 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }) {
         if (vStuff.z > 0.0 && much > 0.12) gDirt = vStuff.z * smoothstep(0.62, 0.1, blot + (vnoise(vOP.xy * 130.0 + vOP.z * 90.0) - 0.5) * 0.3 + 0.55 - much) * min(1.0, much * 1.3);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.062, 0.047, 0.031) * (0.75 + 0.5 * blot), gDirt * 0.72);
       }
-      ${medic ? SEWN : ''}
+      ${medic ? SEWN : WORN_COLOR}
       diffuseColor.rgb *= 1.0 - 0.5 * uWet * vStuff.y;
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.48, 0.55, 0.62), uMitt * vStuff.w * 0.85);
       ${FROSTED('vStuff.x')}`,
@@ -340,7 +342,7 @@ function kitShape(): THREE.BufferGeometry {
 
 export interface Body { mesh: THREE.SkinnedMesh; bones: THREE.Bone[]; mat: THREE.Material; wear: Wear; skin: Skin; /** What else is drawn of it, and all its materials. */ more: THREE.SkinnedMesh[]; mats: THREE.Material[]; made: boolean }
 export function makeBody(kind: 'you' | 'medic'): Body {
-  const wear: Wear = { frost: { value: 0 }, wet: { value: 0 }, thin: { value: 0 }, mitt: { value: 0 } }, mat = cloth(wear), mesh = new THREE.SkinnedMesh(bodyShape(kind), mat);
+  const wear: Wear = { frost: { value: 0 }, wet: { value: 0 }, thin: { value: 0 }, mitt: { value: 0 }, garb: garbU() }, mat = cloth(wear), mesh = new THREE.SkinnedMesh(bodyShape(kind), mat);
   const bones = BONES.map((b) => { const o = new THREE.Bone(); o.name = b.name; return o; });
   BONES.forEach((b, i) => { if (b.parent < 0) { bones[i].position.copy(b.at); mesh.add(bones[i]); } else { bones[i].position.copy(b.at).sub(BONES[b.parent].at); bones[b.parent].add(bones[i]); } });
   mesh.updateMatrixWorld(true); mesh.bind(new THREE.Skeleton(bones));

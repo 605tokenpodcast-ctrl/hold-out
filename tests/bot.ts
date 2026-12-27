@@ -5,6 +5,7 @@ import { WorldObject } from '../src/sim/world';
 import { iceState } from '../src/sim/climate';
 import { remedyWait } from '../src/sim/medical';
 import { siteProfile } from '../src/sim/camp';
+import { timber } from '../src/sim/wood';
 
 /** A simple, sensible bot player used to sanity-check balance. */
 /**
@@ -145,6 +146,8 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
     if (best) { goTo(best[0] + 0.5, best[1] + 0.5); find('moss')?.run(); goHome(); }
     return !!best;
   };
+  /** A log on: a dry one if there's any, and otherwise whatever's on the pile. */
+  const addLog = () => find('fuel-log') ?? find('fuel-gbirch') ?? find('fuel-gspruce') ?? find('fuel-stick');
   const fresh = () => ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + g.count(k), 0);
   const built = (type: string) => g.s.structures.find((st) => st.type === type && st.built);
   /** A tile of the given kind, at least minDist from home, nearest first. */
@@ -192,6 +195,8 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
     // Something worth a photo.
     const ph = find('photo');
     if (ph) ph.run();
+    // Hot leather, or a chimney afire or about to be: even a careless player sees to that.
+    for (const id of ['choke', 'damp', 'back']) find(id)?.run();
     // Fire upkeep.
     if (!fire()) {
       while (g.count('stick') < 5 && !g.s.exit) if (!harvest(['deadfall'], 'deadfall') && !nearest(['deadfall'])) break;
@@ -208,13 +213,13 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
     for (let n = 0; n < 3 && g.s.survivor.hydration < 30 && !g.s.exit; n++) { if (g.count('water') > 0) g.drink(); else { const b = find('boil') ?? find('drink-raw'); if (b) b.run(); else break; } }
     // Chilled: warm up by the fire before anything else (a player watches the body-heat bar).
     if (v.core < (g.day >= 30 ? 96.8 : 95.5) && f.fuel > 0) {
-      if (f.fuel < 120) find('fuel-log')?.run();
+      if (f.fuel < 120) addLog()?.run();
       g.realTick(30, false);
       continue;
     }
     // Night: stoke and sleep.
     if (h >= 20 || h < 6) {
-      for (let n = 0; n < 8 && f.fuel < 600 && g.count('log') > 0 && !g.s.exit; n++) { const a = find('fuel-log'); if (!a) break; a.run(); }
+      for (let n = 0; n < 8 && f.fuel < 600 && timber(g) > 0 && !g.s.exit; n++) { const a = addLog(); if (!a) break; a.run(); }
       g.sleepAction().run();
       continue;
     }
@@ -249,6 +254,8 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
         g.craftOptions().find((a) => a.id === 'pitch-dress' && !a.disabled)?.run();
       }
     }
+    // The rod is about gone: a bow drill, or there's no fire at all (#297).
+    if (g.craftOptions().some((a) => a.id === 'bowdrill') && g.count('stick') >= 3 && cordage(1) && craft('bowdrill')) continue;
     // #46: once the steel hooks run low, carve bone ones from the catch (keep a few spare).
     if (g.has('line') && g.s.gear.hooks + (g.s.gear.bonehooks ?? 0) < 3 && g.count('bone') >= 1 && craft('bonehook')) continue;
     // Shelter progression.
@@ -270,7 +277,7 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
     }
     if (!shelters.some((s) => s.type === 'aframe' || s.type === 'cabin')) {
       // Leave lean-to spot: build next to it.
-      if (g.count('log') < 14) { harvest(['spruce', 'birch'], 'fell'); continue; }
+      if (timber(g) < 14) { harvest(['spruce', 'birch'], 'fell'); continue; }
       if (g.count('bough') < 25) { harvest(['spruce'], 'boughs'); continue; }
       if (g.count('moss') < 15) { gatherMoss(); continue; }
       build('aframe'); continue;
@@ -280,13 +287,20 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
       const sn = g.s.structures.filter((st) => st.built && ['leanto', 'debris', 'aframe', 'cabin'].includes(st.type)).map((st) => siteProfile(g, st.x, st.y).snag).find((o) => o);
       if (sn && goTo(sn.x + 0.5, sn.y + 1.2)) { find('snag')?.run(); goHome(); continue; }
     }
+    // The place reeks of tar: only now do they think of the chimney.
+    const sooty = g.s.structures.find((st) => st.built && (st.sooty ?? 0) >= 3);
+    if (sooty) {
+      if (g.count('bough') < 2) harvest(['spruce'], 'boughs');
+      if (g.count('stick') < 1) harvest(['deadfall'], 'deadfall');
+      goTo(sooty.x + 0.5, sooty.y + 0.5); const a = g.structureActions(sooty).find((x) => x.id === 'sweep' && !x.disabled); a?.run(); goHome(); if (a) continue;
+    }
     // Move the tarp up onto the A-frame roof.
     const af = built('aframe');
     if (af && g.has('tarp') && g.s.gear.tarp > 0 && !af.tarped) {
       goTo(af.x + 0.5, af.y + 0.5); const a = g.structureActions(af).find((x) => x.id === 'tarproof'); a?.run(); goHome(); if (a) continue;
     }
     // Wood stock.
-    if (g.count('log') < 10) { harvest(['spruce', 'birch'], 'fell'); continue; }
+    if (timber(g) < 10) { harvest(['spruce', 'birch'], 'fell'); continue; }
     // A smoking rack by the fire, then a raised cache for the food.
     if (!g.s.structures.some((st) => st.type === 'rack') && !noRoom.has('rack')) {
       if (g.count('stick') < 10) { if (harvest(['deadfall'], 'deadfall')) continue; }
@@ -294,14 +308,14 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
       noRoom.add('rack');
     }
     if (!g.s.structures.some((st) => st.type === 'cache') && !noRoom.has('cache')) {
-      if (g.count('log') < 10 + 8) { if (harvest(['spruce', 'birch'], 'fell')) continue; }
+      if (timber(g) < 10 + 8) { if (harvest(['spruce', 'birch'], 'fell')) continue; }
       else if (cordage(3) && build('cache')) continue;
       noRoom.add('cache');
     }
     // Food: a carcass to pack out first.
     const cc = g.s.carcass;
-    if (cc) {
-      goTo(cc.x + 0.5, cc.y + 0.5); find('haul')?.run(); goHome();
+    if (cc && (cc.whole || cc.kcal > 0)) {
+      goTo(cc.x + 0.5, cc.y + 0.5); (find('dress') ?? find('haul'))?.run(); goHome();
       if (g.count('meat_raw') > 0) { find('smoke')?.run(); find('salt')?.run(); find('cook')?.run(); }
       continue;
     }
@@ -360,7 +374,7 @@ export function playBot(seed: string, slot: number, kit: string[], maxDays = 90,
     const fit = v.startWeight - v.weight < 18 || (cabin && cabin.progress >= 1200); // finish (or repair) one that's well along
     if (CABIN[strategy] && h >= 8 && h < 16 && fit && (cabin ? !cabin.built : g.day >= 4 && g.day <= 20 && (g.has('axe') || g.has('saw')) && !noRoom.has('cabin'))) {
       if (cabin) { if (work(cabin)) continue; }
-      else if (g.count('log') < 10 + 40) { if (harvest(['spruce', 'birch'], 'fell')) continue; }
+      else if (timber(g) < 10 + 40) { if (harvest(['spruce', 'birch'], 'fell')) continue; }
       else if (g.count('moss') < 30) { if (gatherMoss()) continue; }
       else if (g.count('stone') < 12) { if (harvest(['rocks'], 'stones')) continue; }
       else { if (build('cabin')) continue; noRoom.add('cabin'); }

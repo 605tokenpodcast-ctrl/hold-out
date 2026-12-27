@@ -84,4 +84,5 @@ const stained = (g: THREE.BufferGeometry, how: (x: number, y: number, z: number)
 const STOUT = 1.24;
 /** The stones built in Blender, with that on them, and the chimney's where they stand over the cabin's floor. */
 export const sootyChimney = (soot: number) => (soot ? stained(gear('chimney'), (x, y, z) => chimneyStain(soot, x, y, z)) : gear('chimney')).scale(STOUT, STOUT, STOUT).translate(0, CHIMNEY.top - 3.55 * STOUT, 0);
-export const sootyHearth = (soot: number) => (soot ? stained(gear('hearth'), (x, y, z) => hearthStain(soot, x, y, z)) : gear('hearth'));
+/** `tar`: baked on so thick that it shines (gear.ts gives the blackest of it that). */
+export const sootyHearth = (soot: number, tar = false) => (soot ? stained(gear('hearth'), (x, y, z) => hearthStain(soot, x, y, z) * (tar ? 1.1 : 1)) : gear('hearth'));

@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { FIRE_COLD } from './firemarks';
 import { Build, STEEL, patch } from './kit';
 import { loadModel, model, picture, relief } from './models';
+import { RIMED } from './rime';
 
 export type Gear = 'ring' | 'coals' | 'brand' | 'bag' | 'blanket' | 'pad' | 'sack' | 'snowshoe' | 'fishdry' | 'strip' | 'strip2' | 'fishraw' | 'joint' | 'hide' | 'hearth' | 'chimney' | 'quinzhee';
 export const loadGear = () => loadModel('camp');
@@ -85,6 +86,11 @@ export function between(a: THREE.Vector3, b: THREE.Vector3, high: number, thick 
   const d = b.clone().sub(a), len = d.length();
   return new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()), new THREE.Vector3(thick, len / 2 / high, thick));
 }
+/** The blackest of the chimney's stones are crusted with tar (#298), and that shines: the fire winks in every lump of it. */
+const TAR = `
+      #if NUM_POINT_LIGHTS > 0
+        if (vColor.r < 0.085) { vec3 to = normalize(vViewPosition), way = pointLights[0].position + vViewPosition; float far = length(way), wink = max(0.0, dot(normal, normalize(way / far + to))); wink *= wink; wink *= wink; wink *= wink; outgoingLight += min(pointLights[0].color.r / (1.0 + far * far), 5.0) * vec3(1.0, 0.56, 0.27) * (0.012 * wink + 0.1 * wink * wink * wink * wink) * smoothstep(0.085, 0.05, vColor.r); }
+      #endif`;
 /** `cool`: everything as it is; `stone`: the same, with a rock's own pits and specks close to, from its photo; `ring`: that by a burning fire; `hot`: charcoal, alight wherever its cracks are painted orange. */
 export function gearMats(rock: THREE.Texture) {
   const mat = () => new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('camp'), ...relief('camp_n') });
@@ -95,8 +101,10 @@ export function gearMats(rock: THREE.Texture) {
       }` };
   return {
     cool: patch(mat(), { key: 'gear', snow: true, lie: [0.5, 0.95], hold: 0.85, cut: true, shine: { wet: 0.7 } }),
+    /** Food hung up or set down: rimed when it's frozen (#294). */
+    food: patch(mat(), { key: 'gear-food', snow: true, lie: [0.5, 0.95], hold: 0.85, cut: true, shine: { wet: 0.7 }, ...RIMED }),
     // Only the cabin's: no snow stays where the smoke comes out and has blackened it.
-    stone: patch(mat(), { key: 'gear-stone', snow: true, lie: [0.5, 0.95], hold: '0.85 * smoothstep(0.3, 0.85, vColor.r)', cut: true, shine: { wet: 0.8, grain: 0.007 }, ...pits }),
+    stone: patch(mat(), { key: 'gear-stone', snow: true, lie: [0.5, 0.95], hold: '0.85 * smoothstep(0.3, 0.85, vColor.r)', cut: true, shine: { wet: 0.8, grain: 0.007 }, ...pits, glow: TAR }),
     /** The ring of a fire that's out, and its ash. */
     cold: patch(mat(), { key: 'gear-cold', cut: true, shine: { wet: 0.8, grain: 0.007 }, uniforms: { ...pits.uniforms, ...FIRE_COLD.uniforms }, pars: pits.pars + FIRE_COLD.pars, color: pits.color + FIRE_COLD.color }),
     /** Stones round a fire that's burning: the lit ground throws some of its light back at their dark sides. No snow lies on them. */

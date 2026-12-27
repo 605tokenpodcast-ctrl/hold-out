@@ -7,6 +7,7 @@ import { SHELTER_TYPES } from '../../src/sim/data';
 import { CACHE_BUNDLES } from '../../src/game/camp-stores';
 import { Camp, fireLay, inHearth, ringOf } from '../src/camp';
 import { gearReady, loadGear, loadRaised, toolsReady } from '../src/gear';
+import { hangKey, hangs, poleFor } from '../src/hides3d';
 import { S, isHomely, rand } from '../src/kit';
 import type { Land } from '../src/land';
 import { loadModel, model } from '../src/models';
@@ -32,14 +33,14 @@ describe('the camp', () => {
     // The plain sacks first: nothing has come yet.
     for (const made of [false, true]) {
       if (made) { await loadGear(); await loadRaised(); expect(gearReady()).toBe(true); }
-      const of = () => (made ? camp.mats.gear!.cool : camp.mats.cloth);
+      const of = () => (made ? camp.mats.gear!.food : camp.mats.cloth);
       look({ log: 30, water: 5 }); expect(corners(camp.group, of()), 'bare').toBe(0);
       const seen = [50, 2000, 5000, 10000, 30000].map((n) => corners(look({ fish_raw: n / 2, pemmican: n / 2, log: 30 }).group, of()));
       const one = seen[0]; expect(one).toBeGreaterThan(0); expect(seen.map((n) => n / one)).toEqual(CACHE_BUNDLES.slice(1));
       const built = camp.built; look({ fish_raw: 14900, pemmican: 14900, log: 30 }); expect(camp.built, 'a mouthful changes nothing').toBe(built);
       look({ fish_raw: 0 }); expect(corners(camp.group, of()), 'eaten up').toBe(0);
     }
-    g.s.structures[0].built = false; look({ pemmican: 9000 }); expect(corners(camp.group, camp.mats.gear!.cool), 'not built yet').toBe(0);
+    g.s.structures[0].built = false; look({ pemmican: 9000 }); expect(corners(camp.group, camp.mats.gear!.food), 'not built yet').toBe(0);
     camp.dispose();
   });
 
@@ -171,13 +172,11 @@ describe('the camp', () => {
     for (const c of [camp, back, elsewhere]) c.dispose(); vi.unstubAllGlobals();
   });
 
-  it('hangs up the hide of the last big kill, however long the log has got', () => {
+  it('hangs up the hides and pelts you hold, and takes them down as you use them (#296)', () => {
     const { g, camp } = camped('leanto'), hung = () => { camp.refresh(); return (camp as unknown as { parts: Map<string, { look: string }> }).parts.get('hide')?.look.split('|')[0]; };
-    expect(hung()).toBeUndefined(); for (let i = 0; i < 230; i++) g.log(`A quiet hour, ${i}.`);
-    expect(g.s.log.length, 'the log keeps only so many lines').toBeLessThan(230); expect(hung()).toBeUndefined();
-    g.log('You took down a deer! You pack out 9,000 calories of meat.', 'good'); expect(hung()).toBe('deer');
-    g.log('You took down a moose! You pack out 90,000 calories of meat.', 'good'); expect(hung()).toBe('moose');
-    for (let i = 0; i < 230; i++) g.log(`Another quiet hour, ${i}.`); expect(hung(), 'till the log has forgotten it').toBeUndefined(); camp.dispose();
+    g.s.inv = {}; expect(hung()).toBeUndefined(); g.log('You took down a deer! You pack out 9,000 calories of meat.', 'good'); expect(hung(), 'its hide is still on it').toBeUndefined();
+    g.s.inv.hide_raw = 2; const raw = hung(); expect(raw).toBe(hangKey(hangs(g.s.inv))); expect(raw).toBeTruthy(); const built = camp.built; camp.refresh(); expect(camp.built).toBe(built);
+    g.s.inv = { hide: 2, pelt: 1 }; expect(hung()).not.toBe(raw); g.s.inv = {}; expect(hung()).toBeUndefined(); camp.dispose();
   });
 
   it("says of every corner whether it's a shelter's or stands on posts, so that the cutaway leaves your shelters whole, and a cache its legs (#274)", () => {
@@ -202,10 +201,10 @@ describe('the camp', () => {
     camp.dispose();
   });
 
-  it('#274: a cache, a rack and a drying hide stand with every post in the ground, on a slope too', () => {
-    const { g } = camped('cache', 'rack', 'campfire'), slope = (x: number, y: number) => 0.31 * x - 0.24 * y; g.s.log.push({ minute: 0, text: 'You took down a moose!', tone: 'good' } as never);
+  it('#274: a cache, a rack and a pole of hides stand with every post in the ground, on a slope too', () => {
+    const { g } = camped('cache', 'rack', 'campfire'), slope = (x: number, y: number) => 0.31 * x - 0.24 * y; g.s.inv = { hide_raw: 2 }; const long = poleFor(hangs(g.s.inv)) / 2 + 0.04;
     const camp = new Camp(g, { relief: { at: slope }, floor: slope } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, {} as Textures); camp.refresh(true); camp.group.updateMatrixWorld(true);
-    const parts = (camp as unknown as { parts: Map<string, { o: THREE.Object3D }> }).parts, v = new THREE.Vector3(), feet: [string, [number, number][]][] = [['st900', [-0.715, 0.715].flatMap((x) => [-0.605, 0.605].map((z): [number, number] => [x, z]))], ['st901', [-0.75, 0.75].flatMap((x) => [-0.42, 0.42].map((z): [number, number] => [x, z]))], ['hide', [[-1.19, 0], [1.19, 0]]]];
+    const parts = (camp as unknown as { parts: Map<string, { o: THREE.Object3D }> }).parts, v = new THREE.Vector3(), feet: [string, [number, number][]][] = [['st900', [-0.715, 0.715].flatMap((x) => [-0.605, 0.605].map((z): [number, number] => [x, z]))], ['st901', [-0.75, 0.75].flatMap((x) => [-0.42, 0.42].map((z): [number, number] => [x, z]))], ['hide', [-long, long].flatMap((x) => [-0.42, 0.42].map((z): [number, number] => [x, z]))]];
     for (const [name, at] of feet) { const o = parts.get(name)!.o; for (const [fx, fz] of at) {
       let least = Infinity; o.traverse((c) => { const m = c as THREE.Mesh; if (!m.isMesh) return; const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) if (Math.hypot(p.getX(i) - fx, p.getZ(i) - fz) < 0.22) { v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); least = Math.min(least, v.y - slope(v.x / S, v.z / S)); } });
       expect(least, `${name}, the post at ${fx}, ${fz}`).toBeLessThan(-0.05);

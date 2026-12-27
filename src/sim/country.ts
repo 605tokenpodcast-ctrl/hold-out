@@ -16,7 +16,10 @@ import { hash2 } from './rng';
 import { goldenWindow, darkness } from './climate';
 import { longNightHours } from './nights';
 import { num } from './data';
-import { keen, keepBones } from './wildlife';
+import { keepBones } from './wildlife';
+import * as ARROWS from './arrows';
+import { downed } from './carcass';
+import { furred } from './hides';
 import * as WILD from './wild';
 
 // ---------- #53 Tallow and pemmican ----------
@@ -99,7 +102,7 @@ export function lampWarmth(g: Game): number {
 /** Which kind of food this is, for boredom: what it tastes like, not what it's made of. */
 export function family(res: string): string | null {
   if (res.startsWith('fish_')) return 'fish';
-  if (res.startsWith('meat_')) return 'meat';
+  if (res.startsWith('meat_') || res === 'organ') return 'meat';
   if (res === 'fat' || res === 'tallow') return 'fat';
   if (res === 'berries' || res === 'roots' || res === 'mushrooms') return 'wild';
   if (res === 'bannock') return 'bread';
@@ -182,18 +185,13 @@ export function callAction(g: Game): Action[] {
     const r = roll();
     const p = B.MOOSE_CALL * weather * quiet * WILD.lean(g) * g.gameLuck; // #117: a lean year too
     if (r < p) {
-      const kcal = g.dressed(B.MOOSE_KCAL);
-      const now = Math.min(B.CARRY_KCAL, kcal);
-      g.gainGame('moose', now);
-      keepBones(g, B.BONES_BIG_GAME);
-      g.s.carcass = { x: g.tx, y: g.ty, kcal: kcal - now, kind: 'moose' };
-      g.s.stats.gameCaught++;
-      g.morale(30); g.lift(3 * 1440);
-      g.log(`A bull answered, grunting, and came crashing through the willows straight to you. One arrow. You pack out ${num(now)} calories of meat; about ${num(kcal - now)} more are still on him.`, 'good');
-      keen(g);
-      g.event('called in a bull moose');
-      g.onPublic?.(`called in a bull moose on day ${g.day}`);
-      g.onStructures?.();
+      const rough = ARROWS.nock(g); // #290
+      if (rough && roll() < B.ROUGH_MISS) {
+        g.morale(B.BIG_MISS_MORALE); g.log('A bull answered, grunting, and came crashing through the willows straight to you. The arrow wandered off wide of him, and he was gone.', 'bad');
+        ARROWS.missed(g, roll, rough); return;
+      }
+      downed(g, 'moose', 'A bull answered, grunting, and came crashing through the willows straight to you. One arrow. He went forty yards and lay down.', 'called in a bull moose', 'called in a bull moose');
+      ARROWS.struck(g, roll, rough, true);
     } else if (r < p + B.BULL_CHARGE) {
       g.morale(-8);
       if (g.s.survivor.sprainMin === 0 && roll() < 0.3) { g.s.survivor.sprainMin = 2 * 1440; g.log('A bull came in angry, hackles up, and charged. You threw yourself behind a spruce and turned your ankle. He thrashed the brush and left.', 'bad'); }
@@ -202,7 +200,7 @@ export function callAction(g: Game): Action[] {
     } else {
       g.log(goldenWindow(g.day, g.hour) ? 'You grunt into the horn and wait. Once something answers far off, then nothing.' : 'You grunt into the horn and wait, but nothing answers.');
     }
-  }, g.climate.weather === 'blizzard' ? 'Nothing moves in a blizzard' : !goldenWindow(g.day, g.hour) ? 'Bulls answer at dawn and dusk' : undefined)];
+  }, g.climate.weather === 'blizzard' ? 'Nothing moves in a blizzard' : !ARROWS.quiver(g) ? ARROWS.NO_ARROWS : !goldenWindow(g.day, g.hour) ? 'Bulls answer at dawn and dusk' : undefined)];
 }
 /** Shared luck everywhere (same as the hunt): the same call on the same day goes the same way for everyone. */
 const ANYWHERE = -1;
@@ -253,7 +251,7 @@ function takeBeaver(g: Game, how: string) {
   b.taken++;
   g.gain('meat_raw', g.dressed(B.BEAVER_KCAL));
   g.gain('fat', B.BEAVER_FAT);
-  keepBones(g, 1);
+  keepBones(g, 1); furred(g, 'beaver'); // #296
   g.s.stats.gameCaught++;
   g.morale(8);
   g.log(`${how} A big beaver, heavy with fat: ${num(g.dressed(B.BEAVER_KCAL))} calories of dark meat and ${num(B.BEAVER_FAT)} of fat from its tail.${b.taken >= B.BEAVER_MAX ? ' That is all this colony can spare.' : ''}`, 'good');
@@ -287,9 +285,13 @@ export function beaverActions(g: Game): Action[] {
   if (g.has('bow') && !frozen) {
     out.push(g.act('bbow', 'Wait by the lodge with the bow', 120, 1.2, () => {
       const roll = g.shared('beaver-bow', ANYWHERE);
-      if (roll() < B.BEAVER_BOW * WILD.lean(g) * g.gameLuck) takeBeaver(g, 'A V of ripples came across the pond in the half-light, and you had your shot.');
+      if (roll() < B.BEAVER_BOW * WILD.lean(g) * g.gameLuck) {
+        const rough = ARROWS.nock(g);
+        if (rough && roll() < B.ROUGH_MISS) { g.morale(-2); g.log('A V of ripples came across the pond in the half-light, and you had your shot. The arrow wandered, and went into the pond.', 'warn'); ARROWS.few(g); return; }
+        takeBeaver(g, 'A V of ripples came across the pond in the half-light, and you had your shot.'); ARROWS.struck(g, roll, rough, false);
+      } else if (roll() < B.BEAVER_WILD) { ARROWS.nock(g); g.morale(-1); g.log('You had one shot, at a head no bigger than your fist, and the arrow went into the pond. A tail slapped the water, and that was all.'); ARROWS.few(g); }
       else { g.morale(-1); g.log('You sat still until your legs went numb. A tail slapped the water once, far out, and that was all.'); }
-    }, !goldenWindow(g.day, g.hour) ? 'Beavers come out at dawn and dusk' : undefined));
+    }, !ARROWS.quiver(g) ? ARROWS.NO_ARROWS : !goldenWindow(g.day, g.hour) ? 'Beavers come out at dawn and dusk' : undefined));
   }
   return out.map((a) => atPlace('lodge', a));
 }

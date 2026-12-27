@@ -4,6 +4,7 @@ import { darkness, goldenWindow, sunTimes } from '../src/sim/climate';
 import { CORD_SNARE_COST, RUN_ODDS, SLED_DAY, SNARE_PULL_MIN, YARD_MOOSE, YARD_NEAR, YARD_R } from '../src/sim/balance';
 import { runsWorn, runways, thinned } from '../src/sim/trapline';
 import { hasToboggan } from '../src/sim/toboggan';
+import { timber } from '../src/sim/wood';
 import { yardOf, yardOn, type Spot } from '../src/sim/yard';
 import { HUNTER } from './marksman';
 
@@ -12,7 +13,7 @@ interface Lent {
   home: Spot; goTo(x: number, y: number, R?: number): boolean; goHome(): boolean; find(id: string): Action | undefined;
   feed(want: number): void; drinkUp(): void; eatMeal(): void; cordage(n: number): boolean;
   gather(types: string[], id: string, done: () => boolean, max?: number, n?: number): boolean;
-  okToWork(): boolean; stock(): number; iceSafe(): boolean; cabined(): boolean;
+  afterHunt(): void; okToWork(): boolean; stock(): number; iceSafe(): boolean; cabined(): boolean;
 }
 const FAR = 80, SIGHT = 7;
 const WAY: Record<string, [number, number]> = { east: [1, 0], southeast: [0.7, 0.7], south: [0, 1], southwest: [-0.7, 0.7], west: [-1, 0], northwest: [-0.7, -0.7], north: [0, -1], northeast: [0.7, -0.7] };
@@ -97,7 +98,7 @@ export function farCountry(g: Game, my: Lent) {
       if (v.stomach < 2000 && my.stock() > 0) my.eatMeal();
       const { rise } = sunTimes(g.day), golden = goldenWindow(g.day, h) && darkness(g.day, h) <= 0.8 && g.climate.weather !== 'blizzard'
         && (g.air > -15 || h > rise + 0.9); // the last of the good light is the least cold
-      if (g.day > from && golden && v.core >= 95 && v.fatigue < 90 && goTo(yd.x + 0.5, yd.y + 0.5, FAR)) { const a = find('hunt'); if (a) HUNTER.take(g, a); if (g.s.carcass) break; }
+      if (g.day > from && golden && v.core >= 95 && v.fatigue < 90 && goTo(yd.x + 0.5, yd.y + 0.5, FAR)) { const a = find('hunt'); if (a) { HUNTER.take(g, a); my.afterHunt(); } if (g.s.carcass) break; }
       else {
         // Shut in out of the cold until it's light. Home when the light is past, unless there is food and water for another go at dusk.
         if (g.day > from && h > rise + 1.5 && h < 21 && (g.day > from + 1 || v.core < 95.5 || v.hydration < 45 || v.stomach < 800)) break;
@@ -117,7 +118,7 @@ export function farCountry(g: Game, my: Lent) {
     if (!goTo(yd.x + 0.5, yd.y + 0.5, FAR)) { goHome(); return; }
     for (let n = 0; n < 12 && !g.s.exit && !goldenWindow(g.day, g.hour) && v.core >= 96; n++) g.realTick(10, false);
     const a = goldenWindow(g.day, g.hour) ? find('hunt') : undefined;
-    if (a) HUNTER.take(g, a);
+    if (a) { HUNTER.take(g, a); my.afterHunt(); }
     if (!g.s.carcass) goHome();
   };
 
@@ -199,7 +200,7 @@ export function farCountry(g: Game, my: Lent) {
       }
       if (hasToboggan(g) || g.season < SLED_DAY - 1 || !(g.has('axe') || g.has('hatchet') || g.has('saw'))) return false;
       const a = g.actionsHere().find((x) => x.id === 'toboggan');
-      if (a && !a.disabled && g.count('log') >= 8) { a.run(); return true; }
+      if (a && !a.disabled && timber(g) >= 8) { a.run(); return true; }
       if (a?.disabled?.startsWith('Needs') && g.hour < 19) {
         const was = g.s.minute;
         if (g.count('bark') < 2) my.gather(['birch'], 'bark', () => g.count('bark') >= 2, 45, 2);

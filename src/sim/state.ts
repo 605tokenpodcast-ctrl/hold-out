@@ -7,7 +7,9 @@ import type { Quarry, Shot } from './hunting';
 import { hash2 } from './rng';
 import { World, generateWorld, WORLD_GEN } from './world';
 import { RATION_KCAL, StructureType } from './data';
-import { FILM } from './balance';
+import { FILM, QUIVER } from './balance';
+import type { Stray } from './arrows';
+import type { Heap } from './load';
 import type { Sighting, Photo } from './camera';
 import { SIM_VERSION } from './version';
 import type { YardState } from './yard';
@@ -52,14 +54,28 @@ export interface Structure {
   lastCheck: number; // snares and nets
   /** Campfire: minutes the coals stay hot after the flames die. */
   coals?: number;
+  /** Campfire: how many of its minutes of fuel are green spruce and green birch (#291), and the minute it was last lit from cold. */
+  wetSpruce?: number;
+  wetBirch?: number;
+  lit?: number;
+  /** Campfire: it burns fierce until this minute: fresh wood on it, and nobody has damped it down (#298). */
+  fierce?: number;
+  /** Cabin: tar in its chimney, 0..100 (#298); how much of that you've noticed; the minute the chimney began to roar; and to burn. */
+  tar?: number;
+  sooty?: number;
+  rumble?: number;
+  flue?: number;
+  /** Cabin: its roof is scorched round the chimney, till it's next seen to. */
+  scorched?: boolean;
   /** A-frame/cabin: snow load and gaps in the chinking, 0..100. */
   wear?: number;
   /** Cabin: its door is shut (#245). Left alone, it stands open. */
   doorShut?: boolean;
   /** Cabin: how stale and smoky the air is, 0..1: it thickens while the door is shut on a fire, and clears once it's open (#268). */
   stale?: number;
-  /** Shelter lashed down with cordage against storms. */
+  /** Shelter lashed down with cordage against storms, or with rawhide (#296). */
   lashed?: boolean;
+  rawhide?: boolean;
   /** A-frame/debris hut: your tarp is stretched over the roof (review #3). */
   tarped?: boolean;
   /** A-frame/cabin: holds the fire's heat until this minute. */
@@ -86,10 +102,16 @@ export interface Structure {
   settleAt?: number;
   /** Quinzhee: an air hole is poked through the roof (snow drifts it shut). */
   vented?: boolean;
+  /** Debris hut, A-frame, cabin: a heavy hide hangs over the way in (#296). */
+  curtain?: boolean;
 }
 
 /** What's left of a big-game kill at the place it fell. */
-export interface Carcass { x: number; y: number; kcal: number; kind: string }
+export interface Carcass {
+  x: number; y: number; kcal: number; kind: string;
+  /** #295: when it went down (runs from before then have none); lying there whole, still to be dressed; its hide still on it (#296); and you've caught the smell of it turning. */
+  at?: number; whole?: boolean; hide?: boolean; smelt?: boolean;
+}
 
 export interface LogEntry { minute: number; text: string; tone?: 'good' | 'bad' | 'warn' | 'radio' | 'medic' }
 
@@ -236,6 +258,28 @@ export interface GameState {
   sit?: { hole: number; until: number; n: number };
   /** #286, #288: the dreams you've had and the words you've lost (alone.ts). */
   alone?: AloneState;
+  /** #291: green logs drying in the stack: [spruce or birch, the day they were felled, how many]. */
+  drying?: [kind: 'green_spruce' | 'green_birch', day: number, n: number][];
+  /** #290: arrows you know are lying out there. */
+  strays?: Stray[];
+  /** #295: where you dressed a kill, and the day: what's left there smells for a few days. */
+  guts?: { x: number; y: number; day: number } | null;
+  /** #296: a hare or a beaver you could skin yet; how far the raw hides have turned (days of mild air); and the hides on the frame. */
+  unskinned?: { what: 'hare' | 'beaver'; day: number } | null;
+  hideTurn?: number;
+  frame?: { hide: number; pelt: number; /** Sessions of smoking. */ done: number; /** The last day you worked on it. */ day: number; x: number; y: number; /** It has gone stiff once already. */ stiff?: true } | null;
+  /** #293: the place your things are set down round you (null: they're on your back), what of yours lies elsewhere, and what you've made up your mind to carry off. */
+  at?: { x: number; y: number; kept?: true } | null;
+  heaps?: Heap[];
+  heft?: 'gear' | 'wood';
+  /** #294: how far your stores have frozen, 0..1; what's thawing inside your coat; and how long a cracked tooth will go on hurting. */
+  frost?: number;
+  tucked?: { res: string; n: number; till: number } | null;
+  toothMin?: number;
+  /** #292: wet things by a fierce fire: they scorch if they're still there at this minute, or they hang well back. */
+  dry?: { till?: number; back?: true } | null;
+  /** The minute you were last busy with a job until: nothing sudden starts before then (#298). */
+  busyTill?: number;
   /** Hands-on hunting: the animal in front of you, till you shoot or it goes. */
   quarry?: Quarry | null;
 }
@@ -262,6 +306,11 @@ export function fillDefaults(s: GameState) {
   g.tarp ??= s.kit.includes('tarp') ? 100 : 0; // tarp condition, %
   g.tarpMax ??= 100; // the most a patch can bring it back to (#30)
   g.bonehooks ??= 0; // carved bone hooks (#46)
+  g.rod ??= 100; // #297: what's left of the ferro rod, %
+  g.rod2 ??= s.kit.includes('ferro2') ? 100 : 0;
+  g.arrows ??= s.kit.includes('bow') ? QUIVER : 0; // #290
+  g.rough ??= 0; g.heads ??= 0;
+  g.coat ??= 100; g.boots ??= 100; g.mitts ??= 100; // #292: what's left of what you stand up in, %
   s.explored ??= '';
   s.film ??= FILM;
   s.remedyAt ??= {};
@@ -333,6 +382,9 @@ function startingGear(kit: string[]): Record<string, number> {
     tarp: kit.includes('tarp') ? 100 : 0,
     tarpMax: 100,
     bonehooks: 0,
+    rod: 100, coat: 100, boots: 100, mitts: 100,
+    arrows: kit.includes('bow') ? QUIVER : 0, rough: 0, heads: 0,
+    rod2: kit.includes('ferro2') ? 100 : 0,
     salt: kit.includes('salt') ? SALT_CURES : 0,
     spray: kit.includes('spray') ? 1 : 0,
   };
@@ -411,6 +463,7 @@ export function newGame(seedText: string, slot: number, kit: string[], name = 'Y
     explored: '',
     stormDays: 0,
     mind: { shut: 0, been: '' },
+    heaps: [],
     burnMin: 0,
     inputs: [['v', SIM_VERSION]],
     worldGen: WORLD_GEN,

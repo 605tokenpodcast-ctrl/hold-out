@@ -27,8 +27,8 @@ export function shootAs(q: Quarry, h: Hand, roll: () => number): Shot | null {
   const t = Math.round(from + DRAW + (h.patient ? 300 : 0)), fright = frightens(q, from);
   const now = standAt(q, t, fright);
   if (now.does === 'gone') return null;
-  const b = BUILD[q.kind], v = speedOf(q.weapon, 100), then = standAt(q, t + now.r / v * 1000, fright), judged = now.r * (1 + gauss() * h.range);
-  const u = now.u + (then.u - now.u) * h.lead + then.way * b.vf * then.side, ax = u / then.r + gauss() * h.shake, ay = (b.vy - EYE - dropAt(q.weapon, 100, judged)) / then.r + gauss() * h.shake;
+  const b = BUILD[q.kind], v = speedOf(q.weapon, 100, q.rough), then = standAt(q, t + now.r / v * 1000, fright), judged = now.r * (1 + gauss() * h.range);
+  const u = now.u + (then.u - now.u) * h.lead + then.way * b.vf * then.side, ax = u / then.r + gauss() * h.shake, ay = (b.vy - EYE - dropAt(q.weapon, 100, judged, q.rough)) / then.r + gauss() * h.shake;
   return [t, 100, Math.round(ax * 10000), Math.round(ay * 10000), fright];
 }
 export const lands = (q: Quarry, s: Shot | null) => (s ? flight(q, s).where : 'none');

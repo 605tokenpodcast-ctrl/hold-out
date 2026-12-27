@@ -54,7 +54,7 @@ export class Puffs {
         : `varying vec3 c; varying float a; varying vec2 way;
           void main() { vec2 q = (gl_PointCoord - 0.5) * vec2(1.0, -1.0); float d = length(vec2(dot(q, way), dot(q, vec2(-way.y, way.x)) * 2.6)), k = a * smoothstep(0.5, 0.06, d); gl_FragColor = vec4(c * k, k * 0.8); }`,
     }));
-    this.points.frustumCulled = false; this.points.renderOrder = 12;
+    this.points.frustumCulled = false; this.points.renderOrder = tex ? 12 : 14; // embers over smoke and flames alike, or a thick smoke puts them out
   }
   private fogU: { fogC: { value: THREE.Color }; fogR: { value: THREE.Vector2 } };
   private fogOf: () => void;
@@ -100,9 +100,10 @@ export class Puffs {
 const SMOKE = { ages: 8, across: 64, first: 0.05, step: 0.446, secs: 32 / 2.9, slow: 3 } as const;
 /**
  * Somewhere smoke comes from. `thick`: 0..1; `wide`: beside a camp fire's; `last`: seconds before it's thinned to nothing; `fire`: how strongly
- * flames below it light it, 0..1; `fresh`: just lit, so there's no column standing over it yet.
+ * flames below it light it, 0..1; `fresh`: just lit, so there's no column standing over it yet. `lift`: how fast it climbs, beside a camp fire's (1);
+ * `black`: how sooty it is, 0..1.
  */
-export interface Vent { id: number; at: THREE.Vector3; thick: number; wide: number; last: number; fire: number; fresh?: boolean }
+export interface Vent { id: number; at: THREE.Vector3; thick: number; wide: number; last: number; fire: number; fresh?: boolean; lift?: number; black?: number }
 /** The bits of air one column is drawn through, and how many columns there can be. */
 const BITS = 34, COLUMNS = 3;
 class Trail {
@@ -120,7 +121,7 @@ class Trail {
 export class Smoke {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private trails = new Map<number, Trail>(); private t = 0;
-  private pos = new THREE.BufferAttribute(new Float32Array(COLUMNS * (BITS + 1) * 6), 3); private data = new THREE.BufferAttribute(new Float32Array(COLUMNS * (BITS + 1) * 8), 4); private look = new THREE.BufferAttribute(new Float32Array(COLUMNS * (BITS + 1) * 6), 3);
+  private pos = new THREE.BufferAttribute(new Float32Array(COLUMNS * (BITS + 1) * 6), 3); private data = new THREE.BufferAttribute(new Float32Array(COLUMNS * (BITS + 1) * 8), 4); private look = new THREE.BufferAttribute(new Float32Array(COLUMNS * (BITS + 1) * 8), 4);
   private u = { fogC: { value: new THREE.Color() }, fogR: { value: new THREE.Vector2() }, lit: { value: new THREE.Vector3(1, 1, 1) }, dim: { value: new THREE.Vector3(1, 1, 1) } };
   constructor(film: THREE.Texture, private fog: { near: number; far: number; color: THREE.Color }) {
     const g = new THREE.BufferGeometry(), idx: number[] = [];
@@ -129,10 +130,10 @@ export class Smoke {
     g.setAttribute('position', this.pos); g.setAttribute('data', this.data); g.setAttribute('look', this.look); g.setIndex(idx);
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, uniforms: { film: { value: film }, ...this.u },
-      // data: which side of the ribbon times how wide it is there, how wide, its place in the film (rounds of its slowest), and how old. look: how thick, how much firelight, and which side the sun's on.
-      vertexShader: `attribute vec4 data; attribute vec3 look; varying vec4 d; varying vec3 l; varying float z;
+      // data: which side of the ribbon times how wide it is there, how wide, its place in the film (rounds of its slowest), and how old. look: how thick, how much firelight, which side the sun's on, and how sooty.
+      vertexShader: `attribute vec4 data, look; varying vec4 d, l; varying float z;
         void main() { vec4 v = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * v; d = data; l = look; z = -v.z; }`,
-      fragmentShader: `uniform sampler2D film; uniform vec3 fogC, lit, dim; uniform vec2 fogR; varying vec4 d; varying vec3 l; varying float z;
+      fragmentShader: `uniform sampler2D film; uniform vec3 fogC, lit, dim; uniform vec2 fogR; varying vec4 d, l; varying float z;
         float at(float n, float u, vec2 ux, vec2 uy) { float fast = exp2(clamp(${SMOKE.ages - 1 + SMOKE.slow}.0 - n, 0.0, ${SMOKE.slow}.0)); return textureGrad(film, vec2((min(n, ${SMOKE.ages - 1}.0) + 0.5 + u * 0.484) / ${SMOKE.ages}.0, d.z * fast + 0.37 * n), ux * vec2(1.0, fast), uy * vec2(1.0, fast)).r; }
         void main() {
           float u = clamp(d.x / d.y, -1.0, 1.0), n = log(max(d.w, 0.01) / ${SMOKE.first}) / ${SMOKE.step}; n = clamp(min(n, ${SMOKE.ages - 1}.0 + (n - ${SMOKE.ages - 1}.0) * 0.6), 0.0, ${(SMOKE.ages - 1 + SMOKE.slow - 0.001).toFixed(3)}); float i = floor(n);
@@ -140,7 +141,7 @@ export class Smoke {
           float s = mix(at(i, u, ux, uy), at(i + 1.0, u, ux, uy), n - i); s *= s * l.x * (1.0 - u * u * u * u);
           float a = (1.0 - exp(-s)) * smoothstep(0.4, 2.0, z); if (a < 0.004) discard;
           // Thin smoke is bluish, thick smoke whiter; near the flames both are the colour of the fire.
-          vec3 c = mix(dim, lit, 0.5 + 0.5 * l.z * u) * mix(vec3(0.90, 0.97, 1.05), vec3(1.0), min(s, 1.0)) + vec3(0.95, 0.44, 0.15) * l.y;
+          vec3 c = mix(dim, lit, 0.5 + 0.5 * l.z * u) * mix(vec3(0.90, 0.97, 1.05), vec3(1.0), min(s, 1.0)) * mix(vec3(1.0), vec3(0.20, 0.18, 0.165), l.w) + vec3(0.95, 0.44, 0.15) * l.y;
           gl_FragColor = vec4(mix(min(c, vec3(1.0)), fogC, smoothstep(fogR.x, fogR.y, z)), a);
         }`,
     }));
@@ -148,14 +149,14 @@ export class Smoke {
   }
   /** Moves every bit of a column on by `dt` seconds. `wind`: m/s toward the west. */
   private step(q: Trail, dt: number, wind: number) {
-    const T = this.t, at = q.v.at;
+    const T = this.t, at = q.v.at, lift = q.v.lift ?? 1;
     for (; q.next <= T; q.next += 0.5) { q.head = (q.head + 1) % BITS; q.born[q.head] = q.next; q.k[q.head] = q.seen ? q.v.thick * Math.min(1, (q.next - q.from) / 1.5) : 0; q.p.set([at.x, at.y, at.z], q.head * 3); }
     for (let i = 0; i < BITS; i++) {
       const age = T - q.born[i]; if (age > 20) continue;
       // Warm air slows as it draws in cold. The wind takes hold of it within a second or so, harder above the ground; and all of it winds from side to side.
       const o = i * 3, h = q.p[o + 1] - at.y, w = Math.min(1, age * 0.8), sway = 0.34 * Math.min(1, age / 2.5);
       q.p[o] += dt * (-wind * w * (0.55 + 0.45 * Math.min(1, h / 8)) + sway * (Math.sin(h * 0.42 - T * 0.55) + 0.6 * Math.sin(h * 0.95 - T * 1.15 + 2)));
-      q.p[o + 1] += dt * 2.05 * q.v.wide ** 0.35 * (age + 0.3) ** -0.25;
+      q.p[o + 1] += dt * 2.05 * q.v.wide ** 0.35 * (age + 0.3) ** -0.25 * lift;
       q.p[o + 2] += dt * sway * (Math.cos(h * 0.37 - T * 0.47 + 1) + 0.5 * Math.sin(h * 1.1 - T * 0.9));
     }
   }
@@ -175,20 +176,20 @@ export class Smoke {
     let n = 0; const P = this.pos.array as Float32Array, D = this.data.array as Float32Array, L = this.look.array as Float32Array;
     for (const [id, q] of this.trails) {
       this.step(q, dt, wind);
-      const { at, wide, last, fire, thick } = q.v, base = n * (BITS + 1), round = SMOKE.secs * 2 ** SMOKE.slow, loop = Math.floor(this.t / round) * round, born = (j: number) => j ? q.born[(q.head - j + 1 + BITS) % BITS] : this.t, spot = (j: number) => (q.head - j + 1 + BITS) % BITS * 3; let alive = q.seen;
+      const { at, wide, last, fire, thick, black = 0, lift = 1 } = q.v, reach = lift < 0.95 ? 4 : 1 /* slow smoke bends over sharply: taken further each way it doesn't fold */, base = n * (BITS + 1), round = SMOKE.secs * 2 ** SMOKE.slow, loop = Math.floor(this.t / round) * round, born = (j: number) => j ? q.born[(q.head - j + 1 + BITS) % BITS] : this.t, spot = (j: number) => (q.head - j + 1 + BITS) % BITS * 3; let alive = q.seen;
       const x = (j: number, k: number) => j ? q.p[spot(j) + k] : at.getComponent(k);
       for (let j = 0; j <= BITS; j++) {
-        const i = base + j, age = this.t - born(j), a = Math.max(0, j - 1);
+        const i = base + j, age = this.t - born(j), a = Math.max(0, j - reach);
         // Past the end of the column every bit lies on the last one, so there's nothing there to draw.
-        if (age > last) { for (let o = i * 2; o < i * 2 + 2; o++) { P.copyWithin(o * 3, o * 3 - 6, o * 3 - 3); D.copyWithin(o * 4, o * 4 - 8, o * 4 - 4); L[o * 3] = 0; } continue; }
-        const b = j < BITS && this.t - born(j + 1) <= last ? j + 1 : j, px = x(j, 0), py = x(j, 1), pz = x(j, 2), h = Math.max(0, py - at.y);
+        if (age > last) { for (let o = i * 2; o < i * 2 + 2; o++) { P.copyWithin(o * 3, o * 3 - 6, o * 3 - 3); D.copyWithin(o * 4, o * 4 - 8, o * 4 - 4); L[o * 4] = 0; } continue; }
+        let b = j; while (b < BITS && b < j + reach && this.t - born(b + 1) <= last) b++; const px = x(j, 0), py = x(j, 1), pz = x(j, 2), h = Math.max(0, py - at.y);
         // Square to both the way it goes and the way you look at it.
         const tx = x(a, 0) - x(b, 0), ty = x(a, 1) - x(b, 1) + 1e-4, tz = x(a, 2) - x(b, 2), vx = cam.x - px, vy = cam.y - py, vz = cam.z - pz;
         let sx = ty * vz - tz * vy, sy = tz * vx - tx * vz, sz = tx * vy - ty * vx; const l = Math.hypot(sx, sy, sz) || 1; sx /= l; sy /= l; sz /= l;
         const r = wide * (0.22 + 0.52 * age ** 0.68), long = Math.hypot(tx, ty, tz) / Math.max(0.05, born(a) - born(b)), gone = Math.min(1, Math.max(0, (last - age) / (last * 0.55)));
         const k = (j ? q.k[spot(j) / 3] : q.seen ? thick : 0) * Math.min(1, age / 0.35) * gone * gone * (3 - 2 * gone) * 2.5 * (0.5 * wide / Math.max(r, 0.5 * wide)) ** 0.7 / Math.max(0.6, long / 1.6) ** 0.5; if (k > 0 && j) alive = true;
         const glow = fire * light.dark * 0.8 / (1 + (h * h + (px - at.x) ** 2 + (pz - at.z) ** 2) * 1.6), side = light.sun * (sx * light.to.x + sy * light.to.y + sz * light.to.z);
-        for (const e of [-1, 1]) { const o = i * 2 + (e + 1) / 2; P[o * 3] = px + sx * r * e; P[o * 3 + 1] = py + sy * r * e; P[o * 3 + 2] = pz + sz * r * e; D[o * 4] = r * e; D[o * 4 + 1] = r; D[o * 4 + 2] = (born(j) - loop) / round; D[o * 4 + 3] = age; L[o * 3] = k; L[o * 3 + 1] = glow; L[o * 3 + 2] = side; }
+        for (const e of [-1, 1]) { const o = i * 2 + (e + 1) / 2; P[o * 3] = px + sx * r * e; P[o * 3 + 1] = py + sy * r * e; P[o * 3 + 2] = pz + sz * r * e; D[o * 4] = r * e; D[o * 4 + 1] = r; D[o * 4 + 2] = (born(j) - loop) / round; D[o * 4 + 3] = age; L[o * 4] = k; L[o * 4 + 1] = glow; L[o * 4 + 2] = side; L[o * 4 + 3] = black; }
       }
       if (alive) n++; else this.trails.delete(id);
     }
@@ -215,7 +216,7 @@ export class Flame {
   constructor(seed: number, film: THREE.Texture | null = null, wind: { value: number } = U.wind, blow = new THREE.Vector2(-1, 0)) {
     this.mesh = new THREE.Mesh(flameGeo, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, ...GLOWING,
-      uniforms: { uTime: U.time, uWind: wind, blow: { value: blow }, size: { value: new THREE.Vector2(1, 1) }, seed: { value: seed % 97 }, k: { value: 1 }, film: { value: film } },
+      uniforms: { uTime: U.time, uWind: wind, blow: { value: blow }, size: { value: new THREE.Vector2(1, 1) }, seed: { value: seed % 97 }, k: { value: 1 }, dull: { value: 0 }, film: { value: film } },
       vertexShader: `uniform vec2 size, blow; uniform float uWind, uTime, seed; varying vec2 q;
         void main() {
           q = vec2(uv.x * 2.0 - 1.0, uv.y);
@@ -224,15 +225,17 @@ export class Flame {
           p.xz += blow * (position.y * position.y * size.y * uWind * (0.5 + 0.2 * sin(uTime * 6.0 + seed)));
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
-      fragmentShader: film ? `varying vec2 q; uniform sampler2D film; uniform float uTime, seed, k;
+      fragmentShader: film ? `varying vec2 q; uniform sampler2D film; uniform float uTime, seed, k, dull;
         const vec2 N = vec2(${FILM.across}.0, ${FILM.down}.0);
         float cell(float n) { vec2 c = vec2(mod(n, N.x), N.y - 1.0 - floor(n / N.x)); return texture2D(film, (c + clamp(vec2(q.x * (mod(floor(seed), 2.0) * 2.0 - 1.0) * 0.5 + 0.5, q.y), vec2(0.01), vec2(0.99))) / N).r; }
         void main() {
           float t = mod(uTime * ${FILM.rate}.0 + seed * 17.0, N.x * N.y), n = floor(t), e = mix(cell(n), cell(mod(n + 1.0, N.x * N.y)), t - n); e *= e * 3.2 * smoothstep(0.0, 0.05, q.y);
+          // Off green wood there's less of it: holes open and close in it, and what's left is a dim red.
+          if (dull > 0.0) e = max(0.0, e * (1.0 - 0.25 * dull) - dull * 0.42 * smoothstep(-0.35, 0.5, sin(q.x * 3.7 + uTime * 1.7 + seed) * sin(q.y * 5.3 - uTime * 3.1 + seed * 1.7) + 0.4 * sin(q.x * 8.0 - uTime * 2.3)));
           if (e < 0.004) discard;
-          vec3 c = 1.0 - exp(-e * vec3(3.4, 1.02, 0.22)); float a = 0.85 - 0.85 * exp(-e * 2.0);
+          vec3 c = (1.0 - exp(-e * vec3(3.4, 1.02, 0.22))) * vec3(1.0 - 0.18 * dull, 1.0 - 0.3 * dull, 1.0); float a = 0.85 - 0.85 * exp(-e * 2.0);
           gl_FragColor = vec4(c * k, a * k);
-        }` : `varying vec2 q; uniform float uTime, seed, k;
+        }` : `varying vec2 q; uniform float uTime, seed, k, dull;
         float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
         void main() {
@@ -246,13 +249,14 @@ export class Flame {
           float f = 1.0 - abs(x) / max(w, 0.001); f = min(f, 0.85) * (1.15 - 0.75 * y) - (1.0 - lick) * (0.3 + 1.45 * y) + 0.2;
           f *= smoothstep(0.0, 0.05, y) * smoothstep(1.0, 0.8, y);
           vec3 c = mix(vec3(0.66, 0.07, 0.0), vec3(0.98, 0.36, 0.03), smoothstep(0.03, 0.24, f)); c = mix(c, vec3(1.0, 0.66, 0.16), smoothstep(0.24, 0.5, f)); c = mix(c, vec3(1.0, 0.88, 0.5), smoothstep(0.5, 0.85, f));
-          float a = smoothstep(0.0, 0.2, f) * k;
+          float a = smoothstep(0.0, 0.2, f - 0.12 * dull) * k * (1.0 - 0.3 * dull);
           gl_FragColor = vec4(c * a, a * 0.8);
         }`,
     }));
     this.mesh.renderOrder = 13; this.mesh.frustumCulled = false;
   }
-  set(w: number, h: number, k: number) { const u = this.mesh.material.uniforms; (u.size.value as THREE.Vector2).set(w, h); u.k.value = k; this.mesh.visible = k > 0.01; }
+  /** How wide and tall it is (metres) and how bright; `dull`: how poorly it burns, 0..1 (burning.ts). */
+  set(w: number, h: number, k: number, dull = 0) { const u = this.mesh.material.uniforms; (u.size.value as THREE.Vector2).set(w, h); u.k.value = k; u.dull.value = dull; this.mesh.visible = k > 0.01; }
   dispose() { this.mesh.material.dispose(); this.mesh.removeFromParent(); }
 }
 

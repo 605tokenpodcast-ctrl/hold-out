@@ -375,7 +375,7 @@ export class Sound {
       // Wolves carry from far off; a marten or a wolverine only if you're near.
       this.call(call, { x: rd.x + 0.5 + rnd(-1.5, 1.5), y: rd.y + 0.5 + rnd(-1.5, 1.5) }, rd.kind === 'wolves' ? 1 : 0.9);
     }
-    const cc = g.s.carcass;
+    const cc = g.s.carcass ?? g.s.guts; // or what's left where you dressed one (#295)
     const kill = cc && dark > 0.6 && Math.hypot(cc.x + 0.5 - g.s.x, cc.y + 0.5 - g.s.y) < 12 ? cc : null;
     if (!kill) this.nextYip = Math.max(this.nextYip, now + 10000);
     else if (now > this.nextYip) {

@@ -1,7 +1,7 @@
 // #58 camp robbers: grey jays round camp when fresh food lies about, ravens over a kill in the
 // woods, the carcass shrinking as scavengers work on it. Looks only: never changes the sim.
 import { describe, it, expect } from 'vitest';
-import { jayCount, jayJitter, robbers, carcassStage, jaySpots, campOf, CAMP_SEEN, JAY_STEPS } from '../src/game/camp-birds';
+import { jayCount, jayJitter, robbers, carcassStage, killStage, jaySpots, campOf, CAMP_SEEN, JAY_STEPS } from '../src/game/camp-birds';
 import { scavengerPrints } from '../src/game/scavengers';
 import { perishableKcal, PERISHABLE } from '../src/sim/wildlife';
 import { CACHE_REACH } from '../src/sim/balance';
@@ -34,7 +34,7 @@ describe('#58 camp robbers', () => {
   });
 
   it('reads the same smell the bear does, and changes nothing', () => {
-    expect(PERISHABLE).toEqual(['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked', 'fat']);
+    expect(PERISHABLE).toEqual(['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked', 'organ', 'fat']);
     expect(perishableKcal({ fish_raw: 500, meat_cooked: 300, fat: 50, bannock: 900 })).toBe(850);
     const g = new Game(newGame('robbers-58', 0, []));
     const day = clearDay(g);
@@ -84,6 +84,10 @@ describe('#58 camp robbers', () => {
     expect([24000, 20000, 15000, 9000, 6000].map((k) => carcassStage(k, 'deer'))).toEqual([0, 0, 1, 1, 2]);
     expect([95000, 50000, 20000].map((k) => carcassStage(k, 'moose'))).toEqual([0, 1, 2]);
     expect([190000, 90000, 40000].map((k) => carcassStage(k, 'moose', true))).toEqual([0, 1, 2]);
+    // #295: one still to be dressed lies there whole whatever it weighs, and one you've opened shows it, however much is left.
+    expect(killStage({ x: 0, y: 0, kind: 'deer', kcal: 9000, at: 1, whole: true })).toBe(0);
+    expect(killStage({ x: 0, y: 0, kind: 'deer', kcal: 24000, at: 1 })).toBe(1); expect(killStage({ x: 0, y: 0, kind: 'deer', kcal: 0, at: 1, hide: true })).toBe(2);
+    expect(killStage({ x: 0, y: 0, kind: 'deer', kcal: 24000 })).toBe(0);
     // Night after night (a quarter taken each night) it goes whole, opened, bones.
     let k = 24000; const seen: number[] = [];
     for (let n = 0; n < 5; n++) { seen.push(carcassStage(k, 'deer')); k = Math.floor(k * 0.75); }

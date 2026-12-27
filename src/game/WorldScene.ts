@@ -46,7 +46,10 @@ import { moonlight } from './night-sky';
 import { shadowCast, shadowTint, cloudShadows } from './sun-shadow';
 import { Shadows } from './shadowLayer';
 import { LATE_GAME_DAY } from '../sim/balance';
-import { carcassStage, CAMP_SEEN } from './camp-birds';
+import { carcassStage, killStage, CAMP_SEEN } from './camp-birds';
+import { shod } from '../sim/hides';
+import { campStock } from '../sim/load';
+import { logsIn } from '../sim/wood';
 import { woodStep, stickStep, boneStep, rackLoad, rackKey, lastBigGame, storeSpots } from './camp-stores';
 import { PickupLayer } from './pickupLayer';
 import { Plumes } from './plumeLayer';
@@ -423,19 +426,19 @@ export class WorldScene extends Phaser.Scene {
   campLook(): string {
     const g = this.game2, s = g.s, cover = snowCover(g.season);
     // #56/#57: wear, snow, tarp, lashing, build stage, bait, a lost snare and a fouled or frozen net redraw too.
-    return s.structures.map((st) => (st.type === 'campfire' ? fireKey(st.fuel, st.coals) : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-')).join(',') + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY)}` : '')
+    return s.structures.map((st) => (st.type === 'campfire' ? fireKey(st.fuel, st.coals) : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-')).join(',') + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${killStage(s.carcass, g.season >= LATE_GAME_DAY)}` : '')
       + `|${this.storesLook()}`;
   }
 
   /** #69: what the camp's stores look like: woodpile and sticks, the rack's load, bones, a hide, and which camp. */
   private storesLook(): string {
     const g = this.game2, s = g.s;
-    const load = this.rackNow();
+    const load = this.rackNow(), kept = campStock(g);
     const home = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, () => false).home;
-    return `${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${snowCover(g.season) > 0.4 ? 's' : ''}${home ? `@${home.x},${home.y}` : ''}`;
+    return `${woodStep(logsIn(kept))}${stickStep(kept.stick ?? 0)}${load.fish}${load.meat}${boneStep(kept.bone ?? 0)}${this.trophy() ?? '-'}${snowCover(g.season) > 0.4 ? 's' : ''}${home ? `@${home.x},${home.y}` : ''}`;
   }
   private rackNow() {
-    const inv = this.game2.s.inv;
+    const inv = campStock(this.game2);
     return rackLoad(inv.fish_dried ?? 0, inv.meat_dried ?? 0, this.smoking);
   }
   /** The deer or moose you last took down, while the log still tells of it (its hide dries by camp). */
@@ -461,7 +464,7 @@ export class WorldScene extends Phaser.Scene {
       this.structGroup.add(img);
       return img;
     };
-    const wood = woodStep(g.count('log')), sticks = stickStep(g.count('stick'));
+    const kept = campStock(g), wood = woodStep(logsIn(kept)), sticks = stickStep(kept.stick ?? 0);
     if (spots.wood && (wood || sticks)) {
       const key = `wood_${wood}${sticks}${snowy && wood ? '_snow' : ''}`;
       ensureWoodTexture(this, key);
@@ -470,7 +473,7 @@ export class WorldScene extends Phaser.Scene {
     const trophy = this.trophy();
     if (spots.hide && trophy) put(spots.hide, `hide_${trophy}`);
     // Fish bones by the fire nearest the camp.
-    const bones = boneStep(g.count('bone'));
+    const bones = boneStep(kept.bone ?? 0);
     const fire = s.structures.find((st) => st.built && st.type === 'campfire' && Math.hypot(st.x - spots.home!.x, st.y - spots.home!.y) <= 4);
     if (fire && bones) {
       for (let i = 0; i < bones; i++) {
@@ -565,7 +568,7 @@ export class WorldScene extends Phaser.Scene {
     // A kill too big to carry in one trip.
     const cc = g.s.carcass;
     if (cc) {
-      const stage = carcassStage(cc.kcal, cc.kind, g.season >= LATE_GAME_DAY);
+      const stage = killStage(cc, g.season >= LATE_GAME_DAY);
       const img = stand(this.add.image(cc.x * TS + TS / 2, cc.y * TS + TS, stage ? `carcass_${stage}` : 'carcass').setOrigin(0.5, 1).setDepth(frontDepth('carcass', cc.y * TS + TS)), 1 / OBJ_ART);
       this.structGroup.add(img);
     }
@@ -1523,7 +1526,7 @@ export class WorldScene extends Phaser.Scene {
     if (!kind) return;
     const side = lp.left ? -1.3 : 1.3;
     const px = x + Math.cos(ang + Math.PI / 2) * side, py = y + Math.sin(ang + Math.PI / 2) * side;
-    this.trail.add({ x: px, y: py, ang: ang + Math.PI / 2, minute: g.s.minute, soft: kind === 'soft', ...(kind === 'snow' && g.crust() ? { crust: true } : {}), ...(kind === 'snow' && g.count('snowshoes') > 0 ? { shoe: true } : {}) });
+    this.trail.add({ x: px, y: py, ang: ang + Math.PI / 2, minute: g.s.minute, soft: kind === 'soft', ...(kind === 'snow' && g.crust() ? { crust: true } : {}), ...(kind === 'snow' && shod(g) ? { shoe: true } : {}) });
   }
 
   /** A ring round your shelter when you're near it: warm and filled when you're in it, faint when not. */

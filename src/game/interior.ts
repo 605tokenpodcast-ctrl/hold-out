@@ -8,6 +8,7 @@
  */
 import Phaser from 'phaser';
 import type { Structure } from '../sim/state';
+import { timber } from '../sim/wood';
 import { darkness, dayOf, hourOf, snowCover } from '../sim/climate';
 import { view } from './textures';
 import { OBJ_ART, FLAME_FRAMES, WALK_FRAMES, survTexture, radioTexture, type Facing, type Ctx, type Pt, make, rnd, shadow, poly, circle, ellipse, line, rrect, sideLit } from './art/sprites';
@@ -92,7 +93,7 @@ function roomKey(ws: WorldScene, st: Structure, extra: string): string {
   const inv = s.inv;
   const food = ['fish_raw', 'fish_cooked', 'fish_dried', 'meat_raw', 'meat_cooked', 'meat_dried', 'fish_salted', 'meat_salted', 'fat', 'berries', 'mushrooms', 'roots', 'bannock', 'flour', 'trailmix', 'pemmican', 'bars']
     .map((k) => Math.min(3, Math.ceil(inv[k] ?? 0))).join('');
-  return [fire ? fireKey(fire.fuel, fire.coals) : '-', Math.min(9, g.count('log')), Math.min(6, g.count('stick')), g.count('bark') > 0 ? 1 : 0,
+  return [fire ? fireKey(fire.fuel, fire.coals) : '-', Math.min(9, timber(g)), Math.min(6, g.count('stick')), g.count('bark') > 0 ? 1 : 0,
     food, s.kit.join(','), (st.wear ?? 0) > 50 ? 1 : 0, snowCover(g.season) > 0.4 ? 1 : 0, st.tarped ? 1 : 0, g.count('water') > 0 ? 1 : 0, g.count('firstaid') > 0 ? 1 : 0,
     g.count('cordage') > 0 ? 1 : 0, g.count('bough') > 0 ? 1 : 0, g.count('spear') > 0 ? 1 : 0, g.count('snowshoes') > 0 ? 1 : 0, (s.gear?.bonehooks ?? 0) > 0 ? 1 : 0, (s.carved ?? []).join(','), extra].join('|');
 }
@@ -502,7 +503,7 @@ export class InteriorScene extends Phaser.Scene {
 
     // Bedding: boughs underneath, then whatever you brought.
     bed(c, L.bed, { sheet: has('groundsheet'), pad: has('pad'), bag: has('bag'), blanket: has('blanket'), boughs: true }, this.kind);
-    woodpile(c, L.wood, g.count('log'), g.count('stick'), g.count('bark') > 0, g.count('bough') > 0);
+    woodpile(c, L.wood, timber(g), g.count('stick'), g.count('bark') > 0, g.count('bough') > 0);
     const inv = g.s.inv;
     foodLine(c, L.food, this.kind, {
       fish: Math.ceil((inv.fish_raw ?? 0) + (inv.fish_cooked ?? 0)), dried: Math.ceil((inv.fish_dried ?? 0) + (inv.meat_dried ?? 0) + (inv.fish_salted ?? 0) + (inv.meat_salted ?? 0)),

@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type { Game } from '../../src/sim/game';
 import type { WorldObject } from '../../src/sim/world';
 import { Tile } from '../../src/sim/world';
-import { BUILD, EYE, LEAST_PULL, course, dropAt, flight, frightens, sits, speedOf, standAt, unsteady, type Hit, type Quarry, type Shot, type Stand } from '../../src/sim/hunting';
+import { BUILD, EYE, LEAST_PULL, course, flight, frightens, sits, speedOf, standAt, unsteady, type Hit, type Quarry, type Shot, type Stand } from '../../src/sim/hunting';
 import { sound } from '../../src/ui/sound';
 import { facing } from './animals';
 import { Hands, arrow, stoneShape } from './bow';
@@ -15,6 +15,8 @@ import { Creature, LIES } from './beasts';
 import type { Puffs } from './fx';
 import { S, clamp, dispose, ease, mix } from './kit';
 import { isTree } from './plants';
+import { garbOf } from './worn';
+import { quiverNow, roughArrow, track, wobble } from './quiver';
 
 /** Milliseconds from starting to draw to full draw, how long it can be held steady, and before the next arrow's on the string. */
 export const DRAW_MS = 900;
@@ -131,7 +133,7 @@ export class Stalk {
     this.m = new Creature(q.kind === 'ptarmigan' ? 'grouse' : q.kind);
     this.m.ground = (x, z) => this.at.floor(x / S, z / S);
     if (q.kind === 'ptarmigan') this.m.look.white.value = 0.82;
-    this.hands = new Hands(q.weapon);
+    this.hands = this.arm();
     this.group.add(this.m.root, this.hands.root);
     const n = huntsBefore(), hint = words(!!BUILD[q.kind].neck);
     this.el = document.createElement('div'); this.el.className = 'stalk';
@@ -143,6 +145,10 @@ export class Stalk {
     this.listen();
     this.beast(0);
   }
+  /** Your hands as they are for this shot: the arrow on the string, and those left at your hip (#290). */
+  private arm() { const g = this.g, all = quiverNow(g), { worn, mend } = garbOf(g); return new Hands(this.q.weapon, all.slice(1), !!this.q.rough, this.make, [worn[2], mend[2], worn[0]]); }
+  /** Which of your own arrows it is, for its bend. */
+  private get make() { return ((this.g.s.gear.rough ?? 0) * 0.31 + 0.2) % 1; }
   private say(t: string) { this.el.querySelector('.st-say')!.textContent = t; }
 
   // ---------- Your hands ----------
@@ -226,7 +232,7 @@ export class Stalk {
     const q = this.q, t = Math.round(this.t), yaw = this.aim.yaw + this.wander.x, pitch = this.aim.pitch + this.wander.y, now = standAt(q, t, this.fright), slope = this.slope(now);
     const slopeOf = (n: number) => Math.round(clamp(n, -2, 2) * 10000);
     this.shot = [t, pull, slopeOf(Math.tan(yaw)), slopeOf(Math.tan(pitch) / Math.cos(yaw) - slope), this.fright];
-    const hit = flight(q, this.shot), model = q.weapon === 'bow' ? arrow(this.plain) : stoneShape(this.plain, 0.012);
+    const hit = flight(q, this.shot), model = q.weapon === 'bow' ? (q.rough ? roughArrow(this.plain, this.make).group(false, true) : arrow(this.plain)) : stoneShape(this.plain, 0.012);
     this.group.add(model);
     this.away = { hit, at: this.clock, from: this.hands.root.localToWorld(new THREE.Vector3(0.03, -0.13, -0.6)), slope, model, struck: false, stand: now, ends: Infinity };
     this.kick = 1; this.nocked = 0;
@@ -237,17 +243,17 @@ export class Stalk {
   private a = new THREE.Vector3(); private b = new THREE.Vector3();
   /** Where the arrow has got to, and what it does when it gets there. */
   private shaft(dt: number) {
-    const w = this.away!, [, pull, ax, ay] = this.shot!, v = speedOf(this.q.weapon, pull), ms = this.clock - w.at, clean = w.hit.where !== 'miss';
+    const w = this.away!, [, pull] = this.shot!, v = speedOf(this.q.weapon, pull, this.q.rough), way = track(this.q, this.shot!), ms = this.clock - w.at, clean = w.hit.where !== 'miss';
     // Past a miss it goes on till it meets the ground.
-    const line = (r: number) => EYE + ay / 10000 * r + dropAt(this.q.weapon, pull, r);
+    const line = (r: number) => way(r)[1];
     let r = ms / 1000 * v, stuck = false;
     const end = clean ? w.hit.r : (() => { let e = Math.min(4, w.hit.r); while (e < w.hit.r + 26 && line(e) > 0.02) e += 0.25; return e; })();
     if (r >= end) { r = end; stuck = true; }
-    const put = (out: THREE.Vector3, d: number) => { this.point(out, ax / 10000 * d, line(d), d, w.slope); const k = 1 - clamp(d / 7); return out.lerp(this.b.copy(w.from).add(out).sub(this.point(this.c, ax / 10000 * Math.min(d, 0.6), line(Math.min(d, 0.6)), Math.min(d, 0.6), w.slope)), k * k); };
+    const put = (out: THREE.Vector3, d: number) => { this.point(out, ...way(d), d, w.slope); const k = 1 - clamp(d / 7); return out.lerp(this.b.copy(w.from).add(out).sub(this.point(this.c, ...way(Math.min(d, 0.6)), Math.min(d, 0.6), w.slope)), k * k); };
     const p = put(this.a, Math.max(0.01, r)).clone(), n = put(this.a, Math.max(0.01, r) + 0.3).sub(p);
     if (stuck && !clean) p.y = Math.max(p.y, this.at.floor(p.x / S, p.z / S) + (this.q.weapon === 'bow' ? 0.16 : 0.01));
     w.model.position.copy(p); w.model.quaternion.setFromUnitVectors(FORWARD, n.normalize());
-    if (this.q.weapon === 'bow') w.model.translateZ(0.3);
+    if (this.q.weapon === 'bow') { if (!stuck) { const [across, up] = wobble(ms / 1000, !!this.q.rough); w.model.rotateY(across); w.model.rotateX(up); } w.model.translateZ(0.3); }
     if (ms >= w.hit.ms && !w.struck) this.strike(dt);
     if (stuck && !w.model.userData.down) {
       w.model.userData.down = true;
@@ -357,6 +363,7 @@ export class Stalk {
     if (!next) { this.finish(null); return; }
     dispose(this.away!.model);
     this.away = null; this.shot = null; this.q = next; this.t = 0; this.fright = -1; this.nocked = 0;
+    if (next.weapon === 'bow') { this.hands.dispose(); this.hands = this.arm(); this.group.add(this.hands.root); } // one fewer at your hip, and maybe another kind
     this.el.classList.remove('shot', 'told');
     this.say(this.g.s.log[this.g.s.log.length - 1]?.text ?? '');
   }

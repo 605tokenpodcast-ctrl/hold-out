@@ -67,7 +67,7 @@ describe('survivor', () => {
     const fell = g.actionsHere().find((a) => a.id === 'fell')!;
     expect(fell.disabled).toBeUndefined();
     fell.run();
-    expect(g.count('log')).toBeGreaterThanOrEqual(4);
+    expect(g.count('green_spruce')).toBeGreaterThanOrEqual(4);
   });
 });
 

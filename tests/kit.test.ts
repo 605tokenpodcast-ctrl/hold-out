@@ -50,7 +50,7 @@ describe('kit: felling tools', () => {
       expect(fell.minutes).toBe(B.FELL_MIN[tool]);
       expect(fell.activity).toBe(B.FELL_WORK[tool]);
       fell.run();
-      expect(g.count('log')).toBe(B.FELL_LOGS[tool]);
+      expect(g.count('green_spruce')).toBe(B.FELL_LOGS[tool]);
       expect(g.s.gear.edge).toBe(100 - B.FELL_DULL[tool]);
       expect(cuts).toEqual([B.FELL_CUT[tool]]);
       expect(g.s.noiseUntil! - g.s.minute).toBe(B.FELL_NOISE[tool]);

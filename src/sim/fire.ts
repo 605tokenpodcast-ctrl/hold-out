@@ -8,23 +8,9 @@ import { meal } from './food';
 import { num } from './data';
 import * as COUNTRY from './country';
 import { yardNoise } from './yard';
-
-  /** Light a fire: matches almost never fail; the ferro rod struggles in wet and wind (issue #12). */
-export function strike(g: Game): boolean {
-  const w = g.climate.weather;
-  const covered = !!g.shelterHere();
-  if (g.s.gear.matches > 0) {
-    g.s.gear.matches--;
-    if (g.s.gear.matches === 0) g.log('That was your last match. Back to the ferro rod.', 'warn');
-    if (w === 'blizzard' && !covered && g.rng.chance(0.1)) { g.log('The wind snuffs the match out.', 'warn'); return false; }
-    return true;
-  }
-  const weather = !covered && (w === 'rain' || w === 'snow' || w === 'blizzard' || w === 'wind') ? 0.3 : 0;
-  const wet = g.s.survivor.wetness > 40 ? 0.3 : 0;
-  const fail = (weather + wet) * (g.has('ferro2') ? 0.3 : 1);
-  if (g.rng.chance(fail)) { g.log(wet ? 'Your hands are too wet and cold. The sparks won\'t take.' : 'The sparks won\'t take in this weather.', 'warn'); return false; }
-  return true;
-}
+import * as WOOD from './wood';
+import * as TINDER from './tinder';
+import { cookSlow } from './frozen';
 
 /** #272: a handful of flour in the pot makes a meal of a fish broth. You eat it there, out of the pot. */
 function broth(g: Game, on: string, mins: number, coalsShort: (m: number) => string | undefined): Action[] {
@@ -44,39 +30,52 @@ function broth(g: Game, on: string, mins: number, coalsShort: (m: number) => str
   }, g.count('water') < 1 ? 'Needs 1 L of clean water' : STOMACH_MAX - g.s.survivor.stomach < kcal() ? 'You are too full to eat more' : coalsShort(mins))];
 }
 
+/** #295: liver and heart, fried in their own fat and eaten there and then: they won't wait. */
+function fry(g: Game, on: string, mins: number, coalsShort: (m: number) => string | undefined): Action[] {
+  if (g.count('organ') <= 0) return [];
+  return [g.act('fry', `Fry the liver and heart${on} and eat them hot`, mins, 1.2, () => {
+    const k = Math.min(B.FRY_KCAL, g.count('organ'), Math.floor(STOMACH_MAX - g.s.survivor.stomach));
+    if (k <= 0) { g.log(g.count('organ') ? 'You are too full to eat more.' : 'There is nothing left worth frying.', 'warn'); return; }
+    g.s.inv.organ -= k;
+    meal(g, 'organ', k, 'Liver and heart, seared black outside and pink in the middle. It tastes of iron, and you can feel your body asking for more of it.', true);
+  }, STOMACH_MAX - g.s.survivor.stomach < 50 ? 'You are too full to eat more' : coalsShort(mins))];
+}
+
 export function fireActions(g: Game, st: Structure): Action[] {
   const out: Action[] = [];
   const live = st.fuel > 0;
   const coals = !live && (st.coals ?? 0) > 0;
   // A fire holds so much and no more. With no room for even a stick, wood put on it would be gone for nothing.
   const full = st.fuel > B.FIRE_FULL - 35 ? 'The fire is heaped as high as it will go' : undefined;
-  const feed = (mins: number) => { st.fuel = Math.min(B.FIRE_FULL, st.fuel + mins); };
-  if ((live || coals) && g.count('log') > 0) out.push(g.act('fuel-log', `Add a log to the ${live ? 'fire' : 'coals'}`, 2, 1, () => { g.spend({ log: 1 }); g.maybeBurn(0.01); feed(120); st.coals = 0; g.onStructures?.(); }, full));
-  if (live && g.count('log') >= 3) out.push(g.act('bank', 'Bank the fire with 3 logs for the night', 5, 1, () => { g.spend({ log: 3 }); feed(480); g.log('You bank the fire with three big logs. It will smoulder for hours.'); g.onStructures?.(); }, full));
-  if (live && g.count('stick') > 0) out.push(g.act('fuel-stick', 'Add sticks to the fire', 1, 1, () => { g.spend({ stick: 1 }); feed(35); g.onStructures?.(); }, full));
+  out.push(...WOOD.logActions(g, st, full));
+  if (live && g.count('stick') > 0) out.push(g.act('fuel-stick', 'Add sticks to the fire', 1, 1, () => { g.spend({ stick: 1 }); WOOD.feed(g, st, 'stick', 35); g.onStructures?.(); }, full));
   if (coals) {
     out.push(g.act('relight', 'Blow the coals back to life (1 stick)', 2, 1, () => {
       g.spend({ stick: 1 }); st.fuel = 45; st.coals = 0; g.onStructures?.(); g.log('The coals glow and the sticks catch.', 'good');
     }, g.count('stick') < 1 ? 'Needs 1 stick' : undefined));
   } else if (!live) {
     const can = g.count('stick') >= 2 && g.count('bark') >= 1;
-    const mins = g.s.gear.matches > 0 ? 5 : 15;
-    out.push(g.act('relight', `Relight the fire (${g.s.gear.matches > 0 ? 'match' : 'ferro rod'})`, mins, 1.5, () => {
-      g.spend({ stick: 2, bark: 1 });
-      if (!g.strike()) return;
-      st.fuel = 60; g.onStructures?.(); g.log('The fire catches.', 'good');
-    }, can ? undefined : 'Needs 2 sticks and 1 birch bark'));
+    const by = TINDER.lighter(g), [mins, work] = TINDER.lighting(g);
+    out.push(g.act('relight', by ? `Relight the fire (${by})` : 'Relight the fire', mins, work, () => {
+      // A coal off a bow drill either comes or it doesn't, and only then is the tinder used.
+      const drill = TINDER.lighter(g) === 'bow drill';
+      if (!drill) g.spend({ stick: 2, bark: 1 });
+      if (!TINDER.strike(g)) return;
+      if (drill) g.spend({ stick: 2, bark: 1 });
+      st.fuel = 60; st.lit = g.s.minute; g.onStructures?.(); g.log('The fire catches.', 'good');
+    }, !can ? 'Needs 2 sticks and 1 birch bark' : by ? undefined : TINDER.NO_LIGHT));
   }
   if (!live && !coals) return out;
-  const slow = coals ? B.COAL_COOK : 1;
+  const slow = coals ? B.COAL_COOK : WOOD.slowOf(st); // #291: green wood gives a poor heat to cook on
   const on = coals ? ' on the coals' : '';
   // Coals only last so long (issue #16): nothing on them may take longer than the heat left.
   const heat = coals ? (st.coals ?? 0) : Infinity;
   const coalsShort = (mins: number) => (mins > heat ? 'Not enough heat left in the coals' : undefined);
   out.push(...COUNTRY.renderOption(g, slow, coalsShort)); // #53
+  out.push(...fry(g, on, Math.round((g.has('pan') ? 12 : 20) * slow * cookSlow(g, 'organ')), coalsShort)); // #295
   const rawFish = g.count('fish_raw'), rawMeat = g.count('meat_raw');
   if (rawFish + rawMeat > 0) {
-    const perK = (g.has('pan') ? 8 : 15) * slow;
+    const perK = (g.has('pan') ? 8 : 15) * slow * cookSlow(g, 'fish_raw', 'meat_raw'); // #294
     const kcal = Math.min(rawFish + rawMeat, coals ? Math.floor((heat / perK) * 1000) : Infinity);
     const mins = Math.min(heat, Math.max(10, Math.round((kcal / 1000) * perK)));
     const part = kcal < rawFish + rawMeat ? ` (${num(kcal)} of ${num(rawFish + rawMeat)} cal)` : ` (${num(kcal)} cal)`;
@@ -99,7 +98,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
       const k = Math.min(500, g.count('flour'));
       g.s.inv.flour -= k; g.gain('bannock', k); g.morale(3); g.log(`Baked bannock (${k} cal). Smells like home.`, 'good');
     }, coalsShort(Math.round(25 * slow))));
-    out.push(...broth(g, on, Math.round(30 * slow), coalsShort));
+    out.push(...broth(g, on, Math.round(30 * slow * cookSlow(g, 'fish_raw', 'fish_cooked')), coalsShort));
   }
   if (g.has('pot')) {
     const carried = g.count('lakewater') >= 1;
@@ -147,13 +146,13 @@ export function fireActions(g: Game, st: Structure): Action[] {
   }
   if (!live) return out;
   const rack = g.s.structures.find((o) => o.type === 'rack' && o.built && Math.hypot(o.x - st.x, o.y - st.y) <= 3);
-  const smokeable = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + g.count(k), 0);
+  const SMOKED = ['fish_cooked', 'fish_raw', 'organ', 'meat_cooked', 'meat_raw'], smokeable = SMOKED.reduce((a, k) => a + g.count(k), 0);
   if (rack && smokeable > 0) {
     const batch = Math.min(smokeable, B.SMOKE_BATCH);
     out.push(g.act('smoke', `Smoke a batch on the rack (${num(batch)} of ${num(smokeable)} cal)`, 240, 1.2, () => {
-      // The rack holds one batch: fish first, then meat, cooked before raw.
+      // The rack holds one batch: fish first, then what won't keep, then meat; cooked before raw.
       let room = B.SMOKE_BATCH, fish = 0, meat = 0;
-      for (const k of ['fish_cooked', 'fish_raw', 'meat_cooked', 'meat_raw']) {
+      for (const k of SMOKED) {
         const n = Math.min(room, g.count(k));
         g.s.inv[k] = (g.s.inv[k] ?? 0) - n;
         room -= n;
@@ -162,7 +161,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
       if (fish + meat <= 0) { g.log('There is nothing left to smoke.', 'warn'); return; }
       g.s.inv.fish_dried = (g.s.inv.fish_dried ?? 0) + Math.round(fish * 0.9);
       g.s.inv.meat_dried = (g.s.inv.meat_dried ?? 0) + Math.round(meat * 0.9);
-      const left = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + g.count(k), 0);
+      const left = SMOKED.reduce((a, k) => a + g.count(k), 0);
       g.log(`Smoked ${num(fish + meat)} calories. It will keep through the winter.${left ? ` ${num(left)} still to do.` : ''}`, 'good');
     }));
   }

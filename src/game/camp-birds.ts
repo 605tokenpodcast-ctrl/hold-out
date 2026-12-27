@@ -6,11 +6,11 @@
  * Looks only: it reads the game and never changes it, and never touches the sim's random numbers.
  */
 import type { Game } from '../sim/game';
-import type { Structure } from '../sim/state';
+import type { Carcass, Structure } from '../sim/state';
 import type { Weather } from '../sim/climate';
 import { darkness } from '../sim/climate';
 import { CACHE_REACH, MUSIC_BEAR_MIN } from '../sim/balance';
-import { perishableKcal } from '../sim/wildlife';
+import { bearSmell, perishableKcal } from '../sim/wildlife';
 import { hash2 } from '../sim/rng';
 
 /** Smell (kcal) for 1, 2, 3 and 4 jays, before the day's ±10% wobble. */
@@ -62,8 +62,8 @@ export function robbers(g: Game): Robbers {
     const nearKill = cc && Math.hypot(cc.x - camp.x, cc.y - camp.y) < 10 ? cc.kcal * 0.5 : 0;
     jays = jayCount(perishableKcal(s.inv) + nearKill, jayJitter(s.seed, g.day), cached, dark, w);
   }
-  // Over your own kill left out, or (#41) the one the wolves pulled down.
-  const over = cc ?? s.wolfKill ?? null;
+  // Over your own kill left out, or what you left where you dressed one (#295), or (#41) the one the wolves pulled down.
+  const over = cc ?? s.guts ?? s.wolfKill ?? null;
   const ravens = over && dark <= BIRD_DARK && w !== 'blizzard' ? { x: over.x + 0.5, y: over.y + 0.5 } : null;
   return { camp, jays, ravens };
 }
@@ -77,6 +77,13 @@ export function carcassStage(kcal: number, kind: string, late = false): 0 | 1 | 
   const full = kind === 'moose' ? (late || kcal > 100000 ? 172000 : 82000) : 24000;
   const f = kcal / full;
   return f > 0.7 ? 0 : f > 0.35 ? 1 : 2;
+}
+
+/** The same for one of yours: whole till you dress it (#295), and opened from then on however much is left. */
+export function killStage(c: Carcass, late = false): 0 | 1 | 2 {
+  if (c.whole) return 0;
+  const n = carcassStage(c.kcal, c.kind, late);
+  return c.at !== undefined && n === 0 ? 1 : n;
 }
 
 /** Scavengers have been at the kill: the log says so in the last three days. */
@@ -118,14 +125,12 @@ export function jaySpots(
 }
 
 /**
- * #82: what the bear smells where you are tonight, read the way nightEvents reads it (fresh food
- * plus half a kill within 10 tiles), and whether the camp is guarded (a cache in reach, or the
+ * #82: what the bear smells where you are tonight, as nightEvents has it, and whether the camp is guarded (a cache in reach, or the
  * harmonica this evening). A read-only mirror for sound; nightEvents keeps its own numbers.
  */
 export function campSmell(g: Game): { smell: number; guarded: boolean } {
-  const s = g.s, cc = s.carcass;
-  const nearKill = cc && Math.hypot(cc.x - s.x, cc.y - s.y) < 10 ? cc.kcal * 0.5 : 0;
+  const s = g.s;
   const cache = s.structures.some((st) => st.type === 'cache' && st.built && Math.hypot(st.x + 0.5 - s.x, st.y + 0.5 - s.y) <= CACHE_REACH);
   const music = s.musicAt !== undefined && s.minute - s.musicAt < MUSIC_BEAR_MIN;
-  return { smell: perishableKcal(s.inv) + nearKill, guarded: cache || music };
+  return { smell: bearSmell(g), guarded: cache || music };
 }

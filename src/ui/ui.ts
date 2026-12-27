@@ -4,7 +4,10 @@ import { KIT, kitSize, ISSUED, RECIPES, RESOURCES, KitCategory, SHELTER_TYPES, r
 import { SHELTER_SHORT, indoorJob } from '../sim/camp';
 import { dayOf, hourOf, phaseOf, iceState, darkness, winterNow } from '../sim/climate';
 import { stampVersion } from '../sim/replay';
-import { WEIGHT_PULL, WEIGHT_FLAG, VITC_WARN, LEAN_WARN } from '../sim/balance';
+import { WEIGHT_PULL, WEIGHT_FLAG, VITC_WARN, LEAN_WARN, ROD_THIN, WEAR_LINES } from '../sim/balance';
+import { GARMENTS } from '../sim/wear';
+import { quiverWords } from '../sim/arrows';
+import { timber } from '../sim/wood';
 import { WorldScene } from '../game/WorldScene';
 import { objectName, mayAct, TAP_MS, TAP_SLOP, PLACE_LODGE, type TapKind, idleNote, inReach } from '../game/tap';
 import { view, setSharp } from '../game/textures';
@@ -73,6 +76,9 @@ const OVERLAPS = [
 function gearLine(g: Game): string {
   const parts: string[] = [];
   if (g.has('matches')) parts.push(`${g.s.gear.matches} matches`);
+  const rod = (g.s.gear.rod ?? 0) + (g.s.gear.rod2 ?? 0); // #297
+  parts.push(rod <= 0 ? 'ferro rod used up' : rod <= ROD_THIN ? 'ferro rod worn thin' : 'ferro rod');
+  if (g.has('bow')) parts.push(quiverWords(g)); // #290
   if (g.has('line')) parts.push(`${g.s.gear.hooks} hooks${g.s.gear.bonehooks ? `, ${g.s.gear.bonehooks} bone hooks` : ''}`);
   if (g.has('snare')) parts.push(`snare wire for ${g.s.gear.snarewire} more snares`);
   if (g.s.gear.cordsnares) parts.push(`${g.s.gear.cordsnares} ${g.s.gear.cordsnares === 1 ? 'snare' : 'snares'} of twisted cord`);
@@ -82,7 +88,17 @@ function gearLine(g: Game): string {
   if (g.has('salt')) parts.push(`salt for ${g.s.gear.salt} more cures`);
   if (g.has('spray')) parts.push(g.s.gear.spray ? 'bear spray ready' : 'bear spray used');
   parts.push(g.s.coatOpen ? 'coat open' : 'coat done up'); // #77
+  for (const k of GARMENTS) { const w = g.s.gear[k] ?? 100, i = WEAR_LINES.filter((n) => w <= n).length; if (i) parts.push(`${k === 'mitts' ? 'mittens' : k} ${['worn', 'worn through', 'in rags'][i - 1]}`); } // #292
   return parts.length ? `<p class="small">Supplies: ${parts.join(' · ')}</p>` : '';
+}
+/** #293: what you left at camp, or stacked somewhere in the woods. */
+function leftLying(g: Game): string {
+  const home = g.haulAnchor();
+  return (g.s.heaps ?? []).map((h) => {
+    const things = Object.entries(RESOURCES).filter(([k]) => (h.inv[k] ?? 0) >= 1).map(([k, d]) => `${d.food ? '' : `${Math.floor(h.inv[k])} `}${d.name.toLowerCase()}`); // (how much food is still there, you'll see when you get back)
+    if (!things.length) return '';
+    return `<h4>${home && Math.hypot(h.x - home.x, h.y - home.y) <= 10 ? 'Left at camp' : 'Left in the woods'}</h4><p class="small">${things.join(' · ')}</p>`;
+  }).join('');
 }
 const WEATHER_ICON: Record<string, string> = { clear: '☀', overcast: '☁', rain: '🌧', wind: '💨', snow: '❄', blizzard: '🌨' };
 
@@ -1460,8 +1476,8 @@ export class Ui {
 
   private materials(): string {
     const g = this.game!;
-    const mats = ['log', 'stick', 'bark', 'bough', 'moss', 'stone', 'cordage'];
-    return mats.map((m) => `${RESOURCES[m].name} ${g.count(m)}`).join(' · ');
+    const mats = ['stick', 'bark', 'bough', 'moss', 'stone', 'cordage'];
+    return [`Logs ${timber(g)}`, ...mats.map((m) => `${RESOURCES[m].name} ${g.count(m)}`)].join(' · ');
   }
   private recipeHelp(): string {
     return `<details class="recipes"><summary>Recipes</summary>${RECIPE_HELP}</details>`;
@@ -1486,7 +1502,7 @@ export class Ui {
         </div>
         <div><h4>Materials</h4>${mats.length ? mats.map(([k, d]) => `<div class="row"><span>${d.name}</span><span>${g.count(k)}</span></div>`).join('') : '<p class="small">Nothing yet.</p>'}
           <h4>Kit</h4><p class="small">${g.s.kit.map((k) => KIT.find((x) => x.id === k)?.name).join(', ')}</p>
-          ${gearLine(g)}
+          ${gearLine(g)}${leftLying(g)}
         </div>
       </div><p class="small">Time is paused while your pack is open.</p>`;
     panel.querySelectorAll<HTMLButtonElement>('[data-eat]').forEach((b) => b.addEventListener('click', () => {

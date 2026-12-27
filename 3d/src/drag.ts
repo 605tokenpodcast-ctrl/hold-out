@@ -38,11 +38,18 @@ export class Drag {
   get on() { return !!this.load; }
 
   /** What's lying out as you start a job, for `after`. */
-  before() { const c = this.g.s.carcass; return c ? { c, kcal: c.kcal } : null; }
-  /** That job's done: you've a load to take home if it was packing meat, or if you've just made a kill, whose first load is on your back. */
+  before() { const c = this.g.s.carcass; return c ? { c, kcal: c.kcal, x: c.x, y: c.y } : null; }
+  /** That job's done: you've a load to take home if it was packing meat, or dressing a kill (#295), whose first load is on your back. */
   after(job: string, was: ReturnType<Drag['before']>) {
-    const now = this.g.s.carcass, c = job === 'haul' ? was && (now?.kcal ?? 0) < was.kcal ? was.c : null : now && now !== was?.c ? now : null;
+    const now = this.g.s.carcass, c = (job === 'haul' || job === 'dress') && was && (now?.kcal ?? 0) < was.kcal ? was.c : null;
     if (c) this.start(c.kind, c.x, c.y);
+    if (job === 'drag' && was && now === was.c) this.hauled(was, now);
+  }
+  /** The whole carcass was dragged clear of where it was dressed (#295): one broad groove from there to where it lies. */
+  private hauled(from: { x: number; y: number }, c: { x: number; y: number; kind: string }) {
+    const big = c.kind === 'moose', long = (big ? DRAG.moose : DRAG.deer) / S, dx = c.x - from.x, dy = c.y - from.y, far = Math.hypot(dx, dy), ang = Math.atan2(dy, dx); if (!far) return;
+    for (let t = long * 0.6; t < far - long * 0.2; t += long / 2) { const w = 0.05 * Math.sin(t * 2.7 + from.x), x = from.x + 0.5 + (dx * t - dy * w) / far, y = from.y + 0.5 + (dy * t + dx * w) / far; if (this.snowy(x, y)) this.list.push({ x, y, ang, minute: this.g.s.minute, crust: this.g.crust(), big }); }
+    if (this.list.length > CAP) this.list.splice(0, this.list.length - CAP);
   }
   /** You've packed a load of meat from the kill on this tile, and set off with it. */
   start(kind: string, x: number, y: number) {

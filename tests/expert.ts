@@ -10,9 +10,13 @@ import type { Strategy } from './bot';
 import { HUNTER } from './marksman';
 import { farCountry } from './far-country';
 import { deepAt, deepSnow, slushAt } from '../src/sim/winter';
-import { SWEAT_ACTIVITY, SWEAT_MARGIN, COAT_OPEN_WARMTH, WORK_HEAT, WORK_COMFORT_FLOOR } from '../src/sim/balance';
+import { GREEN_BED, GREEN_FUEL, SWEAT_ACTIVITY, SWEAT_MARGIN, COAT_OPEN_WARMTH, WORK_HEAT, WORK_COMFORT_FLOOR } from '../src/sim/balance';
 import { snowCover } from '../src/sim/climate';
 import * as COUNTRY from '../src/sim/country';
+import { recipe } from '../src/sim/data';
+import { owned } from '../src/sim/load';
+import { byFire, frozen } from '../src/sim/frozen';
+import { worn as raggedness, GARMENTS } from '../src/sim/wear';
 import { BEAVER_MAX, RUT_LAST_DAY, QUINZHEE_SNOW } from '../src/sim/balance';
 
 /**
@@ -218,7 +222,9 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
   /** Not the snow shelter or the fire out by the moose yard (far-country.ts). */
   const atHome = (s: Structure) => dist(s.x, s.y, home.x, home.y) < 20;
   const fire = () => g.s.structures.find((s) => s.type === 'campfire' && Math.floor(s.x) === hx && Math.floor(s.y) === hy) ?? g.s.structures.find((s) => s.type === 'campfire' && atHome(s));
-  const stock = () => FOODS.reduce((a, k) => a + g.count(k), 0);
+  /** All they have of it, at hand or on the pile at camp (#293). */
+  const have = (k: string) => owned(g, k), logs = () => have('log') + have('green_birch') + have('green_spruce');
+  const stock = () => FOODS.reduce((a, k) => a + have(k), 0);
   const fresh = () => ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + g.count(k), 0);
   // An empty stomach doesn't stop work (the body burns weight); cold, thirst, exhaustion and the night do.
   const okToWork = () => !g.s.exit && v.core >= 96.5 && v.hydration >= 35 && v.fatigue < 85 && g.hour >= 7 && (g.hour < 19 || (goes() && g.hour < 21 && brightMoon(g)));
@@ -300,20 +306,20 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
   const cordage = (n: number) => {
     for (let k = 0; k < 10 && g.count('cordage') < n && craft('paracord'); k++);
     for (let k = 0; k < 12 && g.count('cordage') < n && !g.s.exit; k++) {
-      if (g.count('bark') < 3) { if (!gather(['birch'], 'bark', () => g.count('bark') >= 3, 45, 3)) return false; continue; }
+      if (g.count('bark') < 3) { if (!gather(['birch'], 'bark', () => have('bark') >= 3, 45, 3)) return false; continue; }
       if (!craft('cordage')) return false;
     }
     return g.count('cordage') >= n;
   };
   const gatherMoss = (want: number) => {
     let any = false;
-    for (let r = 1; r <= 14 && g.count('moss') < want; r++) {
-      for (let y = hy - r; y <= hy + r && g.count('moss') < want; y++) for (let x = hx - r; x <= hx + r && g.count('moss') < want; x++) {
+    for (let r = 1; r <= 14 && have('moss') < want; r++) {
+      for (let y = hy - r; y <= hy + r && have('moss') < want; y++) for (let x = hx - r; x <= hx + r && have('moss') < want; x++) {
         if (Math.max(Math.abs(x - hx), Math.abs(y - hy)) !== r) continue;
         const t = g.tileAt(x, y);
         if (t !== Tile.Forest && t !== Tile.Bog) continue;
         if (!okToWork() || !goTo(x + 0.5, y + 0.5)) continue;
-        for (let k = 0; k < 4 && g.count('moss') < want && okToWork(); k++) { const a = find('moss'); if (!a || tooLong(a)) break; a.run(); any = true; }
+        for (let k = 0; k < 4 && have('moss') < want && okToWork(); k++) { const a = find('moss'); if (!a || tooLong(a)) break; a.run(); any = true; }
       }
     }
     goHome();
@@ -333,6 +339,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       const change = sick ? [...FRESH, ...KEEPS, 'tallow'].find((r) => g.count(r) >= 300 && COUNTRY.family(r) !== sick) : undefined;
       const k = change ?? (lean ? FATTY.find((r) => g.count(r) > 0) : undefined) ?? [...FRESH, ...KEEPS].find((r) => g.count(r) > 0);
       if (!k) { if (g.count('fish_raw') + g.count('meat_raw') >= 100 && find('cook')) { find('cook')!.run(); continue; } break; }
+      if (frozen(g, k) && !byFire(g)) { (find('tucked') ?? find('tuck'))?.run(); const soft = FATTY.find((r) => g.count(r) > 0 && !frozen(g, r)); if (soft) g.eat(soft); else if (v.stomach < 300 && n < 2) g.eat(k); else break; continue; } // #294
       g.eat(k);
     }
   };
@@ -352,18 +359,60 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
     for (const id of ['harmonica', 'cards', 'write', ...(late ? ['talk'] : []), ...(whittle ? ['carve'] : [])]) { const a = find(id); if (a && (id !== 'carve' || g.count('stick') >= 4)) { a.run(); any = true; } }
     return any;
   };
+  /** Hot leather, or the chimney roaring (#292, #298): seen to at once. */
+  const mind = () => { for (const id of ['choke', 'damp', 'back']) find(id)?.run(); };
+  /** Time by the fire, with half an eye on it. */
+  const wait = (mins: number) => { for (let n = mins; n > 0 && !g.s.exit; n -= 20) { mind(); g.realTick(Math.min(20, n), false); } };
   /** Keep this many minutes in the fire: logs, then three banked at once, then sticks. */
   const feed = (want: number) => {
     const f = fire();
     if (!f || !f.built) return;
+    // Dry wood burns hot and clean, then birch, and green spruce last (#291); but a few dry logs are kept by for a dead fire.
     for (let n = 0; n < 12 && f.fuel < want && !g.s.exit; n++) {
-      const a = (want - f.fuel >= 400 ? find('bank') : undefined) ?? find('fuel-log') ?? find('fuel-stick');
+      const dry = g.count('log'), young = g.s.minute - (f.lit ?? 0) < GREEN_BED;
+      // Only green wood, and a fire too young or too low for it: a few sticks, and sit by till there are coals under them.
+      if (f.fuel > 0 && dry < 1 && g.count('green_birch') + g.count('green_spruce') > 0 && (young || f.fuel < GREEN_FUEL)) {
+        const st = f.fuel >= GREEN_FUEL + GREEN_BED + 2 ? undefined : find('fuel-stick');
+        if (st) st.run(); else if (f.fuel >= GREEN_FUEL + 2) wait(GREEN_BED); else break;
+        continue;
+      }
+      const a = (want - f.fuel >= 400 ? (dry >= 7 ? find('bank') : undefined) ?? find('bank-green') ?? find('bank') : undefined)
+        ?? (dry > 4 ? find('fuel-log') : undefined) ?? find('fuel-gbirch') ?? find('fuel-gspruce') ?? find('fuel-log') ?? find('fuel-stick');
       if (!a) break;
       a.run();
+
     }
   };
 
-  const far = farCountry(g, { home, goTo, goHome, find, feed, drinkUp, eatMeal, cordage, gather, okToWork, stock, iceSafe: () => iceSafe, cabined: () => !!built('cabin') || !!built('aframe') || !!built('quinzhee') });
+  /** Firewood: dead snags are dry as they stand, birch is the better of the green. */
+  const firewood = (want: number, max = 45, n = 6) => {
+    let any = false;
+    for (let k = 0; k < n && logs() < want && okToWork(); k++) { if (!harvestOnce(['snag'], 'snag', Math.min(max, 18)) && !harvestOnce(['birch'], 'fell', Math.min(max, 14)) && !harvestOnce(['spruce', 'birch'], 'fell', max)) break; any = true; }
+    goHome();
+    return any;
+  };
+  /** After a hunt, where it ended: open up what's down (#295), and look for the arrow that missed (#290). */
+  const afterHunt = () => {
+    if (g.s.exit) return;
+    if (g.s.carcass?.whole) { find('dress')?.run(); return; }
+    for (let n = 0; n < 2 && okToWork() && g.s.gear.arrows + g.s.gear.rough < 7; n++) { const a = find('seek'); if (!a) break; a.run(); }
+  };
+  /** Hides, arrows and mending: a skilled player finds the hour for them (#290, #292, #296). True if it took any time. */
+  const handwork = (): boolean => {
+    if (craft('skin-small') || craft('cure')) return true;
+    if (g.count('hide_raw') + g.count('pelt_raw') > 0) { if (g.count('stick') >= 4 && cordage(1) && craft('flesh')) return true; }
+    if (g.s.gear.shoebroke && g.count('snowshoes') > 0 && cordage(1) && craft('relace')) return true;
+    if (g.s.gear.sledbroke && g.count('toboggan') > 0 && cordage(1) && craft('relash')) return true;
+    if (g.has('bow') && g.s.gear.arrows + g.s.gear.rough <= 5 && g.count('feather') >= 4 && g.count('stick') >= 2 && g.count('pitch') >= 1 && craft('fletch')) return true;
+    const skins = g.count('hide') + g.count('pelt');
+    if ((skins ? GARMENTS.some((k) => raggedness(g, k) > 0.3) : GARMENTS.some((k) => raggedness(g, k) > 0.65)) && g.count('pitch') >= 1 && cordage(1) && craft('mendwear')) return true;
+    if (skins >= 5 && g.count('robe') < 1 && cordage(2) && craft('robe')) return true;
+    return craft('bowdrill');
+  };
+  /** Pitch in the pouch for arrows and seams. */
+  const wantsPitch = () => g.count('pitch') < 1 && (GARMENTS.some((k) => raggedness(g, k) > 0.3) || (g.has('bow') && g.count('feather') >= 4 && g.s.gear.arrows + g.s.gear.rough <= 5));
+
+  const far = farCountry(g, { afterHunt, home, goTo, goHome, find, feed, drinkUp, eatMeal, cordage, gather, okToWork, stock, iceSafe: () => iceSafe, cabined: () => !!built('cabin') || !!built('aframe') || !!built('quinzhee') });
   /**
    * Deep winter, step 3: when the log has said the walls are closing in, a walk on the next fair day, out of sight of
    * camp and round through country not walked before, by way of any fresh tracks; and with no new country left, an hour out there.
@@ -379,7 +428,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       bearing += 0.4;
       if (bearing > 2 * Math.PI) { bearing = 0; ring += 8; }
       const spot = [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]].map(([dx, dy]) => [x + dx, y + dy]).find(([a, b]) => g.inBounds(a, b) && g.canWalk(a, b) && (isLand(g.tileAt(a, b)) || iceSafe));
-      if (spot && goTo(spot[0] + 0.5, spot[1] + 0.5, FAR)) { const a = g.has('bow') && g.huntOdds('bow').tracks ? find('hunt') : undefined; if (a) HUNTER.take(g, a); if (g.s.carcass) break; }
+      if (spot && goTo(spot[0] + 0.5, spot[1] + 0.5, FAR)) { const a = g.has('bow') && g.huntOdds('bow').tracks ? find('hunt') : undefined; if (a) { HUNTER.take(g, a); afterHunt(); } if (g.s.carcass) break; }
     }
     for (let n = 0; n < 8 && !spirits() && v.core >= 96.8 && dist(g.s.x, g.s.y, home.x, home.y) > 15; n++) g.realTick(10, false);
     if (spirits()) told = 0;
@@ -404,12 +453,13 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
     if (!cabinDay && built('cabin')) cabinDay = g.day;
     const ph = find('photo');
     if (ph) { ph.run(); continue; }
+    mind();
 
     // Fire first: without it nothing else works.
     const f = fire();
     if (!f) {
-      gather(['deadfall'], 'deadfall', () => g.count('stick') >= 8, 45, 6);
-      if (g.count('bark') < 1) gather(['birch'], 'bark', () => g.count('bark') >= 1, 45, 2);
+      gather(['deadfall'], 'deadfall', () => have('stick') >= 8, 45, 6);
+      if (g.count('bark') < 1) gather(['birch'], 'bark', () => have('bark') >= 1, 45, 2);
       goHome();
       const a = g.buildOptions().find((b) => b.id === 'build-campfire' && !b.disabled);
       if (a) a.run(); else g.realTick(30, false);
@@ -419,7 +469,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
     if (!f.built) { workOn(f); continue; }
     if (f.fuel <= 0) {
       // Out: a log on the coals, or sticks and bark to relight, fetched even in the dark.
-      const lg = (f.coals ?? 0) > 0 ? find('fuel-log') : undefined;
+      const lg = (f.coals ?? 0) > 0 ? find('fuel-log') : undefined; // only dry wood takes from coals
       if (lg) { lg.run(); continue; }
       for (let k = 0; k < 4 && g.count('stick') < 3 && harvestOnce(['deadfall'], 'deadfall'); k++);
       for (let k = 0; k < 2 && g.count('bark') < 1 && !(f.coals ?? 0) && harvestOnce(['birch'], 'bark'); k++);
@@ -435,13 +485,13 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       const w = g.craftOptions().find((a) => a.id === 'wash' && !a.disabled);
       if (w) { w.run(); continue; }
       if (!remedyWait(g, 'pitch')) {
-        if (g.count('pitch') < 1) gather(['spruce'], 'pitch', () => g.count('pitch') >= 1, 45, 2);
+        if (g.count('pitch') < 1) gather(['spruce'], 'pitch', () => have('pitch') >= 1, 45, 2);
         const p = g.craftOptions().find((a) => a.id === 'pitch-dress' && !a.disabled);
         if (p) { p.run(); continue; }
       }
     }
     const chilly = g.day >= 30 || g.lakeFrozen() ? 97.3 : 96; // warm enough to go out on the ice
-    if (v.core < chilly && f.fuel > 0) { feed(180); g.realTick(30, false); continue; }
+    if (v.core < chilly && f.fuel > 0) { feed(180); wait(30); continue; }
     if (v.stomach < 1800 && stock() > 0) { eatMeal(); if (v.stomach >= 1800) continue; }
     if (v.hydration < 75) drinkUp();
 
@@ -454,7 +504,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       if (v.stomach < 2600 && stock() > 0) eatMeal();
       if (f.fuel < 420) feed(f.fuel + 480);
       // No roof tonight: sit up by the fire and keep it high rather than sleep cold.
-      if (!g.shelterHere() && g.air < 20) { feed(300); g.realTick(60, false); continue; }
+      if (!g.shelterHere() && g.air < 20) { feed(300); wait(60); continue; }
       g.sleepAction().run();
       continue;
     }
@@ -463,23 +513,31 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
     // A blizzard: stay in by the fire. Short jobs at home only; fell close in only when nearly out of logs.
     if (g.climate.weather === 'blizzard') {
       feed(300);
-      if (g.count('log') < 4 && g.count('stick') < 6) { if (gather(['spruce', 'birch'], 'fell', () => g.count('log') >= 8, 20, 2)) continue; }
+      if (logs() < 4 && g.count('stick') < 6) { if (firewood(8, 20, 2)) continue; }
       const snowed = g.s.structures.find((st) => st.built && (st.type === 'cabin' || st.type === 'aframe') && (st.wear ?? 0) >= 25);
       if (snowed && g.count('moss') >= 3 && atStructure(snowed, 'upkeep')) { goHome(); continue; }
       const qv = g.s.structures.find((s) => atHome(s) && s.type === 'quinzhee' && s.built && !s.vented);
       if (qv && g.count('stick') >= 1 && atStructure(qv, 'vent')) { goHome(); continue; } // #13: a minute's job, storm or not
       if (g.s.gear.edge < 60 && craft('sharpen')) continue;
+      if (handwork()) continue;
       if (comforts()) continue;
       if (h >= 8 && h < 18 && cordage(Math.min(6, g.count('cordage') + 1))) continue;
       // Not the "wait out the storm" action: being shut in like that wears on you. Just an hour by the fire.
       feed(240);
-      g.realTick(60, false);
+      wait(60);
       continue;
     }
     // A kill out in the woods: pack it all out before the scavengers get it, into the evening if need be.
     const cc = g.s.carcass;
     if (cc && v.core >= 96 && v.fatigue < 90 && h >= 7 && h < 20) {
-      if (goTo(cc.x + 0.5, cc.y + 0.5, FAR)) find('haul')?.run();
+      if (goTo(cc.x + 0.5, cc.y + 0.5, FAR)) {
+        if (cc.whole) find('dress')?.run();
+        else {
+          if (cc.hide && g.air > -10 && h < 16) find('skin')?.run();
+          if (cc.kcal > 9000) find('drag')?.run();
+          find('haul')?.run();
+        }
+      }
       goHome();
       continue;
     }
@@ -509,11 +567,13 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
     if (g.count('fat') >= 500 && (h >= 16 || g.count('fat') >= 1500)) { const a = find('render'); if (a) { a.run(); continue; } }
     if (g.count('meat_dried') >= 1000 && g.count('tallow') >= 1000 && craft('pound')) continue;
     if (g.s.gear.edge < 60 && craft('sharpen')) continue;
+    if (handwork()) continue;
+    if (wantsPitch() && okToWork() && once('pitch') && gather(['spruce'], 'pitch', () => have('pitch') >= 2, 45, 2)) continue;
     // Vitamin C.
     const vitTea = g.has('pot') ? 'tea-c' : 'chew';
     if ((v.vitC ?? 100) < 80 && h >= 8 && h < 17 && !remedyWait(g, vitTea)) {
       if (vitTea === 'chew') { gather(['spruce'], 'chew', () => false, 45, 1); continue; }
-      if (g.count('bough') < 2) gather(['spruce'], 'boughs', () => g.count('bough') >= 2, 45, 1);
+      if (g.count('bough') < 2) gather(['spruce'], 'boughs', () => have('bough') >= 2, 45, 1);
       if (g.count('water') < 1) find('boil')?.run();
       const t = find('tea-c');
       if (t) { t.run(); continue; }
@@ -523,9 +583,18 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
     // Shelter: a tarp lean-to on day 1. With an axe or saw, straight on to the cabin; without, an A-frame.
     const shelters = g.s.structures.filter((s) => SHELTERS.includes(s.type));
     if (g.has('tarp') && g.s.gear.tarp > 0 && !shelters.some((s) => s.type === 'leanto') && !g.s.structures.some((s) => s.tarped) && !built('cabin') && !noRoom.has('leanto')) {
-      if (g.count('stick') < 6) { gather(['deadfall'], 'deadfall', () => g.count('stick') >= 6, 45, 3); continue; }
+      if (g.count('stick') < 6) { gather(['deadfall'], 'deadfall', () => have('stick') >= 6, 45, 3); continue; }
       if (build('leanto', [...leantoSpots, ...ringSpots(RING2)])) continue;
       noRoom.add('leanto');
+    }
+    // The tarp burned or blew to rags, and the cabin is days off yet: a debris hut to sleep in meanwhile.
+    if (!shelters.some((s) => s.built || s.type === 'debris') && g.s.gear.tarp <= 0 && !noRoom.has('debris') && okToWork()) {
+      const need = recipe('debris').cost;
+      if (g.count('stick') < (need.stick ?? 0)) { if (gather(['deadfall'], 'deadfall', () => have('stick') >= (need.stick ?? 0), 45, 6)) continue; }
+      else if (g.count('bough') < (need.bough ?? 0)) { if (gather(['spruce'], 'boughs', () => have('bough') >= (need.bough ?? 0))) continue; }
+      else if (g.count('moss') < (need.moss ?? 0)) { if (gatherMoss(need.moss ?? 0)) continue; }
+      else if (build('debris', [...leantoSpots, ...ringSpots(RING2)])) continue;
+      noRoom.add('debris');
     }
     // The gill net goes in on day 1 from the shore at home.
     // A net the waves took is knotted again from 6 cordage while the lake is open.
@@ -543,6 +612,13 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
         unreachable.add(sn); goHome();
       }
     }
+    // The draw has gone lazy: sweep the chimney before it gets worse (#298).
+    const sooty = g.s.structures.find((st) => st.built && atHome(st) && (st.sooty ?? 0) >= 1 && (st.tar ?? 0) >= 15);
+    if (sooty && h < 18) {
+      if (g.count('bough') < 2 && okToWork()) gather(['spruce'], 'boughs', () => have('bough') >= 2, 45, 1);
+      if (atStructure(sooty, 'sweep')) { goHome(); continue; }
+      goHome();
+    }
     // Keep the snow off and the chinking tight.
     const worn = g.s.structures.find((st) => st.built && (st.type === 'cabin' || st.type === 'aframe') && (st.wear ?? 0) >= 25);
     if (worn && h < 18) {
@@ -558,14 +634,14 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
     const cabin = g.s.structures.find((st) => st.type === 'cabin');
     if (axe && !noRoom.has('cabin') && (!cabin || !cabin.built) && g.day >= 2 && h >= 8 && h < 16 && okToWork()) {
       if (cabin) { if (workOn(cabin)) continue; }
-      else if (g.count('log') < 40 + 6) { if (gather(['spruce', 'birch'], 'fell', () => g.count('log') >= 46)) continue; }
+      else if (logs() < 40 + 6) { if (gather(['spruce', 'birch'], 'fell', () => logs() >= 46)) continue; }
       else if (g.count('moss') < 30) { if (gatherMoss(30)) continue; }
-      else if (g.count('stone') < 12) { if (gather(['rocks'], 'stones', () => g.count('stone') >= 12, 90)) continue; }
+      else if (g.count('stone') < 12) { if (gather(['rocks'], 'stones', () => have('stone') >= 12, 90)) continue; }
       else { if (build('cabin', [cabinSpot, ...ranked.slice(1), ...ringSpots(RING2)])) continue; noRoom.add('cabin'); }
     }
     if (!axe && !shelters.some((s) => s.type === 'aframe') && okToWork()) {
-      if (g.count('log') < 14) { if (gather(['spruce', 'birch'], 'fell', () => g.count('log') >= 14)) continue; }
-      else if (g.count('bough') < 25) { if (gather(['spruce'], 'boughs', () => g.count('bough') >= 25)) continue; }
+      if (logs() < 14) { if (gather(['spruce', 'birch'], 'fell', () => logs() >= 14)) continue; }
+      else if (g.count('bough') < 25) { if (gather(['spruce'], 'boughs', () => have('bough') >= 25)) continue; }
       else if (g.count('moss') < 15) { if (gatherMoss(15)) continue; }
       else if (build('aframe', [cabinSpot, ...ranked.slice(1), ...ringSpots(RING2)])) continue;
     }
@@ -582,27 +658,27 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
 
     // Wood: 10 logs at hand, 36 from day 20 for deep winter; in bitter cold a smaller stock, topped up early in the day.
     // Out of wood is worse than a chill: then go and fell some even when not quite warm.
-    if (g.count('log') < 4 && f.fuel < 240 && v.core >= 95.5 && h >= 7 && h < 15 && !g.s.exit) {
-      for (let k = 0; k < 2 && g.count('log') < 6 && v.core >= 95.5 && g.hour < 16 && harvestOnce(['spruce', 'birch'], 'fell'); k++);
+    if (logs() < 4 && f.fuel < 240 && v.core >= 95.5 && h >= 7 && h < 15 && !g.s.exit) {
+      for (let k = 0; k < 2 && logs() < 6 && v.core >= 95.5 && g.hour < 16 && (harvestOnce(['snag'], 'snag', 18) || harvestOnce(['birch'], 'fell', 14) || harvestOnce(['spruce', 'birch'], 'fell')); k++);
       goHome();
-      if (g.count('log') >= 3) continue;
+      if (logs() >= 3) continue;
     }
     const wantLogs = g.season >= 20 ? 36 : 10;
     const [low, fill] = harsh() ? [16, 24] : [wantLogs, wantLogs];
-    if (g.count('log') < low && okToWork() && h < 15 && (g.count('log') < 10 || !g.stormy() || harsh())) {
-      if (gather(['spruce', 'birch'], 'fell', () => g.count('log') >= fill, 45, harsh() ? 3 : 6)) continue;
+    if (logs() < low && okToWork() && h < 15 && (logs() < 10 || !g.stormy() || harsh())) {
+      if (firewood(fill, 45, harsh() ? 3 : 6)) continue;
     }
     // Moss in hand for the chinking, so a storm never finds the cabin neglected.
     if (g.count('moss') < 6 && (cabinDay !== null || built('aframe')) && okToWork() && !harsh() && h < 17) { if (gatherMoss(9)) continue; }
-    if (g.count('stick') < 8 && okToWork()) { if (gather(['deadfall'], 'deadfall', () => g.count('stick') >= 12, 45, 3)) continue; }
+    if (g.count('stick') < 8 && okToWork()) { if (gather(['deadfall'], 'deadfall', () => have('stick') >= 12, 45, 3)) continue; }
     // A smoking rack by the fire and a raised cache.
     if (!g.s.structures.some((st) => st.type === 'rack') && !noRoom.has('rack') && okToWork() && h < 17) {
-      if (g.count('stick') < 10) { if (gather(['deadfall'], 'deadfall', () => g.count('stick') >= 10, 45, 4)) continue; }
+      if (g.count('stick') < 10) { if (gather(['deadfall'], 'deadfall', () => have('stick') >= 10, 45, 4)) continue; }
       if (cordage(2) && g.count('stick') >= 10 && build('rack', [...ringSpots(RING2), ...ringSpots(RING1)])) continue;
       noRoom.add('rack');
     }
     if (!g.s.structures.some((st) => st.type === 'cache') && !noRoom.has('cache') && okToWork() && h < 16 && (!axe || built('cabin'))) {
-      if (g.count('log') < 8 + 10) { if (gather(['spruce', 'birch'], 'fell', () => g.count('log') >= 18)) continue; }
+      if (logs() < 8 + 10) { if (gather(['spruce', 'birch'], 'fell', () => logs() >= 18)) continue; }
       else if (cordage(3) && build('cache', [...ringSpots(RING2), ...ringSpots(RING1)])) continue;
       noRoom.add('cache');
     }
@@ -689,7 +765,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
     }
     // #33: in the rut, a birch-bark call for a bull at dawn.
     if (g.has('bow') && g.day <= RUT_LAST_DAY && g.count('mcall') < 1 && okToWork()) {
-      if (g.count('bark') < 2) { if (gather(['birch'], 'bark', () => g.count('bark') >= 2, 45, 2)) continue; }
+      if (g.count('bark') < 2) { if (gather(['birch'], 'bark', () => have('bark') >= 2, 45, 2)) continue; }
       else if (craft('mcall')) continue;
     }
     // Hunting with the bow: only in the good light, never in a blizzard or bitter cold, and not with a full larder.
@@ -700,7 +776,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       const p = huntPatches(g, hx, hy, 2)[0];
       if (!p || !goTo(p[0] + 0.5, p[1] + 0.5)) { goHome(); return false; }
       const a = find('sling');
-      if (a) HUNTER.take(g, a); goHome();
+      if (a) { HUNTER.take(g, a); afterHunt(); } goHome();
       return !!a;
     };
     if (!bow && slingNow(true)) continue;
@@ -715,7 +791,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       spot ??= patches[0] ?? null;
       if (spot && good() && goTo(spot[0] + 0.5, spot[1] + 0.5)) {
         const a = (g.hour < 12 ? find('call') : undefined) ?? find('hunt');
-        if (a) { if (a.id === 'hunt') HUNTER.take(g, a); else a.run(); goHome(); continue; }
+        if (a) { if (a.id === 'hunt') HUNTER.take(g, a); else a.run(); afterHunt(); goHome(); continue; }
       }
       goHome();
     }
@@ -765,7 +841,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
     if (!bow && slingNow(false)) continue;
     // Nothing due: a quiet hour by the fire.
     feed(120);
-    g.realTick(60, false);
+    wait(60);
   }
   const days = g.survivedMinutes() / 1440;
   return {

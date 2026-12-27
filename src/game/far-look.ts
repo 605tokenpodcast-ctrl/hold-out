@@ -8,6 +8,7 @@ import * as B from '../sim/balance';
 import { hash2 } from '../sim/rng';
 import { SWEPT, deepAt, packed } from '../sim/winter';
 import { hasToboggan } from '../sim/toboggan';
+import { shod } from '../sim/hides';
 import { ravensUp, yardFor, yardHerd, yardMood, yardOf, type Spot } from '../sim/yard';
 import type { World } from '../sim/world';
 import type { Print } from './critter-spots';
@@ -99,7 +100,7 @@ export function ravensOver(g: Game): Spot | null {
 /** How deep you wade on snowshoes, of 1 without. */
 export const SHOD = 0.35;
 /** How deep you're wading in the deep snow of late winter, 0 (not at all) to 1 (to the thighs); snowshoes keep you up. */
-export const wadeDepth = (g: Game): number => (deepAt(g, g.tx, g.ty) ? (g.count('snowshoes') > 0 ? SHOD : 1) : 0);
+export const wadeDepth = (g: Game): number => (deepAt(g, g.tx, g.ty) ? (shod(g) ? SHOD : 1) : 0);
 /** How deep you waded where you left a print, 0 to 1: not where it has been packed since. */
 export function wadedAt(g: Game, p: TrailPoint): number {
   const x = Math.floor(p.x / TS), y = Math.floor(p.y / TS);

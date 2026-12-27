@@ -165,7 +165,6 @@ export const SLING_MIN = 60;
  */
 export const STALK_FROM = 15;                 // minutes into a hunt an animal can first show...
 export const STALK_SPAN: Record<string, number> = { bow: 100, sling: 30 }; // ...and over how long after that
-export const ARROW_SEARCH_MIN = 20;           // looking for the arrow after a miss
 export const TRAIL_MIN = 60;                  // following a blood trail
 export const TRAIL_FOUND = 0.6;               // and how often there's an animal at the end of it
 export const BIRD_SITS = 0.5;                 // a grouse that's missed sits tight for a second try, as they do
@@ -582,3 +581,197 @@ export const WORD_GAP = 12;
 export const WORD_ODDS = 60;
 export const WORD_ODDS_LOW = 20;
 export const WORD_LOW = 45;
+
+// ---------- Rules v36 (owner's issues #290 to #298, Dec 27) ----------
+/** #291: green wood, off a living tree. It wants a fire that has burned this long (minutes) and has this much left in it before it will catch. */
+export const GREEN_BED = 15;
+export const GREEN_FUEL = 30;
+/** The share of its warmth a fire loses when it's all green; how much longer it takes to cook on; and how much more smoke it makes. */
+export const GREEN_COLD: Record<'green_spruce' | 'green_birch', number> = { green_spruce: 0.22, green_birch: 0.12 };
+export const GREEN_COOK = 0.4;
+export const GREEN_SMOKE = 2;                 // x SMOKE_CHANCE, and how fast a shut cabin fills, on top of what dry wood does
+export const GREEN_COALS = 0.5;               // and the coals it leaves last this much less long
+export const SEASON_DAYS = 20;                // days a green log lies stacked till it's dry
+/** Green spruce spits. An hour by an all-spruce fire: how often a spark finds your coat, and a tarp pitched by it. */
+export const SPIT_COAT = 0.03;
+export const SPIT_TARP = 0.05;
+export const SPIT_COAT_WEAR = 3;
+export const SPIT_TARP_WEAR = 5;
+/** #298: tar in a cabin's chimney, 0..100: what a minute of burning adds with green spruce, green birch, and dry wood. */
+export const TAR: Record<'spruce' | 'birch' | 'dry', number> = { spruce: 0.0032, birch: 0.0012, dry: 0.0003 };
+export const TAR_STAGES = [35, 55, 72] as const; // the draw goes lazy; soot falls; it reeks, and could catch
+export const TAR_SMOKE = 0.12;                // from the second stage, how often in an hour the hearth smokes the room out
+export const TAR_SWEEP_FROM = 15;             // soot enough to be worth sweeping
+export const SWEEP_MIN = 60;
+export const SWEEP_HOT = 0.35;                // what's left if you sweep it over a live fire
+/** A fire is fierce this long after wood goes on it. In a gale, fierce under a tarred chimney, it begins to roar... */
+export const FIERCE_MIN = 45;
+/** ...and takes hold after this long, never in the middle of something you were busy with and never till you've had this long since. */
+export const RUMBLE_MIN = 30;
+export const RUMBLE_FREE = 25;
+export const DAMP_MIN = 5;                    // shutting a fire down with ash
+export const DAMPED_FUEL = 45;                // and what it has left in it then
+export const FLUE_BURNS = 50;                 // minutes a chimney burns if nobody stops it
+export const FLUE_WEAR = 1.7;                 // what each of them does to the roof and the chinking
+export const FLUE_WEAR_MOST = 92;
+export const FLUE_MORALE = 0.12;              // spirits a minute, in the smoke of it
+export const FLUE_CHOKE_MIN = 6;              // shovelling snow into the hearth
+/** #297: a ferro rod wears with every strike, 0..100: a clean light, one that failed in the wet or wind, and with cold wet hands. */
+export const ROD_STRIKE = 0.8;
+export const ROD_FAIL = 1.8;
+export const ROD_THIN = 25;                   // worn thin: the shower of sparks is weak
+export const ROD_WEAK = 0.2;                  // and fails this much oftener
+/** The bow drill: minutes, how hard it is, and how often it fails: dry and out of the wind; more in the open in weather; more with the wood or you wet. */
+export const DRILL_MIN = 40;
+export const DRILL_WORK = 3;
+export const DRILL_FAIL = 0.35;
+export const DRILL_OPEN = 0.4;
+export const DRILL_WET = 0.2;
+export const DRILL_MOST = 0.9;
+export const DRILL_SNAPS = 0.2;               // of the tries that fail: the cord wears through
+export const DRILL_MAKE = 70;                 // minutes to carve one (with only a stone: x DRILL_STONE)
+export const DRILL_STONE = 1.6;
+export const DRILL_FROM = 40;                 // you think of making one once the rod is worn to this
+/** #290: arrows. How many you bring; how often one that has done its work is snapped on bone (big game, a bird). */
+export const QUIVER = 9;
+export const ARROW_BONE = 0.15;
+export const ARROW_BIRD = 0.05;
+export const ARROW_CARRIED = 0.45;            // how often a beast that got away took it along
+/** A miss: how often it snaps (on rock, elsewhere), and how often a snapped one leaves you its broadhead. */
+export const ARROW_ROCK = 0.6;
+export const ARROW_SNAP = 0.1;
+export const ARROW_HEAD = 0.65;
+/** Looking for one: minutes, how often you find it on bare ground, in snow, and in deep snow or under a fresh fall; and how many tries before it's hopeless. */
+export const SEEK_MIN = 25;
+export const SEEK_FOUND = [0.7, 0.45, 0.25] as const;
+export const SEEK_TRIES = 3;
+export const STRAYS = 6;                      // arrows out there you can keep in your head
+export const HUNT_WILD = 0.45;                // a hunt that brings nothing: how often you had let one fly
+export const BEAVER_WILD = 0.3;               // and an evening at the lodge
+/** Arrows of your own making: slower, truer to nothing, and in the woods this share of sure things is missed with one. */
+export const ROUGH_SPEED = 0.8;
+export const ROUGH_DRIFT = 0.3;               // metres it can wander, at twenty
+export const ROUGH_MISS = 0.25;
+export const FEATHERS = 4;                    // off a bird
+export const FEATHERS_MOST = 16;
+export const FLETCH_MIN = 100;                // for two; and longer to harden the points in a fire than to bind on a saved broadhead
+export const FLETCH_HARDEN = 40;
+/** #295: field dressing: minutes, by what lies there; x that by what you cut with. */
+export const DRESS_MIN: Record<string, number> = { deer: 45, moose: 110 };
+export const DRESS_BLADE = { knife: 1, multitool: 1.2, hatchet: 1.3, axe: 1.4, stone: 1.9 } as const;
+export const DRESS_DULL: Record<string, number> = { deer: 6, moose: 14 };
+export const ORGANS: Record<string, number> = { deer: 1500, moose: 3600 }; // calories of liver, heart and tongue, out of what the kill was worth
+/** Left whole, it sours from the inside: hours before it starts, and the share lost each hour after that when it's mild, cool, and freezing. */
+export const SOUR_FROM = 2;
+export const SOUR = [[40, 0.06], [28, 0.035], [12, 0.012], [-99, 0.003]] as const; // [air °F and up, share an hour]
+export const SOUR_MOST = 0.85;
+export const SOUR_SMELL = 0.12;
+export const ORGAN_SPOILS = [0.5, 0.2] as const; // share a day, above freezing and just below it
+export const VITC_ORGAN = 1 / 60;             // per calorie
+export const FRY_KCAL = 1200;                 // of it at a sitting
+/** The gut pile: days it draws them, how near a kill has to lie for it to matter, and what it does to the night's losses against a kill dragged clear. */
+export const GUTS_DAYS = 3;
+export const GUTS_NEAR = 4;
+export const GUTS_TAKE = 1.25;                // x what the scavengers take in a night
+export const CLEAR_TAKE = 0.7;
+export const GUTS_FIND = 1.5;                 // x RAIDER_FIND
+export const GUTS_BEAR = 3000;                // calories of fresh food it smells like, within ten tiles
+export const DRAG_TILES = 6;
+export const DRAG_MIN: Record<string, number> = { deer: 30, moose: 60 };
+export const KILL_HELD = [0.3, 0.55] as const; // wolves or a wolverine that have found the kill are on it when you come: by day, and in poor light
+/** #296: hides. Pieces in each (a hare's pelt is one); minutes to skin; what it does to an edge. */
+export const HIDE: Record<string, number> = { deer: 2, moose: 4 };
+export const PELT: Record<string, number> = { hare: 1, beaver: 2 };
+export const SKIN_MIN: Record<string, number> = { deer: 45, moose: 90, hare: 15, beaver: 45 };
+export const SKIN_DULL: Record<string, number> = { deer: 5, moose: 10, hare: 1, beaver: 4 };
+export const SKIN_FROZEN = 1.5;               // x that, once it has lain a night in hard frost
+export const RAW_HIDE_WARN = 2;               // days of mild air till raw hides stink, and till they rot
+export const RAW_HIDE_ROT = 4;
+export const RAW_HIDE_COLD = 0.25;            // a day below freezing counts this much
+export const RAW_HIDE_SMELL = 350;            // calories of fresh food each piece smells like to a marten or a bear
+export const FLESH_MIN = 35;                  // minutes of scraping a piece
+export const FRAME_MOST = 4;                  // pieces on the frame at once
+export const FRAME_NEAR = 6;                  // tiles from it that count as beside it
+export const CURE_MIN = 60;                   // a session at the smoke, one a day
+export const CURE_DAYS = 3;
+export const CURE_STIFF = 5;                  // days left alone till it's stiff as a board and wants doing again
+export const RAWHIDE = 4;                     // strips from a piece
+export const LASH_RAWHIDE = 0.25;             // x the odds a storm wrecks what's lashed with it (cordage: 0.4)
+export const LACE_CORD = 0.0016;              // a tile of deep snow: how often snowshoes laced with cord let go
+export const SLED_CORD = 0.08;                // a haul: how often a toboggan lashed with cord does
+export const ROBE_PIECES = 5;
+export const ROBE_WARMTH = 5;                 // °F asleep
+export const CURTAIN_PIECES = 2;
+export const CURTAIN_WARMTH = 3;              // °F inside, and x the draft
+export const CURTAIN_DRAFT = 0.5;
+/** #293: what you carry. Weights in pounds, never shown. Each thing, and each calorie of each food. */
+export const WEIGHT: Record<string, number> = {
+  log: 22, green_spruce: 34, green_birch: 38, stick: 0.5, bark: 0.15, bough: 0.8, moss: 0.5, stone: 8, cordage: 0.1, water: 2.2, lakewater: 2.2,
+  spear: 1, bone: 0.3, snowshoes: 3, firstaid: 0.2, pitch: 0.1, goggles: 0.1, toboggan: 0, lamp: 3, mcall: 0.3, icepicks: 0.3, bowdrill: 1, feather: 0,
+  hide_raw: 14, pelt_raw: 1.5, hide: 5, pelt: 0.8, rawhide: 0.3, robe: 8,
+  fish_raw: 1 / 350, fish_cooked: 1 / 450, fish_dried: 1 / 1300, fish_salted: 1 / 500, meat_raw: 1 / 280, meat_cooked: 1 / 400, meat_dried: 1 / 1300, meat_salted: 1 / 450, organ: 1 / 500,
+  fat: 1 / 2800, tallow: 1 / 3500, berries: 1 / 250, mushrooms: 1 / 100, roots: 1 / 350, trailmix: 1 / 2000, pemmican: 1 / 3000, bars: 1 / 2000, flour: 1 / 1650, bannock: 1 / 1200,
+};
+/** The gear on your back the whole time, by what you brought. */
+export const KIT_WEIGHT: Record<string, number> = {
+  axe: 4, saw: 2.5, hatchet: 2, shovel: 3, stone: 1, pot: 2.5, pan: 3, net: 4, bow: 3.5, tarp: 4, groundsheet: 2, paracord: 0.5, rope: 9, bag: 4, pad: 1.5, blanket: 5,
+};
+export const LOAD_REACH = HAUL_FREE_TILES;    // tiles round a camp or a pile that count as beside it: there, your things are set down
+export const LOAD_EASY = 45;                  // what you carry and hardly notice
+export const LOAD_FULL = 110;                 // and what bends you double: the most you'd shoulder
+export const LOAD_FAIR = 60;                  // what you'd pick up of your own accord, leaving a place
+export const LOAD_SLED = 230;                 // the most with a toboggan behind you
+export const LOAD_GLIDE = 0.3;                // x the weight of a load on it, where it runs
+export const LOAD_SLOW = 0.45;                // off your pace, bent double
+export const LOAD_EFFORT = 0.9;               // and onto how hard the going is
+export const LOAD_SINK = 0.25;                // more off your pace in loose snow with no snowshoes: you go in to the knee
+export const LOAD_SPRAIN = 6;                 // x the odds of a turned ankle on rock, ice or in deep snow, worn out and bent double
+export const POCKET: Record<string, number> = { stick: 6, bark: 4, cordage: 4, water: 2, spear: 1, snowshoes: 1, firstaid: 99, pitch: 2, goggles: 1, toboggan: 1, mcall: 1, icepicks: 1, bowdrill: 1 };
+export const POCKET_FOOD = 3;                 // pounds of food you can eat as it is
+export const POCKET_BAIT = 200;               // calories of raw scraps
+export const SHOULDER_MIN = 10;
+/** #294: food frozen solid. The stores freeze by the hour in air below this, all of the way in this many hours at zero, and thaw in this many beside a fire. */
+export const FREEZE_AIR = 20;
+export const FREEZE_HOURS = 10;
+export const THAW_HOURS = 7;
+export const FROZEN_FROM = 0.6;               // of the way
+export const THAW_EAT = 15;                   // minutes more to eat it, thawing it by the fire
+export const THAW_COOK = 1.4;                 // x the time to cook it; and with a pot or a pan
+export const THAW_COOK_POT = 1.2;
+export const THAW_CUT = 1.35;                 // x the time to butcher a kill that has lain a night in hard frost
+export const TUCK_KCAL = 500;
+export const TUCK_MIN = 120;                  // in your coat till you can eat it
+export const TUCK_COLD = 3;                   // °F off you while it's there
+export const GNAW_KCAL = 250;                 // what you can get down frozen, and what it costs
+export const GNAW_MIN = 25;
+export const GNAW_CORE = 0.4;
+export const GNAW_TOOTH = 0.12;
+export const TOOTH_MIN = 2 * 1440;
+export const TOOTH_MORALE = 0.003;            // a minute
+/** #292: clothes, boots and mittens wear (percent): a tile walked, by the ground; and a job. */
+export const BOOT_TILE = 0.004;
+export const BOOT_ROCK = 0.012;
+export const BOOT_ICE = 0.008;
+export const BOOT_SNOW = 0.006;
+export const BOOT_SLUSH = 1.5;
+export const COAT_TILE = 0.004;               // through brush and timber
+export const WEAR_JOB: Record<string, [coat: number, boots: number, mitts: number]> = {
+  fell: [0.15, 0.05, 0.25], snag: [0.15, 0.05, 0.25], deadfall: [0.15, 0.05, 0.2], boughs: [0.12, 0, 0.2], stones: [0.05, 0.1, 0.35], work: [0.1, 0.05, 0.25],
+  haul: [0.3, 0.2, 0.3], drag: [0.3, 0.3, 0.4], dress: [0.3, 0, 0.4], skin: [0.2, 0, 0.3], wolfkill: [0.2, 0, 0.3], icehole: [0.1, 0.1, 0.4], shorehole: [0.1, 0.1, 0.4], check: [0.02, 0.02, 0.05], netup: [0.05, 0.05, 0.25], mend: [0, 0, 0.15], seek: [0.1, 0.05, 0.2], sweep: [0.3, 0, 0.4],
+};
+export const WORN_FROM = 80;                  // whole enough till then
+export const WORN_WARMTH = [3.5, 1.25, 1.25] as const; // °F lost at the very end: coat, boots, mittens
+export const WORN_WET = 0.8;                  // x more wet in the coat gets in rain and snow; and boots in slush and creeks
+export const WORN_FROSTBITE = 2;              // and x the odds of frostbite with boots and mittens gone
+export const WEAR_LINES = [60, 35, 15] as const;
+/** Drying too close: how wet you have to be, and how near a fire burning fierce; the warning comes first, and this many minutes to heed it; then what it does. */
+export const SCORCH_WET = 30;
+export const SCORCH_NEAR = 1.6;
+export const SCORCH_GRACE = 25;
+export const SCORCH = 14;
+export const SCORCH_SLEEP = 10;
+export const DRY_BACK = 0.55;                 // x how fast you dry with your things hung well back
+/** Mending: minutes, what it brings it up by and to at most, with a hide and without. */
+export const MEND_MIN = 55;
+export const MEND_HIDE = [45, 88] as const;
+export const MEND_CORD = [18, 50] as const;

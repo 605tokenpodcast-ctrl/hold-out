@@ -207,3 +207,20 @@ describe('#281: chopping ice', () => {
     ctx.state = 'suspended'; made = []; N.slosh(); expect(made).toEqual([]);
   });
 });
+
+describe('#290, #295, #296: the hunt and its hides', async () => {
+  const H = await import('../src/huntnoises');
+  it('snaps a shaft, and works a knife a stroke at a time: short, let to end by themselves, and none with the sound off or the page away', () => {
+    for (const [name, play] of [['snap:rock', () => H.snap('rock')], ['snap:wood', () => H.snap('wood')], ...(['slice', 'flay', 'scrape', 'rub'] as const).map((k) => [`knife:${k}`, () => H.stroke(k)])] as [string, () => void][]) {
+      made = []; s.heard.length = 0; play(); expect(heard(), name).toEqual([name]); expect(made.length, name).toBeGreaterThan(1); expect(made.some((x) => x.loop), name).toBe(false); expect(going(1), name).toEqual([]);
+      for (const x of made) { expect(loud(x), name).toBeGreaterThan(0); expect(loud(x), name).toBeLessThan(0.3); }
+      made = []; sound.enabled = false; play(); sound.enabled = true; ctx.state = 'suspended'; play(); ctx.state = 'running'; expect(made, name).toEqual([]);
+    }
+  });
+  it('has the wolves howl by a kill at night, not over and over, and by none in the day or once it is gone', () => {
+    const { g } = world(), wolves = vi.fn(), was = (s as unknown as { wolves: unknown }).wolves; Object.assign(s, { wolves, claim: () => true }); g.s.minute = 40 * 1440; g.s.carcass = { x: g.tx + 9, y: g.ty, kcal: 9000, kind: 'deer', at: 1 } as never;
+    H.hushHowls(); H.nightHowls(g, 0.1, 100); expect(wolves, 'by day').not.toHaveBeenCalled(); H.nightHowls(g, 1, 105); expect(wolves, 'not as it gets dark').not.toHaveBeenCalled(); H.nightHowls(g, 1, 120); expect(wolves).toHaveBeenCalledTimes(1);
+    const [level, at] = wolves.mock.calls[0]; expect(level).toBeGreaterThan(0.6); expect(Math.hypot(at.x - g.s.x, at.y - g.s.y), 'beyond it').toBeGreaterThan(9); for (let t = 121; t < 170; t++) H.nightHowls(g, 1, t); expect(wolves).toHaveBeenCalledTimes(1);
+    g.s.carcass = null; g.s.guts = null; for (let t = 170; t < 900; t++) H.nightHowls(g, 1, t); expect(wolves).toHaveBeenCalledTimes(1); Object.assign(s, { wolves: was }); delete (s as unknown as { claim?: unknown }).claim;
+  });
+});

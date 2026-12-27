@@ -3,6 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { readPrefs, defaultPrefs, gustDepth, roofGroanEvery, dripInsideEvery, prowlRate, WALLS_HZ } from '../src/ui/sound-mix';
 import { campSmell } from '../src/game/camp-birds';
+import { bearSmell } from '../src/sim/wildlife';
 import { CALL_VOICE } from '../src/ui/voices';
 import { Game } from '../src/sim/game';
 import { newGame } from '../src/sim/state';
@@ -66,6 +67,7 @@ describe('#82 visitors round a smelly camp', () => {
     expect(campSmell(g)).toEqual({ smell: 1000, guarded: false });
     g.s.carcass = { x: Math.floor(g.s.x) + 5, y: Math.floor(g.s.y), kcal: 10000, kind: 'deer' };
     expect(campSmell(g).smell).toBe(6000);
+    g.s.guts = { x: Math.floor(g.s.x) + 2, y: Math.floor(g.s.y), day: g.day }; expect(campSmell(g).smell).toBe(bearSmell(g)); expect(bearSmell(g)).toBeGreaterThan(6000); g.s.guts = null;
     g.s.carcass.x += 20;
     expect(campSmell(g).smell).toBe(1000);
     g.s.structures.push({ id: 7, type: 'cache', x: Math.floor(g.s.x) + CACHE_REACH - 2, y: Math.floor(g.s.y), progress: 999, built: true } as Structure);

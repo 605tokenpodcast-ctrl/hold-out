@@ -181,7 +181,7 @@ describe('#84 words, not numbers', () => {
     g.s.inv.log = 5; g.s.inv.stick = 5;
     g.s.structures.push({ id: 7, type: 'campfire', x: g.tx, y: g.ty, progress: 15, built: true, fuel: 200, lastCheck: 0 } as never);
     const labels = g.fireActions(g.s.structures.at(-1)!).map((a) => a.label);
-    expect(labels).toEqual(expect.arrayContaining(['Add a log to the fire', 'Bank the fire with 3 logs for the night', 'Add sticks to the fire']));
+    expect(labels).toEqual(expect.arrayContaining(['Add a dry log to the fire', 'Bank the fire with 3 dry logs for the night', 'Add sticks to the fire']));
   });
 
   it('#101: no fire label shows a percent of your body (spruce tea had your vitamin C)', () => {

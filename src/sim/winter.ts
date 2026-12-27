@@ -16,6 +16,9 @@ import { snowCover, darkness, iceState } from './climate';
 import { hash2 } from './rng';
 import { trodden } from './yard';
 import { hasToboggan } from './toboggan';
+import { shod } from './hides';
+import { loaded } from './load';
+import { chill, leaky, fray } from './wear';
 
 // ---------- #77 Sweat and layers ----------
 
@@ -30,7 +33,8 @@ export function coatAction(g: Game): Action {
 
 /** What your clothing gives you (°F). Asleep, you always do the coat up. */
 export function clothingWarmth(g: Game, sleeping: boolean): number {
-  return g.s.coatOpen && !sleeping ? B.COAT_OPEN_WARMTH : 15;
+  const whole = g.s.coatOpen && !sleeping ? B.COAT_OPEN_WARMTH : 15;
+  return Math.round(Math.max(1, whole - chill(g))); // #292: less as it wears
 }
 
 /** Hard work, warmer than the work needs, with your coat done up: the sweat soaks in. */
@@ -135,8 +139,8 @@ export function slushAt(g: Game, x: number, y: number): boolean {
 export function steppedOverflow(g: Game, x: number, y: number) {
   if (!slushAt(g, x, y)) return;
   const v = g.s.survivor;
-  const shoes = g.count('snowshoes') > 0;
-  v.wetness = Math.min(100, v.wetness + B.OVERFLOW_WET * (shoes ? 0.5 : 1));
+  const shoes = shod(g);
+  v.wetness = Math.min(100, v.wetness + B.OVERFLOW_WET * (shoes ? 0.5 : 1) * leaky(g, 'boots')); fray(g, 'boots', B.BOOT_SLUSH); // #292
   // The first soaking of a day gets you down; after that it's just wet feet.
   if (!g.s.dayFlags.used.includes('slush')) { g.s.dayFlags.used.push('slush'); g.morale(B.OVERFLOW_MORALE); }
   if (!v.warned.overflow) {
@@ -240,11 +244,13 @@ function findRoad(g: Game, to: { x: number; y: number }): boolean {
   return false;
 }
 
-/** How hard walking is here: breaking trail through deep unpacked snow is hard work. */
-export function walkEffort(g: Game): number {
-  if (deepAt(g, g.tx, g.ty)) return g.count('snowshoes') > 0 ? B.DEEP_SHOES_EFFORT : B.DEEP_WADE_EFFORT;
+/** How hard walking is here: the ground, and what's on your back (#293). */
+export const walkEffort = (g: Game): number => goingEffort(g) + B.LOAD_EFFORT * Math.min(1, loaded(g));
+/** Breaking trail through deep unpacked snow is hard work. */
+function goingEffort(g: Game): number {
+  if (deepAt(g, g.tx, g.ty)) return shod(g) ? B.DEEP_SHOES_EFFORT : B.DEEP_WADE_EFFORT;
   if (snowCover(g.season) < B.TRAIL_DEEP || packed(g, g.tx, g.ty) || g.crust()) return 1.5;
   const t = g.tileAt(g.tx, g.ty);
   if (t === Tile.Creek) return 1.5;
-  return g.count('snowshoes') > 0 ? 1.9 : B.TRAIL_BREAK_EFFORT;
+  return shod(g) ? 1.9 : B.TRAIL_BREAK_EFFORT;
 }

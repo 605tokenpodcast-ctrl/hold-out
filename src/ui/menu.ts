@@ -8,6 +8,7 @@ import type { Game } from '../sim/game';
 import { STOMACH_MAX, type Action, type LogEntry, type Structure } from '../sim/state';
 import { RESOURCES, num } from '../sim/data';
 import { TIPUP_WINDOW } from '../sim/balance';
+import { timber } from '../sim/wood';
 import { WATER_JOBS } from '../game/tap';
 import { jobWords } from './words';
 
@@ -37,9 +38,17 @@ export interface Row {
   ask?: { text: string; yes: string; no: string };
   /** The game offers it, but nothing can come of it just now: it stays in the list and is never the one job named. */
   vain?: boolean;
+  /** The same job as a row above it, with something worse: it takes its number after all the others. */
+  second?: boolean;
 }
 
-const HUNT = new Set(['hunt', 'sling', 'call', 'haul', 'photo']);
+const HUNT = new Set(['hunt', 'sling', 'call', 'haul', 'photo', 'dress', 'skin', 'drag', 'seek']);
+/** Eating what you thawed in your coat, and putting it there (#294). */
+const FOOD = new Set(['tuck', 'tucked']);
+/** A log on the fire: dry wood first, then the better of the green (#291). */
+const LOGS_ON = ['fuel-log', 'fuel-gbirch', 'fuel-gspruce'];
+/** What does the same as each of these, better: dry wood for green. */
+const BETTER: Record<string, string> = { 'fuel-gbirch': 'fuel-log', 'fuel-gspruce': 'fuel-log', 'bank-green': 'bank' };
 const LINES = new Set(['snare', 'gillnet', 'tipup']);
 
 /** Jobs that undo work: set apart at the bottom, and each asks once before it acts. */
@@ -57,6 +66,7 @@ function groupOf(a: Action, st: Structure | undefined): GroupId {
   if (st?.type === 'campfire') return 'fire';
   if (st && LINES.has(st.type)) return 'lines';
   if (WATER_JOBS.has(a.id)) return 'water';
+  if (FOOD.has(a.id)) return 'food';
   if (a.obj != null || a.ground) return 'land';
   if (HUNT.has(a.id) || a.place) return 'hunt';
   return 'camp'; // your shelter, yourself, and any job nobody has sorted yet
@@ -66,7 +76,7 @@ function groupOf(a: Action, st: Structure | undefined): GroupId {
 const frozenIn = (g: Game, st: Structure | undefined): boolean => st?.type === 'gillnet' && g.netFrozen(st);
 
 /**
- * What won't wait, and how soon: a flag that is up, an animal in front of the camera, a fire about to die
+ * What won't wait, and how soon: a chimney afire or about to be, leather scorching, a flag that is up, an animal in front of the camera, a fire about to die
  * (the one job that keeps it), a snare or a net that is due a look. Never a job that can't be done, or that
  * nothing can come of.
  */
@@ -75,7 +85,9 @@ function pressing(g: Game, list: Action[], structs: Map<number, Structure>): Map
   for (const a of list) {
     if (a.disabled) continue;
     const st = a.st != null ? structs.get(a.st) : undefined;
-    if (a.id === 'tipup' && st && g.tipupFlag(st)) out.set(a, 0);
+    if (a.id === 'choke' || a.id === 'damp') out.set(a, -2);
+    else if (a.id === 'back') out.set(a, -1);
+    else if (a.id === 'tipup' && st && g.tipupFlag(st)) out.set(a, 0);
     else if (a.id === 'photo') out.set(a, 1);
     else if (a.id === 'check' && st && (st.type === 'snare' || st.type === 'gillnet') && !frozenIn(g, st)) out.set(a, 3);
   }
@@ -84,7 +96,7 @@ function pressing(g: Game, list: Action[], structs: Map<number, Structure>): Map
     const dying = st.fuel > 0 ? st.fuel < 60 : (st.coals ?? 0) > 0; // "nearly out" in fireWords, or down to coals
     if (!dying) continue;
     const mine = list.filter((a) => a.st === st.id && !a.disabled);
-    const keep = ['fuel-log', 'relight', 'fuel-stick'].map((id) => mine.find((a) => a.id === id)).find((a) => a);
+    const keep = ['fuel-log', 'relight', 'fuel-gbirch', 'fuel-gspruce', 'fuel-stick'].map((id) => mine.find((a) => a.id === id)).find((a) => a);
     if (keep) out.set(keep, 2);
   }
   return out;
@@ -107,17 +119,18 @@ export function menuRows(g: Game, list: Action[], opts: MenuOptions = {}): Row[]
   const urgent = pressing(g, list, structs);
   const seen = new Map<string, number>();
   const keyFor = (base: string) => { const n = (seen.get(base) ?? 0) + 1; seen.set(base, n); return n > 1 ? `${base}#${n}` : base; };
-  const rows: { row: Row; rank: number }[] = [];
+  const rows: { row: Row; rank: number }[] = [], fed = new Set<number>();
   for (const a of list) {
     const st = a.st != null ? structs.get(a.st) : undefined;
     const kind = st?.type ?? (a.obj != null ? objs.get(a.obj) : undefined) ?? (a.ground ? 'ground' : a.place ?? '');
     const rank = urgent.get(a);
     rows.push({
       rank: rank ?? 0,
-      row: { key: keyFor([a.id, kind, a.tool ?? ''].join(':')), group: rank !== undefined ? 'now' : groupOf(a, st), label: jobWords(a.label), minutes: a.minutes, disabled: a.disabled, action: a, ask: UNDO[a.id]?.(a), vain: a.id === 'check' && frozenIn(g, st) },
+      row: { key: keyFor([a.id, kind, a.tool ?? ''].join(':')), group: rank !== undefined ? 'now' : groupOf(a, st), label: jobWords(a.label), minutes: a.minutes, disabled: a.disabled, action: a, ask: UNDO[a.id]?.(a), vain: a.id === 'check' && frozenIn(g, st), second: !!BETTER[a.id] && list.some((b) => b.id === BETTER[a.id] && b.st === a.st && !b.disabled) },
     });
-    // One tap for a row of logs: offered beside "Add a log" whenever a second log is there to follow the first.
-    if (a.id === 'fuel-log' && !a.disabled && st && g.count('log') >= 2) {
+    // One tap for a row of logs: offered beside the first "Add a log" whenever a second log is there to follow it.
+    if (LOGS_ON.includes(a.id) && !a.disabled && st && !fed.has(st.id) && timber(g) >= 2) {
+      fed.add(st.id);
       rows.push({ rank: 0, row: { key: keyFor('ui:feed'), group: 'fire', label: 'Build the fire up (logs until it\'s full)', minutes: a.minutes, note: 'a log at a time', ui: { kind: 'feed', st: st.id } } });
     }
   }
@@ -138,8 +151,8 @@ export function menuRows(g: Game, list: Action[], opts: MenuOptions = {}): Row[]
 export function suggest(rows: Row[]): Row | null {
   return rows.find((r) => !r.disabled && !r.vain && r.action && r.group !== 'packup' && r.group !== 'food' && !NO_NUDGE.has(r.action.id)) ?? null;
 }
-/** Unboiled water can lay you up for two days; and your coat, and a cabin's door (#245), are always there to open or close. */
-const NO_NUDGE = new Set(['drink-raw', 'coat', 'door']);
+/** Unboiled water can lay you up for two days; and your coat, a cabin's door (#245) and your load (#293) are always there to open, close or take up. */
+const NO_NUDGE = new Set(['drink-raw', 'coat', 'door', 'shoulder', 'shoulder-wood', 'unshoulder', 'setdown', 'tuck']);
 
 /** Jobs that ask before they act. Again (Q) never repeats one of these: the question is in the menu. */
 export function asksFirst(a: { id: string }): boolean {
@@ -151,13 +164,13 @@ export function isTrap(type: string): boolean {
 }
 
 /**
- * Numbers stay with their rows for as long as the menu is up. The rows you can do are numbered from the top;
+ * Numbers stay with their rows for as long as the menu is up. The rows you can do are numbered from the top, second-best ones last;
  * a row that turns up later takes the next number never used, so a number never comes to mean another job.
  * The first nine are the keys 1 to 9 (digitOf); the rest are held too, so those rows keep their places.
  */
 export function holdKeys(rows: Row[], held: Map<string, number>): void {
   let next = Math.max(0, ...held.values()) + 1;
-  for (const r of rows) if (!r.disabled && !held.has(r.key)) held.set(r.key, next++);
+  for (const late of [false, true]) for (const r of rows) if (!r.disabled && !!r.second === late && !held.has(r.key)) held.set(r.key, next++);
 }
 /** The key to press for a row: 1 to 9, or null. */
 export function digitOf(held: Map<string, number>, r: Row): number | null {
@@ -184,7 +197,8 @@ export function layout(rows: Row[], held: Map<string, number>, fold = true): Lay
 
 /** "Build the fire up": the next log to go on that fire, as the game offers it this minute, or null once it's full or the logs are gone. */
 export function feedNext(list: Action[], st: number): Action | null {
-  return list.find((a) => a.id === 'fuel-log' && a.st === st && !a.disabled) ?? null;
+  for (const id of LOGS_ON) { const a = list.find((x) => x.id === id && x.st === st && !x.disabled); if (a) return a; }
+  return null;
 }
 
 /**

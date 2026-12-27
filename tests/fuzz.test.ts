@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { migrateSave, newGame, worldFor, type GameState, type Twist } from '../src/sim/state';
 import { KIT } from '../src/sim/data';
 import { KITS, romp, replays, withHelp } from './fuzz';
+import { campOn } from './winter-camp';
+import { downed } from '../src/sim/carcass';
 
 /** Seed, last day, whether trouble strikes in the middle of things, and the kind of run. */
 const RUNS: [seed: number, days: number, trouble: boolean, twist?: Twist, mode?: 'wild'][] = [
@@ -20,9 +22,23 @@ describe('a player who does anything at all', () => {
       for (const [k, n] of run.idle) idle.set(k, (idle.get(k) ?? 0) + n);
     }, 60_000);
   }
+  // A cabin with a fire in it, the winter gear and a kill in the yard: most of these runs never build that much.
+  for (const [seed, day, trouble] of [[31, 40, false], [32, 58, true], [33, 50, false], [34, 62, false]] as const) {
+    it(`run ${seed}, from a cabin on day ${day}${trouble ? ', with trouble' : ''}: holds together`, () => {
+      const run = withHelp(() => {
+        const g = campOn(day, 9, { seed: 'cabin' + seed });
+        Object.assign(g.s.inv, { snowshoes: 1, toboggan: 1, stick: 20, bough: 20, cordage: 6, hide: 6, water: 3 });
+        downed(g, seed % 2 ? 'deer' : 'moose', 'Down.', 'Down.', 'Down.');
+        return romp({ seed, days: day + 20, from: g.s });
+      }, trouble);
+      expect(run.faults).toEqual([]);
+      for (const [k, n] of run.did) did.set(k, (did.get(k) ?? 0) + n);
+      for (const [k, n] of run.idle) idle.set(k, (idle.get(k) ?? 0) + n);
+    }, 60_000);
+  }
   it('gets round nearly every job there is, with everything you can pack, and no job never does a thing', () => {
     expect(KIT.map((k) => k.id).filter((k) => !KITS.flat().includes(k))).toEqual([]);
-    expect(did.size).toBeGreaterThan(85);
+    expect(did.size).toBeGreaterThan(105);
     // Looking over a quiet lodge only says so.
     expect([...did].filter(([k, n]) => k !== 'lodge' && n >= 5 && idle.get(k) === n).map(([k]) => k)).toEqual([]);
   });

@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { Weapon } from '../../src/sim/hunting';
 import { Build, clamp, dispose, ease, hide, mix, patch } from './kit';
 import { groupShape, loadModel, model, picture, relief } from './models';
+import { quiverShape, roughArrow } from './quiver';
 
 type V = [number, number, number];
 const V3 = THREE.Vector3, COAT = '#543226', CUFF = '#382219', GLOVE = '#3a2c20';
@@ -27,11 +28,18 @@ export const loadHands = () => loadModel('bow');
 /** Where the string is tied on the upper limb, from the limb's own foot: at rest and at full draw. The lower is its mirror image. */
 export const TIED = { rest: [0.537, 0.1233], drawn: [0.4946, 0.229] } as const;
 const made = (mat: THREE.Material, name: Made) => new THREE.Mesh(groupShape(model('bow')!.groups.get(name)!), mat);
-/** The picture they share. */
-const leather = () => patch(new THREE.MeshLambertMaterial({ map: picture('bow'), ...relief('bow_n') }), {
-  key: 'bowhands', rim: 0.35, shine: { wet: 0.5 },
+/** The picture they share. `worn`: how far gone the gloves are, how they're mended (1 hide, 2 fur) and how worn the sleeves (#292). */
+const leather = (worn = [0, 0, 0]) => patch(new THREE.MeshLambertMaterial({ map: picture('bow'), ...relief('bow_n') }), {
+  key: 'bowhands', rim: 0.35, shine: { wet: 0.5 }, uniforms: { uOld: { value: new THREE.Vector3(...worn) } }, pars: 'uniform vec3 uOld;',
   // The sleeve (a duller red than the bow's bindings) in the worn rust of the figure's coat: figure.ts WORN.
-  color: 'float red = (diffuseColor.r - max(diffuseColor.g, diffuseColor.b)) / (diffuseColor.r + 0.005); red = smoothstep(0.3, 0.45, red) * smoothstep(0.86, 0.78, red) * smoothstep(2.0, 1.6, diffuseColor.g / (diffuseColor.b + 0.002)); diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3333)) * vec3(0.62, 0.29, 0.2), red * 0.95);',
+  color: 'float red = (diffuseColor.r - max(diffuseColor.g, diffuseColor.b)) / (diffuseColor.r + 0.005); red = smoothstep(0.3, 0.45, red) * smoothstep(0.86, 0.78, red) * smoothstep(2.0, 1.6, diffuseColor.g / (diffuseColor.b + 0.002)); diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3333)) * vec3(0.62, 0.29, 0.2), red * 0.95);' + `
+      if (uOld.x + uOld.y + uOld.z > 0.0) {
+        // The leather scuffed pale where it's handled, a scrap of hide sewn over the worst of it, and the sleeve faded.
+        float a = vnoise(vMapUv * 85.0) * 0.6 + vnoise(vMapUv.yx * 260.0) * 0.4, on = vnoise(vMapUv * 13.0 + 4.0) - 0.52; vec3 c = diffuseColor.rgb;
+        c = mix(c, vec3(0.24, 0.165, 0.105) * (0.45 + a), (1.0 - red) * uOld.x * 0.85 * smoothstep(0.62 - 0.3 * uOld.x, 0.78, a));
+        if (uOld.y > 0.5) { vec3 skin = uOld.y > 1.5 ? vec3(0.11, 0.075, 0.048) * (0.4 + 1.2 * vnoise(vMapUv * vec2(90.0, 700.0))) : vec3(0.27, 0.152, 0.07) * (0.55 + 0.75 * a); c = mix(c * (1.0 - 0.5 * (1.0 - red) * smoothstep(-0.035, 0.0, on)), skin, (1.0 - red) * smoothstep(0.0, 0.012, on)); }
+        diffuseColor.rgb = mix(c, dot(c, vec3(0.3333)) * vec3(2.0, 1.7, 1.45), red * uOld.z * (0.25 + 0.55 * a));
+      }`,
 });
 
 /** An arrow to loose: the made one, or one in `plain` if that hasn't come. */
@@ -72,10 +80,13 @@ export class Hands {
   private limbs: THREE.Object3D[] = []; private cords: Cord[]; private load: THREE.Object3D; private pouch: THREE.Mesh | null = null;
   private skin = hide('hands', [420, 420, 420], 0.3, 0.22, 0.7); private plain = new THREE.MeshLambertMaterial({ vertexColors: true }); private line: THREE.Material;
   /** The Blender shapes' material, when they're what's drawn. */
-  private built: THREE.Material | null = model('bow') ? leather() : null;
+  private built: THREE.Material | null = model('bow') ? leather() : null; private gloves: THREE.Material | null = null;
   private a = new V3(); private b = new V3(); private n = new V3(); private at = new V3();
+  /** The arrows still in the quiver, at the edge of your sight, and which kind is on the string (#290). */
+  private rest: THREE.Object3D | null = null;
 
-  constructor(private kind: Weapon) {
+  /** `shafts`: what's in the quiver besides the one on the string; `rough`: that one is of your own making; `worn`: how your gloves and sleeves have fared (worn.ts). */
+  constructor(private kind: Weapon, shafts: boolean[] = [], rough = false, seed = 0, worn?: number[]) {
     const bow = kind === 'bow', M = this.plain;
     this.line = new THREE.MeshLambertMaterial({ color: bow ? '#d9d2bd' : '#b98b45' });
     const B = this.built;
@@ -103,9 +114,12 @@ export class Hands {
       this.pouch = new THREE.Mesh(new Build().ball(this.skin, [0, 0, 0], [0.011, 0.012, 0.006], '#5a3f28', [0, 0, 0], 8).geo(this.skin), this.skin);
       this.load = stoneShape(M);
     }
+    if (bow && rough) { if (this.load) { this.load.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); }); } this.load = roughArrow(M, seed).group(false, true); }
+    if (bow && shafts.length) { this.rest = quiverShape(new Build(), M, shafts, 1.1).group(false, true); this.root.add(this.rest); }
     const r = bow ? 0.0014 : 0.0022;
     this.cords = [new Cord(this.line, r, bow ? 1 : 2.2), new Cord(this.line, r, bow ? 1 : 2.2)];
-    this.left = B ? made(B, 'glove_left') : fist(this.skin, -1); this.right = B ? made(B, 'glove_right') : fist(this.skin, 1);
+    const G = B && (this.gloves = worn?.some((v) => v > 0) ? leather(worn) : null) || B;
+    this.left = G ? made(G, 'glove_left') : fist(this.skin, -1); this.right = G ? made(G, 'glove_right') : fist(this.skin, 1);
     this.tilt.add(this.weapon, this.left, this.right, this.load, ...this.cords.map((c) => c.mesh)); if (this.pouch) this.tilt.add(this.pouch);
     this.root.add(this.tilt);
     this.root.traverse((o) => { o.frustumCulled = false; });
@@ -120,6 +134,8 @@ export class Hands {
     // Held low across you; raised, it stands just right of what you look at, its top leaning away.
     this.tilt.position.set(mix(wide ? 0.1 : 0.03, 0.055, up) + s.wx * 0.5, mix(-0.36, bow ? -0.2 : -0.215, up) + hush + s.wy * 0.5, mix(-0.5, -0.62, up) + s.kick * 0.02);
     this.tilt.rotation.set(mix(-0.35, 0, up) - s.kick * 0.05, mix(0.35, 0, up), mix(-0.95, bow ? -0.3 : -0.12, up));
+    // Slung round at your hip: its feathers show low in the corner till you raise the bow, and it goes out of sight behind your arm.
+    if (this.rest) { const half = Math.tan(MADE_FOR * Math.PI / 360) * 0.56 * cam.aspect; this.rest.position.set(half - (wide ? 0.13 : 0.01) + 0.06 * up, (wide ? -0.86 : -0.93) - 0.24 * up + hush, -0.44); this.rest.rotation.set(-0.3, 0.5, wide ? 0.1 : 0.05); this.rest.visible = up < 0.98; }
     const rest = bow ? 0.14 : 0.035, back = bow ? 0.47 : 0.4, n = this.n;
     // The nocking point: on the string, straight behind the shelf, drawn back to your cheek.
     const twang = s.kick > 0 ? Math.sin(s.kick * 40) * 0.012 * s.kick : 0;
@@ -142,5 +158,5 @@ export class Hands {
     if (B) { this.right.position.set(n.x + off * 0.5, n.y - off, n.z + off * 0.3); return; } // both hands have their turn in their shape
     this.right.position.set(n.x + 0.012 + off * 0.5, n.y - 0.012 - off, n.z + 0.022 + off * 0.3); this.right.rotation.set(0.45, mix(0.6, 0.35, p), bow ? 0.25 : 0.9);
   }
-  dispose() { this.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); }); dispose(this.root); this.built?.dispose(); this.skin.dispose(); this.plain.dispose(); this.line.dispose(); }
+  dispose() { this.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); }); dispose(this.root); this.built?.dispose(); this.gloves?.dispose(); this.skin.dispose(); this.plain.dispose(); this.line.dispose(); }
 }

@@ -13,6 +13,8 @@ import type { Game } from './game';
 import * as B from './balance';
 import { hash2, hashString } from './rng';
 import type { Structure } from './state';
+import { byGuts } from './carcass';
+import { reek, chewed } from './hides';
 
 export type RaiderKind = 'marten' | 'wolverine' | 'wolves';
 export type RaiderTarget = 'snare' | 'food' | 'carcass';
@@ -37,18 +39,24 @@ export function raiderRoll(seed: number, day: number, k: number): number {
   return hash2(hash2(seed, SALT ^ day), k) / 4294967296;
 }
 
-const PERISHABLE = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked', 'fat'];
+const PERISHABLE = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked', 'organ', 'fat'];
 const freshKcal = (inv: Record<string, number>) => PERISHABLE.reduce((a, k) => a + (inv[k] ?? 0), 0);
 
 /** A snare nobody has looked at for more than a day: a catch sits in the wire and smells. */
 export const staleSnare = (g: Game, st: Structure) =>
   st.type === 'snare' && st.built && st.result !== 'lost' && g.s.minute - st.lastCheck > B.RAIDER_SNARE_STALE;
 
+const cachedAt = (g: Game, p: { x: number; y: number }) => g.s.structures.some((st) => st.type === 'cache' && st.built && Math.hypot(st.x - p.x, st.y - p.y) <= B.CACHE_REACH);
+/** The food it's after: a pile left at that spot, or else what's with you. */
+const heapFor = (g: Game, r: Raider) => (g.s.heaps ?? []).find((h) => Math.hypot(h.x - r.x, h.y - r.y) <= B.LOAD_REACH) ?? null;
+
 /** What a raider can find tonight. `cached`: a raised cache in reach of where you sleep guards the food. */
 export function attractors(g: Game, cached: boolean): Bait[] {
   const s = g.s, out: Bait[] = [];
   for (const st of s.structures) if (staleSnare(g, st)) out.push({ target: 'snare', id: st.id, x: st.x, y: st.y });
-  if (!cached && freshKcal(s.inv) >= B.RAIDER_FRESH_MIN) out.push({ target: 'food', x: Math.floor(s.x), y: Math.floor(s.y) });
+  if (!cached && freshKcal(s.inv) + reek(g) >= B.RAIDER_FRESH_MIN) out.push({ target: 'food', x: Math.floor(s.x), y: Math.floor(s.y) });
+  // #293: and what you left lying at a camp or in a pile somewhere, with no cache by it.
+  for (const h of s.heaps ?? []) if (freshKcal(h.inv) >= B.RAIDER_FRESH_MIN && !cachedAt(g, h)) out.push({ target: 'food', x: h.x, y: h.y });
   if (s.carcass) out.push({ target: 'carcass', x: s.carcass.x, y: s.carcass.y });
   return out;
 }
@@ -56,7 +64,7 @@ export function attractors(g: Game, cached: boolean): Bait[] {
 /** Is the raider's target still left out for it? */
 function stillThere(g: Game, r: Raider, cached: boolean): boolean {
   if (r.target === 'snare') { const st = g.s.structures.find((x) => x.id === r.id); return !!st && staleSnare(g, st); }
-  if (r.target === 'food') return !cached && freshKcal(g.s.inv) >= B.RAIDER_FRESH_MIN;
+  if (r.target === 'food') { const h = heapFor(g, r); return h ? !cachedAt(g, h) && freshKcal(h.inv) >= B.RAIDER_FRESH_MIN : !cached && freshKcal(g.s.inv) + reek(g) >= B.RAIDER_FRESH_MIN; }
   // #102: the kill it found, not whatever kill you have now: a new one gets its own sign first.
   const c = g.s.carcass;
   return !!c && c.x === r.x && c.y === r.y;
@@ -101,7 +109,7 @@ export function raiderNight(g: Game, cached: boolean) {
   }
   if (g.seasonOf(day) < B.RAIDER_DAY) return; // the hungry late season (a hard winter, #117, brings it early)
   const baits = attractors(g, cached), crust = g.crust(); // a crust carries them anywhere too, and the wolves most of all
-  if (!baits.length || u(0) >= (crust ? B.CRUST_RAIDERS : B.RAIDER_FIND)) return;
+  if (!baits.length || u(0) >= (crust ? B.CRUST_RAIDERS : B.RAIDER_FIND) * (byGuts(g) ? B.GUTS_FIND : 1)) return; // #295: guts carry a long way
   const pick = baits[Math.floor(u(1) * baits.length)];
   const k = u(3);
   const kind: RaiderKind = k < B.RAIDER_WOLVERINE ? 'wolverine' : k < B.RAIDER_WOLVERINE + (crust ? B.CRUST_WOLVES : B.RAIDER_WOLVES) ? 'wolves' : 'marten';
@@ -129,10 +137,12 @@ function raid(g: Game, r: Raider) {
     g.onStructures?.();
   } else if (r.target === 'food') {
     const take = r.kind === 'marten' ? B.RAIDER_TAKE_MARTEN : B.RAIDER_TAKE_BIG;
-    for (const k of PERISHABLE) s.inv[k] = Math.floor((s.inv[k] ?? 0) * (1 - take));
+    const inv = heapFor(g, r)?.inv ?? s.inv;
+    for (const k of PERISHABLE) inv[k] = Math.floor((inv[k] ?? 0) * (1 - take));
     g.log(r.kind === 'marten' ? 'A marten got into your fresh food in the night. A raised cache would keep it out.'
       : r.kind === 'wolves' ? 'Wolves came into camp in the night and dragged off some of your fresh food. A raised cache would hold.'
         : 'A wolverine got into your fresh food in the night and made a mess of it. A raised cache would hold.', 'bad');
+    if (r.kind !== 'marten' && inv === s.inv) chewed(g); // #296
   } else {
     const cc = s.carcass!;
     const take = r.kind === 'marten' ? B.RAIDER_CARCASS_MARTEN : B.RAIDER_CARCASS_BIG;

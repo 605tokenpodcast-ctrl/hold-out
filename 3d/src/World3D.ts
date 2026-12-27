@@ -23,7 +23,7 @@ import { needsOf, stateOf, type Needs } from './needs';
 import { bodyLook, bodyMotion, limpRate, thirstDip } from '../../src/game/body';
 import { breathGap, breathLook } from '../../src/game/cold-look';
 import { buffet, windHere } from '../../src/game/site-look';
-import { conditionMix, squelch, surfaceAt } from '../../src/ui/sound-mix';
+import { conditionMix, fireFall, squelch, surfaceAt } from '../../src/ui/sound-mix';
 import { groundLookFor } from '../../src/game/art/ground';
 import { hasInterior } from '../../src/game/interior-kinds';
 import { mossClump, mossShowing } from '../../src/game/art/moss';
@@ -52,13 +52,22 @@ import { FUR, beastsReady } from './beasts';
 import { freeFur } from './fur';
 import { Stalk, findPlace } from './stalk';
 import { handsOn } from '../../src/sim/hunting';
+import { shod } from '../../src/sim/hides';
 import { footAt, running } from './gait';
 import { Person, strideRate, type PersonState } from './people';
+import { Clothes } from './worn';
+import { bearing, type Bearing } from './carry';
+import { Labour, begins, bites, clunk, ends, frozenCut, gnaw, hard, letDown, takeUp, tooth, tread, wince } from './gearsounds';
+import { rime } from './rime';
 import { Flame, Marks, PUFF, Puffs, Smoke } from './fx';
 import { Drips, dripGap, type Hang } from './drips';
 import { dripOutside } from './recordings';
 import { brokeThrough, door, hushChimney, onTheFire, openHoles, simmer, slosh, underFire } from './noises';
 import { handWork, paced } from './handwork';
+import { AWAY, Doing, LASTS, LAYING, deedOf, deedWork, type Place } from './deeds';
+import { cough, pop } from './firenoise';
+import { HuntLook, jobSpot } from './hunt3d';
+import { knifeWork, stroke } from './huntnoises';
 import { RideShow, craft, lookOver, freeRides, medic } from './rides';
 import { Room, RoomMats, OUTLOOK } from './room';
 import { Tracks, wade } from './tracks';
@@ -91,6 +100,9 @@ const RADIO_MS = 5200;
 /** A press this short and still is a tap (as in the shared interface). */
 const TAP_MS = 350, SLOP = 10;
 const turnBy = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+
+/** How far round to the side the eye goes while you strike a light, radians. */
+const SIDEWAYS = 0.75;
 
 export default class World3D implements World {
   private g!: Game;
@@ -149,15 +161,15 @@ export default class World3D implements World {
     this.scene.fog = this.sky.fog;
     const run = this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`; // whose trail, worn ground, mess and shelters these are on this device
     if (run) tidyUp(run);
-    this.camp = new Camp(g, this.land, this.plants, this.tex, run); this.camp.facing = () => this.yaw; this.drifts = new Drifts(g, this.land, this.camp, run); const finer = (x: number, y: number) => this.land.finer(x, y) || this.drifts.finer(x, y);
+    this.camp = new Camp(g, this.land, this.plants, this.tex, run); this.camp.facing = () => this.yaw; this.camp.spat = (k, far) => { if (!this.room) pop(k, fireFall(far)); }; this.drifts = new Drifts(g, this.land, this.camp, run); const finer = (x: number, y: number) => this.land.finer(x, y) || this.drifts.finer(x, y);
     this.marks = new Marks(this.tex, (x, y) => this.floor(x, y), undefined, finer);
     this.contact = new Contact((x, y) => this.floor(x, y), this.sky.fog, finer);
-    this.puffs = new Puffs(200, this.tex.puff, this.sky.fog); this.sparks = new Puffs(160, null, this.sky.fog); this.smoke = new Smoke(this.tex.smoke, this.sky.fog); this.pilot = new Flame(0, this.tex.flame); this.pilot.mesh.visible = false;
+    this.puffs = new Puffs(200, this.tex.puff, this.sky.fog); this.sparks = new Puffs(300, null, this.sky.fog); this.smoke = new Smoke(this.tex.smoke, this.sky.fog); this.pilot = new Flame(0, this.tex.flame); this.pilot.mesh.visible = false;
     this.clumps = new Clumps((x, z) => this.floor(x / S, z / S), (x, y, z, big) => this.powder(x, y, z, big));
     this.drips = new Drips((x, z) => this.floor(x / S, z / S), (x, y, z) => this.dripped(x, y, z));
     this.shafts = new Shafts(() => this.crowns(), (x, z) => this.floor(x / S, z / S));
     this.animals = new Animals(g, {
-      floor: (x, y) => this.floor(x, y), tree: (x, y) => this.treeOn(x, y),
+      floor: (x, y) => this.floor(x, y), tree: (x, y) => this.treeOn(x, y), raw: this.camp.mats.raw,
       heard: (kind, x, y, level) => sound.call((SIGHT_CALL as Record<string, Parameters<typeof sound.call>[0]>)[kind] ?? (kind as Parameters<typeof sound.call>[0]), { x, y }, level),
     });
     this.grooves = new Grooves((x, y) => this.floor(x, y)); this.marks.group.add(this.grooves.mesh);
@@ -165,13 +177,14 @@ export default class World3D implements World {
     this.mess = new Mess(g, (x, y) => this.floor(x, y), run, (x, y) => { const i = Math.floor(x), j = Math.floor(y); return !g.inBounds(i, j) || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(i, j)) || (g.objIndex.get(g.idx(i, j)) ?? []).some((o) => g.amountOf(o) > 0) || this.camp.solids.some((c) => Math.hypot(c.x - x * S, c.z - y * S) < c.r + 0.3); }, () => this.camp.mats.scan);
     this.far = new FarCountry(g, this.land, this.plants, this.tracks, this.animals, this.camp, (x, y) => this.floor(x, y), () => this.crowns(), this.sky.fog, (x, y, off) => sound.call(off ? 'brush' : 'snap', { x, y }, off ? 0.8 : 0.4));
     this.plants.worn = (i) => this.tracks.wornAt(i); this.plants.wornRev = () => this.tracks.wearRev;
-    this.you = new Person('you');
-    this.you.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    this.you = new Person('you'); rime(g, 9);
+    this.you.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = !o.userData.small; o.receiveShadow = true; } });
     this.rides = new RideShow((x, y) => this.floor(x, y)); this.high = new RideShow((x, y) => this.floor(x, y));
     for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffae68, 0, 16, 1.7); this.fires.push(l); this.scene.add(l); }
     this.soon = new Ahead(renderer, this.scene, this.lamps(), () => this.coming());
     this.mark = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthTest: false, fog: false, toneMapped: false }));
     this.mark.visible = false; this.mark.renderOrder = 30;
+    this.hunt = new HuntLook(g, this.camp.mats, (x, y) => this.floor(x, y)); this.scene.add(this.hunt.group);
     this.scene.add(this.land.group, this.drifts.mesh, this.plants.group, this.sky.group, this.camp.group, this.camp.beasts, this.mess.group, this.animals.group, this.far.group, this.marks.group, this.contact.group, this.you.root, this.rides.group, this.high.group, this.smoke.mesh, this.puffs.points, this.sparks.points, this.drips.points, this.clumps.mesh, this.rubs.group, this.shafts.mesh, this.pilot.mesh, this.lamp, this.lamp.target, this.mark);
 
     // You start looking the way you'd look: over the open water, if there's any near.
@@ -187,7 +200,7 @@ export default class World3D implements World {
     g.onDay = () => { this.seasonKey = ''; this.camp.refresh(true); };
     g.onLog = (e) => {
       if (e.tone === 'medic' && this.holdMedicWords(e)) return;
-      this.ui.addLog(e);
+      this.ui.addLog(e); this.chewed(e.text);
       if (e.tone === 'radio' && !g.s.exit) this.radio.heard = this.now;
     };
     g.onExit = () => { this.leaveShelter(); this.ui.save(); this.startPickup(); };
@@ -245,7 +258,7 @@ export default class World3D implements World {
   /** What isn't there when a run starts, for `soon`, the likeliest first: camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
   private coming(): Coming[] {
     const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain, wick, haze } = this.walls ??= new RoomMats(this.tex), room = [wall, pack, floor, bough, view, glint, rain, wick, haze], camp = [...Object.values(c.gear ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
-    return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...this.far.coming(), ...(modelReady('medic') ? [medic] : [])];
+    return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...this.hunt.coming(), ...this.far.coming(), ...(modelReady('medic') ? [medic] : [])];
   }
   private pxH = 900;
   private dead = false;
@@ -268,7 +281,7 @@ export default class World3D implements World {
     this.visitDrone?.stop(); this.decoy?.drone?.stop(); this.stalk?.dispose(); this.stalk = null; this.unhunt?.();
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
     this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.soon.dispose(); this.walls?.dispose(); this.rides.stop(); this.high.stop();
-    this.land.dispose(); this.plants.dispose(); this.drifts.dispose(); this.camp.dispose(); this.animals.dispose(); this.far.dispose(); this.grooves.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.clumps.dispose(); this.rubs.dispose(); this.shafts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
+    this.land.dispose(); this.plants.dispose(); this.drifts.dispose(); this.camp.dispose(); this.hunt.dispose(); this.animals.dispose(); this.far.dispose(); this.grooves.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.clumps.dispose(); this.rubs.dispose(); this.shafts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
     for (const o of [this.mark, this.pilot.mesh]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
     freeTextures(this.tex); freeModels(); freeFur(); freeRides();
   }
@@ -613,7 +626,7 @@ export default class World3D implements World {
     if (!st || this.inside || this.g.s.exit) return;
     if (st.doorShut) door(false); // (you hear it fall to as it meets its frame)
     this.inside = st; this.push = { x: 0, y: 0 }; this.cancelGoal();
-    this.room = new Room(this.g, st, this.camp.mats, this.tex, this.walls ??= new RoomMats(this.tex), this.camp.dirOf(st), () => this.camp.hearths.of(st.id)); this.room.setPx(this.pxH);
+    this.room = new Room(this.g, st, this.camp.mats, this.tex, this.walls ??= new RoomMats(this.tex), this.camp.dirOf(st), () => this.camp.hearths.of(st.id)); this.room.setPx(this.pxH); this.room.heard = { spat: (k) => pop(k, 1.1), coughs: cough };
     this.room.scene.add(this.you.root);
     this.yaw = 0;
     this.ui.refresh();
@@ -638,13 +651,14 @@ export default class World3D implements World {
   runAction(a: Action, after?: () => void) {
     if (this.busy || a.disabled || this.g.s.exit) return;
     this.busy = true;
-    const g = this.g, real = a.id === 'sleep' ? 2600 : clamp(a.minutes * 22, 500, 3200);
+    const g = this.g, deed = deedOf(a, g), lead = a.id === 'build-campfire' ? LAYING : 0, real = a.id === 'sleep' ? 2600 : deed ? lead + LASTS[deed] : clamp(a.minutes * 22, 500, 3200);
     this.ui.showProgress(a.label, a.minutes, real);
     if (a.id === 'sleep') { this.cam.fadeTo = 0; this.lying = true; }
-    const { work: w, tool } = handWork(a.id, a.tool, (k) => g.has(k)), at = a.target ? this.workSpot(a) : a.id === 'build-campfire' ? this.camp.layFire(this.yaw) : this.camp.fireAt(a.st), tree = w?.fall && a.target ? (g.objIndex.get(g.idx(a.target.x, a.target.y)) ?? []).find((o) => isTree(o.type) && g.amountOf(o) > 0) : undefined;
+    const { work: w, tool } = handWork(a.id, a.tool, (k) => g.has(k)), at = a.target ? this.workSpot(a) : jobSpot(g, a.id, this.camp.frameAt) ?? (a.id === 'build-campfire' ? this.camp.layFire(this.yaw) : this.camp.fireAt(a.st)), tree = w?.fall && a.target ? (g.objIndex.get(g.idx(a.target.x, a.target.y)) ?? []).find((o) => isTree(o.type) && g.amountOf(o) > 0) : undefined;
     if (a.id === 'smoke') { const n = (k: string) => g.count(k); this.camp.smoking = { fish: n('fish_raw') + n('fish_cooked'), meat: n('meat_raw') + n('meat_cooked') }; this.camp.refresh(); }
     if (steams(a.id)) { if (this.room) this.room.steaming = true; else this.camp.steaming = true; }
-    this.work = w ? { w: paced(w, tool, real), t0: performance.now(), last: -1, edge: g.s.gear.edge, tool, at } : null;
+    this.work = w ? { w: paced(w, tool, real), t0: performance.now(), last: -1, edge: g.s.gear.edge, tool, at } : null; this.job = a.id; this.camp.smudging = a.id === 'cure';
+    if (deed) { this.doing = { it: new Doing(deed, g, LASTS[deed]), wait: lead, away: AWAY[deed] }; this.work ??= { w: deedWork(deed).work, t0: performance.now(), last: -1, edge: 0, tool, at }; }
     const hunt = handsOn(a.id) && beastsReady();
     if (hunt) this.later(real - 260, () => { this.cam.fadeTo = 0; }); // hours in the woods, and not here
     let lay: ReturnType<Tracks['drag']['before']>;
@@ -655,18 +669,59 @@ export default class World3D implements World {
       after?.();
     };
     // #279: what's in the pot or pan is heard for as long as you're at it.
+    const icy = begins(a.id, g); this.icy = !!icy.cut; if (icy.clunk) clunk(icy.clunk === 'pot' ? 3 : 2, icy.clunk === 'pot'); // #294
     const pot = onTheFire(a.id, (k) => g.has(k)), f = pot && g.s.structures.find((o) => o.id === a.st), holes = openHoles(g);
     this.simmering = pot && f ? simmer(pot, underFire(f.fuel, f.coals ?? 0, Math.hypot(f.x + 0.5 - g.s.x, f.y + 0.5 - g.s.y)), real / 1000) : null;
     this.later(real, () => {
-      this.simmering?.(); this.simmering = null; this.work = null; this.camp.smoking = null; this.camp.steaming = false; if (this.room) this.room.steaming = false; this.lying = false;
-      const had = tree ? g.amountOf(tree) : 0; lay = this.tracks.drag.before();
+      this.simmering?.(); this.simmering = null; this.work = null; this.job = null; this.doing = null; if (this.room) this.room.doing = { sweep: 0, snow: 0, ash: 0 }; this.camp.smoking = null; this.camp.steaming = false; if (this.room) this.room.steaming = false; this.lying = false;
+      const had = tree ? g.amountOf(tree) : 0; lay = this.tracks.drag.before(); this.camp.smudging = false;
+      const heft = g.s.heft;
       if (hunt) { g.stalk(a); if (g.s.quarry && !g.s.exit) { this.ui.save(); this.meet(finish); return; } } else a.run();
+      this.loadHeard(a.id, heft);
       if (a.id === 'door' && !this.room) door(!!g.shelterHere()?.doorShut); // (from inside you hear it as it meets its frame, or leaves it)
       if (brokeThrough(a.id, g, holes)) slosh();
       if (tree && had > 0 && g.amountOf(tree) <= 0) { this.plants.fell(tree, this.me.x, this.me.z); sound.fall({ x: tree.x + 0.5, y: tree.y + 0.5 }); }
       finish();
     });
   }
+  // #293, #294: a load going up or coming down, and what's frozen.
+  private icy = false;
+  private loadHeard(id: string, was: 'gear' | 'wood' | undefined) { const e = ends(id, this.g, was); if (e?.up) takeUp(e.wood); if (e?.down) { letDown(e.wood); if (e.clunk) this.later(130, () => clunk(3)); } this.placed = !!this.g.s.at; }
+  /** When your tooth last let you know of itself, and how full you were a moment ago. */
+  private sore = -1e9; private fed = -1;
+  private chewed(text: string) { const b = bites(text); if (b === 'gnaw') gnaw(); if (b === 'tooth') { gnaw(); tooth(); this.sore = performance.now() + 600; } }
+  /** What you carry, how far it bends you as it's seen (it comes on and off over a moment), and your breath under it. The step, the prints and the figure all go by the same. */
+  private bears: Bearing = { load: 0, pack: 0.3, logs: [] }; private laden = 0; private placed = true; private labour = new Labour();
+  private carry(dt: number) {
+    const g = this.g, v = g.s.survivor, had = this.bears; this.bears = bearing(g);
+    // Come up to your own things with a load on you, you let it down among them.
+    if (g.s.at && !this.placed && this.laden > 0.25 && !this.busy) { letDown(had.logs.length > 0); if (!had.logs.length && hard(g)) this.later(130, () => clunk(2)); } this.placed = !!g.s.at;
+    this.laden += (this.bears.load - this.laden) * Math.min(1, dt * 2.6); if (Math.abs(this.bears.load - this.laden) < 0.003) this.laden = this.bears.load;
+    this.labour.update(dt, this.laden, this.walking && !g.s.exit); rime(g, dt);
+    // Eating on a cracked tooth.
+    if (this.fed >= 0 && v.stomach > this.fed + 15 && (g.s.toothMin ?? 0) > 0 && this.now - this.sore > 2500) { this.sore = this.now; wince(); }
+    this.fed = v.stomach;
+  }
+  /** A light being struck, or a chimney seen to (deeds.ts): in `wait` ms, once what's to burn is laid; and how far from the fire it's done, metres. Sparks light the snow for a moment (`flash`). */
+  private doing: { it: Doing; wait: number; away: number } | null = null; private flash = 0; private gave = { x: 0, z: 0 };
+  private tend(ms: number) {
+    const D = this.doing, W = this.work, R = this.room; if (!D || !W || (D.wait -= ms) > 0) return;
+    Object.assign(W, deedWork(D.it.deed)); W.w = deedWork(D.it.deed).work;
+    const at: Place = R ? { puffs: R.smoke, sparks: R.sparks, light: 0.12 + 0.7 * Math.min(1, R.bright < 0 ? 1 : R.bright) * (1 - 0.85 * R.dark), flash: (k) => { R.flash = Math.max(R.flash, k); }, douse: (k) => R.douse(k) } : { puffs: this.puffs, sparks: this.sparks, light: mix(1, 0.5, this.sky.dark), flash: (k) => { this.flash = Math.max(this.flash, k); }, douse() {} };
+    D.it.update(ms, this.you.root, at); if (R) R.doing = D.it.mouth;
+  }
+  /** Down by the fire for it: not in it, nor out of reach; and seen a little from the side, so that your own back isn't in the way (unless you've just looked about, or asked for less motion). */
+  private kneel(dt: number, still: boolean) {
+    const D = this.doing, R = this.room, k = Math.min(1, dt * 7), G = this.gave;
+    if (D && R) { const t = R.fireside(D.away); R.pos.x += (t.x - R.pos.x) * k; R.pos.z += (t.z - R.pos.z) * k; this.yaw += turnBy(this.yaw, t.yaw) * Math.min(1, dt * 12); }
+    let x = 0, z = 0; const at = this.work?.at;
+    if (D && !R && at) { const dx = this.me.x - at.x * S, dz = this.me.z - at.y * S, l = Math.hypot(dx, dz) || 1, more = clamp(D.away - l, 0, 0.7); x = dx / l * more; z = dz / l * more; }
+    G.x += (x - G.x) * k; G.z += (z - G.z) * k;
+    if (!D || still || this.now - this.cam.lookAt < 1400) return;
+    const c = R ? R.spin : this.cam, off = turnBy(c.yaw, -this.yaw - SIDEWAYS); if (Math.abs(off) < SIDEWAYS + 0.35 && (R ? R.walled : this.openTo(c.yaw + off))) c.yaw += off * Math.min(1, dt * 2.2);
+  }
+  /** The action in hand, while it's shown; and what a hunt leaves about you (hunt3d.ts). */
+  private job: string | null = null; private hunt!: HuntLook;
   /** Takes the pot or pan off again (noises.ts). */
   private simmering: (() => void) | null = null;
   private unhunt: (() => void) | null = null;
@@ -683,7 +738,7 @@ export default class World3D implements World {
       this.stalk?.dispose(); this.stalk = null;
       this.plants.hidden = keep.hidden; this.plants.clear = keep.clear; this.cam.yaw = keep.yaw; this.yaw = -keep.yaw; this.cam.fade = 0;
       this.resize(window.innerWidth, window.innerHeight); this.place(); this.cam.y = this.me.y;
-      g.loose(shot);
+      this.hunt.loosed(() => g.loose(shot)); // you hear it if the arrow broke (#290)
       finish();
     };
     // A shot that's away stands, even if you put the phone down before you see it land.
@@ -692,7 +747,7 @@ export default class World3D implements World {
     this.unhunt = () => { document.removeEventListener('visibilitychange', hide); window.removeEventListener('pagehide', hide); hud.classList.remove('stalking'); };
     this.stalk = new Stalk(g, g.s.quarry!, place, {
       floor: (x, y) => Math.max(0, this.floor(x, y)), puffs: this.puffs,
-      again: (shot) => (g.loose(shot) === 'again' ? g.s.quarry ?? null : null),
+      again: (shot) => (this.hunt.loosed(() => g.loose(shot)) === 'again' ? g.s.quarry ?? null : null),
       done: (shot) => { this.cam.fadeTo = 0; this.later(shot || this.cam.fade < 0.5 ? 420 : 700, () => over(shot)); },
     }, hud, !!this.ui.cues?.reducedMotion);
     hud.classList.add('stalking');
@@ -710,7 +765,7 @@ export default class World3D implements World {
     if (n === W.last) return;
     W.last = n;
     if (!w.hits.includes(n % POSE_FRAMES) || (w.once && n >= POSE_FRAMES)) return;
-    if (w.sound) sound.work(w.sound, W.edge);
+    const cut = knifeWork(this.job ?? ''); if (this.icy) frozenCut(); else if (cut) stroke(cut); else if (w.sound) sound.work(w.sound, W.edge);
     if (!w.chips && w.pose !== 'chip' || this.inside) return;
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), ice = w.pose === 'chip', c: [number, number, number] = ice ? [0.75, 0.85, 0.92] : [0.72, 0.55, 0.36];
     for (let i = 0; i < 7; i++) this.puffs.add(this.me.x + fx * 0.75, this.me.y + (ice ? 0.1 : 0.85), this.me.z + fz * 0.75, -fx * Math.random() * 2 + (Math.random() - 0.5) * 2, 1.2 + Math.random() * 2, -fz * Math.random() * 2 + (Math.random() - 0.5) * 2, 0.7, 0.07, 0.05, 1, c, 9);
@@ -837,7 +892,7 @@ export default class World3D implements World {
     this.now = performance.now();
     U.time.value += real;
     if (this.room && (!this.enterable() || this.enterable()!.id !== this.inside!.id)) this.leaveShelter();
-    if (this.busy && this.work) this.hits();
+    if (this.busy && this.work) { this.hits(); this.tend(dt * 1000); }
     this.stepRides(real, paused ? 0 : dt);
     const free = !(s.exit || this.busy || paused);
     if (free) this.play(dt, ms); else { this.walking = false; this.stride = 0; this.speed = 0; this.gain = 0; }
@@ -922,9 +977,9 @@ export default class World3D implements World {
   private step(dt: number, speed: number) {
     const g = this.g, m = bodyMotion(g.s.survivor, g.s.frostbite), f = Math.floor(this.stride / (Math.PI / 2)) % 4;
     this.speed += (speed - this.speed) * Math.min(1, dt * 14);
-    this.stride += dt * strideRate(Math.max(0.5, this.speed)) * m.cadence * (m.limp ? limpRate(f) : 1);
+    this.stride += dt * strideRate(Math.max(0.5, this.speed), this.laden) * m.cadence * (m.limp ? limpRate(f) : 1);
     const n = Math.floor(this.stride / Math.PI + 0.5);
-    if (n !== this.lastStep) { if (this.room) sound.step(surfaceAt(Tile.Forest, 0, 'open', 50), m.limp && n % 2 === 1, squelch(g.s.survivor.wetness)); else sound.walk(g, m.limp && n % 2 === 1, this.far.drags); }
+    if (n !== this.lastStep) { if (this.room) sound.step(surfaceAt(Tile.Forest, 0, 'open', 50), m.limp && n % 2 === 1, squelch(g.s.survivor.wetness)); else sound.walk(g, m.limp && n % 2 === 1, this.far.drags); tread(this.laden, n % 2 === 1); }
     if (n !== this.lastStep) this.landed = n;
     this.lastStep = n;
   }
@@ -933,14 +988,14 @@ export default class World3D implements World {
   private print() {
     const g = this.g, s = g.s, lp = this.lastPrint, d = Math.hypot(s.x - lp.x, s.y - lp.y);
     if (!this.landed || d < 0.12) return;
-    const ang = Math.atan2(s.y - lp.y, s.x - lp.x), left = this.landed % 2 === 1, go = Math.max(0.5, this.speed), ahead = -footAt(0, go).z / S;
+    const ang = Math.atan2(s.y - lp.y, s.x - lp.x), left = this.landed % 2 === 1, go = Math.max(0.5, this.speed), ahead = -footAt(0, go, 0, 1, this.laden).z / S;
     this.landed = 0;
     this.lastPrint = { x: s.x, y: s.y, left };
     if (d > 1.9) return; // a worn-out stride at full speed is a step and a half
     const kind = printKind(snowCover(g.season), g.tileAt(g.tx, g.ty), Tile.Sand, Tile.Bog, g.tileAt(g.tx, g.ty) !== Tile.Rock ? dampOf((a, b) => g.tileAt(a, b), g.tx, g.ty) : 0);
     if (!kind || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(g.tx, g.ty)) && snowCover(g.season) < 0.4) return;
-    const shoe = this.shod(), k = (left ? -1 : 1) * (shoe ? 0.06 : mix(0.036, 0.022, running(go)));
-    this.tracks.add(s.x - Math.sin(ang) * k + Math.cos(ang) * ahead, s.y + Math.cos(ang) * k + Math.sin(ang) * ahead, ang, kind === 'soft', shoe, kind !== 'soft' && g.crust());
+    const shoe = this.shod(), k = (left ? -1 : 1) * (shoe ? 0.06 : mix(0.036, 0.022, running(go, this.laden)));
+    this.tracks.add(s.x - Math.sin(ang) * k + Math.cos(ang) * ahead, s.y + Math.cos(ang) * k + Math.sin(ang) * ahead, ang, kind === 'soft', shoe, kind !== 'soft' && g.crust(), this.laden);
   }
 
   private radioCall(free: boolean) {
@@ -954,9 +1009,9 @@ export default class World3D implements World {
   /** The ground by you, from your own feet, for planting them on a slope. */
   private under = (dx: number, dz: number) => this.floor((this.me.x + dx) / S, (this.me.z + dz) / S) - this.me.y;
   /** Whether you're on your snowshoes (#197): out of doors, with snow to walk on. */
-  private shod() { return !this.room && this.g.count('snowshoes') > 0 && snowCover(this.g.season) > 0.25; }
+  private shod() { return !this.room && shod(this.g) && snowCover(this.g.season) > 0.25; }
   /** How deep the snow is you're lifting your feet through, 0..1 (none on a packed trail, on snowshoes or on a crust). */
-  private wading() { const g = this.g; return wade(snowCover(g.season), g.count('snowshoes') > 0 || packed(g, g.tx, g.ty), g.crust()); }
+  private wading() { const g = this.g; return wade(snowCover(g.season), shod(g) || packed(g, g.tx, g.ty), g.crust()); }
 
   /**
    * How far you've turned from where you were going, to show your face: standing with nothing to do and something the matter, you come
@@ -1002,14 +1057,16 @@ export default class World3D implements World {
     for (let i = 0; i < 3; i++) this.puffs.add(x, y + 0.03, z, (Math.random() - 0.5) * 0.7, 0.5 + Math.random() * 0.4, (Math.random() - 0.5) * 0.7, 0.28, 0.02, 0.045, 0.6, [c, c, c], 5);
     dripOutside({ x: x / S, y: z / S });
   }
-  private drying = new Drying();
+  private drying = new Drying(); private clothes = new Clothes();
   /** You: where you stand, how you hold yourself, your breath. */
   private breath = { in: 1, out: 0, puffs: 0 }; private mouth = new THREE.Vector3(); private ahead = new THREE.Vector3();
   /** How far down in deep snow you stand (metres), and the last step that shook snow off your legs. */
   private sunk = 0; private shaken = 0;
+  /** Seconds you've stood with nothing in hand. */
+  private stood = 0;
   private figure(dt: number) {
     const g = this.g, s = g.s, v = s.survivor, cf = this.ui.cues, still = cf?.reducedMotion;
-    this.place();
+    this.place(); this.carry(dt); this.stood = this.walking || this.work ? 0 : this.stood + dt;
     const feel = cf ? conditionMix(cf.now) : null;
     let dip = 0;
     if (feel?.dry && !this.stalk) {
@@ -1017,16 +1074,19 @@ export default class World3D implements World {
       if (!still) dip = thirstDip(this.now - this.thirst.at, this.thirst.rasp, !this.walking && feel.rasp, this.now) * 0.03;
     } else this.thirst.next = Math.max(this.thirst.next, this.now + 15000);
     // In deep winter's snow you go down in it, as far as the rules have you wade.
-    const W = this.work, depth = this.room || this.lying || s.exit ? 0 : wadeDepth(g); this.sunk += (sunkBy(depth, !!W) - this.sunk) * Math.min(1, dt * 6);
+    const D = this.doing; this.kneel(dt, !!still);
+    const W = this.work, depth = this.room || this.lying || s.exit || D ? 0 : wadeDepth(g); this.sunk += (sunkBy(depth, !!W) - this.sunk) * Math.min(1, dt * 6);
     const st: PersonState = {
-      stride: this.walking ? this.stride : null, speed: this.speed, deep: this.walking && !this.room ? Math.max(this.wading(), highStep(depth)) : 0, shoes: this.shod(), ground: this.room ? undefined : this.under, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now, lying: this.lying,
-      work: W ? { pose: W.w.pose, frameMs: W.w.frameMs, ms: this.now - W.t0, tool: W.tool } : null, sway: still || this.inside ? 0 : buffet(windHere(g.climate.weather, this.exposure()), this.now),
+      stride: this.walking ? this.stride : null, speed: this.speed, deep: this.walking && !this.room ? Math.max(this.wading(), highStep(depth)) : 0, shoes: this.shod() && !D && !s.dry, /* (nobody kneels in snowshoes, or straps them on over socks) */ ground: this.room ? undefined : this.under, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now, lying: this.lying,
+      work: W ? { pose: W.w.pose, frameMs: W.w.frameMs, ms: D && D.wait <= 0 ? D.it.ms : this.now - W.t0, tool: W.tool, thick: D?.it.thick } : null, sway: still || this.inside ? 0 : buffet(windHere(g.climate.weather, this.exposure()), this.now),
       // #142: frost gathers on the hood and shoulders in bitter air (°F), and melts off inside.
-      rime: this.room ? 0 : clamp((8 - g.air) / 30),
+      rime: this.room ? 0 : clamp((8 - g.air) / 30), garb: this.clothes.of(g), tuck: s.tucked ? 1 : 0, bears: this.bears, laden: this.laden,
+      // #294: every so often a hand goes to the cold lump against your ribs; and to your jaw, when the tooth has just told you.
+      clutch: s.tucked && !still ? ease(1.2, 2, this.stood) * (1 - ease(6, 7, (this.stood - 1.2) % 13)) : 0, jaw: ease(0, 350, this.now - this.sore) * (1 - ease(2600, 3300, this.now - this.sore)),
     };
     if (W?.at && !this.room) { const dx = W.at.x - s.x, dy = W.at.y - s.y; if (Math.hypot(dx, dy) > 0.12) this.yaw += turnBy(this.yaw, facing(dx, dy)) * Math.min(1, dt * 12); }
     const R = this.you.root;
-    if (this.room) R.position.set(this.room.pos.x, 0.02, this.room.pos.z); else { R.position.copy(this.me); R.position.y -= this.sunk; }
+    if (this.room) R.position.set(this.room.pos.x, 0.02, this.room.pos.z); else { R.position.copy(this.me); R.position.y -= this.sunk; R.position.x += this.gave.x; R.position.z += this.gave.z; }
     R.rotation.y = this.yaw + this.facingYou(dt, R.position);
     this.you.update(dt, this.now, st);
     if (this.lastStep !== this.shaken) {
@@ -1036,14 +1096,14 @@ export default class World3D implements World {
     // #260: wet clothes steam as a fire dries them, while you're there to be seen and at nothing else.
     if (this.walking || W || this.lying || this.stalk || (this.room && !this.room.showsYou)) this.drying.stop();
     else this.drying.update(dt, s.exit ? 0 : dryingSteam(g), this.you, this.room?.smoke ?? this.puffs, this.room ? steamTone(this.room.dark, 0) : steamTone(this.sky.dark, U.snow.value * 0.4), steamThin(pace.level, this.fast()), Math.atan2(this.camera.position.z - this.you.root.position.z, this.camera.position.x - this.you.root.position.x));
-    const air = this.room ? this.room.air : g.air, gap = breathGap(air, W ? 'work' : this.walking ? 'walk' : 'rest');
+    const air = this.room ? this.room.air : g.air, tired = Math.max(this.laden > 0.3 && this.walking ? Math.min(1, this.laden) : 0, this.labour.k), slow = breathGap(air, W || tired > 0.35 ? 'work' : this.walking ? 'walk' : 'rest'), gap = slow === null ? null : slow * (1 - 0.35 * tired); // #293: puffing under a load
     const B = this.breath; B.in -= dt; B.out -= dt;
     if (gap !== null && B.in <= 0 && !this.room && !this.stalk) { B.in = gap * (0.85 + Math.random() * 0.3); B.out = Math.min(0.7, gap * 0.42); B.puffs = 1; }
     // It streams from your mouth for as long as you breathe out, the first of it fastest, so it opens like a cone and hangs there coming apart.
     if (B.out > 0) {
       const b = breathLook(air), M = this.you.mouth.getWorldPosition(this.mouth), A = this.you.mouth.getWorldDirection(this.ahead).negate(), f = this.sky.near.fire.value, C = this.sky.near.col.value; // as light as falling snow is
       const c = mix(0.95, 0.75, this.sky.dark), lamp = this.lamp.visible && this.lamp.intensity > 0 ? 0.24 * this.sky.dark : 0, glow = 0.7 * f.w / (1 + 0.3 * ((M.x - f.x) ** 2 + (M.z - f.z) ** 2)), any = () => (Math.random() - 0.5) * 0.18;
-      for (B.puffs += dt * 18; B.puffs > 1; B.puffs--) { const v = 0.2 + 0.75 * B.out; this.puffs.add(M.x, M.y, M.z, A.x * v + any(), A.y * v * 0.6 + 0.07 + any(), A.z * v + any(), b.life * (0.8 + Math.random() * 0.4), 0.06, 0.18 + b.size * 0.026, b.alpha * 0.95, [C.x * c + lamp + glow, C.y * c + lamp + glow * 0.66, C.z * c + lamp + glow * 0.4], 0, PUFF.wisp); }
+      for (B.puffs += dt * 18; B.puffs > 1; B.puffs--) { const v = 0.2 + 0.75 * B.out; this.puffs.add(M.x, M.y, M.z, A.x * v + any(), A.y * v * 0.6 * (1 - 0.8 * tired) + 0.07 + 0.1 * tired + any(), A.z * v + any(), b.life * (0.8 + Math.random() * 0.4) * (1 + 0.3 * tired), 0.06, (0.18 + b.size * 0.026) * (1 + 0.25 * tired), Math.min(1, b.alpha * (0.95 + 0.15 * tired)), [C.x * c + lamp + glow, C.y * c + lamp + glow * 0.66, C.z * c + lamp + glow * 0.4], 0, PUFF.wisp); }
     }
   }
 
@@ -1131,6 +1191,7 @@ export default class World3D implements World {
     this.land.detail(C.position.x, C.position.z, Math.min(this.sky.fog.far, this.fineTo));
     this.camp.animate(dt, dark, this.puffs, this.sparks);
     this.animals.update(dt, dark, this.busy);
+    this.hunt.update(dt, dark, this.now, U.snow.value, `${g.day}|${this.drifts.rev}|${g.lakeFrozen()}`, this.puffs, this.stalk || this.ui.paused() ? null : this.job, { col: steamTone(dark, U.snow.value * 0.4), thin: steamThin(pace.level, this.fast()) }); this.hunt.wear(this.you);
     if (this.far.lay()) { this.marksKey = ''; this.setMarks(); }
     this.far.update(dt, C, { x: this.me.x, y: this.me.y - this.sunk, z: this.me.z, yaw: this.yaw, hip: 0.98, walking: this.walking, away: !!this.stalk || !!this.room }, !!this.stalk || !!g.s.quarry); this.tracks.update(dt); this.rubs.update(); this.mess.update();
     this.contact.stand(`${this.plants.picked}|${this.camp.built}|${this.drifts.rev}|${g.lakeFrozen()}`, () => this.still()); this.contact.move(this.moving());
@@ -1249,6 +1310,8 @@ export default class World3D implements World {
   /** Fires nearest you light the ground; your headlamp shows where you're facing after dark. */
   private lights(dark: number) {
     const list = this.camp.glows().sort((a, b) => Math.hypot(a.x - this.me.x, a.z - this.me.z) - Math.hypot(b.x - this.me.x, b.z - this.me.z)), t = this.now;
+    // Sparks off a ferro rod, for the moment they fly.
+    this.flash *= 0.8; if (this.flash > 0.03) list.splice(1, 0, { x: this.you.root.position.x - Math.sin(this.yaw) * 0.6, y: this.you.root.position.y + 0.1, z: this.you.root.position.z - Math.cos(this.yaw) * 0.6, color: 0xffe2b8, power: 4.5 * this.flash, reach: 3, flicker: 0 });
     this.fires.forEach((l, i) => {
       const f = list[i];
       if (!f || Math.hypot(f.x - this.me.x, f.z - this.me.z) > 60) { l.intensity = 0; return; }

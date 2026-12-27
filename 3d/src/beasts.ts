@@ -10,6 +10,7 @@ import lie from './art/lie.json';
 import { PALE, furMat, furShape, layered } from './fur';
 import { apart, clamp, patch } from './kit';
 import { DETAIL, JOINTED, groupShape, loadModel, model, modelReady, picture, relief, ranged, seat, type AnimalModel } from './models';
+import { skinnedPicture } from './skinned';
 import { packed } from './packed';
 
 export type Beast = CritterKind | 'bear' | 'deer' | 'wolf' | 'jay' | 'raven' | 'grouse';
@@ -108,6 +109,8 @@ function coat(kind: Beast, hair: number, w: Look, out?: { value: number }): THRE
  * close all the detail shows, and half of it. A bird's folded wings are parts of their own, `wing` and `wingcoat`, its open ones are `spread`, and
  * its tail is `tail`; those two are drawn from however far off.
  */
+/** Black by any light: its own picture has the blue of a gloss in it, which the sky doubled on the snow. */
+const RAVEN = new THREE.Color(0.95, 0.72, 0.5);
 type Built = 'moose' | 'bear' | 'deer' | 'wolf' | 'fox' | 'hare' | 'otter' | 'owl' | 'grouse' | 'jay' | 'loon' | 'raven';
 interface Look3 { eyes?: string; wet?: string; eye: number; lit: string; coat: number; near?: [number, number]; bird?: boolean; /** Fur that takes no shine: it's soot-dark, and any gleam makes it look like plastic (#195). */ matte?: boolean; /** How much lighter it's drawn than it's painted, body and open wings: black feathers come out as one flat shape otherwise. */ lift?: [number, number] }
 const BUILT: Record<Built, Look3> = {
@@ -127,7 +130,7 @@ function builtParts(kind: Beast, bones: string[] | null, bull: boolean, as?: Lef
 }
 function builtMat(kind: Built, part: string, w: Look, plain?: { value: number }, as?: Left): THREE.Material {
   const B = BUILT[kind], name = as ?? kind, pale = kind === 'grouse' ? PALE : '';
-  const show = { uniforms: { uShow: w.show, uShine: w.shine, uWhite: w.white }, vmain: JOINTED, pars: 'uniform float uShow, uShine, uWhite;', color: `if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard; ${pale}` }, sort = pale ? '-pale' : '', color = new THREE.Color().setScalar(B.lift?.[part === 'spread' ? 1 : 0] ?? 1);
+  const show = { uniforms: { uShow: w.show, uShine: w.shine, uWhite: w.white }, vmain: JOINTED, pars: 'uniform float uShow, uShine, uWhite;', color: `if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard; ${pale}` }, sort = pale ? '-pale' : '', color = new THREE.Color().setScalar(B.lift?.[part === 'spread' ? 1 : 0] ?? 1); if (kind === 'raven') color.multiply(RAVEN);
   if (part === 'eyes' || part === 'eye') return patch(new THREE.MeshLambertMaterial({ color: B.eye }), { ...show, key: `${kind}-eyes`, shine: { gloss: '0.95' }, glow: `outgoingLight += vec3(${B.lit}) * uShine;${B.bird ? ' { vec3 v = normalize(uEye - vWP); outgoingLight += (uSkyC + 0.05) * smoothstep(0.93, 0.97, dot(reflect(-v, normalize(vWN)), vec3(0.3, 0.87, 0.39))) * 0.9; }' : ''}` });
   if (part === B.wet) return patch(new THREE.MeshLambertMaterial({ color: 0x0c0909 }), { ...show, key: 'beast-nose', shine: { gloss: '0.7' } });
   if (part === 'coat' || part === 'wingcoat' || part === 'tail' || part === 'spread') return patch(new THREE.MeshLambertMaterial({ color, vertexColors: true, map: picture(B.bird ? 'feather' : 'tuft'), side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), { ...show, key: `moose-coat${sort}`, soft: true, rim: as ? 0.12 : B.matte ? 0.2 : B.bird ? 0.25 : 0.45 });
@@ -150,16 +153,18 @@ function furOver(kind: Built, look: Look, away: () => number) {
 }
 /**
  * What's left of one that's down for good (#192), as it lies, with no joints, since nothing moves it: its trunk at the middle, the ground at y = 0.
- * `fur` draws its coat from near enough, if the pace allows.
+ * `fur` draws its coat from near enough, if the pace allows. `bare`: its hide has been taken off it (#295).
  */
-export function remains(kind: 'moose' | 'deer', as: Left): { root: THREE.Group; fur: () => void; dispose: () => void } | null {
+export function remains(kind: 'moose' | 'deer', as: Left, bare = false): { root: THREE.Group; fur: () => void; dispose: () => void } | null {
   const plain = { value: 0 }, look: Look = { show: { value: 1 }, shine: { value: 0 }, white: { value: 0 } }, made = builtParts(kind, null, true, as), root = new THREE.Group(); if (!made) return null;
-  const away = () => apart(root.position), far = () => { const d = away(); return Math.max(DETAIL.least, d < 9 ? 0 : d < 26 ? 1 : 2); }, mats: THREE.Material[] = []; let coat: THREE.Mesh | null = null;
+  const away = () => apart(root.position), far = () => { const d = away(); return Math.max(DETAIL.least, d < 9 ? 0 : d < 26 ? 1 : 2); }, mats: THREE.Material[] = [], flesh = bare ? skinnedPicture(picture(as)) : null; let coat: THREE.Mesh | null = null;
   for (const [part, g] of made) {
-    const m = builtMat(kind, part, look, part === 'hide' ? plain : undefined, as), o = ranged(new THREE.Mesh(g, m), far, 9, part === 'hide' ? plain : undefined);
+    if (flesh && part === 'coat') continue;
+    const m = builtMat(kind, part, look, part === 'hide' ? (flesh ? { value: 0 } : plain) : undefined, as), o = ranged(new THREE.Mesh(g, m), far, 9, part === 'hide' && !flesh ? plain : undefined); // (skinned, it has only its picture)
+    if (flesh && part === 'hide') (m as THREE.MeshLambertMaterial).map = flesh;
     mats.push(m); root.add(o); o.receiveShadow = true; o.castShadow = part === 'hide'; if (part === 'coat') coat = o;
   }
-  return { root, fur: () => { if (coat) coat.visible = FUR.layers > 0 && away() < BUILT[kind].coat; }, dispose: () => { root.removeFromParent(); for (const m of mats) m.dispose(); } };
+  return { root, fur: () => { if (coat) coat.visible = FUR.layers > 0 && away() < BUILT[kind].coat; }, dispose: () => { root.removeFromParent(); flesh?.dispose(); for (const m of mats) m.dispose(); } };
 }
 
 

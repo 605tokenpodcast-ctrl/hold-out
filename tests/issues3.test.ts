@@ -1,3 +1,4 @@
+import { owned } from '../src/sim/load';
 import { describe, it, expect } from 'vitest';
 import { Game, newGame, migrateSave, START_MINUTE } from '../src/sim/game';
 import { Tile } from '../src/sim/world';
@@ -118,8 +119,9 @@ describe('issue #11: thin ice, nets, hunting, big game, late game, odds', () => 
     (g as Any).huntOdds = () => ({ big: 1, small: 0, tracks: true, light: '', noisy: false });
     (g as Any).hunt();
     const c = g.s.carcass!;
-    expect(c).toBeTruthy();
-    const meat = () => g.count('meat_raw') + g.count('fat'); // #40: the fat and marrow are their own stack
+    expect(c).toBeTruthy(); g.s.inv.stone = 1; // an edge to open it with
+    g.actionsHere().find((a) => a.id === 'dress')!.run(); // #295: nothing till it's opened up
+    const meat = () => owned(g, 'meat_raw') + owned(g, 'fat') + owned(g, 'organ'); // #40: the fat and marrow are their own stack
     expect(meat()).toBe(8000);
     const left = c.kcal;
     g.actionsHere().find((a) => a.id === 'haul')!.run();
