@@ -24,7 +24,8 @@ import { bowSaw, toolShape } from './figure';
 import { fatLamp, LAMP, LAMP_AT, lampBurns, LampFlame, lampOwned, steady, wickAt, wickMat } from './fatlamp';
 import { cabinFloor } from './floor';
 import { Flame, PUFF, Puffs } from './fx';
-import { gear, gearReady, type Gear, laidReady, tool, toolsReady } from './gear';
+import { cutReady, gear, gearReady, type Gear, held, heldReady, laidReady, tool, toolsReady } from './gear';
+import { shorter, stacked } from './firewood';
 import { hungClothes, hungFar, hungKey, hungNow, hungSteam, hungWisps } from './hung';
 import { steamTone } from './drying';
 import { DOORWAY, curtain, robe, swayOf } from './hides3d';
@@ -327,7 +328,7 @@ export class Room {
   refresh() {
     const g = this.g, s = g.s, inv = s.inv, f = this.fireOf(), has = (k: string) => s.kit.includes(k);
     const food = ['berries', 'mushrooms', 'roots', 'bannock', 'flour', 'trailmix', 'pemmican', 'bars'].map((k) => Math.min(3, Math.ceil(inv[k] ?? 0)));
-    const come = `${gearReady()}${toolsReady()}${laidReady()}${this.walled && `${shelterLook(this.st, 0).gaps}${this.black()},${tarStep(this.st)}`}`, green = Math.min(12, greenLogs(g)), birch = Math.min(green, Math.round(green * g.count('green_birch') / Math.max(1, greenLogs(g))));
+    const come = `${gearReady()}${toolsReady()}${laidReady()}${cutReady()}${heldReady()}${this.walled && `${shelterLook(this.st, 0).gaps}${this.black()},${tarStep(this.st)}`}`, green = Math.min(12, greenLogs(g)), birch = Math.min(green, Math.round(green * g.count('green_birch') / Math.max(1, greenLogs(g))));
     const key = [f ? fireKey(f.fuel, f.coals) + woodKey(f) : '-', Math.min(12, timber(g)), green, birch, Math.min(8, g.count('stick')), food.join(''), hung(inv).map((x) => x.what).join(), g.count('water') > 0, g.count('spear') > 0, g.count('snowshoes') > 0, g.count('robe') > 0, !!this.st.curtain, g.count('cordage') > 0, g.count('firstaid') > 0, lampOwned(g), (s.carved ?? []).join(), this.soot(), come, hungKey(f && hungNow(g))].join('|');
     if (key === this.key) return;
     if (this.come !== come && this.key) { dispose(this.shell); this.shell = this.build(); this.scene.add(this.shell); } // the shapes came, the chinking went or was seen to, or the hearth got sootier, while you were in here
@@ -369,7 +370,8 @@ export class Room {
     const bo = bed.group(); bo.position.set(bx, 0, bz); bo.rotation.y = along; this.stuff.add(bo);
     // Wood, stacked against the wall.
     const logs = Math.min(12, timber(g)), [wx, , wz] = P.wood;
-    for (let i = 0; i < logs; i++) { const row = i < 5 ? 0 : i < 9 ? 1 : 2, k = i - [0, 5, 9][row], left = logs - 1 - i, kind = left < Math.min(green, logs) ? (left < birch ? M.birch : M.spruce) : null; b.log(kind ?? M.bark, [wx - 0.18, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], [wx + 0.28, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], 0.085, kind ? (kind === M.birch ? '#c9c2b6' : ['#5c4637', '#6a5140', '#513e32'][i % 3]) : '#a08b75', 0.08, 9); }
+    if (cutReady()) for (const p of stacked(logs, Math.min(green, logs), birch)) b.add(M.bark.mat, shorter(p, 0.36, 0.76), 0xffffff, trs([wx + 0.05, 0.015, wz - 0.06], [0, Math.PI / 2, 0]));
+    else for (let i = 0; i < logs; i++) { const row = i < 5 ? 0 : i < 9 ? 1 : 2, k = i - [0, 5, 9][row], left = logs - 1 - i, kind = left < Math.min(green, logs) ? (left < birch ? M.birch : M.spruce) : null; b.log(kind ?? M.bark, [wx - 0.18, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], [wx + 0.28, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], 0.085, kind ? (kind === M.birch ? '#c9c2b6' : ['#5c4637', '#6a5140', '#513e32'][i % 3]) : '#a08b75', 0.08, 9); }
     for (let i = 0; i < Math.min(8, g.count('stick')); i++) b.log(M.bark, [wx - 0.1 + i * 0.03, 0.02, wz + 0.62 + (i % 3) * 0.04], [wx + 0.05 + i * 0.03, 0.55 + (i % 4) * 0.08, wz + 0.5], 0.014, '#7d6650', 0.01, 5);
     // Food on a line under the roof.
     const [fx, fy, fz] = P.food, items = hung(inv);
@@ -383,7 +385,7 @@ export class Room {
     }
     if (has('saw')) { const at = new THREE.Matrix4().makeTranslation(tx + lean, 0.72, slot()).multiply(new THREE.Matrix4().makeRotationZ(-lean * 1.4)).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)); if (M.tool) b.add(M.tool, tool('saw'), 0xffffff, at); else bowSaw(b, M.cut, at); } // on its nose against the wall
     if (has('bow')) { const z = slot(); bowAt(b, M, [tx + lean, 0.01, z], [tx + lean * 0.05, 1.24, z], [Math.sign(lean) * 0.96, 0, 0.28]); }
-    if (has('line')) { const z = slot(); rod(b, M, [tx + lean, 0, z], [tx, 1.5, z]); }
+    if (has('line')) { const z = slot(); if (M.tool && heldReady()) b.add(M.tool, held('rod'), 0xffffff, new THREE.Matrix4().makeTranslation(tx + lean * 0.9, 0.13, z).multiply(new THREE.Matrix4().makeRotationZ(-lean * 0.7)).multiply(new THREE.Matrix4().makeRotationY(-Math.sign(lean) * Math.PI / 2)).multiply(trs([0, 0, 0], [Math.PI / 2, 0, 0], [0.76, 0.76, 0.76]))); else rod(b, M, [tx + lean, 0, z], [tx, 1.5, z]); } // the butt on the floor, the reel to the room
     if (has('shovel')) { const z = slot(); shovel(b, M, [tx + lean, 0.02, z], [tx, 0.72, z], Math.sign(lean)); }
     if (g.count('spear') > 0) { const z = slot(); spear(b, M, [tx + lean, 0, z], [tx, 1.6, z]); }
     if (g.count('snowshoes') > 0) { const z = slot() + 0.06; for (const q of [0, 0.05]) if (G) b.add(G, gear('snowshoe'), 0xffffff, new THREE.Matrix4().makeTranslation(tx + lean + q, 0, z).multiply(new THREE.Matrix4().makeRotationZ(lean > 0 ? 0.16 : -0.16)).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2))); else b.ball(M.cut, [tx + lean * 0.5 + q, 0.4, z], [0.012, 0.4, 0.13], '#a88452', [0, 0, lean > 0 ? 0.18 : -0.18], 12); }

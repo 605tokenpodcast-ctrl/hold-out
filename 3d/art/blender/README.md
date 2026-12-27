@@ -6,6 +6,7 @@ game's own files; run it from anywhere.
 | Step | What it does |
 | --- | --- |
 | `tree2.py` | the spruce: a trunk with roots and dead twigs, boughs of cards that sag, and its simpler versions, on the boughs `../boughs.py` lays |
+| `tree3.py` | the second spruce (`spruce2.bin`), older and fuller, from `tree2.py`'s own cards, sticks and trunk. Run it with the folders `game` and `work` beside it; `../models.mjs game spruce2` packs it |
 | `withered.py` | dead bracken and tufts of dry grass, laid together from scans of real fronds, blades and seed heads: four of the squares of `flora.py`'s picture. No Blender needed |
 | `flora.py` | the birch's sprays in leaf, thin and bare, bushes, bulrushes, lingonberry, fireweed, moss and fallen leaves, modelled leaf by leaf and photographed for cards, sixteen to a picture with `withered.py`'s |
 | `flora2.py` | what stands on that picture: the birch's trunk, limbs and sprays, the undergrowth, and a young spruce on the spruce's needles |
@@ -57,7 +58,12 @@ The loose boughs on the A-frame's and the cabin's roofs, the debris hut with its
 Neither has a picture of its own: the boughs are on the trees' `needles.webp`, the bracken on the plants', the wood on `timber.webp` and `bark.webp`. `boughs/check_roofs.py` holds the shapes against the ones the eye keeps out of (`../../src/eye.ts`). The scripts share `ice/props.py`.
 The earth in the torn tree's roots is the one part whose picture goes round more than once; the game tells it by that and draws it as soil. `boughs-and-fallen-trees.zip` in the project's files holds the models. `../models.mjs <folder with roofs.glb and fallen.glb> roofs fallen` packs them.
 
-The fire is not from Blender: `../fire/gas.py` works out the burning gas and `../fire/film.py` films it for `flame.webp`.
+Firewood (`wood.bin`, drawn by `../../src/firewood.ts`) comes from `wood/7_wood.py`: seven round and split pieces, the block with its chips and a heap of kindling, on the game's `timber.webp`; and how eighteen pieces lie on each other, `woodpile.json`, which goes in `../../src/art/` as it is. `../models.mjs <folder with wood.glb> wood` packs the pieces.
+
+The rest of what's held in the hand (`handtools.bin`: the ice chisel, the rod with its reel and line, the poker, the stick you carve and the radio) comes from `handtools/8_tools.py`, on the tools' own `tools.webp`. The places it takes on that picture are at its top; keep them clear of the black between the parts. `../models.mjs <folder with handtools.glb> handtools` packs them.
+Both scripts want the folders `game` and `work` beside them, and share `ice/props.py`.
+
+The fire's film, `flame.webp`, is from Blender's gas solver: `../fire/logfire.py -- 112 60 5 1.2 0.9 .10`, then `../fire/logfilm.py work/fire/film112_5_1.2_0.9.npy flame.webp 0.28 1.10 24 0.125`. The one before it came from `../fire/gas.py` and `../fire/film.py`, without Blender.
 
 Nor are the spruce's needles: `../boughs.py` lays four boughs from photographs of real twigs, and the snow on them, twig by twig: how light it is and how deep, so it can build up in the game.
 

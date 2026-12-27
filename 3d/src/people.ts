@@ -8,7 +8,7 @@ import type { BodyLook, BodyMotion } from '../../src/game/body';
 import { POSE_FRAMES, type Pose } from '../../src/game/work-look';
 import { BONE, BONES, GRIP, HAND, bowSaw, makeBody, pull, toolShape, wearBody, type Body } from './figure';
 import type { Patch } from './contact';
-import { SHOE, gearReady, snowshoes, tool as toolOf, toolMat, toolsReady } from './gear';
+import { SHOE, gearReady, held as heldOf, heldReady, snowshoes, tool as toolOf, toolMat, toolsReady } from './gear';
 import { HOLDS, RESTS, lashed, packSize, shouldered, type Bearing } from './carry';
 import { bodyAt, cadence, footAt, running } from './gait';
 import { FACE, POSE, SKIN, mixed, shown, stance, type Need, type Needs } from './needs';
@@ -119,7 +119,7 @@ export class Person {
   private piece: THREE.Object3D | null = null; private props: FireProps | null = null;
   private kit = patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { key: 'tools', shine: { gloss: `0.12 + 0.7 * ${STEEL}`, metal: STEEL } }); // both sides: saw teeth
   /** What the tools built in Blender are drawn with, when they've come. */
-  private made: THREE.Material | null = null;
+  private made: THREE.Material | null = null; private whole = false;
   private lie = 0;
   /** Seconds you've stood with nothing in hand, how far into a yawn you are, the face and skin as they are now, and when you next blink. */
   private still = 0; private telling = false; private yawn = 0; private face: Record<string, number> = {}; private skin: Record<string, number> = {}; private lids = { next: 0, at: -1e9 };
@@ -173,6 +173,7 @@ export class Person {
     for (const o of [this.props.group, ...fire.map(([k]) => this.tools.get(k as FireTool)!)]) o.traverse((m) => { m.userData.small = true; }); // no shadow of their own: that would be one more shader, made just as you strike
     T('stick', new Build().log(P, [0, 0.0, 0.1], [0.01, -0.01, -0.2], 0.012, '#6d5539', 0.011, 7).log(P, [0.01, -0.01, -0.2], [-0.005, 0.0, -0.46], 0.011, '#5a452e', 0.007, 6));
     T('radio', new Build().box(P, [0, -0.012, -0.02], [0.055, 0.034, 0.125], '#23272b').log(P, [0.017, -0.012, -0.08], [0.017, -0.012, -0.24], 0.0055, '#111', 0.004, 6).box(P, [0, -0.03, -0.045], [0.036, 0.003, 0.03], '#7d8a86').box(P, [0, -0.03, 0.005], [0.036, 0.003, 0.045], '#15181a'));
+    if (heldReady()) this.makeHeld();
   }
 
   /** Keeps a tool by you, in place of any you had of the kind (and in your hand, if that one was). */
@@ -182,12 +183,20 @@ export class Person {
   }
   /** The axe, hatchet, knife and saw built in Blender: from the start, or as soon as they've come (#204). */
   private makeEdges() {
-    const K = this.made = toolMat('tools-made'), at = { axe: -0.17, hatchet: -0.02, knife: 0, saw: 0 };
+    const K = this.made ??= toolMat('tools-made'), at = { axe: -0.17, hatchet: -0.02, knife: 0, saw: 0 };
     for (const k of ['axe', 'hatchet', 'knife', 'saw'] as const) this.hold(k, new Build().add(K, toolOf(k).translate(0, 0, at[k])));
+  }
+  /** And the ice chisel, the rod, the poker, the radio and the stick you carve, which come a little later. */
+  private makeHeld() {
+    const K = this.made ??= toolMat('tools-made'), was = this.piece; this.whole = true;
+    for (const k of ['chisel', 'rod', 'stick', 'radio'] as const) this.hold(k, new Build().add(K, heldOf(k)));
+    this.piece = new Build().add(K, heldOf('whittle')).group(); this.piece.visible = !!was?.visible; this.root.add(this.piece);
+    if (was) { this.piece.position.copy(was.position); this.piece.quaternion.copy(was.quaternion); was.removeFromParent(); dispose(was); }
   }
 
   update(dt: number, now: number, st: PersonState) {
     if (this.piece && !this.made && toolsReady()) this.makeEdges();
+    if (this.piece && !this.whole && heldReady()) this.makeHeld();
     const t: Hold = { ...REST }, L = st.look, M = st.motion, moving = st.stride !== null;
     let rate = 10, tool: ToolKind | null = null, held: [number, number] | null = null;
     // Turning and speeding up, as the body feels them.

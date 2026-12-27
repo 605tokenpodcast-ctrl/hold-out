@@ -32,7 +32,7 @@ import { gutsAt, gutsKind } from './guts';
 import { strayPlaces } from './quiver';
 import { DOORWAY, curtain, frameKey, frameSize, frameState, hangKey, hangs, hideFrame, hung, rawMat, swayOf, type Hung, type Kit as SkinKit } from './hides3d';
 import { Flame, PUFF, type Puffs, type Vent } from './fx';
-import { HOLE, between, gear, gearMats, gearReady, iceMats, iceReady, loadGear, loadRaised, onIce, laid, laidReady, raised, raisedReady, tool, toolMat, toolsReady } from './gear';
+import { HOLE, between, cut, cutReady, gear, gearMats, gearReady, iceMats, iceReady, loadGear, loadRaised, onIce, laid, laidReady, raised, raisedReady, tool, toolMat, toolsReady } from './gear';
 import { BODY, CHIMNEY, hullOf, type Hull } from './eye';
 import type { Land } from './land';
 import type { Patch } from './contact';
@@ -50,6 +50,7 @@ import { PotUse, fireSteam, sootOf, sootyPot } from './pot';
 import { LAID, rock, rockMat, scan, scanMat, type Scan } from './scans';
 import { bent, carvedMan } from './things';
 import cairns from './art/cairns.json';
+import { blockSpot, gentle, onSlope, stacked } from './firewood';
 import { DRY, needleMat } from './needles';
 import { rakedMat } from './flora';
 import type { Plants } from './plants';
@@ -316,7 +317,7 @@ export class Camp {
     return s.structures.map((st) => `${st.id}${st.type === 'campfire' ? (st.built ? fireKey(st.fuel, st.coals) + woodKey(st) : 'n') : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-'}${st.built && SHELTER_TYPES.includes(st.type) && g.fireInside(st) ? `L${this.leak(st)}` : ''}${st.type === 'cabin' ? this.hearths.of(st.id) + flueKey(st) : ''}${st.doorShut ? 'D' : ''}${st.type === 'quinzhee' ? sagOf(st.wear ?? 0) : ''}`).join()
       + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${killStage(s.carcass, g.season >= LATE_GAME_DAY)}` : '') + `${s.carcass && flayed(s.carcass) ? 'f' : ''}${s.guts ? `u${s.guts.x},${s.guts.y}` : ''}${(s.strays ?? []).map((a) => `a${a.x},${a.y}`).join('')}${s.frame ? `h${frameKey(s.frame, g.day)}` : ''}${s.structures.map((st) => (st.curtain && st.built ? `v${st.id}` : '')).join('')}` // #295, #296
       + (s.carcass ? `b${killReady(s.carcass.kind, killStage(s.carcass, g.season >= LATE_GAME_DAY))}` : '') + (s.wolfKill ? `w${carcassStage(s.wolfKill.kcal, 'moose', true)}${killReady('moose', carcassStage(s.wolfKill.kcal, 'moose', true))}` : '')
-      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(logsIn(kept))}${greenPile(kept).join('')}${stickStep(kept.stick ?? 0)}${load.fish}${load.meat}${snow ? `s${snow.full},${snow.shed}` : ''}${boneStep(kept.bone ?? 0)}${hangKey(hangs(kept))}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}${gearReady() ? 'm' : ''}${toolsReady() ? 't' : ''}${iceReady() ? 'i' : ''}${raisedReady() ? 'r' : ''}${laidReady() ? 'l' : ''}|${this.kept()}${lamp ? `|l${lamp.id},${this.leak(lamp, true)}` : ''}|${heapsSeen(g).map((h) => `${h.x},${h.y},${pileKey(h.pile)}`).join()}|${hungKey(hungNow(g))}`;
+      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(logsIn(kept))}${greenPile(kept).join('')}${stickStep(kept.stick ?? 0)}${load.fish}${load.meat}${snow ? `s${snow.full},${snow.shed}` : ''}${boneStep(kept.bone ?? 0)}${hangKey(hangs(kept))}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}${gearReady() ? 'm' : ''}${toolsReady() ? 't' : ''}${cutReady() ? `w${g.has('axe') || g.has('hatchet')}` : ''}${iceReady() ? 'i' : ''}${raisedReady() ? 'r' : ''}${laidReady() ? 'l' : ''}|${this.kept()}${lamp ? `|l${lamp.id},${this.leak(lamp, true)}` : ''}|${heapsSeen(g).map((h) => `${h.x},${h.y},${pileKey(h.pile)}`).join()}|${hungKey(hungNow(g))}`;
   }
   /** Builds the camp again if it looks different (or always, with `force`). */
   refresh(force = false): boolean {
@@ -447,7 +448,7 @@ export class Camp {
       if (s.structures.some((st) => st.type === 'tipup' && st.built && st.x === t.x && st.y === t.y)) continue; // it has its own
       put(`hole${h}`, `${open}${set}`, (b) => iceHole(b, M, open, h), (t.x + 0.5) * S, M.ice ? 0.01 : 0.03, (t.y + 0.5) * S);
     }
-    this.stores(put, cover); this.lying(put, clear); this.hang(put); this.skins(put);
+    this.stores(put, cover, clear); this.lying(put, clear); this.hang(put); this.skins(put);
     for (const name of gone) { dispose(this.parts.get(name)!.o); this.parts.delete(name); }
     for (const [id, f] of this.flames) if (!this.fires.some((x) => x.st.id === id)) { for (const x of f) x.dispose(); this.flames.delete(id); }
     for (const [id, f] of this.flues) if (s.structures.find((st) => st.id === id)?.flue === undefined) { f.dispose(); this.flues.delete(id); }
@@ -500,15 +501,36 @@ export class Camp {
   private rackTurn(st: Structure) { const f = this.g.s.structures.filter((x) => x.type === 'campfire').sort((a, b) => Math.hypot(a.x - st.x, a.y - st.y) - Math.hypot(b.x - st.x, b.y - st.y))[0]; return f ? facing(f.x - st.x, f.y - st.y) : 0; }
 
   /** The woodpile, a drying hide and fish bones, by the camp you're nearest. */
-  private stores(put: Put, cover: number) {
+  private stores(put: Put, cover: number, clear: Solid[]) {
     const g = this.g, s = g.s, M = this.mats, OK = [Tile.Meadow, Tile.Forest, Tile.Sand, Tile.Bog];
     const free = (x: number, y: number) => g.inBounds(x, y) && OK.includes(g.tileAt(x, y)) && !g.objIndex.get(g.idx(x, y))?.some((o) => g.amountOf(o) > 0) && !this.solids.some((o) => Math.hypot(o.x - (x + 0.5) * S, o.z - (y + 0.5) * S) < o.r + 0.8);
     const spots = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, free);
     if (!spots.home) return;
     const at = (t: { x: number; y: number }): V => [(t.x + 0.5) * S, this.land.relief.at(t.x + 0.5, t.y + 0.5), (t.y + 0.5) * S];
     const kept = campStock(g), wood = woodStep(logsIn(kept)), sticks = stickStep(kept.stick ?? 0), rows = [0, 1, 2, 4][wood], capped = cover > 0.4 && rows > 0, [fresh, birch] = greenPile(kept);
-    if (spots.wood && (wood || sticks)) put('wood', `${wood},${sticks},${capped},${fresh}${birch}`, (b) => {
-      const r = rand(9), all = [0, 6, 11, 18][wood], green = Math.round(all * fresh / 4); let nth = 0;
+    const all = [0, 6, 11, 18][wood], green = Math.round(all * fresh / 4);
+    if (spots.wood && (wood || sticks) && cutReady()) {
+      const [X, Y, Z] = at(spots.wood), turn = 0.3, lie = (x: number, z: number) => this.land.relief.at((X + x) / S, (Z + z) / S) - Y, dx = gentle((lie(0.7, 0) - lie(-0.7, 0)) / 1.4), dz = gentle((lie(0, 0.7) - lie(0, -0.7)) / 1.4);
+      // The stack leans with the ground it's on; sticks and chips lie on it as it goes.
+      const c = Math.cos(turn), q = Math.sin(turn), lean = (x: number, z: number) => dx * (x * c + z * q) + dz * (z * c - x * q);
+      put('wood', `w${wood},${sticks},${fresh}${birch},${dx.toFixed(2)},${dz.toFixed(2)}`, (b) => {
+        for (const g of stacked(all, green, Math.round(green * birch / 4))) b.add(M.bark.mat, onSlope(g, lean));
+        for (let k = 0; k < sticks; k++) b.add(M.bark.mat, onSlope(cut('kindling').applyMatrix4(trs([1 + 0.05 * k, 0.055 * k, -0.05], [0, 2.9 * k, 0])), lean));
+      }, X, Y, Z, turn);
+      if (wood) clear.push({ x: X, z: Z, r: 0.75 });
+      // Split wood wants a block to split it on, where there's room by the stack: not on your doorstep, nor where the hide hangs.
+      const by = (t: { x: number; y: number } | null, x: number, z: number, r: number) => !!t && Math.hypot((t.x + 0.5) * S - x, (t.y + 0.5) * S - z) < r;
+      const spot = wood && (g.has('axe') || g.has('hatchet')) ? blockSpot(turn, (x, z) => {
+        const wx = X + x, wz = Z + z, tx = Math.floor(wx / S), ty = Math.floor(wz / S);
+        return g.inBounds(tx, ty) && OK.includes(g.tileAt(tx, ty)) && !g.objIndex.get(g.idx(tx, ty))?.some((o) => g.amountOf(o) > 0) && !by(spots.hide, wx, wz, 1.3) && !by(spots.home, wx, wz, 2.1) && !s.structures.some((o) => by(o, wx, wz, 1.5)) && !this.solids.some((o) => Math.hypot(o.x - wx, o.z - wz) < o.r + 0.5);
+      }) : null;
+      if (spot) {
+        const x = X + spot[0], z = Z + spot[1], y = this.land.relief.at(x / S, z / S), bare = cover <= 0.4, low = Math.min(0, ...[0, 1, 2, 3].map((k) => this.land.relief.at((x + 0.2 * Math.cos(k * 1.57)) / S, (z + 0.2 * Math.sin(k * 1.57)) / S) - y + 0.06));
+        put('block', `${bare}${x.toFixed(1)},${z.toFixed(1)}`, (b) => { b.add(M.bark.mat, cut('block'), 0xffffff, trs([0, low, 0])); if (bare) b.add(M.bark.mat, onSlope(cut('chips'), (cx, cz) => this.land.relief.at((x + cx) / S, (z + cz) / S) - y + 0.03)); }, x, y, z);
+        clear.push({ x, z, r: 0.7 });
+      }
+    } else if (spots.wood && (wood || sticks)) put('wood', `${wood},${sticks},${capped},${fresh}${birch}`, (b) => {
+      const r = rand(9); let nth = 0;
       // No two the same length or thickness, laid in the hollows of the row below, their ends all in and out.
       for (let j = 0; j < rows; j++) for (let i = 0; i < 6 - j * (wood === 1 ? 3 : 1); i++) {
         const x = -0.65 + i * 0.25 + j * 0.12, y = 0.115 + j * 0.205, R = 0.085 + r() * 0.045, slip = (r() - 0.5) * 0.16, skew = (r() - 0.5) * 0.05;
