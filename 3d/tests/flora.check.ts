@@ -7,7 +7,7 @@ vi.mock('../src/models', async (real) => {
   const m = await real<typeof import('../src/models')>(), read = (n: string) => m.unpackModel(new Uint8Array(readFileSync(new URL(`../src/art/${n}.bin`, import.meta.url)))), kept = { flora: read('flora'), wild: read('wild') };
   return { ...m, model: (n: 'flora' | 'wild') => kept[n] };
 });
-const { REED_SNOW, SQUARE, floraMats, fallenLeaves, plant, wild } = await import('../src/flora'), { leafLots } = await import('../src/plants');
+const { REED_SNOW, SQUARE, floraMats, fallenLeaves, lingonberry, plant, wild } = await import('../src/flora'), { leafLots } = await import('../src/plants');
 
 /** Which squares of the picture a shape's triangles look at, by their middles (their edges lie right on a square's). */
 const squares = (g: THREE.BufferGeometry) => {
@@ -21,26 +21,38 @@ describe('the Blender plants', () => {
     expect(squares(plant('birchcrown', [SQUARE.leafy, SQUARE.leafy2]))).toEqual([0, 1]);
     expect(squares(plant('birchcrown', [SQUARE.bare]))).toEqual([3]);
     for (const n of [SQUARE.bushRed, SQUARE.bushThin, SQUARE.bushBare]) expect(squares(plant('bush', [n]))).toEqual([n]);
-    expect(squares(fallenLeaves())).toEqual([15]);
   });
   it('fallen birch leaves lie one by one, thickest under the birch, and fewer are drawn far off', () => {
-    const g = fallenLeaves(), uv = g.attributes.uv, at = g.attributes.position, runs = g.userData.runs as [number, number][], n = at.count / 4, span = (get: (i: number) => number, leaf: number) => { const v = [0, 1, 2, 3].map((j) => get(leaf * 4 + j)); return [Math.min(...v), Math.max(...v)]; };
-    expect(n).toBeGreaterThanOrEqual(12); expect(runs).toEqual([[0, n * 6], [0, runs[1][1]]]); expect(runs[1][1]).toBeLessThanOrEqual(n * 3); expect(runs[1][1] % 6).toBe(0); expect(g.index!.count).toBe(n * 6);
-    let out = 0; const seen = new Set<string>();
+    const g = fallenLeaves(), uv = g.attributes.uv, at = g.attributes.position, up = g.attributes.normal, runs = g.userData.runs as [number, number][], n = at.count / 9, span = (get: (i: number) => number, leaf: number) => { const v = [...Array(9).keys()].map((j) => get(leaf * 9 + j)); return [Math.min(...v), Math.max(...v)]; };
+    expect(n).toBeGreaterThanOrEqual(12); expect(runs).toEqual([[0, n * 24], [n * 24, runs[1][1]]]); expect(runs[1][1]).toBeLessThanOrEqual(n * 3); expect(runs[1][1] % 6).toBe(0); expect(g.index!.count).toBe(n * 24 + runs[1][1]);
+    let out = 0, folded = 0; const seen = new Set<string>(), kinds = new Set<string>();
     for (let i = 0; i < n; i++) {
-      // One leaf of the picture each (they're 18 to 31 dots across in a square of 512), not the whole ring of them, and none of it over the square's edge.
-      const [u0, u1] = span((k) => uv.getX(k) * 2048 - SQUARE.fallen % 4 * 512, i), [v0, v1] = span((k) => uv.getY(k) * 2048 - Math.floor(SQUARE.fallen / 4) * 512, i);
-      for (const [a, b] of [[u0, u1], [v0, v1]]) { expect(a).toBeGreaterThanOrEqual(0); expect(b).toBeLessThanOrEqual(512); expect(b - a).toBeGreaterThan(19); expect(b - a).toBeLessThan(36); }
+      // One leaf of the picture each: a whole square of the eight in its upper half.
+      const [u0, u1] = span((k) => uv.getX(k) * 4, i), [v0, v1] = span((k) => uv.getY(k) * 4, i);
+      for (const [a, b] of [[u0, u1], [v0, v1]]) { expect(a).toBeCloseTo(Math.round(a), 6); expect(b - a).toBeCloseTo(1, 6); } expect(u0).toBeGreaterThanOrEqual(0); expect(u1).toBeLessThanOrEqual(4); expect(v0).toBeGreaterThanOrEqual(0); expect(v1).toBeLessThanOrEqual(2); kinds.add(`${u0},${v0}`);
       // A birch leaf's size, within a stride of the middle, a finger or two over the ground.
       const [x0, x1] = span((k) => at.getX(k), i), [y0, y1] = span((k) => at.getY(k), i), [z0, z1] = span((k) => at.getZ(k), i), far = Math.hypot((x0 + x1) / 2, (z0 + z1) / 2);
-      for (const j of [1, 3]) { const side = Math.hypot(at.getX(i * 4 + j) - at.getX(i * 4), at.getY(i * 4 + j) - at.getY(i * 4), at.getZ(i * 4 + j) - at.getZ(i * 4)); expect(side).toBeGreaterThan(0.045); expect(side).toBeLessThan(0.115); }
-      expect(far).toBeLessThan(0.75); expect(y0).toBeGreaterThan(0.01); expect(y1).toBeLessThan(0.08);
-      if (far > 0.3) out++; seen.add(`${Math.round((x0 + x1) * 20)},${Math.round((z0 + z1) * 20)}`);
+      for (const j of [2, 6]) { const side = Math.hypot(at.getX(i * 9 + j) - at.getX(i * 9), at.getY(i * 9 + j) - at.getY(i * 9), at.getZ(i * 9 + j) - at.getZ(i * 9)); expect(side).toBeGreaterThan(0.06); expect(side).toBeLessThan(0.125); }
+      expect(far).toBeLessThan(0.8); expect(y0).toBeGreaterThan(0.01); expect(y1).toBeLessThan(0.14);
+      for (let j = 0; j < 9; j++) { const k = i * 9 + j; expect(Math.hypot(up.getX(k), up.getY(k), up.getZ(k))).toBeCloseTo(1, 5); expect(up.getY(k), 'no leaf goes black').toBeGreaterThan(0.5); }
+      if (y1 - y0 > 0.012) folded++; if (far > 0.3) out++; seen.add(`${Math.round((x0 + x1) * 20)},${Math.round((z0 + z1) * 20)}`);
     }
-    expect(out, 'not all in a heap').toBeGreaterThan(n / 4); expect(seen.size, 'each in a place of its own').toBeGreaterThan(n * 0.8);
+    expect(out, 'not all in a heap').toBeGreaterThan(n / 4); expect(seen.size, 'each in a place of its own').toBeGreaterThan(n * 0.8); expect(kinds.size, 'not all alike').toBeGreaterThan(4); expect(folded, 'folded and curled').toBeGreaterThan(n / 2);
     // Handfuls to a tile: most on the birch's own, none past its corners; slow devices get fewer, never none where others have some.
     for (const slow of [false, true]) { expect(leafLots(3, slow)).toBe(0); for (let off = 0; off < 2; off++) expect(leafLots(off, slow)).toBeGreaterThanOrEqual(leafLots(off + 1, slow)); expect(leafLots(2, slow)).toBeGreaterThan(0); }
     for (let off = 0; off <= 2; off++) expect(leafLots(off, true)).toBeLessThan(leafLots(off, false));
+  });
+  it('lingonberry stands in sprigs with their feet on the ground, some with berries, fewer far off', () => {
+    const g = lingonberry(), uv = g.attributes.uv, at = g.attributes.position, runs = g.userData.runs as [number, number][], n = at.count / 6, berries = [0, 0];
+    expect(runs).toEqual([[0, n * 12], [n * 12, runs[1][1]]]); expect(runs[1][1]).toBeLessThanOrEqual(n * 3); expect(g.index!.count).toBe(n * 12 + runs[1][1]);
+    for (let i = 0; i < n; i++) {
+      const k = Math.floor((uv.getX(i * 6) + uv.getX(i * 6 + 1)) * 2); berries[k === 0 || k === 3 ? 1 : 0]++;
+      for (let j = 0; j < 6; j++) {
+        expect(uv.getX(i * 6 + j) * 4).toBeGreaterThanOrEqual(k - 1e-6); expect(uv.getX(i * 6 + j) * 4).toBeLessThanOrEqual(k + 1 + 1e-6); expect(uv.getY(i * 6 + j), 'the foot at the picture\'s').toBeCloseTo(1 - (j >> 1) / 4, 6);
+        const y = at.getY(i * 6 + j); if (j < 2) expect(y).toBeLessThan(0.02); else expect(y).toBeGreaterThan(at.getY(i * 6 + j - 2)); expect(y).toBeLessThan(0.25); expect(Math.hypot(at.getX(i * 6 + j), at.getZ(i * 6 + j))).toBeLessThan(0.75);
+      }
+    }
+    expect(berries[0]).toBeGreaterThan(0); expect(berries[1]).toBeGreaterThan(0);
   });
   it('#198: snow and rime get to the bulrushes, the made ones and the plain ones', () => {
     for (const w of ['uSnow', 'uRime', 'vUp']) expect(REED_SNOW.color).toContain(w);

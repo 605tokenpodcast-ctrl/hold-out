@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import { patch, rand, type Patch } from './kit';
-import { groupShape, model, picture, relief, tiered, type Model } from './models';
+import { groupShape, model, picture, relief, tiered, type Model, type Picture } from './models';
 
 /** The moose's yard in deep winter (yard3d.ts): its middle and how far it reaches (metres; 0: there's none yet). */
 export const YARD = { value: new THREE.Vector3() };
@@ -19,7 +19,7 @@ export const bitten = (least: number): Pick<Patch, 'uniforms' | 'vpars' | 'vmain
           #endif` });
 
 /** Squares on the `flora` picture, left to right and top to bottom. */
-export const SQUARE = { leafy: 0, leafy2: 1, thin: 2, bare: 3, bushRed: 8, bushThin: 9, bushBare: 10, fallen: 15 } as const;
+export const SQUARE = { leafy: 0, leafy2: 1, thin: 2, bare: 3, bushRed: 8, bushThin: 9, bushBare: 10 } as const;
 export const floraReady = () => !!model('flora') && !!model('wild');
 
 /**
@@ -59,29 +59,55 @@ export function mushrooms(): THREE.BufferGeometry {
 }
 /** What's left of a felled birch: white-barked, no thicker than the tree was, and the cut on the sculpted things' picture. The spruce's stump stands in for it if it hasn't come. */
 export const birchStump = (): [THREE.BufferGeometry, string][] => model('birchstump') ? [[plant('birchstump_cut', undefined, 'birchstump'), 'dead'], [plant('birchstump_bark', undefined, 'birchstump'), 'stub']] : [[wild('stump'), 'dead']];
-/** Where single birch leaves lie in the picture's `fallen` square, in its dots (it's 512 of them across): from the left, from the top, wide, high. Found by ../art/leaves.py. */
-const LEAVES: readonly (readonly [number, number, number, number])[] = [[187, 103, 22, 28], [212, 106, 24, 29], [368, 107, 26, 31], [337, 114, 23, 20], [411, 118, 20, 25], [181, 144, 26, 22], [223, 184, 23, 23], [182, 206, 29, 23], [106, 213, 21, 26], [33, 258, 20, 24], [190, 269, 23, 27], [351, 276, 25, 22], [447, 278, 27, 27], [95, 297, 22, 24], [419, 305, 26, 22], [52, 315, 23, 21], [149, 352, 20, 22], [188, 359, 28, 22], [237, 366, 31, 23], [127, 382, 20, 25], [311, 396, 27, 22], [276, 399, 29, 24], [211, 405, 30, 25], [230, 440, 29, 22]];
+/** Which of the eight leaves on the `floor` picture (../art/blender/floor/) lie about, by how common they are: most still gold, some brown. */
+const LEAVES = [0, 0, 1, 1, 6, 6, 2, 2, 4, 3, 5, 7];
+/** A shape for the `floor` picture, in two runs of triangles: near by, and for slow devices and further off. */
+function littered(pos: number[], normal: number[], uv: number[], color: number[], near: number[], far: number[]): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  for (const [name, a, n] of [['position', pos, 3], ['normal', normal, 3], ['uv', uv, 2], ['color', color, 3]] as const) g.setAttribute(name, new THREE.Float32BufferAttribute(a, n));
+  return tiered(g, Uint16Array.from([...near, ...far]), [[0, near.length], [near.length, far.length]]);
+}
 /**
  * A handful of fallen birch leaves, each lying by itself where it came down: thickest in the middle and thinning out to a stride from it, an inch
- * over the ground they're turned to. (The picture's whole ring of sixty was laid down once to a tile before, and the same oval showed again and
- * again.) In two runs of triangles: all `n` of them, and the first `few` for slow devices and far off.
+ * over the ground they're turned to. Near by each is folded along its rib, curled at its ends and a little askew, some on their faces; further off
+ * the first `few` of them lie flat.
  */
-export function fallenLeaves(n = 16, few = 8): THREE.BufferGeometry {
-  const r = rand(15), pos: number[] = [], uv: number[] = [], col: number[] = [], ix: number[] = [], left = SQUARE.fallen % 4 * 512, top = Math.floor(SQUARE.fallen / 4) * 512;
+export function fallenLeaves(n = 22, few = 11): THREE.BufferGeometry {
+  const r = rand(15), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], near: number[] = [], far: number[] = [];
   for (let i = 0; i < n; i++) {
-    const [x, y, w, h] = LEAVES[Math.floor(r() * LEAVES.length)], k = (1.2 + 0.45 * r()) / 512, a = r() * 6.2832, d = 0.66 * r() ** 0.7, turn = r() * 6.2832, lean = 0.3 * (r() - 0.5), c = 0.8 + 0.3 * r(), red = 0.85 + 0.15 * r();
-    for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-      // Its box and a dot more all round, turned where it lies, one edge a little off the ground; each a hair higher than the last, so that where two overlap one is on top.
-      const px = u * (w + 2) / 2 * k, pz = v * (h + 2) / 2 * k;
-      pos.push(d * Math.cos(a) + px * Math.cos(turn) - pz * Math.sin(turn), 0.025 + 0.0016 * i + px * lean, d * Math.sin(a) + px * Math.sin(turn) + pz * Math.cos(turn));
-      uv.push((left + x + w / 2 + u * (w + 2) / 2) / 2048, (top + y + h / 2 + v * (h + 2) / 2) / 2048); col.push(c, c * (0.92 + 0.08 * red), c * red);
+    const k = LEAVES[Math.floor(r() * LEAVES.length)], half = 0.037 + 0.017 * r(), a = r() * 6.2832, d = 0.72 * r() ** 0.7, turn = r() * 6.2832, over = r() < 0.4 ? -1 : 1, at = i * 9;
+    const fold = half * (0.18 + 0.5 * r()), curl = half * (0.05 + 0.55 * r() * r()), twist = half * 0.5 * (r() - 0.5), lx = 0.34 * (r() - 0.5), lz = 0.34 * (r() - 0.5), c = 0.8 + 0.3 * r(), cs = Math.cos(turn), sn = Math.sin(turn);
+    const up = (u: number, v: number) => over * (fold * Math.abs(u) + curl * v * v) + twist * u * v + half * (lx * u + lz * v);
+    let low = 1; for (let j = -1; j < 2; j++) for (let q = -1; q < 2; q++) low = Math.min(low, up(q, j));
+    for (let j = -1; j < 2; j++) for (let q = -1; q < 2; q++) {
+      // Each a hair higher than the last, so that where two overlap one is on top.
+      const x = q * half, z = j * half; pos.push(d * Math.cos(a) + x * cs - z * sn, 0.027 + 0.0011 * i + up(q, j) - low, d * Math.sin(a) + x * sn + z * cs);
+      // The slope of it there, eased, so the light finds the fold without a leaf going black.
+      const gx = (over * fold * q + twist * j) / half + lx, gz = (over * 2 * curl * j + twist * q) / half + lz, nx = -(gx * cs - gz * sn) * 0.6, nz = -(gx * sn + gz * cs) * 0.6, l = Math.hypot(nx, 1, nz);
+      nor.push(nx / l, 1 / l, nz / l); uv.push((k % 4 + 0.5 + q * 0.5 * over) / 4, (Math.floor(k / 4) + 0.5 + j * 0.5) / 4); col.push(c, c, c);
     }
-    ix.push(i * 4, i * 4 + 2, i * 4 + 1, i * 4, i * 4 + 3, i * 4 + 2);
+    for (const [p, q] of [[0, 1], [1, 2], [3, 4], [4, 5]]) near.push(at + p, at + p + 3, at + q, at + q, at + p + 3, at + q + 3);
+    if (i < few) far.push(at, at + 6, at + 2, at + 2, at + 6, at + 8);
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(n * 12), 3));
-  return tiered(g, Uint16Array.from(ix), [[0, n * 6], [0, few * 6]]);
+  return littered(pos, nor, uv, col, near, far);
+}
+/** A patch of lingonberry: sprigs standing every which way, thick in the middle and thinning out, each a card that leans over more toward its tip; further off, a third of them. */
+export function lingonberry(n = 48): THREE.BufferGeometry {
+  const r = rand(22), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], near: number[] = [], far: number[] = [];
+  for (let i = 0; i < n; i++) {
+    // Which of the four sprigs (the first and last carry berries), how far out, how high, which way it faces and which way it leans.
+    const k = [0, 1, 2, 1, 3, 2][i % 6], a = i * 2.4 + r(), d = 0.31 * Math.sqrt((i + 0.3) / n) * (0.75 + 0.5 * r()), high = (0.15 + 0.075 * r()) * (1 - 0.35 * d / 0.35), half = high * 0.25, turn = r() * 6.2832, at = i * 6;
+    const out = 0.25 + 0.5 * r(), way = a + (r() - 0.5) * 1.6, lx = Math.cos(way) * out, lz = Math.sin(way) * out, bend = 0.25 + 0.4 * r(), c = 0.52 + 0.26 * r(), flip = r() < 0.5 ? -1 : 1;
+    const nx = Math.cos(a) * 0.35 + lx * 0.3, nz = Math.sin(a) * 0.35 + lz * 0.3, l = Math.hypot(nx, 1, nz);
+    for (let j = 0; j < 3; j++) for (const q of [-1, 1]) {
+      const v = j / 2, go = high * v * (0.6 + bend * v), e = c * (0.55 + 0.45 * Math.min(1, v * 1.6)); // dark down among the stalks
+      pos.push(d * Math.cos(a) + lx * go + q * half * Math.cos(turn), high * v * (1 - 0.22 * bend * v) + 0.008, d * Math.sin(a) + lz * go + q * half * Math.sin(turn));
+      nor.push(nx / l, 1 / l, nz / l); uv.push((k + 0.5 + q * 0.5 * flip) / 4, 1 - v / 2); col.push(e * 0.72, e, e * 0.72);
+    }
+    for (const p of [0, 2]) near.push(at + p, at + p + 1, at + p + 2, at + p + 1, at + p + 3, at + p + 2);
+    if (i % 3 === 0) far.push(at, at + 1, at + 4, at + 1, at + 5, at + 4);
+  }
+  return littered(pos, nor, uv, col, near, far);
 }
 
 /** Snow caught in twigs, stalks and leaves: more on what faces the sky, in clumps. */
@@ -122,16 +148,17 @@ const TURNING: Partial<Patch> = { color: `{
   diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.62, 0.86, 0.95), vec3(1.05, 0.84, 0.8), smoothstep(0.25, 0.75, turned)), smoothstep(1.6, 2.6, diffuseColor.r / (diffuseColor.b + 0.01)));
 }
 ${DUSTED(0.6)}` };
-const leaf = (p: { key: string; sway: number; through: number; wide?: boolean; cut?: boolean; fade?: [number, number]; near?: [number, number]; snow: number; relief?: boolean; more?: Partial<Patch> }) => patch(
-  new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('flora'), ...(p.relief ? relief('flora_n') : {}), alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }),
+const leaf = (p: { key: string; sway: number; through: number; wide?: boolean; cut?: boolean; fade?: [number, number]; near?: [number, number]; snow: number; relief?: boolean; map?: Picture; more?: Partial<Patch> }) => patch(
+  new THREE.MeshLambertMaterial({ vertexColors: true, map: picture(p.map ?? 'flora'), ...(p.relief ? relief('flora_n') : {}), alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }),
   { key: `flora-${p.key}`, sway: p.sway, soft: true, wide: p.wide, cut: p.cut, through: p.through, fade: p.fade, near: p.near, color: DUSTED(p.snow), ...p.more });
+const UNDER = { key: 'under', sway: 0.05, through: 0.8, fade: [20, 29] as [number, number], near: [1.3, 2.6] as [number, number], snow: 0.4 };
 /** Dead bracken and leaves raked up over a debris hut (./camp.ts): the same picture, lying still. */
 export const rakedMat = () => leaf({ key: 'raked', sway: 0, through: 0.35, cut: true, snow: 0.35 });
-export function floraMats(): Record<'spray' | 'reed' | 'under' | 'turf' | 'lying' | 'wild' | 'dead' | 'loose', THREE.Material> {
+export function floraMats(): Record<'spray' | 'reed' | 'under' | 'lingon' | 'turf' | 'lying' | 'wild' | 'dead' | 'loose', THREE.Material> {
   const solid = (key: string, fade?: [number, number], more?: Partial<Patch>) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), ...relief('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 }, ...more });
   return {
     spray: leaf({ key: 'spray', sway: 0.0042, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true, more: { ...TURNING, ...bitten(0.5) } }), reed: leaf({ key: 'reed', sway: 0.03, through: 0.6, snow: 0, more: REED_SNOW }),
-    under: leaf({ key: 'under', sway: 0.05, through: 0.8, fade: [20, 29], near: [1.3, 2.6], snow: 0.4 }), turf: leaf({ key: 'turf', sway: 0.05, through: 0.9, fade: [20, 29], snow: 0.7, more: COLLARED }), lying: leaf({ key: 'lying', sway: 0, through: 0, fade: [20, 29], snow: 1 }),
+    under: leaf(UNDER), lingon: leaf({ ...UNDER, map: 'floor' }), turf: leaf({ key: 'turf', sway: 0.05, through: 0.9, fade: [20, 29], snow: 0.7, more: COLLARED }), lying: leaf({ key: 'lying', map: 'floor', sway: 0, through: 0, fade: [20, 29], snow: 1 }),
     wild: solid('wild'), dead: solid('dead', undefined, WEATHERED), loose: solid('loose', [18, 28]),
   };
 }

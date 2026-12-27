@@ -14,7 +14,7 @@ import type { Land } from './land';
 import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
-import { REED_SNOW, SQUARE, YARD, birchStump, bitten, fallenLeaves, floraMats, floraReady, mushrooms, plant, wild } from './flora';
+import { REED_SNOW, SQUARE, YARD, birchStump, bitten, fallenLeaves, floraMats, floraReady, lingonberry, mushrooms, plant, wild } from './flora';
 import { DETAIL, model, modelReady, ranged, tiered } from './models';
 import { needleMat } from './needles';
 import { FALLEN, deadfall, fallen, fallenAs, fallenReady } from './logs';
@@ -262,8 +262,9 @@ export class Plants {
     this.small.unshift(small(upNormals(grass), M.turf, 2600), small(moss, M.cushion, 300), small(fern, M.under, 700), small(sapling ?? domeNormals(this.youngSpruce()), young, 420), small(stones, M.cobble, 700));
     this.smallLow.unshift(far(grass, M.turf, 2600), far(moss, M.cushion, 300), far(fern, M.under, 700), sapling && far(sapling, young, 420), far(stones, M.cobble, 700));
     this.more = this.small.length;
-    for (const [geo, mat, n] of [[plant('sedge'), M.turf, 900], [plant('fringe'), M.under, 300], [plant('lingon'), M.under, 700], [plant('fireweed'), M.under, 260]] as const) { this.small.push(small(upNormals(geo), mat, n)); this.smallLow.push(null); }
-    const leaves = upNormals(fallenLeaves()); this.small.push(small(leaves, M.lying, LEAF_LOTS)); this.smallLow.push(far(leaves, M.lying, LEAF_LOTS));
+    const lingon = lingonberry(), leaves = fallenLeaves();
+    for (const [geo, mat, n] of [[upNormals(plant('sedge')), M.turf, 900], [upNormals(plant('fringe')), M.under, 300], [lingon, M.lingon, 700], [upNormals(plant('fireweed')), M.under, 260]] as const) { this.small.push(small(geo, mat, n)); this.smallLow.push(geo === lingon ? far(geo, mat, n) : null); }
+    this.small.push(small(leaves, M.lying, LEAF_LOTS)); this.smallLow.push(far(leaves, M.lying, LEAF_LOTS));
     this.small.push(small(shards, M.shard, 500)); this.smallLow.push(far(shards, M.shard, 500));
   }
   private more = 0;

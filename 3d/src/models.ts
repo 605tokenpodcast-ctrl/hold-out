@@ -16,6 +16,7 @@ import needsB from './art/face_needs_b.webp';
 import feather from './art/feather.webp';
 import fishing from './art/fishing.webp';
 import fishingN from './art/fishing_n.webp';
+import floor from './art/floor.webp';
 import flora from './art/flora.webp';
 import floraN from './art/flora_n.webp';
 import medic from './art/medic.webp';
@@ -73,8 +74,8 @@ export function unpackModel(b: Uint8Array): Shape {
 const BINS = import.meta.glob<string>('./art/*.bin', { eager: true, query: '?url', import: 'default' }), SKINS = import.meta.glob<string>('./art/{moose,bear,deer,wolf,fox,hare,otter,owl,grouse,jay,loon,raven,moosecut,moosebare,deercut,deerbare}{,_n}.webp', { eager: true, import: 'default' });
 const FEATHERED = new Set<AnimalModel>(['owl', 'grouse', 'jay', 'loon', 'raven']);
 const skins = (n: AnimalModel): Record<string, string> => ({ [n]: SKINS[`./art/${n}.webp`], [`${n}_n`]: SKINS[`./art/${n}_n.webp`], ...(FEATHERED.has(n) ? { feather } : { tuft }) });
-const PICTURES: Record<Model, Record<string, string>> = { survivor: { survivor, survivor_n: survivorN, face, face_n: faceN, needs_a: needsA, needs_b: needsB, beard, tuft }, medic: { medic, medic_n: medicN }, spruce: { needles, needles_n: needlesN, needles_s: needlesS }, flora: { flora, flora_n: floraN }, wild: { wild, wild_n: wildN }, rocks: { rocks }, camp: { camp, camp_n: campN }, bow: { bow, bow_n: bowN }, rides: { rides }, tools: { tools, tools_n: toolsN }, sled: { sled, sled_n: sledN }, fishing: { fishing, fishing_n: fishingN }, stores: {}, roofs: {}, fallen: {}, wood: {}, handtools: {}, birchstump: {}, cabinfront: {}, iceslabs: {}, lodge: {}, shrooms: {}, logsnow: {}, spruce2: {}, ...Object.fromEntries(ANIMALS.map((n) => [n, skins(n)])) as Record<AnimalModel, Record<string, string>> };
-export type Picture = 'survivor' | 'survivor_n' | 'face' | 'face_n' | 'needs_a' | 'needs_b' | 'beard' | 'tuft' | 'feather' | 'needles' | 'needles_n' | 'needles_s' | 'flora' | 'flora_n' | 'wild' | 'wild_n' | 'rocks' | 'camp' | 'camp_n' | 'bow' | 'bow_n' | 'rides' | 'medic' | 'medic_n' | 'tools' | 'tools_n' | 'sled' | 'sled_n' | 'fishing' | 'fishing_n' | AnimalModel | `${AnimalModel}_n`;
+const PICTURES: Record<Model, Record<string, string>> = { survivor: { survivor, survivor_n: survivorN, face, face_n: faceN, needs_a: needsA, needs_b: needsB, beard, tuft }, medic: { medic, medic_n: medicN }, spruce: { needles, needles_n: needlesN, needles_s: needlesS }, flora: { flora, flora_n: floraN, floor }, wild: { wild, wild_n: wildN }, rocks: { rocks }, camp: { camp, camp_n: campN }, bow: { bow, bow_n: bowN }, rides: { rides }, tools: { tools, tools_n: toolsN }, sled: { sled, sled_n: sledN }, fishing: { fishing, fishing_n: fishingN }, stores: {}, roofs: {}, fallen: {}, wood: {}, handtools: {}, birchstump: {}, cabinfront: {}, iceslabs: {}, lodge: {}, shrooms: {}, logsnow: {}, spruce2: {}, ...Object.fromEntries(ANIMALS.map((n) => [n, skins(n)])) as Record<AnimalModel, Record<string, string>> };
+export type Picture = 'survivor' | 'survivor_n' | 'face' | 'face_n' | 'needs_a' | 'needs_b' | 'beard' | 'tuft' | 'feather' | 'needles' | 'needles_n' | 'needles_s' | 'flora' | 'flora_n' | 'floor' | 'wild' | 'wild_n' | 'rocks' | 'camp' | 'camp_n' | 'bow' | 'bow_n' | 'rides' | 'medic' | 'medic_n' | 'tools' | 'tools_n' | 'sled' | 'sled_n' | 'fishing' | 'fishing_n' | AnimalModel | `${AnimalModel}_n`;
 const shapes = new Map<Model, Shape>(), pictures = new Map<Picture, THREE.Texture>(), made = new Set<WeakRef<THREE.BufferGeometry>>(), coming = new Map<Model, Promise<void>>();
 
 async function look(name: Picture, url: string) {
