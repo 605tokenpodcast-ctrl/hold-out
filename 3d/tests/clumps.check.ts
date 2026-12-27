@@ -29,9 +29,11 @@ describe('snow on the boughs', () => {
   });
 
   it('starts from the boughs of a spruce, low ones and high ones', async () => {
-    await loadModel('spruce');
-    const tips = clumpTips(model('spruce')!.groups.get('boughs')!.attributes.position as THREE.BufferAttribute);
-    expect(tips.length).toBeGreaterThan(20); for (const t of tips) expect(Math.hypot(t.x, t.z)).toBeGreaterThan(0.3);
-    for (const [a, b] of [[1.3, 2.2], [2.2, 3.4], [3.4, 5.5]]) expect(tips.filter((t) => t.y >= a && t.y < b).length, `${a} to ${b} m up`).toBeGreaterThan(5);
+    for (const kind of ['spruce', 'spruce2'] as const) {
+      await loadModel(kind);
+      const tips = clumpTips(model(kind)!.groups.get('boughs')!.attributes.position as THREE.BufferAttribute);
+      expect(tips.length, kind).toBeGreaterThan(20); for (const t of tips) expect(Math.hypot(t.x, t.z)).toBeGreaterThan(0.3);
+      for (const [a, b] of [[1.3, 2.2], [2.2, 3.4], [3.4, 5.5]]) expect(tips.filter((t) => t.y >= a && t.y < b).length, `${kind}: ${a} to ${b} m up`).toBeGreaterThan(5);
+    }
   });
 });

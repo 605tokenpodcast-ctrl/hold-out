@@ -220,16 +220,17 @@ export class Plants {
     M.needles = needleMat({ key: 'needles', wide: true, sway: 0.0026, cut: true, ...eaten }); M.sprigs = needleMat({ key: 'sprigs', wide: true, sway: 0.0026, cut: true, ...eaten }, false);
     M.young = needleMat({ key: 'young', sway: 0.012, cut: true, fade: [21, 29], near: [1.5, 3.2] }, false);
   }
-  /** A run on a slow connection starts with the spruce made in code. Once the Blender one is in, it takes its place (#184): the far cards stay, and their picture is taken again. */
+  /** A run on a slow connection starts with the spruce made in code. Once the Blender ones are in, they take its place (#184): the far cards stay, and their picture is taken again. */
+  private second = false;
   private lateSpruce() {
-    if (this.mats.needles || !model('spruce')) return;
-    this.addNeedles();
-    for (let v = 0; v < 2; v++) {
+    const had = !!this.mats.needles; if (had ? this.second || !model('spruce2') : !model('spruce')) return;
+    if (!had) this.addNeedles();
+    for (let v = had ? 1 : 0; v < 2; v++) {
       const name = `spruce${v}`, old = this.kinds.get(name)!;
       for (const m of old.meshes) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
       this.built(name, 420, spruceShapes(v)); this.kinds.get(name)!.far = old.far;
     }
-    this.baked = this.key = this.blazeKey = ''; // the Blender trunk is a little stouter, so blazes are cut again too
+    this.second = !!model('spruce2'); this.baked = this.key = this.blazeKey = ''; // the Blender trunk is a little stouter, so blazes are cut again too
   }
 
   /** The kinds of thing built in Blender beside the spruce, by the name `modelOf` gives them. */
@@ -383,7 +384,7 @@ export class Plants {
 
   /** The models. */
   private make() {
-    const M = this.mats, r = rand(41);
+    const M = this.mats, r = rand(41); this.second = !!M.needles && !!model('spruce2');
     for (let v = 0; v < 2; v++) {
       if (M.needles) { this.built(`spruce${v}`, 420, spruceShapes(v), SPRUCE); continue; }
       const wood = new Build(), leaf = new Build(), H = 9;
@@ -572,9 +573,10 @@ export class Plants {
       if (!sp || g.amountOf(sp.o) <= 0) continue;
       m.fromArray(sp.m).decompose(p, q, sc);
       const birch = sp.o.type === 'birch', w = sc.x, y = birch ? 1.45 : 1.7; // over the droop of a spruce's lowest boughs
-      // The birch trunk leans a little (its model's lean at that height); the spruce stands straight.
-      const lx = birch ? 0.052 * w : 0, lz = birch ? (this.mats.spray ? -0.046 : 0.02) * w : 0, cr = Math.cos(sp.r), sr = Math.sin(sp.r);
-      const at: V = [sp.x + lx * cr + lz * sr, sp.y + y, sp.z - lx * sr + lz * cr], rad = (birch ? (this.mats.spray ? 0.119 : 0.112) : this.mats.needles ? 0.135 : 0.124) * w; // the Blender spruce is a little stouter
+      // The trunks aren't quite straight: where the middle is at that height, and for a spruce how thick it is there (as art/blender/tree2.py bends and tapers it). The spruce made in code is.
+      const up = y / sc.y, bent = !birch && this.mats.needles ? Math.min(1, up / 2) * 0.02 : 0;
+      const lx = birch ? 0.052 * w : (Math.sin(up * 0.9) * bent + (bent && 0.004)) * w, lz = birch ? (this.mats.spray ? -0.046 : 0.02) * w : (Math.cos(up * 1.2) - 1) * bent * w, cr = Math.cos(sp.r), sr = Math.sin(sp.r);
+      const at: V = [sp.x + lx * cr + lz * sr, sp.y + y, sp.z - lx * sr + lz * cr], rad = (birch ? (this.mats.spray ? 0.119 : 0.112) : bent ? 0.157 * Math.pow(1 - Math.min(0.9, up / 8.6), 0.85) + 0.007 : 0.124) * w;
       for (const side of [0.4, 0.4 + Math.PI * 2 / 3, 0.4 + Math.PI * 4 / 3]) {
         // A dark lip of cut bark, and the wood inside it.
         b.add(this.mats.blaze, scar(rad * 1.04, 0.98, birch ? 0.29 : 0.4), birch ? '#4b3524' : '#2a1b10', trs(at, [0, sp.r + side, 0]));
@@ -657,8 +659,9 @@ export class Plants {
     list.sort((a, b) => a.d - b.d);
     this.picked++; this.standing.length = 0;
     for (const { sp, d } of list) { if (d > 22) break; if (sp.o.type in FOOTING) this.standing.push(sp); }
+    const fuller = this.second ? this.kinds.get('spruce1') : null; // the fuller spruce costs more: slow devices draw it as its picture from a little nearer
     for (const { sp, k, d } of list) {
-      if (k.far && d > this.full) put(k.far.mesh, sp); else for (const m of k.low && d > this.fine ? k.low : k.meshes) { put(m, sp); for (const e of sp.also ?? []) put(m, e); }
+      if (k.far && d > this.full - (k === fuller && DETAIL.least ? 1.5 : 0)) put(k.far.mesh, sp); else for (const m of k.low && d > this.fine ? k.low : k.meshes) { put(m, sp); for (const e of sp.also ?? []) put(m, e); }
     }
     list.length = 0;
     this.heaped.lay(heaped(U.snow.value) <= 0 ? [] : this.boulders.flatMap((sp) => { const n = Math.hypot(sp.o.x + 0.5 - px, sp.o.y + 0.5 - py) < this.fine * 1.6 && !this.hidden.has(sp.o.id) && this.modelOf(sp, day, runDay); return n ? [{ id: sp.o.id, geo: this.kinds.get(n)!.meshes[0].geometry, m: sp.m }] : []; }), U.snow.value, !DETAIL.least);
@@ -802,14 +805,14 @@ export class Plants {
   }
 }
 
-/** The Blender spruce's boughs and trunk, in two builds: the second turned and slimmer. Each whole, simpler for further off, and simplest for its shadow. */
+/** The boughs and trunk of the two spruces built in Blender; till the second has come, the first turned and slimmer stands in for it. Each whole, simpler for further off, and simplest for its shadow. */
 function spruceShapes(v: number): [THREE.BufferGeometry, string][] {
-  const s = model('spruce')!, bark = new THREE.Color('#d2d2c6');
+  const own = v ? model('spruce2') : null, s = own ?? model('spruce')!, bark = new THREE.Color('#d2d2c6');
   return [['trunk', 'bark'], ['boughs', 'needles']].map(([name, mat]) => {
     const g = s.groups.get(name)!, of = (end: string) => g.parts.filter((p) => p.name.endsWith(end)), shade = of('_shade'), low = of('_low'), whole = g.parts.filter((p) => !p.name.includes('_')), geo = new THREE.BufferGeometry(), n = (l: typeof whole) => l.reduce((a, p) => a + p.index[0].length, 0);
     for (const [k, a] of Object.entries(g.attributes)) geo.setAttribute(k, k === 'normal' ? new THREE.BufferAttribute(Float32Array.from(a.array, (q) => q / 127), 3) : a.clone());
     if (mat === 'bark') { const c = geo.attributes.color; for (let i = 0; i < c.count; i++) { const lit = (v: number) => 0.18 + 0.82 * v; c.setXYZ(i, lit(c.getX(i)) * bark.r, lit(c.getY(i)) * bark.g, lit(c.getZ(i)) * bark.b); } }
-    if (v) geo.rotateY(2.1).scale(0.92, 0.97, 0.92);
+    if (v && !own) geo.rotateY(2.1).scale(0.92, 0.97, 0.92);
     geo.computeBoundingBox();
     return [tiered(geo, Uint16Array.from([...whole, ...shade, ...low].flatMap((p) => [...p.index[0]])), [[0, n(whole)], [n(whole), n(shade) + n(low)], [n(whole), n(shade)]]), mat];
   });
