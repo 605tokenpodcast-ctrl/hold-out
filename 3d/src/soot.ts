@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import type { Game } from '../../src/sim/game';
 import type { Structure } from '../../src/sim/state';
+import { CHIMNEY } from './eye';
 import { gear } from './gear';
 import { clamp, ease } from './kit';
 import { shelf } from './shelf';
@@ -48,7 +49,7 @@ export class HearthUse {
 
 /** Uneven, the same every time: -1..1. */
 const blot = (x: number, y: number, z: number) => (Math.sin(x * 9.1 + z * 5.3 + 1.7) + Math.sin(y * 7.3 - x * 4.9 + 0.6) + Math.sin(z * 11.7 + y * 3.1)) / 3;
-/** How dark the soot lies at a place on the chimney, 0..1: `x`, `z` from its middle and `y` up from the cabin's floor, its mouth being at 3.5. It gathers round the mouth and runs down from it in streaks, further the more there is. */
+/** How dark the soot lies at a place on the chimney, 0..1: `x`, `z` from its middle and `y` up it as it was made, its mouth being at 3.5. It gathers round the mouth and runs down from it in streaks, further the more there is. */
 export function chimneyStain(soot: number, x: number, y: number, z: number): number {
   const a = Math.atan2(z, x), run = 0.14 + soot * (0.55 + 0.32 * Math.sin(a * 5 + 0.8) + 0.18 * Math.sin(a * 11 + 2)), rim = ease(3.08, 3.36, y + 0.06 * blot(x * 2, y, z * 2)), streak = ease(3.4 - run, 3.46 - run * 0.25, y + 0.1 * blot(x * 3 + 1, y * 2, z * 3));
   return 0.68 * clamp(soot * (0.75 * rim + 0.75 * streak));
@@ -65,6 +66,8 @@ const stained = (g: THREE.BufferGeometry, how: (x: number, y: number, z: number)
   for (let i = 0; i < p.count; i++) { const k = 1 - how(p.getX(i), p.getY(i), p.getZ(i)); col.set([k, k * (0.97 + 0.03 * k), k * (0.94 + 0.06 * k)], i * 3); }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
 };
-/** The stones built in Blender, with that on them. */
-export const sootyChimney = (soot: number) => (soot ? stained(gear('chimney'), (x, y, z) => chimneyStain(soot, x, y, z)) : gear('chimney'));
+/** The chimney stands taller and stouter than it was made (#278), all of it by as much, its foot still well down in the roof. */
+const STOUT = 1.24;
+/** The stones built in Blender, with that on them, and the chimney's where they stand over the cabin's floor. */
+export const sootyChimney = (soot: number) => (soot ? stained(gear('chimney'), (x, y, z) => chimneyStain(soot, x, y, z)) : gear('chimney')).scale(STOUT, STOUT, STOUT).translate(0, CHIMNEY.top - 3.55 * STOUT, 0);
 export const sootyHearth = (soot: number) => (soot ? stained(gear('hearth'), (x, y, z) => hearthStain(soot, x, y, z)) : gear('hearth'));

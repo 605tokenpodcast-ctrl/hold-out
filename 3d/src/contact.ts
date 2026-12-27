@@ -72,7 +72,7 @@ export class Contact {
       // Darkest under the thing and gone well before the edge; blue-brown rather than black, as shade is.
       fragmentShader: 'varying vec3 q; varying vec3 w; varying float z; uniform vec2 fogR; uniform vec3 uEye, uMe; uniform float uCut; void main() { vec3 p = w + vec3(0.0, 0.5, 0.0), r = uMe - uEye; float t = clamp(dot(p - uEye, r) / dot(r, r), 0.0, 1.0), way = mix(smoothstep(' + CUT.wide.path[0].toFixed(2) + ', ' + CUT.wide.path[1].toFixed(2) + ', distance(p, uEye + r * t)), 1.0, smoothstep(0.86, 0.985, t)); way = mix(1.0, min(way, smoothstep(' + CUT.wide.eye[0].toFixed(2) + ', ' + CUT.wide.eye[1].toFixed(2) + ', distance(p, uEye))), step(0.5, uCut)); float d = 1.0 - min(1.0, length(q.xy)), k = way * q.z * d * d * (3.0 - 2.0 * d) * (1.0 - smoothstep(fogR.x, fogR.y, z)) * smoothstep(46.0, 30.0, z); gl_FragColor = vec4(1.0 - k * vec3(1.0, 0.97, 0.9), 1.0); }',
     });
-    this.still = new Sheet(this.mat, 4500); this.moving = new Sheet(this.mat, 900);
+    this.still = new Sheet(this.mat, 6000); this.moving = new Sheet(this.mat, 900);
     this.group.add(this.still.mesh, this.moving.mesh);
   }
   /** What stands still: asked for again only when `key` changes. */

@@ -74,6 +74,15 @@ function round(ctx: BaseAudioContext, name: string, out: AudioNode, gain: number
   return src;
 }
 
+/** #280: wood on wood, recorded, slowed to `rate` so that it's heavier, into `out` at time t. False if it isn't here to play. */
+export function clack(ctx: BaseAudioContext, out: AudioNode, t: number, gain: number, rate: number): boolean {
+  if (!clips.size) return false;
+  const name = pick(['clack1', 'clack2', 'clack3']), d = clips.get(name)!.buf; let top = 0, i = 0;
+  // Each has a moment of quiet before the blow, twice as long at half the speed: straight to the blow.
+  const x = d.getChannelData(0); for (const v of x) top = Math.max(top, Math.abs(v)); while (Math.abs(x[i]) < top * 0.12) i++;
+  play(ctx, name, out, t, { gain, rate: near(rate), from: Math.max(0, i / d.sampleRate - 0.002) }); return true;
+}
+
 /** Which recordings stand in for each made-up voice, and how loud. */
 type Take = { of: string[]; gain: number; rate?: number } & Pick<Play, 'from' | 'secs'>;
 export const AMB: Partial<Record<keyof typeof AMB_VOICE, Take>> = {

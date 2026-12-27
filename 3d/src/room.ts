@@ -18,6 +18,7 @@ import { leaks, sifted, windIn } from './drafts';
 import { bowAt, cards, cup, carvedMan, harmonica, journal, pan, rod, shovel, spear, spoon } from './things';
 import { view } from '../../src/game/textures';
 import { bowSaw, toolShape } from './figure';
+import { cabinFloor } from './floor';
 import { Flame, PUFF, Puffs } from './fx';
 import { gear, gearReady, type Gear, tool, toolsReady } from './gear';
 import { hearthStain, sootyHearth } from './soot';
@@ -44,6 +45,8 @@ export const OUTLOOK = { across: 4 / 3, up: 1, w: 1024 };
 /** What a room's walls, roof and floor are made of, and its flames. One set lasts a run, so going in again, or putting on a log, has no shaders to make. */
 export class RoomMats {
   readonly frost = { value: 0 }; readonly wet = { value: 0 };
+  /** How a cabin lies, for where its frost gathers: half its width and depth, and where its hearth is over x and z. All 0 in a hut. */
+  readonly lie = { value: new THREE.Vector4() };
   readonly wall: THREE.Material; readonly pack: THREE.Material; readonly bough: THREE.Material; readonly floor: THREE.Material;
   private flames: Flame[] = [];
   /**
@@ -80,14 +83,41 @@ export class RoomMats {
   /** How hard the air blows on the flames in here, and which way over x and z. */
   readonly draft = { value: 0 }; readonly blow = new THREE.Vector2(-1, 0);
   constructor(private tex: Textures) {
-    const rime = { uniforms: { uFrost: this.frost, uDamp: this.wet }, pars: 'uniform float uFrost; uniform float uDamp;' };
-    // Hoarfrost: a thin bloom over everything, thicker in patches and grainy close to, as it is on cold wood. (In wide blotches it looked like snow blown in.)
-    const frosted = '{ vec3 an = abs(normalize(vWN)); vec2 q = an.y > 0.75 ? vWP.xz : an.x > an.z ? vWP.zy : vWP.xy; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.82, 0.92), uFrost * (0.1 + 0.4 * smoothstep(0.4, 0.72, vnoise(q * 3.0) * 0.5 + vnoise(q * 13.0 + 7.0) * 0.3 + vnoise(q * 47.0) * 0.2))); }';
-    this.wall = patch(new THREE.MeshLambertMaterial({ map: tex.timber, normalMap: tex.timberN, vertexColors: true, side: THREE.FrontSide }), { ...rime, key: 'room-wall', color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))) * vec3(1.04, 1.0, 0.94), 0.45);' + frosted }); // gone grey with smoke and age
+    /**
+     * Hoarfrost: a thin bloom, thicker in patches and grainy close to, as it is on cold wood. (In wide blotches it looked like snow blown in.) In a cabin (#276) it settles
+     * first where the cold gets in: low in the corners where the logs cross, along the foot of the walls and round the door and the window. From there it feathers out over
+     * the logs, up under the roof later, and last of all near the hearth. `near`: how far a place is from where it starts, in metres; `front`: how far it has come.
+     */
+    const frame = (x: number, y: number, w: number, h: number) => `length(vec2(max(abs(vWP.x - ${x.toFixed(2)}) - ${w.toFixed(2)}, abs(vWP.y - ${y.toFixed(3)}) - ${h.toFixed(3)}), max(uLie.y - vWP.z, 0.0)))`;
+    const rime = { uniforms: { uFrost: this.frost, uDamp: this.wet, uLie: this.lie }, pars: `uniform float uFrost, uDamp; uniform vec4 uLie;
+      float hoar(vec2 q) {
+        float a = vnoise(q * 3.0), b = vnoise(q * 13.0 + 7.0), c = vnoise(q * 47.0), bloom = 0.1 + 0.4 * smoothstep(0.4, 0.72, a * 0.5 + b * 0.3 + c * 0.2);
+        if (uLie.x <= 0.0) return uFrost * bloom;
+        vec2 in2 = max(uLie.xy - abs(vWP.xz), 0.0); float y = max(vWP.y, 0.0), f = uFrost;
+        float near = min(min(length(in2) * 0.6 + 0.3 * y, length(vec2(min(in2.x, in2.y), y)) + 0.05), min(min(${frame(0, 0.875, DOOR, 0.875)}, ${frame(PANE.x, PANE.y, PANE.w, PANE.h)} * 1.5 + 0.1), 1.6));
+        near += 1.1 * smoothstep(1.7, 0.5, distance(vWP.xz, uLie.zw)) + 0.5 * smoothstep(1.3, 2.7, y);
+        float core = smoothstep(0.7, 0.0, near); near += (0.3 + min(near, 1.0)) * (0.42 * (0.5 - a) + 0.3 * (0.5 - b));
+        // Its edge: at first only single feathers, over the grain and along it, that thicken till they close.
+        vec2 r = abs(2.0 * vec2(vnoise(q * vec2(9.0, 45.0) + a * 4.0), vnoise(mat2(0.8, 0.6, -0.6, 0.8) * q * vec2(27.0, 38.0) + vec2(b, a) * 5.0)) - 1.0); float feather = 1.0 - r.x * 0.45 - r.y * 0.55; feather *= feather;
+        float much = clamp((1.5 * f + 3.1 * f * f * f - near) / (0.4 + 0.5 * f), 0.0, 1.0), rim = 1.0 - 1.6 * much;
+        return smoothstep(rim, rim + 0.6, feather * 0.6 + c * 0.4) * mix(0.45, 1.0, much) * smoothstep(0.0, 0.12, f) * (bloom + core * (0.06 + 0.5 * max(0.0, 0.32 - bloom)));
+      }` };
+    const frosted = 'if (uFrost > 0.0) { vec3 an = abs(normalize(vWN)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.82, 0.92), hoar(an.y > 0.75 ? vWP.xz : an.x > an.z ? vWP.zy : vWP.xy)); }';
+    /**
+     * A cabin's floor (#275) wasn't sawn: the wood let go along its grain in long slivers, one layer standing over the next, and here and there the axe has left a nick. It goes by
+     * the pole's own place in the grain, so none runs on from one pole to the next. In the walls' own shader: a cabin's logs all lie higher.
+     */
+    const torn = `if (uLie.x > 0.0 && vWP.y < 0.01 && vWN.y > 0.7) {
+        vec2 m = vec2(vMapUv.x * 2.6, vMapUv.y * 2.4), at = vec2(m.x / 0.21, m.y / 0.37), id = floor(at); at -= id; float fine = smoothstep(5.0, 1.5, distance(vWP, uEye));
+        float a = vnoise(vec2(m.x * 15.0, m.y * 0.9)), b = vnoise(vec2(m.x * 90.0, m.y * 4.0)), s = fract(a * 3.0 + b * 0.16 + m.y * 0.3), k = h21(id + 3.0);
+        diffuseColor.rgb *= (0.7 + 0.55 * a) * mix(1.0, mix(0.45, 1.0, smoothstep(0.0, 0.2, s) * smoothstep(1.0, 0.95, s)) * (0.9 + 0.3 * smoothstep(0.5, 0.95, s)) * (0.85 + 0.3 * b), fine);
+        if (k > 0.82) { vec2 q = (at - vec2(0.5, 0.2 + 0.6 * h21(id + 9.0))) * vec2(0.21, 0.37); float t = q.y + q.x * (k * 6.5 - 5.9), on = smoothstep(0.05, 0.025, abs(q.x) + 0.02 * b); diffuseColor.rgb *= (1.0 - 0.7 * on * smoothstep(0.008, 0.0, abs(t))) * (1.0 + 0.4 * on * smoothstep(0.004, 0.012, t) * smoothstep(0.045, 0.02, t)); }
+      }`;
+    this.wall = patch(new THREE.MeshLambertMaterial({ map: tex.timber, normalMap: tex.timberN, vertexColors: true, side: THREE.FrontSide }), { ...rime, key: 'room-wall', color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))) * vec3(1.04, 1.0, 0.94), 0.45);' + torn + frosted }); // gone grey with smoke and age
     this.pack = duffMat(tex, 'room-pack', { ...rime, snow: false, color: frosted }); this.pack.side = THREE.FrontSide;
     // The boughs' undersides, dried brown by the fire.
     this.bough = patch(new THREE.MeshLambertMaterial({ map: tex.thatch, normalMap: tex.thatchN, vertexColors: true, side: THREE.FrontSide }), { ...rime, key: 'room-bough', color: frosted });
-    this.floor = duffMat(tex, 'room-floor', { ...rime, snow: false, color: 'diffuseColor.rgb *= 1.0 - 0.6 * uDamp * smoothstep(0.55, 0.75, vnoise(vWP.xz * 1.6 + 9.0));' });
+    this.floor = duffMat(tex, 'room-floor', { ...rime, snow: false, color: 'diffuseColor.rgb *= 1.0 - 0.6 * uDamp * smoothstep(0.55, 0.75, vnoise(vWP.xz * 1.6 + 9.0)); if (uLie.x > 0.0) ' + frosted });
   }
   flame(i: number) { return this.flames[i] ??= new Flame(i + 1, this.tex.flame, this.draft, this.blow); }
   dispose() { this.wall.dispose(); this.pack.dispose(); this.bough.dispose(); this.floor.dispose(); this.view.dispose(); this.glint.dispose(); this.rain.dispose(); this.seen.dispose(); for (const f of this.flames) f.dispose(); }
@@ -126,7 +156,7 @@ export class Room {
   /** The thin places in a cabin's walls: `n` points into the room, and `on` is how squarely the wind blows on that wall. */
   private slits: { x: number; y: number; z: number; nx: number; nz: number; len: number; on: number }[] = [];
   /** A cabin's door (#245), how far shut it is, 0..1, and how long you'll have held it open yet, in seconds. */
-  private leaf: THREE.Object3D | null = null; private closed = 0; private held = 0.35; private met = false;
+  private leaf: THREE.Object3D | null = null; private closed = 0; private held = 0.35; private met: 'shut' | 'open' | null = null;
   /** Snow that has sifted in at them (#246): what's drawn of it, how deep that is, and the last few minutes' worth by the clock. */
   private drift = new THREE.Group(); private deep = 0; private fell = { at: -1, k: 0 }; private airT = 0; private siftT = 0;
   /** Something's boiling or cooking (#160), and how sooty the pot is by now. */
@@ -136,10 +166,11 @@ export class Room {
 
   /** `into`: the way the shelter lies from its doorstep (Camp.dirOf). `stain`: how sooty its hearth is by now, 0..1 (Camp.hearths). */
   constructor(private g: Game, readonly st: Structure, private mats: CampMats, private tex: Textures, private own: RoomMats, into: readonly [number, number] = [0, -1], private stain: () => number = () => 0) {
-    this.film = tex.flame; own.frost.value = 0;
+    this.film = tex.flame; own.frost.value = frostLevel(roomHeat(g, st), g.air); // there as you come in
     this.kind = st.type as Kind; const P = this.plan = PLANS[this.kind];
     this.pos.z = P.d / 2 - 0.35;
     this.walled = this.kind === 'cabin'; this.blows = this.walled ? windIn(into) : [-1, 0]; own.blow.set(...this.blows);
+    if (this.walled) own.lie.value.set(P.w / 2, P.d / 2, P.fire[0], P.fire[2]); else own.lie.value.set(0, 0, 0, 0);
     this.spin = this.walled ? { yaw: 0, pitch: 0.1, dist: BACK } : { yaw: 0.45, pitch: 0.72, dist: this.kind === 'debris' ? 4.6 : 6.6 };
     this.scene.background = new THREE.Color(0x07080a);
     this.shell = this.build(); this.scene.add(this.shell, this.stuff, this.drift);
@@ -175,9 +206,8 @@ export class Room {
     };
     if (this.kind === 'cabin') {
       const o = 0.12;
-      // A floor of split logs, flat side up, with the dark showing between.
-      b.add(this.own.floor, new THREE.PlaneGeometry(w + 0.4, d + 0.5).rotateX(-Math.PI / 2), '#2a2018', new THREE.Matrix4().makeTranslation(0, -0.03, 0)); // out under the walls, and the sill
-      for (let i = 0, n = 17; i < n; i++) { const pw = (w + 0.12) / n; b.plank(W, [-w / 2 - 0.06 + (i + 0.5) * pw, -0.02, -0.08 + (r() - 0.5) * 0.02], [pw * (0.93 + r() * 0.05), d + 0.16, 0.04], tint(), [Math.PI / 2 + (r() - 0.5) * 0.004, 0, 0]); }
+      for (let i = 0; i < 68; i++) r(); // the boards this floor used to have drew these: the walls and their thin places stay as they were
+      cabinFloor(b, W, this.own.floor, this.st.id, this.plan);
       const course = (from: V, to: V) => { const t = 0.94 + r() * 0.12; b.log(W, from, to, 0.125 * t, tint(), 0.125 * (2 - t), 10); };
       const e = w / 2 + 0.1; // the end walls run on past the side walls' faces, so no corner lets the light in
       for (let j = 0; j < 8; j++) course([-e, 0.125 + j * 0.25, -d / 2 - o], [e, 0.125 + j * 0.25, -d / 2 - o]);
@@ -354,11 +384,11 @@ export class Room {
   /** Moves the door toward where it's been put: shut, but for when somebody is going through it. */
   private swing(dt: number) {
     this.held = Math.max(0, this.held - dt); const was = this.closed, want = this.st.doorShut && !this.held ? 1 : 0;
-    this.closed = clamp(was + clamp(want - was, -dt / 0.4, dt / 0.55)); if (this.closed === 1 && was < 1) this.met = true;
+    this.closed = clamp(was + clamp(want - was, -dt / 0.4, dt / 0.55)); if (this.closed === 1 && was < 1) this.met = 'shut'; else if (was === 1 && this.closed < 1) this.met = 'open';
     this.leaf!.rotation.y = mix(AJAR, SHUT, ease(0, 1, this.closed));
   }
-  /** Whether the door has met its frame since this was last asked, for the sound of it. */
-  knock(): boolean { const k = this.met; this.met = false; return k; }
+  /** Whether the door has met its frame since this was last asked, or left it, for the sound of it. */
+  knock(): 'shut' | 'open' | null { const k = this.met; this.met = null; return k; }
   /** Whether a place on the screen (-1..1, across and up) is the doorway, or the door in it. */
   doorAt(x: number, y: number, cam: THREE.Camera): boolean {
     if (!this.leaf) return false;
@@ -374,7 +404,7 @@ export class Room {
     const g = this.g, f = this.fireOf(), heat = roomHeat(g, this.st), warm = warmth(heat), dark = this.dark = darkness(dayOf(g.s.minute), hourOf(g.s.minute)), t = performance.now();
     this.refresh();
     this.air = roomAir(g.air, warm);
-    const want = frostLevel(heat, g.air); this.own.frost.value += clamp(want - this.own.frost.value, -dt * 0.12, dt * 0.5); this.own.wet.value = this.kind === 'cabin' ? 0 : wetPatches(g.groundDamp(this.st)) / 3;
+    const want = frostLevel(heat, g.air); this.own.frost.value += clamp(want - this.own.frost.value, -dt * 0.12, dt * 0.15); this.own.wet.value = this.kind === 'cabin' ? 0 : wetPatches(g.groundDamp(this.st)) / 3;
     const L = fireLook(f?.fuel ?? 0, f?.coals), burning = this.burning = !!f && f.fuel > 0, glow = burning ? L.a : f && coalStep(f.coals) ? 0.12 * L.a : 0;
     if (this.walled) { this.swing(dt); this.drafts(dt, dark, glow); } else this.own.draft.value = U.wind.value;
     const gutter = this.walled ? this.own.draft.value : 0;

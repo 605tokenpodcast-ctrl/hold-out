@@ -36,6 +36,12 @@ describe('the text matches the rules', () => {
     expect(con('harmonica')).toContain(`${B.MUSIC_NOISE / 60} hours`);
   });
 
+  it('the help leaves the late winter to be found out in the woods (#266, #285)', () => {
+    const list = help.slice(help.indexOf('<p>There are no meters out here') - 9000, help.indexOf('<p>There are no meters out here')), needs = help.slice(help.indexOf('const RECIPE_NEEDS')).split('\n').slice(0, 12).join('\n');
+    expect(list).toContain('quinzhee'); expect(needs).toContain("snare: 'a length of snare wire, in cover'");
+    for (const told of [/moose gather/i, /ravens fly/i, /runway/i, /toboggan/i, /twisted cord/i, /never been/i, /days on end/i, /close in on you/i]) { expect(list).not.toMatch(told); expect(needs).not.toMatch(told); }
+  });
+
   it('the help and the README know the compass, not a map', () => {
     expect(help).toContain(`camera with ${B.FILM} shots`);
     expect(readme).toContain('| C | Pocket compass'); expect(readme).not.toMatch(/\| M \| Map|Sleep, Map, More/);

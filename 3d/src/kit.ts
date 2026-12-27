@@ -43,6 +43,8 @@ export const U = {
   shed: { value: 0 },
   glaze: { value: 0 },
   thaw: { value: 0 },
+  /** #277: how much of a blizzard it is, 0..1 (x), and how much sooner its haze hides what stands over your head than what's down by you (y): the low sky takes the tops of the trees first. */
+  storm: { value: new THREE.Vector2() },
   shine: { value: 1 },
   /** 1 while the cutaway is on (off for baked pictures and inside). */
   cut: { value: 1 },
@@ -51,6 +53,9 @@ export const U = {
   /** 1 when the screen is drawn with four samples a pixel, so things can thin out smoothly (set by the host); 0 thins them out in dots. */
   soft: { value: 0 },
 };
+
+/** #277: how much darker a blizzard is one way (`v`, from the eye) than level with you and down the wind: overhead, and where it comes from (the east). For the haze and for the sky behind it, so the two meet; `heavy` in sky.ts is the same sum. */
+export const HEAVY = 'uniform vec2 uStorm; float heavy(vec3 v) { return 1.0 - uStorm.x * (0.36 * smoothstep(0.0, 0.65, v.y) + 0.13 * smoothstep(-0.1, 1.0, v.x)); }';
 
 /**
  * Materials with no holes in their picture that still thin out as they fade (#169). three.js cuts holes in the shadow
@@ -71,8 +76,10 @@ export function plainly(draw: () => void) {
 export const CUT = {
   wood: { path: [0.95, 1.45], eye: [1.0, 1.7] },
   wide: { path: [1.45, 2.35], eye: [2.0, 2.9] },
+  /** What stands on posts about camp (#274, `Build.home`): only right at the eye; and what's up on them also where it hides you, a window no wider than you look (`path`: at you, and none at the eye). */
+  posts: { path: [0.75, 1.1], eye: [0.45, 0.85] },
 } as const;
-export const cutMid = (k: keyof typeof CUT) => ({ path: (CUT[k].path[0] + CUT[k].path[1]) / 2, eye: (CUT[k].eye[0] + CUT[k].eye[1]) / 2 });
+export const cutMid = (k: 'wood' | 'wide') => ({ path: (CUT[k].path[0] + CUT[k].path[1]) / 2, eye: (CUT[k].eye[0] + CUT[k].eye[1]) / 2 });
 /**
  * What your shelters are built of. Whatever is built of these with `Build.home` set is left whole by the cutaway; the rest of what they draw
  * (a rack, a woodpile) gives way as ever. They're the only shaders that know of it, so trees and the rest cost what they did.
@@ -142,7 +149,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   const held = (most: number) => (typeof p.hold === 'string' ? `${most.toFixed(3)} * (${p.hold})` : (most * (p.hold ?? 1)).toFixed(3));
   mat.onBeforeCompile = (sh) => {
     const home = !!p.cut && HOME.has(mat);
-    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw }, home ? { uHome: U.home } : null, p.uniforms);
+    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw, uStorm: U.storm }, home ? { uHome: U.home } : null, p.uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform float uSnow; uniform vec3 uMe;' + (p.near ? ' uniform vec3 uEye;' : '') + (home ? ' attribute float aHome; varying float vHome;' : '') + (p.vpars ?? ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -174,6 +181,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform float uCut, uSoft; uniform vec3 uSunD, uSunC, uGlow, uSkyC, uBounce, uAir; uniform float uGlowK, uHaze, uMist, uRained, uSheen, uShed, uGlaze, uThaw; float gGloss = 0.0, gGrain = 0.0, gMetal = 0.0;
+        ${HEAVY}
         float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
         float dither(vec2 p) { return fract(52.9829189 * fract(dot(floor(p), vec2(0.06711056, 0.00583715)))); }
@@ -186,7 +194,9 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
           float d = distance(vWP, uEye + ab * t);
           float open = t < 0.985 ? 1.0 - smoothstep(${(p.wide ? CUT.wide : CUT.wood).path[0].toFixed(2)}, ${(p.wide ? CUT.wide : CUT.wood).path[1].toFixed(2)}, d) : 0.0;
           open = max(open, 1.0 - smoothstep(${(p.wide ? CUT.wide : CUT.wood).eye[0].toFixed(2)}, ${(p.wide ? CUT.wide : CUT.wood).eye[1].toFixed(2)}, distance(vWP, uEye)));
-          ${home ? '// Your own shelters stay whole: the eye keeps out of them.\n          if (vHome * uHome > 0.5) open = 0.0;' : ''}
+          ${home ? `// Your own shelters stay whole: the eye keeps out of them. A cache or a rack keeps its posts, or what they hold up would hang in the air (#274).
+          if (vHome * uHome > 0.9) open = 0.0;
+          else if (vHome * uHome > 0.2) open = max(vHome < 0.5 && t < 0.985 ? 1.0 - smoothstep(${CUT.posts.path[0].toFixed(2)} * t, ${CUT.posts.path[1].toFixed(2)} * t + 0.05, d) : 0.0, 1.0 - smoothstep(${CUT.posts.eye[0].toFixed(2)}, ${CUT.posts.eye[1].toFixed(2)}, distance(vWP, uEye)));` : ''}
           keep = 1.0 - open;
           ${p.wide ? `// A card seen nearly edge-on smears into a solid blade: it goes too.
           vec3 across = cross(dFdx(vWP), dFdy(vWP));
@@ -254,7 +264,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         ${p.last ?? ''}
         float hazeK = uGlowK > 0.0 ? pow(max(dot(normalize(vWP - uEye), uSunD), 0.0), 5.0) * uGlowK : 0.0;
         // Thicker low down, so a far wood pales toward its foot.
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uGlow, hazeK), smoothstep(fogNear, fogFar, vFogDepth * (uSheen > 0.5 ? 1.0 + 0.3 * exp(-max(vWP.y, 0.0) * 0.2) : 1.0)) * uHaze);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(uStorm.x > 0.0 ? fogColor * heavy(normalize(vWP - uEye)) : fogColor, uGlow, hazeK), smoothstep(fogNear, fogFar, vFogDepth * mix(uSheen > 0.5 ? 1.0 + 0.3 * exp(-max(vWP.y, 0.0) * 0.2) : 1.0, 1.0 + uStorm.y * smoothstep(0.0, 6.0, vWP.y - uMe.y), uStorm.x)) * uHaze);
         // Mist lies low: as much of it as the eye looks through (sky.ts has the same sums).
         float run = uMist > 0.0 ? distance(vWP, uEye) - 3.0 : 0.0;
         if (run > 0.0) {
@@ -313,8 +323,8 @@ export class Build {
   private parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
   /** While set, everything added is moved by this too (a door on its hinges). */
   at: THREE.Matrix4 | null = null;
-  /** It's one of your shelters: the cutaway leaves it whole (see `homely`). */
-  home = false;
+  /** What's added is one of your shelters', and the cutaway leaves it whole (see `homely`); or it's the posts of something about camp, or what they hold up (`CUT.posts`). */
+  home: boolean | 'post' | 'load' = false;
 
   add(stuff: Stuff, geo: THREE.BufferGeometry, color: THREE.ColorRepresentation = 0xffffff, m?: THREE.Matrix4): this {
     const g = geo.index ? geo : geo.clone();
@@ -330,6 +340,7 @@ export class Build {
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     }
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color', 'tangent'].includes(k)) g.deleteAttribute(k);
+    g.userData.home = this.home === true ? 255 : this.home === 'post' ? 170 : this.home ? 85 : 0;
     const list = this.parts.get(mat);
     if (list) list.push(g); else this.parts.set(mat, [g]);
     return this;
@@ -385,7 +396,7 @@ export class Build {
     for (const [mat, list] of this.parts) {
       const mesh = new THREE.Mesh(mergeGeometries(list)!, mat);
       // Every corner of it says whether it's a shelter's, the rest of a camp's too: a corner that didn't say would be read as whatever was last said in that slot.
-      if (HOME.has(mat)) mesh.geometry.setAttribute('aHome', new THREE.BufferAttribute(new Uint8Array(mesh.geometry.attributes.position.count).fill(this.home ? 255 : 0), 1, true));
+      if (HOME.has(mat)) { const says = new Uint8Array(mesh.geometry.attributes.position.count); let at = 0; for (const g of list) says.fill(g.userData.home as number, at, at += g.attributes.position.count); mesh.geometry.setAttribute('aHome', new THREE.BufferAttribute(says, 1, true)); }
       mesh.castShadow = cast; mesh.receiveShadow = receive;
       out.add(mesh);
     }

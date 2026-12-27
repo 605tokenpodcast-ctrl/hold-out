@@ -11,7 +11,7 @@ import { moonAge, moonHigh, moonlight, nightLevel, LUNAR } from '../../src/game/
 import { skySigns, weatherBlend } from '../../src/game/weather-look';
 import { rimeAt } from '../../src/game/cold-look';
 import { glazeNow, hardSky, meltNow, shedNow } from '../../src/game/winter-look';
-import { U, clamp, ease, mix } from './kit';
+import { HEAVY, U, clamp, ease, mix } from './kit';
 import { pace } from './pace';
 import { Falling, glitterAt } from './falling';
 import { GALAXY, NightLights } from './night';
@@ -24,7 +24,7 @@ import { cloudsFor, cloudPicture, CLOUDS, dropClouds, NO_CLOUDS, type Clouds } f
 const lerp3 = (a: RGB, b: RGB, t: number): RGB => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
 
 /** What each weather does to the sky: how grey, how far you see (metres), what falls, how hard it blows. */
-interface Air { grey: number; white: number; see: number; snow: number; rain: number; wind: number }
+export interface Air { grey: number; white: number; see: number; snow: number; rain: number; wind: number }
 export const AIR: Record<Weather, Air> = {
   clear: { grey: 0.08, white: 0, see: 190, snow: 0, rain: 0, wind: 0.14 },
   wind: { grey: 0.32, white: 0, see: 170, snow: 0, rain: 0, wind: 0.75 },
@@ -37,6 +37,22 @@ export function airNow(g: Game, minute = g.s.minute): Air {
   const day = dayOf(minute), b = weatherBlend(g.s.seed, day, hourOf(minute), g.sky), p = AIR[b.a], q = AIR[b.b], still = 1 - 0.9 * hardSky(g.s.seed, day, hourOf(minute), g.sky); // not a breath of air in a cold spell
   return { grey: mix(p.grey, q.grey, b.t), white: mix(p.white, q.white, b.t), see: mix(p.see, q.see, b.t), snow: mix(p.snow, q.snow, b.t), rain: mix(p.rain, q.rain, b.t), wind: mix(p.wind, q.wind, b.t) * still };
 }
+
+/** #277: how much of a blizzard it is, 0..1: none in ordinary snow, so nothing below changes that. */
+export const stormOf = (w: Pick<Air, 'white'>) => clamp((w.white - AIR.snow.white) / (1 - AIR.snow.white));
+/** It comes in waves: how hard it's gusting at `t` seconds, from 0 in a lull, when the near trees come back, to 1, when they nearly go. */
+export const gustAt = (t: number) => clamp(0.5 - 0.25 * Math.sin(t * 0.31) - 0.15 * Math.sin(t * 0.83 + 1) - 0.1 * Math.sin(t * 1.9));
+/**
+ * Where its haze starts and has hidden everything, metres from an eye `back` metres behind you. At the worst of a gust that still leaves what's within
+ * some eight metres of you to be made out, so it goes by where you are, not the eye. `open`: how open to the wind it is, 0..1.
+ */
+export function drivenHaze(gust: number, open: number, back: number): { near: number; far: number } {
+  const off = Math.max(0, back - 4.5); return { near: 4 + off, far: mix(28.5 - open, 18 - open, gust) + off };
+}
+/** And how much sooner it has hidden what stands over your head (kit.ts, U.storm). */
+export const topsGo = (gust: number) => mix(0.35, 1.1, gust);
+/** How dark it is one way beside level with you and down the wind: the shaders' `heavy` (kit.ts). */
+const heavy = (storm: number, x: number, y: number) => 1 - storm * (0.36 * ease(0, 0.65, y) + 0.13 * ease(-0.1, 1, x));
 
 /** How sharply the far mountains stand out, 0..1: on clear and windy days, not under a grey sky or at night. */
 export const crispAt = (grey: number, dark: number) => clamp((0.88 - grey) / 0.5) * (1 - clamp(dark));
@@ -183,7 +199,7 @@ export class Sky {
     sunDir: { value: new THREE.Vector3(0, -1, 0) }, sunK: { value: 0 }, moonDir: { value: new THREE.Vector3(0, -1, 0) }, moonAge: { value: 0 }, moonLit: { value: 0 }, moonK: { value: 0 },
     stars: { value: 0 }, aurora: { value: 0 }, halo: { value: 0 },
     /** Mock suns: how bright, and where the left one and the right one stand. */
-    dogs: { value: 0 }, dogA: { value: new THREE.Vector3(0, -1, 0) }, dogB: { value: new THREE.Vector3(0, -1, 0) },
+    uStorm: U.storm, gust: { value: 0 }, dogs: { value: 0 }, dogA: { value: new THREE.Vector3(0, -1, 0) }, dogB: { value: new THREE.Vector3(0, -1, 0) },
     /** The clear sky's colours, by how far round from the sun and how high; the bearing of the sun; and two pictures of cloud, the share of the second, how much of each shows, and how the clouds look lit and unlit. */
     air: { value: null as THREE.Texture | null }, sunAt: { value: 0 }, cloudA: { value: NO_CLOUDS as THREE.Texture }, cloudB: { value: NO_CLOUDS as THREE.Texture }, cloudT: { value: 0 }, cloudK: { value: new THREE.Vector2() }, lit: { value: new THREE.Vector3() }, dim: { value: new THREE.Vector3() }, far: { value: new THREE.Vector3() }, haze: U.glow, hazeK: U.glowK, hills: { value: 1 }, crisp: { value: 0 }, veil: { value: 0 }, mist: U.mist, eye: U.eye, milk: { value: new THREE.Matrix3() }, white: { value: 0 }, fog3: { value: null as THREE.Texture | null }, ridges: { value: null as THREE.Texture | null }, range: { value: null as THREE.Texture | null }, lie: { value: null as THREE.Texture | null }, light: U.sun, lightCol: U.sunCol, sky: U.sky, shine: U.shine,
     /** For the mountains: how far through its daily way the sun is (and whether it's the sun), how thick the haze is a km, how high the clouds hang (metres), and how much of the sun broken cloud keeps off here and there. */
@@ -192,6 +208,8 @@ export class Sky {
   private auroraNow = 0;
   /** Snow blowing low along the ground, 0..1. */
   blow = 0;
+  /** #277: how much of a blizzard it is, 0..1, and how hard it's gusting. */
+  storm = 0; gust = 0;
   /** #140: moonlight on the water tonight, 0..1. */
   moonSheen = 0;
 
@@ -201,7 +219,7 @@ export class Sky {
       side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: this.du,
       vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = (projectionMatrix * modelViewMatrix * vec4(position, 1.0)).xyww; }', // as far as can be, and drawn last: only where nothing stands before it
       fragmentShader: `
-        varying vec3 d; uniform float uTime, sunK, moonAge, moonLit, moonK, stars, aurora, halo, dogs, hazeK, hills, crisp, white, veil, mist, shine, thick, base, patchy;
+        varying vec3 d; uniform float uTime, sunK, moonAge, moonLit, moonK, stars, aurora, halo, dogs, hazeK, hills, crisp, white, veil, mist, shine, thick, base, patchy, gust; ${HEAVY}
         uniform vec3 hor, glow, sunDir, moonDir, lit, dim, far, haze, eye, light, lightCol, sky, dogA, dogB; uniform vec2 going; uniform mat3 milk;
         #include <tonemapping_pars_fragment>
         float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -287,6 +305,12 @@ export class Sky {
           if (veil > 0.004) c = mix(c, hor, 1.0 - exp(-veil / max(up, 0.02)));
           if (mist > 0.0) c = mix(c, hor * 1.02, 1.0 - exp(-mist * (shine > 0.5 ? 0.3 * log(1.0 + exp(min((1.2 - eye.y) / 0.3, 60.0))) + exp(-eye.y * 0.22) * 0.9 : exp(-eye.y * 0.42) * 1.7) / max(up, 0.004)));
           c = mix(c, haze, hz * 0.8);
+          // #277: a blizzard's sky hangs low and dark overhead and toward the wind, and high up the murk of it tears past, away from where it blows from.
+          if (uStorm.x > 0.0) {
+            float from = acos(clamp(v.x, -1.0, 1.0)), round = atan(v.z, v.y); vec2 p = vec2(round * 0.34, from * 0.13);
+            float blown = texture2D(fog3, p - vec2(0.0, uTime * 0.045)).r + 0.6 * texture2D(fog3, p * vec2(2.9, 2.3) + vec2(0.31, -uTime * 0.14)).r - 0.7;
+            c *= heavy(v) * (1.0 + uStorm.x * (0.14 + 0.16 * gust) * blown * smoothstep(0.12, 0.6, up) * smoothstep(0.1, 0.45, sin(from)));
+          }
           gl_FragColor = vec4(c, 1.0);
         }`,
     }));
@@ -308,7 +332,8 @@ export class Sky {
 
   /** `me`: your feet. `open`: how open to the wind it is here, 0..1. */
   update(dt: number, me: THREE.Vector3, cam: THREE.PerspectiveCamera, open: number) {
-    const g = this.g, day = dayOf(g.s.minute), hour = hourOf(g.s.minute), season = g.season, w = airNow(g);
+    const g = this.g, day = dayOf(g.s.minute), hour = hourOf(g.s.minute), season = g.season, w = airNow(g), storm = this.storm = stormOf(w), gust = this.gust = this.du.gust.value = storm && gustAt(U.time.value);
+    U.storm.value.set(storm, storm && topsGo(gust));
     this.air = w;
     const dark = this.dark = darkness(day, hour), snow = snowCover(season);
     U.snow.value = clamp(snow + (w.snow > 0.3 && snow < 0.15 ? 0.12 : 0)); if (Math.abs(g.s.minute - this.dampAt) >= 5) { this.dampAt = g.s.minute; this.damp = dampNow(g); }
@@ -328,8 +353,9 @@ export class Sky {
     const gain = SUN * open1 * 0.0553 / Math.max(lum(H.sky), 1e-9), tint = (c: readonly number[], k: number): RGB => [c[0] * wb[0] * gain * k, c[1] * wb[1] * gain * k, c[2] * wb[2] * gain * k];
     // Under cloud: a plain pale grey, as bright as the hour allows; and the night's own colours.
     let gz = lerp3([0.53, 0.58, 0.63], [0.78, 0.81, 0.85], w.white * 0.8), gh = lerp3(lerp3([0.68, 0.72, 0.755], [0.84, 0.89, 0.94], winter * 0.3), [0.80, 0.83, 0.87], w.white * 0.8);
+    if (storm) { gz = lerp3(gz, [0.52, 0.555, 0.60], storm); gh = lerp3(gh, [0.625, 0.655, 0.695], storm); } // so much snow in the air lets less light down through it
     const dusky = open1 ** 0.6; gz = [gz[0] * dusky, gz[1] * dusky, gz[2] * mix(1, dusky, 0.9)]; gh = [gh[0] * dusky, gh[1] * dusky, gh[2] * mix(1, dusky, 0.9)];
-    const nz: RGB = lerp3([0.012, 0.018, 0.042], [0.07, 0.105, 0.20], night), nh: RGB = lerp3([0.03, 0.04, 0.07], [0.17, 0.22, 0.33], night);
+    let nz: RGB = lerp3([0.012, 0.018, 0.042], [0.07, 0.105, 0.20], night), nh: RGB = lerp3([0.03, 0.04, 0.07], [0.17, 0.22, 0.33], night); if (storm) { nz = lerp3(nz, [0.012, 0.015, 0.024], storm * 0.6); nh = lerp3(nh, [nh[0] * 0.8, nh[1] * 0.78, nh[2] * 0.76], storm); }
     const k = ease(0, 1, dark), late = 1 - ease(-12, -4, deg), grey = ease(0.35, 0.95, w.grey);
     // #59: what tomorrow brings shows in the colour of the sunset.
     const omen = signs.duskCol.map((v, i) => v / [255, 168, 120][i]), omenK = ease(12, 0, deg) * ease(0, 0.4, signs.k), flare = mix(1, clamp(signs.dusk, 0.3, 1.4), omenK);
@@ -341,6 +367,7 @@ export class Sky {
     const see = Math.min(300, w.see * (1 + 0.6 * ease(135, 190, w.see)) * (1 - 0.3 * (w.white > 0.5 ? open : 0)) * (1 + 0.38 * wave));
     this.lost = w.see * (1 + 0.38 * w.white) + 4;
     this.fog.far = see; this.fog.near = w.white > 0.4 ? 2 : see * (see > 200 ? 0.2 : mix(0.22, 0.34, 1 - w.grey));
+    if (storm) { const back = cam.position.distanceTo(me), h = drivenHaze(gust, open, back); this.fog.far = mix(this.fog.far, h.far, storm); this.fog.near = mix(this.fog.near, h.near, storm); this.lost = mix(this.lost, drivenHaze(0, 0, back).far + 3.5, storm); }
     // The far shore fades into the wooded hills behind it, not into the sky: dark and blue in clear air, paler under snow, gone when snow or rain hides them.
     const hills = clamp((w.see - 45) / 90), wood = lerp3(lerp3([0.34, 0.44, 0.47], [0.52, 0.60, 0.64], w.grey), [0.66, 0.73, 0.80], U.snow.value * 0.75 * (1 - 0.5 * U.shed.value)), dist = lerp3(hor, [hor[0] * wood[0], hor[1] * wood[1], hor[2] * wood[2]], hills);
     du.far.value.set(...dist); this.fog.color.setRGB(...dist, THREE.SRGBColorSpace); 
@@ -352,7 +379,7 @@ export class Sky {
 
     du.hor.value.set(...hor); du.glow.value.set(...warm);
     U.glow.value.copy(du.glow.value); U.glowK.value = 0.7 * (1 - w.grey) * ease(-7, -2, deg) * (1 - ease(4, 10, deg)); // none by day, when it would cost every pixel a sum
-    du.veil.value = 560 / (w.see * w.see) * (1 + 0.5 * wave) - 0.0155; du.hills.value = hills; du.white.value = U.snow.value; du.crisp.value = crispAt(w.grey, dark);
+    du.veil.value = 560 / (w.see * w.see) * (1 + 0.5 * wave) - 0.0155; if (storm) du.veil.value = mix(du.veil.value, 1.0 + 0.9 * gust, storm); du.hills.value = hills; du.white.value = U.snow.value; du.crisp.value = crispAt(w.grey, dark);
     du.thick.value = 0.03 * (190 / w.see) ** 3.2; du.base.value = mix(4000, 900, ease(0.7, 0.95, w.grey)); du.patchy.value = 0.75 * ease(0.12, 0.3, w.grey);
     this.dirOf(at.az, deg * Math.PI / 180, du.sunDir.value); du.sunAt.value = Math.atan2(Math.cos(at.az), -Math.sin(at.az)); du.sunK.value = sun ? (1 - w.grey * 0.93) * ease(0, 0.05, sun.elev) : 0;
     du.going.value.set(0.5 + at.az / (78 - 30 * turn) * 90 / Math.PI, sun && dark < 0.95 ? 1 : 0);
@@ -401,6 +428,7 @@ export class Sky {
     this.hemi.intensity = Math.max(dayK, nightK, 0.7 * (dayK + nightK)); this.hemi.color.setRGB(...lerp3([fill[0] / fk, fill[1] / fk, fill[2] / fk], nig3, nightK / (dayK + nightK)));
     const beam = sun && dark < 0.95 ? L.intensity * Math.max(0.05, Math.sin(sun.elev)) * 0.35 : 0, gr = lerp3([0.22, 0.20, 0.15].map((v) => v * mix(1, 0.4, w.grey)) as RGB, [0.72, 0.76, 0.84], U.snow.value), thrown = (i: number, sc: number) => gr[i] * (this.hemi.color.toArray()[i] + sc * beam / Math.max(this.hemi.intensity, 0.05));
     this.hemi.groundColor.setRGB(thrown(0, L.color.r) * mix(1, 0.8, k), thrown(1, L.color.g) * mix(1, 0.9, k), thrown(2, L.color.b));
+    if (storm) this.hemi.intensity *= 1 - storm * mix(0.27, 0.12, k);
     // The northern lights on the snow and the water.
     this.hemi.color.lerp(GREEN, green * 0.6); this.hemi.intensity += green * 0.3; this.horizon.lerp(GREEN, green * 0.02); this.zenith.lerp(GREEN, green * 0.05);
     U.sky.value.copy(this.hemi.color).multiplyScalar(this.hemi.intensity * 0.32);
@@ -409,10 +437,11 @@ export class Sky {
     // What's falling.
     const blowK = w.wind * (0.6 + 0.6 * open), lots = 0.7 + 0.3 * open;
     // Low blowing snow: wind over lying snow (or a blizzard), out in the open, not on the lowest detail steps.
-    const gust = clamp((blowK - 0.45) / 0.6) * ease(0.3, 0.6, snow) + ease(0.5, 1, w.white) * 0.7 * open;
-    this.blow = clamp(gust) * (pace.level <= 4 ? 1 : 0);
-    this.coming.update(dt, Math.pow(w.snow, 0.7) * lots, w.rain * 0.8 * lots, this.blow, blowK, pace.level, glitterAt(hard * (1 - w.grey), k, moonL));
+    const lift = clamp((blowK - 0.45) / 0.6) * ease(0.3, 0.6, snow) + ease(0.5, 1, w.white) * 0.7 * open;
+    this.blow = clamp(lift) * (pace.level <= 4 ? 1 : 0);
+    this.coming.update(dt, Math.pow(w.snow, 0.7) * lots, w.rain * 0.8 * lots, this.blow, blowK, pace.level, glitterAt(hard * (1 - w.grey), k, moonL), storm, gust);
     const bright = mix(0.97, mix(0.14, 0.45, night), k); this.near.col.value.set(bright * mix(1, 0.72, k), bright * mix(1, 0.92, k), bright * mix(1.03, 1.22, k));
+    if (storm) { const C = this.near.col.value, c = C.toArray(); C.set(...lerp3(c, c.map((v, i) => Math.max(v * mix(0.95, 1.6, k), hor[i] * 1.36 + 0.03)) as RGB, storm)); } // a blizzard's catches what light there is
   }
   /** Direction and colour of the main light, for the water's glitter. */
   readonly toSun = new THREE.Vector3(0, 1, 0);
@@ -467,10 +496,11 @@ export class Sky {
       const a = Math.min(A.height - 1, Math.floor(up * A.height)) * A.width * 2 + ax; let much = A.data[a] / 255 * du.cloudK.value.x, light = A.data[a + 1] / 255;
       if (T > 0) { const b = Math.min(B.height - 1, Math.floor(up * B.height)) * B.width * 2 + bx; much = mix(much, B.data[b] / 255 * du.cloudK.value.y, T); light = mix(light, B.data[b + 1] / 255, T); }
       much *= thin; const s = Math.max(0, side * flat + sun.y * up), warm = s > 0.9 ? du.sunK.value * 0.12 * s ** 60 * (1 - much * 0.85) : 0, near = hazy > 0 ? s ** 5 * hazy * low : 0, veil = thick > 0.004 ? 1 - Math.exp(-thick / Math.max(up, 0.02)) : 0;
+      const gloom = this.storm ? heavy(this.storm, Math.cos(at) * flat, up) : 1;
       const on = clamp((peak - up) / step + 0.5) * du.hills.value, wood = clamp((hill - up) / step + 0.5) * du.hills.value, e = (q * AIR_W + i) * 3, f = e + AIR_W * 3;
       for (let k = 0; k < 3; k++) {
         const p = air[e + k], g = air[f + k], y = p + (air[e + k + 3] - p) * u, z = g + (air[f + k + 3] - g) * u; let c = y + (z - y) * v;
-        c += (dim[k] + (lit[k] - dim[k]) * light - c) * much; c += glow[k] * warm; c += (this.peaks[k] * 0.65 + hor[k] * 0.35 - c) * on; c += (far[k] - c) * wood; c += (hor[k] - c) * veil; out[o + k] = 255 * Math.min(1, c + (haze[k] - c) * near);
+        c += (dim[k] + (lit[k] - dim[k]) * light - c) * much; c += glow[k] * warm; c += (this.peaks[k] * 0.65 + hor[k] * 0.35 - c) * on; c += (far[k] - c) * wood; c += (hor[k] - c) * veil; out[o + k] = 255 * Math.min(1, (c + (haze[k] - c) * near) * gloom);
       }
       out[o + 3] = 255; o += 4;
     }

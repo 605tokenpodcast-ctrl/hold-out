@@ -14,6 +14,12 @@ export const BODY: Record<string, { half: number; near: number; far: number }> =
 };
 
 /**
+ * A cabin's chimney, in its own metres (across, and z minus toward the back): on the side its hearth is on as you stand in there (room.ts), and tall
+ * enough to stand clear of the ridge and the snow on it (#278). `half`: half its width and depth; `top`: its mouth.
+ */
+export const CHIMNEY = { x: -1.35, z: -4.62, half: [0.5, 0.46], top: 5.1 } as const;
+
+/**
  * Where there's no standing in each, now that its walls don't fade: half as wide as that is, from where to where back from the
  * doorstep, and how round at its corners (metres). The doorstep itself is always free.
  */
@@ -48,7 +54,7 @@ function shape(type: string, stage: number, shut = false): Shape | null {
   const B = BODY[type]; if (!B) return null;
   const w = B.half, done = stage === 3, on = done ? 1 : stage * 0.4, long = B.far - B.near;
   if (type === 'cabin') {
-    // Log walls; and over them a roof that overhangs all round, out to the tips of its boughs, with snow and a pole on its ridge; the
+    // Log walls; and over them a roof that overhangs all round, out to the tips of its boughs, with a winter's snow on it (roofsnow.ts); the
     // chimney; and the door, where it stands ajar (shut, it lies against the wall). Under the eaves is open air.
     const out = w + 0.7, wall = done ? 2.2 : [0.8, 1.3, 2.0][stage] ?? 0.8, END = 0.36, hinge = [-0.5, B.near - 0.19], swing = [-0.582, -0.813];
     return (a, b, h, e) => {
@@ -60,9 +66,9 @@ function shape(type: string, stage: number, shut = false): Shape | null {
         if (x < w + END + e && (Math.abs(b - B.near) < 0.14 + e || Math.abs(b - B.far) < 0.14 + e)) return true;
       }
       if (!done) return false;
-      if (Math.abs(a - w * 0.76) < 0.4 + e && Math.abs(b - (B.far - 1.35)) < 0.4 + e && h < 3.6 + e) return true;
+      if (Math.abs(a - CHIMNEY.x) < CHIMNEY.half[0] + e && Math.abs(b + CHIMNEY.z) < CHIMNEY.half[1] + e && h < CHIMNEY.top + 0.1 + e) return true;
       if (!shut && h < 1.9 + e) { const pa = a - hinge[0], pb = b - hinge[1], along = pa * swing[0] + pb * swing[1]; if (along > -e && along < 0.98 + e && Math.abs(pa * swing[1] - pb * swing[0]) < 0.07 + e) return true; }
-      return x < out + e && b > B.near - 0.6 - e && b < B.far + 0.6 + e && h > 1.9 - e && h < 2.2 + 1.9 * Math.max(0, 1 - x / out) + e;
+      return x < out + e && b > B.near - 0.6 - e && b < B.far + 0.6 + e && h > 1.9 - e && h < 2.55 + 1.6 * Math.max(0, 1 - x / out) + e;
     };
   }
   if (type === 'quinzhee') {

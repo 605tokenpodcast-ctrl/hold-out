@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { Game, newGame } from '../../src/sim/game';
 import type { Structure } from '../../src/sim/state';
-import { Drying, dryingSteam } from '../src/drying';
+import { Drying, dryingSteam, steamThin } from '../src/drying';
 import { Person } from '../src/people';
 import { PUFF, type Puffs } from '../src/fx';
 
@@ -59,5 +59,30 @@ describe('drying out by the fire', () => {
     const end = run(8, 0); expect(end.length).toBeGreaterThan(0); expect(end.length).toBeLessThan(15); expect(run(5, 0)).toHaveLength(0);
     // Off your feet for a moment (up and walking) it stops there and then.
     run(6, 1); drying.stop(); expect(run(0.5, 0)).toHaveLength(0);
+  });
+
+  it('still reads on a phone and at the lower steps: fewer wisps, each of them more to see', () => {
+    // How much of the picture the wisps alive fill, at `thin`: their size by their strength.
+    const seen = (thin: number) => {
+      const you = new Person('you'); you.root.updateMatrixWorld(true); const all: { at: number; p: number[] }[] = []; let t = 0; const drying = new Drying(), puffs = { add: (...p: number[]) => { all.push({ at: t, p }); } } as unknown as Puffs;
+      for (let i = 0; i < 40 * 60; i++) { t += 1 / 60; drying.update(1 / 60, 0.8, you, puffs, [0.9, 0.9, 0.9], thin); }
+      const later = all.filter((q) => q.at > 10), sum = (f: (p: number[]) => number) => later.reduce((a, q) => a + f(q.p), 0) / 30;
+      return { n: sum((p) => p[6]), fill: sum((p) => p[6] * p[9] * p[8] * p[8]), size: Math.max(...later.map((q) => q.p[8])), alpha: Math.max(...later.map((q) => q.p[9])) };
+    };
+    const full = seen(0), levels = [0, 1, 2, 3, 4, 5, 6].map((l) => steamThin(l, false)), fast = steamThin(2, true);
+    expect(levels[0]).toBe(0); expect(levels[2], 'a phone\'s first step').toBeGreaterThan(0); for (let i = 1; i < levels.length; i++) expect(levels[i]).toBeGreaterThanOrEqual(levels[i - 1]);
+    for (const thin of [...levels.slice(2), fast]) {
+      const k = seen(thin); expect(k.n, `cheaper at ${thin}`).toBeLessThan(full.n * 0.85); expect(k.n, `never none at ${thin}`).toBeGreaterThan(2.5);
+      expect(k.fill, `as much to see at ${thin}`).toBeGreaterThan(full.fill * 0.85); expect(k.size, 'a wisp, not a cloud').toBeLessThan(0.75); expect(k.alpha).toBeLessThan(0.8);
+    }
+  });
+
+  it('comes off the side of you that you see, where there are only a few wisps of it', () => {
+    const you = new Person('you'); you.root.updateMatrixWorld(true);
+    for (const eye of [0, 2, 4]) {
+      const at: number[] = [], puffs = { add: (x: number, _y: number, z: number) => { at.push(x * Math.cos(eye) + z * Math.sin(eye)); } } as unknown as Puffs, drying = new Drying();
+      for (let i = 0; i < 30 * 60; i++) drying.update(1 / 60, 0.8, you, puffs, [0.9, 0.9, 0.9], steamThin(2, false), eye);
+      expect(at.length).toBeGreaterThan(40); expect(at.filter((d) => d > -0.05).length / at.length, `looking from ${eye}`).toBeGreaterThan(0.8);
+    }
   });
 });

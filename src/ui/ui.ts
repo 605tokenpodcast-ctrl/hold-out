@@ -1359,13 +1359,12 @@ export class Ui {
           <li>Standing at your debris hut, A-frame or cabin, <b>${t ? 'tap "go inside"' : 'G'}</b> to step in and look round: your bed, the fire, the woodpile and your catch. You can cook, craft, eat and sleep in there; outdoor jobs wait until you step out.</li>
           <li><b>${t ? 'Again' : 'Q'}</b> repeats your last job, <b>${t ? 'Compass' : 'C'}</b> takes out your pocket compass: it only tells you which way is north.</li>
           <li>There's no map, so learn the land. With a knife, hatchet, axe or saw you can blaze a tree. In the open, stack a cairn of stones. A burning fire sends smoke up over the treetops. Wood, boughs, moss, stones and meat take longer to bring in the further you are from camp.</li>
-          <li>Morale matters: low morale slows work and ruins sleep, and too long at rock bottom gets you pulled. Late in the winter, days on end around camp close in on you. Get out of sight of it for a while, stand somewhere you have never been, or finish something you're building or carving.</li>
+          <li>Morale matters: low morale slows work and ruins sleep, and too long at rock bottom gets you pulled.</li>
           <li>You carry a camera with 36 shots. When wildlife or the northern lights show up, a photo appears in your actions for a little while. New sights lift your spirits.</li>
           <li>Once the lake freezes, chop a hole and set tip-ups: baited lines with a flag that pops up when a fish bites. Pull them soon or the fish may get away.</li>
           <li>Winter has its own dangers. Open your coat for hard work, or you'll sweat and then chill. On bright days, glare off the snow can blind you for a day or two: carve slit goggles. Ice picks round your neck can get you out if the ice gives way. Walk round the dark, sunken patches on the lake ice. Deep fresh snow is slow going, but a path you walk often packs down.</li>
           <li>Live off the country. Render fat into tallow at the fire: it keeps, and no bear smells it. Pound jerky and tallow into pemmican, or burn tallow in a stone lamp for light in your shelter. Days of the same food get hard to face, so mix it up. There is a beaver lodge out in the shallows a walk from your drop point: snare wire on its run, or a bow at dawn or dusk. If you brought a bow, a birch-bark call may bring in a bull moose at dawn or dusk early on. Late in the season, circling ravens mean a kill, and the wolves may still be on it.</li>
           <li>Once the snow is deep you can heap up a quinzhee. Let the heap settle for a few hours, then hollow it out (a shovel makes it quicker). It stays near freezing inside on your body heat alone, however cold the night. A fire can't go inside, and you need an air hole, or you'll wake with a pounding head. Snow drifts the hole shut.</li>
-          <li>Late in the winter the snow lies too deep to wade far, so keep to paths you've packed, the ice, or snowshoes. The moose gather in thick spruce a long way from your drop point: watch where the ravens fly at first light. Hares wear runways between the thickets. Set a snare over one, of twisted cord if your wire is gone, and move your line on when that ground goes quiet. With an axe, hatchet or saw you can build a toboggan over a few evenings. On a packed path, the ice or a crust it brings three loads of meat home in one.</li>
           <li>With a knife, hatchet or multi-tool and a stick, whittle by the fire of an evening. It keeps the long dark at bay. The first thing you carve, a little figure, keeps you company after that.</li>
           <li>Sound is on by default: ${t ? '<b>More</b> turns it off' : '<b>N</b> turns it on or off'}, and <b>More</b> has the volumes. Headphones help: sounds come from where they are.</li>
         </ul>
@@ -1568,7 +1567,7 @@ export class Ui {
 /** What each build needs besides its materials (every structure has a line, so a new one can't be left out). */
 const RECIPE_NEEDS: Record<StructureType, string> = {
   campfire: '', leanto: 'your tarp', debris: '', aframe: 'a long day of work', quinzhee: 'deep snow',
-  cabin: 'an axe or saw, days of work', rack: 'a fire beside it to smoke food', cache: '', snare: 'a length of snare wire, in cover (or a noose of twisted cordage, over a hare runway in deep snow)',
+  cabin: 'an axe or saw, days of work', rack: 'a fire beside it to smoke food', cache: '', snare: 'a length of snare wire, in cover',
   tipup: 'a hook, at an ice hole', cairn: 'open ground', gillnet: 'your net, at open water',
 };
 const RECIPE_HELP = `<ul class="small">${RECIPES.map((r) => `<li>${r.name}: ${[

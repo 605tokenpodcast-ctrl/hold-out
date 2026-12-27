@@ -29,6 +29,8 @@ export class Falling {
     lampAt: { value: new THREE.Vector3() }, lampTo: { value: new THREE.Vector3(0, 0, -1) }, lampK: { value: 0 }, fire: { value: new THREE.Vector4() },
     glint: { value: 0 }, sunD: U.sun, sunC: U.sunCol,
     drift: { value: 0 }, flow: { value: 0 }, flowAt: { value: 0 },
+    /** #277: how hard a blizzard is driving just now, 0 (none) to 1 (the worst of a gust). */
+    gale: { value: 0 },
   };
   private air: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   private low: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
@@ -60,7 +62,7 @@ export class Falling {
       }`;
     this.air = new THREE.Mesh(cards(COUNT[0]), new THREE.ShaderMaterial({
       ...look,
-      vertexShader: `attribute vec4 at; uniform float uTime, snow, rain, lampK; uniform vec3 eye, col, snowAt, rainAt, snowV, rainV, lampAt, lampTo; uniform vec4 fire;
+      vertexShader: `attribute vec4 at; uniform float uTime, snow, rain, lampK, gale; uniform vec3 eye, col, snowAt, rainAt, snowV, rainV, lampAt, lampTo; uniform vec4 fire;
         varying float stretch, wet, many, kind, fuzzy; varying vec3 c; ${card}
         void main() {
           float s = at.w, pick = fract(s * 7.31), other = fract(s * 31.7); wet = other * (snow + rain) < rain ? 1.0 : 0.0; alpha = 1.0;
@@ -69,21 +71,23 @@ export class Falling {
           float box = s < 0.27 ? ${NEAR.toFixed(1)} : ${FAR}.0, k = 0.7 + 0.1 * floor(fract(s * 91.7) * 7.0);
           vec3 p = at.xyz * ${FAR}.0 + (wet > 0.5 ? rainAt : snowAt) * k, mid = eye - vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) * box * 0.42;
           if (wet < 0.5) p += vec3(sin(uTime * 1.3 + s * 40.0), 0.25 * sin(uTime * 1.9 + s * 90.0), cos(uTime * 1.1 + s * 60.0)) * 0.3; // flakes flutter
+          vec3 way = snowV;
+          if (gale > 0.0 && wet < 0.5) { vec2 q = uTime * vec2(4.3, 5.1) + s * vec2(50.0, 80.0); p.yz += sin(q) * 0.24 * gale; way.yz += cos(q) * vec2(1.0, 1.2) * gale; } // #277: and in a blizzard weave and dart
           p = mod(p - mid, box) - box * 0.5 + mid;
           vec3 v = (viewMatrix * vec4(p, 1.0)).xyz, e = abs(p - mid) / box; float z = -v.z, far = length(v);
           if (z < 0.3) return;
           alpha = smoothstep(0.3, 0.8, z) * smoothstep(0.5, 0.43, max(e.x, max(e.y, e.z)));
-          vec3 b = (viewMatrix * vec4(p - (wet > 0.5 ? rainV * 0.017 : snowV * (0.0008 + 0.0008 * length(snowV))) * k, 1.0)).xyz;
-          // Pale against the trees, but grey against the sky they hide: from below you see their unlit side.
-          c = col * (wet > 0.5 ? 0.9 : mix(0.88, 1.06, fract(s * 53.0)) * (1.0 - 0.24 * smoothstep(0.0, 0.45, (p.y - eye.y) / far)));
+          vec3 b = (viewMatrix * vec4(p - (wet > 0.5 ? rainV * 0.017 : way * (0.0008 + 0.0008 * length(snowV)) * (1.0 + 1.1 * gale)) * k, 1.0)).xyz;
+          // Pale against the trees, but grey against the sky they hide: from below you see their unlit side. (A blizzard's sky is darker than they are.)
+          c = col * (wet > 0.5 ? 0.9 : mix(0.88, 1.06, fract(s * 53.0)) * (1.0 - 0.24 * (1.0 - min(1.0, 2.0 * gale)) * smoothstep(0.0, 0.45, (p.y - eye.y) / far)));
           vec3 l = p - lampAt; float d = length(l);
           c += vec3(0.85, 0.92, 1.0) * lampK * smoothstep(0.80, 0.95, dot(l / d, lampTo)) / (1.0 + d * d * 0.07);
           vec3 f = p - fire.xyz; c += vec3(1.0, 0.55, 0.22) * fire.w / (1.0 + dot(f, f) * 0.08);
           // Past an arm's length a card of rain is several drops side by side, or it would take ten times the cards to look like more than a sprinkle.
           many = wet > 0.5 && z > 2.5 ? 1.0 : 0.0; kind = fract(s * 211.7);
           // Most flakes are a few millimetres, a few are clumps. Those close by are out of focus: wider and fainter.
-          float hw = wet > 0.5 ? 0.0016 * (1.0 + 11.0 * many) : 0.0024 + 0.0060 * other * other, blur = wet > 0.5 ? 0.0 : 0.010 * max(0.0, 1.0 - z / 4.5), wide = sqrt(hw * hw + blur * blur);
-          alpha *= (wet > 0.5 ? 0.26 : 1.9) * hw / wide * min(1.0, hw / wide * 1.4); fuzzy = blur / wide;
+          float hw = wet > 0.5 ? 0.0016 * (1.0 + 11.0 * many) : 0.0024 + 0.0060 * other * other + 0.0020 * gale * other, blur = wet > 0.5 ? 0.0 : 0.010 * max(0.0, 1.0 - z / 4.5), wide = sqrt(hw * hw + blur * blur);
+          alpha *= (wet > 0.5 ? 0.26 : 1.9 - 0.55 * gale) * hw / wide * min(1.0, hw / wide * 1.4); fuzzy = blur / wide;
           gl_Position = card(v, b, wide, 1.0 + 11.0 * many);
         }`,
       fragmentShader: `uniform float uTime; varying vec2 q; varying float alpha, stretch, wet, many, kind, fuzzy; varying vec3 c;
@@ -105,17 +109,20 @@ export class Falling {
     // #137: streaks run west with the wind (it blows from the east) a hand or two above the snow, wavering, and fade in and out.
     this.low = new THREE.Mesh(cards(DRIFT), new THREE.ShaderMaterial({
       ...look,
-      vertexShader: `attribute vec4 at; uniform float uTime, drift, flow, flowAt; uniform vec3 me; varying float stretch; ${card}
+      vertexShader: `attribute vec4 at; uniform float uTime, drift, flow, flowAt, gale; uniform vec3 me; varying float stretch; ${card}
         void main() {
           float s = at.w, life = fract(uTime * (0.35 + 0.3 * s) + s * 9.0); alpha = 0.0; stretch = 0.0; q = vec2(0.0);
           gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-          if (fract(s * 13.7) >= drift) return;
-          vec2 g = mod(at.xz * ${DBOX}.0 - vec2(flowAt * (0.7 + 0.1 * floor(s * 7.0)), 0.0) - me.xz, ${DBOX}.0) - ${DBOX / 2}.0 + me.xz;
-          vec3 p = vec3(g.x, me.y - 1.02 + 0.5 * s * s + 0.07 * sin(uTime * 3.0 + s * 30.0 + g.x), g.y);
+          // #277: in a blizzard a few are long veils of it, tearing past as high as the trees' lower boughs.
+          float veil = gale > 0.0 ? step(fract(s * 57.3), 0.11 * min(1.0, 3.0 * gale)) : 0.0;
+          if (veil < 0.5 && fract(s * 13.7) >= drift) return;
+          vec2 g = mod(at.xz * ${DBOX}.0 - vec2(flowAt * (0.7 + 0.1 * floor(s * 7.0) + 0.5 * veil), 0.0) - me.xz, ${DBOX}.0) - ${DBOX / 2}.0 + me.xz;
+          vec3 p = vec3(g.x, me.y - 1.02 + mix(0.5 * s * s, 0.7 + 4.2 * fract(s * 23.1), veil) + 0.07 * sin(uTime * 3.0 + s * 30.0 + g.x), g.y);
           vec3 v = (viewMatrix * vec4(p, 1.0)).xyz; float z = -v.z;
           if (z < 0.6) return;
           alpha = sin(life * 3.14159) * smoothstep(0.6, 2.2, z) * smoothstep(${DBOX / 2}.0, 4.0, distance(g, me.xz)) * 0.34;
-          gl_Position = card(v, (viewMatrix * vec4(p + vec3((0.7 + 1.3 * at.y) * flow, 0.05 * sin(s * 50.0), 0.22 * sin(s * 17.0 + g.x)), 1.0)).xyz, 0.018 + 0.05 * at.y, 1.0);
+          if (veil > 0.5) alpha *= (0.25 + 0.35 * gale) * smoothstep(2.0, 5.0, z);
+          gl_Position = card(v, (viewMatrix * vec4(p + vec3((0.7 + 1.3 * at.y) * flow * (1.0 + 1.4 * veil), 0.05 * sin(s * 50.0) + 0.5 * veil * at.y, 0.22 * sin(s * 17.0 + g.x)), 1.0)).xyz, (0.018 + 0.05 * at.y) * (1.0 + 5.0 * veil), 1.0);
         }`,
       fragmentShader: `uniform vec3 col; varying vec2 q; varying float alpha, stretch;
         void main() { float e = 1.0 - abs(q.x) / (stretch + 1.0), w = 1.0 - q.y * q.y; gl_FragColor = vec4(col, alpha * w * smoothstep(0.0, 0.5, e)); }`,
@@ -163,11 +170,11 @@ export class Falling {
     for (const o of [this.air, this.low, this.hit, this.ice]) { o.frustumCulled = false; o.renderOrder = 20; this.group.add(o); }
   }
 
-  /** `snow`, `rain`, `drift`: how much of each, 0..1. `blow`: how hard the wind drives it. `level`: the pace step. `glint`: how much the air glitters with ice. */
-  update(dt: number, snow: number, rain: number, drift: number, blow: number, level: number, glint = 0) {
+  /** `snow`, `rain`, `drift`: how much of each, 0..1. `blow`: how hard the wind drives it. `level`: the pace step. `glint`: how much the air glitters with ice. `storm`: how much of a blizzard it is, and `gust`: how hard it's gusting (0 in a lull), 0..1. */
+  update(dt: number, snow: number, rain: number, drift: number, blow: number, level: number, glint = 0, storm = 0, gust = 0) {
     const u = this.u; u.glint.value = glint; this.ice.visible = glint > 0.02 && level <= 4;
     u.snow.value = snow; u.rain.value = rain; u.drift.value = drift; u.flow.value = 0.6 + blow * 0.9;
-    u.snowV.value.set(-(0.45 + blow * 11), -(1.0 + blow * 1.6), blow * 1.6); u.rainV.value.set(-1.5 - blow * 5, -13, 0.8);
+    const hard = u.gale.value = storm * (0.35 + 0.65 * gust); u.snowV.value.set(-(0.45 + blow * 11) * (1 + 0.6 * hard), -(1.0 + blow * 1.6) * (1 - 0.35 * storm), blow * 1.6); u.rainV.value.set(-1.5 - blow * 5, -13, 0.8);
     for (const [at, v] of [[u.snowAt, u.snowV], [u.rainAt, u.rainV]] as const) { const p = at.value.addScaledVector(v.value, dt); p.set(p.x % WRAP, p.y % WRAP, p.z % WRAP); }
     u.flowAt.value = (u.flowAt.value + dt * u.flow.value * 6) % (DBOX * 10);
     this.air.geometry.instanceCount = COUNT[level] ?? COUNT[6];

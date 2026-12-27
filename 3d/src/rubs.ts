@@ -11,7 +11,7 @@ import { Tile } from '../../src/sim/world';
 import { trackTrail } from '../../src/game/critter-spots';
 import type { CampMats } from './camp';
 import { isTree } from './plants';
-import { Build, S, ease, mix, rand, type Grain } from './kit';
+import { Build, S, clamp, ease, mix, rand, type Grain } from './kit';
 
 /** One of them: where (tiles), and `age`: 0 as long as the tracks by it are fresh, and then how many times over they'd have gone (2 days each). */
 export interface Rub { x: number; y: number; turn: number; size: number; kind: number; age: number }
@@ -45,9 +45,11 @@ export function rubsIn(g: Game, chunk: number): Rub[] {
 }
 
 type V = [number, number, number];
-/** One sapling, on its foot. `age`: Rub.age. */
+/** One sapling, on its foot. `age`: Rub.age. The older, the greyer its wood, the fewer strips still hang, and the further the bark has closed over (#283). */
 export function rubbed(M: Pick<CampMats, 'bark' | 'wood'>, kind: number, age: number): THREE.Group {
-  const b = new Build(), u = rand(77 + kind * 13), old = age > 0, lit = (c: string, k: number) => new THREE.Color(c).multiplyScalar(k), BARK = '#6a5546', TWIG = '#54423a', BARE = old ? lit('#a39c93', 1.25) : lit('#f6d3a0', 1.9), INNER = old ? lit('#7f756b', 1) : lit('#d39a62', 1.5), any = (k: number) => (u() - 0.5) * k;
+  const b = new Build(), u = rand(77 + kind * 13), old = age > 0, lit = (c: string, k: number) => new THREE.Color(c).multiplyScalar(k), BARK = '#6a5546', ROLL = '#7c675a', TWIG = '#54423a', gone = clamp((age - 1) / (OLD_DAYS / 2 - 1), 0, 1), BARE = old ? lit('#cdbb9c', 1.6).lerp(lit('#989083', 1.05), gone) : lit('#f6d3a0', 1.9), INNER = old ? lit('#8f7e6a', 1.05).lerp(lit('#6f665d', 0.9), gone) : lit('#d39a62', 1.5), HUNG = [7, 5, 4, 2, 0][Math.min(age, 4)], any = (k: number) => (u() - 0.5) * k;
+  /** How far the bark has grown back over it, from the ends and round from two sides; and the old skin of the bark lies flat where it hung. */
+  const shut = [0, 0.3, 0.6, 0.8, 1][Math.min(age, 4)];
   const stem = (x0: number, z0: number, tall: number, lean: V, lo: number, hi: number, snap: number) => {
     /** Where the stem runs, `t` metres up it, and how thick it is there. */
     const at = (t: number): V => { const k = t / tall; return [x0 + lean[0] * k * k + 0.02 * Math.sin(t * 3.1 + kind), t * (1 - 0.04 * k), z0 + lean[2] * k * k + 0.02 * Math.sin(t * 2.3 + 2)]; }, thick = (t: number) => mix(0.029, 0.007, Math.pow(t / tall, 0.85));
@@ -57,9 +59,16 @@ export function rubbed(M: Pick<CampMats, 'bark' | 'wood'>, kind: number, age: nu
     if (lo < hi) {
       // Bark left in tongues at both ends of the band, and torn strips of it hanging from the upper one.
       for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283 + any(0.4), foot = i % 2 === 0, from = foot ? lo : hi, to = from + (foot ? 1 : -1) * mix(0.06, 0.26, u()); b.log(M.bark, on(from - (foot ? 0.04 : -0.04), a, 0.86), on(to, a, 0.8), 0.011, BARK, 0.002, 4); }
+      // The healing edge: rolls of new bark, up both sides and in from the ends.
+      const rolls = [0, 0, 1, 3, 4][Math.min(age, 4)];
+      for (const side of [0, Math.PI]) for (let i = 0; i < rolls; i++) {
+        const from = i - (rolls - 1) / 2, a = kind * 1.9 + side + from * 0.4, edge = Math.abs(from) === (rolls - 1) / 2, r = 0.0085, end = edge ? 0.02 : 0.05, cut = [0, 1, 2, 3].map((k) => mix(lo - end, hi + end, k / 3)), way = (k: number) => a + 0.12 * Math.sin(k * 2.1 + kind + side);
+        for (let k = 0; k < 3; k++) b.log(M.bark, on(cut[k], way(k), 0.84), on(cut[k + 1], way(k + 1), 0.84), r, edge ? ROLL : BARK, r, 5);
+      }
+      if (shut) for (const [from, way] of [[lo, 1], [hi, -1]]) { const to = from + way * (hi - lo) * 0.2 * shut; b.log(M.bark, at(from - way * 0.03), at(to), thick(from) * 1.02, BARK, thick(to) * 0.93, 7); }
       for (let i = 0; i < 7; i++) {
         const a = i / 7 * 6.283 + any(0.6), from = hi - u() * 0.12 - (i > 4 ? 0.3 : 0), long = mix(0.12, old ? 0.24 : 0.4, u()), o = mix(0.03, 0.085, u()); let p = on(from, a), w = mix(0.005, 0.009, u());
-        for (let k = 1; k <= 3; k++) { const c = at(from), q: V = [c[0] + Math.cos(a + k * 0.12) * (0.028 + o * Math.sin(k * 0.9)), from - long * k * k / 9 - 0.01, c[2] + Math.sin(a + k * 0.12) * (0.028 + o * Math.sin(k * 0.9))]; b.log(k % 2 ? M.bark : M.wood, p, q, w, k % 2 ? BARK : INNER, w *= 0.8, 4); p = q; }
+        if (i < HUNG) for (let k = 1; k <= 3; k++) { const c = at(from), q: V = [c[0] + Math.cos(a + k * 0.12) * (0.028 + o * Math.sin(k * 0.9)), from - long * k * k / 9 - 0.01, c[2] + Math.sin(a + k * 0.12) * (0.028 + o * Math.sin(k * 0.9))]; b.log(k % 2 ? M.bark : M.wood, p, q, w, k % 2 ? BARK : INNER, w *= 0.8, 4); p = q; }
       }
       // Its low branches, broken off short and pale at the break, and one hanging by its bark.
       for (let i = 0; i < 4; i++) {
@@ -100,7 +109,7 @@ export class Rubs {
     if (key !== this.key) {
       this.key = key; this.group.clear(); this.near = [];
       for (let y = Math.max(0, cy - 2); y <= Math.min(high - 1, cy + 2); y++) for (let x = Math.max(0, cx - 2); x <= Math.min(wide - 1, cx + 2); x++) for (const r of rubsIn(g, y * wide + x)) {
-        const look = `${r.kind}${r.age ? 'old' : ''}`, o = (this.made.get(look) ?? this.made.set(look, rubbed(this.mats, r.kind, r.age)).get(look)!).clone();
+        const look = `${r.kind},${r.age}`, o = (this.made.get(look) ?? this.made.set(look, rubbed(this.mats, r.kind, r.age)).get(look)!).clone();
         o.position.set(r.x * S, this.floor(r.x, r.y) - 0.05, r.y * S); o.rotation.y = r.turn; this.group.add(o); this.near.push({ r, o });
       }
     }

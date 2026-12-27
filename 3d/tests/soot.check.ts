@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Game, newGame } from '../../src/sim/game';
 import type { Structure } from '../../src/sim/state';
 import { Camp } from '../src/camp';
+import { CHIMNEY } from '../src/eye';
 import { gear, loadGear } from '../src/gear';
 import type { Land } from '../src/land';
 import type { Textures } from '../src/paint';
@@ -64,7 +65,10 @@ describe('soot on a cabin (#256)', () => {
   });
 
   it('stains the chimney from its mouth down, and the hearth from the fire up; clean stones are left as they are, and none goes black', () => {
-    const clean = gear('chimney'), same = sootyChimney(0), black = sootyChimney(1), half = sootyChimney(0.5), rim = (_x: number, y: number) => y > 3.4, low = (_x: number, y: number) => y < 2.2;
+    const same = sootyChimney(0), black = sootyChimney(1), half = sootyChimney(0.5), rim = (_x: number, y: number) => y > CHIMNEY.top - 0.18, low = (_x: number, y: number) => y < CHIMNEY.top - 1.6;
+    // The stones as they were made, stood up where the cabin's are: their mouth over its ridge (#278), and still down to the ground.
+    const clean = gear('chimney'), a = new THREE.Box3().setFromBufferAttribute(clean.getAttribute('position') as THREE.BufferAttribute), b = new THREE.Box3().setFromBufferAttribute(same.getAttribute('position') as THREE.BufferAttribute), k = (b.max.y - b.min.y) / (a.max.y - a.min.y);
+    expect(b.max.y).toBeGreaterThan(CHIMNEY.top - 0.1); expect(b.max.y).toBeLessThan(CHIMNEY.top + 0.12); expect(b.min.y, 'and down into the roof').toBeLessThan(2.42); clean.scale(k, k, k).translate(0, b.max.y - a.max.y * k, 0);
     expect(light(same, rim)).toBeCloseTo(light(clean, rim), 5); expect(light(half, rim)).toBeLessThan(light(clean, rim) * 0.75); expect(light(black, rim)).toBeLessThan(light(half, rim)); expect(light(black, rim)).toBeGreaterThan(light(clean, rim) * 0.08);
     expect(light(black, low), 'well down its side').toBeGreaterThan(light(clean, low) * 0.9);
     const h = gear('hearth'), full = sootyHearth(1), back = (x: number, y: number, z: number) => Math.abs(x) < 0.35 && y > 0.4 && y < 0.8 && z < -0.55, foot = (x: number, y: number, z: number) => Math.abs(x) > 0.55 && y < 0.5 && z > -0.5;

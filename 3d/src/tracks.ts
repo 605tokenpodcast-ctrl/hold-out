@@ -59,6 +59,8 @@ export class Tracks {
   /** What moose and hares have trodden in deep winter's snow, near you (far3d.ts), and that it has changed. */
   private trod: { kind: PrintKind; len: number; prints: Print[] }[] = [];
   tread(trod: Tracks['trod']) { this.trod = trod; this.dirty = 1; }
+  /** The snow they're in has shifted: they're laid again. */
+  shifted() { this.dirty = 1; }
 
   /** When each step was made (seconds of play), of those made since you sat down to it, and how far along your trail each is (metres). */
   private born = new WeakMap<TrailPoint, number>(); private far = new WeakMap<TrailPoint, number>(); private now = 0;

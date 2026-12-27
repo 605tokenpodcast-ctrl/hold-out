@@ -232,14 +232,14 @@ export class Land {
       uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uLean: { value: tex.lean }, uStone: { value: tex.stone }, uBed: { value: tex.bedrock }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uRing: this.wu.uRing, uMelt: FIRES.melt, uAsh: FIRES.ash, uFireNight: FIRES.night, uSize: { value: new THREE.Vector2(w * S, h * S) } },
       vpars: 'attribute vec4 cover; varying vec4 vCover; uniform vec3 uEye; uniform float uCut;', vmain: `vCover = cover;
           // Snow heaped on a boulder (rocks.ts) sinks away where the camera looks through that.
-          if (uCut > 0.5 && dot(cover, vec4(1.0)) > 1.5) { vec3 at = wpp.xyz, ab = uMe - uEye; float t = clamp(dot(at - uEye, ab) / dot(ab, ab), 0.0, 1.0); wpp.y -= 2.0 * max(1.0 - smoothstep(${CUT.wood.eye[0].toFixed(2)}, ${CUT.wood.eye[1].toFixed(2)}, distance(at, uEye)), t < 0.985 ? 1.0 - smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(at, uEye + ab * t)) : 0.0); transformed = wpp.xyz; }`,
+          if (uCut > 0.5 && abs(dot(cover, vec4(1.0)) - 2.5) < 1.0) { vec3 at = wpp.xyz, ab = uMe - uEye; float t = clamp(dot(at - uEye, ab) / dot(ab, ab), 0.0, 1.0); wpp.y -= 2.0 * max(1.0 - smoothstep(${CUT.wood.eye[0].toFixed(2)}, ${CUT.wood.eye[1].toFixed(2)}, distance(at, uEye)), t < 0.985 ? 1.0 - smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(at, uEye + ab * t)) : 0.0); transformed = wpp.xyz; }`,
       pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; uniform vec4 uRing; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; float gIced = 0.0; float gMelt = 0.0; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING} ${FIRE_GROUND}
         vec4 cov(sampler2D t, vec2 p, float w) { return w > 0.01 ? texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
       color: `{
         float dist = distance(vWP, uEye), far = smoothstep(25.0, 80.0, dist);
         float g1 = texture2D(uGrain, vWP.xz * 0.19).r, g2 = texture2D(uGrain, vWP.zx * 0.047 + 0.3).r;
         vec3 n = normalize(vWN);
-        float sum = dot(vCover, vec4(1.0)), sunk = sum < 1.5 ? clamp((sum - 1.0) * 2.5, 0.0, 1.0) : 0.0, steep = sum > 1.5 ? sum - 2.0 : smoothstep(0.88, 0.7, n.y) * smoothstep(0.1, 0.0, sunk); // snow heaped on boulders stays snow however steep it is: it says how steep the ground under it is (rocks.ts); and where moose have trodden it down (yard3d.ts) the sides of that are snow
+        float sum = dot(vCover, vec4(1.0)), heap = clamp(sum - 4.0, 0.0, 1.0), sunk = sum < 1.5 ? clamp((sum - 1.0) * 2.5, 0.0, 1.0) : 0.0, steep = sum > 1.5 && sum < 3.5 ? sum - 2.0 : smoothstep(0.88, 0.7, n.y) * smoothstep(0.1, 0.0, sunk) * (1.0 - heap); // snow heaped on boulders stays snow however steep it is: it says how steep the ground under it is (rocks.ts); and where moose have trodden it down (yard3d.ts) the sides of that are snow; and so is what the wind has banked up (#277, drifts.ts), all of it
         // Four covers, the one standing higher at each spot winning, so leaves lie on grass and pebbles poke through sand.
         vec2 p = vWP.xz * 0.52, turned = vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
         vec4 w = vCover / sum; w.z = max(w.z, steep); w.xyw *= 1.0 - steep;
@@ -248,7 +248,7 @@ export class Land {
         // The woods wear needles and litter, thickest under the trees, and between them a carpet of moss.
         vec4 mk = texture2D(uMarks, vWP.xz / uSize);
         // Round your shelter, as far out as its cover reaches, you've trodden a ring: worn like the camp's own ground, and packed like a path once snow lies.
-        vec2 rag = vec2((g2 - 0.5) * 0.3, (g1 - 0.5) * 0.34); float ring = uRing.w > 0.0 ? ringAt(vWP.xz, rag) : 0.0;
+        vec2 rag = vec2((g2 - 0.5) * 0.3, (g1 - 0.5) * 0.34); float ring = uRing.w > 0.0 ? ringAt(vWP.xz, rag) * (1.0 - heap) : 0.0; mk.rgb *= 1.0 - heap;
         mk.b = max(mk.b, ring * 0.85);
         float mossy = w.x > 0.01 ? smoothstep(0.44, 0.60, g2 * 0.8 + (0.5 - abs(mk.a - 0.45)) * 0.34 + (g1 - 0.5) * 0.25 - mk.b * 0.5 - 0.045) * (1.0 - steep) : 0.0, thick = mossy;
         vec2 onMoss = turned * 1.45, onTurf = turned * 1.55; vec4 a = mossy > 0.99 ? vec4(0.0) : cov(uLitter, p, w.x);
@@ -313,7 +313,7 @@ export class Land {
         float lie = smoothstep(0.62, 0.3, (1.0 - fr.r) * 0.55 + g1 * 0.45 - (n.y - 0.9) * 1.2);
         cover = smoothstep(0.02, 0.3, uSnow * 1.35 - (1.0 - lie) * 0.35 - gH * 0.18 * (1.0 - far) - gShade * 0.12 - 0.05) * (1.0 - steep * 0.75);
         cover *= smoothstep(-0.06, 0.1, vWP.y);
-        cover *= 1.0 - mk.b * 0.55 * (1.0 - smoothstep(0.7, 1.0, uSnow) * 0.6);
+        cover *= 1.0 - mk.b * 0.55 * (1.0 - smoothstep(0.7, 1.0, uSnow) * 0.6); cover = max(cover, heap * smoothstep(0.02, 0.2, uSnow));
         snow = vec3(0.92, 0.94, 0.975) * (0.90 + 0.10 * g2 + 0.12 * (fr.a - 0.5) + 0.12 * (fr.r - 0.5));
         // The light falls on one side of the drifts and ripples and not the other: at their own size, again smaller and lying another way, and finest by
         // your feet. Under the trees there are fewer ripples, but clods have dropped from the boughs.
@@ -337,7 +337,7 @@ export class Land {
         if (packed > 0.01 && dist < 30.0) {
           vec2 by = vec2(texture2D(uMarks, (vWP.xz + vec2(0.25, 0.0)) / uSize).r, texture2D(uMarks, (vWP.xz + vec2(0.0, 0.25)) / uSize).r);
           if (ring > 0.0) by = max(by, vec2(ringAt(vWP.xz + vec2(0.25, 0.0), rag), ringAt(vWP.xz + vec2(0.0, 0.25), rag)));
-          gDrift = mix(gDrift, vec2(0.0), 0.6 * trod) - (smoothstep(0.25, 0.62, by + lean) - trod) * 0.75 * (1.0 - smoothstep(7.0, 26.0, dist));
+          by *= 1.0 - heap; gDrift = mix(gDrift, vec2(0.0), 0.6 * trod) - (smoothstep(0.25, 0.62, by + lean) - trod) * 0.75 * (1.0 - smoothstep(7.0, 26.0, dist));
         }
         // Trodden down by moose: broken up small, less of the sky gets into it, and it's soiled.
         if (sunk > 0.01) {

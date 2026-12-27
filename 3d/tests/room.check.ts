@@ -177,9 +177,10 @@ describe('a room', () => {
       c.room.dispose();
     });
 
-    it('swings to and fro in about half a second, and says once when it meets its frame', () => {
-      const c = come(); c.stay(1); expect(c.room.knock()).toBe(false); c.cabin.doorShut = true; c.stay(0.2); expect(c.its.closed).toBeGreaterThan(0.1); expect(c.its.closed).toBeLessThan(0.9); expect(c.room.knock()).toBe(false);
-      c.stay(0.6); expect(c.its.closed).toBe(1); expect(c.room.knock()).toBe(true); expect(c.room.knock()).toBe(false); c.stay(1); expect(c.room.knock()).toBe(false); c.room.dispose();
+    it('swings to and fro in about half a second, and says once when it meets its frame and when it leaves it (#280)', () => {
+      const c = come(); c.stay(1); expect(c.room.knock()).toBeNull(); c.cabin.doorShut = true; c.stay(0.2); expect(c.its.closed).toBeGreaterThan(0.1); expect(c.its.closed).toBeLessThan(0.9); expect(c.room.knock()).toBeNull();
+      c.stay(0.6); expect(c.its.closed).toBe(1); expect(c.room.knock()).toBe('shut'); expect(c.room.knock()).toBeNull(); c.stay(1); expect(c.room.knock()).toBeNull();
+      c.cabin.doorShut = false; c.stay(0.1); expect(c.room.knock(), 'and once as it leaves it').toBe('open'); c.stay(2); expect(c.room.knock()).toBeNull(); c.room.dispose();
     });
 
     it('never keeps you in: walk at it and it opens and lets you out, and stands shut again for whoever stays', () => {

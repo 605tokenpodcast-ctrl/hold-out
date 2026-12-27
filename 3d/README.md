@@ -67,7 +67,8 @@ worked out from the log, so a replay agrees; never decide it here. The ring on t
 
 Sounds are the shared code's (`../src/ui/sound.ts`), which decides what is heard, when and from where. `recordings.ts` gives
 many of its voices real recordings (`src/art/sounds.bin`, made by `art/sounds.mjs`), loaded when the sound first starts;
-the rest, and all of them if the recordings don't load, are made in code.
+the rest, and all of them if the recordings don't load, are made in code. `noises.ts` makes the ones only this game has: the pot
+on the boil, fat in the pan, the cabin door's thud, the wind in its chimney, and the chip and slosh of a hole in the ice.
 
 `music.ts` plays a little quiet music now and then: some mornings, as a storm sets in, and when a run is over. It decides
 when in `due`, and has its own volume in the More menu. The three pieces are `src/art/music.bin`, written and made by `art/music.py`.
@@ -80,7 +81,8 @@ place in it slopes and how much of the sky and of a low sun its walls hide, and 
 green, pale or brown, for the ground and for the grass on it alike, so change its colours there and in `block` in `plants.ts` together.
 A load of meat leaves a groove from the kill to camp (`drag.ts`): it's laid along the way you walk once you've packed a load, in pieces half over
 each other (`groove` in `paint.ts` is their picture), fades as your prints do and is kept on the device with the run (`3d.drag.<run>`).
-`rubs.ts` stands a few saplings rubbed bare beside a moose's trail: fresh while its tracks are, then grey, then gone after some days.
+`rubs.ts` stands a few saplings rubbed bare beside a moose's trail: fresh while its tracks are,
+then greyer and further healed every two days, then gone.
 
 `contact.ts` puts soft shade where feet, trunks, stones and walls meet the ground, whatever the light and with shadows off.
 A new thing that stands or walks there says so in its own `footing()`. What hides you from the camera fades by thinning out
@@ -92,7 +94,8 @@ it: lift over the roof, come in closer, or swing round to the open side (`clearV
 a `FOOT` and a shape there, and `tests/eye.check.ts` fails until it has them. `tests/camp.check.ts` builds each finished shelter
 and fails if any of it that could hide you lies outside its shape (draw a shelter bigger and its shape must follow), or if any
 mesh of a camp doesn't say whether it's a shelter's: `Build.group` sees that each does, and a shape drawn with a camp's material
-that's made some other way must say so too (`aHome` on every corner, 1 or 0). Only when you're wedged where no view is clear,
+that's made some other way must say so too (`aHome` on every corner, 1 or 0). A cache is `home` in two halves: its legs and ladder ('post')
+stay whole but for a hand's breadth at the lens, and what it carries ('load') opens a window over you. Only when you're wedged where no view is clear,
 on a ride or on a hunt do shelters give way like trees (`U.home` at 0).
 `glow.ts` lays the halo round fires, embers, northern lights and a low sun over the finished picture, on the first three pace
 steps only and never by day. It is not for showing how the survivor is doing.
@@ -107,7 +110,11 @@ wording, so a reworded raid line needs its pattern there; a test checks them), a
 it has been over a fire and says when things steam. `soot.ts` blackens a cabin's chimney and hearth by how long fires have
 burned in it. The rules don't record that, so it's counted as you play and kept on the device with the run (`3d.soot.<run>`).
 `firemarks.ts` keeps the ring each outdoor fire melts in the snow, how much new snow has covered it since, and how far the wind has
-spread a dead one's ash (`3d.melt.<run>`); the ground's shader draws the three nearest. `drying.ts` is the steam off wet clothes by a fire.
+spread a dead one's ash (`3d.melt.<run>`); the ground's shader draws the three nearest. `drying.ts` is the steam off wet clothes by a fire:
+fewer and larger wisps at the lower pace steps, but never none.
+`roofsnow.ts` lays one load of snow on a cabin's roof, melts it back round a warm chimney and slides it off in a thaw. `CHIMNEY` in `eye.ts` is where the
+chimney stands, for its shape, its smoke, its soot and the camera alike. `drifts.ts` works out hour by hour, from the run's own weather, the banks a wind has
+built on the windward side of your shelters and the tail behind them; `sky.ts` (`drivenHaze`, `topsGo`) is how a blizzard closes in.
 
 The rules know a campfire's tile and no more. It's drawn where you laid it: a step in front of where you stood, on its own
 tile or a little over its edge (`fireLay` in `camp.ts`), and that spot is kept on the device with the run
@@ -116,7 +123,8 @@ tile or a little over its edge (`fireLay` in `camp.ts`), and that spot is kept o
 trodden round a shelter, as far out as its cover reaches, is drawn by the ground itself (`ringOf` in `camp.ts` says whose,
 `uRing` in `land.ts` draws it): worn earth, and a packed trail once snow lies.
 
-A cabin is a room you stand in (`room.ts`). Its door is a job of the rules (`door` in `../src/sim/camp.ts`, `doorShut` on the cabin) that only
+A cabin is a room you stand in (`room.ts`), on a floor of split poles and packed earth (`floor.ts`). Its frost starts low in the corners and round the door
+(`hoar` in `room.ts`). Its door is a job of the rules (`door` in `../src/sim/camp.ts`, `doorShut` on the cabin) that only
 this game puts on the menu (`doors` in `ui3d.ts`), and you can tap the door itself. Shut, the room has the light of its window and its fire. Walking
 out swings it open for a moment and changes nothing in the rules. The drafts of a worn cabin (`drafts.ts`) are looks only: how far the chinking has
 gone, the wind and the snow say how the flames lean, where the cold air steams in and how deep the snow lies along the wall. From outside at night,

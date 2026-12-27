@@ -3,7 +3,7 @@
  * more of them and brighter as it wears (`leaks` in drafts.ts), and none once it has been chinked again. Looks only.
  */
 import * as THREE from 'three';
-import { BODY } from './eye';
+import { BODY, CHIMNEY } from './eye';
 import { type Build, clamp, ease, rand, trs } from './kit';
 
 /** One gap: on which wall, how far along it its middle is (x at the back and front, z down the sides), how high, how long, how much of the light shows, and how leaky the cabin is by the time it does (0..1). */
@@ -21,8 +21,8 @@ export function seamsOf(id: number): Seam[] {
   const run = (side: Seam['side'], y: number, a: number, b: number) => {
     for (let t = a + r() * 0.9; ;) {
       const len = 0.16 + r() * r() * 0.72, at = t + len / 2; if (t + len > b) return;
-      // The hearth stands at the back on the right: it's brightest near that, and the light comes up from low down.
-      const x = side === 'left' ? -W : side === 'right' ? W : at, z = side === 'back' ? -FAR : side === 'front' ? -NEAR : at, off = Math.hypot(x - W * 0.76, z + FAR - 1.7);
+      // It's brightest near the hearth, at the back under the chimney, and the light comes up from low down.
+      const x = side === 'left' ? -W : side === 'right' ? W : at, z = side === 'back' ? -FAR : side === 'front' ? -NEAR : at, off = Math.hypot(x - CHIMNEY.x, z - CHIMNEY.z - 0.6);
       all.push({ side, at, y, len, bright: (0.6 + 0.4 * Math.exp(-off / 2.6)) * (0.72 + r() * 0.28) * (1 - 0.12 * y), from: r() * 0.95 }); t += len + 0.1 + r() * 0.85;
     }
   };

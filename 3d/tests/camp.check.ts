@@ -180,10 +180,10 @@ describe('the camp', () => {
     for (let i = 0; i < 230; i++) g.log(`Another quiet hour, ${i}.`); expect(hung(), 'till the log has forgotten it').toBeUndefined(); camp.dispose();
   });
 
-  it("says of every corner whether it's a shelter's, so that the cutaway leaves your shelters whole and nothing else", () => {
+  it("says of every corner whether it's a shelter's or stands on posts, so that the cutaway leaves your shelters whole, and a cache its legs (#274)", () => {
     // Six tiles apart in a row: each shape belongs to whatever stands within a few metres of it, or to the country (a beaver lodge).
-    const types = ['leanto', 'debris', 'aframe', 'quinzhee', 'cabin', 'rack', 'cache', 'campfire'] as const, { g, camp } = camped(...types);
-    camp.refresh(true); camp.group.updateMatrixWorld(true);
+    const types = ['leanto', 'debris', 'aframe', 'quinzhee', 'cabin', 'rack', 'cache', 'campfire', 'cairn'] as const, { g, camp } = camped(...types), POST = 170 / 255, LOAD = 85 / 255;
+    g.s.inv = { fish_dried: 4000, meat_dried: 4000, pemmican: 3000 }; camp.refresh(true); camp.group.updateMatrixWorld(true);
     const said = types.map(() => new Set<number>()); let shapes = 0;
     camp.group.traverse((o) => {
       const m = o as THREE.Mesh; if (!m.isMesh || !isHomely(m.material as THREE.Material)) return;
@@ -193,14 +193,31 @@ describe('the camp', () => {
       shapes++;
     });
     expect(shapes).toBeGreaterThan(types.length);
-    types.forEach((type, i) => expect([...said[i]], type).toEqual([(SHELTER_TYPES as string[]).includes(type) ? 1 : 0]));
+    types.forEach((type, i) => { const as = [...said[i]].sort(); if (type === 'rack' || type === 'cache') { expect(as, type).toHaveLength(2); expect(as[0]).toBeCloseTo(LOAD, 5); expect(as[1]).toBeCloseTo(POST, 5); } else expect(as, type).toEqual([(SHELTER_TYPES as string[]).includes(type) ? 1 : 0]); });
+    // All of a cache or a rack that reaches the ground is its posts and its ladder; and what's up on a cache is not.
+    for (const type of ['rack', 'cache'] as const) { const i = types.indexOf(type), v = new THREE.Vector3(); let low = 0, up = 0; camp.group.traverse((o) => {
+      const m = o as THREE.Mesh, a = m.geometry?.attributes.aHome; if (!m.isMesh || !a) return; const p = m.geometry.attributes.position;
+      for (let k = 0; k < p.count; k++) { v.fromBufferAttribute(p, k).applyMatrix4(m.matrixWorld); if (Math.hypot(v.x - (g.s.structures[i].x + 0.5) * S, v.z - (g.s.structures[i].y + 0.5) * S) > 2) continue; if (v.y < (type === 'cache' ? 2.1 : 0.85)) { low++; expect(a.getX(k), `${type} at ${v.y}`).toBeCloseTo(POST, 5); } else if (a.getX(k) < 0.5) up++; }
+    }); expect(low, type).toBeGreaterThan(100); expect(up, type).toBeGreaterThan(100); }
+    camp.dispose();
   });
 
-  it('is no bigger than the eye takes it to be: all of a finished shelter that could hide you is in the shape the eye keeps out of', () => {
+  it('#274: a cache, a rack and a drying hide stand with every post in the ground, on a slope too', () => {
+    const { g } = camped('cache', 'rack', 'campfire'), slope = (x: number, y: number) => 0.31 * x - 0.24 * y; g.s.log.push({ minute: 0, text: 'You took down a moose!', tone: 'good' } as never);
+    const camp = new Camp(g, { relief: { at: slope }, floor: slope } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, {} as Textures); camp.refresh(true); camp.group.updateMatrixWorld(true);
+    const parts = (camp as unknown as { parts: Map<string, { o: THREE.Object3D }> }).parts, v = new THREE.Vector3(), feet: [string, [number, number][]][] = [['st900', [-0.715, 0.715].flatMap((x) => [-0.605, 0.605].map((z): [number, number] => [x, z]))], ['st901', [-0.75, 0.75].flatMap((x) => [-0.42, 0.42].map((z): [number, number] => [x, z]))], ['hide', [[-1.19, 0], [1.19, 0]]]];
+    for (const [name, at] of feet) { const o = parts.get(name)!.o; for (const [fx, fz] of at) {
+      let least = Infinity; o.traverse((c) => { const m = c as THREE.Mesh; if (!m.isMesh) return; const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) if (Math.hypot(p.getX(i) - fx, p.getZ(i) - fz) < 0.22) { v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); least = Math.min(least, v.y - slope(v.x / S, v.z / S)); } });
+      expect(least, `${name}, the post at ${fx}, ${fz}`).toBeLessThan(-0.05);
+    } }
+    camp.dispose();
+  });
+
+  it.each(['bare', 'a cabin under the deepest snow'])('is no bigger than the eye takes it to be, %s: all of a finished shelter that could hide you is in the shape the eye keeps out of', (how) => {
     // With the pictures of real boughs, as in the game. What lies about its foot (the snow dug out of a snow shelter), and a lean-to's poles and lines, hide nobody.
     // A cabin twice: with its door standing ajar, and with it shut (#245).
     const g = new Game(newGame('camp', 0, [])); g.s.inv = {};
-    g.s.structures = [...SHELTER_TYPES, 'cabin' as const].map((type, i) => ({ id: 900 + i, type, x: Math.floor(g.s.x) + i * 6, y: Math.floor(g.s.y), progress: 9999, built: true, fuel: 0, lastCheck: 0, ...(i === SHELTER_TYPES.length ? { doorShut: true } : {}) }) as Structure);
+    g.s.structures = [...SHELTER_TYPES, 'cabin' as const].map((type, i) => ({ id: 900 + i, type, x: Math.floor(g.s.x) + i * 6, y: Math.floor(g.s.y), progress: 9999, built: true, fuel: 0, lastCheck: 0, ...(i === SHELTER_TYPES.length ? { doorShut: true } : {}), ...(how === 'bare' ? {} : { wear: 80 }) }) as Structure); if (how !== 'bare') g.s.minute = 40 * 1440;
     const camp = new Camp(g, { relief: { at: () => 0 }, floor: () => 0 } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, { thatch: new THREE.Texture(), eaves: new THREE.Texture() } as unknown as Textures);
     camp.refresh(true); camp.group.updateMatrixWorld(true);
     expect(camp.hulls.map((c) => c.type)).toEqual([...SHELTER_TYPES, 'cabin']);
@@ -208,7 +225,7 @@ describe('the camp', () => {
     const leaf = (c: typeof camp.hulls[0]) => c.solid(-0.79, 0.2, 1, 0), cabins = camp.hulls.filter((c) => c.type === 'cabin');
     expect(cabins.map(leaf)).toEqual([true, false]);
     const v = new THREE.Vector3();
-    for (const c of camp.hulls) {
+    for (const c of camp.hulls) if (how === 'bare' || c.type === 'cabin') {
       let seen = 0, out = 0, worst = '';
       camp.group.traverse((o) => {
         const m = o as THREE.Mesh; if (!m.isMesh || !m.geometry.attributes.aHome?.getX(0) || (c.type === 'leanto' && m.material !== camp.mats.tarp)) return;
