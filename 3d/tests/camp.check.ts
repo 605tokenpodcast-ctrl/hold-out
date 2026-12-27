@@ -256,7 +256,7 @@ describe('the camp', () => {
         for (const p of points(of(camp.mats.thatch, camp.mats.eaves))) { ray.set(new THREE.Vector3(p.x, 9, p.z), down); const hit = ray.intersectObject(tarp)[0]; if (!hit) continue; under++; if (p.y > hit.point.y + 0.005) through++; }
         expect(under).toBeGreaterThan(300); expect(through / under, `${type}: how much of the boughs comes through`).toBeLessThan(0.005);
         const { position: P, normal: N, uv } = tarp.geometry.attributes, box = new THREE.Box3().setFromObject(tarp), mid = tarp.worldToLocal(new THREE.Vector3((box.min.x + box.max.x) / 2, 0, (box.min.z + box.max.z) / 2)), way = new THREE.Vector3(), from = new THREE.Vector3();
-        for (let i = 0; i < P.count; i++) if (uv.getX(i) > 0.3) { way.fromBufferAttribute(N, i).multiplyScalar(uv.getY(i)); from.fromBufferAttribute(P, i).sub(mid); expect(way.x * from.x + way.y * from.y, type).toBeGreaterThan(0); }
+        for (let i = 0; i < P.count; i++) if (uv.getX(i) > 0.3) { way.fromBufferAttribute(N, i); from.fromBufferAttribute(P, i).sub(mid); expect(way.x * from.x + way.y * from.y, type).toBeGreaterThan(0); }
         camp.dispose();
       }
     });

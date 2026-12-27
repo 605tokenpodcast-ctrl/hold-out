@@ -99,8 +99,8 @@ export const WINTER = `vRest = transformed;
         transformed += normal * (0.0125 * shank + 0.007 * smoothstep(-0.155, -0.12, transformed.z) * smoothstep(-0.05, -0.1, transformed.z) * smoothstep(0.13, 0.17, transformed.y));
         if (vRest.y < 0.06) transformed.y = max(transformed.y, 0.001);
       }`;
-/** And its colours: a little warm, and duller from as far off as you shoot from, or it couldn't be told from the snow. The bill is black, and the claws, and all of the tail but its middle feathers. Each `part` that differs needs a key of its own. */
-export const pale = (part: string) => `if (uWhite > 0.0) { float l = dot(diffuseColor.rgb, vec3(0.33)); vec3 w = vec3(0.87, 0.86, 0.845) * (0.80 + 0.20 * smoothstep(0.004, 0.16, l)) * mix(1.0, 0.76, smoothstep(2.5, 7.0, distance(vWP, uEye)));
+/** And its colours: a little warm, and duller from as far off as you shoot from, or it couldn't be told from the snow. The bill is black, and the claws, and all of the tail but its middle feathers. The folded wing is darkest on the brown bird, so more is made of what shows its feathers. Each `part` that differs needs a key of its own. */
+export const pale = (part: string) => `if (uWhite > 0.0) { float l = dot(diffuseColor.rgb, vec3(0.33)); vec3 w = vec3(0.87, 0.86, 0.845) * ${part === 'wing' ? '(0.70 + 0.30 * smoothstep(0.012, 0.085, l))' : '(0.80 + 0.20 * smoothstep(0.004, 0.16, l))'} * mix(1.0, 0.76, smoothstep(2.5, 7.0, distance(vWP, uEye)));
       ${part === 'hide' || part === 'fur' ? 'w = mix(w, vec3(0.018, 0.017, 0.018), smoothstep(-0.1745, -0.1775, vRest.z));' : ''}
       ${part === 'hide' ? 'if (vRest.y < 0.012) w = mix(w, vec3(0.05), smoothstep(-0.036, -0.041, vRest.z) * 0.9);' : ''}
       ${part === 'tail' ? 'w = mix(w, vec3(0.022, 0.020, 0.021), smoothstep(0.009, 0.013, abs(vRest.x)) * smoothstep(0.247, 0.238, vRest.z));' : ''}
