@@ -3,7 +3,7 @@ import { START_MINUTE } from '../../src/sim/state';
 import { Ui } from '../../src/ui/ui';
 import { beastsReady, loadBeasts } from './beasts';
 import { loadHands } from './bow';
-import { loadGear } from './gear';
+import { loadGear, loadRaised } from './gear';
 import { loadModel } from './models';
 import { music } from './music';
 import { loadPhotos, photosReady } from './photos';
@@ -66,7 +66,7 @@ export class Ui3D extends Ui {
     const note = document.createElement('div');
     note.className = 'fetching'; note.setAttribute('role', 'status'); note.textContent = 'Getting the forest ready…';
     document.body.append(note);
-    const seen = isNew ? loadPhotos() : loadPhotos().then(() => Promise.race([Promise.all([loadGear().then(loadBeasts), run[0].inv.toboggan ? loadModel('sled') : null, run[0].iceHoles?.length || run[0].structures.some((st) => st.type === 'gillnet') ? loadModel('fishing') : null]), new Promise<void>((r) => { setTimeout(r, MOMENT); })]));
+    const seen = isNew ? loadPhotos() : loadPhotos().then(() => Promise.race([Promise.all([loadGear().then(loadBeasts), run[0].inv.toboggan ? loadModel('sled') : null, run[0].structures.length || run[0].iceHoles?.length ? loadRaised() : null]), new Promise<void>((r) => { setTimeout(r, MOMENT); })]));
     void seen.then(() => { note.remove(); this.waiting = false; go(); });
   }
   private waiting = false;

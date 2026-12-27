@@ -25,7 +25,7 @@ import { Build, S, TIMBER, clamp, dispose, ease, hide, homely, mix, patch, rand,
 import { facing } from './animals';
 import { Kill, killReady } from './kill';
 import { Flame, PUFF, type Puffs, type Vent } from './fx';
-import { HOLE, between, gear, gearMats, gearReady, iceMats, iceReady, loadGear, onIce, tool, toolMat, toolsReady } from './gear';
+import { HOLE, between, gear, gearMats, gearReady, iceMats, iceReady, loadGear, loadRaised, onIce, raised, raisedReady, tool, toolMat, toolsReady } from './gear';
 import { BODY, CHIMNEY, hullOf, type Hull } from './eye';
 import type { Land } from './land';
 import type { Patch } from './contact';
@@ -39,8 +39,8 @@ import { steamTone } from './drying';
 import { FireMarks } from './firemarks';
 import { PotUse, fireSteam, sootOf, sootyPot } from './pot';
 import { LAID, rock, rockMat, scan, scanMat, type Scan } from './scans';
-import { modelReady } from './models';
 import { bent, carvedMan } from './things';
+import cairns from './art/cairns.json';
 import type { Plants } from './plants';
 import type { Textures } from './paint';
 
@@ -119,8 +119,10 @@ export class CampMats {
   /** For the pole lashings and the tools about a shelter, the same way (#204). */
   get tool() { if (!this.edge && toolsReady()) { this.edge = homely(toolMat('c-tools', true)); this.all.push(this.edge); } return this.edge; }
   private chopped: ReturnType<typeof iceMats> | null = null;
-  /** And for what's set in the ice. */
-  get ice() { if (!this.chopped && iceReady()) { this.chopped = iceMats(); this.all.push(...Object.values(this.chopped)); } return this.chopped; }
+  /** And for what's set in the ice, which has the cord and the flag cloth of what's put up about camp too. */
+  get ice() { if (!this.chopped && iceReady()) { this.chopped = iceMats(); this.all.push(...Object.values(this.chopped).map(homely)); } return this.chopped; }
+  /** The same, once what's put up about camp has come as well. */
+  get raised() { return raisedReady() ? this.ice : null; }
   constructor(tex: Textures) {
     this.pit = tex.stone;
     const lam = (o: THREE.MeshLambertMaterialParameters, key: string, snow = true, color?: string) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), { key, snow, cut: true, color });
@@ -251,7 +253,7 @@ export class Camp {
 
   /** `run`: whose shelters these are on this device ('' keeps nothing). */
   constructor(private g: Game, private land: Land, private plants: Plants, tex: Textures, private run = '') {
-    this.film = tex.flame; this.mats = new CampMats(tex); this.hearths = new HearthUse(g, run); this.marks = new FireMarks(g, run); void loadGear(); for (const st of g.s.structures) if (st.type === 'campfire') { this.lastFuel.set(st.id, st.fuel); this.lays.set(st.id, [0, 0]); } // (one from before this device knew it: in the middle of its tile)
+    this.film = tex.flame; this.mats = new CampMats(tex); this.hearths = new HearthUse(g, run); this.marks = new FireMarks(g, run); void loadGear().then(loadRaised); for (const st of g.s.structures) if (st.type === 'campfire') { this.lastFuel.set(st.id, st.fuel); this.lays.set(st.id, [0, 0]); } // (one from before this device knew it: in the middle of its tile)
     if (run) try { for (const [id, x, y, k] of JSON.parse(shelf.getItem(`dirs.${run}`) ?? '[]') as number[][]) if (DIRS[k] && g.s.structures.some((st) => st.id === id && st.x === x && st.y === y)) this.dirs.set(id, k); } catch { /* storage blocked or spoilt */ }
     if (run) try { for (const [id, x, y, ox, oz] of JSON.parse(shelf.getItem(`fires.${run}`) ?? '[]') as number[][]) if (Math.abs(ox) <= 1 && Math.abs(oz) <= 1 && this.lays.has(id) && g.s.structures.some((st) => st.id === id && st.x === x && st.y === y)) this.lays.set(id, [ox, oz]); } catch { /* storage blocked or spoilt */ }
   }
@@ -295,11 +297,10 @@ export class Camp {
     this.hearths.watch(); this.marks.watch(); const g = this.g, s = g.s, cover = snowCover(g.season), load = this.rackNow(), home = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, () => false).home, snow = s.structures.some((st) => st.type === 'cabin' && st.built) ? this.snowed(cover) : null, lamp = this.lampIn();
     return s.structures.map((st) => `${st.id}${st.type === 'campfire' ? (st.built ? fireKey(st.fuel, st.coals) : 'n') : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-'}${st.built && SHELTER_TYPES.includes(st.type) && g.fireInside(st) ? `L${this.leak(st)}` : ''}${st.type === 'cabin' ? this.hearths.of(st.id) : ''}${st.doorShut ? 'D' : ''}${st.type === 'quinzhee' ? sagOf(st.wear ?? 0) : ''}`).join()
       + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY)}` : '') + (s.carcass ? `b${killReady(s.carcass.kind, carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY))}` : '') + (s.wolfKill ? `w${carcassStage(s.wolfKill.kcal, 'moose', true)}${killReady('moose', carcassStage(s.wolfKill.kcal, 'moose', true))}` : '')
-      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${snow ? `s${snow.full},${snow.shed}` : ''}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}${gearReady() ? 'm' : ''}${toolsReady() ? 't' : ''}${iceReady() ? 'i' : ''}|${this.kept()}${lamp ? `|l${lamp.id},${this.leak(lamp, true)}` : ''}`;
+      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${snow ? `s${snow.full},${snow.shed}` : ''}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}${gearReady() ? 'm' : ''}${toolsReady() ? 't' : ''}${iceReady() ? 'i' : ''}${raisedReady() ? 'r' : ''}|${this.kept()}${lamp ? `|l${lamp.id},${this.leak(lamp, true)}` : ''}`;
   }
   /** Builds the camp again if it looks different (or always, with `force`). */
   refresh(force = false): boolean {
-    if (this.g.lakeFrozen() || this.g.s.structures.some((st) => st.type === 'gillnet')) modelReady('fishing'); // sent for before the first hole
     const k = this.look();
     if (k === this.key && !force) return false;
     this.key = k; this.build(); this.built++;
@@ -339,7 +340,7 @@ export class Camp {
   private build() {
     const g = this.g, s = g.s, cover = snowCover(g.season), M = this.mats, lamp = this.lampIn();
     this.fires = []; this.pot = null; this.targets = []; this.solids = []; this.hulls = []; this.vents = []; this.chimneys = []; this.lips = [];
-    const hidden = new Set<number>(), clear: Solid[] = [], gone = new Set(this.parts.keys()), come = `${M.gear ? 'm' : ''}${M.tool ? 't' : ''}`, set = M.ice ? 'i' : ''; // the models from Blender change most things as they come
+    const hidden = new Set<number>(), clear: Solid[] = [], gone = new Set(this.parts.keys()), come = `${M.gear ? 'm' : ''}${M.tool ? 't' : ''}`, set = M.ice ? 'i' : '', up = M.raised ? 'r' : ''; // the models from Blender change most things as they come
     const put: Put = (name, look, make, x, y, z, rot = 0) => {
       const now = `${look}|${come}`; let p = this.parts.get(name); gone.delete(name);
       if (p?.look !== now) { if (p) dispose(p.o); const b = new Build(); make(b); this.parts.set(name, p = { look: now, o: b.group() }); this.group.add(p.o); }
@@ -393,10 +394,10 @@ export class Camp {
       let h = 0.6, r = 0.5, look: string | number = '', make = (_b: Build): void => {};
       if (!st.built) { look = 'begun'; make = (b) => { for (let i = 0; i < 5; i++) b.log(M.bark, [-0.5 + i * 0.22, 0.05 + (i % 2) * 0.07, -0.45], [-0.45 + i * 0.2, 0.05 + (i % 2) * 0.07, 0.5], 0.05, WOOD); }; }
       else switch (st.type) {
-        case 'rack': { const load = this.rackNow(); look = `${load.fish},${load.meat}`; make = (b) => rack(b, M, load, foot); h = 1.5; r = 0.75; this.solids.push({ x: cx, z: cz, r: 0.6, open: true }); break; }
-        case 'cache': { const full = look = this.kept(); make = (b) => cache(b, M, full, st.id, foot); h = 3.4; r = 0.9; this.solids.push({ x: cx, z: cz, r: 0.85, open: true }); break; }
-        case 'cairn': look = cover > 0.3 ? Math.min(1, cover * 1.5) : 0; make = (b) => cairn(b, M, cover, st.id); h = 1.15; r = 0.45; this.solids.push({ x: cx, z: cz, r: 0.38 }); break; // #145
-        case 'snare': look = `${st.cord ? 'cord' : ''}${st.result === 'lost' ? 'lost' : st.baited ? 'baited' : ''}`; make = (b) => snare(b, M, st); h = 1.9; r = 0.4; break;
+        case 'rack': { const load = this.rackNow(); look = `${load.fish},${load.meat}${up}`; make = (b) => rack(b, M, load, foot); h = 1.5; r = 0.75; this.solids.push({ x: cx, z: cz, r: 0.6, open: true }); break; }
+        case 'cache': { const full = this.kept(); look = `${full}${up}`; make = (b) => cache(b, M, full, st.id, foot); h = 3.4; r = 0.9; this.solids.push({ x: cx, z: cz, r: 0.85, open: true }); break; }
+        case 'cairn': look = `${cover > 0.3 ? Math.min(1, cover * 1.5) : 0}${up}`; make = (b) => cairn(b, M, cover, st.id, foot); h = 1.15; r = 0.45; this.solids.push({ x: cx, z: cz, r: 0.38 }); break; // #145
+        case 'snare': look = `${st.cord ? 'cord' : ''}${st.result === 'lost' ? 'lost' : st.baited ? 'baited' : ''}${up}`; make = (b) => snare(b, M, st); h = 1.9; r = 0.4; break;
         case 'tipup': { const flag = g.tipupFlag(st); look = `${flag}${set}`; make = (b) => tipup(b, M, flag); h = 0.8; r = 0.45; break; }
         case 'gillnet': { const ice = netIced(g, st); look = `${ice ? 'ice' : Math.min(3, st.foul ?? 0)}${set}`; make = (b) => gillnet(b, M, st, ice); h = 0.4; r = 1.1; break; }
         default: break;
@@ -586,10 +587,14 @@ function stretchedHide(b: Build, M: CampMats, k: number, moose: boolean) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.setIndex(ix); g.computeVertexNormals(); b.add(M.hide, g); lace();
 }
 function rack(b: Build, M: CampMats, load: { fish: number; meat: number }, foot: Foot) {
-  b.home = 'post';
-  for (const x of [-0.73, 0.73]) { cord(b, M, [x, 1.33, 0], 0.05); for (const z of [-0.16, 0.16]) cord(b, M, [x, 0.92, z * 1.02], 0.045); }
-  for (const x of [-0.75, 0.75]) for (const z of [-1, 1]) stand(b, M, [x, -0.15, z * 0.42], [x * 0.97, 1.45, -z * 0.06], 0.036, 0.028, foot);
-  for (const [y, z] of [[1.36, 0], [0.92, 0.16], [0.92, -0.16]] as const) b.log(M.bark, [-0.85, y, z], [0.85, y, z], 0.024, WOOD, 0.02);
+  b.home = 'post'; const I = M.raised;
+  const legs = [-0.75, 0.75].flatMap((x) => [-1, 1].map((z): [V, V] => [[x, -0.15, z * 0.42], [x * 0.97, 1.45, -z * 0.06]]));
+  if (I) b.add(M.bark.mat, rooted(raised('rack'), legs, 0.5, foot)).add(I.set, raised('rackcord'));
+  else {
+    for (const x of [-0.73, 0.73]) { cord(b, M, [x, 1.33, 0], 0.05); for (const z of [-0.16, 0.16]) cord(b, M, [x, 0.92, z * 1.02], 0.045); }
+    for (const [at, to] of legs) stand(b, M, at, to, 0.036, 0.028, foot);
+    for (const [y, z] of [[1.36, 0], [0.92, 0.16], [0.92, -0.16]] as const) b.log(M.bark, [-0.85, y, z], [0.85, y, z], 0.024, WOOD, 0.02);
+  }
   b.home = 'load';
   for (let i = 0; i < load.fish + load.meat; i++) {
     const x = -0.6 + i * 0.235, fish = i < load.fish;
@@ -610,21 +615,37 @@ function stand(b: Build, M: CampMats, at: V, to: V, r: number, r2: number, foot:
   const k = -foot(at[0], at[2]) / (to[1] - at[1]);
   b.log(M.bark, [at[0] + (at[0] - to[0]) * k, at[1] + (at[1] - to[1]) * k, at[2] + (at[2] - to[2]) * k], to, r, WOOD, r2);
 }
+/** The same for posts already built, which reach `deep` into the ground: what's below it is drawn down along each until that's deep enough where it stands. */
+function rooted(g: THREE.BufferGeometry, posts: [at: V, to: V][], deep: number, foot: Foot): THREE.BufferGeometry {
+  const p = g.attributes.position, ways = posts.map(([a, b]) => { const lx = (b[0] - a[0]) / (b[1] - a[1]), lz = (b[2] - a[2]) / (b[1] - a[1]), x = a[0] - a[1] * lx, z = a[2] - a[1] * lz; return { lx, lz, x, z, k: Math.max(1, (0.15 - foot(x, z)) / deep) }; });
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i); if (y >= 0) continue;
+    const off = (w: typeof ways[0]) => Math.hypot(w.x + w.lx * y - x, w.z + w.lz * y - z), w = ways.reduce((a, c) => (off(c) < off(a) ? c : a)), d = y * (w.k - 1);
+    p.setXYZ(i, x + d * w.lx, y + d, z + d * w.lz);
+  }
+  return g;
+}
 /** A platform out of reach on four legs, open under its roof, with the food you're keeping stood on it in sacks and bundles (#206): fewer as it goes. */
 function cache(b: Build, M: CampMats, full: number, id: number, foot: Foot) {
-  b.home = 'post';
-  for (const x of [-0.65, 0.65]) for (const z of [-0.55, 0.55]) { stand(b, M, [x * 1.1, -0.3, z * 1.1], [x, 2.3, z], 0.085, 0.07, foot); b.log(M.bark, [x, 2.3, z], [x, 3.12, z], 0.05, WOOD, 0.045); }
-  // The ladder, with a rung more where its foot goes further down.
-  const down = foot(1.0, 0.68), low = Math.ceil(1 + down / 0.35); for (const z of [0.9, 0.45]) stand(b, M, [1.0, -0.1, z], [0.75, 2.4, z - (z > 0.5 ? 0.4 : 0.35)], 0.035, 0.035, () => down);
-  for (let i = low; i < 7; i++) b.log(M.bark, [1.0 - i * 0.036, i * 0.35, 0.9 - i * 0.057], [1.0 - i * 0.036, i * 0.35, 0.45 - i * 0.05], 0.022, WOOD);
-  b.home = 'load';
-  for (let i = 0; i < 8; i++) b.log(M.bark, [-0.9, 2.3, -0.65 + i * 0.185], [0.9, 2.3, -0.65 + i * 0.185], 0.07, '#8b7460');
-  for (const z of [-0.6, 0.6]) b.log(M.bark, [-0.78, 2.42, z], [0.78, 2.42, z], 0.05, '#94795f').log(M.bark, [-0.85, 3.12, z * 0.92], [0.85, 3.12, z * 0.92], 0.05, '#94795f');
-  for (const x of [-0.72, 0.72]) b.log(M.bark, [x, 2.42, -0.66], [x, 2.42, 0.66], 0.05, '#94795f');
-  for (let i = 0; i < 9; i++) b.log(M.bark, [-0.9 + i * 0.225, 3.22 + 0.02 * Math.sin(i * 2), -0.82], [-0.9 + i * 0.225, 3.22, 0.82], 0.07, '#7d6650');
-  for (const x of [-0.65, 0.65]) for (const z of [-0.55, 0.55]) cord(b, M, [x, 3.1, z], 0.075);
+  const I = M.raised, legs = [-0.65, 0.65].flatMap((x) => [-0.55, 0.55].map((z): [V, V] => [[x * 1.1, -0.3, z * 1.1], [x, 2.3, z]])), rails = [0.9, 0.45].map((z): [V, V] => [[1.0, -0.1, z], [0.75, 2.4, z - (z > 0.5 ? 0.4 : 0.35)]]);
+  if (I) {
+    b.home = 'post'; b.add(M.bark.mat, rooted(raised('cachelow'), [...legs, ...rails], 0.9, foot)).add(I.set, raised('cachelowcord'));
+    b.home = 'load'; b.add(M.bark.mat, raised('cachetop')).add(I.set, raised('cachetopcord'));
+  } else {
+    b.home = 'post';
+    for (const [at, to] of legs) { const [x, , z] = to; stand(b, M, at, to, 0.085, 0.07, foot); b.log(M.bark, [x, 2.3, z], [x, 3.12, z], 0.05, WOOD, 0.045); }
+    // The ladder, with a rung more where its foot goes further down.
+    const down = foot(1.0, 0.68), low = Math.ceil(1 + down / 0.35); for (const [at, to] of rails) stand(b, M, at, to, 0.035, 0.035, () => down);
+    for (let i = low; i < 7; i++) b.log(M.bark, [1.0 - i * 0.036, i * 0.35, 0.9 - i * 0.057], [1.0 - i * 0.036, i * 0.35, 0.45 - i * 0.05], 0.022, WOOD);
+    b.home = 'load';
+    for (let i = 0; i < 8; i++) b.log(M.bark, [-0.9, 2.3, -0.65 + i * 0.185], [0.9, 2.3, -0.65 + i * 0.185], 0.07, '#8b7460');
+    for (const z of [-0.6, 0.6]) b.log(M.bark, [-0.78, 2.42, z], [0.78, 2.42, z], 0.05, '#94795f').log(M.bark, [-0.85, 3.12, z * 0.92], [0.85, 3.12, z * 0.92], 0.05, '#94795f');
+    for (const x of [-0.72, 0.72]) b.log(M.bark, [x, 2.42, -0.66], [x, 2.42, 0.66], 0.05, '#94795f');
+    for (let i = 0; i < 9; i++) b.log(M.bark, [-0.9 + i * 0.225, 3.22 + 0.02 * Math.sin(i * 2), -0.82], [-0.9 + i * 0.225, 3.22, 0.82], 0.07, '#7d6650');
+    for (const x of [-0.65, 0.65]) for (const z of [-0.55, 0.55]) cord(b, M, [x, 3.1, z], 0.075);
+  }
   // Boughs under the roof poles keep the wet off.
-  if (M.thatch.map) { boughs(b, M, [0, 3.3, 0.86], [1.9, 0, 0], [0, 0, -1.74], [0, 1, 0], id); fringe(b, M, [-0.95, 3.32, 0.8], [0.95, 3.32, 0.8], [0, -0.17, 0.12], [0, 0.5, 1], id); fringe(b, M, [-0.95, 3.32, -0.8], [0.95, 3.32, -0.8], [0, -0.17, -0.12], [0, 0.5, -1], id + 1); for (const s of [-1, 1]) { fringe(b, M, [s * 0.92, 3.32, -0.85], [s * 0.92, 3.32, 0.85], [s * 0.12, -0.17, 0], [s, 0.5, 0], id + 2 + s); } for (const z of [-0.5, 0.45]) b.log(M.bark, [-1.05, 3.42, z], [1.05, 3.41, z + 0.06], 0.035, WOOD, 0.028); }
+  if (M.thatch.map) { boughs(b, M, [0, 3.3, 0.86], [1.9, 0, 0], [0, 0, -1.74], [0, 1, 0], id); fringe(b, M, [-0.95, 3.32, 0.8], [0.95, 3.32, 0.8], [0, -0.17, 0.12], [0, 0.5, 1], id); fringe(b, M, [-0.95, 3.32, -0.8], [0.95, 3.32, -0.8], [0, -0.17, -0.12], [0, 0.5, -1], id + 1); for (const s of [-1, 1]) { fringe(b, M, [s * 0.92, 3.32, -0.85], [s * 0.92, 3.32, 0.85], [s * 0.12, -0.17, 0], [s, 0.5, 0], id + 2 + s); } if (!I) for (const z of [-0.5, 0.45]) b.log(M.bark, [-1.05, 3.42, z], [1.05, 3.41, z + 0.06], 0.035, WOOD, 0.028); }
   // The corners fill first, then the edges, and the middle last, so a few still show from any side.
   const r = rand(id * 13 + 5), SPOTS = [[0.45, 0.32], [-0.42, -0.3], [-0.45, 0.3], [0.4, -0.32], [0, 0.34], [-0.02, -0.33], [0.47, 0], [-0.47, 0.01], [0.02, 0]];
   for (let i = 0; i < CACHE_BUNDLES[full]; i++) {
@@ -634,7 +655,20 @@ function cache(b: Build, M: CampMats, full: number, id: number, foot: Foot) {
   }
 }
 /** #145: stones stacked smaller to the top, about knee-high: a mark you can pick out across open ground, no two alike. */
-function cairn(b: Build, M: CampMats, cover: number, id: number) {
+function cairn(b: Build, M: CampMats, cover: number, id: number, foot: Foot) {
+  if (M.raised) {
+    // One of three piles laid stone by stone in Blender, each let down to where it lies closest, and turned its own way.
+    const n = Math.abs(id) % CAIRNS.length, turn = id * 2.4, k = 1.08 + 0.12 * Math.abs(Math.sin(id * 1.7)), c = Math.cos(turn) * k, s = Math.sin(turn) * k; b.at = trs([0, -0.05, 0], [0, turn, 0], [k, k, k]); // bedded in a little
+    for (const { stone: i, at, size, turn: lie, light, tone } of CAIRNS[n]) {
+      // The stones at its foot go on down where the ground falls away under their outer edge.
+      const down = at[1] < 0.12 ? foot((at[0] * c + at[2] * s) * 1.4, (at[2] * c - at[0] * s) * 1.4) / k : 0, g = rock(i).applyMatrix4(trs([at[0], at[1] + down / 2, at[2]], lie as V, [size[0], size[1] - down, size[2]])), q = g.attributes.normal, col = new Float32Array(q.count * 3), t = new THREE.Color(['#625e57', '#4f4d48', '#6b645b', '#575550'][tone]);
+      // Darker where its neighbours keep the sky off it: `light` is how much there is of it to each side (+x, +y, +z, then the other ways).
+      for (let j = 0; j < q.count; j++) { let sky = 0; for (let a = 0; a < 3; a++) { const v = q.getComponent(j, a); sky += light[v > 0 ? a : a + 3] * v * v; } t.toArray(col, j * 3); for (let a = 0; a < 3; a++) col[j * 3 + a] *= sky; }
+      b.add(M.rock, g.setAttribute('color', new THREE.BufferAttribute(col, 3)));
+    }
+    if (cover > 0.3) { const g = raised(`cairnsnow${(n + 1) as 1 | 2 | 3}`), p = g.attributes.position, thin = 1 - 0.75 * Math.min(1, cover * 1.5); for (let j = 0; j < p.count; j++) p.setY(j, p.getY(j) - thin * g.attributes.uv.getX(j) * 0.1); g.deleteAttribute('color'); b.add(M.snow, g, SNOW); } // (their places on a picture they haven't got say how deep it lies)
+    b.at = null; return;
+  }
   const r = rand(id * 7 + 3), n = 4 + Math.floor(r() * 3), FLAT = [3, 1, 2, 0], ROUND = [4, 6, 5];
   let y = -0.06;
   for (let i = 0; i < n; i++) {
@@ -645,6 +679,7 @@ function cairn(b: Build, M: CampMats, cover: number, id: number) {
     y += h * 0.8; // settled into the one below
   }
 }
+const CAIRNS: { stone: number; at: number[]; size: number[]; turn: number[]; light: number[]; tone: number }[][] = cairns;
 const FLAG = '#ff3d00';
 /** A trapper's flag, tall and orange, to find the snare again by over brush and snow (the 2D game's has one too). */
 function snareFlag(b: Build, M: CampMats) {
@@ -659,6 +694,12 @@ function snareFlag(b: Build, M: CampMats) {
   bent(b, M.cloth, [[-0.565, 1.71, -0.02], [-0.561, 1.79, -0.02], [-0.558, 1.86, -0.02]], [0.024, 0.043, 0.024], FLAG, undefined, 6, 8);
 }
 function snare(b: Build, M: CampMats, st: Structure) {
+  const I = M.raised;
+  if (I) {
+    const lost = st.result === 'lost'; b.add(M.bark.mat, raised('snare')).add(I.set, raised('snarecord')).add(M.bough, raised('snarebough'));
+    b.add(st.cord ? I.set : M.plain, raised(st.cord ? (lost ? 'nooselost' : 'noose') : lost ? 'wirelost' : 'wire')); if (st.baited && !lost) b.add(M.plain, raised('bait'));
+    return;
+  }
   snareFlag(b, M); const r = rand(st.id * 5 + 1);
   b.log(M.bark, [-0.4, -0.12, 0], [-0.36, 0.56, 0.01], 0.026, WOOD, 0.022).log(M.bark, [0.41, -0.12, 0.02], [0.36, 0.52, 0], 0.024, WOOD, 0.02).log(M.bark, [-0.47, 0.47, 0.03], [0.46, 0.44, 0.025], 0.021, WOOD, 0.015);
   cord(b, M, [-0.367, 0.465, 0.015], 0.035); cord(b, M, [0.365, 0.442, 0.012], 0.035);
