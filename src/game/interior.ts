@@ -115,6 +115,8 @@ export class InteriorScene extends Phaser.Scene {
   private player!: Phaser.GameObjects.Image;
   private pos = { x: 0, y: 0 };
   private facing: Facing = 'up';
+  /** Real ms you've stood where you are. */
+  private stood = 0;
   private walkT = 0;
   private flameAcc = 0;
   private key = '';
@@ -190,7 +192,7 @@ export class InteriorScene extends Phaser.Scene {
     this.add.image(0, 0, 'int_light').setOrigin(0, 0).setScale(2).setDepth(5000).setBlendMode(Phaser.BlendModes.MULTIPLY);
     // You come in through the door.
     this.pos = { x: (L.door.x0 + L.door.x1) / 2, y: L.floor.y1 - 2 };
-    this.facing = 'up';
+    this.facing = 'up'; this.stood = 0;
     this.player = stand(this.add.image(this.pos.x, this.ry(this.pos.y), 'surv_up0').setOrigin(0.5, 1), 1 / OBJ_ART);
     this.fit();
     this.scale.on(Phaser.Scale.Events.RESIZE, this.fit, this);
@@ -316,8 +318,12 @@ export class InteriorScene extends Phaser.Scene {
       const f0 = Math.floor(this.walkT) % WALK_FRAMES;
       this.walkT += dt * 7.5 * Math.max(0.5, throttle) * motion.cadence * (motion.limp ? limpRate(f0) : 1);
     } else this.walkT = 0;
+    // Deep winter: shut in for days, you can't stand still in here either.
+    this.stood = moving || busy || ws.radioUp() ? 0 : this.stood + dt * 1000;
+    const fidget = ws.fidget(this.stood);
+    if (fidget) { this.facing = fidget.facing; this.player.setFlipX(fidget.flip); }
     if (this.facing !== 'side') this.player.setFlipX(false);
-    const frame = moving ? Math.floor(this.walkT) % WALK_FRAMES : 0;
+    const frame = moving ? Math.floor(this.walkT) % WALK_FRAMES : fidget?.frame ?? 0;
     // #53: the same body as outside: its look, a shiver or a sway standing still.
     const look = bodyKey(bodyLook(g.s.survivor, g.s.frostbite));
     // #72: the radio up for a check-in.

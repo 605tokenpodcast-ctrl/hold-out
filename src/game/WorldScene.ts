@@ -53,7 +53,9 @@ import { Plumes } from './plumeLayer';
 import { BearShape } from './bearLayer';
 import { FireLitTrees } from './firelitLayer';
 import { FIRELIT_DARK } from './firelit';
-import { lookout } from './lookout';
+import { lookout, LOOKOUT_MAX } from './lookout';
+import { Opening, OPEN_ZOOM, RESTLESS_FROM, restless } from './mind-look';
+import { shutIn } from '../sim/mind';
 import {
   planPickup, planVisit, introFlight, framing, meetAt, visitSound, decoyOn, decoySound, toneFor,
   TOTAL, INTRO, LEAD, ARRIVE, WALK, HEAR, MEET_AT, BACK_AT, LANDED_AT, DECOY_SECS, type Ground, type Pickup, type Decoy,
@@ -82,6 +84,8 @@ interface Fire {
   tier: FireTier; look: FireLook; sparks: Phaser.GameObjects.Particles.ParticleEmitter | null;
 }
 const SHELTERS = ['leanto', 'debris', 'aframe', 'quinzhee', 'cabin'];
+/** The headlamp comes on at this much dark. */
+const LAMP_FROM = 0.3;
 /** #95: how far ahead of you the headlamp's beam centres (world px). */
 const LAMP_AHEAD = 24;
 
@@ -846,10 +850,20 @@ export class WorldScene extends Phaser.Scene {
   applyZoom(z: number) {
     this.cameras.main.setZoom(z, z * VIEW_K);
   }
+  /** Real ms you've stood where you are. */
+  private stood = 0;
+  /** Deep winter: how you've turned about, `still` ms after you stopped (mind-look.ts); the room inside asks too. */
+  fidget(still: number) {
+    const shut = this.ui.cues?.reducedMotion ? 0 : shutIn(this.game2);
+    if (still < 1000) this.restive = shut; // as bad as it was when you stopped, so the turns keep time while it eases
+    return shut < RESTLESS_FROM ? null : restless(this.restive, still);
+  }
+  private restive = 0;
   /** #90: how far the view has eased out for high ground (1 = usual), what it's easing to, and for which tile. */
   private outNow = 1;
   private outWant = 1;
   private outTile = -1;
+  private readonly opening = new Opening();
   private lookOut(dt: number) {
     const g = this.game2, s = g.s;
     if (this.pickupPlan || this.inside) return;
@@ -858,11 +872,13 @@ export class WorldScene extends Phaser.Scene {
       this.outTile = ti;
       this.outWant = lookout(g.world.heights, g.world.w, g.world.h, tx, ty, (x, y) => !!this.treeAt(x, y));
     }
-    if (Math.abs(this.outWant - this.outNow) < 0.002) return;
+    // Deep winter: and for a few seconds when you get out of camp at last, or stand somewhere you've never been.
+    const open = this.opening.step(g, this.time.now), want = Math.max(1 - LOOKOUT_MAX - OPEN_ZOOM / 2, this.outWant - (this.ui.cues?.reducedMotion ? 0 : OPEN_ZOOM * open));
+    if (Math.abs(want - this.outNow) < 0.002) return;
     // Slow and smooth: the land opens out as you top the rise.
     const k = Math.min(1, dt * 0.9);
-    this.outNow += (this.outWant - this.outNow) * k;
-    if (Math.abs(this.outWant - this.outNow) < 0.002) this.outNow = this.outWant;
+    this.outNow += (want - this.outNow) * k;
+    if (Math.abs(want - this.outNow) < 0.002) this.outNow = want;
     this.applyZoom(this.baseZoom() * this.outNow);
     this.sky.fit();
     this.updateView();
@@ -902,7 +918,7 @@ export class WorldScene extends Phaser.Scene {
     // #94: firelight up the side of the trunks round a burning fire.
     this.firelit?.lights(out, dark);
     // Your headlamp after dark (#95): a beam on what's ahead of you, a little spill round you.
-    if (dark > 0.3) {
+    if (dark > LAMP_FROM) {
       const f = this.facing, ax = f === 'side' ? (this.player.flipX ? -1 : 1) : 0, ay = f === 'up' ? -1 : f === 'down' ? 1 : 0;
       const px = this.player.x, py = this.player.y - lift(10);
       out.push({ x: px, y: py, r: 32, color: [205, 214, 232], a: 0.5 });
@@ -1223,7 +1239,12 @@ export class WorldScene extends Phaser.Scene {
     this.dripsFall(this.time.now);
     // At work you've trodden yourself a place in the snow.
     if (this.far.sunk && (g.s.exit || this.busy)) this.player.y = this.footY + lift(this.far.wade(dt, 0, this.player, { x: this.player.x, y: this.footY }, false));
-    if (g.s.exit || this.busy || this.ui.paused()) { this.walking = false; this.walkDir.x = 0; this.walkDir.y = 0; this.syncGhost(); return; }
+    if (g.s.exit || this.busy || this.ui.paused()) { this.walking = false; this.walkDir.x = 0; this.walkDir.y = 0;
+      // Not left with a foot in the air behind a menu, if you were just turning about.
+      if (this.stood && !this.work) this.player.setTexture(survTexture(this, this.facing, 0, bodyKey(bodyLook(g.s.survivor, g.s.frostbite))));
+      this.stood = 0;
+      this.syncGhost(); return;
+    }
 
     const v = g.s.survivor, motion = bodyMotion(v, g.s.frostbite);
     // Movement (not while you're inside: then the stick walks you round the shelter instead).
@@ -1247,10 +1268,14 @@ export class WorldScene extends Phaser.Scene {
       this.walkT += dt * 7.5 * Math.max(0.5, throttle) * motion.cadence * (motion.limp ? limpRate(f0) : 1);
     } else this.walkT = 0;
     this.walking = moving;
+    // Deep winter: after days shut in at camp you can't stand still; you turn about, a step or two on the spot.
+    this.stood = moving || this.goal || this.inside || hold || this.radioUp() ? 0 : this.stood + dt * 1000;
+    const fidget = dark > LAMP_FROM ? null : this.fidget(this.stood); // (by headlamp you keep the beam on what's in front of you)
+    if (fidget) { this.facing = fidget.facing; this.player.setFlipX(fidget.flip); }
     // #89: the camera leads the way you walk (keys or stick), back to resting a little up the map.
     const ml = Math.hypot(mx, my);
     this.walkDir.x = moving && ml ? mx / ml : 0; this.walkDir.y = moving && ml ? my / ml : 0;
-    const frame = moving ? Math.floor(this.walkT) % WALK_FRAMES : 0;
+    const frame = moving ? Math.floor(this.walkT) % WALK_FRAMES : fidget?.frame ?? 0;
     // #50: a footstep as each foot lands (frames 1 and 3), on whatever the ground is. Counted by
     // stride rather than by the frame shown, so a slow device that skips frames still hears them.
     // #74: with a sprain, the bad foot (frame 1) lands soft.

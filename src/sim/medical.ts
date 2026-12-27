@@ -5,6 +5,7 @@ import { sunTimes } from './climate';
 import { hash2 } from './rng';
 import type { Action } from './state';
 import { laterWords } from './data';
+import { daysShut } from './mind';
 
 /** #99: a salt for the hour the medics come, so it shares no stream with anything else. */
 const CHECKIN_SALT = 0x0c4ec1;
@@ -66,6 +67,7 @@ export function medicalCheckin(g: Game, unscheduled = false) {
   const advice: string[] = [];
   if ((v.vitC ?? 100) < B.VITC_WARN) advice.push('brew some spruce-needle tea for those gums');
   if ((g.s.leanDays ?? 0) >= B.LEAN_WARN) advice.push('get some fat in you: fish, marrow, the fat off a kill');
+  if (daysShut(g) >= B.MIND_SEEN) advice.push('get out of sight of camp for a while, you have been looking at the same few trees too long');
   const tip = advice.length ? ` And ${advice.join(', and ')}.` : '';
   if (flags.length) {
     v.warned.checkin = true;

@@ -364,6 +364,28 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
   };
 
   const far = farCountry(g, { home, goTo, goHome, find, feed, drinkUp, eatMeal, cordage, gather, okToWork, stock, iceSafe: () => iceSafe, cabined: () => !!built('cabin') || !!built('aframe') || !!built('quinzhee') });
+  /**
+   * Deep winter, step 3: when the log has said the walls are closing in, a walk on the next fair day, out of sight of
+   * camp and round through country not walked before, by way of any fresh tracks; and with no new country left, an hour out there.
+   */
+  let bearing = 0, ring = 19, told = 0;
+  const walkOut = (): boolean => {
+    for (let i = g.s.log.length - 1; i >= 0 && g.s.log[i].minute >= g.s.minute - 1440; i--) if (g.s.log[i].tone === 'warn' && /hardly been out of sight|out of sight of this place|arguing out loud|been pacing|staring at one log|snap at a twig|out of this camp|listening for a voice/.test(g.s.log[i].text)) told = g.day;
+    if (!told || g.hour < 9 || g.hour > 14 || !okToWork() || v.core < 97.5 || g.air < -20 || ['blizzard', 'snow'].includes(g.climate.weather)) return false;
+    const from = g.s.minute, spirits = () => g.s.log.some((e) => e.minute >= from && e.tone === 'good' && /never (stood|walked|crossed|been|seen)|no camp|sight of camp|Camp (can wait|is out of sight)|thought of camp/.test(e.text));
+    feed(400);
+    for (let n = 0; n < 9 && !spirits() && okToWork() && v.core >= 96.8; n++) {
+      const x = Math.floor(home.x + Math.cos(bearing) * ring), y = Math.floor(home.y + Math.sin(bearing) * ring);
+      bearing += 0.4;
+      if (bearing > 2 * Math.PI) { bearing = 0; ring += 8; }
+      const spot = [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]].map(([dx, dy]) => [x + dx, y + dy]).find(([a, b]) => g.inBounds(a, b) && g.canWalk(a, b) && (isLand(g.tileAt(a, b)) || iceSafe));
+      if (spot && goTo(spot[0] + 0.5, spot[1] + 0.5, FAR)) { const a = g.has('bow') && g.huntOdds('bow').tracks ? find('hunt') : undefined; if (a) HUNTER.take(g, a); if (g.s.carcass) break; }
+    }
+    for (let n = 0; n < 8 && !spirits() && v.core >= 96.8 && dist(g.s.x, g.s.y, home.x, home.y) > 15; n++) g.realTick(10, false);
+    if (spirits()) told = 0;
+    goHome();
+    return g.s.minute > from;
+  };
   const noRoom = new Set<string>();
   const tried = new Map<string, number>();
   const once = (what: string) => { if (tried.get(what) === g.day) return false; tried.set(what, g.day); return true; };
@@ -477,6 +499,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
       }
     }
     if (goes() && far.yard()) continue;
+    if (habit !== 'stays' && walkOut()) continue;
     // Smoke or salt surplus fresh food so it keeps and doesn't draw the bear.
     if (fresh() >= 3000 || (h >= 17 && fresh() >= 1000)) {
       const a = (built('rack') ? find('smoke') : undefined) ?? find('salt');

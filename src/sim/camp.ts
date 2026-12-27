@@ -11,6 +11,7 @@ import * as WINTER from './winter';
 import * as COUNTRY from './country';
 import * as QZ from './quinzhee';
 import * as TRAPLINE from './trapline';
+import * as MIND from './mind';
 
 export function storm(g: Game, p: number) {
   for (const st of [...g.s.structures]) {
@@ -264,6 +265,7 @@ export function finishBuild(g: Game, st: Structure) {
   g.log(`${r.name} finished.`, 'good');
   if (st.type === 'cabin') g.onPublic?.(`finished a log cabin on day ${g.day}`);
   if (st.type !== 'cairn') g.event(`built a ${r.name.toLowerCase()}`);
+  if (r.minutes >= B.MIND_WORK) MIND.finished(g);
   g.onStructures?.();
 }
 

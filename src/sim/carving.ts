@@ -11,6 +11,7 @@ import type { Game } from './game';
 import type { Action } from './state';
 import * as B from './balance';
 import * as COUNTRY from './country';
+import * as MIND from './mind';
 
 export interface Piece { id: string; name: string; evenings: number; done: string }
 export const PIECES: Piece[] = [
@@ -59,6 +60,7 @@ export function carveAction(g: Game): Action[] {
     (g.s.carved ??= []).push(p.id);
     g.log(p.done, 'good');
     g.event(`carved ${p.name}`);
+    MIND.finished(g);
     g.onStructures?.();
   }, g.s.dayFlags.used.includes('carve') ? 'You\'ve carved this evening already' : !light(g) ? 'Too dark to carve. Sit by the fire or light the lamp' : g.count('stick') < 1 ? 'Needs a stick to carve' : undefined, 'carve')];
 }

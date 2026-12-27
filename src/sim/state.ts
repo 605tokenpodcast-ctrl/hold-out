@@ -11,6 +11,7 @@ import { FILM } from './balance';
 import type { Sighting, Photo } from './camera';
 import { SIM_VERSION } from './version';
 import type { YardState } from './yard';
+import type { Broke, MindState } from './mind';
 
 export const SAVE_VERSION = 3;
 export const START_MINUTE = 8 * 60; // Day 1, 8:00 AM
@@ -126,7 +127,7 @@ export interface GameState {
   rng: number;
   lastDay: number;
   /** workMin: minutes of work, camp chores or walking (#106); fireEve: minutes by a fire from 6 PM (#48 long nights). */
-  dayFlags: { day: number; used: string[]; kcalEaten: number; events: string[]; reps?: Record<string, number>; fatKcal?: number; workMin?: number; fireEve?: number; fam?: Record<string, number> };
+  dayFlags: { day: number; used: string[]; kcalEaten: number; events: string[]; reps?: Record<string, number>; fatKcal?: number; workMin?: number; fireEve?: number; fam?: Record<string, number>; /** Out of sight of camp (minutes awake), new squares of country walked into, and what broke the run at camp (mind.ts). */ away?: number; fresh?: number; got?: Broke };
   realMsPlayed: number;
   /** Online challenge code, if this run is part of one. */
   challenge?: string;
@@ -220,6 +221,8 @@ export interface GameState {
   carving?: { piece: string; evenings: number } | null;
   /** Deep winter: what you've seen of the moose yard, and what they know of you. */
   yard?: YardState;
+  /** Deep winter, step 3: days shut in at camp, and where you have walked (mind.ts). A run saved before it has none till its next step. */
+  mind?: MindState;
   /** Deep winter: where hares were caught lately (tile and day): that ground is thinned out for a while. */
   caught?: [x: number, y: number, day: number][];
   /** Deep winter: evenings of work in the toboggan so far. */
@@ -395,6 +398,7 @@ export function newGame(seedText: string, slot: number, kit: string[], name = 'Y
     leanDays: 0,
     explored: '',
     stormDays: 0,
+    mind: { shut: 0, been: '' },
     burnMin: 0,
     inputs: [['v', SIM_VERSION]],
     worldGen: WORLD_GEN,

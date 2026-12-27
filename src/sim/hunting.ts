@@ -16,6 +16,7 @@ import { Rng, clamp, hash2 } from './rng';
 import { darkness, dayOf, hourOf } from './climate';
 import { ANYWHERE, bigKind, birdOf, huntedForNothing, takeBig, takeBird, type HuntOdds } from './wildlife';
 import { yardHere, yardStirred } from './yard';
+import { ranged } from './mind';
 import type { Action } from './state';
 
 export type Weapon = 'bow' | 'sling';
@@ -189,6 +190,7 @@ export function stalk(g: Game, a: Action, odds: HuntOdds) {
     if (done < a.minutes) { g.log('You ran out of time before finishing.', 'warn'); return; }
     if (odds.yard) yardStirred(g);
     huntedForNothing(g, weapon);
+    ranged(g, a.minutes);
     return;
   }
   const seed = Math.floor(roll() * 4294967296), own = new Rng(hash2(seed, 1)), to = Math.max(1, clamp(showsAt(g, weapon, own.next()), 1, a.minutes - 5));
@@ -211,7 +213,7 @@ function showsAt(g: Game, weapon: Weapon, k: number): number {
 /** What comes of a shot, or of letting it go. */
 export function loose(g: Game, shot: Shot | null): Outcome {
   const q = g.s.quarry!, big = BUILD[q.kind].neck !== null, bow = q.weapon === 'bow';
-  const after = (more: number, busy = 1.5) => { g.advance(q.rest + more, busy); if (yardHere(g)) yardStirred(g); };
+  const after = (more: number, busy = 1.5) => { g.advance(q.rest + more, busy); ranged(g, bow ? B.HUNT_MIN : B.SLING_MIN); if (yardHere(g)) yardStirred(g); };
   g.s.quarry = null;
   if (!shot) { g.log(big ? `The ${q.kind} drifts back into the timber, and that was your chance.` : `The ${q.kind} is gone into the brush.`); if (bow) g.morale(-2); after(0); return 'left'; }
   const flown = flight(q, shot), hit = flown.where, luck = luckOf(q), roll = () => luck.next();

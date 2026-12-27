@@ -2,7 +2,8 @@ import type { Game } from '../sim/game';
 import { darkness, iceState, dayClimate, goldenWindow, snowCover } from '../sim/climate';
 import { weatherBlend, skySigns } from '../game/weather-look';
 import { chopVoice, type WorkSound } from '../game/work-look';
-import { weatherMix, blendMix, windAhead, bodyMix, LIMP_SOFT, fireMix, fireFall, iceBooms, wolvesIn, FIRE_HEAR, STEP, SLIDE, squelch, surfaceAt, towards, readPrefs, WALLS_HZ, gustDepth, roofGroanEvery, dripInsideEvery, prowlRate, conditionMix, meltHiss, unease, uneaseGap, uneaseLevel, uneasePick, type FireMix, type Surface, type Where, type SoundPrefs, type CondMix } from './sound-mix';
+import { Opening } from '../game/mind-look';
+import { weatherMix, blendMix, windAhead, bodyMix, LIMP_SOFT, fireMix, fireFall, iceBooms, wolvesIn, FIRE_HEAR, STEP, SLIDE, squelch, surfaceAt, towards, readPrefs, WALLS_HZ, gustDepth, roofGroanEvery, dripInsideEvery, prowlRate, conditionMix, meltHiss, unease, uneaseGap, uneaseLevel, uneasePick, wallsPick, type FireMix, type Surface, type Where, type SoundPrefs, type CondMix } from './sound-mix';
 import { NO_CUES, type Cues } from '../game/condition';
 import { Tile } from '../sim/world';
 import type { Structure } from '../sim/state';
@@ -120,6 +121,7 @@ export class Sound {
   toggle(): boolean {
     this.enabled = !this.enabled;
     this.save();
+    this.opening = new Opening(); this.opened = 0; // what you did unheard is past
     if (this.enabled) { this.init(); void this.ctx?.resume(); } else { void this.ctx?.suspend(); this.stopTimers(); }
     return this.enabled;
   }
@@ -248,7 +250,8 @@ export class Sound {
     // #82: something heavy round a smelly camp at night; yips at a kill.
     if (playing) this.visitors(g);
     // #48: low spirits at night, out in the open: the dark starts to play tricks.
-    if (playing) this.uneasy(g, at.inside);
+    if (playing) this.uneasy(g, at.inside, cues.walls);
+    if (playing) this.outAtLast(g);
     // #47/#50: a dead snag close by creaks in the wind.
     const snag = playing && !at.inside && (w === 'wind' || w === 'blizzard') && performance.now() > this.nextCreak ? this.snagNear(g) : null;
     if (snag) {
@@ -385,15 +388,29 @@ export class Sound {
    * #48: morale low, night, out in the open: now and then a sound with nothing behind it, a branch
    * breaking far off, a twig snapping close by, a murmur from nowhere. Once a minute at most, quiet,
    * and never with reduced motion asked for (the look still changes; only these stingers stop).
+   * Deep winter: inside, after days that never left camp, it's the walls easing, and that same murmur.
    */
-  private uneasy(g: Game, inside: boolean) {
+  private uneasy(g: Game, inside: boolean, walls: number) {
     const now = performance.now();
-    const k = this.still ? 0 : unease(g.s.survivor.morale, darkness(g.day, g.hour), inside);
+    const k = this.still ? 0 : unease(g.s.survivor.morale, darkness(g.day, g.hour), inside, walls);
     if (k <= 0) { this.nextUnease = Math.max(this.nextUnease, now + 20000); return; }
     if (now < this.nextUnease) return;
     this.nextUnease = now + uneaseGap(k, Math.random()) * 1000;
+    if (inside) {
+      if (wallsPick(Math.random()) === 'creak') { this.creak(0.3 + 0.3 * k, 0.75); this.mark('walls'); } else this.call('murmur', null, uneaseLevel(k));
+      return;
+    }
     const kind = uneasePick(Math.random());
     this.call(kind, kind === 'murmur' ? null : kind === 'crack' ? this.around(14, 26) : this.around(2.5, 4.5), uneaseLevel(k));
+  }
+
+  private opening = new Opening();
+  private opened = 0;
+  /** Deep winter: out of camp at last, or somewhere you've never been: one long breath, in and out. */
+  private outAtLast(g: Game) {
+    const k = this.opening.step(g, performance.now());
+    if (k > 0 && !this.opened) { this.breath(0.05, 5.5); this.mark('out'); }
+    this.opened = k;
   }
 
   // ---------- #76 where sounds come from ----------
@@ -662,7 +679,7 @@ export class Sound {
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime, inn = every * 0.32, out = every * 0.45;
     for (const [at, len, hz, gain] of [[0, inn, 1300, level * 0.8], [inn + 0.05, out, 750, level]] as const) {
-      const src = ctx.createBufferSource(); src.buffer = this.white;
+      const src = ctx.createBufferSource(); src.buffer = this.white; src.loop = true; // the noise is two seconds long, and a slow breath longer
       const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.9;
       f.frequency.setValueAtTime(hz * 0.85, t + at); f.frequency.linearRampToValueAtTime(hz * 1.1, t + at + len);
       const gn = ctx.createGain();
@@ -925,6 +942,7 @@ export class Sound {
 
   /** Fade everything out (back at the title screen). */
   silence() {
+    this.opening = new Opening(); this.opened = 0; // and nothing of the run is kept
     if (!this.ctx) return;
     for (const gn of [this.windGain, this.rainGain, this.hushGain, this.roarGain, this.hissGain, this.ringGain, this.thrumGain]) gn?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.5);
     this.fireLevel = 0;
