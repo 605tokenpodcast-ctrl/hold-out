@@ -369,6 +369,11 @@ export class Build {
     for (const list of this.parts.values()) for (const g of list) { const p = g.attributes.position, c = g.attributes.color; for (let i = 0; i < p.count; i++) { const f = k(p.getX(i), p.getY(i), p.getZ(i)); if (f !== 1) c.setXYZ(i, c.getX(i) * f, c.getY(i) * f, c.getZ(i) * f); } }
     return this;
   }
+  /** Keeps the snow off everything built so far where `under` says (indoors): snow goes by which way a face looks, so nothing there looks up. */
+  dry(under: (x: number, y: number, z: number) => boolean): this {
+    for (const list of this.parts.values()) for (const g of list) { const p = g.attributes.position, n = g.attributes.normal; for (let i = 0; i < p.count; i++) if (n.getY(i) > 0.1 && under(p.getX(i), p.getY(i), p.getZ(i))) { const k = Math.sqrt(0.99 / Math.max(1e-4, 1 - n.getY(i) ** 2)); n.setXYZ(i, n.getX(i) * k, 0.1, n.getZ(i) * k); } }
+    return this;
+  }
   box(mat: Stuff, at: V, size: V, color: THREE.ColorRepresentation = 0xffffff, rot: V = [0, 0, 0]): this {
     return this.add(mat, new THREE.BoxGeometry(...size), color, trs(at, rot));
   }

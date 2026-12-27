@@ -132,7 +132,7 @@ export class Stalk {
     const R = reachOf(q); this.size = BUILD[q.kind].long / ((R.near + R.far) / 2);
     this.m = new Creature(q.kind === 'ptarmigan' ? 'grouse' : q.kind);
     this.m.ground = (x, z) => this.at.floor(x / S, z / S);
-    if (q.kind === 'ptarmigan') this.m.look.white.value = 0.82;
+    if (q.kind === 'ptarmigan') this.m.look.white.value = 1;
     this.hands = this.arm();
     this.group.add(this.m.root, this.hands.root);
     const n = huntsBefore(), hint = words(!!BUILD[q.kind].neck);

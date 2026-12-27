@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import { patch, rand, type Patch } from './kit';
-import { groupShape, model, picture, relief, tiered } from './models';
+import { groupShape, model, picture, relief, tiered, type Model } from './models';
 
 /** The moose's yard in deep winter (yard3d.ts): its middle and how far it reaches (metres; 0: there's none yet). */
 export const YARD = { value: new THREE.Vector3() };
@@ -26,8 +26,8 @@ export const floraReady = () => !!model('flora') && !!model('wild');
  * A plant as a shape in three runs of triangles: whole, simpler, and simplest. `squares`: where on the picture its cards look, for those
  * that change with the season (the birch's cards take the first or the second).
  */
-export function plant(name: string, squares?: readonly number[]): THREE.BufferGeometry {
-  const g = model('flora')!.groups.get(name)!, geo = new THREE.BufferGeometry(), of = (end: string) => g.parts.find((p) => p.name === name + end)?.index[0] ?? [], runs: [number, number][] = [], all: number[] = [];
+export function plant(name: string, squares?: readonly number[], from: Model = 'flora'): THREE.BufferGeometry {
+  const g = model(from)!.groups.get(name)!, geo = new THREE.BufferGeometry(), of = (end: string) => g.parts.find((p) => p.name === name + end)?.index[0] ?? [], runs: [number, number][] = [], all: number[] = [];
   for (const [k, a] of Object.entries(g.attributes)) geo.setAttribute(k, k === 'normal' ? new THREE.BufferAttribute(Float32Array.from(a.array, (q) => q / 127), 3) : a.clone());
   if (squares) {
     const uv = geo.attributes.uv;
@@ -45,6 +45,8 @@ export function wild(name: string): THREE.BufferGeometry {
   g.computeBoundingBox();
   return g;
 }
+/** What's left of a felled birch: white-barked, no thicker than the tree was, and the cut on the sculpted things' picture. The spruce's stump stands in for it if it hasn't come. */
+export const birchStump = (): [THREE.BufferGeometry, string][] => model('birchstump') ? [[plant('birchstump_cut', undefined, 'birchstump'), 'dead'], [plant('birchstump_bark', undefined, 'birchstump'), 'stub']] : [[wild('stump'), 'dead']];
 /** Where single birch leaves lie in the picture's `fallen` square, in its dots (it's 512 of them across): from the left, from the top, wide, high. Found by ../art/leaves.py. */
 const LEAVES: readonly (readonly [number, number, number, number])[] = [[187, 103, 22, 28], [212, 106, 24, 29], [368, 107, 26, 31], [337, 114, 23, 20], [411, 118, 20, 25], [181, 144, 26, 22], [223, 184, 23, 23], [182, 206, 29, 23], [106, 213, 21, 26], [33, 258, 20, 24], [190, 269, 23, 27], [351, 276, 25, 22], [447, 278, 27, 27], [95, 297, 22, 24], [419, 305, 26, 22], [52, 315, 23, 21], [149, 352, 20, 22], [188, 359, 28, 22], [237, 366, 31, 23], [127, 382, 20, 25], [311, 396, 27, 22], [276, 399, 29, 24], [211, 405, 30, 25], [230, 440, 29, 22]];
 /**

@@ -1181,6 +1181,7 @@ export default class World3D implements World {
     this.sky.update(dt, this.me, C, open);
     const dark = this.sky.dark, wind = U.wind.value;
     U.eye.value.copy(C.position); U.zoom.value = Math.min(1, Math.tan(C.fov * Math.PI / 360) / 0.53); if (eyes) U.me.value.copy(C.position).addScaledVector(C.getWorldDirection(this.want), 0.4); else U.me.value.set(this.me.x, this.me.y + 1.1, this.me.z);
+    this.land.nearIce();
     const season = `${g.day}|${Math.floor(g.hour)}|${Math.round(g.season)}`;
     if (season !== this.seasonKey) {
       this.seasonKey = season; this.land.setSeason(g.season); this.setMarks();

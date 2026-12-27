@@ -32,7 +32,7 @@ import { gutsAt, gutsKind } from './guts';
 import { strayPlaces } from './quiver';
 import { DOORWAY, curtain, frameKey, frameSize, frameState, hangKey, hangs, hideFrame, hung, rawMat, swayOf, type Hung, type Kit as SkinKit } from './hides3d';
 import { Flame, PUFF, type Puffs, type Vent } from './fx';
-import { HOLE, between, cut, cutReady, gear, gearMats, gearReady, iceMats, iceReady, loadGear, loadRaised, onIce, laid, laidReady, raised, raisedReady, tool, toolMat, toolsReady } from './gear';
+import { HOLE, between, cut, cutReady, front, frontReady, gear, gearMats, gearReady, iceMats, iceReady, loadGear, loadRaised, onIce, laid, laidReady, raised, raisedReady, tool, toolMat, toolsReady } from './gear';
 import { BODY, CHIMNEY, hullOf, type Hull } from './eye';
 import type { Land } from './land';
 import type { Patch } from './contact';
@@ -140,21 +140,23 @@ export class CampMats {
   get laid() { if (!this.cover && laidReady()) { this.cover = { boughs: needleMat({ key: 'c-needles', cut: true }, true, true), bracken: rakedMat() }; this.all.push(...Object.values(this.cover).map(homely)); } return this.cover; }
   constructor(tex: Textures) {
     this.pit = tex.stone;
-    const lam = (o: THREE.MeshLambertMaterialParameters, key: string, snow = true, color?: string) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), { key, snow, cut: true, color });
+    const lam = (o: THREE.MeshLambertMaterialParameters, key: string, snow = true, color?: string, hold?: string) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), { key, snow, cut: true, color, hold });
+    // What's painted nearly black is indoors, where neither snow nor frost gets to it: you see in through a cabin's open door.
+    const OUT = 'smoothstep(0.06, 0.13, max(vColor.r, vColor.g))';
     // Bark on and bark off are two strips of one picture, so all the wood in camp is one mesh. Snow only settles on what's nearly level.
-    const timber = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.timber, normalMap: tex.timberN }), { key: 'c-timber', snow: true, color: GREYED, lie: [0.62, 1], hold: 0.9, cut: true, shine: { wet: 0.6, grain: 0.009 } });
+    const timber = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.timber, normalMap: tex.timberN }), { key: 'c-timber', snow: true, color: GREYED, lie: [0.62, 1], hold: `0.9 * ${OUT}`, cut: true, shine: { wet: 0.6, grain: 0.009 } });
     this.bark = { mat: timber, strip: TIMBER.bark, end: 0, ends: '#a89880' }; this.wood = { mat: timber, strip: TIMBER.wood, end: 1, ends: '#ffffff' }; this.spruce = { ...this.bark, end: 1, ends: '#fff0c4' }; this.birch = { ...this.bark, end: 1, ends: '#fff2d8' };
     // Burning wood: charred, with the fire showing in its cracks.
     const char = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.timber }), { key: 'c-char', cut: true, glow: '{ float k = vnoise(vWP.xz * 34.0 + vWP.y * 21.0) * vnoise(vWP.zx * 11.0 + vWP.y * 9.0 + uTime * 0.35); outgoingLight += vec3(2.6, 0.55, 0.06) * smoothstep(0.34, 0.62, k); }' });
     this.char = { mat: char, strip: TIMBER.wood, end: 1, ends: '#3a332e' };
-    this.duff = duffMat(tex, 'c-duff'); this.earth = duffMat(tex, 'c-earth', { snow: false }); // earth: under a roof, where no snow falls
+    this.duff = duffMat(tex, 'c-duff'); this.earth = duffMat(tex, 'c-earth', { snow: false, wet: 0 }); // earth: under a roof, where neither snow nor rain falls
     this.void = new THREE.MeshBasicMaterial({ vertexColors: true });
     this.bough = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.bough, alphaTest: 0.42, side: THREE.DoubleSide }), { key: 'c-bough', snow: true, cut: true });
     // Boughs laid close on a roof, row over row: one skin with a picture that tiles, and a ragged strip of tips for its edges (../art/blender/thatch.py). Snow sits on what's uppermost first; none on the side seen from within.
     const lodge = `if (gl_FrontFacing && uSnow > 0.2) { float up = normalize(vWN).y, l = dot(diffuseColor.rgb, vec3(3.0)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.97) * (0.72 + 0.4 * min(l * 1.6, 1.0)), 0.96 * smoothstep(0.0, 0.42, uSnow * (1.0 - 0.35 * uShed) * (0.42 + up * 0.5) - 0.7 + min(l * 1.3, 1.0) * 0.55 + (vnoise(vWP.xz * 2.6 + vWP.y * 2.0) - 0.5) * 0.45 + (vnoise(vWP.xz * 11.0 + vWP.y * 9.0) - 0.5) * 0.3)); }`;
     this.thatch = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.thatch, normalMap: tex.thatchN, side: THREE.DoubleSide }), { key: 'c-thatch', cut: true, color: lodge, shine: { wet: 0.5 } });
     this.eaves = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.eaves, alphaTest: 0.45, side: THREE.DoubleSide }), { key: 'c-eaves', cut: true, color: lodge });
-    this.plain = lam({}, 'c-plain');
+    this.plain = lam({}, 'c-plain', true, undefined, OUT);
     // Tarp: a fine woven grid, scuffed.
     const weave = 'diffuseColor.rgb *= (0.84 + 0.26 * vnoise(vWP.xz * 5.0 + vWP.y * 6.0)) * (0.94 + 0.12 * vnoise(vec2(vWP.x + vWP.z, vWP.y) * 90.0));';
     this.cloth = lam({ side: THREE.DoubleSide }, 'c-cloth', true, weave);
@@ -182,8 +184,8 @@ export class CampMats {
   }
 }
 /** Packed leaves, needles and earth, from the forest floor's own picture, laid on from three sides. */
-export function duffMat(tex: Textures, key: string, more: { color?: string; pars?: string; uniforms?: Record<string, THREE.IUniform>; snow?: boolean } = {}) {
-  return patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { key, snow: more.snow ?? true, lie: [0.35, 0.9], cut: true, shine: { wet: 0.6, grain: 0.012 }, uniforms: { uLitter: { value: tex.litter }, ...more.uniforms }, pars: `uniform sampler2D uLitter;${more.pars ?? ''}`, color: `{
+export function duffMat(tex: Textures, key: string, more: { color?: string; pars?: string; uniforms?: Record<string, THREE.IUniform>; snow?: boolean; wet?: number } = {}) {
+  return patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { key, snow: more.snow ?? true, lie: [0.35, 0.9], cut: true, shine: { wet: more.wet ?? 0.6, grain: 0.012 }, uniforms: { uLitter: { value: tex.litter }, ...more.uniforms }, pars: `uniform sampler2D uLitter;${more.pars ?? ''}`, color: `{
       vec3 an = abs(normalize(vWN)); an *= an; an /= an.x + an.y + an.z;
       vec3 t = texture2D(uLitter, vWP.zy * 0.7).rgb * an.x + texture2D(uLitter, vWP.xz * 0.7).rgb * an.y + texture2D(uLitter, vWP.xy * 0.7).rgb * an.z;
       diffuseColor.rgb *= t * t * 5.2;
@@ -359,7 +361,7 @@ export class Camp {
   private build() {
     const g = this.g, s = g.s, cover = snowCover(g.season), M = this.mats, lamp = this.lampIn();
     this.fires = []; this.pot = null; this.targets = []; this.solids = []; this.hulls = []; this.vents = []; this.chimneys = []; this.lips = [];
-    const hidden = new Set<number>(), clear: Solid[] = [], gone = new Set(this.parts.keys()), come = `${M.gear ? 'm' : ''}${M.tool ? 't' : ''}`, set = M.ice ? 'i' : '', up = M.raised ? 'r' : '', over = M.laid ? 'l' : ''; // the models from Blender change most things as they come
+    const hidden = new Set<number>(), clear: Solid[] = [], gone = new Set(this.parts.keys()), come = `${M.gear ? 'm' : ''}${M.tool ? 't' : ''}`, set = M.ice ? 'i' : '', up = M.raised ? 'r' : '', over = `${M.laid ? 'l' : ''}${frontReady() ? 'f' : ''}`; // the models from Blender change most things as they come
     const put: Put = (name, look, make, x, y, z, rot = 0) => {
       const now = `${look}|${come}`; let p = this.parts.get(name); gone.delete(name);
       if (p?.look !== now) { if (p) dispose(p.o); const b = new Build(); make(b); this.parts.set(name, p = { look: now, o: b.group() }); this.group.add(p.o); }
@@ -387,11 +389,13 @@ export class Camp {
         if (st.built) this.lips.push({ x: bx, z: bz, at: lipOf(st.type).map((p) => o.localToWorld(new THREE.Vector3(...p))) });
         for (let d = body.near + body.half * 0.7; d <= body.far - body.half * 0.4; d += body.half * 0.8) if (st.type !== 'leanto' || d > 1.2) this.solids.push({ x: cx + dx * d, z: cz + dy * d, r: body.half * 0.92 });
         for (let d = 0.1; d <= body.far - body.half * 0.5; d += 0.8) clear.push({ x: cx + dx * d, z: cz + dy * d, r: d < body.near ? 0.8 : body.half + 0.1 });
+        if (st.type === 'cabin') for (const s of [-1.3, 1.3]) clear.push({ x: cx + dx * 3.9 - dy * s, z: cz + dy * 3.9 + dx * s, r: 1.75 }); // its far corners, now that you can see in
         target(body.half * 0.95, st.type === 'cabin' ? 2.9 : st.type === 'debris' ? 1.3 : 2, bx, bz);
         for (const sp of this.plants.spots.values()) {
           const rx = sp.x - cx, rz = sp.z - cz; if (Math.abs(rx) > 7 || Math.abs(rz) > 7) continue;
           const f = rx * dx + rz * dy, w = Math.abs(-rx * dy + rz * dx);
           if (f > body.near - 0.4 && f < body.far + 0.4 && w < body.half + 0.45) hidden.add(sp.o.id);
+          else if (st.type === 'cabin' && sp.o.type === 'deadfall' && f > body.near) this.plants.shift(sp, ...(f > body.far ? [dx, dy, body.far + 2 - f] as const : [-dy * Math.sign(-rx * dy + rz * dx), dx * Math.sign(-rx * dy + rz * dx), body.half + 2 - w] as const)); // or its limbs would come in through the wall, where you can see them now
         }
         // A chimney or a smoke hole smokes; a lean-to's or a debris hut's fire burns out in front, and its smoke is its own.
         if (HEARTHS.includes(st.type)) {
@@ -1173,27 +1177,39 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     for (const s of [-1, 1]) b.add(M.duff, mossRoll([s * w, y, z0], [s * w, y, z1], [s, 0, 0])).add(M.duff, mossRoll([s * w, y + 0.1, z0], [s * door, y + 0.1, z0], [0, 0, 1]));
     b.add(M.duff, mossRoll([-w, y + 0.1, z1], [w, y + 0.1, z1], [0, 0, -1]));
   }
-  for (const x of [-door, door]) b.plank(M.wood, [x, 0.95, z0], [0.1, 1.95, 0.33], '#a58f70');
+  const F = done && frontReady(); if (!F) for (const x of [-door, door]) b.plank(M.wood, [x, 0.95, z0], [0.1, 1.95, 0.33], '#a58f70');
   if (!done) { b.tone((_, y) => 0.6 + 0.4 * clamp(y / 0.4 + 0.1)); if (stage === 2) for (let i = 0; i < 4; i++) for (const s of [-1, 1]) b.log(M.bark, [s * (w + 0.3), wall, z0 - i * len / 3], [0, peak, z0 - i * len / 3], 0.05, WOOD); return; }
   // Gables, with a backing so no daylight shows at their stepped ends.
   for (const z of [z0, z1]) for (let j = 0; j < 5; j++) { const t = 1 - (j + 0.4) / 5; beam([-w * t - 0.1, wall + 0.12 + j * 0.23, z], [w * t + 0.1, wall + 0.12 + j * 0.23, z], 0.122); }
   for (const z of [z0 - 0.03, z1 + 0.03]) b.add(M.duff, tri(w + 0.1, peak - wall + 0.08, 0), chink, trs([0, wall, z]));
   // Inside the doorway it falls away into the dark.
-  b.tone((x, y, z) => (z < z0 - 0.14 && z > z1 + 0.14 && Math.abs(x) < w - 0.06 && y < 2.2 ? 0.3 * Math.exp((z - z0) * 0.9) : 0.6 + 0.4 * clamp(y / 0.4 + 0.1)));
-  b.box(M.earth, [0, 0.03, z0 - 0.6], [w * 2 - 0.1, 0.06, 1.1], '#2a2016');
-  if (lit) firelit(b, M, w * 2 - 0.1, 2.1, [0, 1.0, z0 - 1.05], 0.34, [-0.75, -0.7], 1.5, 0.25); else b.add(M.void, new THREE.PlaneGeometry(w * 2 - 0.1, 2.1), '#080706', trs([0, 1.0, z0 - 1.05]));
-  // A door of split boards on leather hinges, wide and high enough to lap over its frame: standing ajar, or shut.
-  b.at = trs([-door - 0.02, 0, z0 + 0.19], [0, shut ? 0 : 0.95 + Math.PI, 0]);
-  for (let i = 0; i < 6; i++) b.plank(M.wood, [0.085 + i * 0.163, 0.94 + (r() - 0.5) * 0.03, 0], [0.158, 1.84 + r() * 0.04, 0.045], tint(), [0, 0, (r() - 0.5) * 0.006]);
-  for (const y of [0.38, 1.45]) b.plank(M.wood, [0.49, y, 0.04], [0.11, 0.9, 0.035], '#a58f70', [0, 0, 1.57]).plank(M.wood, [0.5, y, -0.04], [0.11, 0.8, 0.035], '#a58f70', [0, 0, 1.57]);
-  for (const y of [0.4, 1.47]) b.box(M.plain, [0.03, y, 0.065], [0.22, 0.09, 0.015], '#4a3020');
-  b.log(M.plain, [0.86, 0.86, 0.06], [0.86, 1.08, 0.06], 0.014, '#b8a67c').log(M.plain, [0.86, 0.86, -0.06], [0.86, 1.08, -0.06], 0.014, '#b8a67c');
-  b.at = null;
-  // The window: a framed pane, a sill, and shutters folded back.
-  const wx = 1.4, wy = 1.25, wz = z0 + 0.13;
-  b.box(M.window, [wx, wy, wz], [0.62, 0.5, 0.03]); if (lit) firelit(b, M, 0.62, 0.5, [wx, wy, wz + 0.018], 0.62, [0.05, -0.12], 0.42, 0);
-  b.plank(M.wood, [wx, wy, wz + 0.03], [0.045, 0.52, 0.035], '#a58f70').plank(M.wood, [wx, wy, wz + 0.03], [0.045, 0.64, 0.035], '#a58f70', [0, 0, 1.57]).plank(M.wood, [wx, 0.96, wz + 0.05], [0.09, 0.86, 0.17], '#b39c7a', [0, 0, 1.57]).plank(M.wood, [wx, 1.55, wz + 0.04], [0.1, 0.86, 0.1], '#a58f70', [0, 0, 1.57]);
-  for (const s of [-1, 1]) { b.plank(M.wood, [wx + s * 0.35, wy, wz + 0.04], [0.08, 0.56, 0.08], '#a58f70'); if (wx + s * 0.6 < w - 0.1 || s < 0) for (let i = 0; i < 2; i++) b.plank(M.wood, [wx + s * (0.47 + i * 0.145), wy, wz + 0.05], [0.138, 0.56, 0.03], tint()); }
+  const within = (x: number, y: number, z: number) => z < z0 - 0.14 && z > z1 + 0.14 && Math.abs(x) < w - 0.06 && y < 2.2;
+  b.tone((x, y, z) => (within(x, y, z) ? 0.3 * Math.exp((z - z0) * 0.9) : 0.6 + 0.4 * clamp(y / 0.4 + 0.1)));
+  const wx = 1.4, wy = 1.25, wz = z0 + 0.13, hinge = trs([-door - 0.02, 0, z0 + 0.19], [0, shut ? 0 : 0.95 + Math.PI, 0]);
+  if (lit) { firelit(b, M, w * 2 - 0.1, 2.1, [0, 1.0, z0 - 1.05], 0.34, [-0.75, -0.7], 1.5, 0.25); firelit(b, M, 0.62, 0.5, [wx, wy, wz + 0.022], 0.62, [0.05, -0.12], 0.42, 0); }
+  if (F) {
+    // Built in Blender: its door, frame and window, and by day what light the doorway lets in on the room. The light's in its colours, so it comes after the dark.
+    b.dry(within); b.add(M.bark.mat, front('front')).add(M.plain, front('front_plain')).add(M.plain, front('pane'));
+    b.at = hinge; b.add(M.bark.mat, front('door')).add(M.plain, front('door_plain')); b.at = null;
+    if (!shut) b.add(M.void, new THREE.PlaneGeometry(w * 2 - 0.1, len - 0.1).rotateX(Math.PI / 2), lit ? '#2c1407' : '#050403', trs([0, 2.13, zm])); // from the doorstep you'd see up under a roof no light comes to
+    if (!shut) { const g = front('floor'), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, Math.max(p.getY(i), ground(p.getX(i), p.getZ(i)) + 0.07)); b.add(M.earth, g); }
+    if (!shut && !lit) b.add(M.bark.mat, front('room')).add(M.plain, front('room_plain')); else if (!lit) b.add(M.void, new THREE.PlaneGeometry(w * 2 - 0.1, 2.1), '#080706', trs([0, 1.0, z0 - 1.05]));
+    for (let i = 0; i < 28; i++) r(); // the roof's poles lie as they did over the plain front
+  } else {
+    b.box(M.earth, [0, 0.03, z0 - 0.6], [w * 2 - 0.1, 0.06, 1.1], '#2a2016');
+    if (!lit) b.add(M.void, new THREE.PlaneGeometry(w * 2 - 0.1, 2.1), '#080706', trs([0, 1.0, z0 - 1.05]));
+    // A door of split boards on leather hinges, wide and high enough to lap over its frame: standing ajar, or shut.
+    b.at = hinge;
+    for (let i = 0; i < 6; i++) b.plank(M.wood, [0.085 + i * 0.163, 0.94 + (r() - 0.5) * 0.03, 0], [0.158, 1.84 + r() * 0.04, 0.045], tint(), [0, 0, (r() - 0.5) * 0.006]);
+    for (const y of [0.38, 1.45]) b.plank(M.wood, [0.49, y, 0.04], [0.11, 0.9, 0.035], '#a58f70', [0, 0, 1.57]).plank(M.wood, [0.5, y, -0.04], [0.11, 0.8, 0.035], '#a58f70', [0, 0, 1.57]);
+    for (const y of [0.4, 1.47]) b.box(M.plain, [0.03, y, 0.065], [0.22, 0.09, 0.015], '#4a3020');
+    b.log(M.plain, [0.86, 0.86, 0.06], [0.86, 1.08, 0.06], 0.014, '#b8a67c').log(M.plain, [0.86, 0.86, -0.06], [0.86, 1.08, -0.06], 0.014, '#b8a67c');
+    b.at = null;
+    // The window: a framed pane, a sill, and shutters folded back.
+    b.box(M.window, [wx, wy, wz], [0.62, 0.5, 0.03]);
+    b.plank(M.wood, [wx, wy, wz + 0.03], [0.045, 0.52, 0.035], '#a58f70').plank(M.wood, [wx, wy, wz + 0.03], [0.045, 0.64, 0.035], '#a58f70', [0, 0, 1.57]).plank(M.wood, [wx, 0.96, wz + 0.05], [0.09, 0.86, 0.17], '#b39c7a', [0, 0, 1.57]).plank(M.wood, [wx, 1.55, wz + 0.04], [0.1, 0.86, 0.1], '#a58f70', [0, 0, 1.57]);
+    for (const s of [-1, 1]) { b.plank(M.wood, [wx + s * 0.35, wy, wz + 0.04], [0.08, 0.56, 0.08], '#a58f70'); if (wx + s * 0.6 < w - 0.1 || s < 0) for (let i = 0; i < 2; i++) b.plank(M.wood, [wx + s * (0.47 + i * 0.145), wy, wz + 0.05], [0.138, 0.56, 0.03], tint()); }
+  }
   // Roof poles side by side, boughs over them, and more poles to hold it all down.
   const past = (z: number) => { const o = z - CHIMNEY.z, k = CHIMNEY.half[1] + 0.05; return Math.abs(o) < k ? CHIMNEY.z + Math.sign(o) * k : z; }; // (to one side of the chimney)
   const held = [0, 1, 2, 3, 4].map((i) => { const from = past(z0 + 0.25 - i * (len + 0.5) / 4 + (r() - 0.5) * 0.15); return { from, to: [past(from + (r() - 0.5) * 0.25), from + (r() - 0.5) * 0.25] as const }; });
@@ -1228,7 +1244,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
 function lamplit(b: Build, M: CampMats, type: string, shut: boolean, seed: number, leak: number, moss: boolean) {
   const { half: w, near, far } = BODY[type], z0 = -near;
   if (type === 'cabin') {
-    firelit(b, M, 0.62, 0.5, [1.4, 1.25, z0 + 0.149], 0.34, [-0.12, -0.1], 0.36, 0, true);
+    firelit(b, M, 0.62, 0.5, [1.4, 1.25, z0 + 0.153], 0.34, [-0.12, -0.1], 0.36, 0, true);
     if (!shut) firelit(b, M, 4.5, 2.1, [0, 1.0, z0 - 1.04], 0.17, [0.5, -0.45], 0.95, 0.25, true);
     if (leak) seamLight(b, M.seam, seed, leak, moss, 0.36);
   } else {

@@ -8,6 +8,7 @@ import { Tile, type World } from '../../src/sim/world';
 import { Noise } from '../../src/game/art/noise';
 import { SWELL } from './art/bedrock';
 import { CUT, S, U, patch, clamp, ease, mix, rand } from './kit';
+import { groupShape, model, modelReady } from './models';
 import type { Textures } from './paint';
 import { CRYSTALS } from './scans';
 import { troddenShape, type Trodden } from './yard3d';
@@ -124,6 +125,8 @@ function blur(a: Float32Array, w: number, h: number, r: number): Float32Array<Ar
   return run(run(a, 1, 0), 0, 1);
 }
 
+/** How far off a slab of broken ice is lost to sight (it has shrunk to nothing by then), metres. */
+const SLABS = 66;
 /** How far off a pressure ridge is still marked, metres. */
 const RIDGE = 5;
 /**
@@ -183,8 +186,8 @@ export class Land {
   private patches: Noise;
   readonly water: THREE.Mesh;
   creeks: THREE.Mesh | null = null;
-  /** Slabs of ice stood on edge along the pressure ridges, there while the ice is solid. */
-  private slabs!: THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>;
+  /** Slabs of ice stood on edge along the pressure ridges, there while the ice is solid: blocks till the broken plates come (../art/blender/lakeice), then three of those in turn. */
+  private slabs: THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>[] = []; private stood: THREE.Matrix4[] = []; private stoodBy: THREE.Vector3 | null = null;
   /** How deep in the trees' shade each tile is, 0..255. */
   readonly shade: Uint8Array;
   readonly wu = {
@@ -258,7 +261,6 @@ export class Land {
           a = mossy > 0.99 ? mo : mix(a, mo, over); mossy *= over; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.125, 0.118, 0.034), mossy * w.x);
         }
         vec4 b = cov(uTurf, onTurf, w.y), c = vec4(0.4, 0.4, 0.4, 0.0), d = cov(uGravel, p * 0.9, w.w);
-        d.a = w.w > 0.01 ? clamp(0.33 + (d.g - 0.46) * 1.3, 0.05, 1.0) : 0.0; // dark between the pebbles, and light on them
         // Open rock. Its slabs, joints and ledges, and the growth between them, are from an air photo of glacier-worn granite (what's in it: art/bake.py), its crust of lichen from close to.
         if (w.z > 0.01) {
           // Ground too steep to hold its soil is the same rock, with the same slabs and joints: left one flat grey, it lay over a hilltop as a smooth pale band.
@@ -297,6 +299,7 @@ export class Land {
           if (w.y > 0.01) { lie += back * (texture(uLean, vec3(onTurf, 2.0)).rg - 0.502) * w.y; wide += (texture2D(uTurf, p.yx * 0.37 + 0.2).rgb * vec3(2.13, 2.17, 2.7) - 1.0) * w.y; }
           gLie = lie * (1.2 - 0.35 * w.y) * (1.0 - smoothstep(14.0, 40.0, dist)); t *= mix(vec3(1.0), wide, 0.35);
         }
+        if (uSheen > 0.5 && dist < 40.0 && w.w > 0.01) gLie += (texture(uLean, vec3(p * 0.9, 3.0)).rg - 0.502) * w.w * 1.2 * (1.0 - smoothstep(14.0, 40.0, dist)); // and by each stone of the shore
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.16, 0.145), steep * 0.8);
         // The covers are painted round mid grey; broad patches of light and dark keep them from looking tiled.
         diffuseColor.rgb *= mix(vec3(dot(t, vec3(0.33))), t, 0.85) * t * 5.2 * (0.55 + g2 * 0.95);
@@ -383,7 +386,7 @@ export class Land {
         // #170: rain darkens the open ground and stands in its low spots.
         diffuseColor.rgb *= 1.0 - 0.4 * uRained * (1.0 - cover) * (1.0 - wet);
         gWet = max(gWet, uRained * (0.25 + 0.6 * smoothstep(0.55, 0.3, g2)) * smoothstep(-0.05, 0.05, vWP.y));
-        gCover = cover * (1.0 - 0.6 * ash); gWet = max(gWet, 0.35 * gMelt) * (1.0 - cover);
+        gCover = cover * (1.0 - 0.6 * ash); gWet = max(gWet, 0.35 * gMelt) * (1.0 - cover) * (0.12 + 0.33 * (w.z + w.w)); // rock and stones shine, grass and needles hardly
         gH = mix(lumps, 0.75, cover); gK = (1.0 - smoothstep(7.0, 26.0, dist)) * 0.024 * (1.0 - 0.9 * w.z * (1.0 - cover)); gLie = gLie * (1.0 - cover) + gDrift + gSlab * (1.0 - 0.7 * cover); // the snow's own edge stands up a little
       }`,
       // Relief from the covers' own heights, close by.
@@ -448,7 +451,10 @@ export class Land {
   private waterMaterial(key: string, creek: number) {
     return patch(new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x000000, transparent: true }), {
       key, uniforms: { ...this.wu, uSkyWind: U.wind, uCreek: { value: creek } },
-      pars: `uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror, uShore; uniform vec2 uRes; uniform vec3 uAt; uniform vec4 uRing; vec3 wN; float wFres, wOpen, wBlur = 0.0, wIced = 0.0; vec3 wGlint; vec2 wTilt = vec2(0.0); float wNet = 0.0; ${BLOW} ${RING}
+      pars: `uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror, uShore; uniform vec2 uRes; uniform vec3 uAt; uniform vec4 uRing;
+        // How much of a crack is here: its picture is a soft ridge, highest along the middle, cut as sharp as the screen shows. "fine": how much of the picture goes by in a dot.
+        float cutAt(float ridge, float fine) { float soft = clamp(fine * 30.0, 0.005, 0.4); return smoothstep(0.90 - soft, 0.90 + soft, ridge) * mix(1.0, 0.45, smoothstep(0.05, 0.4, soft)); }
+        vec3 wN; float wFres, wOpen, wBlur = 0.0, wIced = 0.0; vec3 wGlint; vec2 wTilt = vec2(0.0); float wNet = 0.0; ${BLOW} ${RING}
         // Rings where raindrops land: one drop at a time in each cell, each somewhere new.
         vec2 rings(vec2 p, float t) { vec2 c = floor(p); float h = h21(c), k = t + h, n = floor(k); k -= n;
           vec2 d = fract(p) - 0.5 - (vec2(h21(c + n * 7.1), h21(c - n * 3.7)) - 0.5) * 0.5; float r = length(d), w = (r - k * 0.42) * 26.0;
@@ -518,33 +524,56 @@ export class Land {
             if (uSkim > 0.0) {
               float edge = uSkim * 0.75 * (0.6 + 0.7 * slow), skim = smoothstep(edge, edge - 0.05, depth);
               vec4 f = texture2D(uFrost, vWP.xz * 0.14);
-              water = mix(water, vec3(0.20, 0.25, 0.28) + (f.r * 0.5 + f.g * 0.3) * 0.5, skim * 0.75); a = max(a, skim * 0.72);
+              water = mix(water, vec3(0.20, 0.25, 0.28) + (cutAt(f.r, max(length(dFdx(vWP.xz)), length(dFdy(vWP.xz))) * 0.14) * 0.45 + f.g * 0.3) * 0.5, skim * 0.75); a = max(a, skim * 0.72);
               wN = normalize(mix(wN, vec3(0.0, 1.0, 0.0), skim));
             }
           } else { water += 0.10 * smoothstep(0.52, 0.8, r.x / max(rough, 0.01) * 0.6 + 0.5); a = 0.82; }
           diffuseColor.rgb = water; diffuseColor.a = a;
         } else {
           // Fractures and bubbles close by, long pressure cracks and the wind's drifts across the whole lake.
-          vec4 f = texture2D(uFrost, vWP.xz * 0.085), g = texture2D(uFrost, vWP.zx * vec2(0.019, 0.023) + 0.31), s = texture2D(uDrift, vWP.xz * 0.071), b = texture2D(uDrift, vWP.xz * vec2(0.021, 0.034) + 0.17);
-          float near = 1.0 / (1.0 + away * 0.04), line = max(f.r * f.r * near, g.r * g.r * 0.6);
+          vec4 f = texture2D(uFrost, vWP.xz * 0.12), g = texture2D(uFrost, vWP.zx * vec2(0.019, 0.023) + 0.31), s = texture2D(uDrift, vWP.xz * 0.071), b = texture2D(uDrift, vWP.xz * vec2(0.021, 0.034) + 0.17);
+          vec2 dx = dFdx(vWP.xz), dy = dFdy(vWP.xz); float near = 1.0 / (1.0 + away * 0.04), fw = max(length(dx), length(dy));
+          // Thick ice lies between long drifts of packed snow, less of it bare as winter goes on. Where they lie there's no need to look into it.
+          float drift = uIce < 1.5 ? 0.0 : smoothstep(0.0, 0.13, b.r * 0.85 + s.r * 0.15 + (s.a - 0.5) * 0.12 - mix(0.52, 0.27, smoothstep(0.6, 1.0, uSnow)) + smoothstep(1.2, 0.2, depth) * 0.3);
+          float line = 0.0, sheet = 0.0, bub = 0.0;
+          if (drift < 0.99) {
+            line = max(cutAt(f.r, fw * 0.12) * (0.3 + 0.5 * near), cutAt(g.r, fw * 0.021) * 0.55 * smoothstep(7.0, 22.0, away)); bub = f.g * near;
+            // Under each crack its broken face goes down into the ice, a pale sheet you see from the side; and the bubbles lie at depths of their own. (Slower devices look once, not five times.)
+            if (away < 16.0) {
+              vec2 slope = -view.xz / sqrt(max(1.77 - dot(view.xz, view.xz), 0.2)); float fade = 1.0 - smoothstep(9.0, 16.0, away), deep = 0.0;
+              if (line > 0.02) line *= mix(1.0, 0.35 + 0.65 * vnoise(vWP.xz * 31.0) * (0.5 + vnoise(vWP.zx * 5.0)), near);
+              if (uFine > 1.5) {
+                dx *= 0.12; dy *= 0.12;
+                for (int i = 1; i < 6; i++) {
+                  float d = float(i) * 0.017; vec2 at = vWP.xz + slope * d; vec4 t = textureGrad(uFrost, at * 0.12, dx, dy); at *= 19.0;
+                  if (t.r > 0.84) sheet += smoothstep(0.84, 0.915, t.r) * (1.0 - float(i) * 0.18) * (0.15 + 1.1 * vnoise(at) * vnoise(at.yx * 0.27 + 3.0));
+                  if (i == 2) deep = t.g * 0.5;
+                  if (i == 5) deep = max(deep, textureGrad(uFrost, (vWP.zx + slope.yx * 0.2) * 0.12 + 0.43, dx, dy).g * 0.32);
+                }
+                if (sheet > 0.0) sheet *= 0.85 * (0.55 + 0.45 * vnoise(vWP.xz * 23.0));
+              } else { vec4 t = textureGrad(uFrost, (vWP.xz + slope * 0.034) * 0.12, dx * 0.12, dy * 0.12); sheet = smoothstep(0.84, 0.915, t.r) * 0.6; deep = t.g * 0.5; }
+              sheet *= fade; bub = max(bub, deep * fade);
+            }
+          }
           wN = normalize(vec3((s.a - 0.5) * 0.05, 1.0, (b.a - 0.5) * 0.05) * vec3(near, 1.0, near));
           wFres = 0.03 + 0.97 * pow(1.0 - max(0.0, dot(view, wN)), 5.0);
           if (uIce < 1.5) {
             // New ice: black glass, the bed showing through where it's shallow.
             vec3 c = mix(vec3(0.085, 0.10, 0.095), vec3(0.008, 0.016, 0.023), smoothstep(0.1, 1.2, depth));
-            c += line * vec3(0.21, 0.25, 0.27) + f.g * near * vec3(0.15, 0.18, 0.20);
+            c += line * vec3(0.30, 0.35, 0.37) + sheet * vec3(0.055, 0.085, 0.095) + bub * vec3(0.20, 0.24, 0.26);
             c = mix(c, vec3(0.55, 0.62, 0.68), smoothstep(0.26, 0.05, depth) * (0.35 + 0.65 * s.a) * 0.6);
             diffuseColor.rgb = c; diffuseColor.a = mix(0.72, 0.97, smoothstep(0.1, 1.0, depth));
             wFres *= 0.85 * (1.0 - line * 0.5);
           } else {
-            // Thick ice: blue-grey and scoured by the wind between long drifts of packed snow, less of it bare as winter goes on.
+            // Thick ice: blue-grey and scoured by the wind.
             vec2 dp = vWP.xz * vec2(0.021, 0.034) + 0.17; float h = b.r;
-            float drift = smoothstep(0.0, 0.13, h * 0.85 + s.r * 0.15 + (s.a - 0.5) * 0.12 - mix(0.52, 0.27, smoothstep(0.6, 1.0, uSnow)) + smoothstep(1.2, 0.2, depth) * 0.3);
-            vec3 c = mix(vec3(0.16, 0.25, 0.31), vec3(0.34, 0.45, 0.52), s.r) + line * vec3(0.38, 0.40, 0.41) + f.g * near * 0.16;
+            vec3 c = mix(vec3(0.16, 0.25, 0.31), vec3(0.34, 0.45, 0.52), s.r) + line * vec3(0.38, 0.40, 0.41) + sheet * vec3(0.07, 0.10, 0.11) + bub * 0.17;
             vec3 snow = vec3(0.83, 0.885, 0.96) * (0.90 + 0.13 * s.a);
             c = mix(c, snow, drift);
             // #161: the drifts stand up in long low ridges, so the light falls on one side of them and not the other.
             if (away < 24.0 + 46.0 * uFine) wTilt = (vec2(texture2D(uDrift, dp + vec2(0.0063, 0.0)).r, texture2D(uDrift, dp + vec2(0.0, 0.0102)).r) - h) * drift * 2.6;
+            // Grain on the packed snow, close by.
+            if (away < 14.0 && drift > 0.01) wTilt += (texture2D(uDrift, vWP.zx * 0.83 + 0.21).bg * 1.1 + texture2D(uDrift, vWP.xz * 2.7).gb * 0.8) * drift * (1.0 - smoothstep(6.0, 14.0, away));
             // Where the ice has shifted and pushed up broken slabs (buildRidges), snow banks up against them and a dark seam runs between.
             float off = texture2D(uDepth, uv).g * ${RIDGE}.0;
             if (off < 2.6) {
@@ -628,7 +657,7 @@ export class Land {
   }
 
   private buildRidges(lines: [number, number, number, number][]) {
-    const r = rand(this.world.seed ^ 0x1ce), at: THREE.Matrix4[] = [], q = new THREE.Quaternion(), e = new THREE.Euler();
+    const r = rand(this.world.seed ^ 0x1ce), at = this.stood, q = new THREE.Quaternion(), e = new THREE.Euler();
     for (const [x0, y0, x1, y1] of lines) {
       const len = Math.hypot(x1 - x0, y1 - y0) * S, along = Math.atan2(x1 - x0, y1 - y0), big = r() < 0.3 ? 0.35 : 0.6 + r() * 0.5;
       for (let d = r() * 0.4; d < len; d += 0.18 + r() * 0.5 / big) {
@@ -641,11 +670,23 @@ export class Land {
     const g = new THREE.BoxGeometry(1, 1, 1, 2, 1, 2).toNonIndexed(), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setX(i, x * (1 - 0.55 * Math.abs(z)) + z * 0.2); p.setZ(i, z * (1 - 0.25 * Math.abs(x)) - x * 0.1 * z); }
     g.computeVertexNormals();
-    const mat = patch(new THREE.MeshLambertMaterial({ color: '#8ba6b2' }), { key: 'slab', snow: true, hold: 0.9, rim: 0.5, fade: [46, 66] });
-    this.slabs = new THREE.InstancedMesh(g, mat, Math.max(1, at.length)); this.slabs.count = at.length;
-    at.forEach((m, i) => this.slabs.setMatrixAt(i, m));
-    this.slabs.castShadow = this.slabs.receiveShadow = true; this.slabs.frustumCulled = false; this.slabs.visible = false;
-    this.group.add(this.slabs);
+    const blue = new THREE.Color('#8ba6b2'); g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(p.array, (_, i) => [blue.r, blue.g, blue.b][i % 3]), 3));
+    this.setSlabs([g], patch(new THREE.MeshLambertMaterial({ vertexColors: true }), { key: 'slab', snow: true, hold: 0.9, rim: 0.5, fade: [46, SLABS] }));
+  }
+  private setSlabs(shapes: THREE.BufferGeometry[], mat: THREE.Material) {
+    for (const m of this.slabs) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
+    this.slabs = shapes.map((g) => { const m = new THREE.InstancedMesh(g, mat, Math.max(1, Math.ceil(this.stood.length / shapes.length))); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; m.visible = false; this.group.add(m); return m; });
+    this.stoodBy = null;
+  }
+  /** Every frame: draws the slabs that stand round you, and no others. Their shapes are sent for as the first ice comes. */
+  nearIce() {
+    if (this.wu.uIce.value < 1) return;
+    if (this.slabs.length === 1 && modelReady('iceslabs') && model('iceslabs')) this.setSlabs(['slab0', 'slab1', 'slab2'].map((n) => groupShape(model('iceslabs')!.groups.get(n)!)), this.slabs[0].material);
+    const me = U.me.value; if (this.wu.uIce.value < 2 || this.stoodBy && Math.hypot(me.x - this.stoodBy.x, me.z - this.stoodBy.z) < 4) return;
+    this.stoodBy = (this.stoodBy ?? new THREE.Vector3()).copy(me);
+    for (const m of this.slabs) m.count = 0;
+    this.stood.forEach((at, i) => { const m = this.slabs[i % this.slabs.length], e = at.elements; if (Math.hypot(e[12] - me.x, e[14] - me.z) < SLABS + 4) m.setMatrixAt(m.count++, at); });
+    for (const m of this.slabs) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; }
   }
 
   private buildGround() {
@@ -798,7 +839,7 @@ export class Land {
   /** Whether the ground at a point (tiles) is some of that. */
   finer = (x: number, y: number) => !!this.trodden?.squares.has(Math.floor(y * 2) * this.world.w * 2 + Math.floor(x * 2));
 
-  setIce(state: 'open' | 'thin' | 'solid') { this.wu.uIce.value = state === 'open' ? 0 : state === 'thin' ? 1 : 2; this.slabs.visible = state === 'solid' && this.slabs.count > 0; }
+  setIce(state: 'open' | 'thin' | 'solid') { this.wu.uIce.value = state === 'open' ? 0 : state === 'thin' ? 1 : 2; this.stoodBy = null; if (state !== 'solid') for (const m of this.slabs) m.visible = false; }
 
   /** Where feet go at a point (tiles): the ground, or the ice once the lake has frozen. */
   floor(x: number, y: number, frozen: boolean): number {
@@ -811,7 +852,7 @@ export class Land {
   dispose() {
     this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
     for (const g of [...this.fine, ...this.coarse]) g.dispose();
-    this.slabs.material.dispose(); this.slabs.dispose();
+    this.slabs[0]?.material.dispose(); for (const m of this.slabs) m.dispose();
     this.marks.dispose(); this.wu.uDepth.value?.dispose(); this.ground.dispose();
     for (const m of [this.water, this.creeks]) (m?.material as THREE.Material | undefined)?.dispose();
   }

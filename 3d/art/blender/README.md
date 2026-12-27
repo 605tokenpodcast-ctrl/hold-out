@@ -63,10 +63,21 @@ Firewood (`wood.bin`, drawn by `../../src/firewood.ts`) comes from `wood/7_wood.
 The rest of what's held in the hand (`handtools.bin`: the ice chisel, the rod with its reel and line, the poker, the stick you carve and the radio) comes from `handtools/8_tools.py`, on the tools' own `tools.webp`. The places it takes on that picture are at its top; keep them clear of the black between the parts. `../models.mjs <folder with handtools.glb> handtools` packs them.
 Both scripts want the folders `game` and `work` beside them, and share `ice/props.py`.
 
+A felled birch's own stump (`birchstump.bin`, drawn by `../../src/plants.ts` through `birchStump()` in `flora.ts`) comes from `stump/9_stump.py`: white bark on the plants' picture, curling at the cut, and the cut face of the old stump (`stump_old.json`) on its own.
+Keep the curls clear of the birch picture's black scars, which look like square holes in them. `../models.mjs <folder with birchstump.glb> birchstump` packs it.
+
+The cabin's front (`cabinfront.bin`, drawn by `../../src/camp.ts` through `front()` in `gear.ts`) comes from `cabinfront/10_cabinfront.py`, on the game's `timber.webp`: the door in its own space with its hinge at 0, the frame and sill, the window and shutters, and what daylight shows of the room through the open door.
+How dark it is in there is in its colours, and the game tells by that where no snow or frost gets to (`OUT` in `camp.ts`). `../models.mjs <folder with cabinfront.glb> cabinfront` packs it.
+
+The lake's ice comes from `lakeice/11_lakeice.py`: `python 11_lakeice.py` draws `ice.webp`, whose red is a soft ridge along each crack that the game cuts a sharp line from (`cutAt` in `../../src/land.ts`), so it stays lossless and goes with that code;
+`python 11_lakeice.py slabs` (or in Blender) makes the three broken plates that stand along the pressure ridges, which `../models.mjs <folder with iceslabs.glb> iceslabs` packs (`iceslabs.bin`).
+
+The winter ptarmigan has no model: it's the grouse's, reshaped and painted as it's drawn (`WINTER` and `pale` in `../../src/fur.ts`). If the grouse is modelled again, look at it too.
+
 The fire's film, `flame.webp`, is from Blender's gas solver: `../fire/logfire.py -- 112 60 5 1.2 0.9 .10`, then `../fire/logfilm.py work/fire/film112_5_1.2_0.9.npy flame.webp 0.28 1.10 24 0.125`. The one before it came from `../fire/gas.py` and `../fire/film.py`, without Blender.
 
 Nor are the spruce's needles: `../boughs.py` lays four boughs from photographs of real twigs, and the snow on them, twig by twig: how light it is and how deep, so it can build up in the game.
 
-Nor is the ground: `../ground.py` lays the forest floor, the moss and the meadow from photographs and scans, `../prints.py` presses the prints in the snow, and `../sky.py snow` makes the snow's crust.
+Nor is the ground: `../ground.py` lays the forest floor, the moss and the meadow from photographs and scans, `../prints.py` presses the prints in the snow, and `../sky.py snow` makes the snow's crust. `../shore.py` adds the height of the shore's gravel.
 
 Relief pictures (`_n`) have green leaning up the picture; use them through `relief()` in `../../src/models.ts`, or bumps are lit from below.
