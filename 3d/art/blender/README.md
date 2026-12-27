@@ -72,6 +72,14 @@ How dark it is in there is in its colours, and the game tells by that where no s
 The lake's ice comes from `lakeice/11_lakeice.py`: `python 11_lakeice.py` draws `ice.webp`, whose red is a soft ridge along each crack that the game cuts a sharp line from (`cutAt` in `../../src/land.ts`), so it stays lossless and goes with that code;
 `python 11_lakeice.py slabs` (or in Blender) makes the three broken plates that stand along the pressure ridges, which `../models.mjs <folder with iceslabs.glb> iceslabs` packs (`iceslabs.bin`).
 
+The beavers' lodge (`lodge.bin`, drawn by `../../src/lodge.ts`) comes from `lodge/12_lodge.py`: a heap of mud, five gnawed sticks one unit thick and long, and how 420 of them lie on it, `lodge.json`, which goes in `../../src/art/` as it is.
+The snow on it in winter is the heap again, a little bigger, made in the game. `../models.mjs <folder with lodgesticks.glb, called lodge.glb there> lodge` packs it.
+
+The mushrooms near by (`shrooms.bin`, joined to the farther shapes by `mushrooms()` in `../../src/flora.ts`) come from `shrooms/13_shrooms.py`: the sculpted ones out of `wild.bin`, with every edge that turns a corner rounded. Make them again whenever `wild.bin` is. `../models.mjs <folder with shrooms.glb> shrooms` packs them.
+
+The lean-to's tarp is a cloth hung by Blender over the lean-to's own poles and held by stones: `tarp/14_tarp.py` makes `tarp.json`, which goes in `../../src/art/` as it is. It comes out a few millimetres different on another computer. What the cloth is made of (hem, weld, eyelets, folds, and the snow on it) is drawn by `../../src/cloth.ts`, for the tarp over an A-frame or a debris hut too.
+If `BODY.leanto` in `../../src/eye.ts` changes, give the script the new half, near and far (`BODY=1.4,0.2,2.3`).
+
 The winter ptarmigan has no model: it's the grouse's, reshaped and painted as it's drawn (`WINTER` and `pale` in `../../src/fur.ts`). If the grouse is modelled again, look at it too.
 
 The fire's film, `flame.webp`, is from Blender's gas solver: `../fire/logfire.py -- 112 60 5 1.2 0.9 .10`, then `../fire/logfilm.py work/fire/film112_5_1.2_0.9.npy flame.webp 0.28 1.10 24 0.125`. The one before it came from `../fire/gas.py` and `../fire/film.py`, without Blender.

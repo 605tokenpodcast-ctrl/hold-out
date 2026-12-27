@@ -47,6 +47,7 @@ moose, the deer, the grouse and the jay come with the run, as do the bow and the
 sends for none of them); every other animal, and what's left of a kill (`kill.ts`), is sent for the first time it's wanted (`beastsReady`).
 Loose boughs lie on the shelters and the bed, and fallen trees in the woods (`src/logs.ts`): `src/needles.ts` is what spruce boughs are drawn with, on the trees and off them, and says which lie in the dry (`DRY`).
 The woodpile and the wood by the hearth are split pieces laid one on another (`src/firewood.ts`): any number of them from the first stands, green ones on top, and what lies under other wood takes no snow. There's a chopping block by it once you have an axe or hatchet, where there's room.
+The beavers' lodge (`src/lodge.ts`) is a heap of mud and 420 sticks laid on it, under snow in winter. A tarp (`src/cloth.ts`) is drawn from where each part of it is on the cloth, which its corners carry in their colours: put one up with `sheet` in `src/camp.ts`, or it comes out wrong. Its snow lies on the outside only.
 There are two spruces (`spruceShapes` in `plants.ts`); slow devices draw the fuller one as its picture from a little nearer.
 
 The survivor's pictures hold folds, seams and soft shade only. Thread, leather grain, dirt, pores, and how cloth, skin and hair take light are added as it's drawn

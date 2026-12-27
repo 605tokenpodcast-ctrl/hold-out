@@ -1,4 +1,4 @@
-// Makes src/art/survivor.bin, spruce.bin, spruce2.bin, flora.bin, wild.bin, rocks.bin, camp.bin, bow.bin, rides.bin, medic.bin, tools.bin, sled.bin, fishing.bin, stores.bin, roofs.bin, fallen.bin, wood.bin, handtools.bin, cabinfront.bin, iceslabs.bin and birchstump.bin (at one detail) and the animals' (moose, bear, deer, wolf) from the models built in Blender (./blender/README.md), each part at three
+// Makes src/art/survivor.bin, spruce.bin, spruce2.bin, flora.bin, wild.bin, rocks.bin, camp.bin, bow.bin, rides.bin, medic.bin, tools.bin, sled.bin, fishing.bin, stores.bin, roofs.bin, fallen.bin, wood.bin, handtools.bin, cabinfront.bin, iceslabs.bin, lodge.bin, shrooms.bin and birchstump.bin (at one detail) and the animals' (moose, bear, deer, wolf) from the models built in Blender (./blender/README.md), each part at three
 // amounts of detail over the same corners. Needs the meshoptimizer package.
 //
 //   node art/models.mjs <folder with survivor.glb, moose.glb and so on, and what pictures.py puts there> [names...]        (names: only those)
@@ -44,6 +44,8 @@ const PLAN = {
   stores: ['rack', 'rackcord', 'cachelow', 'cachelowcord', 'cachetop', 'cachetopcord', 'snare', 'snarecord', 'snarebough', 'wire', 'wirelost', 'noose', 'nooselost', 'bait', 'cairnsnow1', 'cairnsnow2', 'cairnsnow3'].map((name) => ({ name, parts: [name] })),
   roofs: ['aframe', 'aframemore', 'aframepoles', 'cabin', 'debris', 'debrisboughs', 'debrissticks', 'debrisleaves', 'bed'].map((name) => ({ name, parts: [name] })),
   fallen: ['torn', 'snapped', 'sunk'].map((name) => ({ name, parts: [name, name + '_low'] })),
+  shrooms: [{ name: 'shrooms', parts: ['shrooms'] }],
+  lodge: ['lodgeheap', ...[0, 1, 2, 3, 4].map((k) => 'lodgestick' + k)].map((name) => ({ name, parts: [name] })),
   iceslabs: ['slab0', 'slab1', 'slab2'].map((name) => ({ name, parts: [name] })),
   cabinfront: ['front', 'front_plain', 'pane', 'door', 'door_plain', 'room', 'room_plain', 'floor'].map((name) => ({ name, parts: [name] })),
   wood: ['round1', 'round2', 'half1', 'half2', 'quarter1', 'quarter2', 'quarter3', 'block', 'chips', 'kindling'].map((name) => ({ name, parts: [name] })),

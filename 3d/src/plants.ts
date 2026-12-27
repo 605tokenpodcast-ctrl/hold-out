@@ -14,7 +14,7 @@ import type { Land } from './land';
 import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
-import { REED_SNOW, SQUARE, YARD, birchStump, bitten, fallenLeaves, floraMats, floraReady, plant, wild } from './flora';
+import { REED_SNOW, SQUARE, YARD, birchStump, bitten, fallenLeaves, floraMats, floraReady, mushrooms, plant, wild } from './flora';
 import { DETAIL, model, ranged, tiered } from './models';
 import { needleMat } from './needles';
 import { FALLEN, deadfall, fallen, fallenAs, fallenReady } from './logs';
@@ -242,7 +242,7 @@ export class Plants {
     this.built('snag', 60, [[wild('snag'), 'dead']], SNAG);
     this.built('stump', 400, [[wild('stump'), 'dead']]); this.built('birchstump', 200, birchStump());
     bush('bush_autumn', Q.bushRed, true); bush('bush_berries', Q.bushThin, true); bush('bush_bare', Q.bushBare, false);
-    this.built('mushroom', 360, [[wild('shrooms'), 'wild']]);
+    this.built('mushroom', 360, [[mushrooms(), 'wild']]);
     this.built('cattail', 160, [[plant('cattail'), 'reed']]);
   }
   /** Their small growth: takes the place of the kinds made in code, if they were, and adds more after the rest (`more` is where those start). */

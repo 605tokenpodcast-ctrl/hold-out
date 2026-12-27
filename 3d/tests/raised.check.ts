@@ -3,16 +3,18 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { Game, newGame } from '../../src/sim/game';
 import type { Structure } from '../../src/sim/state';
+import { lodgeOf } from '../../src/sim/country';
 import { Camp } from '../src/camp';
-import { onIce, raised, raisedReady, type OnIce, type Raised } from '../src/gear';
+import { laidReady, loadRaised, lodged, lodgeReady, onIce, raised, raisedReady, type OnIce, type Raised } from '../src/gear';
 import { S, isHomely } from '../src/kit';
 import type { Land } from '../src/land';
+import { loadModel } from '../src/models';
 import type { Textures } from '../src/paint';
 import type { Plants } from '../src/plants';
 
 type Slope = (x: number, y: number) => number;
 const FLAT: Slope = () => 0;
-const over = (g: Game, slope = FLAT) => new Camp(g, { relief: { at: slope }, floor: slope } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, {} as Textures);
+const over = (g: Game, slope = FLAT, tex = {}) => new Camp(g, { relief: { at: slope }, floor: slope } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, tex as Textures);
 const game = () => { const g = new Game(newGame('camp', 0, [])); g.s.inv = {}; g.s.structures = []; return g; };
 const put = (g: Game, id: number, type: Structure['type'], dx: number, more = {}) => ({ id, type, x: Math.floor(g.s.x) + dx, y: Math.floor(g.s.y), progress: 9999, built: true, fuel: 0, lastCheck: 0, ...more }) as Structure;
 const parts = (camp: Camp) => (camp as unknown as { parts: Map<string, { o: THREE.Object3D }> }).parts;
@@ -37,6 +39,22 @@ describe("what's put up about camp", () => {
       expect(count(camp, `st${id}`, M.bark.mat)).toBe(up('snare')); expect(count(camp, `st${id}`, M.plain), `snare ${id}`).toBe(wire); expect(count(camp, `st${id}`, set), `snare ${id}`).toBe(up('snarecord') + cord);
     }
     camp.dispose();
+  });
+
+  it("the beavers' lodge is as built there once it's in, and goes under the snow as winter comes", async () => {
+    const g = game(), camp = over(g), M = camp.mats; expect(lodgeOf(g), 'one near this drop').toBeTruthy(); await vi.waitFor(() => expect(lodgeReady()).toBe(true));
+    camp.refresh(); expect(count(camp, 'lodge', M.duff)).toBe(lodged('lodgeheap').attributes.position.count); expect(count(camp, 'lodge', M.bark.mat)).toBeGreaterThan(420 * 20); expect(count(camp, 'lodge', M.snow)).toBe(0);
+    g.s.minute = 60 * 1440; expect(camp.refresh()).toBe(true); expect(count(camp, 'lodge', M.snow)).toBeGreaterThan(200); expect(camp.refresh()).toBe(false);
+    camp.dispose();
+  });
+
+  it("has a lean-to's bed and logs under its tarp, not through it, and its faces out", async () => {
+    await Promise.all([loadRaised(), loadModel('spruce'), loadModel('flora')]); expect(laidReady()).toBe(true);
+    const g = game(), camp = over(g, FLAT, { thatch: new THREE.Texture(), eaves: new THREE.Texture() }), M = camp.mats, v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), ray = new THREE.Raycaster(); g.s.structures = [put(g, 1, 'leanto', 0)]; camp.refresh(true); camp.group.updateMatrixWorld(true);
+    const o = parts(camp).get('st1')!.o; let tarp: THREE.Mesh | null = null, seen = 0, through = 0; o.traverse((c) => { if ((c as THREE.Mesh).material === M.tarp) tarp = c as THREE.Mesh; }); expect(tarp).toBeTruthy();
+    const n = tarp!.geometry.attributes.normal; let out = 0; for (let i = 0; i < n.count; i++) if (n.getY(i) > 0) out++; expect(out / n.count).toBeGreaterThan(0.98);
+    o.traverse((c) => { const m = c as THREE.Mesh; if (!m.isMesh || ![M.thatch, M.laid?.boughs].includes(m.material as THREE.Material)) return; const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); seen++; v.y -= 5; ray.set(v, up); ray.far = 5; if (ray.intersectObject(tarp!).length) through++; } });
+    expect(seen).toBeGreaterThan(200); expect(through).toBe(0); camp.dispose();
   });
 
   it("stands with every post in the ground and the cairn's stones on it, on the steepest slopes too, and as it was above", () => {

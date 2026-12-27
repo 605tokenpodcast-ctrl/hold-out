@@ -45,6 +45,18 @@ export function wild(name: string): THREE.BufferGeometry {
   g.computeBoundingBox();
   return g;
 }
+/** Mushrooms. Near by they have round caps, a shape of their own (../art/blender/shrooms): it goes in front of the sculpted one's, which leaves that its simpler steps. */
+export function mushrooms(): THREE.BufferGeometry {
+  const old = wild('shrooms'), round = model('shrooms')?.groups.get('shrooms'); if (!round) return old;
+  const n = round.corners, geo = new THREE.BufferGeometry(), [first, ...rest] = old.userData.runs as [number, number][], near = round.parts[0].index[0], ix = new Uint16Array(near.length + old.index!.count - first[1]);
+  for (const [k, a] of Object.entries(old.attributes) as [string, THREE.BufferAttribute][]) {
+    const q = k === 'color' ? null : round.attributes[k], all = new Float32Array((n + a.count) * a.itemSize).fill(1);
+    for (let i = 0; i < n + a.count; i++) for (let c = 0; c < a.itemSize; c++) if (i >= n) all[i * a.itemSize + c] = a.getComponent(i - n, c); else if (q) all[i * a.itemSize + c] = q.getComponent(i, c);
+    geo.setAttribute(k, new THREE.BufferAttribute(all, a.itemSize));
+  }
+  ix.set(near); ix.set(old.index!.array.subarray(first[1]).map((i) => i + n), near.length); geo.computeBoundingBox();
+  return tiered(geo, ix, [[0, near.length], ...rest.map(([at, k]): [number, number] => [at - first[1] + near.length, k])]);
+}
 /** What's left of a felled birch: white-barked, no thicker than the tree was, and the cut on the sculpted things' picture. The spruce's stump stands in for it if it hasn't come. */
 export const birchStump = (): [THREE.BufferGeometry, string][] => model('birchstump') ? [[plant('birchstump_cut', undefined, 'birchstump'), 'dead'], [plant('birchstump_bark', undefined, 'birchstump'), 'stub']] : [[wild('stump'), 'dead']];
 /** Where single birch leaves lie in the picture's `fallen` square, in its dots (it's 512 of them across): from the left, from the top, wide, high. Found by ../art/leaves.py. */

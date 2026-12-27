@@ -15,7 +15,7 @@ export const gearReady = () => !!model('camp');
 
 /** One of them in its own size (metres), a copy to merge with others. */
 export const gear = (name: Gear) => copy('camp', name);
-function copy(from: 'camp' | 'tools' | 'fishing' | 'stores' | 'roofs' | 'wood' | 'handtools' | 'cabinfront', name: string): THREE.BufferGeometry {
+function copy(from: 'camp' | 'tools' | 'fishing' | 'stores' | 'roofs' | 'wood' | 'handtools' | 'cabinfront' | 'lodge', name: string): THREE.BufferGeometry {
   const g = model(from)!.groups.get(name)!, out = new THREE.BufferGeometry();
   for (const [n, a] of Object.entries(g.attributes)) { const v = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) v[i * a.itemSize + k] = a.getComponent(i, k); out.setAttribute(n, new THREE.BufferAttribute(v, a.itemSize)); }
   out.setIndex([...g.parts[0].index[0]]);
@@ -73,8 +73,11 @@ export const cut = (name: Cut) => copy('wood', name);
 export type Front = 'front' | 'front_plain' | 'pane' | 'door' | 'door_plain' | 'room' | 'room_plain' | 'floor';
 export const frontReady = () => !!model('cabinfront');
 export const front = (name: Front) => copy('cabinfront', name);
+/** The beavers' lodge (../art/blender/lodge): its heap of mud, and its sticks, which ./lodge.ts lays on it. */
+export const lodgeReady = () => !!model('lodge');
+export const lodged = (name: 'lodgeheap' | `lodgestick${0 | 1 | 2 | 3 | 4}`) => copy('lodge', name);
 /** All of those, soon after a run starts, so they're there before the first of them is built. */
-export const loadRaised = () => Promise.all([loadModel('fishing'), loadModel('stores'), loadModel('roofs'), loadModel('wood'), loadModel('handtools'), loadModel('cabinfront')]);
+export const loadRaised = () => Promise.all([loadModel('fishing'), loadModel('stores'), loadModel('roofs'), loadModel('wood'), loadModel('handtools'), loadModel('cabinfront'), loadModel('lodge')]);
 /** How wide its hole is across half (metres). */
 export const HOLE = 0.24;
 /** Its flag, weed and netting are single sheets. Snow lies on the sticks alone (their bark's place on the picture): what the ice has of it is painted. */
