@@ -4,7 +4,7 @@
 
 /* ---------- Title and lobby: a view from the game behind everything ---------- */
 .screen.title, .screen:has(.kit-card) { background: linear-gradient(rgba(9, 13, 15, 0.78), rgba(9, 13, 15, 0.9)), url("./title-wide.jpg") center / cover no-repeat #10151a; }
-.screen.title:has(#new) { background: linear-gradient(100deg, rgba(8, 13, 16, 0.84) 0%, rgba(8, 13, 16, 0.5) 34%, rgba(8, 13, 16, 0) 58%), linear-gradient(0deg, rgba(8, 13, 16, 0.5), rgba(8, 13, 16, 0) 45%), url("./title-wide.jpg") 0% 60% / max(107vw, 171.2vh) auto no-repeat #10151a; } /* a little over what covers it (it's 16:10), so whoever stands there is clear of the menu */
+.screen.title:has(#new) { background: linear-gradient(100deg, rgba(8, 13, 16, 0.84) 0%, rgba(8, 13, 16, 0.5) 34%, rgba(8, 13, 16, 0) 58%), linear-gradient(0deg, rgba(8, 13, 16, 0.5), rgba(8, 13, 16, 0) 45%), url("./title-wide.jpg") 25% 60% / cover no-repeat #10151a; } /* whoever stands there is half way across, clear of the menu */
 .title h1, .small-title { font-family: "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", sans-serif; font-weight: 700; letter-spacing: 0.09em; text-shadow: 0 2px 26px rgba(0, 0, 0, 0.55); color: #f6efe0; }
 .d3 { color: var(--accent); font-weight: 400; letter-spacing: 0.02em; }
 .title-card:has(#new) { max-width: 440px; width: 100%; margin: auto auto auto clamp(0px, 6vw, 96px); text-align: left; align-items: stretch; gap: 12px; }
