@@ -8,7 +8,7 @@ game's own files; run it from anywhere.
 | `tree2.py` | the spruce: a trunk with roots and dead twigs, boughs of cards that sag, and its simpler versions, on the boughs `../boughs.py` lays |
 | `tree3.py` | the second spruce (`spruce2.bin`), older and fuller, from `tree2.py`'s own cards, sticks and trunk. Run it with the folders `game` and `work` beside it; `../models.mjs game spruce2` packs it |
 | `withered.py` | dead bracken and tufts of dry grass, laid together from scans of real fronds, blades and seed heads: four of the squares of `flora.py`'s picture. No Blender needed |
-| `flora.py` | the birch's sprays in leaf, thin and bare, bushes, bulrushes, lingonberry, fireweed, moss and fallen leaves, modelled leaf by leaf and photographed for cards, sixteen to a picture with `withered.py`'s |
+| `flora.py` | the birch's sprays in leaf, thin and bare, bushes, bulrushes, lingonberry, fireweed, moss and fallen leaves, modelled leaf by leaf and photographed for cards, sixteen to a picture with `withered.py`'s (its lingonberry and fallen leaves have since given way to `floor/`'s) |
 | `flora2.py` | what stands on that picture: the birch's trunk, limbs and sprays, the undergrowth, and a young spruce on the spruce's needles |
 | `rocks.py` | boulders and loose stones from Poly Haven's scans (`python rocks.py <folder with m/ in it>`; which ones: `../CREDITS.md`): stood up, sunk, given moss where it would gather, cut down, and their own light and dark, relief and moss baked on to one picture that only the game's stone reads (`rockMat` in `../../src/scans.ts`) |
 | `wild_forms.py`, `wild.py` | a moss cushion, mushrooms, a dead tree and a felled one's stump, sculpted and baked on to one picture |
@@ -82,6 +82,8 @@ The snow along the three fallen trees (`logsnow.bin`, drawn by `capped` in `../.
 
 The lean-to's tarp is a cloth hung by Blender over the lean-to's own poles and held by stones: `tarp/14_tarp.py` makes `tarp.json`, which goes in `../../src/art/` as it is. It comes out a few millimetres different on another computer. What the cloth is made of (hem, weld, eyelets, folds, and the snow on it) is drawn by `../../src/cloth.ts`, for the tarp over an A-frame or a debris hut too.
 If `BODY.leanto` in `../../src/eye.ts` changes, give the script the new half, near and far (`BODY=1.4,0.2,2.3`).
+
+The birch leaves and the lingonberry on the forest floor (`floor.webp`; `fallenLeaves` and `lingonberry` in `../../src/flora.ts` lay them out) come from `floor/`: `16_leaves.py` draws eight leaves from numbers alone, `17_lingon.py` models four sprigs leaf by leaf and photographs them, and `18_floorpic.py` puts them on one picture.
 
 The winter ptarmigan has no model: it's the grouse's, reshaped and painted as it's drawn (`WINTER` and `pale` in `../../src/fur.ts`). If the grouse is modelled again, look at it too.
 
