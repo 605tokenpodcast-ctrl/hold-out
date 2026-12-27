@@ -105,7 +105,8 @@ def save(name, bed, mean, height, size=640, sat=0.8, gamma=1.0, q=56, gap=0.12):
 HIGH, ORDER = 512, ('litter', 'moss', 'turf')
 def heights():
     """All three's heights, one under another. Not the pictures' own alphas: small enough to send, those have seven steps, and the light shows every one."""
-    f = os.path.join(OUT, 'lumps.webp'); Image.fromarray(np.vstack([np.load(f'{SRC}/{n}_high.npy') for n in ORDER]).round().astype(np.uint8)).save(f, quality=60, method=6); print('lumps', os.path.getsize(f), 'bytes')
+    f = os.path.join(OUT, 'lumps.webp'); more = [np.asarray(Image.open(f).convert('L'))[len(ORDER) * HIGH:]] if os.path.exists(f) else [] # the shore's (shore.py) stays under them
+    Image.fromarray(np.vstack([np.load(f'{SRC}/{n}_high.npy') for n in ORDER] + more).round().astype(np.uint8)).save(f, quality=60, method=6); print('lumps', os.path.getsize(f), 'bytes')
 
 
 def moss(per=1.33):

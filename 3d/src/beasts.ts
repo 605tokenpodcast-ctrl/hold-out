@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type { CritterKind } from '../../src/game/critter-spots';
 import file from './art/beasts.bin?url';
 import lie from './art/lie.json';
-import { PALE, furMat, furShape, layered } from './fur';
+import { WINTER, furMat, furShape, layered, pale } from './fur';
 import { apart, clamp, patch } from './kit';
 import { DETAIL, JOINTED, groupShape, loadModel, model, modelReady, picture, relief, ranged, seat, type AnimalModel } from './models';
 import { skinnedPicture } from './skinned';
@@ -129,9 +129,10 @@ function builtParts(kind: Beast, bones: string[] | null, bull: boolean, as?: Lef
   return ['hide', 'coat', 'eyes', 'eye', 'wing', 'wingcoat', 'tail', 'spread', ...(B.wet ? [B.wet] : []), ...(bull ? ['antler'] : [])].filter((n) => s.groups.has(n)).map((n) => { const key = `${name} ${n}`; let g = builtShapes.get(key); if (!g) builtShapes.set(key, g = groupShape(s.groups.get(n)!)); return [n, g]; });
 }
 function builtMat(kind: Built, part: string, w: Look, plain?: { value: number }, as?: Left): THREE.Material {
-  const B = BUILT[kind], name = as ?? kind, pale = kind === 'grouse' ? PALE : '';
-  const show = { uniforms: { uShow: w.show, uShine: w.shine, uWhite: w.white }, vmain: JOINTED, pars: 'uniform float uShow, uShine, uWhite;', color: `if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard; ${pale}` }, sort = pale ? '-pale' : '', color = new THREE.Color().setScalar(B.lift?.[part === 'spread' ? 1 : 0] ?? 1); if (kind === 'raven') color.multiply(RAVEN);
-  if (part === 'eyes' || part === 'eye') return patch(new THREE.MeshLambertMaterial({ color: B.eye }), { ...show, key: `${kind}-eyes`, shine: { gloss: '0.95' }, glow: `outgoingLight += vec3(${B.lit}) * uShine;${B.bird ? ' { vec3 v = normalize(uEye - vWP); outgoingLight += (uSkyC + 0.05) * smoothstep(0.93, 0.97, dot(reflect(-v, normalize(vWN)), vec3(0.3, 0.87, 0.39))) * 0.9; }' : ''}` });
+  // The grouse is the ptarmigan too (./fur.ts): its bill and claws are on what's drawn as the hide, its black on the tail, so those have code of their own.
+  const B = BUILT[kind], name = as ?? kind, winter = kind === 'grouse', eyes = part === 'eyes' || part === 'eye', own = part === 'tail' || part === 'coat' || part === 'wingcoat' || part === 'spread' ? (part === 'tail' ? part : 'coat') : 'hide';
+  const show = { uniforms: { uShow: w.show, uShine: w.shine, uWhite: w.white }, vpars: winter ? 'uniform float uWhite; varying vec3 vRest;' : '', vmain: `${winter ? WINTER : ''}${JOINTED}`, pars: `uniform float uShow, uShine, uWhite;${winter ? ' varying vec3 vRest;' : ''}`, color: `if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard; ${winter && !eyes ? pale(own) : ''}` }, sort = winter ? `-pale-${own}` : '', color = new THREE.Color().setScalar(B.lift?.[part === 'spread' ? 1 : 0] ?? 1); if (kind === 'raven') color.multiply(RAVEN);
+  if (eyes) return patch(new THREE.MeshLambertMaterial({ color: B.eye }), { ...show, key: `${kind}-eyes`, shine: { gloss: '0.95' }, glow: `outgoingLight += vec3(${B.lit}) * uShine;${B.bird ? ' { vec3 v = normalize(uEye - vWP); outgoingLight += (uSkyC + 0.05) * smoothstep(0.93, 0.97, dot(reflect(-v, normalize(vWN)), vec3(0.3, 0.87, 0.39))) * 0.9; }' : ''}` });
   if (part === B.wet) return patch(new THREE.MeshLambertMaterial({ color: 0x0c0909 }), { ...show, key: 'beast-nose', shine: { gloss: '0.7' } });
   if (part === 'coat' || part === 'wingcoat' || part === 'tail' || part === 'spread') return patch(new THREE.MeshLambertMaterial({ color, vertexColors: true, map: picture(B.bird ? 'feather' : 'tuft'), side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), { ...show, key: `moose-coat${sort}`, soft: true, rim: as ? 0.12 : B.matte ? 0.2 : B.bird ? 0.25 : 0.45 });
   return patch(new THREE.MeshLambertMaterial({ color, map: picture(name), ...relief(`${name}_n`) }), { ...show, plain, key: `moose${sort}`, rim: as ? 0.08 : B.matte ? 0.3 : 0.7, shine: as ? undefined : { wet: B.matte ? 0.12 : 0.4 } });

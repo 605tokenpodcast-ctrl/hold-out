@@ -14,7 +14,7 @@ import type { Land } from './land';
 import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
-import { REED_SNOW, SQUARE, YARD, bitten, fallenLeaves, floraMats, floraReady, plant, wild } from './flora';
+import { REED_SNOW, SQUARE, YARD, birchStump, bitten, fallenLeaves, floraMats, floraReady, plant, wild } from './flora';
 import { DETAIL, model, ranged, tiered } from './models';
 import { needleMat } from './needles';
 import { FALLEN, deadfall, fallen, fallenAs, fallenReady } from './logs';
@@ -150,7 +150,7 @@ export class Plants {
     this.mats = {
       bark: lam({ map: tex.bark }, { key: 'bark', sway: 0.0026, cut: true, shine: { wet: 0.7 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color}`, bump: CARVED }),
       fell: lam({ map: tex.bark }, { key: 'fell', cut: true, shine: { wet: 0.8 }, uniforms: { uMoss: { value: tex.moss }, uLitter: { value: tex.litter } }, pars: 'uniform sampler2D uMoss, uLitter; float gHigh = 0.5, gRim = 0.0;', bump: `${CARVED}\n${CAPPED}`, color: LYING }),
-      birch: lam({ map: tex.birch }, { key: 'birch', sway: 0.0034, cut: true, shine: { wet: 0.5 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color}`, bump: CARVED }),
+      birch: lam({ map: tex.birch }, BIRCHBARK), stub: lam({ map: tex.birch }, { ...BIRCHBARK, uniforms: { ...FOOT.uniforms, uRoots: { value: 0 } } }), // one shader for both
       // #137: snow lies on the tops of boughs you look down on, in clumps; undersides and the inner crown stay dark green.
       bough: lam({ map: tex.bough, ...card }, { key: 'bough', wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, color: BOUGH_SNOW, ...bitten(0) }),
       leaves: lam({ map: tex.leaves, ...card }, { key: 'leaves', wide: true, sway: 0.0042, cut: true, soft: true, through: 1.6 }),
@@ -240,7 +240,7 @@ export class Plants {
     this.built('birch_thin', 200, [[plant('birchwood'), 'birch'], [plant('birchcrown', [Q.thin]), 'spray']], birch);
     this.built('birch_bare', 200, [[plant('birchwood'), 'birch'], [plant('birchcrown', [Q.bare]), 'spray']], birch);
     this.built('snag', 60, [[wild('snag'), 'dead']], SNAG);
-    this.built('stump', 400, [[wild('stump'), 'dead']]);
+    this.built('stump', 400, [[wild('stump'), 'dead']]); this.built('birchstump', 200, birchStump());
     bush('bush_autumn', Q.bushRed, true); bush('bush_berries', Q.bushThin, true); bush('bush_bare', Q.bushBare, false);
     this.built('mushroom', 360, [[wild('shrooms'), 'wild']]);
     this.built('cattail', 160, [[plant('cattail'), 'reed']]);
@@ -265,7 +265,7 @@ export class Plants {
   private lateFlora() {
     if (this.mats.spray || !floraReady()) return;
     Object.assign(this.mats, floraMats());
-    const was = new Map(['birch_full', 'birch_thin', 'birch_bare', 'snag', 'stump', 'bush_autumn', 'bush_berries', 'bush_bare', 'mushroom', 'cattail'].map((n) => [n, this.kinds.get(n)!]));
+    const was = new Map(['birch_full', 'birch_thin', 'birch_bare', 'snag', 'stump', 'birchstump', 'bush_autumn', 'bush_berries', 'bush_bare', 'mushroom', 'cattail'].map((n) => [n, this.kinds.get(n)!]));
     for (const k of was.values()) for (const m of [...k.meshes, ...k.low ?? []]) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
     this.makeFlora();
     for (const [n, k] of was) if (k.far) { const f = this.kinds.get(n)!.far!; f.mesh.geometry.dispose(); (f.mesh.material as THREE.Material).dispose(); f.mesh.dispose(); f.mesh.removeFromParent(); f.rt.dispose(); this.kinds.get(n)!.far = k.far; }
@@ -435,7 +435,7 @@ export class Plants {
     this.kind('snag', 60, scans ? [[snag, 'bark'], [foot(false), 'scan']] : [[snag, 'bark']], SNAG, scans ? [[snag, 'bark'], [foot(true), 'scan']] : undefined);
     const stump = new Build();
     stump.log(M.bark, [0, -0.2, 0], [0, 0.38, 0], 0.22, '#86715f', 0.18, 9).ball(M.bark, [0, 0.385, 0], [0.18, 0.012, 0.18], '#e0c79b', [0, 0, 0], 9);
-    this.kind('stump', 400, [[stump, 'bark']]);
+    this.kind('stump', 400, [[stump, 'bark']]); this.kind('birchstump', 200, [[stump, 'bark']]);
     for (const [name, hue, mat, berries] of [['bush_autumn', 0.01, 'leaves', 1], ['bush_berries', 0.03, 'twigs', 1], ['bush_bare', 0.03, 'twigs', 0]] as const) {
       const b = new Build(), red = new Build(), dots = new Build();
       // Sprays leaning out all round from the middle, and a ring of smaller ones low down: round from any side (#176).
@@ -506,7 +506,7 @@ export class Plants {
     const o = sp.o, left = this.g.amountOf(o);
     switch (o.type) {
       case 'spruce': return left <= 0 ? 'stump' : `spruce${sp.tint > 0.5 ? 1 : 0}`;
-      case 'birch': return left <= 0 ? 'stump' : day > 9 ? 'birch_bare' : day > 4 ? 'birch_thin' : 'birch_full';
+      case 'birch': return left <= 0 ? 'birchstump' : day > 9 ? 'birch_bare' : day > 4 ? 'birch_thin' : 'birch_full';
       case 'snag': return left <= 0 ? 'stump' : 'snag';
       case 'bush': return day > 15 || left <= 0 ? 'bush_bare' : day > 7 ? 'bush_berries' : 'bush_autumn';
       case 'cattail': return left <= 0 ? null : 'cattail';
@@ -714,7 +714,7 @@ export class Plants {
     const near = this.clear.filter((c) => Math.abs(c.x / S - x0 - 2) < 4 && Math.abs(c.z / S - y0 - 2) < 4);
     const tall = clamp(1 - snow * 0.75), straw = clamp((g.season - 1) / 12), mossK = mossShowing(groundLookFor(g.season).snow), at = (a: number, b: number) => g.tileAt(a, b);
     const add = (kind: number, x: number, y: number, turn: number, sx: number, sy: number, sink: number, r: number, gr: number, b: number, sz = sx) => {
-      if (near.length && kind !== 4 &&  near.some((c) => Math.hypot(c.x - x * S, c.z - y * S) < c.r)) return;
+      if (near.length && kind !== 4 && near.some((c) => Math.hypot(c.x - x * S, c.z - y * S) < c.r + (this.mats.bits && kind === 5 ? 0.8 : 0))) return; // (a dead branch is as long as that)
       this.q.setFromAxisAngle(this.up, turn);
       if (kind === this.mound || kind === 4 || this.more && kind >= this.more + 4) { const R = this.land.relief, e = 0.25; this.q.premultiply(this.lean.setFromUnitVectors(this.up, this.p.set(R.at(x - e, y) - R.at(x + e, y), 4 * e * S / 2, R.at(x, y - e) - R.at(x, y + e)).normalize())); }
       this.m.compose(this.p.set(x * S, this.land.relief.at(x, y) - sink, y * S), this.q, this.sc.set(sx, sy, sz));
@@ -772,6 +772,12 @@ export class Plants {
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) for (const o of g.objIndex.get(g.idx(x + dx, y + dy)) ?? []) if (o.type === 'birch' && g.inBounds(x + dx, y + dy)) off = Math.min(off, Math.abs(dx) + Math.abs(dy));
     const v = 0.95 - 0.03 * g.season, lots = leafLots(off, DETAIL.least > 1);
     for (let i = 0; i < lots; i++) { const q = i ? hashXY(x, y, 1010 + 77 * i) : h; add(this.more + 4, x + ((q >>> 8) & 255) / 255, y + ((q >>> 16) & 255) / 255, (q >>> 22) / 163, 0.85 + ((q >>> 4) & 31) / 78, 1, 0, v, v * 0.96, v * 0.9); }
+  }
+
+  /** Draws something up to `far` metres off from where it lies, towards (dx, dz). */
+  shift(sp: Spot, dx: number, dz: number, far: number) {
+    if (far <= 0) return;
+    const x = sp.x + dx * far, z = sp.z + dz * far, R = this.land.relief; sp.m[12] = x; sp.m[13] = sp.y + R.at(x / S, z / S) - R.at(sp.x / S, sp.z / S); sp.m[14] = z;
   }
 
   /** The felled tree goes over, away from you, and settles into the brush. */
@@ -882,14 +888,15 @@ const LYING = `{ gHigh = diffuseColor.a;
 const CAPPED = `if (gRim > 0.005) { vec3 wn = normalize(vWN), down = vec3(0.0, -1.0, 0.0) + wn * wn.y; normal = normalize(normal + (viewMatrix * vec4(down, 0.0)).xyz * (faceDirection * 0.85 * gRim)); }`;
 /** Round a trunk's foot: moss in the damp months, snow drifted against it in winter, and shade where it meets the ground. */
 const FOOT: Pick<Patch, 'uniforms' | 'vpars' | 'vmain' | 'pars' | 'color'> = {
-  uniforms: { uYard: YARD }, vpars: 'uniform vec3 uYard; varying float vLow; varying vec3 vStem;', pars: 'uniform vec3 uYard; varying float vLow; varying vec3 vStem; float gHigh = 0.5;',
+  uniforms: { uYard: YARD, uRoots: { value: 1 } }, vpars: 'uniform vec3 uYard; uniform float uRoots; varying float vLow; varying vec3 vStem;', pars: `uniform vec3 uYard; varying float vLow; varying vec3 vStem; float gHigh = 0.5;
+    vec3 moss2(vec2 q) { return vec3(vnoise(q * 9.0), uSheen > 0.5 ? vnoise(q * 31.0) : 0.5, uSheen > 0.5 ? vnoise(q * 120.0) : 0.5); }`,
   vmain: `vLow = transformed.y; vStem = vec3(0.0, 1.0, 0.0);
-          // Deep snow buries the spread of the roots.
+          // Deep snow buries the spread of the roots (but not of a stump, whose cut would stand out over it like a cap: uRoots 0).
           float under = 0.45;
           #ifdef USE_INSTANCING
             if (distance(instanceMatrix[3].xz, uYard.xy) < uYard.z) under = 0.72; // and where moose have trodden it away, what's left is heaped close round the trunk
           #endif
-          transformed.xz *= 1.0 - under * smoothstep(0.4, 0.8, uSnow) * smoothstep(0.55, 0.0, transformed.y);
+          transformed.xz *= 1.0 - uRoots * under * smoothstep(0.4, 0.8, uSnow) * smoothstep(0.55, 0.0, transformed.y);
           #ifdef USE_INSTANCING
             vLow *= length(instanceMatrix[1].xyz); vStem = (instanceMatrix * vec4(vStem, 1.0)).xyz;
           #endif
@@ -912,12 +919,16 @@ const FOOT: Pick<Patch, 'uniforms' | 'vpars' | 'vmain' | 'pars' | 'color'> = {
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.40, 0.285, 0.17) * (0.62 + 0.6 * vnoise(vec2(round_ * 26.0, vWP.y * 6.0))), gnawed * 0.85);
   }
   if (vLow < 0.9) {
-    vec2 q = abs(vWN.x) > abs(vWN.z) ? vWP.zy : vWP.xy; float n = vnoise(q * 9.0) * 0.6 + (uSheen > 0.5 ? vnoise(q * 31.0) : 0.5) * 0.4, fuzz = uSheen > 0.5 ? vnoise(q * 120.0) : 0.5, lie = smoothstep(0.3, 0.75, uSnow);
+    // Laid on from the two sides it faces, one running into the other: where they met at an edge, patches of moss ended in a straight line down the trunk.
+    float n = 0.5, fuzz = 0.5, lie = smoothstep(0.3, 0.75, uSnow), way = smoothstep(0.42, 0.58, abs(vWN.x) / (abs(vWN.x) + abs(vWN.z) + 0.001));
+    { vec3 a = vec3(0.5), b = a; if (way < 1.0) a = moss2(vWP.xy); if (way > 0.0) b = moss2(vWP.zy + 7.0); vec3 m = mix(a, b, way); m.x = 0.5 + (m.x - 0.5) / sqrt(1.0 - 2.0 * way * (1.0 - way)); n = m.x * 0.6 + m.y * 0.4; fuzz = m.z; }
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.062, 0.078, 0.02) * (0.35 + 0.9 * n + 0.5 * fuzz), smoothstep(0.45, 0.0, vLow - n * 0.5) * smoothstep(0.47, 0.62, n + fuzz * 0.1) * 0.85 * (1.0 - lie));
     diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(-0.05, 0.4, vLow);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.73, 0.82) * (0.78 + 0.34 * n), smoothstep(0.10, 0.05, vLow - n * 0.16 - fuzz * 0.05) * lie);
   }`,
 };
+/** A birch's bark, standing or felled. */
+const BIRCHBARK = { key: 'birch', sway: 0.0034, cut: true, shine: { wet: 0.5 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color}`, bump: CARVED };
 /** Snow and frost on spruce boughs (#137): a face you see from above takes snow, broken into clumps, less toward the trunk. */
 const BOUGH_SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
   vec3 fn = normalize(cross(dFdx(vWP), dFdy(vWP)));

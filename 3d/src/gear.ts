@@ -15,7 +15,7 @@ export const gearReady = () => !!model('camp');
 
 /** One of them in its own size (metres), a copy to merge with others. */
 export const gear = (name: Gear) => copy('camp', name);
-function copy(from: 'camp' | 'tools' | 'fishing' | 'stores' | 'roofs' | 'wood' | 'handtools', name: string): THREE.BufferGeometry {
+function copy(from: 'camp' | 'tools' | 'fishing' | 'stores' | 'roofs' | 'wood' | 'handtools' | 'cabinfront', name: string): THREE.BufferGeometry {
   const g = model(from)!.groups.get(name)!, out = new THREE.BufferGeometry();
   for (const [n, a] of Object.entries(g.attributes)) { const v = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) v[i * a.itemSize + k] = a.getComponent(i, k); out.setAttribute(n, new THREE.BufferAttribute(v, a.itemSize)); }
   out.setIndex([...g.parts[0].index[0]]);
@@ -65,8 +65,16 @@ export const laid = (name: Laid) => copy('roofs', name);
 export type Cut = 'round1' | 'round2' | 'half1' | 'half2' | 'quarter1' | 'quarter2' | 'quarter3' | 'block' | 'chips' | 'kindling';
 export const cutReady = () => !!model('wood');
 export const cut = (name: Cut) => copy('wood', name);
+/**
+ * A finished cabin's front (../art/blender/cabinfront), in the space `shelter` builds it in (camp.ts): the frame and sill of its doorway and its window with bars and
+ * shutters (`front`), the window's `pane`; the `door`, its hinge at the middle of its own space; and what daylight from the doorway shows of the `room` behind it. The
+ * `_plain` parts are painted, the rest is the camp's own timber; the `floor` is earth, and flat.
+ */
+export type Front = 'front' | 'front_plain' | 'pane' | 'door' | 'door_plain' | 'room' | 'room_plain' | 'floor';
+export const frontReady = () => !!model('cabinfront');
+export const front = (name: Front) => copy('cabinfront', name);
 /** All of those, soon after a run starts, so they're there before the first of them is built. */
-export const loadRaised = () => Promise.all([loadModel('fishing'), loadModel('stores'), loadModel('roofs'), loadModel('wood'), loadModel('handtools')]);
+export const loadRaised = () => Promise.all([loadModel('fishing'), loadModel('stores'), loadModel('roofs'), loadModel('wood'), loadModel('handtools'), loadModel('cabinfront')]);
 /** How wide its hole is across half (metres). */
 export const HOLE = 0.24;
 /** Its flag, weed and netting are single sheets. Snow lies on the sticks alone (their bark's place on the picture): what the ice has of it is painted. */

@@ -9,7 +9,7 @@ required. Taken December 2026 at 1k size (the grass, ferns, moss, boot prints an
 | --- | --- | --- |
 | `stone.webp` the crust of lichen on bedrock and stones | [mossy_rock](https://polyhaven.com/a/mossy_rock) | `bake.py` |
 | `bedrock.webp`, `bedrock.ts` how open rock lies: slabs, joints, ledges and the growth between them | [aerial_rocks_02](https://polyhaven.com/a/aerial_rocks_02) | `bake.py` |
-| `gravel.webp` shore | [ganges_river_pebbles](https://polyhaven.com/a/ganges_river_pebbles), and [low_tide_rocks](https://polyhaven.com/a/low_tide_rocks) for the finer gravel between | `bake.py` |
+| `gravel.webp` shore | [ganges_river_pebbles](https://polyhaven.com/a/ganges_river_pebbles), and [low_tide_rocks](https://polyhaven.com/a/low_tide_rocks) for the finer gravel between | `bake.py`; its height, in `lumps.webp`: `shore.py` |
 | `bark.webp` spruce trunks | [pine_bark](https://polyhaven.com/a/pine_bark), with lichen of our own | `bake.py` |
 | `timber.webp` everything built of wood: bark, peeled wood, sawn ends | [pine_bark](https://polyhaven.com/a/pine_bark), [rough_wood](https://polyhaven.com/a/rough_wood) (the rings are its grain, bent round) | `bake.py` |
 | `birch.webp` birch bark, its marks laid out in code | [japanese_sycamore](https://polyhaven.com/a/japanese_sycamore) for the pale skin, [pine_bark](https://polyhaven.com/a/pine_bark) for the scars | `bake.py` |
@@ -58,7 +58,7 @@ under snow, and where the spruces stand, are from two pictures by the European U
 squares 5VLG, 5VLH, 5VMG and 5VMH, by way of the [Sentinel-2 COGs on AWS](https://registry.opendata.aws/sentinel-2-l2a-cogs/)), free for any
 use as long as this is said: contains modified Copernicus Sentinel data 2018 and 2020.
 
-The lake ice (`ice.webp`) and the long drifts in `snow.webp` are our own, drawn by `sky.py`. `stars.bin` is the
+The lake ice (`ice.webp`) and the long drifts in `snow.webp` are our own, drawn by `blender/lakeice/11_lakeice.py` and `sky.py`. `stars.bin` is the
 Hipparcos catalogue's naked-eye stars, cut down by `sky.py` from `stars.6.json` in [d3-celestial](https://github.com/ofrohn/d3-celestial)
 0.7.35, used under its BSD 3-Clause licence:
 

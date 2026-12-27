@@ -54,7 +54,7 @@ export function eased(px: Uint8ClampedArray, n: number): Uint16Array<ArrayBuffer
  */
 const kept = new Map<string, unknown>();
 export const once = <T>(name: string, make: () => T): T => { if (!kept.has(name)) kept.set(name, make()); return kept.get(name) as T; };
-export async function paintAhead(more: (() => unknown)[] = []) { for (const f of [snowed, ripples, soil, puffs, pressed, leaning, () => risen('litter', 0), () => risen('moss', 1), () => risen('turf', 2), ...more]) { await new Promise((r) => { setTimeout(r, 50); }); f(); } }
+export async function paintAhead(more: (() => unknown)[] = []) { for (const f of [snowed, ripples, soil, puffs, pressed, leaning, () => risen('litter', 0), () => risen('moss', 1), () => risen('turf', 2), () => risen('gravel', 3), ...more]) { await new Promise((r) => { setTimeout(r, 50); }); f(); } }
 
 /** The snow's picture; plain till its photo is in. */
 function snowed(): THREE.Texture {
@@ -139,7 +139,7 @@ function shot(name: Photo, paint: () => THREE.Texture, color: THREE.ColorSpace =
  * A photographed ground with its height in alpha (../art/ground.py). The heights come in a picture of their own, one ground under another: an alpha
  * small enough to send has only seven steps, and a low sun shows every one of them.
  */
-function risen(name: 'litter' | 'moss' | 'turf', row: number): THREE.Texture | null {
+function risen(name: 'litter' | 'moss' | 'turf' | 'gravel', row: number): THREE.Texture | null {
   const im = photo(name), high = photo('lumps'); return im && high ? once(name, () => raise(im, high, row)) : null;
 }
 function raise(im: HTMLImageElement, high: HTMLImageElement, row: number): THREE.Texture {
@@ -150,20 +150,20 @@ function raise(im: HTMLImageElement, high: HTMLImageElement, row: number): THREE
 }
 
 /**
- * Which way the photographed grounds lean, east (r) and south (g): a layer each for litter, moss and turf. It's worked out from the same heights, but
+ * Which way the photographed grounds lean, east (r) and south (g): a layer each for litter, moss, turf and gravel. It's worked out from the same heights, but
  * over a couple of centimetres, so close by the light goes by lumps and locks and not by single needles, which would only flicker. Flat without them.
  */
 function leaning(): THREE.DataArrayTexture { const im = photo('lumps'); return im ? once('lean', () => lean(im)) : lean(); }
 function lean(im?: HTMLImageElement): THREE.DataArrayTexture {
-  const n = im ? 256 : 1, out = new Uint8Array(n * n * 3 * 2).fill(128);
+  const n = im ? 256 : 1, out = new Uint8Array(n * n * 4 * 2).fill(128);
   if (im) {
-    const cv = document.createElement('canvas'); cv.width = n; cv.height = n * 3; const c = cv.getContext('2d', { willReadFrequently: true })!; c.imageSmoothingQuality = 'high'; c.drawImage(im, 0, 0, n, n * 3); const px = c.getImageData(0, 0, n, n * 3).data;
-    for (let k = 0, i = 0; k < 3; k++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++, i += 2) {
+    const cv = document.createElement('canvas'); cv.width = n; cv.height = n * 4; const c = cv.getContext('2d', { willReadFrequently: true })!; c.imageSmoothingQuality = 'high'; c.drawImage(im, 0, 0, n, n * 4); const px = c.getImageData(0, 0, n, n * 4).data;
+    for (let k = 0, i = 0; k < 4; k++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++, i += 2) {
       const e = (x + 1) % n, w = (x + n - 1) % n, s = (y + 1) % n, o = (y + n - 1) % n, at = (a: number, b: number) => px[((k * n + b) * n + a) * 4];
       out[i] = clamp(128 + (at(e, y) * 2 + at(e, o) + at(e, s) - at(w, y) * 2 - at(w, o) - at(w, s)) * 0.6, 0, 255); out[i + 1] = clamp(128 + (at(x, s) * 2 + at(w, s) + at(e, s) - at(x, o) * 2 - at(w, o) - at(e, o)) * 0.6, 0, 255);
     }
   }
-  const t = new THREE.DataArrayTexture(out, n, n, 3); t.format = THREE.RGFormat; t.unpackAlignment = 1; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+  const t = new THREE.DataArrayTexture(out, n, n, 4); t.format = THREE.RGFormat; t.unpackAlignment = 1; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
 }
 
 let weaves: THREE.Texture | null = null;
@@ -298,7 +298,7 @@ export function makeTextures() {
   /** How open rock lies: slabs, ledges and growth (see art/bake.py). Without its picture, plain level rock. */
   const bedrock = tile(shot('bedrock', () => flat(153, 153, 153, 255), THREE.NoColorSpace));
   /** Shore: sand and gravel with a few bigger pebbles. */
-  const gravel = tile(shot('gravel', () => cover(109, (c, h, r) => {
+  const gravel = risen('gravel', 3) ?? tile(shot('gravel', () => cover(109, (c, h, r) => {
     fillAll(c, 'rgb(130,124,112)'); fillAll(h, 'rgb(50,50,50)'); soft(c, r, 40, 14, 40, [[112, 106, 94], [150, 142, 126]], 0.5);
     for (let i = 0; i < 3000; i++) { const v = 90 + r() * 90 | 0; c.fillStyle = `rgba(${v},${v * 0.96 | 0},${v * 0.86 | 0},0.6)`; c.fillRect(r() * 256, r() * 256, 1.4, 1.4); }
     for (let i = 0; i < 230; i++) {

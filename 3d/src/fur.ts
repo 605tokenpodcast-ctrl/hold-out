@@ -87,15 +87,32 @@ export function furShape(s: Shape, name: string, fine: number, nap: number, most
 }
 
 export interface FurLook { layers: { value: number }; show: { value: number }; white?: { value: number } }
-/** Turns a brown grouse into a ptarmigan in winter white, all but what's nearly black. Needs `uWhite`. */
-export const PALE = 'float l = dot(diffuseColor.rgb, vec3(0.33)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.76, 0.78) * (0.8 + 0.2 * smoothstep(0.004, 0.12, l)), uWhite * smoothstep(0.002, 0.012, l));';
+/**
+ * Turns the brown grouse into a willow ptarmigan in winter, by where each spot is on the bird at rest (`vRest`; its bill is towards -z): no crest but a low round
+ * crown, a shorter tail, a thicker neck, and feathers down to the claws. For `vmain`, ahead of the joints. Needs `uWhite`, 0 for the brown one.
+ */
+export const WINTER = `vRest = transformed;
+      if (uWhite > 0.0) {
+        if (transformed.z < -0.095) { float c = 0.3035 - 14.0 * (transformed.z + 0.15) * (transformed.z + 0.15); if (transformed.y > c) transformed.y = c + (transformed.y - c) * 0.16; }
+        if (transformed.z > 0.1) transformed.z = 0.1 + (transformed.z - 0.1) * 0.7;
+        float shank = smoothstep(0.085, 0.06, transformed.y) * (0.45 + 0.55 * smoothstep(0.006, 0.03, transformed.y)) * step(-0.06, transformed.z);
+        transformed += normal * (0.0125 * shank + 0.007 * smoothstep(-0.155, -0.12, transformed.z) * smoothstep(-0.05, -0.1, transformed.z) * smoothstep(0.13, 0.17, transformed.y));
+        if (vRest.y < 0.06) transformed.y = max(transformed.y, 0.001);
+      }`;
+/** And its colours: a little warm, and duller from as far off as you shoot from, or it couldn't be told from the snow. The bill is black, and the claws, and all of the tail but its middle feathers. Each `part` that differs needs a key of its own. */
+export const pale = (part: string) => `if (uWhite > 0.0) { float l = dot(diffuseColor.rgb, vec3(0.33)); vec3 w = vec3(0.87, 0.86, 0.845) * (0.80 + 0.20 * smoothstep(0.004, 0.16, l)) * mix(1.0, 0.76, smoothstep(2.5, 7.0, distance(vWP, uEye)));
+      ${part === 'hide' || part === 'fur' ? 'w = mix(w, vec3(0.018, 0.017, 0.018), smoothstep(-0.1745, -0.1775, vRest.z));' : ''}
+      ${part === 'hide' ? 'if (vRest.y < 0.012) w = mix(w, vec3(0.05), smoothstep(-0.036, -0.041, vRest.z) * 0.9);' : ''}
+      ${part === 'tail' ? 'w = mix(w, vec3(0.022, 0.020, 0.021), smoothstep(0.009, 0.013, abs(vRest.x)) * smoothstep(0.247, 0.238, vRest.z));' : ''}
+      diffuseColor.rgb = mix(diffuseColor.rgb, w, uWhite); }`;
 /** `gleam`: how the strands shine, 0..1. */
 export function furMat(name: Picture, geo: THREE.BufferGeometry, w: FurLook, gleam: number): THREE.Material {
   return patch(new THREE.MeshLambertMaterial({ map: picture(name), alphaTest: 0.5, alphaToCoverage: true }), {
     key: w.white ? 'fur-pale' : 'fur', rim: 0.3, uniforms: { ...(w.white && { uWhite: w.white }), uLayers: w.layers, uShow: w.show, uFine: { value: geo.userData.fine }, uStrands: { value: strandPic() }, uGleam: { value: gleam } },
-    vpars: 'attribute vec3 aLie; uniform float uLayers; varying float vLayer; varying vec3 vAlong;',
+    vpars: `${w.white ? 'uniform float uWhite; varying vec3 vRest; ' : ''}attribute vec3 aLie; uniform float uLayers; varying float vLayer; varying vec3 vAlong;`,
     // Each layer lies over further than the one below, the way real hair bends.
     vmain: `vLayer = (float(gl_InstanceID) + 0.7) / uLayers;
+      ${w.white ? WINTER : ''}
       { float long_ = length(aLie); transformed += normal * long_ * 0.34 * vLayer + aLie * vLayer * (0.35 + 0.65 * vLayer) + vec3(0.0, -long_ * 0.1 * vLayer * vLayer, 0.0); if (long_ < 0.0008) transformed -= normal * 0.004; }
       vAlong = aLie;
       ${JOINTED}
@@ -103,11 +120,11 @@ export function furMat(name: Picture, geo: THREE.BufferGeometry, w: FurLook, gle
         vAlong = mat3(bindMatrixInverse) * mat3(boneMatX * skinWeight.x + boneMatY * skinWeight.y + boneMatZ * skinWeight.z + boneMatW * skinWeight.w) * mat3(bindMatrix) * vAlong;
       #endif
       vAlong = mat3(modelMatrix) * vAlong;`,
-    pars: `${w.white ? 'uniform float uWhite; ' : ''}varying float vLayer; varying vec3 vAlong; uniform float uShow, uFine, uGleam; uniform sampler2D uStrands; float gLight = 1.0;`,
+    pars: `${w.white ? 'uniform float uWhite; varying vec3 vRest; ' : ''}varying float vLayer; varying vec3 vAlong; uniform float uShow, uFine, uGleam; uniform sampler2D uStrands; float gLight = 1.0;`,
     color: `{ if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard;
       vec3 s = texture2D(uStrands, vMapUv * uFine).rgb; float high = s.r;
       diffuseColor.a = 0.5 + (high - vLayer * 0.86) * 3.0; if (diffuseColor.a < 0.2) discard;
-      ${w.white ? PALE : ''}
+      ${w.white ? pale('fur') : ''}
       // Dark down among the roots, light at the tips.
       // (From further off no roots show between the strands, only their tips.)
       float blur = clamp(length(fwidth(vMapUv * uFine)) * 26.0 - 0.6, 0.0, 1.0); gLight = s.g; diffuseColor.rgb *= mix(0.36 + 0.86 * vLayer, 1.04, blur) * (0.74 + 0.5 * s.g) * (0.84 + 0.32 * s.b); }`,
