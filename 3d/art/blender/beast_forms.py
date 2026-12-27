@@ -142,7 +142,7 @@ def coat_deer(V, N):
     bare = np.maximum(hd * step(-0.17, -0.205, o[:, 2]), step(0.032, 0.024, far(mirror(o), D_EYE))); return L, 1 - np.maximum(bare, step(0.1, 0.06, y))
 
 # ---- The wolf too.
-from wolf_form import WOLF
+from deer_form import DEER; from wolf_form import WOLF
 
 def at(c, x, y, z): return tuple(tuple(c * [0, 1, 1] + A([s * x, s * y, s * z])) for s in (-1, 1))
 # parts: name, solid, box, how fine, colour, triangles, how far the bake looks, joint. `locks`: how many, and how wide for their length. `lift`: how far they stand off; `vary`: how unlike in brightness; `deep`: how rough the skin under them is drawn.

@@ -11,6 +11,7 @@ import type { LogEntry } from '../../src/sim/state';
 import type { CampMats, Solid } from './camp';
 import type { Patch } from './contact';
 import { Build, S, clamp, mix, patch, trs, type Grain } from './kit';
+import { groupShape, model, modelReady, picture, relief } from './models';
 import type { Post } from './ways';
 
 /** How long and wide it is, how far apart the middles of its three boards are, and how thick they are; the bend of its front (metres). */
@@ -40,7 +41,12 @@ function boards(k: Grain): THREE.BufferGeometry {
   return g;
 }
 const CORD = '#b8a988';
-/** All of it, its front forward (-z), standing on the ground; and what's tied on it when it's loaded. */
+/** Drawn over the prints in the snow under it. */
+const OVER = { polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 };
+/**
+ * All of it, its front forward (-z), standing on the ground; and what's tied on it when it's loaded: as bent here in code, for when the one built
+ * in Blender (../art/blender/sled) doesn't come. That one has the measures above, so if they change, make it again.
+ */
 export function toboggan(k: Grain, hide: THREE.Material): { sled: THREE.Group; load: THREE.Group } {
   const b = new Build().add(k, boards(k)), e = WIDE / 2 - 0.004, y = THICK + 0.012, lash = (x: number, z: number, r = 0.0165) => b.add(k, new THREE.TorusGeometry(r, 0.004, 3, 7).rotateY(Math.PI / 2).scale(2.6, 1, 1), CORD, trs([x, y - 0.002, z], [0, 0.25, 0]));
   for (const z of BARS) { b.log(k, [-e, y, z], [e, y + 0.002, z + 0.004], 0.0125, '#c9b58f', 0.0115, 6); for (const x of [-BOARD, 0, BOARD]) lash(x, z); }
@@ -111,14 +117,22 @@ export class Sled {
   /** What it's drawn with. */
   wood(): Grain { return this.own ??= Sled.birch(this.w.mats()); } private own: Grain | null = null;
   /** Its own wood: as the camp's, but shaved white; no snow settles on it, and what's printed in the snow under it doesn't show through (fx.ts, Marks). */
-  private static birch(M: CampMats): Grain { const t = M.wood.mat as THREE.MeshLambertMaterial; return { ...M.wood, mat: patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: t.map, normalMap: t.normalMap, normalScale: new THREE.Vector2(0.45, 0.45), polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }), { key: 'sled', shine: { wet: 0.6, grain: 0.009 }, color: 'diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.35, 0.45, 0.2))) * vec3(1.06, 1.0, 0.86), diffuseColor.rgb, 0.7); diffuseColor.rgb = pow(diffuseColor.rgb, vec3(0.62)) * 0.94;' }) }; }
+  private static birch(M: CampMats): Grain { const t = M.wood.mat as THREE.MeshLambertMaterial; return { ...M.wood, mat: patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: t.map, normalMap: t.normalMap, normalScale: new THREE.Vector2(0.45, 0.45), ...OVER }), { key: 'sled', shine: { wet: 0.6, grain: 0.009 }, color: 'diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.35, 0.45, 0.2))) * vec3(1.06, 1.0, 0.86), diffuseColor.rgb, 0.7); diffuseColor.rgb = pow(diffuseColor.rgb, vec3(0.62)) * 0.94;' }) }; }
+  /** The one built in Blender, on its own picture, once that's in. Like the wood it takes no snow, and stands clear of what's printed under it. */
+  built(): THREE.Material | null {
+    if (!model('sled')) return null;
+    return this.look ??= patch(new THREE.MeshLambertMaterial({ map: picture('sled'), ...relief('sled_n'), ...OVER }), { key: 'sled-built', shine: { wet: 0.6 } });
+  }
+  private look: THREE.Material | null = null;
   private make() {
-    const M = this.w.mats(), k = this.wood(), { sled, load } = toboggan(k, M.hide), line = new Line(k.mat, (k.strip[0] + k.strip[1]) / 2);
+    const M = this.w.mats(), k = this.wood(), mat = this.built(), line = new Line(k.mat, (k.strip[0] + k.strip[1]) / 2);
+    const part = (name: string) => { const o = new THREE.Mesh(groupShape(model('sled')!.groups.get(name)!), mat!); o.castShadow = o.receiveShadow = true; return new THREE.Group().add(o); };
+    const { sled, load } = mat ? { sled: part('sled'), load: part('load') } : toboggan(k, M.hide);
     sled.add(load); this.group.add(sled, line.mesh); this.made = { sled, load, line };
   }
 
   update(dt: number, me: Puller, cam: THREE.PerspectiveCamera) {
-    const place = sledPlace(this.g); if (!place) { this.group.visible = false; this.how = null; return; }
+    const place = sledPlace(this.g); if (!place || !this.made && !modelReady('sled')) { this.group.visible = false; this.how = null; return; }
     if (!this.made) this.make();
     const d = this.made!, jump = Math.hypot(me.x - this.was.x, me.z - this.was.z); this.was = { x: me.x, z: me.z };
     // Just begun, or carried off to somewhere else altogether: it's there already.
@@ -220,5 +234,5 @@ export class Sled {
     p.applyMatrix4(cam.matrixWorldInverse); const t = Math.tan(cam.fov * Math.PI / 360), room = 1.4;
     return -p.z > -room && Math.abs(p.x) < Math.max(0, -p.z) * t * cam.aspect + room * 1.3 && Math.abs(p.y) < Math.max(0, -p.z) * t + room * 1.3;
   }
-  dispose() { this.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); }); this.own?.mat.dispose(); }
+  dispose() { this.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); }); this.own?.mat.dispose(); this.look?.dispose(); }
 }

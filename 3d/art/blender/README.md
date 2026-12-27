@@ -21,7 +21,7 @@ game's own files; run it from anywhere.
 | `lay.py` | how a moose and a deer lie once they're down, every leg on the ground: worked out from their sculpts and kept in `../../src/art/lie.json`. Run it after `moose1.py` and `beast1.py deer`, and before the kills |
 | `forms.py` | finds an animal's form by its name, for `beast1.py` and `beast2.py` |
 | `feather.py` | draws eight kinds of feather, for the birds' cards |
-| `bird_forms.py`, `bird2.py` | the owl, the grouse, the jay and the loon: `beast1.py` sculpts them, then `bird2.py` lays them with feathers one by one, bakes those into the skin's picture too (so it looks feathered from any distance), and makes a folded wing, an open wing and a tail |
+| `bird_forms.py`, `bird2.py` | the owl, the grouse, the jay, the loon and the raven (as it flies, with no folded wings): `beast1.py` sculpts them, then `bird2.py` lays them with feathers one by one, bakes those into the skin's picture too (so it looks feathered from any distance), and makes a folded wing, an open wing and a tail |
 | `cloth.py` | hangs the coat and the trousers on the body as real cloth, for the folds |
 | `man_form.py`, `man1.py` | everything else the survivor wears, and the face, as dense sculpts, painted |
 | `man2.py` | the light survivor, baked and hung on the joints, with beard, hair and fur in locks |
@@ -43,6 +43,9 @@ So were the plane, the helicopter and the boat (`rides.bin`, `rides.webp`, drawn
 
 The axe, hatchet, knife, bow saw and rope lashing (`tools.bin`, `tools.webp`, `tools_n.webp`, drawn by `../../src/gear.ts`) and the relief of the logs (`timber_n.webp`, which goes over `timber.webp`) came from `cabin-tools.blend`;
 `cabin-tools-game.zip` in the project's files holds them. `../models.mjs <folder with tools.glb> tools` packs them. `timber_n` is loaded the right way up like `timber`, so it doesn't go through `relief()`.
+
+The toboggan and its load (`sled.bin`, `sled.webp`, `sled_n.webp`, drawn by `../../src/sled3d.ts`, whose measures it has) come from `sled/1_sled.py`; `winter-game.zip` in the project's files holds the models.
+`../models.mjs <folder with sled.glb> sled` packs them.
 
 The fire is not from Blender: `../fire/gas.py` works out the burning gas and `../fire/film.py` films it for `flame.webp`.
 

@@ -22,7 +22,8 @@ import { Land, Relief } from '../src/land';
 import type { Textures } from '../src/paint';
 import type { Plants } from '../src/plants';
 import { Ravens, larger } from '../src/ravens3d';
-import { Sled, type Puller, type Yours } from '../src/sled3d';
+import { loadModel, model } from '../src/models';
+import { Sled, toboggan, type Puller, type Yours } from '../src/sled3d';
 import { PX, Tracks } from '../src/tracks';
 import { sunkBy } from '../src/wading';
 import { Way, type Post } from '../src/ways';
@@ -35,7 +36,7 @@ const looking = (from: [number, number, number], to: [number, number, number], f
 const inPicture = (p: THREE.Vector3, c: THREE.PerspectiveCamera) => { const q = p.clone().project(c); return q.z < 1 && Math.abs(q.x) < 1 && Math.abs(q.y) < 1; };
 
 const g = campOn(55, 12), day = plainDay(g, 55), yd = yardOf(g)!, signs = yardSigns(g.world, 0), all = posts(g), relief = new Relief(g.world), T = new Trodden(g.world, yd, signs, relief, all);
-beforeAll(async () => { vi.stubGlobal('Image', class { src = ''; decode() { return Promise.resolve(); } }); await loadBeasts(); });
+beforeAll(async () => { vi.stubGlobal('Image', class { src = ''; decode() { return Promise.resolve(); } }); await Promise.all([loadBeasts(), loadModel('sled')]); });
 
 describe('the moose yard, trodden into the ground', () => {
   it('sinks along every trail, goes round what stands there, and leaves the rest of the snow alone', () => {
@@ -173,6 +174,15 @@ describe('the toboggan', () => {
     const go = (secs: number, vx = 0, vz = 0, back = false) => { let cam!: THREE.PerspectiveCamera; for (let t = 0; t < secs; t += 0.05) { h.s.x += vx * 0.05 / S; h.s.y += vz * 0.05 / S; me.walking = !!(vx || vz); if (me.walking) me.yaw = Math.atan2(-vx, -vz); me.x = h.s.x * S; me.z = h.s.y * S; me.y = floor(h.s.x, h.s.y); const s = Math.sin(me.yaw) * (back ? -1 : 1), c = Math.cos(me.yaw) * (back ? -1 : 1); cam = looking([me.x + s * 6, me.y + 2.7, me.z + c * 6], [me.x, me.y + 1.5, me.z]); sled.update(0.05, me, cam); } return cam; };
     return { h, home, sled, me, go };
   };
+  it('is the one built in Blender, tied where the line expects it, and drawn as bent in code if that never comes', async () => {
+    const sizes = (s: { sled: THREE.Object3D; load: THREE.Object3D }) => [s.sled, s.load].map((o) => new THREE.Box3().setFromObject(o)), code = sizes(toboggan(mats.wood, mats.hide)), { groups } = model('sled')!;
+    const made = ['sled', 'load'].map((n) => new THREE.Box3().setFromBufferAttribute(groups.get(n)!.attributes.position));
+    for (const [i, a] of made.entries()) for (const k of ['min', 'max'] as const) for (const x of ['x', 'y', 'z'] as const) expect(Math.abs(a[k][x] - code[i][k][x]), `${['sled', 'load'][i]} ${k} ${x}`).toBeLessThan(0.09);
+    // Its boards are flat to their edges: lit as if they were round, they looked like split canes.
+    const { position: P, normal: N } = groups.get('sled')!.attributes; let flat = 0; for (let i = 0; i < P.count; i++) if (P.getZ(i) > -0.5 && P.getY(i) > 0.0075 && P.getY(i) < 0.0095 && N.getY(i) > 0.5) { flat++; expect(N.getY(i), `corner ${i}`).toBeGreaterThan(0.98); } expect(flat).toBeGreaterThan(30);
+    const { h, home, sled, go } = rig(); at(h, home.x + 20, home.y); go(0.1); const tris = () => { let n = 0; sled.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) n += m.geometry.index!.count / 3; }); return n; };
+    expect(sled.built()).toBeTruthy(); expect(tris()).toBeGreaterThan(3500); expect(tris()).toBeLessThan(4500); sled.dispose();
+  });
   it('comes along behind you on its line, cuts the corners, lies as the ground lies, and stays put when you stand', () => {
     const { h, home, sled, me, go } = rig((x) => slope(x)); at(h, home.x + 20, home.y); go(3, 1.4, 0);
     let a = sled.about(); expect(a.how).toBe('behind'); expect(far(a.front, me)).toBeCloseTo(a.line, 2); expect(far(a.front, a.back)).toBeCloseTo(2.05, 2); expect(a.front.x).toBeLessThan(me.x); expect(a.back.x).toBeLessThan(a.front.x);

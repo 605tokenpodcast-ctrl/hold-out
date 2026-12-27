@@ -23,6 +23,7 @@ import { Herd } from './herd';
 import { S, rand } from './kit';
 import type { Land } from './land';
 import { isTree, type Plants } from './plants';
+import { loadModel } from './models';
 import { Ravens } from './ravens3d';
 import { Sled, type Puller } from './sled3d';
 import type { Tracks } from './tracks';
@@ -65,7 +66,7 @@ export class FarCountry {
   /** What's sliding along behind you, for its sound. */
   get drags() { return this.sled.drags; }
   /** Out of season there's none of it in the world at all. */
-  private wake() { if (this.awake || this.g.season < SOON) return; this.awake = true; this.group.add(this.droppings.mesh, this.ravens.mesh, this.worn.mesh, this.sled.group); }
+  private wake() { if (this.awake || this.g.season < SOON) return; this.awake = true; void loadModel('sled'); this.group.add(this.droppings.mesh, this.ravens.mesh, this.worn.mesh, this.sled.group); }
   private ahead: Coming[] | null = null; private cow: Creature | null = null;
   /** One is kept all the while: their shaders are thrown out with the last of them. */
   private moose = () => ({ root: (this.cow ??= new Creature('moose', true)).root, dispose() {} });
@@ -74,7 +75,7 @@ export class FarCountry {
     if (!this.awake) return [];
     const like = (m: THREE.Mesh) => () => { const o = m.clone(); o.visible = true; return { root: new THREE.Group().add(o), dispose() {} }; };
     this.ahead ??= [...[this.worn, this.droppings, this.ravens].map((o) => like(o.mesh)), this.sled.wood().mat, this.ice, like(stubs([{ x: 0, y: 0, z: 0, s: 1, r: 0 }], this.bitten))];
-    return beastsReady('moose') ? [...this.ahead, this.moose] : this.ahead;
+    const sled = this.sled.built(); return [...this.ahead, ...(sled ? [sled] : []), ...(beastsReady('moose') ? [this.moose] : [])];
   }
   private *posts(): Iterable<Post> { for (const p of this.plants.spots.values()) { const r = ROUND[p.o.type]; if (r) yield { x: p.x, z: p.z, r: r * p.s }; } }
   /** Those on the tiles round a place (metres). */

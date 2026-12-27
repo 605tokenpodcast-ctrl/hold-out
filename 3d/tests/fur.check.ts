@@ -22,8 +22,8 @@ describe('fur', () => {
     m.dispose();
   });
   it('two animals share a shader only when theirs is the same code, so a bear stays matte by a cut moose, and an owl by a jay', async () => {
-    const birds = ['owl', 'grouse', 'jay', 'loon'] as const; await Promise.all(birds.map(loadModel)); const code = new Map<string, string>();
-    for (const kind of [...KINDS, ...birds, 'eagle', 'raven'] as const) {
+    const birds = ['owl', 'grouse', 'jay', 'loon', 'raven'] as const; await Promise.all(birds.map(loadModel)); const code = new Map<string, string>();
+    for (const kind of [...KINDS, ...birds, 'eagle'] as const) {
       const m = new Creature(kind); m.root.traverse((o) => {
         const M = (o as THREE.Mesh).material as THREE.MeshLambertMaterial | undefined; if (!M?.isMeshLambertMaterial) return;
         const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; M.onBeforeCompile(sh as never, null as never);

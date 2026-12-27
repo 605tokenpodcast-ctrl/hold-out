@@ -9,6 +9,7 @@ for n, _, _, _, _, want, reach, *_ in Q['parts']:
     V, F, N, C = H[n]; lo = mesh(n, b(V), F); reduce(lo, want); low[n] = lo
     if n not in WET: hi = mesh(n + '_hi', b(V), F, col=lin(C)); pairs.append((hi, lo, {'EMIT': soft if n in ('body', 'folded') else colr, 'NORMAL': fine if n in ('body', 'folded') else plain}, reach))
 names = [q[0] for q in S['bones']]; W8 = {}
+Y = {**S['wing'], **Q.get('wing', {})} if S['wing'] else None
 for n, o in low.items(): only = next((q[7] for q in Q['parts'] if q[0] == n and len(q) > 7), None); v, f = tris_of(o); W8[n] = beasts.bone_weights(S, n if n == 'folded' else 'body', g(v), f, only)
 sheet = np.asarray(bpy.data.images.load(T + 'feather.png').pixels, np.float32).reshape(1024, 1024, 4); frames = {}
 def grown(P, N, D, X, L, W, up, sink, flip, C, cell, rows=Q.get('drawn', (18, 5))[0], cols=Q.get('drawn', (18, 5))[1]):
@@ -52,25 +53,40 @@ def laid(part, how, wide, gap):
     if own:                                        # place (three), length, width, kind, the way it lies (three), brightness, and whether of the colour painted there (1) or white (0)
         R = np.array([q[3:] for q in own], float); i = slice(few, None); l[i] = R[:, 0]; W_ = l * wd; W_[i] = R[:, 1]; ce[i] = R[:, 2].astype(int); dr[i] = R[:, 3:6]; c[i] = np.where(R[:, 7:8] > 0.5, c[i], [0.72, 0.75, 0.74]) * R[:, 6:7]; wl = np.full(len(keep), 0.07); wl[i] = 0.02
     q = plumes(at_, n_, dr, l, W_, c, ce, 0.045, 0.002 * k, wl, part, tips); return (*q[:5], W8[part][0][near][q[5]], W8[part][1][near][q[5]])
-A_ = np.array; sets = {p: laid(p, *a) for p, a in Q['plumage'].items()}
+A_ = np.array
+if 'skull' in Q:                                   # flying level: all of the skull goes with the head, from this far forward
+    v = g(tris_of(low['body'])[0]); h = step(*Q['skull'], v[:, 2]); w, j = W8['body']; w, j = w.copy(), j.copy(); front = v[:, 2] < 0.05; w[front] = 0; j[front] = 0; w[front, 0], w[front, 1] = 1 - h[front], h[front]; j[front, 0], j[front, 1] = names.index('body'), names.index('head'); W8['body'] = (w, j)
+sets = {p: laid(p, *a) for p, a in Q['plumage'].items()}
 # the tail: a closed fan, the middle feathers on top
 at0, n, l, w, d, kind, c, wf = Q['tail']; u = np.linspace(-1, 1, n); o_ = np.argsort(-np.abs(u)); u = u[o_]; d = A_(d, float) / np.linalg.norm(d); up = np.cross(d, [1.0, 0, 0]); up *= -1 if up @ A_([0, 1.0, 0.9]) < 0 else 1; tp, tn, td, tl = [], [], [], []
-for j, s in enumerate(u): tp.append(A_(at0) + A_([s * w * 0.55, 0, 0]) - up * abs(s) * w * 0.12 + up * j * 0.012 * wf); tn.append(up + A_([s * 0.25, 0, 0])); td.append(d + A_([s * w * 0.75 / l, 0, 0])); tl.append(l * (1.08 - 0.12 * s * s))
+for j, s in enumerate(u): tp.append(A_(at0) + A_([s * w * 0.55, 0, 0]) - up * abs(s) * w * 0.12 + up * j * 0.012 * wf); tn.append(up + A_([s * 0.25, 0, 0])); td.append(d + A_([s * w * 0.75 / l, 0, 0])); tl.append(l * (1.08 - Q.get('wedge', 0.12) * s * s))
 tn = A_(tn); tn /= np.linalg.norm(tn, axis=1)[:, None]; tc = np.tile(lin(rgb(c)) * Q['curl'], (n, 1)) * r.uniform(0.9, 1.1, n)[:, None]; q = plumes(A_(tp), tn, A_(td), A_(tl), np.full(n, wf), tc, np.full(n, P0[kind]), 0.0, 0, 0); m = len(q[0]); tw = np.zeros((m, sets['body'][5].shape[1])); tw[:, 0] = 1; tj = np.full(tw.shape, names.index('tail')); tail = (*q[:5], tw, tj)
 # the open wings: every feather its own, in the three rows ../beasts.py has, each tipped a little over the next
 Y = S['wing']; rows = []; opened = None
 if Y:
     sh, el, wr, tp = (A_(q, float) for q in Y['joints']); z, n1, n2 = Y['size'], Y['secondaries'], Y['primaries']
-    for layer, (ls, ww, lift, co) in enumerate(((1.0, 1.0, 0.0, Y['flight']), (0.58, 1.25, 0.012, Y['covert']), (0.34, 1.35, 0.02, Y['arm']))):
+    for layer, (ls, ww, lift, co) in enumerate(((1.0, 1.0, 0.0, Y['flight']), (0.58, 1.25, 0.012, Y['covert']), (0.34, 1.35, 0.02, Y['arm']), *([(0.52, 1.3, -0.012, Y['covert'])] if Q.get('lining') else []))):
         far = P0[Q['open'] if not layer else ('barred' if 'barred' in Q['open'] else 'plain')]; ro = 0.0035 * z
-        for i in range(n1): t = (i + 0.5) / n1; j = t * 2; a = sh + (el - sh) * j if j < 1 else el + (wr - el) * (j - 1); rows.append((a + A_([0, lift * z + ro * (i % 2), -0.02 * z]), A_([0.12 + 0.12 * t, 0, 1.0]), Y['chord'] * ls * (0.92 + 0.12 * np.sin(t * 3.1)), Y['width'] * ww, co[i % len(co)], 0 if j < 1 else 1, far))
+        for i in range(n1): t = (i + 0.5) / n1; j = t * 2; a = sh + (el - sh) * j if j < 1 else el + (wr - el) * (j - 1); rows.append((a + A_([0, lift * z + ro * (i % 2), -0.02 * z]), A_([0.12 + 0.12 * t, 0, 1.0]), Y['chord'] * ls * (0.92 + 0.12 * np.sin(t * 3.1)), Y['width'] * ww * Q.get('broad', 1), co[i % len(co)], 0 if j < 1 else 1, far))
         for i in range(n2): t = (i + 0.35) / n2; ang = 0.16 + 1.18 * t ** 1.1; rows.append((wr + (tp - wr) * t * 0.9 + A_([0, lift * z + ro * (i % 2), 0]), A_([np.sin(ang), 0, np.cos(ang)]), Y['chord'] * (1.0 + Y['long'] * np.sin(min(1, t * 1.25) * 1.57)) * ls, Y['width'] * (0.88 if not layer else 1.1) * ww, co[(i + 1) % len(co)], 2, far))
+def front_edge(sd):
+    """The arm itself under its smallest feathers: a rounded edge from the shoulder to the last finger, over the quills and under them. It's painted with the middle of a feather."""
+    J_ = [sh, el, wr, tp]; st = [(0, 0.0), (0, 0.5), (1, 0.0), (1, 0.5), (2, 0.0), (2, 0.35), (2, 0.7), (2, 1.0)]; ring = [(-0.021, -0.001), (-0.010, 0.0115), (0.034, 0.0125), (0.034, -0.0085), (-0.010, -0.0085)]; V, N_, U, W_, J8 = [], [], [], [], []; o = P0['plain']
+    for i, (bone, t) in enumerate(st):
+        p = J_[bone] + (J_[bone + 1] - J_[bone]) * t; k = (1.15 - 0.75 * i / 7) * z
+        for c, (dz, dy) in enumerate(ring):
+            V.append((p + A_([0, dy * k * 1.6, dz * k * 1.7])) * A_([sd, 1, 1])); q = A_([0, [0, 0.8, 1, -1, -0.8][c], [-1, -0.6, 0, 0, -0.6][c]], float); N_.append(q / np.linalg.norm(q)); U.append(((o % 4 + 0.56 + 0.05 * c) / 4, (1 - o // 4 + 0.3 + 0.05 * i) / 2)); s = 0.5 if t == 0 and bone else 1.0; W_.append((s, 1 - s)); J8.append((bone, max(0, bone - 1)))
+    F_ = [(i * 5 + c, i * 5 + (c + 1) % 5, i * 5 + 5 + (c + 1) % 5, i * 5 + 5 + c) for i in range(7) for c in range(5)]; V, N_ = A_(V), A_(N_); a, d_, c_ = (V[[f[j] for f in F_]] for j in (0, 1, 2)); turn = (np.cross(d_ - a, c_ - a) * N_[[f[0] for f in F_]]).sum(1) < 0
+    return V, A_([f[::-1] if x else f for f, x in zip(F_, turn)]), A_(U), N_, np.tile(lin(rgb(Y['arm'][0])) * Q['curl'] * 0.9, (len(V), 1)), A_(W_, float), A_(J8)
 for sd, side in ((1, 'R'), (-1, 'L')) if Y else ():
     a, d, l, w, co, bone, kind = (list(q) for q in zip(*rows)); m = A_([sd, 1, 1.0]); dn = A_(d) / np.linalg.norm(d, axis=1)[:, None]; n_ = np.tile([0, 1.0, 0], (len(a), 1)) + np.stack([-0.13 * dn[:, 2], 0 * dn[:, 0], 0.13 * dn[:, 0]], 1); n_ /= np.linalg.norm(n_, axis=1)[:, None]
+    if Q.get('lining'): a = A_(a) + dn * (A_(l) * 1.12 * 0.12 - 0.004)[:, None]           # their quills start in the arm, not in front of it
     q = plumes(A_(a) * m, n_ * m, dn * m, A_(l) * 1.12, A_(w) * 2 / 0.72, lin(A_([rgb(x) for x in co])) * Q['curl'] * Q.get('pale', 1) * r.uniform(0.92, 1.08, len(a))[:, None], A_(kind), 0.0, 0, 0); ww = np.zeros((len(q[0]), tw.shape[1])); ww[:, 0] = 1; wj = np.repeat([names.index(f'wing{side}{x}') for x in bone], 4)[:, None] * np.ones(ww.shape, int)
+    if Q.get('lining'):
+        e = front_edge(sd); m_ = len(q[0]); w_, j_ = np.zeros((len(e[0]), ww.shape[1])), np.zeros((len(e[0]), ww.shape[1]), int); w_[:, :2] = e[5]; j_[:, :2] = np.vectorize(lambda x: names.index(f'wing{side}{x}'))(e[6]); q = (np.concatenate([q[0], e[0]]), np.concatenate([q[1], e[1] + m_]), *(np.concatenate([q[i], e[i]]) for i in (2, 3, 4))); ww, wj = np.concatenate([ww, w_]), np.concatenate([wj, j_])
     one = (*q[:5], ww, wj); opened = one if opened is None else tuple(np.concatenate([x, y + (len(opened[0]) if i == 1 else 0)]) for i, (x, y) in enumerate(zip(opened, one)))
 # Each feather is baked into the picture of the skin as well, so the bird looks feathered from any distance and with any number of them drawn.
-for n, (V, F, N, C) in ((n, H[n]) for n in ('body', 'folded')):
+for n, (V, F, N, C) in ((n, H[n]) for n in ('body', 'folded') if n in H):
     v, f, c = grown(*frames[n]); hi, i = next((q[0], i) for i, q in enumerate(pairs) if q[1] is low[n]); bpy.data.objects.remove(hi); pairs[i] = (mesh(n + '_hi', b(np.concatenate([V, v])), np.concatenate([F, f + len(V)]), col=np.concatenate([lin(C) * Q.get('under', 1.0), c])), *pairs[i][1:])
 unwrap([lo for _, lo, *_ in pairs], margin=0.006); unwrap([low[n] for n in low if n in WET]); im = bake(pairs, name, 2048, T + name, margin=5); tick('baked')
 for hi, *_ in pairs: bpy.data.objects.remove(hi)
@@ -81,5 +97,5 @@ for n, o in low.items():
     o.data.materials.clear(); o.data.materials.append(m); bind(o, rig, names, *W8[n]); objs.append(o)
 fur = surface('feathers', pic('feather', T + 'feather.png'), None, 0.95, alpha=True)
 # From far off and at low settings only some of the feathers are drawn, so the tail has a mesh of its own that's always all there.
-for n_, (v, f, uv, nn, cc, W, J) in (('coat', sets['body']), ('wingcoat', sets['folded']), ('tail', tail), *([('spread', opened)] if Y else [])): fo = mesh(n_, b(v), f, uv, cc, fur, b(nn)); bind(fo, rig, names, W, J); objs.append(fo); print(name, n_, len(v) // 4, 'feathers')
+for n_, (v, f, uv, nn, cc, W, J) in (('coat', sets['body']), *([('wingcoat', sets['folded'])] if 'folded' in sets else []), ('tail', tail), *([('spread', opened)] if Y else [])): fo = mesh(n_, b(v), f, uv, cc, fur, b(nn)); bind(fo, rig, names, W, J); objs.append(fo); print(name, n_, len(v) // 4, 'feathers')
 save(name, objs); tick('saved')
