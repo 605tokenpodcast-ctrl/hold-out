@@ -1,10 +1,13 @@
 /**
  * Snow on boulders once it lies deep: a pillow on each stone, and a drift run up against its foot, longer on the side away from the wind. It's worked out over
  * the stones as they lie and drawn as the ground itself is, so it runs into it without an edge. Where a side is too steep to hold any, the stone shows (./scans.ts).
+ * And the snow along fallen trees, drawn the same way: that was laid on them in Blender (../art/blender/logsnow), and sinks into the wood as it melts.
  */
 import * as THREE from 'three';
 import { S, clamp, ease, mix } from './kit';
 import type { Land } from './land';
+import type { Fallen } from './logs';
+import { groupShape, model } from './models';
 
 /** Metres between the points it's worked out at, and how many of them each way. */
 const C = 0.1, N = 49;
@@ -20,8 +23,8 @@ function soft(a: Float32Array, times: number): Float32Array {
 
 /** How deep snow lies on boulders, 0..1, for how much lies on the ground. */
 export const heaped = (snow: number) => clamp((snow - 0.55) / 0.35);
-/** Boulders laid together (`heap` in ./scans.ts), and where they stand. */
-export interface Boulders { id: number; geo: THREE.BufferGeometry; m: ArrayLike<number> }
+/** Boulders laid together (`heap` in ./scans.ts), or the snow on a fallen tree (`capOf`), and where they stand. */
+export interface Boulders { id: number; geo: THREE.BufferGeometry; m: ArrayLike<number>; cap?: boolean }
 interface Skin { pos: number[]; nor: number[]; cover: number[]; color: number[]; ix: number[] }
 
 /** The snow over one lot of boulders, `deep` 0..1. `fine`: its pillows at every point, not every other one. */
@@ -89,23 +92,51 @@ export function settle(land: Pick<Land, 'relief' | 'wears'>, { geo, m }: Boulder
   return out;
 }
 
-/** The snow on all the boulders near you, in one shape. */
+const caps = new Map<Fallen, THREE.BufferGeometry>();
+/** The snow that lies on one of the fallen trees, about the middle of its tile as the tree is; null until it has come. */
+export function capOf(name: Fallen): THREE.BufferGeometry | null {
+  let geo = caps.get(name); const g = !geo && model('logsnow')?.groups.get(name);
+  if (g) caps.set(name, geo = groupShape(g));
+  return geo ?? null;
+}
+/** How far a tree's snow sinks into it as the last of it goes, metres. */
+const SINKS = 0.14;
+/** How far its sides are lit as if they faced up: snow lies all round and throws the light back at them, which the light in the game (./sky.ts) doesn't. */
+const LIT = 0.45;
+/** The snow along a fallen tree, `deep` 0..1. Where it runs down into the ground it takes the ground's slope, so no line shows between them. */
+export function capped(land: Pick<Land, 'relief' | 'wears'>, { geo, m }: Boulders, deep: number): Skin {
+  const R = land.relief, p = geo.attributes.position, n = geo.attributes.normal, out: Skin = { pos: [], nor: [], cover: [], color: [], ix: [...geo.index!.array] };
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z, a, b, c] = [p.getX(i), p.getY(i), p.getZ(i), n.getX(i), n.getY(i), n.getZ(i)], X = m[0] * x + m[4] * y + m[8] * z + m[12], Y = m[1] * x + m[5] * y + m[9] * z + m[13] - SINKS * (1 - deep), Z = m[2] * x + m[6] * y + m[10] * z + m[14];
+    const h = Y - R.at(X / S, Z / S), [lx, lz] = R.lean(X / S, Z / S), k = clamp((h - 0.005) / 0.05), u = m[0] * a + m[4] * b + m[8] * c, v = m[1] * a + m[5] * b + m[9] * c, w = m[2] * a + m[6] * b + m[10] * c, l = Math.hypot(u, v, w) || 1;
+    const q = [mix(-lx, u / l * (1 - LIT), k), mix(1, mix(v / l, 1, LIT), k), mix(-lz, w / l * (1 - LIT), k)], d = Math.hypot(...q) || 1, worn = land.wears(X / S, Z / S), steep = ease(0.88, 0.7, 1 / Math.hypot(lx, 1, lz)) * ease(0.16, 0.01, h);
+    out.pos.push(X, Y, Z); out.nor.push(q[0] / d, q[1] / d, q[2] / d); out.color.push(...worn.slice(4)); out.cover.push(...worn.slice(0, 4).map((g) => g * (2 + steep))); // as in `settle`
+  }
+  return out;
+}
+
+/** What each corner of it carries, and how many numbers that is. */
+const PARTS = [['position', 'pos', 3], ['normal', 'nor', 3], ['cover', 'cover', 4], ['color', 'color', 3]] as const;
+/** One lot's snow as the graphics card takes it, so putting them all together as you walk is only copying. */
+const packed = (s: Skin) => ({ corners: s.pos.length / 3, ix: s.ix, parts: PARTS.map(([, k]) => Float32Array.from(s[k])) });
+
+/** The snow on all the boulders and fallen trees near you, in one shape. */
 export class BoulderSnow {
   readonly mesh: THREE.Mesh;
-  /** What's been worked out: for which stone, and how much snow. */
-  private kept = new Map<number, { skin: Skin; geo: THREE.BufferGeometry; level: string }>(); private key = '';
+  /** What's been worked out: for which stone or tree, where it lies, and how much snow. */
+  private kept = new Map<number, { skin: ReturnType<typeof packed>; geo: THREE.BufferGeometry; level: string; x: number; z: number }>(); private key = '';
   constructor(private land: Land) { this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), land.ground); this.mesh.receiveShadow = true; this.mesh.frustumCulled = this.mesh.visible = false; this.mesh.renderOrder = 4; }
   lay(near: Boulders[], snow: number, fine: boolean) {
     const deep = Math.round(heaped(snow) * 10) / 10, level = `${deep}|${fine}`;
     if (!(this.mesh.visible = deep > 0 && near.length > 0)) return;
     // As the snow deepens they follow it two at a time, so it never holds up a frame.
     let more = 2, key = '';
-    const all = near.map((b) => { let s = this.kept.get(b.id); if (!s || s.geo !== b.geo || s.level !== level && more-- > 0) this.kept.set(b.id, s = { skin: settle(this.land, b, deep, fine), geo: b.geo, level }); key += `${b.id}|${s.level} `; return s.skin; });
+    const all = near.map((b) => { let s = this.kept.get(b.id); if (!s || s.geo !== b.geo || s.x !== b.m[12] || s.z !== b.m[14] || s.level !== level && more-- > 0) this.kept.set(b.id, s = { skin: packed(b.cap ? capped(this.land, b, deep) : settle(this.land, b, deep, fine)), geo: b.geo, level, x: b.m[12], z: b.m[14] }); key += `${b.id}|${s.level}|${s.x}|${s.z} `; return s.skin; });
     if (key === this.key) return;
     this.key = key; if (this.kept.size > 80) for (const id of this.kept.keys()) if (!near.some((b) => b.id === id)) this.kept.delete(id);
-    const g = new THREE.BufferGeometry(), ix: number[] = []; let n = 0;
-    for (const s of all) { for (const i of s.ix) ix.push(i + n); n += s.pos.length / 3; }
-    for (const [name, k, size] of [['position', 'pos', 3], ['normal', 'nor', 3], ['cover', 'cover', 4], ['color', 'color', 3]] as const) g.setAttribute(name, new THREE.Float32BufferAttribute(all.flatMap((s) => s[k]), size));
-    g.setIndex(ix); this.mesh.geometry.dispose(); this.mesh.geometry = g;
+    const g = new THREE.BufferGeometry(), ix = new Uint32Array(all.reduce((k, s) => k + s.ix.length, 0)); let n = 0, at = 0;
+    for (const s of all) { for (const i of s.ix) ix[at++] = i + n; n += s.corners; }
+    PARTS.forEach(([name, , size], k) => { const a = new Float32Array(n * size); let to = 0; for (const s of all) { a.set(s.parts[k], to); to += s.parts[k].length; } g.setAttribute(name, new THREE.BufferAttribute(a, size)); });
+    g.setIndex(new THREE.BufferAttribute(ix, 1)); this.mesh.geometry.dispose(); this.mesh.geometry = g;
   }
 }

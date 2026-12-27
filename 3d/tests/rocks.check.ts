@@ -6,12 +6,13 @@ import { Tile, generateWorld } from '../../src/sim/world';
 import { SWELL } from '../src/art/bedrock';
 import { S } from '../src/kit';
 import type { Textures } from '../src/paint';
-import { heaped, settle } from '../src/rocks';
+import { FALLEN, fallen } from '../src/logs';
+import { BoulderSnow, capOf, capped, heaped, settle } from '../src/rocks';
 
 const here = vi.hoisted(() => ({ yes: true }));
 vi.mock('../src/models', async (real) => {
-  const m = await real<typeof import('../src/models')>(), kept = m.unpackModel(new Uint8Array(readFileSync(new URL('../src/art/rocks.bin', import.meta.url))));
-  return { ...m, model: (n: string) => (here.yes && n === 'rocks' ? kept : null) };
+  const m = await real<typeof import('../src/models')>(), [kept, snow, trees] = ['rocks', 'logsnow', 'fallen'].map((n) => m.unpackModel(new Uint8Array(readFileSync(new URL(`../src/art/${n}.bin`, import.meta.url)))));
+  return { ...m, model: (n: string) => (n === 'logsnow' ? snow : n === 'fallen' ? trees : here.yes && n === 'rocks' ? kept : null) };
 });
 const { LAID, heap, rock } = await import('../src/scans'), { BOULDERS, COBBLES, SHARDS } = await import('../src/plants'), { Land, Relief } = await import('../src/land');
 afterEach(() => { here.yes = true; });
@@ -64,5 +65,35 @@ describe('stone', () => {
       }
     }
     expect(heaped(0.5)).toBe(0); expect(heaped(1)).toBe(1);
+  });
+  it('and snow lies along the fallen trees, on top of the wood, sinking into it as it goes', () => {
+    const w = generateWorld(12345), land = new Land(w, {} as Textures), R = land.relief, flat = { relief: { at: () => 0, lean: () => [0, 0] }, wears: () => [1, 0, 0, 0, 0.5, 0.5, 0.5] } as unknown as InstanceType<typeof Land>, down = new THREE.Vector3(0, -1, 0), one = new THREE.Matrix4().elements;
+    land.setSeason(40);
+    for (const name of FALLEN) {
+      const geo = capOf(name)!, wood = new THREE.Mesh(fallen(name), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), ray = new THREE.Raycaster(); expect(capOf(name)).toBe(geo); expect(geo.index!.count / 3).toBeLessThan(650);
+      // Straight down on it: it's over the wood wherever there is any, and by no more than snow heaps up.
+      let over = 0; for (const [deep, least] of [[1, 0.03], [0.3, -0.1]]) {
+        const s = capped(flat, { id: 1, geo, m: one, cap: true }, deep), cap = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(s.pos, 3)).setIndex(s.ix), wood.material); let n = 0, thick = 0;
+        for (let i = 0; i < s.ix.length; i += 3) {
+          const [x, y, z] = [0, 1, 2].map((k) => (s.pos[s.ix[i] * 3 + k] + s.pos[s.ix[i + 1] * 3 + k] + s.pos[s.ix[i + 2] * 3 + k]) / 3); if (y < 0.12) continue;
+          ray.set(new THREE.Vector3(x, 3, z), down); const a = ray.intersectObject(cap)[0], b = ray.intersectObject(wood)[0]; if (!a || !b) continue; expect(b.distance - a.distance).toBeLessThan(0.45); n++; thick += b.distance - a.distance;
+        }
+        expect(n).toBeGreaterThan(60); expect(thick / n, name).toBeGreaterThan(least); if (over) expect(thick / n).toBeLessThan(over); over = thick / n;
+      }
+      // On real ground: laid as the tree is, told to the ground's shader as snow, and lying along the ground where it runs into it.
+      for (const o of w.objects.filter((q) => q.type === 'deadfall').slice(0, 6)) {
+        const x = (o.x + 0.5) * S, z = (o.y + 0.5) * S, m = new THREE.Matrix4().makeTranslation(x, R.at(x / S, z / S) - 0.05, z).elements, s = capped(land, { id: o.id, geo, m, cap: true }, 1);
+        for (let k = 0; k < s.pos.length / 3; k++) {
+          const n = [0, 1, 2].map((c) => s.nor[k * 3 + c]), X = s.pos[k * 3] / S, Z = s.pos[k * 3 + 2] / S, h = s.pos[k * 3 + 1] - R.at(X, Z), sum = [0, 1, 2, 3].reduce((a, c) => a + s.cover[k * 4 + c], 0); expect(Math.hypot(...n)).toBeCloseTo(1, 4); expect(sum).toBeGreaterThan(1.99); expect(sum).toBeLessThan(3.01);
+          if (h < 0.005) { const [lx, lz] = R.lean(X, Z), l = Math.hypot(lx, 1, lz); expect(n[0]).toBeCloseTo(-lx / l, 4); expect(n[1]).toBeCloseTo(1 / l, 4); }
+        }
+      }
+    }
+  });
+  it('all in one shape, laid again when a tree has been moved', () => {
+    const land = new Land(generateWorld(12345), {} as Textures), snow = new BoulderSnow(land), m = new THREE.Matrix4().makeTranslation(90, 1, 90).elements, tree = { id: 7, geo: capOf('sunk')!, m, cap: true }, first = () => (snow.mesh.geometry.computeBoundingBox(), snow.mesh.geometry.boundingBox!.min.x);
+    snow.lay([tree], 0.4, true); expect(snow.mesh.visible).toBe(false);
+    snow.lay([tree], 1, true); expect(snow.mesh.visible).toBe(true); const x = first(), was = snow.mesh.geometry; snow.lay([tree], 1, true); expect(snow.mesh.geometry).toBe(was);
+    m[12] += 3; snow.lay([tree], 1, true); expect(first()).toBeCloseTo(x + 3, 3);
   });
 });

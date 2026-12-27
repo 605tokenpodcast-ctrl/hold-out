@@ -16,6 +16,14 @@ import type { Game } from '../sim/game';
 
 interface Crystal { side: 0 | 1 | 2 | 3; along: number; depth: number; size: number; ang: number; arms: number; ph: number }
 
+/** Frost to draw in place of the crystals below, for a game that has better (the 3D one: 3d/src/frost.ts). */
+export interface Frost {
+  /** Changes when it should be drawn again: its picture has come. */
+  readonly ready: boolean;
+  /** Draws it, `f` 0..1 of the way in, over a canvas `W` by `H`. False if it can't, and the crystals are wanted after all. */
+  draw(x: CanvasRenderingContext2D, f: number, W: number, H: number): boolean;
+}
+
 /** Real ms the walls take to let go (style.css .walls), and a little over. */
 const WALLS_GO = 5500;
 
@@ -34,7 +42,7 @@ export class CueOverlay {
   /** Without WebGL the scenes can't grade the colour: wash it here instead. */
   gradeHere = false;
 
-  constructor(private cv: HTMLCanvasElement, private blinkEl: HTMLElement, private wallsEl: HTMLElement) {
+  constructor(private cv: HTMLCanvasElement, private blinkEl: HTMLElement, private wallsEl: HTMLElement, private pane: Frost | null = null) {
     this.still = !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   }
 
@@ -53,7 +61,7 @@ export class CueOverlay {
       if (c.walls > 0) this.wallsEl.classList.add('on'); else this.wallsGone = window.setTimeout(() => this.wallsEl.classList.remove('on'), WALLS_GO);
     }
     const W = this.cv.clientWidth, H = this.cv.clientHeight;
-    const key = `${cueKey({ ...c, walls: 0 })}|${W}x${H}|${this.gradeHere ? 1 : 0}`;
+    const key = `${cueKey({ ...c, walls: 0 })}|${W}x${H}|${this.gradeHere ? 1 : 0}${this.pane?.ready ? 1 : 0}`;
     if (key === this.key) return;
     this.key = key;
     this.draw(c, W, H);
@@ -144,6 +152,7 @@ export class CueOverlay {
       gr.addColorStop(0, `rgba(226,240,255,${(0.32 * f).toFixed(3)})`); gr.addColorStop(1, 'rgba(226,240,255,0)');
       x.fillStyle = gr; x.fillRect(0, 0, W, H);
     }
+    if (this.pane?.draw(x, f, W, H)) return;
     x.lineCap = 'round';
     for (const k of this.crystals) {
       const d = k.depth * reach;

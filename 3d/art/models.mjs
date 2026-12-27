@@ -1,4 +1,4 @@
-// Makes src/art/survivor.bin, spruce.bin, spruce2.bin, flora.bin, wild.bin, rocks.bin, camp.bin, bow.bin, rides.bin, medic.bin, tools.bin, sled.bin, fishing.bin, stores.bin, roofs.bin, fallen.bin, wood.bin, handtools.bin, cabinfront.bin, iceslabs.bin, lodge.bin, shrooms.bin and birchstump.bin (at one detail) and the animals' (moose, bear, deer, wolf) from the models built in Blender (./blender/README.md), each part at three
+// Makes src/art/survivor.bin, spruce.bin, spruce2.bin, flora.bin, wild.bin, rocks.bin, camp.bin, bow.bin, rides.bin, medic.bin, tools.bin, sled.bin, fishing.bin, stores.bin, roofs.bin, fallen.bin, wood.bin, handtools.bin, cabinfront.bin, iceslabs.bin, lodge.bin, shrooms.bin, logsnow.bin (at one detail) and birchstump.bin (at one detail) and the animals' (moose, bear, deer, wolf) from the models built in Blender (./blender/README.md), each part at three
 // amounts of detail over the same corners. Needs the meshoptimizer package.
 //
 //   node art/models.mjs <folder with survivor.glb, moose.glb and so on, and what pictures.py puts there> [names...]        (names: only those)
@@ -45,6 +45,7 @@ const PLAN = {
   roofs: ['aframe', 'aframemore', 'aframepoles', 'cabin', 'debris', 'debrisboughs', 'debrissticks', 'debrisleaves', 'bed'].map((name) => ({ name, parts: [name] })),
   fallen: ['torn', 'snapped', 'sunk'].map((name) => ({ name, parts: [name, name + '_low'] })),
   shrooms: [{ name: 'shrooms', parts: ['shrooms'] }],
+  logsnow: ['torn', 'snapped', 'sunk'].map((name) => ({ name, bare: true, parts: [name] })),
   lodge: ['lodgeheap', ...[0, 1, 2, 3, 4].map((k) => 'lodgestick' + k)].map((name) => ({ name, parts: [name] })),
   iceslabs: ['slab0', 'slab1', 'slab2'].map((name) => ({ name, parts: [name] })),
   cabinfront: ['front', 'front_plain', 'pane', 'door', 'door_plain', 'room', 'room_plain', 'floor'].map((name) => ({ name, parts: [name] })),
@@ -107,7 +108,7 @@ for (const [file, groups] of Object.entries(PLAN)) {
       // Under the coat's skirt the legs are drawn in a little, so they don't come through it when it's crouched in.
       if (name === 'trousers') for (let i = 0; i < pos.length; i += 3) { const t = Math.min(1, Math.max(0, (pos[i + 1] - 0.68) / 0.12)), k = 0.012 * t * t * (3 - 2 * t); for (let c = 0; c < 3; c++) pos[i + c] -= nor[i + c] * k; }
       for (const v of pos) P.push(v); for (const v of nor) N.push(v); for (const v of uv) UV.push(v);
-      if (A.COLOR_0 !== undefined) { const c = get(A.COLOR_0); for (let i = 0; i < count; i++) C.push(c[i * c.wide], c[i * c.wide + 1], c[i * c.wide + 2]); }
+      if (A.COLOR_0 !== undefined && !G.bare) { const c = get(A.COLOR_0); for (let i = 0; i < count; i++) C.push(c[i * c.wide], c[i * c.wide + 1], c[i * c.wide + 2]); }
       if (A.JOINTS_0 !== undefined) {
         const jo = get(A.JOINTS_0), we = get(A.WEIGHTS_0), S = ['body', 'coat'].includes(name) && SKULL[file], top = joints.indexOf('head');
         if (S) for (let i = 0; i < count; i++) {
