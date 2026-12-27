@@ -3,6 +3,7 @@ import { START_MINUTE } from '../../src/sim/state';
 import { Ui } from '../../src/ui/ui';
 import { beastsReady, loadBeasts } from './beasts';
 import { loadHands } from './bow';
+import { WindowFrost } from './frost';
 import { loadGear, loadRaised } from './gear';
 import { loadModel } from './models';
 import { music } from './music';
@@ -34,6 +35,7 @@ export class Ui3D extends Ui {
   }
   readonly music = music;
   protected readonly doors = true;
+  protected readonly pane = new WindowFrost();
   /** The music's own volume, under the shared three. */
   private musicVolume(vols: Element) {
     const row = document.createElement('label'); row.className = 'vol';

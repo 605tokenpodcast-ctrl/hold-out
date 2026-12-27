@@ -77,6 +77,9 @@ The snow on it in winter is the heap again, a little bigger, made in the game. `
 
 The mushrooms near by (`shrooms.bin`, joined to the farther shapes by `mushrooms()` in `../../src/flora.ts`) come from `shrooms/13_shrooms.py`: the sculpted ones out of `wild.bin`, with every edge that turns a corner rounded. Make them again whenever `wild.bin` is. `../models.mjs <folder with shrooms.glb> shrooms` packs them.
 
+The snow along the three fallen trees (`logsnow.bin`, drawn by `capped` in `../../src/rocks.ts` with the ground's own material) comes from `logsnow/15_logsnow.py`, which lays it on the trees that `boughs/6_fallen.py` left in its `work/fallen.json`: copy that to `logsnow/work/` first, and make the snow again whenever the trees are.
+`../models.mjs <folder with logsnow.glb> logsnow` packs it.
+
 The lean-to's tarp is a cloth hung by Blender over the lean-to's own poles and held by stones: `tarp/14_tarp.py` makes `tarp.json`, which goes in `../../src/art/` as it is. It comes out a few millimetres different on another computer. What the cloth is made of (hem, weld, eyelets, folds, and the snow on it) is drawn by `../../src/cloth.ts`, for the tarp over an A-frame or a debris hut too.
 If `BODY.leanto` in `../../src/eye.ts` changes, give the script the new half, near and far (`BODY=1.4,0.2,2.3`).
 

@@ -23,7 +23,7 @@ import { ChallengeSession, VERIFIED_EVENT, boardHtml, fmtLeft, fmtWhen, shareLin
 import { roughDuration, seasonLine, jobWords, fireWords, fireSays, nightWords, hungerWords, vitalsFlag } from './words';
 import { menuRows, suggest, holdKeys, digitOf, layout, feedNext, feedStops, eatJob, drinkJob, roundStops, roundJob, roundSees, roundHalts, roundTells, asksFirst, isTrap, type Row, type MenuOptions, type Layout } from './menu';
 import { flavourStart, flavourStep, type FlavourMemo } from '../game/flavour';
-import { CueOverlay } from './cues';
+import { CueOverlay, type Frost } from './cues';
 import { STYLE_KITS } from './kits';
 import { finishedRun, newerGame } from './verify';
 import { storyLines, tourState } from './story';
@@ -130,6 +130,8 @@ export class Ui {
   scene: WorldScene | null = null;
   /** #84: how you feel, drawn over the game. */
   cues: CueOverlay | null = null;
+  /** What frost at the edges of the screen is drawn with, if not the crystals in cues.ts. */
+  protected readonly pane: Frost | null = null;
   private flavour: FlavourMemo | null = null;
   /** The sound engine, reachable from the page for the browser smoke test. */
   readonly sound = sound;
@@ -623,7 +625,7 @@ export class Ui {
         <div class="panel hidden" id="panel"></div>
       </div>`);
     this.root.appendChild(hud);
-    this.cues = new CueOverlay($('#cond', hud) as HTMLCanvasElement, $('#blink', hud), $('#walls', hud));
+    this.cues = new CueOverlay($('#cond', hud) as HTMLCanvasElement, $('#blink', hud), $('#walls', hud), this.pane);
     this.flavour = null;
     hud.querySelectorAll<HTMLButtonElement>('.ab').forEach((b) => b.addEventListener('click', () => { if (b.dataset.k !== 'q' || !this.treeAgain()) this.press(b.dataset.k!); b.blur(); }));
     if (tour) $('#tourback', hud).addEventListener('click', () => this.endTour());

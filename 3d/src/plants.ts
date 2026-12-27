@@ -15,10 +15,10 @@ import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
 import { REED_SNOW, SQUARE, YARD, birchStump, bitten, fallenLeaves, floraMats, floraReady, mushrooms, plant, wild } from './flora';
-import { DETAIL, model, ranged, tiered } from './models';
+import { DETAIL, model, modelReady, ranged, tiered } from './models';
 import { needleMat } from './needles';
 import { FALLEN, deadfall, fallen, fallenAs, fallenReady } from './logs';
-import { BoulderSnow, heaped } from './rocks';
+import { BoulderSnow, capOf, heaped, type Boulders } from './rocks';
 import { heap, onGround, rockMat, scan, scanMat, scanned, type Lay, type Scan } from './scans';
 import type { Textures } from './paint';
 
@@ -210,9 +210,18 @@ export class Plants {
     }
     this.makeSmall();
     this.makeBeyond();
-    this.boulders = [...this.spots.values()].filter((sp) => sp.o.type === 'rocks'); this.heaped = new BoulderSnow(land); this.group.add(this.heaped.mesh);
+    this.boulders = [...this.spots.values()].filter((sp) => sp.o.type === 'rocks' || sp.o.type === 'deadfall'); this.heaped = new BoulderSnow(land); this.group.add(this.heaped.mesh);
   }
   private boulders: Spot[]; private heaped: BoulderSnow;
+  /** The boulders and fallen trees near enough for the snow on them to be a shape of its own, once it lies deep. */
+  private snowy(px: number, py: number, as: (sp: Spot) => string | null): Boulders[] {
+    if (heaped(U.snow.value) <= 0) return [];
+    return this.boulders.flatMap((sp) => {
+      if (Math.hypot(sp.o.x + 0.5 - px, sp.o.y + 0.5 - py) >= this.fine * 1.6 || this.hidden.has(sp.o.id)) return [];
+      const name = as(sp), log = sp.o.type === 'deadfall', geo = !name || log && !this.felled ? null : log ? capOf(fallenAs(sp.o.id)) : this.kinds.get(name)!.meshes[0].geometry;
+      return geo ? [{ id: sp.o.id, geo, m: sp.m, cap: log }] : [];
+    });
+  }
 
   /** The spruce built in Blender: its boughs are laid from photographs of real shoots (art/boughs.py), with their own relief (the further ones do without it). */
   private addNeedles() {
@@ -618,7 +627,7 @@ export class Plants {
   /** Picks what to draw round the player (tiles), of what the camera can see. */
   update(px: number, py: number, yaw: number, dt: number, eye: Eye) {
     this.fallStep(dt);
-    const g = this.g, look = `${g.season}|${Math.round(U.snow.value * 20)}`, at = this.at;
+    const g = this.g, look = `${g.season}|${Math.round(U.snow.value * 20)}|${heaped(U.snow.value) > 0 && modelReady('logsnow')}`, at = this.at;
     // On a clear day every tree there is, however far off; in haze those it doesn't hide (it goes by depth, so it hides less at the sides).
     const R = this.lost > 55 ? 999 : Math.ceil(Math.max(this.lost * Math.hypot(1, eye.tan) + Math.hypot(px - eye.x, py - eye.y), eye.shade) / 3) * 3;
     if (look !== this.lookKey) { this.lookKey = look; this.key = ''; }
@@ -664,7 +673,7 @@ export class Plants {
       if (k.far && d > this.full - (k === fuller && DETAIL.least ? 1.5 : 0)) put(k.far.mesh, sp); else for (const m of k.low && d > this.fine ? k.low : k.meshes) { put(m, sp); for (const e of sp.also ?? []) put(m, e); }
     }
     list.length = 0;
-    this.heaped.lay(heaped(U.snow.value) <= 0 ? [] : this.boulders.flatMap((sp) => { const n = Math.hypot(sp.o.x + 0.5 - px, sp.o.y + 0.5 - py) < this.fine * 1.6 && !this.hidden.has(sp.o.id) && this.modelOf(sp, day, runDay); return n ? [{ id: sp.o.id, geo: this.kinds.get(n)!.meshes[0].geometry, m: sp.m }] : []; }), U.snow.value, !DETAIL.least);
+    this.heaped.lay(this.snowy(px, py, (sp) => this.modelOf(sp, day, runDay)), U.snow.value, !DETAIL.least);
     for (const q of far.sort((a, b) => a.d - b.d)) for (const { mesh, m, c } of q.lists) {
       const n = Math.min(c.length / 3, mesh.instanceMatrix.count - mesh.count), all = n * 3 === c.length; if (n <= 0) continue;
       (mesh.instanceMatrix.array as Float32Array).set(all ? m : m.subarray(0, n * 16), mesh.count * 16); (mesh.instanceColor!.array as Float32Array).set(all ? c : c.subarray(0, n * 3), mesh.count * 3); mesh.count += n;

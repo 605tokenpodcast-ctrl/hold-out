@@ -31,7 +31,7 @@ wearing a film of a gas worked out by `art/fire/smoke.py` and `smokefilm.py`. Th
 to show (`mirror.ts`), it shows a small picture of the sky and the far woods that `shore.ts` paints as you move.
 Models are made in code. The ground, open rock, boulders and loose stones (`rockMat` in `scans.ts`), bark, boughs, leaves, ferns, grass, and the fallen logs, stumps, branches, pot, bowl and first aid tin (`scans.ts`) come from free (CC0) photos and scans
 (`art/CREDITS.md`), loaded by `photos.ts`; a photo that doesn't arrive is painted in code instead, as every other
-texture is (`paint.ts`). Deep snow on boulders is a shape of its own (`rocks.ts`), worked out over the stones as they lie and drawn as part of the ground. The title screen's two pictures are screenshots of the game. `pace.ts` watches frame times and trades sharpness, shadows, lake reflections (`mirror.ts`) and how far the forest is drawn for smoothness, a step at a time.
+texture is (`paint.ts`). Deep snow on boulders is a shape of its own (`rocks.ts`), worked out over the stones as they lie and drawn as part of the ground; so is the snow along fallen trees, which was laid on them in Blender. The title screen's two pictures are screenshots of the game. `pace.ts` watches frame times and trades sharpness, shadows, lake reflections (`mirror.ts`) and how far the forest is drawn for smoothness, a step at a time.
 `ahead.ts` has the shaders of what may come (camp, rooms, medics) made early in a run, one thing a second while you stand still, so that nothing stops the picture when it first shows (only in browsers that make shaders on the side, so not on most Android phones).
 
 People are one skinned shape, sculpted in code by `art/figure.py` into `src/art/figure.bin` (its bones into `figure.json`) and dressed by `figure.ts`, which wears a plain body till the sculpted one arrives;
@@ -48,6 +48,8 @@ sends for none of them); every other animal, and what's left of a kill (`kill.ts
 Loose boughs lie on the shelters and the bed, and fallen trees in the woods (`src/logs.ts`): `src/needles.ts` is what spruce boughs are drawn with, on the trees and off them, and says which lie in the dry (`DRY`).
 The woodpile and the wood by the hearth are split pieces laid one on another (`src/firewood.ts`): any number of them from the first stands, green ones on top, and what lies under other wood takes no snow. There's a chopping block by it once you have an axe or hatchet, where there's room.
 The beavers' lodge (`src/lodge.ts`) is a heap of mud and 420 sticks laid on it, under snow in winter. A tarp (`src/cloth.ts`) is drawn from where each part of it is on the cloth, which its corners carry in their colours: put one up with `sheet` in `src/camp.ts`, or it comes out wrong. Its snow lies on the outside only.
+
+When you're cold, frost comes in from the edges of the screen (`src/frost.ts`, for the shared cues in `../src/ui/cues.ts`; the 2D game keeps its drawn crystals). It's one picture of ice, with when each part of it froze, so it grows in as you chill and draws back as you warm. It's fetched the first time you're cold.
 There are two spruces (`spruceShapes` in `plants.ts`); slow devices draw the fuller one as its picture from a little nearer.
 
 The survivor's pictures hold folds, seams and soft shade only. Thread, leather grain, dirt, pores, and how cloth, skin and hair take light are added as it's drawn
