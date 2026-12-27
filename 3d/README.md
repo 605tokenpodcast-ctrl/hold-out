@@ -109,6 +109,8 @@ Some things are worked out from the run's own record, for looks only: `mess.ts` 
 wording, so a reworded raid line needs its pattern there; a test checks them), and `pot.ts` blackens the pot by how often
 it has been over a fire and says when things steam. `soot.ts` blackens a cabin's chimney and hearth by how long fires have
 burned in it. The rules don't record that, so it's counted as you play and kept on the device with the run (`3d.soot.<run>`).
+With it goes how much of the chimney's ash lies on the snow downwind (`flecks.ts`): it gathers while the hearth burns, new snow buries it, and the ground's
+shader draws it for the two nearest chimneys.
 `firemarks.ts` keeps the ring each outdoor fire melts in the snow, how much new snow has covered it since, and how far the wind has
 spread a dead one's ash (`3d.melt.<run>`); the ground's shader draws the three nearest. `drying.ts` is the steam off wet clothes by a fire:
 fewer and larger wisps at the lower pace steps, but never none.
@@ -128,6 +130,9 @@ A cabin is a room you stand in (`room.ts`), on a floor of split poles and packed
 this game puts on the menu (`doors` in `ui3d.ts`), and you can tap the door itself. Shut, the room has the light of its window and its fire. Walking
 out swings it open for a moment and changes nothing in the rules. The drafts of a worn cabin (`drafts.ts`) are looks only: how far the chinking has
 gone, the wind and the snow say how the flames lean, where the cold air steams in and how deep the snow lies along the wall. From outside at night,
-with a fire in, its light shows in the same gaps (`seams.ts`).
+with a fire in, its light shows in the same gaps (`seams.ts`). The fat lamp
+(`fatlamp.ts`) stands by the bed once you own one, and while it burns the room's one small light is its flame and not your
+headlamp; from outside it shows faintly at the window, the seams or an A-frame's mouth. Stale air in a shut cabin (`stale.ts`,
+`stale` on the cabin, 0 to 1, by the rules) hangs in sheets under the rafters and goes out over the top of an open door.
 
 A rules change in `../src/sim` reaches both games. A new structure, animal or work pose there needs a model here.

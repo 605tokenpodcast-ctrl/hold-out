@@ -151,7 +151,7 @@ describe('audit: the standard bear never claims food you didn\'t have', () => {
       s.lastDay = 10;
       const g = new Game(s);
       for (const k of ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked', 'fat']) g.s.inv[k] = 0;
-      g.s.inv.salted = 3000;
+      g.s.inv.meat_salted = 3000;
       g.s.carcass = { x: g.tx + 3, y: g.ty, kcal: 9000, kind: 'deer' };
       g.s.structures.push({ id: 7, type: 'campfire', x: g.tx, y: g.ty, progress: 15, built: true, fuel: 600, lastCheck: g.s.minute } as never);
       expect(bearDrawn(g)).toBe(true);
@@ -162,7 +162,7 @@ describe('audit: the standard bear never claims food you didn\'t have', () => {
       found++;
       expect(g.s.exit).toBeNull();
       expect(m0 - g.s.survivor.morale).toBeGreaterThanOrEqual(15);
-      expect(g.s.inv.salted).toBe(3000);
+      expect(g.s.inv.meat_salted).toBe(3000);
       for (const l of said) expect(l, l).not.toMatch(/got most|your fresh food/);
       expect(said.join(' ')).toMatch(/deer/);
     }

@@ -10,6 +10,7 @@ import type { Recipe } from './data';
 import * as WINTER from './winter';
 import * as COUNTRY from './country';
 import * as QZ from './quinzhee';
+import * as CABIN from './cabin';
 import * as TRAPLINE from './trapline';
 import * as MIND from './mind';
 
@@ -57,7 +58,7 @@ function wreck(g: Game, st: Structure, neglected: boolean, text: string) {
   const over = g.shelterHere() === st; // the one you're sleeping in (not the lean-to beside your quinzhee or cabin)
   st.built = false;
   st.lashed = false;
-  delete st.doorShut;
+  delete st.doorShut; delete st.stale;
   st.progress = Math.floor(recipe(st.type).minutes * (neglected ? 0.75 : 0.5));
   st.wear = 0;
   g.log(tearTarp(g, st) ? 'The storm shredded your tarp. The lean-to is finished.' : text, 'bad');
@@ -243,6 +244,7 @@ export function structureActions(g: Game, st: Structure): Action[] {
       out.push(g.act('door', shut ? 'Shut the door' : 'Open the door', 1, 1, () => {
         if (down()) return;
         st.doorShut = shut; g.onStructures?.();
+        if (!shut) CABIN.aired(g, st); // #268
       }));
     }
   }
@@ -472,22 +474,24 @@ function patchOption(g: Game): Action[] {
   }, gear.tarp <= 0 ? 'Shredded past patching' : gear.tarp >= best ? "Patched as far as it'll go" : g.count('cordage') < 1 ? 'Needs 1 cordage' : undefined)];
 }
 
-  /** Salt-curing keeps fish and meat through any weather and away from the bear's nose (issue #12). */
+/** Salt-curing keeps fish and meat through any weather and away from the bear's nose (issue #12). Each goes in the salt by itself and keeps the fat it had (#267). */
 export function saltOption(g: Game): Action[] {
   if (!g.has('salt')) return [];
-  const fresh = ['fish_raw', 'fish_cooked', 'meat_raw', 'meat_cooked'].reduce((a, k) => a + g.count(k), 0);
-  const batch = Math.min(fresh, B.SALT_BATCH);
-  return [g.act('salt', `Salt-cure fish and meat (${num(batch)} cal; ${g.s.gear.salt} batch${g.s.gear.salt === 1 ? '' : 'es'} of salt left)`, 60, 1.2, () => {
+  const salt = g.s.gear.salt, left = `${salt} batch${salt === 1 ? '' : 'es'} of salt left`;
+  const fresh = (kind: 'fish' | 'meat') => g.count(`${kind}_raw`) + g.count(`${kind}_cooked`);
+  const cure = (id: string, kind: 'fish' | 'meat') => g.act(id, `Salt-cure ${kind} (${num(Math.min(fresh(kind), B.SALT_BATCH))} cal; ${left})`, 60, 1.2, () => {
     let room = B.SALT_BATCH, done = 0;
-    for (const k of ['meat_raw', 'fish_raw', 'meat_cooked', 'fish_cooked']) {
+    for (const k of [`${kind}_raw`, `${kind}_cooked`]) {
       const n = Math.min(room, g.count(k));
       g.s.inv[k] = (g.s.inv[k] ?? 0) - n; room -= n; done += n;
     }
     if (done <= 0) { g.log('There is nothing left to cure.', 'warn'); return; }
-    g.s.inv.salted = (g.s.inv.salted ?? 0) + done;
+    g.s.inv[`${kind}_salted`] = g.count(`${kind}_salted`) + done; // the same food as before: nothing new gathered
     g.s.gear.salt--;
-    g.log(`Salt-cured ${num(done)} calories. It will keep, and it's safe to eat cold.${g.s.gear.salt ? '' : ' That was the last of the salt.'}`, 'good');
-  }, g.s.gear.salt <= 0 ? 'Out of salt' : fresh < 100 ? 'Nothing fresh to cure' : undefined)];
+    g.log(`Salt-cured ${num(done)} calories of ${kind}. It will keep, and it's safe to eat cold.${g.s.gear.salt ? '' : ' That was the last of the salt.'}`, 'good');
+  });
+  const out = salt > 0 ? (['meat', 'fish'] as const).filter((k) => fresh(k) >= 100).map((k) => cure(k === 'meat' ? 'salt' : 'salt-fish', k)) : [];
+  return out.length ? out : [g.act('salt', `Salt-cure fish and meat (${left})`, 60, 1.2, () => {}, salt <= 0 ? 'Out of salt' : 'Nothing fresh to cure')];
 }
 
 /**

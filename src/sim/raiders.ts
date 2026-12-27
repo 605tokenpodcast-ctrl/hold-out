@@ -122,6 +122,7 @@ function raid(g: Game, r: Raider) {
       g.log('Out on the trapline in the night, a marten got to something in your snare.', 'bad');
     } else {
       st.result = 'lost';
+      if (r.kind === 'wolverine' && !st.cord) st.bent = true; // #272: the wire is still there, twisted
       g.log(r.kind === 'wolves' ? 'Wolves tore up your snare in the night.' : `A wolverine tore your snare apart in the night: ${st.cord ? 'cord bitten through' : 'wire twisted'}, stake pulled.`, 'bad');
       s.raider = null; // nothing left there for it
     }

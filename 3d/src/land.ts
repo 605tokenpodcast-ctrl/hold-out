@@ -12,6 +12,7 @@ import type { Textures } from './paint';
 import { CRYSTALS } from './scans';
 import { troddenShape, type Trodden } from './yard3d';
 import { FIRES, FIRE_GROUND } from './firemarks';
+import { FLECKS, FLECK_GROUND } from './flecks';
 
 const CHUNK = 16;
 /** The ground is drawn after what stands on it, so what's hidden costs nothing. */
@@ -229,11 +230,11 @@ export class Land {
     this.marks.needsUpdate = true;
     this.ground = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
       key: 'ground',
-      uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uLean: { value: tex.lean }, uStone: { value: tex.stone }, uBed: { value: tex.bedrock }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uRing: this.wu.uRing, uMelt: FIRES.melt, uAsh: FIRES.ash, uFireNight: FIRES.night, uSize: { value: new THREE.Vector2(w * S, h * S) } },
+      uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uLean: { value: tex.lean }, uStone: { value: tex.stone }, uBed: { value: tex.bedrock }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uRing: this.wu.uRing, uMelt: FIRES.melt, uAsh: FIRES.ash, uFireNight: FIRES.night, uFleck: FLECKS, uSize: { value: new THREE.Vector2(w * S, h * S) } },
       vpars: 'attribute vec4 cover; varying vec4 vCover; uniform vec3 uEye; uniform float uCut;', vmain: `vCover = cover;
           // Snow heaped on a boulder (rocks.ts) sinks away where the camera looks through that.
           if (uCut > 0.5 && abs(dot(cover, vec4(1.0)) - 2.5) < 1.0) { vec3 at = wpp.xyz, ab = uMe - uEye; float t = clamp(dot(at - uEye, ab) / dot(ab, ab), 0.0, 1.0); wpp.y -= 2.0 * max(1.0 - smoothstep(${CUT.wood.eye[0].toFixed(2)}, ${CUT.wood.eye[1].toFixed(2)}, distance(at, uEye)), t < 0.985 ? 1.0 - smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(at, uEye + ab * t)) : 0.0); transformed = wpp.xyz; }`,
-      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; uniform vec4 uRing; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; float gIced = 0.0; float gMelt = 0.0; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING} ${FIRE_GROUND}
+      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; uniform vec4 uRing; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; float gIced = 0.0; float gMelt = 0.0; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING} ${FIRE_GROUND} ${FLECK_GROUND}
         vec4 cov(sampler2D t, vec2 p, float w) { return w > 0.01 ? texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
       color: `{
         float dist = distance(vWP, uEye), far = smoothstep(25.0, 80.0, dist);
@@ -375,6 +376,8 @@ export class Land {
         // #264: ash the wind has carried off a cold fire, over the snow or the ground beside it.
         float ash = dist < 30.0 ? smearAt(vWP.xz, uGrain) : 0.0;
         if (ash > 0.0) { diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.17, 0.167, 0.162), ash * mix(0.4, 0.92, cover)); gDrift *= 1.0 - 0.4 * ash; }
+        // #289: and what has come down from a cabin's chimney, on the snow.
+        if (uFleck[0].z + uFleck[1].z > 0.0 && cover > 0.02 && dist < 60.0) { vec2 fl = flecksAt(vWP.xz, dist, uGrain) * cover; diffuseColor.rgb = mix(diffuseColor.rgb * mix(vec3(1.0), vec3(0.44, 0.432, 0.424), fl.y), vec3(0.075, 0.07, 0.068), 0.85 * fl.x); }
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7, 0.75, 0.8), uRime * 0.35 * (1.0 - cover) * (1.0 - gMelt));
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.84, 0.84, 0.84), gShade * (1.0 - 0.35 * cover));
         // #170: rain darkens the open ground and stands in its low spots.

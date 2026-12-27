@@ -16,7 +16,9 @@ import * as B from './balance';
 import * as FIRE from './fire';
 import * as WILDLIFE from './wildlife';
 import * as MEDICAL from './medical';
+import * as ALONE from './alone';
 import * as CAMP from './camp';
+import * as CABIN from './cabin';
 import * as FOOD from './food';
 import * as CAMERA from './camera';
 import * as WILD from './wild';
@@ -192,7 +194,7 @@ export class Game {
   }
 
   /** Ice holes within reach, open or not. */
-  private holesInReach(): number[] {
+  holesInReach(): number[] {
     return this.s.iceHoles.filter((h) => { const t = this.tileXY(h); return Math.hypot(t.x + 0.5 - this.s.x, t.y + 0.5 - this.s.y) <= 1.6; });
   }
   /**
@@ -366,8 +368,10 @@ export class Game {
   shelterWarmth(st: Structure): number {
     if (QZ.isQuinzhee(st)) return QZ.warmth(this, st); // #13: near freezing inside on body heat
     const door = st.doorShut ? -windChill(this.climate.weather) * B.DOOR_WIND : 0;
-    return Math.round(((recipe(st.type).warmth ?? 0) + door) * (1 - (st.wear ?? 0) / 250));
+    return Math.round(((recipe(st.type).warmth ?? 0) + door) * (1 - (st.wear ?? 0) / 250) - CABIN.dawnLoss(this, st)); // #269
   }
+  /** How hard the cold before dawn is on a cabin just now, 0..1 (#269). */
+  dawnBite(st: Structure): number { return CABIN.dawnLoss(this, st) / B.DAWN_LOSS; }
 
   lostPct(): number {
     const v = this.s.survivor;
@@ -451,6 +455,7 @@ export class Game {
   auroraWake = false;
   medicWake = false;
   sleepingNow = false;
+  private bedtime = CABIN.fallAsleep();
   wakeCheck(): boolean {
     const v = this.s.survivor;
     if (this.stormWake) { this.stormWake = false; this.wakeReason = 'The wind tears your shelter apart around you. You are out in the open.'; return true; }
@@ -471,7 +476,7 @@ export class Game {
     if (day !== s.lastDay) this.newDay(day);
     WILD.minute(this);
     DEEP.minute(this, sleeping);
-    if (!sleeping) { YARD.yardMinute(this); MIND.minute(this); }
+    if (!sleeping) { YARD.yardMinute(this); MIND.minute(this); ALONE.minute(this, activity <= 1.2); }
     if (s.iceHoles.length && iceState(this.season) === 'solid') this.skinCheck();
     const c = this.climate;
     const feels = this.feelsLike(sleeping).temp;
@@ -503,6 +508,8 @@ export class Game {
         if (Math.hypot(st.x - this.s.x, st.y - this.s.y) < 6) this.log('Your fire has burned down to coals. You can still cook on them for a while, or blow them back to life.', 'warn');
       }
     }
+    for (const st of s.structures) if (st.doorShut || st.stale) CABIN.airMinute(this, st, shelter, sleeping); // #268
+    if (sleeping) CABIN.asleep(this, shelter, feels, this.bedtime);
 
     // Wetness.
     const sheet = this.has('groundsheet');
@@ -536,7 +543,7 @@ export class Game {
     if (feels < 58) burn *= 1 + Math.min(0.8, (58 - feels) * 0.01);
     if (v.core < 97.5) burn += 0.5;
     if (sleeping) burn *= B.SLEEP_BURN;
-    const [absorb, leanThirst, leanMorale] = this.leanness();
+    const [absorb, leanThirst, leanMorale, leanTired] = this.leanness();
     let absorbed = Math.min(v.stomach, (v.illnessMin > 0 ? burn * 0.6 : burn) * absorb);
     v.stomach -= absorbed;
     const deficit = burn - absorbed;
@@ -557,8 +564,9 @@ export class Game {
     if (sleeping) {
       let q = clamp((feels - 30) / 40, 0.15, 1);
       if (v.morale < 25) q *= 0.6; // restless nights
+      q *= CABIN.restIn(shelter); // #268
       v.fatigue = Math.max(0, v.fatigue - 0.22 * q);
-    } else v.fatigue = Math.min(100, v.fatigue + 0.06 * (1 + (activity - 1) * 0.25));
+    } else v.fatigue = Math.min(100, v.fatigue + 0.06 * (1 + (activity - 1) * 0.25) * leanTired);
     // #48: what the long night weighs is settled at midnight from how the day went.
     if (!sleeping && activity >= B.LONG_NIGHT_BUSY_ACTIVITY) s.dayFlags.workMin = (s.dayFlags.workMin ?? 0) + 1;
     const lamp = COUNTRY.lampHere(this);
@@ -571,13 +579,14 @@ export class Game {
     if (v.stomach <= 0) dm -= B.HUNGER_MORALE;
     if (v.core < 95) dm -= B.COLD_MORALE; else if (v.core < 97) dm -= B.CHILL_MORALE; // #35: a mild chill wears less than real cold
     if (v.hydration < 25) dm -= 0.005;
-    dm -= leanMorale + this.scurvy()[1]; // #39, #40
+    if (v.morale > B.LEAN_FLOOR) dm -= leanMorale; // #40, #271: it never breaks you by itself
+    dm -= this.scurvy()[1]; // #39
     if (v.illnessMin > 0) dm -= 0.006;
     if (v.cut > 1440) dm -= 0.006;
     if (!sleeping && darkness(day, this.hour) > 0.8 && !fire && !DEEP.byMoonlight(this)) dm -= 0.004;
     if (c.weather === 'blizzard' && !shelter) dm -= 0.004;
     if ((s.snowBlindMin ?? 0) > 0) dm -= B.SNOW_BLIND_MORALE; // #81
-    if (lamp && !sleeping && !fire) dm += B.LAMP_MORALE; // #72
+    if (lamp && !sleeping) dm += COUNTRY.lampComfort(this, !!fire); // #72, #273
     if (fire && !sleeping) dm += (this.hour >= 18 && this.hour < 23 && shelter) ? B.FIRE_EVENING_MORALE : B.FIRE_MORALE; // a calm evening by the fire
     if (s.frostbite > 0) {
       dm -= B.FROSTBITE_MORALE;
@@ -693,9 +702,14 @@ export class Game {
     return out.includes('saw') ? out.filter((t) => t !== 'hatchet') : out;
   }
 
-  /** Calories you get out of a catch: a real knife wastes less (review #3). */
+  /** Calories you get out of a catch: a real knife wastes less (review #3), and one kept keen on a stone a little less again (#272). */
   dressed(kcal: number): number {
-    return Math.round(kcal * (this.has('knife') ? B.KNIFE_YIELD : 1));
+    return Math.round(kcal * (this.has('knife') ? this.has('stone') ? B.KNIFE_KEEN : B.KNIFE_YIELD : 1));
+  }
+  /** #272: chopping a hole in the ice: [minutes, how hard it is, what to say first]. With snow lying on it a shovel clears the way to bare ice. */
+  chopping(minutes: number): [number, number, string?] {
+    if (!this.has('shovel') || snowCover(this.season) <= 0.4) return [minutes, 3];
+    return [Math.round(minutes * B.SHOVEL_ICE[0]), B.SHOVEL_ICE[1], 'You shovel the snow off first, a square of it down to bare black ice, and it is half the work.'];
   }
 
   /** The best shelter over a fire, if any. */
@@ -764,6 +778,7 @@ export class Game {
     }
     if ((s.leanDays ?? 0) >= B.LEAN_WARN && !v.warned.lean) { v.warned.lean = true; this.log('You are eating plenty and still feel hollow. You need fat: fish, marrow, or the fat from a kill.', 'warn'); }
     if ((s.leanDays ?? 0) < 3) v.warned.lean = false;
+    FOOD.leanWords(this);
     // #39: no fresh food all winter drains your vitamin C.
     v.vitC = Math.max(0, (v.vitC ?? 100) - B.VITC_DRAIN);
     if (v.vitC < B.VITC_WARN && !v.warned.vitc) { v.warned.vitc = true; this.log('Your gums are sore and old scrapes ache. Spruce-needle tea would help.', 'warn'); }
@@ -1313,11 +1328,13 @@ export class Game {
       out.push(this.act('drink-raw', `Drink straight from ${src}`, 5, 1, () => {
         if (hole) this.useHoles(sip);
         this.s.survivor.hydration = Math.min(100, this.s.survivor.hydration + 35);
+        ALONE.atWater(this); // #287
         if (this.rng.chance(B.RAW_WATER_ILLNESS)) this.sick('Untreated water. Your gut is cramping. Boil it next time.', 2 * 1440);
         else this.log('Cold, clean-tasting water. Probably fine.');
       }));
       if (this.has('pot')) out.push(this.act('fill', `Fill your pot from ${src} (up to 2 L)`, 3, 1, () => {
         if (hole) this.useHoles(fill);
+        ALONE.atWater(this);
         const n = Math.min(2, 4 - this.count('lakewater'));
         this.gain('lakewater', n); this.log(`+${n} L of untreated water. Boil it at your fire before drinking.`);
       }, this.count('lakewater') >= 4 ? 'You can only carry 4 L of unboiled water' : undefined));
@@ -1333,7 +1350,7 @@ export class Game {
       if (gear) out.push(this.act('fish', gear === 'steel'
         ? `Fish with line and hooks (${creek}${this.s.gear.hooks} hook${this.s.gear.hooks === 1 ? '' : 's'} left)`
         : gear === 'bone' ? `Fish with a bone hook (${creek}${bones} bone hook${bones === 1 ? '' : 's'} left)`
-          : `Spear fish${creekOnly ? ' in the creek' : ''}`, 120, 1.5, () => { if (hole) this.useHoles(fishMin); this.fish(mult, hook); }));
+          : `Spear fish${creekOnly ? ' in the creek' : ''}`, 120, 1.5, () => { const sat = hole ? WILDLIFE.sitting(this, fishMin) : 0; if (hole) this.useHoles(fishMin); this.fish(mult, hook, sat); }));
       else out.push({ id: 'fish', label: 'Fish', minutes: 0, activity: 1, disabled: this.has('line') ? 'No hooks left. Carve a bone hook or a spear' : 'Needs fishing line or a carved spear', run: () => {} });
     }
     // #43: test the ice from the bank before you trust it. No dice: thin ice always fails the test, solid ice passes.
@@ -1374,9 +1391,10 @@ export class Game {
       }));
     } else if (this.onIce() && !hole) {
       const tool = this.has('axe') ? 60 : this.has('hatchet') ? 100 : 0;
-      out.push(this.act('icehole', 'Chop an ice hole', tool || 60, 3, () => {
+      const [mins, effort, dug] = this.chopping(tool || 60);
+      out.push(this.act('icehole', 'Chop an ice hole', mins, effort, () => {
         this.openHole(this.idx(this.tx, this.ty));
-        this.log('You chopped through the ice to dark water.', 'good');
+        this.log(dug ? `${dug} You chop through it to dark water.` : 'You chopped through the ice to dark water.', 'good');
       }, tool ? undefined : 'Needs an axe or hatchet'));
     }
     // #37: standing over your net with another hole in reach, you can still chop the one the net needs.
@@ -1385,9 +1403,10 @@ export class Game {
     const creekIce = t === Tile.Creek && ice === 'solid';
     if ((creekIce || (this.onIce() && (hole || skinned !== null))) && !this.s.iceHoles.includes(here) && this.s.structures.some((st) => st.type === 'gillnet' && this.idx(st.x, st.y) === here)) {
       const tool = this.has('axe') ? 60 : this.has('hatchet') ? 100 : 0;
-      out.push(this.act('icehole', 'Chop an ice hole above your net', tool || 60, 3, () => {
+      const [mins, effort, dug] = this.chopping(tool || 60);
+      out.push(this.act('icehole', 'Chop an ice hole above your net', mins, effort, () => {
         this.openHole(here);
-        this.log('You chopped through the ice right above your net. You can work it from here.', 'good');
+        this.log(`${dug ? `${dug} ` : ''}You chopped through the ice right above your net. You can work it from here.`, 'good');
       }, tool ? undefined : 'Needs an axe or hatchet'));
     }
 
@@ -1546,6 +1565,7 @@ export class Game {
           // Two things can come in the same minute and only one wakes you: the other is over by your next sleep.
           this.stormWake = this.fireWake = this.medicWake = this.auroraWake = false;
           this.sleepingNow = true;
+          this.bedtime = CABIN.fallAsleep();
           this.s.coatOpen = false; // #77: you do your coat up for bed
           const evening = this.climate.weather;
           if (night) MIND.lieDown(this);
@@ -1556,8 +1576,9 @@ export class Game {
           if (this.wakeReason) this.log(`${this.wakeReason} ${sleptWords(done, night)}`, 'warn');
           else this.log(sleptWords(done, night));
           // #47: the first long sleep that a shelter's site costs you, you feel why.
-          const st = this.shelterHere();
-          if (st && done >= 180) { CAMP.siteHindsight(this, st, evening); if (st === bed) QZ.slept(this, st, aired); }
+          const st = this.shelterHere(), told = this.s.log.at(-1);
+          if (st && done >= 180) { CAMP.siteHindsight(this, st, evening); if (st === bed) { QZ.slept(this, st, aired); CABIN.woke(this, st, this.bedtime); } }
+          ALONE.dream(this, done, !this.wakeReason && this.s.log.at(-1) === told); // #286
         });
       },
     };
@@ -1575,11 +1596,11 @@ export class Game {
     for (const [below, work, morale] of B.VITC_STAGES) if (c < below) return [work, morale];
     return [0, 0];
   }
-  /** #40: [share absorbed, thirst ×, extra morale drain a minute] from too many lean days. */
-  leanness(): readonly [number, number, number] {
+  /** #40: [share absorbed, thirst ×, extra morale drain a minute, how much sooner you tire ×] from too many lean days. */
+  leanness(): readonly [number, number, number, number] {
     const n = this.s.leanDays ?? 0;
-    for (const [days, absorb, thirst, morale] of B.LEAN_STAGES) if (n >= days) return [Math.max(0.8, absorb), thirst, morale];
-    return [1, 1, 0];
+    for (const [days, absorb, thirst, morale, tired] of B.LEAN_STAGES) if (n >= days) return [Math.max(0.8, absorb), thirst, morale, tired];
+    return [1, 1, 0, 1];
   }
 
   /** Wind exposure of a tile (#42), 0..1. Tiles never change, so it's worked out once per tile. */

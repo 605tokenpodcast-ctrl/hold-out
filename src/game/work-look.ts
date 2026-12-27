@@ -28,7 +28,7 @@ export interface Work {
 export const POSE_FRAMES = 4;
 
 const FIRE = new Set(['fuel-log', 'fuel-stick', 'bank', 'relight']);
-const COOK = new Set(['boil', 'cook', 'tea', 'tea-c', 'smoke', 'salt', 'bannock', 'drink-raw']);
+const COOK = new Set(['boil', 'cook', 'tea', 'tea-c', 'smoke', 'salt', 'salt-fish', 'bannock', 'broth', 'drink-raw']);
 const BUILD = new Set(['work', 'lash', 'upkeep', 'mend', 'patch', 'tarproof']);
 const CRAFT = new Set(['cordage', 'paracord', 'snowshoes', 'spear', 'sling', 'bonehook', 'pitch-dress']);
 const ICE = new Set(['icehole', 'shorehole', 'rechip', 'icetest']);

@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type { Game } from '../../src/sim/game';
 import type { LogEntry, Structure } from '../../src/sim/state';
 import { HEARTHS, SHELTER_TYPES } from '../../src/sim/data';
-import { snowCover } from '../../src/sim/climate';
+import { darkness, dayOf, hourOf, snowCover } from '../../src/sim/climate';
 import { LATE_GAME_DAY, SAG_MEND_FROM } from '../../src/sim/balance';
 import { Tile } from '../../src/sim/world';
 import { lodgeOf } from '../../src/sim/country';
@@ -30,6 +30,7 @@ import type { Land } from './land';
 import type { Patch } from './contact';
 import { leaks } from './drafts';
 import { seamGlow, seamLight, seamMat } from './seams';
+import { fatLamp, LAMP_AT, lampBurns } from './fatlamp';
 import { LOADED, chimneySnow, roofSnow, type Load } from './roofsnow';
 import { shelf } from './shelf';
 import { HearthUse, chimneyStain, sootyChimney } from './soot';
@@ -221,7 +222,7 @@ export class Camp {
   private kills: { look: string; it: Kill }[] = [];
   readonly beasts = new THREE.Group();
   /** Chimneys and smoke holes with a fire under them. */
-  private vents: THREE.Vector3[] = [];
+  private vents: THREE.Vector3[] = []; private chimneys: { id: number; at: THREE.Vector3 }[] = [];
   /** Everything that smokes, nearest first (Smoke in fx.ts draws it). */
   readonly plumes: Vent[] = [];
   /** Where meltwater drips off each finished shelter's roof (#207). */
@@ -230,7 +231,15 @@ export class Camp {
   /** How long fires have burned in each cabin, for the soot on its stones (#256). */
   readonly hearths: HearthUse; readonly marks: FireMarks;
   /** How much firelight gets out through a cabin's walls, in quarters. */
-  private leak(st: Structure) { return st.type === 'cabin' && st.built && this.g.fireInside(st) ? Math.round(leaks(st.wear) * 4) / 4 : 0; }
+  private leak(st: Structure, lit = !!this.g.fireInside(st)) { return st.type === 'cabin' && st.built && lit ? Math.round(leaks(st.wear) * 4) / 4 : 0; }
+  /** The shelter your fat lamp burns in (#273), when its light is all there is to see of it from outside: the one you're at, or were last. (It's on you by the rules, but nobody walks off with a dish of hot fat.) */
+  private lampIn(): Structure | null {
+    const g = this.g; if (!lampBurns(g)) { this.lampHome = null; return null; }
+    const all = g.s.structures.filter((st) => st.built && SHELTER_TYPES.includes(st.type)), far = (st: Structure) => Math.hypot(st.x + 0.5 - g.s.x, st.y + 0.5 - g.s.y);
+    this.lampHome = g.shelterHere()?.id ?? this.lampHome ?? all.sort((a, b) => far(a) - far(b))[0]?.id ?? null; // (the nearest, if this device never saw where)
+    const st = all.find((q) => q.id === this.lampHome); return st && HEARTHS.includes(st.type) && !g.fireInside(st) ? st : null;
+  }
+  private lampHome: number | null = null;
 
   /** The snow on a cabin's roof (#278): how much has fallen this year, by thirds, and how much the thaw has taken, by quarters; null with none to speak of. */
   private snowed(cover: number): Load | null { const g = this.g; return cover > 0.4 ? { full: Math.round(clamp((cover - 0.4) / 0.55) * 3) / 3, shed: Math.round(shedNow(g.s.seed, g.day, g.hour, g.sky) * 4) / 4 } : null; }
@@ -278,10 +287,10 @@ export class Camp {
 
   /** What the camp looks like, so it's only built again when something shows differently. */
   look(): string {
-    this.hearths.watch(); this.marks.watch(); const g = this.g, s = g.s, cover = snowCover(g.season), load = this.rackNow(), home = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, () => false).home, snow = s.structures.some((st) => st.type === 'cabin' && st.built) ? this.snowed(cover) : null;
+    this.hearths.watch(); this.marks.watch(); const g = this.g, s = g.s, cover = snowCover(g.season), load = this.rackNow(), home = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, () => false).home, snow = s.structures.some((st) => st.type === 'cabin' && st.built) ? this.snowed(cover) : null, lamp = this.lampIn();
     return s.structures.map((st) => `${st.id}${st.type === 'campfire' ? (st.built ? fireKey(st.fuel, st.coals) : 'n') : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-'}${st.built && SHELTER_TYPES.includes(st.type) && g.fireInside(st) ? `L${this.leak(st)}` : ''}${st.type === 'cabin' ? this.hearths.of(st.id) : ''}${st.doorShut ? 'D' : ''}${st.type === 'quinzhee' ? sagOf(st.wear ?? 0) : ''}`).join()
       + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY)}` : '') + (s.carcass ? `b${killReady(s.carcass.kind, carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY))}` : '') + (s.wolfKill ? `w${carcassStage(s.wolfKill.kcal, 'moose', true)}${killReady('moose', carcassStage(s.wolfKill.kcal, 'moose', true))}` : '')
-      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${snow ? `s${snow.full},${snow.shed}` : ''}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}${gearReady() ? 'm' : ''}${toolsReady() ? 't' : ''}|${this.kept()}`;
+      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${snow ? `s${snow.full},${snow.shed}` : ''}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}${gearReady() ? 'm' : ''}${toolsReady() ? 't' : ''}|${this.kept()}${lamp ? `|l${lamp.id},${this.leak(lamp, true)}` : ''}`;
   }
   /** Builds the camp again if it looks different (or always, with `force`). */
   refresh(force = false): boolean {
@@ -322,8 +331,8 @@ export class Camp {
   }
 
   private build() {
-    const g = this.g, s = g.s, cover = snowCover(g.season), M = this.mats;
-    this.fires = []; this.pot = null; this.targets = []; this.solids = []; this.hulls = []; this.vents = []; this.lips = [];
+    const g = this.g, s = g.s, cover = snowCover(g.season), M = this.mats, lamp = this.lampIn();
+    this.fires = []; this.pot = null; this.targets = []; this.solids = []; this.hulls = []; this.vents = []; this.chimneys = []; this.lips = [];
     const hidden = new Set<number>(), clear: Solid[] = [], gone = new Set(this.parts.keys()), come = `${M.gear ? 'm' : ''}${M.tool ? 't' : ''}`; // the models from Blender change most things as they come
     const put: Put = (name, look, make, x, y, z, rot = 0) => {
       const now = `${look}|${come}`; let p = this.parts.get(name); gone.delete(name);
@@ -346,6 +355,8 @@ export class Camp {
           shelter(b, M, st.type, stage, look, lit, st.id, (lx, lz) => this.land.relief.at((cx - dx * lz - dy * lx) / S, (cz - dy * lz + dx * lx) / S) - ground, !!st.doorShut, sag, soot, leak, load);
           if (vent) b.ball(M.cut, [0.3, 1.86 - sag * 0.92, -2.4], [0.09, 0.03, 0.09], DARK, [0, 0, 0], 8);
         }, cx, ground, cz, facing(dx, dy)); o.updateMatrixWorld();
+        // By itself, so that the shelter needn't be built again for it to be lit, or go out.
+        if (st === lamp) { const q = this.leak(st, true); put(`lamp${st.id}`, `${st.type}${st.x},${st.y},${!!st.doorShut},${q}${look.gaps}`, (b) => { b.home = true; lamplit(b, M, st.type, !!st.doorShut, st.id, q, !look.gaps); }, cx, ground, cz, facing(dx, dy)); }
         const hull = hullOf(st.type, stage, cx, ground, cz, dx, dy, !!st.doorShut); if (hull) this.hulls.push(hull);
         if (st.built) this.lips.push({ x: bx, z: bz, at: lipOf(st.type).map((p) => o.localToWorld(new THREE.Vector3(...p))) });
         for (let d = body.near + body.half * 0.7; d <= body.far - body.half * 0.4; d += body.half * 0.8) if (st.type !== 'leanto' || d > 1.2) this.solids.push({ x: cx + dx * d, z: cz + dy * d, r: body.half * 0.92 });
@@ -357,9 +368,10 @@ export class Camp {
           if (f > body.near - 0.4 && f < body.far + 0.4 && w < body.half + 0.45) hidden.add(sp.o.id);
         }
         // A chimney or a smoke hole smokes; a lean-to's or a debris hut's fire burns out in front, and its smoke is its own.
-        if (lit && HEARTHS.includes(st.type)) {
-          const v = st.type === 'cabin' ? new THREE.Vector3(CHIMNEY.x, CHIMNEY.top - 0.05, CHIMNEY.z) : new THREE.Vector3(0, 2.3, -1.3);
-          this.vents.push(v.applyAxisAngle(new THREE.Vector3(0, 1, 0), facing(dx, dy)).add(new THREE.Vector3(cx, ground, cz)));
+        if (HEARTHS.includes(st.type)) {
+          const v = (st.type === 'cabin' ? new THREE.Vector3(CHIMNEY.x, CHIMNEY.top - 0.05, CHIMNEY.z) : new THREE.Vector3(0, 2.3, -1.3)).applyAxisAngle(new THREE.Vector3(0, 1, 0), facing(dx, dy)).add(new THREE.Vector3(cx, ground, cz));
+          if (lit) this.vents.push(v);
+          if (st.type === 'cabin' && st.built) this.chimneys.push({ id: st.id, at: v });
         }
         continue;
       }
@@ -467,7 +479,7 @@ export class Camp {
   /** Flames, smoke and sparks. `far`: too far off to matter. */
   animate(dt: number, dark: number, puffs: Puffs, sparks: Puffs) {
     for (const k of this.kills) k.it.fur();
-    const g = this.g, s = g.s, w = g.climate.weather; this.plumes.length = 0; this.marks.draw(dt, this.fires, s.x * S, s.y * S, dark); seamGlow(this.mats.seam, dark, performance.now() / 1000);
+    const g = this.g, s = g.s, w = g.climate.weather; this.plumes.length = 0; this.marks.draw(dt, this.fires, s.x * S, s.y * S, dark); this.hearths.draw(dt, this.chimneys, s.x * S, s.y * S); seamGlow(this.mats.seam, dark, performance.now() / 1000);
     for (const f of this.fires) {
       const L = fireLook(f.st.fuel, f.st.coals), burning = f.st.fuel > 0;
       if (burning) {
@@ -509,9 +521,15 @@ export class Camp {
       const [dx, dy] = this.dirOf(st), shut = !!st.doorShut, side = shut ? 1.4 : 0;
       out.push({ x: (st.x + 0.5) * S - dx * 0.1 - dy * side, y: this.land.relief.at(st.x + 0.5, st.y + 0.5) + (shut ? 1.3 : 1.1), z: (st.y + 0.5) * S - dy * 0.1 + dx * side, color: 0xffb060, power: shut ? 4.5 : 11, reach: shut ? 7 : 10, flicker: 0.12 });
     }
+    // The fat lamp's: a little of it on the snow at a cabin's doorway or window, or on the boughs inside an A-frame, once it's dark enough to show.
+    const st = this.lampIn(), dark = st ? ease(0.25, 0.7, darkness(dayOf(g.s.minute), hourOf(g.s.minute))) : 0;
+    if (st && dark) {
+      const [dx, dy] = this.dirOf(st), shut = !!st.doorShut, hut = st.type !== 'cabin', side = hut ? -0.3 : shut ? 1.4 : 0, back = hut ? 1.3 : 0.1;
+      out.push({ x: (st.x + 0.5) * S + (hut ? dx : -dx) * back - dy * side, y: this.land.relief.at(st.x + 0.5, st.y + 0.5) + (hut ? 0.85 : shut ? 1.2 : 1), z: (st.y + 0.5) * S + (hut ? dy : -dy) * back + dx * side, color: 0xffbe74, power: (hut ? 2 : shut ? 1.1 : 2.4) * dark, reach: hut ? 4 : 5, flicker: 0 });
+    }
     return out;
   }
-  dispose() { this.hearths.save(); this.marks.dispose(); for (const k of this.kills) k.it.dispose(); for (const f of this.flames.values()) for (const x of f) x.dispose(); for (const c of [...this.group.children]) dispose(c); for (const m of this.mats.all) m.dispose(); }
+  dispose() { this.hearths.dispose(); this.marks.dispose(); for (const k of this.kills) k.it.dispose(); for (const f of this.flames.values()) for (const x of f) x.dispose(); for (const c of [...this.group.children]) dispose(c); for (const m of this.mats.all) m.dispose(); }
 }
 function spark(p: Puffs, at: THREE.Vector3) { p.add(at.x + (Math.random() - 0.5) * 0.3, at.y + 0.4, at.z + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.7, 1.3 + Math.random() * 1.6, (Math.random() - 0.5) * 0.7, 0.9 + Math.random() * 1.5, 0.045, 0.018, 1, [1, 0.6, 0.2], 0.35); }
 
@@ -1013,10 +1031,31 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
   if (!M.gear) for (let i = 0; i < 14; i++) { const y = top - 0.12 - i * 0.175; for (const [x, z] of [[-0.21, -0.17], [0.21, -0.17], [0.21, 0.17], [-0.21, 0.17]]) stone(b, M.rock, i + (x > 0 ? 1 : 0) + (z > 0 ? 2 : 0), [cx + x + (r() - 0.5) * 0.06, y, cz + z + (r() - 0.5) * 0.05], [0.44 + r() * 0.08, 0.25, 0.4], new THREE.Color(['#6a665f', '#7c766d', '#5a564f', '#77695a'][Math.floor(r() * 4)]).multiplyScalar(1 - chimneyStain(soot, x, y - top + 3.5, z)), [0, r() * 6, 0]); }
   if (leak) seamLight(b, M.seam, seed, leak, !L.gaps);
 }
-/** A room seen by the light of its fire: brightest near the hearth at `from`, falling off over `reach` metres, with the courses of a log wall in it every `course`. */
-function firelit(b: Build, M: CampMats, w: number, h: number, at: V, bright: number, from: [number, number], reach: number, course: number) {
+/** What shows from outside of the fat lamp burning in there with no fire (#273): a cabin's window faintly gold, its back wall through an open door and its worn seams; in an A-frame, open at the front, the lamp itself. */
+function lamplit(b: Build, M: CampMats, type: string, shut: boolean, seed: number, leak: number, moss: boolean) {
+  const { half: w, near, far } = BODY[type], z0 = -near;
+  if (type === 'cabin') {
+    firelit(b, M, 0.62, 0.5, [1.4, 1.25, z0 + 0.149], 0.34, [-0.12, -0.1], 0.36, 0, true);
+    if (!shut) firelit(b, M, 4.5, 2.1, [0, 1.0, z0 - 1.04], 0.17, [0.5, -0.45], 0.95, 0.25, true);
+    if (leak) seamLight(b, M.seam, seed, leak, moss, 0.36);
+  } else {
+    const q = LAMP_AT.aframe, x = q.at[0] - 0.02, z = z0 - 1.8 + q.at[2]; fatLamp(b, M.bark, M.cut, { ...q, at: [x, 0.03, z] }); // (room.ts has its middle where this has its mouth less half its depth)
+    firelit(b, M, 0.05, 0.1, [x + 0.05, q.high + 0.145, z + 0.03], 2.4, [0, -0.02], 0.028, 0, true);
+    // What it lights in there: the boughs at the back, and the ground round it. The shelter's own are all but black so far in (see its `tone`), and no light would show on them.
+    const lay = (g: THREE.BufferGeometry, to: (x: number, y: number) => V, k: (x: number, y: number, z: number) => number) => {
+      const p = g.attributes.position, col = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { const at = to(p.getX(i), p.getY(i)); p.setXYZ(i, ...at); col.set(gilt(k(...at)), i * 3); }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3)); b.add(M.void, g);
+    }, within = (y: number) => w * (1 - y / 2.35) - 0.06;
+    lay(new THREE.PlaneGeometry(2, 1, 22, 9), (u, v) => [u * within((v + 0.5) * 2.1), (v + 0.5) * 2.1, 0.16 - far], (X, Y) => 0.2 * Math.exp(-(((X - x) / 1.1) ** 2) - ((Y - 0.4) / 0.75) ** 2) * (0.62 + 0.38 * sway(X * 13, Y * 5, seed)));
+    lay(new THREE.RingGeometry(0.12, 0.95, 20, 5), (u, v) => [Math.max(x + u, -within(0.06)), 0.06, z - v], (X, _, Z) => 0.42 * Math.exp(-((Math.hypot(X - x, Z - z) / 0.42) ** 2)));
+  }
+}
+/** The colour of what a lamp lights this brightly. */
+const gilt = (k: number): V => [k * 1.02, k * (0.47 + 0.2 * k), k * (0.13 + 0.16 * k)];
+/** A room seen by the light of its fire: brightest near the hearth at `from`, falling off over `reach` metres, with the courses of a log wall in it every `course`. `gold`: by a lamp's light. */
+function firelit(b: Build, M: CampMats, w: number, h: number, at: V, bright: number, from: [number, number], reach: number, course: number, gold = false) {
   const g = new THREE.PlaneGeometry(w, h, 12, course ? 32 : 10), p = g.attributes.position, col = new Float32Array(p.count * 3);
-  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), k = bright * Math.exp(-(((x - from[0]) / reach) ** 2) - ((y - from[1]) / reach) ** 2) * (course ? 0.35 + 0.65 * Math.abs(Math.sin((y + h / 2) / course * Math.PI)) : 0.82 + 0.18 * sway(x * 9, y * 8, 2)); col.set([k * 1.05, k * (0.3 + 0.2 * k), k * (0.05 + 0.1 * k)], i * 3); }
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), k = bright * Math.exp(-(((x - from[0]) / reach) ** 2) - ((y - from[1]) / reach) ** 2) * (course ? 0.35 + 0.65 * Math.abs(Math.sin((y + h / 2) / course * Math.PI)) : 0.82 + 0.18 * sway(x * 9, y * 8, 2)); col.set(gold ? gilt(k) : [k * 1.05, k * (0.3 + 0.2 * k), k * (0.05 + 0.1 * k)], i * 3); }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); b.add(M.void, g, 0xffffff, trs(at));
 }
 function tri(w: number, h: number, z: number) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-w, -0.05, z, w, -0.05, z, 0, h, z], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0.5, 1], 2)); g.setIndex([0, 1, 2, 0, 2, 1]); return g; }

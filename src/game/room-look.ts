@@ -25,6 +25,8 @@ export interface Heat {
   /** Minutes of hot coals left once the flames are out (the sim counts them down from COAL_MIN). */
   coals?: number;
   minute: number;
+  /** How hard the cold before dawn is on it, 0..1 (#269). */
+  bite?: number;
 }
 
 /** How much of the fire's heat the room still holds: 1 with a fire going, falling to 0 as `warmUntil` runs out. */
@@ -38,17 +40,18 @@ export function warmth(h: Heat): number {
  * Frost on the walls, 0..1. None while a fire burns or above freezing. In a shelter that holds heat
  * it creeps in from FROST_LEAD minutes before `warmUntil` and is full FROST_FULL minutes after, so an
  * A-frame frosts up within two hours of the fire dying and a cabin a few hours later. A hut that holds
- * no heat frosts up as its coals cool. Colder air, thicker frost.
+ * no heat frosts up as its coals cool. Colder air, thicker frost, and in the bitterest hours before dawn
+ * it gets into a cabin early, and a little of it even past a burning fire (#269).
  */
 export function frostLevel(h: Heat, air: number): number {
-  if (h.burning) return 0;
-  const cold = clamp((32 - air) / 10);
+  const cold = clamp((32 - air) / 10), bite = h.bite ?? 0;
+  if (h.burning) return bite * cold;
   if (cold <= 0) return 0;
   let creep: number;
   if (h.hold && h.warmUntil) creep = clamp((h.minute - (h.warmUntil - FROST_LEAD)) / (FROST_LEAD + FROST_FULL));
   else if ((h.coals ?? 0) > 0) creep = clamp((COAL_MIN - (h.coals ?? 0) - 15) / 60);
   else creep = 1;
-  return creep * cold;
+  return Math.max(creep, bite) * cold;
 }
 
 /** The frost comes in rings from the walls: how strong each of the three is at a frost level. */
@@ -91,12 +94,13 @@ export interface HeatWorld {
   s: { structures: Structure[]; minute: number };
   coverFor(f: Structure): Structure | null | undefined;
   heatHold(st: Structure): [number, number] | null | undefined;
+  dawnBite?(st: Structure): number;
 }
 /** The shelter's fire and held heat, for warmth() and frostLevel(): the same for the room you see and the drips you hear. */
 export function roomHeat(g: HeatWorld, st: Structure): Heat {
   const f = g.s.structures.find((x) => x.type === 'campfire' && x.built && g.coverFor(x)?.id === st.id) ?? null;
   const hold = g.heatHold(st);
-  return { burning: !!f && f.fuel > 0, hold: hold ? hold[0] : null, warmUntil: st.warmUntil, coals: f?.coals, minute: g.s.minute };
+  return { burning: !!f && f.fuel > 0, hold: hold ? hold[0] : null, warmUntil: st.warmUntil, coals: f?.coals, minute: g.s.minute, bite: g.dawnBite?.(st) };
 }
 
 /** Water pools on the floor of a sodden site in the rain. */

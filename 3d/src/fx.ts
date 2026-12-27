@@ -200,7 +200,7 @@ export class Smoke {
 }
 
 /** Light that also covers some of what's behind it. Only adding its light turns a flame to plain white in front of snow or a bright sky. */
-const GLOWING = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const;
+export const GLOWING = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const;
 const flameGeo = new THREE.PlaneGeometry(1, 1, 1, 6).translate(0, 0.5, 0);
 /** How `flame` is laid out (../art/fire/film.py): cells across and down, and frames a second. */
 const FILM = { across: 8, down: 6, rate: 24 } as const;

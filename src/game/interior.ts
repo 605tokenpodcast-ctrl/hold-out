@@ -90,7 +90,7 @@ function roomKey(ws: WorldScene, st: Structure, extra: string): string {
   const g = ws.game2, s = g.s;
   const fire = coverFire(ws, st);
   const inv = s.inv;
-  const food = ['fish_raw', 'fish_cooked', 'fish_dried', 'meat_raw', 'meat_cooked', 'meat_dried', 'salted', 'fat', 'berries', 'mushrooms', 'roots', 'bannock', 'flour', 'trailmix', 'pemmican', 'bars']
+  const food = ['fish_raw', 'fish_cooked', 'fish_dried', 'meat_raw', 'meat_cooked', 'meat_dried', 'fish_salted', 'meat_salted', 'fat', 'berries', 'mushrooms', 'roots', 'bannock', 'flour', 'trailmix', 'pemmican', 'bars']
     .map((k) => Math.min(3, Math.ceil(inv[k] ?? 0))).join('');
   return [fire ? fireKey(fire.fuel, fire.coals) : '-', Math.min(9, g.count('log')), Math.min(6, g.count('stick')), g.count('bark') > 0 ? 1 : 0,
     food, s.kit.join(','), (st.wear ?? 0) > 50 ? 1 : 0, snowCover(g.season) > 0.4 ? 1 : 0, st.tarped ? 1 : 0, g.count('water') > 0 ? 1 : 0, g.count('firstaid') > 0 ? 1 : 0,
@@ -505,7 +505,7 @@ export class InteriorScene extends Phaser.Scene {
     woodpile(c, L.wood, g.count('log'), g.count('stick'), g.count('bark') > 0, g.count('bough') > 0);
     const inv = g.s.inv;
     foodLine(c, L.food, this.kind, {
-      fish: Math.ceil((inv.fish_raw ?? 0) + (inv.fish_cooked ?? 0)), dried: Math.ceil((inv.fish_dried ?? 0) + (inv.meat_dried ?? 0) + (inv.salted ?? 0)),
+      fish: Math.ceil((inv.fish_raw ?? 0) + (inv.fish_cooked ?? 0)), dried: Math.ceil((inv.fish_dried ?? 0) + (inv.meat_dried ?? 0) + (inv.fish_salted ?? 0) + (inv.meat_salted ?? 0)),
       meat: Math.ceil((inv.meat_raw ?? 0) + (inv.meat_cooked ?? 0) + (inv.fat ?? 0)),
     });
     tools(c, L.tools, this.kind, (k) => has(k), {

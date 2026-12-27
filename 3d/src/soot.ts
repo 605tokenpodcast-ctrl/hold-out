@@ -1,29 +1,34 @@
 /**
- * How a cabin's chimney and hearth blacken with use (#256): how long a fire has burned in each, and the stones stained by it. Looks only.
+ * How a cabin's chimney and hearth blacken with use (#256): how long a fire has burned in each, and the stones stained by it; and how much of what
+ * went up the chimney lies on the snow downwind (#289, flecks.ts). Looks only.
  * The rules keep a fire's wood and nothing of the fires before it, so this device does, with your trail.
  */
 import * as THREE from 'three';
 import type { Game } from '../../src/sim/game';
 import type { Structure } from '../../src/sim/state';
 import { CHIMNEY } from './eye';
+import { FLECKS, fallen } from './flecks';
 import { gear } from './gear';
 import { clamp, ease } from './kit';
 import { shelf } from './shelf';
+import { airNow, type Air } from './sky';
 
-/** Fires in a cabin this device hasn't seen before: so many minutes a day, for half the days of the run. */
-const GUESS = 480;
+/** Fires in a cabin this device hasn't seen before: so many minutes a day, for half the days of the run; and the last few of those days still tell on the snow. */
+const GUESS = 480, LATELY = 5;
 /** How stained that many minutes of fires leave it, 0..1 in twelfths: a day of them hardly shows, a week does, and after a month there's little more to come. */
 export const stainOf = (minutes: number) => Math.round(12 * (1 - Math.exp(-minutes / 11000))) / 12;
 
 export class HearthUse {
-  /** By cabin: minutes burned; and when it was last looked at, and with how much wood on. */
-  private all = new Map<number, { burned: number; at: number; fuel: number }>();
-  private saved = 0;
-  constructor(private g: Game, private run: string) {
+  /** By cabin: minutes burned, and how much ash lies on the snow, 0..1; and when it was last looked at, and with how much wood on. */
+  private all = new Map<number, { burned: number; ash: number; at: number; fuel: number }>();
+  private saved = 0; private shown: number[] = [];
+  /** `sky`: the weather at a minute of the run. */
+  constructor(private g: Game, private run: string, private sky: (minute: number) => Pick<Air, 'snow'> = (m) => airNow(g, m)) {
     const now = g.s.minute;
-    if (run) try { for (const [id, burned, at, fuel] of JSON.parse(shelf.getItem(`soot.${run}`) ?? '[]') as number[][]) if (at <= now && burned >= 0 && this.cabins().some((c) => c.id === id)) this.all.set(id, { burned, at, fuel }); } catch { /* storage blocked or spoilt */ }
-    for (const c of this.cabins()) if (!this.all.has(c.id)) this.all.set(c.id, { burned: now / 1440 / 2 * GUESS, at: now, fuel: this.wood(c) });
+    if (run) try { for (const [id, burned, at, fuel, ash] of JSON.parse(shelf.getItem(`soot.${run}`) ?? '[]') as number[][]) if (at <= now && burned >= 0 && this.cabins().some((c) => c.id === id)) this.all.set(id, { burned, at, fuel, ash: ash >= 0 ? ash : this.lately(at) }); } catch { /* storage blocked or spoilt */ }
+    for (const c of this.cabins()) if (!this.all.has(c.id)) this.all.set(c.id, { burned: now / 1440 / 2 * GUESS, ash: this.lately(now), at: now, fuel: this.wood(c) });
   }
+  private lately(now: number) { let ash = 0; for (let d = LATELY; d > 0; d--) if (now >= d * 1440) ash = fallen(this.g, this.sky, ash, now - d * 1440, 1440, GUESS); return ash; }
   private cabins() { return this.g.s.structures.filter((st) => st.type === 'cabin' && st.built); }
   private wood(c: Structure) { return this.g.fireInside(c)?.fuel ?? 0; }
 
@@ -31,9 +36,10 @@ export class HearthUse {
   watch() {
     const now = this.g.s.minute; let sum = 0, fresh = false;
     for (const c of this.cabins()) {
-      const fuel = this.wood(c), was = this.all.get(c.id) ?? { burned: 0, at: now, fuel }, gone = Math.max(0, now - was.at);
+      const fuel = this.wood(c), was = this.all.get(c.id) ?? { burned: 0, ash: 0, at: now, fuel }, gone = Math.max(0, now - was.at);
       // Burning still, it has burned all the while; gone out since, for as long as there was wood on it. One that wasn't lit has only just been.
-      if (was.fuel > 0) was.burned += fuel > 0 ? gone : Math.min(gone, was.fuel);
+      const lit = was.fuel <= 0 ? 0 : fuel > 0 ? gone : Math.min(gone, was.fuel);
+      was.burned += lit; if (was.ash || lit) was.ash = fallen(this.g, this.sky, was.ash, was.at, gone, lit);
       fresh ||= !this.all.has(c.id); was.at = now; was.fuel = fuel; this.all.set(c.id, was); sum += was.burned;
     }
     // A new one is written down at once: after a reload, one with nothing written is taken to have been there all along.
@@ -42,8 +48,16 @@ export class HearthUse {
   minutes(id: number) { return this.all.get(id)?.burned ?? 0; }
   /** How stained this cabin's stones are, 0..1. */
   of(id: number) { return stainOf(this.minutes(id)); }
+  /** How much ash and soot lies on the snow downwind of its chimney, 0..1. */
+  flecks(id: number) { return this.all.get(id)?.ash ?? 0; }
+  /** Hands the ground's shader the chimneys nearest (x, z), in metres. What has come down, or been buried, while you slept or worked comes on over a moment. */
+  draw(dt: number, chimneys: { id: number; at: THREE.Vector3 }[], x: number, z: number) {
+    const far = (c: { at: THREE.Vector3 }) => Math.hypot(c.at.x - x, c.at.z - z), near = chimneys.filter((c) => far(c) < 60).sort((a, b) => far(a) - far(b));
+    FLECKS.value.forEach((v, i) => { const c = near[i], to = c ? this.flecks(c.id) : 0; if (!c) v.set(0, 0, 0, 0); else v.set(c.at.x, c.at.z, this.shown[i] === c.id ? v.z + (to - v.z) * (1 - Math.exp(-dt * 1.6)) : to, 0); this.shown[i] = c?.id ?? -1; });
+  }
+  dispose() { this.save(); for (const v of FLECKS.value) v.set(0, 0, 0, 0); }
   save() {
-    if (this.run) try { shelf.setItem(`soot.${this.run}`, JSON.stringify(this.cabins().map((c) => { const u = this.all.get(c.id); return [c.id, Math.round(u?.burned ?? 0), u?.at ?? this.g.s.minute, u?.fuel ?? 0]; }))); } catch { /* storage full or blocked */ }
+    if (this.run) try { shelf.setItem(`soot.${this.run}`, JSON.stringify(this.cabins().map((c) => { const u = this.all.get(c.id); return [c.id, Math.round(u?.burned ?? 0), u?.at ?? this.g.s.minute, u?.fuel ?? 0, Math.round((u?.ash ?? 0) * 1000) / 1000]; }))); } catch { /* storage full or blocked */ }
   }
 }
 

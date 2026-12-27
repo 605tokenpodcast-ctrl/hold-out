@@ -14,8 +14,9 @@ import * as B from './balance';
 import { Tile, type World } from './world';
 import { hash2 } from './rng';
 import { goldenWindow, darkness } from './climate';
+import { longNightHours } from './nights';
 import { num } from './data';
-import { keepBones } from './wildlife';
+import { keen, keepBones } from './wildlife';
 import * as WILD from './wild';
 
 // ---------- #53 Tallow and pemmican ----------
@@ -69,7 +70,7 @@ export function lampAction(g: Game): Action[] {
     if (g.count('tallow') < B.LAMP_TALLOW) { g.log('There isn\'t enough tallow left for the lamp.', 'warn'); return; } // the mice, at 2 AM
     g.spend({ tallow: B.LAMP_TALLOW });
     g.s.lampUntil = g.s.minute + B.LAMP_MIN;
-    g.log('The little flame steadies and the shelter fills with a warm, smoky light.', 'good');
+    g.log(longNightHours(g.day) >= B.LAMP_LONG_HOURS ? LONG_LIGHT[hash2(g.s.seed ^ 0x2730, g.day) % LONG_LIGHT.length] : 'The little flame steadies and the shelter fills with a warm, smoky light.', 'good');
     g.onStructures?.();
   }, g.count('tallow') < B.LAMP_TALLOW ? 'Needs a little tallow' : darkness(g.day, g.hour) < 0.3 ? 'Save it for the dark' : undefined)];
 }
@@ -77,6 +78,16 @@ export function lampAction(g: Game): Action[] {
 export const lampLit = (g: Game) => (g.s.lampUntil ?? 0) > g.s.minute;
 /** The lamp is lighting the shelter you're in. */
 export const lampHere = (g: Game) => lampLit(g) && !!g.shelterHere();
+/** #273: what a minute of sitting up by it does for your spirits. */
+export function lampComfort(g: Game, fire: boolean): number {
+  if (!lampHere(g)) return 0;
+  return (longNightHours(g.day) >= B.LAMP_LONG_HOURS ? B.LAMP_LONG : B.LAMP_MORALE) * (fire ? B.LAMP_BY_FIRE : 1);
+}
+const LONG_LIGHT = [
+  'The little flame steadies. It has been dark for hours out there, and in here there is a small gold room with you in it.',
+  'The wick takes, and the light comes up warm on the wood round you. The night is as long as it was, but it stays out there.',
+  'You cup your hands round the flame until it stands up straight. Everything in here has its colour back.',
+];
 /** In a small shelter the little flame warms the air a few degrees. */
 export function lampWarmth(g: Game): number {
   const sh = lampLit(g) ? g.shelterHere() : null;
@@ -88,10 +99,11 @@ export function lampWarmth(g: Game): number {
 /** Which kind of food this is, for boredom: what it tastes like, not what it's made of. */
 export function family(res: string): string | null {
   if (res.startsWith('fish_')) return 'fish';
-  if (res.startsWith('meat_') || res === 'salted') return 'meat';
+  if (res.startsWith('meat_')) return 'meat';
   if (res === 'fat' || res === 'tallow') return 'fat';
   if (res === 'berries' || res === 'roots' || res === 'mushrooms') return 'wild';
   if (res === 'bannock') return 'bread';
+  if (res === 'broth') return 'soup';
   if (res === 'trailmix' || res === 'pemmican' || res === 'bars') return 'ration';
   return null;
 }
@@ -101,6 +113,7 @@ const BORED_LINES: Record<string, string> = {
   fat: 'More grease. Your stomach turns at it.',
   wild: 'Roots and berries again. You eat because you have to.',
   bread: 'Bannock again. It sits like a stone.',
+  soup: 'Broth again. You drink it down without tasting it.',
   ration: 'The same rations again. You could tell them apart blindfold.',
 };
 
@@ -177,6 +190,7 @@ export function callAction(g: Game): Action[] {
       g.s.stats.gameCaught++;
       g.morale(30); g.lift(3 * 1440);
       g.log(`A bull answered, grunting, and came crashing through the willows straight to you. One arrow. You pack out ${num(now)} calories of meat; about ${num(kcal - now)} more are still on him.`, 'good');
+      keen(g);
       g.event('called in a bull moose');
       g.onPublic?.(`called in a bull moose on day ${g.day}`);
       g.onStructures?.();

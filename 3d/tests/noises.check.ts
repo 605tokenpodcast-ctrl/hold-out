@@ -59,7 +59,7 @@ describe('#279: a pot or pan on the fire', () => {
     expect(N.onTheFire('cook', kit('pot'))).toBe('boil');
     expect(N.onTheFire('cook', kit('pan'))).toBe('sizzle'); expect(N.onTheFire('cook', kit('pan', 'pot'))).toBe('sizzle'); expect(N.onTheFire('render', kit('pan'))).toBe('sizzle');
     expect(N.onTheFire('cook', kit('knife'))).toBe('spit');
-    for (const id of ['smoke', 'salt', 'bannock', 'drink-raw', 'fill', 'fuel-log', 'bank', 'relight', 'pound', 'sleep', 'icehole', 'harmonica']) expect(N.onTheFire(id, kit('pot', 'pan')), id).toBeNull();
+    for (const id of ['smoke', 'salt', 'salt-fish', 'bannock', 'drink-raw', 'fill', 'fuel-log', 'bank', 'relight', 'pound', 'sleep', 'icehole', 'harmonica']) expect(N.onTheFire(id, kit('pot', 'pan')), id).toBeNull();
   });
   it('is one round of sound that swells in from nothing, at the fire, and ends with the job by itself', () => {
     for (const kind of ['boil', 'sizzle'] as const) {

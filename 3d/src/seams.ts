@@ -40,13 +40,13 @@ function line(q: Seam, bright: number, r: () => number): THREE.BufferGeometry {
   for (let i = 0; i < p.count; i++) { const c = i % (cols + 1), row = 4 - Math.floor(i / (cols + 1)), k = bright * glow[row] * along[c]; p.setY(i, rows[row] * (0.45 + 0.55 * along[c]) + sag[c]); col.set([k, k * (0.36 + 0.22 * glow[row]), k * (0.07 + 0.17 * glow[row])], i * 3); }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
 }
-/** Adds this cabin's light to its walls. `moss`: what's left of the chinking stands out between the logs yet, and the light comes past that. */
-export function seamLight(b: Build, mat: THREE.Material, id: number, leak: number, moss: boolean) {
+/** Adds this cabin's light to its walls. `moss`: what's left of the chinking stands out between the logs yet, and the light comes past that. `k`: how bright beside a fire's (the fat lamp's, fatlamp.ts). */
+export function seamLight(b: Build, mat: THREE.Material, id: number, leak: number, moss: boolean, k = 1) {
   const out = moss ? 0.112 : 0.092;
   seamsOf(id).forEach((q, i) => {
     if (q.from >= leak) return;
-    const g = line(q, q.bright * clamp(0.4 + (leak - q.from) * 1.4), rand(id * 7 + i)), k = Math.PI / 2;
-    b.add(mat, g, 0xffffff, q.side === 'left' ? trs([-W - out, q.y, q.at], [0, -k, 0]) : q.side === 'right' ? trs([W + out, q.y, q.at], [0, k, 0]) : q.side === 'back' ? trs([q.at, q.y, -FAR - out], [0, 2 * k, 0]) : trs([q.at, q.y, -NEAR + out]));
+    const g = line(q, k * q.bright * clamp(0.4 + (leak - q.from) * 1.4), rand(id * 7 + i)), a = Math.PI / 2;
+    b.add(mat, g, 0xffffff, q.side === 'left' ? trs([-W - out, q.y, q.at], [0, -a, 0]) : q.side === 'right' ? trs([W + out, q.y, q.at], [0, a, 0]) : q.side === 'back' ? trs([q.at, q.y, -FAR - out], [0, 2 * a, 0]) : trs([q.at, q.y, -NEAR + out]));
   });
 }
 /** It adds to what's behind it, and mist and falling snow swallow it as they do everything. */
@@ -57,5 +57,5 @@ export function seamMat(): THREE.MeshBasicMaterial {
 }
 /** How much of it there is to see: none by day, coming on through the dusk; never quite steady. */
 export function seamGlow(m: THREE.MeshBasicMaterial, dark: number, t: number) {
-  const k = 0.85 * ease(0.3, 0.92, dark) * (0.92 + 0.05 * Math.sin(t * 5.1) + 0.03 * Math.sin(t * 13.7 + 1)); m.visible = k > 0.01; m.color.setScalar(k);
+  const k = 0.8 * ease(0.3, 0.92, dark) * (0.92 + 0.05 * Math.sin(t * 5.1) + 0.03 * Math.sin(t * 13.7 + 1)); m.visible = k > 0.01; m.color.setScalar(k);
 }

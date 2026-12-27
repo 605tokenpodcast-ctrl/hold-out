@@ -21,7 +21,8 @@ export const MILESTONE_MORALE = -2;           // each marker of the weeks alone 
 export const CABIN_FEVER_MORALE = -2;         // per extra day of snow or blizzard
 export const LOW_MORALE_WARN = 20;
 export const FISH_MORALE = 4;                 // first fish of the day (later ones +1)
-export const BIG_FISH_MORALE = 10;            // 8 lb and up
+export const BIG_FISH_MORALE = 10;            // BIG_FISH_LB and up
+export const BIG_FISH_LB = 8;
 
 // Medical
 export const CHECKIN_MIN_DAYS = 3;             // scheduled check-ins come 3-5 days apart
@@ -189,6 +190,7 @@ export const INDOOR_CRAFT = 0.8;              // crafting in your shelter takes 
 export const STORM_CRAFT = 1.25;              // crafting out in rain, snow, wind or a blizzard takes 25% longer
 export const STORMY = ['rain', 'wind', 'snow', 'blizzard'];
 // Kit that earns its slot (review #3).
+export const KNIFE_KEEN = 1.18;               // #272: and one you keep keen on your own sharpening stone, a little less
 export const KNIFE_YIELD = 1.15;              // a real knife fillets fish and dresses game with less waste
 export const PIT_BURN = 0.8;                  // a shovel-dug fire pit: fuel lasts 25% longer
 export const TARP_HOLD = 2;                   // a tarp roof holds the fire's heat twice as long...
@@ -239,19 +241,22 @@ export const VITC_STAGES = [[10, 0.2, 0.004], [25, 0.1, 0.002]] as const;
 // ---- Fat (#40): a lean diet makes you starve while you eat; never ends a run ----
 /** Share of a food's calories that is fat (or starch, which spares protein the same way). */
 export const FAT_SHARE: Record<string, number> = {
-  fish_raw: 0.13, fish_cooked: 0.13, fish_dried: 0.13,
-  meat_raw: 0.03, meat_cooked: 0.03, meat_dried: 0.03, salted: 0.08,
-  fat: 1, tallow: 1, pemmican: 0.6, trailmix: 0.8, bars: 0.8, bannock: 0.9,
+  fish_raw: 0.13, fish_cooked: 0.13, fish_dried: 0.13, fish_salted: 0.13,
+  meat_raw: 0.03, meat_cooked: 0.03, meat_dried: 0.03, meat_salted: 0.03,
+  fat: 1, tallow: 1, pemmican: 0.6, trailmix: 0.8, bars: 0.8, bannock: 0.9, broth: 0.28,
   berries: 0.9, roots: 0.9, mushrooms: 0.3,
 };
 /** Fat and marrow from a big-game kill: this share of its calories goes to the fat stack. */
 export const GAME_FAT: Record<string, number> = { deer: 0.08, moose: 0.06 };
+/** #271: and from a fish of BIG_FISH_LB and up: the fat along its belly, and the roe. */
+export const FISH_FAT = 0.06;
 export const LEAN_SHARE = 0.1;                  // a day under this share of fat (having eaten 1,000+) is a lean day
 export const LEAN_MIN_KCAL = 1000;
 export const LEAN_RECOVER = 2;                  // a good day takes this many lean days off
 export const LEAN_WARN = 6;
-/** [lean days, share absorbed, thirst ×, extra morale drain a minute]; never below 0.8 absorbed. */
-export const LEAN_STAGES = [[14, 0.8, 1.2, 0.003], [10, 0.9, 1, 0]] as const;
+/** [lean days, share absorbed, thirst ×, extra morale drain a minute, how much sooner you tire ×]; never below 0.8 absorbed, and (#271) the drain stops at LEAN_FLOOR. */
+export const LEAN_STAGES = [[20, 0.8, 1.35, 0.005, 1.3], [14, 0.8, 1.25, 0.004, 1.15], [10, 0.88, 1.1, 0.0015, 1]] as const;
+export const LEAN_FLOOR = 25;
 
 // ---- Build sites (#42): where you build matters, and the site read says so before you commit ----
 export const SITE_WIND = 0.5;                   // share of the day's wind chill that reaches into a shelter on a fully open site
@@ -354,9 +359,12 @@ export const RENDER_KEEP = 0.95;              // share kept as tallow
 export const PEMMICAN_BATCH = 2000;           // cal of pemmican a pounding makes (half jerky, half tallow)
 export const PEMMICAN_MORALE = 2;
 /** #72 Fat lamp: a stone, a moss wick and tallow; an evening's light in your shelter. */
-export const LAMP_TALLOW = 120;               // cal of tallow an evening burns
+export const LAMP_TALLOW = 60;                // cal of tallow an evening burns (#273: was 120)
 export const LAMP_MIN = 300;                  // minutes one filling lasts
 export const LAMP_MORALE = 0.002;             // a minute, awake in your shelter by its light
+export const LAMP_LONG = 0.005;               // #273: that, on the long nights of winter: never as good as a fire (FIRE_EVENING_MORALE)
+export const LAMP_LONG_HOURS = 2;             // hours of night beyond the season's first (nights.ts) that make a night long
+export const LAMP_BY_FIRE = 0.5;              // x it with a fire going too
 export const LAMP_WARMTH = 3;                 // °F in a small shelter (debris hut, quinzhee)
 /** #56 Food boredom: three days of one kind of food (most of what you ate) and it gets hard to face. */
 export const BORED_DAYS = 3;
@@ -524,3 +532,53 @@ export const MIND_NEW_MORALE = 6;
 /** Work big enough that finishing it counts (minutes: a shelter or a food cache, not a rack or a snare). */
 export const MIND_WORK = 180;
 export const MIND_SEEN = 5;                   // days in a row from which the medics see it on you
+
+// ---------- Rules v35 (owner's issues #267 to #273 and #286 to #288, Dec 27) ----------
+/** #268: smoke that stays in a cabin with the door shut on a fire. Minutes till it's as thick as it gets; to clear with the door open; to settle shut in with no fire. */
+export const STALE_FULL = 360;
+export const STALE_CLEAR = 20;
+export const STALE_SETTLE = 1440;
+export const STALE_GAPS = 0.6;                // a cabin with its chinking gone draws this much of it out by itself
+export const STALE_BAD = 0.5;                 // from here you notice
+export const STALE_MORALE = 0.003;            // a minute awake in the thick of it: less than the evening's fire gives you
+export const STALE_SLEEP = 0.12;              // share of your rest it takes
+export const STALE_WAKE = 2;                  // spirits, for a night of it
+export const STALE_FLOOR = 25;                // and none of it below this: smoke alone breaks nobody
+/** #269: in deep cold a cabin loses warmth before dawn. Hours it starts, is at its worst and is over; the air (°F) it takes, and at its fullest. */
+export const DAWN_HOURS = [2, 5, 8] as const;
+export const DAWN_COLD_FROM = -18;
+export const DAWN_COLD_FULL = -38;
+export const DAWN_LOSS = 14;                  // °F, with the hearth long dead
+export const DAWN_HELD = 0.5;                 // x that while the walls still hold the fire's heat
+export const DAWN_BURNING = 0.2;              // and with it still burning
+export const DAWN_SAID = 0.4;                 // how bitter it has to have been to be worth a word
+export const DAWN_FELT = 50;                  // °F as you felt it in bed: under this it was a cold end to the night
+/** #270: fishing on at the same open hole in the ice. Minutes away that still count as staying; what each spell on end adds to the odds, and how many of them do. */
+export const SIT_GAP = 30;
+export const SIT_LIFT = 0.12;
+export const SIT_MOST = 3;
+/** #272: one more use each. A shovel clears the snow off the ice before you chop: [x the minutes, how hard it is]. */
+export const SHOVEL_ICE = [0.75, 2.4] as const;
+export const WIRE_LEFT = 0.5;                 // how often a snare that's pulled loose leaves its wire behind, twisted: pliers can save that
+/** A broth of fish thickened with flour, eaten by the fire: the most fish (cal) in one, the flour, and how much water it puts in you. */
+export const BROTH_FISH = 500;
+export const BROTH_FLOUR = 120;
+export const BROTH_DRINK = 25;
+export const BROTH_MORALE = 2;               // the first of the day
+/** #286: dreams, on waking from this long a sleep (minutes): from this day, or sooner once you've lost this share of your weight; one night in so many, and never closer together than this (days). */
+export const DREAM_SLEEP = 240;
+export const DREAM_DAY = 42;
+export const DREAM_HUNGRY_DAY = 21;
+export const DREAM_THIN = 0.1;
+export const DREAM_ODDS = 5;
+export const DREAM_GAP = 5;
+/** #287: your face in still water: from this day, and once you've lost these shares of your weight (once for each). */
+export const FACE_DAY = 21;
+export const FACE_THIN = [0.1, 0.18] as const;
+/** #288: a word that won't come: from this day, so many times in a run and so many days apart; one quiet hour in so many, and in fewer when you're low or have been shut in at camp. */
+export const WORD_DAY = 45;
+export const WORD_TIMES = 2;
+export const WORD_GAP = 12;
+export const WORD_ODDS = 60;
+export const WORD_ODDS_LOW = 20;
+export const WORD_LOW = 45;

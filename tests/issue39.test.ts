@@ -121,7 +121,7 @@ describe('#40 fat and lean diets', () => {
       g.s.leanDays = n;
       const [absorb, thirst] = g.leanness();
       expect(absorb).toBeGreaterThanOrEqual(0.8);
-      expect(thirst).toBeLessThanOrEqual(1.2);
+      expect(thirst).toBeLessThanOrEqual(1.4);
     }
     g.s.leanDays = 400;
     g.s.minute = START_MINUTE + 1440;

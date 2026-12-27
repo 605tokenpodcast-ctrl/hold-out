@@ -79,10 +79,12 @@ describe('drying out by the fire', () => {
 
   it('comes off the side of you that you see, where there are only a few wisps of it', () => {
     const you = new Person('you'); you.root.updateMatrixWorld(true);
+    let seed = 7; vi.spyOn(Math, 'random').mockImplementation(() => (seed = (seed * 16807) % 2147483647) / 2147483647); // (the same luck every time)
     for (const eye of [0, 2, 4]) {
       const at: number[] = [], puffs = { add: (x: number, _y: number, z: number) => { at.push(x * Math.cos(eye) + z * Math.sin(eye)); } } as unknown as Puffs, drying = new Drying();
       for (let i = 0; i < 30 * 60; i++) drying.update(1 / 60, 0.8, you, puffs, [0.9, 0.9, 0.9], steamThin(2, false), eye);
       expect(at.length).toBeGreaterThan(40); expect(at.filter((d) => d > -0.05).length / at.length, `looking from ${eye}`).toBeGreaterThan(0.8);
     }
+    vi.restoreAllMocks();
   });
 });

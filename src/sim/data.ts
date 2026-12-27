@@ -124,7 +124,8 @@ export const RESOURCES: Record<string, ResourceDef> = {
   meat_dried: { name: 'Jerky', food: {} },
   fat: { name: 'Fat and marrow', food: {} },
   tallow: { name: 'Tallow', food: {} },
-  salted: { name: 'Salt-cured fish and meat', food: {} },
+  fish_salted: { name: 'Salt-cured fish', food: {} },
+  meat_salted: { name: 'Salt-cured meat', food: {} },
   berries: { name: 'Berries', food: { spoils: true } },
   mushrooms: { name: 'Mushrooms', food: { spoils: true, risky: 0.12 } },
   roots: { name: 'Cattail roots', food: { spoils: true } },
@@ -133,6 +134,7 @@ export const RESOURCES: Record<string, ResourceDef> = {
   bars: { name: 'Energy bars', food: {} },
   flour: { name: 'Flour', food: { raw: true } },
   bannock: { name: 'Bannock', food: {} },
+  broth: { name: 'Thick fish broth', food: {} }, // eaten as it's made (#272), so there's never any to carry
 };
 
 export const RATION_KCAL: Record<string, number> = { trailmix: 4000, pemmican: 4500, flour: 3300, bars: 3000 };

@@ -7,7 +7,7 @@ import { clamp } from './kit';
 import { scan } from './scans';
 
 /** The jobs that have a pot or pan steaming. */
-const HOT = new Set(['boil', 'cook', 'tea', 'tea-c']);
+const HOT = new Set(['boil', 'cook', 'tea', 'tea-c', 'broth']);
 export const steams = (id: string) => HOT.has(id);
 
 /** How often this run's pot has been over a fire, counted from the run's own record of what you did, so it's the same after a reload. */

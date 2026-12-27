@@ -63,7 +63,7 @@ describe('a job that midnight or the night raid falls in the middle of', () => {
   });
 
   it('nothing left to cure, cook or smoke costs no salt and is no meal', () => {
-    for (const id of ['salt', 'cook', 'smoke']) {
+    for (const id of ['salt-fish', 'cook', 'smoke']) {
       const g = raidAt(5, ['fish_raw']);
       put(g, 'campfire', g.tx, g.ty, { fuel: 900 }); put(g, 'rack', g.tx + 1, g.ty);
       g.s.inv.fish_raw = 100;

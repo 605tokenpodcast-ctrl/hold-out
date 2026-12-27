@@ -31,8 +31,23 @@ export function keepBones(g: Game, n: number) {
   g.s.inv.bone = Math.min(B.BONE_MAX, g.count('bone') + n);
 }
 
-/** `hook`: which hook is on the line, if any (a spear has none). Steel goes first, then bone (#46). */
-export function fish(g: Game, gearMult: number, hook: 'steel' | 'bone' | null = null) {
+/** #270: a spell at the ice hole you were already sitting at: how many before it, in a row. Going off for longer than a moment starts it over. */
+export function sitting(g: Game, took: number): number {
+  const open = g.holesInReach().filter((h) => g.holeOpen(h, g.s.minute - took)), was = g.s.sit;
+  const n = was && open.includes(was.hole) && g.s.minute - took - was.until <= B.SIT_GAP ? was.n + 1 : 0;
+  if (open.length) g.s.sit = { hole: n ? was!.hole : open[0], until: g.s.minute, n };
+  return n;
+}
+/** What that makes your odds worth, x a first spell's. */
+export const patience = (sat: number): number => 1 + B.SIT_LIFT * Math.min(sat, B.SIT_MOST);
+const HOLE_BLANKS = [
+  'Nothing takes it. But you have the feel of this hole now, how deep it goes and where the bottom comes up, and something down there nosed the bait.',
+  'Twice the line trembles in your fingers and goes still again. They are down there. You sit in closer over the hole with your back to the wind.',
+  'A long shape slides under the hole, slow as a cloud, and is gone. You find you have been holding your breath.', // (the last: the one a spear can have)
+];
+
+/** `hook`: which hook is on the line, if any (a spear has none). Steel goes first, then bone (#46). `sat`: spells already sat at this ice hole. */
+export function fish(g: Game, gearMult: number, hook: 'steel' | 'bone' | null = null, sat = 0) {
   const roll = g.shared('fish', ANYWHERE);
   if (hook === 'steel' && roll() < B.HOOK_SNAG) {
     g.s.gear.hooks = Math.max(0, g.s.gear.hooks - 1);
@@ -41,31 +56,43 @@ export function fish(g: Game, gearMult: number, hook: 'steel' | 'bone' | null = 
     g.s.gear.bonehooks = Math.max(0, (g.s.gear.bonehooks ?? 0) - 1);
     g.log(g.s.gear.bonehooks ? `Your bone hook snapped. ${g.s.gear.bonehooks} left.` : 'Your last bone hook snapped.', 'warn');
   }
-  const p = g.fishRate() * gearMult;
+  const p = g.fishRate() * gearMult * patience(sat);
   let caught = 0;
   for (let i = 0; i < 2; i++) if (roll() < p * (i === 0 ? 1 : 0.3)) { g.landFish(roll); caught++; }
-  if (!caught) { g.morale(-1); g.log('Two hours of fishing and nothing.'); }
+  if (caught) return;
+  g.morale(-1);
+  g.log(sat ? HOLE_BLANKS[hook ? (hash2(g.s.seed, g.day) + sat) % HOLE_BLANKS.length : HOLE_BLANKS.length - 1] : 'Two hours of fishing and nothing.');
 }
 
+/** #272: the first time there is something big to dress with a knife you keep on a stone. */
+export function keen(g: Game) {
+  if (g.s.survivor.warned.keen || !g.has('knife') || !g.has('stone')) return;
+  g.s.survivor.warned.keen = true;
+  g.log('You kept the knife keen on your stone, and it shows. It slips along the bone and leaves next to nothing behind.', 'good');
+}
+const ROE = ['You scrape the fat from along its belly and keep it by.', 'There is a thick yellow seam of fat in it, and you save every scrap.', 'She was full of roe. You keep it by with the fat.'];
   /** Nets catch mostly smaller fish. */
 export function landFish(g: Game, roll: Roll, fromNet = false) {
   const f = FISH[pickWeighted(FISH.map((x) => (fromNet && x.name === 'pike' ? x.weight / 2 : x.weight)), roll)];
   const span = (f.maxLb - f.minLb) * (fromNet ? 0.6 : 1);
   const lb = Math.round((f.minLb + span * roll()) * 10) / 10;
   const kcal = g.dressed(lb * FISH_KCAL_PER_LB);
-  g.gain('fish_raw', kcal);
+  // #271: a big one has fat along its belly, and roe: some of what it would have fed you anyway.
+  const big = lb >= B.BIG_FISH_LB, fat = big ? Math.round(kcal * B.FISH_FAT) : 0;
+  g.gain('fish_raw', kcal - fat);
+  if (fat) g.gain('fat', fat);
   keepBones(g, B.BONES_FISH);
   g.s.stats.fishCaught++;
   if (lb > g.s.stats.biggestFishLb) { g.s.stats.biggestFishLb = lb; g.s.stats.biggestFishName = f.name; }
-  const big = lb >= 8;
   // The first fish of the day is a thrill; after that it's food.
   const first = !g.s.dayFlags.used.includes('fish-joy');
   if (first) g.s.dayFlags.used.push('fish-joy');
   g.morale(big ? B.BIG_FISH_MORALE : first ? B.FISH_MORALE : 1);
   if (lb >= 5) g.lift(big ? 1440 : 720);
-  g.log(`${fromNet ? 'In the net: a' : 'Caught a'} ${lb} lb ${f.name}! (${num(kcal)} cal)`, 'good');
+  g.log(`${fromNet ? 'In the net: a' : 'Caught a'} ${lb} lb ${f.name}! (${num(kcal)} cal)${fat ? ` ${ROE[hash2(g.s.seed, g.s.minute) % ROE.length]}` : ''}`, 'good');
   g.event(`caught a ${lb} lb ${f.name}`);
-  if (lb >= 8) g.onPublic?.(`landed a ${lb} lb ${f.name} on day ${g.day}`);
+  if (big) keen(g);
+  if (big) g.onPublic?.(`landed a ${lb} lb ${f.name} on day ${g.day}`);
 }
 
   /** Hunting odds right here, right now (issue #11): tracks, light, weather and noise. */
@@ -119,6 +146,7 @@ export function takeBig(g: Game, kind: 'deer' | 'moose') {
   g.morale(30);
   g.lift(3 * 1440);
   g.log(`You took down a ${kind}! You pack out ${num(now)} calories of meat. About ${num(kcal - now)} more are still on the carcass: come back for it before the scavengers do, and smoke or salt it fast.`, 'good');
+  keen(g);
   g.event(`shot a ${kind}`);
   if (YARD.yardHere(g)) YARD.yardKill(g);
   g.onPublic?.(`took down a ${kind} on day ${g.day}`);
@@ -160,7 +188,13 @@ export function snareActions(g: Game, st: Structure): Action[] {
   const out: Action[] = [];
   if (st.result === 'lost') {
     out.push(g.act('clear', 'Clear away the wrecked snare', 5, 1, () => {
-      g.s.structures = g.s.structures.filter((x) => x !== st); g.onStructures?.(); g.log('Nothing left worth saving.');
+      g.s.structures = g.s.structures.filter((x) => x !== st);
+      // #272: a snare torn loose can leave its wire behind, in a snarl that takes pliers to undo.
+      const wire = !!st.bent && !st.cord, saved = wire && g.has('multitool');
+      if (saved) g.s.gear.snarewire++;
+      g.onStructures?.();
+      if (saved) g.log('You work the kinks out of the wire with the pliers of your multi-tool, one by one, until it runs straight enough to set again.', 'good');
+      else g.log(wire ? 'The wire is one hard knot of kinks. Your fingers can do nothing with it.' : 'Nothing left worth saving.');
     }));
     return out;
   }
@@ -179,8 +213,10 @@ export function snareActions(g: Game, st: Structure): Action[] {
     if (roll() < 0.1) {
       st.result = 'lost';
       st.robbed = false;
+      const left = !st.cord && roll() < B.WIRE_LEFT; // #272
+      if (left) st.bent = true;
       g.onStructures?.();
-      g.log(`The snare is gone, ${st.cord ? 'cord' : 'wire'} and all. Something big pulled it loose.`, 'bad');
+      g.log(left ? 'Something big has pulled the snare loose. The stake is out, and the wire is lying there in a twisted snarl.' : `The snare is gone, ${st.cord ? 'cord' : 'wire'} and all. Something big pulled it loose.`, 'bad');
       return;
     }
     if (st.robbed) {

@@ -18,10 +18,12 @@ import { leaks, sifted, windIn } from './drafts';
 import { bowAt, cards, cup, carvedMan, harmonica, journal, pan, rod, shovel, spear, spoon } from './things';
 import { view } from '../../src/game/textures';
 import { bowSaw, toolShape } from './figure';
+import { fatLamp, LAMP, LAMP_AT, lampBurns, LampFlame, lampOwned, steady, wickAt, wickMat } from './fatlamp';
 import { cabinFloor } from './floor';
 import { Flame, PUFF, Puffs } from './fx';
 import { gear, gearReady, type Gear, tool, toolsReady } from './gear';
 import { hearthStain, sootyHearth } from './soot';
+import { Haze, staleMat } from './stale';
 import { PotUse, sootOf, sootyPot } from './pot';
 import type { Textures } from './paint';
 
@@ -39,8 +41,20 @@ const DOOR = 0.5, PANE = { x: 1.4, y: 1.25, w: 0.31, h: 0.25 };
 const AJAR = 0.95 + Math.PI, SHUT = 2 * Math.PI;
 /** How high your eyes are, and the furthest the camera stands behind you. */
 const HEAD = 1.52, BACK = 3.2;
+/** The fat lamp's light as a hut's boughs throw it back. */
+const GOLD = new THREE.Color(0xffc98a);
 /** How the country outside is looked at for a room (World3D.lookOut): straight out of the door, this wide (the tangent of half the angle, across and up), in no more dots across than `w`. */
 export const OUTLOOK = { across: 4 / 3, up: 1, w: 1024 };
+
+/** What hangs on the line under the roof, left to right: fresh fish, then what smoke or salt keeps, fish as fish and meat as strips (#267), then joints of fresh meat. */
+export function hung(inv: Record<string, number>): { color: string; size: V; what: Gear }[] {
+  const few = (most: number, ...k: string[]) => Math.min(most, k.reduce((a, x) => a + Math.min(6, Math.ceil(inv[x] ?? 0)), 0)), some = (...k: string[]) => Math.ceil(k.reduce((a, x) => a + (inv[x] ?? 0), 0) / 900);
+  const out: ReturnType<typeof hung> = []; let fish = some('fish_dried', 'fish_salted'), meat = some('meat_dried', 'meat_salted');
+  for (let i = few(12, 'fish_raw', 'fish_cooked'); i > 0; i--) out.push({ color: '#9fb0b3', size: [0.045, 0.15, 0.02], what: 'fishraw' });
+  for (let i = 0; i < 5 && fish + meat > 0; i++) { const f = fish > 0 && (i % 2 === 0 || meat <= 0); if (f) fish--; else meat--; out.push({ color: '#9a5b38', size: [0.045, 0.15, 0.015], what: f ? 'fishdry' : 'strip' }); }
+  for (let i = few(4, 'meat_raw', 'meat_cooked', 'fat'); i > 0; i--) out.push({ color: '#7c241c', size: [0.06, 0.13, 0.03], what: 'joint' });
+  return out.slice(0, 9);
+}
 
 /** What a room's walls, roof and floor are made of, and its flames. One set lasts a run, so going in again, or putting on a log, has no shaders to make. */
 export class RoomMats {
@@ -82,6 +96,8 @@ export class RoomMats {
   readonly rain = new THREE.LineBasicMaterial({ color: 0, transparent: true, opacity: 0.4, depthWrite: false, toneMapped: false, fog: false });
   /** How hard the air blows on the flames in here, and which way over x and z. */
   readonly draft = { value: 0 }; readonly blow = new THREE.Vector2(-1, 0);
+  /** The fat lamp's flame (#273), and stale air (#268). */
+  readonly wick = wickMat(this.draft, this.blow); readonly haze = staleMat();
   constructor(private tex: Textures) {
     /**
      * Hoarfrost: a thin bloom, thicker in patches and grainy close to, as it is on cold wood. (In wide blotches it looked like snow blown in.) In a cabin (#276) it settles
@@ -120,7 +136,7 @@ export class RoomMats {
     this.floor = duffMat(tex, 'room-floor', { ...rime, snow: false, color: 'diffuseColor.rgb *= 1.0 - 0.6 * uDamp * smoothstep(0.55, 0.75, vnoise(vWP.xz * 1.6 + 9.0)); if (uLie.x > 0.0) ' + frosted });
   }
   flame(i: number) { return this.flames[i] ??= new Flame(i + 1, this.tex.flame, this.draft, this.blow); }
-  dispose() { this.wall.dispose(); this.pack.dispose(); this.bough.dispose(); this.floor.dispose(); this.view.dispose(); this.glint.dispose(); this.rain.dispose(); this.seen.dispose(); for (const f of this.flames) f.dispose(); }
+  dispose() { this.wall.dispose(); this.pack.dispose(); this.bough.dispose(); this.floor.dispose(); this.view.dispose(); this.glint.dispose(); this.rain.dispose(); this.wick.dispose(); this.haze.dispose(); this.seen.dispose(); for (const f of this.flames) f.dispose(); }
 }
 
 export class Room {
@@ -135,7 +151,12 @@ export class Room {
   private flames: Flame[] = []; private film: THREE.Texture | null;
   readonly smoke: Puffs; private sparks: Puffs;
   private fireLight = new THREE.PointLight(0xffb478, 0, 9, 1.6);
+  /** Your headlamp, or the fat lamp while that burns (`lamplight`). */
   private lamp = new THREE.PointLight(0xdfe8ff, 0, 5, 1.6);
+  /** The fat lamp's flame (#273), how well it burns, 0..1, and for how long it has; and how far your headlamp has come on since it went out. */
+  private wick: LampFlame; private lit = 0; private litT = 0; private brow = 1;
+  /** Stale air (#268), in a cabin; and when the next of it goes out at the door. */
+  private haze: Haze | null = null; private outT = 0;
   private day = new THREE.DirectionalLight(0xdfe9f5, 0);
   private hemi = new THREE.HemisphereLight(0xc6d4e6, 0x54432f, 0.5);
   /** Daylight in at the door of a room you stand in. */
@@ -177,8 +198,9 @@ export class Room {
     const fog = { near: 50, far: 60, color: new THREE.Color(0) };
     this.smoke = new Puffs(90, tex.puff, fog); this.sparks = new Puffs(40, null, fog);
     this.fireLight.position.set(P.fire[0], 0.6, P.fire[2]);
+    this.wick = new LampFlame(own.wick, wickAt(LAMP_AT[this.kind])); this.lit = lampBurns(g) ? 1 : 0; this.scene.add(this.wick.mesh); // burning already as you come in
     // three.js makes every shader again for another number of lights or shadows, or no haze: a second's stop on a slow laptop, the first time in. So a
-    // room has just what the world has with its lamps lit (World3D), though in here that shadow, that haze and the last light do nothing.
+    // room has just what the world has with its lamps lit (World3D), though in here that shadow and the last light do nothing, and that haze only in stale air (stale.ts).
     this.day.castShadow = true; this.day.shadow.intensity = 0; this.day.shadow.autoUpdate = false;
     this.scene.fog = new THREE.Fog(0, 1e4, 2e4);
     this.day.position.set(1.5, 2.6, P.d); this.scene.add(this.fireLight, this.lamp, this.day, this.hemi, this.door, this.door.target, this.smoke.points, this.sparks.points);
@@ -187,6 +209,7 @@ export class Room {
       this.flakes = new Puffs(420, tex.puff, fog);
       const n = 140, at = new Float32Array(n * 6); this.streaks = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(at, 3).setUsage(THREE.DynamicDrawUsage)), own.rain);
       this.streaks.frustumCulled = false; this.streaks.visible = false; this.scene.add(this.flakes.points, this.streaks);
+      this.haze = new Haze(own.haze, P.w, P.d, P.fire, st.stale); this.scene.add(this.haze.mesh);
     }
     this.refresh();
   }
@@ -289,10 +312,10 @@ export class Room {
 
   /** Lays the room out again when what's in it has changed. */
   refresh() {
-    const g = this.g, s = g.s, inv = s.inv, f = this.fireOf(), has = (k: string) => s.kit.includes(k), n = (k: string) => Math.min(6, Math.ceil(inv[k] ?? 0));
-    const food = ['fish_raw', 'fish_cooked', 'fish_dried', 'meat_raw', 'meat_cooked', 'meat_dried', 'salted', 'fat', 'berries', 'mushrooms', 'roots', 'bannock', 'flour', 'trailmix', 'pemmican', 'bars'].map((k) => Math.min(3, Math.ceil(inv[k] ?? 0)));
+    const g = this.g, s = g.s, inv = s.inv, f = this.fireOf(), has = (k: string) => s.kit.includes(k);
+    const food = ['berries', 'mushrooms', 'roots', 'bannock', 'flour', 'trailmix', 'pemmican', 'bars'].map((k) => Math.min(3, Math.ceil(inv[k] ?? 0)));
     const come = `${gearReady()}${toolsReady()}${this.walled && `${shelterLook(this.st, 0).gaps}${this.stain()}`}`;
-    const key = [f ? fireKey(f.fuel, f.coals) : '-', Math.min(12, g.count('log')), Math.min(8, g.count('stick')), food.join(''), g.count('water') > 0, g.count('spear') > 0, g.count('snowshoes') > 0, g.count('cordage') > 0, g.count('firstaid') > 0, (s.carved ?? []).join(), this.soot(), come].join('|');
+    const key = [f ? fireKey(f.fuel, f.coals) : '-', Math.min(12, g.count('log')), Math.min(8, g.count('stick')), food.join(''), hung(inv).map((x) => x.what).join(), g.count('water') > 0, g.count('spear') > 0, g.count('snowshoes') > 0, g.count('cordage') > 0, g.count('firstaid') > 0, lampOwned(g), (s.carved ?? []).join(), this.soot(), come].join('|');
     if (key === this.key) return;
     if (this.come !== come && this.key) { dispose(this.shell); this.shell = this.build(); this.scene.add(this.shell); } // the shapes came, the chinking went or was seen to, or the hearth got sootier, while you were in here
     this.key = key; this.come = come;
@@ -325,11 +348,8 @@ export class Room {
     for (let i = 0; i < logs; i++) { const row = i < 5 ? 0 : i < 9 ? 1 : 2, k = i - [0, 5, 9][row]; b.log(M.bark, [wx - 0.18, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], [wx + 0.28, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], 0.085, '#a08b75', 0.08, 9); }
     for (let i = 0; i < Math.min(8, g.count('stick')); i++) b.log(M.bark, [wx - 0.1 + i * 0.03, 0.02, wz + 0.62 + (i % 3) * 0.04], [wx + 0.05 + i * 0.03, 0.55 + (i % 4) * 0.08, wz + 0.5], 0.014, '#7d6650', 0.01, 5);
     // Food on a line under the roof.
-    const [fx, fy, fz] = P.food, items: [string, V, Gear][] = [];
-    for (let i = 0; i < n('fish_raw') + n('fish_cooked'); i++) items.push(['#9fb0b3', [0.045, 0.15, 0.02], 'fishraw']);
-    for (let i = 0; i < Math.min(5, Math.ceil(((inv.fish_dried ?? 0) + (inv.meat_dried ?? 0) + (inv.salted ?? 0)) / 900)); i++) items.push(['#9a5b38', [0.045, 0.15, 0.015], i % 2 === ((inv.fish_dried ?? 0) > 0 ? 0 : 1) || !((inv.meat_dried ?? 0) + (inv.salted ?? 0)) ? 'fishdry' : 'strip']);
-    for (let i = 0; i < Math.min(4, n('meat_raw') + n('meat_cooked') + n('fat')); i++) items.push(['#7c241c', [0.06, 0.13, 0.03], 'joint']);
-    if (items.length) { b.log(M.plain, [fx - 0.75, fy, fz], [fx + 0.75, fy, fz], 0.006, '#d5bb86', 0.006, 4); items.slice(0, 9).forEach(([c, sz, what], i, a) => G ? b.add(G, gear(what), 0xffffff, trs([fx - 0.62 + (i + 0.5) * 1.24 / a.length, fy, fz], [0, what === 'joint' || what === 'fishraw' ? i * 1.3 : 0, 0])) : b.ball(M.plain, [fx - 0.62 + (i + 0.5) * 1.24 / a.length, fy - 0.17, fz], sz, c, [0, i, 0], 8)); }
+    const [fx, fy, fz] = P.food, items = hung(inv);
+    if (items.length) { b.log(M.plain, [fx - 0.75, fy, fz], [fx + 0.75, fy, fz], 0.006, '#d5bb86', 0.006, 4); items.forEach(({ color, size, what }, i, a) => G ? b.add(G, gear(what), 0xffffff, trs([fx - 0.62 + (i + 0.5) * 1.24 / a.length, fy, fz], [0, what === 'joint' || what === 'fishraw' ? i * 1.3 : 0, 0])) : b.ball(M.plain, [fx - 0.62 + (i + 0.5) * 1.24 / a.length, fy - 0.17, fz], size, color, [0, i, 0], 8)); }
     // Tools lean by the wall.
     const [tx, , tz] = P.tools, lean = -Math.sign(tx) * 0.14; let k = 0;
     const slot = () => tz - 0.45 + k++ * 0.17;
@@ -360,6 +380,8 @@ export class Room {
     if (carved.includes('spoon')) spoon(b, M, [cx + 0.05, 0.002, cz + 0.32], -0.15);
     if (carved.includes('cup')) cup(b, M, [cx + 0.42, 0, cz + 0.2], 0.8);
     if (carved.includes('pieces')) for (let i = 0; i < 6; i++) b.log(M.cut, [cx - 0.35 + (i % 3) * 0.05, 0, cz + 0.32 + (i > 2 ? 0.06 : 0)], [cx - 0.35 + (i % 3) * 0.05, 0.05, cz + 0.32 + (i > 2 ? 0.06 : 0)], 0.013, i % 2 ? '#c9a77a' : '#5b3d25', 0.009, 7);
+    // The fat lamp, by the bed. Without one there's a speck of what it's made of under the floor, so that making it in here has no shader to wait for.
+    if (lampOwned(g)) { const lb = new Build(); fatLamp(lb, { mat: this.own.wall, strip: TIMBER.bark, end: 1, ends: '#8a7860' }, M.cut, LAMP_AT[this.kind]); const o = lb.group(); o.name = 'lamp'; this.stuff.add(o); } else b.box(M.cut, [0, -0.5, 0], [0.01, 0.01, 0.01]);
     this.stuff.add(b.group());
   }
 
@@ -378,6 +400,7 @@ export class Room {
     const hw = P.w / 2 - (this.kind === 'cabin' ? 0.32 : this.kind === 'aframe' ? 0.85 : 0.7); x = clamp(x, -hw, hw);
     const [fx, , fz] = P.fire, d = Math.hypot(x - fx, z - fz);
     if (this.fireOf() && d < 0.62) { x = fx + (x - fx) / (d || 1) * 0.62; z = fz + (z - fz) / (d || 1) * 0.62; }
+    if (lampOwned(this.g)) { const [lx, , lz] = LAMP_AT[this.kind].at, q = Math.hypot(x - lx, z - lz); if (q < 0.34) { x = clamp(lx + (x - lx) / (q || 1) * 0.34, -hw, hw); z = Math.max(lz + (z - lz) / (q || 1) * 0.34, -P.d / 2 + (this.kind === 'debris' ? 0.9 : 0.3)); } } // round the lamp, too
     this.pos.x = x; this.pos.z = z;
     return false;
   }
@@ -414,7 +437,7 @@ export class Room {
     const snow = snowCover(g.season);
     if (this.walled) this.daylight(dt, dark, glow);
     else { this.day.intensity = (1 - dark) * (1.1 + 0.4 * snow); this.hemi.intensity = 0.34 + (1 - dark) * 0.6; this.hemi.color.set(this.own.frost.value > 0.3 ? 0xa9c2e6 : 0xc6d4e6); }
-    this.lamp.intensity = dark > 0.3 && !burning ? dark * 5 : 0; this.lamp.position.set(this.pos.x, 1.6, this.pos.z);
+    this.lamplight(dt, dark, burning); this.staleness(dt, dark, glow);
     if (L.smokeEvery && this.kind !== 'cabin') { this.puffT += dt * 1000; if (this.puffT > L.smokeEvery) { this.puffT = 0; const [x, , z] = this.plan.fire; this.smoke.add(x, 0.6, z, (Math.random() - 0.5) * 0.1, 0.5, (Math.random() - 0.5) * 0.1, 3, 0.2, 1.1, L.smokeA * 0.8, [0.5, 0.48, 0.46], 0, PUFF.smoke); if (burning && Math.random() < 0.4) this.sparks.add(x, 0.4, z, (Math.random() - 0.5) * 0.5, 1.2, (Math.random() - 0.5) * 0.5, 0.8, 0.03, 0.01, 1, [1, 0.6, 0.2], 0.4); } }
     if (this.steaming) { // off the pot, or off the fire if that's all there is
       const [x, , z] = this.plan.fire, pot = this.g.s.kit.includes('pot');
@@ -422,6 +445,28 @@ export class Room {
       for (; this.boil > 1; this.boil--) this.smoke.add(x + (pot ? 0.62 : 0) + (Math.random() - 0.5) * 0.1, pot ? 0.24 : 0.5, z + (pot ? 0.3 : 0) + (Math.random() - 0.5) * 0.1, (Math.random() - 0.5) * 0.06 + this.blows[0] * gutter * 0.6, 0.4 + Math.random() * 0.2, (Math.random() - 0.5) * 0.06 + this.blows[1] * gutter * 0.6, 1.7, 0.08, 0.5, 0.6, [0.9, 0.9, 0.88], 0, PUFF.wisp);
     }
     this.smoke.update(dt, 0); this.sparks.update(dt, 0);
+  }
+  /**
+   * The fat lamp (#273) and your headlamp are one light, for another would have every shader made again: while the fat lamp burns that's where it is, small, golden and all but
+   * steady, fire or no fire, and you've no need of the other. It takes a moment to catch, and to go out; then your headlamp comes on again if it's dark.
+   */
+  private lamplight(dt: number, dark: number, burning: boolean) {
+    const L = this.lamp, on = lampBurns(this.g), draft = this.own.draft.value; this.lit = clamp(this.lit + clamp((on ? 1 : 0) - this.lit, -dt / 0.9, dt / 0.7)); this.litT += dt;
+    if (this.lit > 0) {
+      this.brow = 0; L.color.set(LAMP.color); L.distance = LAMP.reach; L.decay = LAMP.decay; L.position.copy(this.wick.mesh.position); const { x, z } = L.position, far = Math.hypot(x, z); L.position.set(x * (1 - LAMP.out / far), L.position.y + LAMP.over, z * (1 - LAMP.out / far));
+      L.intensity = LAMP.power * (burning ? 0.7 : 1) * ease(0, 1, this.lit) * steady(this.litT, draft); // (by a fire it shows for less)
+      if (!this.walled) this.hemi.color.lerp(GOLD, 0.6 * this.lit * dark); // what the boughs throw back of it; a cabin's logs have theirs in `daylight`
+    } else { this.brow = Math.min(1, this.brow + dt / 0.5); L.color.set(0xdfe8ff); L.distance = 5; L.decay = 1.6; L.intensity = dark > 0.3 && !burning ? dark * 5 * this.brow : 0; L.position.set(this.pos.x, 1.6, this.pos.z); }
+    this.wick.set(this.lit, this.haze?.thick ?? 0);
+  }
+  /** Stale air (#268): how thick it hangs, by the rules, and what lights it; and with the door open what's going out at the top of the doorway, as warm air does. `fire`: how bright that is, 0..1. */
+  private staleness(dt: number, dark: number, fire: number) {
+    const H = this.haze; if (!H) return;
+    const few = view.dpr === 1 && view.canBeSharp, open = 1 - ease(0, 1, this.closed), day = Math.min(1, this.bright < 0 ? 1 - dark : this.bright) * (1 - 0.85 * dark), any = Math.random;
+    H.update(dt, this.st.stale ?? 0, { sky: this.sky, day, open, fire, lamp: this.lit }, this.door, this.wick.mesh.position, this.pos, few, this.scene.fog as THREE.Fog);
+    if (open < 0.4 || H.thick < 0.03) { this.outT = 0; return; }
+    const c = this.sky, k = 0.2 + 0.46 * day, tone: [number, number, number] = [mix(c.r, 0.8, 0.5) * k + 0.1 * fire, mix(c.g, 0.86, 0.5) * k + 0.055 * fire, mix(c.b, 1, 0.5) * k + 0.03 * fire];
+    for (this.outT += dt * 15 * open * (few ? 0.5 : 1); this.outT > 1; this.outT--) this.smoke.add((any() - 0.5) * DOOR * 1.5, 1.5 + any() * 0.17, this.plan.d / 2 - 0.45 + any() * 0.3, (any() - 0.5) * 0.12, 0.02 + any() * 0.05, 0.55 + any() * 0.4, 1.5 + any() * 0.8, 0.22, 0.85 + any() * 0.35, 0.7 * Math.min(1, 0.25 + H.thick), tone, -0.12, PUFF.smoke);
   }
   /**
    * The weather that gets in where the chinking has worn out (#246), on the side the wind blows on: a draft that leans the flames, cold air that
@@ -485,7 +530,7 @@ export class Room {
     this.door.position.set(mix(0.05, PANE.x + 0.1, shut), mix(1.45, 1.75, shut), P.d / 2 + mix(0.75, 0.6, shut)); this.door.target.position.set(mix(0, PANE.x - 0.25, shut), mix(0.1, 0, shut), mix(-0.2, 0.7, shut));
     this.day.color.copy(c); this.day.intensity = mix(0.2, 0.09, shut) * lit;
     // What the walls throw back: the sky's cool light by day, the fire's warm light whenever it burns.
-    const cool = mix(0.24, 0.14, shut) * lit, warm = 0.03 + 0.11 * fire; this.hemi.intensity = cool + warm; this.hemi.color.setRGB(mix(1, c.r, cool / (cool + warm)), mix(0.72, c.g, cool / (cool + warm)), mix(0.5, c.b, cool / (cool + warm)));
+    const cool = mix(0.24, 0.14, shut) * lit, warm = 0.03 + 0.11 * fire + 0.055 * this.lit; this.hemi.intensity = cool + warm; this.hemi.color.setRGB(mix(1, c.r, cool / (cool + warm)), mix(0.72, c.g, cool / (cool + warm)), mix(0.5, c.b, cool / (cool + warm)));
     this.own.glint.color.copy(c).multiplyScalar(Math.min(0.8, k * 0.55)); this.own.rain.color.copy(c).multiplyScalar(Math.min(1, 0.25 + k * 0.5));
     this.own.view.uniforms.gain.value = mix(1.18, 0.55, dark); // from a lit room the night outside is darker than it is to eyes used to it
     // Snow and rain past the door and the window.
@@ -543,7 +588,7 @@ export class Room {
   }
   setPx(px: number) { this.smoke.px.value = this.sparks.px.value = px; if (this.flakes) this.flakes.px.value = px; }
   dispose() {
-    for (const f of this.flames) f.mesh.removeFromParent(); dispose(this.shell); dispose(this.stuff); dispose(this.drift); this.smoke.dispose(); this.sparks.dispose(); this.fireLight.dispose(); this.day.dispose(); this.door.dispose();
+    for (const f of this.flames) f.mesh.removeFromParent(); dispose(this.shell); dispose(this.stuff); dispose(this.drift); this.smoke.dispose(); this.sparks.dispose(); this.fireLight.dispose(); this.day.dispose(); this.door.dispose(); this.wick.dispose(); this.haze?.dispose();
     this.flakes?.dispose(); this.streaks?.geometry.dispose();
   }
 }

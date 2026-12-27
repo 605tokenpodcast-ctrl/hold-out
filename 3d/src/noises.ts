@@ -34,7 +34,7 @@ function burst(ctx: AudioContext, out: AudioNode, t: number, len: number, type: 
 export type Pot = 'boil' | 'sizzle' | 'spit';
 /** What a job at the fire is heard doing: water in a pot (or a pan) boils, food or fat in a pan sizzles, and meat on a stick only spits. Smoking, salting and baking make no sound. */
 export function onTheFire(id: string, has: (item: string) => boolean): Pot | null {
-  if (id === 'boil' || id === 'tea' || id === 'tea-c') return 'boil';
+  if (id === 'boil' || id === 'tea' || id === 'tea-c' || id === 'broth') return 'boil';
   if (id === 'render') return 'sizzle';
   return id !== 'cook' ? null : has('pan') ? 'sizzle' : has('pot') ? 'boil' : 'spit';
 }

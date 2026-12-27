@@ -12,6 +12,7 @@ import type { Sighting, Photo } from './camera';
 import { SIM_VERSION } from './version';
 import type { YardState } from './yard';
 import type { Broke, MindState } from './mind';
+import type { AloneState } from './alone';
 
 export const SAVE_VERSION = 3;
 export const START_MINUTE = 8 * 60; // Day 1, 8:00 AM
@@ -55,6 +56,8 @@ export interface Structure {
   wear?: number;
   /** Cabin: its door is shut (#245). Left alone, it stands open. */
   doorShut?: boolean;
+  /** Cabin: how stale and smoky the air is, 0..1: it thickens while the door is shut on a fire, and clears once it's open (#268). */
+  stale?: number;
   /** Shelter lashed down with cordage against storms. */
   lashed?: boolean;
   /** A-frame/debris hut: your tarp is stretched over the roof (review #3). */
@@ -69,6 +72,8 @@ export interface Structure {
   baited?: boolean;
   /** Snare: twisted cord, not wire (deep winter, step 2). */
   cord?: boolean;
+  /** Snare, wrecked: its wire is still there, twisted into a snarl (#272). */
+  bent?: boolean;
   /** Snare: a marten got to the catch (#100): fur and wire at the next check. */
   robbed?: boolean;
   /** Tip-up: set with a bone hook (#46). */
@@ -227,6 +232,10 @@ export interface GameState {
   caught?: [x: number, y: number, day: number][];
   /** Deep winter: evenings of work in the toboggan so far. */
   sled?: number;
+  /** #270: the ice hole you last fished at, until when, and for how many spells on end before that one. */
+  sit?: { hole: number; until: number; n: number };
+  /** #286, #288: the dreams you've had and the words you've lost (alone.ts). */
+  alone?: AloneState;
   /** Hands-on hunting: the animal in front of you, till you shoot or it goes. */
   quarry?: Quarry | null;
 }
@@ -280,6 +289,9 @@ export function fillDefaults(s: GameState) {
   // Before v30 a job that ran over midnight could leave you with less than none. A load isn't in the run's log, so this is
   // only right because no run since can (tests/fuzz.test.ts): on rules that can, it would part a run from its replay.
   for (const k in s.inv) if (!(s.inv[k] >= 0)) s.inv[k] = 0;
+  // Before v35 salted fish and meat were one stack, as fat as half of each (#267). No run since has it.
+  if (s.inv.salted) { const fish = Math.round(s.inv.salted / 2); s.inv.fish_salted = (s.inv.fish_salted ?? 0) + fish; s.inv.meat_salted = (s.inv.meat_salted ?? 0) + s.inv.salted - fish; }
+  delete s.inv.salted;
 }
 /** Salt-cure batches in the bag of salt. */
 export const SALT_CURES = 8;

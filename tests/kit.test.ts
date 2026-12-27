@@ -71,7 +71,7 @@ describe('kit: felling tools', () => {
     const both = game(['axe', 'saw']);
     expect(both.fellTools()[0]).toBe('saw');
     for (const [tools, minutes] of [[['axe'], 60], [['hatchet'], 100], [['saw'], 0], [['axe', 'saw'], 60]] as const) {
-      const g = game([...tools]);
+      const g = new Game(newGame('kit', 0, kit(...tools).filter((k) => k !== 'shovel'))); // (a shovel clears the snow off first: tests/kit-uses.test.ts)
       g.s.minute = 29 * 1440 + 12 * 60; // day 30: solid ice
       const lake = (() => { for (let y = 5; y < 120; y++) for (let x = 5; x < 120; x++) if (g.tileAt(x, y) === Tile.Water) return [x, y]; return null; })()!;
       g.s.x = lake[0] + 0.5; g.s.y = lake[1] + 0.5;

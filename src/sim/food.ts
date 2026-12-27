@@ -28,6 +28,14 @@ export function eat(g: Game, res: string): void {
   const k = Math.min(want, g.count(res));
   if (k <= 0) { g.log(`There is no ${def.name.toLowerCase()} left to eat.`, 'warn'); if (lateWarning) g.log(HUNGRY_WARNING, 'warn'); return; }
   g.s.inv[res] -= k;
+  meal(g, res, k);
+  if (lateWarning) { if (v.stomach >= 300) v.warned.hungry = false; else g.log(HUNGRY_WARNING, 'warn'); }
+  g.s.rng = g.rng.state;
+}
+
+/** So much of this food goes down: what it does for you, and what it does to you. `told`: say this instead of what you ate. */
+export function meal(g: Game, res: string, k: number, told?: string): void {
+  const v = g.s.survivor, def = RESOURCES[res];
   v.stomach += k;
   g.s.stats.kcalEaten += k;
   g.s.dayFlags.kcalEaten += k;
@@ -37,7 +45,7 @@ export function eat(g: Game, res: string): void {
   if (c) g.vitamin(k * c);
   // A hot meal lifts you once a day; a second kind of food that day adds a little variety.
   const used = g.s.dayFlags.used;
-  const hot = ['fish_cooked', 'meat_cooked', 'bannock'].includes(res) && k >= 400 && !used.includes('hot-meal');
+  const hot = ['fish_cooked', 'meat_cooked', 'bannock', 'broth'].includes(res) && k >= 400 && !used.includes('hot-meal');
   if (hot) used.push('hot-meal');
   const variety = !used.includes('ate:' + res);
   if (variety) used.push('ate:' + res);
@@ -51,9 +59,7 @@ export function eat(g: Game, res: string): void {
   if (res === 'bars' && v.core < 98) v.core = Math.min(98.6, v.core + k * B.BAR_WARMTH);
   const risk = def.food?.risky ?? 0;
   if (risk && g.rng.chance(risk * (k / 800))) g.sick(res === 'mushrooms' ? 'That mushroom was a mistake. Your gut is churning.' : 'Raw food. Your gut is churning.');
-  else g.log(`Ate ${k} calories of ${def.name.toLowerCase()}.`);
-  if (lateWarning) { if (v.stomach >= 300) v.warned.hungry = false; else g.log(HUNGRY_WARNING, 'warn'); }
-  g.s.rng = g.rng.state;
+  else g.log(told ?? `Ate ${k} calories of ${def.name.toLowerCase()}.`, told ? 'good' : undefined);
 }
 
 export function drink(g: Game): void {
@@ -73,4 +79,17 @@ export function rawEatWarning(g: Game, res: string): string | null {
   if (fire && (fire.fuel > 0 || (fire.coals ?? 0) > 0)) return `Your fire is ${fire.fuel > 0 ? 'going' : 'still glowing'}. Cook it first: raw food can make you sick.`;
   if (fire) return 'Your fire is out. Relight it and cook it first: raw food can make you sick.';
   return null;
+}
+
+/** #271: what weeks without fat do to you, as each of LEAN_STAGES comes on (the first of them first). */
+export const LEAN_LINES = [
+  'You eat until your belly is tight, and an hour later you are hungry again. The meat is all lean and it runs straight through you.',
+  'You are thirsty all the time now, and your legs are heavy by noon. You find yourself sucking at a bone long after there is nothing left on it.',
+  'You chew and swallow, and it is like eating wood. Your head aches, your temper is short, and you would trade the whole larder for one spoonful of grease.',
+] as const;
+/** At the turn of a day: said once as each comes on, and again only after you have had fat enough to be over it. */
+export function leanWords(g: Game): void {
+  const n = g.s.leanDays ?? 0, seen = g.s.survivor.warned, from = B.LEAN_STAGES.map(([d]) => d).reverse(); let say = -1;
+  from.forEach((d, i) => { const k = `lean${d}`; if (n >= d && !seen[k]) { seen[k] = true; say = i; } else if (n < 3 && seen[k]) seen[k] = false; });
+  if (say >= 0) g.log(LEAN_LINES[say], 'warn');
 }

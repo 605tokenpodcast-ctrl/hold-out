@@ -244,7 +244,7 @@ export default class World3D implements World {
   restored() { this.plants['baked'] = ''; this.ready = false; this.soon.again(); this.renderer.shadowMap.needsUpdate = this.lit; this.room?.stale(); }
   /** What isn't there when a run starts, for `soon`, the likeliest first: camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
   private coming(): Coming[] {
-    const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain } = this.walls ??= new RoomMats(this.tex), room = [wall, pack, floor, bough, view, glint, rain], camp = [...Object.values(c.gear ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
+    const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain, wick, haze } = this.walls ??= new RoomMats(this.tex), room = [wall, pack, floor, bough, view, glint, rain, wick, haze], camp = [...Object.values(c.gear ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
     return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...this.far.coming(), ...(modelReady('medic') ? [medic] : [])];
   }
   private pxH = 900;
@@ -1059,7 +1059,7 @@ export default class World3D implements World {
     if (this.room) {
       if (this.room.outlookDue(s.minute, this.now)) this.lookOut(this.room, this.inside!);
       this.room.update(dt); const swung = this.room.knock(); if (swung) door(swung === 'shut'); this.room.camera(C, W / H, dt); C.updateMatrixWorld(); this.you.root.visible = this.room.showsYou;
-      U.eye.value.copy(C.position); U.zoom.value = 1; U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.shed.value = 0; U.glaze.value = 0; U.thaw.value = 0; U.damp.value = 0; U.mist.value = 0; // no snow, rain or mist indoors
+      U.eye.value.copy(C.position); U.zoom.value = 1; U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.shed.value = 0; U.glaze.value = 0; U.thaw.value = 0; U.damp.value = 0; U.mist.value = 0; U.glowK.value = 0; // no snow, rain or mist indoors, nor a low sun in the haze
       r.toneMappingExposure = 2; r.render(this.room.scene, C); U.cut.value = 1;
       this.halo(this.room.burning ? 0.5 + this.room.dark * 0.5 : 0, 0);
       return;

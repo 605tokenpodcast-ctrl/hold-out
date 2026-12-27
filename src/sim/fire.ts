@@ -3,7 +3,8 @@ import type { Game } from './game';
 import * as B from './balance';
 import * as MEDICAL from './medical';
 import { iceState, snowCover } from './climate';
-import type { Structure, Action } from './state';
+import { STOMACH_MAX, type Structure, type Action } from './state';
+import { meal } from './food';
 import { num } from './data';
 import * as COUNTRY from './country';
 import { yardNoise } from './yard';
@@ -23,6 +24,24 @@ export function strike(g: Game): boolean {
   const fail = (weather + wet) * (g.has('ferro2') ? 0.3 : 1);
   if (g.rng.chance(fail)) { g.log(wet ? 'Your hands are too wet and cold. The sparks won\'t take.' : 'The sparks won\'t take in this weather.', 'warn'); return false; }
   return true;
+}
+
+/** #272: a handful of flour in the pot makes a meal of a fish broth. You eat it there, out of the pot. */
+function broth(g: Game, on: string, mins: number, coalsShort: (m: number) => string | undefined): Action[] {
+  const fish = () => Math.min(B.BROTH_FISH, g.count('fish_raw') + g.count('fish_cooked')), flour = () => Math.min(B.BROTH_FLOUR, g.count('flour'));
+  if (!g.has('pot') || fish() <= 0) return [];
+  // The pot gets as much out of the fish as a stew does.
+  const kcal = () => Math.round(fish() * 1.1) + flour();
+  return [g.act('broth', `Thicken a fish broth with flour${on}`, mins, 1.2, () => {
+    if (fish() <= 0 || flour() <= 0 || g.count('water') < 1) { g.log('There is nothing left to put in the pot.', 'warn'); return; }
+    const k = Math.min(kcal(), Math.floor(STOMACH_MAX - g.s.survivor.stomach)); let need = fish();
+    if (k <= 0) { g.log('You are too full to eat more.'); return; }
+    for (const r of ['fish_cooked', 'fish_raw']) { const n = Math.min(need, g.count(r)); if (n) g.s.inv[r] = g.count(r) - n; need -= n; }
+    g.spend({ water: 1, flour: flour() });
+    const v = g.s.survivor; v.hydration = Math.min(100, v.hydration + B.BROTH_DRINK);
+    if (!g.s.dayFlags.used.includes('broth')) { g.s.dayFlags.used.push('broth'); g.morale(B.BROTH_MORALE); }
+    meal(g, 'broth', k, 'Fish broth, thick with flour. You drink it scalding, straight from the pot, and feel it go all the way down.');
+  }, g.count('water') < 1 ? 'Needs 1 L of clean water' : STOMACH_MAX - g.s.survivor.stomach < kcal() ? 'You are too full to eat more' : coalsShort(mins))];
 }
 
 export function fireActions(g: Game, st: Structure): Action[] {
@@ -80,6 +99,7 @@ export function fireActions(g: Game, st: Structure): Action[] {
       const k = Math.min(500, g.count('flour'));
       g.s.inv.flour -= k; g.gain('bannock', k); g.morale(3); g.log(`Baked bannock (${k} cal). Smells like home.`, 'good');
     }, coalsShort(Math.round(25 * slow))));
+    out.push(...broth(g, on, Math.round(30 * slow), coalsShort));
   }
   if (g.has('pot')) {
     const carried = g.count('lakewater') >= 1;

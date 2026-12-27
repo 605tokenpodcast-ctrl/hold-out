@@ -146,7 +146,6 @@ describe('#56 food boredom', () => {
     g.s.inv.fish_cooked = 900; g.s.survivor.stomach = 0;
     g.eat('fish_cooked');
     expect(g.s.dayFlags.fam?.fish).toBe(800);
-    expect(C.family('salted')).toBe('meat');
     expect(C.family('tallow')).toBe('fat');
     expect(C.family('pemmican')).toBe('ration');
     expect(C.family('water')).toBeNull();

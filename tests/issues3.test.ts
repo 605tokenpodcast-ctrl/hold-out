@@ -192,7 +192,7 @@ describe('issue #12: snares, field medicine, kit', () => {
     g.s.minute = START_MINUTE + 20 * D;
     g.s.inv.meat_raw = 2000;
     g.craftOptions().find((a) => a.id === 'salt')!.run();
-    expect(g.count('salted')).toBe(2000);
+    expect(g.count('meat_salted')).toBe(2000);
     expect(g.count('meat_raw')).toBe(0);
     expect(g.s.gear.salt).toBe(7);
   });

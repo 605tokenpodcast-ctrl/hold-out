@@ -58,7 +58,7 @@ const FAR = 80;
 const isLake = (t: number) => t === Tile.Water || t === Tile.Deep;
 const isLand = (t: number) => !isLake(t) && t !== Tile.Creek;
 const FRESH = ['fish_cooked', 'meat_cooked', 'berries', 'roots', 'mushrooms'];
-const KEEPS = ['salted', 'fish_dried', 'meat_dried', 'fat', 'bannock', 'trailmix', 'pemmican', 'bars'];
+const KEEPS = ['fish_salted', 'meat_salted', 'fish_dried', 'meat_dried', 'fat', 'bannock', 'trailmix', 'pemmican', 'bars'];
 const FOODS = ['fish_raw', 'meat_raw', 'flour', ...FRESH, ...KEEPS];
 
 /** What "Study this spot" tells you, as a cost: still / breeze / blast, firm / seep / soaked, a dead tree overhead. */
@@ -502,7 +502,7 @@ export function playExpert(seed: string, slot: number, kit: string[], maxDays = 
     if (habit !== 'stays' && walkOut()) continue;
     // Smoke or salt surplus fresh food so it keeps and doesn't draw the bear.
     if (fresh() >= 3000 || (h >= 17 && fresh() >= 1000)) {
-      const a = (built('rack') ? find('smoke') : undefined) ?? find('salt');
+      const a = (built('rack') ? find('smoke') : undefined) ?? find('salt') ?? find('salt-fish');
       if (a) { a.run(); continue; }
     }
     // #53: fat rendered down keeps and doesn't draw the bear; jerky and tallow pounded into pemmican.
