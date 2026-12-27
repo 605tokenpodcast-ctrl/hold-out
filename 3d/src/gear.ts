@@ -14,7 +14,7 @@ export const gearReady = () => !!model('camp');
 
 /** One of them in its own size (metres), a copy to merge with others. */
 export const gear = (name: Gear) => copy('camp', name);
-function copy(from: 'camp' | 'tools' | 'fishing', name: string): THREE.BufferGeometry {
+function copy(from: 'camp' | 'tools' | 'fishing' | 'stores', name: string): THREE.BufferGeometry {
   const g = model(from)!.groups.get(name)!, out = new THREE.BufferGeometry();
   for (const [n, a] of Object.entries(g.attributes)) { const v = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) v[i * a.itemSize + k] = a.getComponent(i, k); out.setAttribute(n, new THREE.BufferAttribute(v, a.itemSize)); }
   out.setIndex([...g.parts[0].index[0]]);
@@ -40,6 +40,16 @@ export function onIce(name: OnIce): THREE.BufferGeometry {
   for (let i = 0; i < uv.count; i++) if (uv.getY(i) > BARK[0] && uv.getY(i) < BARK[1]) col.set([0.5, 0.46, 0.42], i * 3);
   return g.setAttribute('color', new THREE.BufferAttribute(col, 3));
 }
+/**
+ * What's put up about camp (../art/blender/camp): the meat rack; the food cache, its legs and ladder (`low`) apart from what they hold up (`top`); the snare with
+ * its loop of wire or of cord, set or with a hare gone off with it; and the snow on each of the cairns in cairns.json. Its wood, wire and snow are the camp's own; its
+ * lashings (`cord`) and flag are on the picture of what's set in the ice, so it's there only with that.
+ */
+export type Raised = 'rack' | 'rackcord' | 'cachelow' | 'cachelowcord' | 'cachetop' | 'cachetopcord' | 'snare' | 'snarecord' | 'snarebough' | 'wire' | 'wirelost' | 'noose' | 'nooselost' | 'bait' | `cairnsnow${1 | 2 | 3}`;
+export const raisedReady = () => !!model('stores') && iceReady();
+export const raised = (name: Raised) => copy('stores', name);
+/** Those two, soon after a run starts, so they're there before the first of them is built. */
+export const loadRaised = () => Promise.all([loadModel('fishing'), loadModel('stores')]);
 /** How wide its hole is across half (metres). */
 export const HOLE = 0.24;
 /** Its flag, weed and netting are single sheets. Snow lies on the sticks alone (their bark's place on the picture): what the ice has of it is painted. */

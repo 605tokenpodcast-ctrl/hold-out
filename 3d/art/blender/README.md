@@ -50,6 +50,9 @@ The toboggan and its load (`sled.bin`, `sled.webp`, `sled_n.webp`, drawn by `../
 What's set in the ice (`fishing.bin`, `fishing.webp`, `fishing_n.webp`, drawn by `../../src/camp.ts` through `gear.ts`) comes from `ice/2_ice.py`: the chopped hole, open and skinned over, the tip-up, and the gill net in open water and under the ice. `ice-game.zip` in the project's files holds the models, there called `ice.*`.
 They aren't called that here because `../../src/art/ice.webp` is the lake's own picture. `../models.mjs <folder with fishing.glb> fishing` packs them.
 
+What's put up about camp (`stores.bin`, drawn by `../../src/camp.ts` through `gear.ts`) comes from `camp/3_camp.py`: the meat rack, the food cache and the snare, on the game's own bark, with their cord and flag cloth on the ice fishing set's picture, so they need that too. `camp/4_cairn.py`, run first, lays three cairns from the game's scanned stones: which stone lies where goes in `../../src/art/cairns.json`, and the snow on their ledges in `stores.bin`.
+Both want `ART` set to `3d/src/art`, and write to `camp/game` and `camp/work`. `camp-game.zip` in the project's files holds the models. `../models.mjs <folder with stores.glb> stores` packs them.
+
 The fire is not from Blender: `../fire/gas.py` works out the burning gas and `../fire/film.py` films it for `flame.webp`.
 
 Nor are the spruce's needles: `../boughs.py` lays four boughs from photographs of real twigs, and the snow on them, twig by twig: how light it is and how deep, so it can build up in the game.
