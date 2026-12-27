@@ -6,7 +6,7 @@ import type { Structure } from '../../src/sim/state';
 import { SHELTER_TYPES } from '../../src/sim/data';
 import { CACHE_BUNDLES } from '../../src/game/camp-stores';
 import { Camp, fireLay, inHearth, ringOf } from '../src/camp';
-import { gearReady, loadGear, toolsReady } from '../src/gear';
+import { gearReady, iceReady, loadGear, onIce, toolsReady, type OnIce } from '../src/gear';
 import { S, isHomely, rand } from '../src/kit';
 import type { Land } from '../src/land';
 import { loadModel, model } from '../src/models';
@@ -129,6 +129,25 @@ describe('the camp', () => {
     const [same] = held(); you.update(1 / 60, 352, chop(352)); expect(held()[0]).toBe(same); // once is enough
     expect(camp.refresh()).toBe(true); expect(camp.mats.tool).toBeTruthy(); expect(camp.mats.all).toContain(camp.mats.tool); expect(corners(camp.group, camp.mats.tool)).toBeGreaterThan(0);
     you.dispose(); camp.dispose();
+  });
+
+  it("what's set in the ice: plain at first, then as built in Blender; one hole to a tip-up, and a net that's under the ice stays under it", async () => {
+    const { g, camp } = camped(), [x, y] = [Math.floor(g.s.x), Math.floor(g.s.y)], at = (dx: number) => g.idx(x + dx, y), M = camp.mats, parts = () => (camp as unknown as { parts: Map<string, { o: THREE.Object3D }> }).parts;
+    const set = (id: number, type: Structure['type'], dx: number, more = {}) => ({ id, type, x: x + dx, y, progress: 9999, built: true, fuel: 0, lastCheck: 0, ...more }) as Structure;
+    g.s.minute = 40 * 1440; g.s.iceHoles = [at(0), at(3), at(6)]; g.s.iceUsed = { [at(0)]: g.s.minute, [at(3)]: 0, [at(6)]: g.s.minute };
+    g.s.structures = [set(1, 'tipup', 0, { biteAt: null }), set(2, 'gillnet', 6, { foul: 3 })]; expect(g.lakeFrozen()).toBe(true);
+    camp.refresh(); expect(M.ice).toBeNull(); expect([...parts().keys()].filter((k) => k.startsWith('hole')), "a tip-up's hole is its own").toEqual([`hole${at(3)}`, `hole${at(6)}`]);
+    await vi.waitFor(() => expect(iceReady(), "sent for because the lake's frozen").toBe(true)); expect(camp.refresh()).toBe(true);
+    const count = (part: string, m: THREE.Material) => corners(parts().get(part)!.o, m), of = (n: OnIce) => onIce(n).attributes.position.count;
+    expect(M.all).toContain(M.ice!.water);
+    expect(count('st1', M.ice!.set)).toBe(of('rim') + of('sticks') + of('set')); expect(count('st1', M.ice!.water)).toBe(of('water'));
+    expect(count(`hole${at(3)}`, M.ice!.water), 'skinned over').toBe(0); expect(count(`hole${at(3)}`, M.ice!.set)).toBe(of('rim') + of('skin'));
+    // The hole you chop right above a net is a third one, between those it was set through.
+    expect(count('st2', M.ice!.set)).toBe(of('netice') + 2 * of('rim')); expect(count(`hole${at(6)}`, M.ice!.water)).toBe(of('water'));
+    g.s.structures[0].biteAt = g.s.minute - 1; camp.refresh(); expect(count('st1', M.ice!.set)).toBe(of('rim') + of('sticks') + of('up'));
+    // In open water, with weed on it.
+    g.s.minute = 3 * 1440; g.s.iceHoles = []; g.s.structures = [set(2, 'gillnet', 6, { foul: 2 })]; camp.refresh(); expect(count('st2', M.ice!.set)).toBe(of('net') + of('weed1') + of('weed2'));
+    camp.dispose();
   });
 
   it('a shelter still faces the way it did when you come back to a run, whatever you felled or built by it since', () => {

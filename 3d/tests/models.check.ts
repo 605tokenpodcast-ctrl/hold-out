@@ -6,13 +6,14 @@ import { OWL_SIZE } from '../src/animals';
 import { unpack } from '../src/beasts';
 import { TIED } from '../src/bow';
 import { BONES } from '../src/figure';
+import { HOLE } from '../src/gear';
 import { groupShape, loadModel, ranged, seat, unpackModel, type Model } from '../src/models';
 import { craft, freeRides } from '../src/rides';
 
 const file = (name: string) => new Uint8Array(readFileSync(new URL(`../src/art/${name}.bin`, import.meta.url)));
 const BEASTS = ['moose', 'bear', 'deer', 'wolf', 'fox', 'hare', 'otter', 'owl', 'grouse', 'jay', 'loon', 'raven'] as const, KILLS = ['moosecut', 'moosebare', 'deercut', 'deerbare'] as const, sculpted = unpack(file('beasts'));
 const joints: Partial<Record<Model, string[]>> = { survivor: BONES.map((b) => b.name), medic: BONES.map((b) => b.name), ...Object.fromEntries(BEASTS.map((n) => [n, sculpted.find((s) => s.head.name === n)!.head.bones.map((b) => b[0])])) };
-const tall: Record<Exclude<Model, 'bow' | 'rides' | 'tools' | 'sled'>, [number, number]> = { survivor: [1.8, 2], medic: [1.75, 1.9], moose: [2, 3.2], bear: [1, 1.25], deer: [1.4, 1.6], wolf: [0.9, 1.1], fox: [0.6, 0.85], hare: [0.4, 0.55], otter: [0.28, 0.42], owl: [0.6, 0.7], grouse: [0.3, 0.38], jay: [0.15, 0.24], loon: [0.3, 0.38], raven: [0.06, 0.2],
+const tall: Record<Exclude<Model, 'bow' | 'rides' | 'tools' | 'sled' | 'fishing'>, [number, number]> = { survivor: [1.8, 2], medic: [1.75, 1.9], moose: [2, 3.2], bear: [1, 1.25], deer: [1.4, 1.6], wolf: [0.9, 1.1], fox: [0.6, 0.85], hare: [0.4, 0.55], otter: [0.28, 0.42], owl: [0.6, 0.7], grouse: [0.3, 0.38], jay: [0.15, 0.24], loon: [0.3, 0.38], raven: [0.06, 0.2],
   moosecut: [0.9, 1.5], moosebare: [0.9, 1.5], deercut: [0.28, 0.5], deerbare: [0.28, 0.5], spruce: [8.5, 9.6], camp: [3.4, 3.7], flora: [8, 9.6], wild: [6, 7], rocks: [1, 1.15] };
 
 describe('the Blender models', () => {
@@ -82,6 +83,19 @@ describe('the Blender models', () => {
     const b = file('tools'), s = unpackModel(b); expect(b.length).toBeLessThan(110e3);
     for (const [n, long] of Object.entries({ axe: 0.7, hatchet: 0.35, knife: 0.23, saw: 0.77 })) { const q = new THREE.Box3().setFromBufferAttribute(s.groups.get(n)!.attributes.position); expect(Math.abs(q.max.z - q.min.z - long), `${n}: length`).toBeLessThan(0.12); expect(-q.min.z, `${n}: forward`).toBeGreaterThan(q.max.z); expect(-q.min.y, `${n}: edge down`).toBeGreaterThan(0.01); }
   });
+  it("what's set in the ice lies on it, the size the camp wants it, and is light to send", () => {
+    const b = file('fishing'), s = unpackModel(b), box = (n: string) => { const g = groupShape(s.groups.get(n)!); g.computeBoundingBox(); return g.boundingBox!; };
+    expect(b.length).toBeLessThan(160 * 1024);
+    // The slush goes all round the water with its foot on the ice, and the water lies in it, facing up.
+    const rim = box('rim'), p = s.groups.get('rim')!.attributes.position; let inner = 9; for (let i = 0; i < p.count; i++) inner = Math.min(inner, Math.hypot(p.getX(i), p.getZ(i)));
+    expect(rim.min.y).toBeCloseTo(0, 1); expect(inner).toBeGreaterThan(HOLE * 0.8); expect(inner).toBeLessThan(HOLE * 1.1);
+    for (const n of ['water', 'skin']) { const w = box(n), up = s.groups.get(n)!.attributes.normal; expect(w.min.y).toBeGreaterThan(0); expect(w.max.y).toBeLessThan(rim.max.y); for (let i = 0; i < up.count; i++) expect(up.getY(i)).toBeGreaterThan(0.95); }
+    // The sticks rest on it and reach past the water; the arm lies low until it's tipped up.
+    const sticks = box('sticks'); expect(sticks.min.y).toBeGreaterThan(0.03); expect(sticks.min.y).toBeLessThan(rim.max.y); expect(sticks.max.x - sticks.min.x).toBeGreaterThan(HOLE * 3);
+    expect(box('set').max.y).toBeLessThan(0.25); expect(box('up').max.y).toBeGreaterThan(0.8);
+    for (const n of ['net', 'netice']) { const w = box(n); expect(w.max.x - w.min.x).toBeGreaterThan(3.5); expect(w.max.x - w.min.x).toBeLessThan(4.2); }
+  });
+
   it('sits on the right joints whatever order they come in', () => {
     const s = unpackModel(file('survivor')), was = s.bones, g = s.groups.get('face')!, before = g.attributes.skinIndex.array.slice(), names = BONES.map((b) => b.name);
     seat(s, names); g.attributes.skinIndex.array.forEach((b, i) => { if (names[b] !== was[before[i]]) throw new Error(`corner ${i >> 2} went from ${was[before[i]]} to ${names[b]}`); });
