@@ -1,4 +1,4 @@
-// Makes src/art/survivor.bin, spruce.bin, flora.bin, wild.bin, rocks.bin, camp.bin, bow.bin, rides.bin, medic.bin, tools.bin (at one detail) and the animals' (moose, bear, deer, wolf) from the models built in Blender (./blender/README.md), each part at three
+// Makes src/art/survivor.bin, spruce.bin, flora.bin, wild.bin, rocks.bin, camp.bin, bow.bin, rides.bin, medic.bin, tools.bin and sled.bin (at one detail) and the animals' (moose, bear, deer, wolf) from the models built in Blender (./blender/README.md), each part at three
 // amounts of detail over the same corners. Needs the meshoptimizer package.
 //
 //   node art/models.mjs <folder with survivor.glb, moose.glb and so on, and what pictures.py puts there> [names...]        (names: only those)
@@ -28,6 +28,8 @@ const PLAN = {
   camp: ['ring', 'coals', 'brand', 'bag', 'blanket', 'pad', 'sack', 'snowshoe', 'fishdry', 'strip', 'strip2', 'fishraw', 'joint', 'hide', 'hearth', 'chimney', 'quinzhee'].map((name) => ({ name, parts: [name] })),
   fox: beast('fox', ['body', 'ear', 'claw'], ['eye', 'nose'], [0.62, 0.24]), hare: beast('hare', ['body', 'ear'], ['eye'], [0.62, 0.24]), otter: beast('otter', ['body', 'ear'], ['eye', 'nose'], [0.62, 0.24]),
   ...Object.fromEntries(['owl', 'grouse', 'jay', 'loon'].map((n) => [n, [{ name: 'hide', tone: n, keep: [0.45, 0.16], parts: ['body', 'beak', ...(n === 'loon' ? [] : ['feet'])] }, { name: 'wing', tone: n, keep: [0.5, 0.2], parts: ['folded'] }, ...['eye', ...(n === 'owl' ? ['pupil'] : [])].map((name) => ({ name, keep: [0.5, 0.2], parts: [name] })), { name: 'coat', keep: [0.6, 0.3], parts: [['coat', 4]] }, { name: 'wingcoat', keep: [0.6, 0.35], parts: [['wingcoat', 4]] }, { name: 'tail', parts: ['tail'] }, ...(n === 'loon' ? [] : [{ name: 'spread', parts: ['spread'] }])]])),
+  // Only ever seen on the wing, so it has no folded ones.
+  raven: [{ name: 'hide', tone: 'raven', keep: [0.45, 0.16], parts: ['body', 'beak', 'feet'] }, { name: 'eye', keep: [0.5, 0.2], parts: ['eye'] }, { name: 'coat', keep: [0.6, 0.3], parts: [['coat', 4]] }, { name: 'tail', parts: ['tail'] }, { name: 'spread', parts: ['spread'] }],
   flora: [['birchwood', '_shade', '_low'], ['birchcrown', '_shade', '_low'], ['sapling', '_low'], ['fern', '_low'], ['grass', '_low'], ['sedge', '_low'], ['bush', '_low'], ['berries'], ['cattail'], ['lingon'], ['fireweed'], ['fringe']].map(([name, ...ends]) => ({ name, parts: [name, ...ends.map((e) => name + e)] })),
   wild: [['snag', 0.4, 0.14], ['stump', 0.45, 0.2], ['shrooms', 0.45, 0.2], ['moss', 0.5, 0.25]].map(([name, ...keep]) => ({ name, tone: 'wild', keep, parts: [name] })),
   rocks: [['big', 0.3, 0.09], ['mid', 0.42, 0.16], ['small', 0.6, 0.34], ['cobble', 0.6, 0.36]].flatMap(([kind, ...keep]) => [1, 2, 3].map((i) => ({ name: kind + i, keep, parts: [kind + i] }))),
@@ -35,6 +37,7 @@ const PLAN = {
   rides: ['plane', 'plane_glass', 'floats', 'skis', 'heli', 'heli_glass', 'rotor', 'tailrotor', 'boat'].map((name) => ({ name, parts: [name] })),
   medic: [{ name: 'headgear', tone: 'medic', keep: [0.5, 0.2], parts: ['helmet', 'goggles', 'chinstrap'] }],
   tools: ['axe', 'hatchet', 'knife', 'saw', 'lash'].map((name) => ({ name, parts: [name] })),
+  sled: ['sled', 'load'].map((name) => ({ name, weighed: name === 'sled', parts: [name] })),
   spruce: [{ name: 'boughs', parts: ['boughs', 'boughs_shade', 'boughs_low'] }, { name: 'trunk', parts: ['trunk', 'twigs', 'trunk_shade'] }],
 };
 /** A bird's whole skull goes with its head, or the eyes and the beak, which do, leave the face when it looks round: from what height up it's all head, and how far back. */
@@ -60,6 +63,16 @@ function turning(pos, index, d) {
   return Float64Array.from(d, (_, i) => { const q = id[Math.floor(i / 3)] * 3 + i % 3; return now[q] - was[q]; });
 }
 
+/** Directions worked out again from the faces round each corner, the bigger the face the more it counts: a flat board with a narrow bevel is flat to its edge, not lit as if it were round. Edges that were sharp stay sharp. */
+function weighed(pos, nor, index) {
+  const at = (i) => [0, 1, 2].map((k) => `${Math.round(pos[i * 3 + k] * 1e5)} ${Math.round(nor[i * 3 + k] * 100)}`).join(), sums = new Map();
+  for (let i = 0; i < index.length; i += 3) {
+    const [a, b, c] = index.subarray(i, i + 3), e = [0, 1, 2].map((k) => pos[b * 3 + k] - pos[a * 3 + k]), f = [0, 1, 2].map((k) => pos[c * 3 + k] - pos[a * 3 + k]), x = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+    for (const q of [a, b, c]) { const n = sums.get(at(q)) ?? [0, 0, 0]; for (let k = 0; k < 3; k++) n[k] += x[k]; sums.set(at(q), n); }
+  }
+  return nor.map((v, i) => { const n = sums.get(at(Math.floor(i / 3))), l = n && Math.hypot(...n); return l ? n[i % 3] / l : v; });
+}
+
 for (const [file, groups] of Object.entries(PLAN)) {
   if (only.length && !only.includes(file)) continue;
   const b = readFileSync(`${from}/${file}.glb`), n = b.readUInt32LE(12), g = JSON.parse(b.subarray(20, 20 + n)), bin = b.subarray(28 + n);
@@ -78,7 +91,7 @@ for (const [file, groups] of Object.entries(PLAN)) {
     const stains = (G.stains ?? []).map((n) => readFileSync(`${from}/${n}.rgb`)), morphs = {};
     const P = [], N = [], UV = [], C = [], J = [], W = [], parts = [], lists = [];
     for (const q of G.parts) {
-      const [name, card] = Array.isArray(q) ? q : [q], mesh = g.meshes.find((m) => m.name.replace(/\.\d+$/, '') === name), p = mesh.primitives[0], at = P.length / 3, A = p.attributes, pos = get(A.POSITION), nor = get(A.NORMAL), count = pos.length / 3, uv = A.TEXCOORD_0 === undefined ? new Float64Array(count * 2) : get(A.TEXCOORD_0), index = Uint32Array.from(get(p.indices)), moves = pulls(mesh);
+      const [name, card] = Array.isArray(q) ? q : [q], mesh = g.meshes.find((m) => m.name.replace(/\.\d+$/, '') === name), p = mesh.primitives[0], at = P.length / 3, A = p.attributes, pos = get(A.POSITION), index = Uint32Array.from(get(p.indices)), nor = G.weighed ? weighed(pos, get(A.NORMAL), index) : get(A.NORMAL), count = pos.length / 3, uv = A.TEXCOORD_0 === undefined ? new Float64Array(count * 2) : get(A.TEXCOORD_0), moves = pulls(mesh);
       for (const [n, d] of Object.entries(moves)) if (d.some((v) => Math.abs(v) > 1e-4)) (morphs[n] ??= []).push({ at, d, turn: G.turns && turning(pos, index, d) });
       // Under the coat's skirt the legs are drawn in a little, so they don't come through it when it's crouched in.
       if (name === 'trousers') for (let i = 0; i < pos.length; i += 3) { const t = Math.min(1, Math.max(0, (pos[i + 1] - 0.68) / 0.12)), k = 0.012 * t * t * (3 - 2 * t); for (let c = 0; c < 3; c++) pos[i + c] -= nor[i + c] * k; }

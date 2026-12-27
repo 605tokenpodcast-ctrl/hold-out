@@ -108,14 +108,15 @@ function coat(kind: Beast, hair: number, w: Look, out?: { value: number }): THRE
  * close all the detail shows, and half of it. A bird's folded wings are parts of their own, `wing` and `wingcoat`, its open ones are `spread`, and
  * its tail is `tail`; those two are drawn from however far off.
  */
-type Built = 'moose' | 'bear' | 'deer' | 'wolf' | 'fox' | 'hare' | 'otter' | 'owl' | 'grouse' | 'jay' | 'loon';
-interface Look3 { eyes?: string; wet?: string; eye: number; lit: string; coat: number; near?: [number, number]; bird?: boolean; /** Fur that takes no shine: it's soot-dark, and any gleam makes it look like plastic (#195). */ matte?: boolean }
+type Built = 'moose' | 'bear' | 'deer' | 'wolf' | 'fox' | 'hare' | 'otter' | 'owl' | 'grouse' | 'jay' | 'loon' | 'raven';
+interface Look3 { eyes?: string; wet?: string; eye: number; lit: string; coat: number; near?: [number, number]; bird?: boolean; /** Fur that takes no shine: it's soot-dark, and any gleam makes it look like plastic (#195). */ matte?: boolean; /** How much lighter it's drawn than it's painted, body and open wings: black feathers come out as one flat shape otherwise. */ lift?: [number, number] }
 const BUILT: Record<Built, Look3> = {
   moose: { eyes: 'eyes', eye: 0x0a0705, lit: '0.09, 0.075, 0.05', coat: 60 }, bear: { wet: 'nose', eye: 0x1b0f08, lit: '0.69, 0.36, 0.07', coat: 50, matte: true },
   deer: { eye: 0x0b0705, lit: '0.09, 0.08, 0.055', coat: 40 }, wolf: { wet: 'nose', eye: 0x8a5a1e, lit: '0.5, 0.42, 0.15', coat: 40 },
   fox: { wet: 'nose', eye: 0x8a4c14, lit: '0.45, 0.42, 0.2', coat: 32, near: [6, 16] }, hare: { eye: 0x120a06, lit: '0.3, 0.1, 0.06', coat: 24, near: [5, 13] }, otter: { wet: 'nose', eye: 0x0a0706, lit: '0.1, 0.08, 0.05', coat: 28, near: [6, 15] },
   owl: { wet: 'pupil', eye: 0xc08a14, lit: '0.3, 0.2, 0.05', coat: 34, near: [7, 18], bird: true }, grouse: { eye: 0x0a0706, lit: '0.05, 0.04, 0.03', coat: 34, near: [6, 18], bird: true },
   jay: { eye: 0x070505, lit: '0.04, 0.04, 0.04', coat: 18, near: [4, 11], bird: true }, loon: { eye: 0x9c1216, lit: '0.2, 0.03, 0.03', coat: 30, near: [6, 16], bird: true },
+  raven: { eye: 0x0b0807, lit: '0.04, 0.04, 0.04', coat: 30, near: [6, 16], bird: true, lift: [1.8, 3.3] },
 };
 const builtShapes = new Map<string, THREE.BufferGeometry>();
 function builtParts(kind: Beast, bones: string[] | null, bull: boolean, as?: Left): [string, THREE.BufferGeometry][] | null {
@@ -126,11 +127,11 @@ function builtParts(kind: Beast, bones: string[] | null, bull: boolean, as?: Lef
 }
 function builtMat(kind: Built, part: string, w: Look, plain?: { value: number }, as?: Left): THREE.Material {
   const B = BUILT[kind], name = as ?? kind, pale = kind === 'grouse' ? PALE : '';
-  const show = { uniforms: { uShow: w.show, uShine: w.shine, uWhite: w.white }, vmain: JOINTED, pars: 'uniform float uShow, uShine, uWhite;', color: `if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard; ${pale}` }, sort = pale ? '-pale' : '';
+  const show = { uniforms: { uShow: w.show, uShine: w.shine, uWhite: w.white }, vmain: JOINTED, pars: 'uniform float uShow, uShine, uWhite;', color: `if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard; ${pale}` }, sort = pale ? '-pale' : '', color = new THREE.Color().setScalar(B.lift?.[part === 'spread' ? 1 : 0] ?? 1);
   if (part === 'eyes' || part === 'eye') return patch(new THREE.MeshLambertMaterial({ color: B.eye }), { ...show, key: `${kind}-eyes`, shine: { gloss: '0.95' }, glow: `outgoingLight += vec3(${B.lit}) * uShine;${B.bird ? ' { vec3 v = normalize(uEye - vWP); outgoingLight += (uSkyC + 0.05) * smoothstep(0.93, 0.97, dot(reflect(-v, normalize(vWN)), vec3(0.3, 0.87, 0.39))) * 0.9; }' : ''}` });
   if (part === B.wet) return patch(new THREE.MeshLambertMaterial({ color: 0x0c0909 }), { ...show, key: 'beast-nose', shine: { gloss: '0.7' } });
-  if (part === 'coat' || part === 'wingcoat' || part === 'tail' || part === 'spread') return patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture(B.bird ? 'feather' : 'tuft'), side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), { ...show, key: `moose-coat${sort}`, soft: true, rim: as ? 0.12 : B.matte ? 0.2 : B.bird ? 0.25 : 0.45 });
-  return patch(new THREE.MeshLambertMaterial({ map: picture(name), ...relief(`${name}_n`) }), { ...show, plain, key: `moose${sort}`, rim: as ? 0.08 : B.matte ? 0.3 : 0.7, shine: as ? undefined : { wet: B.matte ? 0.12 : 0.4 } });
+  if (part === 'coat' || part === 'wingcoat' || part === 'tail' || part === 'spread') return patch(new THREE.MeshLambertMaterial({ color, vertexColors: true, map: picture(B.bird ? 'feather' : 'tuft'), side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), { ...show, key: `moose-coat${sort}`, soft: true, rim: as ? 0.12 : B.matte ? 0.2 : B.bird ? 0.25 : 0.45 });
+  return patch(new THREE.MeshLambertMaterial({ color, map: picture(name), ...relief(`${name}_n`) }), { ...show, plain, key: `moose${sort}`, rim: as ? 0.08 : B.matte ? 0.3 : 0.7, shine: as ? undefined : { wet: B.matte ? 0.12 : 0.4 } });
 }
 /** The hair on the hides built in Blender (./fur.ts): strands to the metre, how long it is where there are no locks (metres), how much it shines, and from how near (metres) it's drawn. */
 const HAIR: Partial<Record<Built, { fine: number; nap: number; gleam: number; near: number; /** The longest it grows, over long feathers. */ most?: number }>> = {

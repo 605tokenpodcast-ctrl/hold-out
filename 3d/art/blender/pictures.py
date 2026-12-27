@@ -3,7 +3,7 @@
 
     python pictures.py <folder of baked pictures> <folder of models> [names...]        (names: only these)"""
 import sys, os; from PIL import Image
-tex, models, *only = sys.argv[1:]; BEASTS = ['bear', 'deer', 'wolf']; SMALL = ['fox', 'hare', 'otter', 'owl', 'grouse', 'jay', 'loon']; KILLS = ['moosecut', 'moosebare', 'deercut', 'deerbare']; art = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../src/art'); total = 0
+tex, models, *only = sys.argv[1:]; BEASTS = ['bear', 'deer', 'wolf']; SMALL = ['fox', 'hare', 'otter', 'owl', 'grouse', 'jay', 'loon', 'raven']; KILLS = ['moosecut', 'moosebare', 'deercut', 'deerbare']; art = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../src/art'); total = 0
 MOST = dict(deer=99904, deer_n=29188, wolf=113876, wolf_n=29174, otter=32552, otter_n=9204, owl=113648, owl_n=30210)                              # bytes: no heavier than the pictures these took the place of
 for made, name, px, q in [('man_EMIT', 'survivor', 2048, 80), ('man_NORMAL', 'survivor_n', 1024, 80), ('head_EMIT', 'face', 1024, 82), ('head_NORMAL', 'face_n', 512, 82), ('moose_EMIT', 'moose', 1536, 80), ('moose_NORMAL', 'moose_n', 1024, 80),
                           ('flora_col', 'flora', 2048, 78), ('flora_nor', 'flora_n', 1024, 74), ('wild_EMIT', 'wild', 1024, 80), ('wild_NORMAL', 'wild_n', 1024, 74), ('rocks_lean', 'rocks', 1024, 50), ('camp_EMIT', 'camp', 1536, 78), ('camp_NORMAL', 'camp_n', 1024, 76), ('thatch_col', 'thatch', 1024, 66), ('thatch_nor', 'thatch_n', 512, 72), ('eaves_col', 'eaves', 1024, 70), ('beard', 'beard', 1024, 70), ('tuft', 'tuft', 512, 75), ('feather', 'feather', 640, 62),

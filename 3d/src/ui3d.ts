@@ -56,7 +56,7 @@ export class Ui3D extends Ui {
   /**
    * A run starts once the forest's pictures are in: nearly always already, as they load behind the title screen. The animals, what you hunt
    * them with and the medics are sent for only now (#243): they're 3 MB, and none shows itself in a new run's first minutes. A run that's
-   * been going may open on a kill by its camp, so for that the camp's things and the animals get a moment to come first.
+   * been going may open on a kill by its camp, or with your toboggan behind you, so for that those and the camp's things get a moment to come first.
    */
   start(...run: Parameters<Ui['start']>) {
     if (this.waiting) return;
@@ -66,7 +66,7 @@ export class Ui3D extends Ui {
     const note = document.createElement('div');
     note.className = 'fetching'; note.setAttribute('role', 'status'); note.textContent = 'Getting the forest ready…';
     document.body.append(note);
-    const seen = isNew ? loadPhotos() : loadPhotos().then(() => Promise.race([loadGear().then(loadBeasts), new Promise<void>((r) => { setTimeout(r, MOMENT); })]));
+    const seen = isNew ? loadPhotos() : loadPhotos().then(() => Promise.race([Promise.all([loadGear().then(loadBeasts), run[0].inv.toboggan ? loadModel('sled') : null]), new Promise<void>((r) => { setTimeout(r, MOMENT); })]));
     void seen.then(() => { note.remove(); this.waiting = false; go(); });
   }
   private waiting = false;

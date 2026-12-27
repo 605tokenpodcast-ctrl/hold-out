@@ -228,7 +228,7 @@ export class Animals {
       }
       const want = r.ravens ? 2 : 0;
       while (this.ravens.length > want) this.ravens.pop()!.m.dispose();
-      while (this.ravens.length < want) { const m = new Creature('raven'); this.group.add(m.root); this.ravens.push({ m, r: 3.2 + this.ravens.length * 1.3, a: this.ravens.length * 2.4, beat: this.ravens.length * 2 }); }
+      while (this.ravens.length < want && beastsReady('raven')) { const m = new Creature('raven'); this.group.add(m.root); this.ravens.push({ m, r: 3.2 + this.ravens.length * 1.3, a: this.ravens.length * 2.4, beat: this.ravens.length * 2 }); }
     }
     for (const b of [...this.jays]) {
       // They go up when you come close.
