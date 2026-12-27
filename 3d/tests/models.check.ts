@@ -13,7 +13,7 @@ import { craft, freeRides } from '../src/rides';
 const file = (name: string) => new Uint8Array(readFileSync(new URL(`../src/art/${name}.bin`, import.meta.url)));
 const BEASTS = ['moose', 'bear', 'deer', 'wolf', 'fox', 'hare', 'otter', 'owl', 'grouse', 'jay', 'loon', 'raven'] as const, KILLS = ['moosecut', 'moosebare', 'deercut', 'deerbare'] as const, sculpted = unpack(file('beasts'));
 const joints: Partial<Record<Model, string[]>> = { survivor: BONES.map((b) => b.name), medic: BONES.map((b) => b.name), ...Object.fromEntries(BEASTS.map((n) => [n, sculpted.find((s) => s.head.name === n)!.head.bones.map((b) => b[0])])) };
-const tall: Record<Exclude<Model, 'bow' | 'rides' | 'tools' | 'sled' | 'fishing' | 'stores'>, [number, number]> = { survivor: [1.8, 2], medic: [1.75, 1.9], moose: [2, 3.2], bear: [1, 1.25], deer: [1.4, 1.6], wolf: [0.9, 1.1], fox: [0.6, 0.85], hare: [0.4, 0.55], otter: [0.28, 0.42], owl: [0.6, 0.7], grouse: [0.3, 0.38], jay: [0.15, 0.24], loon: [0.3, 0.38], raven: [0.06, 0.2],
+const tall: Record<Exclude<Model, 'bow' | 'rides' | 'tools' | 'sled' | 'fishing' | 'stores' | 'roofs' | 'fallen'>, [number, number]> = { survivor: [1.8, 2], medic: [1.75, 1.9], moose: [2, 3.2], bear: [1, 1.25], deer: [1.4, 1.6], wolf: [0.9, 1.1], fox: [0.6, 0.85], hare: [0.4, 0.55], otter: [0.28, 0.42], owl: [0.6, 0.7], grouse: [0.3, 0.38], jay: [0.15, 0.24], loon: [0.3, 0.38], raven: [0.06, 0.2],
   moosecut: [0.9, 1.5], moosebare: [0.9, 1.5], deercut: [0.28, 0.5], deerbare: [0.28, 0.5], spruce: [8.5, 9.6], camp: [3.4, 3.7], flora: [8, 9.6], wild: [6, 7], rocks: [1, 1.15] };
 
 describe('the Blender models', () => {

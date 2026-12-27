@@ -108,10 +108,12 @@ const TURNING: Partial<Patch> = { color: `{
   diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.62, 0.86, 0.95), vec3(1.05, 0.84, 0.8), smoothstep(0.25, 0.75, turned)), smoothstep(1.6, 2.6, diffuseColor.r / (diffuseColor.b + 0.01)));
 }
 ${DUSTED(0.6)}` };
+const leaf = (p: { key: string; sway: number; through: number; wide?: boolean; cut?: boolean; fade?: [number, number]; near?: [number, number]; snow: number; relief?: boolean; more?: Partial<Patch> }) => patch(
+  new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('flora'), ...(p.relief ? relief('flora_n') : {}), alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }),
+  { key: `flora-${p.key}`, sway: p.sway, soft: true, wide: p.wide, cut: p.cut, through: p.through, fade: p.fade, near: p.near, color: DUSTED(p.snow), ...p.more });
+/** Dead bracken and leaves raked up over a debris hut (./camp.ts): the same picture, lying still. */
+export const rakedMat = () => leaf({ key: 'raked', sway: 0, through: 0.35, cut: true, snow: 0.35 });
 export function floraMats(): Record<'spray' | 'reed' | 'under' | 'turf' | 'lying' | 'wild' | 'dead' | 'loose', THREE.Material> {
-  const leaf = (p: { key: string; sway: number; through: number; wide?: boolean; cut?: boolean; fade?: [number, number]; near?: [number, number]; snow: number; relief?: boolean; more?: Partial<Patch> }) => patch(
-    new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('flora'), ...(p.relief ? relief('flora_n') : {}), alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }),
-    { key: `flora-${p.key}`, sway: p.sway, soft: true, wide: p.wide, cut: p.cut, through: p.through, fade: p.fade, near: p.near, color: DUSTED(p.snow), ...p.more });
   const solid = (key: string, fade?: [number, number], more?: Partial<Patch>) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), ...relief('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 }, ...more });
   return {
     spray: leaf({ key: 'spray', sway: 0.0042, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true, more: { ...TURNING, ...bitten(0.5) } }), reed: leaf({ key: 'reed', sway: 0.03, through: 0.6, snow: 0, more: REED_SNOW }),

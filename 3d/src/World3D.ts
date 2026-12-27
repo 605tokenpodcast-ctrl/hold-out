@@ -42,6 +42,7 @@ import type { World } from './host';
 import { Build, S, U, clamp, cutMid, dispose, ease, mix } from './kit';
 import { freeTextures, makeTextures, type Textures } from './paint';
 import { Land } from './land';
+import { UPRIGHT, fallenAs, fallenReady } from './logs';
 import { Plants, TURN, isTree, type Spot } from './plants';
 import { BODY } from './figure';
 import { DETAIL, freeModels, modelReady } from './models';
@@ -518,7 +519,11 @@ export default class World3D implements World {
         if (p.gap > 3 || p.t < eyeFront || (tree && cutAway(p.t)) || !this.canSee(x, y)) continue;
         const hit: Hit = { kind: 'obj', id: ob.id, at: { x: ob.x + 0.5, y: ob.y + 0.5 } };
         if (tree) { offer(hit, p, 0.22, 0); if (p.y > sp.y + 1.2 && (ob.type === 'snag' || !cutAway(p.t, true))) offer(hit, p, (ob.type === 'snag' ? 0.4 : 1.3) * (1 - (p.y - sp.y) / tall * 0.75), 2.5); }
-        else offer(hit, p, ob.type === 'rocks' ? 0.62 : ob.type === 'deadfall' ? 0.8 : ob.type === 'mushroom' ? 0.55 : 0.4, 0);
+        else {
+          offer(hit, p, ob.type === 'rocks' ? 0.62 : ob.type === 'deadfall' ? 0.8 : ob.type === 'mushroom' ? 0.55 : 0.4, 0);
+          const end = ob.type === 'deadfall' && fallenReady() && UPRIGHT[fallenAs(ob.id)]; // its roots in the air, or its stump
+          if (end) offer(hit, World3D.pass(o, d, sp.x + Math.cos(sp.r) * end.x * sp.s, sp.y, sp.y + end.high * sp.s, sp.z - Math.sin(sp.r) * end.x * sp.s), end.r * sp.s, 0);
+        }
       }
     }
     for (const t of this.camp.targets) if (t.kind === 'st' || this.canSee(Math.floor(t.at.x), Math.floor(t.at.y))) offer({ kind: t.kind, id: t.id, at: t.at }, World3D.pass(o, d, t.x, t.y0, t.y1, t.z), t.r, -0.4);

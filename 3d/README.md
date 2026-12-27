@@ -45,6 +45,7 @@ three amounts of detail in one list of triangles (`ranged` picks as it's drawn; 
 with a colour at each corner instead of its picture. `DETAIL.least` follows the pace steps. The
 moose, the deer, the grouse and the jay come with the run, as do the bow and the medics (`start` in `ui3d.ts`: the title screen
 sends for none of them); every other animal, and what's left of a kill (`kill.ts`), is sent for the first time it's wanted (`beastsReady`).
+Loose boughs lie on the shelters and the bed, and fallen trees in the woods (`src/logs.ts`): `src/needles.ts` is what spruce boughs are drawn with, on the trees and off them, and says which lie in the dry (`DRY`).
 
 The survivor's pictures hold folds, seams and soft shade only. Thread, leather grain, dirt, pores, and how cloth, skin and hair take light are added as it's drawn
 (`madeCloth`, `FLESH`, `madeHair` in `figure.ts`, `light` and `strands` in `kit.ts`), on the pace steps that have `U.shine`. `WORN` recolours your clothes over the picture's own;

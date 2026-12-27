@@ -53,6 +53,10 @@ They aren't called that here because `../../src/art/ice.webp` is the lake's own 
 What's put up about camp (`stores.bin`, drawn by `../../src/camp.ts` through `gear.ts`) comes from `camp/3_camp.py`: the meat rack, the food cache and the snare, on the game's own bark, with their cord and flag cloth on the ice fishing set's picture, so they need that too. `camp/4_cairn.py`, run first, lays three cairns from the game's scanned stones: which stone lies where goes in `../../src/art/cairns.json`, and the snow on their ledges in `stores.bin`.
 Both want `ART` set to `3d/src/art`, and write to `camp/game` and `camp/work`. `camp-game.zip` in the project's files holds the models. `../models.mjs <folder with stores.glb> stores` packs them.
 
+The loose boughs on the A-frame's and the cabin's roofs, the debris hut with its sticks, boughs and bracken, and the bough bed (`roofs.bin`, drawn by `../../src/camp.ts` through `laid()` in `gear.ts`) come from `boughs/5_roofs.py`; the three fallen trees, near and far (`fallen.bin`, drawn by `../../src/logs.ts`), from `boughs/6_fallen.py`.
+Neither has a picture of its own: the boughs are on the trees' `needles.webp`, the bracken on the plants', the wood on `timber.webp` and `bark.webp`. `boughs/check_roofs.py` holds the shapes against the ones the eye keeps out of (`../../src/eye.ts`). The scripts share `ice/props.py`.
+The earth in the torn tree's roots is the one part whose picture goes round more than once; the game tells it by that and draws it as soil. `boughs-and-fallen-trees.zip` in the project's files holds the models. `../models.mjs <folder with roofs.glb and fallen.glb> roofs fallen` packs them.
+
 The fire is not from Blender: `../fire/gas.py` works out the burning gas and `../fire/film.py` films it for `flame.webp`.
 
 Nor are the spruce's needles: `../boughs.py` lays four boughs from photographs of real twigs, and the snow on them, twig by twig: how light it is and how deep, so it can build up in the game.

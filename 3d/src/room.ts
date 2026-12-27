@@ -24,7 +24,7 @@ import { bowSaw, toolShape } from './figure';
 import { fatLamp, LAMP, LAMP_AT, lampBurns, LampFlame, lampOwned, steady, wickAt, wickMat } from './fatlamp';
 import { cabinFloor } from './floor';
 import { Flame, PUFF, Puffs } from './fx';
-import { gear, gearReady, type Gear, tool, toolsReady } from './gear';
+import { gear, gearReady, type Gear, laidReady, tool, toolsReady } from './gear';
 import { hungClothes, hungFar, hungKey, hungNow, hungSteam, hungWisps } from './hung';
 import { steamTone } from './drying';
 import { DOORWAY, curtain, robe, swayOf } from './hides3d';
@@ -327,7 +327,7 @@ export class Room {
   refresh() {
     const g = this.g, s = g.s, inv = s.inv, f = this.fireOf(), has = (k: string) => s.kit.includes(k);
     const food = ['berries', 'mushrooms', 'roots', 'bannock', 'flour', 'trailmix', 'pemmican', 'bars'].map((k) => Math.min(3, Math.ceil(inv[k] ?? 0)));
-    const come = `${gearReady()}${toolsReady()}${this.walled && `${shelterLook(this.st, 0).gaps}${this.black()},${tarStep(this.st)}`}`, green = Math.min(12, greenLogs(g)), birch = Math.min(green, Math.round(green * g.count('green_birch') / Math.max(1, greenLogs(g))));
+    const come = `${gearReady()}${toolsReady()}${laidReady()}${this.walled && `${shelterLook(this.st, 0).gaps}${this.black()},${tarStep(this.st)}`}`, green = Math.min(12, greenLogs(g)), birch = Math.min(green, Math.round(green * g.count('green_birch') / Math.max(1, greenLogs(g))));
     const key = [f ? fireKey(f.fuel, f.coals) + woodKey(f) : '-', Math.min(12, timber(g)), green, birch, Math.min(8, g.count('stick')), food.join(''), hung(inv).map((x) => x.what).join(), g.count('water') > 0, g.count('spear') > 0, g.count('snowshoes') > 0, g.count('robe') > 0, !!this.st.curtain, g.count('cordage') > 0, g.count('firstaid') > 0, lampOwned(g), (s.carved ?? []).join(), this.soot(), come, hungKey(f && hungNow(g))].join('|');
     if (key === this.key) return;
     if (this.come !== come && this.key) { dispose(this.shell); this.shell = this.build(); this.scene.add(this.shell); } // the shapes came, the chinking went or was seen to, or the hearth got sootier, while you were in here
@@ -351,7 +351,7 @@ export class Room {
     // The bed: boughs, then whatever you brought to put on them.
     const L = 1.9, along = this.kind === 'aframe' ? 1.57 : 0;
     const bed = new Build();
-    if (this.tex.thatch) boughBed(bed, M, 0.86, L + 0.12, this.st.id, 0.11);
+    if (this.tex.thatch) boughBed(bed, M, 0.86, L + 0.12, this.st.id, 0.11, undefined, undefined, has('groundsheet') || has('pad') || has('bag') ? 0.1 : 0);
     else for (let i = 0; i < 60; i++) { const c = 0.5 + r() * 0.35; bed.card(M.bough, [(r() - 0.5) * 0.75, 0.04 + r() * 0.05, (r() - 0.5) * L], 0.55, 0.55, new THREE.Color(c, c, c * 0.9), [1.35 + r() * 0.2, r() * 6, 0]); }
     if (has('groundsheet')) bed.box(M.cloth, [0, 0.11, 0], [0.98, 0.015, L + 0.05], '#3d5a49');
     const lift = has('pad') ? 0.155 : 0.11;
