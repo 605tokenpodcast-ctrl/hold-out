@@ -47,6 +47,9 @@ The axe, hatchet, knife, bow saw and rope lashing (`tools.bin`, `tools.webp`, `t
 The toboggan and its load (`sled.bin`, `sled.webp`, `sled_n.webp`, drawn by `../../src/sled3d.ts`, whose measures it has) come from `sled/1_sled.py`; `winter-game.zip` in the project's files holds the models.
 `../models.mjs <folder with sled.glb> sled` packs them.
 
+What's set in the ice (`fishing.bin`, `fishing.webp`, `fishing_n.webp`, drawn by `../../src/camp.ts` through `gear.ts`) comes from `ice/2_ice.py`: the chopped hole, open and skinned over, the tip-up, and the gill net in open water and under the ice. `ice-game.zip` in the project's files holds the models, there called `ice.*`.
+They aren't called that here because `../../src/art/ice.webp` is the lake's own picture. `../models.mjs <folder with fishing.glb> fishing` packs them.
+
 The fire is not from Blender: `../fire/gas.py` works out the burning gas and `../fire/film.py` films it for `flame.webp`.
 
 Nor are the spruce's needles: `../boughs.py` lays four boughs from photographs of real twigs, and the snow on them, twig by twig: how light it is and how deep, so it can build up in the game.

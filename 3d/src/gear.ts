@@ -1,5 +1,5 @@
 /**
- * What lies about a camp, built in Blender (../art/blender/camp_forms.py): the fire's ring and coals, bedding, food hung up, a hide,
+ * What lies about a camp or is set in the ice, built in Blender (../art/blender/camp_forms.py, ice/): the fire's ring and coals, bedding, food hung up, a hide,
  * laid stone and the snow shelter. All but the snow share one picture. They come once a run is under way; until then, or if they
  * can't, callers draw their own.
  */
@@ -14,7 +14,7 @@ export const gearReady = () => !!model('camp');
 
 /** One of them in its own size (metres), a copy to merge with others. */
 export const gear = (name: Gear) => copy('camp', name);
-function copy(from: 'camp' | 'tools', name: string): THREE.BufferGeometry {
+function copy(from: 'camp' | 'tools' | 'fishing', name: string): THREE.BufferGeometry {
   const g = model(from)!.groups.get(name)!, out = new THREE.BufferGeometry();
   for (const [n, a] of Object.entries(g.attributes)) { const v = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) v[i * a.itemSize + k] = a.getComponent(i, k); out.setAttribute(n, new THREE.BufferAttribute(v, a.itemSize)); }
   out.setIndex([...g.parts[0].index[0]]);
@@ -26,6 +26,30 @@ export const toolsReady = () => !!model('tools');
 export const tool = (name: Tool) => copy('tools', name);
 /** What the tools are drawn with. `cut`: it gives way when it's between you and the eye. */
 export const toolMat = (key: string, cut = false) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('tools'), ...relief('tools_n') }), { key, cut, shine: { gloss: `0.12 + 0.7 * ${STEEL}`, metal: STEEL } });
+/**
+ * What's set in the ice (../art/blender/ice): the slush heaped round a chopped hole, its water open or skinned over, a tip-up's crossed sticks and its arm
+ * with the flag down (`set`) or `up`, a gill net in open water and one under the ice, and the weed on it, a bit more at a time.
+ */
+export type OnIce = 'rim' | 'water' | 'skin' | 'sticks' | 'set' | 'up' | 'net' | 'netice' | 'weed1' | 'weed2' | 'weed3';
+export const iceReady = () => !!model('fishing');
+/** Where the bark is on its picture, from the top. */
+const BARK = [0.627, 0.825] as const;
+/** One of them, its bark darker than it's painted: in the sun it came out as pale as if it were peeled. */
+export function onIce(name: OnIce): THREE.BufferGeometry {
+  const g = copy('fishing', name), uv = g.attributes.uv, col = new Float32Array(uv.count * 3).fill(1);
+  for (let i = 0; i < uv.count; i++) if (uv.getY(i) > BARK[0] && uv.getY(i) < BARK[1]) col.set([0.5, 0.46, 0.42], i * 3);
+  return g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+}
+/** How wide its hole is across half (metres). */
+export const HOLE = 0.24;
+/** Its flag, weed and netting are single sheets. Snow lies on the sticks alone (their bark's place on the picture): what the ice has of it is painted. */
+export const iceMats = () => {
+  const o = () => ({ vertexColors: true, map: picture('fishing'), ...relief('fishing_n') });
+  return {
+    set: patch(new THREE.MeshLambertMaterial({ ...o(), side: THREE.DoubleSide }), { key: 'ice-set', snow: true, lie: [0.62, 1], hold: `0.8 * step(${BARK[0]}, vMapUv.y) * step(vMapUv.y, ${BARK[1]})`, cut: true, shine: { wet: 0.6 } }),
+    water: patch(new THREE.MeshLambertMaterial(o()), { key: 'ice-water', cut: true, shine: { gloss: '0.9' } }),
+  };
+};
 /**
  * A pair of snowshoes to walk in (#197), each lying flat with the ball of the foot at its middle, its tip forward (-z) and turned up,
  * and a strap over the toes. Before the made one has come: a bent hoop with bars and lacing.

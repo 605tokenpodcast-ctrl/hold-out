@@ -66,7 +66,7 @@ export class Ui3D extends Ui {
     const note = document.createElement('div');
     note.className = 'fetching'; note.setAttribute('role', 'status'); note.textContent = 'Getting the forest ready…';
     document.body.append(note);
-    const seen = isNew ? loadPhotos() : loadPhotos().then(() => Promise.race([Promise.all([loadGear().then(loadBeasts), run[0].inv.toboggan ? loadModel('sled') : null]), new Promise<void>((r) => { setTimeout(r, MOMENT); })]));
+    const seen = isNew ? loadPhotos() : loadPhotos().then(() => Promise.race([Promise.all([loadGear().then(loadBeasts), run[0].inv.toboggan ? loadModel('sled') : null, run[0].iceHoles?.length || run[0].structures.some((st) => st.type === 'gillnet') ? loadModel('fishing') : null]), new Promise<void>((r) => { setTimeout(r, MOMENT); })]));
     void seen.then(() => { note.remove(); this.waiting = false; go(); });
   }
   private waiting = false;

@@ -11,6 +11,7 @@ import { darkness, dayOf, hourOf, snowCover } from '../../src/sim/climate';
 import { LATE_GAME_DAY, SAG_MEND_FROM } from '../../src/sim/balance';
 import { Tile } from '../../src/sim/world';
 import { lodgeOf } from '../../src/sim/country';
+import { netIced } from '../../src/sim/wildlife';
 import { fireSpot } from '../../src/sim/camp';
 import { companion } from '../../src/sim/carving';
 import { buildStage, shelterLook, structKey, STAGED, type ShelterLook } from '../../src/game/struct-look';
@@ -24,7 +25,7 @@ import { Build, S, TIMBER, clamp, dispose, ease, hide, homely, mix, patch, rand,
 import { facing } from './animals';
 import { Kill, killReady } from './kill';
 import { Flame, PUFF, type Puffs, type Vent } from './fx';
-import { between, gear, gearMats, gearReady, loadGear, tool, toolMat, toolsReady } from './gear';
+import { HOLE, between, gear, gearMats, gearReady, iceMats, iceReady, loadGear, onIce, tool, toolMat, toolsReady } from './gear';
 import { BODY, CHIMNEY, hullOf, type Hull } from './eye';
 import type { Land } from './land';
 import type { Patch } from './contact';
@@ -38,6 +39,7 @@ import { steamTone } from './drying';
 import { FireMarks } from './firemarks';
 import { PotUse, fireSteam, sootOf, sootyPot } from './pot';
 import { LAID, rock, rockMat, scan, scanMat, type Scan } from './scans';
+import { modelReady } from './models';
 import { bent, carvedMan } from './things';
 import type { Plants } from './plants';
 import type { Textures } from './paint';
@@ -116,6 +118,9 @@ export class CampMats {
   private pit: THREE.Texture;
   /** For the pole lashings and the tools about a shelter, the same way (#204). */
   get tool() { if (!this.edge && toolsReady()) { this.edge = homely(toolMat('c-tools', true)); this.all.push(this.edge); } return this.edge; }
+  private chopped: ReturnType<typeof iceMats> | null = null;
+  /** And for what's set in the ice. */
+  get ice() { if (!this.chopped && iceReady()) { this.chopped = iceMats(); this.all.push(...Object.values(this.chopped)); } return this.chopped; }
   constructor(tex: Textures) {
     this.pit = tex.stone;
     const lam = (o: THREE.MeshLambertMaterialParameters, key: string, snow = true, color?: string) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), { key, snow, cut: true, color });
@@ -290,10 +295,11 @@ export class Camp {
     this.hearths.watch(); this.marks.watch(); const g = this.g, s = g.s, cover = snowCover(g.season), load = this.rackNow(), home = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, () => false).home, snow = s.structures.some((st) => st.type === 'cabin' && st.built) ? this.snowed(cover) : null, lamp = this.lampIn();
     return s.structures.map((st) => `${st.id}${st.type === 'campfire' ? (st.built ? fireKey(st.fuel, st.coals) : 'n') : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-'}${st.built && SHELTER_TYPES.includes(st.type) && g.fireInside(st) ? `L${this.leak(st)}` : ''}${st.type === 'cabin' ? this.hearths.of(st.id) : ''}${st.doorShut ? 'D' : ''}${st.type === 'quinzhee' ? sagOf(st.wear ?? 0) : ''}`).join()
       + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY)}` : '') + (s.carcass ? `b${killReady(s.carcass.kind, carcassStage(s.carcass.kcal, s.carcass.kind, g.season >= LATE_GAME_DAY))}` : '') + (s.wolfKill ? `w${carcassStage(s.wolfKill.kcal, 'moose', true)}${killReady('moose', carcassStage(s.wolfKill.kcal, 'moose', true))}` : '')
-      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${snow ? `s${snow.full},${snow.shed}` : ''}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}${gearReady() ? 'm' : ''}${toolsReady() ? 't' : ''}|${this.kept()}${lamp ? `|l${lamp.id},${this.leak(lamp, true)}` : ''}`;
+      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(g.count('log'))}${stickStep(g.count('stick'))}${load.fish}${load.meat}${snow ? `s${snow.full},${snow.shed}` : ''}${boneStep(g.count('bone'))}${this.trophy() ?? '-'}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}${gearReady() ? 'm' : ''}${toolsReady() ? 't' : ''}${iceReady() ? 'i' : ''}|${this.kept()}${lamp ? `|l${lamp.id},${this.leak(lamp, true)}` : ''}`;
   }
   /** Builds the camp again if it looks different (or always, with `force`). */
   refresh(force = false): boolean {
+    if (this.g.lakeFrozen() || this.g.s.structures.some((st) => st.type === 'gillnet')) modelReady('fishing'); // sent for before the first hole
     const k = this.look();
     if (k === this.key && !force) return false;
     this.key = k; this.build(); this.built++;
@@ -333,7 +339,7 @@ export class Camp {
   private build() {
     const g = this.g, s = g.s, cover = snowCover(g.season), M = this.mats, lamp = this.lampIn();
     this.fires = []; this.pot = null; this.targets = []; this.solids = []; this.hulls = []; this.vents = []; this.chimneys = []; this.lips = [];
-    const hidden = new Set<number>(), clear: Solid[] = [], gone = new Set(this.parts.keys()), come = `${M.gear ? 'm' : ''}${M.tool ? 't' : ''}`; // the models from Blender change most things as they come
+    const hidden = new Set<number>(), clear: Solid[] = [], gone = new Set(this.parts.keys()), come = `${M.gear ? 'm' : ''}${M.tool ? 't' : ''}`, set = M.ice ? 'i' : ''; // the models from Blender change most things as they come
     const put: Put = (name, look, make, x, y, z, rot = 0) => {
       const now = `${look}|${come}`; let p = this.parts.get(name); gone.delete(name);
       if (p?.look !== now) { if (p) dispose(p.o); const b = new Build(); make(b); this.parts.set(name, p = { look: now, o: b.group() }); this.group.add(p.o); }
@@ -391,14 +397,14 @@ export class Camp {
         case 'cache': { const full = look = this.kept(); make = (b) => cache(b, M, full, st.id, foot); h = 3.4; r = 0.9; this.solids.push({ x: cx, z: cz, r: 0.85, open: true }); break; }
         case 'cairn': look = cover > 0.3 ? Math.min(1, cover * 1.5) : 0; make = (b) => cairn(b, M, cover, st.id); h = 1.15; r = 0.45; this.solids.push({ x: cx, z: cz, r: 0.38 }); break; // #145
         case 'snare': look = `${st.cord ? 'cord' : ''}${st.result === 'lost' ? 'lost' : st.baited ? 'baited' : ''}`; make = (b) => snare(b, M, st); h = 1.9; r = 0.4; break;
-        case 'tipup': { const flag = g.tipupFlag(st); look = `${flag}`; make = (b) => tipup(b, M, flag); h = 0.8; r = 0.45; break; }
-        case 'gillnet': { const ice = g.netFrozen(st); look = ice ? 'ice' : Math.min(3, st.foul ?? 0); make = (b) => gillnet(b, M, st, ice); h = 0.4; r = 1.1; break; }
+        case 'tipup': { const flag = g.tipupFlag(st); look = `${flag}${set}`; make = (b) => tipup(b, M, flag); h = 0.8; r = 0.45; break; }
+        case 'gillnet': { const ice = netIced(g, st); look = `${ice ? 'ice' : Math.min(3, st.foul ?? 0)}${set}`; make = (b) => gillnet(b, M, st, ice); h = 0.4; r = 1.1; break; }
         default: break;
       }
       // A snare over a hare's runway stands across it, where it really goes.
       const on = st.type === 'snare' ? this.runway?.(st.x, st.y) : null, X = on?.x ?? cx, Z = on?.z ?? cz;
       const turn = on?.turn ?? (st.type === 'gillnet' ? 0.5 : st.type === 'rack' ? this.rackTurn(st) : ((st.id * 37) % 62) / 10);
-      put(`st${st.id}`, `${st.type}${look}${st.type === 'rack' ? turn.toFixed(2) : ''}`, make, X, st.type === 'gillnet' && !g.netFrozen(st) ? 0 : on ? this.land.relief.at(X / S, Z / S) : y, Z, turn); target(r, h, X, Z);
+      put(`st${st.id}`, `${st.type}${look}${st.type === 'rack' ? turn.toFixed(2) : ''}`, make, X, st.type === 'gillnet' && !netIced(g, st) ? 0 : on ? this.land.relief.at(X / S, Z / S) : y, Z, turn); target(r, h, X, Z);
     }
     // A kill too big to carry in one trip, and the moose the wolves pulled down.
     const old = this.kills; this.kills = [];
@@ -416,7 +422,8 @@ export class Camp {
     }
     for (const h of s.iceHoles) {
       const t = g.tileXY(h), open = g.holeOpen(h);
-      put(`hole${h}`, `${open}`, (b) => iceHole(b, M, open, h, 0.24), (t.x + 0.5) * S, 0.03, (t.y + 0.5) * S);
+      if (s.structures.some((st) => st.type === 'tipup' && st.built && st.x === t.x && st.y === t.y)) continue; // it has its own
+      put(`hole${h}`, `${open}${set}`, (b) => iceHole(b, M, open, h), (t.x + 0.5) * S, M.ice ? 0.01 : 0.03, (t.y + 0.5) * S);
     }
     this.stores(put, cover);
     for (const name of gone) { dispose(this.parts.get(name)!.o); this.parts.delete(name); }
@@ -696,7 +703,8 @@ function noose(b: Build, M: CampMats, bitten: boolean) {
   for (const s of [-1, 1]) bent(b, M.bark, [[s * 0.17, -0.03, 0.03], [s * 0.15, 0.1, 0.028], [s * 0.112, 0.19 + s * 0.02, 0.014]], [0.0055, 0.0045, 0.003], '#7a6c5c', undefined, 4, 4);
 }
 /** A hole cut in the ice: black water below a rim of wet blue ice, with the slush and chips that came out of it thrown round. `open`: or skinned over again. */
-function iceHole(b: Build, M: CampMats, open: boolean, seed: number, size = 0.2) {
+function iceHole(b: Build, M: CampMats, open: boolean, seed: number, size = HOLE) {
+  if (M.ice) { const at = trs([0, 0, 0], [0, seed * 2.4, 0], [size / HOLE, size / HOLE, size / HOLE]); b.add(M.ice.set, onIce('rim'), 0xffffff, at).add(open ? M.ice.water : M.ice.set, onIce(open ? 'water' : 'skin'), 0xffffff, at); return; }
   const r = rand(seed * 11 + 3), rim = new THREE.TorusGeometry(size * 1.08, 0.028, 6, 32).rotateX(Math.PI / 2), p = rim.attributes.position;
   for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), th = Math.atan2(z, x), k = 1 + 0.06 * sway(Math.cos(th) * 2, Math.sin(th) * 2, seed); p.setXYZ(i, x * k, p.getY(i) * 0.7, z * k); }
   rim.computeVertexNormals(); b.add(M.cut, rim, '#8fb0c0', trs([0, 0.012, 0])).ball(M.cut, [0, 0.004, 0], [size * 1.05, 0.01, size * 1.05], open ? '#16262b' : '#7f98a8', [0, 0, 0], 32);
@@ -705,6 +713,7 @@ function iceHole(b: Build, M: CampMats, open: boolean, seed: number, size = 0.2)
 }
 function tipup(b: Build, M: CampMats, flag: boolean) {
   iceHole(b, M, true, 5);
+  if (M.ice) { b.add(M.ice.set, onIce('sticks')).add(M.ice.set, onIce(flag ? 'up' : 'set')); return; }
   // Two sticks tied across the hole; a third one swings on them, its line down in the water and its flag out over the ice until something pulls.
   b.log(M.bark, [-0.44, 0.045, 0.02], [0.42, 0.05, -0.02], 0.021, WOOD, 0.017).log(M.bark, [0.02, 0.08, -0.34], [-0.02, 0.085, 0.33], 0.019, WOOD, 0.015); cord(b, M, [0, 0.066, 0], 0.028);
   const cloth = (mat: THREE.Material, at: V, rot: V) => { const g = new THREE.PlaneGeometry(1, 1, 8, 3), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const t = p.getX(i) + 0.5, v = p.getY(i); p.setXYZ(i, t * 0.24, v * 0.16 * (1 - 0.15 * t) - 0.05 * t * t, 0.022 * Math.sin(t * 7) * t); } g.computeVertexNormals(); b.add(mat, g, FLAG, trs(at, rot)); };
@@ -715,11 +724,17 @@ function tipup(b: Build, M: CampMats, flag: boolean) {
     b.log(M.plain, [-0.15, 0.052, -0.01], [-0.08, -0.1, 0], 0.0018, '#d8d5c8', 0.0018, 3); }
 }
 function gillnet(b: Build, M: CampMats, st: Structure, frozen: boolean) {
+  const hole = (s: number) => { b.at = trs([s * 1.72, 0, 0]); iceHole(b, M, true, st.id + s, 0.23); b.at = null; };
+  if (M.ice) {
+    b.add(M.ice.set, onIce(frozen ? 'netice' : 'net'));
+    if (frozen) for (const s of [-1, 1]) hole(s); else for (const weed of (['weed1', 'weed2', 'weed3'] as const).slice(0, st.foul ?? 0)) b.add(M.ice.set, onIce(weed));
+    return;
+  }
   const n = 9, X = (i: number) => -1.7 + i * 0.425, Z = (x: number) => 0.13 * Math.sin((x + 1.7) * 2.35);
   for (const s of [-1, 1]) { b.log(M.bark, [s * 1.82, -1.2, 0], [s * 1.8, 0.4, 0.02], 0.028, WOOD, 0.022); cord(b, M, [s * 1.81, 0.16, 0.015], 0.036); }
   if (frozen) {
     // Set under the ice: a hole at either end with its stake, and the line going down.
-    for (const s of [-1, 1]) { b.at = trs([s * 1.72, 0, 0]); iceHole(b, M, true, st.id + s, 0.23); b.at = null; bent(b, M.plain, [[s * 1.8, 0.16, 0.02], [s * 1.74, 0.1, 0.03], [s * 1.66, -0.04, 0]], [0.006, 0.006, 0.006], '#8a8a72', undefined, 6, 4); }
+    for (const s of [-1, 1]) { hole(s); bent(b, M.plain, [[s * 1.8, 0.16, 0.02], [s * 1.74, 0.1, 0.03], [s * 1.66, -0.04, 0]], [0.006, 0.006, 0.006], '#8a8a72', undefined, 6, 4); }
     return;
   }
   // Floats of whittled wood along the head line, riding low; the meshes hang from it into the dark.
