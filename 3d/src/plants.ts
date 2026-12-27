@@ -15,8 +15,9 @@ import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
 import { REED_SNOW, SQUARE, YARD, bitten, fallenLeaves, floraMats, floraReady, plant, wild } from './flora';
-import { DETAIL, model, picture, ranged, relief, tiered } from './models';
-import { deadfall } from './logs';
+import { DETAIL, model, ranged, tiered } from './models';
+import { needleMat } from './needles';
+import { FALLEN, deadfall, fallen, fallenAs, fallenReady } from './logs';
 import { BoulderSnow, heaped } from './rocks';
 import { heap, onGround, rockMat, scan, scanMat, scanned, type Lay, type Scan } from './scans';
 import type { Textures } from './paint';
@@ -148,7 +149,7 @@ export class Plants {
     onGround(land.relief);
     this.mats = {
       bark: lam({ map: tex.bark }, { key: 'bark', sway: 0.0026, cut: true, shine: { wet: 0.7 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color}`, bump: CARVED }),
-      fell: lam({ map: tex.bark }, { key: 'fell', cut: true, shine: { wet: 0.8 }, uniforms: { uMoss: { value: tex.moss } }, pars: 'uniform sampler2D uMoss; float gHigh = 0.5, gRim = 0.0;', bump: `${CARVED}\n${CAPPED}`, color: LYING }),
+      fell: lam({ map: tex.bark }, { key: 'fell', cut: true, shine: { wet: 0.8 }, uniforms: { uMoss: { value: tex.moss }, uLitter: { value: tex.litter } }, pars: 'uniform sampler2D uMoss, uLitter; float gHigh = 0.5, gRim = 0.0;', bump: `${CARVED}\n${CAPPED}`, color: LYING }),
       birch: lam({ map: tex.birch }, { key: 'birch', sway: 0.0034, cut: true, shine: { wet: 0.5 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color}`, bump: CARVED }),
       // #137: snow lies on the tops of boughs you look down on, in clumps; undersides and the inner crown stay dark green.
       bough: lam({ map: tex.bough, ...card }, { key: 'bough', wide: true, sway: 0.0026, cut: true, soft: true, through: 0.5, color: BOUGH_SNOW, ...bitten(0) }),
@@ -194,6 +195,8 @@ export class Plants {
         sp.y -= clamp(gap - 0.04, 0, 0.35); this.q.premultiply(this.lean.setFromUnitVectors(this.up, this.p.set(-dx, S, -dz).normalize()));
         this.sc.set(s * (0.9 + sp.tint * 0.22), s * (0.82 + ((h >>> 25) & 15) / 15 * 0.36), s * (1.1 - sp.tint * 0.2));
       }
+      // A fallen tree lies along the ground, whichever way that slopes.
+      if (o.type === 'deadfall') { const R = land.relief, e = 0.7; this.q.premultiply(this.lean.setFromUnitVectors(this.up, this.p.set((R.at(x - e, z) - R.at(x + e, z)) / (2 * e), S, (R.at(x, z - e) - R.at(x, z + e)) / (2 * e)).normalize())); }
       this.m.compose(this.p.set(sp.x, sp.y, sp.z), this.q, this.sc).toArray(sp.m);
       sp.c = o.type === 'spruce' ? [v * 0.86 * (1 + warm * 0.28), v * 0.8, v * 0.8 * (1 - warm * 0.22)] : o.type === 'mushroom' ? [v * 2.3, v * 1.75, v * 1.1] : [v, v, v]; // caps bright enough to pick out of the brown leaves
       // A patch, not one clump: two smaller ones by it, so it shows among the leaves and grass.
@@ -213,12 +216,9 @@ export class Plants {
 
   /** The spruce built in Blender: its boughs are laid from photographs of real shoots (art/boughs.py), with their own relief (the further ones do without it). */
   private addNeedles() {
-    // Needles shade each other: what lies deep in a bough gets little of the sun, and next to none comes through.
-    const light = 'max(ndl, 0.0) * clamp(0.25 + 5.0 * dot(material.diffuseColor, vec3(0.333)), 0.25, 1.0)', through = 0.2;
-    const snow = { uniforms: { uLoad: { value: picture('needles_s') } }, pars: 'uniform sampler2D uLoad;', color: `diffuseColor.rgb *= vec3(1.95, 1.82, 1.46);\n${NEEDLE_SNOW}` };
-    for (const [name, bumps] of [['needles', relief('needles_n')], ['sprigs', {}]] as const)
-      this.mats[name] = lam({ map: picture('needles'), ...bumps, ...card, alphaTest: 0.4 }, { key: name, wide: true, sway: 0.0026, cut: true, soft: true, through, light, ...snow, ...bitten(0), uniforms: { ...snow.uniforms, ...bitten(0).uniforms } });
-    this.mats.young = lam({ map: picture('needles'), ...card, alphaTest: 0.4 }, { key: 'young', sway: 0.012, cut: true, soft: true, through, light, fade: [21, 29], near: [1.5, 3.2], ...snow });
+    const M = this.mats, eaten = bitten(0);
+    M.needles = needleMat({ key: 'needles', wide: true, sway: 0.0026, cut: true, ...eaten }); M.sprigs = needleMat({ key: 'sprigs', wide: true, sway: 0.0026, cut: true, ...eaten }, false);
+    M.young = needleMat({ key: 'young', sway: 0.012, cut: true, fade: [21, 29], near: [1.5, 3.2] }, false);
   }
   /** A run on a slow connection starts with the spruce made in code. Once the Blender one is in, it takes its place (#184): the far cards stay, and their picture is taken again. */
   private lateSpruce() {
@@ -456,19 +456,30 @@ export class Plants {
     this.kind('cattail', 160, [[{ geo: () => upNormals(cat.geo(M.cattail)) } as unknown as Build, 'cattail']]);
   }
 
-  /** Deadfall and boulders, from scans. */
+  /** Fallen trees (logs.ts) with scanned branches about them, and boulders. */
   private makeLying() {
-    const M = this.mats;
-    const scans = !!M.scan, lay = (b: Build, name: Scan, at: V, turn: V, size: number, color = '#ffffff', low = false) => b.add(M.scan, scan(name, low), color, trs(at, turn, [size, size, size]));
-    // The trunks are built in logs.ts; scanned branches lie about them.
-    const fallen = (low: boolean) => {
-      const b = deadfall(M.fell, low), w = '#ffffff';
-      if (scans) { lay(b, 'branch3', [0.55, 0.05, 0.5], [0, 1.9, 0.05], 0.85, w, low); lay(b, 'branch2', [-0.6, 0.02, 0.55], [0, 0.5, 0], 0.9, w, low); lay(b, 'bark2', [0.2, 0, 0.8], [0, 1.2, 0], 0.6, w, low); }
-      return b;
+    this.makeFallen(); this.makeRocks();
+  }
+  /** Three kinds of fallen tree, or one three times over until those built in Blender are in. The branches by them are the same, and drawn as one. */
+  private makeFallen() {
+    const M = this.mats, made = this.felled = fallenReady(), max = 300;
+    const litter = (low: boolean) => {
+      const b = new Build(); if (!M.scan) return [];
+      for (const [name, at, turn, size] of [['branch3', [0.55, 0.05, 0.5], [0, 1.9, 0.05], 0.85], ['branch2', [-0.6, 0.02, 0.55], [0, 0.5, 0], 0.9], ['bark2', [0.2, 0, 0.8], [0, 1.2, 0], 0.6]] as [Scan, V, V, number][]) b.add(M.scan, scan(name, low), '#ffffff', trs(at, turn, [size, size, size]));
+      return [this.inst(b.geo(M.scan), M.scan, max, true)];
     };
-    const parts = (low: boolean): [Build, string][] => { const b = fallen(low); return scans ? [[b, 'fell'], [b, 'scan']] : [[b, 'fell']]; };
-    this.kind('deadfall', 300, parts(false), undefined, parts(true));
-    this.makeRocks();
+    const near = litter(false), far = litter(true), old = made ? null : [false, true].map((low) => this.inst(deadfall(M.fell, low).geo(M.fell), M.fell, max, true));
+    FALLEN.forEach((name) => {
+      if (made) this.built(`fallen_${name}`, max, [[fallen(name), 'fell']]); else this.kinds.set(`fallen_${name}`, { near: [], meshes: [old![0]], low: [old![1]] });
+      const k = this.kinds.get(`fallen_${name}`)!; k.meshes.push(...near); k.low!.push(...far);
+    });
+  }
+  private felled = false;
+  /** The same for a slow connection as `lateSpruce`. */
+  private lateFallen() {
+    if (this.felled || !fallenReady()) return;
+    for (const m of new Set(FALLEN.flatMap((name) => { const k = this.kinds.get(`fallen_${name}`)!; return [...k.meshes, ...k.low!]; }))) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
+    this.makeFallen(); this.key = '';
   }
 
   /** Boulders with their broken pieces about them: three such heaps. */
@@ -500,13 +511,14 @@ export class Plants {
       case 'cattail': return left <= 0 ? null : 'cattail';
       case 'mushroom': return left <= 0 || runDay > 14 ? null : 'mushroom';
       case 'rocks': return left <= 0 ? null : `rocks${sp.o.id % BOULDERS.length}`;
+      case 'deadfall': return left <= 0 ? null : `fallen_${fallenAs(sp.o.id)}`;
       default: return left <= 0 ? null : o.type;
     }
   }
 
   /** Bakes the far pictures again when the snow or frost on them has changed. */
   bake(renderer: THREE.WebGLRenderer) {
-    this.lateSpruce(); this.lateFlora(); this.lateRocks();
+    this.lateSpruce(); this.lateFlora(); this.lateRocks(); this.lateFallen();
     const key = `${Math.round(U.snow.value * 10)}|${Math.round(U.rime.value * 5)}|${Math.round(U.shed.value * 5)}`;
     if (key === this.baked) return;
     this.baked = key;
@@ -838,10 +850,18 @@ const CARVED = `{ float deep = 0.022 * (1.0 - smoothstep(5.0, 13.0, length(vView
  * camera came out in blocks.)
  */
 const LYING = `{ gHigh = diffuseColor.a;
+  // The ground that came up in its roots (fallen() in logs.ts): the forest's own floor, seen from below: dark, damp and lumpy. Little stays lying on it but along its top.
+  if (vColor.b < 0.0) {
+    vec3 an = abs(normalize(vWN)); an *= an; an /= an.x + an.y + an.z;
+    vec3 t = texture2D(uLitter, vWP.zy * 0.55).rgb * an.x + texture2D(uLitter, vWP.xz * 0.55).rgb * an.y + texture2D(uLitter, vWP.xy * 0.55).rgb * an.z;
+    float lump = vnoise(vec2(vWP.x + vWP.z, vWP.y) * 4.3 + 3.0), clod = vnoise(vec2(vWP.x - vWP.z, vWP.y * 1.2) * 11.0), g = dot(t, vec3(0.33));
+    diffuseColor.rgb = mix(vec3(g), t, 0.6) * g * vec3(0.68, 0.43, 0.27) * (0.3 + 1.1 * lump * (0.4 + clod));
+    gHigh = 0.1 + 1.1 * lump + 0.6 * clod + 1.4 * g;
+  }
   // A log has few sides, and across the last of them its smoothed normal turns on past the edge you see, down the far side: bark showed there, a dotted
   // line along the far edge of the snow. What lies on it goes by the side that's there to see.
   vec3 wn = normalize(vWN), eye = normalize(uEye - vWP); wn = normalize(wn - eye * min(0.0, dot(wn, eye)));
-  float up = wn.y, slow = vnoise(vWP.xz * 3.1), n = slow * 0.65 + vnoise(vWP.xz * 13.0) * 0.35, m = smoothstep(0.50, 0.66, up * 0.34 + n * 0.62 - 0.06);
+  float up = vColor.b < 0.0 ? wn.y - 0.3 * smoothstep(0.85, 0.5, wn.y) : wn.y, slow = vnoise(vWP.xz * 3.1), n = slow * 0.65 + vnoise(vWP.xz * 13.0) * 0.35, m = smoothstep(0.50, 0.66, up * 0.34 + n * 0.62 - 0.06);
   if (m > 0.01) { vec4 c = texture2D(uMoss, vWP.xz * 1.2 + vWP.y * 0.5); m *= smoothstep(0.2, 0.5, c.a + m * 0.35); diffuseColor.rgb = mix(diffuseColor.rgb, c.rgb * c.rgb * vec3(0.50, 0.485, 0.26), m); gHigh = mix(gHigh, c.a + 0.4, m); }
   if (uSnow > 0.25 || uRime > 0.0) {
     // Its edge is never a harder line than the screen can draw: on one drawn coarsely, as most phones' are, a hard line comes out in steps.
@@ -906,35 +926,6 @@ const BOUGH_SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
   #endif
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.85, 0.91), k * 0.88);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * 0.34 * (0.4 + 0.6 * clump));
-}`;
-/** The same for the Blender boughs, on whose every twig snow was laid (`uLoad`: how light it is, and how deep): it builds up from the thickest places out, the more the more level a bough is, on the side that's up, and hangs over the needles' edges a little. */
-const NEEDLE_SNOW = `if (uSheen > 0.5) {
-  // Right in front of you the picture is too coarse for single needles: split its tufts along the two ways they grow, and ragged at the edge.
-  vec2 q = vMapUv * mat2(0.7071, -0.7071, 0.7071, 0.7071); float near = 1.0 - smoothstep(0.35, 0.8, 620.0 * length(fwidth(q)));
-  if (near > 0.0) {
-    float side = step(0.5, vnoise(vMapUv * 60.0)), s = vnoise(mix(q, q.yx, side) * vec2(620.0, 90.0));
-    diffuseColor.a -= near * 0.6 * smoothstep(0.52, 0.30, s) * smoothstep(1.02, 0.55, diffuseColor.a); diffuseColor.rgb *= 1.0 + near * (s - 0.5) * 0.8;
-  }
-}
-if (uSnow > 0.25 || uRime > 0.0) {
-  // Spruce goes a darker, bluer green in the cold.
-  diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) * vec3(0.72, 0.98, 0.74), 0.62 * smoothstep(0.25, 0.8, uSnow));
-  vec3 fn = normalize(cross(dFdx(vWP), dFdy(vWP)));
-  float up = fn.y * sign(dot(fn, uEye - vWP)), top = smoothstep(0.3, 0.8, up);
-  vec2 load = texture2D(uLoad, vMapUv).ra;
-  // Its edges crumble, and single needles stand out through it.
-  float grit = 0.5; if (load.y > 0.02 && distance(vWP, uEye) < (uSheen > 0.5 ? 16.0 : 8.0)) { grit = vnoise(vMapUv * 170.0); load.y -= (0.34 * (grit - 0.35) + 0.5 * smoothstep(0.02, 0.10, diffuseColor.g) * smoothstep(0.8, 0.35, load.y) * diffuseColor.a * smoothstep(0.5, 0.75, grit)); }
-  float most = smoothstep(0.25, 0.8, uSnow) * (1.0 - uShed) * (0.7 + 0.3 * sin(vWP.x * 2.3 + vWP.y * 2.9 + 2.0 * sin(vWP.z * 2.1 - vWP.y))) * top, edge = mix(1.0, 0.3, clamp(most, 0.0, 1.0));
-  float k = smoothstep(edge, edge + 0.1, load.y) * step(0.02, most);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * (0.10 + 0.34 * smoothstep(0.35, 0.7, grit) * smoothstep(-0.12, 0.62, up)));
-  float deep = 1.0;
-  #ifdef USE_COLOR
-    deep = smoothstep(0.3, 1.0, dot(vColor.rgb, vec3(0.333)));
-  #endif
-  // Each pad is rounded: blue where it turns under at the edge and between the twigs, white on top.
-  float round_ = smoothstep(edge, edge + 0.42, load.y) * smoothstep(0.45, 0.92, load.x);
-  diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.30, 0.38, 0.50), vec3(0.90, 0.935, 0.975), round_ * (0.35 + 0.65 * deep)) * (0.93 + 0.14 * grit), k);
-  diffuseColor.a = max(diffuseColor.a, k);
 }`;
 /** Boughs darken toward the trunk and pale at their tips, so a crown looks deep instead of flat. */
 function crownShade(g: THREE.BufferGeometry) {

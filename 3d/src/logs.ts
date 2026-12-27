@@ -1,6 +1,11 @@
-/** Trees that came down long ago: a trunk that sags where it isn't held, stubs where its limbs were, and ends torn into splinters. Built here, so they cost nothing to fetch. */
+/**
+ * Trees that came down long ago. Built in Blender (../art/blender/boughs): one pulled over by the wind, its roots and earth stood up on edge (`torn`), one broken off and hung up on
+ * its own stump (`snapped`), and an old one in two pieces, sinking in (`sunk`). Until those have come: a trunk that sags where it isn't held, stubs where its limbs were, and ends torn
+ * into splinters, built here.
+ */
 import * as THREE from 'three';
 import { Build, rand, trs } from './kit';
+import { model, tiered } from './models';
 
 type V = [number, number, number];
 const BARK = new THREE.Color('#8f8478'), TORN = new THREE.Color('#d9b98c'), ROT = new THREE.Color('#5a4030');
@@ -52,4 +57,22 @@ export function deadfall(mat: THREE.Material, low: boolean): Build {
   const stubs: [V, V, number][] = [[[-1.2, 0.2, 0.06], [-1.32, 0.52, 0.12], 0.026], [[-0.75, 0.16, -0.08], [-0.95, 0.24, -0.5], 0.03], [[-0.1, 0.22, 0.1], [0.02, 0.5, 0.3], 0.022], [[0.62, 0.24, 0.0], [0.86, 0.72, 0.16], 0.03], [[0.95, 0.18, -0.2], [1.2, 0.16, -0.62], 0.026], [[1.3, 0.28, -0.1], [1.42, 0.5, 0.02], 0.02]];
   stubs.forEach(([a, c, r], i) => put(trunk([a, [(a[0] + c[0]) / 2 + 0.02, (a[1] + c[1]) / 2 + 0.015, (a[2] + c[2]) / 2], c], [r * 1.35, r, r * 0.75], low ? 3 : 5, [false, !low], 20 + i)));
   return b;
+}
+
+export const FALLEN = ['torn', 'snapped', 'sunk'] as const;
+export type Fallen = typeof FALLEN[number];
+/** Which of them a fallen tree is, by its id: few still have the ground standing up in their roots. */
+export const fallenAs = (id: number): Fallen => (['sunk', 'snapped', 'sunk', 'snapped', 'torn'] as const)[id % 5];
+/** What stands up at one end of them, for a tap to find: how far along x, how high, and how far out from there (metres). */
+export const UPRIGHT: Partial<Record<Fallen, { x: number; high: number; r: number }>> = { torn: { x: -1.5, high: 1.15, r: 0.6 }, snapped: { x: -1.25, high: 0.85, r: 0.35 } };
+export const fallenReady = () => !!model('fallen');
+/** One of those built in Blender, about the middle of its tile, along x: whole, and simpler for further off and its shadow. */
+export function fallen(name: Fallen): THREE.BufferGeometry {
+  const g = model('fallen')!.groups.get(name)!, geo = new THREE.BufferGeometry(), all: number[] = [], runs = g.parts.map((p): [number, number] => { const at = all.length; for (const i of p.index[0]) all.push(i); return [at, p.index[0].length]; });
+  for (const [k, a] of Object.entries(g.attributes)) geo.setAttribute(k, k === 'normal' ? new THREE.BufferAttribute(Float32Array.from(a.array, (q) => q / 127), 3) : a.clone());
+  // The ground that came up in its roots is the one piece round which the picture goes more than once. Its colour is given below nought, which tells `LYING` (plants.ts) that it's earth, not bark.
+  const uv = geo.attributes.uv, col = geo.attributes.color, soil = new Uint8Array(uv.count); for (let i = 0; i < uv.count; i++) if (uv.getX(i) > 1.05) soil[i] = 1;
+  for (let more = soil.includes(1); more;) { more = false; for (let i = 0; i < all.length; i += 3) { const t = [all[i], all[i + 1], all[i + 2]], n = soil[t[0]] + soil[t[1]] + soil[t[2]]; if (n && n < 3) { for (const v of t) soil[v] = 1; more = true; } } }
+  for (let i = 0; i < soil.length; i++) if (soil[i]) col.setXYZ(i, -col.getX(i), -col.getY(i), -col.getZ(i));
+  geo.computeBoundingBox(); return tiered(geo, Uint16Array.from(all), runs);
 }

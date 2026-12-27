@@ -15,7 +15,7 @@ export const gearReady = () => !!model('camp');
 
 /** One of them in its own size (metres), a copy to merge with others. */
 export const gear = (name: Gear) => copy('camp', name);
-function copy(from: 'camp' | 'tools' | 'fishing' | 'stores', name: string): THREE.BufferGeometry {
+function copy(from: 'camp' | 'tools' | 'fishing' | 'stores' | 'roofs', name: string): THREE.BufferGeometry {
   const g = model(from)!.groups.get(name)!, out = new THREE.BufferGeometry();
   for (const [n, a] of Object.entries(g.attributes)) { const v = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) v[i * a.itemSize + k] = a.getComponent(i, k); out.setAttribute(n, new THREE.BufferAttribute(v, a.itemSize)); }
   out.setIndex([...g.parts[0].index[0]]);
@@ -49,8 +49,16 @@ export function onIce(name: OnIce): THREE.BufferGeometry {
 export type Raised = 'rack' | 'rackcord' | 'cachelow' | 'cachelowcord' | 'cachetop' | 'cachetopcord' | 'snare' | 'snarecord' | 'snarebough' | 'wire' | 'wirelost' | 'noose' | 'nooselost' | 'bait' | `cairnsnow${1 | 2 | 3}`;
 export const raisedReady = () => !!model('stores') && iceReady();
 export const raised = (name: Raised) => copy('stores', name);
-/** Those two, soon after a run starts, so they're there before the first of them is built. */
-export const loadRaised = () => Promise.all([loadModel('fishing'), loadModel('stores')]);
+/**
+ * What's laid on the shelters (../art/blender/boughs), in the space `shelter` builds them in (camp.ts): loose spruce boughs over an A-frame's roof (`aframemore` have slipped
+ * off once it's worn) and a cabin's, and the poles that hold the A-frame's down; a debris hut's heap of leaves and earth with its way in, and the boughs, sticks and dead
+ * bracken over it; and a bed of boughs, 1.5 m by 1.9. The boughs are on the trees' picture and the bracken on the plants', so they're there only with those.
+ */
+export type Laid = 'aframe' | 'aframemore' | 'aframepoles' | 'cabin' | 'debris' | 'debrisboughs' | 'debrissticks' | 'debrisleaves' | 'bed';
+export const laidReady = () => !!model('roofs') && !!model('spruce') && !!model('flora');
+export const laid = (name: Laid) => copy('roofs', name);
+/** All of those, soon after a run starts, so they're there before the first of them is built. */
+export const loadRaised = () => Promise.all([loadModel('fishing'), loadModel('stores'), loadModel('roofs')]);
 /** How wide its hole is across half (metres). */
 export const HOLE = 0.24;
 /** Its flag, weed and netting are single sheets. Snow lies on the sticks alone (their bark's place on the picture): what the ice has of it is painted. */

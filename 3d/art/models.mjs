@@ -1,4 +1,4 @@
-// Makes src/art/survivor.bin, spruce.bin, flora.bin, wild.bin, rocks.bin, camp.bin, bow.bin, rides.bin, medic.bin, tools.bin, sled.bin, fishing.bin and stores.bin (at one detail) and the animals' (moose, bear, deer, wolf) from the models built in Blender (./blender/README.md), each part at three
+// Makes src/art/survivor.bin, spruce.bin, flora.bin, wild.bin, rocks.bin, camp.bin, bow.bin, rides.bin, medic.bin, tools.bin, sled.bin, fishing.bin, stores.bin, roofs.bin and fallen.bin (at one detail) and the animals' (moose, bear, deer, wolf) from the models built in Blender (./blender/README.md), each part at three
 // amounts of detail over the same corners. Needs the meshoptimizer package.
 //
 //   node art/models.mjs <folder with survivor.glb, moose.glb and so on, and what pictures.py puts there> [names...]        (names: only those)
@@ -40,6 +40,8 @@ const PLAN = {
   sled: ['sled', 'load'].map((name) => ({ name, weighed: name === 'sled', parts: [name] })),
   fishing: ['rim', 'water', 'skin', 'sticks', 'set', 'up', 'net', 'netice', 'weed1', 'weed2', 'weed3'].map((name) => ({ name, parts: [name] })),
   stores: ['rack', 'rackcord', 'cachelow', 'cachelowcord', 'cachetop', 'cachetopcord', 'snare', 'snarecord', 'snarebough', 'wire', 'wirelost', 'noose', 'nooselost', 'bait', 'cairnsnow1', 'cairnsnow2', 'cairnsnow3'].map((name) => ({ name, parts: [name] })),
+  roofs: ['aframe', 'aframemore', 'aframepoles', 'cabin', 'debris', 'debrisboughs', 'debrissticks', 'debrisleaves', 'bed'].map((name) => ({ name, parts: [name] })),
+  fallen: ['torn', 'snapped', 'sunk'].map((name) => ({ name, parts: [name, name + '_low'] })),
   spruce: [{ name: 'boughs', parts: ['boughs', 'boughs_shade', 'boughs_low'] }, { name: 'trunk', parts: ['trunk', 'twigs', 'trunk_shade'] }],
 };
 /** A bird's whole skull goes with its head, or the eyes and the beak, which do, leave the face when it looks round: from what height up it's all head, and how far back. */
