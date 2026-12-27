@@ -7,7 +7,7 @@ vi.mock('../src/models', async (real) => {
   const m = await real<typeof import('../src/models')>(), read = (n: string) => m.unpackModel(new Uint8Array(readFileSync(new URL(`../src/art/${n}.bin`, import.meta.url)))), kept = { flora: read('flora'), wild: read('wild') };
   return { ...m, model: (n: 'flora' | 'wild') => kept[n] };
 });
-const { REED_SNOW, SQUARE, floraMats, fallenLeaves, lingonberry, plant, wild } = await import('../src/flora'), { leafLots } = await import('../src/plants');
+const { REED_SNOW, SQUARE, floraMats, fallenLeaves, fireweed, lingonberry, plant, wild } = await import('../src/flora'), { leafLots } = await import('../src/plants');
 
 /** Which squares of the picture a shape's triangles look at, by their middles (their edges lie right on a square's). */
 const squares = (g: THREE.BufferGeometry) => {
@@ -53,6 +53,16 @@ describe('the Blender plants', () => {
       }
     }
     expect(berries[0]).toBeGreaterThan(0); expect(berries[1]).toBeGreaterThan(0);
+  });
+  it('fireweed stands in single stalks as tall as your waist, all four of them, fewer and flat far off', () => {
+    const g = fireweed(), uv = g.attributes.uv, at = g.attributes.position, runs = g.userData.runs as [number, number][], n = at.count / 6, kinds = new Set<number>();
+    expect(runs).toEqual([[0, n * 12], [n * 12, runs[1][1]]]); expect(runs[1][1]).toBeLessThanOrEqual(n * 4); expect(g.index!.count).toBe(n * 12 + runs[1][1]);
+    for (let i = 0; i < n; i++) {
+      const u = [uv.getX(i * 6) * 4, uv.getX(i * 6 + 1) * 4], k = Math.round(Math.min(...u)); kinds.add(k); expect(Math.min(...u)).toBeCloseTo(k, 6); expect(Math.max(...u)).toBeCloseTo(k + 1, 6);
+      for (let j = 0; j < 6; j++) { expect(uv.getY(i * 6 + j), 'the foot at the picture\'s').toBeCloseTo(1 - (j >> 1) / 2, 6); if (j < 2) expect(at.getY(i * 6 + j), 'its foot in the ground').toBeLessThan(0); expect(Math.hypot(at.getX(i * 6 + j), at.getZ(i * 6 + j))).toBeLessThan(1); }
+      expect(at.getY(i * 6 + 4)).toBeGreaterThan(0.8); expect(at.getY(i * 6 + 4)).toBeLessThan(1.25);
+    }
+    expect([...kinds].sort()).toEqual([0, 1, 2, 3]);
   });
   it('#198: snow and rime get to the bulrushes, the made ones and the plain ones', () => {
     for (const w of ['uSnow', 'uRime', 'vUp']) expect(REED_SNOW.color).toContain(w);

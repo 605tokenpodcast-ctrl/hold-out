@@ -61,8 +61,8 @@ export function mushrooms(): THREE.BufferGeometry {
 export const birchStump = (): [THREE.BufferGeometry, string][] => model('birchstump') ? [[plant('birchstump_cut', undefined, 'birchstump'), 'dead'], [plant('birchstump_bark', undefined, 'birchstump'), 'stub']] : [[wild('stump'), 'dead']];
 /** Which of the eight leaves on the `floor` picture (../art/blender/floor/) lie about, by how common they are: most still gold, some brown. */
 const LEAVES = [0, 0, 1, 1, 6, 6, 2, 2, 4, 3, 5, 7];
-/** A shape for the `floor` picture, in two runs of triangles: near by, and for slow devices and further off. */
-function littered(pos: number[], normal: number[], uv: number[], color: number[], near: number[], far: number[]): THREE.BufferGeometry {
+/** A shape for the `floor` or the `fireweed` picture, in two runs of triangles: near by, and for slow devices and further off. */
+function twoWays(pos: number[], normal: number[], uv: number[], color: number[], near: number[], far: number[]): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   for (const [name, a, n] of [['position', pos, 3], ['normal', normal, 3], ['uv', uv, 2], ['color', color, 3]] as const) g.setAttribute(name, new THREE.Float32BufferAttribute(a, n));
   return tiered(g, Uint16Array.from([...near, ...far]), [[0, near.length], [near.length, far.length]]);
@@ -89,7 +89,7 @@ export function fallenLeaves(n = 22, few = 11): THREE.BufferGeometry {
     for (const [p, q] of [[0, 1], [1, 2], [3, 4], [4, 5]]) near.push(at + p, at + p + 3, at + q, at + q, at + p + 3, at + q + 3);
     if (i < few) far.push(at, at + 6, at + 2, at + 2, at + 6, at + 8);
   }
-  return littered(pos, nor, uv, col, near, far);
+  return twoWays(pos, nor, uv, col, near, far);
 }
 /** A patch of lingonberry: sprigs standing every which way, thick in the middle and thinning out, each a card that leans over more toward its tip; further off, a third of them. */
 export function lingonberry(n = 48): THREE.BufferGeometry {
@@ -107,7 +107,27 @@ export function lingonberry(n = 48): THREE.BufferGeometry {
     for (const p of [0, 2]) near.push(at + p, at + p + 1, at + p + 2, at + p + 1, at + p + 3, at + p + 2);
     if (i % 3 === 0) far.push(at, at + 1, at + 4, at + 1, at + 5, at + 4);
   }
-  return littered(pos, nor, uv, col, near, far);
+  return twoWays(pos, nor, uv, col, near, far);
+}
+
+/** Fireweed gone to seed: single stalks in a loose group (the `fireweed` picture has four, side by side; ../art/blender/fireweed/), each two cards crossed that lean out and over a little; further off, the first `few` of them on flat cards. */
+export function fireweed(n = 7, few = 4): THREE.BufferGeometry {
+  const r = rand(24), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], near: number[] = [], far: number[] = [];
+  for (let i = 0; i < n; i++) {
+    // Which stalk, how far out, how high, which way it faces and which way it leans.
+    const k = (i * 3 + 1) % 4, a = i * 2.4 + r(), d = 0.4 * Math.sqrt((i + 0.2) / n) * (0.7 + 0.6 * r()), high = 0.86 + 0.34 * r(), half = high / 8, turn = r() * 6.2832, way = a + (r() - 0.5) * 2, out = 0.05 + 0.16 * r(), c = 0.82 + 0.3 * r(), l = Math.hypot(0.25, 1);
+    for (let x = 0; x < 2; x++) {
+      const t = turn + x * 1.45, at = (i * 2 + x) * 6;
+      for (let j = 0; j < 3; j++) for (const q of [-1, 1]) {
+        const v = j / 2, go = high * out * v * v, e = c * (0.6 + 0.4 * Math.min(1, v * 2));
+        pos.push(d * Math.cos(a) + Math.cos(way) * go + q * half * Math.cos(t), high * v - 0.02, d * Math.sin(a) + Math.sin(way) * go + q * half * Math.sin(t));
+        nor.push(Math.cos(a) * 0.25 / l, 1 / l, Math.sin(a) * 0.25 / l); uv.push((k + 0.5 + q * 0.5) / 4, 1 - v); col.push(e, e, e);
+      }
+      for (const p of [0, 2]) near.push(at + p, at + p + 1, at + p + 2, at + p + 1, at + p + 3, at + p + 2);
+      if (i < few) far.push(at, at + 1, at + 4, at + 1, at + 5, at + 4);
+    }
+  }
+  return twoWays(pos, nor, uv, col, near, far);
 }
 
 /** Snow caught in twigs, stalks and leaves: more on what faces the sky, in clumps. */
@@ -154,11 +174,11 @@ const leaf = (p: { key: string; sway: number; through: number; wide?: boolean; c
 const UNDER = { key: 'under', sway: 0.05, through: 0.8, fade: [20, 29] as [number, number], near: [1.3, 2.6] as [number, number], snow: 0.4 };
 /** Dead bracken and leaves raked up over a debris hut (./camp.ts): the same picture, lying still. */
 export const rakedMat = () => leaf({ key: 'raked', sway: 0, through: 0.35, cut: true, snow: 0.35 });
-export function floraMats(): Record<'spray' | 'reed' | 'under' | 'lingon' | 'turf' | 'lying' | 'wild' | 'dead' | 'loose', THREE.Material> {
+export function floraMats(): Record<'spray' | 'reed' | 'under' | 'lingon' | 'fireweed' | 'turf' | 'lying' | 'wild' | 'dead' | 'loose', THREE.Material> {
   const solid = (key: string, fade?: [number, number], more?: Partial<Patch>) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), ...relief('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 }, ...more });
   return {
     spray: leaf({ key: 'spray', sway: 0.0042, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true, more: { ...TURNING, ...bitten(0.5) } }), reed: leaf({ key: 'reed', sway: 0.03, through: 0.6, snow: 0, more: REED_SNOW }),
-    under: leaf(UNDER), lingon: leaf({ ...UNDER, map: 'floor' }), turf: leaf({ key: 'turf', sway: 0.05, through: 0.9, fade: [20, 29], snow: 0.7, more: COLLARED }), lying: leaf({ key: 'lying', map: 'floor', sway: 0, through: 0, fade: [20, 29], snow: 1 }),
+    under: leaf(UNDER), lingon: leaf({ ...UNDER, map: 'floor' }), fireweed: leaf({ ...UNDER, map: 'fireweed' }), turf: leaf({ key: 'turf', sway: 0.05, through: 0.9, fade: [20, 29], snow: 0.7, more: COLLARED }), lying: leaf({ key: 'lying', map: 'floor', sway: 0, through: 0, fade: [20, 29], snow: 1 }),
     wild: solid('wild'), dead: solid('dead', undefined, WEATHERED), loose: solid('loose', [18, 28]),
   };
 }
