@@ -651,7 +651,7 @@ async function play(v) {
   await page.screenshot({ path: `${OUT}${v.name}-door.png` });
   say(await menuRow('Open the door') && await nowIs(false), 'and the menu opens it again', await doorIs()); const seen = await doorIs(); say(!seen.panel && seen.again === null, "with no menu in the way of seeing it, and it isn't the chore that Again repeats", seen);
   await menuRow('Shut the door'); await nowIs(true);
-  await page.evaluate(() => { const sc = window.holdout.scene; sc.room.pos.x = 0; sc.room.pos.z = 1.4; sc.keys.add('w'); }); // (the view is still out of the door)
+  await page.evaluate(() => window.holdout.scene.room.drop(0)); await doorway(); await page.evaluate(() => { const sc = window.holdout.scene; sc.room.pos.x = 0; sc.room.pos.z = 1.4; sc.keys.add('w'); }); // (looking out of the door again: the view goes to your side for a job)
   const gone = await until(page, () => !window.holdout.scene.inside, null, 30000); await page.evaluate(() => window.holdout.scene.keys.delete('w')); const left = await doorIs(); say(gone && left.shut, 'you can walk out of a shut cabin, and it stays shut behind you', left);
   await page.evaluate(() => { const ui = window.holdout; delete ui.game.s.structures.find((o) => o.id === 9901).doorShut; ui.game.onStructures?.(); });
   // How worn a shelter is shows on its walls, never as a number: not on the menu, nor on the bar while you work at it (#252). (The job here does nothing.)
