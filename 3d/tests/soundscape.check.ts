@@ -124,6 +124,8 @@ describe('a job, as it is heard', () => {
     const last = (kind: string) => rings(played.filter((p) => clips.kindOf(p.name) === kind).at(-1)!.from);
     expect(await hear(() => foley({ what: 'strike', job: 'fell', tool: 'axe', edge: 90 }))).toContain('tree'); expect(last('tree')).toBe(true);
     expect((await hear(() => s.step('forest'))).length).toBeGreaterThan(0); expect(last('leaf')).toBe(false);
+    // Told where your hands are, it's still you; and across the clearing it comes to you by way of the trees.
+    for (const [off, far] of [[0.4, false], [6, true]] as const) { expect(await hear(() => clips.rec('cloth', { gain: 0.05, at: { x: g.s.x + off, y: g.s.y } }))).toEqual(['cloth']); expect(last('cloth'), `${off}`).toBe(far); }
     expect(await hear(() => foley({ what: 'push', job: 'fell', tool: 'saw' }))).toContain('sawpush'); expect(played.filter((p) => p.loop && p.end > clock()).some((p) => rings(p.from))).toBe(false);
   });
   it('has no pot in it when you have no pot', async () => {

@@ -112,6 +112,9 @@ export function move(sp: Spot, at: At) {
 }
 const me = () => (you.known ? you : { x: s.px, y: s.py });
 
+/** How far off you a place is, tiles. */
+export const offYou = (p: At) => Math.hypot(p.x - me().x, p.y - me().y);
+
 /** Send some of `from` out to be answered: `k` 0..1, 1 for an axe or a shout. Nothing in a room: its walls answer everything. */
 export function ring(from: AudioNode, k: number, bus: 'fx' | 'amb' = 'fx') {
   if (!wired?.far || k <= 0) return;

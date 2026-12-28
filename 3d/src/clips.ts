@@ -3,7 +3,7 @@ import first from './art/sounds.bin?url';
 import second from './art/foley.bin?url';
 import { packed } from './packed';
 import type { Inside } from './recordings';
-import { put, ring, roundabout } from './space';
+import { offYou, put, ring, roundabout } from './space';
 
 /**
  * The recordings and how one is played. They come in two files: sounds.bin when the sound starts, and foley.bin when a run does. Each stays
@@ -110,10 +110,13 @@ export interface Take extends Play {
 }
 /** Less than this rings back too softly to be heard, and the echo is most of what the sound costs a phone: so it rests between the loud ones. */
 const FAINT = 0.1;
+/** What's no further off than this is in your hands or at your feet, tiles. */
+const HANDS = 1.5;
 /** Play a take of this kind of sound. False if there's no such recording (yet), or no sound: then the made-up one may play. */
 export function rec(kind: string, { gain = 1, rate = 1, stray = 0.04, vary = 0.15, late = 0, from, secs, soft, lp, hp, at, reach = 12, echo = 0.05, out, claim = true }: Take = {}): boolean {
   const ctx = s.ctx; if (!ctx || !s.enabled || ctx.state !== 'running' || !takesOf(kind).length) return false;
   if (claim && !s.claim(((secs ?? 0.5) + late) * 1000)) return true; // enough is sounding: this one isn't missed
+  if (at && offYou(at) < HANDS) at = null; // at your own hands: it's you, and rings back only as much as `echo` says
   const name = another(kind)!; let to: AudioNode = at ? s.place(at, reach, 1) : out ?? s.fx;
   for (const [type, hz] of [['lowpass', lp], ['highpass', hp]] as const) if (hz) { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = hz; f.Q.value = 0.5; f.connect(to); to = f; }
   if (!at && echo >= FAINT) { const g = ctx.createGain(); g.connect(to); ring(g, echo); to = g; }
