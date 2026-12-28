@@ -54,9 +54,9 @@ describe('#159: what a raid leaves', () => {
     vi.stubGlobal('localStorage', { get length() { return kept.size; }, key: (i: number) => [...kept.keys()][i] ?? null, getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } });
     kept.set('holdout3d.save.v1', 'a run'); kept.set('holdout3d.pace3', '2');
     const whose = (what: string) => [...kept.keys()].filter((k) => k.startsWith(`3d.${what}.`)).map((k) => k.slice(what.length + 4));
-    for (let i = 0; i < 9; i++) { const run = `woods ${i}|0`; tidyUp(run); for (const w of ['wear', 'mess', 'dirs', 'soot', 'drag', 'melt', 'sled', 'drift']) shelf.setItem(`${w}.${run}`, '[]'); saveTrail(shelf, run, []); }
+    for (let i = 0; i < 9; i++) { const run = `woods ${i}|0`; tidyUp(run); for (const w of ['wear', 'mess', 'dirs', 'fires', 'turns', 'piles', 'soot', 'drag', 'melt', 'sled', 'drift']) shelf.setItem(`${w}.${run}`, '[]'); saveTrail(shelf, run, []); }
     tidyUp('woods 9|0'); const last = Array.from({ length: TRAIL_RUNS }, (_, i) => `woods ${9 - TRAIL_RUNS + i}|0`);
-    for (const w of ['holdout.trail', 'wear', 'mess', 'dirs', 'soot', 'drag', 'melt', 'sled', 'drift']) expect(whose(w), w).toEqual(last);
+    for (const w of ['holdout.trail', 'wear', 'mess', 'dirs', 'fires', 'turns', 'piles', 'soot', 'drag', 'melt', 'sled', 'drift']) expect(whose(w), w).toEqual(last);
     expect(kept.get('holdout3d.save.v1')).toBe('a run'); expect(kept.get('holdout3d.pace3')).toBe('2');
     vi.unstubAllGlobals();
   });
