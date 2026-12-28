@@ -108,15 +108,15 @@ export const pileKey = (p: Pile) => `${p.logs}${p.sticks}${p.bundles}${p.bags}${
 const LEAST = 3;
 /**
  * Every heap there is to draw, and where (tiles): what you've left lying, and what's set down round you, but for what you've taken up. In a shelter it's all inside,
- * and by a fire you've built the wood is on the woodpile (camp.ts), so there only the bags and bundles are seen.
+ * and by a fire you've built the wood is on the woodpile (camp.ts), so there only the bags and bundles are seen. `dead`: fires you've put out since the morning, whose woodpile's there still.
  */
-export function heapsSeen(g: Game): { x: number; y: number; pile: Pile }[] {
+export function heapsSeen(g: Game, dead: readonly { st: { x: number; y: number } }[] = []): { x: number; y: number; pile: Pile }[] {
   const s = g.s, near = (h: { x: number; y: number }, r: number, of: (t: string) => boolean) => s.structures.some((st) => st.built && of(st.type) && Math.hypot(st.x - h.x, st.y - h.y) <= r);
   const all: Heap[] = [...(s.heaps ?? [])]; if (s.at) all.push({ ...s.at, inv: Object.fromEntries(Object.entries(s.inv).filter(([k]) => !s.heft || WOOD.has(k) !== (s.heft === 'wood'))) });
   const out: { x: number; y: number; pile: Pile }[] = [];
   for (const h of all) {
     if (near(h, B.LOAD_REACH, (t) => t === 'cache' || ROOFS.has(t))) continue;
-    const inv = near(h, B.LOAD_REACH, (t) => t === 'campfire') ? Object.fromEntries(Object.entries(h.inv).filter(([k]) => !WOOD.has(k))) : h.inv;
+    const inv = near(h, B.LOAD_REACH, (t) => t === 'campfire') || dead.some(({ st }) => Math.hypot(st.x - h.x, st.y - h.y) <= B.LOAD_REACH) ? Object.fromEntries(Object.entries(h.inv).filter(([k]) => !WOOD.has(k))) : h.inv;
     if (pounds(inv, (k) => k !== 'toboggan') >= LEAST) out.push({ x: h.x, y: h.y, pile: pileOf(g, inv, !!h.raided) });
   }
   return out;

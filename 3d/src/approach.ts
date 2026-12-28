@@ -7,9 +7,9 @@ import { clamp, mix } from './kit';
 export interface Pt { x: number; z: number }
 /**
  * What's worked on: its middle, and how far that is from its outside (a trunk's thickness). `from`: the side it's to be come at from, wherever you are. `sides`: which ways from
- * it there's to be stood, if it has a front (radians, 0 is to the south of it, toward +z): the nearest of them. `turns`: the same as the ways you face there, for what your hands go to off to one side.
+ * it there's to be stood, if it has a front (radians, 0 is to the south of it, toward +z): the nearest of them. `turns`: the same as the ways you face there, for what your hands go to off to one side. `by`: the corner to go round to get there.
  */
-export interface Aim extends Pt { r: number; from?: Pt; sides?: readonly number[]; turns?: readonly number[] }
+export interface Aim extends Pt { r: number; from?: Pt; sides?: readonly number[]; turns?: readonly number[]; by?: Pt | null }
 export interface Stance extends Pt { yaw: number }
 const facing = (x: number, z: number) => Math.atan2(-x, -z), turn = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
@@ -26,6 +26,18 @@ export function standFor(you: Stance, to: Aim, R: { far: number; round: number }
   for (const off of ROUND) {
     const x = to.x + Math.sin(from + off) * R.far, z = to.z + Math.cos(from + off) * R.far;
     if (free(x, z) && (to.from || free((x + you.x) / 2, (z + you.z) / 2))) return { x, z, yaw: facing(to.x - x, to.z - z) - R.round };
+  }
+  return null;
+}
+
+/** What to go round on the way from here to there (null: it's clear), or 'shut' if there's no going round it: you don't walk through a fire, a trunk or a wall. */
+export function round(a: Pt, b: Pt, solids: readonly Aim[], free: (x: number, z: number) => boolean): Pt | null | 'shut' {
+  const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz); if (l < 0.5) return null;
+  for (const c of solids) {
+    const k = clamp(((c.x - a.x) * dx + (c.z - a.z) * dz) / l / l), off = ((c.x - a.x) * dz - (c.z - a.z) * dx) / l;
+    if (Math.hypot(a.x + dx * k - c.x, a.z + dz * k - c.z) >= c.r * 0.9 || Math.hypot(c.x - a.x, c.z - a.z) <= c.r) continue;
+    for (const s of off > 0 ? [-1, 1] : [1, -1]) { const x = c.x + dz / l * s * (c.r + 0.5), z = c.z - dx / l * s * (c.r + 0.5); if (free(x, z)) return { x, z }; }
+    return 'shut';
   }
   return null;
 }

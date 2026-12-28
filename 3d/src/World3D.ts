@@ -51,7 +51,7 @@ import { Camp, inHearth, ringOf } from './camp';
 import { beatsIn, begin, lastsFor, packOff, saysOf, type Act, type Doing as Showing } from './acts';
 import { ACTS, actFor, loadActs } from './acts/late';
 import { Animals, facing } from './animals';
-import { Way, reach, standFor, type Aim } from './approach';
+import { Way, reach, round, standFor, type Aim } from './approach';
 import { FUR, beastsReady } from './beasts';
 import { freeFur } from './fur';
 import { Stalk, findPlace } from './stalk';
@@ -183,7 +183,7 @@ export default class World3D implements World {
     this.scene.fog = this.sky.fog;
     const run = this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`; // whose trail, worn ground, mess and shelters these are on this device
     if (run) tidyUp(run);
-    this.camp = new Camp(g, this.land, this.plants, this.tex, run); this.camp.yaw = () => this.yaw; this.camp.spat = (k, far) => { if (!this.room) pop(k, fireFall(far)); }; this.drifts = new Drifts(g, this.land, this.camp, run); const finer = (x: number, y: number) => this.land.finer(x, y) || this.drifts.finer(x, y);
+    this.camp = new Camp(g, this.land, this.plants, this.tex, run); this.camp.yaw = () => this.yaw; this.camp.own = () => this.own; this.camp.spat = (k, far) => { if (!this.room) pop(k, fireFall(far)); }; this.drifts = new Drifts(g, this.land, this.camp, run); const finer = (x: number, y: number) => this.land.finer(x, y) || this.drifts.finer(x, y);
     this.marks = new Marks(this.tex, (x, y) => this.floor(x, y), undefined, finer);
     this.contact = new Contact((x, y) => this.floor(x, y), this.sky.fog, finer);
     this.puffs = new Puffs(200, this.tex.puff, this.sky.fog); this.sparks = new Puffs(300, null, this.sky.fog); this.smoke = new Smoke(this.tex.smoke, this.sky.fog); this.pilot = new Flame(0, this.tex.flame); this.pilot.mesh.visible = false;
@@ -707,12 +707,13 @@ export default class World3D implements World {
     // #279: what's in the pot or pan is heard for as long as you're at it.
     begun(a, g, real / 1000, doing ? 'own' : null, act ? saysOf(act) : []);
     // A door from outside goes with your hand, and is heard as it leaves its frame or meets it.
+    if (doing && a.id === 'shoulder' && !this.room) this.later(wait + 0.5 * doing.into, () => this.camp.away('load')); // it's on its way up to your back
     const leaf = !!doing && a.id === 'door' && !this.room && !!mine; if (leaf) { const shut = !mine.doorShut, at = wait + doing.into + (shut ? 0.3 : 0.35) * act!.beat; this.later(at, () => this.camp.swing(mine.id, shut)); this.later(at + (shut ? 320 : 0), () => door(shut)); }
     const icy = begins(a.id, g); T.icy = !!icy.cut; if (icy.clunk) clunk(icy.clunk === 'pot' ? 3 : 2, icy.clunk === 'pot'); // #294
     const pot = onTheFire(a.id, (k) => g.has(k)), f = pot && g.s.structures.find((o) => o.id === a.st), holes = openHoles(g);
     this.simmering = pot && f ? simmer(pot, underFire(f.fuel, f.coals ?? 0, Math.hypot(f.x + 0.5 - g.s.x, f.y + 0.5 - g.s.y)), real / 1000) : null;
     this.later(real, () => {
-      this.hits(); this.simmering?.(); this.simmering = null; this.left = this.task; this.task = null; this.doing = null; if (this.room) this.room.doing = { sweep: 0, snow: 0, ash: 0 }; this.camp.smoking = null; this.camp.steaming = false; if (this.room) this.room.steaming = false;
+      this.hits(); this.simmering?.(); this.simmering = null; this.left = this.task; this.task = null; this.doing = null; if (this.room) this.room.doing = { sweep: 0, snow: 0, ash: 0 }; this.camp.smoking = null; this.camp.steaming = false; if (a.id === 'shoulder') this.camp.away(null); if (this.room) this.room.steaming = false;
       const had = tree ? g.amountOf(tree) : 0, fish = g.count('fish_raw'); lay = this.tracks.drag.before(); this.camp.smudging = false;
       const heft = g.s.heft;
       if (hunt) { g.stalk(a); if (g.s.quarry && !g.s.exit) { this.ui.save(); this.meet(finish); return; } } else a.run();
@@ -751,14 +752,16 @@ export default class World3D implements World {
   /** Sets you on your way to where a job is done, if it's done at something: how long till you can begin, ms. `spot`: where the work is to be from between your feet. */
   private setOff(T: Task, spot: readonly [number, number, number] | undefined, act: Act | null): number {
     const R = this.room, W = reach(spot ?? [0, 0, -1], act?.toward, T.at?.r); T.round = W.round;
-    let to: { x: number; z: number; yaw: number } | null = null; const here = R ? { ...R.pos, yaw: this.yaw } : { x: this.own.x, z: this.own.z, yaw: this.yaw };
+    let to: { x: number; z: number; yaw: number } | null = null, by: Aim['by'] = null; const here = R ? { ...R.pos, yaw: this.yaw } : { x: this.own.x, z: this.own.z, yaw: this.yaw };
     if (R) { T.at = null; if (spot || act) to = R.placeFor(T.id, act, W); } else if (T.at && spot) {
       const g = this.g, A = T.at, near: Aim[] = []; this.solidsNear(near);
       const free = (x: number, z: number) => g.canWalk(Math.floor(x / S), Math.floor(z / S)) && Math.abs(this.floor(x / S, z / S) - this.own.y) < 0.75 && !near.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 0.2 && Math.hypot(c.x - A.x, c.z - A.z) > c.r + 0.15);
       if (Math.hypot(A.x - here.x, A.z - here.z) < 5) to = standFor(here, A, W, free);
+      // (A trunk or a kill you're at yourself isn't in your own way.)
+      if (to && !(by = A.by ?? null)) { const q = round(here, to, near.filter((c) => Math.hypot(c.x - A.x, c.z - A.z) > 0.15 || c.r < W.far - 0.1), free); if (q === 'shut') to = null; else by = q; }
     }
     if (!to) return 0;
-    const it = R ? R.wayTo(here, to) : new Way(here, to); T.way = { it, t0: performance.now() }; return it.wait;
+    const it = R ? R.wayTo(here, to) : new Way(here, to, by); T.way = { it, t0: performance.now() }; return it.wait;
   }
   /** Each frame: along that way, with a step for each stride of it; round to face the work; and the eye a little to one side, so that your own back isn't before it (unless you've just looked about, or asked for less motion). */
   private nearing = false;
@@ -845,7 +848,7 @@ export default class World3D implements World {
     const sp = a.obj === undefined ? undefined : this.plants.spots.get(a.obj); if (sp) return { x: sp.x, z: sp.z, r: BULK[sp.o.type] ?? 0.1 };
     // A shelter: at its wall, wherever that job's done; one that's only poles yet, or is only to be begun, from in front of where it stands.
     // What there's one place to do it from: at the edge of a door, by the peg of a cord over the roof, before the pole of a rack, or your wet things on their line.
-    const E = id === 'door' && st ? this.camp.doorAt(st.id) : id === 'lash' && st ? this.camp.lashAt(st.id) : id === 'smoke' ? this.camp.rackAt(g.s.x, g.s.y) : id === 'back' ? this.camp.hungAt() : null; if (E) return { x: E.x, z: E.z, r: 0, turns: [E.turn], ...(id === 'door' ? { from: { x: O.x, z: O.z } } : {}) };
+    const E = id === 'door' && st ? this.camp.doorAt(st.id) : id === 'lash' && st ? this.camp.lashAt(st.id) : id === 'smoke' ? this.camp.rackAt(g.s.x, g.s.y) : id === 'back' ? this.camp.hungAt() : null, D = id === 'shoulder' ? this.camp.heapAt(g.s.x, g.s.y) : null; if (D) return { ...D, r: 0 }; if (E) return { x: E.x, z: E.z, r: 0, turns: [E.turn], ...(id === 'door' ? { from: { x: O.x, z: O.z } } : {}) };
     if (st && SHELTER_TYPES.includes(st.type) || begun && SHELTER_TYPES.includes(begun)) {
       const to = st ?? { id: g.s.nextStructId, type: begun!, x: g.tx, y: g.ty } as Structure, h = this.camp.hulls.find((o) => o.id === to.id); if (h) return workAt(h, O.x, O.z, id === 'door' || id === 'curtain');
       const [dx, dz] = this.camp.dirOf(to), p = mid(to); return { x: p.x + dx * 0.9, z: p.z + dz * 0.9, r: 0, from: { x: p.x - dx, z: p.z - dz } };

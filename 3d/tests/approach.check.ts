@@ -1,6 +1,6 @@
 /** Walking up to a job (approach.ts): you end up where the tool meets the work, facing it, on ground you can stand on, and get there on your feet. */
 import { describe, expect, it } from 'vitest';
-import { Way, reach, standFor, type Stance } from '../src/approach';
+import { Way, reach, standFor, type Stance, round } from '../src/approach';
 
 const SPOT = [-0.12, 0.74, -1.12] as const, any = () => true;
 /** What's at `spot` from between the feet of somebody standing at `s`, over the map. */
@@ -24,5 +24,17 @@ describe('walking up to a job', () => {
       for (let t = 0; t <= w.ms; t += 1000 / 60) { const p = w.at(t); expect(Math.hypot(p.x - was.x, p.z - was.z) * 60, 'no leaps').toBeLessThan(4.2); expect(Number.isFinite(p.yaw + p.v)).toBe(true); was.x = p.x; was.z = p.z; }
       const end = w.at(w.ms + 1); expect(end).toMatchObject({ x, z, v: 0, yaw: 0.2 });
     }
+  });
+});
+
+describe('something in the way', () => {
+  const all = () => true, a = { x: 0, z: 0 }, b = { x: 0, z: -3 }, fire = { x: 0.1, z: -1.5, r: 0.5 };
+  it('is gone round, on the side with less to go, or the other if there is no room there', () => {
+    const p = round(a, b, [fire], all) as { x: number; z: number }; expect(p.x).toBeLessThan(-0.6); expect(p.z).toBeCloseTo(-1.5);
+    const way = new Way({ ...a, yaw: 0 }, { ...b, yaw: 0 }, p); for (let t = 0; t <= way.ms; t += 40) { const q = way.at(t); expect(Math.hypot(q.x - fire.x, q.z - fire.z)).toBeGreaterThan(fire.r); }
+    expect((round(a, b, [fire], (x) => x > 0) as { x: number }).x).toBeGreaterThan(0.9);
+  });
+  it('keeps you where you are if there is no way round, and what is not in the way is let be', () => {
+    expect(round(a, b, [fire], () => false)).toBe('shut'); expect(round(a, b, [{ x: 1, z: -1.5, r: 0.5 }, { x: 0, z: 0.1, r: 0.4 }], all)).toBeNull();
   });
 });

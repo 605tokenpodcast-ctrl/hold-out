@@ -252,6 +252,8 @@ export class Camp {
   private laying: { x: number; y: number; at: [number, number] } | null = null;
   /** Which way you face (the world tells it): for a fire that's there without your having been seen to lay it, and for whatever else you've laid or stood up by hand. */
   yaw: () => number = () => 0;
+  /** And where you're drawn just now (metres), which a job may have brought you a step or two away from where the rules have you: what you put down lies by you there. */
+  own: () => { x: number; z: number } = () => ({ x: this.g.s.x * S, z: this.g.s.y * S });
   /** Which way each thing you made by hand in front of you stands: a tip-up, a net, a rack, a cache, a cairn, a snare off its runway. Kept on this device; what was there before it knew (`old`) stands as it always has. */
   private turns = new Map<number, number>(); private old = new Set<number>();
   /** What's in your hands just now, so that it isn't seen where it stood. */
@@ -269,6 +271,8 @@ export class Camp {
   /** Fires you've put out since the morning: the black patch each has left, with the ends of its wood and its stones kicked about on it (`till`: when that's gone too); and those going out just now, their flames sinking and the wet steaming off them (`t`: for how long). */
   burnt: { st: Structure; at: THREE.Vector3; till: number }[] = [];
   private dying: { f: Fire; flames: Flame[]; t: number; steam: number }[] = [];
+  /** Fires and burnt patches together: all that melts a ring and lets ash go. */
+  private places: { st: Structure; at: THREE.Vector3 }[] = [];
   private kills: { look: string; it: Kill }[] = [];
   readonly beasts = new THREE.Group();
   /** Chimneys and smoke holes with a fire under them. */
@@ -344,9 +348,9 @@ export class Camp {
     if (!this.turns.has(st.id) && !this.old.has(st.id)) { this.turns.set(st.id, this.yaw()); this.keepTurns(); }
     return this.turns.get(st.id) ?? (st.type === 'gillnet' ? 0.5 : st.type === 'rack' ? this.rackTurn(st) : ((st.id * 37) % 62) / 10);
   }
-  /** That one's in your hands (a tip-up you're taking up, a net you're hauling in), so it isn't drawn where it stood; `null`: there it is again. A hole in the ice stays a hole. */
-  away(id: number | null) {
-    const was = this.held; this.held = id === null ? null : `st${id}`;
+  /** That one's in your hands (a tip-up you're taking up, a net you're hauling in), so it isn't drawn where it stood; `'load'`: what you'd let down off your back is; `null`: there it is again. A hole in the ice stays a hole. */
+  away(id: number | 'load' | null) {
+    const was = this.held; this.held = typeof id === 'number' ? `st${id}` : id;
     for (const name of [was, this.held]) { const p = name && this.parts.get(name); if (p) p.o.visible = name !== this.held; }
   }
   /** Where a job is done, in metres, for the one who does it to go to (all of them null where there's nothing of the kind). The pot by that fire: */
@@ -382,11 +386,11 @@ export class Camp {
   private lodge(cover: number) { return lodgeReady() ? `d${Math.round(clamp((cover - 0.3) / 0.6) * 4) / 4}` : ''; }
   /** What the camp looks like, so it's only built again when something shows differently. */
   look(): string {
-    this.hearths.watch(); this.marks.watch(); this.letDown(); const g = this.g, s = g.s, cover = snowCover(g.season), load = this.rackNow(), kept = campStock(g), home = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, () => false).home, snow = s.structures.some((st) => st.type === 'cabin' && st.built) ? this.snowed(cover) : null, lamp = this.lampIn();
+    this.hearths.watch(); this.marks.watch(); this.letDown(); const g = this.g, s = g.s, cover = snowCover(g.season), load = this.rackNow(), kept = campStock(g), home = this.yard(() => false).home, snow = s.structures.some((st) => st.type === 'cabin' && st.built) ? this.snowed(cover) : null, lamp = this.lampIn();
     return s.structures.map((st) => `${st.id}${st.type === 'campfire' ? (st.built ? fireKey(st.fuel, st.coals) + woodKey(st) : 'n') : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-'}${st.built ? '' : `/${stepOf(st)}`}${this.turns.has(st.id) ? `~${this.turns.get(st.id)!.toFixed(2)}` : ''}${st.built && SHELTER_TYPES.includes(st.type) && g.fireInside(st) ? `L${this.leak(st)}` : ''}${st.type === 'cabin' ? this.hearths.of(st.id) + flueKey(st) : ''}${st.doorShut ? 'D' : ''}${st.type === 'quinzhee' ? sagOf(st.wear ?? 0) : ''}`).join()
       + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${killStage(s.carcass, g.season >= LATE_GAME_DAY)}` : '') + `${s.carcass && flayed(s.carcass) ? 'f' : ''}${s.guts ? `u${s.guts.x},${s.guts.y}` : ''}${(s.strays ?? []).map((a) => `a${a.x},${a.y}`).join('')}${s.frame ? `h${frameKey(s.frame, g.day)}` : ''}${s.structures.map((st) => (st.curtain && st.built ? `v${st.id}` : '')).join('')}` // #295, #296
       + (s.carcass ? `b${killReady(s.carcass.kind, killStage(s.carcass, g.season >= LATE_GAME_DAY))}` : '') + (s.wolfKill ? `w${carcassStage(s.wolfKill.kcal, 'moose', true)}${killReady('moose', carcassStage(s.wolfKill.kcal, 'moose', true))}` : '')
-      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(logsIn(kept))}${greenPile(kept).join('')}${stickStep(kept.stick ?? 0)}${load.fish}${load.meat}${load.up}${snow ? `s${snow.full},${snow.shed}` : ''}${boneStep(kept.bone ?? 0)}${hangKey(hangs(kept))}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}${gearReady() ? 'm' : ''}${toolsReady() ? 't' : ''}${cutReady() ? `w${g.has('axe') || g.has('hatchet')}` : ''}${iceReady() ? 'i' : ''}${raisedReady() ? 'r' : ''}${laidReady() ? 'l' : ''}${frontReady() ? 'f' : ''}${this.lodge(cover)}|${this.burnt.filter((q) => s.minute < q.till).map((q) => q.st.id).join()}|${this.kept()}${lamp ? `|l${lamp.id},${this.leak(lamp, true)}` : ''}|${heapsSeen(g).map((h) => `${h.x},${h.y},${pileKey(h.pile)}`).join()}|${hungKey(hungNow(g))}|${this.down ? `${this.down.x.toFixed(1)},${this.down.z.toFixed(1)}` : ''}`;
+      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(logsIn(kept))}${greenPile(kept).join('')}${stickStep(kept.stick ?? 0)}${load.fish}${load.meat}${load.up}${snow ? `s${snow.full},${snow.shed}` : ''}${boneStep(kept.bone ?? 0)}${hangKey(hangs(kept))}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}${gearReady() ? 'm' : ''}${toolsReady() ? 't' : ''}${cutReady() ? `w${g.has('axe') || g.has('hatchet')}` : ''}${iceReady() ? 'i' : ''}${raisedReady() ? 'r' : ''}${laidReady() ? 'l' : ''}${frontReady() ? 'f' : ''}${this.lodge(cover)}|${this.burnt.filter((q) => s.minute < q.till).map((q) => q.st.id).join()}|${this.kept()}${lamp ? `|l${lamp.id},${this.leak(lamp, true)}` : ''}|${heapsSeen(g, this.burnt).map((h) => `${h.x},${h.y},${pileKey(h.pile)}`).join()}|${hungKey(hungNow(g))}|${this.down ? `${this.down.x.toFixed(1)},${this.down.z.toFixed(1)}` : ''}`;
   }
   /** Builds the camp again if it looks different (or always, with `force`). */
   refresh(force = false): boolean {
@@ -491,14 +495,14 @@ export class Camp {
         continue;
       }
       const foot = (lx: number, lz: number) => this.under(X, y, Z, turn, lx, lz);
-      let h = 0.6, r = 0.5, look: string | number = '', make = (_b: Build): void => {}; const ice: [x: number, seed: number][] = []; // the holes it's set through, which stay when it's taken up
+      let h = 0.6, r = 0.5, look: string | number = '', make = (_b: Build): void => {}; const ice: [x: number, seed: number][] = []; // the holes it's set through, which stay when it's in your hands
       if (!st.built) { look = 'begun'; make = (b) => { for (let i = 0; i < 5; i++) b.log(M.bark, [-0.5 + i * 0.22, 0.05 + (i % 2) * 0.07, -0.45], [-0.45 + i * 0.2, 0.05 + (i % 2) * 0.07, 0.5], 0.05, WOOD); }; }
       else switch (st.type) {
         case 'rack': { const load = this.rackNow(); look = `${load.fish},${load.meat},${load.up}${up}`; make = (b) => rack(b, M, load, foot); h = 1.5; r = 0.75; this.solids.push({ x: cx, z: cz, r: 0.6, open: true }); break; }
         case 'cache': { const full = this.kept(); look = `${full}${up}`; make = (b) => cache(b, M, full, st.id, foot); h = 3.4; r = 0.9; this.solids.push({ x: cx, z: cz, r: 0.85, open: true }); break; }
         case 'cairn': look = `${cover > 0.3 ? Math.min(1, cover * 1.5) : 0}${up}`; make = (b) => cairn(b, M, cover, st.id, foot); h = 1.15; r = 0.45; this.solids.push({ x: cx, z: cz, r: 0.38 }); break; // #145
         case 'snare': look = `${st.cord ? 'cord' : ''}${st.result === 'lost' ? 'lost' : st.baited ? 'baited' : ''}${up}`; make = (b) => snare(b, M, st); h = 1.9; r = 0.4; break;
-        case 'tipup': { const flag = g.tipupFlag(st); look = `${flag}${set}`; make = (b) => tipup(b, M, flag); ice.push([0, 5]); h = 0.8; r = 0.45; break; }
+        case 'tipup': { const flag = g.tipupFlag(st); look = `${flag}${set}`; make = (b) => tipup(b, M, flag); if (!s.iceHoles.includes(g.idx(st.x, st.y))) ice.push([0, 5]); h = 0.8; r = 0.45; break; }
         case 'gillnet': { const under = netIced(g, st); look = `${under ? 'ice' : Math.min(3, st.foul ?? 0)}${set}`; make = (b) => gillnet(b, M, st, under); if (under) ice.push([-1.72, st.id - 1], [1.72, st.id + 1]); h = 0.4; r = 1.1; break; }
         default: break;
       }
@@ -510,9 +514,10 @@ export class Camp {
     }
     // Those there were, and aren't: put out, and scattered.
     for (const f of lit) if (!s.structures.some((st) => st.id === f.st.id)) {
-      this.burnt.push({ st: { ...f.st, fuel: 0, coals: 0 }, at: f.at, till: dawnAfter(s.minute) }); if (f.st.fuel > 0 || f.st.coals) this.dying.push({ f, flames: this.flames.get(f.st.id) ?? [], t: 0, steam: 0 }); this.flames.delete(f.st.id);
+      this.burnt.push({ st: { ...f.st, fuel: 0, coals: 0 }, at: f.at, till: dawnAfter(s.minute) }); if (f.st.fuel > 0 || f.st.coals) { this.dying.push({ f, flames: this.flames.get(f.st.id) ?? [], t: 0, steam: 0 }); this.flames.delete(f.st.id); } // (a cold one's, kept out of sight, go further down)
     }
     this.burnt = this.burnt.filter((q) => s.minute < q.till && !this.fires.some((f) => Math.hypot(f.at.x - q.at.x, f.at.z - q.at.z) < 0.9)); // (not under one you've laid there since)
+    this.places = this.burnt.length ? [...this.fires, ...this.burnt] : this.fires;
     for (const { st, at } of this.burnt) {
       put(`burnt${st.id}`, '', (b) => scattered(b, M, st.id, (x, z) => this.land.relief.at((at.x + x) / S, (at.z + z) / S) - at.y), at.x, at.y, at.z).traverse((o) => { if ((o as THREE.Mesh).material === M.scorch) { o.castShadow = false; o.renderOrder = 5; } });
       clear.push({ x: at.x, z: at.z, r: 0.95 });
@@ -535,7 +540,6 @@ export class Camp {
     }
     for (const h of s.iceHoles) {
       const t = g.tileXY(h), open = g.holeOpen(h);
-      if (s.structures.some((st) => st.type === 'tipup' && st.built && st.x === t.x && st.y === t.y)) continue; // it has its own
       put(`hole${h}`, `${open}${set}`, (b) => iceHole(b, M, open, h), (t.x + 0.5) * S, M.ice ? 0.01 : 0.03, (t.y + 0.5) * S);
     }
     this.stores(put, cover, clear); this.lying(put, clear); this.hang(put); this.skins(put);
@@ -563,8 +567,8 @@ export class Camp {
   private ajar(d: { leaf: THREE.Object3D; room: THREE.Object3D | null; k: number }) { d.leaf.rotation.y = AJAR * d.k; if (d.room) d.room.visible = d.k > 0.004; }
   /** Your hand is on that cabin's door just now, opening it or pushing it to: it goes with it, ahead of the rules, which only have it so once you've done. Left alone, it stands as they say. */
   swing(id: number, shut: boolean) { const d = this.doors.get(id); if (d) d.hand = { shut, left: 4 }; }
-  /** You've just come out at it, and it falls to behind you. */
-  fallsTo(id: number) { const d = this.doors.get(id); if (d?.st.doorShut) { d.k = d.from = 0.7; d.t = 0; d.shut = true; this.ajar(d); } }
+  /** You've just come out at it: shut, it falls to behind you; and open, it's as you left it, however it was when you went in. */
+  fallsTo(id: number) { const d = this.doors.get(id); if (!d) return; d.hand = null; d.shut = !!d.st.doorShut; d.k = d.from = d.shut ? 0.7 : 1; d.t = d.shut ? 0 : 1; this.ajar(d); }
   /** Whether a cabin's door is as good as shut, as it's seen just now. */
   private shutNow(st: Structure) { const d = this.doors.get(st.id); return d ? d.k < 0.12 : !!st.doorShut; }
   private swings(dt: number) {
@@ -576,38 +580,44 @@ export class Camp {
     }
   }
   /**
-   * Where the latch of a cabin's shut door is, and which way you face as you take hold of it (metres); and `by`: where to stand so that the door swings clear of you, past its outer edge. Null
-   * for what has no door.
+   * Where the latch of a cabin's shut door is, and which way you face, square to it (metres); and `by`: where to stand to it so that the door swings clear of you, off past its outer edge
+   * and turned in toward it, with the latch where the hands go for it (acts/build.ts). Null for what has no door.
    */
-  doorAt(id: number): { x: number; z: number; turn: number; by: { x: number; z: number } } | null {
+  doorAt(id: number): { x: number; z: number; turn: number; by: { x: number; z: number; turn: number } } | null {
     const st = this.g.s.structures.find((o) => o.id === id && o.type === 'cabin' && o.built); if (!st) return null;
-    const [dx, dz] = this.dirOf(st), at = (across: number, out: number) => ({ x: (st.x + 0.5) * S - dx * out - dz * across, z: (st.y + 0.5) * S - dz * out + dx * across }), wall = -BODY.cabin.near + 0.25; // (its own metres: across to the right as you face it, and out from the doorstep toward you)
-    return { ...at(0.36, wall), turn: facing(dx, dz), by: at(0.66, wall + 0.55) };
+    const [dx, dz] = this.dirOf(st), at = (across: number, out: number) => ({ x: (st.x + 0.5) * S - dx * out - dz * across, z: (st.y + 0.5) * S - dz * out + dx * across }), wall = -BODY.cabin.near + 0.25, turn = facing(dx, dz); // (its own metres: across to the right as you face it, and out from the doorstep toward you)
+    return { ...at(LATCH, wall), turn, by: { ...at(LATCH - 0.12 * Math.cos(ROUND) + 0.52 * Math.sin(ROUND), wall + 0.12 * Math.sin(ROUND) + 0.52 * Math.cos(ROUND)), turn: turn + ROUND } };
   }
 
   // ---------- #293: what you've set down or left lying, and #292: your wet things by the fire ----------
   /** Where each heap is stacked (metres from the middle of its tile), by its tile: kept on this device, so it's found where it was left. */
   private piles = new Map<string, [number, number]>(); private heaps: { x: number; z: number }[] = [];
-  /** At a camp where your things are kept out of sight, in the shelter or up in the cache: what you've let down off your back there, by you where you stood, till you take it up again or the day's done. */
-  private down: { x: number; z: number; at: string; till: number } | null = null; private had: { heft: string; at: string } = { heft: '', at: '' };
+  /** At a camp where your things are kept out of sight, in the shelter or up in the cache: what you've let down off your back there, by you where you stood, till you take it up again, the day's done or what was out of sight there isn't any more. */
+  private down: { x: number; z: number; turn: number; at: string; till: number } | null = null; private had: { heft: string; at: string } = { heft: '', at: '' };
   private letDown() {
     const s = this.g.s, at = s.at ? `${s.at.x},${s.at.y}` : '', heft = s.heft ?? '';
-    if (this.down && (heft === 'gear' || this.down.at !== at || s.minute >= this.down.till)) this.down = null;
-    if (this.had.heft === 'gear' && !heft && at && at === this.had.at && !heapsSeen(this.g).some((h) => `${h.x},${h.y}` === at)) { const p = this.beside(this.solids); if (p) this.down = { ...p, at, till: dawnAfter(s.minute) }; }
+    const open = (id: string) => heapsSeen(this.g, this.burnt).some((h) => `${h.x},${h.y}` === id), D = this.down;
+    if (D && (heft === 'gear' && D.at === at || s.minute >= D.till || open(D.at))) this.down = null;
+    if (this.had.heft === 'gear' && !heft && at && at === this.had.at && !open(at)) { const p = this.beside(this.solids); if (p) this.down = { ...p, turn: this.yaw(), at, till: dawnAfter(s.minute) }; }
     this.had = { heft, at };
   }
   /** Where a pack goes as you swing it off (metres): down by your right foot, or on whichever side there's room. */
   private beside(solids: readonly Solid[]): { x: number; z: number } | null {
-    const g = this.g, x = g.s.x * S, z = g.s.y * S, yaw = this.yaw(), ice = g.lakeFrozen();
+    const g = this.g, { x, z } = this.own(), yaw = this.yaw(), ice = g.lakeFrozen();
     for (const a of [0, -0.7, 0.7, Math.PI, -2.4, 2.4]) {
       const X = x + Math.cos(yaw + a) * ASIDE, Z = z - Math.sin(yaw + a) * ASIDE, tx = Math.floor(X / S), ty = Math.floor(Z / S), t = g.inBounds(tx, ty) ? g.tileAt(tx, ty) : Tile.Deep;
       if ((LIES.includes(t) || ice && (t === Tile.Water || t === Tile.Deep)) && !g.objIndex.get(g.idx(tx, ty))?.some((o) => g.amountOf(o) > 0) && !solids.some((c) => Math.hypot(c.x - X, c.z - Z) < c.r + 0.5)) return { x: X, z: Z };
     }
     return null;
   }
+  /** Lays it down as the ground lies there, turned that way. */
+  private onGround(o: THREE.Object3D, turn: number) {
+    const { x, z } = o.position, ice = this.g.lakeFrozen(), y = (dx: number, dz: number) => this.land.floor((x + dx) / S, (z + dz) / S, ice), [e, w, s, n] = [y(0.45, 0), y(-0.45, 0), y(0, 0.45), y(0, -0.45)];
+    o.position.y = (e + w + s + n) / 4; o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3((w - e) / 0.9, 1, (n - s) / 0.9).normalize()).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn));
+  }
   private lying(put: Put, clear: Solid[]) {
-    this.heaps = []; if (this.down) { const { x, z } = this.down; put('load', '', (b) => heap(b, this.mats, LOAD, 7), x, this.land.floor(x / S, z / S, this.g.lakeFrozen()), z, this.yaw()); clear.push({ x, z, r: 0.6 }); }
-    const g = this.g, seen = heapsSeen(g), was = this.piles.size; let fresh = 0;
+    this.heaps = []; if (this.down) { const { x, z, turn } = this.down; this.onGround(put('load', '', (b) => heap(b, this.mats, LOAD, 7), x, 0, z), turn); clear.push({ x, z, r: 0.6 }); }
+    const g = this.g, seen = heapsSeen(g, this.burnt), was = this.piles.size; let fresh = 0;
     const solids = [...this.solids], ice = g.lakeFrozen();
     for (const h of seen) {
       const cx = (h.x + 0.5) * S, cz = (h.y + 0.5) * S, id = `${h.x},${h.y}`; let at = this.piles.get(id);
@@ -620,8 +630,7 @@ export class Camp {
         this.piles.set(id, at = p ? [p.x - cx, p.z - cz] : stackSpot({ x: g.s.x * S - cx, z: g.s.y * S - cz }, free)); fresh++;
       }
       const X = cx + at[0], Z = cz + at[1], seed = (h.x * 31 + h.y * 17) % 97;
-      const y = (dx: number, dz: number) => this.land.floor((X + dx) / S, (Z + dz) / S, ice), o = put(`heap${id}`, pileKey(h.pile), (b) => heap(b, this.mats, h.pile, seed), X, (y(0.45, 0) + y(-0.45, 0) + y(0, 0.45) + y(0, -0.45)) / 4, Z);
-      o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3((y(-0.45, 0) - y(0.45, 0)) / 0.9, 1, (y(0, -0.45) - y(0, 0.45)) / 0.9).normalize()).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (seed % 21) / 21 * 1.2 - 0.6)); // it lies as the ground does
+      this.onGround(put(`heap${id}`, pileKey(h.pile), (b) => heap(b, this.mats, h.pile, seed), X, 0, Z), (seed % 21) / 21 * 1.2 - 0.6);
       this.solids.push({ x: X, z: Z, r: 0.5, open: true }); clear.push({ x: X, z: Z, r: 0.75 }); this.heaps.push({ x: X, z: Z });
     }
     // Gone, and another set down there some day may lie somewhere else.
@@ -649,10 +658,14 @@ export class Camp {
   private rackTurn(st: Structure) { const f = this.g.s.structures.filter((x) => x.type === 'campfire').sort((a, b) => Math.hypot(a.x - st.x, a.y - st.y) - Math.hypot(b.x - st.x, b.y - st.y))[0]; return f ? facing(f.x - st.x, f.y - st.y) : 0; }
 
   /** The woodpile, a drying hide and fish bones, by the camp you're nearest. */
+  /** Where your stores stand about the camp. By a fire you've put out they stay where they were, with no other camp near, till its place is gone too. */
+  private yard(free: (x: number, y: number) => boolean) {
+    const s = this.g.s, spots = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, free); return spots.home || !this.burnt.length ? spots : storeSpots([...s.structures, ...this.burnt.map((q) => q.st)], s.x, s.y, CAMP_SEEN, free);
+  }
   private stores(put: Put, cover: number, clear: Solid[]) {
     const g = this.g, s = g.s, M = this.mats, OK = [Tile.Meadow, Tile.Forest, Tile.Sand, Tile.Bog];
-    const free = (x: number, y: number) => g.inBounds(x, y) && OK.includes(g.tileAt(x, y)) && !g.objIndex.get(g.idx(x, y))?.some((o) => g.amountOf(o) > 0) && !this.solids.some((o) => Math.hypot(o.x - (x + 0.5) * S, o.z - (y + 0.5) * S) < o.r + 0.8);
-    const spots = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, free);
+    const free = (x: number, y: number) => g.inBounds(x, y) && OK.includes(g.tileAt(x, y)) && !g.objIndex.get(g.idx(x, y))?.some((o) => g.amountOf(o) > 0) && !this.solids.some((o) => Math.hypot(o.x - (x + 0.5) * S, o.z - (y + 0.5) * S) < o.r + 0.8) && !this.burnt.some(({ at }) => Math.hypot(at.x - (x + 0.5) * S, at.z - (y + 0.5) * S) < 1.42);
+    const spots = this.yard(free);
     if (!spots.home) return;
     const at = (t: { x: number; y: number }): V => [(t.x + 0.5) * S, this.land.relief.at(t.x + 0.5, t.y + 0.5), (t.y + 0.5) * S];
     // The stack stands on the next tile, turned a little, and a wide shelter reaches over the edge of that: it's set out from the wall, or its logs would go through the tarp.
@@ -750,7 +763,7 @@ export class Camp {
     for (const k of this.kills) k.it.fur();
     this.swings(dt); for (const c of this.curtains) c.o.rotation.x = -swayOf(performance.now() / 1000 + c.st.id * 3, U.wind.value, !!c.st.doorShut);
     const F = this.frameAt; if (F && this.smudging) for (this.smudge += dt * 26; this.smudge > 1; this.smudge--) { const u = (Math.random() - 0.5) * F.wide * 1.5, v = 0.42 + Math.random() * 0.16; puffs.add(F.x + Math.cos(F.turn) * u + Math.sin(F.turn) * v, F.y + 0.1 + Math.random() * 0.1, F.z - Math.sin(F.turn) * u + Math.cos(F.turn) * v, -Math.sin(F.turn) * 0.12, 0.62 + Math.random() * 0.3, -Math.cos(F.turn) * 0.12, 2.2 + Math.random() * 1.2, 0.16, 0.7, 0.75, dark < 0.6 ? [0.42, 0.43, 0.47] : [0.3, 0.29, 0.29], -0.02, PUFF.smoke); }
-    const g = this.g, s = g.s, w = g.climate.weather; this.plumes.length = 0; this.marks.draw(dt, this.burnt.length ? [...this.fires, ...this.burnt] : this.fires, s.x * S, s.y * S, dark); this.hearths.draw(dt, this.chimneys, s.x * S, s.y * S); seamGlow(this.mats.seam, dark, performance.now() / 1000);
+    const g = this.g, s = g.s, w = g.climate.weather; this.plumes.length = 0; this.marks.draw(dt, this.places, s.x * S, s.y * S, dark); this.hearths.draw(dt, this.chimneys, s.x * S, s.y * S); seamGlow(this.mats.seam, dark, performance.now() / 1000);
     for (const f of this.fires) {
       const L = fireLook(f.st.fuel, f.st.coals), burning = f.st.fuel > 0, B = burnOf(f.st), T = performance.now() / 1000, up = (i: number) => gutter(B.dull, i + f.st.id, T);
       if (burning) {
@@ -1482,6 +1495,8 @@ function roofing(b: Build, M: CampMats, step: number, w: number, z0: number, z1:
 }
 /** Where a cabin's door hangs (its own metres), and how far round it stands when it's been left ajar: it opens outward, back against the wall. */
 const HINGE: V = [-0.5, 0, 0.19 - BODY.cabin.near], AJAR = 0.95 - Math.PI;
+/** Where its latch is across the doorway, and how far round toward it you stand to it. */
+const LATCH = 0.36, ROUND = 0.96;
 /** The door of a cabin (#245), by itself on its hinge: built in Blender, or till that's come split boards on leather hinges, wide and high enough to lap over its frame. */
 function leaf(b: Build, M: CampMats, seed: number) {
   if (frontReady()) { b.add(M.bark.mat, front('door')).add(M.plain, front('door_plain')); return; }

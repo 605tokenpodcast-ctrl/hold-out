@@ -57,6 +57,20 @@ describe('the camp outdoors', () => {
     camp.away(900); expect([shown('st900'), shown('ice900'), shown('st901')]).toEqual([false, true, true]); camp.refresh(true); expect(shown('st900'), 'built again meanwhile').toBe(false); camp.away(null); expect(shown('st900')).toBe(true); camp.dispose();
   });
 
+  it('leaves the very hole a tip-up stood over when you take it up, and stops at your own things when it lets them go', () => {
+    const { g, x, y, camp } = camped(['tipup', 4, 0]), h = g.idx(x + 4, y); g.s.iceHoles = [h]; g.s.iceUsed = { [h]: g.s.minute }; camp.refresh(true); const hole = part(camp, `hole${h}`)!; expect(hole, 'its hole is there under it').toBeDefined(); expect(part(camp, 'ice900'), 'and only once').toBeUndefined();
+    camp.away(900); g.s.structures = []; camp.refresh(true); expect(part(camp, `hole${h}`)).toBe(hole); expect(part(camp, 'st900')).toBeUndefined(); camp.away(null); camp.dispose();
+  });
+
+  it('finds a door as you left it when you come out, shut or open', () => {
+    const { g, camp } = camped(['cabin', 0, 0, { doorShut: true }]), st = g.s.structures[0]; camp.refresh(); let leaf!: THREE.Object3D; camp.group.traverse((o) => { if (o.name === 'leaf') leaf = o; }); const open = () => Math.abs(leaf.rotation.y);
+    st.doorShut = false; camp.refresh(); expect(open(), 'nothing moves out there while you are inside').toBeLessThan(0.02); camp.fallsTo(900); expect(open()).toBeGreaterThan(1.8); pass(camp, 1); expect(open()).toBeGreaterThan(1.8);
+    st.doorShut = true; camp.refresh(); camp.fallsTo(900); expect(open()).toBeGreaterThan(1); pass(camp, 1); expect(open()).toBeLessThan(0.02);
+    // Where you stand to it, it doesn't sweep through you, and the latch is where the hands go for it.
+    const D = camp.doorAt(900)!, B = D.by, at = [B.x + 0.12 * Math.cos(B.turn) - 0.52 * Math.sin(B.turn), B.z - 0.12 * Math.sin(B.turn) - 0.52 * Math.cos(B.turn)]; expect(Math.hypot(at[0] - D.x, at[1] - D.z)).toBeLessThan(0.01);
+    camp.group.updateMatrixWorld(true); const hinge = leaf.getWorldPosition(new THREE.Vector3()); expect(Math.hypot(B.x - hinge.x, B.z - hinge.z)).toBeGreaterThan(1.2); camp.dispose();
+  });
+
   it('hangs a batch on the rack strip by strip, and knows where the rack is', () => {
     const { g, x, y, camp } = camped(['rack', 2, 0], ['campfire', 0, 0, { fuel: 200 }]); g.s.inv = { meat_dried: 200, meat_raw: 5000 }; camp.refresh(); const bare = corners(part(camp, 'st900')); camp.smoking = { fish: 0, meat: 5000 }; camp.refresh(); const full = corners(part(camp, 'st900')); expect(full).toBeGreaterThan(bare);
     const seen = [0, 1 / 3, 2 / 3, 1].map((k) => { camp.strung(k); return corners(part(camp, 'st900')); }); expect(seen[0], 'what was there stays').toBe(bare); expect(seen[3]).toBe(full); seen.forEach((n, i) => { if (i) expect(n).toBeGreaterThan(seen[i - 1]); });
@@ -76,9 +90,20 @@ describe('the camp outdoors', () => {
     s.minute = dawnAfter(s.minute) - 1; camp.refresh(); expect(part(camp, 'burnt900')).toBeDefined(); s.minute += 1; camp.refresh(); expect(part(camp, 'burnt900')).toBeUndefined(); camp.dispose();
   });
 
+  it('keeps nothing of the flames of a fire you clear away, hot or cold, and leaves the woodpile by it', () => {
+    for (const cold of [false, true]) {
+      const { g, camp } = camped(['campfire', 1, 0, { fuel: 200 }]), s = g.s, of = camp as unknown as { flames: Map<number, unknown[]>; dying: { flames: unknown[] }[] }; s.inv = { log: 20 }; camp.refresh(); expect(of.flames.get(900)!.length).toBeGreaterThan(0); let gone = 0; for (const f of of.flames.get(900) as { dispose(): void; mesh: THREE.Mesh }[]) { const was = f.dispose.bind(f); f.dispose = () => { gone++; was(); }; } const n = of.flames.get(900)!.length, wood = camp.pile('wood')!.clone();
+      if (cold) { s.structures[0].fuel = 0; s.structures[0].coals = 0; camp.refresh(); }
+      s.structures = []; camp.refresh(); expect(camp.pile('wood')?.distanceTo(wood), 'the wood has not moved').toBeLessThan(0.01); pass(camp, 7); expect(gone).toBe(n); expect(of.flames.size + of.dying.length).toBe(0);
+      s.minute = dawnAfter(s.minute); camp.refresh(); expect(camp.pile('wood')).toBeNull(); camp.dispose();
+    }
+  });
+
   it('shows a pack let down in a camp where the rest is out of sight, and where it lies, till you take it up', () => {
     const { g, x, y, camp } = camped(['aframe', 0, 0]), s = g.s; s.inv = { hide: 4, pemmican: 6000 }; s.at = { x, y, kept: true } as never; s.heft = 'gear'; camp.refresh(); expect(camp.heapAt(s.x, s.y)).toBeNull();
     delete s.heft; camp.refresh(); const H = camp.heapAt(s.x, s.y)!; expect(H).toBeTruthy(); expect(Math.hypot(H.x - s.x * S, H.z - s.y * S)).toBeCloseTo(0.95, 2); expect(corners(part(camp, 'load'))).toBeGreaterThan(0);
+    // It lies as you put it, whichever way you turn after; it's still there when you've been off and come back; and it's hidden while you have it in hand.
+    const q = part(camp, 'load')!.quaternion.clone(); camp.yaw = () => 2; camp.refresh(true); expect(part(camp, 'load')!.quaternion.angleTo(q)).toBeLessThan(1e-3); const at = s.at; s.at = null; camp.refresh(); expect(part(camp, 'load')).toBeDefined(); s.at = at; camp.refresh(); expect(part(camp, 'load')).toBeDefined(); camp.away('load'); expect(part(camp, 'load')!.visible).toBe(false); camp.away(null);
     s.heft = 'gear'; camp.refresh(); expect(part(camp, 'load')).toBeUndefined(); expect(camp.heapAt(s.x, s.y)).toBeNull(); camp.dispose();
   });
 

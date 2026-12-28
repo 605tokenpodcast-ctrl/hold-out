@@ -78,9 +78,9 @@ describe("what's put up about camp", () => {
     const g = game(), camp = over(g), M = camp.mats, now = (g.s.minute = 40 * 1440), at = (dx: number) => g.idx(Math.floor(g.s.x) + dx, Math.floor(g.s.y));
     g.s.iceHoles = [at(0), at(3), at(6)]; g.s.iceUsed = { [at(0)]: now, [at(3)]: 0, [at(6)]: now };
     g.s.structures = [put(g, 1, 'tipup', 0, { biteAt: null }), put(g, 2, 'gillnet', 6, { foul: 3 })]; expect(g.lakeFrozen()).toBe(true); camp.refresh();
-    const { set, water } = M.ice!, open = `hole${at(6)}`, skinned = `hole${at(3)}`; expect(M.all).toContain(water);
-    expect([...parts(camp).keys()].filter((k) => k.startsWith('hole')), "a tip-up's hole is its own").toEqual([skinned, open]);
-    expect(count(camp, 'st1', set)).toBe(ice('sticks', 'set')); expect(count(camp, 'ice1', set)).toBe(ice('rim')); expect(count(camp, 'ice1', water)).toBe(ice('water')); // (by itself, so that it stays when the sticks are taken up)
+    const { set, water } = M.ice!, open = `hole${at(6)}`, skinned = `hole${at(3)}`, under = `hole${at(0)}`; expect(M.all).toContain(water);
+    expect([...parts(camp).keys()].filter((k) => k.startsWith('hole')), 'one hole to each').toEqual([under, skinned, open]); expect(parts(camp).has('ice1')).toBe(false);
+    expect(count(camp, 'st1', set)).toBe(ice('sticks', 'set')); expect(count(camp, under, set)).toBe(ice('rim')); expect(count(camp, under, water)).toBe(ice('water')); // (by itself, so that it stays when the sticks are taken up)
     expect(count(camp, skinned, water), 'skinned over').toBe(0); expect(count(camp, skinned, set)).toBe(ice('rim', 'skin'));
     // The hole you chop right above a net is a third one, between those it was set through.
     expect(count(camp, 'st2', set)).toBe(ice('netice')); expect(count(camp, 'ice2', set)).toBe(ice('rim', 'rim')); expect(count(camp, open, water)).toBe(ice('water'));
