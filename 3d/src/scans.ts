@@ -111,7 +111,7 @@ export const CRYSTALS = `float crystals(vec2 p, float far) {
  * `small`: loose stones, gone between these distances. `moss`: out in the woods.
  */
 export function rockMat(tex: Textures, key: string, moss: boolean, small?: [number, number]): THREE.MeshLambertMaterial {
-  const fine = small ? '0.8' : '0.42'; scanned();
+  const fine = small ? '0.8' : '0.42', per = small ? '1.125' : '2.143'; scanned(); // `per`: the moss's picture is 1.1 m across, whatever the stone's
   return patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
     key, cut: !small, fade: small, shine: { wet: 1 }, uniforms: { uStone: { value: tex.stone }, uForm: FORM, uGround: GROUND, ...(moss ? { uMoss: { value: tex.moss }, uLitter: { value: tex.litter } } : {}) },
     vpars: 'attribute vec3 tangent; uniform highp sampler2D uGround; varying vec3 vLean; varying vec2 vAt; varying float vFoot;',
@@ -123,36 +123,46 @@ export function rockMat(tex: Textures, key: string, moss: boolean, small?: [numb
           // The same two triangles to a square of the grid that the ground is drawn with.
           vec3 at = (modelMatrix * wpp).xyz; ivec2 q = ivec2(floor(at.xz)); vec2 b = at.xz - vec2(q); bool far = b.x + b.y > 1.0; if (far) b = 1.0 - b.yx;
           float g = texelFetch(uGround, far ? q + 1 : q, 0).r; vFoot = at.y - g - (texelFetch(uGround, q + ivec2(1, 0), 0).r - g) * b.x - (texelFetch(uGround, q + ivec2(0, 1), 0).r - g) * b.y;`,
-    pars: `uniform sampler2D uStone, uForm; varying vec3 vLean; varying vec2 vAt; varying float vFoot; vec3 gUp; ${moss ? 'uniform sampler2D uMoss, uLitter;' : ''} ${CRYSTALS}`,
+    pars: `uniform sampler2D uStone, uForm; varying vec3 vLean; varying vec2 vAt; varying float vFoot; vec3 gUp; ${moss ? 'uniform sampler2D uMoss, uLitter;\n#define MOSSY(o) smoothstep(0.42, 0.34, dot(texture2D(uForm, vAt + (o)).rgb, vec3(0.299, 0.587, 0.114)))\n' : ''} ${CRYSTALS}`,
     color: `{
-        vec3 f = texture2D(uForm, vAt).rgb, up = normalize(vWN), an = abs(up), t = vec3(0.0); vec2 p = vWP.xz; float tone = dot(f, vec3(0.299, 0.587, 0.114));
+        vec3 f = texture2D(uForm, vAt).rgb, up = normalize(vWN), an = abs(up), t = vec3(0.0); vec2 p = vWP.xz; float tone = dot(f, vec3(0.299, 0.587, 0.114)), near = 0.0;${moss ? ' vec2 px = vec2(0.0), py = px; vec3 tuft = vec3(0.44); float hem = 0.0, dim = 1.0, rough = 0.0;' : ''}
         gUp = up + normalize(vLean) * (f.b - tone) * 4.316 + normalize(cross(vLean, up)) * (f.r - tone) * 5.454;
         if (uSheen > 0.5) {
           // Laid on along the nearest of 17 ways to the one it faces, so it's never drawn out; where two of them meet, the edge is as ragged as the crust itself.
           vec3 w = normalize(up + (vec3(vnoise(vWP.xy * 31.0 + vWP.z * 7.0), vnoise(vWP.zy * 31.0 + 9.0), vnoise(vWP.xz * 31.0 + 5.0)) - 0.5) * 0.5), U = vec3(1.0, 0.0, 0.0), V = vec3(0.0, 0.0, 1.0);
           float turn = 0.0; if (w.y < 0.85) { turn = floor(atan(w.z, w.x) * 1.27324 + 0.5); float a = turn * 0.785398, e = w.y > 0.38 ? 0.64 : 0.0; U = vec3(-sin(a), 0.0, cos(a)); V = vec3(-e * cos(a), sqrt(1.0 - e * e), -e * sin(a)); }
-          vec2 px = vec2(dot(dFdx(vWP), U), dot(dFdx(vWP), V)) * ${fine}, py = vec2(dot(dFdy(vWP), U), dot(dFdy(vWP), V)) * ${fine};
+          ${moss ? '' : 'vec2 px, py; '}px = vec2(dot(dFdx(vWP), U), dot(dFdx(vWP), V)) * ${fine}; py = vec2(dot(dFdy(vWP), U), dot(dFdy(vWP), V)) * ${fine};
           p = vec2(dot(vWP, U), dot(vWP, V)) * ${fine} + turn * 0.37; t = textureGrad(uStone, p, px, py).rgb;
           // Close by, that crust has its own ups and downs.
-          float dist = distance(vWP, uEye), near = 1.0 - smoothstep(5.0, 11.0, dist);
+          float dist = distance(vWP, uEye); near = 1.0 - smoothstep(5.0, 11.0, dist);
           if (near > 0.0) { vec2 s = (vec2(textureGrad(uStone, p + vec2(0.0016, 0.0), px, py).g, textureGrad(uStone, p + vec2(0.0, 0.0016), px, py).g) - t.g) * 1.7 * near; gUp -= U * s.x + V * s.y; t *= crystals(p / ${fine}, dist); }
         } else t = texture2D(uStone, an.y > 0.6 ? vWP.xz * ${fine} : an.x > an.z ? vWP.zy * ${fine} + 0.37 : vWP.xy * ${fine} + 0.71).rgb; // slow devices look it up from one of three sides
         ${small && !moss ? 't = mix(vec3(0.46), t, 0.4); gUp = mix(gUp, up, 0.4); // the waves have washed these smooth' : ''}
         gUp = normalize(gUp);
         float m = smoothstep(0.42, 0.34, tone);
-        ${moss ? '' : 'tone = mix(tone, 0.56, m); m = 0.0;'}
+        ${moss ? `float s = m, by = smoothstep(0.6, 1.0, near); if (by > 0.0) for (int i = 0; i < 4; i++) s += MOSSY(vec2(i < 2 ? 0.0065 : 0.002, i < 2 ? 0.002 : -0.0065) * (i % 2 == 0 ? 1.0 : -1.0));
+        if (uSheen > 0.5 && (s > 0.01${small ? '' : ' || vFoot < 0.4'})) tuft = textureGrad(uMoss, p * ${per}, px * ${per}, py * ${per}).rgb;
+        if (by > 0.0 && s > 0.01 && s < 4.99) {
+          // Close by, moss doesn't end along a line: its longer sprigs reach out over the stone, it's thin and brown at its edge, and it stands a finger high and shades the stone beside it.
+          for (int i = 0; i < 4; i++) s += MOSSY(vec2(i < 2 ? 0.0024 : -0.0021, i < 2 ? 0.0021 : 0.0024) * (i % 2 == 0 ? 1.0 : -1.0));
+          s /= 9.0; vec3 dx = dFdx(vWP), dy = dFdy(vWP), a = cross(dy, up), b = cross(up, dx); float crisp = smoothstep(0.012, 0.003, length(dx) + length(dy)); // are single sprigs big enough to see?
+          float full = smoothstep(0.38, 0.64, s + (tuft.g - 0.44) * mix(0.6, 1.5, crisp)) * smoothstep(0.02, 0.12, s); hem = by * smoothstep(1.0, 0.45, s); m = mix(m, full, by);
+          float h = 0.028 * smoothstep(0.1, 0.9, s) + 0.008 * tuft.g * full * crisp, d = dot(dx, a); rough = gUp.y;
+          gUp = normalize(gUp - by * mix(0.35, 1.0, crisp) * clamp((dFdx(h) * a + dFdy(h) * b) * sign(d) / max(abs(d), 1e-9), -0.6, 0.6)); gUp.y = max(gUp.y, rough - 0.25); rough -= gUp.y; // (snow lies by the cushion's shape, not by each sprig's)
+          tone = mix(tone, max(tone, 0.5), by * (1.0 - full)); dim = 1.0 - 0.4 * by * smoothstep(0.03, 0.5, s) * (1.0 - full);
+        }` : 'tone = mix(tone, 0.56, m); m = 0.0;'}
         // Darker toward its foot, where less of the sky reaches, and stained by the soil.
-        diffuseColor.rgb *= t * t * max(tone, 0.36) * max(tone, 0.36) * 9.0 * mix(${moss ? 'vec3(0.62, 0.55, 0.47)' : 'vec3(0.7)'}, vec3(1.0), smoothstep(0.0, ${small ? '0.08' : '0.26'}, vFoot));
+        diffuseColor.rgb *= t * t * max(tone, 0.36) * max(tone, 0.36) * 9.0 * mix(${moss ? 'vec3(0.62, 0.55, 0.47)' : 'vec3(0.7)'}, vec3(1.0), smoothstep(0.0, ${small ? '0.08' : '0.26'}, vFoot))${moss ? ' * dim' : ''};
         ${small ? 'diffuseColor.rgb *= 1.0 - 0.5 * smoothstep(0.22, 0.02, vWP.y); // wet by the water' : ''}
         ${moss && !small ? `// Moss creeps up it in places, and needles lie against its foot as they lie on the ground there.
         if (uSheen > 0.5) m = max(m, smoothstep(0.22, 0.12, vFoot + (t.g - 0.45) * 0.3) * smoothstep(0.56, 0.68, vnoise(vWP.xz * 1.7 + 3.0)));
-        ` : ''}${moss ? `if (m > 0.01) { vec3 c = uSheen < 0.5 ? vec3(0.44, 0.45, 0.35) * (0.6 + 0.85 * t.g) : texture2D(uMoss, (an.y > 0.5 ? vWP.xz : an.x > an.z ? vWP.zy : vWP.xy) * 0.9).rgb; diffuseColor.rgb = mix(diffuseColor.rgb, c * c * vec3(0.5, 0.485, 0.2) * min(tone, 0.4) * 3.6, m); }
+        ` : ''}${moss ? `if (m > 0.01) { vec3 c = uSheen < 0.5 ? vec3(0.44, 0.45, 0.35) * (0.6 + 0.85 * t.g) : tuft; diffuseColor.rgb = mix(diffuseColor.rgb, c * c * mix(vec3(0.5, 0.485, 0.2), vec3(0.43, 0.36, 0.17), hem) * min(tone, 0.4) * 3.6, m); }
         ` : ''}${moss && !small ? `if (vFoot < 0.16) {
           vec3 c = uSheen < 0.5 ? vec3(0.42) : texture2D(uLitter, p * 1.24).rgb; float lie = smoothstep(0.07, 0.025, vFoot + (0.42 - c.g) * 0.16 + (t.g - 0.45) * 0.12);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.057, 0.030) * c * (c + 0.12) * 3.6, lie); gUp = normalize(mix(gUp, vec3(0.0, 1.0, 0.0), lie * 0.7));
         }` : ''}
         if (uSnow > 0.25 || uRime > 0.0) {
-          float lie = smoothstep(0.56, 0.70, gUp.y * 0.35 + up.y * 0.65 + (t.g - 0.5) * 0.22 + 0.3 * (smoothstep(0.25, 0.9, uSnow) - 1.0)) * smoothstep(0.25, 0.6, uSnow);
+          float lie = smoothstep(0.56, 0.70, ${moss ? '(gUp.y + rough)' : 'gUp.y'} * 0.35 + up.y * 0.65 + (t.g - 0.5) * 0.22 + 0.3 * (smoothstep(0.25, 0.9, uSnow) - 1.0)) * smoothstep(0.25, 0.6, uSnow);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * 0.45);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.79, 0.85), lie); gUp = normalize(mix(gUp, up, lie));
           // Blown up against its foot, and lying as the ground does.
