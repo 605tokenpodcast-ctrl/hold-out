@@ -4,10 +4,13 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { begin } from '../src/acts';
 import { ACTS } from '../src/acts/index';
+import { loadActs } from '../src/acts/late';
 import { BONE } from '../src/figure';
 import { unpackModel } from '../src/models';
 import { FACE, NEEDS, POSE, SKIN, TURN, mixed, needsOf, shown, stance, type Need, type State } from '../src/needs';
 import { Person, strideRate, type PersonState } from '../src/people';
+
+await loadActs();
 
 const fine: State = { stomach: 1500, slow: 1, lost: 0, hydration: 85, fatigue: 10, morale: 60, core: 98.6, wetness: 0, cut: -1, sprain: 0, ill: 0, blind: 0, glare: 0 };
 const BAD: Record<Exclude<Need, 'cheer'>, Partial<State>> = { hungry: { stomach: 0, slow: 1.25 }, thirsty: { hydration: 8 }, tired: { fatigue: 95 }, low: { morale: 5 }, fedup: { morale: 37 }, cold: { core: 94 }, soaked: { wetness: 90 }, hurt: { cut: 2000 }, sick: { ill: 2000 }, blind: { blind: 60 } };

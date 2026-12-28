@@ -49,7 +49,7 @@ import { DETAIL, freeModels, modelReady } from './models';
 import { Sky } from './sky';
 import { Camp, inHearth, ringOf } from './camp';
 import { beatsIn, begin, lastsFor, packOff, saysOf, type Act, type Doing as Showing } from './acts';
-import { ACTS, actFor } from './acts/index';
+import { ACTS, actFor, loadActs } from './acts/late';
 import { Animals, facing } from './animals';
 import { Way, reach, standFor, type Aim } from './approach';
 import { FUR, beastsReady } from './beasts';
@@ -679,7 +679,7 @@ export default class World3D implements World {
 
   runAction(a: Action, after?: () => void) {
     if (this.busy || a.disabled || this.g.s.exit) return;
-    this.busy = true;
+    this.busy = true; void loadActs();
     const g = this.g, deed = deedOf(a, g), lead = a.id === 'build-campfire' ? LAYING : 0, mine = a.st === undefined ? undefined : g.s.structures.find((o) => o.id === a.st), sp = a.obj === undefined ? undefined : this.plants.spots.get(a.obj);
     // A fire on your hearth is seen to from in there.
     const name = deed && !lead ? null : this.actOf(a, mine); if (!this.room && (deed || name && ACTS[name].fire) && mine?.type === 'campfire' && inHearth(g, mine) && this.enterable()) this.enterShelter();

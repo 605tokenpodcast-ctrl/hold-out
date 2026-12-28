@@ -8,11 +8,14 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { beatsIn, begin, clockAt, lastsFor, type Act, type Doing, type Hands, type Put } from '../src/acts';
 import { ACTS, PROPS, actFor } from '../src/acts/index';
+import { loadActs } from '../src/acts/late';
 import { Stuffs } from '../src/acts/stuff';
 import { BONE } from '../src/figure';
 import { KEYS, REST, type Hold } from '../src/hold';
 import { Person } from '../src/people';
 import { RECIPES } from '../../src/sim/data';
+
+await loadActs();
 
 /** How far each tool goes from where the right hand has it: to its head, and to its butt, metres. */
 const LONG: Record<string, [number, number]> = { axe: [0.672, 0.097], hatchet: [0.363, 0.07], saw: [0.725, 0.046], knife: [0.18, 0.074], chisel: [1.012, 0.42], rod: [1.9, 0.17], stick: [0.47, 0.13], radio: [0.24, 0.05] };

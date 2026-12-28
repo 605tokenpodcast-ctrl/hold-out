@@ -5,6 +5,7 @@ import { beastsReady, loadBeasts } from './beasts';
 import { loadHands } from './bow';
 import { WindowFrost } from './frost';
 import { loadGear, loadRaised } from './gear';
+import { loadActs } from './acts/late';
 import { loadModel } from './models';
 import { music } from './music';
 import { loadPhotos, photosReady } from './photos';
@@ -61,14 +62,14 @@ export class Ui3D extends Ui {
    * been going may open on a kill by its camp, or with your toboggan behind you, so for that those and the camp's things get a moment to come first.
    */
   start(...run: Parameters<Ui['start']>) {
-    if (this.waiting) return;
+    if (this.waiting) return; void loadActs();
     const isNew = run[0].minute <= START_MINUTE, go = () => { super.start(...run); void loadBeasts().then(loadHands).then(() => loadModel('medic')); };
     if (photosReady() && (isNew || beastsReady())) { go(); return; }
     this.waiting = true;
     const note = document.createElement('div');
     note.className = 'fetching'; note.setAttribute('role', 'status'); note.textContent = 'Getting the forest ready…';
     document.body.append(note);
-    const seen = isNew ? loadPhotos() : loadPhotos().then(() => Promise.race([Promise.all([loadGear().then(loadBeasts), run[0].inv.toboggan ? loadModel('sled') : null, run[0].structures.length || run[0].iceHoles?.length ? loadRaised() : null]), new Promise<void>((r) => { setTimeout(r, MOMENT); })]));
+    const seen = isNew ? loadPhotos() : loadPhotos().then(() => Promise.race([Promise.all([loadGear().then(loadBeasts), run[0].inv.toboggan ? loadModel('sled') : null, run[0].structures.length || run[0].iceHoles?.length ? loadRaised() : null, loadActs()]), new Promise<void>((r) => { setTimeout(r, MOMENT); })]));
     void seen.then(() => { note.remove(); this.waiting = false; go(); });
   }
   private waiting = false;

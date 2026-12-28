@@ -14,7 +14,7 @@ import { bodyAt, cadence, footAt, running } from './gait';
 import { FACE, POSE, SKIN, mixed, shown, stance, type Need, type Needs } from './needs';
 import { KEYS, REST, type Hold } from './hold';
 import { FireProps, firePose, fireTools, type FireTool } from './firepose';
-import { PROPS } from './acts/index';
+import { PROPS } from './acts/late';
 import { Stuffs } from './acts/stuff';
 import type { Textures } from './paint';
 import { Build, STEEL, clamp, dispose, mix, patch } from './kit';
