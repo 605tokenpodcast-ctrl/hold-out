@@ -877,7 +877,7 @@ export default class World3D implements World {
     for (const b of beatsIn(A.doing, A.last, ms)) {
       const [x, y, z] = act.spot ?? [0, 0.9, -0.4]; if (b.chip) this.you.fist(b.chip, at); else from(this.you.root, x, y, z, at);
       if (T.tree && b.what === 'strike') this.jolt(T.tree, b.k ?? 1);
-      foley({ what: b.what, job: T.id, tool: T.tool, edge: T.edge, k: b.k ?? 1, say: b.say, icy: T.icy, last: b.last, at: { x: at.x / S, y: at.z / S } });
+      foley({ what: b.what, job: T.id, tool: T.tool, edge: T.edge, k: b.k ?? 1, say: b.say, icy: T.icy, last: b.last, at: Math.hypot(at.x - this.you.root.position.x, at.z - this.you.root.position.z) < 1.5 * S ? null : { x: at.x / S, y: at.z / S } }); // (at your own hands it's you, not a place: that would ring off the trees every time)
       if (act.flies && (b.chip || (b.k ?? 1) > 0.35 && (b.what === 'strike' || b.what === 'dig' || T.pose === 'saw' && b.what === 'push'))) chips(this.room?.smoke ?? this.puffs, act.flies, at, this.you.root.position.x, this.you.root.position.z, b.k ?? 1, this.room ? 0.6 : mix(1, 0.32, this.sky.dark));
     }
     A.last = Math.max(A.last, ms);
