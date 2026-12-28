@@ -74,7 +74,7 @@ import { cough, pop } from './firenoise';
 import { HuntLook, jobSpot, type JobSpot } from './hunt3d';
 import { lieOf } from './guts';
 import { RideShow, craft, lookOver, freeRides, medic } from './rides';
-import { Room, RoomMats, OUTLOOK } from './room';
+import { KNEELING, Room, RoomMats, OUTLOOK } from './room';
 import { Tracks, wade } from './tracks';
 import { Contact, type Patch } from './contact';
 import { Drifts } from './drifts';
@@ -689,9 +689,9 @@ export default class World3D implements World {
     const act = name ? ACTS[name] : null, stem = sp && isTree(sp.o.type) ? this.plants.trunkAt(sp, act?.spot?.[1] ?? 1) : null, doing = act && begin(name!, act, lead || clamp(a.minutes * 22, 500, 3200), stem?.r);
     const T: Task = this.task = { id: a.id, tool: a.tool, pose: workFor(a.id, a.tool)?.pose ?? 'bend', edge: g.s.gear.edge, icy: false, act: null, way: null, at: stem ?? (pt ? { x: pt.x * S, z: pt.y * S, r: (pt as JobSpot).r ?? 0, sides: (pt as JobSpot).turn === undefined ? this.bellyOf(a.id) : [(pt as JobSpot).turn!] } : this.room ? null : this.aimFor(a)), round: 0, tree: stem ? sp : undefined, face: null, side: 0, pack: !!doing && packOff(doing) };
     const wait = this.setOff(T, deed ? [0, 0, -AWAY[deed]] : act?.spot, act), t0 = performance.now() + wait, real = wait + (deed ? lead + LASTS[deed] : doing ? lastsFor(doing) : clamp(a.minutes * 22, 500, 3200));
-    this.left = null; this.you.tidy(); if (doing) T.act = { doing, t0, last: -1 }; if (doing && !T.way && !T.at) T.face = this.sideOn(T, TURNED);
+    this.left = null; this.you.tidy(); if (doing) T.act = { doing, t0, last: -1 }; if (doing && !T.way && !T.at && !this.room) T.face = this.sideOn(T, TURNED);
     this.ui.showProgress(a.label, a.minutes, real);
-    if (a.id === 'sleep') this.later(real - 1100, () => { this.cam.fadeTo = 0; });
+    if (a.id === 'sleep') this.later(real - (this.room ? 600 : 1100), () => { this.cam.fadeTo = 0; });
     if (a.id === 'smoke') { const n = (k: string) => g.count(k); this.camp.smoking = { fish: n('fish_raw') + n('fish_cooked'), meat: n('meat_raw') + n('meat_cooked') }; this.camp.refresh(); }
     if (steams(a.id)) { if (this.room) this.room.steaming = true; else this.camp.steaming = true; }
     this.camp.smudging = a.id === 'cure'; this.doing = deed ? { it: new Doing(deed, g, LASTS[deed]), wait: wait + lead } : null;
@@ -750,13 +750,13 @@ export default class World3D implements World {
   private setOff(T: Task, spot: readonly [number, number, number] | undefined, act: Act | null): number {
     const R = this.room, W = reach(spot ?? [0, 0, -1], act?.toward, T.at?.r); T.round = W.round;
     let to: { x: number; z: number; yaw: number } | null = null; const here = R ? { ...R.pos, yaw: this.yaw } : { x: this.own.x, z: this.own.z, yaw: this.yaw };
-    if (R) { T.at = null; if (this.doing || act?.fire || !act) { if (spot) { to = R.fireside(W.far); to.yaw -= W.round; } } } else if (T.at && spot) {
+    if (R) { T.at = null; if (spot || act) to = R.placeFor(T.id, act, W); } else if (T.at && spot) {
       const g = this.g, A = T.at, near: Aim[] = []; this.solidsNear(near);
       const free = (x: number, z: number) => g.canWalk(Math.floor(x / S), Math.floor(z / S)) && Math.abs(this.floor(x / S, z / S) - this.own.y) < 0.75 && !near.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 0.2 && Math.hypot(c.x - A.x, c.z - A.z) > c.r + 0.15);
       if (Math.hypot(A.x - here.x, A.z - here.z) < 5) to = standFor(here, A, W, free);
     }
     if (!to) return 0;
-    const it = new Way(here, to); T.way = { it, t0: performance.now() }; return it.wait;
+    const it = R ? R.wayTo(here, to) : new Way(here, to); T.way = { it, t0: performance.now() }; return it.wait;
   }
   /** Each frame: along that way, with a step for each stride of it; round to face the work; and the eye a little to one side, so that your own back isn't before it (unless you've just looked about, or asked for less motion). */
   private nearing = false;
@@ -778,15 +778,15 @@ export default class World3D implements World {
     const N = T ?? this.aside; if (N && N.face !== null && !W) this.yaw += turnBy(this.yaw, N.face) * Math.min(1, dt * 6.5);
     // The eye leans in a little to watch, and out again after.
     const low = N?.act?.doing.act.low, near = !still && !!N?.act && !this.nearing, C = this.cam, e = Math.min(1, dt * (near ? 2.4 : 1.3)); C.near += ((near ? 1 : 0) - C.near) * e; C.low += ((near && low ? low === 'stoop' ? 0.45 : 1 : 0) - C.low) * e;
-    if (!T || !(W || T.at) || still || this.now - C.lookAt < 1400) return;
-    const c = R ? R.spin : C, yaw = W ? W.it.to.yaw : this.yaw, now = turnBy(-yaw, c.yaw); if (R && !R.walled) return;
+    if (!T || !(W || T.at) || R || still || this.now - C.lookAt < 1400) return; // (a room's eye goes its own way: Room.watch)
+    const c = C, yaw = W ? W.it.to.yaw : this.yaw, now = turnBy(-yaw, c.yaw);
     // To whichever side is nearer; but not to the side your pack stands on, if it needn't.
-    if (!T.side) { const first = T.pack ? 1 : now > 0 ? 1 : -1, open = (s: number) => !!R || this.openTo(-yaw + s * SIDEWAYS); T.side = Math.abs(now) > SIDEWAYS && Math.abs(now) < BEYOND && now * first > 0 ? 9 : open(first) ? first : open(-first) ? -first : 9; }
+    if (!T.side) { const first = T.pack ? 1 : now > 0 ? 1 : -1, open = (s: number) => this.openTo(-yaw + s * SIDEWAYS); T.side = Math.abs(now) > SIDEWAYS && Math.abs(now) < BEYOND && now * first > 0 ? 9 : open(first) ? first : open(-first) ? -first : 9; }
     if (T.side < 9) { const off = turnBy(c.yaw, -yaw + T.side * (now * T.side > BEYOND - 0.35 ? BEYOND - 0.35 : SIDEWAYS)); if (Math.abs(off) < 2.4) c.yaw += off * Math.min(1, dt * 2.2); }
   }
   /** Which way to turn for a job that's done wherever you are: side-on to the eye or a little more, so that your hands are seen and not your back, by as little as will do it; and with your pack off, so that you're between it and the eye and not behind it. */
   private sideOn(T: Task, by: number): number {
-    const c = this.room ? this.room.spin : this.cam, now = turnBy(-this.yaw, c.yaw), side = T.pack ? 1 : now < 0 ? -1 : 1;
+    const c = this.cam, now = turnBy(-this.yaw, c.yaw), side = T.pack ? 1 : now < 0 ? -1 : 1;
     return now * side >= by - 0.5 && now * side < 2.6 ? this.yaw : side * by - c.yaw;
   }
   /** What a job is shown as. */
@@ -885,7 +885,7 @@ export default class World3D implements World {
     const had = this.had; if (!had || this.ui.paused() && innerWidth < 900) return; // on a phone the pack lies over the picture: it's shown as you close it
     this.had = null; if (this.task || this.walking || this.stalk || this.g.s.exit) return;
     const name = this.actOf(had); if (!name) return;
-    this.left = null; this.aside = { id: had.id, pose: 'bend', edge: 0, icy: false, act: { doing: begin(name, ACTS[name], 1300), t0: this.now, last: -1 }, way: null, at: null, round: 0, face: null, side: 0, pack: false }; this.aside.face = this.sideOn(this.aside, ASIDE);
+    this.left = null; this.aside = { id: had.id, pose: 'bend', edge: 0, icy: false, act: { doing: begin(name, ACTS[name], 1300), t0: this.now, last: -1 }, way: null, at: null, round: 0, face: null, side: 0, pack: false }; if (!this.room) this.aside.face = this.sideOn(this.aside, ASIDE);
     begun({ id: had.id, label: had.item ? `Eat ${RESOURCES[had.item]?.name.toLowerCase()}` : had.id }, this.g, lastsFor(this.aside.act!.doing) / 1000, 'own', saysOf(ACTS[name]));
   }
   /** A blow goes up through the tree: it shivers, and snow comes off its boughs, or a few leaves in the fall. */
@@ -1154,6 +1154,11 @@ export default class World3D implements World {
     const step = turnBy(this.turnedBy, want) * Math.min(1, dt * (show ? 2.4 : 9)), most = dt * (show ? 1.9 : 12);
     return this.turnedBy += clamp(step, -most, most);
   }
+  /** The room's told what's in your hands, so that it isn't lying about as well; and where you're at it, for the eye to go round to (indoors.ts). */
+  private atWork(R: Room, still: boolean) {
+    const T = this.task ?? this.aside, A = (T ?? (this.walking ? null : this.left))?.act, to = T?.way?.it.to;
+    R.using(A?.doing.name ?? null, A ? this.now - A.t0 : 0); R.watch(T ? A?.doing.act ?? (this.doing ? KNEELING : null) : null, to?.x ?? R.pos.x, to?.z ?? R.pos.z, to?.yaw ?? this.yaw, still, T?.pack);
+  }
   /** #207: somewhere near you that's dripping in a thaw: a shelter's roof if you're by one, or a spruce's low boughs, mostly in front of the camera. */
   private wet = (): Hang | null => {
     const lip = this.camp.lips.find((l) => Math.hypot(l.x - this.me.x, l.z - this.me.z) < 9);
@@ -1205,8 +1210,9 @@ export default class World3D implements World {
     // In deep winter's snow you go down in it, as far as the rules have you wade.
     const D = this.doing; this.approach(dt, !!still);
     const W = this.task, go = this.walking || this.nearing, lit = !!D && D.wait <= 0, A = (W ?? this.aside)?.act, depth = this.room || this.lying || s.exit || D ? 0 : wadeDepth(g); this.sunk += (sunkBy(depth, !!W && !this.nearing) - this.sunk) * Math.min(1, dt * 6);
+    if (this.room) this.atWork(this.room, !!still);
     const st: PersonState = {
-      stride: go ? this.stride : null, speed: this.speed, deep: go && !this.room ? Math.max(this.wading(), highStep(depth)) : 0, shoes: this.shod() && !D && !s.dry, /* (nobody kneels in snowshoes, or straps them on over socks) */ ground: this.room ? undefined : this.under, water: this.room ? undefined : this.pool, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now,
+      stride: go ? this.stride : null, speed: this.speed, deep: go && !this.room ? Math.max(this.wading(), highStep(depth)) : 0, shoes: this.shod() && !D && !s.dry, /* (nobody kneels in snowshoes, or straps them on over socks) */ ground: this.room ? this.room.under : this.under, water: this.room ? undefined : this.pool, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now,
       work: D && lit ? { tool: TOOL[D.it.deed], strokes: D.it.strokes, thick: D.it.thick } : null, act: A && !lit && this.now >= A.t0 ? { doing: A.doing, ms: this.now - A.t0 } : null, sway: still || this.inside ? 0 : buffet(windHere(g.climate.weather, this.exposure()), this.now),
       // #142: frost gathers on the hood and shoulders in bitter air (°F), and melts off inside.
       rime: this.room ? 0 : clamp((8 - g.air) / 30), garb: this.clothes.of(g), tuck: s.tucked ? 1 : 0, open: undone(!!s.coatOpen, A && !lit && this.now >= A.t0 ? A.doing.name : '', this.now - (A?.t0 ?? 0)), bears: this.bears, laden: this.laden,
@@ -1214,7 +1220,7 @@ export default class World3D implements World {
       clutch: s.tucked && !still ? ease(1.2, 2, this.stood) * (1 - ease(6, 7, (this.stood - 1.2) % 13)) : 0, jaw: ease(0, 350, this.now - this.sore) * (1 - ease(2600, 3300, this.now - this.sore)),
     };
     const R = this.you.root;
-    if (this.room) R.position.set(this.room.pos.x, 0.02, this.room.pos.z); else { R.position.copy(this.own); R.position.y -= this.sunk; }
+    if (this.room) R.position.copy(this.room.at); else { R.position.copy(this.own); R.position.y -= this.sunk; }
     R.rotation.y = this.yaw + this.facingYou(dt, R.position);
     this.you.update(dt, this.now, st); this.hunt.wear(this.you, dt, !!this.room);
     if (this.lastStep !== this.shaken) {
