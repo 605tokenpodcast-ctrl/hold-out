@@ -36,7 +36,7 @@ import { HOLE, between, cut, cutReady, front, frontReady, gear, gearMats, gearRe
 import { lodgeSnow, lodgeSticks } from './lodge';
 import { CLOTH } from './cloth';
 import PITCHED from './art/tarp.json';
-import { BODY, CHIMNEY, hullOf, type Hull } from './eye';
+import { BODY, CABIN_ROWS, CHIMNEY, HEAPED, hullOf, stepOf, type Hull } from './eye';
 import type { Land } from './land';
 import type { Patch } from './contact';
 import { leaks } from './drafts';
@@ -48,7 +48,7 @@ import { HearthUse, chimneyStain, sootyChimney } from './soot';
 import { steamTone } from './drying';
 import { Sap, burnOf, freshLog, greenLogsOf, greenPile, gutter, lie, woodKey } from './burning';
 import { ChimneyFire, blackened, chimneySmoke, flueKey } from './chimney';
-import { FireMarks } from './firemarks';
+import { FIRE_COLD, FireMarks, dawnAfter } from './firemarks';
 import { PotUse, fireSteam, sootOf, sootyPot } from './pot';
 import { LAID, rock, rockMat, scan, scanMat, type Scan } from './scans';
 import { bent, carvedMan } from './things';
@@ -123,7 +123,7 @@ export function lipOf(type: string): V[] {
 }
 
 export class CampMats {
-  readonly bark: Grain; readonly wood: Grain; /** Green logs (#291): the same bark, sawn the other day. */ readonly spruce: Grain; readonly birch: Grain; readonly bough; readonly thatch; readonly eaves; readonly plain; readonly cloth; readonly tarp; readonly hide; readonly duff; readonly earth; readonly snow; readonly cut; readonly void; readonly ember; readonly char: Grain; readonly window; readonly rock; readonly raw = rawMat(); readonly scan; readonly indoors; readonly all: THREE.Material[];
+  readonly bark: Grain; readonly wood: Grain; /** Green logs (#291): the same bark, sawn the other day. */ readonly spruce: Grain; readonly birch: Grain; readonly bough; readonly thatch; readonly eaves; readonly plain; readonly cloth; readonly tarp; readonly hide; readonly duff; readonly earth; readonly snow; readonly cut; readonly void; readonly ember; readonly char: Grain; readonly window; readonly rock; readonly scorch; readonly raw = rawMat(); readonly scan; readonly indoors; readonly all: THREE.Material[];
   /** Firelight through a worn cabin's walls (#254). */
   readonly seam = seamMat();
   private made: ReturnType<typeof gearMats> | null = null;
@@ -180,12 +180,28 @@ export class CampMats {
     this.ember = new THREE.MeshBasicMaterial({ color: 0xff5a1c, toneMapped: false });
     this.window = new THREE.MeshBasicMaterial({ color: 0x0c0e12 });
     this.rock = rockMat(tex, 'c-rock', false);
+    this.scorch = patch(new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), { key: 'c-scorch', shine: { wet: 0.5 }, uniforms: FIRE_COLD.uniforms, pars: FIRE_COLD.pars, color: SCORCHED });
     /** Scanned things, outside and in a shelter; null when they didn't come. */
     this.scan = scanMat(tex, 'camp'); this.indoors = scanMat(tex, 'in');
-    this.all = [timber, char, this.bough, this.thatch, this.eaves, this.plain, this.cloth, this.tarp, this.hide, this.duff, this.earth, this.void, this.snow, this.cut, this.ember, this.window, this.rock, this.raw, this.seam, ...(this.scan && this.indoors ? [this.scan, this.indoors] : [])];
+    this.all = [timber, char, this.bough, this.thatch, this.eaves, this.plain, this.cloth, this.tarp, this.hide, this.duff, this.earth, this.void, this.snow, this.cut, this.ember, this.window, this.rock, this.scorch, this.raw, this.seam, ...(this.scan && this.indoors ? [this.scan, this.indoors] : [])];
     for (const m of this.all) homely(m); // any of them may go into a shelter
   }
 }
+/**
+ * Where a fire has been put out: the ground burnt black, ash kicked out over that and thinning away, crumbs of charcoal, and clods of whatever you kicked over it. Its corners carry how far out they
+ * are (red, 0 to 1) and which way (green and blue). New snow comes over it as it falls, as over the stones of a cold one (firemarks.ts).
+ */
+const SCORCHED = `{
+    float r = vColor.r, w = 0.0, best = 1.5; vec2 p = vWP.xz, d = normalize(vColor.gb * 2.0 - 1.0 + 0.001);
+    for (int i = 0; i < 3; i++) { float a = distance(p, uMelt[i].xy); if (uAsh[i].w > 0.5 && a < best) { best = a; w = uMelt[i].w; } }
+    vec2 q = mat2(0.79, 0.61, -0.61, 0.79) * p + 0.05 * vec2(vnoise(p * 8.0), vnoise(p.yx * 8.0 + 5.0)); // (bent and turned, or what's strewn stands in rows)
+    float n = 0.5 * vnoise(p * 5.0) + 0.32 * vnoise(p.yx * 12.0 + 3.0) + 0.18 * vnoise(q * 41.0), flung = vnoise(d * 4.0 + 9.0) * 0.65 + vnoise(d * 11.0 + r * 1.7) * 0.35;
+    float black = smoothstep(0.09, -0.09, r - 0.44 - (n - 0.5) * 0.55), ash = smoothstep(0.46, 0.66, n + 0.42 * flung - 0.55 * r) * smoothstep(1.0, 0.55, r), crumb = smoothstep(0.0, 0.05, 0.62 * vnoise(q * 47.0) + 0.38 * vnoise(q.yx * 19.0 + 7.0) - 0.7 - 0.12 * r) * smoothstep(0.85, 0.6, r);
+    float clod = smoothstep(0.6, 0.86, 0.75 * vnoise(q * 8.0 + 21.0) + 0.25 * vnoise(q * 23.0) + 0.2 * (n - 0.5)) * smoothstep(0.55, 0.25, r);
+    vec3 c = mix(vec3(0.022, 0.018, 0.016) * (0.7 + 0.9 * n), vec3(0.235, 0.225, 0.215) * (0.6 + 0.7 * n), ash * (0.35 + 0.65 * smoothstep(0.1, 0.5, r)));
+    c = mix(c, mix(vec3(0.075, 0.055, 0.038), vec3(0.62, 0.64, 0.68), smoothstep(0.25, 0.7, uSnow)) * (0.75 + 0.4 * n), clod * 0.85); c = mix(c, vec3(0.012), crumb);
+    diffuseColor = vec4(c, max(max(black * 0.95, clod * 0.85), max(ash * 0.72, crumb * 0.9)) * (1.0 - smoothstep(0.15, 0.95, w * 1.3 + (n - 0.5) * 0.6)));
+  }`;
 /** Packed leaves, needles and earth, from the forest floor's own picture, laid on from three sides. */
 export function duffMat(tex: Textures, key: string, more: { color?: string; pars?: string; uniforms?: Record<string, THREE.IUniform>; snow?: boolean; wet?: number } = {}) {
   return patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { key, snow: more.snow ?? true, lie: [0.35, 0.9], cut: true, shine: { wet: more.wet ?? 0.6, grain: 0.012 }, uniforms: { uLitter: { value: tex.litter }, ...more.uniforms }, pars: `uniform sampler2D uLitter;${more.pars ?? ''}`, color: `{
@@ -234,17 +250,25 @@ export class Camp {
   private lays = new Map<number, [number, number]>();
   /** The fire you're about to lay: its tile, and where on it. */
   private laying: { x: number; y: number; at: [number, number] } | null = null;
-  /** Which way you face (the world tells it), for a fire that's there without your having been seen to lay it. */
-  facing: () => number = () => 0;
+  /** Which way you face (the world tells it): for a fire that's there without your having been seen to lay it, and for whatever else you've laid or stood up by hand. */
+  yaw: () => number = () => 0;
+  /** Which way each thing you made by hand in front of you stands: a tip-up, a net, a rack, a cache, a cairn, a snare off its runway. Kept on this device; what was there before it knew (`old`) stands as it always has. */
+  private turns = new Map<number, number>(); private old = new Set<number>();
+  /** What's in your hands just now, so that it isn't seen where it stood. */
+  private held: string | null = null;
   private key = '';
-  smoking: { fish: number; meat: number } | null = null;
-  /** Something's boiling or cooking on the fire you're at; where the pot stands; and how thick the steam may be on this device. */
-  steaming = false; steam = 1;
-  private pot: THREE.Vector3 | null = null; private use = new PotUse(); private boil = 0; private fed = new Map<number, number>();
+  /** What's being hung on the rack to smoke, and how much of that is up yet (0 to 1), once `strung` has said so. */
+  smoking: { fish: number; meat: number } | null = null; private hanging: { of: Camp['smoking']; k: number } | null = null;
+  /** Something's boiling or cooking on the fire you're at ('pan': held over it, so that the steam's off that and not the pot standing by); where the pot stands, and by which fire; and how thick the steam may be on this device. */
+  steaming: boolean | 'pot' | 'pan' = false; steam = 1;
+  private pot: THREE.Vector3 | null = null; private potBy = -1; private use = new PotUse(); private boil = 0; private fed = new Map<number, number>();
   private soot() { return this.g.s.kit.includes('pot') ? sootOf(this.use.count(this.g.s)) : 0; }
   /** What stands in the camp, and how each thing looked when its shapes were made. */
   private parts = new Map<string, { look: string; o: THREE.Object3D }>();
   private flames = new Map<number, Flame[]>();
+  /** Fires you've put out since the morning: the black patch each has left, with the ends of its wood and its stones kicked about on it (`till`: when that's gone too); and those going out just now, their flames sinking and the wet steaming off them (`t`: for how long). */
+  burnt: { st: Structure; at: THREE.Vector3; till: number }[] = [];
+  private dying: { f: Fire; flames: Flame[]; t: number; steam: number }[] = [];
   private kills: { look: string; it: Kill }[] = [];
   readonly beasts = new THREE.Group();
   /** Chimneys and smoke holes with a fire under them. */
@@ -276,9 +300,10 @@ export class Camp {
 
   /** `run`: whose shelters these are on this device ('' keeps nothing). */
   constructor(private g: Game, private land: Land, private plants: Plants, tex: Textures, private run = '') {
-    this.film = tex.flame; this.mats = new CampMats(tex); this.hearths = new HearthUse(g, run); this.marks = new FireMarks(g, run); void loadGear().then(loadRaised); for (const st of g.s.structures) if (st.type === 'campfire') { this.lastFuel.set(st.id, st.fuel); this.lays.set(st.id, [0, 0]); } // (one from before this device knew it: in the middle of its tile)
+    this.film = tex.flame; this.mats = new CampMats(tex); this.hearths = new HearthUse(g, run); this.marks = new FireMarks(g, run); void loadGear().then(loadRaised); for (const st of g.s.structures) { this.old.add(st.id); if (st.type === 'campfire') { this.lastFuel.set(st.id, st.fuel); this.lays.set(st.id, [0, 0]); } } // (one from before this device knew it: in the middle of its tile)
     if (run) try { for (const [id, x, y, k] of JSON.parse(shelf.getItem(`dirs.${run}`) ?? '[]') as number[][]) if (DIRS[k] && g.s.structures.some((st) => st.id === id && st.x === x && st.y === y)) this.dirs.set(id, k); } catch { /* storage blocked or spoilt */ }
     if (run) try { for (const [id, x, y, ox, oz] of JSON.parse(shelf.getItem(`fires.${run}`) ?? '[]') as number[][]) if (Math.abs(ox) <= 1 && Math.abs(oz) <= 1 && this.lays.has(id) && g.s.structures.some((st) => st.id === id && st.x === x && st.y === y)) this.lays.set(id, [ox, oz]); } catch { /* storage blocked or spoilt */ }
+    if (run) try { for (const [id, x, y, turn] of JSON.parse(shelf.getItem(`turns.${run}`) ?? '[]') as number[][]) if (Number.isFinite(turn) && g.s.structures.some((st) => st.id === id && st.x === x && st.y === y)) this.turns.set(id, turn); } catch { /* storage blocked or spoilt */ }
     if (run) try { for (const [x, y, ox, oz] of JSON.parse(shelf.getItem(`piles.${run}`) ?? '[]') as number[][]) if ([x, y, ox, oz].every(Number.isFinite)) this.piles.set(`${x},${y}`, [ox, oz]); } catch { /* storage blocked or spoilt */ }
   }
 
@@ -305,14 +330,49 @@ export class Camp {
     let at = this.lays.get(st.id);
     if (!at) {
       const L = this.laying; this.laying = null;
-      this.lays.set(st.id, at = L && L.x === st.x && L.y === st.y ? L.at : this.lay(st.x, st.y, this.facing()));
+      this.lays.set(st.id, at = L && L.x === st.x && L.y === st.y ? L.at : this.lay(st.x, st.y, this.yaw()));
       if (this.run) try { shelf.setItem(`fires.${this.run}`, JSON.stringify(this.g.s.structures.filter((o) => this.lays.has(o.id)).map((o) => [o.id, o.x, o.y, ...this.lays.get(o.id)!]))); } catch { /* storage full or blocked */ }
     }
     return at;
   }
 
-  /** How something small of yours is turned where it stands. */
-  turnOf(st: Structure) { return ((st.id * 37) % 62) / 10; }
+  /** You've just laid or stood this up, facing `yaw`: that's how it stands from now on. (One that's new to the camp takes the way you face as it's first seen, so this is only for when that isn't it.) */
+  facing(id: number, yaw: number) { this.turns.set(id, yaw); this.keepTurns(); this.refresh(); }
+  private keepTurns() { if (this.run) try { shelf.setItem(`turns.${this.run}`, JSON.stringify(this.g.s.structures.filter((o) => this.turns.has(o.id)).map((o) => [o.id, o.x, o.y, +this.turns.get(o.id)!.toFixed(3)]))); } catch { /* storage full or blocked */ } }
+  /** Which way it stands; one from before this device knew it, any way at all, but for a net, and for a rack, which goes across from the fire. */
+  turnOf(st: Structure): number {
+    if (!this.turns.has(st.id) && !this.old.has(st.id)) { this.turns.set(st.id, this.yaw()); this.keepTurns(); }
+    return this.turns.get(st.id) ?? (st.type === 'gillnet' ? 0.5 : st.type === 'rack' ? this.rackTurn(st) : ((st.id * 37) % 62) / 10);
+  }
+  /** That one's in your hands (a tip-up you're taking up, a net you're hauling in), so it isn't drawn where it stood; `null`: there it is again. A hole in the ice stays a hole. */
+  away(id: number | null) {
+    const was = this.held; this.held = id === null ? null : `st${id}`;
+    for (const name of [was, this.held]) { const p = name && this.parts.get(name); if (p) p.o.visible = name !== this.held; }
+  }
+  /** Where a job is done, in metres, for the one who does it to go to (all of them null where there's nothing of the kind). The pot by that fire: */
+  potAt(st: { id: number }): { x: number; z: number } | null { return this.pot && this.potBy === st.id ? { x: this.pot.x, z: this.pot.z } : null; }
+  /** The nearest rack within three tiles of there (in tiles), and which way you face, square to the front of it, with the pole across before you. */
+  rackAt(x: number, y: number): { x: number; z: number; turn: number } | null {
+    let best: Structure | null = null, d = 3; for (const st of this.g.s.structures) { const q = Math.hypot(st.x + 0.5 - x, st.y + 0.5 - y); if (st.type === 'rack' && st.built && q <= d) { best = st; d = q; } }
+    if (!best) return null;
+    // Either side will do: the one you're on.
+    const X = (best.x + 0.5) * S, Z = (best.y + 0.5) * S, t = this.turnOf(best), over = Math.sin(t) * (x * S - X) + Math.cos(t) * (y * S - Z) < 0; return { x: X, z: Z, turn: over ? t + Math.PI : t };
+  }
+  /** Your wet things, hung out of doors, and the way you face them, from the side away from the fire. */
+  hungAt(): { x: number; z: number; turn: number } | null { const h = this.hung; return h && { x: h.x, z: h.z, turn: h.turn }; }
+  /** What you've set down or left lying, the nearest of it within three tiles of there (in tiles). */
+  heapAt(x: number, y: number): { x: number; z: number } | null {
+    let best: { x: number; z: number } | null = null, d = 3 * S; for (const h of this.down ? [this.down, ...this.heaps] : this.heaps) { const q = Math.hypot(h.x - x * S, h.z - y * S); if (q <= d) { best = h; d = q; } }
+    return best && { x: best.x, z: best.z };
+  }
+  /** Where a cord over that shelter comes down to its peg, on the side you're nearer, and the way you face to throw it over from there. */
+  lashAt(id: number): { x: number; z: number; turn: number } | null {
+    const st = this.g.s.structures.find((o) => o.id === id && o.built), L = st && LASHED[st.type]; if (!st || !L) return null;
+    const [dx, dz] = this.dirOf(st), cx = (st.x + 0.5) * S, cz = (st.y + 0.5) * S, B = BODY[st.type], at = (across: number, on: number) => ({ x: cx + dx * on - dz * across, z: cz + dz * on + dx * across });
+    if (st.type === 'leanto') return { ...at(B.half * L.at[1], B.near + L.out), turn: facing(dx, dz) }; // over the ridge from in front of it
+    const side = Math.sign((this.g.s.y * S - cz) * dx - (this.g.s.x * S - cx) * dz) || 1; return { ...at(side * L.out, B.near + (B.far - B.near) * L.at[0]), turn: facing(dz * side, -dx * side) };
+  }
+
   /** Where the woodpile or the hide stands, if there is one. */
   pile(name: 'wood' | 'hide') { return this.parts.get(name)?.o.position ?? null; }
   /** The shade where what you've built meets the ground (#168); a fire lights its own. */
@@ -322,20 +382,27 @@ export class Camp {
   private lodge(cover: number) { return lodgeReady() ? `d${Math.round(clamp((cover - 0.3) / 0.6) * 4) / 4}` : ''; }
   /** What the camp looks like, so it's only built again when something shows differently. */
   look(): string {
-    this.hearths.watch(); this.marks.watch(); const g = this.g, s = g.s, cover = snowCover(g.season), load = this.rackNow(), kept = campStock(g), home = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, () => false).home, snow = s.structures.some((st) => st.type === 'cabin' && st.built) ? this.snowed(cover) : null, lamp = this.lampIn();
-    return s.structures.map((st) => `${st.id}${st.type === 'campfire' ? (st.built ? fireKey(st.fuel, st.coals) + woodKey(st) : 'n') : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-'}${st.built && SHELTER_TYPES.includes(st.type) && g.fireInside(st) ? `L${this.leak(st)}` : ''}${st.type === 'cabin' ? this.hearths.of(st.id) + flueKey(st) : ''}${st.doorShut ? 'D' : ''}${st.type === 'quinzhee' ? sagOf(st.wear ?? 0) : ''}`).join()
+    this.hearths.watch(); this.marks.watch(); this.letDown(); const g = this.g, s = g.s, cover = snowCover(g.season), load = this.rackNow(), kept = campStock(g), home = storeSpots(s.structures, s.x, s.y, CAMP_SEEN, () => false).home, snow = s.structures.some((st) => st.type === 'cabin' && st.built) ? this.snowed(cover) : null, lamp = this.lampIn();
+    return s.structures.map((st) => `${st.id}${st.type === 'campfire' ? (st.built ? fireKey(st.fuel, st.coals) + woodKey(st) : 'n') : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-'}${st.built ? '' : `/${stepOf(st)}`}${this.turns.has(st.id) ? `~${this.turns.get(st.id)!.toFixed(2)}` : ''}${st.built && SHELTER_TYPES.includes(st.type) && g.fireInside(st) ? `L${this.leak(st)}` : ''}${st.type === 'cabin' ? this.hearths.of(st.id) + flueKey(st) : ''}${st.doorShut ? 'D' : ''}${st.type === 'quinzhee' ? sagOf(st.wear ?? 0) : ''}`).join()
       + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${killStage(s.carcass, g.season >= LATE_GAME_DAY)}` : '') + `${s.carcass && flayed(s.carcass) ? 'f' : ''}${s.guts ? `u${s.guts.x},${s.guts.y}` : ''}${(s.strays ?? []).map((a) => `a${a.x},${a.y}`).join('')}${s.frame ? `h${frameKey(s.frame, g.day)}` : ''}${s.structures.map((st) => (st.curtain && st.built ? `v${st.id}` : '')).join('')}` // #295, #296
       + (s.carcass ? `b${killReady(s.carcass.kind, killStage(s.carcass, g.season >= LATE_GAME_DAY))}` : '') + (s.wolfKill ? `w${carcassStage(s.wolfKill.kcal, 'moose', true)}${killReady('moose', carcassStage(s.wolfKill.kcal, 'moose', true))}` : '')
-      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(logsIn(kept))}${greenPile(kept).join('')}${stickStep(kept.stick ?? 0)}${load.fish}${load.meat}${snow ? `s${snow.full},${snow.shed}` : ''}${boneStep(kept.bone ?? 0)}${hangKey(hangs(kept))}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}${gearReady() ? 'm' : ''}${toolsReady() ? 't' : ''}${cutReady() ? `w${g.has('axe') || g.has('hatchet')}` : ''}${iceReady() ? 'i' : ''}${raisedReady() ? 'r' : ''}${laidReady() ? 'l' : ''}${frontReady() ? 'f' : ''}${this.lodge(cover)}|${this.kept()}${lamp ? `|l${lamp.id},${this.leak(lamp, true)}` : ''}|${heapsSeen(g).map((h) => `${h.x},${h.y},${pileKey(h.pile)}`).join()}|${hungKey(hungNow(g))}`;
+      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(logsIn(kept))}${greenPile(kept).join('')}${stickStep(kept.stick ?? 0)}${load.fish}${load.meat}${load.up}${snow ? `s${snow.full},${snow.shed}` : ''}${boneStep(kept.bone ?? 0)}${hangKey(hangs(kept))}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}${gearReady() ? 'm' : ''}${toolsReady() ? 't' : ''}${cutReady() ? `w${g.has('axe') || g.has('hatchet')}` : ''}${iceReady() ? 'i' : ''}${raisedReady() ? 'r' : ''}${laidReady() ? 'l' : ''}${frontReady() ? 'f' : ''}${this.lodge(cover)}|${this.burnt.filter((q) => s.minute < q.till).map((q) => q.st.id).join()}|${this.kept()}${lamp ? `|l${lamp.id},${this.leak(lamp, true)}` : ''}|${heapsSeen(g).map((h) => `${h.x},${h.y},${pileKey(h.pile)}`).join()}|${hungKey(hungNow(g))}|${this.down ? `${this.down.x.toFixed(1)},${this.down.z.toFixed(1)}` : ''}`;
   }
   /** Builds the camp again if it looks different (or always, with `force`). */
   refresh(force = false): boolean {
     const k = this.look();
     if (k === this.key && !force) return false;
-    this.key = k; this.build(); this.built++;
+    const n = this.turns.size; this.build(); this.built++; this.key = this.turns.size === n ? k : this.look(); // (what's new has taken its way to stand)
     return true;
   }
-  rackNow() { const inv = campStock(this.g); return rackLoad(inv.fish_dried ?? 0, inv.meat_dried ?? 0, this.smoking); }
+  /** What hangs on the rack, fish and then meat, by their places along it (`PEGS`); and `up`: a bit for each of those that has its strip on it just now. A fresh batch goes up after what was there. */
+  rackNow(): { fish: number; meat: number; up: number } {
+    const inv = campStock(this.g), had = rackLoad(inv.fish_dried ?? 0, inv.meat_dried ?? 0, null), all = rackLoad(inv.fish_dried ?? 0, inv.meat_dried ?? 0, this.smoking), n = all.fish + all.meat, k = this.smoking && this.hanging?.of === this.smoking ? this.hanging.k : 1;
+    let up = 0, left = Math.round(k * (n - had.fish - had.meat)); for (let i = 0; i < n; i++) if (i < all.fish ? i < had.fish : i - all.fish < had.meat) up |= 1 << i; else if (left > 0) { up |= 1 << i; left--; }
+    return { ...all, up };
+  }
+  /** So much of what's to be smoked is on the rack now (0 to 1): a strip more with each stroke. Till this is called, it's all there from the first. */
+  strung(k: number) { if (!this.smoking) return; this.hanging = { of: this.smoking, k: clamp(k) }; this.refresh(); }
   /** How full a finished food cache is (#206), 0 with no cache to put it in. */
   private kept() { return this.g.s.structures.some((st) => st.type === 'cache' && st.built) ? cacheStep(keptFood(campStock(this.g))) : 0; }
 
@@ -367,12 +434,12 @@ export class Camp {
 
   private build() {
     const g = this.g, s = g.s, cover = snowCover(g.season), M = this.mats, lamp = this.lampIn();
-    this.fires = []; this.pot = null; this.targets = []; this.solids = []; this.hulls = []; this.vents = []; this.chimneys = []; this.lips = [];
+    const lit = this.fires; this.fires = []; this.pot = null; this.potBy = -1; this.targets = []; this.solids = []; this.hulls = []; this.vents = []; this.chimneys = []; this.lips = [];
     const hidden = new Set<number>(), clear: Solid[] = [], gone = new Set(this.parts.keys()), come = `${M.gear ? 'm' : ''}${M.tool ? 't' : ''}`, set = M.ice ? 'i' : '', up = M.raised ? 'r' : '', over = `${M.laid ? 'l' : ''}${frontReady() ? 'f' : ''}`; // the models from Blender change most things as they come
     const put: Put = (name, look, make, x, y, z, rot = 0) => {
       const now = `${look}|${come}`; let p = this.parts.get(name); gone.delete(name);
       if (p?.look !== now) { if (p) dispose(p.o); const b = new Build(); make(b); this.parts.set(name, p = { look: now, o: b.group() }); this.group.add(p.o); }
-      p.o.position.set(x, y, z); p.o.rotation.y = rot; return p.o;
+      p.o.position.set(x, y, z); p.o.rotation.y = rot; p.o.visible = name !== this.held; return p.o;
     };
     for (const st of s.structures) {
       const cx = (st.x + 0.5) * S, cz = (st.y + 0.5) * S, wet = [Tile.Water, Tile.Deep].includes(g.tileAt(st.x, st.y)), y = wet ? Math.max(0.01, this.land.relief.at(st.x + 0.5, st.y + 0.5)) : this.land.relief.at(st.x + 0.5, st.y + 0.5);
@@ -382,17 +449,19 @@ export class Camp {
         const bx = cx + dx * mid, bz = cz + dy * mid;
         // Built level, at the middle of the ground it covers; its walls run down past the low side.
         const ground = (this.land.relief.at(bx / S, bz / S) + y) / 2;
-        const lit = st.built && !!g.fireInside(st), look = shelterLook(st, cover), stage = st.built ? 3 : STAGED.includes(st.type) ? buildStage(st) : 0;
+        const lit = st.built && !!g.fireInside(st), look = shelterLook(st, cover), stage = st.built ? 3 : STAGED.includes(st.type) ? buildStage(st) : 0, step = stepOf(st);
+        const floor = (lx: number, lz: number) => this.land.relief.at((cx - dx * lz - dy * lx) / S, (cz - dy * lz + dx * lx) / S) - ground;
         const vent = st.type === 'quinzhee' && st.built && !!st.vented, sag = st.type === 'quinzhee' && st.built ? sagOf(st.wear ?? 0) : 0, soot = blackened(this.hearths.of(st.id), st), burnt = !!st.scorched, leak = this.leak(st), load = st.type === 'cabin' && st.built ? this.snowed(cover) ?? undefined : undefined;
-        const o = put(`st${st.id}`, `${st.type}${st.x},${st.y},${stage}${lit}${vent}${sag}${!!st.doorShut}${soot}${burnt ? 'S' : ''},${leak}${JSON.stringify(look)}${load ? `${load.full},${load.shed}` : ''}${over}`, (b) => {
+        const o = put(`st${st.id}`, `${st.type}${st.x},${st.y},${stage}${st.built ? '' : `/${step}`}${lit}${vent}${sag}${soot}${burnt ? 'S' : ''},${leak}${JSON.stringify(look)}${load ? `${load.full},${load.shed}` : ''}${over}`, (b) => {
           b.home = true; // drawn whole: the eye keeps out of it (./eye.ts)
           // Local x runs across the body and -z back along it.
-          shelter(b, M, st.type, stage, look, lit, st.id, (lx, lz) => this.land.relief.at((cx - dx * lz - dy * lx) / S, (cz - dy * lz + dx * lx) / S) - ground, !!st.doorShut, sag, soot, leak, load, burnt);
+          shelter(b, M, st.type, stage, look, lit, st.id, floor, step, sag, soot, leak, load, burnt);
           if (vent) b.ball(M.cut, [0.3, 1.86 - sag * 0.92, -2.4], [0.09, 0.03, 0.09], DARK, [0, 0, 0], 8);
         }, cx, ground, cz, facing(dx, dy)); o.updateMatrixWorld();
+        if (st.type === 'cabin' && st.built) this.door(st, o, `${over}${come}${lit}`, (b) => { b.home = true; leaf(b, M, st.id); }, frontReady() ? (b) => { b.home = true; indoors(b, M, lit, floor); } : null);
         // By itself, so that the shelter needn't be built again for it to be lit, or go out.
-        if (st === lamp) { const q = this.leak(st, true); put(`lamp${st.id}`, `${st.type}${st.x},${st.y},${!!st.doorShut},${q}${look.gaps}`, (b) => { b.home = true; lamplit(b, M, st.type, !!st.doorShut, st.id, q, !look.gaps); }, cx, ground, cz, facing(dx, dy)); }
-        const hull = hullOf(st.type, stage, cx, ground, cz, dx, dy, !!st.doorShut); if (hull) { hull.id = st.id; this.hulls.push(hull); }
+        if (st === lamp) { const q = this.leak(st, true); put(`lamp${st.id}`, `${st.type}${st.x},${st.y},${q}${look.gaps}`, (b) => { b.home = true; lamplit(b, M, st.type, st.id, q, !look.gaps); }, cx, ground, cz, facing(dx, dy)); }
+        const hull = hullOf(st.type, stage, cx, ground, cz, dx, dy, !!st.doorShut, st.built ? undefined : step); if (hull) this.hulls.push({ ...hull, id: st.id });
         if (st.built) this.lips.push({ x: bx, z: bz, at: lipOf(st.type).map((p) => o.localToWorld(new THREE.Vector3(...p))) });
         for (let d = body.near + body.half * 0.7; d <= body.far - body.half * 0.4; d += body.half * 0.8) if (st.type !== 'leanto' || d > 1.2) this.solids.push({ x: cx + dx * d, z: cz + dy * d, r: body.half * 0.92 });
         for (let d = 0.1; d <= body.far - body.half * 0.5; d += 0.8) clear.push({ x: cx + dx * d, z: cz + dy * d, r: d < body.near ? 0.8 : body.half + 0.1 });
@@ -422,21 +491,31 @@ export class Camp {
         continue;
       }
       const foot = (lx: number, lz: number) => this.under(X, y, Z, turn, lx, lz);
-      let h = 0.6, r = 0.5, look: string | number = '', make = (_b: Build): void => {};
+      let h = 0.6, r = 0.5, look: string | number = '', make = (_b: Build): void => {}; const ice: [x: number, seed: number][] = []; // the holes it's set through, which stay when it's taken up
       if (!st.built) { look = 'begun'; make = (b) => { for (let i = 0; i < 5; i++) b.log(M.bark, [-0.5 + i * 0.22, 0.05 + (i % 2) * 0.07, -0.45], [-0.45 + i * 0.2, 0.05 + (i % 2) * 0.07, 0.5], 0.05, WOOD); }; }
       else switch (st.type) {
-        case 'rack': { const load = this.rackNow(); look = `${load.fish},${load.meat}${up}`; make = (b) => rack(b, M, load, foot); h = 1.5; r = 0.75; this.solids.push({ x: cx, z: cz, r: 0.6, open: true }); break; }
+        case 'rack': { const load = this.rackNow(); look = `${load.fish},${load.meat},${load.up}${up}`; make = (b) => rack(b, M, load, foot); h = 1.5; r = 0.75; this.solids.push({ x: cx, z: cz, r: 0.6, open: true }); break; }
         case 'cache': { const full = this.kept(); look = `${full}${up}`; make = (b) => cache(b, M, full, st.id, foot); h = 3.4; r = 0.9; this.solids.push({ x: cx, z: cz, r: 0.85, open: true }); break; }
         case 'cairn': look = `${cover > 0.3 ? Math.min(1, cover * 1.5) : 0}${up}`; make = (b) => cairn(b, M, cover, st.id, foot); h = 1.15; r = 0.45; this.solids.push({ x: cx, z: cz, r: 0.38 }); break; // #145
         case 'snare': look = `${st.cord ? 'cord' : ''}${st.result === 'lost' ? 'lost' : st.baited ? 'baited' : ''}${up}`; make = (b) => snare(b, M, st); h = 1.9; r = 0.4; break;
-        case 'tipup': { const flag = g.tipupFlag(st); look = `${flag}${set}`; make = (b) => tipup(b, M, flag); h = 0.8; r = 0.45; break; }
-        case 'gillnet': { const ice = netIced(g, st); look = `${ice ? 'ice' : Math.min(3, st.foul ?? 0)}${set}`; make = (b) => gillnet(b, M, st, ice); h = 0.4; r = 1.1; break; }
+        case 'tipup': { const flag = g.tipupFlag(st); look = `${flag}${set}`; make = (b) => tipup(b, M, flag); ice.push([0, 5]); h = 0.8; r = 0.45; break; }
+        case 'gillnet': { const under = netIced(g, st); look = `${under ? 'ice' : Math.min(3, st.foul ?? 0)}${set}`; make = (b) => gillnet(b, M, st, under); if (under) ice.push([-1.72, st.id - 1], [1.72, st.id + 1]); h = 0.4; r = 1.1; break; }
         default: break;
       }
       // A snare over a hare's runway stands across it, where it really goes.
       const on = st.type === 'snare' ? this.runway?.(st.x, st.y) : null, X = on?.x ?? cx, Z = on?.z ?? cz;
-      const turn = on?.turn ?? (st.type === 'gillnet' ? 0.5 : st.type === 'rack' ? this.rackTurn(st) : this.turnOf(st));
-      put(`st${st.id}`, `${st.type}${look}${st.type === 'rack' ? turn.toFixed(2) : ''}`, make, X, st.type === 'gillnet' && !netIced(g, st) ? 0 : on ? this.land.relief.at(X / S, Z / S) : y, Z, turn); target(r, h, X, Z);
+      const turn = on?.turn ?? this.turnOf(st), Y = st.type === 'gillnet' && !netIced(g, st) ? 0 : on ? this.land.relief.at(X / S, Z / S) : y;
+      put(`st${st.id}`, `${st.type}${look}${['rack', 'cache', 'cairn'].includes(st.type) ? turn.toFixed(2) : ''}`, make, X, Y, Z, turn); target(r, h, X, Z); // (their feet go down to the ground, whichever way they're turned)
+      if (ice.length) put(`ice${st.id}`, `${st.type}${set}`, (b) => { for (const [x, seed] of ice) { b.at = trs([x, 0, 0]); iceHole(b, M, true, seed, st.type === 'tipup' ? HOLE : 0.23); } b.at = null; }, X, Y, Z, turn);
+    }
+    // Those there were, and aren't: put out, and scattered.
+    for (const f of lit) if (!s.structures.some((st) => st.id === f.st.id)) {
+      this.burnt.push({ st: { ...f.st, fuel: 0, coals: 0 }, at: f.at, till: dawnAfter(s.minute) }); if (f.st.fuel > 0 || f.st.coals) this.dying.push({ f, flames: this.flames.get(f.st.id) ?? [], t: 0, steam: 0 }); this.flames.delete(f.st.id);
+    }
+    this.burnt = this.burnt.filter((q) => s.minute < q.till && !this.fires.some((f) => Math.hypot(f.at.x - q.at.x, f.at.z - q.at.z) < 0.9)); // (not under one you've laid there since)
+    for (const { st, at } of this.burnt) {
+      put(`burnt${st.id}`, '', (b) => scattered(b, M, st.id, (x, z) => this.land.relief.at((at.x + x) / S, (at.z + z) / S) - at.y), at.x, at.y, at.z).traverse((o) => { if ((o as THREE.Mesh).material === M.scorch) { o.castShadow = false; o.renderOrder = 5; } });
+      clear.push({ x: at.x, z: at.z, r: 0.95 });
     }
     // A kill too big to carry in one trip, and the moose the wolves pulled down.
     const old = this.kills; this.kills = [];
@@ -460,6 +539,7 @@ export class Camp {
       put(`hole${h}`, `${open}${set}`, (b) => iceHole(b, M, open, h), (t.x + 0.5) * S, M.ice ? 0.01 : 0.03, (t.y + 0.5) * S);
     }
     this.stores(put, cover, clear); this.lying(put, clear); this.hang(put); this.skins(put);
+    for (const id of this.doors.keys()) if (!s.structures.some((st) => st.id === id && st.type === 'cabin' && st.built)) this.doors.delete(id); // (their shapes went with the cabin's)
     for (const name of gone) { dispose(this.parts.get(name)!.o); this.parts.delete(name); }
     for (const [id, f] of this.flames) if (!this.fires.some((x) => x.st.id === id)) { for (const x of f) x.dispose(); this.flames.delete(id); }
     for (const [id, f] of this.flues) if (s.structures.find((st) => st.id === id)?.flue === undefined) { f.dispose(); this.flues.delete(id); }
@@ -467,25 +547,82 @@ export class Camp {
     this.plants.hidden = hidden; this.plants.touch();
   }
 
+  // ---------- #245: the cabins' doors ----------
+  /** Each door as it hangs in its cabin (`on`), its leaf and what's seen in past it; how far open it stands (`k`, 0 to 1) and how far through a swing it is (`t`, from `from` to `shut`); and what a hand is doing with it, till the rules say so too, or for so long at the most. */
+  private doors = new Map<number, { st: Structure; on: THREE.Object3D; look: string; leaf: THREE.Object3D; room: THREE.Object3D | null; k: number; from: number; shut: boolean; t: number; hand: { shut: boolean; left: number } | null }>();
+  /** Hangs one in its cabin, or leaves it as it hangs there. */
+  private door(st: Structure, on: THREE.Object3D, look: string, make: (b: Build) => void, room: ((b: Build) => void) | null) {
+    let d = this.doors.get(st.id);
+    if (d?.on !== on || d.look !== look) {
+      if (d && d.on === on) { dispose(d.leaf); if (d.room) dispose(d.room); } // (a cabin built again took its door with it)
+      const b = new Build(); make(b); const leaf = b.group(), c = room ? new Build() : null; leaf.position.set(...HINGE); leaf.name = 'leaf'; on.add(leaf); let past: THREE.Object3D | null = null; if (c) { room!(c); on.add(past = c.group()); }
+      const shut = !!st.doorShut; this.doors.set(st.id, d = { k: shut ? 0 : 1, from: 0, shut, t: 1, hand: null, ...d, st, on, look, leaf, room: past });
+    }
+    d.st = st; this.ajar(d);
+  }
+  private ajar(d: { leaf: THREE.Object3D; room: THREE.Object3D | null; k: number }) { d.leaf.rotation.y = AJAR * d.k; if (d.room) d.room.visible = d.k > 0.004; }
+  /** Your hand is on that cabin's door just now, opening it or pushing it to: it goes with it, ahead of the rules, which only have it so once you've done. Left alone, it stands as they say. */
+  swing(id: number, shut: boolean) { const d = this.doors.get(id); if (d) d.hand = { shut, left: 4 }; }
+  /** You've just come out at it, and it falls to behind you. */
+  fallsTo(id: number) { const d = this.doors.get(id); if (d?.st.doorShut) { d.k = d.from = 0.7; d.t = 0; d.shut = true; this.ajar(d); } }
+  /** Whether a cabin's door is as good as shut, as it's seen just now. */
+  private shutNow(st: Structure) { const d = this.doors.get(st.id); return d ? d.k < 0.12 : !!st.doorShut; }
+  private swings(dt: number) {
+    for (const d of this.doors.values()) {
+      if (d.hand && (!!d.st.doorShut === d.hand.shut || (d.hand.left -= dt) < 0)) d.hand = null;
+      const shut = d.hand ? d.hand.shut : !!d.st.doorShut; if (shut !== d.shut) { d.shut = shut; d.from = d.k; d.t = 0; }
+      if (d.t >= 1) continue;
+      d.t = Math.min(1, d.t + dt / (shut ? SHUTS : OPENS)); d.k = swungTo(shut, d.from, d.t); this.ajar(d);
+    }
+  }
+  /**
+   * Where the latch of a cabin's shut door is, and which way you face as you take hold of it (metres); and `by`: where to stand so that the door swings clear of you, past its outer edge. Null
+   * for what has no door.
+   */
+  doorAt(id: number): { x: number; z: number; turn: number; by: { x: number; z: number } } | null {
+    const st = this.g.s.structures.find((o) => o.id === id && o.type === 'cabin' && o.built); if (!st) return null;
+    const [dx, dz] = this.dirOf(st), at = (across: number, out: number) => ({ x: (st.x + 0.5) * S - dx * out - dz * across, z: (st.y + 0.5) * S - dz * out + dx * across }), wall = -BODY.cabin.near + 0.25; // (its own metres: across to the right as you face it, and out from the doorstep toward you)
+    return { ...at(0.36, wall), turn: facing(dx, dz), by: at(0.66, wall + 0.55) };
+  }
+
   // ---------- #293: what you've set down or left lying, and #292: your wet things by the fire ----------
   /** Where each heap is stacked (metres from the middle of its tile), by its tile: kept on this device, so it's found where it was left. */
-  private piles = new Map<string, [number, number]>();
+  private piles = new Map<string, [number, number]>(); private heaps: { x: number; z: number }[] = [];
+  /** At a camp where your things are kept out of sight, in the shelter or up in the cache: what you've let down off your back there, by you where you stood, till you take it up again or the day's done. */
+  private down: { x: number; z: number; at: string; till: number } | null = null; private had: { heft: string; at: string } = { heft: '', at: '' };
+  private letDown() {
+    const s = this.g.s, at = s.at ? `${s.at.x},${s.at.y}` : '', heft = s.heft ?? '';
+    if (this.down && (heft === 'gear' || this.down.at !== at || s.minute >= this.down.till)) this.down = null;
+    if (this.had.heft === 'gear' && !heft && at && at === this.had.at && !heapsSeen(this.g).some((h) => `${h.x},${h.y}` === at)) { const p = this.beside(this.solids); if (p) this.down = { ...p, at, till: dawnAfter(s.minute) }; }
+    this.had = { heft, at };
+  }
+  /** Where a pack goes as you swing it off (metres): down by your right foot, or on whichever side there's room. */
+  private beside(solids: readonly Solid[]): { x: number; z: number } | null {
+    const g = this.g, x = g.s.x * S, z = g.s.y * S, yaw = this.yaw(), ice = g.lakeFrozen();
+    for (const a of [0, -0.7, 0.7, Math.PI, -2.4, 2.4]) {
+      const X = x + Math.cos(yaw + a) * ASIDE, Z = z - Math.sin(yaw + a) * ASIDE, tx = Math.floor(X / S), ty = Math.floor(Z / S), t = g.inBounds(tx, ty) ? g.tileAt(tx, ty) : Tile.Deep;
+      if ((LIES.includes(t) || ice && (t === Tile.Water || t === Tile.Deep)) && !g.objIndex.get(g.idx(tx, ty))?.some((o) => g.amountOf(o) > 0) && !solids.some((c) => Math.hypot(c.x - X, c.z - Z) < c.r + 0.5)) return { x: X, z: Z };
+    }
+    return null;
+  }
   private lying(put: Put, clear: Solid[]) {
-    const g = this.g, seen = heapsSeen(g), OK = [Tile.Meadow, Tile.Forest, Tile.Sand, Tile.Bog, Tile.Rock], was = this.piles.size; let fresh = 0;
+    this.heaps = []; if (this.down) { const { x, z } = this.down; put('load', '', (b) => heap(b, this.mats, LOAD, 7), x, this.land.floor(x / S, z / S, this.g.lakeFrozen()), z, this.yaw()); clear.push({ x, z, r: 0.6 }); }
+    const g = this.g, seen = heapsSeen(g), was = this.piles.size; let fresh = 0;
     const solids = [...this.solids], ice = g.lakeFrozen();
     for (const h of seen) {
       const cx = (h.x + 0.5) * S, cz = (h.y + 0.5) * S, id = `${h.x},${h.y}`; let at = this.piles.get(id);
       if (!at) {
         const free = (x: number, z: number) => {
-          const tx = Math.floor((cx + x) / S), ty = Math.floor((cz + z) / S); if (!g.inBounds(tx, ty) || !OK.includes(g.tileAt(tx, ty)) && !(ice && [Tile.Water, Tile.Deep].includes(g.tileAt(tx, ty)))) return false;
+          const tx = Math.floor((cx + x) / S), ty = Math.floor((cz + z) / S); if (!g.inBounds(tx, ty) || !LIES.includes(g.tileAt(tx, ty)) && !(ice && [Tile.Water, Tile.Deep].includes(g.tileAt(tx, ty)))) return false;
           return !g.objIndex.get(g.idx(tx, ty))?.some((o) => g.amountOf(o) > 0) && !solids.some((c) => Math.hypot(c.x - cx - x, c.z - cz - z) < c.r + 0.75);
         };
-        this.piles.set(id, at = stackSpot({ x: g.s.x * S - cx, z: g.s.y * S - cz }, free)); fresh++;
+        const p = Math.hypot(g.s.x * S - cx, g.s.y * S - cz) < 1.5 * S ? this.beside(solids) : null; // where the hands have just put it down, if you're there
+        this.piles.set(id, at = p ? [p.x - cx, p.z - cz] : stackSpot({ x: g.s.x * S - cx, z: g.s.y * S - cz }, free)); fresh++;
       }
       const X = cx + at[0], Z = cz + at[1], seed = (h.x * 31 + h.y * 17) % 97;
       const y = (dx: number, dz: number) => this.land.floor((X + dx) / S, (Z + dz) / S, ice), o = put(`heap${id}`, pileKey(h.pile), (b) => heap(b, this.mats, h.pile, seed), X, (y(0.45, 0) + y(-0.45, 0) + y(0, 0.45) + y(0, -0.45)) / 4, Z);
       o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3((y(-0.45, 0) - y(0.45, 0)) / 0.9, 1, (y(0, -0.45) - y(0, 0.45)) / 0.9).normalize()).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (seed % 21) / 21 * 1.2 - 0.6)); // it lies as the ground does
-      this.solids.push({ x: X, z: Z, r: 0.5, open: true }); clear.push({ x: X, z: Z, r: 0.75 });
+      this.solids.push({ x: X, z: Z, r: 0.5, open: true }); clear.push({ x: X, z: Z, r: 0.75 }); this.heaps.push({ x: X, z: Z });
     }
     // Gone, and another set down there some day may lie somewhere else.
     for (const id of [...this.piles.keys()]) if (!seen.some((h) => `${h.x},${h.y}` === id)) this.piles.delete(id);
@@ -565,7 +702,10 @@ export class Camp {
     const bones = boneStep(kept.bone ?? 0), fire = this.fires.find((f) => Math.hypot(f.st.x - spots.home!.x, f.st.y - spots.home!.y) <= 4);
     if (fire && bones) put('bones', bones, (b) => { for (let i = 0; i < bones * 3; i++) { const a = 0.6 + i * 0.5; b.log(M.plain, [Math.cos(a) * 0.95, 0.03, Math.sin(a) * 0.95], [Math.cos(a) * 0.95 + 0.17, 0.035, Math.sin(a) * 0.95 + 0.06], 0.011, '#e7e0cf', 0.005, 5); } }, fire.at.x, fire.at.y, fire.at.z);
     const kettle = M.scan;
-    if (fire && kettle && s.kit.includes('pot')) { const a = fire.st.id + 2.2, soot = this.soot(); this.pot = new THREE.Vector3(fire.at.x + Math.cos(a) * 0.86, fire.at.y, fire.at.z + Math.sin(a) * 0.86); put('pot', soot, (b) => b.add(kettle, sootyPot(soot)), this.pot.x, this.pot.y, this.pot.z, a); }
+    if (fire && kettle && s.kit.includes('pot')) {
+      // Drawn in close, into a gap between the stones: there are two wide enough (`STONES`), and it's the one away from where the carved man stands.
+      const [a, soot] = [[4.4, 1.31].map((q) => q - fire.st.id * 2.7).find((q) => Math.hypot(Math.cos(q) * POT - 0.75, Math.sin(q) * POT - 0.4) > 0.45)!, this.soot()];
+      this.pot = new THREE.Vector3(fire.at.x + Math.cos(a) * POT, fire.at.y, fire.at.z + Math.sin(a) * POT); this.potBy = fire.st.id; put('pot', soot, (b) => b.add(kettle, sootyPot(soot)), this.pot.x, this.pot.y, this.pot.z, a); }
     if (companion(g)) {
       const homes = s.structures.filter((h) => h.built && SHELTER_TYPES.includes(h.type)), near = (f: Fire) => Math.min(99, ...homes.map((h) => Math.hypot(h.x - f.st.x, h.y - f.st.y)));
       const f = [...this.fires].sort((a, b) => near(a) - near(b))[0];
@@ -608,9 +748,9 @@ export class Camp {
   /** Flames, smoke and sparks. `far`: too far off to matter. */
   animate(dt: number, dark: number, puffs: Puffs, sparks: Puffs) {
     for (const k of this.kills) k.it.fur();
-    for (const c of this.curtains) c.o.rotation.x = -swayOf(performance.now() / 1000 + c.st.id * 3, U.wind.value, !!c.st.doorShut);
+    this.swings(dt); for (const c of this.curtains) c.o.rotation.x = -swayOf(performance.now() / 1000 + c.st.id * 3, U.wind.value, !!c.st.doorShut);
     const F = this.frameAt; if (F && this.smudging) for (this.smudge += dt * 26; this.smudge > 1; this.smudge--) { const u = (Math.random() - 0.5) * F.wide * 1.5, v = 0.42 + Math.random() * 0.16; puffs.add(F.x + Math.cos(F.turn) * u + Math.sin(F.turn) * v, F.y + 0.1 + Math.random() * 0.1, F.z - Math.sin(F.turn) * u + Math.cos(F.turn) * v, -Math.sin(F.turn) * 0.12, 0.62 + Math.random() * 0.3, -Math.cos(F.turn) * 0.12, 2.2 + Math.random() * 1.2, 0.16, 0.7, 0.75, dark < 0.6 ? [0.42, 0.43, 0.47] : [0.3, 0.29, 0.29], -0.02, PUFF.smoke); }
-    const g = this.g, s = g.s, w = g.climate.weather; this.plumes.length = 0; this.marks.draw(dt, this.fires, s.x * S, s.y * S, dark); this.hearths.draw(dt, this.chimneys, s.x * S, s.y * S); seamGlow(this.mats.seam, dark, performance.now() / 1000);
+    const g = this.g, s = g.s, w = g.climate.weather; this.plumes.length = 0; this.marks.draw(dt, this.burnt.length ? [...this.fires, ...this.burnt] : this.fires, s.x * S, s.y * S, dark); this.hearths.draw(dt, this.chimneys, s.x * S, s.y * S); seamGlow(this.mats.seam, dark, performance.now() / 1000);
     for (const f of this.fires) {
       const L = fireLook(f.st.fuel, f.st.coals), burning = f.st.fuel > 0, B = burnOf(f.st), T = performance.now() / 1000, up = (i: number) => gutter(B.dull, i + f.st.id, T);
       if (burning) {
@@ -630,11 +770,12 @@ export class Camp {
       if (L.sparkEvery) { const every = L.sparkEvery * (1 + 1.5 * B.dull); f.spark += dt * 1000; while (f.spark > every) { f.spark -= every; spark(sparks, f.at); } }
       if (off < 45) this.sap.update(dt, f.st, B, f.at, f.st.id, 1, puffs, sparks, steamTone(dark, snowCover(g.season)), this.steam, (k) => this.spat(k, off / S));
     }
+    for (const q of this.dying) this.goesOut(q, dt, dark, puffs); if (this.dying.length && this.dying[0].t > DIES.smoke) this.dying.shift();
     // #292: and your wet things hung by it.
     this.hungDue = this.hung ? hungWisps(puffs, this.hung, hungSteam(g), this.hungDue, dt, 1 - this.steam, steamTone(dark, snowCover(g.season))) : 0;
     // The pot (or pan) you're cooking in.
     if (this.steaming) {
-      const f = [...this.fires].filter((q) => q.st.fuel > 0 || q.st.coals).sort((a, b) => Math.hypot(a.at.x - s.x * S, a.at.z - s.y * S) - Math.hypot(b.at.x - s.x * S, b.at.z - s.y * S))[0], p = f && this.pot && this.pot.distanceTo(f.at) < 1.5 ? this.pot : f?.at; const pale: [number, number, number] = [mix(0.98, 0.62, dark), mix(0.98, 0.46, dark), mix(0.98, 0.34, dark)];
+      const f = [...this.fires].filter((q) => q.st.fuel > 0 || q.st.coals).sort((a, b) => Math.hypot(a.at.x - s.x * S, a.at.z - s.y * S) - Math.hypot(b.at.x - s.x * S, b.at.z - s.y * S))[0], p = this.steaming !== 'pan' && f && this.pot && this.pot.distanceTo(f.at) < 1.5 ? this.pot : f?.at; const pale: [number, number, number] = [mix(0.98, 0.62, dark), mix(0.98, 0.46, dark), mix(0.98, 0.34, dark)];
       this.boil += dt * 13 * this.steam;
       for (; this.boil > 1; this.boil--) if (p) puffs.add(p.x + (Math.random() - 0.5) * 0.12, p.y + (p === this.pot ? 0.24 : 0.5), p.z + (Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.08, 0.42 + Math.random() * 0.3, (Math.random() - 0.5) * 0.08, 1.9, 0.1, 0.62, 0.75, pale, 0, PUFF.wisp);
     }
@@ -642,6 +783,14 @@ export class Camp {
     this.plumes.sort((a, b) => Math.hypot(a.at.x - s.x * S, a.at.z - s.y * S) - Math.hypot(b.at.x - s.x * S, b.at.z - s.y * S));
   }
 
+  /** One that's been put out: its flames sink into it, the snow and wet earth kicked over it hiss, and it smokes on a little while. */
+  private goesOut(q: Camp['dying'][number], dt: number, dark: number, puffs: Puffs) {
+    const { f, flames } = q, g = this.g, k = 1 - Math.min(1, (q.t += dt) / DIES.flames), hot = f.st.fuel > 0, size = FIRE_SIZE[fireTier(f.st.fuel)], T = performance.now() / 1000;
+    if (flames.length && !k) { for (const x of flames) x.dispose(); q.flames = []; }
+    else flames.forEach((x, i) => x.set((i ? 0.7 : 0.92) * size * (0.45 + 0.55 * k), (i ? 0.95 : 1.35) * size * k ** 1.4 * (0.7 + 0.3 * gutter(1, i + f.st.id, T)), 0.35 + 0.65 * k, 1 - k));
+    const L = fireLook(f.st.fuel, f.st.coals), left = 1 - clamp(q.t / DIES.smoke); this.plumes.push({ id: f.st.id, at: f.smokes.set(f.at.x, f.at.y + 0.2 + 0.4 * k, f.at.z), thick: (hot ? 0.35 + L.smokeA * 1.9 : 0.3) * left, wide: 0.6, lift: 0.9, last: 5, fire: 0.5 * k, fresh: true });
+    for (q.steam += dt * (hot ? 30 : 16) * this.steam * clamp(1.25 - q.t / 2.2); q.steam > 1; q.steam--) { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * 0.42; puffs.add(f.at.x + Math.cos(a) * r, f.at.y + 0.08, f.at.z + Math.sin(a) * r, Math.cos(a) * 0.18, 0.7 + Math.random() * 0.6, Math.sin(a) * 0.18, 1.7, 0.2, 0.95, 0.6, steamTone(dark, snowCover(g.season)), 0, PUFF.wisp); }
+  }
   /** The lights your camp gives off, brightest first round you. */
   glows(): Glow[] {
     const g = this.g, out: Glow[] = [];
@@ -649,26 +798,69 @@ export class Camp {
       const L = fireLook(f.st.fuel, f.st.coals);
       const B = burnOf(f.st); if (L.r > 0) out.push({ x: f.at.x, y: f.at.y + (f.st.fuel > 0 ? 0.9 : 0.35), z: f.at.z, color: f.st.fuel > 0 ? 0xffae68 : 0xff5a24, power: L.a * (f.st.fuel > 0 ? 34 * B.bright * (1 - 0.35 * B.dull * (1 - gutter(1, f.st.id, performance.now() / 1000))) : 7) * (L.r / 90), reach: 8 + L.r / 6, flicker: L.flicker + 0.3 * B.dull });
     }
+    for (const { f, t } of this.dying) if (t < DIES.flames) { const k = (1 - t / DIES.flames) ** 1.5, hot = f.st.fuel > 0, L = fireLook(f.st.fuel, f.st.coals); out.push({ x: f.at.x, y: f.at.y + (hot ? 0.3 + 0.6 * k : 0.35), z: f.at.z, color: hot ? 0xffae68 : 0xff5a24, power: L.a * (hot ? 34 : 7) * (L.r / 90) * k, reach: 8 + L.r / 6, flicker: L.flicker }); }
     // A burning chimney lights the snow all round, and drowns what comes from the doorway under it.
     for (const { at, st } of this.vents) { const f = this.flues.get(st.id); if (f) out.push(f.glow(at)); }
     for (const st of g.s.structures) {
       if (!st.built || !SHELTER_TYPES.includes(st.type) || this.flues.has(st.id) || !g.fireInside(st) || !HEARTHS.includes(st.type)) continue;
       // Out at the doorway; from behind a shut door, at the window beside it.
-      const [dx, dy] = this.dirOf(st), shut = !!st.doorShut, side = shut ? 1.4 : 0;
+      const [dx, dy] = this.dirOf(st), shut = this.shutNow(st), side = shut ? 1.4 : 0;
       out.push({ x: (st.x + 0.5) * S - dx * 0.1 - dy * side, y: this.land.relief.at(st.x + 0.5, st.y + 0.5) + (shut ? 1.3 : 1.1), z: (st.y + 0.5) * S - dy * 0.1 + dx * side, color: 0xffb060, power: shut ? 4.5 : 11, reach: shut ? 7 : 10, flicker: 0.12 });
     }
     // The fat lamp's: a little of it on the snow at a cabin's doorway or window, or on the boughs inside an A-frame, once it's dark enough to show.
     const st = this.lampIn(), dark = st ? ease(0.25, 0.7, darkness(dayOf(g.s.minute), hourOf(g.s.minute))) : 0;
     if (st && dark) {
-      const [dx, dy] = this.dirOf(st), shut = !!st.doorShut, hut = st.type !== 'cabin', side = hut ? -0.3 : shut ? 1.4 : 0, back = hut ? 1.3 : 0.1;
+      const [dx, dy] = this.dirOf(st), shut = this.shutNow(st), hut = st.type !== 'cabin', side = hut ? -0.3 : shut ? 1.4 : 0, back = hut ? 1.3 : 0.1;
       out.push({ x: (st.x + 0.5) * S + (hut ? dx : -dx) * back - dy * side, y: this.land.relief.at(st.x + 0.5, st.y + 0.5) + (hut ? 0.85 : shut ? 1.2 : 1), z: (st.y + 0.5) * S + (hut ? dy : -dy) * back + dx * side, color: 0xffbe74, power: (hut ? 2 : shut ? 1.1 : 2.4) * dark, reach: hut ? 4 : 5, flicker: 0 });
     }
     return out;
   }
-  dispose() { this.hearths.dispose(); this.marks.dispose(); for (const k of this.kills) k.it.dispose(); for (const f of this.flames.values()) for (const x of f) x.dispose(); for (const f of this.flues.values()) f.dispose(); for (const c of [...this.group.children]) dispose(c); for (const m of this.mats.all) m.dispose(); }
+  dispose() { this.hearths.dispose(); this.marks.dispose(); for (const k of this.kills) k.it.dispose(); for (const f of this.flames.values()) for (const x of f) x.dispose(); for (const q of this.dying) for (const x of q.flames) x.dispose(); for (const f of this.flues.values()) f.dispose(); for (const c of [...this.group.children]) dispose(c); for (const m of this.mats.all) m.dispose(); }
 }
+/** How long a door takes to shut before a push, and to swing open once it's pulled (seconds). */
+export const SHUTS = 0.36, OPENS = 0.72;
+/** How far open it stands `t` of the way (0 to 1) through a swing from `from`: pushed, it gathers way till it meets its frame, and jumps back off it a finger's breadth; pulled, it comes slowly out of its frame, and has all but stopped before it's back against the wall. */
+export const swungTo = (shut: boolean, from: number, t: number) => (shut ? (t < 0.88 ? from * (1 - (t / 0.88) ** 1.7) : 0.018 * from * Math.sin((t - 0.88) / 0.12 * Math.PI)) : mix(from, 1, ease(0, 1, t ** 0.92)));
 function spark(p: Puffs, at: THREE.Vector3) { p.add(at.x + (Math.random() - 0.5) * 0.3, at.y + 0.4, at.z + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.7, 1.3 + Math.random() * 1.6, (Math.random() - 0.5) * 0.7, 0.9 + Math.random() * 1.5, 0.045, 0.018, 1, [1, 0.6, 0.2], 0.35); }
 
+/** How far from the middle of a fire the pot stands by it, and to one side of you a pack's let down (metres); and the ground things can lie on. */
+const POT = 0.73, ASIDE = 0.95, LIES = [Tile.Meadow, Tile.Forest, Tile.Sand, Tile.Bog, Tile.Rock];
+/** What you let down at a camp where the rest of it's out of sight: a bundle and a bag of food. */
+const LOAD = { logs: 0, sticks: 0, bundles: 1, bags: 1, meat: 0, stiff: false, robbed: false };
+/** How long the flames of a fire you put out take to sink, and how long it smokes on (seconds). */
+const DIES = { flames: 1.5, smoke: 6 };
+/** What's left where you put one out: the scorched ground with its ash, laid over how that lies (`on`), the black ends of its wood and the stones of its ring, all kicked about. */
+function scattered(b: Build, M: CampMats, seed: number, on: (x: number, z: number) => number) {
+  const r = rand(seed * 17 + 3), R = 1.3, g = new THREE.RingGeometry(0.001, R, 30, 9).rotateX(-Math.PI / 2), p = g.attributes.position, col = new Float32Array(p.count * 3), G = M.gear;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), d = Math.hypot(x, z) || 1; p.setY(i, on(x, z) + 0.018); col.set([Math.min(1, d / R), 0.5 + x / d / 2, 0.5 + z / d / 2], i * 3); }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); b.add(M.scorch, g);
+  // The ends that hadn't burned: near the middle for the most part, one or two sent further.
+  for (let i = 0; i < 6; i++) {
+    const a = i * 2.4 + r(), d = 0.12 + 0.62 * r() ** 1.4 + (i === 4 ? 0.3 : 0), t = r() * 6.283, l = 0.09 + r() * 0.12, x = Math.cos(a) * d, z = Math.sin(a) * d, end = (s: number): V => [x + Math.cos(t) * l * s, on(x + Math.cos(t) * l * s, z + Math.sin(t) * l * s) + 0.035, z + Math.sin(t) * l * s];
+    if (G) b.add(G.cold, gear('brand'), new THREE.Color(0.4, 0.8, 1), between(new THREE.Vector3(...end(-1)), new THREE.Vector3(...end(1)), 0.235, 0.75 + r() * 0.3)); else b.log(M.wood, end(-1), end(1), 0.04, '#241e1a', 0.028, 7);
+  }
+  if (G) { b.add(G.cold, strewn(gear('ring'), r, on)); return; }
+  for (let i = 0; i < 9; i++) {
+    const a = (i + 0.7 * (r() - 0.5)) / 9 * 6.283, d = 0.56 + 0.42 * r() ** 1.6, x = Math.cos(a) * d, z = Math.sin(a) * d;
+    stone(b, M.rock, i * 3 + 1, [x, on(x, z) + 0.035, z], [0.23 + 0.09 * r(), 0.15 + 0.05 * r(), 0.2 + 0.05 * r()], ['#3d3a37', '#565149', '#2f2c2a'][i % 3], [0.5 * (r() - 0.5), r() * 6, 0.5 * (r() - 0.5)]);
+  }
+}
+/** Where one stone of the ring built in Blender ends and the next begins, in degrees round it. */
+const STONES = [16, 36, 66, 76, 106, 136, 156, 187, 211, 246, 281, 297, 311, 346];
+/** Those stones knocked out of their ring, most of them hardly shifted and one or two sent a foot away, and none of the ash that lay between them. */
+function strewn(ring: THREE.BufferGeometry, r: () => number, on: (x: number, z: number) => number) {
+  const p = ring.attributes.position, uv = ring.attributes.uv, n = ring.attributes.normal, ix = ring.index!.array, P: number[] = [], N: number[] = [], T: number[] = [], v = new THREE.Vector3();
+  const to = STONES.map((from, i) => {
+    const a = (from + (STONES[(i + 1) % STONES.length] - from + 360) % 360 / 2) * Math.PI / 180, out = 0.02 + 0.27 * r() ** 3, round = (r() - 0.5) * 0.12, x = Math.cos(a) * 0.57, z = Math.sin(a) * 0.57, X = Math.cos(a + round) * (0.57 + out), Z = Math.sin(a + round) * (0.57 + out);
+    return { mid: new THREE.Vector3(x, 0.05, z), at: new THREE.Vector3(X, 0.045 + on(X, Z), Z), turn: new THREE.Quaternion().setFromEuler(new THREE.Euler((r() - 0.5) * (0.2 + out), (r() - 0.5) * (0.3 + 3 * out), (r() - 0.5) * (0.2 + out))) };
+  });
+  for (let i = 0; i < ix.length; i += 3) {
+    const x = (p.getX(ix[i]) + p.getX(ix[i + 1]) + p.getX(ix[i + 2])) / 3, z = (p.getZ(ix[i]) + p.getZ(ix[i + 1]) + p.getZ(ix[i + 2])) / 3; if (Math.hypot(x, z) < 0.42) continue;
+    const a = (Math.atan2(z, x) * 180 / Math.PI + 360) % 360; let k = STONES.length - 1; for (let q = 0; q < STONES.length; q++) if (a >= STONES[q]) k = q;
+    const { mid, at, turn } = to[k]; for (let q = 0; q < 3; q++) { const o = ix[i + q]; v.fromBufferAttribute(p as THREE.BufferAttribute, o).sub(mid).applyQuaternion(turn).add(at); P.push(v.x, v.y, v.z); v.fromBufferAttribute(n as THREE.BufferAttribute, o).applyQuaternion(turn); N.push(v.x, v.y, v.z); T.push(uv.getX(o), uv.getY(o)); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); g.setIndex([...Array(P.length / 3).keys()]); return g;
+}
 /** `indoors`: no snow falls there, so its logs can have real bark on. */
 export function campfire(b: Build, M: CampMats, st: Structure, indoors = false) {
   if (!st.built) { for (let i = 0; i < 4; i++) b.log(M.bark, [-0.3 + i * 0.18, 0.04, -0.3], [-0.25 + i * 0.18, 0.06, 0.32], 0.03, WOOD); return; }
@@ -705,7 +897,9 @@ function lodge(b: Build, M: CampMats) {
   // Mud plastered over in places, and green wood just brought.
   for (let i = 0; i < 9; i++) { const a = r() * 6.28, d = 0.35 + r() * 0.95, p = on(Math.cos(a) * d, Math.sin(a) * d, -0.02); b.ball(M.duff, p, [0.22 + r() * 0.2, 0.07, 0.2 + r() * 0.15], '#33291f', [Math.sin(a) * d * 0.5, 0, -Math.cos(a) * d * 0.5], 9, 0.16, i + 2); }
 }
-function rack(b: Build, M: CampMats, load: { fish: number; meat: number }, foot: Foot) {
+/** Where along its pole each strip hangs, in the order they're hung: from your right as you stand to it, the first three where the hands put them (acts/hearth.ts, `smoke`), and then the rest either side. */
+const PEGS = [0.34, 0.07, -0.2, -0.43, 0.58, -0.64];
+function rack(b: Build, M: CampMats, load: { fish: number; meat: number; up: number }, foot: Foot) {
   b.home = 'post'; const I = M.raised;
   const legs = [-0.75, 0.75].flatMap((x) => [-1, 1].map((z): [V, V] => [[x, -0.15, z * 0.42], [x * 0.97, 1.45, -z * 0.06]]));
   if (I) b.add(M.bark.mat, rooted(raised('rack'), legs, 0.5, foot)).add(I.set, raised('rackcord'));
@@ -715,8 +909,8 @@ function rack(b: Build, M: CampMats, load: { fish: number; meat: number }, foot:
     for (const [y, z] of [[1.36, 0], [0.92, 0.16], [0.92, -0.16]] as const) b.log(M.bark, [-0.85, y, z], [0.85, y, z], 0.024, WOOD, 0.02);
   }
   b.home = 'load';
-  for (let i = 0; i < load.fish + load.meat; i++) {
-    const x = -0.6 + i * 0.235, fish = i < load.fish;
+  for (let i = 0; i < load.fish + load.meat; i++) if (load.up & 1 << i) {
+    const x = PEGS[i], fish = i < load.fish;
     if (M.gear) { b.add(M.gear.food, gear(fish ? 'fishdry' : i % 2 ? 'strip' : 'strip2'), fish ? '#a9a49c' : '#a88c84', trs([x, 1.36, 0], [0, i % 3 ? 0 : Math.PI, 0], [1 + 0.1 * Math.sin(i * 3), 1 + 0.12 * Math.sin(i * 5), 1])); continue; }
     // A split fish hung by its tail with the two sides either side of the pole, or a long strip of meat folded over it.
     const y = 1.385, l = fish ? 0.3 + 0.03 * Math.sin(i * 5) : 0.36 + 0.05 * Math.sin(i * 3);
@@ -872,7 +1066,6 @@ function iceHole(b: Build, M: CampMats, open: boolean, seed: number, size = HOLE
   for (let i = 0; i < 26; i++) { const a = r() * 6.28, d = size * 1.25 + r() * r() * 0.3, k = 0.01 + r() * r() * 0.036; b.ball(M.snow, [Math.cos(a) * d, k * 0.25, Math.sin(a) * d], [k * 1.4, k * 0.8, k * 1.2], i % 4 ? '#e2eaf0' : '#b9ced9', [r(), r() * 6, r()], 6, 0.22, i + seed); }
 }
 function tipup(b: Build, M: CampMats, flag: boolean) {
-  iceHole(b, M, true, 5);
   if (M.ice) { b.add(M.ice.set, onIce('sticks')).add(M.ice.set, onIce(flag ? 'up' : 'set')); return; }
   // Two sticks tied across the hole; a third one swings on them, its line down in the water and its flag out over the ice until something pulls.
   b.log(M.bark, [-0.44, 0.045, 0.02], [0.42, 0.05, -0.02], 0.021, WOOD, 0.017).log(M.bark, [0.02, 0.08, -0.34], [-0.02, 0.085, 0.33], 0.019, WOOD, 0.015); cord(b, M, [0, 0.066, 0], 0.028);
@@ -884,17 +1077,16 @@ function tipup(b: Build, M: CampMats, flag: boolean) {
     b.log(M.plain, [-0.15, 0.052, -0.01], [-0.08, -0.1, 0], 0.0018, '#d8d5c8', 0.0018, 3); }
 }
 function gillnet(b: Build, M: CampMats, st: Structure, frozen: boolean) {
-  const hole = (s: number) => { b.at = trs([s * 1.72, 0, 0]); iceHole(b, M, true, st.id + s, 0.23); b.at = null; };
   if (M.ice) {
     b.add(M.ice.set, onIce(frozen ? 'netice' : 'net'));
-    if (frozen) for (const s of [-1, 1]) hole(s); else for (const weed of (['weed1', 'weed2', 'weed3'] as const).slice(0, st.foul ?? 0)) b.add(M.ice.set, onIce(weed));
+    if (!frozen) for (const weed of (['weed1', 'weed2', 'weed3'] as const).slice(0, st.foul ?? 0)) b.add(M.ice.set, onIce(weed));
     return;
   }
   const n = 9, X = (i: number) => -1.7 + i * 0.425, Z = (x: number) => 0.13 * Math.sin((x + 1.7) * 2.35);
   for (const s of [-1, 1]) { b.log(M.bark, [s * 1.82, -1.2, 0], [s * 1.8, 0.4, 0.02], 0.028, WOOD, 0.022); cord(b, M, [s * 1.81, 0.16, 0.015], 0.036); }
   if (frozen) {
     // Set under the ice: a hole at either end with its stake, and the line going down.
-    for (const s of [-1, 1]) { hole(s); bent(b, M.plain, [[s * 1.8, 0.16, 0.02], [s * 1.74, 0.1, 0.03], [s * 1.66, -0.04, 0]], [0.006, 0.006, 0.006], '#8a8a72', undefined, 6, 4); }
+    for (const s of [-1, 1]) { bent(b, M.plain, [[s * 1.8, 0.16, 0.02], [s * 1.74, 0.1, 0.03], [s * 1.66, -0.04, 0]], [0.006, 0.006, 0.006], '#8a8a72', undefined, 6, 4); }
     return;
   }
   // Floats of whittled wood along the head line, riding low; the meshes hang from it into the dark.
@@ -1026,8 +1218,8 @@ export function sagIn<G extends THREE.BufferGeometry>(g: G, zm: number, by: numb
   p.needsUpdate = true; g.computeVertexNormals(); return g;
 }
 
-/** A shelter in its own space: doorstep at the origin, its body running back along -z. `stage` 3 is finished; `shut`: a cabin's door is (#245); `sag`: how far a snow shelter's roof has sunk (sagOf). */
-export function shelter(b: Build, M: CampMats, type: string, stage: number, L: ShelterLook, lit: boolean, seed: number, ground: (x: number, z: number) => number = () => 0, shut = false, sag = 0, soot = 0, leak = 0, load = LOADED, burnt = false) {
+/** A shelter in its own space: doorstep at the origin, its body running back along -z. `stage` 3 is finished, and `step` how far it is till then (eye.ts); `sag`: how far a snow shelter's roof has sunk (sagOf). */
+export function shelter(b: Build, M: CampMats, type: string, stage: number, L: ShelterLook, lit: boolean, seed: number, ground: (x: number, z: number) => number = () => 0, step = 9, sag = 0, soot = 0, leak = 0, load = LOADED, burnt = false) {
   const r = rand(seed * 31 + 5), done = stage === 3, B = BODY[type], w = B.half, z0 = -B.near, z1 = -B.far, len = z0 - z1, zm = (z0 + z1) / 2;
   /** A bough laid on, its tip away from `at`: dark where the next row covers it, some of them gone brown. */
   const thatch = (at: V, size: number, rot: V, k = 1) => {
@@ -1057,6 +1249,11 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
         return { at: [x + hem, top + 0.09 - v * (top + 0.05) - sag, z0 - 0.1 + v * (back - z0)], free: free(x, down), foot: 0 };
       }, k));
       if (done) for (const x of [-w, w]) b.log(M.plain, [x, top, z0 - 0.1], [x * 1.35, 0, z0 + 1.0], 0.008, '#d9d2bf').log(M.bark, [x * 1.35, 0.15, z0 + 1.05], [x * 1.35, -0.2, z0 + 1.0], 0.02, WOOD);
+      // Lashed down: two cords more over the ridge and down the back of it, either side of the way in.
+      if (done && L.lashed) for (const k of LASHED.leanto.at) {
+        const x = w * k, front = z0 - LASHED.leanto.out, foot = back - 0.3, on = (v: number): V => [x, top + 0.15 - v * (top + 0.02), z0 - 0.1 + v * (back - z0 + 0.05)];
+        roped(b, M, [[x, ground(x, front), front], [x, top + 0.13, z0 - 0.05], on(0.08), on(0.3), on(0.55), on(0.8), [x, ground(x, foot), foot]], [0, -1]);
+      }
       // Stones along the foot of the tarp, on the cloth or on the ground that's come up over it.
       if (done) for (let i = 0; i < 6; i++) { const x = -w + (i + 0.3 + r() * 0.4) * w / 3, z = back - 0.11; stone(b, M.rock, i, [x, 0.07 + Math.max(0, ground(x, z)), z], [0.3, 0.17, 0.24], i % 2 ? '#6d6a63' : '#7f7a70', [0, r() * 6, 0]); }
     }
@@ -1118,10 +1315,9 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     /** Pulled tight over the heap and all that's laid on it, `up` from the leaves (metres). */
     const over = (a: number, t: number, up: number): V => { const [x, y, z] = heap(a, t, 1.07), n = Math.hypot(x, y - 0.2) || 1; return [x + x / n * up, y + (y - 0.2) / n * up, z]; };
     tarpOver(b, M, L, done, (u, v) => over(0.5 + u * 0.42, 0.84 * (1 - v), 0.155 + 0.02 * Math.sin(u * 9 + v * 7)));
-    if (done && L.lashed) for (const t of [0.12, 0.52]) {
-      const pegs = [-1, 1].map((q): V => { const [x, , z] = heap(q < 0 ? 0 : 1, t); return [x * 1.12 + q * 0.3, ground(x + q * 0.4, z), z]; });
-      bent(b, M.plain, [pegs[0], ...Array.from({ length: 9 }, (_, i) => over(0.09 + i * 0.1025, t, L.tarp ? 0.195 : 0.14)), pegs[1]], [0.012, 0.012], '#d5bb86', undefined, 40, 5);
-      for (const [q, [x, y, z]] of pegs.entries()) b.log(M.bark, [x + (q ? 0.02 : -0.02), y + 0.2, z], [x - (q ? 0.04 : -0.04), y - 0.2, z], 0.025, WOOD);
+    if (done && L.lashed) for (const t of LASHED.debris.at) {
+      const z = heap(0, t)[2], pegs = [-1, 1].map((q): V => [q * LASHED.debris.out, ground(q * LASHED.debris.out, z), z]);
+      roped(b, M, [pegs[0], ...Array.from({ length: 9 }, (_, i) => over(0.09 + i * 0.1025, t, L.tarp ? 0.195 : Math.max(0.14, depth * 0.95))), pegs[1]], [1, 0]);
     }
     return;
   }
@@ -1162,7 +1358,12 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     if (depth) for (const s of [-1, 1]) snowOn(b, M, [s * 0.08, top + 0.19, z0 + 0.08], [0, 0, -len - 0.16], [s * w * (0.84 + L.snow * 0.05), -top * (0.84 + L.snow * 0.05), 0], [s * 0.86, 0.5, 0], Math.max(depth, R ? 0.13 : 0) + 0.07, seed + s); // (over the poles too)
     if (depth) b.add(M.snow, new THREE.CapsuleGeometry(0.1 + depth * 0.6, len - 0.1, 4, 10).rotateX(Math.PI / 2), SNOW, trs([0, top + 0.18 + depth * 0.4, zm]));
     tarpOver(b, M, L, done, (u, v) => [u * w * 0.8, top + 0.58 - 2 * Math.abs(u) + 0.03 * Math.sin(u * 9 + v * 7), z1 + v * (z0 - z1)]);
-    lash(b, M, L, done, w, top + (L.tarp ? 0.5 : 0.15), z0, z1);
+    // Lashed down: cords thrown over the ridge and hauled tight across all that's on it, to pegs either side.
+    if (done && L.lashed) for (const t of LASHED.aframe.at) {
+      const z = z0 - len * t, out = LASHED.aframe.out, sl = Math.hypot(w, top), low = R ? 0.27 : 0.225, deep = depth ? Math.max(depth, R ? 0.13 : 0) + 0.27 : low; // over the boughs and poles, and over the snow on them
+      const over = (s: number, q: number, up = deep): V => (L.tarp ? [s * w * 0.8 * q, top + 0.625 - 2 * q + 0.04 * q ** 6, z] : [s * (w * q + top / sl * up), top * (1 - q) + w / sl * up, z]), down = (s: number) => [over(s, 0.1), over(s, 0.36), over(s, 0.64), ...(L.tarp ? [over(s, 1)] : [over(s, 0.86), over(s, 0.99, L.snow > 1 ? deep - 0.06 : low)])];
+      roped(b, M, [[-out, ground(-out, z), z], ...down(-1).reverse(), [0, top + (L.tarp ? 0.635 : depth ? deep + 0.03 : low + 0.04), z], ...down(1), [out, ground(out, z), z]], [1, 0]);
+    }
     return;
   }
   if (type === 'quinzhee') {
@@ -1171,7 +1372,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
       b.add(M.snow, heap); b.add(M.void, new THREE.CircleGeometry(0.5, 20, 0, Math.PI).scale(1, 1.2, 1), lit ? '#5a2c10' : '#0a1018', trs([0, -0.05, z0 - (lit ? 0.9 : 0.6)]));
       return;
     }
-    const k = done ? 1 : 0.45 + stage * 0.22, g = new THREE.SphereGeometry(1, 34, 22), p = g.attributes.position;
+    const k = done ? 1 : HEAPED[step] ?? 1, g = new THREE.SphereGeometry(1, 34, 22), p = g.attributes.position;
     // Heaped with a snowshoe or shovel and patted down: broad slumps, and the flats the blade left.
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), f = 1 + 0.05 * Math.sin(x * 2.6 + seed) * Math.cos(z * 3.1) + 0.022 * Math.sin(x * 9 + y * 7 + seed) + 0.018 * Math.sin(z * 11 - y * 8), skirt = 1 + 0.16 * Math.pow(clamp(1 - Math.max(0, y) * 3.2), 2); p.setXYZ(i, x * w * k * f * skirt, -0.15 + Math.sign(y) * Math.pow(Math.abs(y), 0.94) * 2.0 * k * f, zm + z * len / 2 * k * f * skirt); }
     g.computeVertexNormals(); b.add(M.snow, sagIn(g, zm, sag), SNOW);
@@ -1186,53 +1387,46 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     return;
   }
   // The cabin: notched logs, peeled and gone silver, chinked with moss; a pole roof under boughs; a stone chimney.
-  const wall = 2.0, peak = 3.15, R = 0.127, rows = done ? 8 : [2, 4, 7][stage], door = 0.48;
+  // Till it's finished it's as much as has been done: a log or two more on the walls each time, round by round; the gables and the roof's poles; and then earth and boughs on those, moss in the walls and the chimney going up.
+  const wall = 2.0, peak = 3.15, R = 0.127, door = 0.48, [sides, ends] = done ? [8, 8] : CABIN_ROWS[step];
   const tint = () => WEATHERED[Math.floor(r() * 5)], stick = () => 0.24 + r() * 0.12;
   const beam = (a: V, c: V, rr = R) => { const t = 1 + (r() - 0.5) * 0.14; b.log(M.wood, a, c, rr * t, tint(), rr * (2 - t), 10); };
-  for (let j = -2; j < rows; j++) {
+  for (let j = -2; j < Math.max(sides, ends); j++) {
     const y = R + j * 0.25;
-    for (const x of [-w, w]) beam([x, y, z0 + stick()], [x, y, z1 - stick()]);
+    if (j < sides) for (const x of [-w, w]) beam([x, y, z0 + stick()], [x, y, z1 - stick()]);
+    if (j >= ends) continue;
     beam([-w - stick(), y + 0.1, z1], [w + stick(), y + 0.1, z1]);
     if (j < 7 && j >= 0) { beam([-w - stick(), y + 0.1, z0], [-door, y + 0.1, z0]); beam([w + stick(), y + 0.1, z0], [door, y + 0.1, z0]); } else beam([-w - stick(), y + 0.1, z0], [w + stick(), y + 0.1, z0]);
   }
-  const hgt = rows * 0.25, chink = L.gaps && done ? '#1d1610' : '#5f5b38';
+  const hgt = sides * 0.25, high = ends * 0.25, chink = L.gaps || !done ? '#1d1610' : '#5f5b38', mossed = done ? (L.gaps ? 0 : 7) : step === 9 ? 4 : 0;
   for (const x of [-w, w]) b.box(M.duff, [x, hgt / 2 - 0.2, zm], [0.13, hgt + 0.35, len], chink);
-  b.box(M.duff, [0, hgt / 2 - 0.2, z1], [w * 2, hgt + 0.35, 0.13], chink);
-  for (const s of [-1, 1]) b.box(M.duff, [s * (w + door) / 2, hgt / 2 - 0.2, z0], [w - door, hgt + 0.35, 0.13], chink);
+  b.box(M.duff, [0, high / 2 - 0.2, z1], [w * 2, high + 0.35, 0.13], chink);
+  for (const s of [-1, 1]) b.box(M.duff, [s * (w + door) / 2, high / 2 - 0.2, z0], [w - door, high + 0.35, 0.13], chink);
   // Moss pushed into the gaps, till they open up again.
-  if (done && !L.gaps) for (let j = 0; j < rows - 1; j++) {
+  for (let j = 0; j < mossed; j++) {
     const y = R + j * 0.25 + 0.125;
     for (const s of [-1, 1]) b.add(M.duff, mossRoll([s * w, y, z0], [s * w, y, z1], [s, 0, 0])).add(M.duff, mossRoll([s * w, y + 0.1, z0], [s * door, y + 0.1, z0], [0, 0, 1]));
     b.add(M.duff, mossRoll([-w, y + 0.1, z1], [w, y + 0.1, z1], [0, 0, -1]));
   }
   const F = done && frontReady(); if (!F) for (const x of [-door, door]) b.plank(M.wood, [x, 0.95, z0], [0.1, 1.95, 0.33], '#a58f70');
-  if (!done) { b.tone((_, y) => 0.6 + 0.4 * clamp(y / 0.4 + 0.1)); if (stage === 2) for (let i = 0; i < 4; i++) for (const s of [-1, 1]) b.log(M.bark, [s * (w + 0.3), wall, z0 - i * len / 3], [0, peak, z0 - i * len / 3], 0.05, WOOD); return; }
+  if (!done && step < 7) { b.tone((_, y) => 0.6 + 0.4 * clamp(y / 0.4 + 0.1)); return; }
   // Gables, with a backing so no daylight shows at their stepped ends.
   for (const z of [z0, z1]) for (let j = 0; j < 5; j++) { const t = 1 - (j + 0.4) / 5; beam([-w * t - 0.1, wall + 0.12 + j * 0.23, z], [w * t + 0.1, wall + 0.12 + j * 0.23, z], 0.122); }
   for (const z of [z0 - 0.03, z1 + 0.03]) b.add(M.duff, tri(w + 0.1, peak - wall + 0.08, 0), chink, trs([0, wall, z]));
   // Inside the doorway it falls away into the dark.
-  const within = (x: number, y: number, z: number) => z < z0 - 0.14 && z > z1 + 0.14 && Math.abs(x) < w - 0.06 && y < 2.2;
+  const within = (x: number, y: number, z: number) => (done || step > 7) && z < z0 - 0.14 && z > z1 + 0.14 && Math.abs(x) < w - 0.06 && y < 2.2;
   b.tone((x, y, z) => (within(x, y, z) ? 0.3 * Math.exp((z - z0) * 0.9) : 0.6 + 0.4 * clamp(y / 0.4 + 0.1)));
-  const wx = 1.4, wy = 1.25, wz = z0 + 0.13, hinge = trs([-door - 0.02, 0, z0 + 0.19], [0, shut ? 0 : 0.95 + Math.PI, 0]);
+  if (!done) { roofing(b, M, step, w, z0, z1, wall, peak, seed); return; }
+  const wx = 1.4, wy = 1.25, wz = z0 + 0.13;
   if (lit) { firelit(b, M, w * 2 - 0.1, 2.1, [0, 1.0, z0 - 1.05], 0.34, [-0.75, -0.7], 1.5, 0.25); firelit(b, M, 0.62, 0.5, [wx, wy, wz + 0.022], 0.62, [0.05, -0.12], 0.42, 0); }
   if (F) {
-    // Built in Blender: its door, frame and window, and by day what light the doorway lets in on the room. The light's in its colours, so it comes after the dark.
+    // Built in Blender: its frame and window. (Its door and what you see in past it: `leaf` and `indoors`.)
     b.dry(within); b.add(M.bark.mat, front('front')).add(M.plain, front('front_plain')).add(M.plain, front('pane'));
-    b.at = hinge; b.add(M.bark.mat, front('door')).add(M.plain, front('door_plain')); b.at = null;
-    if (!shut) b.add(M.void, new THREE.PlaneGeometry(w * 2 - 0.1, len - 0.1).rotateX(Math.PI / 2), lit ? '#2c1407' : '#050403', trs([0, 2.13, zm])); // from the doorstep you'd see up under a roof no light comes to
-    if (!shut) { const g = front('floor'), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, Math.max(p.getY(i), ground(p.getX(i), p.getZ(i)) + 0.07)); b.add(M.earth, g); }
-    if (!shut && !lit) b.add(M.bark.mat, front('room')).add(M.plain, front('room_plain')); else if (!lit) b.add(M.void, new THREE.PlaneGeometry(w * 2 - 0.1, 2.1), '#080706', trs([0, 1.0, z0 - 1.05]));
     for (let i = 0; i < 28; i++) r(); // the roof's poles lie as they did over the plain front
   } else {
     b.box(M.earth, [0, 0.03, z0 - 0.6], [w * 2 - 0.1, 0.06, 1.1], '#2a2016');
     if (!lit) b.add(M.void, new THREE.PlaneGeometry(w * 2 - 0.1, 2.1), '#080706', trs([0, 1.0, z0 - 1.05]));
-    // A door of split boards on leather hinges, wide and high enough to lap over its frame: standing ajar, or shut.
-    b.at = hinge;
-    for (let i = 0; i < 6; i++) b.plank(M.wood, [0.085 + i * 0.163, 0.94 + (r() - 0.5) * 0.03, 0], [0.158, 1.84 + r() * 0.04, 0.045], tint(), [0, 0, (r() - 0.5) * 0.006]);
-    for (const y of [0.38, 1.45]) b.plank(M.wood, [0.49, y, 0.04], [0.11, 0.9, 0.035], '#a58f70', [0, 0, 1.57]).plank(M.wood, [0.5, y, -0.04], [0.11, 0.8, 0.035], '#a58f70', [0, 0, 1.57]);
-    for (const y of [0.4, 1.47]) b.box(M.plain, [0.03, y, 0.065], [0.22, 0.09, 0.015], '#4a3020');
-    b.log(M.plain, [0.86, 0.86, 0.06], [0.86, 1.08, 0.06], 0.014, '#b8a67c').log(M.plain, [0.86, 0.86, -0.06], [0.86, 1.08, -0.06], 0.014, '#b8a67c');
-    b.at = null;
+    for (let i = 0; i < 24; i++) r(); // (its door's, once: see `leaf`)
     // The window: a framed pane, a sill, and shutters folded back.
     b.box(M.window, [wx, wy, wz], [0.62, 0.5, 0.03]);
     b.plank(M.wood, [wx, wy, wz + 0.03], [0.045, 0.52, 0.035], '#a58f70').plank(M.wood, [wx, wy, wz + 0.03], [0.045, 0.64, 0.035], '#a58f70', [0, 0, 1.57]).plank(M.wood, [wx, 0.96, wz + 0.05], [0.09, 0.86, 0.17], '#b39c7a', [0, 0, 1.57]).plank(M.wood, [wx, 1.55, wz + 0.04], [0.1, 0.86, 0.1], '#a58f70', [0, 0, 1.57]);
@@ -1268,12 +1462,51 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
   if (!M.gear) for (let i = 0; i < 14; i++) { const y = top - 0.12 - i * 0.175; for (const [x, z] of [[-0.21, -0.17], [0.21, -0.17], [0.21, 0.17], [-0.21, 0.17]]) stone(b, M.rock, i + (x > 0 ? 1 : 0) + (z > 0 ? 2 : 0), [cx + x + (r() - 0.5) * 0.06, y, cz + z + (r() - 0.5) * 0.05], [0.44 + r() * 0.08, 0.25, 0.4], new THREE.Color(['#6a665f', '#7c766d', '#5a564f', '#77695a'][Math.floor(r() * 4)]).multiplyScalar(1 - chimneyStain(soot, x, y - top + 3.5, z)), [0, r() * 6, 0]); }
   if (leak) seamLight(b, M.seam, seed, leak, !L.gaps);
 }
+/** A cabin's roof as far as it's come once its walls are up (`step`): its ridge pole and the first few rafters; every pole of it; and then the earth and the boughs on those, from the eaves up. And its chimney by then. */
+function roofing(b: Build, M: CampMats, step: number, w: number, z0: number, z1: number, wall: number, peak: number, seed: number) {
+  const r = rand(seed * 31 + 11), len = z0 - z1, zm = (z0 + z1) / 2, out = w + 0.45, rise = peak - wall + 0.18, sl = Math.atan2(rise, out), nx = Math.sin(sl), ny = Math.cos(sl), n = step > 7 ? 24 : 3;
+  b.log(M.bark, [0, wall + rise - 0.06, z0 + 0.42], [0, wall + rise - 0.06, z1 - 0.42], 0.08, WOOD, 0.07, 8);
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < n; i++) { const z = step > 7 ? z0 + 0.42 - i * (len + 0.84) / 23 : z0 - 0.35 - i * 0.62; b.log(M.bark, [s * 0.02, wall + rise + 0.05, z], [s * (out + r() * 0.08), wall + 0.02, z], 0.062, i % 3 ? WOOD : '#a18b70', 0.052, 6); }
+    if (step < 9) continue;
+    const t = 0.42, at: V = [s * (out * t + nx * 0.13), wall + rise * (1 - t) + ny * 0.13, zm];
+    b.box(M.duff, [s * out * (1 + t) / 2 + s * nx * 0.09, wall + 0.02 + rise * (1 - t) / 2 + ny * 0.09, zm], [Math.hypot(rise, out) * (1 - t), 0.07, len + 0.8], '#6d5636', [0, 0, -s * sl]);
+    boughs(b, M, at, [0, 0, -len - 0.9], [s * out * (1.03 - t), -rise * (1.03 - t), 0], [s * nx, ny, 0], seed + s);
+  }
+  if (step < 8) return;
+  b.add(M.void, new THREE.PlaneGeometry(w * 2 - 0.1, 2.1), '#080706', trs([0, 1.0, z0 - 1.05])); // dark in there now
+  // As many of its stones as lie below that.
+  const top = step === 9 ? 3.5 : 1.9, { x, z } = CHIMNEY; if (!M.gear) { b.box(M.duff, [x, top / 2, z], [0.8, top, 0.74], '#54483a'); return; }
+  const g = sootyChimney(0), p = g.attributes.position, ix = g.index!.array, keep: number[] = []; for (let i = 0; i < ix.length; i += 3) if (Math.max(p.getY(ix[i]), p.getY(ix[i + 1]), p.getY(ix[i + 2])) < top) keep.push(ix[i], ix[i + 1], ix[i + 2]); g.setIndex(keep);
+  b.add(M.gear.stone, g, 0xffffff, trs([x, 0, z])).box(M.duff, [x, top - 0.45, z], [0.66, 0.5, 0.6], '#54483a');
+}
+/** Where a cabin's door hangs (its own metres), and how far round it stands when it's been left ajar: it opens outward, back against the wall. */
+const HINGE: V = [-0.5, 0, 0.19 - BODY.cabin.near], AJAR = 0.95 - Math.PI;
+/** The door of a cabin (#245), by itself on its hinge: built in Blender, or till that's come split boards on leather hinges, wide and high enough to lap over its frame. */
+function leaf(b: Build, M: CampMats, seed: number) {
+  if (frontReady()) { b.add(M.bark.mat, front('door')).add(M.plain, front('door_plain')); return; }
+  const r = rand(seed * 31 + 9);
+  for (let i = 0; i < 6; i++) b.plank(M.wood, [0.085 + i * 0.163, 0.94 + (r() - 0.5) * 0.03, 0], [0.158, 1.84 + r() * 0.04, 0.045], WEATHERED[Math.floor(r() * 5)], [0, 0, (r() - 0.5) * 0.006]);
+  for (const y of [0.38, 1.45]) b.plank(M.wood, [0.49, y, 0.04], [0.11, 0.9, 0.035], '#a58f70', [0, 0, 1.57]).plank(M.wood, [0.5, y, -0.04], [0.11, 0.8, 0.035], '#a58f70', [0, 0, 1.57]);
+  for (const y of [0.4, 1.47]) b.box(M.plain, [0.03, y, 0.065], [0.22, 0.09, 0.015], '#4a3020');
+  b.log(M.plain, [0.86, 0.86, 0.06], [0.86, 1.08, 0.06], 0.014, '#b8a67c').log(M.plain, [0.86, 0.86, -0.06], [0.86, 1.08, -0.06], 0.014, '#b8a67c');
+}
+/** What the doorway shows of the room behind it, drawn only while the door is open: the floor, the dark under a roof no light comes to, and by day what light the doorway lets in on the walls. That's in its colours. */
+function indoors(b: Build, M: CampMats, lit: boolean, ground: (x: number, z: number) => number) {
+  const { half: w, near, far } = BODY.cabin, g = front('floor'), p = g.attributes.position;
+  b.add(M.void, new THREE.PlaneGeometry(w * 2 - 0.1, far - near - 0.1).rotateX(Math.PI / 2), lit ? '#2c1407' : '#050403', trs([0, 2.13, -(near + far) / 2]));
+  for (let i = 0; i < p.count; i++) p.setY(i, Math.max(p.getY(i), ground(p.getX(i), p.getZ(i)) + 0.07)); b.add(M.earth, g);
+  if (lit) return;
+  // Its walls are as thick as the cabin's, and stood out through those here and there as black logs over the bright ones: they stop half way through them.
+  const room = front('room'), q = room.attributes.position; for (let i = 0; i < q.count; i++) q.setXYZ(i, clamp(q.getX(i), -w, w), q.getY(i), Math.max(q.getZ(i), -far));
+  b.add(M.bark.mat, room).add(M.plain, front('room_plain'));
+}
 /** What shows from outside of the fat lamp burning in there with no fire (#273): a cabin's window faintly gold, its back wall through an open door and its worn seams; in an A-frame, open at the front, the lamp itself. */
-function lamplit(b: Build, M: CampMats, type: string, shut: boolean, seed: number, leak: number, moss: boolean) {
+function lamplit(b: Build, M: CampMats, type: string, seed: number, leak: number, moss: boolean) {
   const { half: w, near, far } = BODY[type], z0 = -near;
   if (type === 'cabin') {
     firelit(b, M, 0.62, 0.5, [1.4, 1.25, z0 + 0.153], 0.34, [-0.12, -0.1], 0.36, 0, true);
-    if (!shut) firelit(b, M, 4.5, 2.1, [0, 1.0, z0 - 1.04], 0.17, [0.5, -0.45], 0.95, 0.25, true);
+    firelit(b, M, 4.5, 2.1, [0, 1.0, z0 - 1.04], 0.17, [0.5, -0.45], 0.95, 0.25, true); // (behind the door, while that's shut)
     if (leak) seamLight(b, M.seam, seed, leak, moss, 0.36);
   } else {
     const q = LAMP_AT.aframe, x = q.at[0] - 0.02, z = z0 - 1.8 + q.at[2]; fatLamp(b, M.bark, M.cut, { ...q, at: [x, 0.03, z] }); // (room.ts has its middle where this has its mouth less half its depth)
@@ -1313,7 +1546,15 @@ function tarpOver(b: Build, M: CampMats, L: ShelterLook, done: boolean, at: (u: 
   const free = L.snow ? 0.3 : 1; // snow lying on it holds it still
   b.add(M.tarp, sheet(24, 12, (across, down) => { const u = across * 2 - 1, v = 1 - down, side = Math.abs(u); return { at: at(u, v), free: free * Math.pow(side, 0.8) * (1 - Math.pow(side, 6) * Math.pow(Math.abs(v * 2 - 1), 3)), foot: side }; })); // tied along the ridge and at its corners
 }
-function lash(b: Build, M: CampMats, L: ShelterLook, done: boolean, w: number, top: number, z0: number, z1: number) {
-  if (!done || !L.lashed) return;
-  for (const z of [z0 - 0.25, z1 + 0.25]) for (const s of [-1, 1]) b.log(M.plain, [0, top + 0.12, z], [s * (w + 0.7), -0.05, z], 0.012, '#d5bb86').log(M.bark, [s * (w + 0.7), 0.2, z], [s * (w + 0.66), -0.2, z], 0.025, WOOD);
+/** Where the cords over each kind of shelter that's lashed down (rules: `lash`) cross it, as shares of its length back from its door (or of half its width, for a lean-to), and how far out from its middle (or in front) they're pegged. The first is the one your hands throw. */
+const LASHED: Record<string, { at: readonly number[]; out: number }> = { aframe: { at: [0.16, 0.5, 0.84], out: 2.2 }, debris: { at: [0.12, 0.52], out: 1.65 }, leanto: { at: [0.52, -0.52], out: -0.75 } };
+/** A cord from peg to peg, over whatever's between: drawn tight, wound on the pegs, which lean back from it, and its end left lying. `way`: how it runs, from the first of them to the last (across and along). */
+function roped(b: Build, M: CampMats, pts: V[], [wx, wz]: [number, number]) {
+  const tied = pts.map((p, i): V => (i && i < pts.length - 1 ? p : [p[0], p[1] + 0.1, p[2]])); bent(b, M.plain, tied, [0.0135, 0.0135], ROPE, undefined, 56, 5);
+  for (const [q, [x, y, z]] of [[-1, pts[0]], [1, pts[pts.length - 1]]] as const) {
+    b.log(M.bark, [x + q * wx * 0.07, y + 0.21, z + q * wz * 0.07], [x - q * wx * 0.1, y - 0.24, z - q * wz * 0.1], 0.03, '#8a745a', 0.021, 7);
+    for (const h of [0.085, 0.108, 0.13]) b.add(M.plain, new THREE.TorusGeometry(0.033, 0.011, 5, 10).rotateX(1.35), ROPE, trs([x + q * wx * (h - 0.1) * 0.35, y + h, z + q * wz * (h - 0.1) * 0.35]));
+    bent(b, M.plain, [[x + 0.03, y + 0.09, z], [x + 0.09, y + 0.03, z + 0.05], [x + 0.17, y + 0.012, z + 0.02], [x + 0.24, y + 0.012, z + 0.09]], [0.011, 0.009], ROPE, undefined, 10, 4);
+  }
 }
+const ROPE = '#a98b58';

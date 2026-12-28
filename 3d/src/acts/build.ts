@@ -512,17 +512,17 @@ const pitch: Act = {
     if (c.over > 0.24 && c.over < 0.7) x.props.push({ what: 'build-peg', at: [pin[0], pin[1] + 0.05, pin[2]], dir: [0.1, -1, -0.12], up: [0, 0, 1] });
   },
 };
-/** Pulling a door open: a hand on the latch, up with it, and the weight back; and letting it swing past you. */
-const doorPull: Act = {
-  into: 320, beat: 440, out: 650, least: 1, most: 1, spot: [0.12, 1.0, -0.52],
+/** Pulling a door open: a hand on the latch, up with it, and the weight back; and letting it swing past you. From out of doors (-1) with the left, stood out past its edge, or it would swing through you. */
+const doorPull = (s: 1 | -1): Act => ({
+  into: 320, beat: 440, out: 650, least: 1, most: 1, spot: [s > 0 ? 0.12 : -0.28, 1.0, -0.52],
   start: [{ at: 0.9, what: 'grab', k: 0.7 }], beats: [{ at: 0.2, what: 'push', k: 0.3 }, { at: 0.6, what: 'pull', k: 0.8 }], end: [{ at: 0.25, what: 'shift', k: 0.3 }],
   pose(h, c, x) {
     void x; const u = c.u, k = ramp(0, 1, c.go), lift = ramp(0.1, 0.35, u), pull = ramp(0.4, 1, u), by = ramp(0, 0.45, c.over), g = c.over ? 1 - ramp(0.4, 0.8, c.over) : ramp(0, 0.9, c.go);
-    Object.assign(h, { fxL: mix(-0.115, -0.13, k), fzL: mix(0, -0.12 , k), fxR: 0.13, fzR: mix(0, 0.12, k), faR: 0.35 });
-    h.lean = k * (0.2 - 0.26 * pull); h.pz = k * (-0.05 + 0.13 * pull); h.py = 0.962 - 0.03 * k; h.twist = k * (0.16 - 0.36 * pull) + 0.25 * by * g; h.nod = 0.22 * k * (1 - 0.6 * by); h.turn = 0.3 * by * k; h.roll = -0.03 * k * pull;
-    hand(h, 'R', [0.12 - 0.42 * by, 0.98 + 0.03 * lift, -0.5 + 0.17 * pull + 0.05 * by], [-0.35, 0.92 - 0.3 * lift, -0.1], g, 0.15 + 0.4 * by, 0.2 + 0.2 * pull); hand(h, 'L', [-0.26, 1.2, -0.46], [0.5, 0.85, 0], (c.over ? 1 - ramp(0, 0.4, c.over) : ramp(0.2, 1, c.go)) * (1 - 0.5 * pull), 0.85, 0.2);
+    Object.assign(h, s > 0 ? { fxL: mix(-0.115, -0.13, k), fzL: mix(0, -0.12, k), fxR: 0.13, fzR: mix(0, 0.12, k), faR: 0.35 } : { fxR: mix(0.115, 0.13, k), fzR: mix(0, -0.12, k), fxL: -0.13, fzL: mix(0, 0.12, k), faL: 0.35 });
+    h.lean = k * (0.2 - 0.26 * pull); h.pz = k * (-0.05 + 0.13 * pull); h.py = 0.962 - 0.03 * k; h.twist = s * k * (0.16 - 0.36 * pull) + 0.25 * by * g; h.nod = 0.22 * k * (1 - 0.6 * by); h.turn = 0.3 * by * k; h.roll = -0.03 * s * k * pull;
+    hand(h, s > 0 ? 'R' : 'L', [s > 0 ? 0.12 - 0.42 * by : -0.28 - 0.2 * by, 0.98 + 0.03 * lift, -0.5 + 0.17 * pull + 0.05 * by], [-0.35 * s, 0.92 - 0.3 * lift, -0.1], g, 0.15 + 0.4 * by, 0.2 + 0.2 * pull); hand(h, s > 0 ? 'L' : 'R', [-0.26 * s, 1.2, -0.46], [0.5 * s, 0.85, 0], (c.over ? 1 - ramp(0, 0.4, c.over) : ramp(0.2, 1, c.go)) * (1 - 0.5 * pull), 0.85, 0.2);
   },
-};
+});
 /** Pushing one to: round from the side it stands at with the flat of a hand, and home with a shoulder behind it. */
 const doorPush: Act = {
   into: 320, beat: 480, out: 650, least: 1, most: 1, spot: [0.05, 1.05, -0.52],
@@ -581,13 +581,13 @@ const all: Record<string, Act> = {
   'build-sill': heave(-0.02), 'build-log': heave(0.46), 'build-loghigh': heave(0.96), 'build-notch-low': notch(0.6), 'build-notch': notch(1.08), 'build-rafter': rafter, 'build-chink': chink,
   'build-heap': heaping('build-shovel', 'new'), 'build-heap-bark': heaping('build-slab', 'new'), 'build-heap-on': heaping('build-shovel', 'heap'), 'build-heap-on-bark': heaping('build-slab', 'heap'),
   'build-mend': heaping('build-shovel', 'roof'), 'build-mend-bark': heaping('build-slab', 'roof'), 'build-hollow': hollow,
-  'build-lash-down': lashing, 'build-tarp-over': tarpOver, 'build-door-pull': doorPull, 'build-door-push': doorPush, 'build-hang': hang, 'build-vent': vent,
+  'build-lash-down': lashing, 'build-tarp-over': tarpOver, 'build-door-pull': doorPull(1), 'build-door-open': doorPull(-1), 'build-door-push': doorPush, 'build-hang': hang, 'build-vent': vent,
 };
 /** All of them, the body following the hands. */
 export const acts: Record<string, Act> = Object.fromEntries(Object.entries(all).map(([n, a]) => [n, { ...a, pose(h, c, x) { a.pose(h, c, x); follow(h, x); } }]));
 /** What each kind of shelter is begun with; for a cabin, what's done to it from then on is by how far it's come. */
 const BEGIN: Record<string, string> = { leanto: 'build-pitch', debris: 'build-debris', aframe: 'build-raise', cabin: 'build-sill', rack: 'build-rack', cache: 'build-cache', cairn: 'build-cairn' };
-const CABIN = ['build-sill', 'build-log', 'build-notch-low', 'build-log', 'build-notch', 'build-loghigh', 'build-notch', 'build-rafter', 'build-chink', 'build-chink'];
+const CABIN = ['build-sill', 'build-log', 'build-notch-low', 'build-loghigh', 'build-notch', 'build-loghigh', 'build-notch', 'build-rafter', 'build-chink', 'build-chink'];
 export function pick(j: Job): string | null {
   const says = j.label ?? '', done = Number(/(\d+)% done/.exec(says)?.[1] ?? 0), scoop = j.has('shovel') ? '' : '-bark';
   if (j.id === 'build-quinzhee') return 'build-heap' + scoop; if (j.id.startsWith('build-')) return BEGIN[j.id.slice(6)] ?? null;
@@ -600,7 +600,7 @@ export function pick(j: Job): string | null {
     case 'upkeep': return /snow on|sagging/i.test(says) ? 'build-mend' + scoop : 'build-chink';
     case 'lash': return 'build-lash-down'; case 'tarproof': return 'build-tarp-over'; case 'curtain': return 'build-hang'; case 'vent': return 'build-vent';
     // It opens outwards: from inside you push it open and pull it shut.
-    case 'door': return /open/i.test(says) === j.inside ? 'build-door-push' : 'build-door-pull';
+    case 'door': return /open/i.test(says) === j.inside ? 'build-door-push' : j.inside ? 'build-door-pull' : 'build-door-open';
   }
   return null;
 }

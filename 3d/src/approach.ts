@@ -7,9 +7,9 @@ import { clamp, mix } from './kit';
 export interface Pt { x: number; z: number }
 /**
  * What's worked on: its middle, and how far that is from its outside (a trunk's thickness). `from`: the side it's to be come at from, wherever you are. `sides`: which ways from
- * it there's to be stood, if it has a front (radians, 0 is to the south of it, toward +z): the nearest of them.
+ * it there's to be stood, if it has a front (radians, 0 is to the south of it, toward +z): the nearest of them. `turns`: the same as the ways you face there, for what your hands go to off to one side.
  */
-export interface Aim extends Pt { r: number; from?: Pt; sides?: readonly number[] }
+export interface Aim extends Pt { r: number; from?: Pt; sides?: readonly number[]; turns?: readonly number[] }
 export interface Stance extends Pt { yaw: number }
 const facing = (x: number, z: number) => Math.atan2(-x, -z), turn = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
@@ -22,7 +22,7 @@ const ROUND = [0, 0.35, -0.35, 0.75, -0.75, 1.25, -1.25, 1.9, -1.9];
 /** The nearest place round about it to stand and work at it, or null if there's room at none. `free`: whether you can stand somewhere. */
 export function standFor(you: Stance, to: Aim, R: { far: number; round: number }, free: (x: number, z: number) => boolean): Stance | null {
   const by = to.from ?? you, dx = by.x - to.x, dz = by.z - to.z, own = Math.hypot(dx, dz) < 0.08 ? Math.atan2(Math.sin(you.yaw), Math.cos(you.yaw)) : Math.atan2(dx, dz);
-  const from = to.sides ? to.sides.reduce((p, q) => (Math.abs(turn(own, q)) < Math.abs(turn(own, p)) ? q : p)) : own;
+  const sides = to.turns ? to.turns.map((t) => t + R.round) : to.sides, from = sides ? sides.reduce((p, q) => (Math.abs(turn(own, q)) < Math.abs(turn(own, p)) ? q : p)) : own;
   for (const off of ROUND) {
     const x = to.x + Math.sin(from + off) * R.far, z = to.z + Math.cos(from + off) * R.far;
     if (free(x, z) && (to.from || free((x + you.x) / 2, (z + you.z) / 2))) return { x, z, yaw: facing(to.x - x, to.z - z) - R.round };

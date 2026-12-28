@@ -59,7 +59,7 @@ describe('firelight through a worn cabin (#254)', () => {
 
   it('is fainter than the light at the window, even as the fire flares', () => {
     const c = cabin(80, 200); c.camp.refresh(); c.camp.animate(0, 1, { add() {} } as unknown as Puffs, { add() {} } as unknown as Puffs); let seam = 0, pane = 0, most = 0; for (let t = 0; t < 20; t += 0.02) { seamGlow(c.camp.mats.seam, 1, t); most = Math.max(most, c.camp.mats.seam.color.r); }
-    c.camp.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const k = m.geometry.getAttribute('color'); let top = 0, sum = 0; if (k) for (let i = 0; i < k.count; i++) { top = Math.max(top, k.getX(i)); sum += k.getX(i); } if (m.material === c.camp.mats.seam) seam = top * most; if (m.material === c.camp.mats.void) pane = top; void sum; });
+    c.camp.group.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const k = m.geometry.getAttribute('color'); let top = 0, sum = 0; if (k) for (let i = 0; i < k.count; i++) { top = Math.max(top, k.getX(i)); sum += k.getX(i); } if (m.material === c.camp.mats.seam) seam = top * most; if (m.material === c.camp.mats.void) pane = Math.max(pane, top); void sum; });
     expect(seam).toBeGreaterThan(0.1); expect(seam).toBeLessThan(pane);
   });
 });

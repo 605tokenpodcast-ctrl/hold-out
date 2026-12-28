@@ -91,10 +91,10 @@ describe('the camp', () => {
   });
 
   it("#245: a cabin's door stands ajar; shut, its boards fill the doorway, and the firelight shows at the window alone", () => {
-    const { g, camp } = camped('cabin'), [home] = g.s.structures; g.s.structures.push({ ...home, id: 950, type: 'campfire', fuel: 200 });
+    const { g, camp } = camped('cabin'), [home] = g.s.structures, puffs = { add() {} } as unknown as Puffs; g.s.structures.push({ ...home, id: 950, type: 'campfire', fuel: 200 });
     /** How far past the face of the wall you see in at the doorway (metres), at the least and the most over all of it; and how high the light by the cabin is, how strong, and how far along the wall from the middle of the doorway. */
     const seen = () => {
-      camp.refresh(); const o = (camp as unknown as { parts: Map<string, { o: THREE.Object3D }> }).parts.get(`st${home.id}`)!.o, wall = -0.8, far: number[] = []; o.updateMatrixWorld(true);
+      camp.refresh(); camp.animate(2, 0, puffs, puffs); const o = (camp as unknown as { parts: Map<string, { o: THREE.Object3D }> }).parts.get(`st${home.id}`)!.o, wall = -0.8, far: number[] = []; o.updateMatrixWorld(true);
       for (const x of [-0.4, -0.25, 0.05, 0.2, 0.4]) for (const y of [0.15, 0.7, 1.2, 1.8]) far.push(new THREE.Raycaster(o.localToWorld(new THREE.Vector3(x, y, wall + 3)), new THREE.Vector3(0, 0, -1).transformDirection(o.matrixWorld)).intersectObject(o, true)[0].distance - 3);
       const [glow, ...more] = camp.glows(); expect(more).toEqual([]); const at = o.worldToLocal(new THREE.Vector3(glow.x, glow.y, glow.z));
       return { near: Math.min(...far), deep: Math.max(...far), power: glow.power, along: at.x, out: at.z - wall };
@@ -158,7 +158,7 @@ describe('the camp', () => {
   it("a fire you build is where you laid it when you come back to the run, and one that was there before is where it always was", () => {
     const kept = new Map<string, string>(); vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } });
     const g = new Game(newGame('camp', 0, [])), x = Math.floor(g.s.x), y = Math.floor(g.s.y), fire = (id: number, X: number, Y: number) => ({ id, type: 'campfire', x: X, y: Y, progress: 9999, built: true, fuel: 80, lastCheck: 0 }) as Structure;
-    g.s.structures = [fire(1, x + 5, y)]; const camp = over(g, 'camp|0'), me = () => new THREE.Vector3(g.s.x * S, 0, g.s.y * S); camp.facing = () => 2.2; camp.refresh();
+    g.s.structures = [fire(1, x + 5, y)]; const camp = over(g, 'camp|0'), me = () => new THREE.Vector3(g.s.x * S, 0, g.s.y * S); camp.yaw = () => 2.2; camp.refresh();
     expect(camp.fires[0].at.toArray(), 'the old one').toEqual([(x + 5.5) * S, 0, (y + 0.5) * S]);
     // The world asks where it will go, to turn you to it; then the rules put it on your tile.
     const to = camp.layFire(2.2)!; g.s.structures.push(fire(2, x, y)); camp.refresh();
@@ -287,6 +287,7 @@ describe('the camp', () => {
   });
 
   describe('makes again only what looks different', () => {
+    const puffs = { add() {} } as unknown as Puffs;
     const at = (id: number, type: Structure['type'], x: number, y: number, more: Partial<Structure> = {}) => ({ id, type, x, y, progress: 9999, built: true, fuel: 0, lastCheck: 0, ...more }) as Structure;
     const stood = (g: Game) => new Camp(g, { relief: { at: (x: number, y: number) => 0.3 * Math.sin(x) * Math.cos(y * 0.7) + 0.5 }, floor: () => 0 } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, {} as Textures);
     /** Every shape in the camp by where it stands, what it's made of and what's in it. */
@@ -302,7 +303,7 @@ describe('the camp', () => {
           at(11, 'debris', x + 6, y + 14, { built: built(), progress: r() * 400, wear: pick(0, 80), tarped: r() < 0.5 }), at(12, 'leanto', x + 12, y + 14, { built: built(), progress: r() * 100 }), at(13, 'quinzhee', x + 18, y + 14, { built: built(), progress: r() * 300, vented: r() < 0.5 }),
         ].filter(some);
         s.inv = { log: pick(0, 4, 30), stick: pick(0, 5, 40), bone: pick(0, 2, 20), fish_dried: pick(0, 900, 9000), meat_dried: pick(0, 900, 9000), pemmican: pick(0, 4000) }; s.iceHoles = [1, 2].map((d) => g.idx(x + 8, y + 6 + d)).filter(some); s.log.push({ minute: 0, text: pick('You took down a moose!', 'You took down a deer!', 'Nothing.'), tone: 'good' } as never);
-        camp.refresh(r() < 0.5); const fresh = stood(g); for (const kept of ['dirs', 'lays', 'hearths'] as const) (fresh as unknown as Record<string, unknown>)[kept] = (camp as unknown as Record<string, unknown>)[kept]; fresh.refresh(true);
+        camp.refresh(r() < 0.5); camp.animate(2, 0, puffs, puffs); /* (so that the flames of one just put out have sunk) */ const fresh = stood(g); for (const kept of ['dirs', 'lays', 'hearths', 'turns', 'burnt'] as const) (fresh as unknown as Record<string, unknown>)[kept] = (camp as unknown as Record<string, unknown>)[kept]; fresh.refresh(true);
         const now = shapes(camp); expect(now, `state ${i}`).toEqual(shapes(fresh)); expect(camp.fires.length).toBe(fresh.fires.length); expect(camp.solids).toEqual(fresh.solids); fresh.dispose(); N.add(now.join());
       }
       expect(N.size).toBeGreaterThan(35); camp.dispose(); expect(camp.group.children).toHaveLength(0);
@@ -318,7 +319,7 @@ describe('the camp', () => {
       const flame = camp.fires[0].flames[0]; s.structures[1].fuel = 20; let [fresh, left] = changed(false); expect(fresh).toBeGreaterThan(0); expect(fresh).toBeLessThan(5); expect(left).toBe(fresh); expect(camp.fires[0].flames[0], 'the same flame').toBe(flame);
       s.structures[1].fuel = 0; changed(false); expect(flame.mesh.visible).toBe(false); s.structures[1].fuel = 300; changed(false); expect(camp.fires[0].flames[0]).toBe(flame); expect(flame.mesh.visible).toBe(true);
       s.inv.log = 0; s.inv.stick = 0; [fresh, left] = changed(false); expect(fresh).toBe(0); expect(left).toBeGreaterThan(0);
-      s.structures.splice(1, 1); changed(true); expect(flame.mesh.parent, 'a cleared fire takes its flames with it').toBeNull(); camp.dispose();
+      s.structures.splice(1, 1); changed(true); camp.animate(2, 0, puffs, puffs); expect(flame.mesh.parent, 'a cleared fire takes its flames with it').toBeNull(); camp.dispose();
     });
   });
 });
