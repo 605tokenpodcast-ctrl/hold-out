@@ -19,7 +19,7 @@ const LONG: Record<string, [number, number]> = { axe: [0.672, 0.097], hatchet: [
 /** The most a thing may change in a second, and the least step that would be seen as a jump: metres for places, radians for turns, and shares of it for the rest. */
 interface Pace { fast: number; seen: number }
 const P: Record<'hips' | 'turn' | 'foot' | 'sole' | 'knee' | 'share' | 'finger' | 'hand' | 'wrist' | 'tool' | 'swung' | 'slid' | 'prop' | 'rolled', Pace> = {
-  hips: { fast: 3.4, seen: 0.012 }, turn: { fast: 14, seen: 0.05 }, foot: { fast: 4.6, seen: 0.02 }, sole: { fast: 16, seen: 0.08 }, knee: { fast: 14, seen: 0.08 }, share: { fast: 16, seen: 0.07 }, finger: { fast: 40, seen: 0.3 },
+  hips: { fast: 3.7, seen: 0.012 }, turn: { fast: 14, seen: 0.05 }, foot: { fast: 5.2, seen: 0.02 }, sole: { fast: 16, seen: 0.08 }, knee: { fast: 14, seen: 0.08 }, share: { fast: 16, seen: 0.07 }, finger: { fast: 40, seen: 0.3 },
   hand: { fast: 11, seen: 0.015 }, wrist: { fast: 45, seen: 0.12 }, tool: { fast: 14, seen: 0.02 }, swung: { fast: 60, seen: 0.12 }, slid: { fast: 8, seen: 0.012 }, prop: { fast: 12, seen: 0.02 }, rolled: { fast: 60, seen: 0.15 },
 };
 /** How far short of the tool it holds a hand may be, metres: a glove's thickness and a bit; of anything else, while you're at it; and as you get down to it or up, when it's only on its way. */

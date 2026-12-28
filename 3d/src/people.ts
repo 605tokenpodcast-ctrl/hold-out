@@ -460,6 +460,8 @@ export class Person {
     for (let i = 0; i < 2; i++) { const f = this.feet[i]; yield { x: R.x + f.x * c + f.z * s, z: R.z - f.x * s + f.z * c, long: shod ? 0.7 : 0.27, wide: shod ? 0.24 : 0.17, turn, dark: shod ? 0.4 : 0.62, up: this.off[i] * 2 }; }
   }
 
+  /** The body goes after its hands: how far the shoulders have come over because what's wanted was out of arm's reach, and how far they'd have to (metres). */
+  private give = new V3(); private wanting = new V3();
   /** Puts every joint where the pose asks: hips, then feet and legs, back and head, and last the arms. */
   private solve(dt: number, now: number, st: PersonState, tool: ToolKind | null, held: [number, number] | null, g: { v: number; run: number; limp: number; ph: number; busy: boolean; abed: boolean }) {
     const J = this.j, P = this.p, Q = this.q, go = this.go, { v, run, limp, busy, abed } = g, B = BONE;
@@ -487,7 +489,8 @@ export class Person {
     // Hips: never further from a foot that bears you than the leg is long.
     // (Down on a knee or sitting, it's the ground under them that bears you.)
     if (busy) low = mix(low, land(J.px, J.pz), smooth((0.72 - J.py) / 0.2));
-    const hips = P[B.pelvis].set(J.px, J.py - (st.deep ?? 0) * 0.02 * go + Math.max(-0.3, low), J.pz);
+    const over = this.give; over.lerp(busy && !abed ? this.wanting : _t.set(0, 0, 0), 1 - Math.exp(-dt * 14)); this.wanting.set(0, 0, 0);
+    const hips = P[B.pelvis].set(J.px + over.x, J.py - (st.deep ?? 0) * 0.02 * go + Math.max(-0.3, low) + over.y, J.pz + over.z * 0.6);
     // Turning where you stand, the hips are between the feet and the shoulders.
     const behind = [0, 1].map((i) => (1 - go) * clamp(this.toes[i] + (i ? J.faR : J.faL) * LIMB[i].sign, -0.8, 0.8));
     Q[B.pelvis].setFromEuler(_e.set(-J.ppitch - J.lean * 0.3, J.pyaw + clamp((behind[0] + behind[1]) * 0.25, -0.35, 0.35), J.proll - this.bank * 0.7, 'YXZ'));
@@ -509,13 +512,15 @@ export class Person {
       // A foot in the air may trail out of reach; as it comes down, or has just left, the hips give.
       if (d.length() > far) hips.y -= (-d.y - Math.sqrt(Math.max(0.05, far * far - flatLen * flatLen))) * (1 - smooth(this.off[i] / 0.09));
     });
-    LIMB.forEach((l, i) => {
+    // (Twice over at work, if need be: a knee that would go into the ground bears you up.)
+    for (let n = 0, sunk = 0; n < 2 && (!n || sunk > 0.002); n++) { hips.y += sunk; sunk = 0; LIMB.forEach((l, i) => {
       const hip = P[l.bones[3]].copy(l.hip).applyQuaternion(Q[B.pelvis]).add(hips), out = mix(i ? J.kR : J.kL, 0.05, go) * l.sign;
       const low2 = clamp((0.62 - hips.y) * 4) * (this.heel[i] > 0.8 ? 1 : 0), kneeAt = this.bend(hip, target[i], l.thigh, l.shin, _pole.set(out, (i ? J.uR : J.uL) - low2 * 0.9, -(i ? J.vR : J.vL)).applyAxisAngle(UP, behind[i] * 0.75), P[l.bones[4]]);
       Q[l.bones[3]].copy(turnTo(_a.copy(kneeAt).sub(hip), _hinge, l.qThigh)); Q[l.bones[4]].copy(turnTo(_a.copy(P[l.bones[5]].copy(this.end)).sub(kneeAt), _hinge, l.qShin));
-    });
+      if (busy && !abed) sunk = Math.max(sunk, land(kneeAt.x, kneeAt.z) + 0.03 - kneeAt.y);
+    }); }
     // Back: the lean and twist shared out up the spine; the pack rides on it a beat behind.
-    const lean = J.lean, tw = J.twist, spine = Q[B.spine].setFromEuler(_e.set(-lean * 0.62, mix(J.pyaw, tw, 0.5), J.roll * 0.5 - this.bank * 0.85, 'YXZ')), shake = this.shiver(now, st);
+    const lean = J.lean - over.z * 0.8, tw = J.twist, spine = Q[B.spine].setFromEuler(_e.set(-lean * 0.62, mix(J.pyaw, tw, 0.5), J.roll * 0.5 - this.bank * 0.85, 'YXZ')), shake = this.shiver(now, st);
     const chest = Q[B.chest].setFromEuler(_e.set(-lean + shake * 0.012 + this.chest * 0.014, tw + shake * 0.03, J.roll - this.bank + shake * 0.014, 'YXZ'));
     this.joint('spine', hips, Q[B.pelvis]); this.joint('chest', P[B.spine], spine); this.joint('neck', P[B.chest], chest);
     // The head keeps level and looks where you're going, whatever the shoulders do.
@@ -550,8 +555,8 @@ export class Person {
       }
       const mode = w < 0.02 ? '' : on ? tool! : 'hand', by = on ? held![i] : 0; if (mode !== S.on || Math.abs(by - S.by) > 0.03) { S.along = mode === S.on; if (mode) { S.at.copy(F.at).sub(G); S.ax.copy(F.ax).sub(ax); if (S.at.length() > 1.2) S.at.setScalar(0); } S.on = mode; } else { S.at.multiplyScalar(die); S.ax.multiplyScalar(die); }
       S.by = by; if (busy) G.y += on ? lift : rise(G);
-      if (tug) { G.lerp(_b.set(0.05, 0.1, -0.02).applyQuaternion(Q[B.pack]).add(P[B.pack]), tug); ax.lerp(_b.set(-1, 0, 0).applyQuaternion(Q[B.pack]), tug).normalize(); }
-      G.add(S.at); ax.add(S.ax).normalize(); if (on && !S.along && (i || !held || Number.isNaN(held[1]))) carry.copy(S.at);
+      if (tug) { _g.copy(G); G.lerp(_b.set(0.05, 0.1, -0.02).applyQuaternion(Q[B.pack]).add(P[B.pack]), tug); ax.lerp(_b.set(-1, 0, 0).applyQuaternion(Q[B.pack]), tug).normalize(); _g.subVectors(G, _g); } else _g.set(0, 0, 0);
+      G.add(S.at); ax.add(S.ax).normalize(); if (on && (i || !held || Number.isNaN(held[1]))) { if (!S.along) carry.copy(S.at); carry.add(_g); }
       return { w, s };
     });
     if (T) { T.position.set(J.tx, J.ty, J.tz).add(carry); T.position.y += lift; _x.copy(dir).negate(); _y.set(-J.bu, -J.bv, -J.bw).addScaledVector(_x, -_y.dot(_x)).normalize(); _z.crossVectors(_y, _x); T.quaternion.setFromRotationMatrix(_m.makeBasis(_z, _y, _x)); }
@@ -569,6 +574,7 @@ export class Person {
         // Once more, with the fist following the forearm it turned out to have.
         down.copy(this.end).sub(elbow); down.addScaledVector(ax, -down.dot(ax)).normalize(); palm = _pm.crossVectors(down, ax).multiplyScalar(-s);
         wrist.copy(G).addScaledVector(down, -GRIP.down).addScaledVector(palm, -GRIP.palm); this.bend(sh, wrist, l.upper, l.fore, pole, elbow);
+        if (busy) { const far = _a.copy(wrist).sub(sh).add(over), l0 = far.length(); this.wanting.addScaledVector(far, w * clamp(l0 - (l.upper + l.fore) * 0.985, 0, 0.2) / l0).clampLength(0, 0.2); }
         const qu = turnTo(_a.copy(elbow).sub(sh), _hinge, l.qUpper).clone(), qf = turnTo(_a.copy(this.end).sub(elbow), _hinge, l.qFore).clone(), qh = turnTo(down, ax, l.qHand);
         Q[bu].slerp(qu, w); Q[bf].slerp(qf, w); Q[bh].slerp(qh, w);
       }
