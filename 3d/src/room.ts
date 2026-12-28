@@ -179,6 +179,8 @@ export class Room {
   private black() { return blackened(this.stain(), this.st); }
   /** You're in here with the camera (a cabin), not looking in from above. */
   readonly walled: boolean;
+  /** Too low to stand up in. */
+  readonly stoops: boolean;
   /** Whether the camera is far enough off to have you in the picture. */
   showsYou = true;
   private back = 0;
@@ -205,7 +207,7 @@ export class Room {
     this.film = tex.flame; own.frost.value = frostLevel(roomHeat(g, st), g.air); // there as you come in
     this.kind = st.type as Kind; const P = this.plan = PLANS[this.kind];
     this.pos.z = P.d / 2 - 0.35;
-    this.walled = this.kind === 'cabin'; this.blows = this.walled ? windIn(into) : [-1, 0]; own.blow.set(...this.blows);
+    this.walled = this.kind === 'cabin'; this.stoops = this.kind === 'debris'; this.blows = this.walled ? windIn(into) : [-1, 0]; own.blow.set(...this.blows);
     if (this.walled) own.lie.value.set(P.w / 2, P.d / 2, P.fire[0], P.fire[2]); else own.lie.value.set(0, 0, 0, 0);
     this.spin = this.walled ? { yaw: 0, pitch: 0.1, dist: BACK } : { yaw: 0.45, pitch: 0.72, dist: this.kind === 'debris' ? 4.6 : 6.6 };
     this.scene.background = new THREE.Color(0x07080a);

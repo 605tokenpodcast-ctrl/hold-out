@@ -783,7 +783,7 @@ export default class World3D implements World {
     if (!T || !(W || T.at) || R || still || this.now - C.lookAt < 1400) return; // (a room's eye goes its own way: Room.watch)
     const c = C, yaw = W ? W.it.to.yaw : this.yaw, now = turnBy(-yaw, c.yaw);
     // To whichever side is nearer; but not to the side your pack stands on, if it needn't.
-    if (!T.side) { const first = T.pack ? 1 : now > 0 ? 1 : -1, open = (s: number) => this.openTo(-yaw + s * SIDEWAYS); T.side = Math.abs(now) > SIDEWAYS && Math.abs(now) < BEYOND && now * first > 0 ? 9 : open(first) ? first : open(-first) ? -first : 9; }
+    if (!T.side) { const first = T.pack ? 1 : now > 0 ? 1 : -1, open = (s: number) => this.openTo(-yaw + s * SIDEWAYS); T.side = Math.abs(now) > SIDEWAYS && Math.abs(now) < BEYOND && now * first > 0 ? 9 : open(first) ? first : open(-first) ? -first : open(first * 0.6) ? first * 0.6 : open(first * -0.6) ? first * -0.6 : 9; }
     if (T.side < 9) { const off = turnBy(c.yaw, -yaw + T.side * (now * T.side > BEYOND - 0.35 ? BEYOND - 0.35 : SIDEWAYS)); if (Math.abs(off) < 2.4) c.yaw += off * Math.min(1, dt * 2.2); }
   }
   /** Which way to turn for a job that's done wherever you are: side-on to the eye or a little more, so that your hands are seen and not your back, by as little as will do it; and with your pack off, so that you're between it and the eye and not behind it. */
@@ -1218,7 +1218,7 @@ export default class World3D implements World {
     const W = this.task, go = this.walking || this.nearing, lit = !!D && D.wait <= 0, A = (W ?? this.aside)?.act, depth = this.room || this.lying || s.exit || D ? 0 : wadeDepth(g); this.sunk += (sunkBy(depth, !!W && !this.nearing) - this.sunk) * Math.min(1, dt * 6);
     if (this.room) this.atWork(this.room, !!still);
     const st: PersonState = {
-      stride: go ? this.stride : null, speed: this.speed, deep: go && !this.room ? Math.max(this.wading(), highStep(depth)) : 0, shoes: this.shod() && !D && !s.dry, /* (nobody kneels in snowshoes, or straps them on over socks) */ ground: this.room ? this.room.under : this.under, water: this.room ? undefined : this.pool, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now,
+      stride: go ? this.stride : null, speed: this.speed, deep: go && !this.room ? Math.max(this.wading(), highStep(depth)) : 0, shoes: this.shod() && !D && !s.dry, /* (nobody kneels in snowshoes, or straps them on over socks) */ ground: this.room ? this.room.under : this.under, water: this.room ? undefined : this.pool, roof: this.room?.stoops, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now,
       work: D && lit ? { tool: TOOL[D.it.deed], strokes: D.it.strokes, thick: D.it.thick } : null, act: A && !lit && this.now >= A.t0 ? { doing: A.doing, ms: this.now - A.t0 } : null, sway: still || this.inside ? 0 : buffet(windHere(g.climate.weather, this.exposure()), this.now),
       // #142: frost gathers on the hood and shoulders in bitter air (°F), and melts off inside.
       rime: this.room ? 0 : clamp((8 - g.air) / 30), garb: this.clothes.of(g), tuck: s.tucked ? 1 : 0, open: undone(!!s.coatOpen, A && !lit && this.now >= A.t0 ? A.doing.name : '', this.now - (A?.t0 ?? 0)), bears: this.bears, laden: this.laden,

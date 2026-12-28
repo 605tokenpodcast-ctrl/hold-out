@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import type { BodyLook, BodyMotion } from '../../src/game/body';
-import { clockAt, lastsFor, type Doing, type Hands, type Put } from './acts';
+import { clockAt, DOWN, lastsFor, type Doing, type Hands, type Put } from './acts';
 import { BONE, BONES, GRIP, HAND, bowSaw, makeBody, pull, toolShape, wearBody, type Body } from './figure';
 import type { Patch } from './contact';
 import { SHOE, cutReady, gearReady, held as heldOf, heldReady, raisedReady, snowshoes, tool as toolOf, toolMat, toolsReady } from './gear';
@@ -57,6 +57,8 @@ export interface PersonState {
   ground?: (dx: number, dz: number) => number;
   /** And how high open water stands there, the same way; null where there's none. */
   water?: (dx: number, dz: number) => number | null;
+  /** You're under a roof too low to stand up under (a debris hut's). */
+  roof?: boolean;
 }
 
 /** Stride phase (radians) a second at a speed, under a load. */
@@ -286,6 +288,7 @@ export class Person {
       if (st.needs) { t.nod += 0.2 * st.needs.low * c.go; t.lean += 0.05 * st.needs.low * c.go; }
     }
     if (busy) { tool = x.tool as ToolKind | null; held = tool ? x.held : null; }
+    if (st.roof) this.under(t, x, moving);
     ({ tool, held } = this.drawn(dt, t, tool, held));
     if (st.needs && !busy && !st.radio) rate = this.weigh(t, st.needs.low, st, act, rate, run, ph);
     // Once you're in your stride it's followed to the letter: easing would trail behind the feet and blur it.
@@ -302,6 +305,13 @@ export class Person {
     this.dress(dt, st); this.show(dt, now, st, abed);
   }
 
+  /** Under a low roof you're on your knees for whatever you'd stand up to, your hands that much lower with you, and go about bent double. */
+  private under(t: Hold, x: Hands, moving: boolean) {
+    if (moving) { t.lean = Math.max(t.lean, 1.12); t.nod -= 0.55; t.py -= 0.1; return; }
+    const T = t as Record<string, number>, D = DOWN.knees as Record<string, number>, k = clamp((t.py - 0.56) / 0.3); if (!k) return;
+    const was = t.py; for (const n in D) if (n !== 'lean' && n !== 'nod') T[n] = mix(T[n], D[n], k); t.lean = Math.max(t.lean, 0.2 * k); const by = t.py - was; t.ly += by; t.ry += by; t.ty += by;
+    for (const p of x.props) if (!p.hand && p.at && p.at[1] > 0.3) p.at = [p.at[0], p.at[1] + by, p.at[2]];
+  }
   /**
    * A tool isn't just there: the right hand goes round behind the hip for it, and brings it out from under the pack; and puts it back there when it's done with.
    * Gives back what's in the hands meanwhile.
