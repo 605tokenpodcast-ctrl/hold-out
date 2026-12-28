@@ -73,7 +73,7 @@ import { foley } from './foley';
 import { cough, pop } from './firenoise';
 import { HuntLook, jobSpot } from './hunt3d';
 import { RideShow, craft, lookOver, freeRides, medic } from './rides';
-import { Room, RoomMats, OUTLOOK } from './room';
+import { KNEELING, Room, RoomMats, OUTLOOK } from './room';
 import { Tracks, wade } from './tracks';
 import { Contact, type Patch } from './contact';
 import { Drifts } from './drifts';
@@ -1115,6 +1115,11 @@ export default class World3D implements World {
     const step = turnBy(this.turnedBy, want) * Math.min(1, dt * (show ? 2.4 : 9)), most = dt * (show ? 1.9 : 12);
     return this.turnedBy += clamp(step, -most, most);
   }
+  /** The room's told what's in your hands, so that it isn't lying about as well; and where you're at it, for the eye to go round to (indoors.ts). */
+  private atWork(R: Room, still: boolean) {
+    const T = this.task ?? this.aside, A = (T ?? (this.walking ? null : this.left))?.act, to = T?.way?.it.to;
+    R.using(A?.doing.name ?? null, A ? this.now - A.t0 : 0); R.watch(T ? A?.doing.act ?? (this.doing ? KNEELING : null) : null, to?.x ?? R.pos.x, to?.z ?? R.pos.z, to?.yaw ?? this.yaw, still);
+  }
   /** #207: somewhere near you that's dripping in a thaw: a shelter's roof if you're by one, or a spruce's low boughs, mostly in front of the camera. */
   private wet = (): Hang | null => {
     const lip = this.camp.lips.find((l) => Math.hypot(l.x - this.me.x, l.z - this.me.z) < 9);
@@ -1166,8 +1171,9 @@ export default class World3D implements World {
     // In deep winter's snow you go down in it, as far as the rules have you wade.
     const D = this.doing; this.approach(dt, !!still);
     const W = this.task, go = this.walking || this.nearing, lit = !!D && D.wait <= 0, A = (W ?? this.aside)?.act, depth = this.room || this.lying || s.exit || D ? 0 : wadeDepth(g); this.sunk += (sunkBy(depth, !!W && !this.nearing) - this.sunk) * Math.min(1, dt * 6);
+    if (this.room) this.atWork(this.room, !!still);
     const st: PersonState = {
-      stride: go ? this.stride : null, speed: this.speed, deep: go && !this.room ? Math.max(this.wading(), highStep(depth)) : 0, shoes: this.shod() && !D && !s.dry, /* (nobody kneels in snowshoes, or straps them on over socks) */ ground: this.room ? undefined : this.under, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now,
+      stride: go ? this.stride : null, speed: this.speed, deep: go && !this.room ? Math.max(this.wading(), highStep(depth)) : 0, shoes: this.shod() && !D && !s.dry, /* (nobody kneels in snowshoes, or straps them on over socks) */ ground: this.room ? this.room.under : this.under, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now,
       work: D && lit ? { tool: TOOL[D.it.deed], strokes: D.it.strokes, thick: D.it.thick } : null, act: A && !lit && this.now >= A.t0 ? { doing: A.doing, ms: this.now - A.t0 } : null, sway: still || this.inside ? 0 : buffet(windHere(g.climate.weather, this.exposure()), this.now),
       // #142: frost gathers on the hood and shoulders in bitter air (°F), and melts off inside.
       rime: this.room ? 0 : clamp((8 - g.air) / 30), garb: this.clothes.of(g), tuck: s.tucked ? 1 : 0, bears: this.bears, laden: this.laden,
@@ -1175,7 +1181,7 @@ export default class World3D implements World {
       clutch: s.tucked && !still ? ease(1.2, 2, this.stood) * (1 - ease(6, 7, (this.stood - 1.2) % 13)) : 0, jaw: ease(0, 350, this.now - this.sore) * (1 - ease(2600, 3300, this.now - this.sore)),
     };
     const R = this.you.root;
-    if (this.room) R.position.set(this.room.pos.x, 0.02, this.room.pos.z); else { R.position.copy(this.own); R.position.y -= this.sunk; }
+    if (this.room) R.position.copy(this.room.at); else { R.position.copy(this.own); R.position.y -= this.sunk; }
     R.rotation.y = this.yaw + this.facingYou(dt, R.position);
     this.you.update(dt, this.now, st);
     if (this.lastStep !== this.shaken) {
