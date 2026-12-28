@@ -1,6 +1,7 @@
 import type { Game } from '../../src/sim/game';
 import { sound } from '../../src/ui/sound';
 import type { Broke } from './quiver';
+import { rec } from './clips';
 import { clack, type Inside } from './recordings';
 
 /** The sounds of the hunt and its hides, made in code (noises.ts has the way of it): a shaft that breaks (#290), a wet knife (#295), hides scraped and worked (#296), and wolves nearer in when there's a kill lying out. */
@@ -27,6 +28,7 @@ export function snap(on_: Broke) {
   if (on_ === 'rock') { tone(ctx, out, t, 3150 * k, 2900 * k, 0.05, 0.03, 0.001); tone(ctx, out, t, 1240 * k, 1080 * k, 0.045, 0.05, 0.001); burst(ctx, out, t, 0.02, 'bandpass', 4200, 2600, 1.2, 0.16, 0.001); }
   else if (!clack(ctx, out, t, 0.1, 0.9)) tone(ctx, out, t, 330 * k, 240 * k, 0.08, 0.12, 0.002);
   // The wood lets go in two or three close cracks, not one.
+  if (rec('snap', { gain: 0.13, rate: 1.45, late: 0.03, echo: 0.4 })) { rec('twig', { gain: 0.04, late: any(0.28, 0.4) }); s.mark(`snap:${on_}`); return; }
   for (const [d, g] of [[0.012, 0.2], [0.021 + any(0, 0.006), 0.15], [0.043 + any(0, 0.012), 0.07]] as const) { burst(ctx, out, t + d, 0.028, 'bandpass', any(1900, 2700), 1300, 1.4, g, 0.001); tone(ctx, out, t + d, any(820, 980), 560, 0.03, g * 0.35, 0.001); }
   for (const d of [any(0.24, 0.32), any(0.38, 0.46)]) { tone(ctx, out, t + d, any(1050, 1500), 980, 0.022, 0.018, 0.001); burst(ctx, out, t + d, 0.018, 'bandpass', 2900, 2300, 2, 0.025, 0.001); }
   s.mark(`snap:${on_}`);
@@ -35,9 +37,13 @@ export function snap(on_: Broke) {
 export type Knife = 'slice' | 'flay' | 'scrape' | 'rub';
 /** What a job on an animal or its hide is heard doing, whatever blade it's done with; null for any other. */
 export const knifeWork = (id: string): Knife | null => (id === 'dress' || id === 'haul' ? 'slice' : id === 'skin' || id === 'skin-small' ? 'flay' : id === 'flesh' ? 'scrape' : id === 'cure' ? 'rub' : null);
+/** What each is recorded as: the first there is, and what comes with it now and then. */
+const CUTS: Record<Knife, [string, number, string?, number?]> = { slice: ['slice', 0.1, 'bone', 0.12], flay: ['tear', 0.09, 'slice', 0.06], scrape: ['scrape', 0.11], rub: ['rubhands', 0.08] };
 /** One stroke of it. */
 export function stroke(kind: Knife) {
   const ctx = on(); if (!ctx) return;
+  const [of, gain, also, much] = CUTS[kind];
+  if (rec(of, { gain, late: any(0.005, 0.05), echo: 0.03, vary: 0.25 })) { if (also && Math.random() < 0.22) rec(also, { gain: much, late: any(0.15, 0.35) }); s.mark(`knife:${kind}`); return; }
   const t = ctx.currentTime + any(0.005, 0.05), out = s.fx, k = any(0.9, 1.12);
   const wet = (at: number, n: number, gain: number) => { for (let i = 0; i < n; i++) { const hz = any(170, 420); tone(ctx, out, t + at + any(0, 0.22), hz, hz * any(1.5, 2.1), any(0.025, 0.05), gain * any(0.4, 1), 0.008); } };
   if (kind === 'slice') {
