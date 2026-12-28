@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { Game, newGame } from '../../src/sim/game';
 import type { Structure } from '../../src/sim/state';
+import { begin, tool, type Put } from '../src/acts';
 import { Camp } from '../src/camp';
 import { PIECES, STEEP, blockSpot, gentle, onSlope, piece, shorter, stacked } from '../src/firewood';
 import { cut, cutReady, held, heldReady, loadGear, loadRaised, type Cut, type Held } from '../src/gear';
@@ -14,6 +15,8 @@ import { Person, type PersonState } from '../src/people';
 import type { Plants } from '../src/plants';
 
 type Slope = (x: number, y: number) => number;
+/** Somebody standing with a tool in hand, and nothing else to do. */
+const holding = (kind: string, props: Put[] = []) => begin('holding', { into: 0, beat: 9e9, out: 0, pose(h, _, x) { tool(h, x, kind, [0.1, 1, -0.4], [0, 0.2, -1], [0, -1, 0], [NaN, 0]); x.props.push(...props); } }, 0);
 const FLAT: Slope = () => 0, box = (...g: THREE.BufferGeometry[]) => g.reduce((b, q) => b.union(new THREE.Box3().setFromBufferAttribute(q.attributes.position as THREE.BufferAttribute)), new THREE.Box3());
 /** A lean-to with wood and sticks by it: the parts of the camp by name, and the timber's corners in them, in the world's own metres. */
 const camp = (inv: Record<string, number>, { slope = FLAT, day = 6, kit = ['axe'] }: { slope?: Slope; day?: number; kit?: string[] } = {}) => {
@@ -34,7 +37,7 @@ describe('on a slow connection', () => {
   it('the wood is round logs and the tools plain until the models are in, and then as they are, once', async () => {
     await loadGear(); await loadModel('tools'); expect(cutReady()).toBe(false); expect(heldReady()).toBe(false);
     const { c, at, part } = camp({ log: 14, stick: 8 }), plain = at('wood').length; expect(plain).toBeGreaterThan(200); expect(part('block')).toBeUndefined();
-    const you = new Person('you'), cast: PersonState = { stride: null, speed: 0, work: { pose: 'cast', frameMs: 160, ms: 1500 } }, seen = () => you.root.children.filter((o) => o.visible && o.type === 'Group');
+    const you = new Person('you'), cast: PersonState = { stride: null, speed: 0, act: { doing: holding('rod'), ms: 500 } }, seen = () => you.root.children.filter((o) => o.visible && o.type === 'Group');
     for (let i = 0; i < 10; i++) you.update(1 / 30, i * 33, cast); const [old] = seen(), count = you.root.children.length, was = old.position.clone();
     await loadRaised(); expect(cutReady()).toBe(true); expect(heldReady()).toBe(true);
     expect(c.refresh()).toBe(true); expect(c.refresh(), 'and only once').toBe(false); expect(at('wood').length).not.toBe(plain); expect(part('block')).toBeDefined(); c.dispose();
@@ -112,8 +115,8 @@ describe('the rest of the tools', () => {
   });
   it('come to hand for their work alone', () => {
     const you = new Person('you'), shown = (st: Partial<PersonState>) => { for (let i = 0; i < 20; i++) you.update(1 / 30, i * 33, { stride: null, speed: 0, ...st }); return you.root.children.filter((o) => o.visible && o.type === 'Group').map((o) => box((o.children[0] as THREE.Mesh).geometry).min.z.toFixed(2)); };
-    const work = (pose: NonNullable<PersonState['work']>['pose'], tool?: string) => shown({ work: { pose, tool, frameMs: 200, ms: 300 } }), z = (n: Held) => box(held(n)).min.z.toFixed(2);
-    expect(work('chip')).toEqual([z('chisel')]); expect(work('cast')).toEqual([z('rod')]); expect(work('kneel', 'stick')).toEqual([z('stick')]); expect(shown({ radio: true })).toEqual([z('radio')]); expect(work('lash', 'knife')).toContain(z('whittle')); expect(shown({})).toEqual([]); you.dispose();
+    const work = (kind: string, ...props: Put[]) => shown({ act: { doing: holding(kind, props), ms: 500 } }), z = (n: Held) => box(held(n)).min.z.toFixed(2);
+    expect(work('chisel')).toEqual([z('chisel')]); expect(work('rod')).toEqual([z('rod')]); expect(work('stick')).toEqual([z('stick')]); expect(shown({ radio: true })).toEqual([z('radio')]); expect(work('knife', { what: 'whittle', hand: 'L' })).toContain(z('whittle')); expect(shown({})).toEqual([]); you.dispose();
   });
   it('are what they should be', () => { for (const n of ['round1', 'round2', 'half1', 'half2', 'quarter1', 'quarter2', 'quarter3', 'block', 'chips', 'kindling'] as Cut[]) { const g = cut(n); expect(g.index!.count % 3, n).toBe(0); expect(g.index!.count, n).toBeLessThan(3000); } });
 });

@@ -54,6 +54,15 @@ def soft(x, s):
     r = int(3 * s + 1); w = np.exp(-0.5 * (np.arange(-r, r + 1) / s) ** 2); w /= w.sum()
     return np.convolve(np.pad(x, r, mode='edge'), w, 'valid')
 
+def unwound(w, dt):
+    """The elbow's swing as an angle that never goes right round: where it would (the hand passing close by the shoulder), it goes back the short way instead, over a quarter of a second."""
+    x = w - 2 * np.pi * np.round(np.median(w) / (2 * np.pi))
+    if np.ptp(x) < 5.5: return x
+    x = (x + np.pi) % (2 * np.pi) - np.pi; m = max(2, int(round(0.13 / dt)))
+    for i in np.where(np.abs(np.diff(x)) > 2.5)[0]:
+        a, b = max(0, i - m), min(len(x) - 1, i + 1 + m); k = np.arange(b - a + 1) / (b - a); x[a:b + 1] = x[a] + (x[b] - x[a]) * k * k * (3 - 2 * k)
+    return x
+
 def pose(Z, k, t0, t1, face=None, turned=0.0, about=None, smooth=1.1):
     """The survivor's Hold for each frame from t0 to t1 (seconds): `face`, `about`: when the way it looks, and the ground between its feet, are taken from."""
     P, R, dt = load(Z, k); n = len(P['hip']); a, b = max(1, int(round(t0 / dt))), min(n - 1, int(round(t1 / dt))); s = LEG / 39.34
@@ -89,8 +98,7 @@ def pose(Z, k, t0, t1, face=None, turned=0.0, about=None, smooth=1.1):
         d = unit(wr - sh); p0 = turn(Qc, np.array([sg * 0.5, -1, 0.3])); p0 = unit(p0 - d * dot(p0, d)); e = el - sh; far = np.linalg.norm(e - d * dot(e, d), axis=1); e = unit(e - d * dot(e, d))
         H['w' + S] = un(np.arctan2(dot(np.cross(p0, e), d)[:, 0], dot(p0, e)[:, 0])) * sg
         if far.min() < 0.02: H['w' + S] = np.where(far < 0.02, np.median(H['w' + S]), H['w' + S])
-        while np.median(H['w' + S]) > np.pi: H['w' + S] -= 2 * np.pi
-        while np.median(H['w' + S]) < -np.pi: H['w' + S] += 2 * np.pi
+        H['w' + S] = unwound(H['w' + S], dt)
     return {key: soft(v, smooth * (0.033 / dt)) for key, v in H.items()}, dt
 
 def period(H, dt, lo, hi):

@@ -1,6 +1,7 @@
 /** The sounds made in code for this game alone: a pot or pan on the fire (#279), the cabin's door and chimney (#280), and ice being chopped (#281). */
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
 import { Game, newGame } from '../../src/sim/game';
 import type { Action, Structure } from '../../src/sim/state';
 import type { Weather } from '../../src/sim/climate';
@@ -108,7 +109,7 @@ const world = (over: Partial<Record<string, unknown>> = {}) => {
   const w = Object.assign(Object.create(WorldScene.prototype) as Record<string, unknown>, {
     g, busy: false, room: null, inside: null, yaw: 0, cam: { fadeTo: 1 }, work: null, timers: new Set(), unbind: null,
     ui: { showProgress: no, hideProgress: no, save: no, refresh: no }, later: (ms: number, fn: () => void) => due.push([ms, fn]),
-    camp: { fireAt: () => null, layFire: () => null, refresh: no }, tracks: { drag: { before: no, after: no } }, plants: { touch: no, spots: new Map() },
+    camp: { fireAt: () => null, layFire: () => null, refresh: no, hulls: [], targets: [] }, own: new THREE.Vector3(g.s.x * 2, 0, g.s.y * 2), me: new THREE.Vector3(g.s.x * 2, 0, g.s.y * 2), gave: { x: 0, z: 0 }, now: 0, floor: () => 0, solidsNear: no, you: { root: new THREE.Object3D() }, contactAt: new THREE.Vector3(), tracks: { drag: { before: no, after: no } }, plants: { touch: no, spots: new Map() },
   }, over);
   const job = (id: string, run: () => void = no, more: Partial<Action> = {}) => (WorldScene.prototype as unknown as { runAction(a: Action): void }).runAction.call(w, { id, label: id, minutes: 40, activity: 1, run, ...more });
   return { g, w, job, done: () => { ctx.currentTime += 0.88; for (const [, fn] of due.splice(0)) fn(); } };

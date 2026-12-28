@@ -50,6 +50,13 @@ The beard, hair, eyes, clothes and gear are our own.
 [Huge FBX Mocap Library](https://archive.org/details/Huge_FBX_Mocap_Library): walks 07_01, 02, 06, 07, 09 and 08_01 to 03,
 runs 09_01 to 03, 05 to 08 and 11. The data was created with funding from NSF EIA-0196217.
 
+## Work
+
+`moves.json`, how the survivor chops, saws, digs, lifts, crouches, drinks, puts on a coat and sits down, is worked out by `moves.py` from the same
+[CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu), as converted in
+[CMU Ecstasy Motion BVH](https://archive.org/details/cmu-ecstasy-motion-bvh-poser-friendly-2012): recordings 79_01, 62_03, 79_04, 115_06, 77_07, 79_38, 79_23
+and 114_16. The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+
 ## Ice, snow and stars
 
 The mountains on the horizon (`range.webp`) are the real ones round Lake Clark, Alaska, a quarter taller than life, worked out by

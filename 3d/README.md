@@ -35,7 +35,7 @@ texture is (`paint.ts`). Deep snow on boulders is a shape of its own (`rocks.ts`
 `ahead.ts` has the shaders of what may come (camp, rooms, medics) made early in a run, one thing a second while you stand still, so that nothing stops the picture when it first shows (only in browsers that make shaders on the side, so not on most Android phones).
 
 People are one skinned shape, sculpted in code by `art/figure.py` into `src/art/figure.bin` (its bones into `figure.json`) and dressed by `figure.ts`, which wears a plain body till the sculpted one arrives;
-`people.ts` moves it, and `handwork.ts` says when the knife is out. The walk and run come from motion capture (`gait.ts`, `art/gait.py`). What you need shows on you: `needs.ts` turns hunger, thirst, tiredness, spirits, cold, wet, injury, illness and snow blindness into strengths, `art/needs.json` says which face shapes, stains and stance each one uses, and `people.ts` acts them out while you stand (you turn to show your face by day). Feet are planted by the real speed (`footAt`, `cadence`), so a new way of moving must pass its
+`people.ts` moves it. The walk and run come from motion capture (`gait.ts`, `art/gait.py`). What you need shows on you: `needs.ts` turns hunger, thirst, tiredness, spirits, cold, wet, injury, illness and snow blindness into strengths, `art/needs.json` says which face shapes, stains and stance each one uses, and `people.ts` acts them out while you stand (you turn to show your face by day). Feet are planted by the real speed (`footAt`, `cadence`), so a new way of moving must pass its
 speed on, and both hands follow whatever handle a pose holds out.
 
 The survivor, the spruce, the things about camp (`src/gear.ts`) and all the animals but the eagle and the raven are built in Blender by script (`art/blender/README.md`), packed by `art/models.mjs` and
@@ -61,7 +61,13 @@ made in code, lying the way the coat's own locks lie. `HAIR` in `beasts.ts` says
 there's none, and the coat's locks do it alone. Distances for detail go through `apart` in `kit.ts`, which counts the hunting view's zoom (`U.zoom`).
 
 Standing still, turning or at work, each foot stays where it was put on the map until the stance wants it more than a few centimetres off, and is then lifted
-across (`Person.stand`). `handwork.ts` `paced` slows the 2D game's work frames to a person's strokes, whole ones to an action, and the sounds follow it.
+across (`Person.stand`).
+
+What the survivor does with its hands is in `acts.ts` and `acts/`: a movement for every job in the rules (`actFor` in `acts/index.ts`; a new job needs one, or `tests/acts.check.ts` fails), each
+written as how the body is held (`hold.ts`) at any moment of it, with what's in the hands (`props`, made of `acts/stuff.ts`) and the moments something is to be heard (`beats`, which `foley.ts` turns
+into sound and `chips.ts` into what flies off). Chopping, sawing, digging, lifting, crouching, drinking, dressing and sitting down are recordings of real people (`moves.ts`, `art/moves.py`), the rest are laid by hand on those or
+from scratch. An act says where its work lies from between your feet (`spot`), and `World3D.setOff` walks you there first, by `approach.ts`; it's only where you're drawn, and the rules never know. `fingers.ts` lets the
+gloves open and close, and a tool is fetched from behind the hip and put back there (`Person.drawn`).
 
 Animals are sculpted the same way by `art/beasts.py` into `src/art/beasts.bin`. `beasts.ts` gives them fur (a few thin
 layers, fewer at each pace step) and gaits that follow the distance covered; `animals.ts` decides what each one does.

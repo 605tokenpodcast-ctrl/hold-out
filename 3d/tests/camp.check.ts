@@ -5,6 +5,8 @@ import { Game, newGame } from '../../src/sim/game';
 import type { Structure } from '../../src/sim/state';
 import { SHELTER_TYPES } from '../../src/sim/data';
 import { CACHE_BUNDLES } from '../../src/game/camp-stores';
+import { begin } from '../src/acts';
+import { ACTS } from '../src/acts/index';
 import { Camp, fireLay, inHearth, ringOf } from '../src/camp';
 import { gearReady, loadGear, loadRaised, toolsReady } from '../src/gear';
 import { hangKey, hangs, poleFor } from '../src/hides3d';
@@ -118,7 +120,7 @@ describe('the camp', () => {
 
   it('#204: changes to the tools and lashings built in Blender when they come after the run has begun', async () => {
     expect(toolsReady()).toBe(false);
-    const { camp } = camped('leanto'), you = new Person('you'), stand = { stride: null, speed: 0 }, chop = (ms: number) => ({ ...stand, work: { pose: 'chop' as const, frameMs: 100, ms, tool: 'axe' } });
+    const { camp } = camped('leanto'), you = new Person('you'), stand = { stride: null, speed: 0 }, doing = begin('fell-axe', ACTS['fell-axe'], 3000), chop = (ms: number) => ({ ...stand, act: { doing, ms } });
     camp.refresh(true); expect(camp.mats.tool).toBeNull(); expect(camp.refresh()).toBe(false);
     const held = () => you.root.children.filter((o) => o.visible && o.type === 'Group'), meshes = (o: THREE.Object3D) => { const out: THREE.Mesh[] = []; o.traverse((c) => { if ((c as THREE.Mesh).isMesh) out.push(c as THREE.Mesh); }); return out; };
     for (let i = 0; i < 20; i++) you.update(1 / 60, i * 16, chop(i * 16));

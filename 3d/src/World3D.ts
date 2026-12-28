@@ -704,7 +704,7 @@ export default class World3D implements World {
       const had = tree ? g.amountOf(tree) : 0; lay = this.tracks.drag.before(); this.camp.smudging = false;
       const heft = g.s.heft;
       if (hunt) { g.stalk(a); if (g.s.quarry && !g.s.exit) { this.ui.save(); this.meet(finish); return; } } else a.run();
-      this.loadHeard(a.id, heft); this.stay();
+      this.loadHeard(a.id, heft);
       if (a.id === 'door' && !this.room) door(!!g.shelterHere()?.doorShut); // (from inside you hear it as it meets its frame, or leaves it)
       if (brokeThrough(a.id, g, holes)) slosh();
       if (tree && had > 0 && g.amountOf(tree) <= 0) { this.plants.fell(tree, this.own.x, this.own.z); sound.fall({ x: tree.x + 0.5, y: tree.y + 0.5 }); }
@@ -768,12 +768,6 @@ export default class World3D implements World {
     const c = R ? R.spin : this.cam, off = turnBy(c.yaw, -this.yaw - SIDEWAYS); if (Math.abs(off) < SIDEWAYS + 0.35 && (R ? R.walled : this.openTo(c.yaw + off))) c.yaw += off * Math.min(1, dt * 2.2);
   }
   private arrived = false;
-  /** Where you've walked to for a job is where you are, as far as that's still your own tile: just as if you had been steered there. */
-  private stay() {
-    const s = this.g.s, G = this.gave; if (this.room || this.stalk || s.exit || !(G.x || G.z)) return;
-    const to = (v: number, by: number) => { const t = Math.floor(v); return clamp(Math.round((v + by / S) * 256) / 256, t + 1 / 128, t + 1 - 1 / 128); }, x = to(s.x, G.x), y = to(s.y, G.z);
-    G.x += (s.x - x) * S; G.z += (s.y - y) * S; s.x = x; s.y = y; this.place();
-  }
   /** What a hunt leaves about you (hunt3d.ts). */
   private hunt!: HuntLook;
   /** Takes the pot or pan off again (noises.ts). */

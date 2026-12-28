@@ -10,7 +10,6 @@ import * as B from '../../src/sim/balance';
 import type { Structure } from '../../src/sim/state';
 import { flight, dropAt, EYE, wander, type Quarry, type Shot } from '../../src/sim/hunting';
 import { missed, struck } from '../../src/sim/arrows';
-import { handWork } from '../src/handwork';
 import { Build, S, isHomely, rand } from '../src/kit';
 import { FULL, Strays, bent, brokeOn, goodArrow, quiverKey, quiverShape, roughArrow, shaftsIn, since, slot, strayAt, strayLies, track, wobble } from '../src/quiver';
 import { Guts, SHY, comeDown, gutHeap, gutsAge, gutsAt, perch, poseRaven, ravenLegs, settled, steamOf } from '../src/guts';
@@ -137,7 +136,7 @@ describe('#296: hides', () => {
   });
   it('lays the robe over the bed and no wider than it', () => { const b = new Build(); robe(b, M, M, 1.9, 0.155, true); const at = box(b); expect(at.max.x).toBeLessThan(0.52); expect(at.max.z).toBeLessThan(1.02); expect(at.max.y).toBeGreaterThan(0.3); expect(at.max.y).toBeLessThan(0.6); });
   it('has every stroke of a knife its own sound, whatever the blade, and stands you before the frame', () => {
-    expect(['dress', 'skin', 'flesh', 'cure', 'fell'].map(knifeWork)).toEqual(['slice', 'flay', 'scrape', 'rub', null]); for (const has of [() => true, () => false]) for (const id of ['dress', 'skin', 'flesh', 'cure']) expect(handWork(id, undefined, has).work!.hits.length, id).toBeGreaterThan(0); expect(handWork('flesh', undefined, () => true)).toMatchObject({ tool: 'knife', work: { pose: 'lash' } });
+    expect(['dress', 'skin', 'flesh', 'cure', 'fell'].map(knifeWork)).toEqual(['slice', 'flay', 'scrape', 'rub', null]);
   });
   it('is one stuff with one shader', () => { expect((rawMat() as THREE.Material).customProgramCacheKey()).toBe((rawMat() as THREE.Material).customProgramCacheKey()); });
 });
