@@ -112,6 +112,8 @@ export class Sled {
   /** Its front and its back end on the ground (metres), and how much line is out. */
   private front = { x: 0, z: 0 }; private back = { x: 0, z: 0 }; private out = LINE; private still = 0; private was = { x: NaN, z: NaN }; private low = 0; private stood: { x: number; z: number; yaw: number } | null = null; private loaded: { at: number; log?: LogEntry } = { at: -1 }; private home = -1;
 
+  /** It's across your knees just now, being lashed again: it isn't drawn where it stood (camp.ts has the same for what's built, `away`). */
+  away = false;
   constructor(private g: Game, private w: Yours) {}
 
   /** What it's drawn with. */
@@ -145,7 +147,7 @@ export class Sled {
       if (this.how === 'left' && near < LINE * 2) { this.how = 'behind'; this.out = Math.max(near, LINE); }
       else if (me.away || !this.seen(this.front, cam) && !this.seen(this.back, cam) && !this.seen({ x: me.x + s * far, z: me.z + c * far }, cam) && !this.seen({ x: me.x + s * (far + LONG), z: me.z + c * (far + LONG) }, cam)) this.take(me, me.away ? LINE : far);
     }
-    this.group.visible = !me.away;
+    this.group.visible = !me.away && !this.away;
     if (this.how === 'behind') this.follow(dt, me);
     this.pack();
     d.load.visible = this.how !== 'camp' && this.laden();

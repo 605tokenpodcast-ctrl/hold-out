@@ -71,7 +71,7 @@ function heapAt(h: Heap, x: number, z: number, n: number, m: number): number {
 }
 
 /** What it needs to know of your camp (camp.ts): which way a shelter's body lies, where the fires are, and the woodpile and the hide, and how often it has been built. */
-export interface Site { dirOf(st: Game['s']['structures'][number]): [number, number]; fires: { at: { x: number; z: number } }[]; pile(name: 'wood' | 'hide'): { x: number; z: number } | null; built: number }
+export interface Site { dirOf(st: Game['s']['structures'][number]): [number, number]; fires: { at: { x: number; z: number } }[]; /** And where one has been put out. */ readonly burnt?: { at: { x: number; z: number } }[]; pile(name: 'wood' | 'hide'): { x: number; z: number } | null; built: number }
 
 /** Points to a tile, each way, as where moose have trodden (yard3d.ts), and steps between nothing and all of it. */
 const FINE = 8, STEPS = 24;
@@ -107,7 +107,7 @@ export class Drifts {
     for (const st of all) add(st.type, (st.x + 0.5) * S, (st.y + 0.5) * S, this.since.get(st.id)!, SHELTER_TYPES.includes(st.type) ? this.site.dirOf(st) : undefined);
     for (const name of ['wood', 'hide'] as const) { const p = this.site.pile(name); if (p) add(name, p.x, p.z, 0); }
     // It melts by a fire, and what's left of a kill is kept clear.
-    const bare = [...this.site.fires.map((f) => [f.at.x, f.at.z, 1.5]), ...[s.carcass, s.wolfKill].flatMap((k) => (k ? [[(k.x + 0.5) * S, (k.y + 0.5) * S, 1.6]] : []))];
+    const bare = [...[...this.site.fires, ...this.site.burnt ?? []].map((f) => [f.at.x, f.at.z, 1.5]), ...[s.carcass, s.wolfKill].flatMap((k) => (k ? [[(k.x + 0.5) * S, (k.y + 0.5) * S, 1.6]] : []))];
     const key = JSON.stringify([heaps.map((h) => [h.x, h.z, h.ax, h.high, h.full]), bare]); if (key === this.key) return false;
     const none = !heaps.length && !this.squares.size; this.key = key; if (none) return false;
     this.pile(heaps, bare); this.draw(); this.rev++; return true;

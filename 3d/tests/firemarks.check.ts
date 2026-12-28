@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Game, newGame } from '../../src/sim/game';
 import { COAL_MIN } from '../../src/sim/balance';
 import type { Structure } from '../../src/sim/state';
-import { FIRES, FireMarks, smearOf } from '../src/firemarks';
+import { FIRES, FireMarks, smearOf, dawnAfter } from '../src/firemarks';
 import { Camp } from '../src/camp';
 import { shelf } from '../src/shelf';
 import type { Land } from '../src/land';
@@ -103,7 +103,8 @@ describe('the marks of your fires', () => {
     const M = FIRES.melt.value, A = FIRES.ash.value, by = M.map((m) => camp.fires.find((f) => Math.hypot(f.at.x - m.x, f.at.z - m.y) < 0.01)?.st.id);
     expect(by, 'not the one in the cabin').toEqual([1, 2, 3]); expect(A.map((a) => a.w)).toEqual([1, 1, 1]); expect(A[0].z).toBeCloseTo(0.5);
     expect(M[0].z).toBeGreaterThan(0.9); expect(M[0].z).toBeLessThan(1.7); expect(M[0].w).toBe(0);
-    g.s.structures = [fire(3, 200, x + 6, y)]; camp.refresh(true); camp.animate(0.016, 0, puffs, puffs); expect(A.map((a) => a.w)).toEqual([1, 0, 0]);
+    g.s.structures = [fire(3, 200, x + 6, y)]; camp.refresh(true); camp.animate(0.016, 0, puffs, puffs); expect(A.map((a) => a.w), 'those put out show where they were').toEqual([1, 1, 1]);
+    g.s.minute = dawnAfter(g.s.minute); camp.refresh(true); camp.animate(0.016, 0, puffs, puffs); expect(A.map((a) => a.w), 'till the morning').toEqual([1, 0, 0]);
     camp.dispose(); expect(FIRES.ash.value.map((a) => a.w)).toEqual([0, 0, 0]);
   });
 });

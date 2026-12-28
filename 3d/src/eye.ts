@@ -6,6 +6,10 @@
  *
  * Nothing here draws anything: it's sums on shapes, so it can be tried without a screen (../tests/eye.check.ts).
  */
+import type { Structure } from '../../src/sim/state';
+import { recipe } from '../../src/sim/data';
+import { QUINZHEE_HEAP } from '../../src/sim/balance';
+import { buildStage } from '../../src/game/struct-look';
 
 /** Each shelter's body behind its doorstep: half its width, how far back it starts and ends (metres). */
 export const BODY: Record<string, { half: number; near: number; far: number }> = {
@@ -18,6 +22,16 @@ export const BODY: Record<string, { half: number; near: number; far: number }> =
  * enough to stand clear of the ridge and the snow on it (#278). `half`: half its width and depth; `top`: its mouth.
  */
 export const CHIMNEY = { x: -1.35, z: -4.62, half: [0.5, 0.46], top: 5.1 } as const;
+
+/** How many rows of logs a cabin's side walls and its two ends have, by tenths of the work: each go at it puts up what was laid in it. By the eighth its walls are up; its gables, roof and chimney come in the last three (`shelter` in camp.ts). */
+export const CABIN_ROWS: readonly (readonly [sides: number, ends: number])[] = [[1, 1], [2, 2], [3, 2], [3, 3], [4, 4], [5, 4], [6, 6], [8, 8], [8, 8], [8, 8]];
+/** How big a heap of snow is against the finished shelter, by quarters of its heaping; and once it's all heaped, while it settles and you hollow it. */
+export const HEAPED: readonly number[] = [0.45, 0.6, 0.75, 0.88, 1];
+/** How far along something you're building is, in steps you can see: tenths of a cabin, those quarters of a snow shelter's heap, and for the rest the 2D game's three stages. */
+export function stepOf(st: Structure): number {
+  if (st.type === 'cabin') return Math.max(0, Math.min(9, Math.floor(10 * st.progress / recipe('cabin').minutes + 1e-6)));
+  return st.type === 'quinzhee' ? Math.max(0, Math.min(4, Math.floor(4 * st.progress / QUINZHEE_HEAP + 1e-6))) : buildStage(st);
+}
 
 /**
  * Where there's no standing in each, now that its walls don't fade: half as wide as that is, from where to where back from the
@@ -40,7 +54,7 @@ type Shape = (a: number, b: number, h: number, e: number) => boolean;
  * A shelter as the eye meets it. `x`, `z`: its doorstep, `y`: the ground it's built on, `dx`, `dz`: the way its body runs back.
  * `reach`: none of it is further than this from its doorstep.
  */
-export interface Hull { type: string; x: number; y: number; z: number; dx: number; dz: number; solid: Shape; reach: number; foot: Foot; eaves?: Foot }
+export interface Hull { /** The shelter's own, where it's one of yours. */ id?: number; type: string; x: number; y: number; z: number; dx: number; dz: number; solid: Shape; reach: number; foot: Foot; eaves?: Foot }
 
 /** Room kept between the eye and a wall, so nothing of it is nearer than the nearest thing the eye can draw. */
 const PAD = 0.32;
@@ -48,15 +62,15 @@ const PAD = 0.32;
 /**
  * A shelter's shape, in its own metres (see `shelter` in camp.ts, which draws it). `stage` 3 is finished; before that it's as much as
  * has been built: a cabin's walls so far, a snow heap part grown, boughs or a tarp part on. Bare poles are nothing to the eye.
- * `shut`: a cabin's door is shut across its doorway, not standing ajar.
+ * `shut`: a cabin's door is shut across its doorway, not standing ajar. `step`: how far along it is (`stepOf`), where that says more than its stage.
  */
-function shape(type: string, stage: number, shut = false): Shape | null {
+function shape(type: string, stage: number, shut = false, step?: number): Shape | null {
   const B = BODY[type]; if (!B) return null;
   const w = B.half, done = stage === 3, on = done ? 1 : stage * 0.4, long = B.far - B.near;
   if (type === 'cabin') {
     // Log walls; and over them a roof that overhangs all round, out to the tips of its boughs, with a winter's snow on it (roofsnow.ts); the
     // chimney; and the door, where it stands ajar (shut, it lies against the wall). Under the eaves is open air.
-    const out = w + 0.7, wall = done ? 2.2 : [0.8, 1.3, 2.0][stage] ?? 0.8, END = 0.36, hinge = [-0.5, B.near - 0.19], swing = [-0.582, -0.813];
+    const out = w + 0.7, rows = step === undefined ? null : CABIN_ROWS[step], roofed = done || (step ?? 0) > 7, wall = roofed ? 2.2 : rows ? Math.max(rows[0], rows[1] + 0.4) * 0.25 : [0.8, 1.3, 2.0][stage] ?? 0.8, tall = done ? CHIMNEY.top : step === 9 ? 3.5 : 1.9, END = 0.36, hinge = [-0.5, B.near - 0.19], swing = [-0.582, -0.813];
     return (a, b, h, e) => {
       const x = Math.abs(a);
       if (h < wall + e) {
@@ -65,15 +79,15 @@ function shape(type: string, stage: number, shut = false): Shape | null {
         if (Math.abs(x - w) < 0.14 + e && b > B.near - END - e && b < B.far + END + e) return true;
         if (x < w + END + e && (Math.abs(b - B.near) < 0.14 + e || Math.abs(b - B.far) < 0.14 + e)) return true;
       }
-      if (!done) return false;
-      if (Math.abs(a - CHIMNEY.x) < CHIMNEY.half[0] + e && Math.abs(b + CHIMNEY.z) < CHIMNEY.half[1] + e && h < CHIMNEY.top + 0.1 + e) return true;
-      if (!shut && h < 1.9 + e) { const pa = a - hinge[0], pb = b - hinge[1], along = pa * swing[0] + pb * swing[1]; if (along > -e && along < 0.98 + e && Math.abs(pa * swing[1] - pb * swing[0]) < 0.07 + e) return true; }
+      if (!roofed) return false;
+      if (Math.abs(a - CHIMNEY.x) < CHIMNEY.half[0] + e && Math.abs(b + CHIMNEY.z) < CHIMNEY.half[1] + e && h < tall + 0.1 + e) return true;
+      if (done && !shut && h < 1.9 + e) { const pa = a - hinge[0], pb = b - hinge[1], along = pa * swing[0] + pb * swing[1]; if (along > -e && along < 0.98 + e && Math.abs(pa * swing[1] - pb * swing[0]) < 0.07 + e) return true; }
       return x < out + e && b > B.near - 0.6 - e && b < B.far + 0.6 + e && h > 1.9 - e && h < 2.55 + 1.6 * Math.max(0, 1 - x / out) + e;
     };
   }
   if (type === 'quinzhee') {
     // A heap of snow from the first shovelful, with the way in dug out of its front once it's done.
-    const k = done ? 1 : 0.45 + stage * 0.22, mid = (B.near + B.far) / 2;
+    const k = done ? 1 : step === undefined ? 0.45 + stage * 0.22 : HEAPED[step], mid = (B.near + B.far) / 2;
     return (a, b, h, e) => { const u = a / (w * 1.16 * k + e), v = (b - mid) / (long * 0.58 * k + (done ? 0.3 : 0) + e), r = u * u + v * v; return r < 1 && h < 1.95 * k * Math.sqrt(1 - r) + e; };
   }
   if (!on) return null;
@@ -88,11 +102,11 @@ function shape(type: string, stage: number, shut = false): Shape | null {
 
 /**
  * The hull of a shelter standing at (x, y, z) with its body running (dx, dz) from there, or null while there's nothing of it but poles.
- * `shut`: its door is (a cabin's).
+ * `shut`: its door is (a cabin's). `step`: how far along one is that you're still building.
  */
-export function hullOf(type: string, stage: number, x: number, y: number, z: number, dx: number, dz: number, shut = false): Hull | null {
-  const solid = shape(type, stage, shut), B = BODY[type];
-  return solid && { type, x, y, z, dx, dz, solid, reach: Math.hypot(B.half + 0.8, B.far + 0.9), foot: FOOT[type], eaves: type === 'cabin' && stage === 3 ? EAVES : undefined };
+export function hullOf(type: string, stage: number, x: number, y: number, z: number, dx: number, dz: number, shut = false, step?: number): Hull | null {
+  const solid = shape(type, stage, shut, step), B = BODY[type];
+  return solid && { type, x, y, z, dx, dz, solid, reach: Math.hypot(B.half + 0.8, B.far + 0.9), foot: FOOT[type], eaves: type === 'cabin' && (stage === 3 || (step ?? 0) > 7) ? EAVES : undefined };
 }
 
 /**
