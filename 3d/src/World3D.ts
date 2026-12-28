@@ -111,7 +111,7 @@ const turnBy = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b 
  * far round you turn yourself, for one that's done wherever you are, and for a bite or a drink; how much nearer the eye leans in to watch, as a share of the way; and how far round
  * it may be before what you're at would stand between you.
  */
-const SIDEWAYS = 1, TURNED = 1.85, ASIDE = 1.25, LEAN_IN = 0.36, BEYOND = 1.75;
+const SIDEWAYS = 1, TURNED = 1.85, ASIDE = 1.25, LEAN_IN = 0.42, BEYOND = 1.75;
 
 /** How far from the middle of what grows its outside is, metres. */
 const BULK: Partial<Record<string, number>> = { bush: 0.35, rocks: 0.35, deadfall: 0.2, cattail: 0.15, mushroom: 0.05 };
@@ -774,7 +774,7 @@ export default class World3D implements World {
     if (!this.nearing && !this.walking) { this.stride = 0; this.speed = 0; }
     const N = T ?? this.aside; if (N && N.face !== null && !W) this.yaw += turnBy(this.yaw, N.face) * Math.min(1, dt * 6.5);
     // The eye leans in a little to watch, and out again after.
-    const low = N?.act?.doing.act.low, near = !still && !!N?.act && !this.nearing, C = this.cam, e = Math.min(1, dt * (near ? 1.9 : 1.3)); C.near += ((near ? 1 : 0) - C.near) * e; C.low += ((near && low ? low === 'stoop' ? 0.45 : 1 : 0) - C.low) * e;
+    const low = N?.act?.doing.act.low, near = !still && !!N?.act && !this.nearing, C = this.cam, e = Math.min(1, dt * (near ? 2.4 : 1.3)); C.near += ((near ? 1 : 0) - C.near) * e; C.low += ((near && low ? low === 'stoop' ? 0.45 : 1 : 0) - C.low) * e;
     if (!T || !(W || T.at) || still || this.now - C.lookAt < 1400) return;
     const c = R ? R.spin : C, yaw = W ? W.it.to.yaw : this.yaw, now = turnBy(-yaw, c.yaw); if (R && !R.walled) return;
     // To whichever side is nearer; but not to the side your pack stands on, if it needn't.
