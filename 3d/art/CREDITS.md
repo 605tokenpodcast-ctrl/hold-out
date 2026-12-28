@@ -89,7 +89,11 @@ The survivor, moose, bear, deer, wolf, spruce and camp things (`survivor.bin`, `
 
 ## The recordings
 
-All but the footsteps are from the U.S. National Park Service's [sound gallery](https://www.nps.gov/subjects/sound/gallery.htm) ("The files
+These are the ones that come first, with the birds and beasts (`src/art/sounds.bin`). The rest, of the hands, the body, the ground, the
+weather and the water (`src/art/foley.bin`), are listed in [CREDITS-foley.md](CREDITS-foley.md); ten of those ask for credit, which
+`../public/third-party.txt` gives.
+
+All but the footsteps and the wind here are from the U.S. National Park Service's [sound gallery](https://www.nps.gov/subjects/sound/gallery.htm) ("The files
 are in the public domain and may be downloaded") and [Yellowstone sound library](https://www.nps.gov/yell/learn/photosmultimedia/soundlibrary.htm)
 ("in the public domain... may be downloaded and used without limitation; however, please credit the National Park Service
 where appropriate"). Taken December 2026, cut and levelled by `sounds.mjs` as `sounds.json` says, into `src/art/sounds.bin`.
@@ -97,13 +101,10 @@ where appropriate"). Taken December 2026, cut and levelled by `sounds.mjs` as `s
 | Heard in the game | Recording | Credit |
 | --- | --- | --- |
 | footsteps in snow | [Steps in the snow 3](https://bigsoundbank.com/steps-in-the-snow-3-s3363.html), [CC0](https://bigsoundbank.com/licenses.html), downloaded by hand as `3363.wav` | Joseph Sardin, BigSoundBank.com |
-| wind, calm and storm | [yell-040201LowerGeyserBasinWindInTreesBinaural01011.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-soundscapes.htm) | NPS/Peter Comley |
-| rain | [nri-RainDEPO.mp3](https://www.nps.gov/subjects/sound/sounds-rain.htm) | NPS |
-| the campfire's crackle | [yell-YELLMapleFire20160814T12ms.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-fire.htm) | NPS/Jennifer Jerrett |
+| a light wind in the trees | [5MXX+JW Valdivia, Chili](https://archive.org/details/aporee_58043_66544) (radio aporee, on the Internet Archive), public domain: `LCQAAMBVALDIVIAFORESTPINWINDAIRYBIRDSMSMKHMATRICED.mp3` | henry.yohann |
 | the campfire's roar | [yell-YELLMapleFire20160814T08ms.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-fire.htm) | NPS/Jennifer Jerrett |
-| pops from the fire | [yell-YELLPealeCabinWoodstove20160914T15ms.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-soundscapes.htm) | NPS & MSU Acoustic Atlas |
 | the axe | [yell-YELLSplitLogs20160913T002.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-soundscapes.htm) | NPS & MSU Acoustic Atlas/Jennifer Jerrett |
-| the hatchet, building, a log going on, trees popping in the cold | [yell-YELLChopKindling20160913T0011.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-soundscapes.htm) | NPS & MSU Acoustic Atlas/Jennifer Jerrett |
+| the hatchet, a log going on, trees popping in the cold | [yell-YELLChopKindling20160913T0011.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-soundscapes.htm) | NPS & MSU Acoustic Atlas/Jennifer Jerrett |
 | loons | [yell-YELLCOLO20160913T18ms.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-commonloon.htm) | NPS & MSU Acoustic Atlas/Jennifer Jerrett |
 | the pack | [yell-YELLWolves20160111T20ms2.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-wolves.htm) | NPS & MSU Acoustic Atlas/Jennifer Jerrett |
 | a lone wolf | [nri-WolfDENA.mp3](https://www.nps.gov/subjects/sound/sounds-wolf.htm) | NPS |
@@ -112,7 +113,7 @@ where appropriate"). Taken December 2026, cut and levelled by `sounds.mjs` as `s
 | owl | [nri-SpottedOwlYOSE.mp3](https://www.nps.gov/subjects/sound/sounds-spotted-owl.htm) | NPS |
 | eagle | [nri-BaldEagleYELL.mp3](https://www.nps.gov/subjects/sound/sounds-bald-eagle.htm) | NPS |
 | otter | [99323aab-cdd5-432a-bd33-08e8826b41de.mp3](https://www.nps.gov/subjects/sound/sounds-otter.htm) | NPS/Canyonlands National Park |
-| something heavy round camp, and the wolverine's growl (a grizzly) | [yell-YELLGrizzlyBearVocalizations20160520Android1.mp3](https://www.nps.gov/yell/learn/photosmultimedia/grizzlysounds.htm) | NPS/Dan Bergum |
+| something heavy round camp (a grizzly) | [yell-YELLGrizzlyBearVocalizations20160520Android1.mp3](https://www.nps.gov/yell/learn/photosmultimedia/grizzlysounds.htm) | NPS/Dan Bergum |
 | ravens | [yell-RavenBlackSandBasin.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-raven.htm) | NPS/David Restivo |
 | geese going south | [yell-YELLCAGE20160914T04ms.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-canadagoose.htm) | NPS & MSU Acoustic Atlas/Jennifer Jerrett |
 | red squirrel | [yell-YELLSGYredsquirrel2004320.mp3](https://www.nps.gov/yell/learn/photosmultimedia/sounds-redsquirrel.htm) | NPS/Shan Burson |
@@ -129,7 +130,7 @@ where appropriate"). Taken December 2026, cut and levelled by `sounds.mjs` as `s
 | rescue helicopter | [nri-HelicopterYOSE.mp3](https://www.nps.gov/subjects/sound/sounds-helicopter.htm) | NPS |
 | floatplane | [nri-PropellerGOGA.mp3](https://www.nps.gov/subjects/sound/sounds-propeller.htm) | NPS |
 
-Footsteps off the snow, saw, ice chipping, breathing and the other sounds not listed here are made in code (`../src/ui/sound.ts`).
+The few sounds not listed in either are made in code (`../src/ui/sound.ts` and the files `../README.md` names), and so is each of these until it has loaded.
 
 ## Music
 

@@ -83,12 +83,26 @@ is on the woodpile instead. `worn.ts` wears your coat, boots and mittens in the 
 a pole by the fire, close in or well back as the rules have it, browning as they're about to scorch. `rime.ts` is one number for how frozen your food looks, shared by whatever is drawn as food; it knocks
 like stone when it's moved. Nothing here shows a number.
 
-Sounds are the shared code's (`../src/ui/sound.ts`), which decides what is heard, when and from where. `recordings.ts` gives
-many of its voices real recordings (`src/art/sounds.bin`, made by `art/sounds.mjs`), loaded when the sound first starts;
-the rest, and all of them if the recordings don't load, are made in code. `noises.ts` makes the ones only this game has: the pot
-on the boil, fat in the pan, the cabin door's thud, the wind in its chimney, and the chip and slosh of a hole in the ice. `firenoise.ts`
-makes those of a fire that burns badly or is being struck: the hiss and pops of green wood, a ferro rod's scrape, a bow drill, and a chimney's roar and howl.
-It goes in before the recordings (`main.ts`), so that the recorded crackle is thinned along with the made one.
+Sounds are the shared code's (`../src/ui/sound.ts`), which decides what is heard, when and from where; here each is given a real
+recording to play. They come in two files, made by `art/sounds.mjs`: `src/art/sounds.bin` (the birds and beasts, the axe, steps in snow and a light
+wind), loaded when the sound first starts, and `src/art/foley.bin` (all the rest), when a run does. `clips.ts` keeps them packed, unpacks one when it's
+first wanted and lets it go again later, so that a phone never holds more than some 20 MB of sound. A recording's name is its kind and a
+number (`leaf3`): `rec('leaf', …)` plays any take but the last one, a little different each time, and says false when there's none, and
+then the sound made in code plays instead.
+
+- `space.ts` is your ears: a sound is placed by the way you look and moves across as you turn; what's behind you or far off is duller;
+  loud ones ring back off the trees, the far shore or the cabin's walls; and nothing ever clips.
+- `beds.ts` is the place you stand in: three winds that pass into each other, another on open ice, rain on needles, a tarp or a roof,
+  lapping water, a creek, leaves on the birches, gusts that come from the east and go by. All of it follows from the rules' own weather.
+- `foley.ts` is what your hands are heard doing. A job's movements (`Moment`) are timed by the pose that's drawn, and `JOBS` gives each
+  its sound. A test fails for a job with none.
+- `bodysounds.ts` is breath, coughs, your stomach, a tree coming down, the roof under its snow, the radio.
+- `recordings.ts` has the calls of animals and birds, the axe, footsteps by what you walk on, the fire, the ice and the rides. `noises.ts`,
+  `gearsounds.ts`, `huntnoises.ts` and `firenoise.ts` have those that only this game makes: the pot on the boil, the cabin door and the
+  wind in its chimney, a hole in the ice, your pack, a hide coming off, a ferro rod, green wood hissing, a chimney on fire.
+
+The order they're set up in matters (`main.ts`): the ears first, then a badly burning fire, so that the recorded crackle is thinned along
+with the made one, then the recordings, and last the wind and rain. The rules never know of any of it.
 
 `music.ts` plays a little quiet music now and then: some mornings, as a storm sets in, and when a run is over. It decides
 when in `due`, and has its own volume in the More menu. The three pieces are `src/art/music.bin`, written and made by `art/music.py`.

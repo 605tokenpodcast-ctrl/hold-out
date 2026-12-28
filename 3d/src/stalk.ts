@@ -13,6 +13,7 @@ import { facing } from './animals';
 import { Hands, arrow, stoneShape } from './bow';
 import { Creature, LIES } from './beasts';
 import type { Puffs } from './fx';
+import { rec } from './clips';
 import { S, clamp, dispose, ease, mix } from './kit';
 import { isTree } from './plants';
 import { garbOf } from './worn';
@@ -207,7 +208,7 @@ export class Stalk {
     if (!this.can || this.drawing !== null) return;
     this.drawing = this.clock;
     if (this.fright < 0) this.fright = frightens(this.q, Math.round(this.t));
-    sound.work('gather', 0);
+    if (this.q.weapon !== 'bow' || !rec('bowdraw', { gain: 0.1, echo: 0 })) sound.work('gather', 0);
   }
   private ease() { this.early = false; this.drawing = null; }
   /** The button and Esc: ease off a drawn bow, or else leave the animal be. */

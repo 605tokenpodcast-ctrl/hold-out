@@ -23,7 +23,7 @@ const VIEWS = [
 ].filter((v) => !only || v.name === only);
 
 /** What only a run needs, and a new one not in its first minutes (#243). */
-const LATER = ['beasts', 'moose', 'deer', 'grouse', 'jay', 'bow', 'medic'];
+const LATER = ['beasts', 'moose', 'deer', 'grouse', 'jay', 'bow', 'medic', 'foley'];
 
 let failed = 0;
 const T0 = Date.now();
@@ -121,7 +121,8 @@ async function play(v) {
   say((await page.textContent('#day')).trim() === 'Day 1', 'the run starts on Day 1');
   console.log(`        (map ${await page.evaluate(() => { const s = window.holdout.game.s; return `${s.seedText.replace(/^practice~/, '')}:${s.slot}`; })})`);
   say(await until(page, () => window.holdout.scene.rides.group.children.length > 0), 'the floatplane flies off');
-  say(await until(page, () => window.holdout.sound.recorded() > 40, null, 20000), 'the recorded sounds load and decode', await page.evaluate(() => window.holdout.sound.recorded()));
+  say(await until(page, () => window.holdout.sound.recorded() > 400, null, 20000), 'the recorded sounds load', await page.evaluate(() => window.holdout.sound.recorded()));
+  say(await until(page, () => ['windlow', 'windmid', 'windhigh', 'windopen'].some((k) => window.holdout.sound.beds()[k] > 0.05), null, 20000), 'and the wind in these trees is heard', await page.evaluate(() => window.holdout.sound.beds()));
   // It comes about five game minutes in. A frame counts for 0.1 s at most, so where one takes over a second the clock crawls: 4 minutes in 45 s on GitHub.
   say(await until(page, () => window.holdout.music.heard[0] === 'dawn', null, 150000), 'the first morning has its music', await page.evaluate(() => ({ minute: window.holdout.game.s.minute, heard: window.holdout.music.heard })));
   await page.evaluate(() => { const sc = window.holdout.scene; sc.intro = null; sc.rides.stop(); });
@@ -688,6 +689,8 @@ async function play(v) {
   say(!late.ran, "leaving a run in the middle of a job cancels the job's end (#131)");
   // Kept for the next run: the shapes everyone shares and the cloth's weave.
   say(late.left?.textures <= 1 && late.left.geometries <= 4, 'a run that ends frees its pictures and shapes (#157)', late);
+  const heldNow = await page.evaluate(() => window.holdout.sound.unpacked());
+  say(heldNow.n > 5 && heldNow.mb < 26, 'no more than some 20 MB of sound is unpacked at a time', heldNow);
   say(['figure', 'scans', 'sounds', ...LATER].every((n) => bins.has(n)), 'the shapes and sounds come as files of their own (#156)', [...bins]);
 
   // The save is this game's own, and opens again.

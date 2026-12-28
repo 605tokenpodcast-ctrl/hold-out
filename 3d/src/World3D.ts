@@ -23,7 +23,7 @@ import { needsOf, stateOf, type Needs } from './needs';
 import { bodyLook, bodyMotion, limpRate, thirstDip } from '../../src/game/body';
 import { breathGap, breathLook } from '../../src/game/cold-look';
 import { buffet, windHere } from '../../src/game/site-look';
-import { conditionMix, fireFall, squelch, surfaceAt } from '../../src/ui/sound-mix';
+import { conditionMix, fireFall, squelch } from '../../src/ui/sound-mix';
 import { groundLookFor } from '../../src/game/art/ground';
 import { hasInterior } from '../../src/game/interior-kinds';
 import { mossClump, mossShowing } from '../../src/game/art/moss';
@@ -58,17 +58,16 @@ import { footAt, running } from './gait';
 import { Person, strideRate, type PersonState } from './people';
 import { Clothes } from './worn';
 import { bearing, type Bearing } from './carry';
-import { Labour, begins, bites, clunk, ends, frozenCut, gnaw, hard, letDown, takeUp, tooth, tread, wince } from './gearsounds';
+import { Labour, begins, bites, clunk, ends, gnaw, hard, letDown, takeUp, tooth, tread, wince } from './gearsounds';
 import { rime } from './rime';
 import { Flame, Marks, PUFF, Puffs, Smoke } from './fx';
 import { Drips, dripGap, type Hang } from './drips';
-import { dripOutside } from './recordings';
+import { clumpDown, dripOutside, quicken, stepIn } from './recordings';
 import { brokeThrough, door, hushChimney, onTheFire, openHoles, simmer, slosh, underFire } from './noises';
 import { handWork, paced } from './handwork';
 import { AWAY, Doing, LASTS, LAYING, deedOf, deedWork, type Place } from './deeds';
 import { cough, pop } from './firenoise';
 import { HuntLook, jobSpot } from './hunt3d';
-import { knifeWork, stroke } from './huntnoises';
 import { RideShow, craft, lookOver, freeRides, medic } from './rides';
 import { Room, RoomMats, OUTLOOK } from './room';
 import { Tracks, wade } from './tracks';
@@ -85,6 +84,8 @@ import { Clumps, clumpGap } from './clumps';
 import { shedNow } from '../../src/game/winter-look';
 import { Rubs } from './rubs';
 import { cam as look3d } from './view3d';
+import { begun, foley, momentAt } from './foley';
+import { aim, ears } from './space';
 import { Opening, OPEN_BACK } from '../../src/game/mind-look';
 import { NONE, TOP, about, clearTo, clearView, openSide, standOff, wallBy } from './eye';
 import { Mirror } from './mirror';
@@ -166,7 +167,7 @@ export default class World3D implements World {
     this.marks = new Marks(this.tex, (x, y) => this.floor(x, y), undefined, finer);
     this.contact = new Contact((x, y) => this.floor(x, y), this.sky.fog, finer);
     this.puffs = new Puffs(200, this.tex.puff, this.sky.fog); this.sparks = new Puffs(300, null, this.sky.fog); this.smoke = new Smoke(this.tex.smoke, this.sky.fog); this.pilot = new Flame(0, this.tex.flame); this.pilot.mesh.visible = false;
-    this.clumps = new Clumps((x, z) => this.floor(x / S, z / S), (x, y, z, big) => this.powder(x, y, z, big));
+    this.clumps = new Clumps((x, z) => this.floor(x / S, z / S), (x, y, z, big) => { this.powder(x, y, z, big); if (big > 0.4 && !this.room) clumpDown({ x: x / S, y: z / S }, big); });
     this.drips = new Drips((x, z) => this.floor(x / S, z / S), (x, y, z) => this.dripped(x, y, z));
     this.shafts = new Shafts(() => this.crowns(), (x, z) => this.floor(x / S, z / S));
     this.animals = new Animals(g, {
@@ -674,6 +675,7 @@ export default class World3D implements World {
       after?.();
     };
     // #279: what's in the pot or pan is heard for as long as you're at it.
+    begun(a, g, real / 1000, this.work?.w.pose ?? null);
     const icy = begins(a.id, g); this.icy = !!icy.cut; if (icy.clunk) clunk(icy.clunk === 'pot' ? 3 : 2, icy.clunk === 'pot'); // #294
     const pot = onTheFire(a.id, (k) => g.has(k)), f = pot && g.s.structures.find((o) => o.id === a.st), holes = openHoles(g);
     this.simmering = pot && f ? simmer(pot, underFire(f.fuel, f.coals ?? 0, Math.hypot(f.x + 0.5 - g.s.x, f.y + 0.5 - g.s.y)), real / 1000) : null;
@@ -769,8 +771,10 @@ export default class World3D implements World {
     const W = this.work!, w = W.w, n = Math.floor((performance.now() - W.t0) / w.frameMs);
     if (n === W.last) return;
     W.last = n;
-    if (!w.hits.includes(n % POSE_FRAMES) || (w.once && n >= POSE_FRAMES)) return;
-    const cut = knifeWork(this.job ?? ''); if (this.icy) frozenCut(); else if (cut) stroke(cut); else if (w.sound) sound.work(w.sound, W.edge);
+    if (w.once && n >= POSE_FRAMES) return;
+    const what = this.doing && this.doing.wait <= 0 ? null : momentAt(w, n % POSE_FRAMES); // (a job at the fire makes its own, in time with the fire: deeds.ts)
+    if (what) foley({ what, job: this.job ?? '', tool: W.tool, pose: w.pose, edge: W.edge, icy: this.icy });
+    if (!w.hits.includes(n % POSE_FRAMES)) return;
     if (!w.chips && w.pose !== 'chip' || this.inside) return;
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), ice = w.pose === 'chip', c: [number, number, number] = ice ? [0.75, 0.85, 0.92] : [0.72, 0.55, 0.36];
     for (let i = 0; i < 7; i++) this.puffs.add(this.me.x + fx * 0.75, this.me.y + (ice ? 0.1 : 0.85), this.me.z + fz * 0.75, -fx * Math.random() * 2 + (Math.random() - 0.5) * 2, 1.2 + Math.random() * 2, -fz * Math.random() * 2 + (Math.random() - 0.5) * 2, 0.7, 0.07, 0.05, 1, c, 9);
@@ -810,12 +814,14 @@ export default class World3D implements World {
   }
   private pickEnd: (() => void) | null = null;
 
+  /** Which side of you a ride is heard from, the way you look now. */
+  private side(p: Pt) { return aim(p.x - this.g.s.x, p.y - this.g.s.y, look3d.yaw + look3d.room).pan; }
   private stepRides(dt: number, vdt: number) {
     const g = this.g, s = g.s, now = performance.now(), you = { x: s.x, y: s.y };
     if (this.decoy) {
       const d = this.decoy; d.t += dt;
       if (d.t >= DECOY_SECS) { d.drone?.stop(); this.decoy = null; this.high.stop(); }
-      else { this.high.pose(decoyAt(d.d, d.you, d.t), dt, 0, 42); const m = decoySound(d.d, you, d.t); d.drone?.set(m.gain, m.pan, m.bright); }
+      else { this.high.pose(decoyAt(d.d, d.you, d.t), dt, 0, 42); const m = decoySound(d.d, you, d.t), p = decoyAt(d.d, d.you, d.t); d.drone?.set(m.gain, this.side(p), m.bright); }
     }
     if (this.pick) {
       const p = this.pick; p.t += dt;
@@ -831,7 +837,7 @@ export default class World3D implements World {
       if (v.t >= MEET_AT) for (const w of this.medicWords.splice(0)) this.ui.addLog(w);
       if (this.inside && v.t >= MEET_AT - 0.8 && !this.knocked) { this.knocked = true; sound.doorKnock(); }
       if (this.inside && this.knocked && v.t >= MEET_AT - 0.1 && !this.busy) this.leaveShelter();
-      const m = visitSound(v.plan, v.t, you); this.visitDrone?.set(m.gain, m.pan, m.bright);
+      const m = visitSound(v.plan, v.t, you); this.visitDrone?.set(m.gain, this.side(pose ?? (v.t < HEAR ? v.plan.from : v.plan.stop)), m.bright);
       if (v.t >= VISIT_TOTAL) { this.visit = null; this.rides.stop(); }
       return;
     }
@@ -914,6 +920,7 @@ export default class World3D implements World {
   private bearings() {
     look3d.yaw = this.room ? this.room.spin.yaw : this.cam.yaw; look3d.room = 0;
     if (this.room?.walled) { const [dx, dy] = this.camp.dirOf(this.inside!); look3d.room = Math.atan2(dx, -dy); } // yaw 0 in there looks at the back wall
+    const h = this.room?.walled ? this.room.fireside(0) : null; ears(this.g.s.x, this.g.s.y, h && { x: h.x - this.room!.pos.x, z: h.z - this.room!.pos.z });
   }
 
   /** You're up and about: walking, and time going by. */
@@ -984,7 +991,7 @@ export default class World3D implements World {
     this.speed += (speed - this.speed) * Math.min(1, dt * 14);
     this.stride += dt * strideRate(Math.max(0.5, this.speed), this.laden) * m.cadence * (m.limp ? limpRate(f) : 1);
     const n = Math.floor(this.stride / Math.PI + 0.5);
-    if (n !== this.lastStep) { if (this.room) sound.step(surfaceAt(Tile.Forest, 0, 'open', 50), m.limp && n % 2 === 1, squelch(g.s.survivor.wetness)); else sound.walk(g, m.limp && n % 2 === 1, this.far.drags); tread(this.laden, n % 2 === 1); }
+    if (n !== this.lastStep) { quicken(running(this.speed, this.laden)); if (this.room) stepIn(this.room.walled, m.limp && n % 2 === 1, squelch(g.s.survivor.wetness)); else sound.walk(g, m.limp && n % 2 === 1, this.far.drags); tread(this.laden, n % 2 === 1); }
     if (n !== this.lastStep) this.landed = n;
     this.lastStep = n;
   }
