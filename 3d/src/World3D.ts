@@ -10,7 +10,7 @@ import { Ahead, type Coming } from './ahead';
 import { Shafts, shaftsShow } from './shafts';
 import { exposed, LAMP_DECAY } from './tone';
 import { START_MINUTE } from '../../src/sim/state';
-import { SHELTER_TYPES } from '../../src/sim/data';
+import { RESOURCES, SHELTER_TYPES } from '../../src/sim/data';
 import { dampOf, exposureOf, isWater, Tile } from '../../src/sim/world';
 import { GAME_MIN_PER_SEC, walkFrame } from '../../src/sim/move';
 import { iceState, snowCover } from '../../src/sim/climate';
@@ -23,7 +23,7 @@ import { needsOf, stateOf, type Needs } from './needs';
 import { bodyLook, bodyMotion, limpRate, thirstDip } from '../../src/game/body';
 import { breathGap, breathLook } from '../../src/game/cold-look';
 import { buffet, windHere } from '../../src/game/site-look';
-import { conditionMix, fireFall, squelch, surfaceAt } from '../../src/ui/sound-mix';
+import { conditionMix, fireFall, squelch } from '../../src/ui/sound-mix';
 import { groundLookFor } from '../../src/game/art/ground';
 import { hasInterior } from '../../src/game/interior-kinds';
 import { mossClump, mossShowing } from '../../src/game/art/moss';
@@ -48,7 +48,7 @@ import { BODY } from './figure';
 import { DETAIL, freeModels, modelReady } from './models';
 import { Sky } from './sky';
 import { Camp, inHearth, ringOf } from './camp';
-import { beatsIn, begin, lastsFor, packOff, type Act, type Doing as Showing } from './acts';
+import { beatsIn, begin, lastsFor, packOff, saysOf, type Act, type Doing as Showing } from './acts';
 import { ACTS, actFor } from './acts/index';
 import { Animals, facing } from './animals';
 import { Way, reach, standFor, type Aim } from './approach';
@@ -65,11 +65,10 @@ import { Labour, begins, bites, clunk, ends, gnaw, hard, letDown, takeUp, tooth,
 import { rime } from './rime';
 import { Flame, Marks, PUFF, Puffs, Smoke } from './fx';
 import { Drips, dripGap, type Hang } from './drips';
-import { dripOutside } from './recordings';
+import { clumpDown, dripOutside, quicken, stepIn } from './recordings';
 import { brokeThrough, door, hushChimney, onTheFire, openHoles, simmer, slosh, underFire } from './noises';
 import { chips } from './chips';
 import { AWAY, Doing, LASTS, LAYING, TOOL, deedOf, from, type Place } from './deeds';
-import { foley } from './foley';
 import { cough, pop } from './firenoise';
 import { HuntLook, jobSpot } from './hunt3d';
 import { lieOf } from './guts';
@@ -89,6 +88,8 @@ import { Clumps, clumpGap } from './clumps';
 import { shedNow } from '../../src/game/winter-look';
 import { Rubs } from './rubs';
 import { cam as look3d } from './view3d';
+import { begun, foley } from './foley';
+import { aim, ears } from './space';
 import { Opening, OPEN_BACK } from '../../src/game/mind-look';
 import { NONE, TOP, about, clearTo, clearView, openSide, standOff, wallBy, workAt } from './eye';
 import { Mirror } from './mirror';
@@ -111,7 +112,7 @@ const turnBy = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b 
  * far round you turn yourself, for one that's done wherever you are, and for a bite or a drink; how much nearer the eye leans in to watch, as a share of the way; and how far round
  * it may be before what you're at would stand between you.
  */
-const SIDEWAYS = 1, TURNED = 1.85, ASIDE = 1.25, LEAN_IN = 0.42, BEYOND = 1.75;
+const SIDEWAYS = 1.25, TURNED = 1.85, ASIDE = 1.25, LEAN_IN = 0.42, BEYOND = 1.95;
 
 /** How far from the middle of what grows its outside is, metres. */
 const BULK: Partial<Record<string, number>> = { bush: 0.35, rocks: 0.35, deadfall: 0.2, cattail: 0.15, mushroom: 0.05 };
@@ -185,7 +186,7 @@ export default class World3D implements World {
     this.marks = new Marks(this.tex, (x, y) => this.floor(x, y), undefined, finer);
     this.contact = new Contact((x, y) => this.floor(x, y), this.sky.fog, finer);
     this.puffs = new Puffs(200, this.tex.puff, this.sky.fog); this.sparks = new Puffs(300, null, this.sky.fog); this.smoke = new Smoke(this.tex.smoke, this.sky.fog); this.pilot = new Flame(0, this.tex.flame); this.pilot.mesh.visible = false;
-    this.clumps = new Clumps((x, z) => this.floor(x / S, z / S), (x, y, z, big) => this.powder(x, y, z, big));
+    this.clumps = new Clumps((x, z) => this.floor(x / S, z / S), (x, y, z, big) => { this.powder(x, y, z, big); if (big > 0.4 && !this.room) clumpDown({ x: x / S, y: z / S }, big); });
     this.drips = new Drips((x, z) => this.floor(x / S, z / S), (x, y, z) => this.dripped(x, y, z));
     this.shafts = new Shafts(() => this.crowns(), (x, z) => this.floor(x / S, z / S));
     this.animals = new Animals(g, {
@@ -703,6 +704,7 @@ export default class World3D implements World {
       after?.();
     };
     // #279: what's in the pot or pan is heard for as long as you're at it.
+    begun(a, g, real / 1000, doing ? 'own' : null, act ? saysOf(act) : []);
     const icy = begins(a.id, g); T.icy = !!icy.cut; if (icy.clunk) clunk(icy.clunk === 'pot' ? 3 : 2, icy.clunk === 'pot'); // #294
     const pot = onTheFire(a.id, (k) => g.has(k)), f = pot && g.s.structures.find((o) => o.id === a.st), holes = openHoles(g);
     this.simmering = pot && f ? simmer(pot, underFire(f.fuel, f.coals ?? 0, Math.hypot(f.x + 0.5 - g.s.x, f.y + 0.5 - g.s.y)), real / 1000) : null;
@@ -865,7 +867,7 @@ export default class World3D implements World {
     for (const b of beatsIn(A.doing, A.last, ms)) {
       const [x, y, z] = act.spot ?? [0, 0.9, -0.4]; if (b.chip) this.you.fist(b.chip, at); else from(this.you.root, x, y, z, at);
       if (T.tree && b.what === 'strike') this.jolt(T.tree, b.k ?? 1);
-      foley({ what: b.what, job: T.id, tool: T.tool, pose: T.pose, edge: T.edge, k: b.k ?? 1, icy: T.icy, last: b.last, at });
+      foley({ what: b.what, job: T.id, tool: T.tool, edge: T.edge, k: b.k ?? 1, say: b.say, icy: T.icy, last: b.last, at: { x: at.x / S, y: at.z / S } });
       if (act.flies && (b.chip || (b.k ?? 1) > 0.35 && (b.what === 'strike' || b.what === 'dig' || T.pose === 'saw' && b.what === 'push'))) chips(this.room?.smoke ?? this.puffs, act.flies, at, this.you.root.position.x, this.you.root.position.z, b.k ?? 1, this.room ? 0.6 : mix(1, 0.32, this.sky.dark));
     }
     A.last = Math.max(A.last, ms);
@@ -883,6 +885,7 @@ export default class World3D implements World {
     this.had = null; if (this.task || this.walking || this.stalk || this.g.s.exit) return;
     const name = this.actOf(had); if (!name) return;
     this.left = null; this.aside = { id: had.id, pose: 'bend', edge: 0, icy: false, act: { doing: begin(name, ACTS[name], 1300), t0: this.now, last: -1 }, way: null, at: null, round: 0, face: null, side: 0, pack: false }; this.aside.face = this.sideOn(this.aside, ASIDE);
+    begun({ id: had.id, label: had.item ? `Eat ${RESOURCES[had.item]?.name.toLowerCase()}` : had.id }, this.g, lastsFor(this.aside.act!.doing) / 1000, 'own', saysOf(ACTS[name]));
   }
   /** A blow goes up through the tree: it shivers, and snow comes off its boughs, or a few leaves in the fall. */
   private jolt(sp: Spot, k: number) {
@@ -925,12 +928,14 @@ export default class World3D implements World {
   }
   private pickEnd: (() => void) | null = null;
 
+  /** Which side of you a ride is heard from, the way you look now. */
+  private side(p: Pt) { return aim(p.x - this.g.s.x, p.y - this.g.s.y, look3d.yaw + look3d.room).pan; }
   private stepRides(dt: number, vdt: number) {
     const g = this.g, s = g.s, now = performance.now(), you = { x: s.x, y: s.y };
     if (this.decoy) {
       const d = this.decoy; d.t += dt;
       if (d.t >= DECOY_SECS) { d.drone?.stop(); this.decoy = null; this.high.stop(); }
-      else { this.high.pose(decoyAt(d.d, d.you, d.t), dt, 0, 42); const m = decoySound(d.d, you, d.t); d.drone?.set(m.gain, m.pan, m.bright); }
+      else { this.high.pose(decoyAt(d.d, d.you, d.t), dt, 0, 42); const m = decoySound(d.d, you, d.t), p = decoyAt(d.d, d.you, d.t); d.drone?.set(m.gain, this.side(p), m.bright); }
     }
     if (this.pick) {
       const p = this.pick; p.t += dt;
@@ -946,7 +951,7 @@ export default class World3D implements World {
       if (v.t >= MEET_AT) for (const w of this.medicWords.splice(0)) this.ui.addLog(w);
       if (this.inside && v.t >= MEET_AT - 0.8 && !this.knocked) { this.knocked = true; sound.doorKnock(); }
       if (this.inside && this.knocked && v.t >= MEET_AT - 0.1 && !this.busy) this.leaveShelter();
-      const m = visitSound(v.plan, v.t, you); this.visitDrone?.set(m.gain, m.pan, m.bright);
+      const m = visitSound(v.plan, v.t, you); this.visitDrone?.set(m.gain, this.side(pose ?? (v.t < HEAR ? v.plan.from : v.plan.stop)), m.bright);
       if (v.t >= VISIT_TOTAL) { this.visit = null; this.rides.stop(); }
       return;
     }
@@ -1029,6 +1034,7 @@ export default class World3D implements World {
   private bearings() {
     look3d.yaw = this.room ? this.room.spin.yaw : this.cam.yaw; look3d.room = 0;
     if (this.room?.walled) { const [dx, dy] = this.camp.dirOf(this.inside!); look3d.room = Math.atan2(dx, -dy); } // yaw 0 in there looks at the back wall
+    const h = this.room?.walled ? this.room.fireside(0) : null; ears(this.g.s.x, this.g.s.y, h && { x: h.x - this.room!.pos.x, z: h.z - this.room!.pos.z });
   }
 
   /** You're up and about: walking, and time going by. */
@@ -1099,7 +1105,7 @@ export default class World3D implements World {
     this.speed += (speed - this.speed) * Math.min(1, dt * 14);
     this.stride += dt * strideRate(Math.max(0.5, this.speed), this.laden) * m.cadence * (m.limp ? limpRate(f) : 1);
     const n = Math.floor(this.stride / Math.PI + 0.5);
-    if (n !== this.lastStep) { if (this.room) sound.step(surfaceAt(Tile.Forest, 0, 'open', 50), m.limp && n % 2 === 1, squelch(g.s.survivor.wetness)); else sound.walk(g, m.limp && n % 2 === 1, this.far.drags); tread(this.laden, n % 2 === 1); }
+    if (n !== this.lastStep) { quicken(running(this.speed, this.laden)); if (this.room) stepIn(this.room.walled, m.limp && n % 2 === 1, squelch(g.s.survivor.wetness)); else sound.walk(g, m.limp && n % 2 === 1, this.far.drags); tread(this.laden, n % 2 === 1); }
     if (n !== this.lastStep) this.landed = n;
     this.lastStep = n;
   }

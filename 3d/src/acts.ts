@@ -21,7 +21,7 @@ export const bump = (at: number, w: number, t: number) => Math.exp(-(((t - at) /
  * Something to be heard or seen at a moment: `at`, 0..1 of a stroke (or of getting there, or of leaving), and how hard, 0..1. `only`, `not`: in the first or the last stroke, or in
  * all but that one. `chip`: a shaving comes away under that hand.
  */
-export interface Beat { at: number; what: Moment; k?: number; only?: 'first' | 'last'; not?: 'first' | 'last'; chip?: 'L' | 'R' }
+export interface Beat { at: number; what: Moment; k?: number; /** The recording it's heard as (clips.ts), when that isn't what the work itself sounds like: a pack stood down, a bite. */ say?: string; only?: 'first' | 'last'; not?: 'first' | 'last'; chip?: 'L' | 'R' }
 
 /** Where you are in an act. */
 export interface Clock {
@@ -100,6 +100,8 @@ export function clockAt(d: Doing, ms: number, from = 0): Clock {
 }
 /** Whether your pack's off and stood by your right side while you're at it. */
 export function packOff(d: Doing) { const h = { ...REST }; d.act.pose(h, clockAt(d, d.into + d.act.beat * 0.5), { tool: null, held: [NaN, NaN], props: [] }); return h.off > 0.5; }
+/** The recordings an act asks for by name. */
+export const saysOf = (a: Act) => [...(a.start ?? []), ...(a.beats ?? []), ...(a.end ?? [])].flatMap((b) => b.say ?? []);
 /** What's to be heard and seen between two moments of it, ms, in order, and whether it's the last stroke. */
 export function* beatsIn(d: Doing, was: number, now: number): Iterable<Beat & { last: boolean }> {
   const { act } = d, done = lastsFor(d), pass = (t: number) => t > was && t <= now;

@@ -8,7 +8,7 @@ page.window ??= { innerWidth: 800, innerHeight: 600, addEventListener() {} };
 page.document ??= { addEventListener() {} };
 page.matchMedia ??= () => ({ matches: false });
 const { due, DAWN_GAP, STORM_GAP } = await import('../src/music');
-const { unpack } = await import('../src/recordings');
+const { unpack } = await import('../src/clips');
 
 const file = (p: string) => readFileSync(new URL(p, import.meta.url));
 const at = (seed: number, day: number, hour: number) => ({ day, hour, sky: '' as const, s: { seed } });

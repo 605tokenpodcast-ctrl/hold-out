@@ -3,7 +3,8 @@ import type { Game } from '../../src/sim/game';
 import { sound } from '../../src/ui/sound';
 import file from './art/music.bin?url';
 import { packed } from './packed';
-import { unpack, type Inside } from './recordings';
+import { unpack } from './clips';
+import type { Inside } from './recordings';
 
 /**
  * A little quiet music (art/music.py): a few seconds on some mornings, once as a storm sets in, and the whole tune

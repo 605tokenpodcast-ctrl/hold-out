@@ -1,11 +1,8 @@
 {
   "from": {
+    "air": "ia:aporee_58043_66544/LCQAAMBVALDIVIAFORESTPINWINDAIRYBIRDSMSMKHMATRICED.mp3",
     "snow": "by hand/3363.wav",
-    "wind": "legacy/mp3/imr/avElement/yell-040201LowerGeyserBasinWindInTreesBinaural01011.mp3",
-    "rain": "legacy/mp3/nri/avElement/nri-RainDEPO.mp3",
-    "fire": "legacy/mp3/imr/avElement/yell-YELLMapleFire20160814T12ms.mp3",
     "blaze": "legacy/mp3/imr/avElement/yell-YELLMapleFire20160814T08ms.mp3",
-    "stove": "legacy/mp3/imr/avElement/yell-YELLPealeCabinWoodstove20160914T15ms.mp3",
     "split": "legacy/mp3/imr/avElement/yell-YELLSplitLogs20160913T002.mp3",
     "kindling": "legacy/mp3/imr/avElement/yell-YELLChopKindling20160913T0011.mp3",
     "loon": "legacy/mp3/imr/avElement/yell-YELLCOLO20160913T18ms.mp3",
@@ -34,15 +31,8 @@
     "plane": "legacy/mp3/nri/avElement/nri-PropellerGOGA.mp3"
   },
   "clips": [
-    { "name": "breeze", "from": "wind", "at": 8, "len": 9, "loop": 1.5, "hp": 90, "kbps": 32 },
-    { "name": "gale", "from": "wind", "at": 112, "len": 10, "loop": 1.5, "hp": 70, "kbps": 32 },
-    { "name": "rain", "from": "rain", "at": 0.45, "len": 3.5, "loop": 0.6, "hp": 200, "kbps": 48 },
-    { "name": "crackle", "from": "fire", "at": 20, "len": 8, "loop": 0.8, "hp": 500, "kbps": 48, "drive": 14 },
+    { "name": "windlow", "from": "air", "at": 153.5, "len": 8, "loop": 2, "hp": 120, "hz": 24000, "kbps": 24 },
     { "name": "roar", "from": "blaze", "at": 36, "len": 6, "loop": 1, "hp": 50, "lp": 1200, "kbps": 24 },
-    { "name": "pop1", "from": "stove", "at": 23.465, "len": 0.18, "hp": 250 },
-    { "name": "pop2", "from": "stove", "at": 29.153, "len": 0.18, "hp": 250 },
-    { "name": "pop3", "from": "stove", "at": 10.937, "len": 0.14, "hp": 250 },
-    { "name": "pop4", "from": "stove", "at": 19.807, "len": 0.14, "hp": 250 },
     { "name": "axe1", "from": "split", "at": 2.35, "len": 0.38, "hp": 50, "kbps": 64 },
     { "name": "axe2", "from": "split", "at": 18.506, "len": 0.36, "hp": 50, "kbps": 64 },
     { "name": "axe3", "from": "split", "at": 33.036, "len": 0.28, "hp": 50, "kbps": 64 },
@@ -75,7 +65,6 @@
     { "name": "eagle", "from": "eagle", "at": 0.12, "len": 2.1, "fade": 0.2, "hp": 1800, "nr": 12 },
     { "name": "otter", "from": "otter", "at": 4.8, "len": 2.6, "fade": 0.3, "hp": 900, "nr": 14 },
     { "name": "huff", "from": "bear", "at": 0.95, "len": 2.5, "fade": 0.3, "hp": 90 },
-    { "name": "growl", "from": "bear", "at": 16.3, "len": 3.4, "fade": 0.4, "hp": 60, "kbps": 40 },
     { "name": "raven1", "from": "raven", "at": 3.8, "len": 2.3, "fade": 0.3, "hp": 350 },
     { "name": "raven2", "from": "raven", "at": 6.5, "len": 2.5, "fade": 0.3, "hp": 350 },
     { "name": "geese", "from": "geese", "at": 9, "len": 7, "fade": 1.5, "in": 1, "hp": 300 },

@@ -6,6 +6,7 @@ import { burnOf } from './burning';
 import { roarOf } from './chimney';
 import { rand } from './kit';
 import { any, burst, on, tone } from './noises';
+import { rec } from './clips';
 import type { Inside } from './recordings';
 
 /**
@@ -95,6 +96,7 @@ export function flueHeard(g: Game, inside: boolean): { roar: number; howl: numbe
 /** A pocket of pitch goes off in green wood: a hard dry crack, and a patter of sparks. `k`: how big, `near`: how much of it gets to you (fireFall). */
 export function pop(k: number, near: number) {
   const ctx = on(); if (!ctx || near * k < 0.02) return;
+  if (rec('pop', { gain: (0.25 + 0.3 * k) * near, rate: 1.05 - 0.2 * k, stray: 0.15, out: s.fireOut, echo: 0 })) { for (let i = 0, late = 0.06; i < 2 + 3 * k; i++, late += any(0.03, 0.12)) rec('pop', { gain: any(0.03, 0.09) * near, rate: 1.5, stray: 0.2, late, out: s.fireOut, echo: 0 }); s.mark('fire:pop'); return; }
   const t = ctx.currentTime, out = s.fireOut, g = k * near;
   burst(ctx, out, t, 0.02, 'highpass', 1900, 1500, 0.8, 0.3 * g, 0.0008); burst(ctx, out, t, 0.05, 'bandpass', any(1100, 1700), 700, 1.2, 0.34 * g, 0.001); tone(ctx, out, t, any(420, 620), 170, 0.05, 0.12 * g);
   for (let i = 0, at = 0.05; i < 3 + 5 * k; i++, at += any(0.015, 0.07)) burst(ctx, out, t + at, 0.01, 'bandpass', any(2800, 6400), 3000, 4, any(0.05, 0.16) * g, 0.0008);
@@ -102,12 +104,12 @@ export function pop(k: number, near: number) {
 }
 /** A match on the box, and the flare of it. */
 export function match() {
-  const ctx = on(); if (!ctx) return; const t = ctx.currentTime, out = s.fx;
+  const ctx = on(); if (!ctx) return; if (rec('match', { gain: 0.1, echo: 0, claim: false })) { s.mark('strike:match'); return; } const t = ctx.currentTime, out = s.fx;
   burst(ctx, out, t, 0.15, 'bandpass', 3000, 5200, 1.1, 0.09, 0.03); burst(ctx, out, t + 0.12, 0.5, 'bandpass', 1500, 520, 0.7, 0.085, 0.03); burst(ctx, out, t + 0.12, 0.3, 'highpass', 4200, 3000, 0.7, 0.03, 0.02); s.mark('strike:match');
 }
 /** Steel down a ferro rod, and the sizzle of what flies off it. `left`: how much of the rod there is, 0..1; a thin one scrapes higher and gives little. */
 export function scrape(left: number) {
-  const ctx = on(); if (!ctx) return; const t = ctx.currentTime, out = s.fx, k = any(0.94, 1.06), hz = (2500 + 1300 * (1 - left)) * k;
+  const ctx = on(); if (!ctx) return; if (rec('ferro', { gain: 0.12, rate: 1 + 0.25 * (1 - left), echo: 0.08, claim: false })) { s.mark('strike:rod'); return; } const t = ctx.currentTime, out = s.fx, k = any(0.94, 1.06), hz = (2500 + 1300 * (1 - left)) * k;
   burst(ctx, out, t, 0.17, 'bandpass', hz, hz * 1.7, 2.6, 0.3, 0.035); burst(ctx, out, t + 0.01, 0.14, 'bandpass', hz * 2.1, hz * 2.9, 4, 0.16, 0.03); tone(ctx, out, t + 0.03, hz * 1.52, hz * 1.75, 0.11, 0.006);
   const fly = 0.25 + 0.75 * left; burst(ctx, out, t + 0.12, 0.12 + 0.3 * fly, 'highpass', 5200, 6800, 0.7, 0.055 * fly, 0.012);
   for (let i = 0; i < 6 * fly; i++) burst(ctx, out, t + any(0.14, 0.42), 0.008, 'bandpass', any(4200, 8200), 5000, 5, any(0.04, 0.12) * fly, 0.0008); s.mark('strike:rod');
@@ -121,25 +123,25 @@ export function drillStroke(away: boolean, p: number, n: number) {
 }
 /** One breath of somebody working hard: out through the mouth, and in. */
 export function pant(k: number) {
-  const ctx = on(); if (!ctx) return; const t = ctx.currentTime + 0.05, out = s.fx;
+  const ctx = on(); if (!ctx || rec('breath', { gain: 0.03 + 0.045 * k, late: 0.05, echo: 0 })) return; const t = ctx.currentTime + 0.05, out = s.fx;
   burst(ctx, out, t, 0.4, 'bandpass', 1050, 620, 0.9, 0.024 + 0.04 * k, 0.12); burst(ctx, out, t + 0.44, 0.3, 'bandpass', 1500, 1950, 1.1, 0.012 + 0.022 * k, 0.13);
 }
 /** A bough broom shoved up a chimney, or dragged down: a stiff scrape, hollow in the pipe, and what it brings down with it. */
 export function brush(up: boolean) {
-  const ctx = on(); if (!ctx) return; const t = ctx.currentTime, out = s.fx, a = any(0.93, 1.07);
+  const ctx = on(); if (!ctx) return; if (rec('bough', { gain: 0.12, rate: up ? 1.1 : 0.9 })) { rec('scoop', { gain: up ? 0.05 : 0.11, late: 0.25 }); s.mark('chimney:brush'); return; } const t = ctx.currentTime, out = s.fx, a = any(0.93, 1.07);
   burst(ctx, out, t, 0.36, 'bandpass', (up ? 1250 : 2100) * a, (up ? 2300 : 1150) * a, 0.9, 0.12, 0.09); burst(ctx, out, t, 0.34, 'bandpass', 330 * a, 420, 3.2, 0.42, 0.1, s.noise);
   for (let i = 0, n = up ? 4 : 11; i < n; i++) burst(ctx, out, t + 0.22 + any(0, up ? 0.3 : 0.6), any(0.012, 0.03), 'bandpass', any(1300, 4200), 1200, 2.5, any(0.03, 0.12), 0.001);
   if (!up) tone(ctx, out, t + any(0.3, 0.5), 150, 80, 0.12, 0.05); s.mark('chimney:brush');
 }
 /** Snow, or wet earth, on a fire: the thump of it, a great rush of steam, and the coals cracking under it. */
 export function douse(k: number) {
-  const ctx = on(); if (!ctx) return; const t = ctx.currentTime, out = s.fx;
+  const ctx = on(); if (!ctx) return; if (rec('hiss', { gain: 0.2 * k, claim: false })) { rec('snowslump', { gain: 0.14, late: 0 }); rec('settle', { gain: 0.1 * k, late: 0.35 }); s.mark('chimney:douse'); return; } const t = ctx.currentTime, out = s.fx;
   tone(ctx, out, t, 110, 58, 0.18, 0.13); burst(ctx, out, t, 0.2, 'lowpass', 700, 260, 0.6, 0.4, 0.008, s.noise); burst(ctx, out, t + 0.04, 1.1 + 0.9 * k, 'bandpass', 4600, 1900, 0.5, 0.24 * k, 0.05); burst(ctx, out, t + 0.05, 0.7, 'highpass', 5200, 3800, 0.6, 0.1 * k, 0.03);
   for (let i = 0; i < 9; i++) burst(ctx, out, t + any(0.1, 1.1), 0.014, 'bandpass', any(1200, 3600), 1000, 3, any(0.05, 0.2) * k, 0.001); s.mark('chimney:douse');
 }
 /** Logs dragged apart, and ash raked over them. */
 export function rake() {
-  const ctx = on(); if (!ctx) return; const t = ctx.currentTime, out = s.fx;
+  const ctx = on(); if (!ctx) return; if (rec('rake', { gain: 0.13 })) { rec('settle', { gain: 0.07, late: 0.4 }); s.mark('hearth:rake'); return; } const t = ctx.currentTime, out = s.fx;
   burst(ctx, out, t, 0.42, 'bandpass', 1500, 850, 0.9, 0.09, 0.08); burst(ctx, out, t, 0.36, 'bandpass', 420, 300, 1.4, 0.3, 0.07, s.noise); tone(ctx, out, t + 0.05, 260, 200, 0.07, 0.05); tone(ctx, out, t + any(0.2, 0.28), 330, 250, 0.05, 0.03); burst(ctx, out, t + 0.3, 0.5, 'highpass', 3600, 2600, 0.7, 0.022, 0.1); s.mark('hearth:rake');
 }
 /** The chimney coughs: a soft heavy push of air out of the hearth. */

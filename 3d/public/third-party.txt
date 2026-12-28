@@ -28,3 +28,19 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 
 The far mountains in Hold Out 3D were made from the U.S. Geological Survey's 3D Elevation Program (heights, public domain) and from pictures by the European Union's Sentinel-2 satellites (colours): contains modified Copernicus Sentinel data 2018 and 2020.
+
+
+Some of the recorded sounds in Hold Out 3D are under the Creative Commons Attribution 3.0 licence (https://creativecommons.org/licenses/by/3.0/). Each was cut short, cleaned of noise and made louder or softer for the game:
+
+1325 Chaumont-Gistoux, Belgique - Dead leaves, by Vincent Duseigne (https://archive.org/details/aporee_33420_38437)
+76370 Berneval-le-Grand, France - Walking on pebbles, by Vincent Duseigne (https://archive.org/details/aporee_38574_44087)
+Glasson Moss, Cumbria, UK - Marsh Walk, by Justin Bennett (https://archive.org/details/aporee_17617_20495)
+Mont-Saint-Guibert, Belgique - Black ice, by Vincent Duseigne (https://archive.org/details/aporee_34574_39739)
+35 Bcle de l'Angle E, 73230 Les Deserts, France - Des pas dans la neige, by georgescastagne (https://archive.org/details/aporee_66494_76885)
+Ontario Place, Lake Shore Blvd W, Toronto, ON M6K 3B9, Canada - ice clinking, by Alëna Korolëva (https://archive.org/details/aporee_52300_59700)
+27310 Barneville-sur-Seine, France - Rain, by Vincent Duseigne (https://archive.org/details/aporee_33602_38662)
+Avenue Casgrain, Montréal, Canada - WEATHER HAIL Fall on Dry Leaves, Subtle, 0.1m, by Vincent Fliniaux (https://archive.org/details/aporee_41094_46891)
+Luttons, UK - mole ... above ground ..., by david m (https://archive.org/details/aporee_34621_39792)
+Parry Sound, Unorganized, Centre Part, ON, Canada - Moose_Cow&Bull_MatingSeason_Oct72015_0916, by NAISA (https://archive.org/details/aporee_31844_36572)
+
+The rest are in the public domain or under CC0, with thanks to the U.S. National Park Service, the NPS and MSU Acoustic Atlas, the USC Optical Sound Effects Library, everyone who records for radio aporee, and Joseph Sardin (BigSoundBank.com).
