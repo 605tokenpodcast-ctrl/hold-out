@@ -475,7 +475,9 @@ async function play(v) {
 
     // In winter the water is at your ice holes: a tap on one walks you to its edge and opens the water's own menu.
     // (The lake is open this early, so the hole is cut in dry ground: the walk and the menu are the same.)
-    const hole = await onScreen((await ground(5)).filter((t) => t.d >= 3), false);
+    // (Looked for twice: the eye takes a moment to settle where the view was turned to, and a tree may stand in it by then.)
+    const dry = (await ground(5)).filter((t) => t.d >= 3); let hole = await onScreen(dry, false);
+    if (hole) { await page.waitForTimeout(600); hole = await onScreen(dry, false); }
     if (say(!!hole, 'there is open ground in sight to cut a test ice hole in')) {
       await page.evaluate(([x, y]) => { const g = window.holdout.game; g.s.iceHoles.push(g.idx(x, y)); g.onStructures?.(); }, hole.tile);
       await tapAt(hole); await page.waitForTimeout(400);
