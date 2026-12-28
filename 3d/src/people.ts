@@ -82,7 +82,7 @@ const LIMB = SIDES.map((s, i) => {
 });
 
 /** What you eat or drink standing is had with the wood still on your shoulder; and what takes wood up or puts it down (acts/camp.ts) shows it itself. */
-const SNACK = /^(eat-|camp-drink)/, LIFTS = /^camp-(hoist|unload|ease|load)/;
+const SNACK = /^(eat-|camp-drink)/, LIFTS = /^camp-(hoist|unload|ease|load)/, WOOD = /^camp-(hoist|unload|ease:)/;
 /** Where the pack is stood when it's off your back (acts.ts, `off`): beside you, a little behind. */
 export const SETDOWN = [0.52, 0.12] as const;
 const smooth = (t: number) => { const k = clamp(t); return k * k * (3 - 2 * k); };
@@ -241,7 +241,7 @@ export class Person {
       if (idle && (hold < 0.3 || hold > 0.82)) { t.gR = 1; t.rx = 0.125; t.ry = 1.3 + br * 0.006; t.rz = -0.155; t.ru = -0.1; t.rv = 1; t.rw = -0.1; }
       if (bent) { t.lean += 0.2 * bent; t.nod -= 0.1 * bent; t.py -= 0.022 * bent; t.fxL -= 0.02 * bent; t.fxR += 0.02 * bent; if (bent > 0.35 && !st.radio && !L?.hunch) { this.straps(t, 'L', 1, br * 0.006); this.straps(t, 'R', 1, br * 0.006); } }
       if (logs) this.steady(t);
-      rate = T < 0.8 ? 6 : 3.6;
+      rate = T < 0.8 ? 6 : 3.6; if (logs && this.burden.laid > 0) { this.fetches(t); rate = 13; }
       if (M?.sway) t.roll += Math.sin(now / 700) * 0.05 * M.sway;
       t.roll += (st.sway ?? 0) * 0.05;
       if (st.tend) {
@@ -295,8 +295,9 @@ export class Person {
     }
     if (tool && !this.tools.get(tool)!.visible) for (const n of GRIPS) J[n] = t[n]; // it's in your hand from the first
     for (const [n, o] of this.tools) o.visible = n === tool;
+    this.bear(dt, st, on && LIFTS.test(on.doing.name) ? WOOD.test(on.doing.name) ? 'wood' : 'lifting' : busy && !logs ? 'busy' : '', moving);
     this.solve(dt, now, st, tool, held, { v, run, limp, ph, busy, abed }); this.show_(x.props, st);
-    this.dress(dt, st); this.bear(dt, st, on && LIFTS.test(on.doing.name) ? 'lifting' : busy && !logs ? 'busy' : ''); this.show(dt, now, st, abed);
+    this.dress(dt, st); this.show(dt, now, st, abed);
   }
 
   /**
@@ -363,17 +364,24 @@ export class Person {
   /** Thumbs through the pack straps, wherever the chest is; and the left hand over the front of the logs on that shoulder. */
   private straps(t: Hold, s: 'L' | 'R', k: number, up: number) { const m = s === 'L' ? -1 : 1, h = s === 'L' ? 'l' : 'r', T = t as Record<string, number>; T[`g${s}`] = k; T[`c${s}`] = 1; T[`${h}x`] = m * 0.125; T[`${h}y`] = 1.27 + up; T[`${h}z`] = -0.165; T[`${h}u`] = m * -0.1; T[`${h}v`] = 1; T[`${h}w`] = -0.1; }
   private steady(t: Hold) { Object.assign(t, { gL: 1, cL: 1, lx: HOLDS.x, ly: at('chest').y + HOLDS.y, lz: at('chest').z + HOLDS.z, lu: 1, lv: 0.1, lw: 0.35 }); t.roll += 0.05; t.turn += 0.06; }
+  /** Bent down at your left for the wood you'd laid there, both hands at it, and up with it. */
+  private fetches(t: Hold) {
+    const A = this.burden, k = smooth(A.laid) * smooth(A.stoop / 0.3), n = (key: keyof Hold, to: number) => { t[key] = mix(t[key], to, k); };
+    n('py', 0.6); n('pz', 0.1); n('px', -0.04); n('lean', 0.95); n('twist', 0.55); n('roll', 0.14); n('turn', 0.4); n('nod', 0.2); n('fxL', -0.2); n('fzL', -0.02); n('fxR', 0.18); n('fzR', -0.1); n('kL', 0.28); n('kR', 0.5); n('pyaw', 0); n('proll', 0);
+  }
   /** What you carry that isn't always on you: logs on your shoulder, and what's tied on a full pack. Made as it's taken up, and gone when it's put down. */
-  private burden = { key: '', at: [] as THREE.Group[], logs: null as THREE.Group | null, pack: 0.45, /** How far down beside you the logs are, 0..1, while you're at something. */ laid: 0, down: false };
-  private bear(dt: number, st: PersonState, at: '' | 'busy' | 'lifting') {
+  private burden = { key: '', at: [] as THREE.Group[], logs: null as THREE.Group | null, pack: 0.45, /** How far down beside you the logs are, 0..1, while you're at something; and how long you've been done with it, going down for them. */ laid: 0, down: false, stoop: 0, /** Whether they're on your shoulder, or on their way up to it or off it. */ up: false };
+  private bear(dt: number, st: PersonState, at: '' | 'busy' | 'lifting' | 'wood', moving: boolean) {
     const b = st.bears, A = this.burden, W = this.body.bones; if (!b) return;
     A.pack += (b.pack - A.pack) * Math.min(1, dt * 3); W[BONE.pack].scale.set(...packSize(A.pack));
-    A.down = at === 'busy'; A.laid = clamp(A.laid + dt / (A.down ? 0.4 : -0.5)); if (A.logs && A.laid > 0) lay(A.logs, W[BONE.chest], this.root, A.laid, st.ground);
-    const key = `${at === 'lifting' ? '' : b.logs.join()}|${b.pack > 0.72 ? 'full' : ''}`;
+    // Off your shoulder as you begin; and once you're done, not up again till you've bent down for them. (Done with one thing and straight on to the next, they stay where they are.)
+    A.down = at === 'busy'; A.stoop = A.down ? 0 : A.stoop + dt; A.laid = !b.logs.length || at && at !== 'busy' ? 0 : A.down ? Math.min(1, A.laid + dt / 0.4) : moving || A.stoop > 0.34 ? Math.max(0, A.laid - dt / (moving ? 0.35 : 0.62)) : A.laid;
+    A.up = at === 'wood' || at === '' && !!b.logs.length;
+    const key = `${at && at !== 'busy' ? '' : b.logs.join()}|${b.pack > 0.72 ? 'full' : ''}`;
     if (key === A.key) return;
     this.lighten(); A.key = key;
     const on = (made: Build, bone: number) => { const g = made.group(); W[bone].add(g); A.at.push(g); return g; };
-    if (at !== 'lifting' && b.logs.length) A.logs = on(shouldered(this.kit, b.logs), BONE.chest);
+    if ((!at || at === 'busy') && b.logs.length) A.logs = on(shouldered(this.kit, b.logs), BONE.chest);
     if (b.pack > 0.72) on(lashed(this.kit), BONE.pack);
   }
   private lighten() { for (const g of this.burden.at) { g.removeFromParent(); dispose(g); } this.burden.at = []; this.burden.logs = null; }
@@ -530,20 +538,23 @@ export class Person {
     const dir = _d.set(J.tu, J.tv, J.tw).normalize(), T = tool && this.tools.get(tool);
     this.props?.show(st.work?.tool ?? null, J, st.work?.strokes ?? 0, st.work?.thick ?? 1);
     // Logs on the shoulder lie level, or a little nose up, whatever the back does under them; the hand goes with them.
-    const logs = this.burden.logs, hold = _hd.copy(HOLDS);
-    if (logs) { logs.quaternion.copy(chest).invert().multiply(_q.setFromEuler(_e.set(0.05 - lean * 0.12, tw, J.roll * 0.4, 'YXZ'))); logs.position.copy(RESTS).sub(_a.copy(RESTS).applyQuaternion(logs.quaternion)); hold.applyQuaternion(logs.quaternion).add(logs.position).applyQuaternion(chest).add(P[B.chest]); }
+    const A = this.burden, logs = A.logs, hold = _hd.copy(HOLDS), fore = _fo.copy(FORE);
+    if (logs) { logs.quaternion.copy(chest).invert().multiply(_q.setFromEuler(_e.set(0.05 - lean * 0.12, tw, J.roll * 0.4, 'YXZ'))); logs.position.copy(RESTS).sub(_a.copy(RESTS).applyQuaternion(logs.quaternion)); if (A.laid > 0) lay(logs, P[B.chest], chest, A.laid, (x, z) => land(x, z) - sole); hold.applyQuaternion(logs.quaternion).add(logs.position).applyQuaternion(chest).add(P[B.chest]); fore.applyQuaternion(logs.quaternion).add(logs.position).applyQuaternion(chest).add(P[B.chest]); }
+    // Both hands go down with it, and both bring it up.
+    const both = !logs || !A.laid || st.stride !== null ? 0 : A.down ? 1 - smooth((A.laid - 0.3) / 0.35) : smooth(A.laid / 0.3) * smooth(A.stoop / 0.2);
     // Where each hand is to be. As it takes hold of something, or lets it go, it's carried there from where it is; and a tool comes in the hand that has it.
     // What's low down is on the ground there, if that's higher or lower than under you.
     const rise = (q: THREE.Vector3) => (q.y > 0.85 ? 0 : (land(q.x, q.z) - sole) * (1 - smooth((q.y - 0.25) / 0.6)));
     const carry = _c.set(0, 0, 0), easy = 1 - Math.exp(-dt * 18), die = Math.exp(-dt * 13), want = [1, 0].map((i) => {
       const s = LIMB[i].sign, on = !!held && !Number.isNaN(held[i]), S = this.slide[i], F = this.fists[i]; this.grip[i] += ((on ? 1 : 0) - this.grip[i]) * easy;
-      const tug = i ? smooth(off * 8) * smooth((1 - off) * 8) : 0, w = clamp(Math.max(this.grip[i], i ? J.gR : J.gL, tug)), G = this.goal[i], ax = this.lies[i];
+      const tug = i ? smooth(off * 8) * smooth((1 - off) * 8) : 0, wood = i && (on || tug) ? 0 : both, w = clamp(Math.max(this.grip[i], i ? J.gR : J.gL, tug, wood)), G = this.goal[i], ax = this.lies[i];
       if (on) { G.set(J.tx, J.ty, J.tz).addScaledVector(dir, -(held![i])).add(carry); ax.copy(dir); } else {
         if (i) { G.set(J.rx, J.ry, J.rz); ax.set(J.ru, J.rv, J.rw).normalize(); } else { G.set(J.lx, J.ly, J.lz); ax.set(J.lu, J.lv, J.lw).normalize(); }
-        const along = i ? J.cR : J.cL; if (along > 0.002) { if (logs && !i && !this.burden.down) G.lerp(hold, along); else G.lerp(_b.copy(G).sub(at('chest')).applyQuaternion(chest).add(P[B.chest]), along); ax.lerp(_b.copy(ax).applyQuaternion(chest), along).normalize(); }
+        const along = i ? J.cR : J.cL; if (along > 0.002) { if (logs && !i && !A.down) G.lerp(hold, along); else G.lerp(_b.copy(G).sub(at('chest')).applyQuaternion(chest).add(P[B.chest]), along); ax.lerp(_b.copy(ax).applyQuaternion(chest), along).normalize(); }
       }
+      if (wood) { G.lerp(i ? fore : hold, wood); ax.lerp(_b.set(-s, 0.1, 0.35).applyQuaternion(chest), wood).normalize(); }
       const mode = w < 0.02 ? '' : on ? tool! : 'hand'; if (mode !== S.on) { if (mode) { S.at.copy(F.at).sub(G); S.ax.copy(F.ax).sub(ax); if (S.at.length() > 1.2) S.at.setScalar(0); } S.on = mode; } else { S.at.multiplyScalar(die); S.ax.multiplyScalar(die); }
-      if (busy) G.y += rise(G);
+      if (busy) G.y += rise(G) * (1 - wood);
       if (tug) { G.lerp(_b.set(0.05, 0.1, -0.02).applyQuaternion(Q[B.pack]).add(P[B.pack]), tug); ax.lerp(_b.set(-1, 0, 0).applyQuaternion(Q[B.pack]), tug).normalize(); }
       G.add(S.at); ax.add(S.ax).normalize(); if (on && (i || !held || Number.isNaN(held[1]))) carry.copy(S.at);
       return { w, s };
@@ -649,9 +660,11 @@ export class Person {
     if (had) { had.o.removeFromParent(); dispose(had.o); this.slung.delete(name); } if (!key) return null;
     const o = make(new Build(), this.kit, this.made).group(true, true); o.position.set(...at); o.rotation.set(...turn, 'YXZ'); this.body.bones[BONE[joint]].add(o); this.slung.set(name, { key, o }); return o;
   }
-  /** How far a tool, or a thing of an act's, is out of its place and into your hands: 1 there, and less while the hand goes for it. And how far off your back the pack is, set down. */
-  holds(what: string) { return this.inHand === what || this.things.get(`${what}#1`)?.visible ? 1 : this.wants === what ? this.fetch : 0; }
+  /** How far a tool, or a thing of an act's (`gather-riser#1`: the first of those), is out of its place and into your hands: 1 there, and less while the hand goes for it. And how far off your back the pack is, set down. */
+  holds(what: string) { return this.inHand === what || this.things.get(what)?.visible ? 1 : this.wants === what ? this.fetch : 0; }
   get set() { return clamp(this.j.off); }
+  /** Whether the left side of the pack is no place for anything long: there's wood on that shoulder, or a full bag tied on there. */
+  get crowded() { return this.burden.up || this.burden.pack > 0.72; }
   dispose() {
     for (const { o } of this.slung.values()) { o.removeFromParent(); dispose(o); } this.slung.clear();
     this.unstrap(); this.lighten(); this.clear(); this.root.removeFromParent(); for (const m of this.body.mats) m.dispose(); this.body.mesh.skeleton.dispose(); this.stuffs.dispose(); this.kit.dispose(); this.made?.dispose(); // the shape itself is kept for the next one
@@ -659,6 +672,8 @@ export class Person {
   }
 }
 
+/** Where the right hand takes the logs, as they lie on the shoulder: near their front ends. */
+const FORE = new V3(-0.2, 0.27, -0.52), _fo = new V3();
 const UP = new V3(0, 1, 0), _e = new THREE.Euler(), _q = new Q4(), _q2 = new Q4(), _q3 = new Q4(), _a = new V3(), _b = new V3(), _d = new V3(), _g = new V3(), _ax = new V3(), _dn = new V3(), _pm = new V3(), _w = new V3(), _el = new V3(), _t = new V3(), _pole = new V3(), _hinge = new V3(), _hd = new V3(), _c = new V3();
 /** The turn that lays a bone (whose sculpted axes are undone by `from`) along `dir`, bending on `hinge`. */
 function turnTo(dir: THREE.Vector3, hinge: THREE.Vector3, from: THREE.Quaternion) { return _q3.setFromRotationMatrix(axes(dir, hinge)).multiply(from); }

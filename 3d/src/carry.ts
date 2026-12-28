@@ -71,23 +71,22 @@ export function shouldered(mat: THREE.Material, logs: readonly string[]): Build 
   });
   return b;
 }
-const LAID = new THREE.Vector3(-0.5, -0.205, 0.28), LIES = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.2), _m = new THREE.Matrix4(), _n = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();
+const LAID = new THREE.Vector3(-0.5, -0.205, 0.28), LIES = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.2), _p = new THREE.Vector3(), _q = new THREE.Quaternion();
 /**
- * Lets the logs down off the shoulder while you're at something else, `k` of the way (0..1) to the ground at your left, and takes them up from there again. `logs` hang from the `chest` joint of
- * the figure `root`, and have been put as they lie on the shoulder. `ground`: how high it is there (PersonState).
+ * Lets the logs down off the shoulder while you're at something else, `k` of the way (0..1) to the ground at your left, and takes them up from there again. `logs` hang from the chest, whose
+ * joint is at `at` and turned by `turn`, as you stand; they've been put as they lie on the shoulder. `land`: how high the ground is there.
  */
-export function lay(logs: THREE.Object3D, chest: THREE.Object3D, root: THREE.Object3D, k: number, ground?: (dx: number, dz: number) => number) {
-  chest.updateWorldMatrix(true, false); const a = root.rotation.y, c = Math.cos(a), s = Math.sin(a), x = LAID.x - 0.28, z = LAID.z;
-  _p.copy(LAID).setY(LAID.y + (ground ? clamp(ground(x * c + z * s, z * c - x * s), -0.5, 0.5) : 0)); _n.compose(_p, LIES, _s.set(1, 1, 1)); _m.copy(chest.matrixWorld).invert().multiply(root.matrixWorld).multiply(_n).decompose(_p, _q, _s);
+export function lay(logs: THREE.Object3D, at: THREE.Vector3, turn: THREE.Quaternion, k: number, land: (x: number, z: number) => number) {
+  _q.copy(turn).invert(); _p.copy(LAID).setY(LAID.y + land(LAID.x - 0.28, LAID.z)).sub(at).applyQuaternion(_q);
   // Out from under your head first, then down.
-  const out = Math.sin(Math.PI * k) * 0.12; logs.position.lerp(_p, k * k); logs.quaternion.slerp(_q, k * k); logs.position.x -= out;
+  logs.position.lerp(_p, k * k); logs.quaternion.slerp(_q.multiply(LIES), k * k); logs.position.x -= Math.sin(Math.PI * k) * 0.12;
 }
-/** What won't go in a full pack: a rolled hide lashed under it, and a food bag tied on at its left (the pack's joint at 0). */
+/** What won't go in a full pack: a rolled hide lashed under it (short of the quiver at the right), and a food bag tied on at its left (the pack's joint at 0). */
 export function lashed(mat: THREE.Material): Build {
   const b = new Build();
-  b.add(mat, new THREE.CylinderGeometry(0.066, 0.07, 0.44, 12, 3).rotateZ(Math.PI / 2).translate(-0.01, -0.425, 0.115), '#5b4632');
-  for (const x of [-0.13, 0.12]) b.add(mat, new THREE.TorusGeometry(0.071, 0.006, 5, 14).rotateY(Math.PI / 2).translate(x, -0.425, 0.115), '#33271c');
-  for (const e of [-1, 1]) b.add(mat, new THREE.TorusGeometry(0.036, 0.013, 5, 12).rotateY(Math.PI / 2).translate(e * 0.214 - 0.01, -0.425, 0.115), '#8d7657');
+  b.add(mat, new THREE.CylinderGeometry(0.066, 0.07, 0.38, 12, 3).rotateZ(Math.PI / 2).translate(-0.045, -0.425, 0.115), '#5b4632');
+  for (const x of [-0.14, 0.07]) b.add(mat, new THREE.TorusGeometry(0.071, 0.006, 5, 14).rotateY(Math.PI / 2).translate(x, -0.425, 0.115), '#33271c');
+  for (const e of [-1, 1]) b.add(mat, new THREE.TorusGeometry(0.036, 0.013, 5, 12).rotateY(Math.PI / 2).translate(e * 0.184 - 0.045, -0.425, 0.115), '#8d7657');
   b.ball(mat, [-0.225, -0.27, 0.1], [0.055, 0.115, 0.075], '#756a50', [0, 0, 0.08], 12, 0.12, 4).ball(mat, [-0.214, -0.15, 0.1], [0.024, 0.032, 0.028], '#66593f', [0, 0, 0.08], 7);
   return b;
 }

@@ -30,14 +30,15 @@ export const GAPE = `uniform float uOpen;
 export const GAPE_VMAIN = `if (aWeave.z > 0.3 && position.y > 0.7 && position.y < 1.6) { if (uOpen <= 0.0) transformed = vec3(0.0, 1.2, 0.0); }
       else if (uOpen > 0.0 && aWeave.x > 0.3 && position.z < 0.0) { float g = gape(position.y), e = (abs(position.x) - g) / 0.045, k = smoothstep(0.0, 0.03, g) * exp(-e * e); transformed += (aWeave.x < 0.75 ? vec3(sign(position.x) * 0.012, -0.012, 0.045) : vec3(sign(position.x) * 0.008, 0.0, -0.014)) * k; }`;
 /** Goes in once the cloth's colour is known, before the wet and the frost. `sweater`: whether the shape has one, or it's to be painted on. */
-export const gapeColor = (sweater: boolean) => `if (uOpen > 0.0 && vOP.y > 0.7 && vOP.y < 1.6${sweater ? ' && (vOP.z < 0.0 || vWeave.z > 0.3)' : ' && vOP.z < 0.0'}) {
-        const vec3 WOOL = vec3(0.15, 0.128, 0.098), FLEECE = vec3(0.3, 0.25, 0.175);
+export const gapeColor = (sweater: boolean) => `{ float fine = 1.0 - smoothstep(0.0028, 0.0058, fwidth(vOP.x) + fwidth(vOP.y)); // (whether a stitch is more than a dot from here: ribs any finer would shimmer in bands)
+      if (uOpen > 0.0 && vOP.y > 0.7 && vOP.y < 1.6${sweater ? ' && (vOP.z < 0.0 || vWeave.z > 0.3)' : ' && vOP.z < 0.0'}) {
+        const vec3 WOOL = vec3(0.122, 0.105, 0.083), FLEECE = vec3(0.3, 0.25, 0.175);
         float g = gape(vOP.y), e = abs(vOP.x) - g; bool wool = ${sweater ? 'vWeave.z > 0.3' : 'false'};
         ${sweater ? '' : 'if (vWeave.x > 0.3 && e < 0.0 && normalize(vON).z < -0.2) wool = true;'}
         if (wool) {
           // Knitted in ribs, the roll at the neck across them; darker in under the coat's edges.
           float rib = vOP.y > 1.445 ? sin(vOP.y * 900.0) : sin(vOP.x * 620.0 + 1.4 * sin(vOP.y * 420.0)), lit = 0.45 + 0.55 * smoothstep(0.03, -0.03, e);
-          diffuseColor.rgb = WOOL * (0.82 + 0.16 * rib * (1.0 - smoothstep(2.0, 5.0, distance(vWP, uEye)))) * (0.8 + 0.4 * vnoise(vOP.xy * 55.0)) * lit * mix(0.75, 1.0, smoothstep(0.86, 1.0, vOP.y));
+          diffuseColor.rgb = WOOL * (0.82 + 0.16 * rib * fine) * (0.8 + 0.4 * vnoise(vOP.xy * 55.0)) * lit * mix(0.75, 1.0, smoothstep(0.86, 1.0, vOP.y)); weaveH *= 0.5 * fine;
         } else if (vWeave.x > 0.3 && g > 0.002) {
           ${sweater ? 'if (e < 0.0) discard;' : ''}
           // The lining turned out at the edge, wide at the collar, a hem's width below the belt, with the coat's own shade beside it.
@@ -46,7 +47,7 @@ export const gapeColor = (sweater: boolean) => `if (uOpen > 0.0 && vOP.y > 0.7 &
           diffuseColor.rgb = mix(diffuseColor.rgb, FLEECE * (0.45 + 0.85 * curl) * mix(0.6, 1.0, smoothstep(0.0, 0.01, e)), smoothstep(w + 0.0015, w - 0.0015, e));
           if (!gl_FrontFacing) diffuseColor.rgb = FLEECE * (vWeave.x < 0.75 ? 0.3 : 0.4 + 0.4 * curl); // inside the coat, and into the roll of the hood where it's cut
         }
-      }`;
+      } }`;
 /** The fur round the collar parts with it: what's in the middle goes to the sides and lies down. */
 export const RUFF_VMAIN = `if (uOpen > 0.0 && position.y > 1.4 && position.y < 1.64) { float k = uOpen * smoothstep(0.02, -0.09, position.z) * smoothstep(0.14, 0.02, abs(position.x)); transformed += vec3(sign(position.x) * 0.045, -0.02, 0.012) * k; }`;
 export const RUFF_COLOR = 'if (uOpen > 0.0 && vOP.z < 0.0 && vOP.y > 1.4 && vOP.y < 1.64 && abs(vOP.x) < uOpen * (0.028 + 0.012 * vnoise(vOP.yx * 150.0))) discard;';

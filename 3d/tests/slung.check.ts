@@ -29,7 +29,28 @@ describe('what hangs on the pack', () => {
     for (let i = 0; i < 30; i++) { p.update(DT, i * 33, still); s.wear(g, p, DT, false); }
     expect(there('axe') && there('bow')).toBe(true); let held = 0; doing(p, 'fell-axe', {}, () => { s.wear(g, p, DT, false); if (p.holds('axe') === 1) held++; expect(there('axe')).toBe(p.holds('axe') < 1); expect(there('bow')).toBe(true); }); expect(held).toBeGreaterThan(20);
     for (let i = 0; i < 150; i++) { p.update(DT, 9000 + i * 33, still); s.wear(g, p, DT, false); } expect(there('axe')).toBe(true);
-    doing(p, 'hunt', {}, () => { s.wear(g, p, DT, false); expect(there('bow')).toBe(p.holds('gather-riser') < 1); }); s.wear(g, p, DT, true); expect(hung().has('axe') || hung().has('bow')).toBe(false); expect(hung().has('quiver')).toBe(true); p.dispose();
+    doing(p, 'hunt', {}, () => { s.wear(g, p, DT, false); expect(there('bow')).toBe(p.holds('gather-riser#1') < 1); }); s.wear(g, p, DT, true); expect(hung().has('axe') || hung().has('bow')).toBe(false); expect(hung().has('quiver')).toBe(true); p.dispose();
+  });
+});
+
+describe('nothing on the pack goes through anything', () => {
+  /** Every edge of what's hung as `k` that meets a face of what's carried (logs on the shoulder, a food bag and a hide tied on), and how low it reaches. */
+  const hung = (p: Person, k: string) => (p as unknown as { slung: Map<string, { o: THREE.Object3D }> }).slung.get(k)!.o, meshes = (o: THREE.Object3D) => { const l: THREE.Mesh[] = []; o.traverse((m) => { if ((m as THREE.Mesh).isMesh) l.push(m as THREE.Mesh); }); return l; };
+  const crossed = (p: Person, k: string) => {
+    p.root.updateMatrixWorld(true); const load = (p as unknown as { burden: { at: THREE.Group[] } }).burden.at.flatMap(meshes), a = new THREE.Vector3(), b = new THREE.Vector3(), ray = new THREE.Raycaster(); let n = 0; for (const m of load) (m.material as THREE.Material).side = THREE.DoubleSide;
+    for (const m of meshes(hung(p, k))) { const P = m.geometry.attributes.position, ix = m.geometry.index, N = ix ? ix.count : P.count, at = (i: number) => (ix ? ix.getX(i) : i); for (let i = 0; i < N; i++) { a.fromBufferAttribute(P, at(i)).applyMatrix4(m.matrixWorld); b.fromBufferAttribute(P, at(i % 3 === 2 ? i - 2 : i + 1)).applyMatrix4(m.matrixWorld).sub(a); const far = b.length(); if (far < 0.004) continue; ray.set(a, b.normalize()); ray.far = far; if (ray.intersectObjects(load).length) n++; } }
+    return n;
+  };
+  it("a load on your shoulder, or tied on a full pack, has the bow slantwise out of its way", () => {
+    for (const [pack, logs] of [[0.4, 1], [0.6, 4], [1, 0]] as const) {
+      const g = game(['axe', 'bow', 'saw']), p = new Person('you'), s = new Slung(), bears = { load: 0.4, pack, logs: Array<string>(logs).fill('log') }; g.s.gear.arrows = 6;
+      for (let i = 0; i < 90; i++) { p.update(DT, i * 33, { ...still, bears, laden: 0.4 }); s.wear(g, p, DT, false); } for (const k of ['bow', 'saw', 'axe', 'quiver']) expect(crossed(p, k), `${k}, ${logs} logs, pack ${pack}`).toBe(0); p.dispose();
+    }
+  }, 30000);
+  it('set down, what hangs on it stands on the ground; and the axe comes from there to your hip, not up out of the earth', () => {
+    const g = game(['axe', 'bow', 'saw']), p = new Person('you'), s = new Slung(), v = new THREE.Vector3(); let low = 9, moving = 0; for (let i = 0; i < 20; i++) { p.update(DT, i * 33, still); s.wear(g, p, DT, false); }
+    doing(p, 'rub-axe', {}, () => { s.wear(g, p, DT, false); p.root.updateMatrixWorld(true); if (p.holds('axe') > 0.4 && p.holds('axe') < 1) moving++; for (const k of ['bow', 'axe', 'saw']) if (hung(p, k).visible) for (const m of meshes(hung(p, k))) { const P = m.geometry.attributes.position; for (let i = 0; i < P.count; i += 2) low = Math.min(low, v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld).y); } });
+    expect(moving).toBeGreaterThan(0); expect(low).toBeGreaterThan(-0.03); p.dispose();
   });
 });
 
@@ -70,6 +91,11 @@ describe('what you carry stays what you carry', () => {
     for (let i = 0; i < 20; i++) p.update(DT, i * 33, { ...still, ...st }); const up = high(); expect(up).toBeGreaterThan(0.8);
     doing(p, 'eat-jerky', st, () => expect(high()).toBeGreaterThan(0.8)); let low = 9; doing(p, 'camp-write', st, () => { low = Math.min(low, high()); }); expect(low).toBeCloseTo(-0.205, 2);
     for (let i = 0; i < 150; i++) p.update(DT, 9000 + i * 33, { ...still, ...st }); expect(high()).toBeCloseTo(up, 1); p.dispose();
+  });
+  it("lies where it lies when a job uses some of it up, and isn't taken up till your hands are down at it", () => {
+    const p = new Person('you'), A = (p as unknown as { burden: { logs: THREE.Group | null; laid: number } }).burden, fists = (p as unknown as { fists: { at: THREE.Vector3 }[] }).fists, at = new THREE.Vector3(), st = (n: number) => ({ bears: { load: 0.5, pack: 0.4, logs: Array<string>(n).fill('log') }, laden: 0.4 }), high = () => { p.root.updateMatrixWorld(true); return A.logs!.getWorldPosition(at).y; };
+    for (let i = 0; i < 20; i++) p.update(DT, i * 33, { ...still, ...st(3) }); doing(p, 'camp-wash', st(3), () => {}); expect(high()).toBeLessThan(0); p.update(DT, 9000, { ...still, ...st(2) }); expect(high()).toBeLessThan(0);
+    let seen = 0; for (let i = 0; i < 120; i++) { p.update(DT, 9033 + i * 33, { ...still, ...st(2) }); if (A.laid < 0.85 && A.laid > 0.5) { seen++; high(); const near = Math.min(...fists.map((f) => { const l = A.logs!.worldToLocal(at.copy(f.at)); return Math.hypot(l.x + 0.27, l.y - 0.25); })); expect(near).toBeLessThan(0.36); } } expect(seen).toBeGreaterThan(3); expect(high()).toBeGreaterThan(0.8); p.dispose();
   });
   it('is where the heap is, or the woodpile; and a hide is worked at from its bare side', () => {
     const g = game(), pile = (n: string) => (n === 'wood' ? { x: g.s.x * 2 + 1, z: g.s.y * 2 } : n === `heap${g.tx},${g.ty}` ? { x: g.s.x * 2, z: g.s.y * 2 + 2 } : null); g.s.at = { x: g.tx, y: g.ty };
