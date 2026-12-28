@@ -116,8 +116,14 @@ async function lobbyCheck(page, where) {
   if (left) pass('a lobby that loads too late stays away'); else fail(where, 'a lobby you had left came back over the next screen');
 }
 
-/** Waits till the camera has stopped: 3 or more frames that move it under 0.3 px (a slow frame can't pass for a still one). */
+/**
+ * Waits till the camera has stopped: 3 or more frames that move it under 0.3 px (a slow frame can't pass for a still one).
+ * The box at the top is brought up to date and measured first. Left alone, a line that has to go from it ("In your A-frame",
+ * once a check has cleared the camp away) goes up to a second later, and then near the map's top edge the view jumps by as
+ * much as a tile: a tap aimed just before that lands beside the thing.
+ */
 async function camSettled(page) {
+  await page.evaluate(() => { const ui = window.holdout; ui.refresh(); ui.insetsAt = -1e9; });
   const read = () => page.evaluate(() => { const sc = window.holdout.scene, w = sc.cameras.main.worldView; return { x: w.x, y: w.y, f: sc.game.loop.frame }; });
   let last = await read();
   for (let i = 0; i < 80; i++) {
@@ -219,6 +225,7 @@ async function tapChecks(page, vp, where, key, clientOf, tapAt) {
   Object.assign(tree, await page.evaluate(() => { const ui = window.holdout, o = ui.game.world.objects.find((x) => ui.focus?.kind === 'obj' && x.id === ui.focus.id); return { id: o?.id ?? -1, type: o?.type ?? 'nothing' }; }));
   const fellAt = menu.findIndex((l) => /^Fell/.test(l ?? ''));
   if (fellAt < 0) { fail(where, `the ${tree.type} menu has no Fell: ${JSON.stringify(menu)}`); return; }
+  await page.waitForTimeout(350); // a menu takes no press in its first 0.3 s (MENU_SETTLE), and a quick machine gets here in half that
   const btn = (await page.$$('#panel .mi'))[fellAt];
   vp.hasTouch ? await btn.tap() : await btn.click();
   const felled = await until(page, (id) => { const g = window.holdout.game, o = g.world.objects.find((x) => x.id === id); return o && !window.holdout.scene.isBusy() && g.amountOf(o) <= 0 || null; }, tree.id, 12000);
