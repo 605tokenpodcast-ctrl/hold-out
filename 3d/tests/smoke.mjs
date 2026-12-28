@@ -227,7 +227,7 @@ async function play(v) {
   // Put down somewhere new, you're drawn there by the next frame the game makes itself, and till then every view is still from the old
   // place. A slow machine can take longer over that frame than any fixed wait, so this waits for it, and for the view to come to your
   // height there. (A tile is two metres across.)
-  const drawnHere = () => until(page, () => { const { me, cam } = window.holdout.scene, { x, y } = window.holdout.game.s; return Math.hypot(me.x - x * 2, me.z - y * 2) < 0.01 && Math.abs(cam.y - me.y) < 0.02; }, null, 60000);
+  const drawnHere = () => until(page, () => { const { me, own, cam } = window.holdout.scene, { x, y } = window.holdout.game.s; return Math.hypot(me.x - x * 2, me.z - y * 2) < 0.01 && Math.abs(cam.y - own.y) < 0.02 && cam.near < 0.01 && cam.low < 0.01; }, null, 60000);
   const tapAt = (p) => (touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
   // Only a tree on your side of any creek: a tap never wades one (#107), it says you'd have to. So a refusal here is a fault.
   const findTree = (tried = []) => page.evaluate((tried) => {
@@ -475,9 +475,15 @@ async function play(v) {
 
     // In winter the water is at your ice holes: a tap on one walks you to its edge and opens the water's own menu.
     // (The lake is open this early, so the hole is cut in dry ground: the walk and the menu are the same.)
-    // (Looked for twice: the eye takes a moment to settle where the view was turned to, and a tree may stand in it by then.)
-    const dry = (await ground(5)).filter((t) => t.d >= 3); let hole = await onScreen(dry, false);
-    if (hole) { await page.waitForTimeout(600); hole = await onScreen(dry, false); }
+    // (Looked for twice: the eye takes a moment to settle where the view was turned to, and a tree may stand in it by then. And only once it
+    // has leaned back out from the last job, which it watches from nearer by. Your round of traps may have left you in a thicket, a step off
+    // where you stand on the map besides: with nothing in sight there, it looks again from somewhere more open, as for the tree above.)
+    let hole = null;
+    for (let i = 0; i < 2 && !hole; i++) {
+      if (i) await stepOut();
+      await drawnHere(); const dry = (await ground(5)).filter((t) => t.d >= 3);
+      if (await onScreen(dry, false)) { await page.waitForTimeout(600); hole = await onScreen(dry, false); }
+    }
     if (say(!!hole, 'there is open ground in sight to cut a test ice hole in')) {
       await page.evaluate(([x, y]) => { const g = window.holdout.game; g.s.iceHoles.push(g.idx(x, y)); g.onStructures?.(); }, hole.tile);
       await tapAt(hole); await page.waitForTimeout(400);

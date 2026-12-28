@@ -324,8 +324,8 @@ export default class World3D implements World {
     return null;
   }
   private place() {
-    const s = this.stalk?.place ?? this.g.s, G = this.gave; this.me.set(s.x * S, this.floor(s.x, s.y), s.y * S);
-    if (this.stalk || this.room || this.g.s.exit) G.x = G.z = 0;
+    const s = this.stalk?.place ?? this.g.s, G = this.gave, far = Math.hypot(s.x * S - this.me.x, s.y * S - this.me.z) > 3; this.me.set(s.x * S, this.floor(s.x, s.y), s.y * S);
+    if (far || this.stalk || this.room || this.g.s.exit) G.x = G.z = 0; // (somewhere else all at once: the step you took for a job stays behind)
     this.own.copy(this.me); if (G.x || G.z) { this.own.x += G.x; this.own.z += G.z; this.own.y = this.floor(this.own.x / S, this.own.z / S); }
   }
 
