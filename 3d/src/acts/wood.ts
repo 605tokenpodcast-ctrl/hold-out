@@ -12,10 +12,20 @@ const STANCE = ['px', 'py', 'pz', 'pyaw', 'ppitch', 'proll', 'lean', 'twist', 'r
 /** Only `k` of that: the rest of it is standing at rest. */
 const some = (h: Hold, k: number) => { for (const n of STANCE) h[n] = mix(REST[n], h[n], k); };
 
+/**
+ * Up off a knee, as it's really done: the weight goes forward over the front foot, that leg takes it, the other comes through from behind to stand beside it, and only then does the first step
+ * back. (Straight up between the two of them you'd be left leaning back with a leg out before you.)
+ */
+export function rising(h: Hold, c: Clock) {
+  if (!c.over) return;
+  const p = clamp((h.py - 0.525) / 0.43), on = ramp(0.08, 0.66, p) * ramp(0, 0.3, c.over); h.fzR = mix(h.fzR, -0.07 * (1 - ramp(0.9, 1, p)), on); h.fpR *= 1 - on; h.fzL *= 1 - 0.8 * ramp(0.62, 0.95, p);
+  h.pz -= 0.15 * on * swell(0.1, 0.55, 0.86, 1, p); h.lean += 0.12 * swell(0.3, 0.7, 0.8, 1, p);
+}
+
 // ---- What felling has in common, whatever it's done with
 
 /** Where a tool is as it comes out from behind the hip, and where it hangs from the right hand: a point on the handle, the way its head lies, the way its edge looks. */
-const HIP = [0.23, 0.92, 0.1, 0.12, -0.85, 0.3, 0.1, 0.33, 0.9], HANGS = [0.28, 0.845, -0.03, 0.06, -0.72, -0.68, 0, -0.68, 0.72];
+const HIP = [0.23, 0.92, 0.1, 0.12, -0.85, 0.3, 0.1, 0.33, 0.9], HANGS = [0.27, 0.9, -0.05, 0.05, -0.55, -0.83, 0, -0.83, 0.55];
 /** The tool on its way out to the work or home from it. `heard`: it hung by your side while you listened to the trunk. */
 function wield(h: Hold, x: Hands, c: Clock, kind: string, at: readonly number[], held: [number, number], heard = false) {
   const k = c.over ? 1 - ramp(0.05, 0.4, c.over) : heard ? ramp(0.55, 1, c.go) : ramp(0.45, 1, c.go), q = k < 1 ? between(c.over ? HANGS : heard ? between(HIP, HANGS, ramp(0.14, 0.4, c.go)) : HIP, at, k) as number[] : at;
@@ -32,9 +42,9 @@ function second(h: Hold, x: Hands, c: Clock, k: number) {
  */
 function watch(h: Hold, c: Clock, side: number) {
   if (!c.over) return;
-  const up = swell(0, 0.24, 0.42, 0.78, c.over), after = swell(0.1, 0.5, 0.86, 1, c.over); some(h, 1 - ramp(0.06, 0.52, c.over));
-  const ease = swell(0.3, 0.6, 0.86, 1, c.over); h.px += 0.04 * ease; h.proll -= 0.06 * ease; h.roll += 0.05 * ease; h.pyaw += 0.08 * ease; h.fzL -= 0.09 * ease; h.fxL -= 0.02 * ease; h.kL += 0.1 * ease; // then on one leg, the other eased
-  h.nod = mix(h.nod, -0.5, up) + 0.07 * after; h.turn += side * after; h.twist += side * 0.3 * after; h.lean -= 0.1 * up; h.pz += 0.045 * swell(0.05, 0.4, 0.8, 1, c.over);
+  const up = swell(0.08, 0.3, 0.44, 0.76, c.over), after = swell(0.14, 0.5, 0.86, 1, c.over); some(h, 1 - ramp(0.06, 0.52, c.over));
+  const ease = swell(0.34, 0.62, 0.86, 1, c.over); h.px += 0.035 * ease; h.proll -= 0.05 * ease; h.roll += 0.045 * ease; h.pyaw += 0.08 * ease; h.fzL -= 0.07 * ease; h.kL += 0.08 * ease; // then on one leg, the other eased
+  h.nod = mix(h.nod, -0.46, up) + 0.07 * after; h.turn += side * after; h.twist += side * 0.3 * after; h.lean -= 0.045 * up;
 }
 /**
  * A dead tree is sounded before it's touched: two knocks to hear how rotten it is, and a long look up for what might come down on your head. `at`: where on the trunk the left fist
@@ -49,7 +59,7 @@ function sound(h: Hold, c: Clock, at?: readonly [number, number, number]) {
   const held = ramp(0.47, 0.56, g), off = 0.13 * (1 - ramp(0.16, KNOCKS[0], g) + swell(KNOCKS[0], 0.35, 0.36, KNOCKS[1], g)), on = ramp(0.6, 0.95, g);
   hand(h, 'L', between([at[0] - 0.08 * held, at[1] + 0.03 * held, at[2] + off - 0.035 * held], [h.lx, h.ly, h.lz], on), between(between([0.3, 0.95, -0.1], [0.1, 1, 0.15], held), [h.lu, h.lv, h.lw], on), ramp(0.03, 0.2, g), mix(0.5 * held, h.hL, on), mix(0.15, h.wL, on));
 }
-const RAPS = KNOCKS.map((at) => ({ at, what: 'strike' as const, k: 0.28 }));
+const RAPS = KNOCKS.map((at) => ({ at, what: 'strike' as const, k: 0.35, say: 'knock' }));
 
 /**
  * One blow: `rows` are places on the way from the wood, up behind the shoulder and down again, each a moment, a point on the handle, the way the head lies, the way the edge looks and
@@ -82,7 +92,7 @@ const POLL = [[0.17, ...HIP, 0], [0.3, 0.12, 1.1, -0.42, 0.25, -0.1, -0.95, 0.85
 
 const axe = (snag: boolean): Act => ({
   into: snag ? 1100 : 460, beat: snag ? 1040 : 1180, out: 1700, least: 2, most: snag ? 2 : 4, spot: [-0.12, 0.74, -1.12], toward: [-0.95, -0.3], flies: 'wood',
-  start: snag ? [{ at: 0.18, what: 'grab', k: 0.4 }, { at: 0.44, what: 'strike', k: 0.28 }, { at: 0.58, what: 'strike', k: 0.24 }, { at: 0.85, what: 'shift', k: 0.4 }] : [{ at: 0.45, what: 'grab', k: 0.4 }, { at: 0.8, what: 'shift', k: 0.4 }],
+  start: snag ? [{ at: 0.18, what: 'grab', k: 0.4 }, { at: 0.44, what: 'strike', k: 0.35, say: 'peg' }, { at: 0.58, what: 'strike', k: 0.3, say: 'peg' }, { at: 0.85, what: 'shift', k: 0.4 }] : [{ at: 0.45, what: 'grab', k: 0.4 }, { at: 0.8, what: 'shift', k: 0.4 }],
   beats: [{ at: 0.08, what: 'free', k: 0.6 }, { at: 0.3, what: 'shift', k: 0.3 }, { at: LAND - 0.1, what: 'swing' }, { at: LAND, what: 'strike' }],
   end: [{ at: 0.06, what: 'free', k: 0.4 }, { at: 0.35, what: 'shift', k: 0.4 }],
   pose(h, c, x) {
@@ -115,7 +125,7 @@ const ACROSS = blow(BITES, [0.09, 0.67, -0.55, -0.35, -0.05, -0.93, -0.93, 0.1, 
 const hatchet = (snag: boolean): Act => ({
   into: snag ? 1150 : 480, beat: 700, out: 1700, least: snag ? 2 : 3, most: snag ? 3 : 4, spot: [-0.1, 0.64, -0.8], toward: [-0.95, -0.3], flies: 'wood',
   start: snag ? [{ at: 0.18, what: 'grab', k: 0.35 }, ...RAPS, { at: 0.8, what: 'shift', k: 0.4 }] : [{ at: 0.48, what: 'grab', k: 0.35 }, { at: 0.75, what: 'shift', k: 0.4 }],
-  beats: [{ at: 0.05, what: 'free', k: 0.4 }, { at: BITES - 0.13, what: 'swing', k: 0.6 }, { at: BITES, what: 'strike', k: 0.8 }], end: [{ at: 0.02, what: 'push', k: 0.5 }, { at: 0.35, what: 'shift', k: 0.4 }],
+  beats: [{ at: 0.05, what: 'free', k: 0.4 }, { at: BITES - 0.13, what: 'swing', k: 0.6 }, { at: BITES, what: 'strike', k: 0.8 }], end: [{ at: 0.35, what: 'shift', k: 0.4 }],
   pose(h, c, x) {
     const u = c.u, k = aside(c), wind = path(u, [[0, 0], [0.12, 0.05], [0.44, 1], [0.53, 0.85], [BITES, -0.2], [0.8, -0.08], [1, 0]])[0] * (1 + 0.12 * c.vary(4)), bite = bump(BITES + 0.03, 0.05, u);
     Object.assign(h, { py: 0.82 + 0.03 * wind - 0.03 * k - 0.012 * bite, px: -0.02 + 0.045 * wind, pz: 0.05 + 0.03 * wind, fxL: -0.2, fzL: -0.26, faL: 0.12, fxR: 0.2, fzR: 0.2, faR: 0.5, kL: 0.3, kR: 0.32, fpR: 0.12 * clamp(0.3 - wind) });
@@ -138,8 +148,8 @@ const LOW = 0.48, WAY = [-0.35, 0, -0.937], IN = [-0.937, 0, 0.35]; // how high 
 /** Down on the right knee beside it, the left hand on the trunk over the cut; long level strokes from the shoulder, the whole back in them, and the blade a little deeper with each. */
 const saw = (snag: boolean): Act => ({
   into: snag ? 1350 : 700, beat: snag ? 800 : 880, out: 1800, least: 2, most: snag ? 2 : 4, spot: [0.05, LOW, -0.82], toward: [-0.937, 0.35], low: 'knee', flies: 'wood',
-  start: snag ? [{ at: 0.15, what: 'grab', k: 0.3 }, ...RAPS, { at: 0.72, what: 'shift', k: 0.6 }, { at: 0.95, what: 'place', k: 0.3 }] : [{ at: 0.32, what: 'grab', k: 0.3 }, { at: 0.6, what: 'shift', k: 0.6 }, { at: 0.92, what: 'place', k: 0.3 }],
-  beats: [{ at: 0.03, what: 'pull' }, { at: 0.52, what: 'push' }], end: [{ at: 0.06, what: 'free', k: 0.3 }, { at: 0.3, what: 'shift', k: 0.6 }],
+  start: snag ? [{ at: 0.15, what: 'grab', k: 0.3 }, ...RAPS, { at: 0.72, what: 'shift', k: 0.6 }, { at: 0.95, what: 'place', k: 0.4, say: 'scrape' }] : [{ at: 0.32, what: 'grab', k: 0.3 }, { at: 0.6, what: 'shift', k: 0.6 }, { at: 0.92, what: 'place', k: 0.4, say: 'scrape' }],
+  beats: [{ at: 0.03, what: 'pull' }, { at: 0.52, what: 'push' }], end: [{ at: 0.03, what: 'free', k: 0.4, say: 'sawpull' }, { at: 0.2, what: 'shift', k: 0.6 }],
   pose(h, c, x) {
     const a = c.u * Math.PI * 2, s = -Math.cos(a - 0.3 * Math.sin(a)), deep = 0.012 + 0.075 * (c.n + c.u) / c.of, long = 0.165 * (c.n ? 1 : mix(0.65, 1, ramp(0.3, 0.9, c.u))) * (1 + 0.06 * c.vary(1)); // s: -1 home, 1 drawn out; the first stroke's short, to start it
     const go = snag ? clamp((c.go - 0.5) / 0.5) : c.go, w = c.over ? 1 - ramp(0.04, 0.3, c.over) : ramp(0.6, 1, go), S = s * w;
@@ -147,8 +157,9 @@ const saw = (snag: boolean): Act => ({
     h.pz += S * 0.025 - 0.035 * w; h.px -= S * 0.012; h.pyaw -= S * 0.07; h.twist = mix(h.twist, -0.04, w) - S * 0.2; h.lean -= S * 0.07; h.roll = -S * 0.03; h.turn += 0.1 * w; h.nod += 0.03 * S; h.kL += S * 0.03;
     const far = 0.35 + s * long, out = c.over ? 0.1 * ramp(0, 0.14, c.over) : 0, P = [0.05, LOW, -0.82].map((v, i) => v - WAY[i] * far + IN[i] * (deep - 0.0745 - out)); // how much of the blade is this side of the cut, and how deep it is in it
     P[1] += 0.004 * Math.sin(a); wield(h, x, c, 'saw', [...P, WAY[0], 0.012 * s, WAY[2], IN[0], -0.03, IN[2]], [NaN, 0], snag);
-    const gone = ramp(0.06, 0.4, c.over); hand(h, 'L', between([-0.19, 0.89, -0.66], [-0.21, 0.82, -0.1], gone), [0.25, 1, 0.1], c.over ? 1 - ramp(0.15, 0.45, c.over) : snag ? 1 : ramp(0.45, 0.95, go), 0.5);
-    watch(h, c, 0.12);
+    // Done, that hand drops to the knee and pushes you up off it.
+    const gone = ramp(0.03, 0.15, c.over), knee = ramp(0.1, 0.4, c.over); hand(h, 'L', between([-0.19, 0.89, -0.66], [-0.17, 0.67 + 0.14 * knee, -0.3 + 0.12 * knee], gone), between([0.25, 1, 0.1], [0.8, 0.15, -0.6], gone), c.over ? 1 - ramp(0.24, 0.5, c.over) : snag ? 1 : ramp(0.45, 0.95, go), 0.5, 0.25 * gone);
+    rising(h, c); watch(h, c, 0.12);
     if (snag) sound(h, c, [-0.1, 1.36, -0.63]); // the hand slides down the trunk as you go down beside it
   },
 });

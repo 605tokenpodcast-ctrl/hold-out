@@ -7,6 +7,7 @@ import { goodArrow } from '../quiver';
 import type { Job } from './index';
 import type { Make } from './props';
 import type { Stuffs } from './stuff';
+import { rising } from './wood';
 
 type V = [number, number, number];
 const plus = (a: readonly number[], b: readonly number[], k = 1): V => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -127,7 +128,7 @@ function curl(S: Stuffs, r: number, arc: number, n: number, b = new Build()): Bu
 /** On one knee before the bush, a bag held open under the twigs in the left hand; the right goes in among them, rakes a sprayful off into the palm, and lets it down into the bag. */
 const berries: Act = {
   into: 560, beat: 620, out: 1000, least: 3, most: 4, spot: [0.03, 0.52, -0.66], low: 'knee',
-  start: [{ at: 0.3, what: 'reach', k: 0.4 }, { at: 0.6, what: 'shift', k: 0.6 }], beats: [{ at: 0.26, what: 'reach', k: 0.5 }, { at: 0.4, what: 'grab', k: 0.4 }, { at: 0.54, what: 'free', k: 0.4 }, { at: 0.86, what: 'place', k: 0.3 }], end: [{ at: 0.3, what: 'reach', k: 0.3 }, { at: 0.5, what: 'shift', k: 0.6 }],
+  start: [{ at: 0.3, what: 'reach', k: 0.6, say: 'cloth' }, { at: 0.6, what: 'shift', k: 0.6 }], beats: [{ at: 0.24, what: 'reach', k: 0.5 }, { at: 0.5, what: 'free', k: 0.8, say: 'leaf' }], end: [{ at: 0.3, what: 'reach', k: 0.3, say: 'cloth' }, { at: 0.5, what: 'shift', k: 0.6 }],
   pose(h, c, x) {
     const g = since(c, this.into), u = c.u, v = c.vary(1), w = c.vary(2), in_ = swell(0.05, 0.4, 0.5, 0.82, u);
     down(h, 'knee', c.go, { lean: 0.56, nod: 0.62, twist: 0.08 }); h.lean += 0.07 * in_ * c.go; h.twist += 0.13 * in_ * c.go; h.px += 0.02 * in_; h.turn = (0.02 - 0.12 * v * in_) * c.go; h.nod -= 0.12 * in_ * (0.5 + w) * c.go; h.pyaw = 0.04 * in_;
@@ -141,14 +142,14 @@ const berries: Act = {
     const [a, b] = path(u, [[0, 0, 0], [0.36, 1, 0], [0.44, 1, 0.1], [0.55, 0.78, 1], [0.8, 0, 0.3], [1, 0, 0]]), R = plus(between(over, N, a), [0.02, -0.05, 0.05], b * a), shut = path(u, [[0, 0.75], [0.28, 0.85], [0.42, 0.25], [0.55, 0.08], [0.82, 0.1], [0.9, 0.8], [1, 0.75]])[0];
     hand(h, 'R', R, unit([-0.75 + 0.45 * a, 0.35 + 0.5 * a, -0.55]), c.over ? 1 - ramp(0.2, 0.5, c.over) : ramp(0.35, 1, g), shut, 0.25 - 0.1 * a);
     if (!c.over && u > 0.45 && u < 0.94) x.props.push({ what: 'gather-few', at: u < 0.85 ? undefined : plus(over, [-0.025, -0.045 - 14 * (u - 0.85) ** 2, 0]), ...(u < 0.85 ? { hand: 'R' as const, at: [-0.035, -0.012, -0.012] as V } : {}), size: 0.85 });
-    stretch(h, x);
+    stretch(h, x); rising(h, c);
   },
 };
 
 /** On a knee over the clump: one is taken by its cap, cut off at the foot with the knife (or twisted out of the moss), turned over to see its gills, and goes in the pocket. */
 const shroom = (knife: boolean): Act => ({
   into: 500, beat: 1180, out: 850, least: 1, most: 1, spot: [-0.02, 0.05, -0.6], low: 'knee',
-  start: [{ at: 0.75, what: 'shift', k: 0.6 }], beats: knife ? [{ at: 0.08, what: 'grab', k: 0.3 }, { at: 0.24, what: 'pull', k: 0.4 }, { at: 0.32, what: 'free', k: 0.3 }, { at: 0.95, what: 'reach', k: 0.3 }] : [{ at: 0.08, what: 'grab', k: 0.4 }, { at: 0.2, what: 'dig', k: 0.3 }, { at: 0.32, what: 'free', k: 0.5 }, { at: 0.95, what: 'reach', k: 0.3 }], end: [{ at: 0.35, what: 'shift', k: 0.5 }],
+  start: [{ at: 0.75, what: 'shift', k: 0.6 }], beats: knife ? [{ at: 0.08, what: 'grab', k: 0.3 }, { at: 0.2, what: 'pull', k: 0.5, say: 'slice' }, { at: 0.95, what: 'reach', k: 0.6, say: 'cloth' }] : [{ at: 0.08, what: 'grab', k: 0.4 }, { at: 0.2, what: 'dig', k: 0.3 }, { at: 0.32, what: 'free', k: 0.6, say: 'grass' }, { at: 0.95, what: 'reach', k: 0.6, say: 'cloth' }], end: [{ at: 0.35, what: 'shift', k: 0.5 }],
   pose(h, c, x) {
     const u = c.u, g = since(c, this.into), up = ramp(0.3, 0.52, u), look = swell(0.4, 0.55, 0.72, 0.86, u);
     down(h, 'knee', c.go, { py: 0.47, fzL: -0.26, lean: mix(1.16, 0.62, up), nod: mix(0.72, 0.6, up) + 0.12 * ramp(0.76, 0.94, u) }); h.roll = 0.04 * (1 - up) * c.go; h.turn = (0.05 + 0.1 * look + 0.2 * ramp(0.78, 0.95, u)) * c.go; h.tilt = 0.12 * look; h.twist = (0.12 - 0.1 * up) * c.go;
@@ -162,14 +163,14 @@ const shroom = (knife: boolean): Act => ({
       wield(h, x, 'knife', [a, b, d], unit([-0.8, 0.02 - 0.3 * up, -0.58]), unit([0.55, -0.1, -0.8]));
       if (c.over > 0.1) stow(h, x);
     } else hand(h, 'R', path(u, [[0, 0.06, 0.1, -0.5], [0.14, 0.035, 0.07, -0.55], [0.3, 0.04, 0.075, -0.54], [0.5, 0.05, 0.5, -0.42], [0.74, 0.05, 0.52, -0.4], [1, 0.15, 0.55, -0.3]]) as V, unit(path(u, [[0, -0.9, 0.1, -0.4], [0.12, -0.9, 0.4, -0.3], [0.28, -0.5, -0.75, -0.4], [0.5, -0.8, 0.3, -0.5], [1, -0.7, 0.3, -0.6]])), c.over ? 1 - ramp(0.05, 0.4, c.over) : ramp(0.2, 0.95, g), 0.4);
-    stretch(h, x);
+    stretch(h, x); rising(h, c);
   },
 });
 
 /** On the haunches at the water's edge: both hands down the stalk into the mud, rocked from side to side till it gives, hauled out with the legs, swished clean and laid by. */
 const roots: Act = {
-  into: 540, beat: 1950, out: 950, least: 1, most: 1, spot: [0.02, 0.04, -0.5], low: 'squat', flies: 'dirt',
-  start: [{ at: 0.6, what: 'shift', k: 0.6 }], beats: [{ at: 0.04, what: 'grab', k: 0.6 }, { at: 0.12, what: 'dig', k: 0.5 }, { at: 0.23, what: 'dig', k: 0.4 }, { at: 0.34, what: 'dig', k: 0.5 }, { at: 0.5, what: 'free', k: 1 }, { at: 0.68, what: 'shift', k: 0.4 }, { at: 0.78, what: 'shift', k: 0.4 }, { at: 0.95, what: 'place', k: 0.6 }], end: [{ at: 0.2, what: 'reach', k: 0.3 }, { at: 0.6, what: 'shift', k: 0.5 }],
+  into: 540, beat: 1950, out: 1050, stays: 1600, least: 1, most: 1, spot: [0.02, 0.04, -0.5], low: 'squat', flies: 'dirt',
+  start: [{ at: 0.6, what: 'shift', k: 0.6 }], beats: [{ at: 0.04, what: 'grab', k: 0.6 }, { at: 0.12, what: 'dig', k: 0.5 }, { at: 0.23, what: 'dig', k: 0.4 }, { at: 0.34, what: 'dig', k: 0.5 }, { at: 0.49, what: 'free', k: 1, say: 'bog' }, { at: 0.66, what: 'push', k: 0.9, say: 'slosh' }, { at: 0.79, what: 'push', k: 0.6, say: 'slosh' }, { at: 0.95, what: 'place', k: 0.8, say: 'grass' }], end: [{ at: 0.34, what: 'swing', k: 0.8, say: 'drip' }, { at: 0.6, what: 'shift', k: 0.5 }],
   pose(h, c, x) {
     const u = c.u, g = since(c, this.into), rock = Math.sin((u - 0.14) * Math.PI * 2 / 0.2) * swell(0.12, 0.18, 0.4, 0.46, u), swish = Math.sin((u - 0.63) * Math.PI * 2 / 0.13) * swell(0.62, 0.67, 0.8, 0.86, u);
     const [py, pz, lean, tw] = path(u, [[0, 0.47, 0.1, 1.12, 0], [0.12, 0.44, 0.08, 1.24, 0], [0.4, 0.45, 0.1, 1.2, 0], [0.47, 0.5, 0.17, 1.08, 0], [0.55, 0.64, 0.24, 0.8, 0], [0.66, 0.55, 0.13, 1.02, 0.05], [0.82, 0.54, 0.12, 1.02, -0.05], [0.95, 0.5, 0.1, 1.05, -0.45], [1, 0.5, 0.1, 1.02, -0.42]]);
@@ -177,9 +178,9 @@ const roots: Act = {
     // The foot of the stalk, and the way it lies.
     const slid = 0.16 * (1 - ramp(0, 0.1, u)), F = plus(path(u, [[0, 0.02, 0.04, -0.5], [0.1, 0.02, 0.04, -0.5], [0.4, 0.02, 0.045, -0.49], [0.47, 0.02, 0.1, -0.45], [0.56, 0.03, 0.42, -0.4], [0.66, 0.05, 0.12, -0.5], [0.82, 0.06, 0.12, -0.5], [0.95, 0.36, 0.1, -0.32], [1, 0.36, 0.1, -0.32]]), [rock * 0.035 + swish * 0.09, 0, 0]);
     const D = unit(plus(path(u, [[0, 0, 1, -0.06], [0.42, 0, 1, 0.02], [0.56, -0.25, 0.85, 0.35], [0.68, -0.55, 0.65, 0.3], [0.82, -0.6, 0.6, 0.2], [0.95, -0.75, 0.05, -0.65], [1, -0.75, 0.03, -0.65]]), [rock * 0.2 + swish * 0.12, 0, 0])), k = c.over ? 1 - ramp(0, 0.22, c.over) : ramp(0.3, 1, g), far = mix(0.24, 0.17, ramp(0.6, 0.7, u));
-    const off = plus(plus(F, D, slid), [0, 0.06, 0], c.over ? smooth(c.over / 0.2) : 0), shake = c.over ? Math.sin(c.over * 42) * 0.035 * swell(0.2, 0.28, 0.4, 0.5, c.over) : 0, rub = c.over ? smooth((c.over - 0.12) / 0.14) : 0, open = c.over ? 0.8 * smooth(c.over / 0.08) : 0.5 * (1 - ramp(0.75, 1, g));
+    const off = plus(plus(F, D, slid), [0, 0.06, 0], c.over ? smooth(c.over / 0.2) : 0), shake = c.over ? Math.sin(c.over * 42) * 0.035 * swell(0.3, 0.38, 0.48, 0.58, c.over) : 0, rub = c.over ? smooth((c.over - 0.1) / 0.28) : 0, open = c.over ? 0.8 * smooth(c.over / 0.08) : 0.5 * (1 - ramp(0.75, 1, g));
     const up = c.over ? h.py : 0; // Then the wet's shaken off both hands as you get up.
-    hand(h, 'R', between(off, [0.13, up + 0.12 + shake, -0.38], rub), between(D, [-0.9, 0.1, -0.4], rub), c.over ? 1 - ramp(0.5, 0.85, c.over) : k, open); hand(h, 'L', between(plus(F, D, far + slid), [-0.13, up + 0.12 - shake, -0.38], rub), between(D, [0.9, 0.1, -0.4], rub), c.over ? 1 - ramp(0.5, 0.85, c.over) : k, open);
+    hand(h, 'R', between(off, [0.13, up + 0.12 + shake, -0.38], rub), between(D, [-0.9, 0.1, -0.4], rub), c.over ? 1 - ramp(0.56, 0.88, c.over) : k, open); hand(h, 'L', between(plus(F, D, far + slid), [-0.13, up + 0.12 - shake, -0.38], rub), between(D, [0.9, 0.1, -0.4], rub), c.over ? 1 - ramp(0.56, 0.88, c.over) : k, open);
     if (g > 0.86) x.props.push({ what: 'gather-root', at: F, dir: D, up: [0.2, 0.2, 1], size: ramp(0.8, 1, g) });
     stretch(h, x);
   },
@@ -187,7 +188,7 @@ const roots: Act = {
 
 /** Down on the haunches with both hands round a stone; up with the legs, hugging it to the belly, round to the side with it and down again where they're wanted. */
 const stones: Act = {
-  into: 430, beat: 1350, out: 750, least: 1, most: 1, spot: [0, 0.14, -0.46], low: 'squat',
+  into: 430, beat: 1350, out: 750, stays: 1600, least: 1, most: 1, spot: [0, 0.14, -0.46], low: 'squat',
   start: [{ at: 0.7, what: 'shift', k: 0.6 }], beats: [{ at: 0.06, what: 'grab', k: 0.7 }, { at: 0.16, what: 'free', k: 0.8 }, { at: 0.58, what: 'shift', k: 0.6 }, { at: 0.88, what: 'place', k: 1 }], end: [{ at: 0.4, what: 'shift', k: 0.4 }],
   pose(h, c, x) {
     const u = c.u, g = since(c, this.into), heave = bump(0.17, 0.05, u);
@@ -206,7 +207,7 @@ const stones: Act = {
 /** Pack off, both knees down, and the fingers in under the moss: it's peeled back toward you in a mat that rolls up as it comes, and stuffed in the pack. */
 const moss: Act = {
   into: 640, beat: 950, out: 900, least: 2, most: 2, spot: [0, 0.03, -0.56], low: 'knees', flies: 'dirt',
-  start: [{ at: 0.35, what: 'reach', k: 0.6 }, { at: 0.75, what: 'place', k: 0.5 }, { at: 0.9, what: 'shift', k: 0.6 }], beats: [{ at: 0.2, what: 'dig', k: 0.5 }, { at: 0.34, what: 'pull', k: 0.8 }, { at: 0.52, what: 'free', k: 0.6 }, { at: 0.84, what: 'place', k: 0.4 }], end: [{ at: 0.4, what: 'grab', k: 0.5 }, { at: 0.7, what: 'shift', k: 0.6 }],
+  start: [{ at: 0.2, what: 'reach', k: 0.6, say: 'buckle' }, { at: 0.72, what: 'place', k: 0.9, say: 'pack' }, { at: 0.9, what: 'shift', k: 0.6 }], beats: [{ at: 0.2, what: 'dig', k: 0.5 }, { at: 0.34, what: 'pull', k: 0.8 }, { at: 0.86, what: 'place', k: 0.7, say: 'rummage' }], end: [{ at: 0.32, what: 'grab', k: 0.8, say: 'pack' }, { at: 0.55, what: 'shift', k: 0.6 }, { at: 0.86, what: 'place', k: 0.6, say: 'buckle' }],
   pose(h, c, x) {
     const u = c.u, g = since(c, this.into), v = c.vary(1), tug = Math.sin((u - 0.24) * 40) * 0.02 * swell(0.22, 0.28, 0.42, 0.5, u);
     const [py, pz, lean, tw, nod, turn] = path(u, [[0, 0.5, 0.1, 1, -0.2, 0.75, 0], [0.18, 0.54, 0.02, 1.28, 0.04, 0.8, 0], [0.3, 0.52, 0.08, 1.2, 0, 0.85, 0], [0.5, 0.44, 0.15, 0.92, -0.05, 0.85, 0], [0.62, 0.46, 0.14, 0.7, -0.35, 0.75, -0.2], [0.82, 0.5, 0.14, 0.62, -0.95, 0.6, -0.55], [1, 0.5, 0.1, 1, -0.2, 0.75, 0]], true);
@@ -240,7 +241,7 @@ const seek: Act = {
 /** A slow look round from under a hand; then down, and the palm pressed to the ground to feel how wet it is and how cold; and as you get up, a look overhead for dead limbs. */
 const study: Act = {
   into: 340, beat: 1500, out: 1200, least: 1, most: 1, spot: [0.14, 0, -0.42],
-  start: [{ at: 0.5, what: 'reach', k: 0.3 }], beats: [{ at: 0.5, what: 'shift', k: 0.6 }, { at: 0.72, what: 'place', k: 0.5 }, { at: 0.88, what: 'push', k: 0.3 }], end: [{ at: 0.35, what: 'shift', k: 0.5 }],
+  start: [{ at: 0.5, what: 'reach', k: 0.5, say: 'cloth' }], beats: [{ at: 0.5, what: 'shift', k: 0.6 }, { at: 0.72, what: 'place', k: 0.5 }, { at: 0.88, what: 'push', k: 0.3 }], end: [{ at: 0.35, what: 'shift', k: 0.5 }],
   pose(h, c, x) {
     const u = c.u, g = since(c, this.into), k = c.over ? 1 - smooth((c.over - 0.06) / 0.46) : ramp(0.38, 0.7, u), look = path(u, [[0, 0.5], [0.12, 0.62], [0.34, -0.62], [0.46, -0.5], [0.62, 0], [1, 0]])[0] * (c.over ? 0 : g), press = bump(0.88, 0.07, u);
     down(h, 'squat', k, { py: 0.47, lean: 1.02 + 0.03 * press, nod: 0.72 }); h.turn += look * 0.75; h.twist += look * 0.5; h.pyaw = look * 0.22; h.px = -look * 0.03; h.roll = -0.05 * k;
@@ -255,7 +256,7 @@ const study: Act = {
 /** The camera out of the breast pocket and up to the eye in both hands, elbows in; the breath held; the press of a finger; and a look at what you got. `sky`: at the lights overhead. */
 const photo = (sky: boolean): Act => ({
   into: 520, beat: 980, out: 800, least: 1, most: 1, spot: sky ? [0, 2.6, -1.6] : [0, 1.5, -2],
-  start: [{ at: 0.35, what: 'grab', k: 0.4 }], beats: [{ at: 0.5, what: 'grab', k: 0.35 }], end: [{ at: 0.45, what: 'place', k: 0.3 }],
+  start: [{ at: 0.35, what: 'grab', k: 0.4, say: 'rummage' }], beats: [{ at: 0.5, what: 'grab', k: 1, say: 'camera' }], end: [{ at: 0.45, what: 'place', k: 0.8, say: 'cloth' }],
   pose(h, c, x) {
     const u = c.u, g = since(c, this.into), up = c.over ? 0 : ramp(0.42, 1, g) * (1 - ramp(0.7, 0.95, u)), hold = ramp(0, 0.25, u) * (1 - ramp(0.6, 0.8, u)), see = c.over ? 1 - ramp(0.1, 0.4, c.over) : ramp(0.7, 0.95, u), b = breast(h);
     Object.assign(h, { fxL: -0.15, fzL: -0.09 * c.go, fxR: 0.14, fzR: 0.09 * c.go, faR: 0.12 + 0.3 * c.go, py: 0.962 - 0.012 * hold * c.go }); h.lean = 0.03 + (sky ? -0.2 : 0.06) * up; h.twist = -0.08 * up; h.nod = (sky ? -0.42 : 0.04) * up + 0.5 * see + 0.35 * (c.over ? swell(0.2, 0.4, 0.5, 0.8, c.over) : (1 - ramp(0.4, 0.8, g))); h.pz = 0.02 * up; h.tilt = -0.05 * up;
@@ -272,7 +273,7 @@ const band = (x: Hands, a: V, b: V) => { const d = plus(b, a, -1), l = Math.hypo
 /** A pebble into the pouch, the fork up at arm's length and the shoulder turned to it; drawn to the cheek, held, let go; and you watch where it went. */
 const sling: Act = {
   into: 560, beat: 2050, out: 800, least: 1, most: 1,
-  start: [{ at: 0.35, what: 'reach', k: 0.4 }], beats: [{ at: 0.13, what: 'grab', k: 0.4 }, { at: 0.28, what: 'shift', k: 0.3 }, { at: 0.44, what: 'pull', k: 0.7 }, { at: 0.68, what: 'free', k: 0.9 }, { at: 0.685, what: 'swing', k: 0.6 }], end: [{ at: 0.5, what: 'reach', k: 0.3 }],
+  start: [{ at: 0.35, what: 'reach', k: 0.5, say: 'cloth' }], beats: [{ at: 0.03, what: 'reach', k: 0.25, say: 'gravel' }, { at: 0.24, what: 'shift', k: 0.3 }, { at: 0.34, what: 'pull', k: 0.45, say: 'rubber' }, { at: 0.68, what: 'free', k: 1, say: 'rubber' }, { at: 0.69, what: 'swing', k: 1, say: 'swish' }], end: [{ at: 0.5, what: 'reach', k: 0.5, say: 'cloth' }],
   pose(h, c, x) {
     const u = c.u, g = since(c, this.into), k = c.over ? 1 - ramp(0.35, 1, c.over) : ramp(0.3, 1, g), aim = ramp(0.2, 0.42, u) * (1 - ramp(0.84, 1, u)) * (c.over ? 0 : 1), pull = c.over || u > 0.68 ? 0 : ramp(0.26, 0.5, u), shot = u > 0.68 && !c.over ? ramp(0.68, 0.7, u) * Math.exp(-(u - 0.68) * 24) : 0, held = ramp(0.26, 0.5, u) * (1 - ramp(0.8, 1, u)), let_ = ramp(0.68, 0.72, u), life = 0.004 * Math.sin(c.t * 5.2) * aim;
     // Left foot and left shoulder toward it, the weight back over the right.
@@ -282,11 +283,11 @@ const sling: Act = {
     hand(h, 'L', L, upy, c.over ? 1 - ramp(0.55, 0.95, c.over) : ramp(0.02, 0.4, g), 0, -0.1);
     const out = back < 0.9; if (out) x.props.push({ what: 'gather-fork', at: L, dir: upy, up: unit([0.02, 0.1, 1]), size: 1 - 0.6 * ramp(0.6, 0.9, back) });
     // The pouch: hanging slack, taken with the pebble in it, back beside the jaw, and gone past the fork.
-    const slack = plus(plus(L, upy, 0.04), [0.02, -0.03, 0.06]), cheek: V = [0.085, 1.515 + life, -0.085], fled = u > 0.68 && !c.over ? ramp(0.68, 0.7, u) * (1 - ramp(0.7, 0.8, u)) : 0;
-    const Q = u <= 0.68 && !c.over ? between(plus(plus(L, upy, 0.06), [0.045, 0, 0.1]), cheek, pull) : between(slack, plus(plus(L, upy, 0.12), [0, 0, -0.11]), fled);
+    const slack = plus(plus(L, upy, 0.04), [0.02, -0.03, 0.06]), cheek: V = [0.085, 1.515 + life, -0.085];
+    const Q = u <= 0.68 && !c.over ? between(plus(plus(L, upy, 0.06), [0.045, 0, 0.1]), cheek, pull) : between(between(cheek, plus(plus(L, upy, 0.12), [0, 0, -0.11]), c.over ? 1 : ramp(0.68, 0.7, u)), slack, c.over ? 1 : ramp(0.71, 0.82, u));
     if (out && back < 0.4) { band(x, tip(1), plus(Q, side, 0.012)); band(x, tip(-1), plus(Q, side, -0.012)); if (u > 0.12 && u <= 0.68 || u > 0.69 || c.over) x.props.push({ what: 'gather-sling', at: Q, dir: unit(plus(plus(L, upy, 0.128), Q, -1)), size: 1 }); }
     // The right hand: to the pocket for the stone, to the pouch, back with it; and it's flung open as it goes.
-    const P = pocket(h, 1), t0 = ramp(0.02, 0.13, u), R = c.over ? between(plus(Q, [0.1, -0.12, 0.05]), P, 0) : u <= 0.68 ? between(P, plus(Q, [0.012, -0.004, 0.014]), t0) : plus(cheek, [0.1 * ramp(0.68, 0.74, u) + 0.05 * ramp(0.74, 0.95, u), -0.36 * ramp(0.72, 1, u), 0.07 * ramp(0.68, 0.73, u) - 0.14 * ramp(0.76, 1, u)]);
+    const P = pocket(h, 1), t0 = ramp(0.02, 0.13, u), R = c.over ? between(plus(Q, [0.1, -0.12, 0.05]), P, 0) : u <= 0.68 ? between(P, plus(Q, [0.012, -0.004, 0.014]), t0) : plus(cheek, [0.012 + 0.088 * ramp(0.68, 0.74, u) + 0.05 * ramp(0.74, 0.95, u), -0.004 - 0.356 * ramp(0.72, 1, u), 0.014 + 0.056 * ramp(0.68, 0.73, u) - 0.14 * ramp(0.76, 1, u)]);
     hand(h, 'R', c.over ? plus(cheek, [0.15, -0.36, -0.07]) : R, unit(between([-0.6, 0.5, -0.6], [-0.35, 0.85, 0.15], held)), c.over ? 1 - ramp(0, 0.4, c.over) : ramp(0.05, 0.6, g), 0.1 + 0.3 * (1 - t0) + 0.6 * let_, 0.75 * held);
   },
 };
@@ -313,7 +314,7 @@ const SLUNG: V = [-0.24, 1.2, 0.2], QUIVER: V = [0.26, 1.51, 0.09];
 /** Going quietly after something: the bow off the back, an arrow on the string; a foot lifted, held, and set down toes first, the weight let on to it; half drawn, stock still, and the head turning. */
 const hunt: Act = {
   into: 640, beat: 2500, out: 800, least: 1, most: 1,
-  start: [{ at: 0.4, what: 'reach', k: 0.4 }], beats: [{ at: 0.03, what: 'grab', k: 0.3 }, { at: 0.2, what: 'place', k: 0.3 }, { at: 0.48, what: 'shift', k: 0.35 }, { at: 0.62, what: 'pull', k: 0.35 }, { at: 0.82, what: 'shift', k: 0.3 }], end: [{ at: 0.5, what: 'reach', k: 0.3 }],
+  start: [{ at: 0.4, what: 'reach', k: 0.6, say: 'cloth' }], beats: [{ at: 0.05, what: 'grab', k: 0.35, say: 'sticks' }, { at: 0.2, what: 'place', k: 0.35, say: 'twig' }, { at: 0.47, what: 'shift', k: 0.5, say: 'leaf' }, { at: 0.56, what: 'pull', k: 0.55, say: 'bowdraw' }, { at: 0.83, what: 'shift', k: 0.4, say: 'leaf' }], end: [{ at: 0.04, what: 'free', k: 0.3, say: 'bowdraw' }, { at: 0.55, what: 'reach', k: 0.6, say: 'cloth' }],
   pose(h, c, x) {
     const u = c.u, g = since(c, this.into), k = c.go, s1 = ramp(0.24, 0.47, u), s2 = ramp(0.62, 0.84, u), low = ramp(0.16, 0.42, u) * k, pull = 0.42 * swell(0.52, 0.72, 2, 3, u) * (c.over ? 1 - ramp(0, 0.25, c.over) : 1), look = path(u, [[0, 0], [0.4, 0], [0.55, 0.1], [0.72, 0.42], [0.8, 0.44], [0.94, -0.25], [1, -0.3]])[0] * k;
     // First the left foot and then the right, each lifted clear and felt down.
@@ -333,7 +334,7 @@ const hunt: Act = {
 /** On one knee by the lodge with an arrow on the string, and nothing moves but your eyes. Then a ripple: up a little off the heel, drawn, held, loosed; and you listen for it. */
 const lodge: Act = {
   into: 660, beat: 2450, out: 900, least: 1, most: 1, spot: [-0.05, 0.1, -2.6], low: 'knee',
-  start: [{ at: 0.4, what: 'reach', k: 0.4 }, { at: 0.75, what: 'shift', k: 0.5 }], beats: [{ at: 0.03, what: 'grab', k: 0.3 }, { at: 0.17, what: 'place', k: 0.3 }, { at: 0.5, what: 'shift', k: 0.3 }, { at: 0.6, what: 'pull', k: 0.7 }, { at: 0.8, what: 'free', k: 1 }, { at: 0.805, what: 'swing', k: 0.8 }], end: [{ at: 0.4, what: 'reach', k: 0.3 }, { at: 0.6, what: 'shift', k: 0.5 }],
+  start: [{ at: 0.4, what: 'reach', k: 0.6, say: 'cloth' }, { at: 0.75, what: 'shift', k: 0.5 }], beats: [{ at: 0.04, what: 'grab', k: 0.35, say: 'sticks' }, { at: 0.17, what: 'place', k: 0.35, say: 'twig' }, { at: 0.46, what: 'reach', k: 0.6, say: 'cloth' }, { at: 0.54, what: 'pull', k: 0.9, say: 'bowdraw' }, { at: 0.8, what: 'free', k: 1, say: 'bowshot' }, { at: 0.88, what: 'swing', k: 0.6, say: 'plop' }], end: [{ at: 0.4, what: 'reach', k: 0.5, say: 'cloth' }, { at: 0.6, what: 'shift', k: 0.5 }],
   pose(h, c, x) {
     const u = c.u, g = since(c, this.into), rise = ramp(0.46, 0.6, u), aimed = ramp(0.46, 0.62, u) * (c.over ? 1 - ramp(0, 0.25, c.over) : 1), pull = u < 0.8 && !c.over ? ramp(0.52, 0.68, u) : 0, shot = u >= 0.8 && !c.over ? ramp(0.8, 0.815, u) * Math.exp(-(u - 0.8) * 24) : 0, held = ramp(0.52, 0.68, u) * (1 - ramp(0.84, 1, u)), look = path(u, [[0, 0], [0.18, 0.05], [0.28, 0.32], [0.36, 0.3], [0.46, -0.04], [1, 0]])[0], life = 0.003 * Math.sin(c.t * 2.2);
     down(h, 'knee', c.go, { py: 0.5 + 0.06 * rise, pz: 0.06 - 0.05 * rise, lean: mix(0.3, 0.1, rise), nod: mix(0.3, 0.04, ramp(0.14, 0.24, u)), twist: -0.15 - 0.55 * aimed, pyaw: -0.12 - 0.15 * aimed, fxL: -0.17 }); h.turn = (look + 0.06 * aimed) * c.go; h.tilt = -0.1 * held; h.roll = 0.03 * aimed; h.px = -0.045 * aimed;
@@ -344,13 +345,14 @@ const lodge: Act = {
     const q = path(u, [[0, 0], [0.04, 0], [0.17, 1], [1, 1]])[0], flung = c.over ? 1 : ramp(0.8, 0.85, u), from = plus(plus(G, up, 0.05), aim, -0.58), R = u < 0.8 && !c.over ? between([QUIVER[0], h.py + 0.53, h.pz + 0.05], plus(nock, [0.014, -0.006, 0.012]), q) : plus(from, [0.06 * flung, -0.02 * flung - 0.3 * ramp(0.86, 1, u), 0.07 * flung - 0.16 * ramp(0.86, 1, u)]); if (u < 0.8 && !c.over) { R[0] += 0.1 * Math.sin(Math.PI * q); R[2] -= 0.16 * Math.sin(Math.PI * q); }
     hand(h, 'R', R, unit(between(between([-0.2, -0.4, -0.9], [-0.3, 0.6, -0.7], q), up, 0.6 * ramp(0.13, 0.2, u))), c.over ? 1 - ramp(0, 0.4, c.over) : ramp(0.3, 0.95, g), flung > 0.02 ? 0.12 + 0.5 * flung : 0.12, 0.5 * q - 0.1 * held);
     if (!c.over && u > 0.03 && u <= 0.17) x.props.push({ what: 'gather-arrow', at: plus(R, [-0.012, 0.004, -0.01]), dir: unit(between([-0.1, -0.7, 0.75], aim, smooth((u - 0.06) / 0.09))), up });
+    rising(h, c);
   },
 };
 
 /** A cow moose, calling: the bark horn to the lips in both hands, its mouth by the ground, swung up and round in a long moan, and cut off high; then it's lowered, and you stand and listen with a hand behind the ear. */
 const call: Act = {
   into: 560, beat: 2450, out: 800, least: 1, most: 1,
-  start: [{ at: 0.35, what: 'reach', k: 0.4 }], beats: [{ at: 0.1, what: 'shift', k: 0.3 }, { at: 0.62, what: 'shift', k: 0.3 }], end: [{ at: 0.5, what: 'reach', k: 0.3 }],
+  start: [{ at: 0.35, what: 'reach', k: 0.35, say: 'barkpeel' }], beats: [{ at: 0.08, what: 'reach', k: 0.8, say: 'cloth' }, { at: 0.68, what: 'reach', k: 0.8, say: 'cloth' }], end: [{ at: 0.5, what: 'reach', k: 0.6, say: 'cloth' }],
   pose(h, c, x) {
     const u = c.u, g = since(c, this.into), k = c.go, lip = ramp(0.02, 0.13, u) * (1 - ramp(0.62, 0.72, u)) * (c.over ? 0 : 1), hear = c.over ? 1 - ramp(0, 0.3, c.over) : ramp(0.68, 0.82, u);
     // Bent over it at first, and drawn up by it, the breath going out of you.
@@ -369,7 +371,7 @@ const call: Act = {
 /** A bough drawn down with one hand and its soft tips nipped off with the other; in at the mouth, and chewed, with your eyes going up the tree. */
 const chew: Act = {
   into: 440, beat: 1100, out: 700, least: 1, most: 1, spot: [0, 1.3, -1.0], flies: 'needles',
-  start: [{ at: 0.8, what: 'grab', k: 0.4 }], beats: [{ at: 0.2, what: 'grab', k: 0.3 }, { at: 0.27, what: 'free', k: 0.4 }], end: [{ at: 0.1, what: 'free', k: 0.3 }],
+  start: [{ at: 0.8, what: 'grab', k: 0.4 }], beats: [{ at: 0.26, what: 'free', k: 0.5, say: 'twig' }, { at: 0.6, what: 'reach', k: 0.9, say: 'chew' }, { at: 0.94, what: 'reach', k: 0.8, say: 'chew' }], end: [{ at: 0.1, what: 'free', k: 0.4, say: 'bough' }, { at: 0.42, what: 'reach', k: 0.5, say: 'chew' }],
   pose(h, c, x) {
     const u = c.u, g = since(c, this.into), k = c.go, eat = ramp(0.28, 0.5, u), chews = Math.sin(c.t * 15) * ramp(0.52, 0.6, u) * (c.over ? 1 - ramp(0.6, 1, c.over) : 1), nip = bump(0.27, 0.035, u);
     Object.assign(h, { fxL: -0.13, fzL: -0.1 * k, fxR: 0.14, fzR: 0.06 * k, faR: 0.12 + 0.2 * k, lean: 0.03 + (0.1 - 0.08 * eat) * k, twist: (0.06 - 0.06 * eat) * k, nod: (0.32 - 0.3 * eat - 0.18 * ramp(0.62, 0.9, u) + 0.018 * chews) * k, turn: (0.05 + 0.18 * ramp(0.6, 0.9, u)) * k, pz: -0.03 * k, tilt: 0.03 * chews * k });
@@ -385,7 +387,7 @@ const chew: Act = {
 /** Close in at a spruce that's bled: a tin held to the bark under the hard yellow runs of it, and the knife (or the fingers) prising them down into it. */
 const pitch = (knife: boolean): Act => ({
   into: 540, beat: 520, out: 850, least: 3, most: 3, spot: [0.02, 1.2, -0.5],
-  start: [{ at: 0.4, what: 'reach', k: 0.4 }, { at: 0.95, what: 'place', k: 0.3 }], beats: [{ at: 0.18, what: 'place', k: 0.2 }, { at: 0.38, what: 'push', k: 0.6 }, { at: 0.56, what: 'free', k: 0.5 }, { at: 0.8, what: 'place', k: 0.25 }], end: [{ at: 0.35, what: 'reach', k: 0.3 }],
+  start: [{ at: 0.4, what: 'reach', k: 0.5, say: 'cloth' }, { at: 0.95, what: 'place', k: 0.3, say: 'pot' }], beats: [{ at: 0.24, what: 'push', k: 0.8 }, { at: 0.55, what: 'free', k: 0.4, say: 'barkpeel' }, { at: 0.8, what: 'place', k: 0.35, say: 'pot' }], end: [{ at: 0.35, what: 'reach', k: 0.5, say: 'cloth' }],
   pose(h, c, x) {
     const u = c.u, g = since(c, this.into), k = c.go, v = c.vary(1), w = c.vary(2), scrape = path(u, [[0, 0.3], [0.18, 0], [0.55, 1], [0.8, 0.62], [1, 0.3]], true)[0], on = swell(0.05, 0.18, 0.55, 0.66, u);
     Object.assign(h, { fxL: -0.15, fzL: -0.14 * k, fxR: 0.15, fzR: 0.08 * k, faR: 0.12 + 0.35 * k, kL: 0.16, kR: 0.2, py: 0.962 - (0.05 + 0.012 * scrape * on) * k, lean: 0.03 + (0.2 + 0.03 * scrape * on) * k, twist: (0.06 + 0.07 * on) * k, nod: (0.34 + 0.05 * scrape) * k, tilt: 0.1 * k, turn: 0.04 * k, roll: 0.02 * on });
@@ -393,16 +395,16 @@ const pitch = (knife: boolean): Act => ({
     const P = pocket(h, -1), away = c.over ? smooth((c.over - 0.15) / 0.35) : 1 - ramp(0.36, 0.92, g), T = between([-0.03, 1.02 - 0.006 * bump(0.8, 0.06, u), -0.445], plus(P, [0.03, 0.03, -0.03]), away), s = c.over ? 1 - ramp(0.6, 0.95, away) : ramp(0.26, 0.5, g);
     hand(h, 'L', plus(T, [-0.045, -0.026, 0.022]), unit([0.25, 0.75, -0.6]), c.over ? 1 - ramp(0.55, 0.9, c.over) : ramp(0, 0.34, g), 0.3, 0.1);
     if (s > 0.02) x.props.push({ what: 'gather-tin', at: T, size: 0.4 + 0.6 * s });
-    const got = (c.n + (u > 0.78 ? 1 : 0)) / c.of; if (got > 0 && s > 0.7) x.props.push({ what: 'gather-pitch', at: plus(T, [0, -0.036 + 0.012 * got, 0]), size: 0.6 + 0.4 * got });
+    const got = (c.n + (u > 0.88 ? 1 : 0)) / c.of; if (got > 0 && s > 0.7) x.props.push({ what: 'gather-pitch', at: plus(T, [0, -0.036 + 0.012 * got, 0]), size: 0.6 + 0.4 * got });
     // Down the bark with the blade laid nearly flat to it, a lump riding on the edge; tapped off on the rim.
-    const S: V = [0.03 + 0.035 * v, mix(1.29 + 0.03 * w, 1.13, scrape), -0.5], tap = bump(0.8, 0.07, u), lump = u > 0.3 && u < 0.86 && !c.over;
+    const S: V = [0.03 + 0.035 * v, mix(1.29 + 0.03 * w, 1.13, scrape), -0.5], tap = bump(0.8, 0.07, u), lump = u > 0.3 && u < 0.89 && !c.over, let_ = ramp(0.77, 0.88, u), into_ = plus(T, [0.01, -0.022, 0.008]);
     if (knife) {
       const D = unit(between([-0.42, 0.42 - 0.3 * scrape, -0.8], [-0.62, -0.32, -0.6], ramp(0.58, 0.76, u) * (1 - ramp(0.86, 1, u)))), E = unit([-0.25, -0.85, -0.45]), tip = between(plus(S, [0, 0, 0.07 * (1 - on)]), plus(T, [0.012, 0.018 - 0.012 * tap, 0.012]), ramp(0.58, 0.76, u) * (1 - ramp(0.86, 1, u)));
       wield(h, x, 'knife', plus(tip, D, -0.14), D, E); if (c.over > 0.05) stow(h, x);
-      if (lump) x.props.push({ what: 'gather-pitch', at: u < 0.8 ? plus(tip, [0, 0.008, 0.004]) : plus(T, [0.01, 0.01 - 10 * (u - 0.8) ** 2, 0.008]), size: 0.36 + 0.24 * ramp(0.3, 0.55, u) });
+      if (lump) x.props.push({ what: 'gather-pitch', at: between(plus(tip, [0, 0.008, 0.004]), into_, let_), size: 0.01 + (0.35 + 0.24 * ramp(0.32, 0.55, u)) * ramp(0.29, 0.34, u) });
     } else {
       const q = ramp(0.58, 0.76, u) * (1 - ramp(0.86, 1, u)), R = between(plus(S, [0.03, 0, 0.075 + 0.05 * (1 - on)]), plus(T, [0.03, 0.075, 0.03]), q);
-      hand(h, 'R', R, unit([-0.65, 0.65 - 0.4 * scrape, -0.35]), c.over ? 1 - ramp(0.05, 0.4, c.over) : ramp(0.3, 1, g), 0.4 + 0.3 * tap, 0.2); if (lump) x.props.push({ what: 'gather-pitch', at: u < 0.8 ? plus(R, [-0.02, -0.055, -0.03]) : plus(T, [0.01, 0.01 - 10 * (u - 0.8) ** 2, 0.008]), size: 0.5 });
+      hand(h, 'R', R, unit([-0.65, 0.65 - 0.4 * scrape, -0.35]), c.over ? 1 - ramp(0.05, 0.4, c.over) : ramp(0.3, 1, g), 0.4 + 0.3 * tap, 0.2); if (lump) x.props.push({ what: 'gather-pitch', at: between(plus(R, [-0.02, -0.055, -0.03]), into_, let_), size: 0.01 + 0.49 * ramp(0.29, 0.36, u) });
     }
   },
 });
@@ -410,7 +412,7 @@ const pitch = (knife: boolean): Act => ({
 /** One long cut down a birch, the knees going with it; then the fingers in under the edge, and the whole sheet of it eased off round the trunk toward you, and rolled up. */
 const bark = (knife: boolean): Act => ({
   into: 500, beat: 1700, out: 850, least: 1, most: 1, spot: [0, 1.2, -0.47],
-  start: [{ at: 0.6, what: 'reach', k: 0.3 }], beats: [{ at: 0.06, what: 'strike', k: 0.25 }, { at: 0.14, what: 'pull', k: 0.7 }, { at: 0.42, what: 'grab', k: 0.4 }, { at: 0.5, what: 'pull', k: 0.7 }, { at: 0.64, what: 'free', k: 0.8 }, { at: 0.84, what: 'shift', k: 0.3 }, { at: 0.93, what: 'shift', k: 0.3 }], end: [{ at: 0.4, what: 'place', k: 0.4 }],
+  start: [{ at: 0.6, what: 'reach', k: 0.5, say: 'cloth' }], beats: [{ at: 0.05, what: 'strike', k: 0.25 }, { at: 0.14, what: 'pull', k: 0.7 }, { at: 0.42, what: 'grab', k: 0.4 }, { at: 0.5, what: 'pull', k: 0.7 }, { at: 0.65, what: 'free', k: 0.8, say: 'barkpeel' }, { at: 0.85, what: 'push', k: 0.35, say: 'barkpeel' }], end: [{ at: 0.4, what: 'place', k: 0.8, say: 'rummage' }],
   pose(h, c, x) {
     const u = c.u, g = since(c, this.into), k = c.go, cut = ramp(0.05, 0.3, u), off = ramp(0.42, 0.66, u), rolled = ramp(0.7, 0.8, u), dip = swell(0.05, 0.3, 0.36, 0.55, u);
     Object.assign(h, { fxL: -0.16, fzL: -0.12 * k, fxR: 0.17, fzR: 0.1 * k, faR: 0.12 + 0.35 * k, kL: 0.2, kR: 0.25, py: 0.962 - (0.03 + 0.12 * dip) * k, pz: (0.03 * dip + 0.09 * off) * k, lean: 0.03 + (0.12 + 0.2 * dip - 0.02 * rolled) * k, twist: (0.05 + 0.12 * swell(0, 0.05, 0.2, 0.32, u) + 0.32 * off * (1 - rolled)) * k, pyaw: 0.1 * off * (1 - rolled) * k, nod: (-0.05 + 0.4 * cut * (1 - 0.35 * off) + 0.3 * rolled) * k, turn: 0.05 * k, roll: -0.04 * off * (1 - rolled) * k });
@@ -434,26 +436,26 @@ const bark = (knife: boolean): Act => ({
 
 /** A low bough drawn down across you with the left hand and taken off at the trunk: chopped, cut, or broken over; then slung down on the heap by your foot, and up for the next. */
 const boughs = (by: 'hatchet' | 'knife' | null): Act => ({
-  into: 460, beat: 900, out: 1000, least: 2, most: 2, spot: [0.02, 1.2, -0.95], flies: 'needles',
-  start: [{ at: 0.7, what: 'reach', k: 0.4 }], beats: by === 'hatchet' ? [{ at: 0.14, what: 'grab', k: 0.5 }, { at: 0.3, what: 'swing', k: 0.4 }, { at: 0.38, what: 'strike', k: 0.7 }, { at: 0.56, what: 'strike', k: 0.8 }, { at: 0.6, what: 'free', k: 0.6 }, { at: 0.96, what: 'place', k: 0.5 }] : [{ at: 0.14, what: 'grab', k: 0.5 }, { at: 0.4, what: 'pull', k: 0.6 }, { at: 0.58, what: 'free', k: 0.9 }, { at: 0.96, what: 'place', k: 0.5 }], end: [{ at: 0.25, what: 'grab', k: 0.5 }, { at: 0.55, what: 'shift', k: 0.5 }],
+  into: 460, beat: 1100, out: 1000, least: 2, most: 2, spot: [0.02, 1.2, -0.95], flies: 'needles',
+  start: [{ at: 0.7, what: 'reach', k: 0.4 }], beats: by === 'hatchet' ? [{ at: 0.12, what: 'grab', k: 0.5 }, { at: 0.28, what: 'swing', k: 0.6, say: 'swish' }, { at: 0.34, what: 'strike', k: 0.7 }, { at: 0.5, what: 'strike', k: 1 }, { at: 0.94, what: 'place', k: 0.6 }] : [{ at: 0.12, what: 'grab', k: 0.5 }, { at: 0.32, what: 'reach', k: 0.6, say: by ? 'whittle' : 'bough' }, { at: 0.5, what: 'pull', k: 1 }, { at: 0.94, what: 'place', k: 0.6 }],
+  end: [{ at: 0.22, what: 'grab', k: 0.6 }, { at: 0.55, what: 'shift', k: 0.5 }],
   pose(h, c, x) {
-    const u = c.u, g = since(c, this.into), k = c.go, v = c.vary(1), bent = ramp(0.14, 0.34, u) * (1 - ramp(0.62, 0.9, u)), drop = swell(0.62, 0.84, 0.88, 1, u);
-    Object.assign(h, { fxL: -0.17, fzL: -0.13 * k, fxR: 0.17, fzR: 0.1 * k, faL: 0.2, faR: 0.12 + 0.35 * k, kL: 0.18, kR: 0.22, py: 0.962 - (0.04 + 0.05 * bent + 0.16 * drop) * k, px: -0.05 * drop * k, lean: 0.03 + (0.1 + 0.08 * bent + 0.5 * drop) * k, twist: (0.1 + 0.05 * bent + 0.38 * drop) * k, pyaw: (0.03 + 0.15 * drop) * k, nod: (0.02 + 0.3 * bent + 0.62 * drop) * k, turn: (-0.02 + 0.3 * drop) * k, roll: 0.08 * drop * k });
-    // The left hand, and the bough in it.
-    const [lx, ly, lz] = path(u, [[0, -0.16, 1.2, -0.38], [0.13, -0.1, 1.36 + 0.03 * v, -0.55], [0.34, -0.12, 1.16, -0.47], [0.6, -0.13, 1.13, -0.46], [0.7, -0.26, 0.95, -0.42], [0.86, -0.42, 0.38, -0.4], [1, -0.16, 1.2, -0.38]], true), L: V = [lx, ly, lz];
-    if (by === null) { const yank = bump(0.56, 0.04, u); L[1] -= 0.1 * yank; h.py -= 0.03 * yank * k; h.lean += 0.05 * yank; }
-    const D = unit(path(u, [[0, -0.3, -0.1, 0.95], [0.14, -0.35, -0.02, 0.9], [0.36, -0.45, -0.3, 0.85], [0.6, -0.5, -0.35, 0.8], [0.7, -0.8, -0.25, 0.5], [0.86, -0.85, -0.1, -0.35], [1, -0.85, -0.1, -0.35]]));
+    const u = c.u, g = since(c, this.into), k = c.go, v = c.vary(1), bent = ramp(0.12, 0.3, u) * (1 - ramp(0.54, 0.8, u)), drop = swell(0.54, 0.69, 0.76, 0.98, u);
+    Object.assign(h, { fxL: -0.17, fzL: -0.13 * k, fxR: 0.17, fzR: 0.1 * k, faL: 0.2, faR: 0.12 + 0.35 * k, kL: 0.18, kR: 0.22, py: 0.962 - (0.04 + 0.05 * bent + 0.04 * drop) * k, px: -0.04 * drop * k, lean: 0.03 + (0.1 + 0.08 * bent + 0.12 * drop) * k, twist: (0.1 + 0.05 * bent + 0.3 * drop) * k, pyaw: (0.03 + 0.13 * drop) * k, nod: (0.02 + 0.3 * bent + 0.5 * drop) * k, turn: (-0.02 + 0.32 * drop) * k, roll: 0.05 * drop * k });
+    // The left hand, and the bough in it: once it's off it's swung round by the hip and let go of there, and drops on the heap by itself.
+    const arm = (t: number) => path(t, [[0, -0.16, 1.2, -0.38], [0.11, -0.1, 1.36 + 0.03 * v, -0.55], [0.3, -0.12, 1.16, -0.47], [0.53, -0.13, 1.13, -0.46], [0.63, -0.26, 0.98, -0.43], [0.72, -0.4, 0.82, -0.36], [1, -0.16, 1.2, -0.38]], true) as V, way = (t: number) => unit(path(t, [[0, -0.3, -0.1, 0.95], [0.12, -0.35, -0.02, 0.9], [0.32, -0.45, -0.3, 0.85], [0.53, -0.5, -0.35, 0.8], [0.63, -0.75, -0.3, 0.5], [0.72, -0.88, -0.28, 0.1], [1, -0.88, -0.28, 0.1]])), OFF = 0.68;
+    const L = arm(u), D = way(Math.min(u, OFF)); if (by === null) { const yank = bump(0.49, 0.04, u); L[1] -= 0.1 * yank; h.py -= 0.03 * yank * k; h.lean += 0.05 * yank; }
     const lift = c.over ? smooth((c.over - 0.12) / 0.5) : 0, H = c.over ? path(c.over, [[0, -0.16, 1.2, -0.38], [0.16, -0.3, 0.5, -0.38], [0.3, -0.36, 0.3, -0.38], [0.5, -0.26, 0.9, -0.3], [0.72, -0.3, 1.32, 0.02], [1, -0.32, 1.3, 0.04]]) as V : L, bow_ = c.over ? swell(0, 0.2, 0.3, 0.55, c.over) : 0; if (c.over) { h.lean += 0.75 * bow_; h.py -= 0.26 * bow_; h.nod += 0.5 * bow_; h.twist += 0.25 * bow_; h.kL += 0.1 * bow_; h.kR += 0.1 * bow_; }
-    hand(h, 'L', H, c.over ? unit(between([0.6, 0.1, -0.7], [0.3, 0.9, 0.3], lift)) : unit(between([-D[0], -D[1], -D[2]], [0.6, 0.1, -0.7], 1 - swell(0, 0.12, 0.8, 0.95, u))), c.over ? 1 - ramp(0.8, 1, c.over) : ramp(0.2, 0.95, g), path(u, [[0, 0.7], [0.1, 0.65], [0.16, 0.05], [0.84, 0.05], [0.9, 0.8], [1, 0.7]], true)[0], 0.15);
-    const lie = (i: number): [V, V] => [[-0.18, 0.08 + 0.05 * i, -0.3 - 0.06 * i], unit([-0.9, -0.06, -0.42 + 0.25 * i])], fall = clamp((u - 0.84) / 0.15) ** 2;
-    if (u > 0.13 && !c.over) x.props.push({ what: 'gather-bough', at: between(plus(H, D, -0.38), lie(c.n)[0], fall), dir: unit(between(D, lie(c.n)[1], fall)), up: unit([0, 1, 0.12 * (1 - fall)]), size: 0.95 });
+    hand(h, 'L', H, c.over ? unit(between([0.6, 0.1, -0.7], [0.3, 0.9, 0.3], lift)) : unit(between([-D[0], -D[1], -D[2]], [0.6, 0.1, -0.7], 1 - swell(0, 0.11, 0.74, 0.92, u))), c.over ? 1 - ramp(0.8, 1, c.over) : ramp(0.2, 0.95, g), path(u, [[0, 0.7], [0.08, 0.65], [0.13, 0.05], [OFF - 0.02, 0.05], [0.74, 0.8], [1, 0.7]], true)[0], 0.15);
+    const lie = (i: number): [V, V] => [[-0.24, 0.08 + 0.05 * i, -0.3 - 0.06 * i], unit([-0.9, -0.06, -0.42 + 0.25 * i])];
     // Those that are off already, across each other by the left foot; and all of them up on the shoulder at the end.
-    const heap = c.over ? c.of : c.n; for (let i = 0; i < heap; i++) { const [lay, da] = lie(i); if (!c.over || c.over < 0.26) x.props.push({ what: 'gather-bough', at: lay, dir: da, up: [0, 1, 0], size: 0.95 }); else { const db = unit(between(da, [-0.15 + 0.1 * i, 0.1, 1], smooth((c.over - 0.26) / 0.36))); if (c.over < 0.96) x.props.push({ what: 'gather-bough', at: plus(plus(H, db, -0.24), [0, 0.02 * i, 0]), dir: db, up: [0, 1, 0], size: 0.95 * (1 - 0.6 * ramp(0.84, 0.96, c.over)) }); } }
+    const heap = c.over ? c.of : c.n; for (let i = 0; i < heap; i++) { const [lay, da] = lie(i), db = unit(between(da, [-0.15 + 0.1 * i, 0.1, 1], smooth((c.over - 0.26) / 0.36))); if (c.over < 0.96) x.props.push({ what: 'gather-bough', at: between(lay, plus(plus(H, db, -0.24), [-0.07 * i, 0.05 * i, 0.03 * i]), ramp(0.22, 0.44, c.over)), dir: db, up: [0, 1, 0], size: 0.95 * (1 - 0.6 * ramp(0.84, 0.96, c.over)) }); }
+    if (u > 0.1 && !c.over) { const [lay, da] = lie(c.n), f = clamp((u - OFF) / 0.29), P = plus(arm(Math.min(u, OFF)), D, -0.38); x.props.push({ what: 'gather-bough', at: [mix(P[0], lay[0], f), mix(P[1] + (u < OFF ? L[1] - arm(u)[1] : 0), lay[1], f * f), mix(P[2], lay[2], f)], dir: unit(between(D, da, smooth(f))), up: unit([0, 1, 0.12 * (1 - f)]), size: 0.95 * ramp(0.02, 0.17, u) }); }
     if (by) {
-      const E = unit(by === 'hatchet' ? [-0.35, -0.9, -0.2] : [-0.3, -0.9, 0.1]), A = by === 'hatchet' ? path(u, [[0, 0.22, 1.22, -0.24], [0.2, 0.24, 1.35, -0.24], [0.3, 0.24, 1.54, -0.22], [0.38, 0.14, 1.31, -0.52], [0.42, 0.14, 1.31, -0.52], [0.49, 0.22, 1.5, -0.26], [0.56, 0.13, 1.28, -0.53], [0.61, 0.13, 1.27, -0.53], [0.8, 0.24, 1.12, -0.26], [1, 0.22, 1.22, -0.24]], true) : path(u, [[0, 0.24, 1.1, -0.3], [0.2, 0.24, 1.2, -0.36], [0.3, 0.12, 1.26, -0.66], [0.42, 0.16, 1.2, -0.6], [0.58, 0.24, 1.08, -0.48], [0.8, 0.26, 1.04, -0.3], [1, 0.24, 1.1, -0.3]], true);
-      const Dk = unit(by === 'hatchet' ? path(u, [[0, -0.2, 0.75, -0.65], [0.2, -0.1, 0.85, -0.5], [0.3, 0.05, 0.98, 0.15], [0.38, -0.3, -0.05, -0.95], [0.42, -0.3, -0.05, -0.95], [0.49, 0, 0.98, 0.1], [0.56, -0.3, -0.12, -0.95], [0.61, -0.3, -0.12, -0.95], [0.8, -0.3, 0.55, -0.75], [1, -0.2, 0.75, -0.65]], true) : path(u, [[0, -0.4, 0.4, -0.8], [0.3, -0.6, 0.25, -0.75], [0.58, -0.55, 0.05, -0.85], [1, -0.4, 0.4, -0.8]], true));
+      const E = unit(by === 'hatchet' ? [-0.35, -0.9, -0.2] : [-0.3, -0.9, 0.1]), A = by === 'hatchet' ? path(u, [[0, 0.22, 1.22, -0.24], [0.17, 0.24, 1.35, -0.24], [0.26, 0.24, 1.54, -0.22], [0.34, 0.14, 1.31, -0.52], [0.38, 0.14, 1.31, -0.52], [0.44, 0.22, 1.5, -0.26], [0.5, 0.13, 1.28, -0.53], [0.55, 0.13, 1.27, -0.53], [0.74, 0.24, 1.12, -0.26], [1, 0.22, 1.22, -0.24]], true) : path(u, [[0, 0.24, 1.1, -0.3], [0.17, 0.24, 1.2, -0.36], [0.28, 0.12, 1.26, -0.66], [0.38, 0.16, 1.2, -0.6], [0.52, 0.24, 1.08, -0.48], [0.74, 0.26, 1.04, -0.3], [1, 0.24, 1.1, -0.3]], true);
+      const Dk = unit(by === 'hatchet' ? path(u, [[0, -0.2, 0.75, -0.65], [0.17, -0.1, 0.85, -0.5], [0.26, 0.05, 0.98, 0.15], [0.34, -0.3, -0.05, -0.95], [0.38, -0.3, -0.05, -0.95], [0.44, 0, 0.98, 0.1], [0.5, -0.3, -0.12, -0.95], [0.55, -0.3, -0.12, -0.95], [0.74, -0.3, 0.55, -0.75], [1, -0.2, 0.75, -0.65]], true) : path(u, [[0, -0.4, 0.4, -0.8], [0.28, -0.6, 0.25, -0.75], [0.52, -0.55, 0.05, -0.85], [1, -0.4, 0.4, -0.8]], true));
       wield(h, x, by, three(A), Dk, E); if (c.over > 0.08) stow(h, x);
-    } else { const q = swell(0.12, 0.3, 0.6, 0.72, u); hand(h, 'R', plus(between([0.18, 1.1, -0.34], plus(H, [0.1, 0.03, -0.17]), q), [0, 0, 0]), unit(between([-0.5, 0.2, -0.8], [0.45, 0.3, -0.85], q)), c.over ? 1 - ramp(0, 0.3, c.over) : ramp(0.3, 1, g), 0.6 - 0.55 * q, 0.2); }
+    } else { const q = swell(0.11, 0.27, 0.53, 0.66, u); hand(h, 'R', between([0.18, 1.1, -0.34], plus(H, [0.1, 0.03, -0.17]), q), unit(between([-0.5, 0.2, -0.8], [0.45, 0.3, -0.85], q)), c.over ? 1 - ramp(0, 0.3, c.over) : ramp(0.3, 1, g), 0.6 - 0.55 * q, 0.2); }
     stretch(h, x);
   },
 });
@@ -461,7 +463,7 @@ const boughs = (by: 'hatchet' | 'knife' | null): Act => ({
 /** Two or three short slanting cuts into the bark at the height of the eyes, and the chip flicked out: a pale mark to find by. */
 const blaze = (by: 'hatchet' | 'axe', long = by === 'axe'): Act => ({
   into: 470, beat: 430, out: 700, least: 2, most: 3, spot: long ? [-0.02, 1.38, -0.9] : [-0.02, 1.45, -0.62], flies: 'wood',
-  beats: [{ at: 0.3, what: 'swing', k: 0.4 }, { at: 0.44, what: 'strike', k: 0.7 }, { at: 0.7, what: 'free', k: 0.4 }], end: [{ at: 0.12, what: 'free', k: 0.5 }],
+  beats: [{ at: 0.32, what: 'swing', k: 0.5, say: 'swish' }, { at: 0.44, what: 'strike', k: 1, say: 'chopboard' }], end: [{ at: 0.17, what: 'free', k: 0.6, say: 'barkpeel' }],
   pose(h, c, x) {
     const u = c.u, g = since(c, this.into), k = c.go, v = c.vary(1), odd = mix(c.n % 2, c.n + 1 < c.of ? (c.n + 1) % 2 : c.n % 2, smooth(u)), hit = bump(0.46, 0.05, u);
     const w = path(u, [[0, 0.35], [0.22, 1], [0.36, 0.72], [0.44, 0], [0.58, 0], [1, 0.35]], true)[0];
@@ -477,7 +479,7 @@ const blaze = (by: 'hatchet' | 'axe', long = by === 'axe'): Act => ({
 /** The same with a knife: pushed down and in with the weight of the shoulder, twice, a long curl off it. `saw`: two short strokes, and the slab between them prised away. */
 const blazeKnife: Act = {
   into: 480, beat: 560, out: 700, least: 2, most: 2, spot: [-0.02, 1.45, -0.56], flies: 'wood',
-  beats: [{ at: 0.2, what: 'place', k: 0.3 }, { at: 0.36, what: 'push', k: 0.7 }, { at: 0.62, what: 'free', k: 0.5 }], end: [{ at: 0.12, what: 'free', k: 0.4 }],
+  beats: [{ at: 0.26, what: 'push', k: 0.9 }], end: [{ at: 0.18, what: 'free', k: 0.6, say: 'barkpeel' }],
   pose(h, c, x) {
     const u = c.u, g = since(c, this.into), k = c.go, v = c.vary(1), s = path(u, [[0, 0.1], [0.2, 0], [0.62, 1], [0.78, 0.9], [1, 0.1]], true)[0], on = swell(0.1, 0.2, 0.6, 0.7, u);
     Object.assign(h, { fxL: -0.15, fzL: -0.15 * k, fxR: 0.16, fzR: 0.13 * k, faR: 0.12 + 0.45 * k, kL: 0.15, kR: 0.18, py: 0.962 - (0.03 + 0.03 * s * on) * k, lean: 0.03 + (0.12 + 0.05 * s * on) * k, twist: (0.12 * s * on - 0.02) * k, pyaw: -0.06 * k, nod: (0.05 + 0.1 * s) * k, turn: 0.05 * k, roll: 0.03 * on * k });
@@ -488,7 +490,7 @@ const blazeKnife: Act = {
 };
 const blazeSaw: Act = {
   into: 520, beat: 420, out: 700, least: 3, most: 3, spot: [0, 1.45, -0.52], flies: 'wood',
-  beats: [{ at: 0.02, what: 'pull', k: 0.6 }, { at: 0.5, what: 'push', k: 0.6 }], end: [{ at: 0.15, what: 'free', k: 0.5 }],
+  beats: [{ at: 0.02, what: 'pull', k: 0.5, say: 'sawpull' }, { at: 0.5, what: 'push', k: 0.5, say: 'sawpush' }], end: [{ at: 0.15, what: 'free', k: 0.5, say: 'barkpeel' }],
   pose(h, c, x) {
     const g = since(c, this.into), k = c.go, a = c.u * Math.PI * 2, s = Math.cos(a), low = smooth((c.n + c.u - 1.2) / 0.5) * 0.1;
     Object.assign(h, { fxL: -0.16, fzL: -0.12 * k, fxR: 0.17, fzR: 0.12 * k, faR: 0.12 + 0.45 * k, py: 0.962 - 0.03 * k, lean: 0.03 + 0.1 * k, twist: (-0.05 - 0.16 * s) * k, pyaw: -0.05 * s * k, nod: 0.06 * k, turn: 0.05 * k, roll: -0.03 * s * k });
@@ -514,7 +516,7 @@ const limb: Act = {
 /** No tool for it: a dead branch up off the ground, broken over the knee, and both halves under the arm; and you're down for the next as it's done. */
 const sticks: Act = {
   into: 430, beat: 1500, out: 900, least: 1, most: 1, spot: [0, 0.1, -0.5],
-  start: [{ at: 0.6, what: 'shift', k: 0.5 }], beats: [{ at: 0.05, what: 'grab', k: 0.6 }, { at: 0.14, what: 'free', k: 0.5 }, { at: 0.5, what: 'strike', k: 1 }, { at: 0.8, what: 'place', k: 0.4 }], end: [{ at: 0.35, what: 'grab', k: 0.4 }],
+  start: [{ at: 0.6, what: 'shift', k: 0.5 }], beats: [{ at: 0.05, what: 'grab', k: 0.6 }, { at: 0.5, what: 'strike', k: 1 }, { at: 0.8, what: 'place', k: 0.6, say: 'sticks' }], end: [{ at: 0.4, what: 'grab', k: 0.4 }],
   pose(h, c, x) {
     const u = c.u, g = since(c, this.into), k = c.go, up = c.over ? 1 : ramp(0.08, 0.32, u), knee = swell(0.34, 0.47, 0.55, 0.7, u), snap = u >= 0.5 || c.over > 0, crack = bump(0.51, 0.03, u);
     down(h, 'stoop', c.over ? 0 : g * (1 - up), { py: 0.68, pz: 0.16, lean: 1.2, nod: 0.75, kL: 0.3, kR: 0.32 });
