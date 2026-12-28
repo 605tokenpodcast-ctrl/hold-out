@@ -11,11 +11,13 @@ import * as water from './water';
 import * as wood from './wood';
 
 /** What there is to know of a job: the tool the action names, what you carry, and whether you're indoors. */
-export interface Job { id: string; tool?: string; /** As the list of actions words it, or what's eaten (its name in the rules). */ label?: string; item?: string; has(item: string): boolean; inside: boolean }
+export interface Job { id: string; tool?: string; /** As the list of actions words it, or what's eaten (its name in the rules). */ label?: string; item?: string; has(item: string): boolean; inside: boolean;
+  /** What there is to take up or let down (`lifting` in carry.ts): how many logs, or which by kind; and whether there's a hide, and food, to go in the pack. Left out: a bit of everything. */
+  load?: { logs: number | readonly string[]; hide: boolean; meat: boolean } }
 /** One kind of work: its acts, which of them a job is (null: none of its), and what they have in the hands. */
-interface Trade { acts: Record<string, Act>; pick(j: Job): string | null; props?: Record<string, Make> }
+interface Trade { acts: Record<string, Act>; pick(j: Job): string | null; props?: Record<string, Make>; /** Makes one that's not among its acts, for what a job has to carry, the first time it's asked for. */ made?(name: string): Act | null }
 const TRADES: Trade[] = [wood, gather, game, water, hearth, craft, build, camp];
 export const ACTS: Record<string, Act> = Object.assign({}, ...TRADES.map((t) => t.acts));
 export const PROPS: Record<string, Make> = Object.assign({}, props, ...TRADES.map((t) => t.props ?? {}));
 /** The name of the act for a job. */
-export function actFor(j: Job): string | null { for (const t of TRADES) { const n = t.pick(j); if (n) return n; } return null; }
+export function actFor(j: Job): string | null { for (const t of TRADES) { const n = t.pick(j); if (!n) continue; if (!ACTS[n]) { const a = t.made?.(n); if (a) ACTS[n] = a; } return n; } return null; }

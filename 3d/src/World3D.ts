@@ -59,6 +59,7 @@ import { handsOn } from '../../src/sim/hunting';
 import { shod } from '../../src/sim/hides';
 import { footAt, running } from './gait';
 import { Person, strideRate, type PersonState } from './people';
+import { undone } from './undone';
 import { Clothes } from './worn';
 import { bearing, type Bearing } from './carry';
 import { Labour, begins, bites, clunk, ends, gnaw, hard, letDown, takeUp, tooth, tread, wince } from './gearsounds';
@@ -1170,14 +1171,14 @@ export default class World3D implements World {
       stride: go ? this.stride : null, speed: this.speed, deep: go && !this.room ? Math.max(this.wading(), highStep(depth)) : 0, shoes: this.shod() && !D && !s.dry, /* (nobody kneels in snowshoes, or straps them on over socks) */ ground: this.room ? undefined : this.under, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now,
       work: D && lit ? { tool: TOOL[D.it.deed], strokes: D.it.strokes, thick: D.it.thick } : null, act: A && !lit && this.now >= A.t0 ? { doing: A.doing, ms: this.now - A.t0 } : null, sway: still || this.inside ? 0 : buffet(windHere(g.climate.weather, this.exposure()), this.now),
       // #142: frost gathers on the hood and shoulders in bitter air (°F), and melts off inside.
-      rime: this.room ? 0 : clamp((8 - g.air) / 30), garb: this.clothes.of(g), tuck: s.tucked ? 1 : 0, bears: this.bears, laden: this.laden,
+      rime: this.room ? 0 : clamp((8 - g.air) / 30), garb: this.clothes.of(g), tuck: s.tucked ? 1 : 0, open: undone(!!s.coatOpen, A && !lit && this.now >= A.t0 ? A.doing.name : '', this.now - (A?.t0 ?? 0)), bears: this.bears, laden: this.laden,
       // #294: every so often a hand goes to the cold lump against your ribs; and to your jaw, when the tooth has just told you.
       clutch: s.tucked && !still ? ease(1.2, 2, this.stood) * (1 - ease(6, 7, (this.stood - 1.2) % 13)) : 0, jaw: ease(0, 350, this.now - this.sore) * (1 - ease(2600, 3300, this.now - this.sore)),
     };
     const R = this.you.root;
     if (this.room) R.position.set(this.room.pos.x, 0.02, this.room.pos.z); else { R.position.copy(this.own); R.position.y -= this.sunk; }
     R.rotation.y = this.yaw + this.facingYou(dt, R.position);
-    this.you.update(dt, this.now, st);
+    this.you.update(dt, this.now, st); this.hunt.wear(this.you, dt, !!this.room);
     if (this.lastStep !== this.shaken) {
       this.shaken = this.lastStep;
       if (depth && go && !this.stalk) { const C = this.sky.near.col.value, c = mix(0.95, 0.75, this.sky.dark), l = this.lastStep % 2 ? -0.09 : 0.09; looseSnow(this.puffs, this.own.x + Math.cos(this.yaw) * l, this.own.y, this.own.z - Math.sin(this.yaw) * l, this.yaw, depth, [C.x * c, C.y * c, C.z * c]); }
@@ -1281,7 +1282,7 @@ export default class World3D implements World {
     this.land.detail(C.position.x, C.position.z, Math.min(this.sky.fog.far, this.fineTo));
     this.camp.animate(dt, dark, this.puffs, this.sparks);
     this.animals.update(dt, dark, this.busy);
-    this.hunt.update(dt, dark, this.now, U.snow.value, `${g.day}|${this.drifts.rev}|${g.lakeFrozen()}`, this.puffs, this.stalk || this.ui.paused() ? null : this.task?.id ?? null, { col: steamTone(dark, U.snow.value * 0.4), thin: steamThin(pace.level, this.fast()) }); this.hunt.wear(this.you);
+    this.hunt.update(dt, dark, this.now, U.snow.value, `${g.day}|${this.drifts.rev}|${g.lakeFrozen()}`, this.puffs, this.stalk || this.ui.paused() ? null : this.task?.id ?? null, { col: steamTone(dark, U.snow.value * 0.4), thin: steamThin(pace.level, this.fast()) });
     if (this.far.lay()) { this.marksKey = ''; this.setMarks(); }
     this.far.update(dt, C, { x: this.own.x, y: this.own.y - this.sunk, z: this.own.z, yaw: this.yaw, hip: 0.98, walking: this.walking, away: !!this.stalk || !!this.room }, !!this.stalk || !!g.s.quarry); this.tracks.update(dt); this.rubs.update(); this.mess.update();
     this.contact.stand(`${this.plants.picked}|${this.camp.built}|${this.drifts.rev}|${g.lakeFrozen()}`, () => this.still()); this.contact.move(this.moving());

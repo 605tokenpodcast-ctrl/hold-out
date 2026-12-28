@@ -34,8 +34,10 @@ export class Clothes {
 }
 
 /** What the shaders are told of it. */
-export interface GarbU { uWorn: { value: THREE.Vector4 }; uMend: { value: THREE.Vector3 }; uBurnt: { value: THREE.Vector2 }; uTuck: { value: number } }
-export const garbU = (): GarbU => ({ uWorn: { value: new THREE.Vector4() }, uMend: { value: new THREE.Vector3() }, uBurnt: { value: new THREE.Vector2() }, uTuck: { value: 0 } });
+export interface GarbU { uWorn: { value: THREE.Vector4 }; uMend: { value: THREE.Vector3 }; uBurnt: { value: THREE.Vector2 }; uTuck: { value: number }; /** How far undone the coat is, 0..1 (./undone.ts). */ uOpen: { value: number }; /** Snow sticking to each knee and shin (left, right), 0..1. */ uKnee: { value: THREE.Vector2 } }
+export const garbU = (): GarbU => ({ uWorn: { value: new THREE.Vector4() }, uMend: { value: new THREE.Vector3() }, uBurnt: { value: new THREE.Vector2() }, uTuck: { value: 0 }, uOpen: { value: 0 }, uKnee: { value: new THREE.Vector2() } });
+/** How much snow is on a knee (`k`) a moment later: caked on while it's down in it (`down`), and dropping off over a minute or so, sooner with every step, and soon indoors. */
+export const caked = (k: number, dt: number, down: boolean, walking: boolean, inside: boolean) => clamp(k + dt * (down ? 2.2 : inside ? -0.12 : walking ? -1 / 45 : -1 / 110));
 export function dressIn(u: GarbU, k: Garb, tuck: number) {
   u.uWorn.value.set(k.worn[0], k.worn[1], k.worn[2], k.off ? 1 : 0); u.uMend.value.set(k.mend[0], k.mend[1], k.mend[2]);
   // Hide or fur over the place covers what the fire did.
@@ -48,7 +50,13 @@ export const WORN_VMAIN = `{ vec3 o = vec3(abs(position.x), position.yz); float 
         if (abs(off) < 0.1 && (uMend.x > 1.5 && a > 0.462 && a < 0.535 || uMend.z > 1.5 && a > 0.535 && a < 0.565)) transformed += normal * 0.011;
         if (uMend.y > 1.5 && o.y > 0.285 && o.y < 0.352) transformed += normal * 0.012;
         if (uTuck > 0.0) { vec3 d = (position - vec3(-0.075, 1.2, -0.125)) / vec3(0.075, 0.095, 0.12); transformed += (normal * 0.4 + vec3(0.0, 0.0, -0.6)) * 0.05 * uTuck * exp(-dot(d, d)); } }`;
-export const WORN_PARS = `uniform vec4 uWorn; uniform vec3 uMend; uniform vec2 uBurnt;
+/** Snow on the knees and down the shins, from kneeling in it: caked at first, then only what's caught in the weave. Goes on last, over the wet. */
+export const KNEES = `if (uKnee.x + uKnee.y > 0.0 && vOP.y < 0.64 && vStuff.w < 0.5) {
+        float k = (vOP.x > 0.0 ? uKnee.y : uKnee.x) * (vWeave.w > 0.3 ? 0.36 : 0.56), y = (vOP.y - 0.485) / 0.085, on = (exp(-y * y) + 0.72 * smoothstep(0.5, 0.4, vOP.y) * smoothstep(0.04, 0.2, vOP.y)) * smoothstep(0.1, -0.65, normalize(vON).z);
+        float bits = vnoise(vOP.xy * 62.0 + vOP.z * 40.0) * 0.55 + vnoise(vOP.yx * 210.0 + vOP.z * 170.0) * 0.45, much = smoothstep(-0.05, 0.2, on * (0.25 + 0.85 * k) - bits * (1.12 - 0.42 * k)) * smoothstep(0.0, 0.08, k);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.84, 0.91) * (0.86 + 0.2 * bits), much * 0.86);
+      }`;
+export const WORN_PARS = `uniform vec2 uKnee; uniform vec4 uWorn; uniform vec3 uMend; uniform vec2 uBurnt;
     float grit(vec2 v) { return vnoise(v) * 0.6 + vnoise(v.yx * 2.9 + 5.0) * 0.4; }
     // Hide (1) or fur (2) sewn on: \`e\` is how far in from its edge this is, \`run\` how far along that edge, \`q\` a place on it (metres).
     void sew(inout vec3 c, float e, float run, vec2 q, float with, float near) {

@@ -9,7 +9,7 @@ import { clockAt, lastsFor, type Doing, type Hands, type Put } from './acts';
 import { BONE, BONES, GRIP, HAND, bowSaw, makeBody, pull, toolShape, wearBody, type Body } from './figure';
 import type { Patch } from './contact';
 import { SHOE, cutReady, gearReady, held as heldOf, heldReady, raisedReady, snowshoes, tool as toolOf, toolMat, toolsReady } from './gear';
-import { HOLDS, RESTS, lashed, packSize, shouldered, type Bearing } from './carry';
+import { HOLDS, RESTS, lashed, lay, packSize, shouldered, type Bearing } from './carry';
 import { bodyAt, cadence, footAt, running } from './gait';
 import { FACE, POSE, SKIN, mixed, shown, stance, type Need, type Needs } from './needs';
 import { KEYS, REST, type Hold } from './hold';
@@ -17,8 +17,8 @@ import { FireProps, firePose, fireTools, type FireTool } from './firepose';
 import { PROPS } from './acts/index';
 import { Stuffs } from './acts/stuff';
 import type { Textures } from './paint';
-import { Build, STEEL, clamp, dispose, mix, patch } from './kit';
-import { dressIn, type Garb } from './worn';
+import { Build, STEEL, U, clamp, dispose, mix, patch } from './kit';
+import { caked, dressIn, type Garb } from './worn';
 
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
 const GRIPS = ['tx', 'ty', 'tz', 'tu', 'tv', 'tw', 'bu', 'bv', 'bw'] as const;
@@ -48,7 +48,7 @@ export interface PersonState {
   /** Snowshoes on your feet (#197): a wider stance, on top of the snow. */
   shoes?: boolean;
   /** How worn and mended your clothes are (#292), and how much there is thawing inside your coat, 0..1 (#294). */
-  garb?: Garb; tuck?: number;
+  garb?: Garb; tuck?: number; /** How far undone your coat is, 0..1 (./undone.ts). */ open?: number;
   /** What you carry, and how far it bends you just now, eased (#293): the stride has to be told the same. */
   bears?: Bearing; laden?: number;
   /** A hand on what's inside your coat, or to a cracked tooth, 0..1 (#294). */
@@ -81,6 +81,8 @@ const LIMB = SIDES.map((s, i) => {
   };
 });
 
+/** What you eat or drink standing is had with the wood still on your shoulder; and what takes wood up or puts it down (acts/camp.ts) shows it itself. */
+const SNACK = /^(eat-|camp-drink)/, LIFTS = /^camp-(hoist|unload|ease|load)/;
 /** Where the pack is stood when it's off your back (acts.ts, `off`): beside you, a little behind. */
 export const SETDOWN = [0.52, 0.12] as const;
 const smooth = (t: number) => { const k = clamp(t); return k * k * (3 - 2 * k); };
@@ -191,7 +193,7 @@ export class Person {
     this.bank += (clamp(turned * Math.min(this.v, 5) * 0.022, -0.26, 0.26) - this.bank) * ez(7);
     this.go += ((moving ? 1 : 0) - this.go) * ez(moving ? 14 : 9);
     this.spin += (clamp(turned, -8, 8) - this.spin) * ez(18);
-    const load = abed ? 0 : st.laden ?? 0, bent = Math.min(1.1, load), logs = !!st.bears?.logs.length && !busy, v = Math.max(0.5, this.v), run = running(v, load), limp = M?.limp ? 1 : 0;
+    const load = abed ? 0 : st.laden ?? 0, bent = Math.min(1.1, load), snack = !!on && SNACK.test(on.doing.name), logs = !!st.bears?.logs.length && (!busy || snack), v = Math.max(0.5, this.v), run = running(v, load), limp = M?.limp ? 1 : 0;
     // Stopping, the legs finish the step they're in.
     this.ph = st.stride ?? this.ph + strideRate(v, load) * dt * this.go;
     const ph = this.ph, p = ph / (Math.PI * 2) - 0.25; // the left foot lands as `ph` passes a quarter turn
@@ -278,6 +280,7 @@ export class Person {
       Object.assign(t, REST, fire?.pose); if (fire?.tool) { x.tool = fire.tool; x.held = fire.held; }
     } else if (on) {
       const c = clockAt(on.doing, on.ms, on.from); Object.assign(t, REST); on.doing.act.pose(t, c, x); t.lean += this.chest * 0.012;
+      if (logs) { this.steady(t); x.props = x.props.filter((q) => q.hand !== 'L'); } // the other hand has the wood
       if (st.needs) { t.nod += 0.2 * st.needs.low * c.go; t.lean += 0.05 * st.needs.low * c.go; }
     }
     if (busy) { tool = x.tool as ToolKind | null; held = tool ? x.held : null; }
@@ -293,16 +296,16 @@ export class Person {
     if (tool && !this.tools.get(tool)!.visible) for (const n of GRIPS) J[n] = t[n]; // it's in your hand from the first
     for (const [n, o] of this.tools) o.visible = n === tool;
     this.solve(dt, now, st, tool, held, { v, run, limp, ph, busy, abed }); this.show_(x.props, st);
-    this.dress(dt, st); this.bear(dt, st, busy); this.show(dt, now, st, abed);
+    this.dress(dt, st); this.bear(dt, st, on && LIFTS.test(on.doing.name) ? 'lifting' : busy && !logs ? 'busy' : ''); this.show(dt, now, st, abed);
   }
 
   /**
    * A tool isn't just there: the right hand goes round behind the hip for it, and brings it out from under the pack; and puts it back there when it's done with.
    * Gives back what's in the hands meanwhile.
    */
-  private inHand: ToolKind | null = null; private fetch = 0;
+  private inHand: ToolKind | null = null; private wants: ToolKind | null = null; private fetch = 0;
   private drawn(dt: number, t: Hold, want: ToolKind | null, held: [number, number] | null): { tool: ToolKind | null; held: [number, number] | null } {
-    if (want && this.inHand) { this.inHand = want; this.fetch = 1; } else if (want || this.inHand) this.fetch = clamp(this.fetch + (want ? dt / 0.2 : -dt / 0.24));
+    this.wants = want; if (want && this.inHand) { this.inHand = want; this.fetch = 1; } else if (want || this.inHand) this.fetch = clamp(this.fetch + (want ? dt / 0.2 : -dt / 0.24));
     if (want && this.fetch >= 1) this.inHand = want; else if (!want && this.fetch <= 0) this.inHand = null;
     if (want === this.inHand) return { tool: want, held };
     // The small of the back, on the right, wherever the chest is.
@@ -361,15 +364,16 @@ export class Person {
   private straps(t: Hold, s: 'L' | 'R', k: number, up: number) { const m = s === 'L' ? -1 : 1, h = s === 'L' ? 'l' : 'r', T = t as Record<string, number>; T[`g${s}`] = k; T[`c${s}`] = 1; T[`${h}x`] = m * 0.125; T[`${h}y`] = 1.27 + up; T[`${h}z`] = -0.165; T[`${h}u`] = m * -0.1; T[`${h}v`] = 1; T[`${h}w`] = -0.1; }
   private steady(t: Hold) { Object.assign(t, { gL: 1, cL: 1, lx: HOLDS.x, ly: at('chest').y + HOLDS.y, lz: at('chest').z + HOLDS.z, lu: 1, lv: 0.1, lw: 0.35 }); t.roll += 0.05; t.turn += 0.06; }
   /** What you carry that isn't always on you: logs on your shoulder, and what's tied on a full pack. Made as it's taken up, and gone when it's put down. */
-  private burden = { key: '', at: [] as THREE.Group[], logs: null as THREE.Group | null, pack: 0.45 };
-  private bear(dt: number, st: PersonState, busy: boolean) {
+  private burden = { key: '', at: [] as THREE.Group[], logs: null as THREE.Group | null, pack: 0.45, /** How far down beside you the logs are, 0..1, while you're at something. */ laid: 0, down: false };
+  private bear(dt: number, st: PersonState, at: '' | 'busy' | 'lifting') {
     const b = st.bears, A = this.burden, W = this.body.bones; if (!b) return;
     A.pack += (b.pack - A.pack) * Math.min(1, dt * 3); W[BONE.pack].scale.set(...packSize(A.pack));
-    const key = `${busy ? '' : b.logs.join()}|${b.pack > 0.72 ? 'full' : ''}`;
+    A.down = at === 'busy'; A.laid = clamp(A.laid + dt / (A.down ? 0.4 : -0.5)); if (A.logs && A.laid > 0) lay(A.logs, W[BONE.chest], this.root, A.laid, st.ground);
+    const key = `${at === 'lifting' ? '' : b.logs.join()}|${b.pack > 0.72 ? 'full' : ''}`;
     if (key === A.key) return;
     this.lighten(); A.key = key;
     const on = (made: Build, bone: number) => { const g = made.group(); W[bone].add(g); A.at.push(g); return g; };
-    if (!busy && b.logs.length) A.logs = on(shouldered(this.kit, b.logs), BONE.chest);
+    if (at !== 'lifting' && b.logs.length) A.logs = on(shouldered(this.kit, b.logs), BONE.chest);
     if (b.pack > 0.72) on(lashed(this.kit), BONE.pack);
   }
   private lighten() { for (const g of this.burden.at) { g.removeFromParent(); dispose(g); } this.burden.at = []; this.burden.logs = null; }
@@ -433,12 +437,24 @@ export class Person {
     B.a.value.set(S.tired, S.flush, S.dry); B.b.value.set(S.hollow, S.blue, S.bead); B.pale.value = S.pale; B.green.value = S.green; B.red.value = S.redeye; B.rag.value = n.bandage;
   }
 
-  /** The shade under this one: a soft pool under the body, and a darker one under each foot while it's down (#168). */
+  /**
+   * The shade under this one: a soft pool under the body, and a darker one under each foot while it's down (#168), shorter and further forward as the heel comes up and it stands on its ball. Then what else
+   * is on the ground: a knee, the seat, the pack that's been set down and the wood beside you. What's a hand's breadth up has none.
+   */
   *footing(): Iterable<Patch> {
-    const R = this.root.position, turn = this.root.rotation.y, shod = !!this.shoes?.pair[0].group.visible, c = Math.cos(turn), s = Math.sin(turn);
+    const R = this.root.position, turn = this.root.rotation.y, shod = !!this.shoes?.pair[0].group.visible, c = Math.cos(turn), s = Math.sin(turn), P = this.p, A = this.burden;
+    const on = (x: number, z: number, long: number, wide: number, dark: number, up: number, way = 0): Patch => ({ x: R.x + x * c + z * s, z: R.z - x * s + z * c, long, wide, turn: turn + way, dark, up });
     yield { x: R.x, z: R.z, long: 0.62, wide: 0.55, turn, dark: 0.34 };
-    for (let i = 0; i < 2; i++) { const f = this.feet[i]; yield { x: R.x + f.x * c + f.z * s, z: R.z - f.x * s + f.z * c, long: shod ? 0.7 : 0.27, wide: shod ? 0.24 : 0.17, turn, dark: shod ? 0.4 : 0.62, up: this.off[i] * 2 }; }
+    for (let i = 0; i < 2; i++) {
+      const f = this.feet[i], a = this.toes[i], k = shod ? 0 : smooth(this.heel[i] / 0.5), to = 0.13 * k; yield on(f.x - Math.sin(a) * to, f.z - Math.cos(a) * to, shod ? 0.7 : 0.27 - 0.12 * k, shod ? 0.24 : 0.17 - 0.02 * k, shod ? 0.4 : 0.62, this.off[i] * 2, a);
+      const knee = P[LIMB[i].bones[4]]; if (this.near[i] < 0.2) yield on(knee.x, knee.z + 0.02, 0.17, 0.15, 0.66, Math.max(0, this.near[i] - 0.09) * 5);
+    }
+    if (this.near[2] < 0.35) yield on(P[BONE.pelvis].x, P[BONE.pelvis].z + 0.05, 0.27, 0.32, 0.66, Math.max(0, this.near[2] - 0.2) * 3.5);
+    if (this.j.off > 0.5) yield on(SETDOWN[0], SETDOWN[1], 0.24, 0.27, 0.6, (1 - this.j.off) * 1.1);
+    if (A.logs && A.laid > 0.5) yield on(-0.78, 0.28, 0.72, 0.26, 0.6, (1 - A.laid) * 1.1, 0.2);
   }
+  /** How high the knees and the hips are over the ground just there. */
+  private near = [9, 9, 9];
 
   /** Puts every joint where the pose asks: hips, then feet and legs, back and head, and last the arms. */
   private solve(dt: number, now: number, st: PersonState, tool: ToolKind | null, held: [number, number] | null, g: { v: number; run: number; limp: number; ph: number; busy: boolean; abed: boolean }) {
@@ -490,8 +506,9 @@ export class Person {
     LIMB.forEach((l, i) => {
       const hip = P[l.bones[3]].copy(l.hip).applyQuaternion(Q[B.pelvis]).add(hips), out = mix(i ? J.kR : J.kL, 0.05, go) * l.sign;
       const low2 = clamp((0.62 - hips.y) * 4) * (this.heel[i] > 0.8 ? 1 : 0), kneeAt = this.bend(hip, target[i], l.thigh, l.shin, _pole.set(out, (i ? J.uR : J.uL) - low2 * 0.9, -(i ? J.vR : J.vL)).applyAxisAngle(UP, behind[i] * 0.75), P[l.bones[4]]);
-      Q[l.bones[3]].copy(turnTo(_a.copy(kneeAt).sub(hip), _hinge, l.qThigh)); Q[l.bones[4]].copy(turnTo(_a.copy(P[l.bones[5]].copy(this.end)).sub(kneeAt), _hinge, l.qShin));
+      Q[l.bones[3]].copy(turnTo(_a.copy(kneeAt).sub(hip), _hinge, l.qThigh)); Q[l.bones[4]].copy(turnTo(_a.copy(P[l.bones[5]].copy(this.end)).sub(kneeAt), _hinge, l.qShin)); this.near[i] = kneeAt.y - land(kneeAt.x, kneeAt.z);
     });
+    this.near[2] = hips.y - land(hips.x, hips.z);
     // Back: the lean and twist shared out up the spine; the pack rides on it a beat behind.
     const lean = J.lean, tw = J.twist, spine = Q[B.spine].setFromEuler(_e.set(-lean * 0.62, mix(J.pyaw, tw, 0.5), J.roll * 0.5 - this.bank * 0.85, 'YXZ')), shake = this.shiver(now, st);
     const chest = Q[B.chest].setFromEuler(_e.set(-lean + shake * 0.012 + this.chest * 0.014, tw + shake * 0.03, J.roll - this.bank + shake * 0.014, 'YXZ'));
@@ -523,7 +540,7 @@ export class Person {
       const tug = i ? smooth(off * 8) * smooth((1 - off) * 8) : 0, w = clamp(Math.max(this.grip[i], i ? J.gR : J.gL, tug)), G = this.goal[i], ax = this.lies[i];
       if (on) { G.set(J.tx, J.ty, J.tz).addScaledVector(dir, -(held![i])).add(carry); ax.copy(dir); } else {
         if (i) { G.set(J.rx, J.ry, J.rz); ax.set(J.ru, J.rv, J.rw).normalize(); } else { G.set(J.lx, J.ly, J.lz); ax.set(J.lu, J.lv, J.lw).normalize(); }
-        const along = i ? J.cR : J.cL; if (along > 0.002) { if (logs && !i) G.lerp(hold, along); else G.lerp(_b.copy(G).sub(at('chest')).applyQuaternion(chest).add(P[B.chest]), along); ax.lerp(_b.copy(ax).applyQuaternion(chest), along).normalize(); }
+        const along = i ? J.cR : J.cL; if (along > 0.002) { if (logs && !i && !this.burden.down) G.lerp(hold, along); else G.lerp(_b.copy(G).sub(at('chest')).applyQuaternion(chest).add(P[B.chest]), along); ax.lerp(_b.copy(ax).applyQuaternion(chest), along).normalize(); }
       }
       const mode = w < 0.02 ? '' : on ? tool! : 'hand'; if (mode !== S.on) { if (mode) { S.at.copy(F.at).sub(G); S.ax.copy(F.ax).sub(ax); if (S.at.length() > 1.2) S.at.setScalar(0); } S.on = mode; } else { S.at.multiplyScalar(die); S.ax.multiplyScalar(die); }
       if (busy) G.y += rise(G);
@@ -622,15 +639,19 @@ export class Person {
     const w = this.body.wear, L = st.look;
     w.frost.value += ((st.rime ?? 0) - w.frost.value) * Math.min(1, dt * 0.04);
     if (L) { w.thin.value = L.thin; w.wet.value = L.wet ? 1 : 0; w.mitt.value = L.frost ? 1 : 0; }
-    if (st.garb) dressIn(w.garb, st.garb, w.garb.uTuck.value + ((st.tuck ?? 0) - w.garb.uTuck.value) * Math.min(1, dt * 4));
+    if (st.garb) dressIn(w.garb, st.garb, w.garb.uTuck.value + ((st.tuck ?? 0) - w.garb.uTuck.value) * Math.min(1, dt * 4)); w.garb.uOpen.value = st.open ?? 0;
+    const K = w.garb.uKnee.value, snow = !!st.ground && U.snow.value > 0.45; K.set(caked(K.x, dt, snow && this.near[0] < 0.13, st.stride !== null, !st.ground), caked(K.y, dt, snow && this.near[1] < 0.13, st.stride !== null, !st.ground));
   }
   // ---- Things of your own hung on you (the quiver, #290): each goes where its joint goes, and is made anew when what it's made for (`key`) changes; an empty key takes it off.
   private slung = new Map<string, { key: string; o: THREE.Object3D }>();
-  sling(name: string, key: string, joint: string, at: [number, number, number], turn: [number, number, number], make: (b: Build, mat: THREE.Material) => Build) {
-    const had = this.slung.get(name); if ((had?.key ?? '') === key) return;
-    if (had) { had.o.removeFromParent(); dispose(had.o); this.slung.delete(name); } if (!key) return;
-    const o = make(new Build(), this.kit).group(true, true); o.position.set(...at); o.rotation.set(...turn, 'YXZ'); this.body.bones[BONE[joint]].add(o); this.slung.set(name, { key, o });
+  sling(name: string, key: string, joint: string, at: [number, number, number], turn: [number, number, number], make: (b: Build, mat: THREE.Material, made: THREE.Material | null) => Build): THREE.Object3D | null {
+    const had = this.slung.get(name); if ((had?.key ?? '') === key) return had?.o ?? null;
+    if (had) { had.o.removeFromParent(); dispose(had.o); this.slung.delete(name); } if (!key) return null;
+    const o = make(new Build(), this.kit, this.made).group(true, true); o.position.set(...at); o.rotation.set(...turn, 'YXZ'); this.body.bones[BONE[joint]].add(o); this.slung.set(name, { key, o }); return o;
   }
+  /** How far a tool, or a thing of an act's, is out of its place and into your hands: 1 there, and less while the hand goes for it. And how far off your back the pack is, set down. */
+  holds(what: string) { return this.inHand === what || this.things.get(`${what}#1`)?.visible ? 1 : this.wants === what ? this.fetch : 0; }
+  get set() { return clamp(this.j.off); }
   dispose() {
     for (const { o } of this.slung.values()) { o.removeFromParent(); dispose(o); } this.slung.clear();
     this.unstrap(); this.lighten(); this.clear(); this.root.removeFromParent(); for (const m of this.body.mats) m.dispose(); this.body.mesh.skeleton.dispose(); this.stuffs.dispose(); this.kit.dispose(); this.made?.dispose(); // the shape itself is kept for the next one

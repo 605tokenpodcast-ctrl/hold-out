@@ -1,4 +1,4 @@
-/** What the hunt leaves to be seen and heard about you, put together for the world: the quiver on your back and the arrows lying out (#290, quiver.ts), and what's left of a kill (#295, guts.ts). */
+/** What the hunt leaves to be seen and heard about you, put together for the world: what hangs on your pack (slung.ts), the arrows lying out (#290, quiver.ts), and what's left of a kill (#295, guts.ts). */
 import * as THREE from 'three';
 import type { Game } from '../../src/sim/game';
 import type { Coming } from './ahead';
@@ -9,14 +9,27 @@ import { nightHowls, snap } from './huntnoises';
 import { stainMat } from './kill';
 import { S } from './kit';
 import type { Person } from './people';
-import { Strays, brokeOn, quiverKey, quiverNow, quiverShape, since } from './quiver';
+import { Strays, brokeOn, since } from './quiver';
+import { Slung } from './slung';
 
 /** Jobs you turn to what's lying or standing there for, though the action has no tile of its own. */
 const AT_KILL = new Set(['dress', 'skin', 'drag', 'haul']), AT_FRAME = new Set(['flesh', 'cure']);
-/** Where to turn to for a job (tiles), if it's one of these. `frame`: Camp.frameAt. */
-export function jobSpot(g: Game, id: string, frame: { x: number; z: number } | null | undefined): { x: number; y: number } | null {
-  const c = g.s.carcass; if (AT_KILL.has(id) && c) return { x: c.x + 0.5, y: c.y + 0.5 };
-  return AT_FRAME.has(id) && frame ? { x: frame.x / S, y: frame.z / S } : null;
+/** Where a job is done (tiles): how far that is from its outside (metres), and, if there's a side it has to be done from, which way that looks (as a figure is turned that stands there facing it). */
+export interface JobSpot { x: number; y: number; r?: number; turn?: number }
+/** What's taken up, or put back: the pile or the heap it lies in. */
+const AT_PILE = new Set(['shoulder', 'shoulder-wood', 'unshoulder', 'setdown']);
+/**
+ * Where to turn to for a job, if it's one of these. `frame`: Camp.frameAt, worked at square to its bare side; `pile`: Camp.pile, where the woodpile (`wood`) or a heap (`heap` and its tile) is drawn, in metres.
+ * What isn't drawn anywhere near is wherever you stand.
+ */
+export function jobSpot(g: Game, id: string, frame: { x: number; z: number; turn?: number } | null | undefined, pile?: (name: string) => { x: number; z: number } | null): JobSpot | null {
+  const s = g.s, c = s.carcass; if (AT_KILL.has(id) && c) return { x: c.x + 0.5, y: c.y + 0.5 };
+  if (AT_FRAME.has(id) && frame) return { x: frame.x / S, y: frame.z / S, ...(frame.turn === undefined ? {} : { turn: frame.turn }) };
+  if (!AT_PILE.has(id) || !pile) return null;
+  // Wood off the woodpile and back on it; the rest is in the heap where your things are, or the nearest you left.
+  const near = (name: string, r: number): JobSpot | null => { const p = pile(name); return p && Math.hypot(p.x / S - s.x, p.z / S - s.y) < 2.2 ? { x: p.x / S, y: p.z / S, r } : null; };
+  const wood = id === 'shoulder-wood' || id === 'unshoulder' && s.heft === 'wood', heaps = [...(s.at ? [s.at] : []), ...(s.heaps ?? [])].map((h) => near(`heap${h.x},${h.y}`, 0.42)).filter((h) => !!h);
+  return (wood ? near('wood', 0.4) : null) ?? heaps[0] ?? null;
 }
 
 export class HuntLook {
@@ -29,8 +42,8 @@ export class HuntLook {
   update(dt: number, dark: number, now: number, snow: number, rev: string, puffs: Puffs, job: string | null, steam: { col: [number, number, number]; thin: number }) {
     this.guts.update(rev); this.guts.steam(dt, puffs, job, steam.col, steam.thin); this.strays.update(dt, this.g, snow); nightHowls(this.g, dark, now / 1000);
   }
-  /** Your quiver, at the right of the pack where the feathers stand clear of your shoulder: as many shafts in it as you have. */
-  wear(you: Person) { you.sling('quiver', quiverKey(this.g), 'pack', [0.212, -0.42, 0.17], [0.05, 0.4, -0.085], (b, m) => quiverShape(b, m, quiverNow(this.g))); }
+  /** What hangs on your pack, each frame once you stand as you stand (slung.ts). `indoors`: there your things lean against the wall. */
+  wear(you: Person, dt: number, indoors: boolean) { this.slung.wear(this.g, you, dt, indoors); } private slung = new Slung();
   /** Lets a shot be settled, and plays the arrow breaking if the log says that it did. */
   loosed<T>(shoot: () => T): T { const log = this.g.s.log, last = log[log.length - 1], out = shoot(), on = brokeOn(since(this.g.s.log, last)); if (on) snap(on); return out; }
   /** What isn't there when a run starts, for drawing ahead. */

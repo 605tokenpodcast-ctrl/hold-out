@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { DOWN, between, bump, down, hand, path, ramp, swell, type Act, type Clock, type Hands } from '../acts';
 import { BONE, BONES } from '../figure';
-import { HOLDS, RESTS, shouldered, stem } from '../carry';
+import { HOLDS, RESTS, shouldered } from '../carry';
 import { gear } from '../gear';
 import { REST, type Hold } from '../hold';
 import { Build, mix, trs } from '../kit';
@@ -295,44 +295,60 @@ const HOIST = film([0, {}], [0.28, { lean: 0.6, nod: 0.3, turn: 0.35, twist: 0.4
   [1.1, { cL: 0, lean: 0.05, nod: -0.05, turn: 0.05, twist: 0.12, roll: -0.12, tilt: -0.22, py: 0.965, pz: -0.03, ...L(-0.36, 1.2, -0.2, 0.3, 0.2, -0.9, 0.3), ...R(-0.16, 1.24, -0.5, 0.4, 0, -0.9, 0.2) }], [1.22, { lean: 0.16, nod: 0.05, twist: -0.02, turn: -0.03, roll: 0.09, tilt: -0.12, py: 0.915, pz: 0.02, ...HOLDS_L, ...R(-0.13, 1.42, -0.46, 0.5, 0, -0.85, 0.2) }],
   [1.38, { lean: 0.2, py: 0.955, roll: 0.03, gL: 1, cL: 1, gR: 1, ...R(-0.1, 1.42, -0.42, 0.5, 0, -0.85, 0.3) }], [1.48, { py: 0.925, roll: 0.07, tilt: -0.08 }], [1.6, { py: 0.95, lean: 0.17, gR: 0.8 }], [2.02, { py: REST.py, lean: REST.lean + 0.02, roll: 0.05, tilt: 0, twist: 0, nod: 0, turn: 0.06, pz: 0, gL: 1, cL: 1, gR: 0, hR: 0.45, hL: 0.45, kL: REST.kL, kR: REST.kR, uL: 0, uR: 0, fxL: REST.fxL, fzL: REST.fzL, fxR: REST.fxR, fzR: REST.fzR }]);
 const HEAPED: V = [-0.14, -0.18, -0.2], THIGH: V = [-0.0, 0.47, -0.2];
-const hoist = once([480, 1120, 420], HOIST, {
+/** Where the wood lies as you take it up or put it down: along your left side. */
+const BESIDE = { spot: [-0.42, 0.1, -0.12], toward: [-1, 0] } as const;
+/** The logs as they're on the shoulder (carry.ts), each by its kind and its place among them; those on top come down on the rest with a `hop`. */
+const wooden = (x: Hands, logs: readonly string[], at: V, dir: V, up: V, hop: number) => logs.forEach((k, i) => x.props.push({ what: `camp-log-${k}-${i}`, at: i > 1 && hop ? [at[0], at[1] + hop, at[2]] : at, dir, up }));
+const THREE_LOGS = ['log', 'log', 'log'];
+const hoist = (logs: readonly string[]) => once([480, 1120, 420], HOIST, {
+  ...BESIDE,
   start: [{ at: 0.95, what: 'grab', k: 0.6 }], beats: [{ at: 0.12, what: 'free', k: 0.7 }, { at: 0.34, what: 'strike', k: 0.25 }, { at: 0.5, what: 'swing', k: 0.3 }, { at: 0.65, what: 'place', k: 0.8 }, { at: 0.88, what: 'shift', k: 0.6 }], end: [{ at: 0.4, what: 'shift', k: 0.3 }],
   with(x, t, h) {
     // Half in the snow or the litter till you've hold of it.
     const S = onShoulder(h), low: V = [HEAPED[0], HEAPED[1] - 0.3 * (1 - ramp(0, 0.34, t)), HEAPED[2]], a = between(low, THIGH, ramp(0.56, 0.84, t)), k = ramp(0.94, 1.2, t), at = between(a, S.at, k); at[0] -= 0.09 * Math.sin(Math.PI * k); at[1] += 0.05 * Math.sin(Math.PI * k);
-    const dir = between([0.1, 0.02 + 0.12 * swell(0.56, 0.7, 0.8, 0.95, t), -1], S.dir, k), up = between([0.03, 1, 0], S.up, k), hop = 0.03 * bump(0.9, 0.04, t) + 0.045 * bump(1.25, 0.05, t); x.props.push({ what: 'camp-logs', at, dir, up }, { what: 'camp-log', at: [at[0], at[1] + hop, at[2]], dir, up });
+    const dir = between([0.1, 0.02 + 0.12 * swell(0.56, 0.7, 0.8, 0.95, t), -1], S.dir, k), up = between([0.03, 1, 0], S.up, k), hop = 0.03 * bump(0.9, 0.04, t) + 0.045 * bump(1.25, 0.05, t); wooden(x, logs, at, dir, up, hop);
   },
 });
 /** And down with it: a shrug that lets it off the shoulder into both arms, down with the knees, and let go the last hand's breadth. */
-const UNLOAD = film([0, { ...HOLDS_L, lean: REST.lean + 0.02, roll: 0.05, turn: 0.06 }], [0.2, { gL: 1, cL: 1, ...R(-0.12, 1.42, -0.45, 0.5, 0, -0.85, 0.3), py: 0.93, lean: 0.12, roll: 0.02, tilt: -0.16, turn: 0.1, twist: 0.06 }],
+const UNLOADS: [number, Part][] = [[0, { ...HOLDS_L, lean: REST.lean + 0.02, roll: 0.05, turn: 0.06 }], [0.2, { gL: 1, cL: 1, ...R(-0.12, 1.42, -0.45, 0.5, 0, -0.85, 0.3), py: 0.93, lean: 0.12, roll: 0.02, tilt: -0.16, turn: 0.1, twist: 0.06 }],
   [0.42, { ...L(-0.4, 0.95, -0.05, 0, 0.1, -1, 0.2), ...R(-0.14, 0.98, -0.42, 0.1, 0, -1, 0.2), cL: 0, py: 0.88, lean: 0.3, roll: 0.14, tilt: 0, twist: 0.3, turn: 0.25, nod: 0.3 }], [0.68, { ...L(-0.41, 0.2, 0.0, 0, 0, -1, 0.3), ...R(-0.23, 0.23, -0.36, 0, 0, -1, 0.3), cL: 0, py: 0.49, pz: 0.12, lean: 1.0, twist: 0.6, roll: 0.14, turn: 0.35, nod: 0.14, fxL: -0.17, fzL: -0.02, fxR: 0.18, fzR: -0.1, kL: 0.28, kR: 0.55, uL: 0.3, uR: 0.3, fpL: 0.15, fpR: 0.35 }],
   [0.78, { lean: 0.94, py: 0.54, ly: 0.27, ry: 0.3, hL: 0.7, hR: 0.7 }], [0.9, { ...L(-0.32, 0.5, -0.14, 0.2, 0.2, -1, 0.6), ...R(-0.06, 0.52, -0.34, -0.2, 0.2, -1, 0.6) }], [1.05, { py: 0.88, pz: 0.05, lean: 0.4, twist: 0.2, roll: 0.02, turn: 0.2, fpL: 0, fpR: 0, ...L(-0.2, 0.72, -0.3, 0.4, 0.5, -0.8, 0.5), ...R(0.1, 0.74, -0.32, -0.4, 0.5, -0.8, 0.5) }],
   [1.22, { ...L(-0.05, 1.0, -0.33, 0.5, 0.6, -0.5, 0.8), ...R(0.07, 1.02, -0.33, -0.5, 0.6, -0.5, 0.8), lean: 0.12, py: 0.955, twist: 0, nod: 0.3, turn: 0 }], [1.32, { ly: 0.93, ry: 1.07 }], [1.42, { ly: 1.04, ry: 0.95 }], [1.65, { gL: 0, gR: 0, lean: -0.06, nod: -0.12, roll: -0.04, py: 0.968, sL: -0.12, sR: -0.1 }],
-  [2.05, { ...FREE, lean: REST.lean, nod: 0, roll: 0, py: REST.py, pz: 0, sL: REST.sL, sR: REST.sR, kL: REST.kL, kR: REST.kR, uL: 0, uR: 0, fxL: REST.fxL, fzL: REST.fzL, fxR: REST.fxR, fzR: REST.fzR }]);
-const unload = once([200, 900, 950], UNLOAD, {
+  [2.05, { ...FREE, lean: REST.lean, nod: 0, roll: 0, py: REST.py, pz: 0, sL: REST.sL, sR: REST.sR, kL: REST.kL, kR: REST.kR, uL: 0, uR: 0, fxL: REST.fxL, fzL: REST.fzL, fxR: REST.fxR, fzR: REST.fzR }]];
+const UNLOAD = film(...UNLOADS);
+const unload = (logs: readonly string[]) => once([200, 900, 950], UNLOAD, {
+  ...BESIDE,
   start: [{ at: 0.9, what: 'grab', k: 0.3 }], beats: [{ at: 0.2, what: 'shift', k: 0.5 }, { at: 0.56, what: 'strike', k: 1 }, { at: 0.62, what: 'place', k: 0.6 }], end: [{ at: 0.2, what: 'shift', k: 0.2 }, { at: 0.32, what: 'shift', k: 0.2 }],
-  with(x, t, h) { const S = onShoulder(h), k = ramp(0.2, 0.44, t), g = ramp(0.44, 0.71, t), at = between(between(S.at, [-0.05, 0.68, -0.2], k), HEAPED, g); at[0] -= 0.1 * Math.sin(Math.PI * k); at[1] -= 0.32 * ramp(1.5, 2.0, t); if (t < 2.02) { const dir = between(S.dir, [0.1 + 0.05 * g, 0, -1], k), up = between(S.up, [0.03, 1, 0], k); x.props.push({ what: 'camp-logs', at, dir, up }, { what: 'camp-log', at: [at[0], at[1] + 0.05 * bump(0.76, 0.05, t), at[2]], dir, up }); } },
+  with(x, t, h) { const S = onShoulder(h), k = ramp(0.2, 0.44, t), g = ramp(0.44, 0.71, t), at = between(between(S.at, [-0.05, 0.68, -0.2], k), HEAPED, g); at[0] -= 0.1 * Math.sin(Math.PI * k); at[1] -= 0.32 * ramp(1.5, 2.0, t); if (t < 2.02) { const dir = between(S.dir, [0.1 + 0.05 * g, 0, -1], k), up = between(S.up, [0.03, 1, 0], k); wooden(x, logs, at, dir, up, 0.05 * bump(0.76, 0.05, t)); } },
 });
 /** Your things into the pack: a hide pushed down in it, a bag of food on top of that, the lid leant on; then up onto the hip by the strap, and round. For a moment you only stand there under it. */
-const LOAD = film([0, {}], [0.16, { off: 0.2, lean: 0.3, nod: 0.25, turn: -0.35, twist: -0.3, py: 0.9 }], [0.38, { off: 1, lean: 0.75, nod: 0.12, turn: -0.4, twist: -0.6, pyaw: -0.3, roll: -0.08, py: 0.6, pz: 0.06, px: 0.03, fxL: -0.15, fzL: -0.14, faL: -0.2, fxR: 0.2, fzR: 0.06, faR: 0.5, kL: 0.2, kR: 0.55, uL: 0.3, uR: 0.3, fpL: 0.35, fpR: 0.15, ...L(-0.02, 0.35, -0.36, 0.7, 0, -0.7, 0.5), ...R(0.52, 0.66, 0.02, -1, 0, 0.1, 0.4) }],
+const LOADS: [number, Part][] = [[0, {}], [0.16, { off: 0.2, lean: 0.3, nod: 0.25, turn: -0.35, twist: -0.3, py: 0.9 }], [0.38, { off: 1, lean: 0.75, nod: 0.12, turn: -0.4, twist: -0.6, pyaw: -0.3, roll: -0.08, py: 0.6, pz: 0.06, px: 0.03, fxL: -0.15, fzL: -0.14, faL: -0.2, fxR: 0.2, fzR: 0.06, faR: 0.5, kL: 0.2, kR: 0.55, uL: 0.3, uR: 0.3, fpL: 0.35, fpR: 0.15, ...L(-0.02, 0.35, -0.36, 0.7, 0, -0.7, 0.5), ...R(0.52, 0.66, 0.02, -1, 0, 0.1, 0.4) }],
   [0.48, { ...L(0.02, 0.13, -0.33, 0.8, 0, -0.6, 0.2), ...R(0.52, 0.64, 0.02, -0.7, 0, 0.7, 0.3), lean: 1.04, turn: -0.1, twist: -0.44, py: 0.46 }], [0.64, { ...L(0.42, 0.8, 0.0, 0.8, 0, 0.5, 0.2), lean: 0.62, turn: -0.5, twist: -0.8, py: 0.64, rx: 0.6, ry: 0.66, rz: 0.12 }], [0.74, { ...L(0.46, 0.64, 0.08, 0.8, 0, 0.5, 0.4), py: 0.6, lean: 0.7, ...R(0.42, 0.42, -0.2, -0.7, 0, -0.7, 0.4), turn: -0.3, twist: -0.7 }],
   [0.82, { ...R(0.3, 0.21, -0.32, -0.6, 0, -0.8, 0.1), ...L(0.36, 0.62, -0.04, 0.8, 0, 0.5, 0.5), lean: 0.98, turn: -0.2, twist: -0.5, py: 0.49 }], [0.95, { ...R(0.54, 0.82, 0.04, -0.8, 0, 0.5, 0.2), lean: 0.6, turn: -0.5, twist: -0.8, py: 0.64 }], [1.06, { ...R(0.55, 0.62, 0.12, -0.8, 0, 0.5, 0.6), ...L(0.46, 0.67, 0.08, 0.8, 0, 0.5, 0.7), lean: 0.82, py: 0.58, off: 1 }],
   [1.14, { off: 1, lean: 0.86, py: 0.56, ly: 0.6, lx: 0.42 }], [1.32, { off: 0.62, lean: 0.4, py: 0.84, twist: -0.5, turn: -0.3, roll: -0.12, pyaw: -0.2, fpL: 0, fpR: 0, px: 0.02, pz: 0.02, ...L(0.22, 0.72, -0.12, 0.8, 0.2, 0.5, 0.3) }], [1.4, { off: 0.56, py: 0.81, lean: 0.42, gL: 0.8 }], [1.62, { cL: 0, cR: 0, off: 0.02, py: 0.95, lean: 0.34, twist: 0.22, turn: 0, roll: 0.09, pyaw: 0.05, nod: 0.05, gL: 0.2 }],
-  [1.7, { off: 0, py: 0.9, lean: 0.42, twist: 0.05, roll: 0, nod: -0.05, gL: 1, gR: 1, cL: 1, cR: 1, lx: -0.125, ly: 1.27, lz: -0.165, lu: 0.1, lv: 1, lw: -0.1, rx: 0.125, ry: 1.27, rz: -0.165, ru: -0.1, rv: 1, rw: -0.1, hL: 0.2, hR: 0.2, kR: 0.3 }], [1.84, { py: 0.965, lean: 0.24, ly: 1.24, ry: 1.24 }], [1.95, { py: 0.925, lean: 0.27 }], [2.3, { ...FREE, gL: 1, gR: 1, cL: 1, cR: 1, py: REST.py, lean: REST.lean, twist: 0, pyaw: 0, nod: 0, px: 0, pz: 0, fxL: REST.fxL, fzL: REST.fzL, faL: REST.faL, fxR: REST.fxR, fzR: REST.fzR, faR: REST.faR, kL: REST.kL, kR: REST.kR, uL: 0, uR: 0 }]);
-const load = once([460, 1200, 640], LOAD, {
-  start: [{ at: 0.3, what: 'pull', k: 0.4 }, { at: 0.82, what: 'place', k: 0.7 }], beats: [{ at: 0.02, what: 'grab', k: 0.4 }, { at: 0.23, what: 'shift', k: 0.5 }, { at: 0.3, what: 'grab', k: 0.4 }, { at: 0.49, what: 'shift', k: 0.6 }, { at: 0.64, what: 'pull', k: 0.7 }, { at: 0.8, what: 'shift', k: 0.5 }, { at: 0.97, what: 'place', k: 0.9 }], end: [{ at: 0.3, what: 'shift', k: 0.6 }],
+  [1.7, { off: 0, py: 0.9, lean: 0.42, twist: 0.05, roll: 0, nod: -0.05, gL: 1, gR: 1, cL: 1, cR: 1, lx: -0.125, ly: 1.27, lz: -0.165, lu: 0.1, lv: 1, lw: -0.1, rx: 0.125, ry: 1.27, rz: -0.165, ru: -0.1, rv: 1, rw: -0.1, hL: 0.2, hR: 0.2, kR: 0.3 }], [1.84, { py: 0.965, lean: 0.24, ly: 1.24, ry: 1.24 }], [1.95, { py: 0.925, lean: 0.27 }], [2.3, { ...FREE, gL: 1, gR: 1, cL: 1, cR: 1, py: REST.py, lean: REST.lean, twist: 0, pyaw: 0, nod: 0, px: 0, pz: 0, fxL: REST.fxL, fzL: REST.fzL, faL: REST.faL, fxR: REST.fxR, fzR: REST.fzR, faR: REST.faR, kL: REST.kL, kR: REST.kR, uL: 0, uR: 0 }]];
+/** With no hide, or no food, to go in: the left hand only holds the pack's mouth open meanwhile, or the right goes straight to the lid. */
+const load = (hide: boolean, food: boolean) => once([460, 1200, 640], film(...LOADS.flatMap(([t, p]): [number, Part][] => (!hide && t === 0.64 ? [[0.62, { ...L(0.46, 0.64, 0.08, 0.8, 0, 0.5, 0.4), lean: 0.86, turn: -0.35, twist: -0.6, py: 0.55 }]] : !hide && (t === 0.48 || t === 0.74) || !food && (t === 0.82 || t === 0.95) ? [] : [[t, p]]))), {
+  spot: [0.18, 0.1, -0.36], toward: [0, -1],
+  start: [{ at: 0.3, what: 'pull', k: 0.4 }, { at: 0.82, what: 'place', k: 0.7 }], beats: [...(hide ? [{ at: 0.02, what: 'grab', k: 0.4 }, { at: 0.23, what: 'shift', k: 0.5 }] as const : []), ...(food ? [{ at: 0.3, what: 'grab', k: 0.4 }, { at: 0.49, what: 'shift', k: 0.6 }] as const : []), { at: 0.64, what: 'pull', k: 0.7 }, { at: 0.8, what: 'shift', k: 0.5 }, { at: 0.97, what: 'place', k: 0.9 }], end: [{ at: 0.3, what: 'shift', k: 0.6 }],
   with(x, t) {
     const dig = 1 - ramp(0, 0.3, t); // what's to go in lies there, sunk in a little
     const a = path(t, [[0, 0.04, 0.07, -0.33], [0.49, 0.04, 0.07, -0.33], [0.64, 0.44, 0.76, 0.03], [0.76, 0.5, 0.5, 0.1]]), b = path(t, [[0, 0.32, 0.075, -0.33], [0.83, 0.32, 0.075, -0.33], [0.95, 0.52, 0.72, 0.05], [1.07, 0.52, 0.5, 0.12]]);
-    if (t < 0.78) x.props.push({ what: 'camp-hide', at: [a[0], a[1] - 0.25 * dig, a[2]], dir: [1, 0, 0.3 + ramp(0.5, 0.64, t)], size: 1 - 0.3 * ramp(0.64, 0.76, t) }); if (t < 1.09) x.props.push({ what: 'camp-sack', at: [b[0], b[1] - 0.3 * dig, b[2]], size: 1 - 0.3 * ramp(0.95, 1.07, t) });
+    if (hide && t < 0.78) x.props.push({ what: 'camp-hide', at: [a[0], a[1] - 0.25 * dig, a[2]], dir: [1, 0, 0.3 + ramp(0.5, 0.64, t)], size: 1 - 0.3 * ramp(0.64, 0.76, t) }); if (food && t < 1.09) x.props.push({ what: 'camp-sack', at: [b[0], b[1] - 0.3 * dig, b[2]], size: 1 - 0.3 * ramp(0.95, 1.07, t) });
   },
 });
 /** The straps eased off, the pack swung round and down to stand by you; and the shoulders rolled, that float up without it. Then on with it again, hardly anything in it now. */
-const EASE = film([0, {}], [0.2, { ...L(-0.12, 1.3, -0.165, 0.1, 1, -0.1, 0.2), ...R(0.12, 1.31, -0.165, -0.1, 1, -0.1, 0.2), cL: 1, cR: 1, lean: 0.14, py: 0.935, nod: 0.1 }], [0.3, { gL: 1, gR: 1, cR: 1, rx: 0.12, ry: 1.31, rz: -0.165, off: 0.04, py: 0.955, lean: 0.08, roll: -0.05 }], [0.48, { off: 0.55, lean: 0.42, twist: -0.42, roll: -0.12, turn: -0.4, nod: 0.2, py: 0.84, pz: 0.05, kL: 0.25, kR: 0.3, gL: 0.5, fxL: -0.14, fxR: 0.17 }],
+const EASES: [number, Part][] = [[0, {}], [0.2, { ...L(-0.12, 1.3, -0.165, 0.1, 1, -0.1, 0.2), ...R(0.12, 1.31, -0.165, -0.1, 1, -0.1, 0.2), cL: 1, cR: 1, lean: 0.14, py: 0.935, nod: 0.1 }], [0.3, { gL: 1, gR: 1, cR: 1, rx: 0.12, ry: 1.31, rz: -0.165, off: 0.04, py: 0.955, lean: 0.08, roll: -0.05 }], [0.48, { off: 0.55, lean: 0.42, twist: -0.42, roll: -0.12, turn: -0.4, nod: 0.2, py: 0.84, pz: 0.05, kL: 0.25, kR: 0.3, gL: 0.5, fxL: -0.14, fxR: 0.17 }],
   [0.68, { off: 1, lean: 0.74, twist: -0.6, roll: -0.12, turn: -0.4, nod: 0.12, py: 0.7, pz: 0.08, kL: 0.3, kR: 0.4, gL: 0, ...R(0.5, 0.66, 0.08, -0.9, 0, 0.4, 0.2), cR: 0 }], [0.78, { off: 1, py: 0.71, lean: 0.7, hR: 0.5 }], [0.9, { gR: 0 }], [0.98, { off: 1, lean: -0.06, twist: 0.06, turn: 0, roll: 0.03, nod: -0.05, py: 0.965, pz: 0, sL: 0.02, sR: -0.05, eL: 0.5, eR: 0.5 }],
   [1.1, { lean: -0.1, twist: 0.14, roll: 0.07, nod: -0.22, tilt: 0.1, sL: -0.3, sR: 0.25, eL: 0.8, eR: 0.7, py: 0.97 }], [1.26, { twist: -0.13, roll: -0.07, nod: -0.1, tilt: -0.12, sL: 0.25, sR: -0.3, eL: 0.7, eR: 0.8, lean: -0.05 }], [1.4, { twist: -0.1, roll: -0.03, nod: 0.12, tilt: 0, lean: 0.12, turn: -0.3, sL: REST.sL, sR: 0.1, eL: REST.eL, eR: REST.eR, off: 1, py: 0.95 }],
-  [1.56, { off: 0.96, lean: 0.6, twist: -0.5, py: 0.78, roll: -0.1, pz: 0.06 }], [1.76, { off: 0.4, lean: 0.3, twist: -0.2, py: 0.9, roll: -0.04 }], [1.96, { off: 0, lean: 0.12, twist: 0.16, turn: 0, roll: 0.05, py: 0.965, nod: 0 }], [2.2, { ...FREE, cL: 0, cR: 0, lean: REST.lean, twist: 0, roll: 0, py: REST.py, pz: 0, kL: REST.kL, kR: REST.kR, fxL: REST.fxL, fxR: REST.fxR, sR: REST.sR }]);
-const ease = once([240, 1100, 860], EASE, { start: [{ at: 0.8, what: 'grab', k: 0.3 }], beats: [{ at: 0.12, what: 'pull', k: 0.5 }, { at: 0.39, what: 'place', k: 0.9 }, { at: 0.78, what: 'shift', k: 0.3 }], end: [{ at: 0.24, what: 'grab', k: 0.3 }, { at: 0.72, what: 'shift', k: 0.5 }] });
+  [1.56, { off: 0.96, lean: 0.6, twist: -0.5, py: 0.78, roll: -0.1, pz: 0.06 }], [1.76, { off: 0.4, lean: 0.3, twist: -0.2, py: 0.9, roll: -0.04 }], [1.96, { off: 0, lean: 0.12, twist: 0.16, turn: 0, roll: 0.05, py: 0.965, nod: 0 }], [2.2, { ...FREE, cL: 0, cR: 0, lean: REST.lean, twist: 0, roll: 0, py: REST.py, pz: 0, kL: REST.kL, kR: REST.kR, fxL: REST.fxL, fxR: REST.fxR, sR: REST.sR }]];
+const ease = once([240, 1100, 860], film(...EASES), { start: [{ at: 0.8, what: 'grab', k: 0.3 }], beats: [{ at: 0.12, what: 'pull', k: 0.5 }, { at: 0.39, what: 'place', k: 0.9 }, { at: 0.78, what: 'shift', k: 0.3 }], end: [{ at: 0.24, what: 'grab', k: 0.3 }, { at: 0.72, what: 'shift', k: 0.5 }] });
+/** The same with wood on your shoulder: that goes down first, and then the pack. */
+const LATER = 1.18, STOOD: Part = { pz: 0, twist: 0, turn: 0, roll: 0, uL: 0, uR: 0, fpL: 0, fpR: 0, kL: REST.kL, kR: REST.kR, fxL: REST.fxL, fzL: REST.fzL, fxR: REST.fxR, fzR: REST.fzR };
+const both = (logs: readonly string[]) => once([200, 2320, 860], film(...UNLOADS.slice(0, 6), ...EASES.slice(1).map(([t, p], i): [number, Part] => [t + LATER, i ? p : { ...STOOD, ...p }])), {
+  ...BESIDE, start: [{ at: 0.9, what: 'grab', k: 0.3 }], beats: [{ at: 0.08, what: 'shift', k: 0.5 }, { at: 0.217, what: 'strike', k: 1 }, { at: 0.24, what: 'place', k: 0.6 }, { at: 0.56, what: 'pull', k: 0.5 }, { at: 0.69, what: 'place', k: 0.9 }], end: [{ at: 0.24, what: 'grab', k: 0.3 }, { at: 0.72, what: 'shift', k: 0.5 }],
+  with(x, t, h) { const S = onShoulder(h), k = ramp(0.2, 0.44, t), g = ramp(0.44, 0.71, t), at = between(between(S.at, [-0.05, 0.68, -0.2], k), HEAPED, g); at[0] -= 0.1 * Math.sin(Math.PI * k); wooden(x, logs, at, between(S.dir, [0.1 + 0.05 * g, 0, -1], k), between(S.up, [0.03, 1, 0], k), 0.05 * bump(0.76, 0.05, t)); },
+});
 
 // ---- Sleep
 
@@ -408,7 +424,7 @@ export const props: Record<string, Make> = {
   'camp-harp': (S) => { const b = new Build(); harp(b, S, [0, -0.012, 0], Math.PI / 2); return b; },
   'camp-figure': (S) => { const b = new Build(); carvedMan(b, S, [0, 0, 0], 0, 0.55); return b; },
   // Logs, as they lie on the shoulder; a hide rolled up and tied; a bag of food.
-  'camp-logs': (S) => shouldered(S.plain, ['log', 'log']), 'camp-log': (S) => { const b = new Build(), at = trs([-0.285, 0.365, 0.08], [0.02, -0.115, 4.2]), long = 1.18; b.add(S.plain, stem('log', 0.056, long, 45), 0xffffff, at); for (const e of [-1, 1]) for (const [w, c] of [[0.92, '#c9ab7c'], [0.45, '#9d8561']] as const) b.add(S.plain, new THREE.CircleGeometry(0.056 * (e > 0 ? 1 : 0.9) * w, 11).rotateY(e < 0 ? Math.PI : 0).translate(0, 0, e * (long / 2 + (w < 0.6 ? 0.002 : 0))), c, at); return b; },
+  ...Object.fromEntries(['log', 'green_birch', 'green_spruce'].flatMap((k) => [0, 1, 2, 3].map((i): [string, Make] => [`camp-log-${k}-${i}`, (S) => shouldered(S.plain, ['', '', '', ''].fill(k, i, i + 1))]))),
   'camp-hide': (S) => { const b = new Build().add(S.cloth, new THREE.CylinderGeometry(0.068, 0.072, 0.4, 12, 1).rotateX(Math.PI / 2), '#46372a'); for (const z of [-0.11, 0.12]) b.add(S.plain, new THREE.TorusGeometry(0.072, 0.006, 4, 12).translate(0, 0, z), '#33271c'); for (const e of [-1, 1]) b.add(S.plain, new THREE.TorusGeometry(0.036, 0.013, 5, 12).translate(0, 0, e * 0.2), '#7a6a52'); return b; },
   'camp-sack': (S) => (S.gear ? new Build().add(S.gear, gear('sack'), '#b8a27c', trs([0, -0.075, 0])) : new Build().ball(S.cloth, [0, 0.03, 0], [0.09, 0.11, 0.085], '#b8a27c', [0, 0, 0], 12)),
   // A fold of a blanket over you, from one side to the other: red wool with a pale stripe, a sleeping bag's quilting, or fur.
@@ -423,15 +439,23 @@ export const props: Record<string, Make> = {
 };
 export const acts: Record<string, Act> = {
   'eat-jerky': tear('camp-jerky'), 'eat-smoked': tear('camp-smoked'), 'eat-roast': tear('camp-roast'), 'eat-cake': tear('camp-cake'), 'eat-bar': tear('camp-foil'), 'eat-root': tear('camp-root'),
-  'eat-berries': tip('camp-berries'), 'eat-mix': tip('camp-nuts'), 'eat-bread': breaks, 'camp-drink': drink, 'camp-bind': bind, 'camp-wash': wash, 'camp-dress': dress, 'camp-write': write, 'camp-cards': cards, 'camp-harmonica': harmonica, 'camp-talk': talk, 'camp-wait': wait, 'camp-hoist': hoist, 'camp-unload': unload, 'camp-load': load, 'camp-ease': ease, 'sleep-blanket': sleep('camp-wool'), 'sleep-bag': sleep('camp-quilt'), 'sleep-robe': sleep('camp-fur'), 'sleep-bare': sleep(null), 'coat-open': coat(true), 'coat-close': coat(false), 'camp-tuck': tuck, 'camp-untuck': untuck, busy,
+  'eat-berries': tip('camp-berries'), 'eat-mix': tip('camp-nuts'), 'eat-bread': breaks, 'camp-drink': drink, 'camp-bind': bind, 'camp-wash': wash, 'camp-dress': dress, 'camp-write': write, 'camp-cards': cards, 'camp-harmonica': harmonica, 'camp-talk': talk, 'camp-wait': wait, 'camp-hoist': hoist(THREE_LOGS), 'camp-unload': unload(THREE_LOGS), 'camp-load': load(true, true), 'camp-ease': ease, 'sleep-blanket': sleep('camp-wool'), 'sleep-bag': sleep('camp-quilt'), 'sleep-robe': sleep('camp-fur'), 'sleep-bare': sleep(null), 'coat-open': coat(true), 'coat-close': coat(false), 'camp-tuck': tuck, 'camp-untuck': untuck, busy,
 };
 /** What each thing to eat is eaten as (its name in the rules). */
 const MEAL: Record<string, string> = { berries: 'eat-berries', mushrooms: 'eat-mix', trailmix: 'eat-mix', flour: 'eat-mix', roots: 'eat-root', bannock: 'eat-bread', bars: 'eat-bar', pemmican: 'eat-cake', tallow: 'eat-cake', fat: 'eat-cake', meat_dried: 'eat-jerky', meat_salted: 'eat-jerky', fish_dried: 'eat-smoked', fish_salted: 'eat-smoked', fish_cooked: 'eat-smoked', fish_raw: 'eat-smoked' };
-const JOBS: Record<string, string> = { drink: 'camp-drink', treat: 'camp-bind', tuck: 'camp-tuck', tucked: 'camp-untuck', wash: 'camp-wash', 'pitch-dress': 'camp-dress', wait: 'camp-wait', shoulder: 'camp-load', 'shoulder-wood': 'camp-hoist', setdown: 'camp-ease', write: 'camp-write', cards: 'camp-cards', harmonica: 'camp-harmonica', talk: 'camp-talk' };
-export function pick({ id, label, item, has }: Job): string {
+const JOBS: Record<string, string> = { drink: 'camp-drink', treat: 'camp-bind', tuck: 'camp-tuck', tucked: 'camp-untuck', wash: 'camp-wash', 'pitch-dress': 'camp-dress', wait: 'camp-wait', shoulder: 'camp-load', write: 'camp-write', cards: 'camp-cards', harmonica: 'camp-harmonica', talk: 'camp-talk' };
+/** One for the logs there are, or the things: `camp-hoist:log,green_birch`, `camp-load:hide`. */
+export function made(name: string): Act | null {
+  const [act, of = ''] = name.split(':'), logs = of.split(',');
+  return act === 'camp-hoist' ? hoist(logs) : act === 'camp-unload' ? unload(logs) : act === 'camp-ease' ? both(logs) : act === 'camp-load' ? load(logs.includes('hide'), logs.includes('food')) : null;
+}
+export function pick({ id, label, item, has, load: heft }: Job): string {
+  const logs = heft && (typeof heft.logs === 'number' ? Array<string>(Math.min(4, heft.logs)).fill('log') : heft.logs), wood = logs?.length ? `:${logs.join()}` : '';
   if (id === 'eat') return MEAL[item ?? ''] ?? 'eat-roast';
   if (id === 'sleep') return has('bag') ? 'sleep-bag' : has('robe') ? 'sleep-robe' : has('blanket') ? 'sleep-blanket' : 'sleep-bare';
   if (id === 'coat') return /^Open/.test(label ?? '') ? 'coat-open' : 'coat-close';
-  if (id === 'unshoulder') return /wood/.test(label ?? '') ? 'camp-unload' : 'camp-ease';
+  if (id === 'unshoulder' && /wood/.test(label ?? '')) return `camp-unload${wood}`;
+  if (id === 'shoulder' && heft) return `camp-load:${[heft.hide ? 'hide' : '', heft.meat ? 'food' : ''].filter(Boolean).join()}`;
+  if (id === 'shoulder-wood' || id === 'unshoulder' || id === 'setdown') return (id === 'shoulder-wood' ? 'camp-hoist' : 'camp-ease') + wood;
   return JOBS[id] ?? 'busy';
 }
