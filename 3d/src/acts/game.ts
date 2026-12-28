@@ -276,7 +276,7 @@ const drag = (B: Bulk): Act => {
  * shoulder, one side and then the other. What comes off goes round behind you into the pack, and you back up off it.
  */
 const wolfkill = (what: Blade): Act => ({
-  into: 520, beat: 860, out: 1000, least: 3, most: 3, spot: [0, 0.46, -0.4], low: 'squat',
+  into: 520, beat: 860, out: 1000, least: 3, most: 3, spot: [0, 0.46, -0.25], low: 'squat', // (close in: they've eaten it hollow, and what's left begins further off than its middle's allowed for)
   start: [{ at: 0.4, what: 'shift', k: 0.3 }, { at: 0.95, what: 'grab', k: 0.4 }],
   beats: what === 'knife' || what === 'flake' ? [{ at: 0.06, what: 'pull', k: 0.7 }, { at: 0.2, what: 'push', k: 0.6 }, { at: 0.33, what: 'pull', k: 0.7 }, { at: 0.46, what: 'free', k: 0.4 }] : [{ at: 0.1, what: 'swing', k: 0.4 }, { at: 0.18, what: 'strike', k: 0.8 }, { at: 0.4, what: 'strike', k: 0.9 }, { at: 0.48, what: 'free', k: 0.4 }],
   end: [{ at: 0.15, what: 'free', k: 0.7 }, { at: 0.55, what: 'place', k: 0.4 }],

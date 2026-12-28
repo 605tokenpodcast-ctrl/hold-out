@@ -311,6 +311,8 @@ export class Camp {
     return at;
   }
 
+  /** How something small of yours is turned where it stands. */
+  turnOf(st: Structure) { return ((st.id * 37) % 62) / 10; }
   /** Where the woodpile or the hide stands, if there is one. */
   pile(name: 'wood' | 'hide') { return this.parts.get(name)?.o.position ?? null; }
   /** The shade where what you've built meets the ground (#168); a fire lights its own. */
@@ -390,7 +392,7 @@ export class Camp {
         }, cx, ground, cz, facing(dx, dy)); o.updateMatrixWorld();
         // By itself, so that the shelter needn't be built again for it to be lit, or go out.
         if (st === lamp) { const q = this.leak(st, true); put(`lamp${st.id}`, `${st.type}${st.x},${st.y},${!!st.doorShut},${q}${look.gaps}`, (b) => { b.home = true; lamplit(b, M, st.type, !!st.doorShut, st.id, q, !look.gaps); }, cx, ground, cz, facing(dx, dy)); }
-        const hull = hullOf(st.type, stage, cx, ground, cz, dx, dy, !!st.doorShut); if (hull) this.hulls.push(hull);
+        const hull = hullOf(st.type, stage, cx, ground, cz, dx, dy, !!st.doorShut); if (hull) { hull.id = st.id; this.hulls.push(hull); }
         if (st.built) this.lips.push({ x: bx, z: bz, at: lipOf(st.type).map((p) => o.localToWorld(new THREE.Vector3(...p))) });
         for (let d = body.near + body.half * 0.7; d <= body.far - body.half * 0.4; d += body.half * 0.8) if (st.type !== 'leanto' || d > 1.2) this.solids.push({ x: cx + dx * d, z: cz + dy * d, r: body.half * 0.92 });
         for (let d = 0.1; d <= body.far - body.half * 0.5; d += 0.8) clear.push({ x: cx + dx * d, z: cz + dy * d, r: d < body.near ? 0.8 : body.half + 0.1 });
@@ -433,7 +435,7 @@ export class Camp {
       }
       // A snare over a hare's runway stands across it, where it really goes.
       const on = st.type === 'snare' ? this.runway?.(st.x, st.y) : null, X = on?.x ?? cx, Z = on?.z ?? cz;
-      const turn = on?.turn ?? (st.type === 'gillnet' ? 0.5 : st.type === 'rack' ? this.rackTurn(st) : ((st.id * 37) % 62) / 10);
+      const turn = on?.turn ?? (st.type === 'gillnet' ? 0.5 : st.type === 'rack' ? this.rackTurn(st) : this.turnOf(st));
       put(`st${st.id}`, `${st.type}${look}${st.type === 'rack' ? turn.toFixed(2) : ''}`, make, X, st.type === 'gillnet' && !netIced(g, st) ? 0 : on ? this.land.relief.at(X / S, Z / S) : y, Z, turn); target(r, h, X, Z);
     }
     // A kill too big to carry in one trip, and the moose the wolves pulled down.

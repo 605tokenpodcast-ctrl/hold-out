@@ -55,6 +55,8 @@ export interface PersonState {
   clutch?: number; jaw?: number;
   /** Height of the ground (metres, from the figure's own foot) at a spot by it, over the map. */
   ground?: (dx: number, dz: number) => number;
+  /** And how high open water stands there, the same way; null where there's none. */
+  water?: (dx: number, dz: number) => number | null;
 }
 
 /** Stride phase (radians) a second at a speed, under a load. */
@@ -290,9 +292,9 @@ export class Person {
       for (const n of KEYS) { const had = J[n]; J[n] += (t[n] - had) * k; this.rush[n] = (J[n] - had) / Math.max(dt, 0.004); }
       this.source = null;
     }
-    if (tool && !this.tools.get(tool)!.visible) for (const n of GRIPS) J[n] = t[n]; // it's in your hand from the first
+    if (tool && !busy && !this.tools.get(tool)!.visible) for (const n of GRIPS) J[n] = t[n]; // it's in your hand from the first
     for (const [n, o] of this.tools) o.visible = n === tool;
-    this.solve(dt, now, st, tool, held, { v, run, limp, ph, busy, abed }); this.show_(x.props, st);
+    this.solve(dt, now, st, tool, held, { v, run, limp, ph, busy, abed }); this.show_(dt, x.props, st);
     this.dress(dt, st); this.bear(dt, st, busy); this.show(dt, now, st, abed);
   }
 
@@ -300,15 +302,16 @@ export class Person {
    * A tool isn't just there: the right hand goes round behind the hip for it, and brings it out from under the pack; and puts it back there when it's done with.
    * Gives back what's in the hands meanwhile.
    */
-  private inHand: ToolKind | null = null; private fetch = 0;
+  private inHand: ToolKind | null = null; private fetch = 0; private hip: Partial<Hold> = {};
   private drawn(dt: number, t: Hold, want: ToolKind | null, held: [number, number] | null): { tool: ToolKind | null; held: [number, number] | null } {
     if (want && this.inHand) { this.inHand = want; this.fetch = 1; } else if (want || this.inHand) this.fetch = clamp(this.fetch + (want ? dt / 0.2 : -dt / 0.24));
-    if (want && this.fetch >= 1) this.inHand = want; else if (!want && this.fetch <= 0) this.inHand = null;
-    if (want === this.inHand) return { tool: want, held };
+    if (want && this.fetch >= 1) { if (!this.inHand && held && !Number.isNaN(held[1])) this.grip[1] = 1; this.inHand = want; } else if (!want && this.fetch <= 0) this.inHand = null;
     // The small of the back, on the right, wherever the chest is.
     const c = Math.cos(t.lean * 0.8), s = Math.sin(t.lean * 0.8), k = smooth(want ? this.fetch * 1.6 : 1), at = [0.2, t.py - 0.02 + s * 0.12, t.pz + 0.17 * c - s * 0.1];
+    this.hip = { tx: at[0], ty: at[1], tz: at[2], tu: 0.12, tv: -0.75, tw: 0.66, bu: 0.2, bv: 0.6, bw: 0.75 };
+    if (want === this.inHand) return { tool: want, held };
     if (want) { Object.assign(t, { gR: k, cR: 0, rx: at[0], ry: at[1], rz: at[2], ru: 0.15, rv: -0.5, rw: 0.85, wR: 0.5, hR: 0.4 }); return { tool: null, held: null }; }
-    Object.assign(t, { tx: at[0], ty: at[1], tz: at[2], tu: 0.12, tv: -0.75, tw: 0.66, bu: 0.2, bv: 0.6, bw: 0.75, wR: 0.5 }); return { tool: this.inHand, held: [NaN, 0] };
+    Object.assign(t, this.hip, { wR: 0.5 }); return { tool: this.inHand, held: [NaN, 0] };
   }
 
   /** The job in hand, or the leaving of it: once it's done you get up from it in your own time, unless you walk off, or start on another (`from`: as far down as you already were, if that's done the same way). */
@@ -320,7 +323,7 @@ export class Person {
       else this.acted = { doing: a.doing, ms: a.ms, from: A && A.doing.act.low && A.doing.act.low === a.doing.act.low ? clockAt(A.doing, A.ms, A.from).go : 0, left: false };
     } else if (A) {
       const done = lastsFor(A.doing); A.ms = Math.max(A.ms, A.left ? 0 : done) + (A.left ? dt * 1000 : 0); A.left = true;
-      if (moving || st.work || st.radio || A.ms > done + A.doing.act.out) this.acted = null;
+      if (moving || st.work || st.radio || A.ms > done + A.doing.act.out) { this.acted = null; this.leave(A.doing.act.stays ?? 0); }
     }
     return this.acted;
   }
@@ -331,19 +334,32 @@ export class Person {
   private source: unknown = null; private gap: Hold = { ...REST }; private slip: Hold = { ...REST }; private rush: Hold = { ...REST };
   private settle(dt: number, t: Hold, source: unknown, tool: ToolKind | null) {
     const J = this.j, O = this.gap, V = this.slip, w = 13, e = Math.exp(-w * dt);
-    if (this.source !== source) { this.source = source; for (const n of KEYS) { O[n] = J[n] - t[n]; V[n] = clamp(this.rush[n], -4, 4); } }
-    if (tool && !this.tools.get(tool)!.visible) for (const n of GRIPS) O[n] = V[n] = 0;
+    if (this.source !== source) { this.source = source; for (const n of KEYS) { O[n] = J[n] - t[n]; V[n] = clamp(this.rush[n], -1.6, 1.6); } }
+    if (tool && !this.tools.get(tool)!.visible) for (const n of GRIPS) { O[n] = (this.hip[n] ?? t[n]) - t[n]; V[n] = 0; } // out from behind the hip, to where it's wanted
     for (const n of KEYS) { const c = V[n] + w * O[n]; O[n] = (O[n] + c * dt) * e; V[n] = (V[n] - c * w * dt) * e; const had = J[n]; J[n] = t[n] + O[n]; this.rush[n] = (J[n] - had) / Math.max(dt, 0.004); }
   }
   /** What's in your hands or on the ground before you, besides the tool: made as it's first wanted, and kept by. */
   private things = new Map<string, THREE.Object3D>();
-  private clear() { for (const o of this.things.values()) { o.removeFromParent(); dispose(o); } this.things.clear(); }
+  private clear() { for (const o of this.things.values()) { o.removeFromParent(); dispose(o); } this.things.clear(); this.lain = []; }
+  /** What was still out when you left off: it stays where it lay for `ms`, and is gone a moment after, smaller and smaller (nobody's looking at it any more). */
+  private lain: { o: THREE.Object3D; at: THREE.Vector3; turn: THREE.Quaternion; size: number; ms: number }[] = [];
+  private leave(ms: number) {
+    this.lain = []; this.root.updateMatrixWorld();
+    for (const o of this.things.values()) if (o.visible) this.lain.push({ o, at: o.getWorldPosition(new V3()), turn: o.getWorldQuaternion(new Q4()), size: o.scale.x, ms });
+  }
+  /** Puts away at once whatever was left lying. */
+  tidy() { for (const l of this.lain) l.ms = 0; }
   /** What those are made of (acts/stuff.ts); `have`: how many of the models they're built from have come. */
   readonly stuffs: Stuffs; private have = 0;
-  private show_(props: Put[], st: PersonState) {
+  private show_(dt: number, props: Put[], st: PersonState) {
     const have = +gearReady() + +toolsReady() + +heldReady() + +cutReady() + +raisedReady(); if (have !== this.have) { this.have = have; this.clear(); }
     const R = this.root.rotation.y, s = Math.sin(R), c = Math.cos(R);
     for (const o of this.things.values()) o.visible = false;
+    if (this.lain.length) {
+      const back = _q3.copy(this.root.quaternion).invert();
+      for (const l of this.lain) { l.ms -= dt * 1000; const k = l.ms > 0 ? 1 : 1 + l.ms / 240; if (k <= 0 || props.length) { l.size = 0; continue; } l.o.visible = true; l.o.scale.setScalar(l.size * k); l.o.position.copy(l.at).sub(this.root.position).applyQuaternion(back); l.o.quaternion.copy(back).multiply(l.turn); }
+      this.lain = this.lain.filter((l) => l.size);
+    }
     const seen: Record<string, number> = {};
     for (const p of props) {
       const n = (seen[p.what] = (seen[p.what] ?? 0) + 1), key = `${p.what}#${n}`; let o = this.things.get(key);
@@ -351,11 +367,15 @@ export class Person {
       o.visible = true; o.scale.setScalar(p.size ?? 1);
       const [dx, dy, dz] = p.dir ?? [0, 0, -1], [ux, uy, uz] = p.up ?? [0, 1, 0], [x, y, z] = p.at ?? [0, 0, 0]; _z.set(-dx, -dy, -dz).normalize(); _y.set(ux, uy, uz).addScaledVector(_z, -_z.dot(_y)).normalize(); _x.crossVectors(_y, _z);
       o.quaternion.setFromRotationMatrix(_m.makeBasis(_x, _y, _z)); o.position.set(x, y, z);
-      if (p.hand) { const i = p.hand === 'R' ? 1 : 0, f = this.fists[i]; o.quaternion.premultiply(f.turn); o.position.applyQuaternion(f.turn).add(f.at); } else if (st.ground && y < 0.85) o.position.y += clamp(st.ground(x * c + z * s, z * c - x * s), -0.45, 0.45) * (1 - smooth((y - 0.25) / 0.6));
+      if (p.hand) { const i = p.hand === 'R' ? 1 : 0, f = this.fists[i]; o.quaternion.premultiply(f.turn); o.position.applyQuaternion(f.turn).add(f.at); } else if (st.ground && y < 0.85) o.position.y += this.surface(st, x * c + z * s, z * c - x * s) * (1 - smooth((y - 0.25) / 0.6));
     }
   }
+  /** Where a fist is, in the world. */
+  fist(side: 'L' | 'R', out: THREE.Vector3) { return this.root.localToWorld(out.copy(this.fists[side === 'R' ? 1 : 0].at)); }
+  /** What a hand comes down on over there: the ground, or the water standing on it. */
+  private surface(st: PersonState, dx: number, dz: number) { return st.ground ? clamp(Math.max(st.ground(dx, dz), st.water?.(dx, dz) ?? -9), -0.6, 0.45) : 0; }
   /** Where each fist is, and how it's turned: -z out of the thumb's side, y up the wrist. */
-  private fists = [0, 1].map(() => ({ at: new V3(), turn: new Q4(), ax: new V3(0, 0, -1) })); private grip = [0, 0]; private slide = [0, 1].map(() => ({ at: new V3(), ax: new V3(), on: '' })); private goal = [new V3(), new V3()]; private lies = [new V3(), new V3()];
+  private fists = [0, 1].map(() => ({ at: new V3(), turn: new Q4(), ax: new V3(0, 0, -1) })); private grip = [0, 0]; private slide = [0, 1].map(() => ({ at: new V3(), ax: new V3(), on: '', by: 0, along: false })); private goal = [new V3(), new V3()]; private lies = [new V3(), new V3()];
 
   /** Thumbs through the pack straps, wherever the chest is; and the left hand over the front of the logs on that shoulder. */
   private straps(t: Hold, s: 'L' | 'R', k: number, up: number) { const m = s === 'L' ? -1 : 1, h = s === 'L' ? 'l' : 'r', T = t as Record<string, number>; T[`g${s}`] = k; T[`c${s}`] = 1; T[`${h}x`] = m * 0.125; T[`${h}y`] = 1.27 + up; T[`${h}z`] = -0.165; T[`${h}u`] = m * -0.1; T[`${h}v`] = 1; T[`${h}w`] = -0.1; }
@@ -465,6 +485,8 @@ export class Person {
       me.x = this.root.position.x + x * cy + z * sy; me.z = this.root.position.z + z * cy - x * sy; me.a = this.root.rotation.y + this.toes[i]; me.y = this.off[i]; me.heel = heel;
     });
     // Hips: never further from a foot that bears you than the leg is long.
+    // (Down on a knee or sitting, it's the ground under them that bears you.)
+    if (busy) low = mix(low, land(J.px, J.pz), smooth((0.72 - J.py) / 0.2));
     const hips = P[B.pelvis].set(J.px, J.py - (st.deep ?? 0) * 0.02 * go + Math.max(-0.3, low), J.pz);
     // Turning where you stand, the hips are between the feet and the shoulders.
     const behind = [0, 1].map((i) => (1 - go) * clamp(this.toes[i] + (i ? J.faR : J.faL) * LIMB[i].sign, -0.8, 0.8));
@@ -517,21 +539,22 @@ export class Person {
     if (logs) { logs.quaternion.copy(chest).invert().multiply(_q.setFromEuler(_e.set(0.05 - lean * 0.12, tw, J.roll * 0.4, 'YXZ'))); logs.position.copy(RESTS).sub(_a.copy(RESTS).applyQuaternion(logs.quaternion)); hold.applyQuaternion(logs.quaternion).add(logs.position).applyQuaternion(chest).add(P[B.chest]); }
     // Where each hand is to be. As it takes hold of something, or lets it go, it's carried there from where it is; and a tool comes in the hand that has it.
     // What's low down is on the ground there, if that's higher or lower than under you.
-    const rise = (q: THREE.Vector3) => (q.y > 0.85 ? 0 : (land(q.x, q.z) - sole) * (1 - smooth((q.y - 0.25) / 0.6)));
+    const rise = (q: THREE.Vector3) => (q.y > 0.85 || abed ? 0 : this.surface(st, q.x * cy + q.z * sy, q.z * cy - q.x * sy) * (1 - smooth((q.y - 0.25) / 0.6)));
+    const lift = busy && T ? rise(_b.set(J.tx, J.ty, J.tz)) : 0; // (a tool goes up or down as one with the hands on it)
     const carry = _c.set(0, 0, 0), easy = 1 - Math.exp(-dt * 18), die = Math.exp(-dt * 13), want = [1, 0].map((i) => {
       const s = LIMB[i].sign, on = !!held && !Number.isNaN(held[i]), S = this.slide[i], F = this.fists[i]; this.grip[i] += ((on ? 1 : 0) - this.grip[i]) * easy;
-      const tug = i ? smooth(off * 8) * smooth((1 - off) * 8) : 0, w = clamp(Math.max(this.grip[i], i ? J.gR : J.gL, tug)), G = this.goal[i], ax = this.lies[i];
+      const tug = i ? smooth(off * 4) * smooth((1 - off) * 4) : 0, w = clamp(Math.max(this.grip[i], i ? J.gR : J.gL, tug)), G = this.goal[i], ax = this.lies[i];
       if (on) { G.set(J.tx, J.ty, J.tz).addScaledVector(dir, -(held![i])).add(carry); ax.copy(dir); } else {
         if (i) { G.set(J.rx, J.ry, J.rz); ax.set(J.ru, J.rv, J.rw).normalize(); } else { G.set(J.lx, J.ly, J.lz); ax.set(J.lu, J.lv, J.lw).normalize(); }
         const along = i ? J.cR : J.cL; if (along > 0.002) { if (logs && !i) G.lerp(hold, along); else G.lerp(_b.copy(G).sub(at('chest')).applyQuaternion(chest).add(P[B.chest]), along); ax.lerp(_b.copy(ax).applyQuaternion(chest), along).normalize(); }
       }
-      const mode = w < 0.02 ? '' : on ? tool! : 'hand'; if (mode !== S.on) { if (mode) { S.at.copy(F.at).sub(G); S.ax.copy(F.ax).sub(ax); if (S.at.length() > 1.2) S.at.setScalar(0); } S.on = mode; } else { S.at.multiplyScalar(die); S.ax.multiplyScalar(die); }
-      if (busy) G.y += rise(G);
+      const mode = w < 0.02 ? '' : on ? tool! : 'hand', by = on ? held![i] : 0; if (mode !== S.on || Math.abs(by - S.by) > 0.03) { S.along = mode === S.on; if (mode) { S.at.copy(F.at).sub(G); S.ax.copy(F.ax).sub(ax); if (S.at.length() > 1.2) S.at.setScalar(0); } S.on = mode; } else { S.at.multiplyScalar(die); S.ax.multiplyScalar(die); }
+      S.by = by; if (busy) G.y += on ? lift : rise(G);
       if (tug) { G.lerp(_b.set(0.05, 0.1, -0.02).applyQuaternion(Q[B.pack]).add(P[B.pack]), tug); ax.lerp(_b.set(-1, 0, 0).applyQuaternion(Q[B.pack]), tug).normalize(); }
-      G.add(S.at); ax.add(S.ax).normalize(); if (on && (i || !held || Number.isNaN(held[1]))) carry.copy(S.at);
+      G.add(S.at); ax.add(S.ax).normalize(); if (on && !S.along && (i || !held || Number.isNaN(held[1]))) carry.copy(S.at);
       return { w, s };
     });
-    if (T) { T.position.set(J.tx, J.ty, J.tz).add(carry); if (busy) T.position.y += rise(_b.set(J.tx, J.ty, J.tz)); _x.copy(dir).negate(); _y.set(-J.bu, -J.bv, -J.bw).addScaledVector(_x, -_y.dot(_x)).normalize(); _z.crossVectors(_y, _x); T.quaternion.setFromRotationMatrix(_m.makeBasis(_z, _y, _x)); }
+    if (T) { T.position.set(J.tx, J.ty, J.tz).add(carry); T.position.y += lift; _x.copy(dir).negate(); _y.set(-J.bu, -J.bv, -J.bw).addScaledVector(_x, -_y.dot(_x)).normalize(); _z.crossVectors(_y, _x); T.quaternion.setFromRotationMatrix(_m.makeBasis(_z, _y, _x)); }
     LIMB.forEach((l, i) => {
       const [bu, bf, bh] = l.bones, sh = P[bu].copy(l.shoulder).setY(l.shoulder.y + this.chest * 0.011).applyQuaternion(chest).add(P[B.chest]), { w, s } = want[1 - i];
       const S0 = i ? J.sR : J.sL, O = i ? J.oR : J.oL, E = i ? J.eR : J.eL, I = i ? J.iR : J.iL;

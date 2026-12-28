@@ -1,6 +1,6 @@
 /**
  * What the survivor does with its hands: every job in the game as a movement of its own. An act says how long it takes to get to it, how long a
- * stroke is, what's in the hands, where it lands, and when (for the sounds and the chips: beats.ts); people.ts puts it on the figure, and
+ * stroke is, what's in the hands, where it lands, and when (for the sounds and the chips); people.ts puts it on the figure, and
  * World3D.ts walks the figure up to the work. The acts themselves are in acts/, a file for each kind of work. Looks only: the rules never see them.
  */
 import type { Moment } from './foley';
@@ -17,8 +17,11 @@ export const swell = (a: number, b: number, c: number, d: number, t: number) => 
 /** A bump about `at`, `w` wide. */
 export const bump = (at: number, w: number, t: number) => Math.exp(-(((t - at) / w) ** 2));
 
-/** Something to be heard or seen at a moment: `at`, 0..1 of a stroke (or of getting there, or of leaving), and how hard, 0..1. */
-export interface Beat { at: number; what: Moment; k?: number }
+/**
+ * Something to be heard or seen at a moment: `at`, 0..1 of a stroke (or of getting there, or of leaving), and how hard, 0..1. `only`, `not`: in the first or the last stroke, or in
+ * all but that one. `chip`: a shaving comes away under that hand.
+ */
+export interface Beat { at: number; what: Moment; k?: number; only?: 'first' | 'last'; not?: 'first' | 'last'; chip?: 'L' | 'R' }
 
 /** Where you are in an act. */
 export interface Clock {
@@ -30,6 +33,10 @@ export interface Clock {
   n: number; u: number; of: number;
   /** How far through leaving it, 0..1 (0 till the work's done). */
   over: number;
+  /** How thick what you're at is, metres from its middle to its bark (a trunk; 0.065 for want of one). */
+  r: number;
+  /** Whether it came to anything: known only as you leave it, and not for every job. */
+  got?: boolean;
   /** A chance for this stroke that turns into the next one's as it ends, -1..1. */
   vary(k: number): number;
 }
@@ -68,15 +75,17 @@ export interface Act {
   beats?: Beat[]; start?: Beat[]; end?: Beat[];
   /** Chips fly from the spot at a strike, or snow, dirt or ice. */
   flies?: 'wood' | 'ice' | 'dirt' | 'needles';
+  /** How long what's on the ground is left there once you've got up from it or walked off, ms (gone at once, unless told). */
+  stays?: number;
   /** How you hold yourself, put on `h` (which stands at rest). */
   pose(h: Hold, c: Clock, x: Hands): void;
 }
-/** An act as it's being done, for so long. */
-export interface Doing { name: string; act: Act; of: number; into: number }
+/** An act as it's being done, for so long. `r`: how thick what it's done to is. */
+export interface Doing { name: string; act: Act; of: number; into: number; r?: number; /** Whether it came to anything, once that's known (a fish on the line). */ got?: boolean }
 
 /** How it fills about `ms`: whole strokes of it. */
-export function begin(name: string, act: Act, ms: number): Doing {
-  return { name, act, into: act.into, of: Math.round(clamp((ms - act.into) / act.beat, act.least ?? 1, act.most ?? 99)) || 1 };
+export function begin(name: string, act: Act, ms: number, r?: number): Doing {
+  return { name, act, r, into: act.into, of: Math.round(clamp((ms - act.into) / act.beat, act.least ?? 1, act.most ?? 99)) || 1 };
 }
 /** How long it's shown for before the job is done, ms. */
 export const lastsFor = (d: Doing) => d.into + d.of * d.act.beat;
@@ -85,15 +94,18 @@ export const lastsFor = (d: Doing) => d.into + d.of * d.act.beat;
 export function clockAt(d: Doing, ms: number, from = 0): Clock {
   const { act } = d, x = (ms - d.into) / act.beat, n = clamp(Math.floor(x), 0, d.of - 1), u = clamp(x - n), done = lastsFor(d), over = act.out ? clamp((ms - done) / act.out) : ms > done ? 1 : 0;
   return {
-    t: ms / 1000, go: over > 0 ? 1 - over : d.into ? mix(from, 1, clamp(ms / d.into)) : 1, n, u, of: d.of, over,
+    t: ms / 1000, go: over > 0 ? 1 - over : d.into ? mix(from, 1, clamp(ms / d.into)) : 1, n, u, of: d.of, over, r: d.r || 0.065, got: d.got,
     vary: (k) => (mix(luck(n, k), luck(n + 1, k), smooth(u)) - 0.5) * 2,
   };
 }
+/** Whether your pack's off and stood by your right side while you're at it. */
+export function packOff(d: Doing) { const h = { ...REST }; d.act.pose(h, clockAt(d, d.into + d.act.beat * 0.5), { tool: null, held: [NaN, NaN], props: [] }); return h.off > 0.5; }
 /** What's to be heard and seen between two moments of it, ms, in order, and whether it's the last stroke. */
 export function* beatsIn(d: Doing, was: number, now: number): Iterable<Beat & { last: boolean }> {
   const { act } = d, done = lastsFor(d), pass = (t: number) => t > was && t <= now;
   for (const b of act.start ?? []) if (pass(b.at * d.into + 1e-3)) yield { ...b, last: false };
-  for (let n = 0; n < d.of; n++) for (const b of act.beats ?? []) if (pass(d.into + (n + b.at) * act.beat + 1e-3)) yield { ...b, last: n === d.of - 1 };
+  const heard = (b: Beat, n: number) => { const is = (w?: 'first' | 'last') => w && n === (w === 'first' ? 0 : d.of - 1); return !(b.only && !is(b.only)) && !is(b.not); };
+  for (let n = 0; n < d.of; n++) for (const b of act.beats ?? []) if (heard(b, n) && pass(d.into + (n + b.at) * act.beat + 1e-3)) yield { ...b, last: n === d.of - 1 };
   for (const b of act.end ?? []) if (pass(done + b.at * act.out + 1e-3)) yield { ...b, last: true };
 }
 
@@ -144,7 +156,7 @@ export function path(u: number, rows: readonly (readonly number[])[], loops = fa
   const at = (i: number): readonly number[] => rows[loops ? (i + n) % n : clamp(i, 0, n - 1)], when = (i: number) => at(i)[0] + (loops ? Math.floor(i / n) : 0);
   let i = 0; while (i < (loops ? n - 1 : n - 2) && t >= when(i + 1)) i++;
   const a = when(i - 1), b = when(i), c = when(i + 1), d = when(i + 2), w = c - b || 1, k = (t - b) / w, P = at(i - 1), Q = at(i), R = at(i + 1), S = at(i + 2), k2 = k * k, k3 = k2 * k;
-  // As steep at each place as the way from the one before to the one after; flat where it turns back on itself, so it never overshoots.
+  // As steep at each place as the way from the one before to the one after; flat where it turns back on itself, and never so steep that it overshoots a short step beside a long one.
   const slope = (p: number, q: number, r: number, wa: number, wb: number) => { const x = wa ? (q - p) / wa : 0, y = wb ? (r - q) / wb : 0; return x * y <= 0 ? 0 : (x * wb + y * wa) / (wa + wb); };
-  return Q.slice(1).map((q, j) => { const m0 = slope(P[j + 1], q, R[j + 1], b - a, w) * w, m1 = slope(q, R[j + 1], S[j + 1], w, d - c) * w; return (2 * k3 - 3 * k2 + 1) * q + (k3 - 2 * k2 + k) * m0 + (3 * k2 - 2 * k3) * R[j + 1] + (k3 - k2) * m1; });
+  return Q.slice(1).map((q, j) => { const up = R[j + 1] - q, held = (m: number) => (m * up <= 0 ? 0 : Math.sign(m) * Math.min(Math.abs(m), 3 * Math.abs(up))), m0 = held(slope(P[j + 1], q, R[j + 1], b - a, w) * w), m1 = held(slope(q, R[j + 1], S[j + 1], w, d - c) * w); return (2 * k3 - 3 * k2 + 1) * q + (k3 - 2 * k2 + k) * m0 + (3 * k2 - 2 * k3) * R[j + 1] + (k3 - k2) * m1; });
 }

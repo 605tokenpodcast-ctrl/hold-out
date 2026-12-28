@@ -11,7 +11,7 @@ import * as water from './water';
 import * as wood from './wood';
 
 /** What there is to know of a job: the tool the action names, what you carry, and whether you're indoors. */
-export interface Job { id: string; tool?: string; /** As the list of actions words it, or what's eaten (its name in the rules). */ label?: string; item?: string; has(item: string): boolean; inside: boolean }
+export interface Job { id: string; tool?: string; /** As the list of actions words it, or what's eaten (its name in the rules). */ label?: string; item?: string; has(item: string): boolean; inside: boolean; /** Whether you're at an open hole in the ice, and whether what you're at is frozen in (a net). */ hole?: boolean; frozen?: boolean }
 /** One kind of work: its acts, which of them a job is (null: none of its), and what they have in the hands. */
 interface Trade { acts: Record<string, Act>; pick(j: Job): string | null; props?: Record<string, Make> }
 const TRADES: Trade[] = [wood, gather, game, water, hearth, craft, build, camp];
