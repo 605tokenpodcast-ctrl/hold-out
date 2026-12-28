@@ -7,7 +7,7 @@ import { sound } from '../../src/ui/sound';
 import { ready, rec, takesOf, type Take } from './clips';
 import { frozenCut } from './gearsounds';
 import { knifeWork, stroke } from './huntnoises';
-import { any, chip, on } from './noises';
+import { any, chip, on, reed } from './noises';
 import { chop } from './recordings';
 
 /**
@@ -77,6 +77,7 @@ export const JOBS: Record<string, Family> = {
   search: { reach: [h('grass', 0.05), h('leaf', 0.04, { late: 0.15 })], grab: [h('leaf', 0.05)], shift: [h('leaf', 0.05), h('cloth', 0.04)] },
   gear: { reach: [h('rummage', 0.07)], grab: [h('rummage', 0.07)], pull: [h('pack', 0.08)], place: [h('pack', 0.08), h('buckle', 0.03, { odds: 0.5, late: 0.15 })] },
   clothes: { reach: [h('cloth', 0.06)], pull: [h('cloth', 0.06)], grab: [h('cloth', 0.06)], place: [h('cloth', 0.05)] },
+  harp: { strike: (c) => reed(c.k) },
   haul: { reach: (c) => pulled(c), pull: (c) => pulled(c), push: (c) => pulled(c) },
 };
 /** Something heavy dragged a step: a piece out of a long drag, and your clothes. */
@@ -86,7 +87,7 @@ const LISTS: Record<string, string> = {
   ice: 'icehole shorehole rechip icetest', whet: 'sharpen', cast: 'fish', log: 'fuel-log fuel-gbirch fuel-gspruce bank bank-green', sticks: 'fuel-stick relight smoke', ash: 'damp putout choke', pot: 'boil cook tea tea-c broth fry render drink-raw', salt: 'salt salt-fish', pound: 'pound',
   dough: 'bannock', build: 'work build-leanto build-rack build-snare build-deadfall bwire', tarp: 'tarproof patch', hide: 'curtain robe', strips: 'rawhide', cord: 'mend cordage paracord snowshoes relace relash lash cordsnare', whittle: 'spear bowdrill fletch goggles icepicks carve blaze toboggan', bone: 'bonehook lamp-make',
   sew: 'mendwear pitch-dress', thatch: 'upkeep build-debris build-aframe build-cache', logs: 'build-cabin', stones: 'build-campfire build-cairn', snow: 'build-quinzhee vent', boughs: 'boughs chew', wood: 'deadfall', bark: 'bark pitch mcall', plants: 'berries mushrooms clear snareup bait', earth: 'roots', moss: 'moss study', pick: 'stones',
-  water: 'fill', wash: 'wash', net: 'check netup', tipup: 'tipup tipup-pull', search: 'seek lodge bcheck back', gear: 'shoulder shoulder-wood setdown unshoulder photo', clothes: 'coat tuck tucked sleep', haul: 'drag',
+  water: 'fill', wash: 'wash', net: 'check netup', tipup: 'tipup tipup-pull', search: 'seek lodge bcheck back', gear: 'shoulder shoulder-wood setdown unshoulder photo', clothes: 'coat tuck tucked sleep', haul: 'drag', harp: 'harmonica',
 };
 const FAMILY = new Map<string, string>(Object.entries(LISTS).flatMap(([f, ids]) => ids.split(' ').filter(Boolean).map((id) => [id, f] as const)));
 /** Which of these a job is, with this tool in your hand. */
@@ -110,16 +111,16 @@ function all(list: Heard[], c: Pick<Cue, 'k' | 'at'>, late = 0): boolean {
 const LIKE: Partial<Record<Moment, Moment[]>> = { grab: ['reach'], reach: ['grab'], push: ['pull', 'reach'], pull: ['push', 'reach'], place: ['grab', 'reach'], dig: ['reach'], strike: ['place', 'reach'] };
 const HANDS: Family = { reach: REACH, grab: [h('cloth', 0.04)], place: [h('cloth', 0.045)], shift: SHIFT };
 /** How loud a recording is that's asked for by its own name (`say`). */
-const LOUD: Record<string, number> = { chew: 0.05, crunch: 0.05, gulp: 0.045, drink: 0.07, paper: 0.04, camera: 0.09, zip: 0.05, bed: 0.08, breathcalm: 0.03, latch: 0.07, knock: 0.1, bowdraw: 0.08, bowshot: 0.12, rubber: 0.08, match: 0.08, crust: 0.08, twig: 0.05 };
+const LOUD: Record<string, number> = { chew: 0.05, crunch: 0.05, gulp: 0.045, drink: 0.07, paper: 0.04, camera: 0.09, zip: 0.05, bed: 0.08, breathcalm: 0.03, latch: 0.07, knock: 0.1, bowdraw: 0.08, bowshot: 0.12, rubber: 0.08, match: 0.08, crust: 0.08, twig: 0.05, splash: 0.1, flop: 0.09, icecrack: 0.09, rock: 0.12, axe: 0.29, clack: 0.2 };
 for (const f of Object.values(JOBS)) for (const d of Object.values(f)) if (Array.isArray(d)) for (const x of d) LOUD[x.of] ??= x.gain;
 export const loudOf = (say: string): number | undefined => LOUD[say];
 /** One movement of a job. Silent for any that has no sound of its own. */
 export function foley(c: Cue) {
   if (!on()) return;
   const cut = knifeWork(c.job);
+  if (c.say) { rec(c.say, { gain: (LOUD[c.say] ?? 0.05) * (c.k ?? 1), at: c.at, echo: c.at ? undefined : 0.02 }); return; }
   if (c.icy && (c.what === 'strike' || c.what === 'pull' || c.what === 'push' || c.what === 'reach')) return frozenCut();
   if (cut) { if (c.what === 'shift') all(SHIFT, c); else if (c.what === 'grab' || c.what === 'place') all([h('cloth', 0.03)], c); else stroke(cut); return; }
-  if (c.say) { rec(c.say, { gain: (LOUD[c.say] ?? 0.05) * (c.k ?? 1), at: c.at, echo: c.at ? undefined : 0.02 }); return; }
   const f = familyOf(c.job, c.tool), F = f ? JOBS[f] : HANDS, near = (LIKE[c.what] ?? []).find((m) => F[m]), does = F[c.what] ?? (near && f ? F[near] : undefined) ?? HANDS[c.what]; if (!does || (bare && (f === 'pot' || f === 'dough'))) return;
   if ((typeof does === 'function' ? does(c) : all(does, c)) || c.what === 'free' || c.what === 'shift' || c.what === 'grab' || (c.what === 'swing' && f !== 'cast')) return;
   const made = workFor(c.job, c.tool)?.sound; if (made) sound.work(made, c.edge ?? 60); // nothing recorded for it (yet)

@@ -207,7 +207,7 @@ const stones: Act = {
 /** Pack off, both knees down, and the fingers in under the moss: it's peeled back toward you in a mat that rolls up as it comes, and stuffed in the pack. */
 const moss: Act = {
   into: 640, beat: 950, out: 900, least: 2, most: 2, spot: [0, 0.03, -0.56], low: 'knees', flies: 'dirt',
-  start: [{ at: 0.2, what: 'reach', k: 0.6, say: 'buckle' }, { at: 0.72, what: 'place', k: 0.9, say: 'pack' }, { at: 0.9, what: 'shift', k: 0.6 }], beats: [{ at: 0.2, what: 'dig', k: 0.5 }, { at: 0.34, what: 'pull', k: 0.8 }, { at: 0.86, what: 'place', k: 0.7, say: 'rummage' }], end: [{ at: 0.32, what: 'grab', k: 0.8, say: 'pack' }, { at: 0.55, what: 'shift', k: 0.6 }, { at: 0.86, what: 'place', k: 0.6, say: 'buckle' }],
+  start: [{ at: 0.2, what: 'reach', k: 0.6, say: 'buckle' }, { at: 0.72, what: 'place', k: 0.9, say: 'pack' }, { at: 0.9, what: 'shift', k: 0.6 }], beats: [{ at: 0.2, what: 'dig', k: 0.5 }, { at: 0.34, what: 'pull', k: 0.8 }, { at: 0.86, what: 'place', k: 0.7, say: 'rummage' }], end: [{ at: 0.32, what: 'grab', k: 0.8, say: 'pack' }, { at: 0.55, what: 'shift', k: 0.6 }, { at: 0.75, what: 'place', k: 0.8, say: 'pack' }, { at: 0.86, what: 'place', k: 0.6, say: 'buckle' }],
   pose(h, c, x) {
     const u = c.u, g = since(c, this.into), v = c.vary(1), tug = Math.sin((u - 0.24) * 40) * 0.02 * swell(0.22, 0.28, 0.42, 0.5, u);
     const [py, pz, lean, tw, nod, turn] = path(u, [[0, 0.5, 0.1, 1, -0.2, 0.75, 0], [0.18, 0.54, 0.02, 1.28, 0.04, 0.8, 0], [0.3, 0.52, 0.08, 1.2, 0, 0.85, 0], [0.5, 0.44, 0.15, 0.92, -0.05, 0.85, 0], [0.62, 0.46, 0.14, 0.7, -0.35, 0.75, -0.2], [0.82, 0.5, 0.14, 0.62, -0.95, 0.6, -0.55], [1, 0.5, 0.1, 1, -0.2, 0.75, 0]], true);

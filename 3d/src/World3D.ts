@@ -714,7 +714,7 @@ export default class World3D implements World {
       const heft = g.s.heft;
       if (hunt) { g.stalk(a); if (g.s.quarry && !g.s.exit) { this.ui.save(); this.meet(finish); return; } } else a.run();
       if (doing) doing.got = g.count('fish_raw') > fish;
-      this.loadHeard(a.id, heft);
+      this.loadHeard(a.id, heft, !!act);
       if (a.id === 'door' && !this.room) door(!!g.shelterHere()?.doorShut); // (from inside you hear it as it meets its frame, or leaves it)
       if (brokeThrough(a.id, g, holes)) slosh();
       if (tree && had > 0 && g.amountOf(tree) <= 0) { this.plants.fell(tree, this.own.x, this.own.z); sound.fall({ x: tree.x + 0.5, y: tree.y + 0.5 }); }
@@ -722,7 +722,7 @@ export default class World3D implements World {
     });
   }
   // #293, #294: a load going up or coming down, and what's frozen.
-  private loadHeard(id: string, was: 'gear' | 'wood' | undefined) { const e = ends(id, this.g, was); if (e?.up) takeUp(e.wood); if (e?.down) { letDown(e.wood); if (e.clunk) this.later(130, () => clunk(3)); } this.placed = !!this.g.s.at; }
+  private loadHeard(id: string, was: 'gear' | 'wood' | undefined, shown = false) { const e = ends(id, this.g, was); if (e?.up && !shown) takeUp(e.wood); if (e?.down) { if (!shown) letDown(e.wood); if (e.clunk) this.later(130, () => clunk(3)); } this.placed = !!this.g.s.at; }
   /** When your tooth last let you know of itself, and how full you were a moment ago. */
   private sore = -1e9; private fed = -1;
   private chewed(text: string) { const b = bites(text); if (b === 'gnaw') gnaw(); if (b === 'tooth') { gnaw(); tooth(); this.sore = performance.now() + 600; } }

@@ -47,7 +47,7 @@ function at(h: Hold, s: Sat, side: 'L' | 'R', to: W, thumb: W, open = 0, out = 0
 /** What's heard as you do: a strap let go, the pack stood down beside you, your clothes, and a hand in it for what you need. */
 const SETTLE: Beat[] = [{ at: 0.08, what: 'grab', say: 'buckle', k: 0.8 }, { at: 0.24, what: 'shift', k: 0.5 }, { at: 0.55, what: 'place', say: 'pack', k: 0.8 }, { at: 0.7, what: 'shift', k: 0.3 }, { at: 0.84, what: 'grab', say: 'rummage', k: 0.4 }];
 /** And as you get up again, from so far through leaving it: your clothes, the pack swung up, its strap. */
-const UP = (stay: number): Beat[] => ([[0.3, 'shift', 0.5], [0.5, 'pull', 0.55, 'pack'], [0.94, 'grab', 0.6, 'buckle']] as const).map(([t, what, k, say]) => ({ at: stay + (1 - stay) * t, what, k, say }));
+const UP = (stay: number): Beat[] => ([[0.3, 'shift', 0.5], [0.5, 'pull', 0.5, 'pack'], [0.88, 'place', 0.8, 'pack'], [0.95, 'grab', 0.6, 'buckle']] as const).map(([t, what, k, say]) => ({ at: stay + (1 - stay) * t, what, k, say }));
 /** A shaving come free, and down among the leaves. */
 const FLICK = (at: number): Beat => ({ at, what: 'strike', say: 'leaf', k: 0.35, chip: 'R' });
 /** A cord pulled straight between two places, whatever's between them: a piece from either end, overlapping, so that it's as long as it has to be and no thicker. */
@@ -357,7 +357,7 @@ const GRAIN = unit(0.28, 0, -0.96);
 /** Splitting boards: the blade set along the grain on top of a birch log and tapped down into it with a billet, further on each time as the crack runs. With only a saw in the kit it's a wooden wedge that's driven. */
 const split = (kind: 'hatchet' | 'axe' | null): Act => ({
   into: KNEEL + 190, beat: 470, out: 1700, least: 4, most: 5, low: 'knees', stays: 4000, spot: [0, 0.18, -0.58], flies: 'wood',
-  start: [...DOWN_TO.map((q) => ({ ...q, at: q.at * 0.82 })), { at: 0.74, what: 'place', say: 'logroll', k: 0.6 }, { at: 0.93, what: 'grab', say: 'sticks', k: 0.6 }], beats: [{ at: 0.5, what: 'strike', say: 'peg', k: 0.8 }, { at: 0.56, what: 'free', say: 'snap', k: 0.4, only: 'last' }], end: [{ at: 0.1, what: 'free', say: 'wrench', k: 0.8 }, ...UP(0.36)],
+  start: [...DOWN_TO.map((q) => ({ ...q, at: q.at * 0.9 })), { at: 0.74, what: 'place', say: 'logroll', k: 0.6 }, { at: 0.93, what: 'grab', say: 'sticks', k: 0.6 }], beats: [{ at: 0.5, what: 'strike', say: 'peg', k: 0.8 }, { at: 0.56, what: 'free', say: 'snap', k: 0.4, only: 'last' }], end: [{ at: 0.1, what: 'free', say: 'wrench', k: 0.8 }, ...UP(0.36)],
   pose(h, c, x) {
     const s = kneel(h, c, 1.0, 0.36), u = c.u, v = c.vary(1), hit = path(u, [[0, 0.75], [0.2, 1], [0.32, 0.96], [0.5, 0], [0.56, 0.06], [0.78, 0.4], [1, 0.75]])[0] * (1 + 0.1 * v), sunk = 0.024 * smooth((u - 0.48) / 0.05) * (c.n === c.of - 1 ? 1 : 1 - ramp(0.64, 0.86, u)), wrench = swell(0.02, 0.1, 0.16, 0.26, c.over), done = ramp(0.2, 0.34, c.over), along = kind ? 0.055 * (c.n + ramp(0.62, 0.95, u)) : 0.022 * (c.n + ramp(0.62, 0.95, u)) - 0.08, crack = 0.3 + 0.13 * (c.n + ramp(0.48, 0.6, u)), far = kind === 'axe' ? 0.6 : 0.3, deep = kind === 'axe' ? 0.2 : 0.117, held = kind === 'axe' ? -0.33 : 0, ms = c.t * 1000;
     const H = off([-0.045, 0.172 + (kind ? deep : 0.085) - (kind ? 0.006 : 0.018) - sunk + 0.02 * ramp(0.62, 0.8, u) * (1 - ramp(0.8, 1, u)), -0.52], GRAIN, along), grip = off(H, GRAIN, -far), lie: V = [0.07 * wrench, 0, 0];

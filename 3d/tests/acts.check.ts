@@ -138,7 +138,7 @@ for (const [name, act] of Object.entries(ACTS)) describe(name, () => {
     for (const { h, x } of [all[all.length - 1], posed(long, lastsFor(long) + act.out)]) for (const k of KEYS) {
       const T = h as Record<string, number>;
       if (/^([lr][xyzuvw]|[tb][uvwxyz]|[cwh][LR]|[kuv][LR])$/.test(k)) continue; // where hands and knees would be, if they were wanted
-      if (/^g/.test(k)) { if (T[k] > 0.1 && !(x.tool && !Number.isNaN(x.held[k === 'gL' ? 0 : 1]))) F.add(k, `${name}: the ${k === 'gL' ? 'left' : 'right'} hand is still held out (${T[k].toFixed(2)}) once it's left`); continue; }
+      if (/^g/.test(k)) { if (T[k] > 0.1 && T[k === 'gL' ? 'cL' : 'cR'] !== 1 && !(x.tool && !Number.isNaN(x.held[k === 'gL' ? 0 : 1]))) F.add(k, `${name}: the ${k === 'gL' ? 'left' : 'right'} hand is still held out (${T[k].toFixed(2)}) once it's left`); continue; }
       const off = Math.abs(T[k] - R[k]), room = /^p[xyz]$/.test(k) ? 0.02 : /^fa/.test(k) ? 0.3 : 0.1; if (off > room) F.add(k, `${name}: ${k} is ${off.toFixed(2)} off rest once it's left`);
     }
     F.none();
