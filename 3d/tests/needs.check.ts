@@ -2,10 +2,15 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
+import { begin } from '../src/acts';
+import { ACTS } from '../src/acts/index';
+import { loadActs } from '../src/acts/late';
 import { BONE } from '../src/figure';
 import { unpackModel } from '../src/models';
 import { FACE, NEEDS, POSE, SKIN, TURN, mixed, needsOf, shown, stance, type Need, type State } from '../src/needs';
 import { Person, strideRate, type PersonState } from '../src/people';
+
+await loadActs();
 
 const fine: State = { stomach: 1500, slow: 1, lost: 0, hydration: 85, fatigue: 10, morale: 60, core: 98.6, wetness: 0, cut: -1, sprain: 0, ill: 0, blind: 0, glare: 0 };
 const BAD: Record<Exclude<Need, 'cheer'>, Partial<State>> = { hungry: { stomach: 0, slow: 1.25 }, thirsty: { hydration: 8 }, tired: { fatigue: 95 }, low: { morale: 5 }, fedup: { morale: 37 }, cold: { core: 94 }, soaked: { wetness: 90 }, hurt: { cut: 2000 }, sick: { ill: 2000 }, blind: { blind: 60 } };
@@ -62,7 +67,7 @@ describe('what the survivor needs', () => {
       }
       p.dispose(); return { moved, down: down / (to - from), high: high / (to - from) };
     };
-    const walk = (i: number) => ({ stride: i * strideRate(2) / 60, speed: 2 }), run = (i: number) => ({ stride: i * strideRate(6) / 60, speed: 6 }), chop = (i: number) => ({ work: { pose: 'chop' as const, frameMs: 120, ms: i * 1000 / 60, tool: 'axe' } }), kneel = (i: number) => ({ work: { pose: 'kneel' as const, frameMs: 120, ms: i * 1000 / 60 } });
+    const walk = (i: number) => ({ stride: i * strideRate(2) / 60, speed: 2 }), run = (i: number) => ({ stride: i * strideRate(6) / 60, speed: 6 }), long = (n: string) => ({ ...begin(n, ACTS[n], 3000), of: 99 }), axe = long('fell-axe'), saw = long('fell-saw'), chop = (i: number) => ({ act: { doing: axe, ms: i * 1000 / 60 } }), kneel = (i: number) => ({ act: { doing: saw, ms: i * 1000 / 60 } });
     for (const [what, how] of Object.entries({ walk, run, chop, kneel })) {
       const [well, low, worse] = [60, 26, 12].map((m) => carried(m, how));
       expect(low.down - well.down, `${what}: the head hangs`).toBeGreaterThan(0.05); expect(worse.down - low.down, `${what}: lower still`).toBeGreaterThan(0.05);

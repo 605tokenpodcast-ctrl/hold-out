@@ -65,6 +65,8 @@ export class FarCountry {
   about() { return { yard: yardOf(this.g), moose: this.herd?.about() ?? [], sled: this.sled.about() }; }
   /** What's sliding along behind you, for its sound. */
   get drags() { return this.sled.drags; }
+  /** Your toboggan's in your hands, and so not where it stood. */
+  set sledAway(on: boolean) { this.sled.away = on; }
   /** Out of season there's none of it in the world at all. */
   private wake() { if (this.awake || this.g.season < SOON) return; this.awake = true; void loadModel('sled'); this.group.add(this.droppings.mesh, this.ravens.mesh, this.worn.mesh, this.sled.group); }
   private ahead: Coming[] | null = null; private cow: Creature | null = null;

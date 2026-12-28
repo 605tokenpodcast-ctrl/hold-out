@@ -576,17 +576,12 @@ export class Plants {
     this.blazeKey = key;
     for (const c of [...this.blazes.children]) dispose(c);
     if (!this.blazes.parent) this.group.add(this.blazes);
-    const b = new Build(), m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    const b = new Build();
     let n = 0;
     for (const id of ids) {
       const sp = this.spots.get(id);
       if (!sp || g.amountOf(sp.o) <= 0) continue;
-      m.fromArray(sp.m).decompose(p, q, sc);
-      const birch = sp.o.type === 'birch', w = sc.x, y = birch ? 1.45 : 1.7; // over the droop of a spruce's lowest boughs
-      // The trunks aren't quite straight: where the middle is at that height, and for a spruce how thick it is there (as art/blender/tree2.py bends and tapers it). The spruce made in code is.
-      const up = y / sc.y, bent = !birch && this.mats.needles ? Math.min(1, up / 2) * 0.02 : 0;
-      const lx = birch ? 0.052 * w : (Math.sin(up * 0.9) * bent + (bent && 0.004)) * w, lz = birch ? (this.mats.spray ? -0.046 : 0.02) * w : (Math.cos(up * 1.2) - 1) * bent * w, cr = Math.cos(sp.r), sr = Math.sin(sp.r);
-      const at: V = [sp.x + lx * cr + lz * sr, sp.y + y, sp.z - lx * sr + lz * cr], rad = (birch ? (this.mats.spray ? 0.119 : 0.112) : bent ? 0.157 * Math.pow(1 - Math.min(0.9, up / 8.6), 0.85) + 0.007 : 0.124) * w;
+      const birch = sp.o.type === 'birch', T = this.trunkAt(sp, birch ? 1.45 : 1.7), rad = T.r, at: V = [T.x, T.y, T.z]; // over the droop of a spruce's lowest boughs
       for (const side of [0.4, 0.4 + Math.PI * 2 / 3, 0.4 + Math.PI * 4 / 3]) {
         // A dark lip of cut bark, and the wood inside it.
         b.add(this.mats.blaze, scar(rad * 1.04, 0.98, birch ? 0.29 : 0.4), birch ? '#4b3524' : '#2a1b10', trs(at, [0, sp.r + side, 0]));
@@ -595,6 +590,16 @@ export class Plants {
       }
     }
     if (n) this.blazes.add(b.group());
+  }
+
+  /**
+   * The middle of a trunk `y` metres up it, and how thick it is there. They aren't quite straight, and a spruce tapers (as art/blender/tree2.py bends and tapers it);
+   * the spruce made in code is.
+   */
+  trunkAt(sp: Spot, y: number): { x: number; y: number; z: number; r: number } {
+    const w = Math.hypot(sp.m[0], sp.m[1], sp.m[2]), up = y / Math.hypot(sp.m[4], sp.m[5], sp.m[6]), birch = sp.o.type === 'birch', bent = !birch && this.mats.needles ? Math.min(1, up / 2) * 0.02 : 0;
+    const lx = birch ? 0.052 * w : (Math.sin(up * 0.9) * bent + (bent && 0.004)) * w, lz = birch ? (this.mats.spray ? -0.046 : 0.02) * w : (Math.cos(up * 1.2) - 1) * bent * w, c = Math.cos(sp.r), s = Math.sin(sp.r);
+    return { x: sp.x + lx * c + lz * s, y: sp.y + y, z: sp.z - lx * s + lz * c, r: (birch ? (this.mats.spray ? 0.119 : 0.112) : bent ? 0.157 * Math.pow(1 - Math.min(0.9, up / 8.6), 0.85) + 0.007 : 0.124) * w };
   }
 
   /** Somewhere on a spruce's lowest boughs that meltwater gathers (#207): the tips on the side toward `eye` (metres), where a drop falls in plain sight, `u` 0..1 to pick between them. */
@@ -802,7 +807,17 @@ export class Plants {
     this.group.add(g);
     this.falling.push({ g, t: 0, ax: dz / l, az: -dx / l });
   }
+  /** A blow to a trunk, `k` (0..1) hard, along (dx, dz): it shivers all the way up. */
+  struck(sp: Spot, dx: number, dz: number, k: number) {
+    const l = Math.hypot(dx, dz) || 1, c = Math.cos(sp.r) / l, s = Math.sin(sp.r) / l; this.shaken = { t: 0, k: 0.0034 * k, x: dx * c - dz * s, z: dx * s + dz * c }; U.shake.value.set(sp.x, sp.z, 0, 0);
+  }
+  private shaken: { t: number; k: number; x: number; z: number } | null = null;
+  private shiver(dt: number) {
+    const K = this.shaken, V = U.shake.value; if (!K) return;
+    K.t += dt; const a = K.k * Math.exp(-K.t * 4.2) * Math.sin(K.t * 34); if (K.t > 1.3) { this.shaken = null; V.z = V.w = 0; } else { V.z = K.x * a + 1e-9; V.w = K.z * a; }
+  }
   private fallStep(dt: number) {
+    this.shiver(dt);
     for (const f of [...this.falling]) {
       f.t += dt;
       const a = Math.min(1.5, 1.5 * Math.pow(Math.min(1, f.t / 1.3), 2.6)) + (f.t > 1.3 ? Math.sin((f.t - 1.3) * 16) * 0.03 * Math.exp(-(f.t - 1.3) * 6) : 0);
@@ -914,6 +929,7 @@ const FOOT: Pick<Patch, 'uniforms' | 'vpars' | 'vmain' | 'pars' | 'color'> = {
   // Where the trunk above is cut away, its foot goes with it, or a star of roots is left lying there.
   color: `if (uCut > 0.5 && vLow < 1.0) {
     vec3 ab = uMe - uEye; float t = clamp(dot(vStem - uEye, ab) / dot(ab, ab), 0.0, 1.0), stay = t < 0.985 ? smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(vStem, uEye + ab * t)) : 1.0;
+    if (uWork.z > 0.5 && distance(vStem.xz, uWork.xy) < 0.35) stay = 1.0;
     keep = min(keep, mix(stay, 1.0, smoothstep(0.6, 1.0, vLow))); if (keep < 0.06 || uSoft < 0.5 && keep < dither(gl_FragCoord.xy)) discard;
   }
   if (uSnow > 0.25 || uRime > 0.0) {

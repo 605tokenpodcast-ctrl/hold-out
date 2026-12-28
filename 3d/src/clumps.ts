@@ -29,17 +29,19 @@ export class Clumps {
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.frustumCulled = false; this.mesh.count = 0; this.mesh.visible = false;
   }
 
+  /** Lets one go off a bough now. */
+  let(h: Hang) {
+    const ground = this.floor(h.x, h.z), high = h.y - ground; if (this.lumps.length >= MOST - 1 || high < 0.8) return;
+    this.lumps.push({ x: h.x, y: h.y, z: h.z, vx: -0.15 * Math.random(), vy: 0, vz: (Math.random() - 0.5) * 0.2, size: 0.085 + Math.random() * 0.07, ground, hit: Math.random() < 0.6 ? h.y - Math.min(high * 0.5, 0.45 + Math.random() * 0.8) : -1e9, a: Math.random() * 6, b: Math.random() * 6, spin: (Math.random() < 0.5 ? -1 : 1) * (3 + Math.random() * 4) });
+    this.dust(h.x, h.y, h.z, 0.35);
+  }
   /** `gap`: clumpGap. `from` picks a bough near you, if there is one. */
   update(dt: number, gap: number | null, from: () => Hang | null) {
     // They come on the gusts, several close together and then none for a while.
     this.t += dt;
     if (gap !== null && (this.wait = Math.min(this.wait, gap * 1.6) - dt * Math.max(0.15, 0.9 + Math.sin(this.t * 0.9) + 0.6 * Math.sin(this.t * 2.3 + 1))) <= 0) {
       this.wait = gap * (0.5 + Math.random());
-      const h = this.lumps.length < MOST - 1 ? from() : null, ground = h ? this.floor(h.x, h.z) : 0, high = h ? h.y - ground : 0;
-      if (h && high > 0.8) {
-        this.lumps.push({ x: h.x, y: h.y, z: h.z, vx: -0.15 * Math.random(), vy: 0, vz: (Math.random() - 0.5) * 0.2, size: 0.085 + Math.random() * 0.07, ground, hit: Math.random() < 0.6 ? h.y - Math.min(high * 0.5, 0.45 + Math.random() * 0.8) : -1e9, a: Math.random() * 6, b: Math.random() * 6, spin: (Math.random() < 0.5 ? -1 : 1) * (3 + Math.random() * 4) });
-        this.dust(h.x, h.y, h.z, 0.35);
-      }
+      const h = this.lumps.length < MOST - 1 ? from() : null; if (h) this.let(h);
     }
     const on: Lump[] = [];
     for (const l of this.lumps) {

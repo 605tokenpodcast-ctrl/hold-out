@@ -6,9 +6,12 @@ import { meltHiss } from '../../src/ui/sound-mix';
 import { clamp } from './kit';
 import { scan } from './scans';
 
-/** The jobs that have a pot or pan steaming. */
+/** The jobs that blacken the pot. */
 const HOT = new Set(['boil', 'cook', 'tea', 'tea-c', 'broth']);
-export const steams = (id: string) => HOT.has(id);
+/** And those with something steaming or spitting on the fire: off the pot, or off what's held over it in a pan or on a stick. */
+const STEAMS: Record<string, 'pot' | 'pan'> = { boil: 'pot', tea: 'pot', 'tea-c': 'pot', broth: 'pot', render: 'pot', cook: 'pan', fry: 'pan', bannock: 'pan' };
+export const steamOff = (id: string): 'pot' | 'pan' | false => STEAMS[id] ?? false;
+export const steams = (id: string) => steamOff(id) !== false;
 
 /** How often this run's pot has been over a fire, counted from the run's own record of what you did, so it's the same after a reload. */
 export class PotUse {

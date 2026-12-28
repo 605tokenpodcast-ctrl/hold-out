@@ -14,10 +14,10 @@ type V = [number, number, number];
 export const lampOwned = (g: Game) => g.count('lamp') > 0;
 export const lampBurns = (g: Game) => lampOwned(g) && lampLit(g);
 
-/** Where it stands in each room: on the end of a piece of log this high and half this wide across, by the bed, with its wick turned `turn` from the room's right. A debris hut has no height to spare. */
+/** Where it stands in each room: on the end of a piece of log this high and half this wide across, by the bed, with its wick turned `turn` from the room's right: where your hand comes to as you squat to light it. A debris hut has no height to spare. */
 export interface LampSpot { at: V; high: number; wide: number; turn: number }
 export const LAMP_AT: Record<'cabin' | 'aframe' | 'debris', LampSpot> = {
-  cabin: { at: [0.55, 0, -1.6], high: 0.33, wide: 0.2, turn: -1.2 }, aframe: { at: [-1.02, 0, -0.3], high: 0.2, wide: 0.17, turn: -0.5 }, debris: { at: [-0.5, 0, -0.3], high: 0.075, wide: 0.15, turn: -0.4 },
+  cabin: { at: [0.55, 0, -1.6], high: 0.3, wide: 0.2, turn: -1.2 }, aframe: { at: [-1.02, 0, -0.3], high: 0.28, wide: 0.17, turn: -0.5 }, debris: { at: [-0.5, 0, -0.27], high: 0.1, wide: 0.15, turn: -0.4 },
 };
 /** Its light: gold where a fire's is orange, how strong, how far it goes, how fast it thins out, and how far over the flame and out into the room it comes from (any nearer, the stone and the wall by it burn out to white, and what it stands on is black). */
 export const LAMP = { color: 0xffbe74, power: 4.4, reach: 7.5, decay: 1.45, over: 0.24, out: 0.1 } as const;

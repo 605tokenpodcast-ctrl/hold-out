@@ -1,44 +1,38 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { POSE_FRAMES, workFor } from '../../src/game/work-look';
+import { ACTS, actFor } from '../src/acts/index';
+import { saysOf } from '../src/acts';
 
 const page = globalThis as unknown as Record<string, unknown>;
 page.window ??= { innerWidth: 800, innerHeight: 600, addEventListener() {} };
 page.document ??= { addEventListener() {} };
 page.matchMedia ??= () => ({ matches: false });
-const { JOBS, familyOf, foley, momentAt } = await import('../src/foley');
+const { JOBS, familyOf, foley, loudOf } = await import('../src/foley');
 const { knifeWork } = await import('../src/huntnoises');
-const { begins } = await import('../src/clips');
-const { handWork } = await import('../src/handwork');
+const { begins, kindOf, unpack } = await import('../src/clips');
 
 const file = (p: string) => readFileSync(new URL(p, import.meta.url)).toString();
 /** Every job the rules have, by its id in the code. */
 const ids = [...new Set(['camp', 'fire', 'food', 'game', 'hides', 'hunting', 'carcass', 'carving', 'country', 'deep-winter', 'flue', 'frozen', 'load', 'medical', 'mind', 'quinzhee', 'tinder', 'toboggan', 'trapline', 'wear', 'wild-days', 'wildlife', 'winter', 'winter-days', 'wood', 'camera'].flatMap((f) => [...file(`../../src/sim/${f}.ts`).matchAll(/\bact\('([a-z-]+)'/g)].map((m) => m[1])))];
 
 describe('what your hands are heard doing', () => {
-  it('has a sound for every job that is shown being done', () => {
+  it('has a sound for every job that is shown being done, at the moments of its own movement', () => {
     expect(ids.length).toBeGreaterThan(80);
-    // Heard some other way: at the fire's own timing (deeds.ts), in the hunt (stalk.ts), or silent on purpose.
-    const other = new Set(['hunt', 'sling', 'bbow', 'call', 'sweep', 'wait', 'door', 'wolfkill', 'gutpile']);
-    // Not drawn, and heard as a whole (begun), by the words of it, or not at all.
-    const whole = new Set(['write', 'cards', 'harmonica', 'talk', 'lamp', 'sleep', 'tucked', 'coat', 'photo', 'render', 'eat', 'drink']);
-    const bad: string[] = [];
-    for (const id of ids) {
-      if (other.has(id)) continue;
-      for (const tool of id === 'fell' || id === 'snag' ? ['axe', 'saw', 'hatchet'] : [undefined]) {
-        const { work } = handWork(id, tool, () => true);
-        if (!work) { const f = familyOf(id, tool); if (!whole.has(id) && !(f && Array.isArray(JOBS[f].place ?? JOBS[f].pull ?? JOBS[f].reach))) bad.push(`${id}: not drawn, and not heard`); continue; }
-        const moments = Array.from({ length: POSE_FRAMES }, (_, f) => momentAt(work, f)).filter((m) => m !== null); if (!moments.length) bad.push(`${id}: no beat`);
-        if (knifeWork(id)) continue;
-        const f = familyOf(id, tool); if (!f || !JOBS[f] || !moments.some((m) => JOBS[f][m])) bad.push(`${id} (${f}): ${moments}`);
-      }
+    // Heard some other way: at the fire's own timing (deeds.ts), as it shuts (noises.ts), by how hard it's frozen (gearsounds.ts), or it's only waiting.
+    const other = new Set(['sweep', 'choke', 'damp', 'door', 'wolfkill', 'wait']), bad = new Set<string>();
+    for (const id of ids) if (!other.has(id)) for (const tool of id === 'fell' || id === 'snag' ? ['axe', 'saw', 'hatchet'] : [undefined]) for (const all of [false, true]) for (const inside of [false, true]) {
+      const name = actFor({ id, tool, label: '', inside, has: () => all }); if (!name) { bad.add(`${id}: not shown`); continue; } if (name === 'busy') continue;
+      const act = ACTS[name], beats = [...(act.start ?? []), ...(act.beats ?? []), ...(act.end ?? [])], f = familyOf(id, tool);
+      if (!beats.length) bad.add(`${id} (${name}): no moments`); else if (!knifeWork(id) && !beats.some((b) => b.say || f && JOBS[f][b.what])) bad.add(`${id} (${f}, ${name}): ${beats.map((b) => b.what)}`);
     }
-    expect(bad).toEqual([]);
+    expect([...bad]).toEqual([]);
+  });
+  it('asks only for recordings there are', () => {
+    const there = new Set(['sounds', 'foley'].flatMap((k) => { const b = readFileSync(new URL(`../src/art/${k}.bin`, import.meta.url)); return unpack(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer).map((c) => kindOf(c.name)); }));
+    expect(there.size).toBeGreaterThan(80); expect(Object.entries(ACTS).flatMap(([n, a]) => saysOf(a).filter((k) => !there.has(k) || !loudOf(k)).map((k) => `${n}: ${k}`))).toEqual([]);
   });
   it('swings before it strikes, and saws both ways', () => {
-    const axe = workFor('fell', 'axe')!, saw = workFor('fell', 'saw')!, of = (w: typeof axe) => [0, 1, 2, 3].map((f) => momentAt(w, f));
-    expect(of(axe)).toEqual([null, 'swing', 'strike', 'free']); expect(of(saw)).toEqual(['push', null, 'pull', null]); expect(of(workFor('sharpen')!)).toEqual([null, 'push', null, 'pull']);
-    expect(of(workFor('work')!)).toEqual([null, null, 'strike', null]); expect(of(workFor('fuel-log')!)).toEqual([null, null, 'place', null]);
+    const of = (n: string) => (ACTS[n].beats ?? []).map((b) => b.what); expect(of('fell-axe').indexOf('swing')).toBeGreaterThanOrEqual(0); expect(of('fell-axe').indexOf('swing')).toBeLessThan(of('fell-axe').indexOf('strike')); expect(of('fell-saw')).toEqual(expect.arrayContaining(['push', 'pull']));
   });
   it('is silent, and no error, for what it does not know, or with the sound off', () => {
     expect(() => { foley({ what: 'strike', job: 'nothing-like-it' }); foley({ what: 'strike', job: 'fell', tool: 'axe' }); foley({ what: 'shift', job: 'fell' }); }).not.toThrow();

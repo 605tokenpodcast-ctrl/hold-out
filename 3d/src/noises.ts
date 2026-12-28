@@ -30,6 +30,17 @@ export function burst(ctx: AudioContext, out: AudioNode, t: number, len: number,
   n.connect(f).connect(g).connect(out); n.start(t, Math.random() * 1.2, len + 0.02);
 }
 
+/** The harmonica: the first bars of an old valley song, a note each time it's asked for (acts/camp.ts slides it along the lips to the same ones), and from the top again once it's been still. */
+const AIR = [392, 523.3, 659.3, 659.3, 587.3, 523.3, 587.3, 523.3], UNDER = [0.841, 0.749, 0.794, 0.794, 0.667, 0.749, 0.667, 0.749]; let nth = 0, blown = -9;
+export function reed(k = 0.5): boolean {
+  const ctx = on(); if (!ctx) return false; const t = ctx.currentTime + 0.01; if (t - blown > 1.5) nth = 0; blown = t;
+  const i = nth++ % AIR.length, len = i === AIR.length - 1 ? 0.6 : 0.27, f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'lowpass'; f.frequency.value = 2300; f.Q.value = 0.7;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.07 * k, t + 0.035); g.gain.setValueAtTime(0.07 * k, t + len * 0.6); g.gain.exponentialRampToValueAtTime(0.0004, t + len); f.connect(g).connect(s.fx);
+  // Two reeds a hair apart, which is what makes it waver, and a softer one of the chord below that the mouth takes in with it.
+  for (const [r, loud] of [[1, 0.5], [1.004, 0.4], [UNDER[i], 0.22]] as const) { const o = ctx.createOscillator(), q = ctx.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(AIR[i] * r * 0.985, t); o.frequency.linearRampToValueAtTime(AIR[i] * r, t + 0.05); q.gain.value = loud; o.connect(q).connect(f); o.start(t); o.stop(t + len + 0.03); }
+  s.mark('harmonica'); return true;
+}
+
 // ---------- #279 a pot or pan on the fire ----------
 
 export type Pot = 'boil' | 'sizzle' | 'spit';

@@ -24,11 +24,21 @@ const MOST = 4;
 export function bearing(g: Game): Bearing {
   const s = g.s, slides = (s.inv.toboggan ?? 0) >= 1 && !s.gear.sledbroke && snowCover(g.season) >= 0.3, kit = s.kit.reduce((a, k) => a + (B.KIT_WEIGHT[k] ?? 0), 0);
   const packed = (inv: Inv) => (slides ? 0.3 : clamp((kit + pounds(inv, (k) => !WOOD.has(k))) / 85));
-  const logs = (most: number) => { const out: string[] = []; if (!slides) for (const k of LOGS) for (let i = 1; i <= (s.inv[k] ?? 0) && out.length < MOST; i++) if ((most -= B.WEIGHT[k]) >= 0) out.push(k); return out; };
+  const logs = (most: number) => (slides ? [] : armful(s.inv, most));
   if (!s.at && s.heaps) return { load: loaded(g), pack: packed(s.inv), logs: logs(Infinity) };
   if (!s.heft) return { load: 0, pack: 0.3, logs: [] };
   const wood = s.heft === 'wood';
   return { load: loaded(g), pack: wood ? 0.3 : packed(s.inv), logs: wood ? logs(B.LOAD_FULL - kit) : [] };
+}
+
+/** The logs you'd have on your shoulder of what's there, taking `most` pounds of them. */
+function armful(inv: Inv, most: number): string[] { const out: string[] = []; for (const k of LOGS) for (let i = 1; i <= (inv[k] ?? 0) && out.length < MOST; i++) if ((most -= B.WEIGHT[k]) >= 0) out.push(k); return out; }
+const HIDES = ['robe', 'pelt', 'rawhide', 'hide', 'pelt_raw', 'hide_raw'];
+/** What a job has to lift or let down (`Job.load` in acts/index.ts): the logs, by kind, that go up on your shoulder or are on it now; and whether there's a hide, and food, to go in the pack. */
+export function lifting(g: Game, id: string): { logs: string[]; hide: boolean; meat: boolean } {
+  const s = g.s, kit = s.kit.reduce((a, k) => a + (B.KIT_WEIGHT[k] ?? 0), 0), food = Object.keys(s.inv).reduce((a, k) => a + (RESOURCES[k]?.food ? s.inv[k] : 0), 0);
+  // (Wood that goes on the sled is lifted onto it all the same.)
+  return { logs: id === 'shoulder-wood' ? armful(s.inv, B.LOAD_FULL - kit) : bearing(g).logs, hide: HIDES.some((k) => (s.inv[k] ?? 0) >= 1), meat: food >= 100 };
 }
 
 /** How big the pack is that full (x its own size across, up and down, and back). */
@@ -51,21 +61,32 @@ export function stem(kind: string, r: number, long: number, seed: number): THREE
  * back ends swung out clear of the bedroll. `RESTS` is where they lie on the shoulder: they stay near level over it however you bend. `HOLDS`: where the hand is.
  */
 export const HOLDS = new THREE.Vector3(-0.185, 0.335, -0.34), RESTS = new THREE.Vector3(-0.24, 0.2, 0);
-export function shouldered(mat: THREE.Material, logs: string[]): Build {
+export function shouldered(mat: THREE.Material, logs: readonly string[]): Build {
   const b = new Build(), lay = [[-0.225, 0.262], [-0.345, 0.235], [-0.285, 0.365], [-0.165, 0.375]], r = [0.062, 0.054, 0.056, 0.05];
   logs.slice(0, MOST).forEach((k, i) => {
+    if (!k) return; // (not that one: an act moves each on its own)
     const long = 1.32 - (i * 0.37 % 0.3), at = trs([lay[i][0], lay[i][1], 0.06 + (i * 0.31 % 0.2)], [(i % 3 - 1) * 0.02, -0.115 + i % 2 * 0.035, i * 2.1]);
     b.add(mat, stem(k, r[i], long, 31 + i * 7), 0xffffff, at);
     for (const e of [-1, 1]) for (const [w, c] of [[0.92, BARK[k][2]], [0.45, BARK[k][2]]] as const) b.add(mat, new THREE.CircleGeometry(r[i] * (e > 0 ? 1 : 0.9) * w, 11).rotateY(e < 0 ? Math.PI : 0).translate(0, 0, e * (long / 2 + (w < 0.6 ? 0.002 : 0))), new THREE.Color(c).multiplyScalar(w < 0.6 ? 0.78 : 1), at);
   });
   return b;
 }
-/** What won't go in a full pack: a rolled hide lashed under it, and a food bag tied on at its left (the pack's joint at 0). */
+const LAID = new THREE.Vector3(-0.5, -0.205, 0.28), LIES = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.2), _p = new THREE.Vector3(), _q = new THREE.Quaternion();
+/**
+ * Lets the logs down off the shoulder while you're at something else, `k` of the way (0..1) to the ground at your left, and takes them up from there again. `logs` hang from the chest, whose
+ * joint is at `at` and turned by `turn`, as you stand; they've been put as they lie on the shoulder. `land`: how high the ground is there.
+ */
+export function lay(logs: THREE.Object3D, at: THREE.Vector3, turn: THREE.Quaternion, k: number, land: (x: number, z: number) => number) {
+  _q.copy(turn).invert(); _p.copy(LAID).setY(LAID.y + land(LAID.x - 0.28, LAID.z)).sub(at).applyQuaternion(_q);
+  // Out from under your head first, then down.
+  logs.position.lerp(_p, k * k); logs.quaternion.slerp(_q.multiply(LIES), k * k); logs.position.x -= Math.sin(Math.PI * k) * 0.12;
+}
+/** What won't go in a full pack: a rolled hide lashed under it (short of the quiver at the right), and a food bag tied on at its left (the pack's joint at 0). */
 export function lashed(mat: THREE.Material): Build {
   const b = new Build();
-  b.add(mat, new THREE.CylinderGeometry(0.066, 0.07, 0.44, 12, 3).rotateZ(Math.PI / 2).translate(-0.01, -0.425, 0.115), '#5b4632');
-  for (const x of [-0.13, 0.12]) b.add(mat, new THREE.TorusGeometry(0.071, 0.006, 5, 14).rotateY(Math.PI / 2).translate(x, -0.425, 0.115), '#33271c');
-  for (const e of [-1, 1]) b.add(mat, new THREE.TorusGeometry(0.036, 0.013, 5, 12).rotateY(Math.PI / 2).translate(e * 0.214 - 0.01, -0.425, 0.115), '#8d7657');
+  b.add(mat, new THREE.CylinderGeometry(0.066, 0.07, 0.38, 12, 3).rotateZ(Math.PI / 2).translate(-0.045, -0.425, 0.115), '#5b4632');
+  for (const x of [-0.14, 0.07]) b.add(mat, new THREE.TorusGeometry(0.071, 0.006, 5, 14).rotateY(Math.PI / 2).translate(x, -0.425, 0.115), '#33271c');
+  for (const e of [-1, 1]) b.add(mat, new THREE.TorusGeometry(0.036, 0.013, 5, 12).rotateY(Math.PI / 2).translate(e * 0.184 - 0.045, -0.425, 0.115), '#8d7657');
   b.ball(mat, [-0.225, -0.27, 0.1], [0.055, 0.115, 0.075], '#756a50', [0, 0, 0.08], 12, 0.12, 4).ball(mat, [-0.214, -0.15, 0.1], [0.024, 0.032, 0.028], '#66593f', [0, 0, 0.08], 7);
   return b;
 }
@@ -87,15 +108,15 @@ export const pileKey = (p: Pile) => `${p.logs}${p.sticks}${p.bundles}${p.bags}${
 const LEAST = 3;
 /**
  * Every heap there is to draw, and where (tiles): what you've left lying, and what's set down round you, but for what you've taken up. In a shelter it's all inside,
- * and by a fire you've built the wood is on the woodpile (camp.ts), so there only the bags and bundles are seen.
+ * and by a fire you've built the wood is on the woodpile (camp.ts), so there only the bags and bundles are seen. `dead`: fires you've put out since the morning, whose woodpile's there still.
  */
-export function heapsSeen(g: Game): { x: number; y: number; pile: Pile }[] {
+export function heapsSeen(g: Game, dead: readonly { st: { x: number; y: number } }[] = []): { x: number; y: number; pile: Pile }[] {
   const s = g.s, near = (h: { x: number; y: number }, r: number, of: (t: string) => boolean) => s.structures.some((st) => st.built && of(st.type) && Math.hypot(st.x - h.x, st.y - h.y) <= r);
   const all: Heap[] = [...(s.heaps ?? [])]; if (s.at) all.push({ ...s.at, inv: Object.fromEntries(Object.entries(s.inv).filter(([k]) => !s.heft || WOOD.has(k) !== (s.heft === 'wood'))) });
   const out: { x: number; y: number; pile: Pile }[] = [];
   for (const h of all) {
     if (near(h, B.LOAD_REACH, (t) => t === 'cache' || ROOFS.has(t))) continue;
-    const inv = near(h, B.LOAD_REACH, (t) => t === 'campfire') ? Object.fromEntries(Object.entries(h.inv).filter(([k]) => !WOOD.has(k))) : h.inv;
+    const inv = near(h, B.LOAD_REACH, (t) => t === 'campfire') || dead.some(({ st }) => Math.hypot(st.x - h.x, st.y - h.y) <= B.LOAD_REACH) ? Object.fromEntries(Object.entries(h.inv).filter(([k]) => !WOOD.has(k))) : h.inv;
     if (pounds(inv, (k) => k !== 'toboggan') >= LEAST) out.push({ x: h.x, y: h.y, pile: pileOf(g, inv, !!h.raided) });
   }
   return out;

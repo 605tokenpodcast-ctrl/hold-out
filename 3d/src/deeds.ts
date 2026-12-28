@@ -9,7 +9,6 @@ import type { Action } from '../../src/sim/state';
 import { ROD_THIN } from '../../src/sim/balance';
 import { recipe } from '../../src/sim/data';
 import { lighter } from '../../src/sim/tinder';
-import { POSE_FRAMES, type Work } from '../../src/game/work-look';
 import { PUFF, type Puffs } from './fx';
 import { clamp, ease, mix } from './kit';
 import * as N from './firenoise';
@@ -29,8 +28,8 @@ export function deedOf(a: Pick<Action, 'id' | 'st'>, g: Game): Deed | null {
   const lights = a.id === 'build-campfire' || (a.id === 'relight' && !(st?.coals ?? 0)) || (a.id === 'work' && st?.type === 'campfire' && recipe('campfire').minutes - st.progress <= 5);
   return !lights || !by ? null : by === 'match' ? 'match' : by === 'bow drill' ? 'drill' : 'ferro';
 }
-/** How it's done, for people.ts: nothing of the 2D game's own beat or sound, as this keeps both. */
-export const deedWork = (d: Deed): { work: Work; tool: string } => ({ work: { pose: d === 'choke' ? 'bend' : 'kneel', frameMs: 250, hits: [], sound: null }, tool: { match: 'match', ferro: 'ferro', drill: 'bowdrill', sweep: 'broom', choke: 'snow', damp: 'stick' }[d] });
+/** What's in your hands for each (firepose.ts). */
+export const TOOL: Record<Deed, string> = { match: 'match', ferro: 'ferro', drill: 'bowdrill', sweep: 'broom', choke: 'snow', damp: 'stick' };
 
 /** The rod you'd strike, as the rules pick it (tinder.ts), 0..100: the issued one till it's gone, then the spare; and in the wet the spare first. */
 export function rodNow(g: Game): { left: number; spare: boolean } {
@@ -55,8 +54,8 @@ export const from = (root: THREE.Object3D, x: number, y: number, z: number, out:
 
 /** One of them, from when it's begun till it's over. */
 export class Doing {
-  /** How far through a stroke it is and how many there have been, as people.ts reads them (`ms` over the four frames of a stroke). */
-  ms = 0; private strokes = 0; private t = 0; private smoke = 0; private had = -1; private p = new THREE.Vector3();
+  /** How many strokes there have been, and how far through this one it is. */
+  strokes = 0; private t = 0; private smoke = 0; private had = -1; private p = new THREE.Vector3();
   constructor(readonly deed: Deed, private g: Game, private lasts: number) { this.rod = rodNow(g); }
   private rod: { left: number; spare: boolean };
   /** How thick the rod in your hand is, 0..1. */
@@ -67,7 +66,7 @@ export class Doing {
   get mouth() { const on = this.t < this.lasts - 250; return { sweep: this.deed === 'sweep' && on ? ease(0, 600, this.t) : 0, snow: 0, ash: this.deed === 'damp' && on ? 1 : 0 }; }
 
   update(ms: number, root: THREE.Object3D, at: Place) {
-    this.t += ms; const [a, b] = STROKE[this.deed], p = this.done; this.strokes += ms / mix(a, b, ease(0.1, 0.9, p)); this.ms = this.strokes * 250 * POSE_FRAMES;
+    this.t += ms; const [a, b] = STROKE[this.deed], p = this.done; this.strokes += ms / mix(a, b, ease(0.1, 0.9, p));
     const n = Math.floor(this.strokes), over = this.t > this.lasts - 120;
     /** Once in each stroke, as it passes `k` of the way. */
     const hit = (k: number) => { const m = Math.floor(this.strokes - k); if (m <= this.had || over) return false; this.had = m; return m >= 0; };

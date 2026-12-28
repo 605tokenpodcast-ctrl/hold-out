@@ -1,4 +1,4 @@
-import { workFor, type Pose, type Work } from '../../src/game/work-look';
+import { workFor, type Pose } from '../../src/game/work-look';
 import { RESOURCES } from '../../src/sim/data';
 import { FREEZES, byFire, frozen } from '../../src/sim/frozen';
 import type { Game } from '../../src/sim/game';
@@ -7,18 +7,19 @@ import { sound } from '../../src/ui/sound';
 import { ready, rec, takesOf, type Take } from './clips';
 import { frozenCut } from './gearsounds';
 import { knifeWork, stroke } from './huntnoises';
-import { any, chip, on } from './noises';
+import { any, chip, on, reed } from './noises';
 import { chop } from './recordings';
 
 /**
- * What your hands are heard doing. Each job is a few movements (Moment), timed by the pose as it's drawn, and here each of them is given the
+ * What your hands are heard doing. Each job is a few movements (Moment), which the job's own act says the times of (acts.ts), and here each of them is given the
  * sound of the thing it's done to: an axe's swing, its blow and the blade worked free again; a saw's push and its pull; boughs, bark, stones,
  * cord. A movement this doesn't know is silent. Before the recordings are in, or where one is missing, it's the made-up sound there was.
  */
 export type Moment = 'swing' | 'strike' | 'free' | 'push' | 'pull' | 'reach' | 'grab' | 'place' | 'shift' | 'dig';
 export interface Cue {
-  what: Moment; job: string; tool?: string; pose?: Pose; /** How sharp your blade is, 0..100. */ edge?: number;
+  what: Moment; job: string; tool?: string; /** How sharp your blade is, 0..100. */ edge?: number;
   /** How hard, 0..1. */ k?: number; /** Where it lands (tiles), if that's not at your hands. */ at?: { x: number; y: number } | null;
+  /** The recording it is, when it isn't what that movement of the job sounds like by itself: `k` is then all of how loud it is. */ say?: string;
   /** The last blow of it. */ last?: boolean; /** It's cut into something frozen hard. */ icy?: boolean;
 }
 
@@ -76,6 +77,7 @@ export const JOBS: Record<string, Family> = {
   search: { reach: [h('grass', 0.05), h('leaf', 0.04, { late: 0.15 })], grab: [h('leaf', 0.05)], shift: [h('leaf', 0.05), h('cloth', 0.04)] },
   gear: { reach: [h('rummage', 0.07)], grab: [h('rummage', 0.07)], pull: [h('pack', 0.08)], place: [h('pack', 0.08), h('buckle', 0.03, { odds: 0.5, late: 0.15 })] },
   clothes: { reach: [h('cloth', 0.06)], pull: [h('cloth', 0.06)], grab: [h('cloth', 0.06)], place: [h('cloth', 0.05)] },
+  harp: { strike: (c) => reed(c.k) },
   haul: { reach: (c) => pulled(c), pull: (c) => pulled(c), push: (c) => pulled(c) },
 };
 /** Something heavy dragged a step: a piece out of a long drag, and your clothes. */
@@ -85,7 +87,7 @@ const LISTS: Record<string, string> = {
   ice: 'icehole shorehole rechip icetest', whet: 'sharpen', cast: 'fish', log: 'fuel-log fuel-gbirch fuel-gspruce bank bank-green', sticks: 'fuel-stick relight smoke', ash: 'damp putout choke', pot: 'boil cook tea tea-c broth fry render drink-raw', salt: 'salt salt-fish', pound: 'pound',
   dough: 'bannock', build: 'work build-leanto build-rack build-snare build-deadfall bwire', tarp: 'tarproof patch', hide: 'curtain robe', strips: 'rawhide', cord: 'mend cordage paracord snowshoes relace relash lash cordsnare', whittle: 'spear bowdrill fletch goggles icepicks carve blaze toboggan', bone: 'bonehook lamp-make',
   sew: 'mendwear pitch-dress', thatch: 'upkeep build-debris build-aframe build-cache', logs: 'build-cabin', stones: 'build-campfire build-cairn', snow: 'build-quinzhee vent', boughs: 'boughs chew', wood: 'deadfall', bark: 'bark pitch mcall', plants: 'berries mushrooms clear snareup bait', earth: 'roots', moss: 'moss study', pick: 'stones',
-  water: 'fill', wash: 'wash', net: 'check netup', tipup: 'tipup tipup-pull', search: 'seek lodge bcheck back', gear: 'shoulder shoulder-wood setdown unshoulder photo', clothes: 'coat tuck tucked sleep', haul: 'drag',
+  water: 'fill', wash: 'wash', net: 'check netup', tipup: 'tipup tipup-pull', search: 'seek lodge bcheck back', gear: 'shoulder shoulder-wood setdown unshoulder photo', clothes: 'coat tuck tucked sleep', haul: 'drag', harp: 'harmonica',
 };
 const FAMILY = new Map<string, string>(Object.entries(LISTS).flatMap(([f, ids]) => ids.split(' ').filter(Boolean).map((id) => [id, f] as const)));
 /** Which of these a job is, with this tool in your hand. */
@@ -105,29 +107,23 @@ function all(list: Heard[], c: Pick<Cue, 'k' | 'at'>, late = 0): boolean {
   for (const { of, gain, odds = 1, ...more } of list) { if (Math.random() > odds) { some = true; continue; } if (rec(of, { ...more, gain: gain * k, at: c.at ?? more.at, late: (more.late ?? 0) + late })) some = true; }
   return some;
 }
+/** What a movement that has no sound of its own in that kind of work is most like; and whatever the work, a hand's sleeve is heard. */
+const LIKE: Partial<Record<Moment, Moment[]>> = { grab: ['reach'], reach: ['grab'], push: ['pull', 'reach'], pull: ['push', 'reach'], place: ['grab', 'reach'], dig: ['reach'], strike: ['place', 'reach'] };
+const HANDS: Family = { reach: REACH, grab: [h('cloth', 0.04)], place: [h('cloth', 0.045)], shift: SHIFT };
+/** How loud a recording is that's asked for by its own name (`say`). */
+const LOUD: Record<string, number> = { chew: 0.05, crunch: 0.05, gulp: 0.045, drink: 0.07, paper: 0.04, camera: 0.09, zip: 0.05, bed: 0.08, breathcalm: 0.03, latch: 0.07, knock: 0.1, bowdraw: 0.08, bowshot: 0.12, rubber: 0.08, match: 0.08, crust: 0.08, twig: 0.05, splash: 0.1, flop: 0.09, icecrack: 0.09, rock: 0.12, axe: 0.29, clack: 0.2 };
+for (const f of Object.values(JOBS)) for (const d of Object.values(f)) if (Array.isArray(d)) for (const x of d) LOUD[x.of] ??= x.gain;
+export const loudOf = (say: string): number | undefined => LOUD[say];
 /** One movement of a job. Silent for any that has no sound of its own. */
 export function foley(c: Cue) {
   if (!on()) return;
   const cut = knifeWork(c.job);
+  if (c.say) { rec(c.say, { gain: (LOUD[c.say] ?? 0.05) * (c.k ?? 1), at: c.at, echo: c.at ? undefined : 0.02 }); return; }
   if (c.icy && (c.what === 'strike' || c.what === 'pull' || c.what === 'push' || c.what === 'reach')) return frozenCut();
   if (cut) { if (c.what === 'shift') all(SHIFT, c); else if (c.what === 'grab' || c.what === 'place') all([h('cloth', 0.03)], c); else stroke(cut); return; }
-  const f = familyOf(c.job, c.tool), does = f ? JOBS[f][c.what] ?? (c.what === 'shift' ? SHIFT : undefined) : c.what === 'shift' ? SHIFT : undefined; if (!does || (bare && (f === 'pot' || f === 'dough'))) return;
+  const f = familyOf(c.job, c.tool), F = f ? JOBS[f] : HANDS, near = (LIKE[c.what] ?? []).find((m) => F[m]), does = F[c.what] ?? (near && f ? F[near] : undefined) ?? HANDS[c.what]; if (!does || (bare && (f === 'pot' || f === 'dough'))) return;
   if ((typeof does === 'function' ? does(c) : all(does, c)) || c.what === 'free' || c.what === 'shift' || c.what === 'grab' || (c.what === 'swing' && f !== 'cast')) return;
   const made = workFor(c.job, c.tool)?.sound; if (made) sound.work(made, c.edge ?? 60); // nothing recorded for it (yet)
-}
-
-/** Which movement a frame of the shared code's four-beat poses is, for a job done to its beat; null for none that's heard. */
-export function momentAt(w: Pick<Work, 'pose' | 'hits' | 'sound'>, frame: number): Moment | null {
-  const hit = w.hits.length ? w.hits.includes(frame) : frame === 2;
-  switch (w.pose) {
-    case 'chop': return hit ? 'strike' : frame === 1 ? 'swing' : frame === 3 ? 'free' : null;
-    case 'chip': return hit ? 'strike' : null;
-    case 'saw': return hit ? (frame < 2 ? 'push' : 'pull') : null;
-    case 'cast': return hit ? 'swing' : null;
-    case 'kneel': return w.sound === 'sharpen' ? (hit ? (frame < 2 ? 'push' : 'pull') : null) : hit ? 'place' : null;
-    case 'lash': return hit ? (w.hits.length > 1 && frame < 2 ? 'push' : w.hits.length === 1 && w.sound === 'knock' ? 'strike' : 'pull') : null;
-    default: return hit ? 'reach' : null;
-  }
 }
 
 /** What a job's own functions play. */
@@ -138,12 +134,14 @@ const WHOLE = new Set(['sleep', 'tucked', 'coat', 'photo', 'render', 'shoulder',
 const stone = (a: Pick<Action, 'label'>, g: Game) => FREEZES.some((k) => frozen(g, k) && a.label === `Eat ${RESOURCES[k].name.toLowerCase()}`) && !byFire(g);
 /**
  * A job begins: what's heard over the whole of it, by your body more than by your hands' beat: getting down to it, first. `secs`: how long
- * it's shown for; `pose`: how, or null for a job that isn't drawn, which is then heard at a quiet pace of its own.
+ * it's shown for; `pose`: how; 'own' for one with a movement of its own (acts.ts), which says when each thing is heard; or null for a job that isn't
+ * drawn, which is then heard at a quiet pace of its own.
  */
-export function begun(a: Pick<Action, 'id' | 'label' | 'st' | 'tool'>, g: Game, secs: number, pose: Pose | null = null) {
+export function begun(a: Pick<Action, 'id' | 'label' | 'st' | 'tool'>, g: Game, secs: number, pose: Pose | 'own' | null = null, says: string[] = []) {
   under = g.s.structures.find((o) => o.id === a.st)?.type ?? null; if (!under && a.id === 'work') under = g.s.structures.find((o) => !o.built && Math.hypot(o.x + 0.5 - g.s.x, o.y + 0.5 - g.s.y) < 2.5)?.type ?? null;
   bare = !g.has('pot') && !g.has('pan');
   if (!on()) return;
+  if (says.length) void ready(says.flatMap(takesOf)).catch(() => {});
   const quiet = { echo: 0, claim: false }, f = familyOf(a.id, a.tool), F = f ? JOBS[f] : null;
   if (F) {
     // Unpacked before the first of them falls due.
@@ -152,7 +150,7 @@ export function begun(a: Pick<Action, 'id' | 'label' | 'st' | 'tool'>, g: Game, 
     if (pose === null && !WHOLE.has(a.id) && Array.isArray(own)) for (let t = 0.25; t < secs - 0.4; t += any(1.0, 1.35)) all(own, {}, t);
   }
   if (pose === 'kneel' || pose === 'bend' || pose === 'lash') all(SHIFT, {}, 0.02);
-  switch (a.id) {
+  if (pose !== 'own') switch (a.id) {
     case 'eat': case 'tucked': {
       if (stone(a, g)) return;
       const dry = /dried|jerky|salted|hardtack|trail mix|root/i.test(a.label); let t = 0.05;

@@ -30,8 +30,14 @@ export const smearOf = (ash: number, fill: number) => ease(0, 0.3, ash) * ease(1
 const MOST = 3, four = () => Array.from({ length: MOST }, () => new THREE.Vector4());
 export const FIRES = { melt: { value: four() }, ash: { value: four() }, night: { value: 0 } };
 
+const OUT = { fuel: 0, coals: 0 };
+/** Five in the morning after this minute: till then the place of a fire you've put out shows (camp.ts). */
+export const dawnAfter = (minute: number) => (Math.floor((minute - 300) / 1440) + 1) * 1440 + 300;
+
 export class FireMarks {
   private all = new Map<number, Mark>();
+  /** Those of fires you've put out since the morning (`dawnAfter`): the ring stays where it was, and the snow comes over it as over any other. Not kept on the device. */
+  private out = new Map<number, Mark & { till: number }>();
   private savedAt = 0; private slots: number[] = [];
   /** `sky`: the weather at a minute of the run. */
   constructor(private g: Game, private run: string, private sky: (minute: number) => Sky = (m) => airNow(g, m)) {
@@ -43,6 +49,8 @@ export class FireMarks {
   }
   private fires() { return this.g.s.structures.filter((st) => st.type === 'campfire' && st.built); }
   of(id: number) { return this.all.get(id); }
+  /** The same, of one that's been put out. */
+  left(id: number): Mark | undefined { return this.out.get(id); }
 
   /** Looks in as the clock moves on. */
   watch() {
@@ -53,10 +61,11 @@ export class FireMarks {
       if (was.fuel > 0 !== f.fuel > 0) due = true;
       this.pass(was, f, now);
     }
-    if (this.all.size > fires.length) for (const id of this.all.keys()) if (!fires.some((f) => f.id === id)) { this.all.delete(id); due = true; }
+    if (this.all.size > fires.length) for (const id of this.all.keys()) if (!fires.some((f) => f.id === id)) { const m = this.all.get(id)!; this.out.set(id, { ...m, fuel: 0, coals: 0, at: now, till: dawnAfter(now) }); this.all.delete(id); due = true; }
+    for (const [id, m] of this.out) if (now >= m.till || now < m.at) this.out.delete(id); else this.pass(m, OUT, now);
     if (due) this.save(); // a new one at once: after a reload, one with nothing written is taken to have been there all along
   }
-  private pass(m: Mark, f: Structure, now: number) {
+  private pass(m: Mark, f: Pick<Structure, 'fuel' | 'coals'>, now: number) {
     const gone = Math.max(0, now - m.at), coals = f.coals ?? 0;
     // Burning still, it has burned all the while; gone out since, its coals tell when, or if they're cold too, it was when its wood was done.
     const burned = m.fuel <= 0 ? 0 : f.fuel > 0 ? gone : coals > 0 ? clamp(gone - (COAL_MIN - coals), 0, gone) : Math.min(gone, m.fuel);
@@ -85,11 +94,11 @@ export class FireMarks {
   /** Hands the shaders the fires nearest (x, z), in metres. What has changed while you slept or worked comes on over a moment. */
   draw(dt: number, fires: { st: Structure; at: THREE.Vector3 }[], x: number, z: number, dark = 0) {
     FIRES.night.value = dark;
-    const far = (f: { at: THREE.Vector3 }) => Math.hypot(f.at.x - x, f.at.z - z), near = fires.filter((f) => this.all.has(f.st.id) && far(f) < 45).sort((a, b) => far(a) - far(b));
+    const far = (f: { at: THREE.Vector3 }) => Math.hypot(f.at.x - x, f.at.z - z), of = (id: number) => this.all.get(id) ?? this.out.get(id), near = fires.filter((f) => of(f.st.id) && far(f) < 45).sort((a, b) => far(a) - far(b));
     for (let i = 0; i < MOST; i++) {
       const M = FIRES.melt.value[i], A = FIRES.ash.value[i], f = near[i];
       if (!f) { A.w = 0; M.z = 0; this.slots[i] = -1; continue; }
-      const m = this.all.get(f.st.id)!, k = this.slots[i] === f.st.id && A.w ? 1 - Math.exp(-dt * 1.6) : 1, to = (a: number, b: number) => a + (b - a) * k;
+      const m = of(f.st.id)!, k = this.slots[i] === f.st.id && A.w ? 1 - Math.exp(-dt * 1.6) : 1, to = (a: number, b: number) => a + (b - a) * k;
       this.slots[i] = f.st.id;
       M.set(f.at.x, f.at.z, to(M.z, 0.66 + 0.8 * m.open), to(M.w, m.fill)); A.set(to(A.x, m.ash), to(A.y, smearOf(m.ash, m.fill)), f.at.y, 1);
     }
