@@ -11,14 +11,15 @@ let letMore = () => {}; const more = new Promise<void>((r) => { letMore = r; });
 vi.mock('../src/packed', () => ({ packed: async (url: string) => { const k = url.includes('foley') ? 'foley' : 'sounds'; if (k === 'foley') await more; return file(k); } }));
 
 let made = 0; // sounds worked out in code, which have no name
-const played: { name: string; end: number; loop: boolean }[] = [];
+const played: { name: string; end: number; loop: boolean; from: Node }[] = [];
 class Param { value = 0; setTargetAtTime(v: number) { this.value = v; return this; } setValueAtTime(v: number) { this.value = v; return this; } linearRampToValueAtTime(v: number) { this.value = v; return this; } exponentialRampToValueAtTime(v: number) { this.value = v; return this; } cancelScheduledValues() { return this; } }
 class Node {
   gain = new Param(); frequency = new Param(); Q = new Param(); pan = new Param(); delayTime = new Param(); playbackRate = new Param(); detune = new Param(); threshold = new Param(); knee = new Param(); ratio = new Param(); attack = new Param(); release = new Param();
   type = ''; loop = false; loopStart = 0; loopEnd = 0; buffer: { name?: string } | null = null; note: typeof played[number] | null = null;
-  constructor(readonly context: unknown) {}
-  connect(to: unknown) { return to; } disconnect() {}
-  start() { if (!this.buffer?.name) made++; else played.push(this.note = { name: this.buffer.name, end: Infinity, loop: this.loop }); }
+  readonly into: Node[] = [];
+  constructor(readonly context: unknown, readonly kind: string) {}
+  connect(to: Node) { this.into.push(to); return to; } disconnect(to?: Node) { if (to) this.into.splice(0, Infinity, ...this.into.filter((n) => n !== to)); else this.into.length = 0; }
+  start() { if (!this.buffer?.name) made++; else played.push(this.note = { name: this.buffer.name, end: Infinity, loop: this.loop, from: this }); }
   stop(t = 0) { if (this.note) this.note.end = Math.max(t, clock()); }
 }
 const clock = () => performance.now() / 1000;
@@ -31,7 +32,7 @@ class Speakers {
   async decodeAudioData(mp3: ArrayBuffer) { const name = names.get(key(mp3)); if (!name) throw new Error('not one of ours'); return buffer(mp3.byteLength * 8, 32000, name); } // 32 kbps
   createBuffer(_: number, n: number, rate: number) { return buffer(n, rate); }
 }
-for (const n of ['Gain', 'BiquadFilter', 'StereoPanner', 'BufferSource', 'Oscillator', 'Delay', 'Convolver', 'DynamicsCompressor', 'WaveShaper']) (Speakers.prototype as unknown as Record<string, unknown>)[`create${n}`] = function (this: unknown) { return new Node(this); };
+for (const n of ['Gain', 'BiquadFilter', 'StereoPanner', 'BufferSource', 'Oscillator', 'Delay', 'Convolver', 'DynamicsCompressor', 'WaveShaper']) (Speakers.prototype as unknown as Record<string, unknown>)[`create${n}`] = function (this: unknown) { return new Node(this, n); };
 
 vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] });
 const page = globalThis as unknown as Record<string, unknown>;
@@ -117,6 +118,13 @@ describe('a job, as it is heard', () => {
     const { takesOf } = clips, gone = ['axe', 'tree'].flatMap((k) => takesOf(k).splice(0).map((n) => [k, n] as const)); // as if they couldn't be read
     foley({ what: 'strike', job: 'fell', tool: 'axe', edge: 40 }); expect(work.mock.calls).toEqual([['axe', 40]]);
     for (const [k, n] of gone) takesOf(k).push(n); work.mockRestore();
+  });
+  it('rings back off the trees when it is loud, and lets the echo rest when it is not: that is most of what the sound costs a phone', async () => {
+    const rings = (n: Node, seen = new Set<Node>()): boolean => n.kind === 'Convolver' || (!seen.has(n) && !!seen.add(n) && (n.into ?? []).some((to) => rings(to, seen)));
+    const last = (kind: string) => rings(played.filter((p) => clips.kindOf(p.name) === kind).at(-1)!.from);
+    expect(await hear(() => foley({ what: 'strike', job: 'fell', tool: 'axe', edge: 90 }))).toContain('tree'); expect(last('tree')).toBe(true);
+    expect((await hear(() => s.step('forest'))).length).toBeGreaterThan(0); expect(last('leaf')).toBe(false);
+    expect(await hear(() => foley({ what: 'push', job: 'fell', tool: 'saw' }))).toContain('sawpush'); expect(played.filter((p) => p.loop && p.end > clock()).some((p) => rings(p.from))).toBe(false);
   });
   it('has no pot in it when you have no pot', async () => {
     const { kit } = g.s; g.s.kit = []; expect(g.has('pot')).toBe(false);
