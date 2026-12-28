@@ -11,7 +11,7 @@ import { Shafts, shaftsShow } from './shafts';
 import { exposed, LAMP_DECAY } from './tone';
 import { START_MINUTE } from '../../src/sim/state';
 import { SHELTER_TYPES } from '../../src/sim/data';
-import { dampOf, exposureOf, Tile } from '../../src/sim/world';
+import { dampOf, exposureOf, isWater, Tile } from '../../src/sim/world';
 import { GAME_MIN_PER_SEC, walkFrame } from '../../src/sim/move';
 import { iceState, snowCover } from '../../src/sim/climate';
 import { medicsGrounded } from '../../src/sim/medical';
@@ -27,12 +27,12 @@ import { conditionMix, fireFall, squelch, surfaceAt } from '../../src/ui/sound-m
 import { groundLookFor } from '../../src/game/art/ground';
 import { hasInterior } from '../../src/game/interior-kinds';
 import { mossClump, mossShowing } from '../../src/game/art/moss';
-import { POSE_FRAMES, type Work } from '../../src/game/work-look';
+import { workFor, type Pose } from '../../src/game/work-look';
 import { printKind } from '../../src/game/trail';
 import { sound, type Drone } from '../../src/ui/sound';
 import { SIGHT_CALL } from '../../src/ui/ambience';
 import { swayAt } from '../../src/game/condition';
-import { inReach, leadTo, sightNow, steer, tapCost, tapSees, type Pt, type SetOff, type TapKind, type WalkEnd } from '../../src/game/tap';
+import { PLACE_KILL, PLACE_LODGE, inReach, leadTo, sightNow, steer, tapCost, tapSees, type Pt, type SetOff, type TapKind, type WalkEnd } from '../../src/game/tap';
 import {
   ARRIVE, BACK_AT, DECOY_SECS, HEAR, INTRO, LANDED_AT, LEAD, MEET_AT, TOTAL, VISIT_TOTAL, WALK, decoyAt, decoyOn, decoySound, flightAt, framing, introFlight, medicsAt,
   meetAt, planPickup, planVisit, rideAt, toneFor, visitMedicsAt, visitRideAt, visitSound, type Decoy, type Flight, type Ground, type Pickup,
@@ -48,7 +48,10 @@ import { BODY } from './figure';
 import { DETAIL, freeModels, modelReady } from './models';
 import { Sky } from './sky';
 import { Camp, ringOf } from './camp';
+import { beatsIn, begin, lastsFor, type Act, type Doing as Showing } from './acts';
+import { ACTS, actFor } from './acts/index';
 import { Animals, facing } from './animals';
+import { Way, reach, standFor, type Aim } from './approach';
 import { FUR, beastsReady } from './beasts';
 import { freeFur } from './fur';
 import { Stalk, findPlace } from './stalk';
@@ -58,17 +61,17 @@ import { footAt, running } from './gait';
 import { Person, strideRate, type PersonState } from './people';
 import { Clothes } from './worn';
 import { bearing, type Bearing } from './carry';
-import { Labour, begins, bites, clunk, ends, frozenCut, gnaw, hard, letDown, takeUp, tooth, tread, wince } from './gearsounds';
+import { Labour, begins, bites, clunk, ends, gnaw, hard, letDown, takeUp, tooth, tread, wince } from './gearsounds';
 import { rime } from './rime';
 import { Flame, Marks, PUFF, Puffs, Smoke } from './fx';
 import { Drips, dripGap, type Hang } from './drips';
 import { dripOutside } from './recordings';
 import { brokeThrough, door, hushChimney, onTheFire, openHoles, simmer, slosh, underFire } from './noises';
-import { handWork, paced } from './handwork';
-import { AWAY, Doing, LASTS, LAYING, deedOf, deedWork, type Place } from './deeds';
+import { chips } from './chips';
+import { AWAY, Doing, LASTS, LAYING, TOOL, deedOf, from, type Place } from './deeds';
+import { foley } from './foley';
 import { cough, pop } from './firenoise';
 import { HuntLook, jobSpot } from './hunt3d';
-import { knifeWork, stroke } from './huntnoises';
 import { RideShow, craft, lookOver, freeRides, medic } from './rides';
 import { Room, RoomMats, OUTLOOK } from './room';
 import { Tracks, wade } from './tracks';
@@ -105,6 +108,13 @@ const turnBy = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b 
 /** How far round to the side the eye goes while you strike a light, radians. */
 const SIDEWAYS = 0.75;
 
+/** How far from the middle of what grows its outside is, metres. */
+const BULK: Partial<Record<string, number>> = { bush: 0.35, rocks: 0.35, deadfall: 0.2, cattail: 0.15, mushroom: 0.05 };
+/** Jobs done at the water, or at a hole in the ice; and those that leave something on the very tile you're on. */
+const AT_WATER = new Set(['drink-raw', 'fill', 'fish', 'bwire', 'bcheck', 'roots', 'build-gillnet']), ON_TILE = new Set(['build-snare', 'build-rack', 'build-cache', 'build-cairn']);
+/** A job as it's shown: the act (acts.ts), begun at `t0` and heard up to `last` (ms); the way to where it's done; and what's worked on, to turn to (metres). */
+interface Task { id: string; tool?: string; pose: Pose; edge: number; icy: boolean; act: { doing: Showing; t0: number; last: number } | null; way: { it: Way; t0: number } | null; at: Aim | null; round: number; tree?: Spot }
+
 export default class World3D implements World {
   private g!: Game;
   private ui!: Ui;
@@ -121,7 +131,8 @@ export default class World3D implements World {
   private fires: THREE.PointLight[] = [];
   private lamp = new THREE.SpotLight(0xdfe8ff, 0, 30, 0.62, 0.7, LAMP_DECAY);
   private expo!: Float32Array;
-  private me = new THREE.Vector3();
+  /** Where the rules have you, and where you're drawn: a few steps off it, as long as you're at some work (approach.ts) or have only just left it. */
+  private me = new THREE.Vector3(); private own = new THREE.Vector3();
   private yaw = 0; // your own facing (three.js turn about up)
   private now = 0;
 
@@ -133,8 +144,11 @@ export default class World3D implements World {
   private busy = false;
   /** An animal in front of you, till you've shot or it's gone; the clock stands still for it. */
   stalk: Stalk | null = null;
-  private work: { w: Work; t0: number; last: number; edge: number; tool?: string; at: Pt | null } | null = null;
-  private lying = false;
+  /** The job in hand; and the one before it, for as long as you're getting up from it. */
+  private task: Task | null = null; private left: Task | null = null;
+  /** Something small you do as time stands still: a bite, a drink or a bandage out of the pack. */
+  private aside: Task | null = null;
+  private get lying() { return (this.task ?? this.left)?.act?.doing.act.low === 'lie'; }
   private goal: Goal | null = null;
   private mark!: THREE.Mesh;
   private lastTile = -1; private minuteAcc = 0; private saveAcc = 0; private stride = 0; private speed = 0; private gain = 0; private heading = { x: 0, y: 0 }; private lastStep = 0; private lastPrint = { x: 0, y: 0, left: false };
@@ -178,7 +192,7 @@ export default class World3D implements World {
     this.mess = new Mess(g, (x, y) => this.floor(x, y), run, (x, y) => { const i = Math.floor(x), j = Math.floor(y); return !g.inBounds(i, j) || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(i, j)) || (g.objIndex.get(g.idx(i, j)) ?? []).some((o) => g.amountOf(o) > 0) || this.camp.solids.some((c) => Math.hypot(c.x - x * S, c.z - y * S) < c.r + 0.3); }, () => this.camp.mats.scan);
     this.far = new FarCountry(g, this.land, this.plants, this.tracks, this.animals, this.camp, (x, y) => this.floor(x, y), () => this.crowns(), this.sky.fog, (x, y, off) => sound.call(off ? 'brush' : 'snap', { x, y }, off ? 0.8 : 0.4));
     this.plants.worn = (i) => this.tracks.wornAt(i); this.plants.wornRev = () => this.tracks.wearRev;
-    this.you = new Person('you'); rime(g, 9);
+    this.you = new Person('you', this.tex); rime(g, 9);
     this.you.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = !o.userData.small; o.receiveShadow = true; } });
     this.rides = new RideShow((x, y) => this.floor(x, y)); this.high = new RideShow((x, y) => this.floor(x, y));
     for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffae68, 0, 16, 1.7); this.fires.push(l); this.scene.add(l); }
@@ -258,7 +272,7 @@ export default class World3D implements World {
   restored() { this.plants['baked'] = ''; this.ready = false; this.soon.again(); this.renderer.shadowMap.needsUpdate = this.lit; this.room?.stale(); }
   /** What isn't there when a run starts, for `soon`, the likeliest first: camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
   private coming(): Coming[] {
-    const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain, wick, haze } = this.walls ??= new RoomMats(this.tex), room = [wall, pack, floor, bough, view, glint, rain, wick, haze], camp = [...Object.values(c.gear ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
+    const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain, wick, haze } = this.walls ??= new RoomMats(this.tex), room = [wall, pack, floor, bough, view, glint, rain, wick, haze], camp = [...this.you.stuffs.all, ...Object.values(c.gear ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
     return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...this.hunt.coming(), ...this.far.coming(), ...(modelReady('medic') ? [medic] : [])];
   }
   private pxH = 900;
@@ -302,7 +316,11 @@ export default class World3D implements World {
     for (const o of g.objIndex.get(g.idx(x, y)) ?? []) if (isTree(o.type) && g.amountOf(o) > 0 && !this.plants.hidden.has(o.id)) { const sp = this.plants.spots.get(o.id)!; return { x: sp.x, z: sp.z, h: sp.s * (o.type === 'spruce' ? 8.6 : o.type === 'birch' ? 7.6 : 6) }; }
     return null;
   }
-  private place() { const s = this.stalk?.place ?? this.g.s; this.me.set(s.x * S, this.floor(s.x, s.y), s.y * S); }
+  private place() {
+    const s = this.stalk?.place ?? this.g.s, G = this.gave; this.me.set(s.x * S, this.floor(s.x, s.y), s.y * S);
+    if (this.stalk || this.room || this.g.s.exit) G.x = G.z = 0;
+    this.own.copy(this.me); if (G.x || G.z) { this.own.x += G.x; this.own.z += G.z; this.own.y = this.floor(this.own.x / S, this.own.z / S); }
+  }
 
   /** Paths you've packed, slush under the snow, and ground worn bare round your camp. */
   private marksKey = '';
@@ -427,16 +445,16 @@ export default class World3D implements World {
         if (r) { const sp = this.plants.spots.get(o.id)!; out.push({ x: sp.x, z: sp.z, r: r * sp.s }); }
       }
     }
-    for (const c of this.camp.solids) if (Math.hypot(c.x - this.me.x, c.z - this.me.z) < c.r + 2) out.push(c);
+    for (const c of this.camp.solids) if (Math.hypot(c.x - this.own.x, c.z - this.own.z) < c.r + 2) out.push(c);
     // A shelter's walls, square at the corners: they're drawn whole now (./eye.ts), so there's no walking through them.
-    for (const c of this.camp.hulls) { const w = wallBy(c, this.me.x, this.me.z, this.me.y - this.drifts.at(this.me.x / S, this.me.z / S) - c.y); if (Math.hypot(w.x - this.me.x, w.z - this.me.z) < w.r + 2) out.push(w); }
+    for (const c of this.camp.hulls) { const w = wallBy(c, this.own.x, this.own.z, this.own.y - this.drifts.at(this.own.x / S, this.own.z / S) - c.y); if (Math.hypot(w.x - this.own.x, w.z - this.own.z) < w.r + 2) out.push(w); }
   }
   private near: { x: number; z: number; r: number }[] = [];
   private avoid(mx: number, my: number): { x: number; y: number } {
     this.solidsNear(this.near);
     let l = Math.hypot(mx, my) || 1, x = mx / l, y = my / l;
     for (let pass = 0; pass < 2; pass++) for (const c of this.near) {
-      const dx = this.me.x - c.x, dz = this.me.z - c.z, d = Math.hypot(dx, dz) || 0.01, gap = d - c.r - 0.27;
+      const dx = this.own.x - c.x, dz = this.own.z - c.z, d = Math.hypot(dx, dz) || 0.01, gap = d - c.r - 0.27;
       if (gap > 0.18) continue;
       const nx = dx / d, nz = dz / d, into = -(x * nx + y * nz);
       if (into > 0) {
@@ -486,7 +504,7 @@ export default class World3D implements World {
     const o = this.ray.ray.origin, d = this.ray.ray.direction, ground = this.groundHit(o, d), far = ground ? ground.t + 1.2 : 80;
     // A fingertip, in metres at one metre off.
     const finger = 20 * 2 * Math.tan(this.camera.fov * Math.PI / 360) / h;
-    const me = World3D.pass(o, d, this.me.x, this.me.y, this.me.y + 1.75, this.me.z);
+    const me = World3D.pass(o, d, this.own.x, this.own.y, this.own.y + 1.75, this.own.z);
     if (me.gap < 0.3 + finger * me.t * 0.3) return { kind: 'me', id: 0, at: { x: g.s.x, y: g.s.y } };
     let best: { hit: Hit; score: number } | null = null, trunk = false, own: { hit: Hit; score: number } | null = null;
     const offer = (hit: Hit, p: { gap: number; t: number }, r: number, loose: number) => {
@@ -501,7 +519,7 @@ export default class World3D implements World {
     };
     const R = 24, eyeFront = 1.2;
     // Wood close to the eye, or between it and the player, is cut away on screen (kit.ts, `cut`): taps go through it too.
-    const chest = new THREE.Vector3(this.me.x, this.me.y + 1.1, this.me.z).sub(o), reach = chest.length(), at = new THREE.Vector3();
+    const chest = new THREE.Vector3(this.own.x, this.own.y + 1.1, this.own.z).sub(o), reach = chest.length(), at = new THREE.Vector3();
     // Foliage clears a wider way than wood (#138): a crown in that wider space is cut away for taps too.
     const cutAway = (t: number, wide = false) => {
       const c = cutMid(wide ? 'wide' : 'wood');
@@ -656,14 +674,18 @@ export default class World3D implements World {
   runAction(a: Action, after?: () => void) {
     if (this.busy || a.disabled || this.g.s.exit) return;
     this.busy = true;
-    const g = this.g, deed = deedOf(a, g), lead = a.id === 'build-campfire' ? LAYING : 0, real = a.id === 'sleep' ? 2600 : deed ? lead + LASTS[deed] : clamp(a.minutes * 22, 500, 3200);
+    const g = this.g, deed = deedOf(a, g), lead = a.id === 'build-campfire' ? LAYING : 0, has = (k: string) => g.has(k), sp = a.obj === undefined ? undefined : this.plants.spots.get(a.obj);
+    const pt = a.target ? this.workSpot(a) : jobSpot(g, a.id, this.camp.frameAt) ?? (a.id === 'build-campfire' ? this.camp.layFire(this.yaw) : this.camp.fireAt(a.st)), tree = a.target && (a.id === 'fell' || a.id === 'snag') ? (g.objIndex.get(g.idx(a.target.x, a.target.y)) ?? []).find((o) => isTree(o.type) && g.amountOf(o) > 0) : undefined;
+    // What it's shown as, and the few steps to where it's done.
+    const name = deed && !lead ? null : actFor({ id: a.id, tool: a.tool, label: a.label, has, inside: !!this.room }), act = name ? ACTS[name] : null, doing = act && begin(name!, act, lead || clamp(a.minutes * 22, 500, 3200)), stem = sp && isTree(sp.o.type) ? this.plants.trunkAt(sp, act?.spot?.[1] ?? 1) : null;
+    const T: Task = this.task = { id: a.id, tool: a.tool, pose: workFor(a.id, a.tool)?.pose ?? 'bend', edge: g.s.gear.edge, icy: false, act: null, way: null, at: stem ?? (pt ? { x: pt.x * S, z: pt.y * S, r: 0 } : this.room ? null : this.aimFor(a)), round: 0, tree: stem ? sp : undefined };
+    const wait = this.setOff(T, deed ? [0, 0, -AWAY[deed]] : act?.spot, act), t0 = performance.now() + wait, real = wait + (deed ? lead + LASTS[deed] : doing ? lastsFor(doing) : clamp(a.minutes * 22, 500, 3200));
+    this.left = null; if (doing) T.act = { doing, t0, last: -1 };
     this.ui.showProgress(a.label, a.minutes, real);
-    if (a.id === 'sleep') { this.cam.fadeTo = 0; this.lying = true; }
-    const { work: w, tool } = handWork(a.id, a.tool, (k) => g.has(k)), at = a.target ? this.workSpot(a) : jobSpot(g, a.id, this.camp.frameAt) ?? (a.id === 'build-campfire' ? this.camp.layFire(this.yaw) : this.camp.fireAt(a.st)), tree = w?.fall && a.target ? (g.objIndex.get(g.idx(a.target.x, a.target.y)) ?? []).find((o) => isTree(o.type) && g.amountOf(o) > 0) : undefined;
+    if (a.id === 'sleep') this.later(real - 1100, () => { this.cam.fadeTo = 0; });
     if (a.id === 'smoke') { const n = (k: string) => g.count(k); this.camp.smoking = { fish: n('fish_raw') + n('fish_cooked'), meat: n('meat_raw') + n('meat_cooked') }; this.camp.refresh(); }
     if (steams(a.id)) { if (this.room) this.room.steaming = true; else this.camp.steaming = true; }
-    this.work = w ? { w: paced(w, tool, real), t0: performance.now(), last: -1, edge: g.s.gear.edge, tool, at } : null; this.job = a.id; this.camp.smudging = a.id === 'cure';
-    if (deed) { this.doing = { it: new Doing(deed, g, LASTS[deed]), wait: lead, away: AWAY[deed] }; this.work ??= { w: deedWork(deed).work, t0: performance.now(), last: -1, edge: 0, tool, at }; }
+    this.camp.smudging = a.id === 'cure'; this.doing = deed ? { it: new Doing(deed, g, LASTS[deed]), wait: wait + lead } : null;
     const hunt = handsOn(a.id) && beastsReady();
     if (hunt) this.later(real - 260, () => { this.cam.fadeTo = 0; }); // hours in the woods, and not here
     let lay: ReturnType<Tracks['drag']['before']>;
@@ -674,23 +696,22 @@ export default class World3D implements World {
       after?.();
     };
     // #279: what's in the pot or pan is heard for as long as you're at it.
-    const icy = begins(a.id, g); this.icy = !!icy.cut; if (icy.clunk) clunk(icy.clunk === 'pot' ? 3 : 2, icy.clunk === 'pot'); // #294
+    const icy = begins(a.id, g); T.icy = !!icy.cut; if (icy.clunk) clunk(icy.clunk === 'pot' ? 3 : 2, icy.clunk === 'pot'); // #294
     const pot = onTheFire(a.id, (k) => g.has(k)), f = pot && g.s.structures.find((o) => o.id === a.st), holes = openHoles(g);
     this.simmering = pot && f ? simmer(pot, underFire(f.fuel, f.coals ?? 0, Math.hypot(f.x + 0.5 - g.s.x, f.y + 0.5 - g.s.y)), real / 1000) : null;
     this.later(real, () => {
-      this.simmering?.(); this.simmering = null; this.work = null; this.job = null; this.doing = null; if (this.room) this.room.doing = { sweep: 0, snow: 0, ash: 0 }; this.camp.smoking = null; this.camp.steaming = false; if (this.room) this.room.steaming = false; this.lying = false;
+      this.hits(); this.simmering?.(); this.simmering = null; this.left = this.task; this.task = null; this.doing = null; if (this.room) this.room.doing = { sweep: 0, snow: 0, ash: 0 }; this.camp.smoking = null; this.camp.steaming = false; if (this.room) this.room.steaming = false;
       const had = tree ? g.amountOf(tree) : 0; lay = this.tracks.drag.before(); this.camp.smudging = false;
       const heft = g.s.heft;
       if (hunt) { g.stalk(a); if (g.s.quarry && !g.s.exit) { this.ui.save(); this.meet(finish); return; } } else a.run();
-      this.loadHeard(a.id, heft);
+      this.loadHeard(a.id, heft); this.stay();
       if (a.id === 'door' && !this.room) door(!!g.shelterHere()?.doorShut); // (from inside you hear it as it meets its frame, or leaves it)
       if (brokeThrough(a.id, g, holes)) slosh();
-      if (tree && had > 0 && g.amountOf(tree) <= 0) { this.plants.fell(tree, this.me.x, this.me.z); sound.fall({ x: tree.x + 0.5, y: tree.y + 0.5 }); }
+      if (tree && had > 0 && g.amountOf(tree) <= 0) { this.plants.fell(tree, this.own.x, this.own.z); sound.fall({ x: tree.x + 0.5, y: tree.y + 0.5 }); }
       finish();
     });
   }
   // #293, #294: a load going up or coming down, and what's frozen.
-  private icy = false;
   private loadHeard(id: string, was: 'gear' | 'wood' | undefined) { const e = ends(id, this.g, was); if (e?.up) takeUp(e.wood); if (e?.down) { letDown(e.wood); if (e.clunk) this.later(130, () => clunk(3)); } this.placed = !!this.g.s.at; }
   /** When your tooth last let you know of itself, and how full you were a moment ago. */
   private sore = -1e9; private fed = -1;
@@ -707,26 +728,54 @@ export default class World3D implements World {
     if (this.fed >= 0 && v.stomach > this.fed + 15 && (g.s.toothMin ?? 0) > 0 && this.now - this.sore > 2500) { this.sore = this.now; wince(); }
     this.fed = v.stomach;
   }
-  /** A light being struck, or a chimney seen to (deeds.ts): in `wait` ms, once what's to burn is laid; and how far from the fire it's done, metres. Sparks light the snow for a moment (`flash`). */
-  private doing: { it: Doing; wait: number; away: number } | null = null; private flash = 0; private gave = { x: 0, z: 0 };
+  /** A light being struck, or a chimney seen to (deeds.ts): in `wait` ms, once you're there and what's to burn is laid. Sparks light the snow for a moment (`flash`). */
+  private doing: { it: Doing; wait: number } | null = null; private flash = 0; private readonly gave = { x: 0, z: 0 };
   private tend(ms: number) {
-    const D = this.doing, W = this.work, R = this.room; if (!D || !W || (D.wait -= ms) > 0) return;
-    Object.assign(W, deedWork(D.it.deed)); W.w = deedWork(D.it.deed).work;
+    const D = this.doing, R = this.room; if (!D || (D.wait -= ms) > 0) return;
     const at: Place = R ? { puffs: R.smoke, sparks: R.sparks, light: 0.12 + 0.7 * Math.min(1, R.bright < 0 ? 1 : R.bright) * (1 - 0.85 * R.dark), flash: (k) => { R.flash = Math.max(R.flash, k); }, douse: (k) => R.douse(k) } : { puffs: this.puffs, sparks: this.sparks, light: mix(1, 0.5, this.sky.dark), flash: (k) => { this.flash = Math.max(this.flash, k); }, douse() {} };
     D.it.update(ms, this.you.root, at); if (R) R.doing = D.it.mouth;
   }
-  /** Down by the fire for it: not in it, nor out of reach; and seen a little from the side, so that your own back isn't in the way (unless you've just looked about, or asked for less motion). */
-  private kneel(dt: number, still: boolean) {
-    const D = this.doing, R = this.room, k = Math.min(1, dt * 7), G = this.gave;
-    if (D && R) { const t = R.fireside(D.away); R.pos.x += (t.x - R.pos.x) * k; R.pos.z += (t.z - R.pos.z) * k; this.yaw += turnBy(this.yaw, t.yaw) * Math.min(1, dt * 12); }
-    let x = 0, z = 0; const at = this.work?.at;
-    if (D && !R && at) { const dx = this.me.x - at.x * S, dz = this.me.z - at.y * S, l = Math.hypot(dx, dz) || 1, more = clamp(D.away - l, 0, 0.7); x = dx / l * more; z = dz / l * more; }
-    G.x += (x - G.x) * k; G.z += (z - G.z) * k;
-    if (!D || still || this.now - this.cam.lookAt < 1400) return;
+  /** Sets you on your way to where a job is done, if it's done at something: how long till you can begin, ms. `spot`: where the work is to be from between your feet. */
+  private setOff(T: Task, spot: readonly [number, number, number] | undefined, act: Act | null): number {
+    const R = this.room, W = reach(spot ?? [0, 0, -1], act?.toward, T.at?.r); T.round = W.round;
+    let to: { x: number; z: number; yaw: number } | null = null; const here = R ? { ...R.pos, yaw: this.yaw } : { x: this.own.x, z: this.own.z, yaw: this.yaw };
+    if (R) { T.at = null; if (this.doing || act?.fire || !act) { if (spot) { to = R.fireside(W.far); to.yaw -= W.round; } } } else if (T.at && spot) {
+      const g = this.g, A = T.at, near: Aim[] = []; this.solidsNear(near);
+      const free = (x: number, z: number) => g.canWalk(Math.floor(x / S), Math.floor(z / S)) && Math.abs(this.floor(x / S, z / S) - this.own.y) < 0.75 && !near.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 0.2 && Math.hypot(c.x - A.x, c.z - A.z) > c.r + 0.15);
+      if (Math.hypot(A.x - here.x, A.z - here.z) < 5) to = standFor(here, A, W, free);
+    }
+    if (!to) return 0;
+    const it = new Way(here, to); T.way = { it, t0: performance.now() }; return it.wait;
+  }
+  /** Each frame: along that way, with a step for each stride of it; round to face the work; and the eye a little to one side, so that your own back isn't before it (unless you've just looked about, or asked for less motion). */
+  private nearing = false;
+  private approach(dt: number, still: boolean) {
+    const T = this.task, W = T?.way, R = this.room, G = this.gave; this.nearing = false;
+    if (T && W && !(this.now - W.t0 > W.it.ms + 60 && this.arrived)) {
+      const p = W.it.at(this.now - W.t0); this.arrived = this.now - W.t0 >= W.it.ms;
+      if (R) { R.pos.x = p.x; R.pos.z = p.z; } else { G.x = p.x - this.me.x; G.z = p.z - this.me.z; this.place(); }
+      this.yaw += turnBy(this.yaw, p.yaw) * Math.min(1, dt * 11);
+      if (W.it.walked && p.v > 0.35) { this.nearing = true; this.step(dt, p.v); if (!R) this.print(); }
+    } else {
+      this.arrived = false;
+      if (W) this.yaw += turnBy(this.yaw, W.it.to.yaw) * Math.min(1, dt * 12);
+      else if (T?.at && !R) { const dx = T.at.x - this.own.x, dz = T.at.z - this.own.z; if (Math.hypot(dx, dz) > 0.25) this.yaw += turnBy(this.yaw, facing(dx, dz) - T.round) * Math.min(1, dt * 12); }
+      // Off again, where you're drawn comes back to where you are.
+      const l = Math.hypot(G.x, G.z); if (l && this.walking) { const k = Math.max(0, l - dt * 1.5) / l; G.x *= k; G.z *= k; this.place(); }
+    }
+    if (!this.nearing && !this.walking) { this.stride = 0; this.speed = 0; }
+    if (!T || !(W || T.at) || still || this.now - this.cam.lookAt < 1400) return;
     const c = R ? R.spin : this.cam, off = turnBy(c.yaw, -this.yaw - SIDEWAYS); if (Math.abs(off) < SIDEWAYS + 0.35 && (R ? R.walled : this.openTo(c.yaw + off))) c.yaw += off * Math.min(1, dt * 2.2);
   }
-  /** The action in hand, while it's shown; and what a hunt leaves about you (hunt3d.ts). */
-  private job: string | null = null; private hunt!: HuntLook;
+  private arrived = false;
+  /** Where you've walked to for a job is where you are, as far as that's still your own tile: just as if you had been steered there. */
+  private stay() {
+    const s = this.g.s, G = this.gave; if (this.room || this.stalk || s.exit || !(G.x || G.z)) return;
+    const to = (v: number, by: number) => { const t = Math.floor(v); return clamp(Math.round((v + by / S) * 256) / 256, t + 1 / 128, t + 1 - 1 / 128); }, x = to(s.x, G.x), y = to(s.y, G.z);
+    G.x += (s.x - x) * S; G.z += (s.y - y) * S; s.x = x; s.y = y; this.place();
+  }
+  /** What a hunt leaves about you (hunt3d.ts). */
+  private hunt!: HuntLook;
   /** Takes the pot or pan off again (noises.ts). */
   private simmering: (() => void) | null = null;
   private unhunt: (() => void) | null = null;
@@ -764,16 +813,56 @@ export default class World3D implements World {
     const sp = a.obj !== undefined ? this.plants.spots.get(a.obj) : undefined;
     return sp ? { x: sp.x / S, y: sp.z / S } : { x: a.target!.x + 0.5, y: a.target!.y + 0.5 };
   }
-  /** The sound at each hit, and chips off the wood. */
+  /** And for one that isn't: at one of your own structures (the nearest of its wall, or the thing itself), at a hole in the ice or the water's edge, at the kill, or where something new is to stand. Metres. */
+  private aimFor(a: Action): Aim | null {
+    const g = this.g, O = this.own, mid = (t: { x: number; y: number }, r = 0): Aim => ({ x: (t.x + 0.5) * S, z: (t.y + 0.5) * S, r }), st = a.st === undefined ? undefined : g.s.structures.find((o) => o.id === a.st), id = a.id;
+    const sp = a.obj === undefined ? undefined : this.plants.spots.get(a.obj); if (sp) return { x: sp.x, z: sp.z, r: BULK[sp.o.type] ?? 0.1 };
+    if (st && SHELTER_TYPES.includes(st.type)) {
+      const walls = this.camp.hulls.map((h) => wallBy(h, O.x, O.z, 1)).sort((p, q) => Math.hypot(p.x - O.x, p.z - O.z) - p.r - Math.hypot(q.x - O.x, q.z - O.z) + q.r); return walls[0] ?? null;
+    }
+    if (st) return mid(st, { rack: 0.42, cache: 0.5, cairn: 0.3 }[st.type as string] ?? 0);
+    const hole = g.holesInReach().map((h) => g.tileXY(h)).sort((p, q) => Math.hypot(p.x + 0.5 - g.s.x, p.y + 0.5 - g.s.y) - Math.hypot(q.x + 0.5 - g.s.x, q.y + 0.5 - g.s.y))[0];
+    if (id === 'icehole' || ON_TILE.has(id)) return mid({ x: g.tx, y: g.ty });
+    if (hole && (AT_WATER.has(id) || id === 'rechip' || id === 'build-tipup')) return mid(hole);
+    if (id === 'shorehole' || id === 'icetest') { const l = g.lakeNear(); return l && this.edgeOf(l, 0.35); }
+    if (AT_WATER.has(id)) { const w = g.waterNear(); return w && this.edgeOf(w, 0.12); }
+    const place = a.place && this.camp.targets.find((t) => t.kind === 'place' && t.id === (a.place === 'kill' ? PLACE_KILL : PLACE_LODGE)); return place ? { x: place.x, z: place.z, r: a.place === 'kill' ? 0.55 : 1.6 } : null;
+  }
+  /** Where the water (or its ice) begins, going from you to that tile, and `on` metres past it. */
+  private edgeOf(t: { x: number; y: number }, on: number): Aim {
+    const O = this.own, dx = (t.x + 0.5) * S - O.x, dz = (t.y + 0.5) * S - O.z, l = Math.hypot(dx, dz) || 1, wet = (d: number) => isWater(this.g.tileAt(Math.floor((O.x + dx / l * d) / S), Math.floor((O.z + dz / l * d) / S)));
+    let d = 0; while (d < l && !(wet(d) && this.floor((O.x + dx / l * d) / S, (O.z + dz / l * d) / S) < 0.03)) d += 0.05;
+    d = Math.min(l, d + on); return { x: O.x + dx / l * d, z: O.z + dz / l * d, r: 0 };
+  }
+  /** What's heard of a job as it goes, moment by moment, and what flies off the work. */
   private hits() {
-    const W = this.work!, w = W.w, n = Math.floor((performance.now() - W.t0) / w.frameMs);
-    if (n === W.last) return;
-    W.last = n;
-    if (!w.hits.includes(n % POSE_FRAMES) || (w.once && n >= POSE_FRAMES)) return;
-    const cut = knifeWork(this.job ?? ''); if (this.icy) frozenCut(); else if (cut) stroke(cut); else if (w.sound) sound.work(w.sound, W.edge);
-    if (!w.chips && w.pose !== 'chip' || this.inside) return;
-    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), ice = w.pose === 'chip', c: [number, number, number] = ice ? [0.75, 0.85, 0.92] : [0.72, 0.55, 0.36];
-    for (let i = 0; i < 7; i++) this.puffs.add(this.me.x + fx * 0.75, this.me.y + (ice ? 0.1 : 0.85), this.me.z + fz * 0.75, -fx * Math.random() * 2 + (Math.random() - 0.5) * 2, 1.2 + Math.random() * 2, -fz * Math.random() * 2 + (Math.random() - 0.5) * 2, 0.7, 0.07, 0.05, 1, c, 9);
+    this.asides(); const T = this.task ?? this.aside ?? this.left, A = T?.act; if (!T || !A) return;
+    const ms = this.now - A.t0, { act } = A.doing, at = this.contactAt; if (T === this.left && (this.walking || ms > lastsFor(A.doing) + act.out)) { this.left = null; return; }
+    for (const b of beatsIn(A.doing, A.last, ms)) {
+      const [x, y, z] = act.spot ?? [0, 0.9, -0.4]; from(this.you.root, x, y, z, at);
+      if (T.tree && b.what === 'strike') this.jolt(T.tree, b.k ?? 1);
+      foley({ what: b.what, job: T.id, tool: T.tool, pose: T.pose, edge: T.edge, k: b.k ?? 1, icy: T.icy, last: b.last, at });
+      if (act.flies && (b.what === 'strike' || b.what === 'dig' || T.pose === 'saw' && b.what === 'push')) chips(this.room?.smoke ?? this.puffs, act.flies, at, this.you.root.position.x, this.you.root.position.z, b.k ?? 1, this.room ? 0.6 : mix(1, 0.32, this.sky.dark));
+    }
+    A.last = Math.max(A.last, ms);
+  }
+  private contactAt = new THREE.Vector3();
+  /** What you've just had out of the pack (the game's own log of it has them all), shown once, unless it was a job of its own. */
+  private known = -1;
+  private asides() {
+    const log = this.g.s.inputs ?? [], N = this.aside; if (this.known < 0 || this.known > log.length) this.known = log.length;
+    if (N && (this.walking || this.task || this.now - N.act!.t0 > lastsFor(N.act!.doing))) { this.left = this.walking ? null : N; this.aside = null; }
+    for (; this.known < log.length; this.known++) {
+      const [k, item] = log[this.known] as [string, unknown], id = k === 'f' ? 'eat' : k === 'd' ? 'drink' : k === 'm' ? 'treat' : ''; if (!id || this.task || this.left?.id === id || this.walking || this.stalk || this.g.s.exit) continue;
+      const name = actFor({ id, item: typeof item === 'string' ? item : undefined, has: (q) => this.g.has(q), inside: !!this.room }); if (!name) continue;
+      this.left = null; this.aside = { id, pose: 'bend', edge: 0, icy: false, act: { doing: begin(name, ACTS[name], 1300), t0: this.now, last: -1 }, way: null, at: null, round: 0 };
+    }
+  }
+  /** A blow goes up through the tree: it shivers, and snow comes off its boughs, or a few leaves in the fall. */
+  private jolt(sp: Spot, k: number) {
+    const R = this.you.root.position, snow = U.snow.value, any = () => Math.random() - 0.5, day = this.g.season; this.plants.struck(sp, sp.x - R.x, sp.z - R.z, k);
+    if (sp.o.type === 'spruce' && snow > 0.2) for (let i = 0; i < 3; i++) { const h = this.plants.dripFrom(sp, this.camera.position, Math.random(), true); if (!h) break; if (i) this.powder(h.x, h.y, h.z, 0.5 * k); else this.clumps.let(h); }
+    if (sp.o.type === 'birch' && day > 2 && day < 10) for (let i = 0; i < 4; i++) { const l = 0.6 + 0.4 * Math.random(), c = mix(1, 0.3, this.sky.dark) * l; this.puffs.add(sp.x + any() * 2.2, sp.y + 3 + Math.random() * 1.6, sp.z + any() * 2.2, any() * 0.7, -0.35, any() * 0.7, 2.6 + Math.random(), 0.05, 0.05, 1, [0.72 * c, 0.5 * c, 0.1 * c], 0.28); }
   }
 
   // ---------- Rides: the drop-off, check-in visits, bush planes and the pickup ----------
@@ -897,10 +986,10 @@ export default class World3D implements World {
     this.now = performance.now();
     U.time.value += real;
     if (this.room && (!this.enterable() || this.enterable()!.id !== this.inside!.id)) this.leaveShelter();
-    if (this.busy && this.work) { this.hits(); this.tend(dt * 1000); }
+    this.hits(); if (this.busy) this.tend(dt * 1000);
     this.stepRides(real, paused ? 0 : dt);
     const free = !(s.exit || this.busy || paused);
-    if (free) this.play(dt, ms); else { this.walking = false; this.stride = 0; this.speed = 0; this.gain = 0; }
+    if (free) this.play(dt, ms); else { this.walking = false; this.gain = 0; if (!this.nearing) this.stride = this.speed = 0; }
     // #130: the compass needle turns with the view (busy or not), not with the HUD's slow redraw.
     this.bearings();
     (this.ui as Ui & { compass?: () => void }).compass?.();
@@ -991,7 +1080,7 @@ export default class World3D implements World {
   /** The step that has just come down (its number: even is the right foot), till it has left its print. */
   private landed = 0;
   private print() {
-    const g = this.g, s = g.s, lp = this.lastPrint, d = Math.hypot(s.x - lp.x, s.y - lp.y);
+    const g = this.g, s = { x: g.s.x + this.gave.x / S, y: g.s.y + this.gave.z / S }, lp = this.lastPrint, d = Math.hypot(s.x - lp.x, s.y - lp.y);
     if (!this.landed || d < 0.12) return;
     const ang = Math.atan2(s.y - lp.y, s.x - lp.x), left = this.landed % 2 === 1, go = Math.max(0.5, this.speed), ahead = -footAt(0, go, 0, 1, this.laden).z / S;
     this.landed = 0;
@@ -1012,7 +1101,7 @@ export default class World3D implements World {
   }
 
   /** The ground by you, from your own feet, for planting them on a slope. */
-  private under = (dx: number, dz: number) => this.floor((this.me.x + dx) / S, (this.me.z + dz) / S) - this.me.y;
+  private under = (dx: number, dz: number) => this.floor((this.own.x + dx) / S, (this.own.z + dz) / S) - this.own.y;
   /** Whether you're on your snowshoes (#197): out of doors, with snow to walk on. */
   private shod() { return !this.room && shod(this.g) && snowCover(this.g.season) > 0.25; }
   /** How deep the snow is you're lifting your feet through, 0..1 (none on a packed trail, on snowshoes or on a crust). */
@@ -1024,7 +1113,7 @@ export default class World3D implements World {
    */
   private turnedBy = 0;
   private facingYou(dt: number, at: THREE.Vector3): number {
-    const from = this.camera, show = this.you.tells && !this.walking && !this.work && !this.visit && !this.g.s.exit && !this.stalk && (this.room || this.sky.dark < 0.3);
+    const from = this.camera, show = this.you.tells && !this.walking && !this.task && !this.visit && !this.g.s.exit && !this.stalk && (this.room || this.sky.dark < 0.3);
     let want = 0;
     if (show) { const off = turnBy(this.yaw, Math.atan2(at.x - from.position.x, at.z - from.position.z)); want = Math.abs(off) > 0.65 ? off - Math.sign(off) * 0.65 : 0; }
     const step = turnBy(this.turnedBy, want) * Math.min(1, dt * (show ? 2.4 : 9)), most = dt * (show ? 1.9 : 12);
@@ -1071,7 +1160,7 @@ export default class World3D implements World {
   private stood = 0;
   private figure(dt: number) {
     const g = this.g, s = g.s, v = s.survivor, cf = this.ui.cues, still = cf?.reducedMotion;
-    this.place(); this.carry(dt); this.stood = this.walking || this.work ? 0 : this.stood + dt;
+    this.place(); this.carry(dt); this.stood = this.walking || this.task || this.aside ? 0 : this.stood + dt;
     const feel = cf ? conditionMix(cf.now) : null;
     let dip = 0;
     if (feel?.dry && !this.stalk) {
@@ -1079,24 +1168,23 @@ export default class World3D implements World {
       if (!still) dip = thirstDip(this.now - this.thirst.at, this.thirst.rasp, !this.walking && feel.rasp, this.now) * 0.03;
     } else this.thirst.next = Math.max(this.thirst.next, this.now + 15000);
     // In deep winter's snow you go down in it, as far as the rules have you wade.
-    const D = this.doing; this.kneel(dt, !!still);
-    const W = this.work, depth = this.room || this.lying || s.exit || D ? 0 : wadeDepth(g); this.sunk += (sunkBy(depth, !!W) - this.sunk) * Math.min(1, dt * 6);
+    const D = this.doing; this.approach(dt, !!still);
+    const W = this.task, go = this.walking || this.nearing, lit = !!D && D.wait <= 0, A = (W ?? this.aside)?.act, depth = this.room || this.lying || s.exit || D ? 0 : wadeDepth(g); this.sunk += (sunkBy(depth, !!W && !this.nearing) - this.sunk) * Math.min(1, dt * 6);
     const st: PersonState = {
-      stride: this.walking ? this.stride : null, speed: this.speed, deep: this.walking && !this.room ? Math.max(this.wading(), highStep(depth)) : 0, shoes: this.shod() && !D && !s.dry, /* (nobody kneels in snowshoes, or straps them on over socks) */ ground: this.room ? undefined : this.under, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now, lying: this.lying,
-      work: W ? { pose: W.w.pose, frameMs: W.w.frameMs, ms: D && D.wait <= 0 ? D.it.ms : this.now - W.t0, tool: W.tool, thick: D?.it.thick } : null, sway: still || this.inside ? 0 : buffet(windHere(g.climate.weather, this.exposure()), this.now),
+      stride: go ? this.stride : null, speed: this.speed, deep: go && !this.room ? Math.max(this.wading(), highStep(depth)) : 0, shoes: this.shod() && !D && !s.dry, /* (nobody kneels in snowshoes, or straps them on over socks) */ ground: this.room ? undefined : this.under, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now,
+      work: D && lit ? { tool: TOOL[D.it.deed], strokes: D.it.strokes, thick: D.it.thick } : null, act: A && !lit && this.now >= A.t0 ? { doing: A.doing, ms: this.now - A.t0 } : null, sway: still || this.inside ? 0 : buffet(windHere(g.climate.weather, this.exposure()), this.now),
       // #142: frost gathers on the hood and shoulders in bitter air (°F), and melts off inside.
       rime: this.room ? 0 : clamp((8 - g.air) / 30), garb: this.clothes.of(g), tuck: s.tucked ? 1 : 0, bears: this.bears, laden: this.laden,
       // #294: every so often a hand goes to the cold lump against your ribs; and to your jaw, when the tooth has just told you.
       clutch: s.tucked && !still ? ease(1.2, 2, this.stood) * (1 - ease(6, 7, (this.stood - 1.2) % 13)) : 0, jaw: ease(0, 350, this.now - this.sore) * (1 - ease(2600, 3300, this.now - this.sore)),
     };
-    if (W?.at && !this.room) { const dx = W.at.x - s.x, dy = W.at.y - s.y; if (Math.hypot(dx, dy) > 0.12) this.yaw += turnBy(this.yaw, facing(dx, dy)) * Math.min(1, dt * 12); }
     const R = this.you.root;
-    if (this.room) R.position.set(this.room.pos.x, 0.02, this.room.pos.z); else { R.position.copy(this.me); R.position.y -= this.sunk; R.position.x += this.gave.x; R.position.z += this.gave.z; }
+    if (this.room) R.position.set(this.room.pos.x, 0.02, this.room.pos.z); else { R.position.copy(this.own); R.position.y -= this.sunk; }
     R.rotation.y = this.yaw + this.facingYou(dt, R.position);
     this.you.update(dt, this.now, st);
     if (this.lastStep !== this.shaken) {
       this.shaken = this.lastStep;
-      if (depth && this.walking && !this.stalk) { const C = this.sky.near.col.value, c = mix(0.95, 0.75, this.sky.dark), l = this.lastStep % 2 ? -0.09 : 0.09; looseSnow(this.puffs, this.me.x + Math.cos(this.yaw) * l, this.me.y, this.me.z - Math.sin(this.yaw) * l, this.yaw, depth, [C.x * c, C.y * c, C.z * c]); }
+      if (depth && go && !this.stalk) { const C = this.sky.near.col.value, c = mix(0.95, 0.75, this.sky.dark), l = this.lastStep % 2 ? -0.09 : 0.09; looseSnow(this.puffs, this.own.x + Math.cos(this.yaw) * l, this.own.y, this.own.z - Math.sin(this.yaw) * l, this.yaw, depth, [C.x * c, C.y * c, C.z * c]); }
     }
     // #260: wet clothes steam as a fire dries them, while you're there to be seen and at nothing else.
     if (this.walking || W || this.lying || this.stalk || (this.room && !this.room.showsYou)) this.drying.stop();
@@ -1197,9 +1285,9 @@ export default class World3D implements World {
     this.land.detail(C.position.x, C.position.z, Math.min(this.sky.fog.far, this.fineTo));
     this.camp.animate(dt, dark, this.puffs, this.sparks);
     this.animals.update(dt, dark, this.busy);
-    this.hunt.update(dt, dark, this.now, U.snow.value, `${g.day}|${this.drifts.rev}|${g.lakeFrozen()}`, this.puffs, this.stalk || this.ui.paused() ? null : this.job, { col: steamTone(dark, U.snow.value * 0.4), thin: steamThin(pace.level, this.fast()) }); this.hunt.wear(this.you);
+    this.hunt.update(dt, dark, this.now, U.snow.value, `${g.day}|${this.drifts.rev}|${g.lakeFrozen()}`, this.puffs, this.stalk || this.ui.paused() ? null : this.task?.id ?? null, { col: steamTone(dark, U.snow.value * 0.4), thin: steamThin(pace.level, this.fast()) }); this.hunt.wear(this.you);
     if (this.far.lay()) { this.marksKey = ''; this.setMarks(); }
-    this.far.update(dt, C, { x: this.me.x, y: this.me.y - this.sunk, z: this.me.z, yaw: this.yaw, hip: 0.98, walking: this.walking, away: !!this.stalk || !!this.room }, !!this.stalk || !!g.s.quarry); this.tracks.update(dt); this.rubs.update(); this.mess.update();
+    this.far.update(dt, C, { x: this.own.x, y: this.own.y - this.sunk, z: this.own.z, yaw: this.yaw, hip: 0.98, walking: this.walking, away: !!this.stalk || !!this.room }, !!this.stalk || !!g.s.quarry); this.tracks.update(dt); this.rubs.update(); this.mess.update();
     this.contact.stand(`${this.plants.picked}|${this.camp.built}|${this.drifts.rev}|${g.lakeFrozen()}`, () => this.still()); this.contact.move(this.moving());
     this.puffs.update(dt, wind * 3.4 + 0.15); this.sparks.update(dt, wind * 2.5); this.smoke.update(dt, wind * 3.4 + 0.15, this.camp.plumes, C.position, this.sky.smoke);
     this.drips.u.light.value = mix(1, 0.22, dark); this.drips.update(dt, s.exit || this.ui.paused() ? null : dripGap(g.air, snowCover(g.season)), this.wet);
@@ -1254,10 +1342,10 @@ export default class World3D implements World {
   private readonly opening = new Opening(); private open = 0;
   private lookFrom(dt: number) {
     const c = this.cam, C = this.camera, k = Math.min(1, dt * 10);
-    c.y += (this.me.y - c.y) * k;
+    c.y += (this.own.y - c.y) * k;
     // Deep winter: out of camp at last, or somewhere you've never been, the eye stands back for a few seconds and lets the country in.
     this.open = this.opening.step(this.g, this.now);
-    let dist = Math.max(c.dist, Math.min(17, c.dist * (1 + (this.ui.cues?.reducedMotion ? 0 : OPEN_BACK * this.open)))), pitch = c.pitch, tx = this.me.x, ty = c.y + 1.5, tz = this.me.z;
+    let dist = Math.max(c.dist, Math.min(17, c.dist * (1 + (this.ui.cues?.reducedMotion ? 0 : OPEN_BACK * this.open)))), pitch = c.pitch, tx = this.own.x, ty = c.y + 1.5, tz = this.own.z;
     c.ride += ((this.pick ? 1 : 0) - c.ride) * Math.min(1, dt * 1.5);
     if (this.pick) {
       const f = framing(this.pick.plan), e = c.ride, want = Math.max(11, Math.max(f.w / Math.min(1.4, C.aspect * 1.1), f.h) * S * 0.62);

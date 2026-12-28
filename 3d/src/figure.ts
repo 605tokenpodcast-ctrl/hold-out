@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import file from './art/figure.bin?url';
 import rig from './art/figure.json';
+import { spread } from './fingers';
 import { patch, strands, type Build } from './kit';
 import { loadLods } from './lods';
 import { DETAIL, JOINTED, groupShape, model as built, modelReady, picture, relief, ranged, seat } from './models';
@@ -175,6 +176,7 @@ function madeShape(kind: 'you' | 'medic', group: string): THREE.BufferGeometry {
   const g = built('survivor')!.groups.get(group)!, medic = kind === 'medic', only = !medic ? undefined : group === 'cloth' ? g.parts.map((p) => p.name).filter((n) => MADE[n].medic) : group === 'beard' ? ['brows', 'locks'] : group === 'fur' ? ['ruff'] : undefined, key = only ? kind + group : group;
   let geo = made.get(key);
   if (geo) return geo;
+  if (group === 'cloth') spread(g, HAND.map((h, i) => ({ ...h, wrist: BONES[BONE[i ? 'handR' : 'handL']].at }))); // hands that open
   geo = groupShape(g, only);
   if (group === 'cloth') {
     const stuff = new Uint8Array(g.corners * 4), dye = new Float32Array(g.corners * 4), weave = new Uint8Array(g.corners * 4), c = new THREE.Color();

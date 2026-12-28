@@ -14,6 +14,8 @@ export const U = {
   time: { value: 0 },
   /** How hard things sway, 0..1. */
   wind: { value: 0.2 },
+  /** A tree that's been struck: where it stands (x, z), and how far it's thrown just now, over its own ground, for each metre up squared (plants.ts). */
+  shake: { value: new THREE.Vector4(0, 0, 0, 0) },
   /** Snow lying on the ground and on things, 0..1. */
   snow: { value: 0 },
   /** Hoarfrost on the trees, 0..1. */
@@ -149,9 +151,9 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   const held = (most: number) => (typeof p.hold === 'string' ? `${most.toFixed(3)} * (${p.hold})` : (most * (p.hold ?? 1)).toFixed(3));
   mat.onBeforeCompile = (sh) => {
     const home = !!p.cut && HOME.has(mat);
-    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw, uStorm: U.storm }, home ? { uHome: U.home } : null, p.uniforms);
+    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uShake: U.shake, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw, uStorm: U.storm }, home ? { uHome: U.home } : null, p.uniforms);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform float uSnow; uniform vec3 uMe;' + (p.near ? ' uniform vec3 uEye;' : '') + (home ? ' attribute float aHome; varying float vHome;' : '') + (p.vpars ?? ''))
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform vec4 uShake; uniform float uSnow; uniform vec3 uMe;' + (p.near ? ' uniform vec3 uEye;' : '') + (home ? ' attribute float aHome; varying float vHome;' : '') + (p.vpars ?? ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${p.fade ? `#ifdef USE_INSTANCING
           transformed *= 1.0 - smoothstep(${p.fade[0].toFixed(1)}, ${p.fade[1].toFixed(1)}, distance(instanceMatrix[3].xz, uMe.xz));
@@ -168,6 +170,9 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
           float gust = sin(uTime * 1.5 + ph) + 0.5 * sin(uTime * 3.7 + ph * 1.7 + transformed.x);
           transformed.x -= (gust * 0.5 + 0.6) * uWind * hh * hh * ${p.sway.toFixed(5)};
           transformed.z += gust * uWind * hh * hh * ${(p.sway * 0.35).toFixed(5)};
+          #ifdef USE_INSTANCING
+            if (uShake.z != 0.0 && distance(instanceMatrix[3].xz, uShake.xy) < 0.4) transformed.xz += uShake.zw * hh * min(hh, 3.0);
+          #endif
         }` : ''}
         {
           vec4 wpp = vec4(transformed, 1.0); vec3 wnn = normal;
