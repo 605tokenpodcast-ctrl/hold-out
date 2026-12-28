@@ -3,6 +3,7 @@ import type { Weather } from '../../src/sim/climate';
 import { sound } from '../../src/ui/sound';
 import { fireFall, gustDepth } from '../../src/ui/sound-mix';
 import { rand } from './kit';
+import { goRound, rec } from './clips';
 import { clack, type Inside } from './recordings';
 
 /**
@@ -27,6 +28,17 @@ export function burst(ctx: AudioContext, out: AudioNode, t: number, len: number,
   f.frequency.setValueAtTime(hz, t); f.frequency.exponentialRampToValueAtTime(to, t + len);
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + rise); g.gain.exponentialRampToValueAtTime(0.0004, t + len);
   n.connect(f).connect(g).connect(out); n.start(t, Math.random() * 1.2, len + 0.02);
+}
+
+/** The harmonica: the first bars of an old valley song, a note each time it's asked for (acts/camp.ts slides it along the lips to the same ones), and from the top again once it's been still. */
+const AIR = [392, 523.3, 659.3, 659.3, 587.3, 523.3, 587.3, 523.3], UNDER = [0.841, 0.749, 0.794, 0.794, 0.667, 0.749, 0.667, 0.749]; let nth = 0, blown = -9;
+export function reed(k = 0.5): boolean {
+  const ctx = on(); if (!ctx) return false; const t = ctx.currentTime + 0.01; if (t - blown > 1.5) nth = 0; blown = t;
+  const i = nth++ % AIR.length, len = i === AIR.length - 1 ? 0.6 : 0.27, f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'lowpass'; f.frequency.value = 2300; f.Q.value = 0.7;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.07 * k, t + 0.035); g.gain.setValueAtTime(0.07 * k, t + len * 0.6); g.gain.exponentialRampToValueAtTime(0.0004, t + len); f.connect(g).connect(s.fx);
+  // Two reeds a hair apart, which is what makes it waver, and a softer one of the chord below that the mouth takes in with it.
+  for (const [r, loud] of [[1, 0.5], [1.004, 0.4], [UNDER[i], 0.22]] as const) { const o = ctx.createOscillator(), q = ctx.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(AIR[i] * r * 0.985, t); o.frequency.linearRampToValueAtTime(AIR[i] * r, t + 0.05); q.gain.value = loud; o.connect(q).connect(f); o.start(t); o.stop(t + len + 0.03); }
+  s.mark('harmonica'); return true;
 }
 
 // ---------- #279 a pot or pan on the fire ----------
@@ -77,18 +89,20 @@ export const underFire = (fuel: number, coals: number, dist: number) => fireFall
 export function simmer(kind: Pot, near: number, secs: number): (() => void) | null {
   const ctx = on(), level = POT_LEVEL[kind] * near;
   if (!ctx || !(level > 0)) return null;
-  const t = ctx.currentTime, src = ctx.createBufferSource(), out = ctx.createGain(); let end = t + secs + 0.7;
+  const t = ctx.currentTime, out = ctx.createGain(); let end = t + secs + 0.7, src: { stop(t: number): void };
   if (kind === 'spit') {
     // Meat on a stick: a drop of fat in the fire, at most, and more often none.
     if (Math.random() > 0.45 || !s.claim(secs * 1000)) return null;
     const at = t + any(0.1, Math.max(0.15, secs - 0.25)), f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = any(3400, 5200); f.Q.value = 1.1; end = at + 0.22;
     out.gain.setValueAtTime(0, t); out.gain.setValueAtTime(0, at); out.gain.linearRampToValueAtTime(level, at + 0.004); out.gain.linearRampToValueAtTime(level * 0.3, at + 0.03); out.gain.linearRampToValueAtTime(level * 0.55, at + 0.05); out.gain.exponentialRampToValueAtTime(0.0002, at + 0.2);
-    src.buffer = s.white; src.connect(f).connect(out).connect(s.fireOut); src.start(at, Math.random(), 0.22);
+    const n = ctx.createBufferSource(); src = n; n.buffer = s.white; n.connect(f).connect(out).connect(s.fireOut); n.start(at, Math.random(), 0.22);
   } else {
-    if (!rounds.has(kind)) { const d = potRound(kind), b = ctx.createBuffer(1, d.length, POT_RATE); b.getChannelData(0).set(d); rounds.set(kind, b); }
+    const real = goRound(kind, out, any(0.95, 1.05));
+    if (!real && !rounds.has(kind)) { const d = potRound(kind), b = ctx.createBuffer(1, d.length, POT_RATE); b.getChannelData(0).set(d); rounds.set(kind, b); }
     // Neither end of it clicks: it swells in from nothing, and dies away as the job is done.
     out.gain.setValueAtTime(0, t); out.gain.setTargetAtTime(level, t, 0.07); out.gain.setTargetAtTime(0, t + secs, 0.12);
-    src.buffer = rounds.get(kind)!; src.loop = true; src.playbackRate.value = any(0.95, 1.05); src.connect(out).connect(s.fireOut); src.start(t, Math.random() * ROUND); src.stop(end);
+    out.connect(s.fireOut); if (real) src = real; else { const n = ctx.createBufferSource(); src = n; n.buffer = rounds.get(kind)!; n.loop = true; n.playbackRate.value = any(0.95, 1.05); n.connect(out); n.start(t, Math.random() * ROUND); }
+    src.stop(end);
   }
   s.mark(`pot:${kind}`);
   let over = false;
@@ -109,6 +123,7 @@ export function door(shut: boolean, late = 0) {
   const ctx = on();
   if (!ctx) return;
   const t = ctx.currentTime + 0.01 + late, k = any(0.95, 1.05), out = s.fx;
+  if (rec(shut ? 'doorshut' : 'dooropen', { gain: shut ? 0.24 : 0.14, late, echo: 0.2, claim: false })) { if (shut) rec('latch', { gain: 0.07, late: late + 0.16 }); s.mark(shut ? 'door:shut' : 'door:open'); return; }
   const latch = (at: number, gain: number) => { burst(ctx, out, t + at, 0.03, 'bandpass', any(1700, 2500), 1500, 5, gain, 0.001); tone(ctx, out, t + at, 640 * k, 560 * k, 0.03, gain * 0.35); };
   const soft = (hz: number) => { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = hz; f.connect(out); return f; }; // boards, not a stick
   if (shut) {
@@ -160,7 +175,7 @@ export function hushChimney() {
 /** One chop at the ice: a hard bright crack with a glassy ring in it, little body under it, and splinters skittering off over the ice. */
 export function chip() {
   const ctx = on();
-  if (!ctx) return;
+  if (!ctx || rec('icechop', { gain: 0.24, echo: 0.5 })) return;
   const t = ctx.currentTime, out = s.fx, k = any(0.92, 1.1);
   burst(ctx, out, t, 0.035, 'highpass', 3600 * k, 3000, 0.9, 0.125, 0.001); burst(ctx, out, t + any(0.008, 0.014), 0.05, 'bandpass', 5200 * k, 3600, 2, 0.09, 0.001);
   tone(ctx, out, t, 2350 * k, 2200 * k, 0.06, 0.018); tone(ctx, out, t, 3710 * k, 3600 * k, 0.04, 0.012); tone(ctx, out, t, 330 * k, 210, 0.07, 0.08);
@@ -171,6 +186,7 @@ export function chip() {
 export function slosh() {
   const ctx = on();
   if (!ctx) return;
+  if (rec('slosh', { gain: 0.16, late: 0.06, echo: 0.1 })) { rec('icescoop', { gain: 0.09, late: 0.5 }); s.mark('ice:slosh'); return; }
   const t = ctx.currentTime + 0.06, out = s.fx;
   burst(ctx, out, t, 0.42, 'bandpass', 980, 300, 1.1, 0.36, 0.05, s.noise); burst(ctx, out, t + 0.02, 0.3, 'bandpass', 2300, 1100, 0.9, 0.012, 0.06);
   burst(ctx, out, t + 0.36, 0.42, 'bandpass', 480, 760, 1.3, 0.18, 0.14, s.noise);

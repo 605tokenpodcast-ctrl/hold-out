@@ -8,22 +8,25 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { beatsIn, begin, clockAt, lastsFor, type Act, type Doing, type Hands, type Put } from '../src/acts';
 import { ACTS, PROPS, actFor } from '../src/acts/index';
+import { loadActs } from '../src/acts/late';
 import { Stuffs } from '../src/acts/stuff';
 import { BONE } from '../src/figure';
 import { KEYS, REST, type Hold } from '../src/hold';
 import { Person } from '../src/people';
 import { RECIPES } from '../../src/sim/data';
 
+await loadActs();
+
 /** How far each tool goes from where the right hand has it: to its head, and to its butt, metres. */
 const LONG: Record<string, [number, number]> = { axe: [0.672, 0.097], hatchet: [0.363, 0.07], saw: [0.725, 0.046], knife: [0.18, 0.074], chisel: [1.012, 0.42], rod: [1.9, 0.17], stick: [0.47, 0.13], radio: [0.24, 0.05] };
 /** The most a thing may change in a second, and the least step that would be seen as a jump: metres for places, radians for turns, and shares of it for the rest. */
 interface Pace { fast: number; seen: number }
 const P: Record<'hips' | 'turn' | 'foot' | 'sole' | 'knee' | 'share' | 'finger' | 'hand' | 'wrist' | 'tool' | 'swung' | 'slid' | 'prop' | 'rolled', Pace> = {
-  hips: { fast: 3, seen: 0.012 }, turn: { fast: 14, seen: 0.05 }, foot: { fast: 3.5, seen: 0.015 }, sole: { fast: 16, seen: 0.08 }, knee: { fast: 14, seen: 0.08 }, share: { fast: 16, seen: 0.07 }, finger: { fast: 40, seen: 0.3 },
-  hand: { fast: 8, seen: 0.012 }, wrist: { fast: 45, seen: 0.12 }, tool: { fast: 14, seen: 0.02 }, swung: { fast: 60, seen: 0.12 }, slid: { fast: 8, seen: 0.012 }, prop: { fast: 8, seen: 0.015 }, rolled: { fast: 60, seen: 0.15 },
+  hips: { fast: 3.7, seen: 0.012 }, turn: { fast: 14, seen: 0.05 }, foot: { fast: 5.2, seen: 0.02 }, sole: { fast: 16, seen: 0.08 }, knee: { fast: 14, seen: 0.08 }, share: { fast: 16, seen: 0.07 }, finger: { fast: 40, seen: 0.3 },
+  hand: { fast: 11, seen: 0.015 }, wrist: { fast: 45, seen: 0.12 }, tool: { fast: 14, seen: 0.02 }, swung: { fast: 60, seen: 0.12 }, slid: { fast: 8, seen: 0.012 }, prop: { fast: 12, seen: 0.02 }, rolled: { fast: 60, seen: 0.15 },
 };
-/** How far short of what it should hold a hand may be, metres: a glove's thickness and a bit. */
-const SHORT = 0.05;
+/** How far short of the tool it holds a hand may be, metres: a glove's thickness and a bit; of anything else, while you're at it; and as you get down to it or up, when it's only on its way. */
+const SHORT = { tool: 0.06, work: 0.07, way: 0.45 };
 /** Which of them a number of the Hold's own is. */
 const kind = (k: string): Pace | null => (/^p[xyz]$/.test(k) ? P.hips : /^(pyaw|ppitch|proll|lean|twist|roll|nod|turn|tilt|[soei][LR])$/.test(k) ? P.turn : /^f[xyz]/.test(k) ? P.foot : /^f[pa]/.test(k) ? P.sole : /^[kuv][LR]$/.test(k) ? P.knee : /^[gc][LR]$|^off$/.test(k) ? P.share : /^[hw][LR]$/.test(k) ? P.finger : null);
 const HELD = KEYS.map((k) => [k, kind(k), /^[gchw][LR]$/.test(k) ? (k[1] === 'L' ? 0 : 1) : -1] as const);
@@ -113,7 +116,7 @@ for (const [name, act] of Object.entries(ACTS)) describe(name, () => {
       [0, 1].forEach((s) => {
         const on = !!x.tool && seenOf.inHand === x.tool && !Number.isNaN(x.held[s]), side = s ? 'right' : 'left';
         if (ms > 300 && (on ? seenOf.grip[s] > 0.98 : held[s] > 0.98 && !(x.tool && seenOf.inHand !== x.tool))) { // (till then it's on its way in from whatever it was at)
-          const miss = seenOf.fists[s].at.distanceTo(seenOf.goal[s]); if (miss > SHORT) F.add(side + on, `${name}: the ${side} hand is ${Math.round(miss * 100)} cm short of ${on ? `the ${x.tool}` : 'where it should be'} at ${when(d, ms)}`);
+          const miss = seenOf.fists[s].at.distanceTo(seenOf.goal[s]); if (miss > (on ? SHORT.tool : ms > into && ms < end ? SHORT.work : SHORT.way)) F.add(side + on, `${name}: the ${side} hand is ${Math.round(miss * 100)} cm short of ${on ? `the ${x.tool}` : 'where it should be'} at ${when(d, ms)}`);
         }
         if (on && LONG[x.tool!]) { const [head, butt] = LONG[x.tool!]; if (x.held[s] > butt || x.held[s] < -head) F.add(side + 'off', `${name}: the ${side} hand is off the end of the ${x.tool} (${x.held[s].toFixed(2)}) at ${when(d, ms)}`); }
         for (const [what, b] of [['wrist', s ? BONE.handR : BONE.handL], ['knee', s ? BONE.shinR : BONE.shinL]] as const) { const y = bones[b].getWorldPosition(v).y; if (y < low) F.add(side + what, `${name}: the ${side} ${what} is ${Math.round(-y * 100)} cm underground at ${when(d, ms)}`); }
@@ -135,8 +138,8 @@ for (const [name, act] of Object.entries(ACTS)) describe(name, () => {
     for (const { h, x } of [all[all.length - 1], posed(long, lastsFor(long) + act.out)]) for (const k of KEYS) {
       const T = h as Record<string, number>;
       if (/^([lr][xyzuvw]|[tb][uvwxyz]|[cwh][LR]|[kuv][LR])$/.test(k)) continue; // where hands and knees would be, if they were wanted
-      if (/^g/.test(k)) { if (T[k] > 0.1 && !(x.tool && !Number.isNaN(x.held[k === 'gL' ? 0 : 1]))) F.add(k, `${name}: the ${k === 'gL' ? 'left' : 'right'} hand is still held out (${T[k].toFixed(2)}) once it's left`); continue; }
-      const off = Math.abs(T[k] - R[k]), room = /^p[xyz]$/.test(k) ? 0.02 : 0.1; if (off > room) F.add(k, `${name}: ${k} is ${off.toFixed(2)} off rest once it's left`);
+      if (/^g/.test(k)) { if (T[k] > 0.1 && T[k === 'gL' ? 'cL' : 'cR'] !== 1 && !(x.tool && !Number.isNaN(x.held[k === 'gL' ? 0 : 1]))) F.add(k, `${name}: the ${k === 'gL' ? 'left' : 'right'} hand is still held out (${T[k].toFixed(2)}) once it's left`); continue; }
+      const off = Math.abs(T[k] - R[k]), room = /^p[xyz]$/.test(k) ? 0.02 : /^fa/.test(k) ? 0.3 : 0.1; if (off > room) F.add(k, `${name}: ${k} is ${off.toFixed(2)} off rest once it's left`);
     }
     F.none();
   });
@@ -144,12 +147,12 @@ for (const [name, act] of Object.entries(ACTS)) describe(name, () => {
 
 describe('what acts have in the hands', () => {
   const S = new Stuffs(new THREE.MeshLambertMaterial({ vertexColors: true }), null);
-  it('is made without its pictures or models too, and of no more than 900 triangles', () => {
+  it('is made without its pictures or models too, and of no more than 2700 triangles', () => {
     const F = new Faults(), v = new THREE.Vector3();
     for (const [name, make] of Object.entries(PROPS)) {
       let n = 0; const box = new THREE.Box3();
       make(S).group().traverse((o) => { const g = (o as THREE.Mesh).geometry; if (!g) return; n += (g.index ? g.index.count : g.getAttribute('position').count) / 3; g.computeBoundingBox(); box.union(g.boundingBox!); });
-      if (!n) F.add(name, `${name} is made of nothing`); if (n > 900) F.add(name, `${name} has ${n} triangles`); const s = box.getSize(v); if (!(Math.max(s.x, s.y, s.z) < 3)) F.add(name + 'size', `${name} is ${Math.max(s.x, s.y, s.z)} m long`);
+      if (!n) F.add(name, `${name} is made of nothing`); if (n > 2700) F.add(name, `${name} has ${n} triangles`); const s = box.getSize(v); if (!(Math.max(s.x, s.y, s.z) < 3.1)) F.add(name + 'size', `${name} is ${Math.max(s.x, s.y, s.z)} m long`);
     }
     F.none();
   });

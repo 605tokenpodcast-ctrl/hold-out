@@ -40,7 +40,7 @@ type Shape = (a: number, b: number, h: number, e: number) => boolean;
  * A shelter as the eye meets it. `x`, `z`: its doorstep, `y`: the ground it's built on, `dx`, `dz`: the way its body runs back.
  * `reach`: none of it is further than this from its doorstep.
  */
-export interface Hull { type: string; x: number; y: number; z: number; dx: number; dz: number; solid: Shape; reach: number; foot: Foot; eaves?: Foot }
+export interface Hull { /** Which structure's it is. */ id?: number; type: string; x: number; y: number; z: number; dx: number; dz: number; solid: Shape; reach: number; foot: Foot; eaves?: Foot }
 
 /** Room kept between the eye and a wall, so nothing of it is nearer than the nearest thing the eye can draw. */
 const PAD = 0.32;
@@ -112,6 +112,17 @@ export function wallBy(c: Hull, x: number, z: number, up = 0): { x: number; z: n
   }
   return { x: c.x + c.dx * nb - c.dz * na, z: c.z + c.dz * nb + c.dx * na, r };
 }
+
+/**
+ * Where a job at a shelter is done: the nearest of its wall, come at from in front for its doorway, a cabin's front beside the door, a lean-to's open side or a snow heap, and from
+ * along the side you're nearer for one that's two slopes. `by`: the corner you go round to get there.
+ */
+export function workAt(c: Hull, x: number, z: number, door: boolean): { x: number; z: number; r: number; from: { x: number; z: number }; by: { x: number; z: number } | null } {
+  const [half, near, far] = c.foot, across = -(x - c.x) * c.dz + (z - c.z) * c.dx, side = across < 0 ? -1 : 1, slope = !door && (c.type === 'aframe' || c.type === 'debris'), a = door || c.type === 'quinzhee' ? 0 : slope ? side * (half + 1) : c.type === 'cabin' ? side * 1.45 : clamp1(across, 0.8), b = slope ? near + (far - near) * 0.42 : -0.6;
+  const at = (p: number, q: number) => ({ x: c.x + c.dx * q - c.dz * p, z: c.z + c.dz * q + c.dx * p }), from = at(a, b), along = (x - c.x) * c.dx + (z - c.z) * c.dz;
+  return { ...wallBy(c, from.x, from.z), from, by: slope && along < near && Math.abs(across) < half + 0.4 ? at(side * (half + 0.75), near - 0.25) : null };
+}
+const clamp1 = (v: number, m: number) => Math.min(m, Math.max(-m, v));
 
 type V = readonly [number, number, number];
 const STEP = 0.12;

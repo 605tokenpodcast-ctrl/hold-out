@@ -929,6 +929,7 @@ const FOOT: Pick<Patch, 'uniforms' | 'vpars' | 'vmain' | 'pars' | 'color'> = {
   // Where the trunk above is cut away, its foot goes with it, or a star of roots is left lying there.
   color: `if (uCut > 0.5 && vLow < 1.0) {
     vec3 ab = uMe - uEye; float t = clamp(dot(vStem - uEye, ab) / dot(ab, ab), 0.0, 1.0), stay = t < 0.985 ? smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(vStem, uEye + ab * t)) : 1.0;
+    if (uWork.z > 0.5 && distance(vStem.xz, uWork.xy) < 0.35) stay = 1.0;
     keep = min(keep, mix(stay, 1.0, smoothstep(0.6, 1.0, vLow))); if (keep < 0.06 || uSoft < 0.5 && keep < dither(gl_FragCoord.xy)) discard;
   }
   if (uSnow > 0.25 || uRime > 0.0) {

@@ -5,6 +5,7 @@ import { beastsReady, loadBeasts } from './beasts';
 import { loadHands } from './bow';
 import { WindowFrost } from './frost';
 import { loadGear, loadRaised } from './gear';
+import { loadActs } from './acts/late';
 import { loadModel } from './models';
 import { music } from './music';
 import { loadPhotos, photosReady } from './photos';
@@ -16,7 +17,7 @@ const WORDS: [selector: string, from: RegExp, to: string][] = [
   ['.keys', /drag on the map to walk, or tap a thing to use it/, 'WASD to walk · drag to look · click a thing to use it'],
   ['#panel li', /<b>Drag<\/b> anywhere on the map to walk \(like a joystick\)\./, '<b>Left thumb:</b> drag to walk. <b>Right thumb:</b> drag to look around. Pinch to bring the view closer or further.'],
   ['#panel li', /<b>WASD<\/b> or arrow keys to walk \(or click and drag on the map\)\./, '<b>WASD</b> to walk. <b>Drag</b> with the mouse, or press the left and right arrows, to look around. Scroll to zoom.'],
-  ['#panel li', /sounds come from where they are\.$/, 'sounds come from where they are. Wildlife, wind and fire recordings: U.S. National Park Service. Snow steps: Joseph Sardin, BigSoundBank.com.'],
+  ['#panel li', /sounds come from where they are\.$/, 'sounds come from where they are. Recordings: U.S. National Park Service, USC Optical Sound Effects Library, radio aporee, Joseph Sardin (BigSoundBank.com) and <a href="./third-party.txt" target="_blank" rel="noopener">others, named here</a>.'],
   ['.title h1', /^HOLD OUT$/, 'HOLD OUT <span class="d3">3D</span>'],
 ];
 
@@ -61,14 +62,14 @@ export class Ui3D extends Ui {
    * been going may open on a kill by its camp, or with your toboggan behind you, so for that those and the camp's things get a moment to come first.
    */
   start(...run: Parameters<Ui['start']>) {
-    if (this.waiting) return;
+    if (this.waiting) return; void loadActs();
     const isNew = run[0].minute <= START_MINUTE, go = () => { super.start(...run); void loadBeasts().then(loadHands).then(() => loadModel('medic')); };
     if (photosReady() && (isNew || beastsReady())) { go(); return; }
     this.waiting = true;
     const note = document.createElement('div');
     note.className = 'fetching'; note.setAttribute('role', 'status'); note.textContent = 'Getting the forest ready…';
     document.body.append(note);
-    const seen = isNew ? loadPhotos() : loadPhotos().then(() => Promise.race([Promise.all([loadGear().then(loadBeasts), run[0].inv.toboggan ? loadModel('sled') : null, run[0].structures.length || run[0].iceHoles?.length ? loadRaised() : null]), new Promise<void>((r) => { setTimeout(r, MOMENT); })]));
+    const seen = isNew ? loadPhotos() : loadPhotos().then(() => Promise.race([Promise.all([loadGear().then(loadBeasts), run[0].inv.toboggan ? loadModel('sled') : null, run[0].structures.length || run[0].iceHoles?.length ? loadRaised() : null, loadActs()]), new Promise<void>((r) => { setTimeout(r, MOMENT); })]));
     void seen.then(() => { note.remove(); this.waiting = false; go(); });
   }
   private waiting = false;

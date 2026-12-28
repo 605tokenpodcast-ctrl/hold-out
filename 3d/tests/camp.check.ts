@@ -7,6 +7,7 @@ import { SHELTER_TYPES } from '../../src/sim/data';
 import { CACHE_BUNDLES } from '../../src/game/camp-stores';
 import { begin } from '../src/acts';
 import { ACTS } from '../src/acts/index';
+import { loadActs } from '../src/acts/late';
 import { Camp, fireLay, inHearth, ringOf } from '../src/camp';
 import { gearReady, loadGear, loadRaised, toolsReady } from '../src/gear';
 import { hangKey, hangs, poleFor } from '../src/hides3d';
@@ -17,6 +18,8 @@ import type { Textures } from '../src/paint';
 import { Person } from '../src/people';
 import type { Puffs } from '../src/fx';
 import type { Plants } from '../src/plants';
+
+await loadActs();
 
 /** A camp on flat, bare ground. */
 const over = (g: Game, run = '') => new Camp(g, { relief: { at: () => 0 }, floor: () => 0 } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, {} as Textures, run);

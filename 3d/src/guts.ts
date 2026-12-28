@@ -18,9 +18,9 @@ type Big = 'deer' | 'moose';
 
 /** How a kill on this tile lies (kill.ts), and so which way its belly faces: the turn it's laid at. */
 export const lieOf = (x: number, y: number) => x * 1.7 + y + 0.4;
-/** Where the heap is (tiles): pulled clear of the belly, on the tile it was dressed on, wherever the rest of it has been dragged since. */
+/** Where the heap is (tiles): pulled clear of the belly, to the side of where you knelt, on the tile it was dressed on, wherever the rest of it has been dragged since. */
 export function gutsAt(t: { x: number; y: number }, kind: Big): { x: number; y: number } {
-  const a = lieOf(t.x, t.y), far = (kind === 'moose' ? 1.75 : 1.15) / S; return { x: t.x + 0.5 + Math.cos(a) * far, y: t.y + 0.5 - Math.sin(a) * far };
+  const a = lieOf(t.x, t.y) + 0.75, far = (kind === 'moose' ? 1.75 : 1.15) / S; return { x: t.x + 0.5 + Math.cos(a) * far, y: t.y + 0.5 - Math.sin(a) * far };
 }
 const memo: { last: unknown; kind: Big } = { last: undefined, kind: 'deer' };
 /** What it came out of: what lies there, or the last you took. */
