@@ -842,15 +842,17 @@ export default class World3D implements World {
   }
   private contactAt = new THREE.Vector3();
   /** What you've just had out of the pack (the game's own log of it has them all), shown once, unless it was a job of its own. */
-  private known = -1;
+  private known = -1; private had: { id: string; item?: string } | null = null;
   private asides() {
     const log = this.g.s.inputs ?? [], N = this.aside; if (this.known < 0 || this.known > log.length) this.known = log.length;
     if (N && (this.walking || this.task || this.now - N.act!.t0 > lastsFor(N.act!.doing))) { this.left = this.walking ? null : N; this.aside = null; }
     for (; this.known < log.length; this.known++) {
-      const [k, item] = log[this.known] as [string, unknown], id = k === 'f' ? 'eat' : k === 'd' ? 'drink' : k === 'm' ? 'treat' : ''; if (!id || this.task || this.left?.id === id || this.walking || this.stalk || this.g.s.exit) continue;
-      const name = actFor({ id, item: typeof item === 'string' ? item : undefined, has: (q) => this.g.has(q), inside: !!this.room }); if (!name) continue;
-      this.left = null; this.aside = { id, pose: 'bend', edge: 0, icy: false, act: { doing: begin(name, ACTS[name], 1300), t0: this.now, last: -1 }, way: null, at: null, round: 0 };
+      const [k, item] = log[this.known] as [string, unknown], id = k === 'f' ? 'eat' : k === 'd' ? 'drink' : k === 'm' ? 'treat' : ''; if (id && !this.task && this.left?.id !== id) this.had = { id, item: typeof item === 'string' ? item : undefined };
     }
+    const had = this.had; if (!had || this.ui.paused() && innerWidth < 900) return; // on a phone the pack lies over the picture: it's shown as you close it
+    this.had = null; if (this.task || this.walking || this.stalk || this.g.s.exit) return;
+    const name = actFor({ ...had, has: (q) => this.g.has(q), inside: !!this.room }); if (!name) return;
+    this.left = null; this.aside = { id: had.id, pose: 'bend', edge: 0, icy: false, act: { doing: begin(name, ACTS[name], 1300), t0: this.now, last: -1 }, way: null, at: null, round: 0 };
   }
   /** A blow goes up through the tree: it shivers, and snow comes off its boughs, or a few leaves in the fall. */
   private jolt(sp: Spot, k: number) {
