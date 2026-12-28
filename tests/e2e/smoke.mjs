@@ -687,19 +687,24 @@ async function menuChecks(page, vp, where, key, tapAt) {
   });
   const frozen = await page.evaluate(() => window.holdout.game.lakeFrozen());
   // Stand a few steps back from the shore first (3 to 5 tiles from the lake), so that there is a walk to make.
-  const back = frozen ? null : await page.evaluate(() => {
+  // From some of them trees, or the box at the top, hide all the water there is to tap: then from the next one, a little way off.
+  const banks = frozen ? [] : await page.evaluate(() => {
     const g = window.holdout.game, x0 = Math.floor(g.s.x), y0 = Math.floor(g.s.y);
     const land = (x, y) => g.inBounds(x, y) && g.canWalk(x, y) && ![0, 1, 7].includes(g.tileAt(x, y));
     const lakeBy = (x, y) => { let w = 1e9; for (let b = -6; b <= 6; b++) for (let a = -6; a <= 6; a++) if (g.inBounds(x + a, y + b) && [0, 1].includes(g.tileAt(x + a, y + b))) w = Math.min(w, Math.hypot(a, b)); return w; };
+    const out = [];
     for (let r = 0; r < 70; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
       const x = x0 + dx, y = y0 + dy, w = land(x, y) ? lakeBy(x, y) : 0;
-      if (w >= 3 && w <= 5) { g.s.x = x + 0.5; g.s.y = y + 0.5; return { x, y, w }; }
+      if (w >= 3 && w <= 5 && out.every((o) => Math.hypot(o.x - x, o.y - y) >= 3)) { out.push({ x, y, w }); if (out.length === 12) return out; }
     }
-    return null;
+    return out;
   });
-  if (back) { await page.waitForTimeout(600); await camSettled(page); }
-  const lake = back ? await water() : null;
+  let back = null, lake = null;
+  for (const spot of banks) {
+    back = spot; await page.evaluate(({ x, y }) => { const g = window.holdout.game; g.s.x = x + 0.5; g.s.y = y + 0.5; }, spot);
+    await page.waitForTimeout(600); await camSettled(page); if ((lake = await water())) break;
+  }
   if (lake) {
     const from = await page.evaluate(() => ({ x: window.holdout.game.s.x, y: window.holdout.game.s.y }));
     await tapAt(lake.c);
@@ -714,7 +719,7 @@ async function menuChecks(page, vp, where, key, tapAt) {
     const hint = await until(page, () => { const t = document.querySelector('#prompt')?.textContent ?? ''; return t.length ? t : null; }, null, 5000);
     if (hint && !/Drink straight/i.test(hint)) pass(`at the water the one-tap hint is not the raw drink ("${hint.trim().slice(0, 60)}")`); else fail(where, `the one-tap hint at the water: ${JSON.stringify(hint)}`);
   } else if (frozen) console.log('  (the lake is frozen: the open-water tap not tried)');
-  else fail(where, `no lake water in sight to tap from a few steps back from the shore: ${JSON.stringify(back)}`);
+  else fail(where, `no lake water in sight to tap from a few steps back from the shore: ${JSON.stringify(banks)}`);
 
   await key('escape');
   await page.evaluate(() => {

@@ -3,7 +3,7 @@ import first from './art/sounds.bin?url';
 import second from './art/foley.bin?url';
 import { packed } from './packed';
 import type { Inside } from './recordings';
-import { put, ring, roundabout } from './space';
+import { offYou, put, ring, roundabout } from './space';
 
 /**
  * The recordings and how one is played. They come in two files: sounds.bin when the sound starts, and foley.bin when a run does. Each stays
@@ -108,13 +108,18 @@ export interface Take extends Play {
   /** Into this instead of the shared effects. */ out?: AudioNode;
   /** Left out when too much is sounding already. */ claim?: boolean;
 }
+/** Less than this rings back too softly to be heard, and the echo is most of what the sound costs a phone: so it rests between the loud ones. */
+const FAINT = 0.1;
+/** What's no further off than this is in your hands or at your feet, tiles. */
+const HANDS = 1.5;
 /** Play a take of this kind of sound. False if there's no such recording (yet), or no sound: then the made-up one may play. */
 export function rec(kind: string, { gain = 1, rate = 1, stray = 0.04, vary = 0.15, late = 0, from, secs, soft, lp, hp, at, reach = 12, echo = 0.05, out, claim = true }: Take = {}): boolean {
   const ctx = s.ctx; if (!ctx || !s.enabled || ctx.state !== 'running' || !takesOf(kind).length) return false;
   if (claim && !s.claim(((secs ?? 0.5) + late) * 1000)) return true; // enough is sounding: this one isn't missed
+  if (at && offYou(at) < HANDS) at = null; // at your own hands: it's you, and rings back only as much as `echo` says
   const name = another(kind)!; let to: AudioNode = at ? s.place(at, reach, 1) : out ?? s.fx;
   for (const [type, hz] of [['lowpass', lp], ['highpass', hp]] as const) if (hz) { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = hz; f.Q.value = 0.5; f.connect(to); to = f; }
-  if (!at && echo > 0) { const g = ctx.createGain(); g.connect(to); ring(g, echo); to = g; }
+  if (!at && echo >= FAINT) { const g = ctx.createGain(); g.connect(to); ring(g, echo); to = g; }
   play(ctx, name, to, ctx.currentTime + late, { gain: gain * (1 + (Math.random() * 2 - 1) * vary), rate: rate * (1 + (Math.random() * 2 - 1) * stray), from, secs, soft });
   return true;
 }
@@ -133,31 +138,31 @@ export function goRound(name: string, out: AudioNode, rate = 1): { stop(t: numbe
   return { stop(t) { end = t; src?.stop(t); } };
 }
 
-interface Bed { name: string; out: GainNode; tone: BiquadFilterNode; srcs: AudioBufferSourceNode[]; want: number; quiet: number; gone: boolean }
+interface Bed { name: string; out: GainNode; tone: BiquadFilterNode | null; hz: number; srcs: AudioBufferSourceNode[]; want: number; quiet: number; gone: boolean }
 const beds = new Map<string, Bed>();
 export interface Around { to: AudioNode; /** How far apart its two halves lie, 0..1. */ wide?: number; hz?: number; secs?: number; rate?: number; /** Under another name, to have it twice. */ as?: string }
 /** Bring a recording that goes round to this loudness: begun if it isn't going, and let go some time after it has fallen silent. It's played twice over, some way apart, one to each side: from one small recording, something that's all round you. False if there's no such one. */
-export function bed(name: string, level: number, { to, wide = 0.75, hz = 20000, secs = 1.2, rate = 1, as = name }: Around): boolean {
+export function bed(name: string, level: number, { to, wide = 0.75, hz = 0, secs = 1.2, rate = 1, as = name }: Around): boolean {
   if (!have(name)) return false;
   const ctx = s.ctx; let b = beds.get(as);
   if (!ctx || !s.enabled || ctx.state !== 'running') return true;
   const t = ctx.currentTime;
   if (!b) {
     if (level < 0.002) return true;
-    const out = ctx.createGain(), tone = ctx.createBiquadFilter(); out.gain.value = 0; tone.type = 'lowpass'; tone.Q.value = 0.4; tone.frequency.value = hz; tone.connect(out).connect(to);
-    const it: Bed = b = { name, out, tone, srcs: [], want: 0, quiet: Infinity, gone: false }; beds.set(as, it); inUse.set(name, (inUse.get(name) ?? 0) + 1);
+    const out = ctx.createGain(), tone = hz ? ctx.createBiquadFilter() : null, into = tone ?? out; out.gain.value = 0; out.connect(to); if (tone) { tone.type = 'lowpass'; tone.Q.value = 0.4; tone.frequency.value = hz; tone.connect(out); }
+    const it: Bed = b = { name, out, tone, hz, srcs: [], want: 0, quiet: Infinity, gone: false }; beds.set(as, it); inUse.set(name, (inUse.get(name) ?? 0) + 1);
     void read(name).then(({ buf, loop }) => {
       if (it.gone) return;
       const [a, z] = loop ?? [0, buf.duration], at = a + Math.random() * (z - a), sides = wide > 0 && 'createStereoPanner' in ctx ? [-wide, wide] : [0];
       sides.forEach((side, i) => {
         const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true; src.loopStart = a; src.loopEnd = z; src.playbackRate.value = rate * (i ? 0.965 : 1);
-        if (side) { const p = ctx.createStereoPanner(); p.pan.value = side; src.connect(p).connect(tone); } else src.connect(tone);
+        if (side) { const p = ctx.createStereoPanner(); p.pan.value = side; src.connect(p).connect(into); } else src.connect(into);
         src.start(0, a + (at - a + i * (z - a) * 0.47) % (z - a)); it.srcs.push(src);
       });
     }, () => {});
   }
   if (Math.abs(level - b.want) > 0.0005) { b.out.gain.setTargetAtTime(level, t, secs); b.want = level; }
-  b.tone.frequency.setTargetAtTime(hz, t, 0.4);
+  if (b.tone && hz !== b.hz) { b.tone.frequency.setTargetAtTime(hz, t, 0.4); b.hz = hz; }
   if (level >= 0.002) b.quiet = Infinity; else if (b.quiet === Infinity) b.quiet = t + secs * 5 + 6; else if (t > b.quiet) stopBed(as);
   return true;
 }
