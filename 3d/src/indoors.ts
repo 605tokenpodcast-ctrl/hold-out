@@ -4,8 +4,7 @@
  * yourself. Metres in the room's own floor plan: its middle is 0, the door is toward +z, and a yaw of 0 faces the back wall. Looks only: the rules have you in there, and no more.
  */
 import type { Act } from './acts';
-import { ACTS } from './acts/index';
-import { reach, type Stance } from './approach';
+import { reach, type Stance, Way } from './approach';
 import { clamp, mix } from './kit';
 import { SETDOWN } from './people';
 
@@ -30,21 +29,22 @@ export const before = (x: number, z: number, round: number, away: number): Place
 const FLOOR = new Set(['patch', 'rawhide', 'flesh', 'toboggan', 'relash', 'sharpen', 'pound', 'salt', 'mcall', 'wash', 'pitch-dress', 'skin-small', 'paracord']);
 /** How far along the bed's middle you stand to lie down on it, toward its foot: as long as you lie before and behind your own feet (acts/camp.ts). */
 const DOWN_ON = 0.17;
-/** Where a job is done in here, or null if it's done wherever you are. `act`: how it's shown (null: a light struck, or a chimney seen to). `lamp`: where that stands; `rack`: where wet things hang by the fire, and which way round it. */
-export function placeIn(kind: Kind, id: string, act: Act | null, lamp: V, rack: { x: number; z: number; turn: number } | null, way = reach(act?.spot ?? [0, 0, -1], act?.toward)): Place | null {
+/** Where a job is done in here, or null if it's done wherever you are. `act`: how it's shown (null: a light struck, or a chimney seen to). `lamp`: where that stands; `rack`: where wet things hang by the fire, and which way round it; `shut`: whether the door is; `wood`: whether it's wood you've on your shoulder. */
+export function placeIn(kind: Kind, id: string, act: Act | null, lamp: V, rack: { x: number; z: number; turn: number } | null, way = reach(act?.spot ?? [0, 0, -1], act?.toward), shut = false, wood = true): Place | null {
   const P = PLANS[kind], [bx, , bz] = P.bed, back = P.along + Math.PI;
   switch (id) {
     case 'lamp': return { ...before(lamp[0], lamp[2], P.lamp, way.far), lift: kind === 'debris' ? -0.14 : 0 }; // (a hut's stands so low that you're right down to it)
     case 'sleep': return { x: bx - Math.sin(back) * DOWN_ON, z: bz - Math.cos(back) * DOWN_ON, yaw: back };
     // The fire's on your left hand, and they're swung away from it to your right. (In a hut the wall's at that side of them: you're on the other, and only hang them by.)
     case 'back': { if (!rack) break; const yaw = rack.turn + (kind === 'cabin' ? -1 : 1) * Math.PI / 2, [x, , z] = act?.spot ?? [0, 0, -0.5], c = Math.cos(yaw), s = Math.sin(yaw); return { x: rack.x - x * c - z * s, z: rack.z + x * s - z * c, yaw }; }
-    case 'door': return { x: act === ACTS['build-door-pull'] ? 0.46 : 0.26, z: P.d / 2 - (act === ACTS['build-door-pull'] ? 0.4 : 0.46), yaw: Math.PI };
+    // Pulled to from in here, and pushed open.
+    case 'door': return { x: shut ? 0.26 : 0.46, z: P.d / 2 - (shut ? 0.46 : 0.4), yaw: Math.PI };
     case 'curtain': return { x: 0, z: P.d / 2 - (kind === 'aframe' ? 0.5 : 0.63), yaw: Math.PI };
     case 'upkeep': return kind === 'cabin' ? { x: 0.55 - P.w / 2, z: 1.2, yaw: Math.PI / 2 } : { x: 0.32, z: -0.2, yaw: -Math.PI / 2 };
     // Under the food on its line.
     case 'smoke': if (kind !== 'debris') return { x: P.food[0], z: P.food[2] + 0.9, yaw: 0 }; break;
     // The stack is by your left hand, and you've the room before you.
-    case 'shoulder-wood': case 'unshoulder': if (kind === 'cabin' && (act === ACTS['camp-hoist'] || act === ACTS['camp-unload'])) return { x: P.wood[0] - 0.07, z: P.wood[2] + 0.43, yaw: -Math.PI / 2 }; break;
+    case 'shoulder-wood': case 'unshoulder': if (kind === 'cabin' && (wood || id !== 'unshoulder')) return { x: P.wood[0] - 0.07, z: P.wood[2] + 0.43, yaw: -Math.PI / 2 }; break;
   }
   if (act?.low === 'sit') return { x: P.seat[0], z: P.seat[1], yaw: P.seat[2] };
   if (act?.fire || !act || id === 'putout') { const at = before(P.fire[0], P.fire[2], P.round, way.far); at.yaw -= way.round; return at; }
@@ -53,8 +53,20 @@ export function placeIn(kind: Kind, id: string, act: Act | null, lamp: V, rack: 
 
 /** From one way of facing to another, the short way round. */
 export const turn = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
-/** Somebody at something, as the eye has to know them: where and which way, how high the floor (or the bed) is there, what they're down on, and whether their pack stands by them. */
-export interface Subject { x: number; z: number; yaw: number; high: number; low: Act['low']; pack: boolean }
+/** The way to a place in here. Most of them you face the room from: you walk up to it as anybody does, looking where you're going, and turn about once you're there; and never glide there backwards. */
+export class Walk extends Way {
+  declare readonly ms: number; declare readonly walked: boolean; private pace = 0; private heads = 0; private span = 0;
+  constructor(from: Stance, to: Stance) {
+    super(from, to); const x = to.x - from.x, z = to.z - from.z; this.span = Math.hypot(x, z); this.heads = Math.atan2(-x, -z);
+    if (!this.walked && this.span > 0.6) { this.walked = true; this.pace = clamp(this.span / 2 * 1000 + 160, 480, 1700); this.ms = this.pace + 240; }
+  }
+  override at(ms: number) {
+    const g = this.pace; if (!g) return super.at(ms);
+    const k = clamp(ms / g), s = mix(k, k * k * (3 - 2 * k), 0.7), { from, to } = this; return { x: mix(from.x, to.x, s), z: mix(from.z, to.z, s), v: k >= 1 ? 0 : this.span / g * 1000 * mix(1, 6 * k * (1 - k), 0.7), yaw: k < 0.93 ? this.heads : to.yaw };
+  }
+}
+/** Somebody at something, as the eye has to know them: where and which way, how high the floor (or the bed) is there, what they're down on, whether their pack stands by them, and where they came to it from. */
+export interface Subject { x: number; z: number; yaw: number; high: number; low: Act['low']; pack: boolean; from: { x: number; z: number } }
 /**
  * What the eye looks from: in a cabin a place in the room, in a hut (seen from outside, with its near side left out) what it looks at and how far off. Then which way it looks
  * (0: at the back wall), how far down, and that distance (0 in a cabin).
@@ -72,6 +84,7 @@ export function viewOf(who: Subject, now: number, clear: ((x: number, z: number)
   const x = who.x - Math.sin(who.yaw) * on, y = who.high + up, z = who.z - Math.cos(who.yaw) * on, want = (lying ? 2.5 : low === 'sit' ? 1.8 : low ? 1.95 : 2.25) + (clear ? (tall ? 0.15 : 0) : 0.75), eyes = lying ? 1.6 : low ? 1.28 : 1.45;
   // Their pack's stood by their right side (people.ts, SETDOWN): it's not to be in front of their hands, nor of their head on the pillow.
   const [px, pz] = SETDOWN, cy = Math.cos(who.yaw), sy = Math.sin(who.yaw), all = who.pack ? [...screens, { x: who.x + px * cy + pz * sy, z: who.z - px * sy + pz * cy, r: 0.3, k: 1.1 }] : screens, tx = lying ? who.x + sy * 0.75 : x, tz = lying ? who.z + cy * 0.75 : z;
+  const { from } = who, gx = who.x - from.x, gz = who.z - from.z, came = gx * gx + gz * gz;
   let best: View | null = null, least = Infinity;
   for (let i = 0; i < 32; i++) for (let d = 1.35; d < 3.5; d += 0.2) {
     const b = i / 32 * Math.PI * 2, ex = x + Math.sin(b) * d, ez = z + Math.cos(b) * d; if (clear && !clear(ex, ez)) continue;
@@ -79,6 +92,8 @@ export function viewOf(who: Subject, now: number, clear: ((x: number, z: number)
     const off = Math.abs(turn(who.yaw + Math.PI, b)), yaw = Math.atan2(x - ex, ez - z);
     let cost = 1.1 * Math.max(0, (lying ? 1.15 : 0.45) - off) + 1.5 * Math.max(0, off - (lying ? 1.9 : 1.45)) + 0.5 * Math.abs(turn(now, yaw)) + 0.8 * Math.abs(d - want);
     if (clear && !clear(ex - Math.sin(who.yaw) * 0.4, ez - Math.cos(who.yaw) * 0.4)) cost += 0.6; // (with its cheek to the wall they're working at, that's most of what it sees)
+    // They walk up to it past the eye, and not through it, nor out from behind it if there's another side to see it from.
+    if (clear && came > 0.25) { const t = clamp(((ex - from.x) * gx + (ez - from.z) * gz) / came), by = Math.hypot(from.x + gx * t - ex, from.z + gz * t - ez); cost += Math.max(0, 1 - by / 0.6); if (Math.sin(yaw) * (from.x - ex) - Math.cos(yaw) * (from.z - ez) < 0) cost += 0.1; }
     for (const s of all) { const lx = tx - ex, lz = tz - ez, t = clamp(((s.x - ex) * lx + (s.z - ez) * lz) / (lx * lx + lz * lz), 0, 0.92), q = Math.hypot(ex + lx * t - s.x, ez + lz * t - s.z); if (q < s.r) cost += s.k * (1 - 0.5 * q / s.r); }
     if (cost < least) { least = cost; best = clear ? [ex, eyes, ez, yaw, Math.atan2(eyes - y, d), 0] : [x, y, z, yaw, lying ? 0.78 : low ? 0.5 : 0.4, d]; }
   }

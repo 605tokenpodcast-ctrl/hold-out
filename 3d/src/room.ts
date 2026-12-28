@@ -23,8 +23,8 @@ import { bowAt, cards, cup, carvedMan, harmonica, journal, pan, rod, shovel, spe
 import { view } from '../../src/game/textures';
 import { bowSaw, toolShape } from './figure';
 import { type Act } from './acts';
-import { before, cooksIn, Eye, HELD, type Kind, type Place, placeIn, type Plan, PLANS, rise, type Screen, type Subject, turn, type View, viewOf } from './indoors';
-import { ACTS } from './acts/index';
+import type { Stance } from './approach';
+import { before, cooksIn, Eye, HELD, type Kind, type Place, placeIn, type Plan, PLANS, rise, type Screen, type Subject, turn, type View, viewOf, Walk } from './indoors';
 import { fatLamp, LAMP, LAMP_AT, lampBurns, LampFlame, lampOwned, steady, wickAt, wickMat } from './fatlamp';
 import { cabinFloor } from './floor';
 import { Flame, PUFF, Puffs } from './fx';
@@ -416,7 +416,7 @@ export class Room {
     if (has('pan')) loose('pan', (q) => pan(q, M, [P.pan[0], 0.012, P.pan[2]], -0.35));
     // The fat lamp, by the bed. Without one there's a speck of what it's made of under the floor, so that making it in here has no shader to wait for.
     if (lampOwned(g)) { const lb = new Build(); fatLamp(lb, { mat: this.own.wall, strip: TIMBER.bark, end: 1, ends: '#8a7860' }, M.cut, LAMP_AT[this.kind]); const o = lb.group(); o.name = 'lamp'; this.stuff.add(o); } else b.box(M.cut, [0, -0.5, 0], [0.01, 0.01, 0.01]);
-    this.stuff.add(b.group()); this.inHand();
+    this.stuff.add(b.group()); this.inHand(true);
   }
   /** Where the pot stands, over the floor: before you and to the right of the fire as you kneel to it, whichever side of it that is. */
   private get potAt(): [number, number] { const { fire: [x, , z], round } = this.plan, c = Math.cos(round), s = Math.sin(round); return [x + 0.62 * c + 0.3 * s, z + 0.3 * c - 0.62 * s]; }
@@ -483,7 +483,9 @@ export class Room {
   /** Where you kneel to see to the fire in here, `away` metres off, and which way you face (yaw). */
   fireside(away: number): Place { const { fire: [x, , z], round } = this.plan; return before(x, z, round, away); }
   /** Where a job is done in here, for World3D to walk you to, or null if it's done where you are. `act`: how it's shown (null: a light struck, or a chimney seen to); `way`: how the work lies from between your feet (approach.ts), if not as the act has it. */
-  placeFor(id: string, act: Act | null, way?: { far: number; round: number }): Place | null { const p = placeIn(this.kind, id, act, LAMP_AT[this.kind].at, this.hung, way); this.dip = p?.lift ?? 0; return p; }
+  placeFor(id: string, act: Act | null, way?: { far: number; round: number }): Place | null { const p = placeIn(this.kind, id, act, LAMP_AT[this.kind].at, this.hung, way, !!this.st.doorShut, this.g.s.heft === 'wood'); this.dip = p?.lift ?? 0; return p; }
+  /** And the way there, in place of a `Way` (approach.ts). */
+  wayTo(from: Stance, to: Stance) { return new Walk(from, to); }
 
   // ---- Somebody at work in here
 
@@ -494,13 +496,15 @@ export class Room {
    * the lamp catches from it, and the bed's cover is turned back for you and drawn up.
    */
   using(act: string | null, ms = 0) {
-    const was = act === this.act ? this.ms : -1e9, past = (t: number) => was < t && ms >= t; this.act = act ?? ''; this.ms = ms; if (!act) { this.inHand(); return; }
+    const now = act ?? '', was = now === this.act ? this.ms : -1e9; if (now !== this.act) this.thing = HELD.find(([, by]) => by.test(now))?.[0] ?? ''; this.act = now; this.ms = ms;
     // Shut, it's pulled to from where it stands, and that takes it a moment longer than your arm; open, it goes from under your hands.
-    if (act === 'build-door-pull' && past(110)) this.swing(true); if (act === 'build-door-push' && past(470)) this.swing(false);
+    if (now === 'build-door-pull' && was < 110 && ms >= 110) this.swing(true); if (now === 'build-door-push' && was < 470 && ms >= 470) this.swing(false);
     this.inHand();
   }
   /** Leaves out of the room what's in your hands. Things come out from behind your hip a moment after you reach for them. */
-  private inHand() { for (const o of this.stuff.children) if (o.name) { const by = HELD.find(([n]) => n === o.name)?.[1]; if (by) o.visible = !(this.ms > 170 && by.test(this.act)); } }
+  private inHand(laid = false) { const gone = this.ms > 170 ? this.thing : ''; if (gone === this.gone && !laid) return; this.gone = gone; for (const o of this.stuff.children) if (o.name) o.visible = o.name !== gone; }
+  /** Which of them it is, by its name (HELD), or none; and which isn't lying there now. */
+  private thing = ''; private gone = '';
   /** What's over you on the bed; how far it's turned back over the foot of it, 0..1; and how high the bed is under it, metres. */
   private cover: THREE.Group | null = null; private back2 = 0; private bedUp = 0.11;
   private covers(dt: number) {
@@ -527,7 +531,7 @@ export class Room {
 
   update(dt: number) {
     const g = this.g, f = this.fireOf(), heat = roomHeat(g, this.st), warm = warmth(heat), dark = this.dark = darkness(dayOf(g.s.minute), hourOf(g.s.minute)), t = performance.now();
-    this.refresh(); this.covers(dt); this.low += ((this.act && this.ms > 0 ? this.dip : 0) - this.low) * Math.min(1, dt * 7);
+    this.refresh(); this.covers(dt); this.low += ((this.act === 'lamp-lit' && this.ms > 0 ? this.dip : 0) - this.low) * Math.min(1, dt * 7);
     this.air = roomAir(g.air, warm);
     const want = frostLevel(heat, g.air); this.own.frost.value += clamp(want - this.own.frost.value, -dt * 0.12, dt * 0.15); this.own.wet.value = this.kind === 'cabin' ? 0 : wetPatches(g.groundDamp(this.st)) / 3;
     const L = fireLook(f?.fuel ?? 0, f?.coals), burning = this.burning = !!f && f.fuel > 0, glow = burning ? L.a : f && coalStep(f.coals) ? 0.12 * L.a : 0;
@@ -682,15 +686,15 @@ export class Room {
     s.dist = this.walled ? clamp(s.dist * k, 0.9, 3.6) : clamp(s.dist * k, 3, 10);
   }
   // Who's at work where, and the eye that goes round to see it (indoors.ts): what it was asked to look at, what it looks from (null: from behind you, or at the whole hut), and whether you've taken it over.
-  private eye = new Eye(); private who: Subject = { x: 0, z: 0, yaw: 0, high: 0, low: undefined, pack: false }; private shot: View | null = null;
+  private eye = new Eye(); private who: Subject = { x: 0, z: 0, yaw: 0, high: 0, low: undefined, pack: false, from: { x: 0, z: 0 } }; private shot: View | null = null;
   private busy = false; private up = false; private due = false; private yours = false; private led = true; private calm = false; private level = 0.1; private pose: View = [0, 0, 0, 0, 0, 0];
-  /** Told each frame who's at work and where they'll be at it (null: nobody). The eye goes round to where that shows from; and stays there after, till you walk or look about. `calm`: less motion is wanted, and it's there at once. */
-  watch(act: Pick<Act, 'low'> | null, x = 0, z = 0, yaw = 0, calm = false) {
+  /** Told each frame who's at work and where they'll be at it (null: nobody). The eye goes round to where that shows from; and stays there after, till you walk or look about. `calm`: less motion is wanted, and it's there at once. `pack`: whether that's off, and stood by them. */
+  watch(act: Pick<Act, 'low'> | null, x = 0, z = 0, yaw = 0, calm = false, pack = act?.low === 'sit' || act?.low === 'lie' || act?.low === 'knees') {
     const W = this.who, was = this.busy, own = this.yours; this.busy = !!act; this.calm = calm; if (!was && act) this.yours = false;
     // Done, and getting up on your feet again.
     if (!act) { if (this.shot && !this.yours && !this.up) { this.up = true; this.shot = rise(this.shot, W); this.eye.leave(calm ? 0 : 1.6); } return; } if (this.yours) return;
     const same = Math.hypot(W.x - x, W.z - z) < 0.3 && Math.abs(turn(W.yaw, yaw)) < 0.5 && (W.low === 'lie') === (act.low === 'lie'); if (same && (this.shot && !this.up && !own || was)) return;
-    W.x = x; W.z = z; W.yaw = yaw; W.high = 0.02 + this.high(x, z); W.low = act.low; W.pack = !!act.low && act.low !== 'stoop'; this.due = true;
+    W.x = x; W.z = z; W.yaw = yaw; W.high = 0.02 + this.high(x, z); W.low = act.low; W.pack = pack; W.from.x = this.pos.x; W.from.z = this.pos.z; this.due = true;
   }
   /** Back to seeing the room as you go about it. */
   private drop(secs: number) { this.shot = null; this.due = false; this.eye.leave(this.calm ? 0 : secs); }
@@ -720,7 +724,7 @@ export class Room {
       to[0] = px; to[1] = clamp(HEAD + 0.06 + sp * this.back * 0.5, 0.9, 1.9); to[2] = pz; to[3] = s.yaw; to[4] = s.pitch; to[5] = 0;
       const [ex, ey, ez, yaw, down] = E.step(dt, this.shot ?? to, this.led), k = Math.cos(down); if (this.shot) { s.yaw = yaw; s.pitch = down; }
       // On its way it keeps out of the hearth, and out of the walls.
-      const F = P.fire, q = Math.hypot(ex - F[0], ez - F[2] + 0.3), out = E.going && q < 0.95 ? 0.95 / (q || 1) : 1; cam.position.set(clamp(F[0] + (ex - F[0]) * out, 0.3 - P.w / 2, P.w / 2 - 0.3), ey, clamp(F[2] - 0.3 + (ez - F[2] + 0.3) * out, 0.3 - P.d / 2, P.d / 2 - 0.2));
+      const F = P.fire, q = Math.hypot(ex - F[0], ez - F[2] + 0.3), out = E.going && q < 0.95 ? 0.95 / (q || 1) : 1; cam.position.set(F[0] + (ex - F[0]) * out, ey, F[2] - 0.3 + (ez - F[2] + 0.3) * out); if (E.going) cam.position.set(clamp(cam.position.x, 0.3 - P.w / 2, P.w / 2 - 0.3), ey, Math.max(cam.position.z, 0.3 - P.d / 2));
       cam.lookAt(cam.position.x + Math.sin(yaw) * k, cam.position.y - Math.sin(down), cam.position.z - Math.cos(yaw) * k);
       this.showsYou = Math.hypot(cam.position.x - this.pos.x, cam.position.z - this.pos.z) > (this.shot ? 0.95 : 1.15); // nearer than that you'd fill the picture
       return;
@@ -729,7 +733,7 @@ export class Room {
     const [x, y, z, yaw, down, far] = E.step(dt, this.shot ?? to, this.led), k = Math.cos(down) * far; if (this.shot) { s.yaw = yaw; s.pitch = down; }
     cam.position.set(x - Math.sin(yaw) * k, y + Math.sin(down) * far, z + Math.cos(yaw) * k); cam.lookAt(x, y, z);
     // Of its poles you see those on the far side.
-    this.ribs.forEach((g, i) => { g.visible = (i ? 1 : -1) * cam.position.x < 0.25; });
+    this.ribs[0].visible = cam.position.x > -0.25; this.ribs[1].visible = cam.position.x < 0.25;
   }
   setPx(px: number) { this.smoke.px.value = this.sparks.px.value = px; if (this.flakes) this.flakes.px.value = px; }
   dispose() {

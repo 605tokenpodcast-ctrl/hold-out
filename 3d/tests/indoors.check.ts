@@ -6,7 +6,7 @@ import type { Structure } from '../../src/sim/state';
 import { ACTS, actFor } from '../src/acts/index';
 import { Camp } from '../src/camp';
 import { LAMP_AT } from '../src/fatlamp';
-import { PLANS, type Kind } from '../src/indoors';
+import { PLANS, turn, type Kind } from '../src/indoors';
 import type { Land } from '../src/land';
 import type { Textures } from '../src/paint';
 import type { Plants } from '../src/plants';
@@ -42,6 +42,17 @@ describe('where a job is done in a shelter', () => {
     // To the fire for a light struck, too; and at the wet things, with them within reach.
     const s = c.room.placeFor('relight', null, { far: 0.7, round: 0 })!; expect(Math.hypot(s.x - fx, s.z - fz)).toBeCloseTo(0.7, 5); const b = c.room.placeFor('back', ACTS['hang-back'])!; expect(Math.hypot(b.x - c.own.hung!.x, b.z - c.own.hung!.z)).toBeLessThan(0.7); expect(Math.abs(b.x), 'and not out through the wall').toBeLessThan(P.w / 2 - 0.7); expect(Math.hypot(b.x - fx, b.z - fz)).toBeGreaterThan(0.68);
     expect(c.room.placeFor('eat', ACTS['eat-jerky']), 'a bite is had where you are').toBe(null); c.room.dispose();
+  });
+
+  it('is walked to, looking where you go, and turned about once you are there: nobody glides across a room backwards', () => {
+    for (const kind of KINDS) { const c = come(kind), from = { ...c.room.pos, yaw: 0 }; for (const { id, name } of JOBS) {
+      const W = c.room.wayTo(from, c.room.placeFor(id, ACTS[name])!), end = W.at(W.ms + 1), far = Math.hypot(W.to.x - from.x, W.to.z - from.z); expect(end.v, id).toBe(0); expect(Math.hypot(end.x - W.to.x, end.z - W.to.z), id).toBeLessThan(1e-6); expect(end.yaw, id).toBe(W.to.yaw); if (far < 0.61) continue;
+      expect(W.walked, `${kind} ${id}`).toBe(true); expect(W.ms, id).toBeLessThan(2000); let p = W.at(0);
+      for (let ms = 33; ms < W.ms; ms += 33) { const q = W.at(ms); if (q.v > 1.2) expect(Math.abs(turn(q.yaw, Math.atan2(p.x - q.x, p.z - q.z))), `${kind} ${id} at ${ms}`).toBeLessThan(1.36); expect(Math.hypot(q.x - p.x, q.z - p.z)).toBeLessThan(0.12); p = q; }
+    }
+      // And off from it again, it's from there you go.
+      for (const { id, name } of [...JOBS, { id: 'back', name: 'hang-back' }]) { const w = come(kind, true); w.run(0.1); const p = w.room.placeFor(id, ACTS[name])!; w.room.pos.x = p.x; w.room.pos.z = p.z; w.room.walk(0, 0.01, 1, 1 / 30); expect(Math.hypot(w.room.pos.x - p.x, w.room.pos.z - p.z), `${kind} ${id}: off again`).toBeLessThan(0.08); w.room.dispose(); }
+      c.room.dispose(); }
   });
 
   it('has the pot at your right hand as you kneel to the fire, whichever side of it that is', () => {
@@ -100,6 +111,10 @@ describe('what you have in your hands indoors', () => {
 
   it('is the light for the lamp: it catches as your hand leaves it, before the job is done', () => {
     const c = come('cabin'); c.run(1.1, 'lamp-lit'); expect(c.own.lit).toBe(0); c.run(0.3, 'lamp-lit', null, 1100); expect(c.own.lit).toBeGreaterThan(0.1); expect(c.own.lit).toBeLessThan(0.9); c.g.s.lampUntil = c.g.s.minute + 300; c.run(0.6, 'lamp-lit', null, 1400); expect(c.own.lit).toBe(1); c.room.dispose();
+  });
+
+  it('leaves nothing of itself behind: lighting the low lamp of a debris hut has you down to it, and not at the bite you have after', () => {
+    const c = come('debris'), p = c.room.placeFor('lamp', ACTS['lamp-lit'])!; c.run(1.2, 'lamp-lit', p); expect(c.room.at.y).toBeLessThan(-0.05); c.run(1.2, 'eat-jerky', p); expect(c.room.at.y).toBeGreaterThan(-0.005); c.room.dispose();
   });
 
   it('is what is over you in bed: turned back as you come to it, gone from there while you draw it up, and laid out again once you have walked off', () => {
