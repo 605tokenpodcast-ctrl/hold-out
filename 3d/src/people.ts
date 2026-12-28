@@ -215,6 +215,7 @@ export class Person {
         t.lean += 0.27 * bent * (1 - 0.35 * run); t.nod -= 0.13 * bent; t.roll += Math.sin(ph) * 0.035 * bent; t.twist *= 1 - 0.55 * bent; t.pyaw *= 1 - 0.3 * bent;
         const on = smooth((bent - 0.3) / 0.25); if (on && !L?.hunch) { this.straps(t, 'L', on, 0); this.straps(t, 'R', on, 0); }
       }
+      t.hL = t.hR = mix(REST.hL, 0.1, run); // loose at a walk, nearly fists at a run
       if (logs) this.steady(t);
       rate = 14;
     } else {
@@ -254,7 +255,7 @@ export class Person {
     if (act && act.need !== 'cold') this.act(t, act.need, act.k, act.t, st.calm ? 0 : 1);
     if (L) {
       if (L.hunch) {
-        const h = L.hunch; t.lean += 0.08 * h; t.nod += 0.13 * h;
+        const h = L.hunch; t.hL *= 1 - 0.45 * h; t.hR *= 1 - 0.45 * h; t.lean += 0.08 * h; t.nod += 0.13 * h;
         if (!moving && act && act.need !== 'cold') t.py -= 0.015 * h; // the hands are busy with something worse
         else if (!moving && !logs) {
           // Fists together at the chest, blown on and rubbed; tighter the colder you are.
