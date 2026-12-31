@@ -85,9 +85,9 @@ export function findPlace(g: Game, q: Quarry, spots: Iterable<Spot>, floor: (x: 
   }
   const { x, y, yaw } = best, hidden = new Set<number>();
   for (const s of all) { const dx = s.x - x * S, dz = s.z - y * S, r = dx * Math.sin(yaw) - dz * Math.cos(yaw), u = dx * Math.cos(yaw) + dz * Math.sin(yaw); const spruce = s.o.type === 'spruce', tree = isTree(s.o.type); if (inWay(u, r, spruce ? BOUGHS : tree ? 1.3 : 0.6) || Math.hypot(dx, dz) < (spruce ? 4.2 : tree ? 2.6 : 1.2)) hidden.add(s.o.id); }
-  // A bird would be lost in deep grass: it's out where it's short.
+  // A bird would be lost in deep grass: it's out where it's short, and so is what you look over to see it.
   const short: Place['short'] = [];
-  if (bird) for (let d = R.near - 2.5; d < R.far + 1; d += 1.2) for (let u = R.l - 0.6; u < R.r + 1; u += 1.5) short.push({ x: x * S + Math.sin(yaw) * d + Math.cos(yaw) * u, z: y * S - Math.cos(yaw) * d + Math.sin(yaw) * u, r: 1.25 });
+  if (bird) for (let d = R.near - 4.9; d < R.far + 1; d += 1.2) for (let k = clamp(d / R.near), u = R.l * k - 0.6; u < R.r * k + 1; u += 1.5) short.push({ x: x * S + Math.sin(yaw) * d + Math.cos(yaw) * u, z: y * S - Math.cos(yaw) * d + Math.sin(yaw) * u, r: 1.25 });
   return { x, y, yaw, hidden, short };
 }
 

@@ -97,3 +97,7 @@ Nor are the spruce's needles: `../boughs.py` lays four boughs from photographs o
 Nor is the ground: `../ground.py` lays the forest floor, the moss and the meadow from photographs and scans, `../prints.py` presses the prints in the snow, and `../sky.py snow` makes the snow's crust. `../shore.py` adds the height of the shore's gravel.
 
 Relief pictures (`_n`) have green leaning up the picture; use them through `relief()` in `../../src/models.ts`, or bumps are lit from below.
+
+The animals were set against photographs of the real ones, most from the US National Park Service (to look at only: nothing of them is in the game). Judge colours in the game itself,
+by day in snow and in autumn shade: a studio's light misleads. How one stands is `SET` and `STANCE` in `../../src/beasts.ts`, on top of its joints here, and `SHADED` and `skied` in
+`../../src/fur.ts` keep grey coats from going blue in the shade and black ones from going flat.

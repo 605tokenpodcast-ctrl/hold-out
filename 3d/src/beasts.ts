@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type { CritterKind } from '../../src/game/critter-spots';
 import file from './art/beasts.bin?url';
 import lie from './art/lie.json';
-import { WINTER, furMat, furShape, layered, pale } from './fur';
+import { SHADED, WINTER, furMat, furShape, layered, pale } from './fur';
 import { apart, clamp, patch } from './kit';
 import { DETAIL, JOINTED, groupShape, loadModel, model, modelReady, picture, relief, ranged, seat, type AnimalModel } from './models';
 import { skinnedPicture } from './skinned';
@@ -71,7 +71,7 @@ const COAT: Partial<Record<Beast, { fine: number; white?: number }>> = { moose: 
 
 /** One layer of strands: how far out it stands (0 skin, 1 the tips), and whether it's on the folded wings. */
 interface Shell { mesh: THREE.SkinnedMesh; layer: number; out: { value: number }; folded: boolean }
-interface Look { show: { value: number }; shine: { value: number }; white: { value: number } }
+interface Look { show: { value: number }; shine: { value: number }; white: { value: number }; /** A bird's legs: how far they're swung back at the hip (radians), and how far the toes are closed (0..1). */ legs?: { value: THREE.Vector2 } }
 function coat(kind: Beast, hair: number, w: Look, out?: { value: number }): THREE.MeshLambertMaterial {
   const C = COAT[kind]!, bird = !['moose', 'deer', 'bear', 'wolf', 'fox', 'hare', 'otter'].includes(kind);
   return patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: bird && !out ? THREE.DoubleSide : THREE.FrontSide }), {
@@ -97,9 +97,11 @@ function coat(kind: Beast, hair: number, w: Look, out?: { value: number }): THRE
         diffuseColor.rgb *= 1.0 + (n - 0.5) * 0.7 * k;
       }
       diffuseColor.rgb *= 0.9 + 0.2 * vnoise(vOP.zy * 9.0 + vOP.x * 7.0);
-      if (vStuff > 3.5) { vec2 g = fract(vOP.xz * 38.0 + vec2(floor(vOP.z * 38.0) * 0.5, 0.0)) - 0.5; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.82, 0.82), 1.0 - smoothstep(0.2, 0.27, max(abs(g.x), abs(g.y)))); }
+      if (abs(vStuff - 4.0) < 0.5) { vec2 g = fract(vOP.xz * 38.0 + vec2(floor(vOP.z * 38.0) * 0.5, 0.0)) - 0.5; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.82, 0.82), 1.0 - smoothstep(0.2, 0.27, max(abs(g.x), abs(g.y)))); }
       if (uWhite > 0.0 && vStuff < 1.5) { float l = dot(diffuseColor.rgb, vec3(0.33)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.76, 0.78) * (0.55 + 0.45 * smoothstep(0.01, 0.12, l)), uWhite * smoothstep(0.012, 0.03, l)); } }`,
-    glow: `if (abs(vStuff - 2.0) < 0.5) { vec3 v = normalize(uEye - vWP); outgoingLight += (uSkyC + 0.05) * pow(max(dot(reflect(-v, normalize(vWN)), vec3(0.3, 0.87, 0.39)), 0.0), 24.0) * 0.9 + diffuseColor.rgb * uShine; }`,
+    glow: `if (abs(vStuff - 2.0) < 0.5) { vec3 v = normalize(uEye - vWP); outgoingLight += (uSkyC + 0.05) * pow(max(dot(reflect(-v, normalize(vWN)), vec3(0.3, 0.87, 0.39)), 0.0), 24.0) * 0.9 + diffuseColor.rgb * uShine; }
+      if (vStuff > 4.5 && vWP.y > uEye.y) outgoingLight += diffuseColor.rgb * (uSkyC * 0.9 + uSunC * 0.35); // an eagle's tail lets the light through, seen from below
+    `,
   });
 }
 
@@ -110,14 +112,21 @@ function coat(kind: Beast, hair: number, w: Look, out?: { value: number }): THRE
  * its tail is `tail`; those two are drawn from however far off.
  */
 /** Black by any light: its own picture has the blue of a gloss in it, which the sky doubled on the snow. */
-const RAVEN = new THREE.Color(0.95, 0.72, 0.5);
+const RAVEN = new THREE.Color(0.95, 0.85, 0.73);
+/** The birds you see both on their feet and on the wing: how high the hip is and how far back, the same of the ankle (metres), and how far back the legs swing in flight (radians). They have no joints of their own, so it's done as they're drawn. */
+const LEGS: Partial<Record<Beast, number[]>> = { jay: [0.042, 0.012, 0.007, 0.008, 1.4], grouse: [0.074, 0.014, 0.012, 0.012, 1.4], owl: [0.07, -0.006, 0.022, -0.012, 0.45] };
+const STOW = `{ float leg = max(step(abs(position.z - uHip.y), uHip.x * 0.3), step(position.y, uHip.z * 1.6)) * smoothstep(uHip.x, uHip.x * 0.85, position.y);
+        vec2 q = transformed.yz - uHip.zw; float t = uLegs.y * 1.4 * smoothstep(uHip.z, uHip.z * 0.6, position.y), c = cos(t), s = sin(t); q = vec2(q.x * c + q.y * s, q.y * c - q.x * s) + uHip.zw - uHip.xy;
+        t = uLegs.x * leg; c = cos(t); s = sin(t); transformed.yz = vec2(q.x * c + q.y * s, q.y * c - q.x * s) + uHip.xy; }`;
+/** Wings no longer than they are in life, against how they were sculpted. */
+const SPAN: Partial<Record<Beast, number>> = { grouse: 0.84, owl: 0.84 };
 type Built = 'moose' | 'bear' | 'deer' | 'wolf' | 'fox' | 'hare' | 'otter' | 'owl' | 'grouse' | 'jay' | 'loon' | 'raven';
-interface Look3 { eyes?: string; wet?: string; eye: number; lit: string; coat: number; near?: [number, number]; bird?: boolean; /** Fur that takes no shine: it's soot-dark, and any gleam makes it look like plastic (#195). */ matte?: boolean; /** How much lighter it's drawn than it's painted, body and open wings: black feathers come out as one flat shape otherwise. */ lift?: [number, number] }
+interface Look3 { eyes?: string; wet?: string; eye: number; /** Which way the (right) eye looks, for a round pupil in it. */ pupil?: string; lit: string; coat: number; near?: [number, number]; bird?: boolean; /** Fur that takes no shine: it's soot-dark, and any gleam makes it look like plastic (#195). */ matte?: boolean; /** How much lighter it's drawn than it's painted, body and open wings: black feathers come out as one flat shape otherwise. */ lift?: [number, number] }
 const BUILT: Record<Built, Look3> = {
-  moose: { eyes: 'eyes', eye: 0x0a0705, lit: '0.09, 0.075, 0.05', coat: 60 }, bear: { wet: 'nose', eye: 0x1b0f08, lit: '0.69, 0.36, 0.07', coat: 50, matte: true },
-  deer: { eye: 0x0b0705, lit: '0.09, 0.08, 0.055', coat: 40 }, wolf: { wet: 'nose', eye: 0x8a5a1e, lit: '0.5, 0.42, 0.15', coat: 40 },
-  fox: { wet: 'nose', eye: 0x8a4c14, lit: '0.45, 0.42, 0.2', coat: 32, near: [6, 16] }, hare: { eye: 0x120a06, lit: '0.3, 0.1, 0.06', coat: 24, near: [5, 13] }, otter: { wet: 'nose', eye: 0x0a0706, lit: '0.1, 0.08, 0.05', coat: 28, near: [6, 15] },
-  owl: { wet: 'pupil', eye: 0xc08a14, lit: '0.3, 0.2, 0.05', coat: 34, near: [7, 18], bird: true }, grouse: { eye: 0x0a0706, lit: '0.05, 0.04, 0.03', coat: 34, near: [6, 18], bird: true },
+  moose: { eyes: 'eyes', eye: 0x0a0705, lit: '0.09, 0.075, 0.05', coat: 60 }, bear: { wet: 'nose', eye: 0x2a1e16, lit: '0.69, 0.36, 0.07', coat: 50, matte: true },
+  deer: { eye: 0x0b0705, lit: '0.09, 0.08, 0.055', coat: 40 }, wolf: { wet: 'nose', eye: 0x6e4c22, lit: '0.5, 0.42, 0.15', coat: 40 },
+  fox: { wet: 'nose', eye: 0x54300f, lit: '0.45, 0.42, 0.2', coat: 32, near: [6, 16] }, hare: { eye: 0x4a2c14, pupil: '0.90, 0.10, -0.42', lit: '0.3, 0.1, 0.06', coat: 24, near: [5, 13] }, otter: { wet: 'nose', eye: 0x0a0706, lit: '0.1, 0.08, 0.05', coat: 28, near: [6, 15] },
+  owl: { wet: 'pupil', eye: 0xc4ab26, lit: '0.3, 0.2, 0.05', coat: 34, near: [7, 18], bird: true }, grouse: { eye: 0x0a0706, lit: '0.05, 0.04, 0.03', coat: 34, near: [6, 18], bird: true },
   jay: { eye: 0x070505, lit: '0.04, 0.04, 0.04', coat: 18, near: [4, 11], bird: true }, loon: { eye: 0x9c1216, lit: '0.2, 0.03, 0.03', coat: 30, near: [6, 16], bird: true },
   raven: { eye: 0x0b0807, lit: '0.04, 0.04, 0.04', coat: 30, near: [6, 16], bird: true, lift: [1.8, 3.3] },
 };
@@ -130,27 +139,25 @@ function builtParts(kind: Beast, bones: string[] | null, bull: boolean, as?: Lef
 }
 function builtMat(kind: Built, part: string, w: Look, plain?: { value: number }, as?: Left): THREE.Material {
   // The grouse is the ptarmigan too (./fur.ts): its bill and claws are on what's drawn as the hide, its black on the tail, so those have code of their own.
-  const B = BUILT[kind], name = as ?? kind, winter = kind === 'grouse', eyes = part === 'eyes' || part === 'eye', own = part === 'tail' || part === 'coat' ? part : part === 'spread' ? 'coat' : part === 'wing' || part === 'wingcoat' ? 'wing' : 'hide';
-  const show = { uniforms: { uShow: w.show, uShine: w.shine, uWhite: w.white }, vpars: winter ? 'uniform float uWhite; varying vec3 vRest;' : '', vmain: `${winter ? WINTER : ''}${JOINTED}`, pars: `uniform float uShow, uShine, uWhite;${winter ? ' varying vec3 vRest;' : ''}`, color: `if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard; ${winter && !eyes ? pale(own) : ''}` }, sort = winter ? `-pale-${own}` : '', color = new THREE.Color().setScalar(B.lift?.[part === 'spread' ? 1 : 0] ?? 1); if (kind === 'raven') color.multiply(RAVEN);
-  if (eyes) return patch(new THREE.MeshLambertMaterial({ color: B.eye }), { ...show, key: `${kind}-eyes`, shine: { gloss: '0.95' }, glow: `outgoingLight += vec3(${B.lit}) * uShine;${B.bird ? ' { vec3 v = normalize(uEye - vWP); outgoingLight += (uSkyC + 0.05) * smoothstep(0.93, 0.97, dot(reflect(-v, normalize(vWN)), vec3(0.3, 0.87, 0.39))) * 0.9; }' : ''}` });
+  const B = BUILT[kind], name = as ?? kind, winter = kind === 'grouse', eyes = part === 'eyes' || part === 'eye', own = part === 'tail' || part === 'coat' ? part : part === 'spread' ? 'coat' : part === 'wing' || part === 'wingcoat' ? 'wing' : 'hide', hip = part === 'hide' || part === 'coat' ? LEGS[kind] : undefined;
+  const show = { uniforms: { uShow: w.show, uShine: w.shine, uWhite: w.white, ...(hip && { uLegs: w.legs!, uHip: { value: new THREE.Vector4(...hip) } }) }, vpars: `${winter ? 'uniform float uWhite; varying vec3 vRest;' : ''}${hip ? ' uniform vec2 uLegs; uniform vec4 uHip;' : ''}`, vmain: `${winter ? WINTER : ''}${hip ? STOW : ''}${JOINTED}`, pars: `uniform float uShow, uShine, uWhite;${winter ? ' varying vec3 vRest;' : ''}`, color: `if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard; ${winter && !eyes ? pale(own) : ''}` }, sort = `${winter ? `-pale-${own}` : ''}${hip ? '-legs' : ''}`, color = new THREE.Color().setScalar(B.lift?.[part === 'spread' ? 1 : 0] ?? 1); if (kind === 'raven') color.multiply(RAVEN);
+  if (eyes) return patch(new THREE.MeshLambertMaterial({ color: B.eye }), { ...show, ...(B.pupil && { vpars: 'varying float vPupil;', vmain: `vPupil = dot(normalize(normal), normalize(vec3(${B.pupil}) * vec3(sign(position.x), 1.0, 1.0))); ${JOINTED}`, pars: `${show.pars} varying float vPupil;`, color: `${show.color} diffuseColor.rgb *= mix(1.0, 0.04, smoothstep(0.80, 0.88, vPupil));` }), key: `${kind}-eyes`, shine: { gloss: '0.95' }, glow: `outgoingLight += vec3(${B.lit}) * uShine;${B.bird ? ' { vec3 v = normalize(uEye - vWP); outgoingLight += (uSkyC + 0.05) * smoothstep(0.93, 0.97, dot(reflect(-v, normalize(vWN)), vec3(0.3, 0.87, 0.39))) * 0.9; }' : ''}` });
   if (part === B.wet) return patch(new THREE.MeshLambertMaterial({ color: 0x0c0909 }), { ...show, key: 'beast-nose', shine: { gloss: '0.7' } });
-  if (part === 'coat' || part === 'wingcoat' || part === 'tail' || part === 'spread') return patch(new THREE.MeshLambertMaterial({ color, vertexColors: true, map: picture(B.bird ? 'feather' : 'tuft'), side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), { ...show, key: `moose-coat${sort}`, soft: true, rim: as ? 0.12 : B.matte ? 0.2 : B.bird ? 0.25 : 0.45 });
-  return patch(new THREE.MeshLambertMaterial({ color, map: picture(name), ...relief(`${name}_n`) }), { ...show, plain, key: `moose${sort}`, rim: as ? 0.08 : B.matte ? 0.3 : 0.7, shine: as ? undefined : { wet: B.matte ? 0.12 : 0.4 } });
+  if (part === 'coat' || part === 'wingcoat' || part === 'tail' || part === 'spread') return patch(new THREE.MeshLambertMaterial({ color, vertexColors: true, map: picture(B.bird ? 'feather' : 'tuft'), side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), { ...show, ...(kind === 'hare' && { color: `${show.color} diffuseColor.rgb *= mix(1.0, 0.6 / max(dot(texture2D(map, vMapUv).rgb, vec3(0.333)), 0.1), 0.55);` }), key: kind === 'hare' ? 'hare-coat' : kind === 'otter' ? 'otter-coat' : `moose-coat${sort}`, ...(kind === 'otter' && { shine: { gloss: '0.4' } }), soft: true, glow: SHADED, rim: as ? 0.12 : B.matte ? 0.2 : B.bird ? 0.25 : 0.45 });
+  return patch(new THREE.MeshLambertMaterial({ color, map: picture(name), ...relief(`${name}_n`) }), { ...show, plain, glow: SHADED, key: kind === 'otter' ? 'otter-wet' : `moose${sort}`, rim: as ? 0.08 : B.matte ? 0.3 : 0.7, shine: as ? undefined : { wet: B.matte ? 0.12 : 0.4, ...(kind === 'otter' && { gloss: '0.45' }) } });
 }
-/** The hair on the hides built in Blender (./fur.ts): strands to the metre, how long it is where there are no locks (metres), how much it shines, and from how near (metres) it's drawn. */
-const HAIR: Partial<Record<Built, { fine: number; nap: number; gleam: number; near: number; /** The longest it grows, over long feathers. */ most?: number }>> = {
-  moose: { fine: 260, nap: 0.014, gleam: 0.5, near: 18 }, deer: { fine: 420, nap: 0.009, gleam: 0.55, near: 15 }, bear: { fine: 260, nap: 0.018, gleam: 0.3, near: 15 }, wolf: { fine: 360, nap: 0.011, gleam: 0.45, near: 13 },
-  // Birds: the loose down their feathers end in, over the body and the face.
-  owl: { fine: 620, nap: 0.006, gleam: 0.12, near: 8, most: 0.013 }, grouse: { fine: 1000, nap: 0.003, gleam: 0.15, near: 6, most: 0.005 }, jay: { fine: 1500, nap: 0.0028, gleam: 0.12, near: 4, most: 0.005 }, loon: { fine: 900, nap: 0.002, gleam: 0.3, near: 7, most: 0.004 },
-  fox: { fine: 520, nap: 0.007, gleam: 0.5, near: 10 }, hare: { fine: 640, nap: 0.007, gleam: 0.3, near: 8 }, otter: { fine: 640, nap: 0.005, gleam: 0.9, near: 8 },
+/** The hair on the hides built in Blender (./fur.ts): strands to the metre, how long it is where there are no locks (metres), how much it shines, and from how near (metres) it's drawn. The otter has none: it's wet, and down over it would hide its gloss. */
+const HAIR: Partial<Record<Built, { fine: number; nap: number; gleam: number; near: number; /** How alike its strands are, root and tip and one beside another, 0..1: white ones hide no dark. */ even?: number; /** How much of the sky its coat gives back (`skied` in ./fur.ts). */ sky?: number }>> = {
+  moose: { fine: 260, nap: 0.018, gleam: 0.5, near: 18, sky: 0.25 }, deer: { fine: 480, nap: 0.0115, gleam: 0.55, near: 15 }, bear: { fine: 260, nap: 0.018, gleam: 0.6, near: 15, sky: 0.3 }, wolf: { fine: 430, nap: 0.012, gleam: 0.45, near: 13 },
+  fox: { fine: 520, nap: 0.007, gleam: 0.5, near: 10 }, hare: { fine: 440, nap: 0.007, gleam: 0.45, near: 8, even: 0.75 },
 };
 const furShapes = new Map<string, THREE.InstancedBufferGeometry>();
 /** The fur to draw over a hide: its shape, its material, how many layers of it to draw just now (0 for none: too far off, or the pace is short), and what sets that as it's drawn. */
 function furOver(kind: Built, look: Look, away: () => number) {
   const h = HAIR[kind], s = model(kind); if (!h || !s) return null;
-  let g = furShapes.get(kind); if (!g) furShapes.set(kind, g = furShape(s, kind, h.fine, h.nap, h.most));
-  const w = { layers: { value: 1 }, show: look.show, white: kind === 'grouse' ? look.white : undefined }, many = () => { const d = away(); return FUR.layers < 3 || d > h.near ? 0 : Math.round((FUR.layers + (h.most ? -2 : 0)) * clamp(1.3 - d / h.near, 0.35, 1)); };
-  return { shape: g, mat: furMat(kind, g, w, h.gleam), many, ready: (m: THREE.Mesh) => layered(m, w, many) };
+  let g = furShapes.get(kind); if (!g) furShapes.set(kind, g = furShape(s, kind, h.fine, h.nap, shapes.get(kind)!.head.bones.findIndex((b) => b[0] === 'head')));
+  const w = { layers: { value: 1 }, show: look.show, white: kind === 'grouse' ? look.white : undefined }, many = () => { const d = away(); return FUR.layers < 3 || d > h.near ? 0 : Math.round(FUR.layers * clamp(1.3 - d / h.near, 0.35, 1)); };
+  return { shape: g, mat: furMat(kind, g, w, h.gleam, h.even, h.sky), many, ready: (m: THREE.Mesh) => layered(m, w, many) };
 }
 /**
  * What's left of one that's down for good (#192), as it lies, with no joints, since nothing moves it: its trunk at the middle, the ground at y = 0.
@@ -173,15 +180,25 @@ interface Leg { bones: THREE.Bone[]; hind: boolean; side: number; p: [number, nu
 /** Where a foot is, metres from where it was sculpted, over the ground plane the animal stands on. While it's `down` it stays where it was put. */
 interface Foot { x: number; y: number; z: number; down: boolean; /** Ground under it (over the map's own zero), if known. */ ground: number | null; /** How far through a step it is, where that began, and whether it's only a shuffle to stand better. */ s: number; x0: number; z0: number; small: boolean; /** Where the shoulder or hip hangs on the body, and how far through the stride's own step it was lifted. */ hip: THREE.Vector3; out: number; /** How hard it pushed off. */ push: number }
 /** How each kind of four-footed animal goes: strides a second when slow and per m/s more, speeds (m/s) it breaks into a trot and a gallop, how high it lifts its feet, how much its back works. */
-interface Gait { f0: number; f1: number; trot: number; run: number; lift: number; flex: number; /** A hare: both hind feet together, flat on the ground from toe to heel. */ bound?: boolean; /** How much it rolls its hips and shoulders, walking. */ roll: number; /** How low its nose comes to feed (metres), and how much of a trot's crossed pairs it has (a bear ambles, both feet of a side nearly together). */ feed: number; amble?: boolean }
+interface Gait { f0: number; f1: number; trot: number; run: number; lift: number; flex: number; /** A hare: both hind feet together, flat on the ground from toe to heel. */ bound?: boolean; /** How much it rolls its hips and shoulders, walking. */ roll: number; /** How low its nose comes to feed (metres), and how much of a trot's crossed pairs it has (a bear ambles, both feet of a side nearly together). */ feed: number; amble?: boolean; /** How far its front comes down with it to feed (radians). */ stoop?: number; /** How far its feet fly out ahead and behind at a run, and how high it leaps (shares of its height). */ stretch?: number; leap?: number }
 const GAIT: Partial<Record<Beast, Gait>> = {
   moose: { f0: 0.5, f1: 0.2, trot: 2.4, run: 9, lift: 0.2, flex: 0.05, roll: 0.8, feed: 0.3 }, deer: { f0: 0.7, f1: 0.24, trot: 2, run: 5, lift: 0.13, flex: 0.14, roll: 0.8, feed: 0.05 }, bear: { f0: 0.5, f1: 0.3, trot: 3, run: 4.5, lift: 0.09, flex: 0.12, roll: 2, feed: 0.12, amble: true },
-  wolf: { f0: 0.9, f1: 0.34, trot: 1.5, run: 5.5, lift: 0.075, flex: 0.17, roll: 1.1, feed: 0.24 }, fox: { f0: 1.1, f1: 0.42, trot: 1.2, run: 4.6, lift: 0.055, flex: 0.2, roll: 1, feed: 0.05 }, hare: { f0: 1.5, f1: 0.24, trot: 0.2, run: 0.4, lift: 0.045, flex: 0.3, bound: true, roll: 0.6, feed: 0.03 }, otter: { f0: 1.3, f1: 0.7, trot: 0.9, run: 2, lift: 0.03, flex: 0.26, roll: 1.6, feed: 0.03 },
+  wolf: { f0: 0.9, f1: 0.34, trot: 1.5, run: 5.5, lift: 0.075, flex: 0.17, roll: 1.1, feed: 0.24 }, fox: { f0: 1.1, f1: 0.42, trot: 1.2, run: 4.6, lift: 0.055, flex: 0.2, roll: 1, feed: 0.05, stoop: -0.32 }, hare: { f0: 1.5, f1: 0.24, trot: 0.2, run: 0.4, lift: 0.045, flex: 0.2, bound: true, roll: 0.6, feed: 0.03, stretch: 0.6, leap: 0.2, stoop: -0.25 }, otter: { f0: 1.3, f1: 0.7, trot: 0.9, run: 2, lift: 0.03, flex: 0.26, roll: 1.6, feed: 0.03 },
 };
 /** When each foot lands in the stride (hind left, hind right, fore left, fore right), and the share of it on the ground. */
 const WALK = [0, 0.5, 0.22, 0.72], TROT = [0, 0.5, 0.5, 1], AMBLE = [0, 0.5, 0.13, 0.63], RUN = [0, 0.13, 0.52, 0.66], BOUND = [0, 0.04, 0.5, 0.62];
 /** How far the head hangs from the way it was sculpted. */
 const HANG: Partial<Record<Beast, number>> = { moose: -0.32, deer: -0.3, fox: -0.12, wolf: -0.12, bear: -0.18 };
+/** How it carries itself besides the way it was sculpted, still or slow and then flat out: how far its hips come down (a share of its height), and how far up its hips, spine, chest, the neck's two joints and the head turn. */
+const STANCE: Partial<Record<Beast, [number[], number[]]>> = {
+  otter: [[0, 0.3, -0.25, -0.5, 0, 0, 0.42], [0, 0.3, -0.25, -0.5, 0, 0, 0.42]], hare: [[0.2, 0.2, -0.1, -0.25, -0.1, 0.1, 0.1], [0.05, -0.3, 0.1, 0, -0.35, -0.2, 0.65]],
+};
+const UPRIGHT = [[0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0]];
+/**
+ * How it stands on its hind legs, against how it was sculpted, which is a little crouched: how far further back the feet are, how much higher the hips (shares of
+ * the leg), and how much more upright the shank (radians). Less at a trot and none flat out.
+ */
+const SET: Partial<Record<Beast, [number, number, number]>> = { moose: [0.1, 0.02, 0.14], deer: [0.12, 0.01, 0.16], wolf: [0.12, 0.03, 0.26], fox: [0.12, 0.03, 0.2], bear: [0.1, 0.02, 0.2] };
 const angle = (y: number, z: number) => Math.atan2(z, y);
 /** How each kind bends to feed, so that its nose comes to the ground: the turns of the chest, the neck's two joints and the head. Worked out once from its joints. */
 const feeding = new Map<Beast, number[]>();
@@ -189,11 +206,11 @@ function feed(kind: Beast): number[] {
   let f = feeding.get(kind);
   if (f) return f;
   const at = (n: string) => { const b = shapes.get(kind)!.head.bones.find((q) => q[0] === n)!; return [b[3], b[4], b[6], b[7]]; };
-  const c = at('chest'), a = at('neck0'), b = at('neck1'), h = at('head'), low = GAIT[kind]!.feed, share = kind === 'deer' ? 0.86 : 0.56, chest = kind === 'hare' || kind === 'otter' ? -0.12 : kind === 'deer' ? -0.36 : -0.24, nose = angle(h[2] - h[0], h[3] - h[1]), long = Math.hypot(h[2] - h[0], h[3] - h[1]);
+  const c = at('chest'), p = at('pelvis'), a = at('neck0'), b = at('neck1'), h = at('head'), low = GAIT[kind]!.feed, share = kind === 'deer' ? 0.86 : kind === 'fox' || kind === 'hare' ? 0.4 : 0.56, chest = kind === 'hare' || kind === 'otter' ? -0.12 : kind === 'deer' ? -0.36 : -0.24, nose = angle(h[2] - h[0], h[3] - h[1]), long = Math.hypot(h[2] - h[0], h[3] - h[1]), bow = GAIT[kind]!.stoop ?? 0;
   // The face ends up steep, but not tucked under: nose down and a little ahead.
-  const face = wrap(-Math.PI + (kind === 'deer' ? 0.3 : kind === 'fox' || kind === 'hare' ? 0.95 : 0.5) - nose), y = (n: number) => { const t0 = chest + n * share, t1 = chest + n; return c[0] + (a[0] - c[0]) * Math.cos(chest) - (a[1] - c[1]) * Math.sin(chest) + (b[0] - a[0]) * Math.cos(t0) - (b[1] - a[1]) * Math.sin(t0) + (h[0] - b[0]) * Math.cos(t1) - (h[1] - b[1]) * Math.sin(t1) + long * Math.cos(nose + face); };
+  const face = wrap(-Math.PI + (kind === 'deer' ? 0.3 : kind === 'fox' || kind === 'hare' ? 0.95 : 0.5) - nose), y = (n: number) => { const t = bow + chest, t0 = t + n * share, t1 = t + n; return p[0] + (c[0] - p[0]) * Math.cos(bow) - (c[1] - p[1]) * Math.sin(bow) + (a[0] - c[0]) * Math.cos(t) - (a[1] - c[1]) * Math.sin(t) + (b[0] - a[0]) * Math.cos(t0) - (b[1] - a[1]) * Math.sin(t0) + (h[0] - b[0]) * Math.cos(t1) - (h[1] - b[1]) * Math.sin(t1) + long * Math.cos(nose + face); };
   let n = 0; while (y(n) > low && (n > -0.8 || y(n - 0.02) < y(n))) n -= 0.02; // and no further than hanging straight down
-  feeding.set(kind, f = [chest, n * share, n * (1 - share), face - chest - n]);
+  feeding.set(kind, f = [chest, n * share, n * (1 - share), face - bow - chest - n]);
   return f;
 }
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -211,7 +228,9 @@ export class Creature {
   private folded: THREE.SkinnedMesh | null = null; private wings: THREE.SkinnedMesh | null = null; private hair: Shell[] = []; private locks: THREE.SkinnedMesh[] = []; private down: THREE.SkinnedMesh | null = null; private wool: { mesh: THREE.SkinnedMesh; many: () => number } | null = null;
   private mats: THREE.Material[] = []; private skeleton: THREE.Skeleton;
   private rest: number;
-  readonly look: Look = { show: { value: 1 }, shine: { value: 0 }, white: { value: 0 } };
+  /** Swimming (0..1): it lies out flat, its head up, and not as it stands. */
+  afloat = 0;
+  readonly look: Look = { show: { value: 1 }, shine: { value: 0 }, white: { value: 0 }, legs: { value: new THREE.Vector2() } };
 
   /** `cow`: a moose without antlers, as the ones you spot are; a kill is a bull. */
   constructor(readonly kind: Beast, cow = false) {
@@ -222,7 +241,7 @@ export class Creature {
     this.rest = this.list[0].position.y;
     body.updateMatrixWorld(true);
     const bones = this.skeleton = new THREE.Skeleton(this.list);
-    body.bind(bones); this.root.add(body); this.mats.push(skin);
+    body.bind(bones); this.root.add(body); this.mats.push(skin); if (SPAN[kind]) this.bones.wingL0.scale.x = this.bones.wingR0.scale.x = SPAN[kind]!;
     const more = (g: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.SkinnedMesh(g, m); o.bind(bones, body.matrixWorld); o.frustumCulled = false; this.root.add(o); return o; };
     body.frustumCulled = false; body.castShadow = body.receiveShadow = true;
     if (made) {
@@ -309,10 +328,10 @@ export class Creature {
     const bite = down * down * (0.035 * Math.sin(this.t * 5.3) + 0.045 * Math.max(0, Math.sin(this.t * 2.1)) ** 6), chew = this.kind === 'moose' || this.kind === 'deer' || this.kind === 'hare' ? Math.sin(this.t * (this.kind === 'hare' ? 24 : 8.5)) * 0.012 * (Math.sin(this.t * 0.31) > -0.2 ? 1 : 0) * clamp(1 - v) : 0;
     // The neck goes into a turn first, and carries the head level over whatever the body does.
     const into = clamp(this.turn * 0.16, -0.45, 0.45), look = clamp(n.yaw + into, -1.6, 1.6);
-    const carry = P.x + B.spine.rotation.x + B.chest.rotation.x - this.sag; // what the back does besides stooping
-    B.neck0.rotation.set(down * F[1] + n.nod * 0.35 * up - carry * 0.45 + breath + beat * 0.6, look * 0.32 - swing * 0.6, -lean * 0.5);
-    B.neck1.rotation.set(down * F[2] + n.nod * 0.3 * up - carry * 0.3 + bite * 0.4, look * 0.3 - swing * 0.4, -lean * 0.3);
-    B.head.rotation.set((HANG[this.kind] ?? 0) * up + down * F[3] + n.nod * 0.35 * up - carry * 0.25 - beat * 0.3 + bite + chew * 0.5, look * 0.38, n.sway * 0.25 - lean * 0.2 + chew);
+    const carry = P.x + B.spine.rotation.x + B.chest.rotation.x - this.sag - this.hold[1] - this.hold[2] - this.hold[3]; // what the back does besides stooping
+    B.neck0.rotation.set(this.hold[4] + down * F[1] + n.nod * 0.35 * up - carry * 0.45 + breath + beat * 0.6, look * 0.32 - swing * 0.6, -lean * 0.5);
+    B.neck1.rotation.set(this.hold[5] + down * F[2] + n.nod * 0.3 * up - carry * 0.3 + bite * 0.4, look * 0.3 - swing * 0.4, -lean * 0.3);
+    B.head.rotation.set(this.hold[6] + (HANG[this.kind] ?? 0) * up + down * F[3] + n.nod * 0.35 * up - carry * 0.25 - beat * 0.3 + bite + chew * 0.5, look * 0.38, n.sway * 0.25 - lean * 0.2 + chew);
     // Ears turn one at a time to listen, with a quick flick now and then; forward when it's wary, and flat back when it runs.
     const f = this.flick;
     for (const i of [0, 1]) {
@@ -336,11 +355,13 @@ export class Creature {
     this.rested ||= head.position.z;
     head.position.z = this.rested + (0.018 - 0.036 * thrust) * k;
     head.rotation.set(n.nod, n.yaw, n.sway * 0.3);
-    if (this.kind === 'grouse' || this.kind === 'jay') B.body.rotation.set(Math.min(0, n.nod) * 0.3 + Math.sin(this.phase * 12.57) * 0.02 * k, Math.sin(this.phase * 6.283) * 0.05 * k, Math.sin(this.phase * 6.283) * 0.045 * k);
-    if (B.tail) B.tail.rotation.x = Math.min(0, n.nod) * -0.25 + Math.sin(this.t * 1.7) * 0.02;
+    // A grouse goes up steeply (../src/stalk.ts tips it), then flies level, its legs behind it.
+    const level = this.kind === 'grouse' && this.flies ? 1 - clamp(this.root.rotation.x / 0.45) : 0; if (this.kind === 'grouse') this.tuck(Math.min(1, level * 4));
+    if (this.kind === 'grouse' || this.kind === 'jay') B.body.rotation.set(Math.min(0, n.nod) * 0.3 - level * 0.3 + Math.sin(this.phase * 12.57) * 0.02 * k, Math.sin(this.phase * 6.283) * 0.05 * k, Math.sin(this.phase * 6.283) * 0.045 * k);
+    if (B.tail) B.tail.rotation.x = Math.min(0, n.nod) * -0.25 + Math.sin(this.t * 1.7) * 0.02 - Math.max(0, this.lean) * 0.7; // tipped back, it keeps its tail off the ground
   }
 
-  private m = new THREE.Matrix4(); private q = new THREE.Matrix4(); private v = new THREE.Vector3(); private sag = 0;
+  private m = new THREE.Matrix4(); private q = new THREE.Matrix4(); private v = new THREE.Vector3(); private sag = 0; private hold = [0, 0, 0, 0, 0, 0, 0];
   /** The back and the legs. Feet that are down stay where they are on the ground, however it goes or turns. Gives back how the head nods with the forefeet. */
   private step(dt: number, dx: number, dz: number, round: number, v: number, down: number): number {
     const G = GAIT[this.kind]!, B = this.bones, L0 = this.legs[0], H = L0.p[0][0], going = v > 0.08, moving = clamp(v / (0.35 * Math.sqrt(H))), f = G.f0 * (0.6 + 0.4 * clamp(v / (H * 0.8))) + G.f1 * v;
@@ -348,13 +369,15 @@ export class Creature {
     const trot = clamp((v - G.trot * 0.8) / (G.trot * 0.5)), run = clamp((v - G.run * 0.85) / (G.run * 0.35)), cap = H * (G.bound ? 0.75 + 0.15 * run : 0.8 + 0.45 * run), duty = Math.min((0.64 - 0.2 * trot) * (1 - run) + (G.bound ? 0.34 : 0.3) * run, cap / stride), reach = stride * duty, fast = G.bound ? BOUND : RUN, cross = G.amble ? AMBLE : TROT;
     const TAU = Math.PI * 2, ph = this.phase * TAU, land = (i: number) => (WALK[i] + (cross[i] - WALK[i]) * trot) * (1 - run) + fast[i] * run, pace = moving * (1 - run), mid = (i: number) => ph - (land(i) + duty / 2) * TAU;
     // Walking, the body is highest over a straight leg, hips and shoulders each in their turn; trotting it bounces between the pairs.
-    const rise = H * (0.011 - 0.032 * trot) * pace, hips = Math.cos(2 * mid(0)) * rise, withers = Math.cos(2 * mid(2)) * rise, leap = moving * run * H * (G.bound ? 0.34 * clamp(v / 4) : 0.09) * Math.max(G.bound ? -0.3 : -1, Math.sin(ph - 1.1)), rock = moving * run * G.flex, roll = G.roll * pace * (1 - 0.4 * trot);
+    const rise = H * (0.011 - 0.032 * trot) * pace, hips = Math.cos(2 * mid(0)) * rise, withers = Math.cos(2 * mid(2)) * rise, leap = moving * run * H * (G.leap ? G.leap * clamp(v / 4) : 0.09) * Math.max(G.bound ? -0.3 : -1, Math.sin(ph - 1.1)), rock = moving * run * G.flex, roll = G.roll * pace * (1 - 0.4 * trot);
     const long = L0.p[0][1] - this.legs[2].p[0][1], sway = Math.sin(this.t * 0.45 + Math.sin(this.t * 0.17) * 2) * (1 - moving), sink = clamp(this.turn * v * 0.018, -0.14, 0.14);
-    this.back ??= B.pelvis.position.z; B.pelvis.position.set(sway * H * 0.012 + Math.cos(mid(0)) * -0.008 * H * roll, this.rest + hips + leap - moving * run * H * 0.05 - this.give, this.back);
-    B.pelvis.rotation.set(rock * 0.9 * Math.sin(ph + 1.1) + (withers - hips) / long, -0.055 * roll * Math.cos(ph - land(0) * TAU), -0.035 * roll * Math.cos(mid(0)) - sway * 0.018 + sink);
+    // How it carries itself just now: from standing still to flat out, less as it feeds, when its front comes down instead.
+    const F0 = feed(this.kind)[0], pose = STANCE[this.kind] ?? UPRIGHT, set = SET[this.kind] ?? [0, 0, 0], still = (1 - 0.6 * trot) * (1 - run), W = this.hold, quick = clamp(v / Math.max(3, G.run)); this.sag += (down * F0 - this.sag) * Math.min(1, dt * 8);
+    for (let i = 0; i < W.length; i++) W[i] = (pose[0][i] + (pose[1][i] - pose[0][i]) * quick) * (1 - down) * (1 - this.afloat) + (i === 1 ? (G.stoop ?? 0) * this.sag / F0 : 0);
+    this.back ??= B.pelvis.position.z; B.pelvis.position.set(sway * H * 0.012 + Math.cos(mid(0)) * -0.008 * H * roll, this.rest + hips + leap - moving * run * H * 0.05 - this.give - W[0] * H + set[1] * still * H, this.back);
+    B.pelvis.rotation.set(W[1] + rock * 0.9 * Math.sin(ph + 1.1) + (withers - hips) / long, -0.055 * roll * Math.cos(ph - land(0) * TAU), -0.035 * roll * Math.cos(mid(0)) - sway * 0.018 + sink);
     const bend = clamp(this.turn * 0.07, -0.22, 0.22), yawF = -0.045 * roll * Math.cos(ph - land(2) * TAU), rollF = -0.035 * roll * Math.cos(mid(2)) + sink + sway * 0.012, P = B.pelvis.rotation;
-    this.sag += (down * feed(this.kind)[0] - this.sag) * Math.min(1, dt * 8);
-    B.spine.rotation.set(-rock * 0.75 * Math.sin(ph + 1.4), (yawF - P.y) * 0.5 + bend, (rollF - P.z) * 0.5 + this.now.sway * 0.03); B.chest.rotation.set(-rock * 0.6 * Math.sin(ph + 1.4) + this.sag, (yawF - P.y) * 0.5 + bend, (rollF - P.z) * 0.5);
+    B.spine.rotation.set(W[2] - rock * 0.75 * Math.sin(ph + 1.4), (yawF - P.y) * 0.5 + bend, (rollF - P.z) * 0.5 + this.now.sway * 0.03); B.chest.rotation.set(W[3] - rock * 0.6 * Math.sin(ph + 1.4) + this.sag, (yawF - P.y) * 0.5 + bend, (rollF - P.z) * 0.5);
     // Where the back's joints have got to, so the feet can be put on the ground from there.
     const { m, q, v: at } = this;
     for (const b of [B.pelvis, B.spine, B.chest]) b.updateMatrix();
@@ -367,30 +390,30 @@ export class Creature {
       const F = L.foot ??= { x: 0, y: 0, z: 0, down: true, ground: null, s: 0, x0: 0, z0: 0, small: false, hip: hx.clone(), out: 0, push: 0 }, u0 = this.phase - land(i), u = u0 - Math.floor(u0), sp = (u - duty) / (1 - duty);
       // The ground goes by under it, and round.
       if (F.down) { const ax = X + F.x - dx, az = toe0[1] + F.z - dz; F.x = ax * cr - az * sr - X; F.z = ax * sr + az * cr - toe0[1]; if (Math.hypot(F.x, F.z) > H * 2 || !hang) { F.x = 0; F.z = 0; F.ground = null; } }
-      const stand = slope + (L.hind ? 0 : L.side * H * 0.13 * down * (G.bound ? 0 : 1)), lead = going ? 0 : this.turn * 0.35, most0 = H * 0.32, ahead = going ? slope - reach * (G.bound && L.hind ? 0.3 : 0.5) : stand - clamp(X * lead, -most0, most0), side = going ? -X * 0.25 * trot * (1 - run) : clamp(toe0[1] * lead, -most0, most0); // turning where it stands, it steps on round
+      const own = slope + (L.hind ? set[0] * still * H : 0), stand = own + (L.hind ? 0 : L.side * H * 0.13 * down * (G.bound ? 0 : 1)), lead = going ? 0 : this.turn * 0.35, most0 = H * 0.32, ahead = going ? own - reach * (G.bound && L.hind ? 0.3 : 0.5) : stand - clamp(X * lead, -most0, most0), side = going ? -X * 0.25 * trot * (1 - run) : clamp(toe0[1] * lead, -most0, most0); // turning where it stands, it steps on round
       const lift = (small: boolean) => { F.down = false; F.x0 = F.x; F.z0 = F.z; F.s = 0; F.small = small; F.out = small ? 0 : Math.max(0, sp); lifted++; };
       if (F.down) {
         if (going && u >= duty && sp < 0.55) lift(false);
         else if (going ? F.z > H * 0.85 || Math.abs(F.x) > H * 0.4 : lifted < 2 && Math.hypot(F.x - side, F.z - ahead) > H * (Math.abs(this.turn) > 0.1 ? 0.45 : lifted ? 0.24 : 0.07) && (!lifted || !this.legs[3 - i].foot?.down)) lift(true);
       }
-      let tuck = 0, up = 0;
+      let tuck = 0, up = 0, fly = 0;
       if (!F.down) {
         F.s = F.small || !going ? F.s + dt * (1 + 0.5 * Math.abs(this.turn)) / (0.18 + 0.26 * Math.sqrt(H)) : Math.min(u < duty ? 1 : Math.max(F.s, (sp - F.out) / (1 - F.out)), F.s + dt * f / (1 - duty) * 2);
         const s = Math.min(1, F.s), e = s - Math.sin(s * TAU) / TAU * (F.small ? 1 : 0.6); F.x = F.x0 + (side - F.x0) * e; F.z = F.z0 + (ahead - F.z0) * e;
-        const k = F.small ? 0.35 : Math.max(0.45, moving); tuck = Math.sin(Math.PI * s) * k; up = Math.sin(Math.PI * Math.pow(s, 0.85)) * G.lift * (1 + 0.6 * trot) * k;
+        const k = F.small ? 0.35 : Math.max(0.45, moving); const w = G.stretch && !F.small ? run : 0; tuck = Math.sin(Math.PI * Math.pow(s, L.hind ? 1 + w : 1 - 0.4 * w)) * k; fly = w * H * (G.stretch ?? 0) * (L.hind ? Math.sin(Math.PI * Math.pow(s, 0.6)) : -Math.sin(Math.PI * Math.pow(s, 1.7))); up = Math.sin(Math.PI * Math.pow(s, 0.85)) * G.lift * (1 + 0.6 * trot) * k;
       }
       const px = X + F.x, pz = toe0[1] + F.z;
       if (this.ground && hang && (!F.down || F.ground === null)) F.ground = this.ground(R.position.x + px * c0 + pz * s0, R.position.z - px * s0 + pz * c0);
       if (F.s >= 1 && !F.down) { F.down = true; F.s = 0; lifted--; if (going && !F.small) this.fell.push(R.position.x + px * c0 + pz * s0, F.ground ?? R.position.y, R.position.z - px * s0 + pz * c0); }
       F.y = F.ground === null || !hang ? 0 : clamp((F.ground - R.position.y) / Math.cos(tilt) + pz * Math.tan(tilt), -0.2 * H, 0.16 * H);
-      const M = L.hind ? m : q, turn = L.hind ? turnH : turnF, st = F.down && going ? clamp((G.bound && L.hind ? 0.3 : 0.5) + (F.z - slope) / Math.max(0.02, reach)) : 0, z = F.z - slope;
+      const M = L.hind ? m : q, turn = L.hind ? turnH : turnF, st = F.down && going ? clamp((G.bound && L.hind ? 0.3 : 0.5) + (F.z - own) / Math.max(0.02, reach)) : 0, z = F.z - slope;
       if (F.down) F.push = clamp((st - 0.6) / 0.4) ** 2 * moving; const push = F.down ? F.push : F.push * (1 - clamp(F.s / 0.4)) ** 2;
       // The shoulder blade slides: up as the leg bears weight, down and forward as it reaches out.
       const blade = L.hind ? 0 : pace + run; hx.copy(F.hip); hx.y += H * blade * (F.down ? 0.03 * Math.sin(Math.PI * st) : -0.012 * tuck); hx.z += clamp(z, -0.4 * H, 0.4 * H) * 0.1 * blade;
       // The lowest long bone leans with the leg, and folds under as the foot comes through; the toe's tip stays put as the heel comes up.
-      const flat = L.hind && G.bound, k = flat ? -push * 1.1 - tuck * 0.35 : -Math.atan2(z, H) * 0.8 - tuck * (L.hind ? 0.55 : 1.05) * (0.7 + 0.3 * trot) - push * (L.hind ? 0.12 : 0.2), roll4 = -tuck * (L.hind ? 0.7 : 1.1) - push * 0.75;
+      const flat = L.hind && G.bound, k = flat ? -push * 1.1 - tuck * 0.35 : -Math.atan2(z, H) * 0.8 - (L.hind ? set[2] * still * (1 - tuck) : 0) - tuck * (L.hind ? 0.55 : 1.05) * (0.7 + 0.3 * trot) - push * (L.hind ? 0.12 : 0.2), roll4 = -tuck * (L.hind ? 0.7 : 1.1) - push * 0.75;
       // The toe, as the hip (or shoulder) sees it; the whole leg leans out or in to it from there, and the rest is worked out in the leg's own plane, down from the hip to the hock (or wrist).
-      at.set(px, toe0[0] + F.y + up, pz).applyMatrix4(_inv.copy(M).invert()).sub(hx);
+      at.set(px, toe0[0] + F.y + up, pz + fly).applyMatrix4(_inv.copy(M).invert()).sub(hx);
       const ox = X - F.hip.x, r = Math.max(Math.hypot(at.x, at.y), Math.abs(ox) + 1e-4), out = clamp(Math.atan2(at.x, -at.y) - Math.asin(ox / r), -0.6, 0.6), c = L.ang[2] + k - turn, a4 = L.ang[3] + roll4 - turn;
       const hy = -Math.sqrt(r * r - ox * ox) - Math.cos(a4) * L.len[3] - Math.cos(c) * L.len[2];
       const fold = clamp(Math.max(tuck * 3, flat ? push * 2 : 0)), dy = L.hind ? Math.min(hy, -0.34 * (L.len[0] + L.len[1]) * fold - 0.02 * H) : hy, dw = at.z - Math.sin(a4) * L.len[3] - Math.sin(c) * L.len[2], d0 = Math.hypot(dy, dw), [a, b] = L.len, most = (a + b) * 0.998, tight = Math.abs(a - b) * 1.05 + 1e-4, least = tight + (Math.max(tight, (a + b) * (flat ? 0.45 : 0.62)) - tight) * fold, d = clamp(d0, least, most);
@@ -409,7 +432,7 @@ export class Creature {
 
   /** Wings: `beat` (radians through the stroke), how far they go, and whether they're out at all. */
   fly(beat: number, k: number, out: boolean, lift = 0.1, pitch = 0) {
-    if (this.wings) this.wings.visible = out;
+    this.flies = out && k > 0; if (this.wings) this.wings.visible = out;
     if (this.folded) this.folded.visible = !out;
     this.fur();
     if (!out && this.rest0 !== undefined) this.bones.body.position.y = this.rest0;
@@ -422,6 +445,9 @@ export class Creature {
       a.rotation.set(pitch, -side * rise * k * 0.25, side * (lift + s * k * 0.55)); b.rotation.set(0, side * rise * k * 0.35, side * (-lift * 0.5 + lag * k * 0.35)); c.rotation.set(0, -side * rise * k * 0.45, side * (lift * 0.4 + lag * k * 0.4));
     }
   }
+  /** A bird's legs: `k` 0 standing, 1 trailed back under its tail, toes closed; `lean`: how far its body is tipped back over them (radians), standing. */
+  tuck(k: number, lean = 0) { this.look.legs!.value.set((LEGS[this.kind]?.[4] ?? 0) * k + lean * (1 - k), k); this.lean = lean * (1 - k); }
+  private lean = 0; private flies = false;
   /** Lets a moose or a deer go limp, as it lies on its left side (or its right, `side` -1) once it's tipped a quarter turn over (LIES): each foot down, the head let go. `much`: how far gone it is, 0..1. */
   lay(side = 1, much = 1) {
     const q = _q;

@@ -25,11 +25,17 @@ export const stainMat = (seed = 0, trod = 0, old = 0) => patch(new THREE.MeshLam
     key: 'stain', uniforms: { uSeed: { value: seed }, uTrod: { value: trod }, uOld: { value: old } }, vpars: 'varying vec2 vAt;', vmain: 'vAt = uv;', shine: { wet: 0.3 },
     pars: 'varying vec2 vAt; uniform float uSeed, uTrod, uOld;',
     color: `vec2 q = vAt * 2.2 + uSeed; float rough = vnoise(q * 1.6) * 0.5 + vnoise(q * 4.3) * 0.3 + vnoise(q * 11.0) * 0.2, d = length(vAt);
-      float body = 1.0 - smoothstep(0.1, 0.42, d - 0.24 + 0.2 * uTrod + (0.5 - rough) * 1.1), drops = smoothstep(0.73, 0.8, vnoise(q * 9.0)) * (1.0 - 0.45 * uTrod) * (1.0 - smoothstep(0.55, 0.95, d)), a = max(body, drops * 0.8) * (1.0 - smoothstep(0.84, 0.99, d));
+      float grit = vnoise(q * 31.0), body = (1.0 - smoothstep(0.1, 0.42, d - 0.2 + 0.2 * uTrod + (0.5 - rough) * 1.1)) * (0.62 + 0.38 * smoothstep(0.3, 0.6, grit * 0.5 + rough * 0.5));
+      // Drips no bigger than a coin, a few here and there.
+      float drops = smoothstep(0.77, 0.82, vnoise(q * 19.0) * 0.8 + vnoise(q * 2.7 + 9.0) * 0.2) * (1.0 - 0.45 * uTrod) * (1.0 - smoothstep(0.5, 0.95, d)), a = max(body, drops * 0.75) * (1.0 - smoothstep(0.84, 0.99, d));
       diffuseColor.rgb = mix(vec3(0.115, 0.012, 0.010), vec3(0.036, 0.007, 0.006), smoothstep(0.35, 0.75, rough) * body) * (1.0 - 0.35 * uTrod);
       // It melts into snow, and shows pink where it's thin; on the ground it soaks in and goes brown.
       diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.55, 0.9, 0.9), mix(vec3(0.42, 0.13, 0.12), diffuseColor.rgb * 1.5, smoothstep(0.25, 0.85, a)), smoothstep(0.25, 0.75, uSnow));
       diffuseColor.a = a * mix(0.72, 0.9, smoothstep(0.25, 0.75, uSnow)) * (1.0 - 0.75 * uOld);
+      // Hair pulled out of the hide, in tufts lying about it.
+      { vec2 h = vec2(q.x + 0.10 * vnoise(q * 2.1), q.y + 0.10 * vnoise(q.yx * 2.3 + 5.0)); float strand = vnoise(vec2(h.x * 88.0, h.y * 9.0)), wisp = mix(smoothstep(0.42, 0.72, strand), 0.4, smoothstep(3.5, 9.0, distance(vWP, uEye)));
+        float lock_ = smoothstep(0.62, 0.86, vnoise(q * vec2(9.0, 5.5) + 3.7) * 0.8 + vnoise(q * 23.0) * 0.2) * wisp * smoothstep(0.1, 0.3, d) * (1.0 - smoothstep(0.5, 0.9, d)) * (1.0 - uTrod) * (1.0 - uOld);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.052, 0.040, 0.031) * (0.6 + 0.9 * strand), min(1.0, lock_ * 2.0)); diffuseColor.a = max(diffuseColor.a, lock_ * 0.85); }
       // Where you knelt and trod about it: dirtied hollows the size of a boot, tinged with what was on them.
       if (uTrod > 0.5) {
         vec2 c = vAt * 5.2 + uSeed; c.x += floor(c.y) * 0.5; float n = h21(floor(c)); vec2 f = fract(c) - 0.5 - (vec2(n, fract(n * 7.3)) - 0.5) * 0.4; float w = n * 6.283, lit = 0.0; f = vec2(f.x * cos(w) - f.y * sin(w), f.x * sin(w) + f.y * cos(w));

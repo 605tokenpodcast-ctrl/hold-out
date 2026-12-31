@@ -57,7 +57,7 @@ The survivor's pictures hold folds, seams and soft shade only. Thread, leather g
 (`madeCloth`, `FLESH`, `madeHair` in `figure.ts`, `light` and `strands` in `kit.ts`), on the pace steps that have `U.shine`. `WORN` recolours your clothes over the picture's own;
 empty it when pictures come with the colours wanted. `own` in `MADE` is how light each part is on the picture, so measure it again with new ones.
 
-The seven furred animals built in Blender grow hair as they're drawn (`fur.ts`): the hide again in up to eight layers in one draw, cut to strands by a picture
+The furred animals built in Blender, all but the otter, whose coat is wet and lies flat, grow hair as they're drawn (`fur.ts`): the hide again in up to eight layers in one draw, cut to strands by a picture
 made in code, lying the way the coat's own locks lie. `HAIR` in `beasts.ts` says how fine, long and shiny, and from how near it's drawn; below pace step 3
 there's none, and the coat's locks do it alone. Distances for detail go through `apart` in `kit.ts`, which counts the hunting view's zoom (`U.zoom`).
 

@@ -60,6 +60,8 @@ const COVER = new Set(['spruce', 'birch', 'snag', 'bush']);
 const turnTo = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 /** How big the owl is drawn against its model: about 60 cm from its toes to its crown. */
 export const OWL_SIZE = 0.94;
+/** How far back a jay sits up on its legs, but for when it pecks (radians). */
+export const UPRIGHT = 0.34;
 /** The way a heading over the map (dx east, dy south) faces, as a turn about the up axis. */
 export const facing = (dx: number, dy: number) => Math.atan2(-dx, -dy);
 
@@ -178,16 +180,16 @@ export class Animals {
       const D = a.doing, w = m.want; w.yaw = idle ? clamp(turnTo(0, lookYaw - a.yaw, 1) * Math.max(0, D.yaw) + Math.min(0, D.yaw), -1.5, 1.5) : 0; w.nod = idle ? D.nod : 0; w.down = idle ? D.down : 0; w.sway = idle ? Math.sin(a.t * 0.6) * 0.3 : 0;
     } else if (a.kind === 'loon') {
       const up = a.phase === 'in' ? ease(0, 1, p) : a.phase === 'out' ? 1 - ease(0.35, 1, p) : 1;
-      a.x = a.hx + Math.sin(a.t / 3.4) * 0.6; y = 0.02 + 0.02 * Math.sin(a.t * 2.1) - (1 - up) * 0.6; a.yaw = facing(Math.cos(a.t / 3.4), 0.3); show.value = 1;
+      a.x = a.hx + Math.sin(a.t / 3.4) * 0.6; y = -0.05 + 0.012 * Math.sin(a.t * 2.1) - (1 - up) * 0.6; a.yaw = facing(Math.cos(a.t / 3.4), 0.3); show.value = 1;
       m.root.rotation.x = a.phase === 'out' ? -ease(0, 0.8, p) * 1.1 : Math.sin(a.t * 1.7) * 0.03; m.root.rotation.z = Math.sin(a.t * 1.3) * 0.04; m.want.yaw = a.look; m.want.nod = a.phase === 'out' ? -0.8 : a.look > 0.4 ? -0.25 : 0;
     } else if (a.kind === 'otter') {
       const e = a.phase === 'out' ? p : a.phase === 'in' ? 1 - p : 0;
-      a.x = a.hx + a.dx * run * e; a.y = a.hy + a.dy * run * e; went = Math.hypot(a.x - x0, a.y - y0) * S; show.value = 1;
-      // On the bank it stands; in open water it floats, with its back just out.
-      const fx = Math.floor(a.x), fy = Math.floor(a.y), afloat = this.g.inBounds(fx, fy) && isWet(this.g.world, fx, fy) && this.at.floor(a.x, a.y) < 0.1;
-      a.tilt += ((afloat ? 0.14 : 0) - a.tilt) * Math.min(1, dt * 5); y = Math.max(this.at.floor(a.x, a.y), -0.05) - a.tilt - e * e * 0.35;
+      a.x = a.hx + a.dx * run * e; a.y = a.hy + a.dy * run * e; went = Math.hypot(a.x - x0, a.y - y0) * S;
+      // On the bank and on the ice it stands; in open water it floats, with its back just out. It goes under the water, but off over the ice.
+      const fx = Math.floor(a.x), fy = Math.floor(a.y), iced = this.g.lakeFrozen(), afloat = !iced && this.g.inBounds(fx, fy) && isWet(this.g.world, fx, fy) && this.at.floor(a.x, a.y) < 0.1; if (!iced) show.value = 1;
+      a.tilt += ((afloat ? 0.14 : 0) - a.tilt) * Math.min(1, dt * 5); y = Math.max(this.at.floor(a.x, a.y), -0.05) - a.tilt - (iced ? 0 : e * e * 0.35);
       a.yaw = turnTo(a.yaw, a.phase === 'in' ? facing(-a.dx, -a.dy) : a.phase === 'out' ? facing(a.dx, a.dy) : lookYaw + 0.8, a.phase === 'in' ? 1 : Math.min(1, dt * (a.phase === 'out' ? 7 : 1.2)));
-      const D = a.doing, w = m.want; w.yaw = idle ? clamp(turnTo(0, lookYaw - a.yaw, 1) * Math.max(0, D.yaw) + Math.min(0, D.yaw), -1.3, 1.3) : 0; w.nod = idle ? D.nod : 0; w.down = idle ? D.down : 0;
+      const D = a.doing, w = m.want; m.afloat = a.tilt / 0.14; w.yaw = idle ? clamp(turnTo(0, lookYaw - a.yaw, 1) * Math.max(0, D.yaw) + Math.min(0, D.yaw), -1.3, 1.3) : 0; w.nod = idle ? D.nod : 0; w.down = idle ? D.down : 0;
     } else if (a.kind === 'eagle') {
       const r = 5, a0 = Math.atan2(-a.dx, a.dy);
       let nx: number, ny: number;
@@ -204,7 +206,7 @@ export class Animals {
       const fly = a.phase === 'in' ? 1 - ease(0, 1, p) : a.phase === 'out' ? p * p : 0, off = ease(0.0, 0.12, fly);
       a.x = a.hx + a.dx * run * fly; a.y = a.hy + a.dy * run * fly; y = this.at.floor(a.hx, a.hy) + a.perch + Math.sin(fly * 3) * 2.5; show.value = 1;
       a.yaw = turnTo(a.yaw, fly > 0.004 ? facing(a.phase === 'in' ? -a.dx : a.dx, a.phase === 'in' ? -a.dy : a.dy) : lookYaw, Math.min(1, dt * 6));
-      m.fly(a.t * 7.5, 1, fly > 0.004, 0.12, 1.15 * off);
+      m.fly(a.t * 7.5, 1, fly > 0.004, 0.12, 1.15 * off); m.tuck(off);
       m.root.rotation.x = -1.2 * off; m.want.yaw = a.look * 1.5; m.want.nod = off * 1.0; m.want.sway = a.look; m.root.scale.setScalar(OWL_SIZE);
     }
     m.root.position.set(a.x * S, y, a.y * S);
@@ -245,16 +247,16 @@ export class Animals {
         b.h += (h - b.h) * Math.min(1, dt * 3);
         // A few quick beats and then a glide, as jays go; and just before it lands it rears back and beats hard.
         const flare = b.gone ? 0 : clamp(1 - d / 0.7), beats = Math.max(flare, b.gone ? 1 : ease(-0.35, 0.1, Math.sin(b.beat * 0.16)));
-        b.pitch += ((b.gone ? 0.35 : flare * 0.75) - b.pitch) * Math.min(1, dt * 9); b.beat += dt * 30; b.m.fly(b.beat, 1.25 * beats, true, 0.1 + 0.08 * (1 - beats)); b.m.want.nod = -b.pitch * 0.8; b.m.want.yaw = 0; b.to = b.yaw;
-        if (d < 0.05 && b.h < 0.12) { b.fly = 0; b.h = 0; b.m.fly(0, 0, false); }
+        b.pitch += ((b.gone ? 0.35 : mix(-0.2, 0.75, flare)) - b.pitch) * Math.min(1, dt * 9); b.beat += dt * 30; b.m.fly(b.beat, 1.25 * beats, true, 0.1 + 0.08 * (1 - beats)); b.m.tuck(clamp(b.h / 0.4) * (1 - flare), b.pitch); b.m.want.nod = -b.pitch * 0.8; b.m.want.yaw = 0; b.to = b.yaw;
+        if (d < 0.05 && b.h < 0.12) { b.fly = 0; b.h = 0; b.m.fly(0, 0, false); b.m.want.nod = -UPRIGHT; }
         if (b.gone && d < 0.3) { b.m.dispose(); this.jays.splice(this.jays.indexOf(b), 1); continue; }
       } else {
-        b.next -= dt; b.hop = Math.max(0, b.hop - dt * 5); b.pitch += (0 - b.pitch) * Math.min(1, dt * 14); b.bank += (0 - b.bank) * Math.min(1, dt * 14);
+        b.next -= dt; b.hop = Math.max(0, b.hop - dt * 5); b.pitch += ((b.m.want.nod < -0.6 ? 0.05 : UPRIGHT) - b.pitch) * Math.min(1, dt * 9); b.m.tuck(0, b.pitch); b.bank += (0 - b.bank) * Math.min(1, dt * 14);
         if (b.hop > 0) { b.yaw = turnTo(b.yaw, b.to, Math.min(1, dt * 16)); b.x -= Math.sin(b.yaw) * dt * 0.3; b.y -= Math.cos(b.yaw) * dt * 0.3; }
-        if (b.next <= 0) { b.next = 0.6 + Math.random() * 2; b.hop = Math.random() < 0.6 ? 1 : 0; if (b.hop) b.to = Math.hypot(b.x - b.tx, b.y - b.ty) > 0.2 ? facing(b.tx - b.x, b.ty - b.y) : b.yaw + (Math.random() - 0.5) * 2; else b.to = b.yaw; b.m.want.nod = b.hop ? 0 : -0.9; b.m.want.yaw = (Math.random() - 0.5) * 1.6; b.m.want.sway = (Math.random() - 0.5) * 1.4; }
+        if (b.next <= 0) { b.next = 0.6 + Math.random() * 2; b.hop = Math.random() < 0.6 ? 1 : 0; if (b.hop) b.to = Math.hypot(b.x - b.tx, b.y - b.ty) > 0.2 ? facing(b.tx - b.x, b.ty - b.y) : b.yaw + (Math.random() - 0.5) * 2; else b.to = b.yaw; b.m.want.nod = b.hop ? -UPRIGHT : -0.9; b.m.want.yaw = (Math.random() - 0.5) * 1.6; b.m.want.sway = (Math.random() - 0.5) * 1.4; }
       }
       b.m.update(dt, 0);
-      b.m.root.position.set(b.x * S, this.at.floor(b.x, b.y) + b.h + Math.sin(b.hop * Math.PI) * 0.06, b.y * S); b.m.root.rotation.set(b.pitch, b.yaw, b.bank, 'YXZ');
+      b.m.root.position.set(b.x * S, this.at.floor(b.x, b.y) + b.h + Math.sin(b.hop * Math.PI) * 0.06 + (b.fly > 0 ? 0 : b.pitch * 0.019), b.y * S); b.m.root.rotation.set(b.pitch, b.yaw, b.bank, 'YXZ');
     }
     const over = s.carcass ?? s.guts ?? s.wolfKill;
     // Round and round over it, and down to what's been opened once you've gone off (#295).
