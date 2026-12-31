@@ -21,13 +21,33 @@ jobs:
       - run: npm ci
       - run: npm ci --prefix 3d
       - run: npm run check --prefix 3d
-      - name: Play the first minutes in headless Chrome, as a laptop and as a phone
-        run: npm run e2e --prefix 3d
+  # Side by side: one after the other they ran out of their 20 minutes on GitHub's slower machines.
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        view: [laptop, phone]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            3d/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix 3d
+      - run: npm run build --prefix 3d
+      - name: Play the first minutes in headless Chrome
+        run: npm run e2e --prefix 3d -- ${{ matrix.view }}
         env:
           CHROME_PATH: /usr/bin/google-chrome
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: 3d-screenshots
+          name: 3d-screenshots-${{ matrix.view }}
           path: 3d/test-results
           if-no-files-found: ignore
