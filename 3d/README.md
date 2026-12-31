@@ -157,6 +157,14 @@ mesh of a camp doesn't say whether it's a shelter's: `Build.group` sees that eac
 that's made some other way must say so too (`aHome` on every corner, 1 or 0). A cache is `home` in two halves: its legs and ladder ('post')
 stay whole but for a hand's breadth at the lens, and what it carries ('load') opens a window over you. Only when you're wedged where no view is clear,
 on a ride or on a hunt do shelters give way like trees (`U.home` at 0).
+`frame.ts` (with `sunshade.ts`) is the light that comes from everything else in sight, on the first three pace steps (`deep()` in `World3D.ts`; below them nothing of it is
+drawn and the shaders skip it). The scene is drawn into a picture that keeps its depths; from that, at half size, come the shade in creases and corners, the small shadow
+where things touch, the light that sunlit snow, bright ground and flames throw on what's near, and the sun's soft-edged shadows; and, a quarter size, the sun in the air. Each is
+evened out over the pictures before, and every material made with `patch()` looks up its own spot in them the next time (`OCC`: `occluded`, `gOcc`, `gBack`, `gSun`, `aired`), one picture late. They all lie
+in one texture, one above the other, because the ground has only three of its sixteen left. A material of its own that should have the sun in the air before it adds `AIRED`, as the sky does.
+Then `lay` puts the picture on the screen with a wide faint glare round what's bright. To see one of them by itself set `scene.kept.show` (1 shade, 2 touching, 3 air, 4 thrown back, 5 and 6 soft shadows).
+How much: `THROWN`, the numbers in `inAir()` and the two `kept.draw` calls. `sunshade.ts` also draws the woods' shadows for a hundred metres round from the trees' far pictures, and the
+clouds' (`DAPPLE` in `sky.ts`: how much of the land each kind of sky shades). Picture scripts must draw at least five or six pictures in a row after they move the camera or change the scene, or they show the light of the place before.
 `glow.ts` lays the halo round fires, embers, northern lights and a low sun over the finished picture, on the first three pace
 steps only and never by day. It is not for showing how the survivor is doing.
 `shimmer.ts` is the hot air that wavers over the two nearest fires. How high, how wide and how hard it bends what's behind it goes by the fire

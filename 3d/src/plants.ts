@@ -4,6 +4,7 @@
  * the season, near ones in full and far ones as pictures baked from the same models.
  */
 import * as THREE from 'three';
+import type { Row } from './sunshade';
 import type { Game } from '../../src/sim/game';
 import { Tile, dampOf, type WorldObject } from '../../src/sim/world';
 import { Noise, hashXY } from '../../src/game/art/noise';
@@ -65,7 +66,7 @@ const SHADED = 'diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(0.0, 0.55, vMapUv.y);
 export const LEAFY = { bare: 2.1, snowy: 2.3, any: 0.1, more: 0.3 }, SPRUCED = { bare: 1.45, snowy: 1.62, any: 0.10, more: 0.03, behind: [-0.95, -0.25] };
 const distant = (key: string, kind: string, more?: Partial<Patch>): Patch => {
   const spruce = kind.startsWith('spruce'), k = spruce ? SPRUCED : LEAFY, n = (v: number) => v.toFixed(2);
-  return { key: spruce ? `${key}-spruce` : key, soft: true, vpars: 'uniform vec3 uEye;', vmain: BOARD, color: `${SHADED} diffuseColor.rgb *= mix(${n(k.bare)}, ${n(k.snowy)}, clamp(uSnow, 0.0, 1.0)${spruce ? ' * (1.0 - uShed * (1.0 - 0.7 * uRime))' : ''});`,
+  return { key: spruce ? `${key}-spruce` : key, soft: true, aloof: kind.startsWith('bush') ? 1 : 2.2, vpars: 'uniform vec3 uEye;', vmain: BOARD, color: `${SHADED} diffuseColor.rgb *= mix(${n(k.bare)}, ${n(k.snowy)}, clamp(uSnow, 0.0, 1.0)${spruce ? ' * (1.0 - uShed * (1.0 - 0.7 * uRime))' : ''});`,
     light: `${n(k.any)}${spruce ? ` * smoothstep(${SPRUCED.behind.map(n)}, ndl)` : ''} + ${n(k.more)} * max(ndl, 0.0)`, ...more };
 };
 /** How far you go (tiles) and turn (radians) before what's in view is picked again. */
@@ -562,6 +563,14 @@ export class Plants {
     renderer.toneMapping = tone; renderer.shadowMap.enabled = shadows; U.cut.value = 1; U.wind.value = wind;
   }
 
+  /** Every tree there is, for the shadows they throw far off (sunshade.ts): by kind, its picture, and where each stands and how big it is. `woodsKey` changes when they do. */
+  shades(): Row[] {
+    const by = new Map<string, number[]>();
+    for (const sp of this.spots.values()) { if (!isTree(sp.o.type) || this.hidden.has(sp.o.id)) continue; const name = this.modelOf(sp, this.g.season, this.g.day); if (!name || !this.kinds.get(name)?.far) continue; let l = by.get(name); if (!l) by.set(name, l = []); l.push(sp.x, sp.y, sp.z, Math.hypot(sp.m[4], sp.m[5], sp.m[6])); }
+    return [...by].map(([name, l]) => { const f = this.kinds.get(name)!.far!; return { map: f.rt.texture, w: f.w, h: f.h, at: new THREE.InstancedBufferAttribute(new Float32Array(l), 4), n: l.length / 4 }; });
+  }
+  get woodsKey() { return `${this.baked}|${this.g.season}|${this.woodsRev}`; } private woodsRev = 0;
+
   /** The trees drawn as far pictures now, by kind, with how wide and high such a picture is; and which way they were picked: for the lake to show (shore.ts). */
   *woods(): Iterable<[string, THREE.InstancedMesh, number, number]> {
     for (const [name, k] of this.kinds) if (k.far && !name.startsWith('bush')) yield [name, k.far.mesh, k.far.w, k.far.h];
@@ -572,7 +581,7 @@ export class Plants {
   private leaves = 'birch_full';
 
   /** Something was picked, cut or built on: draw it all again next frame. */
-  touch() { this.key = ''; }
+  touch() { this.key = ''; this.woodsRev++; }
 
   /**
    * #145: each blazed tree shows its blaze: bark chopped off to the pale wood at eye height, on three

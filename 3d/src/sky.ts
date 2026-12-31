@@ -19,6 +19,7 @@ import { photo } from './photos';
 import { once } from './paint';
 import { airAt, emptyHour, plainAir, sunHeight, theAir, type Hour } from './air';
 import { shown, type RGB } from './tone';
+import { AIRED, O } from './frame';
 import { cloudsFor, cloudPicture, CLOUDS, dropClouds, NO_CLOUDS, type Clouds } from './clouds';
 
 const lerp3 = (a: RGB, b: RGB, t: number): RGB => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
@@ -154,6 +155,7 @@ export const lightsShow = (w: Pick<Air, 'grey'>) => 1 - ease(0.2, 0.85, w.grey);
 /** The picture of the clear sky's colours: steps round from the sun, and steps up. */
 const AIR_W = 24, AIR_H = 24;
 /** The sun's full light, as the scene's lamps count it; how much of the sky's gets in among the trees beside what level ground gets; and the exposure the sky's drawn for (World3D sets the land's). */
+const DAPPLE = { wisps: 0, puffs: 0.33, heaps: 0.47, broken: 0.56, grey: 0 };
 const SUN = 4.6, FILL = 3.3, SHOT = 2.35;
 /** How bright the open sky's light reads beside noon's, by the sun's height in degrees: eyes and cameras open up as it sinks, but not all the way. */
 const EYES: [number, number][] = [[-14, 0.004], [-10, 0.04], [-8, 0.15], [-6, 0.38], [-3, 0.74], [0, 0.86], [3, 0.92], [8, 1], [30, 1]];
@@ -216,10 +218,10 @@ export class Sky {
   constructor(private g: Game) {
     const far = ranges(); this.du.fog3.value = noises(); this.du.range.value = far.look; this.du.lie.value = far.lie; this.du.ridges.value = far.ridges;
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(900, 40, 24), new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: this.du,
+      side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false, uniforms: Object.assign(this.du, { uOcc: O.occ, uOccWas: O.was, uOccPx: O.px, uAirK: O.airK, uAirTint: O.tint }),
       vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = (projectionMatrix * modelViewMatrix * vec4(position, 1.0)).xyww; }', // as far as can be, and drawn last: only where nothing stands before it
       fragmentShader: `
-        varying vec3 d; uniform float uTime, sunK, moonAge, moonLit, moonK, stars, aurora, halo, dogs, hazeK, hills, crisp, white, veil, mist, shine, thick, base, patchy, gust; ${HEAVY}
+        varying vec3 d; uniform float uTime, sunK, moonAge, moonLit, moonK, stars, aurora, halo, dogs, hazeK, hills, crisp, white, veil, mist, shine, thick, base, patchy, gust; ${HEAVY} ${AIRED}
         uniform vec3 hor, glow, sunDir, moonDir, lit, dim, far, haze, eye, light, lightCol, sky, dogA, dogB; uniform vec2 going; uniform mat3 milk;
         #include <tonemapping_pars_fragment>
         float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -323,7 +325,7 @@ export class Sky {
             float blown = texture2D(fog3, p - vec2(0.0, uTime * 0.045)).r + 0.6 * texture2D(fog3, p * vec2(2.9, 2.3) + vec2(0.31, -uTime * 0.14)).r - 0.7;
             c *= heavy(v) * (1.0 + uStorm.x * (0.14 + 0.16 * gust) * blown * smoothstep(0.12, 0.6, up) * smoothstep(0.1, 0.45, sin(from)));
           }
-          gl_FragColor = vec4(c, 1.0);
+          gl_FragColor = vec4(aired(c, eye + v * 900.0, eye), 1.0);
         }`,
     }));
     this.dome.renderOrder = 10; this.dome.frustumCulled = false;
@@ -413,6 +415,7 @@ export class Sky {
     }
     // The clouds: today's picture and, round midnight, tomorrow's. High up they catch the sun a while before and after the land does.
     const b2 = weatherBlend(g.s.seed, day, hour, g.sky), ca = cloudsFor(g.s.seed, b2.a === b2.b ? day : hour >= 23 ? day : day - 1, b2.a), cb = b2.a === b2.b ? ca : cloudsFor(g.s.seed, hour >= 23 ? day + 1 : day, b2.b);
+    this.dapple = mix(DAPPLE[ca.name] * ca.much, DAPPLE[cb.name] * cb.much, ca === cb ? 0 : b2.t);
     this.hang(ca, cb, b2.a === b2.b ? 0 : b2.t);
     const S = airAt(A, deg + 1.3, this.hour2).sun, body = (sunny: number, sky: number) => shown(tint([0, 1, 2].map((i) => (S[i] * sunny + H.sky[i] * sky) / Math.PI), 1), SHOT);
     const nc = lerp3([0.03, 0.035, 0.055], [0.13, 0.16, 0.22], night), thick = clamp(w.grey * 1.6 - 0.75);
@@ -461,6 +464,8 @@ export class Sky {
   readonly sunCol = new THREE.Color(0, 0, 0);
   private wu(dir: THREE.Vector3, L: THREE.DirectionalLight) { U.sun.value.copy(dir); U.sunCol.value.copy(L.color).multiplyScalar(L.intensity / 3); this.toSun.copy(dir); this.sunCol.copy(L.color).multiplyScalar(L.intensity / 3); }
 
+  /** How much of the land lies in the clouds' shadows, 0..1 (sunshade.ts). */
+  dapple = 0;
   /** Which way round the clouds lie is fixed to the sun, so they're always lit from its side; they drift as it moves. */
   private hang(a: Clouds, b: Clouds, t: number) {
     const du = this.du; du.cloudT.value = t; du.cloudK.value.set(a.much, b.much);

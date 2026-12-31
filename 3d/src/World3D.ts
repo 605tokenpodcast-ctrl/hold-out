@@ -100,6 +100,8 @@ import { Opening, OPEN_BACK } from '../../src/game/mind-look';
 import { NONE, TOP, about, clearTo, clearView, openSide, standOff, wallBy, workAt } from './eye';
 import { Mirror } from './mirror';
 import { Shore } from './shore';
+import { Frame, type Air } from './frame';
+import { SUN, SunShade } from './sunshade';
 import { pace, timeFrames } from './pace';
 
 type Goal = { kind: TapKind | 'spot'; id: number; path: Pt[]; at: Pt; last: Pt; still: number; near: number; slow: number; then?: (how: WalkEnd) => void };
@@ -267,6 +269,22 @@ export default class World3D implements World {
   private fineTo = 0;
   /** Whether the sun throws shadows. Taking them out of the shaders would mean making every one again, half a second's stop in mid-game, so they're left in and skipped. */
   private lit = true;
+  /** The picture kept with its depths, for the shade in creases and corners (frame.ts): on what has the time for it. */
+  private kept = new Frame(); private deep() { return pace.level < 3 && !this.fast() && U.soft.value > 0.5; }
+  /** The sun's shadows, softer the further what throws them, far ones too, and the clouds' (sunshade.ts). */
+  private rays: SunShade | null = null;
+  private sunlight(r: THREE.WebGLRenderer, dt: number, wind: number) {
+    const k = SUN.k.value, on = this.deep() && this.lit && this.sky.sun.intensity > 0.01; if (!on) { k.set(0, 0, 0, 0); return; }
+    this.rays ??= new SunShade(); this.rays.wide(r, this.me, this.sky.toSun, this.plants.woodsKey, () => this.plants.shades());
+    k.set(this.rays.close(r, this.sky.sun) ? 1 : 0, 1, 0.9 * (1 - ease(0.4, 0.9, this.sky.air.grey)), this.sky.dapple); if (k.w <= 0) k.z = 0;
+    SUN.drift.value.x += dt * (2 + 9 * wind) / 95; SUN.drift.value.y += dt * (0.7 + 2 * wind) / 95;
+  }
+  /** The sun in the air between the trees (frame.ts): a trace on a clear noon, more with the sun low, and most in mist or after rain. */
+  private inAir(): Air {
+    const s = this.sky, sh = s.sun.shadow, day = Math.min(1, s.sun.intensity / 3), a = this.lightIn, low = 1 - ease(6, 22, s.deg); a.k = SUN.k.value.x > 0 ? day * (0.35 + 0.45 * low + U.mist.value * 40 + U.damp.value * 0.6) : 0;
+    a.low = 1 + U.mist.value * 60; a.map = sh.map?.depthTexture ?? null; a.way = sh.matrix; a.bias = sh.bias; a.wide = SUN.k.value.y > 0; a.tint.copy(U.air.value).lerp(U.glow.value, 0.75 * low); a.tint.x *= 1 + 0.05 * low; a.tint.y *= 1 - 0.06 * low; a.tint.z *= 1 - 0.24 * low; return a;
+  }
+  private lightIn: Air = { k: 0, tint: new THREE.Vector3(), low: 1, map: null, way: new THREE.Matrix4(), bias: 0, wide: false };
   private shade() { if (this.sky) this.sky.sun.shadow.intensity = this.lit ? 1 : 0; }
   /** Has the sun's shadows drawn anew with the next picture. Those of the fires and the lamp go by their own time (`night`). */
   private sunCasts() { if (this.sky) this.sky.sun.shadow.needsUpdate = this.lit; this.renderer.shadowMap.needsUpdate = this.lit; }
@@ -286,7 +304,7 @@ export default class World3D implements World {
     for (const p of r.info.programs as unknown as Program[]) { p.getUniforms(); p.getAttributes(); } // of those not in the picture
   }
   /** The graphics were lost and are back: the far trees' pictures are taken again, and the shaders made as at the start of a run. */
-  restored() { this.plants['baked'] = ''; this.ready = false; this.soon.again(); this.sunCasts(); this.casts.stale(); this.room?.stale(); this.glow.again(); }
+  restored() { this.plants['baked'] = ''; this.ready = false; this.soon.again(); this.sunCasts(); this.casts.stale(); this.room?.stale(); this.glow.again(); this.kept.again(); this.rays?.again(); }
   /** What isn't there when a run starts, for `soon`, the likeliest first: camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
   private coming(): Coming[] {
     const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain, wick, haze, yard } = this.walls ??= new RoomMats(this.tex, this.casts.shade), room = [wall, pack, floor, bough, view, glint, rain, wick, haze, yard], camp = [...this.you.stuffs.all, ...Object.values(c.gear ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
@@ -313,7 +331,7 @@ export default class World3D implements World {
     this.visitDrone?.stop(); this.decoy?.drone?.stop(); this.stalk?.dispose(); this.stalk = null; this.unhunt?.();
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
     this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.soon.dispose(); this.walls?.dispose(); this.rides.stop(); this.high.stop();
-    this.land.dispose(); this.plants.dispose(); this.drifts.dispose(); this.camp.dispose(); this.hunt.dispose(); this.animals.dispose(); this.far.dispose(); this.grooves.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.shimmer.dispose(); this.puffs.dispose(); this.wild.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.clumps.dispose(); this.rubs.dispose(); this.shafts.dispose(); this.beam.dispose(); this.casts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
+    this.land.dispose(); this.kept.dispose(); this.rays?.dispose(); this.plants.dispose(); this.drifts.dispose(); this.camp.dispose(); this.hunt.dispose(); this.animals.dispose(); this.far.dispose(); this.grooves.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.shimmer.dispose(); this.puffs.dispose(); this.wild.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.clumps.dispose(); this.rubs.dispose(); this.shafts.dispose(); this.beam.dispose(); this.casts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
     for (const o of [this.mark, this.pilot.mesh]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
     freeTextures(this.tex); freeModels(); freeFur(); freeRides();
   }
@@ -1290,7 +1308,7 @@ export default class World3D implements World {
       this.room.update(dt); const swung = this.room.knock(); if (swung) door(swung === 'shut'); this.room.camera(C, W / H, dt); C.updateMatrixWorld(); this.unseen(!this.room.showsYou);
       U.eye.value.copy(C.position); U.zoom.value = 1; U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.shed.value = 0; U.glaze.value = 0; U.thaw.value = 0; U.damp.value = 0; U.mist.value = 0; U.glowK.value = 0; // no snow, rain or mist indoors, nor a low sun in the haze
       const by = this.room.casting; this.frames++; this.casts.lead.rest(); if (this.casts.draw(by.how, by.at, null, this.lit ? by.k : 0, castNow(this.frames, pace.step.shadows, by.how), this.you.root, by.among, null, this.stirs)) r.shadowMap.needsUpdate = true;
-      r.toneMappingExposure = indoors(2); r.render(this.room.scene, C); U.cut.value = 1;
+      r.toneMappingExposure = indoors(2); if (this.deep()) this.kept.draw(r, this.room.scene, C, null, 0.6, null, 0.05); else r.render(this.room.scene, C); U.cut.value = 1;
       this.halo(this.room.burning ? 0.5 + this.room.dark * 0.5 : 0, 0, dt);
       return;
     }
@@ -1306,7 +1324,7 @@ export default class World3D implements World {
       if (pace.fresh) { pace.guess(this.timeFrame()); return; } // the step may have changed: the next frame draws it
     }
     if (!this.stalk) this.soon.step(dt, C, this.want.copy(this.me).setY(this.me.y - 30), !this.walking && !this.intro);
-    r.render(this.scene, C); this.soon.out(); this.halo(this.sky.dark, U.glowK.value, dt);
+    if (this.deep()) this.kept.draw(r, this.scene, C, U.sun.value, 1, this.inAir(), 0.07); else r.render(this.scene, C); this.soon.out(); this.halo(this.sky.dark, U.glowK.value, dt);
   }
   /**
    * The country seen from a cabin's door, for the room to show at its door and window (room.ts): when you come in, and then only as the light or
@@ -1355,7 +1373,7 @@ export default class World3D implements World {
     }
     const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol); wu.uMoonK.value = this.sky.moonSheen; wu.uFine.value = pace.level < 2 ? 2 : pace.level < 3 ? 1 : 0; wu.uRain.value = this.sky.air.rain; wu.uSkim.value = ease(17, 22, g.season); wu.uBlow.value = pace.level < 3 ? this.sky.blow : 0;
     if (this.drifts.watch()) this.tracks.shifted();
-    this.plants.bake(r); this.plants.lost = this.sky.lost / S;
+    this.plants.bake(r); this.plants.lost = this.sky.lost / S; this.sunlight(r, dt, wind);
     // What the camera takes in to each side, with room to turn before it's worked out again; and as much again round its feet as it stands high.
     const half = Math.atan(Math.tan(C.fov * Math.PI / 360) * C.aspect) + TURN + 0.05, wide = !!this.pick || this.cam.ride > 0.01 || half > 1.45, tan = wide ? 99 : Math.tan(half);
     const up = Math.max(0, C.position.y - this.me.y) / S, q = pace.step;
@@ -1371,7 +1389,7 @@ export default class World3D implements World {
     this.drips.u.light.value = mix(1, 0.22, dark); this.drips.update(dt, s.exit || this.ui.paused() ? null : dripGap(g.air, snowCover(g.season)), this.wet);
     const day = g.day, hour = g.hour, shed = U.shed.value, going = shedNow(s.seed, day, hour + 1, g.sky) - shedNow(s.seed, day, hour, g.sky); // a day and a half to slide off: this is what an hour takes
     this.clumps.update(dt, s.exit || this.ui.paused() || this.fast() || pace.level > 3 ? null : clumpGap(U.snow.value, shed, U.wind.value, going * 24), this.snowy);
-    this.shafts.update(pace.level <= 5 ? shaftsShow(this.sky.deg, this.sky.clear, open, U.mist.value, U.damp.value) : 0, U.glow.value);
+    this.shafts.update(pace.level <= 5 && !this.deep() ? shaftsShow(this.sky.deg, this.sky.clear, open, U.mist.value, U.damp.value) : 0, U.glow.value);
     this.lights(dt, dark); const near = this.sky.near;
     this.beam.update(dt, this.lamp, near.lampK.value, { snow: near.snow.value, rain: near.rain.value, storm: this.sky.storm, mist: U.mist.value }, C, (x, z) => this.floor(x / S, z / S), { level: pace.level, fast: this.fast(), still: !!this.ui.cues?.reducedMotion, own: !!this.stalk });
     this.shelterRing(dt);
