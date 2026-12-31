@@ -1379,7 +1379,7 @@ export default class World3D implements World {
     // Night eyes: the darker it is, the longer the exposure, so a moonlit shore still reads.
     // And under close trees they open up a little more, slowly.
     this.wide += (mix(mix(1.14, 1.35, dark), 1, ease(0.2, 0.75, open)) - this.wide) * (this.frames ? Math.min(1, dt * 0.6) : 1);
-    r.toneMappingExposure = exposed(mix(2.95, 2.75, dark) * this.wide * (1 - mix(0.34, 0.24, dark) * U.snow.value), dark);
+    r.toneMappingExposure = exposed(mix(2.95, 2.75, dark) * this.wide * (1 - mix(0.34, 0.24, dark) * U.snow.value) * (1 - 0.24 * U.snow.value * this.sky.air.grey * (1 - this.sky.storm) * (1 - dark)), dark); // under cloud snow is lit alike all over: any brighter and its hollows are lost
     this.frames++;
     // Under a storm's sky the sun throws next to no shadow, so there it's worked out only now and then.
     if (this.lit && this.frames % (this.sky.sun.intensity < 0.3 ? 8 : pace.step.shadows === 2 ? 1 : 2) === 0) this.sunCasts();

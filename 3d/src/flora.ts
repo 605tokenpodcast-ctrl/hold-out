@@ -37,6 +37,32 @@ export function plant(name: string, squares?: readonly number[], from: Model = '
   geo.computeBoundingBox();
   return tiered(geo, Uint16Array.from(all), runs);
 }
+/**
+ * A birch's crown, twice as thick as it was built: the same sprays once more, turned round the trunk, drawn in a little and set lower (most
+ * at the foot of the crown), where the first leave gaps. `again`: which squares the second lot looks at, and `share`, how many of its cards there are (0..1), scattered through the crown.
+ */
+export function birchCrown(squares: readonly number[], again: readonly number[], share = 1, turn = 2.2): THREE.BufferGeometry {
+  const a = plant('birchcrown', squares), b = plant('birchcrown', again), n = a.attributes.position.count, c = Math.cos(turn), s = Math.sin(turn), geo = new THREE.BufferGeometry();
+  for (const [k, p] of Object.entries(a.attributes) as [string, THREE.BufferAttribute][]) {
+    const q = b.attributes[k], all = new Float32Array(2 * n * p.itemSize), place = k === 'position';
+    for (let i = 0; i < n; i++) for (let j = 0; j < p.itemSize; j++) {
+      all[i * p.itemSize + j] = p.getComponent(i, j); let v = q.getComponent(i, j);
+      if (place || k === 'normal') { const x = q.getX(i), z = q.getZ(i), w = place ? 0.62 + 0.26 * Math.min(1, Math.max(0, (q.getY(i) - 2) / 2.5)) : 1; v = j === 0 ? (x * c + z * s) * w : j === 2 ? (z * c - x * s) * w : place ? v * 1.08 - 1.05 : v; }
+      all[(n + i) * p.itemSize + j] = v;
+    }
+    geo.setAttribute(k, new THREE.BufferAttribute(all, p.itemSize));
+  }
+  // Whole cards come or stay away: a card is what hangs together by its corners.
+  const ix = b.index!.array, up = Array.from({ length: n }, (_, i) => i), top = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  for (let i = 0; i < ix.length; i += 3) { up[top(ix[i + 1])] = top(ix[i]); up[top(ix[i + 2])] = top(ix[i]); }
+  const list: number[] = [], runs: [number, number][] = [];
+  for (const [k, [at, m]] of (a.userData.runs as [number, number][]).entries()) { // half as many more on slow devices and far off: leaves are most of what a birch costs
+    const from = list.length; for (let i = at; i < at + m; i++) list.push(a.index!.getX(i));
+    for (let i = at; i < at + m; i += 3) if ((top(ix[i]) * 0.618034) % 1 < share * (k ? 0.5 : 1)) list.push(ix[i] + n, ix[i + 1] + n, ix[i + 2] + n);
+    runs.push([from, list.length - from]);
+  }
+  geo.computeBoundingBox(); return tiered(geo, Uint16Array.from(list), runs);
+}
 /** One of the sculpted things: 'snag', 'stump', 'shrooms' or 'moss'. */
 export function wild(name: string): THREE.BufferGeometry {
   const g = groupShape(model('wild')!.groups.get(name)!);

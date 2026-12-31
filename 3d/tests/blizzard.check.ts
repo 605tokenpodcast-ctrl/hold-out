@@ -19,6 +19,13 @@ describe('a blizzard', () => {
     expect(g.climate.weather).toBe(w); U.time.value = t; cam.position.set(100, 3, 100 + back); sky.update(0.016, me, cam, open); return sky;
   };
 
+  it('has a grey day for its opposite: dry cloud is brighter than rain, the air under it clearer, and it hangs down over the mountains', () => {
+    const hang = () => (sky as unknown as { du: { base: { value: number }; hills: { value: number } } }).du, look = (w: Weather) => { at(w, 12); return { low: lum(sky.horizon), high: lum(sky.zenith), far: sky.fog.far, base: hang().base.value, hills: hang().hills.value }; };
+    const grey = look('overcast'), rain = look('rain'), clear = look('clear');
+    expect(grey.low).toBeGreaterThan(rain.low + 0.03); expect(grey.high).toBeGreaterThan(rain.high + 0.05); expect(grey.low).toBeLessThan(0.95);
+    expect(grey.far).toBeGreaterThan(rain.far * 3); expect(grey.far).toBeLessThan(clear.far); expect(grey.hills).toBe(1);
+    expect(grey.base).toBeLessThan(1200); expect(clear.base).toBeGreaterThan(2600);
+  });
   it('is the only weather that counts as one', () => {
     for (const w of ['clear', 'wind', 'overcast', 'rain', 'snow'] as const) { expect(stormOf(AIR[w]), w).toBe(0); at(w, 12); expect(U.storm.value.toArray(), w).toEqual([0, 0]); expect(sky.near.gale.value, w).toBe(0); }
     expect(stormOf(AIR.blizzard)).toBe(1); at('blizzard', 12); expect(U.storm.value.x).toBe(1);
