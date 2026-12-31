@@ -36,6 +36,7 @@ The survivor in the game now is a later one, made on the desktop PC from the `.b
 `8_medic.py` makes the medic's helmet, goggles and chin strap (`medic.bin`, `medic.webp`), packed by `../models.mjs <folder> medic`.
 `../face.py` takes its pictures and tables out of the file they give, then `../models.mjs <folder> survivor` packs it; `all.sh` alone would bring the old one back, and the tests would say so.
 After every `../models.mjs <folder> survivor`, run `python ../bulk.py`: it pads the clothes to a winter's thickness and draws the hat in to the head, on the packed file (it marks the file, and won't do it twice).
+Then put `face.webp` and `face_n.webp` back as `../face.py` made them and run `python ../scanface.py <folder with the scan>`: it lays a real head scan's skin and shape on the face (it marks the file too), and makes `face_shaven.webp`, the medics' face.
 If the clothes' picture changes, measure again how light each part is on it (`own` in `MADE`, `../../src/figure.ts`).
 
 The bow, the slingshot, the arrow and your gloves (`bow.bin`, `bow.webp`, `bow_n.webp`, drawn by `../../src/bow.ts`) were made the same way on the desktop PC; `bow-hands.blend` and

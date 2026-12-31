@@ -17,7 +17,7 @@ const WORDS: [selector: string, from: RegExp, to: string][] = [
   ['.keys', /drag on the map to walk, or tap a thing to use it/, 'WASD to walk · drag to look · click a thing to use it'],
   ['#panel li', /<b>Drag<\/b> anywhere on the map to walk \(like a joystick\)\./, '<b>Left thumb:</b> drag to walk. <b>Right thumb:</b> drag to look around. Pinch to bring the view closer or further.'],
   ['#panel li', /<b>WASD<\/b> or arrow keys to walk \(or click and drag on the map\)\./, '<b>WASD</b> to walk. <b>Drag</b> with the mouse, or press the left and right arrows, to look around. Scroll to zoom.'],
-  ['#panel li', /sounds come from where they are\.$/, 'sounds come from where they are. Recordings: U.S. National Park Service, USC Optical Sound Effects Library, radio aporee, Joseph Sardin (BigSoundBank.com) and <a href="./third-party.txt" target="_blank" rel="noopener">others, named here</a>.'],
+  ['#panel li', /sounds come from where they are\.$/, 'sounds come from where they are. The faces are from a head scan by Lee Perry-Smith. Recordings: U.S. National Park Service, USC Optical Sound Effects Library, radio aporee, Joseph Sardin (BigSoundBank.com) and <a href="./third-party.txt" target="_blank" rel="noopener">others, named here</a>.'],
   ['.title h1', /^HOLD OUT$/, 'HOLD OUT <span class="d3">3D</span>'],
 ];
 

@@ -39,8 +39,11 @@ The fallen birch leaves, the lingonberry and the fireweed (`floor.webp`, `firewe
 The frost on the screen when you're cold (`frost.webp`) is grown by `frost.py`, from no one's picture.
 So are the flames and the smoke (`flame.webp`, `smoke.webp`): films of gas worked out by our own sums in `fire/`.
 
-The survivor's head (`survivor.bin`, `face.webp`, `face_n.webp`): its shape, expressions, photographed skin and brows are from
-[MakeHuman](http://www.makehumancommunity.org) (its base mesh, targets and skins are CC0), fitted and painted by `blender/survivor/`.
+The survivor's and the medics' head (`survivor.bin`, `face.webp`, `face_n.webp`, `face_shaven.webp`): its corners and expressions are from
+[MakeHuman](http://www.makehumancommunity.org) (its base mesh, targets and skins are CC0), fitted by `blender/survivor/`. Its skin, brows and lips, and half of its
+shape, are from "Infinite, 3D Head Scan" by Lee Perry-Smith ([ir-ltd.net](http://www.ir-ltd.net), www.triplegangers.com), under
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), changed and laid on by `scanface.py`. **That one must be credited**, wherever the game goes:
+it is in `../public/third-party.txt` and in the help. The files are from three.js's examples (`examples/models/gltf/LeePerrySmith`).
 The beard, hair, eyes, clothes and gear are our own.
 
 ## Walking and running
