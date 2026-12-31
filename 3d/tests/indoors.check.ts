@@ -109,6 +109,14 @@ describe('what you have in your hands indoors', () => {
     c.run(0.4, 'build-door-push'); expect(c.own.closed).toBe(1); c.run(0.7, 'build-door-push', null, 400); expect(c.own.closed).toBe(0); c.run(3); expect(c.own.closed, 'the rules have it shut').toBe(1); c.room.dispose();
   });
 
+  it('is a door you can always walk out of, however long each frame takes, and it falls shut again if you turn back', () => {
+    for (const frames of [[1 / 60], [0.1], [0.5], [0.5, 0.0334]]) {
+      const c = come('cabin'), P = PLANS.cabin; c.st.doorShut = true; for (let i = 0; i < 4; i++) c.room.update(0.5); expect(c.own.closed).toBe(1);
+      const go = (dz: number) => { let secs = 0, i = 0, out = false; while (!out && secs < 12) { const ms = frames[i++ % frames.length]; secs += ms; out = c.room.walk(0, dz, 1, Math.min(0.1, ms)); if (!out) c.room.update(ms); } return out; }; // (as World3D.frame has it: a long frame walks you a tenth of a second on)
+      c.room.pos.x = 0; c.room.pos.z = P.d / 2 - 0.4; expect(go(1), `frames of ${frames.join(' and ')} s`).toBe(true); expect(go(-1)).toBe(false); expect(c.own.closed).toBe(1); c.room.dispose();
+    }
+  });
+
   it('is the light for the lamp: it catches as your hand leaves it, before the job is done', () => {
     const c = come('cabin'); c.run(1.1, 'lamp-lit'); expect(c.own.lit).toBe(0); c.run(0.3, 'lamp-lit', null, 1100); expect(c.own.lit).toBeGreaterThan(0.1); expect(c.own.lit).toBeLessThan(0.9); c.g.s.lampUntil = c.g.s.minute + 300; c.run(0.6, 'lamp-lit', null, 1400); expect(c.own.lit).toBe(1); c.room.dispose();
   });
