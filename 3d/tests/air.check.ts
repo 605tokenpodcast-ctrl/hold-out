@@ -46,7 +46,15 @@ describe('the picture', () => {
     let was = -1; const grey = (v: number) => shown([v, v, v], 2.95)[1];
     for (let e = -8; e <= 4; e += 0.05) { const v = grey(2 ** e); expect(v).toBeGreaterThanOrEqual(was); expect(v).toBeLessThanOrEqual(1); was = v; }
     expect(grey(0.6)).toBeGreaterThan(0.9); expect(grey(0.6)).toBeLessThan(0.97); expect(grey(0.05)).toBeLessThan(0.36);
-    expect(THREE.ShaderChunk.tonemapping_pars_fragment).toMatch(/color \+= .*smoothstep\( 0\.42, 0\.86, color \) \* 0\.70 \* \( 1\.0 - soft \)/); // the same sums, and none of it by night or in a room
+    const src = THREE.ShaderChunk.tonemapping_pars_fragment; // the same sums, and none of it by night or in a room
+    expect(src).toMatch(/each = .*smoothstep\( 0\.42, 0\.86, color \), whole = color \/ .*smoothstep\( 0\.42, 0\.86, bright \)/); expect(src).toMatch(/color \+= mix\( each, whole, smoothstep\( 0\.0, 0\.12, color\.r - color\.b \) \) \* 0\.70 \* \( 1\.0 - soft \)/);
+  });
+  it("doesn't turn what's tan yellow in the sun: fur, logs, dry grass and skin only pale as they brighten", () => {
+    const sat = (c: readonly number[]) => 1 - Math.min(...c) / Math.max(...c);
+    for (const tan of [[0.42, 0.31, 0.2], [0.5, 0.36, 0.26], [0.36, 0.3, 0.2]]) {
+      let was = -1, low = 1; // more light only ever makes it paler, and never darker
+      for (let e = -3; e <= 1; e += 0.05) { const c = shown(tan.map((v) => v * 2 ** e), 2.95); expect(sat(c)).toBeLessThan(low + 0.02); low = Math.min(low, sat(c)); expect(c[1]).toBeGreaterThanOrEqual(was); was = c[1]; }
+    }
   });
   it('tells the shaders in one number how bright, how dark it is out, and whether this is a room', () => {
     const dim = (e: number) => Math.floor(e / 16) / 32;
