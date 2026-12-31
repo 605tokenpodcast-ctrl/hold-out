@@ -54,8 +54,8 @@ export const BACK = [0.54, 0.65];
 /** How bright something shown is, reckoned past where the screen gives out: white is some twelve times a middling grey, and not three. */
 export const BRIGHT = 'vec3 bright(vec3 c) { c *= c; return c / (1.04 - min(max(c.r, max(c.g, c.b)), 0.96)); }';
 const FLAT = 'varying vec2 at; void main() { at = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }';
-/** (`two`: it draws two pictures at once, `o1` the other.) */
-const pass = (uniforms: Record<string, THREE.IUniform>, fragmentShader: string, two = false) => new THREE.ShaderMaterial({ uniforms, vertexShader: FLAT, ...(two ? { glslVersion: THREE.GLSL3, fragmentShader: `layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1;\n${fragmentShader.replace(/gl_FragColor/g, 'o0')}` } : { fragmentShader }), depthTest: false, depthWrite: false, toneMapped: false });
+/** (`two`: it draws two pictures at once, `o1` the other. None of what they look up has smaller copies, and it's said so: else Windows has to work out how fast each look-up moves over the screen, and unrolls every loop for it.) */
+const pass = (uniforms: Record<string, THREE.IUniform>, body: string, two = false, fragmentShader = `#define look(s, p) textureLod(s, p, 0.0)\n${body.replace(/\btexture(2D)?\(/g, 'look(')}`) => new THREE.ShaderMaterial({ uniforms, vertexShader: FLAT, ...(two ? { glslVersion: THREE.GLSL3, fragmentShader: `layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1;\n${fragmentShader.replace(/gl_FragColor/g, 'o0')}` } : { fragmentShader }), depthTest: false, depthWrite: false, toneMapped: false });
 /** From the depth picture to a place before the eye. */
 const PLACE = `
   uniform highp sampler2D deep; uniform vec4 lens; uniform vec2 depths; varying vec2 at;

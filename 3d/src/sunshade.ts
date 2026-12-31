@@ -24,13 +24,13 @@ export const SUNNY = `
   float sunnyHere(highp sampler2DShadow map, vec4 c, float bias) {
     float open = uSunK.z > 0.0 ? cloudShade(vWP.xz) : 1.0; if (gSun.y >= 1.0) return gSun.x * open; // its edge is a wide one: that's been felt out already
     vec3 s = c.xyz / c.w; vec2 e = abs(s.xy * 2.0 - 1.0); float out1 = s.z > 1.0 ? 1.0 : smoothstep(0.86, 0.98, max(e.x, e.y)), lit = 1.0;
-    if (out1 < 1.0) { float phi = interleavedGradientNoise(gl_FragCoord.xy) * PI2; lit = 0.0; for (int i = 0; i < 4; i++) lit += texture(map, vec3(s.xy + vogelDiskSample(i, 4, phi) * ${(0.035 / HALF / 2).toFixed(6)}, s.z + bias)); lit *= 0.25; }
+    if (out1 < 1.0) { float phi = interleavedGradientNoise(gl_FragCoord.xy) * PI2; lit = 0.0; for (int i = 0; i < 4; i++) lit += textureLod(map, vec3(s.xy + vogelDiskSample(i, 4, phi) * ${(0.035 / HALF / 2).toFixed(6)}, s.z + bias), 0.0); lit *= 0.25; }
     if (out1 > 0.0 && uSunK.y > 0.0) {
       vec4 q = uSunWay * vec4(vWP, 1.0);
       #ifdef ALOOF
         q.z -= float(ALOOF) / ${FAR_DEEP.toFixed(1)};
       #endif
-      vec2 f = abs(q.xy * 2.0 - 1.0); lit = mix(lit, mix(1.0, texture(uSunFar, vec3(q.xy, q.z - ${(0.4 / FAR_DEEP).toFixed(6)})), 1.0 - smoothstep(0.85, 1.0, max(f.x, f.y))), out1);
+      vec2 f = abs(q.xy * 2.0 - 1.0); lit = mix(lit, mix(1.0, textureLod(uSunFar, vec3(q.xy, q.z - ${(0.4 / FAR_DEEP).toFixed(6)}), 0.0), 1.0 - smoothstep(0.85, 1.0, max(f.x, f.y))), out1);
     }
     return mix(lit, gSun.x, gSun.y) * open;
   }
@@ -71,7 +71,7 @@ export class SunShade {
   private small = new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType, format: THREE.RedFormat, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
   private big: THREE.WebGLRenderTarget; private cam = new THREE.OrthographicCamera(-FAR, FAR, FAR, -FAR, 1, 1 + FAR_DEEP); private flat = new THREE.Camera();
   private pick = new THREE.ShaderMaterial({ uniforms: { deep: { value: null }, px: { value: 1 / 2048 } }, vertexShader: FLAT, depthTest: false, depthWrite: false, toneMapped: false,
-    fragmentShader: 'uniform highp sampler2D deep; uniform float px; varying vec2 at; void main() { float d = 1.0; for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) d = min(d, texture2D(deep, at + (vec2(i, j) - 1.5) * px).r); gl_FragColor = vec4(d, 0.0, 0.0, 1.0); }' });
+    fragmentShader: 'uniform highp sampler2D deep; uniform float px; varying vec2 at; void main() { float d = 1.0; for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) d = min(d, textureLod(deep, at + (vec2(i, j) - 1.5) * px, 0.0).r); gl_FragColor = vec4(d, 0.0, 0.0, 1.0); }' });
   private tri = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)), this.pick);
   private sheet = new THREE.Scene(); private wood = new THREE.Scene(); private rows: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>[] = [];
   private at = new THREE.Vector3(1e9, 0, 0); private dir = new THREE.Vector3(); private key = ''; private v = new THREE.Vector3();

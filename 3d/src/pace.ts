@@ -15,20 +15,24 @@ export const STEPS: Step[] = [
   { px: 0.4, shadows: 0, mirror: false, glow: false, reach: 34, near: 9, fine: 4 },
 ];
 /** Renamed when drawing gets much cheaper, so devices that settled low before are measured afresh. */
-const KEY = 'holdout3d.pace3', WINDOW = 1500;
-/** The one before: its half speeds may come from a first frame timed while the shaders were still being made, so only its full speeds count. */
-const OLD = 'holdout3d.pace2';
+const KEY = 'holdout3d.pace4', WINDOW = 1500;
+/** The one before: its half speeds may come from a card timed before it was well awake, so only its full speeds count. */
+const OLD = 'holdout3d.pace3';
 export const carried = (now: string | null, old: string | null) => now ?? (old?.includes('h') ? null : old);
 
+/** A device that draws a frame in so many milliseconds is up to everything. */
+const QUICK = 15;
 /**
  * How long a frame takes this device, in milliseconds: the best of a few. `draw` draws one and says how long it took.
  * The first makes the shaders and sends the pictures over, which takes even a quick card half a second or more, so it never
- * counts; a slow device is let off after a frame or two more.
+ * counts. A graphics card that had nothing to do runs slow to save power, and takes a second or so of work to get up to speed
+ * (an RTX 2060: 40 to 55 ms a frame at first, 12 after), so a slow time is only believed once it has gone on for a while. What's
+ * quick enough for everything needs no second look, and a really slow device is let off after a frame or two more.
  */
 export function timeFrames(draw: () => number): number {
   draw();
   let best = Infinity, spent = 0;
-  for (let i = 0; i < 4 && spent < 700; i++) { const ms = draw(); best = Math.min(best, ms); spent += ms; }
+  while (best >= QUICK && spent < (best > 150 ? 700 : 2000)) { const ms = draw(); best = Math.min(best, ms); spent += Math.max(1, ms); }
   return best;
 }
 
@@ -66,6 +70,8 @@ export class Pace {
   /** The best step worth trying again: raised when a try at it was too slow. */
   private best = 0; private tried = false;
   private known: boolean;
+  /** Set while all that's known is a first guess: it may be far too low, so it's soon tried at full speed (`trying`), and climbs quicker. */
+  private guessed = false; private trying = false; private failed = 0;
   /** Average frame time before each step down in this run of steps, to notice a screen that's simply capped (power saving). */
   private trail: { level: number; ms: number }[] = [];
   private capped = 0;
@@ -81,14 +87,14 @@ export class Pace {
   get fresh(): boolean { return !this.known; }
   /**
    * A first guess for a new device, from how long whole frames take it at the step it starts on: a slow one would
-   * otherwise spend its first half minute stuttering down the steps. Kept modest, as a chip just woken reads slow.
+   * otherwise spend its first half minute stuttering down the steps. Only a guess, as a chip just woken reads slow: it's put to the test in `tick`.
    */
   guess(ms: number) {
     if (this.known) return;
     this.known = true;
-    const down = ms < 15 ? 0 : ms < 21 ? 1 : ms < 30 ? 2 : ms < 45 ? 3 : 4;
+    const down = ms < QUICK ? 0 : ms < 21 ? 1 : ms < 30 ? 2 : ms < 45 ? 3 : 4;
     if (!down) return;
-    if (ms >= 45) { this.half = true; this.best = 2; }
+    this.guessed = true; this.half = ms >= 45;
     this.go(Math.min(STEPS.length - 1, Math.max(this.level, down)));
   }
   get step(): Step { return STEPS[this.level]; }
@@ -104,17 +110,20 @@ export class Pace {
     if (this.t < WINDOW) return;
     const a = this.times.sort((x, y) => x - y), mid = a[a.length >> 1], mean = this.t / a.length, late = a.filter((x) => x > (this.half ? 45 : 21)).length / a.length;
     this.times = []; this.t = 0;
+    const slow = late > (this.half ? 0.18 : 0.22) || mean > (this.half ? 40 : 20.5);
+    if (this.trying) { this.trying = false; if (slow) { this.guessed = ++this.failed < 2; this.half = true; this.best = 2; this.go(this.level); return; } this.best = 0; } // guessed right: straight back, and one more try in case something else was in the way
     if (this.capped && mean < this.capped * 1.15) return;
     this.capped = 0;
     // The average counts as well as the share of late frames: a few long hangs among quick frames is a chip that can't keep up.
     // At half speed frames are held back as soon as the chip falls behind (Backlog), so one in five late means it's over its time.
-    if (late > (this.half ? 0.18 : 0.22) || mean > (this.half ? 40 : 20.5)) { this.good = 0; if (++this.bad >= (mean > (this.half ? 55 : 24) ? 1 : 2)) this.down(mean, mid); return; }
+    if (slow) { this.good = 0; if (++this.bad >= (mean > (this.half ? 55 : 24) ? 1 : 2)) this.down(mean, mid); return; }
     this.bad = 0; this.trail.length = 0;
     if (late > 0.03) { this.good = 0; return; }
-    if (this.level > this.best && ++this.good >= 14) { this.tried = true; this.go(this.level - 1); }
+    if (this.half && this.guessed) { if (++this.good >= (this.failed ? 20 : 2)) { this.half = false; this.trying = true; this.go(this.level); } return; }
+    if (this.level > this.best && ++this.good >= (this.guessed ? 4 : 14)) { this.tried = true; this.go(this.level - 1); }
   }
   private down(mean: number, mid: number) {
-    if (this.tried) { this.best = this.level + 1; this.tried = false; }
+    this.guessed = false; if (this.tried) { this.best = this.level + 1; this.tried = false; }
     const T = this.trail, last = STEPS.length - 1;
     T.push({ level: this.level, ms: mean });
     // Steps down made no difference and every frame is as slow as the next: it isn't the drawing. Go back to where it started and leave it.
@@ -124,7 +133,7 @@ export class Pace {
   }
   private go(level: number) {
     this.level = level; this.bad = this.good = 0; this.wait = 900;
-    this.store.set(this.half ? `${level}h${this.day}` : String(level));
+    this.store.set(this.half && !this.guessed ? `${level}h${this.day}` : String(level));
     this.changed?.();
   }
 }

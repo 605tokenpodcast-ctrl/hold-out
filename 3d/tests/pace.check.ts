@@ -33,16 +33,36 @@ describe('keeping it smooth', () => {
     expect(new Pace(store, false, 102).level).toBe(p.level);
   });
   it('starts a slow device near where it will settle, and leaves a quick or a known one alone', () => {
-    const slow = make(null, false); slow.p.guess(70); expect(slow.p.half).toBe(true); expect(slow.p.level).toBe(4); expect(slow.saved()).toMatch(/^4h/);
+    const slow = make(null, false); slow.p.guess(70); expect(slow.p.half).toBe(true); expect(slow.p.level).toBe(4); expect(slow.saved()).toBe('4'); // (a guess of half speed isn't kept for tomorrow)
     const quick = make(null, false); quick.p.guess(9); expect(quick.p.level).toBe(0); expect(quick.p.half).toBe(false); expect(quick.p.fresh).toBe(false);
     const known = make('1'); expect(known.p.fresh).toBe(false); known.p.guess(90); expect(known.p.level).toBe(1);
   });
   it('does not take a quick card for a slow one because its first frame made the shaders', () => {
     const time = (...ms: number[]) => { let n = 0; return { ms: timeFrames(() => ms[Math.min(n++, ms.length - 1)]), n }; };
-    const pc = time(900, 9), a = make(null, false); a.p.guess(pc.ms); expect(pc.ms).toBe(9); expect(a.p.half).toBe(false); expect(a.p.level).toBe(0);
+    const pc = time(900, 9), a = make(null, false); a.p.guess(pc.ms); expect(pc.ms).toBe(9); expect(a.p.half).toBe(false); expect(a.p.level).toBe(0); expect(pc.n).toBe(2);
     expect(time(900, 500, 9).ms).toBe(9); // still at it in the second
-    const slow = time(1500, 650), b = make(null, false); b.p.guess(slow.ms); expect(slow.n).toBeLessThanOrEqual(3); expect(b.saved()).toBe('4h0');
+    const slow = time(1500, 650), b = make(null, false); b.p.guess(slow.ms); expect(slow.n).toBeLessThanOrEqual(3); expect(b.p.half).toBe(true);
     expect(time(3000, 900).n).toBe(2);
+  });
+  it('waits for a card that was asleep to get up to speed before it judges it', () => {
+    // As timed on an RTX 2060: 40 to 55 ms a frame at first, 10 to 14 a moment later.
+    let spent = 0; const wake = (after: number) => () => { const ms = spent > 900 + after ? 11.7 : 50; spent += spent ? ms : 900; return ms; };
+    const a = make(null, false); a.p.guess(timeFrames(wake(800))); expect(a.p.level).toBe(0); expect(a.p.half).toBe(false);
+    spent = 0; timeFrames(wake(1e9)); expect(spent).toBeLessThan(900 + 2100); // but not for ever
+  });
+  it('soon tries a device it guessed slow at full speed, and lets it climb if it was wrong', () => {
+    const { p, saved } = make(null, false); p.guess(50); expect(p.half).toBe(true);
+    run(p, 8, () => 13.9); expect(p.half).toBe(false);
+    run(p, 40, () => 13.9); expect(p.level).toBe(0); expect(saved()).toBe('0');
+  });
+  it('gives it a second try when the first came at a bad moment', () => {
+    const { p } = make(null, false); p.guess(50); let t = 0; for (; t < 10000;) { const d = p.half ? 33.3 : 60; p.tick(d); t += d; }
+    expect(p.half).toBe(true); run(p, 120, () => 13.9); expect(p.half).toBe(false); expect(p.level).toBe(0);
+  });
+  it('goes back to an even 30 at once if it guessed right, and stays there', () => {
+    const { p, saved } = make(null, false), cost = (l: number) => 60 - l * 5; p.guess(60); let full = 0, t = 0;
+    while (t < 90000) { const d = p.half ? 33.3 : cost(p.level); if (!p.half) full += d; p.tick(d); t += d; }
+    expect(p.half).toBe(true); expect(saved()).toMatch(/h0$/); expect(full).toBeLessThan(6000);
   });
   it('measures again a device that saved half speed under the old key, and keeps the rest', () => {
     expect(carried(null, '4h20810')).toBeNull(); expect(carried(null, '1')).toBe('1'); expect(carried('5h3', '1')).toBe('5h3'); expect(carried(null, null)).toBeNull();
