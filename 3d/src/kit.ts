@@ -445,7 +445,7 @@ function grainLog(k: Grain, a: V, r: number, r2: number, len: number, sides: num
 }
 
 /** A log or a pole of a grain: round but never quite straight, its ends sawn a little askew with the edge knocked off. `up`: straight up as the log sees it (dark where its neighbours lie), or null. */
-function woodLog(k: Grain, a: V, r: number, r2: number, len: number, color: THREE.ColorRepresentation, up: THREE.Vector3 | null): THREE.BufferGeometry {
+export function woodLog(k: Grain, a: V, r: number, r2: number, len: number, color: THREE.ColorRepresentation, up: THREE.Vector3 | null): THREE.BufferGeometry {
   const big = r >= 0.07, n = big ? 11 : 7, inner = big ? (len > 2.6 ? 6 : 3) : 4, h = len / 2, edge = big ? Math.min(0.05, len * 0.1) : 0.012, lip = Math.min(0.012, edge / 2);
   const rows: [number, number][] = [[-h, 0.9]]; // how far along, and how wide
   if (big) rows.push([-h + lip, 0.985]);
@@ -501,8 +501,8 @@ export function mossRoll(a: V, b: V, out: V): THREE.BufferGeometry {
   const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), O = new THREE.Vector3(...out), n = Math.max(3, Math.round(A.distanceTo(B) / 0.16)), pos: number[] = [], uv: number[] = [], col: number[] = [], index: number[] = [], c = new THREE.Color(), p = new THREE.Vector3();
   const r = (i: number, q: number, k: number) => from([a[0] + i, a[1] + q, a[2]], k), facing = new THREE.Vector3(0, 1, 0).cross(B.clone().sub(A)).dot(O) > 0;
   for (let i = 0; i <= n; i++) for (const q of [-1, 0, 1]) {
-    p.lerpVectors(A, B, i / n).addScaledVector(O, q ? 0.062 : 0.08 + 0.03 * r(i, q, 6)); p.y += q ? q * 0.044 : (r(i, 0, 7) - 0.5) * 0.016; pos.push(p.x, p.y, p.z); uv.push(i / n, q);
-    const k = (0.75 + 0.5 * r(i, 0, 9)) * (q ? 0.55 : 1); c.set('#75753f').lerp(new THREE.Color('#5f4c30'), r(i >> 1, 0, 10)); col.push(c.r * k, c.g * k, c.b * k);
+    p.lerpVectors(A, B, i / n).addScaledVector(O, q ? 0.062 : 0.072 + 0.03 * r(i, q, 6)); p.y += q ? q * 0.036 : (r(i, 0, 7) - 0.5) * 0.016; pos.push(p.x, p.y, p.z); uv.push(i / n, q);
+    const k = (0.75 + 0.5 * r(i, 0, 9)) * (q ? 0.55 : 1); c.set('#5e5836').lerp(new THREE.Color('#4a3a26'), r(i >> 1, 0, 10)); col.push(c.r * k, c.g * k, c.b * k);
   }
   for (let i = 0; i < n; i++) for (const q of [0, 1]) { const s = i * 3 + q; if (facing) index.push(s, s + 1, s + 4, s, s + 4, s + 3); else index.push(s, s + 4, s + 1, s, s + 3, s + 4); }
   const g = new THREE.BufferGeometry();

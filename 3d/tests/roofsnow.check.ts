@@ -23,15 +23,15 @@ const cabin = (day: number, more: Partial<Structure> = {}, fuel = 0, hour = 12) 
   const ray = new THREE.Raycaster();
   /** How high the first of these is under a place on the roof (the cabin's own metres), or nothing there. */
   const top = (lx: number, lz: number, ms: THREE.Mesh[]) => { const p = o.localToWorld(new THREE.Vector3(lx, 9, lz)); ray.set(p, new THREE.Vector3(0, -1, 0)); return ray.intersectObjects(ms)[0]?.point.y ?? null; };
-  const M = camp.mats, snow = () => of(M.snow), roof = () => of(M.thatch, M.bark.mat);
-  /** How deep the snow lies there over the boughs, 0 where they show; and whether it's there at all. */
-  const deep = (lx: number, lz: number) => { const s = top(lx, lz, snow()), r = top(lx, lz, of(M.thatch)); return s === null ? 0 : Math.max(0, s - (r ?? 0)); };
+  const M = camp.mats, snow = () => of(M.snow), roof = () => of(M.sod, M.bark.mat);
+  /** How deep the snow lies there over the moss, 0 where it shows; nothing past the moss's own edge, which is drawn in under the snow's. */
+  const deep = (lx: number, lz: number) => { const s = top(lx, lz, snow()), r = top(lx, lz, of(M.sod)); return s === null ? 0 : r === null ? NaN : Math.max(0, s - r); };
   return { g, camp, o, of, top, deep, snow, roof, M };
 };
 const { near, far } = BODY.cabin, OUT = 2.75, zs = Array.from({ length: 24 }, (_, i) => -near + 0.3 - i * (far - near + 0.6) / 23), xs = Array.from({ length: 27 }, (_, i) => -2.6 + i * 0.2);
 /** Away from the chimney. */
 const clear = (x: number, z: number, k = 0) => Math.abs(x - CHIMNEY.x) > CHIMNEY.half[0] + k || Math.abs(z - CHIMNEY.z) > CHIMNEY.half[1] + k;
-const mean = (of: number[]) => of.reduce((a, b) => a + b, 0) / of.length;
+const mean = (all: number[]) => { const of = all.filter((v) => !Number.isNaN(v)); expect(of.length, 'most of the roof has moss on it').toBeGreaterThan(all.length * 0.8); return of.reduce((a, b) => a + b, 0) / of.length; };
 
 describe("a cabin's roof in the snow (#278)", () => {
   beforeAll(async () => { vi.stubGlobal('Image', class { src = ''; decode() { return Promise.resolve(); } }); await loadGear(); });
@@ -47,9 +47,10 @@ describe("a cabin's roof in the snow (#278)", () => {
     }
   });
 
-  it('has a soft lip that overhangs the boughs a little, and an under side to it', () => {
-    const c = cabin(40, { wear: 30 }), [snow] = c.snow(), box = new THREE.Box3().setFromBufferAttribute(snow.geometry.attributes.position as THREE.BufferAttribute), boughs = new THREE.Box3(); for (const m of c.of(c.M.thatch)) boughs.expandByObject(m);
+  it('has a soft lip that overhangs the moss a little, and an under side to it', () => {
+    const c = cabin(40, { wear: 30 }), [snow] = c.snow(), box = new THREE.Box3().setFromBufferAttribute(snow.geometry.attributes.position as THREE.BufferAttribute), moss = new THREE.Box3(); for (const m of c.of(c.M.sod)) moss.union(new THREE.Box3().setFromBufferAttribute(m.geometry.attributes.position as THREE.BufferAttribute));
     expect(box.max.x).toBeGreaterThan(OUT + 0.12); expect(box.max.x).toBeLessThan(OUT + 0.5); expect(box.min.x).toBeLessThan(-OUT - 0.12); expect(box.min.y, 'not down the wall').toBeGreaterThan(1.7);
+    expect(moss.max.x, 'the moss stays in under it').toBeLessThan(box.max.x - 0.1); expect(moss.min.z).toBeGreaterThan(box.min.z); expect(moss.max.z).toBeLessThan(box.max.z);
     // From the ground under the eaves you look up at snow, not through it.
     const ray = new THREE.Raycaster(); let seen = 0; for (const z of zs) { ray.set(c.o.localToWorld(new THREE.Vector3(OUT + 0.04, 0, z)), new THREE.Vector3(0, 1, 0)); if (ray.intersectObject(snow).length) seen++; } expect(seen / zs.length).toBeGreaterThan(0.75);
     c.camp.dispose();
@@ -80,7 +81,7 @@ describe("a cabin's chimney (#278)", () => {
   it('is the one there is: well over the ridge and the deepest snow on it, its foot down in the roof, over the hearth as you see it inside', () => {
     const c = cabin(40, { wear: 70 }), box = stack(c), ridge = Math.max(...zs.map((z) => c.top(0, z, [...c.snow(), ...c.roof()])!)); expect(c.of(c.M.gear!.stone)).toHaveLength(1);
     expect(box.max.y - ridge).toBeGreaterThan(0.8); expect(box.max.y).toBeCloseTo(CHIMNEY.top, 0);
-    for (const x of [box.min.x, box.max.x]) for (const z of [box.min.z, box.max.z]) expect(box.min.y, 'no daylight under it').toBeLessThan(c.top(x, z, c.of(c.M.thatch))! - 0.05);
+    for (const x of [box.min.x, box.max.x]) for (const z of [box.min.z, box.max.z]) expect(box.min.y, 'no daylight under it').toBeLessThan(c.top(x, z, c.of(c.M.sod))! - 0.05);
     expect(box.min.x).toBeGreaterThan(CHIMNEY.x - CHIMNEY.half[0] - 0.02); expect(box.max.x).toBeLessThan(CHIMNEY.x + CHIMNEY.half[0] + 0.02);
     const room = new Room(c.g, c.g.s.structures[0], c.M, {} as Textures, new RoomMats({} as Textures), [0, -1], () => 0), fire = (room as unknown as { plan: { fire: number[] } }).plan.fire; expect(Math.abs(fire[0] - CHIMNEY.x), 'on the same side').toBeLessThan(0.3); room.dispose(); c.camp.dispose();
   });

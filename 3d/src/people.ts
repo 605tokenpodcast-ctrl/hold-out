@@ -411,7 +411,7 @@ export class Person {
     if (key === A.key) return;
     this.lighten(); A.key = key;
     const on = (made: Build, bone: number) => { const g = made.group(); W[bone].add(g); A.at.push(g); return g; };
-    if ((!at || at === 'busy') && b.logs.length) A.logs = on(shouldered(this.kit, b.logs), BONE.chest);
+    if ((!at || at === 'busy') && b.logs.length) A.logs = on(shouldered(this.stuffs, b.logs), BONE.chest);
     if (b.pack > 0.72) on(lashed(this.kit), BONE.pack);
   }
   private lighten() { for (const g of this.burden.at) { g.removeFromParent(); dispose(g); } this.burden.at = []; this.burden.logs = null; }

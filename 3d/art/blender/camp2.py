@@ -1,10 +1,10 @@
 """The camp's things made light, all baked on to one picture, and a wool blanket dropped over the sleeping bag as real cloth."""
 from where import WORK
-import pickle, time; from common import *; from skin import reduce, unwrap, bake, rough_hi, tris_of; from camp_forms import PARTS, PHOTO, fbm, rgb, mix, step; from scipy.spatial import cKDTree; from scipy.ndimage import gaussian_filter, binary_dilation, distance_transform_edt
+import pickle, time; from common import *; from skin import reduce, unwrap, bake, rough_hi, tris_of; from camp_forms import BYHAND, PARTS, PHOTO, fbm, rgb, mix, step; from scipy.spatial import cKDTree; from scipy.ndimage import gaussian_filter, binary_dilation, distance_transform_edt
 T0 = time.time(); tick = lambda s: print(s, round(time.time() - T0, 1), flush=True); T = f'{WORK}/tex/'; lin = lambda c: np.clip(c, 0, 1) ** 2.2
 H = pickle.load(open(f'{WORK}/camp_hi.pkl', 'rb')); s = fresh()
 def blanket(n=110, wide=1.3, long=1.15):
-    """Dropped on the bag and the ground: striped wool."""
+    """Dropped on the bag and the ground: striped wool, dulled by smoke and use."""
     V, F, N, _ = H['bag']; under = mesh('under', b(V), F); reduce(under, 2500); under.modifiers.new('c', 'COLLISION'); under.collision.thickness_outer = 0.006; under.collision.cloth_friction = 25
     ground = mesh('ground', b(np.array([[-3, -0.01, -3], [3, -0.01, -3], [3, -0.01, 3], [-3, -0.01, 3]])), [[0, 3, 2, 1]]); ground.modifiers.new('c', 'COLLISION'); ground.collision.thickness_outer = 0.006; ground.collision.cloth_friction = 40
     u, v = np.meshgrid(np.linspace(-0.5, 0.5, n), np.linspace(-0.5, 0.5, n)); a = 0.1; x, z = u * wide, v * long; P = np.stack([x * np.cos(a) + z * np.sin(a) + 0.03, 0.27 + 0.012 * np.sin(x * 9) * np.cos(z * 7), z * np.cos(a) - x * np.sin(a) + 0.42], -1).reshape(-1, 3)
@@ -14,8 +14,8 @@ def blanket(n=110, wide=1.3, long=1.15):
     e = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = e.data; W = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', W); W = g(W.reshape(-1, 3)).astype(float)
     W = gaussian_filter(W.reshape(n, n, 3), (1.5, 1.5, 0), mode='nearest').reshape(-1, 3) + [0, 0.004, 0]  # wool is too stiff for the finest ripples
     for k in (o, under, ground): q = k.data; bpy.data.objects.remove(k); bpy.data.meshes.remove(q)
-    w, l = u.ravel() * wide, v.ravel() * long; col = rgb('#8f231d') * (1 + 0.12 * fbm(np.stack([w, l, w * 0], 1), 9))[:, None]
-    for at, wd, k in ((0.36, 0.035, '#e2d6bb'), (0.44, 0.022, '#221e1c'), (-0.36, 0.035, '#e2d6bb'), (-0.44, 0.022, '#221e1c')): col = mix(col, rgb(k), step(wd + 0.004, wd - 0.002, np.abs(l / long - at)))
+    w, l = u.ravel() * wide, v.ravel() * long; col = rgb('#533430') * (1 + 0.12 * fbm(np.stack([w, l, w * 0], 1), 9))[:, None]
+    for at, wd, k in ((0.36, 0.035, '#8f8670'), (0.44, 0.022, '#221e1c'), (-0.36, 0.035, '#8f8670'), (-0.44, 0.022, '#221e1c')): col = mix(col, rgb(k), step(wd + 0.004, wd - 0.002, np.abs(l / long - at)))
     G = np.cross(np.gradient(W.reshape(n, n, 3), axis=0), np.gradient(W.reshape(n, n, 3), axis=1)); G /= np.linalg.norm(G, axis=2)[..., None]; G = G.reshape(-1, 3); G *= np.sign(G[:, 1].mean())
     # Folds are darker down in them: how far a place lies under its surroundings.
     t = cKDTree(W); near = W[t.query(W, 60)[1]].mean(1); low = np.clip(((near - W) * G).sum(1) / 0.012, -1, 1); col = col * (0.9 - 0.14 * low)[:, None]
@@ -39,7 +39,7 @@ def photo(name, file, per, ps):
 pairs, low = [], {}
 for n, (V, F, N, C) in H.items():
     if spot[n] is None: continue
-    hi = mesh(n + '_hi', b(V), F, col=lin(C), attrs={'at': PH[n][0], 'amt': PH[n][1]} if n in PHOTO else {}); lo = mesh(n, b(V), F); reduce(lo, want[n]); unwrap([lo], angle=80 if n in ('hearth', 'chimney', 'ring', 'bag') else 66, margin=0.012 if n != 'snowshoe' else 0.004); low[n] = lo
+    hi = mesh(n + '_hi', b(V), F, col=lin(C), attrs={'at': PH[n][0], 'amt': PH[n][1]} if n in PHOTO else {}); lv, lf = BYHAND[n]() if n in BYHAND else (V, F[V[F][:, :, 2].min(1) > -0.93] if n == 'hearth' else F); lo = mesh(n, b(lv), lf); n in BYHAND or reduce(lo, want[n]); unwrap([lo], angle=80 if n in ('hearth', 'chimney', 'ring', 'bag') else 66, margin=0.012 if n != 'snowshoe' else 0.004); low[n] = lo
     x, y, k = spot[n]; q = np.empty(len(lo.data.loops) * 2, np.float32); d = lo.data.uv_layers.active.data; d.foreach_get('uv', q); q = q.reshape(-1, 2); a, z = q.min(0), q.max(0); q = (q - a) / (z - a).max(); pad = 0.03; q = (q * (k - 2 * pad) + pad + [x, 0]) / 16; q[:, 1] = q[:, 1] + (16 - y - k) / 16; d.foreach_set('uv', q.ravel()); pairs.append((hi, lo, {ps: photo(n, *PHOTO[n][:2], ps) for ps in ('EMIT', 'NORMAL')} if n in PHOTO else {'EMIT': colr, 'NORMAL': fine.get(n, plain)}, reach[n]))
 tick('cut down'); im = bake(pairs, 'camp', 2048, T + 'camp', margin=5); tick('baked')
 for hi, *_ in pairs: bpy.data.objects.remove(hi)

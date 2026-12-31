@@ -262,20 +262,25 @@ export class Room {
       const course = (from: V, to: V) => { const t = 0.94 + r() * 0.12; b.log(W, from, to, 0.125 * t, tint(), 0.125 * (2 - t), 10); };
       const e = w / 2 + 0.1; // the end walls run on past the side walls' faces, so no corner lets the light in
       for (let j = 0; j < 8; j++) course([-e, 0.125 + j * 0.25, -d / 2 - o], [e, 0.125 + j * 0.25, -d / 2 - o]);
-      face([[-w / 2, 0, -d / 2 - o], [w / 2, 0, -d / 2 - o], [w / 2, h, -d / 2 - o], [-w / 2, h, -d / 2 - o]], '#5f5b38');
+      face([[-w / 2, 0, -d / 2 - o], [w / 2, 0, -d / 2 - o], [w / 2, h, -d / 2 - o], [-w / 2, h, -d / 2 - o]], '#4a4029');
       /** A flat piece just behind a wall's face, `out` metres past its line: the chinking, or daylight where it's gone. */
       const flat = (mat: THREE.Material, x: number, y: number, z: number, nx: number, nz: number, len: number, high: number, col: THREE.ColorRepresentation, out = 0.03) =>
         b.add(mat, new THREE.PlaneGeometry(len, high), col, new THREE.Matrix4().makeBasis(new THREE.Vector3(nz, 0, -nx), new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx, 0, nz)).setPosition(x - nx * out, y, z - nz * out));
+      /** Daylight in a crack: widest somewhere along it and drawn out to nothing at its ends. */
+      const sliver = (x: number, y: number, z: number, nx: number, nz: number, len: number, out: number) => {
+        const g = new THREE.PlaneGeometry(len, 0.011), p = g.attributes.position; p.setXY(0, -len / 2, 0.002); p.setXY(1, len * 0.14, 0.0055); p.setXY(2, -len * 0.18, -0.0045); p.setXY(3, len / 2, -0.001);
+        b.add(this.own.glint, g, 0xffffff, new THREE.Matrix4().makeBasis(new THREE.Vector3(nz, 0, -nx), new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx, 0, nz)).setPosition(x - nx * out, y, z - nz * out));
+      };
       /** One course of a wall whose inward side faces (nx, nz), `len` long about (x, z): a half-round log, only the side toward the room, and the chinking behind it. */
       const half = (x: number, j: number, z: number, nx: number, nz: number, len: number) => {
         const X = new THREE.Vector3(nx, 0, nz), Y = new THREE.Vector3(-nz, 0, nx), Z = new THREE.Vector3().crossVectors(X, Y);
         const g = new THREE.CylinderGeometry(0.125, 0.125, len, 7, 1, true, 0, Math.PI), uv = g.attributes.uv, v = r(); for (let i = 0; i < uv.count; i++) uv.setY(i, v + uv.getY(i) * len * 0.63);
         b.add(W, g, tint(), new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(x - nx * 0.06, 0.125 + j * 0.25, z - nz * 0.06));
-        flat(this.own.pack, x, 0.125 + j * 0.25, z, nx, nz, len, 0.25, '#5f5b38');
+        flat(this.own.pack, x, 0.125 + j * 0.25, z, nx, nz, len, 0.25, '#4a4029');
       };
       const worn = shelterLook(this.st, 0).gaps, zf = d / 2, P = PANE;
       /** A seam between two logs where the moss has shrunk or dropped out: a thin line of daylight, and a way in for the wind. */
-      const slit = (x: number, y: number, z: number, nx: number, nz: number, len: number, out = 0.024) => { flat(this.own.glint, x, y, z, nx, nz, len, 0.012, 0xffffff, out); this.slits.push({ x, y, z, nx, nz, len, on: Math.max(0, this.blows[0] * nx + this.blows[1] * nz) }); };
+      const slit = (x: number, y: number, z: number, nx: number, nz: number, len: number, out = 0.024) => { sliver(x, y, z, nx, nz, len, out); this.slits.push({ x, y, z, nx, nz, len, on: Math.max(0, this.blows[0] * nx + this.blows[1] * nz) }); };
       this.slits = [];
       for (let j = 0; j < 8; j++) {
         for (const s of [-1, 1]) half(s * w / 2, j, 0, -s, 0, d + 0.12);
@@ -311,7 +316,7 @@ export class Room {
       // The gables, back and front.
       for (const s of [-1, 1]) {
         for (let j = 0; j < 4; j++) { const t = 1 - (j + 0.4) / 4; course([-w / 2 * t, h + 0.125 + j * 0.25, s * (d / 2 + o)], [w / 2 * t, h + 0.125 + j * 0.25, s * (d / 2 + o)]); }
-        face([[s * w / 2, h, s * (d / 2 + o)], [-s * w / 2, h, s * (d / 2 + o)], [-s * 0.02, h + 1.05, s * (d / 2 + o)], [s * 0.02, h + 1.05, s * (d / 2 + o)]], '#5f5b38');
+        face([[s * w / 2, h, s * (d / 2 + o)], [-s * w / 2, h, s * (d / 2 + o)], [-s * 0.02, h + 1.05, s * (d / 2 + o)], [s * 0.02, h + 1.05, s * (d / 2 + o)]], '#4a4029');
       }
       // The hearth: a stone bay and its chimney, laid in clay.
       const F = this.plan.fire;

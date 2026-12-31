@@ -234,7 +234,8 @@ export class Flame {
           // Off green wood there's less of it: holes open and close in it, and what's left is a dim red.
           if (dull > 0.0) e = max(0.0, e * (1.0 - 0.25 * dull) - dull * 0.42 * smoothstep(-0.35, 0.5, sin(q.x * 3.7 + uTime * 1.7 + seed) * sin(q.y * 5.3 - uTime * 3.1 + seed * 1.7) + 0.4 * sin(q.x * 8.0 - uTime * 2.3)));
           if (e < 0.004) discard;
-          vec3 c = (1.0 - exp(-e * vec3(3.4, 1.02, 0.22))) * vec3(1.0 - 0.18 * dull, 1.0 - 0.3 * dull, 1.0); float a = 0.85 - 0.85 * exp(-e * 2.0);
+          // Photographed by the lake at dusk a wood fire is nearly white at its heart, yellow round that, and orange and then red only out at its thin edges, which you see through.
+          vec3 c = (1.0 - exp(-e * vec3(3.4, 0.72, 0.05) - e * e * vec3(3.0, 3.6, 1.5))) * vec3(1.0 - 0.18 * dull, 1.0 - 0.3 * dull, 1.0 - 0.3 * dull); float a = 0.85 - 0.85 * exp(-e * 1.5);
           gl_FragColor = vec4(c * k, a * k);
         }` : `varying vec2 q; uniform float uTime, seed, k, dull;
         float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }

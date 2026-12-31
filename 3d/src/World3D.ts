@@ -77,7 +77,7 @@ import { AWAY, Doing, LASTS, LAYING, TOOL, deedOf, from, type Place } from './de
 import { cough, pop } from './firenoise';
 import { HuntLook, jobSpot, type JobSpot } from './hunt3d';
 import { lieOf } from './guts';
-import { RideShow, craft, lookOver, freeRides, medic } from './rides';
+import { RideShow, craft, lookOver, freeRides, medic, rideStuffs } from './rides';
 import { KNEELING, Room, RoomMats, OUTLOOK } from './room';
 import { Tracks, wade } from './tracks';
 import { Contact, type Patch } from './contact';
@@ -209,7 +209,7 @@ export default class World3D implements World {
     this.you = new Person('you', this.tex); rime(g, 9);
     this.you.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = !o.userData.small; o.receiveShadow = true; } });
     this.rides = new RideShow((x, y) => this.floor(x, y)); this.high = new RideShow((x, y) => this.floor(x, y));
-    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffae68, 0, 16, 1.7); this.fires.push(l); this.scene.add(l); }
+    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xff9f56, 0, 16, 1.7); this.fires.push(l); this.scene.add(l); }
     this.lamp.castShadow = true; this.lamp.shadow = this.casts.shade as unknown as THREE.SpotLightShadow; this.sky.sun.shadow.autoUpdate = false;
     this.soon = new Ahead(renderer, this.scene, this.lamps(), () => this.coming());
     this.mark = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthTest: false, fog: false, toneMapped: false }));
@@ -290,7 +290,7 @@ export default class World3D implements World {
   /** What isn't there when a run starts, for `soon`, the likeliest first: camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
   private coming(): Coming[] {
     const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain, wick, haze } = this.walls ??= new RoomMats(this.tex, this.casts.shade), room = [wall, pack, floor, bough, view, glint, rain, wick, haze], camp = [...this.you.stuffs.all, ...Object.values(c.gear ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
-    return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...this.hunt.coming(), ...this.far.coming(), ...(modelReady('medic') ? [medic] : [])];
+    return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...this.hunt.coming(), ...this.far.coming(), ...rideStuffs(), ...(modelReady('medic') ? [medic] : [])];
   }
   private pxH = 900; private pxFov = 56;
   private dead = false;

@@ -2,13 +2,21 @@
 import * as THREE from 'three';
 import { BACK_AT, MEET_AT, type MedicPose, type Ride, type RidePose } from '../../src/game/pickup';
 import type { Patch } from './contact';
-import { Build, S, clamp, dispose, ease } from './kit';
+import { Build, S, clamp, dispose, ease, patch } from './kit';
 import { facing } from './animals';
 import { groupShape, model, picture } from './models';
 import { Person, strideRate } from './people';
 
 const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-const glass = new THREE.MeshPhongMaterial({ color: 0x20313c, specular: 0x99aabb, shininess: 80 });
+/**
+ * Windows, as they look from outside by day (NPS photos of the floatplanes on Lake Clark): near black where you look straight in, with the paler shapes of seats and lining
+ * a little way behind, and the sky and the dark line of the trees lying over them, more the more aslant you look.
+ */
+const glass = patch(new THREE.MeshLambertMaterial({ color: 0x14191c }), { key: 'ride-glass', shine: { gloss: '0.9' }, glow: `{
+  vec3 to = normalize(uEye - vWP), n = normalize((vec4(normal, 0.0) * viewMatrix).xyz), r = reflect(-to, n); float f = 1.0 - max(0.0, dot(n, to)); f = 0.07 + 0.93 * f * f * f * f;
+  float trees = 0.1 + 0.12 * vnoise(vec2(atan(r.x, r.z) * 14.0, 1.0)) + 0.07 * vnoise(vec2(atan(r.x, r.z) * 47.0, 5.0));
+  outgoingLight += mix(uSkyC * vec3(0.10, 0.13, 0.10), uSkyC * (1.05 - 0.35 * r.y), smoothstep(trees - 0.03, trees + 0.03, r.y)) * min(1.0, f * 1.5) + uSkyC * 0.035 * smoothstep(0.35, 0.7, vnoise(vWP.xz * 2.3 + vWP.y * 3.1));
+}` });
 const blur = new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
 
 /** The ones built in Blender, once they've come: their paint, and their shapes, which every craft of a kind shares. */
@@ -19,10 +27,17 @@ const shapes = new Map<Made, THREE.BufferGeometry>();
 export function freeRides() { for (const m of [mat, glass, blur, paint]) m?.dispose(); }
 function made(name: Made): THREE.Mesh {
   if (!shapes.has(name)) shapes.set(name, groupShape(model('rides')!.groups.get(name)!));
-  const m = new THREE.Mesh(shapes.get(name)!, name.endsWith('_glass') ? glass : paint ??= new THREE.MeshLambertMaterial({ map: picture('rides') }));
+  const m = new THREE.Mesh(shapes.get(name)!, name.endsWith('_glass') ? glass : painted());
   m.castShadow = m.receiveShadow = true;
   return m;
 }
+
+/** Enamel on aluminium: it takes a shine from the sky, chalky where the sun has had it for years, and it's streaked back along the rivets with exhaust and lake water. */
+const painted = () => paint ??= patch(new THREE.MeshLambertMaterial({ map: picture('rides') }), { key: 'ride', shine: { gloss: '0.36 - 0.24 * gGrime', wet: 0.3 }, pars: 'float gGrime = 0.0;', color: `{
+  vec2 q = vMapUv * 2048.0; float a = vnoise(q * 0.012), c = vnoise(q * vec2(0.05, 0.05) + 7.0), d = vnoise(q * 0.21); gGrime = clamp(0.55 * a + 0.3 * c + 0.25 * d - 0.15, 0.0, 1.0);
+  float l = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l) * vec3(1.03, 1.0, 0.95), 0.05 + 0.1 * a) * (0.96 - 0.24 * smoothstep(0.45, 0.8, gGrime)); }` });
+/** For making ahead of time, once their shapes have come. */
+export const rideStuffs = (): THREE.Material[] => (model('rides') ? [painted(), glass] : []);
 
 export interface Craft { root: THREE.Group; spin: THREE.Object3D[]; kind: Ride; /** Takes it off the stage. */ free: () => void }
 /** The blur of a plane's propeller. */

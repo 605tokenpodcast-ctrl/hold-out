@@ -1,4 +1,5 @@
 /** What you carry as it's seen and heard (#293), your clothes as they wear (#292), and food frozen hard (#294): which look goes with which state of the game. */
+import { Stuffs } from '../src/acts/stuff';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 // The shared sound looks at the page as it's made.
@@ -74,7 +75,7 @@ describe('#293: what you carry', () => {
   });
   it('what is on you is one mesh each, small', () => {
     const m = new THREE.MeshLambertMaterial(), size = (b: { group(): THREE.Group }) => { const g = b.group(); let n = 0; g.traverse((o) => { if ((o as THREE.Mesh).isMesh) n += (o as THREE.Mesh).geometry.index!.count / 3; }); expect(g.children).toHaveLength(1); return n; };
-    expect(size(shouldered(m, ['log', 'log', 'green_birch', 'green_spruce']))).toBeLessThan(1500); expect(size(lashed(m))).toBeLessThan(1400);
+    expect(size(shouldered(new Stuffs(m, null), ['log', 'log', 'green_birch', 'green_spruce']))).toBeLessThan(1500); expect(size(lashed(m))).toBeLessThan(1400);
   });
 });
 
