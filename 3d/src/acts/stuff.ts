@@ -22,7 +22,7 @@ export class Stuffs {
       this.timber = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.timber, normalMap: tex.timberN }), { key: 'h-timber' });
       this.bough = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.bough, alphaTest: 0.42, side: THREE.DoubleSide }), { key: 'h-bough' });
     }
-    const mat = this.timber ?? kit; this.bark = { mat, strip: TIMBER.bark, end: 0, ends: '#a89880' }; this.wood = { mat, strip: TIMBER.wood, end: 1, ends: '#ffffff' }; this.spruce = { ...this.bark, end: 1, ends: '#fff0c4' }; this.birch = { ...this.bark, end: 1, ends: '#fff2d8' };
+    const mat = this.timber ?? kit; this.bark = { mat, strip: TIMBER.bark, end: 0, ends: '#a89880' }; this.wood = { mat, strip: TIMBER.wood, end: 1, ends: '#ecd6b2' }; this.spruce = { ...this.bark, end: 1, ends: '#fff0c4' }; this.birch = { ...this.bark, end: 1, ends: '#fff2d8' };
   }
   /** For the things built in Blender for the camp (gear.ts, `gear(...)`): hides, fish, joints, sacks, blankets; null until they've come. */
   get gear() { return this.made ??= gearReady() ? patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('camp'), ...relief('camp_n') }), { key: 'h-gear', shine: { wet: 0.7 } }) : null; }

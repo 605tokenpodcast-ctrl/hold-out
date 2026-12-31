@@ -10,7 +10,7 @@ import type { Game } from '../../src/sim/game';
 import { loaded, type Heap } from '../../src/sim/load';
 import { frozen } from '../../src/sim/frozen';
 import { gear } from './gear';
-import { Build, clamp, mix, rand, trs, type Stuff } from './kit';
+import { Build, clamp, mix, rand, trs, woodLog, type Grain, type Stuff } from './kit';
 import type { CampMats } from './camp';
 
 type Inv = Record<string, number>;
@@ -44,30 +44,22 @@ export function lifting(g: Game, id: string): { logs: string[]; hide: boolean; m
 /** How big the pack is that full (x its own size across, up and down, and back). */
 export const packSize = (k: number): [number, number, number] => (k < 0.45 ? [mix(0.94, 1, k / 0.45), mix(0.93, 1, k / 0.45), mix(0.76, 1, k / 0.45)] : [mix(1, 1.12, (k - 0.45) / 0.55), mix(1, 1.17, (k - 0.45) / 0.55), mix(1, 1.42, (k - 0.45) / 0.55)]);
 
-const BARK: Record<string, [string, string, string]> = { log: ['#7b7264', '#4d463c', '#c9ab7c'], green_birch: ['#c6beae', '#4f473d', '#d3b682'], green_spruce: ['#6d5946', '#43362b', '#dfc596'] };
-/** A log with its bark on, along z, `long` metres with its middle at 0: coloured corner by corner, since it's drawn with what your tools are. */
-export function stem(kind: string, r: number, long: number, seed: number): THREE.BufferGeometry {
-  const any = rand(seed), N = 11, M = 13, g = new THREE.CylinderGeometry(r * 0.9, r, long, N, M, true).rotateX(Math.PI / 2), p = g.attributes.position, col = new Float32Array(p.count * 3), [pale, dark] = BARK[kind].map((c) => new THREE.Color(c)), c = new THREE.Color(), bend = (any() - 0.5) * 0.05, ring: number[] = [], shade: number[] = [];
-  for (let i = 0; i < N; i++) { ring.push(1 + (any() - 0.5) * 0.12); shade.push(any()); }
-  for (let j = 0, i = 0; j <= M; j++) for (let a = 0; a <= N; a++, i++) {
-    const k = ring[a % N] * (1 + (j * 7 + a * 3) % 5 * 0.012), z = p.getZ(i) / long; p.setXYZ(i, p.getX(i) * k + bend * (0.25 - z * z) * 4, p.getY(i) * k, p.getZ(i));
-    const t = kind === 'green_birch' ? ((j * 5 + (a % N) * 7) % 13 < 2 ? 0.85 : 0.3 * shade[a % N] * shade[j % N]) : clamp(0.25 + 0.6 * shade[a % N] + 0.25 * Math.sin(j * 2.3 + (a % N) * 1.7)); c.copy(pale).lerp(dark, t); col.set([c.r, c.g, c.b], i * 3);
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals();
-  return g;
-}
+/** The camp's own timber for each kind of log (dead wood, and the two sawn green), and its colour over the picture. */
+export type Barks = { bark: Grain; birch: Grain; spruce: Grain };
+const BARK: Record<string, [keyof Barks, string]> = { log: ['bark', '#a89c8a'], green_birch: ['birch', '#e4ddcf'], green_spruce: ['spruce', '#a58e78'] };
+/** A log with its bark on, along z, `long` metres with its middle at 0. Made a quarter bigger and brought down again, which gives it the round of a thick log: it's near the eye. */
+export const stem = (M: Barks, kind: string, r: number, long: number, seed: number) => woodLog(M[BARK[kind][0]], [seed, 0.4, 0.7], r * 1.25, r * 1.13, long * 1.25, BARK[kind][1], null).scale(0.8, 0.8, 0.8).rotateX(Math.PI / 2);
 /**
  * Logs on the left shoulder, held to it by the left hand, in the chest's own space (its joint at 0): two side by side and the rest on top of them, their
  * back ends swung out clear of the bedroll. `RESTS` is where they lie on the shoulder: they stay near level over it however you bend. `HOLDS`: where the hand is.
  */
 export const HOLDS = new THREE.Vector3(-0.185, 0.335, -0.34), RESTS = new THREE.Vector3(-0.24, 0.2, 0);
-export function shouldered(mat: THREE.Material, logs: readonly string[]): Build {
+export function shouldered(M: Barks, logs: readonly string[]): Build {
   const b = new Build(), lay = [[-0.225, 0.262], [-0.345, 0.235], [-0.285, 0.365], [-0.165, 0.375]], r = [0.062, 0.054, 0.056, 0.05];
   logs.slice(0, MOST).forEach((k, i) => {
     if (!k) return; // (not that one: an act moves each on its own)
     const long = 1.32 - (i * 0.37 % 0.3), at = trs([lay[i][0], lay[i][1], 0.06 + (i * 0.31 % 0.2)], [(i % 3 - 1) * 0.02, -0.115 + i % 2 * 0.035, i * 2.1]);
-    b.add(mat, stem(k, r[i], long, 31 + i * 7), 0xffffff, at);
-    for (const e of [-1, 1]) for (const [w, c] of [[0.92, BARK[k][2]], [0.45, BARK[k][2]]] as const) b.add(mat, new THREE.CircleGeometry(r[i] * (e > 0 ? 1 : 0.9) * w, 11).rotateY(e < 0 ? Math.PI : 0).translate(0, 0, e * (long / 2 + (w < 0.6 ? 0.002 : 0))), new THREE.Color(c).multiplyScalar(w < 0.6 ? 0.78 : 1), at);
+    b.add(M[BARK[k][0]], stem(M, k, r[i], long, 31 + i * 7), 0xffffff, at);
   });
   return b;
 }

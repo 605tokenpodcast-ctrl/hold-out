@@ -165,7 +165,7 @@ function cloth(w: Wear): THREE.MeshLambertMaterial {
  */
 interface Made { frost?: number; wet?: number; mitt?: boolean; gloss?: number; weave?: [(typeof WEAVES)[number], number]; dirt?: number; own?: number; medic?: [string, number] }
 const MADE: Record<string, Made> = {
-  coat: { frost: 0.55, wet: 1, weave: ['coat', 0.8], dirt: 0.8, own: 0.076, medic: ['#c2560f', 0.138] }, hood: { frost: 0.55, wet: 1, weave: ['coat', 0.7], own: 0.032, medic: ['#c2560f', 0.233] }, trousers: { frost: 0.15, wet: 1, weave: ['twill', 1], dirt: 1, own: 0.066, medic: ['#1c2531', 0.116] },
+  coat: { frost: 0.55, wet: 1, weave: ['coat', 0.8], dirt: 0.8, own: 0.076, medic: ['#c2560f', 0.138] }, hood: { frost: 0.55, wet: 1, weave: ['coat', 0.7], own: 0.032, medic: ['#c2560f', 0.15] }, trousers: { frost: 0.15, wet: 1, weave: ['twill', 1], dirt: 1, own: 0.066, medic: ['#1c2531', 0.116] },
   boot: { wet: 0.5, gloss: 0.34, weave: ['hide', 0.9], dirt: 1, own: 0.034, medic: ['#2a241f', 0.061] }, sole: { dirt: 1, own: 0.013, medic: ['#15120f', 0.078] }, sock: { frost: 0.4, weave: ['knit', 1], dirt: 0.7, own: 0.087, medic: ['#6f6656', 0.336] }, laces: { dirt: 0.8, own: 0.089, medic: ['#a08a5e', 0.389] }, glove: { mitt: true, gloss: 0.24, weave: ['hide', 0.9], dirt: 0.5, own: 0.042, medic: ['#1b1e22', 0.13] },
   hat: { frost: 0.5, weave: ['knit', 0.5], own: 0.04 }, band: { frost: 0.4, weave: ['knit', 0.5], own: 0.029 }, headlamp: { gloss: 0.2 }, lens: { gloss: 0.9 }, harness: { gloss: 0.15, weave: ['twill', 0.7] }, buckles: { gloss: 0.7 }, pack: { frost: 0.35, wet: 0.5, weave: ['twill', 1], dirt: 0.6, own: 0.057 }, lid: { frost: 0.6, wet: 0.5, weave: ['twill', 1], dirt: 0.3, own: 0.046 }, packstraps: { weave: ['twill', 0.7] }, bedroll: { frost: 0.6, wet: 0.5, weave: ['twill', 0.8], dirt: 0.3, own: 0.049 },
   sweater: { frost: 0.15, wet: 0.3, weave: ['knit', 1] },
@@ -177,7 +177,7 @@ const OWN = 0.05;
 const made = new Map<string, THREE.BufferGeometry>();
 function madeShape(kind: 'you' | 'medic', group: string): THREE.BufferGeometry {
   // A medic has no beard, hat or pack; the hard hat and the crosses are the sculpted ones.
-  const g = built('survivor')!.groups.get(group)!, medic = kind === 'medic', only = !medic ? undefined : group === 'cloth' ? g.parts.map((p) => p.name).filter((n) => MADE[n].medic) : group === 'beard' ? ['brows', 'locks'] : group === 'fur' ? ['ruff'] : undefined, key = only ? kind + group : group;
+  const g = built('survivor')!.groups.get(group)!, medic = kind === 'medic', only = !medic ? undefined : group === 'cloth' ? g.parts.map((p) => p.name).filter((n) => MADE[n].medic) : group === 'beard' ? ['brows', 'locks'] : undefined, key = only ? kind + group : group;
   let geo = made.get(key);
   if (geo) return geo;
   if (group === 'cloth') { spread(g, HAND.map((h, i) => ({ ...h, wrist: BONES[BONE[i ? 'handR' : 'handL']].at }))); sweater(g); } // hands that open, and what's under the coat
@@ -204,6 +204,13 @@ const SEWN = `if (vWeave.x > 0.7) {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.5, 0.47) * shade * (0.8 + 0.3 * soiled), max(cross, band));
         diffuseColor.rgb *= 1.0 - 0.45 * band * (1.0 - smoothstep(0.002, 0.004, abs(tape - 0.0165)));
       }`;
+/** Your hat is knitted in ribs that run up to the crown, of a yarn spun from more than one colour, as knitted caps are. */
+const HAT = `if (vWeave.z > 0.3 && vOP.y > 1.66) {
+          float round = atan(vOP.x, vOP.z + 0.012) * 7.0, fold = fract(round), up = vOP.y * 210.0 + abs(fold - 0.5) * 1.6, clear = 1.0 - smoothstep(0.25, 0.7, fwidth(round));
+          float rib = smoothstep(0.02, 0.3, fold) * smoothstep(0.98, 0.7, fold), stitch = 0.5 + 0.5 * cos(up * 6.2832), yarn = vnoise(vec2(floor(round * 2.0) * 3.7, floor(up)) * 1.37);
+          gRib = clear; weaveH = clear * (rib * 0.62 + rib * stitch * 0.3 * (1.0 - smoothstep(0.3, 0.8, fwidth(up))) - 0.45);
+          diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.72, 0.74, 0.8), vec3(1.75, 1.6, 1.4), yarn * yarn), 0.8 * (1.0 - smoothstep(0.5, 1.2, fwidth(up)))) * (1.0 + 0.55 * clear * (rib - 0.72));
+        }`;
 const FROSTED = (k: string) => `if (uFrostK > 0.01) {
         float up = smoothstep(-0.1, 0.95, normalize(vWN).y), sp = smoothstep(0.35, 0.65, vnoise(mat2(0.8, 0.6, -0.6, 0.8) * vOP.xy * 95.0 + vOP.z * 60.0) * 0.45 + vnoise(vOP.yx * 260.0 + vOP.z * 210.0) * 0.55);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.95), uFrostK * ${k} * up * (0.35 + 0.65 * sp));
@@ -216,13 +223,14 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }) {
     vpars: (medic ? '' : WORN_VPARS + GAPE) + 'attribute vec4 aStuff; attribute vec4 aDye; attribute vec4 aWeave; varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave;',
     vmain: `vOP = position; vON = normal; vStuff = aStuff; vDye = aDye; vWeave = aWeave; ${medic ? '' : WORN_VMAIN + GAPE_VMAIN}
       ${JOINTED}`,
-    pars: 'varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave; uniform float uFrostK, uWet, uMitt; uniform sampler2D uWeave; float weaveH = 0.0, gDirt = 0.0;' + (medic ? '' : WORN_PARS + GAPE),
+    pars: 'varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave; uniform float uFrostK, uWet, uMitt; uniform sampler2D uWeave; float weaveH = 0.0, gDirt = 0.0, gRib = 0.0;' + (medic ? '' : WORN_PARS + GAPE),
     color: `if (vDye.r >= 0.0) diffuseColor.rgb = min(vec3(0.9), mix(dot(diffuseColor.rgb, vec3(0.3333)) * vDye.rgb, diffuseColor.rgb, ${medic ? '0.0' : OWN.toFixed(2)}));
       if (uSheen > 0.5) {
         float any = min(1.0, dot(vWeave, vec4(1.6)));
         // Threads, stitches and grain, laid on it from the side it most faces, as it was made.
         vec3 w = abs(vON);
         weaveH = dot(vWeave, texture2D(uWeave, 6.0 * (w.x > max(w.y, w.z) ? vOP.zy : w.y > w.z ? vOP.xz : vOP.xy)) - 0.5);
+        ${medic ? '' : HAT}
         // Uneven with wear and weather: blotches, and paler where the sun and the straps get at it.
         float blot = vnoise(vOP.xy * vec2(17.0, 12.0) + vOP.z * 13.0) * 0.6 + vnoise(vOP.yx * 41.0 + vOP.z * 37.0) * 0.4, top = smoothstep(0.35, 0.95, normalize(vON).y) * vWeave.x;
         diffuseColor.rgb *= 1.0 + weaveH * 0.8 + (blot - 0.5) * 0.42 * any;
@@ -239,7 +247,8 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }) {
       ${medic ? '' : KNEES}
       ${FROSTED('vStuff.x')}`,
     bump: `if (uSheen > 0.5) { vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
-      normal = normalize(abs(det) * normal - 0.0009 * (1.0 - smoothstep(3.0, 8.0, length(vViewPosition))) * sign(det) * (dFdx(weaveH) * r1 + dFdy(weaveH) * r2)); }`,
+      if (gRib > 0.0) normal = normalize(mix(normal, nonPerturbedNormal, 0.75));
+      normal = normalize(abs(det) * normal - (gRib > 0.0 ? 0.0032 : 0.0009) * (1.0 - smoothstep(3.0, 8.0, length(vViewPosition))) * sign(det) * (dFdx(weaveH) * r1 + dFdy(weaveH) * r2)); }`,
     // Cloth is rough, so it stays bright toward its edges, and its nap catches light there.
     light: 'mix(max(ndl, 0.0), smoothstep(-0.12, 1.0, ndl) * 0.96, min(1.0, dot(vWeave.xyz, vec3(1.0))))',
     glow: `{ float e = 1.0 - abs(dot(normalize(vWN), normalize(uEye - vWP))), nap = dot(vWeave.xyz, vec3(1.0)); outgoingLight += uBounce * (diffuseColor.rgb + 0.035) + (uSkyC * (0.05 + diffuseColor.rgb) * 0.4 + reflectedLight.directDiffuse * 0.5) * e * e * (0.35 + 0.65 * e) * (0.35 + nap) * (1.0 - 0.6 * uWet); }`,
@@ -259,7 +268,9 @@ const FLESH = {
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.98, 0.7, 0.66), clamp(raw * (0.2 + 0.7 * patchy), 0.0, 1.0)) * (0.86 + 0.28 * patchy) * mix(vec3(1.0), vec3(0.93, 0.86, 0.78), smoothstep(1.655, 1.68, vOP.y));
         float near = 1.0 - smoothstep(1.2, 3.0, distance(vWP, uEye));
         poreH = near > 0.0 ? near * (vnoise(vOP.xy * 1500.0 + vOP.z * 900.0) * 0.6 + vnoise(vOP.yx * 800.0 + vOP.z * 1300.0) * 0.4 - 0.5) : 0.0; diffuseColor.rgb *= 1.0 + poreH * 0.22;
-      }`,
+      }
+      // Faces in photographs taken out of doors are far less orange than the picture this one is made from.
+      { float l = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)); diffuseColor.rgb = mix(l * vec3(1.03, 1.0, 0.95), diffuseColor.rgb, 0.7) * 1.06; }`,
   bump: `if (uSheen > 0.5) { vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
       normal = normalize(abs(det) * normal - 0.00022 * sign(det) * (dFdx(poreH) * r1 + dFdy(poreH) * r2)); }`,
   light: 'uSheen < 0.5 ? vec3(max(ndl, 0.0)) : pow(clamp((ndl + vec3(0.32, 0.12, 0.07)) / vec3(1.32, 1.12, 1.07), 0.0, 1.0), vec3(1.35, 1.12, 1.07))',
@@ -294,14 +305,23 @@ const madeEyes = (k: Skin) => patch(new THREE.MeshLambertMaterial({ vertexColors
   // The sky in a wet eye, whichever way the sun is.
   glow: 'if (vOP.y > 1.62 && uSheen > 0.5) { vec3 to = normalize(uEye - vWP), up = reflect(-to, normalize(vWN)); outgoingLight += (uSkyC + 0.03) * (0.12 * smoothstep(0.0, 0.6, up.y) + 1.3 * pow(max(0.0, dot(up, normalize(vec3(0.35, 0.75, 0.0) + to * 0.6))), 60.0)); }',
 });
+/**
+ * The ruff is a wild dog's fur: grey-brown and thick at the skin, then buff, then a dark band and a pale tip on the long hairs, no two alike.
+ * The bobble on the hat is of the hat's own yarn.
+ */
+const PELT = `{ float hair = vnoise(vec2(vMapUv.x * 190.0, 2.0)) , other = vnoise(vec2(vMapUv.x * 70.0 + 9.0, vOP.y * 40.0 + vOP.x * 60.0)), up = 1.0 - vMapUv.y, was = clamp(dot(diffuseColor.rgb, vec3(0.3333)) * 2.4, 0.45, 1.25);
+      vec3 fur = mix(vec3(0.1, 0.082, 0.068), vec3(0.3, 0.22, 0.15), smoothstep(0.12, 0.42, up + 0.25 * (hair - 0.5)));
+      fur = mix(fur, vec3(0.075, 0.06, 0.052), smoothstep(0.45, 0.6, up + 0.3 * (hair - 0.5)) * smoothstep(0.35, 0.65, other)); fur = mix(fur, vec3(0.38, 0.31, 0.235), 0.75 * smoothstep(0.68, 0.9, up + 0.2 * (other - 0.5)) * smoothstep(0.35, 0.7, hair));
+      if (vOP.y > 1.76) fur = vec3(0.036, 0.034, 0.035) * (0.55 + hair) * (0.5 + 0.8 * up);
+      diffuseColor.rgb = fur * (0.6 + 0.5 * was); if (uSheen > 0.5) diffuseColor.a *= smoothstep(-0.25, 0.25, hair - 0.75 * smoothstep(0.35, 1.0, up)); }`;
 /** Locks of hair: `dark` how much of their colour is left, `frost` how much hoar they take. */
 const madeHair = (w: Wear, map: THREE.Texture, dark: number, frost: number, tint: string, gleam: number, brows = false) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map, side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), {
   key: `made-hair${brows ? '-face' : ''}`, soft: true, rim: 0.3, uniforms: { uFrostK: w.frost, uDark: { value: dark }, uTakes: { value: frost }, uOpen: w.garb.uOpen }, vpars: 'varying vec3 vOP; uniform float uOpen;', vmain: `vOP = position; ${brows ? '' : RUFF_VMAIN} ${JOINTED}`,
-  pars: 'varying vec3 vOP; uniform float uFrostK, uDark, uTakes, uOpen;', color: `{ ${brows ? '' : RUFF_COLOR} diffuseColor.rgb *= uDark * ${tint}; if (uSheen > 0.5) diffuseColor.rgb *= mix(0.42, 1.12, smoothstep(1.0, 0.45, vMapUv.y));
+  pars: 'varying vec3 vOP; uniform float uFrostK, uDark, uTakes, uOpen;', color: `{ ${brows ? '' : RUFF_COLOR + PELT} diffuseColor.rgb *= uDark * ${tint}; if (uSheen > 0.5) diffuseColor.rgb *= mix(0.42, 1.12, smoothstep(1.0, 0.45, vMapUv.y));
       ${brows ? `// A lock is far more hairs than its picture can hold from here: gaps between them, wider to the tip, and the brows darker and finer.
-      bool brow = vOP.y > 1.648 && vOP.z < -0.05 && abs(vOP.x) < 0.066; float part = vnoise(vec2(vMapUv.x * (brow ? 260.0 : 130.0), vMapUv.y * 4.0 + floor(vMapUv.x * 4.0) * 7.0));
-      diffuseColor.a *= brow ? smoothstep(0.1, 0.45, part) : smoothstep(-0.1, 0.35, part - 0.6 * smoothstep(0.6, 0.0, vMapUv.y));
-      diffuseColor.rgb = brow ? mix(diffuseColor.rgb, vec3(0.05, 0.028, 0.018), 0.75) : mix(diffuseColor.rgb, vec3(0.078, 0.046, 0.03), 0.68) * (0.7 + 0.6 * part);` : ''}
+      bool brow = vOP.y > 1.648 && vOP.z < -0.05 && abs(vOP.x) < 0.066; float part = vnoise(vec2(vMapUv.x * (brow ? 110.0 : 130.0), vMapUv.y * 4.0 + floor(vMapUv.x * 4.0) * 7.0));
+      diffuseColor.a *= brow ? 0.65 + 1.0 * smoothstep(0.1, 0.6, part) : smoothstep(-0.1, 0.35, part - 0.6 * smoothstep(0.6, 0.0, vMapUv.y));
+      diffuseColor.rgb = brow ? mix(diffuseColor.rgb, vec3(0.085, 0.052, 0.034), 0.75) : mix(diffuseColor.rgb, vec3(0.078, 0.046, 0.03), 0.68) * (0.7 + 0.6 * part);` : ''}
       ${FROSTED('uTakes')} }`, light: '0.3 * max(ndl, 0.0) + 0.7 * smoothstep(-0.35, 1.0, ndl)', glow: strands(gleam),
 });
 
@@ -326,7 +346,8 @@ export function wearBody(b: Body, kind: 'you' | 'medic') {
   b.mesh.geometry = madeShape(kind, 'cloth'); b.mesh.material = own(madeCloth(b.wear, medic, plain)); ranged(b.mesh, detail, 9, plain); b.mesh.updateMorphTargets();
   more(madeShape(kind, 'face'), medic ? madeShaved(plain) : madeNeeds(b.skin, plain), true); more(madeShape(kind, 'eyes'), madeEyes(b.skin), false);
   more(madeShape(kind, 'beard'), madeHair(b.wear, picture('beard'), 1, 0.55, 'vec3(0.6, 0.68, 0.76)', 0.16, true), false);
-  more(madeShape(kind, 'fur'), madeHair(b.wear, picture('tuft'), medic ? 0.3 : 1, 0.85, 'vec3(0.62, 0.65, 0.7)', 0.35), true);
+  // A rescuer's jacket has a plain collar: no fur on it.
+  if (!medic) more(madeShape(kind, 'fur'), madeHair(b.wear, picture('tuft'), 1, 0.85, 'vec3(1.0)', 0.35), true);
   b.made = true;
 }
 /** Pulls every part of a body that can be: `shapes` says how far, 0..1, by name. */

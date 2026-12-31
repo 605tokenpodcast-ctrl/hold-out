@@ -15,7 +15,7 @@ game's own files; run it from anywhere.
 | `moose_form.py`, `moose1.py` | the moose's solids and a dense sculpt of them, painted |
 | `moose2.py` | the light moose: cut down, unwrapped, the sculpt baked on to it, hung on the game's joints, and its coat laid in locks |
 | `beast_forms.py` (the deer and the wolf in `deer_form.py`, `wolf_form.py`), `beast1.py`, `beast2.py` | the bear, the deer and the wolf the same way, one name at a time: `python beast1.py wolf; python beast2.py wolf`, then `pictures.py <tex> <glb> wolf` and `../models.mjs <glb> wolf` |
-| `camp_forms.py`, `camp1.py`, `camp2.py` | what lies about a camp: the fire's ring and coals, bedding (the blanket falls as real cloth), food hung up, a hide, laid stone and the snow shelter, all on one picture but the snow. The stone takes its look from a photo (`PHOTO`) |
+| `camp_forms.py`, `camp1.py`, `camp2.py` | what lies about a camp: the fire's ring and coals, bedding (the blanket falls as real cloth), food hung up, a hide, laid stone and the snow shelter, all on one picture but the snow. The hearth and chimney are round river stones (`Cobbles`), as in the old cabins at Lake Clark. A shape too fine to cut down by machine has its light mesh built by hand (`BYHAND`: the snowshoe). Resculpt one with `camp1.py <name>`, let that finish, then run `camp2.py` |
 | `thatch.py` | spruce boughs, modelled needle by needle, laid on a roof like shingles and photographed as one skin that tiles (`thatch.webp`, `thatch_n.webp`) and a fringe for its edges (`eaves.webp`) |
 | `small_forms.py` | the fox, the hare and the otter, the same way as the bear |
 | `kill_forms.py` | what's left of a moose or a deer, cut into (`moosecut`, `deercut`) and nearly gone (`moosebare`, `deerbare`): the animal's own solid opened on the side that lies uppermost, with its ribs, spine and leg bones; same scripts, but baked already lying down, with no joints left in it |
@@ -35,6 +35,7 @@ The survivor in the game now is a later one, made on the desktop PC from the `.b
 (`MESHES` = the folder with MakeHuman's files). It has MakeHuman's face, skin and expressions, clothes folded by a cloth simulation, and the same joints, parts and shapes as before.
 `8_medic.py` makes the medic's helmet, goggles and chin strap (`medic.bin`, `medic.webp`), packed by `../models.mjs <folder> medic`.
 `../face.py` takes its pictures and tables out of the file they give, then `../models.mjs <folder> survivor` packs it; `all.sh` alone would bring the old one back, and the tests would say so.
+After every `../models.mjs <folder> survivor`, run `python ../bulk.py`: it pads the clothes to a winter's thickness and draws the hat in to the head, on the packed file (it marks the file, and won't do it twice).
 If the clothes' picture changes, measure again how light each part is on it (`own` in `MADE`, `../../src/figure.ts`).
 
 The bow, the slingshot, the arrow and your gloves (`bow.bin`, `bow.webp`, `bow_n.webp`, drawn by `../../src/bow.ts`) were made the same way on the desktop PC; `bow-hands.blend` and
@@ -54,7 +55,7 @@ They aren't called that here because `../../src/art/ice.webp` is the lake's own 
 What's put up about camp (`stores.bin`, drawn by `../../src/camp.ts` through `gear.ts`) comes from `camp/3_camp.py`: the meat rack, the food cache and the snare, on the game's own bark, with their cord and flag cloth on the ice fishing set's picture, so they need that too. `camp/4_cairn.py`, run first, lays three cairns from the game's scanned stones: which stone lies where goes in `../../src/art/cairns.json`, and the snow on their ledges in `stores.bin`.
 Both want `ART` set to `3d/src/art`, and write to `camp/game` and `camp/work`. `camp-game.zip` in the project's files holds the models. `../models.mjs <folder with stores.glb> stores` packs them.
 
-The loose boughs on the A-frame's and the cabin's roofs, the debris hut with its sticks, boughs and bracken, and the bough bed (`roofs.bin`, drawn by `../../src/camp.ts` through `laid()` in `gear.ts`) come from `boughs/5_roofs.py`; the three fallen trees, near and far (`fallen.bin`, drawn by `../../src/logs.ts`), from `boughs/6_fallen.py`.
+The loose boughs on the A-frame's roof (the file still has a cabin's, which the game no longer draws: its roof is moss, `sod()` in `../../src/camp.ts`), the debris hut with its sticks, boughs and bracken, and the bough bed (`roofs.bin`, drawn by `../../src/camp.ts` through `laid()` in `gear.ts`) come from `boughs/5_roofs.py`; the three fallen trees, near and far (`fallen.bin`, drawn by `../../src/logs.ts`), from `boughs/6_fallen.py`.
 Neither has a picture of its own: the boughs are on the trees' `needles.webp`, the bracken on the plants', the wood on `timber.webp` and `bark.webp`. `boughs/check_roofs.py` holds the shapes against the ones the eye keeps out of (`../../src/eye.ts`). The scripts share `ice/props.py`.
 The earth in the torn tree's roots is the one part whose picture goes round more than once; the game tells it by that and draws it as soil. `boughs-and-fallen-trees.zip` in the project's files holds the models. `../models.mjs <folder with roofs.glb and fallen.glb> roofs fallen` packs them.
 

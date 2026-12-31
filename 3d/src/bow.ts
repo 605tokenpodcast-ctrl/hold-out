@@ -88,7 +88,7 @@ export class Hands {
   /** `shafts`: what's in the quiver besides the one on the string; `rough`: that one is of your own making; `worn`: how your gloves and sleeves have fared (worn.ts). */
   constructor(private kind: Weapon, shafts: boolean[] = [], rough = false, seed = 0, worn?: number[]) {
     const bow = kind === 'bow', M = this.plain;
-    this.line = new THREE.MeshLambertMaterial({ color: bow ? '#d9d2bd' : '#b98b45' });
+    this.line = new THREE.MeshLambertMaterial({ color: bow ? '#a89c82' : '#b98b45' });
     const B = this.built;
     if (!B) void loadHands(); // for the next one
     if (B && bow) {
@@ -116,7 +116,7 @@ export class Hands {
     }
     if (bow && rough) { if (this.load) { this.load.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); }); } this.load = roughArrow(M, seed).group(false, true); }
     if (bow && shafts.length) { this.rest = quiverShape(new Build(), M, shafts, 1.1).group(false, true); this.root.add(this.rest); }
-    const r = bow ? 0.0014 : 0.0022;
+    const r = bow ? 0.0012 : 0.0022;
     this.cords = [new Cord(this.line, r, bow ? 1 : 2.2), new Cord(this.line, r, bow ? 1 : 2.2)];
     const G = B && (this.gloves = worn?.some((v) => v > 0) ? leather(worn) : null) || B;
     this.left = G ? made(G, 'glove_left') : fist(this.skin, -1); this.right = G ? made(G, 'glove_right') : fist(this.skin, 1);
