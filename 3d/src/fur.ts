@@ -121,13 +121,13 @@ export const pale = (part: string) => `if (uWhite > 0.0) { float l = dot(diffuse
  * The sky, and the snow under it, on hair: what shows the shape of a dark coat in the shade, and makes black fur look cool and not brown or flat. `k`: how much
  * (a dark coat's guard hairs are the glossiest), `hair`: how light this strand is, 0..1.
  */
-export const skied = (k: string, hair: string) => `{ vec3 n = normalize(vWN); float e = 1.0 - abs(dot(n, normalize(uEye - vWP))); vec3 c = mix(uSkyC, vec3(dot(uSkyC, vec3(0.33))), 0.8); outgoingLight += c * ${k} * (0.22 + 0.78 * e * e) * mix(smoothstep(-0.7, 0.8, n.y), 1.0, 0.45 * uSnow) * ${hair}; }`;
+export const skied = (k: string, hair: string) => `{ vec3 n = normalize(vWN); float e = 1.0 - abs(dot(n, normalize(uEye - vWP))); vec3 c = mix(uSkyC, vec3(dot(uSkyC, vec3(0.33))), 0.92); outgoingLight += c * ${k} * (0.22 + 0.78 * e * e) * mix(smoothstep(-0.7, 0.8, n.y), 1.0, 0.45 * uSnow) * ${hair}; }`;
 /** A camera set for the day takes some of the sky's blue out of the shade: without this, by the day's strong colours (./tone.ts), grey and black animals come out blue there. */
 export const SHADED = 'outgoingLight += reflectedLight.indirectDiffuse * vec3(0.12, 0.01, -0.20);';
-/** `gleam`: how the strands shine, 0..1; `even`: how alike they are, root and tip and side by side, 0..1; `sky`: see `skied`. */
-export function furMat(name: Picture, geo: THREE.BufferGeometry, w: FurLook, gleam: number, even = 0, sky = 0): THREE.Material {
+/** `gleam`: how the strands shine, 0..1; `even`: how alike they are, root and tip and side by side, 0..1; `sky`: see `skied`, on bare ground and with snow all round. */
+export function furMat(name: Picture, geo: THREE.BufferGeometry, w: FurLook, gleam: number, even = 0, sky: readonly [number, number] = [0, 0]): THREE.Material {
   return patch(new THREE.MeshLambertMaterial({ map: picture(name), alphaTest: 0.5, alphaToCoverage: true }), {
-    key: w.white ? 'fur-pale' : 'fur', rim: 0.3, uniforms: { ...(w.white && { uWhite: w.white }), uLayers: w.layers, uShow: w.show, uFine: { value: geo.userData.fine }, uStrands: { value: strandPic() }, uGleam: { value: gleam }, uEven: { value: even }, uSky: { value: sky } },
+    key: w.white ? 'fur-pale' : 'fur', rim: 0.3, uniforms: { ...(w.white && { uWhite: w.white }), uLayers: w.layers, uShow: w.show, uFine: { value: geo.userData.fine }, uStrands: { value: strandPic() }, uGleam: { value: gleam }, uEven: { value: even }, uSky: { value: new THREE.Vector2(...sky) } },
     vpars: `${w.white ? 'uniform float uWhite; varying vec3 vRest; ' : ''}attribute vec3 aLie; uniform float uLayers; varying float vLayer; varying vec3 vAlong;`,
     // Each layer lies over further than the one below, the way real hair bends.
     vmain: `vLayer = (float(gl_InstanceID) + 0.7) / uLayers;
@@ -139,7 +139,7 @@ export function furMat(name: Picture, geo: THREE.BufferGeometry, w: FurLook, gle
         vAlong = mat3(bindMatrixInverse) * mat3(boneMatX * skinWeight.x + boneMatY * skinWeight.y + boneMatZ * skinWeight.z + boneMatW * skinWeight.w) * mat3(bindMatrix) * vAlong;
       #endif
       vAlong = mat3(modelMatrix) * vAlong;`,
-    pars: `${w.white ? 'uniform float uWhite; varying vec3 vRest; ' : ''}varying float vLayer; varying vec3 vAlong; uniform float uShow, uFine, uGleam, uEven, uSky; uniform sampler2D uStrands; float gLight = 1.0;`,
+    pars: `${w.white ? 'uniform float uWhite; varying vec3 vRest; ' : ''}varying float vLayer; varying vec3 vAlong; uniform float uShow, uFine, uGleam, uEven; uniform vec2 uSky; uniform sampler2D uStrands; float gLight = 1.0;`,
     color: `{ if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard;
       vec3 s = texture2D(uStrands, vMapUv * uFine).rgb; float high = s.r;
       diffuseColor.a = 0.5 + (high - vLayer * 0.86) * 3.0; if (diffuseColor.a < 0.2) discard;
@@ -148,7 +148,7 @@ export function furMat(name: Picture, geo: THREE.BufferGeometry, w: FurLook, gle
       // (From further off no roots show between the strands, only their tips.)
       float blur = clamp(length(fwidth(vMapUv * uFine)) * 26.0 - 0.6, 0.0, 1.0); gLight = s.g; diffuseColor.rgb *= mix(mix(0.36 + 0.86 * vLayer, 1.04, blur) * (0.74 + 0.5 * s.g) * (0.84 + 0.32 * s.b), 1.02, uEven); }`,
     light: '0.35 * max(ndl, 0.0) + 0.65 * smoothstep(-0.3, 1.0, ndl)',
-    glow: `${SHADED} ${skied('uSky', 'vLayer * vLayer * (0.25 + 1.5 * gLight * gLight)')} if (uSheen > 0.5) { float run = length(vAlong); if (run > 1e-5) { vec3 to = normalize(uEye - vWP), t = vAlong / run + normalize(vWN) * (0.25 + 0.3 * (gLight - 0.5)); t = normalize(t); vec3 h = normalize(to + uSunD); float s = dot(t, h);
+    glow: `${SHADED} ${skied('mix(uSky.x, uSky.y, uSnow)', 'vLayer * vLayer * mix(0.25 + 1.5 * gLight * gLight, 0.8, 0.75 * step(0.5, uSky.x))')} if (uSheen > 0.5) { float run = length(vAlong); if (run > 1e-5) { vec3 to = normalize(uEye - vWP), t = vAlong / run + normalize(vWN) * (0.25 + 0.3 * (gLight - 0.5)); t = normalize(t); vec3 h = normalize(to + uSunD); float s = dot(t, h);
         float lit = min(1.0, dot(reflectedLight.directDiffuse, vec3(0.33)) / max(dot(diffuseColor.rgb * uSunC, vec3(0.33)), 0.004)); s = max(0.0, 1.0 - s * s);
         outgoingLight += uSunC * lit * uGleam * vLayer * (pow(s, 40.0) * 0.05 + pow(s, 8.0) * diffuseColor.rgb * 0.8); } }`,
   });
