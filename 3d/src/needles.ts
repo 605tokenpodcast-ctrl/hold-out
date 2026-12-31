@@ -51,6 +51,7 @@ export function needleMat(p: Patch, bumps = true, sheltered = false) {
     ...p, ...more, soft: true, uniforms: { uLoad: { value: picture('needles_s') }, ...p.uniforms }, pars: `uniform sampler2D uLoad;${more.pars ?? ''}`,
     // Needles shade each other: what lies deep in a bough gets little of the sun, and next to none comes through.
     through: 0.2, light: 'max(ndl, 0.0) * clamp(0.25 + 5.0 * dot(material.diffuseColor, vec3(0.333)), 0.25, 1.0)',
-    color: `diffuseColor.rgb *= vec3(1.95, 1.82, 1.46);\n${NEAR}\n${sheltered ? `if (vDry < 0.5) { ${SNOW} }` : SNOW}`,
+    // The dark grey green of spruces in Alaska; cut boughs laid about a camp are a little fresher.
+    color: `diffuseColor.rgb *= ${sheltered ? 'vec3(1.80, 1.62, 1.42)' : 'vec3(1.87, 1.44, 1.38)'};\n${NEAR}\n${sheltered ? `if (vDry < 0.5) { ${SNOW} }` : SNOW}`,
   });
 }

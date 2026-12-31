@@ -154,7 +154,7 @@ export const lightsShow = (w: Pick<Air, 'grey'>) => 1 - ease(0.2, 0.85, w.grey);
 /** The picture of the clear sky's colours: steps round from the sun, and steps up. */
 const AIR_W = 24, AIR_H = 24;
 /** The sun's full light, as the scene's lamps count it; how much of the sky's gets in among the trees beside what level ground gets; and the exposure the sky's drawn for (World3D sets the land's). */
-const SUN = 4.6, FILL = 3.3, SHOT = 1.95;
+const SUN = 4.6, FILL = 3.3, SHOT = 2.35;
 /** How bright the open sky's light reads beside noon's, by the sun's height in degrees: eyes and cameras open up as it sinks, but not all the way. */
 const EYES: [number, number][] = [[-14, 0.004], [-10, 0.04], [-8, 0.15], [-6, 0.38], [-3, 0.74], [0, 0.86], [3, 0.92], [8, 1], [30, 1]];
 export function openAt(deg: number): number { let i = 0; while (i < EYES.length - 2 && EYES[i + 1][0] < deg) i++; const [a, x] = EYES[i], [b, y] = EYES[i + 1]; return mix(x, y, clamp((deg - a) / (b - a))); }
@@ -281,14 +281,14 @@ export class Sky {
               float face = max(dot(vec3(-dir.y * side - dir.x * p.g, upright, dir.x * side - dir.y * p.g), light), 0.0);
               float sunny = mix(1.0, smoothstep(p.b - 0.035, p.b + 0.035, going.x) * smoothstep(p.a + 0.035, p.a - 0.035, going.x), going.y);
               // Late fall: dark spruce, brown brush, russet tundra, pale rock. Then snow, on the tops from the start, lying longest where the sun is least, coming down as winter does.
-              float g = q.r * q.r * 0.24; vec3 land = g * 1.7 * mix(mix(vec3(1.32, 0.97, 0.45), vec3(1.13, 0.98, 0.74), smoothstep(0.04, 0.11, g)), vec3(0.88, 1.17, 0.52), q.a);
-              float line = mix(1080.0, -150.0, sqrt(white)), deep = q.g * q.g, snow = smoothstep(line - 160.0, line + 260.0, high + 420.0 * (0.5 - max(p.a - p.b, 0.0)) + 350.0 * (deep - 0.75));
+              float g = q.r * q.r * 0.24; vec3 land = g * 1.7 * mix(mix(vec3(1.34, 0.95, 0.46), vec3(1.00, 1.01, 0.92), smoothstep(0.045, 0.115, g + 0.05 * smoothstep(450.0, 1000.0, high))), vec3(0.88, 1.17, 0.52), q.a);
+              float line = mix(830.0, -150.0, sqrt(white)), deep = q.g * q.g, snow = smoothstep(line - 160.0, line + 260.0, high + 420.0 * (0.5 - max(p.a - p.b, 0.0)) + 350.0 * (deep - 0.75));
               land = mix(land, deep * mix(vec3(0.95, 1.0, 0.86), vec3(0.96, 0.98, 1.0), smoothstep(0.15, 0.6, deep)), snow);
               if (shine > 0.5) {
                 land *= 0.76 + 0.55 * texture2D(fog3, vec2(at * 45.0, v.y * 13.0)).r; // too far off to see what it's made of, but not that it's rough
                 if (patchy > 0.0) sunny *= 1.0 - patchy * smoothstep(0.36, 0.52, texture2D(fog3, dir * km * 0.017 + uTime * 0.00025).r); // the shadows of the clouds
               }
-              land *= (lightCol * 0.955 * face * sunny + sky * (0.6 + 0.4 * upright)) * (0.55 + 0.45 * going.y);
+              land *= (lightCol * 0.955 * face * sunny + sky * (0.6 + 0.4 * upright)) * (0.55 + 0.45 * going.y) * (1.0 + 0.35 * snow);
               // The haze is thickest low down, takes blue out of what's behind it soonest, and shines with the light of the sky there.
               float x = max(high, 20.0) / 900.0; vec3 through = exp(-km * (1.0 - exp(-x)) / x * (thick + vec3(0.0058, 0.0135, 0.0331)));
               vec3 shown = mix(pow(clear, vec3(2.2)), AgXToneMapping(land), through);
@@ -352,21 +352,21 @@ export class Sky {
     const A = this.air0, H = airAt(A, deg, this.hour), open1 = openAt(deg), all = [0, 1, 2].map((i) => H.sun[i] * Math.max(0, Math.sin(deg * Math.PI / 180)) + H.sky[i]), wb = all.map((v) => mix(1, lum(all) / Math.max(v, 1e-9), 0.45)) as RGB;
     const gain = SUN * open1 * 0.0553 / Math.max(lum(H.sky), 1e-9), tint = (c: readonly number[], k: number): RGB => [c[0] * wb[0] * gain * k, c[1] * wb[1] * gain * k, c[2] * wb[2] * gain * k];
     // Under cloud: a plain pale grey, as bright as the hour allows; and the night's own colours.
-    let gz = lerp3([0.53, 0.58, 0.63], [0.78, 0.81, 0.85], w.white * 0.8), gh = lerp3(lerp3([0.68, 0.72, 0.755], [0.84, 0.89, 0.94], winter * 0.3), [0.80, 0.83, 0.87], w.white * 0.8);
+    let gz = lerp3([0.64, 0.68, 0.72], [0.80, 0.83, 0.87], w.white * 0.8), gh = lerp3(lerp3([0.79, 0.82, 0.845], [0.87, 0.91, 0.95], winter * 0.3), [0.80, 0.83, 0.87], w.white * 0.8);
     if (storm) { gz = lerp3(gz, [0.52, 0.555, 0.60], storm); gh = lerp3(gh, [0.625, 0.655, 0.695], storm); } // so much snow in the air lets less light down through it
     const dusky = open1 ** 0.6; gz = [gz[0] * dusky, gz[1] * dusky, gz[2] * mix(1, dusky, 0.9)]; gh = [gh[0] * dusky, gh[1] * dusky, gh[2] * mix(1, dusky, 0.9)];
     let nz: RGB = lerp3([0.012, 0.018, 0.042], [0.07, 0.105, 0.20], night), nh: RGB = lerp3([0.03, 0.04, 0.07], [0.17, 0.22, 0.33], night); if (storm) { nz = lerp3(nz, [0.012, 0.015, 0.024], storm * 0.6); nh = lerp3(nh, [nh[0] * 0.8, nh[1] * 0.78, nh[2] * 0.76], storm); }
     const k = ease(0, 1, dark), late = 1 - ease(-12, -4, deg), grey = ease(0.35, 0.95, w.grey);
     // #59: what tomorrow brings shows in the colour of the sunset.
     const omen = signs.duskCol.map((v, i) => v / [255, 168, 120][i]), omenK = ease(12, 0, deg) * ease(0, 0.4, signs.k), flare = mix(1, clamp(signs.dusk, 0.3, 1.4), omenK);
-    this.paint(H, tint, SHOT * 1.25, grey, gz, gh, late, nz, nh, omen, omenK, flare, hard);
+    this.paint(H, tint, SHOT * mix(1.25, 1.75, ease(3, 14, deg)), grey, gz, gh, late, nz, nh, omen, omenK, flare, hard);
     const hor = this.low.away, zen = this.low.top, warm = this.low.toward, du = this.du;
     this.horizon.setRGB(...hor, THREE.SRGBColorSpace); this.zenith.setRGB(...zen, THREE.SRGBColorSpace);
     // A blizzard comes in waves: a wall of white, then for a moment the trees again.
     const t = U.time.value, wave = w.white * (0.5 * Math.sin(t * 0.31) + 0.3 * Math.sin(t * 0.83 + 1) + 0.2 * Math.sin(t * 1.9));
-    const see = Math.min(300, w.see * (1 + 0.6 * ease(135, 190, w.see)) * (1 - 0.3 * (w.white > 0.5 ? open : 0)) * (1 + 0.38 * wave));
+    const see = Math.min(560, w.see * (1 + 2 * ease(135, 190, w.see)) * (1 - 0.3 * (w.white > 0.5 ? open : 0)) * (1 + 0.38 * wave));
     this.lost = w.see * (1 + 0.38 * w.white) + 4;
-    this.fog.far = see; this.fog.near = w.white > 0.4 ? 2 : see * (see > 200 ? 0.2 : mix(0.22, 0.34, 1 - w.grey));
+    this.fog.far = see; this.fog.near = w.white > 0.4 ? 2 : see * (see > 200 ? 0.24 : mix(0.22, 0.34, 1 - w.grey));
     if (storm) { const back = cam.position.distanceTo(me), h = drivenHaze(gust, open, back); this.fog.far = mix(this.fog.far, h.far, storm); this.fog.near = mix(this.fog.near, h.near, storm); this.lost = mix(this.lost, drivenHaze(0, 0, back).far + 3.5, storm); }
     // The far shore fades into the wooded hills behind it, not into the sky: dark and blue in clear air, paler under snow, gone when snow or rain hides them.
     const hills = clamp((w.see - 45) / 90), wood = lerp3(lerp3([0.34, 0.44, 0.47], [0.52, 0.60, 0.64], w.grey), [0.66, 0.73, 0.80], U.snow.value * 0.75 * (1 - 0.5 * U.shed.value)), dist = lerp3(hor, [hor[0] * wood[0], hor[1] * wood[1], hor[2] * wood[2]], hills);
@@ -425,7 +425,7 @@ export class Sky {
     // The rest comes from the whole sky, and off the ground, which snow makes a second sky of.
     const blue = tint(H.sky, FILL), fill = lerp3(lerp3(blue, [lum(blue), lum(blue), lum(blue)], mix(0.48, 0.12, ease(3, -4, deg))), [0.86 * 2.1 * open1, 0.91 * 2.1 * open1, 1.0 * 2.1 * open1], w.grey * 0.95), fk = Math.max(...fill, 1e-6), nig3: RGB = [0.45, 0.55, 0.82];
     const dayK = fk * mix(1, 0.85, winter) * (1 - ease(-7, -11, deg)), nightK = mix(0.21, 0.62, night) * k;
-    this.hemi.intensity = Math.max(dayK, nightK, 0.7 * (dayK + nightK)); this.hemi.color.setRGB(...lerp3([fill[0] / fk, fill[1] / fk, fill[2] / fk], nig3, nightK / (dayK + nightK)));
+    this.hemi.intensity = Math.max(dayK, nightK, 0.7 * (dayK + nightK)); this.hemi.color.setRGB(...lerp3([fill[0] / fk, fill[1] / fk, fill[2] / fk].map((v) => mix(v, lum(fill) / fk, 0.35 * U.snow.value)) as RGB, nig3, nightK / (dayK + nightK))); // with snow about, the eye takes some of the blue of its shade for white
     const beam = sun && dark < 0.95 ? L.intensity * Math.max(0.05, Math.sin(sun.elev)) * 0.35 : 0, gr = lerp3([0.22, 0.20, 0.15].map((v) => v * mix(1, 0.4, w.grey)) as RGB, [0.72, 0.76, 0.84], U.snow.value), thrown = (i: number, sc: number) => gr[i] * (this.hemi.color.toArray()[i] + sc * beam / Math.max(this.hemi.intensity, 0.05));
     this.hemi.groundColor.setRGB(thrown(0, L.color.r) * mix(1, 0.8, k), thrown(1, L.color.g) * mix(1, 0.9, k), thrown(2, L.color.b));
     if (storm) this.hemi.intensity *= 1 - storm * mix(0.27, 0.12, k);
@@ -464,7 +464,7 @@ export class Sky {
   /** Works out the sky's colours on screen, when they've changed enough to see. */
   private paint(H: Hour, tint: (c: readonly number[], k: number) => RGB, shot: number, grey: number, gz: RGB, gh: RGB, late: number, nz: RGB, nh: RGB, omen: number[], omenK: number, flare: number, hard: number) {
     const key = [this.deg * 12, grey * 60, late * 80, gz[0] * 150, gh[0] * 150, nz[2] * 300, nh[2] * 300, omenK * 40, flare * 40, hard * 25].map(Math.round).join(); if (key === this.painted) return; this.painted = key;
-    const A = this.air0, data = this.airPic.image.data as Uint16Array, half = THREE.DataUtils.toHalfFloat, from = [0, 0, 0], at = (i: number, j: number, k: number) => H.look[(j * A.turns + i) * 3 + k], L = this.low, fire = ease(7, 1, this.deg) * ease(-8, -3, this.deg);
+    const A = this.air0, data = this.airPic.image.data as Uint16Array, half = THREE.DataUtils.toHalfFloat, from = [0, 0, 0], at = (i: number, j: number, k: number) => H.look[(j * A.turns + i) * 3 + k], L = this.low, day = ease(4, 14, this.deg), fire = ease(7, 1, this.deg) * ease(-8, -3, this.deg);
     for (const c of [L.away, L.toward, L.top]) c.fill(0);
     for (let j = 0; j < AIR_H; j++) for (let i = 0; i < AIR_W; i++) {
       const x = i / (AIR_W - 1) * (A.turns - 1), y = j / (AIR_H - 1) * (A.ups - 1), p = Math.min(A.turns - 2, Math.floor(x)), q = Math.min(A.ups - 2, Math.floor(y)), u = x - p, v = y - q, up = (j / (AIR_H - 1)) ** 2, side = Math.max(0, 1 - i / (AIR_W - 1) * 1.6) * Math.exp(-up * 5), pale = 0.4 * Math.exp(-up * 7) * (1 - side) * ease(0, 5, this.deg), blue = ease(4, -4, this.deg) * (1 - 0.75 * side);
@@ -472,6 +472,8 @@ export class Sky {
       // Haze takes some colour out of the air low down; and at dusk the sky overhead is bluer to the eye than the sums say.
       const l = lum(from); for (let k = 0; k < 3; k++) from[k] = mix(from[k], l * [0.90, 0.99, 1.16][k], pale) * mix(1, [0.62, 0.92, 1.35][k], blue);
       // In a cold spell it's hard and pale: the ice in the air takes the depth out of the blue, most of all low down.
+      // By day it's a deep clear blue, as it is so far north; the film would wash that out, so it's given back beforehand.
+      if (day > 0) { const m = lum(from); for (let k = 0; k < 3; k++) from[k] = Math.max(0, m + (from[k] - m) * (1 + 0.42 * day * (1 - 0.8 * hard))); }
       if (hard > 0) { const h2 = hard * (0.34 + 0.34 * Math.exp(-up * 3)) * (1 - 0.7 * side), l2 = lum(from) * (1 + 0.35 * hard * up); for (let k = 0; k < 3; k++) from[k] = mix(from[k], l2 * [0.86, 1.0, 1.2][k], h2); }
       // Round a sun on the skyline the colours are deep, not washed out: gold low down, rose above it.
       if (fire > 0 && side > 0) { const m = lum(from), f = fire * side; for (let k = 0; k < 3; k++) from[k] = Math.max(0, m + (from[k] - m) * (1 + 0.55 * f)) * mix(1, [1.22, 0.93, 0.72][k], f); }
