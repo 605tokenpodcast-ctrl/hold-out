@@ -86,6 +86,8 @@ function plainCraft(kind: Ride, floats: boolean): Craft {
   return { root, spin, kind, free: () => dispose(root) };
 }
 
+/** How much lower a floatplane sits once it's down and its floats take its weight: near half of each under water (metres). */
+const SITS = 0.2;
 /** Metres above the ground at full height. */
 const HIGH: Record<Ride, number> = { boat: 0, plane: 19, heli: 17 };
 
@@ -100,19 +102,19 @@ export function medic(): Person { const p = new Person('medic'); p.update(0, 0, 
 /** One craft and its two medics on stage at a time. */
 export class RideShow {
   readonly group = new THREE.Group();
-  private c: Craft | null = null;
+  private c: Craft | null = null; private afloat = false;
   private medics: { p: Person; stride: number; speed: number }[] = [];
   at = new THREE.Vector3();
   constructor(private floor: (x: number, y: number) => number) {}
 
-  start(kind: Ride, floats = false) { this.stop(); this.c = craft(kind, floats); this.group.add(this.c.root); }
+  start(kind: Ride, floats = false) { this.stop(); this.c = craft(kind, floats); this.afloat = floats && kind === 'plane'; this.group.add(this.c.root); }
   pose(p: RidePose | null, dt: number, bank = 0, high?: number) {
     const c = this.c;
     if (!c) return;
     c.root.visible = !!p;
     if (!p) return;
     const base = Math.max(c.kind === 'heli' ? this.floor(p.x, p.y) : 0, p.alt > 0.02 ? 0 : -9, c.kind === 'boat' ? 0 : this.floor(p.x, p.y));
-    this.at.set(p.x * S, base + p.alt * (high ?? HIGH[c.kind]) - (c.kind === 'boat' ? 0.1 : 0), p.y * S);
+    this.at.set(p.x * S, base + p.alt * (high ?? HIGH[c.kind]) - (c.kind === 'boat' ? 0.1 : this.afloat ? SITS * (1 - clamp(p.alt / 0.02)) : 0), p.y * S);
     c.root.position.copy(this.at);
     c.root.rotation.set(c.kind === 'heli' ? -0.08 * p.alt : p.alt > 0.02 && p.alt < 0.9 ? 0.12 : 0, facing(Math.cos(p.heading), Math.sin(p.heading)), bank, 'YXZ');
     if (c.kind === 'heli') { c.spin[0].rotation.y += dt * 24; c.spin[1].rotation.x += dt * 40; }
@@ -120,7 +122,7 @@ export class RideShow {
   }
   /** `care`: who the first medic is looking over (tiles), and how far in it has come. */
   people(list: MedicPose[], dt: number, now: number, care?: { x: number; y: number; k: number }) {
-    while (this.medics.length < list.length) { const p = new Person('medic'); this.group.add(p.root); this.medics.push({ p, stride: 0, speed: 0 }); }
+    while (this.medics.length < list.length) { const p = new Person('medic'); if (this.medics.length % 2) p.tan(0xb08a70); this.group.add(p.root); this.medics.push({ p, stride: 0, speed: 0 }); }
     this.medics.forEach((m, i) => {
       let q = list[i];
       const tend = q && care && !i ? care.k : 0;

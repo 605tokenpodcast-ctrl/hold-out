@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import type { Game } from '../../src/sim/game';
 import { tool, toolsReady } from './gear';
 import { BONE, BONES, bowSaw, toolShape } from './figure';
-import { Build, clamp, mix } from './kit';
+import { Build, clamp, mix, trs } from './kit';
 import type { Person } from './people';
 import { quiverKey, quiverNow, quiverShape } from './quiver';
 
@@ -36,13 +36,19 @@ const HIP = new V3(0.2, -0.44, 0.07), HELD = new Q4().setFromRotationMatrix(new 
 /** Where the pack's joint is on your back, from the chest's. */
 const REST_AT = BONES[BONE.pack].at.clone().sub(BONES[BONES[BONE.pack].parent].at);
 
+/** A length of a bow's limb with its grain running along it, lighter and darker, worn along the edges. */
+function stave(size: V, seed: number): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(...size, 5, 4, 1), p = g.attributes.position, col = new Float32Array(p.count * 3), c = new THREE.Color('#5e3f24');
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i) / size[0], y = p.getY(i) * 30 + seed * 3, k = 0.9 + 0.09 * Math.sin(x * 19 + 0.5 * Math.sin(y)) + 0.07 * Math.sin(x * 41 + y * 0.6) - 0.3 * Math.abs(x) ** 3; col.set([c.r * k, c.g * k * 0.97, c.b * k * 0.92], i * 3); }
+  return g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+}
 /** The bow, strung, its middle at 0 and its string behind (+z): just as long and as bent as the one an act takes in hand (acts/gather.ts). */
 export function bowShape(b: Build, mat: THREE.Material): Build {
   b.log(mat, [0, -0.2, 0.004], [0, -0.05, -0.003], 0.0125, '#5b371d', 0.0165, 8).log(mat, [0, -0.06, -0.003], [0, 0.045, -0.003], 0.0175, '#2a1c12', 0.0175, 8).log(mat, [0, 0.045, -0.003], [0, 0.2, 0.004], 0.0165, '#5b371d', 0.0125, 8);
   for (const s of [1, -1]) {
     const in_ = Math.cos(0.1), a = Math.sin(0.1), out = Math.cos(0.24), c = Math.sin(0.24), mid: V = [0, s * (0.185 + 0.262 * in_), 0.262 * a], tip: V = [0, mid[1] + s * 0.248 * out, mid[2] + 0.248 * c - 0.016];
-    for (let i = 0; i < 3; i++) { const t = 0.045 + i * 0.09; b.box(mat, [0, s * (0.185 + t * in_), t * a - 0.0035 * (i - 1) ** 2], [mix(0.036, 0.029, i / 2), 0.096, mix(0.014, 0.012, i / 2)], i % 2 ? '#8a5b32' : '#83552e', [s * 0.1, 0, 0]); }
-    for (const [t, w, d, l] of [[0.05, 0.027, 0.0115, 0.108], [0.143, 0.021, 0.0105, 0.09], [0.215, 0.0165, 0.01, 0.066]] as const) b.box(mat, [0, mid[1] + s * t * out, mid[2] + t * c], [w, l, d], '#83552e', [s * 0.24, 0, 0]);
+    for (let i = 0; i < 3; i++) { const t = 0.045 + i * 0.09; b.add(mat, stave([mix(0.036, 0.029, i / 2), 0.096, mix(0.014, 0.012, i / 2)], i), 0xffffff, trs([0, s * (0.185 + t * in_), t * a - 0.0035 * (i - 1) ** 2], [s * 0.1, 0, 0])); }
+    for (const [t, w, d, l] of [[0.05, 0.027, 0.0115, 0.108], [0.143, 0.021, 0.0105, 0.09], [0.215, 0.0165, 0.01, 0.066]] as const) b.add(mat, stave([w, l, d], t * 40), 0xffffff, trs([0, mid[1] + s * t * out, mid[2] + t * c], [s * 0.24, 0, 0]));
     b.box(mat, tip, [0.014, 0.03, 0.0095], '#2a1c12', [s * -0.12, 0, 0]).log(mat, tip, [0, 0.05, 0.16], 0.0019, '#d9d2bd', 0.0019, 4);
   }
   return b;

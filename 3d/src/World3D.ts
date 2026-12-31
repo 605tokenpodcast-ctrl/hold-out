@@ -289,7 +289,7 @@ export default class World3D implements World {
   restored() { this.plants['baked'] = ''; this.ready = false; this.soon.again(); this.sunCasts(); this.casts.stale(); this.room?.stale(); this.glow.again(); }
   /** What isn't there when a run starts, for `soon`, the likeliest first: camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
   private coming(): Coming[] {
-    const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain, wick, haze } = this.walls ??= new RoomMats(this.tex, this.casts.shade), room = [wall, pack, floor, bough, view, glint, rain, wick, haze], camp = [...this.you.stuffs.all, ...Object.values(c.gear ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
+    const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain, wick, haze, yard } = this.walls ??= new RoomMats(this.tex, this.casts.shade), room = [wall, pack, floor, bough, view, glint, rain, wick, haze, yard], camp = [...this.you.stuffs.all, ...Object.values(c.gear ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
     return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...this.hunt.coming(), ...this.far.coming(), ...rideStuffs(), ...(modelReady('medic') ? [medic] : [])];
   }
   private pxH = 900; private pxFov = 56;

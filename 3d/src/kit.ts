@@ -321,7 +321,7 @@ const grained = (m: Stuff): m is Grain => 'strip' in m;
 /** A number 0..1 from a place, so each log has its own part of the grain, the same every time. */
 const from = (a: V, k: number) => { const n = Math.sin(a[0] * 12.9 + a[1] * 78.2 + a[2] * 37.7 + k * 9.1) * 43758.5; return n - Math.floor(n); };
 type V = [number, number, number];
-const v3 = (a: V) => new THREE.Vector3(...a);
+export const v3 = (a: V) => new THREE.Vector3(...a);
 
 /** Steel among painted colours: grey, and lighter than rubber. */
 export const STEEL = 'smoothstep(0.35, 0.12, 1.0 - min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)) / max(max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), 0.001)) * smoothstep(0.014, 0.05, diffuseColor.g)';

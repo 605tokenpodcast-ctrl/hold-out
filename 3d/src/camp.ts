@@ -25,7 +25,7 @@ import { logsIn } from '../../src/sim/wood';
 import { PLACE_KILL, PLACE_LODGE, type TapKind } from '../../src/game/tap';
 import { plumeFor } from '../../src/game/plume';
 import { shedNow } from '../../src/game/winter-look';
-import { Build, S, TIMBER, U, clamp, dispose, ease, hide, homely, mix, patch, rand, trs, type Grain, mossRoll } from './kit';
+import { Build, S, TIMBER, U, clamp, dispose, ease, hide, homely, mix, patch, rand, trs, type Grain, mossRoll, v3, woodLog } from './kit';
 import { facing } from './animals';
 import { Kill, flayed, killReady } from './kill';
 import { gutsAt, gutsKind } from './guts';
@@ -1168,7 +1168,7 @@ function boughs(b: Build, M: CampMats, o: V, u: V, v: V, up: V, seed: number, wi
   const line = (t: number, lift: number, dark: number) => { for (let i = 0; i < w; i++) {
     const s = (i / nu - 0.5) * (1 + (wide - 1) * t), x = s * U / Math.max(1, wide), y = t * W, n = sway(x * 3, y * 2, seed), thin = worn ? clamp((sway(x * 2.1, y * 1.5, seed + 31) + 0.45 * sway(x * 5.7, y * 3.1, seed + 33) - 0.22) / 0.3) : 0, h = within ? 0 : lift + 0.022 * n - 0.17 * thin, d = within ? 0 : 0.035 * sway(x * 5.3, y * 7, seed + 5), T = t + d / W, k = dark * (0.88 + 0.16 * sway(x * 1.1, y * 1.4, seed + 9)) * (1 - 0.72 * thin);
     pos.push(o[0] + u[0] * s + v[0] * T + up[0] * h, o[1] + u[1] * s + v[1] * T + up[1] * h, o[2] + u[2] * s + v[2] * T + up[2] * h); uv.push((x + seed * 0.37) / TILE, -y / TILE);
-    if (within) col.push(k * 1.5, k * 0.98, k * 0.55); else col.push(k * 1.22, k * 1.1, k * 0.86);
+    if (within) col.push(k * 1.12, k * 0.96, k * 0.68); else col.push(k * 1.22, k * 1.1, k * 0.86);
   } };
   if (within) for (let j = 0; j <= 6; j++) line(j / 6, 0, 0.8); else for (let j = 0; j < rows; j++) { line(j / rows, 0.02, 0.78); line((j + 1.12) / rows, 0.075, 1.12); }
   const lines = pos.length / 3 / w; for (let j = 0; j < lines - 1; j++) for (let i = 0; i < nu; i++) { const a = j * w + i, c = a + w; if (turn) ix.push(a, c, a + 1, a + 1, c, c + 1); else ix.push(a, a + 1, c, a + 1, c + 1, c); }
@@ -1210,6 +1210,18 @@ function fringe(b: Build, M: CampMats, from: V, to: V, drop: V, out: V, seed: nu
   const turn = ((to[1] - from[1]) * drop[2] - (to[2] - from[2]) * drop[1]) * out[0] + ((to[2] - from[2]) * drop[0] - (to[0] - from[0]) * drop[2]) * out[1] + ((to[0] - from[0]) * drop[1] - (to[1] - from[1]) * drop[0]) * out[2] > 0;
   for (let i = 0; i < n; i++) { const a = i * 2; if (turn === dry) ix.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); else ix.push(a, a + 2, a + 1, a + 2, a + 3, a + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(ix); b.add(M.eaves, g);
+}
+/** Whole boughs laid up on a slope or a wall, seen from beneath: `foot` and `top` are its lower and upper edges, each from end to end, `out` the way it faces; `across` lengths of them side by side, tips down, some gone brown. Needs `laidReady`. */
+export function boughWall(b: Build, M: CampMats, foot: [V, V], top: [V, V], out: V, seed: number, across: number, k = 1) {
+  const n = v3(out).normalize(), at = (f: number, d: number) => v3(top[0]).lerp(v3(top[1]), f).lerp(v3(foot[0]).lerp(v3(foot[1]), f), d), r = rand(seed * 17 + 3);
+  for (let i = 0; i < across; i++) for (const [d0, d1] of [[0.4, 1.02], [-0.03, 0.62]]) { // the lower ones first, the upper lapped over them
+    const g = laid('bed'), p = g.attributes.position, N = g.attributes.normal, c = g.attributes.color, turn = r() < 0.5 ? -1 : 1, f0 = (i - 0.12 + 0.1 * r()) / across, f1 = (i + 1.12 - 0.1 * r()) / across, tone = k * (0.8 + 0.35 * r()), old = r() < 0.4 ? 0.55 : 0.15 * r(), mid = at((f0 + f1) / 2, (d0 + d1) / 2), X = at(f1, (d0 + d1) / 2).sub(at(f0, (d0 + d1) / 2)).normalize(), Z = at((f0 + f1) / 2, d1).sub(mid).normalize();
+    for (let j = 0; j < p.count; j++) {
+      const q = at(clamp(mix(f0, f1, clamp(p.getX(j) * turn / BED[0] + 0.5))), clamp(mix(d0, d1, p.getZ(j) / BED[1] + 0.5))).addScaledVector(n, p.getY(j) * 0.6 - 0.05), m = X.clone().multiplyScalar(N.getX(j) * turn).addScaledVector(n, N.getY(j)).addScaledVector(Z, N.getZ(j)).normalize();
+      p.setXYZ(j, q.x, q.y, q.z); N.setXYZ(j, m.x, m.y, m.z); c.setXYZ(j, c.getX(j) * tone * (1 + 0.5 * old), c.getY(j) * tone * (1 - 0.12 * old), c.getZ(j) * tone * (1 - 0.35 * old)); g.attributes.uv.setX(j, g.attributes.uv.getX(j) + DRY);
+    }
+    b.add(M.laid!.boughs, g);
+  }
 }
 /** How wide and long the bed built in Blender is, and how high the pad under it. */
 const BED = [1.5, 1.9, 0.16] as const;
@@ -1253,6 +1265,13 @@ function cord(b: Build, M: CampMats, at: V, r: number, steep = false) {
   for (let i = 0; i < 4; i++) b.add(M.plain, new THREE.TorusGeometry(r, 0.009, 4, 10), i % 2 ? '#a08e66' : '#8a7853', trs([at[0], at[1] + (i - 1.5) * 0.02, at[2]], [0.5 + i * 0.12, i % 2 ? 0.75 : 2.35, 0]));
 }
 export const WEATHERED = ['#c9b79c', '#b8a588', '#d3bf9e', '#ab997f', '#c2ab88'];
+/** The same logs out of doors after years of rain and sun: some still gold, most going grey, a few nearly silver, as on Proenneke's cabin. */
+const SILVERED = ['#c4ab86', '#a89b88', '#cdb48b', '#94897a', '#b59a77', '#9f9484', '#bba17a', '#887e71'];
+/** Cuts the ends of a log lying across a gable (along y, up along -x) aslant, `lean` along for each metre up; `half` is half its length. */
+function aslant(g: THREE.BufferGeometry, half: number, lean: number): THREE.BufferGeometry {
+  const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) * Math.max(0.05, 1 + p.getX(i) * lean / half));
+  return g;
+}
 
 /** How far the thaw has let the roof of a snow shelter down (metres), in a few steps, by its wear: none till it's worn enough for you to heap fresh snow on it. */
 export const sagOf = (wear: number) => (wear < SAG_MEND_FROM ? 0 : 0.2 + 0.15 * Math.min(3, Math.floor((wear - SAG_MEND_FROM) / 19)));
@@ -1391,6 +1410,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
         if (!R) fringe(b, M, at(1, z0 + 0.1), at(1, z1 - 0.12), [s * 0.16, -0.24, 0], out, seed + s);
         if (!done) continue;
         boughs(b, M, [0, top, zm], [0, 0, -len + 0.04], [s * w, -top, 0], [-s * nx, -ny, 0], seed + s, true);
+        if (R) boughWall(b, M, [[s * w, 0, z0 - 0.06], [s * w, 0, z1 + 0.06]], [[0, top, z0 - 0.06], [0, top, z1 + 0.06]], [-s * nx, -ny, 0], seed + s, 3, 2.4);
         if (R) continue;
         for (const [z, d] of [[z0 + 0.1, 1], [z1 - 0.1, -1]]) fringe(b, M, at(0, z), at(1, z), [s * 0.04, -0.16, d * 0.2], out, seed + s * 2 + d);
         fringe(b, M, [-s * 0.05, top + 0.17, z0 + 0.16], [-s * 0.05, top + 0.17, z1 - 0.16], [s * 0.32, -0.36, 0], out, seed + s * 3); // over the ridge, from either side
@@ -1436,7 +1456,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
   // (After photographs of Richard Proenneke's cabin on Upper Twin Lake and the trappers' cabins about Lake Clark.)
   // Till it's finished it's as much as has been done: a log or two more on the walls each time, round by round; the gables and the roof's poles; and then earth and moss on those, moss in the walls and the chimney going up.
   const wall = 2.0, peak = 3.15, R = 0.133, door = 0.48, [sides, ends] = done ? [8, 8] : CABIN_ROWS[step];
-  const tint = () => WEATHERED[Math.floor(r() * 5)], stick = () => 0.24 + r() * 0.12;
+  const tint = () => SILVERED[Math.floor(r() * SILVERED.length)], stick = () => 0.24 + r() * 0.12;
   const beam = (a: V, c: V, rr = R) => { const t = 1 + (r() - 0.5) * 0.06; b.log(M.wood, a, c, rr * t, tint(), rr * (2 - t), 10); };
   for (let j = -2; j < Math.max(sides, ends); j++) {
     const y = 0.127 + j * 0.25;
@@ -1455,10 +1475,16 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     for (const s of [-1, 1]) b.add(M.duff, mossRoll([s * w, y, z0], [s * w, y, z1], [s, 0, 0])).add(M.duff, mossRoll([s * w, y + 0.1, z0], [s * door, y + 0.1, z0], [0, 0, 1]));
     b.add(M.duff, mossRoll([-w, y + 0.1, z1], [w, y + 0.1, z1], [0, 0, -1]));
   }
+  // River stones under the bottom logs, sunk where the ground is high and showing where it falls away.
+  if (hgt > 0) {
+    const q = rand(seed * 13 + 5), foot = (x: number, z: number, big = 1) => stone(b, M.rock, Math.floor(q() * 12), [x + (q() - 0.5) * 0.06, ground(x, z) - 0.02 + 0.05 * q(), z + (q() - 0.5) * 0.06], [(0.44 + 0.2 * q()) * big, (0.3 + 0.12 * q()) * big, (0.36 + 0.12 * q()) * big], ['#8b8375', '#a1977f', '#7d7668', '#94836b'][Math.floor(q() * 4)], [(q() - 0.5) * 0.3, q() * 6.28, (q() - 0.5) * 0.3]);
+    for (const x of [-w, w]) { for (const z of [z0, z1]) foot(x, z, 1.35); for (let z = z0 - 0.5; z > z1 + 0.3; z -= 0.42 + 0.2 * q()) foot(x + Math.sign(x) * 0.05, z); }
+    for (let x = -w + 0.45; x < w - 0.3; x += 0.42 + 0.2 * q()) { foot(x, z1 - 0.05); if (x > 0.75) foot(x, z0 + 0.05); }
+  }
   const F = done && frontReady(); if (!F) for (const x of [-door, door]) b.plank(M.wood, [x, 0.95, z0], [0.1, 1.95, 0.33], '#a58f70');
   if (!done && step < 7) { b.tone((_, y) => 0.6 + 0.4 * clamp(y / 0.4 + 0.1)); return; }
-  // Gables, with a backing so no daylight shows at their stepped ends.
-  for (const z of [z0, z1]) for (let j = 0; j < 5; j++) { const t = 1 - (j + 0.4) / 5; beam([-w * t - 0.1, wall + 0.12 + j * 0.23, z], [w * t + 0.1, wall + 0.12 + j * 0.23, z], 0.124); }
+  // Gables, each log cut off aslant under the roof's poles, with a backing so no daylight shows between them.
+  for (const z of [z0, z1]) for (let j = 0; j < 5; j++) { const y = wall + 0.12 + j * 0.23, lean = (w + 0.45) / (peak - wall + 0.18), x = (peak + 0.18 - 0.05 - y) * lean - 0.01; b.add(M.wood, aslant(woodLog(M.wood, [-x, y, z], 0.124, 0.12, x * 2, tint(), new THREE.Vector3(1, 0, 0)), x, lean), 0xffffff, trs([0, y, z], [0, 0, -Math.PI / 2])); }
   for (const z of [z0 - 0.03, z1 + 0.03]) b.add(M.duff, tri(w + 0.1, peak - wall + 0.08, 0), chink, trs([0, wall, z]));
   // Inside the doorway it falls away into the dark.
   const within = (x: number, y: number, z: number) => (done || step > 7) && z < z0 - 0.14 && z > z1 + 0.14 && Math.abs(x) < w - 0.06 && y < 2.2;
@@ -1529,7 +1555,7 @@ const HINGE: V = [-0.5, 0, 0.19 - BODY.cabin.near], AJAR = 0.95 - Math.PI;
 const LATCH = 0.36, ROUND = 0.96;
 /** The door of a cabin (#245), by itself on its hinge: built in Blender, or till that's come split boards on leather hinges, wide and high enough to lap over its frame. */
 function leaf(b: Build, M: CampMats, seed: number) {
-  if (frontReady()) { b.add(M.bark.mat, front('door')).add(M.plain, front('door_plain')); return; }
+  if (frontReady()) { b.add(M.bark.mat, front('door')).add(M.plain, front('door_plain')).box(M.plain, [0.495, 0.945, 0], [0.93, 1.74, 0.014], '#2b2015'); return; } // (its boards lie close: no daylight between them)
   const r = rand(seed * 31 + 9);
   for (let i = 0; i < 6; i++) b.plank(M.wood, [0.085 + i * 0.163, 0.94 + (r() - 0.5) * 0.03, 0], [0.158, 1.84 + r() * 0.04, 0.045], WEATHERED[Math.floor(r() * 5)], [0, 0, (r() - 0.5) * 0.006]);
   for (const y of [0.38, 1.45]) b.plank(M.wood, [0.49, y, 0.04], [0.11, 0.9, 0.035], '#a58f70', [0, 0, 1.57]).plank(M.wood, [0.5, y, -0.04], [0.11, 0.8, 0.035], '#a58f70', [0, 0, 1.57]);
