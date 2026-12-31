@@ -113,6 +113,8 @@ export class Stalk {
   readonly group = new THREE.Group();
   /** The shot, once it's away. */
   shot: Shot | null = null;
+  /** The animal (beastair.ts). */
+  get creature() { return this.m; }
   private m: Creature; private hands: Hands; private plain = new THREE.MeshLambertMaterial({ vertexColors: true });
   private el: HTMLElement; private dot: HTMLElement; private heart: HTMLElement; private mark: HTMLElement; private teach: boolean; private btn: HTMLButtonElement; private leave: HTMLButtonElement;
   /** Milliseconds since it showed. */
@@ -265,7 +267,7 @@ export class Stalk {
   private c = new THREE.Vector3();
   private strike(_dt: number) {
     const w = this.away!, big = !!BUILD[this.q.kind].neck, hit = w.hit.where !== 'miss';
-    w.struck = true; this.el.classList.add('told');
+    w.struck = true; if (w.hit.where === 'vitals') this.m.alive = false; this.el.classList.add('told');
     this.say(w.hit.where === 'vitals' ? 'A clean hit.' : w.hit.where === 'body' ? `Hit, but not clean: ${w.hit.wide.replace('over its back', 'too high').replace('low, under it', 'too low').replace('ahead of it', 'too far forward').replace('behind it', 'too far back')} of the heart. It runs, and you'll have to follow the blood.` : `A miss, ${w.hit.wide}.`); w.stand = standAt(this.q, this.shot![0] + w.hit.ms, this.fright);
     if (hit) {
       sound.work('hit', 0);

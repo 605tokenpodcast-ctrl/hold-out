@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { hash2 } from '../../src/sim/rng';
 import { S, U } from './kit';
+import { IN_SHADE } from './shade';
 import { PRINT_DEEP, PRINT_LEVEL, PRINT_WIDE, PRINTS, type PrintCell, type Textures } from './paint';
 
 /** What a puff looks like: a plain soft dot, thin wisps (steam, breath), or a billow of smoke. The cells of `puff` in paint.ts. */
@@ -272,6 +273,13 @@ export const LIGHT_IN = {
     uniform sampler2DShadow directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];
     uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];
   #endif
+  #if defined( USE_SHADOWMAP ) && NUM_SPOT_LIGHT_SHADOWS > 0
+    struct SpotLightShadow { float shadowIntensity; float shadowBias; float shadowNormalBias; float shadowRadius; vec2 shadowMapSize; };
+    uniform SpotLightShadow spotLightShadows[ NUM_SPOT_LIGHT_SHADOWS ];
+    uniform sampler2DShadow spotShadowMap[ NUM_SPOT_LIGHT_SHADOWS ];
+    uniform mat4 spotLightMatrix[ NUM_SPOT_LIGHT_SHADOWS ];
+    ${IN_SHADE}
+  #endif
   uniform float expo; varying vec3 beam, shade, q;
   vec3 most, rest, way; float top;
   void take( vec3 light, vec3 dir, vec3 n ) { light *= max( dot( n, dir ), 0.0 ); float t = max( light.r, light.b ); if ( t > top ) { rest += most; most = light; way = dir; top = t; } else rest += light; }`,
@@ -282,6 +290,13 @@ export const LIGHT_IN = {
       if ( directionalLightShadows[ 0 ].shadowIntensity > 0.0 ) {
         vec3 s = ( directionalShadowMatrix[ 0 ] * vec4( world.xyz + up * directionalLightShadows[ 0 ].shadowNormalBias, 1.0 ) ).xyz;
         if ( all( greaterThan( s, vec3( 0.0 ) ) ) && all( lessThan( s, vec3( 1.0 ) ) ) ) open = texture( directionalShadowMap[ 0 ], vec3( s.xy, s.z + directionalLightShadows[ 0 ].shadowBias ) );
+      }
+    #endif
+    vec2 dim = vec2( 1.0 ); // what gets here of the nearest fire's light, and of the headlamp's (shade.ts)
+    #if defined( USE_SHADOWMAP ) && NUM_SPOT_LIGHT_SHADOWS > 0
+      if ( spotLightShadows[ 0 ].shadowIntensity > 0.0 ) {
+        vec4 to = spotLightMatrix[ 0 ] * vec4( world.xyz + up * 0.03, 1.0 ), s = inShade( to ); float gets = 1.0 - spotLightShadows[ 0 ].shadowIntensity * s.w * ( 1.0 - texture( spotShadowMap[ 0 ], s.xyz ) );
+        if ( to.w > 2.5 ) dim.y = gets; else dim.x = gets;
       }
     #endif
     // The strongest light throws the shadows (the sun, a fire, the headlamp); all the others are taken to come from everywhere, like the sky's.
@@ -296,10 +311,10 @@ export const LIGHT_IN = {
       IncidentLight b;
     #endif
     #if NUM_POINT_LIGHTS > 0
-      for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) { getPointLightInfo( pointLights[ i ], mid, b ); float t = top; take( b.color, b.direction, n ); if ( top > t ) soft = 0.2; }
+      for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) { getPointLightInfo( pointLights[ i ], mid, b ); float t = top; take( i == 0 ? b.color * dim.x : b.color, b.direction, n ); if ( top > t ) soft = 0.2; }
     #endif
     #if NUM_SPOT_LIGHTS > 0
-      for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) { getSpotLightInfo( spotLights[ i ], mid, b ); take( b.color, b.direction, n ); }
+      for ( int i = 0; i < NUM_SPOT_LIGHTS; i ++ ) { getSpotLightInfo( spotLights[ i ], mid, b ); take( b.color * dim.y, b.direction, n ); }
     #endif
     vec3 all3 = max( most + rest, vec3( 1e-4 ) ), l = vec3( dot( way, r ), dot( way, d ), max( dot( way, n ), 0.05 ) );
     beam = l / l.z; shade = rest / all3; q = 0.317 * pow( all3 * ${white} * expo * RECIPROCAL_PI, vec3( -0.84 ) );`,

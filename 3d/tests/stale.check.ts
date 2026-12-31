@@ -9,9 +9,10 @@ import type { Land } from '../src/land';
 import type { Textures } from '../src/paint';
 import type { Plants } from '../src/plants';
 import { Room, RoomMats } from '../src/room';
-import { smokeAt } from '../src/stale';
+import { pace } from '../src/pace';
+import { shaftIn, smokeAt } from '../src/stale';
 
-const was = { dpr: view.dpr, sharp: view.canBeSharp }; afterEach(() => { view.dpr = was.dpr; view.canBeSharp = was.sharp; });
+const was = { dpr: view.dpr, sharp: view.canBeSharp, level: pace.level }; afterEach(() => { view.dpr = was.dpr; view.canBeSharp = was.sharp; pace.level = was.level; });
 interface Own { smoke: { p: Float32Array; v: Float32Array; life: Float32Array }; haze: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> } }
 const NOON = 45 * 1440 + 12 * 60;
 const come = (stale: number | undefined, o: { shut?: boolean; type?: string; minute?: number; fire?: boolean } = {}) => {
@@ -83,5 +84,28 @@ describe('stale air in a cabin (#268)', () => {
 
   it('stands clear of you wherever you go, or its lowest sheet would cut you off at the waist', () => {
     const c = come(0.9), you = () => (c.u().you.value as THREE.Vector2).toArray(); c.stay(0.1); expect(you()).toEqual([c.room.pos.x, c.room.pos.z]); c.room.pos.x = -0.4; c.room.pos.z = -0.2; c.stay(0.1); expect(you()).toEqual([-0.4, -0.2]);
+  });
+});
+
+describe('daylight in the fresh air of a cabin (#316)', () => {
+  it('shows best with a low sun that shines in at that wall, under a clear sky; less with it high, behind the cabin or under cloud, and never at night', () => {
+    const best = shaftIn(9, 0.9, 0.05, 1); expect(best).toBeGreaterThan(0.8); expect(best).toBeLessThanOrEqual(1);
+    for (const [deg, square, grey] of [[30, 0.9, 0.05], [9, -0.7, 0.05], [9, 0.9, 0.95]] as const) { const k = shaftIn(deg, square, grey, 1); expect(k).toBeLessThan(best * 0.65); expect(k, 'but there is daylight').toBeGreaterThan(0.05); }
+    expect(shaftIn(9, 0.9, 1, 1)).toBeLessThan(shaftIn(9, -0.7, 0.05, 1)); expect(shaftIn(-12, 0.9, 0.05, 0)).toBe(0);
+    for (let g = 0; g < 1; g += 0.1) expect(shaftIn(9, 0.9, g + 0.1, 1)).toBeLessThanOrEqual(shaftIn(9, 0.9, g, 1));
+  });
+  /** A cabin with fresh air in it, and the sun before its door. */
+  const fresh = (o: Parameters<typeof come>[1] = {}, stale = 0) => { view.dpr = 2; view.canBeSharp = true; pace.level = 0; const c = come(stale, { shut: false, ...o }); c.room.sun = { deg: 9, square: 0.9, grey: 0.05 }; c.stay(0.1); return c; };
+  const lit = (c: ReturnType<typeof come>) => c.u().fresh.value as number, motes = (c: ReturnType<typeof come>) => c.u().motes.value as number;
+  it('falls in at an open door, or at the window when that is shut, with a few motes in it; far less than in smoke', () => {
+    const open = fresh(), shut = fresh({ shut: true }), smoky = fresh({}, 0.9); for (const c of [open, shut]) { c.stay(4); expect(lit(c)).toBeGreaterThan(0.02); expect(lit(c)).toBeLessThan(smoky.beam()); expect(motes(c)).toBeGreaterThan(0); expect(motes(c)).toBeLessThan(40); }
+    expect((open.u().from.value as THREE.Vector3).x).toBeLessThan(0.3); expect((shut.u().from.value as THREE.Vector3).x).toBeGreaterThan(1); for (const c of [open, shut, smoky]) c.room.dispose();
+  });
+  it('is gone at night, and leaves the smoke as it was', () => {
+    const night = fresh({ minute: NOON + 600 }); expect(lit(night)).toBeLessThan(0.002); const smoky = fresh({}, 0.9), was = smoky.beam(); smoky.room.sun = { deg: -9, square: -1, grey: 1 }; smoky.stay(0.1); expect(smoky.beam()).toBeCloseTo(was, 6); night.room.dispose(); smoky.room.dispose();
+  });
+  it('is simpler on slow devices, and not there on the slowest or on fast graphics; whoever wants less motion gets no motes', () => {
+    const c = fresh(), all = motes(c); pace.level = 3; c.stay(0.1); expect(lit(c)).toBeGreaterThan(0); expect(motes(c)).toBeLessThan(all * 0.6); expect(motes(c)).toBeGreaterThan(0); pace.level = 5; c.stay(0.1); expect(lit(c)).toBe(0); expect(motes(c)).toBe(0);
+    pace.level = 0; c.stay(0.1); expect(motes(c)).toBe(all); c.room.watch(null, 0, 0, 0, true); c.stay(0.1); expect(lit(c)).toBeGreaterThan(0); expect(motes(c)).toBe(0); c.room.watch(null, 0, 0, 0, false); view.dpr = 1; c.stay(0.1); expect(lit(c)).toBe(0); expect(motes(c)).toBe(0); c.room.dispose();
   });
 });

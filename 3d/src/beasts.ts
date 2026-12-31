@@ -269,11 +269,24 @@ export class Creature {
   private vel = { yaw: 0, nod: 0, down: 0, sway: 0 };
   private was: { x: number; z: number; yaw: number } | null = null;
   /** How fast it turns (radians a second), how hard it has been breathing (0..1), how alarmed its tail and ears are, and each tail joint's swing, one trailing the last. */
-  private turn = 0; private puff = 0; private alarm = 0; private trail = [0, 0, 0]; private rested = 0; private ears = [0, 0];
+  private turn = 0; private puff = 0; private lung = this.t; private alarm = 0; private trail = [0, 0, 0]; private rested = 0; private ears = [0, 0];
+
+  /** What it leaves in the air goes by these (beastair.ts): whether it lives, how hard it's breathing out and has been running (0..1), how fast it goes, the speed it breaks into a trot at (m/s), and where feet have come down since last time (x, y, z of each, metres). */
+  alive = true; readonly fell: number[] = [];
+  get out() { return this.legs.length ? Math.max(0, -Math.cos(this.lung)) : 0; }
+  get winded() { return this.puff; }
+  get going() { return Math.abs(this.speed); }
+  get trot() { return GAIT[this.kind]?.trot ?? 9; }
+  /** Its nose over the map, and in `way` which way that points. */
+  nose(at: THREE.Vector3, way?: THREE.Vector3): THREE.Vector3 {
+    const b = shapes.get(this.kind)!.head.bones.find((q) => q[0] === 'head')!, h = this.bones.head; h.updateWorldMatrix(true, false);
+    at.set(b[5] - b[2], b[6] - b[3], b[7] - b[4]); if (way) way.copy(at).transformDirection(h.matrixWorld);
+    return at.applyMatrix4(h.matrixWorld);
+  }
 
   /** Moves its joints on. `went`: metres it has moved forward since last time (its `root` already moved and turned). */
   update(dt: number, went: number) {
-    this.t += dt;
+    this.t += dt; this.fell.length = 0;
     const n = this.now, w = this.want, V = this.vel, B = this.bones, R = this.root, bird = !this.legs.length, h = Math.min(dt, 0.05);
     // It moves its head as if it had weight: slow to start, slow to stop, quick to come up, and a bird's in snatches.
     for (const q of Object.keys(n) as (keyof typeof n)[]) {
@@ -291,7 +304,7 @@ export class Creature {
     const v = Math.abs(this.speed), G = GAIT[this.kind]!, F = feed(this.kind), P = B.pelvis.rotation, flying = clamp((v - G.trot) / G.trot);
     this.puff += ((v > G.trot ? 1 : 0) - this.puff) * Math.min(1, dt * (v > G.trot ? 0.5 : 0.09)); this.alarm += (Math.max(flying, n.nod > 0.08 && n.down < 0.3 ? 0.35 : 0) - this.alarm) * Math.min(1, dt * 5);
     const beat = this.step(dt, dx, dz, round, v, n.down);
-    const breath = Math.sin(this.t * (1.7 + 6 * this.puff)) * (0.012 + 0.016 * this.puff), swing = P.y + B.spine.rotation.y + B.chest.rotation.y, lean = P.z + B.spine.rotation.z + B.chest.rotation.z, down = n.down, up = 1 - down;
+    this.lung = (this.lung + dt * (1.7 + 6 * this.puff)) % (Math.PI * 2); const breath = Math.sin(this.lung) * (0.012 + 0.016 * this.puff), swing = P.y + B.spine.rotation.y + B.chest.rotation.y, lean = P.z + B.spine.rotation.z + B.chest.rotation.z, down = n.down, up = 1 - down;
     // Feeding it pulls and chews; the head up, it chews what it has.
     const bite = down * down * (0.035 * Math.sin(this.t * 5.3) + 0.045 * Math.max(0, Math.sin(this.t * 2.1)) ** 6), chew = this.kind === 'moose' || this.kind === 'deer' || this.kind === 'hare' ? Math.sin(this.t * (this.kind === 'hare' ? 24 : 8.5)) * 0.012 * (Math.sin(this.t * 0.31) > -0.2 ? 1 : 0) * clamp(1 - v) : 0;
     // The neck goes into a turn first, and carries the head level over whatever the body does.
@@ -368,7 +381,7 @@ export class Creature {
       }
       const px = X + F.x, pz = toe0[1] + F.z;
       if (this.ground && hang && (!F.down || F.ground === null)) F.ground = this.ground(R.position.x + px * c0 + pz * s0, R.position.z - px * s0 + pz * c0);
-      if (F.s >= 1 && !F.down) { F.down = true; F.s = 0; lifted--; }
+      if (F.s >= 1 && !F.down) { F.down = true; F.s = 0; lifted--; if (going && !F.small) this.fell.push(R.position.x + px * c0 + pz * s0, F.ground ?? R.position.y, R.position.z - px * s0 + pz * c0); }
       F.y = F.ground === null || !hang ? 0 : clamp((F.ground - R.position.y) / Math.cos(tilt) + pz * Math.tan(tilt), -0.2 * H, 0.16 * H);
       const M = L.hind ? m : q, turn = L.hind ? turnH : turnF, st = F.down && going ? clamp((G.bound && L.hind ? 0.3 : 0.5) + (F.z - slope) / Math.max(0.02, reach)) : 0, z = F.z - slope;
       if (F.down) F.push = clamp((st - 0.6) / 0.4) ** 2 * moving; const push = F.down ? F.push : F.push * (1 - clamp(F.s / 0.4)) ** 2;

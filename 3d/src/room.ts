@@ -34,8 +34,11 @@ import { hungClothes, hungFar, hungKey, hungNow, hungSteam, hungWisps } from './
 import { steamTone } from './drying';
 import { DOORWAY, curtain, robe, swayOf } from './hides3d';
 import { hearthStain, sootyHearth } from './soot';
-import { Haze, staleMat } from './stale';
+import { Haze, shaftIn, staleMat } from './stale';
+import { pace } from './pace';
+import type { About, Hot } from './shimmer';
 import { PotUse, sootOf, sootyPot } from './pot';
+import { HOW, Shade } from './shade';
 import type { Textures } from './paint';
 
 type V = [number, number, number];
@@ -106,7 +109,8 @@ export class RoomMats {
   readonly draft = { value: 0 }; readonly blow = new THREE.Vector2(-1, 0);
   /** The fat lamp's flame (#273), and stale air (#268). */
   readonly wick = wickMat(this.draft, this.blow); readonly haze = staleMat();
-  constructor(private tex: Textures) {
+  /** `shade`: the shadows of whatever light leads (shade.ts), which are the world's too. */
+  constructor(private tex: Textures, readonly shade = new Shade()) {
     /**
      * Hoarfrost: a thin bloom, thicker in patches and grainy close to, as it is on cold wood. (In wide blotches it looked like snow blown in.) In a cabin (#276) it settles
      * first where the cold gets in: low in the corners where the logs cross, along the foot of the walls and round the door and the window. From there it feathers out over
@@ -186,6 +190,8 @@ export class Room {
   private back = 0;
   /** The light outside as it was last seen (World3D.lookOut): the sky's colour and strength, and what's coming down. Till then, by the clock. */
   readonly sky = new THREE.Color(0.8, 0.87, 1); bright = -1; weather = { snow: 0, rain: 0, wind: 0 };
+  /** And the sun: how high (degrees), how squarely it stands before the wall with the door and the window in it (1 straight out from it, below 0 behind the cabin), and how much cloud there is, 0..1. */
+  sun = { deg: 0, square: 0, grey: 1 };
   /** The minute of the run and the moment the country outside was last looked at. */
   private lookedAt = { minute: -1e9, real: -1e9 };
   private flakes: Puffs | null = null; private streaks: THREE.LineSegments | null = null; private fallT = 0;
@@ -218,7 +224,7 @@ export class Room {
     this.wick = new LampFlame(own.wick, wickAt(LAMP_AT[this.kind])); this.lit = lampBurns(g) ? 1 : 0; this.scene.add(this.wick.mesh); // burning already as you come in
     // three.js makes every shader again for another number of lights or shadows, or no haze: a second's stop on a slow laptop, the first time in. So a
     // room has just what the world has with its lamps lit (World3D), though in here that shadow and the last light do nothing, and that haze only in stale air (stale.ts).
-    this.day.castShadow = true; this.day.shadow.intensity = 0; this.day.shadow.autoUpdate = false;
+    this.day.castShadow = true; this.day.shadow.intensity = 0; this.day.shadow.autoUpdate = false; this.door.castShadow = true; this.door.shadow = own.shade as unknown as THREE.SpotLightShadow; // (which are the hearth's: shade.ts)
     this.scene.fog = new THREE.Fog(0, 1e4, 2e4);
     this.day.position.set(1.5, 2.6, P.d); this.scene.add(this.fireLight, this.lamp, this.day, this.hemi, this.door, this.door.target, this.smoke.points, this.sparks.points);
     if (this.walled) {
@@ -230,6 +236,11 @@ export class Room {
     }
     this.refresh();
   }
+  /**
+   * What the hearth's shadows are drawn by (casts.ts): where its light is, how dark they are, 0..1 (its light comes back off the walls, so nothing's black), and what stands about. A hearth's flames lean out from under
+   * the mantel: from right behind its edge everything over it would lie in the dark, and the meat on its line with it.
+   */
+  get casting() { const p = this.fireLight.position; return { how: this.walled ? HOW.hearth : HOW.round, at: this.from.set(p.x, p.y, p.z + (this.walled ? 0.27 : 0)), k: 0.7 * ease(0.4, 4, this.fireLight.intensity), among: [this.shell, this.stuff] }; } private from = new THREE.Vector3();
   private fireOf(): Structure | null { const g = this.g; return g.s.structures.find((f) => f.type === 'campfire' && f.built && g.coverFor(f)?.id === this.st.id) ?? null; }
 
   /** Walls and roof with only their inward faces, the floor, and the poles. */
@@ -323,7 +334,7 @@ export class Room {
     }
     // The corners keep some dark, and the smoke has browned the top.
     const dim = (x: number, y: number, z: number) => { const e = Math.min(w / 2 - Math.abs(x) + (this.kind === 'cabin' ? 0.1 : y * 0.5), d / 2 - Math.abs(z) + 0.1); return (0.55 + 0.45 * clamp(e / 0.35)) * (0.62 + 0.38 * clamp(1.6 - y * 0.55)); };
-    b.tone(dim); const g = b.group(); this.ribs = sides.map((q) => { const o = q.tone(dim).group(); g.add(o); return o; }); if (this.leaf) g.add(this.leaf); g.traverse((o) => { o.castShadow = false; });
+    b.tone(dim); const g = b.group(); this.ribs = sides.map((q) => { const o = q.tone(dim).group(); g.add(o); return o; }); if (this.leaf) g.add(this.leaf); g.traverse((o) => { o.castShadow = this.walled && ((o as THREE.Mesh).material === this.own.wall || (o as THREE.Mesh).material === M.gear?.stone); }); // the rafters, the door and its posts, and the hearth: nothing's behind the rest
     if (this.walled) for (const far of [new THREE.PlaneGeometry(40, 10).rotateY(Math.PI).translate(0, 3, d / 2 + 1.8), new THREE.PlaneGeometry(40, 1.8).rotateX(-Math.PI / 2).translate(0, -0.08, d / 2 + 0.9)]) g.add(new THREE.Mesh(far, this.own.view));
     return g;
   }
@@ -341,7 +352,7 @@ export class Room {
     for (const c of [...this.stuff.children]) dispose(c);
     const M = this.mats, P = this.plan, b = new Build(), r = rand(this.st.id + 11), [bx, , bz] = P.bed, G = M.gear?.cool;
     if (f) {
-      const fb = new Build(); campfire(fb, M, f, true); const o = fb.group(); o.position.set(P.fire[0], 0.02, P.fire[2]); o.scale.setScalar(0.92); this.stuff.add(o);
+      const fb = new Build(); campfire(fb, M, f, true); const o = fb.group(false); o.position.set(P.fire[0], 0.02, P.fire[2]); o.scale.setScalar(0.92); this.stuff.add(o);
       if (f.fuel > 0) for (let i = 0; i < (this.film ? 2 : 3); i++) { const x = this.own.flame(i); x.mesh.position.set(P.fire[0] + [0, 0.13, -0.12][i], this.film ? 0.02 : 0.1, P.fire[2] + [0, 0.07, 0.05][i]); this.stuff.add(x.mesh); this.flames.push(x); }
     }
     // #292: your wet things on sticks by the hearth, clear of where you see to it from.
@@ -528,6 +539,10 @@ export class Room {
   /** The lie of what's about your feet, from there, for PersonState.ground. */
   readonly under = (dx: number, dz: number) => { const { x, y, z } = this.stand; return 0.02 + this.high(x + dx, z + dz) - y; };
 
+  /** The fire in here and the draft on it, for the air that wavers over it (shimmer.ts, #318): a hearth's heat goes up the chimney. */
+  hot(): { fires: Hot[]; about: About } {
+    const f = this.fireOf(), [x, , z] = this.plan.fire; return { fires: f ? [{ st: f, at: this.hearth.set(x, 0.02, z), size: this.walled ? 0.8 : 0.92, flue: this.walled }] : [], about: { wind: this.walled ? this.own.draft.value : 0, blow: this.own.blow, you: this.showsYou ? this.at : null } };
+  }
   /** Snow, or wet earth, has landed on the fire (#298). */
   douse(k: number) { const dark = this.dark, day = Math.min(1, this.bright < 0 ? 1 - dark : this.bright) * (1 - 0.85 * dark); this.mouth?.douse(this.plan.fire, this.smoke, k, day, this.burning || this.st.flue !== undefined ? 0.7 : 0.1); }
 
@@ -583,8 +598,8 @@ export class Room {
   /** Stale air (#268): how thick it hangs, by the rules, and what lights it; and with the door open what's going out at the top of the doorway, as warm air does. `fire`: how bright that is, 0..1. */
   private staleness(dt: number, dark: number, fire: number) {
     const H = this.haze; if (!H) return;
-    const few = view.dpr === 1 && view.canBeSharp, open = 1 - this.barred, day = Math.min(1, this.bright < 0 ? 1 - dark : this.bright) * (1 - 0.85 * dark), any = Math.random;
-    H.update(dt, this.st.stale ?? 0, { sky: this.sky, day, open, fire, lamp: this.lit }, this.door, this.wick.mesh.position, this.pos, few, this.scene.fog as THREE.Fog);
+    const few = view.dpr === 1 && view.canBeSharp, open = 1 - this.barred, day = Math.min(1, this.bright < 0 ? 1 - dark : this.bright) * (1 - 0.85 * dark), any = Math.random, q = this.sun;
+    H.update(dt, this.st.stale ?? 0, { sky: this.sky, day, open, fire, lamp: this.lit, fresh: pace.level > 4 ? 0 : shaftIn(q.deg, q.square, q.grey, day), low: ease(30, 8, q.deg) * (1 - ease(0.25, 0.8, q.grey)) * ease(-0.05, 0.5, q.square), dust: this.calm ? 0 : pace.level > 2 ? 1 : 2 }, this.door, this.wick.mesh.position, this.pos, few, this.scene.fog as THREE.Fog);
     if (open < 0.4 || H.thick < 0.03) { this.outT = 0; return; }
     const c = this.sky, k = 0.2 + 0.46 * day, tone: [number, number, number] = [mix(c.r, 0.8, 0.5) * k + 0.1 * fire, mix(c.g, 0.86, 0.5) * k + 0.055 * fire, mix(c.b, 1, 0.5) * k + 0.03 * fire];
     for (this.outT += dt * 15 * open * (few ? 0.5 : 1); this.outT > 1; this.outT--) this.smoke.add((any() - 0.5) * DOOR * 1.5, 1.5 + any() * 0.17, this.plan.d / 2 - 0.45 + any() * 0.3, (any() - 0.5) * 0.12, 0.02 + any() * 0.05, 0.55 + any() * 0.4, 1.5 + any() * 0.8, 0.22, 0.85 + any() * 0.35, 0.7 * Math.min(1, 0.25 + H.thick), tone, -0.12, PUFF.smoke);

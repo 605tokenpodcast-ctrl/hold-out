@@ -145,6 +145,7 @@ export class FarCountry {
     }
   }
   /** The shade under what moves out there. */
+  *creatures(): Iterable<Creature> { if (this.herd) yield* this.herd.creatures(); }
   *footing(): Iterable<Patch> { if (this.herd) yield* this.herd.footing(); yield* this.sled.footing(); }
   dispose() {
     this.droppings.dispose(); this.ravens.dispose(); this.herd?.dispose(); this.worn.dispose(); this.sled.dispose();

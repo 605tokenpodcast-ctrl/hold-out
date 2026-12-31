@@ -5,18 +5,22 @@ import { thawing } from '../../src/game/room-look';
 import { Tile } from '../../src/sim/world';
 import { birchLeaves, branchWind } from '../../src/ui/ambience';
 import { sound } from '../../src/ui/sound';
+import { blows, drySnow, lull, overOpen, shares } from './airs';
 import { fireFall } from '../../src/ui/sound-mix';
 import { bed, clipOf, going, have, hushBeds, ready, rec, takesOf } from './clips';
 import { clamp } from './kit';
 import type { Inside } from './recordings';
+import { calmed, skimming } from './skim';
 import { fireAt, move, spot, standing, type Spot } from './space';
+import { flutter, slack } from './tarps';
+import { settle, settled } from './timber';
 
 /**
  * The place you stand in, heard all the time and hardly noticed: the wind as these trees and this much of it make it, water where there is
  * water, leaves while there are leaves, rain on whatever is over you, and a gust now and then that comes through the woods and past. How
  * hard it blows and rains, and how loud that is, the shared code decides; this is only what it sounds like here.
  */
-const s = sound as unknown as Inside & { cond: { wind: number }; rainLevel: number; roof: boolean; ambWorld: AudioNode; hushGain: GainNode };
+const s = sound as unknown as Inside & { cond: { wind: number }; rainLevel: number; roof: boolean; ambWorld: AudioNode; hushGain: GainNode; nextGust: number };
 const any = (a: number, b: number) => a + Math.random() * (b - a);
 
 export interface Here {
@@ -84,14 +88,27 @@ function fireHeard(g: Game): { dx: number; dy: number } | null {
 
 let shore: Spot | null = null, brook: Spot | null = null, nextGust = 0, nextCreak = 0, on = false;
 /** The wind always comes from the east: a gust is heard there first, in the trees, and goes by. */
-function gusts(g: Game, h: Here, now: number) {
-  if (h.inside || h.trees < 0.15 || h.blow < 0.3) { nextGust = Math.max(nextGust, now + 4000); return; }
+function gusts(g: Game, h: Here, now: number, water: number) {
+  if (h.inside || h.blow < 0.3) { nextGust = Math.max(nextGust, now + 4000); return; }
   if (now > nextGust) {
-    nextGust = now + any(9, 22) * 1000 * (1.3 - 0.6 * h.blow); const from = { x: g.s.x + any(11, 17), y: g.s.y + any(-7, 7) };
-    const sp = spot(s.ambWorld, from, 1, { x: -any(4.5, 6.5), y: any(-0.6, 0.6) }, 6); rec('gust', { gain: 0.34 * (0.5 + 0.7 * h.blow) * (0.5 + 0.5 * h.trees), out: sp.node, echo: 0, claim: false });
+    nextGust = now + any(9, 22) * 1000 * (1.3 - 0.6 * h.blow); const { wood, bare } = shares(h.trees), ctx = s.ctx!, t = ctx.currentTime;
+    if (bare > 0.1) overOpen(ctx, s.ambWorld, g.s, h, bare, drySnow(h, water));
+    if (wood > 0.1) {
+      const from = { x: g.s.x + any(11, 17), y: g.s.y + any(-7, 7) }, v = any(4.5, 6.5), sp = spot(s.ambWorld, from, 1, { x: -v, y: any(-0.6, 0.6) }, 6);
+      rec('gust', { gain: 0.34 * (0.5 + 0.7 * h.blow) * (0.5 + 0.5 * h.trees) * wood, out: sp.node, echo: 0, claim: false }); if (bare <= 0.1) blows({ at: (x) => t + (from.x - x) / v, hard: h.blow, rise: 0.9 });
+    }
   }
-  if (now > nextCreak) { nextCreak = now + any(7, 24) * 1000; const a = any(0, 6.28), d = any(3, 9); rec('treecreak', { gain: 0.16 * (0.4 + 0.8 * h.blow), at: { x: g.s.x + Math.cos(a) * d, y: g.s.y + Math.sin(a) * d }, reach: 9, stray: 0.1 }); }
+  if (h.trees >= 0.15 && now > nextCreak) { nextCreak = now + any(7, 24) * 1000; const a = any(0, 6.28), d = any(3, 9); rec('treecreak', { gain: 0.16 * (0.4 + 0.8 * h.blow), at: { x: g.s.x + Math.cos(a) * d, y: g.s.y + Math.sin(a) * d }, reach: 9, stray: 0.1 }); }
 }
+
+let looked = 0;
+/** What this game alone hears of a place, made in code: a tarp in the gusts, skim ice at the shore, the cabin's logs. The sound looks round it at the least every two seconds, and oftener while things change. */
+function besides(ctx: AudioContext, g: Game, h: Here, lake: Spot | null, buffeted: boolean) {
+  const claim = (ms: number) => s.claim(ms), t = ctx.currentTime, past = Math.min(2, Math.max(0, t - looked)); looked = t; if (buffeted && h.inside) blows({ at: () => t + 0.4, hard: h.blow, rise: 0.35 }); // in a room, the gusts are the shared code's
+  flutter(ctx, g, h, s.amb, s.ambWorld, claim); skimming(ctx, h, water(g.tileAt(g.tx, g.ty)), lake?.node ?? null, claim, past);
+  const log = settle(ctx, g, h, s.amb, claim, past); if (log) s.mark(`logs:${log}`);
+}
+const still = () => { lull(); slack(); calmed(); settled(); };
 
 let done = false;
 /** Let the shared sound's wind and rain be the wind and rain of the place. Called once, after useRecordings. */
@@ -114,9 +131,9 @@ export function useBeds() {
   s.drops = () => { if (own.rain) { s.dropTimer = 0; return; } drops(); };
   s.update = (g, playing, view) => {
     if (s.ctx) { listen(); takeOver(s.ctx); }
-    update(g, playing, view);
+    const buffet = s.nextGust; update(g, playing, view);
     const ctx = s.ctx; if (!ctx || !s.enabled || ctx.state !== 'running') return;
-    if (!playing) { if (on) { on = false; hushBeds(1); } standing({ trees: 0.6, lake: 0, snow: 0, wind: 0, room: 0 }); if (own.wind) bed('windlow', 1.2, { to: s.windGain }); return; }
+    if (!playing) { if (on) { on = false; hushBeds(1); still(); } standing({ trees: 0.6, lake: 0, snow: 0, wind: 0, room: 0 }); if (own.wind) bed('windlow', 1.2, { to: s.windGain }); return; }
     on = true;
     const inside = !!view?.inside, blow = clamp((hz - 420) / 330), { here, lake, creek, water: wide } = hereabouts(g, inside, blow), L = placeLevels(here);
     fireAt(fireHeard(g));
@@ -136,8 +153,8 @@ export function useBeds() {
     // Water lies where it lies: heard from there, and wider the nearer you are.
     if (lake) { shore ??= spot(s.ambWorld, lake, 1); if (shore.node.context !== ctx) shore = spot(s.ambWorld, lake, 1); move(shore, lake); for (const k of ['lap', 'waves']) bed(k, MOST[k] * L[k], { to: shore.node, wide: 0.45 }); } else for (const k of ['lap', 'waves']) if (shore) bed(k, 0, { to: shore.node });
     if (creek) { brook ??= spot(s.ambWorld, creek, 1); move(brook, creek); for (const k of ['creek', 'brookice']) bed(k, MOST[k] * L[k], { to: brook.node, wide: 0.35 }); } else for (const k of ['creek', 'brookice']) if (brook) bed(k, 0, { to: brook.node });
-    gusts(g, here, performance.now());
+    gusts(g, here, performance.now(), wide); besides(ctx, g, here, lake && shore, s.nextGust !== buffet);
   };
-  s.silence = () => { silence(); on = false; hushBeds(); };
+  s.silence = () => { silence(); on = false; hushBeds(); still(); };
 }
 export { going };

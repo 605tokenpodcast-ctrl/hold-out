@@ -2,9 +2,11 @@
  * The soft halo round a fire, embers, the northern lights and a low sun (#174). It takes the finished picture, keeps what's
  * brightest at a quarter of the size, spreads it and lays it back on top. Looks only, and never a sign of how you're doing (#84).
  * Not worth a look by day, so it costs nothing then; nor on a device that's already short of time (pace.ts).
+ * The one copy of the screen is here, for the halo and for the air that wavers over a fire (shimmer.ts), which goes under it.
  */
 import * as THREE from 'three';
 import { clamp, ease, mix } from './kit';
+import type { Shimmer } from './shimmer';
 
 /** How strong the halo is (0: not drawn) and how bright a thing must be to have one, by how dark it is out and how low and warm the sun is, both 0..1. */
 export function haloFor(dark: number, warm: number): { k: number; from: number } {
@@ -15,8 +17,11 @@ export function haloFor(dark: number, warm: number): { k: number; from: number }
 const FLAT = 'varying vec2 at; void main() { at = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const pass = (uniforms: Record<string, THREE.IUniform>, fragmentShader: string, more: THREE.ShaderMaterialParameters = {}) => new THREE.ShaderMaterial({ uniforms, vertexShader: FLAT, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, ...more });
 
+/** For so many pictures the copy of the screen is kept with nobody wanting it. */
+const KEPT = 600;
+
 export class Glow {
-  private seen: THREE.FramebufferTexture | null = null;
+  private seen: THREE.FramebufferTexture | null = null; private idle = 0; private from = new THREE.Vector2();
   private small = [0, 1, 2, 3].map(() => { const t = new THREE.WebGLRenderTarget(8, 8, { depthBuffer: false }); t.texture.generateMipmaps = false; return t; });
   private scene = new THREE.Scene(); private cam = new THREE.Camera(); private size = new THREE.Vector2();
   private tri = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)));
@@ -35,17 +40,23 @@ export class Glow {
 
   constructor() { this.tri.frustumCulled = false; this.scene.add(this.tri); }
 
-  /** Over the picture just drawn to the screen. */
-  draw(r: THREE.WebGLRenderer, dark: number, warm: number) {
-    const { k, from } = haloFor(clamp(dark), clamp(warm));
-    if (!k) return;
-    r.getDrawingBufferSize(this.size);
+  /** Over the picture just drawn to the screen. `air`: what wavers over the fires in it, and the camera that drew it. */
+  draw(r: THREE.WebGLRenderer, dark: number, warm: number, air?: { it: Shimmer; cam: THREE.Camera }) {
+    const { k, from } = haloFor(clamp(dark), clamp(warm)), box = air?.it.box;
+    if (!k && !box) { if (this.seen && ++this.idle > KEPT) this.again(); return; }
+    this.idle = 0; r.getDrawingBufferSize(this.size);
     const w = this.size.x, h = this.size.y, S = this.small;
     if (!this.seen || this.seen.image.width !== w || this.seen.image.height !== h) {
       this.seen?.dispose(); this.seen = new THREE.FramebufferTexture(w, h); this.seen.format = THREE.RGBFormat; this.seen.internalFormat = 'RGB8'; this.seen.minFilter = this.seen.magFilter = THREE.LinearFilter;
-      S.forEach((t, i) => t.setSize(Math.max(2, Math.round(w / (i < 2 ? 4 : 16))), Math.max(2, Math.round(h / (i < 2 ? 4 : 16)))));
+      S.forEach((t, i) => t.setSize(Math.max(2, Math.round(w / (i < 2 ? 4 : 16))), Math.max(2, Math.round(h / (i < 2 ? 4 : 16))))); r.initTexture(this.seen);
     }
-    r.copyFramebufferToTexture(this.seen);
+    if (k) r.copyFramebufferToTexture(this.seen);
+    else { // only as much as wavers: three.js copies as many pixels as it's told the picture has
+      const im = this.seen.image; im.width = box!.z; im.height = box!.w; r.copyFramebufferToTexture(this.seen, this.from.set(box!.x, box!.y)); im.width = w; im.height = h;
+    }
+    // The halo is worked out from the still picture, so it's what it was; and it's laid on last.
+    if (box) { if (k) air!.it.draw(r, air!.cam, this.seen, 0, 0, w, h, w, h); else air!.it.draw(r, air!.cam, this.seen, box.x, box.y, box.z, box.w, w, h); }
+    if (!k) return;
     this.pick.uniforms.least.value = from;
     this.run(r, this.pick, this.seen, 1 / w, 1 / h, S[0]);
     this.spread(r, S[0].texture, S[1], S[0]); this.spread(r, S[0].texture, S[3], S[2]); this.spread(r, S[2].texture, S[3], S[2]);
@@ -61,5 +72,7 @@ export class Glow {
     m.uniforms.from.value = from; m.uniforms.px.value.set(x, y); this.tri.material = m;
     r.setRenderTarget(to); r.render(this.scene, this.cam);
   }
+  /** Lets go of the copy: the graphics were lost and are back, or it isn't wanted. */
+  again() { this.seen?.dispose(); this.seen = null; this.idle = 0; }
   dispose() { this.seen?.dispose(); for (const t of this.small) t.dispose(); for (const m of [this.pick, this.blur, this.lay]) m.dispose(); this.tri.geometry.dispose(); }
 }

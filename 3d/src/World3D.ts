@@ -8,6 +8,10 @@ import type { Action, Game } from '../../src/sim/game';
 import type { LogEntry, Structure } from '../../src/sim/state';
 import { Ahead, type Coming } from './ahead';
 import { Shafts, shaftsShow } from './shafts';
+import { Casts, castNow, finenessOf } from './casts';
+import { HOW } from './shade';
+import { Beam } from './beam';
+import { BeastAir, POOL, airMuch, looseAt } from './beastair';
 import { exposed, LAMP_DECAY } from './tone';
 import { START_MINUTE } from '../../src/sim/state';
 import { RESOURCES, SHELTER_TYPES } from '../../src/sim/data';
@@ -52,7 +56,7 @@ import { beatsIn, begin, lastsFor, packOff, saysOf, type Act, type Doing as Show
 import { ACTS, actFor, loadActs } from './acts/late';
 import { Animals, facing } from './animals';
 import { Way, reach, round, standFor, type Aim } from './approach';
-import { FUR, beastsReady } from './beasts';
+import { FUR, beastsReady, type Creature } from './beasts';
 import { freeFur } from './fur';
 import { Stalk, findPlace } from './stalk';
 import { handsOn } from '../../src/sim/hunting';
@@ -82,6 +86,7 @@ import { FarCountry } from './far3d';
 import { Grooves } from './grooves';
 import { highStep, looseSnow, sunkBy } from './wading';
 import { Glow } from './glow';
+import { Shimmer } from './shimmer';
 import { Mess, tidyUp } from './mess';
 import { steamOff } from './pot';
 import { Drying, dryingSteam, steamThin, steamTone } from './drying';
@@ -128,8 +133,8 @@ export default class World3D implements World {
   private renderer!: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(58, 1, 0.12, 1200);
-  private tex!: Textures; land!: Land; plants!: Plants; sky!: Sky; camp!: Camp; animals!: Animals; tracks!: Tracks; private mess!: Mess; private far!: FarCountry; private grooves!: Grooves; private contact!: Contact; private drifts!: Drifts; private glow = new Glow();
-  private marks!: Marks; private puffs!: Puffs; private sparks!: Puffs; private smoke!: Smoke; private drips!: Drips; private clumps!: Clumps; private rubs!: Rubs; private shafts!: Shafts;
+  private tex!: Textures; land!: Land; plants!: Plants; sky!: Sky; camp!: Camp; animals!: Animals; tracks!: Tracks; private mess!: Mess; private far!: FarCountry; private grooves!: Grooves; private contact!: Contact; private drifts!: Drifts; private glow = new Glow(); private shimmer = new Shimmer();
+  private marks!: Marks; private puffs!: Puffs; private sparks!: Puffs; private wild!: Puffs; private airs!: BeastAir; private smoke!: Smoke; private drips!: Drips; private clumps!: Clumps; private rubs!: Rubs; private shafts!: Shafts; private beam = new Beam();
   /** A flame that's never lit. three.js throws the flames' shader out with the last of them, so without this each new fire had it made again. */
   private pilot!: Flame;
   private you!: Person;
@@ -137,6 +142,8 @@ export default class World3D implements World {
   private room: Room | null = null; private walls: RoomMats | null = null;
   private fires: THREE.PointLight[] = [];
   private lamp = new THREE.SpotLight(0xdfe8ff, 0, 30, 0.62, 0.7, LAMP_DECAY);
+  /** The shadows they throw, one light's at a time (#315). */
+  private casts = new Casts();
   private expo!: Float32Array;
   /** Where the rules have you, and where you're drawn: a few steps off it, as long as you're at some work (approach.ts) or have only just left it. */
   private me = new THREE.Vector3(); private own = new THREE.Vector3();
@@ -186,7 +193,7 @@ export default class World3D implements World {
     this.camp = new Camp(g, this.land, this.plants, this.tex, run); this.camp.yaw = () => this.yaw; this.camp.own = () => this.own; this.camp.spat = (k, far) => { if (!this.room) pop(k, fireFall(far)); }; this.drifts = new Drifts(g, this.land, this.camp, run); const finer = (x: number, y: number) => this.land.finer(x, y) || this.drifts.finer(x, y);
     this.marks = new Marks(this.tex, (x, y) => this.floor(x, y), undefined, finer);
     this.contact = new Contact((x, y) => this.floor(x, y), this.sky.fog, finer);
-    this.puffs = new Puffs(200, this.tex.puff, this.sky.fog); this.sparks = new Puffs(300, null, this.sky.fog); this.smoke = new Smoke(this.tex.smoke, this.sky.fog); this.pilot = new Flame(0, this.tex.flame); this.pilot.mesh.visible = false;
+    this.puffs = new Puffs(200, this.tex.puff, this.sky.fog); this.wild = new Puffs(POOL, this.tex.puff, this.sky.fog); this.airs = new BeastAir(this.wild); this.sparks = new Puffs(300, null, this.sky.fog); this.smoke = new Smoke(this.tex.smoke, this.sky.fog); this.pilot = new Flame(0, this.tex.flame); this.pilot.mesh.visible = false;
     this.clumps = new Clumps((x, z) => this.floor(x / S, z / S), (x, y, z, big) => { this.powder(x, y, z, big); if (big > 0.4 && !this.room) clumpDown({ x: x / S, y: z / S }, big); });
     this.drips = new Drips((x, z) => this.floor(x / S, z / S), (x, y, z) => this.dripped(x, y, z));
     this.shafts = new Shafts(() => this.crowns(), (x, z) => this.floor(x / S, z / S));
@@ -203,11 +210,12 @@ export default class World3D implements World {
     this.you.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = !o.userData.small; o.receiveShadow = true; } });
     this.rides = new RideShow((x, y) => this.floor(x, y)); this.high = new RideShow((x, y) => this.floor(x, y));
     for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffae68, 0, 16, 1.7); this.fires.push(l); this.scene.add(l); }
+    this.lamp.castShadow = true; this.lamp.shadow = this.casts.shade as unknown as THREE.SpotLightShadow; this.sky.sun.shadow.autoUpdate = false;
     this.soon = new Ahead(renderer, this.scene, this.lamps(), () => this.coming());
     this.mark = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthTest: false, fog: false, toneMapped: false }));
     this.mark.visible = false; this.mark.renderOrder = 30;
     this.hunt = new HuntLook(g, this.camp.mats, (x, y) => this.floor(x, y)); this.scene.add(this.hunt.group);
-    this.scene.add(this.land.group, this.drifts.mesh, this.plants.group, this.sky.group, this.camp.group, this.camp.beasts, this.mess.group, this.animals.group, this.far.group, this.marks.group, this.contact.group, this.you.root, this.rides.group, this.high.group, this.smoke.mesh, this.puffs.points, this.sparks.points, this.drips.points, this.clumps.mesh, this.rubs.group, this.shafts.mesh, this.pilot.mesh, this.lamp, this.lamp.target, this.mark);
+    this.scene.add(this.land.group, this.drifts.mesh, this.plants.group, this.sky.group, this.camp.group, this.camp.beasts, this.mess.group, this.animals.group, this.far.group, this.marks.group, this.contact.group, this.you.root, this.rides.group, this.high.group, this.smoke.mesh, this.puffs.points, this.wild.points, this.sparks.points, this.drips.points, this.clumps.mesh, this.rubs.group, this.shafts.mesh, this.beam.mesh, this.pilot.mesh, this.lamp, this.lamp.target, this.casts.stands, this.mark);
 
     // You start looking the way you'd look: over the open water, if there's any near.
     let best = 0;
@@ -244,12 +252,12 @@ export default class World3D implements World {
     this.sky?.setSize(h, dpr, px);
     if (this.puffs) this.puffs.px.value = this.sparks.px.value = this.drips.u.px.value = px;
     this.room?.setPx(px);
-    this.pxH = px;
+    this.pxH = px; this.pxFov = this.camera.fov;
     BODY.simple = pace.level > 3; DETAIL.least = this.fast() || pace.level > 3 ? 2 : pace.level > 1 ? 1 : 0; U.shine.value = pace.level < 4 && !this.fast() ? 1 : 0; if (this.camp) this.camp.steam = this.fast() || pace.level > 3 ? 0.5 : 1;
     FUR.layers = this.fast() ? 0 : [6, 5, 4, 3, 2, 0, 0][pace.level] ?? 0;
     const q = pace.step, small = Math.min(w, h) < 560;
     this.lit = q.shadows > 0 && !this.fast(); this.shade();
-    this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.autoUpdate = false; this.renderer.shadowMap.needsUpdate = this.lit;
+    this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.autoUpdate = false; this.sunCasts(); this.casts.shade.size(this.lit ? finenessOf(q.shadows) : 0);
     this.fineTo = Math.min(q.reach, small ? 54 : 99, this.fast() ? 40 : 99) * S;
     if (this.plants) { this.plants.full = q.near; this.plants.fine = q.fine; this.plants.touch(); }
     this.mirror?.resize(w, h);
@@ -259,7 +267,9 @@ export default class World3D implements World {
   private fineTo = 0;
   /** Whether the sun throws shadows. Taking them out of the shaders would mean making every one again, half a second's stop in mid-game, so they're left in and skipped. */
   private lit = true;
-  private shade() { this.scene.traverse((o) => { const l = o as THREE.DirectionalLight; if (l.isLight && l.shadow) l.shadow.intensity = this.lit ? 1 : 0; }); }
+  private shade() { if (this.sky) this.sky.sun.shadow.intensity = this.lit ? 1 : 0; }
+  /** Has the sun's shadows drawn anew with the next picture. Those of the fires and the lamp go by their own time (`night`). */
+  private sunCasts() { if (this.sky) this.sky.sun.shadow.needsUpdate = this.lit; this.renderer.shadowMap.needsUpdate = this.lit; }
   /**
    * Has every shader in the world made, with the lamps lit and without, and draws one picture with each, with all that's
    * hidden shown: a graphics driver finishes a shader only at its first use, and the first dusk or snowfall would stop for it.
@@ -270,19 +280,19 @@ export default class World3D implements World {
     const { seam } = this.camp.mats, speck = new Build().box(seam, [0, 0, 0], [0.02, 0.02, 0.02]).group(); this.scene.add(speck); seam.visible = true; // and the light through a cabin's walls, for the evening it has worn enough (#254)
     this.scene.traverse((o) => { if (!o.visible && !(o as THREE.Light).isLight) hidden.push(o); });
     for (const o of hidden) o.visible = true;
-    for (const on of [!was, was]) { for (const l of lamps) l.visible = on; r.compile(this.scene, this.camera); r.render(this.scene, this.camera); }
-    for (const o of hidden) o.visible = false;
+    for (const on of [!was, was]) { for (const l of lamps) l.visible = on; this.sunCasts(); r.compile(this.scene, this.camera); r.render(this.scene, this.camera); }
+    for (const o of hidden) o.visible = false; this.shimmer.ready(r, this.camera);
     ride.free(); dispose(speck);
     for (const p of r.info.programs as unknown as Program[]) { p.getUniforms(); p.getAttributes(); } // of those not in the picture
   }
   /** The graphics were lost and are back: the far trees' pictures are taken again, and the shaders made as at the start of a run. */
-  restored() { this.plants['baked'] = ''; this.ready = false; this.soon.again(); this.renderer.shadowMap.needsUpdate = this.lit; this.room?.stale(); }
+  restored() { this.plants['baked'] = ''; this.ready = false; this.soon.again(); this.sunCasts(); this.casts.stale(); this.room?.stale(); this.glow.again(); }
   /** What isn't there when a run starts, for `soon`, the likeliest first: camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
   private coming(): Coming[] {
-    const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain, wick, haze } = this.walls ??= new RoomMats(this.tex), room = [wall, pack, floor, bough, view, glint, rain, wick, haze], camp = [...this.you.stuffs.all, ...Object.values(c.gear ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
+    const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain, wick, haze } = this.walls ??= new RoomMats(this.tex, this.casts.shade), room = [wall, pack, floor, bough, view, glint, rain, wick, haze], camp = [...this.you.stuffs.all, ...Object.values(c.gear ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
     return [...(this.g.s.structures.some((st) => hasInterior(st.type)) ? [...room, ...camp] : [...camp, ...room]), ...this.hunt.coming(), ...this.far.coming(), ...(modelReady('medic') ? [medic] : [])];
   }
-  private pxH = 900;
+  private pxH = 900; private pxFov = 56;
   private dead = false;
   private timers = new Set<number>();
   /** A timeout that's cancelled with the run (#131). */
@@ -303,7 +313,7 @@ export default class World3D implements World {
     this.visitDrone?.stop(); this.decoy?.drone?.stop(); this.stalk?.dispose(); this.stalk = null; this.unhunt?.();
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
     this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.soon.dispose(); this.walls?.dispose(); this.rides.stop(); this.high.stop();
-    this.land.dispose(); this.plants.dispose(); this.drifts.dispose(); this.camp.dispose(); this.hunt.dispose(); this.animals.dispose(); this.far.dispose(); this.grooves.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.puffs.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.clumps.dispose(); this.rubs.dispose(); this.shafts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
+    this.land.dispose(); this.plants.dispose(); this.drifts.dispose(); this.camp.dispose(); this.hunt.dispose(); this.animals.dispose(); this.far.dispose(); this.grooves.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.shimmer.dispose(); this.puffs.dispose(); this.wild.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.clumps.dispose(); this.rubs.dispose(); this.shafts.dispose(); this.beam.dispose(); this.casts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
     for (const o of [this.mark, this.pilot.mesh]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
     freeTextures(this.tex); freeModels(); freeFur(); freeRides();
   }
@@ -656,7 +666,7 @@ export default class World3D implements World {
     if (!st || this.inside || this.g.s.exit) return;
     if (st.doorShut) door(false); // (you hear it fall to as it meets its frame)
     this.inside = st; this.push = { x: 0, y: 0 }; this.cancelGoal();
-    this.room = new Room(this.g, st, this.camp.mats, this.tex, this.walls ??= new RoomMats(this.tex), this.camp.dirOf(st), () => this.camp.hearths.of(st.id)); this.room.setPx(this.pxH); this.room.heard = { spat: (k) => pop(k, 1.1), coughs: cough };
+    this.room = new Room(this.g, st, this.camp.mats, this.tex, this.walls ??= new RoomMats(this.tex, this.casts.shade), this.camp.dirOf(st), () => this.camp.hearths.of(st.id)); this.room.setPx(this.pxH); this.room.heard = { spat: (k) => pop(k, 1.1), coughs: cough };
     this.room.scene.add(this.you.root);
     this.yaw = 0;
     this.ui.refresh();
@@ -665,7 +675,7 @@ export default class World3D implements World {
     if (!this.inside) return;
     const st = this.inside;
     this.inside = null; if (st.doorShut) door(true, 0.2); this.camp.fallsTo(st.id); // it falls to behind you
-    this.scene.add(this.you.root); this.room?.dispose(); this.room = null;
+    this.scene.add(this.you.root); this.unseen(false); this.room?.dispose(); this.room = null;
     this.camera.fov = this.camera.aspect < 1 ? 68 : 56; this.camera.updateProjectionMatrix(); // as resize() has it; a room you stand in takes in more
     // Out you come, with the door behind you.
     const [dx, dy] = this.camp.dirOf(st); this.yaw = facing(-dx, -dy); this.cam.yaw = Math.atan2(-dx, dy);
@@ -1244,10 +1254,26 @@ export default class World3D implements World {
     if (gap !== null && B.in <= 0 && !this.room && !this.stalk) { B.in = gap * (0.85 + Math.random() * 0.3); B.out = Math.min(0.7, gap * 0.42); B.puffs = 1; }
     // It streams from your mouth for as long as you breathe out, the first of it fastest, so it opens like a cone and hangs there coming apart.
     if (B.out > 0) {
-      const b = breathLook(air), M = this.you.mouth.getWorldPosition(this.mouth), A = this.you.mouth.getWorldDirection(this.ahead).negate(), f = this.sky.near.fire.value, C = this.sky.near.col.value; // as light as falling snow is
-      const c = mix(0.95, 0.75, this.sky.dark), lamp = this.lamp.visible && this.lamp.intensity > 0 ? 0.24 * this.sky.dark : 0, glow = 0.7 * f.w / (1 + 0.3 * ((M.x - f.x) ** 2 + (M.z - f.z) ** 2)), any = () => (Math.random() - 0.5) * 0.18;
-      for (B.puffs += dt * 18; B.puffs > 1; B.puffs--) { const v = 0.2 + 0.75 * B.out; this.puffs.add(M.x, M.y, M.z, A.x * v + any(), A.y * v * 0.6 * (1 - 0.8 * tired) + 0.07 + 0.1 * tired + any(), A.z * v + any(), b.life * (0.8 + Math.random() * 0.4) * (1 + 0.3 * tired), 0.06, (0.18 + b.size * 0.026) * (1 + 0.25 * tired), Math.min(1, b.alpha * (0.95 + 0.15 * tired)), [C.x * c + lamp + glow, C.y * c + lamp + glow * 0.66, C.z * c + lamp + glow * 0.4], 0, PUFF.wisp); }
+      const b = breathLook(air), M = this.you.mouth.getWorldPosition(this.mouth), A = this.you.mouth.getWorldDirection(this.ahead).negate(), c = this.airLit(M, this.lamp.visible && this.lamp.intensity > 0 ? 1 : 0);
+      const any = () => (Math.random() - 0.5) * 0.18;
+      for (B.puffs += dt * 18; B.puffs > 1; B.puffs--) { const v = 0.2 + 0.75 * B.out; this.puffs.add(M.x, M.y, M.z, A.x * v + any(), A.y * v * 0.6 * (1 - 0.8 * tired) + 0.07 + 0.1 * tired + any(), A.z * v + any(), b.life * (0.8 + Math.random() * 0.4) * (1 + 0.3 * tired), 0.06, (0.18 + b.size * 0.026) * (1 + 0.25 * tired), Math.min(1, b.alpha * (0.95 + 0.15 * tired)), c, 0, PUFF.wisp); }
     }
+  }
+  /** How light a white thing hanging in the air there is: as light as falling snow. `lamp`: how much of the headlamp falls on it. */
+  private airLit(at: THREE.Vector3, lamp: number): [number, number, number] {
+    const f = this.sky.near.fire.value, C = this.sky.near.col.value, c = mix(0.95, 0.75, this.sky.dark), l = 0.24 * this.sky.dark * lamp, glow = 0.7 * f.w / (1 + 0.3 * ((at.x - f.x) ** 2 + (at.z - f.z) ** 2));
+    return [C.x * c + l + glow, C.y * c + l + glow * 0.66, C.z * c + l + glow * 0.4];
+  }
+  /** The animals out there to be seen, whose breath shows and whose feet throw up snow (beastair.ts). */
+  private *beasts(): Iterable<Creature> { if (this.stalk) yield this.stalk.creature; else { yield* this.animals.creatures(); yield* this.far.creatures(); } }
+  private inBeam = new THREE.Vector3();
+  private beastAir(dt: number, C: THREE.PerspectiveCamera, wind: number) {
+    const L = this.lamp, on = L.visible && L.intensity > 0, much = airMuch(pace.level, this.fast()), to = this.inBeam;
+    this.airs.update(dt, this.beasts(), { temp: this.g.air, much, snow: (x, z) => looseAt(this.g, x / S, z / S), light: (at) => {
+      let k = 0; if (on) { to.copy(L.target.position).sub(L.position).normalize(); const x = at.x - L.position.x, y = at.y - L.position.y, z = at.z - L.position.z, d = Math.hypot(x, y, z) || 1; k = ease(0.8, 0.95, (x * to.x + y * to.y + z * to.z) / d) / (1 + (d / 7) ** 2); }
+      return this.airLit(at, k);
+    } });
+    this.wild.px.value = this.pxH * Math.tan(this.pxFov * Math.PI / 360) / Math.tan(C.fov * Math.PI / 360); this.wild.update(dt, wind * 3.4 + 0.15); // (on a hunt you narrow your eyes)
   }
 
   private draw(dt: number) {
@@ -1261,10 +1287,11 @@ export default class World3D implements World {
     C.setViewOffset(W, H, sway.x, (ins.bottom - ins.top) * (this.room ? 0.35 : 0.3) + sway.y, W, H);
     if (this.room) {
       if (this.room.outlookDue(s.minute, this.now)) this.lookOut(this.room, this.inside!);
-      this.room.update(dt); const swung = this.room.knock(); if (swung) door(swung === 'shut'); this.room.camera(C, W / H, dt); C.updateMatrixWorld(); this.you.root.visible = this.room.showsYou;
+      this.room.update(dt); const swung = this.room.knock(); if (swung) door(swung === 'shut'); this.room.camera(C, W / H, dt); C.updateMatrixWorld(); this.unseen(!this.room.showsYou);
       U.eye.value.copy(C.position); U.zoom.value = 1; U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.shed.value = 0; U.glaze.value = 0; U.thaw.value = 0; U.damp.value = 0; U.mist.value = 0; U.glowK.value = 0; // no snow, rain or mist indoors, nor a low sun in the haze
+      const by = this.room.casting; this.frames++; this.casts.lead.rest(); if (this.casts.draw(by.how, by.at, null, this.lit ? by.k : 0, castNow(this.frames, pace.step.shadows), this.you.root, by.among, null, this.stirs)) r.shadowMap.needsUpdate = true;
       r.toneMappingExposure = 2; r.render(this.room.scene, C); U.cut.value = 1;
-      this.halo(this.room.burning ? 0.5 + this.room.dark * 0.5 : 0, 0);
+      this.halo(this.room.burning ? 0.5 + this.room.dark * 0.5 : 0, 0, dt);
       return;
     }
     if (this.stalk) { this.stalk.camera(C, dt); this.you.root.visible = false; U.home.value = 0; } else this.lookFrom(dt); // through your own eyes on a hunt, whatever is at your nose gives way
@@ -1272,14 +1299,14 @@ export default class World3D implements World {
     // The far shore in the water, while the lake is near enough to show it.
     const shore = this.land.relief.toLake[g.idx(g.tx, g.ty)], ice = this.land.wu.uIce.value > 1.5;
     const real = pace.step.mirror && !this.fast() && !ice ? 1 - ease(12, 18, shore) : 0; if (real < 1 && !ice && shore < 40) this.painted.update(C.position, this.plants, this.sky, g.world, r.toneMappingExposure % 16);
-    this.mirror.draw(r, this.scene, C, real, [this.sky.falling, this.marks.group, this.contact.group, this.smoke.mesh, this.puffs.points, this.sparks.points, this.drips.points, this.shafts.mesh, this.mark]);
+    this.mirror.draw(r, this.scene, C, real, [this.sky.falling, this.marks.group, this.contact.group, this.smoke.mesh, this.puffs.points, this.wild.points, this.sparks.points, this.drips.points, this.shafts.mesh, this.beam.mesh, this.mark]);
     if (!this.ready) { // everything's shaders now, not at first sight of it: with the lamps lit and without
       this.ready = true;
       this.makeShaders();
       if (pace.fresh) { pace.guess(this.timeFrame()); return; } // the step may have changed: the next frame draws it
     }
     if (!this.stalk) this.soon.step(dt, C, this.want.copy(this.me).setY(this.me.y - 30), !this.walking && !this.intro);
-    r.render(this.scene, C); this.soon.out(); this.halo(this.sky.dark, U.glowK.value);
+    r.render(this.scene, C); this.soon.out(); this.halo(this.sky.dark, U.glowK.value, dt);
   }
   /**
    * The country seen from a cabin's door, for the room to show at its door and window (room.ts): when you come in, and then only as the light or
@@ -1295,10 +1322,10 @@ export default class World3D implements World {
     const dots = r.getDrawingBufferSize(this.dots), k = r.getPixelRatio(), shape = OUTLOOK.across / OUTLOOK.up;
     const fit = (n: number) => Math.floor(Math.min(OUTLOOK.w / n, dots.x, dots.y / n * shape / n)), n = fit(2) * 2 > fit(1) ? 2 : 1, w = fit(n), h = Math.floor(w * n / shape);
     if (w < 8 || h < 8) return;
-    const hide = [this.sky.falling, this.mark].filter((o) => o.visible), mirror = wu.uMirrorK.value, whole = r.getViewport(this.whole);
+    const hide = [this.sky.falling, this.beam.mesh, this.mark].filter((o) => o.visible), mirror = wu.uMirrorK.value, whole = r.getViewport(this.whole);
     for (const o of hide) o.visible = false;
     wu.uMirrorK.value = 0; // the lake's mirror is laid out for the whole screen: the painted shore does here
-    U.cut.value = 0; if (this.lit) r.shadowMap.needsUpdate = true;
+    U.cut.value = 0; this.sunCasts();
     E.aspect = w * n / h; r.setScissorTest(true);
     for (let i = 0; i < n; i++) {
       // (A quarter of a dot over: three.js rounds these one way here and another way later.)
@@ -1308,7 +1335,7 @@ export default class World3D implements World {
     E.clearViewOffset(); r.setScissorTest(false); r.setViewport(whole);
     r.copyFramebufferToTexture(own.sight(w, h, n));
     wu.uMirrorK.value = mirror; for (const o of hide) o.visible = true;
-    room.sky.copy(this.sky.hemi.color); room.bright = this.sky.hemi.intensity; room.weather = this.sky.air;
+    room.sky.copy(this.sky.hemi.color); room.bright = this.sky.hemi.intensity; room.weather = this.sky.air; const q = this.sky.toSun; room.sun = { deg: this.sky.deg, square: -(dx * q.x + dy * q.z) / (l * Math.hypot(q.x, q.z) || 1), grey: this.sky.air.grey };
   }
   private dots = new THREE.Vector2(); private whole = new THREE.Vector4();
   private lookedOut = 0;
@@ -1340,12 +1367,13 @@ export default class World3D implements World {
     if (this.far.lay()) { this.marksKey = ''; this.setMarks(); }
     this.far.update(dt, C, { x: this.own.x, y: this.own.y - this.sunk, z: this.own.z, yaw: this.yaw, hip: 0.98, walking: this.walking, away: !!this.stalk || !!this.room }, !!this.stalk || !!g.s.quarry); this.tracks.update(dt); this.rubs.update(); this.mess.update();
     this.contact.stand(`${this.plants.picked}|${this.camp.built}|${this.drifts.rev}|${g.lakeFrozen()}`, () => this.still()); this.contact.move(this.moving());
-    this.puffs.update(dt, wind * 3.4 + 0.15); this.sparks.update(dt, wind * 2.5); this.smoke.update(dt, wind * 3.4 + 0.15, this.camp.plumes, C.position, this.sky.smoke);
+    this.beastAir(dt, C, wind); this.puffs.update(dt, wind * 3.4 + 0.15); this.sparks.update(dt, wind * 2.5); this.smoke.update(dt, wind * 3.4 + 0.15, this.camp.plumes, C.position, this.sky.smoke);
     this.drips.u.light.value = mix(1, 0.22, dark); this.drips.update(dt, s.exit || this.ui.paused() ? null : dripGap(g.air, snowCover(g.season)), this.wet);
     const day = g.day, hour = g.hour, shed = U.shed.value, going = shedNow(s.seed, day, hour + 1, g.sky) - shedNow(s.seed, day, hour, g.sky); // a day and a half to slide off: this is what an hour takes
     this.clumps.update(dt, s.exit || this.ui.paused() || this.fast() || pace.level > 3 ? null : clumpGap(U.snow.value, shed, U.wind.value, going * 24), this.snowy);
     this.shafts.update(pace.level <= 5 ? shaftsShow(this.sky.deg, this.sky.clear, open, U.mist.value, U.damp.value) : 0, U.glow.value);
-    this.lights(dark);
+    this.lights(dt, dark); const near = this.sky.near;
+    this.beam.update(dt, this.lamp, near.lampK.value, { snow: near.snow.value, rain: near.rain.value, storm: this.sky.storm, mist: U.mist.value }, C, (x, z) => this.floor(x / S, z / S), { level: pace.level, fast: this.fast(), still: !!this.ui.cues?.reducedMotion, own: !!this.stalk });
     this.shelterRing(dt);
     if (this.mark.visible) this.mark.scale.setScalar(1 + 0.08 * Math.sin(this.now / 160));
     // Night eyes: the darker it is, the longer the exposure, so a moonlit shore still reads.
@@ -1354,12 +1382,18 @@ export default class World3D implements World {
     r.toneMappingExposure = exposed(mix(1.95, 2.75, dark) * this.wide * (1 - 0.24 * U.snow.value), dark);
     this.frames++;
     // Under a storm's sky the sun throws next to no shadow, so there it's worked out only now and then.
-    if (this.lit && this.frames % (this.sky.sun.intensity < 0.3 ? 8 : pace.step.shadows === 2 ? 1 : 2) === 0) r.shadowMap.needsUpdate = true;
+    if (this.lit && this.frames % (this.sky.sun.intensity < 0.3 ? 8 : pace.step.shadows === 2 ? 1 : 2) === 0) this.sunCasts();
   }
   /** How far your eyes have opened for the shade you're in: 1 out in the open. */
   private wide = 1;
-  /** The halo round what's bright, on a device with time to spare (#174). */
-  private halo(dark: number, warm: number) { if (pace.step.glow && !this.fast()) this.glow.draw(this.renderer, dark, warm); }
+  /** The halo round what's bright (#174), and under it the air that wavers over the fires (#318), on a device with time to spare. */
+  private halo(dark: number, warm: number, dt = 0) {
+    if (!pace.step.glow || this.fast()) return;
+    const C = this.camera, { fires, about: how } = this.room?.hot() ?? { fires: this.camp.fires, about: { wind: U.wind.value, hidden: this.walledOff, you: this.you.root.visible ? this.you.root.position : null } };
+    this.shimmer.look(dt, this.ui.cues?.reducedMotion ? [] : fires, C, this.renderer.getDrawingBufferSize(this.dots), how); this.glow.draw(this.renderer, dark, warm, { it: this.shimmer, cam: C });
+  }
+  /** Whether one of your shelters stands between the eye and a place. */
+  private walledOff = (p: THREE.Vector3) => { const e = this.camera.position, to = this.want.copy(p).sub(e), d = to.length(), at = [e.x, e.y, e.z] as const; to.divideScalar(d); return clearTo(about(this.camp.hulls, at, d), at, [to.x, to.y, to.z], d, false) < d - 0.3; };
 
   /** Everything with a pool of shade under it: what stands, and what moves. */
   private *still(): Iterable<Patch> { yield* this.camp.footing(); yield* this.plants.footing(); }
@@ -1370,7 +1404,7 @@ export default class World3D implements World {
     const r = this.renderer, gl = r.getContext(), px = new Uint8Array(4);
     return timeFrames(() => {
       const t = performance.now();
-      r.shadowMap.needsUpdate = this.lit; r.render(this.scene, this.camera); this.halo(this.sky.dark, U.glowK.value); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      this.sunCasts(); r.render(this.scene, this.camera); this.halo(this.sky.dark, U.glowK.value); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
       return performance.now() - t;
     });
   }
@@ -1453,8 +1487,11 @@ export default class World3D implements World {
 
   private lamps(): THREE.Light[] { return [...this.fires, this.lamp]; }
   /** Fires nearest you light the ground; your headlamp shows where you're facing after dark. */
-  private lights(dark: number) {
+  private lights(dt: number, dark: number) {
     const list = this.camp.glows().sort((a, b) => Math.hypot(a.x - this.me.x, a.z - this.me.z) - Math.hypot(b.x - this.me.x, b.z - this.me.z)), t = this.now;
+    // The fire whose shadows are drawn goes first, for it's the first light that has them (shade.ts); it stays so a while after another's nearer.
+    const on = ease(0.3, 0.55, dark) * ease(-2.5, -5.5, this.sky.deg) * (this.g.s.exit ? 0 : 1); // dusk and dawn are light enough to walk by
+    const lead = this.casts.lead.step(dt, this.me, list, on > 0, !!this.stalk); if (lead > 0) list.unshift(...list.splice(lead, 1));
     // Sparks off a ferro rod, for the moment they fly.
     this.flash *= 0.8; if (this.flash > 0.03) list.splice(1, 0, { x: this.you.root.position.x - Math.sin(this.yaw) * 0.6, y: this.you.root.position.y + 0.1, z: this.you.root.position.z - Math.cos(this.yaw) * 0.6, color: 0xffe2b8, power: 4.5 * this.flash, reach: 3, flicker: 0 });
     this.fires.forEach((l, i) => {
@@ -1463,7 +1500,6 @@ export default class World3D implements World {
       l.position.set(f.x, f.y + 0.25, f.z); l.color.set(f.color); l.distance = f.reach * 1.5;
       l.intensity = f.power * mix(0.12, 1, dark) * (1 + (Math.sin(t / 90) * 0.05 + Math.sin(t / 37) * 0.04 + Math.random() * 0.03) * (1 + 2.4 * f.flicker));
     });
-    const on = ease(0.3, 0.55, dark) * ease(-2.5, -5.5, this.sky.deg) * (this.g.s.exit ? 0 : 1); // dusk and dawn are light enough to walk by
     this.you.lamp.getWorldPosition(this.lamp.position);
     // Through your own eyes the beam starts past your hands, or it would blaze on them.
     if (this.stalk) this.lamp.position.copy(this.camera.position).addScaledVector(this.camera.getWorldDirection(this.want), 1);
@@ -1477,7 +1513,22 @@ export default class World3D implements World {
     // A light that's out still costs every pixel its sums: with none lit, leave them all out.
     const lit = this.lamps().some((l) => l.intensity > 0);
     for (const l of this.lamps()) l.visible = lit;
+    this.night(dark, on);
   }
+  /** The shadows of the light that leads after dark: the first fire's, or your headlamp's. None by day, when nobody would see them, nor in the picture of the country a room shows at its door. */
+  private night(dark: number, on: number) {
+    const C = this.casts, beam = C.lead.by === 'lamp', fire = this.fires[0];
+    if (this.room || !this.lit) C.lead.rest();
+    const k = C.lead.k * (beam ? (this.stalk ? 0.7 : 0.92) * on : fire.intensity > 0 && C.lead.by ? 0.86 * ease(0.15, 0.5, dark) : 0), at = beam ? this.lamp.position : fire.position;
+    if (C.draw(beam ? HOW.beam : HOW.round, at, beam ? this.turned.setFromRotationMatrix(this.beamed.lookAt(this.lamp.position, this.lamp.target.position, this.lamp.up)) : null, k, castNow(this.frames + 1, pace.step.shadows), this.you.root, this.amid, this.plants, beam ? 0 : this.stirs)) this.renderer.shadowMap.needsUpdate = true;
+  }
+  private turned = new THREE.Quaternion(); private beamed = new THREE.Matrix4();
+  /** By when a flame's light wanders (casts.ts), in seconds; 0 if it's to stand still. */
+  private get stirs() { return pace.step.shadows === 2 && !this.ui.cues?.reducedMotion ? this.now / 1000 : 0; }
+  /** Through your own eyes in a room you aren't in the picture, but your shadow is. */
+  private unseen(on: boolean) { if (on || this.hid) this.you.root.traverse((o) => { if (on) o.layers.disable(0); else o.layers.enable(0); }); this.hid = on; } private hid = false;
+  /** What may stand in the way of a fire's light or the headlamp's, but for yourself and what grows. */
+  private get amid() { return [this.camp.group, this.camp.beasts, this.animals.group, this.hunt.group, this.rides.group, this.high.group, this.mess.group, ...(this.stalk ? [this.stalk.group] : [])]; }
 
   /**
    * The ring round the shelter near you, as far out as its cover reaches (2.3 tiles, as the rules have it): ground you've trodden bare, or snow you've

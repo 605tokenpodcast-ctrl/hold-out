@@ -527,6 +527,16 @@ export class Plants {
     }
   }
 
+  /** What stands or lies within `r` metres of a place and throws a shadow, for a fire's light or your headlamp's (casts.ts): each with the simplest shapes it's drawn with, and whether it's a tree. */
+  *near(x: number, z: number, r: number): Iterable<{ sp: Spot; tall: boolean; meshes: THREE.InstancedMesh[] }> {
+    const from = (v: number) => Math.max(0, Math.floor((v - r) / S / 8)), to = (v: number) => Math.floor((v + r) / S / 8);
+    for (let cy = from(z); cy <= to(z); cy++) for (let cx = from(x); cx <= to(x); cx++) for (const sp of this.cells.get(cy * 64 + cx) ?? []) {
+      if (Math.hypot(sp.x - x, sp.z - z) > r || this.hidden.has(sp.o.id)) continue;
+      const name = this.modelOf(sp, this.g.season, this.g.day), k = name && this.kinds.get(name), meshes = k ? (k.low ?? k.meshes).filter((m) => m.castShadow) : [];
+      if (meshes.length && name !== 'cattail') yield { sp, tall: isTree(sp.o.type) && this.g.amountOf(sp.o) > 0, meshes };
+    }
+  }
+
   /** Bakes the far pictures again when the snow or frost on them has changed. */
   bake(renderer: THREE.WebGLRenderer) {
     this.lateSpruce(); this.lateFlora(); this.lateRocks(); this.lateFallen();

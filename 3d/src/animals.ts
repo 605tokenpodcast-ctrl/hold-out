@@ -87,6 +87,8 @@ export class Animals {
     this.wolves(dt);
   }
 
+  /** The furred ones out there now (beastair.ts). */
+  *creatures(): Iterable<Creature> { for (const a of this.list) yield a.m; for (const w of this.pack) yield w.m; if (this.bear) yield this.bear.m; }
   /** The shade each one throws straight down (#168). */
   *footing(): Iterable<Patch> {
     for (const a of this.list) { const span = SPAN[a.kind]; if (!span) continue; const [long, wide] = span, p = a.m.root.position; yield { x: p.x, z: p.z, long, wide, turn: a.yaw, dark: 0.55 * a.m.look.show.value, up: p.y - this.at.floor(a.x, a.y) }; }

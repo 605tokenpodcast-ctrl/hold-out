@@ -27,10 +27,11 @@ describe('a room', () => {
   it('has the lights, the shadow and the haze of the world with its lamps lit, so nothing seen outside needs a shader of its own in here', () => {
     const room = new Room(g, st, camp.mats, {} as Textures, new RoomMats({} as Textures)), world = readFileSync(new URL('../src/World3D.ts', import.meta.url), 'utf8');
     const lights: THREE.Light[] = []; room.scene.traverse((o) => { if ((o as THREE.Light).isLight) lights.push(o as THREE.Light); });
-    // World3D: two fires and the headlamp; sky.ts: the sun, with the only shadow, and the sky.
-    expect(world).toMatch(/for \(let i = 0; i < 2; i\+\+\) \{ const l = new THREE\.PointLight\(/); expect(world).toMatch(/private lamp = new THREE\.SpotLight\(/);
+    // World3D: two fires and the headlamp; sky.ts: the sun and the sky. The sun has a shadow, and one more is the headlamp's or a fire's (shade.ts).
+    expect(world).toMatch(/for \(let i = 0; i < 2; i\+\+\) \{ const l = new THREE\.PointLight\(/); expect(world).toMatch(/private lamp = new THREE\.SpotLight\(/); expect(world).toMatch(/this\.lamp\.castShadow = true/);
     expect(lights.map((l) => l.type).sort()).toEqual(['DirectionalLight', 'HemisphereLight', 'PointLight', 'PointLight', 'SpotLight']);
-    expect(lights.filter((l) => l.castShadow).map((l) => l.type)).toEqual(['DirectionalLight']); expect(room.scene.fog).toBeTruthy();
+    expect(lights.filter((l) => l.castShadow).map((l) => l.type).sort()).toEqual(['DirectionalLight', 'SpotLight']); expect(room.scene.fog).toBeTruthy();
+    expect(lights.find((l) => l.type === 'PointLight')!.position.distanceTo(room.casting.at), 'the hearth is the first of the point lights, whose shadows are drawn').toBeLessThan(0.3);
     room.dispose();
   });
 

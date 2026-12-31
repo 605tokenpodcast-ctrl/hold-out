@@ -132,6 +132,8 @@ export function standing(g: Ground) {
   wired.room.gain.setTargetAtTime(a.room, t, 0.15);
   if (a.room > 0 !== indoors) { indoors = a.room > 0; if (indoors) s.fx.connect(wired.roomIn); else s.fx.disconnect(wired.roomIn); }
 }
+/** Where on the map the fire of the room you're in would lie, for what else is heard near it. Null out of doors. */
+export function hearthAt(): At | null { const f = you.fire, c = Math.cos(cam.room), n = Math.sin(cam.room); return f?.floor ? { x: you.x + f.dx * c - f.dy * n, y: you.y + f.dx * n + f.dy * c } : null; }
 /** The fire you hear, from the shared sound's own look round (tiles from you), or none. */
 export function fireAt(f: { dx: number; dy: number } | null) { if (you.fire?.floor) return; you.fire = f && { ...f, floor: false }; if (wired && f) fireTo(wired.ctx.currentTime); }
 

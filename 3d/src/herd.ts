@@ -36,6 +36,7 @@ export class Herd {
     for (const a of [...this.all]) this.move(a, dt, cam);
   }
   *footing(): Iterable<Patch> { for (const a of this.all) yield { x: a.x * S + Math.sin(a.yaw) * 0.2, z: a.y * S + Math.cos(a.yaw) * 0.2, long: 1.6, wide: 0.75 + 0.15 * a.lain, turn: a.yaw, dark: (0.55 + 0.15 * a.lain) * a.m.look.show.value }; }
+  *creatures(): Iterable<Creature> { for (const a of this.all) yield a.m; }
   /** Where they are and what they're at, for a check. */
   about() { return this.all.map((a) => ({ x: a.x, y: a.y, pose: a.to?.pose ?? null, lain: a.lain, show: a.m.look.show.value })); }
 

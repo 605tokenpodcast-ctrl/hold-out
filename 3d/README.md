@@ -74,6 +74,8 @@ and a coat hangs open while you see to it (`undone.ts`). A door swings with the 
 
 Animals are sculpted the same way by `art/beasts.py` into `src/art/beasts.bin`. `beasts.ts` gives them fur (a few thin
 layers, fewer at each pace step) and gaits that follow the distance covered; `animals.ts` decides what each one does.
+What they leave in the air is `beastair.ts`: breath from the nose in the cold (`Creature.nose`, faster once it's `winded`), and loose snow off each foot as it comes down (`Creature.fell`) once
+they trot. `BULK` says how much for each kind, `looseAt` where snow lies loose; only the nearest few do it, in puffs of their own (`World3D.wild`), on a hunt too.
 
 Hunting is by hand here. `World3D.runAction` sets out with `g.stalk` in place of the 2D game's roll; when an animal shows
 (on the same odds), `stalk.ts` puts you in front of it in first person with the clock stopped, `bow.ts` draws your hands (built in Blender too),
@@ -103,6 +105,12 @@ then the sound made in code plays instead.
   loud ones ring back off the trees, the far shore or the cabin's walls; and nothing ever clips.
 - `beds.ts` is the place you stand in: three winds that pass into each other, another on open ice, rain on needles, a tarp or a roof,
   lapping water, a creek, leaves on the birches, gusts that come from the east and go by. All of it follows from the rules' own weather.
+- `airs.ts` has the gusts of open ground: a hiss of dry snow along the ice that grows, passes you and dies downwind. Those of the woods are in `beds.ts`, and one hands
+  over to the other at the wood's edge (`shares`). Whatever else a gust sets going asks `gust` there when it comes by, and has no timer of its own: `tarps.ts` is a tarp that
+  flutters and cracks its corners, or hums if it's lashed. `timber.ts` is the cabin's logs, ticking as a fire warms them and cracking as deep cold takes them again: it keeps
+  only how warm they are, so a night's sleep saves nothing up. `skim.ts` is the ice that tinkles at the shore while the lake skins over, and is never heard out on the ice, where
+  a crack is a warning. All of these are made in code from `grains.ts`, with every filter in the making so that playing one costs next to nothing; how loud each may get stands
+  in `OPEN`, `TARP`, `TIMBER` and `SKIM`.
 - `foley.ts` is what your hands are heard doing. A job's movements (`Moment`) are timed by the pose that's drawn, and `JOBS` gives each
   its sound; a movement that is heard as something else says so itself (`say` on its `Beat`). A test fails for a job with none.
 - `bodysounds.ts` is breath, coughs, your stomach, a tree coming down, the roof under its snow, the radio.
@@ -127,6 +135,13 @@ each other (`groove` in `paint.ts` is their picture), fades as your prints do an
 `rubs.ts` stands a few saplings rubbed bare beside a moose's trail: fresh while its tracks are,
 then greyer and further healed every two days, then gone.
 
+Two shadow maps are all there are. One is the sun's or the moon's; the other goes to whichever light leads after dark (`Lead` in `casts.ts`): the fire you're by, your headlamp
+anywhere else and on a hunt, the hearth in a room. It belongs to the scene's one spotlight, the headlamp outside and the daylight at the door in a room, so that both have the same
+lights and shadows and no shader is made again on the way in. `shade.ts` has the map, four views round a fire or one down the beam, and puts its own look-up into three.js's sums for the
+first point light and the spotlight; so the first point light in a scene has to be the fire that leads. `casts.ts` chooses what's drawn into it: whatever is near and has `castShadow`
+(a new group out of doors goes into `amid` in `World3D.ts`), and for what grows a few stand-ins, as its own meshes hold the whole woods. It's drawn every frame at the best step of
+`pace.ts`, every other one at the middle steps, and never at the lowest, with "Graphics: fast", or by day outside. A fire's own wood, stones and flames don't cast, or they'd black it out.
+
 `contact.ts` puts soft shade where feet, trunks, stones and walls meet the ground, whatever the light and with shadows off.
 A new thing that stands or walks there says so in its own `footing()`. What hides you from the camera fades by thinning out
 its edge samples (`cut` in `kit.ts`, `U.soft`), so any picture it's drawn into has to be multisampled, or it falls back to dots.
@@ -142,6 +157,12 @@ stay whole but for a hand's breadth at the lens, and what it carries ('load') op
 on a ride or on a hunt do shelters give way like trees (`U.home` at 0).
 `glow.ts` lays the halo round fires, embers, northern lights and a low sun over the finished picture, on the first three pace
 steps only and never by day. It is not for showing how the survivor is doing.
+`shimmer.ts` is the hot air that wavers over the two nearest fires. How high, how wide and how hard it bends what's behind it goes by the fire
+(`heatOf`); how far it may move things at most is `PUSH` and `LIMIT`, a few pixels, for more looks like water. It goes under the halo and shares its one copy
+of the screen, which `glow.ts` makes: by day only of the part over the fire, and none with no fire in view. Not with reduced motion.
+`beam.ts` is the headlamp's light in the air. What there is in it to light up, by snow, blizzard, rain and mist, is `beamIn`, with nothing in clear air, and
+how bright it is over all is `BRIGHT`. It's drawn in sheets one behind another (`SHEETS`, by pace step, none from the sixth step on), so that trees and
+ground end it softly. It only reads where `World3D.lamp` is and points, so change the lamp there.
 `shine` in a material's `patch()` gives it a gleam, wetness from rain (`dampNow` in `sky.ts`) and relief read from its own photo;
 all but the darkening is dropped from the fifth pace step down (`U.shine`).
 
@@ -183,5 +204,7 @@ with a fire in, its light shows in the same gaps (`seams.ts`). The fat lamp
 (`fatlamp.ts`) stands by the bed once you own one, and while it burns the room's one small light is its flame and not your
 headlamp; from outside it shows faintly at the window, the seams or an A-frame's mouth. Stale air in a shut cabin (`stale.ts`,
 `stale` on the cabin, 0 to 1, by the rules) hangs in sheets under the rafters and goes out over the top of an open door.
+The same mesh draws the faint shaft of daylight in fresh air, from the open door or else the window: `shaftIn` says how plain it is by sun, cloud and which way
+the cabin faces, `FRESH` how bright at most, `MOTES` how much dust drifts in it.
 
 A rules change in `../src/sim` reaches both games. A new structure, animal or work pose there needs a model here.
