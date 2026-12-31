@@ -41,7 +41,7 @@ If the clothes' picture changes, measure again how light each part is on it (`ow
 The bow, the slingshot, the arrow and your gloves (`bow.bin`, `bow.webp`, `bow_n.webp`, drawn by `../../src/bow.ts`) were made the same way on the desktop PC; `bow-hands.blend` and
 `bow-hands-game.zip` in the project's files hold them. `../models.mjs <folder with bow.glb> bow` packs them. The gloves already have their turn in their shape, and each limb bends by its `draw` shape.
 
-So were the plane, the helicopter and the boat (`rides.bin`, `rides.webp`, drawn by `../../src/rides.ts`; `rides.blend` and `rides-game.zip` in the project's files). `../models.mjs <folder with rides.glb> rides` packs them.
+So were the plane, the helicopter and the boat (`rides.bin`, `rides.webp`, drawn by `../../src/rides.ts`; `rides.blend` and `rides-game.zip` in the project's files). `../models.mjs <folder with rides.glb> rides` packs them. Its letters, stripes and badges were baked a pixel to a centimetre with hard edges; `../marks.py` smooths them, from the picture as of commit 8824593 (it takes a few minutes, and must never be fed its own output).
 
 The axe, hatchet, knife, bow saw and rope lashing (`tools.bin`, `tools.webp`, `tools_n.webp`, drawn by `../../src/gear.ts`) and the relief of the logs (`timber_n.webp`, which goes over `timber.webp`) came from `cabin-tools.blend`;
 `cabin-tools-game.zip` in the project's files holds them. `../models.mjs <folder with tools.glb> tools` packs them. `timber_n` is loaded the right way up like `timber`, so it doesn't go through `relief()`.

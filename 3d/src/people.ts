@@ -669,6 +669,8 @@ export class Person {
     g.position.set(ball.x, y, ball.z);
     g.rotation.set(Math.max(Math.min(0.42, Math.atan2(y - tail, SHOE.tail)), Math.atan2(tip - y, SHOE.tip)), out, 0, 'YXZ');
   }
+  /** Gives a medic skin of another colour (before the first move, when it goes on). */
+  tan(c: number) { this.body.tan = c; }
   private unstrap() { for (const s of this.shoes?.pair ?? []) { s.group.removeFromParent(); s.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); }); for (const m of s.mats) m.dispose(); } this.shoes = null; }
 
   /** A shiver's shake just now (standing in the cold), about -1..1. */

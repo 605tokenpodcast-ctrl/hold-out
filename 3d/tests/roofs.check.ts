@@ -38,7 +38,7 @@ describe('boughs on the shelters, on a slow connection', () => {
     expect(c.camp.refresh()).toBe(true); expect(c.camp.refresh(), 'and only once').toBe(false);
     const { boughs, bracken } = c.M.laid!;
     for (const m of [boughs, bracken]) { expect(c.M.all, 'made ahead of being seen').toContain(m); expect(isHomely(m), "a shelter's drawn whole, so what's on it is too").toBe(true); }
-    expect(c.count(c.M.eaves)).toBe(0); expect(c.count(boughs)).toBe(corners('aframe', 'aframemore') + (c.count(c.M.thatch) && corners('bed'))); c.camp.dispose();
+    expect(c.count(c.M.eaves)).toBe(0); expect(c.count(boughs)).toBe(corners('aframe', 'aframemore') + (c.count(c.M.thatch) && corners('bed')) + 12 * corners('bed')); // (and those seen from inside: three lengths a side, one lapped over the other) c.camp.dispose();
     const d = camp('debris'); expect(d.count(d.M.duff)).toBe(corners('debris')); expect(d.count(d.M.laid!.bracken)).toBe(corners('debrisleaves')); d.camp.dispose();
     // One going up is still laid by hand.
     const half = camp('debris', { built: false, progress: 60 }); expect(half.count(half.M.laid!.boughs)).toBe(0); expect(half.at(half.M.bark.mat).length).toBeGreaterThan(0); half.camp.dispose();
@@ -59,6 +59,13 @@ describe('boughs laid on the shelters', () => {
   it("a cabin has a roof of moss over its poles, not boughs, and the moss keeps to that shape too", () => {
     const c = camp('cabin'), hull = hullOf('cabin', 3, 0, 0, 0, 0, -1)!; expect(c.count(c.M.laid!.boughs) + c.count(c.M.laid!.bracken)).toBe(0); for (const m of [c.M.sod, c.M.tufts]) expect(c.M.all, 'made ahead of being seen').toContain(m);
     const moss = c.at(c.M.sod); expect(moss.length).toBeGreaterThan(300); expect(moss.filter((p) => !hull.solid(p.x, -p.z, p.y, 0.25)).length / moss.length).toBeLessThan(0.01); c.camp.dispose();
+  });
+
+  it("a cabin's gable logs are cut off under its roof, and it stands on stones", () => {
+    const c = camp('cabin'), [u0, u1] = c.M.wood.strip, logs = c.of(c.M.wood.mat).flatMap((m) => { const p = m.geometry.attributes.position, uv = m.geometry.attributes.uv; return Array.from({ length: p.count }, (_, i) => i).filter((i) => p.getY(i) > 2.3 && uv.getX(i) >= u0 && uv.getX(i) <= u1).map((i) => new THREE.Vector3().fromBufferAttribute(p, i)); }); expect(logs.length).toBeGreaterThan(200);
+    // The poles run from the ridge (3.33 up) to the eaves (2.0 up, 0.45 out past the wall): nothing of a log stands out through them, and each comes near.
+    const w = 2.2, over = (p: THREE.Vector3) => 3.33 - 1.33 * Math.abs(p.x) / (w + 0.45) - p.y; expect(Math.min(...logs.map(over))).toBeGreaterThan(-0.12);
+    expect(c.count(c.M.rock)).toBeGreaterThan(200); c.camp.dispose();
   });
 
   it('wear thin, lie under a tarp and under the snow', () => {
