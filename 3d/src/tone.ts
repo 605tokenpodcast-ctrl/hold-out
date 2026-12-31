@@ -8,8 +8,11 @@ import * as THREE from 'three';
 const IN = [[0.544812, 0.373797, 0.081381], [0.140419, 0.754108, 0.105397], [0.088817, 0.178860, 0.732315]];
 const TO_AGX = [[1.1271005818, -0.1106066431, -0.0164939387], [-0.1413297635, 1.1578237022, -0.0164939387], [-0.1413297635, -0.1106066431, 1.2519364066]];
 const TO_SRGB = [[1.6605, -0.5876, -0.0728], [-0.1246, 1.1329, -0.0083], [-0.0182, -0.1006, 1.1187]];
-/** Contrast (a power) and colour (a share), laid on after the curve. */
-const PUNCH = 1.18, COLOUR = 1.16;
+/**
+ * Contrast (a power) and colour (a share), laid on after the curve: by night, and (`DAY`) by day. By day they're set against photographs of Lake Clark in Alaska, where the
+ * land is (its mountains are the ones on the skyline): there the brightest of a picture is near white and its shade near black, and the colours of the fall are strong.
+ */
+const PUNCH = 1.18, COLOUR = 1.16, DAY = { punch: 1.38, colour: 1.27 };
 const MIN = -12.47393, SPAN = 16.5;
 const glsl = (m: number[][]) => `mat3(${[0, 1, 2].map((c) => m.map((r) => r[c].toFixed(8)).join(', ')).join(', ')})`;
 
@@ -18,12 +21,13 @@ chunk.tonemapping_pars_fragment = was.replace(/vec3 AgXToneMapping\( vec3 color 
   float fire = smoothstep( 3.0, 8.0, color.r / max( color.b, 1e-6 ) ); // light this warm comes from a flame
   color = ${glsl(IN)} * color * mod( toneMappingExposure, 16.0 );
   color = agxDefaultContrastApprox( clamp( log2( max( color, 1e-10 ) ) / ${SPAN.toFixed(1)} + ${(-MIN / SPAN).toFixed(6)}, 0.0, 1.0 ) );
-  color = pow( max( color, 0.0 ), vec3( ${PUNCH.toFixed(3)} ) );
-  float dim = floor( toneMappingExposure / 16.0 ) / 32.0, bright = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
+  float dim = floor( toneMappingExposure / 16.0 ) / 32.0, soft = min( dim, 1.0 ); if ( dim > 1.01 ) dim = 0.0; // past 1 is a room
+  color = pow( max( color, 0.0 ), vec3( mix( ${DAY.punch.toFixed(3)}, ${PUNCH.toFixed(3)}, soft ) ) );
+  float bright = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
   if ( dim > 0.0 ) {
-    dim *= ( 1.0 - smoothstep( 0.22, 0.60, bright ) ) * ( 1.0 - 0.75 * fire );
-    color = mix( mix( vec3( bright ), color, ${COLOUR.toFixed(3)} ), dot( color, vec3( 0.06, 0.60, 0.34 ) ) * vec3( 0.86, 0.98, 1.16 ), dim * 0.72 );
-  } else color = mix( vec3( bright ), color, ${COLOUR.toFixed(3)} );
+    float dim0 = dim; dim *= ( 1.0 - smoothstep( 0.22, 0.60, bright ) ) * ( 1.0 - 0.75 * fire );
+    color = mix( mix( vec3( bright ), color, mix( ${DAY.colour.toFixed(3)}, ${COLOUR.toFixed(3)}, dim0 ) ), dot( color, vec3( 0.06, 0.60, 0.34 ) ) * vec3( 0.86, 0.98, 1.16 ), dim * 0.72 );
+  } else color = mix( vec3( bright ), color, mix( ${DAY.colour.toFixed(3)}, ${COLOUR.toFixed(3)}, soft ) );
   color = pow( max( ${glsl(TO_AGX)} * color, 0.0 ), vec3( 2.2 ) );
   return clamp( ${glsl(TO_SRGB)} * color, 0.0, 1.0 );
 }`);
@@ -52,11 +56,14 @@ export const lampSpread = chunk.lights_pars_begin !== lampWas;
  */
 export const exposed = (exposure: number, dark: number) => exposure + 16 * Math.round(32 * Math.min(1, Math.max(0, dark)));
 
+/** The same for a room you stand in: the softer contrast of the night, but all its colours. */
+export const indoors = (exposure: number) => exposure + 16 * 33;
+
 export type RGB = [number, number, number];
 const by = (m: number[][], c: readonly number[]): RGB => m.map((r) => r[0] * c[0] + r[1] * c[1] + r[2] * c[2]) as RGB;
 const curve = (v: number) => { const x = Math.min(1, Math.max(0, (Math.log2(Math.max(v, 1e-10)) - MIN) / SPAN)), a = x * x, b = a * a; return 15.5 * b * a - 40.14 * b * x + 31.96 * b - 6.868 * a * x + 0.4298 * a + 0.1191 * x - 0.00232; };
 /** The colour on screen (0..1, as in CSS) of so much light. */
 export function shown(light: readonly number[], exposure: number): RGB {
-  const c = by(IN, light).map((v) => Math.max(0, curve(v * exposure)) ** PUNCH), l = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
-  return by(TO_SRGB, by(TO_AGX, c.map((v) => l + (v - l) * COLOUR)).map((v) => Math.max(0, v) ** 2.2)).map((v) => { const x = Math.min(1, Math.max(0, v)); return x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055; }) as RGB;
+  const c = by(IN, light).map((v) => Math.max(0, curve(v * exposure)) ** DAY.punch), l = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+  return by(TO_SRGB, by(TO_AGX, c.map((v) => l + (v - l) * DAY.colour)).map((v) => Math.max(0, v) ** 2.2)).map((v) => { const x = Math.min(1, Math.max(0, v)); return x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055; }) as RGB;
 }

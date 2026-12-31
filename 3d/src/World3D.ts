@@ -12,7 +12,7 @@ import { Casts, castNow, finenessOf } from './casts';
 import { HOW } from './shade';
 import { Beam } from './beam';
 import { BeastAir, POOL, airMuch, looseAt } from './beastair';
-import { exposed, LAMP_DECAY } from './tone';
+import { exposed, indoors, LAMP_DECAY } from './tone';
 import { START_MINUTE } from '../../src/sim/state';
 import { RESOURCES, SHELTER_TYPES } from '../../src/sim/data';
 import { dampOf, exposureOf, isWater, Tile } from '../../src/sim/world';
@@ -1290,7 +1290,7 @@ export default class World3D implements World {
       this.room.update(dt); const swung = this.room.knock(); if (swung) door(swung === 'shut'); this.room.camera(C, W / H, dt); C.updateMatrixWorld(); this.unseen(!this.room.showsYou);
       U.eye.value.copy(C.position); U.zoom.value = 1; U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.shed.value = 0; U.glaze.value = 0; U.thaw.value = 0; U.damp.value = 0; U.mist.value = 0; U.glowK.value = 0; // no snow, rain or mist indoors, nor a low sun in the haze
       const by = this.room.casting; this.frames++; this.casts.lead.rest(); if (this.casts.draw(by.how, by.at, null, this.lit ? by.k : 0, castNow(this.frames, pace.step.shadows, by.how), this.you.root, by.among, null, this.stirs)) r.shadowMap.needsUpdate = true;
-      r.toneMappingExposure = 2; r.render(this.room.scene, C); U.cut.value = 1;
+      r.toneMappingExposure = indoors(2); r.render(this.room.scene, C); U.cut.value = 1;
       this.halo(this.room.burning ? 0.5 + this.room.dark * 0.5 : 0, 0, dt);
       return;
     }
@@ -1379,7 +1379,7 @@ export default class World3D implements World {
     // Night eyes: the darker it is, the longer the exposure, so a moonlit shore still reads.
     // And under close trees they open up a little more, slowly.
     this.wide += (mix(mix(1.14, 1.35, dark), 1, ease(0.2, 0.75, open)) - this.wide) * (this.frames ? Math.min(1, dt * 0.6) : 1);
-    r.toneMappingExposure = exposed(mix(1.95, 2.75, dark) * this.wide * (1 - 0.24 * U.snow.value), dark);
+    r.toneMappingExposure = exposed(mix(2.95, 2.75, dark) * this.wide * (1 - mix(0.34, 0.24, dark) * U.snow.value), dark);
     this.frames++;
     // Under a storm's sky the sun throws next to no shadow, so there it's worked out only now and then.
     if (this.lit && this.frames % (this.sky.sun.intensity < 0.3 ? 8 : pace.step.shadows === 2 ? 1 : 2) === 0) this.sunCasts();

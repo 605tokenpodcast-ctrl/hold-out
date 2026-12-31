@@ -110,6 +110,22 @@ export function lingonberry(n = 48): THREE.BufferGeometry {
   return twoWays(pos, nor, uv, col, near, far);
 }
 
+/** Dwarf birch and its like: a low wide clump of the bushes' own twigs (`square` of the plants' picture), each a card that leans out from the middle; further off, every other one, flat. */
+export function lowShrub(square: number, n = 9): THREE.BufferGeometry {
+  const r = rand(31 + square), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], near: number[] = [], far: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = i * 2.4 + r(), d = 0.46 * Math.sqrt((i + 0.2) / n), high = (0.42 + 0.16 * r()) * (1 - 0.3 * d), half = 0.27 + 0.09 * r(), turn = a + 1.57 + (r() - 0.5) * 2.6, out = 0.1 + 0.3 * r(), c = 0.75 + 0.35 * r(), at = i * 6, flip = r() < 0.5 ? -1 : 1, l = Math.hypot(0.4, 1);
+    for (let j = 0; j < 3; j++) for (const q of [-1, 1]) {
+      const v = j / 2, go = high * out * v * (0.5 + 0.5 * v), e = c * (0.45 + 0.55 * v);
+      pos.push(Math.cos(a) * (d + go) + q * half * Math.cos(turn), high * v - 0.03, Math.sin(a) * (d + go) + q * half * Math.sin(turn));
+      nor.push(Math.cos(a) * 0.4 / l, 1 / l, Math.sin(a) * 0.4 / l); uv.push((square % 4 + 0.5 + q * 0.48 * flip) / 4, (Math.floor(square / 4) + 0.985 - v * 0.76) / 4); col.push(e, e, e);
+    }
+    for (const p of [0, 2]) near.push(at + p, at + p + 1, at + p + 2, at + p + 1, at + p + 3, at + p + 2);
+    if (i % 2 === 0) far.push(at, at + 1, at + 4, at + 1, at + 5, at + 4);
+  }
+  return twoWays(pos, nor, uv, col, near, far);
+}
+
 /** Fireweed gone to seed: single stalks in a loose group (the `fireweed` picture has four, side by side; ../art/blender/fireweed/), each two cards crossed that lean out and over a little; further off, the first `few` of them on flat cards. */
 export function fireweed(n = 7, few = 4): THREE.BufferGeometry {
   const r = rand(24), pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], near: number[] = [], far: number[] = [];

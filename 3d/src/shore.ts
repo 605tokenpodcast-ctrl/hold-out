@@ -12,7 +12,7 @@ import { shown, type RGB } from './tone';
 /** Steps up from the skyline to overhead (evenly by the root of the height), across what's in view, and round the whole sky. */
 const HIGH = 48, WIDE = 256, ROUND = 512, ROWS = rowsOf(HIGH);
 /** How much light each kind of tree gives back in its far picture (measured), bare and snowed on; and the banks they stand on. */
-const SPRUCE: [RGB, RGB] = [[0.045, 0.056, 0.020], [0.130, 0.142, 0.145]], GIVES: Record<string, [RGB, RGB]> = {
+const SPRUCE: [RGB, RGB] = [[0.045, 0.046, 0.020], [0.075, 0.084, 0.084]], GIVES: Record<string, [RGB, RGB]> = {
   spruce0: SPRUCE, spruce1: SPRUCE, birch_full: [[0.169, 0.129, 0.049], [0.31, 0.30, 0.27]], birch_thin: [[0.152, 0.127, 0.097], [0.21, 0.20, 0.186]],
   birch_bare: [[0.155, 0.130, 0.108], [0.20, 0.186, 0.176]], snag: [[0.067, 0.055, 0.041], [0.172, 0.174, 0.177]], bank: [[0.14, 0.112, 0.06], [0.70, 0.74, 0.80]],
 };

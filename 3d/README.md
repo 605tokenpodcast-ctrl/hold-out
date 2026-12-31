@@ -50,7 +50,8 @@ The woodpile and the wood by the hearth are split pieces laid one on another (`s
 The beavers' lodge (`src/lodge.ts`) is a heap of mud and 420 sticks laid on it, under snow in winter. A tarp (`src/cloth.ts`) is drawn from where each part of it is on the cloth, which its corners carry in their colours: put one up with `sheet` in `src/camp.ts`, or it comes out wrong. Its snow lies on the outside only.
 
 When you're cold, frost comes in from the edges of the screen (`src/frost.ts`, for the shared cues in `../src/ui/cues.ts`; the 2D game keeps its drawn crystals). It's one picture of ice, with when each part of it froze, so it grows in as you chill and draws back as you warm. It's fetched the first time you're cold.
-There are two spruces (`spruceShapes` in `plants.ts`); slow devices draw the fuller one as its picture from a little nearer.
+The country is Lake Clark in Alaska (its real mountains are on the skyline), and its look is set against the National Park Service's photographs of it: glacier-blue water (`waterMaterial` in `land.ts`), pale shingle along the lakes (`Relief.beach`), dwarf birch gone red (`lowShrub` in `flora.ts`), reindeer lichen, straw-gold grass, first snow on the tops, and the brightness, contrast and colour of a clear day (`DAY` in `tone.ts`). The photographs are for looking at only; none is in the game.
+There are two spruces (`spruceShapes` in `plants.ts`), whose boughs `spire` draws in to the narrow, ragged shape they have there; slow devices draw the fuller one as its picture from a little nearer.
 
 The survivor's pictures hold folds, seams and soft shade only. Thread, leather grain, dirt, pores, and how cloth, skin and hair take light are added as it's drawn
 (`madeCloth`, `FLESH`, `madeHair` in `figure.ts`, `light` and `strands` in `kit.ts`), on the pace steps that have `U.shine`. `WORN` recolours your clothes over the picture's own;
