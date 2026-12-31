@@ -31,8 +31,8 @@ const strandPic = () => { if (!pic) { pic = new THREE.DataTexture(strandDots(), 
 
 /** Parts of a hide that grow no hair. */
 const BALD = new Set(['claw', 'hoof', 'antler', 'beak', 'feet']);
-/** How the hair lies at each corner of the hide, as far as it reaches (metres), read off the locks nearest it; short where there are none. `nap`: how short; `most`: how long at the longest. */
-export function combed(hide: Group, coat: Group, wet: Group[], nap: number, most = Infinity): Float32Array {
+/** How the hair lies at each corner of the hide, as far as it reaches (metres), read off the locks nearest it; short where there are none. `nap`: how short. */
+export function combed(hide: Group, coat: Group, wet: Group[], nap: number): Float32Array {
   const P = hide.attributes.position.array, N = hide.attributes.normal.array, Q = coat.attributes.position.array, UV = coat.attributes.uv.array, n = hide.corners, out = new Float32Array(n * 3), locks = Math.floor(coat.corners / 4), root = new Float32Array(locks * 3), way = new Float32Array(locks * 3);
   let span = 0;
   for (let i = 0; i < locks; i++) {
@@ -56,7 +56,6 @@ export function combed(hide: Group, coat: Group, wet: Group[], nap: number, most
     const dot = -0.35 * ny + 0.94 * nz; let s = nap * Math.max(0.15, 1 - w * 3), ax = -nx * dot, ay = -0.35 - ny * dot, az = 0.94 - nz * dot; const l = Math.hypot(ax, ay, az) || 1; w = Math.max(w, 0.35);
     hx = hx / w + ax / l * s; hy = hy / w + ay / l * s; hz = hz / w + az / l * s;
     s = 1; for (const b of balls) s = Math.min(s, Math.max(0, Math.min(1, (Math.hypot(x - b[0], y - b[1], z - b[2]) - b[3] * 1.05) / (b[3] * 0.9))));
-    s *= Math.min(1, most / (Math.hypot(hx, hy, hz) || 1));
     out[i * 3] = hx * s; out[i * 3 + 1] = hy * s; out[i * 3 + 2] = hz * s;
   }
   return out;
@@ -74,13 +73,15 @@ function widths(g: Group): number {
 /** The most layers drawn. */
 export const LAYERS = 8;
 /** The hide's shape for its fur: the same corners and triangles, drawn over and over, each with the way its hair lies. `fine`: strands to the metre. */
-export function furShape(s: Shape, name: string, fine: number, nap: number, most?: number): THREE.InstancedBufferGeometry {
-  const hide = s.groups.get('hide')!, geo = new THREE.InstancedBufferGeometry(), lie = combed(hide, s.groups.get('coat')!, ['eye', 'eyes', 'nose'].flatMap((n) => s.groups.get(n) ?? []), nap, most);
+export function furShape(s: Shape, name: string, fine: number, nap: number, skull = -1): THREE.InstancedBufferGeometry {
+  const hide = s.groups.get('hide')!, geo = new THREE.InstancedBufferGeometry(), lie = combed(hide, s.groups.get('coat')!, ['eye', 'eyes', 'nose'].flatMap((n) => s.groups.get(n) ?? []), nap);
   for (const n of ['position', 'normal', 'uv', 'skinIndex', 'skinWeight']) if (hide.attributes[n]) geo.setAttribute(n, hide.attributes[n]);
   geo.setAttribute('aLie', new THREE.BufferAttribute(lie, 3));
-  // The middling triangles: the simplest have no true place on the picture.
+  // The middling triangles: the simplest have no true place on the picture. On the head (joint `skull`), where the hair is shortest, the hide's own finest: the
+  // two lie a few millimetres apart, and the skin would show through in smooth patches.
+  const J = hide.attributes.skinIndex?.array, W = hide.attributes.skinWeight, own = (c: number) => { let w = 0; if (J) for (let k = 0; k < 4; k++) if (J[c * 4 + k] === skull) w += W.getComponent(c, k); return w > 0.6 && Math.hypot(lie[c * 3], lie[c * 3 + 1], lie[c * 3 + 2]) < nap * 0.75; };
   const ix: number[] = [], grows = (c: number) => lie[c * 3] || lie[c * 3 + 1] || lie[c * 3 + 2];
-  for (const p of hide.parts) if (!BALD.has(p.name)) { const t = p.index[1]; for (let i = 0; i < t.length; i += 3) if (grows(t[i]) || grows(t[i + 1]) || grows(t[i + 2])) ix.push(t[i], t[i + 1], t[i + 2]); }
+  for (const p of hide.parts) if (!BALD.has(p.name)) { for (const level of skull < 0 ? [1] : [0, 1]) { const t = p.index[level]; for (let i = 0; i < t.length; i += 3) if ((grows(t[i]) || grows(t[i + 1]) || grows(t[i + 2])) && (skull < 0 || (own(t[i]) && own(t[i + 1]) && own(t[i + 2])) === !level)) ix.push(t[i], t[i + 1], t[i + 2]); } }
   geo.setIndex(new THREE.BufferAttribute(Uint16Array.from(ix), 1)); geo.instanceCount = LAYERS; geo.name = `${name} fur`; made.add(geo);
   geo.userData.fine = fine / STRANDS / widths(hide);
   return geo;
@@ -93,22 +94,30 @@ export interface FurLook { layers: { value: number }; show: { value: number }; w
  */
 export const WINTER = `vRest = transformed;
       if (uWhite > 0.0) {
-        if (transformed.z < -0.095) { float c = 0.3035 - 14.0 * (transformed.z + 0.15) * (transformed.z + 0.15); if (transformed.y > c) transformed.y = c + (transformed.y - c) * 0.16; }
+        if (transformed.z < -0.07 && abs(transformed.x) < 0.05) { float c = 0.3065 - 14.0 * min(0.003, (transformed.z + 0.15) * (transformed.z + 0.15)) - 20.0 * transformed.x * transformed.x; if (transformed.y > c) transformed.y = c + (transformed.y - c) * 0.16; }
         if (transformed.z > 0.1) transformed.z = 0.1 + (transformed.z - 0.1) * 0.7;
+        if (transformed.z < -0.174) { transformed.z = -0.174 + (transformed.z + 0.174) * 0.72; transformed.y = 0.2785 + (transformed.y - 0.2785) * 0.85; }
         float shank = smoothstep(0.085, 0.06, transformed.y) * (0.45 + 0.55 * smoothstep(0.006, 0.03, transformed.y)) * step(-0.06, transformed.z);
-        transformed += normal * (0.0125 * shank + 0.007 * smoothstep(-0.155, -0.12, transformed.z) * smoothstep(-0.05, -0.1, transformed.z) * smoothstep(0.13, 0.17, transformed.y));
+        transformed += normal * (0.0125 * shank + 0.017 * smoothstep(-0.16, -0.12, transformed.z) * smoothstep(-0.02, -0.09, transformed.z) * smoothstep(0.13, 0.18, transformed.y) * smoothstep(0.29, 0.25, transformed.y));
         if (vRest.y < 0.06) transformed.y = max(transformed.y, 0.001);
       }`;
 /** And its colours: a little warm, and duller from as far off as you shoot from, or it couldn't be told from the snow. The bill is black, and the claws, and all of the tail but its middle feathers. The folded wing is darkest on the brown bird, so more is made of what shows its feathers. Each `part` that differs needs a key of its own. */
 export const pale = (part: string) => `if (uWhite > 0.0) { float l = dot(diffuseColor.rgb, vec3(0.33)); vec3 w = vec3(0.87, 0.86, 0.845) * ${part === 'wing' ? '(0.70 + 0.30 * smoothstep(0.012, 0.085, l))' : '(0.80 + 0.20 * smoothstep(0.004, 0.16, l))'} * mix(1.0, 0.76, smoothstep(2.5, 7.0, distance(vWP, uEye)));
-      ${part === 'hide' || part === 'fur' ? 'w = mix(w, vec3(0.018, 0.017, 0.018), smoothstep(-0.1745, -0.1775, vRest.z));' : ''}
+      ${part === 'hide' || part === 'fur' ? 'w = mix(w, vec3(0.018, 0.017, 0.018), smoothstep(-0.1742, -0.1756, vRest.z) * smoothstep(0.0084, 0.0070, length(vRest.xy - vec2(0.0, 0.2795))));' : ''}
       ${part === 'hide' ? 'if (vRest.y < 0.012) w = mix(w, vec3(0.05), smoothstep(-0.036, -0.041, vRest.z) * 0.9);' : ''}
       ${part === 'tail' ? 'w = mix(w, vec3(0.022, 0.020, 0.021), smoothstep(0.009, 0.013, abs(vRest.x)) * smoothstep(0.247, 0.238, vRest.z));' : ''}
       diffuseColor.rgb = mix(diffuseColor.rgb, w, uWhite); }`;
-/** `gleam`: how the strands shine, 0..1. */
-export function furMat(name: Picture, geo: THREE.BufferGeometry, w: FurLook, gleam: number): THREE.Material {
+/**
+ * The sky, and the snow under it, on hair: what shows the shape of a dark coat in the shade, and makes black fur look cool and not brown or flat. `k`: how much
+ * (a dark coat's guard hairs are the glossiest), `hair`: how light this strand is, 0..1.
+ */
+export const skied = (k: string, hair: string) => `{ vec3 n = normalize(vWN); float e = 1.0 - abs(dot(n, normalize(uEye - vWP))); vec3 c = mix(uSkyC, vec3(dot(uSkyC, vec3(0.33))), 0.8); outgoingLight += c * ${k} * (0.22 + 0.78 * e * e) * mix(smoothstep(-0.7, 0.8, n.y), 1.0, 0.45 * uSnow) * ${hair}; }`;
+/** A camera set for the day takes some of the sky's blue out of the shade: without this, by the day's strong colours (./tone.ts), grey and black animals come out blue there. */
+export const SHADED = 'outgoingLight += reflectedLight.indirectDiffuse * vec3(0.12, 0.01, -0.20);';
+/** `gleam`: how the strands shine, 0..1; `even`: how alike they are, root and tip and side by side, 0..1; `sky`: see `skied`. */
+export function furMat(name: Picture, geo: THREE.BufferGeometry, w: FurLook, gleam: number, even = 0, sky = 0): THREE.Material {
   return patch(new THREE.MeshLambertMaterial({ map: picture(name), alphaTest: 0.5, alphaToCoverage: true }), {
-    key: w.white ? 'fur-pale' : 'fur', rim: 0.3, uniforms: { ...(w.white && { uWhite: w.white }), uLayers: w.layers, uShow: w.show, uFine: { value: geo.userData.fine }, uStrands: { value: strandPic() }, uGleam: { value: gleam } },
+    key: w.white ? 'fur-pale' : 'fur', rim: 0.3, uniforms: { ...(w.white && { uWhite: w.white }), uLayers: w.layers, uShow: w.show, uFine: { value: geo.userData.fine }, uStrands: { value: strandPic() }, uGleam: { value: gleam }, uEven: { value: even }, uSky: { value: sky } },
     vpars: `${w.white ? 'uniform float uWhite; varying vec3 vRest; ' : ''}attribute vec3 aLie; uniform float uLayers; varying float vLayer; varying vec3 vAlong;`,
     // Each layer lies over further than the one below, the way real hair bends.
     vmain: `vLayer = (float(gl_InstanceID) + 0.7) / uLayers;
@@ -120,16 +129,16 @@ export function furMat(name: Picture, geo: THREE.BufferGeometry, w: FurLook, gle
         vAlong = mat3(bindMatrixInverse) * mat3(boneMatX * skinWeight.x + boneMatY * skinWeight.y + boneMatZ * skinWeight.z + boneMatW * skinWeight.w) * mat3(bindMatrix) * vAlong;
       #endif
       vAlong = mat3(modelMatrix) * vAlong;`,
-    pars: `${w.white ? 'uniform float uWhite; varying vec3 vRest; ' : ''}varying float vLayer; varying vec3 vAlong; uniform float uShow, uFine, uGleam; uniform sampler2D uStrands; float gLight = 1.0;`,
+    pars: `${w.white ? 'uniform float uWhite; varying vec3 vRest; ' : ''}varying float vLayer; varying vec3 vAlong; uniform float uShow, uFine, uGleam, uEven, uSky; uniform sampler2D uStrands; float gLight = 1.0;`,
     color: `{ if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard;
       vec3 s = texture2D(uStrands, vMapUv * uFine).rgb; float high = s.r;
       diffuseColor.a = 0.5 + (high - vLayer * 0.86) * 3.0; if (diffuseColor.a < 0.2) discard;
       ${w.white ? pale('fur') : ''}
       // Dark down among the roots, light at the tips.
       // (From further off no roots show between the strands, only their tips.)
-      float blur = clamp(length(fwidth(vMapUv * uFine)) * 26.0 - 0.6, 0.0, 1.0); gLight = s.g; diffuseColor.rgb *= mix(0.36 + 0.86 * vLayer, 1.04, blur) * (0.74 + 0.5 * s.g) * (0.84 + 0.32 * s.b); }`,
+      float blur = clamp(length(fwidth(vMapUv * uFine)) * 26.0 - 0.6, 0.0, 1.0); gLight = s.g; diffuseColor.rgb *= mix(mix(0.36 + 0.86 * vLayer, 1.04, blur) * (0.74 + 0.5 * s.g) * (0.84 + 0.32 * s.b), 1.02, uEven); }`,
     light: '0.35 * max(ndl, 0.0) + 0.65 * smoothstep(-0.3, 1.0, ndl)',
-    glow: `if (uSheen > 0.5) { float run = length(vAlong); if (run > 1e-5) { vec3 to = normalize(uEye - vWP), t = vAlong / run + normalize(vWN) * (0.25 + 0.3 * (gLight - 0.5)); t = normalize(t); vec3 h = normalize(to + uSunD); float s = dot(t, h);
+    glow: `${SHADED} ${skied('uSky', 'vLayer * vLayer * (0.25 + 1.5 * gLight * gLight)')} if (uSheen > 0.5) { float run = length(vAlong); if (run > 1e-5) { vec3 to = normalize(uEye - vWP), t = vAlong / run + normalize(vWN) * (0.25 + 0.3 * (gLight - 0.5)); t = normalize(t); vec3 h = normalize(to + uSunD); float s = dot(t, h);
         float lit = min(1.0, dot(reflectedLight.directDiffuse, vec3(0.33)) / max(dot(diffuseColor.rgb * uSunC, vec3(0.33)), 0.004)); s = max(0.0, 1.0 - s * s);
         outgoingLight += uSunC * lit * uGleam * vLayer * (pow(s, 40.0) * 0.05 + pow(s, 8.0) * diffuseColor.rgb * 0.8); } }`,
   });

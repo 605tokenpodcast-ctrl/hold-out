@@ -13,7 +13,8 @@ describe('fur', () => {
     const d = strandDots(), n = Math.sqrt(d.length / 4), cover = Array.from({ length: n * n }, (_, i) => +(d[i * 4] > 60)).reduce((a, b) => a + b) / n / n;
     expect(Number.isInteger(Math.log2(n))).toBe(true); expect(cover).toBeGreaterThan(0.35); expect(cover).toBeLessThan(0.95);
   });
-  for (const kind of KINDS) it(`${kind}: grows back along it, and is bare where an animal is`, () => {
+  it('otter: wet, so no dry fur stands over its gloss', () => { const m = new Creature('otter'); expect((m as unknown as Inside).wool).toBeNull(); m.dispose(); });
+  for (const kind of KINDS.filter((k) => k !== 'otter')) it(`${kind}: grows back along it, and is bare where an animal is`, () => {
     const m = new Creature(kind), wool = (m as unknown as Inside).wool!; expect(wool, 'fur').toBeTruthy();
     const g = wool.mesh.geometry, lie = g.getAttribute('aLie'), v = new THREE.Vector3(), ix = g.index!; let back = 0, hairy = 0, bald = 0, most = 0;
     for (let i = 0; i < lie.count; i++) { v.fromBufferAttribute(lie, i); const l = v.length(); expect(Number.isFinite(l)).toBe(true); if (l < 1e-6) { bald++; continue; } hairy++; most = Math.max(most, l); if (v.z > 0 || v.y < 0) back++; }

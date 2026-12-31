@@ -742,7 +742,7 @@ export class Plants {
     let shore = false;
     const add = (kind: number, x: number, y: number, turn: number, sx: number, sy: number, sink: number, r: number, gr: number, b: number, sz = sx) => {
       if (shore && kind !== 4 && kind !== 5 && kind !== this.mound && !(this.more && (kind === this.more + 4 || kind === this.more + 5)) && this.land.relief.beach(x, y) > 0.45) return; // little grows on shingle
-      if (near.length && kind !== 4 && near.some((c) => Math.hypot(c.x - x * S, c.z - y * S) < c.r + (this.mats.bits && kind === 5 ? 0.8 : 0))) return; // (a dead branch is as long as that)
+      if (near.length && kind !== 4 && near.some((c) => Math.hypot(c.x - x * S, c.z - y * S) < c.r + (this.mats.bits && kind === 5 || this.more && kind >= this.more + 6 ? 0.8 : 0))) return; // (a dead branch is as long as that, and a low bush as wide)
       this.q.setFromAxisAngle(this.up, turn);
       if (kind === this.mound || kind === 4 || this.more && kind >= this.more + 4) { const R = this.land.relief, e = 0.25; this.q.premultiply(this.lean.setFromUnitVectors(this.up, this.p.set(R.at(x - e, y) - R.at(x + e, y), 4 * e * S / 2, R.at(x, y - e) - R.at(x, y + e)).normalize())); }
       this.m.compose(this.p.set(x * S, this.land.relief.at(x, y) - sink, y * S), this.q, this.sc.set(sx, sy, sz));
