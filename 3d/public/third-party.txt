@@ -27,6 +27,9 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
+The faces of the people in Hold Out 3D are made from "Infinite, 3D Head Scan" by Lee Perry-Smith (http://www.ir-ltd.net), based on a work at www.triplegangers.com, licensed under a Creative Commons Attribution 3.0 Unported License (https://creativecommons.org/licenses/by/3.0/). Changed for this game: its skin and part of its shape were laid on another head, recoloured, and given a beard.
+
+
 The far mountains in Hold Out 3D were made from the U.S. Geological Survey's 3D Elevation Program (heights, public domain) and from pictures by the European Union's Sentinel-2 satellites (colours): contains modified Copernicus Sentinel data 2018 and 2020.
 
 

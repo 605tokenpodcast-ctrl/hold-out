@@ -267,25 +267,24 @@ const FLESH = {
         vec3 o = vec3(abs(vOP.x), vOP.yz);
         float raw = exp(-dot(o - vec3(0.0, 1.61, -0.118), o - vec3(0.0, 1.61, -0.118)) * 2600.0) + 0.5 * exp(-dot(o - vec3(0.048, 1.622, -0.075), o - vec3(0.048, 1.622, -0.075)) * 2200.0) + 0.8 * smoothstep(0.08, 0.089, o.x);
         float patchy = vnoise(vOP.xy * 95.0 + vOP.z * 70.0) * 0.6 + vnoise(vOP.yx * 260.0 + vOP.z * 190.0) * 0.4;
-        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.98, 0.7, 0.66), clamp(raw * (0.2 + 0.7 * patchy), 0.0, 1.0)) * (0.86 + 0.28 * patchy) * mix(vec3(1.0), vec3(0.93, 0.86, 0.78), smoothstep(1.655, 1.68, vOP.y));
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.98, 0.7, 0.66), clamp(raw * (0.2 + 0.7 * patchy), 0.0, 1.0)) * (0.95 + 0.1 * patchy) * mix(vec3(1.0), vec3(0.93, 0.86, 0.78), smoothstep(1.655, 1.68, vOP.y));
         float near = 1.0 - smoothstep(1.2, 3.0, distance(vWP, uEye));
         poreH = near > 0.0 ? near * (vnoise(vOP.xy * 1500.0 + vOP.z * 900.0) * 0.6 + vnoise(vOP.yx * 800.0 + vOP.z * 1300.0) * 0.4 - 0.5) : 0.0; diffuseColor.rgb *= 1.0 + poreH * 0.22;
       }
-      // The hairs of the brows, short strokes combed out and up, under the locks that stand off it.
-      if (uSheen > 0.5 && vOP.z < -0.05) { float x = abs(vOP.x), t = (x - 0.011) / 0.047, mid = 1.6555 + 0.0062 * sin(clamp(t, 0.0, 1.0) * 2.3), e = (vOP.y - mid) / (0.0052 * (1.15 - 0.55 * clamp(t, 0.0, 1.0)));
-        float hairs = vnoise(vec2(x * 900.0 - (vOP.y - mid) * 1100.0, vOP.y * 170.0)), k = smoothstep(-0.06, 0.12, t) * smoothstep(1.06, 0.8, t) * smoothstep(1.35, 0.35, abs(e)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.047, 0.031), k * (0.42 + 0.5 * hairs)); }
-      // Faces in photographs taken out of doors are far less orange than the picture this one is made from.
-      { float l = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15)); diffuseColor.rgb = mix(l * vec3(1.03, 1.0, 0.95), diffuseColor.rgb, 0.7) * 1.06; }`,
+      // The brows are in the photograph; close to, they're parted into hairs, combed out and up.
+      if (uSheen > 0.5 && vOP.z < -0.05) { float x = abs(vOP.x), brow = smoothstep(0.004, 0.012, x) * smoothstep(0.066, 0.056, x) * smoothstep(1.650, 1.655, vOP.y) * smoothstep(1.671, 1.665, vOP.y) * smoothstep(0.16, 0.07, dot(diffuseColor.rgb, vec3(0.3333)));
+        diffuseColor.rgb *= mix(1.0, 0.45 + 1.1 * vnoise(vec2(x * 900.0 - vOP.y * 1100.0, vOP.y * 170.0 + x * 60.0)), brow); }
+      diffuseColor.rgb *= 1.06;`,
   bump: `if (uSheen > 0.5) { vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
       normal = normalize(abs(det) * normal - 0.00022 * sign(det) * (dFdx(poreH) * r1 + dFdy(poreH) * r2)); }`,
   light: 'uSheen < 0.5 ? vec3(max(ndl, 0.0)) : pow(clamp((ndl + vec3(0.32, 0.12, 0.07)) / vec3(1.32, 1.12, 1.07), 0.0, 1.0), vec3(1.35, 1.12, 1.07))',
   /** Skin's thin film of oil, more down the middle of the face. */
   oil: '0.13 + 0.12 * exp(-vOP.x * vOP.x * 1500.0) - 0.16 * poreH',
 };
-/** The skin under the beard is painted dark; on a medic, who shaves, it's brought back to a shadow of stubble. */
-const madeShaved = (plain: { value: number }, tan = 0xffffff) => patch(new THREE.MeshLambertMaterial({ color: tan, map: picture('face'), ...relief('face_n') }), {
-  plain, key: 'made-shaved', rim: 0.5, shine: { gloss: FLESH.oil }, light: FLESH.light, bump: FLESH.bump, vpars: 'varying vec3 vOP;', pars: FLESH.vars, vmain: `vOP = position; ${JOINTED}`,
-  color: `${FLESH.color} { float l = dot(diffuseColor.rgb, vec3(0.3333)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.4, 0.2, 0.125) * (0.72 + 1.6 * l), smoothstep(0.17, 0.07, l) * smoothstep(1.665, 1.63, vOP.y) * smoothstep(0.03, 0.005, vOP.z) * 0.9); }`,
+/** A medic shaves, and has a picture of a shaved face. Far off, or if that picture didn't come, the skin's colours are your own and the dark under your beard is brought back to a shadow of stubble. */
+const madeShaved = (plain: { value: number }, tan = 0xffffff, own = picture('face_shaven')) => patch(new THREE.MeshLambertMaterial({ color: tan, map: own ?? picture('face'), ...relief('face_n') }), {
+  plain, key: own ? 'made-shaved' : 'made-shaved-own', rim: 0.5, shine: { gloss: FLESH.oil }, light: FLESH.light, bump: FLESH.bump, vpars: 'varying vec3 vOP;', pars: FLESH.vars, vmain: `vOP = position; ${JOINTED}`,
+  color: `${FLESH.color} ${own ? 'if (uPlain > 0.5) ' : ''}{ float l = dot(diffuseColor.rgb, vec3(0.3333)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.4, 0.2, 0.125) * (0.72 + 1.6 * l), smoothstep(0.17, 0.07, l) * smoothstep(1.665, 1.63, vOP.y) * smoothstep(0.03, 0.005, vOP.z) * 0.9); }`,
 });
 /** Your own face, which shows what you need: shadowed or hollow, flushed, blue-lipped, cracked with thirst, beaded with sweat or rain, pale or green. */
 const madeNeeds = (k: Skin, plain: { value: number }) => patch(new THREE.MeshLambertMaterial({ map: picture('face'), ...relief('face_n') }), {
@@ -325,7 +324,7 @@ const madeHair = (w: Wear, map: THREE.Texture, dark: number, frost: number, tint
   pars: 'varying vec3 vOP; uniform float uFrostK, uDark, uTakes, uOpen;', color: `{ ${brows ? '' : RUFF_COLOR + PELT} diffuseColor.rgb *= uDark * ${tint}; if (uSheen > 0.5) diffuseColor.rgb *= mix(0.42, 1.12, smoothstep(1.0, 0.45, vMapUv.y));
       ${brows ? `// A lock is far more hairs than its picture can hold from here: gaps between them, wider to the tip, and the brows darker and finer.
       bool brow = vOP.y > 1.648 && vOP.z < -0.05 && abs(vOP.x) < 0.066; float part = vnoise(vec2(vMapUv.x * (brow ? 110.0 : 130.0), vMapUv.y * 4.0 + floor(vMapUv.x * 4.0) * 7.0));
-      if (brow && uSheen > 0.5) discard; // (drawn on the skin, close to: see FLESH)
+      if (brow) discard; // (they're in the photograph of the skin)
       diffuseColor.a *= brow ? 0.65 + 1.0 * smoothstep(0.1, 0.6, part) : smoothstep(-0.1, 0.35, part - 0.6 * smoothstep(0.6, 0.0, vMapUv.y));
       diffuseColor.rgb = brow ? mix(diffuseColor.rgb, vec3(0.085, 0.052, 0.034), 0.75) : mix(diffuseColor.rgb, vec3(0.078, 0.046, 0.03), 0.68) * (0.7 + 0.6 * part);` : ''}
       ${FROSTED('uTakes')} }`, light: '0.3 * max(ndl, 0.0) + 0.7 * smoothstep(-0.35, 1.0, ndl)', glow: strands(gleam),

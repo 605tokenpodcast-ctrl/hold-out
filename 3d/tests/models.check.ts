@@ -110,6 +110,11 @@ describe('the Blender models', () => {
     for (const n of ['net', 'netice']) { const w = box(n); expect(w.max.x - w.min.x).toBeGreaterThan(3.5); expect(w.max.x - w.min.x).toBeLessThan(4.2); }
   });
 
+  it('has the scanned face, padded clothes and drawn-in hat put on after packing, and credits the scan as its licence asks', () => {
+    const b = file('survivor'), head = JSON.parse(new TextDecoder().decode(b.slice(4, 4 + new DataView(b.buffer, b.byteOffset).getUint32(0, true)))); expect([head.padded, head.scanned]).toEqual([true, true]);
+    const given = readFileSync(new URL('../public/third-party.txt', import.meta.url)).toString(); for (const t of ['Lee Perry-Smith', 'http://www.ir-ltd.net', 'https://creativecommons.org/licenses/by/3.0/', 'Changed for this game']) expect(given).toContain(t);
+    expect(readFileSync(new URL('../src/ui3d.ts', import.meta.url)).toString()).toContain('Lee Perry-Smith');
+  });
   it('sits on the right joints whatever order they come in', () => {
     const s = unpackModel(file('survivor')), was = s.bones, g = s.groups.get('face')!, before = g.attributes.skinIndex.array.slice(), names = BONES.map((b) => b.name);
     seat(s, names); g.attributes.skinIndex.array.forEach((b, i) => { if (names[b] !== was[before[i]]) throw new Error(`corner ${i >> 2} went from ${was[before[i]]} to ${names[b]}`); });
