@@ -3,8 +3,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { Creature, loadBeasts } from '../src/beasts';
 import { loadModel, model } from '../src/models';
-import { CALM, LAYERS, strandDots } from '../src/fur';
-import { shown } from '../src/tone';
+import { LAYERS, strandDots } from '../src/fur';
 
 const KINDS = ['moose', 'deer', 'bear', 'wolf', 'fox', 'hare', 'otter'] as const;
 type Inside = { wool: { mesh: THREE.SkinnedMesh; many: () => number } | null };
@@ -58,14 +57,6 @@ describe('fur', () => {
       const g = hide[0].geometry, P = g.getAttribute('position'), J = g.getAttribute('skinIndex'), W = g.getAttribute('skinWeight'); let least = 1, seen = 0; const top = new THREE.Box3().setFromBufferAttribute(P as THREE.BufferAttribute);
       for (let i = 0; i < P.count; i++) if (P.getY(i) > y && P.getZ(i) < (kind === 'jay' ? -0.04 : 9)) { let w = 0; for (let k = 0; k < 4; k++) if (J.getComponent(i, k) === head) w += W.getComponent(i, k); least = Math.min(least, w); seen++; }
       expect(top.max.y, kind).toBeGreaterThan(y); expect(seen, kind).toBeGreaterThan(20); expect(least, `${kind}'s face`).toBeGreaterThan(0.95); m.dispose();
-    }
-  });
-  // If the day's light changes (WHITE in src/tone.ts), this says so: set CALM by it again, and look at a wolf and a jay in the sun.
-  it('a wolf in the sun stays as grey as its hair is: no yellower for the light being lifted, and not washed out either', () => {
-    const tan = [1, 0.76, 0.5], grey = tan[0] * 0.2126 + tan[1] * 0.7152 + tan[2] * 0.0722, step = (a: number[], x: number) => THREE.MathUtils.smoothstep(x, a[0], a[1]);
-    // How strong its colour was on screen before there was a lift, by the light on it (powers of two).
-    for (const [e, was] of [[-2, 0.34], [-1.5, 0.30], [-1, 0.26], [-0.5, 0.23], [0, 0.20]]) {
-      const k = 1 - CALM.most * step(CALM.up, e) * (1 - step(CALM.down, e)), c = shown(tan.map((v) => (1 + (v / grey - 1) * k) * 2 ** e), 1); expect(Math.abs(1 - Math.min(...c) / Math.max(...c) - was), `at ${e}`).toBeLessThan(0.03);
     }
   });
 });

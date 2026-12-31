@@ -124,17 +124,6 @@ export const pale = (part: string) => `if (uWhite > 0.0) { float l = dot(diffuse
 export const skied = (k: string, hair: string) => `{ vec3 n = normalize(vWN); float e = 1.0 - abs(dot(n, normalize(uEye - vWP))); vec3 c = mix(uSkyC, vec3(dot(uSkyC, vec3(0.33))), 0.8); outgoingLight += c * ${k} * (0.22 + 0.78 * e * e) * mix(smoothstep(-0.7, 0.8, n.y), 1.0, 0.45 * uSnow) * ${hair}; }`;
 /** A camera set for the day takes some of the sky's blue out of the shade: without this, by the day's strong colours (./tone.ts), grey and black animals come out blue there. */
 export const SHADED = 'outgoingLight += reflectedLight.indirectDiffuse * vec3(0.12, 0.01, -0.20);';
-/**
- * By day what's bright is lifted toward white one colour at a time (WHITE in ./tone.ts), and what's half way there comes out far stronger coloured than it was: a grey wolf
- * in the sun turns yellow. This takes out as much as that puts in. `CALM`: how much, at most, and between which steps of light (powers of two) it comes and goes.
- */
-export const CALM = { most: 0.34, up: [-2.4, -1.5], down: [-1.2, 0.1] };
-export const calm = `
-#ifdef TONE_MAPPING
-  { float l = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722)), e = log2(max(l * mod(toneMappingExposure, 16.0), 1e-6)), day = 1.0 - min(floor(toneMappingExposure / 16.0) / 32.0, 1.0);
-    outgoingLight = mix(outgoingLight, vec3(l), ${CALM.most.toFixed(2)} * day * smoothstep(${CALM.up.map((v) => v.toFixed(2)).join(', ')}, e) * (1.0 - smoothstep(${CALM.down.map((v) => v.toFixed(2)).join(', ')}, e))); }
-#endif
-`;
 /** `gleam`: how the strands shine, 0..1; `even`: how alike they are, root and tip and side by side, 0..1; `sky`: see `skied`. */
 export function furMat(name: Picture, geo: THREE.BufferGeometry, w: FurLook, gleam: number, even = 0, sky = 0): THREE.Material {
   return patch(new THREE.MeshLambertMaterial({ map: picture(name), alphaTest: 0.5, alphaToCoverage: true }), {
@@ -161,7 +150,7 @@ export function furMat(name: Picture, geo: THREE.BufferGeometry, w: FurLook, gle
     light: '0.35 * max(ndl, 0.0) + 0.65 * smoothstep(-0.3, 1.0, ndl)',
     glow: `${SHADED} ${skied('uSky', 'vLayer * vLayer * (0.25 + 1.5 * gLight * gLight)')} if (uSheen > 0.5) { float run = length(vAlong); if (run > 1e-5) { vec3 to = normalize(uEye - vWP), t = vAlong / run + normalize(vWN) * (0.25 + 0.3 * (gLight - 0.5)); t = normalize(t); vec3 h = normalize(to + uSunD); float s = dot(t, h);
         float lit = min(1.0, dot(reflectedLight.directDiffuse, vec3(0.33)) / max(dot(diffuseColor.rgb * uSunC, vec3(0.33)), 0.004)); s = max(0.0, 1.0 - s * s);
-        outgoingLight += uSunC * lit * uGleam * vLayer * (pow(s, 40.0) * 0.05 + pow(s, 8.0) * diffuseColor.rgb * 0.8); } }${calm}`,
+        outgoingLight += uSunC * lit * uGleam * vLayer * (pow(s, 40.0) * 0.05 + pow(s, 8.0) * diffuseColor.rgb * 0.8); } }`,
   });
 }
 /** Draws `m` (its shape from `furShape`) with as many layers as `many` says. */
