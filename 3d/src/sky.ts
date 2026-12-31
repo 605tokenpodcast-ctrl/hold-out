@@ -28,7 +28,7 @@ export interface Air { grey: number; white: number; see: number; snow: number; r
 export const AIR: Record<Weather, Air> = {
   clear: { grey: 0.08, white: 0, see: 190, snow: 0, rain: 0, wind: 0.14 },
   wind: { grey: 0.32, white: 0, see: 170, snow: 0, rain: 0, wind: 0.75 },
-  overcast: { grey: 0.92, white: 0, see: 135, snow: 0, rain: 0, wind: 0.2 },
+  overcast: { grey: 0.92, white: 0, see: 172, snow: 0, rain: 0, wind: 0.2 },
   rain: { grey: 1, white: 0, see: 80, snow: 0, rain: 1, wind: 0.35 },
   snow: { grey: 1, white: 0.45, see: 52, snow: 0.5, rain: 0, wind: 0.3 },
   blizzard: { grey: 1, white: 1, see: 21, snow: 1, rain: 0, wind: 1 },
@@ -292,7 +292,19 @@ export class Sky {
               // The haze is thickest low down, takes blue out of what's behind it soonest, and shines with the light of the sky there.
               float x = max(high, 20.0) / 900.0; vec3 through = exp(-km * (1.0 - exp(-x)) / x * (thick + vec3(0.0058, 0.0135, 0.0331)));
               vec3 shown = mix(pow(clear, vec3(2.2)), AgXToneMapping(land), through);
-              c = mix(c, pow(shown, vec3(0.4545)), on * smoothstep(170.0, -170.0, high - base + (shine > 0.5 && base < 2000.0 ? 700.0 * (texture2D(fog3, vec2(at * 5.0, v.y * 1.3) + uTime * 0.0002).r - 0.44) : 0.0)));
+              vec3 slope = pow(shown, vec3(0.4545));
+              // Under a grey sky the cloud comes down over the tops, ragged and lower on one mountain than the next, and banks of it lie along their sides.
+              float hung = smoothstep(2600.0, 1200.0, base);
+              if (hung > 0.0) {
+                vec2 w = vec2(at, v.y); float slow = uTime * 0.00012;
+                float a = texture2D(fog3, w * vec2(2.0, 0.75) + vec2(slow, 0.0)).r - 0.44, b = texture2D(fog3, w * vec2(7.0, 2.6) + vec2(slow * 2.0 + 0.3, 0.0)).r - 0.44, e = texture2D(fog3, w * vec2(23.0, 9.0) + vec2(slow * 3.0, 0.6)).r - 0.44;
+                float rag = a + 0.5 * b + 0.28 * e, there = texture2D(fog3, vec2(at, 0.21)).r - 0.44;
+                float top = smoothstep(-0.10, 0.16, (v.y / tops.y - 0.64 - 1.9 * there) * 0.8 + (high - base) / 4000.0 + rag * 0.95);
+                float side2 = (v.y / tops.y - 0.44 + 0.7 * there + 0.5 * a) / 0.15, bank = exp(-side2 * side2) * smoothstep(-0.02, 0.18, texture2D(fog3, vec2(at * 2.0 + slow, 0.77)).r - 0.40 + rag * 0.75);
+                float light2 = clamp(0.66 + 1.5 * (b + 0.44 - texture2D(fog3, (w + vec2(0.0, 0.012)) * vec2(7.0, 2.6) + vec2(slow * 2.0 + 0.3, 0.0)).r) + 0.8 * a, 0.0, 1.0);
+                slope = mix(slope, mix(mix(dim, lit, light2), c, smoothstep(tops.y - 0.022, tops.y, v.y)), hung * max(top, bank * 0.96));
+              }
+              c = mix(c, slope, on);
             }
             on = smoothstep(0.0016, -0.0016, v.y - tops.x);
             if (on > 0.0) {
@@ -353,13 +365,14 @@ export class Sky {
     const gain = SUN * open1 * 0.0553 / Math.max(lum(H.sky), 1e-9), tint = (c: readonly number[], k: number): RGB => [c[0] * wb[0] * gain * k, c[1] * wb[1] * gain * k, c[2] * wb[2] * gain * k];
     // Under cloud: a plain pale grey, as bright as the hour allows; and the night's own colours.
     let gz = lerp3([0.64, 0.68, 0.72], [0.80, 0.83, 0.87], w.white * 0.8), gh = lerp3(lerp3([0.79, 0.82, 0.845], [0.87, 0.91, 0.95], winter * 0.3), [0.80, 0.83, 0.87], w.white * 0.8);
+    const plain = clamp((w.grey - w.rain * 0.5 - w.white) / 0.9); gz = lerp3(gz, [0.80, 0.825, 0.855], plain); gh = lerp3(gh, [0.885, 0.90, 0.915], plain); // dry cloud is bright: the palest thing there is but snow
     if (storm) { gz = lerp3(gz, [0.52, 0.555, 0.60], storm); gh = lerp3(gh, [0.625, 0.655, 0.695], storm); } // so much snow in the air lets less light down through it
     const dusky = open1 ** 0.6; gz = [gz[0] * dusky, gz[1] * dusky, gz[2] * mix(1, dusky, 0.9)]; gh = [gh[0] * dusky, gh[1] * dusky, gh[2] * mix(1, dusky, 0.9)];
     let nz: RGB = lerp3([0.012, 0.018, 0.042], [0.07, 0.105, 0.20], night), nh: RGB = lerp3([0.03, 0.04, 0.07], [0.17, 0.22, 0.33], night); if (storm) { nz = lerp3(nz, [0.012, 0.015, 0.024], storm * 0.6); nh = lerp3(nh, [nh[0] * 0.8, nh[1] * 0.78, nh[2] * 0.76], storm); }
     const k = ease(0, 1, dark), late = 1 - ease(-12, -4, deg), grey = ease(0.35, 0.95, w.grey);
     // #59: what tomorrow brings shows in the colour of the sunset.
     const omen = signs.duskCol.map((v, i) => v / [255, 168, 120][i]), omenK = ease(12, 0, deg) * ease(0, 0.4, signs.k), flare = mix(1, clamp(signs.dusk, 0.3, 1.4), omenK);
-    this.paint(H, tint, SHOT * mix(1.25, 1.75, ease(3, 14, deg)), grey, gz, gh, late, nz, nh, omen, omenK, flare, hard);
+    this.paint(H, tint, SHOT * mix(1.2, 1.3, ease(3, 14, deg)), grey, gz, gh, late, nz, nh, omen, omenK, flare, hard);
     const hor = this.low.away, zen = this.low.top, warm = this.low.toward, du = this.du;
     this.horizon.setRGB(...hor, THREE.SRGBColorSpace); this.zenith.setRGB(...zen, THREE.SRGBColorSpace);
     // A blizzard comes in waves: a wall of white, then for a moment the trees again.
@@ -369,7 +382,7 @@ export class Sky {
     this.fog.far = see; this.fog.near = w.white > 0.4 ? 2 : see * (see > 200 ? 0.24 : mix(0.22, 0.34, 1 - w.grey));
     if (storm) { const back = cam.position.distanceTo(me), h = drivenHaze(gust, open, back); this.fog.far = mix(this.fog.far, h.far, storm); this.fog.near = mix(this.fog.near, h.near, storm); this.lost = mix(this.lost, drivenHaze(0, 0, back).far + 3.5, storm); }
     // The far shore fades into the wooded hills behind it, not into the sky: dark and blue in clear air, paler under snow, gone when snow or rain hides them.
-    const hills = clamp((w.see - 45) / 90), wood = lerp3(lerp3([0.34, 0.44, 0.47], [0.52, 0.60, 0.64], w.grey), [0.66, 0.73, 0.80], U.snow.value * 0.75 * (1 - 0.5 * U.shed.value)), dist = lerp3(hor, [hor[0] * wood[0], hor[1] * wood[1], hor[2] * wood[2]], hills);
+    const hills = clamp((w.see - 45) / 90), wood = lerp3(lerp3([0.34, 0.44, 0.47], lerp3([0.52, 0.60, 0.64], [0.36, 0.43, 0.45], plain), w.grey), [0.66, 0.73, 0.80], U.snow.value * 0.75 * (1 - 0.5 * U.shed.value)), dist = lerp3(hor, [hor[0] * wood[0], hor[1] * wood[1], hor[2] * wood[2]], hills);
     du.far.value.set(...dist); this.fog.color.setRGB(...dist, THREE.SRGBColorSpace); 
     // Mist takes its light from the whole sky, so at dawn and dusk it's paler and greyer than the air behind it.
     const top = this.low.top, whole = lerp3(hor, top, 0.45), pale = lum(whole) * 1.12, half = 0.55 * ease(9, 1, deg) * ease(-14, -7, deg); U.air.value.set(...lerp3(hor, [pale * 0.97, pale, pale * 1.05], half));
@@ -403,7 +416,7 @@ export class Sky {
     this.hang(ca, cb, b2.a === b2.b ? 0 : b2.t);
     const S = airAt(A, deg + 1.3, this.hour2).sun, body = (sunny: number, sky: number) => shown(tint([0, 1, 2].map((i) => (S[i] * sunny + H.sky[i] * sky) / Math.PI), 1), SHOT);
     const nc = lerp3([0.03, 0.035, 0.055], [0.13, 0.16, 0.22], night), thick = clamp(w.grey * 1.6 - 0.75);
-    du.lit.value.set(...lerp3(lerp3(body(0.48, 1.4), lerp3(gh, gz, 0.3).map((v) => Math.min(1, v * 1.12)) as RGB, thick), nc, late)); du.dim.value.set(...lerp3(lerp3(body(0.10, 1.7), lerp3(gz, gh, 0.3).map((v) => v * 0.60) as RGB, thick), nc.map((v) => v * 0.6) as RGB, late));
+    du.lit.value.set(...lerp3(lerp3(body(0.48, 1.4), lerp3(gh, gz, 0.3).map((v) => Math.min(1, v * 1.12)) as RGB, thick), nc, late)); du.dim.value.set(...lerp3(lerp3(body(0.10, 1.7), lerp3(gz, gh, 0.3).map((v) => v * mix(0.60, 0.78, plain)) as RGB, thick), nc.map((v) => v * 0.6) as RGB, late));
     this.dome.position.copy(cam.position);
     const sm = this.smoke; sm.lit.copy(du.lit.value).multiplyScalar(0.96); sm.dim.copy(du.dim.value).lerp(U.air.value, 0.5); sm.sun = du.sunK.value; sm.to.copy(du.sunDir.value); sm.dark = dark;
     const green = du.aurora.value * (0.75 + 0.25 * Math.sin(t * 0.13) * Math.sin(t * 0.31));
@@ -473,7 +486,7 @@ export class Sky {
       const l = lum(from); for (let k = 0; k < 3; k++) from[k] = mix(from[k], l * [0.90, 0.99, 1.16][k], pale) * mix(1, [0.62, 0.92, 1.35][k], blue);
       // In a cold spell it's hard and pale: the ice in the air takes the depth out of the blue, most of all low down.
       // By day it's a deep clear blue, as it is so far north; the film would wash that out, so it's given back beforehand.
-      if (day > 0) { const m = lum(from); for (let k = 0; k < 3; k++) from[k] = Math.max(0, m + (from[k] - m) * (1 + 0.42 * day * (1 - 0.8 * hard))); }
+      if (day > 0) { const m = lum(from); for (let k = 0; k < 3; k++) from[k] = Math.max(0, m + (from[k] - m) * (1 - 0.12 * day * hard)); }
       if (hard > 0) { const h2 = hard * (0.34 + 0.34 * Math.exp(-up * 3)) * (1 - 0.7 * side), l2 = lum(from) * (1 + 0.35 * hard * up); for (let k = 0; k < 3; k++) from[k] = mix(from[k], l2 * [0.86, 1.0, 1.2][k], h2); }
       // Round a sun on the skyline the colours are deep, not washed out: gold low down, rose above it.
       if (fire > 0 && side > 0) { const m = lum(from), f = fire * side; for (let k = 0; k < 3; k++) from[k] = Math.max(0, m + (from[k] - m) * (1 + 0.55 * f)) * mix(1, [1.22, 0.93, 0.72][k], f); }
@@ -492,14 +505,14 @@ export class Sky {
   strip(at: number, rows: Row[], out: Uint8Array, o: number) {
     const du = this.du, air = this.airNow, TAU = Math.PI * 2, part = (v: number) => v - Math.floor(v), turn = part((at - du.sunAt.value) / TAU + 0.5), round = Math.abs(turn - 0.5) * 2 * (AIR_W - 1), i = Math.min(AIR_W - 2, Math.floor(round)), u = round - i;
     const tops = du.ridges.value!.image as { data: Uint16Array; width: number }, r = Math.floor(part(at / TAU) * tops.width) * 4, hill = THREE.DataUtils.fromHalfFloat(tops.data[r]), peak = THREE.DataUtils.fromHalfFloat(tops.data[r + 1]);
-    const [hor, far, lit, dim, glow, haze] = [du.hor, du.far, du.lit, du.dim, du.glow, du.haze].map((q) => q.value.toArray()), sun = du.sunDir.value, side = Math.cos(at) * sun.x + Math.sin(at) * sun.z, hazy = U.glowK.value * 0.8, thick = du.veil.value;
+    const [hor, far, lit, dim, glow, haze] = [du.hor, du.far, du.lit, du.dim, du.glow, du.haze].map((q) => q.value.toArray()), sun = du.sunDir.value, side = Math.cos(at) * sun.x + Math.sin(at) * sun.z, hazy = U.glowK.value * 0.8, thick = du.veil.value, hung = ease(2600, 1200, du.base.value); // (cloud over the tops, taken evenly)
     const A = du.cloudA.value.image as Cloud, B = du.cloudB.value.image as Cloud, T = du.cloudT.value, ax = Math.floor(turn * A.width) * 2, bx = Math.floor(turn * B.width) * 2;
     for (const { up, flat, q, v, step, thin, low } of rows) {
       const a = Math.min(A.height - 1, Math.floor(up * A.height)) * A.width * 2 + ax; let much = A.data[a] / 255 * du.cloudK.value.x, light = A.data[a + 1] / 255;
       if (T > 0) { const b = Math.min(B.height - 1, Math.floor(up * B.height)) * B.width * 2 + bx; much = mix(much, B.data[b] / 255 * du.cloudK.value.y, T); light = mix(light, B.data[b + 1] / 255, T); }
       much *= thin; const s = Math.max(0, side * flat + sun.y * up), warm = s > 0.9 ? du.sunK.value * 0.12 * s ** 60 * (1 - much * 0.85) : 0, near = hazy > 0 ? s ** 5 * hazy * low : 0, veil = thick > 0.004 ? 1 - Math.exp(-thick / Math.max(up, 0.02)) : 0;
       const gloom = this.storm ? heavy(this.storm, Math.cos(at) * flat, up) : 1;
-      const on = clamp((peak - up) / step + 0.5) * du.hills.value, wood = clamp((hill - up) / step + 0.5) * du.hills.value, e = (q * AIR_W + i) * 3, f = e + AIR_W * 3;
+      const on = clamp((peak - up) / step + 0.5) * du.hills.value * (1 - hung * ease(0.45, 0.95, up / Math.max(peak, 1e-3))), wood = clamp((hill - up) / step + 0.5) * du.hills.value, e = (q * AIR_W + i) * 3, f = e + AIR_W * 3;
       for (let k = 0; k < 3; k++) {
         const p = air[e + k], g = air[f + k], y = p + (air[e + k + 3] - p) * u, z = g + (air[f + k + 3] - g) * u; let c = y + (z - y) * v;
         c += (dim[k] + (lit[k] - dim[k]) * light - c) * much; c += glow[k] * warm; c += (this.peaks[k] * 0.65 + hor[k] * 0.35 - c) * on; c += (far[k] - c) * wood; c += (hor[k] - c) * veil; out[o + k] = 255 * Math.min(1, (c + (haze[k] - c) * near) * gloom);

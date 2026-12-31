@@ -14,7 +14,7 @@ import type { Land } from './land';
 import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
-import { REED_SNOW, SQUARE, YARD, birchStump, bitten, fallenLeaves, fireweed, floraMats, floraReady, lingonberry, lowShrub, mushrooms, plant, wild } from './flora';
+import { REED_SNOW, SQUARE, YARD, birchCrown, birchStump, bitten, fallenLeaves, fireweed, floraMats, floraReady, lingonberry, lowShrub, mushrooms, plant, wild } from './flora';
 import { DETAIL, model, modelReady, ranged, tiered } from './models';
 import { needleMat } from './needles';
 import { FALLEN, deadfall, fallen, fallenAs, fallenReady } from './logs';
@@ -245,9 +245,9 @@ export class Plants {
   /** The kinds of thing built in Blender beside the spruce, by the name `modelOf` gives them. */
   private makeFlora() {
     const Q = SQUARE, birch = BIRCH, bush = (name: string, square: number, berries: boolean) => this.built(name, 260, [[plant('bush', [square]), 'spray'], ...(berries ? [[plant('berries'), 'plain']] as [THREE.BufferGeometry, string][] : [])], BUSH);
-    this.built('birch_full', 200, [[plant('birchwood'), 'birch'], [plant('birchcrown', [Q.leafy, Q.leafy2]), 'spray']], birch);
-    this.built('birch_thin', 200, [[plant('birchwood'), 'birch'], [plant('birchcrown', [Q.thin]), 'spray']], birch);
-    this.built('birch_bare', 200, [[plant('birchwood'), 'birch'], [plant('birchcrown', [Q.bare]), 'spray']], birch);
+    this.built('birch_full', 200, [[plant('birchwood'), 'birch'], [birchCrown([Q.leafy, Q.leafy2], [Q.leafy2, Q.leafy]), 'spray']], birch);
+    this.built('birch_thin', 200, [[plant('birchwood'), 'birch'], [birchCrown([Q.thin], [Q.leafy2, Q.leafy], 0.5), 'spray']], birch);
+    this.built('birch_bare', 200, [[plant('birchwood'), 'birch'], [birchCrown([Q.bare], [Q.bare], 0.7), 'spray']], birch);
     this.built('snag', 60, [[wild('snag'), 'dead']], SNAG);
     this.built('stump', 400, [[wild('stump'), 'dead']]); this.built('birchstump', 200, birchStump());
     bush('bush_autumn', Q.bushRed, true); bush('bush_berries', Q.bushThin, true); bush('bush_bare', Q.bushBare, false);

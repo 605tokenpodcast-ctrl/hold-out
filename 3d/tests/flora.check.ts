@@ -7,7 +7,7 @@ vi.mock('../src/models', async (real) => {
   const m = await real<typeof import('../src/models')>(), read = (n: string) => m.unpackModel(new Uint8Array(readFileSync(new URL(`../src/art/${n}.bin`, import.meta.url)))), kept = { flora: read('flora'), wild: read('wild') };
   return { ...m, model: (n: 'flora' | 'wild') => kept[n] };
 });
-const { REED_SNOW, SQUARE, floraMats, fallenLeaves, fireweed, lingonberry, lowShrub, plant, wild } = await import('../src/flora'), { leafLots } = await import('../src/plants');
+const { REED_SNOW, SQUARE, floraMats, fallenLeaves, fireweed, birchCrown, lingonberry, lowShrub, plant, wild } = await import('../src/flora'), { leafLots } = await import('../src/plants');
 
 /** Which squares of the picture a shape's triangles look at, by their middles (their edges lie right on a square's). */
 const squares = (g: THREE.BufferGeometry) => {
@@ -21,6 +21,15 @@ describe('the Blender plants', () => {
     expect(squares(plant('birchcrown', [SQUARE.leafy, SQUARE.leafy2]))).toEqual([0, 1]);
     expect(squares(plant('birchcrown', [SQUARE.bare]))).toEqual([3]);
     for (const n of [SQUARE.bushRed, SQUARE.bushThin, SQUARE.bushBare]) expect(squares(plant('bush', [n]))).toEqual([n]);
+  });
+  it('a birch has a crown twice as thick, in whole cards, lower down than the first and no wider', () => {
+    const one = plant('birchcrown', [SQUARE.leafy, SQUARE.leafy2]), two = birchCrown([SQUARE.leafy, SQUARE.leafy2], [SQUARE.leafy2, SQUARE.leafy]), n = one.attributes.position.count, runs = two.userData.runs as [number, number][], was = one.userData.runs as [number, number][];
+    expect(squares(two)).toEqual([0, 1]); expect(two.attributes.position.count).toBe(2 * n); expect(runs).toHaveLength(was.length); expect(runs[0][1]).toBe(2 * was[0][1]);
+    for (let k = 1; k < runs.length; k++) { expect(runs[k][1]).toBeGreaterThan(was[k][1] * 1.3); expect(runs[k][1], 'fewer more far off').toBeLessThan(was[k][1] * 1.7); expect(runs[k][0]).toBe(runs[k - 1][0] + runs[k - 1][1]); }
+    expect(Math.max(...two.index!.array)).toBeLessThan(2 * n); for (let i = 0; i < two.attributes.normal.count; i += 7) expect(Math.hypot(two.attributes.normal.getX(i), two.attributes.normal.getY(i), two.attributes.normal.getZ(i))).toBeCloseTo(Math.hypot(one.attributes.normal.getX(i % n), one.attributes.normal.getY(i % n), one.attributes.normal.getZ(i % n)), 4);
+    const a = one.boundingBox!, b = two.boundingBox!; expect(b.min.y).toBeLessThan(a.min.y - 0.5); expect(b.min.y, 'over your head where you walk by').toBeGreaterThan(0.3); expect(b.max.y).toBeLessThan(a.max.y + 0.05);
+    expect(Math.max(-b.min.x, b.max.x, -b.min.z, b.max.z)).toBeLessThan(Math.max(-a.min.x, a.max.x, -a.min.z, a.max.z) * 1.1);
+    expect(squares(birchCrown([SQUARE.thin], [SQUARE.leafy2, SQUARE.leafy], 0.5))).toEqual([0, 1, 2]);
   });
   it('fallen birch leaves lie one by one, thickest under the birch, and fewer are drawn far off', () => {
     const g = fallenLeaves(), uv = g.attributes.uv, at = g.attributes.position, up = g.attributes.normal, runs = g.userData.runs as [number, number][], n = at.count / 9, span = (get: (i: number) => number, leaf: number) => { const v = [...Array(9).keys()].map((j) => get(leaf * 9 + j)); return [Math.min(...v), Math.max(...v)]; };

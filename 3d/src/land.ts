@@ -505,7 +505,7 @@ export class Land {
               r = r * 0.45 + (t3.rg - 0.5) * B * 1.35; froth = froth * 0.45 + t3.b * 0.55; cap = t2.b * 0.5 + t1.b * 0.3 + (t1.r - 0.5) * 0.35 + (t3.b - 0.5) * 0.5 + 0.1;
               gust = clamp(gust * 0.6 + 0.9 * smoothstep(0.3, 0.8, texture2D(uDrift, vWP.xz * vec2(0.017, 0.041) + vec2(uTime * 0.006, 0.2)).r) - 0.1, 0.0, 1.0);
             }
-            rough = (0.006 + 0.2 * uSkyWind * sqrt(uSkyWind)) * mix(0.12 + 1.75 * gust, 0.65 + 0.7 * gust, uSkyWind); r *= (4.2 - 1.8 * uSkyWind) * rough; wBlur = rough * (0.3 + 0.35 * uSkyWind + 0.6 * smoothstep(8.0, 110.0, away));
+            rough = (0.006 + 0.2 * uSkyWind * sqrt(uSkyWind)) * mix(0.12 + 1.75 * gust, 0.65 + 0.7 * gust, uSkyWind); r *= (2.6 - 0.2 * uSkyWind) * rough; wBlur = rough * (0.3 + 0.35 * uSkyWind + 0.6 * smoothstep(8.0, 110.0, away));
           }
           // Over the shallows each ripple bends the sun into bright threads that wander on the stones.
           if (uFine > 0.5 && depth < 1.0 && away < 26.0) {
@@ -521,10 +521,11 @@ export class Land {
           // Waves too small to see still turn some of the surface toward you, so rough water shines less at a slant than smooth.
           wFres = 0.02 + 0.98 * pow(1.0 - max(0.0, dot(view, wN)), 5.0 * exp(-2.69 * wBlur)) / (1.0 + 22.7 * wBlur * sqrt(wBlur));
           // The lakes there are fed by glaciers, whose rock, ground as fine as flour, hangs in the water: clear over the stones by the shore, then turquoise, then deep teal.
-          vec3 water = mix(vec3(0.090, 0.110, 0.080), vec3(0.030, 0.100, 0.096), smoothstep(0.05, 0.9, depth));
-          water = mix(water, vec3(0.009, 0.056, 0.063), smoothstep(0.7, 2.6, depth));
+          vec3 water = mix(vec3(0.090, 0.110, 0.080), vec3(0.040, 0.135, 0.130), smoothstep(0.05, 0.9, depth));
+          water = mix(water, vec3(0.017, 0.105, 0.118), smoothstep(0.7, 2.6, depth));
+          water *= 0.62 + 0.38 * smoothstep(0.02, 0.45, uSunCol.g); // it's the sun going down into it that makes it glow: under cloud it's duller
           #ifdef TONE_MAPPING
-            water *= mix(vec3(1.0), vec3(0.85, 0.42, 0.36), min(floor(toneMappingExposure / 16.0) / 32.0, 1.0)); // by night, and by a fire's light, next to none of that shows
+            water *= mix(vec3(1.0), vec3(0.97, 0.39, 0.32), min(floor(toneMappingExposure / 16.0) / 32.0, 1.0)); // by night, and by a fire's light, next to none of that shows
           #endif
           // How much of the bed it hides goes by how far you look through it: at a slant half as far again as straight down.
           float a = 1.0 - exp(-1.25 * max(depth, 0.0) / sqrt(0.435 + 0.565 * view.y * view.y));

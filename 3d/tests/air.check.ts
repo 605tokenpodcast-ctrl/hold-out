@@ -42,6 +42,12 @@ describe('the picture', () => {
     expect(g[0]).toBeLessThan(0.02); expect(g[3]).toBeGreaterThan(0.3); expect(g[3]).toBeLessThan(0.55); expect(g[6]).toBeGreaterThan(0.95);
     const [r, , b] = shown([0.3, 0.3, 0.3], 1); expect(Math.abs(r - b)).toBeLessThan(0.02);
   });
+  it('by day brings snow in the sun near to white, never past what lies brighter, and leaves the shade as it was', () => {
+    let was = -1; const grey = (v: number) => shown([v, v, v], 2.95)[1];
+    for (let e = -8; e <= 4; e += 0.05) { const v = grey(2 ** e); expect(v).toBeGreaterThanOrEqual(was); expect(v).toBeLessThanOrEqual(1); was = v; }
+    expect(grey(0.6)).toBeGreaterThan(0.9); expect(grey(0.6)).toBeLessThan(0.97); expect(grey(0.05)).toBeLessThan(0.36);
+    expect(THREE.ShaderChunk.tonemapping_pars_fragment).toMatch(/color \+= .*smoothstep\( 0\.42, 0\.86, color \) \* 0\.70 \* \( 1\.0 - soft \)/); // the same sums, and none of it by night or in a room
+  });
   it('tells the shaders in one number how bright, how dark it is out, and whether this is a room', () => {
     const dim = (e: number) => Math.floor(e / 16) / 32;
     for (const e of [0.8, 2, 2.95 * 1.35]) { for (const d of [0, 0.5, 1]) { expect(exposed(e, d) % 16).toBeCloseTo(e, 5); expect(dim(exposed(e, d))).toBeCloseTo(d, 5); } expect(indoors(e) % 16).toBeCloseTo(e, 5); expect(dim(indoors(e))).toBeGreaterThan(1.01); }

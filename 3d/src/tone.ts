@@ -11,8 +11,10 @@ const TO_SRGB = [[1.6605, -0.5876, -0.0728], [-0.1246, 1.1329, -0.0083], [-0.018
 /**
  * Contrast (a power) and colour (a share), laid on after the curve: by night, and (`DAY`) by day. By day they're set against photographs of Lake Clark in Alaska, where the
  * land is (its mountains are the ones on the skyline): there the brightest of a picture is near white and its shade near black, and the colours of the fall are strong.
+ * The film's own curve only comes to white at four stops more light than snow has in the sun, so by day what's bright is taken `white` of the way there (WHITE: from where, to where).
  */
-const PUNCH = 1.18, COLOUR = 1.16, DAY = { punch: 1.38, colour: 1.27 };
+const PUNCH = 1.18, COLOUR = 1.16, DAY = { punch: 1.38, colour: 1.27, white: 0.70 };
+const WHITE = [0.42, 0.86];
 const MIN = -12.47393, SPAN = 16.5;
 const glsl = (m: number[][]) => `mat3(${[0, 1, 2].map((c) => m.map((r) => r[c].toFixed(8)).join(', ')).join(', ')})`;
 
@@ -23,6 +25,7 @@ chunk.tonemapping_pars_fragment = was.replace(/vec3 AgXToneMapping\( vec3 color 
   color = agxDefaultContrastApprox( clamp( log2( max( color, 1e-10 ) ) / ${SPAN.toFixed(1)} + ${(-MIN / SPAN).toFixed(6)}, 0.0, 1.0 ) );
   float dim = floor( toneMappingExposure / 16.0 ) / 32.0, soft = min( dim, 1.0 ); if ( dim > 1.01 ) dim = 0.0; // past 1 is a room
   color = pow( max( color, 0.0 ), vec3( mix( ${DAY.punch.toFixed(3)}, ${PUNCH.toFixed(3)}, soft ) ) );
+  color += ( 1.0 - min( color, 1.0 ) ) * smoothstep( ${WHITE[0].toFixed(2)}, ${WHITE[1].toFixed(2)}, color ) * ${DAY.white.toFixed(2)} * ( 1.0 - soft );
   float bright = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
   if ( dim > 0.0 ) {
     float dim0 = dim; dim *= ( 1.0 - smoothstep( 0.22, 0.60, bright ) ) * ( 1.0 - 0.75 * fire );
@@ -64,6 +67,6 @@ const by = (m: number[][], c: readonly number[]): RGB => m.map((r) => r[0] * c[0
 const curve = (v: number) => { const x = Math.min(1, Math.max(0, (Math.log2(Math.max(v, 1e-10)) - MIN) / SPAN)), a = x * x, b = a * a; return 15.5 * b * a - 40.14 * b * x + 31.96 * b - 6.868 * a * x + 0.4298 * a + 0.1191 * x - 0.00232; };
 /** The colour on screen (0..1, as in CSS) of so much light. */
 export function shown(light: readonly number[], exposure: number): RGB {
-  const c = by(IN, light).map((v) => Math.max(0, curve(v * exposure)) ** DAY.punch), l = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+  const c = by(IN, light).map((v) => { const x = Math.max(0, curve(v * exposure)) ** DAY.punch, t = Math.min(1, Math.max(0, (x - WHITE[0]) / (WHITE[1] - WHITE[0]))); return x + (1 - Math.min(x, 1)) * t * t * (3 - 2 * t) * DAY.white; }), l = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
   return by(TO_SRGB, by(TO_AGX, c.map((v) => l + (v - l) * DAY.colour)).map((v) => Math.max(0, v) ** 2.2)).map((v) => { const x = Math.min(1, Math.max(0, v)); return x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055; }) as RGB;
 }
