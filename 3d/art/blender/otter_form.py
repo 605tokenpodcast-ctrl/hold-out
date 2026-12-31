@@ -49,8 +49,8 @@ def col_otter(p, n):
     y, z = p[:, 1], p[:, 2]; o = p - OH; q = mirror(o); ox, oy, oz = q.T; w = smooth_noise(p, 14, 3); w2 = smooth_noise(p, 34, 5); ny = n[:, 1]
     c = np.tile(rgb('#352b24'), (len(p), 1)); c = lay(c, '#241c17', step(0.1, 0.95, ny + 0.05 * w) * 0.85); c = lay(c, '#54443a', step(0.1, -0.75, ny + 0.06 * w2) * (z < 0.32) * 0.75); c = lay(c, '#4b3b30', bump(y + 0.02 * w, 0.14, 0.035) * (0.3 + 0.08 * w)); c = lay(c, '#2b211c', step(0.35, 0.75, z) * 0.6)
     sky = bump(ny, 0.72 + 0.05 * w, 0.24) * (0.85 + 0.15 * step(-0.5, 0.5, w2)) * step(0.7, 0.5, z); c = lay(c, '#77706c', sky * (0.16 + 0.12 * bump(z, 0.2, 0.09)))          # wet: the sky on its back, brightest over the haunch and the shoulder
-    front = n[:, 2] * -0.4 + -ny; th = step(-0.17, -0.3, z + 0.02 * w) * step(-0.2, 0.75, front + 0.07 * w2 + 0.05 * w); c = lay(c, '#bbb1a4', th * 0.88)
-    hd = step(-0.33, -0.39, z); c = lay(c, '#b5a999', hd * step(0.006, -0.036, oy + 0.003 * w2 + 0.002 * w + 0.12 * np.clip(oz + 0.05, 0, 1)) * 0.85); c = lay(c, '#4d3b30', hd * bump(far(q, (0.03, 0.005, -0.085)), 0, 0.016) * 0.6); c = lay(c, '#6a5647', hd * bump(line(q, (0.036, 0.0335, -0.066), (0.046, 0.025, -0.052))[0], 0, 0.005) * 0.25)
+    front = n[:, 2] * -0.4 + -ny; th = step(-0.15, -0.28, z + 0.02 * w) * step(-0.35, 0.55, front + 0.07 * w2 + 0.05 * w); c = lay(c, '#c8cacb', th * 0.92)
+    hd = step(-0.33, -0.39, z); c = lay(c, '#c3c3c1', hd * step(0.01, -0.03, oy + 0.003 * w2 + 0.002 * w + 0.12 * np.clip(oz + 0.05, 0, 1)) * 0.9); c = lay(c, '#4d3b30', hd * bump(far(q, (0.03, 0.005, -0.085)), 0, 0.016) * 0.6); c = lay(c, '#6a5647', hd * bump(line(q, (0.036, 0.0335, -0.066), (0.046, 0.025, -0.052))[0], 0, 0.005) * 0.25)
     c = lay(c, '#31261f', hd * step(0.0, 0.024, oy + 0.004 * w2) * 0.65)
     pad = far(q, (0.02, -0.0175, -0.1)); c = lay(c, '#8d7f70', hd * step(0.026, 0.014, pad) * step(-0.01, -0.022, oy) * 0.4); c = lay(c, '#9b8c7a', hd * bump(np.hypot(oy - 0.0215, (oz + 0.0665) * 0.8), 0.0165, 0.005) * step(0.02, 0.03, ox) * 0.12)
     for i in range(3):

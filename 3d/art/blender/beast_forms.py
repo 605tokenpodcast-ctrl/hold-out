@@ -87,15 +87,19 @@ def col_bear(p, n):
     c = lay(c, '#151516', step(0.5, 0.2, y) * 0.8); c = lay(c, '#151617', step(0.0, -0.7, n[:, 1]) * 0.6); c = lay(c, '#1d1d1f', step(-0.88, -1.0, z) * 0.7)
     # The muzzle: dark brown from between the eyes, tan on the sides, greyer at the lips and chin.
     w = oz + 0.02 * smooth_noise(p, 22, 4) - 0.1 * np.clip(-oy - 0.03, 0, 0.1); low_ = step(0.0, -0.055, oy + 0.01 * noise(p, 60)); c = lay(c, '#211f1f', step(-0.18, -0.22, w) * 0.9); c = lay(c, '#3a3431', step(-0.205, -0.275, w) * 0.85)
-    c = lay(c, '#735f4e', step(-0.2, -0.265, w) * low_ * step(0.02, 0.042, qx) * 0.9); c = lay(c, '#2b2726', step(-0.19, -0.23, w) * step(0.03, 0.01, qx) * (0.45 + 0.4 * smooth_noise(p * [3, 1, 0.5], 22, 2))); c = lay(c, '#29292a', step(-0.17, -0.2, oz) * step(bear_lip(oz) - 0.002, bear_lip(oz) - 0.01, oy) * 0.8)
+    c = lay(c, '#9c7d63', step(-0.2, -0.265, w) * low_ * step(0.02, 0.042, qx) * 0.9); c = lay(c, '#4c3f37', step(-0.19, -0.23, w) * step(0.03, 0.01, qx) * (0.45 + 0.4 * smooth_noise(p * [3, 1, 0.5], 22, 2))); c = lay(c, '#29292a', step(-0.17, -0.2, oz) * step(bear_lip(oz) - 0.002, bear_lip(oz) - 0.01, oy) * 0.8)
     c = lay(c, '#5a4638', bump(np.hypot(qx - 0.05, oy - 0.068), 0, 0.009) * step(-0.1, -0.14, oz) * 0.35)       # a paler spot over each eye
     e = far(q, B_EYE); c = lay(c, '#151314', step(0.018, 0.012, e) * 0.8)
-    c = lay(c, '#121213', step(1.35, 1.1, np.linalg.norm((o - A(B_NOSE)) / [0.0395, 0.03, 0.03], axis=1)) * 0.9); c = lay(c, '#111112', bump(oy, bear_lip(oz) - 0.001, 0.0062) * step(-0.165, -0.19, oz) * 0.95); c = lay(c, '#222223', bump(oy, bear_lip(oz) - 0.009, 0.009) * step(-0.17, -0.2, oz) * 0.75)
-    c = lay(c, '#141110', step(0.03, 0.012, y) * 0.8); muz = step(-0.19, -0.24, oz); c = lay(c, '#1b1a1a', step(-0.285, -0.325, oz) * step(-0.04, 0.0, oy) * 0.75); c = c * (1 + muz * (0.2 * noise(p * [1, 1, 0.35], 130) + 0.16 * noise(p, 55)))[:, None]; return patchy(p * [1.5, 1.5, 0.7], patchy(p, c, 13, 0.16), 26, 0.12)
+    c = lay(c, '#121213', step(1.24, 1.06, np.linalg.norm((o - A(B_NOSE)) / [0.0395, 0.03, 0.03], axis=1) + 0.08 * noise(p, 90)) * 0.9); c = lay(c, '#111112', bump(oy, bear_lip(oz) - 0.001, 0.0062) * step(-0.165, -0.19, oz) * 0.95); c = lay(c, '#222223', bump(oy, bear_lip(oz) - 0.009, 0.009) * step(-0.17, -0.2, oz) * 0.75)
+    c = lay(c, '#141110', step(0.03, 0.012, y) * 0.8); muz = step(-0.19, -0.24, oz); c = lay(c, '#7d6553', muz * step(-0.25, -0.3, oz) * step(-0.075, -0.05, oy) * step(0.012, 0.03, qx) * 0.45); c = c * (1 + muz * (0.34 * noise(p * [1, 1, 0.3], 150) + 0.22 * noise(p * [1, 1, 0.5], 60)))[:, None]      # short hair to the edge of the nose, light and dark, lying back
+    for i in range(3):
+        for j in range(4): c = lay(c, '#1c1715', muz * bump(far(q, (0.041 - 0.002 * i, -0.052 - 0.0095 * i, -0.3 + 0.014 * j + 0.004 * i)), 0, 0.0026) * 0.75)       # where the whiskers root
+    c = c; return patchy(p * [1.5, 1.5, 0.7], patchy(p, c, 13, 0.16), 26, 0.12)
 def col_bear_ear(p, n): c = np.tile(rgb('#1b1b1d'), (len(p), 1)); return lay(c, '#262426', step(0.0, -0.6, n[:, 2]) * 0.6)
 def coat_bear(V, N):
     y, z = V[:, 1], V[:, 2]; o = V - BH; oz = o[:, 2]; L = np.full(len(V), 0.088); L += 0.02 * step(0.62, 0.42, y) * step(0.3, 0.42, y); L += 0.014 * bump(z, -0.6, 0.2) - 0.012 * step(0.72, 0.8, z); L *= 1 - 0.42 * step(0.4, 0.16, y); L *= 1 - 0.6 * step(0.13, 0.05, y)
-    hd = step(-0.84, -1.0, z); L *= 1 - 0.4 * hd; L *= 1 - 0.62 * step(-0.06, -0.16, oz); L *= 1 - 0.4 * step(-0.15, -0.2, oz); bare = np.maximum(step(-0.185, -0.22, oz), step(0.021, 0.015, far(mirror(o), B_EYE))); return L, 1 - np.maximum(bare, step(0.04, 0.025, y))
+    hd = step(-0.84, -1.0, z); L *= 1 - 0.4 * hd; L *= 1 - 0.62 * step(-0.06, -0.16, oz); L *= 1 - 0.4 * step(-0.15, -0.2, oz); tip = step(-0.185, -0.235, oz); L *= 1 - 0.45 * tip; leather = step(1.5, 1.25, np.linalg.norm((o - A(B_NOSE)) / [0.0395, 0.03, 0.03], axis=1))      # hair to the edge of the nose, a centimetre long and then half that
+    bare = np.maximum(np.maximum(leather, tip * bump(o[:, 1], bear_lip(oz) - 0.004, 0.012)), step(0.021, 0.015, far(mirror(o), B_EYE))); return L, (1 - 0.8 * tip) * (1 - np.maximum(bare, step(0.04, 0.025, y)))
 
 # ---- The deer and the wolf have files of their own.
 from deer_form import DEER; from wolf_form import WOLF
