@@ -4,6 +4,8 @@
  * builder that merges logs, boxes and blobs into one mesh per material.
  */
 import * as THREE from 'three';
+import { O, OCC } from './frame';
+import { SUN, SUNNY } from './sunshade';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** Metres per map tile. */
@@ -138,22 +140,26 @@ export interface Patch {
   glow?: string;
   /** How much of a light is taken in, for `ndl`, the light's slant (-1..1, below 0 from behind): `max(ndl, 0.0)` unless told. */
   light?: string;
+  /** A tree's picture: how far toward the sun its own shadow is let off, metres. */
+  aloof?: number;
   /** Extra code on the finished colour (as shown on screen), before the haze. */
   last?: string;
   key: string;
 }
 
+/** Where the engine asks whether the sun is hidden from a spot. */
+export const SUN_ASKS = /directLight\.color \*= [^;]*?(getShadow\( directionalShadowMap\[ i \][^;]*?\)) : 1\.0;/;
 export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   if (p.cut) { mat.alphaToCoverage = true; if (!mat.alphaTest) { WHOLE.add(mat); mat.addEventListener('dispose', () => WHOLE.delete(mat)); } }
   // Materials with one key share one program, so what the code is made with has to be in it: an animal's matte coat came out glossy when another's was there first.
-  mat.customProgramCacheKey = () => p.key + (p.sway ?? 0) + (p.fade ?? '') + (p.near ?? '') + (p.rim ?? '') + (p.shine ? JSON.stringify(p.shine) : '') + (HOME.has(mat) ? 'home' : '');
+  mat.customProgramCacheKey = () => p.key + (p.sway ?? 0) + (p.fade ?? '') + (p.near ?? '') + (p.aloof ?? '') + (p.rim ?? '') + (p.shine ? JSON.stringify(p.shine) : '') + (HOME.has(mat) ? 'home' : '');
   if (p.plain) {
     p = { ...p, uniforms: { ...p.uniforms, uPlain: p.plain }, vpars: ['attribute vec3 aTone; varying vec3 vTone;', p.vpars].join(' '), vmain: ['vTone = aTone;', p.vmain].join(' '), pars: ['uniform float uPlain; varying vec3 vTone;', p.pars].join(' ') };
   }
   const held = (most: number) => (typeof p.hold === 'string' ? `${most.toFixed(3)} * (${p.hold})` : (most * (p.hold ?? 1)).toFixed(3));
   mat.onBeforeCompile = (sh) => {
     const home = !!p.cut && HOME.has(mat);
-    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uShake: U.shake, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uWork: U.work, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw, uStorm: U.storm }, home ? { uHome: U.home } : null, p.uniforms);
+    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uShake: U.shake, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uWork: U.work, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw, uStorm: U.storm, uOcc: O.occ, uOccK: O.k, uOccWas: O.was, uOccPx: O.px, uOccBack: O.back, uAirK: O.airK, uAirTint: O.tint, uSunK: SUN.k, uSkyGo: SUN.drift, uSunFar: SUN.far, uSunWay: SUN.way }, home ? { uHome: U.home } : null, p.uniforms);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform vec4 uShake; uniform float uSnow; uniform vec3 uMe;' + (p.near ? ' uniform vec3 uEye;' : '') + (home ? ' attribute float aHome; varying float vHome;' : '') + (p.vpars ?? ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -188,7 +194,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform vec3 uWork; uniform float uCut, uSoft; uniform vec3 uSunD, uSunC, uGlow, uSkyC, uBounce, uAir; uniform float uGlowK, uHaze, uMist, uRained, uSheen, uShed, uGlaze, uThaw; float gGloss = 0.0, gGrain = 0.0, gMetal = 0.0;
-        ${HEAVY}
+        ${HEAVY} ${OCC}
         float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
         float dither(vec2 p) { return fract(52.9829189 * fract(dot(floor(p), vec2(0.06711056, 0.00583715)))); }
@@ -289,7 +295,12 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
           } else { float a = exp(-max(uEye.y, 0.0) * 0.42), b = exp(-max(vWP.y, 0.0) * 0.42), up = 0.42 * (vWP.y - uEye.y); much = run * (abs(up) < 0.02 ? a : (a - b) / up) * 0.72; }
           gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(uAir * pale, uGlow, hazeK * 0.7), 1.0 - exp(-uMist * max(much, 0.0)));
         }
+        gl_FragColor.rgb = aired(gl_FragColor.rgb, vWP, uEye);
       #endif`);
+    // What the last picture tells of how much sky and sun get to this spot (frame.ts).
+    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', `occluded(vWP);\n${THREE.ShaderChunk.lights_fragment_begin.replace(SUN_ASKS, 'directLight.color *= gOcc.y * ( !( directLight.visible && receiveShadow && directionalLightShadow.shadowIntensity > 0.0 ) ? 1.0 : uSunK.x > 0.5 ? sunnyHere( directionalShadowMap[ i ], vDirectionalShadowCoord[ i ], directionalLightShadow.shadowBias ) : $1 );')}`)
+      .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${p.aloof ? `#define ALOOF ${p.aloof.toFixed(2)}\n` : ''}${SUNNY}`)
+      .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * creased(diffuseColor.rgb) + gBack * diffuseColor.rgb;`);
     if (p.glow) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `${p.glow}\n#include <opaque_fragment>`);
   };
   return mat;
