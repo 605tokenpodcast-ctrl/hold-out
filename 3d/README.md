@@ -139,8 +139,9 @@ Two shadow maps are all there are. One is the sun's or the moon's; the other goe
 anywhere else and on a hunt, the hearth in a room. It belongs to the scene's one spotlight, the headlamp outside and the daylight at the door in a room, so that both have the same
 lights and shadows and no shader is made again on the way in. `shade.ts` has the map, four views round a fire or one down the beam, and puts its own look-up into three.js's sums for the
 first point light and the spotlight; so the first point light in a scene has to be the fire that leads. `casts.ts` chooses what's drawn into it: whatever is near and has `castShadow`
-(a new group out of doors goes into `amid` in `World3D.ts`), and for what grows a few stand-ins, as its own meshes hold the whole woods. It's drawn every frame at the best step of
-`pace.ts`, every other one at the middle steps, and never at the lowest, with "Graphics: fast", or by day outside. A fire's own wood, stones and flames don't cast, or they'd black it out.
+(a new group out of doors goes into `amid` in `World3D.ts`), and for what grows a few stand-ins, as its own meshes hold the whole woods. A headlamp's is drawn every frame at the
+best step of `pace.ts` and a fire's every other one, both every other one at the middle steps, and never at the lowest, with "Graphics: fast", or by day outside. While nothing that casts
+has moved (`Still`), a fire's is kept for five turns. A fire's own wood, stones and flames don't cast, or they'd black it out.
 
 `contact.ts` puts soft shade where feet, trunks, stones and walls meet the ground, whatever the light and with shadows off.
 A new thing that stands or walks there says so in its own `footing()`. What hides you from the camera fades by thinning out

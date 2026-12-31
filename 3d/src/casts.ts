@@ -40,8 +40,11 @@ export class Lead {
   rest() { this.k = 0; }
 }
 
-/** Whether the map is drawn on this frame, at so much shadow (pace.ts): every frame, every other one (those on which the sun's isn't), or never. */
-export const castNow = (frame: number, shadows: 0 | 1 | 2) => shadows === 2 || shadows === 1 && frame % 2 === 1;
+/**
+ * Whether the map is drawn on this frame, at so much shadow (pace.ts), for which light (`HOW`): the headlamp's every frame, as it goes with your every turn; a fire's every other one, for it stays
+ * where it is and its shadows are soft (#323); at half shadows every other one for both (those on which the sun's isn't); or never.
+ */
+export const castNow = (frame: number, shadows: 0 | 1 | 2, how: number) => shadows > 0 && (shadows === 2 && how === HOW.beam || frame % 2 === 1);
 /** How many dots across each view of a fire is. */
 export const finenessOf = (shadows: 0 | 1 | 2) => [0, 256, 512][shadows];
 /** A flame is never still, and nor is where its light comes from (metres off its middle, `t` in seconds). */
@@ -78,16 +81,23 @@ export class Casts {
     const S = this.shade, key = `${how}|${how === HOW.beam ? '' : `${at.x.toFixed(1)},${at.z.toFixed(1)}`}`; S.intensity = k;
     if (k <= 0) { this.drawn = ''; return false; }
     if (!now && key === this.drawn && S.map) return false; // (the map still holds another light's)
+    // By a fire that stands as it did, among things that stand as they did, the map would come out as it is: it's drawn again only once something in it has moved, and now and then for what this doesn't see.
+    if (how !== HOW.beam) {
+      if (woods && this.lay(woods, at, null, how)) this.drawn = '';
+      const moved = !!wander || this.still.moved(you, among); if (!moved && key === this.drawn && S.map && ++this.kept < KEPT) return false;
+      this.kept = 0;
+    }
     this.drawn = key; S.how = how; S.radius = SOFT[how]; S.at.copy(at); if (turn) S.turn.copy(turn); if (wander) S.at.addScaledVector(stir(wander, this.v), 1);
     for (const g of among) for (const o of g.children) mark(o, at);
     if ((this.you = you)) mark(you!, at); this.shown = true;
-    if (woods) this.lay(woods, at, turn);
+    if (woods && how === HOW.beam) this.lay(woods, at, turn, how);
     S.needsUpdate = true; return true;
   }
-  /** Picks out what grows near the light, for each view. */
-  private lay(woods: Plants, at: THREE.Vector3, turn: THREE.Quaternion | null) {
-    const S = this.shade, one = S.how === HOW.beam, way = this.v.set(0, 0, -1); if (turn) way.applyQuaternion(turn);
-    const key = `${woods.picked}|${S.how}|${Math.round(at.x * 2)},${Math.round(at.z * 2)}|${one ? Math.atan2(way.x, way.z).toFixed(1) : ''}`; if (key === this.laid) return; this.laid = key; // (every half metre or few degrees: it takes in a little more than shows)
+  private still = new Still(); private kept = 0;
+  /** Picks out what grows near the light, for each view. True if that's not what it was. */
+  private lay(woods: Plants, at: THREE.Vector3, turn: THREE.Quaternion | null, how: number): boolean {
+    const one = how === HOW.beam, way = this.v.set(0, 0, -1); if (turn) way.applyQuaternion(turn);
+    const key = `${woods.picked}|${how}|${Math.round(at.x * 2)},${Math.round(at.z * 2)}|${one ? Math.atan2(way.x, way.z).toFixed(1) : ''}`; if (key === this.laid) return false; this.laid = key; // (every half metre or few degrees: it takes in a little more than shows)
     for (const [m] of this.all()) m.count = 0;
     for (const [like, { views }] of this.made) if (!like.parent) { this.free(views); this.made.delete(like); } // a better shape has come in its place
     const flat = Math.hypot(way.x, way.z) || 1, fx = way.x / flat, fz = way.z / flat, reach = one ? 16 : TALL;
@@ -97,6 +107,7 @@ export class Casts {
       for (let i = 0; i < (one ? 1 : 4); i++) if (one ? inView(fx, fz, BEAM * 1.3) : inView(WAYS[i][0], WAYS[i][1], WIDE)) for (const m of meshes) this.put(m, i, sp.m);
     }
     for (const [m] of this.all()) if (m.count) { m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, m.count * 16); m.instanceMatrix.needsUpdate = true; }
+    return true;
   }
   private put(like: THREE.InstancedMesh, view: number, m: Float32Array) {
     let own = this.made.get(like); if (own && own.geo !== like.geometry) { this.free(own.views); own = undefined; }
@@ -114,6 +125,24 @@ export class Casts {
   /** The graphics were lost, and the map with them. */
   stale() { this.drawn = this.laid = ''; }
   dispose() { this.stale(); for (const { views } of this.made.values()) this.free(views); this.made.clear(); this.shade.dispose(); }
+}
+/** For so many turns at most the map of a fire is kept as it is; and how far a limb of yours may stir before it isn't (metres): less than a dot of the map, so not for a breath. */
+const KEPT = 5, STIR = 0.025;
+/** Whether you, or anything else that throws a shadow, has moved since it was last found to have. By where they were in the picture before, so a frame late. */
+class Still {
+  private you: THREE.Object3D | null = null; private limbs: THREE.Object3D[] = []; private were: number[] = []; private sum = 0;
+  moved(you: THREE.Object3D | null, among: readonly THREE.Object3D[]): boolean {
+    if (you !== this.you) { this.you = you; this.limbs = []; this.were = []; you?.traverse((o) => { if ((o as THREE.Bone).isBone) this.limbs.push(o); }); if (you && !this.limbs.length) this.limbs.push(you); }
+    let far = this.were.length !== this.limbs.length * 3;
+    if (!far) for (let i = 0; i < this.limbs.length && !far; i++) { const m = this.limbs[i].matrixWorld.elements, w = i * 3; far = Math.abs(m[12] - this.were[w]) + Math.abs(m[13] - this.were[w + 1]) + Math.abs(m[14] - this.were[w + 2]) > STIR; }
+    // What's in your hands and on your back goes with you, but may come and go; of all else it's just where it is.
+    let sum = 0; const add = (v: number) => { sum = (Math.imul(sum, 31) + Math.round(v * 500)) | 0; };
+    you?.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh && o.castShadow) add(o.id); });
+    for (const g of among) g.traverseVisible((o) => { if (!(o as THREE.Mesh).isMesh || !o.castShadow) return; const m = o.matrixWorld.elements; add(o.id); add((o as THREE.InstancedMesh).count ?? 0); for (const k of [0, 1, 2, 4, 5, 6, 12, 13, 14]) add(m[k]); });
+    if (sum !== this.sum) far = true;
+    if (far) { this.sum = sum; this.limbs.forEach((o, i) => { const m = o.matrixWorld.elements; for (let k = 0; k < 3; k++) this.were[i * 3 + k] = m[12 + k]; }); }
+    return far;
+  }
 }
 const WAYS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 /** Puts whatever throws a shadow in `o` among what's drawn into the map, if it's near enough to matter; and takes it out again if not. What you see through throws none. */

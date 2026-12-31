@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import type { Glow } from '../src/camp';
 import { BY_FIRE, castNow, Casts, FADE, finenessOf, GIVE, heeds, Lead, stir } from '../src/casts';
-import { BEAM, HOW, IN_SHADE, LIFT, LIT, NEAR, Shade, shaded } from '../src/shade';
+import { BEAM, FELT, HOW, IN_SHADE, LIFT, LIT, NEAR, RING, Shade, shaded } from '../src/shade';
+import { patch } from '../src/kit';
 import { card } from './card';
 
 const fire = (x: number, z = 0, power = 16) => ({ x, z, y: 1, power, color: 0, reach: 12, flicker: 0 }) as Glow, at = (x: number, z = 0) => ({ x, z });
@@ -82,6 +83,31 @@ describe('where the shaders look in the map', () => {
   });
 });
 
+describe('how much work a place in the light is (#323)', () => {
+  const begin = THREE.ShaderChunk.lights_fragment_begin, pars = THREE.ShaderChunk.shadowmap_pars_fragment;
+  it('nothing is looked up for a face turned away from the light, but in stuff that is lit from behind as well', () => {
+    const asks = begin.split('\n').filter((l) => l.includes('shadeHere(')); expect(asks).toHaveLength(2); for (const l of asks) expect(l.indexOf('TOWARDS')).toBeGreaterThan(0);
+    expect(pars).toMatch(/#ifdef LIT_BEHIND\s+#define TOWARDS true\s+#else\s+#define TOWARDS [^\n]*dot\( geometryNormal, directLight\.direction \) > 0\.0/);
+    const made = (light?: string) => { const m = patch(new THREE.MeshLambertMaterial(), { key: `t-${light}`, light }), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader } as unknown as THREE.WebGLProgramParametersWithUniforms; m.onBeforeCompile(sh, null!); return sh.fragmentShader; };
+    const leaf = made('0.5 + 0.5 * ndl'); expect(leaf.indexOf('#define LIT_BEHIND')).toBeGreaterThan(-1); expect(leaf.indexOf('#define LIT_BEHIND')).toBeLessThan(leaf.indexOf('#include <shadowmap_pars_fragment>')); expect(made()).not.toContain('LIT_BEHIND');
+  });
+  /** How much gets through, by the shaders' own words, where the map says `open(x, y)`, with the ring turned by `phi`; and how often it was looked up. */
+  const feel = (open: (x: number, y: number) => number, phi = 0) => {
+    let looks = 0; const body = FELT.slice(FELT.indexOf('{') + 1, FELT.lastIndexOf('}')).replace(/float (?=\w+ =)/g, 'let ').replace(/lookUp\( (\d) \)/g, 'at($1)');
+    const at = (i: number) => { looks++; const [x, y] = RING[i], c = Math.cos(phi), s = Math.sin(phi); return open(x * c - y * s, x * s + y * c); };
+    return { through: new Function('at', body)(at) as number, looks };
+  };
+  const turns = Array.from({ length: 72 }, (_, i) => i / 72 * Math.PI * 2), mean = (of: (phi: number) => number) => turns.reduce((n, phi) => n + of(phi), 0) / turns.length;
+  it('three looks do where they agree, in the light and in the shade', () => {
+    expect(feel(() => 1)).toEqual({ through: 1, looks: 3 }); expect(feel(() => 0)).toEqual({ through: 0, looks: 3 }); expect(feel((x) => (x > 0 ? 1 : 0)).looks).toBe(5);
+  });
+  it('an edge is as soft as if all five were looked up, and a thin shadow, narrower than the ring, isn\'t lost', () => {
+    const whole = (open: (x: number, y: number) => number) => mean((phi) => RING.reduce((n, [x, y]) => n + open(x * Math.cos(phi) - y * Math.sin(phi), x * Math.sin(phi) + y * Math.cos(phi)), 0) / 5);
+    let was = -1; for (let x0 = -1.2; x0 <= 1.21; x0 += 0.2) { const side = (x: number) => (x + x0 > 0 ? 1 : 0), got = mean((phi) => feel(side, phi).through); expect(got).toBeGreaterThanOrEqual(was - 1e-9); was = got; expect(Math.abs(got - whole(side))).toBeLessThan(0.08); }
+    const post = (x: number) => (Math.abs(x) < 0.45 ? 0 : 1), got = mean((phi) => feel(post, phi).through); expect(got).toBeLessThan(whole(post) + 0.08);
+  });
+});
+
 describe('past the end of what is drawn', () => {
   it('a place far off is lit unless something nearer stands in the way: it is never deeper than an empty map', () => {
     for (const how of Object.values(HOW)) { const s = new Shade(); s.how = how; s.updateMatrices(); for (const w of ways) { const p = w.clone().setLength(17 + w.length()); expect(inShade(new THREE.Vector4(p.x, p.y, p.z, 1).applyMatrix4(s.matrix)).z).toBeLessThanOrEqual(1); } }
@@ -89,9 +115,10 @@ describe('past the end of what is drawn', () => {
 });
 
 describe('how often the map is drawn', () => {
-  it('every frame at full shadows, every other one at half, never without; and as fine as that', () => {
-    const drawn = (k: 0 | 1 | 2) => Array.from({ length: 8 }, (_, f) => castNow(f, k)).filter(Boolean).length;
-    expect([2, 1, 0].map((k) => drawn(k as 0 | 1 | 2))).toEqual([8, 4, 0]); expect([2, 1, 0].map((k) => finenessOf(k as 0 | 1 | 2))).toEqual([512, 256, 0]);
+  it('for the headlamp every frame at full shadows, for a fire, that stays where it is, every other one (#323); at half every other one for both, never without; and as fine as that', () => {
+    const drawn = (k: 0 | 1 | 2, how: number) => Array.from({ length: 8 }, (_, f) => castNow(f, k, how)).filter(Boolean).length;
+    expect([2, 1, 0].map((k) => drawn(k as 0 | 1 | 2, HOW.beam))).toEqual([8, 4, 0]); for (const how of [HOW.round, HOW.hearth]) expect([2, 1, 0].map((k) => drawn(k as 0 | 1 | 2, how))).toEqual([4, 4, 0]);
+    expect([2, 1, 0].map((k) => finenessOf(k as 0 | 1 | 2))).toEqual([512, 256, 0]);
   });
   it('a flame wanders no more than a couple of centimetres', () => { const v = new THREE.Vector3(); let far = 0; for (let t = 0; t < 60; t += 0.05) far = Math.max(far, stir(t, v).length()); expect(far).toBeLessThan(0.035); expect(far).toBeGreaterThan(0.01); });
 
@@ -105,14 +132,31 @@ describe('how often the map is drawn', () => {
     cam.position.set(0, 1, 9); scene.add(sun, ...fires, lamp, group, casts.stands); const at = new THREE.Vector3(0, 1, 0);
     let last: number[] = []; const seen = casts.shade.onView; casts.shade.onView = (i) => { last.push(i); seen?.(i); };
     /** One frame: which views were drawn. */
-    const frame = (k: number, now: boolean, how: number = HOW.round) => { last = []; if (casts.draw(how, at, how === HOW.beam ? new THREE.Quaternion() : null, k, now, null, [group])) r.shadowMap.needsUpdate = true; r.render(scene, cam); return new Set(last).size; };
-    return { r, casts, frame, sun, post, glass, far, stone, scene, cam };
+    const you = new THREE.Group(), hand = new THREE.Bone(); you.position.set(1, 0, 1); hand.position.y = 1; you.add(hand); scene.add(you);
+    /** `flicker`: the flame's light wanders, so its map is never the same twice. */
+    const frame = (k: number, now: boolean, how: number = HOW.round, flicker = 0) => { last = []; if (casts.draw(how, at, how === HOW.beam ? new THREE.Quaternion() : null, k, now, you, [group], null, flicker)) r.shadowMap.needsUpdate = true; r.render(scene, cam); return new Set(last).size; };
+    return { r, casts, frame, sun, post, glass, far, stone, scene, cam, you, hand, group };
   };
   it('a fire\'s four views when it is time, and at no other; the sun\'s own shadows aren\'t drawn along with them', () => {
     const p = place(); p.sun.shadow.needsUpdate = true; expect(p.frame(1, true)).toBe(4); expect(p.sun.shadow.needsUpdate).toBe(false);
     const of = p.sun.shadow.updateMatrices; let suns = 0; p.sun.shadow.updateMatrices = function (...a) { suns++; return of.apply(this, a); };
-    expect(p.frame(1, false)).toBe(0); expect(p.frame(1, true)).toBe(4); expect(p.frame(1, true, HOW.beam)).toBe(1); expect(suns).toBe(0);
+    expect(p.frame(1, false)).toBe(0); expect(p.frame(1, true, HOW.round, 1)).toBe(4); expect(p.frame(1, true, HOW.beam)).toBe(1); expect(suns).toBe(0);
     expect(p.frame(1, false), 'another light has the map: that can\'t wait').toBe(4); expect(p.frame(0, true), 'none to be seen').toBe(0); expect(p.casts.shade.intensity).toBe(0);
+  });
+  it('while nothing moves a fire\'s map stays as it is, but for a look now and then; whatever moves is in it at its next turn (#323)', () => {
+    const p = place(), turns = (n: number) => Array.from({ length: n }, () => p.frame(1, true)); p.frame(1, true);
+    const still = turns(12); expect(still.filter((v) => v === 4).length).toBeGreaterThan(0); expect(still.filter((v) => v === 4).length).toBeLessThanOrEqual(3); expect(still.every((v) => v === 0 || v === 4)).toBe(true);
+    const settle = () => { while (p.frame(1, true) !== 4); }; // (just drawn: the next would not be, of itself)
+    settle(); expect(p.frame(1, true)).toBe(0);
+    for (const [what, move] of Object.entries({
+      'you': () => { p.you.position.x += 0.05; }, 'a hand of yours': () => { p.hand.position.y += 0.05; },
+      'a thing': () => { p.post.position.x += 0.01; }, 'a door': () => { p.post.rotation.y += 0.02; }, 'a thing set down': () => { p.group.add(p.post.clone()); }, 'one hidden': () => { p.far.visible = false; },
+    })) { settle(); move(); p.scene.updateMatrixWorld(); expect(p.frame(1, true), what).toBe(4); }
+    settle(); p.hand.position.y += 0.004; p.scene.updateMatrixWorld(); expect(p.frame(1, true), 'a breath').toBe(0);
+    settle(); p.casts.stale(); expect(p.frame(1, true), 'the graphics were lost').toBe(4);
+    settle(); p.casts.shade.size(32); expect(p.frame(1, true), 'another size').toBe(4);
+    settle(); expect(p.frame(1, true, HOW.round, 3)).toBe(4); expect(p.frame(1, true, HOW.round, 3), 'a flame that flickers').toBe(4);
+    p.frame(1, true, HOW.beam); expect(p.frame(1, true, HOW.beam), 'the headlamp').toBe(1);
   });
   it('only what is near, throws a shadow and can\'t be seen through is drawn into it', () => {
     const p = place(); p.frame(1, true); const on = (o: THREE.Object3D) => o.layers.isEnabled(LIT);

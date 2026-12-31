@@ -94,24 +94,44 @@ export const IN_SHADE = `
     float z = max( q.z, 1e-3 );
     return vec4( ( clamp( q.x / ( z * wide ), -1.0, 1.0 ) * 0.5 + 0.5 + tile.x ) * 0.5, ( clamp( q.y / ( z * wide ), -1.0, 1.0 ) * 0.5 + 0.5 + tile.y ) * 0.5, ${deep('z')}, knows );
   }`;
+/**
+ * How much of the light gets to a place, 0..1: felt for at five spots in a small ring round it, which softens the shadow's edge the more, the further off it falls. Nearly everywhere they'd all
+ * say the same, so three of them, well apart and out at the rim, are asked first, and only where these don't agree are the two nearer the middle looked up as well (#323). (Two first, or fewer
+ * out at the rim, is a little quicker still, and leaves the edges grainy.)
+ */
+export const FELT = `float felt( vec4 s ) {
+    float open = lookUp( 2 ) + lookUp( 3 ) + lookUp( 4 );
+    if ( open < 0.001 || open > 2.999 ) return open / 3.0;
+    return ( open + lookUp( 0 ) + lookUp( 1 ) ) * 0.2;
+  }`;
+/** Where the five are, for a ring one across: from near the middle outwards, each a golden turn on from the last. */
+export const RING = [0, 1, 2, 3, 4].map((i) => { const r = Math.sqrt((i + 0.5) / 5), a = i * Math.PI * (3 - Math.sqrt(5)); return [Math.cos(a) * r, Math.sin(a) * r] as const; });
 const chunk = THREE.ShaderChunk as Record<string, string>, pars = chunk.shadowmap_pars_fragment, begin = chunk.lights_fragment_begin;
+// What's turned away from a light gets none of it, shadow or no shadow, and nothing need be looked up for it: about half of a room of round logs. Leaves, fur and skin let some through from behind (kit.ts says so with LIT_BEHIND).
 const ON = 'receiveShadow && directLight.visible && spotLightShadows[ 0 ].shadowIntensity > 0.0';
 chunk.shadowmap_pars_fragment = `${pars}
+#ifdef LIT_BEHIND
+  #define TOWARDS true
+#else
+  #define TOWARDS ( dot( geometryNormal, directLight.direction ) > 0.0 )
+#endif
 #if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF ) && NUM_SPOT_LIGHT_SHADOWS > 0
   ${IN_SHADE}
-  /** How much of the leading light gets here, 0..1: felt for in a small ring round the place, which softens the shadow's edge the more, the further off it falls. */
+  const vec2 RING[ 5 ] = vec2[ 5 ]( ${RING.map(([x, y]) => `vec2( ${n(x)}, ${n(y)} )`).join(', ')} );
+  mat2 shadeTurn; // (the whole ring turned a little at each dot of the screen, or its five spots would show: one turn for all of them)
+  #define lookUp( i ) texture( spotShadowMap[ 0 ], vec3( s.xy + shadeTurn * RING[ i ], s.z ) )
+  ${FELT}
   float shadeHere( vec4 c ) {
     vec4 s = inShade( c ); if ( s.w <= 0.0 ) return 1.0;
-    float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, open = 0.0;
-    for ( int i = 0; i < 5; i ++ ) open += texture( spotShadowMap[ 0 ], vec3( s.xy + vogelDiskSample( i, 5, phi ) * spotLightShadows[ 0 ].shadowRadius, s.z ) );
-    return mix( 1.0, open * 0.2, spotLightShadows[ 0 ].shadowIntensity * s.w );
+    float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, a = cos( phi ), b = sin( phi ); shadeTurn = mat2( a, b, - b, a ) * spotLightShadows[ 0 ].shadowRadius;
+    return mix( 1.0, felt( s ), spotLightShadows[ 0 ].shadowIntensity * s.w );
   }
 #endif`;
 chunk.lights_fragment_begin = begin
   .replace('getPointLightInfo( pointLight, geometryPosition, directLight );', (s) => `${s}
 		#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX == 0 ) && NUM_SPOT_LIGHT_SHADOWS > 0
-		if ( ${ON} && vSpotLightCoord[ 0 ].w < 2.5 ) directLight.color *= shadeHere( vSpotLightCoord[ 0 ] );
+		if ( ${ON} && vSpotLightCoord[ 0 ].w < 2.5 && TOWARDS ) directLight.color *= shadeHere( vSpotLightCoord[ 0 ] );
 		#endif`)
-  .replace(/directLight\.color \*= [^;]*getShadow\( spotShadowMap\[ i \][^;]*;/, `if ( ${ON} && vSpotLightCoord[ 0 ].w > 2.5 ) directLight.color *= shadeHere( vSpotLightCoord[ 0 ] );`);
+  .replace(/directLight\.color \*= [^;]*getShadow\( spotShadowMap\[ i \][^;]*;/, `if ( ${ON} && vSpotLightCoord[ 0 ].w > 2.5 && TOWARDS ) directLight.color *= shadeHere( vSpotLightCoord[ 0 ] );`);
 /** Whether both places in the engine's own sums were found and changed (a new three.js may word them otherwise). */
-export const shaded = /< 2\.5 \) directLight/.test(chunk.lights_fragment_begin) && /> 2\.5 \) directLight/.test(chunk.lights_fragment_begin) && !/getShadow\( spotShadowMap/.test(chunk.lights_fragment_begin);
+export const shaded = /< 2\.5 && TOWARDS \) directLight/.test(chunk.lights_fragment_begin) && /> 2\.5 && TOWARDS \) directLight/.test(chunk.lights_fragment_begin) && !/getShadow\( spotShadowMap/.test(chunk.lights_fragment_begin);

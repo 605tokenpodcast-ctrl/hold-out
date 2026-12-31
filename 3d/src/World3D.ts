@@ -1289,7 +1289,7 @@ export default class World3D implements World {
       if (this.room.outlookDue(s.minute, this.now)) this.lookOut(this.room, this.inside!);
       this.room.update(dt); const swung = this.room.knock(); if (swung) door(swung === 'shut'); this.room.camera(C, W / H, dt); C.updateMatrixWorld(); this.unseen(!this.room.showsYou);
       U.eye.value.copy(C.position); U.zoom.value = 1; U.cut.value = 0; U.snow.value = 0; U.rime.value = 0; U.shed.value = 0; U.glaze.value = 0; U.thaw.value = 0; U.damp.value = 0; U.mist.value = 0; U.glowK.value = 0; // no snow, rain or mist indoors, nor a low sun in the haze
-      const by = this.room.casting; this.frames++; this.casts.lead.rest(); if (this.casts.draw(by.how, by.at, null, this.lit ? by.k : 0, castNow(this.frames, pace.step.shadows), this.you.root, by.among, null, this.stirs)) r.shadowMap.needsUpdate = true;
+      const by = this.room.casting; this.frames++; this.casts.lead.rest(); if (this.casts.draw(by.how, by.at, null, this.lit ? by.k : 0, castNow(this.frames, pace.step.shadows, by.how), this.you.root, by.among, null, this.stirs)) r.shadowMap.needsUpdate = true;
       r.toneMappingExposure = 2; r.render(this.room.scene, C); U.cut.value = 1;
       this.halo(this.room.burning ? 0.5 + this.room.dark * 0.5 : 0, 0, dt);
       return;
@@ -1520,7 +1520,7 @@ export default class World3D implements World {
     const C = this.casts, beam = C.lead.by === 'lamp', fire = this.fires[0];
     if (this.room || !this.lit) C.lead.rest();
     const k = C.lead.k * (beam ? (this.stalk ? 0.7 : 0.92) * on : fire.intensity > 0 && C.lead.by ? 0.86 * ease(0.15, 0.5, dark) : 0), at = beam ? this.lamp.position : fire.position;
-    if (C.draw(beam ? HOW.beam : HOW.round, at, beam ? this.turned.setFromRotationMatrix(this.beamed.lookAt(this.lamp.position, this.lamp.target.position, this.lamp.up)) : null, k, castNow(this.frames + 1, pace.step.shadows), this.you.root, this.amid, this.plants, beam ? 0 : this.stirs)) this.renderer.shadowMap.needsUpdate = true;
+    if (C.draw(beam ? HOW.beam : HOW.round, at, beam ? this.turned.setFromRotationMatrix(this.beamed.lookAt(this.lamp.position, this.lamp.target.position, this.lamp.up)) : null, k, castNow(this.frames + 1, pace.step.shadows, beam ? HOW.beam : HOW.round), this.you.root, this.amid, this.plants, beam ? 0 : this.stirs)) this.renderer.shadowMap.needsUpdate = true;
   }
   private turned = new THREE.Quaternion(); private beamed = new THREE.Matrix4();
   /** By when a flame's light wanders (casts.ts), in seconds; 0 if it's to stand still. */

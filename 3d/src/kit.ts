@@ -239,7 +239,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
     if (p.soft) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
     }
-    if (p.light) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_lambert_pars_fragment>', THREE.ShaderChunk.lights_lambert_pars_fragment.replace('float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', 'float ndl = dot(geometryNormal, directLight.direction);').replace('dotNL * directLight.color', `(${p.light}) * directLight.color`));
+    if (p.light) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_lambert_pars_fragment>', '#define LIT_BEHIND\n' + THREE.ShaderChunk.lights_lambert_pars_fragment.replace('float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', 'float ndl = dot(geometryNormal, directLight.direction);').replace('dotNL * directLight.color', `(${p.light}) * directLight.color`));
     // A model's relief picture costs some sums and a look-up a pixel, so slow devices go without both.
     if ('normalMap' in mat && mat.normalMap) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace(/#if defined\( USE_NORMALMAP_TANGENTSPACE \)[^]*?(?=#ifdef USE_CLEARCOAT_NORMALMAP\s+#ifdef)/, ''))
       .replace('#include <normal_fragment_maps>', `if (uSheen > 0.5${p.plain ? ' && uPlain < 0.5' : ''}) {
