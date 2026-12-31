@@ -477,7 +477,7 @@ export class Room {
   /** Moves the door toward where it's been put: shut, but for when somebody is going through it. */
   private hinge(dt: number) {
     if (this.put !== null && ((this.putFor -= dt) < 0 || !!this.st.doorShut === this.put)) this.put = null;
-    this.held = Math.max(0, this.held - dt); const was = this.closed, want = (this.put ?? this.st.doorShut) && !this.held ? 1 : 0;
+    const was = this.closed, want = (this.put ?? this.st.doorShut) && !this.held ? 1 : 0; this.held = Math.max(0, this.held - dt); // (asked before this frame's time is off it: where a frame takes half a second, the door would never open)
     this.closed = clamp(was + clamp(want - was, -dt / 0.4, dt / 0.55)); if (this.closed === 1 && was < 1) this.met = 'shut'; else if (was === 1 && this.closed < 1) this.met = 'open';
     this.leaf!.rotation.y = mix(AJAR, SHUT, ease(0, 1, this.closed));
   }
