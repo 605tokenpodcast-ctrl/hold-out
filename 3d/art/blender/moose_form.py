@@ -78,13 +78,13 @@ def flat(m):
     u, v, w, _ = across(m); return np.stack([u, v - 1.15 * w * w - 0.3 * np.clip(u - 0.05, 0, 1) ** 2, w], 1)
 def tine(p, a, b, c, r):
     """One tine from a by b to c, bent the way it grows, and how far along it each place is."""
-    a, b, c = A(a), A(b), A(c); d = None; pts = [(1 - k) ** 2 * a + 2 * k * (1 - k) * b + k * k * c for k in (0, 0.25, 0.5, 0.75, 1)]; rad = [r, r * 0.87, r * 0.71, r * 0.5, 0.0065]
+    a, b, c = A(a), A(b), A(c); d = None; pts = [(1 - k) ** 2 * a + 2 * k * (1 - k) * b + k * k * c for k in (0, 0.25, 0.5, 0.75, 1)]; rad = [r, r * 0.94, r * 0.83, r * 0.63, 0.0085]
     for k in range(4): e = limb(p, pts[k], pts[k + 1], rad[k], rad[k + 1]); d = e if d is None else smin(d, e, 0.006)
     x = c - a; return d, np.clip((p - a) @ x / x.dot(x), 0, 1)
 def tines(m, f):
-    out = [tine(m, *q, 0.029) for q in BROW]
+    out = [tine(m, *q, 0.034) for q in BROW]
     for u, w, g, l in TINES:
-        g = np.radians(g); e = A([np.cos(g), 0, -np.sin(g)]); s = A([u, 0, w]); out.append(tine(f, s - e * 0.03, s + e * l * 0.62 + A([0, 0.0, 0]), s + e * l * 0.95 + A([0.02, 0.15, 0]), 0.0305))
+        g = np.radians(g); e = A([np.cos(g), 0, -np.sin(g)]); s = A([u, 0, w]); out.append(tine(f, s - e * 0.03, s + e * l * 0.62 + A([0, 0.0, 0]), s + e * l * 0.95 + A([0.02, 0.15, 0]), 0.037))
     return out
 def grooves(p, u, w): return np.sin(np.arctan2(w - 0.02, u + 0.1) * 26 + noise(p, 7) * 4) * step(0.02, 0.15, u)
 def antler(p):

@@ -118,6 +118,8 @@ const LEGS: Partial<Record<Beast, number[]>> = { jay: [0.042, 0.012, 0.007, 0.00
 const STOW = `{ float leg = max(step(abs(position.z - uHip.y), uHip.x * 0.3), step(position.y, uHip.z * 1.6)) * smoothstep(uHip.x, uHip.x * 0.85, position.y);
         vec2 q = transformed.yz - uHip.zw; float t = uLegs.y * 1.4 * smoothstep(uHip.z, uHip.z * 0.6, position.y), c = cos(t), s = sin(t); q = vec2(q.x * c + q.y * s, q.y * c - q.x * s) + uHip.zw - uHip.xy;
         t = uLegs.x * leg; c = cos(t); s = sin(t); transformed.yz = vec2(q.x * c + q.y * s, q.y * c - q.x * s) + uHip.xy; }`;
+/** What a bird's shadow is drawn with: its legs go with it, so that one on the wing hasn't got them hanging down in its shadow. */
+const legged = (kind: Beast, legs: { value: THREE.Vector2 }) => { const m = new THREE.MeshDepthMaterial(); m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, { uLegs: legs, uHip: { value: new THREE.Vector4(...LEGS[kind]!) } }); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uLegs; uniform vec4 uHip;').replace('#include <begin_vertex>', `#include <begin_vertex>\n${STOW}`); }; m.customProgramCacheKey = () => 'legs-shadow'; return m; };
 /** Wings no longer than they are in life, against how they were sculpted. */
 const SPAN: Partial<Record<Beast, number>> = { grouse: 0.84, owl: 0.84 };
 type Built = 'moose' | 'bear' | 'deer' | 'wolf' | 'fox' | 'hare' | 'otter' | 'owl' | 'grouse' | 'jay' | 'loon' | 'raven';
@@ -144,7 +146,7 @@ function builtMat(kind: Built, part: string, w: Look, plain?: { value: number },
   const B = BUILT[kind], name = as ?? kind, winter = kind === 'grouse', eyes = part === 'eyes' || part === 'eye', own = part === 'tail' || part === 'coat' ? part : part === 'spread' ? 'coat' : part === 'wing' || part === 'wingcoat' ? 'wing' : 'hide', hip = part === 'hide' || part === 'coat' ? LEGS[kind] : undefined;
   const show = { uniforms: { uShow: w.show, uShine: w.shine, uWhite: w.white, ...(hip && { uLegs: w.legs!, uHip: { value: new THREE.Vector4(...hip) } }) }, vpars: `${winter ? 'uniform float uWhite; varying vec3 vRest;' : ''}${hip ? ' uniform vec2 uLegs; uniform vec4 uHip;' : ''}`, vmain: `${winter ? WINTER : ''}${hip ? STOW : ''}${JOINTED}`, pars: `uniform float uShow, uShine, uWhite;${winter ? ' varying vec3 vRest;' : ''}`, color: `if (uShow < 0.999 && uShow <= dither(gl_FragCoord.xy)) discard; ${winter && !eyes ? pale(own) : ''}` }, sort = `${winter ? `-pale-${own}` : ''}${hip ? '-legs' : ''}`, color = new THREE.Color().setScalar(B.lift?.[part === 'spread' ? 1 : 0] ?? 1); if (kind === 'raven') color.multiply(RAVEN);
   if (eyes) return patch(new THREE.MeshLambertMaterial({ color: B.eye }), { ...show, ...(B.pupil && { vpars: 'varying float vPupil;', vmain: `vPupil = dot(normalize(normal), normalize(vec3(${B.pupil}) * vec3(sign(position.x), 1.0, 1.0))); ${JOINTED}`, pars: `${show.pars} varying float vPupil;`, color: `${show.color} diffuseColor.rgb *= mix(1.0, 0.04, smoothstep(0.80, 0.88, vPupil));` }), key: `${kind}-eyes`, shine: { gloss: '0.95' }, glow: `outgoingLight += vec3(${B.lit}) * uShine;${B.bird ? ' { vec3 v = normalize(uEye - vWP); outgoingLight += (uSkyC + 0.05) * smoothstep(0.93, 0.97, dot(reflect(-v, normalize(vWN)), vec3(0.3, 0.87, 0.39))) * 0.9; }' : ''}` });
-  if (part === B.wet) return patch(new THREE.MeshLambertMaterial({ color: 0x0c0909 }), { ...show, key: 'beast-nose', shine: { gloss: '0.7' } });
+  if (part === B.wet) return patch(new THREE.MeshLambertMaterial({ color: part === 'nose' ? 0x1d1a1b : 0x0c0909 }), { ...show, key: 'beast-nose', shine: { gloss: '0.7' } });
   if (part === 'coat' || part === 'wingcoat' || part === 'tail' || part === 'spread') return patch(new THREE.MeshLambertMaterial({ color, vertexColors: true, map: picture(B.bird ? 'feather' : 'tuft'), side: THREE.DoubleSide, alphaTest: 0.4, alphaToCoverage: true }), { ...show, ...(kind === 'hare' && { color: `${show.color} diffuseColor.rgb *= mix(1.0, 0.6 / max(dot(texture2D(map, vMapUv).rgb, vec3(0.333)), 0.1), 0.55);` }), key: kind === 'hare' ? 'hare-coat' : kind === 'otter' ? 'otter-coat' : `moose-coat${sort}`, ...(kind === 'otter' && { shine: { gloss: '0.4' } }), soft: true, glow: SHADED, rim: as ? 0.12 : B.matte ? 0.2 : B.bird ? 0.25 : 0.45 });
   return patch(new THREE.MeshLambertMaterial({ color, map: picture(name), ...relief(`${name}_n`) }), { ...show, ...(as && { color: `${show.color} ${FLESH}` }), plain, glow: SHADED, key: kind === 'otter' ? 'otter-wet' : `moose${as ? '-left' : ''}${sort}`, rim: as ? 0.08 : B.matte ? 0.3 : 0.7, shine: as ? undefined : { wet: B.matte ? 0.12 : 0.4, ...(kind === 'otter' && { gloss: '0.45' }) } });
 }
@@ -195,12 +197,16 @@ const HANG: Partial<Record<Beast, number>> = { moose: -0.32, deer: -0.3, fox: -0
 const STANCE: Partial<Record<Beast, [number[], number[]]>> = {
   otter: [[0, 0.3, -0.25, -0.5, 0, 0, 0.42], [0, 0.3, -0.25, -0.5, 0, 0, 0.42]], hare: [[0.2, 0.2, -0.1, -0.25, -0.1, 0.1, 0.1], [0.05, -0.3, 0.1, 0, -0.35, -0.2, 0.65]],
 };
+/** An otter on its feet carries its tail clear of the ground: out level behind it, and then up a little towards the tip. How far each joint turns (radians). */
+const CARRIED = [-0.32, -0.16, -0.1];
 const UPRIGHT = [[0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0]];
 /**
  * How it stands on its hind legs, against how it was sculpted, which is a little crouched: how far further back the feet are, how much higher the hips (shares of
  * the leg), and how much more upright the shank (radians). Less at a trot and none flat out.
  */
 const SET: Partial<Record<Beast, [number, number, number]>> = { moose: [0.1, 0.02, 0.14], deer: [0.12, 0.01, 0.16], wolf: [0.12, 0.03, 0.26], fox: [0.12, 0.03, 0.2], bear: [0.1, 0.02, 0.2] };
+/** Which way each length of its hind leg points then: the thigh, the shank, the foot and the toes. */
+const STREAM = [[-0.75, 0.66], [-0.32, 0.95], [-0.25, 0.97], [-0.15, 0.99]].map(([y, z]) => Math.atan2(z, y));
 const angle = (y: number, z: number) => Math.atan2(z, y);
 /** How each kind bends to feed, so that its nose comes to the ground: the turns of the chest, the neck's two joints and the head. Worked out once from its joints. */
 const feeding = new Map<Beast, number[]>();
@@ -246,6 +252,7 @@ export class Creature {
     body.bind(bones); this.root.add(body); this.mats.push(skin); if (SPAN[kind]) this.bones.wingL0.scale.x = this.bones.wingR0.scale.x = SPAN[kind]!;
     const more = (g: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.SkinnedMesh(g, m); o.bind(bones, body.matrixWorld); o.frustumCulled = false; this.root.add(o); return o; };
     body.frustumCulled = false; body.castShadow = body.receiveShadow = true;
+    if (made && LEGS[kind]) this.mats.push(body.customDepthMaterial = legged(kind, this.look.legs!));
     if (made) {
       // Half as detailed from where you'd watch one, less again further off, and never more than the pace allows (a bird is so light that up close it always keeps half).
       const [close, mid] = BUILT[kind as Built].near ?? [9, 26], far = () => { const d = apart(this.root.position); const k = Math.max(DETAIL.least, d < close ? 0 : d < mid ? 1 : 2); return BUILT[kind as Built].bird && d < mid ? Math.min(k, 1) : k; };
@@ -346,7 +353,7 @@ export class Creature {
     const swish = (Math.sin(this.t * 1.6) * 0.5 + Math.sin(this.t * 2.9 + 1) * 0.5) * 0.16 * (1 - 0.6 * flying) + n.sway * 0.1 - swing * 1.2 - this.turn * 0.22 + (this.kind === 'deer' ? Math.sin(this.t * 11) * 0.3 * flying : 0);
     for (let i = 0; B[`tail${i}`]; i++) {
       T[i] += ((i ? T[i - 1] : swish) - T[i]) * Math.min(1, dt * (9 - i * 2));
-      B[`tail${i}`].rotation.set((i ? lift * -0.06 : lift) - P.x * (i ? 0 : 0.8) + Math.sin(ph * 2 - 1 - i * 0.9) * 0.05 * clamp(v) + (this.kind === 'fox' && i ? 0.05 : 0), T[i], 0);
+      B[`tail${i}`].rotation.set((i ? lift * -0.06 : lift) + (this.kind === 'otter' ? (CARRIED[i] ?? 0) * (1 - this.afloat) : 0) - P.x * (i ? 0 : 0.8) + Math.sin(ph * 2 - 1 - i * 0.9) * 0.05 * clamp(v) + (this.kind === 'fox' && i ? 0.05 : 0), T[i], 0);
     }
   }
   /** A bird on its feet: it carries its head still and then thrusts it on as it walks, and rocks from foot to foot. */
@@ -359,7 +366,8 @@ export class Creature {
     head.rotation.set(n.nod, n.yaw, n.sway * 0.3);
     // A grouse goes up steeply (../src/stalk.ts tips it), then flies level, its legs behind it.
     const level = this.kind === 'grouse' && this.flies ? 1 - clamp(this.root.rotation.x / 0.45) : 0; if (this.kind === 'grouse') this.tuck(Math.min(1, level * 4));
-    if (this.kind === 'grouse' || this.kind === 'jay') B.body.rotation.set(Math.min(0, n.nod) * 0.3 - level * 0.3 + Math.sin(this.phase * 12.57) * 0.02 * k, Math.sin(this.phase * 6.283) * 0.05 * k, Math.sin(this.phase * 6.283) * 0.045 * k);
+    if (this.kind === 'grouse' || this.kind === 'jay') B.body.rotation.set(Math.min(0, n.nod + this.lean) * 0.3 - level * 0.3 + Math.sin(this.phase * 12.57) * 0.02 * k, Math.sin(this.phase * 6.283) * 0.05 * k, Math.sin(this.phase * 6.283) * 0.045 * k);
+    if (this.kind === 'jay' && this.lean) this.look.legs!.value.x = this.lean + Math.min(0, n.nod + this.lean) * 0.3; // its feet flat on the ground, however it leans
     if (B.tail) B.tail.rotation.x = Math.min(0, n.nod) * -0.25 + Math.sin(this.t * 1.7) * 0.02 - Math.max(0, this.lean) * 0.7; // tipped back, it keeps its tail off the ground
   }
 
@@ -398,11 +406,11 @@ export class Creature {
         if (going && u >= duty && sp < 0.55) lift(false);
         else if (going ? F.z > H * 0.85 || Math.abs(F.x) > H * 0.4 : lifted < 2 && Math.hypot(F.x - side, F.z - ahead) > H * (Math.abs(this.turn) > 0.1 ? 0.45 : lifted ? 0.24 : 0.07) && (!lifted || !this.legs[3 - i].foot?.down)) lift(true);
       }
-      let tuck = 0, up = 0, fly = 0;
+      let tuck = 0, up = 0, fly = 0, trail = 0, sole = 0;
       if (!F.down) {
         F.s = F.small || !going ? F.s + dt * (1 + 0.5 * Math.abs(this.turn)) / (0.18 + 0.26 * Math.sqrt(H)) : Math.min(u < duty ? 1 : Math.max(F.s, (sp - F.out) / (1 - F.out)), F.s + dt * f / (1 - duty) * 2);
         const s = Math.min(1, F.s), e = s - Math.sin(s * TAU) / TAU * (F.small ? 1 : 0.6); F.x = F.x0 + (side - F.x0) * e; F.z = F.z0 + (ahead - F.z0) * e;
-        const k = F.small ? 0.35 : Math.max(0.45, moving); const w = G.stretch && !F.small ? run : 0; tuck = Math.sin(Math.PI * Math.pow(s, L.hind ? 1 + w : 1 - 0.4 * w)) * k; fly = w * H * (G.stretch ?? 0) * (L.hind ? Math.sin(Math.PI * Math.pow(s, 0.6)) : -Math.sin(Math.PI * Math.pow(s, 1.7))); up = Math.sin(Math.PI * Math.pow(s, 0.85)) * G.lift * (1 + 0.6 * trot) * k;
+        const k = F.small ? 0.35 : Math.max(0.45, moving); const w = G.stretch && !F.small ? run : 0; if (L.hind) { const far = w * clamp((v - 1.5) / 2.5); trail = far * Math.sin(Math.PI * Math.min(1, Math.pow(s / 0.85, 0.6))); sole = far * Math.sin(Math.PI * clamp((s - 0.14) / 0.6)); } tuck = Math.sin(Math.PI * Math.pow(s, L.hind ? 1 + w : 1 - 0.4 * w)) * k; fly = w * H * (G.stretch ?? 0) * (L.hind ? Math.sin(Math.PI * Math.pow(s, 0.6)) : -Math.sin(Math.PI * Math.pow(s, 1.7))); up = Math.sin(Math.PI * Math.pow(s, 0.85)) * G.lift * (1 + 0.6 * trot) * k;
       }
       const px = X + F.x, pz = toe0[1] + F.z;
       if (this.ground && hang && (!F.down || F.ground === null)) F.ground = this.ground(R.position.x + px * c0 + pz * s0, R.position.z - px * s0 + pz * c0);
@@ -418,11 +426,14 @@ export class Creature {
       at.set(px, toe0[0] + F.y + up, pz + fly).applyMatrix4(_inv.copy(M).invert()).sub(hx);
       const ox = X - F.hip.x, r = Math.max(Math.hypot(at.x, at.y), Math.abs(ox) + 1e-4), out = clamp(Math.atan2(at.x, -at.y) - Math.asin(ox / r), -0.6, 0.6), c = L.ang[2] + k - turn, a4 = L.ang[3] + roll4 - turn;
       const hy = -Math.sqrt(r * r - ox * ox) - Math.cos(a4) * L.len[3] - Math.cos(c) * L.len[2];
-      const fold = clamp(Math.max(tuck * 3, flat ? push * 2 : 0)), dy = L.hind ? Math.min(hy, -0.34 * (L.len[0] + L.len[1]) * fold - 0.02 * H) : hy, dw = at.z - Math.sin(a4) * L.len[3] - Math.sin(c) * L.len[2], d0 = Math.hypot(dy, dw), [a, b] = L.len, most = (a + b) * 0.998, tight = Math.abs(a - b) * 1.05 + 1e-4, least = tight + (Math.max(tight, (a + b) * (flat ? 0.45 : 0.62)) - tight) * fold, d = clamp(d0, least, most);
+      const fold = clamp(Math.max(tuck * 3, flat ? push * 2 : 0)), dy = L.hind ? Math.min(hy, -(flat ? 0.22 : 0.34) * (L.len[0] + L.len[1]) * fold - 0.02 * H) : hy, dw = at.z - Math.sin(a4) * L.len[3] - Math.sin(c) * L.len[2], d0 = Math.hypot(dy, dw), [a, b] = L.len, most = (a + b) * 0.998, tight = Math.abs(a - b) * 1.05 + 1e-4, least = tight + (Math.max(tight, (a + b) * (flat ? 0.45 : 0.62)) - tight) * fold, d = clamp(d0, least, most);
       if (F.down && hang) { const over = -dy - Math.sqrt(Math.max(0, most * most - dw * dw)); if (going && z > 0 && over > 0.025 * H) lift(u < duty); else short = Math.max(short, over); } // left too far behind, it comes up
       let t0 = angle(dy, dw) + L.bend * Math.acos(clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1)); if (L.hind) { const over = wrap(t0 + 1.25); if (over > 0 && over < 2.2) t0 -= over; } // a thigh comes up level with the belly, no higher
-      const ey = Math.cos(t0) * a, ez = Math.sin(t0) * a, w0 = wrap(t0 - L.ang[0]), w1 = wrap(angle(dy / d0 * d - ey, dw / d0 * d - ez) - L.ang[1]), kk = k - turn;
-      L.bones[0].rotation.set(w0, 0, out, 'ZXY'); L.bones[1].rotation.x = w1 - w0; L.bones[2].rotation.x = kk - w1; L.bones[3].rotation.x = roll4 - k;
+      const ey = Math.cos(t0) * a, ez = Math.sin(t0) * a, turns = [wrap(t0 - L.ang[0]), wrap(angle(dy / d0 * d - ey, dw / d0 * d - ez) - L.ang[1]), k - turn, roll4 - turn];
+      // Flat out, a hare's hind legs stream out behind it between its leaps, one long line from hip to toe; the heels leave first, and the feet come forward first, while the heels are still up, so they clear the ground.
+      if (trail > 0) STREAM.forEach((to, j) => { turns[j] += (wrap(to - L.ang[j]) - turns[j]) * (j > 1 ? sole : trail); });
+      const [w0, w1, kk, k4] = turns;
+      L.bones[0].rotation.set(w0, 0, out, 'ZXY'); L.bones[1].rotation.x = w1 - w0; L.bones[2].rotation.x = kk - w1; L.bones[3].rotation.x = k4 - kk;
     });
     // Where a leg that bears it would come up short, the body gives to it.
     this.give = clamp(this.give + (short > 0 ? short : -this.give * Math.min(1, dt * 7)), 0, 0.11 * H);

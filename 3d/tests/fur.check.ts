@@ -2,7 +2,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { Creature, loadBeasts } from '../src/beasts';
-import { loadModel } from '../src/models';
+import { loadModel, model } from '../src/models';
 import { LAYERS, strandDots } from '../src/fur';
 
 const KINDS = ['moose', 'deer', 'bear', 'wolf', 'fox', 'hare', 'otter'] as const;
@@ -21,6 +21,21 @@ describe('fur', () => {
     expect(back / hairy, 'lies back or down').toBeGreaterThan(0.8); expect(bald, 'bare skin').toBeGreaterThan(20); expect(hairy / lie.count).toBeGreaterThan(0.5); expect(most, 'longest').toBeLessThan(0.35);
     expect(ix.count / 3, 'triangles to a layer').toBeLessThan(6000); expect(wool.many()).toBeLessThanOrEqual(LAYERS);
     m.dispose();
+  });
+  for (const [kind, wide] of [['bear', 0.045], ['wolf', 0.03], ['fox', 0.018]] as const) it(`${kind}: has hair right up to the leather of its nose, which has none`, () => {
+    const m = new Creature(kind), g = (m as unknown as Inside).wool!.mesh.geometry, at = g.getAttribute('position'), lie = g.getAttribute('aLie'), nose = model(kind)!.groups.get('nose')!.attributes.position.array, box = new THREE.Box3();
+    // A wolf's pupils are on the same piece, out to the sides.
+    for (let i = 0; i < nose.length; i += 3) if (Math.abs(nose[i]) < wide) box.expandByPoint(new THREE.Vector3(nose[i], nose[i + 1], nose[i + 2]));
+    const c = box.getCenter(new THREE.Vector3()), h = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+    let near = 0, on = 0; for (let i = 0; i < at.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(at, i), k = v.clone().sub(c).divide(h).length(), l = Math.hypot(lie.getX(i), lie.getY(i), lie.getZ(i)); if (k > 1.15 && k < 1.6 && l > 1e-3) near++; if (k < 1.1 && l > 1e-6) on++; }
+    expect(near, 'haired corners about its nose').toBeGreaterThan(3); expect(on, 'hair on its nose').toBe(0); m.dispose();
+  });
+  it('a bird that flies casts a shadow whose legs go where its own do', async () => {
+    await Promise.all((['owl', 'grouse', 'jay'] as const).map(loadModel));
+    for (const kind of ['owl', 'grouse', 'jay'] as const) {
+      const m = new Creature(kind), cast: THREE.Mesh[] = []; m.root.traverse((o) => { const q = o as THREE.Mesh; if (q.customDepthMaterial) cast.push(q); }); expect(cast.length, kind).toBe(1);
+      const sh = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.depth.vertexShader, fragmentShader: '' }; cast[0].customDepthMaterial!.onBeforeCompile(sh as never, null as never); expect(sh.uniforms.uLegs).toBe(m.look.legs); expect(sh.vertexShader).toContain('uLegs.x'); m.dispose();
+    }
   });
   it('two animals share a shader only when theirs is the same code, so a bear stays matte by a cut moose, and an owl by a jay', async () => {
     const birds = ['owl', 'grouse', 'jay', 'loon', 'raven'] as const; await Promise.all(birds.map(loadModel)); const code = new Map<string, string>();
