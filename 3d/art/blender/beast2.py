@@ -22,6 +22,9 @@ def hang(o, W, J):
     v = g(tris_of(o)[0]); v, _ = lay.lain(down_, S['bones'], v, W, J, v * 0); v[:, 1] = np.maximum(v[:, 1], 0); o.data.vertices.foreach_set('co', b(v).astype(np.float32).ravel()); o.data.update()
 def heads(W, J, V):
     """All of the face moves with the head, or the eyes, which do, stand out of it when it's bent to feed: `skull` says how much each place is face."""
+    if 'loose' in Q:                                              # the body's own skin, which the legs beside it don't drag along
+        F_ = np.zeros((len(V), len(names))); np.add.at(F_, (np.arange(len(V))[:, None], J), W); on = np.array([n[0] in 'FH' and len(n) == 3 for n in names]); trunk = np.array([n in ('pelvis', 'spine', 'chest') for n in names]); at_ = np.array([(np.array(q[2]) + np.array(q[3])) / 2 for q in S['bones']])
+        k = Q['loose'](V) * F_[:, on].sum(1); F_[:, on] *= (1 - Q['loose'](V))[:, None]; u = F_ * trunk + 1e-3 * trunk / (np.abs(V[:, 2:3] - at_[None, :, 2]) + 0.02); F_ += k[:, None] * u / u.sum(1, keepdims=True); J = np.argsort(-F_, 1)[:, :4]; W = np.take_along_axis(F_, J, 1); W = W / W.sum(1, keepdims=True)
     if 'skull' not in Q: return W, J
     t = Q['skull'](V)[:, None]; F_ = np.zeros((len(V), len(names))); np.add.at(F_, (np.arange(len(V))[:, None], J), W); F_ *= 1 - t; F_[:, names.index('head')] += t[:, 0]; J = np.argsort(-F_, 1)[:, :4]; W = np.take_along_axis(F_, J, 1); return W / W.sum(1, keepdims=True), J
 laid = []

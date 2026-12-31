@@ -3,27 +3,30 @@ from sculpt import *
 from beasts import *
 from figure import spin
 from deer_form import ml, far, patchy, at, line, groove, rope, eye_cap, eye_seen, face_of
-W_EYE, W_R, W_SEEN, W_NOSE = (0.0422, 0.0225, -0.0862), 0.0117, ((0.655, 0.08, -0.749), 0.0066, 0.0112, 0.34), (0, -0.0325, -0.2235)      # the eyes look ahead and aside at once, the outer corners higher
+W_EYE, W_R, W_SEEN, W_NOSE = (0.0422, 0.0225, -0.0862), 0.0117, ((0.6, 0.05, -0.798), 0.0049, 0.0126, 0.34), (0, -0.0325, -0.2235)      # the eyes look ahead and aside at once, the outer corners higher
 F = [(0.07, 0.66, -0.3, 0.078), (0.084, 0.47, -0.225, 0.047), (0.076, 0.25, -0.295, 0.0275), (0.076, 0.08, -0.28, 0.0245), (0.078, 0.032, -0.325, 0.03)]
 H = [(0.066, 0.655, 0.31, 0.098), (0.088, 0.46, 0.2, 0.066), (0.078, 0.255, 0.41, 0.0265), (0.078, 0.08, 0.355, 0.0245), (0.08, 0.032, 0.305, 0.029)]
 PAW = (-0.322, 0.312)
-def lip(oz): return -0.0605 - 0.005 * bump(oz, -0.205, 0.022) - 0.004 * bump(oz, -0.135, 0.03) + 0.1 * np.clip(oz + 0.115, 0, 1)      # nearly level, dipping under the nose, turned up only at the very corner
+def lip(oz, ox):
+    """The edge of the upper lip: just under the nose, and from there down to each side and back, over the lower jaw. Drawn level it curls up at the sides, seen from the front, and the wolf smiles."""
+    return -0.0565 - 0.5 * np.clip(np.abs(ox) - 0.003, 0, 0.034) - 0.2 * np.clip(oz + 0.19, 0, 0.07)
 def wolf_head(o):
     """Broad and wedge-shaped: a flat wide forehead, a slight stop, a deep square muzzle no longer than from the eye to behind the ear, its lips hiding the lower jaw."""
     q = mirror(o); ox, oy, oz = o.T
-    h = sweep(o, [(0.085, 0.0, 0.094, 0.09), (0.02, 0.01, 0.1, 0.08), (-0.035, 0.011, 0.089, 0.0675), (-0.078, 0.001, 0.063, 0.0555), (-0.108, -0.015, 0.0495, 0.0475), (-0.15, -0.0265, 0.0455, 0.0415), (-0.187, -0.0325, 0.0428, 0.037), (-0.209, -0.0365, 0.034, 0.0295)], 34)
+    h = sweep(o, [(0.085, 0.0, 0.094, 0.09), (0.02, 0.01, 0.1, 0.08), (-0.035, 0.011, 0.089, 0.0675), (-0.078, 0.001, 0.063, 0.0555), (-0.108, -0.015, 0.0495, 0.0475), (-0.15, -0.0265, 0.0425, 0.0415), (-0.187, -0.0325, 0.0385, 0.0355), (-0.209, -0.0365, 0.0315, 0.028)], 34)
     h = smin(h, ball(q, A([0.043, 0.05, -0.008]), [0.038, 0.034, 0.052]), 0.03); h += 0.005 * bump(ox, 0, 0.012) * step(0.03, 0.055, oy) * step(0.02, -0.02, oz) * step(-0.115, -0.08, oz)          # temples, and the furrow of the brow
     h = smin(h, ball(spin(q, A([0.082, -0.04, 0.026]), x=0.3), A([0.082, -0.04, 0.026]), [0.046, 0.086, 0.058]), 0.035)      # cheeks, deep in fur
     h = smin(h, ball(q, A([0.053, -0.036, -0.04]), [0.03, 0.042, 0.042]), 0.028)                                  # jaw muscle
-    h = smin(h, rope(q, (0.052, -0.046, 0.0, 0.028), (0.038, -0.063, -0.05, 0.023), (0.021, -0.0735, -0.115, 0.0195), (0.009, -0.0765, -0.178, 0.0155)), 0.016)      # lower jaw, narrower than the lips over it
-    h = smin(h, rope(q, (0.03, -0.028, -0.055, 0.034), (0.0225, -0.0405, -0.115, 0.0285), (0.0192, -0.0435, -0.176, 0.024)), 0.014)       # lips, full
+    h = smin(h, rope(q, (0.052, -0.046, 0.0, 0.028), (0.038, -0.0665, -0.05, 0.0235), (0.019, -0.0765, -0.115, 0.0185), (0.0065, -0.0735, -0.175, 0.0135)), 0.016)      # lower jaw, narrower than the lips over it
+    h = smin(h, rope(q, (0.03, -0.031, -0.055, 0.035), (0.0225, -0.0435, -0.115, 0.0295), (0.0185, -0.0465, -0.176, 0.0225)), 0.014)       # lips, full
+    h = smin(h, rope(q, (0.036, -0.06, -0.065, 0.026), (0.029, -0.0665, -0.11, 0.021), (0.0225, -0.0675, -0.145, 0.0165), (0.015, -0.069, -0.165, 0.013)), 0.016)       # the lips meet over the back of the mouth: open to its corner, it grins
     h = smin(h, rope(q, (0.074, -0.002, -0.005, 0.014), (0.062, -0.004, -0.055, 0.0135), (0.041, -0.015, -0.105, 0.0085)), 0.024)       # cheekbone
     h = smin(h, rope(q, (0.056, 0.048, -0.045, 0.0165), (0.041, 0.041, -0.0845, 0.0108), (0.022, 0.022, -0.108, 0.0085)), 0.018)        # brow, falling to the nose
     e = A(W_EYE); h = smax(h, -ball(q, e + [0.0062, 0.0018, -0.008], [0.0125, 0.0108, 0.0128]), 0.006); h = smin(h, ball(q, e, W_R - 0.0011), 0.0025)
-    s = step(-0.085, -0.103, oz); h += 0.0034 * bump(oy, lip(oz), 0.0026) * s
+    s = step(-0.085, -0.103, oz); h += 0.003 * bump(oy, lip(oz, ox), 0.0026) * s * (1 - 0.85 * step(-0.18, -0.125, oz)); h += 0.0022 * step(0.001, -0.006, oy - lip(oz, ox)) * step(-0.15, -0.18, oz)
     h += groove(q, (0.028, -0.012, -0.112), (0.027, -0.024, -0.182), 0.011, 0.0018)
-    h = smin(h, ball(o, A([0, -0.0775, -0.172]), [0.0205, 0.0135, 0.024]), 0.01)      # chin
-    return smin(h, ball(o, A([0, -0.0345, -0.2125]), [0.0225, 0.018, 0.0145]), 0.009)
+    h = smin(h, ball(o, A([0, -0.0725, -0.171]), [0.0165, 0.0115, 0.022]), 0.01)      # chin
+    return smin(h, ball(o, A([0, -0.0345, -0.2125]), [0.0225, 0.0185, 0.0145]), 0.009)
 def wolf_(p):
     m = mirror(p); x, y, z = p.T; ax = m[:, 0]
     d = sweep(p, [(0.43, 0.675, 0.072, 0.088), (0.32, 0.676, 0.112, 0.136), (0.12, 0.656, 0.118, 0.16), (-0.12, 0.645, 0.122, 0.185), (-0.3, 0.655, 0.114, 0.19), (-0.43, 0.7, 0.094, 0.162)])
@@ -52,7 +55,7 @@ def wolf_ear_(p):
     v = v + 0.006 * t * t - c * hw * np.clip(r, 0, 1.2) ** 2 * 0.75; th = 0.0062 - 0.0026 * np.clip(r, 0, 1) - 0.0012 * t; return smax(smax(np.abs(v) / np.sqrt(1 + (1.5 * c * np.clip(r, 0, 1)) ** 2) - th, np.abs(u) - hw, 0.004), np.maximum((-T - 0.16) * l, (T - 1) * l), 0.004)
 def wolf_nose(p):
     q = mirror(p - WH - A(W_NOSE)); d = smin(ball(q, A([0, 0.0015, 0]), [0.0205, 0.0138, 0.0132]), ball(q, A([0.0125, -0.001, -0.0015]), [0.0097, 0.011, 0.0112]), 0.004); d = smax(d, -smin(ball(q, A([0.0098, -0.0012, -0.0125]), [0.0052, 0.0047, 0.0095]), ml(q, (0.0125, -0.0025, -0.0095), (0.0215, -0.0055, -0.002), 0.0028, 0.0016), 0.002), 0.0015); d = d + 0.002 * bump(q[:, 0], 0, 0.0014) * step(0, -0.004, q[:, 1])
-    e = mirror(p - WH) - A(W_EYE); a = A(W_SEEN[0]); t = e @ a; return np.minimum(d, smax(smax(np.linalg.norm(e, axis=1) - W_R - 0.0007, np.linalg.norm(e - np.outer(t, a), axis=1) - 0.0036, 0.0004), 0.0075 - t, 0.0004))       # and the pupils: as black and as wet
+    e = mirror(p - WH) - A(W_EYE); a = A(W_SEEN[0]); t = e @ a; return np.minimum(d, smax(smax(np.linalg.norm(e, axis=1) - W_R - 0.0007, np.linalg.norm(e - np.outer(t, a), axis=1) - 0.0041, 0.0004), 0.0075 - t, 0.0004))       # and the pupils: as black and as wet
 def wolf_claw(p):
     m = mirror(p); d = 1e9 * np.ones(len(p))
     for fz in PAW:
@@ -91,7 +94,7 @@ def col_wolf(p, n):
     c = lay(c, '#a58f74', hd * bump(far(q, (0.034, 0.044, -0.088)), 0, 0.0125) * 0.75); c = lay(c, '#8f8171', hd * bump(far(q, (0.056, 0.001, -0.076)), 0, 0.014) * 0.5); c = lay(c, '#544c46', hd * bump(line(q, (0.062, 0.028, -0.055), (0.092, 0.016, -0.005))[0], 0, 0.013) * 0.55)      # the pale spot over the eye, and the grey streak back from it
     c = lay(c, '#5b524a', hd * bump(oz - 0.35 * oy, 0.045, 0.018) * step(-0.035, 0.0, oy) * (0.35 + 0.2 * w2))      # the ruff's dark edge
     t_, r_ = eye_seen(q - A(W_EYE), *W_SEEN); c = lay(c, '#120e0c', (t_ > 0.003) * step(0.0027, 0.0013, r_) * step(0.021, 0.0165, far(q, W_EYE)) * 0.97); c = lay(c, '#1d1714', hd * (bump(line(q, (0.0345, 0.0175, -0.0935), (0.0275, 0.0065, -0.106))[0], 0, 0.0034) * 0.95 + bump(line(q, (0.049, 0.0255, -0.0785), (0.057, 0.0275, -0.066))[0], 0, 0.0032) * 0.6))      # rims, tear line and outer corner, all black
-    low = oy - lip(oz); s = step(-0.085, -0.105, oz); c = lay(c, '#1c1412', hd * bump(low, 0, 0.0028) * s * 0.85); c = lay(c, '#6d6058', hd * bump(low, -0.006, 0.005) * step(-0.12, -0.17, oz) * 0.35)
+    low = oy - lip(oz, qx); s = step(-0.085, -0.105, oz); c = lay(c, '#1c1412', hd * bump(low, 0, 0.0026) * s * (0.88 - 0.72 * step(-0.195, -0.13, oz))); c = lay(c, '#6d6058', hd * bump(low, -0.006, 0.005) * step(-0.12, -0.17, oz) * 0.35)
     for a_, b_ in ((-0.165, 0.008), (-0.178, 0.0135), (-0.15, 0.0145), (-0.163, 0.02)): c = lay(c, '#6a5d52', hd * bump(np.hypot(oz - a_, low - b_), 0, 0.0022) * step(0.015, 0.025, qx) * 0.45)       # where the whiskers grow
     c = lay(c, '#171210', step(1.12, 0.98, np.sqrt((ox_ / 0.0225) ** 2 + ((oy - W_NOSE[1]) / 0.0165) ** 2 + ((oz - W_NOSE[2]) / 0.0165) ** 2)) * 0.94)
     return patchy(p, c, 13, 0.08)

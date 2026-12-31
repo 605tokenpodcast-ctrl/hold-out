@@ -31,6 +31,14 @@ const strandPic = () => { if (!pic) { pic = new THREE.DataTexture(strandDots(), 
 
 /** Parts of a hide that grow no hair. */
 const BALD = new Set(['claw', 'hoof', 'antler', 'beak', 'feet']);
+/** A nose, and any pupils on the same piece out to its sides: for each, its middle and how far it reaches from there, along x, y and z in turn. */
+function lumps(a: ArrayLike<number>): number[][] {
+  const boxes = [0, 1, 2].map(() => new THREE.Box3()), v = new THREE.Vector3(), left: number[] = [];
+  for (let i = 0; i < a.length; i += 3) if (Math.abs(a[i]) < 0.003) boxes[0].expandByPoint(v.fromArray(a, i)); else left.push(i);
+  for (let was = -1; was !== left.length;) { was = left.length; for (let k = left.length - 1; k >= 0; k--) if (boxes[0].distanceToPoint(v.fromArray(a, left[k])) < 0.005) { boxes[0].expandByPoint(v); left.splice(k, 1); } }
+  for (const i of left) boxes[a[i] > 0 ? 1 : 2].expandByPoint(v.fromArray(a, i));
+  return boxes.filter((b) => !b.isEmpty()).map((b) => [b.min.x, b.max.x, b.min.y, b.max.y, b.min.z, b.max.z]).map((b) => [0, 2, 4].flatMap((k) => [(b[k] + b[k + 1]) / 2, Math.max(1e-4, (b[k + 1] - b[k]) / 2)]));
+}
 /** How the hair lies at each corner of the hide, as far as it reaches (metres), read off the locks nearest it; short where there are none. `nap`: how short. */
 export function combed(hide: Group, coat: Group, wet: Group[], nap: number): Float32Array {
   const P = hide.attributes.position.array, N = hide.attributes.normal.array, Q = coat.attributes.position.array, UV = coat.attributes.uv.array, n = hide.corners, out = new Float32Array(n * 3), locks = Math.floor(coat.corners / 4), root = new Float32Array(locks * 3), way = new Float32Array(locks * 3);
@@ -43,8 +51,9 @@ export function combed(hide: Group, coat: Group, wet: Group[], nap: number): Flo
   const cell = span, key = (x: number, y: number, z: number) => (Math.floor(x / cell) + 512) * 1048576 + (Math.floor(y / cell) + 512) * 1024 + Math.floor(z / cell) + 512, grid = new Map<number, number[]>();
   for (let i = 0; i < locks; i++) { const k = key(root[i * 3], root[i * 3 + 1], root[i * 3 + 2]), g = grid.get(k); if (g) g.push(i); else grid.set(k, [i]); }
   const bare = new Uint8Array(n); for (const p of hide.parts) if (BALD.has(p.name)) bare.fill(1, p.at, p.at + p.corners);
-  // Round the eyes and on the nose it's bare skin.
-  const balls = wet.flatMap((g) => { const a = g.attributes.position.array, s: number[][] = []; let pair = true; for (let i = 0; i < a.length; i += 3) if (Math.abs(a[i]) < 0.003) pair = false; /* a nose, not two eyes */ for (let i = 0; i < a.length; i += 3) { let b = s.find((q) => (pair ? q[0] * a[i] > 0 : q[0] * a[i] > -0.0012) && Math.hypot(q[0] - a[i], q[1] - a[i + 1], q[2] - a[i + 2]) < nap * 9); if (!b) s.push(b = [a[i], a[i + 1], a[i + 2], a[i], a[i + 1], a[i + 2]]); for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], a[i + k]); b[k + 3] = Math.max(b[k + 3], a[i + k]); } } return s.map((b) => [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2, Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2]); });
+  // Round the eyes it's bare skin, and on the nose; but there the hair comes right up to the leather, shorter and shorter, and only the leather is smooth.
+  const noses: number[][] = [];
+  const balls = wet.flatMap((g) => { const a = g.attributes.position.array, s: number[][] = []; let pair = true; for (let i = 0; i < a.length; i += 3) if (Math.abs(a[i]) < 0.003) pair = false; /* a nose, not two eyes */ for (let i = 0; i < a.length; i += 3) { let b = s.find((q) => (pair ? q[0] * a[i] > 0 : q[0] * a[i] > -0.0012) && Math.hypot(q[0] - a[i], q[1] - a[i + 1], q[2] - a[i + 2]) < nap * 9); if (!b) s.push(b = [a[i], a[i + 1], a[i + 2], a[i], a[i + 1], a[i + 2]]); for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], a[i + k]); b[k + 3] = Math.max(b[k + 3], a[i + k]); } } if (!pair) { noses.push(...lumps(a)); return []; } return s.map((b) => [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2, Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2]); });
   for (let i = 0; i < n; i++) {
     if (bare[i]) continue;
     const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], nx = N[i * 3] / 127, ny = N[i * 3 + 1] / 127, nz = N[i * 3 + 2] / 127; let hx = 0, hy = 0, hz = 0, w = 0;
@@ -56,6 +65,7 @@ export function combed(hide: Group, coat: Group, wet: Group[], nap: number): Flo
     const dot = -0.35 * ny + 0.94 * nz; let s = nap * Math.max(0.15, 1 - w * 3), ax = -nx * dot, ay = -0.35 - ny * dot, az = 0.94 - nz * dot; const l = Math.hypot(ax, ay, az) || 1; w = Math.max(w, 0.35);
     hx = hx / w + ax / l * s; hy = hy / w + ay / l * s; hz = hz / w + az / l * s;
     s = 1; for (const b of balls) s = Math.min(s, Math.max(0, Math.min(1, (Math.hypot(x - b[0], y - b[1], z - b[2]) - b[3] * 1.05) / (b[3] * 0.9))));
+    for (const b of noses) { const k = Math.hypot((x - b[0]) / b[1], (y - b[2]) / b[3], (z - b[4]) / b[5]); s = Math.min(s, k < 1.12 ? 0 : Math.min(1, 0.3 + (k - 1.12) * 0.35)); }
     out[i * 3] = hx * s; out[i * 3 + 1] = hy * s; out[i * 3 + 2] = hz * s;
   }
   return out;
