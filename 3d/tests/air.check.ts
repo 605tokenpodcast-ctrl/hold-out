@@ -7,7 +7,7 @@ import { sunSunk, sunTimes } from '../../src/sim/climate';
 import { airAt, emptyHour, plainAir, sunHeight, unpackAir, type Air } from '../src/air';
 import { cloudsFor } from '../src/clouds';
 import { openAt } from '../src/sky';
-import { LAMP_BACK, LAMP_DECAY, LAMP_FROM, lampSpread, shown, toned } from '../src/tone';
+import { exposed, indoors, LAMP_BACK, LAMP_DECAY, LAMP_FROM, lampSpread, shown, toned } from '../src/tone';
 
 const real = unpackAir(new Uint8Array(readFileSync(new URL('../src/art/air.bin', import.meta.url))));
 const at = (a: Air, deg: number) => airAt(a, deg, emptyHour(a));
@@ -41,6 +41,10 @@ describe('the picture', () => {
     for (let i = 1; i < g.length; i++) expect(g[i]).toBeGreaterThan(g[i - 1]);
     expect(g[0]).toBeLessThan(0.02); expect(g[3]).toBeGreaterThan(0.3); expect(g[3]).toBeLessThan(0.55); expect(g[6]).toBeGreaterThan(0.95);
     const [r, , b] = shown([0.3, 0.3, 0.3], 1); expect(Math.abs(r - b)).toBeLessThan(0.02);
+  });
+  it('tells the shaders in one number how bright, how dark it is out, and whether this is a room', () => {
+    const dim = (e: number) => Math.floor(e / 16) / 32;
+    for (const e of [0.8, 2, 2.95 * 1.35]) { for (const d of [0, 0.5, 1]) { expect(exposed(e, d) % 16).toBeCloseTo(e, 5); expect(dim(exposed(e, d))).toBeCloseTo(d, 5); } expect(indoors(e) % 16).toBeCloseTo(e, 5); expect(dim(indoors(e))).toBeGreaterThan(1.01); }
   });
   it("still finds the engine's spotlight, so the headlamp lights a stone a stride ahead no more than three times as much as the ground six metres on", () => {
     expect(lampSpread).toBe(true);

@@ -53,6 +53,7 @@ export class Relief {
   readonly n: number;
   /** Steps to the nearest lake tile, up to 40. */
   readonly toLake: Float32Array;
+  private shingle: Noise;
   private bed: Float32Array;
   private bank: Float32Array;
 
@@ -62,7 +63,7 @@ export class Relief {
     let a = Float32Array.from({ length: w * h }, (_, i) => (isLake(tiles[i]) ? 0 : world.heights?.[i] ?? 1));
     for (let pass = 0; pass < 3; pass++) a = blur(a, w, h, 2);
     const toLake = this.toLake = distance(w, h, (i) => isLake(tiles[i]), 40), toLand = distance(w, h, (i) => !isLake(tiles[i]), 12);
-    const noise = new Noise(world.seed ^ 0x3d);
+    const noise = new Noise(world.seed ^ 0x3d); this.shingle = new Noise(world.seed ^ 0x91);
     this.bed = new Float32Array(w * h); this.bank = new Float32Array(w * h);
     const rocky = new Float32Array(w * h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -85,6 +86,14 @@ export class Relief {
       this.grid[k] = v + bump * (v > 0.15 ? 1 : 0.3) * (1 - 0.7 * rock) + (rock && swell(x * S, y * S) * 1.25 * rock);
       this.creek[k] = this.sample(this.bank, x, y) - 0.38;
     }
+  }
+  /** How much of a shingle beach the ground is at a spot (0..1): along lakes, but for bogs, as far up as the waves of a fall storm reach. */
+  beach(x: number, y: number): number {
+    const { w, h, tiles } = this.world, D = this.toLake, t = tiles[clamp(Math.floor(y), 0, h - 1) * w + clamp(Math.floor(x), 0, w - 1)];
+    const u = clamp(x - 0.5, 0, w - 1.001), v = clamp(y - 0.5, 0, h - 1.001), i = Math.floor(u), j = Math.floor(v), k = j * w + i, a = u - i, b = v - j;
+    if (D[k] > 2 || t === Tile.Bog || t === Tile.Rock) return 0;
+    const d = mix(mix(D[k], D[k + 1], a), mix(D[k + w], D[k + w + 1], a), b);
+    return ease(1.5, 0.95, d + (this.shingle.at(x * 0.45 + 31, y * 0.45 + 12) - 0.5) * 1.1);
   }
   /** Tile-centre values, blended between centres, at a point in tiles. */
   private sample(a: Float32Array, x: number, y: number): number {
@@ -159,8 +168,8 @@ export function pressureRidges(R: Relief): { near: Float32Array; lines: [number,
 }
 
 const COL = {
-  sand: '#8a8172', rock: '#7d7a74', bog: '#5a5230', forest: '#5d5136', creek: '#6b6452', bed: '#5c5a45', deep: '#1d2f33',
-  meadow: ['#67644a', '#706750', '#7f7463'],
+  sand: '#8b8174', rock: '#7d7a74', bog: '#5a5230', forest: '#5d5136', creek: '#6b6452', bed: '#5c5a45', deep: '#1d2f33',
+  meadow: ['#7c6a42', '#7d6b48', '#827560'],
 };
 /** Which of the four painted covers a tile wears: litter, turf, stone, gravel. */
 const COVER: Record<number, 0 | 1 | 2 | 3> = { [Tile.Forest]: 0, [Tile.Meadow]: 1, [Tile.Bog]: 1, [Tile.Rock]: 2, [Tile.Sand]: 3, [Tile.Water]: 3, [Tile.Deep]: 3, [Tile.Creek]: 3 };
@@ -258,9 +267,14 @@ export class Land {
         vec2 onMoss = turned * 1.45, onTurf = turned * 1.55; vec4 a = mossy > 0.99 ? vec4(0.0) : cov(uLitter, p, w.x);
         if (mossy > 0.01) { // it stands a few centimetres up from the litter, which lies in its shade along the edge
           vec4 mo = texture2D(uMoss, onMoss); float over = clamp((mossy * 2.0 - 1.0 + (mo.a - a.a) * 0.9) * 3.0 + 0.5, 0.0, 1.0); a.rgb *= 1.0 - 0.22 * mossy;
-          a = mossy > 0.99 ? mo : mix(a, mo, over); mossy *= over; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.125, 0.118, 0.034), mossy * w.x);
+          a = mossy > 0.99 ? mo : mix(a, mo, over); mossy *= over; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.112, 0.102, 0.036), mossy * w.x);
         }
-        vec4 b = cov(uTurf, onTurf, w.y), c = vec4(0.4, 0.4, 0.4, 0.0), d = cov(uGravel, p * 0.9, w.w);
+        // Reindeer lichen, pale as old bone, and mats of bearberry gone scarlet lie among the moss wherever the trees let light in.
+        if (w.x > 0.01 && mk.a < 0.75) {
+          float here = w.x * (1.0 - steep) * (1.0 - mk.b) * smoothstep(0.75, 0.35, mk.a), bone = here * smoothstep(0.55, 0.64, g1 + (g2 - 0.5) * 0.7), red = here * smoothstep(0.44, 0.34, g1 + (g2 - 0.5) * 0.5);
+          diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.40, 0.41, 0.33), 0.75 * bone), vec3(0.17, 0.052, 0.026), 0.6 * red);
+        }
+        vec4 b = cov(uTurf, onTurf, w.y), c = vec4(0.4, 0.4, 0.4, 0.0), d = cov(uGravel, p * 1.5, w.w);
         // Open rock. Its slabs, joints and ledges, and the growth between them, are from an air photo of glacier-worn granite (what's in it: art/bake.py), its crust of lichen from close to.
         if (w.z > 0.01) {
           // Ground too steep to hold its soil is the same rock, with the same slabs and joints: left one flat grey, it lay over a hilltop as a smooth pale band.
@@ -506,9 +520,12 @@ export class Land {
           wN = normalize(vec3(r.x, 1.0, r.y));
           // Waves too small to see still turn some of the surface toward you, so rough water shines less at a slant than smooth.
           wFres = 0.02 + 0.98 * pow(1.0 - max(0.0, dot(view, wN)), 5.0 * exp(-2.69 * wBlur)) / (1.0 + 22.7 * wBlur * sqrt(wBlur));
-          // A forest lake: clear and tea-brown over the stones, near black where it's deep.
-          vec3 water = mix(vec3(0.115, 0.095, 0.050), vec3(0.030, 0.042, 0.036), smoothstep(0.05, 0.9, depth));
-          water = mix(water, vec3(0.009, 0.0145, 0.0160), smoothstep(0.7, 2.6, depth));
+          // The lakes there are fed by glaciers, whose rock, ground as fine as flour, hangs in the water: clear over the stones by the shore, then turquoise, then deep teal.
+          vec3 water = mix(vec3(0.090, 0.110, 0.080), vec3(0.030, 0.100, 0.096), smoothstep(0.05, 0.9, depth));
+          water = mix(water, vec3(0.009, 0.056, 0.063), smoothstep(0.7, 2.6, depth));
+          #ifdef TONE_MAPPING
+            water *= mix(vec3(1.0), vec3(0.85, 0.42, 0.36), min(floor(toneMappingExposure / 16.0) / 32.0, 1.0)); // by night, and by a fire's light, next to none of that shows
+          #endif
           // How much of the bed it hides goes by how far you look through it: at a slant half as far again as straight down.
           float a = 1.0 - exp(-1.25 * max(depth, 0.0) / sqrt(0.435 + 0.565 * view.y * view.y));
           if (uCreek < 0.5) {
@@ -786,7 +803,7 @@ export class Land {
       [Tile.Deep]: c(COL.deep), [Tile.Water]: c(COL.bed), [Tile.Sand]: c(COL.sand), [Tile.Meadow]: c(COL.meadow[s]),
       [Tile.Forest]: c(COL.forest), [Tile.Rock]: c(COL.rock), [Tile.Bog]: c(COL.bog), [Tile.Creek]: c(COL.creek),
     };
-    const noise = this.patches, m = CHUNK * 2 + 1, litter = c('#66492e'), fresh = 1 - 0.3 * s;
+    const noise = this.patches, m = CHUNK * 2 + 1, litter = c('#66492e'), fresh = 0.55 - 0.2 * s;
     // Needles and moss gather round a boulder, so one on bare rock lies in a patch of them.
     const lee = new Map<number, number>();
     for (const o of this.world.objects) if (o.type === 'rocks') for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const k = (o.y * 2 + 1 + j) * R.n + o.x * 2 + 1 + i; lee.set(k, Math.max(lee.get(k) ?? 0, ease(1.8, 0.5, Math.hypot(i, j)))); }
@@ -802,6 +819,9 @@ export class Land {
           q[(j * m + i) * 4 + COVER[t]] += 0.25;
           r += k.r / 4; g += k.g / 4; b += k.b / 4;
         }
+        // Lakes have worn a beach of pale shingle all along their shores, wider here and narrower there.
+        const beach = R.beach(x, y);
+        if (beach) { const o = (j * m + i) * 4, k = by[Tile.Sand], v = (q[o] + q[o + 1]) * beach; q[o] *= 1 - beach; q[o + 1] *= 1 - beach; q[o + 3] += v; r = mix(r, k.r, v); g = mix(g, k.g, v); b = mix(b, k.b, v); }
         const o = (j * m + i) * 4, z = q[o + 2] * (lee.get((cy * 2 + j) * R.n + cx * 2 + i) ?? 0), duff = by[Tile.Forest];
         if (z) { q[o] += z; q[o + 2] -= z; r = mix(r, duff.r, z); g = mix(g, duff.g, z); b = mix(b, duff.b, z); }
         const open = q[(j * m + i) * 4 + 1];
