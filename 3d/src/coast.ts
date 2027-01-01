@@ -41,6 +41,24 @@ export class Coast {
     });
   }
 }
+/** What you can't get through turns you along it: the way you're really going then, which isn't the way you push; or nothing but a shuffle along it, which is standing there. */
+export class Along {
+  private readonly m = { x: 0, z: 0 }; private readonly d = { x: 0, z: 0 }; private slow = false;
+  /** Turned along something, and the way it has you going, metres a second over the map. */
+  turned = false;
+  get x() { return this.d.x; }
+  get z() { return this.d.z; }
+  /** Up against it, or as good as: you don't walk, you stand and shift your feet. */
+  get held() { return this.turned && this.slow; }
+  still() { this.m.x = this.m.z = this.d.x = this.d.z = 0; this.turned = this.slow = false; }
+  /** A moment later: you pushed (mx, mz), and came (dx, dz) metres. (Both over the last tenth of a second or so: the rules go in little jumps.) */
+  step(dt: number, mx: number, mz: number, dx: number, dz: number) {
+    if (dt <= 0) return; const { m, d } = this, k = 1 - Math.exp(-dt * 14), l = Math.hypot(mx, mz) || 1;
+    m.x += (mx / l - m.x) * k; m.z += (mz / l - m.z) * k; d.x += (dx / dt - d.x) * k; d.z += (dz / dt - d.z) * k;
+    const v = Math.hypot(d.x, d.z), a = Math.abs(Math.atan2(m.x * d.z - m.z * d.x, m.x * d.x + m.z * d.z));
+    this.turned = v > 0.03 && a > (this.turned ? 0.2 : 0.35); this.slow = v < (this.slow ? 0.55 : 0.4);
+  }
+}
 /** The way you're drawn facing, brought round to where it should be as a body comes round: slowly at first, without going past, and less sharply when it's right about. */
 export class Swing {
   private w = 0;

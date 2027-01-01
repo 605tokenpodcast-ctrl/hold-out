@@ -69,10 +69,13 @@ export const indoors = (exposure: number) => exposure + 16 * 33;
 export type RGB = [number, number, number];
 const by = (m: number[][], c: readonly number[]): RGB => m.map((r) => r[0] * c[0] + r[1] * c[1] + r[2] * c[2]) as RGB;
 const curve = (v: number) => { const x = Math.min(1, Math.max(0, (Math.log2(Math.max(v, 1e-10)) - MIN) / SPAN)), a = x * x, b = a * a; return 15.5 * b * a - 40.14 * b * x + 31.96 * b - 6.868 * a * x + 0.4298 * a + 0.1191 * x - 0.00232; };
-/** The colour on screen (0..1, as in CSS) of so much light. */
-export function shown(light: readonly number[], exposure: number): RGB {
-  const up = (x: number) => { const t = Math.min(1, Math.max(0, (x - WHITE[0]) / (WHITE[1] - WHITE[0]))); return (1 - Math.min(x, 1)) * t * t * (3 - 2 * t) * DAY.white; };
-  const d = by(IN, light).map((v) => Math.max(0, curve(v * exposure)) ** DAY.punch), b = d[0] * 0.2126 + d[1] * 0.7152 + d[2] * 0.0722, k = Math.min(1, Math.max(0, (d[0] - d[2]) / WARM)), warm = k * k * (3 - 2 * k), whole = up(b) / Math.max(b, 0.01);
+const over = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** The colour on screen (0..1, as in CSS) of so much light; `dim`: how dark it is out, 0..1, as in `exposed`. */
+export function shown(light: readonly number[], exposure: number, dim = 0): RGB {
+  const less = (a: number, b: number) => a + (b - a) * dim;
+  const up = (x: number) => { const t = Math.min(1, Math.max(0, (x - WHITE[0]) / (WHITE[1] - WHITE[0]))); return (1 - Math.min(x, 1)) * t * t * (3 - 2 * t) * DAY.white * (1 - dim); };
+  const d = by(IN, light).map((v) => Math.max(0, curve(v * exposure)) ** less(DAY.punch, PUNCH)), b = d[0] * 0.2126 + d[1] * 0.7152 + d[2] * 0.0722, k = Math.min(1, Math.max(0, (d[0] - d[2]) / WARM)), warm = k * k * (3 - 2 * k), whole = up(b) / Math.max(b, 0.01);
   const c = d.map((v) => v + up(v) * (1 - warm) + v * whole * warm), l = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
-  return by(TO_SRGB, by(TO_AGX, c.map((v) => l + (v - l) * DAY.colour)).map((v) => Math.max(0, v) ** 2.2)).map((v) => { const x = Math.min(1, Math.max(0, v)); return x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055; }) as RGB;
+  const eye = dim * (1 - over(0.22, 0.6, l)) * 0.72, pale = (c[0] * 0.06 + c[1] * 0.6 + c[2] * 0.34), night = [0.86, 0.98, 1.16];
+  return by(TO_SRGB, by(TO_AGX, c.map((v, i) => { const q = l + (v - l) * less(DAY.colour, COLOUR); return q + (pale * night[i] - q) * eye; })).map((v) => Math.max(0, v) ** 2.2)).map((v) => { const x = Math.min(1, Math.max(0, v)); return x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055; }) as RGB;
 }

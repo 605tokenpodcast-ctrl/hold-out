@@ -41,12 +41,12 @@ import { SIGHT_CALL } from '../../src/ui/ambience';
 import { swayAt } from '../../src/game/condition';
 import { PLACE_KILL, PLACE_LODGE, inReach, leadTo, sightNow, steer, tapCost, tapSees, type Pt, type SetOff, type TapKind, type WalkEnd } from '../../src/game/tap';
 import {
-  ARRIVE, BACK_AT, DECOY_SECS, HEAR, INTRO, LANDED_AT, LEAD, MEET_AT, TOTAL, VISIT_TOTAL, WALK, decoyAt, decoyOn, decoySound, flightAt, framing, introFlight, medicsAt,
-  meetAt, planPickup, planVisit, rideAt, toneFor, visitMedicsAt, visitRideAt, visitSound, type Decoy, type Flight, type Ground, type Pickup, type RidePose,
+  ARRIVE, BACK_AT, DECOY_SECS, HEAR, LANDED_AT, LEAD, MEET_AT, TOTAL, VISIT_TOTAL, WALK, decoyAt, decoyOn, decoySound, framing, medicsAt,
+  meetAt, planPickup, planVisit, rideAt, toneFor, visitMedicsAt, visitRideAt, visitSound, type Decoy, type Pickup, type RidePose,
 } from '../../src/game/pickup';
 import type { Ui } from '../../src/ui/ui';
 import type { World } from './host';
-import { Build, S, U, clamp, cutMid, dispose, ease, mix, WHOLE } from './kit';
+import { Build, S, U, clamp, cutMid, dispose, ease, mix, treeGone, WHOLE } from './kit';
 import { freeTextures, makeTextures, type Textures } from './paint';
 import { Land } from './land';
 import { UPRIGHT, fallenAs, fallenReady } from './logs';
@@ -66,7 +66,7 @@ import { handsOn } from '../../src/sim/hunting';
 import { shod } from '../../src/sim/hides';
 import { running } from './gait';
 import { Person, type PersonState } from './people';
-import { Coast, Swing } from './coast';
+import { Along, Coast, Swing } from './coast';
 import type { Going, Landing } from './walker';
 import { SOON } from './walks';
 import { undone } from './undone';
@@ -86,6 +86,7 @@ import { cough, pop } from './firenoise';
 import { HuntLook, jobSpot, type JobSpot } from './hunt3d';
 import { lieOf } from './guts';
 import type { Press } from './wake';
+import { departAt, departure, roomFor, type Depart, type Site } from './depart';
 import { RideShow, craft, lookOver, freeRides, medic, presses, rideStuffs } from './rides';
 import { KNEELING, Room, RoomMats, OUTLOOK } from './room';
 import { Tracks, wade } from './tracks';
@@ -123,6 +124,8 @@ const brief = (m?: THREE.Material | THREE.Material[]) => (m as THREE.ShaderMater
 interface Program { getUniforms(): unknown; getAttributes(): unknown; isReady(): boolean }
 // A light whose shadow is turned all the way down doesn't look it up.
 THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(/receiveShadow \) \? (get\w+\( \w+\[ i \], (\w+)\.shadowMapSize)/g, 'receiveShadow && $2.shadowIntensity > 0.0 ) ? $1');
+/** The most the eye goes up (radians) to look down over a rise behind you. */
+const RISE = 0.36;
 const RADIO_MS = 5200;
 /** How long the lamps may be late at the first dusk of a run, while their shaders are being made, seconds. */
 const OWED = 8;
@@ -312,7 +315,7 @@ export default class World3D implements World {
   private sunlight(r: THREE.WebGLRenderer) {
     const k = SUN.k.value, { clouds, sun, air } = this.sky, on = this.deep() && this.lit && sun.intensity > 0.01, w = clouds.dapple, z = w > 0.01 ? 0.9 * (1 - ease(0.4, 0.9, air.grey)) : 0;
     // How the sun is where you stand, for what isn't lit spot by spot: the glint on the lake, and everything on a device short of time.
-    this.overhead = (1 + 0.9 * w * z) * (1 - z * (1 - clouds.open)); this.land.wu.uSunCol.value.multiplyScalar(this.overhead); if (!on) { k.set(0, 0, 0, 0); sun.intensity *= this.overhead; return; }
+    this.overhead = (1 + 0.9 * w * z) * (1 - z * (1 - clouds.open)); this.land.wu.uSunCol.value.multiplyScalar(this.overhead * (1 - ease(0.75, 1, air.grey))); /* a sun that doesn't show lays no road of light on the water */ if (!on) { k.set(0, 0, 0, 0); sun.intensity *= this.overhead; return; }
     this.rays ??= new SunShade(); this.rays.wide(r, this.me, this.sky.toSun, this.plants.woodsKey, () => this.plants.shades());
     k.set(this.rays.close(r, sun) ? 1 : 0, 1, z, w);
   }
@@ -415,7 +418,7 @@ export default class World3D implements World {
     }
     while (busy()) { yield; back(); }
     while (this.readUp(made(), may)) { yield; back(); }
-    this.settled = true; while (!this.early && (this.walking || this.stalk || this.room || this.intro)) yield; this.settled = false;
+    this.settled = true; while (!this.early && (this.walking || this.stalk || this.room || (this.intro?.t ?? 9) <= 8)) yield; this.settled = false;
     // Now each is drawn with once, a few things to a picture: what a graphics card leaves for a shader's first use is a second's stop for all of them together.
     const now = this.everything(), things: THREE.Object3D[] = [], lights: THREE.Object3D[] = []; for (const o of now.bare) o.visible = true; for (const o of now.own) o.visible = false;
     this.scene.traverse((o) => { if ((o as THREE.Light).isLight) lights.push(o); else if ((o as THREE.Mesh).material) things.push(o); });
@@ -718,7 +721,7 @@ export default class World3D implements World {
     };
     const R = 24, eyeFront = 1.2;
     // Wood close to the eye, or between it and the player, is cut away on screen (kit.ts, `cut`): taps go through it too.
-    const chest = new THREE.Vector3(this.own.x, this.own.y + 1.1, this.own.z).sub(o), reach = chest.length(), at = new THREE.Vector3();
+    const chest = new THREE.Vector3(this.own.x, this.own.y + 1.1, this.own.z).sub(o), chestAt = chest.clone().add(o), reach = chest.length(), at = new THREE.Vector3();
     // Foliage clears a wider way than wood (#138): a crown in that wider space is cut away for taps too.
     const cutAway = (t: number, wide = false) => {
       const c = cutMid(wide ? 'wide' : 'wood');
@@ -733,7 +736,7 @@ export default class World3D implements World {
         if (g.amountOf(ob) <= 0 || this.plants.hidden.has(ob.id) || (ob.type === 'mushroom' && g.day > 14)) continue;
         const sp = this.plants.spots.get(ob.id)!, tree = isTree(ob.type), tall = tree ? 7.5 * sp.s : ob.type === 'cattail' ? 1.6 : ob.type === 'bush' ? 0.85 : 0.45;
         const p = World3D.pass(o, d, sp.x, sp.y, sp.y + tall, sp.z);
-        if (p.gap > 3 || p.t < eyeFront || (tree && cutAway(p.t)) || !this.canSee(x, y)) continue;
+        if (p.gap > 3 || p.t < eyeFront || (tree && (cutAway(p.t) || treeGone(sp.x, sp.z, o, chestAt))) || !this.canSee(x, y)) continue;
         const hit: Hit = { kind: 'obj', id: ob.id, at: { x: ob.x + 0.5, y: ob.y + 0.5 } };
         if (tree) { offer(hit, p, 0.22, 0); if (p.y > sp.y + 1.2 && (ob.type === 'snag' || !cutAway(p.t, true))) offer(hit, p, (ob.type === 'snag' ? 0.4 : 1.3) * (1 - (p.y - sp.y) / tall * 0.75), 2.5); }
         else {
@@ -1126,7 +1129,7 @@ export default class World3D implements World {
 
   // ---------- Rides: the drop-off, check-in visits, bush planes and the pickup ----------
 
-  private introDue = false; private intro: { f: Flight; t: number } | null = null;
+  private introDue = false; private intro: { f: Depart; t: number } | null = null;
   private pick: { plan: Pickup; t: number } | null = null;
   private skip: (() => void) | null = null;
   private visit: { plan: Pickup; t: number } | null = null;
@@ -1135,14 +1138,19 @@ export default class World3D implements World {
   private radio = { heard: 0, until: 0 };
   private portrait() { return window.innerHeight > window.innerWidth * 1.15; }
 
-  private ground(): Ground { const g = this.g; return { w: g.world.w, h: g.world.h, tile: (x, y) => g.tileAt(x, y), blocked: (x, y) => (g.objIndex.get(g.idx(x, y)) ?? []).some((o) => g.amountOf(o) > 0) || g.s.structures.some((st) => st.x === x && st.y === y) || this.camp.solids.some((c) => Math.hypot(c.x - (x + 0.5) * S, c.z - (y + 0.5) * S) < c.r + 1) }; }
+  private ground(): Site {
+    const g = this.g, built = (x: number, y: number) => g.s.structures.some((st) => st.x === x && st.y === y) || this.camp.solids.some((c) => Math.hypot(c.x - (x + 0.5) * S, c.z - (y + 0.5) * S) < c.r + 1), on = (x: number, y: number) => (g.objIndex.get(g.idx(x, y)) ?? []).filter((o) => g.amountOf(o) > 0);
+    return { w: g.world.w, h: g.world.h, tile: (x, y) => g.tileAt(x, y), blocked: (x, y) => on(x, y).length > 0 || built(x, y), tall: (x, y) => on(x, y).some((o) => isTree(o.type)) || built(x, y) };
+  }
 
+  /** The same ride, where there's room for one of its real size (depart.ts). */
+  private roomy(p: Pickup) { return roomFor(this.ground(), p, (x, y) => this.floor(x, y), iceState(this.g.season) === 'solid', this.portrait()); }
   private startPickup() {
     const g = this.g, e = g.s.exit;
     if (!e) return;
     const you = { x: g.s.x, y: g.s.y }, v = this.visit;
     // Pulled at a check-in: the ride that came for it takes you, from wherever the visit had got to.
-    const plan = v ? { ...v.plan, you, meet: meetAt(you, v.plan.stop), tone: toneFor(e.kind, e.reason) } : planPickup(this.ground(), you, g.season, e.kind, e.reason);
+    const plan = v ? { ...v.plan, you, meet: meetAt(you, v.plan.stop), tone: toneFor(e.kind, e.reason) } : this.roomy(planPickup(this.ground(), you, g.season, e.kind, e.reason));
     const t0 = !v ? 0 : v.t < HEAR ? 0 : v.t < LANDED_AT ? LEAD + (v.t - HEAR) : LEAD + ARRIVE + Math.min(WALK, v.t - LANDED_AT);
     this.visitDrone?.stop(); this.visitDrone = null; this.visit = null;
     for (const w of this.medicWords.splice(0)) this.ui.addLog(w);
@@ -1187,13 +1195,17 @@ export default class World3D implements World {
     }
     if (this.visitDrone) { this.visitDrone.stop(); this.visitDrone = null; }
     if (this.intro) {
-      const i = this.intro; i.t += dt; const p = flightAt(i.f, i.t);
-      this.rides.pose(p, dt, -p.bank * i.f.turn * 0.6, 26);
-      if (i.t >= INTRO) { this.intro = null; this.rides.stop(); }
+      // It waits on the water while you read what the game's about.
+      const i = this.intro; if (!i.t && this.ui.paused()) { this.rides.pose(i.f.up ? null : { ...departAt(i.f, 0)!, alt: 0 }, dt); return; }
+      if (!i.t) sound.engine('plane', 14, true);
+      i.t += dt; const p = departAt(i.f, i.t);
+      // Its height is over the lake, and hills don't toss it about.
+      if (p) this.rides.pose({ ...p, alt: Math.max(p.alt - Math.max(0, this.floor(p.x, p.y)), Math.min(p.alt, 8)) / 26 }, dt, -p.bank, 26);
+      if (!p || i.t > 8 && !this.rides.seen(this.camera)) { this.intro = null; this.rides.stop(); }
       return;
     }
     if (s.exit || this.ui.touring) return;
-    if (this.introDue && !this.ui.paused() && !this.inside) { this.introDue = false; this.intro = { f: introFlight(this.ground(), you), t: 0 }; this.rides.start('plane', true); sound.engine('plane', INTRO, true); return; }
+    if (this.introDue && !this.inside) { this.introDue = false; this.intro = { f: departure(this.ground(), you, { x: Math.sin(this.cam.yaw), y: -Math.cos(this.cam.yaw) }), t: 0 }; this.rides.start('plane', true); return; }
     const at = s.checkinAt ?? 0;
     if (at && at !== this.visitFor && !medicsGrounded(g) && at - s.minute <= MEET_AT * GAME_MIN_PER_SEC) { this.startVisit(at, 0); return; }
     // Now and then a bush plane drones over without landing.
@@ -1206,7 +1218,7 @@ export default class World3D implements World {
   private startVisit(at: number, t0: number) {
     const g = this.g;
     this.visitFor = at; this.knocked = false; this.intro = null;
-    const plan = planVisit(this.ground(), { x: g.s.x, y: g.s.y }, g.season, this.portrait());
+    const plan = this.roomy(planVisit(this.ground(), { x: g.s.x, y: g.s.y }, g.season, this.portrait()));
     this.visit = { plan, t: t0 }; this.rides.start(plan.ride, false);
     this.visitDrone?.stop(); this.visitDrone = sound.drone(plan.ride, 'visit');
   }
@@ -1304,12 +1316,13 @@ export default class World3D implements World {
     let { mx, my, throttle } = hold ? { mx: 0, my: 0, throttle: 0 } : this.moveInput();
     if (this.room) {
       const on = !!(mx || my), wx = mx, wy = my; ({ mx, my, throttle } = this.momentum(mx, my, throttle, dt, false));
-      const go = mx || my; this.walking = !!go; this.coast.still(); this.aim(dt, on, go ? facing(mx, my) : null);
+      const go = mx || my, A = this.along; this.walking = !!go; this.coast.still(); if (!go) { A.still(); this.aim(dt, on, null); }
       if (go) {
-        const p = this.room.pos, x = p.x, z = p.z, out = this.room.walk(mx, my, throttle, dt), went = Math.hypot(p.x - x, p.z - z) / Math.max(dt, 0.001), l = Math.hypot(wx, wy) || 1;
-        this.going.on = this.headway(dt, on, went); const v = on ? went / Math.max(0.3, this.gain) : 0;
+        const p = this.room.pos, x = p.x, z = p.z, out = this.room.walk(mx, my, throttle, dt), went = Math.hypot(p.x - x, p.z - z) / Math.max(dt, 0.001); A.step(dt, mx, my, p.x - x, p.z - z);
+        const slid = A.turned && !A.held, gx = slid && on ? A.x : wx, gz = slid && on ? A.z : wy, l = Math.hypot(gx, gz) || 1; this.aim(dt, on, slid ? facing(A.x, A.z) : facing(mx, my));
+        this.going.on = this.headway(dt, on, A.held ? 0 : went); const v = on ? went / Math.max(0.3, this.gain) : 0;
         const R = this.you.root;
-        this.whither = () => { const q = this.swing.ahead(SOON, this.yaw, this.toward); return SOON.map((t, i) => ({ x: R.position.x + wx / l * v * t, z: R.position.z + wy / l * v * t, yaw: q[i] })); };
+        this.whither = () => { const q = this.swing.ahead(SOON, this.yaw, this.toward); return SOON.map((t, i) => ({ x: R.position.x + gx / l * v * t, z: R.position.z + gz / l * v * t, yaw: q[i] })); };
         if (out) this.leaveShelter();
       } else this.going.on = false;
       this.pass(dt, ms, false);
@@ -1328,7 +1341,10 @@ export default class World3D implements World {
       const way = Math.atan2(s.x - x, -(s.y - y)), off = turnBy(this.cam.yaw, way);
       if (Math.hypot(s.x - x, s.y - y) > 1e-4 && this.now - this.cam.lookAt > 1400 && Math.abs(off) < 2.2) { const by = off * Math.min(1, dt * 0.75 * throttle); if (this.openTo(this.cam.yaw + by)) this.cam.yaw += by; }
     }
-    this.walking = moving; this.aim(dt, on, moving ? facing(mx, my) : null); this.glide(dt, (s.x - x0) * S, (s.y - y0) * S, on, wx, wy);
+    // Along what you can't get through: facing the way you go, not sideways with your feet crossing.
+    const A = this.along; if (moving) A.step(dt, mx, my, (s.x - x0) * S, (s.y - y0) * S); else A.still();
+    const slid = A.turned && !A.held;
+    this.walking = moving; this.aim(dt, on, moving ? slid ? facing(A.x, A.z) : facing(mx, my) : null); this.glide(dt, (s.x - x0) * S, (s.y - y0) * S, on, slid && on ? A.x : wx, slid && on ? A.z : wy);
     if (this.goal) this.followGoal(dt);
     this.pass(dt, ms, moving);
   }
@@ -1357,7 +1373,7 @@ export default class World3D implements World {
     if (this.saveAcc > 10) { this.saveAcc = 0; this.ui.save(); }
   }
   // ---- Where you're drawn as you go (coast.ts), and what your legs are told of it (walker.ts). Looks only: the rules have you where they have you.
-  private readonly coast = new Coast(); private readonly swing = new Swing(); private toward = 0; private stuck = 0;
+  private readonly coast = new Coast(); private readonly along = new Along(); private readonly swing = new Swing(); private toward = 0; private stuck = 0;
   private whither: Going['ahead'] = () => []; private readonly going: Going = { on: false, ahead: () => this.whither() };
   /** You come round to face the way you go, and have done with turning as you come to a stand. */
   private aim(dt: number, on: boolean, want: number | null) {
@@ -1370,9 +1386,9 @@ export default class World3D implements World {
   private glide(dt: number, dx: number, dz: number, on: boolean, wx: number, wy: number) {
     const s = this.g.s, G = this.gave, C = this.coast, X = s.x * S, Z = s.y * S, q = this.goal, left = on && q ? this.toGo(q) : undefined;
     if (!on && !dx && !dz && !C.rolling) { this.going.on = false; return; }
-    this.solidsNear(this.near); const r = Math.hypot(dx, dz), ahead = !on || !r || this.standable(X + dx / r, Z + dz / r) && !this.near.some((c) => Math.hypot(X + dx / r * 0.6 - c.x, Z + dz / r * 0.6 - c.z) < c.r + 0.5); // (room to come to a stand in)
-    C.step(dt, dx, dz, on, G, (at, was) => this.clear(X, Z, at, was, dt, on), left, ahead);
-    const go = this.going.on = this.headway(dt, on, Math.hypot(dx, dz) / Math.max(dt, 0.001)), l = Math.hypot(wx, wy) || 1, v = go ? Math.max(C.led, this.you.walker.on ? 0 : Math.hypot(dx, dz) / Math.max(dt, 0.001)) / Math.max(0.3, this.gain) : 0;
+    this.solidsNear(this.near); const r = Math.hypot(dx, dz), ahead = !on || !r || this.standable(X + dx / r, Z + dz / r) && !this.near.some((c) => Math.hypot(X + dx / r * 0.6 - c.x, Z + dz / r * 0.6 - c.z) < c.r + 0.5); // (room to come to a stand in; and pushing at what won't let you by is standing, too)
+    C.step(dt, dx, dz, on && (this.stuck < 0.15 || this.along.held), G, (at, was) => this.clear(X, Z, at, was, dt, on), left, ahead);
+    const go = this.going.on = this.headway(dt, on, this.along.held ? 0 : Math.hypot(dx, dz) / Math.max(dt, 0.001)), l = Math.hypot(wx, wy) || 1, v = go ? Math.max(C.led, this.you.walker.on ? 0 : Math.hypot(dx, dz) / Math.max(dt, 0.001)) / Math.max(0.3, this.gain) : 0;
     this.whither = () => { const at = C.ahead(SOON, G, wx / l * v, wy / l * v, go, left), y = this.swing.ahead(SOON, this.yaw, on ? facing(wx, wy) : this.toward); return at.map((a, i) => ({ x: X + G.x + a.x, z: Z + G.z + a.z, yaw: y[i] })); };
   }
   /** How far it is to where a tapped walk ends, metres: to that spot, or to within a step of a thing. */
@@ -1413,7 +1429,7 @@ export default class World3D implements World {
     if (Math.hypot(x - was.x, y - was.y) < 0.05 || !g.inBounds(tx, ty)) return; // (in its own print)
     was.x = x; was.y = y;
     const t = g.tileAt(tx, ty), kind = printKind(snowCover(g.season), t, Tile.Sand, Tile.Bog, t !== Tile.Rock ? dampOf((a, b) => g.tileAt(a, b), tx, ty) : 0);
-    if (!kind || [Tile.Water, Tile.Deep, Tile.Creek].includes(t) && snowCover(g.season) < 0.4) return;
+    if (!kind || isWater(t) && iceState(g.season) !== 'solid') return; // (new ice is bare)
     this.tracks.add(x, y, Math.atan2(-Math.cos(F.a), -Math.sin(F.a)), kind === 'soft', this.shod(), kind !== 'soft' && g.crust(), this.laden);
   }
   /** Where each foot left its last one (tiles). */
@@ -1586,7 +1602,7 @@ export default class World3D implements World {
     }
     if (this.rehearsing) { this.letShadesGo(); this.shades = this.askShades(); }
     else if (this.rest) { if (this.rest.next().done) this.rest = null; }
-    else if (!this.stalk) this.soon.step(dt, C, this.want.copy(this.me).setY(this.me.y - 30), !this.walking && !this.intro);
+    else if (!this.stalk) this.soon.step(dt, C, this.want.copy(this.me).setY(this.me.y - 30), !this.walking && (this.intro?.t ?? 9) > 8);
     if (this.deep()) this.kept.draw(r, this.scene, C, U.sun.value, 1, this.inAir(), 0.07); else r.render(this.scene, C); this.soon.out(); this.halo(this.sky.dark, U.glowK.value, dt);
   }
   /**
@@ -1661,7 +1677,7 @@ export default class World3D implements World {
     // Night eyes: the darker it is, the longer the exposure, so a moonlit shore still reads.
     // And under close trees they open up a little more, slowly.
     this.wide += (mix(mix(1.14, 1.35, dark), 1, ease(0.2, 0.75, open)) - this.wide) * (this.frames ? Math.min(1, dt * 0.6) : 1);
-    r.toneMappingExposure = exposed(mix(2.95, 2.75, dark) * this.wide * (1 - mix(0.34, 0.24, dark) * U.snow.value) * (1 - 0.24 * U.snow.value * this.sky.air.grey * (1 - this.sky.storm) * (1 - dark)), dark); // under cloud snow is lit alike all over: any brighter and its hollows are lost
+    this.sky.shot = mix(2.95, 2.75, dark) * this.wide * (1 - mix(0.34, 0.24, dark) * U.snow.value) * (1 - 0.24 * U.snow.value * this.sky.air.grey * (1 - this.sky.storm) * (1 - dark)); r.toneMappingExposure = exposed(this.sky.shot, dark); // under cloud snow is lit alike all over: any brighter and its hollows are lost
     this.pressed.draw(r, this.own, C.position, this.tracks.played, this.grooves.till, `${this.drifts.rev}|${this.land.finerRev}`);
     this.frames++;
     // Under a storm's sky the sun throws next to no shadow, so there it's worked out only now and then.
@@ -1699,7 +1715,7 @@ export default class World3D implements World {
    * it's held in; how long it has rested at that lift, and waited to draw back; and where you were a frame ago, for where you'll be soon.
    * `fresh`: it has only just come here, and goes straight to its place.
    */
-  private eye = { lift: 0, arm: 6, side: 0, tight: false, fresh: true, rest: 0, wait: 0, x: 0, z: 0 };
+  private eye = { lift: 0, rise: 0, arm: 6, side: 0, tight: false, fresh: true, rest: 0, wait: 0, x: 0, z: 0 };
   /** Whether the eye could go round to `yaw` without one of your shelters coming between it and you, or more of one than does now: it doesn't follow you round behind a wall. */
   private openTo(yaw: number): boolean {
     const c = this.cam, at = [this.pivot.x, this.pivot.y, this.pivot.z] as const, hulls = about(this.camp.hulls, at, c.dist);
@@ -1750,6 +1766,10 @@ export default class World3D implements World {
     else if (need > 0 && need > e.lift - 0.02) e.rest = 0;
     else if ((e.rest += dt) > 0.4) { e.lift += (need - e.lift) * Math.min(1, dt * 3); if (e.lift - need < 0.002) e.lift = need; }
     pitch = Math.min(Math.max(pitch, TOP), pitch + e.lift);
+    // With a rise behind you it looks down over that from a little higher, or it would be at your shoulder and you'd fill the screen (not while you look up at the sky, from low down).
+    const back = (p: number, far: number) => { const c0 = Math.cos(p), x0 = -Math.sin(c.yaw) * c0, y0 = Math.sin(p), z0 = Math.cos(c.yaw) * c0; for (let i = 1; i <= 8; i++) { const q = far * i / 8; if (ty + y0 * q < Math.max(0, this.floor((tx + x0 * q) / S, (tz + z0 * q) / S)) + 0.35) return (i - 1) / 8; } return 1; };
+    let rise = 0; if (!hulls.length && !riding && back(pitch, dist) < 0.8) { rise = back(pitch + RISE, dist) > back(pitch, dist) ? RISE : 0; for (let a = 0.06; a < RISE; a += 0.06) if (back(pitch + a, dist) >= 0.8) { rise = a; break; } rise *= ease(-0.05, 0.12, c.pitch); }
+    e.rise = e.fresh ? rise : rise > e.rise ? Math.min(rise, e.rise + dt * 0.9) : Math.max(rise, e.rise - dt * 0.35); pitch = Math.min(Math.max(pitch, TOP), pitch + e.rise);
     const cp = Math.cos(pitch), dir = this.want.set(-Math.sin(c.yaw) * cp, Math.sin(pitch), Math.cos(c.yaw) * cp);
     // To see all of you it comes in quickly, and it goes out again gently: from a little way off, only when the way has been clear a
     // moment. And wherever that leaves it, it's never without room about it or a sight of your head: it comes in at once for those.
