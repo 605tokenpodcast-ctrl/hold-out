@@ -8,7 +8,7 @@ fine = {'body': rough_hi('fur', [hair_z, hair_y], 0.4, 0.003), 'ear': rough_hi('
 want = dict(body=6800, ear=480, antler=3000, hoof=520, eye=160); pairs, low = [], {}
 for n, (V, F, N, C) in H.items():
     k = step(1.05, 0.85, V[:, 1]); hi = mesh(n + '_hi', b(V), F, col=lin(C), attrs=dict(mixk=k)); lo = mesh(n, b(V), F); reduce(lo, want[n], np.maximum(step(-1.3, -1.5, V[:, 2]) * 0.6, step(0.037, 0.03, np.linalg.norm(np.abs((V - MH) * [1, 0, 0]) + (V - MH) * [0, 1, 1] - [0.115, 0.022, -0.155], axis=1))) if n == 'body' else None, 0.06); low[n] = lo; pairs.append((hi, lo, {'EMIT': furc if n == 'body' else colr, 'NORMAL': fine.get(n, plain)}, 0.007 if n in ('antler', 'ear', 'eye') else 0.025))
-tick('cut down'); unwrap(list(low.values()), margin=0.006); tick('unwrapped')
+tick('cut down'); unwrap(list(low.values()), margin=0.006, snug=True); tick('unwrapped')
 im = bake(pairs, 'moose', 2048, T + 'moose', extrude=0.025, margin=5); tick('baked')
 for hi, *_ in pairs: bpy.data.objects.remove(hi)
 # ---- skin

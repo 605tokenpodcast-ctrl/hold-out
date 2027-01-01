@@ -122,7 +122,8 @@ def col_grouse_wing(p, n): s = 0.5 + 0.5 * smooth_noise(p, 34, 3); t = smooth_no
 J_LOOK, J_BILL = (0.92, 0.08, -0.38), (0, 0.1428, -0.1095)
 def jay_head(p):
     m = mirror(p); h = ball(p, A([0, 0.1455, -0.0748]), [0.0292, 0.0285, 0.0325]); h = smin(h, ball(p, A([0, 0.1425, -0.0975]), [0.0125, 0.0118, 0.0145]), 0.015); h = smin(h, ball(p, A([0, 0.1545, -0.0885]), [0.0195, 0.0155, 0.0132]), 0.012); h = smin(h, ball(m, A([0.0125, 0.1365, -0.0785]), [0.0155, 0.0152, 0.019]), 0.011); return smin(h, limb(m, A([0.0155, 0.1555, -0.0945]), A([0.0205, 0.1575, -0.077]), 0.0042, 0.004), 0.008)
-def jay_trunk(p): return sweep(p, [(0.112, 0.077, 0.018, 0.0165), (0.062, 0.081, 0.0405, 0.0395), (0.008, 0.0895, 0.0515, 0.0515), (-0.04, 0.1075, 0.049, 0.0495), (-0.062, 0.1255, 0.0385, 0.037)], 48)
+J_TRUNK = Loft([(0, 0.077, 0.112, 0.018, 0.016, 0.0165), (0, 0.081, 0.062, 0.039, 0.036, 0.0385), (0, 0.0905, 0.008, 0.0505, 0.048, 0.052), (0, 0.109, -0.037, 0.0455, 0.044, 0.05), (0, 0.13, -0.061, 0.034, 0.033, 0.0365)])
+def jay_trunk(p): return J_TRUNK(p)
 J_AT = sat(lambda p: smin(jay_trunk(p), jay_head(p), 0.02), (0.005, 0.1478, -0.082), J_LOOK, 0.0040, 0.0015); J_EYE = tuple(A(J_AT) + 0.0040 * A(J_LOOK) / np.linalg.norm(J_LOOK))
 def jay_(p):
     """A ball of down with a tail: the breast as far forward as the face, no neck to be seen, the belly low between the legs."""

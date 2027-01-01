@@ -7,7 +7,7 @@ def dish(o): m = mirror(o); return m, np.hypot(m[:, 0] - 0.05, (o[:, 1] - 0.008)
 def disc(o): """How far out on the face a place is: 1 at its edge, which goes round both eyes as one."""; return (np.abs(o[:, 0] / 0.114) ** 2.3 + np.abs((o[:, 1] - 0.005) / 0.094) ** 2.3) ** (1 / 2.3)
 def owl_(p):
     x, y, z = p.T; o = p - OW; m, r = dish(o); oy = o[:, 1]
-    d = ball(p, A([0, 0.3, 0.006]), [0.148, 0.17, 0.136]); d = smin(d, ball(p, A([0, 0.158, 0.022]), [0.126, 0.128, 0.11]), 0.06); d = smin(d, ball(p, A([0, 0.415, 0.002]), [0.134, 0.085, 0.118]), 0.05)      # breast, belly, and the feathers that hide the neck
+    d = ball(p, A([0, 0.318, 0.002]), [0.149, 0.15, 0.134]); d = smin(d, ball(p, A([0, 0.158, 0.022]), [0.104, 0.132, 0.1]), 0.075); d = smin(d, ball(p, A([0, 0.415, 0.002]), [0.122, 0.085, 0.11]), 0.05)      # breast, belly, and the feathers that hide the neck
     d = smin(d, ball(mirror(p), A([0.042, 0.085, -0.006]), [0.034, 0.052, 0.04]), 0.02)                              # the feathered thighs
     h = ball(o, A([0, 0.022, 0.014]), [0.136, 0.108, 0.11]); front = step(-0.045, -0.075, o[:, 2])
     f = np.maximum(ball(o, A([0, 0.006, -0.03]), [0.135, 0.103, 0.092]), -o[:, 2] - 0.106 + 1.7 * o[:, 0] ** 2 + 0.55 * oy ** 2); h = smin(h, f, 0.022)       # each half of the face turned a little to its own side

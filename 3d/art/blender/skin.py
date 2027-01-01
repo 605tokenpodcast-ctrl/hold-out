@@ -25,8 +25,8 @@ def reduce(ob, tris, keep=None, pull=1.2):
         md.vertex_group = 'keep'; md.vertex_group_factor = pull
     bpy.context.view_layer.objects.active = ob; bpy.ops.object.modifier_apply(modifier='d')
     if keep is not None: ob.vertex_groups.clear()
-def unwrap(obs, angle=66, margin=0.003, close=None):
-    """`close`: (which corners, how many times more of the picture they get), for a face you'll look at."""
+def unwrap(obs, angle=66, margin=0.003, close=None, snug=False):
+    """`snug`: each piece turned to fit in beside its neighbours, outline to outline, so far less of the picture is left empty. `close`: (which corners, how many times more of the picture they get), for a face you'll look at."""
     bpy.ops.object.select_all(action='DESELECT')
     for o in obs: o.select_set(True)
     bpy.context.view_layer.objects.active = obs[0]; bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=np.radians(angle), island_margin=margin, area_weight=0.6, correct_aspect=True, scale_to_bounds=False)
@@ -50,6 +50,7 @@ def unwrap(obs, angle=66, margin=0.003, close=None):
                     for l in f.loops: l[uv].uv *= times
             bmesh.update_edit_mesh(o.data)
         bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method='FRACTION', margin=margin)
+    if snug: bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.pack_islands(rotate=True, rotate_method='ANY', shape_method='CONCAVE', scale=True, margin_method='FRACTION', margin=0.003)
     bpy.ops.object.mode_set(mode='OBJECT')
 def bake(pairs, name, px, out, passes=('EMIT', 'NORMAL'), extrude=0.02, margin=12):
     """pairs: (dense sculpt, light mesh, {pass: material of the sculpt}). One picture for them all; `margin` (dots) must fit between islands, or one part's runs over another's."""
