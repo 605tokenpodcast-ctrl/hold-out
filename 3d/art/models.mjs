@@ -33,7 +33,7 @@ const PLAN = {
   flora: [['birchwood', '_shade', '_low'], ['birchcrown', '_shade', '_low'], ['sapling', '_low'], ['fern', '_low'], ['grass', '_low'], ['sedge', '_low'], ['bush', '_low'], ['berries'], ['cattail'], ['lingon'], ['fireweed'], ['fringe']].map(([name, ...ends]) => ({ name, parts: [name, ...ends.map((e) => name + e)] })),
   wild: [['snag', 0.4, 0.14], ['stump', 0.45, 0.2], ['shrooms', 0.45, 0.2], ['moss', 0.5, 0.25]].map(([name, ...keep]) => ({ name, tone: 'wild', keep, parts: [name] })),
   birchstump: ['cut', 'bark'].map((n) => ({ name: 'birchstump_' + n, parts: ['', '_shade', '_low'].map((e) => `birchstump_${n}${e}`) })),
-  rocks: [['big', 0.3, 0.09], ['mid', 0.42, 0.16], ['small', 0.6, 0.34], ['cobble', 0.6, 0.36]].flatMap(([kind, ...keep]) => [1, 2, 3].map((i) => ({ name: kind + i, keep, parts: [kind + i] }))),
+  rocks: [['big', 0.2, 0.05], ['mid', 0.25, 0.09], ['small', 0.34, 0.16], ['cobble', 0.32, 0.15]].flatMap(([kind, ...keep]) => [1, 2, 3].map((i) => ({ name: kind + i, keep, parts: [kind + i] }))),
   bow: ['riser', 'limb_up', 'limb_low', 'arrow', 'fork', 'pouch', 'glove_left', 'glove_right'].map((name) => ({ name, turns: name.startsWith('limb'), parts: [name] })),
   rides: ['plane', 'plane_glass', 'floats', 'skis', 'heli', 'heli_glass', 'rotor', 'tailrotor', 'boat'].map((name) => ({ name, parts: [name] })),
   medic: [{ name: 'headgear', tone: 'medic', keep: [0.5, 0.2], parts: ['helmet', 'goggles', 'chinstrap'] }],

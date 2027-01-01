@@ -8,9 +8,10 @@ import { S, clamp, ease, mix } from './kit';
 import type { Land } from './land';
 import type { Fallen } from './logs';
 import { groupShape, model } from './models';
+import { Noise } from '../../src/game/art/noise';
 
 /** Metres between the points it's worked out at, and how many of them each way. */
-const C = 0.1, N = 49;
+const C = 0.1, N = 49, CLODS = new Noise(0x5a0);
 /** Three-point averages both ways, so many times over. */
 function soft(a: Float32Array, times: number): Float32Array {
   for (let t = 0; t < times * 2; t++) {
@@ -56,8 +57,8 @@ export function settle(land: Pick<Land, 'relief' | 'wears'>, { geo, m }: Boulder
   drift = soft(drift, 2).map((h) => h * h / (h + 0.03)); // so it runs out level
   // What's level enough holds a pillow, as far as `rim` is over nothing: rounded off there down to the stone's own face, or thinning out where the drift comes up to it (`bare` says which).
   const even = soft(top, 1), wide = soft(top, 4), bare = soft(top.map((h, k) => ease(0, 0.22, h - drift[k])), 1); let rim = flat();
-  for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) { const k = j * N + i; rim[k] = ease(1.45, 0.65, Math.hypot(even[k + 1] - even[k - 1], even[k + N] - even[k - N]) / (2 * C)) * ease(0.02, 0.12, top[k]); }
-  rim = soft(rim, 2).map((r) => r - 0.4);
+  for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) { const k = j * N + i; rim[k] = ease(1.25, 0.55, Math.hypot(even[k + 1] - even[k - 1], even[k + N] - even[k - N]) / (2 * C)) * ease(0.02, 0.12, top[k]); }
+  rim = soft(rim, 2).map((r, k) => r - 0.4 + (CLODS.at((x0 + k % N * C) * 2.3, (z0 + Math.floor(k / N) * C) * 2.3) - 0.5) * 0.45 * ease(0, 0.3, r)); // it breaks off in clods, not along a line
   const pillow = top.map((h, k) => Math.max(h + 0.03 * deep, wide[k] + 0.2 * deep * clamp(rim[k] / 0.6) ** mix(1.5, 0.5, bare[k])));
   // Where the two meet they make one round shape. The drift ends a little way under the pillow, or inside the stone.
   const B = 0.16, shows = drift.map((h, k) => {
@@ -88,7 +89,7 @@ export function settle(land: Pick<Land, 'relief' | 'wears'>, { geo, m }: Boulder
       }
     }
   };
-  sheet(pillow, rim, fine ? 1 : 2, top); sheet(drift, shows, 2);
+  sheet(pillow, rim, fine ? 1 : 2, top); sheet(drift, shows, fine ? 1 : 2);
   return out;
 }
 

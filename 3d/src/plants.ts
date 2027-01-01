@@ -85,13 +85,16 @@ const FOOTING: Record<string, [number, number, number]> = { spruce: [0.95, 0.95,
 
 /** Boulders as they lie: a big one, one or two leaning on it, and bits that broke off (metres). You're kept 0.62 m from their middle, so the big ones stay about that wide. */
 export const BOULDERS: Lay[][] = [
-  [['big1', [0, 0, 0], 0.84, 0.4, '#827e77'], ['mid2', [-0.80, 0, 0.42], 0.60, 1.2, '#8a857c'], ['small1', [0.70, 0, 0.66], 0.62, 2, '#77736c'], ['small2', [-0.38, 0, -0.84], 0.55, 0.3, '#8a857d'], ['small3', [0.94, 0, -0.30], 0.42, 4, '#7d7973']],
-  [['big2', [0, 0, 0], 0.95, 0, '#858079'], ['mid1', [0.72, 0, 0.42], 0.62, 2.2, '#7b7771'], ['mid3', [-0.66, 0, -0.46], 0.62, 0.7, '#8a867e'], ['small3', [-0.62, 0, 0.60], 0.60, 3, '#76726b'], ['small1', [0.52, 0, -0.80], 0.44, 5, '#8c877f']],
-  [['big3', [0, 0, 0], 0.98, 0.9, '#807c75'], ['mid3', [0.62, 0.02, -0.50], 0.70, 2.4, '#868179'], ['mid2', [-0.66, 0, -0.34], 0.55, 4.2, '#7a766f'], ['small2', [0.30, 0, 0.80], 0.62, 1, '#8a857d'], ['small1', [-0.74, 0, 0.52], 0.50, 2.6, '#7d7972']],
+  [['big1', [0, 0, 0], 0.86, 0.4, '#827e77'], ['mid2', [-0.86, 0, 0.46], 0.78, 1.2, '#8a857c'], ['mid3', [0.78, -0.06, 0.62], 0.52, 3.9, '#7a756d'], ['small1', [0.42, 0, 0.98], 0.62, 2, '#77736c'], ['small2', [-0.52, 0, -0.88], 0.62, 0.3, '#8a857d'], ['small3', [0.98, 0, -0.34], 0.46, 4, '#7d7973'], ['small1', [-1.12, 0, -0.18], 0.36, 5.2, '#86817a']],
+  [['big2', [0, 0, 0], 0.98, 0, '#858079'], ['mid1', [0.78, -0.02, 0.44], 0.80, 2.2, '#7b7771'], ['mid3', [-0.74, 0, -0.50], 0.72, 0.7, '#8a867e'], ['small3', [-0.66, 0, 0.66], 0.72, 3, '#76726b'], ['small1', [0.56, 0, -0.90], 0.60, 5, '#8c877f'], ['small2', [1.18, 0, -0.16], 0.40, 1.1, '#807b74'], ['small3', [0.06, 0, 1.10], 0.34, 0.4, '#85807a']],
+  [['big3', [0, 0, 0], 0.90, 0.9, '#807c75'], ['mid3', [0.76, 0, -0.54], 0.84, 2.4, '#868179'], ['mid2', [-0.78, -0.03, -0.36], 0.66, 4.2, '#7a766f'], ['small2', [0.34, 0, 0.90], 0.72, 1, '#8a857d'], ['small1', [-0.80, 0, 0.56], 0.66, 2.6, '#7d7972'], ['small3', [0.96, 0, 0.42], 0.42, 5.5, '#77726b'], ['small2', [-0.20, 0, -1.06], 0.38, 3.3, '#88837b']],
 ];
 /** Loose stones a stride across: broken ones on bare rock, and ones the water has rounded along the shore. */
-export const SHARDS: Lay[] = [['small1', [0, 0, 0], 0.62, 0.4, '#ffffff'], ['small3', [0.40, 0, 0.22], 0.42, 2, '#e8e4dc'], ['small2', [-0.34, 0, 0.30], 0.38, 4, '#f4f0ea'], ['small3', [0.10, 0, -0.44], 0.26, 1, '#dcd8d0'], ['small1', [-0.42, 0, -0.26], 0.22, 5, '#fff8f0']];
-export const COBBLES: Lay[] = [['cobble1', [0, 0, 0], 0.62, 0.4, '#ffffff'], ['cobble3', [0.42, 0, 0.20], 0.44, 2, '#e4dccf'], ['cobble2', [-0.36, 0, 0.28], 0.50, 4, '#f6efe4'], ['cobble1', [0.12, 0, -0.42], 0.34, 1, '#d8d2c8'], ['cobble3', [-0.44, 0, -0.24], 0.28, 5, '#fff4e4'], ['cobble2', [0.52, 0, -0.30], 0.22, 3, '#ece6dc']];
+export const SHARDS: Lay[] = [['small1', [0, 0, 0], 0.62, 0.4, '#c9c4bb'], ['small3', [0.40, 0, 0.22], 0.42, 2, '#b5b0a7'], ['small2', [-0.34, 0, 0.30], 0.38, 4, '#bdb7ac'], ['small3', [0.10, 0, -0.44], 0.26, 1, '#a7a299'], ['small1', [-0.42, 0, -0.26], 0.22, 5, '#c4bcb0']];
+export const COBBLES: Lay[] = [['cobble1', [0, 0, 0], 0.62, 0.4, '#c9c4bb'], ['cobble3', [0.42, 0, 0.20], 0.44, 2, '#b1a796'], ['cobble2', [-0.36, 0, 0.28], 0.50, 4, '#c2b8a8'], ['cobble1', [0.12, 0, -0.42], 0.34, 1, '#a39c91'], ['cobble3', [-0.44, 0, -0.24], 0.28, 5, '#c9bba6'], ['cobble2', [0.52, 0, -0.30], 0.22, 3, '#aaa59c']];
+
+/** Only the biggest of them is drawn with all its triangles. */
+const SMALLER = (lay: Lay[]) => lay.map((l) => (l[2] > 0.5 ? 0 : 1));
 
 /** An oval patch wrapped round a trunk of radius `r`: `half` radians to each side, `h` metres up and down. */
 function scar(r: number, half: number, h: number): THREE.BufferGeometry {
@@ -280,7 +283,7 @@ export class Plants {
   private floraSmall() {
     const M = this.mats, small = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => this.inst(geo, mat, n, false, 1), far = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => ranged(small(geo, mat, n), () => 1);
     for (const m of [...this.small.splice(0, this.plain), ...this.smallLow.splice(0, this.plain)]) if (m) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
-    const young = M.young ?? M.sapling, sapling = M.young ? plant('sapling') : null, grass = level(plant('grass')), moss = wild('moss'), fern = plant('fern'), stones = heap(COBBLES), shards = heap(SHARDS);
+    const young = M.young ?? M.sapling, sapling = M.young ? plant('sapling') : null, grass = level(plant('grass')), moss = wild('moss'), fern = plant('fern'), stones = heap(COBBLES, SMALLER(COBBLES)), shards = heap(SHARDS, SMALLER(SHARDS));
     this.small.unshift(small(upNormals(grass), M.turf, 2600), small(moss, M.cushion, 300), small(fern, M.under, 700), small(sapling ?? domeNormals(this.youngSpruce()), young, 420), small(stones, M.cobble, 700));
     this.smallLow.unshift(far(grass, M.turf, 2600), far(moss, M.cushion, 300), far(fern, M.under, 700), sapling && far(sapling, young, 420), far(stones, M.cobble, 700));
     this.more = this.small.length;
@@ -530,7 +533,7 @@ export class Plants {
     this.makeRocks();
     if (this.more) for (const [k, lay, mat] of [[4, COBBLES, 'cobble'], [this.more + 5, SHARDS, 'shard']] as const) {
       for (const m of [this.small[k], this.smallLow[k]!]) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
-      const g = heap(lay), n = this.small[k].instanceMatrix.count; this.small[k] = this.inst(g, this.mats[mat], n, false, 1); this.smallLow[k] = ranged(this.inst(g, this.mats[mat], n, false, 1), () => 1);
+      const g = heap(lay, SMALLER(lay)), n = this.small[k].instanceMatrix.count; this.small[k] = this.inst(g, this.mats[mat], n, false, 1); this.smallLow[k] = ranged(this.inst(g, this.mats[mat], n, false, 1), () => 1);
     }
     this.key = this.smallKey = '';
   }

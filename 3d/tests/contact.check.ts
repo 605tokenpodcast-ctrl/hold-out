@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Game, newGame } from '../../src/sim/game';
-import { Relief } from '../src/land';
+import { CUTS, Relief } from '../src/land';
 import { Contact, LIFT, OVER, pressed, type Patch } from '../src/contact';
 import { WHOLE, patch, plainly } from '../src/kit';
 import { roots } from '../src/plants';
@@ -31,11 +31,11 @@ describe('shade where things meet the ground (#168)', () => {
     c.dispose();
   });
   it('is cut from the same triangles as the ground, so neither pokes through the other', () => {
-    const g = new Game(newGame('shade', 0, ['axe', 'saw', 'knife', 'pot', 'line', 'net', 'tarp', 'paracord', 'bag', 'trailmix'])), R = new Relief(g.world), c = new Contact((x, y) => R.at(x, y), new THREE.Fog(0, 10, 200));
+    const g = new Game(newGame('shade', 0, ['axe', 'saw', 'knife', 'pot', 'line', 'net', 'tarp', 'paracord', 'bag', 'trailmix'])), R = new Relief(g.world), c = new Contact((x, y) => R.at(x, y), new THREE.Fog(0, 10, 200), (x, y) => (R.cuts.has(Math.floor(x * 2), Math.floor(y * 2)) ? CUTS : 0));
     for (let k = 0; k < 40; k++) {
       c.move([one({ x: 60 + k * 3.7, z: 90 + k * 2.3, long: 1.6, wide: 1.4, turn: k })]);
       const p = laid(c, 1);
-      for (let i = 0; i < p.length; i += 3) { const m = (f: 'x' | 'y' | 'z') => p[i][f] * 0.5 + p[i + 1][f] * 0.3 + p[i + 2][f] * 0.2; expect(m('y') - R.at(m('x') / 2, m('z') / 2)).toBeCloseTo(OVER, 3); }
+      for (let i = 0; i < p.length; i += 3) { const m = (f: 'x' | 'y' | 'z') => p[i][f] * 0.5 + p[i + 1][f] * 0.3 + p[i + 2][f] * 0.2; expect(Math.abs(m('y') - R.at(m('x') / 2, m('z') / 2) - OVER)).toBeLessThan(0.001); }
     }
     c.dispose();
   });

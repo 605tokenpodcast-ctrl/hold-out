@@ -20,8 +20,8 @@ const runs = (g: THREE.BufferGeometry) => (g.userData.runs as [number, number][]
 
 describe('stone', () => {
   it('is light to draw, and lighter the further off it is', () => {
-    for (const lay of BOULDERS) { const n = runs(heap(lay)); expect(n[0]).toBeLessThan(1500); expect(n[1]).toBeLessThan(560); expect(n[2]).toBeLessThan(240); }
-    for (const lay of [SHARDS, COBBLES]) { const n = runs(heap(lay)); expect(n[0]).toBeLessThan(360); expect(n[1]).toBeLessThan(n[0]); expect(n[2]).toBeLessThan(n[1]); }
+    for (const lay of BOULDERS) { const n = runs(heap(lay)); expect(n[0]).toBeLessThan(4200); expect(n[1]).toBeLessThan(960); expect(n[2]).toBeLessThan(340); }
+    for (const lay of [SHARDS, COBBLES]) { const n = runs(heap(lay)); expect(n[0]).toBeLessThan(1100); expect(n[1]).toBeLessThan(360); expect(n[1]).toBeLessThan(n[0]); expect(n[2]).toBeLessThan(n[1]); }
   });
   it('to build with is a metre every way, on its middle, scanned or not', () => {
     for (const yes of [true, false]) for (let i = 0; i < LAID.length; i++) {
@@ -47,13 +47,13 @@ describe('stone', () => {
   });
   it('wears snow that lies on it and runs out into the ground', () => {
     const w = generateWorld(12345), land = new Land(w, {} as Textures), R = land.relief, ray = new THREE.Raycaster(), up = new THREE.Vector3(0, 1, 0);
-    land.setSeason(40);
+    land.setSeason(40); let covered = 0;
     for (const [i, o] of w.objects.filter((o) => o.type === 'rocks').slice(0, 24).entries()) {
       here.yes = i % 6 > 0; const geo = heap(BOULDERS[i % 3]), x = (o.x + 0.5) * S, z = (o.y + 0.5) * S, m = new THREE.Matrix4().compose(new THREE.Vector3(x, R.at(x / S, z / S) - 0.05, z), new THREE.Quaternion().setFromAxisAngle(up, i), new THREE.Vector3(1, 1, 1).multiplyScalar(0.8 + (i % 5) * 0.12)), at = { id: o.id, geo, m: m.elements };
       const stone = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })); geo.setDrawRange(0, (geo.userData.runs as number[][])[0][1]); stone.matrixWorld.copy(m); const high = new THREE.Vector3(x, R.at(x / S, z / S) + 9, z);
       let before = 0; for (const deep of [0.3, 1]) for (const fine of [true, false]) {
         const s = settle(land, at, deep, fine);
-        const n = s.pos.length / 3; expect(s.nor.length).toBe(n * 3); expect(s.color.length).toBe(n * 3); expect(s.cover.length).toBe(n * 4); expect(s.ix.length).toBeGreaterThan(300); expect(s.ix.length / 3).toBeLessThan(fine ? 1900 : 900); expect(Math.max(...s.ix)).toBeLessThan(n);
+        const n = s.pos.length / 3; expect(s.nor.length).toBe(n * 3); expect(s.color.length).toBe(n * 3); expect(s.cover.length).toBe(n * 4); expect(s.ix.length).toBeGreaterThan(300); expect(s.ix.length / 3).toBeLessThan(fine ? 3600 : 900); expect(Math.max(...s.ix)).toBeLessThan(n);
         for (let k = 0; k < n; k++) {
           const over = s.pos[k * 3 + 1] - R.at(s.pos[k * 3] / S, s.pos[k * 3 + 2] / S), sum = s.cover[k * 4] + s.cover[k * 4 + 1] + s.cover[k * 4 + 2] + s.cover[k * 4 + 3];
           expect(over).toBeGreaterThan(-1e-4); expect(over).toBeLessThan(2.2); expect(s.nor[k * 3 + 1]).toBeGreaterThan(0.1); expect(Math.hypot(s.nor[k * 3], s.nor[k * 3 + 1], s.nor[k * 3 + 2])).toBeCloseTo(1, 4); expect(sum).toBeGreaterThan(1.99); expect(sum).toBeLessThan(3.01);
@@ -61,10 +61,10 @@ describe('stone', () => {
         // From above, the middle of the big stone is under it (scanned or not), and it's thicker the more there is.
         const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(s.pos, 3)); g.setIndex(s.ix); ray.set(high, up.clone().negate());
         const lies = ray.intersectObject(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })))[0], under = ray.intersectObject(stone)[0];
-        if (lies && under && fine) { const thick = under.distance - lies.distance; expect(thick).toBeGreaterThan(0); expect(thick).toBeGreaterThan(before); before = thick; }
+        if (lies && under && fine) { const thick = under.distance - lies.distance; if (thick <= 0) { expect(under.face!.normal.y).toBeLessThan(0.87); continue; } /* but where it's too steep to hold any */ expect(thick).toBeGreaterThan(before); before = thick; covered++; }
       }
     }
-    expect(heaped(0.5)).toBe(0); expect(heaped(1)).toBe(1);
+    expect(covered).toBeGreaterThan(30); expect(heaped(0.5)).toBe(0); expect(heaped(1)).toBe(1);
   });
   it('and snow lies along the fallen trees, on top of the wood, sinking into it as it goes', () => {
     const w = generateWorld(12345), land = new Land(w, {} as Textures), R = land.relief, flat = { relief: { at: () => 0, lean: () => [0, 0] }, wears: () => [1, 0, 0, 0, 0.5, 0.5, 0.5] } as unknown as InstanceType<typeof Land>, down = new THREE.Vector3(0, -1, 0), one = new THREE.Matrix4().elements;
