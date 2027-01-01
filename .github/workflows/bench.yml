@@ -7,13 +7,14 @@ on:
 jobs:
   bench:
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
           - { ref: here, wait: 0 }
-          - { ref: here, wait: 45000 }
+          - { ref: origin/main, wait: 0 }
+          - { ref: here, wait: 20000 }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -26,3 +27,10 @@ jobs:
           npm ci --silent && npm ci --silent --prefix 3d && npm run build --prefix 3d > /dev/null
           cp /tmp/b/* 3d/ && cd 3d && npm i --silent --no-save playwright-core@1
           node bench.mjs dist ${{ matrix.wait }}
+  cost:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: cd .github/bench && npm i --silent --no-save playwright-core@1 && MORE=1 node cost.mjs

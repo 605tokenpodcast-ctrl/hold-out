@@ -9,7 +9,8 @@ const V = {
   sunny: (t) => body(t, 'float sunnyHere(highp sampler2DShadow map, vec4 c, float bias, float wide) {', 'return 1.0;'), tone: (t) => body(t, 'vec3 AgXToneMapping( vec3 color ) {', 'return color;'), cut: (t) => body(t, 'if (uCut > 0.5) {', ''), snow: (t) => body(t, 'if (uSnow > 0.25 || uRime > 0.0) {', ''), inShade: (t) => body(t, 'float shadeHere(', 'return 1.0;'),
 };
 V.all = (t) => Object.entries(V).filter(([k]) => !['base', 'all'].includes(k)).reduce((q, [, f]) => f(q), t);
+if (process.env.MORE) for (const k of Object.keys(V)) if (!['base', 'all'].includes(k)) delete V[k];
 Object.assign(V, process.env.MORE ? (await import('./more.mjs')).default(body) : {});
-const out = {};
+if (process.env.DRY) for (const [k, f] of Object.entries(V)) { globalThis.__missed = 0; for (const [, fs] of src) f(fs); if (globalThis.__missed) console.log('missed', k, globalThis.__missed); }
 for (const [name, f] of [['warmup', V.base], ...Object.entries(V), ['base2', V.base]]) { const row = []; for (const [vs, fs] of src) { const r = await p.evaluate(([vs, fs]) => { const g = (window.g ??= document.querySelector('canvas').getContext('webgl2')), mk = (t, x) => { const q = g.createShader(t); g.shaderSource(q, x); g.compileShader(q); return q; }, t = performance.now(), pr = g.createProgram(), a = mk(g.VERTEX_SHADER, vs), c = mk(g.FRAGMENT_SHADER, fs); g.attachShader(pr, a); g.attachShader(pr, c); g.linkProgram(pr); const ok = g.getProgramParameter(pr, g.LINK_STATUS), ms = Math.round(performance.now() - t); return ok ? ms : 'BAD ' + (g.getShaderInfoLog(c) || g.getProgramInfoLog(pr)).slice(0, 200); }, [`${vs}\n// ${name}`, `${f(fs)}\n// ${name}`]); row.push(r); } console.log(name.padEnd(10), row.join('\t')); }
 await b.close(); s.close();
