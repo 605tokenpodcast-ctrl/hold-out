@@ -7,7 +7,7 @@ import { unpack } from '../src/beasts';
 import { TIED } from '../src/bow';
 import { BONES } from '../src/figure';
 import { HOLE } from '../src/gear';
-import { groupShape, loadModel, ranged, seat, unpackModel, type Model } from '../src/models';
+import { groupShape, loadModel, ranged, seat, sparing, unpackModel, type Model } from '../src/models';
 import { craft, freeRides } from '../src/rides';
 
 const file = (name: string) => new Uint8Array(readFileSync(new URL(`../src/art/${name}.bin`, import.meta.url)));
@@ -125,5 +125,13 @@ describe('the Blender models', () => {
     const at = () => [geo.drawRange.start, geo.drawRange.count], draw = m.onBeforeRender as () => void, shade = m.onBeforeShadow as () => void;
     draw(); expect(at()).toEqual(runs[0]); expect(plain.value).toBe(0); shade(); expect(at()).toEqual(runs[2]); draw(); expect(at()).toEqual(runs[2]); expect(plain.value).toBe(1);
     expect(runs[2][0] + runs[2][1]).toBe(geo.index!.count);
+  });
+});
+describe('phones with little memory', () => {
+  it('get the biggest pictures at half size, and nothing else does', () => {
+    expect(sparing(4, 390)).toBe(true); expect(sparing(2, 360)).toBe(true);
+    expect(sparing(8, 390)).toBe(false); // a phone with room
+    expect(sparing(4, 768)).toBe(false); // a Chromebook or a small PC
+    expect(sparing(undefined, 390)).toBe(false); // an iPhone doesn't tell
   });
 });
