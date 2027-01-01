@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { BodyLook, BodyMotion } from '../../src/game/body';
 import { clockAt, DOWN, lastsFor, type Doing, type Hands, type Put } from './acts';
 import { BONE, BONES, GRIP, HAND, bowSaw, makeBody, pull, toolShape, wearBody, type Body } from './figure';
+import { unclench } from './fingers';
 import type { Patch } from './contact';
 import { SHOE, cutReady, gearReady, held as heldOf, heldReady, raisedReady, snowshoes, tool as toolOf, toolMat, toolsReady } from './gear';
 import { HOLDS, RESTS, lashed, lay, packSize, shouldered, type Bearing } from './carry';
@@ -483,7 +484,7 @@ export class Person {
 
   /** What the face shows: the needs, a yawn, and a blink every few seconds (slow and heavy when you're spent). */
   private show(dt: number, now: number, st: PersonState, abed: boolean) {
-    const n = st.needs, B = this.body.skin, F = this.face, S = this.skin, hands = { openL: clamp(this.j.hL) * (1 - this.grip[0]), openR: clamp(this.j.hR) * (1 - this.grip[1]) };
+    const n = st.needs, B = this.body.skin, F = this.face, S = this.skin, [looseL, openL] = unclench(clamp(this.j.hL) * (1 - this.grip[0])), [looseR, openR] = unclench(clamp(this.j.hR) * (1 - this.grip[1])), hands = { looseL, openL, looseR, openR };
     if (!n) { pull(this.body, hands); return; }
     const heavy = 1 + n.tired * 1.4, u = (now - this.lids.at) / (150 * heavy); if (now > this.lids.next) this.lids = { at: now, next: now + (2200 + Math.random() * 3600) / (1 + n.tired * 0.5) };
     const want = mixed(FACE, n, { yawn: this.yawn }), k = 1 - Math.exp(-dt * 5), slow = 1 - Math.exp(-dt * 1.5), shut = abed ? 1 : u >= 0 && u < 1 ? Math.sin(Math.PI * u) : 0;

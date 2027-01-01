@@ -11,7 +11,7 @@ import { clamp } from './kit';
 
 /** How many weights round and down; where it begins and where the hem is (metres over the soles); and where its middle is, behind the joints' own. */
 const ROUND = 24, DOWN = 5, TOP = 1.0, HEM = 0.752, MID = 0.02;
-const COLS = ROUND + 1, ROWS = DOWN + 1, MANY = COLS * ROWS, turn = (x: number, z: number) => { const u = Math.atan2(-x, -(z - MID)) / (Math.PI * 2); return u < 0 ? u + 1 : u; };
+const COLS = ROUND + 1, ROWS = DOWN + 1, MANY = COLS * ROWS, WIDE = COLS + 2, turn = (x: number, z: number) => { const u = Math.atan2(-x, -(z - MID)) / (Math.PI * 2); return u < 0 ? u + 1 : u; };
 /** Heavy wool with a lining in it, and what snow or rain adds (kg a square metre). It's too thick to take a sharp fold. */
 const COAT: Weave = { heavy: 1.15, air: 0.15, long: 1e-6, slant: 3e-5, bend: 6e-4, drag: 3 }, SOAKED = 0.8;
 /** How stiffly it keeps the way it was cut, done up and undone: it swings about once a second, if you flick it. */
@@ -37,10 +37,16 @@ export function loosen(g: { attributes: Record<string, THREE.BufferAttribute> },
   }
 }
 
+/** Where a place on the coat is on the skirt: how far round and how far down, in weights. */
+const place = (x: number, y: number, z: number): [number, number] => [turn(x, z) * ROUND, clamp((TOP - y) / (TOP - HEM)) * DOWN];
+/** For a shape made finer (./finer.ts): what of it's on the skirt and has to bend with it, and where on it a new corner is. (Not halfway between its ends: across the front that would be at your back.) */
+export const HUNG = { bends: (geo: THREE.BufferGeometry) => { const D = geo.attributes.aDrape; return (i: number) => D.getX(i) >= 0; },
+  mend: (geo: THREE.BufferGeometry, i: number, a: number, b: number) => { const D = geo.attributes.aDrape, P = geo.attributes.position, y = P.getY(i); if ((D.getX(a) < 0 && D.getX(b) < 0) || y >= TOP) D.setXY(i, -1, -1); else D.setXY(i, ...place(P.getX(i), y, P.getZ(i))); } };
+
 /** Cuts the skirt out of a figure's coat (the corners from `from`, `many` of them), and gives every corner of the figure its place on it (`aDrape`: how far round and how far down, in weights; round is below 0 for all the rest). */
 export function cut(g: THREE.BufferGeometry, from: number, many: number, bones: Joints, legs: Legs): Skirt {
   const P = g.attributes.position, I = g.attributes.skinIndex, W = g.attributes.skinWeight, drape = new Float32Array(P.count * 2).fill(-1), own: number[] = [];
-  for (let i = from; i < from + many; i++) { const y = P.getY(i); if (y >= TOP || Math.abs(P.getX(i)) > 0.3) continue; own.push(i); drape[i * 2] = turn(P.getX(i), P.getZ(i)) * ROUND; drape[i * 2 + 1] = clamp((TOP - y) / (TOP - HEM)) * DOWN; }
+  for (let i = from; i < from + many; i++) { const y = P.getY(i); if (y >= TOP || Math.abs(P.getX(i)) > 0.3) continue; own.push(i); drape.set(place(P.getX(i), y, P.getZ(i)), i * 2); }
   g.setAttribute('aDrape', new THREE.BufferAttribute(drape, 2));
   const s: Skirt = { at: new Float64Array(MANY * 3), joint: new Uint8Array(MANY * 4), much: new Float32Array(MANY * 4), near: new Float32Array(MANY * 5) };
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
@@ -55,10 +61,11 @@ export function cut(g: THREE.BufferGeometry, from: number, many: number, bones: 
 const _b = new THREE.Vector3(), _c = new THREE.Vector3(), bars = (L: Legs): [number, number, number, number][] => [[L.thigh[0], L.shin[0], ...LEG[0]], [L.thigh[1], L.shin[1], ...LEG[0]], [L.shin[0], L.foot[0], ...LEG[1]], [L.shin[1], L.foot[1], ...LEG[1]], [L.pelvis, -1, SEAT, SEAT]];
 const along = (p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3) => { const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z; return clamp(((p.x - a.x) * x + (p.y - a.y) * y + (p.z - a.z) * z) / (x * x + y * y + z * z || 1)); };
 
-/** What the shader does with it: `aDrape` says which four weights a corner is between. `gDrape` is how far it's off, and is added once the joints have had their say. */
+/** What the shader does with it: `aDrape` says which weights a corner is between, and the coat bends through them in a curve as it goes round (there's a column more at each end for that), so its hem is no row of straight pieces. `gDrape` is how far it's off, and is added once the joints have had their say. */
 export const SKIRT = {
-  vpars: 'attribute vec2 aDrape; uniform sampler2D uDrape; vec3 gDrape = vec3(0.0), gDrapeN = vec3(0.0); void draped() { if (aDrape.x < 0.0) return; ivec2 c = min(ivec2(aDrape), ivec2(' + (ROUND - 1) + ', ' + (DOWN - 1) + ')); vec2 f = aDrape - vec2(c); '
-    + 'for (int i = 0; i < 4; i++) { ivec2 d = ivec2(i & 1, i >> 1); float w = (d.x == 1 ? f.x : 1.0 - f.x) * (d.y == 1 ? f.y : 1.0 - f.y); gDrape += w * texelFetch(uDrape, c + d, 0).xyz; gDrapeN += w * texelFetch(uDrape, c + d + ivec2(0, ' + ROWS + '), 0).xyz; } }\n',
+  vpars: 'attribute vec2 aDrape; uniform sampler2D uDrape; vec3 gDrape = vec3(0.0), gDrapeN = vec3(0.0); vec4 bent(float t) { return vec4(((2.0 - t) * t - 1.0) * t, (3.0 * t - 5.0) * t * t + 2.0, ((4.0 - 3.0 * t) * t + 1.0) * t, (t - 1.0) * t * t) * 0.5; }\n'
+    + 'void draped() { if (aDrape.x < 0.0) return; ivec2 c = min(ivec2(aDrape), ivec2(' + (ROUND - 1) + ', ' + (DOWN - 1) + ')); vec2 f = aDrape - vec2(c); vec4 a = bent(f.x); '
+    + 'for (int j = 0; j < 2; j++) { float d = j == 1 ? f.y : 1.0 - f.y; for (int i = 0; i < 4; i++) { ivec2 t = c + ivec2(i, j); gDrape += d * a[i] * texelFetch(uDrape, t, 0).xyz; gDrapeN += d * a[i] * texelFetch(uDrape, t + ivec2(0, ' + ROWS + '), 0).xyz; } } }\n',
   /** After the joints, for a place and the way it faces. */
   vmain: 'draped(); wpp.xyz += gDrape; if (gDrapeN != vec3(0.0)) { wnn = normalize(wnn) + gDrapeN; vNormal = normalize(normalMatrix * wnn); }',
   after: 'transformed += gDrape;',
@@ -74,7 +81,7 @@ export function skirtShade(tex: THREE.IUniform): THREE.MeshDepthMaterial {
 export interface Weathered { air?: Wind | null; open?: number; wet?: number; ground?: (dx: number, dz: number) => number; abed?: boolean }
 
 export class Skirted {
-  readonly tex: THREE.DataTexture; readonly cloth: Cloth; private data = new Float32Array(MANY * 2 * 4);
+  readonly tex: THREE.DataTexture; readonly cloth: Cloth; private data = new Float32Array(WIDE * ROWS * 2 * 4);
   /** Where the joints alone would have each weight, and where it would hang on the hips alone, by the figure's own root; and the faces the first would have. */
   private ref = new Float64Array(MANY * 3); private hung = new Float64Array(MANY * 3); private flat = new Float64Array(MANY * 3);
   /** The legs now and at the start of this picture (over the map), and the small step between them. */
@@ -82,7 +89,7 @@ export class Skirted {
   /** Which way is out from you at each place round the belt, over the map. */
   private out = new Float64Array(COLS * 2); private lift = new THREE.Vector3(); private way = new THREE.Quaternion(); private floor = new Float64Array(COLS).fill(-1e9); private shut = true; private amount = 0; private fresh = true; private body = new THREE.Vector3(); private me = new THREE.Vector3();
   constructor(private skirt: Skirt, private joints: Joints, private legs: Legs) {
-    this.cloth = new Cloth(skirt.at, ROUND, DOWN, COAT, (i) => i < COLS, 1); this.tex = new THREE.DataTexture(this.data, COLS, ROWS * 2, THREE.RGBAFormat, THREE.FloatType); this.tex.needsUpdate = true;
+    this.cloth = new Cloth(skirt.at, ROUND, DOWN, COAT, (i) => i < COLS, 1); this.tex = new THREE.DataTexture(this.data, WIDE, ROWS * 2, THREE.RGBAFormat, THREE.FloatType); this.tex.needsUpdate = true;
     const C = this.cloth, { near } = skirt; C.across = 1.3; C.along = 0.1;
     C.pulls = (h) => {
       const { p, v, falls } = C, { hung, lift, body } = this, s = (this.shut ? SPRING : LOOSE) * h; this.k++;
@@ -151,12 +158,14 @@ export class Skirted {
   }
   /** Writes down how far each weight is from where the joints would have it, and how it faces against how it would. */
   private tell(R: THREE.Vector3, sy: number, cy: number) {
-    const { ref, flat, data, amount: m, cloth: C } = this, { p, n } = C, out = MANY * 4; facesOf(ref, flat, ROUND, DOWN); C.faces(); if (this.shut) join(n); join(flat);
-    for (let i = 0, q = 0, o = 0; i < MANY; i++, q += 3, o += 4) {
-      const x = p[q] - R.x, y = p[q + 1] - R.y, z = p[q + 2] - R.z; data[o] = (x * cy - z * sy - ref[q]) * m; data[o + 1] = (y - ref[q + 1]) * m; data[o + 2] = (z * cy + x * sy - ref[q + 2]) * m;
+    const { ref, flat, data, amount: m, cloth: C } = this, { p, n } = C, out = WIDE * ROWS * 4; facesOf(ref, flat, ROUND, DOWN); C.faces(); if (this.shut) join(n); join(flat);
+    for (let i = 0, q = 0; i < MANY; i++, q += 3) {
+      const x = p[q] - R.x, y = p[q + 1] - R.y, z = p[q + 2] - R.z, o = (i + 1 + 2 * Math.floor(i / COLS)) * 4; data[o] = (x * cy - z * sy - ref[q]) * m; data[o + 1] = (y - ref[q + 1]) * m; data[o + 2] = (z * cy + x * sy - ref[q + 2]) * m;
       // (`facesOf` has it looking in: you go round it the other way.)
       data[out + o] = (flat[q] - n[q] * cy + n[q + 2] * sy) * m; data[out + o + 1] = (flat[q + 1] - n[q + 1]) * m; data[out + o + 2] = (flat[q + 2] - n[q + 2] * cy - n[q] * sy) * m;
     }
+    // Past the two edges it goes on round, done up; undone, each half runs out straight.
+    for (let r = 0; r < ROWS * 2; r++) for (let k = 0, a = r * WIDE * 4, b = a + (WIDE - 1) * 4; k < 3; k++, a++, b++) { data[a] = this.shut ? data[b - 8] : 2 * data[a + 4] - data[a + 8]; data[b] = this.shut ? data[a + 8] : 2 * data[b - 4] - data[b - 8]; }
     this.tex.needsUpdate = true;
   }
   dispose() { this.tex.dispose(); }

@@ -7,12 +7,13 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import file from './art/figure.bin?url';
 import rig from './art/figure.json';
 import { spread } from './fingers';
+import { finer } from './finer';
 import { patch, strands, type Build } from './kit';
 import { loadLods } from './lods';
 import { DETAIL, JOINTED, groupShape, model as built, modelReady, picture, relief, ranged, seat } from './models';
 import { packed } from './packed';
 import { fabric } from './paint';
-import { SKIRT, Skirted, cut, loosen, skirtShade, type Legs, type Skirt } from './skirt';
+import { HUNG, SKIRT, Skirted, cut, loosen, skirtShade, type Legs, type Skirt } from './skirt';
 import { GAPE, GAPE_VMAIN, RUFF_COLOR, RUFF_VMAIN, gapeColor, sweater } from './undone';
 import { KNEES, WORN_COLOR, WORN_PARS, WORN_VMAIN, WORN_VPARS, garbU, type GarbU } from './worn';
 
@@ -175,6 +176,8 @@ const MADE: Record<string, Made> = {
 const WORN: Record<string, string> = { coat: '#3a251b', hood: '#241812', trousers: '#3d382d', boot: '#3b2b20', sock: '#2b2721', glove: '#33271c', hat: '#2b2725', band: '#211e1d', pack: '#433c2c', lid: '#2f2a1f', bedroll: '#2e3126' };
 /** How much of the picture's own colouring is left under a dye of yours. */
 const OWN = 0.05;
+/** What's flat or hard-edged, and looks no better for more corners (finer.ts). */
+const FLAT = new Set(['sole', 'laces', 'band', 'headlamp', 'lens', 'harness', 'buckles', 'packstraps']);
 const made = new Map<string, THREE.BufferGeometry>();
 const side = (n: string) => [BONE[n + 'L'], BONE[n + 'R']] as const, LEGS: Legs = { pelvis: BONE.pelvis, thigh: side('thigh'), shin: side('shin'), foot: side('foot') }, ARMS = new Set(['upper', 'fore', 'hand'].flatMap(side));
 function madeShape(kind: 'you' | 'medic', group: string): THREE.BufferGeometry {
@@ -194,6 +197,7 @@ function madeShape(kind: 'you' | 'medic', group: string): THREE.BufferGeometry {
     }
     geo.setAttribute('aStuff', new THREE.BufferAttribute(stuff, 4, true)); geo.setAttribute('aDye', new THREE.BufferAttribute(dye, 4)); geo.setAttribute('aWeave', new THREE.BufferAttribute(weave, 4, true));
     const coat = g.parts.find((p) => p.name === 'coat')!; loosen(g, coat.at, coat.corners, ARMS); geo.userData.skirt = cut(geo, coat.at, coat.corners, BONES, LEGS);
+    const flat = g.parts.filter((p) => FLAT.has(p.name)); finer(geo, { leave: (i) => flat.some((p) => i >= p.at && i < p.at + p.corners), bends: HUNG.bends(geo), mend: HUNG.mend });
   }
   made.set(key, geo);
   return geo;

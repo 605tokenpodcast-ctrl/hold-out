@@ -38,6 +38,7 @@ The survivor in the game now is a later one, made on the desktop PC from the `.b
 After every `../models.mjs <folder> survivor`, run `python ../bulk.py`: it pads the clothes to a winter's thickness and draws the hat in to the head, on the packed file (it marks the file, and won't do it twice).
 Then put `face.webp` and `face_n.webp` back as `../face.py` made them and run `python ../scanface.py <folder with the scan>`: it lays a real head scan's skin and shape on the face (it marks the file too), and makes `face_shaven.webp`, the medics' face.
 Last, `python ../fitted.py`: it pulls the hat down over the tops of the ears and lays the buckles on their straps (marked too).
+After that, `gloves.py` (run where node finds `meshoptimizer`; needs Blender): gloves sculpted with the fingers spread, in the old ones' place, and the sleeves drawn in under their cuffs (marked `gloved`). The game bends the fingers (`src/fingers.ts`, same joints in both).
 If the clothes' picture changes, measure again how light each part is on it (`own` in `MADE`, `../../src/figure.ts`).
 
 The bow, the slingshot, the arrow and your gloves (`bow.bin`, `bow.webp`, `bow_n.webp`, drawn by `../../src/bow.ts`) were made the same way on the desktop PC; `bow-hands.blend` and
