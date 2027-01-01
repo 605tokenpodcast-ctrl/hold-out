@@ -15,6 +15,8 @@ export interface World {
   /** The graphics card lost all it was given and is back: what's drawn only once has to be drawn again. */
   restored(): void;
   frame(ms: number): void;
+  /** Whether to let a picture go by, as its shaders are still being made. */
+  waits?(): boolean;
   destroy(): void;
 }
 
@@ -29,9 +31,54 @@ export function shaderKeeper(r: THREE.WebGLRenderer): () => void {
   return () => { const all = r.info.programs!; if (all !== was) { was = all; n = 0; } for (; n < all.length; n++) all[n].usedTimes++; }; // (a card that was lost comes back with a new list)
 }
 
+/**
+ * three.js knows a shader written by hand by a number, which it forgets with the last material that has that code: the next run's, the same to the letter, would be made all over again.
+ * So whatever of them is asked for has a stand-in that's never let go, with nothing of the world in it.
+ */
+export function holdCode(r: THREE.WebGLRenderer) {
+  const held = new Set<string>(), ask = r.compile;
+  r.compile = (what, eye, scene = null) => {
+    const all = ask.call(r, what, eye, scene);
+    what.traverse((o) => {
+      const own = o as THREE.Mesh, m = own.material as THREE.ShaderMaterial | undefined; if (!m?.isShaderMaterial) return;
+      const code = m.vertexShader + m.fragmentShader; if (held.has(code)) return; held.add(code);
+      own.material = Object.assign(Object.create(Object.getPrototypeOf(m) as object) as THREE.ShaderMaterial, m, { uniforms: Object.fromEntries(Object.keys(m.uniforms).map((k) => [k, { value: null }])), _listeners: {} });
+      try { ask.call(r, { traverse: (f: (q: THREE.Object3D) => void) => { f(o); }, traverseVisible() { /* no lights of its own */ } } as unknown as THREE.Object3D, eye, scene ?? what as THREE.Scene); } finally { own.material = m; }
+    });
+    return all;
+  };
+}
+/** The canvas, what draws on it, and what keeps its shaders. */
+export interface Easel { canvas: HTMLCanvasElement; renderer: THREE.WebGLRenderer; keep: () => void }
+function easel(): Easel {
+  const canvas = document.createElement('canvas'); canvas.id = 'view3d';
+  // Nothing of the page behind may show through: leaves write how much of a pixel they cover, and three.js always asks for a see-through canvas, which left dark specks on every tree.
+  const context = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, ...(context && { context }), antialias: true, powerPreference: 'high-performance' });
+  renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.AgXToneMapping; renderer.shadowMap.type = THREE.PCFShadowMap;
+  const plainShadows = () => { const shade = renderer.shadowMap as unknown as { render(...a: unknown[]): void }, cast = shade.render; shade.render = (...a) => plainly(() => cast.apply(shade, a)); };
+  plainShadows(); canvas.addEventListener('webglcontextrestored', plainShadows); // (its shadows are made anew then)
+  holdCode(renderer);
+  return { canvas, renderer, keep: shaderKeeper(renderer) };
+}
+/**
+ * Shaders belong to the canvas they were made on, and they're most of the wait for a run. So the canvas is kept from one run to the next, and the title
+ * screen has one that's getting its shaders ready already (./warm.ts): `lend` has it back from there, whatever it was at.
+ */
+let spare: Easel | null = null, lent: (() => Easel | null) | null = null;
+export const lend = (back: (() => Easel | null) | null) => { lent = back; };
+export function takeEasel(): Easel {
+  const had = lent?.() ?? spare; lent = spare = null;
+  if (had && !had.renderer.getContext().isContextLost()) return had;
+  had?.renderer.dispose(); return easel();
+}
+/** Puts it away till it's wanted, as small as it goes. */
+export function putBack(e: Easel) { if (spare && spare !== e) { spare.renderer.dispose(); spare.renderer.forceContextLoss(); } spare = e; e.renderer.setAnimationLoop(null); e.renderer.setPixelRatio(1); e.renderer.setSize(1, 1); e.canvas.remove(); }
+
 class Game {
   canvas: HTMLCanvasElement;
   renderer: THREE.WebGLRenderer;
+  private easel = takeEasel();
   private world: World | null = null;
   private dead = false;
   private last = 0;
@@ -42,29 +89,18 @@ class Game {
   private keepShaders: () => void;
 
   constructor(cfg: Config) {
-    this.canvas = document.createElement('canvas');
-    this.canvas.id = 'view3d';
+    ({ canvas: this.canvas, renderer: this.renderer, keep: this.keepShaders } = this.easel); this.canvas.style.opacity = '';
     document.getElementById(cfg.parent)!.appendChild(this.canvas);
-    // Nothing of the page behind may show through: leaves write how much of a pixel they cover, and three.js always asks for a see-through canvas, which left dark specks on every tree.
-    const context = this.canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' });
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, ...(context && { context }), antialias: true, powerPreference: 'high-performance' });
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace; this.keepShaders = shaderKeeper(this.renderer);
     const gl = this.renderer.getContext(); U.soft.value = gl.getParameter(gl.SAMPLES) >= 4 ? 1 : 0;
     this.gl = gl as WebGL2RenderingContext;
     this.backlog = new Backlog((m) => this.gl.getSyncParameter(m, this.gl.SYNC_STATUS) !== this.gl.UNSIGNALED, (m) => this.gl.deleteSync(m));
-    this.renderer.toneMapping = THREE.AgXToneMapping;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.plainShadows();
-    // A phone may take the graphics card from a game left in the background. three.js sends everything again once it's back, but its shadows are made anew, and what was drawn once and kept is gone.
-    this.canvas.addEventListener('webglcontextrestored', () => { this.plainShadows(); this.world?.restored(); });
+    // A phone may take the graphics card from a game left in the background. three.js sends everything again once it's back, but what was drawn once and kept is gone.
+    this.canvas.addEventListener('webglcontextrestored', this.back);
     this.fit();
     pace.changed = () => { this.fit(); this.world?.resize(window.innerWidth, window.innerHeight); };
   }
 
-  private plainShadows() {
-    const shade = this.renderer.shadowMap as unknown as { render(...a: unknown[]): void }, cast = shade.render;
-    shade.render = (...a) => plainly(() => cast.apply(shade, a));
-  }
+  private back = () => { this.world?.restored(); };
 
   readonly scene = {
     add: (_name: string, W: new () => World, _start: boolean, data: unknown) => {
@@ -75,7 +111,7 @@ class Game {
       w.resize(window.innerWidth, window.innerHeight);
       this.last = performance.now();
       // With the graphics gone the world waits: nobody should freeze or walk onto thin ice behind a black screen.
-      this.renderer.setAnimationLoop((t) => { if (this.hold || this.gl.isContextLost() || pace.skip(t - this.last) || this.backlog.behind(t)) return; this.step(t); this.mark(t); });
+      this.renderer.setAnimationLoop((t) => { if (this.hold || this.gl.isContextLost()) return; if (w.waits?.()) { this.last = t; this.keepShaders(); return; } if (pace.skip(t - this.last) || this.backlog.behind(t)) return; this.step(t); this.mark(t); });
     },
   };
 
@@ -113,9 +149,8 @@ class Game {
     this.backlog.clear();
     this.world?.destroy();
     this.world = null;
-    this.renderer.dispose();
-    this.renderer.forceContextLoss();
-    this.canvas.remove();
+    this.canvas.removeEventListener('webglcontextrestored', this.back);
+    putBack(this.easel);
   }
 }
 

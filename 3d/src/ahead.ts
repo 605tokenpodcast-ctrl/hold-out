@@ -11,7 +11,7 @@ import { Build } from './kit';
 
 /** Seconds from one thing to the next: far enough apart that a slow device keeps its pace (pace.ts) while they're made. */
 export const EVERY = 1;
-const ASIDE = 'KHR_parallel_shader_compile';
+export const ASIDE = 'KHR_parallel_shader_compile';
 /** Something to draw once. */
 interface Speck { root: THREE.Object3D; dispose(): void }
 /** A material to make a speck of, or how to make something whose shape matters to its shaders. */
