@@ -34,6 +34,7 @@ export class WindowFrost implements Frost {
   draw(x: CanvasRenderingContext2D, f: number, W: number, H: number): boolean {
     if (!this.im) { const im = this.im = new Image(); im.src = url; im.decode().then(() => { this.ready = true; }, () => { this.ready = this.lost = true; }); }
     if (!this.ready || this.lost) return !this.lost;
+    if (!W || !H) return true; // the overlay is still hidden as the frost first comes: it has its size a frame later
     const tall = H > W, long = Math.max(W, H), p = this.pane = this.sized(Math.min(WIDE, Math.round(long / 16) * 16));
     if (p.at !== f) { p.at = f; grow(p.data.data, p.ice, p.age, p.where, f); p.to.putImageData(p.data, 0, 0); }
     x.save(); x.imageSmoothingQuality = 'high';
