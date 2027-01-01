@@ -419,11 +419,15 @@ export default class World3D implements World {
     while (busy()) { yield; back(); }
     while (this.readUp(made(), may)) { yield; back(); }
     this.settled = true; while (!this.early && (this.walking || this.stalk || this.room || (this.intro?.t ?? 9) <= 8)) yield; this.settled = false;
-    // Now each is drawn with once, a few things to a picture: what a graphics card leaves for a shader's first use is a second's stop for all of them together.
+    // Now each is drawn with once, one to a picture: what a graphics card leaves for a shader's first use is a second's stop for all of them together.
     const now = this.everything(), things: THREE.Object3D[] = [], lights: THREE.Object3D[] = []; for (const o of now.bare) o.visible = true; for (const o of now.own) o.visible = false;
-    this.scene.traverse((o) => { if ((o as THREE.Light).isLight) lights.push(o); else if ((o as THREE.Mesh).material) things.push(o); });
+    const kinds = new Set<string>(); // (one of each, as far as its shader goes)
+    this.scene.traverse((o) => {
+      const m = o as THREE.InstancedMesh & THREE.SkinnedMesh; if ((o as unknown as THREE.Light).isLight) { lights.push(o); return; } if (!m.material || !m.geometry?.attributes.position) return;
+      const kind = [o.type, m.isInstancedMesh && !m.count, ...[m.material].flat().map((q) => q.uuid), m.customDepthMaterial?.uuid, !!m.isInstancedMesh, !!m.instanceColor, m.castShadow, m.receiveShadow, ...Object.keys(m.geometry.attributes), m.geometry.morphAttributes.position?.length].join(); if (!kinds.has(kind)) { kinds.add(kind); things.push(o); }
+    });
     for (const lit of [was, !was]) {
-      for (let i = 0; i < things.length; i += 6) { while (this.stalk) yield; const some = things.slice(i, i + 6); as(lit, () => { this.drawOnly(some, lights); }, some); if (lit) this.casts.stale(); yield; }
+      for (const o of things) { while (this.stalk) yield; const some = [o]; as(lit, () => { this.drawOnly(some, lights); }, some); if (lit) this.casts.stale(); yield; }
       if (lit === was) this.shimmer.ready(r, this.camera);
     }
     now.free();
