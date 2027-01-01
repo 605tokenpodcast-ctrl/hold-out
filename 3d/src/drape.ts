@@ -24,9 +24,8 @@ export interface Weave {
   /** How fast it loses its swing to its own stiffness, 1/s. */
   drag: number;
 }
-/** Poly tarp, 170 g a square metre: light, slippery, doesn't stretch. A coat's skirt: heavy wool and its lining. */
+/** Poly tarp, 170 g a square metre: light, slippery, doesn't stretch. */
 export const POLY: Weave = { heavy: 0.17, air: 0.2, long: 0, slant: 6e-4, bend: 0.06, drag: 0.5 };
-export const WOOL: Weave = { heavy: 1.1, air: 0.15, long: 1e-6, slant: 2e-4, bend: 2e-3, drag: 2.5 };
 
 /** How the air goes: metres a second. */
 export interface Wind { x: number; y: number; z: number }
@@ -45,7 +44,7 @@ export function drift(dt: number, v: number) { EDDIES.forEach((e, i) => { turned
 /** The wind there is at a place by you (over the map, metres; `t`: U.time), with no eddies in it. */
 export function blowsAt(t: number, x: number, z: number, out: Wind): Wind { const v = FULL * WIND.blow.value.y * swell(t, x, z); out.x = -v; out.y = 0; out.z = 0; return out; }
 
-/** The way each bit of a net faces (`n`), across the lines to its neighbours: toward you, if its rows run from left to right as you look at it and the first is on top. */
+/** The way each bit of a net faces (`n`), across the lines to its neighbours: toward you, if its rows run from right to left as you look at it and the first is on top. */
 export function facesOf(p: Float64Array, n: Float64Array, nx: number, ny: number) {
   const W = nx + 1;
   for (let y = 0; y <= ny; y++) {

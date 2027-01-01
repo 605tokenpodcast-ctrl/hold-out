@@ -154,7 +154,8 @@ export class Skirted {
     const { ref, flat, data, amount: m, cloth: C } = this, { p, n } = C, out = MANY * 4; facesOf(ref, flat, ROUND, DOWN); C.faces(); if (this.shut) join(n); join(flat);
     for (let i = 0, q = 0, o = 0; i < MANY; i++, q += 3, o += 4) {
       const x = p[q] - R.x, y = p[q + 1] - R.y, z = p[q + 2] - R.z; data[o] = (x * cy - z * sy - ref[q]) * m; data[o + 1] = (y - ref[q + 1]) * m; data[o + 2] = (z * cy + x * sy - ref[q + 2]) * m;
-      data[out + o] = (n[q] * cy - n[q + 2] * sy - flat[q]) * m; data[out + o + 1] = (n[q + 1] - flat[q + 1]) * m; data[out + o + 2] = (n[q + 2] * cy + n[q] * sy - flat[q + 2]) * m;
+      // (`facesOf` has it looking in: you go round it the other way.)
+      data[out + o] = (flat[q] - n[q] * cy + n[q + 2] * sy) * m; data[out + o + 1] = (flat[q + 1] - n[q + 1]) * m; data[out + o + 2] = (flat[q + 2] - n[q + 2] * cy - n[q] * sy) * m;
     }
     this.tex.needsUpdate = true;
   }
