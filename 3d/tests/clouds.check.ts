@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Weather } from '../../src/sim/climate';
-import { blended, cloudsFor, CloudSky, grown, SKY, type Kind } from '../src/clouds';
+import { blended, cloudsFor, CloudSky, grown, SIZES, SKY, type Kind } from '../src/clouds';
 import { SHADE } from '../src/sunshade';
 
 const DAYS = Array.from({ length: 60 }, (_, i) => i + 1), GREY = ['overcast', 'rain', 'snow', 'blizzard'] as const;
@@ -45,7 +45,7 @@ describe('the picture of the sky', () => {
     const { r, drawn, keys } = fake(), s = new CloudSky(); let t = 600, begun = 0, full = 0; const go = (n: number, level: number) => { for (let i = 0; i < n; i++) s.update(r, 1 / 60, WINDY, 1, SUN, ME, 160, t += 0.02, level); };
     go(1, 0); expect(drawn.map((d) => [d.from, d.to])).toEqual([[0, drawn[0].rt.width]]); expect(SKY.cloudT.value).toBe(0); drawn.length = 0; // something to see from the first
     let was = SKY.cloudT.value, shown = SKY.cloudB.value;
-    for (const level of [0, 0, 0, 2, 2, 6, 6, 1]) for (let i = 0; i < 90; i++) {
+    for (const level of [0, 0, 0, 2, 2, 6, 6, 1]) for (let i = 0; i < (level > 1 ? 260 : 90); i++) {
       go(1, level); const d = drawn.pop()!; expect(drawn.length).toBe(0); expect(d.shown).toBe(false); // one strip, out of sight
       if (d.from === 0) begun = 0; expect(d.from).toBe(begun); begun = d.to; if (d.to === d.rt.width) full++;
       // The older picture fades away by small steps, whatever the pace does, and only when it's gone is another put up.
@@ -53,6 +53,17 @@ describe('the picture of the sky', () => {
       was = SKY.cloudB.value === SKY.cloudA.value ? 1 : now; shown = SKY.cloudB.value; expect(keys()).toBeLessThanOrEqual(4);
     }
     expect(full).toBeGreaterThan(6); s.dispose();
+  });
+  it('is let go of half done when the device steps down, and begun over again small', () => {
+    const { r, drawn, keys } = fake(), s = new CloudSky(); let t = 600; const go = (n: number, level: number) => { for (let i = 0; i < n; i++) s.update(r, 1 / 60, WINDY, 1, SUN, ME, 160, t += 0.02, level); };
+    go(1 + 72 + 40, 0); const big = drawn.at(-1)!.rt, was = SKY.cloudT.value; expect(big.width).toBe(SIZES[0][0]); expect(was).toBeGreaterThan(0.4);
+    go(1, 4); const d = drawn.at(-1)!; expect(d.rt.width).toBe(SIZES[4][0]); expect(d.from).toBe(0); expect(d.to).toBeLessThan(20); // straight away the small strips, and not the rest of the big ones
+    expect(SKY.cloudT.value).toBeGreaterThanOrEqual(was); expect(SKY.cloudT.value - was).toBeLessThan(0.02); // what's in the sky doesn't jump back
+    go(SIZES[4][2] - 2, 4); expect(SKY.cloudT.value).toBeGreaterThan(0.97); go(1, 4); expect(SKY.cloudT.value).toBe(0); expect(SKY.cloudB.value).toBe(d.rt.texture); expect(keys()).toBeLessThanOrEqual(4);
+    const begun = drawn.length; go(5, 4); go(1, 3); expect(drawn.at(-1)!.from).toBeGreaterThan(0); expect(drawn.length).toBe(begun + 6); s.dispose(); // (one of the same size is finished)
+  });
+  it('costs the lighter steps little each frame: less than half a strip of the first step', () => {
+    const dots = SIZES.map(([w, h, n, k]) => w * h / n * k); for (let i = 2; i < dots.length; i++) expect(dots[i]).toBeLessThan(dots[i - 1]); expect(dots[2]).toBeLessThan(dots[0] / 6);
   });
   it('drifts with the wind: what is shown is moved on by as far as they have blown since, and so are their shadows', () => {
     const { r } = fake(), s = new CloudSky(), go = (wind: number) => { s.update(r, 0.1, WINDY, wind, SUN, ME, 160, t += 0.1, 1); }; let t = 600; go(1); const a = SKY.cloudGo.value.clone(); for (let i = 0; i < 10; i++) go(1);

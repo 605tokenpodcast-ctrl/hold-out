@@ -78,8 +78,9 @@ export class Pace {
   private trail: { level: number; ms: number }[] = [];
   private capped = 0;
 
-  /** `day` counts days: half speed is remembered for a day or so, then full speed gets another try. */
-  constructor(private store: { get(): string | null; set(v: string): void }, phone: boolean, private day = 0) {
+  /** `calm`: no more than 60 frames a second, on a phone whose screen would take 120: twice the work is hardly to be seen in so quiet a game, but heats it till it slows itself down, and empties its battery. (A screen of 90 gets its 90.)
+   * `day` counts days: half speed is remembered for a day or so, then full speed gets another try. */
+  constructor(private store: { get(): string | null; set(v: string): void }, phone: boolean, private day = 0, private calm = phone) {
     const m = /^(\d+)(?:h(\d+))?$/.exec(store.get() ?? ''), v = m ? Number(m[1]) : NaN;
     this.level = v >= 0 && v < STEPS.length ? v : phone ? 2 : 0;
     this.known = v >= 0 && v < STEPS.length;
@@ -103,7 +104,7 @@ export class Pace {
   /** Device pixels per page pixel: "Graphics: fast" in the menu (dpr 1) is a ceiling, and text-sized detail a floor. */
   ratio(dpr: number): number { return Math.max(0.65, Math.min(dpr, dpr * this.step.px)); }
   /** Whether to let this screen refresh go by without drawing, so many ms after the last frame drawn. */
-  skip(since: number): boolean { return this.half && since < 26; }
+  skip(since: number): boolean { return since < (this.half ? 26 : this.calm ? 10 : 0); }
 
   tick(ms: number) {
     if (ms > 700) { this.times.length = 0; this.t = 0; return; } // a hidden tab, or a one-off hitch

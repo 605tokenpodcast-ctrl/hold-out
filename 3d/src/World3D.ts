@@ -281,6 +281,9 @@ export default class World3D implements World {
     if (this.plants) { this.plants.full = q.near; this.plants.fine = q.fine; this.plants.touch(); }
     if (this.pressed) this.press();
     this.mirror?.resize(w, h);
+    // A device that has stepped down gives back the memory of what it no longer draws, or a phone would go on holding 80 MB and more for nothing.
+    if (!this.deep()) { this.kept.rest(); this.rays?.rest(); }
+    if (!this.lit && this.sky?.sun.shadow.map) { this.sky.sun.shadow.map.dispose(); this.sky.sun.shadow.map = null; }
     if (this.sky) { const s = Math.min(w, h) < 560 ? 1536 : 2048; if (this.sky.sun.shadow.mapSize.x !== s) { this.sky.sun.shadow.mapSize.set(s, s); this.sky.sun.shadow.map?.dispose(); this.sky.sun.shadow.map = null; } }
   }
   /** Snow's pushed down for real (pressed.ts) on what has the time for it. */
