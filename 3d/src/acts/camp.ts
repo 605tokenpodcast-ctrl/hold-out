@@ -453,7 +453,7 @@ export const props: Record<string, Make> = {
   'camp-hide': (S) => { const b = new Build().add(S.cloth, new THREE.CylinderGeometry(0.068, 0.072, 0.4, 12, 1).rotateX(Math.PI / 2), '#46372a'); for (const z of [-0.11, 0.12]) b.add(S.plain, new THREE.TorusGeometry(0.072, 0.006, 4, 12).translate(0, 0, z), '#33271c'); for (const e of [-1, 1]) b.add(S.plain, new THREE.TorusGeometry(0.036, 0.013, 5, 12).translate(0, 0, e * 0.2), '#7a6a52'); return b; },
   'camp-sack': (S) => (S.gear ? new Build().add(S.gear, gear('sack'), '#b8a27c', trs([0, -0.075, 0])) : new Build().ball(S.cloth, [0, 0.03, 0], [0.09, 0.11, 0.085], '#b8a27c', [0, 0, 0], 12)),
   // A fold of a blanket over you, from one side to the other: red wool with a pale stripe, a sleeping bag's quilting, or fur.
-...covers('camp-wool', '#7d2925', '#8f2f2a', '#d8ccb2'), ...covers('camp-quilt', '#27496d', '#315a83', '#1c3650'), ...covers('camp-fur', '#33291f', '#3d3226', '#271f18'),
+...covers('camp-wool', '#7d2925', '#8f2f2a', '#d8ccb2'), ...covers('camp-quilt', '#625d4b', '#6e6854', '#4a4638'), ...covers('camp-fur', '#33291f', '#3d3226', '#271f18'),
   // A tin mug, its mouth to the thumb; water falling out of it, and off the arm.
   'camp-mug': (S) => new Build().add(S.plain, round([[0, 0.045], [0.036, 0.045], [0.039, 0.04], [0.041, -0.045], [0.0425, -0.047], [0.039, -0.045], [0.036, 0.036], [0, 0.036]], 16), '#8f979a').add(S.plain, new THREE.TorusGeometry(0.022, 0.004, 5, 10, Math.PI).rotateZ(-Math.PI / 2).rotateX(Math.PI / 2), '#7f878a', trs([0.041, 0, 0])),
   'camp-pour': (S) => new Build().log(S.plain, [0, 0, 0], [0.004, 0, -0.1], 0.009, '#b9cdd6', 0.006, 6).log(S.plain, [0.004, 0, -0.1], [0, 0.004, -0.23], 0.006, '#c8d8de', 0.007, 6),

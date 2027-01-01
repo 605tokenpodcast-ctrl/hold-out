@@ -55,7 +55,7 @@ describe('a room', () => {
     room.dispose();
   });
 
-  it('the country outside is looked at on coming in, again as the light changes, and now and then besides; never for a hut seen from above', () => {
+  it('the country outside is looked at on coming in, again as the light changes, and now and then besides; for a hut as for a cabin', () => {
     const room = new Room(g, st, camp.mats, {} as Textures, new RoomMats({} as Textures));
     expect(room.outlookDue(1000, 5000)).toBe(true); expect(room.outlookDue(1000, 5016)).toBe(false); expect(room.outlookDue(1003, 7000)).toBe(false);
     expect(room.outlookDue(1010, 5100), 'not twice in a moment, however fast the clock runs').toBe(false); expect(room.outlookDue(1010, 5700)).toBe(true);
@@ -63,7 +63,7 @@ describe('a room', () => {
     room.stale(); expect(room.outlookDue(1010, 14900), 'the graphics were lost and are back').toBe(true);
     room.dispose();
     const hut = new Room(g, { ...st, id: 901, type: 'debris' } as Structure, camp.mats, {} as Textures, new RoomMats({} as Textures));
-    expect(hut.walled).toBe(false); expect(hut.outlookDue(1000, 5000)).toBe(false); hut.turn(0, -9); expect(hut.spin.pitch).toBe(0.3);
+    expect(hut.walled).toBe(false); expect(hut.outlookDue(1000, 5000)).toBe(true); expect(hut.outlookDue(1000, 5016)).toBe(false);
     hut.dispose();
   });
 
@@ -145,7 +145,7 @@ describe('a room', () => {
       c.room.dispose();
     });
 
-    it('a hut seen from above has none of it, and its flames lean with the wind outside as they did', () => {
+    it('a hut has none of it, and its flames lean with the wind outside as they did', () => {
       const own = new RoomMats({} as Textures), hut = new Room(g, { ...st, id: 904, type: 'aframe', wear: 80 } as Structure, camp.mats, {} as Textures, own), was = U.wind.value; U.wind.value = 0.62;
       hut.update(1 / 30); expect(own.draft.value).toBe(0.62); expect(own.blow.toArray()).toEqual([-1, 0]); U.wind.value = was; hut.dispose();
     });

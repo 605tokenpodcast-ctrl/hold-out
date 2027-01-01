@@ -89,6 +89,9 @@ import type { Press } from './wake';
 import { departAt, departure, roomFor, type Depart, type Site } from './depart';
 import { RideShow, craft, lookOver, freeRides, medic, presses, rideStuffs } from './rides';
 import { KNEELING, Room, RoomMats, OUTLOOK } from './room';
+import { MOUTH } from './den';
+import { type Kind, outOf } from './indoors';
+import { BODY as EYED } from './eye';
 import { Tracks, wade } from './tracks';
 import { Contact, type Patch } from './contact';
 import { Brush } from './brush';
@@ -895,6 +898,8 @@ export default class World3D implements World {
     const g = this.g, deed = deedOf(a, g), lead = a.id === 'build-campfire' ? LAYING : 0, mine = a.st === undefined ? undefined : g.s.structures.find((o) => o.id === a.st), sp = a.obj === undefined ? undefined : this.plants.spots.get(a.obj);
     // A fire on your hearth is seen to from in there.
     const name = deed && !lead ? null : this.actOf(a, mine); if (!this.room && (deed || name && ACTS[name].fire) && mine?.type === 'campfire' && inHearth(g, mine) && this.enterable()) this.enterShelter();
+    // And what can't be done in a debris hut has you out of it, and in again after.
+    const back = this.room && this.inside && outOf(this.inside.type as Kind, a.id, name ? ACTS[name] : null, !!deed) ? this.inside : null; if (back) this.leaveShelter();
     const pt = a.target ? this.workSpot(a) : jobSpot(g, a.id, this.camp.frameAt, (n) => this.camp.pile(n as 'wood')) ?? (a.id === 'build-campfire' ? this.camp.layFire(this.yaw) : a.id === 'smoke' ? null : this.camp.fireAt(a.st)), tree = a.target && (a.id === 'fell' || a.id === 'snag') ? (g.objIndex.get(g.idx(a.target.x, a.target.y)) ?? []).find((o) => isTree(o.type) && g.amountOf(o) > 0) : undefined;
     // What it's shown as, and the few steps to where it's done.
     const act = name ? ACTS[name] : null, stem = sp && isTree(sp.o.type) ? this.plants.trunkAt(sp, act?.spot?.[1] ?? 1) : null, doing = act && begin(name!, act, lead || clamp(a.minutes * 22, 500, 3200), stem?.r);
@@ -912,7 +917,7 @@ export default class World3D implements World {
     const finish = () => {
       this.tracks.drag.after(a.id, lay); this.plants.touch(); this.camp.refresh();
       this.cam.fadeTo = 1; this.busy = false;
-      this.ui.hideProgress(); this.ui.save(); this.ui.refresh(); this.room?.refresh();
+      this.ui.hideProgress(); this.ui.save(); if (back && !this.room && this.enterable()?.id === back.id) this.enterShelter(); this.ui.refresh(); this.room?.refresh();
       after?.();
     };
     // #279: what's in the pot or pan is heard for as long as you're at it.
@@ -1319,7 +1324,7 @@ export default class World3D implements World {
   /** The stick steers by the view. In a room you stand in that's the room's own floor, and the compass still has to know where its door faces. */
   private bearings() {
     look3d.yaw = this.room ? this.room.spin.yaw : this.cam.yaw; look3d.room = 0;
-    if (this.room?.walled) { const [dx, dy] = this.camp.dirOf(this.inside!); look3d.room = Math.atan2(dx, -dy); } // yaw 0 in there looks at the back wall
+    if (this.room) { const [dx, dy] = this.camp.dirOf(this.inside!); look3d.room = Math.atan2(dx, -dy); } // yaw 0 in there looks at the back wall
     const h = this.room?.walled ? this.room.fireside(0) : null; ears(this.g.s.x, this.g.s.y, h && { x: h.x - this.room!.pos.x, z: h.z - this.room!.pos.z });
   }
 
@@ -1631,15 +1636,16 @@ export default class World3D implements World {
    */
   private lookOut(room: Room, st: Structure) {
     const r = this.renderer, own = this.walls!, E = own.eye, [dx, dy] = this.camp.dirOf(st), l = Math.hypot(dx, dy), was = this.lookedOut, wu = this.land.wu;
-    // From the doorstep, with the cabin behind.
-    E.position.set((st.x + 0.5) * S - dx / l * 0.25, this.me.y + 1.5, (st.y + 0.5) * S - dy / l * 0.25); E.lookAt(E.position.x - dx, E.position.y, E.position.z - dy); E.updateMatrixWorld();
-    this.lookedOut = this.now; this.outdoors(was ? Math.min(2, (this.now - was) / 1000) : 0.05, E, Math.atan2(-dx, dy), true);
+    // From the doorstep, with the cabin behind; or from just inside a hut's open end, without the hut (den.ts).
+    const hut = !room.walled, back = hut ? EYED[st.type].near + MOUTH.in : -0.25, ux = dx / l, uy = dy / l, view = hut ? MOUTH : OUTLOOK, gone = hut ? this.camp.without(st.id, this.g.s.structures.filter((f) => f.type === 'campfire' && this.g.coverFor(f)?.id === st.id).map((f) => f.id)) : null;
+    E.position.set((st.x + 0.5) * S + ux * back, this.me.y + (hut ? MOUTH.high : 1.5), (st.y + 0.5) * S + uy * back); const down = hut ? Math.tan(MOUTH.tilt) : 0; E.lookAt(E.position.x - ux, E.position.y - down, E.position.z - uy); E.updateMatrixWorld();
+    this.lookedOut = this.now; this.outdoors(was ? Math.max(0, Math.min(2, (this.now - was) / 1000)) : 0.05, E, Math.atan2(-dx, dy), true);
     // As many dots as the screen has room for: across it, or on an upright one as two halves, the left under the right.
-    const dots = r.getDrawingBufferSize(this.dots), k = r.getPixelRatio(), shape = OUTLOOK.across / OUTLOOK.up;
-    const fit = (n: number) => Math.floor(Math.min(OUTLOOK.w / n, dots.x, dots.y / n * shape / n)), n = fit(2) * 2 > fit(1) ? 2 : 1, w = fit(n), h = Math.floor(w * n / shape);
+    const dots = r.getDrawingBufferSize(this.dots), k = r.getPixelRatio(), shape = view.across / view.up;
+    const fit = (n: number) => Math.floor(Math.min(view.w / n, dots.x, dots.y / n * shape / n)), n = fit(2) * 2 > fit(1) ? 2 : 1, w = fit(n), h = Math.floor(w * n / shape);
     if (w < 8 || h < 8) return;
     const hide = [this.sky.falling, this.beam.mesh, this.mark].filter((o) => o.visible), mirror = wu.uMirrorK.value, whole = r.getViewport(this.whole);
-    for (const o of hide) o.visible = false;
+    for (const o of hide) o.visible = false; gone?.(false);
     wu.uMirrorK.value = 0; // the lake's mirror is laid out for the whole screen: the painted shore does here
     U.cut.value = 0; this.sunCasts();
     E.aspect = w * n / h; r.setScissorTest(true);
@@ -1650,7 +1656,7 @@ export default class World3D implements World {
     }
     E.clearViewOffset(); r.setScissorTest(false); r.setViewport(whole);
     r.copyFramebufferToTexture(own.sight(w, h, n));
-    wu.uMirrorK.value = mirror; for (const o of hide) o.visible = true;
+    wu.uMirrorK.value = mirror; for (const o of hide) o.visible = true; gone?.(true);
     room.sky.copy(this.sky.hemi.color); room.bright = this.sky.hemi.intensity; room.weather = this.sky.air; const q = this.sky.toSun; room.sun = { deg: this.sky.deg, square: -(dx * q.x + dy * q.z) / (l * Math.hypot(q.x, q.z) || 1), grey: this.sky.air.grey };
   }
   private dots = new THREE.Vector2(); private whole = new THREE.Vector4();

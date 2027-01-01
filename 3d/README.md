@@ -238,6 +238,11 @@ tile or a little over its edge (`fireLay` in `camp.ts`), and that spot is kept o
 trodden round a shelter, as far out as its cover reaches, is drawn by the ground itself (`ringOf` in `camp.ts` says whose,
 `uRing` in `land.ts` draws it): worn earth, and a packed trail once snow lies.
 
+An A-frame and a debris hut are rooms you're in too (`den.ts`): poles, lashings and boughs over you, and the country outside their open end. That's a
+picture taken from just inside the mouth, without the hut and its fire, and laid on a stretch of ground and a far screen from where it was taken, so the
+ground stays put as you move. A debris hut is too low to do more than sit, write, carve and sleep in: whatever is done on your feet or at its fire has you
+out of it and in again after (`outOf` in `indoors.ts`). `tests/den.check.ts` keeps the eye under their roofs.
+
 A cabin is a room you stand in (`room.ts`), on a floor of split poles and packed earth (`floor.ts`). Its frost starts low in the corners and round the door
 (`hoar` in `room.ts`). Its door is a job of the rules (`door` in `../src/sim/camp.ts`, `doorShut` on the cabin) that only
 this game puts on the menu (`doors` in `ui3d.ts`), and you can tap the door itself. Shut, the room has the light of its window and its fire. Walking
