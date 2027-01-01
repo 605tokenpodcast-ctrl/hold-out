@@ -14,6 +14,7 @@ import { CRYSTALS } from './scans';
 import { troddenShape, type Trodden } from './yard3d';
 import { FIRES, FIRE_GROUND } from './firemarks';
 import { FLECKS, FLECK_GROUND } from './flecks';
+import { SEA, SEA_U, SEA_V, Sea, reach } from './sea';
 
 const CHUNK = 16;
 /** The ground is drawn after what stands on it, so what's hidden costs nothing. */
@@ -230,7 +231,10 @@ export class Land {
     /** The same painted, where there's no time for that (shore.ts), and which way it lies. */
     uShore: { value: null as THREE.Texture | null }, uAt: { value: new THREE.Vector3() },
     uRes: { value: new THREE.Vector2(1, 1) },
+    ...SEA_U,
   };
+  /** The waves on it, where there's time for real ones. */
+  readonly sea: Sea; private flat: THREE.BufferGeometry;
 
   /** The ring trodden round the shelter near you (`uRing`): World3D says where and how worn. */
   get ring(): THREE.Vector4 { return this.wu.uRing.value; }
@@ -445,19 +449,19 @@ export class Land {
     this.wu.uRipple.value = tex.ripple; this.wu.uFrost.value = tex.ice; this.wu.uDrift.value = tex.snow;
     this.wu.uMarks.value = this.marks;
     this.wu.uSize.value.set(w * S, h * S);
-    // The lake's depth, for its colour and its edge; and how far it is to a pressure ridge in the ice.
-    const n = R.n, m = h * 2 + 1, dep = new Uint8Array(n * m * 2), ridges = pressureRidges(R), push = ridges.near;
-    for (let i = 0; i < n * m; i++) { dep[i * 2] = clamp(-R.grid[i] / 4 * 255 + 32, 0, 255); dep[i * 2 + 1] = push[i] / RIDGE * 255; }
-    const dt = new THREE.DataTexture(dep, n, m, THREE.RGFormat);
+    // The lake's depth, for its colour and its edge; how far it is to a pressure ridge in the ice; and how big the wind's waves come there.
+    const n = R.n, m = h * 2 + 1, dep = new Uint8Array(n * m * 4), ridges = pressureRidges(R), push = ridges.near, grown = reach(R);
+    for (let i = 0; i < n * m; i++) { dep[i * 4] = clamp(-R.grid[i] / 4 * 255 + 32, 0, 255); dep[i * 4 + 1] = push[i] / RIDGE * 255; dep[i * 4 + 2] = grown[i] * 255; }
+    const dt = new THREE.DataTexture(dep, n, m, THREE.RGBAFormat);
     dt.magFilter = dt.minFilter = THREE.LinearFilter; dt.unpackAlignment = 1; dt.needsUpdate = true;
     this.wu.uDepth.value = dt;
 
     const mat = this.waterMaterial('lake', 0);
     // A few quads a side, so its fog and light don't stretch over one giant triangle.
-    this.water = new THREE.Mesh(new THREE.PlaneGeometry(w * S + 400, h * S + 400, 24, 24).rotateX(-Math.PI / 2), mat);
+    this.water = new THREE.Mesh(this.flat = new THREE.PlaneGeometry(w * S + 400, h * S + 400, 24, 24).rotateX(-Math.PI / 2), mat);
     this.water.position.set(w * S / 2, 0, h * S / 2);
     this.water.receiveShadow = true;
-    this.group.add(this.water);
+    this.group.add(this.water); this.sea = new Sea(world.seed, grown, R);
     this.buildCreeks();
     this.buildRidges(ridges.lines);
     this.buildGround();
@@ -466,11 +470,11 @@ export class Land {
 
   private waterMaterial(key: string, creek: number) {
     return patch(new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x000000, transparent: true }), {
-      key, uniforms: { ...this.wu, uSkyWind: U.wind, uCreek: { value: creek } },
+      key, uniforms: { ...this.wu, uSkyWind: U.wind, uCreek: { value: creek } }, vpars: SEA_V.pars, vmain: SEA_V.main,
       pars: `uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror, uShore; uniform vec2 uRes; uniform vec3 uAt; uniform vec4 uRing;
         // How much of a crack is here: its picture is a soft ridge, highest along the middle, cut as sharp as the screen shows. "fine": how much of the picture goes by in a dot.
         float cutAt(float ridge, float fine) { float soft = clamp(fine * 30.0, 0.005, 0.4); return smoothstep(0.90 - soft, 0.90 + soft, ridge) * mix(1.0, 0.45, smoothstep(0.05, 0.4, soft)); }
-        vec3 wN; float wFres, wOpen, wBlur = 0.0, wIced = 0.0; vec3 wGlint; vec2 wTilt = vec2(0.0); float wNet = 0.0; ${BLOW} ${RING}
+        vec3 wN; float wFres, wOpen, wBlur = 0.0, wIced = 0.0; vec3 wGlint; vec2 wTilt = vec2(0.0); float wNet = 0.0; ${BLOW} ${RING} ${SEA.pars}
         // Rings where raindrops land: one drop at a time in each cell, each somewhere new.
         vec2 rings(vec2 p, float t) { vec2 c = floor(p); float h = h21(c), k = t + h, n = floor(k); k -= n;
           vec2 d = fract(p) - 0.5 - (vec2(h21(c + n * 7.1), h21(c - n * 3.7)) - 0.5) * 0.5; float r = length(d), w = (r - k * 0.42) * 26.0;
@@ -488,7 +492,7 @@ export class Land {
           const mat2 A = mat2(0.94, 0.342, -0.342, 0.94), B = mat2(0.87, -0.5, 0.5, 0.87);
           // Gusts cross the lake in ruffled lanes, with slicks between them that hold the far shore like a glass.
           float gust = uCreek > 0.5 ? 0.5 : smoothstep(0.25, 0.75, texture2D(uDrift, vWP.xz * vec2(0.0045, 0.008) + vec2(uTime * (0.002 + 0.01 * uSkyWind), 0.0)).r);
-          vec2 p1 = vWP.xz * vec2(0.127, 0.113), p2 = A * vWP.xz * 0.031, k = vec2(0.9, 1.1), pace = vec2(1.0, 0.45); bool plain = uCreek < 0.5 && uFine < 0.05;
+          vec2 p1 = vWP.xz * vec2(0.127, 0.113), p2 = A * vWP.xz * 0.031, k = vec2(0.9, 1.1), pace = vec2(1.0, 0.45); bool waves = uSeaIs.x > 0.5 && uCreek < 0.5, plain = uCreek < 0.5 && !waves && uFine < 0.05;
           if (plain) {
             // On the slowest devices two sizes only, which leaves smooth patches with hard edges in what the lake mirrors: the smallest the eye can make out from here, each going over into one four times as long where it's the other that shows.
             float o = log2(max(away * 120.0 / uRes.y, 1.0)) + 1.5 * uSkyWind; vec2 g = vec2(1.0, 0.707) * exp2(-floor(o * 0.5 + vec2(0.5, 0.0)));
@@ -496,7 +500,9 @@ export class Land {
           }
           vec3 t2 = texture2D(uRipple, p2 + uTime * flow * pace.y).rgb, t1 = texture2D(uRipple, p1 + uTime * flow * pace.x).rgb;
           vec2 r = (t1.rg - 0.5) * k.x + (t2.rg - 0.5) * A * k.y; float froth = t1.b, cap, rough, slow = plain ? gust : t2.b;
-          if (uCreek > 0.5) { rough = (0.05 + 0.62 * uSkyWind) * 0.9 / (1.0 + away * 0.035); r *= rough; }
+          ${SEA.main}
+          float still = depth; if (waves) { depth += max(vWP.y, -0.5 * max(depth, 0.0)); rough = 1.0; cap = 0.0; }
+          else if (uCreek > 0.5) { rough = (0.05 + 0.62 * uSkyWind) * 0.9 / (1.0 + away * 0.035); r *= rough; }
           else {
             if (plain) cap = 0.245 + dot(vec2(t1.b, t2.b) * 0.65 + vec2(t1.r, t2.r) * 0.73 - 0.69, k);
             else {
@@ -537,12 +543,13 @@ export class Land {
             float foam = smoothstep(0.035, 0.0, abs(depth - lap)) * smoothstep(0.42, 0.68, froth) * (0.45 + 0.55 * uSkyWind);
             foam += smoothstep(0.05, 0.0, abs(depth - 0.34 + 0.13 * fract(run * 0.16))) * smoothstep(0.52, 0.72, froth) * (0.05 + uSkyWind);
             // Whitecaps, out where a hard wind has room to raise them: a few, along the crests of the big waves, trailing froth.
-            if (uSkyWind > 0.35) foam += smoothstep(0.74, 0.85, cap + (gust - 0.5) * 0.12) * smoothstep(0.35, 0.8, uSkyWind) * smoothstep(0.9, 2.2, depth) * 0.75;
+            if (waves) foam = max(foam, white);
+            else if (uSkyWind > 0.35) foam += smoothstep(0.74, 0.85, cap + (gust - 0.5) * 0.12) * smoothstep(0.35, 0.8, uSkyWind) * smoothstep(0.9, 2.2, depth) * 0.75;
             foam = clamp(foam, 0.0, 1.0);
-            water = mix(water, vec3(0.62, 0.66, 0.67), foam * 0.6); a = max(a, foam * 0.75); wFres *= 1.0 - foam * 0.7;
+            water = mix(water, vec3(0.62, 0.66, 0.67), max(foam * 0.6, white * 0.9)); a = max(a, max(foam * 0.75, white * 0.92)); wFres *= 1.0 - foam * 0.7;
             // Skim ice, thin as a pane, creeping out from the shore in the cold days before the freeze.
             if (uSkim > 0.0) {
-              float edge = uSkim * 0.75 * (0.6 + 0.7 * slow), skim = smoothstep(edge, edge - 0.05, depth);
+              float edge = uSkim * 0.75 * (0.6 + 0.7 * slow), skim = smoothstep(edge, edge - 0.05, still);
               vec4 f = texture2D(uFrost, vWP.xz * 0.14);
               water = mix(water, vec3(0.20, 0.25, 0.28) + (cutAt(f.r, max(length(dFdx(vWP.xz)), length(dFdy(vWP.xz))) * 0.14) * 0.45 + f.g * 0.3) * 0.5, skim * 0.75); a = max(a, skim * 0.72);
               wN = normalize(mix(wN, vec3(0.0, 1.0, 0.0), skim));
@@ -647,6 +654,14 @@ export class Land {
         gl_FragColor.rgb = mix(gl_FragColor.rgb, m * 0.94 + min(wGlint, vec3(1.0)) * 0.6 * smoothstep(0.22, 0.5, max(m.r, m.g)), clamp(wFres, 0.0, 1.0)); // no sun comes off the water where the far trees stand before it
       }`,
     });
+  }
+
+  /** Each frame, before the lake's drawn: its waves go on (sea.ts), on a net of corners laid out round the eye; or it's the plain flat sheet, at the slower steps of the pace and under ice. `near`: whether it's close enough to matter. */
+  surf(r: THREE.WebGLRenderer, dt: number, eye: THREE.Vector3, wind: number, level: number, fast: boolean, near: boolean) {
+    const s = this.sea; s.skim = this.wu.uSkim.value; s.set(r, level, fast, this.wu.uIce.value < 1);
+    if (s.net ? this.water.geometry !== s.net : this.water.geometry !== this.flat) { this.water.geometry = s.net ?? this.flat; this.water.frustumCulled = !s.net; }
+    if (!s.net) { this.water.position.set(this.world.w * S / 2, 0, this.world.h * S / 2); return; }
+    this.water.position.set(eye.x, 0, eye.z); if (near || s.raw) s.update(r, dt, U.time.value, wind);
   }
 
   /** The creeks' running water, a hand below their banks. */
@@ -896,6 +911,7 @@ export class Land {
     for (const g of [...this.fine, ...this.coarse]) g.dispose();
     this.slabs[0]?.material.dispose(); for (const m of this.slabs) m.dispose();
     this.marks.dispose(); this.wu.uDepth.value?.dispose(); this.ground.dispose();
+    this.sea.dispose(); this.flat.dispose();
     for (const m of [this.water, this.creeks]) (m?.material as THREE.Material | undefined)?.dispose();
   }
 }
