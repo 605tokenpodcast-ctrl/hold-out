@@ -658,7 +658,7 @@ async function play(v) {
     return { door, wall, hover: [sc.hoverAt(door.x, door.y), sc.hoverAt(wall.x, wall.y)], over: document.elementFromPoint(door.x, door.y)?.closest('button')?.id ?? null };
   });
   const doorIs = () => page.evaluate(() => { const ui = window.holdout, sc = ui.scene, st = ui.game.s.structures.find((o) => o.id === 9901); return { shut: !!st.doorShut, closed: sc.room?.closed ?? null, inside: !!sc.inside, busy: sc.isBusy(), panel: ui.panel, again: ui.lastAction?.id ?? null }; });
-  const nowIs = (shut) => until(page, (shut) => { const ui = window.holdout, sc = ui.scene; return !sc.isBusy() && !!ui.game.s.structures.find((o) => o.id === 9901).doorShut === shut && sc.room?.closed === (shut ? 1 : 0); }, shut, 20000);
+  const nowIs = (shut) => until(page, (shut) => { const ui = window.holdout, sc = ui.scene; return !sc.isBusy() && !!ui.game.s.structures.find((o) => o.id === 9901).doorShut === shut && sc.room?.closed === (shut ? 1 : 0); }, shut, 45000); // (the door swings by frames, no more than a tenth of a second each: a busy machine has taken 20 s over it and been one short)
   const menuRow = (words) => page.evaluate((words) => { const ui = window.holdout; if (!ui.panel) ui.press('e'); const b = [...document.querySelectorAll('#panel .mi')].find((e) => e.querySelector('.l')?.textContent === words); if (b) b.click(); return !!b; }, words);
   await page.evaluate(() => { const ui = window.holdout; ui.lastAction = null; ui.scene.toggleInside(); });
   const way = await doorway(); say(way.hover[0] && !way.hover[1] && !way.over, "the door is a thing to tap, and the wall isn't", way);
