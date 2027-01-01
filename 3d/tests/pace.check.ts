@@ -55,6 +55,11 @@ describe('keeping it smooth', () => {
     run(p, 8, () => 13.9); expect(p.half).toBe(false);
     run(p, 40, () => 13.9); expect(p.level).toBe(0); expect(saved()).toBe('0');
   });
+  it('does not take detail from a quick card for a slow second or two, and soon gives back what it took', () => {
+    const { p } = make(null, false); p.guess(11.5); run(p, 4, () => 13.9); run(p, 3.5, () => 27.8); run(p, 20, () => 13.9); expect(p.level).toBe(0);
+    run(p, 6, () => 27.8); expect(p.level).toBeGreaterThan(0); run(p, 30, () => 13.9); expect(p.level).toBe(0);
+    const not = make(null, false); not.p.guess(11.5); run(not.p, 40, (l) => 40 - l * 5); expect(40 - not.p.level * 5).toBeLessThan(21); // but one that stays slow still goes down
+  });
   it('gives it a second try when the first came at a bad moment', () => {
     const { p } = make(null, false); p.guess(50); let t = 0; for (; t < 10000;) { const d = p.half ? 33.3 : 60; p.tick(d); t += d; }
     expect(p.half).toBe(true); run(p, 120, () => 13.9); expect(p.half).toBe(false); expect(p.level).toBe(0);

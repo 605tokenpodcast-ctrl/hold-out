@@ -72,6 +72,8 @@ export class Pace {
   private known: boolean;
   /** Set while all that's known is a first guess: it may be far too low, so it's soon tried at full speed (`trying`), and climbs quicker. */
   private guessed = false; private trying = false; private failed = 0;
+  /** How many slow spells it's let off lightly: it was timed and is up to everything, so a few late frames are more likely its card having slowed down to save power (an RTX 2060 does a second or two after a start) than the drawing. */
+  private trust = 0;
   /** Average frame time before each step down in this run of steps, to notice a screen that's simply capped (power saving). */
   private trail: { level: number; ms: number }[] = [];
   private capped = 0;
@@ -93,7 +95,7 @@ export class Pace {
     if (this.known) return;
     this.known = true;
     const down = ms < QUICK ? 0 : ms < 21 ? 1 : ms < 30 ? 2 : ms < 45 ? 3 : 4;
-    if (!down) return;
+    if (!down) { this.trust = 2; return; }
     this.guessed = true; this.half = ms >= 45;
     this.go(Math.min(STEPS.length - 1, Math.max(this.level, down)));
   }
@@ -116,14 +118,14 @@ export class Pace {
     this.capped = 0;
     // The average counts as well as the share of late frames: a few long hangs among quick frames is a chip that can't keep up.
     // At half speed frames are held back as soon as the chip falls behind (Backlog), so one in five late means it's over its time.
-    if (slow) { this.good = 0; if (++this.bad >= (mean > (this.half ? 55 : 24) ? 1 : 2)) this.down(mean, mid); return; }
+    if (slow) { this.good = 0; if (++this.bad >= (this.trust ? 3 : mean > (this.half ? 55 : 24) ? 1 : 2)) this.down(mean, mid); return; }
     this.bad = 0; this.trail.length = 0;
     if (late > 0.03) { this.good = 0; return; }
     if (this.half && this.guessed) { if (++this.good >= (this.failed ? 20 : 2)) { this.half = false; this.trying = true; this.go(this.level); } return; }
-    if (this.level > this.best && ++this.good >= (this.guessed ? 4 : 14)) { this.tried = true; this.go(this.level - 1); }
+    if (this.level > this.best && ++this.good >= (this.guessed || this.trust ? 4 : 14)) { this.tried = true; this.go(this.level - 1); }
   }
   private down(mean: number, mid: number) {
-    this.guessed = false; if (this.tried) { this.best = this.level + 1; this.tried = false; }
+    this.guessed = false; if (this.trust) this.trust--; if (this.tried) { this.best = this.level + 1; this.tried = false; }
     const T = this.trail, last = STEPS.length - 1;
     T.push({ level: this.level, ms: mean });
     // Steps down made no difference and every frame is as slow as the next: it isn't the drawing. Go back to where it started and leave it.
