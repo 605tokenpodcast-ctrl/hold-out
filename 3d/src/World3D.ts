@@ -3,6 +3,7 @@
  * game's state, turns the stick, keys and taps into the very same recorded steps, and plays actions,
  * check-in visits and pickups. It never changes the rules: everything that happens goes through Game.
  */
+import { mark, TRY } from './ahead';
 import * as THREE from 'three';
 import type { Action, Game } from '../../src/sim/game';
 import type { LogEntry, Structure } from '../../src/sim/state';
@@ -374,14 +375,16 @@ export default class World3D implements World {
   /** Called before each picture: whether to let it go by, as its shaders aren't ready. */
   waits(): boolean {
     const r = this.renderer; if (this.note && this.frames - this.came > 1) this.waiting(1); // (only now that it's been drawn twice: till then there's nothing behind it)
-    if (this.ready || !r.extensions.has(OWN_TIME)) return false;
+    if (this.ready || !r.extensions.has(OWN_TIME)) return false; const big = TRY === 'c' ? 1e9 : 0;
+    if (TRY === 'd' && !this.early) { if (!this.note) { this.waiting(0); mark('note'); return true; } mark('d'); this.came = this.frames; return false; }
     if (!this.asked && !this.note && !this.early) { this.waiting(0); return true; } // (said before anything's asked for: the page may have no time for it then)
-    if (!this.asked) { playedIn(r, false); this.asked = true; this.rest = null; this.rehearse(); return true; }
-    const all = r.info.programs as unknown as Program[], done = all.reduce((n, p) => n + +p.isReady(), 0), on = done < all.length || this.pictures === null || this.pictures.length > 0 || this.readUp(all, this.early ? 8 : 24); // (read only once they're all there: asked anything while it's still making some, Windows answered after eleven seconds)
-    if (on) this.handOver(this.early ? 8 : 24);
+    if (!this.asked) { playedIn(r, false); this.asked = true; this.rest = null; mark('ask'); this.rehearse(); mark('asked'); return true; }
+    const all = r.info.programs as unknown as Program[], done = all.reduce((n, p) => n + +p.isReady(), 0), on = done < all.length || this.pictures === null || this.pictures.length > 0 || this.readUp(all, big || (this.early ? 8 : 40));
+    if (done === all.length && !this.marked) { this.marked = true; mark(`made ${all.length}, pictures left ${this.pictures?.length}`); } if (!on) mark('read'); // (read only once they're all there: asked anything while it's still making some, Windows answered after eleven seconds)
+    if (on) this.handOver(big || (this.early ? 8 : 24));
     if (on) { this.waiting(all.reduce((n, p) => n + 0.9 * +p.isReady() + 0.09 * +this.met.has(p), 0) / all.length); this.came = this.frames; } return on;
   }
-  private came = 0;
+  private came = 0; private marked = false;
   private met = new WeakSet<Program>();
   /** Has three.js read what those take in that are ready, for no more than `ms`: all at once it's a stop of a second and more, in the title screen or as the first picture comes. Whether there's more of them. */
   private readUp(all: Iterable<Program>, ms: number): boolean {
@@ -624,12 +627,14 @@ export default class World3D implements World {
     const kd = (e: KeyboardEvent) => { if (this.skip) { this.skip(); return; } if (!typing(e) && !e.ctrlKey && !e.metaKey && !e.altKey) this.keys.add(e.key.toLowerCase()); };
     const ku = (e: KeyboardEvent) => { this.keys.delete(e.key.toLowerCase()); };
     const blur = () => { this.keys.clear(); this.touches.clear(); this.pinch = 0; };
-    cv.addEventListener('pointerdown', down); cv.addEventListener('pointermove', move); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-    cv.addEventListener('wheel', wheel, { passive: false }); cv.addEventListener('contextmenu', menu);
+    // (The canvas is kept for the next run, so what listens on it has to be let go as well: a run that's over would answer the next one's taps.)
+    const off = new AbortController(), signal = off.signal;
+    cv.addEventListener('pointerdown', down, { signal }); cv.addEventListener('pointermove', move, { signal }); cv.addEventListener('pointerup', up, { signal }); cv.addEventListener('pointercancel', up, { signal });
+    cv.addEventListener('wheel', wheel, { passive: false, signal }); cv.addEventListener('contextmenu', menu, { signal });
     // A finger that slides off the canvas on to a button still has to come up.
     window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up); window.addEventListener('pointermove', move);
     window.addEventListener('keydown', kd); window.addEventListener('keyup', ku); window.addEventListener('blur', blur);
-    this.unbind = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); window.removeEventListener('blur', blur); };
+    this.unbind = () => { off.abort(); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); window.removeEventListener('blur', blur); };
   }
   private turn(dx: number, dy: number) {
     this.cam.lookAt = this.now;

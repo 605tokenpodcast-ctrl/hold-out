@@ -2,6 +2,7 @@
  * Stands in for Phaser when the shared interface (../../src/ui/ui.ts) starts a game: it makes the
  * canvas and the WebGL renderer, runs the frame loop, and hands both to the 3D world.
  */
+import { mark } from './ahead';
 import * as THREE from 'three';
 import { view } from '../../src/game/textures';
 import { Backlog, pace } from './pace';
@@ -62,6 +63,7 @@ function easel(): Easel {
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.AgXToneMapping; renderer.shadowMap.type = THREE.PCFShadowMap;
   const plainShadows = () => { const shade = renderer.shadowMap as unknown as { render(...a: unknown[]): void }, cast = shade.render; shade.render = (...a) => plainly(() => cast.apply(shade, a)); };
   plainShadows(); canvas.addEventListener('webglcontextrestored', plainShadows); // (its shadows are made anew then)
+  renderer.debug.checkShaderErrors = false; // (asked of each shader at its first use, it's half a dozen waits for an answer: our checks in a browser ask, players' browsers don't)
   holdCode(renderer); inTurn(renderer.getContext() as WebGL2RenderingContext);
   return { canvas, renderer, keep: shaderKeeper(renderer) };
 }
@@ -105,7 +107,7 @@ class Game {
     // A phone that's turned may say so before it knows its new size, and nothing more once it does, which would leave the picture squeezed. So the canvas's own place is watched too.
     if (typeof ResizeObserver !== 'undefined') { this.watch = new ResizeObserver(() => { if (window.innerWidth !== this.was[0] || window.innerHeight !== this.was[1]) this.refit(); }); this.watch.observe(this.canvas.parentElement!); }
   }
-  private was = [0, 0]; private watch: ResizeObserver | null = null; private awake = new Awake();
+  private fm = 0; private was = [0, 0]; private watch: ResizeObserver | null = null; private awake = new Awake();
   private refit() { this.fit(); this.world?.resize(window.innerWidth, window.innerHeight); }
 
   private back = () => { this.world?.restored(); };
@@ -146,7 +148,7 @@ class Game {
     const ms = Math.max(0, t - this.last);
     this.last = t;
     if (!this.hold && !this.world.settling?.()) pace.tick(ms);
-    this.world.frame(ms); this.keepShaders();
+    const fm = this.fm++; if (fm < 3) mark(`frame ${fm}`); this.world.frame(ms); if (fm < 3) mark(`frame ${fm} end`); this.keepShaders();
   }
 
   destroy(_removeCanvas?: boolean) {
