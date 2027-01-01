@@ -1426,7 +1426,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     b.tone((x, y, z) => { const in_ = w * (1 - y / top) - Math.abs(x) > 0.02 && z < z0 + 0.02; return in_ ? (lit ? 0.5 : 0.42) * Math.exp((z - z0) * (lit ? 0.7 : 1.5)) : 0.6 + 0.4 * clamp(y / 0.5 + 0.1); });
     if (depth) for (const s of [-1, 1]) snowOn(b, M, [s * 0.08, top + 0.19, z0 + 0.08], [0, 0, -len - 0.16], [s * w * (0.84 + L.snow * 0.05), -top * (0.84 + L.snow * 0.05), 0], [s * 0.86, 0.5, 0], Math.max(depth, R ? 0.13 : 0) + 0.07, seed + s); // (over the poles too)
     if (depth) b.add(M.snow, new THREE.CapsuleGeometry(0.1 + depth * 0.6, len - 0.1, 4, 10).rotateX(Math.PI / 2), SNOW, trs([0, top + 0.18 + depth * 0.4, zm]));
-    tarpOver(b, M, L, done, L.lashed ? LASHED.aframe.at.map((t) => z0 - len * t) : [], (u, v) => [u * w * 0.8, top + 0.58 - 2 * Math.abs(u) + 0.03 * Math.sin(u * 9 + v * 7), z1 + v * (z0 - z1)]);
+    tarpOver(b, M, L, done, L.lashed ? LASHED.aframe.at.map((t) => z0 - len * t) : [], (u, v) => [u * w * 0.8, top + 0.58 - 2 * Math.abs(u) + 0.03 * Math.sin(u * 9 + v * 7), z1 + v * (z0 - z1)], depth && depth + 0.07);
     // Lashed down: cords thrown over the ridge and hauled tight across all that's on it, to pegs either side.
     if (done && L.lashed) for (const t of LASHED.aframe.at) {
       const z = z0 - len * t, out = LASHED.aframe.out, sl = Math.hypot(w, top), low = R ? 0.27 : 0.225, deep = depth ? Math.max(depth, R ? 0.13 : 0) + 0.27 : low; // over the boughs and poles, and over the snow on them
@@ -1618,10 +1618,10 @@ function sheet(nx: number, ny: number, lay: (across: number, down: number) => { 
 const EYELETS = [4, 10, 14, 18, 24];
 /** What the snow lying on a tarp weighs, kg a square metre, by how deep it is (`ShelterLook.snow`): most of it slides off one. */
 const SNOWED = [0, 3, 7, 12];
-/** Your tarp stretched over the roof (never a cabin's), tied along the ridge, at its corners and halfway along its sides. `at`: where each part of it lies, `u` from side to side (-1..1) and `v` from the back (0) to the door (1); `cords`: where (z) cords are hauled over it. */
-function tarpOver(b: Build, M: CampMats, L: ShelterLook, done: boolean, cords: number[], at: (u: number, v: number) => V) {
+/** Your tarp stretched over the roof (never a cabin's), tied along the ridge, at its corners and halfway along its sides. `at`: where each part of it lies, `u` from side to side (-1..1) and `v` from the back (0) to the door (1); `cords`: where (z) cords are hauled over it; `deep`: how deep (metres) the snow lies that's drawn on top of it, which no wind lifts. */
+function tarpOver(b: Build, M: CampMats, L: ShelterLook, done: boolean, cords: number[], at: (u: number, v: number) => V, deep = 0) {
   if (!done || !L.tarp) return;
-  b.add(M.tarp, sheet(28, 16, (across, down) => { const u = across * 2 - 1, v = 1 - down, side = Math.abs(u), p = at(u, v); return { at: p, foot: side, tied: side < 0.01 || side > 0.99 && Math.abs(v * 2 % 1) < 0.01, inn: 0.004, out: 0.6 }; }, { load: SNOWED[L.snow], backed: true, bars: cords.map((z) => ({ from: [-9, z], to: [9, z], over: true })) }));
+  b.add(M.tarp, sheet(28, 16, (across, down) => { const u = across * 2 - 1, v = 1 - down, side = Math.abs(u), p = at(u, v); return { at: p, foot: side, tied: side < 0.01 || side > 0.99 && Math.abs(v * 2 % 1) < 0.01, inn: 0.004, out: deep ? 0.004 : 0.6 }; }, { load: deep * 120 || SNOWED[L.snow], backed: true, bars: cords.map((z) => ({ from: [-9, z], to: [9, z], over: true })) }));
 }
 /** Where the cords over each kind of shelter that's lashed down (rules: `lash`) cross it, as shares of its length back from its door (or of half its width, for a lean-to), and how far out from its middle (or in front) they're pegged. The first is the one your hands throw. */
 const LASHED: Record<string, { at: readonly number[]; out: number }> = { aframe: { at: [0.16, 0.5, 0.84], out: 2.2 }, debris: { at: [0.12, 0.52], out: 1.65 }, leanto: { at: [0.52, -0.52], out: -0.75 } };

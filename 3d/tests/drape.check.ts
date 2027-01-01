@@ -42,8 +42,8 @@ describe('a cloth', () => {
 describe('a tarp', () => {
   const RIDGE = [1.72, -0.34];
   /** Blown about for some seconds: how far each of its weights was out from its roof or poles on the whole, and how far it swung about that, metres. */
-  const watch = (type: Structure['type'], wind: number, more: Partial<Structure> = {}, secs = 6, step = 0) => {
-    const g = new Game(newGame('camp', 0, [])); g.s.inv = {}; g.s.structures = [{ id: 900, type, x: Math.floor(g.s.x), y: Math.floor(g.s.y), progress: 9999, built: true, fuel: 0, lastCheck: 0, ...more } as Structure];
+  const watch = (type: Structure['type'], wind: number, more: Partial<Structure> = {}, secs = 6, step = 0, day = 0) => {
+    const g = new Game(newGame('camp', 0, [])); g.s.inv = {}; g.s.minute += day * 1440; g.s.structures = [{ id: 900, type, x: Math.floor(g.s.x), y: Math.floor(g.s.y), progress: 9999, built: true, fuel: 0, lastCheck: 0, ...more } as Structure];
     const camp = new Camp(g, { relief: { at: () => 0 }, floor: () => 0 } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, {} as Textures, ''); const had = pace.level; pace.level = step; camp.refresh(true); pace.level = had; expect(camp.tarps.list.length).toBe(1);
     const q = camp.tarps.list[0], C = q.cloth, { rest, face } = inside<{ rest: Float64Array; face: Float64Array }>(q), sum = new Float64Array(C.count), sq = new Float64Array(C.count), me = { x: g.s.x * 2, z: g.s.y * 2 }, was = WIND.blow.value.y; WIND.blow.value.y = wind; let t = 50, n = 0, under = 0, ridge = 1;
     const off = (i: number) => (C.p[i * 3] - rest[i * 3]) * face[i * 3] + (C.p[i * 3 + 1] - rest[i * 3 + 1]) * face[i * 3 + 1] + (C.p[i * 3 + 2] - rest[i * 3 + 2]) * face[i * 3 + 2];
@@ -66,6 +66,7 @@ describe('a tarp', () => {
     const calm = watch('aframe', 0, { tarped: true }), gale = watch('aframe', 1, { tarped: true }), tied = watch('aframe', 1, { tarped: true, lashed: true });
     for (const w of [calm, gale, tied]) expect(w.lo, 'through the roof').toBeGreaterThan(-0.008); expect(calm.hi).toBeLessThan(0.07); expect(calm.sway).toBeLessThan(0.006); expect(gale.hi).toBeGreaterThan(calm.hi + 0.03); expect(gale.mean).toBeGreaterThan(0.05); expect(tied.mean).toBeLessThan(gale.mean * 0.6);
   });
+  it('lies still under the snow on a roof, however it blows', () => { const w = watch('aframe', 1, { tarped: true }, 2, 0, 60); expect(Math.max(w.hi, -w.lo)).toBeLessThan(0.006); expect(w.sway).toBeLessThan(0.003); });
   it('writes the cloth into the shape that is drawn, coarse or fine, with nothing left where it was', () => {
     const { q } = watch('leanto', 1, {}, 0), { mesh, how } = q, fine = mesh.geometry.attributes.position.array.slice(how.at * 3, (how.at + (how.nx + 1) * (how.ny + 1)) * 3) as Float32Array;
     expect(fine.length).toBe(q.cloth.p.length); fine.forEach((v, i) => { expect(Math.abs(v - q.cloth.p[i])).toBeLessThan(1e-5); });
