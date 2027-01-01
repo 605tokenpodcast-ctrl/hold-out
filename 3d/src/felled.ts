@@ -88,7 +88,8 @@ export class Topple {
       // Once down, snow and soil and broken boughs take what would throw it up again.
       if (this.down >= 0) { if (b.v.y > 0) b.v.y *= 1 - 9 * h; b.w.multiplyScalar(1 - 2 * h); }
       const room = reach - r, high = (b.x.y - p.y) * p.up.y;
-      if (!this.landed[i] && high < r + Math.max(0.08, (reach - r) * 0.75)) { this.landed[i] = true; if (this.down < 0) this.down = this.P.time; this.news.push({ what: 'lands', at: V(b.x.x, p.y, b.x.z), hard: Math.max(0, -b.v.y), reach }); }
+      // (Not while it still stands there with its lowest boughs on the ground.)
+      if (!this.landed[i] && high < r + Math.max(0.08, (reach - r) * 0.75) && _a.set(0, 1, 0).applyQuaternion(b.q).y < 0.6) { this.landed[i] = true; if (this.down < 0) this.down = this.P.time; this.news.push({ what: 'lands', at: V(b.x.x, p.y, b.x.z), hard: Math.max(0, -b.v.y), reach }); }
       if (room < 0.1 || high > reach + 0.1) continue;
       for (let k = 0; k < WAYS; k++) {
         const a = k / WAYS * 6.2832, n = i * WAYS + k, tip = _a.set(Math.cos(a) * reach, 0, Math.sin(a) * reach).applyQuaternion(b.q), deep = -(high + tip.dot(p.up)); if (deep <= 0) continue;

@@ -100,7 +100,7 @@ export class Downed {
   private muscles(t: number) {
     const G = this.G, neck = 1 - ease(G.neck[0], G.neck[0] + G.neck[1], t), lies = ease(0.7, 1.8, t);
     for (const q of this.parts) if (q.joint) {
-      if (q.leg >= 0) q.body.v.clampLength(0, 12);
+      if (q.leg >= 0) q.body.v.clampLength(0, this.way === 'ploughs' ? 11 : 7);
       const s = q.leg >= 0 ? this.left(q.leg, t) : neck, J = q.joint; J.most = mix(q.slack, q.strong, s * s); J.hold = J.most * mix(3, 6, s);
       J.aim.lerpVectors(q.from, q.end, lies * (1 - s));
     }

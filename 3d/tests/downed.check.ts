@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 
 // What an animal does once it's shot through the heart (../src/downed.ts): it falls by its own weight, and ends as a kill is drawn.
@@ -22,7 +22,9 @@ function fell(kind: Kind, way: Way, v: number, seed: number, floor = (_x: number
 const CASES: [Kind, Way, number][] = [['deer', 'drops', 0], ['deer', 'topples', 0.4], ['deer', 'ploughs', 6.5], ['moose', 'drops', 0], ['moose', 'topples', 0.4], ['moose', 'ploughs', 3.8]];
 
 describe('a shot animal falls', () => {
-  beforeAll(async () => { await loadBeasts(); });
+  // An animal twitches its ears and starts its stride as chance has it: here by the same chances each time.
+  beforeAll(async () => { let r = 41; vi.spyOn(Math, 'random').mockImplementation(() => (r = r * 16807 % 2147483647) / 2147483647); await loadBeasts(); });
+  afterAll(() => { vi.restoreAllMocks(); });
 
   for (const [kind, way, v] of CASES) it(`${kind} ${way}: onto its left side, down for good, and never through the ground or in a jump`, () => {
     const ends: THREE.Vector3[][] = [];

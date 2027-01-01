@@ -41,6 +41,9 @@ describe('a felled tree', () => {
   it('is heard to land when it lands', () => {
     for (const kind of KINDS) for (const [s, w] of SIZES) for (const slope of [-0.3, 0, 0.3]) { const T = tree(kind, s, w); expect(Math.abs(landsIn(T, slope) - fell(T, slope).mid), `${kind} ${s} ${slope}`).toBeLessThan(0.16); }
   });
+  it("isn't taken to be down while it still stands, though its lowest boughs lie on the ground", () => {
+    const T = tree('spruce', 1.5, 1.3); T.reach[0] = T.reach[1] = 2.1; const r = fell(T); expect(r.F.down).toBeGreaterThan(1.7); expect(r.lands[0]).toBeGreaterThan(1.7); expect(r.lands.length).toBe(7);
+  });
   it('goes away from you, where there is room', () => {
     expect(wayDown(0, 0, 0.4, 8, [])).toBeCloseTo(0.4, 5);
     const trees = [{ x: 4, z: 0, r: 0.3 }, { x: 5, z: 1.5, r: 0.3 }, { x: 3, z: -2.5, r: 0.3 }], way = wayDown(0, 0, 0, 8, trees); expect(Math.abs(way)).toBeLessThan(1.36);
