@@ -15,9 +15,10 @@ export interface Plan { w: number; d: number; h: number; fire: V; round: number;
 export const PLANS: Record<Kind, Plan> = {
   // In a cabin you sit against the back wall between the hearth and the lamp, turned a little to the fire.
   cabin: { w: 4.4, d: 4.0, h: 2.0, fire: [-1.35, 0, -1.2], round: 0, bed: [1.35, 0, -0.75], along: 0, wood: [-1.7, 0, 0.45], food: [0.1, 2.24, -1.5], tools: [2.05, 0, 0.9], comfort: [0.3, 0, 0.4], pan: [-1.93, 0, -0.62], sacks: [0.73, 0, -0.4], seat: [0.08, -1.2, Math.PI - 0.3], floor: [-0.05, -0.85, Math.PI - 0.12], lamp: -Math.PI / 2 },
-  // In the huts there's nowhere to sit but the bed, and that lies by the fire: you see to it from there, with the way in beyond it.
-  aframe: { w: 3.2, d: 3.6, h: 2.3, fire: [0, 0, 0.55], round: Math.PI, bed: [0.1, 0, -1.0], along: Math.PI / 2, wood: [-0.98, 0, 0.8], food: [0, 1.5, -1.0], tools: [1.02, 0, 0.4], comfort: [0.72, 0, 1.0], pan: [0.02, 0, 1.3], sacks: [1.27, 0, -1.3], seat: [0, -0.8, Math.PI], floor: [0, -0.62, Math.PI], lamp: Math.PI / 2 },
-  debris: { w: 2.3, d: 3.0, h: 1.2, fire: [0, 0, 1.75], round: Math.PI, bed: [0.1, 0, -0.4], along: 0, wood: [-0.72, 0, 0.75], food: [0, 0.85, 0.1], tools: [0.75, 0, 0.7], comfort: [0.82, 0, -0.25], pan: [-0.74, 0, 1.9], sacks: [-0.72, 0, -0.95], seat: [0.1, 0.4, Math.PI], floor: [0.1, 0.42, Math.PI], lamp: 0.24 },
+  // In an A-frame there's nowhere to sit but the bed, and that lies by the fire: you see to it from there, with the way in beyond it. A debris hut is only to lie down and sit in: its fire's
+  // before its mouth, and whatever's done there, or on your feet, has you out of it (`outOf`).
+  aframe: { w: 3.2, d: 3.6, h: 2.3, fire: [0, 0, 0.55], round: Math.PI, bed: [0.1, 0, -1.0], along: Math.PI / 2, wood: [-0.98, 0, 0.8], food: [0, 1.46, -1.52], tools: [1.02, 0, 0.4], comfort: [0.72, 0, 1.0], pan: [-0.56, 0, 1.24], sacks: [1.27, 0, -1.3], seat: [0, -0.8, Math.PI], floor: [0, -0.62, Math.PI], lamp: Math.PI / 2 },
+  debris: { w: 2.3, d: 3.0, h: 1.2, fire: [0, 0, 1.75], round: Math.PI, bed: [0.1, 0, -0.4], along: 0, wood: [-0.72, 0, 0.75], food: [0, 0.85, 0.1], tools: [0.75, 0, 0.7], comfort: [0.82, 0, -0.25], pan: [-0.62, 0, 1.3], sacks: [-0.72, 0, -0.95], seat: [0.1, 0.02, Math.PI], floor: [0.1, 0.3, Math.PI], lamp: 0.24 },
 };
 
 /** Somewhere to do something: where you stand (or kneel, or sit), which way you face, and how much higher your feet are than what's under them. */
@@ -25,6 +26,8 @@ export interface Place extends Stance { lift?: number }
 /** Before something, `away` metres from its middle, `round` it from the door's side. */
 export const before = (x: number, z: number, round: number, away: number): Place => ({ x: x + Math.sin(round) * away, z: z + Math.cos(round) * away, yaw: round });
 
+/** Whether a job has you out of that kind of shelter to do it, and in again after: a debris hut is too low to do anything in but sit and lie, and its fire is before it. `lights`: a light struck, or the like (deeds.ts). */
+export const outOf = (kind: Kind, id: string, act: Act | null, lights: boolean) => kind === 'debris' && !['lamp', 'lamp-make', 'sleep'].includes(id) && (lights || !!act?.fire || id === 'putout' || id === 'upkeep' || id === 'curtain' || FLOOR.has(id) && !['sit', 'lie'].includes(act?.low ?? ''));
 /** Work done kneeling or standing over what's on the floor, or in both hands. Whatever's done sitting down has the seat. */
 const FLOOR = new Set(['patch', 'rawhide', 'flesh', 'toboggan', 'relash', 'sharpen', 'pound', 'salt', 'mcall', 'wash', 'pitch-dress', 'skin-small', 'paracord']);
 /** How far along the bed's middle you stand to lie down on it, toward its foot: as long as you lie before and behind your own feet (acts/camp.ts). */
@@ -79,7 +82,7 @@ export interface Screen { x: number; z: number; r: number; k: number }
  * The best place to see them from: a little before them or side on, not through their pack nor the flames, near enough for the hands to show, and no further round from the way you
  * were looking (`now`) than it need be. `clear`: whether the eye can stand somewhere (null: anywhere, it's a hut).
  */
-export function viewOf(who: Subject, now: number, clear: ((x: number, z: number) => boolean) | null, screens: Screen[], tall: boolean): View {
+export function viewOf(who: Subject, now: number, clear: ((x: number, z: number) => boolean) | null, screens: Screen[], tall: boolean, lid: (x: number, z: number) => number = () => 9): View {
   const { low } = who, lying = low === 'lie', up = lying ? 0.32 : low === 'sit' ? 0.42 : low === 'knees' || low === 'squat' ? 0.52 : low ? 0.62 : 1.02, on = lying ? -0.2 : low ? 0.24 : 0.12;
   const x = who.x - Math.sin(who.yaw) * on, y = who.high + up, z = who.z - Math.cos(who.yaw) * on, want = (lying ? 2.5 : low === 'sit' ? 1.8 : low ? 1.95 : 2.25) + (clear ? (tall ? 0.15 : 0) : 0.75), eyes = lying ? 1.6 : low ? 1.28 : 1.45;
   // Their pack's stood by their right side (people.ts, SETDOWN): it's not to be in front of their hands, nor of their head on the pillow.
@@ -95,7 +98,7 @@ export function viewOf(who: Subject, now: number, clear: ((x: number, z: number)
     // They walk up to it past the eye, and not through it, nor out from behind it if there's another side to see it from.
     if (clear && came > 0.25) { const t = clamp(((ex - from.x) * gx + (ez - from.z) * gz) / came), by = Math.hypot(from.x + gx * t - ex, from.z + gz * t - ez); cost += Math.max(0, 1 - by / 0.6); if (Math.sin(yaw) * (from.x - ex) - Math.cos(yaw) * (from.z - ez) < 0) cost += 0.1; }
     for (const s of all) { const lx = tx - ex, lz = tz - ez, t = clamp(((s.x - ex) * lx + (s.z - ez) * lz) / (lx * lx + lz * lz), 0, 0.92), q = Math.hypot(ex + lx * t - s.x, ez + lz * t - s.z); if (q < s.r) cost += s.k * (1 - 0.5 * q / s.r); }
-    if (cost < least) { least = cost; best = clear ? [ex, eyes, ez, yaw, Math.atan2(eyes - y, d), 0] : [x, y, z, yaw, lying ? 0.78 : low ? 0.5 : 0.4, d]; }
+    if (cost < least) { least = cost; best = clear ? [ex, Math.min(eyes, lid(ex, ez)), ez, yaw, Math.atan2(Math.min(eyes, lid(ex, ez)) - y, d), 0] : [x, y, z, yaw, lying ? 0.78 : low ? 0.5 : 0.4, d]; }
   }
   return best ?? [x, y, z, now, 0.4, want];
 }

@@ -50,7 +50,7 @@ export const OCC = `${AIRED}
 /** How much of the light thrown back counts: some of it's in the sky light's own underside already. */
 const THROWN = 0.9;
 /** From how bright a thing is shown (`BRIGHT`) back to how much light it sends, about: so much of so high a power (tests/frame.check.ts holds it against tone.ts). */
-export const BACK = [0.54, 0.65];
+export const BACK = [0.61, 0.78];
 /** How bright something shown is, reckoned past where the screen gives out: white is some twelve times a middling grey, and not three. */
 export const BRIGHT = 'vec3 bright(vec3 c) { c *= c; return c / (1.04 - min(max(c.r, max(c.g, c.b)), 0.96)); }';
 const FLAT = 'varying vec2 at; void main() { at = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }';

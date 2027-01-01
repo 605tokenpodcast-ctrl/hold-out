@@ -6,7 +6,7 @@ import type { Structure } from '../../src/sim/state';
 import { ACTS, actFor } from '../src/acts/index';
 import { Camp } from '../src/camp';
 import { LAMP_AT } from '../src/fatlamp';
-import { PLANS, turn, type Kind } from '../src/indoors';
+import { PLANS, outOf, turn, type Kind } from '../src/indoors';
 import type { Land } from '../src/land';
 import type { Textures } from '../src/paint';
 import type { Plants } from '../src/plants';
@@ -29,11 +29,13 @@ const come = (type: Kind, dry = false) => {
 const has = (k: string) => ['pan', 'pot', 'bag', 'knife'].includes(k);
 /** What's done in there, by its name in the rules, and what it's shown as. */
 const JOBS = ['fuel-log', 'cook', 'boil', 'putout', 'lamp', 'sleep', 'carve', 'write', 'cards', 'harmonica', 'salt', 'curtain', 'upkeep'].map((id) => ({ id, name: actFor({ id, label: '', has, inside: true })! }));
+/** And which of them in that kind of shelter: a debris hut's fire is before it, and whatever's done there has you out of it. */
+const jobs = (kind: Kind) => JOBS.filter(({ id, name }) => !outOf(kind, id, ACTS[name], false));
 
 describe('where a job is done in a shelter', () => {
   it.each(KINDS)('in a %s: inside its walls, clear of the flames, the lamp and what hangs by the fire, with room for your legs', (kind) => {
     const c = come(kind, true), P = PLANS[kind], [fx, , fz] = P.fire, [lx, , lz] = LAMP_AT[kind].at; c.run(0.1); expect(c.own.hung).not.toBe(null);
-    for (const { id, name } of JOBS) {
+    for (const { id, name } of jobs(kind)) {
       const act = ACTS[name], p = c.room.placeFor(id, act)!, far = act.low === 'sit' ? 0.9 : act.low === 'knees' ? 0.5 : 0.25; expect(p, `${kind} ${id}`).not.toBe(null);
       expect(Math.abs(p.x), id).toBeLessThan(P.w / 2 - 0.2); expect(Math.abs(p.z), id).toBeLessThan(P.d / 2 - 0.2); expect(Math.hypot(p.x - fx, p.z - fz), id).toBeGreaterThan(0.68); expect(Math.hypot(p.x - lx, p.z - lz), id).toBeGreaterThan(id === 'lamp' ? 0.4 : 0.35);
       const hx = p.x - Math.sin(p.yaw) * far, hz = p.z - Math.cos(p.yaw) * far; if (act.low && act.low !== 'lie' && !act.fire) expect(Math.hypot(hx - fx, hz - fz), `${id}: your feet`).toBeGreaterThan(0.4);
@@ -45,13 +47,13 @@ describe('where a job is done in a shelter', () => {
   });
 
   it('is walked to, looking where you go, and turned about once you are there: nobody glides across a room backwards', () => {
-    for (const kind of KINDS) { const c = come(kind), from = { ...c.room.pos, yaw: 0 }; for (const { id, name } of JOBS) {
+    for (const kind of KINDS) { const c = come(kind), from = { ...c.room.pos, yaw: 0 }; for (const { id, name } of jobs(kind)) {
       const W = c.room.wayTo(from, c.room.placeFor(id, ACTS[name])!), end = W.at(W.ms + 1), far = Math.hypot(W.to.x - from.x, W.to.z - from.z); expect(end.v, id).toBe(0); expect(Math.hypot(end.x - W.to.x, end.z - W.to.z), id).toBeLessThan(1e-6); expect(end.yaw, id).toBe(W.to.yaw); if (far < 0.61) continue;
       expect(W.walked, `${kind} ${id}`).toBe(true); expect(W.ms, id).toBeLessThan(2000); let p = W.at(0);
       for (let ms = 33; ms < W.ms; ms += 33) { const q = W.at(ms); if (q.v > 1.2) expect(Math.abs(turn(q.yaw, Math.atan2(p.x - q.x, p.z - q.z))), `${kind} ${id} at ${ms}`).toBeLessThan(1.36); expect(Math.hypot(q.x - p.x, q.z - p.z)).toBeLessThan(0.12); p = q; }
     }
       // And off from it again, it's from there you go.
-      for (const { id, name } of [...JOBS, { id: 'back', name: 'hang-back' }]) { const w = come(kind, true); w.run(0.1); const p = w.room.placeFor(id, ACTS[name])!; w.room.pos.x = p.x; w.room.pos.z = p.z; w.room.walk(0, 0.01, 1, 1 / 30); expect(Math.hypot(w.room.pos.x - p.x, w.room.pos.z - p.z), `${kind} ${id}: off again`).toBeLessThan(0.08); w.room.dispose(); }
+      for (const { id, name } of [...jobs(kind), { id: 'back', name: 'hang-back' }]) { const w = come(kind, true); w.run(0.1); const p = w.room.placeFor(id, ACTS[name])!; w.room.pos.x = p.x; w.room.pos.z = p.z; w.room.walk(0, 0.01, 1, 1 / 30); expect(Math.hypot(w.room.pos.x - p.x, w.room.pos.z - p.z), `${kind} ${id}: off again`).toBeLessThan(0.08); w.room.dispose(); }
       c.room.dispose(); }
   });
 
@@ -67,11 +69,14 @@ describe('where a job is done in a shelter', () => {
 describe('the eye on it', () => {
   const HIGH = { sit: [0.3, 0.95], knees: [0.35, 1.2], knee: [0.35, 1.25], squat: [0.35, 1.2], stoop: [0.7, 1.3], lie: [0.15, 0.3] } as const;
   it.each(KINDS)('in a %s has the whole of you in the picture, on a phone held either way, and what your hands are at', (kind) => {
-    for (const aspect of [844 / 390, 390 / 700]) for (const { id, name } of JOBS) {
-      const c = come(kind), act = ACTS[name], p = c.room.placeFor(id, act)!; c.run(0.1, null, null, 0, aspect); c.run(1.6, name, p, 0, aspect); expect(c.room.showsYou, `${kind} ${id}`).toBe(true);
+    for (const aspect of [844 / 390, 390 / 700]) for (const { id, name } of jobs(kind)) {
+      const c = come(kind), act = ACTS[name], p = c.room.placeFor(id, act)!; c.run(0.1, null, null, 0, aspect); c.run(1.6, name, p, 0, aspect);
+      // (Lighting a lamp in a debris hut is seen with your own eyes: there your head's in its roof.)
+      if (kind === 'debris' && id === 'lamp') { expect(c.room.showsYou).toBe(false); const L = LAMP_AT.debris.at, v = new THREE.Vector3(L[0], 0.15, L[2]).project(c.cam); expect(Math.max(Math.abs(v.x), Math.abs(v.y))).toBeLessThan(0.7); c.room.dispose(); continue; }
+      expect(c.room.showsYou, `${kind} ${id}`).toBe(true);
       const lying = act.low === 'lie'; for (const y of act.low ? HIGH[act.low] : [0.9, 1.6]) { const v = new THREE.Vector3(p.x + (lying ? Math.sin(p.yaw) * 0.6 : 0), y, p.z + (lying ? Math.cos(p.yaw) * 0.6 : 0)).project(c.cam); expect(Math.max(Math.abs(v.x), Math.abs(v.y)), `${kind} ${id} ${aspect.toFixed(1)} at ${y}`).toBeLessThan(0.95); expect(v.z).toBeLessThan(1); }
-      // From before you or from the side, and never at your back.
-      const a = Math.atan2(c.cam.position.x - p.x, c.cam.position.z - p.z) - p.yaw - Math.PI; expect(Math.abs(Math.atan2(Math.sin(a), Math.cos(a))), `${kind} ${id}`).toBeLessThan(2.3); c.room.dispose();
+      // From before you or from the side, and never at your back (but for a curtain seen to at the mouth of a hut, where that's the only side there is).
+      const a = Math.atan2(c.cam.position.x - p.x, c.cam.position.z - p.z) - p.yaw - Math.PI; expect(Math.abs(Math.atan2(Math.sin(a), Math.cos(a))), `${kind} ${id}`).toBeLessThan(id === 'curtain' ? 2.6 : 2.3); c.room.dispose();
     }
   });
 
