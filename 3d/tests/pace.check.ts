@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Backlog, Pace, STEPS, carried, nowAt, timeFrames } from '../src/pace';
+import { Backlog, Pace, STEPS, STRONG, carried, nowAt, timeFrames } from '../src/pace';
 
 const make = (saved: string | null = null, phone = true) => { let v = saved; return { p: new Pace({ get: () => v, set: (x) => { v = x; } }, phone), saved: () => v }; };
 /** Runs seconds of frames whose time depends on the step it's on. */
@@ -72,6 +72,23 @@ describe('keeping it smooth', () => {
     const { p, saved } = make(null, false), cost = (l: number) => 60 - l * 5; p.guess(60); let full = 0, t = 0;
     while (t < 90000) { const d = p.half ? 33.3 : cost(p.level); if (!p.half) full += d; p.tick(d); t += d; }
     expect(p.half).toBe(true); expect(saved()).toMatch(/h0$/); expect(full).toBeLessThan(6000);
+  });
+  it('times a device again once nothing else is going on, and forgets what it took it for (shaders still being made had an RTX 2060 down at half speed and a third of its dots)', () => {
+    const a = make(null, false); a.p.guess(60); expect(a.p.level).toBe(4); let told = 0; a.p.changed = () => { told++; };
+    a.p.again(9); expect(a.p.level).toBe(0); expect(a.p.half).toBe(false); expect(a.saved()).toBe('0'); expect(told).toBeGreaterThan(0);
+    const b = make(null, false); b.p.guess(0); b.p.again(60); expect(b.p.level).toBe(4); expect(b.p.half).toBe(true); expect(b.saved()).toBe('4'); // taken at its name, and found out
+    const c = make(null, false); c.p.guess(60); c.p.again(60); expect(c.p.level).toBe(4); expect(c.p.half).toBe(true); // right the first time
+    const phone = make(); phone.p.guess(25); phone.p.again(9); expect(phone.p.level).toBe(2); expect(phone.p.half).toBe(false); // where a phone starts
+    let spent = 0; timeFrames(() => { spent += 40; return 40; }, 400); expect(spent).toBeLessThanOrEqual(480); // and doesn't stop the game for long
+  });
+  it('takes nothing away for the slow first seconds of a run, the second as little as the first', () => {
+    const again = (told: boolean) => { const { p } = make(null, false); run(p, 20, () => 13.9); if (told) p.begins(); run(p, 2.7, () => 45); run(p, 3, () => 13.9); return p.level; };
+    expect(again(true)).toBe(0); expect(again(false)).toBeGreaterThan(0); // (as it was)
+    const { p } = make(null, false); p.begins(); run(p, 20, (l) => 45 - l * 9); expect(p.level).toBeGreaterThan(0); // (a card that stays slow is still found out)
+  });
+  it('knows a strong graphics card by its name, and no weak one', () => {
+    for (const n of ['ANGLE (NVIDIA, NVIDIA GeForce RTX 2060 (0x00001F08) Direct3D11 vs_5_0 ps_5_0, D3D11)', 'ANGLE (NVIDIA, NVIDIA GeForce GTX 1060 6GB Direct3D11 vs_5_0 ps_5_0, D3D11)', 'ANGLE (AMD, AMD Radeon RX 6600 (0x000073FF) Direct3D11 vs_5_0 ps_5_0, D3D11)', 'ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)']) expect(n).toMatch(STRONG);
+    for (const n of ['ANGLE (Intel, Intel(R) UHD Graphics 620 (0x00003EA0) Direct3D11 vs_5_0 ps_5_0, D3D11)', 'ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001638) Direct3D11 vs_5_0 ps_5_0, D3D11)', 'ANGLE (NVIDIA, NVIDIA GeForce MX150 Direct3D11 vs_5_0 ps_5_0, D3D11)', 'Apple GPU', 'Adreno (TM) 660', 'Mali-G78', 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)', '']) expect(n).not.toMatch(STRONG);
   });
   it('measures again a device that had settled low under the old key, and keeps the rest', () => {
     expect(carried(null, '4h20810')).toBeNull(); expect(carried(null, '6')).toBeNull(); expect(carried(null, '0')).toBe('0'); expect(carried(null, '1')).toBe('1'); expect(carried('5h3', '1')).toBe('5h3'); expect(carried(null, null)).toBeNull();
