@@ -301,14 +301,17 @@ export default class World3D implements World {
   /**
    * Has every shader in the world made, with the lamps lit and without, and draws one picture with each, with all that's
    * hidden shown: a graphics driver finishes a shader only at its first use, and the first dusk or snowfall would stop for it.
+   * All are asked for before anything at all is drawn (`first`: what the picture wants drawn before it). A driver makes those it has been asked for
+   * side by side, but whatever is drawn waits for its own: asked for as they came up, on Windows they were made one after another, for a minute and more.
    */
-  private makeShaders() {
+  private makeShaders(first: () => void) {
     const r = this.renderer, lamps = this.lamps(), was = lamps[0].visible, hidden: THREE.Object3D[] = [];
     const ride = craft('heli'); ride.root.position.copy(this.me); this.scene.add(ride.root); // its paint and glass too, for a visit later on
     const { seam } = this.camp.mats, speck = new Build().box(seam, [0, 0, 0], [0.02, 0.02, 0.02]).group(); this.scene.add(speck); seam.visible = true; // and the light through a cabin's walls, for the evening it has worn enough (#254)
     this.scene.traverse((o) => { if (!o.visible && !(o as THREE.Light).isLight) hidden.push(o); });
-    for (const o of hidden) o.visible = true;
-    for (const on of [!was, was]) { for (const l of lamps) l.visible = on; this.sunCasts(); r.compile(this.scene, this.camera); r.render(this.scene, this.camera); }
+    for (const on of [!was, was]) { for (const l of lamps) l.visible = on; r.compile(this.scene, this.camera); }
+    first(); for (const o of hidden) o.visible = true;
+    for (const on of [!was, was]) { for (const l of lamps) l.visible = on; this.sunCasts(); r.render(this.scene, this.camera); }
     for (const o of hidden) o.visible = false; this.shimmer.ready(r, this.camera);
     ride.free(); dispose(speck);
     for (const p of r.info.programs as unknown as Program[]) { p.getUniforms(); p.getAttributes(); } // of those not in the picture
@@ -1396,11 +1399,11 @@ export default class World3D implements World {
     this.outdoors(dt, C, this.cam.yaw, !!this.stalk);
     // The far shore in the water, while the lake is near enough to show it.
     const shore = this.land.relief.toLake[g.idx(g.tx, g.ty)], ice = this.land.wu.uIce.value > 1.5;
-    const real = pace.step.mirror && !this.fast() && !ice ? 1 - ease(12, 18, shore) : 0; if (real < 1 && !ice && shore < 40) this.painted.update(C.position, this.plants, this.sky, g.world, r.toneMappingExposure % 16);
-    this.mirror.draw(r, this.scene, C, real, [this.sky.falling, this.marks.group, this.contact.group, this.smoke.mesh, this.puffs.points, this.wild.points, this.sparks.points, this.drips.points, this.shafts.mesh, this.beam.mesh, this.mark]);
-    if (!this.ready) { // everything's shaders now, not at first sight of it: with the lamps lit and without
+    const real = pace.step.mirror && !this.fast() && !ice ? 1 - ease(12, 18, shore) : 0, water = () => { if (real < 1 && !ice && shore < 40) this.painted.update(C.position, this.plants, this.sky, g.world, r.toneMappingExposure % 16);
+    this.mirror.draw(r, this.scene, C, real, [this.sky.falling, this.marks.group, this.contact.group, this.smoke.mesh, this.puffs.points, this.wild.points, this.sparks.points, this.drips.points, this.shafts.mesh, this.beam.mesh, this.mark]); };
+    if (this.ready) water(); else { // everything's shaders now, not at first sight of it: with the lamps lit and without
       this.ready = true;
-      this.makeShaders();
+      this.makeShaders(water);
       if (pace.fresh) { pace.guess(this.timeFrame()); return; } // the step may have changed: the next frame draws it
     }
     if (!this.stalk) this.soon.step(dt, C, this.want.copy(this.me).setY(this.me.y - 30), !this.walking && !this.intro);
@@ -1451,7 +1454,7 @@ export default class World3D implements World {
       this.seasonKey = season; this.land.setSeason(g.season); this.setMarks();
       const ice = iceState(g.season); this.land.setIce(ice);
     }
-    const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol); wu.uMoonK.value = this.sky.moonSheen; wu.uFine.value = pace.level < 2 ? 2 : pace.level < 3 ? 1 : 0; wu.uRain.value = this.sky.air.rain; wu.uSkim.value = ease(17, 22, g.season); wu.uBlow.value = pace.level < 3 ? this.sky.blow : 0;
+    const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol); wu.uMoonK.value = this.sky.moonSheen; wu.uFine.value = pace.level < 2 ? 2 : pace.level < 3 ? 1 : pace.level < 5 ? 0.1 : 0; wu.uRain.value = this.sky.air.rain; wu.uSkim.value = ease(17, 22, g.season); wu.uBlow.value = pace.level < 3 ? this.sky.blow : 0;
     if (this.drifts.watch()) this.tracks.shifted();
     this.plants.bake(r); this.plants.lost = this.sky.lost / S; this.sunlight(r);
     // What the camera takes in to each side, with room to turn before it's worked out again; and as much again round its feet as it stands high.
