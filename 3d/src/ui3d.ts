@@ -1,5 +1,4 @@
 /** The shared interface with this game's name and controls on it. */
-import { mark } from './ahead';
 import { START_MINUTE } from '../../src/sim/state';
 import { Ui } from '../../src/ui/ui';
 import { beastsReady, loadBeasts } from './beasts';
@@ -69,13 +68,13 @@ export class Ui3D extends Ui {
     if (this.waiting) return; void loadActs();
     const isNew = run[0].minute <= START_MINUTE, go = () => { super.start(...run); void loadBeasts().then(loadHands).then(() => loadModel('medic')); };
     const ready = photosReady() && (isNew || beastsReady());
-    this.waiting = true; mark('press');
+    this.waiting = true;
     const note = document.createElement('div');
     note.className = 'fetching'; note.setAttribute('role', 'status'); note.textContent = 'Getting the forest ready…';
     document.body.append(note);
     // (All there, it's said for as long as the world takes to set up: the page stands still for that second, as if the button did nothing. It has to be drawn first.)
     const seen = ready ? new Promise<void>((r) => { setTimeout(r, 40); }) : isNew ? loadPhotos() : loadPhotos().then(() => Promise.race([Promise.all([loadGear().then(loadBeasts), run[0].inv.toboggan ? loadModel('sled') : null, run[0].structures.length || run[0].iceHoles?.length ? loadRaised() : null, loadActs()]), new Promise<void>((r) => { setTimeout(r, MOMENT); })]));
-    void seen.then(() => { this.waiting = false; try { mark('go'); go(); mark('set up'); } finally { note.remove(); } });
+    void seen.then(() => { this.waiting = false; try { go(); } finally { note.remove(); } });
   }
   private waiting = false;
 

@@ -236,6 +236,8 @@ async function play(v) {
   // place. A slow machine can take longer over that frame than any fixed wait, so this waits for it, and for the view to come to your
   // height there. (A tile is two metres across.)
   const drawnHere = () => until(page, () => { const { me, own, cam } = window.holdout.scene, { x, y } = window.holdout.game.s; return Math.hypot(me.x - x * 2, me.z - y * 2) < 0.01 && Math.abs(cam.y - own.y) < 0.02 && cam.near < 0.01 && cam.low < 0.01; }, null, 60000);
+  /** Till the eye hasn't moved for three pictures running. By pictures, and not by the clock: a slow machine may draw none for a second, and the eye seems at rest. */
+  const eyeRests = async () => { const at = () => page.evaluate(() => { const sc = window.holdout.scene, e = sc.camera.position; return [sc.frames, e.x, e.y, e.z]; }); let a = await at(); for (const end = Date.now() + 60000; Date.now() < end;) { await page.waitForTimeout(100); const b = await at(); if (b[0] - a[0] < 3) continue; if (Math.hypot(b[1] - a[1], b[2] - a[2], b[3] - a[3]) < 0.004) return; a = b; } };
   const tapAt = (p) => (touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
   // Only a tree on your side of any creek: a tap never wades one (#107), it says you'd have to. So a refusal here is a fault.
   const findTree = (tried = []) => page.evaluate((tried) => {
@@ -490,15 +492,16 @@ async function play(v) {
     for (let i = 0; i < 2 && !hole; i++) {
       if (i) await stepOut();
       await drawnHere(); const dry = (await ground(5)).filter((t) => t.d >= 3);
-      // (Till it's found twice running at one spot of the screen, without a turn of the view between: tapped while the eye is still on its way, a tree can be there by then.)
-      for (let n = 0, was = await onScreen(dry, false); n < 10 && was && !hole; n++) { await page.waitForTimeout(600); const now = await onScreen(dry, false); if (now && !now.turn && String(now.tile) === String(was.tile) && Math.hypot(now.x - was.x, now.y - was.y) < 3) hole = now; was = now; }
+      // (Till it's found twice running at one spot of the screen, without a turn of the view between and with the eye at rest there: tapped while that is still on its way, a tree can be there by then.)
+      for (let n = 0, was = await onScreen(dry, false); n < 10 && was && !hole; n++) { await eyeRests(); const now = await onScreen(dry, false); if (now && !now.turn && String(now.tile) === String(was.tile) && Math.hypot(now.x - was.x, now.y - was.y) < 3) hole = now; was = now; }
     }
     if (say(!!hole, 'there is open ground in sight to cut a test ice hole in')) {
       await page.evaluate(([x, y]) => { const g = window.holdout.game; g.s.iceHoles.push(g.idx(x, y)); g.onStructures?.(); }, hole.tile);
-      await tapAt(hole); await page.waitForTimeout(400);
+      const sees = ([x, y]) => { const sc = window.holdout.scene, t = sc.thingAt(x, y), e = sc.camera.position; return [t?.kind, t?.id, sc.frames, ...[e.x, e.y, e.z, sc.own.x, sc.own.z, sc.cam.yaw].map((v) => Math.round(v * 1000) / 1000)]; }, before = await page.evaluate(sees, [hole.x, hole.y]);
+      await tapAt(hole); const after = await page.evaluate(sees, [hole.x, hole.y]); await page.waitForTimeout(400);
       const menu = await menuOrStop(), off = await page.evaluate(([x, y]) => Math.hypot(window.holdout.game.s.x - x - 0.5, window.holdout.game.s.y - y - 0.5), hole.tile);
       // (A walk that a trunk stops is no fault of the hole's: then only that it set off for the water is checked.)
-      say(menu === 'stopped' ? off < hole.d : menu?.title === 'Ice hole' && waters(menu) && off <= 1.6, 'a tap on an ice hole walks you to it and opens the water\'s own menu', { menu, off, hole });
+      say(menu === 'stopped' ? off < hole.d : menu?.title === 'Ice hole' && waters(menu) && off <= 1.6, 'a tap on an ice hole walks you to it and opens the water\'s own menu', { menu, off, hole, before, after });
     }
     await page.evaluate(() => { const ui = window.holdout; ui.closePanel(); ui.game.s.iceHoles = [...ui.keptForMenu.holes]; ui.game.onStructures?.(); });
 

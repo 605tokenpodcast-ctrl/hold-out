@@ -66,9 +66,16 @@ console.log('a start on a strong card that has never been timed');
 }
 console.log('a start after a while on the title screen, and another');
 {
-  const { p, errors } = await open(5); let was = -1; for (let i = 0; i < 40; i++) { const n = await p.evaluate(() => T.made); if (n && n === was) break; was = n; await p.waitForTimeout(3000); }
+  const { p, errors } = await open(5); let was = -1; for (let i = 0, same = 0; i < 40 && same < 3; i++) { const n = await p.evaluate(() => T.made); same = n && n === was ? same + 1 : 0; was = n; await p.waitForTimeout(3000); } // (the first picture drawn there takes the processor some seconds, with no new one meanwhile)
   say(was > 100, 'they\'re made behind the title screen', was); const a = await start(p); say(a && a.new <= 6, 'so the run has next to none to wait for', a);
-  await settled(p); await p.evaluate(() => { clearInterval(holdout.hudTimer); holdout.phaser.destroy(true); holdout.phaser = null; holdout.scene = null; holdout.showTitle(); });
-  const b = await start(p); say(b && b.new <= 3, 'nor has the one after it', b); say(await p.evaluate(() => T.cards.size) === 1, 'all on one canvas'); say(!errors.length, 'no page errors', errors.slice(0, 3)); await p.context().close();
+  await settled(p); await p.evaluate(() => { const was = window.was = holdout.scene; was.taps = 0; was.tapAt = () => { was.taps++; }; clearInterval(holdout.hudTimer); holdout.phaser.destroy(true); holdout.phaser = null; holdout.scene = null; holdout.showTitle(); });
+  const b = await start(p); say(b && b.new <= 3, 'nor has the one after it', b); say(await p.evaluate(() => T.cards.size) === 1, 'all on one canvas');
+  // (The canvas is the one that the run before it was played on: that one mustn't hear of it any more.)
+  const taps = await p.evaluate(() => {
+    const now = holdout.scene, cv = now.renderer.domElement, by = { pointerId: 7, pointerType: 'mouse', button: 0, clientX: 40, clientY: 20, bubbles: true, cancelable: true }; let n = 0; now.tapAt = () => { n++; }; cv.setPointerCapture = () => {};
+    const zoom = was.cam.dist; holdout.closePanel(); for (const k of ['pointerdown', 'pointerup']) cv.dispatchEvent(new PointerEvent(k, by)); cv.dispatchEvent(new WheelEvent('wheel', { deltaY: 90, cancelable: true })); delete now.tapAt;
+    return { now: n, before: was.taps, turned: was.cam.dist !== zoom };
+  });
+  say(taps.now === 1 && taps.before === 0 && !taps.turned, 'a tap is for the run you are in, and not for the one before it', taps); say(!errors.length, 'no page errors', errors.slice(0, 3)); await p.context().close();
 }
 await browser.close(); server.kill(); console.log(failed ? `${failed} failed` : 'all well'); process.exit(failed ? 1 : 0);

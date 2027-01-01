@@ -1,7 +1,7 @@
 /** Shaders made before they're needed: nothing in camp, in a room or on a medic stops the picture when it first shows. */
 import * as THREE from 'three';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ASIDE, Ahead, EVERY, inTurn, playedIn, room, type Coming } from '../src/ahead';
+import { ASIDE, Ahead, EVERY, inTurn, may, playedIn, room, type Coming } from '../src/ahead';
 import { CampMats } from '../src/camp';
 import { shaderKeeper } from '../src/host';
 import { Build } from '../src/kit';
@@ -95,6 +95,16 @@ describe('how many are made at once', () => {
       expect(sent).toHaveLength(n); for (let i = 0; i < n; i++) done.add(i); vi.advanceTimersByTime(5); for (let i = 0; i < n * 2; i++) done.add(i); vi.advanceTimersByTime(5); expect(sent.length).toBeGreaterThanOrEqual(n * 7);
       const was = sent.length; vi.advanceTimersByTime(200); expect(sent).toHaveLength(was); for (const k of sent.slice(0, -n)) done.add(k); vi.advanceTimersByTime(20); expect(sent).toHaveLength(was); // (the last of those take their time)
       done.add(sent.at(-1)!); vi.advanceTimersByTime(20); expect(sent).toHaveLength(was + 1);
+    } finally { vi.useRealTimers(); }
+  });
+  it('holds up what was kept for no one that has to be made, till there are as many of those as may be made at once', () => {
+    expect(may(4, 0, 0, 0)).toBe(4); expect(may(4, 1, 2, 2)).toBe(1); // (too little known yet: so many at once, whatever they are)
+    expect(may(4, 0, 4, 3)).toBe(20); expect(may(4, 3, 0, 3)).toBe(24); expect(may(4, 4, 0, 8)).toBe(0);
+    vi.useFakeTimers();
+    try {
+      const { gl, sent, done } = maker(); inTurn(gl); playedIn({ getContext: () => gl } as unknown as THREE.WebGLRenderer, false); for (let i = 0; i < 200; i++) gl.linkProgram(p(i));
+      for (let t = 0; t < 40; t++) { for (const k of sent) if (k !== 7) done.add(k); vi.advanceTimersByTime(5); } // (number 7 isn't among the kept ones, and takes its time)
+      expect(sent).toHaveLength(200);
     } finally { vi.useRealTimers(); }
   });
   it('changes nothing where they are made on the spot', () => { const { gl, sent } = maker(false), was = gl.linkProgram; inTurn(gl); expect(gl.linkProgram).toBe(was); for (let i = 0; i < 40; i++) gl.linkProgram(p(i)); expect(sent).toHaveLength(40); });

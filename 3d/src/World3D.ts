@@ -3,7 +3,6 @@
  * game's state, turns the stick, keys and taps into the very same recorded steps, and plays actions,
  * check-in visits and pickups. It never changes the rules: everything that happens goes through Game.
  */
-import { mark, TRY } from './ahead';
 import * as THREE from 'three';
 import type { Action, Game } from '../../src/sim/game';
 import type { LogEntry, Structure } from '../../src/sim/state';
@@ -375,16 +374,14 @@ export default class World3D implements World {
   /** Called before each picture: whether to let it go by, as its shaders aren't ready. */
   waits(): boolean {
     const r = this.renderer; if (this.note && this.frames - this.came > 1) this.waiting(1); // (only now that it's been drawn twice: till then there's nothing behind it)
-    if (this.ready || !r.extensions.has(OWN_TIME)) return false; const big = TRY === 'c' ? 1e9 : 0;
-    if (TRY === 'd' && !this.early) { if (!this.note) { this.waiting(0); mark('note'); return true; } mark('d'); this.came = this.frames; return false; }
+    if (this.ready || !r.extensions.has(OWN_TIME)) return false;
     if (!this.asked && !this.note && !this.early) { this.waiting(0); return true; } // (said before anything's asked for: the page may have no time for it then)
-    if (!this.asked) { playedIn(r, false); this.asked = true; this.rest = null; mark('ask'); this.rehearse(); mark('asked'); return true; }
-    const all = r.info.programs as unknown as Program[], done = all.reduce((n, p) => n + +p.isReady(), 0), on = done < all.length || this.pictures === null || this.pictures.length > 0 || this.readUp(all, big || (this.early ? 8 : 40));
-    if (done === all.length && !this.marked) { this.marked = true; mark(`made ${all.length}, pictures left ${this.pictures?.length}`); } if (!on) mark('read'); // (read only once they're all there: asked anything while it's still making some, Windows answered after eleven seconds)
-    if (on) this.handOver(big || (this.early ? 8 : 24));
+    if (!this.asked) { playedIn(r, false); this.asked = true; this.rest = null; this.rehearse(); return true; }
+    const all = r.info.programs as unknown as Program[], done = all.reduce((n, p) => n + +p.isReady(), 0), on = done < all.length || this.pictures === null || this.pictures.length > 0 || this.readUp(all, this.early ? 8 : 40); // (read only once they're all there: asked anything while it's still making some, Windows answered after eleven seconds)
+    if (on) this.handOver(this.early ? 8 : 24);
     if (on) { this.waiting(all.reduce((n, p) => n + 0.9 * +p.isReady() + 0.09 * +this.met.has(p), 0) / all.length); this.came = this.frames; } return on;
   }
-  private came = 0; private marked = false;
+  private came = 0;
   private met = new WeakSet<Program>();
   /** Has three.js read what those take in that are ready, for no more than `ms`: all at once it's a stop of a second and more, in the title screen or as the first picture comes. Whether there's more of them. */
   private readUp(all: Iterable<Program>, ms: number): boolean {
