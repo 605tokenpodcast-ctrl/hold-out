@@ -103,7 +103,7 @@ for sd, side in ((1, 'R'), (-1, 'L')) if Y else ():
 # Each feather is baked into the picture of the skin as well, so the bird looks feathered from any distance and with any number of them drawn.
 for n, (V, F, N, C) in ((n, H[n]) for n in ('body', 'folded') if n in H):
     v, f, c = grown(*frames[n]); hi, i = next((q[0], i) for i, q in enumerate(pairs) if q[1] is low[n]); bpy.data.objects.remove(hi); pairs[i] = (mesh(n + '_hi', b(np.concatenate([V, v])), np.concatenate([F, f + len(V)]), col=np.concatenate([lin(C) * Q.get('under', 1.0), c])), *pairs[i][1:])
-unwrap([lo for _, lo, *_ in pairs], margin=0.006); unwrap([low[n] for n in low if n in WET]); im = bake(pairs, name, 2048, T + name, margin=5); tick('baked')
+unwrap([lo for _, lo, *_ in pairs], margin=0.006, snug=True); unwrap([low[n] for n in low if n in WET]); im = bake(pairs, name, 2048, T + name, margin=5); tick('baked')
 for hi, *_ in pairs: bpy.data.objects.remove(hi)
 bones = [(q[0], q[1], q[2]) for q in S['bones']]; rig = armature(bones); skin = surface('hide', im['EMIT'], im['NORMAL'], 0.95); objs = [rig]
 for n, o in low.items():

@@ -12,7 +12,7 @@ for n, _, _, _, _, want, reach, *_ in Q['parts']:
         import bmesh; m_ = bmesh.new(); m_.from_mesh(lo.data); bmesh.ops.dissolve_degenerate(m_, dist=Q['tidy'], edges=m_.edges[:]); bmesh.ops.triangulate(m_, faces=m_.faces[:]); m_.to_mesh(lo.data); m_.free()
     if n in WET: continue                                           # one colour each: no need of the picture
     hi = mesh(n + '_hi', b(V), F, col=lin(C), attrs=dict(mixk=step(knee * 1.0, knee * 0.8, V[:, 1]))); pairs.append((hi, lo, {'EMIT': furc if n == 'body' and 'clumps' not in Q else colr, 'NORMAL': plain if 'clumps' in Q else fine.get(n, plain)}, reach))
-unwrap([lo for _, lo, *_ in pairs], margin=0.006, close=Q.get('close')); tick('unwrapped'); unwrap([low[n] for n in low if n in WET])
+unwrap([lo for _, lo, *_ in pairs], margin=0.006, close=Q.get('close'), snug=True); tick('unwrapped'); unwrap([low[n] for n in low if n in WET])
 im = bake(pairs, name, 2048, T + name, margin=5); tick('baked')
 for hi, *_ in pairs: bpy.data.objects.remove(hi)
 bones = [(q[0], q[1], q[2]) for q in S['bones']]; names = [q[0] for q in bones]; rig = None if down_ else armature(bones); skin = surface('hide', im['EMIT'], im['NORMAL'], 0.95); objs = [rig] if rig else []

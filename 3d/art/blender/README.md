@@ -11,6 +11,7 @@ game's own files; run it from anywhere.
 | `flora2.py` | what stands on that picture: the birch's trunk, limbs and sprays, the undergrowth, and a young spruce on the spruce's needles |
 | `rocks.py` | boulders and loose stones from Poly Haven's scans (`python rocks.py <folder with m/ in it>`; which ones: `../CREDITS.md`): stood up, sunk, given moss where it would gather, cut down, and their own light and dark, relief and moss baked on to one picture that only the game's stone reads (`rockMat` in `../../src/scans.ts`) |
 | `wild_forms.py`, `wild.py` | a moss cushion, mushrooms, a dead tree and a felled one's stump, sculpted and baked on to one picture |
+| `anatomy.py` | what every animal's trunk, neck and limbs are made from: a `Loft` runs smoothly through rows of (x, y, z, side, fore, aft), so a thigh is one form from hip to stifle. Two lofts melt together with `union`/`smin`: too small a softness where the shank leaves the thigh shows as a ring. Shoulder, elbow, hip, stifle and hock stand where a skeleton has them (proportions compared with photographs and, for the dog family, with the open dog skeleton in dm_control, Apache 2.0; nothing of it is in here), and those are the joints in `../beasts.py`: move one and the other has to follow |
 | `moose_form.py`, `moose1.py` | the moose's solids and a dense sculpt of them, painted |
 | `moose2.py` | the light moose: cut down, unwrapped, the sculpt baked on to it, hung on the game's joints, and its coat laid in locks |
 | `beast_forms.py` (the deer and the wolf in `deer_form.py`, `wolf_form.py`), `beast1.py`, `beast2.py` | the bear, the deer and the wolf the same way, one name at a time: `python beast1.py wolf; python beast2.py wolf`, then `pictures.py <tex> <glb> wolf` and `../models.mjs <glb> wolf`. A form's `loose` says how much of the skin beside a leg is the body's own and stays behind as the leg goes (the hare's: a leap dragged its belly out in a sheet) |
@@ -36,6 +37,7 @@ The survivor in the game now is a later one, made on the desktop PC from the `.b
 `../face.py` takes its pictures and tables out of the file they give, then `../models.mjs <folder> survivor` packs it; `all.sh` alone would bring the old one back, and the tests would say so.
 After every `../models.mjs <folder> survivor`, run `python ../bulk.py`: it pads the clothes to a winter's thickness and draws the hat in to the head, on the packed file (it marks the file, and won't do it twice).
 Then put `face.webp` and `face_n.webp` back as `../face.py` made them and run `python ../scanface.py <folder with the scan>`: it lays a real head scan's skin and shape on the face (it marks the file too), and makes `face_shaven.webp`, the medics' face.
+Last, `python ../fitted.py`: it pulls the hat down over the tops of the ears and lays the buckles on their straps (marked too).
 If the clothes' picture changes, measure again how light each part is on it (`own` in `MADE`, `../../src/figure.ts`).
 
 The bow, the slingshot, the arrow and your gloves (`bow.bin`, `bow.webp`, `bow_n.webp`, drawn by `../../src/bow.ts`) were made the same way on the desktop PC; `bow-hands.blend` and

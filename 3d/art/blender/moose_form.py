@@ -1,5 +1,4 @@
-from sculpt import *
-from beasts import *
+from anatomy import *
 def along_head(o):
     """A place on the head by its own lines: `s` down the face from between the ears, `t` off it toward the brow."""
     return -0.915 * o[:, 2] - 0.404 * o[:, 1], 0.915 * o[:, 1] - 0.404 * o[:, 2]
@@ -7,8 +6,15 @@ def hd_(x, s, t): return A([x, -0.404 * s + 0.915 * t, -0.915 * s - 0.404 * t])
 def lip_line(s): return -0.07 + 0.016 * np.clip((s - 0.42) / 0.2, 0, 1.2) ** 1.5          # the mouth's `t` along the face
 EYE, NOSTRIL = A([0.1, 0.022, -0.155]), hd_(0.082, 0.56, 0.02)
 import beasts; from figure import spin
-MF = [(0.15, 1.5, -0.56, 0.16), (0.19, 1.1, -0.42, 0.098), (0.172, 0.64, -0.53, 0.058), (0.17, 0.2, -0.5, 0.04), (0.172, 0.055, -0.56, 0.046)]
-MHN = [(0.14, 1.42, 0.64, 0.2), (0.205, 1.06, 0.46, 0.145), (0.165, 0.68, 0.84, 0.05), (0.165, 0.2, 0.75, 0.042), (0.168, 0.055, 0.68, 0.047)]
+MF = [(0.16, 1.4, -0.65, 0.16), (0.2, 1.06, -0.46, 0.098), (0.171, 0.62, -0.474, 0.058), (0.169, 0.235, -0.484, 0.04), (0.171, 0.055, -0.55, 0.046)]                   # shoulder, elbow, wrist, fetlock, toe
+MHN = [(0.13, 1.42, 0.62, 0.2), (0.2, 1.03, 0.43, 0.145), (0.166, 0.68, 0.72, 0.05), (0.165, 0.235, 0.69, 0.042), (0.167, 0.055, 0.622, 0.047)]                 # hip, stifle, hock, fetlock, toe
+def rope(m, *k):
+    """Stretches end to end, each place with its thickness."""
+    d = None
+    for a, b in zip(k, k[1:]): q = limb(m, A(a[:3]), A(b[:3]), a[3], b[3]); d = q if d is None else np.minimum(d, q)
+    return d
+def groove(m, a, b, w, deep):
+    a, b = A(a), A(b); e = b - a; t = np.clip((m - a) @ e / e.dot(e), 0, 1); return deep * bump(np.linalg.norm(m - a - t[:, None] * e, axis=1), 0, w) * np.sin(np.pi * np.clip(0.12 + 0.76 * t, 0, 1))
 def ml(m, a, b, ra, rb): return limb(m, A(a), A(b), ra, rb)
 def skull(V):
     """How much each place goes with the head alone, whatever the neck does (0..1): all of the face, or the eyes, which do, stand out of it."""
@@ -19,31 +25,36 @@ def eyecap(p):
 def nostril(f):
     """The hole of the right nostril; `f`: places as (out, down the face, off it)."""
     return smin(ball(f, A([0.096, 0.572, -0.002]), [0.034, 0.018, 0.026]), limb(f, A([0.094, 0.562, 0.012]), A([0.09, 0.512, 0.042]), 0.0155, 0.006), 0.012)
+TRUNK = Loft([(0, 1.48, 0.84, 0.1, 0.14, 0.17), (0, 1.46, 0.72, 0.17, 0.215, 0.26), (0, 1.45, 0.5, 0.225, 0.27, 0.3), (0, 1.435, 0.25, 0.265, 0.322, 0.325, 2, 2.1), (0, 1.43, -0.02, 0.288, 0.378, 0.365, 2, 2), (0, 1.44, -0.27, 0.278, 0.465, 0.41, 1.7, 1.85), (0, 1.47, -0.47, 0.235, 0.522, 0.425, 1.55, 1.8), (0, 1.5, -0.64, 0.19, 0.475, 0.36, 1.55, 1.9), (0, 1.53, -0.8, 0.12, 0.27, 0.23)])
+NECK = Loft([(0, 1.56, -0.5, 0.175, 0.35, 0.36), (0, 1.63, -0.78, 0.172, 0.31, 0.35), (0, 1.735, -1.02, 0.15, 0.24, 0.3), (0, 1.85, -1.25, 0.116, 0.16, 0.2)])
+BLADE = Loft([(0.09, 1.79, -0.31, 0.05, 0.09, 0.1), (0.165, 1.6, -0.43, 0.075, 0.11, 0.13), (0.182, 1.42, -0.62, 0.08, 0.09, 0.1)])
+ARM = Loft([(0.182, 1.43, -0.63, 0.085, 0.08, 0.1), (0.212, 1.24, -0.56, 0.08, 0.09, 0.14), (0.205, 1.08, -0.465, 0.062, 0.068, 0.088)]); TRICEPS = Loft([(0.165, 1.6, -0.3, 0.07, 0.11, 0.09), (0.208, 1.36, -0.335, 0.08, 0.14, 0.09), (0.206, 1.13, -0.395, 0.052, 0.085, 0.05)])
+FORE = Loft([(0.205, 1.15, -0.47, 0.082, 0.092, 0.11), (0.195, 1.05, -0.468, 0.071, 0.077, 0.092), (0.182, 0.9, -0.47, 0.059, 0.062, 0.072), (0.1745, 0.76, -0.472, 0.0475, 0.047, 0.053), (0.172, 0.69, -0.474, 0.05, 0.046, 0.052, 2.5, 2), (0.171, 0.62, -0.474, 0.052, 0.049, 0.056, 2.6, 2), (0.17, 0.55, -0.475, 0.04, 0.036, 0.05, 2.3, 2), (0.1695, 0.42, -0.478, 0.0345, 0.0325, 0.045), (0.169, 0.3, -0.481, 0.0355, 0.0335, 0.046), (0.169, 0.235, -0.486, 0.0425, 0.0395, 0.05), (0.17, 0.165, -0.51, 0.0365, 0.036, 0.04), (0.171, 0.09, -0.54, 0.044, 0.046, 0.044)])
+RUMP = Loft([(0.09, 1.56, 0.26, 0.08, 0.08, 0.12), (0.13, 1.575, 0.46, 0.1, 0.12, 0.14), (0.11, 1.54, 0.66, 0.095, 0.125, 0.15), (0.08, 1.49, 0.8, 0.075, 0.09, 0.12)])
+THIGH = Loft([(0.14, 1.5, 0.6, 0.1, 0.19, 0.25), (0.17, 1.3, 0.575, 0.11, 0.2, 0.28), (0.192, 1.13, 0.54, 0.1, 0.165, 0.25), (0.202, 1.01, 0.515, 0.082, 0.115, 0.19), (0.197, 0.93, 0.53, 0.058, 0.07, 0.115)])
+SHANK = Loft([(0.202, 1.05, 0.462, 0.083, 0.092, 0.15), (0.194, 0.93, 0.53, 0.067, 0.071, 0.125), (0.18, 0.83, 0.61, 0.05, 0.051, 0.09, 2, 1.7), (0.1695, 0.74, 0.685, 0.041, 0.042, 0.074, 2, 1.5), (0.166, 0.67, 0.72, 0.047, 0.045, 0.062, 2.3, 1.7), (0.165, 0.6, 0.724, 0.04, 0.037, 0.053), (0.165, 0.44, 0.711, 0.0345, 0.0325, 0.047), (0.165, 0.3, 0.697, 0.0355, 0.0335, 0.046), (0.165, 0.235, 0.69, 0.0425, 0.04, 0.05), (0.166, 0.165, 0.663, 0.0365, 0.036, 0.04), (0.167, 0.09, 0.633, 0.044, 0.046, 0.044)])
 def body(p):
+    """High in the shoulder, sloping to the rump, the chest hanging well clear of knees a third of the way up, and everything below them bone and tendon."""
     m = mirror(p); x, y, z = p.T; ax = m[:, 0]
-    d = sweep(p, [(0.75, 1.45, 0.195, 0.262), (0.42, 1.442, 0.262, 0.303), (0.05, 1.43, 0.288, 0.332), (-0.32, 1.46, 0.268, 0.375), (-0.62, 1.52, 0.2, 0.36)])
-    d = smin(d, ball(spin(p, A([0, 1.78, -0.5]), x=-0.1), A([0, 1.775, -0.5]), [0.105, 0.19, 0.55]), 0.25)                                       # hump
-    d = smin(d, sweep(p, [(-0.52, 1.565, 0.2, 0.37), (-0.84, 1.655, 0.175, 0.315), (-1.1, 1.76, 0.145, 0.245), (-1.32, 1.885, 0.108, 0.15)]), 0.12)
-    d = smin(d, ball(spin(m, A([0.17, 1.5, -0.48]), x=0.28), A([0.17, 1.5, -0.48]), [0.095, 0.36, 0.17]), 0.06)  # shoulder blade
-    d = smin(d, ml(m, (0.2, 1.36, -0.62), (0.2, 1.1, -0.45), 0.095, 0.085), 0.05)                              # upper arm
-    d = smin(d, ball(p, A([0, 1.22, -0.62]), [0.17, 0.17, 0.12]), 0.09)                                      # breast
-    d = smin(d, ball(spin(m, A([0.165, 1.3, 0.64]), x=-0.3), A([0.165, 1.3, 0.64]), [0.105, 0.34, 0.24]), 0.06)  # thigh
-    d = smin(d, ball(m, A([0.13, 1.62, 0.42]), [0.07, 0.07, 0.1]), 0.09)                                       # hip bone
-    d = smin(d, chain(p, MF), 0.05); d = smin(d, chain(p, MHN), 0.07)
-    d = smin(d, ml(m, (0.18, 0.98, 0.74), (0.166, 0.74, 0.885), 0.05, 0.024), 0.03)                            # tendon to the hock
-    d = smin(d, ml(m, (0.165, 0.69, 0.875), (0.166, 0.3, 0.785), 0.026, 0.021), 0.02); d = smin(d, ml(m, (0.17, 0.6, -0.495), (0.17, 0.24, -0.468), 0.022, 0.02), 0.018)
-    d = smin(d, ball(m, A([0.171, 0.66, -0.555]), [0.056, 0.075, 0.05]), 0.03)                                 # knee
-    for zz in (-0.47, 0.78):                                                                                  # fetlock and dewclaws
-        d = smin(d, ball(m, A([0.17, 0.19, zz - 0.02]), [0.047, 0.05, 0.05]), 0.02)
-        for s in (-1, 1): d = smin(d, ml(m, (0.17 + s * 0.024, 0.165, zz + 0.008), (0.17 + s * 0.028, 0.125, zz + 0.016), 0.015, 0.009), 0.008)
-    d += 0.024 * bump(z, 0.33, 0.09) * step(1.5, 1.2, y) * step(0.1, 0.25, ax)                                # flank
-    d += 0.01 * bump(z + 0.25 * (y - 1.4), -0.24, 0.05) * step(1.7, 1.5, y) * step(1.05, 1.2, y) * step(0.12, 0.22, ax)  # behind the shoulder
-    d -= 0.006 * np.sin((z + 0.3 * (y - 1.3)) * 62) * bump(z, 0.08, 0.2) * bump(y, 1.42, 0.17) * step(0.15, 0.24, ax)   # ribs, just
+    d = smin(TRUNK(p), NECK(p), 0.12); d = smin(d, union(m, 0.07, BLADE, ARM, TRICEPS), 0.08); d = smin(d, FORE(m), 0.045); d = smin(d, union(m, 0.07, RUMP, THIGH), 0.09); d = smin(d, SHANK(m), 0.1)
+    d = smin(d, rope(m, (0.15, 1.3, 0.75, 0.095), (0.18, 1.12, 0.715, 0.085), (0.184, 0.96, 0.67, 0.07), (0.18, 0.86, 0.685, 0.048), (0.17, 0.77, 0.735, 0.03)), 0.075)                 # the hamstring, running down into the tendon
+    d = smin(d, ball(m, A([0.166, 0.735, 0.772]), [0.026, 0.05, 0.023]), 0.025); d = smin(d, rope(m, (0.166, 0.725, 0.77, 0.0195), (0.18, 0.94, 0.665, 0.032)), 0.03)        # the point of the hock
+    d = smin(d, ball(spin(p, A([0, 1.27, -0.68]), x=-0.5), A([0, 1.27, -0.68]), [0.145, 0.22, 0.12]), 0.11)                                              # breast
+    d = smin(d, ball(m, A([0.205, 1.1, -0.385]), [0.034, 0.05, 0.034]), 0.03); d = smin(d, ball(m, A([0.203, 1.05, 0.395]), [0.055, 0.065, 0.048]), 0.04)      # the points of the elbow and the stifle
+    d = smin(d, ball(m, A([0.171, 0.635, -0.418]), [0.026, 0.042, 0.02]), 0.025)                                     # the bone behind the wrist
+    d -= 0.022 * bump(np.linalg.norm(m - A([0.18, 1.66, 0.4]), axis=1), 0, 0.065)                                        # the point of the hip
+    for zz in (-0.484, 0.692):                                                                                # dewclaws
+        for s in (-1, 1): d = smin(d, ml(m, (0.168 + s * 0.022, 0.205, zz + 0.03), (0.168 + s * 0.026, 0.165, zz + 0.042), 0.0155, 0.0095), 0.01)
+    d += groove(m, (0.22, 1.72, -0.2), (0.28, 1.2, -0.25), 0.05, 0.012) + groove(m, (0.1, 1.86, -0.66), (0.19, 1.45, -0.77), 0.06, 0.008) + groove(m, (0.2, 1.62, -0.36), (0.28, 1.3, -0.47), 0.04, 0.005)      # behind the shoulder, before it, and through it
+    d += groove(m, (0.22, 1.5, 0.74), (0.25, 1.1, 0.66), 0.04, 0.009) + groove(m, (0.24, 1.5, 0.5), (0.29, 1.15, 0.54), 0.045, 0.006)                 # the seams of the thigh
+    d += groove(m, (0.2, 0.56, 0.715), (0.198, 0.3, 0.688), 0.01, 0.003) + groove(m, (0.204, 0.53, -0.462), (0.203, 0.3, -0.465), 0.01, 0.003)           # between bone and tendon
+    d += 0.026 * bump(z, 0.3, 0.1) * step(1.5, 1.2, y) * step(0.1, 0.25, ax)                                   # flank
+    d -= 0.005 * np.sin((z + 0.3 * (y - 1.3)) * 62) * bump(z, 0.05, 0.17) * bump(y, 1.42, 0.17) * step(0.15, 0.24, ax)   # ribs, just
     # ---- head
     o = p - MH; q = mirror(o); ox, oy, oz = o.T; qx = q[:, 0]
     # The skull, then a deep, slightly arched face, waisted ahead of the eyes; the end swells to a soft bulb, and the upper lip hangs well past the lower.
     s, t = along_head(o); f = np.stack([qx, s, t], 1); rows = [hd_(0, a, c)[[2, 1]].tolist() + [w, k] for a, c, w, k in ((0.15, 0.047, 0.104, 0.143), (0.26, 0.044, 0.081, 0.131), (0.36, 0.043, 0.069, 0.118), (0.45, 0.04, 0.074, 0.124), (0.53, 0.03, 0.084, 0.131), (0.6, 0.012, 0.087, 0.13), (0.72, -0.02, 0.08, 0.1))]
-    h = sweep(o, [(0.1, 0.0, 0.1, 0.137), (-0.05, 0.012, 0.118, 0.148)] + [tuple(r) for r in rows], 30)
+    h = loft(o, [(0.1, 0.0, 0.1, 0.137), (-0.05, 0.012, 0.118, 0.148)] + [tuple(r) for r in rows])
     h = smin(h, ball(f, A([0.038, 0.56, 0.005]), [0.052, 0.09, 0.1]), 0.05)                                     # full, soft sides to the nose
     h = smin(h, ball(f, A([0.036, 0.6, -0.075]), [0.05, 0.075, 0.058]), 0.04)                                 # the lip hangs over
     h = smax(h, s - 0.665 + np.where(t > 0.0, 4.6, 1.6) * t ** 2 + 2.4 * qx * qx, 0.05)               # the end: round above, and falling back below
@@ -108,6 +119,11 @@ def col_antler(p, n):
     for d, k in tines(m, f): far = np.where(d < best, k, far); best = np.minimum(best, d)
     c = lay(c, '#a8967c', step(0.3, 0.65, far) * step(0.02, 0.006, best) * 0.8); c = lay(c, '#d9cfbb', step(0.55, 0.9, far) * step(0.02, 0.006, best) * 0.9)
     return np.clip(c * (0.84 + 0.32 * (0.5 + 0.5 * noise(p, 22)))[:, None], 0, 1)
+def moose_flow(p):
+    """Which way the hair lies: back along the body, hanging down the sides of the chest and the neck, down the legs, and back from the nose."""
+    y, z = p[:, 1], p[:, 2]; o = p - MH; d = np.tile([0.0, -0.42, 1.0], (len(p), 1)); to = lambda d, v, k: d + (A(v) - d) * np.clip(k, 0, 1)[:, None]
+    d = to(d, [0, -0.9, 0.7], step(-0.55, -0.8, z) * step(1.95, 1.7, y)); d = to(d, [0, -1.0, 0.45], step(0.35, 0.65, z) * step(1.55, 1.25, y)); d = to(d, [0, -1.0, 0.16], step(1.15, 0.9, y))
+    return to(d, [0, 0.45, 1.0], step(0.05, -0.05, o[:, 2]) * step(-1.24, -1.34, z))
 def col_body(p, n):
     y, z = p[:, 1], p[:, 2]; o = p - MH; m = mirror(o); w = smooth_noise(p, 5) * 0.09; y = y + w; c = np.tile(rgb('#262220'), (len(p), 1)); s, t = along_head(o); up = n[:, 1]
     # Black below and between the legs, grizzled grey brown over the hump, along the back and on the haunch; every change is a long, uneven fade.

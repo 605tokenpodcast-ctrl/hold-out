@@ -188,8 +188,8 @@ interface Foot { x: number; y: number; z: number; down: boolean; /** What it sta
 /** How each kind of four-footed animal goes: strides a second when slow and per m/s more, speeds (m/s) it breaks into a trot and a gallop, how high it lifts its feet, how much its back works. */
 interface Gait { f0: number; f1: number; trot: number; run: number; lift: number; flex: number; /** A hare: both hind feet together, flat on the ground from toe to heel. */ bound?: boolean; /** How much it rolls its hips and shoulders, walking. */ roll: number; /** How low its nose comes to feed (metres), and how much of a trot's crossed pairs it has (a bear ambles, both feet of a side nearly together). */ feed: number; amble?: boolean; /** How far its front comes down with it to feed (radians). */ stoop?: number; /** How far its feet fly out ahead and behind at a run, and how high it leaps (shares of its height). */ stretch?: number; leap?: number }
 const GAIT: Partial<Record<Beast, Gait>> = {
-  moose: { f0: 0.5, f1: 0.2, trot: 2.4, run: 9, lift: 0.2, flex: 0.05, roll: 0.8, feed: 0.3 }, deer: { f0: 0.7, f1: 0.24, trot: 2, run: 5, lift: 0.13, flex: 0.14, roll: 0.8, feed: 0.05 }, bear: { f0: 0.5, f1: 0.3, trot: 3, run: 4.5, lift: 0.09, flex: 0.12, roll: 2, feed: 0.12, amble: true },
-  wolf: { f0: 0.9, f1: 0.34, trot: 1.5, run: 5.5, lift: 0.075, flex: 0.17, roll: 1.1, feed: 0.24 }, fox: { f0: 1.1, f1: 0.42, trot: 1.2, run: 4.6, lift: 0.055, flex: 0.2, roll: 1, feed: 0.05, stoop: -0.32 }, hare: { f0: 1.5, f1: 0.24, trot: 0.2, run: 0.4, lift: 0.045, flex: 0.2, bound: true, roll: 0.6, feed: 0.03, stretch: 0.6, leap: 0.2, stoop: -0.25 }, otter: { f0: 1.3, f1: 0.7, trot: 0.9, run: 2, lift: 0.03, flex: 0.26, roll: 1.6, feed: 0.03 },
+  moose: { f0: 0.5, f1: 0.2, trot: 2.4, run: 9, lift: 0.2, flex: 0.05, roll: 0.8, feed: 0.3 }, deer: { f0: 0.7, f1: 0.24, trot: 2, run: 5, lift: 0.13, flex: 0.14, roll: 0.8, feed: 0.05, stoop: -0.19 }, bear: { f0: 0.5, f1: 0.3, trot: 3, run: 4.5, lift: 0.09, flex: 0.12, roll: 2, feed: 0.12, amble: true },
+  wolf: { f0: 0.9, f1: 0.34, trot: 1.5, run: 5.5, lift: 0.075, flex: 0.17, roll: 1.1, feed: 0.24 }, fox: { f0: 1.1, f1: 0.42, trot: 1.2, run: 4.6, lift: 0.055, flex: 0.2, roll: 1, feed: 0.05, stoop: -0.19 }, hare: { f0: 1.5, f1: 0.24, trot: 0.2, run: 0.4, lift: 0.045, flex: 0.2, bound: true, roll: 0.6, feed: 0.03, stretch: 0.6, leap: 0.2, stoop: -0.25 }, otter: { f0: 1.3, f1: 0.7, trot: 0.9, run: 2, lift: 0.03, flex: 0.26, roll: 1.6, feed: 0.03 },
 };
 /** When each foot lands in the stride (hind left, hind right, fore left, fore right), and the share of it on the ground. */
 const WALK = [0, 0.5, 0.22, 0.72], TROT = [0, 0.5, 0.5, 1], AMBLE = [0, 0.5, 0.13, 0.63], RUN = [0, 0.13, 0.52, 0.66], BOUND = [0, 0.04, 0.5, 0.62];
@@ -197,16 +197,12 @@ const WALK = [0, 0.5, 0.22, 0.72], TROT = [0, 0.5, 0.5, 1], AMBLE = [0, 0.5, 0.1
 const HANG: Partial<Record<Beast, number>> = { moose: -0.32, deer: -0.3, fox: -0.12, wolf: -0.12, bear: -0.18 };
 /** How it carries itself besides the way it was sculpted, still or slow and then flat out: how far its hips come down (a share of its height), and how far up its hips, spine, chest, the neck's two joints and the head turn. */
 const STANCE: Partial<Record<Beast, [number[], number[]]>> = {
+  wolf: [[0, 0, 0, 0, 0.13, 0.1, -0.14], [0, 0, 0, 0, -0.06, -0.04, 0.06]],
   otter: [[0, 0.3, -0.25, -0.5, 0, 0, 0.42], [0, 0.3, -0.25, -0.5, 0, 0, 0.42]], hare: [[0.2, 0.2, -0.1, -0.25, -0.1, 0.1, 0.1], [0.05, -0.3, 0.1, 0, -0.35, -0.2, 0.65]],
 };
 /** An otter on its feet carries its tail clear of the ground: out level behind it, and then up a little towards the tip. How far each joint turns (radians). */
 const CARRIED = [-0.32, -0.16, -0.1];
 const UPRIGHT = [[0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0]];
-/**
- * How it stands on its hind legs, against how it was sculpted, which is a little crouched: how far further back the feet are, how much higher the hips (shares of
- * the leg), and how much more upright the shank (radians). Less at a trot and none flat out.
- */
-const SET: Partial<Record<Beast, [number, number, number]>> = { moose: [0.1, 0.02, 0.14], deer: [0.12, 0.01, 0.16], wolf: [0.12, 0.03, 0.26], fox: [0.12, 0.03, 0.2], bear: [0.1, 0.02, 0.2] };
 /** Which way each length of its hind leg points then: the thigh, the shank, the foot and the toes. */
 const STREAM = [[-0.75, 0.66], [-0.32, 0.95], [-0.25, 0.97], [-0.15, 0.99]].map(([y, z]) => Math.atan2(z, y));
 const angle = (y: number, z: number) => Math.atan2(z, y);
@@ -216,7 +212,7 @@ function feed(kind: Beast): number[] {
   let f = feeding.get(kind);
   if (f) return f;
   const at = (n: string) => { const b = shapes.get(kind)!.head.bones.find((q) => q[0] === n)!; return [b[3], b[4], b[6], b[7]]; };
-  const c = at('chest'), p = at('pelvis'), a = at('neck0'), b = at('neck1'), h = at('head'), low = GAIT[kind]!.feed, share = kind === 'deer' ? 0.86 : kind === 'fox' || kind === 'hare' ? 0.4 : 0.56, chest = kind === 'hare' || kind === 'otter' ? -0.12 : kind === 'deer' ? -0.36 : -0.24, nose = angle(h[2] - h[0], h[3] - h[1]), long = Math.hypot(h[2] - h[0], h[3] - h[1]), bow = GAIT[kind]!.stoop ?? 0;
+  const c = at('chest'), p = at('pelvis'), a = at('neck0'), b = at('neck1'), h = at('head'), low = GAIT[kind]!.feed, share = kind === 'deer' ? 0.72 : kind === 'fox' || kind === 'hare' ? 0.4 : 0.56, chest = kind === 'hare' || kind === 'otter' ? -0.12 : kind === 'deer' ? -0.46 : -0.24, nose = angle(h[2] - h[0], h[3] - h[1]), long = Math.hypot(h[2] - h[0], h[3] - h[1]), bow = GAIT[kind]!.stoop ?? 0;
   // The face ends up steep, but not tucked under: nose down and a little ahead.
   const face = wrap(-Math.PI + (kind === 'deer' ? 0.3 : kind === 'fox' || kind === 'hare' ? 0.95 : 0.5) - nose), y = (n: number) => { const t = bow + chest, t0 = t + n * share, t1 = t + n; return p[0] + (c[0] - p[0]) * Math.cos(bow) - (c[1] - p[1]) * Math.sin(bow) + (a[0] - c[0]) * Math.cos(t) - (a[1] - c[1]) * Math.sin(t) + (b[0] - a[0]) * Math.cos(t0) - (b[1] - a[1]) * Math.sin(t0) + (h[0] - b[0]) * Math.cos(t1) - (h[1] - b[1]) * Math.sin(t1) + long * Math.cos(nose + face); };
   let n = 0; while (y(n) > low && (n > -0.8 || y(n - 0.02) < y(n))) n -= 0.02; // and no further than hanging straight down
@@ -226,7 +222,7 @@ function feed(kind: Beast): number[] {
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** How a moose lies in its bed: how far its trunk comes down (metres), and which way each long bone of a leg then lies, from the hip or shoulder down (`angle`): the hind foot forward along the ground, the fore one folded back under the brisket. */
-const BEDDED = { down: 0.86, hind: [-2.21, 1.95, -1.65, -1.6], fore: [2.53, -1.99, 1.64, 1.6] };
+const BEDDED = { down: 1.0, hind: [-2.1, 1.75, -1.65, -1.6], fore: [2.3, -1.62, 1.7, 1.62] };
 
 export class Creature {
   readonly root = new THREE.Group();
@@ -393,9 +389,9 @@ export class Creature {
     const rise = H * (0.011 - 0.032 * trot) * pace, hips = Math.cos(2 * mid(0)) * rise, withers = Math.cos(2 * mid(2)) * rise, leap = moving * run * H * (G.leap ? G.leap * clamp(v / 4) : 0.09) * Math.max(G.bound ? -0.3 : -1, Math.sin(ph - 1.1)), rock = moving * run * G.flex, roll = G.roll * pace * (1 - 0.4 * trot);
     const long = L0.p[0][1] - this.legs[2].p[0][1], sway = Math.sin(this.t * 0.45 + Math.sin(this.t * 0.17) * 2) * (1 - moving), sink = clamp(this.turn * v * 0.018, -0.14, 0.14);
     // How it carries itself just now: from standing still to flat out, less as it feeds, when its front comes down instead.
-    const F0 = feed(this.kind)[0], pose = STANCE[this.kind] ?? UPRIGHT, set = SET[this.kind] ?? [0, 0, 0], still = (1 - 0.6 * trot) * (1 - run), W = this.hold, quick = clamp(v / Math.max(3, G.run)); this.sag += (down * F0 - this.sag) * Math.min(1, dt * 8);
+    const F0 = feed(this.kind)[0], pose = STANCE[this.kind] ?? UPRIGHT, W = this.hold, quick = clamp(v / Math.max(3, G.run)); this.sag += (down * F0 - this.sag) * Math.min(1, dt * 8);
     for (let i = 0; i < W.length; i++) W[i] = (pose[0][i] + (pose[1][i] - pose[0][i]) * quick) * (1 - down) * (1 - this.afloat) + (i === 1 ? (G.stoop ?? 0) * this.sag / F0 : 0);
-    this.back ??= B.pelvis.position.z; B.pelvis.position.set(sway * H * 0.012 + Math.cos(mid(0)) * -0.008 * H * roll, this.rest + hips + leap - moving * run * H * 0.05 - this.give - W[0] * H + set[1] * still * H, this.back);
+    this.back ??= B.pelvis.position.z; B.pelvis.position.set(sway * H * 0.012 + Math.cos(mid(0)) * -0.008 * H * roll, this.rest + hips + leap - moving * run * H * 0.05 - this.give - W[0] * H, this.back);
     B.pelvis.rotation.set(W[1] + rock * 0.9 * Math.sin(ph + 1.1) + (withers - hips) / long, -0.055 * roll * Math.cos(ph - land(0) * TAU), -0.035 * roll * Math.cos(mid(0)) - sway * 0.018 + sink);
     const bend = clamp(this.turn * 0.07, -0.22, 0.22), yawF = -0.045 * roll * Math.cos(ph - land(2) * TAU), rollF = -0.035 * roll * Math.cos(mid(2)) + sink + sway * 0.012, P = B.pelvis.rotation;
     B.spine.rotation.set(W[2] - rock * 0.75 * Math.sin(ph + 1.4), (yawF - P.y) * 0.5 + bend, (rollF - P.z) * 0.5 + this.now.sway * 0.03); B.chest.rotation.set(W[3] - rock * 0.6 * Math.sin(ph + 1.4) + this.sag, (yawF - P.y) * 0.5 + bend, (rollF - P.z) * 0.5);
@@ -411,7 +407,7 @@ export class Creature {
       const F = L.foot ??= { x: 0, y: 0, z: 0, down: true, ground: null, s: 0, x0: 0, z0: 0, small: false, hip: hx.clone(), out: 0, push: 0 }, u0 = this.phase - land(i), u = u0 - Math.floor(u0), sp = (u - duty) / (1 - duty);
       // The ground goes by under it, and round.
       if (F.down) { const ax = X + F.x - dx, az = toe0[1] + F.z - dz; F.x = ax * cr - az * sr - X; F.z = ax * sr + az * cr - toe0[1]; if (Math.hypot(F.x, F.z) > H * 2 || !hang) { F.x = 0; F.z = 0; F.ground = null; } }
-      const own = slope + (L.hind ? set[0] * still * H : 0), stand = own + (L.hind ? 0 : L.side * H * 0.13 * down * (G.bound ? 0 : 1)), lead = going ? 0 : this.turn * 0.35, most0 = H * 0.32, ahead = going ? own - reach * (G.bound && L.hind ? 0.3 : 0.5) : stand - clamp(X * lead, -most0, most0), side = going ? -X * 0.25 * trot * (1 - run) : clamp(toe0[1] * lead, -most0, most0); // turning where it stands, it steps on round
+      const own = slope, stand = own + (L.hind ? 0 : L.side * H * 0.17 * down * (G.bound ? 0 : 1)), lead = going ? 0 : this.turn * 0.35, most0 = H * 0.32, ahead = going ? own - reach * (G.bound && L.hind ? 0.3 : 0.5) : stand - clamp(X * lead, -most0, most0), side = going ? -X * 0.25 * trot * (1 - run) : clamp(toe0[1] * lead, -most0, most0); // turning where it stands, it steps on round
       const lift = (small: boolean) => { F.down = false; F.x0 = F.x; F.z0 = F.z; F.s = 0; F.small = small; F.out = small ? 0 : Math.max(0, sp); lifted++; };
       if (F.down) {
         if (going && u >= duty && sp < 0.55) lift(false);
@@ -430,10 +426,10 @@ export class Creature {
       F.y = F.ground === null || !hang ? 0 : clamp((F.ground - R.position.y) / Math.cos(tilt) + pz * Math.tan(tilt), -0.2 * H, 0.16 * H);
       const M = L.hind ? m : q, turn = L.hind ? turnH : turnF, st = F.down && going ? clamp((G.bound && L.hind ? 0.3 : 0.5) + (F.z - own) / Math.max(0.02, reach)) : 0, z = F.z - slope;
       if (F.down) F.push = clamp((st - 0.6) / 0.4) ** 2 * moving; const push = F.down ? F.push : F.push * (1 - clamp(F.s / 0.4)) ** 2;
-      // The shoulder blade slides: up as the leg bears weight, down and forward as it reaches out.
-      const blade = L.hind ? 0 : pace + run; hx.copy(F.hip); hx.y += H * blade * (F.down ? 0.03 * Math.sin(Math.PI * st) : -0.012 * tuck); hx.z += clamp(z, -0.4 * H, 0.4 * H) * 0.1 * blade;
+      // The shoulder blade slides: up as the leg bears weight, down and forward as it reaches out, and up again as the chest is let down between the two to feed.
+      const blade = L.hind ? 0 : pace + run; hx.copy(F.hip); hx.y += H * blade * (F.down ? 0.03 * Math.sin(Math.PI * st) : -0.012 * tuck); if (!L.hind && !G.bound) hx.y += H * 0.3 * Math.abs(this.sag) * down; hx.z += clamp(z, -0.4 * H, 0.4 * H) * 0.1 * blade;
       // The lowest long bone leans with the leg, and folds under as the foot comes through; the toe's tip stays put as the heel comes up.
-      const flat = L.hind && G.bound, k = flat ? -push * 1.1 - tuck * 0.35 : -Math.atan2(z, H) * 0.8 - (L.hind ? set[2] * still * (1 - tuck) : 0) - tuck * (L.hind ? 0.55 : 1.05) * (0.7 + 0.3 * trot) - push * (L.hind ? 0.12 : 0.2), roll4 = -tuck * (L.hind ? 0.7 : 1.1) - push * 0.75;
+      const flat = L.hind && G.bound, k = flat ? -push * 1.1 - tuck * 0.35 : -Math.atan2(z, H) * 0.8 - tuck * (L.hind ? 0.55 : 1.05) * (0.7 + 0.3 * trot) - push * (L.hind ? 0.12 : 0.2), roll4 = -tuck * (L.hind ? 0.7 : 1.1) - push * 0.75;
       // The toe, as the hip (or shoulder) sees it; the whole leg leans out or in to it from there, and the rest is worked out in the leg's own plane, down from the hip to the hock (or wrist).
       at.set(px, toe0[0] + F.y + up, pz + fly).applyMatrix4(_inv.copy(M).invert()).sub(hx);
       const ox = X - F.hip.x, r = Math.max(Math.hypot(at.x, at.y), Math.abs(ox) + 1e-4), out = clamp(Math.atan2(at.x, -at.y) - Math.asin(ox / r), -0.6, 0.6), c = L.ang[2] + k - turn, a4 = L.ang[3] + roll4 - turn;
