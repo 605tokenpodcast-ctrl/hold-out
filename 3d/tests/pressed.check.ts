@@ -77,6 +77,14 @@ describe('the ground and its pieces', () => {
     expect(P3.set(r, 3, false)).toBe(true); expect(P3.count).toBe(0); expect(P.here.value.z).toBe(0); expect(faces(land)).toEqual(was); expect(l.take(80, 80, 0.1)).toBe(0);
     P3.set(r, 2, false); expect(P3.on).toBe(true); P3.set(r, 0, true); expect(P3.on, 'nor in a hurry').toBe(false); P3.dispose();
   });
+  it('its shader can be made with all the others at the start, whatever step of the pace that is at: later, its first use would stop the game', () => {
+    const { P3 } = on(meadow()), r = { extensions: { has: () => true } } as unknown as THREE.WebGLRenderer, made = () => { const all: THREE.Mesh[] = []; P3.group.traverse((o) => { if ((o as THREE.Mesh).material === P3.material) all.push(o as THREE.Mesh); }); return all; };
+    for (const level of [5, 0, 2, 4]) {
+      P3.set(r, level, false); expect(made().length, `step ${level}`).toBeGreaterThan(0); expect(made().every((m) => m.receiveShadow)).toBe(true);
+      if (level > 2) expect(made().some((m) => m.visible)).toBe(false);
+    }
+    P3.dispose();
+  });
   it('the far picture holds all of it out to where prints lie flat', () => { expect(FAR / 2 - 1).toBeGreaterThan(EDGE[1]); expect(LEFT_FLAT).toContain(EDGE[1].toFixed(2)); });
 });
 

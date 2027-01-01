@@ -304,7 +304,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         gl_FragColor.rgb = aired(gl_FragColor.rgb, vWP, uEye);
       #endif`);
     // What the last picture tells of how much sky and sun get to this spot (frame.ts).
-    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', `occluded(vWP);\n${THREE.ShaderChunk.lights_fragment_begin.replace(SUN_ASKS, 'directLight.color *= gOcc.y * ( !( directLight.visible && receiveShadow && directionalLightShadow.shadowIntensity > 0.0 ) ? 1.0 : uSunK.x > 0.5 ? sunnyHere( directionalShadowMap[ i ], vDirectionalShadowCoord[ i ], directionalLightShadow.shadowBias ) : $1 );')}`)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', `occluded(vWP);\n${THREE.ShaderChunk.lights_fragment_begin.replace(SUN_ASKS, 'directLight.color *= gOcc.y * ( !( directLight.visible && receiveShadow && directionalLightShadow.shadowIntensity > 0.0 ) ? 1.0 : sunnyHere( directionalShadowMap[ i ], vDirectionalShadowCoord[ i ], directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius / directionalLightShadow.shadowMapSize.x ) );')}`)
       .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${p.aloof ? `#define ALOOF ${p.aloof.toFixed(2)}\n` : ''}${SUNNY}`)
       .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * creased(diffuseColor.rgb) + gBack * diffuseColor.rgb;`);
     if (p.glow) sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `${p.glow}\n#include <opaque_fragment>`);

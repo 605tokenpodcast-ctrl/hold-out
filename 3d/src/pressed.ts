@@ -122,7 +122,7 @@ export class Pressed {
   private layers: Layer[] = []; private marks = new THREE.Scene(); private inked: THREE.ShaderMaterial[] = [];
   /** The two pictures, near and far. */
   private down: THREE.WebGLArrayRenderTarget | null = null; private fresh = false; private able: boolean | null = null; private step = -1;
-  private mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>[] = []; readonly material: THREE.MeshLambertMaterial;
+  private mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>[] = []; private first: THREE.Mesh; readonly material: THREE.MeshLambertMaterial;
   /** Each square drawn finely, and what's known of it; and how much room each square has under it, once asked. */
   private fine = new Map<number, Float32Array>(); private rooms = new Map<number, number>();
   private dirty = true; private laid = true; private at = new THREE.Vector2(1e9, 0); private eye = new THREE.Vector2(1e9, 0); private till = 0; private worn = -1; private lay = '';
@@ -130,6 +130,8 @@ export class Pressed {
   /** `other`: ground someone else draws at a point in tiles (drifts and what moose have trodden). */
   constructor(private g: Game, private land: Land, private other: (x: number, y: number) => boolean) {
     this.wide = g.world.w * 2; this.material = pressedGround(land.spec);
+    // (Never seen: it's here so that the pieces' shader is made with all the others at the start (World3D.makeShaders), also where the pace only gets to them later on.)
+    const first = new THREE.Mesh(piece(1), this.material); first.geometry.instanceCount = 1; first.visible = false; first.receiveShadow = true; first.frustumCulled = false; this.group.add(this.first = first);
   }
   layer(): Layer { const l = new Layer(this); this.layers.push(l); return l; }
   /** Something that draws marks into the snow (`intoSnow`). */
@@ -220,7 +222,7 @@ export class Pressed {
   }
   /** How many squares are drawn finely now. */
   get count() { return this.fine.size; }
-  dispose() { this.drop(); this.material.dispose(); for (const m of this.inked) m.dispose(); P.here.value.z = 0; P.down.value = null; }
+  dispose() { this.drop(); this.first.geometry.dispose(); this.material.dispose(); for (const m of this.inked) m.dispose(); P.here.value.z = 0; P.down.value = null; }
 }
 
 /** A square of so many steps a side, 1 across, with a hem hanging from its edges (`y` 1 there) that hides the hairline between it and a neighbour cut coarser. */
