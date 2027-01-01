@@ -18,7 +18,7 @@ def curve(P, m):
     P = A(P); t = np.linspace(0, len(P) - 1, m); out = []
     for x in t: i = min(int(x), len(P) - 2); f = x - i; p0, p1, p2, p3 = P[max(0, i - 1)], P[i], P[i + 1], P[min(len(P) - 1, i + 2)]; out.append(.5 * (2 * p1 + (p2 - p0) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (3 * p1 - p0 - 3 * p2 + p3) * f ** 3))
     return A(out)
-def round_(B, P, r, n, m, seed, tone=BARK, lump=.05, ends=(None, None), peel=0., turns=1., flat=1., foot=None, paint=None):
+def round_(B, P, r, n, m, seed, tone=BARK, lump=.05, ends=(None, None), peel=0., turns=1., flat=1., foot=None, paint=None, grain=1.):
     """Wood along P, `r` thick from end to end. `ends`: None, or how far (in its own thickness) the break there stands out in splinters."""
     q = np.random.default_rng(seed); L = curve(P, m); t = np.linspace(0, 1, m); r = np.interp(t, np.linspace(0, 1, len(r)), r); L, T, s, o = frame(L); d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(L, axis=0), axis=1))]; v0 = q.uniform(); f = q.uniform(0, 6.28, 6); V, U, C = [], [], []; jag = q.uniform(0, 1, (2, n)) ** 2
     def at(i, a, k): w = s[i] * np.cos(a) + o[i] * np.sin(a); w = w * [1, flat, 1]; p = L[i] + w * r[i] * k; return p, w
@@ -26,7 +26,7 @@ def round_(B, P, r, n, m, seed, tone=BARK, lump=.05, ends=(None, None), peel=0.,
         for j in range(n + 1):
             a = j % n / n * 6.2832; k = 1 + .06 * np.sin(2 * a + f[0] + t[i] * 3) + .05 * np.sin(3 * a + f[1] - t[i] * 5); p, w = at(i, a, k); k += lump * rough(p * 1.0 + f[2]) * (1.6 if foot is None else 1 + 2 * foot * (1 - t[i]) ** 3); p, w = at(i, a, k); e = 0 if i == 0 else 1
             if i in (0, m - 1) and ends[e] is not None: p = p + T[i] * (1 if e else -1) * r[i] * ends[e] * .55 * jag[e, j % n]
-            V.append(p); U.append((j / n * turns, v0 + d[i] / 1.15)); bare = clamp((rough(p * .55 + f[3]) - (1 - 2.2 * peel)) * 4) if peel else 0; C.append(mix(tone, GREY, bare) * (.92 + .16 * rough(p * 1.4 + 3)) * (1 if paint is None else paint(p, w)))
+            V.append(p); U.append((j / n * turns, v0 + d[i] / 1.15 / grain)); bare = clamp((rough(p * .55 + f[3]) - (1 - 2.2 * peel)) * 4) if peel else 0; C.append(mix(tone, GREY, bare) * (.92 + .16 * rough(p * 1.4 + 3)) * (1 if paint is None else paint(p, w)))
     F = [(i * (n + 1) + j, i * (n + 1) + j + 1, (i + 1) * (n + 1) + j + 1, (i + 1) * (n + 1) + j) for i in range(m - 1) for j in range(n)]; F = outward(V, F, np.repeat(L, n + 1, 0)); B.add(V, F, np.c_[A(U)[:, 0], 1 - A(U)[:, 1]], C)
     for e, i in ((0, 0), (1, m - 1)):
         if ends[e] is None: continue
@@ -61,15 +61,31 @@ ground = lambda p, w=None: .52 + .48 * float(step(-.02, .22, p[1]))             
 # ================ torn up by the roots
 def torn(B):
     lo = B.low; T = round_(B, [(-1.36, .47, .02), (-.85, .37, .04), (-.2, .275, .0), (.5, .20, -.06), (1.2, .15, -.15), (1.92, .105, -.27)], (.255, .195, .178, .16, .14, .115), 7 if lo else 12, 5 if lo else 10, 3, ends=(None, 1.1), peel=.18, foot=1., paint=ground)
-    q = np.random.default_rng(41); c0 = A([-1.47, .47, .02]); ax = unit(A([-1, .16, -.05])); u = unit(np.cross([0, 1, 0], ax)); w = np.cross(ax, u); n = 9 if lo else 20; an = np.arange(n) / n * 6.2832; edge = 1 + .10 * np.sin(2 * an + 1.) + .08 * np.sin(3 * an + 2.2) + .06 * np.sin(5 * an + .4) + q.normal(0, .025, n); V, U, C = [], [], []; rows = ((0, .20), (.62, .17), (.98, .02), (.80, -.13), (.26, -.20)) if lo else ((0, .22), (.36, .23), (.70, .15), (.95, .06), (1.0, -.03), (.80, -.13), (.24, -.22))
+    # What came up with it: a thin plate of earth with a broken rim. On the trunk's side it's still the forest's floor (greener than it's red, which `LYING` takes for moss), with the great roots running out over it from
+    # the foot, past the rim, forking and drooping; on the other it's clods, hollows, stubs of the roots that went down, and the fine ones hanging everywhere.
+    q = np.random.default_rng(41); c0 = A([-1.47, .50, .02]); ax = unit(A([-1, .16, -.05])); u = unit(np.cross([0, 1, 0], ax)); w = np.cross(ax, u); n = 10 if lo else 40; an = np.arange(n) / n * 6.2832; up_ = A([0, 1, 0]); gr = lambda p: [p[0], max(p[1], -.14), p[2]]
+    edge = 1 + .10 * np.sin(2 * an + 1.) + .07 * np.sin(3 * an + 2.2) + .06 * np.sin(5 * an + .4) + .05 * np.sin(8 * an + 2.) + q.normal(0, .035, n); V, U, C, K = [], [], [], []; R0 = .76
+    rows = ((0, .13), (.62, .10), (1., .0), (.80, -.07), (.20, -.09)) if lo else ((0, .17), (.13, .17), (.26, .16), (.39, .14), (.52, .125), (.65, .10), (.78, .08), (.90, .05), (.98, .02), (1.0, .0), (.97, -.04), (.80, -.065), (.55, -.08), (.20, -.09))
     for k, (rr, h) in enumerate(rows):
-        for j in range(n + 1): a = j % n / n * 6.2832; R = .66 * rr * (edge[j % n] if rr > .3 else 1); p = c0 + (u * np.cos(a) * .92 + w * np.sin(a)) * R + ax * h; p = p + (ax * .11 + unit(p - c0) * .05) * rough(p * 1.5) * (0 if rr == 0 else 1); p[1] = max(p[1], -.16); V.append(p); U.append((j / n * 2.2, rr * .7 + (h < 0) * .4)); C.append(mix(SOIL, SOIL * [.52, .50, .48], clamp(.5 + .8 * rough(p * 2.3 + 5))) * (.62 + .38 * ground(p)))
-    B.add(V, outward(V, grid(len(rows), n + 1), [c0] * len(V)), U, C)
-    for i in range(6 if lo else 14):                                                                         # its roots, some snapped, some with the ground still hanging in them
-        a = i * 2.4 + q.normal(0, .2); d = u * np.cos(a) + w * np.sin(a); ln = q.uniform(.70, 1.08) * (.72 if d[1] < -.3 else 1); r = q.uniform(.026, .05); s_ = np.cross(ax, d); P = [c0 - ax * .10 + d * .14, c0 + ax * q.uniform(.16, .30) + d * .42 * ln + s_ * q.normal(0, .05), c0 + ax * q.uniform(-.02, .14) + d * .72 * ln + s_ * q.normal(0, .11), c0 + ax * q.uniform(-.14, .14) + d * ln + s_ * q.normal(0, .18) + A([0, -.06, 0])]
-        for p in P: p[1] = max(p[1], -.10)
-        round_(B, P, (r * 1.5, r, r * .62, r * .28), 3 if lo else 4, 3 if lo else 5, 60 + i, ROOT * q.uniform(.75, 1.15), .10, turns=.5, paint=ground)
-        if not lo and i % 2 == 0: p = P[2]; e = p + d * .25 + s_ * q.choice([-1, 1]) * .16 + A([0, -.08, 0]); round_(B, [p, (p + e) / 2 + A([0, .02, 0]), e], (r * .5, r * .32, r * .12), 3, 3, 80 + i, ROOT * .85, .05, turns=.4)
+        for j in range(n + 1):
+            a = an[j % n]; d = u * np.cos(a) * .97 + w * np.sin(a); face, back = h > .01 and rr > 0, h < -.01; p = c0 + d * R0 * rr * (1 + (edge[j % n] - 1) * rr) + ax * h; clod = np.clip(rough(p * 1.3 + 1) * .5 + rough(p * 3.1 + 2) * .7, -1, 1) if face else rough(p * 1.7)
+            p = p + ax * ((.115 if face else .020) * clod * (0 if back and rr < .3 else 1)) + d * .045 * rough(p * 3.1 + 7) * (rr > .5); V.append(gr(p)); K.append(A(V[-1]) - ax * .5 * np.sign(h - .005) * (rr < .96) - d * .5 * (rr >= .9)); U.append((j / n * 2.2, rr * .7 + (h < 0) * .4)); t = (.30 + .70 * clamp(.5 + .9 * clod)) * (.66 + .34 * ground(p)) * .5; C.append(A([t, t * (1.7 if back else 1.), t]))
+    B.add(V, outward(V, grid(len(rows), n + 1), K), U, C)
+    B.snow = [np.vstack(B.V), A(B.F).astype(int)]                                                            # (snow lies on these, not on the roots: ../logsnow)
+    def root(P, r, k, tone): P = [gr(p_) for p_ in P]; round_(B, P, r, k, 3 if lo else len(P) * 2 - 1, 60 + int(q.integers(900)), tone, .12, turns=.4, paint=ground, grain=3.5)
+    for i in range(9):
+        a = i * 6.2832 / 9 + q.normal(0, .17); d = u * np.cos(a) + w * np.sin(a); s_ = np.cross(ax, d); ln = q.uniform(.80, 1.22) * (.72 if d[1] < -.3 else 1); r = q.uniform(.034, .058); sway = q.normal(0, .12); tone = ROOT * q.uniform(.62, .95); b_ = c0 - ax * .10
+        P = [b_ - ax * .16 + d * .10, b_ - ax * .03 + d * .26, b_ + ax * .015 + d * .52 * ln + s_ * sway * .4, b_ + ax * q.uniform(.02, .08) + d * .82 * ln + s_ * sway, b_ + ax * q.uniform(.0, .26) + d * 1.10 * ln + s_ * sway * 1.9 - up_ * .09]; root(P, (r * 1.9, r * 1.4, r * .9, r * .55, r * .14), 4 if lo else 6, tone)
+        if lo: continue
+        for k in range(3):
+            j = [2, 3, 3][k]; e = P[j]; g_ = unit(d * .8 + s_ * q.choice([-1, 1]) * q.uniform(.5, 1.1) + ax * q.uniform(.0, .5)); l2 = q.uniform(.16, .40); root([e, e + g_ * l2 * .5 + up_ * .01, e + g_ * l2 - up_ * l2 * q.uniform(.15, .55)], (r * .5, r * .28, r * .06), 3, tone * q.uniform(.8, 1.1))
+    for i in range(5 if lo else 13):                                                                         # the ones underneath: some run out along the earth, half in it, some went down and are snapped
+        a = i * 2.4 + q.normal(0, .2); d = u * np.cos(a) + w * np.sin(a); s_ = np.cross(ax, d); r = q.uniform(.018, .042); tone = ROOT * q.uniform(.45, .8); l = q.uniform(.55, 1.05)
+        P = [c0 + ax * .10 + d * .05, c0 + ax * .23 + d * .20 + s_ * q.normal(0, .03), c0 + ax * .17 + d * .46 * l + s_ * q.normal(0, .07), c0 + ax * .10 + d * .74 * l + s_ * q.normal(0, .12), c0 + ax * q.uniform(.06, .26) + d * .98 * l + s_ * q.normal(0, .16) - up_ * .05] if i % 3 else [c0 + ax * .04 + d * .10 * (1 + i % 5), c0 + ax * .22 + d * (.06 + .11 * (1 + i % 5)), c0 + ax * q.uniform(.34, .50) + d * (.10 + .13 * (1 + i % 5)) - up_ * .05]
+        root(P, (r * 1.5, r * 1.2, r * .9, r * .6, r * .2) if i % 3 else (r * 1.3, r, r * .5), 4 if lo else 5, tone)
+    for i in range(0 if lo else 64):
+        a = q.uniform(0, 6.28); rr = q.uniform(.25, 1.0); d = u * np.cos(a) + w * np.sin(a); e = c0 + d * R0 * rr * np.interp(a, an, edge) + ax * (.15 - .12 * rr); g_ = unit(ax * q.uniform(.2, .8) + d * q.uniform(-.1, .9) + q.normal(0, .35, 3)); l2 = q.uniform(.14, .48); r = q.uniform(.004, .011)
+        round_(B, [gr(e), gr(e + g_ * l2 * .45), gr(e + g_ * l2 * .75 - up_ * l2 * q.uniform(.35, .9))], (r, r * .8, r * .3), 3, 3, 60 + i, ROOT * q.uniform(.45, .9), .1, turns=.4, grain=3.5)
     for i, (x, a, l, r, tw) in enumerate(((.34, .5, .52, .026, 1), (.42, -1.1, .30, .024, 0), (.50, -.25, .72, .028, 3), (.57, 1.35, .62, .024, 2), (.64, -1.5, .66, .026, 2), (.70, .35, .85, .024, 4), (.78, -.8, .50, .02, 2), (.84, 1.2, .56, .02, 2), (.90, .1, .62, .018, 3), (.95, -1.3, .42, .016, 1))):
         if lo and i in (1, 4, 6, 7, 9): continue
         p, w_, t = along(T, x, a); limb(B, p, w_ + t * .55, l, r, i, tw, .10)
@@ -97,11 +113,55 @@ def sunk(B):
     q = np.random.default_rng(47)
     for i in range(0 if lo else 6):                                                                          # shelf fungus along its side
         p, w_, t = along(T, .30 + i * .085 + q.uniform(-.02, .02), 1.12 + q.normal(0, .14)); r = q.uniform(.035, .062); up = A([0, 1, 0]); o_ = unit(w_ * [1, .15, 1]); V = [p + up * r * .10] + [p + o_ * r * 1.25 * np.sin(k) + t * r * np.cos(k) - up * r * .18 for k in np.linspace(0, np.pi, 6)] + [p - up * r * .5]; F = [(0, k, k + 1) for k in range(1, 6)] + [(7, k + 1, k) for k in range(1, 6)]; B.add(V, outward(V, F, [p + o_ * r * .4 - up * r * .15] * 8), [(.1 * k, .05 * k) for k in range(8)], [TORN * .55] + [TORN * 1.05] * 6 + [TORN * .8])
-raw = {}
-for name, make in (('torn', torn), ('snapped', snapped), ('sunk', sunk)):
-    for low in (False, True): B = Tree(low); make(B); raw[name + ('_low' if low else '')] = [np.vstack(B.V), A(B.F).astype(int), np.vstack(B.T), np.vstack(B.C), np.vstack(B.N)]
+# ================ dead on its feet: a spruce the beetles had, its bark coming away from the silver wood, limbs hanging, its top gone
+# Colours here say something else (`STANDING` in src/plants.ts reads them): red and green how light it is, blue against them how bare of bark (nought: all bark; level: bare wood).
+SNAGX = lambda y: A([.05 * np.sin(y * .7), 0, .06 * np.sin(y * .5 + 1) - .05]); SNAGR = lambda y: .17 * np.clip(1 - y / 9.5, 0, 1) ** .9 + .012     # as the one before it stood (wild_forms.py), so what's done to it in the game still fits
+def standing(B):
+    lo = B.low; q = np.random.default_rng(44); tone = lambda k, bare: A([k, k, k * bare]); rows, n = (9, 8) if lo else (30, 18); TOP = 6.15; lean = q.uniform(.6, 1., 5)
+    bareness = lambda p: float(clamp(.5 + .55 * step(.8, 4.2, p[1]) - .34 + .95 * rough(p * A([2.6, .75, 2.6]) + 4.) * (.6 + .4 * step(.3, 1.2, p[1]))))
+    V, U, C = [], [], []
+    for i in range(rows + 1):
+        y = -.3 + (TOP + .3) * (i / rows) ** 1.25; low = clamp(1 - y / .7) if y > 0 else 1.
+        for j in range(n + 1):
+            a = j % n / n * 6.2832; k = (a + .5) / 6.2832 * 5; ridge = np.sin(np.pi * (k % 1)) ** 1.5 * lean[int(k) % 5]; w = A([np.sin(a), 0, np.cos(a)]); p = SNAGX(y) + A([0, y, 0]); r = SNAGR(y) * (1 + .05 * np.sin(2 * a + y * .9) + .04 * np.sin(5 * a + y * 1.4)) + .24 * low ** 3.2 * ridge + .02 * low; b_ = bareness(p + w * r); r += .012 * (1 - b_) + .010 * rough((p + w * r) * 2.2)
+            if i == rows: p = p + A([0, .34 * q.uniform(0, 1) ** 2 * (j < n), 0]) if not lo else p
+            V.append(p + w * r); U.append((j / n, 1 - y / 1.15)); C.append(tone((.60 + .40 * step(-.05, .45, y)) * (.92 + .10 * rough(p + w)), b_))
+    for i in range(rows + 1): V[i * (n + 1) + n] = V[i * (n + 1)]
+    axis = [SNAGX(v[1]) + A([0, v[1], 0]) for v in V]; B.add(V, outward(V, grid(rows + 1, n + 1), axis), U, C)
+    rim = V[rows * (n + 1):]; c = SNAGX(TOP) + A([0, TOP - .10, 0]); W = list(rim) + [c]; B.add(W, outward(W, [(j, j + 1, n + 1) for j in range(n)], [c - [0, 1, 0]] * len(W)), [(j / n * .5, .1) for j in range(n + 1)] + [(.2, .3)], [tone(.75, 1)] * (n + 1) + [tone(.25, 1)])
+    def stick(P, r, k, t, bare=1.): round_(B, P, r, k, (len(P) if lo else 2 * len(P) - 1), 60 + int(1e4 * abs(P[-1][0] + P[-1][1])) % 900, tone(t, bare), .05, turns=.3)
+    for i in range(0 if lo else 9):                                                                          # where it broke: long splinters, the tallest down one side
+        a = q.uniform(0, 6.28); w = A([np.sin(a), 0, np.cos(a)]); l = .10 + .42 * clamp(.5 + .5 * np.cos(a - .8)) * q.uniform(.5, 1.1); p = SNAGX(TOP) + A([0, TOP - .16, 0]) + w * SNAGR(TOP) * .82; stick([p, p + A([0, l * .6 + .1, 0]) + w * q.normal(0, .01), p + A([0, l + .16, 0]) + w * q.normal(.01, .02)], (.020, .014, .002), 4, q.uniform(.95, 1.25))
+    y, i = .95, 0
+    while y < TOP - .15:
+        q = np.random.default_rng(700 + i); a = i * 2.4 + q.normal(0, .35); f = y / TOP; l = (1.18 - .72 * f) * (q.uniform(.55, 1.05) if q.random() > .30 else q.uniform(.10, .30)); r = (.0235 - .010 * f) * q.uniform(.75, 1.2); d = A([np.sin(a), 0, np.cos(a)]); sd = A([np.cos(a), 0, -np.sin(a)]); o = SNAGX(y) + A([0, y, 0]) + d * SNAGR(y) * .75; el = q.uniform(-.42, -.02) + .35 * f; bend = q.normal(0, .12); keep = not lo or l > .30; t = q.uniform(.74, 1.02)
+        at = lambda k: o + d * l * k * np.cos(el) + sd * bend * l * k * k + A([0, l * (np.sin(el) * k - .20 * k * k * (1 - f) + .16 * k ** 4), 0])                            # down and out, the end of it turned up again
+        twigs = int(l * 7 * q.uniform(.6, 1.1)); rnd = [(q.uniform(.25, .97), q.choice([-1, 1]), q.uniform(.4, 1.1), q.normal(-.25, .35), q.uniform(.16, .42), q.normal(0, .08)) for _ in range(twigs)]
+        if keep: stick([at(0), at(.33), at(.66), at(1)] if not lo else [at(0), at(.5), at(1)], (r * 1.5, r, r * .7, r * .22) if not lo else (r * 1.6, r * 1.1, r * .5), 3 if lo else 5, t)
+        for k, sg, out_, up_, ln, sag in ([] if lo else rnd):
+            p = at(k); g_ = unit(d * out_ + sd * sg + A([0, up_, 0])); e = g_ * ln * (.35 + .65 * l); rr = r * .34 * (1.2 - .6 * k); stick([p, p + e * .55 + A([0, .01, 0]), p + e + A([0, -.12 * ln + sag * ln, 0])], (rr, rr * .7, rr * .2), 3, t * q.uniform(.8, 1.05))
+        y += (.155 if l > .3 else .07) * q.uniform(.6, 1.4); i += 1
+    for y, a, r in ((3.35, .15, .030), (3.02, .55, .024), (4.55, 2.9, .026)):                                # woodpeckers' holes
+        if lo: continue
+        w = A([np.sin(a), 0, np.cos(a)]); sd = A([np.cos(a), 0, -np.sin(a)]); c = SNAGX(y) + A([0, y, 0]) + w * (SNAGR(y) * 1.06 + .012); W = [c] + [c + sd * np.cos(k) * r + A([0, np.sin(k) * r * 1.35, 0]) - w * .004 for k in np.linspace(0, 6.2832, 9)[:-1]]; B.add(W, outward(W, [(0, 1 + k, 1 + (k + 1) % 8) for k in range(8)], [c - w] * 9), [(.1, .1)] * 9, [tone(.03, 1)] + [tone(.10, 1)] * 8)
+def lichen(B):
+    """What hangs in its limbs: the lichened twigs of the spruces' own picture (`dead` in ../spruces.py), on edge and across."""
+    q = np.random.default_rng(45); cell = lambda along, across: ((8 + along * 820) / 2048, 1 - (1684 + 150 - across * 820) / 2048)
+    for i in range(30):
+        q = np.random.default_rng(800 + i)
+        if B.low and i % 3 == 2: continue
+        y = .9 + 4.9 * (i + .5) / 30 + q.normal(0, .1); f = y / 6.15; a = i * 2.4 + q.normal(0, .3); l = (1.0 - .55 * f) * q.uniform(.55, 1.05); d = A([np.sin(a), 0, np.cos(a)]); sd = A([np.cos(a), 0, -np.sin(a)]); el = q.uniform(-.4, .0) + .3 * f; d_ = d * np.cos(el) + A([0, np.sin(el), 0]); u_ = A([0, np.cos(el), 0]) - d * np.sin(el); o = SNAGX(y) + A([0, y, 0]) + d * .07; t = q.uniform(.75, 1.1)
+        for roll in ((q.normal(0, .3),) if B.low else (q.normal(0, .3), 1.3 + q.normal(0, .3))):
+            x = u_ * np.cos(roll) + sd * np.sin(roll); fl = q.choice([-1, 1]); W, X = [], []
+            for k in (0, 1):
+                for c in (.17, -.25): W.append(o + d_ * k * l + x * c * l * fl - A([0, .12 * l * k, 0])); X.append(cell(k, c))
+            B.add(W, [(0, 1, 3, 2)], X, [A([.24, .31, .25]) * t] * 4, [unit(d * .5 + A([0, .6, 0]))] * 4)
+raw, bare = {}, {}
+for name, make in (('torn', torn), ('snapped', snapped), ('sunk', sunk), ('standing', standing), ('lichen', lichen)):
+    for low in (False, True): B = Tree(low); make(B); bare.update({name: B.snow} if hasattr(B, 'snow') and not low else {}); raw[name + ('_low' if low else '')] = [np.vstack(B.V), A(B.F).astype(int), np.vstack(B.T), np.vstack(B.C), np.vstack(B.N)]
 z = np.sqrt(1 - (np.arange(32) + .5) / 32); a = np.arange(32) * 2.39996; DIR = np.stack([np.sqrt(1 - z * z) * np.cos(a), np.sqrt(1 - z * z) * np.sin(a), z], 1)
-for name, (V, F, T, C, N) in raw.items():                                                                    # darker where it's closed in: under limbs, among the roots, along the ground
+for name, (V, F, T, C, N) in raw.items():
+    if name.startswith('lichen'): continue                                                                   # darker where it's closed in: under limbs, among the roots, along the ground
     Vs = V.tolist() + [[-9, 0, -9], [9, 0, -9], [9, 0, 9], [-9, 0, 9]]; k = len(V); tree = BVHTree.FromPolygons(Vs, F.tolist() + [[k, k + 1, k + 2], [k, k + 2, k + 3]]); reach = .35
     for i in range(len(V)):
         t = np.cross(N[i], [0, 0, 1] if abs(N[i][2]) < .9 else [1, 0, 0]); t /= max(1e-9, np.linalg.norm(t)); u = np.cross(N[i], t); s = 0; at = Vector(V[i] + N[i] * .012)
@@ -112,5 +172,5 @@ for name, (V, F, T, C, N) in raw.items():                                       
 bpy.ops.wm.read_factory_settings(use_empty=True)
 for name, (V, F, T, C, N) in raw.items(): o = mesh(name, b(V), F, T, np.clip(C, 0, 1), None, b(N)); o.data.color_attributes.active_color = o.data.color_attributes['Col']
 bpy.ops.object.select_all(action='SELECT'); bpy.ops.export_scene.gltf(filepath=OUT + 'fallen.glb', export_format='GLB', use_selection=True, export_yup=True, export_animations=False, export_materials='NONE', export_vertex_color='ACTIVE', export_active_vertex_color_when_no_material=True); bpy.ops.wm.save_as_mainfile(filepath=WK + 'fallen.blend')
-json.dump({k: dict(kind='fell', p=np.round(V, 4).ravel().tolist(), n=np.round(N, 3).ravel().tolist(), uv=np.round(np.c_[T[:, 0], 1 - T[:, 1]], 5).ravel().tolist(), c=np.round(np.clip(C, 0, 1), 3).ravel().tolist(), i=F.ravel().tolist()) for k, (V, F, T, C, N) in raw.items()}, open(WK + 'fallen.json', 'w'))
+json.dump({k: dict(kind='fell', p=np.round(V, 4).ravel().tolist(), n=np.round(N, 3).ravel().tolist(), uv=np.round(np.c_[T[:, 0], 1 - T[:, 1]], 5).ravel().tolist(), c=np.round(np.clip(C, 0, 1), 3).ravel().tolist(), i=F.ravel().tolist()) for k, (V, F, T, C, N) in raw.items()} | {k + '_bare': dict(p=np.round(V, 4).ravel().tolist(), i=F.ravel().tolist()) for k, (V, F) in bare.items()}, open(WK + 'fallen.json', 'w'))
 print('INFO triangles', {k: (len(v[1]), len(v[0]), np.round(v[0].min(0), 2).tolist(), np.round(v[0].max(0), 2).tolist()) for k, v in raw.items()}, os.path.getsize(OUT + 'fallen.glb'), round(time.time() - T0, 1)); print('DONE')

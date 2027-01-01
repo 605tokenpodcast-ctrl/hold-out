@@ -16,7 +16,7 @@ import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
 import { GRASS, HERBS, REEDS, REED_SNOW, SQUARE, YARD, birchCrown, birchStump, bitten, fallenLeaves, fireweed, floraMats, floraReady, grassSinks, level, lingonberry, lowShrub, mushrooms, plant, wild } from './flora';
-import { DETAIL, model, modelReady, ranged, tiered } from './models';
+import { DETAIL, model, modelReady, ranged, tiered, type Model } from './models';
 import { needleMat } from './needles';
 import { Felled, wayDown, type Fell, type Tree } from './felled';
 import { FALLEN, deadfall, fallen, fallenAs, fallenReady } from './logs';
@@ -31,7 +31,7 @@ export const leafLots = (off: number, slow: boolean): number => (off > 2 ? 0 : (
 const LEAF_LOTS = 2000;
 type Add = (kind: number, x: number, y: number, turn: number, sx: number, sy: number, sink: number, r: number, g: number, b: number, sz?: number) => void;
 /** One drawn thing: its place in metres, size and turn. */
-export interface Spot { o: WorldObject; x: number; y: number; z: number; s: number; r: number; tint: number; m: Float32Array; c: [number, number, number]; /** The rest of a patch (mushrooms), drawn with it. */ also?: Spot[] }
+export interface Spot { o: WorldObject; x: number; y: number; z: number; s: number; r: number; tint: number; /** Which of the four shapes a spruce is. */ shape: number; m: Float32Array; c: [number, number, number]; /** The rest of a patch (mushrooms), drawn with it. */ also?: Spot[] }
 /** Trees standing together far off, ready to be drawn: where the middle of them is and how far they reach from it (tiles), how far off that is now, and for each kind their places and colours. */
 interface Stand { x: number; y: number; r: number; d: number; lists: { mesh: THREE.InstancedMesh; m: Float32Array; c: Float32Array }[] }
 /** Puts them together from single trees. */
@@ -65,7 +65,7 @@ const SHADED = 'diffuseColor.rgb *= 0.7 + 0.3 * smoothstep(0.0, 0.55, vMapUv.y);
  * How far pictures take the light, so that a tree doesn't change as you walk up to it (measured on the same ones drawn in full). They were taken under a sky already, so they're lightened again
  * (`bare`, `snowy`). The sun comes in over and between the branches, so every side gets some of it (`any`), and what faces it more (`more`). But a spruce lets none through from right `behind` it.
  */
-export const LEAFY = { bare: 2.1, snowy: 2.3, any: 0.1, more: 0.3 }, SPRUCED = { bare: 1.45, snowy: 1.62, any: 0.10, more: 0.03, behind: [-0.95, -0.25] };
+export const LEAFY = { bare: 2.1, snowy: 2.3, any: 0.1, more: 0.3 }, SPRUCED = { bare: 1.26, snowy: 1.18, any: 0.10, more: 0.03, behind: [-0.95, -0.25] };
 const distant = (key: string, kind: string, more?: Partial<Patch>): Patch => {
   const spruce = kind.startsWith('spruce'), k = spruce ? SPRUCED : LEAFY, n = (v: number) => v.toFixed(2);
   const own = spruce ? SPRUCES : kind.startsWith('birch') ? BIRCHES : kind.startsWith('snag') ? SNAGS : { lean: 0, bough: 0.08, sheds: true };
@@ -158,8 +158,9 @@ export class Plants {
   constructor(private g: Game, private land: Land, tex: Textures) {
     onGround(land.relief);
     this.mats = {
-      bark: lam({ map: tex.bark }, { key: 'bark', sway: TRUNK, cut: true, tree: 'uRoots', shine: { wet: 0.7 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color}`, bump: CARVED }),
+      bark: lam({ map: tex.bark }, { key: 'bark', sway: TRUNK, cut: true, tree: 'uRoots', shine: { wet: 0.7 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color!.replace('* (1.0 - 0.75 * uShed);', '* (1.0 - 0.75 * uShed) * smoothstep(0.30, 0.46, vColor.g); // (up in the crown the boughs have caught it)')}`, bump: CARVED }),
       fell: lam({ map: tex.bark }, { key: 'fell', cut: true, shine: { wet: 0.8 }, uniforms: { uMoss: { value: tex.moss }, uLitter: { value: tex.litter } }, pars: 'uniform sampler2D uMoss, uLitter; float gHigh = 0.5, gRim = 0.0;', bump: `${CARVED}\n${CAPPED}`, color: LYING }),
+      standing: lam({ map: tex.bark }, { key: 'standing', sway: SNAGS, cut: true, tree: 'uRoots', shine: { wet: 0.7 }, ...FOOT, pars: `${FOOT.pars} float gRelief = 0.5;`, color: `${STANDING}\n${FOOT.color}\n${STANDING_SNOW}`, bump: CARVED }),
       birch: lam({ map: tex.birch }, BIRCHBARK), stub: lam({ map: tex.birch }, { ...BIRCHBARK, uniforms: { ...FOOT.uniforms, uRoots: { value: 0 } } }), // one shader for both
       // #137: snow lies on the tops of boughs you look down on, in clumps; undersides and the inner crown stay dark green.
       bough: lam({ map: tex.bough, ...card }, { key: 'bough', wide: true, sway: SPRUCES, cut: true, tree: 0, soft: true, through: 0.5, color: BOUGH_SNOW, ...bitten(0) }),
@@ -187,12 +188,13 @@ export class Plants {
     const wood = scanMat(tex, 'wood'), bits = scanMat(tex, 'bits', [18, 27]);
     if (wood && bits) { this.mats.scan = wood; this.mats.bits = bits; }
     this.make();
-    const w = g.world;
+    const w = g.world, stood = new Uint8Array(w.w * w.h); for (const o of w.objects) if (isTree(o.type)) stood[o.y * w.w + o.x] = 1;
+    const crowd = (x: number, y: number) => { let n = -1; for (let j = Math.max(0, y - 2); j <= Math.min(w.h - 1, y + 2); j++) for (let i = Math.max(0, x - 2); i <= Math.min(w.w - 1, x + 2); i++) n += stood[j * w.w + i]; return n; };
     for (const o of w.objects) {
       const h = hashXY(o.x, o.y, o.id), k = 0.27;
       const x = o.x + 0.5 + ((h & 15) / 15 - 0.5) * 2 * k, z = o.y + 0.5 + (((h >>> 4) & 15) / 15 - 0.5) * 2 * k;
       const v0 = ((h >>> 8) & 31) / 31, s = o.type === 'spruce' ? 0.55 + Math.pow(v0, 1.5) * 1.05 : isTree(o.type) ? 0.74 + v0 * 0.52 : (0.85 + (((h >>> 8) & 31) / 31) * 0.35) * (o.type === 'mushroom' ? 1.6 : 1);
-      const sp: Spot = { o, x: x * S, z: z * S, y: land.relief.at(x, z) - 0.05, s, r: ((h >>> 13) & 63) / 63 * 6.283, tint: ((h >>> 20) & 31) / 31, m: new Float32Array(16), c: [1, 1, 1] };
+      const sp: Spot = { o, x: x * S, z: z * S, y: land.relief.at(x, z) - 0.05, s, r: ((h >>> 13) & 63) / 63 * 6.283, tint: ((h >>> 20) & 31) / 31, shape: o.type === 'spruce' ? spruceShape(crowd(o.x, o.y), (hashXY(o.x, o.y, o.id + 313) >>> 9 & 1023) / 1024) : 0, m: new Float32Array(16), c: [1, 1, 1] };
       if (o.type === 'cattail') { for (let a = 0; a < 6; a++) sp.y = Math.min(sp.y, land.relief.at(x + Math.cos(a) * 0.25, z + Math.sin(a) * 0.25) - 0.05); sp.y = Math.max(sp.y, -0.35); } // (rooted on the low side of them too)
       this.spots.set(o.id, sp);
       // Small trees are slim, big ones broad; and no two the same green.
@@ -233,23 +235,25 @@ export class Plants {
     });
   }
 
-  /** The spruce built in Blender: its boughs are laid from photographs of real shoots (art/boughs.py), with their own relief (the further ones do without it). */
+  /** The spruce built in Blender: its boughs are laid from photographs of real shoots (art/spruces.py), with their own relief (the further ones do without it). */
   private addNeedles() {
     const M = this.mats, eaten = bitten(0);
-    M.needles = needleMat({ key: 'needles', wide: true, sway: SPRUCES, cut: true, tree: 0, ...eaten }); M.sprigs = needleMat({ key: 'sprigs', wide: true, sway: SPRUCES, cut: true, tree: 0, ...eaten }, false);
+    M.needles = needleMat({ key: 'needles', wide: true, sway: SPRUCES, cut: true, tree: 0, ...eaten }, true, false, true); M.sprigs = needleMat({ key: 'sprigs', wide: true, sway: SPRUCES, cut: true, tree: 0, ...eaten }, false, false, true);
+    M.hung = needleMat({ key: 'hung', wide: true, sway: SNAGS, cut: true, tree: 0 }, false, false, true);
     M.young = needleMat({ key: 'young', sway: YOUNG, cut: true, fade: [21, 29], near: [1.5, 3.2] }, false);
   }
   /** A run on a slow connection starts with the spruce made in code. Once the Blender ones are in, they take its place (#184): the far cards stay, and their picture is taken again. */
-  private second = false;
+  private grown: boolean[] = [];
   private lateSpruce() {
-    const had = !!this.mats.needles; if (had ? this.second || !model('spruce2') : !model('spruce')) return;
+    const had = !!this.mats.needles, now = SPRUCE_MODELS.map((n) => !!model(n)); if (!now[0] || had && now.every((v, i) => v === this.grown[i])) return;
     if (!had) this.addNeedles();
-    for (let v = had ? 1 : 0; v < 2; v++) {
+    for (let v = 0; v < now.length; v++) {
+      if (had && now[v] === this.grown[v]) continue;
       const name = `spruce${v}`, old = this.kinds.get(name)!;
       for (const m of old.meshes) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
       this.built(name, 420, spruceShapes(v)); this.kinds.get(name)!.far = old.far;
     }
-    this.second = !!model('spruce2'); this.baked = this.key = this.blazeKey = ''; // the Blender trunk is a little stouter, so blazes are cut again too
+    this.grown = now; this.baked = this.key = this.blazeKey = ''; // the Blender trunk is a little stouter, so blazes are cut again too
   }
 
   /** The kinds of thing built in Blender beside the spruce, by the name `modelOf` gives them. */
@@ -258,11 +262,19 @@ export class Plants {
     this.built('birch_full', 200, [[plant('birchwood'), 'birch'], [birchCrown([Q.leafy, Q.leafy2], [Q.leafy2, Q.leafy]), 'spray']], birch);
     this.built('birch_thin', 200, [[plant('birchwood'), 'birch'], [birchCrown([Q.thin], [Q.leafy2, Q.leafy], 0.5), 'spray']], birch);
     this.built('birch_bare', 200, [[plant('birchwood'), 'birch'], [birchCrown([Q.bare], [Q.bare], 0.7), 'spray']], birch);
-    this.built('snag', 60, [[wild('snag'), 'dead']], SNAG);
+    this.makeSnag();
     this.built('stump', 400, [[wild('stump'), 'dead']]); this.built('birchstump', 200, birchStump());
     bush('bush_autumn', Q.bushRed, true); bush('bush_berries', Q.bushThin, true); bush('bush_bare', Q.bushBare, false);
     this.built('mushroom', 360, [[mushrooms(), 'wild']]);
     this.built('cattail', 160, [[plant('cattail'), 'reed']]);
+  }
+  /** A dead spruce still standing. The one built in Blender comes with the fallen trees, and wears the spruces' own twigs. */
+  private makeSnag() { const M = this.mats; this.built('snag', 60, fallenReady() && M.hung ? [[fallen('standing'), 'standing'], [fallen('lichen'), 'hung']] : [[wild('snag'), 'dead']], SNAG); this.stood = fallenReady() && !!M.hung; }
+  private stood = false;
+  private lateSnag() {
+    if (this.stood || !this.mats.hung || !fallenReady() || !this.mats.spray) return;
+    const was = this.kinds.get('snag')!, { far } = was; for (const m of [...was.meshes, ...was.low ?? []]) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
+    this.makeSnag(); const f = this.kinds.get('snag')!.far!; f.mesh.geometry.dispose(); (f.mesh.material as THREE.Material).dispose(); f.mesh.dispose(); f.mesh.removeFromParent(); f.rt.dispose(); this.kinds.get('snag')!.far = far; this.baked = this.key = '';
   }
   /** Their small growth: takes the place of the kinds made in code, if they were, and adds more after the rest (`more` is where those start). */
   private floraSmall() {
@@ -304,9 +316,9 @@ export class Plants {
     const { w, h, tiles, seed } = this.g.world, R = this.land.relief, r = rand(77), lie = new Noise(seed ^ 0x51), far = (k: string) => this.kinds.get(k)!.far!.mesh, pic = (k: string) => (far(k).material as THREE.MeshLambertMaterial).map;
     // A broken top: the picture cut off aslant.
     const broken = far('spruce1').geometry.clone(), uv = broken.attributes.uv, at = broken.attributes.position; for (let i = 3; i < 6; i++) { const k = 0.62 + 0.04 * i, x = (1.1 - 0.88 * k) / 0.22; uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * x, k); at.setXY(i, at.getX(i) * x, at.getY(i) * k); }
-    const o = { alphaTest: 0.2, side: THREE.DoubleSide, alphaToCoverage: true }, wood = (k: string) => patch(new THREE.MeshLambertMaterial({ map: pic(k), ...o }), distant('beyond', k));
+    const o = { alphaTest: 0.2, side: THREE.DoubleSide, alphaToCoverage: true }, wood = (k: string) => patch(new THREE.MeshLambertMaterial({ map: pic(k), ...o, alphaTest: k.startsWith('spruce') ? 0.32 : 0.2 }), distant('beyond', k));
     const low = patch(new THREE.MeshLambertMaterial({ map: pic('bush_autumn'), ...o }), distant('thicket', 'bush', { vmain: BOARD + ' transformed *= smoothstep(44.0, 66.0, distance(spot, uEye.xz));' }));
-    this.beyond = ([[far('spruce0').geometry, wood('spruce0'), 1500], [far('spruce1').geometry, wood('spruce1'), 1300], [broken, wood('spruce1'), 150], [far('birch_full').geometry, wood('birch_full'), 620], [far('snag').geometry, wood('snag'), 130], [far('bush_autumn').geometry, low, 1900]] as [THREE.BufferGeometry, THREE.Material, number][]).map(([g, m, n]) => this.inst(g, m, n, false, 6));
+    this.beyond = ([[far('spruce0').geometry, wood('spruce0'), 1500], [far('spruce1').geometry, wood('spruce1'), 1300], [broken, wood('spruce1'), 150], [far('birch_full').geometry, wood('birch_full'), 620], [far('snag').geometry, wood('snag'), 130], [far('bush_autumn').geometry, low, 1900], [far('spruce2').geometry, wood('spruce2'), 900], [far('spruce3').geometry, wood('spruce3'), 900]] as [THREE.BufferGeometry, THREE.Material, number][]).map(([g, m, n]) => this.inst(g, m, n, false, 6));
     const count = this.beyond.map(() => 0), by = new Map<number, Parameters<typeof stand>[3]>();
     const grow = (k: number, x: number, y: number, up: number, wide: number, high: number, v: number, warm: number) => {
       const mesh = this.beyond[k], at = (Math.floor(y / 16) + 9) * 64 + Math.floor(x / 16) + 9; if (count[k]++ >= mesh.instanceMatrix.count) return;
@@ -323,7 +335,7 @@ export class Plants {
       if (kind < 0.05 + 0.75 * ease(0.52, 0.66, lie.at(x * 0.08 + 90, y * 0.08))) grow(3, x, y, up, old * (0.8 + r() * 0.5), old * (0.95 + r() * 0.4), 0.75 + r() * 0.45, (r() - 0.5) * 0.25);
       else if (r() < 0.045) grow(4, x, y, up, 1, 0.9 + r() * 0.6, 0.8 + r() * 0.3, 0);
       else if (r() < 0.05) grow(2, x, y, up, old * 1.1, old * (1.2 + r() * 0.4), v, warm);
-      else { const s = old * (r() < 0.24 ? 0.3 + 0.35 * r() : r() < 0.07 ? 1.5 : 0.92 + 0.42 * r()); grow(r() < 0.5 ? 0 : 1, x, y, up, s * (0.62 + r() * 0.42), s, v, warm); }
+      else { const s = old * (r() < 0.24 ? 0.3 + 0.35 * r() : r() < 0.07 ? 1.5 : 0.92 + 0.42 * r()); grow([0, 1, 6, 7][Math.floor(r() * 4)], x, y, up, s * (0.62 + r() * 0.42), s, v, warm); }
     }
     for (let i = 0; i < 9000; i++) {
       const x = 2 + r() * (w - 4), y = 2 + r() * (h - 4), k = Math.floor(y) * w + Math.floor(x), t = tiles[k], wet = R.toLake[k];
@@ -399,21 +411,21 @@ export class Plants {
     if (low) k.low = low.map(([b, m, shadow = true]) => this.inst(b.geo(this.mats[m]), this.mats[m], max, shadow));
     if (far) {
       const rt = new THREE.WebGLRenderTarget(...far.px ?? [192, 384] as [number, number], { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: 4 });
-      k.far = { mesh: this.inst(board(far), patch(new THREE.MeshLambertMaterial({ map: rt.texture, alphaTest: 0.2, side: THREE.DoubleSide, alphaToCoverage: true }), distant('far', name, { cut: true })), far.max, false, 2), ...far, rt };
+      k.far = { mesh: this.inst(board(far), patch(new THREE.MeshLambertMaterial({ map: rt.texture, alphaTest: name.startsWith('spruce') ? 0.32 : 0.2, side: THREE.DoubleSide, alphaToCoverage: true }), distant('far', name, { cut: true })), far.max, false, 2), ...far, rt };
     }
     this.kinds.set(name, k);
   }
 
   /** The models. */
   private make() {
-    const M = this.mats, r = rand(41); this.second = !!M.needles && !!model('spruce2');
-    for (let v = 0; v < 2; v++) {
+    const M = this.mats, r = rand(41); this.grown = SPRUCE_MODELS.map((n) => !!M.needles && !!model(n));
+    for (let v = 0; v < SPRUCE_MODELS.length; v++) {
       if (M.needles) { this.built(`spruce${v}`, 420, spruceShapes(v), SPRUCE); continue; }
       const wood = new Build(), leaf = new Build(), H = 9;
       wood.log(M.bark, [0, 0.5, 0], [0, H * 0.93, 0], 0.141, '#8a8076', 0.006, 8).add(M.bark, roots(0.141, 0.85, 5, 0.62, v + 1), '#8a8076');
-      const tiers = v ? 15 : 17;
+      const tiers = v % 2 ? 15 : 17;
       for (let i = 0; i < tiers; i++) {
-        const f = i / (tiers - 1), y = H * (0.125 + 0.835 * f), reach = (v ? 1.6 : 1.85) * Math.pow(1 - f, 0.86) + 0.34, n = f > 0.55 ? 4 : 5;
+        const f = i / (tiers - 1), y = H * (0.125 + 0.835 * f), reach = (v % 2 ? 1.6 : 1.85) * Math.pow(1 - f, 0.86) + 0.34, n = f > 0.55 ? 4 : 5;
         for (let k = 0; k < n; k++) {
           const a = (k / n) * 6.283 + i * 1.9 + (r() - 0.5) * 0.5, l = reach * (0.7 + r() * 0.5), drop = 1.62 + (1 - f) * 0.36 + (r() - 0.5) * 0.3, c = 0.72 + 0.4 * f + (r() - 0.5) * 0.22;
           // The bough's stem is at the trunk, its tip out and a little down.
@@ -527,7 +539,7 @@ export class Plants {
   private modelOf(sp: Spot, day: number, runDay: number): string | null {
     const o = sp.o, left = this.g.amountOf(o);
     switch (o.type) {
-      case 'spruce': return left <= 0 ? 'stump' : `spruce${sp.tint > 0.5 ? 1 : 0}`;
+      case 'spruce': return left <= 0 ? 'stump' : `spruce${sp.shape}`;
       case 'birch': return left <= 0 ? 'birchstump' : day > 9 ? 'birch_bare' : day > 4 ? 'birch_thin' : 'birch_full';
       case 'snag': return left <= 0 ? 'stump' : 'snag';
       case 'bush': return day > 15 || left <= 0 ? 'bush_bare' : day > 7 ? 'bush_berries' : 'bush_autumn';
@@ -551,7 +563,7 @@ export class Plants {
 
   /** Bakes the far pictures again when the snow or frost on them has changed. */
   bake(renderer: THREE.WebGLRenderer) {
-    this.lateSpruce(); this.lateFlora(); this.lateRocks(); this.lateFallen();
+    this.lateSpruce(); this.lateFlora(); this.lateRocks(); this.lateFallen(); this.lateSnag();
     const key = `${Math.round(U.snow.value * 10)}|${Math.round(U.rime.value * 5)}|${Math.round(U.shed.value * 5)}`;
     if (key === this.baked) return;
     this.baked = key;
@@ -586,7 +598,7 @@ export class Plants {
   /** The trees drawn as far pictures now, by kind, with how wide and high such a picture is; and which way they were picked: for the lake to show (shore.ts). */
   *woods(): Iterable<[string, THREE.InstancedMesh, number, number]> {
     for (const [name, k] of this.kinds) if (k.far && !name.startsWith('bush')) yield [name, k.far.mesh, k.far.w, k.far.h];
-    for (const [i, name, s] of [[0, 'spruce0', SPRUCE], [1, 'spruce1', SPRUCE], [3, this.leaves, BIRCH]] as const) yield [name, this.beyond[i], s.w, s.h];
+    for (const [i, name, s] of [[0, 'spruce0', SPRUCE], [1, 'spruce1', SPRUCE], [6, 'spruce2', SPRUCE], [7, 'spruce3', SPRUCE], [3, this.leaves, BIRCH]] as const) yield [name, this.beyond[i], s.w, s.h];
   }
   get aim() { return this.at; }
   /** How the birches are now. */
@@ -625,7 +637,7 @@ export class Plants {
   }
 
   /**
-   * The middle of a trunk `y` metres up it, and how thick it is there. They aren't quite straight, and a spruce tapers (as art/blender/tree2.py bends and tapers it);
+   * The middle of a trunk `y` metres up it, and how thick it is there. They aren't quite straight, and a spruce tapers (as art/blender/spruces.py bends and tapers it);
    * the spruce made in code is.
    */
   trunkAt(sp: Spot, y: number): { x: number; y: number; z: number; r: number } {
@@ -636,7 +648,7 @@ export class Plants {
 
   /** Somewhere on a spruce's lowest boughs that meltwater gathers (#207): the tips on the side toward `eye` (metres), where a drop falls in plain sight, `u` 0..1 to pick between them. */
   dripFrom(sp: Spot, eye: { x: number; z: number }, u: number, any = false): Hang | null {
-    const k = this.kinds.get(`spruce${sp.tint > 0.5 ? 1 : 0}`), geo = k?.near[k.near.length - 1].geo;
+    const k = this.kinds.get(`spruce${sp.shape}`), geo = k?.near[k.near.length - 1].geo;
     if (sp.o.type !== 'spruce' || !geo || this.hidden.has(sp.o.id)) return null;
     const memo = any ? this.laden : this.tips; let tips = memo.get(geo);
     if (!tips) memo.set(geo, tips = any ? clumpTips(geo.attributes.position) : boughTips(geo.attributes.position));
@@ -706,7 +718,7 @@ export class Plants {
     list.sort((a, b) => a.d - b.d);
     this.picked++; this.standing.length = 0;
     for (const { sp, d } of list) { if (d > 22) break; if (sp.o.type in FOOTING) this.standing.push(sp); }
-    const fuller = this.second ? this.kinds.get('spruce1') : null; // the fuller spruce costs more: slow devices draw it as its picture from a little nearer
+    const fuller = this.grown[1] ? this.kinds.get('spruce1') : null; // the fuller spruce costs more: slow devices draw it as its picture from a little nearer
     for (const { sp, k, d } of list) {
       if (k.far && d > this.full - (k === fuller && DETAIL.least ? 1.5 : 0)) put(k.far.mesh, sp); else for (const m of k.low && d > this.fine ? k.low : k.meshes) { put(m, sp); for (const e of sp.also ?? []) put(m, e); }
     }
@@ -861,7 +873,7 @@ export class Plants {
   /** The felled tree goes over, away from you, where there's most room for it between the others and `keep` (your camp). Gives how long till the middle of it is down (s). */
   fell(o: WorldObject, fromX: number, fromZ: number, keep: { x: number; z: number; r: number }[] = []): number {
     const sp = this.spots.get(o.id), g = this.g; if (!sp) return 0;
-    const day = g.season, name = o.type === 'spruce' ? `spruce${sp.tint > 0.5 ? 1 : 0}` : o.type === 'snag' ? 'snag' : day > 9 ? 'birch_bare' : day > 4 ? 'birch_thin' : 'birch_full', m = new THREE.Matrix4().fromArray(sp.m), up = Math.hypot(sp.m[4], sp.m[5], sp.m[6]), long = 8.4 * up, solid = [...keep], R = Math.ceil((long + 2) / S);
+    const day = g.season, name = o.type === 'spruce' ? `spruce${sp.shape}` : o.type === 'snag' ? 'snag' : day > 9 ? 'birch_bare' : day > 4 ? 'birch_thin' : 'birch_full', m = new THREE.Matrix4().fromArray(sp.m), up = Math.hypot(sp.m[4], sp.m[5], sp.m[6]), long = 8.4 * up, solid = [...keep], R = Math.ceil((long + 2) / S);
     for (let y = o.y - R; y <= o.y + R; y++) for (let x = o.x - R; x <= o.x + R; x++) if (g.inBounds(x, y)) for (const q of g.objIndex.get(g.idx(x, y)) ?? []) { const t = q === o ? undefined : this.spots.get(q.id); if (t && !this.hidden.has(q.id) && (isTree(q.type) ? g.amountOf(q) > 0 : q.type === 'rocks')) solid.push({ x: t.x, z: t.z, r: (q.type === 'rocks' ? 0.7 : 0.28) * t.s }); }
     const way = wayDown(sp.x, sp.z, Math.atan2(sp.z - fromZ, sp.x - fromX), long, solid), parts = this.kinds.get(name)!.near;
     const f = new Felled(o.type as Tree, parts.map((p, i) => ({ geo: p.geo, mat: p.mat, wood: !i })), m, sp.c, (y) => this.trunkAt(sp, y * up).r, way, (x, z) => Math.max(0, this.land.floor(x / S, z / S, g.lakeFrozen())) + this.banked(x / S, z / S), hashXY(o.x, o.y, 77), this.mats.plain);
@@ -900,39 +912,22 @@ export class Plants {
   }
 }
 
-/** The boughs and trunk of the two spruces built in Blender; till the second has come, the first turned and slimmer stands in for it. Each whole, simpler for further off, and simplest for its shadow. */
+/** The spruces built in Blender (../art/blender/spruces.py): a narrow spire, a full one from the open, an old one bare below, and a thin ragged one. */
+const SPRUCE_MODELS: Model[] = ['spruce', 'spruce2', 'spruce3', 'spruce4'];
+/** Which of them one is, by how crowded it stands (`near`: trees within two tiles): in the open their skirts reach the ground, in a thicket the low boughs die in the shade. `q` 0..1 to pick by. */
+export const spruceShape = (near: number, q: number) => { const k = clamp((near - 1) / 6), full = mix(0.5, 0.06, k), spire = mix(0.28, 0.38, k), old = mix(0.14, 0.28, k); return q < spire ? 0 : q < spire + full ? 1 : q < spire + full + old ? 2 : 3; };
+/** The boughs and trunk of one; till it has come, the first, turned, stands in for it. Each whole, simpler for further off, and simplest for its shadow. */
 function spruceShapes(v: number): [THREE.BufferGeometry, string][] {
-  const own = v ? model('spruce2') : null, s = own ?? model('spruce')!, bark = new THREE.Color('#d2d2c6');
+  const own = model(SPRUCE_MODELS[v]), s = own ?? model('spruce')!, bark = new THREE.Color('#d2d2c6');
   return [['trunk', 'bark'], ['boughs', 'needles']].map(([name, mat]) => {
     const g = s.groups.get(name)!, of = (end: string) => g.parts.filter((p) => p.name.endsWith(end)), shade = of('_shade'), low = of('_low'), whole = g.parts.filter((p) => !p.name.includes('_')), geo = new THREE.BufferGeometry(), n = (l: typeof whole) => l.reduce((a, p) => a + p.index[0].length, 0);
     for (const [k, a] of Object.entries(g.attributes)) geo.setAttribute(k, k === 'normal' ? new THREE.BufferAttribute(Float32Array.from(a.array, (q) => q / 127), 3) : a.clone());
     if (mat === 'bark') { const c = geo.attributes.color; for (let i = 0; i < c.count; i++) { const lit = (v: number) => 0.18 + 0.82 * v; c.setXYZ(i, lit(c.getX(i)) * bark.r, lit(c.getY(i)) * bark.g, lit(c.getZ(i)) * bark.b); } }
-    if (v && !own) geo.rotateY(2.1).scale(0.92, 0.97, 0.92);
+    if (!own) geo.rotateY(2.1 * v).scale(0.92, 0.97, 0.92);
     const index = Uint16Array.from([...whole, ...shade, ...low].flatMap((p) => [...p.index[0]]));
-    if (mat === 'needles') spire(geo, index, v);
     geo.computeBoundingBox();
     return [tiered(geo, index, [[0, n(whole)], [n(whole), n(shade) + n(low)], [n(whole), n(shade)]]), mat];
   });
-}
-
-/**
- * Draws a spruce's boughs in to the narrow, ragged spire they make round Lake Clark, where a short summer and heavy snow keep them short: each bough shorter
- * along its own way out, but as thick as it was, some much longer than those by them, and hanging a little. Whichever trees Blender made, this goes on top.
- */
-function spire(geo: THREE.BufferGeometry, index: Uint16Array, v: number) {
-  const p = geo.attributes.position, up = Array.from({ length: p.count }, (_, i) => i), top = (i: number) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, boughs = new Map<number, number[]>();
-  for (let i = 0; i < index.length; i += 3) { up[top(index[i])] = top(index[i + 1]); up[top(index[i + 1])] = top(index[i + 2]); }
-  for (let i = 0; i < p.count; i++) { const k = top(i), l = boughs.get(k); if (l) l.push(i); else boughs.set(k, [i]); }
-  for (const l of boughs.values()) {
-    let x = 0, y = 0, z = 0; for (const i of l) { x += p.getX(i); y += p.getY(i); z += p.getZ(i); }
-    const n = Math.hypot(x, z) || 1, a = Math.atan2(x, z), h = y / l.length; x /= n; z /= n;
-    // Neighbours grow alike, so it's whole sides and storeys that stand out or are missing, not single twigs.
-    const some = 0.5 + 0.25 * Math.sin(a * 2 + h * 2.3 + v * 2.1) + 0.25 * Math.sin(a * 3 - h * 4.1 + 1.7 + v), crown = clamp((h - 6.6) / 2.4), out = (v ? 0.6 : 0.5) * (0.62 + 0.76 * some) * (1 + 0.45 * crown), broad = 0.55 + 0.45 * out;
-    for (const i of l) {
-      const px = p.getX(i), pz = p.getZ(i), along = px * x + pz * z, across = px * z - pz * x, r = along * out, s = across * broad;
-      p.setXYZ(i, x * r + z * s, p.getY(i) - 0.16 * Math.max(0, r) * (1 - crown), z * r - x * s);
-    }
-  }
 }
 
 function put(m: THREE.InstancedMesh, sp: Spot) {
@@ -969,19 +964,21 @@ const CARVED = `{ float deep = 0.022 * (1.0 - smoothstep(5.0, 13.0, length(vView
  * side, for CAPPED), and the bark just under it is in its shade. (Its edge was broken up by fine noise and stood up as one step, which close to the
  * camera came out in blocks.)
  */
-const LYING = `{ gHigh = diffuseColor.a;
+const LYING = `{ gHigh = diffuseColor.a; float turf = 0.0;
   // The ground that came up in its roots (fallen() in logs.ts): the forest's own floor, seen from below: dark, damp and lumpy. Little stays lying on it but along its top.
+  // The side it shows the trunk was the floor of the forest, and still is: litter and moss (turf).
   if (vColor.b < 0.0) {
     vec3 an = abs(normalize(vWN)); an *= an; an /= an.x + an.y + an.z;
     vec3 t = texture2D(uLitter, vWP.zy * 0.55).rgb * an.x + texture2D(uLitter, vWP.xz * 0.55).rgb * an.y + texture2D(uLitter, vWP.xy * 0.55).rgb * an.z;
-    float lump = vnoise(vec2(vWP.x + vWP.z, vWP.y) * 4.3 + 3.0), clod = vnoise(vec2(vWP.x - vWP.z, vWP.y * 1.2) * 11.0), g = dot(t, vec3(0.33));
-    diffuseColor.rgb = mix(vec3(g), t, 0.6) * g * vec3(0.68, 0.43, 0.27) * (0.3 + 1.1 * lump * (0.4 + clod));
-    gHigh = 0.1 + 1.1 * lump + 0.6 * clod + 1.4 * g;
+    float lit = clamp(-vColor.r * 3.0, 0.12, 1.5), lump = vnoise(vec2(vWP.x + vWP.z, vWP.y) * 4.3 + 3.0), clod = vnoise(vec2(vWP.x - vWP.z, vWP.y * 1.2) * 11.0), g = dot(t, vec3(0.33));
+    diffuseColor.rgb = mix(vec3(g), t, 0.6) * g * vec3(0.68, 0.43, 0.27) * (0.3 + 1.1 * lump * (0.4 + clod)) * lit;
+    turf = smoothstep(1.15, 1.5, vColor.g / vColor.r); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(g), t, 0.8) * g * vec3(0.25, 0.20, 0.105) * (0.5 + 0.9 * lump) * lit, turf);
+    gHigh = 0.1 + 1.1 * lump + 0.8 * clod + (uSheen > 0.5 ? 0.7 * vnoise(vec2(vWP.x - vWP.z, vWP.y * 1.1) * 27.0 + 5.0) : 0.35);
   }
   // A log has few sides, and across the last of them its smoothed normal turns on past the edge you see, down the far side: bark showed there, a dotted
   // line along the far edge of the snow. What lies on it goes by the side that's there to see.
   vec3 wn = normalize(vWN), eye = normalize(uEye - vWP); wn = normalize(wn - eye * min(0.0, dot(wn, eye)));
-  float up = vColor.b < 0.0 ? wn.y - 0.3 * smoothstep(0.85, 0.5, wn.y) : wn.y, slow = vnoise(vWP.xz * 3.1), n = slow * 0.65 + vnoise(vWP.xz * 13.0) * 0.35, m = smoothstep(0.50, 0.66, up * 0.34 + n * 0.62 - 0.06);
+  float up = vColor.b < 0.0 ? wn.y - 0.3 * smoothstep(0.85, 0.5, wn.y) : wn.y, slow = vnoise(vWP.xz * 3.1), n = slow * 0.65 + vnoise(vWP.xz * 13.0) * 0.35, m = smoothstep(0.50, 0.66, up * 0.34 + n * 0.62 - 0.06 + 0.24 * turf);
   if (m > 0.01) { vec4 c = texture2D(uMoss, vWP.xz * 1.2 + vWP.y * 0.5); m *= smoothstep(0.2, 0.5, c.a + m * 0.35); diffuseColor.rgb = mix(diffuseColor.rgb, c.rgb * c.rgb * vec3(0.50, 0.485, 0.26), m); gHigh = mix(gHigh, c.a + 0.4, m); }
   if (uSnow > 0.25 || uRime > 0.0) {
     // Its edge is never a harder line than the screen can draw: on one drawn coarsely, as most phones' are, a hard line comes out in steps.
@@ -995,6 +992,22 @@ const LYING = `{ gHigh = diffuseColor.a;
     gHigh = mix(gHigh, uSheen > 0.5 && length(vViewPosition) < 13.0 ? 0.5 + 0.9 * (vnoise(vWP.xz * 6.0 + 11.0) - 0.5) : 0.5, cap); gRim = cap * smoothstep(1.0, 0.5, lie) * deep;
   }
 }`;
+/**
+ * A spruce that died on its feet. Its colours say how light it is (red, green) and how bare of bark (blue against them: art/blender/boughs/6_fallen.py); here its bark comes away
+ * along a ragged edge, and the wood under it is silver, with grain and drying cracks that wind slowly up it.
+ */
+const STANDING = `{ vec3 skin = texture2D(map, vMapUv).rgb; gHigh = diffuseColor.a; vec2 q = vec2(vMapUv.x + vMapUv.y * 0.10, vMapUv.y);
+  float tone = vColor.g, loose = vnoise(vMapUv * vec2(9.0, 6.0)) * 0.6 + vnoise(vMapUv * vec2(31.0, 19.0)) * 0.4, off = clamp(vColor.b / max(vColor.r, 0.004), 0.0, 1.0) + (loose - 0.5) * 0.55 - (gHigh - 0.5) * 0.30;
+  float bare = smoothstep(0.50, 0.57, off), grain = 0.5, split = 0.0;
+  if (uSheen > 0.5) { grain = vnoise(q * vec2(46.0, 3.0)) * 0.6 + vnoise(q * vec2(118.0, 7.0) + 9.0) * 0.4; split = smoothstep(0.74, 0.84, vnoise(q * vec2(21.0, 1.1) + 3.0)); }
+  vec3 wood = mix(vec3(0.225, 0.212, 0.194), vec3(0.25, 0.180, 0.115), 0.75 * smoothstep(0.50, 0.75, vnoise(q * vec2(3.0, 1.3) + 21.0)) * smoothstep(1.05, 0.55, off)) * (0.62 + 0.66 * grain) * (1.0 - 0.72 * split);
+  // Scales of bark, grey with crusts of lichen; and the shade under its edge, where it stands off the wood.
+  vec3 rind = skin * mix(vec3(0.46, 0.41, 0.37), vec3(0.50, 0.55, 0.42), smoothstep(0.55, 0.8, vnoise(vMapUv * vec2(7.0, 5.0) + 40.0)));
+  diffuseColor.rgb = mix(rind, wood * (1.0 - 0.55 * smoothstep(0.66, 0.56, off)), bare) * tone;
+  gRelief = mix(gHigh + 0.7, 0.35 * grain - 0.6 * split, bare); gHigh = mix(gHigh - 0.1, 0.2, bare);
+}`;
+/** And what snow its limbs and the stubs of them hold. */
+const STANDING_SNOW = `{ float lie = smoothstep(0.42, 0.78, normalize(vWN).y + 0.25 * (vnoise(vWP.xz * 9.0) - 0.5)) * smoothstep(0.3, 0.7, uSnow) * (1.0 - 0.75 * uShed); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.86, 0.94), lie); gHigh = mix(gRelief, 0.5, lie); }`;
 /** The edge of the snow on a log, turned down the log's side as a cap's edge is: it takes the light on the sunny side and is dull on the other. */
 const CAPPED = `if (gRim > 0.005) { vec3 wn = normalize(vWN), down = vec3(0.0, -1.0, 0.0) + wn * wn.y; normal = normalize(normal + (viewMatrix * vec4(down, 0.0)).xyz * (faceDirection * 0.85 * gRim)); }`;
 /** Round a trunk's foot: moss in the damp months, snow drifted against it in winter, and shade where it meets the ground. */

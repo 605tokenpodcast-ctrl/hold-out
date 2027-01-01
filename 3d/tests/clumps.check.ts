@@ -29,7 +29,7 @@ describe('snow on the boughs', () => {
   });
 
   it('starts from the boughs of a spruce, low ones and high ones', async () => {
-    for (const kind of ['spruce', 'spruce2'] as const) {
+    for (const kind of ['spruce', 'spruce2', 'spruce3', 'spruce4'] as const) {
       await loadModel(kind);
       const tips = clumpTips(model(kind)!.groups.get('boughs')!.attributes.position as THREE.BufferAttribute);
       expect(tips.length, kind).toBeGreaterThan(20); for (const t of tips) expect(Math.hypot(t.x, t.z)).toBeGreaterThan(0.3);

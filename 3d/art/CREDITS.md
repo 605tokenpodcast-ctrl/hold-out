@@ -14,6 +14,7 @@ required. Taken December 2026 at 1k size (the grass, ferns, moss, boot prints an
 | `timber.webp` everything built of wood: bark, peeled wood, sawn ends | [pine_bark](https://polyhaven.com/a/pine_bark), [rough_wood](https://polyhaven.com/a/rough_wood) (the rings are its grain, bent round) | `bake.py` |
 | `birch.webp` birch bark, its marks laid out in code | [japanese_sycamore](https://polyhaven.com/a/japanese_sycamore) for the pale skin, [pine_bark](https://polyhaven.com/a/pine_bark) for the scars | `bake.py` |
 | `needles.webp`, `needles_n.webp` spruce boughs, and `needles_s.webp` the snow on them | twigs of [fir_tree_01](https://polyhaven.com/a/fir_tree_01), laid along branches of our own | `boughs.py` |
+| `spruces.webp`, `spruces_n.webp` the grown spruces' boughs from above and from the side, and `spruces_s.webp` the snow on them | the same twigs, laid along other branches of our own | `spruces.py` |
 | `bough.webp` the same for a run that starts before those are in | [fir_sapling_medium](https://polyhaven.com/a/fir_sapling_medium) | `sprays.js`, then `bake.py` |
 | `leaves.webp` birch and bush leaves | [shrub_03](https://polyhaven.com/a/shrub_03) | `bake.py` |
 | `litter.webp` forest floor | [forest_leaves_04](https://polyhaven.com/a/forest_leaves_04), [forrest_ground_03](https://polyhaven.com/a/forrest_ground_03) for its needles; the cones, twigs and loose leaves on top are our own | `ground.py` |

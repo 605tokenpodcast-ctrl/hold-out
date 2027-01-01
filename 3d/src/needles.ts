@@ -1,5 +1,5 @@
 /**
- * What spruce boughs are drawn with: laid from photographs of real shoots (../art/boughs.py). On the trees (./plants.ts) they sway and carry
+ * What spruce boughs are drawn with: laid from photographs of real shoots (../art/spruces.py for the trees', ../art/boughs.py for the rest). On the trees (./plants.ts) they sway and carry
  * what has snowed on them; cut and laid on a roof or for a bed (./camp.ts) they lie still, and under a roof no snow falls on them.
  */
 import * as THREE from 'three';
@@ -19,7 +19,7 @@ const SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
   // Spruce goes a darker, bluer green in the cold.
   diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) * vec3(0.72, 0.98, 0.74), 0.62 * smoothstep(0.25, 0.8, uSnow));
   vec3 fn = normalize(cross(dFdx(vWP), dFdy(vWP)));
-  float up = fn.y * sign(dot(fn, uEye - vWP)), top = smoothstep(0.3, 0.8, up);
+  float up = fn.y * sign(dot(fn, uEye - vWP)), top = max(smoothstep(0.3, 0.8, up), ASIDE);
   vec2 load = texture2D(uLoad, vMapUv).ra;
   // Its edges crumble, and single needles stand out through it.
   float grit = 0.5; if (load.y > 0.02 && distance(vWP, uEye) < (uSheen > 0.5 ? 16.0 : 8.0)) { grit = vnoise(vMapUv * 170.0); load.y -= (0.34 * (grit - 0.35) + 0.5 * smoothstep(0.02, 0.10, diffuseColor.g) * smoothstep(0.8, 0.35, load.y) * diffuseColor.a * smoothstep(0.5, 0.75, grit)); }
@@ -44,14 +44,16 @@ const SHELTERED: Partial<Patch> = {
             vNormalMapUv.x -= ${DRY.toFixed(1)} * vDry;
           #endif`, pars: 'varying float vDry;',
 };
-/** `bumps`: with their own relief, which is for near by. `sheltered`: some of them may be dry. */
-export function needleMat(p: Patch, bumps = true, sheltered = false) {
-  const more: Partial<Patch> = sheltered ? SHELTERED : {};
-  return patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('needles'), ...(bumps ? relief('needles_n') : {}), alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }), {
-    ...p, ...more, soft: true, uniforms: { uLoad: { value: picture('needles_s') }, ...p.uniforms }, pars: `uniform sampler2D uLoad;${more.pars ?? ''}`,
+/** Where the trees' own picture shows boughs from the side (0 or 1): there the snow was laid along the top of each as you see it, so it's all to be drawn, though the card stands on edge. */
+const ASIDE = '(step(0.4395, vMapUv.y) * (1.0 - step(0.7031, vMapUv.x) * step(0.6465, vMapUv.y)) + step(0.7031, vMapUv.x) * step(vMapUv.y, 0.4395))';
+/** `bumps`: with their own relief, which is for near by. `sheltered`: some of them may be dry. `tree`: a grown tree's, which have a picture of their own. */
+export function needleMat(p: Patch, bumps = true, sheltered = false, tree = false) {
+  const more: Partial<Patch> = sheltered ? SHELTERED : {}, snow = SNOW.replace('ASIDE', tree ? ASIDE : '0.0');
+  return patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture(tree ? 'spruces' : 'needles'), ...(bumps ? relief(tree ? 'spruces_n' : 'needles_n') : {}), alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }), {
+    ...p, ...more, soft: true, uniforms: { uLoad: { value: picture(tree ? 'spruces_s' : 'needles_s') }, ...p.uniforms }, pars: `uniform sampler2D uLoad;${more.pars ?? ''}`,
     // Needles shade each other: what lies deep in a bough gets little of the sun, and next to none comes through.
     through: 0.2, light: 'max(ndl, 0.0) * clamp(0.25 + 5.0 * dot(material.diffuseColor, vec3(0.333)), 0.25, 1.0)',
     // The dark grey green of spruces in Alaska; cut boughs laid about a camp are a little fresher.
-    color: `diffuseColor.rgb *= ${sheltered ? 'vec3(1.80, 1.62, 1.42)' : 'vec3(1.87, 1.44, 1.38)'};\n${NEAR}\n${sheltered ? `if (vDry < 0.5) { ${SNOW} }` : SNOW}`,
+    color: `diffuseColor.rgb *= ${sheltered ? 'vec3(1.80, 1.62, 1.42)' : 'vec3(1.87, 1.44, 1.38)'};\n${NEAR}\n${sheltered ? `if (vDry < 0.5) { ${snow} }` : snow}`,
   });
 }
