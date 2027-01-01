@@ -165,6 +165,7 @@ export class Pressed {
     const k = j * this.wide + i, had = this.rooms.get(k); if (had !== undefined) return had;
     const { w, h, tiles } = this.g.world, x = i >> 1, y = j >> 1, R = this.land.relief; let v = 9;
     if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1 || this.other((i + 0.5) / 2, (j + 0.5) / 2)) v = 0;
+    else if (R.cuts.has(i, j)) v = 0; // (a creek's banks are shaped finer than its squares already: banks.ts)
     else {
       const t = tiles[y * w + x]; if (isLake(t) || t === Tile.Creek) v = 0;
       let creek = false, lake = false; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const q = tiles[(y + b) * w + x + a]; creek ||= q === Tile.Creek; lake ||= isLake(q); }

@@ -136,7 +136,7 @@ export function groupShape(g: Group, parts?: string[]): THREE.BufferGeometry {
   return tiered(geo, ix, runs);
 }
 /** Gives a shape a list of triangles in runs, finest first. */
-export function tiered(geo: THREE.BufferGeometry, ix: Uint16Array, runs: [number, number][]): THREE.BufferGeometry {
+export function tiered(geo: THREE.BufferGeometry, ix: Uint16Array | Uint32Array, runs: [number, number][]): THREE.BufferGeometry {
   geo.setIndex(new THREE.BufferAttribute(ix, 1)); geo.userData.runs = runs; geo.setDrawRange(...runs[0]);
   return geo;
 }

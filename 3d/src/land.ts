@@ -8,9 +8,11 @@ import { Tile, type World } from '../../src/sim/world';
 import { Noise } from '../../src/game/art/noise';
 import { SWELL } from './art/bedrock';
 import { CUT, S, U, patch, clamp, ease, mix, rand, type Patch } from './kit';
-import { groupShape, model, modelReady } from './models';
+import { DETAIL, groupShape, model, modelReady, ranged } from './models';
 import type { Textures } from './paint';
 import { CRYSTALS } from './scans';
+import { banks, dressBanks, stream } from './banks';
+import { Stones, creekStones } from './stones';
 import { troddenShape, type Trodden } from './yard3d';
 import { FIRES, FIRE_GROUND } from './firemarks';
 import { FLECKS, FLECK_GROUND } from './flecks';
@@ -44,6 +46,45 @@ const swell = (() => {
   };
 })();
 
+/** Into how many a half-tile square is cut each way where the ground has a shape of its own finer than those; and how far down a creek's bed lies under its water (metres). */
+export const CUTS = 8; const BED = 0.5, FALL = 0.45;
+/**
+ * The ground's small shape: how far up or down from its half-tile squares it goes at each point of a grid `CUTS` times finer, in the squares that have any. Nothing at all along
+ * the edge to a square that hasn't, so they meet without a crack. Worked out a piece of the map at a time, as someone first asks.
+ */
+export class Cuts {
+  /** For each square where its numbers start, or -1 for none, or -2 while nobody has asked. */
+  private of: Int32Array; private all = new Float32Array(P2 * 1024); private many = 0;
+  constructor(readonly w: number, readonly h: number, private make: (i: number, j: number, out: Float32Array) => boolean) { this.of = new Int32Array(w * h).fill(-2); }
+  private work(i: number, j: number) {
+    const a = Math.floor(i / PATCH), b = Math.floor(j / PATCH);
+    const one = new Float32Array(P2);
+    for (let y = b * PATCH; y < Math.min(this.h, (b + 1) * PATCH); y++) for (let x = a * PATCH; x < Math.min(this.w, (a + 1) * PATCH); x++) {
+      if (!this.make(x, y, one)) { this.of[y * this.w + x] = -1; continue; }
+      if ((this.many + 1) * P2 > this.all.length) { const more = new Float32Array(this.all.length * 2); more.set(this.all); this.all = more; }
+      this.all.set(one, this.many * P2); this.of[y * this.w + x] = this.many++ * P2;
+    }
+  }
+  /** Whether a square (half tiles) has any. */
+  has(i: number, j: number): boolean { if (i < 0 || j < 0 || i >= this.w || j >= this.h) return false; return this.from(i, j) >= 0; }
+  private from(i: number, j: number): number { const k = j * this.w + i; if (this.of[k] === -2) this.work(i, j); return this.of[k]; }
+  /** How far up a point of it is, `p` and `q` of CUTS across its square. */
+  point(i: number, j: number, p: number, q: number): number { return this.has(i, j) ? this.all[this.of[j * this.w + i] + q * (CUTS + 1) + p] : 0; }
+  /** The same counted over all squares from the map's corner, whichever of them that falls in. */
+  fine(a: number, b: number): number { const i = Math.min(this.w - 1, Math.floor(a / CUTS)), j = Math.min(this.h - 1, Math.floor(b / CUTS)); return a < 0 || b < 0 ? 0 : this.point(i, j, a - i * CUTS, b - j * CUTS); }
+  at(x: number, y: number): number {
+    const fx = x * 2, fy = y * 2, i = Math.floor(fx), j = Math.floor(fy); if (i < 0 || j < 0 || i >= this.w || j >= this.h) return 0; const from = this.from(i, j); if (from < 0) return 0;
+    const u = (fx - i) * CUTS, v = (fy - j) * CUTS, p = Math.min(CUTS - 1, Math.floor(u)), q = Math.min(CUTS - 1, Math.floor(v)), a = u - p, b = v - q, g = this.all, k = from + q * (CUTS + 1) + p, n = CUTS + 1;
+    return a + b <= 1 ? g[k] + (g[k + 1] - g[k]) * a + (g[k + n] - g[k]) * b : g[k + n + 1] + (g[k + n] - g[k + n + 1]) * (1 - a) + (g[k + 1] - g[k + n + 1]) * (1 - b);
+  }
+  /** How it leans, metres up a metre, east and south. */
+  lean(x: number, y: number): [number, number] {
+    const i = Math.floor(x * 2), j = Math.floor(y * 2), e = 0.5 / CUTS; if (!this.has(i, j)) return [0, 0];
+    return [(this.at(x + e, y) - this.at(x - e, y)) / (2 * e * S), (this.at(x, y + e) - this.at(x, y - e)) / (2 * e * S)];
+  }
+}
+const PATCH = 32, P2 = (CUTS + 1) ** 2;
+
 /** Height of the land in metres, worked out once per map. Kept free of the renderer so tests can check it. */
 export class Relief {
   readonly w: number;
@@ -57,6 +98,12 @@ export class Relief {
   private shingle: Noise;
   private bed: Float32Array;
   private bank: Float32Array;
+  /** How high the water of a creek stands, tile by tile (for the tiles beside one too), and which tiles are creek. */
+  private stream: Float32Array; private brook: Uint8Array; private bump: Noise;
+  /** Which way each creek tile's water runs (x, y), and how fast, 0..1. */
+  private flow: Float32Array;
+  /** The ground's own small shape, finer than its squares: see `carve`. */
+  readonly cuts: Cuts;
 
   constructor(readonly world: World) {
     const { w, h, tiles } = world;
@@ -76,8 +123,10 @@ export class Relief {
       if (t === Tile.Rock) { v += 0.75 + noise.at(x / 3.6 + 9, y / 3.6) * 0.9; rocky[i] = 1; }
       if (t === Tile.Bog) v -= 0.12;
       this.bank[i] = Math.max(0.25, v);
-      this.bed[i] = t === Tile.Creek ? this.bank[i] - 0.85 : this.bank[i];
+      this.bed[i] = this.bank[i];
     }
+    this.brook = Uint8Array.from(tiles, (t) => +(t === Tile.Creek)); this.bump = noise; this.flow = new Float32Array(w * h * 3); this.stream = this.runs();
+    for (let i = 0; i < w * h; i++) if (this.brook[i]) { this.bank[i] = this.stream[i] + 0.38; this.bed[i] = this.stream[i] - BED; }
     const n = this.n = w * 2 + 1, m = h * 2 + 1;
     this.grid = new Float32Array(n * m); this.creek = new Float32Array(n * m);
     for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) {
@@ -85,8 +134,9 @@ export class Relief {
       const bump = (noise.at(x * 0.9 + 31, y * 0.9) - 0.5) * 0.28;
       const v = this.sample(this.bed, x, y), rock = this.sample(rocky, x, y);
       this.grid[k] = v + bump * (v > 0.15 ? 1 : 0.3) * (1 - 0.7 * rock) + (rock && swell(x * S, y * S) * 1.25 * rock);
-      this.creek[k] = this.sample(this.bank, x, y) - 0.38;
+      this.creek[k] = this.sample(this.stream, x, y);
     }
+    this.cuts = new Cuts(w * 2, h * 2, (i, j, out) => this.carve(i, j, out));
   }
   /** How much of a shingle beach the ground is at a spot (0..1): along lakes, but for bogs, as far up as the waves of a fall storm reach. */
   beach(x: number, y: number): number {
@@ -103,7 +153,7 @@ export class Relief {
     return mix(mix(a[y0 * w + x0], a[y0 * w + x0 + 1], u), mix(a[(y0 + 1) * w + x0], a[(y0 + 1) * w + x0 + 1], u), v);
   }
   /** The ground's height at a point in tiles (the lake bed under water). */
-  at(x: number, y: number): number { return this.on(this.grid, x, y); }
+  at(x: number, y: number): number { return this.on(this.grid, x, y) + this.cuts.at(x, y); }
   private on(g: Float32Array, x: number, y: number): number {
     const fx = clamp(x * 2, 0, this.n - 1.001), fy = clamp(y * 2, 0, this.h * 2 - 0.001);
     const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, n = this.n, k = j * n + i;
@@ -112,10 +162,74 @@ export class Relief {
       : g[k + n + 1] + (g[k + n] - g[k + n + 1]) * (1 - u) + (g[k + 1] - g[k + n + 1]) * (1 - v);
   }
   /** How it leans there as it's lit (its corners' own directions, carried across): metres up a metre, east and south. */
-  lean(x: number, y: number): [number, number] {
+  lean(x: number, y: number): [number, number] { const [ax, ay] = this.slope(x, y), [cx, cy] = this.cuts.lean(x, y); return [ax + cx, ay + cy]; }
+  /** How its squares lean, without what's cut finer into them. */
+  slope(x: number, y: number): [number, number] {
     const fx = clamp(x * 2, 1, this.n - 2.001), fy = clamp(y * 2, 1, this.h * 2 - 1.001), i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, g = this.grid, n = this.n, k = j * n + i, low = u + v <= 1;
     const [a, p, q] = low ? [1 - u - v, u, v] : [u + v - 1, 1 - v, 1 - u], o = low ? k : k + n + 1, up = (d: number) => (a * (g[o + d] - g[o - d]) + p * (g[k + 1 + d] - g[k + 1 - d]) + q * (g[k + n + d] - g[k + n - d])) / S;
     return [up(1), up(n)];
+  }
+  /**
+   * How high each creek's water stands. Water runs downhill and lies level from bank to bank, so it's worked out from each creek's far end to where it comes out: never higher than it
+   * was further up, nor than the lower of its banks. Where the land swells up in its way it has cut itself deeper, and the banks have slumped to meet it.
+   */
+  private runs(): Float32Array {
+    const { w, h, brook, bank } = this, n = w * h, at = new Float32Array(n), far = new Int32Array(n).fill(-1), near = (i: number, f: (k: number) => void) => { const x = i % w, y = (i - x) / w; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if ((a || b) && x + a >= 0 && y + b >= 0 && x + a < w && y + b < h) f((y + b) * w + x + a); };
+    const want = (i: number) => { let v = bank[i]; near(i, (k) => { if (!brook[k] && !isLake(this.world.tiles[k])) v = Math.min(v, bank[k] + 0.12); }); return Math.max(0.03, v - 0.38); };
+    for (let s = 0; s < n; s++) {
+      if (!brook[s] || far[s] >= 0) continue;
+      // One creek: where it comes out into a lake, or else its lowest place; then each of its tiles by how far that is from there.
+      const all = [s], mouths: number[] = []; far[s] = 0; for (let k = 0; k < all.length; k++) near(all[k], (q) => { if (brook[q] && far[q] < 0) { far[q] = 0; all.push(q); } });
+      for (const i of all) { let out = false; near(i, (q) => { out ||= isLake(this.world.tiles[q]); }); if (out) mouths.push(i); at[i] = want(i); far[i] = -1; }
+      if (!mouths.length) mouths.push(all.reduce((a, b) => (at[b] < at[a] ? b : a)));
+      const order = [...mouths]; for (const i of order) far[i] = 0; for (let k = 0; k < order.length; k++) near(order[k], (q) => { if (brook[q] && far[q] < 0) { far[q] = far[order[k]] + 1; order.push(q); } });
+      for (let k = order.length - 1; k >= 0; k--) { const i = order[k]; let v = at[i]; near(i, (q) => { if (brook[q] && far[q] > far[i]) v = Math.min(v, at[q]); }); at[i] = Math.max(v, at[i] - 1.3); }
+      for (let pass = 0; pass < 3; pass++) { const was = order.map((i) => { let v = at[i] * 2, c = 2; near(i, (q) => { if (brook[q]) { v += at[q]; c++; } }); return v / c; }); order.forEach((i, k) => { at[i] = was[k]; }); }
+      // It doesn't fall evenly: it stands nearly level in pools, and drops from each to the next over a short run of stones.
+      for (const i of order) { const q = at[i] / FALL, k = Math.floor(q); at[i] = Math.max(0.03, FALL * (k + 0.12 * (q - k) + 0.88 * ease(0.6, 1, q - k))); }
+    }
+    // Which way it runs there: to where it's nearer its end, and faster the steeper it goes.
+    for (let i = 0; i < n; i++) {
+      if (far[i] < 0) continue; let x = 0, y = 0, most = 0; const ix = i % w, iy = (i - ix) / w;
+      near(i, (q) => { const dx = q % w - ix, dy = (q - q % w) / w - iy, l = Math.hypot(dx, dy); if (brook[q]) { const k = far[i] - far[q]; x += k * dx / l; y += k * dy / l; most = Math.max(most, Math.abs(at[i] - at[q]) / (l * S)); } else if (!far[i] && isLake(this.world.tiles[q])) { x += dx / l; y += dy / l; } });
+      const l = Math.hypot(x, y) || 1; this.flow.set([x / l, y / l, ease(0.03, 0.17, most)], i * 3);
+    }
+    // Beside it: the same water, so it meets its banks level; and the banks themselves, two tiles out.
+    for (let ring = 1; ring <= 2; ring++) {
+      const put: [number, number][] = [];
+      for (let i = 0; i < n; i++) { if (far[i] >= 0) continue; let v = 0, c = 0; near(i, (q) => { if (far[q] >= 0) { v += at[q]; c++; } }); if (c) put.push([i, v / c]); }
+      for (const [i, v] of put) { at[i] = isLake(this.world.tiles[i]) ? -0.12 : v; far[i] = 0; const t = this.world.tiles[i], cap = v + 0.38 + (ring === 1 ? 0.45 : 1.3); if (!isLake(t) && bank[i] > cap) this.bed[i] = bank[i] = cap + (bank[i] - cap) * (t === Tile.Rock ? (ring === 1 ? 0.4 : 0.6) : ring === 1 ? 0.25 : 0.55); }
+    }
+    for (let i = 0; i < n; i++) if (far[i] < 0) at[i] = bank[i] - 0.38;
+    return at;
+  }
+  /** What's cut finer into the half-tile square whose corner is (i, j), if anything: into `out`, metres up at each of its points. */
+  private carve(i: number, j: number, out: Float32Array): boolean {
+    const { w, h, brook } = this, tx = i >> 1, ty = j >> 1; let near = false;
+    for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) near ||= tx + a >= 0 && ty + b >= 0 && tx + a < w && ty + b < h && !!brook[(ty + b) * w + tx + a]; if (!near) return false;
+    const N = this.bump, way = [0, 0, 0]; let most = 0;
+    for (let q = 0, k = 0; q <= CUTS; q++) for (let p = 0; p <= CUTS; p++, k++) {
+      const x = (i + p / CUTS) / 2, y = (j + q / CUTS) / 2, m = this.inBrook(x, y); if (m < 0.02) { out[k] = 0; continue; }
+      const rag = (N.at(x * 1.9 + 3, y * 1.9 + 40) - 0.5) * 0.17 + (N.at(x * 4.3 + 70, y * 4.3) - 0.5) * 0.06, c = m + rag * ease(0.06, 0.25, m), water = this.on(this.creek, x, y), land = this.sample(this.bank, x, y) + (N.at(x * 0.9 + 31, y * 0.9) - 0.5) * 0.28;
+      // Turf and roots hold a bank's lip up; under it the earth has come away steeply, down to a bed of stones with a deeper run down its middle.
+      const lip = ease(0.25, 0.40, c), run = ease(0.42, 0.62, c), bed = water - 0.10 - (BED - 0.02) * run * (this.flowAt(x, y, way), 1 - 0.6 * way[2]) + (N.at(x * 2.4 + 11, y * 2.4 + 5) - 0.5) * 0.22 * run + (N.at(x * 6.5, y * 6.5 + 9) - 0.5) * 0.07;
+      const over = Math.max(land - water, 0.16 * ease(-0.1, 0.25, land)), top = water + mix(over, Math.min(over, 0.32 + 0.3 * Math.tanh((over - 0.32) * 0.8) + 0.2 * Math.max(0, over - 1)), ease(0.0, 0.3, c)), v = mix(top, bed, lip * 0.5 + 0.5 * ease(0.31, 0.47, c));
+      const up = v - this.on(this.grid, x, y); out[k] = up * ease(0.02, 0.14, m) * (up > 0 ? ease(0, 0.3, land) : 1); // (and no bar across where it comes out into a lake)
+      most = Math.max(most, Math.abs(out[k]));
+    }
+    return most > 0.002;
+  }
+  /** How far into a creek a place is, 0..1: smooth, with no corners where its tiles have them. About 0.38 is where the water begins. */
+  inBrook(x: number, y: number): number {
+    const u = x - 0.5, v = y - 0.5, i = Math.round(u), j = Math.round(v), a = u - i, b = v - j, W = [0.5 * (0.5 - a) ** 2, 0.75 - a * a, 0.5 * (0.5 + a) ** 2], H = [0.5 * (0.5 - b) ** 2, 0.75 - b * b, 0.5 * (0.5 + b) ** 2]; let s = 0;
+    for (let q = 0; q < 3; q++) for (let p = 0; p < 3; p++) { const X = i + p - 1, Y = j + q - 1; if (X >= 0 && Y >= 0 && X < this.w && Y < this.h && this.brook[Y * this.w + X]) s += W[p] * H[q]; }
+    return s;
+  }
+  /** Which way a creek's water goes at a point in tiles, into `out`: x, y, and how fast (0..1). */
+  flowAt(x: number, y: number, out: number[]) {
+    const { w, h, brook, flow } = this, i = Math.round(x - 0.5), j = Math.round(y - 0.5); let a = 0, b = 0, c = 0, all = 0;
+    for (let q = -1; q < 2; q++) for (let p = -1; p < 2; p++) { const X = i + p, Y = j + q; if (X < 0 || Y < 0 || X >= w || Y >= h || !brook[Y * w + X]) continue; const k = Math.max(0, 1.5 - Math.hypot(x - 0.5 - X, y - 0.5 - Y)) ** 2 + 1e-4, o = (Y * w + X) * 3; a += flow[o] * k; b += flow[o + 1] * k; c += flow[o + 2] * k; all += k; }
+    const l = Math.max(0.3 * all, Math.hypot(a, b)) || 1; out[0] = a / l; out[1] = b / l; out[2] = all ? c / all : 0;
   }
   /** How high a creek's water (or the ice on it) is at a point in tiles: it runs downhill, so this leans too. */
   creekAt(x: number, y: number): number { return this.on(this.creek, x, y); }
@@ -197,6 +311,8 @@ export class Land {
   private patches: Noise;
   readonly water: THREE.Mesh;
   creeks: THREE.Mesh | null = null;
+  /** The stones in them. */
+  stones: Stones | null = null;
   /** Slabs of ice stood on edge along the pressure ridges, there while the ice is solid: blocks till the broken plates come (../art/blender/lakeice), then three of those in turn. */
   private slabs: THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>[] = []; private stood: THREE.Matrix4[] = []; private stoodBy: THREE.Vector3 | null = null;
   /** How deep in the trees' shade each tile is, 0..255. */
@@ -252,14 +368,20 @@ export class Land {
           // Snow heaped on a boulder (rocks.ts) sinks away where the camera looks through that.
           if (uCut > 0.5 && abs(dot(cover, vec4(1.0)) - 2.5) < 1.0) { vec3 at = wpp.xyz, ab = uMe - uEye; float t = clamp(dot(at - uEye, ab) / dot(ab, ab), 0.0, 1.0); wpp.y -= 2.0 * max(1.0 - smoothstep(${CUT.wood.eye[0].toFixed(2)}, ${CUT.wood.eye[1].toFixed(2)}, distance(at, uEye)), t < 0.985 ? 1.0 - smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(at, uEye + ab * t)) : 0.0); transformed = wpp.xyz; }`,
       pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; uniform vec4 uRing; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; float gIced = 0.0; float gMelt = 0.0; float gBare = 1.0; float gCalm = 1.0; float gOpen = 1.0; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING} ${FIRE_GROUND} ${FLECK_GROUND}
-        vec4 cov(sampler2D t, vec2 p, float w) { return w > 0.01 ? texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
+        vec2 gDx, gDy; float gBluff = 0.0; // (where which side it's painted from changes, how fast the picture goes by can't be told from the dot next to it)
+        vec4 cov(sampler2D t, vec2 p, float w, float size) { return w > 0.01 ? gBluff > 0.0 ? textureGrad(t, p, gDx * size, gDy * size) : texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
       color: `{
         float dist = distance(vWP, uEye), far = smoothstep(25.0, 80.0, dist);
         float g1 = texture2D(uGrain, vWP.xz * 0.19).r, g2 = texture2D(uGrain, vWP.zx * 0.047 + 0.3).r;
         vec3 n = normalize(vWN);
-        float sum = dot(vCover, vec4(1.0)), heap = clamp(sum - 4.0, 0.0, 1.0), sunk = sum < 1.5 ? clamp((sum - 1.0) * 2.5, 0.0, 1.0) : 0.0, steep = sum > 1.5 && sum < 3.5 ? sum - 2.0 : smoothstep(0.88, 0.7, n.y) * smoothstep(0.1, 0.0, sunk) * (1.0 - heap); // snow heaped on boulders stays snow however steep it is: it says how steep the ground under it is (rocks.ts); and where moose have trodden it down (yard3d.ts) the sides of that are snow; and so is what the wind has banked up (#277, drifts.ts), all of it
+        float sum = dot(vCover, vec4(1.0)), brook = clamp(sum - 6.0, 0.0, 1.0), heap = sum > 5.5 ? 0.0 : clamp(sum - 4.0, 0.0, 1.0), sunk = sum < 1.5 ? clamp((sum - 1.0) * 2.5, 0.0, 1.0) : 0.0, steep = sum > 5.5 ? 0.0 : sum > 1.5 && sum < 3.5 ? sum - 2.0 : smoothstep(0.88, 0.7, n.y) * smoothstep(0.1, 0.0, sunk) * (1.0 - heap); // snow heaped on boulders stays snow however steep it is: it says how steep the ground under it is (rocks.ts); and where moose have trodden it down (yard3d.ts) the sides of that are snow; and so is what the wind has banked up (#277, drifts.ts), all of it
         // Four covers, the one standing higher at each spot winning, so leaves lie on grass and pebbles poke through sand.
-        vec2 p = vWP.xz * 0.52, turned = vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
+        vec2 p = vWP.xz;
+        if (sum > 5.5) { // (a creek's bank is too steep to be painted from above: it's painted from the side it faces)
+          gBluff = 1.0; gDx = dFdx(p); gDy = dFdy(p); vec3 ax = dFdx(vWP), ay = dFdy(vWP); float rag = (g1 - 0.5) * 0.3;
+          if (n.y + rag * 0.4 < 0.76) { bool east = abs(n.x) + rag > abs(n.z); p = east ? vWP.zy : vWP.xy; gDx = east ? ax.zy : ax.xy; gDy = east ? ay.zy : ay.xy; }
+        }
+        p *= 0.52; vec2 turned = vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
         vec4 w = vCover / sum; w.z = max(w.z, steep); w.xyw *= 1.0 - steep;
         // The highest waves of the year leave a line of needles and twigs along the shore.
         if (uSheen > 0.5 && w.w > 0.2) { float line = vWP.y - 0.36 - (g2 - 0.5) * 0.35, left = smoothstep(0.085, 0.02, abs(line)) * smoothstep(0.40, 0.55, g1 + (g2 - 0.5) * 0.4) * 0.62 * w.w; w.x += left; w.w -= left; }
@@ -269,7 +391,7 @@ export class Land {
         vec2 rag = vec2((g2 - 0.5) * 0.3, (g1 - 0.5) * 0.34); float ring = uRing.w > 0.0 ? ringAt(vWP.xz, rag) * (1.0 - heap) : 0.0; mk.rgb *= 1.0 - heap;
         mk.b = max(mk.b, ring * 0.85);
         float mossy = w.x > 0.01 ? smoothstep(0.44, 0.60, g2 * 0.8 + (0.5 - abs(mk.a - 0.45)) * 0.34 + (g1 - 0.5) * 0.25 - mk.b * 0.5 - 0.045) * (1.0 - steep) : 0.0, thick = mossy;
-        vec2 onMoss = turned * 1.45, onTurf = turned * 1.55; vec4 a = mossy > 0.99 ? vec4(0.0) : cov(uLitter, p, w.x);
+        vec2 onMoss = turned * 1.45, onTurf = turned * 1.55; vec4 a = mossy > 0.99 ? vec4(0.0) : cov(uLitter, p, w.x, 0.52);
         if (mossy > 0.01) { // it stands a few centimetres up from the litter, which lies in its shade along the edge
           vec4 mo = texture2D(uMoss, onMoss); float over = clamp((mossy * 2.0 - 1.0 + (mo.a - a.a) * 0.9) * 3.0 + 0.5, 0.0, 1.0); a.rgb *= 1.0 - 0.22 * mossy;
           a = mossy > 0.99 ? mo : mix(a, mo, over); mossy *= over; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.112, 0.102, 0.036), mossy * w.x);
@@ -279,7 +401,7 @@ export class Land {
           float here = w.x * (1.0 - steep) * (1.0 - mk.b) * smoothstep(0.75, 0.35, mk.a), bone = here * smoothstep(0.55, 0.64, g1 + (g2 - 0.5) * 0.7), red = here * smoothstep(0.44, 0.34, g1 + (g2 - 0.5) * 0.5);
           diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.40, 0.41, 0.33), 0.75 * bone), vec3(0.17, 0.052, 0.026), 0.6 * red);
         }
-        vec4 b = cov(uTurf, onTurf, w.y), c = vec4(0.4, 0.4, 0.4, 0.0), d = cov(uGravel, p * 1.5, w.w);
+        vec4 b = cov(uTurf, onTurf, w.y, 0.806), c = vec4(0.4, 0.4, 0.4, 0.0), d = cov(uGravel, p * 1.5, w.w, 0.78);
         // Open rock. Its slabs, joints and ledges, and the growth between them, are from an air photo of glacier-worn granite (what's in it: art/bake.py), its crust of lichen from close to.
         if (w.z > 0.01) {
           // Ground too steep to hold its soil is the same rock, with the same slabs and joints: left one flat grey, it lay over a hilltop as a smooth pale band.
@@ -323,11 +445,11 @@ export class Land {
         // The covers are painted round mid grey; broad patches of light and dark keep them from looking tiled.
         diffuseColor.rgb *= mix(vec3(dot(t, vec3(0.33))), t, 0.85) * t * 5.2 * (0.55 + g2 * 0.95);
         // Wet at the water's edge, and dark under it.
-        float wet = 1.0 - smoothstep(0.0, 0.3, vWP.y);
+        float wet = max(1.0 - smoothstep(0.0, 0.3, vWP.y), brook); // (brook: in and along a creek's water, banks.ts)
         diffuseColor.rgb *= 1.0 - 0.56 * wet;
         // #171: how far up the small waves have just wetted it, for its shine.
         gWet = smoothstep(0.17 + 0.05 * sin(uTime * 0.6 + vWP.x * 0.35 + vWP.z * 0.28) + 0.05 * (g1 - 0.5), 0.03, vWP.y) * smoothstep(-0.10, 0.0, vWP.y);
-        diffuseColor.rgb *= 1.0 - 0.42 * gWet;
+        gWet = max(gWet, smoothstep(0.1, 0.5, brook) * smoothstep(0.95, 0.75, brook)); diffuseColor.rgb *= 1.0 - 0.42 * gWet;
         gShade = mk.a * smoothstep(0.0, 0.3, vWP.y);
         float cover = 0.0; vec3 snow = vec3(0.0);
         // Snow settles in the hollows first, last on steep and under-the-trees ground.
@@ -335,7 +457,7 @@ export class Land {
         vec4 fr = texture2D(uDrift, vWP.xz * 0.075); // the wind's long drifts, how they slope, and the ripples on them
         float lie = smoothstep(0.62, 0.3, (1.0 - fr.r) * 0.55 + g1 * 0.45 - (n.y - 0.9) * 1.2);
         cover = smoothstep(0.02, 0.3, uSnow * 1.35 - (1.0 - lie) * 0.35 - gH * 0.18 * (1.0 - far) - gShade * 0.12 - 0.05) * (1.0 - steep * 0.75);
-        cover *= smoothstep(-0.06, 0.1, vWP.y);
+        cover *= smoothstep(-0.06, 0.1, vWP.y) * (1.0 - smoothstep(0.55, 0.9, brook) * smoothstep(0.6, 0.35, uSnow));
         cover *= 1.0 - mk.b * 0.55 * (1.0 - smoothstep(0.7, 1.0, uSnow) * 0.6); cover = max(cover, heap * smoothstep(0.02, 0.2, uSnow));
         snow = vec3(0.92, 0.94, 0.975) * (0.90 + 0.10 * g2 + 0.12 * (fr.a - 0.5) + 0.12 * (fr.r - 0.5));
         // The light falls on one side of the drifts and ripples and not the other: at their own size, again smaller and lying another way, and finest by
@@ -462,7 +584,7 @@ export class Land {
     this.water.position.set(w * S / 2, 0, h * S / 2);
     this.water.receiveShadow = true;
     this.group.add(this.water); this.sea = new Sea(world.seed, grown, R);
-    this.buildCreeks();
+    this.buildCreeks(tex);
     this.buildRidges(ridges.lines);
     this.buildGround();
     this.buildSkirt();
@@ -470,8 +592,9 @@ export class Land {
 
   private waterMaterial(key: string, creek: number) {
     return patch(new THREE.MeshPhongMaterial({ color: 0xffffff, specular: 0x000000, transparent: true }), {
-      key, uniforms: { ...this.wu, uSkyWind: U.wind, uCreek: { value: creek } }, vpars: SEA_V.pars, vmain: SEA_V.main,
-      pars: `uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror, uShore; uniform vec2 uRes; uniform vec3 uAt; uniform vec4 uRing;
+      key, uniforms: { ...this.wu, uSkyWind: U.wind, uCreek: { value: creek } }, vpars: SEA_V.pars + (creek ? ' attribute vec4 aRun; attribute float aStir; varying vec4 vRun; varying float vStir;' : ''), vmain: SEA_V.main + (creek ? ' vRun = aRun; vStir = aStir;' : ''),
+      // (`vRun`: what a creek's water has at each corner (banks.ts): how deep it is, which way it runs, and how fast)
+      pars: `${creek ? 'varying vec4 vRun; varying float vStir;' : 'const vec4 vRun = vec4(3.0, 0.0, 0.0, 0.0); const float vStir = 0.0;'} uniform sampler2D uRipple, uDepth, uMarks, uFrost, uDrift; uniform vec2 uSize; uniform float uIce, uCreek, uSkyWind, uMirrorK, uMoonK, uRain, uSkim, uFine, uBlow; uniform vec3 uSky, uZen, uSunDir, uSunCol; uniform sampler2D uMirror, uShore; uniform vec2 uRes; uniform vec3 uAt; uniform vec4 uRing;
         // How much of a crack is here: its picture is a soft ridge, highest along the middle, cut as sharp as the screen shows. "fine": how much of the picture goes by in a dot.
         float cutAt(float ridge, float fine) { float soft = clamp(fine * 30.0, 0.005, 0.4); return smoothstep(0.90 - soft, 0.90 + soft, ridge) * mix(1.0, 0.45, smoothstep(0.05, 0.4, soft)); }
         vec3 wN; float wFres, wOpen, wBlur = 0.0, wIced = 0.0; vec3 wGlint; vec2 wTilt = vec2(0.0); float wNet = 0.0; ${BLOW} ${RING} ${SEA.pars}
@@ -481,7 +604,8 @@ export class Land {
           return d / max(r, 0.02) * sin(w) * exp(-w * w * 0.12) * (1.0 - k); }`,
       color: `{
         vec2 uv = vWP.xz / uSize;
-        float depth = uCreek > 0.5 ? 0.5 : (texture2D(uDepth, uv).r * 255.0 - 32.0) / 255.0 * 4.0, away = distance(vWP, uEye);
+        float depth = uCreek > 0.5 ? vRun.x : (texture2D(uDepth, uv).r * 255.0 - 32.0) / 255.0 * 4.0, away = distance(vWP, uEye);
+        if (uCreek > 0.5 && depth < -0.02) discard;
         if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) depth = 3.0;
         float ice = step(0.5, uIce);
         vec3 view = normalize(uEye - vWP);
@@ -502,7 +626,16 @@ export class Land {
           vec2 r = (t1.rg - 0.5) * k.x + (t2.rg - 0.5) * A * k.y; float froth = t1.b, cap, rough, slow = plain ? gust : t2.b;
           ${SEA.main}
           float still = depth; if (waves) { depth += max(vWP.y, -0.5 * max(depth, 0.0)); rough = 1.0; cap = 0.0; }
-          else if (uCreek > 0.5) { rough = (0.05 + 0.62 * uSkyWind) * 0.9 / (1.0 + away * 0.035); r *= rough; }
+          else if (uCreek > 0.5) {
+            // A creek's ripples run down it: each patch of them is carried along a little way and fades as the next comes in behind it. Fast and shallow they stand up and break.
+            float rush = max(vRun.w * 0.8, vStir), shoal = smoothstep(0.22, 0.05, depth), go = 0.35 + 1.1 * rush, wob = t1.b * 0.35; r = vec2(0.0); froth = 0.0;
+            for (int i = 0; i < 2; i++) {
+              float t = fract(uTime * 0.7 + wob + 0.5 * float(i)), k2 = 1.0 - abs(2.0 * t - 1.0); vec2 q = vWP.xz - vRun.yz * (t - 0.5) * go + float(i) * 3.71;
+              vec3 f1 = texture2D(uRipple, q * 0.43).rgb, f2 = texture2D(uRipple, B * q * 1.35).rgb; r += k2 * ((f1.rg - 0.5) + (f2.rg - 0.5) * B * 0.8); froth += k2 * (f1.b * 0.5 + f2.b * 0.5);
+            }
+            rough = (0.05 + 0.08 * uSkyWind + 0.34 * rush + 0.07 * shoal) / (1.0 + away * 0.035); r *= rough; wBlur = 0.05 * rush + 0.002 * away;
+            cap = smoothstep(0.66 - 0.14 * rush, 0.86 - 0.16 * rush, froth * 0.75 + 0.25 * texture2D(uDrift, vWP.xz * 0.23).r) * smoothstep(0.28, 0.9, vRun.w * 0.47 + 0.08 * shoal + vStir) * smoothstep(0.0, 0.05, depth) * 0.85;
+          }
           else {
             if (plain) cap = 0.245 + dot(vec2(t1.b, t2.b) * 0.65 + vec2(t1.r, t2.r) * 0.73 - 0.69, k);
             else {
@@ -518,7 +651,7 @@ export class Land {
           // Over the shallows each ripple bends the sun into bright threads that wander on the stones.
           if (uFine > 0.5 && depth < 1.0 && away < 26.0) {
             vec2 q = vWP.xz * (uCreek > 0.5 ? 1.9 : 0.9) + r * 0.25; float n1 = texture2D(uRipple, A * q + uTime * vec2(0.037, 0.023)).b, n2 = texture2D(uRipple, B * q * 0.83 - uTime * vec2(0.031, -0.034)).b;
-            wNet = pow(1.0 - min(1.0, abs(n1 + n2 - 1.0) * 2.6), 3.0) * smoothstep(0.02, 0.25, depth) * smoothstep(1.0, 0.4, depth) * (1.0 - away / 26.0) * (uCreek > 0.5 ? 0.5 : 1.0);
+            wNet = pow(1.0 - min(1.0, abs(n1 + n2 - 1.0) * 2.6), 3.0) * smoothstep(0.02, 0.25, depth) * smoothstep(1.0, 0.4, depth) * (1.0 - away / 26.0) * (uCreek > 0.5 ? 0.07 * (1.0 - vRun.w) : 1.0);
           }
           if (uRain > 0.02) {
             // Rain beats the small waves down and roughens what's left, so it shines less and shows less.
@@ -554,7 +687,12 @@ export class Land {
               water = mix(water, vec3(0.20, 0.25, 0.28) + (cutAt(f.r, max(length(dFdx(vWP.xz)), length(dFdy(vWP.xz))) * 0.14) * 0.45 + f.g * 0.3) * 0.5, skim * 0.75); a = max(a, skim * 0.72);
               wN = normalize(mix(wN, vec3(0.0, 1.0, 0.0), skim));
             }
-          } else { water += 0.10 * smoothstep(0.52, 0.8, r.x / max(rough, 0.01) * 0.6 + 0.5); a = 0.82; }
+          } else {
+            // Clear, but brown as weak tea with what the bogs give it; white where it breaks; and it thins out to nothing over the gravel of its edge.
+            float edge = smoothstep(-0.02, 0.05, depth); a = (1.0 - exp(-2.3 * max(depth, 0.0) / sqrt(0.435 + 0.565 * view.y * view.y))) * edge;
+            water = mix(vec3(0.085, 0.072, 0.034), vec3(0.030, 0.034, 0.020), smoothstep(0.05, 0.5, depth)) * (0.62 + 0.38 * smoothstep(0.02, 0.45, uSunCol.g));
+            water = mix(water, vec3(0.55, 0.58, 0.58), cap); a = max(a, cap * 0.85); wFres *= edge * (1.0 - 0.7 * cap);
+          }
           diffuseColor.rgb = water; diffuseColor.a = a;
         } else {
           // Fractures and bubbles close by, long pressure cracks and the wind's drifts across the whole lake.
@@ -562,7 +700,7 @@ export class Land {
           vec2 dx = dFdx(vWP.xz), dy = dFdy(vWP.xz); float near = 1.0 / (1.0 + away * 0.04), fw = max(length(dx), length(dy));
           // Thick ice lies between long drifts of packed snow, less of it bare as winter goes on. Where they lie there's no need to look into it.
           float drift = uIce < 1.5 ? 0.0 : smoothstep(0.0, 0.13, b.r * 0.85 + s.r * 0.15 + (s.a - 0.5) * 0.12 - mix(0.52, 0.27, smoothstep(0.6, 1.0, uSnow)) + smoothstep(1.2, 0.2, depth) * 0.3);
-          float line = 0.0, sheet = 0.0, bub = 0.0; if (uCreek > 0.5) depth = 0.1 + 0.75 * smoothstep(0.35, 0.65, s.r); // over stones and pools
+          float line = 0.0, sheet = 0.0, bub = 0.0; if (uCreek > 0.5) { depth = max(0.0, depth * 2.0 + (s.r - 0.5) * 0.25); drift = uIce < 1.5 ? 0.0 : max(drift, smoothstep(0.16, 0.02, vRun.x + (s.a - 0.5) * 0.12)); } // white along its edges, where there's air under it; and there the snow of the bank comes down over it
           if (drift < 0.99) {
             line = max(cutAt(f.r, fw * 0.12) * (0.3 + 0.5 * near), cutAt(g.r, fw * 0.021) * 0.55 * smoothstep(7.0, 22.0, away)); bub = f.g * near;
             // Under each crack its broken face goes down into the ice, a pale sheet you see from the side; and the bubbles lie at depths of their own. (Slower devices look once, not five times.)
@@ -632,7 +770,8 @@ export class Land {
         if (wOpen > 0.5) outgoingLight = reflectedLight.indirectDiffuse * 1.5 + reflectedLight.directDiffuse * 0.4;
         if (wNet > 0.0) outgoingLight += uSunCol * vec3(0.20, 0.18, 0.13) * wNet * min(1.0, dot(reflectedLight.directDiffuse, vec3(0.33)) / max(dot(diffuseColor.rgb * uSunCol, vec3(0.33)), 0.002)); // where the sun gets to
         // What a creek shows of the sky between its banks, and thick ice of all of it; the lake's own is laid on last.
-        if (uCreek > 0.5 || uIce > 1.5) { float up = max(reflect(-view, wN).y, 0.0); outgoingLight = mix(outgoingLight, mix(uSky * vec3(0.30, 0.34, 0.31), mix(uSky, uZen, smoothstep(0.05, 0.6, up)), max(smoothstep(0.05, 0.17, up), 1.0 - wOpen)), clamp(wFres, 0.0, 1.0)); }
+        if (uCreek > 0.5 || uIce > 1.5) { float up = max(reflect(-view, wN).y, 0.0); vec2 top = wOpen > 0.5 ? mix(vec2(0.05, 0.17), vec2(0.34, 0.78), clamp(0.55 * (texture2D(uMarks, (vWP.xz + vec2(6.0, 2.0)) / uSize).a + texture2D(uMarks, (vWP.xz + vec2(-2.0, 6.0)) / uSize).a + texture2D(uMarks, (vWP.xz - vec2(6.0, 2.0)) / uSize).a + texture2D(uMarks, (vWP.xz + vec2(2.0, -6.0)) / uSize).a), 0.0, 1.0)) : vec2(0.05, 0.17); // (in the woods there's little sky over it)
+          outgoingLight = mix(outgoingLight, mix(uSky * mix(vec3(0.30, 0.34, 0.31), vec3(0.040, 0.050, 0.030), clamp(top.x * 4.0 - 0.2, 0.0, 1.0)), mix(uSky, uZen, smoothstep(0.05, 0.6, up)) * (1.0 - clamp((top.x - 0.05) * 2.0, 0.0, 0.6)), max(smoothstep(top.x, top.y, up), 1.0 - wOpen)), clamp(wFres, 0.0, 1.0)); }
         float tight = mix(180.0, 1.0 / (0.0024 + 1.6 * wBlur * wBlur), wOpen); wGlint = uSunCol * pow(max(0.0, dot(wN, h)), tight) * mix(0.8 * clamp(wFres * 3.0, 0.0, 1.0), 0.0053 * tight, wOpen);
         outgoingLight += wGlint;
         // #140: on a moonlit night the open water keeps a faint broad sheen toward the moon, so the shore edge reads.
@@ -665,30 +804,10 @@ export class Land {
   }
 
   /** The creeks' running water, a hand below their banks. */
-  private buildCreeks() {
-    const { w, h, tiles } = this.world, R = this.relief, pos: number[] = [], idx: number[] = [], seen = new Map<number, number>();
-    const vert = (i: number, j: number) => {
-      const k = j * R.n + i, old = seen.get(k);
-      if (old !== undefined) return old;
-      seen.set(k, pos.length / 3); pos.push(i / 2 * S, R.creek[k], j / 2 * S);
-      return pos.length / 3 - 1;
-    };
-    const near = (x: number, y: number) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const nx = x + dx, ny = y + dy; if (nx >= 0 && ny >= 0 && nx < w && ny < h && tiles[ny * w + nx] === Tile.Creek) return true; } return false; };
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      if (isLake(tiles[y * w + x]) || !near(x, y)) continue;
-      for (let q = 0; q < 4; q++) {
-        const i = x * 2 + (q & 1), j = y * 2 + (q >> 1);
-        const a = vert(i, j), b = vert(i + 1, j), c = vert(i, j + 1), d = vert(i + 1, j + 1);
-        idx.push(a, c, b, b, c, d);
-      }
-    }
-    if (!idx.length) return;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-    g.setIndex(idx);
-    this.creeks = new THREE.Mesh(g, this.waterMaterial('creek', 1));
-    this.group.add(this.creeks);
+  private buildCreeks(tex: Textures) {
+    const lain = creekStones(this.relief), g = stream(this.relief, lain); if (!g) return;
+    this.stones = new Stones(this.relief, tex, lain); this.group.add(this.stones.group);
+    this.creeks = ranged(new THREE.Mesh(g, this.waterMaterial('creek', 1)), () => DETAIL.least); this.group.add(this.creeks);
   }
 
   private buildRidges(lines: [number, number, number, number][]) {
@@ -735,7 +854,7 @@ export class Land {
         const u = R.grid[Math.max(0, gj - 1) * n + gi], d = R.grid[Math.min(h * 2, gj + 1) * n + gi];
         const nx = l - r, nz = u - d, ny = S, len = Math.hypot(nx, ny, nz);
         nor[k] = nx / len; nor[k + 1] = ny / len; nor[k + 2] = nz / len;
-        if (i < m - 1 && j < m - 1) { const a = j * m + i; idx.push(a, a + m, a + 1, a + 1, a + m, a + m + 1); }
+        if (i < m - 1 && j < m - 1) { const a = j * m + i; if (R.cuts.has(gi, gj)) idx.push(0, 0, 0, 0, 0, 0); else idx.push(a, a + m, a + 1, a + 1, a + m, a + m + 1); } // (those cut finer are drawn by themselves)
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -749,10 +868,20 @@ export class Land {
       const far = new THREE.BufferGeometry(), fx: number[] = [], q = 4;
       for (const [k, a] of Object.entries(g.attributes)) far.setAttribute(k, a);
       for (let j = 0; j < m - 1; j += q) for (let i = 0; i < m - 1; i += q) { const a = j * m + i; fx.push(a, a + m * q, a + q, a + q, a + m * q, a + m * q + q); }
-      far.setIndex(fx); this.fine.push(g); this.coarse.push(far);
-      this.chunks.push(mesh); this.group.add(mesh);
+      far.setIndex(fx); this.fine.push(g); this.coarse.push(far); this.cut.push(null);
+      this.chunks.push(mesh); this.group.add(mesh); this.cutUp(this.chunks.length - 1);
     }
   }
+
+  /** The squares of a chunk that are cut finer (banks.ts), drawn while the chunk itself is drawn in full. */
+  private cut: (THREE.Mesh | null)[] = [];
+  private cutUp(c: number) {
+    const { cx, cy } = this.chunks[c].userData as { cx: number; cy: number }, g = banks(this.relief, cx * 2, cy * 2, CHUNK * 2, this.trodden?.squares), was = this.cut[c];
+    was?.geometry.dispose(); if (!g) { was?.removeFromParent(); this.cut[c] = null; return; }
+    if (was) was.geometry = g; else { const m: THREE.Mesh = this.cut[c] = ranged(new THREE.Mesh(g, this.ground), (): number => Math.max(DETAIL.least, (m.userData.far as number) > 45 ? 2 : (m.userData.far as number) > 18 ? 1 : 0)); m.receiveShadow = true; m.renderOrder = GROUND; this.group.add(m); }
+    if (this.seasonNow >= 0) this.dress(g);
+  }
+  private dress(g: THREE.BufferGeometry) { dressBanks(g, this.relief, (i, j, out, o) => this.corner(i, j, out, o), this.patches); }
 
   /** Land past the edge of the map, so the world doesn't stop at a cliff: the rim carried outward and up. */
   private buildSkirt() {
@@ -787,7 +916,7 @@ export class Land {
     const size = CHUNK * S;
     this.chunks.forEach((c, i) => {
       const { cx, cy } = c.userData as { cx: number; cy: number }, dx = Math.max(cx * S - x, 0, x - cx * S - size), dz = Math.max(cy * S - z, 0, z - cy * S - size);
-      c.geometry = Math.hypot(dx, dz) > far ? this.coarse[i] : this.fine[i];
+      const away = Math.hypot(dx, dz), off = away > far, cut = this.cut[i]; c.geometry = off ? this.coarse[i] : this.fine[i]; if (cut) { cut.visible = !off; cut.userData.far = away; }
     });
   }
 
@@ -867,6 +996,7 @@ export class Land {
       }
       a.needsUpdate = true; cv.needsUpdate = true;
     }
+    for (const m of this.cut) if (m) this.dress(m.geometry);
   }
 
   /** Paths you've packed (r), slush under the snow (g) and trodden camp ground (b), 0..1 per tile. */
@@ -890,6 +1020,7 @@ export class Land {
       for (let q = 0; q < 6; q++) at.setX(k + q, 0);
       at.clearUpdateRanges(); at.addUpdateRange(0, at.count); at.needsUpdate = true;
     }
+    for (const c of new Set([...T.squares].filter((s) => this.relief.cuts.has(s % wide, Math.floor(s / wide))).map((s) => Math.floor(Math.floor(s / wide) / m) * across + Math.floor(s % wide / m)))) this.cutUp(c);
     const mesh = new THREE.Mesh(troddenShape(T, this), this.ground); mesh.receiveShadow = true; mesh.renderOrder = GROUND;
     this.group.add(mesh);
   }
@@ -907,6 +1038,7 @@ export class Land {
   }
 
   dispose() {
+    this.stones?.dispose();
     this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
     for (const g of [...this.fine, ...this.coarse]) g.dispose();
     this.slabs[0]?.material.dispose(); for (const m of this.slabs) m.dispose();
