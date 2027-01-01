@@ -58,7 +58,7 @@ export const SPRUCE: Sway = { as: 'tree', lean: 0.46, bough: 0.075, leaf: 0.006 
 export const STOOD = 'pow(max(0.0, instanceMatrix[1].y / length(instanceMatrix[1].xyz)), 2.0)';
 
 export const BLOWN = `
-  uniform vec4 uBlow, uGustA, uGustB; varying vec2 vRock;
+  uniform vec4 uGale, uGustA, uGustB; varying vec2 vRock;
   vec2 gusty(vec4 G, vec2 p) { // how hard it is here now, and how long ago its height went by
     float u = uTime - G.x - p.x * G.y - 0.55 * sin(p.y * 0.075) - 0.3 * sin(p.y * 0.19 + 1.3), q = u / (u < 0.0 ? G.w : G.w * ${TAIL.toFixed(2)});
     return vec2(G.z * (0.82 + 0.18 * sin(p.y * 0.11 + G.x)) * exp(-q * q), u);
@@ -79,26 +79,26 @@ export function blown(s: Sway): string {
     #else
       mat3 im = mat3(modelMatrix); vec2 at = (modelMatrix * vec4(transformed, 1.0)).xz;
     #endif
-    float W = uBlow.y * swell(at, gusty(uGustA, at), gusty(uGustB, at)), high = max(0.0, ${s.high ?? 'transformed.y'}) * length(im[1]), p = at.x * 1.9 + at.y * 2.7, up = high * min(1.0, high * 2.2 + 0.1), w = 8.6 + 1.8 * sin(p * 3.1);
+    float W = uGale.y * swell(at, gusty(uGustA, at), gusty(uGustB, at)), high = max(0.0, ${s.high ?? 'transformed.y'}) * length(im[1]), p = at.x * 1.9 + at.y * 2.7, up = high * min(1.0, high * 2.2 + 0.1), w = 8.6 + 1.8 * sin(p * 3.1);
     // It goes over with the wind and trembles about there, and comes down as it goes over.
     float over = ${n(s.lean)} * W * (0.72 + 0.34 * sin(w * uTime + p + 1.4 * high) + 0.16 * sin(1.7 * w * uTime + 2.3 * p + transformed.x * 3.0)), side = ${n(s.lean)} * W * 0.3 * sin(0.83 * w * uTime + 1.7 * p); over = min(over, 0.85);
     vec3 go = vec3(-over, -0.5 * (over * over + side * side), side) * up; ${put} tip = vec3(-over, 0.0, side) * 0.5;
   }`;
   const tree = `
     mat3 im = mat3(instanceMatrix); vec2 at = instanceMatrix[3].xz; float s = length(im[1]), h = max(0.0, transformed.y), p = at.x * 0.7 + at.y * 0.45, w = ${n(SWING * (s.quick ?? 1))} / s;
-    vec2 ga = gusty(uGustA, at), gb = gusty(uGustB, at); float stood = ${STOOD}, W = uBlow.x * stood * swell(at, ga, gb), F = W * sqrt(W);
+    vec2 ga = gusty(uGustA, at), gb = gusty(uGustB, at); float stood = ${STOOD}, W = uGale.x * stood * swell(at, ga, gb), F = W * sqrt(W);
     // The trunk: leaning, swinging about there both ways at once so its top goes round in loops, and springing back once a gust has gone by.
-    float k = ${n(s.lean)}${s.sheds ? ' * (0.5 + 0.5 * uBlow.w)' : ''} * s * h * h / 81.0;
-    vec3 go = vec3(-k * (F * (1.0 + 0.42 * (0.6 * sin(w * uTime + p) + 0.4 * sin(0.87 * w * uTime + 1.7 * p))) - 0.45 * uBlow.x * stood * (sprung(uGustA, ga.y, w) + sprung(uGustB, gb.y, w))), 0.0, k * F * 0.3 * (0.6 * sin(1.04 * w * uTime + 2.3 * p + 1.1) + 0.4 * sin(0.83 * w * uTime + p)));`;
+    float k = ${n(s.lean)}${s.sheds ? ' * (0.5 + 0.5 * uGale.w)' : ''} * s * h * h / 81.0;
+    vec3 go = vec3(-k * (F * (1.0 + 0.42 * (0.6 * sin(w * uTime + p) + 0.4 * sin(0.87 * w * uTime + 1.7 * p))) - 0.45 * uGale.x * stood * (sprung(uGustA, ga.y, w) + sprung(uGustB, gb.y, w))), 0.0, k * F * 0.3 * (0.6 * sin(1.04 * w * uTime + 2.3 * p + 1.1) + 0.4 * sin(0.83 * w * uTime + p)));`;
   if (s.as === 'board') return `
     #ifdef USE_INSTANCING
-      { ${tree} ${put} vRock = vec2(W * ${n(s.bough ?? 0)}${s.sheds ? '' : ' * uBlow.z'}, p); }
+      { ${tree} ${put} vRock = vec2(W * ${n(s.bough ?? 0)}${s.sheds ? '' : ' * uGale.z'}, p); }
     #endif`;
   return `
     #ifdef USE_INSTANCING
     { ${tree}
       ${s.bough ? `// A bough: how far out along it this is, and which way it points. Those a hand's breadth apart move all but alike, so limbs keep their twigs; those on the next side or the next storey don't.
-      vec2 out1 = (im * vec3(transformed.x, 0.0, transformed.z)).xz; float far1 = length(out1), free = smoothstep(0.15, 1.2, h) * ${s.sheds ? '1.0' : 'uBlow.z'};
+      vec2 out1 = (im * vec3(transformed.x, 0.0, transformed.z)).xz; float far1 = length(out1), free = smoothstep(0.15, 1.2, h) * ${s.sheds ? '1.0' : 'uGale.z'};
       if (far1 > 0.001) {
         vec2 d = out1 / far1; float lee = -d.x, q = p * 2.0 + 4.1 * d.x + 3.7 * d.y + 2.9 * h, b = ${n(s.bough)} * W * free * far1 * mix(0.6, 1.3, 0.5 + 0.5 * lee), v = 1.0 / sqrt(s);
         // On the side the wind comes from boughs are pressed in and held; on the far side they stream out, and swing the more.
@@ -106,7 +106,7 @@ export function blown(s: Sway): string {
         go += vec3(-d.y * swing, nod, d.x * swing) + vec3(-1.0, 0.25 * lee, 0.0) * (${n(s.bough * 1.6)} * F * free * far1);
         tip = vec3(-d.x, 0.0, -d.y) * (nod / far1 * 2.5);
       }` : ''}
-      ${s.leaf ? `go += ${n(s.leaf)} * W * min(1.0, far1 * 1.5)${s.sheds ? '' : ' * uBlow.z'} * vec3(sin(20.0 * uTime + dot(transformed, vec3(9.0, 13.0, 11.0)) + p), sin(25.0 * uTime + dot(transformed, vec3(12.0, 7.0, 15.0))), sin(17.0 * uTime + dot(transformed, vec3(14.0, 10.0, 8.0)) + p));` : ''}
+      ${s.leaf ? `go += ${n(s.leaf)} * W * min(1.0, far1 * 1.5)${s.sheds ? '' : ' * uGale.z'} * vec3(sin(20.0 * uTime + dot(transformed, vec3(9.0, 13.0, 11.0)) + p), sin(25.0 * uTime + dot(transformed, vec3(12.0, 7.0, 15.0))), sin(17.0 * uTime + dot(transformed, vec3(14.0, 10.0, 8.0)) + p));` : ''}
       ${put} vRock = vec2(W, p);
     }
     #else
@@ -120,8 +120,8 @@ export function blown(s: Sway): string {
  */
 export const stirred = {
   board: 'float u = gUv.x - 0.5, q = vRock.y * 2.0 + 21.0 * gUv.y + (u > 0.0 ? 0.0 : 2.1); gUv += vRock.x * abs(u) * smoothstep(0.08, 0.25, gUv.y) * vec2(0.5 * sin(5.3 * uTime + 1.4 * q) * sign(u), 0.45 * (0.6 * sin(6.2 * uTime + q) + 0.4 * sin(10.3 * uTime + 1.9 * q)));',
-  leaves: (cm: number) => `float off = distance(vWP, uEye); if (uSheen > 0.5 && off < 18.0 && uBlow.w > 0.0) {
-      float q = 40.0 * vnoise(gUv * ${n(0.22 / cm)}), k = min(1.0, vRock.x * 1.6) * uBlow.w * smoothstep(18.0, 9.0, off); gTurn = k * sin(23.0 * uTime + q) * sin(5.1 * uTime + 0.7 * q);
+  leaves: (cm: number) => `float off = distance(vWP, uEye); if (uSheen > 0.5 && off < 18.0 && uGale.w > 0.0) {
+      float q = 40.0 * vnoise(gUv * ${n(0.22 / cm)}), k = min(1.0, vRock.x * 1.6) * uGale.w * smoothstep(18.0, 9.0, off); gTurn = k * sin(23.0 * uTime + q) * sin(5.1 * uTime + 0.7 * q);
       gUv += k * ${n(cm)} * vec2(sin(19.0 * uTime + q), cos(24.0 * uTime + 1.3 * q)); }`,
 };
 

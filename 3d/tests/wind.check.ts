@@ -15,7 +15,7 @@ function drawn(how: Sway, t: number, x: number, z: number, s: number, h: number,
   const js = (c: string) => c.replace(/\/\/[^\n]*/g, '').replace(/uniform[^;]*;|varying[^;]*;/g, '').replace(/(?:float|vec2) (\w+)\(([^)]*)\) \{/g, (_, n, a) => `function ${n}(${a.replace(/\b(float|vec2|vec4) /g, '')}) {`).replace(/\b(float|vec2|vec3|mat3) (?=\w+ =)/g, 'let ');
   const body = blown({ ...how, as: 'board' }).split('#ifdef USE_INSTANCING')[1].split('transformed +=')[0].replace(/^\s*\{/, '');
   const im = [{ x: s, y: 0, z: 0 }, { x: 0, y: s * upright, z: s * Math.sqrt(1 - upright * upright) }, { x: 0, y: 0, z: s }], M = Object.assign(im.map((v) => ({ ...v, xyz: v })), { 3: { xz: { x, y: z } } });
-  const run = new Function('uTime', 'uBlow', 'uGustA', 'uGustB', 'instanceMatrix', 'transformed', `const {sin, sqrt, exp, max, pow} = Math, vec2 = (x, y) => ({x, y}), vec3 = (x, y, z) => ({x, y, z}), mat3 = (m) => m, length = (v) => Math.hypot(v.x, v.y, v.z); ${js(BLOWN)} ${js(body)} return go;`);
+  const run = new Function('uTime', 'uGale', 'uGustA', 'uGustB', 'instanceMatrix', 'transformed', `const {sin, sqrt, exp, max, pow} = Math, vec2 = (x, y) => ({x, y}), vec3 = (x, y, z) => ({x, y, z}), mat3 = (m) => m, length = (v) => Math.hypot(v.x, v.y, v.z); ${js(BLOWN)} ${js(body)} return go;`);
   return run(t, WIND.blow.value, WIND.a.value, WIND.b.value, M, { y: h / s }) as { x: number; z: number };
 }
 
@@ -82,12 +82,12 @@ describe('what it is drawn with', () => {
 
   it('has a shader for each way of moving, and none of it in what stands still', () => {
     const all = [SPRUCE, BIRCH, SNAG, { ...SPRUCE, leaf: 0 }, { ...SPRUCE, as: 'board' as const }, { as: 'low' as const, lean: 0.6 }].map((s) => made(s)); expect(new Set(all.map((q) => q.M.customProgramCacheKey())).size).toBe(all.length);
-    for (const q of all) { balanced(q.vertexShader); expect(q.uniforms.uBlow).toBe(WIND.blow); expect(q.uniforms.uGustA).toBe(WIND.a); expect(q.vertexShader.indexOf('wpp = instanceMatrix * vec4(transformed'), 'its place is worked out after it has moved').toBeLessThan(q.vertexShader.indexOf('vWP = (modelMatrix * wpp)')); for (const l of q.vertexShader.split('\n')) expect(l).not.toMatch(/\S.*#(if|end|else)|#endif.*[;}]/); }
-    expect(made(undefined).vertexShader).not.toContain('uBlow'); expect(made(undefined).M.customProgramCacheKey()).toBe('w');
+    for (const q of all) { balanced(q.vertexShader); expect(q.uniforms.uGale).toBe(WIND.blow); expect(q.uniforms.uGustA).toBe(WIND.a); expect(q.vertexShader.indexOf('wpp = instanceMatrix * vec4(transformed'), 'its place is worked out after it has moved').toBeLessThan(q.vertexShader.indexOf('vWP = (modelMatrix * wpp)')); for (const l of q.vertexShader.split('\n')) expect(l).not.toMatch(/\S.*#(if|end|else)|#endif.*[;}]/); }
+    expect(made(undefined).vertexShader).not.toContain('uGale'); expect(made(undefined).M.customProgramCacheKey()).toBe('w');
   });
   it('throws a shadow that moves as it does, one for each stuff, let go with it', () => {
     const q = made(SPRUCE), D = shadeOf(q.M)!, sh = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.depth.vertexShader, fragmentShader: '' }; expect(shadeOf(q.M)).toBe(D); D.onBeforeCompile(sh as never, null as never); balanced(sh.vertexShader);
-    const sums = blown(SPRUCE); expect(sh.vertexShader).toContain(sums); expect(q.vertexShader).toContain(sums); expect(sh.uniforms.uBlow).toBe(WIND.blow); expect(sh.uniforms.uTime).toBe(U.time);
+    const sums = blown(SPRUCE); expect(sh.vertexShader).toContain(sums); expect(q.vertexShader).toContain(sums); expect(sh.uniforms.uGale).toBe(WIND.blow); expect(sh.uniforms.uTime).toBe(U.time);
     expect(shadeOf(made(BIRCH).M)!.customProgramCacheKey()).not.toBe(D.customProgramCacheKey()); expect(shadeOf(made(undefined).M)).toBeUndefined();
     let gone = 0; D.addEventListener('dispose', () => gone++); q.M.dispose(); expect(gone).toBe(1);
   });

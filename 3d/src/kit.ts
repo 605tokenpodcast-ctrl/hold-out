@@ -150,7 +150,7 @@ export interface Patch {
   key: string;
 }
 
-const BLOWS = { uBlow: WIND.blow, uGustA: WIND.a, uGustB: WIND.b };
+const BLOWS = { uGale: WIND.blow, uGustA: WIND.a, uGustB: WIND.b };
 /** Moves a corner in the wind, and shivers a tree that's been struck: then its place over the map and the way it faces are worked out again. */
 const swayed = (s: Sway, shade = false) => `{ vec3 tip = vec3(0.0); ${blown(s)}
           #ifdef USE_INSTANCING
@@ -215,7 +215,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
         float dither(vec2 p) { return fract(52.9829189 * fract(dot(floor(p), vec2(0.06711056, 0.00583715)))); }
         ${home ? 'varying float vHome; uniform float uHome;' : ''}
-        ${p.sway ? 'varying vec2 vRock; uniform vec4 uBlow;' : ''} ${p.stir ? 'float gTurn = 0.0;' : ''}
+        ${p.sway ? 'varying vec2 vRock; uniform vec4 uGale;' : ''} ${p.stir ? 'float gTurn = 0.0;' : ''}
         ${p.pars ?? ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         ${mat.alphaTest ? '// The holes in its picture go first, before any more sums are done on them. (In winter snow can fill their edges.)\n        if (diffuseColor.a < (uSnow > 0.25 ? 0.02 : ' + (mat.alphaTest * 0.5).toFixed(3) + ')) discard;' : ''}
