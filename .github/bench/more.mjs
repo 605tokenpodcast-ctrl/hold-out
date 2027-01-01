@@ -29,17 +29,28 @@ export default (body) => {
     t = must(t, /if \( receiveShadow && directLight\.visible && spotLightShadows\[ 0 \]\.shadowIntensity > 0\.0 && vSpotLightCoord\[ 0 \]\.w < 2\.5 && TOWARDS \) directLight\.color \*= shadeHere\( vSpotLightCoord\[ 0 \] \);/, `if ( ${c}.w < 2.5 ) directLight.color *= gShade;`);
     return must(t, /if \( receiveShadow && directLight\.visible && spotLightShadows\[ 0 \]\.shadowIntensity > 0\.0 && vSpotLightCoord\[ 0 \]\.w > 2\.5 && TOWARDS \) directLight\.color \*= shadeHere\( vSpotLightCoord\[ 0 \] \);/, `if ( ${c}.w > 2.5 ) directLight.color *= gShade;`); };
   const B = { occ: (t) => body(t, 'void occluded(vec3 at) {', ''), mist: (t) => body(t, 'if (run > 0.0) {', ''), sun: (t) => body(t, 'float sunnyHere(highp sampler2DShadow map, vec4 c, float bias, float wide) {', 'return 1.0;'), tone: (t) => body(t, 'vec3 AgXToneMapping( vec3 color ) {', 'return color;'), air: (t) => body(t, 'vec3 aired(vec3 c, vec3 at, vec3 eye) {', 'return c;') };
+  const MI = 'if (run > 0.0) {', OC = 'void occluded(vec3 at) {', TO = 'vec3 AgXToneMapping( vec3 color ) {', E0 = 'float much = 0.0, pale = 1.05;', E1 = 'gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(uAir * pale, uGlow, hazeK * 0.7), 1.0 - exp(-uMist * max(much, 0.0)));', EA = 'float a = exp(-max(uEye.y, 0.0) * 0.42), b = exp(-max(vWP.y, 0.0) * 0.42), up = 0.42 * (vWP.y - uEye.y);';
+  const occ = (mid) => `if (uOccK <= 0.0) return; vec4 c = uOccWas * vec4(at, 1.0); vec2 q = c.xy / c.w * 0.5 + 0.5; vec4 s, b; float z; vec2 p = q * uOccPx - 0.5, f = fract(p), h = 1.0 - f; ivec2 most = ivec2(uOccPx) - 1, i = ivec2(floor(p)), lo = clamp(i, ivec2(0), most), hi = clamp(i + 1, ivec2(0), most); ${mid} float sure = smoothstep(0.0, 0.08, z) * uOccK, all1 = 1.0 / max(z, 1e-5); gOcc = mix(vec2(1.0), s.xy * all1, sure); gBack = b.rgb * all1 * sure * uOccBack; gSun = vec2(s.w * all1, b.w * all1 * sure);`;
   const M = {
-    vtx: (t) => body(t, 'void main() {', 'gl_FragColor = vec4(vWP, 1.0);'),
-    b_occ: B.occ, b_mist: B.mist, b_sun: B.sun, b_tone: B.tone,
-    b_om: (t) => B.occ(B.mist(t)), b_omt: (t) => B.occ(B.mist(B.tone(t))), b_omts: (t) => B.occ(B.mist(B.tone(B.sun(t)))), b_omtsa: (t) => B.occ(B.mist(B.tone(B.sun(B.air(t))))),
-    o_gsun: (t) => must(N.occ2(t), 'gSun = vec2(s.z * all1, b.w * all1 * sure);', ''), o_gback: (t) => must(N.occ2(t), 'gBack = b.rgb * all1 * sure * uOccBack;', ''), o_gocc: (t) => must(N.occ2(t), 'gOcc = mix(vec2(1.0), s.xy * all1, sure);', ''), o_exp: (t) => must(N.occ2(t), '* exp(-off * off)', ''),
-    o_noif: (t) => must(must(N.occ2(t), 'if (uOccK > 0.0) {', '{'), 'if (c.w > 0.0 && max(mid.x, mid.y) <= 0.5) {', '{'),
-    m_simple: (t) => body(t, 'if (run > 0.0) {', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(uAir, uGlow, hazeK * 0.7), 1.0 - exp(-uMist * run));'), m_else: (t) => body(t, 'if (uSheen > 0.5) {\n            // A flat', ''),
-    m_noif: (t) => must(body(t, 'if (uSheen > 0.5) {\n            // A flat', ''), 'float run = uMist > 0.0 ? distance(vWP, uEye) - 3.0 : 0.0;\n        if (run > 0.0) {', 'float run = max(distance(vWP, uEye) - 3.0, 0.0); {'),
-    t_white: (t) => must(t, /vec3 each = [^;]*;\s*color \+= [^;]*;/, ''), t_pow: (t) => must(t, /color = pow\( max\( color, 0\.0 \), vec3\( mix\([^;]*;/, ''), t_dim: (t) => { const q = N.tone2(t); return must(q, /float fire = [^;]*;/, 'float fire = 0.0;'); },
-    s_cloud: (t) => must(t, 'uSunK.z > 0.0 ? cloudShade(vWP.xz) : 1.0', '1.0'), s_far: (t) => body(t, 'if (out1 > 0.0 && uSunK.y > 0.0) {', ''), s_near: (t) => body(t, 'if (out1 < 1.0) {', ''), s_noif: (t) => must(must(N.sun3(t), 'if (out1 < 1.0 && gSun.y < 1.0) {', '{'), 'if (out1 > 0.0 && uSunK.y > 0.0) {', '{'),
-    crease: (t) => body(t, 'vec3 creased(vec3 c) {', 'return vec3(gOcc.x);'), shade2: N.shade2, shade0: (t) => body(t, 'float shadeHere( vec4 c ) {', 'return 1.0;'), shade3: (t) => body(N.shade2(t), 'float shadeHere( vec4 c ) {', 'return 1.0;'),
-  };
+    me1: (t) => body(t, MI, `${E0} ${EA} much = run * (abs(up) < 0.02 ? a : (a - b) / up) * 0.72; ${E1}`),
+    me2: (t) => body(t, MI, `${E0} ${EA} much = run * a * 0.72; ${E1}`),
+    me3: (t) => body(t, MI, `${E0} ${EA} much = run * (a + b) * 0.36; ${E1}`),
+    me4: (t) => body(t, MI, `${E0} much = run; ${E1}`),
+    me5: (t) => body(t, MI, `${E0} if (uSheen > 0.5) much = run * 0.5; else much = run; ${E1}`),
+    me6: (t) => body(t, MI, `${E0} ${EA} much = run * (a - b) / (up + 0.001) * 0.72; ${E1}`),
+    me7: (t) => body(t, MI, `${E0} ${EA} much = run * a * (1.0 - exp(-up)) / up * 0.72; ${E1}`),
+    oc1: (t) => body(t, OC, occ('s = texelFetch(uOcc, lo, 0); b = s.zyxw; z = s.z;')),
+    oc2: (t) => body(t, OC, occ('s = texelFetch(uOcc, lo, 0); b = texelFetch(uOcc, hi, 0); z = s.z;')),
+    oc3: (t) => body(t, OC, occ('s = texelFetch(uOcc, lo, 0) * f.x + texelFetch(uOcc, hi, 0) * f.y + texelFetch(uOcc, ivec2(lo.x, hi.y), 0) * h.x + texelFetch(uOcc, ivec2(hi.x, lo.y), 0) * h.y; b = s.zyxw; z = s.z;')),
+    oc4: (t) => body(t, OC, occ('s = textureLod(uOcc, q, 0.0); b = textureLod(uOcc, q.yx, 0.0); z = s.z;')),
+    oc5: (t) => body(t, OC, 'vec4 s = textureLod(uOcc, at.xy, 0.0); gOcc = s.xy; gBack = s.xyz; gSun = s.zw;'),
+    oc6: (t) => body(t, OC, 'gOcc = at.xy; gBack = at.xyz; gSun = at.zy;'),
+    oc7: (t) => body(t, OC, 'vec4 s = textureLod(uOcc, at.xy, 0.0); gOcc = s.xy;'),
+    to1: (t) => must(t, /color = agxDefaultContrastApprox\([^;]*;/, ''), to2: (t) => must(t, /color = pow\( max\( mat3[^;]*;/, ''), to3: (t) => must(t, /return clamp\( mat3[^;]*;/, 'return color;'),
+    to4: (t) => body(t, TO, 'return pow(color * toneMappingExposure, vec3(0.7));'), to5: (t) => { const i = t.indexOf(TO), j = t.indexOf('float dim = floor', i), k = t.indexOf('color = pow( max( mat3', i); return `${t.slice(0, j)}${t.slice(k)}`; },
+    su1: (t) => must(t, / \+ textureLod\(map, vec3\(s\.xy \+ vogelDiskSample\(1, 5, phi\)[^;]*;/, ') * 0.2;'),
+    su2: (t) => body(body(t, 'if (out1 > 0.0 && uSunK.y > 0.0) {', ''), 'if (out1 < 1.0) {', ''), su3: (t) => must(t, 'if (gSun.y >= 1.0) return gSun.x * open;', ''), su4: (t) => must(su3(t), 'return mix(lit, gSun.x, gSun.y) * open;', 'return lit * open;'),
+    su5: (t) => body(t, 'float sunnyHere(highp sampler2DShadow map, vec4 c, float bias, float wide) {', 'return textureLod(map, c.xyz, 0.0);'), su6: (t) => body(t, 'float sunnyHere(highp sampler2DShadow map, vec4 c, float bias, float wide) {', 'return gSun.x;'),
+  }; const su3 = M.su3;
   return M;
 };
