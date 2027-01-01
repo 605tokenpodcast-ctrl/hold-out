@@ -42,26 +42,33 @@ export function round(a: Pt, b: Pt, solids: readonly Aim[], free: (x: number, z:
   return null;
 }
 
-/** The way there; `by`: round this, if there's something between. */
+/** The way there; `by`: round this, if there's something between; `going`: how you were going already, metres a second. */
 export class Way {
   /** How long it takes, ms, and whether it's walked: a hand's breadth, or a step back, is shuffled as you get down to it. */
-  readonly ms: number; readonly walked: boolean; private far: number; private way: number; private bend: Pt | null; private legs: number[] = [0];
-  constructor(readonly from: Stance, readonly to: Stance, by: Pt | null = null) {
+  readonly ms: number; readonly walked: boolean; private far: number; private way: number; private bend: Pt | null; private legs: number[] = [0]; private brisk: number; private over: Pt;
+  constructor(readonly from: Stance, readonly to: Stance, by: Pt | null = null, going: Pt = { x: 0, z: 0 }) {
     // Round a corner it's one curve that goes by the corner halfway.
     this.bend = by && { x: 2 * by.x - (from.x + to.x) / 2, z: 2 * by.z - (from.z + to.z) / 2 };
     let p: Pt = from; for (let i = 1; i <= 12; i++) { const q = this.on(i / 12); this.legs.push(this.legs[i - 1] + Math.hypot(q.x - p.x, q.z - p.z)); p = q; }
     this.far = this.legs[12]; this.way = facing(to.x - from.x, to.z - from.z);
     this.walked = !!by || this.far > 0.5 && Math.abs(turn(this.way, to.yaw)) < 1.35;
-    this.ms = this.far < 0.02 ? 0 : this.walked ? clamp(this.far / 2.3 * 1000 + 160, 400, by ? 1900 : 1500) : this.far / 0.8 * 1000;
+    const ms = this.far < 0.02 ? 0 : this.walked ? clamp(this.far / 2.3 * 1000 + 160, 400, by ? 1900 : 1500) : this.far / 0.8 * 1000, speed = Math.hypot(going.x, going.z); this.ms = speed > 0.8 ? Math.max(ms, 420) : ms;
+    // What of it takes you along the way is made use of, and the rest carries you aside for a moment.
+    const T = this.ms / 1000, q = this.far > 0.02 ? this.on(0.05) : from, l = Math.hypot(q.x - from.x, q.z - from.z) || 1, x = (q.x - from.x) / l, z = (q.z - from.z) / l, along = going.x * x + going.z * z;
+    this.brisk = this.walked && along > 1 ? Math.min(2.8, along * T / this.far) : 0; const v = this.brisk * this.far / (T || 1); this.over = speed > 0.8 ? { x: going.x - v * x, z: going.z - v * z } : { x: 0, z: 0 };
   }
   private on(t: number): Pt { const { from: a, to: b, bend: c } = this; return c ? { x: (1 - t) ** 2 * a.x + 2 * t * (1 - t) * c.x + t * t * b.x, z: (1 - t) ** 2 * a.z + 2 * t * (1 - t) * c.z + t * t * b.z } : { x: mix(a.x, b.x, t), z: mix(a.z, b.z, t) }; }
   /** How far along the curve you are when you've gone this share of its length. */
   private along(s: number) { const L = this.legs, d = s * this.far; let i = 0; while (i < 11 && L[i + 1] < d) i++; return (i + clamp((d - L[i]) / (L[i + 1] - L[i] || 1))) / 12; }
+  /** How far aside you're still being carried by the speed you came with, so long into it. */
+  swept(ms: number): Pt { const D = Math.min(600, this.ms), k = ms < D ? ms / 1000 * (1 - ms / D) ** 2 : 0; return { x: this.over.x * k, z: this.over.z * k }; }
   /** How much of it has to be over before you start. */
-  get wait() { return this.walked ? this.ms - 60 : Math.max(0, this.ms - 450); }
+  get wait() { return this.walked ? this.ms - 60 : Math.max(0, this.over.x || this.over.z ? 300 : 0, this.ms - 450); }
   /** Where you are, how fast you're going (metres a second) and which way you're turning, so long into it. */
   at(ms: number): Stance & { v: number } {
-    const k = this.ms ? clamp(ms / this.ms) : 1, s = mix(k, k * k * (3 - 2 * k), 0.7), v = k >= 1 ? 0 : this.far / (this.ms / 1000) * mix(1, 6 * k * (1 - k), 0.7), t = this.bend ? this.along(s) : s, p = k >= 1 ? this.to : this.on(t);
+    const k = this.ms ? clamp(ms / this.ms) : 1, T = this.ms / 1000, m = this.brisk;
+    // Setting off from a stand, or slowing to it from a run.
+    const s = m ? k * k * (3 - 2 * k) + m * k * (1 - k) ** 2 : mix(k, k * k * (3 - 2 * k), 0.7), v = k >= 1 ? 0 : this.far / T * (m ? 6 * k * (1 - k) + m * (1 - k) * (1 - 3 * k) : mix(1, 6 * k * (1 - k), 0.7)), t = this.bend ? this.along(s) : s, p = k >= 1 ? this.to : this.on(t);
     let yaw = this.walked && k < 0.62 ? this.way : this.to.yaw; if (this.bend && k < 0.8) { const q = this.on(Math.min(1, t + 0.06)); yaw = facing(q.x - p.x, q.z - p.z); }
     return { x: p.x, z: p.z, v, yaw };
   }

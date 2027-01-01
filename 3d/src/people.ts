@@ -11,6 +11,8 @@ import type { Patch } from './contact';
 import { SHOE, cutReady, gearReady, held as heldOf, heldReady, raisedReady, snowshoes, tool as toolOf, toolMat, toolsReady } from './gear';
 import { HOLDS, RESTS, lashed, lay, packSize, shouldered, type Bearing } from './carry';
 import { bodyAt, cadence, footAt, running } from './gait';
+import { Walker, type Going, type Landing } from './walker';
+import { BODY } from './walks';
 import { FACE, POSE, SKIN, mixed, shown, stance, type Need, type Needs } from './needs';
 import { KEYS, REST, type Hold } from './hold';
 import { FireProps, firePose, fireTools, type FireTool } from './firepose';
@@ -29,6 +31,8 @@ export interface PersonState {
   stride: number | null;
   /** How fast you're going, metres a second. */
   speed: number;
+  /** Where you mean to go (walker.ts): given that, it sets off, turns and pulls up by itself as people were recorded doing it, and `stride` and `speed` needn't be told. */
+  going?: Going;
   /** A light being struck or a hearth seen to (deeds.ts, firepose.ts): `strokes` so far; `thick`: a ferro rod beside a new one, 0..1. */
   work?: { tool: string; strokes: number; thick?: number } | null;
   /** The job in hand (acts.ts), and how long you've been at it, ms. */
@@ -182,7 +186,18 @@ export class Person {
     for (const k of ['chisel', 'rod', 'stick', 'radio'] as const) this.hold(k, new Build().add(K, heldOf(k)));
   }
 
-  update(dt: number, now: number, st: PersonState) {
+  /** How you go about on foot, and the feet that have come down since you last asked: as you go, or (`v` is 0) as you shift them where you stand. */
+  readonly walker = new Walker();
+  landings(): Landing[] { return this.walker.landed.splice(0); }
+  private walk(dt: number, st: PersonState): { st: PersonState; walked: ReturnType<Walker['step']> } {
+    const W = this.walker, R = this.root, M = st.motion; if (!st.going) return { st, walked: null };
+    if (st.act || st.work) { W.stop(); return { st: { ...st, stride: null, speed: 0 }, walked: null }; }
+    const walked = W.step(dt, { x: R.position.x, z: R.position.z, yaw: R.rotation.y }, st.going, { load: st.laden ?? 0, pace: M?.cadence ?? 1, deep: st.deep ?? 0, shoes: !!st.shoes, limp: M?.limp ? 1 : 0 }, () => this.stood ?? LIMB.map((l) => { const c = Math.cos(R.rotation.y), s = Math.sin(R.rotation.y), x = l.sign * 0.115; return { x: R.position.x + x * c, z: R.position.z - x * s, a: R.rotation.y, y: 0, heel: 0 }; }));
+    return { st: { ...st, stride: walked ? W.ph : null, speed: walked ? W.speed : 0 }, walked };
+  }
+
+  update(dt: number, now: number, state: PersonState) {
+    const { st: st0, walked } = this.walk(dt, state); let st = st0;
     if (this.props && !this.made && toolsReady()) this.makeEdges();
     if (this.props && !this.whole && heldReady()) this.makeHeld();
     const t: Hold = { ...REST }, L = st.look, M = st.motion, moving = st.stride !== null, on = this.acting(dt, st, moving), busy = !!st.work || !!on, abed = on?.doing.act.low === 'lie';
@@ -210,10 +225,12 @@ export class Person {
     this.hill += (ahead - this.hill) * ez(6);
 
     if (moving) {
-      const g = bodyAt(p, v, M?.cadence ?? 1, load), { L: l, R: r } = g;
-      t.sL = l.s; t.oL = l.o; t.eL = l.e; t.iL = l.i; t.sR = r.s; t.oR = r.o; t.eR = r.e; t.iR = r.i;
-      t.px = g.px; t.py = g.py; t.pyaw = g.pyaw; t.proll = g.proll; t.ppitch = g.ppitch; t.twist = g.twist;
-      t.lean = g.lean + this.push * 0.14 + (st.deep ?? 0) * 0.08; t.roll = g.roll + limp * Math.max(0, Math.sin(ph)) * 0.07; t.turn = clamp(turned * 0.06, -0.4, 0.4);
+      if (walked) for (const k of BODY) t[k] = walked[k]; else {
+        const g = bodyAt(p, v, M?.cadence ?? 1, load), { L: l, R: r } = g;
+        t.sL = l.s; t.oL = l.o; t.eL = l.e; t.iL = l.i; t.sR = r.s; t.oR = r.o; t.eR = r.e; t.iR = r.i;
+        t.px = g.px; t.py = g.py; t.pyaw = g.pyaw; t.proll = g.proll; t.ppitch = g.ppitch; t.twist = g.twist; t.lean = g.lean; t.roll = g.roll;
+      }
+      t.lean += this.push * (this.walker.recorded ? 0.05 : 0.14) + (st.deep ?? 0) * 0.08; t.roll += limp * Math.max(0, Math.sin(ph)) * 0.07; t.turn += clamp(turned * 0.06, -0.4, 0.4);
       // Into the hill going up, the back held off it and the knees soft coming down.
       t.lean += this.hill * (this.hill > 0 ? 0.42 : 0.3); t.nod -= this.hill * 0.18; t.py -= Math.max(0, -this.hill) * 0.07;
       // Under a load you go bent into the straps, looking up from under it, and roll a little over each foot; with nothing on your shoulder your hands hold them.
@@ -293,7 +310,7 @@ export class Person {
     if (st.needs && !busy && !st.radio) rate = this.weigh(t, st.needs.low, st, act, rate, run, ph);
     // Once you're in your stride it's followed to the letter: easing would trail behind the feet and blur it.
     const J = this.j;
-    if (busy) this.settle(dt, t, st.work ? st.work.tool : on!.doing, tool); else {
+    if (busy) this.settle(dt, t, st.work ? st.work.tool : on!.doing, tool); else if (walked) this.settle(dt, t, this.walker.turn, null, this.walker.flow); else {
       const k = moving ? mix(ez(rate), 1, this.go ** 4) : ez(rate);
       for (const n of KEYS) { const had = J[n]; J[n] += (t[n] - had) * k; this.rush[n] = (J[n] - had) / Math.max(dt, 0.004); }
       this.source = null;
@@ -301,7 +318,7 @@ export class Person {
     if (tool && !busy && !this.tools.get(tool)!.visible) for (const n of GRIPS) J[n] = t[n]; // it's in your hand from the first
     for (const [n, o] of this.tools) o.visible = n === tool;
     this.bear(dt, st, on && LIFTS.test(on.doing.name) ? WOOD.test(on.doing.name) ? 'wood' : 'lifting' : busy && !logs ? 'busy' : '', moving);
-    this.solve(dt, now, st, tool, held, { v, run, limp, ph, busy, abed }); this.show_(dt, x.props, st);
+    this.solve(dt, now, st, tool, held, { v, run, limp, ph, busy, abed, walked: !!walked }); this.show_(dt, x.props, st);
     this.dress(dt, st); this.show(dt, now, st, abed);
   }
 
@@ -346,9 +363,9 @@ export class Person {
    * dies away: the act itself is followed to the letter, so a blow lands when it should.
    */
   private source: unknown = null; private gap: Hold = { ...REST }; private slip: Hold = { ...REST }; private rush: Hold = { ...REST };
-  private settle(dt: number, t: Hold, source: unknown, tool: ToolKind | null) {
+  private settle(dt: number, t: Hold, source: unknown, tool: ToolKind | null, flow?: Partial<Hold>) {
     const J = this.j, O = this.gap, V = this.slip, w = 13, e = Math.exp(-w * dt);
-    if (this.source !== source) { this.source = source; for (const n of KEYS) { O[n] = J[n] - t[n]; V[n] = clamp(this.rush[n], -1.6, 1.6); } }
+    if (this.source !== source) { this.source = source; for (const n of KEYS) { O[n] = J[n] - t[n]; V[n] = flow ? clamp(this.rush[n] - (flow[n] ?? 0), -16, 16) : clamp(this.rush[n], -1.6, 1.6); } }
     if (tool && !this.tools.get(tool)!.visible) for (const n of GRIPS) { O[n] = (this.hip[n] ?? t[n]) - t[n]; V[n] = 0; } // out from behind the hip, to where it's wanted
     for (const n of KEYS) { const c = V[n] + w * O[n]; O[n] = (O[n] + c * dt) * e; V[n] = (V[n] - c * w * dt) * e; const had = J[n]; J[n] = t[n] + O[n]; this.rush[n] = (J[n] - had) / Math.max(dt, 0.004); }
   }
@@ -494,11 +511,13 @@ export class Person {
   /** How high the knees and the hips are over the ground just there. */
   private near = [9, 9, 9];
 
+  /** The height of the ground as the hips have it while you go about, how quickly that's changing, and how much lower they are for a leg that's too short, and how quickly that is. */
+  private ride = { y: 0, v: 0, sag: 0, down: 0 };
   /** The body goes after its hands: how far the shoulders have come over because what's wanted was out of arm's reach, and how far they'd have to (metres). */
   private give = new V3(); private wanting = new V3();
   /** Puts every joint where the pose asks: hips, then feet and legs, back and head, and last the arms. */
-  private solve(dt: number, now: number, st: PersonState, tool: ToolKind | null, held: [number, number] | null, g: { v: number; run: number; limp: number; ph: number; busy: boolean; abed: boolean }) {
-    const J = this.j, P = this.p, Q = this.q, go = this.go, { v, run, limp, busy, abed } = g, B = BONE;
+  private solve(dt: number, now: number, st: PersonState, tool: ToolKind | null, held: [number, number] | null, g: { v: number; run: number; limp: number; ph: number; busy: boolean; abed: boolean; walked: boolean }) {
+    const J = this.j, P = this.p, Q = this.q, go = this.go, { v, run, limp, busy, abed, walked } = g, B = BONE;
     const sy = Math.sin(this.root.rotation.y), cy = Math.cos(this.root.rotation.y), shod = !!st.shoes && !abed, sole = shod ? 0.02 : 0, land = (x: number, z: number) => (st.ground && !abed ? clamp(st.ground(x * cy + z * sy, z * cy - x * sy), -0.45, 0.45) : 0) + sole;
     // Feet: planted, swinging, or at rest where the pose has them.
     const pace = st.motion?.cadence ?? 1;
@@ -507,6 +526,11 @@ export class Person {
     LIMB.forEach((l, i) => {
       const p = ((g.ph - Math.PI / 2 - i * Math.PI) / (Math.PI * 2) % 1 + 1) % 1, f = footAt(p, v, st.deep ?? 0, pace, st.laden ?? 0), bad = limp && !i ? 0.7 : 1, me = F[i];
       const ry = i ? J.fyR : J.fyL, rp = i ? J.fpR : J.fpL;
+      if (walked) {
+        const w = this.walker.feet[i], dx = w.x - this.root.position.x, dz = w.z - this.root.position.z, x = dx * cy - dz * sy, z = dx * sy + dz * cy, h = land(x, z);
+        this.feet[i].set(x, h + w.y, z); this.off[i] = w.y; this.heel[i] = w.heel; this.toes[i] = turnBetween(this.root.rotation.y, w.a); low = i ? Math.min(low, h) : h;
+        me.x = w.x; me.z = w.z; me.a = w.a; me.y = w.y; me.heel = w.heel; return;
+      }
       if (st.stride === null) { // standing where it was put, or on its way to somewhere better
         const h = land(me.lx, me.lz); this.heel[i] = rp + me.heel + clamp((me.lz - 0.2) * 1.8, 0, 0.7) * (busy ? 0 : 1); // (a foot left behind is up on its toes)
          this.off[i] = ry + me.y; this.feet[i].set(me.lx, h + this.off[i], me.lz); this.toes[i] = me.la; low = i ? Math.min(low, h) : h; return;
@@ -523,6 +547,8 @@ export class Person {
     // Hips: never further from a foot that bears you than the leg is long.
     // (Down on a knee or sitting, it's the ground under them that bears you.)
     if (busy) low = mix(low, land(J.px, J.pz), smooth((0.72 - J.py) / 0.2));
+    // Going over rough ground they ride over it, and come down for a low foot, or a leg too short for where it's been put, without a jerk.
+    const floor = this.ride, e = Math.exp(-dt * 16); if (walked) { const o = floor.y - low, j = floor.v + 16 * o; floor.y = low + (o + j * dt) * e; floor.v = (floor.v - j * 16 * dt) * e; } else { floor.y = low + (floor.y - low) * e; floor.v = 0; } if (!walked && Math.abs(floor.y - low) < 0.002 || abed) floor.y = low; low = clamp(floor.y, low - 0.25, low + 0.25);
     const over = this.give; over.lerp(busy && !abed ? this.wanting : _t.set(0, 0, 0), 1 - Math.exp(-dt * 14)); this.wanting.set(0, 0, 0);
     const hips = P[B.pelvis].set(J.px + over.x, J.py - (st.deep ?? 0) * 0.02 * go + Math.max(-0.3, low) + over.y, J.pz + over.z * 0.6);
     // Turning where you stand, the hips are between the feet and the shoulders.
@@ -541,11 +567,12 @@ export class Person {
       return ankle;
     });
     if (this.shoes) for (const s of this.shoes.pair) s.group.visible = shod;
-    for (let n = 0; n < 2; n++) LIMB.forEach((l, i) => {
+    let sag = 0; for (let n = 0; n < 2; n++) LIMB.forEach((l, i) => {
       const hip = _a.copy(l.hip).applyQuaternion(Q[B.pelvis]).add(hips), d = _b.copy(target[i]).sub(hip), far = (l.thigh + l.shin) * 0.998, flatLen = Math.hypot(d.x, d.z);
       // A foot in the air may trail out of reach; as it comes down, or has just left, the hips give.
-      if (d.length() > far) hips.y -= (-d.y - Math.sqrt(Math.max(0.05, far * far - flatLen * flatLen))) * (1 - smooth(this.off[i] / 0.09));
+      if (d.length() > far) { const by = (-d.y - Math.sqrt(Math.max(0.05, far * far - flatLen * flatLen))) * (walked ? (this.walker.feet[i].held ? 1 : 0) : 1 - smooth(this.off[i] / 0.09)); hips.y -= by; sag += by; }
     });
+    if (walked) { hips.y += sag; const to = Math.min(0.3, sag), q = Math.exp(-dt * 34), o = floor.sag - to, j = floor.down + 34 * o; floor.sag = to + (o + j * dt) * q; floor.down = (floor.down - j * 34 * dt) * q; hips.y -= floor.sag; } else floor.sag = floor.down = 0;
     // (Twice over at work, if need be: a knee that would go into the ground bears you up.)
     for (let n = 0, sunk = 0; n < 2 && (!n || sunk > 0.002); n++) { hips.y += sunk; sunk = 0; LIMB.forEach((l, i) => {
       const hip = P[l.bones[3]].copy(l.hip).applyQuaternion(Q[B.pelvis]).add(hips), out = mix(i ? J.kR : J.kL, 0.05, go) * l.sign;
@@ -654,7 +681,7 @@ export class Person {
       if (f.u >= 0) {
         f.u = Math.min(1, f.u + dt / f.secs); const k = smooth((f.u - 0.2) / 0.72), w = want[i], far = Math.hypot(w.x - f.sx, w.z - f.sz);
         f.x = mix(f.sx, w.x, k); f.z = mix(f.sz, w.z, k); f.a = f.sa + turnBetween(f.sa, w.a) * k; f.y = f.sy * (1 - k) + Math.sin(Math.PI * f.u) ** 1.35 * (0.02 + 0.1 * Math.min(0.4, far) + 0.03 * Math.min(1, Math.abs(turnBetween(f.sa, w.a)))); f.heel += (Math.sin(Math.PI * Math.min(1, f.u * 1.5)) * (0.06 + Math.min(0.4, far)) - f.heel) * Math.min(1, dt * 16);
-        if (f.u >= 1) { f.u = -1; f.y = 0; }
+        if (f.u >= 1) { f.u = -1; f.y = 0; this.walker.land(i, f.x, f.z, f.a, 0); }
       } else { f.heel *= Math.exp(-dt * 16); const wrung = turnBetween(f.a, yaw); f.a += Math.sign(wrung) * Math.max(0, Math.abs(wrung) - 1.2); } // no further round than a leg goes
     });
     F.forEach((f) => { const x = f.x - R.x, z = f.z - R.z; f.lx = x * c - z * s; f.lz = x * s + z * c; f.la = turnBetween(yaw, f.a); });

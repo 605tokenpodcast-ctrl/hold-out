@@ -39,7 +39,7 @@ texture is (`paint.ts`). Deep snow on boulders is a shape of its own (`rocks.ts`
 `ahead.ts` has the shaders of what may come (camp, rooms, medics) made early in a run, one thing a second while you stand still, so that nothing stops the picture when it first shows (only in browsers that make shaders on the side, so not on most Android phones).
 
 People are one skinned shape, sculpted in code by `art/figure.py` into `src/art/figure.bin` (its bones into `figure.json`) and dressed by `figure.ts`, which wears a plain body till the sculpted one arrives;
-`people.ts` moves it. The walk and run come from motion capture (`gait.ts`, `art/gait.py`). What you need shows on you: `needs.ts` turns hunger, thirst, tiredness, spirits, cold, wet, injury, illness and snow blindness into strengths, `art/needs.json` says which face shapes, stains and stance each one uses, and `people.ts` acts them out while you stand (you turn to show your face by day). Feet are planted by the real speed (`footAt`, `cadence`), so a new way of moving must pass its
+`people.ts` moves it. The walk and run come from motion capture (`gait.ts`, `art/gait.py`), and so do setting off, stopping, turning about and going round bends: `walker.ts` picks, a few times a second, whichever recorded moment (`walks.ts`, `art/walks.py`) is most like what you're doing and about to do, holds each foot where it came down, and leaves the average stride to do the rest. Where you're drawn isn't quite where the rules have you: `coast.ts` gives you weight, so you start and stop over a step; nothing but the drawing may use it (`World3D.glide`). What you need shows on you: `needs.ts` turns hunger, thirst, tiredness, spirits, cold, wet, injury, illness and snow blindness into strengths, `art/needs.json` says which face shapes, stains and stance each one uses, and `people.ts` acts them out while you stand (you turn to show your face by day). Feet are planted by the real speed (`footAt`, `cadence`), so a new way of moving must pass its
 speed on, and both hands follow whatever handle a pose holds out.
 
 The survivor, the spruce, the things about camp (`src/gear.ts`) and all the animals but the eagle and the raven are built in Blender by script (`art/blender/README.md`), packed by `art/models.mjs` and
@@ -86,6 +86,12 @@ Hunting is by hand here. `World3D.runAction` sets out with `g.stalk` in place of
 (on the same odds), `stalk.ts` puts you in front of it in first person with the clock stopped, `bow.ts` draws your hands (built in Blender too),
 and the shot goes back through `g.loose`. Where the animal is and what an arrow hits is all in `../src/sim/hunting.ts`,
 worked out from the log, so a replay agrees; never decide it here. The ring on the heart shows for a player's first six hunts. `range.ts` is a practice button for the artifact page only.
+
+Things that fall do it by their own weight. `physics.ts` is a small solver of stiff bodies, joints and ground, run from the same seed the same way each time; the rules never see it.
+`felled.ts` takes a tree down: seven lengths of trunk on a hinge at the stump (`Topple`: how heavy, stiff and wind-catching each kind is, in `WOOD`), and the tree's own shape carried along by them (`Felled`). `wayDown`
+picks the side with the most room, and `landsIn` says ahead when it will hit, for the sound. It lies there 40 seconds, or until you do the next thing. `downed.ts` lets a shot moose or deer go limp: its own bones, each with its share of the weight,
+let go in an order that depends on how it goes (`lastSteps`: it drops where it stands, staggers and topples, or runs on and ploughs in), and pulled lightly toward the way a kill lies (`LIES`), for that's the next you see of it.
+`wayOut` picks where it runs so that you'll see it lie, and `findPlace` in `stalk.ts` has the plants grazed down there. `Dropped` is a bird. `tests/felled.check.ts` and `tests/downed.check.ts` hold the times and the way they end up.
 
 What a hunt leaves is put together in `hunt3d.ts`. `quiver.ts` has the arrows: as many shafts on your pack as you have, your own rough ones, the way one flies (`track`, the
 same sums as `flight`; it wobbles about that line and never leaves it) and where a lost one stands (`strayPlaces`). An arrow breaks aloud only if the log says so (`brokeOn`).
