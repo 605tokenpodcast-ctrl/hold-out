@@ -763,6 +763,7 @@ export class Plants {
     let shore = false;
     const add = (kind: number, x: number, y: number, turn: number, sx: number, sy: number, sink: number, r: number, gr: number, b: number, sz = sx) => {
       if (shore && kind !== 4 && kind !== 5 && kind !== this.mound && !(this.more && (kind === this.more + 4 || kind === this.more + 5)) && this.land.relief.beach(x, y) > 0.45) return; // little grows on shingle
+      if (this.land.relief.inBrook(x, y) > 0.27) return; // nor in a creek, whose stones are its own (stones.ts)
       if (near.length && kind !== 4 && near.some((c) => !c.low && Math.hypot(c.x - x * S, c.z - y * S) < c.r + (this.mats.bits && kind === 5 || this.more && kind >= this.more + 6 ? 0.8 : 0))) return; // (a dead branch is as long as that, and a low bush as wide)
       if (near.length && kind !== 4 && kind !== 5 && kind !== this.mound && !(this.more && (kind === this.more + 4 || kind === this.more + 5)) && near.some((c) => (c.low === 'all' || c.low && (kind === 3 || this.more && kind >= this.more + 6)) && Math.hypot(c.x - x * S, c.z - y * S) < c.r)) { sx *= 0.8; sz *= 0.8; sy *= 0.42; } // grazed down
       this.q.setFromAxisAngle(this.up, turn);
@@ -805,7 +806,7 @@ export class Plants {
         const k = 0.3 + ((h >>> 4) & 15) / 26, v = ((h >>> 12) & 15) / 15;
         if (i === 0 && (h & 7) < 3) add(5, gx, gy, (h >>> 23) / 80, 0.8 + v * 0.6, 0.8 + v * 0.3, 0.01 + snow * 0.05, 2.5, 2.45, 2.4); else if ((h & 7) < 5) add(4, gx, gy, (h >>> 24) / 40, k, k * 0.8, 0.02 + 0.07 * snow, 0.36 + v * 0.26, 0.35 + v * 0.25, 0.34 + v * 0.23);
       }
-      const st = heaped(snow) > 0.6 ? 0 : t === Tile.Sand || t === Tile.Creek ? 2 : t === Tile.Rock ? 2 : t === Tile.Water ? 1 : 0, broken = this.more && t === Tile.Rock ? this.more + 5 : 4;
+      const st = heaped(snow) > 0.6 ? 0 : t === Tile.Sand ? 2 : t === Tile.Rock ? 2 : t === Tile.Water ? 1 : 0, broken = this.more && t === Tile.Rock ? this.more + 5 : 4;
       for (let i = 0; i < st; i++) { const h = hashXY(x, y, 970 + i); if ((h & 7) < 5 && !(st > 1 && g.objIndex.get(g.idx(x, y))?.length)) { const k = (0.6 + ((h >>> 4) & 15) / 11) * (this.more ? 0.62 : 1), v = ((h >>> 12) & 15) / 15; add(broken, x + ((h >>> 8) & 255) / 255, y + ((h >>> 16) & 255) / 255, (h >>> 24) / 40, k, k * (0.75 + ((h >>> 3) & 7) / 14), 0.03 + 0.07 * snow + 0.13 * heaped(snow), ...(this.more ? (broken === 4 ? [0.3 + v * 0.22, 0.29 + v * 0.19, 0.27 + v * 0.14] as const : [0.18 + v * 0.13, 0.175 + v * 0.115, 0.165 + v * 0.085] as const) : [1, 1, 1] as const)); } }
       if (mossK > 0.15 && snow < 0.35) { const c = mossClump(w.tiles, w.w, w.h, w.seed, x, y, dampOf(at, x, y)); if (c) { add(1, c.x, c.y, c.x * 9, c.r * S * 1.4, mossK, 0.03, 1, 1, 1); if (this.more && snow < 0.6) add(this.more + 1, c.x, c.y, c.x * 9, c.r * S * 1.5, mossK, 0.03, 1, 1, 1); } }
       if (snow > 0.5 && (t === Tile.Forest || t === Tile.Bog)) for (let i = 0; i < 2; i++) {

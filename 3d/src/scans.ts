@@ -71,19 +71,24 @@ function stoneOf(name: Stone): { geo: THREE.BufferGeometry; runs: ArrayLike<numb
   geo.setAttribute('tangent', new THREE.BufferAttribute(lean, 3));
   return { geo, runs };
 }
-/** Stones laid together as one shape, in the same three amounts of detail. */
-export function heap(lay: Lay[]): THREE.BufferGeometry {
-  const all: Record<string, number[]> = { position: [], normal: [], uv: [], tangent: [], color: [] }, ix: number[][] = [[], [], []], out = new THREE.BufferGeometry();
-  for (const [name, at, size, turn, color] of lay) {
-    const { geo, runs } = stoneOf(name), base = all.position.length / 3, c = new THREE.Color(color);
-    geo.applyMatrix4(trs(at, typeof turn === 'number' ? [0, turn, 0] : turn, [size, size, size]));
-    for (const k of ['position', 'normal', 'uv', 'tangent']) all[k].push(...geo.attributes[k].array);
-    for (let i = 0; i < geo.attributes.position.count; i++) all.color.push(c.r, c.g, c.b);
-    ix.forEach((list, k) => { for (const i of Array.from(runs[Math.min(k, runs.length - 1)])) list.push(i + base); });
-  }
-  for (const [k, v] of Object.entries(all)) out.setAttribute(k, new THREE.Float32BufferAttribute(v, k === 'uv' ? 2 : 3));
-  let from = 0;
-  return tiered(out, Uint16Array.from(ix.flat()), ix.map((l) => { from += l.length; return [from - l.length, l.length]; }));
+/** Stones laid together as one shape, in the same three amounts of detail. `small`: ones left out of it from afar. */
+export function heap(lay: Lay[], small?: boolean[]): THREE.BufferGeometry {
+  const kinds = new Map<Stone, { geo: THREE.BufferGeometry; runs: ArrayLike<number>[] }>(), of = (n: Stone) => { let k = kinds.get(n); if (!k) kinds.set(n, k = stoneOf(n)); return k; }, runOf = (n: Stone, k: number) => { const { runs } = of(n); return runs[Math.min(k, runs.length - 1)]; };
+  const many = lay.reduce((n, [name]) => n + of(name).geo.attributes.position.count, 0), P = new Float32Array(many * 3), N = new Float32Array(many * 3), T = new Float32Array(many * 3), C = new Float32Array(many * 3), UV = new Float32Array(many * 2), out = new THREE.BufferGeometry(), c = new THREE.Color(), turned = new THREE.Matrix3();
+  const long = [0, 1, 2].map((k) => lay.reduce((n, [name], i) => n + (k > 1 && small?.[i] ? 0 : runOf(name, k).length), 0)), ix = new (many > 65535 ? Uint32Array : Uint16Array)(long[0] + long[1] + long[2]), to = [0, long[0], long[0] + long[1]]; let base = 0;
+  lay.forEach(([name, at, size, turn, color], n) => {
+    const { geo } = of(name), { position: p, normal: q, uv, tangent: t } = geo.attributes, m = trs(at, typeof turn === 'number' ? [0, turn, 0] : turn, [size, size, size]), e = m.elements; c.set(color);
+    turned.setFromMatrix4(m).multiplyScalar(1 / size); const r = turned.elements; UV.set(uv.array as Float32Array, base * 2);
+    for (let i = 0, k = base * 3; i < p.count; i++, k += 3) {
+      const j = i * 3, a = p.array, b = q.array, d = t.array;
+      for (let o = 0; o < 3; o++) { P[k + o] = e[o] * a[j] + e[4 + o] * a[j + 1] + e[8 + o] * a[j + 2] + e[12 + o]; N[k + o] = r[o] * b[j] + r[3 + o] * b[j + 1] + r[6 + o] * b[j + 2]; T[k + o] = r[o] * d[j] + r[3 + o] * d[j + 1] + r[6 + o] * d[j + 2]; }
+      C[k] = c.r; C[k + 1] = c.g; C[k + 2] = c.b;
+    }
+    for (let k = 0; k < 3; k++) if (k < 2 || !small?.[n]) { const run = runOf(name, k); for (let i = 0; i < run.length; i++) ix[to[k]++] = run[i] + base; }
+    base += p.count;
+  });
+  for (const [k, v] of [['position', P], ['normal', N], ['tangent', T], ['color', C]] as const) out.setAttribute(k, new THREE.BufferAttribute(v, 3)); out.setAttribute('uv', new THREE.BufferAttribute(UV, 2));
+  return tiered(out, ix, [[0, long[0]], [long[0], long[1]], [long[0] + long[1], long[2]]]);
 }
 /** The ones to build with, by number; each a metre every way, on its middle. */
 export const LAID: Stone[] = ['mid1', 'small1', 'cobble1', 'mid3', 'cobble3', 'cobble2', 'small3', 'small2', 'mid2'];
@@ -108,22 +113,22 @@ export const CRYSTALS = `float crystals(vec2 p, float far) {
  * Stone. A stone's own light and dark, its lie of the land and where moss sits on it are from its scan (rocks.webp: what's in it is told in ../art/blender/rocks.py); its colour and
  * its crust of lichen are laid on from the side it faces, by where it stands, so no two are alike. Where it comes out of the ground, needles, earth and moss
  * lie up against it, and in winter a drift; and snow is heaped on what faces the sky.
- * `small`: loose stones, gone between these distances. `moss`: out in the woods.
+ * `small`: loose stones, gone between these distances. `moss`: out in the woods. `brook`: in a creek (stones.ts), each corner knowing how far it stands over the water (`aOver`).
  */
-export function rockMat(tex: Textures, key: string, moss: boolean, small?: [number, number]): THREE.MeshLambertMaterial {
+export function rockMat(tex: Textures, key: string, moss: boolean, small?: [number, number], brook = false): THREE.MeshLambertMaterial {
   const fine = small ? '0.8' : '0.42', per = small ? '1.125' : '2.143'; scanned(); // `per`: the moss's picture is 1.1 m across, whatever the stone's
   return patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
-    key, cut: !small, fade: small, shine: { wet: 1 }, uniforms: { uStone: { value: tex.stone }, uForm: FORM, uGround: GROUND, ...(moss ? { uMoss: { value: tex.moss }, uLitter: { value: tex.litter } } : {}) },
-    vpars: 'attribute vec3 tangent; uniform highp sampler2D uGround; varying vec3 vLean; varying vec2 vAt; varying float vFoot;',
+    key, cut: !small, fade: small, shine: brook ? { wet: 1, gloss: '0.85 * gDamp' } : { wet: 1 }, uniforms: { uStone: { value: tex.stone }, uForm: FORM, uGround: GROUND, ...(moss ? { uMoss: { value: tex.moss }, uLitter: { value: tex.litter } } : {}) },
+    vpars: (brook ? 'attribute float aOver; ' : '') + 'attribute vec3 tangent; uniform highp sampler2D uGround; varying vec3 vLean; varying vec2 vAt; varying float vFoot;',
     vmain: `vAt = uv; vLean = tangent;
           #ifdef USE_INSTANCING
             vLean = im3 * vLean;
           #endif
           vLean = mat3(modelMatrix) * vLean;
-          // The same two triangles to a square of the grid that the ground is drawn with.
+          ${brook ? 'vFoot = aOver;' : `// The same two triangles to a square of the grid that the ground is drawn with.
           vec3 at = (modelMatrix * wpp).xyz; ivec2 q = ivec2(floor(at.xz)); vec2 b = at.xz - vec2(q); bool far = b.x + b.y > 1.0; if (far) b = 1.0 - b.yx;
-          float g = texelFetch(uGround, far ? q + 1 : q, 0).r; vFoot = at.y - g - (texelFetch(uGround, q + ivec2(1, 0), 0).r - g) * b.x - (texelFetch(uGround, q + ivec2(0, 1), 0).r - g) * b.y;`,
-    pars: `uniform sampler2D uStone, uForm; varying vec3 vLean; varying vec2 vAt; varying float vFoot; vec3 gUp; ${moss ? 'uniform sampler2D uMoss, uLitter;\n#define MOSSY(o) smoothstep(0.42, 0.34, dot(texture2D(uForm, vAt + (o)).rgb, vec3(0.299, 0.587, 0.114)))\n' : ''} ${CRYSTALS}`,
+          float g = texelFetch(uGround, far ? q + 1 : q, 0).r; vFoot = at.y - g - (texelFetch(uGround, q + ivec2(1, 0), 0).r - g) * b.x - (texelFetch(uGround, q + ivec2(0, 1), 0).r - g) * b.y;`}`,
+    pars: `uniform sampler2D uStone, uForm; varying vec3 vLean; varying vec2 vAt; varying float vFoot; vec3 gUp; float gDamp = 0.0; ${moss ? 'uniform sampler2D uMoss, uLitter;\n#define MOSSY(o) smoothstep(0.42, 0.34, dot(texture2D(uForm, vAt + (o)).rgb, vec3(0.299, 0.587, 0.114)))\n' : ''} ${CRYSTALS}`,
     color: `{
         vec3 f = texture2D(uForm, vAt).rgb, up = normalize(vWN), an = abs(up), t = vec3(0.0); vec2 p = vWP.xz; float tone = dot(f, vec3(0.299, 0.587, 0.114)), near = 0.0;${moss ? ' vec2 px = vec2(0.0), py = px; vec3 tuft = vec3(0.44); float hem = 0.0, dim = 1.0, rough = 0.0;' : ''}
         gUp = up + normalize(vLean) * (f.b - tone) * 4.316 + normalize(cross(vLean, up)) * (f.r - tone) * 5.454;
@@ -154,10 +159,11 @@ export function rockMat(tex: Textures, key: string, moss: boolean, small?: [numb
         // Darker toward its foot, where less of the sky reaches, and stained by the soil.
         diffuseColor.rgb *= t * t * max(tone, 0.36) * max(tone, 0.36) * 9.0 * mix(${moss ? 'vec3(0.62, 0.55, 0.47)' : 'vec3(0.7)'}, vec3(1.0), smoothstep(0.0, ${small ? '0.08' : '0.26'}, vFoot))${moss ? ' * dim' : ''};
         ${small ? 'diffuseColor.rgb *= 1.0 - 0.5 * smoothstep(0.22, 0.02, vWP.y); // wet by the water' : ''}
-        ${moss && !small ? `// Moss creeps up it in places, and needles lie against its foot as they lie on the ground there.
+        ${brook ? 'gDamp = smoothstep(0.075, 0.03, vFoot + (t.g - 0.45) * 0.10) * smoothstep(0.7, 0.3, uSnow); diffuseColor.rgb *= 1.0 - 0.55 * gDamp; diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.85, 0.80, 0.45), smoothstep(0.02, -0.06, vFoot) * 0.6); m *= smoothstep(0.02, 0.10, vFoot + (t.g - 0.45) * 0.12); // wet as far as the water splashes it, with a brown skin of algae under it, and no moss where the spring floods scour it' : ''}
+        ${moss && !small && !brook ? `// Moss creeps up it in places, and needles lie against its foot as they lie on the ground there.
         if (uSheen > 0.5) m = max(m, smoothstep(0.22, 0.12, vFoot + (t.g - 0.45) * 0.3) * smoothstep(0.56, 0.68, vnoise(vWP.xz * 1.7 + 3.0)));
         ` : ''}${moss ? `if (m > 0.01) { vec3 c = uSheen < 0.5 ? vec3(0.44, 0.45, 0.35) * (0.6 + 0.85 * t.g) : tuft; diffuseColor.rgb = mix(diffuseColor.rgb, c * c * mix(vec3(0.5, 0.485, 0.2), vec3(0.43, 0.36, 0.17), hem) * min(tone, 0.4) * 3.6, m); }
-        ` : ''}${moss && !small ? `if (vFoot < 0.16) {
+        ` : ''}${moss && !small && !brook ? `if (vFoot < 0.16) {
           vec3 c = uSheen < 0.5 ? vec3(0.42) : texture2D(uLitter, p * 1.24).rgb; float lie = smoothstep(0.07, 0.025, vFoot + (0.42 - c.g) * 0.16 + (t.g - 0.45) * 0.12);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.057, 0.030) * c * (c + 0.12) * 3.6, lie); gUp = normalize(mix(gUp, vec3(0.0, 1.0, 0.0), lie * 0.7));
         }` : ''}
