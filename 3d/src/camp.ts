@@ -111,6 +111,22 @@ export function fireLay(p: { x: number; z: number }, yaw: number, free: (dx: num
   }
   return best;
 }
+/** Those whose fire is outside, before them. */
+const OUTSIDE: Structure['type'][] = SHELTER_TYPES.filter((t) => !HEARTHS.includes(t));
+/** In front of a shelter you lie in the mouth of, a fire burns this far out from its doorstep; and a fire nearer its walls than `beside`, or further in than `mouth`, would be on them (metres). */
+const HEARTHSIDE = { out: 0.95, beside: 0.5, mouth: { leanto: 0.3, debris: 0.35 } as Record<string, number> };
+/**
+ * Where a fire laid at (x, z), metres from a shelter's doorstep, burns clear of it: there, if it's clear already; or else before its open side, and only
+ * if there's no room there beside it or behind. The shelter's body runs (dx, dz) back from there. `free`: whether there's room for a fire.
+ * (The rules know a fire's tile and not which way a shelter was put up: a lean-to's fire was on its tarp.)
+ */
+export function clearOf(type: string, dx: number, dz: number, x: number, z: number, free: (x: number, z: number) => boolean = () => true): [number, number] {
+  const B = BODY[type], H = HEARTHSIDE, a = -x * dz + z * dx, b = x * dx + z * dz, side = B.half + 0.2 + H.beside + 0.02; if (Math.abs(a) >= side - 0.02 || b <= -(H.mouth[type] ?? 0.5) || b >= B.far + H.beside) return [x, z];
+  let best: [number, number] = [x, z], least = Infinity; const near = Math.min(0.9, Math.abs(a)) * Math.sign(a);
+  const at = (p: number, q: number, cost: number) => { const X = dx * q - dz * p, Z = dz * q + dx * p; cost += Math.hypot(X - x, Z - z) * 0.3 + (free(X, Z) ? 0 : 20); if (cost < least) { least = cost; best = [Math.round(X * 100) / 100, Math.round(Z * 100) / 100]; } };
+  for (const p of [near, 0, -0.9, 0.9]) at(p, -H.out, 0); for (const k of [1, -1]) for (const q of [0.3, B.near + 1]) at(k * (side + 0.03), q, 3); at(0, B.far + H.beside + 0.1, 6);
+  return best;
+}
 const DIRS: [number, number][] = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
 /** The lower edge of a finished shelter's roof, as points along it that water drips from, in the shelter's own metres (see `shelter`). */
 export function lipOf(type: string): V[] {
@@ -251,7 +267,7 @@ export class Camp {
   /** Each fire's fuel when last seen: one that has none here, or had none, has only just been lit. */
   private lastFuel = new Map<number, number>();
   /** Where each fire out of doors lies on its tile (metres from the middle), kept on this device as the shelters' ways are: a new one is laid a step in front of you (`fireLay`). */
-  private lays = new Map<number, [number, number]>();
+  private lays = new Map<number, [number, number]>(); /** The shelters each has been kept clear of (`offWalls`). */ private keptOff = new Map<number, string>();
   /** The fire you're about to lay: its tile, and where on it. */
   private laying: { x: number; y: number; at: [number, number] } | null = null;
   /** Which way you face (the world tells it): for a fire that's there without your having been seen to lay it, and for whatever else you've laid or stood up by hand. */
@@ -310,7 +326,7 @@ export class Camp {
   constructor(private g: Game, private land: Land, private plants: Plants, tex: Textures, private run = '') {
     this.film = tex.flame; this.mats = new CampMats(tex); this.hearths = new HearthUse(g, run); this.marks = new FireMarks(g, run); void loadGear().then(loadRaised); for (const st of g.s.structures) { this.old.add(st.id); if (st.type === 'campfire') { this.lastFuel.set(st.id, st.fuel); this.lays.set(st.id, [0, 0]); } } // (one from before this device knew it: in the middle of its tile)
     if (run) try { for (const [id, x, y, k] of JSON.parse(shelf.getItem(`dirs.${run}`) ?? '[]') as number[][]) if (DIRS[k] && g.s.structures.some((st) => st.id === id && st.x === x && st.y === y)) this.dirs.set(id, k); } catch { /* storage blocked or spoilt */ }
-    if (run) try { for (const [id, x, y, ox, oz] of JSON.parse(shelf.getItem(`fires.${run}`) ?? '[]') as number[][]) if (Math.abs(ox) <= 1 && Math.abs(oz) <= 1 && this.lays.has(id) && g.s.structures.some((st) => st.id === id && st.x === x && st.y === y)) this.lays.set(id, [ox, oz]); } catch { /* storage blocked or spoilt */ }
+    if (run) try { for (const [id, x, y, ox, oz] of JSON.parse(shelf.getItem(`fires.${run}`) ?? '[]') as number[][]) if (Math.abs(ox) <= 9 && Math.abs(oz) <= 9 && this.lays.has(id) && g.s.structures.some((st) => st.id === id && st.x === x && st.y === y)) this.lays.set(id, [ox, oz]); } catch { /* storage blocked or spoilt */ }
     if (run) try { for (const [id, x, y, turn] of JSON.parse(shelf.getItem(`turns.${run}`) ?? '[]') as number[][]) if (Number.isFinite(turn) && g.s.structures.some((st) => st.id === id && st.x === x && st.y === y)) this.turns.set(id, turn); } catch { /* storage blocked or spoilt */ }
     if (run) try { for (const [x, y, ox, oz] of JSON.parse(shelf.getItem(`piles.${run}`) ?? '[]') as number[][]) if ([x, y, ox, oz].every(Number.isFinite)) this.piles.set(`${x},${y}`, [ox, oz]); } catch { /* storage blocked or spoilt */ }
   }
@@ -331,14 +347,32 @@ export class Camp {
   private lay(x: number, y: number, yaw: number): [number, number] {
     const g = this.g, cx = (x + 0.5) * S, cz = (y + 0.5) * S, OK = [Tile.Meadow, Tile.Forest, Tile.Sand, Tile.Bog, Tile.Rock];
     const free = (dx: number, dy: number) => g.inBounds(x + dx, y + dy) && OK.includes(g.tileAt(x + dx, y + dy)) && !g.objIndex.get(g.idx(x + dx, y + dy))?.some((o) => g.amountOf(o) > 0) && !g.s.structures.some((st) => st.x === x + dx && st.y === y + dy);
-    return fireLay({ x: g.s.x * S - cx, z: g.s.y * S - cz }, yaw, free, (ox, oz) => this.solids.some((c) => Math.hypot(c.x - cx - ox, c.z - cz - oz) < c.r + 0.75));
+    return this.offWalls(x, y, fireLay({ x: g.s.x * S - cx, z: g.s.y * S - cz }, yaw, free, (ox, oz) => this.solids.some((c) => Math.hypot(c.x - cx - ox, c.z - cz - oz) < c.r + 0.75)));
+  }
+  /** A fire laid `at` so far from the middle of its tile, moved clear of any shelter it would be in the walls of. */
+  private offWalls(x: number, y: number, at: [number, number]): [number, number] {
+    const g = this.g, OK = [Tile.Meadow, Tile.Forest, Tile.Sand, Tile.Bog, Tile.Rock];
+    for (const st of g.s.structures) {
+      if (!SHELTER_TYPES.includes(st.type) || Math.hypot(st.x - x, st.y - y) > 4) continue;
+      const [dx, dz] = this.dirOf(st), ox = (st.x - x) * S, oz = (st.y - y) * S, px = (st.x + 0.5) * S, pz = (st.y + 0.5) * S;
+      const free = (a: number, b: number) => {
+        const tx = Math.floor((px + a) / S), ty = Math.floor((pz + b) / S); if (!g.inBounds(tx, ty) || !OK.includes(g.tileAt(tx, ty))) return false;
+        for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (g.inBounds(tx + i, ty + j) && g.objIndex.get(g.idx(tx + i, ty + j))?.some((o) => g.amountOf(o) > 0 && Math.hypot((tx + i + 0.5) * S - px - a, (ty + j + 0.5) * S - pz - b) < 1)) return false;
+        return !g.s.structures.some((o) => {
+          if (o === st || (o.x === x && o.y === y)) return false; const u = px + a - (o.x + 0.5) * S, v = pz + b - (o.y + 0.5) * S;
+          if (!SHELTER_TYPES.includes(o.type)) return Math.hypot(u, v) < 1.1; const [p, q] = clearOf(o.type, ...this.dirOf(o), u, v); return p !== u || q !== v;
+        });
+      };
+      const [a, b] = clearOf(st.type, dx, dz, at[0] - ox, at[1] - oz, free); at = [Math.round((a + ox) * 100) / 100, Math.round((b + oz) * 100) / 100];
+    }
+    return at;
   }
   /** Where a fire lies on its tile: as it was laid; and one that's new, where you meant to lay it, or would now. */
   private laid(st: Structure): [number, number] {
-    let at = this.lays.get(st.id);
-    if (!at) {
-      const L = this.laying; this.laying = null;
-      this.lays.set(st.id, at = L && L.x === st.x && L.y === st.y ? L.at : this.lay(st.x, st.y, this.yaw()));
+    let at = this.lays.get(st.id); const had = at, by = this.g.s.structures.filter((o) => SHELTER_TYPES.includes(o.type)).map((o) => o.id).join(); if (at && this.keptOff.get(st.id) !== by) at = this.offWalls(st.x, st.y, at); this.keptOff.set(st.id, by); // (from before they were kept off a shelter's walls, or one has been put up over it since)
+    if (!at || !had || at[0] !== had[0] || at[1] !== had[1]) {
+      if (!at) { const L = this.laying; this.laying = null; at = L && L.x === st.x && L.y === st.y ? L.at : this.lay(st.x, st.y, this.yaw()); }
+      this.lays.set(st.id, at);
       if (this.run) try { shelf.setItem(`fires.${this.run}`, JSON.stringify(this.g.s.structures.filter((o) => this.lays.has(o.id)).map((o) => [o.id, o.x, o.y, ...this.lays.get(o.id)!]))); } catch { /* storage full or blocked */ }
     }
     return at;
@@ -429,6 +463,7 @@ export class Camp {
           if (t === Tile.Water || t === Tile.Deep || t === Tile.Creek) cost += 9;
           for (const o of g.objIndex.get(g.idx(tx, ty)) ?? []) if (g.amountOf(o) > 0) cost += 1.5;
           for (const o of g.s.structures) if (o !== st && Math.hypot(o.x + 0.5 - x, o.y + 0.5 - y) < 0.8) cost += 8;
+          if (OUTSIDE.includes(st.type) && Math.hypot(st.x + 0.5 - x, st.y + 1.5 - y) < 0.8) cost += 2; // (its fire is to burn to the south of it, in front: camp.ts in the rules, fireSpot)
           cost += Math.abs(this.land.relief.at(x, y) - y0) * 0.9;
         }
         if (cost < best) { best = cost; k = i; }
