@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { Game, GameState, LogEntry, Action, Structure, newGame, STOMACH_MAX, START_MINUTE, migrateSave } from '../sim/game';
-import { KIT, kitSize, ISSUED, RECIPES, RESOURCES, KitCategory, SHELTER_TYPES, recipe, StructureType } from '../sim/data';
+import { KIT, kitSize, ISSUED, RECIPES, RESOURCES, KitCategory, SHELTER_TYPES, HEARTHS, recipe, StructureType } from '../sim/data';
 import { SHELTER_SHORT, indoorJob } from '../sim/camp';
 import { dayOf, hourOf, phaseOf, iceState, darkness, winterNow } from '../sim/climate';
 import { stampVersion } from '../sim/replay';
@@ -792,7 +792,7 @@ export class Ui {
     sb.className = 'shelter' + (inside ? ' in' : nearShelter ? ' out' : '');
     const nb = (t: string) => SHELTER_SHORT[t].replace('-', '\u2011'); // a non-breaking hyphen keeps "A-frame" on one line
     const whose = this.touring ? `${this.touring.name}'s` : 'your'; // #124: on a tour it's their camp
-    sb.textContent = inside ? `⛺ In ${whose} ${nb(inside.type)}${SHOW_VITALS ? ` · +${g.shelterWarmth(inside)}°` : ''}${g.fireInside(inside) ? ' · 🔥 fire inside' : ''}`
+    sb.textContent = inside ? `⛺ In ${whose} ${nb(inside.type)}${SHOW_VITALS ? ` · +${g.shelterWarmth(inside)}°` : ''}${g.fireInside(inside) ? ` · 🔥 fire ${HEARTHS.includes(inside.type) ? 'inside' : 'in front'}` : ''}`
       : nearShelter ? `⛺ Outside ${whose} ${nb(nearShelter.type)}` : '';
     $('#phase').textContent = seasonLine(phaseOf(g.season), iceState(g.season), 22 - g.season, winterNow(s.seed, g.day, g.sky));
     // #84: a line now and then about how you feel, when something gets worse. Words only, never the sim log.
