@@ -88,5 +88,14 @@ describe('how many are made at once', () => {
       expect([...sent].sort((a, b) => a - b)).toEqual(all.filter((k) => k !== n + 2)); expect(vi.getTimerCount()).toBe(0); // (each once, but for the one that was let go; and nothing goes on)
     } finally { vi.useRealTimers(); }
   });
+  it('sends many more at once while they come from an earlier visit, and few again once one has to be made', () => {
+    vi.useFakeTimers();
+    try {
+      const { gl, sent, done } = maker(); inTurn(gl); playedIn({ getContext: () => gl } as unknown as THREE.WebGLRenderer, false); const n = room(false); for (let i = 0; i < 200; i++) gl.linkProgram(p(i));
+      expect(sent).toHaveLength(n); for (let i = 0; i < n; i++) done.add(i); vi.advanceTimersByTime(5); for (let i = 0; i < n * 2; i++) done.add(i); vi.advanceTimersByTime(5); expect(sent.length).toBeGreaterThanOrEqual(n * 7);
+      const was = sent.length; vi.advanceTimersByTime(200); expect(sent).toHaveLength(was); for (const k of sent.slice(0, -n)) done.add(k); vi.advanceTimersByTime(20); expect(sent).toHaveLength(was); // (the last of those take their time)
+      done.add(sent.at(-1)!); vi.advanceTimersByTime(20); expect(sent).toHaveLength(was + 1);
+    } finally { vi.useRealTimers(); }
+  });
   it('changes nothing where they are made on the spot', () => { const { gl, sent } = maker(false), was = gl.linkProgram; inTurn(gl); expect(gl.linkProgram).toBe(was); for (let i = 0; i < 40; i++) gl.linkProgram(p(i)); expect(sent).toHaveLength(40); });
 });

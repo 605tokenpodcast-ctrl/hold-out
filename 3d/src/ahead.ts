@@ -16,21 +16,24 @@ export const ASIDE = 'KHR_parallel_shader_compile';
 export const cardOf = (r: THREE.WebGLRenderer) => (r.extensions.has('WEBGL_debug_renderer_info') ? String(r.getContext().getParameter(0x9246)) : ''); // UNMASKED_RENDERER_WEBGL
 /** How many shaders may be in the making at once. A computer gives them every core it has: the game would get none, nor the browser, which draws the page with shaders of its own. */
 export const room = (playing: boolean, cores = navigator.hardwareConcurrency || 4) => (playing ? Math.max(1, Math.min(4, Math.round(cores / 3))) : Math.max(2, cores - 2));
+/** Made within so many ms, one was kept from before. */
+const SOON = 90;
 const limits = new WeakMap<object, (most: number) => void>();
 /** Says whether `r`'s picture is being played in: fewer are made at once then. */
 export const playedIn = (r: THREE.WebGLRenderer, playing: boolean) => limits.get(r.getContext())?.(room(playing));
 /**
  * Hands the graphics card its shaders a few at a time, first come first served, but for one that's wanted on the spot.
+ * Those a browser has kept from an earlier visit are there in no time: while the last few were, many more go at once.
  * (three.js asks for a shader and goes on. Later it asks whether that's ready, or for something only a finished one can tell.)
  */
 export function inTurn(gl: WebGL2RenderingContext) {
   if (!gl.getExtension(ASIDE)) return; // made on the spot, as they're asked for
-  const DONE = 0x91b1, queue = new Set<WebGLProgram>(), at = new Set<WebGLProgram>(), { linkProgram, getProgramParameter, deleteProgram, useProgram } = gl; let most = room(false), timer: ReturnType<typeof setTimeout> | 0 = 0;
-  const send = (p: WebGLProgram) => { queue.delete(p); at.add(p); linkProgram.call(gl, p); };
+  const DONE = 0x91b1, queue = new Set<WebGLProgram>(), at = new Map<WebGLProgram, number>(), { linkProgram, getProgramParameter, deleteProgram, useProgram } = gl; let most = room(false), kept = 0, timer: ReturnType<typeof setTimeout> | 0 = 0;
+  const send = (p: WebGLProgram) => { queue.delete(p); at.set(p, performance.now()); linkProgram.call(gl, p); };
   const on = () => {
     timer = 0; if (gl.isContextLost()) { queue.clear(); at.clear(); return; }
-    for (const p of at) if (getProgramParameter.call(gl, p, DONE)) at.delete(p);
-    for (const p of queue) { if (at.size >= most) break; send(p); }
+    const t = performance.now(); for (const [p, from] of at) if (getProgramParameter.call(gl, p, DONE)) { at.delete(p); kept = t - from < SOON ? kept + 1 : 0; } else if (t - from > SOON) kept = 0;
+    for (const p of queue) { if (at.size >= (kept > 2 ? most * 6 : most)) break; send(p); }
     if (queue.size) timer = setTimeout(on, 4);
   };
   const first = <A extends unknown[], R>(f: (p: WebGLProgram, ...a: A) => R) => (p: WebGLProgram, ...a: A): R => { if (queue.has(p)) send(p); return f.call(gl, p, ...a); };
