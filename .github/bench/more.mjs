@@ -28,6 +28,18 @@ export default (body) => {
     t = must(t, /IncidentLight directLight;/, `IncidentLight directLight; float gShade = 1.0;\n#if defined( USE_SHADOWMAP ) && 1 > 0\nif ( receiveShadow && spotLightShadows[ 0 ].shadowIntensity > 0.0 && dot( geometryNormal, ( ${c}.w < 2.5 ? pointLights[ 0 ].position : spotLights[ 0 ].position ) - geometryPosition ) > 0.0 ) gShade = shadeHere( ${c} );\n#endif`);
     t = must(t, /if \( receiveShadow && directLight\.visible && spotLightShadows\[ 0 \]\.shadowIntensity > 0\.0 && vSpotLightCoord\[ 0 \]\.w < 2\.5 && TOWARDS \) directLight\.color \*= shadeHere\( vSpotLightCoord\[ 0 \] \);/, `if ( ${c}.w < 2.5 ) directLight.color *= gShade;`);
     return must(t, /if \( receiveShadow && directLight\.visible && spotLightShadows\[ 0 \]\.shadowIntensity > 0\.0 && vSpotLightCoord\[ 0 \]\.w > 2\.5 && TOWARDS \) directLight\.color \*= shadeHere\( vSpotLightCoord\[ 0 \] \);/, `if ( ${c}.w > 2.5 ) directLight.color *= gShade;`); };
-  N.best = (t) => N.occ2(N.sun3(N.mistC(N.tone2(N.shade2(t)))));
-  return N;
+  const B = { occ: (t) => body(t, 'void occluded(vec3 at) {', ''), mist: (t) => body(t, 'if (run > 0.0) {', ''), sun: (t) => body(t, 'float sunnyHere(highp sampler2DShadow map, vec4 c, float bias, float wide) {', 'return 1.0;'), tone: (t) => body(t, 'vec3 AgXToneMapping( vec3 color ) {', 'return color;'), air: (t) => body(t, 'vec3 aired(vec3 c, vec3 at, vec3 eye) {', 'return c;') };
+  const M = {
+    vtx: (t) => body(t, 'void main() {', 'gl_FragColor = vec4(vWP, 1.0);'),
+    b_occ: B.occ, b_mist: B.mist, b_sun: B.sun, b_tone: B.tone,
+    b_om: (t) => B.occ(B.mist(t)), b_omt: (t) => B.occ(B.mist(B.tone(t))), b_omts: (t) => B.occ(B.mist(B.tone(B.sun(t)))), b_omtsa: (t) => B.occ(B.mist(B.tone(B.sun(B.air(t))))),
+    o_gsun: (t) => must(N.occ2(t), 'gSun = vec2(s.z * all1, b.w * all1 * sure);', ''), o_gback: (t) => must(N.occ2(t), 'gBack = b.rgb * all1 * sure * uOccBack;', ''), o_gocc: (t) => must(N.occ2(t), 'gOcc = mix(vec2(1.0), s.xy * all1, sure);', ''), o_exp: (t) => must(N.occ2(t), '* exp(-off * off)', ''),
+    o_noif: (t) => must(must(N.occ2(t), 'if (uOccK > 0.0) {', '{'), 'if (c.w > 0.0 && max(mid.x, mid.y) <= 0.5) {', '{'),
+    m_simple: (t) => body(t, 'if (run > 0.0) {', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(uAir, uGlow, hazeK * 0.7), 1.0 - exp(-uMist * run));'), m_else: (t) => body(t, 'if (uSheen > 0.5) {\n            // A flat', ''),
+    m_noif: (t) => must(body(t, 'if (uSheen > 0.5) {\n            // A flat', ''), 'float run = uMist > 0.0 ? distance(vWP, uEye) - 3.0 : 0.0;\n        if (run > 0.0) {', 'float run = max(distance(vWP, uEye) - 3.0, 0.0); {'),
+    t_white: (t) => must(t, /vec3 each = [^;]*;\s*color \+= [^;]*;/, ''), t_pow: (t) => must(t, /color = pow\( max\( color, 0\.0 \), vec3\( mix\([^;]*;/, ''), t_dim: (t) => { const q = N.tone2(t); return must(q, /float fire = [^;]*;/, 'float fire = 0.0;'); },
+    s_cloud: (t) => must(t, 'uSunK.z > 0.0 ? cloudShade(vWP.xz) : 1.0', '1.0'), s_far: (t) => body(t, 'if (out1 > 0.0 && uSunK.y > 0.0) {', ''), s_near: (t) => body(t, 'if (out1 < 1.0) {', ''), s_noif: (t) => must(must(N.sun3(t), 'if (out1 < 1.0 && gSun.y < 1.0) {', '{'), 'if (out1 > 0.0 && uSunK.y > 0.0) {', '{'),
+    crease: (t) => body(t, 'vec3 creased(vec3 c) {', 'return vec3(gOcc.x);'), shade2: N.shade2, shade0: (t) => body(t, 'float shadeHere( vec4 c ) {', 'return 1.0;'), shade3: (t) => body(N.shade2(t), 'float shadeHere( vec4 c ) {', 'return 1.0;'),
+  };
+  return M;
 };
