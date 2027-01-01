@@ -418,7 +418,8 @@ export default class World3D implements World {
     }
     while (busy()) { yield; back(); }
     while (this.readUp(made(), may)) { yield; back(); }
-    this.settled = true; while (!this.early && (this.walking || this.stalk || this.room || (this.intro?.t ?? 9) <= 8)) yield; this.settled = false;
+    // (Not as you walk, nor as the plane that brought you goes by; under the page that tells how a run starts nothing moves.)
+    this.settled = true; for (let fly = this.intro?.t ?? 0; !this.early && (this.walking || this.stalk || this.room || fly > 0 && fly <= 8); fly = this.intro?.t ?? 0) yield; this.settled = false;
     // Now each is drawn with once, one to a picture: what a graphics card leaves for a shader's first use is a second's stop for all of them together.
     const now = this.everything(), things: THREE.Object3D[] = [], lights: THREE.Object3D[] = []; for (const o of now.bare) o.visible = true; for (const o of now.own) o.visible = false;
     const kinds = new Set<string>(); // (one of each, as far as its shader goes)
