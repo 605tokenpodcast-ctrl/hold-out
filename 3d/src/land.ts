@@ -486,9 +486,9 @@ export class Land {
           const mat2 A = mat2(0.94, 0.342, -0.342, 0.94), B = mat2(0.87, -0.5, 0.5, 0.87);
           // Gusts cross the lake in ruffled lanes, with slicks between them that hold the far shore like a glass.
           float gust = uCreek > 0.5 ? 0.5 : smoothstep(0.25, 0.75, texture2D(uDrift, vWP.xz * vec2(0.0045, 0.008) + vec2(uTime * (0.002 + 0.01 * uSkyWind), 0.0)).r);
-          vec2 p1 = vWP.xz * vec2(0.127, 0.113), p2 = A * vWP.xz * 0.031, k = vec2(0.9, 1.1), pace = vec2(1.0, 0.45); bool plain = uCreek < 0.5 && uFine < 1.5;
+          vec2 p1 = vWP.xz * vec2(0.127, 0.113), p2 = A * vWP.xz * 0.031, k = vec2(0.9, 1.1), pace = vec2(1.0, 0.45); bool plain = uCreek < 0.5 && uFine < 0.05;
           if (plain) {
-            // On slower devices two sizes only: the smallest the eye can make out from here, each going over into one four times as long where it's the other that shows.
+            // On the slowest devices two sizes only, which leaves smooth patches with hard edges in what the lake mirrors: the smallest the eye can make out from here, each going over into one four times as long where it's the other that shows.
             float o = log2(max(away * 120.0 / uRes.y, 1.0)) + 1.5 * uSkyWind; vec2 g = vec2(1.0, 0.707) * exp2(-floor(o * 0.5 + vec2(0.5, 0.0)));
             k.x = abs(1.0 - mod(o, 2.0)); k.y = 1.0 - k.x; k *= 1.7 / length(k); p1 = vWP.xz * 0.8 * g.x * g.x; p2 = A * vWP.xz * 0.8 * g.y * g.y; pace = 3.1 * g;
           }
