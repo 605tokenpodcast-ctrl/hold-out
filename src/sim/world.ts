@@ -5,9 +5,10 @@ export const PLAYER_SLOTS = 12;
 /**
  * World generations (#41). A world is part of the rules: a run keeps the world it started on, so
  * runs begun before the 160×160 map keep playing on their 96×96 one (GameState.worldGen).
+ * 3 is 2's land to the last tree, with the few starts that stood on an islet moved to better ground (moveStranded).
  */
-export const WORLD_GEN = 2;
-export const WORLD_SIZE: Record<number, number> = { 1: 96, 2: 160 };
+export const WORLD_GEN = 3;
+export const WORLD_SIZE: Record<number, number> = { 1: 96, 2: 160, 3: 160 };
 
 export enum Tile {
   Deep = 0,
@@ -72,7 +73,7 @@ export function isWater(t: Tile): boolean {
 }
 
 export function generateWorld(seed: number, gen = WORLD_GEN): World {
-  return gen === 1 ? legacyWorld(seed) : wildWorld(seed);
+  return gen === 1 ? legacyWorld(seed) : wildWorld(seed, gen);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -289,8 +290,8 @@ export function exposureOf(tileAt: (x: number, y: number) => Tile, x: number, y:
   return 1 - sum / 49;
 }
 
-function wildWorld(seed: number): World {
-  const W = WORLD_SIZE[2], H = W;
+function wildWorld(seed: number, gen: number): World {
+  const W = WORLD_SIZE[gen], H = W;
   const idx = (x: number, y: number) => y * W + x;
   const tiles = new Uint8Array(W * H);
   const rng = new Rng(hash2(seed, 2077));
@@ -379,13 +380,13 @@ function wildWorld(seed: number): World {
       }
     }
   }
-  const drops = wildDrops(tiles, W, H, seed, objects);
+  const drops = wildDrops(tiles, W, H, seed, objects, gen);
   const dropSet = new Set(drops.map((p) => idx(p.x, p.y)));
-  return { seed, gen: 2, w: W, h: H, tiles, objects: objects.filter((o) => !dropSet.has(idx(o.x, o.y))), drops, heights: heightsOf(elev, tiles, waterT, q(0.99)) };
+  return { seed, gen, w: W, h: H, tiles, objects: objects.filter((o) => !dropSet.has(idx(o.x, o.y))), drops, heights: heightsOf(elev, tiles, waterT, q(0.99)) };
 }
 
 /** Drops (#41, #42): plenty of timber, firewood and food nearby, water close, and a good place to build within 12 tiles. */
-function wildDrops(tiles: Uint8Array, W: number, H: number, seed: number, objects: WorldObject[]): { x: number; y: number }[] {
+function wildDrops(tiles: Uint8Array, W: number, H: number, seed: number, objects: WorldObject[], gen: number): { x: number; y: number }[] {
   const grid = (types: string[]) => {
     const a = new Float64Array(W * H);
     for (const o of objects) if (types.includes(o.type)) a[o.y * W + o.x]++;
@@ -454,5 +455,40 @@ function wildDrops(tiles: Uint8Array, W: number, H: number, seed: number, object
     if (picked) break;
   }
   if (!picked) candidates = candidates.filter((c) => counts.get(c)!.w >= 8);
-  return spread(candidates, seed);
+  const drops = spread(candidates, seed);
+  return gen < 3 ? drops : moveStranded(drops, candidates, tiles, W, H, { trees: treeGrid, wood: woodGrid, food: foodGrid }, (x, y) => good.box(x, y, 0) > 0);
+}
+
+/** What a start has within 12 tiles and REACH_STEPS steps on foot, at the least the checks above ever settle for. */
+const REACH_STEPS = 24, REACH = { trees: 35, wood: 8, food: 10 };
+
+/**
+ * The checks above count what stands within 12 tiles as the crow flies, so now and then (one start in 600) they pass an islet, or
+ * a bare spit, with the woods across the water. Such a start, and only such a one, moves to the fair spot furthest from everyone else's.
+ */
+function moveStranded(drops: { x: number; y: number }[], candidates: { x: number; y: number }[], tiles: Uint8Array, W: number, H: number, has: { trees: Float64Array; wood: Float64Array; food: Float64Array }, site: (x: number, y: number) => boolean) {
+  const look = (d: { x: number; y: number }) => {
+    const steps = new Map<number, number>([[d.y * W + d.x, 0]]), n = { trees: 0, wood: 0, food: 0, sites: 0, far: 0 };
+    // Four ways, as walking goes, and through a creek if need be: you can wade it. (A Map hands on what's added as it's read.)
+    for (const [k, s] of steps) {
+      const x = k % W, y = (k - x) / W;
+      n.far = s;
+      if ((x - d.x) ** 2 + (y - d.y) ** 2 <= 144) { n.trees += has.trees[k]; n.wood += has.wood[k]; n.food += has.food[k]; if (site(x, y)) n.sites++; }
+      if (s < REACH_STEPS) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy, j = ny * W + nx;
+        if (nx >= 0 && ny >= 0 && nx < W && ny < H && tiles[j] !== Tile.Water && tiles[j] !== Tile.Deep && !steps.has(j)) steps.set(j, s + 1);
+      }
+    }
+    // Land that runs out on every side before that is an islet.
+    const stranded = n.far < REACH_STEPS || n.trees < REACH.trees;
+    return { stranded, fair: !stranded && n.wood >= REACH.wood && n.food >= REACH.food && n.sites > 0 };
+  };
+  const out = [...drops];
+  drops.forEach((d, i) => {
+    if (!look(d).stranded) return;
+    const others = out.filter((_, k) => k !== i), room = (c: { x: number; y: number }) => Math.min(...others.map((o) => Math.hypot(o.x - c.x, o.y - c.y)));
+    const to = candidates.map((c) => ({ c, far: room(c) })).sort((a, b) => b.far - a.far).find(({ c, far }) => far > 8 && look(c).fair);
+    if (to) out[i] = to.c; // (a map with no better ground keeps the start it has)
+  });
+  return out;
 }

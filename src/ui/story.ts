@@ -63,7 +63,7 @@ export function storyFacts(s: GameState, lines: readonly LogEntry[]): StoryFacts
     if (/A big beaver, heavy with fat/.test(t)) f.beaver++;
     // #122: and a bear met with the spray ("A bear came into camp in the night. You fired the bear spray...").
     if (/^A bear (raided your camp|came (through|into) camp)/.test(t) && !f.bear.includes(day)) f.bear.push(day);
-    if (f.ice === null && /plunge into black water|^The shelf ice gives way/.test(t)) f.ice = day;
+    if (f.ice === null && /plunge into black water|^The (shelf|creek) ice gives way/.test(t)) f.ice = day;
     if (/^A moose, half eaten/.test(t)) f.wolfKill = true;
   }
   return f;

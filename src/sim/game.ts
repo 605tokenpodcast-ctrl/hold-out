@@ -184,7 +184,7 @@ export class Game {
     return null;
   }
   lakeFrozen(): boolean { return iceState(this.season) !== 'open'; }
-  /** The creek runs fast and stays open until the deep freeze. */
+  /** The creek runs fast: till the deep freeze there's only a skin of ice on it, and water to be had at any bank. */
   creekNear(): boolean {
     for (let dy = -1; dy <= 1; dy++)
       for (let dx = -1; dx <= 1; dx++) if (this.tileAt(this.tx + dx, this.ty + dy) === Tile.Creek) return true;
@@ -865,8 +865,8 @@ export class Game {
     const turn = this.seasonOf(day);
     if (turn === 11) this.log('The first snow is in the air this morning. From now on it will start to stay on the ground, and the berries are nearly finished.', 'warn');
     if (turn === 19) this.log('Skim ice along the shore this morning. The lake will freeze over in a few days. Stock up on fish: under the ice you\'ll need a hole chopped right above your net to keep working it.', 'warn');
-    if (turn === 22) this.log('Ice is forming on the lake. It is thin and dangerous for a few days. A net set in deep water may keep fishing for a day or two, and with an axe or hatchet you could chop a hole from the shore.', 'warn');
-    if (turn === 27) this.log('The lake ice is thick enough to walk on now. Cut a hole to ice fish.', 'good');
+    if (turn === 22) this.log('Ice is forming on the lake and the creeks. It is thin and dangerous for a few days. A net set in deep water may keep fishing for a day or two, and with an axe or hatchet you could chop a hole from the shore.', 'warn');
+    if (turn === 27) this.log('The lake ice is thick enough to walk on now, and the creeks are frozen hard. Cut a hole to ice fish.', 'good');
     if (turn === 31) this.log('Deep winter has arrived.', 'warn');
     // Loneliness milestones.
     const beats: Record<number, string> = {
@@ -961,8 +961,9 @@ export class Game {
     const t = this.tileAt(x, y);
     const v = this.s.survivor;
     if (t === Tile.Creek && !this.lakeFrozen()) {
-      v.wetness = Math.min(100, v.wetness + 25 * WEAR.leaky(this, 'boots'));
+      v.wetness = Math.min(100, v.wetness + B.CREEK_WADE_WET * WEAR.leaky(this, 'boots'));
     }
+    if (t === Tile.Creek && iceState(this.season) === 'thin') WINTER.creekIce(this, x, y);
     const lake = t === Tile.Water || t === Tile.Deep;
     if (lake && iceState(this.season) === 'thin') {
       // #43/#44: the first thin-ice step of each day is the warning; every step after it can go through,
@@ -1405,12 +1406,14 @@ export class Game {
     // #43: test the ice from the bank before you trust it. No dice: thin ice always fails the test, solid ice passes.
     const lake = this.lakeNear();
     const ice = iceState(day);
-    if (ice !== 'open' && day < B.ICE_SOLID_DAY + B.ICE_TEST_SOLID_DAYS && !this.onIce() && lake && this.canWalk(this.tx, this.ty)) {
+    const brook = !lake && creek && t !== Tile.Creek;
+    if (ice !== 'open' && day < B.ICE_SOLID_DAY + B.ICE_TEST_SOLID_DAYS && !this.onIce() && (lake || brook) && this.canWalk(this.tx, this.ty)) {
       const blade = this.has('axe') ? 'axe' : this.has('hatchet') ? 'hatchet' : null;
       out.push(this.act('icetest', 'Test the ice from the bank', B.ICE_TEST_MIN, 1.5, () => {
         if (!blade) this.spend({ stick: 1 });
         const how = blade ? `You chop at the edge with the ${blade}.` : 'You jab a stick down through the edge ice.';
-        if (ice === 'thin') {
+        if (ice === 'thin' && brook) this.log(`${how} It's a skin over running water, and it cracks right across the creek. It won't hold you.`, 'warn');
+        else if (ice === 'thin') {
           this.log(`${how} Barely two inches, and it cracks. It won't hold you: every step out there is a gamble.`, 'warn');
         } else this.log(`${how} Solid, a hand's width thick. It'll hold you now.`, 'good');
       }, blade || this.count('stick') > 0 ? undefined : 'Needs an axe, hatchet or a stick'));

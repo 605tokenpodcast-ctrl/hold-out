@@ -12,6 +12,7 @@ import { LATE_GAME_DAY, SAG_MEND_FROM } from '../../src/sim/balance';
 import { Tile } from '../../src/sim/world';
 import { lodgeOf } from '../../src/sim/country';
 import { netIced } from '../../src/sim/wildlife';
+import { brokenCreek } from '../../src/sim/winter';
 import { fireSpot } from '../../src/sim/camp';
 import { companion } from '../../src/sim/carving';
 import { buildStage, shelterLook, structKey, STAGED, type ShelterLook } from '../../src/game/struct-look';
@@ -428,7 +429,7 @@ export class Camp {
     return s.structures.map((st) => `${st.id}${st.type === 'campfire' ? (st.built ? fireKey(st.fuel, st.coals) + woodKey(st) : 'n') : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-'}${st.built ? '' : `/${stepOf(st)}`}${this.turns.has(st.id) ? `~${this.turns.get(st.id)!.toFixed(2)}` : ''}${st.built && SHELTER_TYPES.includes(st.type) && g.fireInside(st) ? `L${this.leak(st)}` : ''}${st.type === 'cabin' ? this.hearths.of(st.id) + flueKey(st) : ''}${st.doorShut ? 'D' : ''}${st.type === 'quinzhee' ? sagOf(st.wear ?? 0) : ''}`).join()
       + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${killStage(s.carcass, g.season >= LATE_GAME_DAY)}` : '') + `${s.carcass && flayed(s.carcass) ? 'f' : ''}${s.guts ? `u${s.guts.x},${s.guts.y}` : ''}${(s.strays ?? []).map((a) => `a${a.x},${a.y}`).join('')}${s.frame ? `h${frameKey(s.frame, g.day)}` : ''}${s.structures.map((st) => (st.curtain && st.built ? `v${st.id}` : '')).join('')}` // #295, #296
       + (s.carcass ? `b${killReady(s.carcass.kind, killStage(s.carcass, g.season >= LATE_GAME_DAY))}` : '') + (s.wolfKill ? `w${carcassStage(s.wolfKill.kcal, 'moose', true)}${killReady('moose', carcassStage(s.wolfKill.kcal, 'moose', true))}` : '')
-      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()}|${woodStep(logsIn(kept))}${greenPile(kept).join('')}${stickStep(kept.stick ?? 0)}${load.fish}${load.meat}${load.up}${snow ? `s${snow.full},${snow.shed}` : ''}${boneStep(kept.bone ?? 0)}${hangKey(hangs(kept))}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}${gearReady() ? 'm' : ''}${toolsReady() ? 't' : ''}${cutReady() ? `w${g.has('axe') || g.has('hatchet')}` : ''}${iceReady() ? 'i' : ''}${raisedReady() ? 'r' : ''}${laidReady() ? 'l' : ''}${frontReady() ? 'f' : ''}${this.lodge(cover)}|${this.burnt.filter((q) => s.minute < q.till).map((q) => q.st.id).join()}|${this.kept()}${lamp ? `|l${lamp.id},${this.leak(lamp, true)}` : ''}|${heapsSeen(g, this.burnt).map((h) => `${h.x},${h.y},${pileKey(h.pile)}`).join()}|${hungKey(hungNow(g))}|${this.down ? `${this.down.x.toFixed(1)},${this.down.z.toFixed(1)}` : ''}`;
+      + `|${s.iceHoles.map((h) => h + (g.holeOpen(h) ? 'o' : 'x')).join()},${brokenCreek(g).join()}|${woodStep(logsIn(kept))}${greenPile(kept).join('')}${stickStep(kept.stick ?? 0)}${load.fish}${load.meat}${load.up}${snow ? `s${snow.full},${snow.shed}` : ''}${boneStep(kept.bone ?? 0)}${hangKey(hangs(kept))}${home ? `${home.x},${home.y}` : ''}${companion(g) ? 'c' : ''}|${this.soot()}${gearReady() ? 'm' : ''}${toolsReady() ? 't' : ''}${cutReady() ? `w${g.has('axe') || g.has('hatchet')}` : ''}${iceReady() ? 'i' : ''}${raisedReady() ? 'r' : ''}${laidReady() ? 'l' : ''}${frontReady() ? 'f' : ''}${this.lodge(cover)}|${this.burnt.filter((q) => s.minute < q.till).map((q) => q.st.id).join()}|${this.kept()}${lamp ? `|l${lamp.id},${this.leak(lamp, true)}` : ''}|${heapsSeen(g, this.burnt).map((h) => `${h.x},${h.y},${pileKey(h.pile)}`).join()}|${hungKey(hungNow(g))}|${this.down ? `${this.down.x.toFixed(1)},${this.down.z.toFixed(1)}` : ''}`;
   }
   /** Builds the camp again if it looks different (or always, with `force`). */
   refresh(force = false): boolean {
@@ -581,6 +582,7 @@ export class Camp {
       const t = g.tileXY(h), open = g.holeOpen(h);
       put(`hole${h}`, `${open}${set}`, (b) => iceHole(b, M, open, h), (t.x + 0.5) * S, M.ice ? 0.01 : 0.03, (t.y + 0.5) * S);
     }
+    for (const k of brokenCreek(g)) { const t = g.tileXY(k); put(`broke${k}`, set, (b) => iceHole(b, M, true, k, 0.48), (t.x + 0.5) * S, this.land.relief.creekAt(t.x + 0.5, t.y + 0.5) + (M.ice ? 0.01 : 0.03), (t.y + 0.5) * S); } // where you went through the creek's ice
     this.stores(put, cover, clear); this.lying(put, clear); this.hang(put); this.skins(put);
     for (const id of this.doors.keys()) if (!s.structures.some((st) => st.id === id && st.type === 'cabin' && st.built)) this.doors.delete(id); // (their shapes went with the cabin's)
     for (const name of gone) { this.tarps.drop(this.parts.get(name)!.o); dispose(this.parts.get(name)!.o); this.parts.delete(name); }

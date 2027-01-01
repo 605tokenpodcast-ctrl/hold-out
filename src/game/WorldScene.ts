@@ -27,6 +27,7 @@ import { FarLayer, cropFeet, type Me } from './farLayer';
 import { wadeDepth, wadedAt, yardSigns } from './far-look';
 import { yardOn } from '../sim/yard';
 import { lodgeOf } from '../sim/country';
+import { brokenCreek } from '../sim/winter';
 import { companion } from '../sim/carving';
 import { printKind } from './trail';
 import { breathDrift, buffet, windHere } from './site-look';
@@ -427,7 +428,7 @@ export class WorldScene extends Phaser.Scene {
     const g = this.game2, s = g.s, cover = snowCover(g.season);
     // #56/#57: wear, snow, tarp, lashing, build stage, bait, a lost snare and a fouled or frozen net redraw too.
     return s.structures.map((st) => (st.type === 'campfire' ? fireKey(st.fuel, st.coals) : st.type === 'tipup' && g.tipupFlag(st) ? 't' : structKey(st, cover, st.type === 'gillnet' && g.netFrozen(st)) ?? '-')).join(',') + (s.carcass ? `k${s.carcass.x},${s.carcass.y},${killStage(s.carcass, g.season >= LATE_GAME_DAY)}` : '')
-      + `|${this.storesLook()}`;
+      + `|${this.storesLook()}|${brokenCreek(g).join()}`;
   }
 
   /** #69: what the camp's stores look like: woodpile and sticks, the rack's load, bones, a hide, and which camp. */
@@ -604,6 +605,7 @@ export class WorldScene extends Phaser.Scene {
       const img = this.add.image(t.x * TS + TS / 2, t.y * TS + TS / 2, 'icehole').setDepth(-5).setAlpha(g.holeOpen(h) ? 1 : 0.35).setScale(1 / OBJ_ART);
       this.structGroup.add(img);
     }
+    for (const k of brokenCreek(g)) { const t = g.tileXY(k); this.structGroup.add(this.add.image(t.x * TS + TS / 2, t.y * TS + TS / 2, 'icehole').setDepth(-5).setScale(1.5 / OBJ_ART, 1.2 / OBJ_ART)); }
     this.drawStores();
     this.sortAroundWide();
     this.fadeOverCamp();

@@ -443,11 +443,12 @@ describe('where a tap leads, the same in both games (owner, Dec 25)', () => {
     expect(g.actionsHere().some((a) => a.id === 'fill')).toBe(true); // so there is water to be had
   });
 
-  it('while the lake\'s ice is thin the creek still runs: a tap on it leads to its bank, not out onto it', () => {
+  it('while the ice is thin the creek still runs under it: a tap on it leads to its bank, not out onto it, and it says why', () => {
     const g = on('tap-hole', 0, 24), c = nearest(g, (x, y) => g.tileAt(x, y) === Tile.Creek);
     const to = lead(g, c), end = tile(to.path.at(-1)!);
-    expect(to).toMatchObject({ kind: 'water', there: false }); expect(to.word).toBeUndefined();
+    expect(to).toMatchObject({ kind: 'water', there: false, word: 'The ice on the creek is too thin to walk on.' });
     expect(isWater(g.tileAt(end.x, end.y))).toBe(false);
+    expect((lead(on('tap-hole', 0, 2), c) as { word?: string }).word).toBeUndefined(); // open water needs no telling
     g.s.x = end.x + 0.5; g.s.y = end.y + 0.5;
     expect(g.creekNear()).toBe(true); expect(g.actionsHere().some((a) => a.id === 'fill')).toBe(true);
     // Frozen hard, it is ground like any other.
@@ -502,6 +503,10 @@ describe('where a tap leads, the same in both games (owner, Dec 25)', () => {
     const across = { x: c.x + 1.5, y: c.y + 0.5 }, lane = (x: number, y: number) => y === c.y && Math.abs(x - c.x) <= 1; // all you have seen: one lane over it
     expect(leadTo(g, { kind: 'spot', id: 0, at: across }, lane)).toBe('You\'d have to wade the creek to get there.');
     expect(leadTo(g, { kind: 'st', id: 1, at: across }, (x, y) => lane(x, y) && x < c.x)).toBe('You can\'t get there from here.');
+    // With a skin of ice on it, it would be a gamble instead; frozen hard, you just walk over.
+    const over = (day: number) => { const w = on('tap-hole', 0, day); w.s.x = c.x - 0.5; w.s.y = c.y + 0.5; return leadTo(w, { kind: 'spot', id: 0, at: across }, lane); };
+    expect(over(24)).toBe('You\'d have to cross the creek, and its ice is too thin to trust.');
+    expect(over(40)).toMatchObject({ kind: 'spot', there: false });
     expect(leadTo(g, { kind: 'spot', id: 0, at: { x: g.s.x, y: g.s.y } }, all)).toBeNull(); // the ground under you: nothing to do, nothing to say
   });
 });

@@ -1072,7 +1072,8 @@ export class Sound {
   /** React to things that happen in the game log. */
   onLog(text: string, g: Game) {
     if (!this.ctx || !this.enabled) return;
-    if (/^The ice creaks/.test(text)) this.creak(1);
+    if (/^The (creek )?ice creaks/.test(text)) this.creak(1);
+    else if (/^The creek ice gives way/.test(text)) { this.creak(1); this.splash(false, { x: g.s.x, y: g.s.y }); }
     else if (wolvesIn(text)) this.wolves(1, this.wolfSide(g));
     else if (/loon/i.test(text)) this.loon(this.lakeToward(g, 24, 6));
     else if (/^(Caught a|In the net)/.test(text)) { const w = g.netSpot() ?? g.waterNear(); this.splash(iceState(g.season) === 'solid', w ? { x: w.x + 0.5, y: w.y + 0.5 } : null); }

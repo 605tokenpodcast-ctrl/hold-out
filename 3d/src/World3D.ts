@@ -953,7 +953,7 @@ export default class World3D implements World {
     const hole = g.holesInReach().map((h) => g.tileXY(h)).sort((p, q) => Math.hypot(p.x + 0.5 - g.s.x, p.y + 0.5 - g.s.y) - Math.hypot(q.x + 0.5 - g.s.x, q.y + 0.5 - g.s.y))[0];
     if (id === 'icehole' || ON_TILE.has(id)) return mid({ x: g.tx, y: g.ty }, { 'build-rack': 0.42, 'build-cache': 0.5, 'build-cairn': 0.3 }[id] ?? 0);
     if (hole && (AT_WATER.has(id) || id === 'rechip' || id === 'build-tipup')) return mid(hole);
-    if (id === 'shorehole' || id === 'icetest') { const l = g.lakeNear(); return l && this.edgeOf(l, 0.35); }
+    if (id === 'shorehole' || id === 'icetest') { const l = g.lakeNear() ?? g.waterNear(); return l && this.edgeOf(l, 0.35); }
     if (AT_WATER.has(id)) { const w = g.waterNear(); return w && this.edgeOf(w, 0.12); }
     const place = a.place && this.camp.targets.find((t) => t.kind === 'place' && t.id === (a.place === 'kill' ? PLACE_KILL : PLACE_LODGE)); return place ? { x: place.x, z: place.z, r: a.place === 'kill' ? 0.55 : 1.6 } : null;
   }
