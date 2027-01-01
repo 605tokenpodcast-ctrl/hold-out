@@ -473,7 +473,7 @@ async function play(v) {
           const p = sc.camera.position.clone().set((t.x + 0.5) * S, wet ? 0 : sc.floor(t.x + 0.5, t.y + 0.5), (t.y + 0.5) * S).project(sc.camera), x = (p.x + 1) / 2 * W, y = (1 - p.y) / 2 * H;
           if (p.z > 1 || x < 20 || x > W - 20 || y < 20 || y > H - 20 || document.elementFromPoint(x, y) !== sc.renderer.domElement) continue;
           const h = sc.thingAt(x, y);
-          if (h?.kind === 'spot' && (wet ? [0, 1].includes(g.tileAt(Math.floor(h.at.x), Math.floor(h.at.y))) : Math.floor(h.at.x) === t.x && Math.floor(h.at.y) === t.y)) return { ...t, x, y, tile: [t.x, t.y] };
+          if (h?.kind === 'spot' && (wet ? [0, 1].includes(g.tileAt(Math.floor(h.at.x), Math.floor(h.at.y))) : Math.floor(h.at.x) === t.x && Math.floor(h.at.y) === t.y)) return { ...t, x, y, turn, tile: [t.x, t.y] };
         }
       }
       return null;
@@ -483,14 +483,15 @@ async function play(v) {
 
     // In winter the water is at your ice holes: a tap on one walks you to its edge and opens the water's own menu.
     // (The lake is open this early, so the hole is cut in dry ground: the walk and the menu are the same.)
-    // (Looked for twice: the eye takes a moment to settle where the view was turned to, and a tree may stand in it by then. And only once it
+    // (Looked for more than once: the eye takes a moment to settle where the view was turned to, and a tree may stand in it by then. And only once it
     // has leaned back out from the last job, which it watches from nearer by. Your round of traps may have left you in a thicket, a step off
     // where you stand on the map besides: with nothing in sight there, it looks again from somewhere more open, as for the tree above.)
     let hole = null;
     for (let i = 0; i < 2 && !hole; i++) {
       if (i) await stepOut();
       await drawnHere(); const dry = (await ground(5)).filter((t) => t.d >= 3);
-      if (await onScreen(dry, false)) { await page.waitForTimeout(600); hole = await onScreen(dry, false); }
+      // (Till it's found twice running at one spot of the screen, without a turn of the view between: tapped while the eye is still on its way, a tree can be there by then.)
+      for (let n = 0, was = await onScreen(dry, false); n < 10 && was && !hole; n++) { await page.waitForTimeout(600); const now = await onScreen(dry, false); if (now && !now.turn && String(now.tile) === String(was.tile) && Math.hypot(now.x - was.x, now.y - was.y) < 3) hole = now; was = now; }
     }
     if (say(!!hole, 'there is open ground in sight to cut a test ice hole in')) {
       await page.evaluate(([x, y]) => { const g = window.holdout.game; g.s.iceHoles.push(g.idx(x, y)); g.onStructures?.(); }, hole.tile);
