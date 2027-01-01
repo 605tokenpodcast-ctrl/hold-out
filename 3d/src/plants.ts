@@ -158,7 +158,7 @@ export class Plants {
   constructor(private g: Game, private land: Land, tex: Textures) {
     onGround(land.relief);
     this.mats = {
-      bark: lam({ map: tex.bark }, { key: 'bark', sway: TRUNK, cut: true, tree: 'uRoots', shine: { wet: 0.7 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color!.replace('* (1.0 - 0.75 * uShed);', '* (1.0 - 0.75 * uShed) * smoothstep(0.30, 0.46, vColor.g); // (up in the crown the boughs have caught it)')}`, bump: CARVED }),
+      bark: lam({ map: tex.bark }, { key: 'bark', sway: TRUNK, cut: true, tree: 'uRoots', shine: { wet: 0.7 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color!.replace('* (1.0 - 0.75 * uShed);', '* (1.0 - 0.75 * uShed) * smoothstep(0.30, 0.46, vColor.g); // (up in the crown the boughs have caught it)')}`, bump: CARVED_FINE }),
       fell: lam({ map: tex.bark }, { key: 'fell', cut: true, shine: { wet: 0.8 }, uniforms: { uMoss: { value: tex.moss }, uLitter: { value: tex.litter } }, pars: 'uniform sampler2D uMoss, uLitter; float gHigh = 0.5, gRim = 0.0;', bump: `${CARVED}\n${CAPPED}`, color: LYING }),
       standing: lam({ map: tex.bark }, { key: 'standing', sway: SNAGS, cut: true, tree: 'uRoots', shine: { wet: 0.7 }, ...FOOT, pars: `${FOOT.pars} float gRelief = 0.5;`, color: `${STANDING}\n${FOOT.color}\n${STANDING_SNOW}`, bump: CARVED }),
       birch: lam({ map: tex.birch }, BIRCHBARK), stub: lam({ map: tex.birch }, { ...BIRCHBARK, uniforms: { ...FOOT.uniforms, uRoots: { value: 0 } } }), // one shader for both
@@ -958,6 +958,8 @@ const CARVED = `{ float deep = 0.022 * (1.0 - smoothstep(5.0, 13.0, length(vView
     vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
     normal = normalize(abs(det) * normal - sign(det) * deep * faceDirection * (dFdx(gHigh) * r1 + dFdy(gHigh) * r2));
   } }`;
+/** The same where that height is the picture's own: two more looks at it, a dot over and a dot up. What the card works out for itself is one slope for every four dots, and bark seen close came out in little blocks. */
+const CARVED_FINE = CARVED.replace('dFdx(gHigh) * r1 + dFdy(gHigh) * r2', '(texture2D(map, vMapUv + dFdx(vMapUv)).a - texture2D(map, vMapUv).a) * r1 + (texture2D(map, vMapUv + dFdy(vMapUv)).a - texture2D(map, vMapUv).a) * r2');
 /**
  * A log long down: moss and rot on top of it where it's damp, snow lying along it in winter.
  * The snow is a cap: it ends along a line that wanders slowly down the log's side, rounds over there (`gRim`: how far its face is turned down the
@@ -1049,7 +1051,7 @@ const FOOT: Pick<Patch, 'uniforms' | 'vpars' | 'vmain' | 'pars' | 'color'> = {
 /** A birch's bark, standing or felled. */
 /** A birch's trunk and limbs, which carry its leaves with them. */
 const LIMBS: Sway = { ...BIRCHES, leaf: 0 };
-const BIRCHBARK = { key: 'birch', sway: LIMBS, cut: true, tree: 'uRoots', shine: { wet: 0.5 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color}`, bump: CARVED };
+const BIRCHBARK = { key: 'birch', sway: LIMBS, cut: true, tree: 'uRoots', shine: { wet: 0.5 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color}`, bump: CARVED_FINE };
 /** Snow and frost on spruce boughs (#137): a face you see from above takes snow, broken into clumps, less toward the trunk. */
 const BOUGH_SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
   vec3 fn = normalize(cross(dFdx(vWP), dFdy(vWP)));

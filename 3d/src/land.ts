@@ -625,7 +625,7 @@ export class Land {
           vec3 t2 = texture2D(uRipple, p2 + uTime * flow * pace.y).rgb, t1 = texture2D(uRipple, p1 + uTime * flow * pace.x).rgb;
           vec2 r = (t1.rg - 0.5) * k.x + (t2.rg - 0.5) * A * k.y; float froth = t1.b, cap, rough, slow = plain ? gust : t2.b;
           ${SEA.main}
-          float still = depth; if (waves) { depth += max(vWP.y, -0.5 * max(depth, 0.0)); rough = 1.0; cap = 0.0; }
+          float still = depth, rim = 1.0; if (waves) { depth += max(vWP.y, -0.5 * max(depth, 0.0)); rough = 1.0; cap = 0.0; }
           else if (uCreek > 0.5) {
             // A creek's ripples run down it: each patch of them is carried along a little way and fades as the next comes in behind it. Fast and shallow they stand up and break.
             float rush = max(vRun.w * 0.8, vStir), shoal = smoothstep(0.22, 0.05, depth), go = 0.35 + 1.1 * rush, wob = t1.b * 0.35; r = vec2(0.0); froth = 0.0;
@@ -648,6 +648,8 @@ export class Land {
             }
             rough = (0.006 + 0.2 * uSkyWind * sqrt(uSkyWind)) * mix(0.12 + 1.75 * gust, 0.65 + 0.7 * gust, uSkyWind); r *= (2.6 - 0.2 * uSkyWind) * rough; wBlur = rough * (0.3 + 0.35 * uSkyWind + 0.6 * smoothstep(8.0, 110.0, away));
           }
+          // Where it ends, stones and grit stand up out of it: without them its edge is ruled along the beach with a straight line.
+          if (uCreek < 0.5 && depth < 0.25 && away < 45.0) { depth -= (0.06 * vnoise(vWP.xz * 6.0) + 0.045 * vnoise(vWP.zx * 15.0)) * smoothstep(0.25, 0.02, depth) * smoothstep(45.0, 25.0, away); rim = smoothstep(0.0, 0.015, depth); }
           // Over the shallows each ripple bends the sun into bright threads that wander on the stones.
           if (uFine > 0.5 && depth < 1.0 && away < 26.0) {
             vec2 q = vWP.xz * (uCreek > 0.5 ? 1.9 : 0.9) + r * 0.25; float n1 = texture2D(uRipple, A * q + uTime * vec2(0.037, 0.023)).b, n2 = texture2D(uRipple, B * q * 0.83 - uTime * vec2(0.031, -0.034)).b;
@@ -666,14 +668,14 @@ export class Land {
           water = mix(water, vec3(0.017, 0.105, 0.118), smoothstep(0.7, 2.6, depth));
           water *= 0.62 + 0.38 * smoothstep(0.02, 0.45, uSunCol.g); // it's the sun going down into it that makes it glow: under cloud it's duller
           #ifdef TONE_MAPPING
-            water *= mix(vec3(1.0), vec3(0.97, 0.39, 0.32), min(floor(toneMappingExposure / 16.0) / 32.0, 1.0)); // by night, and by a fire's light, next to none of that shows
+            water *= mix(vec3(1.0), vec3(0.97, 0.39, 0.32), min(floor(mod(toneMappingExposure, 1024.0) / 16.0) / 32.0, 1.0)); // by night, and by a fire's light, next to none of that shows
           #endif
           // How much of the bed it hides goes by how far you look through it: at a slant half as far again as straight down.
           float a = 1.0 - exp(-1.25 * max(depth, 0.0) / sqrt(0.435 + 0.565 * view.y * view.y));
           if (uCreek < 0.5) {
             // Small waves run up the shore: a broken line of foam, and another on its way in behind it.
             float run = uTime * (0.5 + 0.35 * uSkyWind) + vWP.x * 0.35 + vWP.z * 0.28 + slow * 5.0, lap = 0.035 + 0.03 * sin(run);
-            float foam = smoothstep(0.035, 0.0, abs(depth - lap)) * smoothstep(0.42, 0.68, froth) * (0.45 + 0.55 * uSkyWind);
+            float foam = smoothstep(0.03, 0.0, abs(depth - lap)) * smoothstep(0.42, 0.68, froth) * (0.1 + 0.9 * uSkyWind) * (away < 30.0 ? smoothstep(0.25, 0.7, vnoise(vWP.xz * 38.0) * 0.6 + vnoise(vWP.zx * 13.0) * 0.5) : 0.6);
             foam += smoothstep(0.05, 0.0, abs(depth - 0.34 + 0.13 * fract(run * 0.16))) * smoothstep(0.52, 0.72, froth) * (0.05 + uSkyWind);
             // Whitecaps, out where a hard wind has room to raise them: a few, along the crests of the big waves, trailing froth.
             if (waves) foam = max(foam, white);
@@ -687,6 +689,7 @@ export class Land {
               water = mix(water, vec3(0.20, 0.25, 0.28) + (cutAt(f.r, max(length(dFdx(vWP.xz)), length(dFdy(vWP.xz))) * 0.14) * 0.45 + f.g * 0.3) * 0.5, skim * 0.75); a = max(a, skim * 0.72);
               wN = normalize(mix(wN, vec3(0.0, 1.0, 0.0), skim));
             }
+            a *= rim; wFres *= rim;
           } else {
             // Clear, but brown as weak tea with what the bogs give it; white where it breaks; and it thins out to nothing over the gravel of its edge.
             float edge = smoothstep(-0.02, 0.05, depth); a = (1.0 - exp(-2.3 * max(depth, 0.0) / sqrt(0.435 + 0.565 * view.y * view.y))) * edge;

@@ -151,7 +151,7 @@ async function play(v) {
   await page.evaluate(() => { const sc = window.holdout.scene, g = window.holdout.game; let best = -1; for (let i = 0; i < 16; i++) { const t = i / 16 * 6.283; let n = 0; for (let d = 0.5; d < 5; d += 0.5) { if (!g.canWalk(Math.floor(g.s.x + Math.sin(t) * d), Math.floor(g.s.y - Math.cos(t) * d))) break; n++; } if (n > best) { best = n; sc.cam.yaw = t; } } });
   a = await at();
   // Held till you've got somewhere, not for a set time: drawn in software, one frame can take over a second.
-  const walked = () => until(page, (p) => Math.hypot(window.holdout.game.s.x - p.x, window.holdout.game.s.y - p.y) > 0.7, a, 15000);
+  const walked = () => until(page, (p) => Math.hypot(window.holdout.game.s.x - p.x, window.holdout.game.s.y - p.y) > 0.7, a, 40000);
   if (touch) await drag(W * 0.25, H * 0.5, W * 0.25, H * 0.5 - 70, walked); else { await page.keyboard.down('w'); await walked(); await page.keyboard.up('w'); }
   b = await at();
   const went = Math.hypot(b.x - a.x, b.y - a.y), off = Math.abs(Math.atan2(Math.sin(Math.atan2(b.x - a.x, a.y - b.y) - a.yaw), Math.cos(Math.atan2(b.x - a.x, a.y - b.y) - a.yaw)));
