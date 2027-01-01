@@ -12,7 +12,7 @@ import { Land } from '../src/land';
 import type { Textures } from '../src/paint';
 import { Layer, Pressed, loose, lying, pressedGround } from '../src/pressed';
 import { EDGE, FAR, LEFT_FLAT, P } from '../src/snowmap';
-import { Tracks } from '../src/tracks';
+import { Tracks, Over } from '../src/tracks';
 import type { PrintKind } from '../src/fx';
 
 const DAY = 1440, game = (day = 45) => { const g = new Game(newGame('pressed', 0, [])); g.s.minute = (day - 1) * DAY + 720; g.s.structures = []; return g; };
@@ -133,5 +133,14 @@ describe('animals in the snow', () => {
   it('a foot comes down at the bottom of its hole, and the snow it throws up is at the top', () => {
     const m = new Creature('moose', true), ys: number[] = []; m.ground = () => 1; m.sinks = () => 0.2; let x = 4; for (let i = 0; i < 120; i++) { x -= 0.05; m.root.position.set(4, 1, x); m.update(0.04, 0.05); for (let k = 1; k < m.fell.length; k += 3) ys.push(m.fell[k]); }
     expect(ys.length).toBeGreaterThan(4); for (const y of ys) expect(y).toBeCloseTo(1, 5); m.dispose();
+  });
+});
+
+describe('prints laid one over another', () => {
+  it('fades the older under the newer, and leaves alone those that only lie side by side', () => {
+    const O = new Over(); expect(O.plain(0, 0, 0, 0.84)).toBe(1); expect(O.plain(0, 0.3, 0, 0.84), 'the other foot').toBe(1); expect(O.plain(0.75, 0.05, 0, 0.84), 'a stride on').toBe(1);
+    expect(O.plain(0.1, 0.1, 0.9, 0.84), 'turned on the spot').toBeLessThan(0.45); const o = new Over(); let sum = 0; for (let k = 0; k < 8; k++) for (const side of [-0.15, 0.15]) sum += o.plain(-Math.sin(k * 0.8) * side, Math.cos(k * 0.8) * side, k * 0.8, 0.84);
+    expect(sum, 'sixteen prints turning about come to little more than the two').toBeLessThan(5);
+    const b = new Over(); let walk = 0; for (let k = 0; k < 20; k++) walk += b.plain(k * 0.7, k % 2 ? 0.1 : -0.1, 0, 0.36); expect(walk).toBe(20);
   });
 });

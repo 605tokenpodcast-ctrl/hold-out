@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { Game, newGame } from '../../src/sim/game';
 import type { Structure } from '../../src/sim/state';
 import { SHELTER_TYPES } from '../../src/sim/data';
+import { Tile } from '../../src/sim/world';
+import { BODY } from '../src/eye';
 import { CACHE_BUNDLES } from '../../src/game/camp-stores';
 import { begin } from '../src/acts';
 import { ACTS } from '../src/acts/index';
@@ -56,6 +58,25 @@ describe('the camp', () => {
     out.fuel = 60; g.s.structures.push({ ...old, id: 950, x: old.x + 3, fuel: 60 }); // finishBuild() gives a new one its wood as it's built
     expect(fresh()).toEqual({ [old.id]: false, [out.id]: true, 950: true }); expect(fresh()).toEqual({ [old.id]: false, [out.id]: false, 950: false });
     camp.dispose();
+  });
+
+  it('burns clear of every shelter, whichever way that was put up and wherever by it the rules have the fire', () => {
+    const g = new Game(newGame('green', 0, [])), X = 80, Y = 80, S2 = 2; for (let j = -6; j <= 6; j++) for (let i = -6; i <= 6; i++) { g.world.tiles[g.idx(X + i, Y + j)] = Tile.Meadow; g.objIndex.delete(g.idx(X + i, Y + j)); }
+    const camp = over(g), sums = camp as unknown as { dirs: Map<number, number>; offWalls(x: number, y: number, at: [number, number]): [number, number] }, one = (type: string, x = X, y = Y, id = 900) => ({ id, type, x, y, progress: 9999, built: true, fuel: type === 'campfire' ? 60 : 0, lastCheck: 0 }) as Structure; let moved = 0;
+    const clear = (type: string, x: number, z: number, k: string) => { const [dx, dz] = camp.dirOf(g.s.structures[0]), u = x - (X + 0.5) * S2, v = z - (Y + 0.5) * S2, a = -u * dz + v * dx, b = u * dx + v * dz, B = BODY[type]; expect(Math.abs(a) > B.half + 0.6 || b < -0.25 || b > B.far + 0.4, `${type} ${k}: across ${a.toFixed(2)}, in ${b.toFixed(2)}`).toBe(true); };
+    for (const type of ['leanto', 'debris', 'quinzhee', 'aframe', 'cabin']) for (let k = 0; k < 8; k++) for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) for (const at of [[0, 0], [0.9, -0.5], [-0.5, 0.9]] as [number, number][]) {
+      const fire = one('campfire', X + x, Y + y, 901); g.s.structures = [one(type), fire]; if (inHearth(g, fire)) continue;
+      sums.dirs.set(900, k); const to = sums.offWalls(fire.x, fire.y, at); clear(type, (fire.x + 0.5) * S2 + to[0], (fire.y + 0.5) * S2 + to[1], `${k} ${x},${y}`); expect(sums.offWalls(fire.x, fire.y, to), 'and stays there').toEqual(to); if (Math.hypot(to[0] - at[0], to[1] - at[1]) > 1) moved++;
+    }
+    // And drawn there, tended there and lit there: a run from before this, whose lean-to has its back to its fire; and with two shelters side by side.
+    g.s.structures = [one('leanto'), one('campfire', X, Y + 1, 901)]; sums.dirs.set(900, 4); camp.refresh(true); const { x, z } = camp.fires[0].at; clear('leanto', x, z, 'drawn'); expect(camp.fireAt(901)!.x * S2).toBeCloseTo(x, 1); expect(camp.fireAt(901)!.y * S2).toBeCloseTo(z, 1);
+    g.s.structures.push(one('debris', X, Y - 2, 902)); sums.dirs.set(902, 4); camp.refresh(true); clear('leanto', camp.fires[0].at.x, camp.fires[0].at.z, 'beside another'); const was = { ...camp.fires[0].at }; camp.refresh(true); expect(camp.fires[0].at).toMatchObject(was); camp.dispose();
+    expect(moved).toBeGreaterThan(20);
+  });
+
+  it('puts a lean-to up with its open side to where its fire goes', () => {
+    const g = new Game(newGame('green', 0, [])), X = 80, Y = 80; for (let j = -6; j <= 6; j++) for (let i = -6; i <= 6; i++) { g.world.tiles[g.idx(X + i, Y + j)] = Tile.Meadow; g.objIndex.delete(g.idx(X + i, Y + j)); }
+    for (const type of ['leanto', 'debris', 'quinzhee'] as const) { g.s.structures = [{ id: 900, type, x: X, y: Y, progress: 9999, built: true, fuel: 0, lastCheck: 0 } as Structure]; const camp = over(g); expect(camp.dirOf(g.s.structures[0])[1]).toBeLessThan(-0.5); camp.dispose(); }
   });
 
   it('lays a new fire a step in front of you, not under your boots', () => {
