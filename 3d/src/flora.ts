@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { patch, rand, type Patch } from './kit';
+import { BIRCH, SNAG, stirred, type Sway } from './wind';
 import { groupShape, model, picture, relief, tiered, type Model, type Picture } from './models';
 
 /** The moose's yard in deep winter (yard3d.ts): its middle and how far it reaches (metres; 0: there's none yet). */
@@ -209,18 +210,22 @@ const TURNING: Partial<Patch> = { color: `{
   float turned = vnoise(vWP.xz * 0.16 + 7.0) * 0.75 + (uSheen > 0.5 ? vnoise(vWP.xz * 0.9 + vWP.y * 0.7) : 0.5) * 0.25;
   diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.62, 0.86, 0.95), vec3(1.05, 0.84, 0.8), smoothstep(0.25, 0.75, turned)), smoothstep(1.6, 2.6, diffuseColor.r / (diffuseColor.b + 0.01)));
 }
+// Leaves flash as they turn over: they're paler underneath.
+diffuseColor.rgb *= 1.0 + 0.3 * gTurn;
 ${DUSTED(0.6)}` };
-const leaf = (p: { key: string; sway: number; through: number; wide?: boolean; cut?: boolean; fade?: [number, number]; near?: [number, number]; snow: number; relief?: boolean; map?: Picture; more?: Partial<Patch> }) => patch(
+/** Grass and sedge, herbs and low brush, and bulrushes. */
+export const GRASS: Sway = { as: 'low', lean: 0.62 }, HERBS: Sway = { as: 'low', lean: 0.32 }, REEDS: Sway = { as: 'low', lean: 0.26 };
+const leaf = (p: { key: string; sway?: Sway; through: number; wide?: boolean; cut?: boolean; fade?: [number, number]; near?: [number, number]; snow: number; relief?: boolean; map?: Picture; more?: Partial<Patch> }) => patch(
   new THREE.MeshLambertMaterial({ vertexColors: true, map: picture(p.map ?? 'flora'), ...(p.relief ? relief('flora_n') : {}), alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }),
   { key: `flora-${p.key}`, sway: p.sway, soft: true, wide: p.wide, cut: p.cut, through: p.through, fade: p.fade, near: p.near, color: DUSTED(p.snow), ...p.more });
-const UNDER = { key: 'under', sway: 0.05, through: 0.8, fade: [20, 29] as [number, number], near: [1.3, 2.6] as [number, number], snow: 0.4 };
+const UNDER = { key: 'under', sway: HERBS, through: 0.8, fade: [20, 29] as [number, number], near: [1.3, 2.6] as [number, number], snow: 0.4 };
 /** Dead bracken and leaves raked up over a debris hut (./camp.ts): the same picture, lying still. */
-export const rakedMat = () => leaf({ key: 'raked', sway: 0, through: 0.35, cut: true, snow: 0.35 });
+export const rakedMat = () => leaf({ key: 'raked', through: 0.35, cut: true, snow: 0.35 });
 export function floraMats(): Record<'spray' | 'reed' | 'under' | 'lingon' | 'fireweed' | 'turf' | 'lying' | 'wild' | 'dead' | 'loose', THREE.Material> {
   const solid = (key: string, fade?: [number, number], more?: Partial<Patch>) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture('wild'), ...relief('wild_n') }), { key, snow: true, cut: !fade, fade, shine: { wet: 0.85 }, ...more });
   return {
-    spray: leaf({ key: 'spray', sway: 0.0042, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true, more: { ...TURNING, ...bitten(0.5) } }), reed: leaf({ key: 'reed', sway: 0.03, through: 0.6, snow: 0, more: REED_SNOW }),
-    under: leaf(UNDER), lingon: leaf({ ...UNDER, map: 'floor' }), fireweed: leaf({ ...UNDER, map: 'fireweed' }), turf: leaf({ key: 'turf', sway: 0.05, through: 0.9, fade: [20, 29], snow: 0.7, more: COLLARED }), lying: leaf({ key: 'lying', map: 'floor', sway: 0, through: 0, fade: [20, 29], snow: 1 }),
-    wild: solid('wild'), dead: solid('dead', undefined, WEATHERED), loose: solid('loose', [18, 28]),
+    spray: leaf({ key: 'spray', sway: BIRCH, through: 1.1, wide: true, cut: true, snow: 0.6, relief: true, more: { ...TURNING, ...bitten(0.5), stir: stirred.leaves(0.0023) } }), reed: leaf({ key: 'reed', sway: REEDS, through: 0.6, snow: 0, more: REED_SNOW }),
+    under: leaf(UNDER), lingon: leaf({ ...UNDER, map: 'floor' }), fireweed: leaf({ ...UNDER, map: 'fireweed' }), turf: leaf({ key: 'turf', sway: GRASS, through: 0.9, fade: [20, 29], snow: 0.7, more: COLLARED }), lying: leaf({ key: 'lying', map: 'floor', through: 0, fade: [20, 29], snow: 1 }),
+    wild: solid('wild'), dead: solid('dead', undefined, { ...WEATHERED, sway: SNAG }), loose: solid('loose', [18, 28]),
   };
 }

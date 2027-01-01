@@ -165,6 +165,10 @@ in one texture, one above the other, because the ground has only three of its si
 Then `lay` puts the picture on the screen with a wide faint glare round what's bright. To see one of them by itself set `scene.kept.show` (1 shade, 2 touching, 3 air, 4 thrown back, 5 and 6 soft shadows).
 How much: `THROWN`, the numbers in `inAir()` and the two `kept.draw` calls. `sunshade.ts` also draws the woods' shadows for a hundred metres round from the trees' far pictures, and the
 clouds' (`DAPPLE` in `sky.ts`: how much of the land each kind of sky shades). Picture scripts must draw at least five or six pictures in a row after they move the camera or change the scene, or they show the light of the place before.
+`wind.ts` is how everything that grows moves in the wind, and its shadow with it (`shadeOf` in `kit.ts`). A `Sway` says how a thing moves: a tree's trunk leans downwind and swings at a pace that's slower the taller it
+is, its boughs nod on it by themselves (pressed in on the side the wind comes from, streaming out on the other), its leaves tremble; grass and herbs bend from the foot; a far tree's picture leans, and its boughs stir in the
+picture (`stirred`). How hard it blows is worked out for each spot and moment (`swell`): eddies, and the gusts you hear (`gust` in `airs.ts`), which go over the woods from the east and bend one tree after another. With the sound
+off it makes gusts of its own. `blowOn` is called once a picture. What sits in a tree asks `leanAt`, the same sums as the shader's: a test holds the two together. How much: `SPRUCE`, `BIRCH`, `SNAG`, and `GRASS`, `HERBS`, `REEDS` in `flora.ts`.
 `glow.ts` lays the halo round fires, embers, northern lights and a low sun over the finished picture, on the first three pace
 steps only and never by day. It is not for showing how the survivor is doing.
 `shimmer.ts` is the hot air that wavers over the two nearest fires. How high, how wide and how hard it bends what's behind it goes by the fire

@@ -55,7 +55,7 @@ import { bent, carvedMan } from './things';
 import cairns from './art/cairns.json';
 import { blockSpot, gentle, onSlope, stacked } from './firewood';
 import { DRY, needleMat } from './needles';
-import { rakedMat } from './flora';
+import { GRASS, rakedMat } from './flora';
 import type { Plants } from './plants';
 import type { Textures } from './paint';
 
@@ -165,7 +165,7 @@ export class CampMats {
       vec3 m = texture2D(uMoss, vWP.zy * 0.9).rgb * an.x + texture2D(uMoss, vWP.xz * 0.9).rgb * an.y + texture2D(uMoss, vWP.xy * 0.9).rgb * an.z, g = texture2D(uTurf, vWP.zy * 0.8).rgb * an.x + texture2D(uTurf, vWP.xz * 0.8).rgb * an.y + texture2D(uTurf, vWP.xy * 0.8).rgb * an.z;
       float k = smoothstep(0.3, 0.62, 0.7 * vnoise(vWP.xz * 1.7 + 4.0) + 0.3 * vnoise(vWP.xz * 6.0));
       diffuseColor.rgb *= mix(m * m * vec3(1.5, 1.35, 0.8), g * g * vec3(1.55, 1.35, 1.0), k) * (0.72 + 0.5 * vnoise(vWP.xz * 3.1 + 11.0)); }` });
-    this.tufts = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.grass, alphaTest: 0.4, side: THREE.DoubleSide }), { key: 'c-tufts', cut: true, soft: true, through: 0.9, sway: 0.03, color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.9), clamp(uSnow * 0.5 + uRime * 0.5, 0.0, 0.8));' });
+    this.tufts = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: tex.grass, alphaTest: 0.4, side: THREE.DoubleSide }), { key: 'c-tufts', cut: true, soft: true, through: 0.9, sway: { ...GRASS, high: 'uv.y * 0.34' }, color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.9), clamp(uSnow * 0.5 + uRime * 0.5, 0.0, 0.8));' });
     this.plain = lam({}, 'c-plain', true, undefined, OUT);
     // Tarp: a fine woven grid, scuffed.
     const weave = 'diffuseColor.rgb *= (0.84 + 0.26 * vnoise(vWP.xz * 5.0 + vWP.y * 6.0)) * (0.94 + 0.12 * vnoise(vec2(vWP.x + vWP.z, vWP.y) * 90.0));';
