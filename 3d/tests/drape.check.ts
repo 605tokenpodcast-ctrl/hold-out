@@ -39,22 +39,26 @@ describe('a cloth', () => {
 });
 
 describe('a tarp', () => {
+  const RIDGE = [1.72, -0.34];
   /** Blown about for some seconds: how far each of its weights was out from its roof or poles on the whole, and how far it swung about that, metres. */
   const watch = (type: Structure['type'], wind: number, more: Partial<Structure> = {}, secs = 6) => {
     const g = new Game(newGame('camp', 0, [])); g.s.inv = {}; g.s.structures = [{ id: 900, type, x: Math.floor(g.s.x), y: Math.floor(g.s.y), progress: 9999, built: true, fuel: 0, lastCheck: 0, ...more } as Structure];
     const camp = new Camp(g, { relief: { at: () => 0 }, floor: () => 0 } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, {} as Textures, ''); camp.refresh(true); expect(camp.tarps.list.length).toBe(1);
-    const q = camp.tarps.list[0], C = q.cloth, { rest, face } = inside<{ rest: Float64Array; face: Float64Array }>(q), sum = new Float64Array(C.count), sq = new Float64Array(C.count), me = { x: g.s.x * 2, z: g.s.y * 2 }, was = WIND.blow.value.y; WIND.blow.value.y = wind; let t = 50, n = 0, under = 0;
+    const q = camp.tarps.list[0], C = q.cloth, { rest, face } = inside<{ rest: Float64Array; face: Float64Array }>(q), sum = new Float64Array(C.count), sq = new Float64Array(C.count), me = { x: g.s.x * 2, z: g.s.y * 2 }, was = WIND.blow.value.y; WIND.blow.value.y = wind; let t = 50, n = 0, under = 0, ridge = 1;
     const off = (i: number) => (C.p[i * 3] - rest[i * 3]) * face[i * 3] + (C.p[i * 3 + 1] - rest[i * 3 + 1]) * face[i * 3 + 1] + (C.p[i * 3 + 2] - rest[i * 3 + 2]) * face[i * 3 + 2];
     for (let f = 0; f < (secs + 2) / DT; f++) {
-      t += DT; drift(DT, FULL * wind * 0.7); camp.tarps.update(DT, t, me); if (f < 2 / DT) continue; n++; for (let i = 0; i < C.count; i++) { const d = off(i); sum[i] += d; sq[i] += d * d; }
+      t += DT; drift(DT, FULL * wind * 0.7); camp.tarps.update(DT, t, me); if (f < 2 / DT) continue; n++;
+      // How near it comes to the middle of a lean-to's ridge pole, which is 5 cm thick from there.
+      if (type === 'leanto') for (let x = 0; x <= C.nx; x++) for (let y = 0; y < 5; y++) { const i = (y * (C.nx + 1) + x) * 3, j = i + (C.nx + 1) * 3, [az, ay] = [C.p[i + 2] - RIDGE[1], C.p[i + 1] - RIDGE[0]], [bz, by] = [C.p[j + 2] - C.p[i + 2], C.p[j + 1] - C.p[i + 1]], k = Math.max(0, Math.min(1, -(az * bz + ay * by) / (bz * bz + by * by))); ridge = Math.min(ridge, Math.hypot(az + bz * k, ay + by * k)); }
+      for (let i = 0; i < C.count; i++) { const d = off(i); sum[i] += d; sq[i] += d * d; }
       for (const { from, to, over } of q.how.bars) if (!over) for (let i = 0; i < C.count; i++) { const j = i + 1; if (j % (C.nx + 1) === 0 || C.held[i] && C.held[j]) continue; const at = (k: number) => (rest[k * 3] - from[0]) * (to[1] - from[1]) - (rest[k * 3 + 2] - from[1]) * (to[0] - from[0]), a = at(i), b = at(j); if ((a <= 0) !== (b <= 0)) under = Math.max(under, -(off(i) * (1 - a / (a - b)) + off(j) * a / (a - b))); }
     }
     WIND.blow.value.y = was; let lo = 0, hi = 0, sway = 0, mean = 0; for (let i = 0; i < C.count; i++) { const m = sum[i] / n; mean += m / C.count; lo = Math.min(lo, m); hi = Math.max(hi, m); sway = Math.max(sway, Math.sqrt(Math.max(0, sq[i] / n - m * m))); }
-    camp.dispose(); return { q, lo, hi, sway, under, mean };
+    camp.dispose(); return { q, lo, hi, sway, under, mean, ridge };
   };
   it('hangs as it was hung in still air, and bellies and flaps in a gale, but never through a pole', () => {
     const calm = watch('leanto', 0), gale = watch('leanto', 1); expect(calm.sway).toBeLessThan(0.006); expect(Math.max(calm.hi, -calm.lo)).toBeLessThan(0.07);
-    expect(gale.sway).toBeGreaterThan(0.015); expect(gale.sway).toBeLessThan(0.15); expect(Math.max(gale.hi, -gale.lo)).toBeGreaterThan(0.06); expect(Math.max(gale.under, calm.under)).toBeLessThan(0.02);
+    expect(gale.sway).toBeGreaterThan(0.015); expect(gale.sway).toBeLessThan(0.15); expect(Math.max(gale.hi, -gale.lo)).toBeGreaterThan(0.06); expect(Math.max(gale.under, calm.under)).toBeLessThan(0.02); expect(Math.min(calm.ridge, gale.ridge), 'the ridge pole, eight-sided').toBeGreaterThan(0.046);
   });
   it('lies on the roof it was thrown over, and is lifted off it in a gale, less where it is lashed down', () => {
     const calm = watch('aframe', 0, { tarped: true }), gale = watch('aframe', 1, { tarped: true }), tied = watch('aframe', 1, { tarped: true, lashed: true });
@@ -62,7 +66,7 @@ describe('a tarp', () => {
   });
   it('writes the cloth into the shape that is drawn, coarse or fine, with nothing left where it was', () => {
     const { q } = watch('leanto', 1, {}, 0), { mesh, how } = q, fine = mesh.geometry.attributes.position.array.slice(how.at * 3, (how.at + (how.nx + 1) * (how.ny + 1)) * 3) as Float32Array;
-    expect([...fine].map((v) => +v.toFixed(4))).toEqual([...q.cloth.p].map((v) => +v.toFixed(4)));
+    expect(fine.length).toBe(q.cloth.p.length); fine.forEach((v, i) => { expect(Math.abs(v - q.cloth.p[i])).toBeLessThan(1e-5); });
     const C = new (q.constructor as new (m: THREE.Mesh, h: Pitched['how'], e: 2) => Pitched)(mesh, how, 2); C.draw(); const P = mesh.geometry.attributes.position.array; let most = 0; fine.forEach((v, i) => { most = Math.max(most, Math.abs(v - P[how.at * 3 + i])); }); expect(C.cloth.count).toBeLessThan(q.cloth.count / 3.5); expect(most, 'between its weights').toBeLessThan(0.05);
   });
 });

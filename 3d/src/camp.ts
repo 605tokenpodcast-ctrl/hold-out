@@ -1304,13 +1304,14 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     const poles: Bar[] = []; for (let i = 0; i < (done ? 5 : 2 + stage); i++) { const x = -w + i * w / 2, foot = x + (r() - 0.5) * 0.1; poles.push({ from: [x, z0 - 0.14], to: [foot, back], over: false }); b.log(M.bark, [x, top + 0.02, z0 - 0.14], [foot, -0.05, back], 0.034, WOOD, 0.024); }
     if (stage > 0) {
       // It's tied along the ridge and weighted at its foot. It can't go in through a pole it lies on, but between them it bellies in by what slack it has; and out as far as that lets it, but not where a cord's hauled over it.
-      const k = done ? 1 : stage * 0.4, bars = [...poles, ...(done && L.lashed ? LASHED.leanto.at : []).map((q): Bar => ({ from: [q * w, z0 - 0.1], to: [q * w, back + 0.1], over: true }))], inn = 0.2, out = 0.6;
+      const k = done ? 1 : stage * 0.4, bars = [...poles, ...(done && L.lashed ? LASHED.leanto.at : []).map((q): Bar => ({ from: [q * w, z0 - 0.1], to: [q * w, back + 0.1], over: true }))], inn = (z: number) => (z > z0 - 0.3 ? 0.008 : 0.2) /* (over the ridge pole it has nowhere to go) */, out = 0.6;
       // Finished, it hangs as a cloth would (../art/blender/tarp): the last of it lies out along the ground behind, under the stones.
-      if (done) b.add(M.tarp, sheet(PITCHED.nx, PITCHED.ny, (across, down) => { const i = (Math.round(down * PITCHED.ny) * (PITCHED.nx + 1) + Math.round(across * PITCHED.nx)) * 3; return { at: [PITCHED.p[i] / 1000, PITCHED.p[i + 1] / 1000, PITCHED.p[i + 2] / 1000], foot: down, tied: !down || down > 0.9, inn, out }; }, { load: SNOWED[L.snow], bars }));
+      if (done) b.add(M.tarp, sheet(PITCHED.nx, PITCHED.ny, (across, down) => { const i = (Math.round(down * PITCHED.ny) * (PITCHED.nx + 1) + Math.round(across * PITCHED.nx)) * 3; return { at: [PITCHED.p[i] / 1000, PITCHED.p[i + 1] / 1000, PITCHED.p[i + 2] / 1000], foot: down, tied: !down || down > 0.9, inn: inn(PITCHED.p[i + 2] / 1000), out }; }, { load: SNOWED[L.snow], bars }));
       // Till then it's being unrolled: it hangs between the poles, with creases pulled toward the lines at its corners.
       else b.add(M.tarp, sheet(20, 12, (across, down) => {
         const x = (across - 0.5) * (w * 2 + 0.3), v = down * k, sag = Math.abs(Math.sin((x + w) / w * 2 * Math.PI)) * 0.05 * Math.sin(v * Math.PI) + Math.sin(v * Math.PI) * 0.03 + 0.012 * Math.sin(x * 13 + v * 9), hem = Math.abs(x) > w ? 0.03 * Math.sin(v * 21) : 0;
-        return { at: [x + hem, top + 0.09 - v * (top + 0.05) - sag, z0 - 0.1 + v * (back - z0)], foot: 0, tied: !down || down === 1 && (!across || across === 1), inn, out };
+        const z = z0 - 0.1 + v * (back - z0);
+        return { at: [x + hem, top + 0.09 - v * (top + 0.05) - sag, z], foot: 0, tied: !down || down === 1 && (!across || across === 1), inn: inn(z), out };
       }, { shown: k, bars }));
       if (done) for (const x of [-w, w]) b.log(M.plain, [x, top, z0 - 0.1], [x * 1.35, 0, z0 + 1.0], 0.008, '#d9d2bf').log(M.bark, [x * 1.35, 0.15, z0 + 1.05], [x * 1.35, -0.2, z0 + 1.0], 0.02, WOOD);
       // Lashed down: two cords more over the ridge and down the back of it, either side of the way in.
