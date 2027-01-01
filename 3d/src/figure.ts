@@ -208,10 +208,13 @@ const SEWN = `if (vWeave.x > 0.7) {
         diffuseColor.rgb *= 1.0 - 0.45 * band * (1.0 - smoothstep(0.002, 0.004, abs(tape - 0.0165)));
       }`;
 /** Your hat is knitted in ribs that run up to the crown, of a yarn spun from more than one colour, as knitted caps are. */
+const HATTED = `float hatted(vec3 p, float clear, float fine) {
+      float round = atan(p.x, p.z + 0.012) * 7.0, fold = fract(round), up = p.y * 210.0 + abs(fold - 0.5) * 1.6, rib = smoothstep(0.02, 0.3, fold) * smoothstep(0.98, 0.7, fold);
+      return clear * (rib * 0.62 + rib * (0.5 + 0.5 * cos(up * 6.2832)) * 0.3 * fine - 0.45); }`;
 const HAT = `if (vWeave.z > 0.3 && vOP.y > 1.66) {
           float round = atan(vOP.x, vOP.z + 0.012) * 7.0, fold = fract(round), up = vOP.y * 210.0 + abs(fold - 0.5) * 1.6, clear = 1.0 - smoothstep(0.25, 0.7, fwidth(round));
-          float rib = smoothstep(0.02, 0.3, fold) * smoothstep(0.98, 0.7, fold), stitch = 0.5 + 0.5 * cos(up * 6.2832), yarn = vnoise(vec2(floor(round * 2.0) * 3.7, floor(up)) * 1.37);
-          gRib = clear; weaveH = clear * (rib * 0.62 + rib * stitch * 0.3 * (1.0 - smoothstep(0.3, 0.8, fwidth(up))) - 0.45);
+          float rib = smoothstep(0.02, 0.3, fold) * smoothstep(0.98, 0.7, fold), yarn = vnoise(vec2(floor(round * 2.0) * 3.7, floor(up)) * 1.37);
+          gRib = clear; gFine = 1.0 - smoothstep(0.3, 0.8, fwidth(up)); weaveH = hatted(vOP, clear, gFine);
           diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.72, 0.74, 0.8), vec3(1.75, 1.6, 1.4), yarn * yarn), 0.8 * (1.0 - smoothstep(0.5, 1.2, fwidth(up)))) * (1.0 + 0.55 * clear * (rib - 0.72));
         }`;
 const FROSTED = (k: string) => `if (uFrostK > 0.01) {
@@ -226,15 +229,15 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }, drape: THR
     after: SKIRT.after, vpars: (medic ? '' : WORN_VPARS + GAPE) + SKIRT.vpars + 'attribute vec4 aStuff; attribute vec4 aDye; attribute vec4 aWeave; varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave;',
     vmain: `vOP = position; vON = normal; vStuff = aStuff; vDye = aDye; vWeave = aWeave; ${medic ? '' : WORN_VMAIN + GAPE_VMAIN}
       ${JOINTED} ${SKIRT.vmain}`,
-    pars: 'varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave; uniform float uFrostK, uWet, uMitt; uniform sampler2D uWeave; float weaveH = 0.0, gDirt = 0.0, gRib = 0.0;' + (medic ? '' : WORN_PARS + GAPE),
+    pars: 'varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave; uniform float uFrostK, uWet, uMitt; uniform sampler2D uWeave; float weaveH = 0.0, gDirt = 0.0, gRib = 0.0, gFine = 0.0; vec2 gFlat = vec2(0.0);' + (medic ? '' : HATTED + WORN_PARS + GAPE),
     // (The picture's trousers are jeans with pale turn-ups; yours are wool, and a medic's are for snow, dark right down to the boot.)
     color: `if (vWeave.y > 0.6 && vOP.y < 0.9) diffuseColor.rgb *= min(1.0, 0.085 / max(0.001, dot(diffuseColor.rgb, vec3(0.3333))));
       if (vDye.r >= 0.0) diffuseColor.rgb = min(vec3(0.9), mix(dot(diffuseColor.rgb, vec3(0.3333)) * vDye.rgb, diffuseColor.rgb, ${medic ? '0.0' : OWN.toFixed(2)}));
       if (uSheen > 0.5) {
         float any = min(1.0, dot(vWeave, vec4(1.6)));
         // Threads, stitches and grain, laid on it from the side it most faces, as it was made.
-        vec3 w = abs(vON);
-        weaveH = dot(vWeave, texture2D(uWeave, 6.0 * (w.x > max(w.y, w.z) ? vOP.zy : w.y > w.z ? vOP.xz : vOP.xy)) - 0.5);
+        vec3 w = abs(vON); gFlat = w.x > max(w.y, w.z) ? vOP.zy : w.y > w.z ? vOP.xz : vOP.xy;
+        weaveH = dot(vWeave, texture2D(uWeave, 6.0 * gFlat) - 0.5);
         ${medic ? '' : HAT}
         // Uneven with wear and weather: blotches, and paler where the sun and the straps get at it.
         float blot = vnoise(vOP.xy * vec2(17.0, 12.0) + vOP.z * 13.0) * 0.6 + vnoise(vOP.yx * 41.0 + vOP.z * 37.0) * 0.4, top = smoothstep(0.35, 0.95, normalize(vON).y) * vWeave.x;
@@ -253,7 +256,12 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }, drape: THR
       ${FROSTED('vStuff.x')}`,
     bump: `if (uSheen > 0.5) { vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
       if (gRib > 0.0) normal = normalize(mix(normal, nonPerturbedNormal, 0.75));
-      normal = normalize(abs(det) * normal - (gRib > 0.0 ? 0.0032 : 0.0009) * (1.0 - smoothstep(3.0, 8.0, length(vViewPosition))) * sign(det) * (dFdx(weaveH) * r1 + dFdy(weaveH) * r2)); }`,
+      // How the threads stand, a pixel over and a pixel up: looked at again there, not taken from the card's own differences, which are one for four pixels and make squares of it.
+      float deep = (gRib > 0.0 ? 0.0032 : 0.0009) * (1.0 - smoothstep(3.0, 8.0, length(vViewPosition)));
+      if (deep > 0.0) { vec2 h = vec2(0.0);
+        ${medic ? '' : 'if (gRib > 0.0) h = vec2(hatted(vOP + dFdx(vOP), gRib, gFine), hatted(vOP + dFdy(vOP), gRib, gFine)) - hatted(vOP, gRib, gFine); else'}
+        { vec2 gx = dFdx(gFlat), gy = dFdy(gFlat); if (max(dot(gx, gx), dot(gy, gy)) < 4e-4) h = vec2(dot(vWeave, texture2D(uWeave, 6.0 * (gFlat + gx))), dot(vWeave, texture2D(uWeave, 6.0 * (gFlat + gy)))) - dot(vWeave, texture2D(uWeave, 6.0 * gFlat)); }
+        normal = normalize(abs(det) * normal - deep * sign(det) * (h.x * r1 + h.y * r2)); } }`,
     // Cloth is rough, so it stays bright toward its edges, and its nap catches light there.
     light: 'mix(max(ndl, 0.0), smoothstep(-0.12, 1.0, ndl) * 0.96, min(1.0, dot(vWeave.xyz, vec3(1.0))))',
     glow: `{ float e = 1.0 - abs(dot(normalize(vWN), normalize(uEye - vWP))), nap = dot(vWeave.xyz, vec3(1.0)); outgoingLight += uBounce * (diffuseColor.rgb + 0.035) + (uSkyC * (0.05 + diffuseColor.rgb) * 0.4 + reflectedLight.directDiffuse * 0.5) * e * e * (0.35 + 0.65 * e) * (0.35 + nap) * (1.0 - 0.6 * uWet); }`,
@@ -264,22 +272,22 @@ function madeCloth(w: Wear, medic: boolean, plain: { value: number }, drape: THR
  * in and comes out red a little way round into the shade.
  */
 const FLESH = {
-  vars: 'varying vec3 vOP; float poreH = 0.0;',
+  vars: 'varying vec3 vOP; float poreH = 0.0, gPore = 0.0; float pores(vec3 p) { return vnoise(p.xy * 1500.0 + p.z * 900.0) * 0.6 + vnoise(p.yx * 800.0 + p.z * 1300.0) * 0.4 - 0.5; }',
   color: `diffuseColor.rgb *= vec3(0.86, 0.84, 0.82);
       if (uSheen > 0.5) {
         vec3 o = vec3(abs(vOP.x), vOP.yz);
         float raw = exp(-dot(o - vec3(0.0, 1.61, -0.118), o - vec3(0.0, 1.61, -0.118)) * 2600.0) + 0.5 * exp(-dot(o - vec3(0.048, 1.622, -0.075), o - vec3(0.048, 1.622, -0.075)) * 2200.0) + 0.8 * smoothstep(0.08, 0.089, o.x);
         float patchy = vnoise(vOP.xy * 95.0 + vOP.z * 70.0) * 0.6 + vnoise(vOP.yx * 260.0 + vOP.z * 190.0) * 0.4;
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.98, 0.7, 0.66), clamp(raw * (0.2 + 0.7 * patchy), 0.0, 1.0)) * (0.95 + 0.1 * patchy) * mix(vec3(1.0), vec3(0.93, 0.86, 0.78), smoothstep(1.655, 1.68, vOP.y));
-        float near = 1.0 - smoothstep(1.2, 3.0, distance(vWP, uEye));
-        poreH = near > 0.0 ? near * (vnoise(vOP.xy * 1500.0 + vOP.z * 900.0) * 0.6 + vnoise(vOP.yx * 800.0 + vOP.z * 1300.0) * 0.4 - 0.5) : 0.0; diffuseColor.rgb *= 1.0 + poreH * 0.22;
+        float near = 1.0 - smoothstep(0.25, 0.6, 1000.0 * length(fwidth(vOP))); // gone before they're smaller than a pixel
+        gPore = near; poreH = near > 0.0 ? near * pores(vOP) : 0.0; diffuseColor.rgb *= 1.0 + poreH * 0.22;
       }
       // The brows are in the photograph; close to, they're parted into hairs, combed out and up.
       if (uSheen > 0.5 && vOP.z < -0.05) { float x = abs(vOP.x), brow = smoothstep(0.004, 0.012, x) * smoothstep(0.066, 0.056, x) * smoothstep(1.650, 1.655, vOP.y) * smoothstep(1.671, 1.665, vOP.y) * smoothstep(0.16, 0.07, dot(diffuseColor.rgb, vec3(0.3333)));
         diffuseColor.rgb *= mix(1.0, 0.45 + 1.1 * vnoise(vec2(x * 900.0 - vOP.y * 1100.0, vOP.y * 170.0 + x * 60.0)), brow); }
       diffuseColor.rgb *= 1.06;`,
-  bump: `if (uSheen > 0.5) { vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
-      normal = normalize(abs(det) * normal - 0.00022 * sign(det) * (dFdx(poreH) * r1 + dFdy(poreH) * r2)); }`,
+  bump: `if (uSheen > 0.5 && gPore > 0.0) { vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
+      vec2 h = gPore * (vec2(pores(vOP + dFdx(vOP)), pores(vOP + dFdy(vOP))) - pores(vOP)); normal = normalize(abs(det) * normal - 0.00022 * sign(det) * (h.x * r1 + h.y * r2)); }`,
   light: 'uSheen < 0.5 ? vec3(max(ndl, 0.0)) : pow(clamp((ndl + vec3(0.32, 0.12, 0.07)) / vec3(1.32, 1.12, 1.07), 0.0, 1.0), vec3(1.35, 1.12, 1.07))',
   /** Skin's thin film of oil, more down the middle of the face. */
   oil: '0.13 + 0.12 * exp(-vOP.x * vOP.x * 1500.0) - 0.16 * poreH',

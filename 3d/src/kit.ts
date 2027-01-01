@@ -233,7 +233,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
     if (p.after) sh.vertexShader = sh.vertexShader.replace('#include <skinning_vertex>', `#include <skinning_vertex>\n${p.after}`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform vec3 uWork; uniform float uCut, uSoft; uniform vec3 uSunD, uSunC, uGlow, uSkyC, uBounce, uAir; uniform float uGlowK, uHaze, uMist, uRained, uSheen, uShed, uGlaze, uThaw; float gGloss = 0.0, gGrain = 0.0, gMetal = 0.0;
+        varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform vec3 uWork; uniform float uCut, uSoft; uniform vec3 uSunD, uSunC, uGlow, uSkyC, uBounce, uAir; uniform float uGlowK, uHaze, uMist, uRained, uSheen, uShed, uGlaze, uThaw; float gGloss = 0.0, gGrain = 0.0, gPale = 0.0, gMetal = 0.0;
         ${HEAVY} ${OCC}
         float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
         float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
@@ -271,7 +271,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         ${p.color ?? ''}
         ${p.through ? 'diffuseColor.rgb *= 1.0 - 0.25 * uRained;' : ''}
         ${p.shine ? `{
-          ${p.shine.grain ? 'gGrain = dot(diffuseColor.rgb, vec3(0.33)); gGrain = gGrain / (gGrain + 0.12);' : ''}
+          ${p.shine.grain ? 'gPale = dot(diffuseColor.rgb, vec3(0.33)); gGrain = gPale / (gPale + 0.12);' : ''}
           ${p.shine.gloss ? `gGloss = clamp(${p.shine.gloss}, 0.0, 1.0);` : ''} ${p.shine.metal ? `gMetal = ${p.shine.metal};` : ''}
           ${p.shine.wet ? `// Rain darkens it and fills its pores, most on the faces it falls on.
           float damp = uRained * ${p.shine.wet.toFixed(2)} * smoothstep(-0.5, 0.4, normalize(vWN).y) * smoothstep(0.55, 0.3, uSnow);
@@ -281,12 +281,17 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
     if (p.stir) sh.fragmentShader = sh.fragmentShader.replace('#include <uv_pars_fragment>', '#include <uv_pars_fragment>\nvec2 gUv; void unstirred() { gUv = vMapUv; }\n#define vMapUv gUv\n#define vNormalMapUv gUv')
       .replace('#include <map_fragment>', `unstirred(); { ${p.stir} }\n#include <map_fragment>`);
     if (p.plain) sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'if (uPlain > 0.5) diffuseColor.rgb *= pow(vTone, vec3(2.2)); else {\n#include <map_fragment>\n}');
-    if (p.shine?.grain) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+    if (p.shine?.grain) {
+      // The grain's slope: with a picture, from two more looks at it a pixel over and a pixel up (the differences a graphics card gives for free are one for every four pixels, and made squares close to).
+      const pic = 'map' in mat && mat.map, slope = pic ? `vec2 gx = dFdx(vMapUv), gy = dFdy(vMapUv); float tint = ${mat.vertexColors ? 'dot(vColor.rgb, vec3(0.33))' : '0.99'}; vec3 g3 = vec3(dot(texture2D(map, vMapUv).rgb, vec3(0.33)), dot(texture2D(map, vMapUv + gx).rgb, vec3(0.33)), dot(texture2D(map, vMapUv + gy).rgb, vec3(0.33))) * tint;
+          float bare = min(1.0, g3.x / max(gPale, 1e-4)); g3 /= g3 + 0.12; float hx = (g3.y - g3.x) * bare, hy = (g3.z - g3.x) * bare;` : 'float hx = dFdx(gGrain), hy = dFdy(gGrain);';
+      sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       if (uSheen > 0.5) {
         vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float det = dot(px, r1);
         float deep = ${p.shine.grain.toFixed(4)} * (1.0 - smoothstep(3.0, 9.0, length(vViewPosition))) * faceDirection;
-        normal = normalize(abs(det) * normal - sign(det) * deep * (dFdx(gGrain) * r1 + dFdy(gGrain) * r2));
+        if (deep != 0.0) { ${slope} normal = normalize(abs(det) * normal - sign(det) * deep * (hx * r1 + hy * r2)); }
       }`);
+    }
     if (p.soft) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
     }
