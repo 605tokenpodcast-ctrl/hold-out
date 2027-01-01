@@ -68,8 +68,10 @@ const PIT = {
     }
   }`,
   // Packed, it's a little darker; and the light that has been through snow is bluer the deeper it went.
-  after: `if (gStir > 0.0) { gLie += gLean; float into = clamp(-gHigh / 0.3, 0.0, 1.0); diffuseColor.rgb *= mix(vec3(1.0), vec3(0.79, 0.86, 0.945), sqrt(into) * 0.75 * gCover); }`,
-  glow: `if (gStir > 0.0) outgoingLight *= mix(vec3(0.36, 0.44, 0.56), vec3(1.0), mix(1.0, gSky, gCover)); if (gStir > 0.0) outgoingLight += diffuseColor.rgb * RECIPROCAL_PI * gRound * vec3(0.055, 0.08, 0.125) * (1.0 - gSky) * gCover;`,
+  // The crumbs along its rim stand steep, but they're small and light goes through them: with all of that slope they'd catch the light as a white
+  // fringe, and the hole would look like a lump.
+  after: `if (gStir > 0.0) { gLie += gLean * min(1.0, mix(0.25, 3.5, smoothstep(0.0, 0.09, -gHigh)) / max(length(gLean), 1e-4)); float into = clamp(-gHigh / 0.3, 0.0, 1.0); diffuseColor.rgb *= mix(vec3(1.0), vec3(0.79, 0.86, 0.945), sqrt(into) * 0.75 * gCover); }`,
+  glow: `if (gStir > 0.0) outgoingLight *= mix(vec3(0.36, 0.44, 0.56), vec3(1.0), mix(1.0, gSky * mix(0.6, 1.0, gSky), gCover)); if (gStir > 0.0) outgoingLight += diffuseColor.rgb * RECIPROCAL_PI * gRound * vec3(0.055, 0.08, 0.125) * (1.0 - gSky) * gCover;`,
 };
 
 /** The ground's own material, for the pieces. */

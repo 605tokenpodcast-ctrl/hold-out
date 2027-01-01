@@ -418,7 +418,8 @@ export class Land {
       }
       normal = normalize(normal - (viewMatrix * vec4(gLie.x, 0.0, gLie.y, 0.0)).xyz);`,
       // The sky is brightest round the sun, so even in the shade a hollow or a drift in the snow has a light side and a dark one.
-      glow: `if (gCover > 0.02) outgoingLight *= 1.0 + 0.75 * gCover * gOpen * dot((vec4(normal, 0.0) * viewMatrix).xz, uSunD.xz);
+      // (What's down in a hole has no side of its own, but it's no lighter for that than the slope it's in.)
+      glow: `if (gCover > 0.02) outgoingLight *= 1.0 + 0.75 * gCover * mix(min(dot(normalize(vWN).xz, uSunD.xz), 0.0), dot((vec4(normal, 0.0) * viewMatrix).xz, uSunD.xz), gOpen);
       if (gWet > 0.01 || gCover > 0.4 || gIced > 0.01) {
         vec3 to = uEye - vWP; float d = length(to); to /= d; vec3 halfway = normalize(to + uSunD);
         float sunny = smoothstep(0.0, 0.06, dot(reflectedLight.directDiffuse, vec3(0.33))); // none in the shade

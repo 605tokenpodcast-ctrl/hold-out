@@ -46,7 +46,7 @@ const SHAPE = `
     float h = -g.x * in_ * ( 1.0 + g.w * ( 0.42 * lump + 0.14 * clod ) );
     if ( g.w > 0.8 ) { float k = floor( v.x / 0.62 ), s = mod( k, 2.0 ) * 2.0 - 1.0; h -= g.x * 0.3 * smoothstep( 0.21, 0.06, length( ( v - vec2( ( k + 0.5 ) * 0.62, s * 0.1 ) ) * vec2( 0.8, 1.0 ) ) ); } // where each leg went in
     // What was pushed out lies along the edge, in lumps where it's rough.
-    h += g.z * smoothstep( -0.05, 0.03, o ) * smoothstep( 0.05 + 1.6 * g.z, 0.02, o ) * mix( 1.0, 2.0 * smoothstep( 0.3, 0.75, vn( v * vec2( 4.3, 8.0 ) + 11.0 ) ) + 0.8 * clod, g.w );
+    h += g.z * smoothstep( -0.05, 0.03, o ) * smoothstep( 0.05 + 1.6 * g.z, 0.02, o ) * mix( 1.0, 1.7 * smoothstep( 0.15, 0.85, vn( v * vec2( 4.3, 6.0 ) + 11.0 ) ) + 0.35 * clod, g.w );
     return h;
   }
   void shaped( vec2 p ) { float wob = max( g.y * 0.33, 0.07 ) * g.w; edge = vec2( g.y ) + wob * ( vec2( vn( vec2( p.x * 1.7, 2.0 ) ), vn( vec2( p.x * 1.6, 31.0 ) ) ) + 0.5 * vec2( vn( vec2( p.x * 5.3, 7.0 ) ), vn( vec2( p.x * 5.9, 19.0 ) ) ) - 0.75 ) * 2.0; bank = mix( 0.035, max( 0.4 * g.y, 0.07 ), min( 1.0, g.w * 2.0 ) ); }`;
@@ -77,7 +77,7 @@ const FRAG = `
 const DEEP_VERT = `${INTO} attribute vec4 place, cut; attribute vec2 state; uniform float now; varying vec2 p; varying vec4 g; varying float left;
   void main() { p = place.xy; g = vec4( place.z * smoothstep( 0.0, ${SINKS.toFixed(2)}, now - state.y ), cut.xyz ); left = smoothstep( 0.0, 0.4, state.x ) * smoothstep( 0.0, 1.0, cut.w ); gl_Position = into( position.xz ); }`;
 const DEEP_FRAG = `varying vec2 p; varying vec4 g; varying float left; ${SHAPE}
-  void main() { if ( left < 0.01 || g.x < 0.002 ) discard; shaped( p ); bank *= 0.7; float h = high( p, 1.0 ); h = ( h + g.w * min( 1.0, abs( h ) * 25.0 ) * ( 0.020 * ( vn( p * 31.0 ) - 0.5 ) + 0.011 * ( vn( p * 73.0 ) - 0.5 ) ) ) * left; /* crumbs */ gl_FragColor = vec4( max( -h, 0.0 ), max( h, 0.0 ), 0.0, 1.0 ); }`;
+  void main() { if ( left < 0.01 || g.x < 0.002 ) discard; shaped( p ); bank *= 0.7; float h = high( p, 1.0 ); h = ( h + g.w * min( 1.0, abs( h ) * 25.0 ) * ( 0.016 * ( vn( p * 15.0 ) - 0.5 ) + 0.007 * ( vn( p * 43.0 ) - 0.5 ) ) ) * left; /* crumbs */ gl_FragColor = vec4( max( -h, 0.0 ), max( h, 0.0 ), 0.0, 1.0 ); }`;
 
 export class Grooves {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
