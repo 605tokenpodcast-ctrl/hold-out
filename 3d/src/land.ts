@@ -8,7 +8,7 @@ import { Tile, type World } from '../../src/sim/world';
 import { Noise } from '../../src/game/art/noise';
 import { SWELL } from './art/bedrock';
 import { CUT, S, U, patch, clamp, ease, mix, rand, type Patch } from './kit';
-import { groupShape, model, modelReady } from './models';
+import { DETAIL, groupShape, model, modelReady, ranged } from './models';
 import type { Textures } from './paint';
 import { CRYSTALS } from './scans';
 import { banks, dressBanks, stream } from './banks';
@@ -807,7 +807,7 @@ export class Land {
   private buildCreeks(tex: Textures) {
     const lain = creekStones(this.relief), g = stream(this.relief, lain); if (!g) return;
     this.stones = new Stones(this.relief, tex, lain); this.group.add(this.stones.group);
-    this.creeks = new THREE.Mesh(g, this.waterMaterial('creek', 1)); this.group.add(this.creeks);
+    this.creeks = ranged(new THREE.Mesh(g, this.waterMaterial('creek', 1)), () => DETAIL.least); this.group.add(this.creeks);
   }
 
   private buildRidges(lines: [number, number, number, number][]) {
@@ -878,7 +878,7 @@ export class Land {
   private cutUp(c: number) {
     const { cx, cy } = this.chunks[c].userData as { cx: number; cy: number }, g = banks(this.relief, cx * 2, cy * 2, CHUNK * 2, this.trodden?.squares), was = this.cut[c];
     was?.geometry.dispose(); if (!g) { was?.removeFromParent(); this.cut[c] = null; return; }
-    if (was) was.geometry = g; else { const m = this.cut[c] = new THREE.Mesh(g, this.ground); m.receiveShadow = true; m.renderOrder = GROUND; this.group.add(m); }
+    if (was) was.geometry = g; else { const m: THREE.Mesh = this.cut[c] = ranged(new THREE.Mesh(g, this.ground), (): number => Math.max(DETAIL.least, (m.userData.far as number) > 45 ? 2 : (m.userData.far as number) > 18 ? 1 : 0)); m.receiveShadow = true; m.renderOrder = GROUND; this.group.add(m); }
     if (this.seasonNow >= 0) this.dress(g);
   }
   private dress(g: THREE.BufferGeometry) { dressBanks(g, this.relief, (i, j, out, o) => this.corner(i, j, out, o), this.patches); }
@@ -916,7 +916,7 @@ export class Land {
     const size = CHUNK * S;
     this.chunks.forEach((c, i) => {
       const { cx, cy } = c.userData as { cx: number; cy: number }, dx = Math.max(cx * S - x, 0, x - cx * S - size), dz = Math.max(cy * S - z, 0, z - cy * S - size);
-      const off = Math.hypot(dx, dz) > far, cut = this.cut[i]; c.geometry = off ? this.coarse[i] : this.fine[i]; if (cut) cut.visible = !off;
+      const away = Math.hypot(dx, dz), off = away > far, cut = this.cut[i]; c.geometry = off ? this.coarse[i] : this.fine[i]; if (cut) { cut.visible = !off; cut.userData.far = away; }
     });
   }
 

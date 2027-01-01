@@ -7,18 +7,23 @@
 import * as THREE from 'three';
 import { S, clamp, ease, mix } from './kit';
 import { CUTS, type Relief } from './land';
+import { tiered } from './models';
 import { stirred, type Lain } from './stones';
 import type { Noise } from '../../src/game/art/noise';
 
 const srgb = (v: string) => new THREE.Color(v).toArray() as [number, number, number];
 const STONES = srgb('#7a7160'), WEED = srgb('#4f4a2c'), EARTH = srgb('#4b3a29');
 
+/** How many of their points they're drawn with: every one close to, every other one, every fourth. */
+const STEPS = [1, 2, 4];
+const tiers = (g: THREE.BufferGeometry, all: number[][]) => { let from = 0; return tiered(g, Uint32Array.from(all.flat()), all.map((l) => { from += l.length; return [from - l.length, l.length]; })); };
+
 /** A corner of the land's squares as `Land.corner` tells it. */
 type Corner = (i: number, j: number, out: Float32Array, o: number) => void;
 
 /** The finely cut squares of a piece of the map (half tiles, `size` across), or null if it has none. `skip`: ones somebody else draws. */
 export function banks(R: Relief, i0: number, j0: number, size: number, skip?: ReadonlySet<number>): THREE.BufferGeometry | null {
-  const C = R.cuts, N = CUTS, W = R.w * 2, pos: number[] = [], nor: number[] = [], idx: number[] = [], at: number[] = [], made = new Int32Array((size * N + 1) ** 2).fill(-1);
+  const C = R.cuts, N = CUTS, W = R.w * 2, pos: number[] = [], nor: number[] = [], all: number[][] = STEPS.map(() => []), at: number[] = [], made = new Int32Array((size * N + 1) ** 2).fill(-1);
   const is = (i: number, j: number) => C.has(i, j) && !skip?.has(j * W + i);
   const G = R.grid, n = R.n, K = S / N; // (`K`: metres between the points either side of one)
   const put = (x: number, y: number, h: number, nx: number, ny: number, nz: number) => { pos.push(x * S, h, y * S); nor.push(nx, ny, nz); at.push(x, y); return pos.length / 3 - 1; };
@@ -30,16 +35,16 @@ export function banks(R: Relief, i0: number, j0: number, size: number, skip?: Re
       [sx, sy] = R.slope(x, y); sx += (C.fine(a + 1, b) - C.fine(a - 1, b)) / K; sy += (C.fine(a, b + 1) - C.fine(a, b - 1)) / K; const l = 1 / Math.sqrt(1 + sx * sx + sy * sy);
       made[k] = v = put(x, y, h + C.point(i, j, p, q), -sx * l, l, -sy * l);
     } return v; };
-    for (let q = 0; q < N; q++) for (let p = 0; p < N; p++) { const a = point(p, q), b = point(p + 1, q), c = point(p, q + 1), d = point(p + 1, q + 1); idx.push(a, c, b, b, c, d); }
+    STEPS.forEach((e, n) => { const idx = all[n]; for (let q = 0; q < N; q += e) for (let p = 0; p < N; p += e) { const a = point(p, q), b = point(p + e, q), c = point(p, q + e), d = point(p + e, q + e); idx.push(a, c, b, b, c, d); } });
     // A hem where it meets a plain square, so no light shows through the join.
-    const hem = (to: [number, number], f: (k: number) => number) => { if (is(...to) && to[0] >= i0 && to[1] >= j0 && to[0] < i0 + size && to[1] < j0 + size) return; let was = -1; for (let k = 0; k <= N; k++) { const a = f(k), o = put(at[a * 2], at[a * 2 + 1], pos[a * 3 + 1] - 0.08, nor[a * 3], nor[a * 3 + 1], nor[a * 3 + 2]); if (k) { const b = f(k - 1); idx.push(b, was, a, a, was, o); } was = o; } };
+    const hem = (to: [number, number], f: (k: number) => number) => { if (is(...to) && to[0] >= i0 && to[1] >= j0 && to[0] < i0 + size && to[1] < j0 + size) return; const low = Array.from({ length: N + 1 }, (_, k) => { const a = f(k); return put(at[a * 2], at[a * 2 + 1], pos[a * 3 + 1] - 0.08, nor[a * 3], nor[a * 3 + 1], nor[a * 3 + 2]); }); STEPS.forEach((e, n) => { for (let k = e; k <= N; k += e) { const a = f(k), b = f(k - e); all[n].push(b, low[k - e], a, a, low[k - e], low[k]); } }); };
     hem([i - 1, j], (k) => point(0, k)); hem([i, j + 1], (k) => point(k, N)); hem([i + 1, j], (k) => point(N, N - k)); hem([i, j - 1], (k) => point(N - k, 0));
   }
-  if (!idx.length) return null;
+  if (!all[0].length) return null;
   const g = new THREE.BufferGeometry(), many = pos.length / 3;
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(many * 3), 3)); g.setAttribute('cover', new THREE.BufferAttribute(new Float32Array(many * 4), 4));
-  g.setIndex(idx); g.userData.at = Float32Array.from(at); return g;
+  g.userData.at = Float32Array.from(at); return tiers(g, all);
 }
 
 /** What they wear, this season. */
@@ -61,7 +66,7 @@ export function dressBanks(g: THREE.BufferGeometry, R: Relief, corner: Corner, N
 
 /** The water over them: its height, and at each corner how deep it is, which way it runs and how fast (`aRun`), and how much the stones in it stir it (`aStir`). */
 export function stream(R: Relief, stones: Lain[]): THREE.BufferGeometry | null {
-  const C = R.cuts, N = CUTS, W = R.w * 2, H = R.h * 2, pos: number[] = [], run: number[] = [], idx: number[] = [], wide = W * N + 1, made = new Int32Array(wide * (N + 1)).fill(-1), way = [0, 0, 0], stir: number[] = [], by = new Map<number, Lain[]>();
+  const C = R.cuts, N = CUTS, W = R.w * 2, H = R.h * 2, pos: number[] = [], run: number[] = [], all: number[][] = STEPS.map(() => []), wide = W * N + 1, made = new Int32Array(wide * (N + 1)).fill(-1), way = [0, 0, 0], stir: number[] = [], by = new Map<number, Lain[]>();
   for (const s of stones) if (s.top > -0.05) for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) { const k = (Math.floor(s.y) + b) * R.w + Math.floor(s.x) + a, l = by.get(k); if (l) l.push(s); else by.set(k, [s]); }
   const runs = new Map<number, number[]>(), flow = (i: number, j: number) => { let v = runs.get(j * R.n + i); if (!v) { v = [0, 0, 0]; R.flowAt(i / 2, j / 2, v); runs.set(j * R.n + i, v); } return v; };
   for (let j = 0; j < H; j++) { made.copyWithin(0, wide * N); made.fill(-1, wide); for (let i = 0; i < W; i++) { // (the row of points it shares with the squares before is kept)
@@ -75,12 +80,12 @@ export function stream(R: Relief, stones: Lain[]): THREE.BufferGeometry | null {
       for (let m = 0; m < 3; m++) way[m] = of(F[0][m], F[1][m], F[2][m], F[3][m]);
       made[k] = pos.length / 3; pos.push(x * S, top, y * S); run.push(clamp(top - of(L[0], L[1], L[2], L[3]) - C.point(i, j, p, q), -1, 2), way[0], way[1], way[2]); stir.push(here.length ? stirred(here, x * S, y * S, way) : 0); return pos.length / 3 - 1;
     };
-    for (let q = 0; q < N; q++) for (let p = 0; p < N; p++) {
-      const a = point(p, q), b = point(p + 1, q), c = point(p, q + 1), d = point(p + 1, q + 1), deep = Math.max(run[a * 4], run[b * 4], run[c * 4], run[d * 4]), high = Math.max(pos[a * 3 + 1], pos[b * 3 + 1], pos[c * 3 + 1], pos[d * 3 + 1]);
-      if (deep > -0.03 && high > -0.05) idx.push(a, c, b, b, c, d);
-    }
+    STEPS.forEach((e, n) => { for (let q = 0; q < N; q += e) for (let p = 0; p < N; p += e) {
+      const a = point(p, q), b = point(p + e, q), c = point(p, q + e), d = point(p + e, q + e), deep = Math.max(run[a * 4], run[b * 4], run[c * 4], run[d * 4]), high = Math.max(pos[a * 3 + 1], pos[b * 3 + 1], pos[c * 3 + 1], pos[d * 3 + 1]);
+      if (deep > -0.03 && high > -0.05) all[n].push(a, c, b, b, c, d);
+    } });
   } }
-  if (!idx.length) return null;
+  if (!all[0].length) return null;
   const g = new THREE.BufferGeometry(), up = new Float32Array(pos.length); for (let k = 1; k < up.length; k += 3) up[k] = 1;
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(up, 3)); g.setAttribute('aRun', new THREE.Float32BufferAttribute(run, 4)); g.setAttribute('aStir', new THREE.Float32BufferAttribute(stir, 1)); g.setIndex(idx); return g;
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(up, 3)); g.setAttribute('aRun', new THREE.Float32BufferAttribute(run, 4)); g.setAttribute('aStir', new THREE.Float32BufferAttribute(stir, 1)); return tiers(g, all);
 }

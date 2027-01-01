@@ -69,7 +69,7 @@ export class Stones {
       const g = heap(lay, list.map((s) => s.wide < 0.3)), p = g.attributes.position, over = new Float32Array(p.count); // how far each corner stands over the water, which wets it
       for (let c = 0; c < p.count; c++) over[c] = p.getY(c) - this.R.creekAt((p.getX(c) + X) / S, (p.getZ(c) + Z) / S); g.setAttribute('aOver', new THREE.BufferAttribute(over, 1)); g.computeBoundingSphere();
       const part = { mesh: new THREE.Mesh(g, this.mat), x: X, z: Z, far: 0 }; part.mesh.position.set(X, 0, Z); part.mesh.castShadow = part.mesh.receiveShadow = true;
-      this.parts.push(part); this.group.add(ranged(part.mesh, () => (part.far > 42 ? 2 : part.far > 20 || DETAIL.least ? 1 : 0), 2));
+      this.parts.push(part); this.group.add(ranged(part.mesh, () => Math.max(DETAIL.least, part.far > 42 ? 2 : part.far > 20 ? 1 : 0), 2));
     }
   }
   /** Each frame: how finely each piece is drawn goes by how far it is from the eye. */
