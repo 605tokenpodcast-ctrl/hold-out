@@ -18,7 +18,7 @@ const browser = await pw.chromium.launch({ executablePath: process.env.CHROME_PA
 
 /** In the page: makes shaders on the side, `each` ms apiece and four at once, and notes what's wanted too soon. */
 const aside = ([each, card]) => {
-  if (!card) localStorage.setItem('holdout3d.pace4', '6'); // drawn by the processor, it's slow enough as it is
+  if (!card) localStorage.setItem('holdout3d.pace5', '6'); // drawn by the processor, it's slow enough as it is
   const G = WebGL2RenderingContext.prototype, { linkProgram, getProgramParameter, getProgramInfoLog, getExtension, getSupportedExtensions } = G, due = new WeakMap(), ends = [0, 0, 0, 0], known = new WeakSet(), T = window.T = { made: 0, first: 0, soon: [], cards: new Set(), draws: () => '' };
   G.getExtension = function (n) { return n === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 0x91b1 } : getExtension.call(this, n); };
   G.getSupportedExtensions = function () { return [...getSupportedExtensions.call(this) ?? [], 'KHR_parallel_shader_compile']; };
