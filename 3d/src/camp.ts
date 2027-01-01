@@ -36,6 +36,8 @@ import { HOLE, between, cut, cutReady, front, frontReady, gear, gearMats, gearRe
 import { lodgeSnow, lodgeSticks } from './lodge';
 import { CLOTH } from './cloth';
 import PITCHED from './art/tarp.json';
+import { Tarps, type Bar, type Tied } from './pitched';
+import { pace } from './pace';
 import { BODY, CABIN_ROWS, CHIMNEY, HEAPED, hullOf, stepOf, type Hull } from './eye';
 import type { Land } from './land';
 import type { Patch } from './contact';
@@ -170,16 +172,11 @@ export class CampMats {
     // Tarp: a fine woven grid, scuffed.
     const weave = 'diffuseColor.rgb *= (0.84 + 0.26 * vnoise(vWP.xz * 5.0 + vWP.y * 6.0)) * (0.94 + 0.12 * vnoise(vec2(vWP.x + vWP.z, vWP.y) * 90.0));';
     this.cloth = lam({ side: THREE.DoubleSide }, 'c-cloth', true, weave);
-    // A pitched tarp: poly cloth, lifted off its poles by the wind and running with ripples (see `sheet` for what its corners carry).
+    // A pitched tarp: poly cloth (see `sheet` for what its corners carry). How it moves is ./pitched.ts.
     this.tarp = patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { key: 'c-tarp', cut: true, through: 0.4, shine: { gloss: '0.2', wet: 0.9 }, color: weave + 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2))) + 0.012, 0.22) * (0.94 + 0.14 * crease(vWP));' + CLOTH.color,
       // Creased from being folded and stuffed away: sharp little ridges running every way.
       pars: CLOTH.pars + 'float crease(vec3 p) { vec2 q = vec2(p.x + p.z * 0.8, p.y * 1.2 + p.z * 0.45 - p.x * 0.3); q += 0.3 * vec2(vnoise(q * 2.0), vnoise(q * 2.0 + 7.0)); return pow(1.0 - abs(vnoise(q * 4.5) * 2.0 - 1.0), 3.0) * 0.7 + pow(1.0 - abs(vnoise(q * 11.0 + 3.0) * 2.0 - 1.0), 3.0) * 0.35; }',
-      bump: CLOTH.bump + 'if (uSheen > 0.5 && distance(vWP, uEye) < 16.0) { float h = crease(vWP); vec3 g = vec3(crease(vWP + vec3(0.02, 0.0, 0.0)) - h, crease(vWP + vec3(0.0, 0.02, 0.0)) - h, crease(vWP + vec3(0.0, 0.0, 0.02)) - h); normal = normalize(normal - (viewMatrix * vec4(g, 0.0)).xyz * 0.55); }', vpars: CLOTH.vpars, vmain: `${CLOTH.vmain} if (uv.x > 0.0) {
-      vec3 along = vec3(2.1, 0.9, 3.3); float ph = dot(position, along), gust = 0.65 + 0.35 * sin(uTime * 0.9 + sin(uTime * 0.37) * 2.0), k = uv.x * uWind * gust;
-      transformed += normal * k * (0.11 + 0.09 * sin(ph - uTime * 7.0) + 0.03 * sin(ph * 2.7 - uTime * 13.0));
-      vec3 slope = along * k * (0.09 * cos(ph - uTime * 7.0) + 0.08 * cos(ph * 2.7 - uTime * 13.0)); wnn = normalize(normal - (slope - normal * dot(slope, normal)));
-      vNormal = normalize(normalMatrix * wnn); wpp = vec4(transformed, 1.0);
-    }` });
+      bump: CLOTH.bump + 'if (uSheen > 0.5 && distance(vWP, uEye) < 16.0) { float h = crease(vWP); vec3 g = vec3(crease(vWP + vec3(0.02, 0.0, 0.0)) - h, crease(vWP + vec3(0.0, 0.02, 0.0)) - h, crease(vWP + vec3(0.0, 0.0, 0.02)) - h); normal = normalize(normal - (viewMatrix * vec4(g, 0.0)).xyz * 0.55); }', vpars: CLOTH.vpars, vmain: CLOTH.vmain });
     this.hide = hide('c-hide', [60, 60, 60], 0.24, 0.3, 0.3, { side: THREE.DoubleSide });
     this.snow = snowMat('c-snow');
     // Handled things: a fine grain, and the wear of use.
@@ -449,7 +446,7 @@ export class Camp {
     const hidden = new Set<number>(), clear: Solid[] = [], gone = new Set(this.parts.keys()), come = `${M.gear ? 'm' : ''}${M.tool ? 't' : ''}`, set = M.ice ? 'i' : '', up = M.raised ? 'r' : '', over = `${M.laid ? 'l' : ''}${frontReady() ? 'f' : ''}`; // the models from Blender change most things as they come
     const put: Put = (name, look, make, x, y, z, rot = 0) => {
       const now = `${look}|${come}`; let p = this.parts.get(name); gone.delete(name);
-      if (p?.look !== now) { if (p) dispose(p.o); const b = new Build(); make(b); this.parts.set(name, p = { look: now, o: b.group() }); this.group.add(p.o); }
+      if (p?.look !== now) { if (p) { this.tarps.drop(p.o); dispose(p.o); } const b = new Build(); make(b); this.parts.set(name, p = { look: now, o: b.group() }); this.group.add(p.o); this.tarps.hang(p.o, pace.level > 1 ? 2 : 1); }
       p.o.position.set(x, y, z); p.o.rotation.y = rot; p.o.visible = name !== this.held; return p.o;
     };
     for (const st of s.structures) {
@@ -551,7 +548,7 @@ export class Camp {
     }
     this.stores(put, cover, clear); this.lying(put, clear); this.hang(put); this.skins(put);
     for (const id of this.doors.keys()) if (!s.structures.some((st) => st.id === id && st.type === 'cabin' && st.built)) this.doors.delete(id); // (their shapes went with the cabin's)
-    for (const name of gone) { dispose(this.parts.get(name)!.o); this.parts.delete(name); }
+    for (const name of gone) { this.tarps.drop(this.parts.get(name)!.o); dispose(this.parts.get(name)!.o); this.parts.delete(name); }
     for (const [id, f] of this.flames) if (!this.fires.some((x) => x.st.id === id)) { for (const x of f) x.dispose(); this.flames.delete(id); }
     for (const [id, f] of this.flues) if (s.structures.find((st) => st.id === id)?.flue === undefined) { f.dispose(); this.flues.delete(id); }
     this.plants.clear = clear;
@@ -765,13 +762,15 @@ export class Camp {
     return { st, at, flames: st.fuel > 0 ? flames : [], smokes: new THREE.Vector3(), spark: 0 };
   }
 
+  /** Your tarps in the wind. */
+  readonly tarps = new Tarps();
   /** Flames, smoke and sparks. `far`: too far off to matter. */
   /** How high the lake's waves stand at a place (metres), if it has any: a net's floats go up and down with them. */
   water: ((x: number, z: number) => number) | null = null;
   animate(dt: number, dark: number, puffs: Puffs, sparks: Puffs) {
     if (this.water) for (const st of this.g.s.structures) if (st.type === 'gillnet' && !netIced(this.g, st)) { const o = this.parts.get(`st${st.id}`)?.o, W = this.water; if (o) { const c = Math.cos(o.rotation.y), s = -Math.sin(o.rotation.y), X = o.position.x, Z = o.position.z, a = W(X + c * 1.2, Z + s * 1.2), b = W(X - c * 1.2, Z - s * 1.2); o.position.y = (a + b + W(X, Z)) / 3; o.rotation.z = (a - b) / 2.4; } }
     for (const k of this.kills) k.it.fur();
-    this.swings(dt); for (const c of this.curtains) c.o.rotation.x = -swayOf(performance.now() / 1000 + c.st.id * 3, U.wind.value, !!c.st.doorShut);
+    this.tarps.update(dt, U.time.value, { x: this.g.s.x * S, z: this.g.s.y * S }); this.swings(dt); for (const c of this.curtains) c.o.rotation.x = -swayOf(performance.now() / 1000 + c.st.id * 3, U.wind.value, !!c.st.doorShut);
     const F = this.frameAt; if (F && this.smudging) for (this.smudge += dt * 26; this.smudge > 1; this.smudge--) { const u = (Math.random() - 0.5) * F.wide * 1.5, v = 0.42 + Math.random() * 0.16; puffs.add(F.x + Math.cos(F.turn) * u + Math.sin(F.turn) * v, F.y + 0.1 + Math.random() * 0.1, F.z - Math.sin(F.turn) * u + Math.cos(F.turn) * v, -Math.sin(F.turn) * 0.12, 0.62 + Math.random() * 0.3, -Math.cos(F.turn) * 0.12, 2.2 + Math.random() * 1.2, 0.16, 0.7, 0.75, dark < 0.6 ? [0.42, 0.43, 0.47] : [0.3, 0.29, 0.29], -0.02, PUFF.smoke); }
     const g = this.g, s = g.s, w = g.climate.weather; this.plumes.length = 0; this.marks.draw(dt, this.places, s.x * S, s.y * S, dark); this.hearths.draw(dt, this.chimneys, s.x * S, s.y * S); seamGlow(this.mats.seam, dark, performance.now() / 1000);
     for (const f of this.fires) {
@@ -1305,18 +1304,22 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     for (const x of [-w, w]) b.log(M.bark, [x, -0.3, z0 - 0.1], [x, top + 0.12, z0 - 0.15], 0.05, WOOD).log(M.bark, [x, top + 0.1, z0 - 0.12], [x + 0.06, top + 0.24, z0 - 0.02], 0.028, WOOD, 0.022);
     b.log(M.bark, [-w - 0.25, top, z0 - 0.14], [w + 0.25, top, z0 - 0.14], 0.05, WOOD);
     for (const x of [-w, w]) cord(b, M, [x, top, z0 - 0.14], 0.075);
-    for (let i = 0; i < (done ? 5 : 2 + stage); i++) { const x = -w + i * w / 2; b.log(M.bark, [x, top + 0.02, z0 - 0.14], [x + (r() - 0.5) * 0.1, -0.05, back], 0.034, WOOD, 0.024); }
+    const poles: Bar[] = []; for (let i = 0; i < (done ? 5 : 2 + stage); i++) { const x = -w + i * w / 2, foot = x + (r() - 0.5) * 0.1; poles.push({ from: [x, z0 - 0.14], to: [foot, back], over: false }); b.log(M.bark, [x, top + 0.02, z0 - 0.14], [foot, -0.05, back], 0.034, WOOD, 0.024); }
     if (stage > 0) {
-      // How freely each part of it moves: tied along the ridge and at its foot, and held where it lies on a pole.
-      const k = done ? 1 : stage * 0.4, free = (x: number, v: number) => Math.sin(clamp(v) * Math.PI) * (Math.abs(x) > w ? 1 : 0.25 + 0.75 * Math.abs(Math.sin((x + w) / w * 2 * Math.PI)));
+      // It's tied along the ridge, by its eyelets to the two end poles, and weighted at its foot. It can't go in through a pole it lies on, but between them it bellies in by what slack it has; and out as far as that lets it, but not where a cord's hauled over it.
+      const k = done ? 1 : stage * 0.4, bars = [...poles, ...(done && L.lashed ? LASHED.leanto.at : []).map((q): Bar => ({ from: [q * w, z0 - 0.1], to: [q * w, back + 0.1], over: true }))], inn = (z: number) => (z > z0 - 0.3 ? 0.008 : 0.2) /* (over the ridge pole it has nowhere to go) */, out = 0.6;
       // Finished, it hangs as a cloth would (../art/blender/tarp): the last of it lies out along the ground behind, under the stones.
-      if (done) b.add(M.tarp, sheet(PITCHED.nx, PITCHED.ny, (across, down) => { const i = (Math.round(down * PITCHED.ny) * (PITCHED.nx + 1) + Math.round(across * PITCHED.nx)) * 3; return { at: [PITCHED.p[i] / 1000, PITCHED.p[i + 1] / 1000, PITCHED.p[i + 2] / 1000], free: free(PITCHED.p[i] / 1000, down / 0.941), foot: down }; }));
+      if (done) b.add(M.tarp, sheet(PITCHED.nx, PITCHED.ny, (across, down) => { const i = (Math.round(down * PITCHED.ny) * (PITCHED.nx + 1) + Math.round(across * PITCHED.nx)) * 3; return { at: [PITCHED.p[i] / 1000, PITCHED.p[i + 1] / 1000, PITCHED.p[i + 2] / 1000], foot: down, tied: !down || down > 0.9 || (!across || across === 1) && EYELETS.includes(Math.round(down * PITCHED.ny)), inn: inn(PITCHED.p[i + 2] / 1000), out }; }, { load: SNOWED[L.snow], bars }));
       // Till then it's being unrolled: it hangs between the poles, with creases pulled toward the lines at its corners.
       else b.add(M.tarp, sheet(20, 12, (across, down) => {
         const x = (across - 0.5) * (w * 2 + 0.3), v = down * k, sag = Math.abs(Math.sin((x + w) / w * 2 * Math.PI)) * 0.05 * Math.sin(v * Math.PI) + Math.sin(v * Math.PI) * 0.03 + 0.012 * Math.sin(x * 13 + v * 9), hem = Math.abs(x) > w ? 0.03 * Math.sin(v * 21) : 0;
-        return { at: [x + hem, top + 0.09 - v * (top + 0.05) - sag, z0 - 0.1 + v * (back - z0)], free: free(x, down), foot: 0 };
-      }, k));
+        const z = z0 - 0.1 + v * (back - z0);
+        return { at: [x + hem, top + 0.09 - v * (top + 0.05) - sag, z], foot: 0, tied: !down || (!across || across === 1) && Math.round(down * 12) % 4 === 0, inn: inn(z), out };
+      }, { shown: k, bars }));
       if (done) for (const x of [-w, w]) b.log(M.plain, [x, top, z0 - 0.1], [x * 1.35, 0, z0 + 1.0], 0.008, '#d9d2bf').log(M.bark, [x * 1.35, 0.15, z0 + 1.05], [x * 1.35, -0.2, z0 + 1.0], 0.02, WOOD);
+      if (done) for (const [e, { from, to }] of [[0, poles[0]], [PITCHED.nx, poles[4]]] as const) for (const y of EYELETS) {
+        const i = (y * (PITCHED.nx + 1) + e) * 3, [ex, ey, ez] = [0, 1, 2].map((q) => PITCHED.p[i + q] / 1000), t = clamp((ez - from[1]) / (to[1] - from[1])); b.log(M.plain, [ex * 0.985, ey, ez], [from[0] + (to[0] - from[0]) * t, top + 0.02 - (top + 0.07) * t - 0.02, ez], 0.004, '#d9d2bf', 0.004, 5);
+      }
       // Lashed down: two cords more over the ridge and down the back of it, either side of the way in.
       if (done && L.lashed) for (const k of LASHED.leanto.at) {
         const x = w * k, front = z0 - LASHED.leanto.out, foot = back - 0.3, on = (v: number): V => [x, top + 0.15 - v * (top + 0.02), z0 - 0.1 + v * (back - z0 + 0.05)];
@@ -1382,7 +1385,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     }
     /** Pulled tight over the heap and all that's laid on it, `up` from the leaves (metres). */
     const over = (a: number, t: number, up: number): V => { const [x, y, z] = heap(a, t, 1.07), n = Math.hypot(x, y - 0.2) || 1; return [x + x / n * up, y + (y - 0.2) / n * up, z]; };
-    tarpOver(b, M, L, done, (u, v) => over(0.5 + u * 0.42, 0.84 * (1 - v), 0.155 + 0.02 * Math.sin(u * 9 + v * 7)));
+    tarpOver(b, M, L, done, L.lashed ? LASHED.debris.at.map((t) => heap(0, t)[2]) : [], (u, v) => over(0.5 + u * 0.42, 0.84 * (1 - v), 0.155 + 0.02 * Math.sin(u * 9 + v * 7)));
     if (done && L.lashed) for (const t of LASHED.debris.at) {
       const z = heap(0, t)[2], pegs = [-1, 1].map((q): V => [q * LASHED.debris.out, ground(q * LASHED.debris.out, z), z]);
       roped(b, M, [pegs[0], ...Array.from({ length: 9 }, (_, i) => over(0.09 + i * 0.1025, t, L.tarp ? 0.195 : Math.max(0.14, depth * 0.95))), pegs[1]], [1, 0]);
@@ -1426,7 +1429,7 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     b.tone((x, y, z) => { const in_ = w * (1 - y / top) - Math.abs(x) > 0.02 && z < z0 + 0.02; return in_ ? (lit ? 0.5 : 0.42) * Math.exp((z - z0) * (lit ? 0.7 : 1.5)) : 0.6 + 0.4 * clamp(y / 0.5 + 0.1); });
     if (depth) for (const s of [-1, 1]) snowOn(b, M, [s * 0.08, top + 0.19, z0 + 0.08], [0, 0, -len - 0.16], [s * w * (0.84 + L.snow * 0.05), -top * (0.84 + L.snow * 0.05), 0], [s * 0.86, 0.5, 0], Math.max(depth, R ? 0.13 : 0) + 0.07, seed + s); // (over the poles too)
     if (depth) b.add(M.snow, new THREE.CapsuleGeometry(0.1 + depth * 0.6, len - 0.1, 4, 10).rotateX(Math.PI / 2), SNOW, trs([0, top + 0.18 + depth * 0.4, zm]));
-    tarpOver(b, M, L, done, (u, v) => [u * w * 0.8, top + 0.58 - 2 * Math.abs(u) + 0.03 * Math.sin(u * 9 + v * 7), z1 + v * (z0 - z1)]);
+    tarpOver(b, M, L, done, L.lashed ? LASHED.aframe.at.map((t) => z0 - len * t) : [], (u, v) => [u * w * 0.8, top + 0.58 - 2 * Math.abs(u) + 0.03 * Math.sin(u * 9 + v * 7), z1 + v * (z0 - z1)], depth && depth + 0.07);
     // Lashed down: cords thrown over the ridge and hauled tight across all that's on it, to pegs either side.
     if (done && L.lashed) for (const t of LASHED.aframe.at) {
       const z = z0 - len * t, out = LASHED.aframe.out, sl = Math.hypot(w, top), low = R ? 0.27 : 0.225, deep = depth ? Math.max(depth, R ? 0.13 : 0) + 0.27 : low; // over the boughs and poles, and over the snow on them
@@ -1604,21 +1607,24 @@ function firelit(b: Build, M: CampMats, w: number, h: number, at: V, bright: num
 }
 function tri(w: number, h: number, z: number) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-w, -0.05, z, w, -0.05, z, 0, h, z], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0.5, 1], 2)); g.setIndex([0, 1, 2, 0, 2, 1]); return g; }
 /**
- * A tarp of `nx` by `ny` squares, `lay` saying where each corner of them is, from side to side and down (0..1), how freely the wind lifts it there (0: tied down) and
- * how near the ground it is (0..1: mud and snow gather there). Its faces look out. A corner carries its place on the cloth as red and green, as parts of its blue, which is how bright it is
- * (so `tone` still darkens it), and the other two in the places for a picture; CLOTH draws it from those. `out`: how much of it has been unrolled.
+ * A tarp of `nx` by `ny` squares, `lay` saying where each corner of them is, from side to side and down (0..1), how near the ground it is (0..1: mud and snow gather there), and how it's made fast there (`Tied` in ./pitched.ts,
+ * which moves it). Its faces look out. A corner carries its place on the cloth as red and green, as parts of its blue, which is how bright it is (so `tone` still darkens it), and the last in the place for a
+ * picture; CLOTH draws it from those. `shown`: how much of it has been unrolled; `load`: the snow lying on it, kg a square metre; `backed`: it lies over a roof; `bars`: the poles under it and the cords over it.
  */
-function sheet(nx: number, ny: number, lay: (across: number, down: number) => { at: V; free: number; foot: number }, out = 1) {
-  const g = new THREE.PlaneGeometry(1, 1, nx, ny), p = g.attributes.position, col = new Float32Array(p.count * 3), ix = g.index!.array;
-  for (let i = 0; i < p.count; i++) { const across = i % (nx + 1) / nx, down = Math.floor(i / (nx + 1)) / ny, q = lay(across, down); p.setXYZ(i, ...q.at); g.attributes.uv.setXY(i, q.free, q.foot); col.set([across, down * out, 1], i * 3); }
+function sheet(nx: number, ny: number, lay: (across: number, down: number) => { at: V; foot: number; tied: boolean; inn: number; out: number }, { shown = 1, load = 0, backed = false, bars = [] as readonly Bar[] } = {}) {
+  const g = new THREE.PlaneGeometry(1, 1, nx, ny), p = g.attributes.position, n = p.count, col = new Float32Array(n * 3), ix = g.index!.array, how: Tied = { nx, ny, tied: new Uint8Array(n), inn: new Float32Array(n), out: new Float32Array(n), backed, load, bars };
+  for (let i = 0; i < n; i++) { const across = i % (nx + 1) / nx, down = Math.floor(i / (nx + 1)) / ny, q = lay(across, down); p.setXYZ(i, ...q.at); g.attributes.uv.setXY(i, 0, q.foot); col.set([across, down * shown, 1], i * 3); how.tied[i] = q.tied ? 1 : 0; how.inn[i] = q.inn; how.out[i] = q.out; }
   for (let i = 0; i < ix.length; i += 3) [ix[i], ix[i + 1]] = [ix[i + 1], ix[i]];
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return g;
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); g.userData.hangs = how; return g;
 }
-/** Your tarp stretched over the roof (never a cabin's). `at`: where each part of it lies, `u` from side to side (-1..1) and `v` from the back (0) to the door (1). */
-function tarpOver(b: Build, M: CampMats, L: ShelterLook, done: boolean, at: (u: number, v: number) => V) {
+/** Which rows of a pitched tarp have an eyelet in its sides (`CLOTH` draws them), near enough. */
+const EYELETS = [4, 10, 14, 18, 24];
+/** What the snow lying on a tarp weighs, kg a square metre, by how deep it is (`ShelterLook.snow`): most of it slides off one. */
+const SNOWED = [0, 3, 7, 12];
+/** Your tarp stretched over the roof (never a cabin's), tied along the ridge, at its corners and halfway along its sides. `at`: where each part of it lies, `u` from side to side (-1..1) and `v` from the back (0) to the door (1); `cords`: where (z) cords are hauled over it; `deep`: how deep (metres) the snow lies that's drawn on top of it, which no wind lifts. */
+function tarpOver(b: Build, M: CampMats, L: ShelterLook, done: boolean, cords: number[], at: (u: number, v: number) => V, deep = 0) {
   if (!done || !L.tarp) return;
-  const free = L.snow ? 0.3 : 1; // snow lying on it holds it still
-  b.add(M.tarp, sheet(24, 12, (across, down) => { const u = across * 2 - 1, v = 1 - down, side = Math.abs(u); return { at: at(u, v), free: free * Math.pow(side, 0.8) * (1 - Math.pow(side, 6) * Math.pow(Math.abs(v * 2 - 1), 3)), foot: side }; })); // tied along the ridge and at its corners
+  b.add(M.tarp, sheet(28, 16, (across, down) => { const u = across * 2 - 1, v = 1 - down, side = Math.abs(u), p = at(u, v); return { at: p, foot: side, tied: side < 0.01 || side > 0.99 && Math.abs(v * 2 % 1) < 0.01, inn: 0.004, out: deep ? 0.004 : 0.6 }; }, { load: deep * 120 || SNOWED[L.snow], backed: true, bars: cords.map((z) => ({ from: [-9, z], to: [9, z], over: true })) }));
 }
 /** Where the cords over each kind of shelter that's lashed down (rules: `lash`) cross it, as shares of its length back from its door (or of half its width, for a lean-to), and how far out from its middle (or in front) they're pegged. The first is the one your hands throw. */
 const LASHED: Record<string, { at: readonly number[]; out: number }> = { aframe: { at: [0.16, 0.5, 0.84], out: 2.2 }, debris: { at: [0.12, 0.52], out: 1.65 }, leanto: { at: [0.52, -0.52], out: -0.75 } };

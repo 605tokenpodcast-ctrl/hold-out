@@ -137,6 +137,8 @@ export interface Patch {
   near?: [number, number];
   /** Extra vertex attributes to hand on. */
   vpars?: string; vmain?: string;
+  /** Extra code once the joints have moved a corner (`transformed`, before it's seen from the eye). */
+  after?: string;
   pars?: string;
   uniforms?: Record<string, THREE.IUniform>;
   /** Code that looks a picture up a little to one side (`gUv`), so that what's painted on it stirs in the wind (`stirred` in ./wind.ts). Needs `sway`. */
@@ -214,6 +216,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
           ${home ? 'vHome = aHome;' : ''}
           vWP = (modelMatrix * wpp).xyz; vWN = normalize(mat3(modelMatrix) * wnn);
         }`);
+    if (p.after) sh.vertexShader = sh.vertexShader.replace('#include <skinning_vertex>', `#include <skinning_vertex>\n${p.after}`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uSnow; uniform float uRime; uniform vec3 uEye; uniform vec3 uMe; uniform vec3 uWork; uniform float uCut, uSoft; uniform vec3 uSunD, uSunC, uGlow, uSkyC, uBounce, uAir; uniform float uGlowK, uHaze, uMist, uRained, uSheen, uShed, uGlaze, uThaw; float gGloss = 0.0, gGrain = 0.0, gMetal = 0.0;
@@ -448,6 +451,8 @@ export class Build {
       const mesh = new THREE.Mesh(mergeGeometries(list)!, mat);
       // Every corner of it says whether it's a shelter's, the rest of a camp's too: a corner that didn't say would be read as whatever was last said in that slot.
       if (HOME.has(mat)) { const says = new Uint8Array(mesh.geometry.attributes.position.count); let at = 0; for (const g of list) says.fill(g.userData.home as number, at, at += g.attributes.position.count); mesh.geometry.setAttribute('aHome', new THREE.BufferAttribute(says, 1, true)); }
+      // Tarps among them: whose corners are whose (./pitched.ts moves them).
+      { let at = 0; const hangs = []; for (const g of list) { if (g.userData.hangs) hangs.push({ ...g.userData.hangs, at }); at += g.attributes.position.count; } if (hangs.length) mesh.geometry.userData.hangs = hangs; }
       mesh.castShadow = cast; mesh.receiveShadow = receive;
       out.add(mesh);
     }

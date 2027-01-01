@@ -188,6 +188,10 @@ off it makes gusts of its own. `blowOn` is called once a picture. What sits in a
 `brush.ts` is how what grows low gives way to you, an animal or the sled: a map of the ground round you, in quarter metres, of which way and how far everything there is bent. Each bent spot is a small spring that swings
 back once it's let go; grass stays half down where a foot fell for the better part of a minute (`RISES`). What goes through is whatever has a shade under it (`footing`), so a new animal needs nothing more. `gives` in a `Sway` says how readily
 a plant bends; bushes and a spruce's low boughs are pushed aside below head height.
+`drape.ts` is cloth: a net of small weights held together by its threads (XPBD, 300 small steps a second), pushed by the same wind (`FULL` m/s at its hardest) and the eddies in it. Two things are made of it. `pitched.ts` is the tarps: what's tied is in `sheet`'s
+`tied`, what they lie on and what's hauled over them are `Bar`s, so a tarp bellies between its poles but never lets one through, and snow on it weighs it down; only those within 34 m move, and from the third pace step down with half the weights each way.
+`skirt.ts` is the skirt of your coat and the medics': a ring of weights cut from the model (`cut`), hung on the belt, kept off the legs and the ground. How far each weight is from where the joints would have it goes to the shader in a small picture (`uDrape`),
+and its shadow's shader reads the same one, so there is one more shader for shadows and no more. Sat right down or lying, it fades back to the joints alone (`amount`); so it does for a moment if it's ever thrown inside out. `tests/drape.check.ts` takes it through every job there is.
 `glow.ts` lays the halo round fires, embers, northern lights and a low sun over the finished picture, on the first three pace
 steps only and never by day. It is not for showing how the survivor is doing.
 `shimmer.ts` is the hot air that wavers over the two nearest fires. How high, how wide and how hard it bends what's behind it goes by the fire
