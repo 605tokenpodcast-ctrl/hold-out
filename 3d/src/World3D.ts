@@ -1695,8 +1695,8 @@ export default class World3D implements World {
     if (this.mark.visible) this.mark.scale.setScalar(1 + 0.08 * Math.sin(this.now / 160));
     // Night eyes: the darker it is, the longer the exposure, so a moonlit shore still reads.
     // And under close trees they open up a little more, slowly.
-    this.wide += (mix(mix(1.14, 1.35, dark), 1, ease(0.2, 0.75, open)) - this.wide) * (this.frames ? Math.min(1, dt * 0.6) : 1);
-    this.sky.shot = mix(2.95, 2.75, dark) * this.wide * (1 - mix(0.34, 0.24, dark) * U.snow.value) * (1 - 0.24 * U.snow.value * this.sky.air.grey * (1 - this.sky.storm) * (1 - dark)); r.toneMappingExposure = exposed(this.sky.shot, dark); // under cloud snow is lit alike all over: any brighter and its hollows are lost
+    this.wide += (mix(mix(1.2, 1.35, dark), 1, ease(0.2, 0.75, open)) - this.wide) * (this.frames ? Math.min(1, dt * 0.6) : 1);
+    this.sky.shot = 2.75 * this.wide * (1 - mix(0.50, 0.24, dark) * U.snow.value) * (1 - 0.08 * U.snow.value * this.sky.air.grey * (1 - this.sky.storm) * (1 - dark)); r.toneMappingExposure = exposed(this.sky.shot, dark); // under cloud snow is lit alike all over: any brighter and its hollows are lost
     this.pressed.draw(r, this.own, C.position, this.tracks.played, this.grooves.till, `${this.drifts.rev}|${this.land.finerRev}`);
     this.frames++;
     // Under a storm's sky the sun throws next to no shadow, so there it's worked out only now and then.

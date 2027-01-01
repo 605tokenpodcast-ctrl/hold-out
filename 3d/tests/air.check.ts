@@ -41,23 +41,23 @@ describe('the picture', () => {
     expect(g[0]).toBeLessThan(0.02); expect(g[3]).toBeGreaterThan(0.3); expect(g[3]).toBeLessThan(0.55); expect(g[6]).toBeGreaterThan(0.95);
     const [r, , b] = shown([0.3, 0.3, 0.3], 1); expect(Math.abs(r - b)).toBeLessThan(0.02);
   });
-  it('by day brings snow in the sun near to white, never past what lies brighter, and leaves the shade as it was', () => {
-    let was = -1; const grey = (v: number) => shown([v, v, v], 2.95)[1];
+  it('by day shows snow in the sun pale but not burnt out, never past what lies brighter, and leaves the shade dark', () => {
+    let was = -1; const grey = (v: number) => shown([v, v, v], 2.75)[1];
     for (let e = -8; e <= 4; e += 0.05) { const v = grey(2 ** e); expect(v).toBeGreaterThanOrEqual(was); expect(v).toBeLessThanOrEqual(1); was = v; }
-    expect(grey(0.6)).toBeGreaterThan(0.9); expect(grey(0.6)).toBeLessThan(0.97); expect(grey(0.05)).toBeLessThan(0.36);
+    expect(grey(0.6)).toBeGreaterThan(0.84); expect(grey(0.6)).toBeLessThan(0.92); expect(grey(0.05)).toBeLessThan(0.38); // (photographs at Lake Clark: 0.78 to 0.92)
     const src = THREE.ShaderChunk.tonemapping_pars_fragment; // the same sums, and none of it by night or in a room
-    expect(src).toMatch(/each = .*smoothstep\( 0\.42, 0\.86, color \), whole = color \/ .*smoothstep\( 0\.42, 0\.86, bright \)/); expect(src).toMatch(/color \+= mix\( each, whole, smoothstep\( 0\.0, 0\.12, color\.r - color\.b \) \) \* 0\.70 \* \( 1\.0 - soft \)/);
+    expect(src).toMatch(/each = .*smoothstep\( 0\.46, 0\.96, color \), whole = color \/ .*smoothstep\( 0\.46, 0\.96, bright \)/); expect(src).toMatch(/color \+= mix\( each, whole, smoothstep\( -0\.02, 0\.12, color\.r - color\.b \) \) \* 0\.52 \* \( 1\.0 - soft \)/);
   });
   it("doesn't turn what's tan yellow in the sun: fur, logs, dry grass and skin only pale as they brighten", () => {
     const sat = (c: readonly number[]) => 1 - Math.min(...c) / Math.max(...c);
     for (const tan of [[0.42, 0.31, 0.2], [0.5, 0.36, 0.26], [0.36, 0.3, 0.2]]) {
       let was = -1, low = 1; // more light only ever makes it paler, and never darker
-      for (let e = -3; e <= 1; e += 0.05) { const c = shown(tan.map((v) => v * 2 ** e), 2.95); expect(sat(c)).toBeLessThan(low + 0.02); low = Math.min(low, sat(c)); expect(c[1]).toBeGreaterThanOrEqual(was); was = c[1]; }
+      for (let e = -3; e <= 1; e += 0.05) { const c = shown(tan.map((v) => v * 2 ** e), 2.75); expect(sat(c)).toBeLessThan(low + 0.02); low = Math.min(low, sat(c)); expect(c[1]).toBeGreaterThanOrEqual(was); was = c[1]; }
     }
   });
   it('tells the shaders in one number how bright, how dark it is out, and whether this is a room', () => {
     const dim = (e: number) => Math.floor(e / 16) / 32;
-    for (const e of [0.8, 2, 2.95 * 1.35]) { for (const d of [0, 0.5, 1]) { expect(exposed(e, d) % 16).toBeCloseTo(e, 5); expect(dim(exposed(e, d))).toBeCloseTo(d, 5); } expect(indoors(e) % 16).toBeCloseTo(e, 5); expect(dim(indoors(e))).toBeGreaterThan(1.01); }
+    for (const e of [0.8, 2, 2.75 * 1.35]) { for (const d of [0, 0.5, 1]) { expect(exposed(e, d) % 16).toBeCloseTo(e, 5); expect(dim(exposed(e, d))).toBeCloseTo(d, 5); } expect(indoors(e) % 16).toBeCloseTo(e, 5); expect(dim(indoors(e))).toBeGreaterThan(1.01); }
   });
   it("still finds the engine's spotlight, so the headlamp lights a stone a stride ahead no more than three times as much as the ground six metres on", () => {
     expect(lampSpread).toBe(true);

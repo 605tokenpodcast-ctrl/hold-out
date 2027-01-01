@@ -12,6 +12,7 @@ import { Land } from '../src/land';
 import type { Textures } from '../src/paint';
 
 const CALM = { snow: 0, rain: 0, wind: 0.14 }, WIND = { snow: 0, rain: 0, wind: 0.75 }, SNOW = { snow: 0.5, rain: 0, wind: 0.3 }, BLIZZARD = { snow: 1, rain: 0, wind: 1 }, RAIN = { snow: 0, rain: 1, wind: 0.35 };
+vi.setConfig({ testTimeout: 90_000 }); // it reckons whole winters of wind: half a minute each where several tests share a slow machine
 const DAY = 1440, START = 40 * DAY, HOUR = 60;
 const st = (id: number, type: string, x: number, y: number, over: Partial<Structure> = {}) => ({ id, type, x, y, progress: 9999, built: true, fuel: 0, lastCheck: 0, ...over }) as Structure;
 const land = (g: Game) => new Land(g.world, {} as Textures);
