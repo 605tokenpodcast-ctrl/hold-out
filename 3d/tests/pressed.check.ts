@@ -100,7 +100,7 @@ describe('what the shaders are made of', () => {
   });
   it('what grows low goes down with the snow; a tree does not', () => {
     const low = shader(patch(new THREE.MeshLambertMaterial(), { key: 'pressed-low', fade: [20, 29] })), tree = shader(patch(new THREE.MeshLambertMaterial(), { key: 'pressed-tree' }));
-    expect(low.vertexShader).toContain('float sunk = min(pressed('); expect(low.uniforms.uDown).toBe(P.down); expect(tree.vertexShader).not.toContain('pressed(');
+    expect(low.vertexShader).toContain('float sunk = min(pressed('); expect(low.vertexShader).toContain('-pressed(instanceMatrix[3].xz, 0.5)'); expect(low.uniforms.uDown).toBe(P.down); expect(tree.vertexShader).not.toContain('pressed(');
   });
 });
 
