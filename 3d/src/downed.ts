@@ -39,13 +39,13 @@ export function poseOf(m: Creature): Pose { m.root.updateMatrixWorld(true); retu
 const kind = (n: string) => n.replace(/(?<=^[FH])[LR]/, '');
 interface Shape { mid: THREE.Vector3; inertia: THREE.Matrix3; feels: THREE.Vector3[]; thick: number }
 const shapes = new Map<string, Shape[]>();
-/** What of it hangs on each joint: its middle, how it spins for each kilogram, and where it touches the ground. Worked out once for each kind. */
+/** What of it hangs on each joint: its middle, how it spins for each kilogram, and where it touches the ground (the rump at more places: it's what comes down first when the back end tips over). Worked out once for each kind. */
 function shapesOf(m: Creature): Shape[] {
   const had = shapes.get(m.kind); if (had) return had;
   const { joints, skins, inverses } = m.built, pts: number[][] = joints.map(() => []), p = V();
   for (const o of skins) { const at = o.geometry.attributes, I = at.skinIndex, W = at.skinWeight; for (let i = 0; i < at.position.count; i++) { let k = 0, w = 0; for (let j = 0; j < 4; j++) { const q = W.getComponent(i, j); if (q > w) { w = q; k = I.getComponent(i, j); } } p.fromBufferAttribute(at.position, i).applyMatrix4(o.bindMatrix).applyMatrix4(inverses[k]); pts[k].push(p.x, p.y, p.z); } }
   const out = joints.map((b, j): Shape => {
-    const l = pts[j], n = b.name, leg = /^[FH][LR]/.test(n), head = n === 'head', around: [number, number, number][] = leg ? [[1, -0.4, 0], [-1, -0.4, 0], [0, -0.5, 1], [0, -0.5, -1]] : [[1, 0, 0], [-1, 0, 0], [0, -1, 0], [0, 1, 0], [1, 1, 0], [-1, 1, 0], [1, -1, 0], [-1, -1, 0], [1, 0, 1], [-1, 0, 1], [1, 0, -1], [-1, 0, -1], ...(head ? [[0, -1, -1], [0, 0, -1], [1, 1, -1], [-1, 1, -1]] as [number, number, number][] : [])];
+    const l = pts[j], n = b.name, leg = /^[FH][LR]/.test(n), head = n === 'head', around: [number, number, number][] = leg ? [[1, -0.4, 0], [-1, -0.4, 0], [0, -0.5, 1], [0, -0.5, -1]] : [[1, 0, 0], [-1, 0, 0], [0, -1, 0], [0, 1, 0], [1, 1, 0], [-1, 1, 0], [1, -1, 0], [-1, -1, 0], [1, 0, 1], [-1, 0, 1], [1, 0, -1], [-1, 0, -1], ...(head ? [[0, -1, -1], [0, 0, -1], [1, 1, -1], [-1, 1, -1]] as [number, number, number][] : []), ...(n === 'pelvis' ? [[0, 0, 1], [0, 1, 1], [1, 1, 1], [-1, 1, 1]] as [number, number, number][] : [])];
     if (l.length < 12) return { mid: V(), inertia: new THREE.Matrix3().identity().multiplyScalar(4e-4), feels: [], thick: 0.02 };
     const { mid, inertia } = weigh(l, 1, 0.05), feels: THREE.Vector3[] = []; let thick = 0; for (let i = 0; i < l.length; i += 3) thick += Math.abs(l[i] - mid.x) / (l.length / 3);
     for (const [x, y, z] of around) { let best = -Infinity, at = 0; for (let i = 0; i < l.length; i += 3) { const d = (l[i] - mid.x) * x + (l[i + 1] - mid.y) * y + (l[i + 2] - mid.z) * z; if (d > best) { best = d; at = i; } } const q = V(l[at], l[at + 1], l[at + 2]); if (!feels.some((f) => f.distanceTo(q) < 0.015)) feels.push(q); }
