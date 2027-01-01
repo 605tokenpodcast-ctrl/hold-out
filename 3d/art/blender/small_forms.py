@@ -165,16 +165,16 @@ def hare_ear_(p):
     hw = w * np.interp(k, [0, 0.2, 0.4, 0.58, 0.75, 0.87, 0.95, 1], [0.6, 0.76, 0.95, 1.0, 0.88, 0.66, 0.38, 0.05]); v = v - 0.75 * u * u / w * (1 - 0.3 * k); return smax(smax(np.abs(v) - 0.0034, (np.abs(u) - hw) * 0.85, 0.002), np.maximum(-t * l - 0.01, (t - 1) * l), 0.003)
 def col_hare(p, n):
     """White, not grey: the grey of the wool shows where the long hairs part, and there's straw on the feet, the brow and the nose."""
-    y, z = p[:, 1], p[:, 2]; o = hare_o(p); q = mirror(o); ox, oy, oz = q.T; c = np.tile(rgb('#ecebe7'), (len(p), 1)); hd = step(-0.11, -0.17, z) * step(0.24, 0.27, y); g, part = along(p, 210, 5), along(p + 0.7, 75, 3.2); up = step(-0.3, 0.7, n[:, 1])
-    c = lay(c, '#968d80', step(0.15, 0.95, part) * step(0.05, 0.1, y) * (1 - 0.6 * hd) * (0.06 + 0.2 * up)); c = lay(c, '#6f665b', step(0.45, 1.0, g) * up * step(0.1, 0.16, y) * (1 - 0.7 * hd) * 0.1)
-    c = lay(c, '#b89f7e', step(0.05, 0.012, y + 0.008 * g) * 0.6); c = lay(c, '#c3ad90', hd * step(0.02, 0.04, oy) * step(0.01, -0.03, oz) * 0.2); c = lay(c, '#a98a69', hd * bump(oz, -0.077, 0.012) * step(0.012, 0.004, ox) * step(-0.018, -0.009, oy) * 0.65)
-    e = far(q, H_EYE); c = lay(c, '#c9b397', hd * bump(e, 0.0185, 0.0045) * 0.35); c = lay(c, '#2a1d16', step(0.0108, 0.0082, e) * 0.9)
+    y, z = p[:, 1], p[:, 2]; o = hare_o(p); q = mirror(o); ox, oy, oz = q.T; c = np.tile(rgb('#eeeff1'), (len(p), 1)); hd = step(-0.11, -0.17, z) * step(0.24, 0.27, y); g, part = along(p, 210, 5), along(p + 0.7, 75, 3.2); up = step(-0.3, 0.7, n[:, 1])
+    c = lay(c, '#93918d', step(0.15, 0.95, part) * step(0.05, 0.1, y) * (1 - 0.6 * hd) * (0.06 + 0.2 * up)); c = lay(c, '#6d6a66', step(0.45, 1.0, g) * up * step(0.1, 0.16, y) * (1 - 0.7 * hd) * 0.1)
+    c = lay(c, '#c6b69f', step(0.05, 0.012, y + 0.008 * g) * 0.5); c = lay(c, '#c9bfb0', hd * step(0.02, 0.04, oy) * step(0.01, -0.03, oz) * 0.2); c = lay(c, '#a98a69', hd * bump(oz, -0.077, 0.012) * step(0.012, 0.004, ox) * step(-0.018, -0.009, oy) * 0.65)
+    e = far(q, H_EYE); c = lay(c, '#cfc4b5', hd * bump(e, 0.0185, 0.0045) * 0.35); c = lay(c, '#2a1d16', step(0.0108, 0.0082, e) * 0.9)
     for i in range(3):
         for j in range(4): c = lay(c, '#6d5f52', hd * bump(far(q, (0.0145 + 0.0022 * j, -0.0165 - 0.0042 * i, -0.0835 + 0.0065 * j)), 0, 0.0013) * 0.5)                     # where the whiskers root
     c = lay(c, '#6e5348', step(0.0085, 0.004, np.hypot(ox, (oy + 0.0145) * 1.3) + 9 * np.maximum(oz + 0.082, 0)) * 0.85); c = lay(c, '#54443b', bump(ox, 0, 0.0012) * step(-0.078, -0.086, oz) * step(-0.016, -0.02, oy) * step(-0.034, -0.03, oy) * 0.7); return lay(c, '#54443b', bump(oy, hare_lip(oz), 0.0014) * step(-0.066, -0.08, oz) * hd * 0.4)
 def col_hare_ear(p, n):
     """White with a grey hollow, and only the edge of the tip black."""
-    a, b, w = H_EAR; o = mirror(p - HH); f = step(0.1, -0.6, 0.8 * n[:, 2] - 0.6 * n[:, 0] * np.sign(p[:, 0])); ax = b - a; l = np.linalg.norm(ax); t = (o - a) @ ax / l / l; s = np.cross(ax, [0.75, 0, -1.0]); s /= np.linalg.norm(s); u = ((o - a) @ s) / w; g = noise(p * A([1, 0.25, 1]), 300, 3); c = np.tile(rgb('#d3cfc7'), (len(p), 1))
+    a, b, w = H_EAR; o = mirror(p - HH); f = step(0.1, -0.6, 0.8 * n[:, 2] - 0.6 * n[:, 0] * np.sign(p[:, 0])); ax = b - a; l = np.linalg.norm(ax); t = (o - a) @ ax / l / l; s = np.cross(ax, [0.75, 0, -1.0]); s /= np.linalg.norm(s); u = ((o - a) @ s) / w; g = noise(p * A([1, 0.25, 1]), 300, 3); c = np.tile(rgb('#d3d1cd'), (len(p), 1))
     c = lay(c, '#5d534b', f * step(0.62, 0.1, np.abs(u) + 0.25 * g) * bump(t, 0.5, 0.36) * 0.8); c = lay(c, '#b39c80', (1 - f) * step(0.25, 0.7, t) * 0.4); return lay(c, '#14100d', step(0.88, 0.96, t + 0.07 * u + 0.05 * g + 0.02 * (1 - f)) * 0.96)
 def hare_flow(p):
     """How the long hair lies: back along the spine and hanging down the sides and the breast, over the toes on the feet."""
