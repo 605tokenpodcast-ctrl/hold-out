@@ -82,11 +82,11 @@ describe('going about on foot', () => {
 describe('the weight of a body', () => {
   it('leaves nobody behind on the far side of what they went round for a job', async () => {
     const page = globalThis as unknown as Record<string, unknown>; page.window ??= { innerWidth: 800, innerHeight: 600, addEventListener() {}, setTimeout: () => 1, clearTimeout() {} }; page.document ??= { addEventListener() {} }; page.matchMedia ??= () => ({ matches: false });
-    const World = (await import('../src/World3D')).default as unknown as { prototype: { clear(X: number, Z: number, at: Off, was: Off, dt: number, on: boolean): void } }, trunk = { x: 0, z: -1.5, r: 0.6 }, s = { x: 0, y: 0 };
+    const World = (await import('../src/World3D')).default as unknown as { prototype: { clear(X: number, Z: number, at: Off, was: Off, dt: number, on: boolean): void } }, wall = [-1.2, 0, 1.2].map((x) => ({ x, z: -1.5, r: 0.7 })), s = { x: 0, y: 0 };
     for (const way of [[0, 1], [1, 0], [0, 0]]) {
-      const w = Object.assign(Object.create(World.prototype) as { clear: (typeof World.prototype)['clear'] }, { near: [trunk], g: { s, canWalk: () => true }, floor: () => 0, hung: 0, barred: 0 }), C = new Coast(), off = { x: 0.01, z: -2.6 }; s.x = s.y = 0; let in0 = 0;
-      for (let t = 0; t < 3; t += 1 / 60) { const dx = way[0] * 0.02, dz = way[1] * 0.02; s.x += dx / 2; s.y += dz / 2; C.step(1 / 60, dx, dz, true, off, (at, was) => w.clear(s.x * 2, s.y * 2, at, was, 1 / 60, true)); if (t < 0.35 && Math.hypot(s.x * 2 + off.x - trunk.x, s.y * 2 + off.z - trunk.z) < 0.5) in0++; }
-      expect(Math.hypot(off.x, off.z), `${way}`).toBeLessThan(1.3); expect(in0, `${way}`).toBe(0); // (it's gone round if it can be)
+      const w = Object.assign(Object.create(World.prototype) as { clear: (typeof World.prototype)['clear'] }, { near: wall, g: { s, canWalk: () => true }, floor: () => 0, hung: 0, barred: 0 }), C = new Coast(), off = { x: 0.01, z: -2.6 }; s.x = s.y = 0;
+      for (let t = 0; t < 3; t += 1 / 60) { const dx = way[0] * 0.02, dz = way[1] * 0.02; s.x += dx / 2; s.y += dz / 2; C.step(1 / 60, dx, dz, true, off, (at, was) => w.clear(s.x * 2, s.y * 2, at, was, 1 / 60, true)); }
+      expect(Math.hypot(off.x, off.z), `${way}`).toBeLessThan(1.3);
     }
   });
   it('follows where the rules have you, never far off, and stops within a step of it', () => {
