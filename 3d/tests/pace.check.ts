@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Backlog, Pace, STEPS, carried, timeFrames } from '../src/pace';
+import { Backlog, Pace, STEPS, carried, nowAt, timeFrames } from '../src/pace';
 
 const make = (saved: string | null = null, phone = true) => { let v = saved; return { p: new Pace({ get: () => v, set: (x) => { v = x; } }, phone), saved: () => v }; };
 /** Runs seconds of frames whose time depends on the step it's on. */
@@ -73,11 +73,21 @@ describe('keeping it smooth', () => {
     while (t < 90000) { const d = p.half ? 33.3 : cost(p.level); if (!p.half) full += d; p.tick(d); t += d; }
     expect(p.half).toBe(true); expect(saved()).toMatch(/h0$/); expect(full).toBeLessThan(6000);
   });
-  it('measures again a device that saved half speed under the old key, and keeps the rest', () => {
-    expect(carried(null, '4h20810')).toBeNull(); expect(carried(null, '1')).toBe('1'); expect(carried('5h3', '1')).toBe('5h3'); expect(carried(null, null)).toBeNull();
+  it('measures again a device that had settled low under the old key, and keeps the rest', () => {
+    expect(carried(null, '4h20810')).toBeNull(); expect(carried(null, '6')).toBeNull(); expect(carried(null, '0')).toBe('0'); expect(carried(null, '1')).toBe('1'); expect(carried('5h3', '1')).toBe('5h3'); expect(carried(null, null)).toBeNull();
   });
   it('at half speed, one rough moment does not cost detail', () => {
     const { p } = make('4h0'); expect(p.half).toBe(true); run(p, 6, () => 33.3); for (let i = 0; i < 40; i++) p.tick(i % 3 ? 33.3 : 66.7); run(p, 6, () => 33.3); expect(p.level).toBe(4);
+  });
+  it('gets up from the lowest step again though the game itself makes a frame late now and then', () => {
+    // A phone whose chip could do more, with a late frame or two in every window (the game's own work, the same at every step).
+    for (const [saved, on, off] of [['6', 16.7, 50], ['6h0', 33.3, 66.7]] as const) {
+      const { p } = make(saved); let i = 0; for (let t = 0; t < 240000;) { const d = i++ % 22 ? on : off; p.tick(d); t += d; } expect(p.level).toBeLessThanOrEqual(2);
+    }
+  });
+  it('tries a step that turns out too much once, and then leaves it', () => {
+    const { p } = make('6'); let i = 0, slow = 0, t = 0; // (the fourth step and below keep up but for a hitch; above it every other frame is late)
+    for (; t < 600000;) { const d = i++ % 22 === 0 ? 50 : p.level < 3 && i % 2 ? 33.3 : 16.7; if (p.level < 3) slow += d; p.tick(d); t += d; } expect(p.level).toBe(3); expect(slow).toBeLessThan(8000);
   });
   it('holds a frame back when the chip falls behind, instead of letting them pile up', () => {
     // Refreshes every 16.7 ms, a frame every other one, each taking the chip `cost` ms.
@@ -97,4 +107,8 @@ describe('keeping it smooth', () => {
     const { p } = make('4h0'); let i = 0; for (let t = 0; t < 9000;) { const d = i++ % 4 ? 33.3 : 50; p.tick(d); t += d; } expect(p.level).toBe(5);
     const now = make('4h0'); for (let n = 0; n < 400; n++) now.p.tick(n % 8 ? 33.3 : 50); expect(now.p.level).toBe(4); // but not for one now and then
   });
+});
+it('tells a player how finely the game is drawn, and how smoothly once that is known', () => {
+  const { p } = make('6'); expect(nowAt(p)).toBe('Detail now: 1 of 7. It sets itself by what your device can keep up with.');
+  run(p, 6, () => 16.7); expect(nowAt(p)).toBe('Detail now: 1 of 7, 60 pictures a second. It sets itself by what your device can keep up with.');
 });

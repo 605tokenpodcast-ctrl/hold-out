@@ -156,10 +156,10 @@ export const CLOUDS = `
 interface Key { rt: THREE.WebGLRenderTarget; x: number; z: number }
 /**
  * How many dots a picture of the sky has, in how many strips it's drawn, and how many steps are taken through the cloud, by the pace step. From the third step on
- * (where phones begin) a picture is spread over two and a half times as many frames as on the first two: a strip for each frame took a quarter of all the drawing there,
+ * (where phones begin) a picture is spread over some four times as many frames as on the first two: a strip for each frame took a quarter of all the drawing there,
  * and between two pictures the clouds are moved on by the wind all the same.
  */
-export const SIZES = [[3072, 768, 72, 96], [2048, 512, 64, 96], [2048, 512, 240, 80], [1024, 256, 160, 72], [1024, 256, 160, 64], [1024, 256, 200, 56], [768, 192, 200, 48]] as const;
+export const SIZES = [[3072, 768, 72, 96], [2048, 512, 64, 96], [2048, 512, 400, 80], [1024, 256, 320, 72], [1024, 256, 320, 64], [1024, 256, 400, 56], [768, 192, 400, 48]] as const;
 /** The quick one a run starts with, and after time has jumped. */
 const QUICK = [512, 128] as const;
 const FLAT = 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -217,7 +217,7 @@ export class CloudSky {
     L.kindA.value.set(k.base, k.deep, k.cover, k.even); L.kindB.value.set(k.size, k.ragged, k.dense, 0); L.sun.value.copy(sun); if (sun.y < 0) L.sun.value.y = Math.max(sun.y, -0.025); L.sun.value.normalize(); L.from.value.set(me.x - mid, me.z - mid);
     SKY.cirrusAt.value.set(SKY.cirrusAt.value.x + on * 0.0006, SKY.cirrusAt.value.y + on * 0.00018, k.high); SKY.cloudMid.value = k.base + k.deep * 0.35;
     this.want = SIZES[level] ?? SIZES[6]; // (a picture that's begun is finished as it was begun)
-    if (jumped || this.stale || !this.newer) this.whole(r, QUICK); else this.more(r);
+    if (jumped || this.stale || !this.newer) this.whole(r, QUICK); else this.more(r, fast > 2 && this.sizeOf[2] > 100 ? 2 : 1); // (two strips while the clock runs, or the morning would come to last evening's sky)
     const { older: a, newer: b } = this; SKY.cloudGo.value.set(this.went.x - a!.x, this.went.y - a!.z, this.went.x - b!.x, this.went.y - b!.z);
     SKY.cloudT.value = a === b ? 0 : this.shown + (1 - this.shown) * this.strip / this.sizeOf[2];
     if (this.frames++ % (level < 3 ? 3 : 16) === 0) this.shadow(r);
@@ -237,13 +237,13 @@ export class CloudSky {
     return { rt, x: this.went.x, z: this.went.y };
   }
   /** One more strip of the next picture. When that's done it's the newer, and the older one, faded away by now, is there to draw in again. */
-  private more(r: THREE.WebGLRenderer) {
+  private more(r: THREE.WebGLRenderer, by: number) {
     // A device that has just stepped down is short of time now: the big picture it had begun would go on costing it what it did for seconds more, and it would step down again for that.
     if (this.next && this.want[0] < this.sizeOf[0]) { this.shown += (1 - this.shown) * this.strip / this.sizeOf[2]; this.next.rt.dispose(); this.next = null; }
-    if (!this.next) { const [w, h, n, k] = this.want; this.sizeOf = this.older === this.newer && n > 100 ? [w, h, Math.round(n / 2.5), k] : this.want; } // (sooner while only the quick one is there to see)
-    const [w, h, many] = this.sizeOf, q = this.next ??= this.begin(w, h), from = Math.floor(w * this.strip / many), to = Math.floor(w * (this.strip + 1) / many);
+    if (!this.next) { const [w, h, n, k] = this.want; this.sizeOf = this.older === this.newer && n > 100 ? [w, h, Math.round(n / 4), k] : this.want; } // (sooner while only the quick one is there to see)
+    const [w, h, many] = this.sizeOf, q = this.next ??= this.begin(w, h), from = Math.floor(w * this.strip / many), to = Math.floor(w * Math.min(many, this.strip + by) / many);
     q.rt.scissorTest = true; q.rt.scissor.set(from, 0, to - from, h); this.run(r, this.draw, q.rt); q.rt.scissorTest = false;
-    if (++this.strip < many) return;
+    if ((this.strip += by) < many) return;
     if (this.older !== this.newer) this.spare = this.older!.rt; this.older = this.newer; this.newer = q; this.next = null; this.strip = this.shown = 0; this.show(); this.read(r);
   }
   private show() { SKY.cloudA.value = this.older!.rt.texture; SKY.cloudB.value = this.newer!.rt.texture; }

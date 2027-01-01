@@ -15,10 +15,10 @@ export const STEPS: Step[] = [
   { px: 0.4, shadows: 0, mirror: false, glow: false, reach: 34, near: 9, fine: 4 },
 ];
 /** Renamed when drawing gets much cheaper, so devices that settled low before are measured afresh. */
-const KEY = 'holdout3d.pace4', WINDOW = 1500;
-/** The one before: its half speeds may come from a card timed before it was well awake, so only its full speeds count. */
-const OLD = 'holdout3d.pace3';
-export const carried = (now: string | null, old: string | null) => now ?? (old?.includes('h') ? null : old);
+const KEY = 'holdout3d.pace5', WINDOW = 1500;
+/** The one before: a device that was up to everything then still is. The rest is measured afresh: a low step was hard to climb up from again. */
+const OLD = 'holdout3d.pace4';
+export const carried = (now: string | null, old: string | null) => now ?? (old === '0' || old === '1' ? old : null);
 
 /** A device that draws a frame in so many milliseconds is up to everything. */
 const QUICK = 15;
@@ -77,6 +77,8 @@ export class Pace {
   /** Average frame time before each step down in this run of steps, to notice a screen that's simply capped (power saving). */
   private trail: { level: number; ms: number }[] = [];
   private capped = 0;
+  /** Pictures a second of late, for the More menu. */
+  rate = 0;
 
   /** `calm`: no more than 60 frames a second, on a phone whose screen would take 120: twice the work is hardly to be seen in so quiet a game, but heats it till it slows itself down, and empties its battery. (A screen of 90 gets its 90.)
    * `day` counts days: half speed is remembered for a day or so, then full speed gets another try. */
@@ -112,7 +114,7 @@ export class Pace {
     this.t += ms; this.times.push(ms);
     if (this.t < WINDOW) return;
     const a = this.times.sort((x, y) => x - y), mid = a[a.length >> 1], mean = this.t / a.length, late = a.filter((x) => x > (this.half ? 45 : 21)).length / a.length;
-    this.times = []; this.t = 0;
+    this.times = []; this.t = 0; this.rate = Math.round(1000 / mean);
     const slow = late > (this.half ? 0.18 : 0.22) || mean > (this.half ? 40 : 20.5);
     if (this.trying) { this.trying = false; if (slow) { this.guessed = ++this.failed < 2; this.half = true; this.best = 2; this.go(this.level); return; } this.best = 0; } // guessed right: straight back, and one more try in case something else was in the way
     if (this.capped && mean < this.capped * 1.15) return;
@@ -121,9 +123,11 @@ export class Pace {
     // At half speed frames are held back as soon as the chip falls behind (Backlog), so one in five late means it's over its time.
     if (slow) { this.good = 0; if (++this.bad >= (this.trust ? 3 : mean > (this.half ? 55 : 24) ? 1 : 2)) this.down(mean, mid); return; }
     this.bad = 0; this.trail.length = 0;
-    if (late > 0.03) { this.good = 0; return; }
-    if (this.half && this.guessed) { if (++this.good >= (this.failed ? 20 : 2)) { this.half = false; this.trying = true; this.go(this.level); } return; }
-    if (this.level > this.best && ++this.good >= (this.guessed || this.trust ? 4 : 14)) { this.tried = true; this.go(this.level - 1); }
+    // A few late frames among many on time are as a rule the game's own work (a tree felled, more land coming into sight) and not the drawing. They used to start the count again, and a phone
+    // that has a few in every second or two never got up from the lowest step (owner's Galaxy A37, Jan 1). Now they only make it wait longer.
+    if (late > 0.12) { this.good = 0; return; } const well = late > 0.03 ? 0.5 : 1;
+    if (this.half && this.guessed) { if ((this.good += well) >= (this.failed ? 20 : 2)) { this.half = false; this.trying = true; this.go(this.level); } return; }
+    if (this.level > this.best && (this.good += well) >= (this.guessed || this.trust ? 4 : 14)) { this.tried = true; this.go(this.level - 1); }
   }
   private down(mean: number, mid: number) {
     this.guessed = false; if (this.trust) this.trust--; if (this.tried) { this.best = this.level + 1; this.tried = false; }
@@ -145,3 +149,6 @@ export const pace = new Pace({
   get: () => { try { return carried(localStorage.getItem(KEY), localStorage.getItem(OLD)); } catch { return null; } },
   set: (v) => { try { localStorage.setItem(KEY, v); } catch { /* blocked */ } },
 }, typeof window !== 'undefined' && Math.min(window.innerWidth, window.innerHeight) < 560, Math.floor(Date.now() / 864e5));
+
+/** How finely the game is drawn just now, which it settles by itself, and how smoothly: so that someone who plays on a phone can tell us. */
+export const nowAt = (p: { level: number; rate: number }) => `Detail now: ${STEPS.length - p.level} of ${STEPS.length}${p.rate ? `, ${p.rate} pictures a second` : ''}. It sets itself by what your device can keep up with.`;
