@@ -37,6 +37,11 @@ describe('frost at the edges of your sight', () => {
     frost.draw(x as never, 0.35, 390, 780); expect(x.turned).toBe(1); expect(x.images.at(-1)).toEqual([0, 0, 780, 390]); expect(made.at(-1)!.width).toBeLessThan(800);
     frost.draw(x as never, 0.35, 2560, 1440); expect(made.at(-1)!.width).toBe(1280);
   });
+  it('waits a frame while the overlay it lies on is still hidden, and so has no size', async () => {
+    const frost = new WindowFrost(), x = page(); frost.draw(x as never, 0.3, 1000, 600); come(); await Promise.resolve(); await Promise.resolve();
+    expect(frost.draw(x as never, 0.3, 0, 0)).toBe(true); expect(x.images.length).toBe(0); expect(made.length).toBe(0); // a picture can't be read at no size: it threw
+    frost.draw(x as never, 0.3, 1000, 600); expect(x.images.length).toBe(1);
+  });
   it('is drawn as soon as its picture is in, though you are no colder; and if that never comes, the crystals are', async () => {
     for (const ok of [true, false]) {
       const x = page(), frost = new WindowFrost(), el = { style: { setProperty() {} }, classList: { add() {}, remove() {}, toggle() {} } } as unknown as HTMLElement, o = new CueOverlay({ clientWidth: 800, clientHeight: 500, style: {}, getContext: () => x } as unknown as HTMLCanvasElement, el, el, frost);
