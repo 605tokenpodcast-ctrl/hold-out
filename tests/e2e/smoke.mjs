@@ -297,19 +297,31 @@ async function tapChecks(page, vp, where, key, clientOf, tapAt) {
   await page.waitForTimeout(400);
 
   // 5. Two fires (#108): tap the far one and you walk to it before its menu opens.
-  await page.evaluate(() => {
-    const ui = window.holdout, g = ui.game, x = Math.floor(g.s.x), y = Math.floor(g.s.y);
-    const free = (k) => g.canWalk(x + k, y) && g.canWalk(x + k + 2, y) && g.canWalk(x + k + 1, y);
-    const k = [-3, -1, 1, -2, 0].find(free) ?? 0;
+  // (You're set down by them, on the nearest dry ground three tiles wide: beside a lake there may be none in your own row.)
+  const spot = await page.evaluate(() => {
+    const g = window.holdout.game, x0 = Math.floor(g.s.x), y0 = Math.floor(g.s.y), wide = [0, 1, 2];
+    const dry = (x, y) => g.inBounds(x, y) && g.canWalk(x, y) && ![0, 1, 7].includes(g.tileAt(x, y)) && g.isExplored(x, y);
+    const bare = (x, y) => !(g.objIndex.get(g.idx(x, y)) ?? []).some((o) => g.amountOf(o) > 0);
+    let best = null;
+    for (let y = y0 - 14; y <= y0 + 14; y++) for (let x = x0 - 14; x <= x0 + 14; x++) {
+      if (!wide.every((i) => dry(x + i, y))) continue;
+      const far = Math.hypot(x + 1 - x0, y - y0) + (wide.every((i) => bare(x + i, y)) ? 0 : 100); // (among trees only if there's nowhere else)
+      if (!best || far < best.far) best = { x, y, far };
+    }
+    return best;
+  });
+  if (!spot) throw new Error('no dry ground three tiles wide within 14 tiles to set two fires on');
+  await page.evaluate(({ x, y }) => {
+    const ui = window.holdout, g = ui.game;
     // Only the two fires: the test cabin from earlier can stand right behind them and take the tap.
     ui.keptForFires = g.s.structures.filter((s) => s.id !== 9911 && s.id !== 9912);
     g.s.structures = [];
-    g.s.structures.push({ id: 9911, type: 'campfire', x: x + k, y, progress: 99, built: true, fuel: 300, lastCheck: g.s.minute });
-    g.s.structures.push({ id: 9912, type: 'campfire', x: x + k + 2, y, progress: 99, built: true, fuel: 300, lastCheck: g.s.minute });
+    g.s.structures.push({ id: 9911, type: 'campfire', x, y, progress: 99, built: true, fuel: 300, lastCheck: g.s.minute });
+    g.s.structures.push({ id: 9912, type: 'campfire', x: x + 2, y, progress: 99, built: true, fuel: 300, lastCheck: g.s.minute });
     ui.scene.drawStructures();
     // Stand between them, nearer the first.
-    g.s.x = x + k + 1.3; g.s.y = y + 0.5;
-  });
+    g.s.x = x + 1.3; g.s.y = y + 0.5;
+  }, spot);
   // (#120: the camera eases after the jump, 0.15 a frame; a fixed wait let it drift onto you or a tree.)
   await page.waitForTimeout(300);
   await settled();
@@ -409,6 +421,9 @@ async function menuChecks(page, vp, where, key, tapAt) {
     ui.keptForMenu = { structures: s.structures, inv: { ...s.inv }, stomach: s.survivor.stomach, holes: [...s.iceHoles] };
     const [dx, dy] = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([a, b]) => g.canWalk(x + a, y + b)) ?? [1, 0];
     s.structures = [{ id: 9931, type: 'campfire', x: x + dx, y: y + dy, progress: 99, built: true, fuel: 200, lastCheck: s.minute }];
+    // (Nothing but this to carry: with a fish caught and a spruce felled on the way here, and a loon in sight by the lake, the list had
+    // nine other rows first and no number was left for the drink below.)
+    for (const k of Object.keys(s.inv)) delete s.inv[k];
     Object.assign(s.inv, { log: 8, water: 3, fish_cooked: 1200, berries: 300 });
     s.survivor.stomach = Math.min(s.survivor.stomach, 300);
     ui.scene.drawStructures();

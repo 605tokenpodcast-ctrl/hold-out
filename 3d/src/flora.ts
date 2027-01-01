@@ -39,6 +39,20 @@ export function plant(name: string, squares?: readonly number[], from: Model = '
   return tiered(geo, Uint16Array.from(all), runs);
 }
 /**
+ * A tuft whose cards stand level on the ground. Each was built tipped over sideways whole, its picture's foot with it: one corner stood clear of the ground and the other was under it,
+ * and the ground cut the picture off in a slanting line as straight as a ruler's, plain to see on snow. Here a card leans row by row, so that its foot lies along the ground, and less far
+ * (`LEANS` of it), for the wind lays it over besides. (A card is three rows of two corners, from the foot up.)
+ */
+export function level(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const p = geo.attributes.position, LEANS = 0.65; let fx = 0, fz = 0;
+  for (let i = 0; i < p.count; i += 2) {
+    const x = (p.getX(i + 1) - p.getX(i)) / 2, y = (p.getY(i + 1) - p.getY(i)) / 2, z = (p.getZ(i + 1) - p.getZ(i)) / 2, k = Math.hypot(x, y, z) / (Math.hypot(x, z) || 1), mx = p.getX(i) + x, my = p.getY(i) + y, mz = p.getZ(i) + z;
+    if (i % 6 === 0) { fx = mx; fz = mz; } const cx = fx + (mx - fx) * LEANS, cz = fz + (mz - fz) * LEANS;
+    p.setXYZ(i, cx - x * k, my, cz - z * k); p.setXYZ(i + 1, cx + x * k, my, cz + z * k);
+  }
+  geo.computeBoundingBox(); return geo;
+}
+/**
  * A birch's crown, twice as thick as it was built: the same sprays once more, turned round the trunk, drawn in a little and set lower (most
  * at the foot of the crown), where the first leave gaps. `again`: which squares the second lot looks at, and `share`, how many of its cards there are (0..1), scattered through the crown.
  */
@@ -179,12 +193,20 @@ const DUSTED = (most: number) => `if (uSnow > 0.25 || uRime > 0.0) {
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 1.0, 1.05), max(smoothstep(0.3, 0.8, uSnow) * (0.25 + 0.75 * clump) * ${most.toFixed(2)} * (1.0 - 0.75 * uShed), uRime * 0.6));
 }`;
 /** Grass standing out of the snow keeps its straw colour: a collar of snow at its foot, and a little caught in it. */
+/** How deep a tuft of grass stands in the snow (m), for the shader and for where it's put. */
+const SINKS = { bare: 0.02, snow: 0.16 };
+export const grassSinks = (snow: number) => SINKS.bare + SINKS.snow * snow;
 const COLLARED: Partial<Patch> = {
   vpars: 'varying float vUp;', vmain: `vUp = transformed.y;
           #ifdef USE_INSTANCING
             vUp *= length(instanceMatrix[1].xyz);
           #endif`, pars: 'varying float vUp;',
-  color: `if (uSnow > 0.25 || uRime > 0.0) {
+  // Out of snow each blade comes at a height of its own, the outer ones further up, where the snow lies banked against them: it's cut off where it's under (`SINKS`), and level that was a ruled line.
+  color: `if (uSnow > 0.02) {
+  float off = abs(fract(vMapUv.x * 4.0) - 0.5) * 2.0;
+  if (vUp < ${SINKS.bare} + ${SINKS.snow} * uSnow + smoothstep(0.02, 0.3, uSnow) * (0.02 + 0.26 * off * sqrt(off)) * vnoise(vec2(vMapUv.x * 90.0, vMapUv.y * 9.0))) discard;
+}
+if (uSnow > 0.25 || uRime > 0.0) {
   float clump = vnoise(vec2((vWP.x + vWP.z) * 17.0, vWP.y * 11.0)), lies = smoothstep(0.3, 0.8, uSnow);
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.45, 1.36, 1.5), lies);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 1.0, 1.05), max(lies * max(0.8 * smoothstep(0.2, 0.12, vUp - clump * 0.07), 0.3 * smoothstep(0.7, 0.85, clump)), uRime * 0.5));
