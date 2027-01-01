@@ -84,6 +84,7 @@ import { AWAY, Doing, LASTS, LAYING, TOOL, deedOf, from, type Place } from './de
 import { cough, pop } from './firenoise';
 import { HuntLook, jobSpot, type JobSpot } from './hunt3d';
 import { lieOf } from './guts';
+import type { Press } from './wake';
 import { RideShow, craft, lookOver, freeRides, medic, presses, rideStuffs } from './rides';
 import { KNEELING, Room, RoomMats, OUTLOOK } from './room';
 import { Tracks, wade } from './tracks';
@@ -1101,7 +1102,7 @@ export default class World3D implements World {
   }
   private medicHold(): boolean { const v = this.visit; return !!v && !this.inside && v.t >= MEET_AT - 0.4 && v.t < BACK_AT; }
   /** What's in the open water presses on it, and draws its waves (wake.ts): a craft, or else an animal, or your hands as you fill the pot. */
-  private wakeFor: object | null = null; private dips = 0;
+  private wakeFor: object | null = null; private dips = 0; private dip = new THREE.Vector3();
   private stirWater(r: THREE.WebGLRenderer, dt: number) {
     const sea = this.land.sea, W = sea.wake; if (!sea.on) return;
     const R = this.rides, f = R.float, plan = this.pick?.plan ?? this.visit?.plan, own = plan ?? this.intro?.f ?? null;
@@ -1120,9 +1121,13 @@ export default class World3D implements World {
     }
     if (!own) this.wakeFor = null;
     const swim = [...this.animals.swimming()]; if (swim.length) { W.press(swim, false, { x: swim[0].x, z: swim[0].z }); return; }
-    const T = this.task, at = T?.at; if (!at || !DIPS.has(T.id) || this.stalk || this.room || this.g.tileAt(Math.floor(at.x / S), Math.floor(at.z / S)) === Tile.Creek) return;
-    // A dip, and a breath, and a dip again; a line only now and then.
-    this.dips += dt; const k = T.id === 'fish' ? Math.exp(-(((this.dips % 5 - 0.5) / 0.07) ** 2)) * 0.5 : Math.max(0, Math.sin(this.dips * 3.1)) ** 6; W.press(k > 0.02 ? [{ x: at.x, z: at.z, way: 0, long: 0.09, wide: 0.09, deep: 0.16 * k }] : [], false, at);
+    const T = this.task; if (!T || !DIPS.has(T.id) || this.stalk || this.room) return;
+    const deep = (x: number, z: number) => this.g.tileAt(Math.floor(x / S), Math.floor(z / S)) !== Tile.Creek && this.land.relief.at(x / S, z / S) < -0.03, all: Press[] = [];
+    // Each hand, as it comes down to the water (its fist is a hand's length over its fingertips, and the bank it reaches from is often a little high).
+    for (const side of ['L', 'R'] as const) { const p = this.you.fist(side, this.dip), k = clamp((0.3 - p.y) / 0.12); if (k > 0 && deep(p.x, p.z)) all.push({ x: p.x, z: p.z, way: 0, long: 0.09, wide: 0.09, deep: 0.08 * k }); }
+    // And a line twitches, now and then, where it goes in.
+    const at = T.id === 'fish' ? T.at : null; if (at && deep(at.x, at.z)) { this.dips += dt; const k = Math.exp(-(((this.dips % 5 - 0.5) / 0.07) ** 2)); if (k > 0.02) all.push({ x: at.x, z: at.z, way: 0, long: 0.08, wide: 0.08, deep: 0.05 * k }); }
+    if (all.length) W.press(all, false, { x: all[0].x, z: all[0].z });
   }
   /** Spray off the water, or snow blown up by the rotor. */
   private wash(dt: number, ride: Pickup['ride']) {

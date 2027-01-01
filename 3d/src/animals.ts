@@ -96,12 +96,12 @@ export class Animals {
 
   /** The furred ones out there now (beastair.ts). */
   *creatures(): Iterable<Creature> { for (const a of this.list) yield a.m; for (const w of this.pack) yield w.m; if (this.bear) yield this.bear.m; }
-  /** What lies in open water, and presses on it (wake.ts). A loon going under leaves a ring behind, and so does an otter as it slips in. */
+  /** What lies in open water, and presses on it (wake.ts) by about what it weighs: a loon 5 kg, an otter 8. A loon going under leaves a ring behind, and so does an otter as it slips in. */
   *swimming(): Iterable<Press> {
     for (const a of this.list) {
       const p = a.m.root.position, c = -Math.sin(a.yaw), s = -Math.cos(a.yaw), way = Math.atan2(s, c);
-      if (a.kind === 'loon') yield { x: p.x, z: p.z, way, long: 0.2, wide: 0.11, deep: clamp(1 + p.y / 0.5) * (0.07 + 0.03 * Math.sin(a.t * 2.1)) + (a.phase === 'out' ? 0.3 * Math.exp(-(((a.t / LEAVE.loon - 0.55) / 0.12) ** 2)) : 0) };
-      else if (a.kind === 'otter' && a.tilt > 0.05 && !this.g.lakeFrozen()) yield { x: p.x + c * 0.15, z: p.z + s * 0.15, way, long: 0.26, wide: 0.1, deep: 0.1 + (a.phase === 'out' ? 0.1 : 0.02 * Math.sin(a.t * 3)) };
+      if (a.kind === 'loon') yield { x: p.x, z: p.z, way, long: 0.2, wide: 0.11, deep: clamp(1 + p.y / 0.5) * (0.045 + 0.025 * Math.sin(a.t * 2.1)) + (a.phase === 'out' ? 0.12 * Math.exp(-(((a.t / LEAVE.loon - 0.55) / 0.12) ** 2)) : 0) };
+      else if (a.kind === 'otter' && a.tilt > 0.05 && !this.g.lakeFrozen()) yield { x: p.x + c * 0.15, z: p.z + s * 0.15, way, long: 0.26, wide: 0.1, deep: 0.05 + (a.phase === 'idle' ? 0.02 * Math.sin(a.t * 3) : 0) };
     }
   }
   /** The shade each one throws straight down (#168). */
