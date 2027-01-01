@@ -48,8 +48,8 @@ const PIT = {
       // (on a slope that's turned from the sun it comes in flat along the snow, and into no hole at all)
       float up = max((w.y + dot(n.xz, w.xz) / n.y) / f, 0.0);
       float far = min((0.05 - gHigh) / max(up, 0.02), 1.7), lit = 1.0; if (far < 0.006) return 1.0;
-      for (int i = 1; i <= 14; i++) { float t = far * pow(float(i) / 14.0, 1.5), over = gHigh + t * up - pressed(vWP.xz + d * t, 0.004 + t * 0.09); lit = min(lit, 1.0 + over / (0.012 + 0.16 * t)); if (lit <= 0.0) return 0.0; }
-      return smoothstep(0.0, 1.0, lit);
+      for (int i = 1; i <= 14; i++) { float t = far * pow(float(i) / 14.0, 1.5), over = gHigh + t * up - pressed(vWP.xz + d * t, 0.004 + t * 0.09); lit = min(lit, 1.0 + over / (0.012 + 0.16 * t)); if (lit <= 0.0) break; }
+      return max(smoothstep(0.0, 1.0, lit), smoothstep(-0.02, 0.01, gHigh)); // (the rim itself stands in nobody's way: its crest had a dark crack along it)
     }`,
   before: `{
     float wide = max(max(length(dFdx(vWP.xz)), length(dFdy(vWP.xz))), 0.004), away = distance(vWP, uEye); vec2 p = vWP.xz, q = (p - uWinFar.xy) / uWinFar.z;
@@ -58,8 +58,8 @@ const PIT = {
       float e = max(wide * 0.8, 0.006); gHigh = pressed(p, wide);
       // (its walls are looked at a little more widely too, or each crumb of them shows as a rib from top to bottom; what's shallow, a bird's toes, keeps its edges)
       float even = 0.85 * smoothstep(0.012, 0.04, -pressed(p, 0.05)); gLean = vec2(0.0); for (int i = 0; i < 2; i++) { float s = i == 0 ? e : e + 0.026; gLean += (i == 0 ? 1.0 - even : even) * vec2(pressed(p + vec2(s, 0.0), wide) - pressed(p - vec2(s, 0.0), wide), pressed(p + vec2(0.0, s), wide) - pressed(p - vec2(0.0, s), wide)) / (2.0 * s); }
-      // (Seen from above a wall is a line, so all there is about it runs straight down it in streaks. Snow breaks in crumbs, which differ with the height too.)
-      float y = vWP.y; gLean += 2.6 * smoothstep(0.4, 1.4, length(gLean)) * (vec2(vnoise(p * 41.0 + y * vec2(37.0, -29.0)), vnoise(p.yx * 41.0 + y * vec2(-33.0, 39.0) + 9.0)) - 0.5); gLean *= min(1.0, 3.5 / max(length(gLean), 1e-4));
+      // (Seen from above a wall is a line, so all there is about it runs straight down it in streaks. Snow breaks in crumbs, which differ with the height too; but none so steep that a sunlit wall would be dark there.)
+      float y = vWP.y, l = length(gLean); gLean += 0.35 * l * smoothstep(0.4, 1.4, l) * (vec2(vnoise(p * 41.0 + y * vec2(37.0, -29.0)), vnoise(p.yx * 41.0 + y * vec2(-33.0, 39.0) + 9.0)) - 0.5); gLean *= min(1.0, 3.5 / max(length(gLean), 1e-4));
       gSky = 0.0; for (int i = 0; i < 6; i++) {
         float a = float(i) * 1.0472 + 0.35; vec2 d = vec2(cos(a), sin(a)); float t = max((pressed(p + d * 0.13, 0.06) - gHigh) / 0.13, (pressed(p + d * 0.34, 0.16) - gHigh) / 0.34);
         if (away < 9.0) t = max(t, (pressed(p + d * 0.045, 0.022) - gHigh) / 0.045); t = max(t, 0.0); gSky += 1.0 / (1.0 + t * t) / 6.0;
