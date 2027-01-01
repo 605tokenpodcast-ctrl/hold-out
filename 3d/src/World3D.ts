@@ -96,7 +96,7 @@ import { Drifts } from './drifts';
 import { FarCountry } from './far3d';
 import { Grooves } from './grooves';
 import { Pressed, loose } from './pressed';
-import { highStep, looseSnow, sunkBy } from './wading';
+import { highStep, holeDeep, looseSnow, sunkBy } from './wading';
 import { Glow } from './glow';
 import { Shimmer } from './shimmer';
 import { Mess, tidyUp } from './mess';
@@ -1407,7 +1407,7 @@ export default class World3D implements World {
     // In deep winter's snow you go down in it, as far as the rules have you wade.
     const D = this.doing; this.approach(dt, !!still);
     const W = this.task, go = this.walking || this.nearing, lit = !!D && D.wait <= 0, A = (W ?? this.aside)?.act, depth = this.room || this.lying || s.exit || D ? 0 : wadeDepth(g);
-    const busy = !!D || !!W && !this.nearing, shoe = this.shod() && !D, under = this.room || this.lying || s.exit ? 0 : Math.min(busy ? 0.05 : 1, this.tracks.under(this.own.x / S, this.own.z / S, shoe)), down = Math.max(sunkBy(depth, busy), under); this.sunk += (down - this.sunk) * Math.min(1, dt * (go ? 6 : 9));
+    const busy = !!D || !!W && !this.nearing, shoe = this.shod() && !D, under = this.room || this.lying || s.exit ? 0 : Math.min(busy ? 0.05 : 1, this.tracks.under(this.own.x / S, this.own.z / S, shoe)), down = Math.max(sunkBy(depth, busy), under, this.room || this.lying || s.exit ? 0 : holeDeep(g, this.own.x / S, this.own.z / S)); this.sunk += (down - this.sunk) * Math.min(1, dt * (go ? 6 : 9));
     if (under && !go && !this.you.walker.on && !depth && !this.stalk) this.tracks.stand(this.own.x / S, this.own.z / S, Math.atan2(-Math.cos(this.yaw), -Math.sin(this.yaw)), under, shoe);
     if (this.room) this.atWork(this.room, !!still);
     const st: PersonState = {

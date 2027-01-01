@@ -61,6 +61,7 @@ import { DRY, needleMat } from './needles';
 import { GRASS, rakedMat } from './flora';
 import type { Plants } from './plants';
 import type { Textures } from './paint';
+import { BROKE } from './wading';
 
 type V = [number, number, number];
 /** Something a tap can land on: an upright capsule. */
@@ -582,7 +583,12 @@ export class Camp {
       const t = g.tileXY(h), open = g.holeOpen(h);
       put(`hole${h}`, `${open}${set}`, (b) => iceHole(b, M, open, h), (t.x + 0.5) * S, M.ice ? 0.01 : 0.03, (t.y + 0.5) * S);
     }
-    for (const k of brokenCreek(g)) { const t = g.tileXY(k); put(`broke${k}`, set, (b) => iceHole(b, M, true, k, 0.48), (t.x + 0.5) * S, this.land.relief.creekAt(t.x + 0.5, t.y + 0.5) + (M.ice ? 0.01 : 0.03), (t.y + 0.5) * S); } // where you went through the creek's ice
+    // Where you went through a creek's ice. That leans with the creek, so the hole is bent to lie along it.
+    for (const k of brokenCreek(g)) {
+      const t = g.tileXY(k), x = (t.x + 0.5) * S, z = (t.y + 0.5) * S, R = this.land.relief, y = R.creekAt(x / S, z / S);
+      const o = put(`broke${k}`, set, (b) => iceHole(b, M, true, k, BROKE), x, y + (M.ice ? 0.01 : 0.03), z);
+      if (!o.userData.bent) { o.userData.bent = true; o.traverse((m) => { const p = (m as THREE.Mesh).geometry?.attributes.position; if (p) for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + R.creekAt((x + p.getX(i)) / S, (z + p.getZ(i)) / S) - y); }); }
+    }
     this.stores(put, cover, clear); this.lying(put, clear); this.hang(put); this.skins(put);
     for (const id of this.doors.keys()) if (!s.structures.some((st) => st.id === id && st.type === 'cabin' && st.built)) this.doors.delete(id); // (their shapes went with the cabin's)
     for (const name of gone) { this.tarps.drop(this.parts.get(name)!.o); dispose(this.parts.get(name)!.o); this.parts.delete(name); }

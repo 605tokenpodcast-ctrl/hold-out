@@ -3,6 +3,8 @@
  * where you've been, and the loose snow that comes off them. Looks only, and worked out from the prints you've left, so it lasts as they do.
  */
 import type { TrailPoint } from '../../src/game/trail';
+import type { Game } from '../../src/sim/game';
+import { brokenCreek } from '../../src/sim/winter';
 import type { Puffs } from './fx';
 import { CUTS, type Bed, type Groove } from './grooves';
 import { S, clamp } from './kit';
@@ -16,6 +18,13 @@ export const sunkBy = (depth: number, busy: boolean) => Math.min(busy ? 0.08 : 1
 export const furrowAt = (depth: number, left: number) => depth * DOWN * (0.3 + 0.55 * left);
 /** How high the feet have to come (PersonState's `deep`). */
 export const highStep = (depth: number) => depth * 1.9;
+/** How wide the hole is where a creek's thin ice broke (metres from its middle to its rim), and how far down in the water you stand there: over the knee. */
+export const BROKE = 0.7, KNEE = 0.47;
+/** How far down you are in such a hole at a point (tiles): its bed shelves up to the ice about it. */
+export function holeDeep(g: Game, x: number, y: number): number {
+  const i = Math.floor(x), j = Math.floor(y); if (!brokenCreek(g).includes(g.idx(i, j))) return 0;
+  const k = clamp((BROKE - Math.hypot(x - i - 0.5, y - j - 0.5) * S) / (BROKE * 0.4)); return KNEE * k * k * (3 - 2 * k);
+}
 
 /** Steps further apart than this (metres) or longer after one another (minutes) aren't one walk. */
 const APART = 3.4, LATER = 25;
