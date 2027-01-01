@@ -32,9 +32,9 @@ required. Taken December 2026 at 1k size (the grass, ferns, moss, boot prints an
 | `scans.bin`, `scans.webp` fallen logs and stumps | [dead_tree_trunk_02](https://polyhaven.com/a/dead_tree_trunk_02), [tree_stump_01](https://polyhaven.com/a/tree_stump_01), [tree_stump_02](https://polyhaven.com/a/tree_stump_02) | `scans.mjs`, `bake.py` |
 | `scans.bin`, `scans.webp` dead branches and bark | [dry_branches_medium_01](https://polyhaven.com/a/dry_branches_medium_01), [bark_debris_01](https://polyhaven.com/a/bark_debris_01) | `scans.mjs`, `bake.py` |
 | `scans.bin`, `scans.webp` pot, bowl, first aid tin | [pot_enamel_01](https://polyhaven.com/a/pot_enamel_01), [wooden_bowl_01](https://polyhaven.com/a/wooden_bowl_01), [medical_box](https://polyhaven.com/a/medical_box) | `scans.mjs`, `bake.py` |
-| `sky_wisps.webp`, `sky_puffs.webp`, `sky_heaps.webp`, `sky_broken.webp`, `sky_grey.webp` clouds | [rocky_ridge_puresky](https://polyhaven.com/a/rocky_ridge_puresky), [kloppenheim_06_puresky](https://polyhaven.com/a/kloppenheim_06_puresky), [sunflowers_puresky](https://polyhaven.com/a/sunflowers_puresky), [table_mountain_1_puresky](https://polyhaven.com/a/table_mountain_1_puresky), [overcast_soil_puresky](https://polyhaven.com/a/overcast_soil_puresky) (4k HDR) | `clouds.py` |
 
 `air.bin`, the colours of a clear sky, is worked out by `air.py` after S. Hillaire's method (2020), from no one's data.
+`cloud.webp` and `cirrus.webp`, what the clouds are shaped with, are made from chance alone by `clouds.py`; its head and that of `../src/clouds.ts` name the papers they follow.
 The fallen birch leaves, the lingonberry and the fireweed (`floor.webp`, `fireweed.webp`) are our own, drawn and modelled in `blender/floor/` and `blender/fireweed/`.
 The frost on the screen when you're cold (`frost.webp`) is grown by `frost.py`, from no one's picture.
 So are the flames and the smoke (`flame.webp`, `smoke.webp`): films of gas worked out by our own sums in `fire/`.

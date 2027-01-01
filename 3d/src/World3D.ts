@@ -190,7 +190,7 @@ export default class World3D implements World {
     for (let y = 0; y < w.h; y++) for (let x = 0; x < w.w; x++) this.expo[g.idx(x, y)] = exposureOf((a, b) => g.tileAt(a, b), x, y);
     this.land = new Land(w, this.tex);
     this.plants = new Plants(g, this.land, this.tex);
-    this.sky = new Sky(g); this.sky.floor = (x, z) => this.floor(x / S, z / S);
+    this.sky = new Sky(g); this.sky.clouds.ask(renderer); this.sky.floor = (x, z) => this.floor(x / S, z / S);
     this.mirror = new Mirror(this.land); this.painted = new Shore(); this.land.wu.uShore.value = this.painted.tex; this.land.wu.uAt.value = this.painted.aim;
     this.scene.fog = this.sky.fog;
     const run = this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`; // whose trail, worn ground, mess and shelters these are on this device
@@ -276,15 +276,17 @@ export default class World3D implements World {
   private kept = new Frame(); private deep() { return pace.level < 3 && !this.fast() && U.soft.value > 0.5; }
   /** The sun's shadows, softer the further what throws them, far ones too, and the clouds' (sunshade.ts). */
   private rays: SunShade | null = null;
-  private sunlight(r: THREE.WebGLRenderer, dt: number, wind: number) {
-    const k = SUN.k.value, on = this.deep() && this.lit && this.sky.sun.intensity > 0.01; if (!on) { k.set(0, 0, 0, 0); return; }
+  private sunlight(r: THREE.WebGLRenderer) {
+    const k = SUN.k.value, { clouds, sun, air } = this.sky, on = this.deep() && this.lit && sun.intensity > 0.01, w = clouds.dapple, z = w > 0.01 ? 0.9 * (1 - ease(0.4, 0.9, air.grey)) : 0;
+    // How the sun is where you stand, for what isn't lit spot by spot: the glint on the lake, and everything on a device short of time.
+    this.overhead = (1 + 0.9 * w * z) * (1 - z * (1 - clouds.open)); this.land.wu.uSunCol.value.multiplyScalar(this.overhead); if (!on) { k.set(0, 0, 0, 0); sun.intensity *= this.overhead; return; }
     this.rays ??= new SunShade(); this.rays.wide(r, this.me, this.sky.toSun, this.plants.woodsKey, () => this.plants.shades());
-    k.set(this.rays.close(r, this.sky.sun) ? 1 : 0, 1, 0.9 * (1 - ease(0.4, 0.9, this.sky.air.grey)), this.sky.dapple); if (k.w <= 0) k.z = 0;
-    SUN.drift.value.x += dt * (2 + 9 * wind) / 95; SUN.drift.value.y += dt * (0.7 + 2 * wind) / 95;
+    k.set(this.rays.close(r, sun) ? 1 : 0, 1, z, w);
   }
+  private overhead = 1;
   /** The sun in the air between the trees (frame.ts): a trace on a clear noon, more with the sun low, and most in mist or after rain. */
   private inAir(): Air {
-    const s = this.sky, sh = s.sun.shadow, day = Math.min(1, s.sun.intensity / 3), a = this.lightIn, low = 1 - ease(6, 22, s.deg); a.k = SUN.k.value.x > 0 ? day * (0.35 + 0.45 * low + U.mist.value * 40 + U.damp.value * 0.6) : 0;
+    const s = this.sky, sh = s.sun.shadow, day = Math.min(1, s.sun.intensity / 3), a = this.lightIn, low = 1 - ease(6, 22, s.deg); a.k = SUN.k.value.x > 0 ? day * Math.min(1, this.overhead) * (0.35 + 0.45 * low + U.mist.value * 40 + U.damp.value * 0.6) : 0;
     a.low = 1 + U.mist.value * 60; a.map = sh.map?.depthTexture ?? null; a.way = sh.matrix; a.bias = sh.bias; a.wide = SUN.k.value.y > 0; a.tint.copy(U.air.value).lerp(U.glow.value, 0.75 * low); a.tint.x *= 1 + 0.05 * low; a.tint.y *= 1 - 0.06 * low; a.tint.z *= 1 - 0.24 * low; return a;
   }
   private lightIn: Air = { k: 0, tint: new THREE.Vector3(), low: 1, map: null, way: new THREE.Matrix4(), bias: 0, wide: false };
@@ -307,7 +309,7 @@ export default class World3D implements World {
     for (const p of r.info.programs as unknown as Program[]) { p.getUniforms(); p.getAttributes(); } // of those not in the picture
   }
   /** The graphics were lost and are back: the far trees' pictures are taken again, and the shaders made as at the start of a run. */
-  restored() { this.plants['baked'] = ''; this.ready = false; this.soon.again(); this.sunCasts(); this.casts.stale(); this.room?.stale(); this.glow.again(); this.kept.again(); this.rays?.again(); }
+  restored() { this.plants['baked'] = ''; this.ready = false; this.soon.again(); this.sunCasts(); this.casts.stale(); this.room?.stale(); this.glow.again(); this.kept.again(); this.rays?.again(); this.sky.clouds.again(); }
   /** What isn't there when a run starts, for `soon`, the likeliest first: camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
   private coming(): Coming[] {
     const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain, wick, haze, yard } = this.walls ??= new RoomMats(this.tex, this.casts.shade), room = [wall, pack, floor, bough, view, glint, rain, wick, haze, yard], camp = [...this.you.stuffs.all, ...Object.values(c.gear ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
@@ -1409,7 +1411,7 @@ export default class World3D implements World {
   private outdoors(dt: number, C: THREE.PerspectiveCamera, yaw: number, eyes: boolean) {
     const g = this.g, s = g.s, r = this.renderer, open = this.exposure();
     this.animals.group.visible = !this.stalk;
-    this.sky.update(dt, this.me, C, open);
+    this.sky.update(dt, this.me, C, open); this.sky.cloudy(r, dt, this.me, SUN.mid.value = g.world.w * S / 2);
     const dark = this.sky.dark, wind = U.wind.value;
     U.eye.value.copy(C.position); U.zoom.value = Math.min(1, Math.tan(C.fov * Math.PI / 360) / 0.53); if (eyes) U.me.value.copy(C.position).addScaledVector(C.getWorldDirection(this.want), 0.4); else U.me.value.set(this.own.x, this.own.y + 1.1 - 0.35 * this.cam.low, this.own.z);
     const at = (this.task ?? this.left)?.tree; U.work.value.set(at?.x ?? 0, at?.z ?? 0, at ? 1 : 0);
@@ -1421,7 +1423,7 @@ export default class World3D implements World {
     }
     const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol); wu.uMoonK.value = this.sky.moonSheen; wu.uFine.value = pace.level < 2 ? 2 : pace.level < 3 ? 1 : 0; wu.uRain.value = this.sky.air.rain; wu.uSkim.value = ease(17, 22, g.season); wu.uBlow.value = pace.level < 3 ? this.sky.blow : 0;
     if (this.drifts.watch()) this.tracks.shifted();
-    this.plants.bake(r); this.plants.lost = this.sky.lost / S; this.sunlight(r, dt, wind);
+    this.plants.bake(r); this.plants.lost = this.sky.lost / S; this.sunlight(r);
     // What the camera takes in to each side, with room to turn before it's worked out again; and as much again round its feet as it stands high.
     const half = Math.atan(Math.tan(C.fov * Math.PI / 360) * C.aspect) + TURN + 0.05, wide = !!this.pick || this.cam.ride > 0.01 || half > 1.45, tan = wide ? 99 : Math.tan(half);
     const up = Math.max(0, C.position.y - this.me.y) / S, q = pace.step;
