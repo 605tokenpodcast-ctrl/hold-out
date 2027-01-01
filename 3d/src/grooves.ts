@@ -77,7 +77,7 @@ const FRAG = `
 const DEEP_VERT = `${INTO} attribute vec4 place, cut; attribute vec2 state; uniform float now; varying vec2 p; varying vec4 g; varying float left;
   void main() { p = place.xy; g = vec4( place.z * smoothstep( 0.0, ${SINKS.toFixed(2)}, now - state.y ), cut.xyz ); left = smoothstep( 0.0, 0.4, state.x ) * smoothstep( 0.0, 1.0, cut.w ); gl_Position = into( position.xz ); }`;
 const DEEP_FRAG = `varying vec2 p; varying vec4 g; varying float left; ${SHAPE}
-  void main() { if ( left < 0.01 || g.x < 0.002 ) discard; shaped( p ); bank *= 0.7; float h = high( p, 1.0 ); h = ( h + g.w * min( 1.0, abs( h ) * 25.0 ) * ( 0.016 * ( vn( p * 15.0 ) - 0.5 ) + 0.007 * ( vn( p * 43.0 ) - 0.5 ) ) ) * left; /* crumbs */ gl_FragColor = vec4( max( -h, 0.0 ), max( h, 0.0 ), 0.0, 1.0 ); }`;
+  void main() { if ( left < 0.01 || g.x < 0.002 ) discard; shaped( p ); bank *= 0.7; float h = high( p, 1.0 ); float b = bowl( p.y ); h = ( h + g.w * min( 1.0, abs( h ) * 25.0 ) * ( 1.0 - 3.6 * b * ( 1.0 - b ) ) * ( 0.016 * ( vn( p * 15.0 ) - 0.5 ) + 0.007 * ( vn( p * 43.0 ) - 0.5 ) ) ) * left; /* crumbs, but few on its sides: they'd run down them as ribs */ gl_FragColor = vec4( max( -h, 0.0 ), max( h, 0.0 ), 0.0, 1.0 ); }`;
 
 export class Grooves {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;

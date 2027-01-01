@@ -382,8 +382,8 @@ const PRESS_FRAG = `
   float vn( vec2 v ) { vec2 i = floor( v ), f = fract( v ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( h21( i ), h21( i + vec2( 1.0, 0.0 ) ), f.x ), mix( h21( i + vec2( 0.0, 1.0 ) ), h21( i + vec2( 1.0, 1.0 ) ), f.x ), f.y ); }
   void main() {
     // (g: how deep, how old, how loose the snow is.) Its outline wanders by as much as loose snow breaks away. (Deep down in loose snow a boot leaves no tread: each lug would run up the wall as a rib.)
-    vec2 o = ( vec2( vn( at * 9.0 ), vn( at * 9.0 + 17.0 ) ) + 0.12 * vec2( vn( at * 31.0 ), vn( at * 31.0 + 31.0 ) ) - 0.56 ) * 0.03 * g.z;
-    float h = texture2D( lie, u + o * per, max( g.y * 2.6, g.z * ( 1.2 + 0.9 * smoothstep( 0.03, 0.1, g.x ) ) ) ).b * ${(255 / PRINT_LEVEL).toFixed(4)} - 1.0;
+    vec2 o = ( vec2( vn( at * 9.0 ), vn( at * 9.0 + 17.0 ) ) - 0.5 ) * 0.03 * g.z;
+    float h = texture2D( lie, u + o * per, max( g.y * 2.6, g.z * ( 1.2 + 1.6 * smoothstep( 0.03, 0.1, g.x ) ) ) ).b * ${(255 / PRINT_LEVEL).toFixed(4)} - 1.0;
     vec2 e = min( box.xy, 1.0 - box.xy ) * box.zw; h *= smoothstep( 0.0, 0.02, min( e.x, e.y ) );
     float down = max( -h, 0.0 ), lump = vn( at * 33.0 + 5.0 ) - 0.5 + 0.5 * ( vn( at * 83.0 ) - 0.5 );
     down -= g.z * smoothstep( 0.7, 1.0, down ) * min( 0.25, 0.022 / g.x ) * ( 0.4 + lump ); // crumbs on its floor
