@@ -15,8 +15,6 @@ export const pressed = (p: Patch) => p.dark * Math.max(0, 1 - Math.max(0, p.up ?
 
 /** Metres between the corners of the ground's triangles (land.ts, buildGround). */
 const CELL = S / 2;
-/** And of the ones it's cut finer with, where moose have trodden it (yard3d.ts). */
-const FINE = S / 8;
 /** Metres it lies over the ground: any higher, and what's sunk into the ground wears it as a band round its foot. */
 export const OVER = 0.004;
 /** Patches laid over the ground, cut from the very triangles it's drawn with, so neither can poke through the other. */
@@ -31,7 +29,7 @@ class Sheet {
     this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 1;
   }
   clear() { this.n = 0; }
-  add(p: Patch, floor: (x: number, z: number) => number, finer: (x: number, z: number) => boolean) {
+  add(p: Patch, floor: (x: number, z: number) => number, finer: (x: number, z: number) => number) {
     const dark = pressed(p);
     if (dark < 0.02) return;
     const c = Math.cos(p.turn), s = Math.sin(p.turn), rx = Math.hypot(p.wide * c, p.long * s), rz = Math.hypot(p.wide * s, p.long * c), P = this.pos.array as Float32Array, A = this.at.array as Float32Array;
@@ -44,7 +42,7 @@ class Sheet {
       }
     };
     for (let z = Math.floor((p.z - rz) / CELL) * CELL; z < p.z + rz; z += CELL) for (let x = Math.floor((p.x - rx) / CELL) * CELL; x < p.x + rx; x += CELL) {
-      if (!finer(x, z)) { cell(x, z, CELL); continue; }
+      const cuts = finer(x, z), FINE = CELL / cuts; if (!cuts) { cell(x, z, CELL); continue; }
       for (let v = z; v < z + CELL; v += FINE) for (let u = x; u < x + CELL; u += FINE) if (u < p.x + rx && u + FINE > p.x - rx && v < p.z + rz && v + FINE > p.z - rz) cell(u, v, FINE);
     }
   }
@@ -59,10 +57,10 @@ const CORNERS = [[0, 0], [0, 1], [1, 0], [1, 0], [0, 1], [1, 1]];
 export class Contact {
   readonly group = new THREE.Group();
   private mat: THREE.ShaderMaterial; private still: Sheet; private moving: Sheet;
-  private key = ''; private ground: (x: number, z: number) => number; private finer: (x: number, z: number) => boolean;
+  private key = ''; private ground: (x: number, z: number) => number; private finer: (x: number, z: number) => number;
 
-  /** `floor`: the ground's height at a place in tiles. `finer`: whether its triangles are the smaller ones there. */
-  constructor(floor: (x: number, y: number) => number, private fog: THREE.Fog, finer: (x: number, y: number) => boolean = () => false) {
+  /** `floor`: the ground's height at a place in tiles. `finer`: into how many its squares are cut each way there, if they are: where moose have trodden it (yard3d.ts), along a shore and a creek (banks.ts). */
+  constructor(floor: (x: number, y: number) => number, private fog: THREE.Fog, finer: (x: number, y: number) => number = () => 0) {
     this.ground = (x, z) => floor(x / S, z / S); this.finer = (x, z) => finer(x / S, z / S);
     this.mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4, side: THREE.DoubleSide,

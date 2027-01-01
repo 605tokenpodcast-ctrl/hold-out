@@ -62,7 +62,7 @@ describe('the moose yard, trodden into the ground', () => {
     for (let i = 0; i < ix.count; i += 3) for (let k = 0; k < 3; k++) { const e = [ix.getX(i + k), ix.getX(i + (k + 1) % 3)].sort((a, b) => a - b).join(); sides.set(e, (sides.get(e) ?? 0) + 1); }
     for (const [e, n] of sides) if (n === 1) for (const i of e.split(',').map(Number)) expect(pos.getY(i)).toBeCloseTo(land.relief.at(pos.getX(i) / S, pos.getZ(i) / S), 3);
     // Shade under a leg in the trench lies in the trench.
-    const shade = new Contact((x, y) => at(x, y), new THREE.Fog(0, 10, 200), land.finer); shade.move([{ x: p.x, z: p.z, long: 0.3, wide: 0.3, turn: 0, dark: 0.6 }]);
+    const shade = new Contact((x, y) => at(x, y), new THREE.Fog(0, 10, 200), (x, y) => (land.finer(x, y) ? 4 : 0)); shade.move([{ x: p.x, z: p.z, long: 0.3, wide: 0.3, turn: 0, dark: 0.6 }]);
     const sheet = shade.group.children[1] as THREE.Mesh, q = sheet.geometry.attributes.position, m = sheet.geometry.drawRange.count; expect(m).toBeGreaterThan(24);
     for (let i = 0; i < m; i++) expect(q.getY(i) - at(q.getX(i) / S, q.getZ(i) / S)).toBeCloseTo(0.004, 3);
     shade.dispose(); shape.dispose();
