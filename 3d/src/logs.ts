@@ -74,5 +74,7 @@ export function fallen(name: Fallen): THREE.BufferGeometry {
   const uv = geo.attributes.uv, col = geo.attributes.color, soil = new Uint8Array(uv.count); for (let i = 0; i < uv.count; i++) if (uv.getX(i) > 1.05) soil[i] = 1;
   for (let more = soil.includes(1); more;) { more = false; for (let i = 0; i < all.length; i += 3) { const t = [all[i], all[i + 1], all[i + 2]], n = soil[t[0]] + soil[t[1]] + soil[t[2]]; if (n && n < 3) { for (const v of t) soil[v] = 1; more = true; } } }
   for (let i = 0; i < soil.length; i++) if (soil[i]) col.setXYZ(i, -col.getX(i), -col.getY(i), -col.getZ(i));
+  // The foot of the stump goes well down into the ground: on a slope its lower side stood clear of it.
+  if (name === 'snapped') { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) < -0.1 && Math.hypot(p.getX(i) - UPRIGHT.snapped!.x, p.getZ(i)) < 0.5) p.setY(i, p.getY(i) - 0.4); }
   geo.computeBoundingBox(); return tiered(geo, Uint16Array.from(all), runs);
 }

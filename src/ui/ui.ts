@@ -1315,7 +1315,7 @@ export class Ui {
           <li>${shelter ? `In your <b>${esc(recipeName(shelter.type))}</b>` : '<span class="warnc">No shelter nearby.</span> Stand right next to one to sleep in it.'}</li>
           ${facts.map((f) => `<li>${f}</li>`).join('')}
         </ul>
-        <div class="menu">${opts.map((a, i) => `<button class="mi" data-i="${i}"><span class="k">${i + 1}</span><span class="l">${esc(a.label)}</span><span class="m">${howLong(a.minutes, a.label.startsWith('Sleep until morning'))}</span></button>`).join('')}</div>
+        <div class="menu">${opts.map((a, i) => `<button class="mi" data-i="${i}"><span class="k">${i + 1}</span><span class="l">${esc(a.label)}</span><span class="m">${a.label.startsWith('Sleep until morning') ? 'the whole night' : howLong(a.minutes)}</span></button>`).join('')}</div>
         <p class="small">Close this to stay awake.</p>`;
       panel.querySelectorAll<HTMLButtonElement>('.mi').forEach((b) => b.addEventListener('click', () => this.run(opts[Number(b.dataset.i)])));
     } else if (p === 'pack') {
@@ -1329,8 +1329,8 @@ export class Ui {
       const s = g.s;
       const days = [...s.journal].reverse();
       panel.innerHTML = `<h3>Journal</h3>
-        <p>Day ${g.day}. Caught ${s.stats.fishCaught} fish${s.stats.biggestFishLb ? ` (biggest: ${s.stats.biggestFishLb} lb ${s.stats.biggestFishName})` : ''}, felled ${plural(s.stats.treesFelled, 'tree')}, ate ${s.stats.kcalEaten.toLocaleString()} calories.</p>
-        <div class="journal">${days.length ? days.map((d) => `<p><b>Day ${d.day}.</b> ${esc(d.text)}</p>`).join('') : '<p>Nothing written yet. Entries appear at the end of each day.</p>'}</div>
+        <p>Day ${g.day}. Caught ${s.stats.fishCaught} fish${s.stats.biggestFishLb ? ` (biggest: ${s.stats.biggestFishLb} lb ${s.stats.biggestFishName})` : ''}, felled ${plural(s.stats.treesFelled, 'tree')}, ate ${Math.round(s.stats.kcalEaten).toLocaleString()} calories.</p>
+        <div class="journal">${days.length ? days.map((d) => `<p><b>Day ${d.day}.</b> ${esc(d.text.replace(/\bphotographed a (?=[aeiou])/g, 'photographed an '))}</p>`).join('') : '<p>Nothing written yet. Entries appear at the end of each day.</p>'}</div>
         <h4>Photos (${s.photos?.length ?? 0}, ${s.film ?? 0} shots left)</h4>
         ${albumHtml(s.photos ?? [], 24) || '<p class="small">Keep your eyes open. When something worth a photo shows up, it appears in your actions for a little while.</p>'}
         <p class="small">${s.challenge ? 'Challenge' : 'Practice'} code <b>${esc(shownCode(s))}</b> · drop point ${s.slot + 1}</p>`;
@@ -1493,7 +1493,7 @@ export class Ui {
     const g = this.game!;
     const panel = $('#panel');
     const inv = g.s.inv;
-    const foods = Object.entries(RESOURCES).filter(([k, d]) => d.food && (inv[k] ?? 0) > 0);
+    const foods = Object.entries(RESOURCES).filter(([k, d]) => d.food && (inv[k] ?? 0) >= 1);
     const mats = Object.entries(RESOURCES).filter(([k, d]) => !d.food && (inv[k] ?? 0) > 0 && k !== 'water' && k !== 'firstaid');
     panel.innerHTML = `<h3>Your pack</h3>
       <div class="pack-cols">
@@ -1506,7 +1506,7 @@ export class Ui {
           <h4>Kit</h4><p class="small">${g.s.kit.map((k) => KIT.find((x) => x.id === k)?.name).join(', ')}</p>
           ${gearLine(g)}${leftLying(g)}
         </div>
-      </div><p class="small">Time is paused while your pack is open.</p>`;
+      </div><p class="small">Time is paused while you look through your pack. Eating takes a little while.</p>`;
     panel.querySelectorAll<HTMLButtonElement>('[data-eat]').forEach((b) => b.addEventListener('click', () => {
       const k = b.dataset.eat!;
       if (g.rawEatWarning(k) && this.rawConfirm !== k) { this.rawConfirm = k; this.renderPack(); return; }
@@ -1539,7 +1539,7 @@ export class Ui {
             <li>Left on day ${dayOf(s.exit.minute)} at ${clock(s.exit.minute)}</li>
             <li>Weight lost: ${(s.survivor.startWeight - s.survivor.weight).toFixed(1)} lb</li>
             <li>Fish caught: ${s.stats.fishCaught}${s.stats.biggestFishLb ? ` (biggest ${s.stats.biggestFishLb} lb ${s.stats.biggestFishName})` : ''}</li>
-            <li>Calories gathered: ${s.stats.kcalGathered.toLocaleString()} · eaten: ${s.stats.kcalEaten.toLocaleString()}</li>
+            <li>Calories gathered: ${s.stats.kcalGathered.toLocaleString()} · eaten: ${Math.round(s.stats.kcalEaten).toLocaleString()}</li>
             <li>Trees felled: ${s.stats.treesFelled} · animals caught: ${s.stats.gameCaught}</li>
           </ul>
           ${s.photos?.length ? `<h3>Your photos</h3>${albumHtml(s.photos, 8)}` : ''}

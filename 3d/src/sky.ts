@@ -463,7 +463,11 @@ export class Sky {
     this.coming.update(dt, Math.pow(w.snow, 0.7) * lots, w.rain * 0.8 * lots, this.blow, blowK, pace.level, glitterAt(hard * (1 - w.grey), k, moonL), storm, gust);
     const bright = mix(0.97, mix(0.14, 0.45, night), k); this.near.col.value.set(bright * mix(1, 0.72, k), bright * mix(1, 0.92, k), bright * mix(1.03, 1.22, k));
     if (storm) { const C = this.near.col.value, c = C.toArray(); C.set(...lerp3(c, c.map((v, i) => Math.max(v * mix(0.95, 1.6, k), hor[i] * 1.36 + 0.03)) as RGB, storm)); } // a blizzard's catches what light there is
+    // By night a flake is as bright as the snow it falls on, for the same sky lights both: any darker and it comes down like soot.
+    if (k > 0) { const C = this.near.col.value, s = U.sky.value.toArray(), m = U.sunCol.value.toArray(), lit = shown([0, 1, 2].map((i) => 0.86 * s[i] + 0.45 * m[i]), this.shot, k); C.set(Math.max(C.x, mix(C.x, lit[0], k)), Math.max(C.y, mix(C.y, lit[1], k)), Math.max(C.z, mix(C.z, lit[2], k))); }
   }
+  /** The exposure the last picture was taken at (World3D.ts). */
+  shot = 2;
   /** Direction and colour of the main light, for the water's glitter. */
   readonly toSun = new THREE.Vector3(0, 1, 0);
   readonly sunCol = new THREE.Color(0, 0, 0);

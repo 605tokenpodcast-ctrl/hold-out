@@ -8,6 +8,7 @@ import { FillClock, PRINT_ALPHA, loadTrail, printAlpha, saveTrail, TRAIL_CAP, ty
 import { trackKind } from '../../src/sim/wildlife';
 import { runsWorn } from '../../src/sim/trapline';
 import { SWEPT, packed } from '../../src/sim/winter';
+import { isWater } from '../../src/sim/world';
 import { birdSign, birdSignChunk, hareChunk, hareRun, raiderTrail, raidTrail, scatSpot, trackTrail, type Print } from '../../src/game/critter-spots';
 import { DRAG, Drag, type Scuff } from './drag';
 import type { Marks, PrintKind } from './fx';
@@ -198,7 +199,7 @@ export class Tracks {
     this.t = 0; this.key = key; this.dirty = 0;
     this.findSign();
     const M = this.marks, snow = snowCover(this.g.season) > 0.25, px = s.x * PX, py = s.y * PX, near = (p: { x: number; y: number }) => Math.abs(p.x - px) < SEEN && Math.abs(p.y - py) < SEEN;
-    M.clear();
+    M.clear(); const g = this.g, hard = (x: number, y: number) => g.inBounds(Math.floor(x), Math.floor(y)) && isWater(g.tileAt(Math.floor(x), Math.floor(y))); // the wind packs what lies on the ice: a step hardly marks it
     const slid = this.slide(), steps: Sunk[] = [];
     for (let L = this.drag.list, i = L.length - 1, n = 0; i >= 0 && n < DRAWN; i--) {
       const p = L[i], a = Math.abs(p.x - s.x) < SEEN / PX && Math.abs(p.y - s.y) < SEEN / PX ? this.plain(p) : 0;
@@ -214,11 +215,11 @@ export class Tracks {
       const under = this.laden.get(p) ?? 0; // a load treads each one deeper, and its edges break
       if (deep < 1) {
         const left = steps[steps.length - 1].left, over = slid.over(p) ? 0.3 : 1; let into = this.went.get(p); if (into === undefined) this.went.set(p, into = p.soft ? 0 : p.crust ? 0.012 : deep ? 0.03 : this.under(p.x / PX, p.y / PX, !!p.shoe));
-        M.add(p.shoe ? 'snowshoe' : 'boot', p.x / PX, p.y / PX, p.ang, (p.shoe ? 0.84 : 0.36) * (1 + 0.08 * under), (p.shoe ? a * 0.85 : a) * over * (1 + 0.6 * under), !p.soft, isLeft(this.pts[i - 1], p, p.ang), into && (into * over * (1 + 0.15 * under) * fills(left) + (deep && furrowAt(deep, left))), 1 - left);
+        M.add(p.shoe ? 'snowshoe' : 'boot', p.x / PX, p.y / PX, p.ang, (p.shoe ? 0.84 : 0.36) * (1 + 0.08 * under), (p.shoe ? a * 0.85 : a) * over * (1 + 0.6 * under) * (hard(p.x / PX, p.y / PX) ? 0.45 : 1), !p.soft, isLeft(this.pts[i - 1], p, p.ang), into && (into * over * (1 + 0.15 * under) * fills(left) + (deep && furrowAt(deep, left))), 1 - left);
       }
       n++;
     }
-    if (snow) for (const p of this.stood) if (near({ x: p.x * PX, y: p.y * PX })) { const a = printAlpha(this.clock, { ...p, soft: false }, s.minute), left = a / PRINT_ALPHA.snow; if (a > 0.03) M.add(p.len > 0.5 ? 'snowshoe' : 'boot', p.x, p.y, p.ang, p.len, a, true, p.left, p.into * fills(left), 1 - left); }
+    if (snow) for (const p of this.stood) if (near({ x: p.x * PX, y: p.y * PX })) { const a = printAlpha(this.clock, { ...p, soft: false }, s.minute), left = a / PRINT_ALPHA.snow; if (a > 0.03) M.add(p.len > 0.5 ? 'snowshoe' : 'boot', p.x, p.y, p.ang, p.len, a * (hard(p.x, p.y) ? 0.45 : 1), true, p.left, p.into * fills(left), 1 - left); }
     if (snow) for (const p of this.fell) if (near({ x: p.x * PX, y: p.y * PX })) { const a = printAlpha(this.clock, { ...p, soft: false }, s.minute), left = a / PRINT_ALPHA.snow; if (a > 0.03) M.add(p.kind, p.x, p.y, p.ang, p.len, a, true, p.left, p.into * fills(left), 1 - left); }
     this.grooves?.lay([...furrows(steps, { x: s.x * S, z: s.y * S }), ...slid.track]);
     for (const q of [...this.trod, ...this.sign] as Tracks['sign']) for (let i = 0; i < q.prints.length; i++) { const p = q.prints[i], ang = p.rot - Math.PI / 2; if (near(p)) M.add(q.kind, p.x / PX, p.y / PX, ang, q.len, q.dark ?? (snow ? 0.75 : 0.45), snow && !q.mud, isLeft(q.prints[i - 1], p, ang), snow && !q.mud && this.loose ? this.loose(p.x / PX, p.y / PX) * (SINKS[q.kind] ?? 0) * 0.85 : 0, 0.25); }

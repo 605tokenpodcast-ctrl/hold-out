@@ -484,7 +484,7 @@ export class Land {
         vec2 uv = vWP.xz / uSize;
         float depth = uCreek > 0.5 ? 0.5 : (texture2D(uDepth, uv).r * 255.0 - 32.0) / 255.0 * 4.0, away = distance(vWP, uEye);
         if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) depth = 3.0;
-        float ice = uCreek > 0.5 ? step(1.5, uIce) : step(0.5, uIce);
+        float ice = step(0.5, uIce);
         vec3 view = normalize(uEye - vWP);
         wOpen = 1.0 - ice;
         if (ice < 0.5) {
@@ -518,8 +518,8 @@ export class Land {
           }
           // Over the shallows each ripple bends the sun into bright threads that wander on the stones.
           if (uFine > 0.5 && depth < 1.0 && away < 26.0) {
-            vec2 q = vWP.xz * 0.9 + r * 0.25; float n1 = texture2D(uRipple, A * q + uTime * vec2(0.037, 0.023)).b, n2 = texture2D(uRipple, B * q * 0.83 - uTime * vec2(0.031, -0.034)).b;
-            wNet = pow(1.0 - min(1.0, abs(n1 + n2 - 1.0) * 2.6), 3.0) * smoothstep(0.02, 0.25, depth) * smoothstep(1.0, 0.4, depth) * (1.0 - away / 26.0);
+            vec2 q = vWP.xz * (uCreek > 0.5 ? 1.9 : 0.9) + r * 0.25; float n1 = texture2D(uRipple, A * q + uTime * vec2(0.037, 0.023)).b, n2 = texture2D(uRipple, B * q * 0.83 - uTime * vec2(0.031, -0.034)).b;
+            wNet = pow(1.0 - min(1.0, abs(n1 + n2 - 1.0) * 2.6), 3.0) * smoothstep(0.02, 0.25, depth) * smoothstep(1.0, 0.4, depth) * (1.0 - away / 26.0) * (uCreek > 0.5 ? 0.5 : 1.0);
           }
           if (uRain > 0.02) {
             // Rain beats the small waves down and roughens what's left, so it shines less and shows less.
@@ -563,7 +563,7 @@ export class Land {
           vec2 dx = dFdx(vWP.xz), dy = dFdy(vWP.xz); float near = 1.0 / (1.0 + away * 0.04), fw = max(length(dx), length(dy));
           // Thick ice lies between long drifts of packed snow, less of it bare as winter goes on. Where they lie there's no need to look into it.
           float drift = uIce < 1.5 ? 0.0 : smoothstep(0.0, 0.13, b.r * 0.85 + s.r * 0.15 + (s.a - 0.5) * 0.12 - mix(0.52, 0.27, smoothstep(0.6, 1.0, uSnow)) + smoothstep(1.2, 0.2, depth) * 0.3);
-          float line = 0.0, sheet = 0.0, bub = 0.0;
+          float line = 0.0, sheet = 0.0, bub = 0.0; if (uCreek > 0.5) depth = 0.1 + 0.75 * smoothstep(0.35, 0.65, s.r); // over stones and pools
           if (drift < 0.99) {
             line = max(cutAt(f.r, fw * 0.12) * (0.3 + 0.5 * near), cutAt(g.r, fw * 0.021) * 0.55 * smoothstep(7.0, 22.0, away)); bub = f.g * near;
             // Under each crack its broken face goes down into the ice, a pale sheet you see from the side; and the bubbles lie at depths of their own. (Slower devices look once, not five times.)
