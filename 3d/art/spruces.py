@@ -174,6 +174,6 @@ if __name__ == '__main__':
         im = byte(lin ** (1 / 2.2)) / 255; bg = A([150, 170, 190]) / 255; v = im * cover[..., None] + bg * (1 - cover[..., None]); k = np.clip((deep - 0.3) / 0.1, 0, 1)[..., None]; w = v * (1 - k) + (A([0.30, 0.38, 0.50]) + (A([0.9, 0.935, 0.975]) - A([0.3, 0.38, 0.5])) * np.clip((snow - 0.45) / 0.47, 0, 1)[..., None]) ** (1 / 2.2) * k
         Image.fromarray((np.concatenate([v, w], 1) * 255).astype(np.uint8)).save(f'{look}/spruces-look.jpg', quality=90)
     if only: sys.exit()
-    save('spruces', Image.fromarray(np.dstack([byte(lin ** (1 / 2.2)), byte(cover)])), 70, exact=True, alpha_quality=75)
-    save('spruces_s', Image.fromarray(np.dstack([byte(snow)] * 3 + [byte(deep * 0.9)])).resize((1024, 1024), Image.LANCZOS), 70, exact=True, alpha_quality=80)
-    save('spruces_n', Image.fromarray(byte(face * 0.5 + 0.5)).resize((1024, 1024), Image.LANCZOS), 76)
+    save('spruces', Image.fromarray(np.dstack([byte(lin ** (1 / 2.2)), byte(cover)])), 62, exact=True, alpha_quality=55)
+    save('spruces_s', Image.fromarray(np.dstack([byte(snow)] * 3 + [byte(deep * 0.9)])).resize((1024, 1024), Image.LANCZOS), 56, exact=True, alpha_quality=55)
+    save('spruces_n', Image.fromarray(byte(face * 0.5 + 0.5)).resize((1024, 1024), Image.LANCZOS), 70)
