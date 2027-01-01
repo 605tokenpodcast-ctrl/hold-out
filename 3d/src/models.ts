@@ -62,7 +62,7 @@ export function unpackModel(b: Uint8Array): Shape {
     if (g.bright) a.color = new THREE.BufferAttribute(Float32Array.from(take(c * 3), (v) => (v / 255) ** 2 * g.bright), 3);
     if (g.tone) a.aTone = new THREE.BufferAttribute(take(c * 3), 3, true);
     for (let k = 0; k < (g.stains ?? 0); k++) a[`aStain${'AB'[k]}`] = new THREE.BufferAttribute(take(c * 3), 3, true);
-    if (g.bones) { a.skinIndex = new THREE.BufferAttribute(take(c * 4), 4); a.skinWeight = new THREE.BufferAttribute(take(c * 4), 4, true); }
+    if (g.bones) { a.skinIndex = new THREE.BufferAttribute(Float32Array.from(take(c * 4)), 4); a.skinWeight = new THREE.BufferAttribute(take(c * 4), 4, true); }
     const parts = g.parts.map((p) => ({ ...p, index: p.runs.map((k) => new Uint16Array(take(k * 2).buffer)) })), morphs = g.morphs && { position: [] as THREE.BufferAttribute[], ...(g.turns ? { normal: [] as THREE.BufferAttribute[] } : {}) };
     for (const m of g.morphs ?? []) {
       const who = new Uint16Array(take(m.corners * 2).buffer), spread = (from: Int16Array | Int8Array, k: number) => { const out = new Float32Array(c * 3); for (let i = 0; i < who.length; i++) for (let q = 0; q < 3; q++) out[who[i] * 3 + q] = from[i * 3 + q] * k; const t = new THREE.BufferAttribute(out, 3); t.name = m.name; return t; };

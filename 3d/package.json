@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
     "check": "tsc --noEmit -p . && vitest run && vite build",
-    "e2e": "node tests/smoke.mjs"
+    "e2e": "node tests/smoke.mjs",
+    "e2e:start": "node tests/start.mjs"
   },
   "dependencies": {
     "three": "0.187.0"

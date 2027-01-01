@@ -110,6 +110,7 @@ export class Shimmer {
     const clear = r.autoClear; r.autoClear = false; r.setRenderTarget(null); r.render(this.scene, cam); r.autoClear = clear; s.seen.value = null;
   }
   /** Has its shader made, at the start of a run (World3D.makeShaders), by drawing it no size at all. */
-  ready(r: THREE.WebGLRenderer, cam: THREE.Camera) { for (const m of this.air) { m.material.uniforms.heat.value.set(1, 1, 0); m.visible = true; } r.compile(this.scene, cam); this.draw(r, cam, null); for (const m of this.air) m.visible = false; }
+  ready(r: THREE.WebGLRenderer, cam: THREE.Camera) { for (const m of this.air) { m.material.uniforms.heat.value.set(1, 1, 0); m.visible = true; } this.ask(r, cam); this.draw(r, cam, null); for (const m of this.air) m.visible = false; }
+  ask(r: THREE.WebGLRenderer, cam: THREE.Camera) { r.compile(this.scene, cam); }
   dispose() { this.air[0].geometry.dispose(); for (const m of this.air) m.material.dispose(); }
 }
