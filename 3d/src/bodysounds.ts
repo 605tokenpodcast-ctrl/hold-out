@@ -21,6 +21,10 @@ const s = sound as unknown as Inside & Own & { asleep: boolean; indoors: boolean
 const close = { echo: 0, claim: false } as const;
 
 let done = false;
+/** How long the next tree takes to come down (s). */
+let hits = 1.3;
+/** A tree comes down that meets the ground `secs` from now. */
+export function treeDown(at: At, secs: number) { hits = secs; sound.fall(at); hits = 1.3; }
 /** Called once, after useRecordings. */
 export function useBody() {
   if (done) return;
@@ -44,9 +48,10 @@ export function useBody() {
     if (!rec(kind, { gain, at, reach: 6, rate: 0.75 + 0.25 * Math.min(1.4, pitch), stray: 0.08 })) made.creak(level, pitch, at);
   };
   s.fall = (at = null) => {
-    // The last fibres go, and all of it comes down through its neighbours: the ground is hit 1.3 s in, as it's drawn (plants.ts fallStep).
-    if (rec('treefall', { gain: 0.5, at, reach: 30, stray: 0.05, vary: 0.05, claim: false })) return;
-    if (rec('treethud', { gain: 0.45, at, reach: 30, late: 1.2, claim: false })) { s.creak(0.9, 0.8, at); return; }
+    // The last fibres go, and all of it comes down through its neighbours: in the recording the ground is hit 1.3 s in, and here when it is as it's drawn (./felled.ts). Till then its wood creaks as it starts to go.
+    const late = Math.max(0, hits - 1.3); hits = 1.3;
+    if (rec('treefall', { gain: 0.5, at, reach: 30, stray: 0.05, vary: 0.05, claim: false, late })) { if (late > 0.3) s.creak(0.7, 0.8, at); return; }
+    if (rec('treethud', { gain: 0.45, at, reach: 30, late: 1.2 + late, claim: false })) { s.creak(0.9, 0.8, at); return; }
     made.fall(at);
   };
   s.whoosh = (level, at = null) => { if (s.asleep || level <= 0) return; if (!rec('whoomph', { gain: 0.14 * level, at, reach: 1e9 })) made.whoosh(level, at); };
