@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { BACK_AT, MEET_AT, type MedicPose, type Ride, type RidePose } from '../../src/game/pickup';
 import type { Patch } from './contact';
-import { Build, S, clamp, dispose, ease, patch } from './kit';
+import { blowsAt } from './drape';
+import { Build, S, U, clamp, dispose, ease, patch } from './kit';
 import { facing } from './animals';
 import { groupShape, model, picture } from './models';
 import { Person, strideRate } from './people';
@@ -132,7 +133,7 @@ export class RideShow {
       const R = m.p.root.position, gone = Math.hypot(q.x * S - R.x, q.y * S - R.z) / Math.max(dt, 0.004);
       m.speed += (Math.min(q.moving ? gone : 0, 8) - m.speed) * Math.min(1, dt * 8); m.stride += dt * strideRate(Math.max(0.5, m.speed));
       R.set(q.x * S, this.floor(q.x, q.y), q.y * S); m.p.root.rotation.y = facing(q.dx, q.dy);
-      m.p.update(dt, now + i * 900, { stride: q.moving ? m.stride + i : null, speed: m.speed, tend, ground: (dx, dz) => this.floor(q.x + dx / S, q.y + dz / S) - R.y });
+      m.p.update(dt, now + i * 900, { stride: q.moving ? m.stride + i : null, speed: m.speed, tend, ground: (dx, dz) => this.floor(q.x + dx / S, q.y + dz / S) - R.y, air: blowsAt(U.time.value, R.x, R.z, { x: 0, y: 0, z: 0 }) });
     });
   }
   *footing(): Iterable<Patch> { for (const m of this.medics) if (m.p.root.visible) yield* m.p.footing(); }

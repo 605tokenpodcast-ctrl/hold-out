@@ -36,7 +36,7 @@ import { printKind } from '../../src/game/trail';
 import { sound, type Drone } from '../../src/ui/sound';
 import { gust } from './airs';
 import { BIRCH, SNAG, SPRUCE, WIND, blowOn, leanAt } from './wind';
-import { FULL, drift } from './drape';
+import { FULL, blowsAt, drift } from './drape';
 import { SIGHT_CALL } from '../../src/ui/ambience';
 import { swayAt } from '../../src/game/condition';
 import { PLACE_KILL, PLACE_LODGE, inReach, leadTo, sightNow, steer, tapCost, tapSees, type Pt, type SetOff, type TapKind, type WalkEnd } from '../../src/game/tap';
@@ -353,6 +353,7 @@ export default class World3D implements World {
   /** The same with none of what the wind has banked up (#277): how a shelter keeps you out goes by that. */
   private bare(x: number, y: number) { return this.land.floor(x, y, this.g.lakeFrozen()); }
   /** The wind in what grows (wind.ts): the tops of a wood feel nearly all of it, whatever gets down to you. */
+  private air = { x: 0, y: 0, z: 0 };
   private windOn(dt: number, open: number) {
     const k = this.sky, { ctx, enabled } = sound as unknown as { ctx: AudioContext | null; enabled: boolean };
     blowOn(U.time.value, { wind: k.air.wind * (0.8 + 0.25 * open), low: U.wind.value, hold: Math.max(clamp(U.snow.value * 1.3 - 0.3) * (1 - U.shed.value), 0.8 * U.rime.value), leaves: 1 - ease(4, 10, this.g.season), push: 1 + k.storm * (0.35 * k.gust - 0.2),
@@ -1332,7 +1333,7 @@ export default class World3D implements World {
     const W = this.task, go = this.walking || this.nearing, lit = !!D && D.wait <= 0, A = (W ?? this.aside)?.act, depth = this.room || this.lying || s.exit || D ? 0 : wadeDepth(g); this.sunk += (sunkBy(depth, !!W && !this.nearing) - this.sunk) * Math.min(1, dt * 6);
     if (this.room) this.atWork(this.room, !!still);
     const st: PersonState = {
-      stride: null, speed: 0, going: this.going, deep: (go || this.you.walker.on) && !this.room ? Math.max(this.wading(), highStep(depth)) : 0, shoes: this.shod() && !D && !s.dry, /* (nobody kneels in snowshoes, or straps them on over socks) */ ground: this.room ? this.room.under : this.under, water: this.room ? undefined : this.pool, roof: this.room?.stoops, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now,
+      stride: null, speed: 0, going: this.going, deep: (go || this.you.walker.on) && !this.room ? Math.max(this.wading(), highStep(depth)) : 0, shoes: this.shod() && !D && !s.dry, /* (nobody kneels in snowshoes, or straps them on over socks) */ ground: this.room ? this.room.under : this.under, water: this.room ? undefined : this.pool, air: this.room || this.inside ? null : blowsAt(U.time.value, this.own.x, this.own.z, this.air), roof: this.room?.stoops, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now,
       work: D && lit ? { tool: TOOL[D.it.deed], strokes: D.it.strokes, thick: D.it.thick } : null, act: A && !lit && this.now >= A.t0 ? { doing: A.doing, ms: this.now - A.t0 } : null, sway: still || this.inside ? 0 : buffet(windHere(g.climate.weather, this.exposure()), this.now),
       // #142: frost gathers on the hood and shoulders in bitter air (°F), and melts off inside.
       rime: this.room ? 0 : clamp((8 - g.air) / 30), garb: this.clothes.of(g), tuck: s.tucked ? 1 : 0, open: undone(!!s.coatOpen, A && !lit && this.now >= A.t0 ? A.doing.name : '', this.now - (A?.t0 ?? 0)), bears: this.bears, laden: this.laden,

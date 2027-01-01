@@ -45,6 +45,18 @@ export function drift(dt: number, v: number) { EDDIES.forEach((e, i) => { turned
 /** The wind there is at a place by you (over the map, metres; `t`: U.time), with no eddies in it. */
 export function blowsAt(t: number, x: number, z: number, out: Wind): Wind { const v = FULL * WIND.blow.value.y * swell(t, x, z); out.x = -v; out.y = 0; out.z = 0; return out; }
 
+/** The way each bit of a net faces (`n`), across the lines to its neighbours: toward you, if its rows run from left to right as you look at it and the first is on top. */
+export function facesOf(p: Float64Array, n: Float64Array, nx: number, ny: number) {
+  const W = nx + 1;
+  for (let y = 0; y <= ny; y++) {
+    const up = (y ? -W : 0) * 3, dn = (y < ny ? W : 0) * 3;
+    for (let x = 0; x <= nx; x++) {
+      const i = (y * W + x) * 3, l = i - (x ? 3 : 0), r = i + (x < nx ? 3 : 0), u = i + up, d = i + dn, ax = p[r] - p[l], ay = p[r + 1] - p[l + 1], az = p[r + 2] - p[l + 2], bx = p[d] - p[u], by = p[d + 1] - p[u + 1], bz = p[d + 2] - p[u + 2];
+      const X = ay * bz - az * by, Y = az * bx - ax * bz, Z = ax * by - ay * bx, s = 1 / (Math.sqrt(X * X + Y * Y + Z * Z) || 1); n[i] = X * s; n[i + 1] = Y * s; n[i + 2] = Z * s;
+    }
+  }
+}
+
 /** A net of weights. Three numbers for each: where it is, how fast it goes, and the air about it. */
 export class Cloth {
   readonly p: Float64Array; readonly v: Float64Array; readonly air: Float64Array;
@@ -89,17 +101,8 @@ export class Cloth {
   /** Puts it all somewhere, at rest. */
   lay(at: ArrayLike<number>) { this.p.set(at); this.was.set(at); this.to.set(at); this.from.set(at); this.v.fill(0); this.spare = 0; this.faces(); }
 
-  /** The way each bit faces, across the lines to its neighbours: toward you, if its rows run from left to right as you look at it and the first is on top. */
-  faces() {
-    const { p, n, nx, ny } = this, W = nx + 1;
-    for (let y = 0; y <= ny; y++) {
-      const up = (y ? -W : 0) * 3, dn = (y < ny ? W : 0) * 3;
-      for (let x = 0; x <= nx; x++) {
-        const i = (y * W + x) * 3, l = i - (x ? 3 : 0), r = i + (x < nx ? 3 : 0), u = i + up, d = i + dn, ax = p[r] - p[l], ay = p[r + 1] - p[l + 1], az = p[r + 2] - p[l + 2], bx = p[d] - p[u], by = p[d + 1] - p[u + 1], bz = p[d + 2] - p[u + 2];
-        const X = ay * bz - az * by, Y = az * bx - ax * bz, Z = ax * by - ay * bx, s = 1 / (Math.sqrt(X * X + Y * Y + Z * Z) || 1); n[i] = X * s; n[i + 1] = Y * s; n[i + 2] = Z * s;
-      }
-    }
-  }
+  /** The way each bit faces. */
+  faces() { facesOf(this.p, this.n, this.nx, this.ny); }
   /** Stirs the air about it: the wind at it, `W`, and the eddies as they lie there. `at`: where its own nought is over the map, turned `c`, `s` (cos and sin), for a cloth that's kept in its own metres. */
   stir(W: Wind, at: { x: number; y: number; z: number } = ZERO, c = 1, s = 0) {
     const { p, air } = this, v = Math.hypot(W.x, W.y, W.z), wx = W.x * c - W.z * s, wz = W.x * s + W.z * c;
@@ -110,9 +113,11 @@ export class Cloth {
     }
   }
 
+  /** How many small steps `dt` seconds more will take. */
+  due(dt: number) { return Math.min(MOST, Math.floor((this.spare + dt) / TICK)); }
   /** Goes on by `dt` seconds. What's tied goes to where `to` has it, evenly over that time. Says whether any of that was done. */
   step(dt: number): boolean {
-    this.spare += dt; let n = Math.floor(this.spare / TICK); this.spare -= n * TICK; if (n > MOST) n = MOST; if (!n) return false;
+    const n = this.due(dt); this.spare = (this.spare + dt) % TICK; if (!n) return false;
     const { to, from, p } = this, held = this.held; for (let i = 0; i < this.count; i++) if (held[i]) for (let k = i * 3; k < i * 3 + 3; k++) from[k] = p[k];
     for (let q = 1; q <= n; q++) {
       const k = q / n; for (let i = 0; i < this.count; i++) if (held[i]) for (let j = i * 3; j < i * 3 + 3; j++) { this.was[j] = p[j]; p[j] = from[j] + (to[j] - from[j]) * k; }

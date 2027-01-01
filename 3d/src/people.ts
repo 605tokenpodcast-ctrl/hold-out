@@ -21,6 +21,7 @@ import { Stuffs } from './acts/stuff';
 import type { Textures } from './paint';
 import { Build, STEEL, U, clamp, dispose, mix, patch } from './kit';
 import { caked, dressIn, type Garb } from './worn';
+import type { Wind } from './drape';
 
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
 const GRIPS = ['tx', 'ty', 'tz', 'tu', 'tv', 'tw', 'bu', 'bv', 'bw'] as const;
@@ -61,6 +62,8 @@ export interface PersonState {
   ground?: (dx: number, dz: number) => number;
   /** And how high open water stands there, the same way; null where there's none. */
   water?: (dx: number, dz: number) => number | null;
+  /** The wind where you are, metres a second over the map (./drape.ts); none indoors. */
+  air?: Wind | null;
   /** You're under a roof too low to stand up under (a debris hut's). */
   roof?: boolean;
 }
@@ -652,7 +655,7 @@ export class Person {
       if (i === B.upperL || i === B.upperR) bones[i].position.y = b.at.y - BONES[b.parent].at.y + this.chest * 0.011; // shoulders up and down with the breath
       if (i === B.pack && J.off > 0.001) bones[i].position.copy(P[i]).sub(P[b.parent]).applyQuaternion(_q.copy(Q[b.parent]).invert()); else if (i === B.pack) bones[i].position.copy(b.at).sub(BONES[b.parent].at).setY( b.at.y - BONES[b.parent].at.y + clamp((W.y - drive) * 0.35, -0.018, 0.018));
     });
-    wearBody(this.body, this.kind);
+    wearBody(this.body, this.kind); this.body.skirt?.update(dt, P, Q, this.root, { air: st.air, open: st.open, wet: this.body.wear.wet.value, ground: st.ground, abed });
   }
 
   /** How a foot lies on the ground under it, `k` of the way down to it. */
@@ -735,7 +738,7 @@ export class Person {
   get crowded() { return this.burden.up || this.burden.pack > 0.72; }
   dispose() {
     for (const { o } of this.slung.values()) { o.removeFromParent(); dispose(o); } this.slung.clear();
-    this.unstrap(); this.lighten(); this.clear(); this.root.removeFromParent(); for (const m of this.body.mats) m.dispose(); this.body.mesh.skeleton.dispose(); this.stuffs.dispose(); this.kit.dispose(); this.made?.dispose(); // the shape itself is kept for the next one
+    this.unstrap(); this.lighten(); this.clear(); this.root.removeFromParent(); for (const m of this.body.mats) m.dispose(); this.body.skirt?.dispose(); this.body.mesh.skeleton.dispose(); this.stuffs.dispose(); this.kit.dispose(); this.made?.dispose(); // the shape itself is kept for the next one
     for (const o of [...this.tools.values(), ...(this.props ? [this.props.group] : [])]) o.traverse((m) => { if ((m as THREE.Mesh).isMesh) (m as THREE.Mesh).geometry.dispose(); });
   }
 }
