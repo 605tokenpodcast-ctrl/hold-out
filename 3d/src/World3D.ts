@@ -36,6 +36,7 @@ import { printKind } from '../../src/game/trail';
 import { sound, type Drone } from '../../src/ui/sound';
 import { gust } from './airs';
 import { BIRCH, SNAG, SPRUCE, WIND, blowOn, leanAt } from './wind';
+import { FULL, drift } from './drape';
 import { SIGHT_CALL } from '../../src/ui/ambience';
 import { swayAt } from '../../src/game/condition';
 import { PLACE_KILL, PLACE_LODGE, inReach, leadTo, sightNow, steer, tapCost, tapSees, type Pt, type SetOff, type TapKind, type WalkEnd } from '../../src/game/tap';
@@ -347,10 +348,11 @@ export default class World3D implements World {
   /** The same with none of what the wind has banked up (#277): how a shelter keeps you out goes by that. */
   private bare(x: number, y: number) { return this.land.floor(x, y, this.g.lakeFrozen()); }
   /** The wind in what grows (wind.ts): the tops of a wood feel nearly all of it, whatever gets down to you. */
-  private windOn(open: number) {
+  private windOn(dt: number, open: number) {
     const k = this.sky, { ctx, enabled } = sound as unknown as { ctx: AudioContext | null; enabled: boolean };
     blowOn(U.time.value, { wind: k.air.wind * (0.8 + 0.25 * open), low: U.wind.value, hold: Math.max(clamp(U.snow.value * 1.3 - 0.3) * (1 - U.shed.value), 0.8 * U.rime.value), leaves: 1 - ease(4, 10, this.g.season), push: 1 + k.storm * (0.35 * k.gust - 0.2),
       me: this.me, calm: !!this.ui.cues?.reducedMotion, heard: ctx && enabled && ctx.state === 'running' ? { gust, now: ctx.currentTime } : null });
+    drift(dt, FULL * WIND.blow.value.y * 0.7);
   }
   private exposure(): number { return this.expo[this.g.idx(this.g.tx, this.g.ty)] ?? 0.5; }
   exposureHere(): number { return this.exposure(); }
@@ -1372,7 +1374,7 @@ export default class World3D implements World {
   private outdoors(dt: number, C: THREE.PerspectiveCamera, yaw: number, eyes: boolean) {
     const g = this.g, s = g.s, r = this.renderer, open = this.exposure();
     this.animals.group.visible = !this.stalk;
-    this.sky.update(dt, this.me, C, open); this.sky.cloudy(r, dt, this.me, SUN.mid.value = g.world.w * S / 2); this.windOn(open);
+    this.sky.update(dt, this.me, C, open); this.sky.cloudy(r, dt, this.me, SUN.mid.value = g.world.w * S / 2); this.windOn(dt, open);
     const dark = this.sky.dark, wind = U.wind.value;
     U.eye.value.copy(C.position); U.zoom.value = Math.min(1, Math.tan(C.fov * Math.PI / 360) / 0.53); if (eyes) U.me.value.copy(C.position).addScaledVector(C.getWorldDirection(this.want), 0.4); else U.me.value.set(this.own.x, this.own.y + 1.1 - 0.35 * this.cam.low, this.own.z);
     const at = (this.task ?? this.left)?.tree; U.work.value.set(at?.x ?? 0, at?.z ?? 0, at ? 1 : 0);

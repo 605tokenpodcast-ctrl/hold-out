@@ -442,6 +442,8 @@ export class Build {
       const mesh = new THREE.Mesh(mergeGeometries(list)!, mat);
       // Every corner of it says whether it's a shelter's, the rest of a camp's too: a corner that didn't say would be read as whatever was last said in that slot.
       if (HOME.has(mat)) { const says = new Uint8Array(mesh.geometry.attributes.position.count); let at = 0; for (const g of list) says.fill(g.userData.home as number, at, at += g.attributes.position.count); mesh.geometry.setAttribute('aHome', new THREE.BufferAttribute(says, 1, true)); }
+      // Tarps among them: whose corners are whose (./pitched.ts moves them).
+      { let at = 0; const hangs = []; for (const g of list) { if (g.userData.hangs) hangs.push({ ...g.userData.hangs, at }); at += g.attributes.position.count; } if (hangs.length) mesh.geometry.userData.hangs = hangs; }
       mesh.castShadow = cast; mesh.receiveShadow = receive;
       out.add(mesh);
     }
