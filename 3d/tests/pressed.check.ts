@@ -77,7 +77,7 @@ describe('the ground and its pieces', () => {
     expect(P3.set(r, 3, false)).toBe(true); expect(P3.count).toBe(0); expect(P.here.value.z).toBe(0); expect(faces(land)).toEqual(was); expect(l.take(80, 80, 0.1)).toBe(0);
     P3.set(r, 2, false); expect(P3.on).toBe(true); P3.set(r, 0, true); expect(P3.on, 'nor in a hurry').toBe(false); P3.dispose();
   });
-  it('the far picture holds all of it out to where prints lie flat', () => { expect(FAR.span / 2 - 1).toBeGreaterThan(EDGE[1]); expect(LEFT_FLAT).toContain(EDGE[1].toFixed(2)); });
+  it('the far picture holds all of it out to where prints lie flat', () => { expect(FAR / 2 - 1).toBeGreaterThan(EDGE[1]); expect(LEFT_FLAT).toContain(EDGE[1].toFixed(2)); });
 });
 
 describe('what the shaders are made of', () => {
@@ -85,8 +85,10 @@ describe('what the shaders are made of', () => {
   it('the pieces\' light: each of the places it is worked in was found (a new three.js may word them otherwise), and the loops still go round', () => {
     const { land, P3 } = on(meadow()), f = shader(pressedGround(land.spec)), a = f.fragmentShader, direct = THREE.ShaderChunk.lights_fragment_begin.split('RE_Direct( directLight,').length - 1;
     expect(direct).toBeGreaterThan(1); expect(a.split('directLight.color *= past(').length - 1).toBe(direct); expect(a).toContain('gOcc.x = min(gOcc.x, gSky'); expect(a.indexOf('float past(')).toBeLessThan(a.indexOf('past(directLight')); expect(a.indexOf('gSky += 1.0')).toBeLessThan(a.indexOf('gOcc.x = min(gOcc.x, gSky'));
-    for (const u of ['uDown', 'uDownFar', 'uWin', 'uWinFar', 'uHere', 'uLies', 'uSquares']) expect(f.uniforms[u], u).toBeDefined(); expect(P3.material.customProgramCacheKey()).not.toBe('');
-    const pics = new Set([...a.matchAll(/uniform (?:lowp |mediump |highp )?sampler2D ([^;]+);/g)].flatMap((m) => m[1].split(',').map((s) => s.trim()))); expect(pics.size, [...pics].join()).toBeLessThanOrEqual(15); // (the sun's shadow is the sixteenth)
+    for (const u of ['uDown', 'uWin', 'uWinFar', 'uHere', 'uLies']) expect(f.uniforms[u], u).toBeDefined(); expect(P3.material.customProgramCacheKey()).not.toBe('');
+    // A device need allow no more than 16 pictures and 16 sorts of number a corner: two of them are the shadows of the sun and the headlamp, and a corner has its place, its direction and its colour besides.
+    const pics = new Set([...a.matchAll(/uniform (?:lowp |mediump |highp )?sampler2D(?:Array)? ([^;]+);/g)].flatMap((m) => m[1].split(',').map((s) => s.trim()))), own = [...f.vertexShader.matchAll(/attribute (vec\d|mat4) (sq[^;]*);/g)].reduce((n, m) => n + m[2].split(',').length * (m[1] === 'mat4' ? 4 : 1), 0);
+    expect(pics.size, [...pics].join()).toBeLessThanOrEqual(14); expect(own).toBeLessThanOrEqual(9);
   });
   it('what grows low goes down with the snow; a tree does not', () => {
     const low = shader(patch(new THREE.MeshLambertMaterial(), { key: 'pressed-low', fade: [20, 29] })), tree = shader(patch(new THREE.MeshLambertMaterial(), { key: 'pressed-tree' }));

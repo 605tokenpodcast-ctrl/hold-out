@@ -19,19 +19,22 @@ const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
 const REACH = EDGE[1] + 0.75;
 /** Half a tile: a square of the ground's own (metres). The most of them drawn finely at once. */
 const CELL = S / 2, MOST = 512, KEPT = 480;
-/** What's known of a square: three texels to each of its four corners. */
-const TEXELS = 12, WIDE = 32;
+/** What's known of a square, in numbers, for each of its four corners: how high it is, which way it faces (x, z) and its colour, three roots in one number (a corner may have no more than 16 sorts of number to it); and its covers. */
+const KNOWN = 32, ABOUT = [['sqLie', 16], ['sqCover', 16]] as const;
+export const inOne = (r: number, g: number, b: number) => { const q = (v: number) => Math.round(Math.sqrt(clamp(v)) * 255); return q(r) * 65536 + q(g) * 256 + q(b); };
+/** How many dots across the pictures are, at the pace's first steps and at its third. */
+const DOTS = [2048, 1280];
 /** How many steps a side the pieces have by how near they are to the eye (metres), at the pace's first steps and at its third. */
 const FINE = [[64, 32, 12], [40, 20, 8]], AWAY = [4.6, 8.5];
 
 /** A piece of ground stands where one of its squares did: its corners as the square has them, carried across the same two triangles, and then pushed down. */
 const PIECE = {
-  vpars: `attribute vec4 sq; uniform sampler2D uSquares; ${DOWN} vec4 about(int k) { int s = int(sq.z) * ${TEXELS} + k; return texelFetch(uSquares, ivec2(s % ${TEXELS * WIDE}, s / ${TEXELS * WIDE}), 0); }`,
+  vpars: `attribute vec3 sq; attribute mat4 sqLie, sqCover; ${DOWN}`,
   vmain: `{
-    float a = position.x, b = position.z; bool low = a + b <= 1.0; vec3 w = low ? vec3(1.0 - a - b, a, b) : vec3(a + b - 1.0, 1.0 - b, 1.0 - a); int o = low ? 0 : 9;
-    vec4 lie = about(o) * w.x + about(3) * w.y + about(6) * w.z; vec2 at = sq.xy + (sq.w > 0.0 ? vec2(a, b) * ${CELL.toFixed(1)} : vec2(0.0));
-    vCover = about(o + 1) * w.x + about(4) * w.y + about(7) * w.z; vColor = vec4((about(o + 2) * w.x + about(5) * w.y + about(8) * w.z).rgb, 1.0);
-    wpp = vec4(at.x, lie.x + (sq.w > 0.0 ? pressed(at, sq.w) : 0.0) - position.y * 0.07, at.y, 1.0); wnn = lie.yzw; transformed = wpp.xyz;
+    float a = position.x, b = position.z; vec4 w = a + b <= 1.0 ? vec4(1.0 - a - b, a, b, 0.0) : vec4(0.0, 1.0 - b, 1.0 - a, a + b - 1.0), lie = vec4(0.0), k; vec3 c, tone = vec3(0.0);
+    for (int i = 0; i < 4; i++) { k = sqLie[i]; c = floor(vec3(k.w / 65536.0, mod(k.w / 256.0, 256.0), mod(k.w, 256.0))) / 255.0; tone += c * c * w[i]; lie += vec4(k.x, k.y, sqrt(max(0.0, 1.0 - k.y * k.y - k.z * k.z)), k.z) * w[i]; }
+    vec2 at = sq.xy + (sq.z > 0.0 ? vec2(a, b) * ${CELL.toFixed(1)} : vec2(0.0)); vCover = sqCover * w; vColor = vec4(tone, 1.0);
+    wpp = vec4(at.x, lie.x + (sq.z > 0.0 ? pressed(at, sq.z) : 0.0) - position.y * 0.07, at.y, 1.0); wnn = lie.yzw; transformed = wpp.xyz;
     transformedNormal = normalMatrix * wnn; vNormal = normalize(transformedNormal);
   }`,
 };
@@ -50,7 +53,7 @@ const PIT = {
     }`,
   before: `{
     float wide = max(max(length(dFdx(vWP.xz)), length(dFdy(vWP.xz))), 0.004), away = distance(vWP, uEye); vec2 p = vWP.xz, q = (p - uWinFar.xy) / uWinFar.z;
-    gStir = uHere.z * dot(textureLod(uDownFar, q, 4.0).rg + textureLod(uDownFar, q, 1.0).rg, vec2(1.0)); if (gStir < 0.0004) gStir = 0.0;
+    gStir = uHere.z * dot(textureLod(uDown, vec3(q, 1.0), 5.0).rg + textureLod(uDown, vec3(q, 1.0), 2.0).rg, vec2(1.0)); if (gStir < 0.0004) gStir = 0.0;
     if (gStir > 0.0) {
       float e = max(wide * 0.8, 0.006); gHigh = pressed(p, wide);
       // (its walls are looked at a little more widely too, or each crumb of them shows as a rib from top to bottom; what's shallow, a bird's toes, keeps its edges)
@@ -72,7 +75,7 @@ const PIT = {
 /** The ground's own material, for the pieces. */
 export function pressedGround(spec: Patch): THREE.MeshLambertMaterial {
   const mat = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
-    ...spec, key: 'ground-pressed', uniforms: { ...spec.uniforms, ...asks, uLies: P.lies, uSquares: P.squares },
+    ...spec, key: 'ground-pressed', uniforms: { ...spec.uniforms, ...asks, uLies: P.lies },
     vpars: `${spec.vpars ?? ''} ${PIECE.vpars}`, vmain: PIECE.vmain, pars: `${spec.pars ?? ''} ${PIT.pars}`, color: `${PIT.before} ${spec.color ?? ''} ${PIT.after}`, glow: `${PIT.glow} ${spec.glow ?? ''}`,
   });
   const make = mat.onBeforeCompile;
@@ -117,17 +120,16 @@ export class Pressed {
   on = false;
   readonly wide: number;
   private layers: Layer[] = []; private marks = new THREE.Scene(); private inked: THREE.ShaderMaterial[] = [];
-  private near: THREE.WebGLRenderTarget | null = null; private far: THREE.WebGLRenderTarget | null = null; private able: boolean | null = null; private step = -1;
-  private data = new Float32Array(TEXELS * WIDE * (MOST / WIDE) * 4); private tex = new THREE.DataTexture(this.data, TEXELS * WIDE, MOST / WIDE, THREE.RGBAFormat, THREE.FloatType);
+  /** The two pictures, near and far. */
+  private down: THREE.WebGLArrayRenderTarget | null = null; private fresh = false; private able: boolean | null = null; private step = -1;
   private mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>[] = []; readonly material: THREE.MeshLambertMaterial;
-  /** Each square drawn finely, and its place in `data`; those free; and how much room each square has under it, once asked. */
-  private slot = new Map<number, number>(); private free = Array.from({ length: MOST - 1 }, (_, i) => MOST - 1 - i); private rooms = new Map<number, number>();
+  /** Each square drawn finely, and what's known of it; and how much room each square has under it, once asked. */
+  private fine = new Map<number, Float32Array>(); private rooms = new Map<number, number>();
   private dirty = true; private laid = true; private at = new THREE.Vector2(1e9, 0); private eye = new THREE.Vector2(1e9, 0); private till = 0; private worn = -1; private lay = '';
 
   /** `other`: ground someone else draws at a point in tiles (drifts and what moose have trodden). */
   constructor(private g: Game, private land: Land, private other: (x: number, y: number) => boolean) {
     this.wide = g.world.w * 2; this.material = pressedGround(land.spec);
-    this.tex.needsUpdate = true; P.squares.value = this.tex;
   }
   layer(): Layer { const l = new Layer(this); this.layers.push(l); return l; }
   /** Something that draws marks into the snow (`intoSnow`). */
@@ -137,18 +139,18 @@ export class Pressed {
   set(r: THREE.WebGLRenderer, level: number, fast: boolean): boolean {
     this.able ??= r.extensions.has('EXT_color_buffer_float'); const step = !this.able || fast || level > 2 ? -1 : level > 1 ? 1 : 0; if (step === this.step) return false;
     const was = this.on; this.step = step; this.on = step >= 0; this.drop();
-    if (this.on) this.build(FINE[step]); else { for (const s of [...this.slot.keys()]) this.give(s); P.here.value.z = 0; this.lay = ''; }
+    if (this.on) this.build(step); else { for (const s of [...this.fine.keys()]) this.give(s); P.here.value.z = 0; this.lay = ''; }
     this.stale(); return was !== this.on;
   }
-  private drop() { for (const m of this.mesh) { m.geometry.dispose(); m.removeFromParent(); } this.mesh = []; this.near?.dispose(); this.far?.dispose(); this.near = this.far = null; }
-  private build(fine: number[]) {
-    const rt = ({ px }: { px: number }) => new THREE.WebGLRenderTarget(px, px, { format: THREE.RGFormat, type: THREE.HalfFloatType, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, depthBuffer: false });
-    this.near = rt(NEAR); this.far = rt(FAR); P.down.value = this.near.texture; P.downFar.value = this.far.texture;
-    this.mesh = fine.map((n) => { const m = new THREE.Mesh(piece(n), this.material); m.frustumCulled = false; m.receiveShadow = true; m.renderOrder = 5; this.group.add(m); return m; });
+  private drop() { for (const m of this.mesh) { m.geometry.dispose(); m.removeFromParent(); } this.mesh = []; this.down?.dispose(); this.down = null; }
+  private build(step: number) {
+    const px = DOTS[step]; this.fresh = true; this.down = new THREE.WebGLArrayRenderTarget(px, px, 2, { format: THREE.RGFormat, type: THREE.HalfFloatType, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, depthBuffer: false });
+    P.down.value = this.down.texture;
+    this.mesh = FINE[step].map((n) => { const m = new THREE.Mesh(piece(n), this.material); m.frustumCulled = false; m.receiveShadow = true; m.renderOrder = 5; this.group.add(m); return m; });
   }
   stale() { this.dirty = this.laid = true; }
   /** The graphics card has forgotten the pictures. */
-  again() { this.stale(); this.tex.needsUpdate = true; }
+  again() { this.stale(); this.fresh = true; }
 
   /** How far down it can go in a square (metres): none in water, on ice, or on ground that isn't the land's own to draw; and near water no further than would let that in. */
   room(i: number, j: number): number {
@@ -165,24 +167,26 @@ export class Pressed {
 
   /** Every frame, before the picture's drawn. `me`, `eye`: over the map; `now`: seconds of play; `till`: when the last of it will have sunk in; `lay`: goes over when drifts and the like have changed. */
   draw(r: THREE.WebGLRenderer, me: THREE.Vector3, eye: THREE.Vector3, now: number, till: number, lay: string) {
-    if (!this.on || !this.near || !this.far) return;
-    if (lay !== this.lay) { this.lay = lay; this.rooms.clear(); for (const s of [...this.slot.keys()]) this.give(s); this.laid = true; }
+    if (!this.on || !this.down) return;
+    if (lay !== this.lay) { this.lay = lay; this.rooms.clear(); for (const s of [...this.fine.keys()]) this.give(s); this.laid = true; }
     P.here.value.set(me.x, me.z, 1); P.lies.value = lying(snowCover(this.g.season));
-    if (this.worn !== this.land.wornRev) { this.worn = this.land.wornRev; for (const [s, n] of this.slot) this.write(s, n); }
+    if (this.worn !== this.land.wornRev) { this.worn = this.land.wornRev; for (const [s, d] of this.fine) this.ask(s, d); this.laid = true; }
     if (this.laid || Math.hypot(me.x - this.at.x, me.z - this.at.y) > 0.5 || Math.hypot(eye.x - this.eye.x, eye.z - this.eye.y) > 0.8) this.pick(me, eye);
     // The near picture lies between you and the eye, the far one round you; each moves on by whole metres.
     const dx = eye.x - me.x, dz = eye.z - me.z, k = Math.min(0.5, 2.6 / Math.max(0.01, Math.hypot(dx, dz))); this.move(P.win.value, me.x + dx * k, me.z + dz * k); this.move(P.winFar.value, me.x, me.z);
-    if (this.dirty || now < this.till + 0.05) { this.print(r, this.near, P.win.value); this.print(r, this.far, P.winFar.value); this.dirty = false; }
+    if (this.dirty || now < this.till + 0.05) { this.print(r, 0, P.win.value); this.print(r, 1, P.winFar.value); this.dirty = this.fresh = false; }
     this.till = till;
   }
   private move(win: THREE.Vector3, x: number, z: number) {
     const mx = win.x + win.z / 2, mz = win.y + win.z / 2; if (Math.abs(x - mx) < 0.6 && Math.abs(z - mz) < 0.6) return;
     win.x = Math.round(x) - win.z / 2; win.y = Math.round(z) - win.z / 2; this.dirty = true;
   }
-  private print(r: THREE.WebGLRenderer, to: THREE.WebGLRenderTarget, win: THREE.Vector3) {
+  private print(r: THREE.WebGLRenderer, which: number, win: THREE.Vector3) {
+    // (Its smaller copies are made of both at once, so only after the second; but the first time, three.js makes room for them by this.)
+    this.down!.texture.generateMipmaps = which > 0 || this.fresh;
     for (const m of this.inked) (m.uniforms.win.value as THREE.Vector3).copy(win);
     const was = r.getRenderTarget(), color = r.getClearColor(new THREE.Color()), alpha = r.getClearAlpha(), auto = r.autoClear;
-    r.setClearColor(0, 0); r.autoClear = false; r.setRenderTarget(to); r.clear(true, false, false); r.render(this.marks, flat); r.setRenderTarget(was); r.setClearColor(color, alpha); r.autoClear = auto;
+    r.setClearColor(0, 0); r.autoClear = false; r.setRenderTarget(this.down!, which); r.clear(true, false, false); r.render(this.marks, flat); r.setRenderTarget(was); r.setClearColor(color, alpha); r.autoClear = auto;
   }
 
   /** Which squares are drawn finely, and how finely. */
@@ -194,27 +198,29 @@ export class Pressed {
       const d = Math.hypot((s % W + 0.5) * CELL - me.x, (Math.floor(s / W) + 0.5) * CELL - me.z); if (d < REACH) want.push({ s, d });
     }
     if (want.length > KEPT) { want.sort((a, b) => a.d - b.d); want.length = KEPT; }
-    const now = new Set(want.map((q) => q.s)); for (const s of [...this.slot.keys()]) if (!now.has(s)) this.give(s);
-    for (const { s } of want) if (!this.slot.has(s)) { const n = this.free.pop()!; this.slot.set(s, n); this.write(s, n); this.land.hole(s, true); }
+    const now = new Set(want.map((q) => q.s)); for (const s of [...this.fine.keys()]) if (!now.has(s)) this.give(s);
+    for (const { s } of want) if (!this.fine.has(s)) { const d = new Float32Array(KNOWN); this.fine.set(s, d); this.ask(s, d); this.land.hole(s, true); }
     const many = this.mesh.map(() => 0);
     // (One with no size to it is always drawn, or the shader would be made at the first print.)
-    for (const m of this.mesh) { (m.geometry.attributes.sq as THREE.InstancedBufferAttribute).setXYZW(0, 0, 0, 0, -1); }
+    for (const m of this.mesh) { this.about(m, 'sq').setXYZ(0, 0, 0, -1); }
     many[many.length - 1] = 1;
     for (const { s } of want) {
       const x = s % W * CELL, z = Math.floor(s / W) * CELL, d = Math.hypot(x + CELL / 2 - eye.x, z + CELL / 2 - eye.z), l = d < AWAY[0] ? 0 : d < AWAY[1] ? 1 : 2;
-      (this.mesh[l].geometry.attributes.sq as THREE.InstancedBufferAttribute).setXYZW(many[l]++, x, z, this.slot.get(s)!, CELL / FINE[this.step][l] * 0.7);
+      const n = many[l]++, known = this.fine.get(s)!; this.about(this.mesh[l], 'sq').setXYZ(n, x, z, CELL / FINE[this.step][l] * 0.7);
+      let o = 0; for (const [k, size] of ABOUT) { (this.about(this.mesh[l], k).array as Float32Array).set(known.subarray(o, o + size), n * size); o += size; }
     }
-    this.mesh.forEach((m, l) => { const a = m.geometry.attributes.sq as THREE.InstancedBufferAttribute; m.geometry.instanceCount = many[l]; m.visible = many[l] > 0; a.clearUpdateRanges(); a.addUpdateRange(0, many[l] * 4); a.needsUpdate = true; });
+    this.mesh.forEach((m, l) => { m.geometry.instanceCount = many[l]; m.visible = many[l] > 0; for (const k of ['sq', ...ABOUT.map((q) => q[0])]) { const a = this.about(m, k); a.clearUpdateRanges(); a.addUpdateRange(0, many[l] * a.itemSize); a.needsUpdate = true; } });
   }
-  private give(s: number) { this.free.push(this.slot.get(s)!); this.slot.delete(s); this.land.hole(s, false); }
-  private write(s: number, n: number) {
-    const i = s % this.wide, j = Math.floor(s / this.wide), D = this.data; let o = n * TEXELS * 4;
-    for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { this.land.corner(i + a, j + b, D, o); o += 12; }
-    this.tex.needsUpdate = true;
+  private about(m: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>, k: string) { return m.geometry.attributes[k] as THREE.InstancedBufferAttribute; }
+  private give(s: number) { this.fine.delete(s); this.land.hole(s, false); }
+  private corner = new Float32Array(12);
+  private ask(s: number, to: Float32Array) {
+    const i = s % this.wide, j = Math.floor(s / this.wide), D = this.corner;
+    for (let k = 0; k < 4; k++) { this.land.corner(i + (k & 1), j + (k >> 1), D, 0); to.set([D[0], D[1], D[3], inOne(D[8], D[9], D[10])], k * 4); to.set(D.subarray(4, 8), 16 + k * 4); }
   }
   /** How many squares are drawn finely now. */
-  get count() { return this.slot.size; }
-  dispose() { this.drop(); this.tex.dispose(); this.material.dispose(); for (const m of this.inked) m.dispose(); P.here.value.z = 0; P.down.value = P.downFar.value = P.squares.value = null; }
+  get count() { return this.fine.size; }
+  dispose() { this.drop(); this.material.dispose(); for (const m of this.inked) m.dispose(); P.here.value.z = 0; P.down.value = null; }
 }
 
 /** A square of so many steps a side, 1 across, with a hem hanging from its edges (`y` 1 there) that hides the hairline between it and a neighbour cut coarser. */
@@ -225,6 +231,6 @@ function piece(n: number): THREE.InstancedBufferGeometry {
   const hem = (at: (k: number) => number) => { for (let k = 0; k < m; k++) { const a = at(k), o = pos.length / 3; pos.push(pos[a * 3], 1, pos[a * 3 + 2]); if (k) { const b = at(k - 1); ix.push(b, o - 1, a, a, o - 1, o); } } };
   hem((k) => k * m); hem((k) => n * m + k); hem((k) => (n - k) * m + n); hem((k) => n - k);
   const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setIndex(ix); // (with no directions of its own three.js would light it flat)
-  g.setAttribute('sq', new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4).setUsage(THREE.DynamicDrawUsage)); g.instanceCount = 0;
+  for (const [k, size] of [['sq', 3], ...ABOUT] as const) g.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(MOST * size), size).setUsage(THREE.DynamicDrawUsage)); g.instanceCount = 0;
   return g;
 }

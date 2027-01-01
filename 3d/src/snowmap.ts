@@ -4,27 +4,27 @@
  */
 import * as THREE from 'three';
 
-/** The two pictures: how many metres across each is and how many dots. The near one is for what's between you and the eye. */
-export const NEAR = { span: 10.24, px: 2048 }, FAR = { span: 25.6, px: 1024 };
+/** The two pictures, one lying on the other in one texture (the ground has room for no more: see pressed.ts): how many metres across each is. The near one is for what's between you and the eye. */
+export const NEAR = 10.24, FAR = 25.6;
 /** How far from you it goes over into prints that lie flat (metres), and the ground's finer pieces a little further than that. */
 export const EDGE = [9.4, 11.2] as const;
 /** What the shaders know: the pictures and where they lie (x, z, metres across), the middle of it all (x, z) and how much it counts (0: not at all), and how deep the snow lies that isn't trodden (metres). */
 export const P = {
-  down: { value: null as THREE.Texture | null }, downFar: { value: null as THREE.Texture | null }, win: { value: new THREE.Vector3(0, 0, NEAR.span) }, winFar: { value: new THREE.Vector3(0, 0, FAR.span) },
-  here: { value: new THREE.Vector3() }, lies: { value: 0.2 }, squares: { value: null as THREE.Texture | null },
+  down: { value: null as THREE.Texture | null }, win: { value: new THREE.Vector3(0, 0, NEAR) }, winFar: { value: new THREE.Vector3(0, 0, FAR) },
+  here: { value: new THREE.Vector3() }, lies: { value: 0.2 },
 };
 /** How high the snow is at a place (metres, under 0 where it's pushed down), evened out over so many metres. What was pushed out is kept apart from what went down, or one print's rim would fill the next. */
 export const DOWN = `
-  uniform sampler2D uDown, uDownFar; uniform vec3 uWin, uWinFar, uHere;
+  uniform sampler2DArray uDown; uniform vec3 uWin, uWinFar, uHere;
   float fallen(vec2 v) { return v.y * exp(-v.x * 45.0) - v.x; }
   float pressed(vec2 p, float wide) {
-    vec2 q = (p - uWin.xy) / uWin.z, o = abs(q - 0.5); float k = smoothstep(0.492, 0.455, max(o.x, o.y)), h = 0.0;
-    if (k > 0.0) h += k * fallen(textureLod(uDown, q, log2(wide * ${(NEAR.px / NEAR.span).toFixed(1)})).rg);
-    if (k < 1.0) h += (1.0 - k) * fallen(textureLod(uDownFar, (p - uWinFar.xy) / uWinFar.z, log2(wide * ${(FAR.px / FAR.span).toFixed(1)})).rg);
+    vec2 q = (p - uWin.xy) / uWin.z, o = abs(q - 0.5); float k = smoothstep(0.492, 0.455, max(o.x, o.y)), h = 0.0, dots = wide * float(textureSize(uDown, 0).x);
+    if (k > 0.0) h += k * fallen(textureLod(uDown, vec3(q, 0.0), log2(dots / uWin.z)).rg);
+    if (k < 1.0) h += (1.0 - k) * fallen(textureLod(uDown, vec3((p - uWinFar.xy) / uWinFar.z, 1.0), log2(dots / uWinFar.z)).rg);
     return h * uHere.z * (1.0 - smoothstep(${EDGE[0].toFixed(2)}, ${EDGE[1].toFixed(2)}, distance(p, uHere.xy)));
   }`;
 /** What the shader that asks that needs. */
-export const asks = { uDown: P.down, uDownFar: P.downFar, uWin: P.win, uWinFar: P.winFar, uHere: P.here };
+export const asks = { uDown: P.down, uWin: P.win, uWinFar: P.winFar, uHere: P.here };
 
 /** For the prints and grooves that lie flat: how much of one at a place (x, z) is left to them. */
 export const LEFT_FLAT = `uniform vec3 pressHere; float leftFlat( vec2 at, float into ) { return into > 0.0 ? 1.0 - pressHere.z * ( 1.0 - smoothstep( ${EDGE[0].toFixed(2)}, ${EDGE[1].toFixed(2)}, distance( at, pressHere.xy ) ) ) : 1.0; }`;
