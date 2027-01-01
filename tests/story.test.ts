@@ -6,7 +6,7 @@ import { dayOf, hourOf, darkness } from '../src/sim/climate';
 import { SHELTER_TYPES } from '../src/sim/data';
 import { SIM_VERSION } from '../src/sim/version';
 import { storyFacts, storyLines, replayStory, tourState } from '../src/ui/story';
-import type { PlayerRow } from '../src/net/backend';
+import { DEADLINE_REASON, type PlayerRow } from '../src/net/backend';
 import { STRATEGY_KITS } from './bot';
 import { playExpert } from './expert';
 
@@ -90,6 +90,8 @@ describe('#120 week\'s-end story', () => {
     // Without facts: just the ending.
     const none = storyLines(row({ status: 'won', survivedMin: 7 * 1440 }), null);
     expect(none.at(-1)).toBe('They held out 7.0 days and won the week.');
+    // Still out there at the deadline: that's how it ended, not a reason for being flown out.
+    expect(storyLines(row({ status: 'evac', exitReason: DEADLINE_REASON }), null).at(-1)).toBe('They were still out there when the week ended, after 20.0 days.');
     // A thin run says so.
     const thin = storyLines(row(), { ...f, fireDay: null, shelter: null, fish: 0, biggest: null, big: [], small: 0, beaver: 0, wolfKill: false });
     expect(thin[0]).toBe('Robin never got a fire going and never built a real shelter.');

@@ -9,7 +9,7 @@ import { recipe, SHELTER_TYPES, type StructureType } from '../sim/data';
 import { dayOf, hourOf, darkness, MIN_PER_DAY } from '../sim/climate';
 import { replay, versionsIn, type RunSetup } from '../sim/replay';
 import { SIM_VERSION } from '../sim/version';
-import type { PlayerRow } from '../net/backend';
+import { DEADLINE_REASON, type PlayerRow } from '../net/backend';
 
 /** Shelters, best last: the story names the best one finished. */
 const SHELTERS: StructureType[] = ['leanto', 'debris', 'aframe', 'quinzhee', 'cabin'];
@@ -120,6 +120,7 @@ function ending(p: PlayerRow): string {
   const why = (p.exitReason ?? '').replace(/^(Medical pull|Emergency evacuation|Medical check-in): /, '').replace(/\.$/, '');
   if (p.status === 'won') return `They held out ${days} days and won the week.`;
   if (p.status === 'medical') return `After ${days} days the medics pulled them out${why ? `: ${why}` : ''}.`;
+  if (p.exitReason === DEADLINE_REASON) return `They were still out there when the week ended, after ${days} days.`;
   if (p.status === 'evac') return `After ${days} days they were flown out${why ? `: ${why}` : ''}.`;
   if (p.status === 'tapout') return `They went home after ${days} days.`;
   return `They were still out there after ${days} days.`;

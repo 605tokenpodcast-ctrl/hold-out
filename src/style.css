@@ -25,6 +25,7 @@ button.big:hover:not(:disabled) { background: #ea8650; }
 .join label { display: block; margin: 8px 0; }
 .join input, .join select { font: inherit; background: #1d2328; color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; margin-left: 6px; }
 .big-num { font-size: 3rem; font-weight: 800; margin: 0; color: var(--warn); }
+.won-note { color: var(--good); margin: 0; }
 .stats { text-align: left; color: var(--dim); }
 
 .kit-card { max-width: 1100px; width: 100%; }
