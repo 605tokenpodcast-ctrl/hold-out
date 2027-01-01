@@ -27,4 +27,13 @@ describe('a hunt', () => {
       }
     }
   });
+  it('has grazed it down round a moose or a deer, so you see it lie where it falls', () => {
+    const g = new Game(newGame('moose', 0, [])), S = 2;
+    for (const kind of ['deer', 'moose'] as const) for (let seed = 1; seed < 12; seed++) {
+      const q = { kind, weapon: 'bow', seed, rest: 60, tries: 0 } as const, R = reachOf(q as never), P = findPlace(g, q as never, [], () => 0, () => 0.5);
+      for (let u = R.l; u <= R.r; u += 1) for (let d = R.near * 0.5 + 1; d <= R.far + 4; d += 1) { const k = Math.min(1, d / R.near), x = P.x * S + Math.sin(P.yaw) * d + Math.cos(P.yaw) * u * k, z = P.y * S - Math.cos(P.yaw) * d + Math.sin(P.yaw) * u * k; expect(P.short.some((c) => c.low === 'all' && Math.hypot(c.x - x, c.z - z) < c.r), `${kind} ${seed}: ${u.toFixed(1)}, ${d.toFixed(1)}`).toBe(true); }
+      // Cropped, not bare.
+      expect(P.short.every((c) => c.low)).toBe(true); expect(P.short.length).toBeLessThan(160);
+    }
+  });
 });

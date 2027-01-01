@@ -316,9 +316,13 @@ export class Creature {
     return at.applyMatrix4(h.matrixWorld);
   }
 
+  /** Dead and falling, its joints are moved by ./downed.ts and no longer by itself. */
+  limp = false;
+  /** Its joints, each after the one it hangs on, and its shapes that weigh something, for ./downed.ts. */
+  get built() { return { joints: this.list, skins: this.root.children.filter((o): o is THREE.SkinnedMesh => o instanceof THREE.SkinnedMesh && o.castShadow), inverses: this.skeleton.boneInverses }; }
   /** Moves its joints on. `went`: metres it has moved forward since last time (its `root` already moved and turned). */
   update(dt: number, went: number) {
-    this.t += dt; this.fell.length = 0;
+    this.t += dt; this.fell.length = 0; if (this.limp) { this.fur(); return; }
     // Told of the snow after it was first put down, it's stood again, feet and all.
     if (this.sinks) { const first = !this.knows; this.knows = true; if (first) for (const L of this.legs) if (L.foot) L.foot.ground = null;
       const R = this.root, to = Math.abs(R.rotation.z) < 0.3 ? this.sinks(R.position.x, R.position.z) * (1 - this.abed) : 0; this.sunk += (to - this.sunk) * (first ? 1 : Math.min(1, dt * 5)); R.position.y -= this.sunk; }
