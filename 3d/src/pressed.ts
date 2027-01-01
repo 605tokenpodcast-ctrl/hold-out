@@ -1,0 +1,230 @@
+/**
+ * Snow that's really pushed down: by boots and snowshoes, hooves and paws, the toboggan, and your legs as you wade. Everything that has gone into
+ * the snow near you is drawn from straight above into a picture of how far down it went (`Pressed.draw`), and the ground there is drawn in
+ * pieces fine enough to follow it, in place of its own squares. So a print has walls that hide its floor and throw their shade into it.
+ * Looks only. Farther off, on ice and on drifts, and on devices short of time, prints lie flat on the ground as they always have (fx.ts, grooves.ts).
+ */
+import * as THREE from 'three';
+import type { Game } from '../../src/sim/game';
+import { snowCover } from '../../src/sim/climate';
+import { SWEPT, deepAt, packed } from '../../src/sim/winter';
+import { Tile } from '../../src/sim/world';
+import { FIRES } from './firemarks';
+import { S, clamp, patch, type Patch } from './kit';
+import { isLake, type Land } from './land';
+import { DOWN, EDGE, FAR, NEAR, P, asks, type Bearing } from './snowmap';
+
+const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
+/** How far off the ground's finer pieces are drawn, a little further than they're needed. */
+const REACH = EDGE[1] + 0.75;
+/** Half a tile: a square of the ground's own (metres). The most of them drawn finely at once. */
+const CELL = S / 2, MOST = 512, KEPT = 480;
+/** What's known of a square: three texels to each of its four corners. */
+const TEXELS = 12, WIDE = 32;
+/** How many steps a side the pieces have by how near they are to the eye (metres), at the pace's first steps and at its third. */
+const FINE = [[64, 32, 12], [40, 20, 8]], AWAY = [4.6, 8.5];
+
+/** A piece of ground stands where one of its squares did: its corners as the square has them, carried across the same two triangles, and then pushed down. */
+const PIECE = {
+  vpars: `attribute vec4 sq; uniform sampler2D uSquares; ${DOWN} vec4 about(int k) { int s = int(sq.z) * ${TEXELS} + k; return texelFetch(uSquares, ivec2(s % ${TEXELS * WIDE}, s / ${TEXELS * WIDE}), 0); }`,
+  vmain: `{
+    float a = position.x, b = position.z; bool low = a + b <= 1.0; vec3 w = low ? vec3(1.0 - a - b, a, b) : vec3(a + b - 1.0, 1.0 - b, 1.0 - a); int o = low ? 0 : 9;
+    vec4 lie = about(o) * w.x + about(3) * w.y + about(6) * w.z; vec2 at = sq.xy + (sq.w > 0.0 ? vec2(a, b) * ${CELL.toFixed(1)} : vec2(0.0));
+    vCover = about(o + 1) * w.x + about(4) * w.y + about(7) * w.z; vColor = vec4((about(o + 2) * w.x + about(5) * w.y + about(8) * w.z).rgb, 1.0);
+    wpp = vec4(at.x, lie.x + (sq.w > 0.0 ? pressed(at, sq.w) : 0.0) - position.y * 0.07, at.y, 1.0); wnn = lie.yzw; transformed = wpp.xyz;
+    transformedNormal = normalMatrix * wnn; vNormal = normalize(transformedNormal);
+  }`,
+};
+
+/** How a spot of it is lit: how steep it is, how much of the sky it sees past what stands round it, and whether that stands in a light's way. */
+const PIT = {
+  pars: `${DOWN} uniform float uLies; float gStir = 0.0, gHigh = 0.0, gSky = 1.0; vec2 gLean = vec2(0.0); vec3 gRound = vec3(0.0);
+    float past(vec3 way) {
+      if (gStir <= 0.0) return 1.0;
+      vec3 w = (vec4(way, 0.0) * viewMatrix).xyz, n = normalize(vWN); float f = max(length(w.xz), 1e-3); vec2 d = w.xz / f; if (w.y <= 0.0) return 1.0;
+      // (on a slope that's turned from the sun it comes in flat along the snow, and into no hole at all)
+      float up = max((w.y + dot(n.xz, w.xz) / n.y) / f, 0.0);
+      float far = min((0.05 - gHigh) / max(up, 0.02), 1.7), lit = 1.0; if (far < 0.006) return 1.0;
+      for (int i = 1; i <= 14; i++) { float t = far * pow(float(i) / 14.0, 1.5), over = gHigh + t * up - pressed(vWP.xz + d * t, 0.004 + t * 0.09); lit = min(lit, 1.0 + over / (0.006 + 0.07 * t)); if (lit <= 0.0) return 0.0; }
+      return smoothstep(0.0, 1.0, lit);
+    }`,
+  before: `{
+    float wide = max(max(length(dFdx(vWP.xz)), length(dFdy(vWP.xz))), 0.004), away = distance(vWP, uEye); vec2 p = vWP.xz, q = (p - uWinFar.xy) / uWinFar.z;
+    gStir = uHere.z * dot(textureLod(uDownFar, q, 4.0).rg + textureLod(uDownFar, q, 1.0).rg, vec2(1.0)); if (gStir < 0.0004) gStir = 0.0;
+    if (gStir > 0.0) {
+      float e = max(wide * 0.8, 0.006); gHigh = pressed(p, wide);
+      // (its walls are looked at a little more widely too, or each crumb of them shows as a rib from top to bottom; what's shallow, a bird's toes, keeps its edges)
+      float even = 0.7 * smoothstep(0.012, 0.04, -pressed(p, 0.05)); gLean = vec2(0.0); for (int i = 0; i < 2; i++) { float s = i == 0 ? e : e + 0.016; gLean += (i == 0 ? 1.0 - even : even) * vec2(pressed(p + vec2(s, 0.0), wide) - pressed(p - vec2(s, 0.0), wide), pressed(p + vec2(0.0, s), wide) - pressed(p - vec2(0.0, s), wide)) / (2.0 * s); } gLean *= min(1.0, 3.5 / max(length(gLean), 1e-4));
+      gSky = 0.0; for (int i = 0; i < 6; i++) {
+        float a = float(i) * 1.0472 + 0.35; vec2 d = vec2(cos(a), sin(a)); float t = max((pressed(p + d * 0.13, 0.06) - gHigh) / 0.13, (pressed(p + d * 0.34, 0.16) - gHigh) / 0.34);
+        if (away < 9.0) t = max(t, (pressed(p + d * 0.045, 0.022) - gHigh) / 0.045); t = max(t, 0.0); gSky += 1.0 / (1.0 + t * t) / 6.0;
+      }
+      gOpen = gSky * gSky * gSky * smoothstep(-0.03, 0.0, gHigh); // (what's down in a hole has only the sky straight over it)
+      // Where little snow lies a foot goes right through it to the ground; and what's trodden has lost its ripples.
+      float into = max(-gHigh, 0.0); gBare = 1.0 - smoothstep(0.6, 0.95, into / uLies) * smoothstep(0.13, 0.07, uLies); gCalm = 1.0 - 0.75 * smoothstep(0.004, 0.03, into);
+    }
+  }`,
+  // Packed, it's a little darker; and the light that has been through snow is bluer the deeper it went.
+  after: `if (gStir > 0.0) { gLie += gLean; float into = clamp(-gHigh / 0.3, 0.0, 1.0); diffuseColor.rgb *= mix(vec3(1.0), vec3(0.79, 0.86, 0.945), sqrt(into) * 0.75 * gCover); }`,
+  glow: `if (gStir > 0.0) outgoingLight *= mix(vec3(0.36, 0.44, 0.56), vec3(1.0), mix(1.0, gSky, gCover)); if (gStir > 0.0) outgoingLight += diffuseColor.rgb * RECIPROCAL_PI * gRound * vec3(0.055, 0.08, 0.125) * (1.0 - gSky) * gCover;`,
+};
+
+/** The ground's own material, for the pieces. */
+export function pressedGround(spec: Patch): THREE.MeshLambertMaterial {
+  const mat = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
+    ...spec, key: 'ground-pressed', uniforms: { ...spec.uniforms, ...asks, uLies: P.lies, uSquares: P.squares },
+    vpars: `${spec.vpars ?? ''} ${PIECE.vpars}`, vmain: PIECE.vmain, pars: `${spec.pars ?? ''} ${PIT.pars}`, color: `${PIT.before} ${spec.color ?? ''} ${PIT.after}`, glow: `${PIT.glow} ${spec.glow ?? ''}`,
+  });
+  const make = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    make.call(mat, sh, r);
+    sh.fragmentShader = sh.fragmentShader.replace('occluded(vWP);', 'occluded(vWP); gOcc.x = min(gOcc.x, gSky * mix(0.25, 1.0, gSky)); gBack *= smoothstep(-0.02, 0.0, gHigh) * gSky; /* (what the walls throw on each other is reckoned in already) */')
+      .replace(/RE_Direct\( directLight,/g, 'if (gStir > 0.0) { gRound += directLight.color * max((vec4(directLight.direction, 0.0) * viewMatrix).y, 0.0); directLight.color *= past(directLight.direction); }\nRE_Direct( directLight,');
+  };
+  return mat;
+}
+
+/** How deep a foot goes that finds no hold till the bottom of what's loose, at a place (tiles): metres. None where there's no snow to speak of or none lies. `shade`: how deep in the trees' shade it is, 0..1. */
+export function loose(g: Game, x: number, y: number, shade = 0): number {
+  const tx = Math.floor(x), ty = Math.floor(y), c = snowCover(g.season); if (c < 0.25 || !g.inBounds(tx, ty)) return 0;
+  const t = g.tileAt(tx, ty), k = lying(c); if (t === Tile.Rock) return 0.25 * k; if (SWEPT.has(t)) return 0;
+  if (g.crust()) return 0.012; if (packed(g, tx, ty)) return Math.min(k, 0.03);
+  return (deepAt(g, tx, ty) ? 0.45 : k) * (1 - 0.4 * shade) * nearFire(x * S, y * S);
+}
+/** How deep it lies over open ground (metres), by how much of it there is, 0..1. */
+export const lying = (cover: number) => 0.045 + 0.165 * clamp((cover - 0.25) / 0.75);
+const nearFire = (x: number, z: number) => { let k = 1; for (const f of FIRES.melt.value) if (f.z > 0) k = Math.min(k, clamp((Math.hypot(x - f.x, z - f.y) - f.z * 0.9) / 0.5)); return k; };
+
+/** One of those who leave marks (Marks, Grooves). */
+export class Layer implements Bearing {
+  readonly at = new Set<number>();
+  constructor(private of: Pressed) {}
+  get on() { return this.of.on; }
+  /** All of it is about to be laid again. */
+  begin() { this.at.clear(); this.of.stale(); }
+  /** A mark is laid at a place, reaching so far (metres). How deep it can go (metres): 0, and it lies flat, on ice, drifts and the like. */
+  take(x: number, z: number, r: number): number {
+    if (!this.of.on) return 0;
+    const W = this.of.wide, a = Math.floor((x - r) / CELL), b = Math.floor((x + r) / CELL), c = Math.floor((z - r) / CELL), d = Math.floor((z + r) / CELL); let room = 9;
+    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) room = Math.min(room, this.of.room(i, j)); if (room < 0.004) return 0;
+    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) this.at.add(j * W + i); return room;
+  }
+}
+
+export class Pressed {
+  readonly group = new THREE.Group();
+  /** Whether it's drawn so at all: some devices haven't the time, and some can't. */
+  on = false;
+  readonly wide: number;
+  private layers: Layer[] = []; private marks = new THREE.Scene(); private inked: THREE.ShaderMaterial[] = [];
+  private near: THREE.WebGLRenderTarget | null = null; private far: THREE.WebGLRenderTarget | null = null; private able: boolean | null = null; private step = -1;
+  private data = new Float32Array(TEXELS * WIDE * (MOST / WIDE) * 4); private tex = new THREE.DataTexture(this.data, TEXELS * WIDE, MOST / WIDE, THREE.RGBAFormat, THREE.FloatType);
+  private mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>[] = []; readonly material: THREE.MeshLambertMaterial;
+  /** Each square drawn finely, and its place in `data`; those free; and how much room each square has under it, once asked. */
+  private slot = new Map<number, number>(); private free = Array.from({ length: MOST - 1 }, (_, i) => MOST - 1 - i); private rooms = new Map<number, number>();
+  private dirty = true; private laid = true; private at = new THREE.Vector2(1e9, 0); private eye = new THREE.Vector2(1e9, 0); private till = 0; private worn = -1; private lay = '';
+
+  /** `other`: ground someone else draws at a point in tiles (drifts and what moose have trodden). */
+  constructor(private g: Game, private land: Land, private other: (x: number, y: number) => boolean) {
+    this.wide = g.world.w * 2; this.material = pressedGround(land.spec);
+    this.tex.needsUpdate = true; P.squares.value = this.tex;
+  }
+  layer(): Layer { const l = new Layer(this); this.layers.push(l); return l; }
+  /** Something that draws marks into the snow (`intoSnow`). */
+  ink(o: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>) { o.frustumCulled = false; this.marks.add(o); this.inked.push(o.material); }
+
+  /** For the step of the pace (pace.ts) it's drawn at. True if that has turned it on or off, so all marks have to be laid again. */
+  set(r: THREE.WebGLRenderer, level: number, fast: boolean): boolean {
+    this.able ??= r.extensions.has('EXT_color_buffer_float'); const step = !this.able || fast || level > 2 ? -1 : level > 1 ? 1 : 0; if (step === this.step) return false;
+    const was = this.on; this.step = step; this.on = step >= 0; this.drop();
+    if (this.on) this.build(FINE[step]); else { for (const s of [...this.slot.keys()]) this.give(s); P.here.value.z = 0; this.lay = ''; }
+    this.stale(); return was !== this.on;
+  }
+  private drop() { for (const m of this.mesh) { m.geometry.dispose(); m.removeFromParent(); } this.mesh = []; this.near?.dispose(); this.far?.dispose(); this.near = this.far = null; }
+  private build(fine: number[]) {
+    const rt = ({ px }: { px: number }) => new THREE.WebGLRenderTarget(px, px, { format: THREE.RGFormat, type: THREE.HalfFloatType, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, depthBuffer: false });
+    this.near = rt(NEAR); this.far = rt(FAR); P.down.value = this.near.texture; P.downFar.value = this.far.texture;
+    this.mesh = fine.map((n) => { const m = new THREE.Mesh(piece(n), this.material); m.frustumCulled = false; m.receiveShadow = true; m.renderOrder = 5; this.group.add(m); return m; });
+  }
+  stale() { this.dirty = this.laid = true; }
+  /** The graphics card has forgotten the pictures. */
+  again() { this.stale(); this.tex.needsUpdate = true; }
+
+  /** How far down it can go in a square (metres): none in water, on ice, or on ground that isn't the land's own to draw; and near water no further than would let that in. */
+  room(i: number, j: number): number {
+    const k = j * this.wide + i, had = this.rooms.get(k); if (had !== undefined) return had;
+    const { w, h, tiles } = this.g.world, x = i >> 1, y = j >> 1, R = this.land.relief; let v = 9;
+    if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1 || this.other((i + 0.5) / 2, (j + 0.5) / 2)) v = 0;
+    else {
+      const t = tiles[y * w + x]; if (isLake(t) || t === Tile.Creek) v = 0;
+      let creek = false, lake = false; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const q = tiles[(y + b) * w + x + a]; creek ||= q === Tile.Creek; lake ||= isLake(q); }
+      if (creek || lake) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const c = (j + b) * R.n + i + a; v = Math.min(v, R.grid[c] - Math.max(lake ? 0.02 : -9, creek ? R.creek[c] : -9) - 0.05); }
+    }
+    this.rooms.set(k, v = Math.max(0, v)); return v;
+  }
+
+  /** Every frame, before the picture's drawn. `me`, `eye`: over the map; `now`: seconds of play; `till`: when the last of it will have sunk in; `lay`: goes over when drifts and the like have changed. */
+  draw(r: THREE.WebGLRenderer, me: THREE.Vector3, eye: THREE.Vector3, now: number, till: number, lay: string) {
+    if (!this.on || !this.near || !this.far) return;
+    if (lay !== this.lay) { this.lay = lay; this.rooms.clear(); for (const s of [...this.slot.keys()]) this.give(s); this.laid = true; }
+    P.here.value.set(me.x, me.z, 1); P.lies.value = lying(snowCover(this.g.season));
+    if (this.worn !== this.land.wornRev) { this.worn = this.land.wornRev; for (const [s, n] of this.slot) this.write(s, n); }
+    if (this.laid || Math.hypot(me.x - this.at.x, me.z - this.at.y) > 0.5 || Math.hypot(eye.x - this.eye.x, eye.z - this.eye.y) > 0.8) this.pick(me, eye);
+    // The near picture lies between you and the eye, the far one round you; each moves on by whole metres.
+    const dx = eye.x - me.x, dz = eye.z - me.z, k = Math.min(0.5, 2.6 / Math.max(0.01, Math.hypot(dx, dz))); this.move(P.win.value, me.x + dx * k, me.z + dz * k); this.move(P.winFar.value, me.x, me.z);
+    if (this.dirty || now < this.till + 0.05) { this.print(r, this.near, P.win.value); this.print(r, this.far, P.winFar.value); this.dirty = false; }
+    this.till = till;
+  }
+  private move(win: THREE.Vector3, x: number, z: number) {
+    const mx = win.x + win.z / 2, mz = win.y + win.z / 2; if (Math.abs(x - mx) < 0.6 && Math.abs(z - mz) < 0.6) return;
+    win.x = Math.round(x) - win.z / 2; win.y = Math.round(z) - win.z / 2; this.dirty = true;
+  }
+  private print(r: THREE.WebGLRenderer, to: THREE.WebGLRenderTarget, win: THREE.Vector3) {
+    for (const m of this.inked) (m.uniforms.win.value as THREE.Vector3).copy(win);
+    const was = r.getRenderTarget(), color = r.getClearColor(new THREE.Color()), alpha = r.getClearAlpha(), auto = r.autoClear;
+    r.setClearColor(0, 0); r.autoClear = false; r.setRenderTarget(to); r.clear(true, false, false); r.render(this.marks, flat); r.setRenderTarget(was); r.setClearColor(color, alpha); r.autoClear = auto;
+  }
+
+  /** Which squares are drawn finely, and how finely. */
+  private pick(me: THREE.Vector3, eye: THREE.Vector3) {
+    this.laid = false; this.at.set(me.x, me.z); this.eye.set(eye.x, eye.z);
+    const W = this.wide, want: { s: number; d: number }[] = [], seen = new Set<number>();
+    for (const l of this.layers) for (const s of l.at) {
+      if (seen.has(s) || !this.room(s % W, Math.floor(s / W))) continue; seen.add(s);
+      const d = Math.hypot((s % W + 0.5) * CELL - me.x, (Math.floor(s / W) + 0.5) * CELL - me.z); if (d < REACH) want.push({ s, d });
+    }
+    if (want.length > KEPT) { want.sort((a, b) => a.d - b.d); want.length = KEPT; }
+    const now = new Set(want.map((q) => q.s)); for (const s of [...this.slot.keys()]) if (!now.has(s)) this.give(s);
+    for (const { s } of want) if (!this.slot.has(s)) { const n = this.free.pop()!; this.slot.set(s, n); this.write(s, n); this.land.hole(s, true); }
+    const many = this.mesh.map(() => 0);
+    // (One with no size to it is always drawn, or the shader would be made at the first print.)
+    for (const m of this.mesh) { (m.geometry.attributes.sq as THREE.InstancedBufferAttribute).setXYZW(0, 0, 0, 0, -1); }
+    many[many.length - 1] = 1;
+    for (const { s } of want) {
+      const x = s % W * CELL, z = Math.floor(s / W) * CELL, d = Math.hypot(x + CELL / 2 - eye.x, z + CELL / 2 - eye.z), l = d < AWAY[0] ? 0 : d < AWAY[1] ? 1 : 2;
+      (this.mesh[l].geometry.attributes.sq as THREE.InstancedBufferAttribute).setXYZW(many[l]++, x, z, this.slot.get(s)!, CELL / FINE[this.step][l] * 0.7);
+    }
+    this.mesh.forEach((m, l) => { const a = m.geometry.attributes.sq as THREE.InstancedBufferAttribute; m.geometry.instanceCount = many[l]; m.visible = many[l] > 0; a.clearUpdateRanges(); a.addUpdateRange(0, many[l] * 4); a.needsUpdate = true; });
+  }
+  private give(s: number) { this.free.push(this.slot.get(s)!); this.slot.delete(s); this.land.hole(s, false); }
+  private write(s: number, n: number) {
+    const i = s % this.wide, j = Math.floor(s / this.wide), D = this.data; let o = n * TEXELS * 4;
+    for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { this.land.corner(i + a, j + b, D, o); o += 12; }
+    this.tex.needsUpdate = true;
+  }
+  /** How many squares are drawn finely now. */
+  get count() { return this.slot.size; }
+  dispose() { this.drop(); this.tex.dispose(); this.material.dispose(); for (const m of this.inked) m.dispose(); P.here.value.z = 0; P.down.value = P.downFar.value = P.squares.value = null; }
+}
+
+/** A square of so many steps a side, 1 across, with a hem hanging from its edges (`y` 1 there) that hides the hairline between it and a neighbour cut coarser. */
+function piece(n: number): THREE.InstancedBufferGeometry {
+  const pos: number[] = [], ix: number[] = [], m = n + 1;
+  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) pos.push(i / n, 0, j / n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * m + i; ix.push(a, a + m, a + 1, a + 1, a + m, a + m + 1); }
+  const hem = (at: (k: number) => number) => { for (let k = 0; k < m; k++) { const a = at(k), o = pos.length / 3; pos.push(pos[a * 3], 1, pos[a * 3 + 2]); if (k) { const b = at(k - 1); ix.push(b, o - 1, a, a, o - 1, o); } } };
+  hem((k) => k * m); hem((k) => n * m + k); hem((k) => (n - k) * m + n); hem((k) => n - k);
+  const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setIndex(ix); // (with no directions of its own three.js would light it flat)
+  g.setAttribute('sq', new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4).setUsage(THREE.DynamicDrawUsage)); g.instanceCount = 0;
+  return g;
+}

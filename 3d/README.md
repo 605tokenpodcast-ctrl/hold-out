@@ -131,6 +131,11 @@ The `.bin` files are fetched by `packed.ts`. The web build sends them out as gzi
 Prints (`tracks.ts` says where, `Marks` in `fx.ts` draws them) are one picture of heights, `prints.webp` (`art/prints.py`). As it loads, `pressed` in `paint.ts` works out which way every
 place in it slopes and how much of the sky and of a low sun its walls hide, and each print is lit by whatever lights the snow there: sun, fire or headlamp. `Land.tone` says where a meadow is
 green, pale or brown, for the ground and for the grass on it alike, so change its colours there and in `block` in `plants.ts` together.
+Near you (out to 9 to 11 m, `EDGE` in `snowmap.ts`) the snow is pushed down for real (`pressed.ts`). Everything that leaves a mark draws how deep it went into two pictures seen from straight above, one finer
+between you and the eye, and the ground's squares with marks in them are left out of the land (`Land.hole`) and drawn in pieces fine enough to follow those pictures, with walls that shade each other (`PIT`).
+`loose` says how deep the snow gives there, `SINKS` and `FEET` in `tracks.ts` how much of that each foot takes, and your own legs, the animals' (`Creature.sinks`) and what grows low (`patch` in `kit.ts`) go down with it.
+Farther off, on ice, drifts and the moose yard's floor, and from the pace's fourth step on (`pace.ts`), prints lie flat as above. `tests/pressed.check.ts` has the rules.
+
 A load of meat leaves a groove from the kill to camp (`drag.ts`): it's laid along the way you walk once you've packed a load, in pieces half over
 each other (`groove` in `paint.ts` is their picture), fades as your prints do and is kept on the device with the run (`3d.drag.<run>`).
 `rubs.ts` stands a few saplings rubbed bare beside a moose's trail: fresh while its tracks are,

@@ -226,8 +226,8 @@ export class Stalk {
 
   // ---------- The shot ----------
 
-  /** How much higher (or lower) the ground is where the animal stands, for each metre out: the rules know only level ground. */
-  private slope(s: Stand) { const [x, y] = this.tile(s.u, s.r); return (this.at.floor(x, y) - this.y0) / s.r; }
+  /** How much higher (or lower) the ground is where the animal stands (down in the snow, as it's drawn), for each metre out: the rules know only level ground. */
+  private slope(s: Stand) { const [x, y] = this.tile(s.u, s.r); return (this.at.floor(x, y) - this.m.sunk - this.y0) / s.r; }
   private tile(u: number, r: number): [number, number] { const p = this.place, a = Math.sin(p.yaw), c = Math.cos(p.yaw); return [p.x + (a * r + c * u) / S, p.y + (-c * r + a * u) / S]; }
   private point(out: THREE.Vector3, u: number, y: number, r: number, slope: number) { const [x, z] = this.tile(u, r); return out.set(x * S, this.y0 + y + slope * r, z * S); }
 

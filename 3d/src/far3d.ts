@@ -48,7 +48,7 @@ export class FarCountry {
   private yard: { T: Trodden; prints: Print[]; heaps: Pellet[]; parts: THREE.Mesh<THREE.BufferGeometry, THREE.Material>[] } | null = null; private ice = iceMat(); private bitten = stubMat(); private awake = false;
   private droppings: Droppings; private ravens: Ravens; private herd: Herd | null = null; private key = '';
   /** The hares' runways as they lie, each worked out when you first come near it. */
-  private runs = new Map<number, { way: Way; prints: Print[]; heaps: Pellet[] }>(); private runsOn = false; private worn: Grooves; private sled: Sled;
+  private runs = new Map<number, { way: Way; prints: Print[]; heaps: Pellet[] }>(); private runsOn = false; readonly worn: Grooves; private sled: Sled;
 
   constructor(private g: Game, private land: Land, private plants: Plants, private tracks: Tracks, private animals: Animals, camp: Camp, private floor: (x: number, y: number) => number, crowns: () => Iterable<{ x: number; z: number; h: number }>, fog: THREE.Fog,
     private heard?: (x: number, y: number, off: boolean) => void) {
@@ -61,6 +61,8 @@ export class FarCountry {
     camp.runway = (x, y) => this.over(x, y);
     this.wake();
   }
+  /** The hares' runways are laid again: snow's pushed down for real now, or no longer. */
+  relay() { this.key = ''; }
   /** For the browser checks: what's shown, and where the yard is. */
   about() { return { yard: yardOf(this.g), moose: this.herd?.about() ?? [], sled: this.sled.about() }; }
   /** What's sliding along behind you, for its sound. */
