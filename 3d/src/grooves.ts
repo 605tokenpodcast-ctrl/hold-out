@@ -49,7 +49,7 @@ const SHAPE = `
     h += g.z * smoothstep( -0.05, 0.03, o ) * smoothstep( 0.05 + 1.6 * g.z, 0.02, o ) * mix( 1.0, 1.7 * smoothstep( 0.15, 0.85, vn( v * vec2( 4.3, 6.0 ) + 11.0 ) ) + 0.35 * clod, g.w );
     return h;
   }
-  void shaped( vec2 p ) { float wob = max( g.y * 0.33, 0.07 ) * g.w; edge = vec2( g.y ) + wob * ( vec2( vn( vec2( p.x * 1.7, 2.0 ) ), vn( vec2( p.x * 1.6, 31.0 ) ) ) + 0.5 * vec2( vn( vec2( p.x * 5.3, 7.0 ) ), vn( vec2( p.x * 5.9, 19.0 ) ) ) - 0.75 ) * 2.0; bank = mix( 0.035, max( 0.4 * g.y, 0.07 ), min( 1.0, g.w * 2.0 ) ); }`;
+  void shaped( vec2 p ) { float wob = max( g.y * 0.33, 0.07 ) * g.w; edge = vec2( g.y ) + wob * ( vec2( vn( vec2( p.x * 1.7, 2.0 ) ), vn( vec2( p.x * 1.6, 31.0 ) ) ) + 0.3 * vec2( vn( vec2( p.x * 5.3, 7.0 ) ), vn( vec2( p.x * 5.9, 19.0 ) ) ) - 0.65 ) * 2.0; bank = mix( 0.035, max( 0.4 * g.y, 0.07 ), min( 1.0, g.w * 2.0 ) ); }`;
 const FRAG = `
   uniform float fine; varying vec2 p; varying vec4 g; varying vec3 eye, beam, shade, q; varying float left, worn; ${SHAPE}
   void main() {

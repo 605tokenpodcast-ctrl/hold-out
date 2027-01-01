@@ -62,7 +62,6 @@ export const WORN_PARS = `uniform vec2 uKnee; uniform vec4 uWorn; uniform vec3 u
     void sew(inout vec3 c, float e, float run, vec2 q, float with, float near) {
       e += 0.005 * (vnoise(vec2(run * 70.0, 3.0)) - 0.5);
       if (with > 1.5) e += 0.009 * (vnoise(vec2(run * 330.0, 8.0)) - 0.3);
-      if (e < -0.009) return;
       vec3 skin; float on = smoothstep(-0.0012, 0.0012, e);
       if (with > 1.5) { vec2 w = q + 0.004 * vec2(vnoise(q.yx * 90.0), vnoise(q * 70.0 + 3.0)); float s = vnoise(vec2(w.y * 620.0, w.x * 75.0)), t = vnoise(vec2(w.y * 210.0 + 7.0, w.x * 34.0)), row = fract(q.x * 38.0 + 2.6 * vnoise(vec2(q.y * 60.0, 2.0)) + 0.8 * s); skin = mix(vec3(0.026, 0.018, 0.012), vec3(0.21, 0.152, 0.1), clamp(0.62 * s * s + 0.42 * t + 0.26 * (row - 0.5), 0.0, 1.0)); } // hairs, lying in locks one over the next
       else skin = vec3(0.27, 0.152, 0.07) * (0.55 + 0.75 * grit(q * 46.0));
@@ -70,10 +69,14 @@ export const WORN_PARS = `uniform vec2 uKnee; uniform vec4 uWorn; uniform vec3 u
       c = mix(c, skin * (0.72 + 0.28 * smoothstep(0.0, 0.006, e)), on);
       if (with < 1.5) c = mix(c, vec3(0.43, 0.35, 0.23), near * 0.9 * smoothstep(0.35, 0.5, abs(fract(run / 0.0135) - 0.5) * 2.0 - 0.1) * smoothstep(0.0085, 0.006, abs(e - 0.002)));
     }
-    void piece(inout vec3 c, vec2 q, vec2 h, float with, float near) { vec2 d = abs(q) - h + 0.014; sew(c, 0.014 - length(max(d, 0.0)) - min(max(d.x, d.y), 0.0), atan(q.y / h.y, q.x / h.x) * (h.x + h.y) * 0.64, q, with, near); }
+    // What there is here of a hole and of a patch: each place on you says what it has, the nearer counts, and it's painted once, at the end.
+    // (A compiler writes a function out wherever it's called. With each hole and patch painted on its own, Windows took 8 seconds over this shader alone.)
+    vec4 tornAt = vec4(9.0, 9.0, 1.0, 0.0), sewnAt = vec4(-1.0, 0.0, 0.0, 0.0); vec3 tornOn = vec3(0.0); float tornBy = 9.0, sewnWith = 0.0;
+    void torn(vec2 q, vec2 h, vec3 under) { float d = length(q / max(h, vec2(1e-4))); if (h.y >= 0.001 && d < tornBy) { tornBy = d; tornAt = vec4(q, h); tornOn = under; } }
+    void sewn(float e, float run, vec2 q, float with) { if (sewnWith == 0.0 || e > -0.004 || e > sewnAt.x) { sewnAt = vec4(e, run, q); sewnWith = with; } } // (one laid later lies over one before)
+    void piece(vec2 q, vec2 h, float with) { vec2 d = abs(q) - h + 0.014; sewn(0.014 - length(max(d, 0.0)) - min(max(d.x, d.y), 0.0), atan(q.y / h.y, q.x / h.x) * (h.x + h.y) * 0.64, q, with); }
     // A hole, as wide open as it has got, with ragged edges and \`under\` showing in it.
     void hole(inout vec3 c, vec2 q, vec2 h, vec3 under) {
-      if (h.y < 0.001 || abs(q.x) > h.x * 1.6 || abs(q.y) > h.y * 1.9) return;
       float d = length(q / h) + 0.55 * (vnoise(q * 210.0 + 3.0) - 0.5) + 0.3 * (vnoise(q * 640.0) - 0.5);
       c = mix(c, c * 1.5 + vec3(0.075, 0.062, 0.045), smoothstep(1.4, 1.05, d));
       c = mix(c, mix(vec3(0.012, 0.01, 0.008), under * (0.6 + 0.7 * grit(q * 260.0)), smoothstep(1.02, 0.62, d)), smoothstep(1.06, 0.96, d));
@@ -82,6 +85,7 @@ export const WORN_PARS = `uniform vec2 uKnee; uniform vec4 uWorn; uniform vec3 u
 export const WORN_COLOR = `if (uWorn.x + uWorn.y + uWorn.z + uWorn.w + uMend.x + uMend.y + uMend.z + uBurnt.x + uBurnt.y > 0.0) {
         vec3 o = vec3(abs(vOP.x), vOP.yz), n = normalize(vON); n.x *= sign(vOP.x); vec3 C = diffuseColor.rgb; bool right = vOP.x > 0.0;
         float near = 1.0 - smoothstep(2.5, 6.0, distance(vWP, uEye)), blot = vnoise(vOP.xy * 15.0 + vOP.z * 11.0) * 0.6 + vnoise(vOP.yx * 48.0 + vOP.z * 33.0) * 0.4;
+        vec4 burn = vec4(0.0); // where, how charred, and how browned
         const vec3 LINING = vec3(0.34, 0.285, 0.2), SOCK = vec3(0.3, 0.265, 0.2), RAW = vec3(0.24, 0.165, 0.105), CHAR = vec3(0.009, 0.0075, 0.007);
         if (vStuff.w > 0.5) {
           // A mitten: down the hand, across it, and which way it faces from the palm.
@@ -89,9 +93,9 @@ export const WORN_COLOR = `if (uWorn.x + uWorn.y + uWorn.z + uWorn.w + uMend.x +
           if (uWorn.w > 0.5) C = vec3(0.17, 0.155, 0.13) * (0.7 + 0.5 * grit(vec2(t, f) * 190.0)) * (0.86 + 0.14 * sin(f * 1500.0)); // the thin wool ones under them
           else {
             C = mix(C, RAW * (0.5 + 0.8 * blot), w * clamp(0.65 * smoothstep(0.0, 0.7, palm) + 0.55 * smoothstep(0.075, 0.12, t) * blot + 0.25 * blot, 0.0, 0.85));
-            if (uMend.z < 0.5) { hole(C, vec2(t - 0.07, f) + 9.0 * step(palm, 0.2), vec2(0.026, 0.021) * smoothstep(0.35, 0.9, w), LINING); hole(C, vec2(t - (right ? 0.112 : 0.1), f - (right ? 0.016 : -0.012)), vec2(0.017, 0.0125) * smoothstep(0.55, 1.0, w), vec3(0.38, 0.2, 0.135)); }
-            else { sew(C, min(palm - 0.05, 1.0) * 0.045 + 0.02 * min(0.0, 0.5 - abs(t - 0.06) / 0.11), t, vec2(t, f), 1.0, near); if (uMend.z > 1.5) sew(C, 0.028 - t, f + h.x, vec2(t, atan(palm, f * 22.0) * 0.04), 2.0, near); }
-            if (!right) C = mix(C, CHAR * (0.6 + 1.6 * grit(vec2(t, f) * 170.0)), uBurnt.y * smoothstep(0.35, 0.6, smoothstep(-0.5, 0.5, palm) * smoothstep(-0.01, 0.05, t) + 0.5 * (blot - 0.5)));
+            if (uMend.z < 0.5) { torn(vec2(t - 0.07, f) + 9.0 * step(palm, 0.2), vec2(0.026, 0.021) * smoothstep(0.35, 0.9, w), LINING); torn(vec2(t - (right ? 0.112 : 0.1), f - (right ? 0.016 : -0.012)), vec2(0.017, 0.0125) * smoothstep(0.55, 1.0, w), vec3(0.38, 0.2, 0.135)); }
+            else { sewn(min(palm - 0.05, 1.0) * 0.045 + 0.02 * min(0.0, 0.5 - abs(t - 0.06) / 0.11), t, vec2(t, f), 1.0); if (uMend.z > 1.5) sewn(0.028 - t, f + h.x, vec2(t, atan(palm, f * 22.0) * 0.04), 2.0); }
+            if (!right) burn = vec4(t, f, uBurnt.y * smoothstep(0.35, 0.6, smoothstep(-0.5, 0.5, palm) * smoothstep(-0.01, 0.05, t) + 0.5 * (blot - 0.5)), 0.0);
           }
         } else if (vWeave.x > 0.3) {
           // The coat. On a sleeve: how far down it, how far round it from its back, and in from its cut edge; or up from the hem.
@@ -106,13 +110,13 @@ export const WORN_COLOR = `if (uWorn.x + uWorn.y + uWorn.z + uWorn.w + uMend.x +
             // Torn up from the hem behind, through at the elbows, and open along the shoulder seam.
             float up = (o.y - 0.751) / 0.17, wide = 0.026 * smoothstep(0.3, 0.9, w) * (1.0 - up), at = abs(vOP.x + 0.09 + 0.012 * sin(vOP.y * 60.0) + 0.006 * (vnoise(vec2(vOP.y * 230.0, 4.0)) - 0.5));
             if (!arm && vOP.z > 0.0 && up < 1.0) { if (at < wide) discard; C = mix(C, LINING, 0.8 * smoothstep(0.011, 0.002, at - wide) * step(0.001, wide)); }
-            if (arm) hole(C, elbow, vec2(0.046, 0.032) * smoothstep(right ? 0.28 : 0.6, right ? 0.8 : 1.0, w), LINING);
-            if (n.y > 0.2 && abs(p) < 0.12) hole(C, seam, vec2(0.055, 0.017) * smoothstep(right ? 0.7 : 0.4, 1.0, w), LINING);
+            if (arm) torn(elbow, vec2(0.046, 0.032) * smoothstep(right ? 0.28 : 0.6, right ? 0.8 : 1.0, w), LINING);
+            if (n.y > 0.2 && abs(p) < 0.12) torn(seam, vec2(0.055, 0.017) * smoothstep(right ? 0.7 : 0.4, 1.0, w), LINING);
           } else {
-            if (arm && right) piece(C, elbow, vec2(0.052, 0.045), uMend.x, near);
-            if (!right && n.y > 0.1 && abs(p) < 0.12) piece(C, seam, vec2(0.058, 0.04), uMend.x, near);
-            if (!arm && vOP.z > 0.0) piece(C, vec2(vOP.x + 0.092, vOP.y - 0.852), vec2(0.05, 0.066), uMend.x, near);
-            if (arm && uMend.x > 1.5) sew(C, a - 0.462, v, vec2(a, v), 2.0, near);
+            if (arm && right) piece(elbow, vec2(0.052, 0.045), uMend.x);
+            if (!right && n.y > 0.1 && abs(p) < 0.12) piece(seam, vec2(0.058, 0.04), uMend.x);
+            if (!arm && vOP.z > 0.0) piece(vec2(vOP.x + 0.092, vOP.y - 0.852), vec2(0.05, 0.066), uMend.x);
+            if (arm && uMend.x > 1.5) sewn(a - 0.462, v, vec2(a, v), 2.0);
           }
         } else if (o.y < 0.35 && vWeave.y < 0.3) {
           // A boot, its sole and its laces: scraped pale at toe and heel, then parted from the sole along its side.
@@ -122,16 +126,19 @@ export const WORN_COLOR = `if (uWorn.x + uWorn.y + uWorn.z + uWorn.w + uMend.x +
             float toe = smoothstep(-0.095, -0.165, o.z), heel = smoothstep(0.045, 0.095, o.z) * smoothstep(0.16, 0.08, o.y);
             C = mix(C, RAW * (0.45 + 0.9 * blot), hide * w * clamp(0.75 * toe + 0.6 * heel + 0.6 * smoothstep(0.55, 0.75, blot) + 0.18, 0.0, 0.85));
             if (uMend.y < 0.5) {
-              if (side > 0.25) hole(C, vec2(o.z + 0.085, o.y - 0.052), vec2(0.068, 0.0165) * smoothstep(right ? 0.25 : 0.5, right ? 0.75 : 1.0, w), SOCK);
-              if (o.z < -0.14) hole(C, vec2(o.x - 0.125, o.y - 0.05), vec2(0.045, 0.017) * smoothstep(0.55, 1.0, w), SOCK);
-              if (o.z > 0.03) hole(C, vec2(o.x - 0.11, o.y - 0.175), vec2(0.012, 0.05) * smoothstep(0.5, 1.0, w), SOCK);
+              if (side > 0.25) torn(vec2(o.z + 0.085, o.y - 0.052), vec2(0.068, 0.0165) * smoothstep(right ? 0.25 : 0.5, right ? 0.75 : 1.0, w), SOCK);
+              if (o.z < -0.14) torn(vec2(o.x - 0.125, o.y - 0.05), vec2(0.045, 0.017) * smoothstep(0.55, 1.0, w), SOCK);
+              if (o.z > 0.03) torn(vec2(o.x - 0.11, o.y - 0.175), vec2(0.012, 0.05) * smoothstep(0.5, 1.0, w), SOCK);
             } else {
-              sew(C, min(-0.1 - o.z + 0.014 * cos((o.x - 0.12) * 32.0), o.y - 0.028), o.x + o.y, vec2(o.x, o.y + o.z), 1.0, near);
-              sew(C, min(o.z - 0.035, min(o.y - 0.028, 0.15 - o.y)), o.x * 1.4 + o.y, vec2(o.x, o.y), 1.0, near);
-              if (uMend.y > 1.5) sew(C, o.y - 0.285, atan(o.x - 0.107, o.z) * 0.06, vec2(o.y, atan(o.x - 0.107, o.z) * 0.06), 2.0, near);
+              sewn(min(-0.1 - o.z + 0.014 * cos((o.x - 0.12) * 32.0), o.y - 0.028), o.x + o.y, vec2(o.x, o.y + o.z), 1.0);
+              sewn(min(o.z - 0.035, min(o.y - 0.028, 0.15 - o.y)), o.x * 1.4 + o.y, vec2(o.x, o.y), 1.0);
+              if (uMend.y > 1.5) sewn(o.y - 0.285, atan(o.x - 0.107, o.z) * 0.06, vec2(o.y, atan(o.x - 0.107, o.z) * 0.06), 2.0);
             }
-            if (right) { float b = uBurnt.x * smoothstep(0.3, 0.62, smoothstep(-0.05, -0.145, o.z) + 0.55 * (blot - 0.5)); C = mix(C, vec3(0.05, 0.026, 0.013), min(1.0, b * 2.0)); C = mix(C, CHAR * (0.6 + 1.8 * grit(vec2(o.x, o.z + o.y) * 150.0)), b * b); }
+            if (right) { float b = uBurnt.x * smoothstep(0.3, 0.62, smoothstep(-0.05, -0.145, o.z) + 0.55 * (blot - 0.5)); burn = vec4(o.x, o.z + o.y, b * b, min(1.0, b * 2.0)); }
           }
         }
+        if (tornBy < 1.9) hole(C, tornAt.xy, tornAt.zw, tornOn);
+        if (sewnWith > 0.0 && sewnAt.x > -0.018) sew(C, sewnAt.x, sewnAt.y, sewnAt.zw, sewnWith, near);
+        if (burn.z + burn.w > 0.0) C = mix(mix(C, vec3(0.05, 0.026, 0.013), burn.w), CHAR * (0.6 + 1.7 * grit(burn.xy * 160.0)), burn.z);
         diffuseColor.rgb = C;
       }`;
