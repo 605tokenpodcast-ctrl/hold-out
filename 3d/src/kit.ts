@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { O, OCC } from './frame';
+import { DOWN, asks } from './snowmap';
 import { SUN, SUNNY } from './sunshade';
 import { BRUSH } from './brush';
 import { BLOWN, STOOD, WIND, blown, wayOf, type Sway } from './wind';
@@ -186,17 +187,22 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
     p = { ...p, uniforms: { ...p.uniforms, uPlain: p.plain }, vpars: ['attribute vec3 aTone; varying vec3 vTone;', p.vpars].join(' '), vmain: ['vTone = aTone;', p.vmain].join(' '), pars: ['uniform float uPlain; varying vec3 vTone;', p.pars].join(' ') };
   }
   const held = (most: number) => (typeof p.hold === 'string' ? `${most.toFixed(3)} * (${p.hold})` : (most * (p.hold ?? 1)).toFixed(3));
+  // What grows low or lies about goes down with the snow it stands in, and is trodden flat; down in a deep hole, or in the wall of a trench (so much is gone for half a metre round it), it's buried under what was trodden in on it (snowmap.ts).
+  const low = !!p.fade && p.fade[1] < 30;
   mat.onBeforeCompile = (sh) => {
     const home = !!p.cut && HOME.has(mat);
-    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uShake: U.shake, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uWork: U.work, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw, uStorm: U.storm, uOcc: O.occ, uOccK: O.k, uOccWas: O.was, uOccPx: O.px, uOccBack: O.back, uAirK: O.airK, uAirTint: O.tint, uSunK: SUN.k, uSkyGo: SUN.drift, uSkyMid: SUN.mid, uSkyPic: SUN.sky, uSunFar: SUN.far, uSunWay: SUN.way }, home ? { uHome: U.home } : null, p.sway ? BLOWS : null, p.uniforms);
+    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uShake: U.shake, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uWork: U.work, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw, uStorm: U.storm, uOcc: O.occ, uOccK: O.k, uOccWas: O.was, uOccPx: O.px, uOccBack: O.back, uAirK: O.airK, uAirTint: O.tint, uSunK: SUN.k, uSkyGo: SUN.drift, uSkyMid: SUN.mid, uSkyPic: SUN.sky, uSunFar: SUN.far, uSunWay: SUN.way }, home ? { uHome: U.home } : null, p.sway ? BLOWS : null, low ? asks : null, p.uniforms);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform vec4 uShake; uniform float uSnow; uniform vec3 uMe;' + (p.sway ? BLOWN : '') + (p.near ? ' uniform vec3 uEye;' : '') + (home ? ' attribute float aHome; varying float vHome;' : '') + (p.vpars ?? ''))
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform vec4 uShake; uniform float uSnow; uniform vec3 uMe;' + (p.sway ? BLOWN : '') + (p.near ? ' uniform vec3 uEye;' : '') + (home ? ' attribute float aHome; varying float vHome;' : '') + (low ? DOWN : '') + (p.vpars ?? ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${p.fade ? `#ifdef USE_INSTANCING
           transformed *= 1.0 - smoothstep(${p.fade[0].toFixed(1)}, ${p.fade[1].toFixed(1)}, distance(instanceMatrix[3].xz, uMe.xz));
         #endif` : ''}
         ${p.near ? `#ifdef USE_INSTANCING
           transformed *= smoothstep(${p.near[0].toFixed(1)}, ${p.near[1].toFixed(1)}, distance((instanceMatrix * vec4(0.0, 0.4, 0.0, 1.0)).xyz, uEye));
+        #endif` : ''}
+        ${low ? `#ifdef USE_INSTANCING
+          if (uHere.z > 0.0) { float sunk = min(pressed(instanceMatrix[3].xz, 0.1), 0.0); if (sunk < -0.01) { transformed.y *= mix(1.0, 0.3, smoothstep(0.03, 0.16, -sunk)); transformed.y += sunk / length(instanceMatrix[1].xyz); transformed *= 1.0 - smoothstep(0.1, 0.17, -sunk); } transformed *= 1.0 - smoothstep(0.08, 0.17, -pressed(instanceMatrix[3].xz, 0.5)); }
         #endif` : ''}
         {
           vec4 wpp = vec4(transformed, 1.0); vec3 wnn = normal;

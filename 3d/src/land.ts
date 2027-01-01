@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { Tile, type World } from '../../src/sim/world';
 import { Noise } from '../../src/game/art/noise';
 import { SWELL } from './art/bedrock';
-import { CUT, S, U, patch, clamp, ease, mix, rand } from './kit';
+import { CUT, S, U, patch, clamp, ease, mix, rand, type Patch } from './kit';
 import { groupShape, model, modelReady } from './models';
 import type { Textures } from './paint';
 import { CRYSTALS } from './scans';
@@ -187,6 +187,8 @@ export class Land {
   readonly group = new THREE.Group();
   readonly relief: Relief;
   readonly ground: THREE.MeshLambertMaterial;
+  /** What it's made with: snow pushed down by feet is the same ground, and a little more (pressed.ts). */
+  readonly spec: Patch;
   private chunks: THREE.Mesh[] = [];
   /** The same chunk with a sixteenth of the triangles, for ground deep in the haze. */
   private coarse: THREE.BufferGeometry[] = []; private fine: THREE.BufferGeometry[] = [];
@@ -240,13 +242,13 @@ export class Land {
     this.marks = new THREE.DataTexture(new Uint8Array(w * h * 4), w, h);
     this.marks.magFilter = this.marks.minFilter = THREE.LinearFilter;
     this.marks.needsUpdate = true;
-    this.ground = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), {
+    this.ground = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), this.spec = {
       key: 'ground',
       uniforms: { uGrain: { value: tex.ground }, uLitter: { value: tex.litter }, uMoss: { value: tex.moss }, uTurf: { value: tex.turf }, uLean: { value: tex.lean }, uStone: { value: tex.stone }, uBed: { value: tex.bedrock }, uGravel: { value: tex.gravel }, uDrift: { value: tex.snow }, uBlow: this.wu.uBlow, uMarks: { value: this.marks }, uRing: this.wu.uRing, uMelt: FIRES.melt, uAsh: FIRES.ash, uFireNight: FIRES.night, uFleck: FLECKS, uSize: { value: new THREE.Vector2(w * S, h * S) } },
       vpars: 'attribute vec4 cover; varying vec4 vCover; uniform vec3 uEye; uniform float uCut;', vmain: `vCover = cover;
           // Snow heaped on a boulder (rocks.ts) sinks away where the camera looks through that.
           if (uCut > 0.5 && abs(dot(cover, vec4(1.0)) - 2.5) < 1.0) { vec3 at = wpp.xyz, ab = uMe - uEye; float t = clamp(dot(at - uEye, ab) / dot(ab, ab), 0.0, 1.0); wpp.y -= 2.0 * max(1.0 - smoothstep(${CUT.wood.eye[0].toFixed(2)}, ${CUT.wood.eye[1].toFixed(2)}, distance(at, uEye)), t < 0.985 ? 1.0 - smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(at, uEye + ab * t)) : 0.0); transformed = wpp.xyz; }`,
-      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; uniform vec4 uRing; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; float gIced = 0.0; float gMelt = 0.0; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING} ${FIRE_GROUND} ${FLECK_GROUND}
+      pars: `uniform sampler2D uGrain, uLitter, uMoss, uTurf, uStone, uBed, uGravel, uDrift, uMarks; uniform sampler2DArray uLean; uniform vec2 uSize; uniform float uBlow; uniform vec4 uRing; varying vec4 vCover; float gH; float gK; float gShade; float gWet; float gCover; float gIced = 0.0; float gMelt = 0.0; float gBare = 1.0; float gCalm = 1.0; float gOpen = 1.0; vec2 gDrift = vec2(0.0); vec2 gLie = vec2(0.0); vec2 gSlab = vec2(0.0); ${BLOW} ${CRYSTALS} ${RING} ${FIRE_GROUND} ${FLECK_GROUND}
         vec4 cov(sampler2D t, vec2 p, float w) { return w > 0.01 ? texture2D(t, p) : vec4(0.4, 0.4, 0.4, 0.0); }`,
       color: `{
         float dist = distance(vWP, uEye), far = smoothstep(25.0, 80.0, dist);
@@ -371,7 +373,7 @@ export class Land {
             gMelt = slush * cover; cover *= 1.0 - bare;
           }
         }
-        gDrift *= cover; snow *= 1.0 - 0.17 * max(trod - sunk, 0.0);
+        cover *= gBare; gDrift *= cover * gCalm; snow *= 1.0 - 0.17 * max(trod - sunk, 0.0);
         // Deep winter's thaw: heavy grey snow, water standing dark in its low places, and pocked under the trees. Then it all freezes: a smooth crust in broad plates, a skin of ice on it.
         if (uThaw + uGlaze > 0.0) {
           float low = smoothstep(0.54, 0.32, fr.r * 0.5 + g1 * 0.32 + g2 * 0.18), skin = 0.35 + 0.65 * smoothstep(0.36, 0.58, g2 * 0.55 + (1.0 - fr.r) * 0.45);
@@ -412,7 +414,7 @@ export class Land {
       }
       normal = normalize(normal - (viewMatrix * vec4(gLie.x, 0.0, gLie.y, 0.0)).xyz);`,
       // The sky is brightest round the sun, so even in the shade a hollow or a drift in the snow has a light side and a dark one.
-      glow: `if (gCover > 0.02) outgoingLight *= 1.0 + 0.75 * gCover * dot((vec4(normal, 0.0) * viewMatrix).xz, uSunD.xz);
+      glow: `if (gCover > 0.02) outgoingLight *= 1.0 + 0.75 * gCover * gOpen * dot((vec4(normal, 0.0) * viewMatrix).xz, uSunD.xz);
       if (gWet > 0.01 || gCover > 0.4 || gIced > 0.01) {
         vec3 to = uEye - vWP; float d = length(to); to /= d; vec3 halfway = normalize(to + uSunD);
         float sunny = smoothstep(0.0, 0.06, dot(reflectedLight.directDiffuse, vec3(0.33))); // none in the shade
@@ -793,11 +795,28 @@ export class Land {
     return { green: ease(0.48, 0.70, at(0.33, 300)), pale: ease(0.50, 0.74, at(0.55, 410)), brown: ease(0.52, 0.76, at(0.47, 520)) };
   }
 
+  /** Goes up when what it wears has changed. */
+  wornRev = 0;
+  private spot(i: number, j: number): [THREE.BufferGeometry, number] {
+    const { w, h } = this.world, m = CHUNK * 2 + 1, cx = Math.min(Math.floor(i / 2 / CHUNK), Math.ceil(w / CHUNK) - 1), cy = Math.min(Math.floor(j / 2 / CHUNK), Math.ceil(h / CHUNK) - 1);
+    return [this.fine[cy * Math.ceil(w / CHUNK) + cx], (j - cy * CHUNK * 2) * m + i - cx * CHUNK * 2];
+  }
+  /** One corner of its squares, by the half tile, into `out`: its height, which way it faces, its covers and its colour (and a nought). */
+  corner(i: number, j: number, out: Float32Array, o: number) {
+    const [g, k] = this.spot(i, j), { position: p, normal: n, cover: v, color: c } = g.attributes;
+    out[o] = p.getY(k); for (let q = 0; q < 3; q++) { out[o + 1 + q] = n.array[k * 3 + q]; out[o + 8 + q] = c.array[k * 3 + q]; } for (let q = 0; q < 4; q++) out[o + 4 + q] = v.array[k * 4 + q]; out[o + 11] = 0;
+  }
+  /** Leaves out one of its squares, which someone else draws (pressed.ts), or puts it back. */
+  hole(s: number, open: boolean) {
+    const m = CHUNK * 2, wide = this.world.w * 2, i = s % wide, j = Math.floor(s / wide), at = this.fine[Math.floor(j / m) * Math.ceil(this.world.w / CHUNK) + Math.floor(i / m)].index!, q = (j % m * m + i % m) * 6, a = j % m * (m + 1) + i % m;
+    [a, a + m + 1, a + 1, a + 1, a + m + 1, a + m + 2].forEach((v, k) => at.setX(q + k, open ? 0 : v)); at.addUpdateRange(q, 6); at.needsUpdate = true;
+  }
+
   /** The land's colours for the season: meadows go green, gold, straw. Cheap to call; it works only on a change. */
   setSeason(day: number) {
     const s = day < 4 ? 0 : day < 12 ? 1 : 2;
     if (s === this.seasonNow) return;
-    this.seasonNow = s;
+    this.seasonNow = s; this.wornRev++;
     const { w, h, tiles } = this.world, R = this.relief;
     const c = (v: string) => new THREE.Color(v);
     const by: Record<number, THREE.Color> = {
@@ -845,6 +864,8 @@ export class Land {
 
   /** The moose's yard and its trails, once they've been laid into the ground. */
   private trodden: Trodden | null = null;
+  /** Whether it has been. */
+  get finerRev() { return !!this.trodden; }
   /** Lays them in: the squares they lie in are drawn finer, by themselves. */
   tread(T: Trodden) {
     this.trodden = T;
@@ -852,7 +873,7 @@ export class Land {
     for (const s of T.squares) {
       const i = s % wide, j = Math.floor(s / wide), at = this.fine[Math.floor(j / m) * across + Math.floor(i / m)].index!, k = (j % m * m + i % m) * 6;
       for (let q = 0; q < 6; q++) at.setX(k + q, 0);
-      at.needsUpdate = true;
+      at.clearUpdateRanges(); at.addUpdateRange(0, at.count); at.needsUpdate = true;
     }
     const mesh = new THREE.Mesh(troddenShape(T, this), this.ground); mesh.receiveShadow = true; mesh.renderOrder = GROUND;
     this.group.add(mesh);

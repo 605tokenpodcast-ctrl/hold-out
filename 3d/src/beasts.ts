@@ -184,7 +184,7 @@ export function remains(kind: 'moose' | 'deer', as: Left, bare = false): { root:
 
 interface Leg { bones: THREE.Bone[]; hind: boolean; side: number; p: [number, number][]; len: number[]; ang: number[]; bend: number; foot?: Foot; /** How far out it was sculpted. */ out0?: number }
 /** Where a foot is, metres from where it was sculpted, over the ground plane the animal stands on. While it's `down` it stays where it was put. */
-interface Foot { x: number; y: number; z: number; down: boolean; /** Ground under it (over the map's own zero), if known. */ ground: number | null; /** How far through a step it is, where that began, and whether it's only a shuffle to stand better. */ s: number; x0: number; z0: number; small: boolean; /** Where the shoulder or hip hangs on the body, and how far through the stride's own step it was lifted. */ hip: THREE.Vector3; out: number; /** How hard it pushed off. */ push: number }
+interface Foot { x: number; y: number; z: number; down: boolean; /** What it stands on (over the map's own zero), if known, and how far into the snow that is. */ ground: number | null; in?: number; /** How far through a step it is, where that began, and whether it's only a shuffle to stand better. */ s: number; x0: number; z0: number; small: boolean; /** Where the shoulder or hip hangs on the body, and how far through the stride's own step it was lifted. */ hip: THREE.Vector3; out: number; /** How hard it pushed off. */ push: number }
 /** How each kind of four-footed animal goes: strides a second when slow and per m/s more, speeds (m/s) it breaks into a trot and a gallop, how high it lifts its feet, how much its back works. */
 interface Gait { f0: number; f1: number; trot: number; run: number; lift: number; flex: number; /** A hare: both hind feet together, flat on the ground from toe to heel. */ bound?: boolean; /** How much it rolls its hips and shoulders, walking. */ roll: number; /** How low its nose comes to feed (metres), and how much of a trot's crossed pairs it has (a bear ambles, both feet of a side nearly together). */ feed: number; amble?: boolean; /** How far its front comes down with it to feed (radians). */ stoop?: number; /** How far its feet fly out ahead and behind at a run, and how high it leaps (shares of its height). */ stretch?: number; leap?: number }
 const GAIT: Partial<Record<Beast, Gait>> = {
@@ -296,6 +296,8 @@ export class Creature {
 
   /** Height of the ground (metres) at a place in metres, if the one who has it cares to say: its feet find their own footing by it. */
   ground: ((x: number, z: number) => number) | null = null;
+  /** How far a foot of its goes down into the snow at a place in metres (tracks.ts); and how far the whole of it stands in it now. */
+  sinks: ((x: number, z: number) => number) | null = null; sunk = 0; private abed = 0; private knows = false;
   private vel = { yaw: 0, nod: 0, down: 0, sway: 0 };
   private was: { x: number; z: number; yaw: number } | null = null;
   /** How fast it turns (radians a second), how hard it has been breathing (0..1), how alarmed its tail and ears are, and each tail joint's swing, one trailing the last. */
@@ -321,6 +323,9 @@ export class Creature {
   /** Moves its joints on. `went`: metres it has moved forward since last time (its `root` already moved and turned). */
   update(dt: number, went: number) {
     this.t += dt; this.fell.length = 0; if (this.limp) { this.fur(); return; }
+    // Told of the snow after it was first put down, it's stood again, feet and all.
+    if (this.sinks) { const first = !this.knows; this.knows = true; if (first) for (const L of this.legs) if (L.foot) L.foot.ground = null;
+      const R = this.root, to = Math.abs(R.rotation.z) < 0.3 ? this.sinks(R.position.x, R.position.z) * (1 - this.abed) : 0; this.sunk += (to - this.sunk) * (first ? 1 : Math.min(1, dt * 5)); R.position.y -= this.sunk; }
     const n = this.now, w = this.want, V = this.vel, B = this.bones, R = this.root, bird = !this.legs.length, h = Math.min(dt, 0.05);
     // It moves its head as if it had weight: slow to start, slow to stop, quick to come up, and a bird's in snatches.
     for (const q of Object.keys(n) as (keyof typeof n)[]) {
@@ -419,8 +424,9 @@ export class Creature {
         const k = F.small ? 0.35 : Math.max(0.45, moving); const w = G.stretch && !F.small ? run : 0; if (L.hind) { const far = w * clamp((v - 1.5) / 2.5); trail = far * Math.sin(Math.PI * Math.min(1, Math.pow(s / 0.85, 0.6))); sole = far * Math.sin(Math.PI * clamp((s - 0.14) / 0.6)); } tuck = Math.sin(Math.PI * Math.pow(s, L.hind ? 1 + w : 1 - 0.4 * w)) * k; fly = w * H * (G.stretch ?? 0) * (L.hind ? Math.sin(Math.PI * Math.pow(s, 0.6)) : -Math.sin(Math.PI * Math.pow(s, 1.7))); up = Math.sin(Math.PI * Math.pow(s, 0.85)) * G.lift * (1 + 0.6 * trot) * k;
       }
       const px = X + F.x, pz = toe0[1] + F.z;
-      if (this.ground && hang && (!F.down || F.ground === null)) F.ground = this.ground(R.position.x + px * c0 + pz * s0, R.position.z - px * s0 + pz * c0);
-      if (F.s >= 1 && !F.down) { F.down = true; F.s = 0; lifted--; if (going && !F.small) this.fell.push(R.position.x + px * c0 + pz * s0, F.ground ?? R.position.y, R.position.z - px * s0 + pz * c0); }
+      const wx = R.position.x + px * c0 + pz * s0, wz = R.position.z - px * s0 + pz * c0;
+      if (this.ground && hang && (!F.down || F.ground === null)) F.ground = this.ground(wx, wz) - (F.in = this.sinks ? this.sinks(wx, wz) * (1 - this.abed) : 0);
+      if (F.s >= 1 && !F.down) { F.down = true; F.s = 0; lifted--; if (going && !F.small) this.fell.push(wx, (F.ground ?? R.position.y) + (F.in ?? 0), wz); }
       F.y = F.ground === null || !hang ? 0 : clamp((F.ground - R.position.y) / Math.cos(tilt) + pz * Math.tan(tilt), -0.2 * H, 0.16 * H);
       const M = L.hind ? m : q, turn = L.hind ? turnH : turnF, st = F.down && going ? clamp((G.bound && L.hind ? 0.3 : 0.5) + (F.z - own) / Math.max(0.02, reach)) : 0, z = F.z - slope;
       if (F.down) F.push = clamp((st - 0.6) / 0.4) ** 2 * moving; const push = F.down ? F.push : F.push * (1 - clamp(F.s / 0.4)) ** 2;
@@ -477,7 +483,7 @@ export class Creature {
   }
   /** A moose down in its bed, on its brisket with its legs folded under it: `k` of the way there, once it has been moved on. Its trunk comes down till the belly's on the ground its feet stood on. */
   bed(k: number) {
-    if (k <= 0) return;
+    this.abed = k; if (k <= 0) return;
     this.bones.pelvis.position.y -= BEDDED.down * k; this.bones.pelvis.rotation.z += 0.09 * k;
     for (const L of this.legs) {
       const to = L.hind ? BEDDED.hind : BEDDED.fore; let above = 0;
