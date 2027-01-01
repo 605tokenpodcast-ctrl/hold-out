@@ -126,10 +126,14 @@ export class CueOverlay {
     // Weak: dark, uneven edges (the world swims too: the scenes sway the camera).
     if (c.sway > 0) {
       ring(R * 0.5, R, [[0, 'rgba(14,12,18,0)'], [0.6, `rgba(14,12,18,${a(0.18 * c.sway)})`], [1, `rgba(14,12,18,${a(0.42 * c.sway)})`]]);
-      x.fillStyle = `rgba(14,12,18,${a(0.12 * c.sway)})`;
-      for (let i = 0; i < 7; i++) { // lobes, so the dark edge isn't a clean ring
+      // Lobes, so the dark edge isn't a clean ring. Each fades out to nothing: with an edge of their own they were grey discs on bright snow.
+      const soft = x.createRadialGradient(0, 0, 0, 0, 0, 1);
+      for (const [at, k] of [[0, 1], [0.35, 0.8], [0.7, 0.25], [1, 0]] as const) soft.addColorStop(at, `rgba(14,12,18,${a(0.22 * c.sway * k)})`);
+      x.fillStyle = soft;
+      for (let i = 0; i < 7; i++) {
         const t = i / 7 * Math.PI * 2 + 0.4, r = R * (0.9 + 0.12 * Math.sin(i * 2.7));
-        x.beginPath(); x.ellipse(cx + Math.cos(t) * r, cy + Math.sin(t) * r, R * 0.35, R * 0.22, t, 0, Math.PI * 2); x.fill();
+        x.save(); x.translate(cx + Math.cos(t) * r, cy + Math.sin(t) * r); x.rotate(t); x.scale(R * 0.45, R * 0.32);
+        x.beginPath(); x.arc(0, 0, 1, 0, Math.PI * 2); x.fill(); x.restore();
       }
     }
     // Exhausted, with reduced motion: a still dark edge instead of blinks.
