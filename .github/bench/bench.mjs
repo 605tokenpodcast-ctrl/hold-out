@@ -1,6 +1,6 @@
-// node bench.mjs <dist> <ms on the title before start>: first visit, second visit (same profile), in the Chrome that's installed
+// node bench.mjs <dist, or the address of a build> <ms on the title before start> [real: with the real graphics card, in a window]: first visit, second visit (same profile), in the Chrome that's installed
 import http from 'node:http'; import { createReadStream, existsSync, mkdtempSync } from 'node:fs'; import { extname, join, resolve } from 'node:path'; import { tmpdir, cpus } from 'node:os'; import { chromium } from 'playwright-core'; import { execSync } from 'node:child_process';
-const dir = resolve(process.argv[2]), W = Number(process.argv[3]), win = process.platform === 'win32';
+const far = /^https/.test(process.argv[2]), real = process.argv[4] === 'real', dir = resolve(process.argv[2]), W = Number(process.argv[3]), win = process.platform === 'win32';
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webp': 'image/webp', '.jpg': 'image/jpeg' };
 const s = http.createServer((q, r) => { let p = new URL(q.url, 'http://x').pathname; if (p === '/') p = '/index.html'; const f = join(dir, p); if (!existsSync(f)) { r.writeHead(404); r.end(); return; } r.writeHead(200, { 'content-type': MIME[extname(f)] ?? 'application/octet-stream', 'cache-control': 'public, max-age=3600' }); createReadStream(f).pipe(r); });
 await new Promise((ok) => s.listen(8099, '127.0.0.1', ok));
@@ -12,9 +12,9 @@ const hook=()=>{const u=window.holdout;if(!u)return setTimeout(hook,5);const B=O
 const prof = mkdtempSync(join(tmpdir(), 'p-'));
 const cpu = () => { if (!win) return 0; try { return Number(execSync('powershell -NoProfile -Command "(Get-Process chrome | Measure-Object CPU -Sum).Sum"').toString()); } catch { return 0; } };
 for (const visit of (process.env.VISITS ?? 'first,second').split(',')) {
-  const c = await chromium.launchPersistentContext(prof, { ...(win ? { channel: 'chrome' } : {}), headless: true, executablePath: win ? undefined : '/opt/pw-browsers/chromium', viewport: { width: 640, height: 360 }, args: win ? ['--use-angle=d3d11-warp', '--ignore-gpu-blocklist', '--enable-gpu', '--disable-software-rasterizer', '--enable-unsafe-swiftshader'] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const c = await chromium.launchPersistentContext(prof, { ...(win ? { channel: 'chrome' } : {}), headless: !real, executablePath: win ? undefined : '/opt/pw-browsers/chromium', viewport: real ? { width: 1920, height: 1080 } : { width: 640, height: 360 }, args: real ? [] : win ? ['--use-angle=d3d11-warp', '--ignore-gpu-blocklist', '--enable-gpu', '--disable-software-rasterizer', '--enable-unsafe-swiftshader'] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const p = await c.newPage(), bad = []; p.on('pageerror', (e) => bad.push(String(e).slice(0, 300))); p.on('console', (m) => { if (m.type() === 'error' || /warm|could not|THREE/.test(m.text())) bad.push(m.text().slice(0, 300)); });
-  await p.addInitScript(init); await p.goto('http://127.0.0.1:8099/?local=1'); await p.waitForFunction(() => window.holdout && document.querySelector('#new')); await p.waitForTimeout(W);
+  await p.addInitScript(init); await p.goto((far ? process.argv[2].replace(/\/$/, '') : 'http://127.0.0.1:8099') + '/?local=1'); await p.waitForFunction(() => window.holdout && document.querySelector('#new')); await p.waitForTimeout(W);
   const press = async (q) => { await p.waitForSelector(q, { state: 'attached' }); await p.evaluate((x) => document.querySelector(x).click(), q); };
   await press('#new'); await p.waitForTimeout(50); if (!await p.$('#kpreset')) await press('#new'); await press('#kpreset'); const c0 = cpu(); await press('#go');
   await p.waitForFunction(() => window.__first, null, { timeout: 400000, polling: 200 }); const c1 = cpu(); await p.waitForTimeout(25000);

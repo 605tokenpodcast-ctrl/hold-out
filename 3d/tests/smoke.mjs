@@ -685,12 +685,11 @@ async function play(v) {
 
   // #131: leaving a run mid-job: the job's end never lands on the run that's gone.
   const late = await page.evaluate(async () => {
-    const ui = window.holdout, sc = ui.scene, r = ui.phaser.renderer, end = r.dispose; let ran = false, left = null;
+    const ui = window.holdout, sc = ui.scene, r = ui.phaser.renderer; let ran = false;
     // Which shapes stay behind, for when too many do.
     const kept = new Map(); sc.scene.traverse((o) => { const q = o.geometry; if (!q || kept.has(q.uuid)) return; let n = ''; for (let p = o; p; p = p.parent) n = `${p.name || p.type}/${n}`; kept.set(q.uuid, `${n} ${q.type} ${q.attributes.position?.count}`); q.addEventListener('dispose', () => kept.delete(q.uuid)); });
-    r.dispose = () => { left = { ...r.info.memory }; end.call(r); };
     sc.runAction({ id: 'wait', label: 'A test job', minutes: 30, disabled: false, run() { ran = true; } });
-    window.clearInterval(ui.hudTimer); ui.phaser.destroy(true);
+    window.clearInterval(ui.hudTimer); ui.phaser.destroy(true); const left = { ...r.info.memory }; // (what it drew on is kept for the next run, so what it left there would stay)
     await new Promise((r) => setTimeout(r, 1500));
     return { ran, left, kept: [...kept.values()] };
   });
