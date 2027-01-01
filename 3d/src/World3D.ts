@@ -83,6 +83,7 @@ import { RideShow, craft, lookOver, freeRides, medic, rideStuffs } from './rides
 import { KNEELING, Room, RoomMats, OUTLOOK } from './room';
 import { Tracks, wade } from './tracks';
 import { Contact, type Patch } from './contact';
+import { Brush } from './brush';
 import { Drifts } from './drifts';
 import { FarCountry } from './far3d';
 import { Grooves } from './grooves';
@@ -137,7 +138,7 @@ export default class World3D implements World {
   private renderer!: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(58, 1, 0.12, 1200);
-  private tex!: Textures; land!: Land; plants!: Plants; sky!: Sky; camp!: Camp; animals!: Animals; tracks!: Tracks; private mess!: Mess; private far!: FarCountry; private grooves!: Grooves; private contact!: Contact; private drifts!: Drifts; private glow = new Glow(); private shimmer = new Shimmer();
+  private tex!: Textures; land!: Land; plants!: Plants; sky!: Sky; camp!: Camp; animals!: Animals; tracks!: Tracks; private mess!: Mess; private far!: FarCountry; private grooves!: Grooves; private contact!: Contact; private drifts!: Drifts; private glow = new Glow(); private shimmer = new Shimmer(); private brush = new Brush();
   private marks!: Marks; private puffs!: Puffs; private sparks!: Puffs; private wild!: Puffs; private airs!: BeastAir; private smoke!: Smoke; private drips!: Drips; private clumps!: Clumps; private rubs!: Rubs; private shafts!: Shafts; private beam = new Beam();
   /** A flame that's never lit. three.js throws the flames' shader out with the last of them, so without this each new fire had it made again. */
   private pilot!: Flame;
@@ -333,7 +334,7 @@ export default class World3D implements World {
     this.visitDrone?.stop(); this.decoy?.drone?.stop(); this.stalk?.dispose(); this.stalk = null; this.unhunt?.();
     for (const e of this.medicWords.splice(0)) this.ui.addLog(e);
     this.tracks.save(); this.mess.dispose(); this.room?.dispose(); this.soon.dispose(); this.walls?.dispose(); this.rides.stop(); this.high.stop();
-    this.land.dispose(); this.kept.dispose(); this.rays?.dispose(); this.plants.dispose(); this.drifts.dispose(); this.camp.dispose(); this.hunt.dispose(); this.animals.dispose(); this.far.dispose(); this.grooves.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.shimmer.dispose(); this.puffs.dispose(); this.wild.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.clumps.dispose(); this.rubs.dispose(); this.shafts.dispose(); this.beam.dispose(); this.casts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
+    this.land.dispose(); this.kept.dispose(); this.rays?.dispose(); this.plants.dispose(); this.drifts.dispose(); this.camp.dispose(); this.hunt.dispose(); this.animals.dispose(); this.far.dispose(); this.grooves.dispose(); this.marks.dispose(); this.contact.dispose(); this.glow.dispose(); this.shimmer.dispose(); this.brush.dispose(); this.puffs.dispose(); this.wild.dispose(); this.sparks.dispose(); this.smoke.dispose(); this.drips.dispose(); this.clumps.dispose(); this.rubs.dispose(); this.shafts.dispose(); this.beam.dispose(); this.casts.dispose(); this.you.dispose(); this.sky.dispose(); this.mirror.dispose(); this.painted.dispose();
     for (const o of [this.mark, this.pilot.mesh]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
     freeTextures(this.tex); freeModels(); freeFur(); freeRides();
   }
@@ -1392,7 +1393,7 @@ export default class World3D implements World {
     this.hunt.update(dt, dark, this.now, U.snow.value, `${g.day}|${this.drifts.rev}|${g.lakeFrozen()}`, this.puffs, this.stalk || this.ui.paused() ? null : this.task?.id ?? null, { col: steamTone(dark, U.snow.value * 0.4), thin: steamThin(pace.level, this.fast()) });
     if (this.far.lay()) { this.marksKey = ''; this.setMarks(); }
     this.far.update(dt, C, { x: this.own.x, y: this.own.y - this.sunk, z: this.own.z, yaw: this.yaw, hip: 0.98, walking: this.walking, away: !!this.stalk || !!this.room }, !!this.stalk || !!g.s.quarry); this.tracks.update(dt); this.rubs.update(); this.mess.update();
-    this.contact.stand(`${this.plants.picked}|${this.camp.built}|${this.drifts.rev}|${g.lakeFrozen()}`, () => this.still()); this.contact.move(this.moving());
+    this.contact.stand(`${this.plants.picked}|${this.camp.built}|${this.drifts.rev}|${g.lakeFrozen()}`, () => this.still()); const on = [...this.moving()]; this.contact.move(on); this.brush.update(dt, this.me, this.stalk ? [this.stalk.ground()] : on);
     this.beastAir(dt, C, wind); this.puffs.update(dt, wind * 3.4 + 0.15); this.sparks.update(dt, wind * 2.5); this.smoke.update(dt, wind * 3.4 + 0.15, this.camp.plumes, C.position, this.sky.smoke);
     this.drips.u.light.value = mix(1, 0.22, dark); this.drips.update(dt, s.exit || this.ui.paused() ? null : dripGap(g.air, snowCover(g.season)), this.wet);
     const day = g.day, hour = g.hour, shed = U.shed.value, going = shedNow(s.seed, day, hour + 1, g.sky) - shedNow(s.seed, day, hour, g.sky); // a day and a half to slide off: this is what an hour takes

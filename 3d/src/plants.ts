@@ -106,7 +106,7 @@ const lam = (o: THREE.MeshLambertMaterialParameters, p: Omit<Patch, 'key'> & { k
 const card = { alphaTest: 0.42, side: THREE.DoubleSide, alphaToCoverage: true };
 
 /** A spruce's trunk and a dead one's; and a spruce no higher than you. */
-const TRUNK: Sway = { ...SPRUCES, leaf: 0 }, YOUNG: Sway = { as: 'low', lean: 0.16 };
+const TRUNK: Sway = { ...SPRUCES, leaf: 0 }, YOUNG: Sway = { as: 'low', lean: 0.16, gives: 0.35 };
 
 export class Plants {
   readonly group = new THREE.Group();

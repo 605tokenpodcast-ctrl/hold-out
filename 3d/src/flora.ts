@@ -214,7 +214,7 @@ const TURNING: Partial<Patch> = { color: `{
 diffuseColor.rgb *= 1.0 + 0.3 * gTurn;
 ${DUSTED(0.6)}` };
 /** Grass and sedge, herbs and low brush, and bulrushes. */
-export const GRASS: Sway = { as: 'low', lean: 0.62 }, HERBS: Sway = { as: 'low', lean: 0.32 }, REEDS: Sway = { as: 'low', lean: 0.26 };
+export const GRASS: Sway = { as: 'low', lean: 0.62 }, HERBS: Sway = { as: 'low', lean: 0.32 }, REEDS: Sway = { as: 'low', lean: 0.26, gives: 0.7 };
 const leaf = (p: { key: string; sway?: Sway; through: number; wide?: boolean; cut?: boolean; fade?: [number, number]; near?: [number, number]; snow: number; relief?: boolean; map?: Picture; more?: Partial<Patch> }) => patch(
   new THREE.MeshLambertMaterial({ vertexColors: true, map: picture(p.map ?? 'flora'), ...(p.relief ? relief('flora_n') : {}), alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }),
   { key: `flora-${p.key}`, sway: p.sway, soft: true, wide: p.wide, cut: p.cut, through: p.through, fade: p.fade, near: p.near, color: DUSTED(p.snow), ...p.more });

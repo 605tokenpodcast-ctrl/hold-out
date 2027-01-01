@@ -11,6 +11,7 @@
  */
 import * as THREE from 'three';
 import type { Gust } from './airs';
+import { BRUSH, PARTED } from './brush';
 
 /** What a thing does in the wind. */
 export interface Sway {
@@ -24,6 +25,8 @@ export interface Sway {
   quick?: number;
   /** It loses its leaves in the fall, and with them half of what the wind has to push against. */
   sheds?: boolean;
+  /** How readily it gives way to what goes through it (./brush.ts), 1 unless told: 0 for what nothing goes through. */
+  gives?: number;
   /** Code for how high over its own foot a point of a low plant is, metres, if that isn't its height in the shape. */
   high?: string;
 }
@@ -57,7 +60,7 @@ export const SPRUCE: Sway = { as: 'tree', lean: 0.46, bough: 0.075, leaf: 0.006 
 /** How far a tree is still standing, 1 to 0 as it's laid down: a tree on its way over no longer swings. */
 export const STOOD = 'pow(max(0.0, instanceMatrix[1].y / length(instanceMatrix[1].xyz)), 2.0)';
 
-export const BLOWN = `
+export const BLOWN = `${PARTED}
   uniform vec4 uGale, uGustA, uGustB; varying vec2 vRock;
   vec2 gusty(vec4 G, vec2 p) { // how hard it is here now, and how long ago its height went by
     float u = uTime - G.x - p.x * G.y - 0.55 * sin(p.y * 0.075) - 0.3 * sin(p.y * 0.19 + 1.3), q = u / (u < 0.0 ? G.w : G.w * ${TAIL.toFixed(2)});
@@ -82,7 +85,15 @@ export function blown(s: Sway): string {
     float W = uGale.y * swell(at, gusty(uGustA, at), gusty(uGustB, at)), high = max(0.0, ${s.high ?? 'transformed.y'}) * length(im[1]), p = at.x * 1.9 + at.y * 2.7, up = high * min(1.0, high * 2.2 + 0.1), w = 8.6 + 1.8 * sin(p * 3.1);
     // It goes over with the wind and trembles about there, and comes down as it goes over.
     float over = ${n(s.lean)} * W * (0.72 + 0.34 * sin(w * uTime + p + 1.4 * high) + 0.16 * sin(1.7 * w * uTime + 2.3 * p + transformed.x * 3.0)), side = ${n(s.lean)} * W * 0.3 * sin(0.83 * w * uTime + 1.7 * p); over = min(over, 0.85);
-    vec3 go = vec3(-over, -0.5 * (over * over + side * side), side) * up; ${put} tip = vec3(-over, 0.0, side) * 0.5;
+    vec3 go = vec3(-over, -0.5 * (over * over + side * side), side) * up; tip = vec3(-over, 0.0, side) * 0.5;${s.gives === 0 ? '' : `
+    // Something's going through it, or just has: it lies over out of the way, the wind has less of it.
+    #ifdef USE_INSTANCING
+      vec2 b = parted(at + (im * transformed).xz) * ${n(s.gives ?? 1)};
+    #else
+      vec2 b = parted(at) * ${n(s.gives ?? 1)};
+    #endif
+    float m = length(b); if (m > 0.005) { go *= 1.0 - 0.6 * min(m, 1.0); go += vec3(b.x / m * sin(m), cos(m) - 1.0, b.y / m * sin(m)) * up; tip += vec3(b.x, 0.0, b.y) * 0.6; }`}
+    ${put}
   }`;
   const tree = `
     mat3 im = mat3(instanceMatrix); vec2 at = instanceMatrix[3].xz; float s = length(im[1]), h = max(0.0, transformed.y), p = at.x * 0.7 + at.y * 0.45, w = ${n(SWING * (s.quick ?? 1))} / s;
@@ -105,6 +116,8 @@ export function blown(s: Sway): string {
         float nod = b * (0.56 + 0.26 * sin(0.9 * uTime + 1.3 * q) + 0.2 * sin(1.43 * uTime + 2.1 * p + q)) * (0.6 * sin(6.4 * v * uTime + q) + 0.4 * sin(10.7 * v * uTime + 1.9 * q)), swing = b * 0.7 * (0.6 * sin(5.1 * v * uTime + 1.4 * q + 2.0) + 0.4 * sin(8.3 * v * uTime + q));
         go += vec3(-d.y * swing, nod, d.x * swing) + vec3(-1.0, 0.25 * lee, 0.0) * (${n(s.bough * 1.6)} * F * free * far1);
         tip = vec3(-d.x, 0.0, -d.y) * (nod / far1 * 2.5);
+        // Low down, something going by pushes it aside (but not a trunk), and it springs all the way back: it isn't trodden down as grass is.
+        float reach = smoothstep(2.3, 1.3, h * s) * smoothstep(0.2, 0.8, far1${s.sheds && s.leaf ? ' + 0.5 * h * s' : ''}); if (reach > 0.0) { vec2 b = parted(at + out1); b *= smoothstep(0.35, 0.9, length(b)); go += vec3(b.x, -0.25 * length(b), b.y) * (0.5 * reach); }
       }` : ''}
       ${s.leaf ? `go += ${n(s.leaf)} * W * min(1.0, far1 * 1.5)${s.sheds ? '' : ' * uGale.z'} * vec3(sin(20.0 * uTime + dot(transformed, vec3(9.0, 13.0, 11.0)) + p), sin(25.0 * uTime + dot(transformed, vec3(12.0, 7.0, 15.0))), sin(17.0 * uTime + dot(transformed, vec3(14.0, 10.0, 8.0)) + p));` : ''}
       ${put} vRock = vec2(W, p);
@@ -147,7 +160,7 @@ export function blowOn(t: number, { wind, low, hold, leaves, push, me, calm, hea
     next = t + (9 + 13 * Math.random()) * (1.3 - 0.6 * wind);
   }
 }
-/** No wind at all, for pictures of single trees; hands back what puts it on again. */
+/** No wind at all, and nothing going through, for pictures of single trees; hands back what puts it on again. */
 export function becalmed(): () => void {
-  const { blow } = WIND, was = blow.value.clone(); blow.value.set(0, 0, was.z, was.w); return () => { blow.value.copy(was); };
+  const { blow } = WIND, was = blow.value.clone(), { mid } = BRUSH, at = mid.value.clone(); blow.value.set(0, 0, was.z, was.w); mid.value.set(1e5, 1e5); return () => { blow.value.copy(was); mid.value.copy(at); };
 }

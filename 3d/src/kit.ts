@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { O, OCC } from './frame';
 import { SUN, SUNNY } from './sunshade';
+import { BRUSH } from './brush';
 import { BLOWN, STOOD, WIND, blown, type Sway } from './wind';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -150,7 +151,7 @@ export interface Patch {
   key: string;
 }
 
-const BLOWS = { uGale: WIND.blow, uGustA: WIND.a, uGustB: WIND.b };
+const BLOWS = { uGale: WIND.blow, uGustA: WIND.a, uGustB: WIND.b, uParted: BRUSH.pic, uPartedAt: BRUSH.mid };
 /** Moves a corner in the wind, and shivers a tree that's been struck: then its place over the map and the way it faces are worked out again. */
 const swayed = (s: Sway, shade = false) => `{ vec3 tip = vec3(0.0); ${blown(s)}
           #ifdef USE_INSTANCING

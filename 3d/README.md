@@ -169,6 +169,9 @@ clouds' (`DAPPLE` in `sky.ts`: how much of the land each kind of sky shades). Pi
 is, its boughs nod on it by themselves (pressed in on the side the wind comes from, streaming out on the other), its leaves tremble; grass and herbs bend from the foot; a far tree's picture leans, and its boughs stir in the
 picture (`stirred`). How hard it blows is worked out for each spot and moment (`swell`): eddies, and the gusts you hear (`gust` in `airs.ts`), which go over the woods from the east and bend one tree after another. With the sound
 off it makes gusts of its own. `blowOn` is called once a picture. What sits in a tree asks `leanAt`, the same sums as the shader's: a test holds the two together. How much: `SPRUCE`, `BIRCH`, `SNAG`, and `GRASS`, `HERBS`, `REEDS` in `flora.ts`.
+`brush.ts` is how what grows low gives way to you, an animal or the sled: a map of the ground round you, in quarter metres, of which way and how far everything there is bent. Each bent spot is a small spring that swings
+back once it's let go; grass stays half down where a foot fell for the better part of a minute (`RISES`). What goes through is whatever has a shade under it (`footing`), so a new animal needs nothing more. `gives` in a `Sway` says how readily
+a plant bends; bushes and a spruce's low boughs are pushed aside below head height.
 `glow.ts` lays the halo round fires, embers, northern lights and a low sun over the finished picture, on the first three pace
 steps only and never by day. It is not for showing how the survivor is doing.
 `shimmer.ts` is the hot air that wavers over the two nearest fires. How high, how wide and how hard it bends what's behind it goes by the fire

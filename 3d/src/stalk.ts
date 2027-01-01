@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { Game } from '../../src/sim/game';
 import type { WorldObject } from '../../src/sim/world';
 import { Tile } from '../../src/sim/world';
+import type { Patch } from './contact';
 import { BUILD, EYE, LEAST_PULL, course, flight, frightens, sits, speedOf, standAt, unsteady, type Hit, type Quarry, type Shot, type Stand } from '../../src/sim/hunting';
 import { sound } from '../../src/ui/sound';
 import { facing } from './animals';
@@ -115,6 +116,8 @@ export class Stalk {
   shot: Shot | null = null;
   /** The animal (beastair.ts). */
   get creature() { return this.m; }
+  /** The ground it takes up, for what grows there to give way to. */
+  ground(): Patch { const { position: p, rotation } = this.m.root, { long, wide } = BUILD[this.q.kind]; return { x: p.x, z: p.z, long: long * 1.5, wide: wide * 1.7, turn: rotation.y, dark: 0, up: p.y - this.at.floor(p.x / S, p.z / S) }; }
   private m: Creature; private hands: Hands; private plain = new THREE.MeshLambertMaterial({ vertexColors: true });
   private el: HTMLElement; private dot: HTMLElement; private heart: HTMLElement; private mark: HTMLElement; private teach: boolean; private btn: HTMLButtonElement; private leave: HTMLButtonElement;
   /** Milliseconds since it showed. */
