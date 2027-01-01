@@ -460,7 +460,7 @@ export class Ui {
           <h1 class="small-title">HOLD OUT</h1>
           <div id="lboard">${boardHtml(ci, players, events, uid, b, days)}</div>
           <p class="small">${started ? 'Started' : 'Starts'} ${fmtWhen(ci.startsAt)} · ends ${fmtWhen(ci.endsAt)}</p>
-          <div class="invite"><span class="small">Invite friends:</span> <input readonly id="link" value="${esc(link)}"> <button id="copy">Copy link</button></div>
+          <div class="invite"><span class="small">${settled || closed ? 'Link to this page:' : 'Invite friends:'}</span> <input readonly id="link" value="${esc(link)}"> <button id="copy">Copy link</button></div>
           ${settled && !(me && me.status === 'in') ? '<p>This challenge is finished. Final standings are above.</p>'
             : me && !canPlay ? '<p>The challenge ended before you started your run.</p>'
             : !me && closed ? '<p>This challenge has ended.</p>'
@@ -1534,6 +1534,7 @@ export class Ui {
         <div class="title-card">
           <h2>${title}</h2>
           <p class="big-num">${days.toFixed(1)} days</p>
+          <p class="won-note hidden" id="end-won"><b>You won the challenge.</b></p>
           <p>${esc(s.exit.reason)}</p>
           <ul class="stats">
             <li>Left on day ${dayOf(s.exit.minute)} at ${clock(s.exit.minute)}</li>
@@ -1560,7 +1561,7 @@ export class Ui {
     };
     // Drawn again when the standings say something new: who won, or your place (not known yet when a result is opened again).
     let drawn = '';
-    const paintCard = () => { const x = extras(), k = JSON.stringify(x); if (k !== drawn) { drawn = k; drawEndCard(card, g, x); } };
+    const paintCard = () => { const x = extras(), k = JSON.stringify(x); if (k !== drawn) { drawn = k; drawEndCard(card, g, x); $('#end-won', end).classList.toggle('hidden', !x.won || s.exit?.kind === 'won'); } };
     paintCard();
     $('#share', end).addEventListener('click', async () => {
       paintCard();
