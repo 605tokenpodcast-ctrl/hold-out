@@ -66,7 +66,10 @@ console.log('a start on a strong card that has never been timed');
 }
 console.log('a start after a while on the title screen, and another');
 {
-  const { p, errors } = await open(5); let was = -1; for (let i = 0, same = 0; i < 40 && same < 3; i++) { const n = await p.evaluate(() => T.made); same = n && n === was ? same + 1 : 0; was = n; await p.waitForTimeout(3000); } // (the first picture drawn there takes the processor some seconds, with no new one meanwhile)
+  const { p, errors } = await open(5); const at = Date.now();
+  // (Till it's through with all of it, and has put its canvas away: as small as it goes. Then till the processor, which draws here, is through with what it was handed.)
+  await p.waitForFunction(() => { const [gl] = T.cards; return gl?.canvas.width === 1; }, null, { polling: 500, timeout: 400000 }); await p.evaluate(() => { const [gl] = T.cards; gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); });
+  const was = await p.evaluate(() => T.made); console.log(`        (${Math.round((Date.now() - at) / 1000)} s behind the title screen)`);
   say(was > 100, 'they\'re made behind the title screen', was); const a = await start(p); say(a && a.new <= 6, 'so the run has next to none to wait for', a);
   await settled(p); await p.evaluate(() => { const was = window.was = holdout.scene; was.taps = 0; was.tapAt = () => { was.taps++; }; clearInterval(holdout.hudTimer); holdout.phaser.destroy(true); holdout.phaser = null; holdout.scene = null; holdout.showTitle(); });
   const b = await start(p); say(b && b.new <= 3, 'nor has the one after it', b); say(await p.evaluate(() => T.cards.size) === 1, 'all on one canvas');
