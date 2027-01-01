@@ -6,6 +6,8 @@
 import * as THREE from 'three';
 import { O, OCC } from './frame';
 import { SUN, SUNNY } from './sunshade';
+import { BRUSH } from './brush';
+import { BLOWN, STOOD, WIND, blown, wayOf, type Sway } from './wind';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** Metres per map tile. */
@@ -98,8 +100,8 @@ export const isHomely = (mat: THREE.Material) => HOME.has(mat);
 export const apart = (at: THREE.Vector3) => U.eye.value.distanceTo(at) * U.zoom.value;
 
 export interface Patch {
-  /** Sways in the wind: metres at the top per metre squared of height. */
-  sway?: number;
+  /** How it moves in the wind (./wind.ts). */
+  sway?: Sway;
   /** Takes snow on its upper faces. */
   snow?: boolean;
   /** How much of it holds, 0..1 (boughs shed some and show green), or code for that. */
@@ -136,6 +138,8 @@ export interface Patch {
   vpars?: string; vmain?: string;
   pars?: string;
   uniforms?: Record<string, THREE.IUniform>;
+  /** Code that looks a picture up a little to one side (`gUv`), so that what's painted on it stirs in the wind (`stirred` in ./wind.ts). Needs `sway`. */
+  stir?: string;
   /** Extra light added at the end. */
   glow?: string;
   /** How much of a light is taken in, for `ndl`, the light's slant (-1..1, below 0 from behind): `max(ndl, 0.0)` unless told. */
@@ -147,21 +151,46 @@ export interface Patch {
   key: string;
 }
 
+const BLOWS = { uGale: WIND.blow, uGustA: WIND.a, uGustB: WIND.b, uParted: BRUSH.pic, uPartedAt: BRUSH.mid };
+/** Moves a corner in the wind, and shivers a tree that's been struck: then its place over the map and the way it faces are worked out again. */
+const swayed = (s: Sway, shade = false) => `{ vec3 tip = vec3(0.0); ${blown(s, shade)}
+          #ifdef USE_INSTANCING
+            ${s.as === 'tree' ? 'if (uShake.z != 0.0 && distance(instanceMatrix[3].xz, uShake.xy) < 0.4) { float hh = max(0.0, transformed.y); transformed.xz += uShake.zw * ' + STOOD + ' * hh * min(hh, 3.0); }' : ''}
+            wpp = instanceMatrix * vec4(transformed, 1.0);
+            ${!shade && (s.leaf || s.as === 'low') ? 'if (tip != vec3(0.0)) { wnn = normalize(wnn) + tip; vNormal = normalize((viewMatrix * vec4(wnn, 0.0)).xyz); }' : ''}
+          #else
+            wpp = vec4(transformed, 1.0);
+          #endif
+          }`;
+/** What a swaying thing throws its shadow with: it moves as the thing does. One for each material, made when it's first asked for and let go with it. */
+const SHADES = new WeakMap<THREE.Material, { sway: Sway; made?: THREE.MeshDepthMaterial }>();
+export function shadeOf(mat: THREE.Material): THREE.MeshDepthMaterial | undefined {
+  const own = SHADES.get(mat); if (!own) return undefined; if (own.made) return own.made;
+  const m = own.made = new THREE.MeshDepthMaterial(), { sway } = own; m.customProgramCacheKey = () => `shade-${sway.as}${sway.high ?? ''}${sway.gives === 0 ? '-stiff' : ''}`;
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { uTime: U.time, uShake: U.shake }, BLOWS, wayOf(sway));
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nuniform float uTime; uniform vec4 uShake, uWay; uniform vec2 uWay2; ${BLOWN}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n{ vec4 wpp = vec4(transformed, 1.0); vec3 wnn = vec3(0.0);\n${swayed(sway, true)}\n}`);
+  };
+  mat.addEventListener('dispose', () => { m.dispose(); own.made = undefined; }); return m;
+}
+
 /** Where the engine asks whether the sun is hidden from a spot. */
 export const SUN_ASKS = /directLight\.color \*= [^;]*?(getShadow\( directionalShadowMap\[ i \][^;]*?\)) : 1\.0;/;
 export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   if (p.cut) { mat.alphaToCoverage = true; if (!mat.alphaTest) { WHOLE.add(mat); mat.addEventListener('dispose', () => WHOLE.delete(mat)); } }
   // Materials with one key share one program, so what the code is made with has to be in it: an animal's matte coat came out glossy when another's was there first.
-  mat.customProgramCacheKey = () => p.key + (p.sway ?? 0) + (p.fade ?? '') + (p.near ?? '') + (p.aloof ?? '') + (p.rim ?? '') + (p.shine ? JSON.stringify(p.shine) : '') + (HOME.has(mat) ? 'home' : '');
+  mat.customProgramCacheKey = () => p.key + (p.sway ? JSON.stringify(p.sway) : '') + (p.stir ?? '') + (p.fade ?? '') + (p.near ?? '') + (p.aloof ?? '') + (p.rim ?? '') + (p.shine ? JSON.stringify(p.shine) : '') + (HOME.has(mat) ? 'home' : '');
+  if (p.sway) SHADES.set(mat, { sway: p.sway });
   if (p.plain) {
     p = { ...p, uniforms: { ...p.uniforms, uPlain: p.plain }, vpars: ['attribute vec3 aTone; varying vec3 vTone;', p.vpars].join(' '), vmain: ['vTone = aTone;', p.vmain].join(' '), pars: ['uniform float uPlain; varying vec3 vTone;', p.pars].join(' ') };
   }
   const held = (most: number) => (typeof p.hold === 'string' ? `${most.toFixed(3)} * (${p.hold})` : (most * (p.hold ?? 1)).toFixed(3));
   mat.onBeforeCompile = (sh) => {
     const home = !!p.cut && HOME.has(mat);
-    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uShake: U.shake, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uWork: U.work, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw, uStorm: U.storm, uOcc: O.occ, uOccK: O.k, uOccWas: O.was, uOccPx: O.px, uOccBack: O.back, uAirK: O.airK, uAirTint: O.tint, uSunK: SUN.k, uSkyGo: SUN.drift, uSkyMid: SUN.mid, uSkyPic: SUN.sky, uSunFar: SUN.far, uSunWay: SUN.way }, home ? { uHome: U.home } : null, p.uniforms);
+    Object.assign(sh.uniforms, { uTime: U.time, uWind: U.wind, uShake: U.shake, uSnow: U.snow, uRime: U.rime, uEye: U.eye, uMe: U.me, uCut: U.cut, uWork: U.work, uSoft: U.soft, uSunD: U.sun, uSunC: U.sunCol, uGlow: U.glow, uGlowK: U.glowK, uAir: U.air, uSkyC: U.sky, uBounce: U.bounce, uHaze: U.haze, uMist: U.mist, uRained: U.damp, uSheen: U.shine, uShed: U.shed, uGlaze: U.glaze, uThaw: U.thaw, uStorm: U.storm, uOcc: O.occ, uOccK: O.k, uOccWas: O.was, uOccPx: O.px, uOccBack: O.back, uAirK: O.airK, uAirTint: O.tint, uSunK: SUN.k, uSkyGo: SUN.drift, uSkyMid: SUN.mid, uSkyPic: SUN.sky, uSunFar: SUN.far, uSunWay: SUN.way }, home ? { uHome: U.home } : null, p.sway ? BLOWS : null, p.uniforms);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform vec4 uShake; uniform float uSnow; uniform vec3 uMe;' + (p.near ? ' uniform vec3 uEye;' : '') + (home ? ' attribute float aHome; varying float vHome;' : '') + (p.vpars ?? ''))
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform float uTime; uniform float uWind; uniform vec4 uShake; uniform float uSnow; uniform vec3 uMe;' + (p.sway ? BLOWN : '') + (p.near ? ' uniform vec3 uEye;' : '') + (home ? ' attribute float aHome; varying float vHome;' : '') + (p.vpars ?? ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${p.fade ? `#ifdef USE_INSTANCING
           transformed *= 1.0 - smoothstep(${p.fade[0].toFixed(1)}, ${p.fade[1].toFixed(1)}, distance(instanceMatrix[3].xz, uMe.xz));
@@ -169,25 +198,13 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         ${p.near ? `#ifdef USE_INSTANCING
           transformed *= smoothstep(${p.near[0].toFixed(1)}, ${p.near[1].toFixed(1)}, distance((instanceMatrix * vec4(0.0, 0.4, 0.0, 1.0)).xyz, uEye));
         #endif` : ''}
-        ${p.sway ? `{
-          float ph = 0.0;
-          #ifdef USE_INSTANCING
-            ph = instanceMatrix[3].x * 0.7 + instanceMatrix[3].z * 0.45;
-          #endif
-          float hh = max(0.0, transformed.y);
-          float gust = sin(uTime * 1.5 + ph) + 0.5 * sin(uTime * 3.7 + ph * 1.7 + transformed.x);
-          transformed.x -= (gust * 0.5 + 0.6) * uWind * hh * hh * ${p.sway.toFixed(5)};
-          transformed.z += gust * uWind * hh * hh * ${(p.sway * 0.35).toFixed(5)};
-          #ifdef USE_INSTANCING
-            if (uShake.z != 0.0 && distance(instanceMatrix[3].xz, uShake.xy) < 0.4) transformed.xz += uShake.zw * hh * min(hh, 3.0);
-          #endif
-        }` : ''}
         {
           vec4 wpp = vec4(transformed, 1.0); vec3 wnn = normal;
           #ifdef USE_INSTANCING
             mat3 im3 = mat3(instanceMatrix); wpp = instanceMatrix * wpp; wnn = im3 * (wnn / vec3(dot(im3[0], im3[0]), dot(im3[1], im3[1]), dot(im3[2], im3[2])));
           #endif
           ${p.vmain ?? ''}
+          ${p.sway ? swayed(p.sway) : ''}
           ${home ? 'vHome = aHome;' : ''}
           vWP = (modelMatrix * wpp).xyz; vWN = normalize(mat3(modelMatrix) * wnn);
         }`);
@@ -199,6 +216,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
         float dither(vec2 p) { return fract(52.9829189 * fract(dot(floor(p), vec2(0.06711056, 0.00583715)))); }
         ${home ? 'varying float vHome; uniform float uHome;' : ''}
+        ${p.sway ? 'varying vec2 vRock; uniform vec4 uGale;' : ''} ${p.stir ? 'float gTurn = 0.0;' : ''}
         ${p.pars ?? ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         ${mat.alphaTest ? '// The holes in its picture go first, before any more sums are done on them. (In winter snow can fill their edges.)\n        if (diffuseColor.a < (uSnow > 0.25 ? 0.02 : ' + (mat.alphaTest * 0.5).toFixed(3) + ')) discard;' : ''}
@@ -235,6 +253,9 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
           float damp = uRained * ${p.shine.wet.toFixed(2)} * smoothstep(-0.5, 0.4, normalize(vWN).y) * smoothstep(0.55, 0.3, uSnow);
           diffuseColor.rgb *= 1.0 - 0.55 * damp; gGloss = max(gGloss, damp * 0.75);` : ''}
         }` : ''}`);
+    // Every look at its pictures goes by `gUv`, which starts as the corners have it and is moved before the first of them.
+    if (p.stir) sh.fragmentShader = sh.fragmentShader.replace('#include <uv_pars_fragment>', '#include <uv_pars_fragment>\nvec2 gUv; void unstirred() { gUv = vMapUv; }\n#define vMapUv gUv\n#define vNormalMapUv gUv')
+      .replace('#include <map_fragment>', `unstirred(); { ${p.stir} }\n#include <map_fragment>`);
     if (p.plain) sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'if (uPlain > 0.5) diffuseColor.rgb *= pow(vTone, vec3(2.2)); else {\n#include <map_fragment>\n}');
     if (p.shine?.grain) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       if (uSheen > 0.5) {

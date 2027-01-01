@@ -49,7 +49,7 @@ export interface Around {
   /** Height of the ground, ice or water (metres) at a point in tiles. */
   floor(x: number, y: number): number;
   /** A standing tree on a tile, and how tall it is (metres). */
-  tree(x: number, y: number): { x: number; z: number; h: number } | null;
+  tree(x: number, y: number): { x: number; z: number; h: number; leans?(h: number): { x: number; z: number } } | null;
   /** The stuff of wet things (CampMats.raw), for a raven's legs. */
   raw?: THREE.Material;
   /** A call from where it is (tiles). */
@@ -159,7 +159,7 @@ export class Animals {
       const list = ABOUT[a.kind];
       if (list) { const rest = list.filter((d) => d !== a.doing); a.doing = a.t < 0.2 && idle ? list[0] : rest[Math.floor(Math.random() * rest.length)]; a.next = a.doing.for * (0.7 + Math.random() * 0.7); }
     }
-    let y = 0, went = 0;
+    let y = 0, went = 0, gx = 0, gz = 0;
     // It thins into view and out of it, instead of popping.
     const show = m.look.show; show.value = a.phase === 'out' ? Math.min(show.value, clamp((1 - p) * 7)) : Math.min(1, show.value + dt * 2.2);
     if (hab === 'land') {
@@ -210,8 +210,9 @@ export class Animals {
       a.yaw = turnTo(a.yaw, fly > 0.004 ? facing(a.phase === 'in' ? -a.dx : a.dx, a.phase === 'in' ? -a.dy : a.dy) : lookYaw, Math.min(1, dt * 6));
       m.fly(a.t * 7.5, 1, fly > 0.004, 0.12, 1.15 * off); m.tuck(off);
       m.root.rotation.x = -1.2 * off; m.want.yaw = a.look * 1.5; m.want.nod = off * 1.0; m.want.sway = a.look; m.root.scale.setScalar(OWL_SIZE);
+      const go = fly < 1 && this.at.tree(Math.floor(a.hx), Math.floor(a.hy))?.leans?.(a.perch); if (go) { gx = go.x * (1 - fly); gz = go.z * (1 - fly); } // it rides on the treetop as the wind rocks it
     }
-    m.root.position.set(a.x * S, y, a.y * S);
+    m.root.position.set(a.x * S + gx, y, a.y * S + gz);
     m.root.rotation.y = a.yaw; m.root.rotation.order = 'YXZ';
     m.update(dt, went);
     if (a.phase === 'in' && p >= 1) { a.phase = 'idle'; a.t = 0; a.next = 0; }

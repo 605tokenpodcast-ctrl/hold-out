@@ -62,7 +62,7 @@ export class Casts {
   /** Stand-ins for what grows near the light, drawn into the map alone: for each shape a mesh to each view, with only the few that are in it. The woods' own meshes hold every tree in sight, and would be drawn whole in all four. */
   readonly stands = new THREE.Group();
   private made = new Map<THREE.InstancedMesh, { geo: THREE.BufferGeometry; views: (THREE.InstancedMesh | null)[] }>();
-  private laid = ''; private drawn = ''; private v = new THREE.Vector3();
+  private live = false; private laid = ''; private drawn = ''; private v = new THREE.Vector3();
   constructor() {
     this.shade.onView = (i) => {
       for (const [m, k] of this.all()) m.visible = k === i && m.count > 0;
@@ -87,6 +87,8 @@ export class Casts {
       const moved = !!wander || this.still.moved(you, among); if (!moved && key === this.drawn && S.map && ++this.kept < KEPT) return false;
       this.kept = 0;
     }
+    // Trees move in this light too, if their shadow is drawn often enough to go with them; if not they stand still in it.
+    const live = how === HOW.beam || !!wander; if (live !== this.live) { this.live = live; for (const [like, { views }] of this.made) for (const m of views) if (m) m.customDepthMaterial = live ? like.customDepthMaterial : undefined; }
     this.drawn = key; S.how = how; S.radius = SOFT[how]; S.at.copy(at); if (turn) S.turn.copy(turn); if (wander) S.at.addScaledVector(stir(wander, this.v), 1);
     for (const g of among) for (const o of g.children) mark(o, at);
     if ((this.you = you)) mark(you!, at); this.shown = true;
@@ -114,7 +116,7 @@ export class Casts {
     if (!own) this.made.set(like, own = { geo: like.geometry, views: [null, null, null, null] });
     let to = own.views[view];
     if (!to || to.count >= to.instanceMatrix.count) {
-      const more = new THREE.InstancedMesh(like.geometry, like.material, to ? to.count * 2 : 16); more.castShadow = true; more.frustumCulled = false; more.layers.set(LIT); more.count = 0; more.visible = false; more.instanceColor = like.instanceColor; // (never looked at, but without it there'd be a shader of its own)
+      const more = new THREE.InstancedMesh(like.geometry, like.material, to ? to.count * 2 : 16); more.castShadow = true; more.customDepthMaterial = this.live ? like.customDepthMaterial : undefined; more.frustumCulled = false; more.layers.set(LIT); more.count = 0; more.visible = false; more.instanceColor = like.instanceColor; // (never looked at, but without it there'd be a shader of its own)
       if (like.geometry.userData.runs) ranged(more, () => 9);
       if (to) { (more.instanceMatrix.array as Float32Array).set(to.instanceMatrix.array as Float32Array); more.count = to.count; this.free([to]); }
       own.views[view] = to = more; this.stands.add(more);
