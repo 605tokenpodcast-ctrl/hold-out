@@ -35,6 +35,7 @@ import timber_n from './art/timber_n.webp';
 import turf from './art/turf.webp';
 
 import { loadAir } from './air';
+import { loadWalks } from './walks';
 import { loadFigure } from './figure';
 import { loadModel, model } from './models';
 import { loadScans } from './scans';
@@ -61,7 +62,7 @@ async function fetchOne(name: Photo) {
 /** Starts fetching (once); settles when every picture and shape is in, has failed, or has taken too long. Never rejects. */
 export function loadPhotos(): Promise<void> {
   return all ??= Promise.race([
-    Promise.all([loadFigure(), loadModel('survivor'), loadModel('spruce'), loadModel('spruce2'), Promise.all([loadModel('flora'), loadModel('wild'), loadModel('birchstump'), loadModel('shrooms')]).then(() => model('flora') && model('wild') ? undefined : Promise.all((Object.keys(SPARE) as Photo[]).map(fetchOne))), loadModel('rides'), loadModel('tools'), loadModel('rocks'), loadModel('fallen'), ...(Object.keys(FILES) as Photo[]).map(fetchOne), loadScans(), loadStars(), loadAir()]).then(() => undefined),
+    Promise.all([loadFigure(), loadWalks(), loadModel('survivor'), loadModel('spruce'), loadModel('spruce2'), Promise.all([loadModel('flora'), loadModel('wild'), loadModel('birchstump'), loadModel('shrooms')]).then(() => model('flora') && model('wild') ? undefined : Promise.all((Object.keys(SPARE) as Photo[]).map(fetchOne))), loadModel('rides'), loadModel('tools'), loadModel('rocks'), loadModel('fallen'), ...(Object.keys(FILES) as Photo[]).map(fetchOne), loadScans(), loadStars(), loadAir()]).then(() => undefined),
     new Promise<void>((r) => { setTimeout(r, PATIENCE); }),
   ]).then(() => { done = true; });
 }

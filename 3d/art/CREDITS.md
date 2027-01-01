@@ -51,7 +51,8 @@ The beard, hair, eyes, clothes and gear are our own.
 `gait.json`, how the survivor walks and runs, is worked out by `gait.py` from recordings of real people in the
 [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu), free for all uses, by way of the
 [Huge FBX Mocap Library](https://archive.org/details/Huge_FBX_Mocap_Library): walks 07_01, 02, 06, 07, 09 and 08_01 to 03,
-runs 09_01 to 03, 05 to 08 and 11. The data was created with funding from NSF EIA-0196217.
+runs 09_01 to 03, 05 to 08 and 11. `walks.bin`, how they set off, stop, turn and go round bends, is worked out by `walks.py` from the same database: subjects 104 (02, 05, 06, 08 to 10, 19,
+20, 22, 28 to 32), 105 (02, 17), 127 (03), 132 (18), 139 (10 to 13) and 141 (03). The data was created with funding from NSF EIA-0196217.
 
 ## Work
 
