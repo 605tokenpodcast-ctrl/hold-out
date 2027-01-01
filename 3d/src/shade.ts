@@ -108,12 +108,18 @@ export const FELT = `float felt( vec4 s ) {
 export const RING = [0, 1, 2, 3, 4].map((i) => { const r = Math.sqrt((i + 0.5) / 5), a = i * Math.PI * (3 - Math.sqrt(5)); return [Math.cos(a) * r, Math.sin(a) * r] as const; });
 const chunk = THREE.ShaderChunk as Record<string, string>, pars = chunk.shadowmap_pars_fragment, begin = chunk.lights_fragment_begin;
 // What's turned away from a light gets none of it, shadow or no shadow, and nothing need be looked up for it: about half of a room of round logs. Leaves, fur and skin let some through from behind (kit.ts says so with LIT_BEHIND).
-const ON = 'receiveShadow && directLight.visible && spotLightShadows[ 0 ].shadowIntensity > 0.0';
+// Which of the two lights the map is for is known before either is reckoned, so it's looked up once, ahead of both: Windows writes a function out wherever it's asked for, and a second place made every shader of the night a seventh slower to make.
+const FIRE = 'vSpotLightCoord[ 0 ].w < 2.5';
 chunk.shadowmap_pars_fragment = `${pars}
 #ifdef LIT_BEHIND
   #define TOWARDS true
 #else
-  #define TOWARDS ( dot( geometryNormal, directLight.direction ) > 0.0 )
+  #if NUM_POINT_LIGHTS > 0
+    #define FROM ( ${FIRE} ? pointLights[ 0 ].position : spotLights[ 0 ].position )
+  #else
+    #define FROM spotLights[ 0 ].position
+  #endif
+  #define TOWARDS ( dot( geometryNormal, FROM - geometryPosition ) > 0.0 )
 #endif
 #if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF ) && NUM_SPOT_LIGHT_SHADOWS > 0
   ${IN_SHADE}
@@ -128,10 +134,14 @@ chunk.shadowmap_pars_fragment = `${pars}
   }
 #endif`;
 chunk.lights_fragment_begin = begin
+  .replace('IncidentLight directLight;', (s) => `${s}
+	#if defined( USE_SHADOWMAP ) && NUM_SPOT_LIGHT_SHADOWS > 0
+	float shaded = 1.0; if ( receiveShadow && spotLightShadows[ 0 ].shadowIntensity > 0.0 && TOWARDS ) shaded = shadeHere( vSpotLightCoord[ 0 ] );
+	#endif`)
   .replace('getPointLightInfo( pointLight, geometryPosition, directLight );', (s) => `${s}
 		#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX == 0 ) && NUM_SPOT_LIGHT_SHADOWS > 0
-		if ( ${ON} && vSpotLightCoord[ 0 ].w < 2.5 && TOWARDS ) directLight.color *= shadeHere( vSpotLightCoord[ 0 ] );
+		if ( ${FIRE} ) directLight.color *= shaded;
 		#endif`)
-  .replace(/directLight\.color \*= [^;]*getShadow\( spotShadowMap\[ i \][^;]*;/, `if ( ${ON} && vSpotLightCoord[ 0 ].w > 2.5 && TOWARDS ) directLight.color *= shadeHere( vSpotLightCoord[ 0 ] );`);
+  .replace(/directLight\.color \*= [^;]*getShadow\( spotShadowMap\[ i \][^;]*;/, `if ( !( ${FIRE} ) ) directLight.color *= shaded;`);
 /** Whether both places in the engine's own sums were found and changed (a new three.js may word them otherwise). */
-export const shaded = /< 2\.5 && TOWARDS \) directLight/.test(chunk.lights_fragment_begin) && /> 2\.5 && TOWARDS \) directLight/.test(chunk.lights_fragment_begin) && !/getShadow\( spotShadowMap/.test(chunk.lights_fragment_begin);
+export const shaded = (chunk.lights_fragment_begin.match(/< 2\.5( \))+ directLight\.color \*= shaded;/g) ?? []).length === 2 && /shaded = shadeHere\(/.test(chunk.lights_fragment_begin) && !/getShadow\( spotShadowMap/.test(chunk.lights_fragment_begin);

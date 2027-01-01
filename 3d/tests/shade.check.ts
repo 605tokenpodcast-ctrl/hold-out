@@ -86,8 +86,9 @@ describe('where the shaders look in the map', () => {
 describe('how much work a place in the light is (#323)', () => {
   const begin = THREE.ShaderChunk.lights_fragment_begin, pars = THREE.ShaderChunk.shadowmap_pars_fragment;
   it('nothing is looked up for a face turned away from the light, but in stuff that is lit from behind as well', () => {
-    const asks = begin.split('\n').filter((l) => l.includes('shadeHere(')); expect(asks).toHaveLength(2); for (const l of asks) expect(l.indexOf('TOWARDS')).toBeGreaterThan(0);
-    expect(pars).toMatch(/#ifdef LIT_BEHIND\s+#define TOWARDS true\s+#else\s+#define TOWARDS [^\n]*dot\( geometryNormal, directLight\.direction \) > 0\.0/);
+    const asks = begin.split('\n').filter((l) => l.includes('shadeHere(')); expect(asks).toHaveLength(1); expect(asks[0]).toMatch(/shadowIntensity > 0\.0 && TOWARDS \) shaded = shadeHere\(/); // (once, for whichever of the two lights the map is for: a function is written out wherever it's asked for)
+    expect(begin.indexOf('float shaded = 1.0;')).toBeLessThan(begin.indexOf('*= shaded;')); expect(begin.match(/vSpotLightCoord\[ 0 \]\.w < 2\.5( \))+ directLight\.color \*= shaded;/g)).toHaveLength(2);
+    expect(pars).toMatch(/#ifdef LIT_BEHIND\s+#define TOWARDS true\s+#else\s+[^]*#define FROM \( vSpotLightCoord\[ 0 \]\.w < 2\.5 \? pointLights\[ 0 \]\.position : spotLights\[ 0 \]\.position \)[^]*#define TOWARDS \( dot\( geometryNormal, FROM - geometryPosition \) > 0\.0 \)/);
     const made = (light?: string) => { const m = patch(new THREE.MeshLambertMaterial(), { key: `t-${light}`, light }), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader } as unknown as THREE.WebGLProgramParametersWithUniforms; m.onBeforeCompile(sh, null!); return sh.fragmentShader; };
     const leaf = made('0.5 + 0.5 * ndl'); expect(leaf.indexOf('#define LIT_BEHIND')).toBeGreaterThan(-1); expect(leaf.indexOf('#define LIT_BEHIND')).toBeLessThan(leaf.indexOf('#include <shadowmap_pars_fragment>')); expect(made()).not.toContain('LIT_BEHIND');
   });
