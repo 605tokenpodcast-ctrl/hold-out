@@ -1303,17 +1303,20 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
     for (const x of [-w, w]) cord(b, M, [x, top, z0 - 0.14], 0.075);
     const poles: Bar[] = []; for (let i = 0; i < (done ? 5 : 2 + stage); i++) { const x = -w + i * w / 2, foot = x + (r() - 0.5) * 0.1; poles.push({ from: [x, z0 - 0.14], to: [foot, back], over: false }); b.log(M.bark, [x, top + 0.02, z0 - 0.14], [foot, -0.05, back], 0.034, WOOD, 0.024); }
     if (stage > 0) {
-      // It's tied along the ridge and weighted at its foot. It can't go in through a pole it lies on, but between them it bellies in by what slack it has; and out as far as that lets it, but not where a cord's hauled over it.
+      // It's tied along the ridge, by its eyelets to the two end poles, and weighted at its foot. It can't go in through a pole it lies on, but between them it bellies in by what slack it has; and out as far as that lets it, but not where a cord's hauled over it.
       const k = done ? 1 : stage * 0.4, bars = [...poles, ...(done && L.lashed ? LASHED.leanto.at : []).map((q): Bar => ({ from: [q * w, z0 - 0.1], to: [q * w, back + 0.1], over: true }))], inn = (z: number) => (z > z0 - 0.3 ? 0.008 : 0.2) /* (over the ridge pole it has nowhere to go) */, out = 0.6;
       // Finished, it hangs as a cloth would (../art/blender/tarp): the last of it lies out along the ground behind, under the stones.
-      if (done) b.add(M.tarp, sheet(PITCHED.nx, PITCHED.ny, (across, down) => { const i = (Math.round(down * PITCHED.ny) * (PITCHED.nx + 1) + Math.round(across * PITCHED.nx)) * 3; return { at: [PITCHED.p[i] / 1000, PITCHED.p[i + 1] / 1000, PITCHED.p[i + 2] / 1000], foot: down, tied: !down || down > 0.9, inn: inn(PITCHED.p[i + 2] / 1000), out }; }, { load: SNOWED[L.snow], bars }));
+      if (done) b.add(M.tarp, sheet(PITCHED.nx, PITCHED.ny, (across, down) => { const i = (Math.round(down * PITCHED.ny) * (PITCHED.nx + 1) + Math.round(across * PITCHED.nx)) * 3; return { at: [PITCHED.p[i] / 1000, PITCHED.p[i + 1] / 1000, PITCHED.p[i + 2] / 1000], foot: down, tied: !down || down > 0.9 || (!across || across === 1) && EYELETS.includes(Math.round(down * PITCHED.ny)), inn: inn(PITCHED.p[i + 2] / 1000), out }; }, { load: SNOWED[L.snow], bars }));
       // Till then it's being unrolled: it hangs between the poles, with creases pulled toward the lines at its corners.
       else b.add(M.tarp, sheet(20, 12, (across, down) => {
         const x = (across - 0.5) * (w * 2 + 0.3), v = down * k, sag = Math.abs(Math.sin((x + w) / w * 2 * Math.PI)) * 0.05 * Math.sin(v * Math.PI) + Math.sin(v * Math.PI) * 0.03 + 0.012 * Math.sin(x * 13 + v * 9), hem = Math.abs(x) > w ? 0.03 * Math.sin(v * 21) : 0;
         const z = z0 - 0.1 + v * (back - z0);
-        return { at: [x + hem, top + 0.09 - v * (top + 0.05) - sag, z], foot: 0, tied: !down || down === 1 && (!across || across === 1), inn: inn(z), out };
+        return { at: [x + hem, top + 0.09 - v * (top + 0.05) - sag, z], foot: 0, tied: !down || (!across || across === 1) && Math.round(down * 12) % 4 === 0, inn: inn(z), out };
       }, { shown: k, bars }));
       if (done) for (const x of [-w, w]) b.log(M.plain, [x, top, z0 - 0.1], [x * 1.35, 0, z0 + 1.0], 0.008, '#d9d2bf').log(M.bark, [x * 1.35, 0.15, z0 + 1.05], [x * 1.35, -0.2, z0 + 1.0], 0.02, WOOD);
+      if (done) for (const [e, { from, to }] of [[0, poles[0]], [PITCHED.nx, poles[4]]] as const) for (const y of EYELETS) {
+        const i = (y * (PITCHED.nx + 1) + e) * 3, [ex, ey, ez] = [0, 1, 2].map((q) => PITCHED.p[i + q] / 1000), t = clamp((ez - from[1]) / (to[1] - from[1])); b.log(M.plain, [ex * 0.985, ey, ez], [from[0] + (to[0] - from[0]) * t, top + 0.02 - (top + 0.07) * t - 0.02, ez], 0.004, '#d9d2bf', 0.004, 5);
+      }
       // Lashed down: two cords more over the ridge and down the back of it, either side of the way in.
       if (done && L.lashed) for (const k of LASHED.leanto.at) {
         const x = w * k, front = z0 - LASHED.leanto.out, foot = back - 0.3, on = (v: number): V => [x, top + 0.15 - v * (top + 0.02), z0 - 0.1 + v * (back - z0 + 0.05)];
@@ -1611,6 +1614,8 @@ function sheet(nx: number, ny: number, lay: (across: number, down: number) => { 
   for (let i = 0; i < ix.length; i += 3) [ix[i], ix[i + 1]] = [ix[i + 1], ix[i]];
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); g.userData.hangs = how; return g;
 }
+/** Which rows of a pitched tarp have an eyelet in its sides (`CLOTH` draws them), near enough. */
+const EYELETS = [4, 10, 14, 18, 24];
 /** What the snow lying on a tarp weighs, kg a square metre, by how deep it is (`ShelterLook.snow`): most of it slides off one. */
 const SNOWED = [0, 3, 7, 12];
 /** Your tarp stretched over the roof (never a cabin's), tied along the ridge, at its corners and halfway along its sides. `at`: where each part of it lies, `u` from side to side (-1..1) and `v` from the back (0) to the door (1); `cords`: where (z) cords are hauled over it. */

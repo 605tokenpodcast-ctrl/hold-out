@@ -11,6 +11,7 @@ import { Cloth, FULL, POLY, drift } from '../src/drape';
 import { BONE, BONES } from '../src/figure';
 import type { Land } from '../src/land';
 import { loadModel } from '../src/models';
+import { pace } from '../src/pace';
 import type { Textures } from '../src/paint';
 import { Person, type PersonState } from '../src/people';
 import type { Pitched } from '../src/pitched';
@@ -41,24 +42,25 @@ describe('a cloth', () => {
 describe('a tarp', () => {
   const RIDGE = [1.72, -0.34];
   /** Blown about for some seconds: how far each of its weights was out from its roof or poles on the whole, and how far it swung about that, metres. */
-  const watch = (type: Structure['type'], wind: number, more: Partial<Structure> = {}, secs = 6) => {
+  const watch = (type: Structure['type'], wind: number, more: Partial<Structure> = {}, secs = 6, step = 0) => {
     const g = new Game(newGame('camp', 0, [])); g.s.inv = {}; g.s.structures = [{ id: 900, type, x: Math.floor(g.s.x), y: Math.floor(g.s.y), progress: 9999, built: true, fuel: 0, lastCheck: 0, ...more } as Structure];
-    const camp = new Camp(g, { relief: { at: () => 0 }, floor: () => 0 } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, {} as Textures, ''); camp.refresh(true); expect(camp.tarps.list.length).toBe(1);
+    const camp = new Camp(g, { relief: { at: () => 0 }, floor: () => 0 } as unknown as Land, { spots: new Map(), touch() {} } as unknown as Plants, {} as Textures, ''); const had = pace.level; pace.level = step; camp.refresh(true); pace.level = had; expect(camp.tarps.list.length).toBe(1);
     const q = camp.tarps.list[0], C = q.cloth, { rest, face } = inside<{ rest: Float64Array; face: Float64Array }>(q), sum = new Float64Array(C.count), sq = new Float64Array(C.count), me = { x: g.s.x * 2, z: g.s.y * 2 }, was = WIND.blow.value.y; WIND.blow.value.y = wind; let t = 50, n = 0, under = 0, ridge = 1;
     const off = (i: number) => (C.p[i * 3] - rest[i * 3]) * face[i * 3] + (C.p[i * 3 + 1] - rest[i * 3 + 1]) * face[i * 3 + 1] + (C.p[i * 3 + 2] - rest[i * 3 + 2]) * face[i * 3 + 2];
     for (let f = 0; f < (secs + 2) / DT; f++) {
       t += DT; drift(DT, FULL * wind * 0.7); camp.tarps.update(DT, t, me); if (f < 2 / DT) continue; n++;
       // How near it comes to the middle of a lean-to's ridge pole, which is 5 cm thick from there.
-      if (type === 'leanto') for (let x = 0; x <= C.nx; x++) for (let y = 0; y < 5; y++) { const i = (y * (C.nx + 1) + x) * 3, j = i + (C.nx + 1) * 3, [az, ay] = [C.p[i + 2] - RIDGE[1], C.p[i + 1] - RIDGE[0]], [bz, by] = [C.p[j + 2] - C.p[i + 2], C.p[j + 1] - C.p[i + 1]], k = Math.max(0, Math.min(1, -(az * bz + ay * by) / (bz * bz + by * by))); ridge = Math.min(ridge, Math.hypot(az + bz * k, ay + by * k)); }
+      if (type === 'leanto') { const W = q.how.nx + 1, D = q.mesh.geometry.attributes.position; for (let x = 0; x < W; x++) for (let y = 0; y < 5; y++) { const i = q.how.at + y * W + x, j = i + W, [az, ay] = [D.getZ(i) - RIDGE[1], D.getY(i) - RIDGE[0]], [bz, by] = [D.getZ(j) - D.getZ(i), D.getY(j) - D.getY(i)], k = Math.max(0, Math.min(1, -(az * bz + ay * by) / (bz * bz + by * by))); ridge = Math.min(ridge, Math.hypot(az + bz * k, ay + by * k)); } }
       for (let i = 0; i < C.count; i++) { const d = off(i); sum[i] += d; sq[i] += d * d; }
-      for (const { from, to, over } of q.how.bars) if (!over) for (let i = 0; i < C.count; i++) { const j = i + 1; if (j % (C.nx + 1) === 0 || C.held[i] && C.held[j]) continue; const at = (k: number) => (rest[k * 3] - from[0]) * (to[1] - from[1]) - (rest[k * 3 + 2] - from[1]) * (to[0] - from[0]), a = at(i), b = at(j); if ((a <= 0) !== (b <= 0)) under = Math.max(under, -(off(i) * (1 - a / (a - b)) + off(j) * a / (a - b))); }
+      // And how far a pole's round side is out through what's drawn: each goes from just over the ridge pole to the ground behind, and is 34 mm thick from its middle there and 24 at its foot.
+      if (type === 'leanto' && f % 4 === 0) for (const { from, to, over } of q.how.bars) if (!over) { const H = q.how, D = q.mesh.geometry.attributes.position, A = [from[0], 1.74, from[1]], d = [to[0] - A[0], -0.05 - A[1], to[1] - A[2]], l = d[0] ** 2 + d[1] ** 2 + d[2] ** 2; for (let i = H.at + H.nx + 1; i < H.at + 26 * (H.nx + 1); i++) if ((i - H.at) % (H.nx + 1) < H.nx && Math.abs(D.getX(i) - A[0]) < 0.25) for (let s = 0; s < 4; s++) { const u = [D.getX(i) + (D.getX(i + 1) - D.getX(i)) * s / 4 - A[0], D.getY(i) + (D.getY(i + 1) - D.getY(i)) * s / 4 - A[1], D.getZ(i) + (D.getZ(i + 1) - D.getZ(i)) * s / 4 - A[2]], m = (u[0] * d[0] + u[1] * d[1] + u[2] * d[2]) / l; if (m > 0 && m < 0.93) under = Math.max(under, 0.034 - 0.01 * m - Math.hypot(u[0] - d[0] * m, u[1] - d[1] * m, u[2] - d[2] * m)); } }
     }
     WIND.blow.value.y = was; let lo = 0, hi = 0, sway = 0, mean = 0; for (let i = 0; i < C.count; i++) { const m = sum[i] / n; mean += m / C.count; lo = Math.min(lo, m); hi = Math.max(hi, m); sway = Math.max(sway, Math.sqrt(Math.max(0, sq[i] / n - m * m))); }
     camp.dispose(); return { q, lo, hi, sway, under, mean, ridge };
   };
   it('hangs as it was hung in still air, and bellies and flaps in a gale, but never through a pole', () => {
-    const calm = watch('leanto', 0), gale = watch('leanto', 1); expect(calm.sway).toBeLessThan(0.006); expect(Math.max(calm.hi, -calm.lo)).toBeLessThan(0.07);
-    expect(gale.sway).toBeGreaterThan(0.015); expect(gale.sway).toBeLessThan(0.15); expect(Math.max(gale.hi, -gale.lo)).toBeGreaterThan(0.06); expect(Math.max(gale.under, calm.under)).toBeLessThan(0.02); expect(Math.min(calm.ridge, gale.ridge), 'the ridge pole, eight-sided').toBeGreaterThan(0.046);
+    const calm = watch('leanto', 0), gale = watch('leanto', 1), coarse = watch('leanto', 1, {}, 6, 3), other = watch('leanto', -1, {}, 3); /* (the other way: into its mouth, or onto its back) */ expect(coarse.q.cloth.count).toBeLessThan(gale.q.cloth.count / 3.5); expect(calm.sway).toBeLessThan(0.006); expect(Math.max(calm.hi, -calm.lo)).toBeLessThan(0.07);
+    expect(gale.sway).toBeGreaterThan(0.01); expect(gale.sway).toBeLessThan(0.15); expect(Math.max(gale.hi, -gale.lo)).toBeGreaterThan(0.06); expect(Math.max(gale.under, calm.under, coarse.under, other.under), 'a pole through it').toBeLessThan(0.004); expect(Math.min(calm.ridge, gale.ridge, coarse.ridge, other.ridge), 'the ridge pole, eight-sided').toBeGreaterThan(0.046);
   });
   it('lies on the roof it was thrown over, and is lifted off it in a gale, less where it is lashed down', () => {
     const calm = watch('aframe', 0, { tarped: true }), gale = watch('aframe', 1, { tarped: true }), tied = watch('aframe', 1, { tarped: true, lashed: true });
