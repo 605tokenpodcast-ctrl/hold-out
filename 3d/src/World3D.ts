@@ -41,7 +41,7 @@ import { swayAt } from '../../src/game/condition';
 import { PLACE_KILL, PLACE_LODGE, inReach, leadTo, sightNow, steer, tapCost, tapSees, type Pt, type SetOff, type TapKind, type WalkEnd } from '../../src/game/tap';
 import {
   ARRIVE, BACK_AT, DECOY_SECS, HEAR, INTRO, LANDED_AT, LEAD, MEET_AT, TOTAL, VISIT_TOTAL, WALK, decoyAt, decoyOn, decoySound, flightAt, framing, introFlight, medicsAt,
-  meetAt, planPickup, planVisit, rideAt, toneFor, visitMedicsAt, visitRideAt, visitSound, type Decoy, type Flight, type Ground, type Pickup,
+  meetAt, planPickup, planVisit, rideAt, toneFor, visitMedicsAt, visitRideAt, visitSound, type Decoy, type Flight, type Ground, type Pickup, type RidePose,
 } from '../../src/game/pickup';
 import type { Ui } from '../../src/ui/ui';
 import type { World } from './host';
@@ -84,7 +84,7 @@ import { AWAY, Doing, LASTS, LAYING, TOOL, deedOf, from, type Place } from './de
 import { cough, pop } from './firenoise';
 import { HuntLook, jobSpot, type JobSpot } from './hunt3d';
 import { lieOf } from './guts';
-import { RideShow, craft, lookOver, freeRides, medic, rideStuffs } from './rides';
+import { RideShow, craft, lookOver, freeRides, medic, presses, rideStuffs } from './rides';
 import { KNEELING, Room, RoomMats, OUTLOOK } from './room';
 import { Tracks, wade } from './tracks';
 import { Contact, type Patch } from './contact';
@@ -133,6 +133,8 @@ const SIDEWAYS = 1.25, TURNED = 1.85, ASIDE = 1.25, LEAN_IN = 0.42, BEYOND = 1.9
 
 /** How far from the middle of what grows its outside is, metres. */
 const BULK: Partial<Record<string, number>> = { bush: 0.35, rocks: 0.35, deadfall: 0.2, cattail: 0.15, mushroom: 0.05 };
+/** Jobs with your hands, a pot or a line in the lake. */
+const DIPS = new Set(['drink-raw', 'fill', 'fish', 'roots', 'build-gillnet']);
 /** Jobs done at the water, or at a hole in the ice; and those that leave something on the very tile you're on. */
 const AT_WATER = new Set(['drink-raw', 'fill', 'fish', 'bwire', 'bcheck', 'roots', 'build-gillnet']), ON_TILE = new Set(['build-snare', 'build-rack', 'build-cache', 'build-cairn']);
 /** A job as it's shown: the act (acts.ts), begun at `t0` and heard up to `last` (ms); the way to where it's done; and what's worked on, to turn to (metres). */
@@ -196,7 +198,7 @@ export default class World3D implements World {
     for (let y = 0; y < w.h; y++) for (let x = 0; x < w.w; x++) this.expo[g.idx(x, y)] = exposureOf((a, b) => g.tileAt(a, b), x, y);
     this.land = new Land(w, this.tex);
     this.plants = new Plants(g, this.land, this.tex);
-    this.sky = new Sky(g); this.sky.clouds.ask(renderer); this.sky.floor = (x, z) => this.floor(x / S, z / S);
+    this.sky = new Sky(g); this.sky.clouds.ask(renderer); this.land.sea.ask(renderer); this.sky.floor = (x, z) => this.floor(x / S, z / S);
     this.mirror = new Mirror(this.land); this.painted = new Shore(); this.land.wu.uShore.value = this.painted.tex; this.land.wu.uAt.value = this.painted.aim;
     this.scene.fog = this.sky.fog;
     const run = this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`; // whose trail, worn ground, mess and shelters these are on this device
@@ -221,7 +223,7 @@ export default class World3D implements World {
     this.plants.worn = (i) => this.tracks.wornAt(i); this.plants.wornRev = () => this.tracks.wearRev; this.plants.banked = (x, y) => this.drifts.at(x, y); this.plants.onFell = (e, o, way) => this.crash(e, o, way);
     this.you = new Person('you', this.tex); rime(g, 9);
     this.you.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = !o.userData.small; o.receiveShadow = true; } });
-    this.rides = new RideShow((x, y) => this.floor(x, y)); this.high = new RideShow((x, y) => this.floor(x, y));
+    this.rides = new RideShow((x, y) => this.floor(x, y)); this.high = new RideShow((x, y) => this.floor(x, y)); this.rides.water = this.animals.water = this.camp.water = (x, z) => this.land.sea.heightAt(x, z);
     for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xff9f56, 0, 16, 1.7); this.fires.push(l); this.scene.add(l); }
     this.lamp.castShadow = true; this.lamp.shadow = this.casts.shade as unknown as THREE.SpotLightShadow; this.sky.sun.shadow.autoUpdate = false;
     this.soon = new Ahead(renderer, this.scene, this.lamps(), () => this.coming());
@@ -339,7 +341,7 @@ export default class World3D implements World {
     return own;
   }
   /** The graphics were lost and are back: the far trees' pictures are taken again, and the shaders made as at the start of a run. */
-  restored() { this.pressed.again(); this.plants['baked'] = ''; this.ready = false; this.soon.again(); this.sunCasts(); this.casts.stale(); this.room?.stale(); this.glow.again(); this.kept.again(); this.rays?.again(); this.sky.clouds.again(); }
+  restored() { this.pressed.again(); this.plants['baked'] = ''; this.ready = false; this.soon.again(); this.sunCasts(); this.casts.stale(); this.room?.stale(); this.glow.again(); this.kept.again(); this.rays?.again(); this.sky.clouds.again(); this.land.sea.again(); }
   /** What isn't there when a run starts, for `soon`, the likeliest first: camp, its rooms (sooner if you have one) and the medics. There's more of it once the models have come. */
   private coming(): Coming[] {
     const c = this.camp.mats, { wall, pack, floor, bough, view, glint, rain, wick, haze, yard } = this.walls ??= new RoomMats(this.tex, this.casts.shade), room = [wall, pack, floor, bough, view, glint, rain, wick, haze, yard], camp = [...this.you.stuffs.all, ...Object.values(c.gear ?? {}), ...(c.tool ? [c.tool] : []), ...c.all];
@@ -1098,6 +1100,30 @@ export default class World3D implements World {
     return true;
   }
   private medicHold(): boolean { const v = this.visit; return !!v && !this.inside && v.t >= MEET_AT - 0.4 && v.t < BACK_AT; }
+  /** What's in the open water presses on it, and draws its waves (wake.ts): a craft, or else an animal, or your hands as you fill the pot. */
+  private wakeFor: object | null = null; private dips = 0;
+  private stirWater(r: THREE.WebGLRenderer, dt: number) {
+    const sea = this.land.sea, W = sea.wake; if (!sea.on) return;
+    const R = this.rides, f = R.float, plan = this.pick?.plan ?? this.visit?.plan, own = plan ?? this.intro?.f ?? null;
+    if (f && own) {
+      const way = (p: { x: number; y: number }) => ({ x: p.x * S, z: p.y * S }), mid = plan ? way({ x: mix(plan.stop.x, plan.from.x, 0.35), y: mix(plan.stop.y, plan.from.y, 0.35) }) : { x: R.at.x, z: R.at.z };
+      if (this.wakeFor !== own) { // it was on its way here before it came into sight, or it has lain here a while
+        this.wakeFor = own; const at = (ago: number): RidePose | null => { if (this.pick) { const t = this.pick.t - ago; return rideAt(plan!, t); } if (this.visit) return visitRideAt(plan!, this.visit.t - ago); return null; }, q = at(0), p0 = plan && way(plan.from), p1 = plan && way(plan.stop), long = p0 && p1 ? Math.hypot(p1.x - p0.x, p1.z - p0.z) : 0;
+        const fast = long * 2 / ARRIVE, began = this.pick ? this.pick.t - LEAD : this.visit ? this.visit.t - HEAR : 0;
+        W.before(r, plan ? began > 0.5 ? 3.5 : 1.1 : 1.6, (ago) => {
+          const h = f.way, c = Math.cos(h), s = Math.sin(h); if (!plan) return presses(f.kind, R.at.x - c * ago * 2.4, R.at.z - s * ago * 2.4, h, 2.4);
+          const t = began - ago, H = Math.atan2(p1!.z - p0!.z, p1!.x - p0!.x); if (t < 0) return presses(f.kind, p0!.x + Math.cos(H) * fast * t, p0!.z + Math.sin(H) * fast * t, H, fast);
+          const p = at(ago) ?? q; return p ? presses(f.kind, p.x * S, p.y * S, p.heading, fast * clamp(1 - t / ARRIVE)) : [];
+        }, mid);
+      }
+      W.press(presses(f.kind, R.at.x, R.at.z, f.way, f.v), true, mid); return;
+    }
+    if (!own) this.wakeFor = null;
+    const swim = [...this.animals.swimming()]; if (swim.length) { W.press(swim, false, { x: swim[0].x, z: swim[0].z }); return; }
+    const T = this.task, at = T?.at; if (!at || !DIPS.has(T.id) || this.stalk || this.room || this.g.tileAt(Math.floor(at.x / S), Math.floor(at.z / S)) === Tile.Creek) return;
+    // A dip, and a breath, and a dip again; a line only now and then.
+    this.dips += dt; const k = T.id === 'fish' ? Math.exp(-(((this.dips % 5 - 0.5) / 0.07) ** 2)) * 0.5 : Math.max(0, Math.sin(this.dips * 3.1)) ** 6; W.press(k > 0.02 ? [{ x: at.x, z: at.z, way: 0, long: 0.09, wide: 0.09, deep: 0.16 * k }] : [], false, at);
+  }
   /** Spray off the water, or snow blown up by the rotor. */
   private wash(dt: number, ride: Pickup['ride']) {
     const p = this.rides.at, low = p.y - this.floor(p.x / S, p.z / S);
@@ -1482,6 +1508,7 @@ export default class World3D implements World {
       const ice = iceState(g.season); this.land.setIce(ice);
     }
     const wu = this.land.wu; wu.uSky.value.copy(this.sky.horizon); wu.uZen.value.copy(this.sky.zenith); wu.uSunDir.value.copy(this.sky.toSun); wu.uSunCol.value.copy(this.sky.sunCol); wu.uMoonK.value = this.sky.moonSheen; wu.uFine.value = pace.level < 2 ? 2 : pace.level < 3 ? 1 : pace.level < 5 ? 0.1 : 0; wu.uRain.value = this.sky.air.rain; wu.uSkim.value = ease(17, 22, g.season); wu.uBlow.value = pace.level < 3 ? this.sky.blow : 0;
+    this.stirWater(r, dt); this.land.surf(r, dt, C.position, this.sky.air.wind, pace.level, this.fast(), this.land.relief.toLake[g.idx(g.tx, g.ty)] < 40);
     if (this.drifts.watch()) this.tracks.shifted();
     this.plants.bake(r); this.plants.lost = this.sky.lost / S; this.sunlight(r);
     // What the camera takes in to each side, with room to turn before it's worked out again; and as much again round its feet as it stands high.

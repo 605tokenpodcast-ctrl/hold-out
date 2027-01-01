@@ -766,7 +766,10 @@ export class Camp {
   }
 
   /** Flames, smoke and sparks. `far`: too far off to matter. */
+  /** How high the lake's waves stand at a place (metres), if it has any: a net's floats go up and down with them. */
+  water: ((x: number, z: number) => number) | null = null;
   animate(dt: number, dark: number, puffs: Puffs, sparks: Puffs) {
+    if (this.water) for (const st of this.g.s.structures) if (st.type === 'gillnet' && !netIced(this.g, st)) { const o = this.parts.get(`st${st.id}`)?.o, W = this.water; if (o) { const c = Math.cos(o.rotation.y), s = -Math.sin(o.rotation.y), X = o.position.x, Z = o.position.z, a = W(X + c * 1.2, Z + s * 1.2), b = W(X - c * 1.2, Z - s * 1.2); o.position.y = (a + b + W(X, Z)) / 3; o.rotation.z = (a - b) / 2.4; } }
     for (const k of this.kills) k.it.fur();
     this.swings(dt); for (const c of this.curtains) c.o.rotation.x = -swayOf(performance.now() / 1000 + c.st.id * 3, U.wind.value, !!c.st.doorShut);
     const F = this.frameAt; if (F && this.smudging) for (this.smudge += dt * 26; this.smudge > 1; this.smudge--) { const u = (Math.random() - 0.5) * F.wide * 1.5, v = 0.42 + Math.random() * 0.16; puffs.add(F.x + Math.cos(F.turn) * u + Math.sin(F.turn) * v, F.y + 0.1 + Math.random() * 0.1, F.z - Math.sin(F.turn) * u + Math.cos(F.turn) * v, -Math.sin(F.turn) * 0.12, 0.62 + Math.random() * 0.3, -Math.cos(F.turn) * 0.12, 2.2 + Math.random() * 1.2, 0.16, 0.7, 0.75, dark < 0.6 ? [0.42, 0.43, 0.47] : [0.3, 0.29, 0.29], -0.02, PUFF.smoke); }

@@ -16,6 +16,7 @@ import { BEAR_CAMP, BEAR_CLOSER, BEAR_DARK, bearHold, bearNight, bearSpot, bearW
 import { comeDown, gutsAt, gutsKind, perch, poseRaven, ravenLegs, settled, type Down } from './guts';
 import { Creature, beastsReady } from './beasts';
 import type { Patch } from './contact';
+import type { Press } from './wake';
 import { S, clamp, dispose, ease, mix } from './kit';
 
 /** Seconds each takes to come into view, and to go. */
@@ -81,6 +82,8 @@ export class Animals {
 
   private ground = (x: number, z: number) => this.at.floor(x / S, z / S);
 
+  /** How high the lake's waves stand at a place (metres), if it has any. */
+  water: ((x: number, z: number) => number) | null = null;
   constructor(private g: Game, private at: Around) {}
 
   update(dt: number, dark: number, busy: boolean) {
@@ -93,6 +96,14 @@ export class Animals {
 
   /** The furred ones out there now (beastair.ts). */
   *creatures(): Iterable<Creature> { for (const a of this.list) yield a.m; for (const w of this.pack) yield w.m; if (this.bear) yield this.bear.m; }
+  /** What lies in open water, and presses on it (wake.ts). A loon going under leaves a ring behind, and so does an otter as it slips in. */
+  *swimming(): Iterable<Press> {
+    for (const a of this.list) {
+      const p = a.m.root.position, c = -Math.sin(a.yaw), s = -Math.cos(a.yaw), way = Math.atan2(s, c);
+      if (a.kind === 'loon') yield { x: p.x, z: p.z, way, long: 0.2, wide: 0.11, deep: clamp(1 + p.y / 0.5) * (0.07 + 0.03 * Math.sin(a.t * 2.1)) + (a.phase === 'out' ? 0.3 * Math.exp(-(((a.t / LEAVE.loon - 0.55) / 0.12) ** 2)) : 0) };
+      else if (a.kind === 'otter' && a.tilt > 0.05 && !this.g.lakeFrozen()) yield { x: p.x + c * 0.15, z: p.z + s * 0.15, way, long: 0.26, wide: 0.1, deep: 0.1 + (a.phase === 'out' ? 0.1 : 0.02 * Math.sin(a.t * 3)) };
+    }
+  }
   /** The shade each one throws straight down (#168). */
   *footing(): Iterable<Patch> {
     for (const a of this.list) { const span = SPAN[a.kind]; if (!span) continue; const [long, wide] = span, p = a.m.root.position; yield { x: p.x, z: p.z, long, wide, turn: a.yaw, dark: 0.55 * a.m.look.show.value, up: p.y - this.at.floor(a.x, a.y) }; }
@@ -212,6 +223,7 @@ export class Animals {
       m.root.rotation.x = -1.2 * off; m.want.yaw = a.look * 1.5; m.want.nod = off * 1.0; m.want.sway = a.look; m.root.scale.setScalar(OWL_SIZE);
       const go = fly < 1 && this.at.tree(Math.floor(a.hx), Math.floor(a.hy))?.leans?.(a.perch); if (go) { gx = go.x * (1 - fly); gz = go.z * (1 - fly); } // it rides on the treetop as the wind rocks it
     }
+    if (this.water && (a.kind === 'loon' || a.kind === 'otter' && m.afloat > 0.3)) y += this.water(a.x * S, a.y * S); // it rides the waves
     m.root.position.set(a.x * S + gx, y, a.y * S + gz);
     m.root.rotation.y = a.yaw; m.root.rotation.order = 'YXZ';
     m.update(dt, went);
