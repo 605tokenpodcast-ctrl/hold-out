@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Game, newGame } from '../../src/sim/game';
 import type { Weather } from '../../src/sim/climate';
 import { U } from '../src/kit';
+import { shown } from '../src/tone';
 import { AIR, Sky, drivenHaze, gustAt, stormOf, topsGo } from '../src/sky';
 
 /** How much of a thing this far from the eye (metres), this high over your chest, a blizzard's haze hides (as kit.ts draws it). */
@@ -63,5 +64,13 @@ describe('a blizzard', () => {
   it('drives the snow across, flatter and harder than a snowfall, hardest in the gusts', () => {
     const v = (w: Weather, t: number) => { const p = at(w, 12, t).near.snowV.value; return { across: -p.x, down: -p.y }; }, snow = v('snow', GUST), gust = v('blizzard', GUST), lull = v('blizzard', LULL);
     expect(gust.across / gust.down).toBeGreaterThan(5); expect(snow.across / snow.down).toBeLessThan(3.5); expect(gust.across).toBeGreaterThan(lull.across * 1.15); expect(lull.across).toBeGreaterThan(snow.across * 1.8);
+  });
+
+  it('by night falls as pale as the snow it falls on, in a snowfall and a blizzard', () => {
+    for (const w of ['snow', 'blizzard'] as const) for (const hour of [20, 23]) {
+      const s = at(w, hour); s.shot = 2.1; s.update(0.016, me, cam, 0.5); const up = s.hemi.color.clone().multiplyScalar(s.hemi.intensity / Math.PI * 0.9), sun = s.sun.color.clone().multiplyScalar(s.sun.intensity / Math.PI * 0.9 * 0.3);
+      const L = (c: number[]) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11, ground = L(shown(up.add(sun).toArray(), 2.1, s.dark)), flake = L(s.near.col.value.toArray());
+      expect(s.dark).toBeGreaterThan(0.9); expect(flake / ground, `${w} at ${hour}`).toBeGreaterThan(0.82); expect(flake / ground).toBeLessThan(1.7);
+    }
   });
 });

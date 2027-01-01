@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'; import * as THREE from 'three';
-import { Person } from '../src/people'; import { loadWalks, SOON, walks } from '../src/walks'; import { Coast, Swing, type Off } from '../src/coast'; import { BONE } from '../src/figure'; import { Way } from '../src/approach'; import type { Landing } from '../src/walker';
+import { Person } from '../src/people'; import { loadWalks, SOON, walks } from '../src/walks'; import { Along, Coast, Swing, type Off } from '../src/coast'; import { BONE } from '../src/figure'; import { Way } from '../src/approach'; import type { Landing } from '../src/walker';
 
 /** Someone who's told to go at `v` metres a second toward `to` (0 is north), moved as the rules and World3D.momentum() would, and drawn as World3D.glide() would. */
 type Told = (t: number) => { v: number; to: number };
@@ -101,6 +101,25 @@ describe('the weight of a body', () => {
     const C = new Coast(), off = { x: 0, z: 0 }; let z = 0;
     for (let t = 0; t < 1.5; t += 1 / 60) { const dz = t < 0.8 ? 0.1 : 0; z += dz; C.step(1 / 60, 0, dz, true, off, (at) => { if (z + at.z > 4) at.z = 4 - z; }); expect(z + off.z).toBeLessThanOrEqual(4.0001); }
     expect(Math.abs(C.v.z)).toBeLessThan(0.01);
+  });
+  it('walks along a shore it pushes at, and stands at one it comes straight to, its feet under it', async () => {
+    await loadWalks(); const facing = (x: number, z: number) => Math.atan2(-x, -z), dt = 1 / 60, EDGE = -3, r = (u: number) => Math.round(u * 128) / 128;
+    for (const v of [1.5, 3.2]) for (const a of [0, 0.1, 0.3, 0.7]) {
+      const p = new Person('you'), C = new Coast(), Y = new Swing(), A = new Along(), P = (b: string) => (p.root.children[0] as THREE.SkinnedMesh).skeleton.bones[BONE[b]].getWorldPosition(new THREE.Vector3()), off = { x: 0, z: 0 }, wx = -Math.sin(a), wz = -Math.cos(a);
+      let x = 0, z = 0, yaw = a, stuck = 0, wide = 0, lean = 0;
+      for (let t = 0; t < 4.5; t += dt) { // (as World3D.play() and glide() have it)
+        const on = t > 0.3, x0 = x, z0 = z; if (on) { x = r(x + wx * v * dt); z = r(z + wz * v * dt); if (z < EDGE) z = z0; } const dx = x - x0, dz = z - z0;
+        if (on) A.step(dt, wx, wz, dx, dz); const slid = A.turned && !A.held, to = slid ? facing(A.x, A.z) : a, gx = slid ? A.x : wx, gz = slid ? A.z : wz, l = Math.hypot(gx, gz);
+        yaw = Y.to(dt, yaw, to); C.step(dt, dx, dz, on && (stuck < 0.15 || A.held), off, (at, was) => { if (z + at.z < EDGE - 0.5) Object.assign(at, was); }, undefined, z - 1 > EDGE);
+        const s = A.held ? 0 : Math.hypot(dx, dz) / dt; stuck = !on || s > 0.05 ? 0 : stuck + dt; const go = on && stuck < 0.15, w = go ? Math.max(C.led, p.walker.on ? 0 : s) : 0;
+        p.root.position.set(x + off.x, 0, z + off.z); p.root.rotation.y = yaw;
+        p.update(dt, t * 1000, { stride: null, speed: 0, going: { on: go, ahead: () => { const F = C.ahead(SOON, off, gx / l * w, gz / l * w, go), Q = Y.ahead(SOON, yaw, to); return F.map((f, i) => ({ x: x + off.x + f.x, z: z + off.z + f.z, yaw: Q[i] })); } } }); p.landings();
+        if (z > EDGE + 0.2) continue;
+        p.root.updateMatrixWorld(true); const H = P('pelvis'), feet = [P('footL'), P('footR')]; for (const f of feet) wide = Math.max(wide, Math.abs((f.x - H.x) * Math.cos(yaw) - (f.z - H.z) * Math.sin(yaw)));
+        if (t > 3) lean = Math.max(lean, Math.hypot((feet[0].x + feet[1].x) / 2 - H.x, (feet[0].z + feet[1].z) / 2 - H.z));
+      }
+      p.dispose(); expect(wide, `a leg out sideways at ${v} m/s, ${a}`).toBeLessThan(0.3); expect(lean, `leaning at ${v} m/s, ${a}`).toBeLessThan(0.28); if (a < 0.1) expect(lean).toBeLessThan(0.1); // (it was 0.54 m out, before)
+    }
   });
   it('comes round to face a new way without going past it', () => {
     for (const to of [0.5, 1.6, 3.1, -2.4]) { const Y = new Swing(); let yaw = 0; for (let t = 0; t < 1.5; t += 1 / 60) { yaw = Y.to(1 / 60, yaw, to); expect(Math.abs(yaw)).toBeLessThan(Math.abs(to) + 0.01); } expect(yaw).toBeCloseTo(to, 1); }

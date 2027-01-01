@@ -10,7 +10,7 @@ import { Tile, dampOf, type WorldObject } from '../../src/sim/world';
 import { Noise, hashXY } from '../../src/game/art/noise';
 import { mossClump, mossShowing } from '../../src/game/art/moss';
 import { groundLookFor } from '../../src/game/art/ground';
-import { Build, CUT, S, U, clamp, dispose, ease, mix, patch, rand, shadeOf, trs, type Patch } from './kit';
+import { Build, S, U, clamp, dispose, ease, mix, patch, rand, shadeOf, trs, type Patch } from './kit';
 import type { Land } from './land';
 import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
@@ -158,13 +158,13 @@ export class Plants {
   constructor(private g: Game, private land: Land, tex: Textures) {
     onGround(land.relief);
     this.mats = {
-      bark: lam({ map: tex.bark }, { key: 'bark', sway: TRUNK, cut: true, shine: { wet: 0.7 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color}`, bump: CARVED }),
+      bark: lam({ map: tex.bark }, { key: 'bark', sway: TRUNK, cut: true, tree: 'uRoots', shine: { wet: 0.7 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color}`, bump: CARVED }),
       fell: lam({ map: tex.bark }, { key: 'fell', cut: true, shine: { wet: 0.8 }, uniforms: { uMoss: { value: tex.moss }, uLitter: { value: tex.litter } }, pars: 'uniform sampler2D uMoss, uLitter; float gHigh = 0.5, gRim = 0.0;', bump: `${CARVED}\n${CAPPED}`, color: LYING }),
       birch: lam({ map: tex.birch }, BIRCHBARK), stub: lam({ map: tex.birch }, { ...BIRCHBARK, uniforms: { ...FOOT.uniforms, uRoots: { value: 0 } } }), // one shader for both
       // #137: snow lies on the tops of boughs you look down on, in clumps; undersides and the inner crown stay dark green.
-      bough: lam({ map: tex.bough, ...card }, { key: 'bough', wide: true, sway: SPRUCES, cut: true, soft: true, through: 0.5, color: BOUGH_SNOW, ...bitten(0) }),
-      leaves: lam({ map: tex.leaves, ...card }, { key: 'leaves', wide: true, sway: BIRCHES, cut: true, soft: true, through: 1.6 }),
-      twigs: lam({ map: tex.twigs, ...card }, { key: 'twigs', wide: true, sway: BIRCHES, cut: true, soft: true, color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.8, 0.86), max(uRime * 0.7, smoothstep(0.4, 1.0, uSnow) * 0.35 * (1.0 - uShed)));', ...bitten(0.5) }),
+      bough: lam({ map: tex.bough, ...card }, { key: 'bough', wide: true, sway: SPRUCES, cut: true, tree: 0, soft: true, through: 0.5, color: BOUGH_SNOW, ...bitten(0) }),
+      leaves: lam({ map: tex.leaves, ...card }, { key: 'leaves', wide: true, sway: BIRCHES, cut: true, tree: 1.2, soft: true, through: 1.6 }),
+      twigs: lam({ map: tex.twigs, ...card }, { key: 'twigs', wide: true, sway: BIRCHES, cut: true, tree: 1.2, soft: true, color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.8, 0.86), max(uRime * 0.7, smoothstep(0.4, 1.0, uSnow) * 0.35 * (1.0 - uShed)));', ...bitten(0.5) }),
       grass: lam({ map: tex.grass, ...card }, { key: 'grass', sway: GRASS, soft: true, through: 0.9, fade: [20, 29], color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.9), clamp(uSnow * 0.5 + uRime * 0.5, 0.0, 0.8));' }),
       cattail: lam({ map: tex.cattail, ...card }, { key: 'cattail', sway: REEDS, soft: true, ...REED_SNOW }),
       fern: lam({ map: tex.fern, ...card }, { key: 'fern', sway: HERBS, soft: true, through: 0.8, fade: [20, 29], color: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.85, 0.9), clamp(uSnow * 0.6 + uRime * 0.5, 0.0, 0.8));' }),
@@ -193,7 +193,7 @@ export class Plants {
       const x = o.x + 0.5 + ((h & 15) / 15 - 0.5) * 2 * k, z = o.y + 0.5 + (((h >>> 4) & 15) / 15 - 0.5) * 2 * k;
       const v0 = ((h >>> 8) & 31) / 31, s = o.type === 'spruce' ? 0.55 + Math.pow(v0, 1.5) * 1.05 : isTree(o.type) ? 0.74 + v0 * 0.52 : (0.85 + (((h >>> 8) & 31) / 31) * 0.35) * (o.type === 'mushroom' ? 1.6 : 1);
       const sp: Spot = { o, x: x * S, z: z * S, y: land.relief.at(x, z) - 0.05, s, r: ((h >>> 13) & 63) / 63 * 6.283, tint: ((h >>> 20) & 31) / 31, m: new Float32Array(16), c: [1, 1, 1] };
-      if (o.type === 'cattail') sp.y = Math.max(sp.y, -0.35);
+      if (o.type === 'cattail') { for (let a = 0; a < 6; a++) sp.y = Math.min(sp.y, land.relief.at(x + Math.cos(a) * 0.25, z + Math.sin(a) * 0.25) - 0.05); sp.y = Math.max(sp.y, -0.35); } // (rooted on the low side of them too)
       this.spots.set(o.id, sp);
       // Small trees are slim, big ones broad; and no two the same green.
       const tree = isTree(o.type), wide = o.type === 'spruce' ? s * (0.78 + (((h >>> 25) & 15) / 15) * 0.5) : s, v = tree ? 0.72 + sp.tint * 0.5 : 0.9 + sp.tint * 0.2, warm = ((h >>> 17) & 15) / 15 - 0.5;
@@ -236,7 +236,7 @@ export class Plants {
   /** The spruce built in Blender: its boughs are laid from photographs of real shoots (art/boughs.py), with their own relief (the further ones do without it). */
   private addNeedles() {
     const M = this.mats, eaten = bitten(0);
-    M.needles = needleMat({ key: 'needles', wide: true, sway: SPRUCES, cut: true, ...eaten }); M.sprigs = needleMat({ key: 'sprigs', wide: true, sway: SPRUCES, cut: true, ...eaten }, false);
+    M.needles = needleMat({ key: 'needles', wide: true, sway: SPRUCES, cut: true, tree: 0, ...eaten }); M.sprigs = needleMat({ key: 'sprigs', wide: true, sway: SPRUCES, cut: true, tree: 0, ...eaten }, false);
     M.young = needleMat({ key: 'young', sway: YOUNG, cut: true, fade: [21, 29], near: [1.5, 3.2] }, false);
   }
   /** A run on a slow connection starts with the spruce made in code. Once the Blender ones are in, they take its place (#184): the far cards stay, and their picture is taken again. */
@@ -1001,7 +1001,7 @@ const FOOT: Pick<Patch, 'uniforms' | 'vpars' | 'vmain' | 'pars' | 'color'> = {
   uniforms: { uYard: YARD, uRoots: { value: 1 } }, vpars: 'uniform vec3 uYard; uniform float uRoots; varying float vLow; varying vec3 vStem;', pars: `uniform vec3 uYard; varying float vLow; varying vec3 vStem; float gHigh = 0.5;
     vec3 moss2(vec2 q) { return vec3(vnoise(q * 9.0), uSheen > 0.5 ? vnoise(q * 31.0) : 0.5, uSheen > 0.5 ? vnoise(q * 120.0) : 0.5); }`,
   vmain: `vLow = transformed.y; vStem = vec3(0.0, 1.0, 0.0);
-          // Deep snow buries the spread of the roots (but not of a stump, whose cut would stand out over it like a cap: uRoots 0).
+          // Deep snow buries the spread of the roots (but not of a stump, whose cut would stand out over it like a cap: uRoots 0; nor is a stump ever in the way).
           float under = 0.45;
           #ifdef USE_INSTANCING
             if (distance(instanceMatrix[3].xz, uYard.xy) < uYard.z) under = 0.72; // and where moose have trodden it away, what's left is heaped close round the trunk
@@ -1011,13 +1011,7 @@ const FOOT: Pick<Patch, 'uniforms' | 'vpars' | 'vmain' | 'pars' | 'color'> = {
             vLow *= length(instanceMatrix[1].xyz); vStem = (instanceMatrix * vec4(vStem, 1.0)).xyz;
           #endif
           vStem = (modelMatrix * vec4(vStem, 1.0)).xyz;`,
-  // Where the trunk above is cut away, its foot goes with it, or a star of roots is left lying there.
-  color: `if (uCut > 0.5 && vLow < 1.0) {
-    vec3 ab = uMe - uEye; float t = clamp(dot(vStem - uEye, ab) / dot(ab, ab), 0.0, 1.0), stay = t < 0.985 ? smoothstep(${CUT.wood.path[0].toFixed(2)}, ${CUT.wood.path[1].toFixed(2)}, distance(vStem, uEye + ab * t)) : 1.0;
-    if (uWork.z > 0.5 && distance(vStem.xz, uWork.xy) < 0.35) stay = 1.0;
-    keep = min(keep, mix(stay, 1.0, smoothstep(0.6, 1.0, vLow))); if (keep < 0.06 || uSoft < 0.5 && keep < dither(gl_FragCoord.xy)) discard;
-  }
-  if (uSnow > 0.25 || uRime > 0.0) {
+  color: `if (uSnow > 0.25 || uRime > 0.0) {
     // Blown snow sticks to the weather side in ragged streaks; frost only whitens what stands out.
     vec2 q = vec2(vWP.x - vWP.z, vWP.y); float streak = vnoise(q * vec2(7.0, 2.2)) * 0.6 + vnoise(q * vec2(29.0, 11.0)) * 0.4, side = dot(normalize(vWN), vec3(-0.83, 0.35, 0.42));
     float stuck = smoothstep(0.72, 0.84, streak * 0.95 + (uSheen > 0.5 ? (vnoise(q * vec2(90.0, 46.0)) - 0.5) * 0.34 : 0.0) + side * 0.24 + (gHigh - 0.5) * 0.42 + 0.06 * smoothstep(1.4, 0.2, vLow)) * smoothstep(0.3, 0.8, uSnow) * (1.0 - 0.75 * uShed);
@@ -1041,7 +1035,7 @@ const FOOT: Pick<Patch, 'uniforms' | 'vpars' | 'vmain' | 'pars' | 'color'> = {
 /** A birch's bark, standing or felled. */
 /** A birch's trunk and limbs, which carry its leaves with them. */
 const LIMBS: Sway = { ...BIRCHES, leaf: 0 };
-const BIRCHBARK = { key: 'birch', sway: LIMBS, cut: true, shine: { wet: 0.5 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color}`, bump: CARVED };
+const BIRCHBARK = { key: 'birch', sway: LIMBS, cut: true, tree: 'uRoots', shine: { wet: 0.5 }, ...FOOT, color: `gHigh = diffuseColor.a;\n${FOOT.color}`, bump: CARVED };
 /** Snow and frost on spruce boughs (#137): a face you see from above takes snow, broken into clumps, less toward the trunk. */
 const BOUGH_SNOW = `if (uSnow > 0.25 || uRime > 0.0) {
   vec3 fn = normalize(cross(dFdx(vWP), dFdy(vWP)));

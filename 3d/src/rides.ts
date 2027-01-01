@@ -112,6 +112,7 @@ const CLOSE = 0.38;
 /** A medic standing there in full kit (it goes on at the first move). */
 export function medic(): Person { const p = new Person('medic'); p.update(0, 0, { stride: null, speed: 0 }); return p; }
 
+const VIEW = new THREE.Frustum(), SEE = new THREE.Matrix4(), BALL = new THREE.Sphere();
 /** One craft and its two medics on stage at a time. */
 export class RideShow {
   readonly group = new THREE.Group();
@@ -159,6 +160,8 @@ export class RideShow {
       m.p.update(dt, now + i * 900, { stride: q.moving ? m.stride + i : null, speed: m.speed, tend, ground: (dx, dz) => this.floor(q.x + dx / S, q.y + dz / S) - R.y, air: blowsAt(U.time.value, R.x, R.z, { x: 0, y: 0, z: 0 }) });
     });
   }
+  /** Whether any of the craft is on the screen. */
+  seen(C: THREE.Camera): boolean { return !!this.c?.root.visible && VIEW.setFromProjectionMatrix(SEE.multiplyMatrices(C.projectionMatrix, C.matrixWorldInverse)).intersectsSphere(BALL.set(this.c.root.position, 9)); }
   *footing(): Iterable<Patch> { for (const m of this.medics) if (m.p.root.visible) yield* m.p.footing(); }
   stop() { this.float = null; this.lift = 0; if (this.c) { this.c.free(); this.c = null; } for (const m of this.medics) m.p.dispose(); this.medics = []; }
 }
