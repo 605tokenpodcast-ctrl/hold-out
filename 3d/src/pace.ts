@@ -27,14 +27,17 @@ const QUICK = 15;
  * The first makes the shaders and sends the pictures over, which takes even a quick card half a second or more, so it never
  * counts. A graphics card that had nothing to do runs slow to save power, and takes a second or so of work to get up to speed
  * (an RTX 2060: 40 to 55 ms a frame at first, 12 after), so a slow time is only believed once it has gone on for a while. What's
- * quick enough for everything needs no second look, and a really slow device is let off after a frame or two more.
+ * quick enough for everything needs no second look, and a really slow device is let off after a frame or two more. (`most`: for how long it's given, in ms.)
  */
-export function timeFrames(draw: () => number): number {
+export function timeFrames(draw: () => number, most = 2000): number {
   draw();
   let best = Infinity, spent = 0;
-  while (best >= QUICK && spent < (best > 150 ? 700 : 2000)) { const ms = draw(); best = Math.min(best, ms); spent += Math.max(1, ms); }
+  while (best >= QUICK && spent < (best > 150 ? Math.min(most, 700) : most)) { const ms = draw(); best = Math.min(best, ms); spent += Math.max(1, ms); }
   return best;
 }
+
+/** A graphics card by these names is up to everything, going by what it's called: taken at its word till there's time to time it. */
+export const STRONG = /\b[GR]TX\b|Radeon (RX|Pro) |Apple M\d/;
 
 /**
  * How far the graphics chip is behind. Frames are handed to it without waiting, so when each takes a little longer than the
@@ -69,7 +72,7 @@ export class Pace {
   private t = 0; private times: number[] = []; private wait = 3000; private good = 0; private bad = 0;
   /** The best step worth trying again: raised when a try at it was too slow. */
   private best = 0; private tried = false;
-  private known: boolean;
+  private known: boolean; private start: number;
   /** Set while all that's known is a first guess: it may be far too low, so it's soon tried at full speed (`trying`), and climbs quicker. */
   private guessed = false; private trying = false; private failed = 0;
   /** How many slow spells it's let off lightly: it was timed and is up to everything, so a few late frames are more likely its card having slowed down to save power (an RTX 2060 does a second or two after a start) than the drawing. */
@@ -81,7 +84,7 @@ export class Pace {
   /** `day` counts days: half speed is remembered for a day or so, then full speed gets another try. */
   constructor(private store: { get(): string | null; set(v: string): void }, phone: boolean, private day = 0) {
     const m = /^(\d+)(?:h(\d+))?$/.exec(store.get() ?? ''), v = m ? Number(m[1]) : NaN;
-    this.level = v >= 0 && v < STEPS.length ? v : phone ? 2 : 0;
+    this.start = phone ? 2 : 0; this.level = v >= 0 && v < STEPS.length ? v : this.start;
     this.known = v >= 0 && v < STEPS.length;
     this.half = !!m?.[2] && day - Number(m[2]) <= 1;
   }
@@ -99,6 +102,8 @@ export class Pace {
     this.guessed = true; this.half = ms >= 45;
     this.go(Math.min(STEPS.length - 1, Math.max(this.level, down)));
   }
+  /** Timed again, with nothing else going on: what was guessed before counts no more. */
+  again(ms: number) { const was = this.level, half = this.half; this.known = this.guessed = this.half = false; this.good = this.bad = this.trust = this.best = 0; this.level = this.start; this.guess(ms); if (!this.guessed && (this.level !== was || half)) this.go(this.level); }
   get step(): Step { return STEPS[this.level]; }
   /** Device pixels per page pixel: "Graphics: fast" in the menu (dpr 1) is a ceiling, and text-sized detail a floor. */
   ratio(dpr: number): number { return Math.max(0.65, Math.min(dpr, dpr * this.step.px)); }

@@ -15,6 +15,7 @@ const rest = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms); });
 /** The screens' part, for a world nobody plays in: nothing of it is kept, heard or shown. */
 const NOBODY = { touring: { name: '', line: '', code: '' }, cues: null, paused: () => true, save() {}, refresh() {}, addLog() {}, mapInsets: () => ({ top: 0, bottom: 0 }) };
 
+const SMALL = [96, 54] as const;
 /** `kit`: what's in the pack doesn't matter to it. Settles once all's ready, or as soon as a run wants the canvas. */
 export async function warmUp(kit: string[]): Promise<void> {
   let it: ReturnType<typeof takeEasel> | null = takeEasel(), w: World3D | null = null;
@@ -25,7 +26,7 @@ export async function warmUp(kit: string[]): Promise<void> {
     if (!r.extensions.has(ASIDE)) return;
     const g = new Game(newGame('warm', 0, kit)); g.maxMinute = g.s.minute; await rest(30); if (!it) return;
     w = new World3D(); w.init({ game: g, ui: NOBODY as unknown as Ui, early: true }); w.create(r); await rest(30); if (!w) return;
-    r.setSize(window.innerWidth, window.innerHeight); w.resize(window.innerWidth, window.innerHeight);
+    r.setSize(...SMALL); w.resize(...SMALL); // (a shader is the same however small the picture)
     while (w?.waits()) { keep(); await rest(60); }
     for (let t = 0; w && (!t || w.resting); t++) { w.frame(16); keep(); await rest(t ? 30 : 200); }
   } catch (e) { console.warn('The title screen could not get the shaders ready.', e); } finally {

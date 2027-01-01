@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import type { Action, Game } from '../../src/sim/game';
 import type { LogEntry, Structure } from '../../src/sim/state';
-import { ASIDE as OWN_TIME, Ahead, type Coming } from './ahead';
+import { ASIDE as OWN_TIME, Ahead, cardOf, type Coming } from './ahead';
 import { Shafts, shaftsShow } from './shafts';
 import { Casts, castNow, finenessOf } from './casts';
 import { HOW } from './shade';
@@ -113,10 +113,12 @@ import { Mirror } from './mirror';
 import { Shore } from './shore';
 import { Frame, type Air } from './frame';
 import { SUN, SunShade } from './sunshade';
-import { pace, timeFrames } from './pace';
+import { pace, STRONG, timeFrames } from './pace';
 
 type Goal = { kind: TapKind | 'spot'; id: number; path: Pt[]; at: Pt; last: Pt; still: number; near: number; slow: number; then?: (how: WalkEnd) => void };
 type Hit = { kind: 'me' | TapKind | 'spot'; id: number; at: Pt };
+/** Whether it's one of the small things that come without notice (your breath, sparks, drips, powder): their shaders are short, and asked for with the first picture's. */
+const brief = (m?: THREE.Material | THREE.Material[]) => (m as THREE.ShaderMaterial | undefined)?.isShaderMaterial && (m as THREE.ShaderMaterial).fragmentShader.length < 3000;
 /** What three.js keeps of a shader: what it takes in, which it asks for at first use. */
 interface Program { getUniforms(): unknown; getAttributes(): unknown; isReady(): boolean }
 // A light whose shadow is turned all the way down doesn't look it up.
@@ -364,35 +366,40 @@ export default class World3D implements World {
     if (!this.note) { const n = this.note = document.createElement('div'); n.className = 'fetching under'; n.setAttribute('role', 'status'); n.innerHTML = '<div>Getting the forest ready…<i><b></b></i></div>'; this.renderer.domElement.after(n); }
     this.note.querySelector('b')!.style.width = `${Math.round(k * 100)}%`;
   }
-  /** Asks for the shaders of whatever `each` goes through, as part of `scene`. */
-  private ask(each: (f: (o: THREE.Object3D) => void) => void, scene: THREE.Object3D = this.scene, eye: THREE.Camera = this.camera) { this.renderer.compile({ traverse: each, traverseVisible() { /* its lights are the scene's own */ } } as unknown as THREE.Object3D, eye, scene as THREE.Scene); }
+  /** Asks for the shaders of whatever `each` goes through, as part of `scene`. What has no shape yet is left out: three.js would take it for a thing without normals, and then draw all else of that stuff (the whole ground) so too. */
+  private ask(each: (f: (o: THREE.Object3D) => void) => void, scene: THREE.Object3D = this.scene, eye: THREE.Camera = this.camera) { this.renderer.compile({ traverse: (f: (o: THREE.Object3D) => void) => { each((o) => { if ((o as THREE.Mesh).geometry?.attributes.position) f(o); }); }, traverseVisible() { /* its lights are the scene's own */ } } as unknown as THREE.Object3D, eye, scene as THREE.Scene); }
   /** Goes through a whole picture, with whatever would be drawn for it only asked for. What's drawn once and kept has then still to be drawn. */
   private rehearse() {
     const r = this.renderer, draw = r.render; this.rehearsing = true;
-    try { r.render = (scene: THREE.Object3D, eye: THREE.Camera) => { this.ask((f) => { scene.traverseVisible(f); }, scene, eye); }; this.frame(0); } finally { r.render = draw; this.rehearsing = false; r.setRenderTarget(null); }
+    try { r.render = (scene: THREE.Object3D, eye: THREE.Camera) => { this.ask((f) => { scene.traverseVisible(f); }, scene, eye); }; this.frame(0); if (this.deep()) { this.kept.ask(r); this.rays?.ask(r); } this.ask((f) => { this.scene.traverse((o) => { if (brief((o as THREE.Mesh).material)) f(o); }); }); } finally { r.render = draw; this.rehearsing = false; r.setRenderTarget(null); }
     this.redraw();
   }
   private rest: Generator<void, void, void> | null = null;
   /** What's still wanted once there's a picture: what's hidden, and then all of it again as the lamps light it (or as the day does, if a run opens by night), a few at a time so the game runs on meanwhile. All of it is drawn once while you stand still, as a driver finishes a shader only then. */
   private *others(): Generator<void, void, void> {
-    const r = this.renderer, was = this.lamps()[0].visible, all: THREE.Object3D[] = [], more = this.everything(), few = this.early ? 99 : Math.max(2, Math.min(6, (navigator.hardwareConcurrency || 4) >> 1));
+    const r = this.renderer, was = this.lamps()[0].visible, all: THREE.Object3D[] = [], more = this.everything(), cores = navigator.hardwareConcurrency || 4, few = this.early ? cores + 2 : Math.max(2, Math.min(6, cores >> 1)); // (no more than it can be at: a run that starts has to wait for what's under way)
     this.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints) all.push(o); }); more.free(); // (taken out again: what was listed of it is still there to ask for)
-    const as = (lit: boolean, f: () => void) => { const now = this.lamps()[0].visible; this.light(lit); try { f(); } finally { this.light(now); } };
+    // (asked for as they'd be by another light, they're asked for as they are once more: three.js draws a thing with the shader it was asked for last, and would wait for it)
+    const as = (lit: boolean, f: () => void, what: THREE.Object3D[] = []) => { const now = this.lamps()[0].visible; this.light(lit); try { f(); } finally { this.light(now); if (lit !== now) this.ask((f) => { what.forEach(f); }); } };
     const made = () => r.info.programs as unknown as Program[], busy = () => made().reduce((n, p) => n + +!p.isReady(), 0);
     this.letShadesGo(); this.shimmer.ask(r, this.camera);
     for (const lit of [was, !was]) {
-      for (let i = 0; i < all.length;) { if (busy() < few) { const some = all.slice(i, i += 4); as(lit, () => { this.ask((f) => { some.forEach(f); }); }); } else yield; }
-      as(lit, () => { this.shades.push(...this.askShades()); }); yield;
+      for (let i = 0; i < all.length;) { if (busy() < few) { const some = all.slice(i, i += 4); as(lit, () => { this.ask((f) => { some.forEach(f); }); }, some); } else yield; }
+      for (const by of [lit, was]) as(by, () => { this.shades.push(...this.askShades()); }); yield;
     }
     while (busy()) yield;
     for (const p of [...made()]) { p.getUniforms(); p.getAttributes(); yield; }
-    while (!this.early && (this.walking || this.stalk || this.room || this.intro)) yield;
+    this.settled = true; while (!this.early && (this.walking || this.stalk || this.room || this.intro)) yield; this.settled = false;
     for (const lit of [was, !was]) {
       const now = this.everything(); for (const o of now.hidden) o.visible = true;
       as(lit, () => { this.sunCasts(); r.render(this.scene, this.camera); }); for (const o of now.hidden) o.visible = false; if (lit === was) this.shimmer.ready(r, this.camera); now.free(); this.sunCasts(); yield;
     }
-    this.letShadesGo();
+    this.letShadesGo(); yield;
+    if (this.untimed) { this.untimed = false; pace.again(this.timeFrame(400)); } // (it's awake by now)
   }
+  /** Whether all that `others` wants is there, and it only waits for you to stand still; and whether the device has still to be timed, as its card was taken at its word or may have been busy. */
+  private settled = false; private untimed = false;
+  settling() { return !!this.rest && !this.settled; }
   /** What throws a shadow has a short shader for that besides its own, which compile() leaves out: they're asked for here, as WebGLShadowMap will want them (no mist, onto a picture). Gives what to let go once they're in use. */
   private askShades(): THREE.Material[] {
     const r = this.renderer, { scene } = this, mist = scene.fog, onto = r.getRenderTarget(), spare = new THREE.WebGLRenderTarget(1, 1), own: THREE.Material[] = [], cast: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [], all = new THREE.Scene();
@@ -1530,7 +1537,7 @@ export default class World3D implements World {
     if (this.ready || this.rehearsing) water(); else { // everything's shaders now, not at first sight of it: with the lamps lit and without
       this.ready = true;
       this.makeShaders(water);
-      if (pace.fresh && !this.early) { pace.guess(this.timeFrame()); return; } // the step may have changed: the next frame draws it
+      if (pace.fresh && !this.early) { this.untimed = !!this.rest; pace.guess(this.untimed && STRONG.test(cardOf(r)) ? 0 : this.timeFrame()); return; } // the step may have changed: the next frame draws it
     }
     if (this.rehearsing) { this.letShadesGo(); this.shades = this.askShades(); }
     else if (this.rest) { if (this.rest.next().done) this.rest = null; }
@@ -1631,13 +1638,13 @@ export default class World3D implements World {
   private *moving(): Iterable<Patch> { if (this.you.root.visible && !this.lying && !this.room) yield* this.you.footing(); yield* this.animals.footing(); yield* this.far.footing(); yield* this.rides.footing(); }
 
   /** How long the whole picture takes to draw, in milliseconds, waiting each time till it's really done. */
-  private timeFrame(): number {
+  private timeFrame(most?: number): number {
     const r = this.renderer, gl = r.getContext(), px = new Uint8Array(4);
     return timeFrames(() => {
       const t = performance.now();
       this.sunCasts(); r.render(this.scene, this.camera); this.halo(this.sky.dark, U.glowK.value); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
       return performance.now() - t;
-    });
+    }, most);
   }
 
   /** The camera: behind and above you, never under the ground; or out wide to take in the ride. */

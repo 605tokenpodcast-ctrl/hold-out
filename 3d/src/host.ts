@@ -17,6 +17,8 @@ export interface World {
   frame(ms: number): void;
   /** Whether to let a picture go by, as its shaders are still being made. */
   waits?(): boolean;
+  /** Whether shaders are being made on the side: how long pictures take then says nothing of the device. */
+  settling?(): boolean;
   destroy(): void;
 }
 
@@ -137,7 +139,7 @@ class Game {
     if (this.dead || !this.world) return;
     const ms = Math.max(0, t - this.last);
     this.last = t;
-    if (!this.hold) pace.tick(ms);
+    if (!this.hold && !this.world.settling?.()) pace.tick(ms);
     this.world.frame(ms); this.keepShaders();
   }
 

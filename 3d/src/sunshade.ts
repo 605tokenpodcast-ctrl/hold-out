@@ -94,6 +94,8 @@ export class SunShade {
     const was = r.getRenderTarget(); r.setRenderTarget(this.small); r.render(this.sheet, this.flat); r.setRenderTarget(was); way(gl.COMPARE_REF_TO_TEXTURE, gl.LINEAR);
     const e = sun.shadow.camera.matrixWorld.elements; SUN.right.value.set(e[0], e[1], e[2]); SUN.up.value.set(e[4], e[5], e[6]); SUN.was.value.copy(sun.shadow.matrix); return true;
   }
+  /** Draws with what it only needs once the sun's shadows are there, for its shader. */
+  ask(r: THREE.WebGLRenderer) { r.setRenderTarget(this.small); r.render(this.sheet, this.flat); }
   /** The far trees' shadows, drawn again when you've gone a way, the sun has, or the woods have changed (`key`). */
   wide(r: THREE.WebGLRenderer, me: THREE.Vector3, dir: THREE.Vector3, key: string, rows: () => Row[]) {
     if (key === this.key && this.at.distanceTo(me) < 14 && this.dir.dot(dir) > 0.99995) return;

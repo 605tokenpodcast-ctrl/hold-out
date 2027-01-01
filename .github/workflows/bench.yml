@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - { ref: here, wait: 0 }
-          - { ref: origin/main, wait: 0 }
+          - { ref: here, wait: 15000 }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -25,7 +25,7 @@ jobs:
           if [ "${{ matrix.ref }}" != here ]; then git checkout -q ${{ matrix.ref }}; fi
           npm ci --silent && npm ci --silent --prefix 3d && npm run build --prefix 3d > /dev/null
           cp /tmp/b/* 3d/ && cd 3d && npm i --silent --no-save playwright-core@1
-          VISITS=first node bench.mjs dist ${{ matrix.wait }}
+          VISITS=first,second node bench.mjs dist ${{ matrix.wait }}
   cost:
     if: ${{ false }}
     runs-on: windows-latest
