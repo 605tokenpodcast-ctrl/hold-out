@@ -15,7 +15,7 @@ import type { Land } from './land';
 import type { Patch as Contact } from './contact';
 import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
-import { GRASS, HERBS, REEDS, REED_SNOW, SQUARE, YARD, birchCrown, birchStump, bitten, fallenLeaves, fireweed, floraMats, floraReady, lingonberry, lowShrub, mushrooms, plant, wild } from './flora';
+import { GRASS, HERBS, REEDS, REED_SNOW, SQUARE, YARD, birchCrown, birchStump, bitten, fallenLeaves, fireweed, floraMats, floraReady, grassSinks, level, lingonberry, lowShrub, mushrooms, plant, wild } from './flora';
 import { DETAIL, model, modelReady, ranged, tiered } from './models';
 import { needleMat } from './needles';
 import { Felled, wayDown, type Fell, type Tree } from './felled';
@@ -268,12 +268,12 @@ export class Plants {
   private floraSmall() {
     const M = this.mats, small = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => this.inst(geo, mat, n, false, 1), far = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number) => ranged(small(geo, mat, n), () => 1);
     for (const m of [...this.small.splice(0, this.plain), ...this.smallLow.splice(0, this.plain)]) if (m) { m.geometry.dispose(); m.dispose(); m.removeFromParent(); }
-    const young = M.young ?? M.sapling, sapling = M.young ? plant('sapling') : null, grass = plant('grass'), moss = wild('moss'), fern = plant('fern'), stones = heap(COBBLES), shards = heap(SHARDS);
+    const young = M.young ?? M.sapling, sapling = M.young ? plant('sapling') : null, grass = level(plant('grass')), moss = wild('moss'), fern = plant('fern'), stones = heap(COBBLES), shards = heap(SHARDS);
     this.small.unshift(small(upNormals(grass), M.turf, 2600), small(moss, M.cushion, 300), small(fern, M.under, 700), small(sapling ?? domeNormals(this.youngSpruce()), young, 420), small(stones, M.cobble, 700));
     this.smallLow.unshift(far(grass, M.turf, 2600), far(moss, M.cushion, 300), far(fern, M.under, 700), sapling && far(sapling, young, 420), far(stones, M.cobble, 700));
     this.more = this.small.length;
     const lingon = lingonberry(), weed = fireweed(), leaves = fallenLeaves();
-    for (const [geo, mat, n] of [[upNormals(plant('sedge')), M.turf, 900], [upNormals(plant('fringe')), M.under, 300], [lingon, M.lingon, 700], [weed, M.fireweed, 260]] as const) { this.small.push(small(geo, mat, n)); this.smallLow.push(geo === lingon || geo === weed ? far(geo, mat, n) : null); }
+    for (const [geo, mat, n] of [[upNormals(level(plant('sedge'))), M.turf, 900], [upNormals(plant('fringe')), M.under, 300], [lingon, M.lingon, 700], [weed, M.fireweed, 260]] as const) { this.small.push(small(geo, mat, n)); this.smallLow.push(geo === lingon || geo === weed ? far(geo, mat, n) : null); }
     this.small.push(small(leaves, M.lying, LEAF_LOTS)); this.smallLow.push(far(leaves, M.lying, LEAF_LOTS));
     this.small.push(small(shards, M.shard, 500)); this.smallLow.push(far(shards, M.shard, 500));
     for (const square of [SQUARE.bushRed, SQUARE.bushBare]) { const low = lowShrub(square); this.small.push(small(low, M.under, 1100)); this.smallLow.push(far(low, M.under, 1100)); }
@@ -781,10 +781,10 @@ export class Plants {
       for (let i = 0; i < n; i++) {
         const h = hashXY(x, y, 900 + i), c = hashXY(x, y, 880 + i % 3), gx = x + clamp(0.1 + (c & 255) / 319 + ((h & 255) / 255 - 0.5) * 0.5), gy = y + clamp(0.1 + ((c >>> 8) & 255) / 319 + (((h >>> 8) & 255) / 255 - 0.5) * 0.5);
         const s = (0.45 + ((h >>> 16) & 63) / 63 * 0.5 + ((c >>> 16) & 63) / 63 * 0.6) * (0.35 + tall * 0.65), v = (0.78 + ((h >>> 5) & 63) / 63 * 0.4) * (1 - shade * 0.45), turn = 1.6 * Math.sin(gx * 0.23 + 1.4 * Math.sin(gy * 0.17)) + ((h >>> 22) / 1024 - 0.5) * 1.8;
-        if (t === Tile.Bog) add(this.more || 0, gx, gy, turn, s, s * 1.2, 0.02, v * 0.46, v * 0.32, v * 0.14);
+        if (t === Tile.Bog) add(this.more || 0, gx, gy, turn, s, s * (1.2 + 0.25 * snow), grassSinks(snow), v * 0.46, v * 0.32, v * 0.14);
         else {
           const { green, pale, brown } = this.land.tone(gx, gy), k = green * (0.95 - 0.5 * straw), l = pale * 0.7, m = brown * 0.55, dye = (from: number, g: number, p: number, b: number) => v * mix(mix(mix(from, g, k), p, l), b, m);
-          add(this.more && (c >>> 22) % 3 === 0 ? this.more : 0, gx, gy, turn, s, s * (0.85 + ((h >>> 13) & 7) / 18 + 0.5 * snow), 0.02 + 0.16 * snow, dye(0.60, 0.43, 0.68, 0.46), dye(0.43, 0.40, 0.545, 0.275), dye(0.17, 0.14, 0.27, 0.11));
+          add(this.more && (c >>> 22) % 3 === 0 ? this.more : 0, gx, gy, turn, s, s * (0.85 + ((h >>> 13) & 7) / 18 + 0.5 * snow), grassSinks(snow), dye(0.60, 0.43, 0.68, 0.46), dye(0.43, 0.40, 0.545, 0.275), dye(0.17, 0.14, 0.27, 0.11));
         }
       }
       if (t === Tile.Forest || t === Tile.Bog) for (let i = 0; i < 3; i++) {

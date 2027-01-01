@@ -7,7 +7,7 @@ vi.mock('../src/models', async (real) => {
   const m = await real<typeof import('../src/models')>(), read = (n: string) => m.unpackModel(new Uint8Array(readFileSync(new URL(`../src/art/${n}.bin`, import.meta.url)))), kept = { flora: read('flora'), wild: read('wild') };
   return { ...m, model: (n: 'flora' | 'wild') => kept[n] };
 });
-const { REED_SNOW, SQUARE, floraMats, fallenLeaves, fireweed, birchCrown, lingonberry, lowShrub, plant, wild } = await import('../src/flora'), { leafLots } = await import('../src/plants');
+const { REED_SNOW, SQUARE, floraMats, fallenLeaves, fireweed, birchCrown, level, lingonberry, lowShrub, plant, wild } = await import('../src/flora'), { leafLots } = await import('../src/plants');
 
 /** Which squares of the picture a shape's triangles look at, by their middles (their edges lie right on a square's). */
 const squares = (g: THREE.BufferGeometry) => {
@@ -21,6 +21,17 @@ describe('the Blender plants', () => {
     expect(squares(plant('birchcrown', [SQUARE.leafy, SQUARE.leafy2]))).toEqual([0, 1]);
     expect(squares(plant('birchcrown', [SQUARE.bare]))).toEqual([3]);
     for (const n of [SQUARE.bushRed, SQUARE.bushThin, SQUARE.bushBare]) expect(squares(plant('bush', [n]))).toEqual([n]);
+  });
+  it('a tuft of grass stands level: the foot of each card lies along the ground, as wide and as tall as it was built', () => {
+    for (const k of ['grass', 'sedge']) {
+      const was = plant(k).attributes.position, p = level(plant(k)).attributes.position, wide = (q: typeof p, i: number) => Math.hypot(q.getX(i + 1) - q.getX(i), q.getY(i + 1) - q.getY(i), q.getZ(i + 1) - q.getZ(i)), mid = (q: typeof p, i: number) => (q.getY(i) + q.getY(i + 1)) / 2;
+      expect(p.count % 2).toBe(0); let tipped = 0;
+      for (let i = 0; i < p.count; i += 2) {
+        tipped = Math.max(tipped, Math.abs(was.getY(i + 1) - was.getY(i))); expect(p.getY(i + 1)).toBeCloseTo(p.getY(i), 6);
+        expect(wide(p, i)).toBeCloseTo(wide(was, i), 4); expect(mid(p, i)).toBeCloseTo(mid(was, i), 4);
+      }
+      expect(tipped).toBeGreaterThan(0.15); // as it's built it does need it
+    }
   });
   it('a birch has a crown twice as thick, in whole cards, lower down than the first and no wider', () => {
     const one = plant('birchcrown', [SQUARE.leafy, SQUARE.leafy2]), two = birchCrown([SQUARE.leafy, SQUARE.leafy2], [SQUARE.leafy2, SQUARE.leafy]), n = one.attributes.position.count, runs = two.userData.runs as [number, number][], was = one.userData.runs as [number, number][];
