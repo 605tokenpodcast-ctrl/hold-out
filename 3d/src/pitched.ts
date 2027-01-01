@@ -51,8 +51,8 @@ export class Pitched {
   }
   /** Each frame: `t` is U.time, `me` where you are (metres). */
   update(dt: number, t: number, me: { x: number; z: number }) {
-    const o = this.mesh.parent!, { x, y, z } = o.position, off = Math.hypot(x - me.x, z - me.z); this.near = off < (this.near ? FAR : NEAR); if (!this.near) return;
-    const C = this.cloth; blowsAt(t, x, z, _w); C.stir(_w, o.position, Math.cos(o.rotation.y), Math.sin(o.rotation.y)); void y;
+    const o = this.mesh.parent!, { x, z } = o.position, off = Math.hypot(x - me.x, z - me.z); this.near = off < (this.near ? FAR : NEAR); if (!this.near) return;
+    const C = this.cloth; blowsAt(t, x, z, _w); C.stir(_w, o.position, Math.cos(o.rotation.y), Math.sin(o.rotation.y));
     if (!C.step(dt)) return; if (!C.sound) C.lay(this.rest);
     C.faces(); this.draw();
   }
