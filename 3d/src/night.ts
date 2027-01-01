@@ -59,7 +59,7 @@ const COVER = `
   uniform sampler2D ridges, fog3; uniform float uTime, veil; ${CLOUDS}
   float ridge(vec3 v) { vec2 d = normalize(v.xz + 1e-5); vec2 t = texture2D(ridges, vec2(atan(d.y, d.x) / 6.2831853, 0.5)).rg; return max(t.x, t.y); }
   // The dome's own clouds (clouds.ts), and what's falling between.
-  float clear(vec3 v) { return (1.0 - 0.95 * clouds(atan(v.z, v.x), max(v.y, 0.0)).x) * exp(-max(veil, 0.0) / max(v.y, 0.02));
+  float clear(vec3 v) { return (1.0 - 0.95 * clouds(v).a) * exp(-max(veil, 0.0) / max(v.y, 0.02));
   }`;
 
 export class NightLights {

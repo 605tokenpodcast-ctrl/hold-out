@@ -19,8 +19,12 @@ turns the map's tiles and heights into ground and water, `plants.ts`, `camp.ts`,
 `rides.ts` and `room.ts` draw what's on it, and `sky.ts` does light and weather
 (with `night.ts` for the stars and northern lights and `falling.ts` for snow and rain).
 The sky's colours, the sun's and the shade's all come from one table of how air scatters light (`air.ts`, made by `art/air.py`), so change
-`openAt`, `SUN` and `FILL` in `sky.ts` rather than painting an hour by hand. The clouds (`clouds.ts`, `art/clouds.py`) are taken from photographed skies
-and turned so their sun is the game's. `tone.ts` is the film-like curve everything goes through; it changes three.js's own, and does the same sums in code for the sky.
+`openAt`, `SUN` and `FILL` in `sky.ts` rather than painting an hour by hand. `tone.ts` is the film-like curve everything goes through; it changes three.js's own, and does the same sums in code for the sky.
+The clouds (`clouds.ts`) have a shape in all three directions. `cloudsFor` says which there are on a day (how high, deep, wide, ragged, and how much of the sky they take), `MODEL` where there is
+cloud and `MARCH` what light comes from it, and `CloudSky` keeps a picture of the whole sky of them, one strip a frame (`SIZES`: how fine, by the pace step), and shows the last two moved on by the wind.
+What's drawn in it is sunlight and skylight, not colours: `paint` in `sky.ts` says how those look at this hour. The same clouds throw the shadows on the land (`shadow`, read by `cloudShade` in `sunshade.ts`, and
+by the mountains), dim the sun when they stand before it (`open`) and lie in the lake. The high ice clouds are a flat picture. `art/clouds.py` makes the noises they're shaped with. For a picture of the game, call
+`sky.clouds.whole(renderer, [3072, 768])` once the scene is set, or you get the quick coarse one a run starts with.
 Far things fade into the dark of the wooded hills (`far` in `sky.ts`, also the fog's colour), not into the sky, and most toward their feet. The mountains
 (`range.webp`, `art/mountains.py`) are the slopes, bare ground and snow of real ones, lit as they're drawn. The woods beyond the trees you could walk up to are a card
 for each tree, turned to you (`makeBeyond` in `plants.ts`). On a clear day every tree on the map is drawn, so nothing has to be hidden: the far ones are picked a block at a time (`Stand`), which costs next to nothing.
@@ -170,7 +174,7 @@ evened out over the pictures before, and every material made with `patch()` look
 in one texture, one above the other, because the ground has only three of its sixteen left. A material of its own that should have the sun in the air before it adds `AIRED`, as the sky does.
 Then `lay` puts the picture on the screen with a wide faint glare round what's bright. To see one of them by itself set `scene.kept.show` (1 shade, 2 touching, 3 air, 4 thrown back, 5 and 6 soft shadows).
 How much: `THROWN`, the numbers in `inAir()` and the two `kept.draw` calls. `sunshade.ts` also draws the woods' shadows for a hundred metres round from the trees' far pictures, and the
-clouds' (`DAPPLE` in `sky.ts`: how much of the land each kind of sky shades). Picture scripts must draw at least five or six pictures in a row after they move the camera or change the scene, or they show the light of the place before.
+clouds' (`SHADE`, drawn by `clouds.ts`). Picture scripts must draw at least five or six pictures in a row after they move the camera or change the scene, or they show the light of the place before.
 `glow.ts` lays the halo round fires, embers, northern lights and a low sun over the finished picture, on the first three pace
 steps only and never by day. It is not for showing how the survivor is doing.
 `shimmer.ts` is the hot air that wavers over the two nearest fires. How high, how wide and how hard it bends what's behind it goes by the fire
