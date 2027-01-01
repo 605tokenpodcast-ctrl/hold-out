@@ -305,7 +305,7 @@ export default class World3D implements World {
   private sunlight(r: THREE.WebGLRenderer) {
     const k = SUN.k.value, { clouds, sun, air } = this.sky, on = this.deep() && this.lit && sun.intensity > 0.01, w = clouds.dapple, z = w > 0.01 ? 0.9 * (1 - ease(0.4, 0.9, air.grey)) : 0;
     // How the sun is where you stand, for what isn't lit spot by spot: the glint on the lake, and everything on a device short of time.
-    this.overhead = (1 + 0.9 * w * z) * (1 - z * (1 - clouds.open)); this.land.wu.uSunCol.value.multiplyScalar(this.overhead * (1 - ease(0.75, 1, air.grey))); /* a sun that doesn't show lays no road of light on the water */ if (!on) { k.set(0, 0, 0, 0); sun.intensity *= this.overhead; return; }
+    this.overhead = (1 + 0.9 * w * z) * (1 - z * (1 - clouds.open)); this.land.wu.uSunCol.value.multiplyScalar(this.overhead * (1 - ease(0.75, 1, air.grey))); /* a sun that doesn't show lays no road of light on the water */ if (!on) { k.set(pace.level > 2 ? -1 : 0, 0, 0, 0); sun.intensity *= this.overhead; return; }
     this.rays ??= new SunShade(); this.rays.wide(r, this.me, this.sky.toSun, this.plants.woodsKey, () => this.plants.shades());
     k.set(this.rays.close(r, sun) ? 1 : 0, 1, z, w);
   }

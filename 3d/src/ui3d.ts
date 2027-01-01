@@ -9,6 +9,7 @@ import { loadActs } from './acts/late';
 import { loadModel } from './models';
 import { music } from './music';
 import { loadPhotos, photosReady } from './photos';
+import { nowAt, pace } from './pace';
 import { cam } from './view3d';
 import { range, rangeButton } from './range';
 
@@ -33,6 +34,8 @@ export class Ui3D extends Ui {
     for (const [sel, from, to] of WORDS) for (const e of root.querySelectorAll(sel)) if (from.test(e.innerHTML)) e.innerHTML = e.innerHTML.replace(from, to);
     const vols = root.querySelector('#panel .vols');
     if (vols && !vols.querySelector('[data-music]')) this.musicVolume(vols);
+    const sharp = root.querySelector('#panel .more-i[data-k="v"]');
+    if (sharp && !root.querySelector('#panel .now-at')) { const p = document.createElement('p'); p.className = 'small now-at'; p.textContent = nowAt(pace); sharp.parentElement!.after(p); }
   }
   readonly music = music;
   protected readonly doors = true;

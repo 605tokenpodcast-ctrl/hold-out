@@ -41,11 +41,15 @@ function fake(sun = 255) {
 const SUN = new THREE.Vector3(0.5, 0.5, 0.2).normalize(), ME = new THREE.Vector3(160, 0, 160), WINDY = cloudsFor(5, 3, 'wind');
 
 describe('the picture of the sky', () => {
+  it('keeps up when the clock runs at work or asleep, where a picture is otherwise long in the making', () => {
+    const takes = (minutes: number) => { const { r, drawn } = fake(), s = new CloudSky(); let t = 600; for (let i = 0; i < 2000; i++) s.update(r, 1 / 60, WINDY, 1, SUN, ME, 160, t += minutes, 4); return drawn.filter((d) => d.to === d.rt.width).length; };
+    expect(takes(0.5)).toBeGreaterThan(takes(0.02) * 1.8);
+  });
   it('is drawn a strip a frame, all of it, and never where it shows', () => {
     const { r, drawn, keys } = fake(), s = new CloudSky(); let t = 600, begun = 0, full = 0; const go = (n: number, level: number) => { for (let i = 0; i < n; i++) s.update(r, 1 / 60, WINDY, 1, SUN, ME, 160, t += 0.02, level); };
     go(1, 0); expect(drawn.map((d) => [d.from, d.to])).toEqual([[0, drawn[0].rt.width]]); expect(SKY.cloudT.value).toBe(0); drawn.length = 0; // something to see from the first
     let was = SKY.cloudT.value, shown = SKY.cloudB.value;
-    for (const level of [0, 0, 0, 2, 2, 6, 6, 1]) for (let i = 0; i < (level > 1 ? 260 : 90); i++) {
+    for (const level of [0, 0, 0, 2, 2, 6, 6, 1]) for (let i = 0; i < (level > 1 ? 420 : 90); i++) {
       go(1, level); const d = drawn.pop()!; expect(drawn.length).toBe(0); expect(d.shown).toBe(false); // one strip, out of sight
       if (d.from === 0) begun = 0; expect(d.from).toBe(begun); begun = d.to; if (d.to === d.rt.width) full++;
       // The older picture fades away by small steps, whatever the pace does, and only when it's gone is another put up.
