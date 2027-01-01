@@ -4,7 +4,7 @@
 
 Writes ../src/art/needles.webp (colour, and how much of a dot is covered), needles_n.webp (which way each needle faces) and needles_s.webp (snow: how light, and in
 its alpha how deep, so the game can let it build up from the thickest places out). A bough lies flat, seen from above, its stem at the bottom middle of its quarter of the picture:
-two broad ones, a narrow one for the shoots that hang under a bough, and a short one for young tops. The shapes that wear them are made by blender/tree2.py (CELL)."""
+two broad ones, a narrow one for the shoots that hang under a bough, and a short one for young tops. They are worn by the young spruce (blender/flora2.py) and by what's laid on roofs and beds (blender/boughs); the grown trees have spruces.py's."""
 import os, sys
 import numpy as np
 from PIL import Image, ImageFilter

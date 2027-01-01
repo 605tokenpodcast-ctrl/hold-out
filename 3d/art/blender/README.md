@@ -5,8 +5,7 @@ game's own files; run it from anywhere.
 
 | Step | What it does |
 | --- | --- |
-| `tree2.py` | the spruce: a trunk with roots and dead twigs, boughs of cards that sag, and its simpler versions, on the boughs `../boughs.py` lays |
-| `tree3.py` | the second spruce (`spruce2.bin`), older and fuller, from `tree2.py`'s own cards, sticks and trunk. Run it with the folders `game` and `work` beside it; `../models.mjs game spruce2` packs it |
+| `spruces.py` | the four spruces (`spruce.bin` to `spruce4.bin`): a narrow spire, a full one from the open, an old one bare below, a thin ragged one. Each bough is a top with curtains on edge under it, so it shows from where you stand; the picture they're cut from is `../spruces.py`'s. `python spruces.py <folder>`, then `node ../models.mjs <folder> spruce spruce2 spruce3 spruce4` |
 | `withered.py` | dead bracken and tufts of dry grass, laid together from scans of real fronds, blades and seed heads: four of the squares of `flora.py`'s picture. No Blender needed |
 | `flora.py` | the birch's sprays in leaf, thin and bare, bushes, bulrushes, lingonberry, fireweed, moss and fallen leaves, modelled leaf by leaf and photographed for cards, sixteen to a picture with `withered.py`'s (its lingonberry and fallen leaves have since given way to `floor/`'s, its fireweed to `fireweed/`'s) |
 | `flora2.py` | what stands on that picture: the birch's trunk, limbs and sprays, the undergrowth, and a young spruce on the spruce's needles |
@@ -29,7 +28,7 @@ game's own files; run it from anywhere.
 | `pictures.py`, `../models.mjs` | the game's pictures and packed shapes (`src/art/`) |
 
 `common.py`, `sculpt.py`, `skin.py` and `tuft.py` are shared. The joints come from `../figure.py` and `../beasts.py`, so if those move,
-make these again. The deer's and the grouse's bodies must stay where `BUILD` in `../../../src/sim/hunting.ts` has it, since hunts aim at its heart. `man2.py`, `moose2.py`, `beast2.py`, `bird2.py` and `tree2.py` also leave a `.blend` to open in Blender.
+make these again. The deer's and the grouse's bodies must stay where `BUILD` in `../../../src/sim/hunting.ts` has it, since hunts aim at its heart. `man2.py`, `moose2.py`, `beast2.py` and `bird2.py` also leave a `.blend` to open in Blender.
 
 The survivor in the game now is a later one, made on the desktop PC from the `.blend` that `man2.py` leaves: `survivor/` holds its scripts, run in the order of their numbers
 (`MESHES` = the folder with MakeHuman's files). It has MakeHuman's face, skin and expressions, clothes folded by a cloth simulation, and the same joints, parts and shapes as before.
@@ -56,9 +55,9 @@ They aren't called that here because `../../src/art/ice.webp` is the lake's own 
 What's put up about camp (`stores.bin`, drawn by `../../src/camp.ts` through `gear.ts`) comes from `camp/3_camp.py`: the meat rack, the food cache and the snare, on the game's own bark, with their cord and flag cloth on the ice fishing set's picture, so they need that too. `camp/4_cairn.py`, run first, lays three cairns from the game's scanned stones: which stone lies where goes in `../../src/art/cairns.json`, and the snow on their ledges in `stores.bin`.
 Both want `ART` set to `3d/src/art`, and write to `camp/game` and `camp/work`. `camp-game.zip` in the project's files holds the models. `../models.mjs <folder with stores.glb> stores` packs them.
 
-The loose boughs on the A-frame's roof (the file still has a cabin's, which the game no longer draws: its roof is moss, `sod()` in `../../src/camp.ts`), the debris hut with its sticks, boughs and bracken, and the bough bed (`roofs.bin`, drawn by `../../src/camp.ts` through `laid()` in `gear.ts`) come from `boughs/5_roofs.py`; the three fallen trees, near and far (`fallen.bin`, drawn by `../../src/logs.ts`), from `boughs/6_fallen.py`.
+The loose boughs on the A-frame's roof (the file still has a cabin's, which the game no longer draws: its roof is moss, `sod()` in `../../src/camp.ts`), the debris hut with its sticks, boughs and bracken, and the bough bed (`roofs.bin`, drawn by `../../src/camp.ts` through `laid()` in `gear.ts`) come from `boughs/5_roofs.py`; the three fallen trees and the dead one still standing, near and far (`fallen.bin`, drawn by `../../src/logs.ts`), from `boughs/6_fallen.py`. The standing one's colours aren't colours: they say how light it is and how bare of bark (`STANDING` in `../../src/plants.ts`), and the lichened twigs in it are cut from the spruces' own picture.
 Neither has a picture of its own: the boughs are on the trees' `needles.webp`, the bracken on the plants', the wood on `timber.webp` and `bark.webp`. `boughs/check_roofs.py` holds the shapes against the ones the eye keeps out of (`../../src/eye.ts`). The scripts share `ice/props.py`.
-The earth in the torn tree's roots is the one part whose picture goes round more than once; the game tells it by that and draws it as soil. `boughs-and-fallen-trees.zip` in the project's files holds the models. `../models.mjs <folder with roofs.glb and fallen.glb> roofs fallen` packs them.
+The earth in the torn tree's roots is the one part whose picture goes round more than once; the game tells it by that and draws it as soil, and the side of it that was the forest's floor (greener than it's red) as litter and moss. `boughs-and-fallen-trees.zip` in the project's files holds the models. `../models.mjs <folder with roofs.glb and fallen.glb> roofs fallen` packs them.
 
 Firewood (`wood.bin`, drawn by `../../src/firewood.ts`) comes from `wood/7_wood.py`: seven round and split pieces, the block with its chips and a heap of kindling, on the game's `timber.webp`; and how eighteen pieces lie on each other, `woodpile.json`, which goes in `../../src/art/` as it is. `../models.mjs <folder with wood.glb> wood` packs the pieces.
 
@@ -93,7 +92,7 @@ The winter ptarmigan has no model: it's the grouse's, reshaped and painted as it
 
 The fire's film, `flame.webp`, is from Blender's gas solver: `../fire/logfire.py -- 112 60 5 1.2 0.9 .10`, then `../fire/logfilm.py work/fire/film112_5_1.2_0.9.npy flame.webp 0.28 1.10 24 0.125`. The one before it came from `../fire/gas.py` and `../fire/film.py`, without Blender.
 
-Nor are the spruce's needles: `../boughs.py` lays four boughs from photographs of real twigs, and the snow on them, twig by twig: how light it is and how deep, so it can build up in the game.
+Nor are the spruce's needles: `../boughs.py` (roofs, beds, young spruce) and `../spruces.py` (grown ones) lay boughs from photographs of real twigs, and the snow on them, twig by twig: how light it is and how deep, so it can build up in the game.
 
 Nor is the ground: `../ground.py` lays the forest floor, the moss and the meadow from photographs and scans, `../prints.py` presses the prints in the snow, and `../sky.py snow` makes the snow's crust. `../shore.py` adds the height of the shore's gravel.
 

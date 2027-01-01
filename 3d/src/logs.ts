@@ -66,8 +66,8 @@ export const fallenAs = (id: number): Fallen => (['sunk', 'snapped', 'sunk', 'sn
 /** What stands up at one end of them, for a tap to find: how far along x, how high, and how far out from there (metres). */
 export const UPRIGHT: Partial<Record<Fallen, { x: number; high: number; r: number }>> = { torn: { x: -1.5, high: 1.15, r: 0.6 }, snapped: { x: -1.25, high: 0.85, r: 0.35 } };
 export const fallenReady = () => !!model('fallen');
-/** One of those built in Blender, about the middle of its tile, along x: whole, and simpler for further off and its shadow. */
-export function fallen(name: Fallen): THREE.BufferGeometry {
+/** One of those built in Blender, about the middle of its tile, along x: whole, and simpler for further off and its shadow. And the tree that died on its feet (`standing`), with the lichened twigs in its limbs. */
+export function fallen(name: Fallen | 'standing' | 'lichen'): THREE.BufferGeometry {
   const g = model('fallen')!.groups.get(name)!, geo = new THREE.BufferGeometry(), all: number[] = [], runs = g.parts.map((p): [number, number] => { const at = all.length; for (const i of p.index[0]) all.push(i); return [at, p.index[0].length]; });
   for (const [k, a] of Object.entries(g.attributes)) geo.setAttribute(k, k === 'normal' ? new THREE.BufferAttribute(Float32Array.from(a.array, (q) => q / 127), 3) : a.clone());
   // The ground that came up in its roots is the one piece round which the picture goes more than once. Its colour is given below nought, which tells `LYING` (plants.ts) that it's earth, not bark.

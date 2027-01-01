@@ -1,4 +1,4 @@
-// Makes src/art/survivor.bin, spruce.bin, spruce2.bin, flora.bin, wild.bin, rocks.bin, camp.bin, bow.bin, rides.bin, medic.bin, tools.bin, sled.bin, fishing.bin, stores.bin, roofs.bin, fallen.bin, wood.bin, handtools.bin, cabinfront.bin, iceslabs.bin, lodge.bin, shrooms.bin, logsnow.bin (at one detail) and birchstump.bin (at one detail) and the animals' (moose, bear, deer, wolf) from the models built in Blender (./blender/README.md), each part at three
+// Makes src/art/survivor.bin, spruce.bin, spruce2.bin, spruce3.bin, spruce4.bin, flora.bin, wild.bin, rocks.bin, camp.bin, bow.bin, rides.bin, medic.bin, tools.bin, sled.bin, fishing.bin, stores.bin, roofs.bin, fallen.bin, wood.bin, handtools.bin, cabinfront.bin, iceslabs.bin, lodge.bin, shrooms.bin, logsnow.bin (at one detail) and birchstump.bin (at one detail) and the animals' (moose, bear, deer, wolf) from the models built in Blender (./blender/README.md), each part at three
 // amounts of detail over the same corners. Needs the meshoptimizer package.
 //
 //   node art/models.mjs <folder with survivor.glb, moose.glb and so on, and what pictures.py puts there> [names...]        (names: only those)
@@ -43,14 +43,14 @@ const PLAN = {
   fishing: ['rim', 'water', 'skin', 'sticks', 'set', 'up', 'net', 'netice', 'weed1', 'weed2', 'weed3'].map((name) => ({ name, parts: [name] })),
   stores: ['rack', 'rackcord', 'cachelow', 'cachelowcord', 'cachetop', 'cachetopcord', 'snare', 'snarecord', 'snarebough', 'wire', 'wirelost', 'noose', 'nooselost', 'bait', 'cairnsnow1', 'cairnsnow2', 'cairnsnow3'].map((name) => ({ name, parts: [name] })),
   roofs: ['aframe', 'aframemore', 'aframepoles', 'cabin', 'debris', 'debrisboughs', 'debrissticks', 'debrisleaves', 'bed'].map((name) => ({ name, parts: [name] })),
-  fallen: ['torn', 'snapped', 'sunk'].map((name) => ({ name, parts: [name, name + '_low'] })),
+  fallen: ['torn', 'snapped', 'sunk', 'standing', 'lichen'].map((name) => ({ name, parts: [name, name + '_low'] })),
   shrooms: [{ name: 'shrooms', parts: ['shrooms'] }],
   logsnow: ['torn', 'snapped', 'sunk'].map((name) => ({ name, bare: true, parts: [name] })),
   lodge: ['lodgeheap', ...[0, 1, 2, 3, 4].map((k) => 'lodgestick' + k)].map((name) => ({ name, parts: [name] })),
   iceslabs: ['slab0', 'slab1', 'slab2'].map((name) => ({ name, parts: [name] })),
   cabinfront: ['front', 'front_plain', 'pane', 'door', 'door_plain', 'room', 'room_plain', 'floor'].map((name) => ({ name, parts: [name] })),
   wood: ['round1', 'round2', 'half1', 'half2', 'quarter1', 'quarter2', 'quarter3', 'block', 'chips', 'kindling'].map((name) => ({ name, parts: [name] })),
-  ...Object.fromEntries(['spruce', 'spruce2'].map((n) => [n, [{ name: 'boughs', parts: ['boughs', 'boughs_shade', 'boughs_low'] }, { name: 'trunk', parts: ['trunk', 'twigs', 'trunk_shade'] }]])),
+  ...Object.fromEntries(['spruce', 'spruce2', 'spruce3', 'spruce4'].map((n) => [n, [{ name: 'boughs', parts: ['boughs', 'boughs_shade', 'boughs_low'] }, { name: 'trunk', parts: ['trunk', 'twigs', 'trunk_shade'] }]])),
 };
 /** A bird's whole skull goes with its head, or the eyes and the beak, which do, leave the face when it looks round: from what height up it's all head, and how far back. */
 const SKULL = { owl: [0.4, 0.45, 9], grouse: [0.235, 0.262, 0], jay: [0.112, 0.13, -0.03], loon: [0.2, 0.262, 0] };

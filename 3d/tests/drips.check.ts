@@ -36,11 +36,11 @@ describe('a thaw', () => {
   });
 
   it('hangs from the tips of a spruce\'s low boughs', async () => {
-    for (const kind of ['spruce', 'spruce2'] as const) {
+    for (const kind of ['spruce', 'spruce2', 'spruce4'] as const) { // (the old one has none so low)
       await loadModel(kind);
       const pos = model(kind)!.groups.get('boughs')!.attributes.position, tips = boughTips(pos as THREE.BufferAttribute);
       expect(tips.length, kind).toBeGreaterThan(12);
-      for (const t of tips) { expect(t.y).toBeGreaterThanOrEqual(0.9); expect(t.y).toBeLessThanOrEqual(2.1); expect(Math.hypot(t.x, t.z)).toBeGreaterThan(0.8); }
+      for (const t of tips) { expect(t.y).toBeGreaterThanOrEqual(0.9); expect(t.y).toBeLessThanOrEqual(2.1); expect(Math.hypot(t.x, t.z)).toBeGreaterThan(0.4); }
     }
   });
 

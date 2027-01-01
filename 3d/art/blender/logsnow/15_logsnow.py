@@ -16,7 +16,7 @@ def ball(bm, at, size, turn):
     for v in r: x, y, z = v.co.x * size[0], v.co.y * size[1], v.co.z * size[2]; v.co = (at[0] + c * x + s * z, at[1] + y, at[2] - s * x + c * z)
 data, info = {}, {}
 for name, trunks in WOOD.items():
-    V, F = A(src[name]['p']).reshape(-1, 3), np.asarray(src[name]['i'], int).reshape(-1, 3); tree = BVHTree.FromPolygons(V.tolist(), F.tolist()); bm = bmesh.new()
+    on = src.get(name + '_bare', src[name]); V, F = A(on['p']).reshape(-1, 3), np.asarray(on['i'], int).reshape(-1, 3); tree = BVHTree.FromPolygons(V.tolist(), F.tolist()); bm = bmesh.new()
     for k, (line, thick, deep) in enumerate(trunks):
         P = A(line); d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; n = int(d[-1] / .035); seed = k * 2.3 + len(name)
         for i in range(n + 1):
@@ -29,8 +29,8 @@ for name, trunks in WOOD.items():
     if name == 'snapped': ball(bm, (-1.245, .83, .03), (.185, .125, .18), .4); ball(bm, (-1.20, .90, .06), (.11, .10, .12), 1.)
     if name == 'torn':                                                             # along the top of the earth in its roots
         for a in np.linspace(-.95, .95, 15):
-            x, z = -1.50, .02 + .62 * math.sin(a); hit = tree.ray_cast(Vector((x, 2, z)), Vector((0, -1, 0)))[0]
-            if hit and hit.y > .5: ball(bm, (x, hit.y - .01, z), (.115, .065 * (1 + .3 * wave(z * 3, 1)), .08), 0)
+            z = .02 + .70 * math.sin(a); hits = [h for h in (tree.ray_cast(Vector((x, 2, z)), Vector((0, -1, 0)))[0] for x in np.arange(-1.72, -1.30, .02)) if h]; top = max((h.y for h in hits), default=0); crest = [h.x for h in hits if h.y > top - .05]
+            if top > .5: ball(bm, (sum(crest) / len(crest), top - .015, z), (min(.08, .025 + .45 * (max(crest) - min(crest))), .065 * (1 + .3 * wave(z * 3, 1)), .08), 0)
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new(name, me); bpy.context.collection.objects.link(o); bpy.context.view_layer.objects.active = o
     m = o.modifiers.new('r', 'REMESH'); m.mode = 'VOXEL'; m.voxel_size = .016; s = o.modifiers.new('s', 'SMOOTH'); s.factor = .5; s.iterations = 9
     e = bpy.context.evaluated_depsgraph_get(); me2 = bpy.data.meshes.new_from_object(o.evaluated_get(e)); bpy.data.objects.remove(o)
