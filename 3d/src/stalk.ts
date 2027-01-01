@@ -347,7 +347,7 @@ export class Stalk {
     } else if (E.last) {
       // Hurt, it puts all it has into getting away, and that soon runs out.
       const L = E.last, left = L.far - E.gone, want = left > 0 ? L.way === 'ploughs' ? L.fast : L.fast * clamp(0.25 + left / 0.9) : 0; E.v += clamp(want - E.v, -dt * 5, dt * (L.way === 'ploughs' ? 11 : 3));
-      const go = E.v * dt, sway = L.way === 'topples' ? clamp(E.gone / L.far) : 0; E.gone += go; E.yaw += Math.atan2(Math.sin(E.to - E.yaw), Math.cos(E.to - E.yaw)) * Math.min(1, dt * (L.way === 'ploughs' ? 4.5 : 2.2));
+      const go = E.v * dt, sway = L.way === 'topples' ? clamp(E.gone / L.far) : 0; E.gone += go; const turn = Math.atan2(Math.sin(E.to - E.yaw), Math.cos(E.to - E.yaw)), quick = dt * (this.q.kind === 'moose' ? 2.4 : 3.6); E.yaw += clamp(turn * Math.min(1, dt * (L.way === 'ploughs' ? 4.5 : 2.2)), -quick, quick);
       R.position.x -= Math.sin(E.yaw) * go; R.position.z -= Math.cos(E.yaw) * go; R.position.y = floor(R.position.x, R.position.z); R.rotation.set(this.tilt(R.position.x / S, R.position.z / S, E.yaw), E.yaw, 0.05 * sway * Math.sin(this.clock / 210));
       const W = m.want; W.down = 0.3 * sway; W.nod = 0.15 + 0.35 * sway; W.sway = 0.7 * sway * Math.sin(this.clock / 260); W.yaw = 0; m.look.show.value = 1; m.update(dt, go); this.pose(dt, big);
       if (left <= 0) E.stood += dt; if (left <= 0 && E.stood >= L.stands) this.fell(E, floor);
@@ -362,7 +362,7 @@ export class Stalk {
     return E;
   }
   /** Its legs go. */
-  private fell(E: NonNullable<Stalk['end']>, floor: (x: number, z: number) => number) { const P = this.poses ?? { was: poseOf(this.m), now: poseOf(this.m), dt: 0 }; E.body = new Downed(this.m, P.was, P.now, P.dt, E.last!.way, floor, { seed: this.q.seed + this.shot![0], grip: mix(0.55, 0.32, clamp(U.snow.value * 2)), trunks: this.at.trunks().filter((t) => Math.hypot(t.x - this.m.root.position.x, t.z - this.m.root.position.z) < 9) }); }
+  private fell(E: NonNullable<Stalk['end']>, floor: (x: number, z: number) => number) { const P = this.poses ?? { was: poseOf(this.m), now: poseOf(this.m), dt: 0 }; E.body = new Downed(this.m, P.was, P.now, P.dt, E.last!.way, floor, { seed: this.q.seed + this.shot![0], grip: mix(0.55, 0.44, clamp(U.snow.value * 2)), trunks: this.at.trunks().filter((t) => Math.hypot(t.x - this.m.root.position.x, t.z - this.m.root.position.z) < 9) }); }
   /** It comes down, and you hear it: a moose shakes the ground. Once or twice, however many parts of it land. */
   private lowered = 0; private thuds = 0; private thudAt = -1e9;
   private thud(t: Thud, big: boolean) {

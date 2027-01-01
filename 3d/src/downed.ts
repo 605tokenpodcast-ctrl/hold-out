@@ -152,7 +152,7 @@ export function lastSteps(kind: Big, high: number, runs: boolean, seed: number):
 export function wayOut(x: number, z: number, yaw: number, far: number, slides: number, trunks: { x: number; z: number; r: number; wide?: number }[], eye: THREE.Vector3, middle: number, ground: (x: number, z: number) => number, wet: (x: number, z: number) => boolean): { yaw: number; far: number } {
   const best = { yaw, far }, near0 = Math.hypot(x - eye.x, z - eye.z); let least = Infinity;
   for (const much of [1, 0.7, 0.45]) for (let i = -12; i <= 12; i++) {
-    const a = yaw + i * 0.14, dx = -Math.sin(a), dz = -Math.cos(a), all = far * much + slides, ex = x + dx * all, ez = z + dz * all, sx = ex - eye.x, sz = ez - eye.z, l = Math.hypot(sx, sz); let cost = Math.abs(i) * 0.1 + (1 - much) * 1.2 + Math.max(0, l - near0) * 0.2 + Math.max(0, near0 - l - 2) * 0.35 + Math.max(0, 9 - l) * 1.5;
+    const a = yaw + i * 0.14, dx = -Math.sin(a), dz = -Math.cos(a), all = far * much + slides, ex = x + dx * all, ez = z + dz * all, sx = ex - eye.x, sz = ez - eye.z, l = Math.hypot(sx, sz); let cost = Math.abs(i) * 0.18 + (1 - much) * 1.2 + Math.max(0, l - near0) * 0.2 + Math.max(0, near0 - l - 2) * 0.35 + Math.max(0, 9 - l) * 1.5;
     for (const t of trunks) {
       const ox = t.x - x, oz = t.z - z, on = ox * dx + oz * dz, off = Math.abs(ox * dz - oz * dx) - t.r; if (on > -0.5 && on < all + 1.2) cost += off < 0.45 ? 8 : 0.8 * Math.exp(-(off - 0.45) * 2);
       // One that stands between you and where it ends up.
@@ -161,7 +161,9 @@ export function wayOut(x: number, z: number, yaw: number, far: number, slides: n
     const to = Math.atan2(-sx, -sz); cost += Math.max(0, Math.abs(Math.atan2(Math.sin(to - middle), Math.cos(to - middle))) - 0.42) * 12;
     for (let d = 1; d <= all + 1; d += 1) if (wet(x + dx * d, z + dz * d)) cost += 2;
     // Behind a rise, or down in a dip, you'd not see it.
-    const low = ground(ex, ez) + 0.35; let hid = 0; for (let d = 2; d < l - 1; d += 1) hid = Math.max(hid, ground(eye.x + sx * d / l, eye.z + sz * d / l) + 0.4 - (eye.y + (low - eye.y) * d / l)); cost += Math.min(7, hid * 9);
+    const low = ground(ex, ez) + 0.35; let hid = 0; for (let d = 2; d < l - 1; d += 1) hid = Math.max(hid, ground(eye.x + sx * d / l, eye.z + sz * d / l) + 0.4 - (eye.y + (low - eye.y) * d / l)); cost += Math.min(9, hid * 14);
+    // Nor on a bank so steep that it would slide on down out of sight.
+    const e = 1.2, steep = Math.hypot(ground(ex + e, ez) - ground(ex - e, ez), ground(ex, ez + e) - ground(ex, ez - e)) / (2 * e); cost += Math.max(0, steep - 0.25) * 14;
     if (cost < least) { least = cost; best.yaw = a; best.far = far * much; }
   }
   return best;
