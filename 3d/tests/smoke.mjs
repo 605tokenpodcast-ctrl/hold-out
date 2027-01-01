@@ -59,7 +59,7 @@ async function play(v) {
     await p.goto(URL3 + '?local=1'); await press(p, '#new'); await press(p, '#kpreset'); await press(p, '#go');
     await until(p, () => document.querySelector('#ok')); while (await p.$('#intro-next')) await press(p, '#intro-next'); await press(p, '#ok');
     say(await until(p, () => !document.querySelector('#sndbadge').classList.contains('hidden')), 'the sound badge shows while the sound waits');
-    const over = [];
+    const over = [], bar = [];
     for (const [width, height] of [[390, 844], [360, 780], [320, 568], [844, 390]]) {
       await p.setViewportSize({ width, height }); await p.waitForTimeout(150);
       over.push(...await p.evaluate(() => {
@@ -67,8 +67,16 @@ async function play(v) {
         const hit = [...document.querySelectorAll('.hud button, #day, .hud .stat, .hud .cond')].filter((e) => { const q = e.getBoundingClientRect(); return e !== b && q.width && getComputedStyle(e).visibility !== 'hidden' && q.x < r.right && q.right > r.x && q.y < r.bottom && q.bottom > r.y; });
         return [...hit.map((e) => `${innerWidth}: covers ${e.id || e.textContent.trim().slice(0, 20)}`), ...(top === b ? [] : [`${innerWidth}: under ${top?.id || top?.className}`]), ...(r.x < 0 || r.right > innerWidth ? [`${innerWidth}: off the edge`] : [])];
       }));
+      // Owner, Jan 1: how far along a job is stood right over what you were doing.
+      bar.push(...await p.evaluate(() => {
+        window.holdout.showProgress("Fell the dead snag (dry firewood, and it can't fall on your camp)", 45, 60000);
+        const box = (q) => document.querySelector(q).getBoundingClientRect(), r = box('#progress'), you = { left: innerWidth * 0.4, right: innerWidth * 0.6, top: innerHeight * 0.3, bottom: innerHeight * 0.7 };
+        const on = (q) => q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top, hit = [['you', you], ...['#actbar', '#log', '#sndbadge', '.top-left'].map((q) => [q, box(q)])].filter(([, q]) => on(q)).map(([n]) => `${innerWidth}: over ${n}`);
+        window.holdout.hideProgress(); return [...hit, ...(r.width > 0 && r.top >= 0 && r.bottom <= innerHeight ? [] : [`${innerWidth}: not in sight`])];
+      }));
     }
     say(over.length === 0, 'it covers nothing you tap, at four phone sizes', over);
+    say(bar.length === 0, 'how far along a job is stands clear of you and of all else', bar);
     await p.screenshot({ path: OUT + `${v.name}-badge.png` });
     const at = await p.evaluate(() => { const r = document.querySelector('#sndbadge').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
     await p.touchscreen.tap(...at);
