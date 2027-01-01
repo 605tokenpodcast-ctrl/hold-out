@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { O, OCC } from './frame';
 import { SUN, SUNNY } from './sunshade';
 import { BRUSH } from './brush';
-import { BLOWN, STOOD, WIND, blown, type Sway } from './wind';
+import { BLOWN, STOOD, WIND, blown, wayOf, type Sway } from './wind';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** Metres per map tile. */
@@ -153,7 +153,7 @@ export interface Patch {
 
 const BLOWS = { uGale: WIND.blow, uGustA: WIND.a, uGustB: WIND.b, uParted: BRUSH.pic, uPartedAt: BRUSH.mid };
 /** Moves a corner in the wind, and shivers a tree that's been struck: then its place over the map and the way it faces are worked out again. */
-const swayed = (s: Sway, shade = false) => `{ vec3 tip = vec3(0.0); ${blown(s)}
+const swayed = (s: Sway, shade = false) => `{ vec3 tip = vec3(0.0); ${blown(s, shade)}
           #ifdef USE_INSTANCING
             ${s.as === 'tree' ? 'if (uShake.z != 0.0 && distance(instanceMatrix[3].xz, uShake.xy) < 0.4) { float hh = max(0.0, transformed.y); transformed.xz += uShake.zw * ' + STOOD + ' * hh * min(hh, 3.0); }' : ''}
             wpp = instanceMatrix * vec4(transformed, 1.0);
@@ -163,14 +163,14 @@ const swayed = (s: Sway, shade = false) => `{ vec3 tip = vec3(0.0); ${blown(s)}
           #endif
           }`;
 /** What a swaying thing throws its shadow with: it moves as the thing does. One for each material, made when it's first asked for and let go with it. */
-const SHADES = new WeakMap<THREE.Material, { sway: Sway; vpars?: string; vmain?: string; uniforms?: Patch['uniforms']; made?: THREE.MeshDepthMaterial }>();
+const SHADES = new WeakMap<THREE.Material, { sway: Sway; made?: THREE.MeshDepthMaterial }>();
 export function shadeOf(mat: THREE.Material): THREE.MeshDepthMaterial | undefined {
   const own = SHADES.get(mat); if (!own) return undefined; if (own.made) return own.made;
-  const m = own.made = new THREE.MeshDepthMaterial(), { sway, vpars, vmain, uniforms } = own; m.customProgramCacheKey = () => `shade${JSON.stringify(sway)}${vmain ?? ''}`;
+  const m = own.made = new THREE.MeshDepthMaterial(), { sway } = own; m.customProgramCacheKey = () => `shade-${sway.as}${sway.high ?? ''}${sway.gives === 0 ? '-stiff' : ''}`;
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uTime: U.time, uShake: U.shake, uSnow: U.snow }, BLOWS, uniforms);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nuniform float uTime, uSnow; uniform vec4 uShake; ${BLOWN} ${vpars ?? ''}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n{ vec4 wpp = vec4(transformed, 1.0); vec3 wnn = vec3(0.0); ${vmain ?? ''}\n${swayed(sway, true)}\n}`);
+    Object.assign(sh.uniforms, { uTime: U.time, uShake: U.shake }, BLOWS, wayOf(sway));
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nuniform float uTime; uniform vec4 uShake, uWay; uniform vec2 uWay2; ${BLOWN}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n{ vec4 wpp = vec4(transformed, 1.0); vec3 wnn = vec3(0.0);\n${swayed(sway, true)}\n}`);
   };
   mat.addEventListener('dispose', () => { m.dispose(); own.made = undefined; }); return m;
 }
@@ -181,7 +181,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   if (p.cut) { mat.alphaToCoverage = true; if (!mat.alphaTest) { WHOLE.add(mat); mat.addEventListener('dispose', () => WHOLE.delete(mat)); } }
   // Materials with one key share one program, so what the code is made with has to be in it: an animal's matte coat came out glossy when another's was there first.
   mat.customProgramCacheKey = () => p.key + (p.sway ? JSON.stringify(p.sway) : '') + (p.stir ?? '') + (p.fade ?? '') + (p.near ?? '') + (p.aloof ?? '') + (p.rim ?? '') + (p.shine ? JSON.stringify(p.shine) : '') + (HOME.has(mat) ? 'home' : '');
-  if (p.sway) SHADES.set(mat, { sway: p.sway, vpars: p.vpars, vmain: p.vmain, uniforms: p.uniforms });
+  if (p.sway) SHADES.set(mat, { sway: p.sway });
   if (p.plain) {
     p = { ...p, uniforms: { ...p.uniforms, uPlain: p.plain }, vpars: ['attribute vec3 aTone; varying vec3 vTone;', p.vpars].join(' '), vmain: ['vTone = aTone;', p.vmain].join(' '), pars: ['uniform float uPlain; varying vec3 vTone;', p.pars].join(' ') };
   }

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import type { Gust } from '../src/airs';
 import { U, patch, shadeOf } from '../src/kit';
-import { BIRCH, BLOWN, SNAG, SPRUCE, WIND, becalmed, blowOn, blown, leanAt, swell, type Sway } from '../src/wind';
+import { BIRCH, BLOWN, SNAG, SPRUCE, WIND, becalmed, blowOn, blown, leanAt, swell, wayOf, type Sway } from '../src/wind';
 
 const me = { x: 100, z: 60 }, still = { wind: 0.85, low: 0.4, hold: 0, leaves: 1, push: 1, me, calm: false, heard: null };
 const none = () => { WIND.a.value.set(-1e4, 0, 0, 1); WIND.b.value.set(-1e4, 0, 0, 1); };
@@ -87,8 +87,12 @@ describe('what it is drawn with', () => {
   });
   it('throws a shadow that moves as it does, one for each stuff, let go with it', () => {
     const q = made(SPRUCE), D = shadeOf(q.M)!, sh = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.depth.vertexShader, fragmentShader: '' }; expect(shadeOf(q.M)).toBe(D); D.onBeforeCompile(sh as never, null as never); balanced(sh.vertexShader);
-    const sums = blown(SPRUCE); expect(sh.vertexShader).toContain(sums); expect(q.vertexShader).toContain(sums); expect(sh.uniforms.uGale).toBe(WIND.blow); expect(sh.uniforms.uTime).toBe(U.time);
-    expect(shadeOf(made(BIRCH).M)!.customProgramCacheKey()).not.toBe(D.customProgramCacheKey()); expect(shadeOf(made(undefined).M)).toBeUndefined();
+    expect(sh.vertexShader).toContain(blown(SPRUCE, true)); expect(sh.uniforms.uGale).toBe(WIND.blow); expect(sh.uniforms.uTime).toBe(U.time); expect(shadeOf(made(undefined).M)).toBeUndefined();
+    // The numbers it asks for, put back where they're asked for, make it the same sums as the tree's own.
+    const told = (how: Sway) => { const { uWay: { value: w }, uWay2: { value: v } } = wayOf(how), n = (k: number) => k.toFixed(4); return blown(how, true).replace(/mix\(([^,]+), ([^,]+), uWay2\.x\)/g, (_, no, yes) => (v.x ? yes : no)).replace(how.sheds && how.leaf ? / \* uWay2\.x \* step\(0\.0001, uWay\.z\)/ : / \+ 0\.5 \* h \* s \* uWay2\.x \* step\(0\.0001, uWay\.z\)/, '').replace(' * step(0.0001, uWay.y);', ';').replace(/uWay\.x/g, n(w.x)).replace(/uWay\.y/g, n(w.y)).replace(/uWay\.z/g, n(w.z)).replace(/uWay\.w/g, n(w.w)).replace(/uWay2\.y/g, n(v.y)); };
+    for (const how of [SPRUCE, BIRCH, { as: 'low' as const, lean: 0.26, gives: 0.7 }]) { expect(told(how)).toBe(blown(how)); expect(told(how)).not.toContain('uWay'); }
+    // And one shader does for all trees, another for all that's low: each more would hold up the start of a run.
+    const key = (how: Sway) => shadeOf(made(how).M)!.customProgramCacheKey(); expect(key(BIRCH)).toBe(D.customProgramCacheKey()); expect(key(SNAG)).toBe(D.customProgramCacheKey()); expect(key({ as: 'low', lean: 0.6 })).toBe(key({ as: 'low', lean: 0.2, gives: 0.7 })); expect(key({ as: 'low', lean: 0.6 })).not.toBe(D.customProgramCacheKey());
     let gone = 0; D.addEventListener('dispose', () => gone++); q.M.dispose(); expect(gone).toBe(1);
   });
   it('looks up what is painted on it to one side, its relief too', () => { const q = made(SPRUCE, 'w', 'gUv.x += 0.1;'); expect(q.fragmentShader).toContain('#define vMapUv gUv'); expect(q.fragmentShader.indexOf('gUv.x += 0.1;')).toBeLessThan(q.fragmentShader.indexOf('#include <map_fragment>')); expect(q.M.customProgramCacheKey()).not.toBe(made(SPRUCE).M.customProgramCacheKey()); balanced(q.fragmentShader); });

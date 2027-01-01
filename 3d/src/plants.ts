@@ -175,7 +175,7 @@ export class Plants {
         float t = dot(texture2D(uTurf, vWP.zy * 1.9).rgb * an.x + texture2D(uTurf, vWP.xz * 1.9).rgb * an.y + texture2D(uTurf, vWP.xy * 1.9).rgb * an.z, vec3(0.4, 0.5, 0.1));
         diffuseColor.rgb *= (0.12 + 3.4 * t) * (0.65 + 0.5 * vnoise(vWP.xz * 7.0)) * vec3(1.06, 0.92, 0.8);
       }` }),
-      plain: lam({}, { key: 'plain', snow: true, cut: true }), berry: lam({}, { key: 'plain', snow: true, cut: true, sway: BIRCHES }), // berries move with the bush they hang on
+      plain: lam({}, { key: 'plain', snow: true, cut: true, sway: BIRCHES }), // berries move with the bush they hang on; mushrooms are too low to (`blown`)
       blaze: lam({}, { key: 'blaze', cut: true }),
       rock: rockMat(tex, 'rock', true), cushion: lam({}, { key: 'cushion', snow: true, fade: [20, 29], uniforms: { uMoss: { value: tex.moss } }, pars: 'uniform sampler2D uMoss;', color: `{
         vec3 an = abs(normalize(vWN)); vec4 t = texture2D(uMoss, (an.y > 0.55 ? vWP.xz : an.x > an.z ? vWP.zy : vWP.xy) * 1.1);
@@ -254,7 +254,7 @@ export class Plants {
 
   /** The kinds of thing built in Blender beside the spruce, by the name `modelOf` gives them. */
   private makeFlora() {
-    const Q = SQUARE, birch = BIRCH, bush = (name: string, square: number, berries: boolean) => this.built(name, 260, [[plant('bush', [square]), 'spray'], ...(berries ? [[plant('berries'), 'berry']] as [THREE.BufferGeometry, string][] : [])], BUSH);
+    const Q = SQUARE, birch = BIRCH, bush = (name: string, square: number, berries: boolean) => this.built(name, 260, [[plant('bush', [square]), 'spray'], ...(berries ? [[plant('berries'), 'plain']] as [THREE.BufferGeometry, string][] : [])], BUSH);
     this.built('birch_full', 200, [[plant('birchwood'), 'birch'], [birchCrown([Q.leafy, Q.leafy2], [Q.leafy2, Q.leafy]), 'spray']], birch);
     this.built('birch_thin', 200, [[plant('birchwood'), 'birch'], [birchCrown([Q.thin], [Q.leafy2, Q.leafy], 0.5), 'spray']], birch);
     this.built('birch_bare', 200, [[plant('birchwood'), 'birch'], [birchCrown([Q.bare], [Q.bare], 0.7), 'spray']], birch);
@@ -388,8 +388,8 @@ export class Plants {
 
   /** A kind of tree from shapes made ready: near ones whole, further ones (and all shadows) from its simpler run of triangles. */
   private built(name: string, max: number, parts: [THREE.BufferGeometry, string][], far?: Shot) {
-    this.kind(name, max, parts.map(([g, m]) => [{ geo: () => g } as unknown as Build, m, m !== 'plain' && m !== 'berry']), far);
-    this.kinds.get(name)!.low = parts.map(([g, m]) => ranged(this.inst(g, this.mats[m === 'needles' ? 'sprigs' : m], max, m !== 'plain' && m !== 'berry'), () => 1));
+    this.kind(name, max, parts.map(([g, m]) => [{ geo: () => g } as unknown as Build, m, m !== 'plain']), far);
+    this.kinds.get(name)!.low = parts.map(([g, m]) => ranged(this.inst(g, this.mats[m === 'needles' ? 'sprigs' : m], max, m !== 'plain'), () => 1));
   }
 
   private kind(name: string, max: number, parts: [Build, string, boolean?][], far?: Shot, low?: [Build, string, boolean?][]) {
@@ -467,9 +467,9 @@ export class Plants {
       }
       if (berries) for (let i = 0; i < 16; i++) {
         const a = r() * 6.283, h = 0.2 + r() * 0.5, d = (0.14 + 0.24 * r()) * (1.25 - h * 0.6), at: V = [Math.sin(a) * d, h, Math.cos(a) * d]; // among the sprays, not hanging in the air beside them
-        red.ball(M.berry, at, [0.021, 0.021, 0.021], '#c4161c', [0, 0, 0], 5); dots.add(M.berry, new THREE.OctahedronGeometry(0.024), '#c4161c', trs(at));
+        red.ball(M.plain, at, [0.021, 0.021, 0.021], '#c4161c', [0, 0, 0], 5); dots.add(M.plain, new THREE.OctahedronGeometry(0.024), '#c4161c', trs(at));
       }
-      this.kind(name, 260, berries ? [[b, mat], [red, 'berry', false]] : [[b, mat]], BUSH, berries ? [[b, mat], [dots, 'berry', false]] : undefined);
+      this.kind(name, 260, berries ? [[b, mat], [red, 'plain', false]] : [[b, mat]], BUSH, berries ? [[b, mat], [dots, 'plain', false]] : undefined);
     }
     const mush = new Build();
     for (let i = 0; i < 5; i++) { const x = (r() - 0.5) * 0.7, z = (r() - 0.5) * 0.7, h = 0.09 + r() * 0.12; mush.log(M.plain, [x, -0.03, z], [x, h, z], 0.022, '#e8dcc4', 0.018, 6).ball(M.plain, [x, h, z], [0.075 + r() * 0.04, 0.045, 0.085], i % 2 ? '#a9652e' : '#c08343', [0, 0, 0], 8); }

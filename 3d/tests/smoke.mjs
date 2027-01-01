@@ -47,7 +47,7 @@ const browser = await pw.chromium.launch({ executablePath: process.env.CHROME_PA
 
 async function play(v) {
   console.log(v.name);
-  const page = await (await browser.newContext(v)).newPage(), errors = [], touch = !!v.hasTouch;
+  const page = await (await browser.newContext(v)).newPage(), errors = [], touch = !!v.hasTouch; page.setDefaultTimeout(90000); // (a slow runner has taken over half a minute for one picture as a cabin's shaders are made)
   page.on('pageerror', (e) => errors.push(String(e.stack).slice(0, 400)));
   // What's said when the graphics are taken away on purpose, below, is no error.
   page.on('console', (m) => { if (m.type() === 'error' || /THREE|WebGL.*(error|INVALID)/i.test(m.text()) && !/Context (Lost|Restored)|does not belong to this context/.test(m.text())) errors.push(m.text().slice(0, 300)); });
@@ -98,7 +98,7 @@ async function play(v) {
   const nothing = async () => {
     const p = await (await browser.newContext(v)).newPage(), wrong = []; p.on('pageerror', (e) => wrong.push(String(e.stack).slice(0, 400)));
     await p.route(/\.bin$/, (r) => r.abort()); await p.goto(URL3 + '?local=1'); await press(p, '#new'); await press(p, '#kpreset'); await press(p, '#go');
-    const drawn = await until(p, () => window.holdout.scene?.frames > 3 && window.holdout.scene.frames, null, 40000);
+    const drawn = await until(p, () => window.holdout.scene?.frames > 3 && window.holdout.scene.frames, null, 90000); // 28 to 34 s with this machine to itself, for 130 shaders drawn by the processor; a busy one needs longer
     say(drawn && !wrong.length, 'a run starts and draws with none of its shapes in', { drawn, wrong: wrong.slice(0, 2) }); await p.context().close();
   };
   await page.goto(URL3 + '?local=1');
