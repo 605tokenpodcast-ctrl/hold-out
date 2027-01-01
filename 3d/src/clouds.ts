@@ -154,8 +154,12 @@ export const CLOUDS = `
 
 /** A picture of the whole sky's clouds: along is the way round (atan(z, x)), up the root of the height. And how they were when it was begun. */
 interface Key { rt: THREE.WebGLRenderTarget; x: number; z: number }
-/** How many dots a picture of the sky has, in how many strips it's drawn, and how many steps are taken through the cloud, by the pace step. */
-const SIZES = [[3072, 768, 72, 96], [2048, 512, 64, 96], [2048, 512, 96, 80], [1024, 256, 56, 72], [1024, 256, 64, 64], [1024, 256, 80, 56], [768, 192, 80, 48]] as const;
+/**
+ * How many dots a picture of the sky has, in how many strips it's drawn, and how many steps are taken through the cloud, by the pace step. From the third step on
+ * (where phones begin) a picture is spread over two and a half times as many frames as on the first two: a strip for each frame took a quarter of all the drawing there,
+ * and between two pictures the clouds are moved on by the wind all the same.
+ */
+export const SIZES = [[3072, 768, 72, 96], [2048, 512, 64, 96], [2048, 512, 240, 80], [1024, 256, 160, 72], [1024, 256, 160, 64], [1024, 256, 200, 56], [768, 192, 200, 48]] as const;
 /** The quick one a run starts with, and after time has jumped. */
 const QUICK = [512, 128] as const;
 const FLAT = 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -166,6 +170,8 @@ const SHADES = 64;
 export class CloudSky {
   private shape = cloudShapes(); private high = streaks();
   private older: Key | null = null; private newer: Key | null = null; private next: Key | null = null; private spare: THREE.WebGLRenderTarget | null = null; private strip = 0; private want: readonly number[] = SIZES[1]; private sizeOf: readonly number[] = SIZES[1];
+  /** How far the newer picture had come in when the next was begun over again. */
+  private shown = 0;
   private went = new THREE.Vector2(); private minute = NaN; private frames = 0; private shadeAt = new THREE.Vector2(); private stale = true; private mid = 160;
   private live = { shape: { value: this.shape as THREE.Texture }, kindA: { value: new THREE.Vector4() }, kindB: { value: new THREE.Vector4() }, blown: { value: new THREE.Vector3() }, aged: { value: new THREE.Vector2() }, sun: { value: new THREE.Vector3(0, 1, 0) }, from: { value: new THREE.Vector2() } };
   private then = { shape: this.live.shape, kindA: { value: new THREE.Vector4() }, kindB: { value: new THREE.Vector4() }, blown: { value: new THREE.Vector3() }, aged: { value: new THREE.Vector2() }, sun: { value: new THREE.Vector3(0, 1, 0) }, from: { value: new THREE.Vector2() }, steps: { value: 96 }, size: { value: new THREE.Vector2() }, turn: { value: 0 } };
@@ -213,14 +219,14 @@ export class CloudSky {
     this.want = SIZES[level] ?? SIZES[6]; // (a picture that's begun is finished as it was begun)
     if (jumped || this.stale || !this.newer) this.whole(r, QUICK); else this.more(r);
     const { older: a, newer: b } = this; SKY.cloudGo.value.set(this.went.x - a!.x, this.went.y - a!.z, this.went.x - b!.x, this.went.y - b!.z);
-    SKY.cloudT.value = a === b ? 0 : this.strip / this.sizeOf[2];
-    if (this.frames++ % (level < 3 ? 3 : 8) === 0) this.shadow(r);
+    SKY.cloudT.value = a === b ? 0 : this.shown + (1 - this.shown) * this.strip / this.sizeOf[2];
+    if (this.frames++ % (level < 3 ? 3 : 16) === 0) this.shadow(r);
     SHADE.go.value.set((this.shadeAt.x - this.went.x) / NEAR, (this.shadeAt.y - this.went.y) / NEAR);
     const open = this.sunAt(me.x - mid, me.z - mid); this.open += (open - this.open) * Math.min(1, on * 1.5); if (jumped) this.open = open;
   }
   /** The whole of a new picture at once, which takes a moment: a small one, or (for those who take pictures of the game) one of full size. */
   whole(r: THREE.WebGLRenderer, size: readonly number[] = this.want) {
-    this.drop(); this.older = this.newer = this.begin(size[0], size[1]); this.run(r, this.draw, this.older.rt); this.stale = false; this.show(); this.shadow(r); this.read(r, true);
+    this.drop(); this.shown = 0; this.older = this.newer = this.begin(size[0], size[1]); this.run(r, this.draw, this.older.rt); this.stale = false; this.show(); this.shadow(r); this.read(r, true);
   }
   /** How things are now, for a new picture to keep to till it's done. */
   private begin(w: number, h: number): Key {
@@ -232,10 +238,13 @@ export class CloudSky {
   }
   /** One more strip of the next picture. When that's done it's the newer, and the older one, faded away by now, is there to draw in again. */
   private more(r: THREE.WebGLRenderer) {
-    if (!this.next) this.sizeOf = this.want; const [w, h, many] = this.sizeOf, q = this.next ??= this.begin(w, h), from = Math.floor(w * this.strip / many), to = Math.floor(w * (this.strip + 1) / many);
+    // A device that has just stepped down is short of time now: the big picture it had begun would go on costing it what it did for seconds more, and it would step down again for that.
+    if (this.next && this.want[0] < this.sizeOf[0]) { this.shown += (1 - this.shown) * this.strip / this.sizeOf[2]; this.next.rt.dispose(); this.next = null; }
+    if (!this.next) { const [w, h, n, k] = this.want; this.sizeOf = this.older === this.newer && n > 100 ? [w, h, Math.round(n / 2.5), k] : this.want; } // (sooner while only the quick one is there to see)
+    const [w, h, many] = this.sizeOf, q = this.next ??= this.begin(w, h), from = Math.floor(w * this.strip / many), to = Math.floor(w * (this.strip + 1) / many);
     q.rt.scissorTest = true; q.rt.scissor.set(from, 0, to - from, h); this.run(r, this.draw, q.rt); q.rt.scissorTest = false;
     if (++this.strip < many) return;
-    if (this.older !== this.newer) this.spare = this.older!.rt; this.older = this.newer; this.newer = q; this.next = null; this.strip = 0; this.show(); this.read(r);
+    if (this.older !== this.newer) this.spare = this.older!.rt; this.older = this.newer; this.newer = q; this.next = null; this.strip = this.shown = 0; this.show(); this.read(r);
   }
   private show() { SKY.cloudA.value = this.older!.rt.texture; SKY.cloudB.value = this.newer!.rt.texture; }
   private drop() { for (const rt of new Set([this.older?.rt, this.newer?.rt, this.next?.rt, this.spare])) rt?.dispose(); this.older = this.newer = this.next = this.spare = null; }
