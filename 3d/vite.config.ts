@@ -3,7 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { SIM_VERSION } from '../src/sim/version';
 
-const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
+// (forward slashes on Windows too: with the other kind a file asked for both here and by its own name would be two files, each with its own canvas)
+const here = (p: string) => fileURLToPath(new URL(p, import.meta.url)).replace(/\\/g, '/');
 
 /**
  * The 3D game is the 2D game's own rules (../src/sim), menus (../src/ui) and online play (../src/net)

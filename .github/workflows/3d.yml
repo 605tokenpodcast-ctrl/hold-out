@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        view: [laptop, phone]
+        view: [laptop, phone, start]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,8 +41,8 @@ jobs:
       - run: npm ci
       - run: npm ci --prefix 3d
       - run: npm run build --prefix 3d
-      - name: Play the first minutes in headless Chrome
-        run: npm run e2e --prefix 3d -- ${{ matrix.view }}
+      - name: Play the first minutes in headless Chrome, or time how a run starts
+        run: npm run ${{ matrix.view == 'start' && 'e2e:start' || 'e2e' }} --prefix 3d -- ${{ matrix.view }}
         env:
           CHROME_PATH: /usr/bin/google-chrome
       - uses: actions/upload-artifact@v4

@@ -105,7 +105,7 @@ function shape(kind: 'you' | 'medic'): THREE.BufferGeometry {
   }
   g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(B.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(B.normal, 3, true));
-  g.setAttribute('skinIndex', new THREE.BufferAttribute(B.bone, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(B.weight, 4, true));
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(Float32Array.from(B.bone), 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(B.weight, 4, true));
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('aWeave', new THREE.BufferAttribute(weave, 4, true)); g.setAttribute('aStuff', new THREE.BufferAttribute(stuff, 4, true));
   // Kept as: what both wear, then what's only yours, then what's only a medic's.
   const [both, you] = H.runs.map((r) => r * 3), own = kind === 'you' ? B.index.subarray(both, both + you) : B.index.subarray(both + you);

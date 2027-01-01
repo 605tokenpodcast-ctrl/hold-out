@@ -212,6 +212,8 @@ export class Frame {
     O.was.value.copy(this.now); this.seen.copy(this.now); this.fresh = false;
     l.from.value = this.show ? this.c.texture : this.rt.texture; l.show.value = this.show; this.run(r, this.lay, null);
   }
+  /** Draws with what it only needs once the sun's shadows are there, for its shader. */
+  ask(r: THREE.WebGLRenderer) { this.run(r, this.beams, this.d); }
   private run(r: THREE.WebGLRenderer, m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) { this.tri.material = m; r.setRenderTarget(to); r.render(this.scene, this.cam); }
   /** Forgets the pictures before: the screen's another size, or the graphics were lost and are back. */
   again() { this.fresh = true; }
