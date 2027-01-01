@@ -227,7 +227,7 @@ export class Sea {
   }
   /** The graphics card has forgotten what was drawn. */
   again() { this.fresh = true; this.wind = -1; this.wake.still(); }
-  dispose() { this.drop(); this.wake.dispose(); for (const m of this.passes) m.dispose(); this.tri.geometry.dispose(); this.waves.dispose(); SEA_U.uSea.value = null; SEA_U.uSeaIs.value.x = 0; }
+  dispose() { if (this.pic && SEA_U.uSea.value === this.pic.texture) { SEA_U.uSea.value = null; SEA_U.uSeaIs.value.x = 0; } this.on = false; this.drop(); this.wake.dispose(); for (const m of this.passes) m.dispose(); this.tri.geometry.dispose(); this.waves.dispose(); }
 }
 
 function net(rings: number, spokes: number): THREE.BufferGeometry {
