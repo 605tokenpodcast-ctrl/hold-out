@@ -90,6 +90,7 @@ body.touch .log, body.touch .compass { bottom: calc(146px + env(safe-area-inset-
 /* While the forest's pictures come in on a slow connection. */
 .fetching { position: fixed; inset: 0; z-index: 99; display: grid; place-items: center; background: rgba(9, 13, 15, 0.82); color: #e8e2d4; font-size: 1.1rem; }
 .fetching.under { position: absolute; z-index: auto; place-items: start center; padding-top: 11vh; background: #0b1013; text-align: center; }
+@media (max-width: 700px) and (orientation: portrait) { .fetching.under { padding-top: 24vh; } } /* (below the day's words, which a saved run has there) */
 .fetching.under div { animation: late 0.4s both; }
 .fetching i { display: block; height: 3px; margin-top: 12px; border-radius: 2px; overflow: hidden; background: rgba(232, 226, 212, 0.18); }
 .fetching b { display: block; height: 100%; width: 0; background: #e8e2d4; transition: width 400ms; }

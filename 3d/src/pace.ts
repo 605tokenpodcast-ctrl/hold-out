@@ -107,6 +107,8 @@ export class Pace {
   }
   /** Timed again, with nothing else going on: what was guessed before counts no more. */
   again(ms: number) { const was = this.level, half = this.half; this.known = this.guessed = this.half = this.trying = false; this.good = this.bad = this.trust = this.best = this.failed = 0; this.level = this.start; this.guess(ms); if (!this.guessed && (this.level !== was || half)) this.go(this.level); }
+  /** A run starts: its first seconds are slow for any card (new ground, a first look at everything), and say nothing of what it's up to. */
+  begins() { this.wait = Math.max(this.wait, 3000); this.times.length = this.t = this.bad = 0; }
   get step(): Step { return STEPS[this.level]; }
   /** Device pixels per page pixel: "Graphics: fast" in the menu (dpr 1) is a ceiling, and text-sized detail a floor. */
   ratio(dpr: number): number { return Math.max(0.65, Math.min(dpr, dpr * this.step.px)); }

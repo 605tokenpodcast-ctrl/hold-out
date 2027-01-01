@@ -102,7 +102,7 @@ class Game {
     // A phone may take the graphics card from a game left in the background. three.js sends everything again once it's back, but what was drawn once and kept is gone.
     this.canvas.addEventListener('webglcontextrestored', this.back);
     this.fit();
-    pace.changed = () => this.refit();
+    pace.begins(); pace.changed = () => this.refit();
     // A phone that's turned may say so before it knows its new size, and nothing more once it does, which would leave the picture squeezed. So the canvas's own place is watched too.
     if (typeof ResizeObserver !== 'undefined') { this.watch = new ResizeObserver(() => { if (window.innerWidth !== this.was[0] || window.innerHeight !== this.was[1]) this.refit(); }); this.watch.observe(this.canvas.parentElement!); }
   }
