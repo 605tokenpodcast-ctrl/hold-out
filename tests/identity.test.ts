@@ -84,6 +84,15 @@ describe('coming back on a bad connection', () => {
     const { SupabaseBackend } = await import('../src/net/supabase');
     expect(await ask(new SupabaseBackend(URL_, 'key'))).toEqual({ id: 'stranger' });
   });
+
+  it('a first-time visitor without a connection is told about the connection, not about the server\'s settings', async () => {
+    net = 'down';
+    const { SupabaseBackend, said } = await import('../src/net/supabase');
+    expect((await ask(new SupabaseBackend(URL_, 'key'))).error).toBe('Check your connection and try again in a minute.');
+    // Chrome, Firefox, Safari, a call given up on; anything the server did say is passed on.
+    for (const w of ['TypeError: Failed to fetch', 'TypeError: NetworkError when attempting to fetch resource.', 'TypeError: Load failed', 'TimeoutError: signal timed out', '{}']) expect(said(w)).toMatch(/^Check your connection/);
+    expect(said('new row violates a check')).toBe('new row violates a check');
+  });
 });
 
 describe('opening a link', () => {

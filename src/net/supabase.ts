@@ -23,6 +23,9 @@ const OUTLIVES = 30_000;
 /** A device's clock this far from the server's is wrong. Less may just be the time an answer took to get here. */
 const CLOCK_OFF = 60_000;
 
+/** What a player is told went wrong: each browser has its own words for an answer that never came, and none of them help. */
+export const said = (why: string): string => (/fetch|network|load failed|timed? ?out|abort|^\{\}$/i.test(why) ? 'Check your connection and try again in a minute.' : why);
+
 export class SupabaseBackend implements Backend {
   readonly kind = 'supabase' as const;
   private sb: SupabaseClient;
@@ -72,7 +75,7 @@ export class SupabaseBackend implements Backend {
         // the old one is gone, the library clears it, and the next try gets a new one.
         if (stuck) throw new Error("Your sign-in couldn't be renewed. Check your connection and try again in a minute.");
         const { data: d, error } = await this.sb.auth.signInAnonymously();
-        if (error || !d.user) throw new Error(`Couldn't sign in: ${error?.message ?? 'unknown error'}. Is anonymous sign-in turned on in Supabase?`);
+        if (error || !d.user) throw new Error(said(error?.message || 'The server didn\'t sign you in. Try again in a minute.')); // (or anonymous sign-in is off in Supabase)
         return d.user.id;
       })();
       this.uid.catch(() => { this.uid = null; });
@@ -89,7 +92,7 @@ export class SupabaseBackend implements Backend {
       const row = { code, name, seed_text: challengeSeed(code), starts_at: new Date(from).toISOString(), ends_at: new Date(from + CHALLENGE_DAYS * 86400000).toISOString(), pace_limit: 0, blind, mode, twist: twist ?? 'none' };
       const { data, error } = await this.sb.from('challenges').insert(row).select().single();
       if (!error) return toChallenge(data);
-      if (error.code !== '23505') throw new Error(error.message);
+      if (error.code !== '23505') throw new Error(said(error.message));
     }
     throw new Error('Could not make a unique challenge code. Try again.');
   }
@@ -97,7 +100,7 @@ export class SupabaseBackend implements Backend {
   async getChallenge(code: string): Promise<ChallengeInfo | null> {
     await this.userId();
     const { data, error } = await this.sb.from('challenges').select().eq('code', code).maybeSingle();
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(said(error.message));
     return data ? toChallenge(data) : null;
   }
 
@@ -115,7 +118,7 @@ export class SupabaseBackend implements Backend {
         return toPlayer(data);
       }
       if (error.code === '42501') throw new Error("This challenge can't take you: it's full or already over."); // the server's own rules for joining
-      if (error.code !== '23505') throw new Error(error.message);
+      if (error.code !== '23505') throw new Error(said(error.message));
     }
     throw new Error('Could not get a drop point. Try again.');
   }
@@ -132,7 +135,7 @@ export class SupabaseBackend implements Backend {
 
   async players(code: string): Promise<PlayerRow[]> {
     const { data, error } = await this.sb.from('players').select(PLAYER_COLS).eq('challenge_code', code);
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(said(error.message));
     return (data ?? []).map(toPlayer);
   }
 

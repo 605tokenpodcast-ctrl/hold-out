@@ -414,4 +414,11 @@ describe('issue #19: only players who are out can read day notes', () => {
       expect(boardHtml(info, players, [], 'cat', undefined, days)).toContain(blind ? 'Drop point 1' : '<b>ann</b>');
     }
   });
+
+  it('nobody is "still out there" before the challenge starts', () => {
+    const info = { code: 'c', name: 'C', seedText: 'c', startsAt: Date.now() + D, endsAt: Date.now() + 8 * D, hostId: 'h', blind: true } as ChallengeInfo;
+    const ann: PlayerRow = { userId: 'ann', name: 'Ann', slot: 0, status: 'in', exitReason: null, survivedMin: 0, weightLost: 0, fish: 0, updatedAt: Date.now() };
+    expect(boardHtml(info, [ann], [], 'ann')).toContain('<td>Ready</td>');
+    expect(boardHtml({ ...info, startsAt: Date.now() - 1000 }, [ann], [], null)).toContain('<td>Still out there</td>');
+  });
 });
