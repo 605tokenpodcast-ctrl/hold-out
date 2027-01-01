@@ -214,6 +214,8 @@ export interface GameState {
   iceOuting?: boolean;
   /** The day the free thin-ice warning step was used (#44: one per in-game day, not one per outing). */
   iceFreeDay?: number;
+  /** The creeks' thin ice: the day it last warned you, and the tiles you've gone through that day (see brokenCreek). */
+  creek?: { day: number; broke: number[] };
   /**
    * Replay log: every input from outside the sim, in order, so the server can re-run the game
    * and check the result. Only runs started with logging have one (older saves can't be checked).

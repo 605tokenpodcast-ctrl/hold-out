@@ -9,6 +9,7 @@ import { farTable, yardPlaces } from './far-table';
 import { mindTable } from './mind-table';
 import { v35Table } from './v35-table';
 import { v36Table } from './v36-table';
+import { v37Table } from './v37-table';
 
 /**
  * A fingerprint of how a few fixed bot runs play out under the current rules. Message wording isn't
@@ -52,6 +53,7 @@ const GOLDEN: Record<number, string> = {
   34: '1d33c368', // deep winter, step 3: the mind (all from day 40, so only the marker and the new save fields changed)
   35: 'd338c8b6', // #267 to #273, #286 to #288: salted fish and meat apart, fat from a big fish, lean weeks, a shovel and pliers with more to do, a cheaper lamp
   36: 'fbb3a06c', // #290 to #298: arrows, green wood, tar, tinder, dressing and hides, loads, worn clothes, frozen food
+  37: '29d73d10', // thin creek ice that can break, and starts on islets moved to better ground (these four bots meet neither, so only the marker changed: v36's hash held before this bump)
 };
 
 /** The same for deep winter's own rules: they begin after the twenty days above. */
@@ -61,6 +63,7 @@ const GOLDEN_WINTER: Record<number, string> = {
   34: '85a84f18', // (and the mind's table, tests/mind-table.ts)
   35: '33881b77', // (and tests/v35-table.ts: a shut cabin's air, the cold before dawn, sitting at an ice hole, the broth, the lamp's long nights, dreams)
   36: 'e50b3a22', // (and tests/v36-table.ts)
+  37: '7967882b', // (and tests/v37-table.ts; the rest held)
 };
 
 function fnv(text: string): string {
@@ -82,7 +85,7 @@ describe('rules version', () => {
   }, 60_000);
 
   it('and so does a whole deep winter', () => {
-    const got = fnv([winterTable('winter-a'), winterTable('winter-b'), winterTable('winter-c', 'hard'), farTable('winter-a'), farTable('winter-c', 'hard'), yardPlaces(), mindTable(), v35Table(), v36Table()].join('|'));
+    const got = fnv([winterTable('winter-a'), winterTable('winter-b'), winterTable('winter-c', 'hard'), farTable('winter-a'), farTable('winter-c', 'hard'), yardPlaces(), mindTable(), v35Table(), v36Table(), v37Table()].join('|'));
     expect(got, GOLDEN_WINTER[SIM_VERSION] ? `Deep winter's rules changed. Bump SIM_VERSION in src/sim/version.ts (now ${SIM_VERSION}), then run this again for its fingerprint.`
       : `Add { ${SIM_VERSION}: '${got}' } to GOLDEN_WINTER in this file.`).toBe(GOLDEN_WINTER[SIM_VERSION]);
   }, 60_000);

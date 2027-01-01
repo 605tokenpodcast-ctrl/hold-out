@@ -103,9 +103,10 @@ export class Relief {
     return mix(mix(a[y0 * w + x0], a[y0 * w + x0 + 1], u), mix(a[(y0 + 1) * w + x0], a[(y0 + 1) * w + x0 + 1], u), v);
   }
   /** The ground's height at a point in tiles (the lake bed under water). */
-  at(x: number, y: number): number {
+  at(x: number, y: number): number { return this.on(this.grid, x, y); }
+  private on(g: Float32Array, x: number, y: number): number {
     const fx = clamp(x * 2, 0, this.n - 1.001), fy = clamp(y * 2, 0, this.h * 2 - 0.001);
-    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, g = this.grid, n = this.n, k = j * n + i;
+    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, n = this.n, k = j * n + i;
     // The same two triangles the mesh draws, so feet stay on the ground.
     return u + v <= 1 ? g[k] + (g[k + 1] - g[k]) * u + (g[k + n] - g[k]) * v
       : g[k + n + 1] + (g[k + n] - g[k + n + 1]) * (1 - u) + (g[k + 1] - g[k + n + 1]) * (1 - v);
@@ -116,10 +117,8 @@ export class Relief {
     const [a, p, q] = low ? [1 - u - v, u, v] : [u + v - 1, 1 - v, 1 - u], o = low ? k : k + n + 1, up = (d: number) => (a * (g[o + d] - g[o - d]) + p * (g[k + 1 + d] - g[k + 1 - d]) + q * (g[k + n + d] - g[k + n - d])) / S;
     return [up(1), up(n)];
   }
-  creekAt(x: number, y: number): number {
-    const i = clamp(Math.round(x * 2), 0, this.n - 1), j = clamp(Math.round(y * 2), 0, this.h * 2);
-    return this.creek[j * this.n + i];
-  }
+  /** How high a creek's water (or the ice on it) is at a point in tiles: it runs downhill, so this leans too. */
+  creekAt(x: number, y: number): number { return this.on(this.creek, x, y); }
 }
 
 function blur(a: Float32Array, w: number, h: number, r: number): Float32Array<ArrayBuffer> {

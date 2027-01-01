@@ -118,6 +118,30 @@ export function fellThrough(g: Game) {
 }
 
 /**
+ * A step on a creek's thin ice. The first of each day is the warning, as on the lake (#44); after it any step can go through.
+ * There's no more than knee-deep water under it, so it's a soaking, never the end of a run. Where it broke you wade for the rest of the day.
+ */
+export function creekIce(g: Game, x: number, y: number) {
+  const s = g.s, v = s.survivor;
+  if (s.creek?.day !== g.day) {
+    s.creek = { day: g.day, broke: [] };
+    g.log('The creek ice creaks and sags under you, and you can hear the water running beneath it. It may not hold you again: find another way over, or wait for the real cold.', 'warn');
+  } else if (s.creek.broke.includes(g.idx(x, y))) v.wetness = Math.min(100, v.wetness + B.CREEK_WADE_WET * leaky(g, 'boots'));
+  else if (g.rng.chance(B.CREEK_ICE_BREAK)) {
+    s.creek.broke.push(g.idx(x, y));
+    v.wetness = Math.min(100, v.wetness + B.CREEK_ICE_WET * leaky(g, 'boots'));
+    v.core = Math.min(v.core, Math.max(B.CREEK_ICE_FLOOR, v.core - B.CREEK_ICE_CORE)); // never warmer than you went in
+    g.morale(B.CREEK_ICE_MORALE);
+    g.log('The creek ice gives way and you go in over your knees. Your boots fill, and your legs ache with the cold. Get to a fire and dry off.', 'bad');
+    g.event('went through the creek ice');
+    g.onStructures?.();
+  } else g.log('The creek ice groans under you, and holds.', 'warn');
+}
+
+/** Where a creek's ice lies broken by your own weight: open water till the night skins it over. */
+export const brokenCreek = (g: Game): number[] => (g.s.creek?.day === g.day ? g.s.creek.broke : []);
+
+/**
  * Overflow on this lake tile now: on solid ice under deep enough snow, the same few patches for the
  * whole winter (fixed by the seed). Pure: the renderer draws them as darker, sunken snow. `day` is the season day (Game.season).
  */

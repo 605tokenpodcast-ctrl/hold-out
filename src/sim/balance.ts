@@ -145,6 +145,13 @@ export const SHORE_HOLE_FALL = 0.15;          // chance the shelf ice gives way 
 export const ICE_TEST_MIN = 5;
 export const ICE_SOLID_DAY = 27;
 export const ICE_TEST_SOLID_DAYS = 2;
+/** Thin ice on a creek (owner, Jan 1): after the day's first step, which warns you, each can break it. Knee-deep, so it soaks and chills you (°F, no lower than the floor) and no more. */
+export const CREEK_ICE_BREAK = 0.2;
+export const CREEK_WADE_WET = 25;             // wading it, open
+export const CREEK_ICE_WET = 50;
+export const CREEK_ICE_CORE = 1;
+export const CREEK_ICE_FLOOR = 90;
+export const CREEK_ICE_MORALE = -4;
 export const BIG_GAME_TRACKS = 0.07;          // per hunt, with fresh tracks (0.13 after review #2; 0.07 since #112: the bow outlasted every other kit)
 export const BIG_GAME_NO_TRACKS = 0.012;
 export const TRACK_DENSITY = 0.2;             // share of fog chunks holding fresh tracks on a given day (was 0.14, review #2)

@@ -538,7 +538,14 @@ async function play(v) {
         from = await at();
         // (A walk can end at a trunk in the way, as it should: then it taps the water again from where it stopped, up to three times.)
         for (let go = 0; go < 3 && !menu?.title; go++) {
-          const lake = await onScreen(await lakeTiles(), true);
+          // (Aimed till it finds the same water in the same place twice: the eye goes on settling after the view is turned, and a
+          // tree on the bank can come under the tap by then. With a deadfall or a spruce beside the pond that was one run in two.)
+          let lake = null, was;
+          for (let i = 0; i < 8; i++) {
+            was = lake; lake = await onScreen(await lakeTiles(), true);
+            if (!lake || was && Math.hypot(was.x - lake.x, was.y - lake.y) < 1) break;
+            await page.waitForTimeout(600);
+          }
           if (!lake) { tries.push('no water in sight'); break; }
           await tapAt(lake); await page.waitForTimeout(400);
           menu = await menuOrStop(); tries.push(menu?.title ?? menu);
@@ -662,7 +669,7 @@ async function play(v) {
     return { door, wall, hover: [sc.hoverAt(door.x, door.y), sc.hoverAt(wall.x, wall.y)], over: document.elementFromPoint(door.x, door.y)?.closest('button')?.id ?? null };
   });
   const doorIs = () => page.evaluate(() => { const ui = window.holdout, sc = ui.scene, st = ui.game.s.structures.find((o) => o.id === 9901); return { shut: !!st.doorShut, closed: sc.room?.closed ?? null, inside: !!sc.inside, busy: sc.isBusy(), panel: ui.panel, again: ui.lastAction?.id ?? null }; });
-  const nowIs = (shut) => until(page, (shut) => { const ui = window.holdout, sc = ui.scene; return !sc.isBusy() && !!ui.game.s.structures.find((o) => o.id === 9901).doorShut === shut && sc.room?.closed === (shut ? 1 : 0); }, shut, 20000);
+  const nowIs = (shut) => until(page, (shut) => { const ui = window.holdout, sc = ui.scene; return !sc.isBusy() && !!ui.game.s.structures.find((o) => o.id === 9901).doorShut === shut && sc.room?.closed === (shut ? 1 : 0); }, shut, 45000); // (the door swings by frames, no more than a tenth of a second each: a busy machine has taken 20 s over it and been one short)
   const menuRow = (words) => page.evaluate((words) => { const ui = window.holdout; if (!ui.panel) ui.press('e'); const b = [...document.querySelectorAll('#panel .mi')].find((e) => e.querySelector('.l')?.textContent === words); if (b) b.click(); return !!b; }, words);
   await page.evaluate(() => { const ui = window.holdout; ui.lastAction = null; ui.scene.toggleInside(); });
   const way = await doorway(); say(way.hover[0] && !way.hover[1] && !way.over, "the door is a thing to tap, and the wall isn't", way);

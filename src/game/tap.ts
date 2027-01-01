@@ -215,16 +215,16 @@ export function tapSees(g: Game, see: (x: number, y: number) => boolean): (x: nu
 
 /**
  * Where a tap may lead you: ground you've seen (#109: no routes through land you've never looked at),
- * never out onto thin ice, never wading an open creek (#107: soaking you is the stick's choice, not the
- * tap's). `wade` lifts the creek rule, to tell "you'd have to wade" from "no way there".
+ * never out onto thin ice, never wading a creek or trusting the skin of ice on one (#107: soaking you is the stick's
+ * choice, not the tap's). `wade` lifts the creek rule, to tell "you'd have to wade" from "no way there".
  */
 export function tapWalk(g: Game, wade = false, see?: (x: number, y: number) => boolean): (x: number, y: number) => boolean {
-  const thin = iceState(g.season) === 'thin', frozen = g.lakeFrozen();
+  const ice = iceState(g.season), thin = ice === 'thin', solid = ice === 'solid';
   return (x, y) => {
     if (!g.canWalk(x, y) || !(g.isExplored(x, y) || see?.(x, y))) return false;
     const t = g.tileAt(x, y);
     if (thin && (t === Tile.Water || t === Tile.Deep)) return false;
-    return wade || frozen || t !== Tile.Creek;
+    return wade || solid || t !== Tile.Creek;
   };
 }
 
@@ -345,7 +345,7 @@ export function leadTo(g: Game, t: { kind: TapKind | 'spot'; id: number; at: Pt 
   // #109: ground you've never seen is no place to lead you. Nothing happens (and nothing is given away).
   if (spot && (!g.inBounds(fx, fy) || !(g.isExplored(fx, fy) || see(fx, fy)))) return null;
   const walk = tapWalk(g, false, see), ice = iceState(g.season), tile = g.tileAt(fx, fy), creek = tile === Tile.Creek;
-  const thin = ice === 'thin' && isWater(tile) && !creek ? 'The ice out there is too thin to walk on.' : undefined;
+  const thin = ice === 'thin' && isWater(tile) ? creek ? 'The ice on the creek is too thin to walk on.' : 'The ice out there is too thin to walk on.' : undefined;
   if (spot) {
     const water = (path: Pt[], mark: Pt, word?: string): Lead => ({ kind: 'water', id: 0, there: !path.length, path, mark, ...(word && { word }) });
     // Once the lake is frozen the water is at the holes you chopped, so a tap on one means that hole. (First of
@@ -365,7 +365,8 @@ export function leadTo(g: Game, t: { kind: TapKind | 'spot'; id: number; at: Pt 
   const way = (ok: Ground) => { const to = spot ? (ok(fx, fy) ? t.at : null) : standFor(ok, from, t.at); return to && findPath(ok, w, h, from, to, undefined, extra); };
   const path = way(walk);
   if (path) return spot && !path.length ? null : { kind: t.kind, id: t.id, there: false, path, mark: t.at };
-  return thin ?? (way(tapWalk(g, true, see)) ? 'You\'d have to wade the creek to get there.' : 'You can\'t get there from here.');
+  return thin ?? (!way(tapWalk(g, true, see)) ? 'You can\'t get there from here.'
+    : ice === 'thin' ? 'You\'d have to cross the creek, and its ice is too thin to trust.' : 'You\'d have to wade the creek to get there.');
 }
 
 /** The tapped thing's own actions (out of `list`, what you can do here), or none until it's the one in reach. The tap menu's rule. */
