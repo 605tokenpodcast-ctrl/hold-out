@@ -31,6 +31,7 @@ button.big:hover:not(:disabled) { background: #f09c56; }
 .phase { color: #f3cd84; }
 .shelter { text-shadow: none; }
 .shelter.in { background: rgba(46, 84, 40, 0.92); border-color: rgba(150, 214, 140, 0.55); }
+.shelter.out { background: rgba(10, 15, 17, 0.6); border-color: rgba(232, 226, 212, 0.4); color: #e8e2d4; } /* (grey words alone were lost against snow and sky) */
 .entry { background: none; padding: 1px 2px; text-shadow: 0 1px 2px #000, 0 0 8px rgba(0, 0, 0, 0.85); font-size: 0.9rem; line-height: 1.35; }
 .entry .t { color: #cfc8b8; }
 .panel .result .entry { text-shadow: none; padding: 4px 10px; border-radius: 8px; }
@@ -162,6 +163,8 @@ body.touch button.link { min-height: 40px; }
   .ab { width: calc((100vw - 28px - var(--sl) - var(--sr)) / 7); }
   body.touch .sndbadge { right: calc(8px + var(--sr)); }
 }
+/* Upright there's room beside the day for its words on one line: only the sound's button is over there. */
+@media (max-width: 700px) and (orientation: portrait) { .top-left:not(:has(~ .vitals)) { max-width: calc(100vw - 66px); } }
 /* Sideways there's little height: the title on one line, the kit's foot in one row, and the day's words clear of it. */
 @media (max-height: 520px) and (orientation: landscape) {
   /* (there's nothing in the middle at the top, and lower down you'd be behind it) */
