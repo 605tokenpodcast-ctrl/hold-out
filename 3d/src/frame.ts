@@ -217,5 +217,8 @@ export class Frame {
   private run(r: THREE.WebGLRenderer, m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) { this.tri.material = m; r.setRenderTarget(to); r.render(this.scene, this.cam); }
   /** Forgets the pictures before: the screen's another size, or the graphics were lost and are back. */
   again() { this.fresh = true; }
-  dispose() { this.rt.depthTexture?.dispose(); for (const t of [this.rt, this.a, this.b, this.b2, this.c, this.d, this.e, ...this.small.flat()]) t.dispose(); for (const m of [this.find, this.keep, this.even, this.beams, this.down, this.rise, this.lay]) m.dispose(); this.tri.geometry.dispose(); }
+  private get pictures() { return [this.rt, this.a, this.b, this.b2, this.c, this.d, this.e, ...this.small.flat()]; }
+  /** Gives back what its pictures take up (some 15 screens' worth), while the device draws without them: they're made again with the next one drawn. */
+  rest() { for (const t of this.pictures) t.dispose(); O.occ.value = null; this.again(); }
+  dispose() { this.rt.depthTexture?.dispose(); for (const t of this.pictures) t.dispose(); for (const m of [this.find, this.keep, this.even, this.beams, this.down, this.rise, this.lay]) m.dispose(); this.tri.geometry.dispose(); }
 }

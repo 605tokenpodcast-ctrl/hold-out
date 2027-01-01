@@ -80,10 +80,20 @@ const PICTURES: Record<Model, Record<string, string>> = { survivor: { survivor, 
 export type Picture = 'survivor' | 'survivor_n' | 'face' | 'face_n' | 'face_shaven' | 'needs_a' | 'needs_b' | 'beard' | 'tuft' | 'feather' | 'needles' | 'needles_n' | 'needles_s' | 'flora' | 'flora_n' | 'floor' | 'fireweed' | 'wild' | 'wild_n' | 'rocks' | 'camp' | 'camp_n' | 'bow' | 'bow_n' | 'rides' | 'medic' | 'medic_n' | 'tools' | 'tools_n' | 'sled' | 'sled_n' | 'fishing' | 'fishing_n' | AnimalModel | `${AnimalModel}_n`;
 const shapes = new Map<Model, Shape>(), pictures = new Map<Picture, THREE.Texture>(), made = new Set<WeakRef<THREE.BufferGeometry>>(), coming = new Map<Model, Promise<void>>();
 
+/**
+ * A phone with little memory (4 GB or less in all, which Android's browsers tell and iPhones don't; those have room) gets the biggest pictures at half the size: a quarter of the
+ * memory, and on a screen that small the finest copy of them is seldom looked at.
+ */
+const SPARING = sparing(typeof navigator === 'undefined' ? undefined : (navigator as { deviceMemory?: number }).deviceMemory, typeof window === 'undefined' ? 9999 : Math.min(window.innerWidth, window.innerHeight));
+export function sparing(memory: number | undefined, across: number) { return memory !== undefined && memory <= 4 && across < 560; }
+/** (Not by way of a canvas: that forgets the colour of what's see-through, and every leaf would have a dark edge.) */
+async function halved(im: HTMLImageElement): Promise<HTMLImageElement | ImageBitmap> {
+  try { return await createImageBitmap(im, { resizeWidth: im.width >> 1, resizeHeight: im.height >> 1, resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); } catch { return im; }
+}
 async function look(name: Picture, url: string) {
   if (pictures.has(name)) return;
   const im = new Image(); im.src = url; await im.decode();
-  const t = new THREE.Texture(im); t.flipY = false; t.anisotropy = name === 'needles_s' ? 1 : 4; t.colorSpace = name.endsWith('_n') || name === 'needles_s' || name === 'rocks' || name.startsWith('needs_') ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.needsUpdate = true;
+  const t = new THREE.Texture(SPARING && im.width >= 1280 ? await halved(im) : im); t.flipY = false; t.anisotropy = name === 'needles_s' ? 1 : 4; t.colorSpace = name.endsWith('_n') || name === 'needles_s' || name === 'rocks' || name.startsWith('needs_') ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.needsUpdate = true;
   pictures.set(name, t);
 }
 /** Fetches a model and its pictures, once; it's there when all of it is. Never rejects: a later call tries again. */

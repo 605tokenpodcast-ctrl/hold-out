@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { view } from '../../src/game/textures';
 import { Backlog, pace } from './pace';
 import { U, plainly } from './kit';
+import { Awake } from './awake';
 import './tone';
 
 export interface World {
@@ -99,8 +100,12 @@ class Game {
     // A phone may take the graphics card from a game left in the background. three.js sends everything again once it's back, but what was drawn once and kept is gone.
     this.canvas.addEventListener('webglcontextrestored', this.back);
     this.fit();
-    pace.changed = () => { this.fit(); this.world?.resize(window.innerWidth, window.innerHeight); };
+    pace.changed = () => this.refit();
+    // A phone that's turned may say so before it knows its new size, and nothing more once it does, which would leave the picture squeezed. So the canvas's own place is watched too.
+    if (typeof ResizeObserver !== 'undefined') { this.watch = new ResizeObserver(() => { if (window.innerWidth !== this.was[0] || window.innerHeight !== this.was[1]) this.refit(); }); this.watch.observe(this.canvas.parentElement!); }
   }
+  private was = [0, 0]; private watch: ResizeObserver | null = null; private awake = new Awake();
+  private refit() { this.fit(); this.world?.resize(window.innerWidth, window.innerHeight); }
 
   private back = () => { this.world?.restored(); };
 
@@ -120,11 +125,11 @@ class Game {
   /** Phaser's names, called by the shared interface when the window or the sharpness changes. */
   readonly scale = {
     setZoom: (_z: number) => { /* the renderer keeps the pixel ratio itself */ },
-    resize: (_w: number, _h: number) => { this.fit(); this.world?.resize(window.innerWidth, window.innerHeight); },
+    resize: (_w: number, _h: number) => this.refit(),
   };
 
   private fit() {
-    this.renderer.setPixelRatio(pace.ratio(view.dpr));
+    this.was = [window.innerWidth, window.innerHeight]; this.renderer.setPixelRatio(pace.ratio(view.dpr));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
   }
 
@@ -146,7 +151,7 @@ class Game {
   destroy(_removeCanvas?: boolean) {
     if (this.dead) return;
     this.dead = true;
-    pace.changed = null;
+    pace.changed = null; this.watch?.disconnect(); this.awake.stop();
     this.renderer.setAnimationLoop(null);
     this.backlog.clear();
     this.world?.destroy();

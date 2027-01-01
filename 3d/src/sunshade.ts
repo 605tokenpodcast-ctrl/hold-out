@@ -81,13 +81,12 @@ export class SunShade {
 
   constructor() {
     const deep = new THREE.DepthTexture(2048, 2048, THREE.UnsignedIntType); deep.compareFunction = THREE.LessEqualCompare; deep.minFilter = deep.magFilter = THREE.LinearFilter;
-    this.big = new THREE.WebGLRenderTarget(2048, 2048, { depthTexture: deep, generateMipmaps: false }); this.tri.frustumCulled = false; this.sheet.add(this.tri);
-    SUN.near.value = this.small.texture; SUN.far.value = deep;
+    this.big = new THREE.WebGLRenderTarget(2048, 2048, { format: THREE.RedFormat, depthTexture: deep, generateMipmaps: false }); this.tri.frustumCulled = false; this.sheet.add(this.tri);
   }
   /** After the engine's own picture is drawn: what's nearest the sun in it, small. */
   close(r: THREE.WebGLRenderer, sun: THREE.DirectionalLight) {
     const deep = sun.shadow.map?.depthTexture; if (!deep) return false;
-    const gl = r.getContext() as WebGL2RenderingContext, tex = (r.properties.get(deep) as { __webglTexture?: WebGLTexture }).__webglTexture; if (!tex) return false;
+    SUN.near.value = this.small.texture; const gl = r.getContext() as WebGL2RenderingContext, tex = (r.properties.get(deep) as { __webglTexture?: WebGLTexture }).__webglTexture; if (!tex) return false;
     // It's kept for asking whether a spot is in shadow; here the depths themselves are wanted.
     const way = (compare: number, filter: number) => { r.state.activeTexture(gl.TEXTURE0); r.state.bindTexture(gl.TEXTURE_2D, tex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, compare); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter); };
     way(gl.NONE, gl.NEAREST); this.pick.uniforms.deep.value = deep; this.pick.uniforms.px.value = 1 / sun.shadow.mapSize.x;
@@ -98,7 +97,7 @@ export class SunShade {
   ask(r: THREE.WebGLRenderer) { r.setRenderTarget(this.small); r.render(this.sheet, this.flat); }
   /** The far trees' shadows, drawn again when you've gone a way, the sun has, or the woods have changed (`key`). */
   wide(r: THREE.WebGLRenderer, me: THREE.Vector3, dir: THREE.Vector3, key: string, rows: () => Row[]) {
-    if (key === this.key && this.at.distanceTo(me) < 14 && this.dir.dot(dir) > 0.99995) return;
+    SUN.far.value = this.big.depthTexture; if (key === this.key && this.at.distanceTo(me) < 14 && this.dir.dot(dir) > 0.99995) return;
     if (key !== this.key) {
       for (const m of this.rows) { this.wood.remove(m); m.geometry.dispose(); m.material.dispose(); }
       this.rows = rows().filter((q) => q.n).map((q) => {
@@ -116,5 +115,7 @@ export class SunShade {
   }
   /** The graphics were lost and are back. */
   again() { this.at.set(1e9, 0, 0); }
+  /** Gives back what its pictures take up, while nobody asks for them: they're made again when somebody does. */
+  rest() { this.small.dispose(); this.big.dispose(); SUN.near.value = SUN.far.value = null; this.again(); }
   dispose() { this.small.dispose(); this.big.depthTexture?.dispose(); this.big.dispose(); this.pick.dispose(); this.tri.geometry.dispose(); for (const m of this.rows) { m.geometry.dispose(); m.material.dispose(); } SUN.k.value.set(0, 0, 0, 0); }
 }

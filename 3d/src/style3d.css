@@ -125,3 +125,39 @@ body.touch .stalk.drawn .st-draw { transform: scale(0.92); opacity: 0.75; }
 body.touch .stalk.shot .st-draw { opacity: 0; }
 .panel.range { text-align: center; width: min(420px, 88vw); left: 50%; right: auto; top: 50%; bottom: auto; transform: translate(-50%, -50%); }
 .range div { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+
+/* ---------- Phones ---------- */
+/* Held sideways, a phone's camera notch eats into one end of the screen and its round corners into both: nothing to read or tap goes there. */
+:root { --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); }
+.screen { padding-left: calc(20px + var(--sl)); padding-right: calc(20px + var(--sr)); }
+/* A thumb held on the words over the view picks out no text, and two fingers on a menu don't blow the whole page up, with no way back (the view takes no pinch). */
+body.touch .hud { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+body.touch .panel { touch-action: pan-y; }
+/* What's tapped is at least as big as a fingertip (44 px), though some of it looks smaller. */
+body.touch .panel .px { min-width: 44px; min-height: 44px; margin: -10px -8px -8px 8px; top: -10px; } /* (it takes up no more of the page than it did, or the rows under it would keep clear of it) */
+body.touch .recipes > summary { padding: 10px 2px; }
+body.touch .sndbadge { min-width: 44px; min-height: 44px; border-radius: 22px; font-size: 18px; }
+body.touch .vols { gap: 0; }
+body.touch .vol input { height: 40px; margin: 0; }
+body.touch .kit-styles button, body.touch .kit-tools button { min-height: 40px; }
+body.touch button.link { min-height: 40px; }
+@media (max-width: 700px), (max-height: 520px) {
+  .screen { padding-left: calc(12px + var(--sl)); padding-right: calc(12px + var(--sr)); }
+  .top-left { left: calc(6px + var(--sl)); }
+  .log { left: calc(6px + var(--sl)); right: calc(6px + var(--sr)); }
+  .compass { right: calc(8px + var(--sr)); }
+  .compass:not(.hidden) ~ .log { right: calc(100px + var(--sr)); }
+  .panel:not(.range) { padding-left: calc(14px + var(--sl)); padding-right: calc(14px + var(--sr)); }
+  .actbar { left: calc(50% + (var(--sl) - var(--sr)) / 2); width: calc(100vw - 12px - var(--sl) - var(--sr)); }
+  .ab { width: calc((100vw - 28px - var(--sl) - var(--sr)) / 7); }
+  body.touch .sndbadge { right: calc(8px + var(--sr)); }
+}
+/* Sideways there's little height: the title on one line, the kit's foot in one row, and the day's words clear of it. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .title-card:has(#new) { gap: 8px; }
+  .title-card:has(#new) h1 { font-size: min(3.4rem, 15vh); white-space: nowrap; }
+  .kit-foot { flex-wrap: nowrap; padding: 6px 10px; }
+  .kit-foot .kit-sum { flex: 1 1 auto; min-width: 0; }
+  .kit-foot > .small { flex: 0 1 auto; }
+  .kit-foot .big { width: auto; flex: none; padding: 11px 26px; }
+}

@@ -32,6 +32,10 @@ describe('keeping it smooth', () => {
     expect(new Pace(store, false, 101).half).toBe(true); expect(new Pace(store, false, 102).half).toBe(false);
     expect(new Pace(store, false, 102).level).toBe(p.level);
   });
+  it('draws at most 60 a second on a phone, whatever its screen can show, and as many as it can anywhere else', () => {
+    const drawn = (hz: number, phone: boolean) => { const p = make(null, phone).p; let last = 0, n = 0; for (let i = 1; i <= hz; i++) { const t = i * 1000 / hz + (i % 2 ? 0.3 : -0.3); if (!p.skip(t - last)) { last = t; n++; } } return n; };
+    expect(drawn(60, true)).toBe(60); expect(drawn(120, true)).toBe(60); expect(drawn(144, true)).toBe(72); expect(drawn(90, true)).toBe(90); expect(drawn(120, false)).toBe(120); expect(drawn(144, false)).toBe(144);
+  });
   it('starts a slow device near where it will settle, and leaves a quick or a known one alone', () => {
     const slow = make(null, false); slow.p.guess(70); expect(slow.p.half).toBe(true); expect(slow.p.level).toBe(4); expect(slow.saved()).toBe('4'); // (a guess of half speed isn't kept for tomorrow)
     const quick = make(null, false); quick.p.guess(9); expect(quick.p.level).toBe(0); expect(quick.p.half).toBe(false); expect(quick.p.fresh).toBe(false);
