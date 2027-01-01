@@ -39,6 +39,7 @@ export class Ui3D extends Ui {
   }
   readonly music = music;
   protected readonly doors = true;
+  protected readonly fromOutside = true;
   protected readonly pane = new WindowFrost();
   /** The music's own volume, under the shared three. */
   private musicVolume(vols: Element) {

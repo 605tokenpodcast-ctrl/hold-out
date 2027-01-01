@@ -697,6 +697,8 @@ export class Ui {
     if (this.game && !this.touring && !this.elsewhere) writeSave(this.game.s);
   }
 
+  /** Whether a shelter you can step into is seen from outside till you do, as in the 3D game: you're at it then, not in it. */
+  protected readonly fromOutside: boolean = false;
   /** #245: whether a cabin's door can be seen to open and shut here. Not in this game, so its job isn't on the menu; the 3D game shows it. */
   protected readonly doors: boolean = false;
   /** Owner, Dec 16: in the room view of a shelter, only indoor jobs (no felling trees from inside the A-frame). */
@@ -791,8 +793,10 @@ export class Ui {
     const sb = $('#shelter');
     sb.className = 'shelter' + (inside ? ' in' : nearShelter ? ' out' : '');
     const nb = (t: string) => SHELTER_SHORT[t].replace('-', '\u2011'); // a non-breaking hyphen keeps "A-frame" on one line
+    // (on a narrow phone it breaks before the fire, not in the middle of it)
     const whose = this.touring ? `${this.touring.name}'s` : 'your'; // #124: on a tour it's their camp
-    sb.textContent = inside ? `⛺ In ${whose} ${nb(inside.type)}${SHOW_VITALS ? ` · +${g.shelterWarmth(inside)}°` : ''}${g.fireInside(inside) ? ` · 🔥 fire ${HEARTHS.includes(inside.type) ? 'inside' : 'in front'}` : ''}`
+    const beside = this.fromOutside && !!this.scene?.enterable() && !this.scene.inside; // standing at its door: it keeps the weather off you, but what you see is the outside of it
+    sb.textContent = inside ? `⛺ ${beside ? 'At' : 'In'} ${whose} ${nb(inside.type)}${beside && !this.touring ? ', sheltered' : ''}${SHOW_VITALS ? ` · +${g.shelterWarmth(inside)}°` : ''}${g.fireInside(inside) ? `\u00a0· 🔥\u00a0fire\u00a0${HEARTHS.includes(inside.type) ? 'inside' : 'in\u00a0front'}` : ''}`
       : nearShelter ? `⛺ Outside ${whose} ${nb(nearShelter.type)}` : '';
     $('#phase').textContent = seasonLine(phaseOf(g.season), iceState(g.season), 22 - g.season, winterNow(s.seed, g.day, g.sky));
     // #84: a line now and then about how you feel, when something gets worse. Words only, never the sim log.
