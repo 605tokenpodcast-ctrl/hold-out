@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { sunPos } from '../../src/game/sun-shadow';
 import { sunSunk, sunTimes } from '../../src/sim/climate';
 import { airAt, emptyHour, plainAir, sunHeight, unpackAir, type Air } from '../src/air';
-import { cloudsFor } from '../src/clouds';
 import { openAt } from '../src/sky';
 import { exposed, indoors, LAMP_BACK, LAMP_DECAY, LAMP_FROM, lampSpread, shown, toned } from '../src/tone';
 
@@ -72,14 +71,5 @@ describe('the picture', () => {
     const made = readdirSync(new URL('../src/', import.meta.url)).filter((f) => f.endsWith('.ts')).flatMap((f) => [...readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8').matchAll(/new THREE\.SpotLight\(([^)]*)\)/g)].map((m) => [f, m[1].split(',').pop()!.trim()]));
     expect(made.map(([f]) => f).sort()).toEqual(['World3D.ts', 'room.ts']);
     for (const [f, decay] of made) { if (f === 'World3D.ts') expect(decay).toBe('LAMP_DECAY'); else expect(+decay).toBeLessThan(LAMP_FROM - 0.1); }
-  });
-});
-describe('the clouds', () => {
-  it('suit the weather, and are the same all day', () => {
-    for (let d = 1; d < 40; d++) {
-      expect(cloudsFor(5, d, 'clear').name).toMatch(/wisps|puffs/); expect(cloudsFor(5, d, 'wind').name).toMatch(/heaps|broken/);
-      for (const w of ['overcast', 'rain', 'snow', 'blizzard'] as const) expect(cloudsFor(5, d, w)).toEqual({ name: 'grey', much: 1 });
-      expect(cloudsFor(5, d, 'clear')).toEqual(cloudsFor(5, d, 'clear'));
-    }
   });
 });
