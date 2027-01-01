@@ -24,7 +24,7 @@ import { packed, slushAt } from '../../src/sim/winter';
 import { wadeDepth } from '../../src/game/far-look';
 import { view } from '../../src/game/textures';
 import { needsOf, stateOf, type Needs } from './needs';
-import { bodyLook, bodyMotion, limpRate, thirstDip } from '../../src/game/body';
+import { bodyLook, bodyMotion, thirstDip } from '../../src/game/body';
 import { breathGap, breathLook } from '../../src/game/cold-look';
 import { buffet, windHere } from '../../src/game/site-look';
 import { conditionMix, fireFall, squelch } from '../../src/ui/sound-mix';
@@ -61,8 +61,11 @@ import { freeFur } from './fur';
 import { Stalk, findPlace } from './stalk';
 import { handsOn } from '../../src/sim/hunting';
 import { shod } from '../../src/sim/hides';
-import { footAt, running } from './gait';
-import { Person, strideRate, type PersonState } from './people';
+import { running } from './gait';
+import { Person, type PersonState } from './people';
+import { Coast, Swing } from './coast';
+import type { Going, Landing } from './walker';
+import { SOON } from './walks';
 import { undone } from './undone';
 import { Clothes } from './worn';
 import { bearing, lifting, type Bearing } from './carry';
@@ -170,7 +173,7 @@ export default class World3D implements World {
   private get lying() { return (this.task ?? this.left)?.act?.doing.act.low === 'lie'; }
   private goal: Goal | null = null;
   private mark!: THREE.Mesh;
-  private lastTile = -1; private minuteAcc = 0; private saveAcc = 0; private stride = 0; private speed = 0; private gain = 0; private heading = { x: 0, y: 0 }; private lastStep = 0; private lastPrint = { x: 0, y: 0, left: false };
+  private lastTile = -1; private minuteAcc = 0; private saveAcc = 0; private gain = 0; private heading = { x: 0, y: 0 };
   private mirror!: Mirror; private painted!: Shore; private frames = 0; private ready = false; private soon!: Ahead;
   private seasonKey = '';
 
@@ -366,7 +369,7 @@ export default class World3D implements World {
   }
   private place() {
     const s = this.stalk?.place ?? this.g.s, G = this.gave, far = Math.hypot(s.x * S - this.me.x, s.y * S - this.me.z) > 3; this.me.set(s.x * S, this.floor(s.x, s.y), s.y * S);
-    if (far || this.stalk || this.room || this.g.s.exit) G.x = G.z = 0; // (somewhere else all at once: the step you took for a job stays behind)
+    if (far || this.stalk || this.room || this.g.s.exit) { G.x = G.z = 0; this.coast.still(); } // (somewhere else all at once: the step you took for a job stays behind)
     this.own.copy(this.me); if (G.x || G.z) { this.own.x += G.x; this.own.z += G.z; this.own.y = this.floor(this.own.x / S, this.own.z / S); }
   }
 
@@ -483,7 +486,7 @@ export default class World3D implements World {
   }
 
   /** Trunks, rocks, fires and walls: the way you're pushing bends round them. */
-  private solidsNear(out: { x: number; z: number; r: number }[]) {
+  private solidsNear(out: { x: number; z: number; r: number }[], at: { x: number; y: number; z: number } = this.own) {
     const g = this.g; out.length = 0;
     for (let y = g.ty - 1; y <= g.ty + 1; y++) for (let x = g.tx - 1; x <= g.tx + 1; x++) {
       if (!g.inBounds(x, y)) continue;
@@ -493,16 +496,16 @@ export default class World3D implements World {
         if (r) { const sp = this.plants.spots.get(o.id)!; out.push({ x: sp.x, z: sp.z, r: r * sp.s }); }
       }
     }
-    for (const c of this.camp.solids) if (Math.hypot(c.x - this.own.x, c.z - this.own.z) < c.r + 2) out.push(c);
+    for (const c of this.camp.solids) if (Math.hypot(c.x - at.x, c.z - at.z) < c.r + 2) out.push(c);
     // A shelter's walls, square at the corners: they're drawn whole now (./eye.ts), so there's no walking through them.
-    for (const c of this.camp.hulls) { const w = wallBy(c, this.own.x, this.own.z, this.own.y - this.drifts.at(this.own.x / S, this.own.z / S) - c.y); if (Math.hypot(w.x - this.own.x, w.z - this.own.z) < w.r + 2) out.push(w); }
+    for (const c of this.camp.hulls) { const w = wallBy(c, at.x, at.z, at.y - this.drifts.at(at.x / S, at.z / S) - c.y); if (Math.hypot(w.x - at.x, w.z - at.z) < w.r + 2) out.push(w); }
   }
   private near: { x: number; z: number; r: number }[] = [];
   private avoid(mx: number, my: number): { x: number; y: number } {
-    this.solidsNear(this.near);
+    this.solidsNear(this.near, this.me); // (as the rules have you, wherever you're drawn)
     let l = Math.hypot(mx, my) || 1, x = mx / l, y = my / l;
     for (let pass = 0; pass < 2; pass++) for (const c of this.near) {
-      const dx = this.own.x - c.x, dz = this.own.z - c.z, d = Math.hypot(dx, dz) || 0.01, gap = d - c.r - 0.27;
+      const dx = this.g.s.x * S - c.x, dz = this.g.s.y * S - c.z, d = Math.hypot(dx, dz) || 0.01, gap = d - c.r - 0.27;
       if (gap > 0.18) continue;
       const nx = dx / d, nz = dz / d, into = -(x * nx + y * nz);
       if (into > 0) {
@@ -801,26 +804,29 @@ export default class World3D implements World {
       // (A trunk or a kill you're at yourself isn't in your own way.)
       if (to && !(by = A.by ?? null)) { const q = round(here, to, near.filter((c) => Math.hypot(c.x - A.x, c.z - A.z) > 0.15 || c.r < W.far - 0.1), free); if (q === 'shut') to = null; else by = q; }
     }
-    if (!to) return 0;
-    const it = R ? R.wayTo(here, to) : new Way(here, to, by); T.way = { it, t0: performance.now() }; return it.wait;
+    if (!to) return !R && this.coast.rolling > 0.8 ? 400 : 0; // (time to come to a stand)
+    const it = R ? R.wayTo(here, to) : new Way(here, to, by, this.coast.v); T.way = { it, t0: performance.now() }; return it.wait;
   }
+  /** Something has come up. You aren't stopped dead by it, unless it's work for your hands where you are. */
+  private pullUp(dt: number) { if (this.nearing) return; this.going.on = false; if (this.task?.way || this.g.s.exit || this.stalk || this.room || this.task && this.now >= (this.task.act?.t0 ?? Infinity)) { this.coast.still(); this.swing.still(); } else { this.aim(dt, false, null); this.glide(dt, 0, 0, false, 0, 0); } }
   /** Each frame: along that way, with a step for each stride of it; round to face the work; and the eye a little to one side, so that your own back isn't before it (unless you've just looked about, or asked for less motion). */
   private nearing = false;
   private approach(dt: number, still: boolean) {
     const T = this.task, W = T?.way, R = this.room, G = this.gave; this.nearing = false;
     if (T && W && !(this.now - W.t0 > W.it.ms + 60 && this.arrived)) {
       const p = W.it.at(this.now - W.t0); this.arrived = this.now - W.t0 >= W.it.ms;
-      if (R) { R.pos.x = p.x; R.pos.z = p.z; } else { G.x = p.x - this.me.x; G.z = p.z - this.me.z; this.place(); }
+      if (R) { R.pos.x = p.x; R.pos.z = p.z; } else { const o = this.sweep(T, W.it, this.now - W.t0, p); G.x = o.x - this.me.x; G.z = o.z - this.me.z; this.place(); }
       this.yaw += turnBy(this.yaw, p.yaw) * Math.min(1, dt * 11);
-      if (W.it.walked && p.v > 0.35) { this.nearing = true; this.step(dt, p.v); if (!R) this.print(); }
+      if (W.it.walked && p.v > 0.35) {
+        this.nearing = true; this.going.on = true; const t0 = this.now - W.t0, O = R ? R.at : this.me, o = R ? { x: O.x - p.x, z: O.z - p.z } : { x: 0, z: 0 };
+        this.whither = () => SOON.map((t) => { const a = W.it.at(t0 + t * 1000), q = R ? a : { ...this.sweep(T, W.it, t0 + t * 1000, a), yaw: a.yaw }; return { x: q.x + o.x, z: q.z + o.z, yaw: q.yaw }; });
+      } else this.going.on = false;
     } else {
       this.arrived = false;
       if (W) this.yaw += turnBy(this.yaw, W.it.to.yaw) * Math.min(1, dt * 12);
       else if (T?.at && !R) { const dx = T.at.x - this.own.x, dz = T.at.z - this.own.z; if (Math.hypot(dx, dz) > 0.25) this.yaw += turnBy(this.yaw, facing(dx, dz) - T.round) * Math.min(1, dt * 12); }
-      // Off again, where you're drawn comes back to where you are.
-      const l = Math.hypot(G.x, G.z); if (l && this.walking) { const k = Math.max(0, l - dt * 1.5) / l; G.x *= k; G.z *= k; this.place(); }
     }
-    if (!this.nearing && !this.walking) { this.stride = 0; this.speed = 0; }
+    if (T && !this.nearing) this.going.on = false;
     const N = T ?? this.aside; if (N && N.face !== null && !W) this.yaw += turnBy(this.yaw, N.face) * Math.min(1, dt * 6.5);
     // The eye leans in a little to watch, and out again after.
     const low = N?.act?.doing.act.low, near = !still && !!N?.act && !this.nearing, C = this.cam, e = Math.min(1, dt * (near ? 2.4 : 1.3)); C.near += ((near ? 1 : 0) - C.near) * e; C.low += ((near && low ? low === 'stoop' ? 0.45 : 1 : 0) - C.low) * e;
@@ -829,6 +835,12 @@ export default class World3D implements World {
     // To whichever side is nearer; but not to the side your pack stands on, if it needn't.
     if (!T.side) { const first = T.pack ? 1 : now > 0 ? 1 : -1, open = (s: number) => this.openTo(-yaw + s * SIDEWAYS); T.side = Math.abs(now) > SIDEWAYS && Math.abs(now) < BEYOND && now * first > 0 ? 9 : open(first) ? first : open(-first) ? -first : open(first * 0.6) ? first * 0.6 : open(first * -0.6) ? first * -0.6 : 9; }
     if (T.side < 9) { const off = turnBy(c.yaw, -yaw + T.side * (now * T.side > BEYOND - 0.35 ? BEYOND - 0.35 : SIDEWAYS)); if (Math.abs(off) < 2.4) c.yaw += off * Math.min(1, dt * 2.2); }
+  }
+  /** Where you are on that way with the speed you came with, but not into what you've come to. */
+  private sweep(T: Task, it: Way, ms: number, p: { x: number; z: number }) {
+    const o = it.swept(ms), q = { x: p.x + o.x, z: p.z + o.z }; if (!o.x && !o.z) return q;
+    for (const c of T.at ? [...this.near, T.at] : this.near) { const dx = q.x - c.x, dz = q.z - c.z, d = Math.hypot(dx, dz) || 0.01, r = Math.min(c.r + 0.24, Math.hypot(p.x - c.x, p.z - c.z)); if (d < r) { q.x += dx / d * (r - d); q.z += dz / d * (r - d); } }
+    return this.standable(q.x, q.z) ? q : { x: p.x, z: p.z };
   }
   /** Which way to turn for a job that's done wherever you are: side-on to the eye or a little more, so that your hands are seen and not your back, by as little as will do it; and with your pack off, so that you're between it and the eye and not behind it. */
   private sideOn(T: Task, by: number): number {
@@ -1090,7 +1102,7 @@ export default class World3D implements World {
     this.hits(); if (this.busy) this.tend(dt * 1000);
     this.stepRides(real, paused ? 0 : dt);
     const free = !(s.exit || this.busy || paused);
-    if (free) this.play(dt, ms); else { this.walking = false; this.gain = 0; if (!this.nearing) this.stride = this.speed = 0; }
+    if (free) this.play(dt, ms); else { this.walking = false; this.gain = 0; this.pullUp(dt); }
     // #130: the compass needle turns with the view (busy or not), not with the HUD's slow redraw.
     this.bearings();
     (this.ui as Ui & { compass?: () => void }).compass?.();
@@ -1115,33 +1127,32 @@ export default class World3D implements World {
     if (this.keys.has('arrowright')) this.turn(dt * 2.1, 0);
     let { mx, my, throttle } = hold ? { mx: 0, my: 0, throttle: 0 } : this.moveInput();
     if (this.room) {
-      const go = mx || my; this.walking = !!go;
+      const on = !!(mx || my), wx = mx, wy = my; ({ mx, my, throttle } = this.momentum(mx, my, throttle, dt, false));
+      const go = mx || my; this.walking = !!go; this.coast.still(); this.aim(dt, on, go ? facing(mx, my) : null);
       if (go) {
-        const p = this.room.pos, x = p.x, z = p.z, out = this.room.walk(mx, my, throttle, dt);
-        this.yaw += turnBy(this.yaw, facing(mx, my)) * Math.min(1, dt * 9); this.step(dt, Math.hypot(p.x - x, p.z - z) / Math.max(dt, 0.001));
+        const p = this.room.pos, x = p.x, z = p.z, out = this.room.walk(mx, my, throttle, dt), went = Math.hypot(p.x - x, p.z - z) / Math.max(dt, 0.001), l = Math.hypot(wx, wy) || 1;
+        this.going.on = this.headway(dt, on, went); const v = on ? went / Math.max(0.3, this.gain) : 0;
+        const R = this.you.root;
+        this.whither = () => { const q = this.swing.ahead(SOON, this.yaw, this.toward); return SOON.map((t, i) => ({ x: R.position.x + wx / l * v * t, z: R.position.z + wy / l * v * t, yaw: q[i] })); };
         if (out) this.leaveShelter();
-      } else this.speed = 0;
+      } else this.going.on = false;
       this.pass(dt, ms, false);
       return;
     }
     if (hold && this.visit) this.yaw += turnBy(this.yaw, facing(this.visit.plan.stop.x - s.x, this.visit.plan.stop.y - s.y)) * Math.min(1, dt * 5);
-    const frozen = g.atLimit() && !this.ui.touring;
+    const frozen = g.atLimit() && !this.ui.touring, on = !frozen && !!(mx || my), wx = mx, wy = my, x0 = s.x, y0 = s.y;
     ({ mx, my, throttle } = this.momentum(mx, my, throttle, dt, frozen));
     if ((mx || my) && !frozen) { const v = this.avoid(mx, my); mx = v.x; my = v.y; }
     const moving = !frozen && (mx !== 0 || my !== 0);
     if (moving) {
-      const x = s.x, y = s.y;
-      const was = this.lastTile;
+      const x = x0, y = y0, was = this.lastTile;
       this.lastTile = walkFrame(g, mx, my, throttle, dt, this.lastTile);
       if (this.lastTile !== was && was >= 0) { this.tracks.stepOn(g.tx, g.ty); this.setMarks(); }
-      this.yaw += turnBy(this.yaw, facing(mx, my)) * Math.min(1, dt * 9);
-      this.step(dt, Math.hypot(s.x - x, s.y - y) * S / Math.max(dt, 0.001));
       // The view swings round behind you as you go, unless you've just looked about.
       const way = Math.atan2(s.x - x, -(s.y - y)), off = turnBy(this.cam.yaw, way);
       if (Math.hypot(s.x - x, s.y - y) > 1e-4 && this.now - this.cam.lookAt > 1400 && Math.abs(off) < 2.2) { const by = off * Math.min(1, dt * 0.75 * throttle); if (this.openTo(this.cam.yaw + by)) this.cam.yaw += by; }
-      this.print();
-    } else { this.stride = 0; this.speed = 0; }
-    this.walking = moving;
+    }
+    this.walking = moving; this.aim(dt, on, moving ? facing(mx, my) : null); this.glide(dt, (s.x - x0) * S, (s.y - y0) * S, on, wx, wy);
     if (this.goal) this.followGoal(dt);
     this.pass(dt, ms, moving);
   }
@@ -1169,30 +1180,68 @@ export default class World3D implements World {
     this.saveAcc += dt;
     if (this.saveAcc > 10) { this.saveAcc = 0; this.ui.save(); }
   }
-  /** One stride at this speed (metres a second): legs, and a footstep as each foot lands. */
-  private step(dt: number, speed: number) {
-    const g = this.g, m = bodyMotion(g.s.survivor, g.s.frostbite), f = Math.floor(this.stride / (Math.PI / 2)) % 4;
-    this.speed += (speed - this.speed) * Math.min(1, dt * 14);
-    this.stride += dt * strideRate(Math.max(0.5, this.speed), this.laden) * m.cadence * (m.limp ? limpRate(f) : 1);
-    const n = Math.floor(this.stride / Math.PI + 0.5);
-    if (n !== this.lastStep) { quicken(running(this.speed, this.laden)); if (this.room) stepIn(this.room.walled, m.limp && n % 2 === 1, squelch(g.s.survivor.wetness)); else sound.walk(g, m.limp && n % 2 === 1, this.far.drags); tread(this.laden, n % 2 === 1); }
-    if (n !== this.lastStep) this.landed = n;
-    this.lastStep = n;
+  // ---- Where you're drawn as you go (coast.ts), and what your legs are told of it (walker.ts). Looks only: the rules have you where they have you.
+  private readonly coast = new Coast(); private readonly swing = new Swing(); private toward = 0; private stuck = 0;
+  private whither: Going['ahead'] = () => []; private readonly going: Going = { on: false, ahead: () => this.whither() };
+  /** You come round to face the way you go, and have done with turning as you come to a stand. */
+  private aim(dt: number, on: boolean, want: number | null) {
+    if (want !== null) this.toward = want; else if (!on && this.coast.rolling < 0.05 && Math.abs(turnBy(this.yaw, this.toward)) < 0.05 || !this.you.walker.on) { this.toward = this.yaw; this.swing.still(); return; }
+    this.yaw = this.swing.to(dt, this.yaw, this.toward);
   }
-  /** The step that has just come down (its number: even is the right foot), till it has left its print. */
-  private landed = 0;
-  private print() {
-    const g = this.g, s = { x: g.s.x + this.gave.x / S, y: g.s.y + this.gave.z / S }, lp = this.lastPrint, d = Math.hypot(s.x - lp.x, s.y - lp.y);
-    if (!this.landed || d < 0.12) return;
-    const ang = Math.atan2(s.y - lp.y, s.x - lp.x), left = this.landed % 2 === 1, go = Math.max(0.5, this.speed), ahead = -footAt(0, go, 0, 1, this.laden).z / S;
-    this.landed = 0;
-    this.lastPrint = { x: s.x, y: s.y, left };
-    if (d > 1.9) return; // a worn-out stride at full speed is a step and a half
-    const kind = printKind(snowCover(g.season), g.tileAt(g.tx, g.ty), Tile.Sand, Tile.Bog, g.tileAt(g.tx, g.ty) !== Tile.Rock ? dampOf((a, b) => g.tileAt(a, b), g.tx, g.ty) : 0);
-    if (!kind || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(g.tx, g.ty)) && snowCover(g.season) < 0.4) return;
-    const shoe = this.shod(), k = (left ? -1 : 1) * (shoe ? 0.06 : mix(0.036, 0.022, running(go, this.laden)));
-    this.tracks.add(s.x - Math.sin(ang) * k + Math.cos(ang) * ahead, s.y + Math.cos(ang) * k + Math.sin(ang) * ahead, ang, kind === 'soft', shoe, kind !== 'soft' && g.crust(), this.laden);
+  /** Whether you're getting anywhere: up against something, you stand there. */
+  private headway(dt: number, on: boolean, v: number) { this.stuck = !on || v > 0.05 ? 0 : this.stuck + dt; return on && this.stuck < 0.15; }
+  /** The rules have moved you (dx, dz) metres; you mean to go (wx, wy). */
+  private glide(dt: number, dx: number, dz: number, on: boolean, wx: number, wy: number) {
+    const s = this.g.s, G = this.gave, C = this.coast, X = s.x * S, Z = s.y * S, q = this.goal, left = on && q ? this.toGo(q) : undefined;
+    if (!on && !dx && !dz && !C.rolling) { this.going.on = false; return; }
+    this.solidsNear(this.near); const r = Math.hypot(dx, dz), ahead = !on || !r || this.standable(X + dx / r, Z + dz / r) && !this.near.some((c) => Math.hypot(X + dx / r * 0.6 - c.x, Z + dz / r * 0.6 - c.z) < c.r + 0.5); // (room to come to a stand in)
+    C.step(dt, dx, dz, on, G, (at, was) => this.clear(X, Z, at, was, dt, on), left, ahead);
+    const go = this.going.on = this.headway(dt, on, Math.hypot(dx, dz) / Math.max(dt, 0.001)), l = Math.hypot(wx, wy) || 1, v = go ? Math.max(C.led, this.you.walker.on ? 0 : Math.hypot(dx, dz) / Math.max(dt, 0.001)) / Math.max(0.3, this.gain) : 0;
+    this.whither = () => { const at = C.ahead(SOON, G, wx / l * v, wy / l * v, go, left), y = this.swing.ahead(SOON, this.yaw, on ? facing(wx, wy) : this.toward); return at.map((a, i) => ({ x: X + G.x + a.x, z: Z + G.z + a.z, yaw: y[i] })); };
   }
+  /** How far it is to where a tapped walk ends, metres: to that spot, or to within a step of a thing. */
+  private toGo(q: Goal) {
+    const s = this.g.s; if (q.kind !== 'spot') return Math.max(0, Math.hypot(q.at.x - s.x, q.at.y - s.y) * S - 1);
+    let l = 0, x = s.x, y = s.y; for (const p of q.path) { l += Math.hypot(p.x - x, p.y - y); x = p.x; y = p.y; } return l * S;
+  }
+  /** Drawn where you couldn't stand: out of a trunk or a wall sideways; and not far into the water, or over a drop. */
+  private clear(X: number, Z: number, at: { x: number; z: number }, was: { x: number; z: number }, dt: number, on: boolean) {
+    if (Math.abs(at.x) + Math.abs(at.z) < 0.02) return;
+    const far = Math.hypot(at.x, at.z) > 1.25; let up = false;
+    for (const c of this.near) {
+      const dx = X + at.x - c.x, dz = Z + at.z - c.z, d = Math.hypot(dx, dz) || 0.01, full = Math.min(c.r + 0.24, Math.hypot(X - c.x, Z - c.z)), r = full * (1 - this.hung); // (but no further out than you are yourself)
+      up ||= d < full + 0.02;
+      if (d < r) { at.x += dx / d * (r - d); at.z += dz / d * (r - d); continue; }
+      const in0 = X + was.x - c.x, in1 = Z + was.z - c.z, d0 = Math.hypot(in0, in1) || 0.01, over = (d0 - d) - dt * Math.sqrt(2 * 32 * Math.max(0, d0 - r)); // (you see it coming, and give way in good time)
+      if (over > 0) { at.x += dx / d * over; at.z += dz / d * over; }
+    }
+    this.hung = clamp(this.hung + (up ? far ? dt : 0 : -dt) / 0.4); // (left behind on the far side of it, by a job you went round it for, say: through it you go, sooner than be lost)
+    const fine = this.standable(X + at.x, Z + at.z); this.barred = clamp(this.barred + (fine ? -dt : dt) / 0.12); if (fine && !this.barred) return;
+    if (!on && !fine && this.standable(X + was.x, Z + was.z)) { at.x = was.x; at.z = was.z; return; }
+    const k = Math.max(0, 1 - dt * 8 * this.barred); at.x *= k; at.z *= k; // (over to where you are, before you've cut much of the corner)
+  }
+  private barred = 0; private hung = 0;
+  /** Whether you could be there, and not over a drop from where the rules have you (metres). */
+  private standable(x: number, z: number) {
+    const s = this.g.s; return this.g.canWalk(Math.floor(x / S), Math.floor(z / S)) && Math.abs(this.floor(x / S, z / S) - this.floor(s.x, s.y)) < 0.6 + 0.7 * Math.hypot(x - s.x * S, z - s.y * S);
+  }
+  /** A foot has come down: it's heard, if you're going, and leaves its print. */
+  private trod(F: Landing) {
+    const g = this.g, left = F.foot === 0, limp = bodyMotion(g.s.survivor, g.s.frostbite).limp && left;
+    if (F.v > 0.3 && !this.stalk) { quicken(running(F.v, this.laden)); if (this.room) stepIn(this.room.walled, limp, squelch(g.s.survivor.wetness)); else sound.walk(g, limp, this.far.drags); tread(this.laden, left); this.steps++; this.lastFoot = left ? -0.09 : 0.09; }
+    if (!this.room && !this.stalk && !g.s.exit) this.print(F, left);
+  }
+  private steps = 0; private lastFoot = 0;
+  private print(F: Landing, left: boolean) {
+    const g = this.g, x = F.x / S, y = F.z / S, was = this.prints[F.foot], tx = Math.floor(x), ty = Math.floor(y);
+    if (Math.hypot(x - was.x, y - was.y) < 0.05 || !g.inBounds(tx, ty)) return; // (in its own print)
+    was.x = x; was.y = y;
+    const t = g.tileAt(tx, ty), kind = printKind(snowCover(g.season), t, Tile.Sand, Tile.Bog, t !== Tile.Rock ? dampOf((a, b) => g.tileAt(a, b), tx, ty) : 0);
+    if (!kind || [Tile.Water, Tile.Deep, Tile.Creek].includes(t) && snowCover(g.season) < 0.4) return;
+    this.tracks.add(x, y, Math.atan2(-Math.cos(F.a), -Math.sin(F.a)), kind === 'soft', this.shod(), kind !== 'soft' && g.crust(), this.laden);
+  }
+  /** Where each foot left its last one (tiles). */
+  private prints = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
 
   private radioCall(free: boolean) {
     const r = this.radio;
@@ -1217,7 +1266,7 @@ export default class World3D implements World {
    */
   private turnedBy = 0;
   private facingYou(dt: number, at: THREE.Vector3): number {
-    const from = this.camera, show = this.you.tells && !this.walking && !this.task && !this.visit && !this.g.s.exit && !this.stalk && (this.room || this.sky.dark < 0.3);
+    const from = this.camera, show = this.you.tells && !this.walking && !this.you.walker.on && !this.task && !this.visit && !this.g.s.exit && !this.stalk && (this.room || this.sky.dark < 0.3);
     let want = 0;
     if (show) { const off = turnBy(this.yaw, Math.atan2(at.x - from.position.x, at.z - from.position.z)); want = Math.abs(off) > 0.65 ? off - Math.sign(off) * 0.65 : 0; }
     const step = turnBy(this.turnedBy, want) * Math.min(1, dt * (show ? 2.4 : 9)), most = dt * (show ? 1.9 : 12);
@@ -1263,8 +1312,8 @@ export default class World3D implements World {
   private drying = new Drying(); private clothes = new Clothes();
   /** You: where you stand, how you hold yourself, your breath. */
   private breath = { in: 1, out: 0, puffs: 0 }; private mouth = new THREE.Vector3(); private ahead = new THREE.Vector3();
-  /** How far down in deep snow you stand (metres), and the last step that shook snow off your legs. */
-  private sunk = 0; private shaken = 0;
+  /** How far down in deep snow you stand (metres). */
+  private sunk = 0;
   /** Seconds you've stood with nothing in hand. */
   private stood = 0;
   private figure(dt: number) {
@@ -1280,10 +1329,10 @@ export default class World3D implements World {
     const D = this.doing; this.approach(dt, !!still);
     const W = this.task, go = this.walking || this.nearing, lit = !!D && D.wait <= 0, A = (W ?? this.aside)?.act, depth = this.room || this.lying || s.exit || D ? 0 : wadeDepth(g);
     const busy = !!D || !!W && !this.nearing, shoe = this.shod() && !D, under = this.room || this.lying || s.exit ? 0 : Math.min(busy ? 0.05 : 1, this.tracks.under(this.own.x / S, this.own.z / S, shoe)), down = Math.max(sunkBy(depth, busy), under); this.sunk += (down - this.sunk) * Math.min(1, dt * (go ? 6 : 9));
-    if (under && !go && !depth && !this.stalk) this.tracks.stand(this.own.x / S, this.own.z / S, Math.atan2(-Math.cos(this.yaw), -Math.sin(this.yaw)), under, shoe);
+    if (under && !go && !this.you.walker.on && !depth && !this.stalk) this.tracks.stand(this.own.x / S, this.own.z / S, Math.atan2(-Math.cos(this.yaw), -Math.sin(this.yaw)), under, shoe);
     if (this.room) this.atWork(this.room, !!still);
     const st: PersonState = {
-      stride: go ? this.stride : null, speed: this.speed, deep: go && !this.room ? Math.max(this.wading(), highStep(depth)) : 0, shoes: this.shod() && !D && !s.dry, /* (nobody kneels in snowshoes, or straps them on over socks) */ ground: this.room ? this.room.under : this.under, water: this.room ? undefined : this.pool, roof: this.room?.stoops, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now,
+      stride: null, speed: 0, going: this.going, deep: (go || this.you.walker.on) && !this.room ? Math.max(this.wading(), highStep(depth)) : 0, shoes: this.shod() && !D && !s.dry, /* (nobody kneels in snowshoes, or straps them on over socks) */ ground: this.room ? this.room.under : this.under, water: this.room ? undefined : this.pool, roof: this.room?.stoops, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now,
       work: D && lit ? { tool: TOOL[D.it.deed], strokes: D.it.strokes, thick: D.it.thick } : null, act: A && !lit && this.now >= A.t0 ? { doing: A.doing, ms: this.now - A.t0 } : null, sway: still || this.inside ? 0 : buffet(windHere(g.climate.weather, this.exposure()), this.now),
       // #142: frost gathers on the hood and shoulders in bitter air (°F), and melts off inside.
       rime: this.room ? 0 : clamp((8 - g.air) / 30), garb: this.clothes.of(g), tuck: s.tucked ? 1 : 0, open: undone(!!s.coatOpen, A && !lit && this.now >= A.t0 ? A.doing.name : '', this.now - (A?.t0 ?? 0)), bears: this.bears, laden: this.laden,
@@ -1293,11 +1342,10 @@ export default class World3D implements World {
     const R = this.you.root;
     if (this.room) R.position.copy(this.room.at); else { R.position.copy(this.own); R.position.y -= this.sunk; }
     R.rotation.y = this.yaw + this.facingYou(dt, R.position);
-    this.you.update(dt, this.now, st); this.hunt.wear(this.you, dt, !!this.room);
-    if (this.lastStep !== this.shaken) {
-      this.shaken = this.lastStep;
+    this.you.update(dt, this.now, st); const had = this.steps; for (const F of this.you.landings()) this.trod(F); this.hunt.wear(this.you, dt, !!this.room);
+    if (this.steps !== had) {
       const stir = depth || (under > 0.06 ? under * 1.4 : 0);
-      if (stir && go && !this.stalk) { const C = this.sky.near.col.value, c = mix(0.95, 0.75, this.sky.dark), l = this.lastStep % 2 ? -0.09 : 0.09; looseSnow(this.puffs, this.own.x + Math.cos(this.yaw) * l, this.own.y, this.own.z - Math.sin(this.yaw) * l, this.yaw, stir, [C.x * c, C.y * c, C.z * c]); }
+      if (stir && go && !this.stalk) { const C = this.sky.near.col.value, c = mix(0.95, 0.75, this.sky.dark), l = this.lastFoot; looseSnow(this.puffs, this.own.x + Math.cos(this.yaw) * l, this.own.y, this.own.z - Math.sin(this.yaw) * l, this.yaw, stir, [C.x * c, C.y * c, C.z * c]); }
     }
     // #260: wet clothes steam as a fire dries them, while you're there to be seen and at nothing else.
     if (this.walking || W || this.lying || this.stalk || (this.room && !this.room.showsYou)) this.drying.stop();
@@ -1321,7 +1369,7 @@ export default class World3D implements World {
   private *beasts(): Iterable<Creature> { if (this.stalk) yield this.stalk.creature; else { yield* this.animals.creatures(); yield* this.far.creatures(); } }
   private inBeam = new THREE.Vector3();
   /** What the animals' feet leave in the snow, each as it comes down. */
-  private steps() { for (const m of this.beasts()) { m.sinks ??= (x, z) => this.tracks.beastIn(m.kind, x / S, z / S); if (this.pressed.on) for (let F = m.fell, i = 0; i < F.length; i += 3) this.tracks.trodBy(m.kind, F[i] / S, F[i + 2] / S, Math.atan2(-Math.cos(m.root.rotation.y), -Math.sin(m.root.rotation.y))); } }
+  private trodden() { for (const m of this.beasts()) { m.sinks ??= (x, z) => this.tracks.beastIn(m.kind, x / S, z / S); if (this.pressed.on) for (let F = m.fell, i = 0; i < F.length; i += 3) this.tracks.trodBy(m.kind, F[i] / S, F[i + 2] / S, Math.atan2(-Math.cos(m.root.rotation.y), -Math.sin(m.root.rotation.y))); } }
   private beastAir(dt: number, C: THREE.PerspectiveCamera, wind: number) {
     const L = this.lamp, on = L.visible && L.intensity > 0, much = airMuch(pace.level, this.fast()), to = this.inBeam;
     this.airs.update(dt, this.beasts(), { temp: this.g.air, much, snow: (x, z) => looseAt(this.g, x / S, z / S), light: (at) => {
@@ -1422,7 +1470,7 @@ export default class World3D implements World {
     if (this.far.lay()) { this.marksKey = ''; this.setMarks(); }
     this.far.update(dt, C, { x: this.own.x, y: this.own.y - this.sunk, z: this.own.z, yaw: this.yaw, hip: 0.98, walking: this.walking, away: !!this.stalk || !!this.room }, !!this.stalk || !!g.s.quarry); this.tracks.update(dt); this.rubs.update(); this.mess.update();
     this.contact.stand(`${this.plants.picked}|${this.camp.built}|${this.drifts.rev}|${g.lakeFrozen()}`, () => this.still()); this.contact.move(this.moving());
-    this.steps(); this.beastAir(dt, C, wind); this.puffs.update(dt, wind * 3.4 + 0.15); this.sparks.update(dt, wind * 2.5); this.smoke.update(dt, wind * 3.4 + 0.15, this.camp.plumes, C.position, this.sky.smoke);
+    this.trodden(); this.beastAir(dt, C, wind); this.puffs.update(dt, wind * 3.4 + 0.15); this.sparks.update(dt, wind * 2.5); this.smoke.update(dt, wind * 3.4 + 0.15, this.camp.plumes, C.position, this.sky.smoke);
     this.drips.u.light.value = mix(1, 0.22, dark); this.drips.update(dt, s.exit || this.ui.paused() ? null : dripGap(g.air, snowCover(g.season)), this.wet);
     const day = g.day, hour = g.hour, shed = U.shed.value, going = shedNow(s.seed, day, hour + 1, g.sky) - shedNow(s.seed, day, hour, g.sky); // a day and a half to slide off: this is what an hour takes
     this.clumps.update(dt, s.exit || this.ui.paused() || this.fast() || pace.level > 3 ? null : clumpGap(U.snow.value, shed, U.wind.value, going * 24), this.snowy);
