@@ -550,6 +550,8 @@ export class Plants {
     const amb = new THREE.HemisphereLight(0xffffff, 0x8a8a8a, Math.PI);
     renderer.toneMapping = THREE.NoToneMapping; renderer.shadowMap.enabled = false;
     U.cut.value = 0; U.wind.value = 0;
+    const far = [...this.kinds.values()].filter((k) => k.far); scene.add(amb); // (their shaders are asked for all at once, as in World3D.makeShaders)
+    for (const k of far) for (const p of k.near) scene.add(new THREE.Mesh(p.geo, p.mat)); if (far.length) { renderer.setRenderTarget(far[0].far!.rt); renderer.compile(scene, new THREE.OrthographicCamera()); }
     for (const [name, k] of this.kinds) {
       if (!k.far) continue;
       scene.clear(); scene.add(amb);
