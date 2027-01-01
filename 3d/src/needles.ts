@@ -49,7 +49,7 @@ const ASIDE = '(step(0.4395, vMapUv.y) * (1.0 - step(0.7031, vMapUv.x) * step(0.
 /** `bumps`: with their own relief, which is for near by. `sheltered`: some of them may be dry. `tree`: a grown tree's, which have a picture of their own. */
 export function needleMat(p: Patch, bumps = true, sheltered = false, tree = false) {
   const more: Partial<Patch> = sheltered ? SHELTERED : {}, snow = SNOW.replace('ASIDE', tree ? ASIDE : '0.0');
-  return patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture(tree ? 'spruces' : 'needles'), ...(bumps ? relief(tree ? 'spruces_n' : 'needles_n') : {}), alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }), {
+  return patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture(tree ? 'spruces' : 'needles'), ...(bumps ? relief(tree ? 'spruces_n' : 'needles_n') : {}), alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }), { full: 0,
     ...p, ...more, soft: true, uniforms: { uLoad: { value: picture(tree ? 'spruces_s' : 'needles_s') }, ...p.uniforms }, pars: `uniform sampler2D uLoad;${more.pars ?? ''}`,
     // Needles shade each other: what lies deep in a bough gets little of the sun, and next to none comes through.
     through: 0.2, light: 'max(ndl, 0.0) * clamp(0.25 + 5.0 * dot(material.diffuseColor, vec3(0.333)), 0.25, 1.0)',

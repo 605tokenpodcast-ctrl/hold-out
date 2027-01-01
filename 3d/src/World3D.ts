@@ -12,7 +12,7 @@ import { Casts, castNow, finenessOf } from './casts';
 import { HOW } from './shade';
 import { Beam } from './beam';
 import { BeastAir, POOL, airMuch, looseAt } from './beastair';
-import { exposed, indoors, LAMP_DECAY } from './tone';
+import { exposed, FIRE_DECAY, indoors, LAMP_DECAY } from './tone';
 import { START_MINUTE } from '../../src/sim/state';
 import { RESOURCES, SHELTER_TYPES } from '../../src/sim/data';
 import { dampOf, exposureOf, isWater, Tile, type WorldObject } from '../../src/sim/world';
@@ -254,7 +254,7 @@ export default class World3D implements World {
     this.you = new Person('you', this.tex); rime(g, 9);
     this.you.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = !o.userData.small; o.receiveShadow = true; } });
     this.rides = new RideShow((x, y) => this.floor(x, y)); this.high = new RideShow((x, y) => this.floor(x, y)); this.rides.water = this.animals.water = this.camp.water = (x, z) => this.land.sea.heightAt(x, z);
-    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xff9f56, 0, 16, 1.7); this.fires.push(l); this.scene.add(l); }
+    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xff9f56, 0, 16, FIRE_DECAY); this.fires.push(l); this.scene.add(l); }
     this.lamp.castShadow = true; this.lamp.shadow = this.casts.shade as unknown as THREE.SpotLightShadow; this.sky.sun.shadow.autoUpdate = false;
     this.soon = new Ahead(renderer, this.scene, this.lamps(), () => this.coming());
     this.mark = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthTest: false, fog: false, toneMapped: false }));
@@ -1702,14 +1702,17 @@ export default class World3D implements World {
     // Night eyes: the darker it is, the longer the exposure, so a moonlit shore still reads.
     // And under close trees they open up a little more, slowly.
     this.wide += (mix(mix(1.2, 1.35, dark), 1, ease(0.2, 0.75, open)) - this.wide) * (this.frames ? Math.min(1, dt * 0.6) : 1);
-    this.sky.shot = 2.75 * this.wide * (1 - mix(0.50, 0.24, dark) * U.snow.value) * (1 - 0.08 * U.snow.value * this.sky.air.grey * (1 - this.sky.storm) * (1 - dark)); r.toneMappingExposure = exposed(this.sky.shot, dark); // under cloud snow is lit alike all over: any brighter and its hollows are lost
+    // And by a fire on snow they close a little, or the snow round it is one blank glare.
+    const hearth = this.fires[0], far = Math.hypot(hearth.position.x - this.camera.position.x, hearth.position.z - this.camera.position.z), lit = Math.min(1, hearth.intensity / 5);
+    this.glare += (lit * dark * U.snow.value * ease(15, 6, far) - this.glare) * (this.frames ? Math.min(1, dt * 0.8) : 1);
+    this.sky.shot = 2.75 * this.wide * (1 - 0.5 * this.glare) * (1 - mix(0.50, 0.24, dark) * U.snow.value) * (1 - 0.08 * U.snow.value * this.sky.air.grey * (1 - this.sky.storm) * (1 - dark)); r.toneMappingExposure = exposed(this.sky.shot, dark, lit * ease(32, 16, far)); // under cloud snow is lit alike all over: any brighter and its hollows are lost
     this.pressed.draw(r, this.own, C.position, this.tracks.played, this.grooves.till, `${this.drifts.rev}|${this.land.finerRev}`);
     this.frames++;
     // Under a storm's sky the sun throws next to no shadow, so there it's worked out only now and then.
     if (this.lit && this.frames % (this.sky.sun.intensity < 0.3 ? (pace.step.shadows === 2 && WIND.blow.value.x > 0.5 ? 2 : 8) : /* (swaying trees would jump about in their own shade) */ pace.step.shadows === 2 ? 1 : 2) === 0) this.sunCasts();
   }
   /** How far your eyes have opened for the shade you're in: 1 out in the open. */
-  private wide = 1;
+  private wide = 1; private glare = 0;
   /** The halo round what's bright (#174), and under it the air that wavers over the fires (#318), on a device with time to spare. */
   private halo(dark: number, warm: number, dt = 0) {
     if (!pace.step.glow || this.fast()) return;
@@ -1823,11 +1826,12 @@ export default class World3D implements World {
     const lead = this.casts.lead.step(dt, this.me, list, on > 0, !!this.stalk); if (lead > 0) list.unshift(...list.splice(lead, 1));
     // Sparks off a ferro rod, for the moment they fly.
     this.flash *= 0.8; if (this.flash > 0.03) list.splice(1, 0, { x: this.you.root.position.x - Math.sin(this.yaw) * 0.6, y: this.you.root.position.y + 0.1, z: this.you.root.position.z - Math.cos(this.yaw) * 0.6, color: 0xffe2b8, power: 4.5 * this.flash, reach: 3, flicker: 0 });
+    const less = 1 - 0.45 * U.snow.value; // snow throws back four times what bare ground does: by all of a fire's light it's a blank
     this.fires.forEach((l, i) => {
       const f = list[i];
       if (!f || Math.hypot(f.x - this.me.x, f.z - this.me.z) > 60) { l.intensity = 0; return; }
       l.position.set(f.x, f.y + 0.25, f.z); l.color.set(f.color); l.distance = f.reach * 1.5;
-      l.intensity = f.power * mix(0.12, 1, dark) * (1 + (Math.sin(t / 90) * 0.05 + Math.sin(t / 37) * 0.04 + Math.random() * 0.03) * (1 + 2.4 * f.flicker));
+      l.intensity = f.power * mix(0.12, 1, dark) * less * (1 + (Math.sin(t / 90) * 0.05 + Math.sin(t / 37) * 0.04 + Math.random() * 0.03) * (1 + 2.4 * f.flicker));
     });
     this.you.lamp.getWorldPosition(this.lamp.position);
     // Through your own eyes the beam starts past your hands, or it would blaze on them.
@@ -1836,8 +1840,8 @@ export default class World3D implements World {
     this.lamp.target.position.set(this.lamp.position.x - Math.sin(this.yaw) * 6, this.lamp.position.y - 1.5, this.lamp.position.z - Math.cos(this.yaw) * 6);
     const near = this.sky.near, hot = this.fires[0];
     near.lampAt.value.copy(this.lamp.position); near.lampTo.value.copy(this.lamp.target.position).sub(this.lamp.position).normalize(); near.lampK.value = on;
-    near.fire.value.set(hot.position.x, hot.position.y, hot.position.z, Math.min(1, hot.intensity / 30) * dark);
-    const far = Math.hypot(hot.position.x - this.me.x, hot.position.z - this.me.z); U.bounce.value.copy(hot.color).multiplyScalar(Math.min(0.25, hot.intensity * dark * mix(0.11, 0.18, U.snow.value) / (far * far + 10)));
+    near.fire.value.set(hot.position.x, hot.position.y, hot.position.z, Math.min(1, hot.intensity / less / 30) * dark);
+    const far = Math.hypot(hot.position.x - this.me.x, hot.position.z - this.me.z); U.bounce.value.copy(hot.color).multiplyScalar(Math.min(0.25, hot.intensity / less * dark * mix(0.11, 0.18, U.snow.value) / (far * far + 10)));
     U.bounce.value.r += 0.024 * dark; U.bounce.value.g += 0.029 * dark; U.bounce.value.b += 0.040 * dark; // and a little starlight, so you can always make yourself out
     // A light that's out still costs every pixel its sums: with none lit, leave them all out.
     let lit = this.lamps().some((l) => l.intensity > 0);

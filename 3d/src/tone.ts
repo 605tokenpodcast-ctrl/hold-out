@@ -24,19 +24,23 @@ const glsl = (m: number[][]) => `mat3(${[0, 1, 2].map((c) => m.map((r) => r[c].t
 
 const chunk = THREE.ShaderChunk as Record<string, string>, was = chunk.tonemapping_pars_fragment;
 chunk.tonemapping_pars_fragment = was.replace(/vec3 AgXToneMapping\( vec3 color \) \{[^]*?\n\}/, `vec3 AgXToneMapping( vec3 color ) {
-  float fire = smoothstep( 3.0, 8.0, color.r / max( color.b, 1e-6 ) ); // light this warm comes from a flame
+  float lit = floor( toneMappingExposure / 1024.0 ) / 8.0, hearth = lit * smoothstep( 1.0, 3.2, color.r / max( color.b, 1e-6 ) );
+  float fire = smoothstep( 3.0, 8.0, color.r / max( color.b, 1e-6 ) ) * lit; // light this warm comes from a flame, if there's one about (by any other light a red or yellow leaf has as little blue in it)
   color = ${glsl(IN)} * color * mod( toneMappingExposure, 16.0 );
   color = agxDefaultContrastApprox( clamp( log2( max( color, 1e-10 ) ) / ${SPAN.toFixed(1)} + ${(-MIN / SPAN).toFixed(6)}, 0.0, 1.0 ) );
-  float dim = floor( toneMappingExposure / 16.0 ) / 32.0, soft = min( dim, 1.0 ); if ( dim > 1.01 ) dim = 0.0; // past 1 is a room
+  float dim = floor( mod( toneMappingExposure, 1024.0 ) / 16.0 ) / 32.0, soft = min( dim, 1.0 ); if ( dim > 1.01 ) dim = 0.0; // past 1 is a room
   color = pow( max( color, 0.0 ), vec3( mix( ${DAY.punch.toFixed(3)}, ${PUNCH.toFixed(3)}, soft ) ) );
   float bright = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
   vec3 each = ( 1.0 - min( color, 1.0 ) ) * smoothstep( ${WHITE[0].toFixed(2)}, ${WHITE[1].toFixed(2)}, color ), whole = color / max( bright, 0.01 ) * ( 1.0 - min( bright, 1.0 ) ) * smoothstep( ${WHITE[0].toFixed(2)}, ${WHITE[1].toFixed(2)}, bright );
   color += mix( each, whole, smoothstep( ${WARM[0].toFixed(2)}, ${WARM[1].toFixed(2)}, color.r - color.b ) ) * ${DAY.white.toFixed(2)} * ( 1.0 - soft );
   bright = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
   if ( dim > 0.0 ) {
-    float dim0 = dim; dim *= ( 1.0 - smoothstep( 0.22, 0.60, bright ) ) * ( 1.0 - 0.75 * fire );
+    float dim0 = dim; dim *= ( 1.0 - smoothstep( 0.22, 0.60, bright ) ) * ( 1.0 - 0.75 * fire * smoothstep( 0.03, 0.14, bright ) ); // (and bright enough to be a flame's)
     color = mix( mix( vec3( bright ), color, mix( ${DAY.colour.toFixed(3)}, ${COLOUR.toFixed(3)}, dim0 ) ), dot( color, vec3( 0.06, 0.60, 0.34 ) ) * vec3( 0.86, 0.98, 1.16 ), dim * 0.72 );
   } else color = mix( vec3( bright ), color, mix( ${DAY.colour.toFixed(3)}, ${COLOUR.toFixed(3)}, soft ) );
+  // What's pale and lit by a flame is golden: the curve alone, which fades all that's bright, makes snow by a fire pink.
+  hearth *= smoothstep( 0.30, 0.65, bright ) * smoothstep( 0.40, 0.18, 1.0 - color.b / max( color.r, 1e-3 ) ); // (what has its own colour keeps it as it is)
+  color = mix( vec3( bright ), color, 1.0 + 0.45 * hearth ) * mix( vec3( 1.0 ), vec3( 1.01, 0.995, 0.90 ), hearth );
   color = pow( max( ${glsl(TO_AGX)} * color, 0.0 ), vec3( 2.2 ) );
   return clamp( ${glsl(TO_SRGB)} * color, 0.0, 1.0 );
 }`);
@@ -54,16 +58,24 @@ export const toned = chunk.tonemapping_pars_fragment !== was;
 export const LAMP_BACK = 2.4, LAMP_DECAY = 1.3;
 /** The slowest a spotlight's light may thin out and still be taken for the headlamp. */
 export const LAMP_FROM = LAMP_DECAY - 0.05;
+/**
+ * A fire outdoors is no point either but a heap of flames half a metre wide and a metre high: what lies beside it takes the light of all of that from
+ * many sides, and not of its middle. So its light is softened in the same way, or snow within two metres of it burns out to a blank. (These lights'
+ * is the only point light that thins out by FIRE_DECAY; those in a room have their own.)
+ */
+export const FIRE_BACK = 2.1, FIRE_DECAY = 1.7;
 const lampWas = chunk.lights_pars_begin;
-chunk.lights_pars_begin = lampWas.replace('getDistanceAttenuation( lightDistance, spotLight.distance, spotLight.decay )', `getDistanceAttenuation( spotLight.decay > ${LAMP_FROM.toFixed(2)} ? length( vec2( lightDistance, ${LAMP_BACK.toFixed(1)} ) ) : lightDistance, spotLight.distance, spotLight.decay )`);
+chunk.lights_pars_begin = lampWas.replace('getDistanceAttenuation( lightDistance, spotLight.distance, spotLight.decay )', `getDistanceAttenuation( spotLight.decay > ${LAMP_FROM.toFixed(2)} ? length( vec2( lightDistance, ${LAMP_BACK.toFixed(1)} ) ) : lightDistance, spotLight.distance, spotLight.decay )`)
+  .replace('getDistanceAttenuation( lightDistance, pointLight.distance, pointLight.decay )', `getDistanceAttenuation( pointLight.decay > ${(FIRE_DECAY - 0.05).toFixed(2)} ? length( vec2( lightDistance, ${FIRE_BACK.toFixed(1)} ) ) : lightDistance, pointLight.distance, pointLight.decay )`);
 /** Whether the engine's spotlight was found and changed. */
 export const lampSpread = chunk.lights_pars_begin !== lampWas;
 
 /**
  * The number three.js hands every material for its exposure, with how dark it is out (0..1) tucked in above it, sixteen at a time.
  * In the dark an eye sees little colour, what's red goes black first, and what's left looks bluish; what a lamp or a fire lights keeps its colours.
+ * Above that again, 1024 at a time, is how near a lit flame is (0..1, `flame`, in eighths): with none about nothing is firelit, however warm its colour.
  */
-export const exposed = (exposure: number, dark: number) => exposure + 16 * Math.round(32 * Math.min(1, Math.max(0, dark)));
+export const exposed = (exposure: number, dark: number, flame = 0) => exposure + 16 * Math.round(32 * Math.min(1, Math.max(0, dark))) + 1024 * Math.round(8 * Math.min(1, Math.max(0, flame)));
 
 /** The same for a room you stand in: the softer contrast of the night, but all its colours. */
 export const indoors = (exposure: number) => exposure + 16 * 33;

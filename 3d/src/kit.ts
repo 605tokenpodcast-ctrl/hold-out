@@ -118,6 +118,8 @@ export interface Patch {
   lie?: [number, number];
   /** Goes see-through between the camera and the player. */
   cut?: boolean;
+  /** How much more its cut-out picture counts each time it halves in size, so leaves far off don't thin out to nothing: 0.25 unless it says so, 0 for none. */
+  full?: number;
   /** Foliage: the see-through corridor and the clear space round the eye are wider (#138). Keep CUT in step. */
   wide?: boolean;
   /** A tree, each one an instance: where its trunk stands between the camera and the player, all of it above so many metres goes (or as much as code for the vertex shader says, 0..1), not just a window in it (`CUT.tree`), or its top would hang in the air and its trunk stand bare. */
@@ -192,7 +194,7 @@ export const SUN_ASKS = /directLight\.color \*= [^;]*?(getShadow\( directionalSh
 export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
   if (p.cut) { mat.alphaToCoverage = true; if (!mat.alphaTest) { WHOLE.add(mat); mat.addEventListener('dispose', () => WHOLE.delete(mat)); } }
   // Materials with one key share one program, so what the code is made with has to be in it: an animal's matte coat came out glossy when another's was there first.
-  mat.customProgramCacheKey = () => p.key + (p.sway ? JSON.stringify(p.sway) : '') + (p.stir ?? '') + (p.fade ?? '') + (p.near ?? '') + (p.tree ?? '') + (p.aloof ?? '') + (p.rim ?? '') + (p.shine ? JSON.stringify(p.shine) : '') + (HOME.has(mat) ? 'home' : '');
+  mat.customProgramCacheKey = () => p.key + (p.sway ? JSON.stringify(p.sway) : '') + (p.stir ?? '') + (p.fade ?? '') + (p.near ?? '') + (p.full ?? '') + (p.tree ?? '') + (p.aloof ?? '') + (p.rim ?? '') + (p.shine ? JSON.stringify(p.shine) : '') + (HOME.has(mat) ? 'home' : '');
   if (p.sway) SHADES.set(mat, { sway: p.sway });
   if (p.plain) {
     p = { ...p, uniforms: { ...p.uniforms, uPlain: p.plain }, vpars: ['attribute vec3 aTone; varying vec3 vTone;', p.vpars].join(' '), vmain: ['vTone = aTone;', p.vmain].join(' '), pars: ['uniform float uPlain; varying vec3 vTone;', p.pars].join(' ') };
@@ -242,6 +244,7 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         ${p.sway ? 'varying vec2 vRock; uniform vec4 uGale;' : ''} ${p.stir ? 'float gTurn = 0.0;' : ''}
         ${p.pars ?? ''}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
+        ${mat.alphaTest && 'map' in mat && mat.map && p.full !== 0 ? '// A picture of needles or grass thins out as it gets smaller, for its smaller copies are an even grey where there were thin blades: so there it counts for more (Golus 2017).\n        { vec2 dots = vec2(textureSize(map, 0)), qx = dFdx(vMapUv) * dots, qy = dFdy(vMapUv) * dots; diffuseColor.a *= 1.0 + ' + (p.full ?? 0.25).toFixed(2) + ' * clamp(0.5 * log2(max(min(dot(qx, qx), dot(qy, qy)), 1e-8)), 0.0, 5.0); }\n' : ''}
         ${mat.alphaTest ? '// The holes in its picture go first, before any more sums are done on them. (In winter snow can fill their edges.)\n        if (diffuseColor.a < (uSnow > 0.25 ? 0.02 : ' + (mat.alphaTest * 0.5).toFixed(3) + ')) discard;' : ''}
         ${p.cut ? `float keep = 1.0; if (uCut > 0.5) {
           vec3 ab = uMe - uEye; float L = length(ab); float t = clamp(dot(vWP - uEye, ab) / (L * L), 0.0, 1.0);

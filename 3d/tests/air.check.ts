@@ -56,8 +56,8 @@ describe('the picture', () => {
     }
   });
   it('tells the shaders in one number how bright, how dark it is out, and whether this is a room', () => {
-    const dim = (e: number) => Math.floor(e / 16) / 32;
-    for (const e of [0.8, 2, 2.75 * 1.35]) { for (const d of [0, 0.5, 1]) { expect(exposed(e, d) % 16).toBeCloseTo(e, 5); expect(dim(exposed(e, d))).toBeCloseTo(d, 5); } expect(indoors(e) % 16).toBeCloseTo(e, 5); expect(dim(indoors(e))).toBeGreaterThan(1.01); }
+    const dim = (e: number) => Math.floor((e % 1024) / 16) / 32, flame = (e: number) => Math.floor(e / 1024) / 8;
+    for (const e of [0.8, 2, 2.75 * 1.35]) { for (const d of [0, 0.5, 1]) { expect(exposed(e, d) % 16).toBeCloseTo(e, 5); expect(dim(exposed(e, d))).toBeCloseTo(d, 5); } expect(indoors(e) % 16).toBeCloseTo(e, 5); expect(dim(indoors(e))).toBeGreaterThan(1.01); expect(flame(indoors(e))).toBe(0); for (const f of [0, 0.5, 1]) { const x = exposed(e, 1, f); expect([x % 16, dim(x), flame(x)].map((v) => +v.toFixed(5))).toEqual([e, 1, f].map((v) => +v.toFixed(5))); } }
   });
   it("still finds the engine's spotlight, so the headlamp lights a stone a stride ahead no more than three times as much as the ground six metres on", () => {
     expect(lampSpread).toBe(true);
