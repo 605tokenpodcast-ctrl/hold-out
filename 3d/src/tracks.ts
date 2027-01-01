@@ -41,6 +41,23 @@ const STANCE = 0.1, SAME = 0.17;
 /** Whether a print is a left foot's: it fell to the left of the one before. */
 const isLeft = (was: { x: number; y: number } | undefined, p: { x: number; y: number }, ang: number) => !!was && (p.y - was.y) * Math.cos(ang) < (p.x - was.x) * Math.sin(ang);
 
+/**
+ * Prints laid one over the other, the newest asked about first: how plain each still is, 1 where nothing newer lies on it. A foot set down on an old print makes that one
+ * over; drawn in full one on the other they'd go darker and darker, and turning about in one place on snowshoes you stood on a bright blue flower.
+ */
+export class Over {
+  private at = new Map<number, { x: number; z: number; ang: number; len: number }[]>();
+  /** At (x, z) metres, pointing `ang`, `len` metres long. */
+  plain(x: number, z: number, ang: number, len: number): number {
+    const cx = Math.floor(x), cz = Math.floor(z), c = Math.cos(ang), s = Math.sin(ang); let n = 0;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) for (const q of this.at.get((cz + j) * 65536 + cx + i) ?? []) {
+      const dx = q.x - x, dz = q.z - z, L = (len + q.len) / 2, along = (dx * c + dz * s) / (L * 0.8), across = (dz * c - dx * s) / (L * (0.27 + 0.45 * Math.abs(Math.sin(q.ang - ang)))); if (along * along + across * across < 1) n++;
+    }
+    const k = cz * 65536 + cx, had = this.at.get(k), p = { x, z, ang, len }; if (had) had.push(p); else this.at.set(k, [p]);
+    return 0.4 ** n;
+  }
+}
+
 /** Where a foot has been set down (tiles), how long its print is and how deep it went (metres), and when (the game's minute). */
 interface Foot { x: number; y: number; ang: number; len: number; into: number; left: boolean; minute: number }
 /** How much of its depth a print has kept, by how much of it the weather has left: it fills from the bottom. */
@@ -205,8 +222,14 @@ export class Tracks {
       const p = L[i], a = Math.abs(p.x - s.x) < SEEN / PX && Math.abs(p.y - s.y) < SEEN / PX ? this.plain(p) : 0;
       if (a > 0.03) { M.add('drag', p.x, p.y, p.ang, p.big ? DRAG.moose : DRAG.deer, a, true, i % 2 === 1, this.loose ? Math.min(0.1, 0.02 + this.loose(p.x, p.y) * SINKS.drag!) * fills(a / PRINT_ALPHA.snow) : 0, 1 - a / PRINT_ALPHA.snow); n++; }
     }
+    const over = new Over(); let at = this.stood.length - 1; const stood = (since: number) => { // (where you've stood, in with your steps as they came)
+      for (; at >= 0 && this.stood[at].minute >= since; at--) {
+        const p = this.stood[at]; if (!snow || !near({ x: p.x * PX, y: p.y * PX })) continue; const a = printAlpha(this.clock, { ...p, soft: false }, s.minute), left = a / PRINT_ALPHA.snow;
+        if (a > 0.03) M.add(p.len > 0.5 ? 'snowshoe' : 'boot', p.x, p.y, p.ang, p.len, a * (hard(p.x, p.y) ? 0.45 : 1) * over.plain(p.x * S, p.y * S, p.ang, p.len), true, p.left, p.into * fills(left), 1 - left);
+      }
+    };
     for (let i = this.pts.length - 1, n = 0; i >= 0 && n < OWN; i--) {
-      const p = this.pts[i];
+      const p = this.pts[i]; stood(p.minute);
       if (!near(p)) continue;
       const a = printAlpha(this.clock, p, s.minute), deep = wadedAt(this.g, p);
       if (a <= 0.03) continue;
@@ -214,12 +237,12 @@ export class Tracks {
       // Wading in boots you plough a furrow, with no print to be seen in it; and the toboggan smooths over what it's drawn across.
       const under = this.laden.get(p) ?? 0; // a load treads each one deeper, and its edges break
       if (deep < 1) {
-        const left = steps[steps.length - 1].left, over = slid.over(p) ? 0.3 : 1; let into = this.went.get(p); if (into === undefined) this.went.set(p, into = p.soft ? 0 : p.crust ? 0.012 : deep ? 0.03 : this.under(p.x / PX, p.y / PX, !!p.shoe));
-        M.add(p.shoe ? 'snowshoe' : 'boot', p.x / PX, p.y / PX, p.ang, (p.shoe ? 0.84 : 0.36) * (1 + 0.08 * under), (p.shoe ? a * 0.85 : a) * over * (1 + 0.6 * under) * (hard(p.x / PX, p.y / PX) ? 0.45 : 1), !p.soft, isLeft(this.pts[i - 1], p, p.ang), into && (into * over * (1 + 0.15 * under) * fills(left) + (deep && furrowAt(deep, left))), 1 - left);
+        const left = steps[steps.length - 1].left, smoothed = slid.over(p) ? 0.3 : 1, len = (p.shoe ? 0.84 : 0.36) * (1 + 0.08 * under); let into = this.went.get(p); if (into === undefined) this.went.set(p, into = p.soft ? 0 : p.crust ? 0.012 : deep ? 0.03 : this.under(p.x / PX, p.y / PX, !!p.shoe));
+        M.add(p.shoe ? 'snowshoe' : 'boot', p.x / PX, p.y / PX, p.ang, len, (p.shoe ? a * 0.85 : a) * smoothed * (1 + 0.6 * under) * (hard(p.x / PX, p.y / PX) ? 0.45 : 1) * over.plain(p.x / PX * S, p.y / PX * S, p.ang, len), !p.soft, isLeft(this.pts[i - 1], p, p.ang), into && (into * smoothed * (1 + 0.15 * under) * fills(left) + (deep && furrowAt(deep, left))), 1 - left);
       }
       n++;
     }
-    if (snow) for (const p of this.stood) if (near({ x: p.x * PX, y: p.y * PX })) { const a = printAlpha(this.clock, { ...p, soft: false }, s.minute), left = a / PRINT_ALPHA.snow; if (a > 0.03) M.add(p.len > 0.5 ? 'snowshoe' : 'boot', p.x, p.y, p.ang, p.len, a * (hard(p.x, p.y) ? 0.45 : 1), true, p.left, p.into * fills(left), 1 - left); }
+    stood(-Infinity);
     if (snow) for (const p of this.fell) if (near({ x: p.x * PX, y: p.y * PX })) { const a = printAlpha(this.clock, { ...p, soft: false }, s.minute), left = a / PRINT_ALPHA.snow; if (a > 0.03) M.add(p.kind, p.x, p.y, p.ang, p.len, a, true, p.left, p.into * fills(left), 1 - left); }
     this.grooves?.lay([...furrows(steps, { x: s.x * S, z: s.y * S }), ...slid.track]);
     for (const q of [...this.trod, ...this.sign] as Tracks['sign']) for (let i = 0; i < q.prints.length; i++) { const p = q.prints[i], ang = p.rot - Math.PI / 2; if (near(p)) M.add(q.kind, p.x / PX, p.y / PX, ang, q.len, q.dark ?? (snow ? 0.75 : 0.45), snow && !q.mud, isLeft(q.prints[i - 1], p, ang), snow && !q.mud && this.loose ? this.loose(p.x / PX, p.y / PX) * (SINKS[q.kind] ?? 0) * 0.85 : 0, 0.25); }
