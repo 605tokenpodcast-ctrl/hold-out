@@ -197,7 +197,7 @@ function madeShape(kind: 'you' | 'medic', group: string): THREE.BufferGeometry {
     }
     geo.setAttribute('aStuff', new THREE.BufferAttribute(stuff, 4, true)); geo.setAttribute('aDye', new THREE.BufferAttribute(dye, 4)); geo.setAttribute('aWeave', new THREE.BufferAttribute(weave, 4, true));
     const coat = g.parts.find((p) => p.name === 'coat')!; loosen(g, coat.at, coat.corners, ARMS); geo.userData.skirt = cut(geo, coat.at, coat.corners, BONES, LEGS);
-    const flat = g.parts.filter((p) => FLAT.has(p.name)); finer(geo, { leave: (i) => flat.some((p) => i >= p.at && i < p.at + p.corners), bends: HUNG.bends(geo), mend: HUNG.mend });
+    const flat = g.parts.filter((p) => FLAT.has(p.name)); if (!DETAIL.least) finer(geo, { leave: (i) => flat.some((p) => i >= p.at && i < p.at + p.corners), bends: HUNG.bends(geo), mend: HUNG.mend });
   }
   made.set(key, geo);
   return geo;

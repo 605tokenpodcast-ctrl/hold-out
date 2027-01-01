@@ -30,6 +30,17 @@ for i, a in enumerate(ring):
 soft = np.array([.25, .5, .25]); push = np.maximum(push, np.convolve(np.r_[push[-1], push, push[0]], soft, 'valid')); push = np.convolve(np.r_[push[-1], push, push[0]], soft, 'valid'); print('the brim comes out by, mm:', (push * 1e3).round(1))
 for g, name in (('cloth', 'hat'), ('cloth', 'band'), ('cloth', 'headlamp'), ('cloth', 'lens')):
     s = part(g, name)[0]; p = P[g][s]; r = out(p); k = np.interp(turn(p), np.r_[ring, np.pi], np.r_[push, push[0]]) * (1 - step(1.765, 1.80, p[:, 1]) if name == 'hat' else 1) * step(.02, .06, r); p[:, [0, 2]] += (p[:, [0, 2]] - MID) * (k / np.maximum(r, 1e-6))[:, None]; P[g][s] = p
+# ---- the belt: half as thick, and on the cloth all the way round
+coat = dots('cloth', 'coat', 24); s = part('cloth', 'harness')[0]; p = P['cloth'][s]; on = p[:, 1] < 1.065; out0 = lambda q: np.hypot(q[:, 0], q[:, 2]); way = lambda q: np.arctan2(q[:, 0], -q[:, 2]); body = (np.abs(coat[:, 1] - 1.03) < .05) & (out0(coat) < .26); cw, cr, cy = way(coat[body]), out0(coat[body]), coat[body, 1]; bw, br = way(p[on]), out0(p[on]); new = br.copy()
+for i in range(on.sum()):
+    n_ = np.abs((bw - bw[i] + np.pi) % (2 * np.pi) - np.pi) < .09; c_ = (np.abs((cw - bw[i] + np.pi) % (2 * np.pi) - np.pi) < .06) & (np.abs(cy - p[on][i, 1]) < .03); inner = br[n_].min(); new[i] = (min(inner, np.percentile(cr[c_], 90) + .0005) if c_.any() else inner) + (br[i] - inner) * .55
+k = new / br; p[on, 0] *= k; p[on, 2] *= k; P['cloth'][s] = p
+s = part('cloth', 'harness')[0]; p = P['cloth'][s]; w0, r0 = way(coat), out0(coat); slim = r0 < .27      # and the webbing under the arms, back to the pack
+for i, q in enumerate(p.copy()):
+    if not 1.065 <= q[1] < 1.26: continue
+    c_ = slim & (np.abs((w0 - way(q[None])[0] + np.pi) % (2 * np.pi) - np.pi) < .07) & (np.abs(coat[:, 1] - q[1]) < .02); n_ = np.linalg.norm(p - q, axis=1) < .022; r = np.hypot(q[0], q[2]); inner = out0(p[n_]).min()
+    if c_.any(): k = 1 + ((min(inner, np.percentile(r0[c_], 80) + .0005) + (r - inner) * .7) / r - 1) * (1 - step(1.17, 1.26, q[1])); P['cloth'][s.start + i, [0, 2]] = q[[0, 2]] * k
+s = part('cloth', 'buckles')[0]; q = P['cloth'][s]; low = (q[:, 1] < 1.07) & (q[:, 2] < -.05); near = np.abs(bw) < .15; q[low, 2] += br[near].max() - new[near].max(); P['cloth'][s] = q; print('the belt comes in by, mm at most:', round(float((br - new).max()) * 1e3, 1))
 # ---- the pack: its front comes on to the back, and round it at the sides, and low down where the back hollows
 coat = dots('cloth', 'coat', 24); hood = dots('cloth', 'hood', 24); behind = np.concatenate([coat[coat[:, 2] > 0], hood[hood[:, 2] > 0]])
 s = part('cloth', 'pack')[0]; p = P['cloth'][s]; a = np.full(len(p), np.nan)
@@ -39,6 +50,26 @@ for i, q in enumerate(p):
     if m.any(): a[i] = behind[m, 2].max()
 front = ~np.isnan(a); want = a + .002 - .030 * step(1.22, 1.0, p[:, 1]) - .006; go = np.where(front, np.minimum(0, want - p[:, 2]), 0) * (1 - step(.19, .27, p[:, 2])) * step(.155, .135, np.abs(p[:, 0]))
 go = np.maximum(go, -.075); d = np.linalg.norm(p[:, None] - p[None], axis=2); w = np.exp(-(d / .025) ** 2); go = (w @ go) / w.sum(1); p[:, 2] += go; P['cloth'][s] = p; print('the pack comes forward by, mm at most:', round(-go.min() * 1e3, 1))
+# ---- how it bends: over the shoulder the sleeve and the body of the coat share the turn (it was a ball in a socket), and the belt goes with the cloth it's on (it stood off as a hoop)
+g, a0 = where['cloth']; c = g['corners']; aw = a0 + pad(c * 6) + pad(c * 4) + pad(c * 3) * (1 + bool(g['bright']) + bool(g['tone']) + g.get('stains', 0)); J = np.frombuffer(b, 'u1', c * 4, aw).reshape(-1, 4).astype(int); W = np.frombuffer(b, 'u1', c * 4, aw + pad(c * 4)).reshape(-1, 4) / 255
+names = head['bones']; full = np.zeros((c, len(names))); np.add.at(full, (np.arange(c)[:, None], J), W); first = full.copy(); rig = {q[0]: np.array(q[2:5]) for q in json.load(open(os.path.join(HERE, '../src/art/figure.json')))['bones']}
+s, tri = part('cloth', 'coat'); p = P['cloth'][s]; spot = {}; at_ = np.array([spot.setdefault(tuple(q), len(spot)) for q in np.round(p / .0004).astype(int)]); k = len(spot); own = np.zeros((k, len(names))); many = np.bincount(at_, minlength=k)[:, None]; np.add.at(own, at_, full[s]); own /= many; mid = np.zeros((k, 3)); np.add.at(mid, at_, p); mid /= many
+t = at_[tri - s.start]; e = np.unique(np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1), axis=0); e = e[e[:, 0] != e[:, 1]]; near = np.exp(-(np.min([np.linalg.norm(mid - rig['upper' + q], axis=1) for q in 'LR'], axis=0) / float(os.environ.get('WIDE', .15))) ** 4)[:, None]
+for _ in range(int(os.environ.get('SOFT', 45))):
+    new = np.zeros_like(own); deg = np.zeros((k, 1)); np.add.at(new, e[:, 0], own[e[:, 1]]); np.add.at(new, e[:, 1], own[e[:, 0]]); np.add.at(deg, e[:, 0], 1); np.add.at(deg, e[:, 1], 1); own += (new / np.maximum(deg, 1) - own) * .6 * near
+full[s] = own[at_]; arms = [i for i, q in enumerate(names) if q[:-1] in ('upper', 'fore', 'hand')]; s = part('cloth', 'harness')[0]; q = P['cloth'][s]; lent = own.copy(); lent[:, arms] = 0; good = lent.sum(1) > .5; lent, by = lent[good] / lent[good].sum(1)[:, None], mid[good]
+for i in np.where(q[:, 1] < 1.065)[0]: d = np.linalg.norm(by - q[i], axis=1); w = np.exp(-(d / .03) ** 2) + 1e-9 * (d == d.min()); full[s.start + i] = w @ lent / w.sum()
+go = np.abs(full - first).max(1) > .002; J2 = np.argsort(-full, axis=1)[:, :4]; W2 = np.take_along_axis(full, J2, 1); W2 = np.round(W2 / W2.sum(1)[:, None] * 255).astype(int); W2[:, 0] += 255 - W2.sum(1); J[go] = J2[go]; W = np.round(W * 255).astype(int); W[go] = W2[go]; print('corners that bend otherwise:', go.sum())
+b[aw:aw + c * 4] = J.astype('u1').tobytes(); b[aw + pad(c * 4):aw + pad(c * 4) + c * 4] = W.astype('u1').tobytes()
+# ---- the laces: one lace, crossing from eyelet to eyelet, not a row of crosses
+s = part('cloth', 'laces')[0]; p = P['cloth'][s]
+for side in (p[:, 0] < 0, p[:, 0] >= 0):
+    y = p[side, 1]; row = np.round((y - y.min()) / (y.max() - y.min()) * 5.86 - .43).clip(0, 5); q = p[side]
+    for r in range(6): m = row == r; lo_, hi_ = y[m].min(), y[m].max(); d = (q[m, 1] - (lo_ + hi_) / 2) * (.0352 / (hi_ - lo_) - 1); q[m, 1] += d; q[m, 2] -= d * .05
+    p[side] = q
+boot = dots('cloth', 'boot', 60); boot = boot[(boot[:, 2] < -.01) & (boot[:, 1] > .1)]; lie = p[:, 2].copy()
+for i, q in enumerate(p): m = np.hypot(boot[:, 0] - q[0], boot[:, 1] - q[1]) < .005; lie[i] = boot[m, 2].min() - .0028 - p[np.linalg.norm(p - q, axis=1) < .006, 2].mean() if m.any() else 0
+w = np.exp(-(np.linalg.norm(p[:, None] - p[None], axis=2) / .006) ** 2); lie = (w @ np.clip(lie, -.02, .004)) / w.sum(1); p[:, 2] += lie; print('the laces come out by, mm:', round(-lie.min() * 1e3, 1), round(-lie.max() * 1e3, 1)); P['cloth'][s] = p
 # ---- the teeth and the tongue
 s = part('eyes', 'mouth')[0]; p = P['eyes'][s]; p[:, 2] += .0025; p[:, 0] *= .9; P['eyes'][s] = p
 for k, (g, a) in where.items():
