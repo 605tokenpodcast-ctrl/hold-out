@@ -5,25 +5,10 @@ on:
     branches: [claude/project-thread-pf2ayy]
     paths: ['.github/bench/**', '.github/workflows/bench.yml']
 jobs:
-  bench:
+  cost:
     runs-on: windows-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { ref: b423cb6, wait: 0 }
-          - { ref: here, wait: 0 }
-          - { ref: here, wait: 45000 }
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
       - shell: bash
-        run: |
-          mkdir -p /tmp/b && cp .github/bench/* /tmp/b/
-          if [ "${{ matrix.ref }}" != here ]; then git checkout -q ${{ matrix.ref }}; fi
-          npm ci --silent && npm ci --silent --prefix 3d && npm run build --prefix 3d > /dev/null
-          cp /tmp/b/* 3d/ && cd 3d && npm i --silent --no-save playwright-core@1
-          node bench.mjs dist ${{ matrix.wait }}
+        run: cd .github/bench && npm i --silent --no-save playwright-core@1 && node cost.mjs
