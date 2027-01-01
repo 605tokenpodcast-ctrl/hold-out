@@ -4,10 +4,10 @@
  */
 import * as THREE from 'three';
 import { view } from '../../src/game/textures';
-import { Backlog, pace } from './pace';
+import { Backlog, STRONG, pace } from './pace';
 import { U, plainly } from './kit';
 import { Awake } from './awake';
-import { inTurn } from './ahead';
+import { cardOf, inTurn } from './ahead';
 import './tone';
 
 export interface World {
@@ -52,6 +52,15 @@ export function holdCode(r: THREE.WebGLRenderer) {
     return all;
   };
 }
+/**
+ * How sharp a picture stays where it's seen at a slant, as the ground ahead of you is. Ours ask for four looks along the slant, which a phone can afford; a card that's known to be strong takes
+ * sixteen, and the needles and stones keep their edges right out to where they're too small to see. Told to the card as each picture is sent, so no picture has to know what it will be drawn on.
+ */
+export function sharpen(r: THREE.WebGLRenderer, strong = STRONG.test(cardOf(r))) {
+  if (!strong || !r.extensions.has('EXT_texture_filter_anisotropic')) return;
+  const gl = r.getContext() as WebGL2RenderingContext, most = r.capabilities.getMaxAnisotropy(), tell = gl.texParameterf, SLANT = 0x84fe;
+  gl.texParameterf = (kind, what, v) => tell.call(gl, kind, what, what === SLANT && v >= 4 ? most : v);
+}
 /** The canvas, what draws on it, and what keeps its shaders. */
 export interface Easel { canvas: HTMLCanvasElement; renderer: THREE.WebGLRenderer; keep: () => void }
 function easel(): Easel {
@@ -63,7 +72,7 @@ function easel(): Easel {
   const plainShadows = () => { const shade = renderer.shadowMap as unknown as { render(...a: unknown[]): void }, cast = shade.render; shade.render = (...a) => plainly(() => cast.apply(shade, a)); };
   plainShadows(); canvas.addEventListener('webglcontextrestored', plainShadows); // (its shadows are made anew then)
   renderer.debug.checkShaderErrors = navigator.webdriver; // (asked of each shader at its first use, it's half a dozen waits for an answer: our checks in a browser ask, players' browsers don't)
-  holdCode(renderer); inTurn(renderer.getContext() as WebGL2RenderingContext);
+  sharpen(renderer); holdCode(renderer); inTurn(renderer.getContext() as WebGL2RenderingContext);
   return { canvas, renderer, keep: shaderKeeper(renderer) };
 }
 /**

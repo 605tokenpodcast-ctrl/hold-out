@@ -13,10 +13,12 @@ const TO_SRGB = [[1.6605, -0.5876, -0.0728], [-0.1246, 1.1329, -0.0083], [-0.018
  * land is (its mountains are the ones on the skyline): there the brightest of a picture is near white and its shade near black, and the colours of the fall are strong.
  * The film's own curve only comes to white at four stops more light than snow has in the sun, so by day what's bright is taken `white` of the way there (WHITE: from where, to where).
  * Taken there red, green and blue each by itself, a clear sky and a glacier's lake keep the colour they have in photographs; but dry grass, peeled logs, fur and skin go yellow,
- * their red and green lifted and their blue left behind. So what's warm (red over blue by WARM or more) is lifted by how bright it is as a whole, and keeps its colour.
+ * their red and green lifted and their blue left behind. So what's warm (red over blue by WARM, from none of it to all) is lifted by how bright it is as a whole, and keeps its colour.
+ * And none of it too soon, or a birch's trunk in the sun, a white coat and the snow come out one blank white, where a photograph still shows which side of it is round: of fresh snow in
+ * the sun it makes some 215 to 235 of 255, and its shade is no darker than 110.
  */
-const PUNCH = 1.18, COLOUR = 1.16, DAY = { punch: 1.38, colour: 1.27, white: 0.70 };
-const WHITE = [0.42, 0.86], WARM = 0.12;
+const PUNCH = 1.18, COLOUR = 1.16, DAY = { punch: 1.23, colour: 1.19, white: 0.52 };
+const WHITE = [0.46, 0.96], WARM = [-0.02, 0.12];
 const MIN = -12.47393, SPAN = 16.5;
 const glsl = (m: number[][]) => `mat3(${[0, 1, 2].map((c) => m.map((r) => r[c].toFixed(8)).join(', ')).join(', ')})`;
 
@@ -29,7 +31,7 @@ chunk.tonemapping_pars_fragment = was.replace(/vec3 AgXToneMapping\( vec3 color 
   color = pow( max( color, 0.0 ), vec3( mix( ${DAY.punch.toFixed(3)}, ${PUNCH.toFixed(3)}, soft ) ) );
   float bright = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
   vec3 each = ( 1.0 - min( color, 1.0 ) ) * smoothstep( ${WHITE[0].toFixed(2)}, ${WHITE[1].toFixed(2)}, color ), whole = color / max( bright, 0.01 ) * ( 1.0 - min( bright, 1.0 ) ) * smoothstep( ${WHITE[0].toFixed(2)}, ${WHITE[1].toFixed(2)}, bright );
-  color += mix( each, whole, smoothstep( 0.0, ${WARM.toFixed(2)}, color.r - color.b ) ) * ${DAY.white.toFixed(2)} * ( 1.0 - soft );
+  color += mix( each, whole, smoothstep( ${WARM[0].toFixed(2)}, ${WARM[1].toFixed(2)}, color.r - color.b ) ) * ${DAY.white.toFixed(2)} * ( 1.0 - soft );
   bright = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
   if ( dim > 0.0 ) {
     float dim0 = dim; dim *= ( 1.0 - smoothstep( 0.22, 0.60, bright ) ) * ( 1.0 - 0.75 * fire );
@@ -74,7 +76,7 @@ const over = (a: number, b: number, x: number) => { const t = Math.min(1, Math.m
 export function shown(light: readonly number[], exposure: number, dim = 0): RGB {
   const less = (a: number, b: number) => a + (b - a) * dim;
   const up = (x: number) => { const t = Math.min(1, Math.max(0, (x - WHITE[0]) / (WHITE[1] - WHITE[0]))); return (1 - Math.min(x, 1)) * t * t * (3 - 2 * t) * DAY.white * (1 - dim); };
-  const d = by(IN, light).map((v) => Math.max(0, curve(v * exposure)) ** less(DAY.punch, PUNCH)), b = d[0] * 0.2126 + d[1] * 0.7152 + d[2] * 0.0722, k = Math.min(1, Math.max(0, (d[0] - d[2]) / WARM)), warm = k * k * (3 - 2 * k), whole = up(b) / Math.max(b, 0.01);
+  const d = by(IN, light).map((v) => Math.max(0, curve(v * exposure)) ** less(DAY.punch, PUNCH)), b = d[0] * 0.2126 + d[1] * 0.7152 + d[2] * 0.0722, k = Math.min(1, Math.max(0, (d[0] - d[2] - WARM[0]) / (WARM[1] - WARM[0]))), warm = k * k * (3 - 2 * k), whole = up(b) / Math.max(b, 0.01);
   const c = d.map((v) => v + up(v) * (1 - warm) + v * whole * warm), l = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
   const eye = dim * (1 - over(0.22, 0.6, l)) * 0.72, pale = (c[0] * 0.06 + c[1] * 0.6 + c[2] * 0.34), night = [0.86, 0.98, 1.16];
   return by(TO_SRGB, by(TO_AGX, c.map((v, i) => { const q = l + (v - l) * less(DAY.colour, COLOUR); return q + (pale * night[i] - q) * eye; })).map((v) => Math.max(0, v) ** 2.2)).map((v) => { const x = Math.min(1, Math.max(0, v)); return x <= 0.0031308 ? x * 12.92 : 1.055 * x ** (1 / 2.4) - 0.055; }) as RGB;
