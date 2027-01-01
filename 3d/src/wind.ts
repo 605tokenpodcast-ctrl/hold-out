@@ -72,8 +72,13 @@ export const BLOWN = `${PARTED}
   float sprung(vec4 G, float u, float w) { return u > 0.0 ? G.z * exp(-0.13 * w * u) * sin(w * u) : 0.0; }`;
 
 const n = (v: number) => v.toFixed(4);
-/** The code that moves a corner (`transformed`, before the instance's own place is worked in), and tips its face with it (`tip`: added to the way it faces, over the map). For kit.ts, which knows the rest. */
-export function blown(s: Sway): string {
+/** A thing's numbers as the shaders of shadows ask for them (`uWay`, `uWay2`): so that one shader does for every kind of tree and one for all that's low. Every shader has to be made before a run starts. */
+export const wayOf = (s: Sway) => ({ uWay: { value: new THREE.Vector4(s.lean, s.bough ?? 0, s.leaf ?? 0, SWING * (s.quick ?? 1)) }, uWay2: { value: new THREE.Vector2(s.sheds ? 1 : 0, s.gives ?? 1) } });
+/** The code that moves a corner (`transformed`, before the instance's own place is worked in), and tips its face with it (`tip`: added to the way it faces, over the map). For kit.ts, which knows the rest. `asked`: with its numbers asked for instead of written in. */
+export function blown(s: Sway, asked = false): string {
+  const lean = asked ? 'uWay.x' : n(s.lean), gives = asked ? 'uWay2.y' : n(s.gives ?? 1), bough = asked ? 'uWay.y' : n(s.bough ?? 0), leafy = asked ? 'uWay.z' : n(s.leaf ?? 0);
+  // What holds for a tree that sheds its leaves, and for one that doesn't.
+  const either = (sheds: string, not: string) => (asked ? `mix(${not}, ${sheds}, uWay2.x)` : s.sheds ? sheds : not);
   // Over the map, then back into the thing's own turned and stretched shape.
   const put = 'transformed += vec3(dot(go, im[0]) / dot(im[0], im[0]), dot(go, im[1]) / dot(im[1], im[1]), dot(go, im[2]) / dot(im[2], im[2]));';
   if (s.as === 'low') return `{
@@ -84,42 +89,42 @@ export function blown(s: Sway): string {
     #endif
     float W = uGale.y * swell(at, gusty(uGustA, at), gusty(uGustB, at)), high = max(0.0, ${s.high ?? 'transformed.y'}) * length(im[1]), p = at.x * 1.9 + at.y * 2.7, up = high * min(1.0, high * 2.2 + 0.1), w = 8.6 + 1.8 * sin(p * 3.1);
     // It goes over with the wind and trembles about there, and comes down as it goes over.
-    float over = ${n(s.lean)} * W * (0.72 + 0.34 * sin(w * uTime + p + 1.4 * high) + 0.16 * sin(1.7 * w * uTime + 2.3 * p + transformed.x * 3.0)), side = ${n(s.lean)} * W * 0.3 * sin(0.83 * w * uTime + 1.7 * p); over = min(over, 0.85);
+    float over = ${lean} * W * (0.72 + 0.34 * sin(w * uTime + p + 1.4 * high) + 0.16 * sin(1.7 * w * uTime + 2.3 * p + transformed.x * 3.0)), side = ${lean} * W * 0.3 * sin(0.83 * w * uTime + 1.7 * p); over = min(over, 0.85);
     vec3 go = vec3(-over, -0.5 * (over * over + side * side), side) * up; tip = vec3(-over, 0.0, side) * 0.5;${s.gives === 0 ? '' : `
     // Something's going through it, or just has: it lies over out of the way, the wind has less of it.
     #ifdef USE_INSTANCING
-      vec2 b = parted(at + (im * transformed).xz) * ${n(s.gives ?? 1)};
+      vec2 b = parted(at + (im * transformed).xz) * ${gives};
     #else
-      vec2 b = parted(at) * ${n(s.gives ?? 1)};
+      vec2 b = parted(at) * ${gives};
     #endif
     float m = length(b); if (m > 0.005) { go *= 1.0 - 0.6 * min(m, 1.0); go += vec3(b.x / m * sin(m), cos(m) - 1.0, b.y / m * sin(m)) * up; tip += vec3(b.x, 0.0, b.y) * 0.6; }`}
     ${put}
   }`;
   const tree = `
-    mat3 im = mat3(instanceMatrix); vec2 at = instanceMatrix[3].xz; float s = length(im[1]), h = max(0.0, transformed.y), p = at.x * 0.7 + at.y * 0.45, w = ${n(SWING * (s.quick ?? 1))} / s;
+    mat3 im = mat3(instanceMatrix); vec2 at = instanceMatrix[3].xz; float s = length(im[1]), h = max(0.0, transformed.y), p = at.x * 0.7 + at.y * 0.45, w = ${asked ? 'uWay.w' : n(SWING * (s.quick ?? 1))} / s;
     vec2 ga = gusty(uGustA, at), gb = gusty(uGustB, at); float stood = ${STOOD}, W = uGale.x * stood * swell(at, ga, gb), F = W * sqrt(W);
     // The trunk: leaning, swinging about there both ways at once so its top goes round in loops, and springing back once a gust has gone by.
-    float k = ${n(s.lean)}${s.sheds ? ' * (0.5 + 0.5 * uGale.w)' : ''} * s * h * h / 81.0;
+    float k = ${lean} * ${either('(0.5 + 0.5 * uGale.w)', '1.0')} * s * h * h / 81.0;
     vec3 go = vec3(-k * (F * (1.0 + 0.42 * (0.6 * sin(w * uTime + p) + 0.4 * sin(0.87 * w * uTime + 1.7 * p))) - 0.45 * uGale.x * stood * (sprung(uGustA, ga.y, w) + sprung(uGustB, gb.y, w))), 0.0, k * F * 0.3 * (0.6 * sin(1.04 * w * uTime + 2.3 * p + 1.1) + 0.4 * sin(0.83 * w * uTime + p)));`;
   if (s.as === 'board') return `
     #ifdef USE_INSTANCING
-      { ${tree} ${put} vRock = vec2(W * ${n(s.bough ?? 0)}${s.sheds ? '' : ' * uGale.z'}, p); }
+      { ${tree} ${put} vRock = vec2(W * ${bough} * ${either('1.0', 'uGale.z')}, p); }
     #endif`;
   return `
     #ifdef USE_INSTANCING
     { ${tree}
-      ${s.bough ? `// A bough: how far out along it this is, and which way it points. Those a hand's breadth apart move all but alike, so limbs keep their twigs; those on the next side or the next storey don't.
-      vec2 out1 = (im * vec3(transformed.x, 0.0, transformed.z)).xz; float far1 = length(out1), free = smoothstep(0.15, 1.2, h) * ${s.sheds ? '1.0' : 'uGale.z'};
+      ${s.bough || asked ? `// A bough: how far out along it this is, and which way it points. Those a hand's breadth apart move all but alike, so limbs keep their twigs; those on the next side or the next storey don't.
+      vec2 out1 = (im * vec3(transformed.x, 0.0, transformed.z)).xz; float far1 = length(out1), free = smoothstep(0.15, 1.2, h) * ${either('1.0', 'uGale.z')};
       if (far1 > 0.001) {
-        vec2 d = out1 / far1; float lee = -d.x, q = p * 2.0 + 4.1 * d.x + 3.7 * d.y + 2.9 * h, b = ${n(s.bough)} * W * free * far1 * mix(0.6, 1.3, 0.5 + 0.5 * lee), v = 1.0 / sqrt(s);
+        vec2 d = out1 / far1; float lee = -d.x, q = p * 2.0 + 4.1 * d.x + 3.7 * d.y + 2.9 * h, b = ${bough} * W * free * far1 * mix(0.6, 1.3, 0.5 + 0.5 * lee), v = 1.0 / sqrt(s);
         // On the side the wind comes from boughs are pressed in and held; on the far side they stream out, and swing the more.
         float nod = b * (0.56 + 0.26 * sin(0.9 * uTime + 1.3 * q) + 0.2 * sin(1.43 * uTime + 2.1 * p + q)) * (0.6 * sin(6.4 * v * uTime + q) + 0.4 * sin(10.7 * v * uTime + 1.9 * q)), swing = b * 0.7 * (0.6 * sin(5.1 * v * uTime + 1.4 * q + 2.0) + 0.4 * sin(8.3 * v * uTime + q));
-        go += vec3(-d.y * swing, nod, d.x * swing) + vec3(-1.0, 0.25 * lee, 0.0) * (${n(s.bough * 1.6)} * F * free * far1);
+        go += vec3(-d.y * swing, nod, d.x * swing) + vec3(-1.0, 0.25 * lee, 0.0) * (${bough} * 1.6 * F * free * far1);
         tip = vec3(-d.x, 0.0, -d.y) * (nod / far1 * 2.5);
         // Low down, something going by pushes it aside (but not a trunk), and it springs all the way back: it isn't trodden down as grass is.
-        float reach = smoothstep(2.3, 1.3, h * s) * smoothstep(0.2, 0.8, far1${s.sheds && s.leaf ? ' + 0.5 * h * s' : ''}); if (reach > 0.0) { vec2 b = parted(at + out1); b *= smoothstep(0.35, 0.9, length(b)); go += vec3(b.x, -0.25 * length(b), b.y) * (0.5 * reach); }
+        float reach = smoothstep(2.3, 1.3, h * s) * smoothstep(0.15, 0.5, h) * smoothstep(0.2, 0.8, far1${asked ? ' + 0.5 * h * s * uWay2.x * step(0.0001, uWay.z)' : s.sheds && s.leaf ? ' + 0.5 * h * s' : ''})${asked ? ' * step(0.0001, uWay.y)' : ''}; if (reach > 0.0) { vec2 b = parted(at + out1); b *= smoothstep(0.35, 0.9, length(b)); go += vec3(b.x, -0.25 * length(b), b.y) * (0.5 * reach); }
       }` : ''}
-      ${s.leaf ? `go += ${n(s.leaf)} * W * min(1.0, far1 * 1.5)${s.sheds ? '' : ' * uGale.z'} * vec3(sin(20.0 * uTime + dot(transformed, vec3(9.0, 13.0, 11.0)) + p), sin(25.0 * uTime + dot(transformed, vec3(12.0, 7.0, 15.0))), sin(17.0 * uTime + dot(transformed, vec3(14.0, 10.0, 8.0)) + p));` : ''}
+      ${s.leaf || asked ? `go += ${leafy} * W * min(1.0, far1 * 1.5) * smoothstep(0.15, 0.5, h) * ${either('1.0', 'uGale.z')} * vec3(sin(20.0 * uTime + dot(transformed, vec3(9.0, 13.0, 11.0)) + p), sin(25.0 * uTime + dot(transformed, vec3(12.0, 7.0, 15.0))), sin(17.0 * uTime + dot(transformed, vec3(14.0, 10.0, 8.0)) + p));` : ''}
       ${put} vRock = vec2(W, p);
     }
     #else
