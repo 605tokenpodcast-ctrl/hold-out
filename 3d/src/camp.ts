@@ -797,6 +797,13 @@ export class Camp {
   /** Someone's at the frame with a smudge under it: how much of its smoke is owed. */
   smudging = false; private smudge = 0;
 
+  /** For the picture of the country from inside one of your huts: takes it out of the world for a moment, its curtain and the fires that are drawn in there, and puts them back. */
+  without(id: number, fires: number[]): (back: boolean) => void {
+    const out: THREE.Object3D[] = []; for (const [k, p] of this.parts) if (k === `st${id}` || k === `curtain${id}` || fires.some((f) => k === `st${f}`)) out.push(p.o);
+    for (const f of fires) for (const x of this.flames.get(f) ?? []) out.push(x.mesh); const was = out.map((o) => o.visible);
+    return (back) => out.forEach((o, i) => { o.visible = back && was[i]; });
+  }
+
   private fire(st: Structure, at: THREE.Vector3): Fire {
     // Kept, out of sight, while the fire's out: with its last flame gone the flames' shader would have to be made again.
     let flames = this.flames.get(st.id) ?? [];
@@ -1305,7 +1312,7 @@ function overhead(x: number, z: number) {
 export const settled = (y: number, lie: number) => y + Math.min(0, Math.max(lie, -SETTLES)) * clamp(1 - y / SETTLES);
 const SETTLES = 1.1;
 /** Cord round two poles where they cross: square on, or (`steep`) leaning together. */
-function cord(b: Build, M: CampMats, at: V, r: number, steep = false) {
+export function cord(b: Build, M: CampMats, at: V, r: number, steep = false) {
   if (M.tool) { b.add(M.tool, tool('lash'), steep ? 0xffffff : '#d3c9b4', steep ? trs(at, [0, 0, 0], [0.95, 1.4, 1.3]).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 4)) : trs(at, [0, 0, 0], [r / 0.075, r / 0.075, r / 0.075])); return; }
   for (let i = 0; i < 4; i++) b.add(M.plain, new THREE.TorusGeometry(r, 0.009, 4, 10), i % 2 ? '#a08e66' : '#8a7853', trs([at[0], at[1] + (i - 1.5) * 0.02, at[2]], [0.5 + i * 0.12, i % 2 ? 0.75 : 2.35, 0]));
 }

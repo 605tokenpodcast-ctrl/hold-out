@@ -15,7 +15,7 @@ import { shelterLook } from '../../src/game/struct-look';
 import { coalStep, fireKey, fireLook, FIRE_SIZE, fireTier } from '../../src/game/fire-look';
 import { frostLevel, roomAir, roomHeat, warmth, wetPatches } from '../../src/game/room-look';
 import { Build, TIMBER, U, clamp, dispose, ease, mix, patch, rand, trs, type Grain } from './kit';
-import { boughBed, campfire, type CampMats, boughWall, duffMat, placeScan, SNOW, stone, WEATHERED } from './camp';
+import { boughBed, campfire, type CampMats, cord, duffMat, placeScan, SNOW, stone, WEATHERED } from './camp';
 import { Sap, burnOf, gutter as dance, woodKey } from './burning';
 import { HearthMouth, blackened, crust, fallenSoot, tarStep, type Doing } from './chimney';
 import { leaks, sifted, windIn } from './drafts';
@@ -27,6 +27,7 @@ import type { Stance } from './approach';
 import { before, cooksIn, Eye, HELD, type Kind, type Place, placeIn, type Plan, PLANS, rise, type Screen, type Subject, turn, type View, viewOf, Walk } from './indoors';
 import { fatLamp, LAMP, LAMP_AT, lampBurns, LampFlame, lampOwned, steady, wickAt, wickMat } from './fatlamp';
 import { cabinFloor } from './floor';
+import { aframeWithin, debrisWithin, type DenKit, floorWithin, MOUTH, outMat, outside, roofOver, SILL, widthAt } from './den';
 import { Flame, PUFF, Puffs } from './fx';
 import { cutReady, gear, gearReady, type Gear, held, heldReady, laidReady, tool, toolsReady } from './gear';
 import { shorter, stacked } from './firewood';
@@ -48,6 +49,8 @@ const DOOR = 0.5, PANE = { x: 1.4, y: 1.25, w: 0.31, h: 0.25 };
 const AJAR = 0.95 + Math.PI, SHUT = 2 * Math.PI;
 /** How high your eyes are, and the furthest the camera stands behind you. */
 const HEAD = 1.52, BACK = 3.2;
+/** The least room over the floor for the eye to be there, and how far under the roof it keeps (metres). */
+const LOW = { cabin: 0, aframe: 0.95, debris: 0.66 }, UNDER = { cabin: 0, aframe: 0.24, debris: 0.3 };
 /** The fat lamp's light as a hut's boughs throw it back. */
 const GOLD = new THREE.Color(0xffc98a);
 /** The light of a ferro rod's sparks. */
@@ -102,20 +105,8 @@ export class RoomMats {
     u.halves.value = halves; u.edge.value.set(0.5 / w, 0.5 / h); u.wide.value.set(OUTLOOK.up * w * halves / h, OUTLOOK.up);
     return this.seen;
   }
-  /** The ground a hut stands on, out round it, going off into the dusk (or by day the haze): its litter, or the snow; trodden dark along the walls. `half`: half the hut's width and depth. */
-  readonly yard = new THREE.ShaderMaterial({
-    uniforms: { litter: { value: null as THREE.Texture | null }, half2: { value: new THREE.Vector2(1, 1) }, snow: { value: 0 }, light: { value: new THREE.Color(0) } }, transparent: true, depthWrite: false, toneMapped: false, fog: false,
-    vertexShader: 'varying vec2 at; void main() { at = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform sampler2D litter; uniform vec2 half2; uniform float snow; uniform vec3 light; varying vec2 at;
-      float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-      float n(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + 1.0), f.x), f.y); }
-      void main() {
-        float d = length(max(abs(at) - half2, 0.0)), lump = n(at * 1.3) * 0.6 + n(at * 3.7 + 5.0) * 0.4, fade = smoothstep(6.5 + lump, 0.6, d);
-        vec3 bare = texture2D(litter, at * 0.42).rgb * mix(vec3(0.62, 0.46, 0.26), vec3(0.5, 0.47, 0.24), lump) * (0.75 + 0.6 * lump), white = vec3(0.7, 0.76, 0.84) * (0.72 + 0.36 * lump);
-        vec3 c = mix(bare, white, snow * smoothstep(0.0, 0.5, d + lump * 0.4)) * mix(0.35, 1.0, smoothstep(0.0, 0.9, d)) * light;
-        gl_FragColor = vec4(pow(c, vec3(1.0 / 2.2)), fade * fade);
-      }`,
-  });
+  /** The same picture as it's laid on the ground before a hut's open end, and on all beyond that (den.ts). */
+  readonly yard = outMat(this.view);
   /** Daylight between the logs, and rain past the door. */
   readonly glint = new THREE.MeshBasicMaterial({ color: 0, toneMapped: false, fog: false });
   readonly rain = new THREE.LineBasicMaterial({ color: 0, transparent: true, opacity: 0.4, depthWrite: false, toneMapped: false, fog: false });
@@ -125,7 +116,6 @@ export class RoomMats {
   readonly wick = wickMat(this.draft, this.blow); readonly haze = staleMat();
   /** `shade`: the shadows of whatever light leads (shade.ts), which are the world's too. */
   constructor(private tex: Textures, readonly shade = new Shade()) {
-    this.yard.uniforms.litter.value = tex.litter;
     /**
      * Hoarfrost: a thin bloom, thicker in patches and grainy close to, as it is on cold wood. (In wide blotches it looked like snow blown in.) In a cabin (#276) it settles
      * first where the cold gets in: low in the corners where the logs cross, along the foot of the walls and round the door and the window. From there it feathers out over
@@ -173,8 +163,6 @@ export class Room {
   burning = false;
   private plan: Plan; private kind: Kind;
   private shell: THREE.Group;
-  /** A hut's poles, on the left and on the right: those on the eye's side aren't drawn, but for their stumps. */
-  private ribs: THREE.Group[] = [];
   private stuff = new THREE.Group();
   private key = ''; private come = '';
   private flames: Flame[] = []; private film: THREE.Texture | null;
@@ -231,9 +219,12 @@ export class Room {
     this.pos.z = P.d / 2 - 0.35;
     this.walled = this.kind === 'cabin'; this.stoops = this.kind === 'debris'; this.blows = this.walled ? windIn(into) : [-1, 0]; own.blow.set(...this.blows);
     if (this.walled) own.lie.value.set(P.w / 2, P.d / 2, P.fire[0], P.fire[2]); else own.lie.value.set(0, 0, 0, 0);
-    this.spin = this.walled ? { yaw: 0, pitch: 0.1, dist: BACK } : { yaw: 0.45, pitch: 0.72, dist: this.kind === 'debris' ? 4.6 : 6.6 };
+    this.spin = this.walled ? { yaw: 0, pitch: 0.1, dist: BACK } : { yaw: 0, pitch: 0.24, dist: 2.6 };
     this.scene.background = this.dusk;
-    if (!this.walled) { own.yard.uniforms.half2.value.set(P.w / 2, P.d / 2); const o = new THREE.Mesh(new THREE.PlaneGeometry(P.w + 18, P.d + 18).rotateX(-Math.PI / 2).translate(0, -0.03, 0), own.yard); o.renderOrder = -1; this.yard = o; this.scene.add(o); }
+    if (!this.walled) {
+      const u = own.yard.uniforms; u.from.value.set(0, MOUTH.high, P.d / 2 - MOUTH.in); u.tilt.value.set(Math.cos(MOUTH.tilt), Math.sin(MOUTH.tilt)); u.sill.value = P.d / 2 + SILL[this.kind]; u.fire.value.set(P.fire[0], P.fire[2], 0);
+      const o = new THREE.Mesh(outside(this.kind, P), own.yard); o.renderOrder = -1; o.frustumCulled = false; this.yard = o; this.scene.add(o);
+    }
     this.shell = this.build(); this.scene.add(this.shell, this.stuff, this.drift);
     const fog = { near: 50, far: 60, color: new THREE.Color(0) };
     this.smoke = new Puffs(220, tex.puff, fog); this.sparks = new Puffs(170, null, fog); if (this.walled) this.mouth = new HearthMouth();
@@ -246,10 +237,12 @@ export class Room {
     this.day.position.set(1.5, 2.6, P.d); this.scene.add(this.fireLight, this.lamp, this.day, this.hemi, this.door, this.door.target, this.smoke.points, this.sparks.points);
     if (this.walled) {
       this.day.position.set(0.5, 1.1, P.d); this.door.position.set(0.05, 1.45, P.d / 2 + 0.75); this.door.target.position.set(0, 0.1, -0.2);
+      this.haze = new Haze(own.haze, P.w, P.d, P.fire, st.stale); this.scene.add(this.haze.mesh);
+    } else { this.day.position.set(0.4, 1.3, P.d); this.hemi.groundColor.set(0x8a7458); }
+    {
       this.flakes = new Puffs(420, tex.puff, fog);
       const n = 140, at = new Float32Array(n * 6); this.streaks = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(at, 3).setUsage(THREE.DynamicDrawUsage)), own.rain);
       this.streaks.frustumCulled = false; this.streaks.visible = false; this.scene.add(this.flakes.points, this.streaks);
-      this.haze = new Haze(own.haze, P.w, P.d, P.fire, st.stale); this.scene.add(this.haze.mesh);
     }
     this.refresh();
   }
@@ -262,7 +255,7 @@ export class Room {
 
   /** Walls and roof with only their inward faces, the floor, and the poles. */
   private build(): THREE.Group {
-    const b = new Build(), M = this.mats, { w, d, h } = this.plan, r = rand(this.st.id * 7 + 3), sides: Build[] = [];
+    const b = new Build(), M = this.mats, { w, d, h } = this.plan, r = rand(this.st.id * 7 + 3);
     const W: Grain = { mat: this.own.wall, strip: TIMBER.wood, end: 1, ends: '#ffffff' }, K: Grain = { ...W, strip: TIMBER.bark, end: 0 }, tint = () => WEATHERED[Math.floor(r() * 5)];
     /** Packed duff over a four-cornered patch, lumpy by `lump` metres. */
     const face = (pts: V[], col: THREE.ColorRepresentation, lump = 0, mat = this.own.pack) => {
@@ -341,25 +334,13 @@ export class Room {
       else b.box(this.own.pack, [F[0], 1.05, F[2] - 0.62], [0.95, 2.1, 0.3], '#5f5243');
       if (!M.gear) for (let i = 0; i < 46; i++) { const y = (i % 12) * 0.17, k = Math.floor(i / 12), x = F[0] + [-0.55, 0.55, -0.25, 0.25][k], z = k > 1 ? F[2] - 0.52 : F[2] - 0.3; if (k < 2 && y > 1.0) continue; stone(b, M.rock, i, [x + (r() - 0.5) * 0.08, 0.08 + y, z], [0.46, 0.25, 0.44], new THREE.Color(['#6a665f', '#7c766d', '#5a564f', '#77695a'][Math.floor(r() * 4)]).multiplyScalar(1 - hearthStain(this.black(), x - F[0], y, z - F[2])), [0, r() * 6, 0]); }
     } else {
-      b.add(this.own.floor, new THREE.PlaneGeometry(w, d, 12, 12).rotateX(-Math.PI / 2), '#5c5145');
-      sides.push(new Build(), new Build()); const tex = this.tex, top = h, frame = this.kind === 'aframe', ribs = sides, back = frame ? top : 0.35, mat = tex.thatch ? this.own.bough : this.own.pack, col = tex.thatch ? new THREE.Color(0.75, 0.68, 0.5) : '#a5834f';
-      for (const s of [-1, 1]) {
-        const lo: V[] = s < 0 ? [[-w / 2, 0, d / 2], [-w / 2, 0, -d / 2], [0, back, -d / 2], [0, top, d / 2]] : [[w / 2, 0, -d / 2], [w / 2, 0, d / 2], [0, top, d / 2], [0, back, -d / 2]];
-        face(lo, col, 0.06, mat);
-        for (let i = 0; i < 9; i++) { const t = i / 8, z = d / 2 - t * d, y = top + (back - top) * t; const lean = (r() - 0.5) * 0.08, tone = i % 3 ? '#a08a72' : '#b9a78f', at = (u: number): V => [mix(s * w / 2 * 0.985, s * 0.02, u), (y - 0.03) * u, z + lean * u], cut = 0.13 / y; ribs[s < 0 ? 0 : 1].log(K, at(cut), at(1), 0.036, tone, 0.026, 6); b.log(W, at(0), at(cut), 0.036, tone, 0.036, 6); }
-        // Whole boughs seen from beneath, laid up over the poles.
-        if (tex.thatch && M.laid) boughWall(sides[s < 0 ? 0 : 1], M, [[s * w / 2, 0, d / 2], [s * w / 2, 0, -d / 2]], [[0, top, d / 2], [0, back, -d / 2]], [-s * 0.8, -0.5, 0], this.st.id + s, 3, 1.15);
-        // Boughs poking through between the poles, tips down.
-        if (!tex.thatch) for (let i = 0; i < (frame ? 46 : 22); i++) { const t = r(), u = 0.22 + r() * 0.7, y = (top + (back - top) * t) * u, x = s * w / 2 * (1 - u) * 1.0, c = 0.4 + r() * 0.35, brown = r() < 0.25; b.card(M.bough, [x, y, d / 2 - t * d], 0.42, 0.4, brown ? new THREE.Color(c * 1.4, c * 0.85, c * 0.45) : new THREE.Color(c, c, c * 0.85), [Math.PI - 0.12 - (frame ? 0.6 : 0.8), s * 1.57 + (r() - 0.5) * 0.7, 0]); }
-      }
-      // (The ridge of a debris hut is no higher than your chin: only its far end is there.)
-      const ridge = (t: number): V => [0, mix(top, back, t) - 0.02, d / 2 - t * d]; b.log(K, ridge(frame ? 0 : 0.72), ridge(1), 0.05, '#a08a72', 0.045, 7);
-      if (frame) face([[-w / 2, 0, -d / 2], [w / 2, 0, -d / 2], [0.02, top, -d / 2], [-0.02, top, -d / 2]], col, 0.05, mat);
-      if (frame && tex.thatch && M.laid) boughWall(b, M, [[-w / 2, 0, -d / 2], [w / 2, 0, -d / 2]], [[-0.03, top, -d / 2], [0.03, top, -d / 2]], [0, -0.1, 1], this.st.id + 7, 2, 1.15);
+      const kit: DenKit = { floor: this.own.floor, bough: this.tex.thatch ? this.own.bough : this.own.pack, bark: K, wood: W, M, boughs: !!this.tex.thatch, cord: (q, at, r, steep) => cord(q, M, at, r, steep) };
+      floorWithin(b, kit, this.kind, this.plan);
+      if (this.kind === 'aframe') aframeWithin(b, kit, this.plan, this.st.id); else debrisWithin(b, kit, this.plan, this.st.id);
     }
     // The corners keep some dark, and the smoke has browned the top.
     const dim = (x: number, y: number, z: number) => { const e = Math.min(w / 2 - Math.abs(x) + (this.kind === 'cabin' ? 0.1 : y * 0.5), d / 2 - Math.abs(z) + 0.1); return (0.55 + 0.45 * clamp(e / 0.35)) * (0.62 + 0.38 * clamp(1.6 - y * 0.55)); };
-    b.tone(dim); const g = b.group(); this.ribs = sides.map((q) => { const o = q.tone(dim).group(); g.add(o); return o; }); if (this.leaf) g.add(this.leaf); g.traverse((o) => { o.castShadow = this.walled && ((o as THREE.Mesh).material === this.own.wall || (o as THREE.Mesh).material === M.gear?.stone); }); // the rafters, the door and its posts, and the hearth: nothing's behind the rest
+    b.tone(dim); const g = b.group(); if (this.leaf) g.add(this.leaf); g.traverse((o) => { o.castShadow = this.walled && ((o as THREE.Mesh).material === this.own.wall || (o as THREE.Mesh).material === M.gear?.stone); }); // the rafters, the door and its posts, and the hearth: nothing's behind the rest
     if (this.walled) for (const far of [new THREE.PlaneGeometry(40, 10).rotateY(Math.PI).translate(0, 3, d / 2 + 1.8), new THREE.PlaneGeometry(40, 1.8).rotateX(-Math.PI / 2).translate(0, -0.08, d / 2 + 0.9)]) g.add(new THREE.Mesh(far, this.own.view));
     return g;
   }
@@ -382,7 +363,7 @@ export class Room {
     }
     // #292: your wet things on sticks by the hearth, clear of where you see to it from.
     const wet = f && hungNow(g); this.hung = null;
-    if (wet) { const [fx, , fz] = P.fire, a = this.kind === 'cabin' ? (wet.back ? 0.72 : 0.9) : 2.2, far = hungFar(wet) * 0.94, at = { x: clamp(fx + Math.sin(a) * far, 0.45 - P.w / 2, P.w / 2 - 0.45), y: 0.02, z: fz + Math.cos(a) * far, turn: a }, hb = new Build(); hungClothes(hb, M.cut, wet); const o = hb.group(); o.position.set(at.x, at.y, at.z); o.rotation.y = a; this.stuff.add(o); this.hung = at; }
+    if (wet) { const [fx, , fz] = P.fire, a = this.kind === 'cabin' ? (wet.back ? 0.72 : 0.9) : 2.2, far = hungFar(wet) * 0.94, side = P.w / 2 - 0.45, at = { x: clamp(fx + Math.sin(a) * far, -side, side), y: 0.02, z: fz + Math.cos(a) * far, turn: a }, hb = new Build(); hungClothes(hb, M.cut, wet); const o = hb.group(); o.position.set(at.x, at.y, at.z); o.rotation.y = a; this.stuff.add(o); this.hung = at; }
     // Tar (#298): baked on in black runs under the stone over the hearth, and flakes of soot lying about on the floor round it.
     if (this.walled) {
       const step = tarStep(this.st), q = rand(this.st.id + 298), [X, , Z] = P.fire;
@@ -415,8 +396,8 @@ export class Room {
     else for (let i = 0; i < logs; i++) { const row = i < 5 ? 0 : i < 9 ? 1 : 2, k = i - [0, 5, 9][row], left = logs - 1 - i, kind = left < Math.min(green, logs) ? (left < birch ? M.birch : M.spruce) : null; b.log(kind ?? M.bark, [wx - 0.18, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], [wx + 0.28, 0.09 + row * 0.16, wz - 0.34 + k * 0.18 + row * 0.09], 0.085, kind ? (kind === M.birch ? '#c9c2b6' : ['#5c4637', '#6a5140', '#513e32'][i % 3]) : '#a08b75', 0.08, 9); }
     for (let i = 0; i < Math.min(8, g.count('stick')); i++) b.log(M.bark, [wx - 0.1 + i * 0.03, 0.02, wz + 0.62 + (i % 3) * 0.04], [wx + 0.05 + i * 0.03, 0.55 + (i % 4) * 0.08, wz + 0.5], 0.014, '#7d6650', 0.01, 5);
     // Food on a line under the roof.
-    const [fx, fy, fz] = P.food, items = hung(inv);
-    if (items.length) { b.log(M.plain, [fx - 0.75, fy, fz], [fx + 0.75, fy, fz], 0.006, '#d5bb86', 0.006, 4); items.forEach(({ color, size, what }, i, a) => G ? b.add(M.gear!.food, gear(what), 0xffffff, trs([fx - 0.62 + (i + 0.5) * 1.24 / a.length, fy, fz], [0, what === 'joint' || what === 'fishraw' ? i * 1.3 : 0, 0])) : b.ball(M.plain, [fx - 0.62 + (i + 0.5) * 1.24 / a.length, fy - 0.17, fz], size, color, [0, i, 0], 8)); }
+    const [fx, fy, fz] = P.food, items = hung(inv), far = this.kind === 'aframe' ? 0.72 : 1;
+    if (items.length) { b.log(M.plain, [fx - 0.75 * far, fy, fz], [fx + 0.75 * far, fy, fz], 0.006, '#d5bb86', 0.006, 4); items.forEach(({ color, size, what }, i, a) => G ? b.add(M.gear!.food, gear(what), 0xffffff, trs([fx + (-0.62 + (i + 0.5) * 1.24 / a.length) * far, fy, fz], [0, what === 'joint' || what === 'fishraw' ? i * 1.3 : 0, 0])) : b.ball(M.plain, [fx + (-0.62 + (i + 0.5) * 1.24 / a.length) * far, fy - 0.17, fz], size, color, [0, i, 0], 8)); }
     // Tools lean by the wall.
     const [tx, , tz] = P.tools, lean = -Math.sign(tx) * 0.14; let k = 0;
     const slot = () => tz - 0.45 + k++ * 0.17;
@@ -464,15 +445,16 @@ export class Room {
     const l = Math.hypot(mx, mz);
     if (!l) return false;
     if (this.shot) { this.spin.pitch = this.yours ? this.spin.pitch : this.level; this.led = false; this.drop(0.8); } // the eye comes along behind you again
-    const P = this.plan, v = 1.35 * k * dt / l; let x = this.pos.x + mx * v, z = this.pos.z + mz * v;
+    const P = this.plan, v = 1.35 * k * dt / l, low = this.kind === 'debris';
+    let x = this.pos.x + mx * v, z = this.pos.z + mz * v;
     const door = Math.abs(x) < 0.5;
     if (z > P.d / 2 - 0.25 && door && !(this.kind === 'debris' && this.fireOf() && z > P.d / 2 + 0.05)) {
       if (this.st.doorShut) this.held = 0.5; // a shut door swings open before you, and stays so while you're in it
       if (this.closed > 0.35) z = Math.min(z, Math.max(this.pos.z, P.d / 2 - 0.25)); else if (z > P.d / 2 + 0.1) return true;
     } else z = Math.min(z, P.d / 2 - 0.25);
-    if (this.kind === 'debris' && z > P.d / 2 - 0.02) return true;
+    if (low && z > P.d / 2 - 0.02) return true;
     z = Math.max(z, -P.d / 2 + (this.kind === 'debris' ? 0.9 : 0.3));
-    const hw = P.w / 2 - (this.kind === 'cabin' ? 0.32 : this.kind === 'aframe' ? 0.85 : 0.7); x = clamp(x, -hw, hw);
+    const hw = P.w / 2 - (this.kind === 'cabin' ? 0.32 : this.kind === 'aframe' ? 0.95 : 0.7); x = clamp(x, -hw, hw);
     const [fx, , fz] = P.fire, d = Math.hypot(x - fx, z - fz);
     if (this.fireOf() && d < 0.62) { x = fx + (x - fx) / (d || 1) * 0.62; z = fz + (z - fz) / (d || 1) * 0.62; }
     if (lampOwned(this.g)) { const [lx, , lz] = LAMP_AT[this.kind].at, q = Math.hypot(x - lx, z - lz); if (q < 0.34) { x = clamp(lx + (x - lx) / (q || 1) * 0.34, -hw, hw); z = Math.max(lz + (z - lz) / (q || 1) * 0.34, -P.d / 2 + (this.kind === 'debris' ? 0.9 : 0.3)); } } // round the lamp, too
@@ -481,12 +463,13 @@ export class Room {
   }
   /** #296: the hide curtain, hung inside the door by its pole. You push it aside, toward the hinges, as you go through. */
   private hide: THREE.Group | null = null; private aside = 0;
+  private get hinged() { return this.walled ? DOOR : DOORWAY[this.kind].foot; }
   private hang() {
     if (this.hide) { dispose(this.hide); this.hide = null; }
-    if (!this.walled || !this.st.curtain) return;
-    const M = this.mats, b = new Build(); b.at = trs([DOOR, 0, 0]);
-    curtain(b, { bark: { mat: this.own.wall, strip: TIMBER.bark, end: 0, ends: '#8a7860' }, cord: M.plain, raw: M.raw, pole: '#a08a72' }, 'cabin', this.st.id);
-    this.hide = b.group(false); this.hide.position.set(-DOOR, DOORWAY.cabin.high, this.plan.d / 2 - 0.13); this.hide.rotation.order = 'YXZ'; this.scene.add(this.hide);
+    if (!this.st.curtain) return;
+    const M = this.mats, b = new Build(), D = this.hinged; b.at = trs([D, 0, 0]);
+    curtain(b, { bark: { mat: this.own.wall, strip: TIMBER.bark, end: 0, ends: '#8a7860' }, cord: M.plain, raw: M.raw, pole: '#a08a72' }, this.kind, this.st.id);
+    this.hide = b.group(false); this.hide.position.set(-D, DOORWAY[this.kind].high, this.plan.d / 2 - { cabin: 0.13, aframe: 0.16, debris: 0.3 }[this.kind]); this.hide.rotation.order = 'YXZ'; this.scene.add(this.hide);
   }
   private drape(dt: number) {
     const h = this.hide; if (!h) { this.aside = 0; return; }
@@ -521,7 +504,7 @@ export class Room {
   /** Where you kneel to see to the fire in here, `away` metres off, and which way you face (yaw). */
   fireside(away: number): Place { const { fire: [x, , z], round } = this.plan; return before(x, z, round, away); }
   /** Where a job is done in here, for World3D to walk you to, or null if it's done where you are. `act`: how it's shown (null: a light struck, or a chimney seen to); `way`: how the work lies from between your feet (approach.ts), if not as the act has it. */
-  placeFor(id: string, act: Act | null, way?: { far: number; round: number }): Place | null { const p = placeIn(this.kind, id, act, LAMP_AT[this.kind].at, this.hung, way, !!this.st.doorShut, this.g.s.heft === 'wood'); this.dip = p?.lift ?? 0; return p; }
+  placeFor(id: string, act: Act | null, way?: { far: number; round: number }): Place | null { const p = placeIn(this.kind, id, act, LAMP_AT[this.kind].at, this.hung, way, !!this.st.doorShut, this.g.s.heft === 'wood'); this.dip = p?.lift ?? 0; this.near = this.stoops && id === 'lamp'; return p; }
   /** And the way there, in place of a `Way` (approach.ts). */
   wayTo(from: Stance, to: Stance) { return new Walk(from, to); }
 
@@ -556,7 +539,7 @@ export class Room {
     return (this.bedUp - 0.025) * ease(0.47, 0.38, u) * ease(1.04, 0.94, v);
   }
   /** Where you're drawn. On the way to a job you go round the fire, and not through it; and the job's place may have you a little lower. */
-  private stand = new THREE.Vector3(); private dip = 0; private low = 0;
+  private stand = new THREE.Vector3(); private dip = 0; private low = 0; private near = false; // (lighting a lamp in a debris hut, your head's in its roof: it's seen with your own eyes)
   get at(): THREE.Vector3 {
     const { fire: [fx, , fz] } = this.plan; let { x, z } = this.pos; const d = Math.hypot(x - fx, z - fz); if (d < 0.68 && this.fireOf()) { x = fx + (x - fx) / (d || 1) * 0.68; z = fz + (z - fz) / (d || 1) * 0.68; }
     return this.stand.set(x, 0.02 + this.high(x, z) + this.low, z);
@@ -577,7 +560,7 @@ export class Room {
     this.air = roomAir(g.air, warm);
     const want = frostLevel(heat, g.air); this.own.frost.value += clamp(want - this.own.frost.value, -dt * 0.12, dt * 0.15); this.own.wet.value = this.kind === 'cabin' ? 0 : wetPatches(g.groundDamp(this.st)) / 3;
     const L = fireLook(f?.fuel ?? 0, f?.coals), burning = this.burning = !!f && f.fuel > 0, glow = burning ? L.a : f && coalStep(f.coals) ? 0.12 * L.a : 0;
-    if (this.walled) { this.hinge(dt); this.drape(dt); this.drafts(dt, dark, glow); } else this.own.draft.value = U.wind.value;
+    if (this.walled) { this.hinge(dt); this.drape(dt); this.drafts(dt, dark, glow); } else { this.drape(dt); this.own.draft.value = U.wind.value; }
     const gutter = this.walled ? this.own.draft.value : 0;
     const B = burning ? burnOf(f!) : null, flue = this.st.flue !== undefined, few = view.dpr === 1 && view.canBeSharp ? 0.55 : 1;
     if (B) {
@@ -591,7 +574,7 @@ export class Room {
     if (this.flash > 0.01) { const I = this.fireLight.intensity, add = 6 * this.flash; this.fireLight.color.lerp(WINK, add / (add + I + 0.01)); this.fireLight.intensity = I + add; this.flash *= Math.exp(-dt * 11); }
     const snow = snowCover(g.season);
     if (this.walled) this.daylight(dt, dark, glow);
-    else { this.day.intensity = (1 - dark) * (1.1 + 0.4 * snow); this.hemi.intensity = 0.34 + (1 - dark) * 0.6; this.hemi.color.set(this.own.frost.value > 0.3 ? 0xa9c2e6 : 0xc6d4e6); this.outside(1 - dark, snow); }
+    else this.through(dt, dark, glow);
     this.lamplight(dt, dark, burning); this.staleness(dt, dark, glow);
     if (L.smokeEvery && this.kind !== 'cabin') { this.puffT += dt * 1000 * (1 + 1.6 * (B?.dull ?? 0)); if (this.puffT > L.smokeEvery) { this.puffT = 0; const [x, , z] = this.plan.fire; this.smoke.add(x, 0.6, z, (Math.random() - 0.5) * 0.1, 0.5, (Math.random() - 0.5) * 0.1, 3, 0.2, 1.1 * (B?.plume ?? 1), Math.min(0.8, L.smokeA * 0.8 * (B ? B.smoke / 0.85 : 1)), [0.5, 0.48, 0.46], 0, PUFF.smoke); if (burning && Math.random() < 0.4) this.sparks.add(x, 0.4, z, (Math.random() - 0.5) * 0.5, 1.2, (Math.random() - 0.5) * 0.5, 0.8, 0.03, 0.01, 1, [1, 0.6, 0.2], 0.4); } }
     this.hungDue = this.hung ? hungWisps(this.smoke, this.hung, hungSteam(g) * 0.6, this.hungDue, dt, 0, steamTone(dark, 0)) : 0;
@@ -606,8 +589,15 @@ export class Room {
     }
     this.smoke.update(dt, 0); this.sparks.update(dt, 0);
   }
-  /** How light it is on the ground round a hut, and in the distance beyond that. */
-  private outside(day: number, snow: number) { const u = this.own.yard.uniforms, k = 0.012 + 0.45 * day * day; u.snow.value = snow; u.light.value.setRGB(k * 0.94, k, k * 1.08); this.dusk.setRGB(0.002 + 0.06 * day, 0.0024 + 0.072 * day, 0.003 + 0.085 * day); }
+  /** A hut is lit from its open end: daylight lies over the sill and on the floor inside it, and fades toward the back. What the boughs throw back of it is little, and green. `fire`: how bright that is, 0..1. */
+  private through(dt: number, dark: number, fire: number) {
+    const k = this.bright < 0 ? 1 - dark : this.bright, c = this.sky, lit = Math.min(k, 1.3), P = this.plan, shut = 0.7 * this.barred, low = this.kind === 'debris';
+    this.door.color.copy(c); this.door.intensity = mix(24, 8, shut) * lit; this.door.angle = 1.05; this.door.position.set(0.1, low ? 1.1 : 1.75, P.d / 2 + (low ? 0.9 : 1.1)); this.door.target.position.set(0, low ? 0.1 : 0.25, -P.d / 2 + 0.4);
+    this.day.color.copy(c); this.day.intensity = mix(0.5, 0.15, shut) * lit;
+    const cool = mix(0.42, 0.2, shut) * lit, warm = 0.03 + 0.11 * fire + 0.05 * this.lit; this.hemi.intensity = cool + warm; this.hemi.color.setRGB(mix(1, c.r * 0.94, cool / (cool + warm)), mix(0.74, c.g, cool / (cool + warm)), mix(0.5, c.b * 0.88, cool / (cool + warm)));
+    this.own.view.uniforms.gain.value = mix(1.1, 0.55, dark); this.own.yard.uniforms.fire.value.z = fire * (0.3 + 1.1 * dark) * (low ? 1.4 : 1);
+    this.falling(dt, k, fire, shut, P.w * 0.6);
+  }
   /**
    * The fat lamp (#273) and your headlamp are one light, for another would have every shader made again: while the fat lamp burns that's where it is, small, golden and all but
    * steady, fire or no fire, and you've no need of the other. It takes a moment to catch, and to go out; then your headlamp comes on again if it's dark.
@@ -696,38 +686,41 @@ export class Room {
     const cool = mix(0.24, 0.14, shut) * lit, warm = 0.03 + 0.11 * fire + 0.055 * this.lit; this.hemi.intensity = cool + warm; this.hemi.color.setRGB(mix(1, c.r, cool / (cool + warm)), mix(0.72, c.g, cool / (cool + warm)), mix(0.5, c.b, cool / (cool + warm)));
     this.own.glint.color.copy(c).multiplyScalar(Math.min(0.8, k * 0.55)); this.own.rain.color.copy(c).multiplyScalar(Math.min(1, 0.25 + k * 0.5));
     this.own.view.uniforms.gain.value = mix(1.18, 0.55, dark); // from a lit room the night outside is darker than it is to eyes used to it
-    // Snow and rain past the door and the window.
-    const w = this.weather, F = this.flakes!, z0 = P.d / 2 + 0.3, any = Math.random, pale = Math.min(0.86, 0.08 + k * 0.6); // a shade under the snow on the ground, or they'd not show against it
+    this.falling(dt, k, fire, shut, 0);
+  }
+  /** Snow and rain past the door and the window; or, `wide` metres to either side, past a hut's open end. */
+  private falling(dt: number, k: number, fire: number, shut: number, wide: number) {
+    const P = this.plan, c = this.sky, w = this.weather, F = this.flakes!, z0 = P.d / 2 + 0.3, any = Math.random, pale = Math.min(0.86, 0.08 + k * 0.6); // a shade under the snow on the ground, or they'd not show against it
     for (this.fallT += dt * 150 * Math.pow(w.snow, 0.7); this.fallT > 1; this.fallT--) {
       // Only where they'll cross the doorway or the window, started upwind of it.
       const way = any() < 0.72; if (way && shut > 0.5) continue; // the door's shut
       const vx = w.wind * (this.blows[0] * (0.8 + any() * 2.4) + (any() - 0.5) * 0.8), vy = 0.9 + any() * 0.8 + w.wind * 0.6, secs = 2.3 / vy, size = 0.035 + any() * any() * 0.06;
-      F.add((way ? -0.85 + any() * 1.7 : PANE.x - 0.6 + any() * 1.2) - vx * secs * 0.45, 2.25, z0 + any() * 1.2, vx, -vy, (any() - 0.5) * 0.3, secs, size, size, 0.95, [c.r * pale + 0.1 * fire, c.g * pale + 0.07 * fire, c.b * pale + 0.04 * fire]);
+      F.add((wide ? (any() * 2 - 1) * wide : way ? -0.85 + any() * 1.7 : PANE.x - 0.6 + any() * 1.2) - vx * secs * 0.45, 2.25, z0 + any() * 1.2, vx, -vy, (any() - 0.5) * 0.3, secs, size, size, 0.95, [c.r * pale + 0.1 * fire, c.g * pale + 0.07 * fire, c.b * pale + 0.04 * fire]);
     }
     F.update(dt, 0);
     const R = this.streaks!; R.visible = w.rain > 0.05;
     if (R.visible) {
       const at = R.geometry.attributes.position as THREE.BufferAttribute, n = at.count / 2, t = performance.now() / 1000, lean = -this.blows[0] * w.wind * 0.35;
-      for (let i = 0; i < n; i++) { const a = i * 12.9898, x = shut > 0.5 ? 0.6 + ((a * 7.31) % 1) * 1.6 : -1.2 + ((a * 7.31) % 1) * 3.4, z = z0 + ((a * 3.17) % 1) * 1.2, y = 2.7 - ((t * (8 + (i % 5)) + a) % 3.1), len = 0.22 + (i % 3) * 0.07; at.setXYZ(i * 2, x + lean * y, y, z); at.setXYZ(i * 2 + 1, x + lean * (y + len), y + len, z); }
+      for (let i = 0; i < n; i++) { const a = i * 12.9898, x = wide ? (((a * 7.31) % 1) * 2 - 1) * wide : shut > 0.5 ? 0.6 + ((a * 7.31) % 1) * 1.6 : -1.2 + ((a * 7.31) % 1) * 3.4, z = z0 + ((a * 3.17) % 1) * 1.2, y = 2.7 - ((t * (8 + (i % 5)) + a) % 3.1), len = 0.22 + (i % 3) * 0.07; at.setXYZ(i * 2, x + lean * y, y, z); at.setXYZ(i * 2 + 1, x + lean * (y + len), y + len, z); }
       at.needsUpdate = true; R.geometry.setDrawRange(0, Math.round(n * clamp(w.rain)) * 2);
     }
   }
   /** Whether it's time to look at the country outside again: on coming in, as the light changes, and now and then for the weather. `minute`: of the run. */
   outlookDue(minute: number, now: number): boolean {
     const L = this.lookedAt;
-    if (!this.walled || !(L.real < -1e8 || (Math.abs(minute - L.minute) >= 6 && now - L.real > 600) || now - L.real > 9000)) return false;
+    if (!(L.real < -1e8 || (Math.abs(minute - L.minute) >= 6 && now - L.real > 600) || now - L.real > 9000)) return false;
     L.minute = minute; L.real = now; return true;
   }
   /** Has the country outside looked at again at the next chance (the graphics were lost and are back). */
   stale() { this.lookedAt.real = -1e9; }
   /** You look about yourself: the view is yours from that moment, and stays so till you're at something else. */
   turn(dx: number, dy: number) {
-    const s = this.spin, V = this.shot, E = this.eye; if (!this.led) { s.yaw = E.at[3]; s.pitch = E.at[4]; if (V) this.yours = true; if (V && this.walled) this.drop(0.4); this.led = true; }
-    s.yaw += dx; s.pitch = this.walled ? clamp(s.pitch + dy, -0.5, 0.75) : clamp(s.pitch + dy, 0.3, 1.35); if (this.shot) { this.shot[3] = s.yaw; this.shot[4] = s.pitch; }
+    const s = this.spin, V = this.shot, E = this.eye; if (!this.led) { s.yaw = E.at[3]; s.pitch = E.at[4]; if (V) this.yours = true; if (V) this.drop(0.4); this.led = true; }
+    s.yaw += dx; s.pitch = clamp(s.pitch + dy, -0.5, 0.75); if (this.shot) { this.shot[3] = s.yaw; this.shot[4] = s.pitch; }
   }
   zoom(k: number) {
-    const s = this.spin, V = this.shot; if (V && !this.walled) { this.yours = true; V[5] = clamp(V[5] * k, 1.5, 10); return; } if (V) { this.yours = true; this.drop(0.4); }
-    s.dist = this.walled ? clamp(s.dist * k, 0.9, 3.6) : clamp(s.dist * k, 3, 10);
+    const s = this.spin, V = this.shot; if (V) { this.yours = true; this.drop(0.4); }
+    s.dist = clamp(s.dist * k, 0.9, 3.6);
   }
   // Who's at work where, and the eye that goes round to see it (indoors.ts): what it was asked to look at, what it looks from (null: from behind you, or at the whole hut), and whether you've taken it over.
   private eye = new Eye(); private who: Subject = { x: 0, z: 0, yaw: 0, high: 0, low: undefined, pack: false, from: { x: 0, z: 0 } }; private shot: View | null = null;
@@ -745,39 +738,37 @@ export class Room {
   /** Where the camera may stand in a room you're in: clear of the walls and what leans on them, and of the hearth. */
   private clear(x: number, z: number): boolean {
     const P = this.plan, [fx, , fz] = P.fire;
+    if (!this.walled) return z >= -P.d / 2 + 0.3 && z <= P.d / 2 + 0.06 && roofOver(this.kind, P, x, z) >= LOW[this.kind] && (!this.fireOf() || Math.hypot(x - fx, z - fz) > (this.kind === 'debris' ? 0.42 : 0.72));
     return Math.abs(x) <= P.w / 2 - 0.45 && z >= -P.d / 2 + 0.55 && z <= P.d / 2 - 0.32 && Math.hypot(x - fx, z - (fz - 0.3)) > 0.95;
   }
+  /** The highest the eye can be there, under a hut's roof. */
+  private lid(x: number, z: number): number { return this.walled ? 9 : roofOver(this.kind, this.plan, x, z) - UNDER[this.kind]; }
   camera(cam: THREE.PerspectiveCamera, aspect: number, dt = 0) {
     const s = this.spin, E = this.eye, to = this.pose;
     if (this.due) {
       this.due = this.up = false; if (!this.shot) this.level = s.pitch; const P = this.plan, L = LAMP_AT[this.kind].at, W = this.who, look: Screen[] = this.fireOf() ? [{ x: P.fire[0], z: P.fire[2], r: 0.34, k: 0.9 }] : []; if (this.hung) look.push({ x: this.hung.x, z: this.hung.z, r: 0.42, k: 1.5 });
       if (lampOwned(this.g)) look.push({ x: L[0], z: L[2], r: 0.14, k: 0.3 });
-      this.shot = viewOf(W, s.yaw, this.walled ? (x, z) => this.clear(x, z) : null, look, aspect < 1); this.led = false; if (this.walled) E.round(this.shot, W, (x, z) => this.clear(x, z)); E.leave(this.calm || !dt ? 0 : clamp(-this.ms / 1000, 1.1, 2.6), this.walled); // (there as you are)
+      this.shot = viewOf(W, s.yaw, (x, z) => this.clear(x, z), look, aspect < 1, (x, z) => this.lid(x, z)); if (this.near) { const x = L[0] + 0.3, z = L[2] + 0.72, y = this.lid(x, z); this.shot = [x, Math.min(0.6, y), z, Math.atan2(L[0] - x, z - L[2]), 0.5, 0]; } this.led = false; E.round(this.shot, W, (x, z) => this.clear(x, z)); E.leave(this.calm || !dt ? 0 : clamp(-this.ms / 1000, 1.1, 2.6), true); // (there as you are)
     }
-    if (this.walled) {
-      // Behind you and a little to one side, at the height of your eyes, as far back as the walls let it: with your back to a wall it's your own eyes.
-      const P = this.plan, fx = Math.sin(s.yaw), fz = -Math.cos(s.yaw), cp = Math.cos(s.pitch), sp = Math.sin(s.pitch), fov = aspect < 1 ? 82 : 64;
-      if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); }
-      let x = clamp(this.pos.x, -P.w / 2 + 0.45, P.w / 2 - 0.45), z = clamp(this.pos.z, -P.d / 2 + 0.55, P.d / 2 - 0.32), far = 0;
-      for (let i = 0; i < 40 && !this.clear(x, z); i++) { x += (0.3 - x) * 0.08; z += (0.3 - z) * 0.08; } // out from beside the hearth, toward the middle of the floor
-      for (let i = 1; i <= 24; i++) { const t = s.dist * i / 24; if (!this.clear(x - fx * t, z - fz * t)) break; far = t; }
-      this.back = far < this.back || !dt ? far : this.back + (far - this.back) * Math.min(1, dt * 5);
-      // To your right if there's room there, or it would look at the back of your head.
-      const side = 0.42 * clamp((this.back - 0.5) / 0.8); let px = x - fx * this.back, pz = z - fz * this.back;
-      if (this.clear(px - fz * side, pz + fx * side)) { px -= fz * side; pz += fx * side; } else if (this.clear(px + fz * side, pz - fx * side)) { px += fz * side; pz -= fx * side; }
-      to[0] = px; to[1] = clamp(HEAD + 0.06 + sp * this.back * 0.5, 0.9, 1.9); to[2] = pz; to[3] = s.yaw; to[4] = s.pitch; to[5] = 0;
-      const [ex, ey, ez, yaw, down] = E.step(dt, this.shot ?? to, this.led), k = Math.cos(down); if (this.shot) { s.yaw = yaw; s.pitch = down; }
-      // On its way it keeps out of the hearth, and out of the walls.
-      const F = P.fire, q = Math.hypot(ex - F[0], ez - F[2] + 0.3), out = E.going && q < 0.95 ? 0.95 / (q || 1) : 1; cam.position.set(F[0] + (ex - F[0]) * out, ey, F[2] - 0.3 + (ez - F[2] + 0.3) * out); if (E.going) cam.position.set(clamp(cam.position.x, 0.3 - P.w / 2, P.w / 2 - 0.3), ey, Math.max(cam.position.z, 0.3 - P.d / 2));
-      cam.lookAt(cam.position.x + Math.sin(yaw) * k, cam.position.y - Math.sin(down), cam.position.z - Math.cos(yaw) * k);
-      this.showsYou = Math.hypot(cam.position.x - this.pos.x, cam.position.z - this.pos.z) > (this.shot ? 0.95 : 1.15); // nearer than that you'd fill the picture
-      return;
-    }
-    to[0] = 0; to[1] = this.plan.h * 0.3; to[2] = 0; to[3] = s.yaw; to[4] = s.pitch; to[5] = s.dist * (aspect < 1 ? clamp(0.5 / aspect + 0.4, 1, 1.5) : 0.92);
-    const [x, y, z, yaw, down, far] = E.step(dt, this.shot ?? to, this.led), k = Math.cos(down) * far; if (this.shot) { s.yaw = yaw; s.pitch = down; }
-    cam.position.set(x - Math.sin(yaw) * k, y + Math.sin(down) * far, z + Math.cos(yaw) * k); cam.lookAt(x, y, z);
-    // Of its poles you see those on the far side.
-    this.ribs[0].visible = cam.position.x > -0.25; this.ribs[1].visible = cam.position.x < 0.25;
+    // Behind you and a little to one side, at the height of your eyes, as far back as the walls let it: with your back to a wall it's your own eyes.
+    const P = this.plan, fx = Math.sin(s.yaw), fz = -Math.cos(s.yaw), cp = Math.cos(s.pitch), sp = Math.sin(s.pitch), fov = aspect < 1 ? 82 : 64;
+    if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    const hut = !this.walled, rest = !hut ? 0.3 : this.pos.z > P.fire[2] ? P.d / 2 : -0.5;
+    let z = clamp(this.pos.z, -P.d / 2 + (hut ? 0.35 : 0.55), P.d / 2 - (hut ? 0 : 0.32)), far = 0; const wide = hut ? widthAt(this.kind, P, z, LOW[this.kind] + 0.02) : P.w / 2 - 0.45; let x = clamp(this.pos.x, -wide, wide);
+    for (let i = 0; i < 40 && !this.clear(x, z); i++) { x += ((hut ? 0 : 0.3) - x) * 0.08; z += (rest - z) * 0.08; } // out from beside the hearth, toward the middle of the floor
+    for (let i = 1; i <= 24; i++) { const t = s.dist * i / 24; if (!this.clear(x - fx * t, z - fz * t)) break; far = t; }
+    this.back = far < this.back || !dt ? far : this.back + (far - this.back) * Math.min(1, dt * 5);
+    // To your right if there's room there, or it would look at the back of your head.
+    const side = (hut ? 0.24 : 0.42) * clamp((this.back - 0.5) / 0.8); let px = x - fx * this.back, pz = z - fz * this.back;
+    if (this.clear(px - fz * side, pz + fx * side)) { px -= fz * side; pz += fx * side; } else if (this.clear(px + fz * side, pz - fx * side)) { px += fz * side; pz -= fx * side; }
+    to[0] = px; to[1] = Math.min(clamp(HEAD + 0.06 + sp * this.back * 0.5, 0.9, 1.9), this.lid(px, pz)); to[2] = pz; to[3] = s.yaw; to[4] = s.pitch; to[5] = 0;
+    const [ex, ey, ez, yaw, down] = E.step(dt, this.shot ?? to, this.led), k = Math.cos(down); if (this.shot) { s.yaw = yaw; s.pitch = down; }
+    // On its way it keeps out of the hearth, and out of the walls.
+    const F = P.fire, off = hut ? 0 : 0.3, room = hut ? (this.kind === 'debris' ? 0.4 : 0.7) : 0.95, q = Math.hypot(ex - F[0], ez - F[2] + off), out = E.going && q < room && (!hut || this.fireOf()) ? room / (q || 1) : 1; cam.position.set(F[0] + (ex - F[0]) * out, ey, F[2] - off + (ez - F[2] + off) * out);
+    if (E.going) { const c = cam.position, far = hut ? widthAt(this.kind, P, c.z, LOW[this.kind]) : P.w / 2 - 0.3; cam.position.set(clamp(c.x, -far, far), ey, Math.max(c.z, 0.3 - P.d / 2)); }
+    if (hut) cam.position.y = Math.min(cam.position.y, this.lid(cam.position.x, cam.position.z));
+    cam.lookAt(cam.position.x + Math.sin(yaw) * k, cam.position.y - Math.sin(down), cam.position.z - Math.cos(yaw) * k);
+    this.showsYou = !(this.near && this.shot) && Math.hypot(cam.position.x - this.pos.x, cam.position.z - this.pos.z) > (this.shot ? 0.95 : 1.15) && (!hut || roofOver(this.kind, P, this.pos.x, this.pos.z) > (this.shot ? 1.3 : 1.55) || !!this.shot && !!this.who.low && this.ms > 500); // nearer than that you'd fill the picture; and going about in a debris hut you're bent double
   }
   setPx(px: number) { this.smoke.px.value = this.sparks.px.value = px; if (this.flakes) this.flakes.px.value = px; }
   dispose() {
