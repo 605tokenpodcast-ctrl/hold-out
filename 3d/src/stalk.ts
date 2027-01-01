@@ -238,8 +238,8 @@ export class Stalk {
 
   // ---------- The shot ----------
 
-  /** How much higher (or lower) the ground is where the animal stands, for each metre out: the rules know only level ground. */
-  private slope(s: Stand) { const [x, y] = this.tile(s.u, s.r); return (this.at.floor(x, y) - this.y0) / s.r; }
+  /** How much higher (or lower) the ground is where the animal stands (down in the snow, as it's drawn), for each metre out: the rules know only level ground. */
+  private slope(s: Stand) { const [x, y] = this.tile(s.u, s.r); return (this.at.floor(x, y) - this.m.sunk - this.y0) / s.r; }
   private tile(u: number, r: number): [number, number] { const p = this.place, a = Math.sin(p.yaw), c = Math.cos(p.yaw); return [p.x + (a * r + c * u) / S, p.y + (-c * r + a * u) / S]; }
   private point(out: THREE.Vector3, u: number, y: number, r: number, slope: number) { const [x, z] = this.tile(u, r); return out.set(x * S, this.y0 + y + slope * r, z * S); }
 
@@ -342,9 +342,12 @@ export class Stalk {
   private pose(dt: number, big: boolean) { const R = this.m.root.position; if (dt > 0) this.pace.copy(R).sub(this.last).divideScalar(dt); this.last.copy(R); if (!big) return; const now = poseOf(this.m); this.poses = { was: this.poses?.now ?? now, now, dt }; }
   /** From where it was hit to where it lies (./downed.ts): what it still does, how fast it goes and for how long it has, and then how it falls. */
   private end: { last: Last | null; to: number; yaw: number; gone: number; v: number; stood: number; body: Downed | Dropped | null; ploughed: number } | null = null;
+  /** How far down in the snow it has the ground under it (metres), once it falls: as deep as it stood at first, and then the snow bears it up, lying on it with all its length. */
+  private bed = 0; private under = (x: number, z: number) => this.at.floor(x / S, z / S) - this.bed;
   private dying(dt: number, big: boolean) {
     const w = this.away!, m = this.m, R = m.root, floor = (x: number, z: number) => this.at.floor(x / S, z / S), E = this.end ??= this.ending(big, floor);
     if (E.body) {
+      this.bed += (0.15 * m.sunk - this.bed) * Math.min(1, dt * 2.5);
       for (const t of E.body.update(dt)) this.thud(t, big);
       if (E.body.still) w.ends = Math.min(w.ends, this.clock + AFTER); if (big) this.plough(E.body as Downed, dt);
     } else if (E.last) {
@@ -353,19 +356,19 @@ export class Stalk {
       const go = E.v * dt, sway = L.way === 'topples' ? clamp(E.gone / L.far) : 0; E.gone += go; const turn = Math.atan2(Math.sin(E.to - E.yaw), Math.cos(E.to - E.yaw)), quick = dt * (this.q.kind === 'moose' ? 2.4 : 3.6); E.yaw += clamp(turn * Math.min(1, dt * (L.way === 'ploughs' ? 4.5 : 2.2)), -quick, quick);
       R.position.x -= Math.sin(E.yaw) * go; R.position.z -= Math.cos(E.yaw) * go; R.position.y = floor(R.position.x, R.position.z); R.rotation.set(this.tilt(R.position.x / S, R.position.z / S, E.yaw), E.yaw, 0.05 * sway * Math.sin(this.clock / 210));
       const W = m.want; W.down = 0.3 * sway; W.nod = 0.15 + 0.35 * sway; W.sway = 0.7 * sway * Math.sin(this.clock / 260); W.yaw = 0; m.look.show.value = 1; m.update(dt, go); this.pose(dt, big);
-      if (left <= 0) E.stood += dt; if (left <= 0 && E.stood >= L.stands) this.fell(E, floor);
+      if (left <= 0) E.stood += dt; if (left <= 0 && E.stood >= L.stands) this.fell(E);
     }
     const p = R.position, a = Math.sin(this.place.yaw), c = Math.cos(this.place.yaw), dx = p.x - this.place.x * S, dz = p.z - this.place.y * S; this.seen = { u: dx * c + dz * a, r: dx * a - dz * c, yaw: E.yaw };
   }
   private ending(big: boolean, floor: (x: number, z: number) => number): NonNullable<Stalk['end']> {
     const w = this.away!, R = this.m.root, yaw = R.rotation.y, E = { last: null as Last | null, to: yaw, yaw, gone: 0, v: Math.hypot(this.pace.x, this.pace.z), stood: 0, body: null as Downed | Dropped | null, ploughed: 0 }, seed = this.q.seed + this.shot![0];
-    if (!big) { const a = Math.sin(this.place.yaw), c = -Math.cos(this.place.yaw); E.body = new Dropped(this.m, this.pace.clone().multiplyScalar(0.8).add(this.a.set(a * 1.6, w.stand.lift > 0.1 ? 0 : 1.3, c * 1.6)), floor, seed); return E; }
+    if (!big) { const a = Math.sin(this.place.yaw), c = -Math.cos(this.place.yaw); this.bed = this.m.sunk; E.body = new Dropped(this.m, this.pace.clone().multiplyScalar(0.8).add(this.a.set(a * 1.6, w.stand.lift > 0.1 ? 0 : 1.3, c * 1.6)), this.under, seed); return E; }
     const b = BUILD[this.q.kind], L = E.last = lastSteps(this.q.kind as Big, (w.hit.y - b.vy) / b.vr, E.v > 3, seed);
-    if (L.way === 'drops') this.fell(E, floor); else { const to = wayOut(R.position.x, R.position.z, yaw, L.far, L.way === 'ploughs' ? 3.2 : 1.2, [...this.at.trunks(), ...this.at.logs()], this.eye, -this.place.yaw, floor, (x, z) => this.at.wet(x / S, z / S)); E.to = to.yaw; L.far = to.far; }
+    if (L.way === 'drops') this.fell(E); else { const to = wayOut(R.position.x, R.position.z, yaw, L.far, L.way === 'ploughs' ? 3.2 : 1.2, [...this.at.trunks(), ...this.at.logs()], this.eye, -this.place.yaw, floor, (x, z) => this.at.wet(x / S, z / S)); E.to = to.yaw; L.far = to.far; }
     return E;
   }
   /** Its legs go. */
-  private fell(E: NonNullable<Stalk['end']>, floor: (x: number, z: number) => number) { const P = this.poses ?? { was: poseOf(this.m), now: poseOf(this.m), dt: 0 }; E.body = new Downed(this.m, P.was, P.now, P.dt, E.last!.way, floor, { seed: this.q.seed + this.shot![0], grip: mix(0.55, 0.44, clamp(U.snow.value * 2)), trunks: this.at.trunks().filter((t) => Math.hypot(t.x - this.m.root.position.x, t.z - this.m.root.position.z) < 9) }); }
+  private fell(E: NonNullable<Stalk['end']>) { this.bed = this.m.sunk; const P = this.poses ?? { was: poseOf(this.m), now: poseOf(this.m), dt: 0 }; E.body = new Downed(this.m, P.was, P.now, P.dt, E.last!.way, this.under, { seed: this.q.seed + this.shot![0], grip: mix(0.55, 0.44, clamp(U.snow.value * 2)), trunks: this.at.trunks().filter((t) => Math.hypot(t.x - this.m.root.position.x, t.z - this.m.root.position.z) < 9) }); }
   /** It comes down, and you hear it: a moose shakes the ground. Once or twice, however many parts of it land. */
   private lowered = 0; private thuds = 0; private thudAt = -1e9;
   private thud(t: Thud, big: boolean) {
@@ -459,7 +462,7 @@ export class Stalk {
     };
     const w = this.away, s = this.seen, b = BUILD[this.q.kind];
     if (this.teach && this.began && !w && s) {
-      const now = standAt(this.q, this.t, this.fright), y = this.at.floor(...this.tile(now.u, now.r)) - this.y0;
+      const now = standAt(this.q, this.t, this.fright), y = this.at.floor(...this.tile(now.u, now.r)) - this.m.sunk - this.y0;
       put(this.heart, this.fright < 0 && now.does !== 'gone', this.point(this.a, now.u + now.way * b.vf * now.side, y + b.vy, now.r, 0), 2 * b.vr / now.r * window.innerHeight / (2 * Math.tan(this.fov * Math.PI / 360)));
     } else put(this.heart, false, null);
     put(this.mark, !!w?.struck && this.clock - w.at - w.hit.ms < 1700, w?.struck ? this.point(this.a, w.hit.u, w.hit.y, w.hit.r, w.slope) : null);

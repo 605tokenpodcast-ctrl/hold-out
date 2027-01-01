@@ -12,6 +12,8 @@ import { PX } from './tracks';
 const DOWN = 0.43;
 /** Kneeling or at work you've trodden yourself a place first. */
 export const sunkBy = (depth: number, busy: boolean) => Math.min(busy ? 0.08 : 1, depth * DOWN);
+/** How deep the furrow is that you leave (metres), of which the weather has left so much, 0..1. */
+export const furrowAt = (depth: number, left: number) => depth * DOWN * (0.3 + 0.55 * left);
 /** How high the feet have to come (PersonState's `deep`). */
 export const highStep = (depth: number) => depth * 1.9;
 
@@ -37,7 +39,7 @@ export function furrows(steps: Iterable<Sunk>, me: { x: number; z: number }): Gr
     // Each side's steps fall beside its middle, which goes halfway from one to the next. It ends in the snow about your legs, and sinks in behind you.
     const to = last as Sunk | null, X = to ? (x + to.p.x / PX * S) / 2 : x, Z = to ? (z + to.p.y / PX * S) / 2 : z, left = clamp(q.left * 1.5), near = Math.hypot(me.x - x, me.z - z);
     if (!to && n < 4 && near < 1.6) run.push({ x: me.x, z: me.z, deep: 0.03, left, far: q.far + near });
-    run.push({ x: X, z: Z, deep: q.deep * DOWN * (0.3 + 0.55 * q.left), left, born: (to ?? q).born, far: to ? (q.far + to.far) / 2 : q.far }); last = q;
+    run.push({ x: X, z: Z, deep: furrowAt(q.deep, q.left), left, born: (to ?? q).born, far: to ? (q.far + to.far) / 2 : q.far }); last = q;
     if (cell(x, z) === marked) continue; // (all of these have it already)
     marked = cell(x, z);
     for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const k = marked + j * 16384 + i; if (!taken.has(k)) taken.set(k, n); }

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { hash2 } from '../../src/sim/rng';
 import { S, U } from './kit';
 import { IN_SHADE } from './shade';
+import { INTO, LEFT_FLAT, P, intoSnow, type Bearing } from './snowmap';
 import { PRINT_DEEP, PRINT_LEVEL, PRINT_WIDE, PRINTS, type PrintCell, type Textures } from './paint';
 
 /** What a puff looks like: a plain soft dot, thin wisps (steam, breath), or a billow of smoke. The cells of `puff` in paint.ts. */
@@ -329,7 +330,7 @@ export const LIGHT_IN = {
 };
 /** A print's place, right way round, with the light on it worked out once a corner; how it falls in is looked up in the two pictures of the prints' heights (paint.ts). */
 const PRINT_VERT = `${LIGHT_IN.pars}
-  attribute vec4 cell, how; attribute vec2 lift;
+  ${LEFT_FLAT} attribute vec4 cell, how; attribute vec2 lift; attribute vec4 press;
   varying vec2 u; varying float bare; varying vec3 c, eye; varying vec4 side, k;
   void main() {
     // The print's own right, heel and up, and its middle, as the camera has them.
@@ -342,6 +343,7 @@ const PRINT_VERT = `${LIGHT_IN.pars}
     k = vec4( how.x, how.y * smoothstep( 34.0, 14.0, -at.z ), t / ( 1.0 + t ), soft );
     eye = vec3( dot( -at.xyz, r ), dot( -at.xyz, d ), dot( -at.xyz, n ) );
     u = cell.xy + vec2( uv.x, 1.0 - uv.y ) * cell.zw; c = instanceColor; bare = how.w; gl_Position = projectionMatrix * at;
+    float still = leftFlat( instanceMatrix[ 3 ].xz, press.x ); k.y *= still; if ( still <= 0.0 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 ); // it's in the ground itself there
   }`;
 const PRINT_FRAG = `
   uniform sampler2D lie, hide; uniform float fine;
@@ -368,31 +370,53 @@ const PRINT_FRAG = `
 ${LIGHT_IN.shown('deep', 'bare')}
     gl_FragColor = vec4( mix( vec3( 1.0 ), c, k.y * smoothstep( 0.04, 0.25 + 0.65 * bare, abs( deep ) ) ) * mix( vec3( 1.0 ), lit, k.y ) * 0.5, 1.0 );
   }`;
+/** The same prints drawn from straight above into the picture of how far down the snow went (snowmap.ts): each its own depth, its edges broken as snow breaks, softer the older it is. */
+const PRESS_VERT = `${INTO} attribute vec4 cell, press; varying vec2 u, at, per; varying vec4 g, box;
+  void main() {
+    vec3 w = ( instanceMatrix * vec4( position, 1.0 ) ).xyz; at = w.xz; g = press; u = cell.xy + vec2( uv.x, 1.0 - uv.y ) * cell.zw; box = vec4( uv, length( instanceMatrix[ 0 ].xyz ), length( instanceMatrix[ 2 ].xyz ) ); per = cell.zw / box.zw;
+    gl_Position = press.x > 0.0 ? into( w.xz ) : vec4( 2.0, 2.0, 2.0, 1.0 );
+  }`;
+const PRESS_FRAG = `
+  uniform sampler2D lie; varying vec2 u, at, per; varying vec4 g, box;
+  float h21( vec2 v ) { v = fract( v * vec2( 123.34, 456.21 ) ); v += dot( v, v + 45.32 ); return fract( v.x * v.y ); }
+  float vn( vec2 v ) { vec2 i = floor( v ), f = fract( v ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( h21( i ), h21( i + vec2( 1.0, 0.0 ) ), f.x ), mix( h21( i + vec2( 0.0, 1.0 ) ), h21( i + vec2( 1.0, 1.0 ) ), f.x ), f.y ); }
+  void main() {
+    // (g: how deep, how old, how loose the snow is.) Its outline wanders by as much as loose snow breaks away.
+    vec2 o = ( vec2( vn( at * 13.0 ), vn( at * 13.0 + 17.0 ) ) + 0.3 * vec2( vn( at * 37.0 ), vn( at * 37.0 + 31.0 ) ) - 0.65 ) * 0.024 * g.z;
+    float h = texture2D( lie, u + o * per, max( g.y * 2.6, g.z * 1.2 ) ).b * ${(255 / PRINT_LEVEL).toFixed(4)} - 1.0;
+    vec2 e = min( box.xy, 1.0 - box.xy ) * box.zw; h *= smoothstep( 0.0, 0.02, min( e.x, e.y ) );
+    float down = max( -h, 0.0 ), lump = vn( at * 33.0 + 5.0 ) - 0.5 + 0.5 * ( vn( at * 83.0 ) - 0.5 );
+    down -= g.z * smoothstep( 0.2, 0.9, down ) * min( 0.25, 0.022 / g.x ) * ( 0.4 + lump ); // crumbs on its floor
+    gl_FragColor = vec4( down * g.x, max( h, 0.0 ) * min( g.x, 0.12 ) * ( 1.0 + g.z * 1.6 * lump ), 0.0, 1.0 );
+  }`;
 /** Prints on the ground, all in one draw: what's there is made darker or lighter by how the light falls into them. */
 export class Marks {
   readonly group = new THREE.Group();
   private mesh: THREE.InstancedMesh; private cell: THREE.InstancedBufferAttribute; private how: THREE.InstancedBufferAttribute;
   /** How much higher the ground is at a long print's tip and heel than its own plane there (metres); a small one lies flat. */
   private lift: THREE.InstancedBufferAttribute;
+  /** How far down each goes into the snow itself (metres; 0: it lies flat), how old it is and how loose the snow, 0..1 each; and what draws them there (pressed.ts), if anyone does. */
+  private press: THREE.InstancedBufferAttribute; readonly inks: THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>; snow: Bearing | null = null;
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private q2 = new THREE.Quaternion(); private up = new THREE.Vector3(0, 1, 0); private n = new THREE.Vector3(); private p = new THREE.Vector3(); private s = new THREE.Vector3(); private c = new THREE.Color();
 
   /** `lumpy`: where the ground is trodden rough (yard3d.ts), and a print lies on the highest of what's under it. */
   constructor(tex: Textures, private height: (x: number, y: number) => number, max = 1500, private lumpy: (x: number, y: number) => boolean = () => false) {
     const geo = new THREE.PlaneGeometry(1, 1, 1, 2).rotateX(-Math.PI / 2), attr = (n = 4) => new THREE.InstancedBufferAttribute(new Float32Array(max * n), n), expo = { value: 1 };
-    geo.setAttribute('cell', this.cell = attr()); geo.setAttribute('how', this.how = attr()); geo.setAttribute('lift', this.lift = attr(2));
+    geo.setAttribute('cell', this.cell = attr()); geo.setAttribute('how', this.how = attr()); geo.setAttribute('lift', this.lift = attr(2)); geo.setAttribute('press', this.press = attr());
     const mat = new THREE.ShaderMaterial({
       lights: true, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
       blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor, // twice the colour drawn times what's there: under half darkens, over half lightens
-      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), lie: { value: tex.prints.lie }, hide: { value: tex.prints.hide }, fine: U.shine, expo }, vertexShader: PRINT_VERT, fragmentShader: PRINT_FRAG,
+      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), lie: { value: tex.prints.lie }, hide: { value: tex.prints.hide }, fine: U.shine, expo, pressHere: P.here }, vertexShader: PRINT_VERT, fragmentShader: PRINT_FRAG,
     });
     const m = this.mesh = new THREE.InstancedMesh(geo, mat, max);
     m.setColorAt(0, this.c); m.count = 0; m.frustumCulled = false; m.renderOrder = 1;
     m.onBeforeRender = (r) => { expo.value = r.toneMappingExposure % 16; };
     this.group.add(m);
+    this.inks = new THREE.InstancedMesh(geo, intoSnow({ lie: { value: tex.prints.lie } }, PRESS_VERT, PRESS_FRAG), 0); this.inks.instanceMatrix = m.instanceMatrix;
   }
-  clear() { this.mesh.count = 0; }
-  /** A print at (x, y) tiles, `ang` the way it points (0 = east, clockwise over the map), `len` metres long, `dark` 0..1 how fresh; `left`: a left foot's. */
-  add(kind: PrintKind, x: number, y: number, ang: number, len: number, dark: number, snow: boolean, left = false) {
+  clear() { this.mesh.count = 0; this.snow?.begin(); }
+  /** A print at (x, y) tiles, `ang` the way it points (0 = east, clockwise over the map), `len` metres long, `dark` 0..1 how fresh; `left`: a left foot's. `into`: how deep it goes where snow is pushed down for real (metres), and `old`: how far the weather has softened it, 0..1. */
+  add(kind: PrintKind, x: number, y: number, ang: number, len: number, dark: number, snow: boolean, left = false, into = 0, old = 0) {
     const m = this.mesh, i = m.count;
     if (i >= m.instanceMatrix.count) return;
     // No two steps are quite alike: another boot, a little turned, and in deep snow a hole with its walls fallen in.
@@ -408,9 +432,10 @@ export class Marks {
     m.setMatrixAt(i, this.m);
     this.cell.setXYZW(i, (left ? u + w : u) / W, v / W, (left ? -w : w) / W, t / W);
     this.how.setXYZW(i, goes * long / PRINT_DEEP * (kind === 'scat' ? 1 : (snow ? 0.4 + 0.6 * deep : 0.2) * (0.4 + 0.75 * dark)), Math.min(1, dark * 2.2), snow ? 0.8 : 0.12, snow || kind === 'scat' ? 0 : 1 - 2.4 * tell);
+    const down = into > 0.002 && this.snow ? Math.min(into, this.snow.take(x * S, y * S, Math.hypot(w, t) * dot * 0.42)) : 0; this.press.setXYZW(i, down, old, Math.min(1, down * 9), 0);
     m.setColorAt(i, snow ? this.c.setRGB(1 - tell, 1 - tell * 0.8, 1 - tell * 0.45) : kind === 'scat' ? this.c.setRGB(1 - dark * 0.68, 1 - dark * 0.74, 1 - dark * 0.8) : this.c.setRGB(1 - dark * 0.48 - tell * 0.6, 1 - dark * 0.52 - tell * 0.6, 1 - dark * 0.6 - tell * 0.6)); // trodden wet, darkest where the foot went deepest
     m.count++;
   }
-  done() { const m = this.mesh; m.visible = m.count > 0; for (const a of [m.instanceMatrix, m.instanceColor!, this.cell, this.how, this.lift]) { a.clearUpdateRanges(); a.addUpdateRange(0, m.count * a.itemSize); a.needsUpdate = true; } }
-  dispose() { this.mesh.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); this.mesh.dispose(); }
+  done() { const m = this.mesh; m.visible = m.count > 0; this.inks.count = m.count; for (const a of [m.instanceMatrix, m.instanceColor!, this.cell, this.how, this.lift, this.press]) { a.clearUpdateRanges(); a.addUpdateRange(0, m.count * a.itemSize); a.needsUpdate = true; } }
+  dispose() { this.mesh.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); this.mesh.dispose(); this.inks.material.dispose(); }
 }
