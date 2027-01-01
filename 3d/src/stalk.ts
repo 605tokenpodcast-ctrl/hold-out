@@ -11,10 +11,11 @@ import { BUILD, EYE, LEAST_PULL, course, flight, frightens, sits, speedOf, stand
 import { sound } from '../../src/ui/sound';
 import { facing } from './animals';
 import { Hands, arrow, stoneShape } from './bow';
-import { Creature, LIES } from './beasts';
+import { Creature } from './beasts';
+import { Downed, Dropped, lastSteps, poseOf, wayOut, type Big, type Last, type Pose, type Thud } from './downed';
 import type { Puffs } from './fx';
 import { rec } from './clips';
-import { S, clamp, dispose, ease, mix } from './kit';
+import { S, U, clamp, dispose, ease, mix } from './kit';
 import { isTree } from './plants';
 import { garbOf } from './worn';
 import { quiverNow, roughArrow, track, wobble } from './quiver';
@@ -28,6 +29,8 @@ const ROUND = 0.62, UPDOWN = 0.3;
 const WANDER = 0.0034;
 /** How far a spruce's lower boughs reach (metres). */
 const BOUGHS = 2.3;
+/** The longest a kill is watched, and how long after it's still (ms). */
+const LONGEST = 8000, AFTER = 700;
 const SEEN = 'holdout3d.hunts2';
 /** How many hunts there have been on this device before this one: the first few come with a hint. */
 export function huntsBefore(): number {
@@ -37,7 +40,9 @@ export function huntsBefore(): number {
 }
 
 /** Where you are when it shows (tiles), the way you look (radians, 0 north, clockwise), what's cleared from between, and where the grass is short (metres). */
-export interface Place { x: number; y: number; yaw: number; hidden: Set<number>; short: { x: number; z: number; r: number }[] }
+export interface Place { x: number; y: number; yaw: number; hidden: Set<number>; short: Short[] }
+/** A round patch (metres) with nothing growing on it, or where what grows is cropped `low`: all of it, or only the young spruce and brush that stand high enough to look round. */
+export interface Short { x: number; z: number; r: number; low?: 'all' | 'high' }
 type Spot = { o: WorldObject; x: number; z: number };
 
 /** How far to each side the animal goes, and its nearest and furthest (metres). */
@@ -88,12 +93,16 @@ export function findPlace(g: Game, q: Quarry, spots: Iterable<Spot>, floor: (x: 
   // A bird would be lost in deep grass: it's out where it's short, and so is what you look over to see it.
   const short: Place['short'] = [];
   if (bird) for (let d = R.near - 4.9; d < R.far + 1; d += 1.2) for (let k = clamp(d / R.near), u = R.l * k - 0.6; u < R.r * k + 1; u += 1.5) short.push({ x: x * S + Math.sin(yaw) * d + Math.cos(yaw) * u, z: y * S - Math.cos(yaw) * d + Math.sin(yaw) * u, r: 1.25 });
+  // A moose or a deer has grazed it down where it is, and round about, so you see it lie where it falls.
+  else for (let d = (R.near - 4) % 3 + 3; d < R.far + 5; d += 3) for (let w = Math.max(0, d) * 0.5, u = Math.max(-w, R.l - 8); u < Math.min(w, R.r + 8) + 1.5; u += 3) short.push({ x: x * S + Math.sin(yaw) * d + Math.cos(yaw) * u, z: y * S - Math.cos(yaw) * d + Math.sin(yaw) * u, r: 2.2, low: d < R.near * 0.5 ? 'high' : 'all' });
   return { x, y, yaw, hidden, short };
 }
 
 export interface Hooks {
   floor: (x: number, y: number) => number;
   puffs: Puffs;
+  /** The trees that stand there (metres; `wide`: how far a spruce's boughs reach), those that lie there, and whether a place is water or ice (tiles). */
+  trunks: () => { x: number; z: number; r: number; wide?: number }[]; logs: () => { x: number; z: number; r: number }[]; wet: (x: number, y: number) => boolean;
   /** What came of it: a shot, or null for none. Called once, when there's nothing more to see. */
   done: (shot: Shot | null) => void;
   /** A missed bird that sits tight: the shot is over, and this says what's in front of you now. */
@@ -274,7 +283,8 @@ export class Stalk {
       if (!big) { const p = this.m.root.position, c: [number, number, number] = this.q.kind === 'ptarmigan' ? [0.9, 0.92, 0.94] : [0.5, 0.42, 0.33]; for (let i = 0; i < 16; i++) this.at.puffs.add(p.x, p.y + 0.15, p.z, (Math.random() - 0.5) * 1.6, 0.4 + Math.random() * 1.1, (Math.random() - 0.5) * 1.6, 1.3, 0.035, 0.05, 0.9, c, 1.1); }
     } else if (this.stays()) { w.ends = this.clock + 1500; return; }
     if (w.hit.where !== 'vitals') this.bolt();
-    w.ends = this.clock + (w.hit.where === 'vitals' ? (big ? 3400 : 2300) : 2500);
+    // A kill is seen to its end: till it lies still, and a moment more (`dying`).
+    w.ends = this.clock + (w.hit.where === 'vitals' ? LONGEST : 2500);
   }
   private stays() { return this.away!.hit.where === 'miss' && sits(this.q, this.shot!); }
   /** It's off, and you hear it go. */
@@ -290,16 +300,13 @@ export class Stalk {
 
   private beast(dt: number) {
     const q = this.q, m = this.m, w = this.away, big = !!BUILD[q.kind].neck, t = this.t, R = m.root;
-    let s = standAt(q, t, this.fright), lift = 0, fall = 0, flee = s.does === 'flee', head = s.does;
+    let s = standAt(q, t, this.fright), lift = 0, flee = s.does === 'flee', head = s.does;
     if (this.fright >= 0 && t > this.fright + 120) this.bolt();
+    if (w?.struck && w.hit.where === 'vitals' && dt > 0) { this.dying(dt, big); return; }
     if (w?.struck) {
       const past = (this.clock - w.at - w.hit.ms) / 1000, from = w.stand;
       s = { ...from };
-      if (w.hit.where === 'vitals') {
-        // A few steps, and it goes down where it is.
-        const go = big ? 2.6 * ease(0, 1, past / 1.1) : 0; s.u += from.way * go * 0.8; s.r += go * 0.4;
-        fall = big ? ease(0.75, 1.5, past) : ease(0, 0.35, past); head = 'look';
-      } else if (!this.stays()) {
+      if (!this.stays()) {
         const run = Math.max(0, past - (w.hit.where === 'body' ? 0.05 : 0.18)) + (this.fright >= 0 ? 0.3 : 0), far = 9 * run * Math.min(1, run * 1.6);
         flee = run > 0; s.u += from.way * far * 0.6; s.r += far * 0.8; s.lift = big ? 0 : Math.min(6, far * 0.6); s.side = 0.6; s.end = -0.8;
       } else head = 'look';
@@ -315,19 +322,59 @@ export class Stalk {
     W.down = big && head === 'feed' ? 1 : 0; W.nod = head === 'look' ? (bird ? 0.25 : 0.12) : bird ? -peck : 0; W.sway = 0;
     // Head up, it looks round, and at you if it has made you out.
     const you = Math.atan2(Math.sin(way - yaw), Math.cos(way - yaw));
-    W.yaw = head === 'look' && !fall ? (this.fright >= 0 ? s.way * s.side * 0.9 : Math.sin(t / 420 + q.seed % 7) * 0.7) + you : 0;
-    const ground = this.at.floor(x, y), l = big ? 0.3 : 0.1, sy = Math.sin(yaw) * l, cy = Math.cos(yaw) * l, tilt = big ? clamp(Math.atan2(this.at.floor(x - sy, y - cy) - this.at.floor(x + sy, y + cy), l * 2 * S), -0.4, 0.4) * 0.7 : 0;
-    R.rotation.order = 'YXZ'; R.rotation.set(tilt * (1 - fall), yaw, fall * (big ? Math.PI / 2 : 1.5) * (s.way > 0 ? 1 : -1));
-    R.position.set(x * S, ground + lift + fall * (q.kind === 'moose' || q.kind === 'deer' ? LIES[q.kind].up : BUILD[q.kind].wide * 0.85), y * S);
+    W.yaw = head === 'look' ? (this.fright >= 0 ? s.way * s.side * 0.9 : Math.sin(t / 420 + q.seed % 7) * 0.7) + you : 0;
+    const ground = this.at.floor(x, y), tilt = big ? this.tilt(x, y, yaw) : 0;
+    R.rotation.order = 'YXZ'; R.rotation.set(tilt, yaw, 0); R.position.set(x * S, ground + lift, y * S);
     // Leaning with the slope would carry its chest ahead of where the rules have it: the heart stays put, and the feet give way.
-    if (fall < 1) {
-      const b = BUILD[q.kind], [hx, hy] = this.tile(s.u + s.way * b.vf * s.side, s.r - b.vf * s.end), at = this.a.set(0, b.vy, -b.vf).applyEuler(R.rotation).add(R.position), k = 1 - fall;
-      R.position.x += (hx * S - at.x) * k; R.position.z += (hy * S - at.z) * k; if (!flee) R.position.y += (ground + lift + b.vy - at.y) * k * 0.7;
-    }
-    if (bird) { const fly = flee && lift > 0.02; m.fly(this.clock / 1000 * 62, fly ? 1.4 : 0, fly || (fall > 0 && fall < 0.9), 0.15, fly ? 0.5 * clamp(1 - lift / 3) : 0); if (fly) R.rotation.x = 0.45 * clamp(1 - lift / 3); }
+    const b = BUILD[q.kind], [hx, hy] = this.tile(s.u + s.way * b.vf * s.side, s.r - b.vf * s.end), at = this.a.set(0, b.vy, -b.vf).applyEuler(R.rotation).add(R.position);
+    R.position.x += hx * S - at.x; R.position.z += hy * S - at.z; if (!flee) R.position.y += (ground + lift + b.vy - at.y) * 0.7;
+    if (bird) { const fly = flee && lift > 0.02; m.fly(this.clock / 1000 * 62, fly ? 1.4 : 0, fly, 0.15, fly ? 0.5 * clamp(1 - lift / 3) : 0); if (fly) R.rotation.x = 0.45 * clamp(1 - lift / 3); }
     m.look.show.value = flee ? clamp((R.position.distanceTo(this.eye) < 48 ? 1 : 0.4)) : 1;
-    m.update(dt, went);
-    if (fall > 0 && big) m.lay(s.way > 0 ? 1 : -1, clamp(fall * 1.4));
+    m.update(dt, went); if (w) this.pose(dt, big);
+  }
+  /** How much it leans with the slope, facing `yaw` (tiles). */
+  private tilt(x: number, y: number, yaw: number) { const l = 0.3, sy = Math.sin(yaw) * l, cy = Math.cos(yaw) * l; return clamp(Math.atan2(this.at.floor(x - sy, y - cy) - this.at.floor(x + sy, y + cy), l * 2 * S), -0.4, 0.4) * 0.7; }
+  /** How it was a picture ago and is now, for how fast every part of it goes when it's let go. */
+  private poses: { was: Pose; now: Pose; dt: number } | null = null; private last = new THREE.Vector3(); private pace = new THREE.Vector3();
+  private pose(dt: number, big: boolean) { const R = this.m.root.position; if (dt > 0) this.pace.copy(R).sub(this.last).divideScalar(dt); this.last.copy(R); if (!big) return; const now = poseOf(this.m); this.poses = { was: this.poses?.now ?? now, now, dt }; }
+  /** From where it was hit to where it lies (./downed.ts): what it still does, how fast it goes and for how long it has, and then how it falls. */
+  private end: { last: Last | null; to: number; yaw: number; gone: number; v: number; stood: number; body: Downed | Dropped | null; ploughed: number } | null = null;
+  private dying(dt: number, big: boolean) {
+    const w = this.away!, m = this.m, R = m.root, floor = (x: number, z: number) => this.at.floor(x / S, z / S), E = this.end ??= this.ending(big, floor);
+    if (E.body) {
+      for (const t of E.body.update(dt)) this.thud(t, big);
+      if (E.body.still) w.ends = Math.min(w.ends, this.clock + AFTER); if (big) this.plough(E.body as Downed, dt);
+    } else if (E.last) {
+      // Hurt, it puts all it has into getting away, and that soon runs out.
+      const L = E.last, left = L.far - E.gone, want = left > 0 ? L.way === 'ploughs' ? L.fast : L.fast * clamp(0.25 + left / 0.9) : 0; E.v += clamp(want - E.v, -dt * 5, dt * (L.way === 'ploughs' ? 11 : 3));
+      const go = E.v * dt, sway = L.way === 'topples' ? clamp(E.gone / L.far) : 0; E.gone += go; const turn = Math.atan2(Math.sin(E.to - E.yaw), Math.cos(E.to - E.yaw)), quick = dt * (this.q.kind === 'moose' ? 2.4 : 3.6); E.yaw += clamp(turn * Math.min(1, dt * (L.way === 'ploughs' ? 4.5 : 2.2)), -quick, quick);
+      R.position.x -= Math.sin(E.yaw) * go; R.position.z -= Math.cos(E.yaw) * go; R.position.y = floor(R.position.x, R.position.z); R.rotation.set(this.tilt(R.position.x / S, R.position.z / S, E.yaw), E.yaw, 0.05 * sway * Math.sin(this.clock / 210));
+      const W = m.want; W.down = 0.3 * sway; W.nod = 0.15 + 0.35 * sway; W.sway = 0.7 * sway * Math.sin(this.clock / 260); W.yaw = 0; m.look.show.value = 1; m.update(dt, go); this.pose(dt, big);
+      if (left <= 0) E.stood += dt; if (left <= 0 && E.stood >= L.stands) this.fell(E, floor);
+    }
+    const p = R.position, a = Math.sin(this.place.yaw), c = Math.cos(this.place.yaw), dx = p.x - this.place.x * S, dz = p.z - this.place.y * S; this.seen = { u: dx * c + dz * a, r: dx * a - dz * c, yaw: E.yaw };
+  }
+  private ending(big: boolean, floor: (x: number, z: number) => number): NonNullable<Stalk['end']> {
+    const w = this.away!, R = this.m.root, yaw = R.rotation.y, E = { last: null as Last | null, to: yaw, yaw, gone: 0, v: Math.hypot(this.pace.x, this.pace.z), stood: 0, body: null as Downed | Dropped | null, ploughed: 0 }, seed = this.q.seed + this.shot![0];
+    if (!big) { const a = Math.sin(this.place.yaw), c = -Math.cos(this.place.yaw); E.body = new Dropped(this.m, this.pace.clone().multiplyScalar(0.8).add(this.a.set(a * 1.6, w.stand.lift > 0.1 ? 0 : 1.3, c * 1.6)), floor, seed); return E; }
+    const b = BUILD[this.q.kind], L = E.last = lastSteps(this.q.kind as Big, (w.hit.y - b.vy) / b.vr, E.v > 3, seed);
+    if (L.way === 'drops') this.fell(E, floor); else { const to = wayOut(R.position.x, R.position.z, yaw, L.far, L.way === 'ploughs' ? 3.2 : 1.2, [...this.at.trunks(), ...this.at.logs()], this.eye, -this.place.yaw, floor, (x, z) => this.at.wet(x / S, z / S)); E.to = to.yaw; L.far = to.far; }
+    return E;
+  }
+  /** Its legs go. */
+  private fell(E: NonNullable<Stalk['end']>, floor: (x: number, z: number) => number) { const P = this.poses ?? { was: poseOf(this.m), now: poseOf(this.m), dt: 0 }; E.body = new Downed(this.m, P.was, P.now, P.dt, E.last!.way, floor, { seed: this.q.seed + this.shot![0], grip: mix(0.55, 0.44, clamp(U.snow.value * 2)), trunks: this.at.trunks().filter((t) => Math.hypot(t.x - this.m.root.position.x, t.z - this.m.root.position.z) < 9) }); }
+  /** It comes down, and you hear it: a moose shakes the ground. Once or twice, however many parts of it land. */
+  private lowered = 0; private thuds = 0; private thudAt = -1e9;
+  private thud(t: Thud, big: boolean) {
+    const moose = this.q.kind === 'moose', k = clamp(t.hard / 4), s = this.g.s; this.kick_(t.at, big ? 0.35 + 0.65 * k : 0.12, big ? 3 : 2);
+    if (t.hard < (big ? 1.1 : 0.8) || this.clock - this.thudAt < 260 || this.thuds > 2) return; this.thuds++; this.thudAt = this.clock;
+    const at = { x: s.x + t.at.x / S - this.place.x, y: s.y + t.at.z / S - this.place.y }; rec('fall', { gain: (moose ? 0.42 : big ? 0.28 : 0.07) * (0.5 + 0.5 * k), at, reach: big ? 26 : 12, rate: moose ? 0.62 : big ? 0.8 : 1.5, claim: false });
+  }
+  /** What it throws up as it slides along on its chest. */
+  private plough(D: Downed, dt: number) { const v = Math.hypot(D.speed.x, D.speed.z); if (D.down < 0 || v < 0.8) return; this.end!.ploughed += v * dt; if (this.end!.ploughed > 0.22) { this.end!.ploughed = 0; this.kick_(this.a.copy(D.chest).setY(this.at.floor(D.chest.x / S, D.chest.z / S)), 0.3 + 0.1 * v, 2, D.speed); } }
+  private kick_(p: THREE.Vector3, k: number, n: number, on?: THREE.Vector3) {
+    const snow = U.snow.value > 0.25, any = (w: number) => (Math.random() - 0.5) * w;
+    for (let i = 0; i < n; i++) this.at.puffs.add(p.x + any(0.5), p.y + 0.05, p.z + any(0.5), any(1.6 * k) + (on?.x ?? 0) * 0.35, (0.4 + Math.random()) * 1.3 * k, any(1.6 * k) + (on?.z ?? 0) * 0.35, snow ? 0.9 + 0.5 * Math.random() : 0.5, snow ? 0.07 : 0.04, snow ? 0.4 * k : 0.05, snow ? 0.55 : 0.85, snow ? [0.9, 0.92, 0.95] : [0.3, 0.24, 0.16], snow ? 1.6 : 6);
   }
   private eye = new THREE.Vector3();
   /** The way it faces, over the map (0: x, 1: y). */
@@ -387,7 +434,7 @@ export class Stalk {
   /** Your eyes: where you stand, looking where you aim; you look harder as you draw. */
   camera(C: THREE.PerspectiveCamera, dt: number) {
     // Your eyes follow it once the shot has landed.
-    if (this.away?.struck && this.seen && this.clock - this.away.at - this.away.hit.ms > 700) { const s = this.seen, k = 1 - Math.exp(-dt * 3.2), y = this.m.root.position.y + BUILD[this.q.kind].y * 0.7 - this.y0 - EYE; this.aim.yaw += (clamp(Math.atan2(s.u, s.r), -ROUND, ROUND) - this.aim.yaw) * k; this.aim.pitch += (clamp(Math.atan2(y, s.r), -UPDOWN, UPDOWN) - this.aim.pitch) * k; }
+    if (this.away?.struck && this.seen && this.clock - this.away.at - this.away.hit.ms > 700) { const s = this.seen, k = 1 - Math.exp(-dt * 3.2), y = (this.end?.body ? this.end.body.at.y + 0.1 : this.m.root.position.y + BUILD[this.q.kind].y * 0.7) - this.y0 - EYE; this.aim.yaw += (clamp(Math.atan2(s.u, s.r), -ROUND, ROUND) - this.aim.yaw) * k; this.aim.pitch += (clamp(Math.atan2(y, s.r), -UPDOWN, UPDOWN) - this.aim.pitch) * k; }
     const wide = C.aspect > 1, base = wide ? (this.size < 0.02 ? 32 : 40) : 50, near = clamp((wide ? 770 : 1000) * this.size, wide ? 13 : 17, wide ? 26 : 34), want = mix(base, near, this.drawing !== null || this.away ? ease(0.1, 1, Math.max(this.pull, this.away ? 1 : 0)) : 0);
     this.fov = this.fov ? this.fov + (want - this.fov) * Math.min(1, dt * (this.still ? 30 : 6)) : want;
     C.fov = this.fov; C.near = 0.05; C.clearViewOffset(); C.updateProjectionMatrix();
@@ -395,6 +442,8 @@ export class Stalk {
     C.rotation.order = 'YXZ'; C.rotation.set(this.aim.pitch, -(this.place.yaw + this.aim.yaw), 0); C.updateMatrixWorld();
     this.marks(C);
     this.hands.pose(C, { pull: this.pull, up: this.up, kick: this.kick, loaded: this.away ? 0 : this.nocked, wx: this.wander.x, wy: this.wander.y, t: this.clock / 1000 });
+    // You let your bow down to watch it fall.
+    if (this.end) { this.lowered += dt; this.hands.root.translateY(-0.6 * ease(0.35, 1.3, this.lowered)); }
   }
   /** The first few hunts, a ring shows where the heart is; and after any shot, a mark shows where it went. */
   private marks(C: THREE.PerspectiveCamera) {

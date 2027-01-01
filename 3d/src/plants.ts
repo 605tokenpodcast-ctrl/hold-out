@@ -18,6 +18,7 @@ import { clumpTips } from './clumps';
 import { REED_SNOW, SQUARE, YARD, birchCrown, birchStump, bitten, fallenLeaves, fireweed, floraMats, floraReady, lingonberry, lowShrub, mushrooms, plant, wild } from './flora';
 import { DETAIL, model, modelReady, ranged, tiered } from './models';
 import { needleMat } from './needles';
+import { Felled, wayDown, type Fell, type Tree } from './felled';
 import { FALLEN, deadfall, fallen, fallenAs, fallenReady } from './logs';
 import { BoulderSnow, capOf, heaped, type Boulders } from './rocks';
 import { heap, onGround, rockMat, scan, scanMat, scanned, type Lay, type Scan } from './scans';
@@ -73,6 +74,8 @@ const distant = (key: string, kind: string, more?: Partial<Patch>): Patch => {
 const STEP = 1.6;
 export const TURN = 0.25;
 
+/** Seconds a felled tree lies there. */
+const LIES = 40;
 export const isTree = (t: string) => t === 'spruce' || t === 'birch' || t === 'snag';
 
 /** The shade at the foot of each thing: half its length and width (metres), and how dark. */
@@ -121,7 +124,7 @@ export class Plants {
   /** Things standing under a shelter you built: not drawn, and not in your way. */
   hidden = new Set<number>();
   /** Where nothing small grows: under your shelters and round your fires (metres). Set by the camp. */
-  clear: { x: number; z: number; r: number }[] = [];
+  clear: { x: number; z: number; r: number; low?: 'all' | 'high' }[] = [];
   /** #141: how worn a tile is by your walking (0..1), and a number that changes when any of it does. Set by the world. */
   worn: (i: number) => number = () => 0;
   wornRev: () => number = () => 0;
@@ -132,7 +135,8 @@ export class Plants {
   private beyond: THREE.InstancedMesh[] = []; private edge: Stand[] = [];
   /** The map's own trees by the block, put together as they come into view. */
   private stands = new Map<number, Stand>();
-  private falling: { g: THREE.Group; t: number; ax: number; az: number }[] = [];
+  /** Trees you've felled, going over or lying there (./felled.ts), and who's told as one's hinge tears and as each length of it comes down. */
+  private falling: { f: Felled; o: WorldObject }[] = []; onFell: ((e: Fell, o: WorldObject, way: number) => void) | null = null;
   /** What stands near you with some weight to it, nearest first, and a number that changes when it's picked again. */
   readonly standing: Spot[] = []; picked = 0;
   /** The shade where each of those meets the ground (#168). */
@@ -753,7 +757,8 @@ export class Plants {
     let shore = false;
     const add = (kind: number, x: number, y: number, turn: number, sx: number, sy: number, sink: number, r: number, gr: number, b: number, sz = sx) => {
       if (shore && kind !== 4 && kind !== 5 && kind !== this.mound && !(this.more && (kind === this.more + 4 || kind === this.more + 5)) && this.land.relief.beach(x, y) > 0.45) return; // little grows on shingle
-      if (near.length && kind !== 4 && near.some((c) => Math.hypot(c.x - x * S, c.z - y * S) < c.r + (this.mats.bits && kind === 5 || this.more && kind >= this.more + 6 ? 0.8 : 0))) return; // (a dead branch is as long as that, and a low bush as wide)
+      if (near.length && kind !== 4 && near.some((c) => !c.low && Math.hypot(c.x - x * S, c.z - y * S) < c.r + (this.mats.bits && kind === 5 || this.more && kind >= this.more + 6 ? 0.8 : 0))) return; // (a dead branch is as long as that, and a low bush as wide)
+      if (near.length && kind !== 4 && kind !== 5 && kind !== this.mound && !(this.more && (kind === this.more + 4 || kind === this.more + 5)) && near.some((c) => (c.low === 'all' || c.low && (kind === 3 || this.more && kind >= this.more + 6)) && Math.hypot(c.x - x * S, c.z - y * S) < c.r)) { sx *= 0.8; sz *= 0.8; sy *= 0.42; } // grazed down
       this.q.setFromAxisAngle(this.up, turn);
       if (kind === this.mound || kind === 4 || this.more && kind >= this.more + 4) { const R = this.land.relief, e = 0.25; this.q.premultiply(this.lean.setFromUnitVectors(this.up, this.p.set(R.at(x - e, y) - R.at(x + e, y), 4 * e * S / 2, R.at(x, y - e) - R.at(x, y + e)).normalize())); }
       this.m.compose(this.p.set(x * S, this.land.relief.at(x, y) - sink, y * S), this.q, this.sc.set(sx, sy, sz));
@@ -833,24 +838,32 @@ export class Plants {
     for (let i = 0; i < lots; i++) { const q = i ? hashXY(x, y, 1010 + 77 * i) : h; add(this.more + 4, x + ((q >>> 8) & 255) / 255, y + ((q >>> 16) & 255) / 255, (q >>> 22) / 163, 0.85 + ((q >>> 4) & 31) / 78, 1, 0, v, v * 0.96, v * 0.9); }
   }
 
+  /** Where a fallen tree lies along the ground, as round patches (metres) one after another from end to end. */
+  lying(sp: Spot): { x: number; z: number; r: number }[] {
+    const geo = this.felled && this.kinds.get(`fallen_${fallenAs(sp.o.id)}`)?.meshes[0]?.geometry; if (!geo) return [{ x: sp.x, z: sp.z, r: 0.8 }];
+    if (!geo.boundingBox) geo.computeBoundingBox(); const b = geo.boundingBox!, long = b.max.x - b.min.x > b.max.z - b.min.z, from = long ? b.min.x : b.min.z, to = long ? b.max.x : b.max.z, across = long ? (b.min.z + b.max.z) / 2 : (b.min.x + b.max.x) / 2, n = Math.max(1, Math.ceil((to - from) * sp.s / 0.9)), M = this.m.fromArray(sp.m), out = [];
+    for (let i = 0; i <= n; i++) { const k = mix(from, to, i / n), p = this.p.set(long ? k : across, 0, long ? across : k).applyMatrix4(M); out.push({ x: p.x, z: p.z, r: 0.5 }); }
+    return out;
+  }
   /** Draws something up to `far` metres off from where it lies, towards (dx, dz). */
   shift(sp: Spot, dx: number, dz: number, far: number) {
     if (far <= 0) return;
     const x = sp.x + dx * far, z = sp.z + dz * far, R = this.land.relief; sp.m[12] = x; sp.m[13] = sp.y + R.at(x / S, z / S) - R.at(sp.x / S, sp.z / S); sp.m[14] = z;
   }
 
-  /** The felled tree goes over, away from you, and settles into the brush. */
-  fell(o: WorldObject, fromX: number, fromZ: number) {
-    const sp = this.spots.get(o.id);
-    if (!sp) return;
-    const day = this.g.season, name = o.type === 'spruce' ? `spruce${sp.tint > 0.5 ? 1 : 0}` : o.type === 'snag' ? 'snag' : day > 9 ? 'birch_bare' : day > 4 ? 'birch_thin' : 'birch_full';
-    const g = new THREE.Group();
-    for (const p of this.kinds.get(name)!.near) { const m = ranged(new THREE.Mesh(p.geo, p.mat), () => 0); m.castShadow = true; g.add(m); }
-    g.position.set(sp.x, sp.y + 0.3, sp.z); g.scale.setScalar(sp.s);
-    const dx = sp.x - fromX, dz = sp.z - fromZ, l = Math.hypot(dx, dz) || 1;
-    this.group.add(g);
-    this.falling.push({ g, t: 0, ax: dz / l, az: -dx / l });
+  /** The felled tree goes over, away from you, where there's most room for it between the others and `keep` (your camp). Gives how long till the middle of it is down (s). */
+  fell(o: WorldObject, fromX: number, fromZ: number, keep: { x: number; z: number; r: number }[] = []): number {
+    const sp = this.spots.get(o.id), g = this.g; if (!sp) return 0;
+    const day = g.season, name = o.type === 'spruce' ? `spruce${sp.tint > 0.5 ? 1 : 0}` : o.type === 'snag' ? 'snag' : day > 9 ? 'birch_bare' : day > 4 ? 'birch_thin' : 'birch_full', m = new THREE.Matrix4().fromArray(sp.m), up = Math.hypot(sp.m[4], sp.m[5], sp.m[6]), long = 8.4 * up, solid = [...keep], R = Math.ceil((long + 2) / S);
+    for (let y = o.y - R; y <= o.y + R; y++) for (let x = o.x - R; x <= o.x + R; x++) if (g.inBounds(x, y)) for (const q of g.objIndex.get(g.idx(x, y)) ?? []) { const t = q === o ? undefined : this.spots.get(q.id); if (t && !this.hidden.has(q.id) && (isTree(q.type) ? g.amountOf(q) > 0 : q.type === 'rocks')) solid.push({ x: t.x, z: t.z, r: (q.type === 'rocks' ? 0.7 : 0.28) * t.s }); }
+    const way = wayDown(sp.x, sp.z, Math.atan2(sp.z - fromZ, sp.x - fromX), long, solid), parts = this.kinds.get(name)!.near;
+    const f = new Felled(o.type as Tree, parts.map((p, i) => ({ geo: p.geo, mat: p.mat, wood: !i })), m, sp.c, (y) => this.trunkAt(sp, y * up).r, way, (x, z) => Math.max(0, this.land.floor(x / S, z / S, g.lakeFrozen())) + this.banked(x / S, z / S), hashXY(o.x, o.y, 77), this.mats.plain);
+    this.clearFelled(); this.group.add(f.group); this.falling.push({ f, o }); return f.hitsIn;
   }
+  /** How deep the wind has heaped the snow at a place (tiles). Set by the world. */
+  banked: (x: number, y: number) => number = () => 0;
+  /** What you felled before has been cut up and carried off by the time you do the next thing. */
+  clearFelled() { for (const { f } of this.falling) f.leave(); }
   /** A blow to a trunk, `k` (0..1) hard, along (dx, dz): it shivers all the way up. */
   struck(sp: Spot, dx: number, dz: number, k: number) {
     const l = Math.hypot(dx, dz) || 1, c = Math.cos(sp.r) / l, s = Math.sin(sp.r) / l; this.shaken = { t: 0, k: 0.0034 * k, x: dx * c - dz * s, z: dx * s + dz * c }; U.shake.value.set(sp.x, sp.z, 0, 0);
@@ -862,16 +875,16 @@ export class Plants {
   }
   private fallStep(dt: number) {
     this.shiver(dt);
-    for (const f of [...this.falling]) {
-      f.t += dt;
-      const a = Math.min(1.5, 1.5 * Math.pow(Math.min(1, f.t / 1.3), 2.6)) + (f.t > 1.3 ? Math.sin((f.t - 1.3) * 16) * 0.03 * Math.exp(-(f.t - 1.3) * 6) : 0);
-      f.g.quaternion.setFromAxisAngle(this.p.set(f.ax, 0, f.az), a);
-      if (f.t > 2.4) f.g.position.y -= dt * 1.1;
-      if (f.t > 4) { this.group.remove(f.g); this.falling.splice(this.falling.indexOf(f), 1); }
+    for (const q of [...this.falling]) {
+      const { f, o } = q; for (const e of f.update(dt)) this.onFell?.(e, o, f.fall.way);
+      // It lies there a good while, but not for ever, and it's gone sooner where nobody sees it go.
+      if (f.lain > LIES || f.lain > 4 && this.key && !this.seen(f.mid.x / S, f.mid.z / S, 4)) f.leave();
+      if (f.gone) { f.dispose(); this.falling.splice(this.falling.indexOf(q), 1); }
     }
   }
 
   dispose() {
+    for (const { f } of this.falling) f.dispose(); this.falling = [];
     for (const k of this.kinds.values()) { for (const m of [...k.meshes, ...k.low ?? []]) { m.geometry.dispose(); m.dispose(); } if (k.far) { k.far.mesh.geometry.dispose(); (k.far.mesh.material as THREE.Material).dispose(); k.far.mesh.dispose(); k.far.rt.dispose(); } }
     for (const m of [...this.small, ...this.smallLow]) if (m) { m.geometry.dispose(); m.dispose(); }
     this.heaped.mesh.geometry.dispose(); onGround();

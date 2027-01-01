@@ -15,7 +15,7 @@ import { BeastAir, POOL, airMuch, looseAt } from './beastair';
 import { exposed, indoors, LAMP_DECAY } from './tone';
 import { START_MINUTE } from '../../src/sim/state';
 import { RESOURCES, SHELTER_TYPES } from '../../src/sim/data';
-import { dampOf, exposureOf, isWater, Tile } from '../../src/sim/world';
+import { dampOf, exposureOf, isWater, Tile, type WorldObject } from '../../src/sim/world';
 import { GAME_MIN_PER_SEC, walkFrame } from '../../src/sim/move';
 import { iceState, snowCover } from '../../src/sim/climate';
 import { medicsGrounded } from '../../src/sim/medical';
@@ -73,6 +73,8 @@ import { Drips, dripGap, type Hang } from './drips';
 import { clumpDown, dripOutside, quicken, stepIn } from './recordings';
 import { brokeThrough, door, hushChimney, onTheFire, openHoles, simmer, slosh, underFire } from './noises';
 import { chips } from './chips';
+import { treeDown } from './bodysounds';
+import type { Fell } from './felled';
 import { AWAY, Doing, LASTS, LAYING, TOOL, deedOf, from, type Place } from './deeds';
 import { cough, pop } from './firenoise';
 import { HuntLook, jobSpot, type JobSpot } from './hunt3d';
@@ -207,7 +209,7 @@ export default class World3D implements World {
     this.tracks = new Tracks(g, this.marks, run, (x, y) => !!this.treeOn(x, y), this.grooves); this.rubs = new Rubs(g, this.camp.mats, (x, y) => this.floor(x, y));
     this.mess = new Mess(g, (x, y) => this.floor(x, y), run, (x, y) => { const i = Math.floor(x), j = Math.floor(y); return !g.inBounds(i, j) || [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(i, j)) || (g.objIndex.get(g.idx(i, j)) ?? []).some((o) => g.amountOf(o) > 0) || this.camp.solids.some((c) => Math.hypot(c.x - x * S, c.z - y * S) < c.r + 0.3); }, () => this.camp.mats.scan);
     this.far = new FarCountry(g, this.land, this.plants, this.tracks, this.animals, this.camp, (x, y) => this.floor(x, y), () => this.crowns(), this.sky.fog, (x, y, off) => sound.call(off ? 'brush' : 'snap', { x, y }, off ? 0.8 : 0.4));
-    this.plants.worn = (i) => this.tracks.wornAt(i); this.plants.wornRev = () => this.tracks.wearRev;
+    this.plants.worn = (i) => this.tracks.wornAt(i); this.plants.wornRev = () => this.tracks.wearRev; this.plants.banked = (x, y) => this.drifts.at(x, y); this.plants.onFell = (e, o, way) => this.crash(e, o, way);
     this.you = new Person('you', this.tex); rime(g, 9);
     this.you.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = !o.userData.small; o.receiveShadow = true; } });
     this.rides = new RideShow((x, y) => this.floor(x, y)); this.high = new RideShow((x, y) => this.floor(x, y));
@@ -713,7 +715,7 @@ export default class World3D implements World {
 
   runAction(a: Action, after?: () => void) {
     if (this.busy || a.disabled || this.g.s.exit) return;
-    this.busy = true; void loadActs();
+    this.busy = true; void loadActs(); this.plants.clearFelled();
     const g = this.g, deed = deedOf(a, g), lead = a.id === 'build-campfire' ? LAYING : 0, mine = a.st === undefined ? undefined : g.s.structures.find((o) => o.id === a.st), sp = a.obj === undefined ? undefined : this.plants.spots.get(a.obj);
     // A fire on your hearth is seen to from in there.
     const name = deed && !lead ? null : this.actOf(a, mine); if (!this.room && (deed || name && ACTS[name].fire) && mine?.type === 'campfire' && inHearth(g, mine) && this.enterable()) this.enterShelter();
@@ -754,7 +756,7 @@ export default class World3D implements World {
       this.loadHeard(a.id, heft, !!act);
       if (a.id === 'door' && !this.room && !leaf) door(!!g.shelterHere()?.doorShut); // (from inside you hear it as it meets its frame, or leaves it)
       if (brokeThrough(a.id, g, holes)) slosh();
-      if (tree && had > 0 && g.amountOf(tree) <= 0) { this.plants.fell(tree, this.own.x, this.own.z); sound.fall({ x: tree.x + 0.5, y: tree.y + 0.5 }); }
+      if (tree && had > 0 && g.amountOf(tree) <= 0) treeDown({ x: tree.x + 0.5, y: tree.y + 0.5 }, this.plants.fell(tree, this.own.x, this.own.z, this.mindful()));
       finish();
     });
   }
@@ -862,7 +864,9 @@ export default class World3D implements World {
     document.addEventListener('visibilitychange', hide); window.addEventListener('pagehide', hide);
     this.unhunt = () => { document.removeEventListener('visibilitychange', hide); window.removeEventListener('pagehide', hide); hud.classList.remove('stalking'); };
     this.stalk = new Stalk(g, g.s.quarry!, place, {
-      floor: (x, y) => Math.max(0, this.floor(x, y)), puffs: this.puffs,
+      floor: (x, y) => Math.max(0, this.floor(x, y)), puffs: this.puffs, wet: (x, y) => [Tile.Water, Tile.Deep, Tile.Creek].includes(g.tileAt(Math.floor(x), Math.floor(y))),
+      trunks: () => { const out: { x: number; z: number; r: number; wide: number }[] = []; for (const p of this.plants.spots.values()) if ((isTree(p.o.type) && g.amountOf(p.o) > 0 || p.o.type === 'rocks') && !this.plants.hidden.has(p.o.id) && Math.hypot(p.x - place.x * S, p.z - place.y * S) < 46) out.push({ x: p.x, z: p.z, r: (p.o.type === 'rocks' ? 0.7 : 0.2) * p.s, wide: p.o.type === 'spruce' ? 1.9 * p.s : 0 }); return out; },
+      logs: () => [...this.plants.spots.values()].filter((p) => p.o.type === 'deadfall' && g.amountOf(p.o) > 0 && !this.plants.hidden.has(p.o.id) && Math.hypot(p.x - place.x * S, p.z - place.y * S) < 46).flatMap((p) => this.plants.lying(p)),
       again: (shot) => (this.hunt.loosed(() => g.loose(shot)) === 'again' ? g.s.quarry ?? null : null),
       done: (shot) => { this.cam.fadeTo = 0; this.later(shot || this.cam.fade < 0.5 ? 420 : 700, () => over(shot)); },
     }, hud, !!this.ui.cues?.reducedMotion);
@@ -935,6 +939,23 @@ export default class World3D implements World {
     const R = this.you.root.position, snow = U.snow.value, any = () => Math.random() - 0.5, day = this.g.season; this.plants.struck(sp, sp.x - R.x, sp.z - R.z, k);
     if (sp.o.type === 'spruce' && snow > 0.2) for (let i = 0; i < 3; i++) { const h = this.plants.dripFrom(sp, this.camera.position, Math.random(), true); if (!h) break; if (i) this.powder(h.x, h.y, h.z, 0.5 * k); else this.clumps.let(h); }
     if (sp.o.type === 'birch' && day > 2 && day < 10) for (let i = 0; i < 4; i++) { const l = 0.6 + 0.4 * Math.random(), c = mix(1, 0.3, this.sky.dark) * l; this.puffs.add(sp.x + any() * 2.2, sp.y + 3 + Math.random() * 1.6, sp.z + any() * 2.2, any() * 0.7, -0.35, any() * 0.7, 2.6 + Math.random(), 0.05, 0.05, 1, [0.72 * c, 0.5 * c, 0.1 * c], 0.28); }
+  }
+
+  /** What a tree mustn't come down on: your shelters, fires and racks, and you. */
+  private mindful(): { x: number; z: number; r: number }[] {
+    return [...this.camp.solids, ...this.camp.hulls.map((h) => { const mid = (h.foot[1] + h.foot[2]) / 2; return { x: h.x + h.dx * mid, z: h.z + h.dz * mid, r: Math.max(h.foot[0], (h.foot[2] - h.foot[1]) / 2) + 0.3 }; }), { x: this.own.x, z: this.own.z, r: 0.5 }];
+  }
+  /** A felled tree on its way down (./felled.ts): splinters as the hinge tears, snow off the trees it brushes past, and what flies up where it lands. */
+  private crash(e: Fell, o: WorldObject, way: number) {
+    const light = mix(1, 0.3, this.sky.dark), snow = U.snow.value, any = (k: number) => (Math.random() - 0.5) * k, c = Math.cos(way), s = Math.sin(way);
+    if (e.what === 'tears') {
+      chips(this.puffs, 'wood', e.at, e.at.x + c, e.at.z + s, 0.8, light); let by: Spot | null = null, least = 2.6;
+      for (const sp of this.plants.standing) if (isTree(sp.o.type) && sp.o !== o && this.g.amountOf(sp.o) > 0) { const x = sp.x - e.at.x, z = sp.z - e.at.z, on = x * c + z * s, off = Math.abs(x * s - z * c); if (on > 1.5 && on < 9 && off < least) { least = off; by = sp; } }
+      if (by) this.jolt(by, 0.9); return;
+    }
+    const k = clamp(e.hard / 9) * clamp(0.35 + e.reach * 0.6); if (k < 0.08) return;
+    if (snow > 0.15) for (const side of [-1, 1]) this.powder(e.at.x - s * side * e.reach * 0.7, e.at.y + 0.1, e.at.z + c * side * e.reach * 0.7, (0.35 + 0.75 * k) * ease(0.15, 0.5, snow));
+    else for (let i = 0; i < 3 + 6 * k; i++) { const l = light * (0.7 + 0.5 * Math.random()), a = Math.random() * 6.283, r = e.reach * (0.5 + 0.6 * Math.random()), v = 0.5 + 1.4 * k * Math.random(); this.puffs.add(e.at.x + Math.cos(a) * r, e.at.y + 0.06, e.at.z + Math.sin(a) * r, Math.cos(a) * v, 0.5 + 1.3 * k * Math.random(), Math.sin(a) * v, 0.6 + 0.6 * Math.random(), 0.035, 0.03, 0.9, [0.34 * l, 0.27 * l, 0.15 * l], 4 + any(2)); }
   }
 
   // ---------- Rides: the drop-off, check-in visits, bush planes and the pickup ----------
