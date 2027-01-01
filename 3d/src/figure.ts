@@ -12,6 +12,7 @@ import { loadLods } from './lods';
 import { DETAIL, JOINTED, groupShape, model as built, modelReady, picture, relief, ranged, seat } from './models';
 import { packed } from './packed';
 import { fabric } from './paint';
+import { SKIRT, Skirted, cut, loosen, skirtShade, type Legs, type Skirt } from './skirt';
 import { GAPE, GAPE_VMAIN, RUFF_COLOR, RUFF_VMAIN, gapeColor, sweater } from './undone';
 import { KNEES, WORN_COLOR, WORN_PARS, WORN_VMAIN, WORN_VPARS, garbU, type GarbU } from './worn';
 
@@ -175,6 +176,7 @@ const WORN: Record<string, string> = { coat: '#3a251b', hood: '#241812', trouser
 /** How much of the picture's own colouring is left under a dye of yours. */
 const OWN = 0.05;
 const made = new Map<string, THREE.BufferGeometry>();
+const side = (n: string) => [BONE[n + 'L'], BONE[n + 'R']] as const, LEGS: Legs = { pelvis: BONE.pelvis, thigh: side('thigh'), shin: side('shin'), foot: side('foot') }, ARMS = new Set(['upper', 'fore', 'hand'].flatMap(side));
 function madeShape(kind: 'you' | 'medic', group: string): THREE.BufferGeometry {
   // A medic has no beard, hat or pack; the hard hat and the crosses are the sculpted ones.
   const g = built('survivor')!.groups.get(group)!, medic = kind === 'medic', only = !medic ? undefined : group === 'cloth' ? g.parts.map((p) => p.name).filter((n) => MADE[n].medic) : group === 'beard' ? ['brows', 'locks'] : undefined, key = only ? kind + group : group;
@@ -191,6 +193,7 @@ function madeShape(kind: 'you' | 'medic', group: string): THREE.BufferGeometry {
       for (let i = p.at; i < p.at + p.corners; i++) { stuff.set(t, i * 4); dye.set([c.r, c.g, c.b, m.gloss ?? 0], i * 4); weave.set(w, i * 4); }
     }
     geo.setAttribute('aStuff', new THREE.BufferAttribute(stuff, 4, true)); geo.setAttribute('aDye', new THREE.BufferAttribute(dye, 4)); geo.setAttribute('aWeave', new THREE.BufferAttribute(weave, 4, true));
+    const coat = g.parts.find((p) => p.name === 'coat')!; loosen(g, coat.at, coat.corners, ARMS); geo.userData.skirt = cut(geo, coat.at, coat.corners, BONES, LEGS);
   }
   made.set(key, geo);
   return geo;
@@ -215,14 +218,14 @@ const FROSTED = (k: string) => `if (uFrostK > 0.01) {
         float up = smoothstep(-0.1, 0.95, normalize(vWN).y), sp = smoothstep(0.35, 0.65, vnoise(mat2(0.8, 0.6, -0.6, 0.8) * vOP.xy * 95.0 + vOP.z * 60.0) * 0.45 + vnoise(vOP.yx * 260.0 + vOP.z * 210.0) * 0.55);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.95), uFrostK * ${k} * up * (0.35 + 0.65 * sp));
       }`;
-function madeCloth(w: Wear, medic: boolean, plain: { value: number }) {
+function madeCloth(w: Wear, medic: boolean, plain: { value: number }, drape: THREE.IUniform) {
   // Both sides: the coat's skirt is a sheet, and shows its lining when you crouch.
   return patch(new THREE.MeshLambertMaterial({ map: picture('survivor'), ...relief('survivor_n'), side: THREE.DoubleSide }), {
     plain,
-    key: medic ? 'made-medic' : 'made', shine: { gloss: 'vDye.a * (1.0 - 0.8 * gDirt) * (1.0 + 0.35 * weaveH) + uWet * vStuff.y * 0.4', metal: 'smoothstep(0.5, 0.7, vDye.a)' }, uniforms: { uFrostK: w.frost, uWet: w.wet, uMitt: w.mitt, uWeave: { value: fabric() }, ...(medic ? {} : w.garb) },
-    vpars: (medic ? '' : WORN_VPARS + GAPE) + 'attribute vec4 aStuff; attribute vec4 aDye; attribute vec4 aWeave; varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave;',
+    key: medic ? 'made-medic' : 'made', shine: { gloss: 'vDye.a * (1.0 - 0.8 * gDirt) * (1.0 + 0.35 * weaveH) + uWet * vStuff.y * 0.4', metal: 'smoothstep(0.5, 0.7, vDye.a)' }, uniforms: { uFrostK: w.frost, uWet: w.wet, uMitt: w.mitt, uWeave: { value: fabric() }, uDrape: drape, ...(medic ? {} : w.garb) },
+    after: SKIRT.after, vpars: (medic ? '' : WORN_VPARS + GAPE) + SKIRT.vpars + 'attribute vec4 aStuff; attribute vec4 aDye; attribute vec4 aWeave; varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave;',
     vmain: `vOP = position; vON = normal; vStuff = aStuff; vDye = aDye; vWeave = aWeave; ${medic ? '' : WORN_VMAIN + GAPE_VMAIN}
-      ${JOINTED}`,
+      ${JOINTED} ${SKIRT.vmain}`,
     pars: 'varying vec3 vOP; varying vec3 vON; varying vec4 vStuff; varying vec4 vDye; varying vec4 vWeave; uniform float uFrostK, uWet, uMitt; uniform sampler2D uWeave; float weaveH = 0.0, gDirt = 0.0, gRib = 0.0;' + (medic ? '' : WORN_PARS + GAPE),
     // (The picture's trousers are jeans with pale turn-ups; yours are wool, and a medic's are for snow, dark right down to the boot.)
     color: `if (vWeave.y > 0.6 && vOP.y < 0.9) diffuseColor.rgb *= min(1.0, 0.085 / max(0.001, dot(diffuseColor.rgb, vec3(0.3333))));
@@ -348,7 +351,7 @@ export function wearBody(b: Body, kind: 'you' | 'medic') {
   const hat = medic && built('medic');
   if (hat) { seat(hat, BONES.map((q) => q.name)); const far = { value: 0 }, g = made.get('headgear') ?? groupShape(hat.groups.get('headgear')!); made.set('headgear', g); more(g, madeHelmet(far), true, far); }
   if (medic && !hat && sculpted) more(kitShape(), b.mat, true); else b.mat.dispose();
-  b.mesh.geometry = madeShape(kind, 'cloth'); b.mesh.material = own(madeCloth(b.wear, medic, plain)); ranged(b.mesh, detail, 9, plain); b.mesh.updateMorphTargets();
+  b.mesh.geometry = madeShape(kind, 'cloth'); b.skirt = new Skirted(b.mesh.geometry.userData.skirt as Skirt, BONES, LEGS); const drape = { value: b.skirt.tex }; b.mesh.material = own(madeCloth(b.wear, medic, plain, drape)); b.mesh.customDepthMaterial = own(skirtShade(drape)) as THREE.MeshDepthMaterial; ranged(b.mesh, detail, 9, plain); b.mesh.updateMorphTargets();
   more(madeShape(kind, 'face'), medic ? madeShaved(plain, b.tan) : madeNeeds(b.skin, plain), true); more(madeShape(kind, 'eyes'), madeEyes(b.skin), false);
   more(madeShape(kind, 'beard'), madeHair(b.wear, picture('beard'), 1, 0.55, 'vec3(0.6, 0.68, 0.76)', 0.16, true), false);
   // A rescuer's jacket has a plain collar: no fur on it.
@@ -373,7 +376,7 @@ function kitShape(): THREE.BufferGeometry {
   return g;
 }
 
-export interface Body { mesh: THREE.SkinnedMesh; bones: THREE.Bone[]; mat: THREE.Material; wear: Wear; skin: Skin; /** What else is drawn of it, and all its materials. */ more: THREE.SkinnedMesh[]; mats: THREE.Material[]; made: boolean; /** What a medic's skin is dyed, if not left as the picture has it. */ tan?: number }
+export interface Body { mesh: THREE.SkinnedMesh; bones: THREE.Bone[]; mat: THREE.Material; wear: Wear; skin: Skin; /** What else is drawn of it, and all its materials. */ more: THREE.SkinnedMesh[]; mats: THREE.Material[]; made: boolean; /** The skirt of its coat, once it's the one built in Blender. */ skirt?: Skirted; /** What a medic's skin is dyed, if not left as the picture has it. */ tan?: number }
 export function makeBody(kind: 'you' | 'medic'): Body {
   const wear: Wear = { frost: { value: 0 }, wet: { value: 0 }, thin: { value: 0 }, mitt: { value: 0 }, garb: garbU() }, mat = cloth(wear), mesh = new THREE.SkinnedMesh(bodyShape(kind), mat);
   const bones = BONES.map((b) => { const o = new THREE.Bone(); o.name = b.name; return o; });

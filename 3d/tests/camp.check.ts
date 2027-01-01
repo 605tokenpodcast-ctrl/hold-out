@@ -304,6 +304,7 @@ describe('the camp', () => {
         ].filter(some);
         s.inv = { log: pick(0, 4, 30), stick: pick(0, 5, 40), bone: pick(0, 2, 20), fish_dried: pick(0, 900, 9000), meat_dried: pick(0, 900, 9000), pemmican: pick(0, 4000) }; s.iceHoles = [1, 2].map((d) => g.idx(x + 8, y + 6 + d)).filter(some); s.log.push({ minute: 0, text: pick('You took down a moose!', 'You took down a deer!', 'Nothing.'), tone: 'good' } as never);
         camp.refresh(r() < 0.5); camp.animate(2, 0, puffs, puffs); /* (so that the flames of one just put out have sunk) */ const fresh = stood(g); for (const kept of ['dirs', 'lays', 'hearths', 'turns', 'burnt'] as const) (fresh as unknown as Record<string, unknown>)[kept] = (camp as unknown as Record<string, unknown>)[kept]; fresh.refresh(true);
+        for (const c of [camp, fresh]) for (const q of c.tarps.list) { q.cloth.lay((q as unknown as { rest: Float64Array }).rest); q.draw(); } /* (the wind has had hold of the one's tarps: both as they were hung) */
         const now = shapes(camp); expect(now, `state ${i}`).toEqual(shapes(fresh)); expect(camp.fires.length).toBe(fresh.fires.length); expect(camp.solids).toEqual(fresh.solids); fresh.dispose(); N.add(now.join());
       }
       expect(N.size).toBeGreaterThan(35); camp.dispose(); expect(camp.group.children).toHaveLength(0);

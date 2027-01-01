@@ -36,6 +36,7 @@ import { printKind } from '../../src/game/trail';
 import { sound, type Drone } from '../../src/ui/sound';
 import { gust } from './airs';
 import { BIRCH, SNAG, SPRUCE, WIND, blowOn, leanAt } from './wind';
+import { FULL, blowsAt, drift } from './drape';
 import { SIGHT_CALL } from '../../src/ui/ambience';
 import { swayAt } from '../../src/game/condition';
 import { PLACE_KILL, PLACE_LODGE, inReach, leadTo, sightNow, steer, tapCost, tapSees, type Pt, type SetOff, type TapKind, type WalkEnd } from '../../src/game/tap';
@@ -164,6 +165,8 @@ export default class World3D implements World {
   /** Where the camera looks from: `yaw` over the map (0 north, clockwise), `pitch` down, `dist` back. */
   readonly cam = { yaw: 0, pitch: 0.2, dist: 6, lookAt: 0, y: 0, fade: 1, fadeTo: 1, ride: 0, /* how far it's leant in to watch you at work, and down after you, 0..1 */ near: 0, low: 0 };
 
+  /** The wind at your coat, metres a second (./drape.ts). */
+  private air = { x: 0, y: 0, z: 0 };
   inside: Structure | null = null;
   walking = false;
   private busy = false;
@@ -377,10 +380,11 @@ export default class World3D implements World {
   /** The same with none of what the wind has banked up (#277): how a shelter keeps you out goes by that. */
   private bare(x: number, y: number) { return this.land.floor(x, y, this.g.lakeFrozen()); }
   /** The wind in what grows (wind.ts): the tops of a wood feel nearly all of it, whatever gets down to you. */
-  private windOn(open: number) {
+  private windOn(dt: number, open: number) {
     const k = this.sky, { ctx, enabled } = sound as unknown as { ctx: AudioContext | null; enabled: boolean };
     blowOn(U.time.value, { wind: k.air.wind * (0.8 + 0.25 * open), low: U.wind.value, hold: Math.max(clamp(U.snow.value * 1.3 - 0.3) * (1 - U.shed.value), 0.8 * U.rime.value), leaves: 1 - ease(4, 10, this.g.season), push: 1 + k.storm * (0.35 * k.gust - 0.2),
       me: this.me, calm: !!this.ui.cues?.reducedMotion, heard: ctx && enabled && ctx.state === 'running' ? { gust, now: ctx.currentTime } : null });
+    drift(dt, FULL * WIND.blow.value.y * 0.7);
   }
   private exposure(): number { return this.expo[this.g.idx(this.g.tx, this.g.ty)] ?? 0.5; }
   exposureHere(): number { return this.exposure(); }
@@ -1357,7 +1361,7 @@ export default class World3D implements World {
     if (under && !go && !this.you.walker.on && !depth && !this.stalk) this.tracks.stand(this.own.x / S, this.own.z / S, Math.atan2(-Math.cos(this.yaw), -Math.sin(this.yaw)), under, shoe);
     if (this.room) this.atWork(this.room, !!still);
     const st: PersonState = {
-      stride: null, speed: 0, going: this.going, deep: (go || this.you.walker.on) && !this.room ? Math.max(this.wading(), highStep(depth)) : 0, shoes: this.shod() && !D && !s.dry, /* (nobody kneels in snowshoes, or straps them on over socks) */ ground: this.room ? this.room.under : this.under, water: this.room ? undefined : this.pool, roof: this.room?.stoops, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now,
+      stride: null, speed: 0, going: this.going, deep: (go || this.you.walker.on) && !this.room ? Math.max(this.wading(), highStep(depth)) : 0, shoes: this.shod() && !D && !s.dry, /* (nobody kneels in snowshoes, or straps them on over socks) */ ground: this.room ? this.room.under : this.under, water: this.room ? undefined : this.pool, air: this.room || this.inside ? null : blowsAt(U.time.value, this.own.x, this.own.z, this.air), roof: this.room?.stoops, look: this.look(), needs: this.needs(), calm: still, motion: still ? { ...bodyMotion(v, s.frostbite), shiver: 0, sway: 0 } : bodyMotion(v, s.frostbite), dip, radio: this.radio.until > this.now,
       work: D && lit ? { tool: TOOL[D.it.deed], strokes: D.it.strokes, thick: D.it.thick } : null, act: A && !lit && this.now >= A.t0 ? { doing: A.doing, ms: this.now - A.t0 } : null, sway: still || this.inside ? 0 : buffet(windHere(g.climate.weather, this.exposure()), this.now),
       // #142: frost gathers on the hood and shoulders in bitter air (°F), and melts off inside.
       rime: this.room ? 0 : clamp((8 - g.air) / 30), garb: this.clothes.of(g), tuck: s.tucked ? 1 : 0, open: undone(!!s.coatOpen, A && !lit && this.now >= A.t0 ? A.doing.name : '', this.now - (A?.t0 ?? 0)), bears: this.bears, laden: this.laden,
@@ -1471,7 +1475,7 @@ export default class World3D implements World {
   private outdoors(dt: number, C: THREE.PerspectiveCamera, yaw: number, eyes: boolean) {
     const g = this.g, s = g.s, r = this.renderer, open = this.exposure();
     this.animals.group.visible = !this.stalk;
-    this.sky.update(dt, this.me, C, open); this.sky.cloudy(r, dt, this.me, SUN.mid.value = g.world.w * S / 2); this.windOn(open);
+    this.sky.update(dt, this.me, C, open); this.sky.cloudy(r, dt, this.me, SUN.mid.value = g.world.w * S / 2); this.windOn(dt, open);
     const dark = this.sky.dark, wind = U.wind.value;
     U.eye.value.copy(C.position); U.zoom.value = Math.min(1, Math.tan(C.fov * Math.PI / 360) / 0.53); if (eyes) U.me.value.copy(C.position).addScaledVector(C.getWorldDirection(this.want), 0.4); else U.me.value.set(this.own.x, this.own.y + 1.1 - 0.35 * this.cam.low, this.own.z);
     const at = (this.task ?? this.left)?.tree; U.work.value.set(at?.x ?? 0, at?.z ?? 0, at ? 1 : 0);
