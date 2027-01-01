@@ -534,7 +534,14 @@ async function play(v) {
         from = await at();
         // (A walk can end at a trunk in the way, as it should: then it taps the water again from where it stopped, up to three times.)
         for (let go = 0; go < 3 && !menu?.title; go++) {
-          const lake = await onScreen(await lakeTiles(), true);
+          // (Aimed till it finds the same water in the same place twice: the eye goes on settling after the view is turned, and a
+          // tree on the bank can come under the tap by then. With a deadfall or a spruce beside the pond that was one run in two.)
+          let lake = null, was;
+          for (let i = 0; i < 8; i++) {
+            was = lake; lake = await onScreen(await lakeTiles(), true);
+            if (!lake || was && Math.hypot(was.x - lake.x, was.y - lake.y) < 1) break;
+            await page.waitForTimeout(600);
+          }
           if (!lake) { tries.push('no water in sight'); break; }
           await tapAt(lake); await page.waitForTimeout(400);
           menu = await menuOrStop(); tries.push(menu?.title ?? menu);
