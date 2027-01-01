@@ -71,8 +71,8 @@ describe('light thrown back', () => {
 
 describe('the sun\'s shadows', () => {
   it('a wide edge is felt out in what is seen once, and each material only looks where it must', () => {
-    expect(FELT).toContain('vec2 felt(vec3 X, vec3 n, float turn)'); expect(SUNNY.indexOf('if (gSun.y >= 1.0) return')).toBeGreaterThan(0); expect(SUNNY.indexOf('if (gSun.y >= 1.0) return')).toBeLessThan(SUNNY.indexOf('textureLod(map'));
-    expect(SUNNY).not.toMatch(/\btexture(2D)?\(/); // Windows unrolls a loop for a look-up that doesn't say which size of the picture it wants, and that's slow to get ready
+    expect(FELT).toContain('vec2 felt(vec3 X, vec3 n, float turn)'); expect(SUNNY.indexOf('if (gSun.y >= 1.0) return')).toBeGreaterThan(0); expect(SUNNY.indexOf('if (gSun.y >= 1.0) return')).toBeLessThan(SUNNY.indexOf('textureLod(map')); expect(SUNNY).not.toContain('for (');
+    expect(SUNNY).not.toMatch(/\btexture(2D)?\(/); // each look-up says which size of the picture it wants
   });
   it('between the shadows of clouds the sun is stronger than that day has on the whole, but no stronger than on a clear one (of which a windy day has about 0.7), and the day stays light', () => {
     const line = /return (\(1\.0 \+ .+?\)) \* \(1\.0 - uSunK\.z \* \(1\.0 - textureLod/.exec(SUNNY)![1], gap = run(`return ${line.replace(/(\d)\.0\b/g, '$1')};`, 'uSunK');

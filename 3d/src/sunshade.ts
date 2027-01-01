@@ -17,7 +17,7 @@ export const SUN = {
   near: { value: null as THREE.Texture | null }, far: { value: null as THREE.Texture | null }, way: { value: new THREE.Matrix4() }, k: { value: new THREE.Vector4(0, 0, 0, 0) },
   right: { value: new THREE.Vector3(1, 0, 0) }, up: { value: new THREE.Vector3(0, 1, 0) }, mid: { value: 160 }, sky: SHADE.pic, drift: SHADE.go, was: { value: new THREE.Matrix4() },
 };
-/** For a fragment shader with `vWP`, vnoise() and frame.ts's `gSun`: `sunnyHere`, how much of the sun gets to this spot, 0..1. `wide`: how far round it looks where edges don't soften, as three.js has it: one way for both, as this is in each of a hundred shaders and Windows takes its time over every one. */
+/** For a fragment shader with `vWP`, vnoise() and frame.ts's `gSun`: `sunnyHere`, how much of the sun gets to this spot, 0..1. `wide`: how far round it looks where edges don't soften, as three.js has it: one way for both, as this is in each of a hundred shaders and Windows takes its time over every one. (Written out and not a loop: it warns of a shadow looked up in a loop, in each of them.) */
 export const SUNNY = `
   uniform vec4 uSunK; uniform vec2 uSkyGo; uniform float uSkyMid; uniform sampler2D uSkyPic;
   // (The sun of a day with clouds is already the weaker for them: between them it's as strong as it is on a clear one.)
@@ -27,7 +27,7 @@ export const SUNNY = `
   float sunnyHere(highp sampler2DShadow map, vec4 c, float bias, float wide) {
     float open = uSunK.z > 0.0 ? cloudShade(vWP.xz) : 1.0; if (gSun.y >= 1.0) return gSun.x * open; // its edge is a wide one: that's been felt out already
     vec3 s = c.xyz / c.w; vec2 e = abs(s.xy * 2.0 - 1.0); float out1 = s.z > 1.0 ? 1.0 : smoothstep(0.86, 0.98, max(e.x, e.y)), lit = 1.0;
-    if (out1 < 1.0) { float phi = interleavedGradientNoise(gl_FragCoord.xy) * PI2; float r = uSunK.x > 0.5 ? ${(0.035 / HALF / 2).toFixed(6)} : wide; lit = 0.0; for (int i = 0; i < 5; i++) lit += textureLod(map, vec3(s.xy + vogelDiskSample(i, 5, phi) * r, s.z + bias), 0.0); lit *= 0.2; }
+    if (out1 < 1.0) { float phi = interleavedGradientNoise(gl_FragCoord.xy) * PI2; float r = uSunK.x > 0.5 ? ${(0.035 / HALF / 2).toFixed(6)} : wide; lit = (${[0, 1, 2, 3, 4].map((i) => `textureLod(map, vec3(s.xy + vogelDiskSample(${i}, 5, phi) * r, s.z + bias), 0.0)`).join(' + ')}) * 0.2; }
     if (out1 > 0.0 && uSunK.y > 0.0) {
       vec4 q = uSunWay * vec4(vWP, 1.0);
       #ifdef ALOOF
