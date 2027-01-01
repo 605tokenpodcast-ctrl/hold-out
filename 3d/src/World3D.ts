@@ -187,7 +187,7 @@ export default class World3D implements World {
     for (let y = 0; y < w.h; y++) for (let x = 0; x < w.w; x++) this.expo[g.idx(x, y)] = exposureOf((a, b) => g.tileAt(a, b), x, y);
     this.land = new Land(w, this.tex);
     this.plants = new Plants(g, this.land, this.tex);
-    this.sky = new Sky(g); this.sky.floor = (x, z) => this.floor(x / S, z / S);
+    this.sky = new Sky(g); this.sky.clouds.ask(renderer); this.sky.floor = (x, z) => this.floor(x / S, z / S);
     this.mirror = new Mirror(this.land); this.painted = new Shore(); this.land.wu.uShore.value = this.painted.tex; this.land.wu.uAt.value = this.painted.aim;
     this.scene.fog = this.sky.fog;
     const run = this.ui.touring ? '' : `${g.s.seedText}|${g.s.slot}`; // whose trail, worn ground, mess and shelters these are on this device

@@ -246,7 +246,7 @@ export class Sky {
             // The moon shines through the thin of them, all round it.
             c = mix(c, cloud.rgb + glow * pow(max(m, 0.0), 22.0) * moonK * moonLit * 0.25, cl);
           }
-          c += glow * sunK * (smoothstep(0.99955, 0.9998, s) * 1.6 + pow(s, 900.0) * 0.6 + pow(s, 60.0) * 0.12) * (1.0 - cl * 0.85);
+          c += glow * sunK * (smoothstep(0.99955, 0.9998, s) * 1.6 + pow(s, 900.0) * 0.6 + pow(s, 60.0) * 0.12) * (1.0 - cl * 0.97);
           if (halo > 0.01) c += vec3(1.0, 0.95, 0.85) * halo * sunK * 0.4 * exp(-pow((acos(min(s, 1.0)) - 0.384) * 40.0, 2.0));
           // Mock suns: red on the side toward the sun, white and drawn out beyond it; the ring they stand on; and a pillar of light over the sun.
           if (dogs > 0.01 && s > 0.8) {

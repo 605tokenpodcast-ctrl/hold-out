@@ -30,8 +30,8 @@ export function cloudsFor(seed: number, day: number, w: Weather): Kind {
   const h = hashXY(day, 77, seed) / 4294967296, r = hashXY(day, 78, seed) / 4294967296;
   if (w === 'clear') return h < 0.36 ? K(1700, 450, 0, 0, 1000, 0.6, 0.05, 0.5 + r * 0.5) : h < 0.84 ? K(1300 + 500 * r, 520 + 300 * r, 0.30 + 0.14 * r, 0, 850 + 450 * r, 0.6, 0.05, 0.35 * r) : K(1700, 450, 0.18, 0, 900, 0.6, 0.05, 0.25 * r);
   if (w === 'wind') return h < 0.55 ? K(1250, 1200 + 500 * r, 0.50 + 0.08 * r, 0, 1900, 0.60, 0.045, 0.3 * r) : K(1450, 520, 0.70 + 0.08 * r, 0.6, 1400, 0.5, 0.03, 0.2);
-  if (w === 'overcast') return K(1150, 900, 0.98 + 0.12 * r, 1, 3600, 0.70, 0.010, 0);
-  return w === 'rain' ? K(850, 1100, 1.2, 1, 3000, 0.55, 0.013, 0) : K(700, 900, 1.25, 1, 2800, 0.45, 0.011, 0);
+  if (w === 'overcast') return K(1150, 900, 1.15 + 0.1 * r, 1, 3600, 0.70, 0.0078, 0);
+  return w === 'rain' ? K(850, 1100, 1.15, 1, 3000, 0.60, 0.011, 0) : K(700, 900, 1.15, 1, 2800, 0.50, 0.010, 0);
 }
 /** Small heaps come with the warmth of the day and are mostly gone by night. */
 export const grown = (hour: number, noon = 14) => { const x = 1 - Math.abs(((hour - noon + 36) % 24) - 12) / 12, t = Math.min(1, Math.max(0, (x - 0.35) / 0.4)); return 0.55 + 0.45 * t * t * (3 - 2 * t); };
@@ -86,8 +86,8 @@ export const MODEL = `
       float small = 1.0 - textureLod(shape, vec3(n.x + 0.3, n.y - aged.y * 1.5, n.z) * 1.9 + big * 0.05, lod).g; off = off * 0.70 + 0.30 * small;
       if (lod < 0.5) off += (0.5 - textureLod(shape, vec3(n.x, n.y - aged.y * 2.5, n.z + 0.7) * 6.3 + small * 0.08, lod * 2.0).g) * 0.20 * (1.0 - lod * 2.0);
     }
-    d -= off * kindB.y * mix(0.42, 1.0, smoothstep(0.0, 0.25, h));
-    return smoothstep(0.0, 0.13, d) * smoothstep(0.0, mix(0.09, 0.02, kindA.w), h - 0.10 * off * (1.0 - kindA.w)) * mix(0.55, 1.0, h);
+    d -= off * kindB.y * mix(0.42, 1.0, smoothstep(0.0, 0.25, h)); d += max(kindA.z - 1.0, 0.0) * 1.3 * smoothstep(0.1, 0.35, h) * (1.0 - smoothstep(0.55, 0.9, h)); // (more than over all of it: thick enough to have no holes)
+    return smoothstep(0.0, fine ? 0.13 : 0.32, d) * smoothstep(0.0, mix(0.09, 0.02, kindA.w), h - 0.10 * off * (1.0 - kindA.w)) * mix(0.55, 1.0, h);
   }`;
 
 /**
@@ -96,9 +96,9 @@ export const MODEL = `
  */
 const MARCH = `
   uniform vec3 sun; uniform vec2 from; uniform float steps;
-  float toSun(vec3 p, float lod) {
+  float toSun(vec3 p, float lod, float n) { // (n, 0..1: how far along each stretch to look, another for every step: that, and the far ones' softer edges, or they'd show as rings)
     float sum = 0.0, s = kindA.y * 0.045 + 14.0, at = 0.0;
-    for (int i = 0; i < 7; i++) { vec3 q = p + sun * (at + s * 0.5); sum += cloud(q, height(q), lod + float(i) * 0.45, i < 3) * s; at += s; s *= 1.62; }
+    for (int i = 0; i < 7; i++) { vec3 q = p + sun * (at + s * (0.3 + 0.4 * n)); sum += cloud(q, height(q), lod + float(i) * 0.45, i < 3) * s; at += s; s *= 1.62; }
     return sum * kindB.z;
   }
   float onward(float c, float g) { float k = 1.0 + g * g - 2.0 * g * c; return (1.0 - g * g) / (k * sqrt(k)); } // (Henyey and Greenstein's share of the light that goes on this way, 1 if it went every way alike)
@@ -112,9 +112,9 @@ const MARCH = `
       if (t > end || left < 0.012) break;
       vec3 p = v * t; float high = height(p), lod = clamp(log2(t / 9000.0), 0.0, 3.0), on = min(wide, max(22.0, t * 0.006)); p.xz += from;
       float d = cloud(p, high, lod, true); if (d > 0.0) {
-        on *= 0.8; float thick = d * kindB.z, od = toSun(p, lod), h = (high - kindA.x) / kindA.y, through = exp(-thick * on), w = left * (1.0 - through);
+        on *= 0.8; float thick = d * kindB.z, n = fract(start + float(i) * 0.618034), od = toSun(p, lod, n), h = (high - kindA.x) / kindA.y, through = exp(-thick * on), w = left * (1.0 - through);
         float lit = dot(way, exp(-od * vec3(1.0, 0.30, 0.075))) * mix(1.0 - 0.35 * exp(-thick * 60.0), 1.0, 0.5 + 0.5 * c);
-        float over = cloud(p + vec3(0.0, kindA.y * 0.16, 0.0), high + kindA.y * 0.16, lod + 1.0, false) + cloud(p + vec3(0.0, kindA.y * 0.4, 0.0), high + kindA.y * 0.4, lod + 2.0, false);
+        float u1 = kindA.y * (0.10 + 0.12 * n), u2 = kindA.y * (0.32 + 0.16 * n), over = cloud(p + vec3(0.0, u1, 0.0), high + u1, lod + 1.0, false) + cloud(p + vec3(0.0, u2, 0.0), high + u2, lod + 2.0, false);
         got += w * vec4(lit, mix(mix(0.52, 0.30, kindA.w), 1.0, exp(-over * kindB.z * kindA.y * mix(0.05, 0.10, kindA.w))) * mix(0.72, 1.0, h), 1.0, t * 0.001); left *= through;
       }
       t += on;
@@ -193,6 +193,8 @@ export class CloudSky {
     this.toneTex.magFilter = this.toneTex.minFilter = THREE.LinearFilter; SKY.cloudTone.value = this.toneTex; SKY.cirrusAt.value.set(Math.random(), Math.random(), 0);
     this.live.blown.value.set(Math.random() * 8, Math.random() * 8, 1 / 4000); this.live.aged.value.set(Math.random(), Math.random());
   }
+  /** Has the shaders made, which the graphics get on with by themselves while the rest of the world is put together: waited for at first sight, it's half a second on a good computer. */
+  ask(r: THREE.WebGLRenderer) { const was = r.getRenderTarget(); r.setRenderTarget(this.shadeRt); for (const m of [this.draw, this.cast, this.look]) { this.tri.material = m; r.compile(this.scene, this.cam); } r.setRenderTarget(was); }
   /** Works out what each share of the sun's and the sky's light looks like on screen: \`of(sun, sky)\`. */
   paint(of: (sun: number, sky: number) => readonly number[]) {
     for (let j = 0; j < TONE_H; j++) for (let i = 0; i < TONE_W; i++) { const c = of(MOST[0] * (i / (TONE_W - 1)) ** 2, MOST[1] * (j / (TONE_H - 1)) ** 2), o = (j * TONE_W + i) * 4; for (let k = 0; k < 3; k++) this.tone[o + k] = THREE.DataUtils.toHalfFloat(c[k]); }
