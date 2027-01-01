@@ -173,8 +173,10 @@ body.touch button.link { min-height: 40px; }
 @media (max-width: 700px) and (orientation: portrait) { .top-left:not(:has(~ .vitals)) { max-width: calc(100vw - 66px); } }
 /* Sideways there's little height: the title on one line, the kit's foot in one row, and the day's words clear of it. */
 @media (max-height: 520px) and (orientation: landscape) {
-  /* (there's nothing in the middle at the top, and lower down you'd be behind it) */
-  .progress, body.touch .progress { top: calc(8px + env(safe-area-inset-top)); bottom: auto; width: min(360px, 46vw); }
+  /* (at the top, as lower down you'd be behind it; between the day's words, which are up to 47vw wide, and the sound's button) */
+  .progress, body.touch .progress { top: calc(8px + env(safe-area-inset-top)); bottom: auto; left: auto; right: calc(60px + var(--sr)); transform: none; width: min(360px, 53vw - 42px - var(--sl) - var(--sr)); }
+  /* (and the wait for a run comes under the day's words) */
+  div.fetching.under { padding-top: 30vh; }
   /* (and clear of you to the left) */
   .log, .compass:not(.hidden) ~ .log { right: auto; width: calc(38vw - var(--sl)); }
   .title-card:has(#new) { gap: 8px; }
