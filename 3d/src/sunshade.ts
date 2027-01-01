@@ -9,16 +9,19 @@ import * as THREE from 'three';
 export const WIDTH = 0.013, SEEK = 0.45;
 /** Half the width of the engine's own picture and how deep it is (sky.ts), and the same for the far one. */
 const HALF = 30, DEEP = 149, FAR = 105, FAR_DEEP = 420;
+/** The clouds' shadows: how much of the sun gets by them, for the land you walk on (r) and for the country round it (g), how much of each it takes in (m), and how far they've blown since it was drawn (m). */
+export const SHADE = { pic: { value: null as THREE.Texture | null }, go: { value: new THREE.Vector2() } };
+export const NEAR = 400, WIDE = 64000;
 /** For the materials (kit.ts). `k`: whether the edges soften, how much of the far shadows there is, how dark a cloud's shadow is, and how much of the land lies in one. */
 export const SUN = {
   near: { value: null as THREE.Texture | null }, far: { value: null as THREE.Texture | null }, way: { value: new THREE.Matrix4() }, k: { value: new THREE.Vector4(0, 0, 0, 0) },
-  right: { value: new THREE.Vector3(1, 0, 0) }, up: { value: new THREE.Vector3(0, 1, 0) }, drift: { value: new THREE.Vector2() }, was: { value: new THREE.Matrix4() },
+  right: { value: new THREE.Vector3(1, 0, 0) }, up: { value: new THREE.Vector3(0, 1, 0) }, mid: { value: 160 }, sky: SHADE.pic, drift: SHADE.go, was: { value: new THREE.Matrix4() },
 };
 /** For a fragment shader with `vWP`, vnoise() and frame.ts's `gSun`: `sunnyHere`, how much of the sun gets to this spot, 0..1. `wide`: how far round it looks where edges don't soften, as three.js has it: one way for both, as this is in each of a hundred shaders and Windows takes its time over every one. */
 export const SUNNY = `
-  uniform vec4 uSunK; uniform vec2 uSkyGo;
+  uniform vec4 uSunK; uniform vec2 uSkyGo; uniform float uSkyMid; uniform sampler2D uSkyPic;
   // (The sun of a day with clouds is already the weaker for them: between them it's as strong as it is on a clear one.)
-  float cloudShade(vec2 p) { vec2 q = p / 95.0 + uSkyGo; float n = vnoise(q) * 0.62 + vnoise(q * 2.3 + 7.1) * 0.27 + vnoise(q * 6.1 + 3.3) * 0.11; return (1.0 + 0.9 * uSunK.w * uSunK.z) * (1.0 - uSunK.z * smoothstep(1.0 - uSunK.w, 1.10 - uSunK.w, n)); }
+  float cloudShade(vec2 p) { return (1.0 + 0.9 * uSunK.w * uSunK.z) * (1.0 - uSunK.z * (1.0 - textureLod(uSkyPic, (p - uSkyMid) * ${(1 / NEAR).toFixed(8)} + 0.5 + uSkyGo, 0.0).r)); }
   #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
   uniform highp sampler2DShadow uSunFar; uniform mat4 uSunWay;
   float sunnyHere(highp sampler2DShadow map, vec4 c, float bias, float wide) {

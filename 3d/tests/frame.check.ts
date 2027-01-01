@@ -75,7 +75,7 @@ describe('the sun\'s shadows', () => {
     expect(SUNNY).not.toMatch(/\btexture(2D)?\(/); // Windows unrolls a loop for a look-up that doesn't say which size of the picture it wants, and that's slow to get ready
   });
   it('between the shadows of clouds the sun is stronger than that day has on the whole, but no stronger than on a clear one (of which a windy day has about 0.7), and the day stays light', () => {
-    const line = /return (\(1\.0 \+ .+?\)) \* \(1\.0 - uSunK\.z \* smoothstep/.exec(SUNNY)![1], gap = run(`return ${line.replace(/(\d)\.0\b/g, '$1')};`, 'uSunK');
+    const line = /return (\(1\.0 \+ .+?\)) \* \(1\.0 - uSunK\.z \* \(1\.0 - textureLod/.exec(SUNNY)![1], gap = run(`return ${line.replace(/(\d)\.0\b/g, '$1')};`, 'uSunK');
     for (const w of [0, 0.33, 0.47, 0.56]) { const g = gap({ z: 0.9, w }), day = g * (1 - 0.9 * w); expect(g).toBeGreaterThanOrEqual(1); expect(g).toBeLessThan(1 / 0.67); expect(day).toBeGreaterThan(0.68); }
   });
 });
