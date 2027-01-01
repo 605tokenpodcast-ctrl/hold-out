@@ -87,6 +87,12 @@ Hunting is by hand here. `World3D.runAction` sets out with `g.stalk` in place of
 and the shot goes back through `g.loose`. Where the animal is and what an arrow hits is all in `../src/sim/hunting.ts`,
 worked out from the log, so a replay agrees; never decide it here. The ring on the heart shows for a player's first six hunts. `range.ts` is a practice button for the artifact page only.
 
+Things that fall do it by their own weight. `physics.ts` is a small solver of stiff bodies, joints and ground, run from the same seed the same way each time; the rules never see it.
+`felled.ts` takes a tree down: seven lengths of trunk on a hinge at the stump (`Topple`: how heavy, stiff and wind-catching each kind is, in `WOOD`), and the tree's own shape carried along by them (`Felled`). `wayDown`
+picks the side with the most room, and `landsIn` says ahead when it will hit, for the sound. It lies there 40 seconds, or until you do the next thing. `downed.ts` lets a shot moose or deer go limp: its own bones, each with its share of the weight,
+let go in an order that depends on how it goes (`lastSteps`: it drops where it stands, staggers and topples, or runs on and ploughs in), and pulled lightly toward the way a kill lies (`LIES`), for that's the next you see of it.
+`wayOut` picks where it runs so that you'll see it lie, and `findPlace` in `stalk.ts` has the plants grazed down there. `Dropped` is a bird. `tests/felled.check.ts` and `tests/downed.check.ts` hold the times and the way they end up.
+
 What a hunt leaves is put together in `hunt3d.ts`. `quiver.ts` has the arrows: as many shafts on your pack as you have, your own rough ones, the way one flies (`track`, the
 same sums as `flight`; it wobbles about that line and never leaves it) and where a lost one stands (`strayPlaces`). An arrow breaks aloud only if the log says so (`brokeOn`).
 `guts.ts` has the heap where a kill was dressed, its steam, and the ravens that come down to it once you've gone off; `skinned.ts` repaints a carcass whose hide is off.
