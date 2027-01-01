@@ -17,11 +17,12 @@ for (let i = 0; ; i++) { if (await new Promise((r) => { const s = net.connect(PO
 const browser = await pw.chromium.launch({ executablePath: process.env.CHROME_PATH, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 
 /** In the page: makes shaders on the side, `each` ms apiece and four at once, and notes what's wanted too soon. */
-const aside = (each) => {
-  localStorage.setItem('holdout3d.pace4', '6'); // drawn by the processor, it's slow enough as it is
+const aside = ([each, card]) => {
+  if (!card) localStorage.setItem('holdout3d.pace4', '6'); // drawn by the processor, it's slow enough as it is
   const G = WebGL2RenderingContext.prototype, { linkProgram, getProgramParameter, getProgramInfoLog, getExtension, getSupportedExtensions } = G, due = new WeakMap(), ends = [0, 0, 0, 0], known = new WeakSet(), T = window.T = { made: 0, first: 0, soon: [], cards: new Set(), draws: () => '' };
   G.getExtension = function (n) { return n === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 0x91b1 } : getExtension.call(this, n); };
   G.getSupportedExtensions = function () { return [...getSupportedExtensions.call(this) ?? [], 'KHR_parallel_shader_compile']; };
+  if (card) { const { getParameter } = G; G.getParameter = function (k) { return k === 0x9246 ? card : getParameter.call(this, k); }; }
   G.linkProgram = function (p) { const t = performance.now(), i = ends.indexOf(Math.min(...ends)); ends[i] = Math.max(t, ends[i]) + each; due.set(p, ends[i]); T.made++; T.cards.add(this); linkProgram.call(this, p); };
   G.getProgramParameter = function (p, k) { return k === 0x91b1 ? performance.now() >= due.get(p) : getProgramParameter.call(this, p, k); };
   // three.js asks for this the first time it draws with a shader, and would wait for it there.
@@ -36,25 +37,32 @@ async function start(p) {
     while (!holdout.phaser) await new Promise((r) => { setTimeout(r, 1); });
     const r = holdout.phaser.renderer, draw = r.renderBufferDirect, step = holdout.phaser.step;
     r.renderBufferDirect = function (c, s, g, m, o, ...a) { T.draws = () => `${m.type} ${m.customProgramCacheKey?.().slice(0, 30)} on ${o.type} ${o.name}`; return draw.call(this, c, s, g, m, o, ...a); };
-    holdout.phaser.step = function (...a) { step.apply(this, a); if (!T.first) { T.first = performance.now(); T.then = T.made; } };
+    // (what's on the canvas can only be read in the same breath as it's drawn)
+    const gl = r.getContext(), blank = () => { const px = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, px); return px.every((v, i) => i % 4 === 3 || v < 3); };
+    let bare; holdout.phaser.step = function (...a) { step.apply(this, a); if (!T.first) { T.first = performance.now(); T.then = T.made; } if (bare === undefined && !document.querySelector('.fetching.under')) bare = blank(); };
     while (!T.first) { told ||= !!document.querySelector('.fetching.under'); if (performance.now() - at > 90000) return null; await new Promise((q) => { setTimeout(q, 20); }); }
-    return { new: T.then - had, all: T.then, told, left: !!document.querySelector('.fetching.under') };
+    while (bare === undefined && performance.now() - T.first < 60000) await new Promise((q) => { setTimeout(q, 20); });
+    return { new: T.then - had, all: T.then, told, bare };
   });
 }
-const settled = (p, ms = 150000) => p.evaluate(async (ms) => { const end = performance.now() + ms; while (holdout.scene.settling() && performance.now() < end) await new Promise((r) => { setTimeout(r, 100); }); return !holdout.scene.settling(); }, ms);
-const open = async (each) => {
+const settled = (p, ms = 150000) => p.evaluate(async (ms) => { const end = performance.now() + ms; const still = () => holdout.scene.rest && !holdout.scene.settled; while (still() && performance.now() < end) await new Promise((r) => { setTimeout(r, 100); }); return !still(); }, ms);
+const open = async (each, card = '') => {
   const p = await (await browser.newContext({ viewport: { width: 64, height: 42 } })).newPage(), errors = []; p.setDefaultTimeout(160000);
   p.on('pageerror', (e) => errors.push(String(e.stack).slice(0, 400))); p.on('console', (m) => { if (m.type() === 'error' || /THREE|could not|WebGL.*(error|INVALID)/i.test(m.text())) errors.push(m.text().slice(0, 300)); });
-  await p.addInitScript(aside, each); await p.goto(`http://127.0.0.1:${PORT}/?local=1`); await p.waitForFunction(() => window.holdout && document.querySelector('#new')); return { p, errors };
+  await p.addInitScript(aside, [each, card]); await p.goto(`http://127.0.0.1:${PORT}/?local=1`); await p.waitForFunction(() => window.holdout && document.querySelector('#new')); return { p, errors };
 };
 
 console.log('a start at once');
 {
   const { p, errors } = await open(120), run = await start(p), before = run?.all;
-  say(run && run.told && !run.left, 'the page says that it waits for its shaders, till the picture is there', run);
+  say(run && run.told && run.bare === false, 'the page says that it waits for its shaders, till there is a picture behind it', run);
   say(await settled(p), 'the rest of them are made as the game goes on');
   const then = await p.evaluate(() => ({ made: T.made, soon: T.soon })); say(before < then.made * 0.75, 'the first picture waits for no more than it needs', { before, all: then.made });
   say(!then.soon.length, 'and nothing halts for one that isn\'t ready', then.soon.slice(0, 6)); say(!errors.length, 'no page errors', errors.slice(0, 3)); await p.context().close();
+}
+console.log('a start on a strong card that has never been timed');
+{
+  const { p, errors } = await open(20, 'NVIDIA GeForce RTX 2060'), run = await start(p); say(run && run.bare === false, 'there is a picture behind what it says too', run); say(!errors.length, 'no page errors', errors.slice(0, 3)); await p.context().close();
 }
 console.log('a start after a while on the title screen, and another');
 {
