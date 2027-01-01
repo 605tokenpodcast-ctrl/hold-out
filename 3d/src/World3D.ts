@@ -45,7 +45,7 @@ import {
 } from '../../src/game/pickup';
 import type { Ui } from '../../src/ui/ui';
 import type { World } from './host';
-import { Build, S, U, clamp, cutMid, dispose, ease, mix } from './kit';
+import { Build, S, U, clamp, cutMid, dispose, ease, mix, WHOLE } from './kit';
 import { freeTextures, makeTextures, type Textures } from './paint';
 import { Land } from './land';
 import { UPRIGHT, fallenAs, fallenReady } from './logs';
@@ -310,11 +310,24 @@ export default class World3D implements World {
     const { seam } = this.camp.mats, speck = new Build().box(seam, [0, 0, 0], [0.02, 0.02, 0.02]).group(); this.scene.add(speck); seam.visible = true; // and the light through a cabin's walls, for the evening it has worn enough (#254)
     this.scene.traverse((o) => { if (!o.visible && !(o as THREE.Light).isLight) hidden.push(o); });
     for (const on of [!was, was]) { for (const l of lamps) l.visible = on; r.compile(this.scene, this.camera); }
-    first(); for (const o of hidden) o.visible = true;
+    const shades = this.askShades(); first(); for (const o of hidden) o.visible = true;
     for (const on of [!was, was]) { for (const l of lamps) l.visible = on; this.sunCasts(); r.render(this.scene, this.camera); }
     for (const o of hidden) o.visible = false; this.shimmer.ready(r, this.camera);
-    ride.free(); dispose(speck);
+    ride.free(); dispose(speck); for (const m of shades) m.dispose();
     for (const p of r.info.programs as unknown as Program[]) { p.getUniforms(); p.getAttributes(); } // of those not in the picture
+  }
+  /** What throws a shadow has a short shader for that besides its own, which compile() leaves out: they're asked for here, as WebGLShadowMap will want them (no mist, onto a picture). Gives what to let go once they're in use. */
+  private askShades(): THREE.Material[] {
+    const r = this.renderer, { scene } = this, mist = scene.fog, onto = r.getRenderTarget(), spare = new THREE.WebGLRenderTarget(1, 1), own: THREE.Material[] = [], cast: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [], all = new THREE.Scene();
+    scene.traverseVisible((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.castShadow) cast.push([m, m.material]); });
+    try {
+      for (const [m, mat] of cast) m.material = [mat].flat().map((q) => {
+        const d = (m.customDepthMaterial as THREE.MeshDepthMaterial | undefined) ?? new THREE.MeshDepthMaterial(); if (!m.customDepthMaterial) own.push(d);
+        d.side = q.shadowSide ?? (q.side === THREE.FrontSide ? THREE.BackSide : q.side === THREE.BackSide ? THREE.FrontSide : q.side); d.map = (q as THREE.MeshLambertMaterial).map ?? null; d.alphaTest = q.alphaToCoverage && !WHOLE.has(q) ? 0.5 : q.alphaTest; return d;
+      });
+      all.traverse = (f) => { for (const [m] of cast) f(m); }; scene.fog = null; r.setRenderTarget(spare); r.compile(all, this.camera, scene);
+    } finally { for (const [m, mat] of cast) m.material = mat; scene.fog = mist; r.setRenderTarget(onto); spare.dispose(); }
+    return own;
   }
   /** The graphics were lost and are back: the far trees' pictures are taken again, and the shaders made as at the start of a run. */
   restored() { this.plants['baked'] = ''; this.ready = false; this.soon.again(); this.sunCasts(); this.casts.stale(); this.room?.stale(); this.glow.again(); this.kept.again(); this.rays?.again(); this.sky.clouds.again(); }
