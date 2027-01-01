@@ -31,7 +31,7 @@ def stick(B, L, r, n=7, seed=0, tone=1., dark=None, wander=.01, ends=(True, True
         for j in range(n + 1): a = j / n * 6.2832 - 1.57; w = s[i] * np.cos(a) + o[i] * np.sin(a); sl = lop * r[i] * np.sin(a + f[3]) if i in (0, m - 1) else 0; V.append(L[i] + w * r[i] * (1 + .05 * np.sin(2 * a + f[4] + 5 * t[i])) + T[i] * sl); U.append((BARK[0] + j / n * (BARK[1] - BARK[0]), 1 - (v0 + d[i] * per))); C.append(c0 * (.82 + .2 * np.sin(d[i] * 5 + a + f[5])) * (dark(V[-1]) if dark else 1)); N.append(w)
     B.add(V, outward(V, grid(m, n + 1), np.repeat(L, n + 1, 0)), U, np.clip(C, 0, 1), N)
     for i, sg, on in ((0, -1, ends[0]), (m - 1, 1, ends[1])):
-        if on: W = [V[i * (n + 1) + j] for j in range(n)]; B.add(W, outward(W, [tuple(range(n))], [L[i] - T[i] * sg * .05] * n), [(EU + np.cos(j / n * 6.2832) * ER * .2425, 1 - (EV[0] + np.sin(j / n * 6.2832) * ER * .485)) for j in range(n)], [np.clip(ENDS * (dark(p) if dark else 1), 0, 1) for p in W], [T[i] * sg] * n)
+        if on: W = [V[i * (n + 1) + j] for j in range(n)]; B.add(W, outward(W, [tuple(range(n))], [L[i] - T[i] * sg * .05] * n), [(EU + np.cos(j / n * 6.2832) * ER * .2425, 1 - (EV[0] + np.sin(j / n * 6.2832) * ER * .485)) for j in range(n)], [np.clip(ENDS * min(1, tone) ** 2 * (dark(p) if dark else 1), 0, 1) for p in W], [T[i] * sg] * n)
 def shade_under(p, lo=.55, y1=.5): return lo + (1 - lo) * float(step(-.02, y1, p[1]))
 # ================ the A-frame
 w, top, z0, z1 = 1.6, 2.35, -.6, -4.1; ln = z0 - z1; sl = np.hypot(w, top); nx, ny = top / sl, w / sl
@@ -52,12 +52,18 @@ for s in (-1, 1):
     for i in range(9): a = (i + q.uniform(.2, .8)) / 9 * L_; l = q.uniform(.55, .8); bough(AF, S, a, -.19 + q.uniform(-.05, .05), q.normal(0, .22), l, int(q.integers(0, 2)), (.02, .15), q, q.uniform(.85, 1.1), q.random() < .12, base=.62, flip=q.choice([-1, 1]))   # over the ridge, butts up
     for i in range(6):                                                                                       # hanging at the mouth and the back, down each edge
         for e in (0, 1): d = .1 + i * .42 + q.uniform(-.1, .1); l = q.uniform(.5, .68); bough(AF, S, .06 if e == 0 else L_ - .06, d, (-1 if e == 0 else 1) * q.uniform(.55, .95), l, int(q.choice([1, 2, 3])), (.03, q.uniform(.05, .12)), q, q.uniform(.75, 1.02), q.random() < .1, nl=3, deep=lambda p: shade_under(p, .62, .55))
+def verge(s):
+    """The open edge of the roof, seen from before it: `a` metres out from the poles, `d` down the slope. Boughs hung there close the gap between the poles and what's laid on them."""
+    def at(a, d): t = d / sl; return A([s * (w * t + nx * a), max(.03, top * (1 - t) + ny * a), z0 + .10 + .05 * np.sin(d * 5 + s)]), A([0, .1, .995])
+    return at
+for s in (-1, 1):
+    for i in range(11): bough(AF, verge(s), .085 + q.uniform(-.03, .03), -.06 + i * .245 + q.uniform(-.05, .05), q.normal(0, .16) + s * 0., q.uniform(.36, .50), int(q.choice([0, 1, 2, 3], p=[.3, .3, .2, .2])), (.01, q.uniform(.03, .09)), q, q.uniform(.7, 1.02), q.random() < .14, wide=.72, nl=3, sag=.02, flip=q.choice([-1, 1]), deep=lambda p: shade_under(p, .7, .5))
 def back(a, d): return A([a, max(.03, top + .12 - d), z1 - .05]), A([0, 0, -1.])
 for i in range(15): r_ = i / 15; d = .08 + 1.55 * r_ ** .75; half = w * (d / (top + .12)) * .8; bough(AF, back, q.uniform(-half, half), d, q.normal(0, .22), q.uniform(.7, .95), int(q.integers(0, 2)), (.02, q.uniform(.05, .13)), q, q.uniform(.66, .95), q.random() < .16, deep=lambda p: shade_under(p, .6, .6))
 for i in range(4):                                                                                           # poles leant on in pairs to hold it all down, crossing over the ridge
     for s in (-1, 1): z = z0 - .30 - i * (ln - .6) / 3 + q.uniform(-.09, .09) + s * .035; up = .215; k0, k1 = -.14 - q.uniform(0, .07), sl + .06; n_ = A([s * nx, ny, 0]); ps = [A([s * w * (d / sl), top * (1 - d / sl), z + (d / sl - .3) * q.uniform(-.1, .1)]) + n_ * (up + (.03 if d < 0 else 0) - (.09 if d > sl else 0)) for d in np.linspace(k0, k1, 6)]; stick(AP, ps, (.026, .031, .036), 7, 20 + i * 2 + (s > 0), wander=.016, dark=lambda p: shade_under(p, .6, .4))
 # ================ the cabin's roof
-cw, wall, peak = 2.3, 2.0, 3.15; cz0, cz1 = -.8, -5.0; out, rise = cw + .45, peak - wall + .18; csl = np.hypot(rise, out); cx_, cy_ = rise / csl, out / csl; CB = bag('cabin', 'needles')
+cw, wall, peak = 2.3, 2.0, 3.15; cz0, cz1 = -.8, -5.0; out, rise = cw + .45, peak - wall + .18; csl = np.hypot(rise, out); cx_, cy_ = rise / csl, out / csl; CB = Heap_('needles')
 def cside(s):
     def at(a, d): t = d / csl; fr, bk = max(0., -a), max(0., a - 5.1); over = fr + bk; foot = max(0., d - csl); return A([s * (out * t + cx_ * .13 - .25 * foot), max(1.72, wall + rise * (1 - t) + cy_ * .13 - over * over * 1.8 - foot * .75), cz0 + .45 - a - fr + .30 * np.tanh(fr / .30) + bk - .30 * np.tanh(bk / .30)]), A([s * cx_, cy_, 0.])
     return at
@@ -100,9 +106,9 @@ def lumps(p): l = sum(k * np.sin(p @ v + f) for v, f, k in W3) * .80; return .05
 def heaped(a, t):
     e = 1e-3; p = heap(a, t); du = heap(min(1, a + e), t) - heap(max(0, a - e), t); dv = heap(a, min(1, t + e)) - heap(a, max(0, t - e)); n = np.cross(du, dv); n = unit(n if np.linalg.norm(n) > 1e-9 else A([0, 0, -1.])); n = n if n @ (p - [0, .15, p[2] + (.6 if t > .9 else 0)]) > 0 else -n; foot = abs(a - .5) * 2; return p + n * (lumps(p) * (1 - .5 * foot ** 8) + .05 * foot ** 6), n
 D = bag('debris', 'duff'); nu, nv = 44, 22; V, C = [], []; T1 = .15; ts = T1 + (1 - T1) * np.linspace(0, 1, nv + 1) ** .95
-LEAF, NEEDLE = lin(rgb('#7d6d58')), lin(rgb('#443a30'))
+LEAF, NEEDLE = lin(rgb('#86714f')), lin(rgb('#57462f'))
 def earth(p, k=1.): m = clamp(.5 + .6 * np.sin(p @ [3.1, 4.3, 2.7] + 1) * np.sin(p @ [-2.2, 3.9, 4.4]) + 1.6 * lumps(p * 1.7)); return (LEAF * m + NEEDLE * (1 - m)) * (1 + 3.2 * lumps(p * 1.3 + 2)) * k
-def footed(p, a): foot = abs(a - .5) * 2; k = max(0., foot - .93) / .07; return p + A([np.sign(a - .5) * .10 * k, -.42 * k * k, 0])      # its foot goes on down, for ground that falls away
+def footed(p, a): foot = abs(a - .5) * 2; k = max(0., foot - .93) / .07; return p + A([np.sign(a - .5) * (.20 + .07 * np.sin(p[2] * 7)) * k, -.42 * k * k, 0])      # its foot goes on down, for ground that falls away
 for t in ts:
     for i in range(nu + 1): a = i / nu; p = footed(heaped(a, t)[0], a); V.append(p); C.append(earth(p, .62 + .38 * float(step(-.05, .5, p[1]))))
 D.add(V, outward(V, grid(nv + 1, nu + 1), [A([0, .1, min(p[2], dz0 - .2) + (.5 if p[2] < dz1 + .5 else 0)]) for p in V]), np.zeros((len(V), 2)), np.clip(C, 0, 1), np.zeros((len(V), 3)) + [0, 1, 0])
@@ -113,9 +119,13 @@ def front(a, u):
 V, C, M = [], [], []; al = np.linspace(0, 1, nu + 1)
 for u in (1, .82, .6, .38, .18, 0):
     for a in al: p = footed(front(a, u), a) if u == 1 else front(a, u); V.append(p); M.append(A([0, .25, dz0 - .9])); C.append(earth(p, (.55 + .45 * u) * (.62 + .38 * float(step(-.05, .4, p[1])))))
-for z, k in ((-.66, .40), (-.86, .17), (-1.10, .05)):
-    for a in al: p = hole(a, z); V.append(p); M.append(p + (p - A([0, .35, z])) * .5); C.append(earth(p, k))
-D.add(V, outward(V, grid(9, nu + 1), M), np.zeros((len(V), 2)), np.clip(C, 0, 1), np.zeros((len(V), 3)) + [0, 1, 0])
+# Inside it's a tunnel packed with the same stuff, lower and narrower toward your feet, with the day coming in over the sill and dying away.
+IN = ((-.66, .62, 1.), (-.92, .47, .97), (-1.25, .33, .90), (-1.7, .21, .80), (-2.25, .12, .66), (-2.8, .07, .50))
+def tunnel(a, z, c): p = hole(a, z); w_ = A([np.sin(a * 21 + z * 9), np.sin(a * 17 - z * 13 + 1), 0]) * .018 * min(1, (-z - .6) * 3); return A([p[0] * (.55 + .45 * c), p[1] * c if p[1] > 0 else p[1], z]) + w_
+for z, k, c in IN:
+    for a in al: p = tunnel(a, z, c); V.append(p); M.append(p + (p - A([0, .35 * c, z])) * .5); C.append(earth(p, k))
+for a in al: p = tunnel(a, -2.82, .5) * A([.02, .5, 1]); V.append(p); M.append(p + A([0, 0, -1.])); C.append(earth(p, .05))
+D.add(V, outward(V, grid(6 + len(IN) + 1, nu + 1), M), np.zeros((len(V), 2)), np.clip(C, 0, 1), np.zeros((len(V), 3)) + [0, 1, 0])
 def over(s):
     def at(a, d): t = T1 + (1 - T1) * clamp(a / (DL * .85)); u = d / 1.80; p, n = heaped(clamp(.5 + s * u / 2), t); past = max(0., -a); foot = max(0., u - 1); return p + A([s * foot * .5, -.25 * foot - past * past * 1.6, past * .9]), n
     return at
@@ -124,33 +134,67 @@ def face(s):
         """`a` metres out from the edge of the way in, `d` metres down beside it from its top."""
         k = clamp(.5 + s * clamp(d / 1.75) / 2); u = a / .62; e = .02; p = front(k, clamp(u)); du = front(k, min(1, clamp(u) + e)) - front(k, max(0, clamp(u) - e)); dk = front(clamp(k + e), clamp(u)) - front(clamp(k - e), clamp(u)); n = unit(np.cross(du, dk)); n = n if n[2] + n[1] * .5 > 0 else -n; return p + A([-s * .3, .1, .4]) * max(0., -a) + A([0, -.3 * max(0., d - 1.75), 0]), unit(n + A([0, .1, .3]))
     return at
-DB, DT_, DF = bag('debrisboughs', 'needles'), bag('debrissticks', 'timber'), bag('debrisleaves', 'flora'); q = np.random.default_rng(23); at_foot = lambda p: shade_under(p, .6, .4)
-FERN = [lin(rgb(c)) for c in ('#8d7658', '#6f5a45', '#a08a68', '#5f4c3c')]
-def laid(surf, a, d, th, l, cell, h, c, wide, nl=3, up=(0, 1), side=(.03, .97)):
-    """A frond or a scatter of leaves off the plants' picture (four squares by four), lying on something."""
-    f = q.uniform(0, 6.28); V, T, C, N = [], [], [], []; cc, ss = np.cos(th), np.sin(th)
+# Real ones are a knee-deep heap of whatever was raked up (dead grass, leaves, rotten twigs), held down by boughs and dead branches laid on anyhow: what makes them is that nothing lies flat, and that the sticks' ends stand out past the ridge.
+DR2 = bag('debrisproud', 'needles'); DB, DT_, DF, DP, DR = bag('debrisboughs', 'needles'), bag('debrissticks', 'timber'), bag('debrisleaves', 'flora'), bag('debrispokes', 'timber'), bag('debrisbrush', 'flora'); q = np.random.default_rng(23); at_foot = lambda p: shade_under(p, .72, .3)      # (the last two stand out too far to lie under a tarp)
+FERN = [lin(rgb(c)) for c in ('#8d7658', '#6f5a45', '#a08a68', '#5f4c3c')]; STRAW = [lin(rgb(c)) for c in ('#a58d62', '#8a7350', '#b39c6e', '#75603f', '#96805a')]; LITTER = [A(c) for c in ([.44, .36, .36], [.34, .29, .30], [.58, .47, .42], [.28, .23, .24])]; TWIG = [A(c) for c in ([1.5, 1.42, 1.35], [1.1, 1.02, .95], [1.9, 1.8, 1.7])]
+def laid(surf, a, d, th, l, cell, h, c, wide, nl=3, up=(0, 1), side=(.03, .97), cap=.10, B=None, dark=.60, na=2):
+    """A handful of something off the plants' picture (four squares by four), lying on something: its foot h[0] off it and its tips h[1]."""
+    B = B or DF; f = q.uniform(0, 6.28); V, T, C, N = [], [], [], []; cc, ss = np.cos(th), np.sin(th); tilt = q.normal(0, .10)
     for i in range(nl + 1):
         t = i / nl
-        for j in (0, 1, 2): x = j / 2 - .5; p, n = surf(a + t * l * ss + x * wide * cc, d + t * l * cc - x * wide * ss); V.append(p + n * min(.10, h[0] + (h[1] - h[0]) * t + .015 * np.sin(t * 5 + f + x * 3) - .05 * abs(x))); sx = side[0] + (side[1] - side[0]) * (x + .5); ty = up[0] + (up[1] - up[0]) * t; T.append([(cell % 4 + sx) / 4, 1 - (cell // 4 + 1 - ty) / 4]); C.append(c * (.60 + .40 * t) * at_foot(V[-1])); N.append(n + A([0, .5, 0]))
-    F = grid(nl + 1, 3); fn = np.cross(A(V[1]) - V[0], A(V[3]) - V[0]); DF.add(V, F if fn @ N[0] > 0 else [f_[::-1] for f_ in F], T, np.clip(C, 0, 1), N)
+        for j in range(na + 1): x = j / na - .5; p, n = surf(a + t * l * ss + x * wide * cc, d + t * l * cc - x * wide * ss); V.append(p + n * max(.004, min(cap, h[0] + (h[1] - h[0]) * t + .015 * np.sin(t * 5 + f + x * 3) - .05 * abs(x) + tilt * x * wide))); sx = side[0] + (side[1] - side[0]) * (x + .5); ty = up[0] + (up[1] - up[0]) * t; T.append([(cell % 4 + sx) / 4, 1 - (cell // 4 + 1 - ty) / 4]); C.append(c * (dark + (1 - dark) * t) * at_foot(V[-1])); N.append(n + A([0, .5, 0]))
+    F = grid(nl + 1, na + 1); fn = np.cross(A(V[1]) - V[0], A(V[na + 1]) - V[0]); B.add(V, F if fn @ N[0] > 0 else [f_[::-1] for f_ in F], T, np.clip(C, 0, 1), N)
+pick = lambda L: L[q.integers(0, len(L))]; LONG = DL * .85
 for s in (-1, 1):
     S, Q = over(s), face(s)
-    for j in range(7):
+    # Dead grass by the armful, its heads downhill, row over row from the ground up; thickest at the foot, where it has slid.
+    for j in range(8):
         for i in range(8):
-            a = (i + .5 + q.uniform(-.42, .42)) / 8 * (DL * .85 + .02); l = q.uniform(.55, .86); th = q.normal(0, .42); d = min(-.16 + j * .25 + q.uniform(-.09, .09), 1.86 - l * np.cos(th)); k = q.random()
-            if k < .70: bough(DB, S, a, d, th, l, int(q.choice([0, 1, 2, 3], p=[.33, .33, .16, .18])), (.035, q.uniform(.07, .125)), q, q.uniform(.62, 1.0), q.random() < .30, nl=3, sag=.02, flip=q.choice([-1, 1]), deep=at_foot, cap=.10)
-            elif k < .90: laid(S, a, d, th + q.normal(0, .3), l, int(q.choice([4, 5])), (.05, q.uniform(.08, .12)), FERN[q.integers(0, 4)] * q.uniform(.7, 1.05), l * .92)
-            if (i + j) % 2: laid(S, a + q.uniform(-.3, .3), d + .1, q.uniform(-1.5, 1.5), q.uniform(.40, .55), 15, (.05, .075), A([.80, .72, .64]) * q.uniform(.5, .95), .5, 2)
+            a = (i + .5 + q.uniform(-.45, .45)) / 8 * LONG; l = q.uniform(.42, .62); th = q.normal(0, .5); d = min(-.14 + j * .235 + q.uniform(-.08, .08), 1.90 - l * np.cos(th)); g_ = q.random()
+            if g_ < .84: laid(S, a, d, th, l, int(q.choice([6, 7])), (.012, q.uniform(.05, .11)), pick(STRAW) * q.uniform(.6, 1.05), l * q.uniform(.95, 1.25), 2, (.02, .80), cap=.12, dark=.58)
+            elif g_ < .92: l = q.uniform(.26, .38); laid(S, a, d, th, l, int(q.choice([4, 5])), (.03, .10), pick(FERN) * q.uniform(.7, 1.05), l * .92)
+            laid(S, a + q.uniform(-.2, .2), d + q.uniform(-.1, .15), q.uniform(-3, 3), q.uniform(.30, .46), 15, (q.uniform(.03, .07), q.uniform(.04, .09)), pick(LITTER) * q.uniform(.7, 1.1), .42, 1, dark=.9, na=1)
+    for i in range(13):
+        a = (i + q.uniform(.1, .9)) / 13 * (LONG + .1) - .03; l = q.uniform(.34, .5); laid(S, a, 1.62 + q.uniform(-.06, .08), q.normal(0, .55), l, int(q.choice([6, 7])), (.03, q.uniform(.03, .07)), pick(STRAW) * q.uniform(.55, .95), l * 1.25, 2, (.02, .80), cap=.12, dark=.58)
+    # Boughs over that, no two the same way: enough to hold it, and the heap shows between.
+    for j in range(7):
+        for i in range(7):
+            if q.random() < .36: continue
+            a = (i + .5 + q.uniform(-.45, .45)) / 7 * (LONG + .04); l = q.uniform(.40, .72); th = q.normal(0, .62); d = min(-.16 + j * .25 + q.uniform(-.1, .1), 1.88 - l * max(.3, np.cos(th)))
+            bough(DB, S, a, d, th, l, int(q.choice([0, 1, 2, 3], p=[.26, .26, .24, .24])), (.05, q.uniform(.09, .155)), q, q.uniform(.60, 1.02), q.random() < .34, nl=3, sag=.02, wave=.03, flip=q.choice([-1, 1]), deep=at_foot, cap=.13)
+    for i in range(8):
+        for u in (.10, .28, .46):
+            l = q.uniform(.34, .54)
+            if u != .28 and q.random() < .55: bough(DB, Q, u + q.uniform(-.08, .08), min(-.06 + i * .20 + q.uniform(-.06, .06), 1.80 - l), q.normal(.2, .5), l, int(q.choice([0, 1, 2, 3], p=[.3, .3, .2, .2])), (.04, q.uniform(.07, .12)), q, q.uniform(.58, .98), q.random() < .34, sag=.02, flip=q.choice([-1, 1]), deep=at_foot, cap=.12)
+            laid(Q, u + q.uniform(-.1, .1), min(-.05 + i * .20, 1.80 - l), q.normal(.15, .4), l * 1.05, int(q.choice([6, 7])), (.01, q.uniform(.05, .09)), pick(STRAW) * q.uniform(.6, 1.), l * 1.1, 2, (.02, .80), dark=.58)
+    for i in range(12): laid(Q, q.uniform(.05, .55), .1 + i * .14, q.uniform(-3, 3), .36, 15, (.04, .07), pick(LITTER) * q.uniform(.7, 1.1), .40, 1, dark=.9, na=1)
+    # Dead branches leant on over it all, from the ground to past the ridge; and brush, its twigs in the air.
     for i in range(9):
-        for u in (.10, .42): l = q.uniform(.42, .60); bough(DB, Q, u + q.uniform(-.08, .08), min(-.06 + i * .175 + q.uniform(-.05, .05), 1.80 - l), q.normal(.18, .3), l, int(q.choice([0, 1, 2, 3], p=[.36, .36, .1, .18])), (.03, q.uniform(.05, .10)), q, q.uniform(.58, .98), q.random() < .30, sag=.02, flip=q.choice([-1, 1]), deep=at_foot, cap=.10)
-    for i in range(5): laid(Q, q.uniform(.08, .5), .1 + i * .30 + q.uniform(-.05, .05), q.normal(.1, .4), q.uniform(.4, .6), int(q.choice([4, 5])), (.04, .09), FERN[q.integers(0, 4)] * q.uniform(.7, 1.), .5)
-    for i in range(6): laid(Q, q.uniform(.1, .5), .3 + i * .25, q.uniform(-1, 1), .42, 15, (.04, .06), A([.80, .72, .64]) * q.uniform(.5, .9), .42, 2)
-    for i in range(7):                                                                                       # dead sticks laid over it to hold the lot
-        a0 = q.uniform(.1, DL - .9); a1 = min(DL * .8, max(0, a0 + q.uniform(-.35, .35))); d1 = q.uniform(1.0, 1.75); ps = []
-        for k in np.linspace(0, 1, 5): p, n = S(a0 + (a1 - a0) * k, -.10 + (d1 + .10) * k); ps.append(p + n * (.085 + .012 * np.sin(k * 7 + i)))
-        ps[0] = ps[0] + A([-s * .05, .0, 0]); stick(DT_, ps, (.009 + q.uniform(0, .008), .012 + q.uniform(0, .010)), 5, 60 + i + 20 * (s > 0), tone=q.uniform(.7, 1.1), dark=lambda p: shade_under(p, .6, .3), wander=.03)
-for s, lean in ((-1, .06), (1, -.05)): stick(DT_, [(s * .50, -.75, dz0 + .10), (s * .36, .1, dz0 + .07), (s * .06, 1.05, dz0 + .02), (-s * .10, 1.50 + lean, dz0 - .02)], (.052, .048, .040), 8, 90 + s, wander=.008, dark=lambda p: shade_under(p, .6, .3))
-stick(DT_, [(.02, 1.36, dz0 + .34), (0, 1.33, dz0 + .05), (0, 1.28, dz0 - .5)], (.058, .062), 8, 95, wander=.004)
+        a0 = (i + q.uniform(.15, .85)) / 9 * (LONG - .1) + .04; a1 = np.clip(a0 + q.normal(0, .55), -.05, LONG); d1 = q.choice([q.uniform(.9, 1.4), q.uniform(1.5, 1.98)], p=[.4, .6]); top_ = q.choice([-.06, q.uniform(.1, .45)], p=[.72, .28]); ps = []; r0 = q.choice([q.uniform(.008, .012), q.uniform(.014, .022)]); w_ = q.uniform(0, 6.28)
+        for k in np.linspace(0, 1, 6): p, n = S(a0 + (a1 - a0) * k, top_ + (d1 - top_) * k); ps.append(p + n * (.100 + .018 * np.sin(k * 6 + w_)))
+        stick(DT_, ps, (r0, r0 * 1.35), 6, 60 + i + 20 * (s > 0), tone=q.uniform(.62, 1.1), dark=lambda p: shade_under(p, .6, .3), wander=.035)
+        if top_ > 0: continue
+        # its thin end goes on up past the ridge, leaning over to the other side
+        e, way = ps[0], unit(ps[0] - ps[1]); way = unit(way + A([-s * .35, .55, q.uniform(-.2, .2)])); ln_ = q.uniform(.14, .40); stick(DP, [e - way * .05, e + way * ln_ * .5, e + way * ln_ + A([0, -.02, q.uniform(-.04, .04)])], (r0 * .98, r0 * .55), 5, 160 + i + 20 * (s > 0), tone=q.uniform(.7, 1.1), wander=.012)
+        if i % 2: m_ = ps[2]; n = S(a0, .5)[1]; stick(DP, [m_, m_ + unit(n + A([0, .6, q.uniform(-.8, .8)])) * q.uniform(.12, .22)], (r0 * .5, r0 * .28), 4, 260 + i, tone=q.uniform(.7, 1.), wander=.01)
+    for i in range(13): l = q.uniform(.38, .66); laid(S, q.uniform(.05, LONG), q.uniform(.0, 1.3), q.uniform(-1.4, 1.4), l, int(q.choice([3, 10, 3, 2])), (.06, q.uniform(.14, .30)), pick(TWIG) * q.uniform(.6, 1.), l * .95, 2, cap=.32, B=DR, dark=.8)
+    for i in range(12): l = q.uniform(.26, .44); laid(S, q.uniform(.0, LONG), q.uniform(-.05, .9), q.normal(0, 1.1), l, int(q.choice([6, 7])), (.03, q.uniform(.15, .26)), pick(STRAW) * q.uniform(.65, 1.), l * 1.1, 2, (.02, .85), cap=.28, B=DR, dark=.6)
+    for i in range(6): bough(DR2, S, q.uniform(.1, LONG), q.uniform(-.1, .8), q.normal(0, .9), q.uniform(.34, .55), int(q.integers(0, 4)), (.06, q.uniform(.18, .27)), q, q.uniform(.65, 1.), q.random() < .3, nl=3, sag=.02, wave=.05, flip=q.choice([-1, 1]), deep=at_foot, cap=.27)
+    for i in range(5): l = q.uniform(.34, .5); laid(Q, q.uniform(.1, .5), q.uniform(.1, 1.0), q.uniform(-.6, 1.2), l, int(q.choice([3, 10])), (.05, q.uniform(.12, .22)), pick(TWIG) * q.uniform(.6, 1.), l * .95, 2, cap=.25, B=DR, dark=.8)
+    # what slid off it, and was let fall, lies round its foot
+    flat = lambda x0, x1: (lambda a, d: (A([x0 + d * (x1 - x0), .012, dz0 - .15 - a]), A([0, 1., 0])))
+    for i in range(20):
+        a = q.uniform(-.55, DL + .1); half = DW * (1.10 - clamp(a / DL) * .38) if a > .15 else .62; x = s * (half + q.uniform(.0, .34)); l = q.uniform(.26, .42); F0 = flat(x, x + 1)
+        laid(F0, a, 0, q.uniform(-3, 3), l, 15, (.006, .012), pick(LITTER) * q.uniform(.8, 1.3), .42, 1, cap=.03, dark=1, na=1)
+    for i in range(14): l = q.uniform(.30, .48); laid(Q, .02 + i * .043, (1.16 if i % 2 else 1.42) + q.uniform(-.06, .08), q.normal(.1, .4), l, int(q.choice([6, 7])), (.03, q.uniform(.05, .10)), pick(STRAW) * q.uniform(.6, 1.), l * 1.2, 2, (.02, .80), cap=.14, dark=.6)
+    for i in range(3):                                                                                       # and stood against its front, either side of the way in
+        u0, u1 = .12 + i * .17, .05 + i * .07; ps = []; r0 = q.uniform(.012, .019)
+        for k in np.linspace(0, 1, 6): p, n = Q(u1 + (u0 - u1) * k, -.02 + (1.62 + .12 * i) * k); ps.append(p + n * (.085 + .012 * np.sin(k * 6 + i)))
+        stick(DT_, ps, (r0 * .8, r0 * 1.2), 6, 300 + i + 20 * (s > 0), tone=q.uniform(.7, 1.1), dark=lambda p: shade_under(p, .6, .3), wander=.03)
+for z, c, k in ((-.80, .985, .62), (-1.02, .95, .50), (-1.30, .89, .36), (-1.62, .82, .26)):
+    for s in (-1, 1): ps = [tunnel(.5 + s * u / 2, z + .05 * u * s, c) * A([.93, .96, 1]) + A([0, 0, 0]) for u in (1., .75, .5, .25, .03)]; stick(DT_, ps, (.016, .012), 6, 400 + int(-z * 100) + s, tone=k, wander=.01, ends=(False, False))
+for s, lean in ((-1, .06), (1, -.05)): stick(DT_, [(s * .50, -.75, dz0 + .10), (s * .36, .1, dz0 + .07), (s * .06, 1.05, dz0 + .02), (-s * .10, 1.50 + lean, dz0 - .02)], (.050, .046, .036), 12, 90 + s, tone=.86, wander=.012, dark=lambda p: shade_under(p, .6, .3))
+stick(DT_, [(.02, 1.36, dz0 + .30), (0, 1.33, dz0 + .05), (0, 1.28, dz0 - .5)], (.050, .056), 12, 95, tone=.8, wander=.004)
 # ================ a bed of boughs, 1.5 by 1.9 metres, its foot at +z
 BD = bag('bed', 'needles'); q = np.random.default_rng(31)
 def lie(a, d): u, v = a / .75, (d - .95) / .95; e = max(0., (1 - abs(u) ** 4) * (1 - abs(v) ** 6)) if abs(u) < 1 and abs(v) < 1 else 0.; return A([a, .075 + .085 * np.sqrt(e), d - .95]), A([0, 1., 0])
@@ -165,6 +209,9 @@ for name, q_ in P.items():
     if q_.kind == 'duff':                                                                                    # one skin, lit smooth
         fn = np.cross(V[F3[:, 1]] - V[F3[:, 0]], V[F3[:, 2]] - V[F3[:, 0]]); key = np.round(V, 4); _, ix = np.unique(key, axis=0, return_inverse=True); ix = ix.ravel(); s_ = np.zeros((ix.max() + 1, 3)); [np.add.at(s_, ix[F3[:, k]], fn) for k in range(3)]; N = unit(s_[ix])
     raw[name] = [V, F3, T, C, N]
+# The snow shelter's heap comes ready made.
+if not os.path.exists(WK + 'snowheap.npz'): import subprocess; subprocess.run([sys.executable, H0 + '/4_snowheap.py'], check=True)
+sh = np.load(WK + 'snowheap.npz')
 q = np.random.default_rng(1); z = np.sqrt(1 - (np.arange(32) + .5) / 32); a = np.arange(32) * 2.39996; DIR = np.stack([np.sqrt(1 - z * z) * np.cos(a), np.sqrt(1 - z * z) * np.sin(a), z], 1)
 def closed_in(names, reach, by, k0=.9, low=.45):
     """How closed in each corner is by the things in `by`, laid on its colour."""
@@ -179,8 +226,9 @@ def closed_in(names, reach, by, k0=.9, low=.45):
                 hit = tree.ray_cast(at, Vector(t * d[0] + u * d[1] + N[i] * d[2]), reach)[3]
                 if hit is not None: s += 1 - hit / reach
             C[i] *= max(low, 1 - k0 * s / len(DIR))
-closed_in(['debris'], .30, ['debris', 'debrissticks'], .8); closed_in(['aframepoles', 'debrissticks'], .15, ['debris', 'debrisboughs', 'aframe', 'aframemore'], .6)
+closed_in(['debris'], .22, ['debris', 'debrissticks', 'debrisboughs'], .7, .55); closed_in(['aframepoles', 'debrissticks'], .15, ['debris', 'debrisboughs', 'aframe', 'aframemore'], .6)
+raw['snowheap'] = [sh['V'], sh['F'], np.zeros((len(sh['V']), 2)), lin(sh['C']), sh['N']]
 for name, (V, F, T, C, N) in raw.items(): o = mesh(name, b(V), F, T, np.clip(C, 0, 1), None, b(N)); o.data.color_attributes.active_color = o.data.color_attributes['Col']; done[name] = o
 bpy.ops.object.select_all(action='SELECT'); bpy.ops.export_scene.gltf(filepath=OUT + 'roofs.glb', export_format='GLB', use_selection=True, export_yup=True, export_animations=False, export_materials='NONE', export_vertex_color='ACTIVE', export_active_vertex_color_when_no_material=True); SC['kind'] = str({k: v.kind for k, v in P.items()}); bpy.ops.wm.save_as_mainfile(filepath=WK + 'roofs.blend')
-import json; json.dump({k: dict(kind=P[k].kind, p=np.round(V, 4).ravel().tolist(), n=np.round(N, 3).ravel().tolist(), uv=np.round(np.c_[T[:, 0], 1 - T[:, 1]], 5).ravel().tolist(), c=np.round(np.clip(C, 0, 1), 3).ravel().tolist(), i=F.ravel().tolist()) for k, (V, F, T, C, N) in raw.items()}, open(WK + 'roofs.json', 'w'))
+import json; json.dump({k: dict(kind=P[k].kind if k in P else 'snow', p=np.round(V, 4).ravel().tolist(), n=np.round(N, 3).ravel().tolist(), uv=np.round(np.c_[T[:, 0], 1 - T[:, 1]], 5).ravel().tolist(), c=np.round(np.clip(C, 0, 1), 3).ravel().tolist(), i=F.ravel().tolist()) for k, (V, F, T, C, N) in raw.items()}, open(WK + 'roofs.json', 'w'))
 print('INFO triangles', {k: (len(v[1]), len(v[0])) for k, v in raw.items()}, sum(len(v[1]) for v in raw.values()), os.path.getsize(OUT + 'roofs.glb'), round(time.time() - T0, 1)); print('DONE')
