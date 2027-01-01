@@ -7,6 +7,7 @@ import { view } from '../../src/game/textures';
 import { Backlog, pace } from './pace';
 import { U, plainly } from './kit';
 import { Awake } from './awake';
+import { inTurn } from './ahead';
 import './tone';
 
 export interface World {
@@ -61,7 +62,7 @@ function easel(): Easel {
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.AgXToneMapping; renderer.shadowMap.type = THREE.PCFShadowMap;
   const plainShadows = () => { const shade = renderer.shadowMap as unknown as { render(...a: unknown[]): void }, cast = shade.render; shade.render = (...a) => plainly(() => cast.apply(shade, a)); };
   plainShadows(); canvas.addEventListener('webglcontextrestored', plainShadows); // (its shadows are made anew then)
-  holdCode(renderer);
+  holdCode(renderer); inTurn(renderer.getContext() as WebGL2RenderingContext);
   return { canvas, renderer, keep: shaderKeeper(renderer) };
 }
 /**

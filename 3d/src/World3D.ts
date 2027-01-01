@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import type { Action, Game } from '../../src/sim/game';
 import type { LogEntry, Structure } from '../../src/sim/state';
-import { ASIDE as OWN_TIME, Ahead, cardOf, type Coming } from './ahead';
+import { ASIDE as OWN_TIME, Ahead, cardOf, playedIn, type Coming } from './ahead';
 import { Shafts, shaftsShow } from './shafts';
 import { Casts, castNow, finenessOf } from './casts';
 import { HOW } from './shade';
@@ -364,7 +364,7 @@ export default class World3D implements World {
   /** Called before each picture: whether to let it go by, as its shaders aren't ready. */
   waits(): boolean {
     const r = this.renderer; if (this.ready || !r.extensions.has(OWN_TIME)) return false;
-    if (!this.asked) { this.asked = true; this.rest = null; this.rehearse(); return true; }
+    if (!this.asked) { playedIn(r, false); this.asked = true; this.rest = null; this.rehearse(); return true; }
     const all = r.info.programs as unknown as Program[], done = all.reduce((n, p) => n + +p.isReady(), 0), on = done < all.length || this.pictures === null || this.pictures.length > 0 || this.readUp(all, this.early ? 8 : 24); // (read only once they're all there: asked anything while it's still making some, Windows answered after eleven seconds)
     if (on) this.handOver(this.early ? 8 : 24);
     this.waiting(on ? done / all.length : 1); return on;
@@ -1601,7 +1601,7 @@ export default class World3D implements World {
       if (pace.fresh && !this.early) { this.untimed = !!this.rest; pace.guess(this.untimed && STRONG.test(cardOf(r)) ? 0 : this.timeFrame()); return; } // the step may have changed: the next frame draws it
     }
     if (this.rehearsing) { this.letShadesGo(); this.shades = this.askShades(); }
-    else if (this.rest) { if (this.rest.next().done) this.rest = null; }
+    else if (this.rest) { playedIn(r, !this.ui.paused()); if (this.rest.next().done) this.rest = null; }
     else if (!this.stalk) this.soon.step(dt, C, this.want.copy(this.me).setY(this.me.y - 30), !this.walking && (this.intro?.t ?? 9) > 8);
     if (this.deep()) this.kept.draw(r, this.scene, C, U.sun.value, 1, this.inAir(), 0.07); else r.render(this.scene, C); this.soon.out(); this.halo(this.sky.dark, U.glowK.value, dt);
   }

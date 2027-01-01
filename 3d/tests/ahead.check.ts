@@ -1,7 +1,7 @@
 /** Shaders made before they're needed: nothing in camp, in a room or on a medic stops the picture when it first shows. */
 import * as THREE from 'three';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Ahead, EVERY, type Coming } from '../src/ahead';
+import { ASIDE, Ahead, EVERY, inTurn, playedIn, room, type Coming } from '../src/ahead';
 import { CampMats } from '../src/camp';
 import { shaderKeeper } from '../src/host';
 import { Build } from '../src/kit';
@@ -61,4 +61,32 @@ describe('what is still to come', () => {
     w.go(3 * (EVERY + 0.3)); const made = w.asked.linkProgram; w.go(3); expect(w.asked.linkProgram).toBe(made);
     w.lose(); w.ahead.again(); w.go(3 * (EVERY + 0.3)); expect(w.asked.linkProgram).toBeGreaterThan(made);
   });
+});
+
+describe('how many are made at once', () => {
+  /** A graphics card that makes what it's given till it's told that it's done. */
+  const maker = (aside = true) => {
+    const sent: number[] = [], done = new Set<number>(), gone: number[] = [], used: number[] = [];
+    const gl = { isContextLost: () => false, getExtension: (n: string) => (aside && n === ASIDE ? {} : null), linkProgram: (p: number) => { sent.push(p); }, deleteProgram: (p: number) => { gone.push(p); }, useProgram: (p: number) => { used.push(p); },
+      getProgramParameter: (p: number, k: number) => (k === 0x91b1 ? done.has(p) : `${p}:${k}`), getProgramInfoLog: (p: number) => `log ${p}`, getUniformLocation: () => 1, getAttribLocation: () => 1, getActiveUniform: () => 1, getActiveAttrib: () => 1, getUniformBlockIndex: () => 1 };
+    return { gl: gl as unknown as WebGL2RenderingContext, sent, done, gone, used };
+  };
+  const p = (n: number) => n as unknown as WebGLProgram;
+  it('leaves a computer some of its cores, and more of them while you play', () => {
+    for (const cores of [1, 2, 4, 6, 8, 12, 32]) { expect(room(false, cores)).toBeGreaterThanOrEqual(2); expect(room(true, cores)).toBeGreaterThanOrEqual(1); expect(room(true, cores)).toBeLessThanOrEqual(room(false, cores)); }
+    expect(room(false, 6)).toBe(4); expect(room(true, 6)).toBe(2);
+  });
+  it('hands them on in turn as there is room, and at once what is wanted at once', () => {
+    vi.useFakeTimers();
+    try {
+      const { gl, sent, done, gone, used } = maker(); inTurn(gl); playedIn({ getContext: () => gl } as unknown as THREE.WebGLRenderer, true); const n = room(true);
+      const all = Array.from({ length: n + 5 }, (_, i) => i + 1); for (const k of all) gl.linkProgram(p(k));
+      expect(sent).toEqual(all.slice(0, n)); expect(gl.getProgramParameter(p(n + 1), 0x91b1)).toBe(false); vi.advanceTimersByTime(100); expect(sent).toHaveLength(n); // (none is done yet)
+      done.add(1); vi.advanceTimersByTime(10); expect(sent).toEqual(all.slice(0, n + 1)); expect(gl.getProgramParameter(p(1), 0x91b1)).toBe(true);
+      expect(gl.getProgramInfoLog(p(n + 4))).toBe(`log ${n + 4}`); expect(sent.at(-1)).toBe(n + 4); gl.useProgram(p(n + 5)); expect(sent.at(-1)).toBe(n + 5); expect(used).toEqual([n + 5]);
+      gl.deleteProgram(p(n + 2)); expect(gone).toEqual([n + 2]); for (const k of all) done.add(k); vi.advanceTimersByTime(50);
+      expect([...sent].sort((a, b) => a - b)).toEqual(all.filter((k) => k !== n + 2)); expect(vi.getTimerCount()).toBe(0); // (each once, but for the one that was let go; and nothing goes on)
+    } finally { vi.useRealTimers(); }
+  });
+  it('changes nothing where they are made on the spot', () => { const { gl, sent } = maker(false), was = gl.linkProgram; inTurn(gl); expect(gl.linkProgram).toBe(was); for (let i = 0; i < 40; i++) gl.linkProgram(p(i)); expect(sent).toHaveLength(40); });
 });

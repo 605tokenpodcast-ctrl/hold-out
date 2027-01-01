@@ -32,7 +32,7 @@ export function unpack(b: Uint8Array): Shape[] {
     at += -(at - 4 - n) & 3;
     const col = new Float32Array(c * 3), q = new THREE.Color();
     for (let i = 0; i < c; i++) q.setRGB(rgb[i * 3] / 255, rgb[i * 3 + 1] / 255, rgb[i * 3 + 2] / 255, THREE.SRGBColorSpace).toArray(col, i * 3);
-    const at0 = { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(normal, 3, true), color: new THREE.BufferAttribute(col, 3), skinIndex: new THREE.BufferAttribute(bone, 4), skinWeight: new THREE.BufferAttribute(weight, 4, true), aHair: new THREE.BufferAttribute(hair, 3, true), aStuff: new THREE.BufferAttribute(stuff, 1) };
+    const at0 = { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(normal, 3, true), color: new THREE.BufferAttribute(col, 3), skinIndex: new THREE.BufferAttribute(Float32Array.from(bone), 4), skinWeight: new THREE.BufferAttribute(weight, 4, true), aHair: new THREE.BufferAttribute(hair, 3, true), aStuff: new THREE.BufferAttribute(Float32Array.from(stuff), 1) };
     let from = 0;
     const [body, folded, spread] = head.runs.map((r) => {
       const ix = index.subarray(from, from + r); from += r;
