@@ -299,7 +299,13 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
           keep = 1.0 - open;
           ${p.wide ? `// A card seen nearly edge-on smears into a solid blade: it goes too.
           vec3 across = cross(dFdx(vWP), dFdy(vWP));
-          keep *= smoothstep(0.05, 0.25, abs(dot(normalize(across), normalize(uEye - vWP))));` : ''}
+          keep *= smoothstep(0.05, 0.25, abs(dot(normalize(across), normalize(uEye - vWP))));
+          // And it goes leaf by leaf, those still there as solid as ever: all of them at once, half there, were a dotted ghost of a bush.
+          if (keep < 0.995) { vec2 leaf = vMapUv * 90.0;
+            #ifdef USE_COLOR
+              leaf += vColor.rg * vec2(23.0, 310.0);
+            #endif
+            float own = clamp(vnoise(leaf) * 1.5 - 0.25, 0.0, 1.0); keep = smoothstep(own - 0.08, own + 0.08, keep * 1.16 - 0.08); }` : ''}
           if (keep < 0.06 || uSoft < 0.5 && keep < dither(gl_FragCoord.xy)) discard;
         } ${p.haze ? 'if (hazed > 0.0) keep *= film;' : ''}` : ''}`)
       // #169: thinned out by how many of a pixel's four samples it covers, so it fades instead of breaking into dots. The noise only smooths the steps between.

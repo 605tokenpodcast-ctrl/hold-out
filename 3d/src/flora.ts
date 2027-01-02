@@ -74,6 +74,45 @@ export function birchCrown(name: string, squares: readonly number[], share = 1, 
   const list: number[] = [], runs = (geo.userData.runs as [number, number][]).map(([at, m]): [number, number] => { const from = list.length; for (let i = at; i < at + m; i += 3) if ((top(ix[i]) * 0.618034) % 1 < share) list.push(ix[i], ix[i + 1], ix[i + 2]); return [from, list.length - from]; });
   return tiered(geo, Uint16Array.from(list), runs);
 }
+/**
+ * A bush as it is within a few steps of you: every twig-end that is a picture of leaves further off is a twig here, with side twigs, and on them leaves of their own, each folded a little along its rib and turned its own way.
+ * `plant`'s cards say where they go and which way, and keep the simpler steps. `each`: leaves to a twig-end; `size`: how long one is (metres).
+ */
+export function leaved(name: string, square: number, each: number, size: number, steps = true): THREE.BufferGeometry {
+  const old = plant(name, [square]), [near, ...rest] = old.userData.runs as [number, number][], ix = old.index!.array, P = old.attributes.position, V = old.attributes.uv, C = old.attributes.color, N = old.attributes.normal, r = rand(83);
+  const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], to: number[] = [], keep = new Map<number, number>();
+  const put = (p: THREE.Vector3, n: THREE.Vector3, u: number, v: number, c: readonly number[]) => { pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); uv.push(u, v); col.push(c[0], c[1], c[2]); return pos.length / 3 - 1; };
+  const old1 = (i: number) => { let k = keep.get(i); if (k === undefined) keep.set(i, k = put(new THREE.Vector3().fromBufferAttribute(P, i), new THREE.Vector3().fromBufferAttribute(N, i), V.getX(i), V.getY(i), [C.getX(i), C.getY(i), C.getZ(i)])); return k; };
+  // A card is what hangs together by its corners: three rows of two, from its foot up.
+  const up = Array.from({ length: P.count }, (_, i) => i), top = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, cards = new Map<number, Set<number>>(), tris = new Map<number, number[]>();
+  for (let i = near[0]; i < near[0] + near[1]; i += 3) { up[top(ix[i + 1])] = top(ix[i]); up[top(ix[i + 2])] = top(ix[i]); }
+  for (let i = near[0]; i < near[0] + near[1]; i++) { const t = top(ix[i]); if (!cards.has(t)) { cards.set(t, new Set()); tris.set(t, []); } cards.get(t)!.add(ix[i]); tris.get(t)!.push(ix[i]); }
+  const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), at = (i: number) => V3().fromBufferAttribute(P, i), TWIG = [(SQUARE.bushBare % 4 + 0.503) / 4, (Math.floor(SQUARE.bushBare / 4) + 0.955) / 4], GOLD = [0.456, 0.223, 0.032], [lu, lv, lw] = [746 / 2048, 1464 / 2048, 12 / 2048];
+  // What they've turned, as their picture has it: red, dark red, orange, brown, gold, and some still green; on the picture of one gold leaf they all wear. (Together as light and as orange as the picture is, so a bush doesn't change as you come up to it.)
+  const HUES = [[0.30, 0.034, 0.014], [0.30, 0.034, 0.014], [0.20, 0.024, 0.011], [0.20, 0.024, 0.011], [0.36, 0.085, 0.016], [0.36, 0.085, 0.016], [0.235, 0.066, 0.014], [0.21, 0.056, 0.012], [0.32, 0.135, 0.024], [0.16, 0.10, 0.028]].map((c) => c.map((v, i) => v / GOLD[i]));
+  const strip = (a: THREE.Vector3, b: THREE.Vector3, w: number, tone: number, n: THREE.Vector3) => { const s = b.clone().sub(a).cross(V3(0.3, 0.2, 1)).normalize().multiplyScalar(w), c = [0.75 * tone, 0.75 * tone, 0.75 * tone], k = put(a.clone().sub(s), n, TWIG[0], TWIG[1], c); put(a.clone().add(s), n, TWIG[0], TWIG[1], c); put(b, n, TWIG[0], TWIG[1], c); to.push(k, k + 1, k + 2); };
+  for (const [t, set] of cards) {
+    const rows = [...set].sort((a, b) => V.getY(b) - V.getY(a)), wide = Math.abs(V.getX(rows[0]) - V.getX(rows[1])) * 4; if (rows.length !== 6) { for (const i of tris.get(t)!) to.push(old1(i)); continue; }
+    const mid = [0, 2, 4].map((k) => at(rows[k]).add(at(rows[k + 1])).multiplyScalar(0.5)), long = mid[0].distanceTo(mid[2]), side = at(rows[1]).sub(at(rows[0])).normalize(), ax = mid[2].clone().sub(mid[0]).normalize(), out2 = ax.clone().cross(side).normalize(), n0 = V3().fromBufferAttribute(N, rows[2]).normalize();
+    if (wide < 0.5) { strip(mid[0], mid[1], 0.0042, 0.8, n0); strip(mid[1], mid[2], 0.0030, 0.9, n0); continue; } // (a bare stem)
+    const on = (k: number) => (k < 0.5 ? mid[0].clone().lerp(mid[1], k * 2) : mid[1].clone().lerp(mid[2], k * 2 - 1)), tone = [C.getX(rows[4]), C.getY(rows[4]), C.getZ(rows[4])], own = r() * 6.28, main = HUES[Math.floor(r() * HUES.length)];
+    strip(mid[0], mid[1], 0.0017, 0.9, n0); strip(mid[1], mid[2], 0.0013, 0.9, n0);
+    const arms = 4, tips: [THREE.Vector3, THREE.Vector3][] = [[on(0.55), mid[2]]];
+    for (let i = 1; i < arms; i++) { const a = own + i * 2.4, o = on(0.12 + 0.2 * i), d = ax.clone().multiplyScalar(0.75).addScaledVector(side, Math.cos(a) * 0.8).addScaledVector(out2, Math.sin(a) * 0.8).normalize(), e = o.clone().addScaledVector(d, long * (0.5 - 0.07 * i) * (0.8 + 0.4 * r())); strip(o, e, 0.0012, 0.9, n0); tips.push([o, e]); }
+    for (let i = 0; i < each; i++) {
+      const [o, e] = tips[i % arms], k = (Math.floor(i / arms) + 0.35 + 0.5 * r()) / Math.ceil(each / arms), d = e.clone().sub(o).normalize(), a = own + i * 2.4, s1 = d.clone().cross(V3(0.31, 0.9, 0.27)).normalize(), s2 = d.clone().cross(s1), way = d.clone().multiplyScalar(0.55 + 0.5 * k).addScaledVector(s1, Math.cos(a) * 0.8).addScaledVector(s2, Math.sin(a) * 0.8).normalize();
+      const face = V3(0.5 * (r() - 0.5), 1, 0.5 * (r() - 0.5)).addScaledVector(n0, 0.5); face.addScaledVector(way, -face.dot(way)); if (face.lengthSq() < 0.02) face.copy(s1).addScaledVector(way, -s1.dot(way)); face.normalize();
+      const across = way.clone().cross(face).normalize(), l = size * (0.72 + 0.5 * r()), w = l * 0.43, b = o.clone().lerp(e, k), lift = w * (0.15 + 0.5 * r()), hue = r() < 0.72 ? main : HUES[Math.floor(r() * HUES.length)], c = tone.map((v, q) => v * hue[q] * (0.8 + 0.4 * r())), n = face.clone().multiplyScalar(0.75).addScaledVector(n0, 0.6).normalize(), nl = n.clone().addScaledVector(across, 0.35).normalize(), nr = n.clone().addScaledVector(across, -0.35).normalize();
+      const q = (f: number, g: number, h: number, m: THREE.Vector3) => put(b.clone().addScaledVector(way, l * f).addScaledVector(across, w * g).addScaledVector(face, h), m, lu + g * lw, lv + (0.5 - f) * 2 * lw, c);
+      const z = q(0.04, 0, 0, n), y = q(1, 0, -0.12 * l, n); if (!steps) { const a1 = q(0.5, -1.06, lift, nl), a2 = q(0.5, 1.06, lift, nr); to.push(z, a2, y, z, y, a1); continue; } // (there are many of the low ones, and theirs are small: two triangles each)
+      const l1 = q(0.34, -0.92, lift, nl), l2 = q(0.72, -0.80, lift * 0.8, nl), r2 = q(0.72, 0.80, lift * 0.8, nr), r1 = q(0.34, 0.92, lift, nr);
+      to.push(z, r1, r2, z, r2, y, z, y, l2, z, l2, l1);
+    }
+  }
+  const runs: [number, number][] = [[0, to.length]]; if (steps) for (const [a, n] of rest) { runs.push([to.length, n]); for (let i = a; i < a + n; i++) to.push(old1(ix[i])); }
+  const g = new THREE.BufferGeometry(); for (const [k, b, m] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3]] as const) g.setAttribute(k, new THREE.Float32BufferAttribute(b, m));
+  g.computeBoundingBox(); old.dispose(); return tiered(g, pos.length / 3 > 65535 ? Uint32Array.from(to) : Uint16Array.from(to), runs);
+}
 /** One of the sculpted things: 'snag', 'stump', 'shrooms' or 'moss'. */
 export function wild(name: string): THREE.BufferGeometry {
   const g = groupShape(model('wild')!.groups.get(name)!);
@@ -308,18 +347,28 @@ const COVERED = `if (uSnow > 0.1 || uRime > 0.0) {
 const MOSSY: Partial<Patch> = {
   vpars: 'attribute float aLift; varying float vLift; uniform vec3 uEye;', vmain: `vLift = aLift;
       #ifdef USE_INSTANCING
-        if (aLift > 0.0) { float off = distance((instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, uEye); transformed += normal * 0.034 * aLift / length(instanceMatrix[1].xyz); transformed *= 1.0 - step(6.5, off); }
+        if (aLift > 0.0) { float off = distance((instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, uEye); transformed += normal * 0.019 * aLift / length(instanceMatrix[1].xyz); transformed *= 1.0 - step(6.5, off); }
       #endif`,
   pars: 'varying float vLift; uniform sampler2D uMossy;',
   color: `float stands = 0.0;
 if (vLift >= 0.0 && vMapUv.x < 0.25 && vMapUv.y > 0.5) {
   vec2 q = vWP.xz * 1.8, qx = dFdx(q), qy = dFdy(q);
-  float far = smoothstep(5.0, 11.5, distance(vWP, uEye)), turn = smoothstep(0.47, 0.53, vnoise(vWP.xz * 1.7)), rim = 1.0 - smoothstep(0.35, 0.95, textureLod(map, vMapUv, 3.5).a);
-  vec4 shoots = mix(textureGrad(uMossy, q, qx, qy), textureGrad(uMossy, q.yx * vec2(-1.0, 1.0) + 0.37, qx.yx * vec2(-1.0, 1.0), qy.yx * vec2(-1.0, 1.0)), turn); // (how high they stand is in its alpha: paint.ts)
-  shoots.rgb /= vec3(0.183, 0.192, 0.112); float pale = dot(shoots.rgb, vec3(0.3, 0.6, 0.1)), high = 0.75 * shoots.a + 0.14 * pale;
-  diffuseColor.rgb = mix(vColor.rgb * mix(vec3(0.041, 0.050, 0.0075), vec3(0.074, 0.058, 0.0115), vnoise(vWP.xz * 3.1 + 5.0)) * shoots.rgb * (0.12 + 0.62 * min(pale, 2.2)) * (0.45 + 0.75 * shoots.a) * (0.4 + 0.6 * vLift), diffuseColor.rgb, far);
+  float far = smoothstep(5.0, 11.5, distance(vWP, uEye)), rim = 1.0 - smoothstep(0.35, 0.95, textureLod(map, vMapUv, 3.5).a);
+  // The photograph is laid in patches a hand or two across, each another piece of it and turned another way, and where two meet it's the shoots that decide whose a spot is: so it never comes round again, and there's no line to see.
+  vec2 k = vec2(q.x - 0.577 * q.y, 1.155 * q.y) * 2.6, k0 = floor(k), f = k - k0; f += 0.34 * (vec2(vnoise(q * 31.0), vnoise(q.yx * 29.0 + 7.0)) - 0.5); vec2 mine = k0 + (f.x + f.y < 1.0 ? (f.x < 0.333 && f.y < 0.333 ? vec2(0.0) : f.x > f.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) : (f.x > 0.667 && f.y > 0.667 ? vec2(1.0) : f.x > f.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0)));
+  float way = 6.2832 * fract(sin(dot(mine, vec2(12.99, 78.23))) * 437.5), cw = cos(way), sw = sin(way); mat2 to = mat2(cw, sw, -sw, cw); vec2 off = fract(sin(vec2(dot(mine, vec2(27.17, 61.3)), dot(mine, vec2(41.9, 11.7)))) * 311.7); qx = to * qx; qy = to * qy;
+  // Each layer is a slab and not a sheet: you look on down through it to the next (dip: how far your eye goes sideways on its way), or from the side the shoots are slices with gaps between, which draw out sideways.
+  vec3 ray = normalize(vWP - uEye); vec2 dip = vLift > 0.0 ? ray.xz * (0.0063 * 1.8 / max(0.3, -dot(ray, normalize(vWN)))) : vec2(0.0);
+  vec4 shoots; float high, pale, top = -9.0, lies = vLift;
+  for (int i = 0; i < 2; i++) {
+    float down = float(i) / 2.0; vec4 c = textureGrad(uMossy, to * (q + dip * down) + off, qx, qy); // (how high they stand is in its alpha: paint.ts)
+    c.rgb /= vec3(0.183, 0.192, 0.112); float l = dot(c.rgb, vec3(0.3, 0.6, 0.1)), h = 0.75 * c.a + 0.14 * l, over = h - (0.25 + 0.42 * (vLift - 0.333 * down) + 0.4 * rim);
+    if (i == 0 || (top < 0.0 && over > top)) { shoots = c; high = h; pale = l; top = over; lies = vLift - 0.333 * down; }
+    if (vLift <= 0.0) break;
+  }
+  diffuseColor.rgb = mix(vColor.rgb * mix(vec3(0.041, 0.050, 0.0075), vec3(0.074, 0.058, 0.0115), vnoise(vWP.xz * 3.1 + 5.0)) * shoots.rgb * (0.12 + 0.62 * min(pale, 2.2)) * (0.45 + 0.75 * shoots.a) * (0.4 + 0.6 * lies), diffuseColor.rgb, far);
   diffuseColor.a = mix(diffuseColor.a + (high - 0.5) * 1.1, diffuseColor.a, far);
-  if (vLift > 0.0) diffuseColor.a = min(diffuseColor.a, 0.4 + high - (0.25 + 0.42 * vLift + 0.4 * rim));   // (by its alpha and not thrown away outright: so its edge is smoothed, and it glitters less as you walk)
+  if (vLift > 0.0) diffuseColor.a = min(diffuseColor.a, 0.4 + top);   // (by its alpha and not thrown away outright: so its edge is smoothed, and it glitters less as you walk)
   stands = high * (1.0 - far);
 } else if (vLift >= 0.0 && vMapUv.x > 0.5 && vMapUv.x < 0.75 && vMapUv.y < 0.5) {
   // Bearberry: the middle of its own square, where it's leaf on leaf, there and back again at twice the size it was photographed for; and of what lies higher only some of the leaves, each whole, for each is of one colour.
@@ -361,7 +410,17 @@ if (uSnow > 0.08 || uRime > 0.0) {
 /** Bulrushes stand up into the weather: by the first snow they're dead and brown, and winter breaks them off one by one, each at a height of its own. Snow stays in clumps on the upper stalks and the heads, whose dark brown still shows between (#198), and lies banked round their feet. */
 export const REED_SNOW: Pick<Patch, 'vpars' | 'vmain' | 'pars' | 'color'> = {
   vpars: 'varying float vUp;', vmain: 'vUp = transformed.y;', pars: 'varying float vUp;',
-  color: `if (vColor.b < 0.985 * vColor.r) diffuseColor.rgb *= vec3(1.45, 1.52, 1.95) * (0.8 + 0.4 * fract(vColor.b / max(vColor.r, 0.004) * 53.0)); // (the straps near by: each shoot as light as it is, straw to nearly white)
+  color: `if (vColor.b < 0.985 * vColor.r) {
+  float own = vColor.b / max(vColor.r, 0.004), y = 3.0 - vMapUv.y * 4.0;
+  if (y < 0.5) diffuseColor.rgb *= vec3(1.45, 1.52, 1.95) * (0.8 + 0.4 * fract(own * 53.0)); // (the straps near by: each shoot as light as it is, straw to nearly white)
+  else {
+    // The heads: brown velvet, and where they've burst, down in two shells round it (see reeds() in ../art/blender/flora2.py), thick in wisps that hang and thin between.
+    float shell = y < 0.64 ? 0.0 : y < 0.755 ? 1.0 : 2.0; vec2 q = vec2((vMapUv.x * 4.0 - 3.478) / 0.019, shell < 0.5 ? (y - 0.56) / 0.06 : (y - 0.565 - 0.1 * shell) / 0.08);
+    vec2 w = vec2(q.x * 6.0 + q.y * 1.5 + own * 91.0, q.y * 5.0 + shell * 7.0); float wisp = 0.62 * vnoise(w) + 0.38 * vnoise(w * vec2(3.7, 2.3) + 11.0);
+    diffuseColor.a = shell < 0.5 ? 1.0 : 0.5 + (wisp - (shell < 1.5 ? 0.36 : 0.54) - 0.30 * pow(abs(q.y * 2.0 - 1.0), 3.0)) * 5.0;
+    diffuseColor.rgb = shell < 0.5 ? vec3(0.098, 0.046, 0.022) * (0.75 + 0.5 * wisp) : mix(vec3(0.13, 0.082, 0.048), vec3(0.36, 0.292, 0.205), smoothstep(0.34, 0.78, wisp)) * (0.62 + 0.19 * shell);
+  }
+}
 if (uSnow > 0.1 || uRime > 0.0) {
   // (which shoot a strap is of, by its blue: see reeds() in ../art/blender/flora2.py; on the flat pictures further off, one upright strip of them or another)
   float own = vColor.b / max(vColor.r, 0.004), worn = smoothstep(0.1, 0.7, uSnow), stalk = own > 0.985 ? vnoise(vec2(vMapUv.x * 74.0, 2.0)) : 0.25 + 0.5 * fract(own * 37.0), other = own > 0.985 ? vnoise(vec2(vMapUv.x * 61.0 + 40.0, 7.0)) : 0.2 + 0.6 * fract(own * 83.0);
