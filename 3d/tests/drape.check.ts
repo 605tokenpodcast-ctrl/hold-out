@@ -114,8 +114,8 @@ describe('the skirt of a coat', () => {
   it('comes through every job there is: never far into a leg, never torn or thrown inside out, and hanging right again after', () => {
     const p = new Person('you'), dt = 1 / 30, bad: string[] = [], air = { x: -4, y: 0, z: 0 }; for (let i = 0; i < 20; i++) p.update(dt, (t += dt) * 1000, { ...still, air });
     for (const [name, act] of Object.entries(ACTS)) {
-      const d = begin(name, act, 1500), S = skirtOf(p); let in_ = 0, far = 0; for (let ms = 0; ms < lastsFor(d); ms += dt * 1000) { p.update(dt, (t += dt) * 1000, { ...still, air, act: { doing: d, ms } }); far = Math.max(far, off(S)); if (S.amount > 0.5) in_ = Math.max(in_, deep(S, 75)); }
-      if (in_ > 0.06) bad.push(`${name}: ${(in_ * 100).toFixed(1)} cm into a leg`); if (!(far < 0.5)) bad.push(`${name}: ${(far * 100).toFixed(0)} cm from the joints`);
+      const d = begin(name, act, 1500), S = skirtOf(p); let in_ = 0, far = 0; for (let ms = 0; ms < lastsFor(d); ms += dt * 1000) { p.update(dt, (t += dt) * 1000, { ...still, air, act: { doing: d, ms } }); far = Math.max(far, off(S)); in_ = Math.max(in_, deep(S, 75) * S.amount); /* (as much of it as is drawn) */ }
+      if (in_ > 0.05) bad.push(`${name}: ${(in_ * 100).toFixed(1)} cm into a leg`); if (!(far < 0.5)) bad.push(`${name}: ${(far * 100).toFixed(0)} cm from the joints`);
       // A bit over three seconds to get up and for it to drop.
       const P = S.cloth.p; let low = 1; for (let i = 0; i < 105 && (low > 0.08 || S.hung[1] < 0.9 || S.amount < 1); i++) { p.update(dt, (t += dt) * 1000, { ...still, air }); low = 0; for (let c = 0; c < 25; c++) low = Math.max(low, P[(125 + c) * 3 + 1] - S.hung[(125 + c) * 3 + 1]); } if (low > 0.08 || S.amount < 1) bad.push(`${name}: still ${(low * 100).toFixed(0)} cm up after it`);
     }

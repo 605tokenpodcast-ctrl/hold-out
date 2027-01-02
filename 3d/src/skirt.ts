@@ -105,7 +105,7 @@ export class Skirted {
   /** How far down the cloth each weight is from the belt, and a little to spare. */
   private long = new Float64Array(MANY);
   /** Which way is out from you at each place round the belt, over the map. */
-  private out = new Float64Array(COLS * 2); private lift = new THREE.Vector3(); private way = new THREE.Quaternion(); private floor = new Float64Array(COLS).fill(-1e9); private shut = true; private amount = 0; private fresh = true; private body = new THREE.Vector3(); private me = new THREE.Vector3();
+  private out = new Float64Array(COLS * 2); private lift = new THREE.Vector3(); private way = new THREE.Quaternion(); private floor = new Float64Array(COLS).fill(-1e9); private shut = true; /** How near you are to standing. */ private tall = 0; private amount = 0; private fresh = true; private body = new THREE.Vector3(); private me = new THREE.Vector3();
   constructor(private skirt: Skirt, private joints: Joints, private legs: Legs) {
     this.cloth = new Cloth(skirt.at, ROUND, DOWN, COAT, (i) => i < COLS, 1); this.tex = new THREE.DataTexture(this.data, WIDE, TALL * 2, THREE.RGBAFormat, THREE.FloatType); this.tex.needsUpdate = true;
     for (let i = COLS, q = COLS * 3; i < MANY; i++, q += 3) { const o = q - COLS * 3, { at } = skirt; this.long[i] = this.long[i - COLS] + Math.hypot(at[q] - at[o], at[q + 1] - at[o + 1], at[q + 2] - at[o + 2]) * GIVES; }
@@ -113,7 +113,7 @@ export class Skirted {
     C.pulls = (h) => {
       const { p, v, falls } = C, { hung, lift, body } = this, s = (this.shut ? SPRING : LOOSE) * h; this.k++;
       for (let i = COLS, q = COLS * 3; i < MANY; i++, q += 3) { const g = falls[i] * h, x = v[q] - body.x, y = v[q + 1] - body.y, z = v[q + 2] - body.z, fast = Math.sqrt(x * x + y * y + z * z), k = fast > FASTEST ? FASTEST / fast - 1 : 0; v[q] += x * k; v[q + 1] += y * k; v[q + 2] += z * k;
-        v[q] += (hung[q] - p[q]) * s + lift.x * g; v[q + 1] += (hung[q + 1] - p[q + 1]) * s + lift.y * g; v[q + 2] += (hung[q + 2] - p[q + 2]) * s + lift.z * g; }
+        const f = s * (1 + TUGS * this.tall * clamp((p[q + 1] - hung[q + 1] - TUCK) / 0.1)); v[q] += (hung[q] - p[q]) * f + lift.x * g; v[q + 1] += (hung[q + 1] - p[q + 1]) * f + lift.y * g; v[q + 2] += (hung[q + 2] - p[q + 2]) * f + lift.z * g; }
     };
     C.hits = () => {
       const { p } = C, W = C.was, k = Math.min(1, this.k / this.steps), k0 = (this.k - 1) / this.steps, { bar, was } = this;
@@ -158,7 +158,7 @@ export class Skirted {
     if (this.fresh || gone > 1.2 || dt > 0.25 || !C.sound) { this.fresh = false; C.lay(hung); this.was.set(bar); this.body.set(0, 0, 0); this.amount = 0; }
     this.shut = (o.open ?? 0) < 0.5; C.weigh((o.wet ?? 0) * SOAKED); this.stir(o.air ?? null);
     const low = o.ground && !o.abed && hung[MANY * 3 - 2] - R.y < 0.6, g = this.floor; for (let n = 0; n < COLS; n++) { const q = (MANY - COLS + n) * 3; g[n] = low ? Math.min(R.y + o.ground!(C.p[q] - R.x, C.p[q + 2] - R.z) + 0.008, hung[n * 3 + 1]) : -1e9; }
-    this.k = 0; this.steps = Math.max(1, C.due(dt)); C.step(dt);
+    this.tall = clamp((hung[1] - R.y - 0.85) / 0.08); this.k = 0; this.steps = Math.max(1, C.due(dt)); C.step(dt);
     // Lying down, or sat right on the ground, it's left to the joints: there's no room under your belt for it to hang, and a bed isn't ground. So it is for a moment if it's been
     // thrown inside out like an umbrella, which it can't fall back from by itself, or pulled about more than wool could be; and then it's hung afresh.
     const up = _b.set(0, 1, 0).applyQuaternion(hip).y, want = o.abed || up < 0.35 || this.wrong() ? 0 : clamp((hung[1] - Math.max(R.y, g[0]) - 0.28) / 0.08); this.amount += (want - this.amount) * (1 - Math.exp(-dt * (want > this.amount ? 7 : 20))); if (Math.abs(want - this.amount) < 0.01) this.amount = want; if (!this.amount) this.fresh = true;
@@ -196,6 +196,8 @@ const LEANS = 0.3;
 const FASTEST = 4;
 /** How much longer than it was cut it may be pulled, and how far it can ride up out of the belt, metres. */
 const GIVES = 1.15, SPARE = 0.03;
+/** A hem that's still tucked up as you stand, more than so far (metres), is shaken down: so many times as strongly as it keeps its cut. */
+const TUCK = 0.07, TUGS = 8;
 /** How far in from the belt its hem may be pressed, metres. */
 const INWARD = 0.1;
 /** A turn with only `k` of its tip left in it. */
