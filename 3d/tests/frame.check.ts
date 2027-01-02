@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { readdirSync, readFileSync } from 'node:fs';
-import { FLEET, patch, stillOf, SUN_ASKS } from '../src/kit';
+import { FLEET, moves, patch, stillOf, SUN_ASKS } from '../src/kit';
 import { AIRED, BACK, BRIGHT, Frame, O, OCC } from '../src/frame';
 import { FELT, SUN, SUNNY, SunShade } from '../src/sunshade';
 import { shown } from '../src/tone';
@@ -95,5 +95,12 @@ describe('pictures laid over the ones before', () => {
     const leaf = patch(new THREE.MeshLambertMaterial({ alphaTest: 0.4 }), { key: 'leaf', cut: true }), log = patch(new THREE.MeshLambertMaterial(), { key: 'log' });
     expect([leaf.blending, leaf.blendSrc, leaf.blendDst, leaf.blendSrcAlpha, leaf.blendDstAlpha]).toEqual([THREE.CustomBlending, THREE.OneFactor, THREE.ZeroFactor, THREE.ZeroFactor, THREE.OneFactor]); expect(log.blending).toBe(THREE.NormalBlending); expect(stillOf(leaf).blending).toBe(THREE.NormalBlending);
     expect([FLEET.blendSrc, FLEET.blendDst, FLEET.blendSrcAlpha, FLEET.blendDstAlpha]).toEqual([THREE.SrcAlphaFactor, THREE.OneMinusSrcAlphaFactor, THREE.ZeroFactor, THREE.OneMinusSrcAlphaFactor]);
+  });
+  it('follow what moves: where it was is found from where it is, but not for what is hidden, far off, put away or new', () => {
+    const C = new THREE.PerspectiveCamera(50, 2), f = new Frame(), world = new THREE.Scene(), q = (f as unknown as { calm: THREE.ShaderMaterial }).calm.uniforms, put = (x: number, z: number) => { const o = new THREE.Group(); o.position.set(x, 0, z); moves(o, 1.5, 1); return o; };
+    const you = put(0, -3), hid = put(1, -4), far = put(0, -90), gone = put(2, -3); world.add(you, hid, far); const step = () => { world.updateMatrixWorld(true); gone.updateMatrixWorld(); f.draw(r, world, C, null); };
+    step(); expect(q.many.value).toBe(0); hid.visible = false; you.position.x = 0.1; you.rotation.y = 0.2; far.position.x = gone.position.x = 1; step(); expect(q.many.value).toBe(1);
+    const hand = new THREE.Vector3(0.4, 1.2, 0.1), now = you.localToWorld(hand.clone()); you.position.x = 0; you.rotation.y = 0; you.updateMatrixWorld(); const was = you.localToWorld(hand.clone()); expect(now.applyMatrix4(q.moved.value[0]).distanceTo(was)).toBeLessThan(1e-6); expect(q.round.value[0].toArray()).toEqual([expect.closeTo(0.1), 1, -3, 1.5]);
+    f.dispose();
   });
 });
