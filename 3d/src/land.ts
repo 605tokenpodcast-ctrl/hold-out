@@ -648,7 +648,7 @@ export class Land {
         // #170: rain darkens the open ground and stands in its low spots.
         diffuseColor.rgb *= 1.0 - 0.4 * uRained * (1.0 - cover) * (1.0 - wet);
         gWet = max(gWet, uRained * (0.25 + 0.6 * smoothstep(0.55, 0.3, g2)) * smoothstep(-0.05, 0.05, vWP.y));
-        gCover = cover * (1.0 - 0.6 * ash); gWet = max(gWet, 0.35 * gMelt) * (1.0 - cover) * (0.12 + 0.33 * (w.z + w.w)); // rock and stones shine, grass and needles hardly
+        gCover = cover * (1.0 - 0.6 * ash); gWet = max(gWet, 0.35 * gMelt) * (1.0 - cover) * (0.12 + 0.33 * (w.z + w.w) + 0.45 * w.x * (1.0 - mossy)); // rock, stones and fallen leaves shine, grass and moss hardly
         gH = mix(lumps, 0.75, cover); gK = (1.0 - smoothstep(7.0, 26.0, dist)) * 0.024 * (1.0 - 0.9 * w.z * (1.0 - cover)); gLie = gLie * (1.0 - cover) + gDrift + gSlab * (1.0 - 0.7 * cover); // the snow's own edge stands up a little
       }`,
       // Relief from the covers' own heights, close by.
@@ -673,7 +673,7 @@ export class Land {
         // #171: wet stones and sand shine: the sky at a slant, and the sun.
         if (gWet > 0.01) {
           vec3 n = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
-          outgoingLight += gWet * (mix(uSkyC, vec3(dot(uSkyC, vec3(0.33))), 0.5) * (0.006 + 0.2 * pow(1.0 - max(0.0, dot(n, to)), 4.0)) * (0.3 + 1.4 * gH) + uSunC * sunny * 0.8 * pow(max(0.0, dot(n, halfway)), 48.0));
+          outgoingLight += gWet * (mix(uSkyC, vec3(dot(uSkyC, vec3(0.33))), 0.5) * (0.006 + (0.2 + 0.35 * uRained) * pow(1.0 - max(0.0, dot(n, to)), 4.0)) * (0.3 + 1.4 * gH) + uSunC * sunny * 0.8 * pow(max(0.0, dot(n, halfway)), 48.0));
         }
         // Ice on the snow: the sky at a slant, and a broad road of light toward the sun or the moon.
         if (gIced > 0.01) {
