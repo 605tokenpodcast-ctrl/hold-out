@@ -8,7 +8,7 @@ import { Tile } from '../../src/sim/world';
 import { Blown, Drifts, type Site } from '../src/drifts';
 import { BODY } from '../src/eye';
 import { S } from '../src/kit';
-import { Land } from '../src/land';
+import { CUTS, Land } from '../src/land';
 import type { Textures } from '../src/paint';
 
 const CALM = { snow: 0, rain: 0, wind: 0.14 }, WIND = { snow: 0, rain: 0, wind: 0.75 }, SNOW = { snow: 0.5, rain: 0, wind: 0.3 }, BLIZZARD = { snow: 1, rain: 0, wind: 1 }, RAIN = { snow: 0, rain: 1, wind: 0.35 };
@@ -129,5 +129,18 @@ describe('#277: drawn as the ground is', () => {
     const again = new Drifts(g, c.L, c.site, 'run-d', (m) => (m >= START ? BLIZZARD : CALM)); again.watch(); const P = (D: Drifts) => [...D.mesh.geometry.attributes.position.array]; expect(P(again)).toEqual(P(c.drifts)); expect(P(again).length).toBeGreaterThan(1000);
     const old = new Drifts(g, c.L, c.site, 'another', (m) => (m >= START ? BLIZZARD : CALM)); old.watch(); let more = 0; for (let i = -1; i < 2; i += 0.1) more = Math.max(more, old.at(c.x + 5.5 + i, c.y + 0.5) - again.at(c.x + 5.5 + i, c.y + 0.5)); expect(more, 'one it knows nothing of has stood there all along').toBeGreaterThan(0.01);
     vi.stubGlobal('localStorage', { getItem() { throw new Error('no'); }, setItem() { throw new Error('no'); }, removeItem() { throw new Error('no'); } }); const shut = new Drifts(g, c.L, c.site, 'run-d', () => BLIZZARD); shut.watch(); expect(shut.mesh.visible).toBe(true);
+  });
+});
+
+describe('snow pushed down where it has drifted', () => {
+  it('can be drawn by someone else a square at a time: on its own triangles, and put back just as it was', () => {
+    const c = camp('cabin'), W = c.g.world.w * 2, ix = c.drifts.mesh.geometry.index!, was = Uint32Array.from(ix.array), all = [...(c.drifts as unknown as { squares: Set<number> }).squares], on = all.filter((s) => c.drifts.has(s)); expect(on.length).toBeGreaterThan(20);
+    const P = new Float32Array(12 * (CUTS + 1) ** 2); let high = 0;
+    for (const s of on) {
+      c.drifts.points(s, P); const i = s % W, j = Math.floor(s / W);
+      for (let b = 0; b <= CUTS; b++) for (let a = 0; a <= CUTS; a++) { const x = Math.min(i + a / CUTS, i + 0.99999) / 2, y = Math.min(j + b / CUTS, j + 0.99999) / 2, h = P[(b * (CUTS + 1) + a) * 12], lies = c.drifts.at(x, y); expect(Math.abs(h - c.L.relief.at(x, y) - lies), `${a},${b}`).toBeLessThan(0.03); high = Math.max(high, lies); }
+    }
+    expect(high).toBeGreaterThan(0.15);
+    for (const s of all) c.drifts.hole(s, true); expect(ix.array.some((v) => v !== 0)).toBe(false); for (const s of all) c.drifts.hole(s, false); expect(Uint32Array.from(ix.array)).toEqual(was);
   });
 });
