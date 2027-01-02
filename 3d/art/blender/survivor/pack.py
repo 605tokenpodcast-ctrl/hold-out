@@ -246,8 +246,8 @@ def stitch(s, a, at_, every=.0048, wide=.00085): d = np.abs(a - at_); on = step(
 def sewn(c_, h, s, a, at_, line='#8d8263'): t, g = stitch(s, a, at_); c_ = mix(c_, '#211c13', .35 * g); return mix(c_, line, .8 * t), h - .0006 * g + .0005 * t
 def canvas(o, u, v):
     """Waxed canvas: pale where it's rubbed, darker in the creases of use, a slub in the thread here and there."""
-    m = smooth_noise(o, 9, 3); m2 = smooth_noise(o, 30, 5); f = noise(o, 160, 7); c_ = np.tile(rgb('#6a5f45'), (len(o), 1)) * (1 + .10 * m + .09 * m2 + .05 * f)[:, None]; z = 0 * u
-    slub = step(.5, .95, noise(np.stack([u * .25, v * 6, z], 1), 90, 2)) + step(.5, .95, noise(np.stack([u * 6, v * .25, z], 1), 90, 4)); return mix(c_, '#8b8063', .35 * step(.15, .7, m2) + .16 * slub), .00012 * slub
+    m = smooth_noise(o, 9, 3); m2 = smooth_noise(o, 30, 5); f = noise(o, 160, 7); c_ = np.tile(rgb('#7a6e51'), (len(o), 1)) * (1 + .10 * m + .09 * m2 + .05 * f)[:, None]; z = 0 * u
+    slub = step(.5, .95, noise(np.stack([u * .25, v * 6, z], 1), 90, 2)) + step(.5, .95, noise(np.stack([u * 6, v * .25, z], 1), 90, 4)); return mix(c_, '#9c9173', .35 * step(.15, .7, m2) + .16 * slub), .00012 * slub
 def welt(c_, h, a, s, w=.0026):
     """A seam with its edges turned out and bound: a ridge, a row of stitches on both sides, and the cloth drawn in along it."""
     r = step(w, w * .35, np.abs(a)); pk = smooth_noise(np.stack([s, a * .2, 0 * s], 1), 75, 2); h = h + .0022 * r + .0009 * pk * bump(a, 0, .012) * (1 - r); c_ = mix(c_, '#3b3424', .55 * r); c_ = mix(c_, '#262014', .35 * bump(np.abs(a), w * 1.15, .0011))
@@ -260,7 +260,7 @@ def look(i, uv, d):
     """Colour and height (metres) of a place on a piece."""
     u, v = uv.T; o = np.stack([u, v, np.full(len(u), i * .7)], 1); kind = d['kind'] if d else rects[i - len(CH)][0]
     if kind in ('strap', 'tab'):                                     # oiled leather, its edges dark and its face crazed
-        half_ = rects[i - len(CH)][4]; e = half_ - np.abs(v); m = smooth_noise(o, 26, 3); c_ = np.tile(rgb('#36281d'), (len(o), 1)) * (1 + .16 * m + .10 * noise(o, 190, 5))[:, None]; c_ = mix(c_, '#22150c', .75 * step(.0022, .0006, e)); h = -.0006 * bump(e, .0034, .0007); cr = step(.35, .8, noise(np.stack([u * 2.2, v * .8, 0 * u], 1), 120, 9)); c_ = mix(c_, '#5c4733', .30 * np.clip(m, 0, 1) * step(.001, .004, e)); c_ = mix(c_, '#2a1a10', .3 * cr)
+        half_ = rects[i - len(CH)][4]; e = half_ - np.abs(v); m = smooth_noise(o, 26, 3); c_ = np.tile(rgb('#43311f'), (len(o), 1)) * (1 + .16 * m + .10 * noise(o, 190, 5))[:, None]; c_ = mix(c_, '#22150c', .75 * step(.0022, .0006, e)); h = -.0006 * bump(e, .0034, .0007); cr = step(.35, .8, noise(np.stack([u * 2.2, v * .8, 0 * u], 1), 120, 9)); c_ = mix(c_, '#5c4733', .30 * np.clip(m, 0, 1) * step(.001, .004, e)); c_ = mix(c_, '#2a1a10', .3 * cr)
         if kind == 'tab': c_, h = sewn(c_, h, u, e, .0030, '#a58f66')
         return np.clip(c_, 0, 1), h - .00018 * cr
     if kind == 'metal': return np.tile(rgb('#6a6862'), (len(o), 1)) * (1 + .12 * noise(o, 300, 2))[:, None], 0 * u
