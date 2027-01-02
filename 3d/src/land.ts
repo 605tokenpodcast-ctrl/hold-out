@@ -585,7 +585,7 @@ export class Land {
         snow = vec3(0.92, 0.94, 0.975) * (0.90 + 0.10 * g2 + 0.12 * (fr.a - 0.5) + 0.12 * (fr.r - 0.5));
         // The light falls on one side of the drifts and ripples and not the other: at their own size, again smaller and lying another way, and finest by
         // your feet. Under the trees there are fewer ripples, but clods have dropped from the boughs.
-        gDrift = fr.gb * (1.0 - 0.3 * gShade); float hang = sum > 1.5 && sum < 3.5 ? smoothstep(0.66, 0.84, n.y) : 1.0; // (down the side of a cap they'd be drawn out in streaks)
+        gDrift = fr.gb * (1.0 - 0.3 * gShade); vec3 face = cross(dFdx(vWP), dFdy(vWP)); float hang = sum > 1.5 && sum < 3.5 ? smoothstep(0.80, 0.92, n.y) * smoothstep(0.32, 0.62, abs(face.y) / max(length(face), 1e-9)) : 1.0; // (down the side of a cap they'd be drawn out in streaks)
         if (uSheen > 0.5 && dist < 45.0) {
           const mat2 turn = mat2(0.80, 0.60, -0.60, 0.80);
           vec4 f2 = texture2D(uDrift, turn * vWP.xz * 0.31);
