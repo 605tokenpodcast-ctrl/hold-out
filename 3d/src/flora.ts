@@ -68,7 +68,7 @@ export function birchCrown(name: string, squares: readonly number[], share = 1, 
       const t = top(i), f = foot.get(t)!, [x, y, z] = [f[0] / f[3], f[1] / f[3], f[2] / f[3]]; let k = grow.get(t) ?? reach * (0.8 + 0.4 * ((t * 0.618034) % 1));
       while (k > 1 && (Math.hypot(x + (P.getX(i) - x) * k, z + (P.getZ(i) - z) * k) > 2.2 || y + (P.getY(i) - y) * k > 8.8)) k -= 0.05; grow.set(t, Math.max(1, k));
     }
-    for (let i = 0; i < n; i++) { const t = top(i), f = foot.get(t)!, k = grow.get(t)!; P.setXYZ(i, ...[P.getX(i), P.getY(i), P.getZ(i)].map((v, c) => f[c] / f[3] + (v - f[c] / f[3]) * k) as [number, number, number]); C.setXYZ(i, C.getX(i) * 0.92, C.getY(i) * 0.78, C.getZ(i) * 0.75); }
+    for (let i = 0; i < n; i++) { const t = top(i), f = foot.get(t)!, k = grow.get(t)!; P.setXYZ(i, ...[P.getX(i), P.getY(i), P.getZ(i)].map((v, c) => f[c] / f[3] + (v - f[c] / f[3]) * k) as [number, number, number]); C.setXYZ(i, C.getX(i) * 1.25, C.getY(i) * 1.1, C.getZ(i) * 1.06); }
     geo.computeBoundingBox(); geo.computeBoundingSphere(); if (share >= 1) return geo;
   }
   const list: number[] = [], runs = (geo.userData.runs as [number, number][]).map(([at, m]): [number, number] => { const from = list.length; for (let i = at; i < at + m; i += 3) if ((top(ix[i]) * 0.618034) % 1 < share) list.push(ix[i], ix[i + 1], ix[i + 2]); return [from, list.length - from]; });
@@ -387,7 +387,7 @@ const TURNING: Partial<Patch> = { color: `{
 }
 // Leaves flash as they turn over: they're paler underneath.
 diffuseColor.rgb *= 1.0 + 0.3 * gTurn;
-${CRUMBS(`0.3 - 0.7 * ${BARE}`)}` };
+${CRUMBS(`0.3 - 2.6 * ${BARE}`)}` };
 /** Grass and sedge, herbs and low brush, and bulrushes. */
 export const GRASS: Sway = { as: 'low', lean: 0.62 }, HERBS: Sway = { as: 'low', lean: 0.32 }, REEDS: Sway = { as: 'low', lean: 0.26, gives: 0.7 };
 const leaf = (p: { key: string; sway?: Sway; through: number; wide?: boolean; cut?: boolean; fade?: [number, number]; near?: [number, number]; snow: number; relief?: boolean; map?: Picture; more?: Partial<Patch> }) => patch(
