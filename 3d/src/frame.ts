@@ -72,10 +72,11 @@ export function radical(k: number, base: number) { let f = 1, s = 0; for (; k > 
 
 /**
  * How much of the pictures before is kept where the view stands still and where it goes by, and how much crispness is given back for it (it goes along in the kept picture's fourth number).
+ * Grass sways before you though the view stands still, and where it was isn't known: close by, where a blade is many dots wide and hardly glitters, little is kept (SWAYS: that share of it).
  * Each step a picture is moved by a part of a dot, and is softer for it: kept for long on the way, fallen leaves are mush. Measured walking: this leaves a third less glitter than none, and
  * things are as crisp as when you stand.
  */
-const STANDS = { keep: 0.9, crisp: 0.4 }, GOES = { keep: 0.65, crisp: 0.8 };
+const SWAYS = 0.55, STANDS = { keep: 0.9, crisp: 0.4 }, GOES = { keep: 0.65, crisp: 0.8 };
 /** How many moving things are followed, the nearest first, and how far off at the most, metres: farther off a step is less than a dot. */
 const MOST = 8, FAR = 45;
 export class Frame {
@@ -176,8 +177,8 @@ export class Frame {
    * last, and laid over what the ones before showed of the same place: where that still holds, which is where it isn't further from what's round it now than that differs itself.
    * Close to something that moves (kit.ts `moves`) a dot may be of that or of what's behind it, so both are looked up: where it was if it went along, and where it was if it stood.
    */
-  private calm = pass({ ...this.u, from: { value: null }, old: { value: null }, back: { value: new THREE.Matrix4() }, now: { value: new THREE.Matrix4() }, was: { value: new THREE.Matrix4() }, px: { value: new THREE.Vector2() }, hold: { value: 0 }, moved: { value: Array.from({ length: MOST }, () => new THREE.Matrix4()) }, round: { value: Array.from({ length: MOST }, () => new THREE.Vector4()) }, many: { value: 0 } }, `${PLACE}
-    uniform sampler2D from, old; uniform mat4 back, now, was, moved[${MOST}]; uniform vec4 round[${MOST}]; uniform vec2 px; uniform float hold, many;
+  private calm = pass({ ...this.u, from: { value: null }, old: { value: null }, back: { value: new THREE.Matrix4() }, now: { value: new THREE.Matrix4() }, was: { value: new THREE.Matrix4() }, px: { value: new THREE.Vector2() }, hold: { value: 0 }, near: { value: 1 }, moved: { value: Array.from({ length: MOST }, () => new THREE.Matrix4()) }, round: { value: Array.from({ length: MOST }, () => new THREE.Vector4()) }, many: { value: 0 } }, `${PLACE}
+    uniform sampler2D from, old; uniform mat4 back, now, was, moved[${MOST}]; uniform vec4 round[${MOST}]; uniform vec2 px; uniform float hold, many, near;
     // The old picture between its dots, without going softer each time it's looked up (Catmull and Rom's curve, by five looks).
     vec3 older(vec2 q) {
       vec2 p = q / px, c = floor(p - 0.5) + 0.5, f = p - c, a = f * (-0.5 + f * (1.0 - 0.5 * f)), b = 1.0 + f * f * (-2.5 + 1.5 * f), d = f * (0.5 + f * (2.0 - 1.5 * f)), e = f * f * (-0.5 + 0.5 * f), m = b + d;
@@ -192,12 +193,12 @@ export class Frame {
       vec3 sum = c, sq = c * c; float z = far(at); vec2 by = at;
       for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { if (i == 0 && j == 0) continue; vec2 q = at + vec2(i, j) * px; vec3 t = texture2D(from, q).rgb; sum += t; sq += t * t; float d = far(q); if (d < z) { z = d; by = q; } } // (an edge goes with what's nearer)
       vec4 W = back * vec4(spot(by, min(z, 2000.0)), 1.0), a = now * W, b = was * W; vec2 here = a.xy / a.w, q = at + (b.xy / b.w - here) * 0.5;
-      vec3 mid = sum / 9.0, wide = sqrt(max(sq / 9.0 - mid * mid, 0.0)) * 1.25 + 0.004, o = mid; float over = 99.0, gone = length((q - at) / px); bool near = false;
+      vec3 mid = sum / 9.0, wide = sqrt(max(sq / 9.0 - mid * mid, 0.0)) * 1.25 + 0.004, o = mid; float over = 99.0, gone = length((q - at) / px); bool going = false;
       if (b.w > 0.0 && inside(q)) { o = older(q); over = past(o - mid, wide); }
-      for (int i = 0; i < ${MOST}; i++) { if (float(i) >= many) break; if (distance(W.xyz, round[i].xyz) > round[i].w) continue; near = true;
+      for (int i = 0; i < ${MOST}; i++) { if (float(i) >= many) break; if (distance(W.xyz, round[i].xyz) > round[i].w) continue; going = true;
         b = was * (moved[i] * W); q = at + (b.xy / b.w - here) * 0.5; if (b.w <= 0.0 || !inside(q)) continue; vec3 t = older(q); float e = past(t - mid, wide); if (e < over) { o = t; over = e; gone = length((q - at) / px); } }
-      if (over > 98.0) keep = 0.0; else if (over > 1.0) { o = mid + (o - mid) / over; if (near) keep /= over * over; } // (an arm that swings fits neither: it's shown as it is now)
-      float goes = smoothstep(0.05, 0.8, gone); keep *= mix(1.0, ${(GOES.keep / STANDS.keep).toFixed(3)}, goes); gl_FragColor = vec4(mix(c, o, keep), keep > 0.0 ? mix(${STANDS.crisp.toFixed(2)}, ${GOES.crisp.toFixed(2)}, goes) : 0.0);
+      if (over > 98.0) keep = 0.0; else if (over > 1.0) { o = mid + (o - mid) / over; if (going) keep /= over * over; } // (an arm that swings fits neither: it's shown as it is now)
+      float goes = smoothstep(0.05, 0.8, gone); keep *= min(mix(1.0, ${(GOES.keep / STANDS.keep).toFixed(3)}, goes), mix(near, 1.0, smoothstep(3.0, 9.0, z))); gl_FragColor = vec4(mix(c, o, keep), keep > 0.0 ? mix(${STANDS.crisp.toFixed(2)}, ${GOES.crisp.toFixed(2)}, goes) : 0.0);
     }`);
   private h: THREE.WebGLRenderTarget; private h2: THREE.WebGLRenderTarget; private plain = new THREE.Matrix4(); private plainWas = new THREE.Matrix4(); private at = 0;
   /** Whether pictures are laid over each other. */
@@ -260,7 +261,7 @@ export class Frame {
       l.glare.value = from;
     }
     if (this.calmed) {
-      const q = this.calm.uniforms; q.from.value = this.rt.texture; q.old.value = this.h.texture; q.back.value.copy(C.matrixWorld); q.now.value.copy(this.plain); q.was.value.copy(this.plainWas); q.px.value.set(1 / w, 1 / h); q.hold.value = this.fresh ? 0 : Math.max(0.75, STANDS.keep ** Math.max(1, dt / 16.7)); // (as long by the clock on a slow machine as on a quick one)
+      const q = this.calm.uniforms; q.from.value = this.rt.texture; q.old.value = this.h.texture; q.back.value.copy(C.matrixWorld); q.now.value.copy(this.plain); q.was.value.copy(this.plainWas); q.px.value.set(1 / w, 1 / h); q.near.value = reach < 1 ? 1 : SWAYS; q.hold.value = this.fresh ? 0 : Math.max(0.75, STANDS.keep ** Math.max(1, dt / 16.7)); // (as long by the clock on a slow machine as on a quick one)
       this.follow(scene, C); this.run(r, this.calm, this.h2); [this.h, this.h2] = [this.h2, this.h]; P[8] = p8; P[9] = p9; C.projectionMatrixInverse.copy(C.projectionMatrix).invert();
     }
     O.was.value.copy(this.now); this.seen.copy(this.now); this.fresh = false;
