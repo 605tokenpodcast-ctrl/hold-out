@@ -28,16 +28,20 @@ export function roofSnow(R: Roof, depth: number, load: Load, warm: boolean, worn
   // Across: from the ridge out to near the eave, and then round the lip and in under it.
   const xs = [0, 0.13, 0.3, 0.52, 0.8, 1.05, 1.32, 1.6, 1.88, 2.18, 2.48, R.out - 0.03], lip = [72, 50, 25, -5, -45, -95].map((a) => a * Math.PI / 180), cols = (xs.length - 1 + lip.length) * 2 + 1, half = xs.length - 1 + lip.length;
   // Along: a row either side of each pole and one on it, a few between; and at each end it rounds off and tucks under.
-  const rows: { at: (side: 0 | 1, t: number) => number; k: number; pole: number }[] = [], P = R.poles, end = 0.1 + 0.35 * D, caps = [100, 78, 55, 30, 8].map((a) => a * Math.PI / 180);
-  const cap = (z: number, out: number, a: number) => rows.push({ at: (side, t) => z + out * (end * (Math.sin(a) - 1) + 0.05 + 0.04 * wave(t * 2.6 + side * 3, 0, seed + 4)), k: Math.max(0, Math.cos(a)) - (a > 1.6 ? 0.1 : 0), pole: 0 });
-  for (const a of caps) cap(R.front, 1, a);
+  const rows: { at: (side: 0 | 1, t: number) => number; k: number; pole: number; /** Which fall of snow it is, at an end. */ fall?: number }[] = [], P = R.poles, end = 0.1 + 0.35 * D, caps = [104, 93, 83, 72, 61, 50, 38, 24, 8].map((a) => a * Math.PI / 180);
+  // (An end is the winter cut across: one fall on another, each a little out or in from the last, drawn in beneath, and here and there a piece broken off it.)
+  const cap = (z: number, out: number, a: number, i: number) => rows.push({ at: (side, t) => {
+    const face = ease(0.3, 0.75, Math.sin(a)), x = t * 2.6 + side * 3, gone = ease(0.25, 0.7, wave(x * 1.1, out, seed + 21)) * ease(0.35, 0.75, Math.cos(a));
+    return z + out * (end * (Math.sin(a) - 1) + 0.11 + 0.05 * wave(x, 0, seed + 4) + face * ((i % 2 ? 0.026 : -0.02) * (0.5 + D) * ease(0, 0.2, Math.cos(a)) + 0.03 * wave(x * 1.7, i * 1.3, seed + i) * ease(0, 0.3, Math.cos(a)) - 0.05 * D * ease(0.3, 0, Math.cos(a)) - 0.16 * D * gone));
+  }, k: Math.max(0, Math.cos(a)) - (a > 1.6 ? 0.1 : 0), pole: 0, fall: i });
+  caps.forEach((a, i) => cap(R.front, 1, a, i));
   P.forEach((p, i) => {
     const line = (side: 0 | 1, t: number, q = p) => q.from + (q.to[side] - q.from) * t;
     for (const [off, pole] of [[0.17, 0.25], [0, 1], [-0.17, 0.25]]) rows.push({ at: (side, t) => line(side, t) + off, k: 1, pole });
     if (i < P.length - 1) for (const u of [0.32, 0.5, 0.68]) rows.push({ at: (side, t) => mix(line(side, t), line(side, t, P[i + 1]), u), k: 1, pole: 0 });
   });
-  for (const a of [...caps].reverse()) cap(R.back, -1, a);
-  const pos = new Float32Array(rows.length * cols * 3), index: number[] = [];
+  [...caps].reverse().forEach((a, i) => cap(R.back, -1, a, caps.length - 1 - i));
+  const pos = new Float32Array(rows.length * cols * 3), index: number[] = [], col = new Float32Array(pos.length);
   rows.forEach((row, j) => {
     for (let i = 0; i < cols; i++) {
       const c = i - half, side = c < 0 ? 0 : 1, sg = c < 0 ? -1 : 1, n = Math.abs(c), flat = Math.min(n, xs.length - 1), x = xs[flat], t = x / R.out, z = row.at(side, t);
@@ -54,10 +58,12 @@ export function roofSnow(R: Roof, depth: number, load: Load, warm: boolean, worn
         X = s * cs + h * sn; Y = R.eave + R.rise - s * sn + h * cs - (0.12 * D + 0.1 * load.shed) * Math.cos(a) * clamp(row.k);
       }
       pos.set([sg * X, Y, z], (j * cols + i) * 3);
+      // Old snow is greyer, and the crust between one fall and the next darker still.
+      const old = row.fall === undefined ? 0 : ease(0.95, 0.35, row.k) * (0.45 + 0.55 * (row.fall % 2)) * (0.8 + 0.3 * wave(x * 2.1, row.fall, seed + 13)); col.set([0.723 - 0.26 * old, 0.768 - 0.22 * old, 0.831 - 0.155 * old], (j * cols + i) * 3);
       if (i && j) { const q = j * cols + i; index.push(q - cols - 1, q - cols, q - 1, q - cols, q, q - 1); }
     }
   });
-  return made(pos, index);
+  const g = made(pos, index); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
 }
 
 /** Snow capping the top of a chimney nobody has a fire under, `depth` deep on the roof below: heaped on its stones and dipping into its mouth. */

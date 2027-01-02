@@ -23,7 +23,7 @@ const come = (type: 'aframe' | 'debris', lit = true) => {
 describe('a hut you stand or crawl about in', () => {
   it.each(HUTS)('a %s is built of whole shapes, within its own roof, and not too many of them', (kind) => {
     const mat = () => new THREE.MeshBasicMaterial(), M = { plain: mat() } as never, wood = { mat: mat(), strip: [0, 0.3] as [number, number], end: 0 as const, ends: '#fff' }, P = PLANS[kind];
-    const b = new Build(), kit = { floor: mat(), bough: mat(), bark: wood, wood, M, boughs: false, cord: (q: Build, at: [number, number, number], r: number, s?: boolean) => cord(q, M, at, r, s) };
+    const b = new Build(), kit = { floor: mat(), bough: mat(), heap: mat(), bark: wood, wood, M, boughs: false, cord: (q: Build, at: [number, number, number], r: number, s?: boolean) => cord(q, M, at, r, s) };
     floorWithin(b, kit, kind, P); (kind === 'aframe' ? aframeWithin : debrisWithin)(b, kit, P, 904); let faces = 0, bad = 0;
     for (const g of [b.group(), new THREE.Mesh(outside(kind, P))]) g.traverse((o) => { const m = (o as THREE.Mesh).geometry; if (!m) return; for (const v of m.attributes.position.array) if (!Number.isFinite(v)) bad++; faces += (m.index?.count ?? m.attributes.position.count) / 3; });
     expect(bad).toBe(0); expect(faces).toBeGreaterThan(1000); expect(faces).toBeLessThan(40000);

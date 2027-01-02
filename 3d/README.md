@@ -260,7 +260,7 @@ tile or a little over its edge (`fireLay` in `camp.ts`), and that spot is kept o
 trodden round a shelter, as far out as its cover reaches, is drawn by the ground itself (`ringOf` in `camp.ts` says whose,
 `uRing` in `land.ts` draws it): worn earth, and a packed trail once snow lies.
 
-An A-frame and a debris hut are rooms you're in too (`den.ts`): poles, lashings and boughs over you, and the country outside their open end. That's a
+An A-frame and a debris hut are rooms you're in too (`den.ts`): poles, lashings and boughs over you (in a debris hut the leaves heaped on it, `raked.ts`, held by sticks across its ribs), and the country outside their open end. That's a
 picture taken from just inside the mouth, without the hut and its fire, and laid on a stretch of ground and a far screen from where it was taken, so the
 ground stays put as you move. A debris hut is too low to do more than sit, write, carve and sleep in: whatever is done on your feet or at its fire has you
 out of it and in again after (`outOf` in `indoors.ts`). `tests/den.check.ts` keeps the eye under their roofs.

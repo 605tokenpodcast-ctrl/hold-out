@@ -36,10 +36,10 @@ describe('boughs on the shelters, on a slow connection', () => {
     expect(laidReady()).toBe(false); expect(c.M.laid).toBeNull(); expect(fringes).toBeGreaterThan(100); expect(fallenReady()).toBe(false);
     await Promise.all([loadRaised(), loadModel('spruce'), loadModel('flora')]); expect(laidReady()).toBe(true);
     expect(c.camp.refresh()).toBe(true); expect(c.camp.refresh(), 'and only once').toBe(false);
-    const { boughs, bracken } = c.M.laid!;
-    for (const m of [boughs, bracken]) { expect(c.M.all, 'made ahead of being seen').toContain(m); expect(isHomely(m), "a shelter's drawn whole, so what's on it is too").toBe(true); }
+    const { boughs, bracken, leaves, heap } = c.M.laid!;
+    for (const m of [boughs, bracken, leaves, heap]) { expect(c.M.all, 'made ahead of being seen').toContain(m); expect(isHomely(m), "a shelter's drawn whole, so what's on it is too").toBe(true); }
     expect(c.count(c.M.eaves)).toBe(0); expect(c.count(boughs)).toBe(corners('aframe', 'aframemore') + (c.count(c.M.thatch) && corners('bed')) + 12 * corners('bed')); // (and those seen from inside: three lengths a side, one lapped over the other) c.camp.dispose();
-    const d = camp('debris'); expect(d.count(d.M.duff)).toBe(corners('debris')); expect(d.count(d.M.laid!.bracken)).toBe(corners('debrisleaves', 'debrisbrush')); d.camp.dispose();
+    const d = camp('debris'); expect(d.count(d.M.laid!.heap)).toBe(corners('debris')); expect(d.count(d.M.laid!.leaves), 'single leaves over it').toBeGreaterThan(4000); expect(d.count(d.M.laid!.bracken)).toBe(corners('debrisleaves', 'debrisbrush')); d.camp.dispose();
     // One going up is still laid by hand.
     const half = camp('debris', { built: false, progress: 60 }); expect(half.count(half.M.laid!.boughs)).toBe(0); expect(half.at(half.M.bark.mat).length).toBeGreaterThan(0); half.camp.dispose();
   });
@@ -90,9 +90,9 @@ describe('boughs laid on the shelters', () => {
   it("the debris hut's foot goes down with falling ground, and its top stays as it is", () => {
     expect(settled(0.2, 0.4), 'rising ground runs into it').toBe(0.2); expect(settled(1.3, -0.9)).toBe(1.3); expect(settled(-0.4, -0.5)).toBeCloseTo(-0.9, 6);
     for (let lie = 0; lie > -3; lie -= 0.1) for (let y = -0.4; y < 1.4; y += 0.1) expect(settled(y + 0.1, lie), 'nothing folds over').toBeGreaterThanOrEqual(settled(y, lie) - 1e-9);
-    const flat = camp('debris'), top = Math.max(...flat.at(flat.M.duff).map((p) => p.y)); flat.camp.dispose();
+    const flat = camp('debris'), top = Math.max(...flat.at(flat.M.laid!.heap).map((p) => p.y)); flat.camp.dispose();
     for (const slope of [(x: number, y: number) => 0.31 * x - 0.24 * y, (x: number, y: number) => 0.6 * x + 0.5 * y] as Slope[]) {
-      const c = camp('debris', { slope }), o = c.o(), v = new THREE.Vector3(), all = c.at(c.M.duff);
+      const c = camp('debris', { slope }), o = c.o(), v = new THREE.Vector3(), all = c.at(c.M.laid!.heap);
       expect(Math.max(...all.map((p) => p.y))).toBeCloseTo(top, 1);
       for (let k = 0; k < 12; k++) { const a = k / 12 * 6.283, side = all.filter((p) => p.x * Math.cos(a) + (p.z + 1.6) * Math.sin(a) > 0.75); expect(Math.min(...side.map((p) => { o.localToWorld(v.copy(p)); return v.y - slope(v.x / S, v.z / S); })), `its foot, ${k * 30} degrees round`).toBeLessThan(0.02); }
       c.camp.dispose();
