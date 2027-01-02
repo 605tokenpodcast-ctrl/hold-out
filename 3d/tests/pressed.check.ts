@@ -75,14 +75,14 @@ describe('the ground and its pieces', () => {
     }
   });
   it('ground that is cut finer is left out of its piece at every step of detail, told point for point as it was drawn, and put back just as it was', () => {
-    const g = meadow(45, (q) => { for (let y = 30; y < 50; y++) for (let x = 50; x < 110; x++) q.world.tiles[y * q.world.w + x] = x < 80 ? Tile.Water : Tile.Rock; }), { land } = on(g), W = g.world.w * 2, R = land.relief; land.setSeason(45); const C = (land as unknown as { cut: THREE.Mesh[][] }).cut.flat(), now = () => C.map((m) => Array.from(m.geometry.index!.array)), was = now(), plain = faces(land);
+    const g = meadow(45, (q) => { for (let y = 30; y < 50; y++) for (let x = 50; x < 110; x++) q.world.tiles[y * q.world.w + x] = x < 80 ? Tile.Water : Tile.Rock; }), { land } = on(g), W = g.world.w * 2, R = land.relief; land.setSeason(45); const C = (land as unknown as { cut: THREE.Mesh[][] }).cut.flat(), now = () => C.map((m) => Array.from(m.geometry.index!.array)), lies = () => C.map((m) => [...m.geometry.attributes.position.array, ...m.geometry.attributes.normal.array]), lay = lies(), was = now(), plain = faces(land);
     const all: number[] = []; for (let j = 4; j < g.world.h * 2 - 4; j++) for (let i = 4; i < W - 4; i++) if (R.cuts.has(i, j)) all.push(j * W + i); const some = [0.1, 0.35, 0.6, 0.9].map((k) => all[Math.floor(all.length * k)]), D = new Float32Array(12 * 81); expect(all.length).toBeGreaterThan(100);
     for (const s of some) {
       const i = s % W, j = Math.floor(s / W); land.hole(s, true); land.hole(s, true); expect(land.points(s, D)).toBe(true); let gone = 0;
       now().forEach((f, c) => { const P = C[c].geometry.attributes.position; f.forEach((v, k) => { const q = was[c][k]; if (v === q) return; gone++; expect(P.getX(q)).toBeGreaterThanOrEqual(i - 1e-3); expect(P.getX(q)).toBeLessThanOrEqual(i + 1.001); expect(P.getZ(q)).toBeGreaterThanOrEqual(j - 1e-3); expect(P.getZ(q)).toBeLessThanOrEqual(j + 1.001); }); });
       expect(gone, 'all three steps of detail').toBeGreaterThanOrEqual((64 + 16 + 4) * 6 - 6);
       for (let q = 0; q < 9; q++) for (let p = 0; p < 9; p++) { const o = (q * 9 + p) * 12; expect(D[o], `${p},${q}`).toBeCloseTo(R.at((i + Math.min(p / 8, 0.9999)) / 2, (j + Math.min(q / 8, 0.9999)) / 2), 2); expect(D[o + 4] + D[o + 5] + D[o + 6] + D[o + 7]).toBeGreaterThan(5.9); }
-      land.hole(s, false); expect(now()).toEqual(was);
+      land.hole(s, false); expect(now()).toEqual(was); expect(lies(), 'steps in rock back at their brinks').toEqual(lay);
     }
     expect(faces(land), 'and nothing of the coarser ground is drawn there').toEqual(plain);
   });

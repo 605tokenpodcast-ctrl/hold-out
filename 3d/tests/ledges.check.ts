@@ -3,6 +3,8 @@ import { Tile, generateWorld } from '../../src/sim/world';
 import { hashXY } from '../../src/game/art/noise';
 import { Land, Relief } from '../src/land';
 import type { Textures } from '../src/paint';
+import { banks, type Squares } from '../src/banks';
+import { S } from '../src/kit';
 
 const w = generateWorld(12345), R = new Relief(w), smooth = (x: number, y: number) => R.at(x, y) - R.cuts.at(x, y);
 const stony: [number, number][] = []; for (let j = 0; j < w.h * 2; j++) for (let i = 0; i < w.w * 2; i++) if (R.stony(i, j) && R.cuts.has(i, j)) stony.push([i, j]);
@@ -34,4 +36,24 @@ it('a boulder lies on one top, never across a step', () => {
 });
 it('the land drawn goes level with it', () => {
   const land = new Land(w, {} as Textures); land.setSeason(5); const [i, j] = stony[stony.length >> 1]; land.level([{ x: i >> 1, y: j >> 1, type: 'cabin' }]); expect(land.relief.cuts.at((i >> 1) + 0.5, (j >> 1) + 0.5)).toBe(0); land.dispose();
+});
+it('its steps are drawn as the lines they are: points stand at their brinks, at every step of detail, and its squares still cover the ground once, none turned over', () => {
+  let brinks = 0; const part = [0, 0, 0];
+  for (let b = 0; b < w.h * 2; b += 16) for (let a = 0; a < w.w * 2; a += 16) {
+    const g = banks(R, a, b, 16), sq = g?.userData.squares as Squares, of = g?.userData.brinks as Map<number, unknown> | undefined; if (!g || !of?.size) continue; brinks += of.size; const p = g.attributes.position, ix = g.index!.array;
+    for (let t = 0; t < 3; t++) { const seen = new Map<string, number>(); let sum = 0, all = 0; // (each piece's rock as a whole: a square's points may go a little way into the next)
+      for (const [s, n] of sq.nth) { if (!R.broken(s % (w.w * 2), Math.floor(s / (w.w * 2)))) continue; all++;
+        for (let k = sq.runs[t][n]; k < sq.runs[t][n] + (128 >> t * 2) * 3; k += 3) { const [q, r, v] = [ix[k], ix[k + 1], ix[k + 2]], area = ((p.getZ(r) - p.getZ(q)) * (p.getX(v) - p.getX(q)) - (p.getX(r) - p.getX(q)) * (p.getZ(v) - p.getZ(q))) / 2; expect(area).toBeGreaterThan(0); sum += area; for (const e of [q, r, v]) if (of.has(e)) seen.set(`${e}`, e); } }
+      expect(sum).toBeCloseTo(all * (S / 2) ** 2, 3); part[t] += seen.size;
+    }
+  }
+  expect(brinks).toBeGreaterThan(5000); for (const n of part) expect(n).toBeGreaterThan(500);
+});
+it('a square somebody else draws is left by its neighbours just as it is cut, without a gap between', () => {
+  const land = new Land(w, {} as Textures); land.setSeason(20); const W = w.w * 2, D = new Float32Array(12 * 81), cut = (land as unknown as { cut: { geometry: import('three').BufferGeometry }[][] }).cut.flat(); let n = 0;
+  for (const [i, j] of stony.filter(([i, j]) => land.relief.broken(i, j) && Math.abs(R.cuts.at(i / 2 + 0.25, j / 2) - R.cuts.at(i / 2, j / 2 + 0.25)) > 0.15).slice(0, 12)) {
+    const s = j * W + i; land.hole(s, true); expect(land.points(s, D)).toBe(true); for (let q = 0; q < 81; q++) expect(D[q * 12]).toBeCloseTo(R.at((i + Math.min(q % 9 / 8, 0.9999)) / 2, (j + Math.min(Math.floor(q / 9) / 8, 0.9999)) / 2), 2);
+    for (const { geometry: g } of cut) { const p = g.attributes.position; if (!g.userData.squares.nth.has(s)) continue; const used = new Set(g.index!.array); for (const k of used) { const u = p.getX(k) - i, v = p.getZ(k) - j; if (k && u > 1e-4 && v > 1e-4 && u < 1 - 1e-4 && v < 1 - 1e-4) throw new Error(`a corner at ${u}, ${v}`); } } n++; land.hole(s, false);
+  }
+  expect(n).toBe(12); land.dispose();
 });

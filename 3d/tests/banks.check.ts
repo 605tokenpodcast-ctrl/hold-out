@@ -24,7 +24,8 @@ describe('creeks', () => {
   });
   it('are drawn where they are: the shape of the ground at every corner, and water where that is under it', () => {
     const { R, w } = maps[0]; let n = 0;
-    for (let b = 0; b < w.h * 2; b += 32) for (let a = 0; a < w.w * 2; a += 32) { const g = banks(R, a, b, 32); if (!g) continue; const p = g.attributes.position; for (let k = 0; k < p.count; k += 37) { const d = R.at(p.getX(k) / S, p.getZ(k) / S) - p.getY(k); expect(Math.min(Math.abs(d), Math.abs(d - 0.08))).toBeLessThan(0.02); n++; } }
+    for (let b = 0; b < w.h * 2; b += 32) for (let a = 0; a < w.w * 2; a += 32) { const g = banks(R, a, b, 32); if (!g) continue; const p = g.attributes.position; for (let k = 0; k < p.count; k += 37) { const x = p.getX(k) / S, y = p.getZ(k) / S, d = (g.userData.brinks?.has(k) ? R.plain(x, y) + R.rock(x, y) : R.at(x, y)) - p.getY(k); // (at a step in broken rock they stand on its very brink, between the points it's cut to)
+      expect(Math.min(Math.abs(d), Math.abs(d - 0.08))).toBeLessThan(0.02); n++; } }
     expect(n).toBeGreaterThan(300);
     const g = stream(R, [])!, p = g.attributes.position, run = g.attributes.aRun; for (let k = 0; k < p.count; k += 53) { expect(p.getY(k)).toBeCloseTo(R.creekAt(p.getX(k) / S, p.getZ(k) / S), 3); expect(run.getX(k)).toBeCloseTo(Math.max(-1, p.getY(k) - R.at(p.getX(k) / S, p.getZ(k) / S)), 2); }
   });
