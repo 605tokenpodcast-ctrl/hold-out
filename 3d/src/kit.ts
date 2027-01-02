@@ -453,6 +453,9 @@ export class Build {
   /** And where its walls do (from x, z to x, z), and how high the snow's banked against them (metres). */
   readonly walls: [x: number, z: number, x2: number, z2: number, high: number][] = [];
 
+  /** Each pole that's laid from now on, for what snow lies along it (./ontop.ts). */
+  poles: { a: V; b: V; r: number; r2: number }[] | null = null;
+
   add(stuff: Stuff, geo: THREE.BufferGeometry, color: THREE.ColorRepresentation = 0xffffff, m?: THREE.Matrix4): this {
     const g = geo.index ? geo : geo.clone();
     if (grained(stuff) && !geo.userData.laid) { const uv = g.attributes.uv, [a, b] = stuff.strip; for (let i = 0; i < uv.count; i++) uv.setX(i, a + clamp(uv.getX(i)) * (b - a)); }
@@ -475,6 +478,7 @@ export class Build {
 
   /** A log (tapered cylinder) from a to b. Of a grain, a thick one is a little crooked and knobbly, with rings at its ends. */
   log(mat: Stuff, a: V, b: V, r: number, color: THREE.ColorRepresentation = 0xffffff, r2 = r, sides = 7): this {
+    this.poles?.push({ a, b, r, r2 });
     const A = v3(a), B = v3(b), d = B.clone().sub(A), len = d.length();
     const m = new THREE.Matrix4().compose(A.clone().add(B).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(Y, d.normalize()), new THREE.Vector3(1, 1, 1));
     if (grained(mat)) {

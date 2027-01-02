@@ -14,4 +14,8 @@ describe('what stands in the snow', () => {
     expect(s.at.every(([, z]) => z > 0)).toBe(true); expect(Math.min(...s.at.map((a) => a[0]))).toBe(0); expect(Math.max(...s.at.map((a) => a[0]))).toBe(4);
     W.lay([], wall, 0); expect(W.inks.geometry.instanceCount).toBe(0); W.snow = snow(9, false); W.lay([], wall, 1); expect(W.inks.geometry.instanceCount).toBe(0);
   });
+  it('lies on round a corner where one wall goes on from another, and runs out at an end that stands alone', () => {
+    const W = new Wells(), s = snow(0); W.snow = s; W.lay([], [{ from: [0, 0], to: [2, 0], high: 0.2 }, { from: [2, 0], to: [2, 2], high: 0.2 }, { from: [5, 5], to: [6, 5], high: 0.2 }], 1);
+    const g = W.inks.geometry.attributes.foot, joins = [0, 1, 2].map((i) => [g.getZ(i), g.getW(i)]); expect(joins).toEqual([[0, 1], [1, 0], [0, 0]]);
+  });
 });

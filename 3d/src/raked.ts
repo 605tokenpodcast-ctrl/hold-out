@@ -26,7 +26,7 @@ export const heaped = (px?: Uint8Array, under = false) => ({
       // (what lies deepest is in the shade of what's over it)
       diffuseColor.rgb = mix(diffuseColor.rgb * 0.8, dry * hL.r * 2.5 * (1.0 - 0.45 * smoothstep(0.1, 0.9, hL.g)) * min(1.15, 4.5 * dot(vColor.rgb, vec3(0.5, 0.4, 0.1)))${under ? ' * 0.28' : ''}, hOn);
       // Below the sheet that lies over its back, snow is held on the leaves that lie proud and level enough, in patches: whole leaves are white, and the dark between them stays.
-      if (uSnow > 0.25) { float held = smoothstep(0.0, 0.10, normalize(vWN).y * 1.15 - 0.50 + 0.75 * (patchy - 0.4) + 0.40 * (few - 0.5) - 0.38 * hL.g) * smoothstep(0.25, 0.75, uSnow) * (1.0 - 0.6 * uThaw);
+      if (uSnow > 0.25) { float held = smoothstep(0.0, 0.10, normalize(vWN).y * 1.15 - 0.50 + 0.30 * smoothstep(0.6, 1.0, uSnow) + 0.75 * (patchy - 0.4) + 0.40 * (few - 0.5) - 0.38 * hL.g) * smoothstep(0.25, 0.75, uSnow) * (1.0 - 0.6 * uThaw);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.85, 0.91) * (0.86 + 0.14 * hL.r), held); hOn *= 1.0 - 0.55 * held; } }`,
   flat: 'hOn',
   // Each leaf lies on the one under it, and is a little tilted: its edge catches the light or stands in its own shade.

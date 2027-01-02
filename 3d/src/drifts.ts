@@ -12,7 +12,7 @@ import { Noise } from '../../src/game/art/noise';
 import { meltNow } from '../../src/game/winter-look';
 import { BODY } from './eye';
 import { S, clamp, ease, mix } from './kit';
-import type { Land } from './land';
+import { CUTS, type Land } from './land';
 import { blank } from './rocks';
 import { shelf } from './shelf';
 import { airNow, type Air } from './sky';
@@ -148,21 +148,50 @@ export class Drifts {
     return u + v <= 1 ? h(0, 0) + (h(1, 0) - h(0, 0)) * u + (h(0, 1) - h(0, 0)) * v : h(1, 1) + (h(0, 1) - h(1, 1)) * (1 - u) + (h(1, 0) - h(1, 1)) * (1 - v);
   }
 
+  private worn = new Map<number, number[]>();
+  private wears(i: number, j: number) { const k = j * (this.g.world.w * FINE + 1) + i; let v = this.worn.get(k); if (!v) this.worn.set(k, v = this.land.wears(i / 2, j / 2)); return v; }
+  /** A point of it, as `Land.corner` tells the ground's own: how high, which way it faces, its covers and its colour (and a nought). */
+  private point(k: number, out: number[] | Float32Array, o: number) {
+    const { land: { relief: R }, high } = this, row = this.g.world.w * FINE + 1, q = FINE / 2, e = 2 * S / FINE, H = (k: number) => high.get(k) ?? 0, i = k % row, j = Math.floor(k / row), x = i / FINE, y = j / FINE, h = H(k), [lx, ly] = R.lean(x, y), nx = -lx - (H(k + 1) - H(k - 1)) / e, nz = -ly - (H(k + row) - H(k - row)) / e, l = Math.hypot(nx, 1, nz);
+    // The ground's own covers there, carried across its own triangles. They come to 4, and 1 more where it's all drift, which is how the ground's shader knows (land.ts).
+    const a = Math.floor(i / q), b = Math.floor(j / q), u = i / q - a, v = j / q - b, low = u + v <= 1, A = this.wears(low ? a : a + 1, low ? b : b + 1), B = this.wears(low ? a + 1 : a, low ? b : b + 1), C = this.wears(low ? a : a + 1, low ? b + 1 : b), s = low ? u : 1 - u, t = low ? v : 1 - v, has = A.map((c, n) => c + (B[n] - c) * s + (C[n] - c) * t), sum = has[0] + has[1] + has[2] + has[3] || 1, all = (4 + ease(0, 0.07, h)) / sum;
+    out[o] = R.at(x, y) + h; out[o + 1] = nx / l; out[o + 2] = 1 / l; out[o + 3] = nz / l; for (let n = 0; n < 4; n++) out[o + 4 + n] = has[n] * all; for (let n = 0; n < 3; n++) out[o + 8 + n] = has[4 + n]; out[o + 11] = 0;
+  }
+
+  /** Where in the sheet each half-tile square of it is, and what was there before someone else drew it (`hole`). */
+  private runs = new Map<number, [number, number]>(); private drawn: Uint32Array | null = null;
   private draw() {
-    const { land, high } = this, R = land.relief, row = this.g.world.w * FINE + 1, made = new Map<number, number>(), pos: number[] = [], nor: number[] = [], col: number[] = [], cov: number[] = [], ix: number[] = [], e = 2 * S / FINE, H = (k: number) => high.get(k) ?? 0, worn = new Map<number, number[]>(), q = FINE / 2;
-    const wears = (i: number, j: number) => { const k = j * row + i; let v = worn.get(k); if (!v) worn.set(k, v = land.wears(i / 2, j / 2)); return v; };
+    const { high } = this, row = this.g.world.w * FINE + 1, made = new Map<number, number>(), pos: number[] = [], nor: number[] = [], col: number[] = [], cov: number[] = [], ix: number[] = [], H = (k: number) => high.get(k) ?? 0, q = FINE / 2, D: number[] = []; this.worn.clear();
     const corner = (k: number) => {
-      const was = made.get(k); if (was !== undefined) return was;
-      const i = k % row, j = Math.floor(k / row), x = i / FINE, y = j / FINE, h = H(k), [lx, ly] = R.lean(x, y), nx = -lx - (H(k + 1) - H(k - 1)) / e, nz = -ly - (H(k + row) - H(k - row)) / e, l = Math.hypot(nx, 1, nz);
-      // The ground's own covers there, carried across its own triangles. They come to 4, and 1 more where it's all drift, which is how the ground's shader knows (land.ts).
-      const a = Math.floor(i / q), b = Math.floor(j / q), u = i / q - a, v = j / q - b, low = u + v <= 1, A = wears(low ? a : a + 1, low ? b : b + 1), B = wears(low ? a + 1 : a, low ? b : b + 1), C = wears(low ? a : a + 1, low ? b + 1 : b), s = low ? u : 1 - u, t = low ? v : 1 - v, has = A.map((c, n) => c + (B[n] - c) * s + (C[n] - c) * t), sum = has[0] + has[1] + has[2] + has[3] || 1, all = (4 + ease(0, 0.07, h)) / sum;
-      pos.push(x * S, R.at(x, y) + (h || -UNDER), y * S); nor.push(nx / l, 1 / l, nz / l); cov.push(has[0] * all, has[1] * all, has[2] * all, has[3] * all); col.push(has[4], has[5], has[6]);
+      const was = made.get(k); if (was !== undefined) return was; this.point(k, D, 0);
+      pos.push(k % row / FINE * S, D[0] - (H(k) ? 0 : UNDER), Math.floor(k / row) / FINE * S); nor.push(D[1], D[2], D[3]); cov.push(D[4], D[5], D[6], D[7]); col.push(D[8], D[9], D[10]);
       made.set(k, pos.length / 3 - 1); return pos.length / 3 - 1;
     };
-    const cells = new Set<number>(); for (const k of high.keys()) cells.add(k).add(k - 1).add(k - row).add(k - row - 1);
-    for (const k of cells) { const a = H(k), b = H(k + 1), c = H(k + row), d = H(k + row + 1); if (a || b || c) ix.push(corner(k), corner(k + row), corner(k + 1)); if (b || c || d) ix.push(corner(k + 1), corner(k + row), corner(k + row + 1)); }
+    const cells = new Map<number, number[]>(), seen = new Set<number>(); for (const n of high.keys()) for (const k of [n, n - 1, n - row, n - row - 1]) if (!seen.has(k)) { seen.add(k); const s = Math.floor(Math.floor(k / row) / q) * this.g.world.w * 2 + Math.floor(k % row / q), all = cells.get(s); if (all) all.push(k); else cells.set(s, [k]); }
+    this.runs.clear(); for (const [s, all] of cells) {
+      const from = ix.length; for (const k of all) { const a = H(k), b = H(k + 1), c = H(k + row), d = H(k + row + 1); if (a || b || c) ix.push(corner(k), corner(k + row), corner(k + 1)); if (b || c || d) ix.push(corner(k + 1), corner(k + row), corner(k + row + 1)); }
+      this.runs.set(s, [from, ix.length]);
+    }
     const g = new THREE.BufferGeometry(); for (const [name, v, n] of [['position', pos, 3], ['normal', nor, 3], ['cover', cov, 4], ['color', col, 3]] as const) g.setAttribute(name, new THREE.Float32BufferAttribute(v, n));
-    g.setIndex(ix); g.computeBoundingSphere(); this.mesh.geometry.dispose(); this.mesh.geometry = g; this.mesh.visible = ix.length > 0;
+    this.drawn = new Uint32Array(ix); g.setIndex(new THREE.BufferAttribute(this.drawn.slice(), 1)); g.computeBoundingSphere(); this.mesh.geometry.dispose(); this.mesh.geometry = g; this.mesh.visible = ix.length > 0;
+  }
+
+  // For the snow that's really pushed down (pressed.ts), which goes into drifts too: it draws such squares itself, in finer pieces.
+  /** Whether a half-tile square of the ground has any on it, and isn't cut finely for something else. */
+  has = (s: number) => { const W = this.g.world.w * 2; return this.squares.has(s) && !this.land.relief.cuts.has(s % W, Math.floor(s / W)); };
+  /** Each point of such a square, `CUTS` across and row by row, on the very triangles it's drawn with. */
+  points(s: number, out: Float32Array) {
+    const W = this.g.world.w * 2, q = FINE / 2, n = q + 1, i0 = s % W * q, j0 = Math.floor(s / W) * q, own = new Float32Array(n * n * 12); this.worn.clear();
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) this.point(this.cell(i0 + i, j0 + j), own, (j * n + i) * 12);
+    for (let b = 0; b <= CUTS; b++) for (let a = 0; a <= CUTS; a++) {
+      const x = a * q / CUTS, y = b * q / CUTS, i = Math.min(q - 1, Math.floor(x)), j = Math.min(q - 1, Math.floor(y)), u = x - i, v = y - j, w = u + v <= 1 ? [1 - u - v, u, v, 0] : [0, 1 - v, 1 - u, u + v - 1], k = (j * n + i) * 12, o = (b * (CUTS + 1) + a) * 12;
+      for (let t = 0; t < 12; t++) out[o + t] = own[k + t] * w[0] + own[k + 12 + t] * w[1] + own[k + n * 12 + t] * w[2] + own[k + n * 12 + 12 + t] * w[3];
+    }
+  }
+  /** Leaves out one of its squares, which someone else draws, or puts it back. */
+  hole(s: number, open: boolean) {
+    const at = this.runs.get(s), ix = this.mesh.geometry.index; if (!at || !ix || !this.drawn) return; const [a, b] = at, all = ix.array as Uint32Array;
+    if (open) all.fill(0, a, b); else all.set(this.drawn.subarray(a, b), a); ix.addUpdateRange(a, b - a); ix.needsUpdate = true;
   }
   dispose() { this.mesh.geometry.dispose(); }
 }

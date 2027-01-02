@@ -52,6 +52,11 @@ describe('what is still to come', () => {
     expect(busy.length).toBeGreaterThanOrEqual(3); expect(Math.max(...each)).toBeLessThanOrEqual(4); // the two that are left, by day and by lamplight; and the shadow they throw
   });
 
+  it('is drawn by lamplight only once what has just been built can be too', () => {
+    const w = world(() => [new THREE.MeshLambertMaterial()].slice(0, done ? 0 : 1)); let done = false, ok = false, lit = 0; w.ahead.known = () => ok; w.draw(false); w.scene.onBeforeRender = () => { lit += +w.lamps[0].visible; };
+    w.go(EVERY + 0.5); done = true; w.go(4); expect(lit).toBe(0); ok = true; w.go(1); expect(lit).toBeGreaterThan(0); w.ahead.dispose();
+  });
+
   it('is never waited for: nothing more is asked while the last is being made, and nothing at all of a browser that makes shaders only in turn', () => {
     const mats = Array.from({ length: 3 }, (_, i) => Object.assign(new THREE.MeshLambertMaterial(), { defines: { N: i } })), made = (w: ReturnType<typeof world>, seconds: number) => w.go(seconds).reduce((a, b) => a + b);
     const w = world(() => mats); w.at.busy = true; expect(made(w, 2)).toBe(2); expect(made(w, 10)).toBe(0); w.at.busy = false; expect(made(w, 5)).toBeGreaterThanOrEqual(4);

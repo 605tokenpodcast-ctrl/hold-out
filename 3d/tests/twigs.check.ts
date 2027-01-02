@@ -7,7 +7,7 @@ vi.mock('../src/models', async (real) => {
   const m = await real<typeof import('../src/models')>(), kept: Record<string, ReturnType<typeof m.unpackModel>> = {};
   return { ...m, model: (n: string) => (kept[n] ??= m.unpackModel(new Uint8Array(readFileSync(new URL(`../src/art/${n}.bin`, import.meta.url))))) };
 });
-const { spruceShapes } = await import('../src/plants'), { twigged } = await import('../src/needles');
+const { spruceShapes } = await import('../src/plants'), { twigged } = await import('../src/needles'), { plant } = await import('../src/flora');
 const marks = (g: THREE.BufferGeometry) => new Set(Array.from(g.attributes.aBough.array as Float32Array, (v) => +Math.abs(v).toFixed(5)).filter((v) => v));
 const bounds = (g: THREE.BufferGeometry, ours: (i: number) => boolean) => { const b = new THREE.Box3(), p = new THREE.Vector3(); for (let i = 0; i < g.attributes.position.count; i++) if (ours(i)) b.expandByPoint(p.fromBufferAttribute(g.attributes.position as THREE.BufferAttribute, i)); return b; };
 
@@ -20,6 +20,14 @@ describe('a spruce\'s low boughs from close to', () => {
     const was = bounds(cards, (i) => to.has(+a.getX(i).toFixed(5))).getSize(new THREE.Vector3()), now = bounds(near, () => true).getSize(new THREE.Vector3()); for (const k of ['x', 'y', 'z'] as const) { expect(now[k] / was[k]).toBeGreaterThan(0.8); expect(now[k] / was[k]).toBeLessThan(1.15); }
     // The snow on them comes last, so that it can be left out, and is known by its colour.
     const ix = near.index!, bare = near.userData.bare as number, c = near.attributes.color; for (let i = 0; i < ix.count; i++) expect(c.getZ(ix.getX(i)) < 0).toBe(i >= bare);
-    expect(bare / 3).toBeLessThan(54e3); expect(ix.count / 3).toBeLessThan(80e3);
+    expect(bare / 3).toBeLessThan(54e3); expect(ix.count / 3).toBeLessThan(92e3);
+    // Cushions of it lie over the twigs, all of them the right way up.
+    const uv = near.attributes.uv, n = near.attributes.normal; let pads = 0; for (let i = 0; i < uv.count; i++) if (c.getZ(i) < 0 && uv.getY(i) * 2048 > 322) { pads++; expect(n.getY(i)).toBeGreaterThan(0.2); } expect(pads).toBeGreaterThan(1500);
+  });
+  it('a young one from close to keeps its stem and its height, and is as wide', () => {
+    const cards = plant('young', undefined, 'spruce')!, near = twigged(cards, 9, 77, true), b = near.attributes.aBough, [, n] = (cards.userData.runs as [number, number][])[0], drawn = new Set(Array.from(cards.index!.array as Uint16Array).slice(0, n));
+    for (let i = 0; i < b.count; i++) expect(Math.abs(b.getX(i))).toBe(0); // (never to go by a bough at a time: all of it takes the place of all of the other)
+    const was = bounds(cards, (i) => drawn.has(i)).getSize(new THREE.Vector3()), now = bounds(near, () => true).getSize(new THREE.Vector3()); for (const k of ['x', 'y', 'z'] as const) { expect(now[k] / was[k]).toBeGreaterThan(0.85); expect(now[k] / was[k]).toBeLessThan(1.15); }
+    expect(near.index!.count / 3).toBeLessThan(13e3);
   });
 });

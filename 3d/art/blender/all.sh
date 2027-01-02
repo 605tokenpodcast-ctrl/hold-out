@@ -7,7 +7,7 @@ set -e
 cd "$(dirname "$0")"; export WORK="${WORK:-/tmp/hold-out-models}"; SCANS="${SCANS:-$WORK/scans}"
 PHOTOS="${PHOTOS:-$WORK}"
 python ../boughs.py "$PHOTOS"; python tree2.py
-python withered.py "$PHOTOS"; python flora.py; python flora2.py; python wild.py; python rocks.py "$SCANS"; python ../ground.py "$PHOTOS"
+python withered.py "$PHOTOS"; python flora.py; python twigs.py; python flora2.py; python wild.py; python rocks.py "$SCANS"; python ../ground.py "$PHOTOS"
 python moose1.py; python moose2.py
 python groom.py moose
 for a in bear deer wolf fox hare otter; do python beast1.py $a; python beast2.py $a; python groom.py $a; done
