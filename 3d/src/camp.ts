@@ -259,17 +259,18 @@ export function duffMat(tex: Textures, key: string, more: { color?: string; pars
 /** Snow that's been heaped or has lain: lumps and wind crust, close to. */
 const snowMat = (key: string, pars = '', color = '', bump = '') => patch(new THREE.MeshLambertMaterial({ vertexColors: true }), { key, cut: true, pars, color: color + 'diffuseColor.rgb *= 0.95 + 0.07 * vnoise(vWP.xz * 3.0);', bump: `if (distance(vWP, uEye) < 22.0) {
       // Slopes of soft noise, from above and from the side, so it doesn't streak down a steep face.
-      vec2 a = vWP.xz * 4.0, c = vec2(vWP.x * 0.8 + vWP.z * 0.6, vWP.y) * 4.5; float h = vnoise(a), k = vnoise(c), up = abs(normalize(vWN).y);
+      vec2 warp = 1.5 * vec2(vnoise(vWP.xz * 2.1 + vWP.y * 1.3), vnoise(vWP.zx * 2.1 - vWP.y * 1.7 + 5.0)), a = mat2(0.8, 0.6, -0.6, 0.8) * vWP.xz * 4.0 + warp, c = vec2(vWP.x * 0.8 + vWP.z * 0.6 + vWP.y * 0.5, vWP.y * 0.87 - vWP.x * 0.4 - vWP.z * 0.3) * 4.5 + warp.yx; // (bent and turned, or its squares would show, one over another)
+      float h = vnoise(a), k = vnoise(c), up = abs(normalize(vWN).y);
       vec3 d = vec3(vnoise(a + vec2(0.2, 0.0)) - h, 0.0, vnoise(a + vec2(0.0, 0.2)) - h) * up; vec2 f = vec2(vnoise(c + vec2(0.2, 0.0)) - k, vnoise(c + vec2(0.0, 0.2)) - k) * (1.0 - up);
       float near = smoothstep(9.0, 3.0, distance(vWP, uEye)); if (near > 0.0) { vec3 q = vWP * 17.0; vec2 s = vec2(q.x + q.y * 0.7, q.z - q.y * 0.6); float e = vnoise(s), g = vnoise(s * 3.1); d += near * (vec3(vnoise(s + vec2(0.3, 0.0)) - e, 0.0, vnoise(s + vec2(0.0, 0.3)) - e) * 0.55 + vec3(vnoise(s * 3.1 + vec2(0.3, 0.0)) - g, 0.0, vnoise(s * 3.1 + vec2(0.0, 0.3)) - g) * 0.3); } // and its crumbs
       ${bump}
       normal = normalize(normal - (viewMatrix * vec4(d + vec3(f.x * 0.8, f.y, f.x * 0.6), 0.0)).xyz * 1.1); }` });
 /** Snow as it came off the shovel: lumps that held together, big and small, lying in one another's gaps, but for where the wind and their own weight have smoothed them. */
-const heapMat = () => snowMat('c-heap', `vec3 gTilt; float gDown;
+const heapMat = () => snowMat('c-heap', `vec3 gTilt; float gDown; const mat3 AWRY = mat3(0.744, 0.540, -0.393, -0.212, 0.744, 0.634, 0.634, -0.393, 0.666); // (a turn: set level, the lumps lay in rows like bricks)
       vec3 h3(vec3 p) { return fract(sin(vec3(dot(p, vec3(127.1, 311.7, 74.7)), dot(p, vec3(269.5, 183.3, 246.1)), dot(p, vec3(113.5, 271.9, 124.6)))) * 43758.5453); }
       // Each rounded over on its own, no two as high, run together where they meet: the way its side slopes, and how far down between them a place is. (In the round, so there's no edge where one face of the heap turns into the next.)
-      void clods(vec3 p, float k) { p += 0.3 * vec3(vnoise(p.xy * 1.9), vnoise(p.yz * 1.9 + 31.0), vnoise(p.zx * 1.9 + 9.0)) - 0.65; vec3 i = floor(p), f = p - i, at = vec3(0.0); float top = 0.0, all = 0.0; for (int c = 0; c < 8; c++) { vec3 o = vec3(float(c & 1), float((c >> 1) & 1), float(c >> 2)), r = h3(i + o), h = o + 0.42 * (r - 0.5) - f; float up = 0.5 * r.x * r.y - dot(h, h), w = exp(up * 13.0); at += h * w; top += up * w; all += w; } at /= all; top /= all;
-        gTilt += at * k; gDown += k * smoothstep(0.05, -0.4, top); }`, `gTilt = vec3(0.0); gDown = 0.0; { float far = distance(vWP, uEye); if (far < 18.0) { float k = (smoothstep(0.36, 0.66, vnoise(vWP.xz * 1.1 + vWP.y * 0.8 + 3.0)) * 0.8 + 0.2) * smoothstep(18.0, 10.0, far);
+      void clods(vec3 p, float k) { p = p * AWRY; p += 0.5 * vec3(vnoise(p.xy * 1.9), vnoise(p.yz * 1.9 + 31.0), vnoise(p.zx * 1.9 + 9.0)) - 0.65; vec3 i = floor(p), f = p - i, at = vec3(0.0); float top = 0.0, all = 0.0; for (int c = 0; c < 8; c++) { vec3 o = vec3(float(c & 1), float((c >> 1) & 1), float(c >> 2)), r = h3(i + o), h = o + 0.64 * (r - 0.5) - f; float up = 0.5 * r.x * r.y - dot(h, h), w = exp(up * 13.0); at += h * w; top += up * w; all += w; } at /= all; top /= all;
+        gTilt += AWRY * at * k; gDown += k * smoothstep(0.05, -0.4, top); }`, `gTilt = vec3(0.0); gDown = 0.0; { float far = distance(vWP, uEye); if (far < 18.0) { float k = (smoothstep(0.36, 0.66, vnoise(vWP.xz * 1.1 + vWP.y * 0.8 + 3.0)) * 0.8 + 0.2) * smoothstep(18.0, 10.0, far);
         clods(vWP * 4.4, k); clods(vWP * 11.0 + 5.0, k * 0.6); diffuseColor.rgb *= 1.0 - vec3(0.13, 0.105, 0.08) * gDown; } }`, '{ vec3 n = normalize(vWN); d += (gTilt - n * dot(n, gTilt)) * 0.9; }');
 /** A scanned thing, `size` times its own size. */
 export const placeScan = (b: Build, m: THREE.Material, name: Scan, at: V, turn: number, size = 1, color = '#ffffff') => b.add(m, scan(name), color, trs(at, [0, turn, 0], [size, size, size]));
@@ -277,7 +278,7 @@ export const placeScan = (b: Build, m: THREE.Material, name: Scan, at: V, turn: 
 export const stone = (b: Build, m: THREE.Material, i: number, at: V, size: V, color: THREE.ColorRepresentation, turn: V) => { const n = LAID.length; return b.add(m, rock(((i % n) + n) % n), color, trs(at, turn, size)); };
 /** Wood that's stood in the weather loses some of its red (the logs' picture has its grey already: ../art/logs.py). */
 const GREYED = 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))) * vec3(1.05, 1.0, 0.93), 0.16);';
-export const SNOW = '#dde3eb';
+export const SNOW = '#ebedf2';
 const WOOD = '#a89f93', DARK = '#0b0a09';
 /** How much of the daylight is left `deep` metres in from an open end, on whatever's in there: it comes in over the sill and dies away. */
 const DAYIN = (deep: number) => 0.5 + 0.7 * Math.exp(-0.5 * Math.max(0, deep));
@@ -292,6 +293,8 @@ export class Camp {
   /** Where a hare's runway goes over a tile (metres), and the way it runs there (far3d.ts). */
   runway: ((x: number, y: number) => { x: number; z: number; turn: number } | null) | null = null;
   solids: Solid[] = [];
+  /** The dark on the ground down a snow shelter's crawl-way in. */
+  private crawls: Patch[] = [];
   /** Your shelters as the eye meets them (./eye.ts). */
   hulls: Hull[] = [];
   /** Goes up each time the camp is built again. */
@@ -455,7 +458,7 @@ export class Camp {
   /** Where the woodpile or the hide stands, if there is one. */
   pile(name: 'wood' | 'hide') { return this.parts.get(name)?.o.position ?? null; }
   /** The shade where what you've built meets the ground (#168); a fire lights its own. */
-  *footing(): Iterable<Patch> { for (const c of this.solids) if (!this.fires.some((f) => Math.hypot(f.at.x - c.x, f.at.z - c.z) < 0.5)) yield { x: c.x, z: c.z, long: c.r * 1.5 + 0.2, wide: c.r * 1.5 + 0.2, turn: 0, dark: c.open ? 0.22 : 0.55 }; }
+  *footing(): Iterable<Patch> { yield* this.crawls; for (const c of this.solids) if (!this.fires.some((f) => Math.hypot(f.at.x - c.x, f.at.z - c.z) < 0.5)) yield { x: c.x, z: c.z, long: c.r * 1.5 + 0.2, wide: c.r * 1.5 + 0.2, turn: 0, dark: c.open ? 0.22 : 0.55 }; }
 
   /** The beavers' lodge as it's drawn just now: '' till its models are in, and then how deep the snow lies on it, 0 to 1 in quarters. */
   private lodge(cover: number) { return lodgeReady() ? `d${Math.round(clamp((cover - 0.3) / 0.6) * 4) / 4}` : ''; }
@@ -515,7 +518,7 @@ export class Camp {
   private build() {
     this.land.level?.(this.g.s.structures); // (the flat land of a test has none)
     const g = this.g, s = g.s, cover = snowCover(g.season), M = this.mats, lamp = this.lampIn();
-    const lit = this.fires; this.fires = []; this.pot = null; this.potBy = -1; this.targets = []; this.solids = []; this.hulls = []; this.vents = []; this.chimneys = []; this.lips = [];
+    const lit = this.fires; this.fires = []; this.pot = null; this.potBy = -1; this.targets = []; this.solids = []; this.crawls = []; this.hulls = []; this.vents = []; this.chimneys = []; this.lips = [];
     const hidden = new Set<number>(), clear: Solid[] = [], gone = new Set(this.parts.keys()), come = `${M.fire ? 'F' : ''}${M.gear ? 'm' : ''}${M.tool ? 't' : ''}`, set = M.ice ? 'i' : '', up = M.raised ? 'r' : '', over = `${M.laid ? 'l' : ''}${frontReady() ? 'f' : ''}`; // the models from Blender change most things as they come
     const put: Put = (name, look, make, x, y, z, rot = 0) => {
       const now = `${look}|${come}`; let p = this.parts.get(name); gone.delete(name);
@@ -545,6 +548,7 @@ export class Camp {
         const hull = hullOf(st.type, stage, cx, ground, cz, dx, dy, !!st.doorShut, st.built ? undefined : step); if (hull) this.hulls.push({ ...hull, id: st.id });
         if (st.built) this.lips.push({ x: bx, z: bz, at: lipOf(st.type).map((p) => o.localToWorld(new THREE.Vector3(...p))) });
         for (let d = body.near + body.half * 0.7; d <= body.far - body.half * 0.4; d += body.half * 0.8) if (st.type !== 'leanto' || d > 1.2) this.solids.push({ x: cx + dx * d, z: cz + dy * d, r: body.half * 0.92 });
+        if (st.type === 'quinzhee' && st.built) for (const [d, long, dark] of [[1.5, 1.0, 0.85], [2.0, 1.1, 0.95]]) this.crawls.push({ x: cx + dx * d, z: cz + dy * d, long, wide: 0.95, turn: facing(dx, dy), dark });
         for (let d = 0.1; d <= body.far - body.half * 0.5; d += 0.8) clear.push({ x: cx + dx * d, z: cz + dy * d, r: d < body.near ? 0.8 : body.half + 0.1 });
         if (st.type === 'cabin') for (const s of [-1.3, 1.3]) clear.push({ x: cx + dx * 3.9 - dy * s, z: cz + dy * 3.9 + dx * s, r: 1.75 }); // its far corners, now that you can see in
         target(body.half * 0.95, st.type === 'cabin' ? 2.9 : st.type === 'debris' ? 1.3 : 2, bx, bz);
@@ -1073,7 +1077,7 @@ function cairn(b: Build, M: CampMats, cover: number, id: number, foot: Foot) {
     const n = Math.abs(id) % CAIRNS.length, turn = id * 2.4, k = 1.08 + 0.12 * Math.abs(Math.sin(id * 1.7)), c = Math.cos(turn) * k, s = Math.sin(turn) * k; b.at = trs([0, -0.05, 0], [0, turn, 0], [k, k, k]); // bedded in a little
     for (const { stone: i, at, size, turn: lie, light, tone } of CAIRNS[n]) {
       // The stones at its foot go on down where the ground falls away under their outer edge.
-      const down = at[1] < 0.12 ? foot((at[0] * c + at[2] * s) * 1.4, (at[2] * c - at[0] * s) * 1.4) / k : 0, g = rock(i).applyMatrix4(trs([at[0], at[1] + down / 2, at[2]], lie as V, [size[0], size[1] - down, size[2]])), q = g.attributes.normal, col = new Float32Array(q.count * 3), t = new THREE.Color(['#625e57', '#4f4d48', '#6b645b', '#575550'][tone]);
+      const down = at[1] < 0.12 ? foot((at[0] * c + at[2] * s) * 1.4, (at[2] * c - at[0] * s) * 1.4) / k : 0, g = rock(i).applyMatrix4(trs([at[0], at[1] + down / 2, at[2]], lie as V, [size[0], size[1] - down, size[2]])), q = g.attributes.normal, col = new Float32Array(q.count * 3), t = new THREE.Color(['#a09a8f', '#86837b', '#aba293', '#918e87'][tone]);
       // Darker where its neighbours keep the sky off it: `light` is how much there is of it to each side (+x, +y, +z, then the other ways).
       for (let j = 0; j < q.count; j++) { let sky = 0; for (let a = 0; a < 3; a++) { const v = q.getComponent(j, a); sky += light[v > 0 ? a : a + 3] * v * v; } t.toArray(col, j * 3); for (let a = 0; a < 3; a++) col[j * 3 + a] *= sky; }
       b.add(M.rock, g.setAttribute('color', new THREE.BufferAttribute(col, 3)));
@@ -1086,7 +1090,7 @@ function cairn(b: Build, M: CampMats, cover: number, id: number, foot: Foot) {
   for (let i = 0; i < n; i++) {
     // A blocky one at the foot, slabs over it, and a round one to finish.
     const t = i / (n - 1), top = i === n - 1, w = 0.88 - 0.6 * Math.pow(t, 0.8) + (r() - 0.5) * 0.08, h = (1.2 / n) * (i ? 1.16 - 0.32 * t : 1.4), slip = i ? 0.07 : 0, set = i && !top ? FLAT : ROUND;
-    stone(b, M.rock, set[Math.floor(r() * set.length)], [(r() - 0.5) * slip, y + h / 2, (r() - 0.5) * slip], [w, h, w * (0.8 + r() * 0.2)], ['#625e57', '#4f4d48', '#6b645b', '#575550'][Math.floor(r() * 4)], [(r() - 0.5) * 0.1, r() * 6.28, (r() - 0.5) * 0.1]);
+    stone(b, M.rock, set[Math.floor(r() * set.length)], [(r() - 0.5) * slip, y + h / 2, (r() - 0.5) * slip], [w, h, w * (0.8 + r() * 0.2)], ['#a09a8f', '#86837b', '#aba293', '#918e87'][Math.floor(r() * 4)], [(r() - 0.5) * 0.1, r() * 6.28, (r() - 0.5) * 0.1]);
     if (cover > 0.3) b.ball(M.snow, [0, y + h * 0.9, 0], [w * 0.36, h * 0.2 * Math.min(1, cover * 1.5), w * 0.32], '#eef3f8', [0, 0, 0], 8);
     y += h * 0.8; // settled into the one below
   }
@@ -1566,8 +1570,8 @@ export function shelter(b: Build, M: CampMats, type: string, stage: number, L: S
   if (type === 'quinzhee') {
     if (done && M.laid) {
       const heap = sagIn(laid('snowheap'), zm, sag), c = heap.attributes.color, snow = new THREE.Color(SNOW); for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * snow.r, c.getY(i) * snow.g, c.getZ(i) * snow.b);
-      const hp = heap.attributes.position; for (let i = 0; i < hp.count; i++) hp.setY(i, settled(hp.getY(i), ground(hp.getX(i), hp.getZ(i)))); // its foot goes down with the ground
-      b.add(M.heap, heap); b.add(M.void, new THREE.CircleGeometry(0.5, 20, 0, Math.PI).scale(1, 1.2, 1), lit ? '#5a2c10' : '#0a1018', trs([0, -0.05, z0 - (lit ? 0.9 : 0.6)]));
+      const hp = heap.attributes.position; for (let i = 0; i < hp.count; i++) { const y = hp.getY(i), lie = ground(hp.getX(i), hp.getZ(i)); hp.setY(i, y + Math.max(-SETTLES, Math.min(lie, 0.3)) * clamp(1 - (y - 0.05) / (lie < 0 ? SETTLES : 0.6))); } // its foot goes up and down with the ground, or it would end in an edge there
+      b.add(M.heap, heap); b.add(M.void, new THREE.CircleGeometry(0.5, 20, 0, Math.PI).scale(1, 1.2, 1), lit ? '#5a2c10' : '#0a1018', trs([0, 0.03, -1.66]));
       // Sticks pushed in from outside, all to one length: hollowing it out, you stop where you meet their ends. Nobody pulls them out again.
       for (let i = 0; i < 9; i++) { const a = 0.5 + i * 0.66 + r() * 0.3, up = 0.35 + 0.75 * ((i * 0.618) % 1), c = Math.cos(up), d: V = [Math.sin(a) * c, Math.sin(up), -Math.cos(a) * c]; if (d[2] > 0.55) continue; const at = (k: number): V => [d[0] * 1.8 * k, d[1] * 1.96 * k - (up > 0.8 ? sag * 0.9 : 0), -2.5 + d[2] * 1.74 * k], q = at(1.05 + 0.09 * r()); b.log(M.bark, at(0.9), [q[0] + 0.04 * (r() - 0.5), q[1] + 0.05 * r(), q[2] + 0.04 * (r() - 0.5)], 0.011 + 0.005 * r(), WOOD, 0.009, 6); }
       return;
