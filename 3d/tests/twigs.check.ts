@@ -18,6 +18,10 @@ describe('a spruce\'s low boughs from close to', () => {
     // The cards go as the shoots come: one sign each. What's higher up always stays.
     for (let i = 0; i < a.count; i++) { expect(a.getX(i)).toBeGreaterThanOrEqual(0); if (cards.attributes.position.getY(i) > 5) expect(a.getX(i)).toBe(0); } for (let i = 0; i < b.count; i++) expect(b.getX(i)).toBeLessThan(0);
     const was = bounds(cards, (i) => to.has(+a.getX(i).toFixed(5))).getSize(new THREE.Vector3()), now = bounds(near, () => true).getSize(new THREE.Vector3()); for (const k of ['x', 'y', 'z'] as const) { expect(now[k] / was[k]).toBeGreaterThan(0.8); expect(now[k] / was[k]).toBeLessThan(1.15); }
+    // Between your eye and you a bough goes whole (`aEnd`): all of it, needles, twigs and snow, says the same end, and its card does too.
+    const ends = new Map<number, string>(), says = (g: THREE.BufferGeometry, i: number) => { const e = g.attributes.aEnd; return [0, 1, 2, 3].map((k) => e.getComponent(i, k).toFixed(3)).join(); };
+    for (let i = 0; i < a.count; i++) { const m = +a.getX(i).toFixed(5); if (m) { if (!ends.has(m)) ends.set(m, says(cards, i)); expect(says(cards, i)).toBe(ends.get(m)); } } for (let i = 0; i < b.count; i++) expect(says(near, i)).toBe(ends.get(+Math.abs(b.getX(i)).toFixed(5)));
+    expect(new Set(ends.values()).size).toBeGreaterThan(30); for (const e of ends.values()) { const [x, , z] = e.split(',').map(Number); expect(Math.hypot(x, z) * 12).toBeGreaterThan(0.3); expect(Math.hypot(x, z) * 12).toBeLessThan(6); }
     // The snow on them comes last, so that it can be left out, and is known by its colour.
     const ix = near.index!, bare = near.userData.bare as number, c = near.attributes.color; for (let i = 0; i < ix.count; i++) expect(c.getZ(ix.getX(i)) < 0).toBe(i >= bare);
     expect(bare / 3).toBeLessThan(54e3); expect(ix.count / 3).toBeLessThan(98e3);

@@ -77,7 +77,7 @@ const ONLY = `#ifdef USE_COLOR
 `;
 /** `bumps`: with their own relief, which is for near by. `sheltered`: some of them may be dry. `tree`: a grown tree's, which have a picture of their own. */
 export function needleMat(p: Patch, bumps = true, sheltered = false, tree = false) {
-  const more: Partial<Patch> = sheltered ? SHELTERED : tree ? { uniforms: { uClose: CLOSE }, vpars: `${p.vpars ?? ''} attribute float aBough; uniform vec2 uClose;`, vmain: `${p.vmain ?? ''}\n${CHANGES}` } : {}, snow = SNOW.replace('ASIDE', tree ? ASIDE : '0.0').replace('LAID', tree ? LAID : '').replace('GRAIN', tree ? ' * (uSheen > 0.5 ? 0.45 + 0.55 * crystals(vWP.xz + vWP.y * vec2(0.6, -0.7), distance(vWP, uEye)) : 1.0)' : '');
+  const more: Partial<Patch> = sheltered ? SHELTERED : tree ? { uniforms: { uClose: CLOSE }, bough: p.wide ? `aEnd * ${FAR.toFixed(1)}` : undefined, vpars: `${p.vpars ?? ''} attribute float aBough; attribute vec4 aEnd; uniform vec2 uClose;`, vmain: `${p.vmain ?? ''}\n${CHANGES}` } : {}, snow = SNOW.replace('ASIDE', tree ? ASIDE : '0.0').replace('LAID', tree ? LAID : '').replace('GRAIN', tree ? ' * (uSheen > 0.5 ? 0.45 + 0.55 * crystals(vWP.xz + vWP.y * vec2(0.6, -0.7), distance(vWP, uEye)) : 1.0)' : '');
   const mat = patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: picture(tree ? 'spruces' : 'needles'), ...(bumps ? relief(tree ? 'spruces_n' : 'needles_n') : {}), alphaTest: 0.4, side: THREE.DoubleSide, alphaToCoverage: true }), { full: 0,
     ...p, ...more, soft: true, ...(tree ? { bit: BIT } : {}), uniforms: { uLoad: { value: picture(tree ? 'spruces_s' : 'needles_s') }, ...p.uniforms, ...more.uniforms }, pars: `uniform sampler2D uLoad;${tree ? CRYSTALS : ''}${more.pars ?? ''}`,
     // Needles shade each other: what lies deep in a bough gets little of the sun, and next to none comes through.
@@ -96,6 +96,16 @@ export function needleMat(p: Patch, bumps = true, sheltered = false, tree = fals
 const TOPS = [[0, 0, 360, 890, 720, 900], [720, 0, 360, 890, 720, 900], [1440, 1324, 304, 716, 608, 724]], DOTS = 2048, METRE = 820;
 /** The shoots drawn from close to: where they start, how wide one is and how tall (dots), and how long that is (m). */
 const SHOOT = { x: 1006, y: 1330, wide: 108, high: 356, long: 0.134 };
+/** How far out (m) a bough can be told of by `aEnd`. */
+const FAR = 12;
+/** Tells each corner of a spruce's boughs which bough it is of (`aEnd`): where that ends, and how high it leaves the trunk. What hangs together by its corners is a bough. */
+export function ended(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const P = geo.attributes.position, ix = geo.index!.array, up = Int32Array.from({ length: P.count }, (_, i) => i), top = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, out = (i: number) => Math.hypot(P.getX(i), P.getZ(i));
+  for (let i = 0; i < ix.length; i += 3) { const a = top(ix[i]); up[top(ix[i + 1])] = a; up[top(ix[i + 2])] = a; }
+  const ends = new Map<number, [number, number]>(); for (let i = 0; i < P.count; i++) { const t = top(i), e = ends.get(t); if (!e) ends.set(t, [i, i]); else { if (out(i) < out(e[0])) e[0] = i; if (out(i) > out(e[1])) e[1] = i; } }
+  const to = new Int8Array(P.count * 4), at = (v: number) => Math.round(clamp(v / FAR, -1, 1) * 127); for (let i = 0; i < P.count; i++) { const [a, b] = ends.get(top(i))!; to.set([at(P.getX(b)), at(P.getY(b)), at(P.getZ(b)), at(P.getY(a))], i * 4); }
+  geo.setAttribute('aEnd', new THREE.BufferAttribute(to, 4, true)); return geo;
+}
 /**
  * A spruce's low boughs (those that leave the trunk less than `upTo` metres up), twig by twig: along each bough's card, which says where it goes, how wide it is and how light, run side twigs, some flat and some hanging, and round
  * those stand shoots with the needles all round them: two cards crossed for what goes on along a twig, one for what branches off. Their cards are marked with when they go (`aBough`). In winter snow lies
@@ -106,9 +116,9 @@ export function twigged(geo: THREE.BufferGeometry, upTo: number, seed: number, y
   const up = Int32Array.from({ length: P.count }, (_, i) => i), top = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, sheets = new Map<number, number[]>(), seen = new Uint8Array(P.count), g1 = young ? 0.62 : 1, warm = young ? 1.06 : 1, cool = young ? 0.78 : 1; // (a young one's shoots are a fresher green)
   for (let i = at; i < at + count; i += 3) { const a = top(ix[i]); up[top(ix[i + 1])] = a; up[top(ix[i + 2])] = a; }
   for (let i = at; i < at + count; i++) { const v = ix[i]; if (seen[v]) continue; seen[v] = 1; const t = top(v), l = sheets.get(t); if (l) l.push(v); else sheets.set(t, [v]); }
-  const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], own: number[] = [], to: number[] = [], lie: number[] = [], V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), spot = (i: number) => V3(P.getX(i), P.getY(i), P.getZ(i)), c0 = V3(), c1 = V3(), n0 = V3(), tmp = V3(), wide = V3(), deep = V3();
-  let mark = 0;
-  const put = (p: THREE.Vector3, n: THREE.Vector3, u: number, v: number, c: THREE.Vector3) => { pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z, 0); uv.push(u / DOTS, v / DOTS); col.push(c.x * warm, c.y, c.z > 0 ? c.z * cool : c.z); own.push(-mark); return own.length - 1; };
+  const pos: number[] = [], nor: number[] = [], uv: number[] = [], col: number[] = [], own: number[] = [], end: number[] = [], to: number[] = [], lie: number[] = [], V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), spot = (i: number) => V3(P.getX(i), P.getY(i), P.getZ(i)), c0 = V3(), c1 = V3(), n0 = V3(), tmp = V3(), wide = V3(), deep = V3();
+  const E = geo.attributes.aEnd, ends = [0, 0, 0, 0]; let mark = 0;
+  const put = (p: THREE.Vector3, n: THREE.Vector3, u: number, v: number, c: THREE.Vector3) => { pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z, 0); uv.push(u / DOTS, v / DOTS); col.push(c.x * warm, c.y, c.z > 0 ? c.z * cool : c.z); own.push(-mark); end.push(...ends); return own.length - 1; };
   /** A shoot from `o` toward `d`, `l` long: `cards` of them, turned about it. */
   const shoot = (o: THREE.Vector3, d: THREE.Vector3, l: number, cards: number, kind: number, c: THREE.Vector3, n: THREE.Vector3, roll: number) => {
     tmp.set(0, 1, 0).addScaledVector(d, -d.y); if (tmp.lengthSq() < 0.01) tmp.set(1, 0, 0).addScaledVector(d, -d.x); tmp.normalize(); deep.crossVectors(d, tmp);
@@ -134,14 +144,14 @@ export function twigged(geo: THREE.BufferGeometry, upTo: number, seed: number, y
       const e = own.length - 5; if (k) for (let c = 0; c < 4; c++) lie.push(e + c - 5, e + c, e + c - 4, e + c - 4, e + c, e + c + 1);
     }
   };
-  const keep: number[] = [], hangs: number[][] = [], boughs: { from: THREE.Vector3; end: THREE.Vector3; mark: number }[] = [];
+  const keep: number[] = [], hangs: number[][] = [], boughs: { from: THREE.Vector3; end: THREE.Vector3; mark: number; of: number }[] = [];
   for (const sheet of sheets.values()) {
     let u = 0, v = 0; for (const i of sheet) { u += V.getX(i) * DOTS / sheet.length; v += V.getY(i) * DOTS / sheet.length; }
     const cell = TOPS.find(([x, y, , , w, h]) => u > x && u < x + w && v > y && v < y + h && sheet.length % 3 === 0 && sheet.length > 6); if (!cell) { if (v > 900 && v < 1684 && u < (v < 1324 ? DOTS : 1000)) hangs.push(sheet); else if (young && !sheet.some((i) => P.getY(i) > 0.97)) keep.push(...sheet); continue; }
     const [x0, y0, fx, fy] = cell, rows = sheet.map((i) => [i, V.getX(i) * DOTS - x0 - fx, y0 + fy - V.getY(i) * DOTS]).sort((a, b) => a[2] - b[2]), mid: THREE.Vector3[] = [], side: THREE.Vector3[] = [], cm: THREE.Vector3[] = [], ce: THREE.Vector3[] = [], nm: THREE.Vector3[] = [], n = rows.length / 3;
     for (let j = 0; j < n; j++) { const [a, b, c] = rows.slice(j * 3, j * 3 + 3).sort((p, q) => p[1] - q[1]).map((q) => q[0]); mid.push(spot(b)); side.push(spot(c).sub(spot(a)).multiplyScalar(0.5)); cm.push(V3(C.getX(b), C.getY(b), C.getZ(b))); ce.push(V3(C.getX(a) + C.getX(c), C.getY(a) + C.getY(c), C.getZ(a) + C.getZ(c)).multiplyScalar(0.5)); nm.push(V3(N.getX(b), N.getY(b), N.getZ(b)).normalize()); }
-    if (mid[0].y > upTo) continue;
-    mark = young ? 0 : 0.04 + 0.92 * r(); for (const i of sheet) when[i] = mark; boughs.push({ from: mid[0], end: mid[n - 1], mark });
+    if (mid[0].y > upTo) continue; if (E) { const i = sheet[0]; ends[0] = E.getX(i); ends[1] = E.getY(i); ends[2] = E.getZ(i); ends[3] = E.getW(i); }
+    mark = young ? 0 : 0.04 + 0.92 * r(); for (const i of sheet) when[i] = mark; boughs.push({ from: mid[0], end: mid[n - 1], mark, of: sheet[0] });
     let L = 0; for (let j = 1; j < n; j++) L += mid[j].distanceTo(mid[j - 1]);
     const on = (t: number, l: THREE.Vector3[], o = V3()) => { const q = clamp(t, 0, 0.9999) * (n - 1), i = Math.floor(q); return o.copy(l[i]).lerp(l[i + 1], q - i); }, half = side[1].length(), depth = 0.34 * (0.42 + 0.58 * L) * g1, ax = V3(), sd = V3(), nn = V3();
     const along = (t: number) => { on(t + 0.03, mid, ax).sub(on(t - 0.03, mid, tmp)).normalize(); on(t, side, sd).normalize(); nn.crossVectors(ax, sd).normalize(); if (nn.y < 0) nn.negate(); };
@@ -171,8 +181,8 @@ export function twigged(geo: THREE.BufferGeometry, upTo: number, seed: number, y
   }
   // What hung under a bough goes with it.
   for (const sheet of hangs) {
-    const rows = sheet.map((i) => [i, V.getX(i)]).sort((a, b) => a[1] - b[1]), a = spot(rows[0][0]).add(spot(rows[1][0])).multiplyScalar(0.5), b = spot(rows[rows.length - 1][0]).add(spot(rows[rows.length - 2][0])).multiplyScalar(0.5); let best = 0.7, m = a.y < upTo ? 0.04 + 0.92 * r() : 0;
-    for (const q of boughs) { const d = Math.abs(q.from.y - a.y - 0.1) * 1.5 + Math.hypot(q.from.x - a.x, q.from.z - a.z) * 2 + Math.hypot(q.end.x - b.x, q.end.z - b.z) * 0.8; if (d < best) { best = d; m = q.mark; } } for (const i of sheet) when[i] = m;
+    const rows = sheet.map((i) => [i, V.getX(i)]).sort((a, b) => a[1] - b[1]), a = spot(rows[0][0]).add(spot(rows[1][0])).multiplyScalar(0.5), b = spot(rows[rows.length - 1][0]).add(spot(rows[rows.length - 2][0])).multiplyScalar(0.5); let best = 0.7, m = a.y < upTo ? 0.04 + 0.92 * r() : 0, of = -1;
+    for (const q of boughs) { const d = Math.abs(q.from.y - a.y - 0.1) * 1.5 + Math.hypot(q.from.x - a.x, q.from.z - a.z) * 2 + Math.hypot(q.end.x - b.x, q.end.z - b.z) * 0.8; if (d < best) { best = d; m = q.mark; of = q.of; } } for (const i of sheet) { when[i] = m; if (E && of >= 0) E.setXYZW(i, E.getX(of), E.getY(of), E.getZ(of), E.getW(of)); }
   }
   if (young) { // Its stem stays as it is. What it grew this year stands over the last storey: one straight shoot, thin, with the needles all round it to its bud, and a ring of short ones at its foot.
     const up1 = V3(0, 1, 0), fresh = V3(0.92, 1.0, 0.95), n1 = V3(0.3, 0.8, 0.3).normalize(); mark = 0;
@@ -181,6 +191,6 @@ export function twigged(geo: THREE.BufferGeometry, upTo: number, seed: number, y
     const at2 = new Map<number, number>(); for (const i of keep) at2.set(i, put(spot(i), tmp.set(N.getX(i), N.getY(i), N.getZ(i)), V.getX(i) * DOTS, V.getY(i) * DOTS, c0.set(C.getX(i), C.getY(i), C.getZ(i)))); for (let i = at; i < at + count; i++) { const k = at2.get(ix[i]); if (k !== undefined) to.push(k); }
   } else geo.setAttribute('aBough', new THREE.BufferAttribute(when, 1));
   const g = new THREE.BufferGeometry(), bytes = (l: number[], k: number) => Int8Array.from(l, (v) => clamp(v, -1, 1) * k);
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(bytes(nor, 127), 4, true)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('aBough', new THREE.Float32BufferAttribute(own, 1));
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(bytes(nor, 127), 4, true)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('aBough', new THREE.Float32BufferAttribute(own, 1)); if (E) g.setAttribute('aEnd', new THREE.BufferAttribute(Int8Array.from(end, (v) => Math.round(v * 127)), 4, true));
   g.computeBoundingBox(); g.userData.bare = to.length; return tiered(g, Uint32Array.from([...to, ...lie]), [[0, to.length + lie.length]]);
 }

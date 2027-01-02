@@ -20,7 +20,7 @@ import { boughTips, type Hang } from './drips';
 import { clumpTips } from './clumps';
 import { AFTER, GRASS, HERBS, REACH, REEDS, REED_SNOW, SQUARE, YARD, birchCrown, birchStump, redBerries, bitten, LAY, LOW, cushion, drift, sward, fallenLeaves, ferns, fireweed, floraMats, floraReady, posed, grassSinks, leaved, skirted, level, lingonberry, mushrooms, plant, wild } from './flora';
 import { DETAIL, model, modelReady, ranged, tiered, type Model } from './models';
-import { CLOSE, needleMat, twigged } from './needles';
+import { CLOSE, needleMat, twigged, ended } from './needles';
 import { Felled, wayDown, type Fell, type Tree } from './felled';
 import { FALLEN, deadfall, fallen, fallenAs, fallenReady } from './logs';
 import { Roots, SINKS } from './roots';
@@ -86,10 +86,10 @@ const STEP = 1.6;
 export const TURN = 0.25;
 
 /** A spruce's low boughs as single shoots, made once for each of its shapes, and when each of its cards gives way to them. */
-const SHOOTS: { of: unknown; geo: THREE.BufferGeometry; when?: THREE.BufferAttribute }[] = [], YOUNG_ONE = 9;
+const SHOOTS: { of: unknown; geo: THREE.BufferGeometry; when?: THREE.BufferAttribute; ends?: THREE.BufferAttribute }[] = [], YOUNG_ONE = 9;
 const shoots = (v: number, cards: THREE.BufferGeometry) => {
-  const of = model(SPRUCE_MODELS[v]) ?? model('spruce'), kept = SHOOTS[v]; if (kept?.of === of && kept.when?.count === cards.attributes.position.count) { cards.setAttribute('aBough', kept.when); return kept.geo; }
-  const geo = twigged(cards, 4.3, 60 + v); SHOOTS[v] = { of, geo, when: cards.attributes.aBough as THREE.BufferAttribute }; return geo;
+  const of = model(SPRUCE_MODELS[v]) ?? model('spruce'), kept = SHOOTS[v]; if (kept?.of === of && kept.when?.count === cards.attributes.position.count) { cards.setAttribute('aBough', kept.when); if (kept.ends) cards.setAttribute('aEnd', kept.ends); return kept.geo; }
+  const geo = twigged(cards, 4.3, 60 + v); SHOOTS[v] = { of, geo, when: cards.attributes.aBough as THREE.BufferAttribute, ends: cards.attributes.aEnd as THREE.BufferAttribute }; return geo;
 };
 /** How many spruces at most are drawn twig by twig, and between which distances from your eye (m) their low boughs turn into cards (`twigged`). */
 const CLOSEST = 7, CHANGE = [5.5, 8.5];
@@ -1126,7 +1126,7 @@ export function spruceShapes(v: number): [THREE.BufferGeometry, string][] {
     if (!own) geo.rotateY(2.1 * v).scale(0.92, 0.97, 0.92);
     const index = Uint16Array.from([...whole, ...shade, ...low].flatMap((p) => [...p.index[0]]));
     geo.computeBoundingBox();
-    return [tiered(geo, index, [[0, n(whole)], [n(whole), n(shade) + n(low)], [n(whole), n(shade)]]), mat];
+    tiered(geo, index, [[0, n(whole)], [n(whole), n(shade) + n(low)], [n(whole), n(shade)]]); return [mat === 'needles' ? ended(geo) : geo, mat];
   });
 }
 
