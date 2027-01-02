@@ -289,7 +289,9 @@ export function patch<M extends THREE.Material>(mat: M, p: Patch): M {
         ${p.snow ? `if (uSnow > 0.25 || uRime > 0.0) {
           float up = smoothstep(${(p.lie?.[0] ?? 0.15).toFixed(2)}, ${(p.lie?.[1] ?? 0.75).toFixed(2)}, normalize(vWN).y + (vnoise(vWP.xz * 2.3 + vWP.y) - 0.5) * 0.5);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.97) * (1.0 - 0.12 * uThaw), up * smoothstep(0.25, 0.75, uSnow) * ${held(0.95)});
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * ${held(p.lie ? 0.34 : 0.55)}); // less on what's built, or in a cold spell a cabin stands there white from top to toe
+          ${p.lie ? `// On what's built it gathers on upper faces and in the grain: laid on evenly it made dark bark as pale as peeled wood, and a cabin stood there white from top to toe.
+          vec2 hq = vWP.xy * mat2(0.8, 0.6, -0.6, 0.8) + vWP.zx * vec2(0.7, 1.3); float hoar = smoothstep(-0.45, 1.1, normalize(vWN).y + 0.9 * (vnoise(vWP.xz * 7.0 + vWP.y * 5.0) - 0.4)) * smoothstep(0.2, 0.9, vnoise(hq * 140.0) * 0.5 + vnoise(hq.yx * 330.0 + 3.0) * 0.5);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * (0.035 + 0.5 * hoar) * ${held(1)});` : `diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.87, 0.95), uRime * ${held(0.55)});`}
         }` : ''}
         ${p.color ?? ''}
         ${p.through ? 'diffuseColor.rgb *= 1.0 - 0.25 * uRained;' : ''}

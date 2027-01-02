@@ -75,9 +75,15 @@ export function hearthStain(soot: number, x: number, y: number, z: number): numb
   const lip = ease(0.6, 0.18, w) * ease(0.66, 0.86, y) * ease(1.16, 1.0, y) * 0.8, high = 1.25 + 0.95 * soot, tongue = ease(0.5, 0.08, w) * ease(1.0, 1.12, y) * ease(high, 1.1, y) * 0.9;
   return 0.88 * clamp(Math.sqrt(soot) * bay * 1.1 + soot * Math.max(lip, tongue));
 }
-const stained = (g: THREE.BufferGeometry, how: (x: number, y: number, z: number) => number) => {
-  const p = g.getAttribute('position'), col = new Float32Array(p.count * 3);
-  for (let i = 0; i < p.count; i++) { const k = 1 - how(p.getX(i), p.getY(i), p.getZ(i)); col.set([k, k * (0.97 + 0.03 * k), k * (0.94 + 0.06 * k)], i * 3); }
+/** Soot over what each stone is of its own: no darker than soot is, unless it's tar, which gear.ts knows by how black it is. */
+const SOOT = 0.012, TARRED = 0.003;
+const stained = (g: THREE.BufferGeometry, how: (x: number, y: number, z: number) => number, tar = false) => {
+  const p = g.getAttribute('position'), own = g.getAttribute('color'), col = new Float32Array(p.count * 3), c = [1, 1, 1];
+  for (let i = 0; i < p.count; i++) {
+    const s = how(p.getX(i), p.getY(i), p.getZ(i)), k = 1 - s, baked = tar ? ease(0.72, 0.86, s) : 0; if (own) { c[0] = own.getX(i); c[1] = own.getY(i); c[2] = own.getZ(i); }
+    const at = (v: number, warm: number) => { const d = Math.max(k * warm * v, Math.min(v, SOOT * warm)); return d + (TARRED * warm - d) * baked; };
+    col.set([at(c[0], 1), at(c[1], 0.97 + 0.03 * k), at(c[2], 0.94 + 0.06 * k)], i * 3);
+  }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
 };
 /** The chimney stands taller and stouter than it was made (#278), all of it by as much, its foot still well down in the roof. */
@@ -85,4 +91,4 @@ const STOUT = 1.24;
 /** The stones built in Blender, with that on them, and the chimney's where they stand over the cabin's floor. */
 export const sootyChimney = (soot: number) => (soot ? stained(gear('chimney'), (x, y, z) => chimneyStain(soot, x, y, z)) : gear('chimney')).scale(STOUT, STOUT, STOUT).translate(0, CHIMNEY.top - 3.55 * STOUT, 0);
 /** `tar`: baked on so thick that it shines (gear.ts gives the blackest of it that). */
-export const sootyHearth = (soot: number, tar = false) => (soot ? stained(gear('hearth'), (x, y, z) => hearthStain(soot, x, y, z) * (tar ? 1.1 : 1)) : gear('hearth'));
+export const sootyHearth = (soot: number, tar = false) => (soot ? stained(gear('hearth'), (x, y, z) => hearthStain(soot, x, y, z), tar) : gear('hearth'));

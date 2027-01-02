@@ -8,13 +8,22 @@ import { Build, STEEL, patch } from './kit';
 import { loadModel, model, picture, relief } from './models';
 import { RIMED } from './rime';
 
-export type Gear = 'bag' | 'blanket' | 'pad' | 'sack' | 'snowshoe' | 'fishdry' | 'strip' | 'strip2' | 'fishraw' | 'joint' | 'hide' | 'hearth' | 'chimney';
-export const loadGear = () => loadModel('camp');
-export const gearReady = () => !!model('camp');
+export type Gear = 'bag' | 'blanket' | 'pad' | 'snowshoe' | 'fishraw' | 'joint' | 'hide' | 'hearth' | 'chimney' | Larder;
+/**
+ * Food put by (../art/blender/larder): bags of cloth tied at the neck, each slumped its own way; a strip of dried meat over a pole, and three of them side by side
+ * (`jerky`); a salmon split, scored and hung by its tail. They lie on the camp's picture (most of it on one plain spot, with their colours in their corners), so its stuff draws them. And the boughs stuck in beside a snare (`snarebrush`), on the trees' picture of them.
+ */
+export type Larder = 'sack' | 'sack2' | 'sack3' | 'strip' | `jerky${1 | 2 | 3}` | `split${1 | 2 | 3}` | 'snarebrush';
+const LARDER = /^(sack|strip|jerky|split|snarebrush)/;
+export const loadGear = () => Promise.all([loadModel('camp'), loadModel('larder')]);
+export const gearReady = () => !!model('camp') && !!model('larder');
 
-/** One of them in its own size (metres), a copy to merge with others. */
-export const gear = (name: Gear) => copy('camp', name);
-function copy(from: 'camp' | 'tools' | 'fishing' | 'stores' | 'roofs' | 'wood' | 'handtools' | 'cabinfront' | 'lodge', name: string): THREE.BufferGeometry {
+/** One of them in its own size (metres), a copy to merge with others. Food put by brings its own colours, so what it's tinted with goes here (`Build.add` leaves colours that are there alone). */
+export function gear(name: Gear, tint?: THREE.ColorRepresentation) {
+  const put = LARDER.test(name), g = copy(put ? 'larder' : 'camp', name), a = g.attributes.color; if (!put || !tint || !a) return g;
+  const c = new THREE.Color(tint); for (let i = 0; i < a.count; i++) a.setXYZ(i, a.getX(i) * c.r, a.getY(i) * c.g, a.getZ(i) * c.b); return g;
+}
+function copy(from: 'camp' | 'larder' | 'tools' | 'fishing' | 'stores' | 'roofs' | 'wood' | 'handtools' | 'cabinfront' | 'lodge', name: string): THREE.BufferGeometry {
   const g = model(from)!.groups.get(name)!, out = new THREE.BufferGeometry();
   for (const [n, a] of Object.entries(g.attributes)) { const v = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) v[i * a.itemSize + k] = a.getComponent(i, k); out.setAttribute(n, new THREE.BufferAttribute(v, a.itemSize)); }
   out.setIndex([...g.parts[0].index[0]]);
@@ -115,7 +124,7 @@ export function between(a: THREE.Vector3, b: THREE.Vector3, high: number, thick 
 /** The blackest of the chimney's stones are crusted with tar (#298), and that shines: the fire winks in every lump of it. */
 const TAR = `
       #if NUM_POINT_LIGHTS > 0
-        if (vColor.r < 0.085) { vec3 to = normalize(vViewPosition), way = pointLights[0].position + vViewPosition; float far = length(way), wink = max(0.0, dot(normal, normalize(way / far + to))); wink *= wink; wink *= wink; wink *= wink; outgoingLight += min(pointLights[0].color.r / (1.0 + far * far), 5.0) * vec3(1.0, 0.56, 0.27) * (0.012 * wink + 0.1 * wink * wink * wink * wink) * smoothstep(0.085, 0.05, vColor.r); }
+        if (vColor.r < 0.009) { vec3 to = normalize(vViewPosition), way = pointLights[0].position + vViewPosition; float far = length(way), wink = max(0.0, dot(normal, normalize(way / far + to))); wink *= wink; wink *= wink; wink *= wink; outgoingLight += min(pointLights[0].color.r / (1.0 + far * far), 5.0) * vec3(1.0, 0.56, 0.27) * (0.012 * wink + 0.1 * wink * wink * wink * wink) * smoothstep(0.009, 0.0045, vColor.r); }
       #endif`;
 /** `cool`: everything as it is; `stone`: the same, with a rock's own pits and specks close to, from its photo. (A fire's own ring, ash and coals: firebed.ts.) */
 export function gearMats(rock: THREE.Texture) {
@@ -130,6 +139,6 @@ export function gearMats(rock: THREE.Texture) {
     /** Food hung up or set down: rimed when it's frozen (#294). */
     food: patch(mat(), { key: 'gear-food', snow: true, lie: [0.5, 0.95], hold: 0.85, cut: true, shine: { wet: 0.7 }, ...RIMED }),
     // Only the cabin's: no snow stays where the smoke comes out and has blackened it.
-    stone: patch(mat(), { key: 'gear-stone', snow: true, lie: [0.5, 0.95], hold: '0.85 * smoothstep(0.3, 0.85, vColor.r)', cut: true, shine: { wet: 0.8, grain: 0.007 }, ...pits, glow: TAR }),
+    stone: patch(mat(), { key: 'gear-stone', snow: true, lie: [0.5, 0.95], hold: '0.85 * smoothstep(0.05, 0.2, vColor.r)', cut: true, shine: { wet: 0.8, grain: 0.007 }, ...pits, glow: TAR }),
   };
 }

@@ -33,7 +33,7 @@ const peeled = (S: Stuffs, long: number) => new Build().log(S.wood, [0, 0, 0.1],
 const pinch = (S: Stuffs, n: number, long: number, of: string[]) => { const b = new Build(); for (let i = 0; i < n; i++) { const a = i * 2.4, d = 0.026 * Math.sqrt((i + 0.5) / n), y = 0.07 * Math.sin(i * 1.7), l = long * (0.7 + 0.3 * Math.sin(i));
   b.log(S.plain, [Math.cos(a) * d, y, Math.sin(a) * d], [Math.cos(a) * d + l * Math.cos(i * 5), y + l * Math.sin(i * 3), Math.sin(a) * d + l * Math.sin(i * 5)], long < 0.01 ? long * 0.6 : 0.0009, of[i % of.length], long < 0.01 ? long * 0.6 : 0.0009, 4); } return b; };
 /** One of the things that hang in camp (gear.ts), by its end; a plain one till they've come. */
-const lay_ = (S: Stuffs, b: Build, what: Gear, color: string, at: THREE.Matrix4) => { if (S.gear) b.add(S.gear, gear(what), color, at); else b.ball(S.hide, [0, -0.15, 0], [0.03, 0.16, 0.012], color, [0, 0, 0], 9, 0.15, 2); };
+const lay_ = (S: Stuffs, b: Build, what: Gear, color: string, at: THREE.Matrix4) => { if (S.gear) b.add(S.gear, gear(what, color), color, at); else b.ball(S.hide, [0, -0.15, 0], [0.03, 0.16, 0.012], color, [0, 0, 0], 9, 0.15, 2); };
 let FLAME: THREE.Material | null = null;
 /** How far the middle of the pan is from the fist. */
 const PAN = 0.255;
@@ -66,9 +66,9 @@ export const props: Record<string, Make> = {
     else for (let i = 0; i < 14; i++) b.log(S.plain, [0, 0, -i * 0.017], [0.05 * (i % 2 ? 1 : -1), 0.01, -0.03 - i * 0.017], 0.005, '#3b4a2c', 0.002, 4); return b; },
   'hearth-needles': (S) => pinch(S, 16, 0.012, ['#3f5130', '#54663a', '#2f3d25']), 'hearth-flour': (S) => pinch(S, 22, 0.0035, ['#efe8d8', '#e4dac4']), 'hearth-salt': (S) => pinch(S, 20, 0.003, ['#eef0f0', '#dfe3e4']),
   // A strip of meat to hang, folded over the pole at 0, and a bunch of them; a slab of it, and a side of fish, for the salting board.
-  'hearth-strip': (S) => { const b = new Build(); lay_(S, b, 'strip', '#a88c84', trs([0, 0, 0])); return b; },
-  'hearth-strips': (S) => { const b = new Build(); for (let i = 0; i < 4; i++) lay_(S, b, i % 2 ? 'strip' : 'strip2', ['#a88c84', '#93766e'][i % 2],
-    trs([(i - 1.5) * 0.028, -0.01 * (i % 3), 0.012 * Math.sin(i * 4)], [0.05 * Math.sin(i * 3), 0.5 * (i - 1.5), 0.09 * (i - 1.5)], [1, 1 + 0.08 * Math.sin(i * 5), 1])); return b; },
+  'hearth-strip': (S) => { const b = new Build(); lay_(S, b, 'strip', '#ffffff', trs([0, 0, 0])); return b; },
+  'hearth-strips': (S) => { const b = new Build(); for (let i = 0; i < 4; i++) lay_(S, b, 'strip', ['#ffffff', '#c9b4ac'][i % 2],
+    trs([(i - 1.5) * 0.028, -0.01 * (i % 3), 0.012 * Math.sin(i * 4)], [0.05 * Math.sin(i * 3), 0.5 * (i - 1.5) + (i % 2) * Math.PI, 0.09 * (i - 1.5)], [1, 1 + 0.08 * Math.sin(i * 5), 1])); return b; },
   'hearth-meat': (S) => { const b = new Build(); lay_(S, b, 'joint', '#8d8b80', trs([0, 0, 0], [0, 0, 0], [1.15, 1.25, 0.6])); return b; },
   'hearth-fish': (S) => { const b = new Build(); lay_(S, b, 'fishraw', '#ffffff', trs([0, 0, 0], [0, 0, 0], [1, 1.05, 1])); return b; },
   // A boot hung from the fist by its laces, and a pair of mittens on their cord.
@@ -92,7 +92,7 @@ export const props: Record<string, Make> = {
   'hearth-mash': (S) => { const b = new Build().ball(S.hide, [0, 0.002, 0], [0.085, 0.017, 0.07], '#5e3325', [0, 0, 0], 13, 0.28, 5);
     for (let i = 0; i < 26; i++) { const a = i * 2.4, d = 0.022 * Math.sqrt(i) * 0.95, r = 0.006 + 0.008 * ((i * 0.618) % 1); b.ball(S.hide, [Math.cos(a) * d, 0.012 - d * 0.1, Math.sin(a) * d * 0.85], [r * 1.5, r * 0.7, r], ['#6b3a2a', '#d9cdb2', '#4d281d', '#7d4a35'][i % 4],
     [0, a, 0], 5, 0.3, i); } return b; },
-  'hearth-pouch': (S) => { const b = new Build(); if (S.gear) b.add(S.gear, gear('sack'), '#cdbf9f', trs([0, -0.1, 0], [0, 0.6, 0], [0.62, 0.6, 0.62])); else b.ball(S.cloth, [0, -0.04, 0], [0.05, 0.065, 0.05], '#cdbf9f', [0, 0, 0], 10); return b; },
+  'hearth-pouch': (S) => { const b = new Build(); if (S.gear) b.add(S.gear, gear('sack', '#e0d4b8'), 0xffffff, trs([0, -0.1, 0], [0, 0.6, 0], [0.62, 0.6, 0.62])); else b.ball(S.cloth, [0, -0.04, 0], [0.05, 0.065, 0.05], '#cdbf9f', [0, 0, 0], 10); return b; },
 };
 
 // ---- Wood on the fire

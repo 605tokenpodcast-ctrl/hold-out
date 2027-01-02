@@ -451,7 +451,7 @@ export const props: Record<string, Make> = {
   // Logs, as they lie on the shoulder; a hide rolled up and tied; a bag of food.
   ...Object.fromEntries(['log', 'green_birch', 'green_spruce'].flatMap((k) => [0, 1, 2, 3].map((i): [string, Make] => [`camp-log-${k}-${i}`, (S) => shouldered(S, ['', '', '', ''].fill(k, i, i + 1))]))),
   'camp-hide': (S) => { const b = new Build().add(S.cloth, new THREE.CylinderGeometry(0.068, 0.072, 0.4, 12, 1).rotateX(Math.PI / 2), '#46372a'); for (const z of [-0.11, 0.12]) b.add(S.plain, new THREE.TorusGeometry(0.072, 0.006, 4, 12).translate(0, 0, z), '#33271c'); for (const e of [-1, 1]) b.add(S.plain, new THREE.TorusGeometry(0.036, 0.013, 5, 12).translate(0, 0, e * 0.2), '#7a6a52'); return b; },
-  'camp-sack': (S) => (S.gear ? new Build().add(S.gear, gear('sack'), '#b8a27c', trs([0, -0.075, 0])) : new Build().ball(S.cloth, [0, 0.03, 0], [0.09, 0.11, 0.085], '#b8a27c', [0, 0, 0], 12)),
+  'camp-sack': (S) => (S.gear ? new Build().add(S.gear, gear('sack', '#cdb48a'), 0xffffff, trs([0, -0.075, 0])) : new Build().ball(S.cloth, [0, 0.03, 0], [0.09, 0.11, 0.085], '#b8a27c', [0, 0, 0], 12)),
   // A fold of a blanket over you, from one side to the other: red wool with a pale stripe, a sleeping bag's quilting, or fur.
 ...covers('camp-wool', '#7d2925', '#8f2f2a', '#d8ccb2'), ...covers('camp-quilt', '#625d4b', '#6e6854', '#4a4638'), ...covers('camp-fur', '#33291f', '#3d3226', '#271f18'),
   // A tin mug, its mouth to the thumb; water falling out of it, and off the arm.

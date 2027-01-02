@@ -66,7 +66,7 @@ export function hung(inv: Record<string, number>): { color: string; size: V; wha
   const few = (most: number, ...k: string[]) => Math.min(most, k.reduce((a, x) => a + Math.min(6, Math.ceil(inv[x] ?? 0)), 0)), some = (...k: string[]) => Math.ceil(k.reduce((a, x) => a + (inv[x] ?? 0), 0) / 900);
   const out: ReturnType<typeof hung> = []; let fish = some('fish_dried', 'fish_salted'), meat = some('meat_dried', 'meat_salted');
   for (let i = few(12, 'fish_raw', 'fish_cooked'); i > 0; i--) out.push({ color: '#9fb0b3', size: [0.045, 0.15, 0.02], what: 'fishraw' });
-  for (let i = 0; i < 5 && fish + meat > 0; i++) { const f = fish > 0 && (i % 2 === 0 || meat <= 0); if (f) fish--; else meat--; out.push({ color: '#9a5b38', size: [0.045, 0.15, 0.015], what: f ? 'fishdry' : 'strip' }); }
+  for (let i = 0; i < 5 && fish + meat > 0; i++) { const f = fish > 0 && (i % 2 === 0 || meat <= 0); if (f) fish--; else meat--; out.push({ color: '#9a5b38', size: [0.045, 0.15, 0.015], what: f ? 'split1' : 'strip' }); }
   for (let i = few(4, 'meat_raw', 'meat_cooked', 'fat'); i > 0; i--) out.push({ color: '#7c241c', size: [0.06, 0.13, 0.03], what: 'joint' });
   return out.slice(0, 9);
 }
@@ -421,7 +421,7 @@ export class Room {
     if (g.count('firstaid') > 0 && M.indoors) placeScan(b, M.indoors, 'kit', [cx + 0.1, 0, cz - 0.28], 0.2, 0.55);
     else if (g.count('firstaid') > 0) b.box(M.cut, [cx + 0.1, 0.06, cz - 0.28], [0.22, 0.1, 0.15], '#c1272d').box(M.cut, [cx + 0.1, 0.112, cz - 0.28], [0.09, 0.005, 0.025], '#fff').box(M.cut, [cx + 0.1, 0.112, cz - 0.28], [0.025, 0.005, 0.09], '#fff');
     const turned = b.at, [sx, , sz] = P.sacks; b.at = null;
-    ['trailmix', 'pemmican', 'bars', 'flour', 'bannock'].filter((q) => (inv[q] ?? 0) > 0).forEach((_, i) => { const c = ['#b89a5e', '#7b4a2c', '#486a86', '#e2dccb', '#c89a5a'][i]; if (G) b.add(G, gear('sack'), c, trs([sx, 0, sz + i * 0.2], [0, i * 2.1, 0])); else b.ball(M.cloth, [sx, 0.09, sz + i * 0.2], [0.08, 0.1, 0.075], c, [0, 0, 0], 9); });
+    ['trailmix', 'pemmican', 'bars', 'flour', 'bannock'].filter((q) => (inv[q] ?? 0) > 0).forEach((_, i) => { const c = ['#b89a5e', '#7b4a2c', '#486a86', '#e2dccb', '#c89a5a'][i]; if (G) b.add(G, gear('sack', c), c, trs([sx, 0, sz + i * 0.2], [0, i * 2.1, 0])); else b.ball(M.cloth, [sx, 0.09, sz + i * 0.2], [0.08, 0.1, 0.075], c, [0, 0, 0], 9); });
     b.at = turned;
     if ((inv.berries ?? 0) + (inv.mushrooms ?? 0) + (inv.roots ?? 0) > 0) { if (M.indoors) placeScan(b, M.indoors, 'bowl', [cx - 0.3, 0, cz - 0.12], 1, 0.85); else b.log(M.cut, [cx - 0.3, 0.0, cz - 0.12], [cx - 0.3, 0.07, cz - 0.12], 0.09, '#a5814f', 0.12, 12); for (let i = 0; i < 26; i++) { const d = 0.062 * Math.sqrt((i + 0.4) / 26), k = 0.0085 + r() * 0.004; b.ball(M.cut, [cx - 0.3 + Math.cos(i * 2.4) * d, 0.078 + 0.014 * (1 - d / 0.062) + r() * 0.004, cz - 0.12 + Math.sin(i * 2.4) * d], [k, k * 0.95, k], ['#7d1418', '#9c1b1d', '#5e1016', '#8a2a20'][i % 4], [0, 0, 0], 6); } }
     const carved = s.carved ?? [];

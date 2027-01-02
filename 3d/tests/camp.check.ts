@@ -43,7 +43,7 @@ describe('the camp', () => {
       const of = () => (made ? camp.mats.gear!.food : camp.mats.cloth);
       look({ log: 30, water: 5 }); expect(corners(camp.group, of()), 'bare').toBe(0);
       const seen = [50, 2000, 5000, 10000, 30000].map((n) => corners(look({ fish_raw: n / 2, pemmican: n / 2, log: 30 }).group, of()));
-      const one = seen[0]; expect(one).toBeGreaterThan(0); expect(seen.map((n) => n / one)).toEqual(CACHE_BUNDLES.slice(1));
+      const one = seen[0]; expect(one).toBeGreaterThan(0); expect(seen.map((n) => Math.round(n / one * 50) / 50), 'a sack for each (one has a corner or two more than another)').toEqual(CACHE_BUNDLES.slice(1));
       const built = camp.built; look({ fish_raw: 14900, pemmican: 14900, log: 30 }); expect(camp.built, 'a mouthful changes nothing').toBe(built);
       look({ fish_raw: 0 }); expect(corners(camp.group, of()), 'eaten up').toBe(0);
     }
